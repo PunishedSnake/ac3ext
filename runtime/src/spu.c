@@ -30,6 +30,7 @@ typedef struct {
     int16_t  hist[3 + 28];                    /* 3 samples of history, then the decoded block */
     int16_t  p1, p2;                          /* ADPCM filter state */
     uint8_t  flags, on, phase;                /* phase: 0 off, 1 attack, 2 decay, 3 sustain, 4 release */
+    uint8_t  stale;                           /* hist not decoded: blocks were skipped while silent */
     int32_t  env;                             /* 0..7FFFh */
     int32_t  env_wait;
     int16_t  out;                             /* last output, for pitch modulation of the next voice */
@@ -38,7 +39,7 @@ enum { PH_OFF, PH_ATTACK, PH_DECAY, PH_SUSTAIN, PH_RELEASE };
 
 static Voice    s_v[24];
 static uint32_t s_endx, s_xfer_addr;
-static uint64_t s_sample_clock;               /* samples produced so far (guest time) */
+static uint64_t s_mix_cycles;                 /* guest cycle the mixer has produced output up to */
 static int32_t  s_noise = 1, s_noise_wait;
 
 /* output ring: stereo int16, consumed at VBlank */
@@ -68,10 +69,11 @@ static void check_irq(uint32_t addr, uint32_t len)
     }
 }
 
-static void decode_block(Voice *v)
+static void decode_block_irq(Voice *v, int irq)
 {
     const uint8_t *b = &s_ram[v->addr & (SPU_RAM_SIZE - 1)];
-    check_irq(v->addr, 16);
+    if (irq) check_irq(v->addr, 16);
+    v->stale = 0;
     int shift = b[0] & 15, filter = (b[0] >> 4) & 7;
     if (shift > 12) shift = 9;
     if (filter > 4) filter = 4;
@@ -89,8 +91,10 @@ static void decode_block(Voice *v)
     }
 }
 
+static void decode_block(Voice *v) { decode_block_irq(v, 1); }
+
 /* end of the current block: flags decide where the next one comes from */
-static void next_block(Voice *v, int idx)
+static void advance_block(Voice *v, int idx)
 {
     if (v->flags & 1) {                       /* loop end */
         s_endx |= 1u << idx;
@@ -99,8 +103,22 @@ static void next_block(Voice *v, int idx)
     } else {
         v->addr = (v->addr + 16) & (SPU_RAM_SIZE - 1);
     }
-    decode_block(v);
 }
+
+static void next_block(Voice *v, int idx) { advance_block(v, idx); decode_block(v); }
+
+/* a silent voice walks its blocks without decoding: flags, loop start and IRQ only */
+static void skip_block(Voice *v, int idx)
+{
+    advance_block(v, idx);
+    const uint8_t *b = &s_ram[v->addr & (SPU_RAM_SIZE - 1)];
+    check_irq(v->addr, 16);
+    v->flags = b[1];
+    if (v->flags & 4) v->repeat = v->addr;
+    v->stale = 1;
+}
+
+static inline void refresh(Voice *v) { if (v->stale) decode_block_irq(v, 0); }
 
 /* ---- ADSR ----
  * env_tick() is the per-sample entry: most samples only count down the wait;
@@ -136,6 +154,10 @@ static void env_step(Voice *v, int idx)
     int32_t e = v->env + delta;
     if (e < 0) e = 0;
     if (e > 0x7FFF) e = 0x7FFF;
+    if (e == v->env && e && v->phase != PH_ATTACK) {
+        v->env_wait = 0x7FFFFFFF;             /* exponential decrease stuck at a small level: */
+        return;                               /* nothing changes until a register write */
+    }
     v->env = e;
     if (v->phase == PH_ATTACK && e >= 0x7FFF) { v->phase = PH_DECAY; v->env_wait = 0; }
     else if (v->phase == PH_DECAY && e <= (int32_t)(((a1 & 15) + 1) * 0x800)) { v->phase = PH_SUSTAIN; v->env_wait = 0; }
@@ -143,13 +165,19 @@ static void env_step(Voice *v, int idx)
 }
 
 static uint32_t s_kon_count;
+#ifdef AC3_TRACE
+static uint32_t s_st_on, s_st_run, s_st_sil;
+#endif
+#ifdef AC3_TRACE
 static int32_t  s_voice_peak;
+#endif
 static void key_on(int i)
 {
     s_kon_count++;
     Voice *v = &s_v[i];
     v->addr = (uint32_t)R(0xC06 + i * 16) * 8;            /* the repeat address is left alone: games set it first */
     v->counter = 0;
+    v->stale = 0;
     v->p1 = v->p2 = 0;
     memset(v->hist, 0, sizeof v->hist);
     v->on = 1;
@@ -166,7 +194,7 @@ static void key_off(int i)
 }
 
 /* an ADSR register write may un-park a sustaining voice */
-static void adsr_written(int i) { if (s_v[i].phase == PH_SUSTAIN) s_v[i].env_wait = 0; }
+static void adsr_written(int i) { if (s_v[i].phase != PH_OFF) s_v[i].env_wait = 0; }
 
 static inline int32_t vol(uint16_t r)
 {
@@ -186,6 +214,56 @@ static void noise_tick(void)
         s_noise_wait += 0x20000 >> shift;
         if (s_noise_wait < 0) s_noise_wait += 0x20000 >> shift;
     }
+}
+
+/* Plain voice (no noise, no pitch modulation) over a run with a constant
+ * envelope. Returns the samples done: fewer when a block end changed the
+ * envelope (end without repeat) or stopped the voice. */
+static inline __attribute__((always_inline))
+int render_plain_t(Voice *v, int idx, int32_t *al, int32_t *ar, int16_t *co, int run,
+                   int32_t vl, int32_t vr, uint32_t step, const int store)
+{
+    refresh(v);
+    const int32_t env = v->env;
+    const int16_t *h = v->hist;
+    uint32_t ctr = v->counter;
+    for (int k = 0; k < run; k++) {
+        uint32_t ix = ctr >> 12;
+        int32_t a = h[2 + ix], b = h[3 + ix];
+        int32_t smp = ((a + (((b - a) * (int32_t)(ctr & 0xFFF)) >> 12)) * env) >> 15;
+        if (store) co[k] = (int16_t)smp;
+        al[k] += smp * vl >> 15;
+        ar[k] += smp * vr >> 15;
+        ctr += step;
+        if (ctr >= (28u << 12)) {
+            do { ctr -= 28u << 12; next_block(v, idx); } while (ctr >= (28u << 12));
+            if (v->env != env || !v->on) { v->counter = ctr; return k + 1; }
+        }
+    }
+    v->counter = ctr;
+    return run;
+}
+
+/* the span output is only needed when the next voice is pitch-modulated by it */
+static int render_plain(Voice *v, int idx, int32_t *al, int32_t *ar, int16_t *co, int run,
+                        int32_t vl, int32_t vr, uint32_t step)
+{
+    return co ? render_plain_t(v, idx, al, ar, co, run, vl, vr, step, 1)
+              : render_plain_t(v, idx, al, ar, NULL, run, vl, vr, step, 0);
+}
+
+/* Silent voice (envelope 0): only the play position moves. */
+static int skip_silent(Voice *v, int idx, int16_t *co, int run, uint32_t step)
+{
+    memset(co, 0, (size_t)run * 2);
+    uint32_t ctr = v->counter + step * (uint32_t)run;
+    while (ctr >= (28u << 12)) {
+        ctr -= 28u << 12;
+        skip_block(v, idx);
+        if (!v->on || v->env) break;                  /* (positions past here are approximate) */
+    }
+    v->counter = ctr % (28u << 12);
+    return run;
 }
 
 /* Mix n samples (n <= SPAN), voice by voice: each voice renders the whole span
@@ -208,13 +286,30 @@ static void mix_span(int n)
         else {
             int32_t vl = vol(R(0xC00 + i * 16)), vr = vol(R(0xC02 + i * 16));
             uint32_t pitch = R(0xC04 + i * 16);
-            for (int k = 0; k < n && v->on; k++) {
+            uint32_t pstep = pitch > 0x3FFF ? 0x3FFF : pitch;
+            int need_out = (pmon >> (i + 1)) & 1;
+            for (int k = 0; k < n && v->on; ) {
+                int run = 0;
+                if (!use_pmon && !use_noise && v->env_wait > 1) run = v->env_wait - 1 < n - k ? v->env_wait - 1 : n - k;
+                if (run) {                                   /* envelope constant for the run */
+#ifdef AC3_TRACE
+                    s_st_run += run; if (!v->env) s_st_sil += run;
+#endif
+                    int done = v->env ? render_plain(v, i, accl + k, accr + k, need_out ? cur_out + k : NULL, run, vl, vr, pstep)
+                                      : skip_silent(v, i, cur_out + k, run, pstep);
+                    if (v->env_wait != 0x7FFFFFFF) v->env_wait -= done;
+                    k += done;
+                    continue;
+                }
+#ifdef AC3_TRACE
+                s_st_on++;
+#endif
+                refresh(v);
                 uint32_t idx = v->counter >> 12, frac = v->counter & 0xFFF;
                 int32_t a = v->hist[2 + idx], b = v->hist[3 + idx];
                 int32_t smp = use_noise ? noise[k] : a + (((b - a) * (int32_t)frac) >> 12);
                 smp = smp * v->env >> 15;
                 cur_out[k] = (int16_t)smp;
-                if (smp > s_voice_peak) s_voice_peak = smp;
                 accl[k] += smp * vl >> 15;
                 accr[k] += smp * vr >> 15;
                 uint32_t step = pitch;
@@ -223,11 +318,13 @@ static void mix_span(int n)
                 v->counter += step;
                 while ((v->counter >> 12) >= 28) { v->counter -= 28u << 12; next_block(v, i); }
                 env_tick(v, i);
+                k++;
             }
-            v->out = cur_out[n - 1];
         }
-        memcpy(prev_out, cur_out, (size_t)n * 2);
-        if (!v->on) memset(cur_out, 0, (size_t)n * 2);
+        if (pmon & (2u << i)) {                      /* next voice is modulated by this one */
+            if (!v->on) memset(cur_out, 0, (size_t)n * 2);
+            memcpy(prev_out, cur_out, (size_t)n * 2);
+        }
     }
     int cd_on = R(0xDAA) & 1;
     int32_t cdl = (int16_t)R(0xDB0), cdr = (int16_t)R(0xDB2);
@@ -251,20 +348,25 @@ static void mix_span(int n)
 }
 
 /* Run the mixer up to the current guest time. */
-void spu_catch_up(void)
+#define CYC_PER_SAMPLE 768u                                  /* 33.8688 MHz / 768 = 44100 Hz */
+static void catch_up(uint32_t min_samples)
 {
+    uint64_t d = rt_cycles() - s_mix_cycles;
+    if (d < (uint64_t)min_samples * CYC_PER_SAMPLE) return;
     uint32_t t0 = prof_now();
-    uint64_t target = rt_cycles() / 768u;                  /* 33.8688 MHz / 768 = 44100 Hz */
-    if (target - s_sample_clock > 44100u) s_sample_clock = target - 44100u;   /* after long stalls */
-    if (!(R(0xDAA) & 0x8000)) { s_sample_clock = target; prof_add(PROF_SPU, t0); return; }   /* SPU disabled */
-    while (s_sample_clock < target) {
-        uint64_t n = target - s_sample_clock;
-        if (n > SPAN) n = SPAN;
-        mix_span((int)n);
-        s_sample_clock += n;
+    if (d > 44100u * CYC_PER_SAMPLE) {                       /* after long stalls: at most 1 s */
+        s_mix_cycles += d - 44100u * CYC_PER_SAMPLE;
+        d = 44100u * CYC_PER_SAMPLE;
     }
+    uint32_t n = (uint32_t)d / CYC_PER_SAMPLE;
+    s_mix_cycles += (uint64_t)n * CYC_PER_SAMPLE;
+    if (R(0xDAA) & 0x8000)                                   /* SPU enabled */
+        while (n) { uint32_t m = n > SPAN ? SPAN : n; mix_span((int)m); n -= m; }
     prof_add(PROF_SPU, t0);
 }
+
+/* Run the mixer up to the current guest time. */
+void spu_catch_up(void) { catch_up(1); }
 
 /* ---- registers ---- */
 uint32_t spu_read(uint32_t off, int width)
@@ -353,7 +455,7 @@ void spu_vblank(void)
     spu_catch_up();
 #ifdef AC3_TRACE
     { static uint32_t f; if (++f % 600 == 0) { int act = 0; for (int i = 0; i < 24; i++) act += s_v[i].on;
-        rt_log("spu: %u key-ons, %d voices active, voice peak %d, cd queued %u\n", s_kon_count, act, s_voice_peak, spu_cd_queued());
+        rt_log("spu: %u key-ons, %d voices active, voice peak %d, cd queued %u, generic %u run %u silent %u\n", s_kon_count, act, s_voice_peak, spu_cd_queued(), s_st_on, s_st_run, s_st_sil); s_st_on = s_st_run = s_st_sil = 0;
         s_kon_count = 0; s_voice_peak = 0; } }
 #endif
     while (s_out_r != s_out_w) {
