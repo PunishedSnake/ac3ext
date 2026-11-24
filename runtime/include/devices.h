@@ -52,7 +52,8 @@ void     sio0_write(uint32_t off, uint32_t value, int width);
 void     input_vblank(void);
 
 /* ---- MDEC (mdec.c) ---- */
-uint32_t mdec_read(uint32_t port);           /* 0 = data out, 4 = status */
+uint32_t mdec_read(uint32_t port);
+uint32_t mdec_read_bulk(uint32_t *dst, uint32_t n);           /* 0 = data out, 4 = status */
 void     mdec_write(uint32_t port, uint32_t value);   /* 0 = command/param, 4 = control */
 
 /* ---- GPU (gpu.c) ---- */
@@ -69,7 +70,7 @@ int  display_paces(void);                     /* 1 if present() waits for the re
 int  input_init(void);
 
 /* ---- Profiling (EE COP0 Count, 294.912 MHz; host: monotonic ns) ---- */
-enum { PROF_RASTER, PROF_PRESENT, PROF_VSYNC_WAIT, PROF_CD, PROF_COUNT };
+enum { PROF_RASTER, PROF_PRESENT, PROF_VSYNC_WAIT, PROF_CD, PROF_MDEC, PROF_UPLOAD, PROF_GSB, PROF_COUNT };
 uint32_t prof_now(void);
 void     prof_add(int bucket, uint32_t start);
 void     prof_frame(void);

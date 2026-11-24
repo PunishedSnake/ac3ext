@@ -20,7 +20,7 @@
 #define PSX_SCRATCH_SIZE    0x00000400u
 #define PSX_IO_BASE         0x1F801000u
 #define PSX_IO_SIZE         0x00002000u
-#define PSX_PAGE_SHIFT      12u
+#define PSX_PAGE_SHIFT      6u            /* code-write tracking granularity: 64-byte lines */
 #define PSX_PAGES           (PSX_RAM_SIZE >> PSX_PAGE_SHIFT)
 
 extern uint8_t g_ram[PSX_RAM_SIZE];          /* storage */
@@ -31,11 +31,13 @@ extern uint8_t g_psx_scratch[PSX_SCRATCH_SIZE];
 static inline uint32_t psx_phys(uint32_t addr) { return addr & 0x1FFFFFFFu; }
 
 /* Code-page write tracking for the static dispatcher's CRC gate. */
-extern uint8_t  g_code_watch[PSX_PAGES];   /* 1 = page holds dispatchable code */
-extern uint32_t g_code_gen[PSX_PAGES];     /* bumped on any write to a watched page */
+extern uint8_t  g_code_watch[PSX_PAGES];   /* 1 = line holds dispatchable code */
+extern uint32_t g_code_gen[PSX_PAGES];     /* bumped on any write to a watched line */
 extern uint32_t g_code_gen_any;
 extern uint32_t g_guest_writes;          /* guest stores outside the current stack frame */
-extern CPUState *g_rt_cpu;            /* bumped on any write to any watched page */
+extern CPUState *g_rt_cpu;
+void ram_write_block(uint32_t addr, const uint32_t *src, uint32_t words);
+void ram_read_block(uint32_t addr, uint32_t *dst, uint32_t words);            /* bumped on any write to any watched page */
 
 uint32_t psx_read_word(uint32_t addr);
 uint16_t psx_read_half(uint32_t addr);

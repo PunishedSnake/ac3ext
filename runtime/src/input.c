@@ -5,7 +5,9 @@
  * Scripted input (testing): AC3_PAD_SCRIPT="frame:buttons,..." on the host, or a
  * PADSCRIPT.TXT file with the same text in the game folder (both targets);
  * buttons are hex, active-high, held from that VBlank on ("300:0008,310:0000"
- * taps Start at frame 300). A script overrides the real pad while it lasts. */
+ * taps Start at frame 300). A script overrides the real pad while it lasts.
+ * "T<first>/<period>/<buttons>" in the same list taps buttons every <period>
+ * frames from frame <first> on (host: also AC3_PAD_TAP="first,period,buttons"). */
 #include <stdlib.h>
 #include <string.h>
 #include <inttypes.h>
@@ -51,6 +53,8 @@ static uint16_t real_pad(void) { return 0xFFFF; }
 static uint32_t s_frame;
 static struct { uint32_t frame; uint16_t buttons; } s_script[MAX_STEPS];
 static int s_steps = -1;
+static uint32_t s_tap_first, s_tap_period, s_tap_hold = 6;
+static uint16_t s_tap_buttons;
 
 void input_vblank(void) { s_frame++; }
 
@@ -70,6 +74,13 @@ static void load_script(void)
         while (*e == ' ' || *e == '\n' || *e == '\r') e++;
         if (!*e) break;
         char *end;
+        if (*e == 'T') {
+            s_tap_first = (uint32_t)strtoul(e + 1, &end, 0);
+            if (*end == '/') s_tap_period = (uint32_t)strtoul(end + 1, &end, 0);
+            if (*end == '/') s_tap_buttons = (uint16_t)strtoul(end + 1, &end, 16);
+            e = (*end == ',') ? end + 1 : end;
+            continue;
+        }
         uint32_t f = (uint32_t)strtoul(e, &end, 0);
         if (*end != ':') break;
         uint16_t bt = (uint16_t)strtoul(end + 1, &end, 16);
@@ -84,21 +95,19 @@ static void load_script(void)
 static uint16_t tap_buttons(void)
 {
 #ifndef _EE
-    static int init; static uint32_t first, period, hold = 6; static uint16_t bt;
+    static int init;
     if (!init) {
         init = 1;
         const char *e = getenv("AC3_PAD_TAP");
-        if (e) sscanf(e, "%" SCNu32 ",%" SCNu32 ",%" SCNx16 ",%" SCNu32, &first, &period, &bt, &hold);
+        if (e) sscanf(e, "%" SCNu32 ",%" SCNu32 ",%" SCNx16 ",%" SCNu32, &s_tap_first, &s_tap_period, &s_tap_buttons, &s_tap_hold);
     }
-    if (period && s_frame >= first && (s_frame - first) % period < hold) return bt;
 #endif
+    if (s_tap_period && s_frame >= s_tap_first && (s_frame - s_tap_first) % s_tap_period < s_tap_hold) return s_tap_buttons;
     return 0;
 }
 
-uint16_t pad_buttons(int port)
+static uint16_t buttons_now(void)
 {
-    if (port != 0) return 0xFFFF;
-    if (s_steps < 0) load_script();
     uint16_t tap = tap_buttons();
     if (tap) return (uint16_t)~tap;
     if (s_steps > 0 && s_frame <= s_script[s_steps - 1].frame + 60) {
@@ -108,6 +117,20 @@ uint16_t pad_buttons(int port)
         return (uint16_t)~pressed;
     }
     return real_pad();
+}
+
+uint16_t pad_buttons(int port)
+{
+    if (port != 0) return 0xFFFF;
+    if (s_steps < 0) load_script();
+    uint16_t b = buttons_now();
+    static uint16_t last = 0xFFFF;
+    static uint32_t logged;
+    static uint32_t calls;
+    if ((calls++ & 1023) == 0) rt_log("input: pad_buttons call %" PRIu32 " frame %" PRIu32 " steps %d\n", calls, s_frame, s_steps);
+    if (b != last && logged++ < 64) rt_log("input: frame %" PRIu32 " buttons %04X\n", s_frame, (unsigned)(uint16_t)~b);
+    last = b;
+    return b;
 }
 
 /* Analog sticks: centred until the PS2 driver feeds real values (M3). */

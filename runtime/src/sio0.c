@@ -78,7 +78,7 @@ static uint8_t exchange(uint8_t tx, int *ack)
 {
     int port = (s_ctrl >> 13) & 1;
     *ack = 0;
-#ifdef AC3_TRACE
+#if defined(AC3_TRACE) || defined(AC3_SIO_TRACE)
     { static char line[160]; static int len; static uint32_t lines;
       if (s_seq == 0 && len) { if (lines++ < 40 || (lines % 500) == 0) rt_log("sio0 tx:%s\n", line); len = 0; }
       if (len < 150) len += snprintf(line + len, sizeof line - len, " %d:%02X", port, tx); }

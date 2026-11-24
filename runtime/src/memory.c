@@ -30,9 +30,15 @@ uint32_t g_debug_last_store_pc;
 volatile uint32_t g_psx_last_fn_entry;
 uint64_t psx_hr_bus_callbacks[2][3];
 
+#ifdef AC3_TRACE
+uint32_t g_touch_hist[PSX_PAGES];
+#endif
 void ac3_code_touch(uint32_t off)
 {
     uint32_t page = off >> PSX_PAGE_SHIFT;
+#ifdef AC3_TRACE
+    g_touch_hist[page]++;
+#endif
     g_code_gen[page]++;
     g_code_gen_any++;
 }
@@ -110,4 +116,31 @@ uint32_t psx_cyc_lwc2_read(CPUState *cpu, uint32_t addr)
 {
     (void)cpu;
     return psx_read_word(addr);
+}
+
+/* Block copies between guest RAM and the host (DMA fast paths). addr is a
+ * guest address; RAM wraps at 2 MB like the DMA address counter. */
+void ram_write_block(uint32_t addr, const uint32_t *src, uint32_t words)
+{
+    uint32_t o = addr & 0x1FFFFC;
+    while (words) {
+        uint32_t run = (PSX_RAM_SIZE - o) / 4;
+        if (run > words) run = words;
+        for (uint32_t pg = o >> PSX_PAGE_SHIFT; pg <= (o + run * 4 - 1) >> PSX_PAGE_SHIFT; pg++)
+            if (g_code_watch[pg]) { g_code_gen[pg]++; g_code_gen_any++; }
+        memcpy(g_ram + o, src, run * 4);
+        g_guest_writes++;
+        src += run; words -= run; o = 0;
+    }
+}
+
+void ram_read_block(uint32_t addr, uint32_t *dst, uint32_t words)
+{
+    uint32_t o = addr & 0x1FFFFC;
+    while (words) {
+        uint32_t run = (PSX_RAM_SIZE - o) / 4;
+        if (run > words) run = words;
+        memcpy(dst, g_ram + o, run * 4);
+        dst += run; words -= run; o = 0;
+    }
 }

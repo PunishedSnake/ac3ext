@@ -40,12 +40,26 @@ static void run(int ch)
     switch (ch) {
     case 0: {                                                /* MDEC in */
         uint32_t n = words_of(ch);
-        for (uint32_t i = 0; i < n; i++) mdec_write(0, psx_read_word(0x80000000u | ((addr + 4 * i) & 0x1FFFFC)));
+        static uint32_t chunk[256];
+        for (uint32_t i = 0; i < n; ) {
+            uint32_t k = n - i < 256 ? n - i : 256;
+            ram_read_block(addr + 4 * i, chunk, k);
+            for (uint32_t j = 0; j < k; j++) mdec_write(0, chunk[j]);
+            i += k;
+        }
         break;
     }
     case 1: {                                                /* MDEC out */
         uint32_t n = words_of(ch);
-        for (uint32_t i = 0; i < n; i++) psx_write_word(0x80000000u | ((addr + 4 * i) & 0x1FFFFC), mdec_read(0));
+        static uint32_t chunk[256];
+        uint32_t i = 0;
+        while (i < n) {                                      /* queued output in bulk, zeros past the end */
+            uint32_t k = n - i < 256 ? n - i : 256;
+            uint32_t got = mdec_read_bulk(chunk, k);
+            for (uint32_t j = got; j < k; j++) chunk[j] = 0;
+            ram_write_block(addr + 4 * i, chunk, k);
+            i += k;
+        }
         break;
     }
     case 2:

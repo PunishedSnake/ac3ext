@@ -27,29 +27,66 @@ static const uint8_t zigzag[64] = {
     21, 34, 37, 47, 50, 56, 59, 61, 35, 36, 48, 49, 57, 58, 62, 63 };
 static uint8_t zagzig[64];
 
+/* clamp(-128..127) as bytes: signed output at [v], unsigned (+128) at [v + CLIP_UNSIGNED] */
+#define CLIP_BIAS 17408                 /* IDCT output (|Y| <= 16384) + chroma term */
+#define CLIP_UNSIGNED (2 * CLIP_BIAS)
+static uint8_t s_clip[4 * CLIP_BIAS];
+static void clip_init(void)
+{
+    for (int v = -CLIP_BIAS; v < CLIP_BIAS; v++) {
+        int c = v < -128 ? -128 : v > 127 ? 127 : v;
+        s_clip[CLIP_BIAS + v] = (uint8_t)c;
+        s_clip[CLIP_BIAS + CLIP_UNSIGNED + v] = (uint8_t)(c + 128);
+    }
+}
+
 static int32_t s10(uint32_t v) { return (int32_t)(v << 22) >> 22; }
 static int32_t clampi(int32_t v, int32_t lo, int32_t hi) { return v < lo ? lo : v > hi ? hi : v; }
 
-static void idct(int32_t *blk)
+/* IDCT exactly as psx-spx describes it: two passes of
+ *   out[y][x] = round(sum_z in[z][y] * (S[z][x] / 8)),  round(s) = trunc((s + FFFh) / 2000h)
+ * in 16-bit data with 32-bit sums (|coef| <= 400h, |S / 8| <= 1000h keep every
+ * intermediate in range). Blocks are kept transposed so each output is a dot
+ * product of two contiguous 8-halfword rows: on the EE that is R5900 MMI
+ * (mdec_mmi.S), elsewhere this reference, bit for bit the same. */
+static int16_t s_scaleT[64] __attribute__((aligned(16)));    /* ST[x*8 + z] = S[z*8 + x] / 8 */
+static uint8_t zagzigT[64];                                   /* zigzag index -> transposed slot */
+
+static inline int32_t rdiv(int32_t sum)
 {
-    int32_t tmp[64], *src = blk, *dst = tmp;
-    for (int pass = 0; pass < 2; pass++) {
-        for (int x = 0; x < 8; x++)
-            for (int y = 0; y < 8; y++) {
-                int64_t sum = 0;
-                for (int z = 0; z < 8; z++) sum += (int64_t)src[y + z * 8] * (s_scale[x + z * 8] / 8);
-                dst[x + y * 8] = (int32_t)((sum + 0xFFF) / 0x2000);
-            }
-        int32_t *t = src; src = dst; dst = t;
-    }
-    /* after two passes the result is back in blk */
+    int32_t t = sum + 0xFFF;
+    return (t + ((t >> 31) & 0x1FFF)) >> 13;                  /* truncate toward zero */
 }
 
-/* Decode one 8x8 block; returns the number of halfwords consumed (0 at end of input). */
-static uint32_t rl_block(const uint16_t *src, uint32_t avail, int32_t *blk, const uint8_t *qt)
+#ifdef _EE
+void idct16_mmi(const int16_t *inT, int16_t *out, const int16_t *ST, int16_t *tmp);
+#define IDCT16(inT, out, tmp) idct16_mmi((inT), (out), s_scaleT, (tmp))
+#else
+static void idct16_ref(const int16_t *inT, int16_t *out, const int16_t *ST, int16_t *tmp)
 {
+    for (int x = 0; x < 8; x++)
+        for (int y = 0; y < 8; y++) {
+            int32_t sum = 0;
+            for (int z = 0; z < 8; z++) sum += inT[y * 8 + z] * ST[x * 8 + z];
+            tmp[x * 8 + y] = (int16_t)rdiv(sum);
+        }
+    for (int y = 0; y < 8; y++)
+        for (int x = 0; x < 8; x++) {
+            int32_t sum = 0;
+            for (int z = 0; z < 8; z++) sum += tmp[y * 8 + z] * ST[x * 8 + z];
+            out[y * 8 + x] = (int16_t)rdiv(sum);
+        }
+}
+#define IDCT16(inT, out, tmp) idct16_ref((inT), (out), s_scaleT, (tmp))
+#endif
+
+/* Decode one 8x8 block into out (row-major); returns the halfwords consumed (0 at end of input). */
+static uint32_t rl_block(const uint16_t *src, uint32_t avail, int16_t *out, const uint8_t *qt)
+{
+    static int16_t coefT[64] __attribute__((aligned(16)));
+    static int16_t tmp[64] __attribute__((aligned(16)));
     uint32_t p = 0;
-    memset(blk, 0, 64 * sizeof(int32_t));
+    memset(coefT, 0, sizeof coefT);
     while (p < avail && src[p] == 0xFE00) p++;          /* padding */
     if (p >= avail) return 0;
     uint32_t n = src[p++];
@@ -59,14 +96,14 @@ static uint32_t rl_block(const uint16_t *src, uint32_t avail, int32_t *blk, cons
     for (;;) {
         if (q == 0) val = s10(n) * 2;
         val = clampi(val, -0x400, 0x3FF);
-        if (q > 0) blk[zagzig[i]] = val; else blk[i] = val;
+        coefT[q > 0 ? zagzigT[i] : ((i & 7) << 3 | i >> 3)] = (int16_t)val;
         if (p >= avail) break;
         n = src[p++];
         i += (int)((n >> 10) & 0x3F) + 1;
         if (i > 63) break;
         val = (s10(n) * qt[i] * q + 4) / 8;
     }
-    idct(blk);
+    IDCT16(coefT, out, tmp);
     return p;
 }
 
@@ -76,7 +113,7 @@ static void decode(void)
 {
     uint32_t depth = (s_cmd >> 27) & 3, is_signed = (s_cmd >> 26) & 1, bit15 = (s_cmd >> 25) & 1;
     uint32_t avail = s_param_pos * 2, p = 0;
-    int32_t blk[6][64];
+    static int16_t blk[6][64] __attribute__((aligned(16)));
     s_out_len = s_out_pos = 0;
     g_mdec_decodes++;
     while (p < avail) {
@@ -104,34 +141,46 @@ static void decode(void)
             if (!used) ok = 0; else p += used;
         }
         if (!ok) break;
-        uint32_t rgb[256];
-        for (int yb = 0; yb < 4; yb++) {
-            int xx = (yb & 1) * 8, yy = (yb >> 1) * 8;
-            for (int y = 0; y < 8; y++) for (int x = 0; x < 8; x++) {
-                int ci = ((x + xx) >> 1) + ((y + yy) >> 1) * 8;
-                double R = blk[0][ci], B = blk[1][ci];
-                double G = -0.3437 * B - 0.7143 * R;
-                R *= 1.402; B *= 1.772;
-                int32_t Y = blk[2 + yb][x + y * 8];
-                int32_t r = clampi(Y + (int32_t)R, -128, 127), g = clampi(Y + (int32_t)G, -128, 127), bl = clampi(Y + (int32_t)B, -128, 127);
-                uint32_t c = (uint32_t)(r & 0xFF) | (uint32_t)(g & 0xFF) << 8 | (uint32_t)(bl & 0xFF) << 16;
-                if (!is_signed) c ^= 0x808080u;
-                rgb[(x + xx) + (y + yy) * 16] = c;
-            }
+        /* YCbCr -> RGB in 8.8 fixed point, per chroma sample (shared by 4 pixels):
+         * R = 1.402 Cr, G = -0.3437 Cb - 0.7143 Cr, B = 1.772 Cb; clamping to
+         * -128..127 and the unsigned offset come from one lookup table. */
+        int16_t cr_r[64], cg[64], cb_b[64];
+        for (int k = 0; k < 64; k++) {
+            int32_t Cr = blk[0][k], Cb = blk[1][k];
+            int32_t r = Cr * 359, g = -88 * Cb - 183 * Cr, b = Cb * 454;
+            cr_r[k] = (int16_t)(r >= 0 ? r >> 8 : -((-r) >> 8));    /* truncate toward zero, like (int) */
+            cg[k]   = (int16_t)(g >= 0 ? g >> 8 : -((-g) >> 8));
+            cb_b[k] = (int16_t)(b >= 0 ? b >> 8 : -((-b) >> 8));
         }
-        if (depth == 2) {                                /* 24-bit: packed bytes */
-            uint8_t bytes[768];
-            for (int k = 0; k < 256; k++) { bytes[3 * k] = (uint8_t)rgb[k]; bytes[3 * k + 1] = (uint8_t)(rgb[k] >> 8); bytes[3 * k + 2] = (uint8_t)(rgb[k] >> 16); }
-            for (int k = 0; k < 768; k += 4) out_word(bytes[k] | bytes[k + 1] << 8 | bytes[k + 2] << 16 | (uint32_t)bytes[k + 3] << 24);
-        } else {                                         /* 15-bit */
-            for (int k = 0; k < 256; k += 2) {
-                uint32_t h[2];
-                for (int j = 0; j < 2; j++) {
-                    uint32_t c = rgb[k + j];
-                    h[j] = ((c >> 3) & 0x1F) | ((c >> 11) & 0x1F) << 5 | ((c >> 19) & 0x1F) << 10 | bit15 << 15;
+        const uint8_t *clip = s_clip + CLIP_BIAS + (is_signed ? 0 : CLIP_UNSIGNED);
+        if (depth == 2) {                                /* 24-bit: R,G,B bytes, 16x16 pixels row by row */
+            if (s_out_len + 192 > OUT_WORDS) break;
+            uint8_t *o = (uint8_t *)&s_out[s_out_len];
+            for (int y = 0; y < 16; y++) {
+                const int16_t *Yrow = blk[2 + (y >> 3) * 2] + (y & 7) * 8;
+                const int16_t *cr = cr_r + (y >> 1) * 8, *cgp = cg + (y >> 1) * 8, *cb = cb_b + (y >> 1) * 8;
+                for (int x = 0; x < 16; x++) {
+                    int32_t Y = (x < 8 ? Yrow : Yrow + 64)[x & 7];
+                    int c = x >> 1;
+                    o[0] = clip[Y + cr[c]]; o[1] = clip[Y + cgp[c]]; o[2] = clip[Y + cb[c]];
+                    o += 3;
                 }
-                out_word(h[0] | h[1] << 16);
             }
+            s_out_len += 192;
+        } else {                                         /* 15-bit */
+            if (s_out_len + 128 > OUT_WORDS) break;
+            uint16_t *o = (uint16_t *)&s_out[s_out_len];
+            uint16_t top = (uint16_t)(bit15 << 15);
+            for (int y = 0; y < 16; y++) {
+                const int16_t *Yrow = blk[2 + (y >> 3) * 2] + (y & 7) * 8;
+                const int16_t *cr = cr_r + (y >> 1) * 8, *cgp = cg + (y >> 1) * 8, *cb = cb_b + (y >> 1) * 8;
+                for (int x = 0; x < 16; x++) {
+                    int32_t Y = (x < 8 ? Yrow : Yrow + 64)[x & 7];
+                    int c = x >> 1;
+                    *o++ = (uint16_t)(top | clip[Y + cr[c]] >> 3 | (clip[Y + cgp[c]] >> 3) << 5 | (clip[Y + cb[c]] >> 3) << 10);
+                }
+            }
+            s_out_len += 128;
         }
     }
 }
@@ -157,13 +206,21 @@ static void param_word(uint32_t w)
         for (int k = 0; k < 4; k++) s_qt[4 * i + k] = (uint8_t)(w >> (8 * k));
     } else if (op == 3) {
         s_scale[2 * i] = (int16_t)w; s_scale[2 * i + 1] = (int16_t)(w >> 16);
+        for (int k = 0; k < 2; k++) {
+            int idx = (int)(2 * i) + k;                     /* S[z*8 + x] -> ST[x*8 + z] */
+            s_scaleT[(idx & 7) * 8 + (idx >> 3)] = (int16_t)(s_scale[idx] / 8);
+        }
     }
-    if (--s_remaining == 0 && op == 1) decode();
+    if (--s_remaining == 0 && op == 1) { uint32_t t0 = prof_now(); decode(); prof_add(PROF_MDEC, t0); }
 }
 
 void mdec_write(uint32_t port, uint32_t v)
 {
-    if (!zagzig[63]) for (int i = 0; i < 64; i++) zagzig[zigzag[i]] = (uint8_t)i;
+    if (!zagzig[63]) {
+        for (int i = 0; i < 64; i++) zagzig[zigzag[i]] = (uint8_t)i;
+        for (int i = 0; i < 64; i++) zagzigT[i] = (uint8_t)((zagzig[i] & 7) << 3 | zagzig[i] >> 3);
+        clip_init();
+    }
     if (port == 0) {
         if (s_remaining) param_word(v); else command_word(v);
         return;
@@ -171,6 +228,16 @@ void mdec_write(uint32_t port, uint32_t v)
     if (v & 0x80000000u) { s_remaining = 0; s_out_len = s_out_pos = 0; s_cmd = 0; }   /* reset */
     s_en_in = (v >> 30) & 1;
     s_en_out = (v >> 29) & 1;
+}
+
+/* DMA1 fast path: up to n queued output words into dst; returns how many. */
+uint32_t mdec_read_bulk(uint32_t *dst, uint32_t n)
+{
+    uint32_t left = s_out_len - s_out_pos;
+    if (n > left) n = left;
+    memcpy(dst, s_out + s_out_pos, n * 4);
+    s_out_pos += n;
+    return n;
 }
 
 uint32_t mdec_read(uint32_t port)

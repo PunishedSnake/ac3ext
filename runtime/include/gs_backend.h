@@ -1,0 +1,17 @@
+/* GS-native PS1 GPU backend (EE builds); see runtime/src/gs_backend.c. */
+#ifndef AC3_GS_BACKEND_H
+#define AC3_GS_BACKEND_H
+#include <stdint.h>
+#include "gpu_internal.h"
+
+int  gsb_init(void);
+void gsb_set_dither(int on);
+void gsb_polygon(RasterState *rs, const uint32_t *cmd);
+void gsb_rect(RasterState *rs, const uint32_t *cmd);
+void gsb_line(RasterState *rs, uint32_t c0, uint32_t xy0, uint32_t c1, uint32_t xy1, int gouraud, int semi);
+void gsb_fill(int x, int y, int w, int h, uint32_t rgb);
+void gsb_copy(int sx, int sy, int dx, int dy, int w, int h);
+void gsb_upload(int x, int y, int w, int h);       /* after the EE copy holds the pixels */
+void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off);
+void gsb_flush(void);
+#endif

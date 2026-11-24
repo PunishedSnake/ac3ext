@@ -9,7 +9,7 @@
 #include <string.h>
 #include "ac3rt.h"
 
-#define CACHE_SETS 1024u
+#define CACHE_SETS 4096u                 /* 16K variants: the per-frame working set exceeds 4K (evictions forced CRCs) */
 #define CACHE_WAYS 4u
 
 typedef struct {
@@ -50,6 +50,8 @@ static uint32_t gen_sum_range(uint32_t off, uint32_t len)
     return s;
 }
 
+uint32_t g_gate_slow, g_gate_crc_bytes;
+
 int psx_overlay_static_code_matches(const uint32_t *pairs, uint32_t count, uint32_t expected_crc)
 {
     if (!s_crc_table[1]) crc_init();
@@ -66,6 +68,7 @@ int psx_overlay_static_code_matches(const uint32_t *pairs, uint32_t count, uint3
     }
 
     uint32_t gen = 0, off;
+    g_gate_slow++;
     for (uint32_t i = 0; i < count; i++) {
         if (!resolve(pairs[2 * i], pairs[2 * i + 1], &off)) return 0;
         gen += gen_sum_range(off, pairs[2 * i + 1]);
@@ -78,6 +81,10 @@ int psx_overlay_static_code_matches(const uint32_t *pairs, uint32_t count, uint3
         else if (c->ranges == pairs && c->count == count && c->crc == expected_crc) { e = c; break; }
     }
     if (e && e->gen_sum == gen) { e->gen_any = g_code_gen_any; return e->matches; }
+#ifdef AC3_TRACE
+    { static uint32_t n; if (n++ % 997 == 0)
+        rt_log("gate: crc %08X lo %08X len %u reason %s\n", expected_crc, pairs[0], pairs[1], e ? "gen-changed" : empty ? "new" : "evicted"); }
+#endif
     if (!e) e = empty ? empty : &s_cache[set * CACHE_WAYS + (s_victim[set]++ & (CACHE_WAYS - 1))];
 
     uint32_t crc = 0xFFFFFFFFu;
@@ -87,6 +94,7 @@ int psx_overlay_static_code_matches(const uint32_t *pairs, uint32_t count, uint3
         for (uint32_t pg = off >> PSX_PAGE_SHIFT; pg <= (off + len - 1) >> PSX_PAGE_SHIFT; pg++)
             g_code_watch[pg] = 1;      /* arm: later writes bump this page's generation */
         const uint8_t *b = g_ram + off;
+        g_gate_crc_bytes += len;
         for (uint32_t k = 0; k < len; k++)
             crc = s_crc_table[(crc ^ b[k]) & 0xFF] ^ (crc >> 8);
     }

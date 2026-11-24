@@ -5,7 +5,8 @@
  * PS1 15-bit pixels are bit-identical to GS PSMCT16; 24-bit display mode (FMVs)
  * uses R,G,B byte order, the same as PSMCT24 uploads. gsKit_sync_flip waits for
  * the real VSync, which also paces the game (one guest VBlank per PS2 VBlank).
- * M3 replaces this with GS-native primitive rendering.
+ * This software path remains as the AC3_SWRAST build; the default EE build uses
+ * GS-native rendering (gs_backend.c).
  *
  * Host: no window; screenshots come from AC3_SCREEN_DUMP (gpu.c). */
 #include <string.h>
@@ -13,7 +14,14 @@
 #include "devices.h"
 #include "gpu_internal.h"
 
-#ifdef _EE
+#if defined(_EE) && !defined(AC3_SWRAST)
+#include "gs_backend.h"
+/* GS-native rendering: the PS1 framebuffer is displayed in place from the GS mirror. */
+int  display_init(void) { return gsb_init(); }
+void display_present(uint32_t disp_start, uint32_t disp_mode, int disp_off) { gsb_present(disp_start, disp_mode, disp_off); }
+int  display_paces(void) { return 1; }
+
+#elif defined(_EE)
 #include <gsKit.h>
 #include <dmaKit.h>
 #include <kernel.h>

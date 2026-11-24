@@ -21,14 +21,15 @@ ifeq ($(GEN_SRCS),)
 $(error no generated code in $(GEN_DIR); run the static AOT pipeline first)
 endif
 
-RT_OBJS  = $(patsubst runtime/src/%.c,$(BUILD)/rt/%.o,$(RT_SRCS))
+RT_ASMS  = $(wildcard runtime/src/*.S)
+RT_OBJS  = $(patsubst runtime/src/%.c,$(BUILD)/rt/%.o,$(RT_SRCS)) $(patsubst runtime/src/%.S,$(BUILD)/rt/%.o,$(RT_ASMS))
 GEN_OBJS = $(patsubst $(GEN_DIR)/%.c,$(BUILD)/gen/%.o,$(GEN_SRCS))
 EE_OBJS  = $(RT_OBJS) $(GEN_OBJS)
 
 EE_INCS   = -Iruntime/include -I$(PSXRECOMP)/runtime/include -I$(PSXRECOMP)/recompiler/build -I$(GSKIT)/include
 GSKIT    ?= $(PS2DEV)/gsKit
 EE_LDFLAGS = -L$(GSKIT)/lib
-EE_LIBS   = -lgskit -ldmakit -lpad -lpatches
+EE_LIBS   = -lgskit -ldmakit -ldma -lpad -lpatches
 EE_CFLAGS = -DPSX_NO_DEBUG_TOOLS
 
 # Build switches (0/1): HOST_BOOT = also look for game files on PCSX2 host:,
@@ -65,6 +66,10 @@ $(BUILD)/gensrc/%.c: $(GEN_DIR)/%.c
 $(BUILD)/gen/%.o: $(BUILD)/gensrc/%.c
 	$(DIR_GUARD)
 	$(EE_CC) $(EE_CFLAGS) -w $(EE_INCS) -I$(GEN_DIR) -include ac3_fast.h -c $< -o $@
+
+$(BUILD)/rt/%.o: runtime/src/%.S
+	$(DIR_GUARD)
+	$(EE_CC) -c $< -o $@
 
 $(BUILD)/rt/%.o: runtime/src/%.c runtime/include/ac3rt.h
 	$(DIR_GUARD)

@@ -29,7 +29,7 @@ extern "C" {
 extern int32_t  g_edge_budget;
 extern uint8_t  g_ram[0x00200000];
 extern uint8_t  g_psx_scratch[0x400];
-extern uint8_t  g_code_watch[0x00200000 >> 12];
+extern uint8_t  g_code_watch[0x00200000 >> 6];   /* PSX_PAGE_SHIFT (ac3rt.h): 64-byte lines */
 extern uint32_t g_guest_writes;
 void     ac3_code_touch(uint32_t ram_off);
 uint32_t psx_read_word(uint32_t a);
@@ -83,7 +83,7 @@ AC3_FAST_ALWAYS_INLINE uint8_t ac3_load_byte(uint32_t a)
     AC3_NOTE_WRITE(cpu, _a); \
     if (__builtin_expect(_p < 0x00800000u, 1)) { \
         uint32_t _o = _p & (mask); \
-        if (__builtin_expect(g_code_watch[_o >> 12], 0)) ac3_code_touch(_o); \
+        if (__builtin_expect(g_code_watch[_o >> 6], 0)) ac3_code_touch(_o); \
         *(T *)(g_ram + _o) = (v); \
     } else if (_p - 0x1F800000u < 0x400u) { \
         *(T *)(g_psx_scratch + (_p & 0x3FFu & (mask))) = (v); \

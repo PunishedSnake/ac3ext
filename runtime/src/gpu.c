@@ -6,9 +6,16 @@
  */
 #include <stdlib.h>
 #include <string.h>
+#if defined(AC3_CALLGRIND) && !defined(_EE)
+#include <valgrind/callgrind.h>
+#endif
 #include "ac3rt.h"
 #include "devices.h"
 #include "gpu_internal.h"
+#if defined(_EE) && !defined(AC3_SWRAST)
+#define AC3_GS 1
+#include "gs_backend.h"
+#endif
 
 #define VRAM_W 1024
 #define VRAM_H 512
@@ -28,6 +35,7 @@ static uint32_t s_gpuread;
 /* image transfer state (A0 CPU->VRAM, C0 VRAM->CPU) */
 static int      s_xfer;                /* 0 none, 1 to VRAM, 2 from VRAM */
 static uint32_t s_x0, s_y0, s_w, s_h, s_px;
+static uint32_t s_ux, s_uy;            /* CPU -> VRAM write position (no per-pixel divide) */
 static int      s_polyline;
 
 /* per-frame statistics */
@@ -95,6 +103,20 @@ static void trace_cmd(void)
 static void trace_cmd(void) {}
 #endif
 
+#ifdef AC3_GS
+/* In 24-bit display mode the screen comes from the EE copy: primitives whose
+ * draw area overlaps the displayed VRAM region are rasterised there too. */
+static int draws_on_display(const RasterState *rs)
+{
+    int x0 = (int)(s_disp_start & 0x3FF), y0 = (int)((s_disp_start >> 10) & 0x1FF);
+    int w = 640, h = (s_disp_mode & 0x24) == 0x24 ? 480 : 240;   /* 24-bit rows span up to 1.5x the width */
+    return rs->clip_x1 >= x0 && rs->clip_x0 < x0 + w && rs->clip_y1 >= y0 && rs->clip_y0 < y0 + h;
+}
+#define LINE gsb_line
+#else
+#define LINE raster_line
+#endif
+
 static void exec_gp0(void)
 {
     uint32_t op = s_cmd[0] >> 24;
@@ -110,21 +132,34 @@ static void exec_gp0(void)
         uint32_t x = s_cmd[1] & 0x3F0, y = (s_cmd[1] >> 16) & 0x1FF;
         uint32_t w = ((s_cmd[2] & 0x3FF) + 15) & ~15u, h = (s_cmd[2] >> 16) & 0x1FF;
         for (uint32_t j = 0; j < h; j++) for (uint32_t i = 0; i < w; i++) vram_put(x + i, y + j, px);
+#ifdef AC3_GS
+        gsb_fill((int)x, (int)y, (int)w, (int)h, c & 0xFFFFFF);
+#endif
         s_fills++;
     } else if (op >= 0x20 && op < 0x40) {
         uint32_t t0 = prof_now();
+#ifdef AC3_GS
+        { RasterState keep = s_rs; uint32_t tg = prof_now(); gsb_polygon(&s_rs, s_cmd); prof_add(PROF_GSB, tg);
+          if ((s_disp_mode & 0x10) && draws_on_display(&keep)) raster_polygon(&keep, s_cmd); }   /* 24-bit display reads the EE copy */
+#else
         raster_polygon(&s_rs, s_cmd);
+#endif
         prof_add(PROF_RASTER, t0);
         s_prims++;
     } else if (op >= 0x60 && op < 0x80) {
         uint32_t t0 = prof_now();
+#ifdef AC3_GS
+        { RasterState keep = s_rs; gsb_rect(&s_rs, s_cmd);
+          if ((s_disp_mode & 0x10) && draws_on_display(&keep)) raster_rect(&keep, s_cmd); }
+#else
         raster_rect(&s_rs, s_cmd);
+#endif
         prof_add(PROF_RASTER, t0);
         s_prims++;
     } else if (op >= 0x40 && op < 0x60) {
         int g = (op & 0x10) != 0, semi = (op & 0x02) != 0;
-        if (g) raster_line(&s_rs, s_cmd[0], s_cmd[1], s_cmd[2], s_cmd[3], 1, semi);
-        else raster_line(&s_rs, s_cmd[0], s_cmd[1], s_cmd[0], s_cmd[2], 0, semi);
+        if (g) LINE(&s_rs, s_cmd[0], s_cmd[1], s_cmd[2], s_cmd[3], 1, semi);
+        else LINE(&s_rs, s_cmd[0], s_cmd[1], s_cmd[0], s_cmd[2], 0, semi);
         if (op & 0x08) {                                   /* polyline: keep the last vertex */
             s_pl_gouraud = g; s_pl_semi = semi; s_pl_have_color = 0;
             s_pl_c = g ? s_cmd[2] : s_cmd[0];
@@ -136,10 +171,13 @@ static void exec_gp0(void)
         uint32_t dx = s_cmd[2] & 0x3FF, dy = (s_cmd[2] >> 16) & 0x1FF;
         uint32_t w = ((s_cmd[3] - 1) & 0x3FF) + 1, h = (((s_cmd[3] >> 16) - 1) & 0x1FF) + 1;
         for (uint32_t j = 0; j < h; j++) for (uint32_t i = 0; i < w; i++) vram_put(dx + i, dy + j, vram_get(sx + i, sy + j));
+#ifdef AC3_GS
+        gsb_copy((int)sx, (int)sy, (int)dx, (int)dy, (int)w, (int)h);
+#endif
     } else if (op >= 0xA0 && op < 0xE0) {
         s_x0 = s_cmd[1] & 0x3FF; s_y0 = (s_cmd[1] >> 16) & 0x1FF;
         s_w = ((s_cmd[2] - 1) & 0x3FF) + 1; s_h = (((s_cmd[2] >> 16) - 1) & 0x1FF) + 1;
-        s_px = 0;
+        s_px = 0; s_ux = 0; s_uy = 0;
         s_xfer = (op < 0xC0) ? 1 : 2;
         if (s_xfer == 1) s_uploads++;
     } else switch (op) {
@@ -147,6 +185,9 @@ static void exec_gp0(void)
             s_texpage = s_cmd[0] & 0x3FFF;
             gpu_set_texpage(&s_rs, s_texpage);
             s_rs.flip_x = (s_cmd[0] >> 12) & 1; s_rs.flip_y = (s_cmd[0] >> 13) & 1;
+#ifdef AC3_GS
+            gsb_set_dither((int)((s_cmd[0] >> 9) & 1));
+#endif
             break;
         case 0xE2:
             s_tex_window = s_cmd[0] & 0xFFFFF;
@@ -170,16 +211,24 @@ static void gp0(uint32_t w)
 {
     g_prof_gp0++;
     if (s_xfer == 1) {                                 /* pixel data for CPU -> VRAM */
-        for (int k = 0; k < 2 && s_px < s_w * s_h; k++, s_px++)
-            vram_put(s_x0 + s_px % s_w, s_y0 + s_px / s_w, (uint16_t)(w >> (16 * k)));
-        if (s_px >= s_w * s_h) s_xfer = 0;
+        uint32_t total = s_w * s_h;
+        for (int k = 0; k < 2 && s_px < total; k++, s_px++) {
+            vram_put(s_x0 + s_ux, s_y0 + s_uy, (uint16_t)(w >> (16 * k)));
+            if (++s_ux == s_w) { s_ux = 0; s_uy++; }
+        }
+        if (s_px >= total) {
+            s_xfer = 0;
+#ifdef AC3_GS
+            gsb_upload((int)s_x0, (int)s_y0, (int)s_w, (int)s_h);
+#endif
+        }
         return;
     }
     if (s_polyline && s_cmd_len >= s_cmd_need) {                /* polyline continues until terminator */
         if ((w & 0xF000F000u) == 0x50005000u) { s_polyline = 0; s_cmd_len = 0; return; }
         if (s_pl_gouraud && !s_pl_have_color) { s_pl_next_c = w; s_pl_have_color = 1; return; }
         uint32_t c = s_pl_gouraud ? s_pl_next_c : s_pl_c;
-        raster_line(&s_rs, s_pl_c, s_pl_xy, c, w, s_pl_gouraud, s_pl_semi);
+        LINE(&s_rs, s_pl_c, s_pl_xy, c, w, s_pl_gouraud, s_pl_semi);
         s_pl_c = c; s_pl_xy = w; s_pl_have_color = 0;
         return;
     }
@@ -251,13 +300,56 @@ void gpu_write(uint32_t port, uint32_t value)
     if (port == 0) gp0(value); else gp1(value);
 }
 
+/* Bulk CPU -> VRAM pixel data (DMA2 block mode during an A0h transfer):
+ * row runs copied straight from guest RAM. */
+static uint32_t xfer_bulk(uint32_t addr, uint32_t words)
+{
+    static uint32_t chunk[512];
+    uint32_t used = 0, total = s_w * s_h;
+    while (used < words && s_xfer == 1) {
+        uint32_t want = (total - s_px + 1) / 2;              /* words this transfer still needs */
+        uint32_t k = words - used;
+        if (k > want) k = want;
+        if (k > 512) k = 512;
+        ram_read_block(addr + 4 * used, chunk, k);
+        used += k;
+        g_prof_gp0 += k;
+        const uint16_t *h = (const uint16_t *)chunk;
+        uint32_t avail = k * 2;
+        if (avail > total - s_px) avail = total - s_px;
+        while (avail) {
+            uint32_t run = s_w - s_ux;
+            if (run > avail) run = avail;
+            uint16_t *row = &s_vram[((s_y0 + s_uy) & 511) * VRAM_W];
+            uint32_t x = (s_x0 + s_ux) & 1023;
+            if (x + run <= 1024) memcpy(row + x, h, run * 2);
+            else for (uint32_t i = 0; i < run; i++) row[(x + i) & 1023] = h[i];
+            h += run; avail -= run; s_px += run; s_ux += run;
+            if (s_ux == s_w) { s_ux = 0; s_uy++; }
+        }
+        if (s_px >= total) {
+            s_xfer = 0;
+#ifdef AC3_GS
+            gsb_upload((int)s_x0, (int)s_y0, (int)s_w, (int)s_h);
+#endif
+        }
+    }
+    return used;
+}
+
 void gpu_dma_block(uint32_t addr, uint32_t words, int to_gpu)
 {
+    uint32_t t0 = prof_now();
+    if (to_gpu && s_xfer == 1) {
+        uint32_t used = xfer_bulk(addr, words);
+        addr += 4 * used; words -= used;
+    }
     for (uint32_t i = 0; i < words; i++) {
         uint32_t a = 0x80000000u | ((addr + 4 * i) & 0x1FFFFC);
         if (to_gpu) gp0(psx_read_word(a));
         else psx_write_word(a, gpu_read(0));
     }
+    prof_add(PROF_UPLOAD, t0);
 }
 
 void gpu_dma_linked_list(uint32_t addr)
@@ -341,6 +433,14 @@ void gpu_vblank(void)
     static int severy = -1;
     if (severy < 0) { const char *e = getenv("AC3_SCREEN_DUMP"); severy = e ? atoi(e) : 0; }
     if (severy > 0 && s_frame % (uint32_t)severy == 0 && !s_disp_off) dump_screen(s_frame);
+#endif
+#if defined(AC3_CALLGRIND) && !defined(_EE)
+    {   /* host profiling: collect only frames [AC3_CG_FROM, AC3_CG_TO), then exit */
+        static int from = -1, to;
+        if (from < 0) { const char *e = getenv("AC3_CG_FROM"); from = e ? atoi(e) : 0; e = getenv("AC3_CG_TO"); to = e ? atoi(e) : 0; }
+        if (from && s_frame == (uint32_t)from) { CALLGRIND_ZERO_STATS; CALLGRIND_START_INSTRUMENTATION; }
+        if (to && s_frame == (uint32_t)to) { CALLGRIND_STOP_INSTRUMENTATION; exit(0); }
+    }
 #endif
     display_present(s_disp_start, s_disp_mode, s_disp_off);
     prof_frame();

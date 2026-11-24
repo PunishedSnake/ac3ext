@@ -1,0 +1,619 @@
+/* GS-native PS1 GPU backend (EE build).
+ *
+ * PS1 VRAM lives in GS memory as a 1024x512 PSMCT16 buffer (1 MB at page 0).
+ * A PSMCT16 pixel has the PS1 bit layout (5:5:5 + top bit), so:
+ *   - every primitive draws straight into that buffer (FRAME = the mirror),
+ *   - 15-bit textures and render-to-texture sample the same buffer,
+ *   - the display reads the PS1 framebuffer in place (no per-frame upload).
+ * 4/8-bit CLUT textures: a PS1 texture page's index bytes are the GS
+ * PSMT4/PSMT8 byte layout, so the page uploads raw (from the EE-side VRAM
+ * copy, which tracks CPU uploads, fills and copies) into a texture cache;
+ * palettes load straight from the mirror (TEX0 CSM2: CLUT X in units of 16
+ * pixels, the PS1 CLUT addressing).
+ *
+ * PS1 rules mapped to GS features:
+ *   texel 0000h transparent      TEXA AEM=1 (black with A=0 -> alpha 0) + alpha test
+ *   STP texels blend, others not PABE (blend only when alpha MSB set): TA1=80h, TA0=40h
+ *   semi-transparency modes 0-3  ALPHA with FIX = 40h/80h/80h/20h
+ *   mask set / mask check        FBA / DATE (DATM=0)
+ *   texture window               CLAMP REGION_REPEAT
+ *   dithering                    DTHE with the PS1 matrix in DIMX
+ *   draw area / offset           SCISSOR / vertex offset
+ * The EE-side VRAM copy (g_vram) stays authoritative for CPU-written data
+ * (CLUT texture pages, 24-bit FMV display, VRAM->CPU reads).
+ */
+#ifdef _EE
+#include <string.h>
+#include <kernel.h>
+#include <dma.h>
+#include <gs_gp.h>
+#include <gs_privileged.h>
+#include <gs_psm.h>
+#include "ac3rt.h"
+#include "devices.h"
+#include "gpu_internal.h"
+#include "gs_backend.h"
+
+/* ---- GS memory map (8 KB pages / 256-byte blocks) ---- */
+#define MIRROR_FBP     0          /* 1024x512 CT16: pages 0..127 */
+#define FMV_FBP        128        /* 640x480 CT24: pages 128..277 */
+#define TEXC_BLOCK0    (280 * 32) /* texture cache from page 280 */
+#define TEXC_SLOT_BLKS 256        /* 64 KB per slot: 256x256 PSMT8 (or PSMT4) */
+#define TEXC_SLOTS     28
+
+/* ---- packet buffer: one GIF A+D stream ---- */
+#define PKT_QW 16384
+typedef struct { uint64_t lo, hi; } __attribute__((aligned(16))) qword;
+static qword s_pkt[2][PKT_QW] __attribute__((aligned(64)));
+static int s_cur, s_n;                    /* current buffer, qwords used (incl. tag at 0) */
+static int s_tag;                         /* index of the open A+D tag, -1 = none */
+static int s_dma_busy;
+
+#define GIF_TAG(nloop, eop, pre, prim, flg, nreg) \
+    ((uint64_t)(nloop) | (uint64_t)(eop) << 15 | (uint64_t)(pre) << 46 | (uint64_t)(prim) << 47 | \
+     (uint64_t)(flg) << 58 | (uint64_t)(nreg) << 60)
+#define GIF_AD 0x0E
+
+static void close_tag(void)
+{
+    if (s_tag >= 0) {
+        int n = s_n - s_tag - 1;
+        s_pkt[s_cur][s_tag].lo = GIF_TAG(n, 0, 0, 0, 0, 1);
+        s_pkt[s_cur][s_tag].hi = GIF_AD;
+        s_tag = -1;
+    }
+}
+
+void gsb_flush(void)
+{
+    close_tag();
+    if (!s_n) return;
+    /* end-of-packet: an empty EOP tag */
+    s_pkt[s_cur][s_n].lo = GIF_TAG(0, 1, 0, 0, 0, 0);
+    s_pkt[s_cur][s_n].hi = 0;
+    s_n++;
+    if (s_dma_busy) dma_channel_wait(DMA_CHANNEL_GIF, 0);
+    FlushCache(0);
+    dma_channel_send_normal(DMA_CHANNEL_GIF, s_pkt[s_cur], s_n, 0, 0);
+    s_dma_busy = 1;
+    s_cur ^= 1;
+    s_n = 0;
+}
+
+static inline void room(int qw)
+{
+    if (s_n + qw + 2 >= PKT_QW) gsb_flush();
+}
+
+static inline void ad(uint64_t reg, uint64_t val)
+{
+    if (__builtin_expect(s_n + 3 >= PKT_QW, 0)) gsb_flush();      /* closes the tag */
+    if (s_tag < 0) s_tag = s_n++;
+    qword *q = &s_pkt[s_cur][s_n++];
+    q->lo = val; q->hi = reg;
+    if (s_n - s_tag - 1 >= 0x7000) close_tag();
+}
+
+/* ---- GS register state cache ---- */
+static uint64_t s_tex0 = ~0ull, s_clamp = ~0ull, s_test = ~0ull, s_alpha = ~0ull, s_scissor = ~0ull, s_texclut = ~0ull;
+static int s_fba = -1, s_dthe = -1, s_pabe = -1;
+
+static inline void set_reg(uint64_t reg, uint64_t val, uint64_t *shadow)
+{
+    if (*shadow != val) { *shadow = val; ad(reg, val); }
+}
+static inline void set_flag(uint64_t reg, int val, int *shadow)
+{
+    if (*shadow != val) { *shadow = val; ad(reg, (uint64_t)val); }
+}
+
+/* ---- VRAM tiles: 64x64 halfwords, 16 x 8. Versions bump on EE-side writes;
+ * "drawn" marks tiles the GS rendered into since the last TEXFLUSH / ever. */
+static uint32_t s_tile_ver[128];
+static uint8_t  s_tile_gs[128];          /* 1 = GS rendered into it: EE copy stale */
+static uint32_t s_drawn_lo, s_drawn_hi;  /* tiles drawn since the last TEXFLUSH (bitmask) */
+
+static void tiles_rect(int x, int y, int w, int h, void (*fn)(int t, int full, void *), void *arg)
+{
+    if (w <= 0 || h <= 0) return;
+    int tx0 = (x & 1023) >> 6, ty0 = (y & 511) >> 6;
+    int tx1 = ((x + w - 1) & 1023) >> 6, ty1 = ((y + h - 1) & 511) >> 6;
+    if (x + w > 1024) { tx0 = 0; tx1 = 15; }
+    if (y + h > 512) { ty0 = 0; ty1 = 7; }
+    for (int ty = ty0; ty <= ty1; ty++)
+        for (int tx = tx0; tx <= tx1; tx++) {
+            int full = x <= tx * 64 && x + w >= tx * 64 + 64 && y <= ty * 64 && y + h >= ty * 64 + 64;
+            fn(ty * 16 + tx, full, arg);
+        }
+}
+static inline void mark_tex_dirty(int t) { if (t < 64) s_drawn_lo |= 1u << t; else s_drawn_hi |= 1u << (t - 64); }
+/* written identically on the EE copy and the GS (uploads, fills, copies of EE-valid data) */
+static void tile_ee_write(int t, int full, void *a) { (void)a; s_tile_ver[t]++; if (full) s_tile_gs[t] = 0; mark_tex_dirty(t); }
+/* drawn by the GS only: the EE copy is stale there */
+static void tile_gs_draw(int t, int full, void *a)
+{
+    (void)full; (void)a;
+    s_tile_gs[t] = 1;
+    s_tile_ver[t]++;
+    mark_tex_dirty(t);
+}
+static int s_any_gs;
+static void tile_probe_gs(int t, int full, void *a) { (void)full; (void)a; s_any_gs |= s_tile_gs[t]; }
+
+static void need_texflush_for(int x, int y, int w, int h)
+{
+    uint32_t lo = 0, hi = 0;
+    int tx0 = x >> 6, ty0 = y >> 6, tx1 = (x + w - 1) >> 6, ty1 = (y + h - 1) >> 6;
+    if (tx1 > 15) tx1 = 15;
+    if (ty1 > 7) ty1 = 7;
+    for (int ty = ty0; ty <= ty1; ty++)
+        for (int tx = tx0; tx <= tx1; tx++) { int t = ty * 16 + tx; if (t < 64) lo |= 1u << t; else hi |= 1u << (t - 64); }
+    if ((lo & s_drawn_lo) || (hi & s_drawn_hi)) {
+        ad(GS_REG_TEXFLUSH, 0);
+        s_drawn_lo = s_drawn_hi = 0;
+    }
+}
+
+/* ---- image transfers ---- */
+static void image_begin(uint64_t bitbltbuf, int x, int y, int w, int h, int qwords)
+{
+    ad(GS_REG_BITBLTBUF, bitbltbuf);
+    ad(GS_REG_TRXPOS, GS_SET_TRXPOS(0, 0, x, y, 0));
+    ad(GS_REG_TRXREG, GS_SET_TRXREG(w, h));
+    ad(GS_REG_TRXDIR, 0);
+    close_tag();
+    room(qwords + 2);
+    s_pkt[s_cur][s_n].lo = GIF_TAG(qwords, 0, 0, 0, 2, 0);   /* IMAGE */
+    s_pkt[s_cur][s_n].hi = 0;
+    s_n++;
+}
+
+/* Upload a rectangle of the EE VRAM copy to the mirror. Image transfers use a
+ * width that is a multiple of 8 pixels (whole qwords per row, within the
+ * PSMCT16 width rule); leftover columns go as single points. */
+static void put_points(int x, int y, int w, int h);
+
+void gsb_upload(int x, int y, int w, int h)
+{
+    if (w <= 0 || h <= 0) return;
+    tiles_rect(x, y, w, h, tile_ee_write, NULL);
+    if (x + w > 1024) { gsb_upload(x, y, 1024 - x, h); gsb_upload(0, y, x + w - 1024, h); return; }
+    if (y + h > 512) { gsb_upload(x, y, w, 512 - y); gsb_upload(x, 0, w, y + h - 512); return; }
+    int aw = w & ~7;
+    if (aw) {
+        int rows_per_chunk = (PKT_QW / 2) * 8 / aw;          /* keep each image chunk well inside a buffer */
+        if (rows_per_chunk < 1) rows_per_chunk = 1;
+        for (int r = 0; r < h; ) {
+            int rh = h - r < rows_per_chunk ? h - r : rows_per_chunk;
+            int qw = aw * rh / 8;
+            image_begin(GS_SET_BITBLTBUF(0, 0, 0, MIRROR_FBP * 32, 16, GS_PSM_16), x, y + r, aw, rh, qw);
+            uint16_t *d = (uint16_t *)&s_pkt[s_cur][s_n];
+            for (int j = 0; j < rh; j++) {
+                memcpy(d, &g_vram[(y + r + j) * 1024 + x], (size_t)aw * 2);
+                d += aw;
+            }
+            s_n += qw;
+            r += rh;
+        }
+    }
+    if (aw < w) put_points(x + aw, y, w - aw, h);
+}
+
+/* Single pixels as GS points (exact: 8-bit = 5-bit << 3, truncated back on write). */
+static void put_points(int x, int y, int w, int h)
+{
+    set_reg(GS_REG_TEST_1, GS_SET_TEST(0, 0, 0, 0, 0, 0, 1, 1), &s_test);
+    set_reg(GS_REG_SCISSOR_1, GS_SET_SCISSOR(0, 1023, 0, 511), &s_scissor);
+    set_flag(GS_REG_FBA, 0, &s_fba);
+    set_flag(GS_REG_DTHE, 0, &s_dthe);
+    for (int j = 0; j < h; j++)
+        for (int i = 0; i < w; i++) {
+            int px = (x + i) & 1023, py = (y + j) & 511;
+            uint16_t c = g_vram[py * 1024 + px];
+            ad(GS_REG_PRIM, GS_SET_PRIM(0, 0, 0, 0, 0, 0, 0, 0, 0));
+            ad(GS_REG_RGBAQ, GS_SET_RGBAQ((c & 31) << 3, ((c >> 5) & 31) << 3, ((c >> 10) & 31) << 3, (c & 0x8000) ? 0x80 : 0, 0));
+            ad(GS_REG_XYZ2, GS_SET_XYZ((px + 1024) << 4, (py + 1024) << 4, 0));
+        }
+}
+
+/* ---- texture cache for 4/8-bit pages ---- */
+typedef struct { int tpx, tpy, depth; uint32_t ver; uint32_t used; int valid; } TexSlot;
+static TexSlot s_slots[TEXC_SLOTS];
+static uint32_t s_use_clock;
+static uint32_t s_warn_gs_texture;
+
+static uint32_t page_version(int tpx, int tpy, int depth)
+{
+    int cols = depth == 0 ? 1 : 2;
+    uint32_t v = 0;
+    for (int ty = 0; ty < 4; ty++)
+        for (int c = 0; c < cols; c++) {
+            int t = ((tpy >> 6) + ty) % 8 * 16 + ((tpx >> 6) + c) % 16;
+            v = v * 31 + s_tile_ver[t];
+            if (s_tile_gs[t] && s_warn_gs_texture++ < 8)
+                rt_log("gs: CLUT texture page %d,%d uses GS-rendered VRAM (tile %d): not supported yet\n", tpx, tpy, t);
+        }
+    return v;
+}
+
+/* Returns the GS block address of a cached 256x256 index texture for the page. */
+static int texture_slot(int tpx, int tpy, int depth)
+{
+    uint32_t ver = page_version(tpx, tpy, depth);
+    int lru = -1;
+    for (int i = 0; i < TEXC_SLOTS; i++) {
+        TexSlot *s = &s_slots[i];
+        if (s->valid && s->tpx == tpx && s->tpy == tpy && s->depth == depth) {
+            if (s->ver == ver) { s->used = ++s_use_clock; return TEXC_BLOCK0 + i * TEXC_SLOT_BLKS; }
+            lru = i;                                         /* stale: reload in place */
+            break;
+        }
+    }
+    if (lru < 0) {
+        lru = 0;
+        for (int i = 0; i < TEXC_SLOTS; i++) {
+            if (!s_slots[i].valid) { lru = i; break; }
+            if (s_slots[i].used < s_slots[lru].used) lru = i;
+        }
+    }
+    TexSlot *s = &s_slots[lru];
+    s->tpx = tpx; s->tpy = tpy; s->depth = depth; s->ver = ver; s->valid = 1; s->used = ++s_use_clock;
+    int blk = TEXC_BLOCK0 + lru * TEXC_SLOT_BLKS;
+    /* 256 rows of 128 (PSMT4) or 256 (PSMT8) bytes, straight from the VRAM rows */
+    int row_bytes = depth == 0 ? 128 : 256;
+    int psm = depth == 0 ? GS_PSM_4 : GS_PSM_8;
+    for (int half = 0; half < 2; half++) {                  /* two 128-row chunks keep packets small */
+        int qw = row_bytes * 128 / 16;
+        image_begin(GS_SET_BITBLTBUF(0, 0, 0, blk, 4, psm), 0, half * 128, 256, 128, qw);
+        uint8_t *d = (uint8_t *)&s_pkt[s_cur][s_n];
+        for (int j = 0; j < 128; j++) {
+            int vy = (tpy + half * 128 + j) & 511;
+            const uint16_t *row = &g_vram[vy * 1024];
+            int hw = row_bytes / 2;
+            if (tpx + hw <= 1024) memcpy(d, &row[tpx], (size_t)row_bytes);
+            else for (int k = 0; k < hw; k++) ((uint16_t *)d)[k] = row[(tpx + k) & 1023];
+            d += row_bytes;
+        }
+        s_n += qw;
+    }
+    ad(GS_REG_TEXFLUSH, 0);
+    return blk;
+}
+
+/* ---- primitive state ---- */
+typedef struct { int textured, raw, semi, gouraud, dither_ok; int tpx, tpy, depth, clutx, cluty; } PrimState;
+
+static void apply_state(const RasterState *rs, const PrimState *p, int sprite)
+{
+    /* draw area -> scissor (mirror coordinates) */
+    set_reg(GS_REG_SCISSOR_1, GS_SET_SCISSOR(rs->clip_x0, rs->clip_x1, rs->clip_y0, rs->clip_y1), &s_scissor);
+    set_flag(GS_REG_FBA, rs->mask_set, &s_fba);
+    set_flag(GS_REG_DTHE, (!sprite && p->dither_ok) ? 1 : 0, &s_dthe);
+
+    if (p->textured) {
+        uint64_t tex0;
+        int tfx = p->raw ? 1 : 0;                           /* 0 MODULATE, 1 DECAL */
+        if (p->depth >= 2) {
+            need_texflush_for(p->tpx, p->tpy, 256, 256);
+            tex0 = GS_SET_TEX0(MIRROR_FBP * 32, 16, GS_PSM_16, 10, 9, 1, tfx, 0, 0, 0, 0, 0);
+            set_reg(GS_REG_CLAMP_1, GS_SET_CLAMP(1, 1, 0, 0, 0, 0), &s_clamp);   /* clamp: page coords are absolute */
+        } else {
+            int blk = texture_slot(p->tpx, p->tpy, p->depth);
+            need_texflush_for(p->clutx, p->cluty, p->depth == 0 ? 16 : 256, 1);
+            int psm = p->depth == 0 ? GS_PSM_4 : GS_PSM_8;
+            tex0 = GS_SET_TEX0(blk, 4, psm, 8, 8, 1, tfx, MIRROR_FBP * 32, GS_PSM_16, 1, 0, 1);
+            set_reg(GS_REG_TEXCLUT, GS_SET_TEXCLUT(16, p->clutx >> 4, p->cluty), &s_texclut);
+            if (rs->tw_mask_x || rs->tw_mask_y) {
+                int minu = ~(rs->tw_mask_x * 8) & 0xFF, maxu = (rs->tw_off_x & rs->tw_mask_x) * 8;
+                int minv = ~(rs->tw_mask_y * 8) & 0xFF, maxv = (rs->tw_off_y & rs->tw_mask_y) * 8;
+                set_reg(GS_REG_CLAMP_1, GS_SET_CLAMP(3, 3, minu, maxu, minv, maxv), &s_clamp);
+            } else {
+                set_reg(GS_REG_CLAMP_1, GS_SET_CLAMP(0, 0, 0, 0, 0, 0), &s_clamp);  /* repeat within the page */
+            }
+            /* CLD=1 reloads the CLUT on every TEX0 write: rewrite when the palette may have changed */
+            s_tex0 = ~0ull;
+        }
+        set_reg(GS_REG_TEX0_1, tex0, &s_tex0);
+        /* discard transparent texels (alpha 0) */
+        set_reg(GS_REG_TEST_1, GS_SET_TEST(1, 6, 0, 0, rs->mask_check, 0, 1, 1), &s_test);   /* ATST GREATER 0 */
+        set_flag(GS_REG_PABE, 1, &s_pabe);
+    } else {
+        set_reg(GS_REG_TEST_1, GS_SET_TEST(0, 0, 0, 0, rs->mask_check, 0, 1, 1), &s_test);
+        set_flag(GS_REG_PABE, 0, &s_pabe);
+    }
+    if (p->semi) {
+        static const uint64_t modes[4] = {
+            GS_SET_ALPHA(0, 1, 2, 1, 0x40), GS_SET_ALPHA(0, 2, 2, 1, 0x80),
+            GS_SET_ALPHA(1, 0, 2, 2, 0x80), GS_SET_ALPHA(0, 2, 2, 1, 0x20) };
+        set_reg(GS_REG_ALPHA_1, modes[rs->semi_mode & 3], &s_alpha);
+    }
+}
+
+static inline uint64_t prim_bits(int type, const PrimState *p)
+{
+    return GS_SET_PRIM(type, p->gouraud, p->textured, 0, p->semi, 0, 1, 0, 0);
+}
+
+static inline int sx11(uint32_t w) { return (int32_t)(w << 21) >> 21; }
+
+static void mark_drawn(const RasterState *rs)
+{
+    tiles_rect(rs->clip_x0, rs->clip_y0, rs->clip_x1 - rs->clip_x0 + 1, rs->clip_y1 - rs->clip_y0 + 1, tile_gs_draw, NULL);
+}
+
+/* ---- primitives ---- */
+static int s_dither;
+void gsb_set_dither(int on) { s_dither = on; }
+
+void gsb_polygon(RasterState *rs, const uint32_t *cmd)
+{
+    uint32_t op = cmd[0] >> 24;
+    int quad = (op & 0x08) != 0, tex = (op & 0x04) != 0, g = (op & 0x10) != 0;
+    int n = quad ? 4 : 3;
+    PrimState p = { tex, tex && (op & 0x01), (op & 0x02) != 0, g, 0, 0, 0, 0, 0, 0 };
+    int vx[4], vy[4], vu[4] = { 0 }, vv[4] = { 0 };
+    uint32_t col[4];
+    int k = 1;
+    for (int i = 0; i < n; i++) {
+        col[i] = (i == 0) ? cmd[0] : (g ? cmd[k++] : cmd[0]);
+        uint32_t xy = cmd[k++];
+        vx[i] = sx11(xy) + rs->off_x; vy[i] = sx11(xy >> 16) + rs->off_y;
+        if (tex) {
+            uint32_t uv = cmd[k++];
+            vu[i] = (int)(uv & 0xFF); vv[i] = (int)((uv >> 8) & 0xFF);
+            if (i == 0) { rs->clut_x = (int)((uv >> 16) & 0x3F) * 16; rs->clut_y = (int)((uv >> 22) & 0x1FF); }
+            if (i == 1) gpu_set_texpage(rs, (uv >> 16) & 0xFFFF);
+        }
+    }
+    /* the PS1 drops polygons wider than 1023 or taller than 511 */
+    int minx = vx[0], maxx = vx[0], miny = vy[0], maxy = vy[0];
+    for (int i = 1; i < n; i++) {
+        if (vx[i] < minx) minx = vx[i];
+        if (vx[i] > maxx) maxx = vx[i];
+        if (vy[i] < miny) miny = vy[i];
+        if (vy[i] > maxy) maxy = vy[i];
+    }
+    if (maxx - minx > 1023 || maxy - miny > 511) return;
+    if (maxx < rs->clip_x0 || minx > rs->clip_x1 + 1 || maxy < rs->clip_y0 || miny > rs->clip_y1 + 1) return;
+    if (tex) { p.tpx = rs->tp_x; p.tpy = rs->tp_y; p.depth = rs->tp_depth; p.clutx = rs->clut_x; p.cluty = rs->clut_y; }
+    p.dither_ok = s_dither && (g || (tex && !p.raw));
+    apply_state(rs, &p, 0);
+    mark_drawn(rs);
+    ad(GS_REG_PRIM, prim_bits(quad ? 4 : 3, &p));               /* quad = strip 0-1-2, 1-2-3 */
+    int base_u = (tex && p.depth >= 2) ? p.tpx : 0, base_v = (tex && p.depth >= 2) ? p.tpy : 0;
+    uint32_t a = (tex ? 0x80u : 0u);
+    for (int i = 0; i < n; i++) {
+        uint32_t c = g ? col[i] : col[0];
+        uint32_t r = c & 0xFF, gg = (c >> 8) & 0xFF, b = (c >> 16) & 0xFF;
+        if (p.raw) r = gg = b = 0x80;
+        ad(GS_REG_RGBAQ, GS_SET_RGBAQ(r, gg, b, a, 0));
+        if (tex) ad(GS_REG_UV, GS_SET_UV((base_u + vu[i]) << 4, (base_v + vv[i]) << 4));
+        ad(GS_REG_XYZ2, GS_SET_XYZ((vx[i] + 1024) << 4, (vy[i] + 1024) << 4, 0));
+    }
+}
+
+void gsb_rect(RasterState *rs, const uint32_t *cmd)
+{
+    uint32_t op = cmd[0] >> 24;
+    int tex = (op & 0x04) != 0, size = (op >> 3) & 3;
+    int k = 1;
+    uint32_t xy = cmd[k++];
+    int x = sx11(xy) + rs->off_x, y = sx11(xy >> 16) + rs->off_y;
+    int u = 0, v = 0;
+    if (tex) {
+        uint32_t uv = cmd[k++];
+        u = (int)(uv & 0xFF); v = (int)((uv >> 8) & 0xFF);
+        rs->clut_x = (int)((uv >> 16) & 0x3F) * 16; rs->clut_y = (int)((uv >> 22) & 0x1FF);
+    }
+    int w, h;
+    switch (size) {
+    case 0: w = (int)(cmd[k] & 0x3FF); h = (int)((cmd[k] >> 16) & 0x1FF); break;
+    case 1: w = h = 1; break;
+    case 2: w = h = 8; break;
+    default: w = h = 16; break;
+    }
+    if (w <= 0 || h <= 0) return;
+    if (x + w <= rs->clip_x0 || x > rs->clip_x1 || y + h <= rs->clip_y0 || y > rs->clip_y1) return;
+    PrimState p = { tex, tex && (op & 0x01), (op & 0x02) != 0, 0, 0, rs->tp_x, rs->tp_y, rs->tp_depth, rs->clut_x, rs->clut_y };
+    apply_state(rs, &p, 1);
+    mark_drawn(rs);
+    uint32_t c = cmd[0];
+    uint32_t r = c & 0xFF, g = (c >> 8) & 0xFF, b = (c >> 16) & 0xFF;
+    if (p.raw) r = g = b = 0x80;
+    ad(GS_REG_PRIM, prim_bits(6, &p));
+    ad(GS_REG_RGBAQ, GS_SET_RGBAQ(r, g, b, tex ? 0x80 : 0, 0));
+    if (tex) {
+        int bu = p.depth >= 2 ? p.tpx : 0, bv = p.depth >= 2 ? p.tpy : 0;
+        int u0 = u, u1 = u + w, v0 = v, v1 = v + h;
+        if (rs->flip_x) { u0 = u + 1; u1 = u + 1 - w; }
+        if (rs->flip_y) { v0 = v + 1; v1 = v + 1 - h; }
+        ad(GS_REG_UV, GS_SET_UV((bu + u0) << 4, (bv + v0) << 4));
+        ad(GS_REG_XYZ2, GS_SET_XYZ((x + 1024) << 4, (y + 1024) << 4, 0));
+        ad(GS_REG_UV, GS_SET_UV((bu + u1) << 4, (bv + v1) << 4));
+    } else {
+        ad(GS_REG_XYZ2, GS_SET_XYZ((x + 1024) << 4, (y + 1024) << 4, 0));
+    }
+    ad(GS_REG_XYZ2, GS_SET_XYZ((x + w + 1024) << 4, (y + h + 1024) << 4, 0));
+}
+
+void gsb_line(RasterState *rs, uint32_t c0, uint32_t xy0, uint32_t c1, uint32_t xy1, int gouraud, int semi)
+{
+    PrimState p = { 0, 0, semi, gouraud, 0, 0, 0, 0, 0, 0 };
+    p.dither_ok = s_dither && gouraud;
+    int x0 = sx11(xy0) + rs->off_x, y0 = sx11(xy0 >> 16) + rs->off_y;
+    int x1 = sx11(xy1) + rs->off_x, y1 = sx11(xy1 >> 16) + rs->off_y;
+    int dx = x1 - x0, dy = y1 - y0;
+    if (dx > 1023 || dx < -1023 || dy > 511 || dy < -511) return;
+    apply_state(rs, &p, 0);
+    mark_drawn(rs);
+    ad(GS_REG_PRIM, prim_bits(1, &p));
+    ad(GS_REG_RGBAQ, GS_SET_RGBAQ(c0 & 0xFF, (c0 >> 8) & 0xFF, (c0 >> 16) & 0xFF, 0, 0));
+    ad(GS_REG_XYZ2, GS_SET_XYZ((x0 + 1024) << 4, (y0 + 1024) << 4, 0));
+    uint32_t c = gouraud ? c1 : c0;
+    ad(GS_REG_RGBAQ, GS_SET_RGBAQ(c & 0xFF, (c >> 8) & 0xFF, (c >> 16) & 0xFF, 0, 0));
+    /* PS1 lines include the end point; GS lines stop one short */
+    int ex = x1 + (dx > 0) - (dx < 0), ey = y1 + (dy > 0) - (dy < 0);
+    if (!dx && !dy) ex = x1 + 1;
+    ad(GS_REG_XYZ2, GS_SET_XYZ((ex + 1024) << 4, (ey + 1024) << 4, 0));
+}
+
+/* GP0 02h: unaffected by draw area, offset and mask; clears the mask bit. */
+void gsb_fill(int x, int y, int w, int h, uint32_t rgb)
+{
+    if (w <= 0 || h <= 0) return;
+    tiles_rect(x, y, w, h, tile_ee_write, NULL);            /* gpu.c fills the EE copy too */
+    set_reg(GS_REG_SCISSOR_1, GS_SET_SCISSOR(0, 1023, 0, 511), &s_scissor);
+    set_reg(GS_REG_TEST_1, GS_SET_TEST(0, 0, 0, 0, 0, 0, 1, 1), &s_test);
+    set_flag(GS_REG_FBA, 0, &s_fba);
+    set_flag(GS_REG_DTHE, 0, &s_dthe);
+    set_flag(GS_REG_PABE, 0, &s_pabe);
+    for (int pass = 0; pass < 4; pass++) {                    /* wrap around the VRAM edges */
+        int px = pass & 1 ? 0 : x, py = pass & 2 ? 0 : y;
+        int pw = pass & 1 ? x + w - 1024 : (x + w > 1024 ? 1024 - x : w);
+        int ph = pass & 2 ? y + h - 512 : (y + h > 512 ? 512 - y : h);
+        if (pw <= 0 || ph <= 0) continue;
+        ad(GS_REG_PRIM, GS_SET_PRIM(6, 0, 0, 0, 0, 0, 0, 0, 0));
+        ad(GS_REG_RGBAQ, GS_SET_RGBAQ(rgb & 0xF8, (rgb >> 8) & 0xF8, (rgb >> 16) & 0xF8, 0, 0));
+        ad(GS_REG_XYZ2, GS_SET_XYZ((px + 1024) << 4, (py + 1024) << 4, 0));
+        ad(GS_REG_XYZ2, GS_SET_XYZ((px + pw + 1024) << 4, (py + ph + 1024) << 4, 0));
+    }
+}
+
+/* GP0 80h: VRAM -> VRAM. Local-to-local transfer when the width allows it,
+ * otherwise a 1:1 textured sprite from the mirror. */
+void gsb_copy(int sx, int sy, int dx, int dy, int w, int h)
+{
+    if (w <= 0 || h <= 0) return;
+    s_any_gs = 0;                                           /* gpu.c copies the EE side too: exact unless the source was GS-drawn */
+    tiles_rect(sx, sy, w, h, tile_probe_gs, NULL);
+    tiles_rect(dx, dy, w, h, s_any_gs ? tile_gs_draw : tile_ee_write, NULL);
+    if (sx + w > 1024 || dx + w > 1024 || sy + h > 512 || dy + h > 512) {
+        static uint32_t warned;
+        if (warned++ < 4) rt_log("gs: wrapping VRAM copy %d,%d -> %d,%d %dx%d (clipped)\n", sx, sy, dx, dy, w, h);
+        if (sx + w > 1024) w = 1024 - sx;
+        if (dx + w > 1024) w = 1024 - dx;
+        if (sy + h > 512) h = 512 - sy;
+        if (dy + h > 512) h = 512 - dy;
+    }
+    if ((w & 3) == 0) {
+        int dir = (dy > sy || (dy == sy && dx > sx)) ? 3 : 0;      /* overlap: copy from the far corner */
+        ad(GS_REG_BITBLTBUF, GS_SET_BITBLTBUF(MIRROR_FBP * 32, 16, GS_PSM_16, MIRROR_FBP * 32, 16, GS_PSM_16));
+        ad(GS_REG_TRXPOS, GS_SET_TRXPOS(sx, sy, dx, dy, dir));
+        ad(GS_REG_TRXREG, GS_SET_TRXREG(w, h));
+        ad(GS_REG_TRXDIR, 2);
+        return;
+    }
+    need_texflush_for(sx, sy, w, h);
+    set_reg(GS_REG_SCISSOR_1, GS_SET_SCISSOR(0, 1023, 0, 511), &s_scissor);
+    set_reg(GS_REG_TEST_1, GS_SET_TEST(0, 0, 0, 0, 0, 0, 1, 1), &s_test);
+    set_flag(GS_REG_FBA, 0, &s_fba);
+    set_flag(GS_REG_DTHE, 0, &s_dthe);
+    set_flag(GS_REG_PABE, 0, &s_pabe);
+    set_reg(GS_REG_TEX0_1, GS_SET_TEX0(MIRROR_FBP * 32, 16, GS_PSM_16, 10, 9, 1, 1, 0, 0, 0, 0, 0), &s_tex0);
+    set_reg(GS_REG_CLAMP_1, GS_SET_CLAMP(1, 1, 0, 0, 0, 0), &s_clamp);
+    ad(GS_REG_PRIM, GS_SET_PRIM(6, 0, 1, 0, 0, 0, 1, 0, 0));
+    ad(GS_REG_RGBAQ, GS_SET_RGBAQ(0x80, 0x80, 0x80, 0x80, 0));
+    ad(GS_REG_UV, GS_SET_UV(sx << 4, sy << 4));
+    ad(GS_REG_XYZ2, GS_SET_XYZ((dx + 1024) << 4, (dy + 1024) << 4, 0));
+    ad(GS_REG_UV, GS_SET_UV((sx + w) << 4, (sy + h) << 4));
+    ad(GS_REG_XYZ2, GS_SET_XYZ((dx + w + 1024) << 4, (dy + h + 1024) << 4, 0));
+}
+
+
+/* ---- display ---- */
+static int s_crt_mode = -1;                 /* 0 = 240p, 1 = 480i */
+
+/* Pace to the display: wait for the next VSync unless one already passed since
+ * the last present (then we are late and waiting would only lose more time). */
+static void wait_vsync(void)
+{
+    if (!(*GS_REG_CSR & 8)) while (!(*GS_REG_CSR & 8)) { }
+    *GS_REG_CSR = 8;                        /* writing 1 to VSINT clears it */
+}
+
+static void fmv_upload(int x0, int y0, int w, int h)
+{
+    /* 24-bit display: R,G,B bytes packed in the PS1 VRAM rows; PSMCT24 takes the same order */
+    int row_bytes = w * 3;
+    int rows_per = (PKT_QW / 2) * 16 / row_bytes;
+    for (int r = 0; r < h; ) {
+        int rh = h - r < rows_per ? h - r : rows_per;
+        int bytes = row_bytes * rh;
+        int qw = (bytes + 15) / 16;
+        image_begin(GS_SET_BITBLTBUF(0, 0, 0, FMV_FBP * 32, 10, GS_PSM_24), 0, r, w, rh, qw);
+        uint8_t *d = (uint8_t *)&s_pkt[s_cur][s_n];
+        for (int j = 0; j < rh; j++) {
+            const uint8_t *row = (const uint8_t *)&g_vram[((y0 + r + j) & 511) * 1024];
+            int start = x0 * 2;
+            if (start + row_bytes <= 2048) memcpy(d, row + start, (size_t)row_bytes);
+            else for (int b = 0; b < row_bytes; b++) d[b] = row[(start + b) & 2047];
+            d += row_bytes;
+        }
+        s_n += qw;
+        r += rh;
+    }
+}
+
+void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
+{
+    static const int widths[4] = { 256, 320, 512, 640 };
+    int w = (disp_mode & 0x40) ? 368 : widths[disp_mode & 3];
+    int interlaced = (disp_mode & 0x24) == 0x24;
+    int h = interlaced ? 480 : 240;
+    int x0 = (int)(disp_start & 0x3FF), y0 = (int)((disp_start >> 10) & 0x1FF);
+    int depth24 = (disp_mode & 0x10) != 0;
+
+    uint32_t t0 = prof_now();
+    if (depth24 && !disp_off) fmv_upload(x0, y0, w, h);
+    gsb_flush();
+    dma_channel_wait(DMA_CHANNEL_GIF, 0);
+    s_dma_busy = 0;
+    prof_add(PROF_PRESENT, t0);
+
+    uint32_t t1 = prof_now();
+    wait_vsync();
+    prof_add(PROF_VSYNC_WAIT, t1);
+
+    if (interlaced != s_crt_mode) {
+        s_crt_mode = interlaced;
+        SetGsCrt(interlaced ? 1 : 0, 2, interlaced ? 0 : 0);       /* NTSC; FIELD mode when interlaced */
+    }
+    int magh = (2560 + w / 2) / w - 1;
+    uint64_t dispfb = depth24 ? GS_SET_DISPFB(FMV_FBP, 10, GS_PSM_24, 0, 0)
+                              : GS_SET_DISPFB(MIRROR_FBP, 16, GS_PSM_16, x0, y0);
+    *GS_REG_PMODE = GS_SET_PMODE(disp_off ? 0 : 1, 0, 1, 0, 0, 0xFF);
+    *GS_REG_DISPFB1 = dispfb;
+    *GS_REG_DISPLAY1 = GS_SET_DISPLAY(652, interlaced ? 50 : 25, magh, 0, w * (magh + 1) - 1, h - 1);
+    *GS_REG_BGCOLOR = GS_SET_BGCOLOR(0, 0, 0);
+}
+
+int gsb_init(void)
+{
+    dma_channel_initialize(DMA_CHANNEL_GIF, NULL, 0);
+    dma_channel_fast_waits(DMA_CHANNEL_GIF);
+    *GS_REG_CSR = GS_SET_CSR(0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0);     /* reset */
+    __asm__ volatile("sync.p");
+    *GS_REG_CSR = 0;
+    SetGsCrt(0, 2, 0);
+    s_crt_mode = 0;
+    s_tag = -1;
+    /* fixed state */
+    ad(GS_REG_FRAME_1, GS_SET_FRAME(MIRROR_FBP, 16, GS_PSM_16, 0));
+    ad(GS_REG_ZBUF_1, GS_SET_ZBUF(0, 0, 1));
+    ad(GS_REG_XYOFFSET_1, GS_SET_XYOFFSET(1024 << 4, 1024 << 4));
+    ad(GS_REG_PRMODECONT, 1);
+    ad(GS_REG_COLCLAMP, 1);
+    ad(GS_REG_TEX1_1, GS_SET_TEX1(0, 0, 0, 0, 0, 0, 0));        /* nearest */
+    ad(GS_REG_TEXA, GS_SET_TEXA(0x40, 1, 0x80));                 /* AEM: black with A=0 -> alpha 0 */
+    ad(GS_REG_DIMX, GS_SET_DIMX(4, 0, 5, 1, 2, 6, 3, 7, 5, 1, 4, 0, 3, 7, 2, 6));   /* PS1 matrix, 3-bit signed */
+    /* clear the whole mirror */
+    gsb_fill(0, 0, 1024, 512, 0);
+    gsb_flush();
+    dma_channel_wait(DMA_CHANNEL_GIF, 0);
+    s_dma_busy = 0;
+    rt_log("gs: native backend: mirror CT16 1024x512 @page %d, FMV CT24 @page %d, %d texture slots\n",
+           MIRROR_FBP, FMV_FBP, TEXC_SLOTS);
+    return 0;
+}
+
+#endif /* _EE */
