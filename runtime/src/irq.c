@@ -165,6 +165,7 @@ static void tick(void)
         irq_raise(RT_IRQ_VBLANK);
         gpu_vblank();
         spu_vblank();
+        memcard_vblank();
         input_vblank();
         pace();
     }

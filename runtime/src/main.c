@@ -131,6 +131,7 @@ int main(int argc, char **argv)
     prof_pc_init();
     input_init();
     audio_out_init();
+    memcard_init();
     memset(&g_cpu, 0, sizeof g_cpu);
     g_rt_cpu = &g_cpu;
     g_cpu.read_word  = psx_read_word;   g_cpu.write_word = psx_write_word;

@@ -53,6 +53,7 @@ void     io_write(uint32_t phys, uint32_t value, int width);
 /* ---- Storage (storage.c) ---- */
 const char *storage_init(const char *override);   /* folder holding the game files, or NULL */
 FILE       *storage_open(const char *name);
+FILE       *storage_open_mode(const char *name, const char *mode);
 
 /* ---- Boot / loop ----------------------------------------------------------- */
 int  exe_load(CPUState *cpu, const char *name, uint32_t sp);

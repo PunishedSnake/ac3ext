@@ -45,6 +45,13 @@ const char *storage_init(const char *override)
     return NULL;
 }
 
+FILE *storage_open_mode(const char *name, const char *mode)
+{
+    char path[192];
+    snprintf(path, sizeof path, "%s%s", s_base, name);
+    return fopen(path, mode);
+}
+
 FILE *storage_open(const char *name)
 {
     char path[192];

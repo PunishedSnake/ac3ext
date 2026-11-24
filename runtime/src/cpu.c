@@ -106,14 +106,26 @@ static void deliver_event(CPUState *cpu, uint32_t cls, uint32_t spec)
 #define EV_HWCARD 0xF4000001u
 #define EV_SWCARD 0xF0000011u
 #define EV_SP_TIMEOUT 0x0100u
-static int s_card_pending;
+#define EV_SP_IOE     0x0004u
+static uint32_t s_card_pending;            /* 0 = nothing, else the EvSp code to deliver */
 
 static void card_finish(CPUState *cpu)
 {
     if (!s_card_pending) return;
+    uint32_t spec = s_card_pending;
     s_card_pending = 0;
-    deliver_event(cpu, EV_SWCARD, EV_SP_TIMEOUT);
-    deliver_event(cpu, EV_HWCARD, EV_SP_TIMEOUT);
+    deliver_event(cpu, EV_SWCARD, spec);
+    deliver_event(cpu, EV_HWCARD, spec);
+}
+
+/* slot from a libcard port number (00h = slot 1, 10h = slot 2) */
+static int card_port(uint32_t a0) { return (a0 >> 4) & 1; }
+
+static void guest_str(uint32_t addr, char *dst, size_t n)
+{
+    size_t i = 0;
+    for (; i + 1 < n; i++) { dst[i] = (char)psx_read_byte(addr + (uint32_t)i); if (!dst[i]) break; }
+    dst[i] = 0;
 }
 
 static void guest_write(uint32_t addr, uint32_t len)
@@ -137,7 +149,10 @@ static int bios_a0(CPUState *cpu, uint32_t fn, uint32_t *ret)
     case 0x72: return 1;                                         /* CdRemove */
     case 0x49: gpu_write(0, A0); return 1;                       /* GPU_cw: one GP0 word */
     case 0x70: return 1;                                         /* _bu_init */
-    case 0xAB: s_card_pending = 1; *ret = 1; return 1;           /* _card_info(port): no card */
+    case 0xAC:                                                   /* _card_load(port): read the directory */
+        s_card_pending = memcard_present(card_port(A0)) ? EV_SP_IOE : EV_SP_TIMEOUT; *ret = 1; return 1;
+    case 0xAB:                                                   /* _card_info(port) */
+        s_card_pending = memcard_present(card_port(A0)) ? EV_SP_IOE : EV_SP_TIMEOUT; *ret = 1; return 1;
     }
     (void)ret;
     return 0;
@@ -171,15 +186,51 @@ static int bios_b0(CPUState *cpu, uint32_t fn, uint32_t *ret)
     case 0x17: return 2;                                         /* ReturnFromException: handled by caller */
     case 0x18: irq_hook_set(0); return 1;                        /* ResetEntryInt */
     case 0x19: irq_hook_set(A0); return 1;                       /* HookEntryInt */
-    case 0x35:                                                   /* FileWrite(fd, src, len) */
+    case 0x35:                                                   /* write(fd, src, len) */
         if (A0 == 1) { guest_write(A1, A2); *ret = A2; return 1; }
-        return 0;
+        if (mc_is_fd((int)A0)) { *ret = (uint32_t)mc_rw((int)A0, A1, A2, 1); s_card_pending = EV_SP_IOE; return 1; }
+        *ret = (uint32_t)-1; return 1;
+    case 0x32: {                                                 /* open(name, mode) */
+        char name[64]; guest_str(A0, name, sizeof name);
+        int fd = mc_open(name, A1);
+        if (fd < 0) rt_log("bios: open(\"%s\", %04" PRIX32 ") failed\n", name, A1);
+        *ret = (uint32_t)fd;
+        if (fd >= 0) s_card_pending = EV_SP_IOE;
+        return 1;
+    }
+    case 0x33: *ret = mc_is_fd((int)A0) ? (uint32_t)mc_lseek((int)A0, (int32_t)A1, (int)A2) : (uint32_t)-1; return 1;   /* lseek */
+    case 0x34:                                                   /* read(fd, dst, len) */
+        if (mc_is_fd((int)A0)) { *ret = (uint32_t)mc_rw((int)A0, A1, A2, 0); s_card_pending = EV_SP_IOE; return 1; }
+        *ret = (uint32_t)-1; return 1;
+    case 0x36: mc_close((int)A0); *ret = 0; return 1;           /* close */
+    case 0x42: { char name[64]; guest_str(A0, name, sizeof name);   /* firstfile(name, direntry) */
+        *ret = mc_firstfile(name, A1) ? A1 : 0; return 1; }
+    case 0x43: *ret = mc_nextfile(A0) ? A0 : 0; return 1;       /* nextfile(direntry) */
+    case 0x44: { char a[64], b[64]; guest_str(A0, a, sizeof a); guest_str(A1, b, sizeof b);   /* rename */
+        *ret = (uint32_t)mc_rename(a, b); return 1; }
+    case 0x45: { char name[64]; guest_str(A0, name, sizeof name);   /* erase */
+        *ret = (uint32_t)mc_erase(name); return 1; }
     case 0x3D: rt_log("%c", (char)A0); return 1;                 /* putchar */
     case 0x3F: {                                                 /* puts */
         uint32_t n = 0; while (n < 1024 && psx_read_byte(A0 + n)) n++;
         guest_write(A0, n); rt_log("\n"); return 1;
     }
     case 0x4A: case 0x4B: case 0x4C: return 1;                  /* InitCard / StartCard / StopCard */
+    case 0x4E: case 0x4F: {                                      /* _card_write / _card_read(port, sector, buf) */
+        uint8_t buf[128];
+        int port = card_port(A0), ok;
+        if (fn == 0x4E) {
+            for (int i = 0; i < 128; i++) buf[i] = psx_read_byte(A2 + (uint32_t)i);
+            ok = memcard_write(port, A1, buf);
+        } else {
+            ok = memcard_read(port, A1, buf);
+            if (ok) for (int i = 0; i < 128; i++) psx_write_byte(A2 + (uint32_t)i, buf[i]);
+        }
+        s_card_pending = ok ? EV_SP_IOE : EV_SP_TIMEOUT;
+        *ret = 1;
+        return 1;
+    }
+    case 0x50: *ret = 1; return 1;                               /* _new_card */
     case 0x56: *ret = 0x674; return 1;                           /* GetC0Table (kernel RAM; patches land harmlessly) */
     case 0x57: *ret = 0x874; return 1;                           /* GetB0Table */
     case 0x5B: *ret = s_clear_pad; s_clear_pad = A0; return 1;  /* ChangeClearPad */

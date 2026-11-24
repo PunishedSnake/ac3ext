@@ -26,6 +26,21 @@ void     spu_cd_push(int16_t l, int16_t r);
 uint32_t spu_cd_queued(void);
 void     spu_vblank(void);
 int      audio_out_init(void);
+/* memory card (memcard.c) */
+void     memcard_init(void);
+int      memcard_present(int port);
+int      memcard_read(int port, uint32_t sector, uint8_t *dst);
+int      memcard_write(int port, uint32_t sector, const uint8_t *src);
+void     memcard_vblank(void);
+int      mc_open(const char *path, uint32_t mode);      /* BIOS "bu00:" files */
+int      mc_is_fd(int fd);
+int      mc_rw(int fd, uint32_t guest, uint32_t len, int write);
+int      mc_lseek(int fd, int32_t off, int whence);
+void     mc_close(int fd);
+int      mc_firstfile(const char *path, uint32_t direntry);
+int      mc_nextfile(uint32_t direntry);
+int      mc_erase(const char *path);
+int      mc_rename(const char *from, const char *to);
 void     audio_out_push(const int16_t *lr, uint32_t frames);
 void rt_edge_poke(void);         /* next block edge takes the slow path (irq.c) */   /* lands a pending controller /ACK (IRQ7) */
 void     irq_raise(int line);
