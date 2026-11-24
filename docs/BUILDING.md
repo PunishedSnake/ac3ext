@@ -59,6 +59,22 @@ make GEN_DIR=work/proj/generated -j$(nproc)
 Result: `build/ac3ext.elf` (≈10.2 MB `.text`, ≈2.6 MB `.bss`). The big generated unit takes a
 couple of minutes at `-O2`.
 
+## 5. Game files (one disc, no swap)
+
+AC3ext reads the game from a single image named `DISC1.BIN` in the game folder, next to the files
+extracted from it (`ACE3.BIN`, `ACE.BPB`, `ACE.BPH`). The two discs differ only in the stream pack
+(movies, XA music, voices), so merge them once and the game never asks for disc 2:
+
+```sh
+python3 tools/ac3tool.py merge-discs "Disc 1.bin" "Disc 2.bin" gamefiles/DISC1.BIN
+# ACE.SPH: 168 streams moved in from disc 2, 0 not on either disc
+```
+
+This works the same for the English-patched pair (patch each disc first, then merge the patched
+images). The result is disc 1 plus disc 2's `ACE.SPB` appended raw, with `ACE.SPH` re-pointed; every
+moved stream is byte-identical to disc 2. It is ~1.3 GB, for your own use only — like the patched
+images, never share it. The patched sectors keep their old EDC/ECC, so it is not meant for burning.
+
 ## Test targets
 
 Both PCSX2 and real hardware are targets. Every change is checked in PCSX2 first; hardware-sensitive

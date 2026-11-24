@@ -102,7 +102,18 @@ static void next_block(Voice *v, int idx)
     decode_block(v);
 }
 
-/* ---- ADSR ---- */
+/* ---- ADSR ----
+ * env_tick() is the per-sample entry: most samples only count down the wait;
+ * the step itself (env_step) runs when the wait expires. A sustain phase that
+ * has reached its limit (7FFFh rising, 0 falling) no longer changes and is
+ * parked (env_wait = INT32_MAX) until the next key-on/off. */
+static void env_step(Voice *v, int idx);
+static inline void env_tick(Voice *v, int idx)
+{
+    if (v->env_wait > 1) { v->env_wait--; return; }
+    env_step(v, idx);
+}
+
 static void env_step(Voice *v, int idx)
 {
     uint16_t a1 = R(0xC08 + idx * 16), a2 = R(0xC0A + idx * 16);
@@ -115,7 +126,8 @@ static void env_step(Voice *v, int idx)
     case PH_RELEASE: exp = (a2 >> 5) & 1; dec = 1; shift = a2 & 31; step = -8; break;
     default: return;
     }
-    if (--v->env_wait > 0) return;
+    if (v->phase == PH_SUSTAIN && ((!dec && v->env >= 0x7FFF) || (dec && v->env <= 0))) { v->env_wait = 0x7FFFFFFF; return; }
+    v->env_wait = 0;
     int32_t cycles = 1 << (shift > 11 ? shift - 11 : 0);
     int32_t delta = step << (shift < 11 ? 11 - shift : 0);
     if (exp && !dec && v->env > 0x6000) cycles *= 4;
@@ -152,6 +164,9 @@ static void key_off(int i)
 {
     if (s_v[i].on && s_v[i].phase != PH_RELEASE) { s_v[i].phase = PH_RELEASE; s_v[i].env_wait = 0; }
 }
+
+/* an ADSR register write may un-park a sustaining voice */
+static void adsr_written(int i) { if (s_v[i].phase == PH_SUSTAIN) s_v[i].env_wait = 0; }
 
 static inline int32_t vol(uint16_t r)
 {
@@ -207,7 +222,7 @@ static void mix_span(int n)
                 if (step > 0x3FFF) step = 0x3FFF;
                 v->counter += step;
                 while ((v->counter >> 12) >= 28) { v->counter -= 28u << 12; next_block(v, i); }
-                env_step(v, i);
+                env_tick(v, i);
             }
             v->out = cur_out[n - 1];
         }
@@ -238,15 +253,17 @@ static void mix_span(int n)
 /* Run the mixer up to the current guest time. */
 void spu_catch_up(void)
 {
+    uint32_t t0 = prof_now();
     uint64_t target = rt_cycles() / 768u;                  /* 33.8688 MHz / 768 = 44100 Hz */
     if (target - s_sample_clock > 44100u) s_sample_clock = target - 44100u;   /* after long stalls */
-    if (!(R(0xDAA) & 0x8000)) { s_sample_clock = target; return; }           /* SPU disabled */
+    if (!(R(0xDAA) & 0x8000)) { s_sample_clock = target; prof_add(PROF_SPU, t0); return; }   /* SPU disabled */
     while (s_sample_clock < target) {
         uint64_t n = target - s_sample_clock;
         if (n > SPAN) n = SPAN;
         mix_span((int)n);
         s_sample_clock += n;
     }
+    prof_add(PROF_SPU, t0);
 }
 
 /* ---- registers ---- */
@@ -277,6 +294,7 @@ static void write16(uint32_t a, uint16_t v)
         s_v[(a - 0xC00) >> 4].repeat = (uint32_t)v * 8;
         return;
     }
+    if (a < 0xD80 && ((a & 15) == 0x8 || (a & 15) == 0xA)) { R(a) = v; adsr_written((int)(a - 0xC00) >> 4); return; }
     switch (a) {
     case 0xD88: for (int i = 0; i < 16; i++) if (v >> i & 1) key_on(i); return;
     case 0xD8A: for (int i = 0; i < 8; i++) if (v >> i & 1) key_on(16 + i); return;

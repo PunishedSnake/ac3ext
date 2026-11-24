@@ -28,7 +28,7 @@ void prof_frame(void)
     s_frame_start = now;
     if (++s_frames % 60 == 0 && s_total) {
         uint64_t other = s_total - s_acc[PROF_RASTER] - s_acc[PROF_PRESENT] - s_acc[PROF_VSYNC_WAIT]
-                       - s_acc[PROF_MDEC] - s_acc[PROF_UPLOAD] - s_acc[PROF_GSB];
+                       - s_acc[PROF_MDEC] - s_acc[PROF_UPLOAD] - s_acc[PROF_GSB] - s_acc[PROF_SPU];
         extern uint32_t g_gate_slow, g_gate_crc_bytes;
         rt_log("prof: gate slow %lu crc-bytes %lu per frame\n", (unsigned long)(g_gate_slow / 60), (unsigned long)(g_gate_crc_bytes / 60));
         g_gate_slow = g_gate_crc_bytes = 0;
@@ -40,9 +40,9 @@ void prof_frame(void)
               rt_log("touch: line %08X x%u\n", 0x80000000u + bi * 64, best); g_touch_hist[bi] = 0; }
           if (n % 50 == 0) for (uint32_t i = 0; i < 32768; i++) g_touch_hist[i] = 0; }
 #endif
-        rt_log("prof: detail mdec %llu upload %llu gs-build %llu (ms)\n",
+        rt_log("prof: detail mdec %llu upload %llu gs-build %llu spu %llu (ms)\n",
                (unsigned long long)(s_acc[PROF_MDEC] / TICKS_PER_MS), (unsigned long long)(s_acc[PROF_UPLOAD] / TICKS_PER_MS),
-               (unsigned long long)(s_acc[PROF_GSB] / TICKS_PER_MS));
+               (unsigned long long)(s_acc[PROF_GSB] / TICKS_PER_MS), (unsigned long long)(s_acc[PROF_SPU] / TICKS_PER_MS));
         rt_log("prof: 60 frames in %llu ms | game %llu raster %llu present %llu vsync-wait %llu (ms) | per frame: %lu dispatches, %lu edges, %lu gp0 words, %lu idle skips\n",
                (unsigned long long)(s_total / TICKS_PER_MS), (unsigned long long)(other / TICKS_PER_MS),
                (unsigned long long)(s_acc[PROF_RASTER] / TICKS_PER_MS), (unsigned long long)(s_acc[PROF_PRESENT] / TICKS_PER_MS),

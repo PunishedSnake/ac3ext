@@ -431,6 +431,9 @@ void gpu_vblank(void)
     static int every = -1;
     if (every < 0) { const char *e = getenv("AC3_VRAM_DUMP"); every = e ? atoi(e) : 0; }
     if (every > 0 && s_frame % (uint32_t)every == 0) dump_vram(s_frame);
+    { static int ram_at = -1;
+      if (ram_at < 0) { const char *e = getenv("AC3_RAM_DUMP"); ram_at = e ? atoi(e) : 0; }
+      if (ram_at && s_frame == (uint32_t)ram_at) { FILE *f = fopen("ram.bin", "wb"); if (f) { fwrite(g_ram, 1, 0x200000, f); fclose(f); } } }
     static int severy = -1;
     if (severy < 0) { const char *e = getenv("AC3_SCREEN_DUMP"); severy = e ? atoi(e) : 0; }
     if (severy > 0 && s_frame % (uint32_t)severy == 0 && !s_disp_off) dump_screen(s_frame);

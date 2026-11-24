@@ -66,6 +66,11 @@ def cmd_make(a):
     print(f"wrote {a.out}: {len(p['images'])} images, {len(p['disc_set'])} disc(s)")
 
 
+def cmd_merge(a):
+    from ac3lib.merge import merge_discs
+    merge_discs(a.disc1, a.disc2, a.out)
+
+
 def cmd_verify(a):
     with open(a.profile) as f:
         p = json.load(f)
@@ -89,6 +94,8 @@ def main():
     s = sub.add_parser('make-profile'); s.add_argument('out')
     s.add_argument('--disc', action='append', required=True, metavar='LABEL=PATH')
     s.add_argument('--game-id', default='SLPS-02020'); s.set_defaults(fn=cmd_make)
+    s = sub.add_parser('merge-discs', help='one image with both discs\' streams (no disc swap)')
+    s.add_argument('disc1'); s.add_argument('disc2'); s.add_argument('out'); s.set_defaults(fn=cmd_merge)
     s = sub.add_parser('verify-profile'); s.add_argument('profile'); s.add_argument('discs', nargs='+')
     s.set_defaults(fn=cmd_verify)
     a = ap.parse_args()

@@ -95,7 +95,7 @@ int  display_paces(void);                     /* 1 if present() waits for the re
 int  input_init(void);
 
 /* ---- Profiling (EE COP0 Count, 294.912 MHz; host: monotonic ns) ---- */
-enum { PROF_RASTER, PROF_PRESENT, PROF_VSYNC_WAIT, PROF_CD, PROF_MDEC, PROF_UPLOAD, PROF_GSB, PROF_COUNT };
+enum { PROF_RASTER, PROF_PRESENT, PROF_VSYNC_WAIT, PROF_CD, PROF_MDEC, PROF_UPLOAD, PROF_GSB, PROF_SPU, PROF_COUNT };
 uint32_t prof_now(void);
 void     prof_add(int bucket, uint32_t start);
 void     prof_frame(void);
