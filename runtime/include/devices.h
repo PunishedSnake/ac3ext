@@ -49,6 +49,10 @@ uint32_t sio0_read(uint32_t off, int width);
 void     sio0_write(uint32_t off, uint32_t value, int width);
 void     input_vblank(void);
 
+/* ---- MDEC (mdec.c) ---- */
+uint32_t mdec_read(uint32_t port);           /* 0 = data out, 4 = status */
+void     mdec_write(uint32_t port, uint32_t value);   /* 0 = command/param, 4 = control */
+
 /* ---- GPU (gpu.c) ---- */
 uint32_t gpu_read(uint32_t port);            /* 0 = GPUREAD, 4 = GPUSTAT */
 void     gpu_write(uint32_t port, uint32_t value);   /* 0 = GP0, 4 = GP1 */

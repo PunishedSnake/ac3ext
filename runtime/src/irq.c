@@ -36,7 +36,7 @@ static int      s_chain_n[4];
  * we wait until real time has caught up with guest time (AC3_NO_PACING=1 on
  * the host harness disables this for fast-forward runs). */
 #define PSX_CLOCK_HZ        33868800u
-#define CYCLES_PER_EDGE     8u
+#define CYCLES_PER_EDGE     12u           /* R3000 block incl. load delays; libetc's VSync wait needs > 9 */
 #define CYCLES_PER_VBLANK   (PSX_CLOCK_HZ / 60u)          /* 564480; NTSC is 59.94 Hz, see pacing */
 
 static uint64_t s_cycles;

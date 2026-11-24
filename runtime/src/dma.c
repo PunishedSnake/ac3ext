@@ -1,6 +1,6 @@
 /* DMA controller: channels at 1F801080 + 0x10*ch (MADR, BCR, CHCR), DPCR 1F8010F0,
  * DICR 1F8010F4. Transfers complete immediately when started.
- *   ch2 GPU (block / linked list), ch3 CD-ROM, ch4 SPU (accepted, not played yet),
+ *   ch0/1 MDEC in/out, ch2 GPU (block / linked list), ch3 CD-ROM, ch4 SPU (accepted, not played yet),
  *   ch6 OTC (ordering-table clear). */
 #include "ac3rt.h"
 #include "devices.h"
@@ -38,6 +38,16 @@ static void run(int ch)
     uint32_t chcr = s_chcr[ch], addr = s_madr[ch] & 0x1FFFFC;
     int to_device = chcr & 1, sync = (chcr >> 9) & 3;
     switch (ch) {
+    case 0: {                                                /* MDEC in */
+        uint32_t n = words_of(ch);
+        for (uint32_t i = 0; i < n; i++) mdec_write(0, psx_read_word(0x80000000u | ((addr + 4 * i) & 0x1FFFFC)));
+        break;
+    }
+    case 1: {                                                /* MDEC out */
+        uint32_t n = words_of(ch);
+        for (uint32_t i = 0; i < n; i++) psx_write_word(0x80000000u | ((addr + 4 * i) & 0x1FFFFC), mdec_read(0));
+        break;
+    }
     case 2:
         if (sync == 2) gpu_dma_linked_list(addr);
         else gpu_dma_block(addr, words_of(ch), to_device);

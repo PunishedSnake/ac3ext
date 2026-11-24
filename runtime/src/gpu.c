@@ -1,18 +1,23 @@
 /* PS1 GPU front end: GPUSTAT, GP0/GP1 packet parsing, VRAM transfers, DMA2.
  *
- * M1 status: VRAM transfers and fills are applied to a 1024x512x16 VRAM model;
- * drawing primitives are parsed and counted but not rasterised yet (the GS
- * backend comes next). Host builds can dump VRAM with AC3_VRAM_DUMP=<frames>.
+ * Primitives are drawn by the reference software rasteriser (gpu_raster.c)
+ * into a 1024x512x16 VRAM model. Host builds can dump VRAM (AC3_VRAM_DUMP=N)
+ * or the visible display area (AC3_SCREEN_DUMP=N) every N frames.
  */
 #include <stdlib.h>
 #include <string.h>
 #include "ac3rt.h"
 #include "devices.h"
+#include "gpu_internal.h"
 
 #define VRAM_W 1024
 #define VRAM_H 512
 
-static uint16_t s_vram[VRAM_W * VRAM_H];
+uint16_t g_vram[VRAM_W * VRAM_H];
+#define s_vram g_vram
+static RasterState s_rs = { .clip_x1 = 1023, .clip_y1 = 511 };
+static int s_pl_gouraud, s_pl_semi, s_pl_have_color;
+static uint32_t s_pl_c, s_pl_xy, s_pl_next_c;
 static uint32_t s_cmd[16];
 static int      s_cmd_len, s_cmd_need;
 static uint32_t s_texpage, s_draw_area_tl, s_draw_area_br, s_draw_offset, s_mask_bits, s_tex_window;
@@ -30,6 +35,14 @@ static uint32_t s_frame, s_prims, s_uploads, s_fills;
 
 static void vram_put(uint32_t x, uint32_t y, uint16_t v) { s_vram[(y & 511) * VRAM_W + (x & 1023)] = v; }
 static uint16_t vram_get(uint32_t x, uint32_t y) { return s_vram[(y & 511) * VRAM_W + (x & 1023)]; }
+
+void gpu_set_texpage(RasterState *rs, uint32_t tp)
+{
+    rs->tp_x = (int)(tp & 15) * 64;
+    rs->tp_y = (int)((tp >> 4) & 1) * 256;
+    rs->semi_mode = (int)((tp >> 5) & 3);
+    rs->tp_depth = (int)((tp >> 7) & 3);
+}
 
 static int gp0_length(uint32_t w)
 {
@@ -62,7 +75,21 @@ static void exec_gp0(void)
         uint32_t w = ((s_cmd[2] & 0x3FF) + 15) & ~15u, h = (s_cmd[2] >> 16) & 0x1FF;
         for (uint32_t j = 0; j < h; j++) for (uint32_t i = 0; i < w; i++) vram_put(x + i, y + j, px);
         s_fills++;
-    } else if (op >= 0x20 && op < 0x80) {
+    } else if (op >= 0x20 && op < 0x40) {
+        raster_polygon(&s_rs, s_cmd);
+        s_prims++;
+    } else if (op >= 0x60 && op < 0x80) {
+        raster_rect(&s_rs, s_cmd);
+        s_prims++;
+    } else if (op >= 0x40 && op < 0x60) {
+        int g = (op & 0x10) != 0, semi = (op & 0x02) != 0;
+        if (g) raster_line(&s_rs, s_cmd[0], s_cmd[1], s_cmd[2], s_cmd[3], 1, semi);
+        else raster_line(&s_rs, s_cmd[0], s_cmd[1], s_cmd[0], s_cmd[2], 0, semi);
+        if (op & 0x08) {                                   /* polyline: keep the last vertex */
+            s_pl_gouraud = g; s_pl_semi = semi; s_pl_have_color = 0;
+            s_pl_c = g ? s_cmd[2] : s_cmd[0];
+            s_pl_xy = g ? s_cmd[3] : s_cmd[2];
+        }
         s_prims++;
     } else if (op >= 0x80 && op < 0xA0) {              /* VRAM -> VRAM copy */
         uint32_t sx = s_cmd[1] & 0x3FF, sy = (s_cmd[1] >> 16) & 0x1FF;
@@ -76,12 +103,23 @@ static void exec_gp0(void)
         s_xfer = (op < 0xC0) ? 1 : 2;
         if (s_xfer == 1) s_uploads++;
     } else switch (op) {
-        case 0xE1: s_texpage = s_cmd[0] & 0x3FFF; break;
-        case 0xE2: s_tex_window = s_cmd[0] & 0xFFFFF; break;
-        case 0xE3: s_draw_area_tl = s_cmd[0] & 0xFFFFF; break;
-        case 0xE4: s_draw_area_br = s_cmd[0] & 0xFFFFF; break;
-        case 0xE5: s_draw_offset = s_cmd[0] & 0x3FFFFF; break;
-        case 0xE6: s_mask_bits = s_cmd[0] & 3; break;
+        case 0xE1:
+            s_texpage = s_cmd[0] & 0x3FFF;
+            gpu_set_texpage(&s_rs, s_texpage);
+            s_rs.flip_x = (s_cmd[0] >> 12) & 1; s_rs.flip_y = (s_cmd[0] >> 13) & 1;
+            break;
+        case 0xE2:
+            s_tex_window = s_cmd[0] & 0xFFFFF;
+            s_rs.tw_mask_x = (int)(s_tex_window & 31); s_rs.tw_mask_y = (int)((s_tex_window >> 5) & 31);
+            s_rs.tw_off_x = (int)((s_tex_window >> 10) & 31); s_rs.tw_off_y = (int)((s_tex_window >> 15) & 31);
+            break;
+        case 0xE3: s_draw_area_tl = s_cmd[0] & 0xFFFFF;
+            s_rs.clip_x0 = (int)(s_draw_area_tl & 0x3FF); s_rs.clip_y0 = (int)((s_draw_area_tl >> 10) & 0x1FF); break;
+        case 0xE4: s_draw_area_br = s_cmd[0] & 0xFFFFF;
+            s_rs.clip_x1 = (int)(s_draw_area_br & 0x3FF); s_rs.clip_y1 = (int)((s_draw_area_br >> 10) & 0x1FF); break;
+        case 0xE5: s_draw_offset = s_cmd[0] & 0x3FFFFF;
+            s_rs.off_x = (int32_t)(s_draw_offset << 21) >> 21; s_rs.off_y = (int32_t)(s_draw_offset << 10) >> 21; break;
+        case 0xE6: s_mask_bits = s_cmd[0] & 3; s_rs.mask_set = s_mask_bits & 1; s_rs.mask_check = (s_mask_bits >> 1) & 1; break;
         case 0x1F: s_irq = 1; irq_raise(RT_IRQ_GPU); break;
         default: break;                                /* 00 nop, 01 clear cache */
     }
@@ -96,7 +134,11 @@ static void gp0(uint32_t w)
         return;
     }
     if (s_polyline && s_cmd_len >= 3) {                /* polyline continues until terminator */
-        if ((w & 0xF000F000u) == 0x50005000u) { s_polyline = 0; s_cmd_len = 0; s_prims++; }
+        if ((w & 0xF000F000u) == 0x50005000u) { s_polyline = 0; s_cmd_len = 0; return; }
+        if (s_pl_gouraud && !s_pl_have_color) { s_pl_next_c = w; s_pl_have_color = 1; return; }
+        uint32_t c = s_pl_gouraud ? s_pl_next_c : s_pl_c;
+        raster_line(&s_rs, s_pl_c, s_pl_xy, c, w, s_pl_gouraud, s_pl_semi);
+        s_pl_c = c; s_pl_xy = w; s_pl_have_color = 0;
         return;
     }
     if (s_cmd_len == 0) s_cmd_need = gp0_length(w);
@@ -189,6 +231,36 @@ void gpu_dma_linked_list(uint32_t addr)
 }
 
 #ifndef _EE
+static void dump_screen(uint32_t frame)
+{
+    static const int widths[4] = { 256, 320, 512, 640 };
+    int w = (s_disp_mode & 0x40) ? 368 : widths[s_disp_mode & 3];
+    int h = (s_disp_mode & 0x24) == 0x24 ? 480 : 240;
+    int x0 = (int)(s_disp_start & 0x3FF), y0 = (int)((s_disp_start >> 10) & 0x1FF);
+    char name[64];
+    snprintf(name, sizeof name, "screen_%05" PRIu32 ".ppm", frame);
+    FILE *f = fopen(name, "wb");
+    if (!f) return;
+    fprintf(f, "P6\n%d %d\n255\n", w, h);
+    int depth24 = (s_disp_mode & 0x10) != 0;              /* 24-bit display (FMVs) */
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+            uint8_t rgb[3];
+            if (depth24) {
+                for (int k = 0; k < 3; k++) {             /* byte (3x+k) of the row, halfword-packed */
+                    int byte = x * 3 + k;
+                    uint16_t hw = vram_get((uint32_t)(x0 + byte / 2), (uint32_t)(y0 + y));
+                    rgb[k] = (uint8_t)(byte & 1 ? hw >> 8 : hw);
+                }
+            } else {
+                uint16_t p = vram_get((uint32_t)(x0 + x), (uint32_t)(y0 + y));
+                rgb[0] = (uint8_t)((p & 31) << 3); rgb[1] = (uint8_t)(((p >> 5) & 31) << 3); rgb[2] = (uint8_t)(((p >> 10) & 31) << 3);
+            }
+            fwrite(rgb, 1, 3, f);
+        }
+    fclose(f);
+}
+
 static void dump_vram(uint32_t frame)
 {
     char name[64];
@@ -209,17 +281,24 @@ void gpu_vblank(void)
 {
     s_odd ^= 1;
     s_frame++;
-    if (s_prims || s_uploads || s_fills) {
+    extern uint32_t g_mdec_decodes;
+    static uint32_t last_mdec;
+    uint32_t mdec = g_mdec_decodes - last_mdec;
+    last_mdec = g_mdec_decodes;
+    if (s_prims || s_uploads || mdec || s_frame % 300 == 0) {
         static uint32_t logged;
-        if (logged++ < 40)
-            rt_log("frame %" PRIu32 ": %" PRIu32 " prims, %" PRIu32 " uploads, %" PRIu32 " fills, display %s at %" PRIu32 ",%" PRIu32 "\n",
-                   s_frame, s_prims, s_uploads, s_fills, s_disp_off ? "off" : "on",
+        if (logged++ < 200)
+            rt_log("frame %" PRIu32 ": %" PRIu32 " prims, %" PRIu32 " uploads, %" PRIu32 " fills, %" PRIu32 " mdec, display %s at %" PRIu32 ",%" PRIu32 "\n",
+                   s_frame, s_prims, s_uploads, s_fills, mdec, s_disp_off ? "off" : "on",
                    s_disp_start & 0x3FF, (s_disp_start >> 10) & 0x1FF);
     }
 #ifndef _EE
     static int every = -1;
     if (every < 0) { const char *e = getenv("AC3_VRAM_DUMP"); every = e ? atoi(e) : 0; }
     if (every > 0 && s_frame % (uint32_t)every == 0) dump_vram(s_frame);
+    static int severy = -1;
+    if (severy < 0) { const char *e = getenv("AC3_SCREEN_DUMP"); severy = e ? atoi(e) : 0; }
+    if (severy > 0 && s_frame % (uint32_t)severy == 0 && !s_disp_off) dump_screen(s_frame);
 #endif
     s_prims = s_uploads = s_fills = 0;
 }
