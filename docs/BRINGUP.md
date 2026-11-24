@@ -35,8 +35,16 @@ Boot trace up to the first wait:
 | I/O R 1F801814 | GPU status |
 | loop @ 0x800A4180 | libcd wait: polls `VSync(-1)` (0x800A2098) for a deadline, prints "CD timeout: " after 0x3C0000 polls |
 
+## 2026-11-24: test targets
+
+- Both PCSX2 (headless, `tools/run_pcsx2.sh`) and real hardware.
+- `runtime/src/storage.c` finds the game-file folder: command-line folder, then `host:` (PCSX2
+  HostFs, `HOST_BOOT=1`), then `mass:/AC3EXT/` (USB; IOP modules still to load).
+- Logs mirror to the EE SIO port (`SIO_LOG=1`) for PCSX2's EE console and a hardware SIO cable.
+
 ## Next
 
+0. First PCSX2 run with a user-supplied BIOS; USB IOP module loading for hardware.
 1. Interrupt controller (I_STAT/I_MASK) + exception entry through the HLE BIOS
    (HookEntryInt, event handlers), driven by a VBlank tick.
 2. CD-ROM controller model (0x1F801800-3): commands, responses, IRQ, data reads served from

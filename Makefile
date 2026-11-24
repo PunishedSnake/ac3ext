@@ -27,6 +27,22 @@ EE_OBJS  = $(RT_OBJS) $(GEN_OBJS)
 
 EE_INCS   = -Iruntime/include -I$(PSXRECOMP)/runtime/include -I$(PSXRECOMP)/recompiler/build
 EE_CFLAGS = -DPSX_NO_DEBUG_TOOLS
+
+# Build switches (0/1): HOST_BOOT = also look for game files on PCSX2 host:,
+# SIO_LOG = mirror logs to the EE serial port (PCSX2 EE console / SIO cable),
+# TRACE = periodic PC samples from the dispatch loop.
+HOST_BOOT ?= 1
+SIO_LOG   ?= 1
+TRACE     ?= 0
+ifeq ($(HOST_BOOT),1)
+EE_CFLAGS += -DAC3_HOST_BOOT
+endif
+ifeq ($(SIO_LOG),1)
+EE_CFLAGS += -DAC3_SIO_LOG
+endif
+ifeq ($(TRACE),1)
+EE_CFLAGS += -DAC3_TRACE
+endif
 EE_DBGINFOFLAGS =
 
 all: $(EE_BIN)

@@ -1,21 +1,20 @@
 /* AC3ext entry point: load the resident program and run the dispatch loop.
  *
  * Boot model: the PS1 loader (SLPS_020.20) and BIOS are not executed. The
- * runtime loads ACE3.BIN itself (PS-X EXE) and enters it, and BIOS calls are
+ * runtime loads ACE3.BIN itself (PS-X EXE, found by storage.c) and enters it, and BIOS calls are
  * served by HLE (cpu.c). Whether the loader does anything ACE3.BIN depends on
  * is an open M1 question.
  */
 #include <string.h>
 #include "ac3rt.h"
 
-#define DEFAULT_EXE  "host:ACE3.BIN"
 #define PSX_STACK    0x801FFF00u     /* SYSTEM.CNF: STACK = 801FFF00 */
 
 static CPUState g_cpu;
 
 int exe_load(CPUState *cpu, const char *path, uint32_t sp)
 {
-    FILE *f = fopen(path, "rb");
+    FILE *f = storage_open(path);
     if (!f) { rt_log("cannot open %s\n", path); return -1; }
     uint8_t hdr[0x800];
     if (fread(hdr, 1, sizeof hdr, f) != sizeof hdr || memcmp(hdr, "PS-X EXE", 8) != 0) {
@@ -40,16 +39,19 @@ int exe_load(CPUState *cpu, const char *path, uint32_t sp)
 
 int main(int argc, char **argv)
 {
-    const char *exe = argc > 1 ? argv[1] : DEFAULT_EXE;
     rt_log("AC3ext runtime (M1 bring-up)\n");
+    const char *base = storage_init(argc > 1 ? argv[1] : NULL);
+    if (!base)
+        rt_fatal("game files not found (need ACE3.BIN, ACE.BPB, ... in host: or mass:/AC3EXT/)\n");
+    rt_log("game files: %s\n", base);
     memset(&g_cpu, 0, sizeof g_cpu);
     g_cpu.read_word  = psx_read_word;   g_cpu.write_word = psx_write_word;
     g_cpu.read_half  = psx_read_half;   g_cpu.write_half = psx_write_half;
     g_cpu.read_byte  = psx_read_byte;   g_cpu.write_byte = psx_write_byte;
     g_cpu.read_fudge = 0x20; g_cpu.ld_which_t = 0x20;   /* no pending load */
     g_cpu.cop0[12] = 0x00000000u;   /* SR */
-    if (exe_load(&g_cpu, exe, PSX_STACK) != 0)
-        rt_fatal("could not load %s\n", exe);
+    if (exe_load(&g_cpu, "ACE3.BIN", PSX_STACK) != 0)
+        rt_fatal("could not load ACE3.BIN\n");
 
     for (uint64_t steps = 0;; steps++) {
         if (bios_hle_dispatch(&g_cpu))

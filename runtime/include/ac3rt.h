@@ -44,8 +44,12 @@ void     psx_write_byte(uint32_t addr, uint8_t value);
 uint32_t io_read(uint32_t phys, int width);
 void     io_write(uint32_t phys, uint32_t value, int width);
 
+/* ---- Storage (storage.c) ---- */
+const char *storage_init(const char *override);   /* folder holding the game files, or NULL */
+FILE       *storage_open(const char *name);
+
 /* ---- Boot / loop ----------------------------------------------------------- */
-int  exe_load(CPUState *cpu, const char *path, uint32_t sp);
+int  exe_load(CPUState *cpu, const char *name, uint32_t sp);
 int  bios_hle_dispatch(CPUState *cpu);       /* 1 if pc was a BIOS vector and was handled */
 void rt_fatal(const char *fmt, ...) __attribute__((noreturn, format(printf, 1, 2)));
 void rt_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));

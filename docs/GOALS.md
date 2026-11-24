@@ -3,7 +3,7 @@
 The living, editable version of this list is the project's "AC3ext — Project Goals" doc; this file is
 the version-controlled copy. Tick items here as they land.
 
-The original game runs at **30 FPS**: the baseline is a locked 30, and 60 FPS is a stretch goal.
+Test targets: **PCSX2 and real hardware** (Japanese console). The original game runs at **30 FPS**: the baseline is a locked 30, and 60 FPS is a stretch goal.
 
 ## Milestones
 
@@ -66,7 +66,6 @@ The original game runs at **30 FPS**: the baseline is a locked 30, and 60 FPS is
 
 ## Open questions
 
-- Primary test target: real PS2, PCSX2, or both?
 - Licence for our own code (psxrecomp is PolyForm Noncommercial; the JP scaffold is GPL-3)
 - Does the game check the disc number beyond the `ACE.SPH` bits?
 - Confirm overlay module roles at runtime

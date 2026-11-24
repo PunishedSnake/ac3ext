@@ -2,12 +2,29 @@
 #include <stdarg.h>
 #include <stdlib.h>
 #include "ac3rt.h"
+#if defined(_EE) && defined(AC3_SIO_LOG)
+#include <sio.h>
+#endif
+
+/* Logging: stdout always; with AC3_SIO_LOG also the EE serial port, which
+ * PCSX2 shows in its EE console and real hardware sends over a SIO cable. */
+static void emit(const char *prefix, const char *fmt, va_list ap)
+{
+    char buf[512];
+    int n = prefix ? snprintf(buf, sizeof buf, "%s", prefix) : 0;
+    vsnprintf(buf + n, sizeof buf - (size_t)n, fmt, ap);
+    fputs(buf, stdout);
+    fflush(stdout);
+#if defined(_EE) && defined(AC3_SIO_LOG)
+    sio_putsn(buf);
+#endif
+}
 
 void rt_log(const char *fmt, ...)
 {
     va_list ap;
     va_start(ap, fmt);
-    vprintf(fmt, ap);
+    emit(NULL, fmt, ap);
     va_end(ap);
 }
 
@@ -15,10 +32,13 @@ void rt_fatal(const char *fmt, ...)
 {
     va_list ap;
     va_start(ap, fmt);
-    printf("FATAL: ");
-    vprintf(fmt, ap);
+    emit("FATAL: ", fmt, ap);
     va_end(ap);
+#ifdef _EE
     for (;;) { }
+#else
+    exit(1);
+#endif
 }
 
 /* R3000 'syscall' instruction. libapi uses a0 = 1 (EnterCriticalSection) and

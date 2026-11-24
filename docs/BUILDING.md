@@ -59,6 +59,34 @@ make GEN_DIR=work/proj/generated -j$(nproc)
 Result: `build/ac3ext.elf` (≈10.2 MB `.text`, ≈2.6 MB `.bss`). The big generated unit takes a
 couple of minutes at `-O2`.
 
+## Test targets
+
+Both PCSX2 and real hardware are targets. Every change is checked in PCSX2 first; hardware-sensitive
+changes also go to a real console before they count as done.
+
+### PCSX2 (headless)
+
+PCSX2 2.8.0 (Linux AppImage) runs under Xvfb. You supply your own BIOS dump.
+
+```sh
+python3 tools/ac3tool.py extract "Disc 1.bin" ACE3.BIN gamefiles/ACE3.BIN   # plus ACE.BPB/BPH/SPB/SPH
+tools/run_pcsx2.sh --bios /path/to/your-bios.bin --files gamefiles --seconds 30 \
+                   --pcsx2 /path/to/pcsx2/squashfs-root/AppRun
+```
+
+The script writes a portable PCSX2 config with `[EmuCore] HostFs = true` (game files are read from
+`host:`), EE/IOP console logging on, the software GS renderer, and `[SPU2/Output] Backend = Null`
+(otherwise a modal audio error dialog stalls headless runs). Log: `build/pcsx2/pcsx2.log`.
+
+### Real hardware
+
+Copy `ac3ext.elf` and the game files to `mass:/AC3EXT/` on a USB stick and launch the ELF from your
+loader. **Pending (M1):** loading the USB IOP modules (`usbd`, `bdm`, `usbmass_bd`, `bdmfs_fatfs`)
+so `mass:` is available; until then hardware boots stop at "game files not found".
+
+Build switches: `make HOST_BOOT=0` for a hardware-only build (no `host:` probe), `SIO_LOG=1` (default)
+mirrors logs to the EE serial port, `TRACE=1` adds dispatch-loop PC samples.
+
 ## Host harness (development)
 
 The same runtime and generated sources build with the host GCC, which gives a fast loop for
