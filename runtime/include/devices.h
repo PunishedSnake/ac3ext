@@ -18,10 +18,20 @@ enum {
 };
 extern uint32_t g_istat, g_imask;
 void sio0_deliver_ack(void);
+/* SPU (spu.c) and audio output (audio_out.c) */
+uint32_t spu_read(uint32_t off, int width);
+void     spu_write(uint32_t off, uint32_t value, int width);
+void     spu_dma(uint32_t addr, uint32_t words, int to_spu);
+void     spu_cd_push(int16_t l, int16_t r);
+uint32_t spu_cd_queued(void);
+void     spu_vblank(void);
+int      audio_out_init(void);
+void     audio_out_push(const int16_t *lr, uint32_t frames);
 void rt_edge_poke(void);         /* next block edge takes the slow path (irq.c) */   /* lands a pending controller /ACK (IRQ7) */
 void     irq_raise(int line);
 void     psx_check_interrupts_at(CPUState *cpu, uint32_t resume_pc);
-uint64_t rt_time_us(void);                 /* monotonic microseconds since boot */
+uint64_t rt_time_us(void);
+uint64_t rt_cycles(void);                  /* guest CPU cycles since boot */                 /* monotonic microseconds since boot */
 void     irq_hook_set(uint32_t jmpbuf);      /* BIOS HookEntryInt */
 void     irq_return_from_exception(CPUState *cpu);   /* BIOS ReturnFromException */
 int      irq_in_exception(void);

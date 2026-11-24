@@ -29,7 +29,7 @@ EE_OBJS  = $(RT_OBJS) $(GEN_OBJS)
 EE_INCS   = -Iruntime/include -I$(PSXRECOMP)/runtime/include -I$(PSXRECOMP)/recompiler/build -I$(GSKIT)/include
 GSKIT    ?= $(PS2DEV)/gsKit
 EE_LDFLAGS = -L$(GSKIT)/lib
-EE_LIBS   = -lgskit -ldmakit -ldma -lpad -lpatches
+EE_LIBS   = -lgskit -ldmakit -ldma -laudsrv -lpad -lpatches
 EE_CFLAGS = -DPSX_NO_DEBUG_TOOLS
 
 # Build switches (0/1): HOST_BOOT = also look for game files on PCSX2 host:,
@@ -58,10 +58,12 @@ all: $(EE_BIN)
 
 # Generated code: no warnings (machine output), same optimisation level.
 # Generated functions take the guest CPU as `CPUState* cpu`; marking it __restrict
-# lets GCC keep guest registers in host registers across guest RAM stores.
+# lets GCC keep guest registers in host registers across guest RAM stores. The
+# dispatcher reports each gate-validated function to main.c's front cache.
 $(BUILD)/gensrc/%.c: $(GEN_DIR)/%.c
 	@mkdir -p $(dir $@)
-	sed 's/(CPUState\* cpu)/(CPUState* __restrict cpu)/' $< > $@
+	sed -e 's/(CPUState\* cpu)/(CPUState* __restrict cpu)/' \
+	    -e 's/^    v->fn(cpu);$$/    ac3_dispatch_note(addr, v->fn); v->fn(cpu);/' $< > $@
 
 $(BUILD)/gen/%.o: $(BUILD)/gensrc/%.c
 	$(DIR_GUARD)
@@ -69,7 +71,7 @@ $(BUILD)/gen/%.o: $(BUILD)/gensrc/%.c
 
 $(BUILD)/rt/%.o: runtime/src/%.S
 	$(DIR_GUARD)
-	$(EE_CC) -c $< -o $@
+	$(EE_CC) -DPS2SDK_IRX=$(PS2SDK)/iop/irx -c $< -o $@
 
 $(BUILD)/rt/%.o: runtime/src/%.c runtime/include/ac3rt.h
 	$(DIR_GUARD)

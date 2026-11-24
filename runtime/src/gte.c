@@ -26,37 +26,44 @@ static void unr_init(void)
 static int16_t lo16(uint32_t v) { return (int16_t)(v & 0xFFFF); }
 static int16_t hi16(uint32_t v) { return (int16_t)(v >> 16); }
 
-/* matrices: 0 = rotation (ctrl 0-4), 1 = light (8-12), 2 = light colour (16-20) */
-static int16_t mat(CPUState *cpu, int m, int row, int col)
+/* Control registers decoded once per command (generated code also writes
+ * gte_ctrl[] directly, so no caching across commands):
+ * matrices 0 = rotation (ctrl 0-4), 1 = light (8-12), 2 = light colour (16-20);
+ * vectors 0 = TR (5-7), 1 = BK (13-15), 2 = FC (21-23). */
+static int32_t s_mat[3][9], s_vec[3][3];
+
+static void decode_ctrl(CPUState *cpu)
 {
-    int base = m == 0 ? 0 : m == 1 ? 8 : 16;
-    int idx = row * 3 + col;                   /* 0..8, packed two per register */
-    uint32_t w = C(base + idx / 2);
-    return (idx & 1) ? hi16(w) : lo16(w);
+    for (int m = 0; m < 3; m++) {
+        int base = m * 8;
+        for (int idx = 0; idx < 9; idx++) {
+            uint32_t w = C(base + idx / 2);
+            s_mat[m][idx] = (idx & 1) ? hi16(w) : lo16(w);
+        }
+        for (int i = 0; i < 3; i++) s_vec[m][i] = (int32_t)C(base + 5 + i);
+    }
 }
 
-static int32_t vec_t(CPUState *cpu, int which, int i)   /* 0 = TR, 1 = BK, 2 = FC */
-{
-    int base = which == 0 ? 5 : which == 1 ? 13 : 21;
-    return (int32_t)C(base + i);
-}
+#define GTE_INLINE static inline __attribute__((always_inline))
+GTE_INLINE int32_t mat(CPUState *cpu, int m, int row, int col) { (void)cpu; return s_mat[m][row * 3 + col]; }
+GTE_INLINE int32_t vec_t(CPUState *cpu, int which, int i) { (void)cpu; return s_vec[which][i]; }
 
 /* ---- flag helpers ---- */
-static int64_t mac_check(int i, int64_t v)       /* 44-bit overflow on MAC1..3 */
+GTE_INLINE int64_t mac_check(int i, int64_t v)       /* 44-bit overflow on MAC1..3 */
 {
     if (v > 0x7FFFFFFFFFFLL) s_flag |= 1u << (31 - i);
     else if (v < -0x80000000000LL) s_flag |= 1u << (28 - i);
     return (int64_t)((uint64_t)v << 20) >> 20;   /* wrap to 44 bits */
 }
 
-static int32_t mac0_check(int64_t v)
+GTE_INLINE int32_t mac0_check(int64_t v)
 {
     if (v > 0x7FFFFFFFLL) s_flag |= 1u << 16;
     else if (v < -0x80000000LL) s_flag |= 1u << 15;
     return (int32_t)v;
 }
 
-static int32_t ir_sat(int i, int32_t v, int lm)
+GTE_INLINE int32_t ir_sat(int i, int32_t v, int lm)
 {
     int32_t lo = lm ? 0 : -0x8000;
     if (v < lo) { s_flag |= 1u << (25 - i); return lo; }
@@ -64,7 +71,7 @@ static int32_t ir_sat(int i, int32_t v, int lm)
     return v;
 }
 
-static void set_mac_ir(CPUState *cpu, const int64_t m[3], int sf, int lm)
+GTE_INLINE void set_mac_ir(CPUState *cpu, const int64_t m[3], int sf, int lm)
 {
     for (int i = 0; i < 3; i++) {
         int64_t v = mac_check(i + 1, m[i]) >> (sf ? 12 : 0);
@@ -73,14 +80,14 @@ static void set_mac_ir(CPUState *cpu, const int64_t m[3], int sf, int lm)
     }
 }
 
-static uint8_t col_sat(int i, int32_t v)
+GTE_INLINE uint8_t col_sat(int i, int32_t v)
 {
     if (v < 0) { s_flag |= 1u << (21 - i); return 0; }
     if (v > 255) { s_flag |= 1u << (21 - i); return 255; }
     return (uint8_t)v;
 }
 
-static void push_color(CPUState *cpu)
+GTE_INLINE void push_color(CPUState *cpu)
 {
     uint32_t code = D(6) & 0xFF000000u;
     uint32_t r = col_sat(0, (int32_t)D(25) >> 4), g = col_sat(1, (int32_t)D(26) >> 4), b = col_sat(2, (int32_t)D(27) >> 4);
@@ -88,7 +95,7 @@ static void push_color(CPUState *cpu)
     D(22) = code | b << 16 | g << 8 | r;
 }
 
-static int32_t IR(CPUState *cpu, int i) { return (int16_t)D(8 + i); }   /* IR0..IR3 */
+GTE_INLINE int32_t IR(CPUState *cpu, int i) { return (int16_t)D(8 + i); }   /* IR0..IR3 */
 
 /* ---- UNR division (perspective) ---- */
 static uint32_t divide(uint32_t h, uint32_t sz3)
@@ -107,7 +114,7 @@ static uint32_t divide(uint32_t h, uint32_t sz3)
     return 0x1FFFF;
 }
 
-static void push_sz(CPUState *cpu, int64_t v)
+GTE_INLINE void push_sz(CPUState *cpu, int64_t v)
 {
     D(16) = D(17); D(17) = D(18); D(18) = D(19);
     if (v < 0) { s_flag |= 1u << 18; v = 0; }
@@ -115,7 +122,7 @@ static void push_sz(CPUState *cpu, int64_t v)
     D(19) = (uint32_t)v;
 }
 
-static void push_sxy(CPUState *cpu, int32_t x, int32_t y)
+GTE_INLINE void push_sxy(CPUState *cpu, int32_t x, int32_t y)
 {
     if (x < -0x400) { s_flag |= 1u << 14; x = -0x400; } else if (x > 0x3FF) { s_flag |= 1u << 14; x = 0x3FF; }
     if (y < -0x400) { s_flag |= 1u << 13; y = -0x400; } else if (y > 0x3FF) { s_flag |= 1u << 13; y = 0x3FF; }
@@ -127,9 +134,9 @@ static void rtp(CPUState *cpu, int v, int sf, int lm, int last)
 {
     int32_t vx = lo16(D(v * 2)), vy = hi16(D(v * 2)), vz = lo16(D(v * 2 + 1));
     int64_t m[3];
-    for (int i = 0; i < 3; i++)
-        m[i] = ((int64_t)vec_t(cpu, 0, i) << 12) + (int64_t)mat(cpu, 0, i, 0) * vx
-             + (int64_t)mat(cpu, 0, i, 1) * vy + (int64_t)mat(cpu, 0, i, 2) * vz;
+    for (int i = 0; i < 3; i++)                 /* 16x16 products fit 32 bits; the sum needs 44 */
+        m[i] = ((int64_t)vec_t(cpu, 0, i) << 12) + (int64_t)(mat(cpu, 0, i, 0) * vx)
+             + (int64_t)(mat(cpu, 0, i, 1) * vy) + (int64_t)(mat(cpu, 0, i, 2) * vz);
     set_mac_ir(cpu, m, sf, lm);
     int64_t z12 = mac_check(3, m[2]) >> 12;
     /* IR3 saturation flag quirk: decided on MAC3 >> 12 whatever sf is */
@@ -137,12 +144,12 @@ static void rtp(CPUState *cpu, int v, int sf, int lm, int last)
     if (z12 < -0x8000 || z12 > 0x7FFF) s_flag |= 1u << 22;
     push_sz(cpu, z12);
     uint32_t q = divide((uint16_t)C(26), D(19));
-    int64_t sx = (int64_t)IR(cpu, 1) * q + (int32_t)C(24);
-    int64_t sy = (int64_t)IR(cpu, 2) * q + (int32_t)C(25);
+    int64_t sx = (int64_t)IR(cpu, 1) * (int32_t)q + (int32_t)C(24);      /* q <= 1FFFFh: 32x32 widening */
+    int64_t sy = (int64_t)IR(cpu, 2) * (int32_t)q + (int32_t)C(25);
     mac0_check(sx); mac0_check(sy);
     push_sxy(cpu, (int32_t)(sx >> 16), (int32_t)(sy >> 16));
     if (last) {
-        int64_t m0 = (int64_t)(int16_t)C(27) * q + (int32_t)C(28);
+        int64_t m0 = (int64_t)(int16_t)C(27) * (int32_t)q + (int32_t)C(28);
         D(24) = (uint32_t)mac0_check(m0);
         int64_t ir0 = m0 >> 12;
         if (ir0 < 0) { s_flag |= 1u << 12; ir0 = 0; } else if (ir0 > 0x1000) { s_flag |= 1u << 12; ir0 = 0x1000; }
@@ -151,19 +158,19 @@ static void rtp(CPUState *cpu, int v, int sf, int lm, int last)
 }
 
 /* [MAC] = (T*1000h + M*V) >> sf, IR = sat(MAC) */
-static void mat_vec(CPUState *cpu, int mx, int32_t vx, int32_t vy, int32_t vz, int cv, int sf, int lm)
+GTE_INLINE void mat_vec(CPUState *cpu, int mx, int32_t vx, int32_t vy, int32_t vz, int cv, int sf, int lm)
 {
     int64_t m[3];
     for (int i = 0; i < 3; i++) {
         int64_t t = cv < 3 ? ((int64_t)vec_t(cpu, cv, i) << 12) : 0;
         if (mx == 3) { m[i] = t; continue; }   /* "garbage" matrix select: unused by games */
-        m[i] = t + (int64_t)mat(cpu, mx, i, 0) * vx + (int64_t)mat(cpu, mx, i, 1) * vy + (int64_t)mat(cpu, mx, i, 2) * vz;
+        m[i] = t + (int64_t)(mat(cpu, mx, i, 0) * vx) + (int64_t)(mat(cpu, mx, i, 1) * vy) + (int64_t)(mat(cpu, mx, i, 2) * vz);
     }
     set_mac_ir(cpu, m, sf, lm);
 }
 
 /* depth cue: [IR] = (FC*1000h - MAC) >> sf (lm=0); MAC = (IR*IR0 + MAC) >> sf; push colour */
-static void interpolate(CPUState *cpu, int64_t m1, int64_t m2, int64_t m3, int sf, int lm)
+GTE_INLINE void interpolate(CPUState *cpu, int64_t m1, int64_t m2, int64_t m3, int sf, int lm)
 {
     int64_t m[3] = { m1, m2, m3 }, t[3];
     int sh = sf ? 12 : 0;
@@ -176,7 +183,7 @@ static void interpolate(CPUState *cpu, int64_t m1, int64_t m2, int64_t m3, int s
     push_color(cpu);
 }
 
-static void color_ir(CPUState *cpu, int64_t out[3])        /* [R*IR1, G*IR2, B*IR3] << 4 */
+GTE_INLINE void color_ir(CPUState *cpu, int64_t out[3])        /* [R*IR1, G*IR2, B*IR3] << 4 */
 {
     uint32_t rgb = D(6);
     for (int i = 0; i < 3; i++) out[i] = ((int64_t)((rgb >> (8 * i)) & 0xFF) * IR(cpu, i + 1)) << 4;
@@ -199,6 +206,7 @@ uint32_t g_gte_ops;
 void gte_execute(CPUState *cpu, uint32_t cmd)
 {
     if (!s_unr_ready) unr_init();
+    decode_ctrl(cpu);
     int sf = (cmd >> 19) & 1, lm = (cmd >> 10) & 1;
     s_flag = 0;
     g_gte_ops++;
@@ -264,8 +272,8 @@ void gte_execute(CPUState *cpu, uint32_t cmd)
         break;
     }
     case 0x2D: case 0x2E: {                                                       /* AVSZ3 / AVSZ4 */
-        int64_t sum = (cmd & 0x3F) == 0x2D ? (int64_t)(int16_t)C(29) * ((int64_t)D(17) + D(18) + D(19))
-                                           : (int64_t)(int16_t)C(30) * ((int64_t)D(16) + D(17) + D(18) + D(19));
+        int64_t sum = (cmd & 0x3F) == 0x2D ? (int64_t)(int16_t)C(29) * (int32_t)(D(17) + D(18) + D(19))
+                                           : (int64_t)(int16_t)C(30) * (int32_t)(D(16) + D(17) + D(18) + D(19));
         D(24) = (uint32_t)mac0_check(sum);
         int64_t otz = sum >> 12;
         if (otz < 0) { s_flag |= 1u << 18; otz = 0; } else if (otz > 0xFFFF) { s_flag |= 1u << 18; otz = 0xFFFF; }

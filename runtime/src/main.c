@@ -40,6 +40,20 @@ int exe_load(CPUState *cpu, const char *path, uint32_t sp)
 }
 
 static uint64_t s_steps;
+
+/* Dispatch front cache: a PC whose variant passed the CRC gate stays valid
+ * until a watched code line is written (g_code_gen_any changes); hits skip the
+ * variant search and gate. Filled by the generated dispatcher through
+ * ac3_dispatch_note() (hooked in at build time, see Makefile). */
+typedef void (*ac3_fn)(CPUState *);
+#define FC_SIZE 8192u
+static struct { uint32_t pc, gen; ac3_fn fn; } s_fc[FC_SIZE];
+
+void ac3_dispatch_note(uint32_t addr, ac3_fn fn)
+{
+    uint32_t i = (addr >> 2) & (FC_SIZE - 1);
+    s_fc[i].pc = addr; s_fc[i].fn = fn; s_fc[i].gen = g_code_gen_any;
+}
 #ifdef AC3_TRACE
 static uint32_t s_ring[16][2], s_ring_i;
 #endif
@@ -53,7 +67,7 @@ void rt_run(CPUState *cpu, volatile int *stop)
 {
     while (!*stop) {
         if (cpu->pc == RT_RETURN_MAGIC) return;
-        if (bios_hle_dispatch(cpu))
+        if ((cpu->pc & 0x1FFFFF00u) == 0 && bios_hle_dispatch(cpu))   /* A0/B0/C0 vectors only */
             continue;
         uint32_t pc = cpu->pc;
         g_psx_last_fn_entry = pc;
@@ -78,6 +92,9 @@ void rt_run(CPUState *cpu, volatile int *stop)
 #endif
         s_steps++;
         { extern uint32_t g_prof_dispatches; g_prof_dispatches++; }
+        {   uint32_t fi = (pc >> 2) & (FC_SIZE - 1);
+            if (s_fc[fi].pc == pc && s_fc[fi].gen == g_code_gen_any) { s_fc[fi].fn(cpu); continue; }
+        }
         if (!psx_overlay_dispatch(cpu, pc)) {
 #ifdef AC3_TRACE
             for (uint32_t k = 0; k < 16; k++) { uint32_t j = (s_ring_i + k) & 15;
@@ -113,6 +130,7 @@ int main(int argc, char **argv)
     display_init();
     prof_pc_init();
     input_init();
+    audio_out_init();
     memset(&g_cpu, 0, sizeof g_cpu);
     g_rt_cpu = &g_cpu;
     g_cpu.read_word  = psx_read_word;   g_cpu.write_word = psx_write_word;

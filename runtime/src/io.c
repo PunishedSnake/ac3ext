@@ -33,6 +33,7 @@ uint32_t io_read(uint32_t phys, int width)
         }
         if (off == 0x810 || off == 0x814) return gpu_read(off - 0x810);
         if (off == 0x820 || off == 0x824) return mdec_read(off - 0x820);
+        if (off >= 0xC00 && off < 0xE60) return spu_read(off, width);
         uint32_t v = 0;
         memcpy(&v, s_io + off, (size_t)width);
         note("R", phys, v, width);
@@ -59,6 +60,7 @@ void io_write(uint32_t phys, uint32_t value, int width)
         }
         if (off == 0x810 || off == 0x814) { gpu_write(off - 0x810, value); return; }
         if (off == 0x820 || off == 0x824) { mdec_write(off - 0x820, value); return; }
+        if (off >= 0xC00 && off < 0xE60) { spu_write(off, value, width); return; }
         memcpy(s_io + off, &value, (size_t)width);
         note("W", phys, value, width);
         return;

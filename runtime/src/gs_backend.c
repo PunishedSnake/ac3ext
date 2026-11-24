@@ -523,12 +523,28 @@ void gsb_copy(int sx, int sy, int dx, int dy, int w, int h)
 /* ---- display ---- */
 static int s_crt_mode = -1;                 /* 0 = 240p, 1 = 480i */
 
-/* Pace to the display: wait for the next VSync unless one already passed since
- * the last present (then we are late and waiting would only lose more time). */
+/* Pacing: a VSync interrupt counts real frames; each present advances the guest
+ * frame count. We wait only while the guest is ahead of real time, so a frame
+ * that overruns is made up by the next light one (the game runs at 30 fps:
+ * heavy and light guest frames alternate). More than two frames behind, the
+ * baseline resets instead of fast-forwarding. */
+static volatile uint32_t s_vsyncs;
+static uint32_t s_presented;
+
+static int vsync_handler(int cause)
+{
+    (void)cause;
+    s_vsyncs++;
+    ExitHandler();
+    return 0;
+}
+
 static void wait_vsync(void)
 {
-    if (!(*GS_REG_CSR & 8)) while (!(*GS_REG_CSR & 8)) { }
-    *GS_REG_CSR = 8;                        /* writing 1 to VSINT clears it */
+    s_presented++;
+    int32_t ahead = (int32_t)(s_presented - s_vsyncs);
+    if (ahead < -2) s_presented = s_vsyncs;            /* far behind: don't try to catch up */
+    while ((int32_t)(s_presented - s_vsyncs) > 0) { }
 }
 
 static void fmv_upload(int x0, int y0, int w, int h)
@@ -589,6 +605,8 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
 
 int gsb_init(void)
 {
+    AddIntcHandler(INTC_VBLANK_S, vsync_handler, 0);
+    EnableIntc(INTC_VBLANK_S);
     dma_channel_initialize(DMA_CHANNEL_GIF, NULL, 0);
     dma_channel_fast_waits(DMA_CHANNEL_GIF);
     *GS_REG_CSR = GS_SET_CSR(0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0);     /* reset */

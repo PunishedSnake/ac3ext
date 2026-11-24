@@ -29,6 +29,8 @@ static int      s_nev;
 static uint32_t s_setloc = 0, s_pos = 0;
 static int      s_setloc_pending, s_reading;
 static uint64_t s_next_sector;
+static uint8_t s_filter_file, s_filter_chan, s_muted;
+static uint8_t s_vol[4] = { 0x80, 0, 0, 0x80 }, s_vol_pending[4] = { 0x80, 0, 0, 0x80 };   /* LL LR RL RR */
 static uint8_t  s_sector[SECTOR_RAW], s_last_header[8];
 static uint8_t  s_data[SECTOR_RAW], s_pending[SECTOR_RAW];
 static uint32_t s_data_len, s_data_pos, s_pending_len;
@@ -107,8 +109,9 @@ static void command(uint8_t cmd)
         s_reading = 0; s_mode = 0x20; s_stat = ST_MOTOR;
         ack_stat(1000, 3); ack_stat(20000, 2);
         break;
-    case 0x0B: case 0x0C: ack_stat(1000, 3); break;                             /* Mute / Demute */
-    case 0x0D: ack_stat(1000, 3); break;                                         /* Setfilter */
+    case 0x0B: s_muted = 1; ack_stat(1000, 3); break;                           /* Mute */
+    case 0x0C: s_muted = 0; ack_stat(1000, 3); break;                           /* Demute */
+    case 0x0D: s_filter_file = s_param[0]; s_filter_chan = s_param[1]; ack_stat(1000, 3); break;   /* Setfilter */
     case 0x0E: s_mode = s_param[0]; ack_stat(1000, 3); break;                    /* Setmode */
     case 0x0F: r[0] = s_stat; r[1] = s_mode; r[2] = 0; r[3] = s_param[0]; r[4] = s_param[1];   /* Getparam */
         push_event(1000, 3, r, 5, 0); break;
@@ -148,6 +151,66 @@ static void command(uint8_t cmd)
     s_nparam = 0;
 }
 
+/* ---- XA-ADPCM audio (psx-spx "CDROM XA Audio ADPCM Compression") ----
+ * Form 2 sector: 18 sound groups of 128 bytes after the 24-byte header. Each
+ * group: 16 bytes of unit headers (shift, filter), then 28 words of nibbles;
+ * 8 units x 28 samples (stereo: even units left, odd right). Decoded samples
+ * are resampled to 44.1 kHz (linear) into the SPU's CD input, through the CD
+ * audio volume matrix (1F801802/3 index 2/3, applied with 1F801803.3 bit 5). */
+static int32_t s_xa_old[2], s_xa_older[2];
+static int16_t s_xa_last[2];
+static uint32_t s_xa_phase;                      /* 16.16 position between the last and the next input sample */
+
+static void xa_emit(int16_t l, int16_t r, uint32_t step)
+{
+    /* linear resampling: output samples at 44.1 kHz between the previous input and this one */
+    while (s_xa_phase < 0x10000u) {
+        int32_t f = (int32_t)s_xa_phase;
+        int32_t ol = s_xa_last[0] + (((l - s_xa_last[0]) * f) >> 16);
+        int32_t orr = s_xa_last[1] + (((r - s_xa_last[1]) * f) >> 16);
+        int32_t ll = (ol * s_vol[0] + orr * s_vol[2]) >> 7, rr = (ol * s_vol[1] + orr * s_vol[3]) >> 7;
+        if (s_muted) ll = rr = 0;
+        spu_cd_push((int16_t)(ll < -32768 ? -32768 : ll > 32767 ? 32767 : ll),
+                    (int16_t)(rr < -32768 ? -32768 : rr > 32767 ? 32767 : rr));
+        s_xa_phase += step;
+    }
+    s_xa_phase -= 0x10000u;
+    s_xa_last[0] = l; s_xa_last[1] = r;
+}
+
+static void xa_decode(const uint8_t *sec)
+{
+    uint8_t coding = sec[19];
+    int stereo = (coding & 3) == 1, half = ((coding >> 2) & 3) == 1, bits8 = ((coding >> 4) & 3) == 1;
+    if (bits8) { static int w; if (!w++) rt_log("cdrom: 8-bit XA audio not supported\n"); return; }
+    static const int32_t pos[4] = { 0, 60, 115, 98 }, neg[4] = { 0, 0, -52, -55 };
+    uint32_t rate = half ? 18900u : 37800u;
+    uint32_t step = (uint32_t)(((uint64_t)rate << 16) / 44100u);       /* input samples per output, 16.16 */
+    const uint8_t *data = sec + 24;
+    int16_t buf[2][28 * 8];
+    for (int g = 0; g < 18; g++) {
+        const uint8_t *grp = data + g * 128;
+        int n[2] = { 0, 0 };
+        for (int u = 0; u < 8; u++) {
+            int ch = stereo ? (u & 1) : 0;
+            uint8_t hdr = grp[4 + u];
+            int shift = hdr & 15, filter = (hdr >> 4) & 3;
+            if (shift > 12) shift = 9;
+            for (int j = 0; j < 28; j++) {
+                uint8_t b = grp[16 + j * 4 + u / 2];
+                int32_t t = (int16_t)(((b >> ((u & 1) * 4)) & 15) << 12);
+                t >>= shift;
+                int32_t smp = t + ((s_xa_old[ch] * pos[filter] + s_xa_older[ch] * neg[filter] + 32) >> 6);
+                smp = smp < -32768 ? -32768 : smp > 32767 ? 32767 : smp;
+                s_xa_older[ch] = s_xa_old[ch]; s_xa_old[ch] = smp;
+                buf[ch][n[ch]++] = (int16_t)smp;
+            }
+        }
+        if (stereo) for (int i = 0; i < n[0]; i++) xa_emit(buf[0][i], buf[1][i], step);
+        else for (int i = 0; i < n[0]; i++) xa_emit(buf[0][i], buf[0][i], step);
+    }
+}
+
 /* Load the next sector; returns 1 if it should be reported with INT1. */
 static int next_sector(void)
 {
@@ -155,8 +218,11 @@ static int next_sector(void)
     memcpy(s_last_header, s_sector + 12, 8);
     s_pos++;
     uint8_t submode = s_sector[18];
-    if ((s_mode & 0x40) && (submode & 0x04))      /* XA-ADPCM audio sector: goes to the SPU (M2) */
+    if ((s_mode & 0x40) && (submode & 0x04)) {    /* XA-ADPCM audio sector: goes to the SPU */
+        if (!(s_mode & 0x08) || (s_sector[16] == s_filter_file && s_sector[17] == s_filter_chan))
+            xa_decode(s_sector);
         return 0;
+    }
     if (s_mode & 0x20) { memcpy(s_pending, s_sector + 12, 2340); s_pending_len = 2340; }
     else { memcpy(s_pending, s_sector + 24, 2048); s_pending_len = 2048; }
     return 1;
@@ -218,7 +284,12 @@ void cdrom_write(uint32_t port, uint8_t v)
         if (v & 0x40) s_nparam = 0;
         if (!s_if) s_resp_len = s_resp_pos = 0;
         break;
-    default: break;                                                   /* audio volume registers */
+    case 2 * 4 + 2: s_vol_pending[0] = v; break;                     /* CD left  -> SPU left */
+    case 2 * 4 + 3: s_vol_pending[2] = v; break;                     /* CD right -> SPU left */
+    case 3 * 4 + 2: s_vol_pending[3] = v; break;                     /* CD right -> SPU right */
+    case 1 * 4 + 3: s_vol_pending[1] = v; break;                     /* CD left  -> SPU right */
+    case 3 * 4 + 3: if (v & 0x20) memcpy(s_vol, s_vol_pending, 4); break;   /* apply volume changes */
+    default: break;
     }
 }
 

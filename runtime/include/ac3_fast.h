@@ -38,6 +38,7 @@ uint8_t  psx_read_byte(uint32_t a);
 void     psx_write_word(uint32_t a, uint32_t v);
 void     psx_write_half(uint32_t a, uint16_t v);
 void     psx_write_byte(uint32_t a, uint8_t v);
+void     ac3_dispatch_note(uint32_t addr, void (*fn)(CPUState *));   /* main.c front cache */
 #ifdef __cplusplus
 }
 #endif

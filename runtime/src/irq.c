@@ -64,6 +64,7 @@ static void sync_time(void)
 void rt_edge_poke(void) { sync_time(); }
 
 uint64_t rt_time_us(void) { return now_cycles() * 1000000u / PSX_CLOCK_HZ; }
+uint64_t rt_cycles(void) { return now_cycles(); }
 
 #ifdef _EE
 static uint64_t real_us(void)
@@ -163,6 +164,7 @@ static void tick(void)
         s_next_vblank += CYCLES_PER_VBLANK;
         irq_raise(RT_IRQ_VBLANK);
         gpu_vblank();
+        spu_vblank();
         input_vblank();
         pace();
     }

@@ -72,12 +72,25 @@ static void run(int ch)
         break;
     }
     case 4:
-        break;                                               /* SPU: M2 */
+        spu_dma(addr, words_of(ch), to_device);
+        break;
     case 6: {
+        /* ordering-table clear: entry i (counting down from addr) links to the one
+         * below it; the last holds the end marker. Built in chunks, written in bulk. */
         uint32_t n = words_of(ch);
-        for (uint32_t i = 0; i < n; i++) {
-            uint32_t a = (addr - 4 * i) & 0x1FFFFC;
-            psx_write_word(0x80000000u | a, i == n - 1 ? 0x00FFFFFFu : ((a - 4) & 0x1FFFFC));
+        static uint32_t chunk[256];
+        uint32_t i = 0;
+        while (i < n) {
+            uint32_t k = n - i < 256 ? n - i : 256;              /* entries i .. i+k-1, ascending addresses */
+            uint32_t lo = (addr - 4 * (i + k - 1)) & 0x1FFFFC;
+            for (uint32_t j = 0; j < k; j++) {
+                uint32_t e = i + k - 1 - j;                       /* entry at lo + 4j */
+                uint32_t a = (lo + 4 * j) & 0x1FFFFC;
+                chunk[j] = e == n - 1 ? 0x00FFFFFFu : ((a - 4) & 0x1FFFFC);
+            }
+            if (lo + 4 * k <= 0x200000u) ram_write_block(lo, chunk, k);
+            else for (uint32_t j = 0; j < k; j++) psx_write_word(0x80000000u | ((lo + 4 * j) & 0x1FFFFC), chunk[j]);
+            i += k;
         }
         break;
     }

@@ -355,9 +355,10 @@ void gpu_dma_block(uint32_t addr, uint32_t words, int to_gpu)
 void gpu_dma_linked_list(uint32_t addr)
 {
     for (int guard = 0; guard < 0x40000; guard++) {
-        uint32_t hdr = psx_read_word(0x80000000u | (addr & 0x1FFFFC));
+        const uint32_t *ram = (const uint32_t *)g_ram;
+        uint32_t hdr = ram[(addr & 0x1FFFFC) >> 2];
         uint32_t n = hdr >> 24;
-        for (uint32_t i = 1; i <= n; i++) gp0(psx_read_word(0x80000000u | ((addr + 4 * i) & 0x1FFFFC)));
+        for (uint32_t i = 1; i <= n; i++) gp0(ram[((addr + 4 * i) & 0x1FFFFC) >> 2]);
         if (hdr & 0x800000u) return;                   /* end marker 0xFFFFFF */
         addr = hdr & 0xFFFFFF;
     }
