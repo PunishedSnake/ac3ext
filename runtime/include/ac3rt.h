@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <inttypes.h>
 #include "cpu_state.h"
+#include "devices.h"
 
 /* ---- Guest memory (PS1 physical map) -------------------------------------- */
 #define PSX_RAM_SIZE        0x00200000u   /* 2 MB, mirrored through 0x00800000 */

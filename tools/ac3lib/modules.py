@@ -77,6 +77,22 @@ def overlay_code_extent(image, export_table, export_count=64):
                 sha256=hashlib.sha256(image[start - B:ex - B]).hexdigest())
 
 
+ULZ_DISPATCH = 0x800AFD08     # lbu t6,7(a0) ... jr t0 through the table below
+ULZ_JUMP_TABLE = 0x800AFD30   # 3 words: decoder entries for Ulz versions 0, 1, 2
+
+
+def ulz_jump_table(ace3):
+    """Entries of the Ulz decoder jump table, verified: the dispatcher loads the table
+    address 0x800AFD30 (lui 0x800B; addiu -0x2D0) and every entry is a code address
+    right after the table, inside the resident image."""
+    if exe_word(ace3, ULZ_DISPATCH + 8) != 0x3C03800B or exe_word(ace3, ULZ_DISPATCH + 12) != 0x2463FD30:
+        raise ValueError('Ulz dispatcher not found where expected')
+    entries = [exe_word(ace3, ULZ_JUMP_TABLE + 4 * i) for i in range(3)]
+    if not all(ULZ_JUMP_TABLE + 12 <= e < ULZ_JUMP_TABLE + 0x400 and e % 4 == 0 for e in entries):
+        raise ValueError(f'unexpected Ulz jump table {entries}')
+    return entries
+
+
 def resident_code_end(ace3):
     """Address just past the last 'jr ra; delay' in the resident image (start of its data tail)."""
     body = ace3[EXE_HEADER:]
@@ -107,5 +123,8 @@ def inventory(disc):
     code_end = resident_code_end(ace3)
     exe_end = RESIDENT_BASE + len(ace3) - EXE_HEADER
     tail = ace3[code_end - RESIDENT_BASE + EXE_HEADER:]
+    jt = ulz_jump_table(ace3)
+    jt_bytes = ace3[ULZ_JUMP_TABLE - RESIDENT_BASE + EXE_HEADER:ULZ_JUMP_TABLE - RESIDENT_BASE + EXE_HEADER + 12]
     return dict(module_table=recs, overlays=overlays, resident_code_end=code_end, resident_end=exe_end,
+                ulz_entries=jt, ulz_table_sha256=hashlib.sha256(jt_bytes).hexdigest(),
                 resident_data_sha256=hashlib.sha256(tail).hexdigest(), ace3=ace3)

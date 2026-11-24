@@ -2,6 +2,7 @@
 #include <stdarg.h>
 #include <stdlib.h>
 #include "ac3rt.h"
+#include "devices.h"
 #if defined(_EE) && defined(AC3_SIO_LOG)
 #include <sio.h>
 #endif
@@ -50,17 +51,15 @@ int psx_syscall(CPUState *cpu, uint32_t code)
     uint32_t a0 = cpu->gpr[4];
     uint32_t *sr = &cpu->cop0[12];
     switch (a0) {
-    case 1: cpu->gpr[2] = (*sr & 0x404u) == 0x404u; *sr &= ~0x404u; return 0;   /* Enter: v0 = were enabled */
-    case 2: *sr |= 0x404u; return 0;                                          /* Exit */
+    /* The kernel edits the saved SR's IEp/IM2 (0x404) and returns with rfe, which
+     * moves IEp into IEc: the net effect on the current SR is on 0x401. */
+    case 1: cpu->gpr[2] = (*sr & 0x401u) == 0x401u; *sr &= ~0x401u; return 0;   /* EnterCriticalSection */
+    case 2: *sr |= 0x401u; return 0;                                            /* ExitCriticalSection */
     default:
         rt_log("syscall a0=%" PRIu32 " not handled (pc %08" PRIX32 ")\n", a0, cpu->pc);
         return 0;
     }
 }
-
-/* Interrupt delivery. M1 status: not wired; the interrupt controller and the
- * exception path through the HLE BIOS come with VSync bring-up. */
-void psx_check_interrupts_at(CPUState *cpu, uint32_t pc) { (void)cpu; (void)pc; }
 
 void psx_native_bad_entry(CPUState *cpu, uint32_t owner, uint32_t pc)
 {
@@ -70,20 +69,133 @@ void psx_native_bad_entry(CPUState *cpu, uint32_t owner, uint32_t pc)
 
 void psx_restore_state_escape(void) { }
 
-/* PS1 BIOS calls jump to 0xA0 / 0xB0 / 0xC0 with the function number in t1.
- * M1 status: logs the call and returns 0 in v0; real HLE functions are added
- * as boot reaches them. */
+/* ---- BIOS HLE ------------------------------------------------------------
+ * PS1 BIOS calls jump to 0xA0 / 0xB0 / 0xC0 with the function number in t1,
+ * arguments in a0-a3 and the return address in ra. Unimplemented calls are
+ * logged once and return 0. */
+
+#define A0 (cpu->gpr[4])
+#define A1 (cpu->gpr[5])
+#define A2 (cpu->gpr[6])
+
+static uint32_t s_clear_rcnt[4] = { 1, 1, 1, 1 }, s_clear_pad = 1;
+
+/* Kernel events: {class, spec, mode, func, status}. Event ids are F1000000h|index.
+ * Modes: 1000h = call func on delivery (EvMdINTR), 2000h = mark ready (EvMdNOINTR). */
+#define MAX_EVENTS 32
+typedef struct { uint32_t cls, spec, mode, func, status; } KEvent;
+static KEvent s_events[MAX_EVENTS];
+#define EV_FREE 0
+#define EV_DISABLED 0x1000
+#define EV_ENABLED 0x2000
+#define EV_READY 0x4000
+
+static void deliver_event(CPUState *cpu, uint32_t cls, uint32_t spec)
+{
+    for (int i = 0; i < MAX_EVENTS; i++) {
+        KEvent *e = &s_events[i];
+        if (e->status != EV_ENABLED || e->cls != cls || e->spec != spec) continue;
+        if (e->mode == 0x2000) e->status = EV_READY;
+        else if (e->mode == 0x1000 && e->func) rt_call_guest(cpu, e->func, 0, 0);
+    }
+}
+
+static void guest_write(uint32_t addr, uint32_t len)
+{
+    char buf[256];
+    while (len) {
+        uint32_t n = len < sizeof buf - 1 ? len : (uint32_t)sizeof buf - 1;
+        for (uint32_t i = 0; i < n; i++) buf[i] = (char)psx_read_byte(addr + i);
+        buf[n] = 0;
+        rt_log("[game] %s", buf);
+        addr += n; len -= n;
+    }
+}
+
+static int bios_a0(CPUState *cpu, uint32_t fn, uint32_t *ret)
+{
+    switch (fn) {
+    case 0x39: return 1;                                         /* InitHeap: game manages its heap */
+    case 0x3C: rt_log("%c", (char)A0); return 1;                 /* putchar */
+    case 0x44: return 1;                                         /* FlushCache */
+    case 0x72: return 1;                                         /* CdRemove */
+    }
+    (void)ret;
+    return 0;
+}
+
+static int bios_b0(CPUState *cpu, uint32_t fn, uint32_t *ret)
+{
+    switch (fn) {
+    case 0x08:                                                   /* OpenEvent(class, spec, mode, func) */
+        for (int i = 0; i < MAX_EVENTS; i++)
+            if (s_events[i].status == EV_FREE) {
+                s_events[i] = (KEvent){ A0, A1, A2, cpu->gpr[7], EV_DISABLED };
+                *ret = 0xF1000000u | (uint32_t)i; return 1;
+            }
+        *ret = 0xFFFFFFFFu; return 1;
+    case 0x07: deliver_event(cpu, A0, A1); return 1;                                          /* DeliverEvent */
+    case 0x09: s_events[A0 & 31].status = EV_FREE; *ret = 1; return 1;                      /* CloseEvent */
+    case 0x0A: {                                                                              /* WaitEvent */
+        KEvent *e = &s_events[A0 & 31];
+        if (e->status == EV_READY) { e->status = EV_ENABLED; *ret = 1; return 1; }
+        if (e->status != EV_ENABLED) { *ret = 0; return 1; }
+        return 3;                                 /* not ready: stay in the call, keep time moving */
+    }
+    case 0x0B:                                                                                /* TestEvent */
+        if (s_events[A0 & 31].status == EV_READY) { s_events[A0 & 31].status = EV_ENABLED; *ret = 1; }
+        return 1;
+    case 0x0C: s_events[A0 & 31].status = EV_ENABLED; *ret = 1; return 1;                   /* EnableEvent */
+    case 0x0D: s_events[A0 & 31].status = EV_DISABLED; *ret = 1; return 1;                  /* DisableEvent */
+    case 0x17: return 2;                                         /* ReturnFromException: handled by caller */
+    case 0x18: irq_hook_set(0); return 1;                        /* ResetEntryInt */
+    case 0x19: irq_hook_set(A0); return 1;                       /* HookEntryInt */
+    case 0x35:                                                   /* FileWrite(fd, src, len) */
+        if (A0 == 1) { guest_write(A1, A2); *ret = A2; return 1; }
+        return 0;
+    case 0x3D: rt_log("%c", (char)A0); return 1;                 /* putchar */
+    case 0x3F: {                                                 /* puts */
+        uint32_t n = 0; while (n < 1024 && psx_read_byte(A0 + n)) n++;
+        guest_write(A0, n); rt_log("\n"); return 1;
+    }
+    case 0x5B: *ret = s_clear_pad; s_clear_pad = A0; return 1;  /* ChangeClearPad */
+    }
+    return 0;
+}
+
+static int bios_c0(CPUState *cpu, uint32_t fn, uint32_t *ret)
+{
+    switch (fn) {
+    case 0x02: irq_enqueue_handler((int)A0, A1); return 1;       /* SysEnqIntRP(prio, entry) */
+    case 0x03: irq_dequeue_handler((int)A0, A1); return 1;       /* SysDeqIntRP */
+    case 0x0A: *ret = s_clear_rcnt[A0 & 3]; s_clear_rcnt[A0 & 3] = A1; return 1;   /* ChangeClearRCnt */
+    }
+    return 0;
+}
+
 int bios_hle_dispatch(CPUState *cpu)
 {
     uint32_t pc = cpu->pc & 0x1FFFFFFFu;
     if (pc != 0xA0 && pc != 0xB0 && pc != 0xC0)
         return 0;
-    uint32_t fn = cpu->gpr[9] & 0xFF;
-    static uint8_t seen[3][256];
-    int t = (int)((pc - 0xA0) >> 4);
-    if (!seen[t][fn]++)
-        rt_log("BIOS %c0:%02" PRIX32 " not implemented (ra %08" PRIX32 " a0 %08" PRIX32 ")\n", 'A' + t, fn, cpu->gpr[31], cpu->gpr[4]);
-    cpu->gpr[2] = 0;
+    uint32_t fn = cpu->gpr[9] & 0xFF, ret = 0;
+    int t = (int)((pc - 0xA0) >> 4), done;
+    done = t == 0 ? bios_a0(cpu, fn, &ret) : t == 1 ? bios_b0(cpu, fn, &ret) : bios_c0(cpu, fn, &ret);
+    if (done == 2) {                                             /* ReturnFromException */
+        irq_return_from_exception(cpu);
+        return 1;
+    }
+    if (done == 3) {                                             /* blocking call: retry after time passes */
+        psx_check_interrupts_at(cpu, cpu->pc);
+        return 1;
+    }
+    if (!done) {
+        static uint8_t seen[3][256];
+        if (!seen[t][fn]++)
+            rt_log("BIOS %c0:%02" PRIX32 " not implemented (ra %08" PRIX32 " a0 %08" PRIX32 " a1 %08" PRIX32 ")\n",
+                   'A' + t, fn, cpu->gpr[31], cpu->gpr[4], cpu->gpr[5]);
+    }
+    cpu->gpr[2] = ret;
     cpu->pc = cpu->gpr[31];
     return 1;
 }

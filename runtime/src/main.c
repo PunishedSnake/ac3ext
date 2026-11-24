@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "ac3rt.h"
+#include "devices.h"
 
 #define PSX_STACK    0x801FFF00u     /* SYSTEM.CNF: STACK = 801FFF00 */
 
@@ -38,6 +39,51 @@ int exe_load(CPUState *cpu, const char *path, uint32_t sp)
     return 0;
 }
 
+static uint64_t s_steps, s_max_steps;
+static uint32_t s_watch;                 /* host: AC3_WATCH=addr prints that word in trace lines */
+
+/* Dispatch loop; nested for exceptions and guest calls made by the HLE BIOS. */
+void rt_run(CPUState *cpu, volatile int *stop)
+{
+    while (!*stop) {
+        if (cpu->pc == RT_RETURN_MAGIC) return;
+        if (bios_hle_dispatch(cpu))
+            continue;
+        uint32_t pc = cpu->pc;
+        g_psx_last_fn_entry = pc;
+#ifdef AC3_TRACE
+        if ((s_steps & 0xFFFFFu) == 0)
+            rt_log("[trace] %llu dispatches, pc %08" PRIX32 " ra %08" PRIX32 " | sr %08" PRIX32
+                   " istat %03" PRIX32 " imask %03" PRIX32 " irqs %" PRIu32 " t %llu ms\n",
+                   (unsigned long long)s_steps, pc, cpu->gpr[31], cpu->cop0[12], g_istat, g_imask, g_irq_taken, (unsigned long long)(rt_time_us() / 1000));
+        if ((s_steps & 0xFFFFFu) == 0 && s_watch)
+            rt_log("[watch] %08" PRIX32 " = %08" PRIX32 "\n", s_watch, psx_read_word(s_watch));
+#endif
+#ifndef _EE
+        if (s_max_steps && s_steps >= s_max_steps) {
+            rt_log("stopping after %llu dispatches at pc %08" PRIX32 "\n", (unsigned long long)s_steps, pc);
+            exit(0);
+        }
+#endif
+        s_steps++;
+        if (!psx_overlay_dispatch(cpu, pc))
+            rt_fatal("no native code for pc %08" PRIX32 " (ra %08" PRIX32 ") after %llu dispatches\n",
+                     pc, cpu->gpr[31], (unsigned long long)s_steps);
+    }
+}
+
+uint32_t rt_call_guest(CPUState *cpu, uint32_t addr, uint32_t a0, uint32_t a1)
+{
+    uint32_t save_pc = cpu->pc, save_ra = cpu->gpr[31];
+    static volatile int never;
+    cpu->gpr[4] = a0; cpu->gpr[5] = a1;
+    cpu->gpr[31] = RT_RETURN_MAGIC;
+    cpu->pc = addr;
+    rt_run(cpu, &never);
+    cpu->pc = save_pc; cpu->gpr[31] = save_ra;
+    return cpu->gpr[2];
+}
+
 int main(int argc, char **argv)
 {
     rt_log("AC3ext runtime (M1 bring-up)\n");
@@ -45,38 +91,22 @@ int main(int argc, char **argv)
     if (!base)
         rt_fatal("game files not found (need ACE3.BIN, ACE.BPB, ... in host: or mass:/AC3EXT/)\n");
     rt_log("game files: %s\n", base);
+    cdrom_open("DISC1.BIN");
     memset(&g_cpu, 0, sizeof g_cpu);
     g_cpu.read_word  = psx_read_word;   g_cpu.write_word = psx_write_word;
     g_cpu.read_half  = psx_read_half;   g_cpu.write_half = psx_write_half;
     g_cpu.read_byte  = psx_read_byte;   g_cpu.write_byte = psx_write_byte;
     g_cpu.read_fudge = 0x20; g_cpu.ld_which_t = 0x20;   /* no pending load */
-    g_cpu.cop0[12] = 0x00000000u;   /* SR */
+    g_cpu.cop0[12] = 0x00000401u;                        /* SR: IEc + IM2, as the BIOS leaves it */
     if (exe_load(&g_cpu, "ACE3.BIN", PSX_STACK) != 0)
         rt_fatal("could not load ACE3.BIN\n");
-
 #ifndef _EE
-    /* Host harness: AC3_MAX_DISPATCH=N exits cleanly after N dispatches (tests, profiling). */
     const char *lim = getenv("AC3_MAX_DISPATCH");
-    uint64_t max_steps = lim ? strtoull(lim, NULL, 0) : 0;
+    s_max_steps = lim ? strtoull(lim, NULL, 0) : 0;
+    const char *w = getenv("AC3_WATCH");
+    s_watch = w ? (uint32_t)strtoul(w, NULL, 0) : 0;
 #endif
-    for (uint64_t steps = 0;; steps++) {
-#ifndef _EE
-        if (max_steps && steps >= max_steps) {
-            rt_log("stopping after %llu dispatches at pc %08" PRIX32 "\n", (unsigned long long)steps, g_cpu.pc);
-            return 0;
-        }
-#endif
-        if (bios_hle_dispatch(&g_cpu))
-            continue;
-        uint32_t pc = g_cpu.pc;
-        g_psx_last_fn_entry = pc;
-#ifdef AC3_TRACE
-        if ((steps & 0xFFFFFu) == 0)
-            rt_log("[trace] %llu dispatches, pc %08" PRIX32 " ra %08" PRIX32 "\n",
-                   (unsigned long long)steps, pc, g_cpu.gpr[31]);
-#endif
-        if (!psx_overlay_dispatch(&g_cpu, pc))
-            rt_fatal("no native code for pc %08" PRIX32 " (ra %08" PRIX32 ") after %llu dispatches\n",
-                     pc, g_cpu.gpr[31], (unsigned long long)steps);
-    }
+    static volatile int forever;
+    rt_run(&g_cpu, &forever);
+    return 0;
 }

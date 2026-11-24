@@ -1,9 +1,8 @@
-/* PS1 I/O register space. M1 status: plain register file with first-touch logging.
- * Devices get real handlers as they are brought up: interrupt controller
- * (0x1F801070), DMA (0x1F801080), timers (0x1F801100), CD-ROM (0x1F801800),
- * GPU (0x1F801810), MDEC (0x1F801820), SPU (0x1F801C00). */
+/* PS1 I/O register space router (0x1F801000-0x1F802FFF). Unmodelled
+ * registers are kept in a plain register file with first-touch logging. */
 #include <string.h>
 #include "ac3rt.h"
+#include "devices.h"
 
 static uint8_t s_io[PSX_IO_SIZE];
 static uint8_t s_seen[PSX_IO_SIZE / 4];
@@ -13,15 +12,28 @@ static void note(const char *what, uint32_t phys, uint32_t value, int width)
     uint32_t idx = (phys - PSX_IO_BASE) >> 2;
     if (idx < sizeof s_seen && !s_seen[idx]) {
         s_seen[idx] = 1;
-        rt_log("IO %s%d %08" PRIX32 " = %08" PRIX32 " (first access)\n", what, width * 8, phys, value);
+        rt_log("IO %s%d %08" PRIX32 " = %08" PRIX32 " (first access, unmodelled)\n", what, width * 8, phys, value);
     }
 }
 
 uint32_t io_read(uint32_t phys, int width)
 {
-    uint32_t v = 0;
-    if (phys - PSX_IO_BASE < PSX_IO_SIZE) {
-        memcpy(&v, s_io + (phys - PSX_IO_BASE), (size_t)width);
+    uint32_t off = phys - PSX_IO_BASE;
+    if (off < PSX_IO_SIZE) {
+        if (off == 0x070) return g_istat;
+        if (off == 0x074) return g_imask;
+        if (off >= 0x080 && off < 0x100) return dma_read(off - 0x080);
+        if (off >= 0x100 && off < 0x130) return timers_read(off - 0x100, width);
+        if (off >= 0x040 && off < 0x050) return sio0_read(off - 0x040, width);
+        if (off >= 0x800 && off < 0x804) {
+            uint32_t v = 0;
+            for (int i = 0; i < width && off + (uint32_t)i < 0x804; i++)
+                v |= (uint32_t)cdrom_read(off - 0x800 + (uint32_t)i) << (8 * i);
+            return v;
+        }
+        if (off == 0x810 || off == 0x814) return gpu_read(off - 0x810);
+        uint32_t v = 0;
+        memcpy(&v, s_io + off, (size_t)width);
         note("R", phys, v, width);
         return v;
     }
@@ -32,8 +44,20 @@ uint32_t io_read(uint32_t phys, int width)
 
 void io_write(uint32_t phys, uint32_t value, int width)
 {
-    if (phys - PSX_IO_BASE < PSX_IO_SIZE) {
-        memcpy(s_io + (phys - PSX_IO_BASE), &value, (size_t)width);
+    uint32_t off = phys - PSX_IO_BASE;
+    if (off < PSX_IO_SIZE) {
+        if (off == 0x070) { g_istat &= value; return; }          /* acknowledge */
+        if (off == 0x074) { g_imask = value & 0x7FF; return; }
+        if (off >= 0x080 && off < 0x100) { dma_write(off - 0x080, value); return; }
+        if (off >= 0x100 && off < 0x130) { timers_write(off - 0x100, value, width); return; }
+        if (off >= 0x040 && off < 0x050) { sio0_write(off - 0x040, value, width); return; }
+        if (off >= 0x800 && off < 0x804) {
+            for (int i = 0; i < width && off + (uint32_t)i < 0x804; i++)
+                cdrom_write(off - 0x800 + (uint32_t)i, (uint8_t)(value >> (8 * i)));
+            return;
+        }
+        if (off == 0x810 || off == 0x814) { gpu_write(off - 0x810, value); return; }
+        memcpy(s_io + off, &value, (size_t)width);
         note("W", phys, value, width);
         return;
     }

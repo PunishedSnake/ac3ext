@@ -77,7 +77,18 @@
       "files": [
         "ACE3.BIN"
       ],
+      "entries": [
+        "0x800afd40",
+        "0x800afde4",
+        "0x800afe90"
+      ],
       "excluded_ranges": [
+        {
+          "start": "0x800afd30",
+          "end": "0x800afd3c",
+          "sha256": "690cc97605dd236628c5bc2f6483dd82d31fefba7354105c13d88775e17d6993",
+          "reason": "Ulz decoder jump table (data inside code); its 3 targets are listed in entries"
+        },
         {
           "start": "0x800b0130",
           "end": "0x800bd000",

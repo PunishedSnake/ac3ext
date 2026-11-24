@@ -55,12 +55,42 @@ after adding a global "watched code page written" generation (`g_code_gen_any`) 
 PCSX2: ≈428k → ≈490k dispatches/s. Next big win: direct native-to-native calls that bypass the
 dispatcher (later optimisation pass; measure on hardware first).
 
+## 2026-11-24: interrupts, guest time, CD-ROM, SIO0, GPU front end
+
+Devices added (`runtime/src/`): `irq.c` (I_STAT/I_MASK, exception delivery), `timers.c`, `dma.c`
+(ch2 GPU, ch3 CD-ROM, ch6 OTC), `cdrom.c`, `sio0.c` + `input.c` (digital pad), `gpu.c` (GPUSTAT,
+GP0/GP1 parsing, VRAM transfers, DMA2 linked lists), `io.c` routes the register windows.
+
+- **Exceptions** run synchronously at block edges: save context, SysEnqIntRP chains, then
+  `longjmp(HookEntryInt hook, 1)` into libetc's handler, which ends in ReturnFromException.
+- **Critical sections**: the kernel edits IEp/IM2 and returns with `rfe`, so the net effect on the
+  current SR is on 0x401 (getting this wrong left interrupts off for good).
+- **Guest time**: 8 cycles per block edge; VBlank every 564,480 cycles; root counters and CD timing
+  on guest time; real-time pacing at each VBlank (`AC3_NO_PACING=1` on the host). libetc and libcd
+  time out after fixed poll counts, which wall-clock time broke. Runs are now deterministic:
+  harness and PCSX2 match frame for frame.
+- **CD-ROM**: register-level model reading `DISC1.BIN` (raw image in the game folder). IE starts at
+  0x1F (the BIOS CD init leaves it so). The game reads the PVD, directories and its pack files.
+- **BIOS HLE**: Enter/ExitCriticalSection, HookEntryInt/ResetEntryInt/ReturnFromException,
+  SysEnqIntRP/SysDeqIntRP, events (Open/Close/Enable/Disable/Test/Wait/DeliverEvent; WaitEvent
+  blocks while time keeps running), FileWrite(1) / putchar / puts (the game's debug `printf`),
+  ChangeClearPad / ChangeClearRCnt.
+- **Profile**: the Ulz decoder jump table (0x800AFD30) is data inside code; its three targets are
+  now `entries` of the resident image and the table an excluded range.
+
+Result (harness and PCSX2): CD init, ResetGraph, display on at frame 127, 24 VRAM uploads (fonts,
+aircraft textures, Japanese text), first GTE command, then the intro FMV tries to start: MDEC (DMA0)
+is missing. Execution continues into the front-end overlay without drawing.
+
+Host debug switches: `AC3_CD_LOG=1`, `AC3_WATCH=addr`, `AC3_VRAM_DUMP=N` (PPM every N frames),
+`AC3_PAD_SCRIPT=frame:buttons,...`.
+
 ## Next
 
 0. USB IOP module loading for hardware boots.
-1. Interrupt controller (I_STAT/I_MASK) + exception entry through the HLE BIOS
-   (HookEntryInt, event handlers), driven by a VBlank tick.
-2. CD-ROM controller model (0x1F801800-3): commands, responses, IRQ, data reads served from
-   the disc image / extracted files.
-3. GPU status register reporting ready (GPUSTAT), then GP0/GP1 command capture.
-4. BIOS HLE for each function the trace reaches.
+1. Cycle estimate: libetc's VSync wait allows 32,768 polls; at 8 cycles/edge that is just under a
+   frame, so it times out. Calibrate (≈12 cycles/edge).
+2. MDEC (DMA0 in / DMA1 out) for the FMVs.
+3. GTE (first command seen: 0x10 DPCS).
+4. Rasteriser: GPU primitives → GS (PS2) and a software reference (host).
+5. SPU and XA audio; memory card.

@@ -29,11 +29,16 @@ def make(discs, game_id='SLPS-02020'):
     for inv in invs[1:]:
         if inv['ace3'] != ref['ace3'] or inv['overlays'] != ref['overlays']:
             raise ValueError('discs in one profile must share identical executable images')
+    jt = modules.ULZ_JUMP_TABLE
     images = [dict(name='RESIDENT', method='psx_exe', files=['ACE3.BIN'],
-                   excluded_ranges=[dict(start=hex(ref['resident_code_end']), end=hex(ref['resident_end']),
-                                         sha256=ref['resident_data_sha256'],
-                                         reason='ACE3.BIN data tail after the last function (the Ulz decoder); '
-                                                'holds the module table and other data')])]
+                   entries=[hex(x) for x in ref['ulz_entries']],
+                   excluded_ranges=[
+                       dict(start=hex(jt), end=hex(jt + 12), sha256=ref['ulz_table_sha256'],
+                            reason='Ulz decoder jump table (data inside code); its 3 targets are listed in entries'),
+                       dict(start=hex(ref['resident_code_end']), end=hex(ref['resident_end']),
+                            sha256=ref['resident_data_sha256'],
+                            reason='ACE3.BIN data tail after the last function (the Ulz decoder); '
+                                   'holds the module table and other data')])]
     for o in sorted(ref['overlays'], key=lambda o: o['id']):
         images.append(dict(
             name=f"OVERLAY_{o['id']}", method='fixed_address_extents', allow_missing=True,
