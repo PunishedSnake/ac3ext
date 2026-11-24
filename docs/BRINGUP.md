@@ -85,12 +85,35 @@ is missing. Execution continues into the front-end overlay without drawing.
 Host debug switches: `AC3_CD_LOG=1`, `AC3_WATCH=addr`, `AC3_VRAM_DUMP=N` (PPM every N frames),
 `AC3_PAD_SCRIPT=frame:buttons,...`.
 
+## 2026-11-24: title screen in PCSX2 (M1 gate in emulation)
+
+- `display.c`: each guest VBlank uploads the PS1 display area to the GS (PSMCT16 = PS1 15-bit
+  pixels bit for bit; 24-bit FMV mode as PSMCT24) and draws one sprite. `gsKit_sync_flip` waits
+  for the real VSync, which paces the PS2 build (one guest VBlank per PS2 VBlank).
+- `input.c`: DualShock 2 via libpad (rom0:SIO2MAN/PADMAN); same button bit layout as the PS1 pad.
+  Scripted input from `PADSCRIPT.TXT` in the game folder (both targets) or `AC3_PAD_SCRIPT` (host).
+- `gpu_raster.c`: rewritten without per-pixel division or 64-bit arithmetic (32-bit incremental
+  edges, single-precision attribute planes); output is pixel-identical to the reference.
+- **PCSX2 (BIOS 1.70J) shows the title screen** ("Press START button"), screenshot via Xvfb + xwd.
+
+Performance (PCSX2 EE timing, title screen, per 60 frames; `prof.c` prints this):
+
+| Step | game | raster | notes |
+|---|---|---|---|
+| first run | 3.8 s | 18.3 s | 64-bit divide per pixel; 64-bit µs maths on every block edge |
+| tick fast path + new rasteriser | 1.9 s | 6.6 s | |
+| idle-loop skipping (stack stores allowed) | 1.2 s | 6.6 s | ~250 skips/frame |
+
+Structural finding: one guest block edge costs ≈1 µs on the EE (≈14 EE instructions per PS1
+instruction: memory-resident register file, out-of-line loads/stores, a call per block edge).
+Planned fixes, in order: batched block edges (inline counter, slow path every N edges), inline RAM
+fast path for guest loads/stores, GS-native primitive rendering, code-size tuning, smaller
+dispatcher.
+
 ## Next
 
 0. USB IOP module loading for hardware boots.
-1. Cycle estimate: libetc's VSync wait allows 32,768 polls; at 8 cycles/edge that is just under a
-   frame, so it times out. Calibrate (≈12 cycles/edge).
-2. MDEC (DMA0 in / DMA1 out) for the FMVs.
-3. GTE (first command seen: 0x10 DPCS).
-4. Rasteriser: GPU primitives → GS (PS2) and a software reference (host).
-5. SPU and XA audio; memory card.
+1. GTE (first command seen: 0x10 DPCS), then Start → menus → first mission on the harness.
+2. Performance pass: batched block edges, inline RAM fast path, GS-native rendering.
+3. USB IOP modules for real-hardware boots.
+4. SPU and XA audio; memory card.

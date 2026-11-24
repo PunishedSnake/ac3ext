@@ -76,10 +76,14 @@ static void exec_gp0(void)
         for (uint32_t j = 0; j < h; j++) for (uint32_t i = 0; i < w; i++) vram_put(x + i, y + j, px);
         s_fills++;
     } else if (op >= 0x20 && op < 0x40) {
+        uint32_t t0 = prof_now();
         raster_polygon(&s_rs, s_cmd);
+        prof_add(PROF_RASTER, t0);
         s_prims++;
     } else if (op >= 0x60 && op < 0x80) {
+        uint32_t t0 = prof_now();
         raster_rect(&s_rs, s_cmd);
+        prof_add(PROF_RASTER, t0);
         s_prims++;
     } else if (op >= 0x40 && op < 0x60) {
         int g = (op & 0x10) != 0, semi = (op & 0x02) != 0;
@@ -125,8 +129,10 @@ static void exec_gp0(void)
     }
 }
 
+extern uint32_t g_prof_gp0;
 static void gp0(uint32_t w)
 {
+    g_prof_gp0++;
     if (s_xfer == 1) {                                 /* pixel data for CPU -> VRAM */
         for (int k = 0; k < 2 && s_px < s_w * s_h; k++, s_px++)
             vram_put(s_x0 + s_px % s_w, s_y0 + s_px / s_w, (uint16_t)(w >> (16 * k)));
@@ -300,5 +306,7 @@ void gpu_vblank(void)
     if (severy < 0) { const char *e = getenv("AC3_SCREEN_DUMP"); severy = e ? atoi(e) : 0; }
     if (severy > 0 && s_frame % (uint32_t)severy == 0 && !s_disp_off) dump_screen(s_frame);
 #endif
+    display_present(s_disp_start, s_disp_mode, s_disp_off);
+    prof_frame();
     s_prims = s_uploads = s_fills = 0;
 }

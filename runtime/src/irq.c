@@ -81,7 +81,7 @@ static void pace(void)
 #endif
         real0 = real_us(); guest0 = rt_time_us();
     }
-    if (!s_pacing) return;
+    if (!s_pacing || display_paces()) return;   /* the display's VSync wait paces the PS2 build */
     uint64_t target = rt_time_us() - guest0;
     uint64_t now = real_us() - real0;
     if (now > target + 100000u) { real0 = real_us() - target; return; }   /* far behind: don't try to catch up */
@@ -110,10 +110,37 @@ void irq_dequeue_handler(int prio, uint32_t entry)
 }
 
 static uint64_t s_next_vblank = CYCLES_PER_VBLANK;
+static uint64_t s_next_service;
+#define SERVICE_CYCLES 2048u                       /* devices serviced every ~60 us of guest time */
+
+/* Idle-loop skipping: when execution keeps cycling through the same one or two
+ * block edges without a single guest store, the game is polling (VSync, CD,
+ * GPU status). Guest time then jumps to the next device event instead of
+ * re-running the poll natively for a whole frame. Loops that store (copies,
+ * decompression) never qualify, so real work keeps its timing. */
+#define IDLE_EDGES 64u
+uint32_t g_idle_skips;
+
+static void idle_check(uint32_t pc)
+{
+    static uint32_t last0, last1, spin, writes;
+    if ((pc == last0 || pc == last1) && g_guest_writes == writes) {
+        if (++spin >= IDLE_EDGES) {
+            uint64_t next = s_next_vblank < s_next_service ? s_next_vblank : s_next_service;
+            if (next > s_cycles) { s_cycles = next - CYCLES_PER_EDGE; g_idle_skips++; }
+            spin = 0;
+        }
+    } else {
+        spin = 0;
+        writes = g_guest_writes;
+    }
+    last1 = last0; last0 = pc;
+}
 
 static void tick(void)
 {
     s_cycles += CYCLES_PER_EDGE;
+    if (s_cycles < s_next_service && s_cycles < s_next_vblank) return;   /* fast path: one add, two compares */
     if (s_cycles >= s_next_vblank) {
         s_next_vblank += CYCLES_PER_VBLANK;
         irq_raise(RT_IRQ_VBLANK);
@@ -121,9 +148,12 @@ static void tick(void)
         input_vblank();
         pace();
     }
-    uint64_t now = rt_time_us();
-    timers_tick(now);
-    cdrom_tick(now);
+    if (s_cycles >= s_next_service) {
+        s_next_service = s_cycles + SERVICE_CYCLES;
+        uint64_t now = rt_time_us();
+        timers_tick(now);
+        cdrom_tick(now);
+    }
 }
 
 static void take_exception(CPUState *cpu, uint32_t resume_pc)
@@ -177,8 +207,11 @@ void irq_return_from_exception(CPUState *cpu)
     s_exception_done = 1;
 }
 
+extern uint32_t g_prof_edges;
 void psx_check_interrupts_at(CPUState *cpu, uint32_t resume_pc)
 {
+    g_prof_edges++;
+    idle_check(resume_pc);
     tick();
     if (s_in_exception) return;
     if (!(g_istat & g_imask)) return;

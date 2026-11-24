@@ -69,53 +69,67 @@ static void plot(const RasterState *rs, int x, int y, int r, int g, int b, uint1
     *dst = (uint16_t)(cr | cg << 5 | cb << 10 | m);
 }
 
-static int64_t edge(const Vtx *a, const Vtx *b, int32_t px, int32_t py)
-{
-    return (int64_t)(b->x - a->x) * (py - a->y) - (int64_t)(b->y - a->y) * (px - a->x);
-}
-
+/* Triangle setup: 32-bit edge functions stepped incrementally, attributes as
+ * single-precision plane equations (the EE FPU is fast in single precision;
+ * there are no per-pixel divisions and no 64-bit arithmetic). */
 static void triangle(const RasterState *rs, Vtx a, Vtx b, Vtx c, int gouraud, int textured, int semi)
 {
-    int64_t area = edge(&a, &b, c.x, c.y);
+    int32_t area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
     if (area == 0) return;
     if (area < 0) { Vtx t = b; b = c; c = t; area = -area; }
-    /* PS1 drops polygons larger than 1023 x 511 */
     int minx = a.x, maxx = a.x, miny = a.y, maxy = a.y;
-    const Vtx *vs[3] = { &a, &b, &c };
-    for (int i = 1; i < 3; i++) {
-        if (vs[i]->x < minx) minx = vs[i]->x;
-        if (vs[i]->x > maxx) maxx = vs[i]->x;
-        if (vs[i]->y < miny) miny = vs[i]->y;
-        if (vs[i]->y > maxy) maxy = vs[i]->y;
-    }
-    if (maxx - minx > 1023 || maxy - miny > 511) return;
+    if (b.x < minx) minx = b.x;
+    if (c.x < minx) minx = c.x;
+    if (b.x > maxx) maxx = b.x;
+    if (c.x > maxx) maxx = c.x;
+    if (b.y < miny) miny = b.y;
+    if (c.y < miny) miny = c.y;
+    if (b.y > maxy) maxy = b.y;
+    if (c.y > maxy) maxy = c.y;
+    if (maxx - minx > 1023 || maxy - miny > 511) return;   /* PS1 drops oversized polygons */
     if (minx < rs->clip_x0) minx = rs->clip_x0;
     if (miny < rs->clip_y0) miny = rs->clip_y0;
     if (maxx > rs->clip_x1 + 1) maxx = rs->clip_x1 + 1;
     if (maxy > rs->clip_y1 + 1) maxy = rs->clip_y1 + 1;
-    for (int y = miny; y < maxy; y++)
+    if (minx >= maxx || miny >= maxy) return;
+
+    /* edge k: E(x,y) = A*x + B*y + C (the reference's w0/w1/w2), >= 0 inside;
+     * pixels exactly on a non top-left edge are excluded via a -1 bias */
+    int32_t A0 = b.y - c.y, B0 = c.x - b.x, C0 = b.x * c.y - b.y * c.x;
+    int32_t A1 = c.y - a.y, B1 = a.x - c.x, C1 = c.x * a.y - c.y * a.x;
+    int32_t A2 = a.y - b.y, B2 = b.x - a.x, C2 = a.x * b.y - a.y * b.x;
+    int32_t bias0 = ((c.y == b.y && c.x < b.x) || c.y < b.y) ? 0 : -1;
+    int32_t bias1 = ((a.y == c.y && a.x < c.x) || a.y < c.y) ? 0 : -1;
+    int32_t bias2 = ((b.y == a.y && b.x < a.x) || b.y < a.y) ? 0 : -1;
+
+    float inv = 1.0f / (float)area;
+    float fr[3] = { (float)a.r, (float)b.r, (float)c.r }, fg[3] = { (float)a.g, (float)b.g, (float)c.g };
+    float fb[3] = { (float)a.b, (float)b.b, (float)c.b }, fu[3] = { (float)a.u, (float)b.u, (float)c.u };
+    float fv[3] = { (float)a.v, (float)b.v, (float)c.v };
+#define GRAD(f, dx, dy) float dx = ((f[1] - f[0]) * (float)(c.y - a.y) - (f[2] - f[0]) * (float)(b.y - a.y)) * inv; \
+                        float dy = ((f[2] - f[0]) * (float)(b.x - a.x) - (f[1] - f[0]) * (float)(c.x - a.x)) * inv;
+    GRAD(fr, drdx, drdy) GRAD(fg, dgdx, dgdy) GRAD(fb, dbdx, dbdy) GRAD(fu, dudx, dudy) GRAD(fv, dvdx, dvdy)
+#undef GRAD
+    float ox = (float)(minx - a.x), oy = (float)(miny - a.y);
+    float rr = fr[0] + drdx * ox + drdy * oy, gg = fg[0] + dgdx * ox + dgdy * oy, bb = fb[0] + dbdx * ox + dbdy * oy;
+    float uu = fu[0] + dudx * ox + dudy * oy, vv = fv[0] + dvdx * ox + dvdy * oy;
+
+    int32_t e0r = A0 * minx + B0 * miny + C0, e1r = A1 * minx + B1 * miny + C1, e2r = A2 * minx + B2 * miny + C2;
+    for (int y = miny; y < maxy; y++) {
+        int32_t e0 = e0r, e1 = e1r, e2 = e2r;
+        float r = rr, g = gg, bl = bb, u = uu, v = vv;
         for (int x = minx; x < maxx; x++) {
-            int64_t w0 = edge(&b, &c, x, y), w1 = edge(&c, &a, x, y), w2 = edge(&a, &b, x, y);
-            if (w0 < 0 || w1 < 0 || w2 < 0) continue;
-            /* top-left rule: exclude pixels exactly on right/bottom edges */
-            if ((w0 == 0 && !((c.y == b.y && c.x < b.x) || c.y < b.y)) ||
-                (w1 == 0 && !((a.y == c.y && a.x < c.x) || a.y < c.y)) ||
-                (w2 == 0 && !((b.y == a.y && b.x < a.x) || b.y < a.y)))
-                continue;
-            int r = a.r, g = a.g, bl = a.b;
-            if (gouraud) {
-                r = (int)((a.r * w0 + b.r * w1 + c.r * w2) / area);
-                g = (int)((a.g * w0 + b.g * w1 + c.g * w2) / area);
-                bl = (int)((a.b * w0 + b.b * w1 + c.b * w2) / area);
+            if ((e0 + bias0) >= 0 && (e1 + bias1) >= 0 && (e2 + bias2) >= 0) {
+                uint16_t t = textured ? texel(rs, (int)u, (int)v) : 0;
+                if (gouraud) plot(rs, x, y, (int)r, (int)g, (int)bl, t, textured, semi);
+                else plot(rs, x, y, a.r, a.g, a.b, t, textured, semi);
             }
-            uint16_t t = 0;
-            if (textured) {
-                int u = (int)((a.u * w0 + b.u * w1 + c.u * w2) / area);
-                int v = (int)((a.v * w0 + b.v * w1 + c.v * w2) / area);
-                t = texel(rs, u, v);
-            }
-            plot(rs, x, y, r, g, bl, t, textured, semi);
+            e0 += A0; e1 += A1; e2 += A2;
+            r += drdx; g += dgdx; bl += dbdx; u += dudx; v += dvdx;
         }
+        e0r += B0; e1r += B1; e2r += B2;
+        rr += drdy; gg += dgdy; bb += dbdy; uu += dudy; vv += dvdy;
+    }
 }
 
 static int32_t sx(uint32_t w) { return (int32_t)(w << 21) >> 21; }

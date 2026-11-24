@@ -25,7 +25,10 @@ RT_OBJS  = $(patsubst runtime/src/%.c,$(BUILD)/rt/%.o,$(RT_SRCS))
 GEN_OBJS = $(patsubst $(GEN_DIR)/%.c,$(BUILD)/gen/%.o,$(GEN_SRCS))
 EE_OBJS  = $(RT_OBJS) $(GEN_OBJS)
 
-EE_INCS   = -Iruntime/include -I$(PSXRECOMP)/runtime/include -I$(PSXRECOMP)/recompiler/build
+EE_INCS   = -Iruntime/include -I$(PSXRECOMP)/runtime/include -I$(PSXRECOMP)/recompiler/build -I$(GSKIT)/include
+GSKIT    ?= $(PS2DEV)/gsKit
+EE_LDFLAGS = -L$(GSKIT)/lib
+EE_LIBS   = -lgskit -ldmakit -lpad -lpatches
 EE_CFLAGS = -DPSX_NO_DEBUG_TOOLS
 
 # Build switches (0/1): HOST_BOOT = also look for game files on PCSX2 host:,

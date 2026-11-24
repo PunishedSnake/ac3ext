@@ -60,6 +60,18 @@ void     gpu_vblank(void);
 void     gpu_dma_block(uint32_t addr, uint32_t words, int to_gpu);
 void     gpu_dma_linked_list(uint32_t addr);
 
+/* ---- Display (display.c) and pad (input.c) ---- */
+int  display_init(void);
+void display_present(uint32_t disp_start, uint32_t disp_mode, int disp_off);
+int  display_paces(void);                     /* 1 if present() waits for the real VSync */
+int  input_init(void);
+
+/* ---- Profiling (EE COP0 Count, 294.912 MHz; host: monotonic ns) ---- */
+enum { PROF_RASTER, PROF_PRESENT, PROF_VSYNC_WAIT, PROF_CD, PROF_COUNT };
+uint32_t prof_now(void);
+void     prof_add(int bucket, uint32_t start);
+void     prof_frame(void);                     /* called once per guest VBlank */
+
 /* Nested guest execution (main.c): run until *stop becomes nonzero. */
 void rt_run(CPUState *cpu, volatile int *stop);
 /* Call a guest function and return when it returns to the caller. */

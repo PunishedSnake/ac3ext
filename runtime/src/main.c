@@ -39,8 +39,11 @@ int exe_load(CPUState *cpu, const char *path, uint32_t sp)
     return 0;
 }
 
-static uint64_t s_steps, s_max_steps;
+static uint64_t s_steps;
+#ifndef _EE
+static uint64_t s_max_steps;
 static uint32_t s_watch;                 /* host: AC3_WATCH=addr prints that word in trace lines */
+#endif
 
 /* Dispatch loop; nested for exceptions and guest calls made by the HLE BIOS. */
 void rt_run(CPUState *cpu, volatile int *stop)
@@ -56,8 +59,10 @@ void rt_run(CPUState *cpu, volatile int *stop)
             rt_log("[trace] %llu dispatches, pc %08" PRIX32 " ra %08" PRIX32 " | sr %08" PRIX32
                    " istat %03" PRIX32 " imask %03" PRIX32 " irqs %" PRIu32 " t %llu ms\n",
                    (unsigned long long)s_steps, pc, cpu->gpr[31], cpu->cop0[12], g_istat, g_imask, g_irq_taken, (unsigned long long)(rt_time_us() / 1000));
+#ifndef _EE
         if ((s_steps & 0xFFFFFu) == 0 && s_watch)
             rt_log("[watch] %08" PRIX32 " = %08" PRIX32 "\n", s_watch, psx_read_word(s_watch));
+#endif
 #endif
 #ifndef _EE
         if (s_max_steps && s_steps >= s_max_steps) {
@@ -66,6 +71,7 @@ void rt_run(CPUState *cpu, volatile int *stop)
         }
 #endif
         s_steps++;
+        { extern uint32_t g_prof_dispatches; g_prof_dispatches++; }
         if (!psx_overlay_dispatch(cpu, pc))
             rt_fatal("no native code for pc %08" PRIX32 " (ra %08" PRIX32 ") after %llu dispatches\n",
                      pc, cpu->gpr[31], (unsigned long long)s_steps);
@@ -92,7 +98,10 @@ int main(int argc, char **argv)
         rt_fatal("game files not found (need ACE3.BIN, ACE.BPB, ... in host: or mass:/AC3EXT/)\n");
     rt_log("game files: %s\n", base);
     cdrom_open("DISC1.BIN");
+    display_init();
+    input_init();
     memset(&g_cpu, 0, sizeof g_cpu);
+    g_rt_cpu = &g_cpu;
     g_cpu.read_word  = psx_read_word;   g_cpu.write_word = psx_write_word;
     g_cpu.read_half  = psx_read_half;   g_cpu.write_half = psx_write_half;
     g_cpu.read_byte  = psx_read_byte;   g_cpu.write_byte = psx_write_byte;

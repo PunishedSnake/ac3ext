@@ -9,6 +9,15 @@ uint8_t  g_psx_scratch[PSX_SCRATCH_SIZE] __attribute__((aligned(64)));
 uint8_t  g_code_watch[PSX_PAGES];
 uint32_t g_code_gen[PSX_PAGES];
 uint32_t g_code_gen_any;
+uint32_t g_guest_writes;                 /* guest stores outside the current stack frame (idle detection) */
+CPUState *g_rt_cpu;                       /* the guest CPU (main.c) */
+
+/* Stores into the current stack frame (loop counters of a poll loop) don't count as work. */
+static inline void note_write(uint32_t addr)
+{
+    uint32_t sp = g_rt_cpu ? g_rt_cpu->gpr[29] : 0;
+    if ((uint32_t)(addr - (sp - 0x400u)) >= 0x800u) g_guest_writes++;
+}
 
 /* Symbols the generated code references for diagnostics. */
 uint32_t g_debug_last_store_pc;
@@ -51,6 +60,7 @@ uint8_t psx_read_byte(uint32_t addr)
 
 void psx_write_word(uint32_t addr, uint32_t value)
 {
+    note_write(addr);
     uint32_t p = psx_phys(addr);
     if (p < PSX_RAM_MIRROR_END) { uint32_t o = p & (PSX_RAM_SIZE - 1); touch(o); memcpy(g_ram + o, &value, 4); return; }
     if (p - PSX_SCRATCH_BASE < PSX_SCRATCH_SIZE) { memcpy(g_psx_scratch + (p - PSX_SCRATCH_BASE), &value, 4); return; }
@@ -60,6 +70,7 @@ void psx_write_word(uint32_t addr, uint32_t value)
 
 void psx_write_half(uint32_t addr, uint16_t value)
 {
+    note_write(addr);
     uint32_t p = psx_phys(addr);
     if (p < PSX_RAM_MIRROR_END) { uint32_t o = p & (PSX_RAM_SIZE - 1); touch(o); memcpy(g_ram + o, &value, 2); return; }
     if (p - PSX_SCRATCH_BASE < PSX_SCRATCH_SIZE) { memcpy(g_psx_scratch + (p - PSX_SCRATCH_BASE), &value, 2); return; }
@@ -68,6 +79,7 @@ void psx_write_half(uint32_t addr, uint16_t value)
 
 void psx_write_byte(uint32_t addr, uint8_t value)
 {
+    note_write(addr);
     uint32_t p = psx_phys(addr);
     if (p < PSX_RAM_MIRROR_END) { uint32_t o = p & (PSX_RAM_SIZE - 1); touch(o); g_ram[o] = value; return; }
     if (p - PSX_SCRATCH_BASE < PSX_SCRATCH_SIZE) { g_psx_scratch[p - PSX_SCRATCH_BASE] = value; return; }
