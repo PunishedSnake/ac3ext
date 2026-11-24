@@ -1,0 +1,207 @@
+{
+  "schema": "psxrecomp AOT methods v1",
+  "game_id": "SLPS-02020",
+  "disc_set": [
+    {
+      "name": "Disc 1 (SLPS-02020, Rev 1)",
+      "disc_hashes": {
+        "sha256": "cfdec8640cfb0fe5c1ad1ad8c76c958d756fbe75d73e1f449d468ebbafb8d60f"
+      }
+    },
+    {
+      "name": "Disc 2 (SLPS-02021, Rev 1)",
+      "disc_hashes": {
+        "sha256": "cfd9cd36ba858aa81927306ec761a228c8e88be48f1b1db9ac9d7f2bdbe8c854"
+      }
+    }
+  ],
+  "file_aliases": {
+    "LOADER.EXE": [
+      "SLPS_020.20",
+      "SLPS_020.21"
+    ]
+  },
+  "generic_exclude_files": [
+    {
+      "files": [
+        "LOADER.EXE"
+      ],
+      "reason": "Boot EXE (SYSTEM.CNF BOOT); compiled by the main static recompile"
+    }
+  ],
+  "cross_image_call_roots": true,
+  "strict_bounds": true,
+  "checks": [
+    {
+      "method": "words",
+      "file": "ACE3.BIN",
+      "file_offset": "0x800",
+      "base": "0x80010000",
+      "values": {
+        "0x800b0154": "0x800b0a10",
+        "0x800b0158": "0xffffffff",
+        "0x800b015c": "0x80010000",
+        "0x800b0160": "0x800cbfb8",
+        "0x800b0164": "0x801097a8",
+        "0x800b0168": "0x2",
+        "0x800b016c": "0x800cbfe8",
+        "0x800b0170": "0x80112e34",
+        "0x800b0174": "0x800dcb00",
+        "0x800b0178": "0x1",
+        "0x800b017c": "0x800cbfe8",
+        "0x800b0180": "0x800dda80",
+        "0x800b0184": "0x800b2be0",
+        "0x800b0188": "0xffffffff",
+        "0x800b018c": "0x80010000",
+        "0x800b0190": "0x800cbfb8",
+        "0x800b0194": "0x800b2bf0",
+        "0x800b0198": "0xffffffff",
+        "0x800b019c": "0x80010000",
+        "0x800b01a0": "0x800cbfb8",
+        "0x800b01a4": "0x8011e854",
+        "0x800b01a8": "0x3",
+        "0x800b01ac": "0x800cbfe8",
+        "0x800b01b0": "0x8011eac8",
+        "0x800b01b4": "0x800cf2a8",
+        "0x800b01b8": "0x4",
+        "0x800b01bc": "0x800cbfe8",
+        "0x800b01c0": "0x800d1550"
+      },
+      "reason": "Module table {export table, id, start, end}: every overlay loads at 0X800CBFE8"
+    }
+  ],
+  "images": [
+    {
+      "name": "RESIDENT",
+      "method": "psx_exe",
+      "files": [
+        "ACE3.BIN"
+      ],
+      "excluded_ranges": [
+        {
+          "start": "0x800b0130",
+          "end": "0x800bd000",
+          "sha256": "1940191eb21ee8be7022410ffc9e2799714057c98a6e7778544c0ed31434c050",
+          "reason": "ACE3.BIN data tail after the last function (the Ulz decoder); holds the module table and other data"
+        }
+      ]
+    },
+    {
+      "name": "OVERLAY_1",
+      "method": "fixed_address_extents",
+      "allow_missing": true,
+      "entries": [
+        "0x800cc5d8",
+        "0x800cc764",
+        "0x800cce98",
+        "0x800cd07c"
+      ],
+      "extents": [
+        {
+          "file": "ACE.BPB",
+          "file_offset": "0x66000",
+          "base": "0x800cbfe8",
+          "address": "0x800cc5d8",
+          "size": "0x10528",
+          "load_addr": "0x800cc5d8",
+          "sha256": "a578d1ffd8e7e80da639ce570b42abb142c3fe72eebbf507b138a1c5bdfb9c44"
+        }
+      ],
+      "note": "ACE.BPB entry 1 (raw image 0x11a94 bytes, sha256 f9c4ae4768124c94d4efb1378c1281e518fda2325caa28f0a1326a2cbb41d124)"
+    },
+    {
+      "name": "OVERLAY_2",
+      "method": "fixed_address_extents",
+      "allow_missing": true,
+      "entries": [
+        "0x800cd7f0",
+        "0x800cdaf4",
+        "0x800cdbf0",
+        "0x800cdc68",
+        "0x800cdcd4",
+        "0x800cdf40",
+        "0x800cf364",
+        "0x800cf494",
+        "0x800d0588",
+        "0x800d07c0",
+        "0x800d09e8",
+        "0x800d0c34",
+        "0x800d1214",
+        "0x800d1258",
+        "0x800d129c",
+        "0x800d12e0",
+        "0x800de188",
+        "0x800de3cc",
+        "0x800de4bc",
+        "0x800de540",
+        "0x800de718",
+        "0x800de73c",
+        "0x800e6658",
+        "0x800e6954",
+        "0x800f60f0",
+        "0x800f6848",
+        "0x800fbc48",
+        "0x800fbd74",
+        "0x800fbf70",
+        "0x800fd634",
+        "0x800fd698"
+      ],
+      "extents": [
+        {
+          "file": "ACE.BPB",
+          "file_offset": "0x78000",
+          "base": "0x800cbfe8",
+          "address": "0x800cd7f0",
+          "size": "0x3bfb8",
+          "load_addr": "0x800cd7f0",
+          "sha256": "b2b52731703e7deb77235ef8f94a4b1321eff2f1b0782c3ec2678a361ad75367"
+        }
+      ],
+      "note": "ACE.BPB entry 2 (raw image 0x46e4c bytes, sha256 beb4377c44efe7d33f4172dbc7d8dde281973b63aaa5f32f9a6bb52d139e8f4f)"
+    },
+    {
+      "name": "OVERLAY_3",
+      "method": "fixed_address_extents",
+      "allow_missing": true,
+      "entries": [
+        "0x8011bb7c",
+        "0x8011e744"
+      ],
+      "extents": [
+        {
+          "file": "ACE.BPB",
+          "file_offset": "0xbf000",
+          "base": "0x800cbfe8",
+          "address": "0x8011b39c",
+          "size": "0x34b8",
+          "load_addr": "0x8011b39c",
+          "sha256": "ebf2325ea85e2ce00fa4474bbc909d4557f8cf0f32810bdb50a2955f30921053"
+        }
+      ],
+      "note": "ACE.BPB entry 3 (raw image 0x52ae0 bytes, sha256 5f049da97151e10e0fc2ff46b6aa72f2c32c67135dc2fef9c1babae340a5b897)"
+    },
+    {
+      "name": "OVERLAY_4",
+      "method": "fixed_address_extents",
+      "allow_missing": true,
+      "entries": [
+        "0x800ced74",
+        "0x800ceefc"
+      ],
+      "extents": [
+        {
+          "file": "ACE.BPB",
+          "file_offset": "0x112000",
+          "base": "0x800cbfe8",
+          "address": "0x800cdefc",
+          "size": "0x13ac",
+          "load_addr": "0x800cdefc",
+          "sha256": "eaf7ffe19246cb3830f2b72b55ca46277da661883ecda654626ede806de57b66"
+        }
+      ],
+      "note": "ACE.BPB entry 4 (raw image 0x5564 bytes, sha256 e5f73492ef564347fe25ea63af29c8314bead577ff62d30ff6d39acfbf972337)"
+    }
+  ],
+  "expected_records": 5,
+  "static_output": "generated/overlays_static.c"
+}

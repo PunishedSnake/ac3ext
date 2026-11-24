@@ -1,0 +1,85 @@
+/* Guest memory: PS1 RAM, scratchpad and I/O, with code-page write tracking. */
+#include <string.h>
+#include "ac3rt.h"
+
+uint8_t  g_ram[PSX_RAM_SIZE] __attribute__((aligned(64)));
+uint8_t *g_psx_ram = g_ram;
+uint32_t g_psx_ram_mask = PSX_RAM_SIZE - 1;
+uint8_t  g_psx_scratch[PSX_SCRATCH_SIZE] __attribute__((aligned(64)));
+uint8_t  g_code_watch[PSX_PAGES];
+uint32_t g_code_gen[PSX_PAGES];
+
+/* Symbols the generated code references for diagnostics. */
+uint32_t g_debug_last_store_pc;
+volatile uint32_t g_psx_last_fn_entry;
+uint64_t psx_hr_bus_callbacks[2][3];
+
+static inline void touch(uint32_t off)
+{
+    uint32_t page = off >> PSX_PAGE_SHIFT;
+    if (g_code_watch[page])
+        g_code_gen[page]++;
+}
+
+uint32_t psx_read_word(uint32_t addr)
+{
+    uint32_t p = psx_phys(addr), v;
+    if (p < PSX_RAM_MIRROR_END) { memcpy(&v, g_ram + (p & (PSX_RAM_SIZE - 1)), 4); return v; }
+    if (p - PSX_SCRATCH_BASE < PSX_SCRATCH_SIZE) { memcpy(&v, g_psx_scratch + (p - PSX_SCRATCH_BASE), 4); return v; }
+    return io_read(p, 4);
+}
+
+uint16_t psx_read_half(uint32_t addr)
+{
+    uint32_t p = psx_phys(addr);
+    uint16_t v;
+    if (p < PSX_RAM_MIRROR_END) { memcpy(&v, g_ram + (p & (PSX_RAM_SIZE - 1)), 2); return v; }
+    if (p - PSX_SCRATCH_BASE < PSX_SCRATCH_SIZE) { memcpy(&v, g_psx_scratch + (p - PSX_SCRATCH_BASE), 2); return v; }
+    return (uint16_t)io_read(p, 2);
+}
+
+uint8_t psx_read_byte(uint32_t addr)
+{
+    uint32_t p = psx_phys(addr);
+    if (p < PSX_RAM_MIRROR_END) return g_ram[p & (PSX_RAM_SIZE - 1)];
+    if (p - PSX_SCRATCH_BASE < PSX_SCRATCH_SIZE) return g_psx_scratch[p - PSX_SCRATCH_BASE];
+    return (uint8_t)io_read(p, 1);
+}
+
+void psx_write_word(uint32_t addr, uint32_t value)
+{
+    uint32_t p = psx_phys(addr);
+    if (p < PSX_RAM_MIRROR_END) { uint32_t o = p & (PSX_RAM_SIZE - 1); touch(o); memcpy(g_ram + o, &value, 4); return; }
+    if (p - PSX_SCRATCH_BASE < PSX_SCRATCH_SIZE) { memcpy(g_psx_scratch + (p - PSX_SCRATCH_BASE), &value, 4); return; }
+    if (addr == 0xFFFE0130u) return;   /* cache control (KSEG2) */
+    io_write(p, value, 4);
+}
+
+void psx_write_half(uint32_t addr, uint16_t value)
+{
+    uint32_t p = psx_phys(addr);
+    if (p < PSX_RAM_MIRROR_END) { uint32_t o = p & (PSX_RAM_SIZE - 1); touch(o); memcpy(g_ram + o, &value, 2); return; }
+    if (p - PSX_SCRATCH_BASE < PSX_SCRATCH_SIZE) { memcpy(g_psx_scratch + (p - PSX_SCRATCH_BASE), &value, 2); return; }
+    io_write(p, value, 2);
+}
+
+void psx_write_byte(uint32_t addr, uint8_t value)
+{
+    uint32_t p = psx_phys(addr);
+    if (p < PSX_RAM_MIRROR_END) { uint32_t o = p & (PSX_RAM_SIZE - 1); touch(o); g_ram[o] = value; return; }
+    if (p - PSX_SCRATCH_BASE < PSX_SCRATCH_SIZE) { g_psx_scratch[p - PSX_SCRATCH_BASE] = value; return; }
+    io_write(p, value, 1);
+}
+
+/* Cycle-model entry points used by the generated code when cycle accuracy is off. */
+uint8_t psx_cyc_load_byte(CPUState *cpu, uint32_t addr, uint32_t rt, uint32_t reg_mask)
+{
+    (void)cpu; (void)rt; (void)reg_mask;
+    return psx_read_byte(addr);
+}
+
+uint32_t psx_cyc_lwc2_read(CPUState *cpu, uint32_t addr)
+{
+    (void)cpu;
+    return psx_read_word(addr);
+}

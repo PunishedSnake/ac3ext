@@ -1,0 +1,22 @@
+[game]
+name = "Ace Combat 3: Electrosphere"
+id = "SLPS-02020"
+players = 1
+exe = "disc/SLPS_020.20"
+disc = "disc/d1.cue"
+discs = ["disc/d1.cue"]
+disc_serials = ["SLPS-02020"]
+load_address = "0x80120000"
+entry_pc = "0x801255AC"
+text_size = "0x00075000"
+stack_base = "0x801FFFF0"
+
+[recompiler]
+seeds = "seeds/ghidra_funcs.txt"
+out_dir = "generated"
+strict = true
+
+[runtime]
+window_title = "AC3ext"
+memcard_dir = "saves"
+overlay_cache = true

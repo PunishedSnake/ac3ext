@@ -1,0 +1,16 @@
+# Game-derived data: never commit
+*.bin
+*.BIN
+*.cue
+*.iso
+*.chd
+*.xdelta
+*.7z
+disc/
+generated/
+work/
+# Build output
+build/
+*.o
+*.elf
+__pycache__/

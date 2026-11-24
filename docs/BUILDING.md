@@ -1,0 +1,73 @@
+# Building AC3ext
+
+All builds run locally. Nothing here downloads game data.
+
+## Requirements
+
+- Your own *Ace Combat 3: Electrosphere* JP Rev 1 dumps, single-track MODE2/2352 BIN/CUE:
+  - Disc 1 SLPS-02020: MD5 `30f7dce98b6901290cb26c9baf27268f`
+  - Disc 2 SLPS-02021: MD5 `50760963ae8a26ea0188b165f05b33a1`
+- Optional: translation patches (Load Word Team v1.1 `lwt-ac3es-disc{1,2}-v1.1-160e1555.xdelta`,
+  Project NEMO v0.9b3), applied with `xdelta3 -d -s original.bin patch.xdelta patched.bin`
+- Python 3.11+, CMake ≥ 3.20, Ninja, GCC/Clang (to build the recompiler)
+- ps2dev toolchain (`PS2DEV`, `PS2SDK` exported; EE GCC 15.2 tested)
+
+## 1. Recompiler
+
+```sh
+git submodule update --init third_party/psxrecomp
+cmake -S third_party/psxrecomp/recompiler -B third_party/psxrecomp/recompiler/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build third_party/psxrecomp/recompiler/build
+```
+
+## 2. Recompiler project for your discs
+
+```sh
+mkdir -p work/proj/disc work/proj/aot work/proj/seeds
+cp "Disc 1.bin" work/proj/disc/d1.bin        # JP original, or LWT-patched for English
+# write work/proj/disc/d1.cue: FILE "d1.bin" BINARY / TRACK 01 MODE2/2352 / INDEX 01 00:00:00
+python3 tools/ac3tool.py extract work/proj/disc/d1.bin SLPS_020.20 work/proj/disc/SLPS_020.20
+cp aot/ac3_jp.json work/proj/aot/overlays.json   # or aot/ac3_lwt_en.json
+cp docs/game.toml.example work/proj/game.toml
+ln -s ../../third_party/psxrecomp work/proj/psxrecomp
+touch work/proj/seeds/ghidra_funcs.txt
+```
+
+Check the profile against your discs (independent of psxrecomp):
+
+```sh
+python3 tools/ac3tool.py verify-profile aot/ac3_jp.json "Disc 1.bin" "Disc 2.bin"
+```
+
+## 3. Generate C
+
+```sh
+cd work/proj
+python3 psxrecomp/tools/aot_overlay_pipeline.py static --profile aot/overlays.json \
+  --game-toml game.toml --recompiler psxrecomp/recompiler/build/psxrecomp-game --work-dir work
+```
+
+Expected: `Verified 5 images / 5 recipes`, `all_pairs_valid: true`, output in `work/proj/generated/`.
+Keep `generated/` private: it is derived from your disc.
+
+## 4. Build the PS2 ELF
+
+```sh
+make GEN_DIR=work/proj/generated -j$(nproc)
+```
+
+Result: `build/ac3ext.elf` (≈10.2 MB `.text`, ≈2.6 MB `.bss`). The big generated unit takes a
+couple of minutes at `-O2`.
+
+## Host harness (development)
+
+The same runtime and generated sources build with the host GCC, which gives a fast loop for
+boot bring-up (`-DAC3_TRACE` prints a PC sample every 2^20 dispatches):
+
+```sh
+G=work/proj/generated; R=third_party/psxrecomp
+gcc -O1 -DAC3_TRACE -DPSX_NO_DEBUG_TOOLS -Iruntime/include -I$R/runtime/include -I$R/recompiler/build -I$G \
+    runtime/src/*.c $G/overlays_static*.c -o build/ac3ext_host
+python3 tools/ac3tool.py extract "Disc 1.bin" ACE3.BIN build/ACE3.BIN
+./build/ac3ext_host build/ACE3.BIN
+```

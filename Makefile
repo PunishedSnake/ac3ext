@@ -1,0 +1,50 @@
+# AC3ext - PS2 EE build.
+#
+#   make GEN_DIR=<project>/generated        build build/ac3ext.elf
+#
+# GEN_DIR holds psxrecomp's static output (overlays_static*.c), produced from
+# your own discs with `aot_overlay_pipeline.py static` (see docs/BUILDING.md).
+# Requires PS2DEV/PS2SDK from the ps2dev toolchain.
+
+ifndef PS2SDK
+$(error PS2SDK is not set; install the ps2dev toolchain and export PS2DEV/PS2SDK)
+endif
+
+GEN_DIR   ?= build/generated
+PSXRECOMP ?= third_party/psxrecomp
+BUILD     ?= build
+EE_BIN     = $(BUILD)/ac3ext.elf
+
+RT_SRCS  = $(wildcard runtime/src/*.c)
+GEN_SRCS = $(wildcard $(GEN_DIR)/overlays_static*.c)
+ifeq ($(GEN_SRCS),)
+$(error no generated code in $(GEN_DIR); run the static AOT pipeline first)
+endif
+
+RT_OBJS  = $(patsubst runtime/src/%.c,$(BUILD)/rt/%.o,$(RT_SRCS))
+GEN_OBJS = $(patsubst $(GEN_DIR)/%.c,$(BUILD)/gen/%.o,$(GEN_SRCS))
+EE_OBJS  = $(RT_OBJS) $(GEN_OBJS)
+
+EE_INCS   = -Iruntime/include -I$(PSXRECOMP)/runtime/include -I$(PSXRECOMP)/recompiler/build
+EE_CFLAGS = -DPSX_NO_DEBUG_TOOLS
+EE_DBGINFOFLAGS =
+
+all: $(EE_BIN)
+	$(EE_TOOL_PREFIX)size $(EE_BIN)
+
+# Generated code: no warnings (machine output), same optimisation level.
+$(BUILD)/gen/%.o: $(GEN_DIR)/%.c
+	$(DIR_GUARD)
+	$(EE_CC) $(EE_CFLAGS) -w $(EE_INCS) -I$(GEN_DIR) -c $< -o $@
+
+$(BUILD)/rt/%.o: runtime/src/%.c runtime/include/ac3rt.h
+	$(DIR_GUARD)
+	$(EE_CC) $(EE_CFLAGS) $(EE_INCS) -c $< -o $@
+
+clean:
+	rm -rf $(BUILD)/rt $(BUILD)/gen $(EE_BIN)
+
+.PHONY: all clean
+
+include $(PS2SDK)/samples/Makefile.pref
+include $(PS2SDK)/samples/Makefile.eeglobal
