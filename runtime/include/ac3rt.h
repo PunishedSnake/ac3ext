@@ -32,6 +32,7 @@ static inline uint32_t psx_phys(uint32_t addr) { return addr & 0x1FFFFFFFu; }
 /* Code-page write tracking for the static dispatcher's CRC gate. */
 extern uint8_t  g_code_watch[PSX_PAGES];   /* 1 = page holds dispatchable code */
 extern uint32_t g_code_gen[PSX_PAGES];     /* bumped on any write to a watched page */
+extern uint32_t g_code_gen_any;            /* bumped on any write to any watched page */
 
 uint32_t psx_read_word(uint32_t addr);
 uint16_t psx_read_half(uint32_t addr);

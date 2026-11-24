@@ -6,17 +6,18 @@
 #include <sio.h>
 #endif
 
-/* Logging: stdout always; with AC3_SIO_LOG also the EE serial port, which
- * PCSX2 shows in its EE console and real hardware sends over a SIO cable. */
+/* Logging: with AC3_SIO_LOG on the EE, the serial port (PCSX2 EE console,
+ * SIO cable on hardware); otherwise stdout. */
 static void emit(const char *prefix, const char *fmt, va_list ap)
 {
     char buf[512];
     int n = prefix ? snprintf(buf, sizeof buf, "%s", prefix) : 0;
     vsnprintf(buf + n, sizeof buf - (size_t)n, fmt, ap);
+#if defined(_EE) && defined(AC3_SIO_LOG)
+    sio_putsn(buf);          /* PCSX2 EE console / SIO cable; stdout would duplicate it */
+#else
     fputs(buf, stdout);
     fflush(stdout);
-#if defined(_EE) && defined(AC3_SIO_LOG)
-    sio_putsn(buf);
 #endif
 }
 

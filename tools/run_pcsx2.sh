@@ -28,18 +28,20 @@ done
 [ -f "$BIOS" ] || { echo "need --bios <your PS2 BIOS dump>" >&2; exit 2; }
 [ -f "$FILES/ACE3.BIN" ] || { echo "need --files <folder with ACE3.BIN etc.>" >&2; exit 2; }
 
-mkdir -p "$OUT/data/bios" "$OUT/data/inis" "$OUT/run"
-cp "$BIOS" "$OUT/data/bios/bios.bin"
+# PCSX2 appends "PCSX2/" to -datapath
+CFG="$OUT/data/PCSX2"
+mkdir -p "$CFG/bios" "$CFG/inis" "$OUT/run"
+cp "$BIOS" "$CFG/bios/bios.bin"
 cp "$ELF" "$OUT/run/ac3ext.elf"
 for f in "$FILES"/*; do ln -sf "$(cd "$(dirname "$f")" && pwd)/$(basename "$f")" "$OUT/run/"; done
 
-cat > "$OUT/data/inis/PCSX2.ini" <<EOF
+cat > "$CFG/inis/PCSX2.ini" <<EOF
 [UI]
 SettingsVersion = 1
 SetupWizardIncomplete = false
 ConfirmShutdown = false
 [Folders]
-Bios = $(cd "$OUT/data/bios" && pwd)
+Bios = $(cd "$CFG/bios" && pwd)
 [Filenames]
 BIOS = bios.bin
 [EmuCore]
@@ -57,7 +59,7 @@ EnableFileLogging = true
 EOF
 
 LOG="$OUT/pcsx2.log"
-timeout -s INT "$SECONDS_RUN" xvfb-run -a "$PCSX2" -nogui -batch -portable \
+timeout -s INT "$SECONDS_RUN" xvfb-run -a "$PCSX2" -nogui -batch \
   -datapath "$(cd "$OUT/data" && pwd)" -logfile "$(pwd)/$LOG" \
   -elf "$(cd "$OUT/run" && pwd)/ac3ext.elf" >"$OUT/stdout.log" 2>&1 || true
 echo "log: $LOG"

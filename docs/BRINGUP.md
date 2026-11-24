@@ -42,9 +42,22 @@ Boot trace up to the first wait:
   HostFs, `HOST_BOOT=1`), then `mass:/AC3EXT/` (USB; IOP modules still to load).
 - Logs mirror to the EE SIO port (`SIO_LOG=1`) for PCSX2's EE console and a hardware SIO cable.
 
+## 2026-11-24: first PCSX2 run
+
+- PCSX2 2.8.0 headless, BIOS 1.70J (Japan, 2003-02-06), ELF booted from `host:` with fast boot.
+- `game files: host:` → ACE3.BIN loaded and entered 0.9 s after start; the boot trace matches the
+  host harness exactly, ending in the same libcd wait loop at 0x800A4180.
+- `tools/run_pcsx2.sh` fixes: PCSX2 appends `PCSX2/` to `-datapath`; `-portable` overrides `-datapath`.
+- Logs: on the EE with `SIO_LOG=1`, SIO only (stdout duplicated every line in PCSX2's EE console).
+
+Dispatch cost (host gprof, 20M dispatches of the wait loop): content gate 6 ns → 3 ns per dispatch
+after adding a global "watched code page written" generation (`g_code_gen_any`) as a fast path.
+PCSX2: ≈428k → ≈490k dispatches/s. Next big win: direct native-to-native calls that bypass the
+dispatcher (later optimisation pass; measure on hardware first).
+
 ## Next
 
-0. First PCSX2 run with a user-supplied BIOS; USB IOP module loading for hardware.
+0. USB IOP module loading for hardware boots.
 1. Interrupt controller (I_STAT/I_MASK) + exception entry through the HLE BIOS
    (HookEntryInt, event handlers), driven by a VBlank tick.
 2. CD-ROM controller model (0x1F801800-3): commands, responses, IRQ, data reads served from

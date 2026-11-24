@@ -5,6 +5,7 @@
  * served by HLE (cpu.c). Whether the loader does anything ACE3.BIN depends on
  * is an open M1 question.
  */
+#include <stdlib.h>
 #include <string.h>
 #include "ac3rt.h"
 
@@ -53,7 +54,18 @@ int main(int argc, char **argv)
     if (exe_load(&g_cpu, "ACE3.BIN", PSX_STACK) != 0)
         rt_fatal("could not load ACE3.BIN\n");
 
+#ifndef _EE
+    /* Host harness: AC3_MAX_DISPATCH=N exits cleanly after N dispatches (tests, profiling). */
+    const char *lim = getenv("AC3_MAX_DISPATCH");
+    uint64_t max_steps = lim ? strtoull(lim, NULL, 0) : 0;
+#endif
     for (uint64_t steps = 0;; steps++) {
+#ifndef _EE
+        if (max_steps && steps >= max_steps) {
+            rt_log("stopping after %llu dispatches at pc %08" PRIX32 "\n", (unsigned long long)steps, g_cpu.pc);
+            return 0;
+        }
+#endif
         if (bios_hle_dispatch(&g_cpu))
             continue;
         uint32_t pc = g_cpu.pc;

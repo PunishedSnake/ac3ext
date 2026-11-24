@@ -14,7 +14,7 @@
 
 typedef struct {
     const uint32_t *ranges;
-    uint32_t count, crc, gen_sum;
+    uint32_t count, crc, gen_sum, gen_any;
     int matches;
 } GateEntry;
 
@@ -55,21 +55,29 @@ int psx_overlay_static_code_matches(const uint32_t *pairs, uint32_t count, uint3
     if (!s_crc_table[1]) crc_init();
     if (!pairs || count == 0 || count > 4096) return 0;
 
+    uintptr_t raw = (uintptr_t)pairs;
+    uint32_t set = (uint32_t)(((raw >> 4) ^ (raw >> 19) ^ expected_crc ^ (count * 0x9E3779B9u)) & (CACHE_SETS - 1));
+
+    /* Fast path: no watched code page written since this variant was last checked. */
+    for (uint32_t w = 0; w < CACHE_WAYS; w++) {
+        GateEntry *c = &s_cache[set * CACHE_WAYS + w];
+        if (c->ranges == pairs && c->count == count && c->crc == expected_crc && c->gen_any == g_code_gen_any)
+            return c->matches;
+    }
+
     uint32_t gen = 0, off;
     for (uint32_t i = 0; i < count; i++) {
         if (!resolve(pairs[2 * i], pairs[2 * i + 1], &off)) return 0;
         gen += gen_sum_range(off, pairs[2 * i + 1]);
     }
 
-    uintptr_t raw = (uintptr_t)pairs;
-    uint32_t set = (uint32_t)(((raw >> 4) ^ (raw >> 19) ^ expected_crc ^ (count * 0x9E3779B9u)) & (CACHE_SETS - 1));
     GateEntry *e = NULL, *empty = NULL;
     for (uint32_t w = 0; w < CACHE_WAYS; w++) {
         GateEntry *c = &s_cache[set * CACHE_WAYS + w];
         if (!c->ranges) { if (!empty) empty = c; }
         else if (c->ranges == pairs && c->count == count && c->crc == expected_crc) { e = c; break; }
     }
-    if (e && e->gen_sum == gen) return e->matches;
+    if (e && e->gen_sum == gen) { e->gen_any = g_code_gen_any; return e->matches; }
     if (!e) e = empty ? empty : &s_cache[set * CACHE_WAYS + (s_victim[set]++ & (CACHE_WAYS - 1))];
 
     uint32_t crc = 0xFFFFFFFFu;
@@ -85,6 +93,6 @@ int psx_overlay_static_code_matches(const uint32_t *pairs, uint32_t count, uint3
     crc ^= 0xFFFFFFFFu;
 
     e->ranges = pairs; e->count = count; e->crc = expected_crc;
-    e->gen_sum = gen; e->matches = (crc == expected_crc);
+    e->gen_sum = gen; e->gen_any = g_code_gen_any; e->matches = (crc == expected_crc);
     return e->matches;
 }

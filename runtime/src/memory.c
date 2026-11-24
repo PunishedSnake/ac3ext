@@ -8,6 +8,7 @@ uint32_t g_psx_ram_mask = PSX_RAM_SIZE - 1;
 uint8_t  g_psx_scratch[PSX_SCRATCH_SIZE] __attribute__((aligned(64)));
 uint8_t  g_code_watch[PSX_PAGES];
 uint32_t g_code_gen[PSX_PAGES];
+uint32_t g_code_gen_any;
 
 /* Symbols the generated code references for diagnostics. */
 uint32_t g_debug_last_store_pc;
@@ -17,8 +18,10 @@ uint64_t psx_hr_bus_callbacks[2][3];
 static inline void touch(uint32_t off)
 {
     uint32_t page = off >> PSX_PAGE_SHIFT;
-    if (g_code_watch[page])
+    if (g_code_watch[page]) {
         g_code_gen[page]++;
+        g_code_gen_any++;
+    }
 }
 
 uint32_t psx_read_word(uint32_t addr)

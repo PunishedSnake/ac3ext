@@ -97,5 +97,5 @@ G=work/proj/generated; R=third_party/psxrecomp
 gcc -O1 -DAC3_TRACE -DPSX_NO_DEBUG_TOOLS -Iruntime/include -I$R/runtime/include -I$R/recompiler/build -I$G \
     runtime/src/*.c $G/overlays_static*.c -o build/ac3ext_host
 python3 tools/ac3tool.py extract "Disc 1.bin" ACE3.BIN build/ACE3.BIN
-./build/ac3ext_host build/ACE3.BIN
+./build/ac3ext_host gamefolder/        # folder with ACE3.BIN etc.; AC3_MAX_DISPATCH=N to stop after N
 ```
