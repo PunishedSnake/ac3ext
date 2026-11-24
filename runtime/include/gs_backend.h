@@ -14,4 +14,6 @@ void gsb_copy(int sx, int sy, int dx, int dy, int w, int h);
 void gsb_upload(int x, int y, int w, int h);       /* after the EE copy holds the pixels */
 void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off);
 void gsb_flush(void);
+void gsb_set_mirrored(int on);                     /* next draws are also rasterized on the EE copy */
+int  gsb_sync_ee(int x, int y, int w, int h);       /* read GS-only pixels back into the EE copy */
 #endif

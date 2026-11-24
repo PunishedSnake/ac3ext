@@ -26,27 +26,18 @@ static void unr_init(void)
 static int16_t lo16(uint32_t v) { return (int16_t)(v & 0xFFFF); }
 static int16_t hi16(uint32_t v) { return (int16_t)(v >> 16); }
 
-/* Control registers decoded once per command (generated code also writes
- * gte_ctrl[] directly, so no caching across commands):
- * matrices 0 = rotation (ctrl 0-4), 1 = light (8-12), 2 = light colour (16-20);
- * vectors 0 = TR (5-7), 1 = BK (13-15), 2 = FC (21-23). */
-static int32_t s_mat[3][9], s_vec[3][3];
-
-static void decode_ctrl(CPUState *cpu)
-{
-    for (int m = 0; m < 3; m++) {
-        int base = m * 8;
-        for (int idx = 0; idx < 9; idx++) {
-            uint32_t w = C(base + idx / 2);
-            s_mat[m][idx] = (idx & 1) ? hi16(w) : lo16(w);
-        }
-        for (int i = 0; i < 3; i++) s_vec[m][i] = (int32_t)C(base + 5 + i);
-    }
-}
-
 #define GTE_INLINE static inline __attribute__((always_inline))
-GTE_INLINE int32_t mat(CPUState *cpu, int m, int row, int col) { (void)cpu; return s_mat[m][row * 3 + col]; }
-GTE_INLINE int32_t vec_t(CPUState *cpu, int which, int i) { (void)cpu; return s_vec[which][i]; }
+/* Control registers are read in place (generated code also writes gte_ctrl[]
+ * directly): matrices 0 = rotation (ctrl 0-4), 1 = light (8-12), 2 = light
+ * colour (16-20), five words of 16-bit pairs; vectors 0 = TR (5-7),
+ * 1 = BK (13-15), 2 = FC (21-23). */
+GTE_INLINE int32_t mat(CPUState *cpu, int m, int row, int col)
+{
+    int idx = row * 3 + col;
+    uint32_t w = C(m * 8 + (idx >> 1));
+    return (idx & 1) ? hi16(w) : lo16(w);
+}
+GTE_INLINE int32_t vec_t(CPUState *cpu, int which, int i) { return (int32_t)C(which * 8 + 5 + i); }
 
 /* ---- flag helpers ---- */
 GTE_INLINE int64_t mac_check(int i, int64_t v)       /* 44-bit overflow on MAC1..3 */
@@ -206,7 +197,6 @@ uint32_t g_gte_ops;
 void gte_execute(CPUState *cpu, uint32_t cmd)
 {
     if (!s_unr_ready) unr_init();
-    decode_ctrl(cpu);
     int sf = (cmd >> 19) & 1, lm = (cmd >> 10) & 1;
     s_flag = 0;
     g_gte_ops++;

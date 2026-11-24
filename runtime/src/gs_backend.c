@@ -127,8 +127,30 @@ static void tiles_rect(int x, int y, int w, int h, void (*fn)(int t, int full, v
         }
 }
 static inline void mark_tex_dirty(int t) { if (t < 64) s_drawn_lo |= 1u << t; else s_drawn_hi |= 1u << (t - 64); }
+static inline int in_mask(int t, uint32_t lo, uint32_t hi) { return t < 64 ? (lo >> t) & 1 : (hi >> (t - 64)) & 1; }
+
+/* Per-polygon bookkeeping shortcuts. Each is dropped by any change to the
+ * tiles it depends on:
+ *  - s_marked: tiles already marked GS-drawn with nobody looking at their
+ *    versions / drawn bits since (marking them again changes nothing visible);
+ *  - the texture memo: the last page looked up and its slot;
+ *  - the CLUT memo: the palette the GS last loaded is still current. */
+static uint32_t s_marked_lo, s_marked_hi;
+static struct { int valid, tpx, tpy, depth, slot, blk; uint32_t lo, hi; } s_tmemo;
+static struct { int valid, x, y, depth; uint32_t lo, hi; } s_cmemo;
+
+static inline void tile_changed(int t)
+{
+    if (s_tmemo.valid && in_mask(t, s_tmemo.lo, s_tmemo.hi)) s_tmemo.valid = 0;
+    if (s_cmemo.valid && in_mask(t, s_cmemo.lo, s_cmemo.hi)) s_cmemo.valid = 0;
+}
 /* written identically on the EE copy and the GS (uploads, fills, copies of EE-valid data) */
-static void tile_ee_write(int t, int full, void *a) { (void)a; s_tile_ver[t]++; if (full) s_tile_gs[t] = 0; mark_tex_dirty(t); }
+static void tile_ee_write(int t, int full, void *a)
+{
+    (void)a; s_tile_ver[t]++; if (full) s_tile_gs[t] = 0; mark_tex_dirty(t);
+    if (t < 64) s_marked_lo &= ~(1u << t); else s_marked_hi &= ~(1u << (t - 64));
+    tile_changed(t);
+}
 /* drawn by the GS only: the EE copy is stale there */
 static void tile_gs_draw(int t, int full, void *a)
 {
@@ -136,6 +158,7 @@ static void tile_gs_draw(int t, int full, void *a)
     s_tile_gs[t] = 1;
     s_tile_ver[t]++;
     mark_tex_dirty(t);
+    tile_changed(t);
 }
 static int s_any_gs;
 static void tile_probe_gs(int t, int full, void *a) { (void)full; (void)a; s_any_gs |= s_tile_gs[t]; }
@@ -151,6 +174,7 @@ static void need_texflush_for(int x, int y, int w, int h)
     if ((lo & s_drawn_lo) || (hi & s_drawn_hi)) {
         ad(GS_REG_TEXFLUSH, 0);
         s_drawn_lo = s_drawn_hi = 0;
+        s_marked_lo = s_marked_hi = 0;                   /* the drawn bits must be set again */
     }
 }
 
@@ -216,6 +240,9 @@ static void put_points(int x, int y, int w, int h)
         }
 }
 
+static void readback_tile(int t);
+extern uint32_t g_gs_readbacks;
+
 /* ---- texture cache for 4/8-bit pages ---- */
 typedef struct { int tpx, tpy, depth; uint32_t ver; uint32_t used; int valid; } TexSlot;
 static TexSlot s_slots[TEXC_SLOTS];
@@ -230,14 +257,42 @@ static uint32_t page_version(int tpx, int tpy, int depth)
         for (int c = 0; c < cols; c++) {
             int t = ((tpy >> 6) + ty) % 8 * 16 + ((tpx >> 6) + c) % 16;
             v = v * 31 + s_tile_ver[t];
-            if (s_tile_gs[t] && s_warn_gs_texture++ < 8)
-                rt_log("gs: CLUT texture page %d,%d uses GS-rendered VRAM (tile %d): not supported yet\n", tpx, tpy, t);
+            if (t < 64) s_marked_lo &= ~(1u << t); else s_marked_hi &= ~(1u << (t - 64));   /* observed */
+            if (s_tile_gs[t]) {                             /* rendered by the GS: fetch it first */
+                if (s_warn_gs_texture++ < 4) rt_log("gs: CLUT texture page %d,%d reads GS-rendered tile %d back\n", tpx, tpy, t);
+                readback_tile(t);
+            }
         }
     return v;
 }
 
 /* Returns the GS block address of a cached 256x256 index texture for the page. */
+static void page_mask(int tpx, int tpy, int depth, uint32_t *lo, uint32_t *hi)
+{
+    *lo = *hi = 0;
+    for (int ty = 0; ty < 4; ty++)
+        for (int c = 0; c < (depth == 0 ? 1 : 2); c++) {
+            int t = ((tpy >> 6) + ty) % 8 * 16 + ((tpx >> 6) + c) % 16;
+            if (t < 64) *lo |= 1u << t; else *hi |= 1u << (t - 64);
+        }
+}
+
+static int texture_slot_lookup(int tpx, int tpy, int depth);
 static int texture_slot(int tpx, int tpy, int depth)
+{
+    if (s_tmemo.valid && s_tmemo.tpx == tpx && s_tmemo.tpy == tpy && s_tmemo.depth == depth) {
+        s_slots[s_tmemo.slot].used = ++s_use_clock;
+        return s_tmemo.blk;
+    }
+    int blk = texture_slot_lookup(tpx, tpy, depth);
+    s_tmemo.tpx = tpx; s_tmemo.tpy = tpy; s_tmemo.depth = depth; s_tmemo.blk = blk;
+    s_tmemo.slot = (blk - TEXC_BLOCK0) / TEXC_SLOT_BLKS;
+    page_mask(tpx, tpy, depth, &s_tmemo.lo, &s_tmemo.hi);
+    s_tmemo.valid = 1;
+    return blk;
+}
+
+static int texture_slot_lookup(int tpx, int tpy, int depth)
 {
     uint32_t ver = page_version(tpx, tpy, depth);
     int lru = -1;
@@ -311,7 +366,17 @@ static void apply_state(const RasterState *rs, const PrimState *p, int sprite)
                 set_reg(GS_REG_CLAMP_1, GS_SET_CLAMP(0, 0, 0, 0, 0, 0), &s_clamp);  /* repeat within the page */
             }
             /* CLD=1 reloads the CLUT on every TEX0 write: rewrite when the palette may have changed */
-            s_tex0 = ~0ull;
+            if (!s_cmemo.valid || s_cmemo.x != p->clutx || s_cmemo.y != p->cluty || s_cmemo.depth != p->depth) {
+                s_tex0 = ~0ull;
+                s_cmemo.x = p->clutx; s_cmemo.y = p->cluty; s_cmemo.depth = p->depth;
+                s_cmemo.lo = s_cmemo.hi = 0;
+                int w = p->depth == 0 ? 16 : 256;
+                for (int tx = p->clutx >> 6; tx <= ((p->clutx + w - 1) >> 6) && tx < 16; tx++) {
+                    int t = ((p->cluty >> 6) & 7) * 16 + tx;
+                    if (t < 64) s_cmemo.lo |= 1u << t; else s_cmemo.hi |= 1u << (t - 64);
+                }
+                s_cmemo.valid = 1;
+            }
         }
         set_reg(GS_REG_TEX0_1, tex0, &s_tex0);
         /* discard transparent texels (alpha 0) */
@@ -336,9 +401,40 @@ static inline uint64_t prim_bits(int type, const PrimState *p)
 
 static inline int sx11(uint32_t w) { return (int32_t)(w << 21) >> 21; }
 
+static int s_mirrored;
+void gsb_set_mirrored(int on) { s_mirrored = on; }
+
+/* a draw the EE copy also gets: textures / CLUTs there change, nothing goes stale */
+static void tile_both_draw(int t)
+{
+    s_tile_ver[t]++;
+    mark_tex_dirty(t);
+    tile_changed(t);
+}
+
 static void mark_drawn(const RasterState *rs)
 {
-    tiles_rect(rs->clip_x0, rs->clip_y0, rs->clip_x1 - rs->clip_x0 + 1, rs->clip_y1 - rs->clip_y0 + 1, tile_gs_draw, NULL);
+    static int kx0 = -1, ky0, kx1, ky1;
+    static uint32_t mlo, mhi;
+    if (rs->clip_x0 != kx0 || rs->clip_y0 != ky0 || rs->clip_x1 != kx1 || rs->clip_y1 != ky1) {
+        kx0 = rs->clip_x0; ky0 = rs->clip_y0; kx1 = rs->clip_x1; ky1 = rs->clip_y1;
+        mlo = mhi = 0;
+        if (kx1 >= kx0 && ky1 >= ky0) {
+            int tx0 = (kx0 & 1023) >> 6, ty0 = (ky0 & 511) >> 6, tx1 = (kx1 & 1023) >> 6, ty1 = (ky1 & 511) >> 6;
+            if (kx1 - kx0 + 1 + kx0 > 1024) { tx0 = 0; tx1 = 15; }
+            if (ky1 - ky0 + 1 + ky0 > 512) { ty0 = 0; ty1 = 7; }
+            for (int ty = ty0; ty <= ty1; ty++)
+                for (int tx = tx0; tx <= tx1; tx++) { int t = ty * 16 + tx; if (t < 64) mlo |= 1u << t; else mhi |= 1u << (t - 64); }
+        }
+    }
+    if (s_mirrored) {                                       /* rare (24-bit screens): no shortcut */
+        for (int t = 0; t < 128; t++) if (in_mask(t, mlo, mhi)) tile_both_draw(t);
+        return;
+    }
+    uint32_t nlo = mlo & ~s_marked_lo, nhi = mhi & ~s_marked_hi;
+    if (!(nlo | nhi)) return;
+    for (int t = 0; t < 128; t++) if (in_mask(t, nlo, nhi)) tile_gs_draw(t, 0, NULL);
+    s_marked_lo |= mlo; s_marked_hi |= mhi;
 }
 
 /* ---- primitives ---- */
@@ -570,6 +666,62 @@ static void fmv_upload(int x0, int y0, int w, int h)
     }
 }
 
+/* ---- GS -> EE readback ----
+ * Copies a rectangle of the mirror back into the EE VRAM copy (local->host
+ * transfer through the VIF1 FIFO). Used when the display switches to 24-bit:
+ * that path shows the EE copy, which misses what only the GS drew before. */
+#define VIF1_STAT ((volatile uint32_t *)0x10003C00)
+static qword s_rb[64 * 64 * 2 / 16] __attribute__((aligned(64)));
+
+static void readback_tile(int t)
+{
+    int x = (t % 16) * 64, y = (t / 16) * 64;
+    gsb_flush();
+    dma_channel_wait(DMA_CHANNEL_GIF, 0);
+    s_dma_busy = 0;
+    *GS_REG_CSR = 2;                                        /* clear FINISH */
+    ad(GS_REG_BITBLTBUF, GS_SET_BITBLTBUF(MIRROR_FBP * 32, 16, GS_PSM_16, 0, 0, 0));
+    ad(GS_REG_TRXPOS, GS_SET_TRXPOS(x, y, 0, 0, 0));
+    ad(GS_REG_TRXREG, GS_SET_TRXREG(64, 64));
+    ad(GS_REG_FINISH, 0);
+    ad(GS_REG_TRXDIR, GS_SET_TRXDIR(1));
+    gsb_flush();
+    dma_channel_wait(DMA_CHANNEL_GIF, 0);
+    s_dma_busy = 0;
+    while (!(*GS_REG_CSR & 2)) { }                          /* GS done with everything before */
+    while (*VIF1_STAT & 0x1F000000u) { }                    /* VIF1 FIFO empty */
+    *VIF1_STAT = 1u << 23;                                  /* FDR: VIF1 FIFO GS -> memory */
+    *GS_REG_BUSDIR = GS_SET_BUSDIR(1);
+    FlushCache(0);
+    dma_channel_receive_normal(DMA_CHANNEL_VIF1, s_rb, (int)sizeof s_rb, 0, 0);   /* size in bytes here */
+    dma_channel_wait(DMA_CHANNEL_VIF1, 0);
+    __asm__ volatile("sync.l");
+    *VIF1_STAT = 0;
+    *GS_REG_BUSDIR = GS_SET_BUSDIR(0);
+    *GS_REG_CSR = 2;
+    const uint16_t *src = (const uint16_t *)((uintptr_t)s_rb | 0x20000000u);   /* uncached view */
+    for (int j = 0; j < 64; j++) memcpy(&g_vram[(y + j) * 1024 + x], &src[j * 64], 128);
+    s_tile_gs[t] = 0;
+    g_gs_readbacks++;
+}
+
+/* Bring the EE copy of a VRAM rectangle up to date with the GS. */
+int gsb_sync_ee(int x, int y, int w, int h)
+{
+    int n = 0;
+    for (int ty = 0; ty < 8; ty++)
+        for (int tx = 0; tx < 16; tx++) {
+            int t = ty * 16 + tx;
+            if (!s_tile_gs[t]) continue;
+            int bx = tx * 64, by = ty * 64;
+            /* rectangle overlap, with wrap-around taken as covering everything */
+            int ox = (x + w > 1024) || (bx < x + w && bx + 64 > x);
+            int oy = (y + h > 512) || (by < y + h && by + 64 > y);
+            if (ox && oy) { readback_tile(t); n++; }
+        }
+    return n;
+}
+
 void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
 {
     static const int widths[4] = { 256, 320, 512, 640 };
@@ -580,6 +732,7 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
     int depth24 = (disp_mode & 0x10) != 0;
 
     uint32_t t0 = prof_now();
+    if (depth24 && !disp_off) gsb_sync_ee(x0, y0, (w * 3 + 1) / 2, h);   /* only GS-only (stale) tiles */
     if (depth24 && !disp_off) fmv_upload(x0, y0, w, h);
     gsb_flush();
     dma_channel_wait(DMA_CHANNEL_GIF, 0);
@@ -609,6 +762,7 @@ int gsb_init(void)
     EnableIntc(INTC_VBLANK_S);
     dma_channel_initialize(DMA_CHANNEL_GIF, NULL, 0);
     dma_channel_fast_waits(DMA_CHANNEL_GIF);
+    dma_channel_initialize(DMA_CHANNEL_VIF1, NULL, 0);
     *GS_REG_CSR = GS_SET_CSR(0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0);     /* reset */
     __asm__ volatile("sync.p");
     *GS_REG_CSR = 0;
@@ -629,6 +783,19 @@ int gsb_init(void)
     gsb_flush();
     dma_channel_wait(DMA_CHANNEL_GIF, 0);
     s_dma_busy = 0;
+    {   /* readback self-test on tile 127 (bottom-right corner, unused at boot) */
+        for (int j = 0; j < 64; j++) for (int i = 0; i < 64; i++) g_vram[(448 + j) * 1024 + 960 + i] = (uint16_t)(j * 64 + i + 1);
+        gsb_upload(960, 448, 64, 64);
+        for (int j = 0; j < 64; j++) for (int i = 0; i < 64; i++) g_vram[(448 + j) * 1024 + 960 + i] = 0;
+        readback_tile(127);
+        int ok = 0, first_bad = -1;
+        for (int k = 0; k < 4096; k++) { if (g_vram[(448 + k / 64) * 1024 + 960 + k % 64] == (uint16_t)(k + 1)) ok++; else if (first_bad < 0) first_bad = k; }
+        rt_log("gs: readback self-test: %d/4096 ok, first bad %d (got %04X)\n", ok, first_bad,
+               first_bad >= 0 ? g_vram[(448 + first_bad / 64) * 1024 + 960 + first_bad % 64] : 0);
+        for (int j = 0; j < 64; j++) for (int i = 0; i < 64; i++) g_vram[(448 + j) * 1024 + 960 + i] = 0;
+        gsb_upload(960, 448, 64, 64);
+        g_gs_readbacks = 0;
+    }
     rt_log("gs: native backend: mirror CT16 1024x512 @page %d, FMV CT24 @page %d, %d texture slots\n",
            MIRROR_FBP, FMV_FBP, TEXC_SLOTS);
     return 0;

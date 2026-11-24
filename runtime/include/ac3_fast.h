@@ -113,4 +113,53 @@ static inline void ac3_noop_cleanup(int *guard) { (void)guard; }
 static uint32_t ac3_store_pc_sink __attribute__((unused));   /* write-only: the stores are dropped */
 #define g_debug_last_store_pc ac3_store_pc_sink
 
+/* GTE register moves (MTC2/MFC2/CTC2/CFC2/LWC2/SWC2): the register number is a
+ * constant at every site, so inlining reduces each to a load or store plus the
+ * register's quirk. Must match gte.c. */
+AC3_FAST_ALWAYS_INLINE void ac3_gte_write_data(CPUState *cpu, uint8_t reg, uint32_t v)
+{
+    reg &= 31;
+    if (reg == 15) { cpu->gte_data[12] = cpu->gte_data[13]; cpu->gte_data[13] = cpu->gte_data[14]; cpu->gte_data[14] = v; return; }
+    if (reg == 28) {
+        cpu->gte_data[28] = v & 0x7FFF;
+        cpu->gte_data[9] = (v & 0x1F) << 7; cpu->gte_data[10] = ((v >> 5) & 0x1F) << 7; cpu->gte_data[11] = ((v >> 10) & 0x1F) << 7;
+        return;
+    }
+    if (reg == 29 || reg == 31) return;
+    cpu->gte_data[reg] = v;
+}
+AC3_FAST_ALWAYS_INLINE uint32_t ac3_gte_read_data(CPUState *cpu, uint8_t reg)
+{
+    reg &= 31;
+    switch (reg) {
+    case 1: case 3: case 5: case 8: case 9: case 10: case 11:
+        return (uint32_t)(int32_t)(int16_t)cpu->gte_data[reg];
+    case 7: case 16: case 17: case 18: case 19:
+        return cpu->gte_data[reg] & 0xFFFF;
+    case 15: return cpu->gte_data[14];
+    case 28: case 29: case 31: return gte_read_data(cpu, reg);    /* rare: out of line */
+    }
+    return cpu->gte_data[reg];
+}
+AC3_FAST_ALWAYS_INLINE void ac3_gte_write_ctrl(CPUState *cpu, uint8_t reg, uint32_t v)
+{
+    reg &= 31;
+    if (reg == 31) { v &= 0x7FFFF000u; if (v & 0x7F87E000u) v |= 0x80000000u; }
+    cpu->gte_ctrl[reg] = v;
+}
+AC3_FAST_ALWAYS_INLINE uint32_t ac3_gte_read_ctrl(CPUState *cpu, uint8_t reg)
+{
+    reg &= 31;
+    switch (reg) {
+    case 4: case 12: case 20: case 26: case 27: case 29: case 30:
+        return (uint32_t)(int32_t)(int16_t)cpu->gte_ctrl[reg];
+    }
+    return cpu->gte_ctrl[reg];
+}
+#define gte_write_data(cpu, reg, v) ac3_gte_write_data(cpu, reg, v)
+#define gte_read_data(cpu, reg)     ac3_gte_read_data(cpu, reg)
+#define gte_write_ctrl(cpu, reg, v) ac3_gte_write_ctrl(cpu, reg, v)
+#define gte_read_ctrl(cpu, reg)     ac3_gte_read_ctrl(cpu, reg)
+#define gte_precision_store_word(addr, reg) ((void)0)
+
 #endif

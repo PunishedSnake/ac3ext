@@ -137,24 +137,32 @@ static void exec_gp0(void)
 #endif
         s_fills++;
     } else if (op >= 0x20 && op < 0x40) {
-        uint32_t t0 = prof_now();
 #ifdef AC3_GS
-        { RasterState keep = s_rs; uint32_t tg = prof_now(); gsb_polygon(&s_rs, s_cmd); prof_add(PROF_GSB, tg);
-          if ((s_disp_mode & 0x10) && draws_on_display(&keep)) raster_polygon(&keep, s_cmd); }   /* 24-bit display reads the EE copy */
+        if (s_disp_mode & 0x10) {                           /* 24-bit display reads the EE copy */
+            RasterState keep = s_rs;
+            int on = draws_on_display(&keep);
+            gsb_set_mirrored(on);                           /* the EE copy gets the same pixels */
+            uint32_t tg = prof_now(); gsb_polygon(&s_rs, s_cmd); prof_add(PROF_GSB, tg);
+            gsb_set_mirrored(0);
+            if (on) { uint32_t t0 = prof_now(); raster_polygon(&keep, s_cmd); prof_add(PROF_RASTER, t0); }
+        } else { uint32_t tg = prof_now(); gsb_polygon(&s_rs, s_cmd); prof_add(PROF_GSB, tg); }
 #else
-        raster_polygon(&s_rs, s_cmd);
+        { uint32_t t0 = prof_now(); raster_polygon(&s_rs, s_cmd); prof_add(PROF_RASTER, t0); }
 #endif
-        prof_add(PROF_RASTER, t0);
         s_prims++;
     } else if (op >= 0x60 && op < 0x80) {
-        uint32_t t0 = prof_now();
 #ifdef AC3_GS
-        { RasterState keep = s_rs; gsb_rect(&s_rs, s_cmd);
-          if ((s_disp_mode & 0x10) && draws_on_display(&keep)) raster_rect(&keep, s_cmd); }
+        if (s_disp_mode & 0x10) {
+            RasterState keep = s_rs;
+            int on = draws_on_display(&keep);
+            gsb_set_mirrored(on);
+            uint32_t tg = prof_now(); gsb_rect(&s_rs, s_cmd); prof_add(PROF_GSB, tg);
+            gsb_set_mirrored(0);
+            if (on) { uint32_t t0 = prof_now(); raster_rect(&keep, s_cmd); prof_add(PROF_RASTER, t0); }
+        } else { uint32_t tg = prof_now(); gsb_rect(&s_rs, s_cmd); prof_add(PROF_GSB, tg); }
 #else
-        raster_rect(&s_rs, s_cmd);
+        { uint32_t t0 = prof_now(); raster_rect(&s_rs, s_cmd); prof_add(PROF_RASTER, t0); }
 #endif
-        prof_add(PROF_RASTER, t0);
         s_prims++;
     } else if (op >= 0x40 && op < 0x60) {
         int g = (op & 0x10) != 0, semi = (op & 0x02) != 0;
@@ -179,6 +187,9 @@ static void exec_gp0(void)
         s_w = ((s_cmd[2] - 1) & 0x3FF) + 1; s_h = (((s_cmd[2] >> 16) - 1) & 0x1FF) + 1;
         s_px = 0; s_ux = 0; s_uy = 0;
         s_xfer = (op < 0xC0) ? 1 : 2;
+#ifdef AC3_GS
+        if (s_xfer == 2) gsb_sync_ee((int)s_x0, (int)s_y0, (int)s_w, (int)s_h);   /* VRAM -> CPU */
+#endif
         if (s_xfer == 1) s_uploads++;
     } else switch (op) {
         case 0xE1:
@@ -251,7 +262,7 @@ static void gp1(uint32_t w)
     case 0x05: s_disp_start = w & 0x7FFFF; break;
     case 0x06: if (s_hrange != (w & 0xFFFFFF)) rt_log("gpu: hrange %u..%u\n", (unsigned)(w & 0xFFF), (unsigned)((w >> 12) & 0xFFF)); s_hrange = w & 0xFFFFFF; break;
     case 0x07: if (s_vrange != (w & 0xFFFFF)) rt_log("gpu: vrange %u..%u\n", (unsigned)(w & 0x3FF), (unsigned)((w >> 10) & 0x3FF)); s_vrange = w & 0xFFFFF; break;
-    case 0x08: s_disp_mode = w & 0xFF; break;
+    case 0x08: if (s_disp_mode != (w & 0xFF)) rt_log("gpu: display mode %02X\n", (unsigned)(w & 0xFF)); s_disp_mode = w & 0xFF; break;
     case 0x10:
         switch (w & 7) {
         case 2: s_gpuread = s_tex_window; break;

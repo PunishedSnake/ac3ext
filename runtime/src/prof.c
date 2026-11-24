@@ -14,7 +14,7 @@ uint32_t prof_now(void) { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts
 #endif
 
 static uint64_t s_acc[PROF_COUNT];
-uint32_t g_prof_dispatches, g_prof_edges, g_prof_gp0;
+uint32_t g_prof_dispatches, g_prof_edges, g_prof_gp0, g_gs_readbacks;
 extern uint32_t g_idle_skips;
 static uint32_t s_frame_start, s_frames;
 static uint64_t s_total;
@@ -30,7 +30,7 @@ void prof_frame(void)
         uint64_t other = s_total - s_acc[PROF_RASTER] - s_acc[PROF_PRESENT] - s_acc[PROF_VSYNC_WAIT]
                        - s_acc[PROF_MDEC] - s_acc[PROF_UPLOAD] - s_acc[PROF_GSB] - s_acc[PROF_SPU];
         extern uint32_t g_gate_slow, g_gate_crc_bytes;
-        rt_log("prof: gate slow %lu crc-bytes %lu per frame\n", (unsigned long)(g_gate_slow / 60), (unsigned long)(g_gate_crc_bytes / 60));
+        { rt_log("prof: gate slow %lu crc-bytes %lu per frame, %lu GS tile readbacks\n", (unsigned long)(g_gate_slow / 60), (unsigned long)(g_gate_crc_bytes / 60), (unsigned long)g_gs_readbacks); g_gs_readbacks = 0; }
         g_gate_slow = g_gate_crc_bytes = 0;
 #if defined(AC3_TRACE) && !defined(_EE)
         { extern uint32_t g_touch_hist[]; extern CPUState *g_rt_cpu; static uint32_t n;

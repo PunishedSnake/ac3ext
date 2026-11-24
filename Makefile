@@ -65,7 +65,7 @@ $(BUILD)/gensrc/%.c: $(GEN_DIR)/%.c
 	sed -e 's/(CPUState\* cpu)/(CPUState* __restrict cpu)/' \
 	    -e 's/^    v->fn(cpu);$$/    ac3_dispatch_note(addr, v->fn); v->fn(cpu);/' $< > $@
 
-$(BUILD)/gen/%.o: $(BUILD)/gensrc/%.c
+$(BUILD)/gen/%.o: $(BUILD)/gensrc/%.c runtime/include/ac3_fast.h
 	$(DIR_GUARD)
 	$(EE_CC) $(EE_CFLAGS) -w $(EE_INCS) -I$(GEN_DIR) -include ac3_fast.h -c $< -o $@
 
