@@ -17,7 +17,8 @@ enum {
     RT_IRQ_TMR0 = 4, RT_IRQ_TMR1 = 5, RT_IRQ_TMR2 = 6, RT_IRQ_PAD = 7, RT_IRQ_SIO = 8, RT_IRQ_SPU = 9,
 };
 extern uint32_t g_istat, g_imask;
-void sio0_deliver_ack(void);   /* lands a pending controller /ACK (IRQ7) */
+void sio0_deliver_ack(void);
+void rt_edge_poke(void);         /* next block edge takes the slow path (irq.c) */   /* lands a pending controller /ACK (IRQ7) */
 void     irq_raise(int line);
 void     psx_check_interrupts_at(CPUState *cpu, uint32_t resume_pc);
 uint64_t rt_time_us(void);                 /* monotonic microseconds since boot */
@@ -71,7 +72,9 @@ int  input_init(void);
 enum { PROF_RASTER, PROF_PRESENT, PROF_VSYNC_WAIT, PROF_CD, PROF_COUNT };
 uint32_t prof_now(void);
 void     prof_add(int bucket, uint32_t start);
-void     prof_frame(void);                     /* called once per guest VBlank */
+void     prof_frame(void);
+void     prof_pc_init(void);
+void     prof_pc_dump(void);                     /* called once per guest VBlank */
 
 /* Nested guest execution (main.c): run until *stop becomes nonzero. */
 void rt_run(CPUState *cpu, volatile int *stop);

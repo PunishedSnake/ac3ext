@@ -39,10 +39,31 @@ static int      s_chain_n[4];
 #define CYCLES_PER_EDGE     12u           /* R3000 block incl. load delays; libetc's VSync wait needs > 9 */
 #define CYCLES_PER_VBLANK   (PSX_CLOCK_HZ / 60u)          /* 564480; NTSC is 59.94 Hz, see pacing */
 
-static uint64_t s_cycles;
+static uint64_t s_cycles;                 /* guest time at the last sync */
 static int      s_pacing = 1;
 
-uint64_t rt_time_us(void) { return s_cycles * 1000000u / PSX_CLOCK_HZ; }
+/* Edge budget (see runtime/include/psx_block_edge.h): generated code decrements
+ * g_edge_budget at each block edge and calls psx_check_interrupts_at() when it
+ * goes negative. Time is synced lazily: edges run since the last sync are
+ * s_budget_start - g_edge_budget. */
+int32_t g_edge_budget;
+static int32_t s_budget_start;
+
+static inline uint64_t now_cycles(void)
+{
+    return s_cycles + (uint64_t)(uint32_t)(s_budget_start - g_edge_budget) * CYCLES_PER_EDGE;
+}
+
+static void sync_time(void)
+{
+    s_cycles = now_cycles();
+    s_budget_start = g_edge_budget = 0;
+}
+
+/* Force the next block edge onto the slow path (interrupt raised, mask changed). */
+void rt_edge_poke(void) { sync_time(); }
+
+uint64_t rt_time_us(void) { return now_cycles() * 1000000u / PSX_CLOCK_HZ; }
 
 #ifdef _EE
 static uint64_t real_us(void)
@@ -88,7 +109,7 @@ static void pace(void)
     while (real_us() - real0 < target) { }
 }
 
-void irq_raise(int line) { g_istat |= 1u << line; }
+void irq_raise(int line) { g_istat |= 1u << line; sync_time(); }
 int  irq_in_exception(void) { return s_in_exception; }
 void irq_hook_set(uint32_t jmpbuf) { s_hook = jmpbuf; }
 
@@ -113,34 +134,31 @@ static uint64_t s_next_vblank = CYCLES_PER_VBLANK;
 static uint64_t s_next_service;
 #define SERVICE_CYCLES 2048u                       /* devices serviced every ~60 us of guest time */
 
-/* Idle-loop skipping: when execution keeps cycling through the same one or two
- * block edges without a single guest store, the game is polling (VSync, CD,
- * GPU status). Guest time then jumps to the next device event instead of
- * re-running the poll natively for a whole frame. Loops that store (copies,
- * decompression) never qualify, so real work keeps its timing. */
-#define IDLE_EDGES 64u
+/* Idle-loop skipping, checked on slow edges: when no guest store (outside the
+ * current stack frame) happened during the last IDLE_BATCHES edge batches, the
+ * game is polling (VSync, CD, GPU status) and guest time jumps to the next
+ * device event instead of re-running the poll natively. Loops that store
+ * (copies, decompression) never qualify, so real work keeps its timing. */
+#define IDLE_BATCHES 2u
 uint32_t g_idle_skips;
 
-static void idle_check(uint32_t pc)
+static void idle_check(void)
 {
-    static uint32_t last0, last1, spin, writes;
-    if ((pc == last0 || pc == last1) && g_guest_writes == writes) {
-        if (++spin >= IDLE_EDGES) {
+    static uint32_t writes, quiet;
+    if (g_guest_writes == writes) {
+        if (++quiet >= IDLE_BATCHES) {
             uint64_t next = s_next_vblank < s_next_service ? s_next_vblank : s_next_service;
-            if (next > s_cycles) { s_cycles = next - CYCLES_PER_EDGE; g_idle_skips++; }
-            spin = 0;
+            if (next > s_cycles) { s_cycles = next; g_idle_skips++; }
+            quiet = 0;
         }
     } else {
-        spin = 0;
+        quiet = 0;
         writes = g_guest_writes;
     }
-    last1 = last0; last0 = pc;
 }
 
 static void tick(void)
 {
-    s_cycles += CYCLES_PER_EDGE;
-    if (s_cycles < s_next_service && s_cycles < s_next_vblank) return;   /* fast path: one add, two compares */
     if (s_cycles >= s_next_vblank) {
         s_next_vblank += CYCLES_PER_VBLANK;
         irq_raise(RT_IRQ_VBLANK);
@@ -154,6 +172,15 @@ static void tick(void)
         timers_tick(now);
         cdrom_tick(now);
     }
+}
+
+/* Edges until the next device event (at least one). */
+static void set_budget(void)
+{
+    uint64_t next = s_next_vblank < s_next_service ? s_next_vblank : s_next_service;
+    uint64_t edges = next > s_cycles ? (next - s_cycles + CYCLES_PER_EDGE - 1) / CYCLES_PER_EDGE : 1;
+    if (edges > 0x10000u) edges = 0x10000u;
+    s_budget_start = g_edge_budget = (int32_t)edges;
 }
 
 static void take_exception(CPUState *cpu, uint32_t resume_pc)
@@ -210,9 +237,17 @@ void irq_return_from_exception(CPUState *cpu)
 extern uint32_t g_prof_edges;
 void psx_check_interrupts_at(CPUState *cpu, uint32_t resume_pc)
 {
-    g_prof_edges++;
-    idle_check(resume_pc);
-    tick();
+    (void)resume_pc;
+    int32_t done = s_budget_start - g_edge_budget;          /* edges since the last sync */
+    if (done <= 0) done = 1;                                /* a direct call counts as one edge */
+    g_prof_edges += (uint32_t)done;
+    s_cycles += (uint64_t)(uint32_t)done * CYCLES_PER_EDGE;
+    s_budget_start = g_edge_budget = 0;
+    if (s_cycles >= s_next_vblank || s_cycles >= s_next_service) {
+        tick();
+        idle_check();
+    }
+    set_budget();
     if (s_in_exception) return;
     if (!(g_istat & g_imask)) return;
     uint32_t sr = cpu->cop0[12];

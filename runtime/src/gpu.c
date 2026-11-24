@@ -53,7 +53,7 @@ static int gp0_length(uint32_t w)
     }
     if (op >= 0x40 && op < 0x60) {                     /* line / polyline */
         s_polyline = (op & 0x08) != 0;
-        return s_polyline ? 3 : ((op & 0x10) ? 4 : 3);
+        return (op & 0x10) ? 4 : 3;                    /* first segment; polylines continue below */
     }
     if (op >= 0x60 && op < 0x80) {                     /* rectangle */
         int size = (op >> 3) & 3, tex = (op & 0x04) != 0;
@@ -65,9 +65,45 @@ static int gp0_length(uint32_t w)
     return 1;
 }
 
+#ifndef _EE
+static uint32_t s_fast_until = 0xFFFFFFFFu;     /* host: AC3_FAST_UNTIL=N skips drawing before frame N */
+static int fast_forward(void)
+{
+    if (s_fast_until == 0xFFFFFFFFu) { const char *e = getenv("AC3_FAST_UNTIL"); s_fast_until = e ? (uint32_t)atoi(e) : 0; }
+    return s_frame < s_fast_until;
+}
+#else
+static int fast_forward(void) { return 0; }
+#endif
+
+#ifndef _EE
+static uint32_t s_trace_frame = 0xFFFFFFFFu;
+static void trace_cmd(void)
+{
+    if (s_trace_frame == 0xFFFFFFFFu) { const char *e = getenv("AC3_GP0_TRACE"); s_trace_frame = e ? (uint32_t)atoi(e) : 0xFFFFFFFEu; }
+    if (s_frame != s_trace_frame && s_frame != s_trace_frame + 1) return;
+    { const char *w = getenv("AC3_GP0_WATCH_ROWS");                 /* "y0,y1": report commands that changed those rows */
+      static uint32_t last; if (w) { int a = 0, b = 0; sscanf(w, "%d,%d", &a, &b); uint32_t h = 0;
+        for (int y = a; y <= b; y++) for (int x = 0; x < 1024; x++) h = h * 31 + s_vram[y * VRAM_W + x];
+        if (h != last) rt_log("gp0 rows %d..%d changed before this command\n", a, b);
+        last = h; } }
+    char line[256]; int n = snprintf(line, sizeof line, "gp0[%" PRIu32 "]", s_frame);
+    for (int i = 0; i < s_cmd_len && n < 240; i++) n += snprintf(line + n, sizeof line - n, " %08" PRIX32, s_cmd[i]);
+    rt_log("%s\n", line);
+}
+#else
+static void trace_cmd(void) {}
+#endif
+
 static void exec_gp0(void)
 {
     uint32_t op = s_cmd[0] >> 24;
+    trace_cmd();
+    if (((op >= 0x20 && op < 0x80)) && fast_forward()) {     /* primitives only: VRAM state stays exact */
+        if (op >= 0x40 && op < 0x60 && (op & 0x08)) { s_pl_gouraud = (op & 0x10) != 0; s_pl_have_color = 0; }
+        s_prims++;
+        return;
+    }
     if (op == 0x02) {                                  /* fill */
         uint32_t c = s_cmd[0];
         uint16_t px = (uint16_t)(((c >> 3) & 0x1F) | (((c >> 11) & 0x1F) << 5) | (((c >> 19) & 0x1F) << 10));
@@ -139,7 +175,7 @@ static void gp0(uint32_t w)
         if (s_px >= s_w * s_h) s_xfer = 0;
         return;
     }
-    if (s_polyline && s_cmd_len >= 3) {                /* polyline continues until terminator */
+    if (s_polyline && s_cmd_len >= s_cmd_need) {                /* polyline continues until terminator */
         if ((w & 0xF000F000u) == 0x50005000u) { s_polyline = 0; s_cmd_len = 0; return; }
         if (s_pl_gouraud && !s_pl_have_color) { s_pl_next_c = w; s_pl_have_color = 1; return; }
         uint32_t c = s_pl_gouraud ? s_pl_next_c : s_pl_c;
@@ -164,8 +200,8 @@ static void gp1(uint32_t w)
     case 0x03: s_disp_off = w & 1; break;
     case 0x04: s_dma_dir = w & 3; break;
     case 0x05: s_disp_start = w & 0x7FFFF; break;
-    case 0x06: s_hrange = w & 0xFFFFFF; break;
-    case 0x07: s_vrange = w & 0xFFFFF; break;
+    case 0x06: if (s_hrange != (w & 0xFFFFFF)) rt_log("gpu: hrange %u..%u\n", (unsigned)(w & 0xFFF), (unsigned)((w >> 12) & 0xFFF)); s_hrange = w & 0xFFFFFF; break;
+    case 0x07: if (s_vrange != (w & 0xFFFFF)) rt_log("gpu: vrange %u..%u\n", (unsigned)(w & 0x3FF), (unsigned)((w >> 10) & 0x3FF)); s_vrange = w & 0xFFFFF; break;
     case 0x08: s_disp_mode = w & 0xFF; break;
     case 0x10:
         switch (w & 7) {

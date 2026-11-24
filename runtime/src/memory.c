@@ -2,6 +2,12 @@
 #include <string.h>
 #include "ac3rt.h"
 
+/* The fast-path macros from psx_block_edge.h would rewrite the definitions below. */
+#undef psx_cyc_load_word
+#undef psx_cyc_load_half
+#undef psx_cyc_load_byte
+#undef psx_cyc_lwc2_read
+
 uint8_t  g_ram[PSX_RAM_SIZE] __attribute__((aligned(64)));
 uint8_t *g_psx_ram = g_ram;
 uint32_t g_psx_ram_mask = PSX_RAM_SIZE - 1;
@@ -23,6 +29,13 @@ static inline void note_write(uint32_t addr)
 uint32_t g_debug_last_store_pc;
 volatile uint32_t g_psx_last_fn_entry;
 uint64_t psx_hr_bus_callbacks[2][3];
+
+void ac3_code_touch(uint32_t off)
+{
+    uint32_t page = off >> PSX_PAGE_SHIFT;
+    g_code_gen[page]++;
+    g_code_gen_any++;
+}
 
 static inline void touch(uint32_t off)
 {

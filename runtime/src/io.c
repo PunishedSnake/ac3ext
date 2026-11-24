@@ -48,7 +48,7 @@ void io_write(uint32_t phys, uint32_t value, int width)
     uint32_t off = phys - PSX_IO_BASE;
     if (off < PSX_IO_SIZE) {
         if (off == 0x070) { g_istat &= value; return; }          /* acknowledge */
-        if (off == 0x074) { g_imask = value & 0x7FF; return; }
+        if (off == 0x074) { g_imask = value & 0x7FF; rt_edge_poke(); return; }
         if (off >= 0x080 && off < 0x100) { dma_write(off - 0x080, value); return; }
         if (off >= 0x100 && off < 0x130) { timers_write(off - 0x100, value, width); return; }
         if (off >= 0x040 && off < 0x050) { sio0_write(off - 0x040, value, width); return; }

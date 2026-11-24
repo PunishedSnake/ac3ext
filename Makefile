@@ -37,11 +37,15 @@ EE_CFLAGS = -DPSX_NO_DEBUG_TOOLS
 HOST_BOOT ?= 1
 SIO_LOG   ?= 1
 TRACE     ?= 0
+PROF_PC   ?= 0
 ifeq ($(HOST_BOOT),1)
 EE_CFLAGS += -DAC3_HOST_BOOT
 endif
 ifeq ($(SIO_LOG),1)
 EE_CFLAGS += -DAC3_SIO_LOG
+endif
+ifeq ($(PROF_PC),1)
+EE_CFLAGS += -DAC3_PROF_PC
 endif
 ifeq ($(TRACE),1)
 EE_CFLAGS += -DAC3_TRACE
@@ -52,9 +56,15 @@ all: $(EE_BIN)
 	$(EE_TOOL_PREFIX)size $(EE_BIN)
 
 # Generated code: no warnings (machine output), same optimisation level.
-$(BUILD)/gen/%.o: $(GEN_DIR)/%.c
+# Generated functions take the guest CPU as `CPUState* cpu`; marking it __restrict
+# lets GCC keep guest registers in host registers across guest RAM stores.
+$(BUILD)/gensrc/%.c: $(GEN_DIR)/%.c
+	@mkdir -p $(dir $@)
+	sed 's/(CPUState\* cpu)/(CPUState* __restrict cpu)/' $< > $@
+
+$(BUILD)/gen/%.o: $(BUILD)/gensrc/%.c
 	$(DIR_GUARD)
-	$(EE_CC) $(EE_CFLAGS) -w $(EE_INCS) -I$(GEN_DIR) -c $< -o $@
+	$(EE_CC) $(EE_CFLAGS) -w $(EE_INCS) -I$(GEN_DIR) -include ac3_fast.h -c $< -o $@
 
 $(BUILD)/rt/%.o: runtime/src/%.c runtime/include/ac3rt.h
 	$(DIR_GUARD)
@@ -67,3 +77,4 @@ clean:
 
 include $(PS2SDK)/samples/Makefile.pref
 include $(PS2SDK)/samples/Makefile.eeglobal
+.SECONDARY: $(patsubst $(GEN_DIR)/%.c,$(BUILD)/gensrc/%.c,$(GEN_SRCS))

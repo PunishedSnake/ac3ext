@@ -111,6 +111,7 @@ int main(int argc, char **argv)
     rt_log("game files: %s\n", base);
     cdrom_open("DISC1.BIN");
     display_init();
+    prof_pc_init();
     input_init();
     memset(&g_cpu, 0, sizeof g_cpu);
     g_rt_cpu = &g_cpu;

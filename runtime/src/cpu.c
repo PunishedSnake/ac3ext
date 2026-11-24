@@ -54,7 +54,7 @@ int psx_syscall(CPUState *cpu, uint32_t code)
     /* The kernel edits the saved SR's IEp/IM2 (0x404) and returns with rfe, which
      * moves IEp into IEc: the net effect on the current SR is on 0x401. */
     case 1: cpu->gpr[2] = (*sr & 0x401u) == 0x401u; *sr &= ~0x401u; return 0;   /* EnterCriticalSection */
-    case 2: *sr |= 0x401u; return 0;                                            /* ExitCriticalSection */
+    case 2: *sr |= 0x401u; rt_edge_poke(); return 0;                                            /* ExitCriticalSection */
     default:
         rt_log("syscall a0=%" PRIu32 " not handled (pc %08" PRIX32 ")\n", a0, cpu->pc);
         return 0;
