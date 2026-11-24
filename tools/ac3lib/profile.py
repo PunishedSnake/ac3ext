@@ -42,7 +42,8 @@ def make(discs, game_id='SLPS-02020'):
     for o in sorted(ref['overlays'], key=lambda o: o['id']):
         images.append(dict(
             name=f"OVERLAY_{o['id']}", method='fixed_address_extents', allow_missing=True,
-            entries=[hex(x) for x in o['exports']],
+            entries=[hex(x) for x in sorted(set(o['exports']) | set(o['pointer_entries']))],
+            dispatch_entries=[hex(x) for x in o['dispatch_entries']],
             extents=[dict(file='ACE.BPB', file_offset=hex(o['bpb_offset']), base=hex(modules.OVERLAY_SLOT),
                           address=hex(o['address']), size=hex(o['size']), load_addr=hex(o['address']),
                           sha256=o['sha256'])],

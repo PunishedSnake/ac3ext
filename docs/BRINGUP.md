@@ -110,10 +110,37 @@ Planned fixes, in order: batched block edges (inline counter, slow path every N 
 fast path for guest loads/stores, GS-native primitive rendering, code-size tuning, smaller
 dispatcher.
 
+## Milestone: menus and story on the host harness
+
+- `gte.c`: full GTE from the psx-spx description: all 22 commands, FLAG register, saturation
+  rules, the UNR reciprocal table for perspective division, register read/write quirks. Attract
+  mode demos render real 3D flight on the first try.
+- `sio0.c`: the controller is now a DualShock (SCPH-1200). AC3 links the newer libpad, which
+  probes with 43h (config mode), 45h/46h/47h/4Ch (model info) and 4Dh (rumble map); with a plain
+  digital pad `PadGetState` stayed "disconnected" and the title ignored Start. The game switches
+  the pad into analog mode (ID 73h); sticks report centre until the PS2 driver feeds them.
+- `/ACK` is delivered lazily (on the next I_STAT read) instead of inside the TX write: libpad
+  clears I_STAT bit 7 after sending, so an instant ACK was wiped and every exchange timed out.
+- BIOS HLE: `_card_info` reports "no card" (EvSpTIMOUT on the HwCARD/SwCARD events, delivered at
+  the next Test/WaitEvent), `InitCard/StartCard/StopCard`, `_bu_init`, `GetB0Table/GetC0Table`
+  (kernel RAM addresses: libapi patches land harmlessly), `GPU_cw`.
+- Profiles: overlay functions reached only through pointers were missing from the static
+  recompile (crash at 0x800CD7C0, the first function of module 2, which follows its jump tables).
+  `ac3lib/modules.py` now seeds `entries` from address constants (literal words and lui/addiu,
+  lui/ori pairs) that land on a function boundary, with a strict R3000 decode of the first words
+  to reject strings and data. Switch jump tables (runs where some target is no boundary) are
+  excluded: their case labels belong to the owning function. Branches that leave their
+  function span (GCC cross-jumping into another function's tail) become `dispatch_entries`.
+- Host harness: `AC3_PAD_TAP="first,period,buttons[,hold]"` for long scripted runs.
+
+Reached on the host harness: title → New Account → name entry ("Nemo") → sound/screen setup →
+memory card check (none) → Data Swallow desktop → news and story conversations → first mission
+briefing.
+
 ## Next
 
 0. USB IOP module loading for hardware boots.
-1. GTE (first command seen: 0x10 DPCS), then Start → menus → first mission on the harness.
+1. Briefing → sortie → first mission in flight on the harness.
 2. Performance pass: batched block edges, inline RAM fast path, GS-native rendering.
 3. USB IOP modules for real-hardware boots.
 4. SPU and XA audio; memory card.

@@ -17,6 +17,7 @@ enum {
     RT_IRQ_TMR0 = 4, RT_IRQ_TMR1 = 5, RT_IRQ_TMR2 = 6, RT_IRQ_PAD = 7, RT_IRQ_SIO = 8, RT_IRQ_SPU = 9,
 };
 extern uint32_t g_istat, g_imask;
+void sio0_deliver_ack(void);   /* lands a pending controller /ACK (IRQ7) */
 void     irq_raise(int line);
 void     psx_check_interrupts_at(CPUState *cpu, uint32_t resume_pc);
 uint64_t rt_time_us(void);                 /* monotonic microseconds since boot */

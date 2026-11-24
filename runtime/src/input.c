@@ -8,6 +8,7 @@
  * taps Start at frame 300). A script overrides the real pad while it lasts. */
 #include <stdlib.h>
 #include <string.h>
+#include <inttypes.h>
 #include "ac3rt.h"
 #include "devices.h"
 
@@ -78,10 +79,28 @@ static void load_script(void)
     if (s_steps) rt_log("input: pad script with %d steps\n", s_steps);
 }
 
+/* Host testing: AC3_PAD_TAP="first,period,buttons[,hold]" taps buttons every period
+ * frames from frame `first` on (after any AC3_PAD_SCRIPT steps). */
+static uint16_t tap_buttons(void)
+{
+#ifndef _EE
+    static int init; static uint32_t first, period, hold = 6; static uint16_t bt;
+    if (!init) {
+        init = 1;
+        const char *e = getenv("AC3_PAD_TAP");
+        if (e) sscanf(e, "%" SCNu32 ",%" SCNu32 ",%" SCNx16 ",%" SCNu32, &first, &period, &bt, &hold);
+    }
+    if (period && s_frame >= first && (s_frame - first) % period < hold) return bt;
+#endif
+    return 0;
+}
+
 uint16_t pad_buttons(int port)
 {
     if (port != 0) return 0xFFFF;
     if (s_steps < 0) load_script();
+    uint16_t tap = tap_buttons();
+    if (tap) return (uint16_t)~tap;
     if (s_steps > 0 && s_frame <= s_script[s_steps - 1].frame + 60) {
         uint16_t pressed = 0;
         for (int i = 0; i < s_steps; i++)
@@ -90,3 +109,6 @@ uint16_t pad_buttons(int port)
     }
     return real_pad();
 }
+
+/* Analog sticks: centred until the PS2 driver feeds real values (M3). */
+uint8_t pad_analog(int port, int axis) { (void)port; (void)axis; return 0x80; }

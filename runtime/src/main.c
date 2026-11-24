@@ -40,6 +40,9 @@ int exe_load(CPUState *cpu, const char *path, uint32_t sp)
 }
 
 static uint64_t s_steps;
+#ifdef AC3_TRACE
+static uint32_t s_ring[16][2], s_ring_i;
+#endif
 #ifndef _EE
 static uint64_t s_max_steps;
 static uint32_t s_watch;                 /* host: AC3_WATCH=addr prints that word in trace lines */
@@ -70,11 +73,20 @@ void rt_run(CPUState *cpu, volatile int *stop)
             exit(0);
         }
 #endif
+#ifdef AC3_TRACE
+        { s_ring[s_ring_i & 15][0] = pc; s_ring[s_ring_i & 15][1] = cpu->gpr[31]; s_ring_i++; }
+#endif
         s_steps++;
         { extern uint32_t g_prof_dispatches; g_prof_dispatches++; }
-        if (!psx_overlay_dispatch(cpu, pc))
+        if (!psx_overlay_dispatch(cpu, pc)) {
+#ifdef AC3_TRACE
+            for (uint32_t k = 0; k < 16; k++) { uint32_t j = (s_ring_i + k) & 15;
+                rt_log("  recent dispatch %08" PRIX32 " ra %08" PRIX32 "\n", s_ring[j][0], s_ring[j][1]); }
+            rt_log("  irq depth %d hook %08" PRIX32 " epc %08" PRIX32 "\n", irq_in_exception(), irq_hook_get(), cpu->cop0[14]);
+#endif
             rt_fatal("no native code for pc %08" PRIX32 " (ra %08" PRIX32 ") after %llu dispatches\n",
                      pc, cpu->gpr[31], (unsigned long long)s_steps);
+        }
     }
 }
 

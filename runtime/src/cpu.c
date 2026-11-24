@@ -100,6 +100,22 @@ static void deliver_event(CPUState *cpu, uint32_t cls, uint32_t spec)
     }
 }
 
+/* Memory cards: none inserted yet (M2). The libcard calls finish "later": the
+ * result events are delivered on the game's next TestEvent/WaitEvent, after
+ * it has had the chance to clear stale ones. A missing card reports timeout. */
+#define EV_HWCARD 0xF4000001u
+#define EV_SWCARD 0xF0000011u
+#define EV_SP_TIMEOUT 0x0100u
+static int s_card_pending;
+
+static void card_finish(CPUState *cpu)
+{
+    if (!s_card_pending) return;
+    s_card_pending = 0;
+    deliver_event(cpu, EV_SWCARD, EV_SP_TIMEOUT);
+    deliver_event(cpu, EV_HWCARD, EV_SP_TIMEOUT);
+}
+
 static void guest_write(uint32_t addr, uint32_t len)
 {
     char buf[256];
@@ -119,6 +135,9 @@ static int bios_a0(CPUState *cpu, uint32_t fn, uint32_t *ret)
     case 0x3C: rt_log("%c", (char)A0); return 1;                 /* putchar */
     case 0x44: return 1;                                         /* FlushCache */
     case 0x72: return 1;                                         /* CdRemove */
+    case 0x49: gpu_write(0, A0); return 1;                       /* GPU_cw: one GP0 word */
+    case 0x70: return 1;                                         /* _bu_init */
+    case 0xAB: s_card_pending = 1; *ret = 1; return 1;           /* _card_info(port): no card */
     }
     (void)ret;
     return 0;
@@ -137,12 +156,14 @@ static int bios_b0(CPUState *cpu, uint32_t fn, uint32_t *ret)
     case 0x07: deliver_event(cpu, A0, A1); return 1;                                          /* DeliverEvent */
     case 0x09: s_events[A0 & 31].status = EV_FREE; *ret = 1; return 1;                      /* CloseEvent */
     case 0x0A: {                                                                              /* WaitEvent */
+        card_finish(cpu);
         KEvent *e = &s_events[A0 & 31];
         if (e->status == EV_READY) { e->status = EV_ENABLED; *ret = 1; return 1; }
         if (e->status != EV_ENABLED) { *ret = 0; return 1; }
         return 3;                                 /* not ready: stay in the call, keep time moving */
     }
     case 0x0B:                                                                                /* TestEvent */
+        card_finish(cpu);
         if (s_events[A0 & 31].status == EV_READY) { s_events[A0 & 31].status = EV_ENABLED; *ret = 1; }
         return 1;
     case 0x0C: s_events[A0 & 31].status = EV_ENABLED; *ret = 1; return 1;                   /* EnableEvent */
@@ -158,6 +179,9 @@ static int bios_b0(CPUState *cpu, uint32_t fn, uint32_t *ret)
         uint32_t n = 0; while (n < 1024 && psx_read_byte(A0 + n)) n++;
         guest_write(A0, n); rt_log("\n"); return 1;
     }
+    case 0x4A: case 0x4B: case 0x4C: return 1;                  /* InitCard / StartCard / StopCard */
+    case 0x56: *ret = 0x674; return 1;                           /* GetC0Table (kernel RAM; patches land harmlessly) */
+    case 0x57: *ret = 0x874; return 1;                           /* GetB0Table */
     case 0x5B: *ret = s_clear_pad; s_clear_pad = A0; return 1;  /* ChangeClearPad */
     }
     return 0;

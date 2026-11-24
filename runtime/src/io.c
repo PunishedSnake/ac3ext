@@ -20,7 +20,7 @@ uint32_t io_read(uint32_t phys, int width)
 {
     uint32_t off = phys - PSX_IO_BASE;
     if (off < PSX_IO_SIZE) {
-        if (off == 0x070) return g_istat;
+        if (off == 0x070) { sio0_deliver_ack(); return g_istat; }
         if (off == 0x074) return g_imask;
         if (off >= 0x080 && off < 0x100) return dma_read(off - 0x080);
         if (off >= 0x100 && off < 0x130) return timers_read(off - 0x100, width);
