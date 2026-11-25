@@ -635,10 +635,12 @@ static int vsync_handler(int cause)
     return 0;
 }
 
+extern int g_behind;
 static void wait_vsync(void)
 {
     s_presented++;
     int32_t ahead = (int32_t)(s_presented - s_vsyncs);
+    g_behind = ahead < -1;                              /* SPU drops to linear interpolation */
     if (ahead < -6) s_presented = s_vsyncs;            /* far behind (>100 ms): don't try to catch up */
     while ((int32_t)(s_presented - s_vsyncs) > 0) { }
 }

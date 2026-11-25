@@ -306,14 +306,21 @@ static void reverb(int32_t inl, int32_t inr, int32_t *outl, int32_t *outr)
 
 /* 4-point Gaussian interpolation (psx-spx): h points at the sample position in
  * hist[] (h[0..3] = oldest, older, old, new), i = pitch counter bits 4-11. */
+/* Set by the display pacing (EE) while the game runs behind real time: voices
+ * then use linear interpolation, which costs a quarter of the Gaussian one. */
+int g_behind;
+static int16_t s_g4[256][4];                  /* per index: the four weights, adjacent */
+static void gauss_init(void)
+{
+    for (int i = 0; i < 256; i++) {
+        s_g4[i][0] = k_gauss[0x0FF - i]; s_g4[i][1] = k_gauss[0x1FF - i];
+        s_g4[i][2] = k_gauss[0x100 + i]; s_g4[i][3] = k_gauss[0x000 + i];
+    }
+}
 static inline int32_t gauss4(const int16_t *h, uint32_t ctr)
 {
-    uint32_t i = (ctr >> 4) & 0xFF;
-    int32_t out = (k_gauss[0x0FF - i] * h[0]) >> 15;
-    out += (k_gauss[0x1FF - i] * h[1]) >> 15;
-    out += (k_gauss[0x100 + i] * h[2]) >> 15;
-    out += (k_gauss[0x000 + i] * h[3]) >> 15;
-    return out;
+    const int16_t *g = s_g4[(ctr >> 4) & 0xFF];
+    return ((g[0] * h[0]) >> 15) + ((g[1] * h[1]) >> 15) + ((g[2] * h[2]) >> 15) + ((g[3] * h[3]) >> 15);
 }
 
 /* Plain voice (no noise, no pitch modulation) over a run with a constant
@@ -321,14 +328,19 @@ static inline int32_t gauss4(const int16_t *h, uint32_t ctr)
  * envelope (end without repeat) or stopped the voice. */
 static inline __attribute__((always_inline))
 int render_plain_t(Voice *v, int idx, int32_t *al, int32_t *ar, int16_t *co, int run,
-                   int32_t vl, int32_t vr, uint32_t step, const int store)
+                   int32_t vl, int32_t vr, uint32_t step, const int store, const int gauss)
 {
     refresh(v);
     const int32_t env = v->env;
     const int16_t *h = v->hist;
     uint32_t ctr = v->counter;
     for (int k = 0; k < run; k++) {
-        int32_t smp = (gauss4(h + (ctr >> 12), ctr) * env) >> 15;
+        int32_t smp;
+        if (gauss) smp = (gauss4(h + (ctr >> 12), ctr) * env) >> 15;
+        else {
+            int32_t a = h[2 + (ctr >> 12)], b = h[3 + (ctr >> 12)];
+            smp = ((a + (((b - a) * (int32_t)(ctr & 0xFFF)) >> 12)) * env) >> 15;
+        }
         if (store) co[k] = (int16_t)smp;
         al[k] += smp * vl >> 15;
         ar[k] += smp * vr >> 15;
@@ -346,8 +358,11 @@ int render_plain_t(Voice *v, int idx, int32_t *al, int32_t *ar, int16_t *co, int
 static int render_plain(Voice *v, int idx, int32_t *al, int32_t *ar, int16_t *co, int run,
                         int32_t vl, int32_t vr, uint32_t step)
 {
-    return co ? render_plain_t(v, idx, al, ar, co, run, vl, vr, step, 1)
-              : render_plain_t(v, idx, al, ar, NULL, run, vl, vr, step, 0);
+    if (__builtin_expect(g_behind, 0))                 /* running behind real time: cheaper linear */
+        return co ? render_plain_t(v, idx, al, ar, co, run, vl, vr, step, 1, 0)
+                  : render_plain_t(v, idx, al, ar, NULL, run, vl, vr, step, 0, 0);
+    return co ? render_plain_t(v, idx, al, ar, co, run, vl, vr, step, 1, 1)
+              : render_plain_t(v, idx, al, ar, NULL, run, vl, vr, step, 0, 1);
 }
 
 /* Silent voice (envelope 0): only the play position moves. */
@@ -370,6 +385,8 @@ static int skip_silent(Voice *v, int idx, int16_t *co, int run, uint32_t step)
 #define SPAN 512
 static void mix_span(int n)
 {
+    static int ready;
+    if (!ready) { gauss_init(); ready = 1; }
     static int32_t accl[SPAN], accr[SPAN], waccl[SPAN], waccr[SPAN];   /* dry / reverb-send voices */
     static int16_t prev_out[SPAN], cur_out[SPAN], noise[SPAN];
     uint32_t pmon = (uint32_t)R(0xD90) | (uint32_t)R(0xD92) << 16;
