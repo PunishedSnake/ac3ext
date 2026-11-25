@@ -330,6 +330,13 @@ static void gte_execute_impl(CPUState *cpu, uint32_t cmd)
     C(31) = s_flag;
 }
 
+/* Common forms called directly from generated code (ac3_fast.h) */
+#define GTE_DIRECT(name, body) \
+    void name(CPUState *cpu) { PROF_IN(1); if (!s_unr_ready) unr_init(); s_flag = 0; g_gte_ops++; body; \
+        if (s_flag & 0x7F87E000u) s_flag |= 0x80000000u; C(31) = s_flag; PROF_OUT(); }
+GTE_DIRECT(gte_rtps_s1, rtp(cpu, 0, 1, 0, 1))
+GTE_DIRECT(gte_rtpt_s1, rtp(cpu, 0, 1, 0, 0); rtp(cpu, 1, 1, 0, 0); rtp(cpu, 2, 1, 0, 1))
+
 /* ---- register access ---- */
 uint32_t gte_read_data(CPUState *cpu, uint8_t reg)
 {

@@ -175,6 +175,53 @@ AC3_FAST_ALWAYS_INLINE uint32_t ac3_gte_read_ctrl(CPUState *cpu, uint8_t reg)
 #define gte_read_ctrl(cpu, reg)     ac3_gte_read_ctrl(cpu, reg)
 #define gte_precision_store_word(addr, reg) ((void)0)
 
+/* GTE commands with a constant opcode at every site: the cheap ones run inline,
+ * the perspective transforms in their common form (sf=1, lm=0) skip the
+ * command dispatch. Must match gte.c (host builds check it bit for bit). */
+void gte_rtps_s1(CPUState *cpu);
+void gte_rtpt_s1(CPUState *cpu);
+AC3_FAST_ALWAYS_INLINE void ac3_gte_nclip(CPUState *cpu)
+{
+    uint32_t a = cpu->gte_data[12], b = cpu->gte_data[13], c = cpu->gte_data[14];
+    int32_t x0 = (int16_t)a, y0 = (int16_t)(a >> 16), x1 = (int16_t)b, y1 = (int16_t)(b >> 16);
+    int32_t x2 = (int16_t)c, y2 = (int16_t)(c >> 16);
+    int64_t v = (int64_t)(x0 * y1) + (x1 * y2) + (x2 * y0) - (int64_t)(x0 * y2) - (x1 * y0) - (x2 * y1);
+    cpu->gte_data[24] = (uint32_t)v;
+    cpu->gte_ctrl[31] = v > 0x7FFFFFFFLL ? 0x80010000u : v < -0x80000000LL ? 0x80008000u : 0;
+}
+AC3_FAST_ALWAYS_INLINE void ac3_gte_avsz(CPUState *cpu, int four)
+{
+    uint32_t zs = cpu->gte_data[17] + cpu->gte_data[18] + cpu->gte_data[19] + (four ? cpu->gte_data[16] : 0);
+    int32_t k = (int16_t)cpu->gte_ctrl[four ? 30 : 29];
+    int64_t sum;
+#ifdef _EE
+    { uint32_t lo, hi;
+      __asm__("mult %0, %2, %3\n\tmfhi %1" : "=r"(lo), "=r"(hi) : "r"(k), "r"(zs) : "lo", "hi");
+      sum = (int64_t)(((uint64_t)hi << 32) | lo); }
+#else
+    sum = (int64_t)k * (int32_t)zs;
+#endif
+    uint32_t f = sum > 0x7FFFFFFFLL ? 0x10000u : sum < -0x80000000LL ? 0x8000u : 0;
+    int64_t otz = sum >> 12;
+    if (otz < 0) { f |= 1u << 18; otz = 0; } else if (otz > 0xFFFF) { f |= 1u << 18; otz = 0xFFFF; }
+    cpu->gte_data[24] = (uint32_t)sum;
+    cpu->gte_data[7] = (uint32_t)otz;
+    cpu->gte_ctrl[31] = f ? f | 0x80000000u : 0;
+}
+AC3_FAST_ALWAYS_INLINE void ac3_gte_execute(CPUState *cpu, uint32_t cmd)
+{
+    int sf = (cmd >> 19) & 1, lm = (cmd >> 10) & 1;
+    switch (cmd & 0x3F) {
+    case 0x06: ac3_gte_nclip(cpu); return;
+    case 0x2D: ac3_gte_avsz(cpu, 0); return;
+    case 0x2E: ac3_gte_avsz(cpu, 1); return;
+    case 0x01: if (sf && !lm) { gte_rtps_s1(cpu); return; } break;
+    case 0x30: if (sf && !lm) { gte_rtpt_s1(cpu); return; } break;
+    }
+    gte_execute(cpu, cmd);
+}
+#define gte_execute(cpu, cmd) ac3_gte_execute(cpu, cmd)
+
 /* Guest MULT / MULTU (the gensrc sed rewrites the generated expressions). */
 #ifdef _EE
 AC3_FAST_ALWAYS_INLINE int64_t AC3_MULT(uint32_t a, uint32_t b)
