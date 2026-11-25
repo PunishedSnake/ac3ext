@@ -45,6 +45,7 @@ void prof_frame(void)
           for (int k = 0; k < 64; k++) if (g_gte_hist[k]) { o += snprintf(b + o, sizeof b - o, " %02X:%u", k, g_gte_hist[k] / 60); g_gte_hist[k] = 0; if (o > 180) break; }
           rt_log("prof: gte per frame%s\n", b); }
 #endif
+#ifdef AC3_PROF_DETAIL
         { extern uint32_t g_gte_cyc[66], g_gte_cnt[66]; char b[400]; int o = 0;
           for (int k = 0; k < 66; k++) if (g_gte_cnt[k]) { o += snprintf(b + o, sizeof b - o, " %02X:%lux%lu", k, (unsigned long)(g_gte_cnt[k] / 60), (unsigned long)(g_gte_cyc[k] / (g_gte_cnt[k] ? g_gte_cnt[k] : 1))); g_gte_cnt[k] = g_gte_cyc[k] = 0; if (o > 360) break; }
           rt_log("prof: gte ops/frame x ticks/op%s\n", b); }
@@ -58,6 +59,13 @@ void prof_frame(void)
                  (unsigned long)(g_gp0_cnt[4] / 60), (unsigned long)(g_gp0_cyc[4] / (g_gp0_cnt[4] ? g_gp0_cnt[4] : 1)),
                  (unsigned long)(g_gp0_cnt[5] / 60), (unsigned long)(g_gp0_cyc[5] / (g_gp0_cnt[5] ? g_gp0_cnt[5] : 1)));
           g_prof_links = g_ll_cyc = 0; for (int i = 0; i < 8; i++) g_gp0_cyc[i] = g_gp0_cnt[i] = 0; }
+        { extern uint32_t g_mdec_cyc[4], g_mdec_cnt[4];
+          if (g_mdec_cnt[0]) rt_log("prof: mdec blocks/frame %lu x %lu cyc (idct %lu x %lu), macroblocks %lu x colour %lu cyc\n",
+              (unsigned long)(g_mdec_cnt[0] / 60), (unsigned long)(g_mdec_cyc[0] / g_mdec_cnt[0]),
+              (unsigned long)(g_mdec_cnt[1] / 60), (unsigned long)(g_mdec_cnt[1] ? g_mdec_cyc[1] / g_mdec_cnt[1] : 0),
+              (unsigned long)(g_mdec_cnt[2] / 60), (unsigned long)(g_mdec_cnt[2] ? g_mdec_cyc[2] / g_mdec_cnt[2] : 0));
+          for (int i = 0; i < 4; i++) g_mdec_cyc[i] = g_mdec_cnt[i] = 0; }
+#endif
         rt_log("prof: detail mdec %llu upload %llu gs-build %llu spu %llu gte %llu (ms)\n",
                (unsigned long long)(s_acc[PROF_MDEC] / TICKS_PER_MS), (unsigned long long)(s_acc[PROF_UPLOAD] / TICKS_PER_MS),
                (unsigned long long)(s_acc[PROF_GSB] / TICKS_PER_MS), (unsigned long long)(s_acc[PROF_SPU] / TICKS_PER_MS),

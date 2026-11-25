@@ -39,11 +39,15 @@ HOST_BOOT ?= 1
 SIO_LOG   ?= 1
 TRACE     ?= 0
 PROF_PC   ?= 0
+PROF_DETAIL ?= 0
 ifeq ($(HOST_BOOT),1)
 EE_CFLAGS += -DAC3_HOST_BOOT
 endif
 ifeq ($(SIO_LOG),1)
 EE_CFLAGS += -DAC3_SIO_LOG
+endif
+ifeq ($(PROF_DETAIL),1)
+EE_CFLAGS += -DAC3_PROF_DETAIL
 endif
 ifeq ($(PROF_PC),1)
 EE_CFLAGS += -DAC3_PROF_PC

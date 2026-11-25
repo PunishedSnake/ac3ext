@@ -83,6 +83,7 @@ static void idct16_ref(const int16_t *inT, int16_t *out, const int16_t *ST, int1
 #endif
 
 /* Decode one 8x8 block into out (row-major); returns the halfwords consumed (0 at end of input). */
+uint32_t g_mdec_cyc[4], g_mdec_cnt[4];             /* 0 rl+idct per block, 1 idct, 2 colour per macroblock */
 static uint32_t rl_block(const uint16_t *src, uint32_t avail, int16_t *out, const uint8_t *qt)
 {
     static int16_t coefT[64] __attribute__((aligned(16)));
@@ -113,7 +114,7 @@ static uint32_t rl_block(const uint16_t *src, uint32_t avail, int16_t *out, cons
         for (int k = 0; k < 32; k++) o[k] = w;
         return p;
     }
-    { PROF_IN(8); IDCT16(coefT, out, tmp); PROF_OUT(); }
+    { PROF_D(uint32_t t0 = prof_now();) PROF_IN(8); IDCT16(coefT, out, tmp); PROF_OUT(); PROF_D(g_mdec_cyc[1] += prof_now() - t0; g_mdec_cnt[1]++;) }
     return p;
 }
 
@@ -149,7 +150,9 @@ static void decode(void)
         }
         int ok = 1;                                      /* colour: Cr, Cb, Y1..Y4 -> 16x16 */
         for (int b = 0; b < 6 && ok; b++) {
+            PROF_D(uint32_t tb = prof_now();)
             uint32_t used = rl_block(s_in + p, avail - p, blk[b], b < 2 ? s_qt + 64 : s_qt);
+            PROF_D(g_mdec_cyc[0] += prof_now() - tb; g_mdec_cnt[0]++;)
             if (!used) ok = 0; else p += used;
         }
         if (!ok) break;
@@ -157,6 +160,7 @@ static void decode(void)
          * R = 1.402 Cr, G = -0.3437 Cb - 0.7143 Cr, B = 1.772 Cb; clamping to
          * -128..127 and the unsigned offset come from one lookup table. */
         PROF_IN(9);
+        PROF_D(uint32_t tc0 = prof_now();)
         int16_t cr_r[64], cg[64], cb_b[64];
         for (int k = 0; k < 64; k++) {
             int32_t Cr = blk[0][k], Cb = blk[1][k];
@@ -185,7 +189,7 @@ static void decode(void)
                 }
 
             s_out_len += 192;
-            PROF_OUT();
+            PROF_OUT(); PROF_D(g_mdec_cyc[2] += prof_now() - tc0; g_mdec_cnt[2]++;)
         } else {                                         /* 15-bit */
             if (s_out_len + 128 > OUT_WORDS) break;
             uint16_t *o = (uint16_t *)&s_out[s_out_len];
@@ -205,7 +209,7 @@ static void decode(void)
                 }
 
             s_out_len += 128;
-            PROF_OUT();
+            PROF_OUT(); PROF_D(g_mdec_cyc[2] += prof_now() - tc0; g_mdec_cnt[2]++;)
         }
     }
 }

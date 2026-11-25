@@ -158,15 +158,16 @@ PCSX2 timing (EE profile counters, 60 vblanks; full speed = 1001 ms):
 | scene                          | ms / 60 vblanks |
 |--------------------------------|-----------------|
 | title, menus, story screens    | ~1000 (paced)   |
-| FMV                            | ~1000-1190      |
-| mission 1 flight (heavy views) | 1000-1070       |
-| news grid (24 MDEC thumbnails) | ~1470           |
+| mission 1 flight (heavy views) | ~1000 (paced): busy ~740, ~260 ms idle in the vsync wait |
+| news grid (24 MDEC thumbnails) | ~1300           |
 
-Flight profile (guest-PC sampler): game code ~39 %, GTE ~16 %, GPU list + GS
-packets ~14 %, SPU ~10 %, interrupt handlers ~11 %, CD/XA ~4 %.
+Flight cost per 60 vblanks (EE counters): game code + GP0 list ~490 ms, GTE ~100,
+GS packet building ~80, SPU ~75. `make PROF_DETAIL=1` adds per-GTE-op, per-GP0-command
+and per-MDEC-stage cycle counts to the log; `make PROF_PC=1` samples guest PCs.
 
 ## Next
 
 1. Real-hardware run from USB (`mass:/AC3EXT/`): boot, audio, saves, timing.
-2. Remaining speed: GTE fast paths, MDEC on the news grid, VU0 options.
+2. Remaining speed: MDEC on the news grid (IDCT ~1600 and colour ~12k EE cycles per
+   block / macroblock), guest code generation.
 3. Enhancements: language select, widescreen, ...

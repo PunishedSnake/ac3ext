@@ -229,7 +229,7 @@ uint32_t g_gte_ops, g_gte_hist[64];
 static void gte_execute_impl(CPUState *cpu, uint32_t cmd);
 uint32_t g_gte_cyc[66], g_gte_cnt[66];             /* per opcode (64 = direct RTPS, 65 = direct RTPT) */
 void gte_execute(CPUState *cpu, uint32_t cmd) { uint32_t t0 = prof_now(); PROF_IN(1); gte_execute_impl(cpu, cmd); PROF_OUT(); prof_add(PROF_GTE, t0);
-    g_gte_cyc[cmd & 63] += prof_now() - t0; g_gte_cnt[cmd & 63]++; }
+    PROF_D(g_gte_cyc[cmd & 63] += prof_now() - t0; g_gte_cnt[cmd & 63]++;) }
 
 static void gte_execute_impl(CPUState *cpu, uint32_t cmd)
 {
@@ -449,7 +449,7 @@ void gte_rtps_s1(CPUState *cpu)
     if (f & 0x7F87E000u) f |= 0x80000000u;
     C(31) = f;
     PROF_OUT();
-    prof_add(PROF_GTE, t0); g_gte_cyc[64] += prof_now() - t0; g_gte_cnt[64]++;
+    prof_add(PROF_GTE, t0); PROF_D(g_gte_cyc[64] += prof_now() - t0; g_gte_cnt[64]++;)
     GTE_CHECK_END(0x00080001u)
 }
 
@@ -466,7 +466,7 @@ void gte_rtpt_s1(CPUState *cpu)
     if (f & 0x7F87E000u) f |= 0x80000000u;
     C(31) = f;
     PROF_OUT();
-    prof_add(PROF_GTE, t0); g_gte_cyc[65] += prof_now() - t0; g_gte_cnt[65]++;
+    prof_add(PROF_GTE, t0); PROF_D(g_gte_cyc[65] += prof_now() - t0; g_gte_cnt[65]++;)
     GTE_CHECK_END(0x00080030u)
 }
 

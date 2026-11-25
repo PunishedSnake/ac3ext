@@ -132,10 +132,10 @@ uint32_t g_gp0_cyc[8], g_gp0_cnt[8], g_ll_cyc;
 static void exec_gp0_impl(void);
 static void exec_gp0(void)
 {
-    uint32_t t0 = prof_now(); uint32_t op = s_cmd[0] >> 24;
+    PROF_D(uint32_t t0 = prof_now(); uint32_t op = s_cmd[0] >> 24;)
     exec_gp0_impl();
-    int c = op < 0x20 ? 0 : op < 0x40 ? 1 : op < 0x60 ? 2 : op < 0x80 ? 3 : op < 0xE0 ? 4 : 5;
-    g_gp0_cyc[c] += prof_now() - t0; g_gp0_cnt[c]++;
+    PROF_D(int c = op < 0x20 ? 0 : op < 0x40 ? 1 : op < 0x60 ? 2 : op < 0x80 ? 3 : op < 0xE0 ? 4 : 5;
+           g_gp0_cyc[c] += prof_now() - t0; g_gp0_cnt[c]++;)
 }
 static void exec_gp0_impl(void)
 {
@@ -398,7 +398,7 @@ void gpu_dma_block(uint32_t addr, uint32_t words, int to_gpu)
 
 uint32_t g_prof_links;
 static void gpu_dma_linked_list_impl(uint32_t addr);
-void gpu_dma_linked_list(uint32_t addr) { uint32_t t0 = prof_now(); PROF_IN(4); gpu_dma_linked_list_impl(addr); PROF_OUT(); g_ll_cyc += prof_now() - t0; }
+void gpu_dma_linked_list(uint32_t addr) { PROF_D(uint32_t t0 = prof_now();) PROF_IN(4); gpu_dma_linked_list_impl(addr); PROF_OUT(); PROF_D(g_ll_cyc += prof_now() - t0;) }
 static void gpu_dma_linked_list_impl(uint32_t addr)
 {
     const uint32_t *ram = (const uint32_t *)g_ram;

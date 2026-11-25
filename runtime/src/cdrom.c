@@ -69,11 +69,24 @@ static void push_event(uint64_t delay_us, uint8_t irq, const uint8_t *resp, uint
 
 static void ack_stat(uint64_t delay_us, uint8_t irq) { push_event(delay_us, irq, &s_stat, 1, 0); }
 
+/* Read-ahead: streaming reads one sector at a time, but every file read is a
+ * round trip to the IOP (host:, USB), so sectors come in runs of RA_SECTORS. */
+#define RA_SECTORS 32
+static uint8_t  s_ra[RA_SECTORS * SECTOR_RAW] __attribute__((aligned(64)));
+static uint32_t s_ra_lba = 0xFFFFFFFFu, s_ra_n;
+
 static int read_sector(uint32_t lba)
 {
     if (!s_img || lba >= s_img_sectors) return -1;
-    fseek(s_img, (long)lba * SECTOR_RAW, SEEK_SET);
-    return fread(s_sector, 1, SECTOR_RAW, s_img) == SECTOR_RAW ? 0 : -1;
+    if (lba - s_ra_lba >= s_ra_n) {
+        uint32_t n = s_img_sectors - lba < RA_SECTORS ? s_img_sectors - lba : RA_SECTORS;
+        fseek(s_img, (long)lba * SECTOR_RAW, SEEK_SET);
+        size_t got = fread(s_ra, SECTOR_RAW, n, s_img);
+        s_ra_lba = lba; s_ra_n = (uint32_t)got;
+        if (!got) { s_ra_lba = 0xFFFFFFFFu; return -1; }
+    }
+    memcpy(s_sector, s_ra + (size_t)(lba - s_ra_lba) * SECTOR_RAW, SECTOR_RAW);
+    return 0;
 }
 
 static uint32_t sector_period_us(void) { return (s_mode & 0x80) ? 6667u : 13333u; }

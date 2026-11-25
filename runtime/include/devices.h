@@ -104,6 +104,12 @@ extern volatile uint32_t g_prof_where;
 #define PROF_IN(n)  ((void)0)
 #define PROF_OUT()  ((void)0)
 #endif
+/* fine-grained cycle counters (per GTE op, GP0 command, MDEC stage): make PROF_DETAIL=1 */
+#ifdef AC3_PROF_DETAIL
+#define PROF_D(...) __VA_ARGS__
+#else
+#define PROF_D(...)
+#endif
 enum { PROF_RASTER, PROF_PRESENT, PROF_VSYNC_WAIT, PROF_CD, PROF_MDEC, PROF_UPLOAD, PROF_GSB, PROF_SPU, PROF_GTE, PROF_COUNT };
 uint32_t prof_now(void);
 void     prof_add(int bucket, uint32_t start);
