@@ -1,0 +1,301 @@
+entry	symbol	listing:line	behavior_evidence	visible_calls	named_data_refs	catalogue_warning
+800cc5d8	FUN_800cc5d8	code_800cc000.c:3	loop / visible returns 0x4000000	FUN_800cd1a0,FUN_800d4f0c,FUN_800d5550,FUN_800d80c0,FUN_800da25c,func_0x80027410	DAT_800dcb30,DAT_800dccc8,DAT_800dd9d0,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800cc764	FUN_800cc764	code_800cc000.c:67	Purpose unresolved	FUN_800d58b0,FUN_800d5f6c,FUN_800d7c40,FUN_800d7c60,FUN_800d81f0,FUN_800da6fc,FUN_800dc9ec,FUN_800dcaa4,func_0x8002c6a8	DAT_800dcb10,DAT_800dd9d0,_DAT_800bce48,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800cc938	FUN_800cc938	code_800cc000.c:130	loop / visible returns param_1		_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800ccb38	FUN_800ccb38	code_800cc000.c:223	Purpose unresolved		_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800ccc90	FUN_800ccc90	code_800cc000.c:255	loop	FUN_800cc938,FUN_800da828,FUN_800da9a8	DAT_800dd9d0,_DAT_800bce48	Globals starting with '_' overlap smaller symbols at the same address
+800ccd48	FUN_800ccd48	code_800cc000.c:292	loop	FUN_800ccb38,FUN_800da9a8,func_0x8002db4c	DAT_800dd9d0,_DAT_800bce48,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800cce38	FUN_800cce38	code_800cc000.c:332	loop			
+800cce98	FUN_800cce98	code_800cc000.c:364	visible returns 0x4000000	FUN_800d80c0,FUN_800da828,FUN_800dc810,func_0x80027338,func_0x80027410,func_0x8002c63c,func_0x8002c6a8,func_0x8002c82c	DAT_800dce68,DAT_800dd9d0,DAT_800dd9dc,_DAT_800bce48,_DAT_800bce50,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800ccfa4	FUN_800ccfa4	code_800cc000.c:404	visible returns 0x4000000	FUN_800d4ff0,FUN_800d8ba8,FUN_800d8cec,FUN_800da418,func_0x80027338,func_0x80027538,func_0x8002d96c,func_0x8002da94	DAT_800dd9dc,_DAT_800bce50,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800ccfac	FUN_800ccfac	code_800cc000.c:431	visible returns 0x4000000	FUN_800d4ff0,FUN_800d8ba8,FUN_800d8cec,FUN_800da418,func_0x80027338,func_0x80027538,func_0x8002d96c,func_0x8002da94	DAT_800dd9dc,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800cd07c	FUN_800cd07c	code_800cc000.c:459	Purpose unresolved	FUN_800ccfa4,FUN_800d7c40,FUN_800d7c60,FUN_800d7c88,FUN_800d7cd4,FUN_800d7ce4,FUN_800d7d08,FUN_800d81f0,FUN_800d8aa0,FUN_800dc9ec,FUN_800dcaa4	DAT_800dd9d0,_DAT_800bce60,s_LOG_OUT_800cbfec	Globals starting with '_' overlap smaller symbols at the same address
+800cd1a0	FUN_800cd1a0	code_800cc000.c:498	loop	func_0x80027410,func_0x800ac7f8	DAT_800dda18	
+800cd2f0	FUN_800cd2f0	code_800cc000.c:550	loop / invokes trap	func_0x800adef8,trap	DAT_800dda18	
+800cd8c8	FUN_800cd8c8	code_800cc000.c:695	Purpose unresolved		DAT_800dda18,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800cd914	FUN_800cd914	code_800cc000.c:718	Purpose unresolved		DAT_800dda20,DAT_800dda28,DAT_800dda2c	
+800cd930	FUN_800cd930	code_800cc000.c:731	Purpose unresolved		DAT_800dda20,DAT_800dda24,DAT_800dda2c	
+800cd968	FUN_800cd968	code_800cc000.c:747	body: return DAT_800dda2c;		DAT_800dda2c	
+800cd978	FUN_800cd978	code_800cc000.c:760	Purpose unresolved		DAT_800dda20,DAT_800dda2c	
+800cd9a8	FUN_800cd9a8	code_800cc000.c:775	Purpose unresolved	FUN_800d3ce8,FUN_800d56e0,FUN_800d94c4,FUN_800da49c,FUN_800da6fc,FUN_800da828,FUN_800da838,FUN_800da9a8	DAT_800dd9d0,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800cdb64	FUN_800cdb64	code_800cc000.c:862	loop	FUN_800d3ce8,FUN_800d3d90,FUN_800d58b0,FUN_800d9624,FUN_800d9a08,FUN_800da6fc,FUN_800da838,FUN_800da898,FUN_800da9a8,func_0x8002c580,func_0x8002c6a8,func_0x8002c8d8,func_0x8002cb58,func_0x8002db4c	DAT_800dd9d0,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800ce24c	FUN_800ce24c	code_800cc000.c:1070	Purpose unresolved	FUN_800da4f4	DAT_800dd9d0,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800ce25c	FUN_800ce25c	code_800cc000.c:1092	Purpose unresolved	FUN_800da4f4		
+800ce290	FUN_800ce290	code_800cc000.c:1107	Purpose unresolved	FUN_800da4dc,FUN_800da828,FUN_800da9a8	DAT_800dd9d0,PTR_FUN_800dd914	
+800ce3f4	FUN_800ce3f4	code_800cc000.c:1155	loop		_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800ce518	FUN_800ce518	code_800cc000.c:1237	Purpose unresolved	FUN_800da49c,FUN_800da77c,FUN_800da828,FUN_800da838,FUN_800da9a8,FUN_800dbf6c	DAT_800dd9d0	
+800ce520	FUN_800ce520	code_800cc000.c:1263	Purpose unresolved	FUN_800da49c,FUN_800da77c,FUN_800da828,FUN_800da838,FUN_800da9a8,FUN_800dbf6c		
+800ce5ac	FUN_800ce5ac	code_800cc000.c:1286	Purpose unresolved	FUN_800d5970,FUN_800da77c,FUN_800da828,FUN_800da9a8,func_0x80027538,func_0x8002db4c,func_0x800adef8	DAT_800dd9d0,DAT_800dda30,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800ceb20	FUN_800ceb20	code_800cc000.c:1529	Purpose unresolved	FUN_800da49c,FUN_800da77c,FUN_800da828,FUN_800da9a8,FUN_800dbf6c	DAT_800dd9d0	
+800ceb28	FUN_800ceb28	code_800cc000.c:1546	Purpose unresolved	FUN_800da49c,FUN_800da77c,FUN_800da828,FUN_800da9a8,FUN_800dbf6c		
+800ceb90	FUN_800ceb90	code_800cc000.c:1565	Purpose unresolved	FUN_800ce3f4,FUN_800d5970,func_0x8002db4c,func_0x800adea8	DAT_800dd9d0,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800cec70	FUN_800cec70	code_800cc000.c:1598	Purpose unresolved	FUN_800da49c,FUN_800da77c,FUN_800da828,FUN_800da838,FUN_800da9a8,FUN_800dbf6c	DAT_800dd9d0	
+800cec78	FUN_800cec78	code_800cc000.c:1622	Purpose unresolved	FUN_800da49c,FUN_800da77c,FUN_800da828,FUN_800da838,FUN_800da9a8,FUN_800dbf6c		
+800cecf8	FUN_800cecf8	code_800cc000.c:1643	loop	FUN_800d7c40,FUN_800d7c60,FUN_800d7c88,FUN_800d7d08,FUN_800d8aa0,FUN_800da9a8,func_0x8002db4c	DAT_800cbff4,DAT_800cc004,DAT_800dd9d0,_DAT_800bce60,s_normal_800cbffc	Globals starting with '_' overlap smaller symbols at the same address
+800ced00	FUN_800ced00	code_800cc000.c:1714	loop	FUN_800d7c40,FUN_800d7c60,FUN_800d7c88,FUN_800d7d08,FUN_800d8aa0,FUN_800da9a8,func_0x8002db4c	DAT_800cbff4,DAT_800cc004,DAT_800dd9d0,_DAT_800bce60,s_normal_800cbffc	Globals starting with '_' overlap smaller symbols at the same address
+800ceecc	FUN_800ceecc	code_800cc000.c:1786	Purpose unresolved	FUN_800da49c,FUN_800da77c,FUN_800da828,FUN_800da9a8,FUN_800dbf6c	DAT_800dd9d0	
+800ceed4	FUN_800ceed4	code_800cc000.c:1810	Purpose unresolved	FUN_800da49c,FUN_800da77c,FUN_800da828,FUN_800da9a8,FUN_800dbf6c		
+800cef44	FUN_800cef44	code_800cc000.c:1831	Purpose unresolved	func_0x8002db4c	DAT_800dd9d0,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800cef4c	FUN_800cef4c	code_800cc000.c:1862	Purpose unresolved	func_0x8002db4c	DAT_800dd9d0,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800cf004	FUN_800cf004	code_800cc000.c:1894	Purpose unresolved	FUN_800da49c,FUN_800da77c,FUN_800da828,FUN_800da9a8,FUN_800dbf6c	DAT_800dd9d0	
+800cf00c	FUN_800cf00c	code_800cc000.c:1916	Purpose unresolved	FUN_800da49c,FUN_800da77c,FUN_800da828,FUN_800da9a8,FUN_800dbf6c		
+800cf06c	FUN_800cf06c	code_800cc000.c:1935	Purpose unresolved	FUN_800d9400,FUN_800da340,FUN_800da6fc,FUN_800da9a8,func_0x8002bd28,func_0x8002bd5c,func_0x8002db4c	DAT_800dd4c0,DAT_800dd9d0,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800cf750	FUN_800cf750	code_800cc000.c:2163	Purpose unresolved	FUN_800da49c,FUN_800da77c,FUN_800da828,FUN_800da9a8,FUN_800dbf6c	DAT_800dd9d0	
+800cf758	FUN_800cf758	code_800cc000.c:2179	Purpose unresolved	FUN_800da49c,FUN_800da77c,FUN_800da828,FUN_800da9a8,FUN_800dbf6c		
+800cf7b4	FUN_800cf7b4	code_800cc000.c:2197	Purpose unresolved	FUN_800da9a8,func_0x8002db4c,func_0x800a8ef0	DAT_800dd9d0,_DAT_800bce48,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800cf7bc	FUN_800cf7bc	code_800cc000.c:2282	Purpose unresolved	FUN_800da9a8,func_0x8002db4c,func_0x800a8ef0	DAT_800dd9d0,_DAT_800bce48,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800cfa34	FUN_800cfa34	code_800cc000.c:2368	Purpose unresolved	FUN_800da49c,FUN_800da828,FUN_800da9a8,FUN_800dbf6c	DAT_800dd9d0	
+800cfa94	FUN_800cfa94	code_800cc000.c:2383	Purpose unresolved	FUN_800dbb30,func_0x8002db4c	DAT_800dd9d0,_DAT_800bce48,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800cfa9c	FUN_800cfa9c	code_800cc000.c:2417	Purpose unresolved	FUN_800dbb30,func_0x8002db4c	DAT_800dd9d0,_DAT_800bce48	Globals starting with '_' overlap smaller symbols at the same address
+800cfb2c	FUN_800cfb2c	code_800cc000.c:2452	Purpose unresolved	FUN_800da49c,FUN_800da77c,FUN_800da828,FUN_800da838,FUN_800da9a8,FUN_800dbf6c	DAT_800dd9d0	
+800cfbd0	FUN_800cfbd0	code_800cc000.c:2472	Purpose unresolved	func_0x8002db4c	DAT_800dd9d0,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800cfbd8	FUN_800cfbd8	code_800cc000.c:2503	Purpose unresolved	func_0x8002db4c	DAT_800dd9d0	
+800cfc38	FUN_800cfc38	code_800cc000.c:2533	Purpose unresolved	FUN_800da49c,FUN_800da9a8	DAT_800dd9d0	
+800cfc94	FUN_800cfc94	code_800cc000.c:2548	Purpose unresolved	FUN_800d4140,FUN_800d4158,FUN_800da1b8,func_0x8002db4c	DAT_800dd9d0,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800cfd28	FUN_800cfd28	code_800cc000.c:2583	body: *(short *)(DAT_800dd9d0 + 0x4e) = *(short *)(DAT_800dd9d0 + 0x4e) + 1; FUN_800da9a8(1,0x1a); return;	FUN_800da9a8	DAT_800dd9d0	
+800cfd60	FUN_800cfd60	code_800cc000.c:2595	Purpose unresolved	FUN_800d3d90,FUN_800da9a8	DAT_800dd9d0	
+800cfdcc	FUN_800cfdcc	code_800cc000.c:2617	Purpose unresolved	FUN_800d3d90,FUN_800da49c,FUN_800da828,FUN_800da838,FUN_800da9a8	DAT_800dd9d0	
+800cfea4	FUN_800cfea4	code_800cc000.c:2647	Purpose unresolved	FUN_800d3d90,FUN_800d4140,FUN_800d4158,FUN_800da1b8,func_0x8002db4c	DAT_800dd9d0,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800cff90	FUN_800cff90	code_800cc000.c:2692	Purpose unresolved	FUN_800d3d90,FUN_800da49c,FUN_800da77c,FUN_800da828,FUN_800da838,FUN_800da9a8,FUN_800dbf6c	DAT_800dd9d0	
+800d0074	FUN_800d0074	code_800d0000.c:3	Purpose unresolved	FUN_800d3d90,FUN_800da49c,FUN_800da77c,FUN_800da828,FUN_800da838,FUN_800da9a8,func_0x8002db4c	DAT_800dd9d0,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800d02dc	FUN_800d02dc	code_800d0000.c:74	Purpose unresolved	FUN_800d3d90,FUN_800da49c,FUN_800da77c,FUN_800da828,FUN_800da9a8	DAT_800dd9d0	
+800d0384	FUN_800d0384	code_800d0000.c:99	Purpose unresolved	FUN_800d3d90,FUN_800d4140,FUN_800d4158,FUN_800da1b8,func_0x8002db4c	DAT_800dd9d0,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800d0460	FUN_800d0460	code_800d0000.c:142	Purpose unresolved	FUN_800d3d90,FUN_800da49c,FUN_800da77c,FUN_800da828,FUN_800da838,FUN_800da9a8	DAT_800dd9d0	
+800d0548	FUN_800d0548	code_800d0000.c:170	Purpose unresolved	FUN_800d3d90,FUN_800da49c,FUN_800da9a8,func_0x8002db4c	DAT_800dd9d0,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800d061c	FUN_800d061c	code_800d0000.c:206	Purpose unresolved	FUN_800d5e74	DAT_800dd9d0	
+800d0668	FUN_800d0668	code_800d0000.c:225	Purpose unresolved	FUN_800d3d90,FUN_800da9a8	DAT_800dd9d0	
+800d06d4	FUN_800d06d4	code_800d0000.c:245	Purpose unresolved	FUN_800d64c4,FUN_800da49c,FUN_800da828,FUN_800da9a8	DAT_800dd9d0	
+800d076c	FUN_800d076c	code_800d0000.c:269	Purpose unresolved	FUN_800d3d90,FUN_800d4140,FUN_800d4158,FUN_800da1b8,func_0x8002db4c	DAT_800dd9d0,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800d0848	FUN_800d0848	code_800d0000.c:312	Purpose unresolved	FUN_800d5ec4,FUN_800da49c,FUN_800da828,FUN_800da9a8	DAT_800dd9d0	
+800d08dc	FUN_800d08dc	code_800d0000.c:334	Purpose unresolved	FUN_800d6d78,FUN_800da49c,FUN_800da828,FUN_800da9a8	DAT_800dd9d0	
+800d0978	FUN_800d0978	code_800d0000.c:356	Purpose unresolved	FUN_800d6f04,FUN_800da49c,FUN_800da828,FUN_800da9a8	DAT_800dd9d0	
+800d0a10	FUN_800d0a10	code_800d0000.c:381	Purpose unresolved	FUN_800d3d90,FUN_800d4140,FUN_800d4158,FUN_800da1b8,func_0x8002db4c	DAT_800dd9d0,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800d0aec	FUN_800d0aec	code_800d0000.c:424	body: *(short *)(DAT_800dd9d0 + 0x4e) = *(short *)(DAT_800dd9d0 + 0x4e) + 1; return;		DAT_800dd9d0	
+800d0b0c	FUN_800d0b0c	code_800d0000.c:435	Purpose unresolved	FUN_800d6604,FUN_800da49c,FUN_800da828,FUN_800da9a8	DAT_800dd9d0	
+800d0bfc	FUN_800d0bfc	code_800d0000.c:465	Purpose unresolved	FUN_800d6814,FUN_800da49c,FUN_800da77c,FUN_800da828,FUN_800da9a8	DAT_800dd9d0	
+800d0cec	FUN_800d0cec	code_800d0000.c:499	Purpose unresolved	FUN_800d3d90,FUN_800d4140,FUN_800d4158,FUN_800da1b8,func_0x8002db4c	DAT_800dd9d0,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800d0dc8	FUN_800d0dc8	code_800d0000.c:542	Purpose unresolved	FUN_800da49c,FUN_800da77c,FUN_800da828,FUN_800da9a8,FUN_800dbf6c,FUN_800dc028	DAT_800dd9d0	
+800d0e54	FUN_800d0e54	code_800d0000.c:567	Purpose unresolved	FUN_800d3d90,FUN_800d5a38,FUN_800da9a8,FUN_800dc028,func_0x8002db4c	DAT_800dd9d0,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800d1080	FUN_800d1080	code_800d0000.c:637	Purpose unresolved	FUN_800da49c,FUN_800da77c,FUN_800da828,FUN_800da838,FUN_800da9a8,FUN_800dc028	DAT_800dd9d0	
+800d1108	FUN_800d1108	code_800d0000.c:655	Purpose unresolved	FUN_800d3d90,FUN_800da838,FUN_800da9a8,FUN_800dc028,func_0x8002db4c	DAT_800dd9d0,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800d12a4	FUN_800d12a4	code_800d0000.c:702	Purpose unresolved	FUN_800d4140,FUN_800d4158,FUN_800da9a8	DAT_800dd9d0,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800d1300	FUN_800d1300	code_800d0000.c:722	Purpose unresolved	FUN_800d4158,FUN_800d41c8,FUN_800d6f04,FUN_800da49c,FUN_800da828,FUN_800da9a8,FUN_800dc028	DAT_800dd9d0	
+800d13b8	FUN_800d13b8	code_800d0000.c:747	Purpose unresolved	FUN_800d713c,FUN_800da1b8,FUN_800da49c,FUN_800da828,FUN_800da9a8,FUN_800dc028	DAT_800dd9d0,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800d1488	FUN_800d1488	code_800d0000.c:782	Purpose unresolved	FUN_800d3d90,FUN_800da1b8,FUN_800da9a8	DAT_800dd9d0,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800d1554	FUN_800d1554	code_800d0000.c:821	Purpose unresolved	FUN_800da9a8	DAT_800dd9d0,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800d15c4	FUN_800d15c4	code_800d0000.c:844	Purpose unresolved	FUN_800dbf6c	DAT_800dd9d0,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800d1618	FUN_800d1618	code_800d0000.c:865	Purpose unresolved	FUN_800da49c,FUN_800da9a8,func_0x8002b428,func_0x8002b504	DAT_800dd9d0	
+800d16d4	FUN_800d16d4	code_800d0000.c:893	Purpose unresolved	FUN_800da828,FUN_800da9a8,FUN_800dc028,func_0x8002b528	DAT_800dd9d0	
+800d1738	FUN_800d1738	code_800d0000.c:912	Purpose unresolved	FUN_800da49c,FUN_800da9a8,func_0x8002b528	DAT_800dd9d0	
+800d1798	FUN_800d1798	code_800d0000.c:931	Purpose unresolved	FUN_800d51fc,FUN_800d5290,FUN_800d5548,func_0x80027410	DAT_800dd9d0,DAT_800dda30	
+800d181c	FUN_800d181c	code_800d0000.c:957	switch dispatch	FUN_800d9a08,FUN_800da9a8,FUN_800dbfe4,FUN_800dc098,func_0x8002b504,func_0x8002c580,func_0x8002c8d8	DAT_800dd9d0,PTR_PTR_FUN_800dd598,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800d1a5c	FUN_800d1a5c	code_800d0000.c:1038	Purpose unresolved	FUN_800da838,FUN_800da9a8	DAT_800dd9d0	
+800d1adc	FUN_800d1adc	code_800d0000.c:1054	Purpose unresolved	FUN_800d3d90	DAT_800dd9d0	
+800d1b2c	FUN_800d1b2c	code_800d0000.c:1075	Purpose unresolved	FUN_800d3d90,FUN_800da49c,FUN_800da77c,FUN_800da828,FUN_800da838,FUN_800da9a8	DAT_800dd9d0	
+800d1c18	FUN_800d1c18	code_800d0000.c:1108	Purpose unresolved	FUN_800d3d90,FUN_800da828,FUN_800da9a8,func_0x8002db4c	DAT_800dd9d0,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800d1cf0	FUN_800d1cf0	code_800d0000.c:1143	Purpose unresolved	FUN_800d3d90,FUN_800da49c,FUN_800da77c,FUN_800da828,FUN_800da838,FUN_800da9a8	DAT_800dd9d0	
+800d1dcc	FUN_800d1dcc	code_800d0000.c:1174	Purpose unresolved	FUN_800d3d90,FUN_800da828,FUN_800da838,FUN_800da9a8,func_0x8002db4c	DAT_800dd9d0,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800d202c	FUN_800d202c	code_800d0000.c:1245	Purpose unresolved	FUN_800d3d90,FUN_800da49c,FUN_800da9a8	DAT_800dd9d0	
+800d20bc	FUN_800d20bc	code_800d0000.c:1268	Purpose unresolved	FUN_800d3d90,func_0x8002db4c	DAT_800dd9d0,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800d2154	FUN_800d2154	code_800d0000.c:1299	Purpose unresolved	FUN_800d3d90,FUN_800da49c,FUN_800da9a8	DAT_800dd9d0	
+800d21d0	FUN_800d21d0	code_800d0000.c:1321	Purpose unresolved	FUN_800d3d90,func_0x8002db4c	DAT_800dd9d0,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800d2268	FUN_800d2268	code_800d0000.c:1352	Purpose unresolved	FUN_800d3d90,FUN_800da49c,FUN_800da9a8	DAT_800dd9d0	
+800d22e4	FUN_800d22e4	code_800d0000.c:1374	Purpose unresolved	FUN_800d3d90,func_0x8002db4c	DAT_800dd9d0,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800d237c	FUN_800d237c	code_800d0000.c:1405	Purpose unresolved	FUN_800d51fc,FUN_800d5290,FUN_800d5548,FUN_800da9a8	DAT_800dd9d0	
+800d23cc	FUN_800d23cc	code_800d0000.c:1420	Purpose unresolved	FUN_800d6604,FUN_800da49c,FUN_800da9a8	DAT_800dd9d0	
+800d248c	FUN_800d248c	code_800d0000.c:1446	Purpose unresolved	FUN_800d6814,FUN_800da49c,FUN_800da9a8	DAT_800dd9d0	
+800d255c	FUN_800d255c	code_800d0000.c:1477	Purpose unresolved	FUN_800d3d90,func_0x8002db4c	DAT_800dd9d0,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800d2600	FUN_800d2600	code_800d0000.c:1509	Purpose unresolved	FUN_800da49c,FUN_800da828,FUN_800da838,FUN_800da9a8,FUN_800dc028	DAT_800dd9d0	
+800d2608	FUN_800d2608	code_800d0000.c:1539	Purpose unresolved	FUN_800da49c,FUN_800da828,FUN_800da838,FUN_800da9a8,FUN_800dc028		
+800d26f0	FUN_800d26f0	code_800d0000.c:1566	Purpose unresolved	FUN_800d3d90,FUN_800d5c80,FUN_800da838,FUN_800da9a8,FUN_800dc028,func_0x8002db4c	DAT_800dd9d0,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800d2954	FUN_800d2954	code_800d0000.c:1637	Purpose unresolved	FUN_800da49c,FUN_800da9a8	DAT_800dd9d0	
+800d2994	FUN_800d2994	code_800d0000.c:1650	Purpose unresolved	FUN_800d47b8,FUN_800d4808	DAT_800dd9d0,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800d29fc	FUN_800d29fc	code_800d0000.c:1669	Purpose unresolved	FUN_800d6ab4,FUN_800da49c,FUN_800da9a8,FUN_800dc028	DAT_800dd9d0	
+800d2ae8	FUN_800d2ae8	code_800d0000.c:1703	Purpose unresolved	FUN_800d3d90,FUN_800dc028,func_0x8002db4c	DAT_800dd9d0,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800d2ba0	FUN_800d2ba0	code_800d0000.c:1735	Purpose unresolved		_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800d2c84	FUN_800d2c84	code_800d0000.c:1765	Purpose unresolved	FUN_800d5970,FUN_800d59c0,FUN_800d5a70,FUN_800d5ac8,FUN_800d5bf4,FUN_800d5c2c,FUN_800d5cc0,FUN_800d7c40,FUN_800d7c60,FUN_800d7c88,FUN_800d7cd4,FUN_800d7ce4,FUN_800d7d08,FUN_800d8aa0,FUN_800da8bc	DAT_800cc058,DAT_800cc060,s_control_800cc068,s_level_800cc050,s_new_file_800cc038,s_no_data_800cc070,s_simulation_800cc044	
+800d2e74	FUN_800d2e74	code_800d0000.c:1829	loop	FUN_800d2ba0,FUN_800da77c,FUN_800da828,FUN_800da838,FUN_800da9a8	DAT_800dd9d0,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800d2fb8	FUN_800d2fb8	code_800d0000.c:1877	loop	FUN_800d2c84,FUN_800d3d90,FUN_800d4df4,FUN_800d5ca0,FUN_800da828,FUN_800da838,FUN_800da898,FUN_800da9a8,FUN_800dbf6c,func_0x8002db4c	DAT_800dd9d0,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800d34fc	FUN_800d34fc	code_800d0000.c:2043	Purpose unresolved	FUN_800da49c,FUN_800da828,FUN_800da838,FUN_800da9a8,FUN_800dbf6c	DAT_800dd9d0	
+800d3504	FUN_800d3504	code_800d0000.c:2061	Purpose unresolved	FUN_800da49c,FUN_800da828,FUN_800da838,FUN_800da9a8,FUN_800dbf6c		
+800d3584	FUN_800d3584	code_800d0000.c:2081	loop	FUN_800d3d90,FUN_800d7c40,FUN_800d7c60,FUN_800d7c88,FUN_800d7d08,FUN_800d8aa0,FUN_800da9a8,FUN_800dbf6c,func_0x8002db4c	DAT_800cc078,DAT_800cc088,DAT_800dd5f0,DAT_800dd9d0,_DAT_800bce60,s_normal_800cc080	Globals starting with '_' overlap smaller symbols at the same address
+800d358c	FUN_800d358c	code_800d0000.c:2168	loop	FUN_800d3d90,FUN_800d7c40,FUN_800d7c60,FUN_800d7c88,FUN_800d7d08,FUN_800d8aa0,FUN_800da9a8,FUN_800dbf6c,func_0x8002db4c	DAT_800cc078,DAT_800cc088,DAT_800dd5f0,DAT_800dd9d0,_DAT_800bce60,s_normal_800cc080	Globals starting with '_' overlap smaller symbols at the same address
+800d37fc	FUN_800d37fc	code_800d0000.c:2256	Purpose unresolved	FUN_800dbf6c	DAT_800dd9d0	
+800d3840	FUN_800d3840	code_800d0000.c:2274	Purpose unresolved	FUN_800da49c,FUN_800da9a8,func_0x8002b428,func_0x8002b504	DAT_800dd8d4,DAT_800dd9d0,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800d3a24	FUN_800d3a24	code_800d0000.c:2330	Purpose unresolved	FUN_800da828,FUN_800da9a8,func_0x8002b528	DAT_800dd9d0	
+800d3a8c	FUN_800d3a8c	code_800d0000.c:2349	Purpose unresolved	FUN_800da49c,FUN_800da9a8,func_0x8002b528	DAT_800dd9d0	
+800d3ae8	FUN_800d3ae8	code_800d0000.c:2371	Purpose unresolved	FUN_800da49c,FUN_800dbf6c	DAT_800dd9d0	
+800d3b3c	FUN_800d3b3c	code_800d0000.c:2391	Purpose unresolved	FUN_800d9a08,FUN_800da9a8,FUN_800dbfe4,FUN_800dc098,func_0x8002c580,func_0x8002c8d8	DAT_800dd9d0,PTR_PTR_FUN_800dd66c,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800d3ce8	FUN_800d3ce8	code_800d0000.c:2448	visible returns 1		DAT_800dda48	
+800d3d60	FUN_800d3d60	code_800d0000.c:2479	Purpose unresolved		DAT_800dda48	
+800d3d90	FUN_800d3d90	code_800d0000.c:2498	visible returns 0, 6, 0xffffffff, 2, 1, 3		DAT_800dda48	
+800d3ea8	FUN_800d3ea8	code_800d0000.c:2557	visible returns 0xffffffff	func_0x800af358	DAT_800dda48	
+800d3f88	FUN_800d3f88	code_800d0000.c:2598	Purpose unresolved	func_0x800af358	DAT_800dda48	
+800d3ff4	FUN_800d3ff4	code_800d0000.c:2612	Purpose unresolved	func_0x800af358	DAT_800dda48	
+800d4060	FUN_800d4060	code_800d4000.c:3	visible returns 0xffffffff	func_0x800af358	DAT_800dda48	
+800d4140	FUN_800d4140	code_800d4000.c:44	body: return *(undefined4 *)(_DAT_800bce60 + 0x20);		_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800d4158	FUN_800d4158	code_800d4000.c:56	body: func_0x800adea8(_DAT_800bce60 + 0x948,*(int *)(DAT_800dda48 + 0x2f8) + 8); return;	func_0x800adea8	DAT_800dda48,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800d4168	FUN_800d4168	code_800d4000.c:69	body: int in_v0; func_0x800adea8(param_1 + 0x948,*(int *)(in_v0 + 0x2f8) + 8); return;	func_0x800adea8		
+800d4190	FUN_800d4190	code_800d4000.c:82	body: func_0x800adea8(*(int *)(DAT_800dda48 + 0x2f8) + 8,_DAT_800bce60 + 0x948); return;	func_0x800adea8	DAT_800dda48,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800d41a0	FUN_800d41a0	code_800d4000.c:95	body: int in_v0; func_0x800adea8(*(int *)(in_v0 + 0x2f8) + 8,param_2 + 0x948); return;	func_0x800adea8		
+800d41c8	FUN_800d41c8	code_800d4000.c:108	loop		DAT_800dda48,_DAT_800bce48,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800d4658	FUN_800d4658	code_800d4000.c:367	loop	func_0x800adfb8	DAT_800dda48,_DAT_800bce60,s_pMcrd_	Globals starting with '_' overlap smaller symbols at the same address
+800d47b8	FUN_800d47b8	code_800d4000.c:432	loop		DAT_800dda48	
+800d4808	FUN_800d4808	code_800d4000.c:463	loop	func_0x8002bd28,func_0x8002bd5c,func_0x800adea8	DAT_800dda48,_DAT_800bce48,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800d4d54	FUN_800d4d54	code_800d4000.c:720	body: *(undefined *)(*(int *)(DAT_800dda48 + 0x2e8) + 8) = 0; return;		DAT_800dda48	
+800d4d6c	FUN_800d4d6c	code_800d4000.c:731	Purpose unresolved	func_0x800adea8	DAT_800dda48,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800d4df4	FUN_800d4df4	code_800d4000.c:759	loop		DAT_800dda48,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800d4f0c	FUN_800d4f0c	code_800d4000.c:820	loop	func_0x80027410	DAT_800dda48	
+800d4ff0	FUN_800d4ff0	code_800d4000.c:862	loop	FUN_800cce38,func_0x80027410	DAT_800cc488,DAT_800cc48a,DAT_800cc48c,DAT_800cc4b4,DAT_800cc4b8,DAT_800dda44	
+800d51fc	FUN_800d51fc	code_800d4000.c:977	loop		DAT_800dda48	
+800d5270	FUN_800d5270	code_800d4000.c:1001	body: FUN_800d51fc(); return;	FUN_800d51fc		
+800d5290	FUN_800d5290	code_800d4000.c:1015	loop		DAT_800cc4bc,DAT_800cc4c0,DAT_800dda48,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800d5528	FUN_800d5528	code_800d4000.c:1207	body: FUN_800d5290(); return;	FUN_800d5290		
+800d5548	FUN_800d5548	code_800d4000.c:1221	body: return;			
+800d5550	FUN_800d5550	code_800d4000.c:1231	loop	FUN_800d3ce8,FUN_800d51fc,FUN_800d5290,FUN_800d5548	DAT_800dda48,s_bu00_BISLPSP02020AC3ES_800cc4d4,s_bu10_BISLPSP02020AC3ES_800cc4ec,s_empty_account_800cc4c4	
+800d56e0	FUN_800d56e0	code_800d4000.c:1336	Purpose unresolved	func_0x800af328,func_0x800af368,func_0x800af3b8,func_0x800af3c8	DAT_800dda48	
+800d5870	FUN_800d5870	code_800d4000.c:1373	body: *(undefined4 *)(DAT_800dda48 + 0x28) = 0; return;		DAT_800dda48	
+800d5880	FUN_800d5880	code_800d4000.c:1384	Purpose unresolved	FUN_800d4f0c,FUN_800d5550,FUN_800d56e0		
+800d58b0	FUN_800d58b0	code_800d4000.c:1397	Purpose unresolved	func_0x800af338,func_0x800af3b8,func_0x800af3c8	DAT_800dda48	
+800d5968	FUN_800d5968	code_800d4000.c:1416	body: return;			
+800d5970	FUN_800d5970	code_800d4000.c:1426	Purpose unresolved		DAT_800cc504,DAT_800dda48	
+800d59c0	FUN_800d59c0	code_800d4000.c:1442	Purpose unresolved		DAT_800dda48	
+800d5a20	FUN_800d5a20	code_800d4000.c:1456	body: return (int)*(short *)(DAT_800dda48 + 0x4e);		DAT_800dda48	
+800d5a38	FUN_800d5a38	code_800d4000.c:1466	visible returns 0xffffffff		DAT_800dda48	
+800d5a70	FUN_800d5a70	code_800d4000.c:1479	body: return (&PTR_DAT_800dd7f0) [*(byte *)(*(int *)(DAT_800dda48 + (param_1 & 0xff) * 4 + 0x2fc) + 0x112)];		DAT_800dda48,PTR_DAT_800dd7f0	
+800d5aa8	FUN_800d5aa8	code_800d4000.c:1490	body: return *(undefined *)(*(int *)(DAT_800dda48 + 0x314) + 0x112);		DAT_800dda48	
+800d5ac8	FUN_800d5ac8	code_800d4000.c:1500	loop	func_0x800ae8f8	DAT_800dda38,DAT_800dda39,DAT_800dda48,s__3d__2d__2d_800cc52c	
+800d5bf4	FUN_800d5bf4	code_800d4000.c:1533	body: return (&PTR_s_test_map_800dd6a4) [*(byte *)(*(int *)(DAT_800dda48 + (param_1 & 0xff) * 4 + 0x2fc) + 0x113)];		DAT_800dda48,PTR_s_test_map_800dd6a4	
+800d5c2c	FUN_800d5c2c	code_800d4000.c:1544	body: return (&PTR_DAT_800dd798) [(byte)(&DAT_800dd7b0) [*(byte *)(*(int *)(DAT_800dda48 + (param_1 & 0xff) * 4 + 0x2fc) + 0x113)]];		DAT_800dd7b0,DAT_800dda48,PTR_DAT_800dd798	
+800d5c74	FUN_800d5c74	code_800d4000.c:1556	body: return &DAT_800cc504;		DAT_800cc504	
+800d5c80	FUN_800d5c80	code_800d4000.c:1566	body: return *(undefined *)(*(int *)(DAT_800dda48 + 0x2e8) + 8);		DAT_800dda48	
+800d5ca0	FUN_800d5ca0	code_800d4000.c:1576	body: return (int)*(short *)(*(int *)(DAT_800dda48 + 0x2f8) + 0x16);		DAT_800dda48	
+800d5cc0	FUN_800d5cc0	code_800d4000.c:1586	body: return (&PTR_DAT_800dd800)[*(byte *)(*(int *)(DAT_800dda48 + param_1 * 4 + 0x2ec) + 0x464)];		DAT_800dda48,PTR_DAT_800dd800	
+800d5cf4	FUN_800d5cf4	code_800d4000.c:1596	body: return *(int *)(DAT_800dda48 + 0x2f8) + 0x45c;		DAT_800dda48	
+800d5d0c	FUN_800d5d0c	code_800d4000.c:1606	body: return *(int *)(DAT_800dda48 + 0x2f8) + 0x45d;		DAT_800dda48	
+800d5d24	FUN_800d5d24	code_800d4000.c:1616	body: return *(int *)(DAT_800dda48 + 0x2f8) + 0x45e;		DAT_800dda48	
+800d5d3c	FUN_800d5d3c	code_800d4000.c:1626	body: return *(int *)(DAT_800dda48 + 0x2f8) + 0x460;		DAT_800dda48	
+800d5d54	FUN_800d5d54	code_800d4000.c:1636	body: *(undefined *)(*(int *)(DAT_800dda48 + 0x314) + 0x112) = param_1; return;		DAT_800dda48	
+800d5d6c	FUN_800d5d6c	code_800d4000.c:1647	body: *(undefined *)(*(int *)(DAT_800dda48 + 0x2f8) + 0x45c) = param_1; return;		DAT_800dda48	
+800d5d84	FUN_800d5d84	code_800d4000.c:1658	body: *(undefined *)(*(int *)(DAT_800dda48 + 0x2f8) + 0x45d) = param_1; return;		DAT_800dda48	
+800d5d9c	FUN_800d5d9c	code_800d4000.c:1669	body: *(undefined *)(*(int *)(DAT_800dda48 + 0x2f8) + 0x45e) = param_1; return;		DAT_800dda48	
+800d5db4	FUN_800d5db4	code_800d4000.c:1680	loop / visible returns 0xffffffff	func_0x800ade38	DAT_800dda48,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800d5e74	FUN_800d5e74	code_800d4000.c:1706	Purpose unresolved	FUN_800d3ce8,FUN_800d3d60,func_0x800ad808		
+800d5ec4	FUN_800d5ec4	code_800d4000.c:1729	Purpose unresolved	FUN_800d3ce8,FUN_800d3d60,func_0x800af3d8,func_0x800af418	DAT_800dda48	
+800d5f6c	FUN_800d5f6c	code_800d4000.c:1760	switch dispatch / loop	FUN_800d3ea8,FUN_800d3f88,FUN_800d3ff4,FUN_800d4060,func_0x800ad3b8,func_0x800ad3c8,func_0x800ad3d8,func_0x800af3d8,func_0x800af418	DAT_800dda48	
+800d5f74	FUN_800d5f74	code_800d4000.c:1933	switch dispatch / loop	FUN_800d3ea8,FUN_800d3f88,FUN_800d3ff4,FUN_800d4060,func_0x800ad3b8,func_0x800ad3c8,func_0x800ad3d8,func_0x800af3d8,func_0x800af418	DAT_800dda48	
+800d64c4	FUN_800d64c4	code_800d4000.c:2107	loop	FUN_800d3ce8,FUN_800d3d60,func_0x800adea8,func_0x800ae8f8,func_0x800af428,func_0x800af5f8	DAT_800dda48,s_bu_1d0_____800cc55c	
+800d6604	FUN_800d6604	code_800d4000.c:2154	loop / visible returns 0, 0xffffffff, 2, 1	FUN_800d3ce8,FUN_800d3d60,FUN_800d3ea8,func_0x800af3d8,func_0x800af3e8,func_0x800af3f8,func_0x800af418	DAT_800dda48	
+800d6814	FUN_800d6814	code_800d4000.c:2227	loop / visible returns 0, 1	FUN_800d3ce8,FUN_800d3d60,FUN_800d3ea8,func_0x800af3d8,func_0x800af3e8,func_0x800af3f8,func_0x800af418	DAT_800dda48	
+800d6ab4	FUN_800d6ab4	code_800d4000.c:2321	loop / visible returns 0	FUN_800d3ce8,FUN_800d3d60,FUN_800d3ea8,func_0x800af3d8,func_0x800af3e8,func_0x800af3f8,func_0x800af418	DAT_800dda48	
+800d6d78	FUN_800d6d78	code_800d4000.c:2418	visible returns 0, 0xffffffff, 1	FUN_800d3ce8,FUN_800d3d60,FUN_800d3ea8,func_0x800af3d8,func_0x800af408,func_0x800af418	DAT_800dda44,DAT_800dda48	
+800d6f04	FUN_800d6f04	code_800d4000.c:2473	loop / visible returns 0, 1, 0xffffffff	FUN_800d3ce8,FUN_800d3d60,FUN_800d3ea8,func_0x800af3d8,func_0x800af3e8,func_0x800af408,func_0x800af418	DAT_800dda48	
+800d713c	FUN_800d713c	code_800d4000.c:2551	loop / visible returns 0, 0xffffffff, 1	FUN_800d3ce8,FUN_800d3d60,FUN_800d3ea8,func_0x800af3d8,func_0x800af3e8,func_0x800af408,func_0x800af418	DAT_800dda48	
+800d73b8	FUN_800d73b8	code_800d4000.c:2632	loop / visible returns 0, 1, 0xffffffff	FUN_800d3ce8,FUN_800d3d60,FUN_800d3ea8,func_0x800af3d8,func_0x800af3e8,func_0x800af408,func_0x800af418	DAT_800dda48	
+800d75b4	FUN_800d75b4	code_800d4000.c:2700	body: func_0x800adea8(*(int *)(DAT_800dda48 + 0x2f8) + 8,param_1); return;	func_0x800adea8	DAT_800dda48	
+800d75e4	FUN_800d75e4	code_800d4000.c:2711	Purpose unresolved		DAT_800dd9d0	
+800d7600	FUN_800d7600	code_800d4000.c:2727	Purpose unresolved	FUN_800d3d60,FUN_800d58b0	DAT_800dd9d0	
+800d7644	FUN_800d7644	code_800d4000.c:2746	loop	func_0x80027410,func_0x800aa8e0	DAT_800dda50	
+800d783c	FUN_800d783c	code_800d4000.c:2805	body: func_0x800af438(CONCAT11(*param_1,param_1[1])); return;	CONCAT11,func_0x800af438		
+800d7868	FUN_800d7868	code_800d4000.c:2816	loop	CONCAT22,FUN_800d783c,func_0x800aa8e0	DAT_800cc568,DAT_800cc56c	
+800d7a58	FUN_800d7a58	code_800d4000.c:2928	loop		DAT_800dda50	
+800d7c18	FUN_800d7c18	code_800d4000.c:2980	body: *(undefined4 *)(DAT_800dda50 + 8) = *(undefined4 *)(DAT_800dda50 + *(int *)(_DAT_800bce60 + 4) * 4); return;		DAT_800dda50,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800d7c40	FUN_800d7c40	code_800d4000.c:2994	Purpose unresolved		DAT_800dda58	
+800d7c60	FUN_800d7c60	code_800d4000.c:3011	Purpose unresolved		DAT_800dda58	
+800d7c88	FUN_800d7c88	code_800d4000.c:3024	Purpose unresolved		DAT_800dda58	
+800d7cd4	FUN_800d7cd4	code_800d4000.c:3041	body: *(undefined2 *)(DAT_800dda58 + 0x48) = param_1; return;		DAT_800dda58	
+800d7ce4	FUN_800d7ce4	code_800d4000.c:3052	Purpose unresolved		DAT_800dda58	
+800d7d08	FUN_800d7d08	code_800d4000.c:3068	switch dispatch	FUN_800d7d8c,FUN_800d7ef4	DAT_800dda58	
+800d7d8c	FUN_800d7d8c	code_800d4000.c:3184	Purpose unresolved			
+800d7ddc	caseD_2	code_800d4000.c:3205	Purpose unresolved	FUN_800d7d8c	DAT_800dda58	
+800d7ef4	FUN_800d7ef4	code_800d4000.c:3228	Purpose unresolved			
+800d7f04	caseD_4	code_800d4000.c:3243	Purpose unresolved	FUN_800d7ef4	DAT_800dda58	
+800d8094	FUN_800d8094	code_800d8000.c:3	body: *param_1 = *(undefined2 *)(DAT_800dda58 + 0x20); *param_2 = *(undefined2 *)(DAT_800dda58 + 0x22); return;		DAT_800dda58	
+800d80c0	FUN_800d80c0	code_800d8000.c:15	loop	FUN_800d7c40,FUN_800d7c60,FUN_800d7d08,func_0x80027410	DAT_800dda58	
+800d81f0	FUN_800d81f0	code_800d8000.c:62	Purpose unresolved	func_0x800a8680	DAT_800dda58,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800d82a4	FUN_800d82a4	code_800d8000.c:90	visible returns 0 / invokes trap	trap	DAT_800dda58	
+800d8980	FUN_800d8980	code_800d8000.c:260	loop	FUN_800d82a4	DAT_800dda58	
+800d8aa0	FUN_800d8aa0	code_800d8000.c:311	Purpose unresolved	FUN_800d8980,func_0x8002877c	DAT_800dda58	
+800d8ab0	FUN_800d8ab0	code_800d8000.c:333	Purpose unresolved	FUN_800d8980,func_0x8002877c	DAT_800dda58	
+800d8af0	see listing	code_800d8000.c:350	Purpose unresolved	func_0x80027410,func_0x800adea8,func_0x800adef8,func_0x800af3d8,func_0x800af3f8,func_0x800af418		
+800d8ba8	FUN_800d8ba8	code_800d8000.c:380	visible returns 1	func_0x8002722c,func_0x80027338,func_0x80027410,func_0x80027538,func_0x800a8194,func_0x800afd08		
+800d8c30	FUN_800d8c30	code_800d8000.c:405	loop	func_0x800271a0,func_0x80027338,func_0x80027410,func_0x80027538,func_0x800a8194,func_0x800afd08		
+800d8cec	FUN_800d8cec	code_800d8000.c:439	Purpose unresolved	func_0x800271a0,func_0x80027410,func_0x80027538,func_0x800a8194,func_0x800afd08		
+800d8d64	FUN_800d8d64	code_800d8000.c:459	Purpose unresolved	func_0x80027084,func_0x80027410,func_0x80027538,func_0x800a8194,func_0x800afd08		
+800d8e38	FUN_800d8e38	code_800d8000.c:479	loop	func_0x800271a0,func_0x80027410,func_0x80027538,func_0x800a8194,func_0x800a8440,func_0x800afd08		
+800d8f34	FUN_800d8f34	code_800d8000.c:522	body: return;			
+800d8f3c	FUN_800d8f3c	code_800d8000.c:532	Purpose unresolved	func_0x800ac7f8		
+800d9024	FUN_800d9024	code_800d8000.c:550	Purpose unresolved			
+800d90e8	FUN_800d90e8	code_800d8000.c:582	Purpose unresolved	FUN_800d9024		
+800d9140	FUN_800d9140	code_800d8000.c:598	Purpose unresolved			
+800d9230	FUN_800d9230	code_800d8000.c:633	Purpose unresolved	FUN_800d9140		
+800d9294	FUN_800d9294	code_800d8000.c:650	Purpose unresolved			
+800d939c	FUN_800d939c	code_800d8000.c:687	Purpose unresolved	FUN_800d9294		
+800d9400	FUN_800d9400	code_800d8000.c:704	Purpose unresolved			
+800d94c4	FUN_800d94c4	code_800d8000.c:736	Purpose unresolved			
+800d9624	FUN_800d9624	code_800d8000.c:781	Purpose unresolved			
+800d9748	FUN_800d9748	code_800d8000.c:821	Purpose unresolved			
+800d9a08	FUN_800d9a08	code_800d8000.c:895	Purpose unresolved	FUN_800d9748,FUN_800da6fc,func_0x800a60f8,func_0x800a61c8		
+800da0e0	FUN_800da0e0	code_800d8000.c:1126	Purpose unresolved	func_0x8002877c,func_0x800aa9cc,func_0x800af3d8,func_0x800af408,func_0x800af418	DAT_800cc58c,DAT_800cc590,DAT_80200000,_DAT_80200000,_DAT_80200004,_DAT_80200008,_DAT_8020000c,_DAT_80200010,s_sim__usr_src_t_dp_4d_tim_800cc594	Globals starting with '_' overlap smaller symbols at the same address
+800da1b8	FUN_800da1b8	code_800d8000.c:1165	loop		_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800da25c	FUN_800da25c	code_800d8000.c:1224	Purpose unresolved	func_0x80027410	DAT_800dda60	
+800da2a8	FUN_800da2a8	code_800d8000.c:1241	Purpose unresolved	func_0x800a0e88,func_0x800a1308	DAT_800dda60	
+800da340	FUN_800da340	code_800d8000.c:1267	loop	FUN_800da2a8		
+800da418	FUN_800da418	code_800d8000.c:1306	loop	FUN_800da484,func_0x80027338,func_0x80027410	DAT_800dda68	
+800da484	FUN_800da484	code_800d8000.c:1330	loop			
+800da49c	FUN_800da49c	code_800d8000.c:1348	loop	FUN_800da484	DAT_800dda68	
+800da4dc	FUN_800da4dc	code_800d8000.c:1371	body: return *(undefined4 *)PTR_DAT_800dd910;		PTR_DAT_800dd910	
+800da4f4	FUN_800da4f4	code_800d8000.c:1381	body: *(undefined4 *)(PTR_DAT_800dd910 + 8) = param_1; return;		PTR_DAT_800dd910	
+800da504	FUN_800da504	code_800d8000.c:1392	visible returns 1		PTR_DAT_800dd910	
+800da520	FUN_800da520	code_800d8000.c:1407	visible returns 0, 2, 1	func_0x8002b428,func_0x8002b504	DAT_800dd8d4,PTR_DAT_800dd910	
+800da694	FUN_800da694	code_800d8000.c:1473	body: int iVar1; iVar1 = func_0x8002b528(); return iVar1 == 3;	func_0x8002b528		
+800da6b8	FUN_800da6b8	code_800d8000.c:1486	Purpose unresolved	func_0x8002b528	PTR_DAT_800dd910	
+800da6fc	FUN_800da6fc	code_800d8000.c:1508	body: return *(undefined4 *)(DAT_800dd9dc + 0x10);		DAT_800dd9dc	
+800da714	see listing	code_800d8000.c:1518	Purpose unresolved		DAT_800dd9dc	
+800da77c	FUN_800da77c	code_800d8000.c:1540	body: FUN_800da714(param_1,1,0,0,0); return;	FUN_800da714		
+800da7a8	FUN_800da7a8	code_800d8000.c:1551	Purpose unresolved	FUN_800da714	DAT_800dd9dc	
+800da800	FUN_800da800	code_800d8000.c:1566	body: return (int)*(short *)(param_1 * 0xc + *(int *)(DAT_800dd9dc + 0x20) + 10);		DAT_800dd9dc	
+800da828	FUN_800da828	code_800d8000.c:1576	body: *(undefined4 *)(DAT_800dd9dc + 0x1c) = param_1; return;		DAT_800dd9dc	
+800da838	FUN_800da838	code_800d8000.c:1587	Purpose unresolved		DAT_800dd9dc	
+800da898	FUN_800da898	code_800d8000.c:1611	body: return (int)*(short *)(param_1 * 2 + *(int *)(DAT_800dd9dc + 0x48));		DAT_800dd9dc	
+800da8bc	FUN_800da8bc	code_800d8000.c:1621	body: return (int)*(short *)(param_1 * 2 + *(int *)(DAT_800dd9dc + 0x40));		DAT_800dd9dc	
+800da8e0	FUN_800da8e0	code_800d8000.c:1631	loop		DAT_800dd9dc	
+800da9a8	FUN_800da9a8	code_800d8000.c:1674	Purpose unresolved		DAT_800dd9dc	
+800da9d4	FUN_800da9d4	code_800d8000.c:1687	visible returns 1 / body: return 1;			
+800da9dc	FUN_800da9dc	code_800d8000.c:1697	visible returns 1, 0 / invokes trap	trap	DAT_800dd9d8,DAT_800dd9dc	
+800da9e4	FUN_800da9e4	code_800d8000.c:1795	visible returns 1, 0 / invokes trap	trap	DAT_800dd9d8	
+800dac98	FUN_800dac98	code_800d8000.c:1891	body: return *(short *)(*(short *)(*(int *)(DAT_800dd9dc + 0x2c) + 0xc) * 2 + *(int *)(DAT_800dd9dc + 0x48)) == 2;		DAT_800dd9dc	
+800dacd0	FUN_800dacd0	code_800d8000.c:1902	invokes trap	trap	DAT_800dd9d8,DAT_800dd9dc	
+800dacd8	FUN_800dacd8	code_800d8000.c:1960	invokes trap	trap	DAT_800dd9d8	
+800dae44	FUN_800dae44	code_800d8000.c:2018	Purpose unresolved		DAT_800dd9d8,DAT_800dd9dc,PTR_FUN_800dd924	
+800db024	FUN_800db024	code_800d8000.c:2066	Purpose unresolved		DAT_800dd9dc,PTR_FUN_800dd924	
+800db254	FUN_800db254	code_800d8000.c:2125	Purpose unresolved	func_0x800ac7f8	DAT_800dd9dc	
+800db374	FUN_800db374	code_800d8000.c:2150	Purpose unresolved		DAT_800dd9d8,DAT_800dd9dc,PTR_FUN_800dd924	
+800db834	FUN_800db834	code_800d8000.c:2292	Purpose unresolved	func_0x800a8f20	DAT_800dd9dc	
+800db83c	FUN_800db83c	code_800d8000.c:2319	Purpose unresolved	func_0x800a8f20		
+800db910	FUN_800db910	code_800d8000.c:2348	body: *(int *)(DAT_800dd9dc + 0x2c) = param_1; return param_1 + 0x10;		DAT_800dd9dc	
+800db928	FUN_800db928	code_800d8000.c:2359	Purpose unresolved		DAT_800dd9d8,DAT_800dd9dc,PTR_FUN_800dd924	
+800dbb30	FUN_800dbb30	code_800d8000.c:2411	Purpose unresolved	FUN_800d94c4	DAT_800dd9d0,DAT_800dd9dc	
+800dbd20	FUN_800dbd20	code_800d8000.c:2520	Purpose unresolved	FUN_800d5970,FUN_800d7c40,FUN_800d7c60,FUN_800d7c88,FUN_800d7cd4,FUN_800d7ce4,FUN_800d7d08,FUN_800d8094,FUN_800d8aa0,FUN_800d90e8,FUN_800da8bc	DAT_800dd9d0,DAT_800dd9dc	
+800dbf6c	FUN_800dbf6c	code_800d8000.c:2601	Purpose unresolved		DAT_800dd9dc	
+800dbfe4	FUN_800dbfe4	code_800d8000.c:2629	Purpose unresolved	FUN_800dbd20	DAT_800dd9dc	
+800dbfec	FUN_800dbfec	code_800d8000.c:2642	Purpose unresolved	FUN_800dbd20		
+800dc028	FUN_800dc028	code_800dc000.c:3	Purpose unresolved		DAT_800dd9dc	
+800dc098	FUN_800dc098	code_800dc000.c:29	Purpose unresolved	FUN_800d5970,FUN_800d5c80,FUN_800d7c40,FUN_800d7c60,FUN_800d7c88,FUN_800d7cd4,FUN_800d7ce4,FUN_800d7d08,FUN_800d8aa0,FUN_800da9a8	DAT_800dd9d0,DAT_800dd9dc,s_empty_800cc5b0	
+800dc424	FUN_800dc424	code_800dc000.c:137	body: return;			
+800dc42c	FUN_800dc42c	code_800dc000.c:147	body: return;			
+800dc434	FUN_800dc434	code_800dc000.c:157	Purpose unresolved	FUN_800d3d90,FUN_800d7c40,FUN_800d7c60,FUN_800d7c88,FUN_800d7cd4,FUN_800d7ce4,FUN_800d7d08,FUN_800d8aa0,FUN_800da8bc	_DAT_800bce60,s_Download_800cc5c4,s_New_Account_800cc5b8,s_re_Open_800cc5d0	Globals starting with '_' overlap smaller symbols at the same address
+800dc5e4	FUN_800dc5e4	code_800dc000.c:218	body: return;			
+800dc5ec	FUN_800dc5ec	code_800dc000.c:228	loop	FUN_800d7c40,FUN_800d7c60,FUN_800d7c88,FUN_800d7cd4,FUN_800d7ce4,FUN_800d7d08,FUN_800d8aa0,FUN_800da8bc	DAT_800dd9d0	
+800dc694	FUN_800dc694	code_800dc000.c:256	body: return;			
+800dc69c	FUN_800dc69c	code_800dc000.c:268	body: return;			
+800dc6a4	FUN_800dc6a4	code_800dc000.c:281	body: return;			
+800dc6ac	FUN_800dc6ac	code_800dc000.c:295	body: return;			
+800dc6b4	FUN_800dc6b4	code_800dc000.c:309	body: return;			
+800dc6bc	FUN_800dc6bc	code_800dc000.c:322	body: return;			
+800dc6c4	FUN_800dc6c4	code_800dc000.c:334	loop		DAT_800dd9dc,PTR_FUN_800dd934,PTR_FUN_800dd950	
+800dc7ac	FUN_800dc7ac	code_800dc000.c:361	loop	FUN_800dc6c4	DAT_800dd9dc	
+800dc7b4	FUN_800dc7b4	code_800dc000.c:386	loop	FUN_800dc6c4		
+800dc810	FUN_800dc810	code_800dc000.c:412	loop	FUN_800da77c,func_0x80027410	DAT_800dd9dc	
+800dc9ec	FUN_800dc9ec	code_800dc000.c:492	Purpose unresolved	func_0x800a8680	DAT_800dd9dc,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800dcaa4	FUN_800dcaa4	code_800dc000.c:517	Purpose unresolved	FUN_800da8e0,FUN_800dc7ac,func_0x800a2098	DAT_800dd9d8,DAT_800dd9dc,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address

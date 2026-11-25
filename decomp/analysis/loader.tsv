@@ -1,0 +1,638 @@
+entry	symbol	listing:line	behavior_evidence	visible_calls	named_data_refs	catalogue_warning
+801233e8	FUN_801233e8	code_80120000.c:3	loop / invokes CdInit, CdSearchFile, Exec, FlushCache, ResetCallback, VSync, __main	CdInit,CdSearchFile,Exec,FUN_80123e14,FUN_80124030,FUN_80124060,FUN_801240e8,FUN_80124120,FUN_80124220,FUN_80124348,FUN_80124cec,FUN_80124e98,FUN_801250ec,FUN_8012539c,FUN_80125578,FUN_80125698,FUN_80125cc4,FUN_801261b0,FUN_801262b8,FUN_80126328,FUN_801264f4,FUN_801299d4,FUN_8012c528,FUN_8012c628,FUN_8012f048,FUN_8012f390,FlushCache,ResetCallback,VSync,__main	DAT_8012000c,DAT_80120010,DAT_80120014,DAT_80194f90,DAT_80194f98,DAT_80194fb0,DAT_80194fb4,DAT_80194fd0,DAT_80194fd2,DAT_80194fd4,DAT_801c4710,DAT_801c4c1c,_DAT_801c4714,_DAT_801c4718,_DAT_801c471c,_DAT_801c4720,_DAT_801c4724,_DAT_801c4728,_DAT_801c472c,_DAT_801c4730,_DAT_801c4732,_DAT_801c4734,_DAT_801c4820,_DAT_801c4824,_DAT_801c4828,_DAT_801c482c,_DAT_801c482e,_DAT_801c4830,_DAT_801c4928,_DAT_801c492a,_DAT_801c492c,_DAT_801c4a24,_DAT_801c4a26,_DAT_801c4a28,_DAT_801c4b20,_DAT_801c4b22,_DAT_801c4c1c,_DAT_801c4c1e,_DAT_801c4c20,_DAT_801c4c22,_DAT_801c4e62,_DAT_801c4e66,_DAT_801c4e68,_DAT_801c4e74,_DAT_801c4e78,_DAT_801c4e7c,_DAT_801c4ed4,_DAT_801c4ed8	Globals starting with '_' overlap smaller symbols at the same address
+80123bec	FUN_80123bec	code_80120000.c:253	Purpose unresolved	FUN_80124120,FUN_80124188	DAT_80120000,DAT_80120004,DAT_80120008	
+80123e14	FUN_80123e14	code_80120000.c:300	invokes SsSetMVol, SsSetSerialAttr, SsSetSerialVol, SsSetTickMode, SsStart, SsVabOpenHead, SsVabTransBody, SsVabTransCompleted	FUN_80125858,FUN_8012590c,FUN_80125948,FUN_80125c2c,FUN_80125cc4,FUN_80125e48,FUN_8012d4d8,SsSetMVol,SsSetSerialAttr,SsSetSerialVol,SsSetTickMode,SsStart,SsVabOpenHead,SsVabTransBody,SsVabTransCompleted	DAT_80136618,DAT_80137238	
+80124030	FUN_80124030	code_80124000.c:3	Purpose unresolved			
+80124060	FUN_80124060	code_80124000.c:18	invokes SpuSetTransferStartAddr, SpuWrite0, StopCallback, VSyncCallback	FUN_801240e8,FUN_80125948,FUN_80125cc4,FUN_80129660,FUN_80131298,FUN_80132608,FUN_80134478,SpuSetTransferStartAddr,SpuWrite0,StopCallback,VSyncCallback		
+801240e8	FUN_801240e8	code_80124000.c:39	loop		DAT_801c4ee0	
+80124120	see listing	code_80124000.c:63	loop		DAT_801c4ee0,DAT_801c4ef0	
+80124188	FUN_80124188	code_80124000.c:94	loop		DAT_801c4ee0,DAT_801c4ef0	
+80124220	FUN_80124220	code_80124000.c:125	loop / indirect call expression		DAT_801c4ee0,DAT_801c4ef0	
+80124348	FUN_80124348	code_80124000.c:175	loop		DAT_801c4ef0	
+80124464	FUN_80124464	code_80124000.c:222	loop / invokes trap	trap	DAT_80192ddc,DAT_80192de0,DAT_80192de4,DAT_80192de8,DAT_80192dec,DAT_80192df0,DAT_80192df4,DAT_80192df8,DAT_80192dfc,DAT_80192e00,DAT_80192e04,DAT_80192e08,DAT_80192e0c,DAT_80192e10,DAT_80192e14,DAT_80192e18,DAT_80192e1c,DAT_80192e20,DAT_80192e24,DAT_80192e28,DAT_80192e2c,DAT_80192e30,DAT_80192e34,DAT_80192e38,DAT_80192e3c,DAT_80192e40,DAT_80192e44,DAT_80192e48	Globals starting with '_' overlap smaller symbols at the same address
+801249a4	FUN_801249a4	code_80124000.c:404	loop		DAT_80120018,DAT_8012001c,DAT_80120020,DAT_80120024,DAT_80120028,DAT_8012002c,DAT_80120030,DAT_80120034,DAT_80120035,DAT_80120036	
+80124cec	FUN_80124cec	code_80124000.c:535	loop	FUN_80125cc4,FUN_80125f70	DAT_80192e4c,DAT_80192e60,DAT_80192e74,DAT_80192e88,DAT_80192e9c,DAT_80192eb0,PTR_DAT_80192ec4	
+80124e98	FUN_80124e98	code_80124000.c:599	loop	FUN_80125cc4,FUN_80125f70	DAT_80122258	
+80124f40	FUN_80124f40	code_80124000.c:635	Purpose unresolved			
+80124f74	FUN_80124f74	code_80124000.c:650	Purpose unresolved			
+801250ec	FUN_801250ec	code_80124000.c:683	loop	FUN_80125cc4,FUN_80125f70	DAT_80122468,DAT_80122488	
+80125258	FUN_80125258	code_80124000.c:748	Purpose unresolved		DAT_80120000	
+801252b4	FUN_801252b4	code_80124000.c:763	Purpose unresolved			
+8012539c	FUN_8012539c	code_80124000.c:792	Purpose unresolved			
+801253d8	FUN_801253d8	code_80124000.c:810	Purpose unresolved			
+80125478	FUN_80125478	code_80124000.c:842	Purpose unresolved			
+80125578	FUN_80125578	code_80124000.c:872	Purpose unresolved			
+801255a4	__main	code_80124000.c:890	body: return;			
+801255ac	stup2	code_80124000.c:900	loop / invokes InitHeap, halt_baddata, trap	FUN_801233e8,InitHeap,halt_baddata,trap	DAT_8012565c,DAT_80194e98,DAT_80194f88	Control flow encountered bad instruction data | Bad instruction - Truncating control flow here
+801255d0	stup1	code_80124000.c:926	invokes InitHeap, halt_baddata, trap	FUN_801233e8,InitHeap,halt_baddata,trap	DAT_8012565c,DAT_80194e98,DAT_80194f88	Control flow encountered bad instruction data | Bad instruction - Truncating control flow here
+8012564c	stup0	code_80124000.c:945	invokes halt_baddata, trap / body: FUN_801233e8(); trap(1); halt_baddata();	FUN_801233e8,halt_baddata,trap		Control flow encountered bad instruction data | Bad instruction - Truncating control flow here
+80125668	InitHeap	code_80124000.c:960	body: (*(code *)&LAB_000000a0)(); return;			
+80125678	Exec	code_80124000.c:971	body: long lVar1; lVar1 = (*(code *)&LAB_000000a0)(); return lVar1;			
+80125688	FlushCache	code_80124000.c:984	body: (*(code *)&LAB_000000a0)(); return;			Unknown calling convention -- yet parameter storage is locked
+80125698	FUN_80125698	code_80124000.c:997	invokes syscall / body: syscall(0); return;	syscall		
+801256a8	see listing	code_80124000.c:1010	invokes GetTPage	FUN_80125f70,GetTPage		
+80125790	FUN_80125790	code_80124000.c:1046	invokes GetClut	FUN_80125f70,GetClut		
+801257f4	FUN_801257f4	code_80124000.c:1068	invokes GetClut	FUN_80125f70,GetClut		
+80125858	see listing	code_80124000.c:1090	Purpose unresolved	FUN_8012d4bc		
+8012590c	see listing	code_80124000.c:1128	Purpose unresolved			
+80125948	FUN_80125948	code_80124000.c:1151	invokes GPU_cw, ResetCallback, printf	FUN_80128048,FUN_8012892c,GPU_cw,ResetCallback,printf	DAT_80192f28,DAT_80192f29,DAT_80192f2a,DAT_80192f2c,DAT_80192f2e,DAT_80192f38,DAT_80192f94,DAT_80192fa8,DAT_80192fb4,PTR_PTR_s__Id__sys_c_v_1_140_1998_01_12_07_80192f20,PTR_printf_80192f24,PTR_s__Id__sys_c_v_1_140_1998_01_12_07_80192ee0,s_ResetGraph__d_____80122960,s_ResetGraph_jtb__08x_env__08x_80122940	Subroutine does not return
+80125abc	FUN_80125abc	code_80124000.c:1190	Purpose unresolved		DAT_80192f28,DAT_80192f2a,DAT_80192f2b,PTR_printf_80192f24,s_SetGraphDebug_level__d_type__d_r_80122974	
+80125b04	FUN_80125b04	code_80124000.c:1210	body: return;			
+80125b18	FUN_80125b18	code_80124000.c:1220	invokes DMACallback	DMACallback	DAT_80192f29,DAT_80192f2a,PTR_PTR_s__Id__sys_c_v_1_140_1998_01_12_07_80192f20,PTR_printf_80192f24,s_SetGrapQue__d_____801229a0	
+80125bbc	FUN_80125bbc	code_80124000.c:1242	body: return DAT_80192f2a;		DAT_80192f2a	
+80125bcc	FUN_80125bcc	code_80124000.c:1256	Purpose unresolved		DAT_80192f2a,DAT_80192f34,PTR_printf_80192f24,s_DrawSyncCallback__08x_____801229b4	
+80125c2c	FUN_80125c2c	code_80124000.c:1274	Purpose unresolved	FUN_8012892c	DAT_80192f2a,DAT_80192f94,PTR_PTR_s__Id__sys_c_v_1_140_1998_01_12_07_80192f20,PTR_printf_80192f24,s_SetDispMask__d_____801229d0	
+80125cc4	FUN_80125cc4	code_80124000.c:1298	Purpose unresolved		DAT_80192f2a,PTR_PTR_s__Id__sys_c_v_1_140_1998_01_12_07_80192f20,PTR_printf_80192f24,s_DrawSync__d_____801229e4	
+80125ccc	FUN_80125ccc	code_80124000.c:1313	Purpose unresolved		PTR_PTR_s__Id__sys_c_v_1_140_1998_01_12_07_80192f20,PTR_printf_80192f24,s_DrawSync__d_____801229e4	
+80125d2c	FUN_80125d2c	code_80124000.c:1330	Purpose unresolved		DAT_80122a18,DAT_80192f2a,DAT_80192f2c,DAT_80192f2e,PTR_printf_80192f24,s__s_bad_RECT_801229f8	
+80125e10	FUN_80125e10	code_80124000.c:1363	Purpose unresolved		PTR_printf_80192f24,s___d__d____d__d__80122a04	
+80125e38	FUN_80125e38	code_80124000.c:1379	body: return;			
+80125e48	FUN_80125e48	code_80124000.c:1389	Purpose unresolved	FUN_80125d2c	PTR_PTR_s__Id__sys_c_v_1_140_1998_01_12_07_80192f20,s_ClearImage_80122a1c	
+80125ed8	FUN_80125ed8	code_80124000.c:1403	Purpose unresolved	FUN_80125d2c	PTR_PTR_s__Id__sys_c_v_1_140_1998_01_12_07_80192f20,s_ClearImage2_80122a28	
+80125f70	FUN_80125f70	code_80124000.c:1417	Purpose unresolved	FUN_80125d2c	PTR_PTR_s__Id__sys_c_v_1_140_1998_01_12_07_80192f20,s_LoadImage_80122a34	
+80125fd0	FUN_80125fd0	code_80124000.c:1431	Purpose unresolved	FUN_80125d2c	PTR_PTR_s__Id__sys_c_v_1_140_1998_01_12_07_80192f20,s_StoreImage_80122a40	
+80126030	FUN_80126030	code_80124000.c:1445	Purpose unresolved	FUN_80125d2c	DAT_80192fc0,DAT_80192fc8,DAT_80192fcc,DAT_80192fd0,PTR_PTR_s__Id__sys_c_v_1_140_1998_01_12_07_80192f20,s_MoveImage_80122a4c	
+801260e8	FUN_801260e8	code_80124000.c:1472	loop		DAT_80192f2a,DAT_80192fe8,PTR_printf_80192f24,s_ClearOTag__08x__d_____80122a58	
+801260f0	FUN_801260f0	code_80124000.c:1493	loop		DAT_80192fe8,PTR_printf_80192f24,s_ClearOTag__08x__d_____80122a58	
+801261b0	FUN_801261b0	code_80124000.c:1516	Purpose unresolved		DAT_80192f2a,DAT_80192fe8,PTR_PTR_s__Id__sys_c_v_1_140_1998_01_12_07_80192f20,PTR_printf_80192f24,s_ClearOTagR__08x__d_____80122a70	
+801261b8	FUN_801261b8	code_80124000.c:1533	Purpose unresolved		DAT_80192fe8,PTR_PTR_s__Id__sys_c_v_1_140_1998_01_12_07_80192f20,PTR_printf_80192f24,s_ClearOTagR__08x__d_____80122a70	
+8012625c	FUN_8012625c	code_80124000.c:1552	Purpose unresolved		PTR_PTR_s__Id__sys_c_v_1_140_1998_01_12_07_80192f20	
+801262b8	FUN_801262b8	code_80124000.c:1567	Purpose unresolved		DAT_80192f2a,PTR_PTR_s__Id__sys_c_v_1_140_1998_01_12_07_80192f20,PTR_printf_80192f24,s_DrawOTag__08x_____80122a88	
+801262c0	FUN_801262c0	code_80124000.c:1584	Purpose unresolved		PTR_PTR_s__Id__sys_c_v_1_140_1998_01_12_07_80192f20,PTR_printf_80192f24,s_DrawOTag__08x_____80122a88	
+80126328	FUN_80126328	code_80124000.c:1603	visible returns param_1 / invokes memcpy	FUN_80126de4,memcpy	DAT_80192f2a,DAT_80192f38,PTR_PTR_s__Id__sys_c_v_1_140_1998_01_12_07_80192f20,PTR_printf_80192f24,s_PutDrawEnv__08x_____80122a9c	
+801263e8	FUN_801263e8	code_80124000.c:1625	invokes memcpy	FUN_80126de4,memcpy	DAT_80192f2a,DAT_80192f38,PTR_PTR_s__Id__sys_c_v_1_140_1998_01_12_07_80192f20,PTR_printf_80192f24,s_DrawOTagEnv__08x__08x_____80122ab4	
+801264c0	FUN_801264c0	code_80124000.c:1646	visible returns param_1 / invokes memcpy / body: memcpy(param_1,&DAT_80192f38,0x5c); return param_1;	memcpy	DAT_80192f38	
+801264f4	FUN_801264f4	code_80124000.c:1657	visible returns param_1 / invokes memcpy	FUN_8012d4bc,memcpy	DAT_80192f2a,DAT_80192f2b,DAT_80192f94,DAT_80192f96,DAT_80192f98,DAT_80192f9a,DAT_80192f9c,DAT_80192f9e,DAT_80192fa0,DAT_80192fa2,DAT_80192fa4,DAT_80192ffc,DAT_80192ffe,DAT_80193024,PTR_PTR_s__Id__sys_c_v_1_140_1998_01_12_07_80192f20,PTR_printf_80192f24,s_PutDispEnv__08x_____80122ad0	
+801269ec	FUN_801269ec	code_80124000.c:1815	visible returns param_1 / invokes memcpy / body: memcpy(param_1,(uchar *)&DAT_80192f94,0x14); return param_1;	memcpy	DAT_80192f94	
+80126a20	FUN_80126a20	code_80124000.c:1826	body: uint uVar1; uVar1 = (**(code **)(PTR_PTR_s__Id__sys_c_v_1_140_1998_01_12_07_80192f20 + 0x38))(); return uVar1 >> 0x1f;		PTR_PTR_s__Id__sys_c_v_1_140_1998_01_12_07_80192f20	
+80126a28	FUN_80126a28	code_80124000.c:1839	Purpose unresolved			
+80126a50	FUN_80126a50	code_80124000.c:1853	Purpose unresolved	FUN_801271c0		
+80126a88	FUN_80126a88	code_80124000.c:1869	Purpose unresolved	FUN_80127074,FUN_8012710c		
+80126b08	FUN_80126b08	code_80124000.c:1887	Purpose unresolved	FUN_801271a4		
+80126b48	FUN_80126b48	code_80124000.c:1903	Purpose unresolved			
+80126b70	FUN_80126b70	code_80124000.c:1922	Purpose unresolved			
+80126b98	see listing	code_80124000.c:1943	Purpose unresolved	FUN_80127054,FUN_801271c0		
+80126bec	FUN_80126bec	code_80124000.c:1961	Purpose unresolved	CONCAT22,FUN_80127054,FUN_80127074,FUN_8012710c,FUN_801271a4,FUN_801271c0	DAT_80192f2c,DAT_80192f2e	
+80126de4	FUN_80126de4	code_80124000.c:2019	Purpose unresolved	CONCAT22,FUN_80127054,FUN_80127074,FUN_8012710c,FUN_801271a4,FUN_801271c0	DAT_80192f2c,DAT_80192f2e	
+80127054	FUN_80127054	code_80124000.c:2094	Purpose unresolved			
+80127074	FUN_80127074	code_80124000.c:2114	Purpose unresolved		DAT_80192f2c,DAT_80192f2e	
+8012710c	FUN_8012710c	code_80124000.c:2142	Purpose unresolved		DAT_80192f2c,DAT_80192f2e	
+801271a4	FUN_801271a4	code_80124000.c:2170	body: return (param_2 & 0x7ff) << 0xb | param_1 & 0x7ff | 0xe5000000;			
+801271c0	FUN_801271c0	code_80124000.c:2180	Purpose unresolved			
+801271c4	FUN_801271c4	code_80124000.c:2200	visible returns 0 / body: return 0;			
+80127240	FUN_80127240	code_80124000.c:2210	body: return *DAT_80193030;		DAT_80193030	
+80127258	FUN_80127258	code_80124000.c:2220	loop / visible returns param_2, -1	FUN_801282d4,FUN_80128308	DAT_80193040,DAT_80193044,DAT_80193048,DAT_8019304c	
+80127338	FUN_80127338	code_80124000.c:2248	visible returns 0	FUN_80127a9c,FUN_80127ae4	DAT_80192f2c,DAT_80192f2e,DAT_80193030,DAT_801c9d00,_DAT_801c9d00,_DAT_801c9d04,_DAT_801c9d08,_DAT_801c9d0c,_DAT_801c9d10,_DAT_801c9d14,_DAT_801c9d18,_DAT_801c9d1c,_DAT_801c9d20,_DAT_801c9d28,_DAT_801c9d2c,_DAT_801c9d30,_DAT_801c9d34	Globals starting with '_' overlap smaller symbols at the same address
+80127568	FUN_80127568	code_80124000.c:2313	loop / visible returns 0xffffffff	FUN_801282d4,FUN_80128308	DAT_80192f2c,DAT_80192f2e,DAT_8019302c,DAT_80193030,DAT_80193034,DAT_80193038,DAT_8019303c	Removing unreachable block (ram,0x801276d4)
+801277a4	FUN_801277a4	code_80124000.c:2388	loop / visible returns 0xffffffff	FUN_801282d4,FUN_80128308	DAT_80192f2c,DAT_80192f2e,DAT_8019302c,DAT_80193030,DAT_80193034,DAT_80193038,DAT_8019303c	
+80127a24	FUN_80127a24	code_80124000.c:2468	body: *DAT_80193030 = param_1; *(char *)((param_1 >> 0x18) + 0x801c9d48) = (char)param_1; return;		DAT_80193030	
+80127a48	FUN_80127a48	code_80124000.c:2480	body: return *(undefined *)(param_1 + -0x7fe362b8);			
+80127a5c	FUN_80127a5c	code_80124000.c:2490	loop / visible returns 0		DAT_8019302c,DAT_80193030	
+80127a9c	FUN_80127a9c	code_80124000.c:2513	Purpose unresolved		DAT_80193030,DAT_80193034,DAT_80193038,DAT_8019303c	
+80127ae4	FUN_80127ae4	code_80124000.c:2527	body: *DAT_80193030 = param_1 | 0x10000000; return *DAT_8019302c & 0xffffff;		DAT_8019302c,DAT_80193030	
+80127b14	FUN_80127b14	code_80124000.c:2538	body: FUN_80127b38(param_1,param_2,0,param_3); return;	FUN_80127b38		
+80127b38	FUN_80127b38	code_80124000.c:2549	loop / indirect call expression / visible returns 0xffffffff / invokes DMACallback, SetIntrMask	DMACallback,FUN_80127de8,FUN_801282d4,FUN_80128308,SetIntrMask	DAT_80192f29,DAT_80192f30,DAT_80192f34,DAT_80193030,DAT_8019303c,DAT_80193050,DAT_80193054,DAT_80193058	
+80127de8	FUN_80127de8	code_80124000.c:2613	loop / indirect call expression / invokes DMACallback, SetIntrMask	DMACallback,SetIntrMask	DAT_80192f30,DAT_80192f34,DAT_80193030,DAT_8019303c,DAT_80193050,DAT_80193054,DAT_8019305c	
+80127df0	FUN_80127df0	code_80124000.c:2654	loop / indirect call expression / invokes DMACallback, SetIntrMask	DMACallback,SetIntrMask	DAT_80192f30,DAT_80192f34,DAT_80193030,DAT_8019303c,DAT_80193050,DAT_80193054,DAT_8019305c	
+80128048	FUN_80128048	code_80128000.c:3	invokes SetIntrMask	FUN_8012844c,FUN_8012892c,SetIntrMask	DAT_80193030,DAT_8019303c,DAT_8019304c,DAT_80193050,DAT_80193054,DAT_80193060	
+80128198	FUN_80128198	code_80128000.c:47	loop / visible returns 0xffffffff, 0, 1	FUN_80127de8,FUN_801282d4,FUN_80128308	DAT_80193030,DAT_8019303c,DAT_80193050,DAT_80193054	
+801282d4	FUN_801282d4	code_80128000.c:87	invokes VSync	VSync	DAT_80193064,DAT_80193068	
+80128308	FUN_80128308	code_80128000.c:102	visible returns 0 / invokes VSync, printf	VSync,printf	DAT_80193030,DAT_80193034,DAT_8019303c,DAT_80193050,DAT_80193054,DAT_80193064,DAT_80193068,s_GPU_timeout_que__d_stat__08x_chc_80122ae8	Subroutine does not return
+801283ac	FUN_801283ac	code_80128000.c:122	visible returns 0xffffffff / invokes SetIntrMask	SetIntrMask	DAT_80193030,DAT_8019303c,DAT_8019304c,DAT_80193050,DAT_80193054,DAT_80193060	
+80128438	FUN_80128438	code_80128000.c:140	visible returns 0 / body: return 0;			
+8012844c	FUN_8012844c	code_80128000.c:150	Purpose unresolved	CONCAT44	DAT_8019302c,DAT_80193030	
+801284ec	FUN_801284ec	code_80128000.c:182	loop / visible returns 0xffffffff, 0 / invokes DMACallback, VSync	DMACallback,FUN_80125d2c,FUN_80128308,VSync	DAT_80193030,DAT_8019303c,DAT_80193064,DAT_80193068,PTR_PTR_s__Id__sys_c_v_1_140_1998_01_12_07_80192f20,s_LoadImage2_80122b1c	
+801285d8	FUN_801285d8	code_80128000.c:209	loop / visible returns 0xffffffff, 0 / invokes DMACallback, VSync	DMACallback,FUN_80125d2c,FUN_80128308,VSync	DAT_80193030,DAT_8019303c,DAT_80193064,DAT_80193068,PTR_PTR_s__Id__sys_c_v_1_140_1998_01_12_07_80192f20,s_StoreImage_80122a40	
+801286c4	FUN_801286c4	code_80128000.c:236	loop / visible returns 0xffffffff / invokes DMACallback, VSync	DMACallback,FUN_80125d2c,FUN_80128308,VSync	DAT_80192fc0,DAT_80192fc8,DAT_80192fcc,DAT_80192fd0,DAT_80193030,DAT_8019303c,DAT_80193064,DAT_80193068,PTR_PTR_s__Id__sys_c_v_1_140_1998_01_12_07_80192f20,s_MoveImage_80122a4c	
+80128808	FUN_80128808	code_80128000.c:276	loop / visible returns 0xffffffff, 0 / invokes DMACallback, VSync	DMACallback,FUN_80128308,VSync	DAT_80192f2a,DAT_80193030,DAT_8019303c,DAT_80193064,DAT_80193068,PTR_PTR_s__Id__sys_c_v_1_140_1998_01_12_07_80192f20,PTR_printf_80192f24,s_DrawOTag__08x_____80122a88	
+80128810	FUN_80128810	code_80128000.c:307	loop / visible returns 0xffffffff, 0 / invokes DMACallback, VSync	DMACallback,FUN_80128308,VSync	DAT_80193030,DAT_8019303c,DAT_80193064,DAT_80193068,PTR_PTR_s__Id__sys_c_v_1_140_1998_01_12_07_80192f20,PTR_printf_80192f24,s_DrawOTag__08x_____80122a88	
+80128904	FUN_80128904	code_80128000.c:339	invokes DMACallback / body: DMACallback(2,FUN_80127de8); return;	DMACallback		
+8012892c	FUN_8012892c	code_80128000.c:350	loop			
+80128958	GPU_cw	code_80128000.c:370	body: (*(code *)&LAB_000000a0)(); return;			
+80128968	memcpy	code_80128000.c:381	loop			
+801289a8	printf	code_80128000.c:405	invokes prnt	prnt		
+801289e8	prnt	code_80128000.c:427	switch dispatch / loop / invokes PRNT_OBJ_168, PRNT_OBJ_244, PRNT_OBJ_334, PRNT_OBJ_3B4, PRNT_OBJ_3C8, PRNT_OBJ_3CC, PRNT_OBJ_46C, PRNT_OBJ_65C, PRNT_OBJ_664, PRNT_OBJ_7C, _putchar, _putchar_flash, memchr, trap	FUN_801293b8,PRNT_OBJ_168,PRNT_OBJ_244,PRNT_OBJ_334,PRNT_OBJ_3B4,PRNT_OBJ_3C8,PRNT_OBJ_3CC,PRNT_OBJ_46C,PRNT_OBJ_65C,PRNT_OBJ_664,PRNT_OBJ_7C,_putchar,_putchar_flash,memchr,trap	DAT_80193079,s_0123456789ABCDEF_80122b44,s_0123456789abcdef_80122b28,s__null__80122b3c	
+80128a38	PRNT_OBJ_50	code_80128000.c:759	switch dispatch / loop / invokes PRNT_OBJ_168, PRNT_OBJ_244, PRNT_OBJ_334, PRNT_OBJ_3B4, PRNT_OBJ_3C8, PRNT_OBJ_3CC, PRNT_OBJ_46C, PRNT_OBJ_65C, PRNT_OBJ_664, PRNT_OBJ_7C, _putchar, _putchar_flash, memchr, trap	FUN_801293b8,PRNT_OBJ_168,PRNT_OBJ_244,PRNT_OBJ_334,PRNT_OBJ_3B4,PRNT_OBJ_3C8,PRNT_OBJ_3CC,PRNT_OBJ_46C,PRNT_OBJ_65C,PRNT_OBJ_664,PRNT_OBJ_7C,_putchar,_putchar_flash,memchr,trap	DAT_80193079,s_0123456789ABCDEF_80122b44,s_0123456789abcdef_80122b28,s__null__80122b3c	
+80128a64	PRNT_OBJ_7C	code_80128000.c:1084	switch dispatch / loop / invokes PRNT_OBJ_168, PRNT_OBJ_244, PRNT_OBJ_334, PRNT_OBJ_3B4, PRNT_OBJ_3C8, PRNT_OBJ_3CC, PRNT_OBJ_46C, PRNT_OBJ_65C, PRNT_OBJ_664, PRNT_OBJ_7C, _putchar, _putchar_flash, memchr, trap	FUN_801293b8,PRNT_OBJ_168,PRNT_OBJ_244,PRNT_OBJ_334,PRNT_OBJ_3B4,PRNT_OBJ_3C8,PRNT_OBJ_3CC,PRNT_OBJ_46C,PRNT_OBJ_65C,PRNT_OBJ_664,PRNT_OBJ_7C,_putchar,_putchar_flash,memchr,trap	DAT_80193079,s_0123456789ABCDEF_80122b44,s_0123456789abcdef_80122b28,s__null__80122b3c	
+80128a94	PRNT_OBJ_AC	code_80128000.c:1400	switch dispatch / loop / invokes PRNT_OBJ_168, PRNT_OBJ_244, PRNT_OBJ_334, PRNT_OBJ_3B4, PRNT_OBJ_3C8, PRNT_OBJ_3CC, PRNT_OBJ_46C, PRNT_OBJ_65C, PRNT_OBJ_664, PRNT_OBJ_7C, _putchar, _putchar_flash, memchr, trap	FUN_801293b8,PRNT_OBJ_168,PRNT_OBJ_244,PRNT_OBJ_334,PRNT_OBJ_3B4,PRNT_OBJ_3C8,PRNT_OBJ_3CC,PRNT_OBJ_46C,PRNT_OBJ_65C,PRNT_OBJ_664,PRNT_OBJ_7C,_putchar,_putchar_flash,memchr,trap	DAT_80193079,s_0123456789ABCDEF_80122b44,s_0123456789abcdef_80122b28,s__null__80122b3c	
+80128aa4	PRNT_OBJ_BC	code_80128000.c:1714	switch dispatch / loop / invokes PRNT_OBJ_168, PRNT_OBJ_244, PRNT_OBJ_334, PRNT_OBJ_3B4, PRNT_OBJ_3C8, PRNT_OBJ_3CC, PRNT_OBJ_46C, PRNT_OBJ_65C, PRNT_OBJ_664, PRNT_OBJ_7C, _putchar, _putchar_flash, memchr, trap	FUN_801293b8,PRNT_OBJ_168,PRNT_OBJ_244,PRNT_OBJ_334,PRNT_OBJ_3B4,PRNT_OBJ_3C8,PRNT_OBJ_3CC,PRNT_OBJ_46C,PRNT_OBJ_65C,PRNT_OBJ_664,PRNT_OBJ_7C,_putchar,_putchar_flash,memchr,trap	DAT_80193079,s_0123456789ABCDEF_80122b44,s_0123456789abcdef_80122b28,s__null__80122b3c	
+80128aac	PRNT_OBJ_C4	code_80128000.c:2028	switch dispatch / loop / invokes PRNT_OBJ_168, PRNT_OBJ_244, PRNT_OBJ_334, PRNT_OBJ_3B4, PRNT_OBJ_3C8, PRNT_OBJ_3CC, PRNT_OBJ_46C, PRNT_OBJ_65C, PRNT_OBJ_664, PRNT_OBJ_7C, _putchar, _putchar_flash, memchr, trap	FUN_801293b8,PRNT_OBJ_168,PRNT_OBJ_244,PRNT_OBJ_334,PRNT_OBJ_3B4,PRNT_OBJ_3C8,PRNT_OBJ_3CC,PRNT_OBJ_46C,PRNT_OBJ_65C,PRNT_OBJ_664,PRNT_OBJ_7C,_putchar,_putchar_flash,memchr,trap	DAT_80193079,s_0123456789ABCDEF_80122b44,s_0123456789abcdef_80122b28,s__null__80122b3c	
+80128ac8	PRNT_OBJ_E0	code_80128000.c:2344	switch dispatch / loop / invokes PRNT_OBJ_168, PRNT_OBJ_244, PRNT_OBJ_334, PRNT_OBJ_3B4, PRNT_OBJ_3C8, PRNT_OBJ_3CC, PRNT_OBJ_46C, PRNT_OBJ_65C, PRNT_OBJ_664, PRNT_OBJ_7C, _putchar, _putchar_flash, memchr, trap	FUN_801293b8,PRNT_OBJ_168,PRNT_OBJ_244,PRNT_OBJ_334,PRNT_OBJ_3B4,PRNT_OBJ_3C8,PRNT_OBJ_3CC,PRNT_OBJ_46C,PRNT_OBJ_65C,PRNT_OBJ_664,PRNT_OBJ_7C,_putchar,_putchar_flash,memchr,trap	DAT_80193079,s_0123456789ABCDEF_80122b44,s_0123456789abcdef_80122b28,s__null__80122b3c	
+80128ad0	PRNT_OBJ_E8	code_80128000.c:2664	switch dispatch / loop / invokes PRNT_OBJ_168, PRNT_OBJ_244, PRNT_OBJ_334, PRNT_OBJ_3B4, PRNT_OBJ_3C8, PRNT_OBJ_3CC, PRNT_OBJ_46C, PRNT_OBJ_65C, PRNT_OBJ_664, PRNT_OBJ_7C, _putchar, _putchar_flash, memchr, trap	FUN_801293b8,PRNT_OBJ_168,PRNT_OBJ_244,PRNT_OBJ_334,PRNT_OBJ_3B4,PRNT_OBJ_3C8,PRNT_OBJ_3CC,PRNT_OBJ_46C,PRNT_OBJ_65C,PRNT_OBJ_664,PRNT_OBJ_7C,_putchar,_putchar_flash,memchr,trap	DAT_80193079,s_0123456789ABCDEF_80122b44,s_0123456789abcdef_80122b28,s__null__80122b3c	
+80128ad8	PRNT_OBJ_F0	code_80128000.c:2978	switch dispatch / loop / invokes PRNT_OBJ_168, PRNT_OBJ_244, PRNT_OBJ_334, PRNT_OBJ_3B4, PRNT_OBJ_3C8, PRNT_OBJ_3CC, PRNT_OBJ_46C, PRNT_OBJ_65C, PRNT_OBJ_664, PRNT_OBJ_7C, _putchar, _putchar_flash, memchr, trap	FUN_801293b8,PRNT_OBJ_168,PRNT_OBJ_244,PRNT_OBJ_334,PRNT_OBJ_3B4,PRNT_OBJ_3C8,PRNT_OBJ_3CC,PRNT_OBJ_46C,PRNT_OBJ_65C,PRNT_OBJ_664,PRNT_OBJ_7C,_putchar,_putchar_flash,memchr,trap	DAT_80193079,s_0123456789ABCDEF_80122b44,s_0123456789abcdef_80122b28,s__null__80122b3c	
+80128b50	PRNT_OBJ_168	code_80128000.c:3281	switch dispatch / loop / invokes PRNT_OBJ_168, PRNT_OBJ_244, PRNT_OBJ_334, PRNT_OBJ_3B4, PRNT_OBJ_3C8, PRNT_OBJ_3CC, PRNT_OBJ_46C, PRNT_OBJ_65C, PRNT_OBJ_664, PRNT_OBJ_7C, _putchar, _putchar_flash, memchr, trap	FUN_801293b8,PRNT_OBJ_168,PRNT_OBJ_244,PRNT_OBJ_334,PRNT_OBJ_3B4,PRNT_OBJ_3C8,PRNT_OBJ_3CC,PRNT_OBJ_46C,PRNT_OBJ_65C,PRNT_OBJ_664,PRNT_OBJ_7C,_putchar,_putchar_flash,memchr,trap	DAT_80193079,s_0123456789ABCDEF_80122b44,s_0123456789abcdef_80122b28,s__null__80122b3c	
+80128b60	PRNT_OBJ_178	code_80128000.c:3599	switch dispatch / loop / invokes PRNT_OBJ_168, PRNT_OBJ_244, PRNT_OBJ_334, PRNT_OBJ_3B4, PRNT_OBJ_3C8, PRNT_OBJ_3CC, PRNT_OBJ_46C, PRNT_OBJ_65C, PRNT_OBJ_664, PRNT_OBJ_7C, _putchar, _putchar_flash, memchr, trap	FUN_801293b8,PRNT_OBJ_168,PRNT_OBJ_244,PRNT_OBJ_334,PRNT_OBJ_3B4,PRNT_OBJ_3C8,PRNT_OBJ_3CC,PRNT_OBJ_46C,PRNT_OBJ_65C,PRNT_OBJ_664,PRNT_OBJ_7C,_putchar,_putchar_flash,memchr,trap	DAT_80193079,s_0123456789ABCDEF_80122b44,s_0123456789abcdef_80122b28,s__null__80122b3c	
+80128b68	PRNT_OBJ_180	code_80128000.c:3913	loop / invokes PRNT_OBJ_7C	PRNT_OBJ_7C	DAT_80193079	
+80128bc4	PRNT_OBJ_1DC	code_80128000.c:3935	switch dispatch / loop / invokes PRNT_OBJ_168, PRNT_OBJ_244, PRNT_OBJ_334, PRNT_OBJ_3B4, PRNT_OBJ_3C8, PRNT_OBJ_3CC, PRNT_OBJ_46C, PRNT_OBJ_65C, PRNT_OBJ_664, PRNT_OBJ_7C, _putchar, _putchar_flash, memchr, trap	FUN_801293b8,PRNT_OBJ_168,PRNT_OBJ_244,PRNT_OBJ_334,PRNT_OBJ_3B4,PRNT_OBJ_3C8,PRNT_OBJ_3CC,PRNT_OBJ_46C,PRNT_OBJ_65C,PRNT_OBJ_664,PRNT_OBJ_7C,_putchar,_putchar_flash,memchr,trap	DAT_80193079,s_0123456789ABCDEF_80122b44,s_0123456789abcdef_80122b28,s__null__80122b3c	
+80128bcc	PRNT_OBJ_1E4	code_80128000.c:4240	switch dispatch / loop / invokes PRNT_OBJ_168, PRNT_OBJ_244, PRNT_OBJ_334, PRNT_OBJ_3B4, PRNT_OBJ_3C8, PRNT_OBJ_3CC, PRNT_OBJ_46C, PRNT_OBJ_65C, PRNT_OBJ_664, PRNT_OBJ_7C, _putchar, _putchar_flash, memchr, trap	FUN_801293b8,PRNT_OBJ_168,PRNT_OBJ_244,PRNT_OBJ_334,PRNT_OBJ_3B4,PRNT_OBJ_3C8,PRNT_OBJ_3CC,PRNT_OBJ_46C,PRNT_OBJ_65C,PRNT_OBJ_664,PRNT_OBJ_7C,_putchar,_putchar_flash,memchr,trap	DAT_80193079,s_0123456789ABCDEF_80122b44,s_0123456789abcdef_80122b28,s__null__80122b3c	
+80128bd4	PRNT_OBJ_1EC	code_80128000.c:4554	switch dispatch / loop / invokes PRNT_OBJ_168, PRNT_OBJ_244, PRNT_OBJ_334, PRNT_OBJ_3B4, PRNT_OBJ_3C8, PRNT_OBJ_3CC, PRNT_OBJ_46C, PRNT_OBJ_65C, PRNT_OBJ_664, PRNT_OBJ_7C, _putchar, _putchar_flash, memchr, trap	FUN_801293b8,PRNT_OBJ_168,PRNT_OBJ_244,PRNT_OBJ_334,PRNT_OBJ_3B4,PRNT_OBJ_3C8,PRNT_OBJ_3CC,PRNT_OBJ_46C,PRNT_OBJ_65C,PRNT_OBJ_664,PRNT_OBJ_7C,_putchar,_putchar_flash,memchr,trap	DAT_80193079,s_0123456789ABCDEF_80122b44,s_0123456789abcdef_80122b28,s__null__80122b3c	
+80128bdc	PRNT_OBJ_1F4	code_80128000.c:4868	invokes PRNT_OBJ_46C	PRNT_OBJ_46C		
+80128bf8	PRNT_OBJ_210	code_80128000.c:4883	loop / invokes PRNT_OBJ_3CC, PRNT_OBJ_65C, _putchar	PRNT_OBJ_3CC,PRNT_OBJ_65C,_putchar		Removing unreachable block (ram,0x80128de8) | Removing unreachable block (ram,0x80128e30) | Removing unreachable block (ram,0x80128e44) | Removing unreachable block (ram,0x80128c08) | Removing unreachable block (ram,0x80128c10)
+80128bfc	PRNT_OBJ_214	code_80128000.c:4993	loop / invokes PRNT_OBJ_244, PRNT_OBJ_3CC, PRNT_OBJ_65C, _putchar	PRNT_OBJ_244,PRNT_OBJ_3CC,PRNT_OBJ_65C,_putchar		Removing unreachable block (ram,0x80128de8) | Removing unreachable block (ram,0x80128e30) | Removing unreachable block (ram,0x80128e44)
+80128c2c	PRNT_OBJ_244	code_80128000.c:5105	loop / invokes PRNT_OBJ_3CC, PRNT_OBJ_65C, _putchar	PRNT_OBJ_3CC,PRNT_OBJ_65C,_putchar		Removing unreachable block (ram,0x80128de8) | Removing unreachable block (ram,0x80128e30) | Removing unreachable block (ram,0x80128e44)
+80128c40	PRNT_OBJ_258	code_80128000.c:5211	invokes PRNT_OBJ_65C	PRNT_OBJ_65C		
+80128c7c	PRNT_OBJ_294	code_80128000.c:5232	invokes PRNT_OBJ_3C8 / body: PRNT_OBJ_3C8(param_1,8); return;	PRNT_OBJ_3C8		Removing unreachable block (ram,0x80128c8c) | Removing unreachable block (ram,0x80128c94)
+80128c80	PRNT_OBJ_298	code_80128000.c:5246	invokes PRNT_OBJ_3C8, PRNT_OBJ_3CC	PRNT_OBJ_3C8,PRNT_OBJ_3CC		
+80128cb4	PRNT_OBJ_2CC	code_80128000.c:5263	invokes PRNT_OBJ_3C8 / body: PRNT_OBJ_3C8(param_1,0x10); return;	PRNT_OBJ_3C8		
+80128cc4	PRNT_OBJ_2DC	code_80128000.c:5274	loop / invokes PRNT_OBJ_334, PRNT_OBJ_65C, _putchar, memchr	FUN_801293b8,PRNT_OBJ_334,PRNT_OBJ_65C,_putchar,memchr	s__null__80122b3c	Removing unreachable block (ram,0x80128e60) | Removing unreachable block (ram,0x80128ed0)
+80128d1c	PRNT_OBJ_334	code_80128000.c:5357	loop / invokes PRNT_OBJ_65C, _putchar	PRNT_OBJ_65C,_putchar		Removing unreachable block (ram,0x80128e60) | Removing unreachable block (ram,0x80128ed0)
+80128d24	PRNT_OBJ_33C	code_80128000.c:5422	invokes PRNT_OBJ_3C8 / body: PRNT_OBJ_3C8(param_1,10); return;	PRNT_OBJ_3C8		Removing unreachable block (ram,0x80128d34) | Removing unreachable block (ram,0x80128d3c)
+80128d28	PRNT_OBJ_340	code_80128000.c:5436	invokes PRNT_OBJ_3C8, PRNT_OBJ_3CC	PRNT_OBJ_3C8,PRNT_OBJ_3CC		
+80128d5c	PRNT_OBJ_374	code_80128000.c:5453	loop / invokes PRNT_OBJ_3B4, PRNT_OBJ_65C, _putchar	PRNT_OBJ_3B4,PRNT_OBJ_65C,_putchar	s_0123456789ABCDEF_80122b44,s_0123456789abcdef_80122b28	Removing unreachable block (ram,0x80128e60) | Removing unreachable block (ram,0x80128de8) | Removing unreachable block (ram,0x80128e30) | Removing unreachable block (ram,0x80128e44) | Removing unreachable block (ram,0x80128ed0)
+80128d68	PRNT_OBJ_380	code_80128000.c:5561	loop / invokes PRNT_OBJ_3B4, PRNT_OBJ_65C, _putchar	PRNT_OBJ_3B4,PRNT_OBJ_65C,_putchar		Removing unreachable block (ram,0x80128e60) | Removing unreachable block (ram,0x80128de8) | Removing unreachable block (ram,0x80128e30) | Removing unreachable block (ram,0x80128e44) | Removing unreachable block (ram,0x80128ed0)
+80128d9c	PRNT_OBJ_3B4	code_80128000.c:5667	loop / invokes PRNT_OBJ_65C, _putchar, trap	PRNT_OBJ_65C,_putchar,trap		Removing unreachable block (ram,0x80128e60) | Removing unreachable block (ram,0x80128ed0)
+80128db0	PRNT_OBJ_3C8	code_80128000.c:5777	loop / invokes PRNT_OBJ_65C, _putchar, trap	PRNT_OBJ_65C,_putchar,trap		Removing unreachable block (ram,0x80128e60) | Removing unreachable block (ram,0x80128ed0)
+80128db4	PRNT_OBJ_3CC	code_80128000.c:5883	loop / invokes PRNT_OBJ_65C, _putchar, trap	PRNT_OBJ_65C,_putchar,trap		
+80128e54	PRNT_OBJ_46C	code_80128000.c:5993	loop / invokes PRNT_OBJ_65C, _putchar	PRNT_OBJ_65C,_putchar		
+80128f74	PRNT_OBJ_58C	code_80128000.c:6062	loop / invokes PRNT_OBJ_65C, _putchar	PRNT_OBJ_65C,_putchar		
+80129018	PRNT_OBJ_630	code_80128000.c:6096	invokes PRNT_OBJ_664, _putchar_flash / body: _putchar_flash(); PRNT_OBJ_664(); return;	PRNT_OBJ_664,_putchar_flash		
+8012902c	PRNT_OBJ_644	code_80128000.c:6108	switch dispatch / loop / invokes PRNT_OBJ_168, PRNT_OBJ_244, PRNT_OBJ_334, PRNT_OBJ_3B4, PRNT_OBJ_3C8, PRNT_OBJ_3CC, PRNT_OBJ_46C, PRNT_OBJ_65C, PRNT_OBJ_664, PRNT_OBJ_7C, _putchar, _putchar_flash, memchr, trap	FUN_801293b8,PRNT_OBJ_168,PRNT_OBJ_244,PRNT_OBJ_334,PRNT_OBJ_3B4,PRNT_OBJ_3C8,PRNT_OBJ_3CC,PRNT_OBJ_46C,PRNT_OBJ_65C,PRNT_OBJ_664,PRNT_OBJ_7C,_putchar,_putchar_flash,memchr,trap	DAT_80193079,s_0123456789ABCDEF_80122b44,s_0123456789abcdef_80122b28,s__null__80122b3c	
+80129044	PRNT_OBJ_65C	code_80128000.c:6430	switch dispatch / loop / invokes PRNT_OBJ_168, PRNT_OBJ_244, PRNT_OBJ_334, PRNT_OBJ_3B4, PRNT_OBJ_3C8, PRNT_OBJ_3CC, PRNT_OBJ_46C, PRNT_OBJ_65C, PRNT_OBJ_664, PRNT_OBJ_7C, _putchar, _putchar_flash, memchr, trap	FUN_801293b8,PRNT_OBJ_168,PRNT_OBJ_244,PRNT_OBJ_334,PRNT_OBJ_3B4,PRNT_OBJ_3C8,PRNT_OBJ_3CC,PRNT_OBJ_46C,PRNT_OBJ_65C,PRNT_OBJ_664,PRNT_OBJ_7C,_putchar,_putchar_flash,memchr,trap	DAT_80193079,s_0123456789ABCDEF_80122b44,s_0123456789abcdef_80122b28,s__null__80122b3c	
+8012904c	PRNT_OBJ_664	code_80128000.c:6755	body: return;			
+80129088	FUN_80129088	code_80128000.c:6765	Purpose unresolved		DAT_80193079	
+801290bc	FUN_801290bc	code_80128000.c:6778	Purpose unresolved		DAT_80193079	
+801290f8	memchr	code_80128000.c:6791	invokes MEMCHR_OBJ_20	MEMCHR_OBJ_20		
+80129118	MEMCHR_OBJ_20	code_80128000.c:6807	loop / visible returns 0 / invokes MEMCHR_OBJ_48	MEMCHR_OBJ_48		
+80129140	MEMCHR_OBJ_48	code_80128000.c:6831	body: return;			
+80129148	_putchar	code_80128000.c:6841	loop / invokes PUTCHAR_OBJ_9C, _putchar, write	PUTCHAR_OBJ_9C,_putchar,write	DAT_80193079,DAT_80193108,DAT_8019310c	
+80129188	PUTCHAR_OBJ_40	code_80128000.c:6873	loop / invokes _putchar	_putchar	DAT_80193108	
+801291b0	PUTCHAR_OBJ_68	code_80128000.c:6886	invokes write	write	DAT_80193079,DAT_80193108,DAT_8019310c	
+801291e4	PUTCHAR_OBJ_9C	code_80128000.c:6908	invokes write	write	DAT_8019310c	
+80129244	_putchar_flash	code_80128000.c:6926	invokes write	write	DAT_8019310c	
+8012924c	FUN_8012924c	code_80128000.c:6940	invokes write	write	DAT_8019310c	
+80129280	putchar	code_80128000.c:6954	loop / invokes PUTCHAR_OBJ_1D4, _putchar, write	PUTCHAR_OBJ_1D4,_putchar,write	DAT_80193079,DAT_80193108,DAT_8019310c	
+801292c0	PUTCHAR_OBJ_178	code_80128000.c:6990	loop / invokes _putchar, write	_putchar,write	DAT_80193108,DAT_8019310c	
+801292e8	PUTCHAR_OBJ_1A0	code_80128000.c:7007	invokes write	write	DAT_80193079,DAT_80193108,DAT_8019310c	
+8012931c	PUTCHAR_OBJ_1D4	code_80128000.c:7033	invokes write	write	DAT_8019310c	
+801293a8	write	code_80128000.c:7055	body: long lVar1; lVar1 = (*(code *)&LAB_000000b0)(); return lVar1;			
+801293b8	FUN_801293b8	code_80128000.c:7068	loop			
+801293f8	GetTPage	code_80128000.c:7091	Purpose unresolved			
+80129438	GetClut	code_80128000.c:7102	body: return (ushort)(y << 6) | (ushort)(x >> 4) & 0x3f;			
+80129458	CdInit	code_80128000.c:7112	loop / invokes EVENT_OBJ_80, EVENT_OBJ_90, printf	EVENT_OBJ_80,EVENT_OBJ_90,printf	DAT_80193118,DAT_8019311c,DAT_801931b0,DAT_801931b4,s_CdInit__Init_failed_80122d48	Unknown calling convention -- yet parameter storage is locked | Subroutine does not return
+801294d4	FUN_801294d4	code_80128000.c:7141	visible returns 0 / body: return 0;			
+801294d8	EVENT_OBJ_80	code_80128000.c:7151	body: return;			
+801294e8	EVENT_OBJ_90	code_80128000.c:7161	visible returns 0 / invokes EVENT_OBJ_BC	EVENT_OBJ_BC,FUN_8012ad54,FUN_8012ae90		
+80129514	EVENT_OBJ_BC	code_80128000.c:7180	body: return;			
+80129524	EVENT_OBJ_CC	code_80128000.c:7190	invokes DeliverEvent / body: DeliverEvent(0xf0000003,0x20); return;	DeliverEvent		
+8012954c	EVENT_OBJ_F4	code_80128000.c:7201	invokes DeliverEvent / body: DeliverEvent(0xf0000003,0x40); return;	DeliverEvent		
+80129574	EVENT_OBJ_11C	code_80128000.c:7212	invokes DeliverEvent / body: DeliverEvent(0xf0000003,0x40); return;	DeliverEvent		
+801295a8	DeliverEvent	code_80128000.c:7223	body: (*(code *)&LAB_000000b0)(); return;			
+801295b8	FUN_801295b8	code_80128000.c:7234	body: return DAT_801931bc;		DAT_801931bc	
+801295c8	FUN_801295c8	code_80128000.c:7248	body: return DAT_801931cc;		DAT_801931cc	
+801295d8	FUN_801295d8	code_80128000.c:7262	body: return DAT_801931cd;		DAT_801931cd	
+801295e8	FUN_801295e8	code_80128000.c:7276	body: return &DAT_801931c8;		DAT_801931c8	
+801295f4	FUN_801295f4	code_80128000.c:7286	Purpose unresolved	FUN_8012ad54,FUN_8012ae44,FUN_8012ae90		
+80129660	FUN_80129660	code_80128000.c:7314	body: FUN_8012ac80(); return;	FUN_8012ac80		
+80129680	FUN_80129680	code_80128000.c:7338	Purpose unresolved		DAT_801931b8	
+80129694	FUN_80129694	code_80128000.c:7352	Purpose unresolved		DAT_80122d68,PTR_s_CdlSync_801931d4	
+801296c8	FUN_801296c8	code_80128000.c:7370	Purpose unresolved		DAT_80122d68,PTR_s_NoIntr_80193254	
+801296fc	FUN_801296fc	code_80128000.c:7388	body: FUN_8012a2a4(); return;	FUN_8012a2a4		
+8012971c	FUN_8012971c	code_80128000.c:7412	body: FUN_8012a524(); return;	FUN_8012a524		
+8012973c	FUN_8012973c	code_80128000.c:7436	Purpose unresolved		DAT_801931b0	
+80129750	FUN_80129750	code_80128000.c:7450	Purpose unresolved		DAT_801931b4	
+80129764	FUN_80129764	code_80128000.c:7464	loop / visible returns 0, 1	FUN_8012a7ec	DAT_80193128,DAT_801931b0,DAT_801931bc	
+801298a0	FUN_801298a0	code_80128000.c:7494	loop / visible returns 0, 1	FUN_8012a7ec	DAT_80193128,DAT_801931b0,DAT_801931bc	
+801299d4	FUN_801299d4	code_80128000.c:7524	loop	FUN_8012a2a4,FUN_8012a7ec	DAT_80193128,DAT_801931b0,DAT_801931bc	
+80129b20	DsMix	code_80128000.c:7565	visible returns 1 / body: FUN_8012abf8(); return 1;	FUN_8012abf8		
+80129b40	DsGetSector	code_80128000.c:7578	invokes CD_getsector / body: int iVar1; iVar1 = CD_getsector(); return (uint)(iVar1 == 0);	CD_getsector		
+80129b60	FUN_80129b60	code_80128000.c:7595	body: int iVar1; iVar1 = FUN_8012b2d8(); return iVar1 == 0;	FUN_8012b2d8		
+80129b80	FUN_80129b80	code_80128000.c:7613	invokes DMACallback / body: DMACallback(3,param_1); return;	DMACallback		
+80129ba4	FUN_80129ba4	code_80128000.c:7624	body: FUN_8012b070(); return;	FUN_8012b070		
+80129bc4	FUN_80129bc4	code_80128000.c:7648	Purpose unresolved			
+80129cc8	DsPosToInt	code_80128000.c:7669	Purpose unresolved			
+80129d48	FUN_80129d48	code_80128000.c:7683	switch dispatch / loop / invokes printf, puts	printf,puts	DAT_801931b8,DAT_801931c0,DAT_801931c4,DAT_801931cd,DAT_80193274,DAT_80193374,DAT_80193474,DAT_80193478,DAT_8019347c,DAT_80193480,DAT_8019348c,DAT_8019348d,DAT_8019348e,DAT_801cb670,DAT_801cb678,DAT_801cb680,_DAT_801931bc,s_CDROM__unknown_intr_80122f08,s_DiskError__80122ee0,s___d__80122f1c	Globals starting with '_' overlap smaller symbols at the same address | Subroutine does not return
+80129f2c	FUN_80129f2c	code_80128000.c:7883	switch dispatch / loop / invokes printf, puts	printf,puts	DAT_801931b8,DAT_801931c0,DAT_801931cd,DAT_80193274,DAT_80193474,DAT_80193480,DAT_8019348c,DAT_8019348d,DAT_8019348e,DAT_801cb670,DAT_801cb678,DAT_801cb680,PTR_s_CdlSync_801931d4,_DAT_801931bc,s_CDROM__unknown_intr_80122f08,s___d__80122f1c,s_com__s_code___02x__02x__80122eec	Globals starting with '_' overlap smaller symbols at the same address | Subroutine does not return
+8012a28c	FUN_8012a28c	code_80128000.c:8050	visible returns 0 / body: return 0;			
+8012a2a4	FUN_8012a2a4	code_80128000.c:8060	loop / indirect call expression / visible returns 0 / invokes CheckCallback, VSync, printf, puts	CheckCallback,FUN_80129d48,VSync,printf,puts	DAT_801931b0,DAT_801931b4,DAT_801931cd,DAT_80193474,DAT_8019348c,DAT_8019348d,DAT_801cb670,DAT_801cb678,PTR_s_CdlSync_801931d4,PTR_s_NoIntr_80193254,_DAT_801cb688,_DAT_801cb68c,_DAT_801cb690,s_CD_sync_80122f3c,s_CD_timeout__80122eb4,s__s___s__Sync__s__Ready__s_80122ec4	Globals starting with '_' overlap smaller symbols at the same address | Subroutine does not return
+8012a3c8	FUN_8012a3c8	code_80128000.c:8129	loop / indirect call expression / visible returns 0xffffffff, 0 / invokes CheckCallback, VSync, printf, puts	CheckCallback,FUN_80129d48,FUN_8012ac80,VSync,printf,puts	DAT_801931b0,DAT_801931b4,DAT_801931cd,DAT_80193474,DAT_801cb670,DAT_801cb678,_DAT_801cb688,_DAT_801cb68c,_DAT_801cb690,s_CD_timeout__80122eb4,s__s___s__Sync__s__Ready__s_80122ec4	Globals starting with '_' overlap smaller symbols at the same address | Subroutine does not return
+8012a524	FUN_8012a524	code_80128000.c:8206	loop / indirect call expression / visible returns 0 / invokes CheckCallback, VSync, printf, puts	CheckCallback,FUN_80129d48,VSync,printf,puts	DAT_801931b0,DAT_801931b4,DAT_801931cd,DAT_80193474,DAT_8019348c,DAT_8019348d,DAT_8019348e,DAT_801cb670,DAT_801cb678,DAT_801cb680,PTR_s_CdlSync_801931d4,PTR_s_NoIntr_80193254,_DAT_801cb688,_DAT_801cb68c,_DAT_801cb690,s_CD_ready_80122f44,s_CD_timeout__80122eb4,s__s___s__Sync__s__Ready__s_80122ec4	Globals starting with '_' overlap smaller symbols at the same address | Subroutine does not return
+8012a648	FUN_8012a648	code_80128000.c:8294	loop / indirect call expression / visible returns 0xffffffff, 0 / invokes CheckCallback, VSync, printf, puts	CheckCallback,FUN_80129d48,FUN_8012ac80,VSync,printf,puts	DAT_801931b0,DAT_801931b4,DAT_801931cd,DAT_80193474,DAT_801cb670,DAT_801cb678,DAT_801cb680,_DAT_801cb688,_DAT_801cb68c,_DAT_801cb690,s_CD_timeout__80122eb4,s__s___s__Sync__s__Ready__s_80122ec4	Globals starting with '_' overlap smaller symbols at the same address | Subroutine does not return
+8012a7ec	FUN_8012a7ec	code_80128000.c:8388	loop / indirect call expression / invokes CheckCallback, VSync, printf, puts	CheckCallback,FUN_80129d48,FUN_8012a2a4,VSync,printf,puts	DAT_801931b0,DAT_801931b4,DAT_801931b8,DAT_801931c8,DAT_801931cc,DAT_801931cd,DAT_801932f4,DAT_801933f4,DAT_80193474,DAT_80193478,DAT_8019347c,DAT_8019348c,DAT_8019348d,DAT_801cb670,DAT_801cb678,PTR_s_CdlSync_801931d4,PTR_s_NoIntr_80193254,_DAT_801cb688,_DAT_801cb68c,_DAT_801cb690,s_CD_cw_80122f68,s_CD_timeout__80122eb4,s__s____80122f50,s__s___s__Sync__s__Ready__s_80122ec4,s__s__no_param_80122f58	Globals starting with '_' overlap smaller symbols at the same address | Subroutine does not return
+8012a7f4	FUN_8012a7f4	code_80128000.c:8501	loop / indirect call expression / invokes CheckCallback, VSync, printf, puts	CheckCallback,FUN_80129d48,FUN_8012a2a4,VSync,printf,puts	DAT_801931b0,DAT_801931b4,DAT_801931b8,DAT_801931c8,DAT_801931cc,DAT_801931cd,DAT_801932f4,DAT_801933f4,DAT_80193474,DAT_80193478,DAT_8019347c,DAT_8019348c,DAT_8019348d,DAT_801cb670,DAT_801cb678,PTR_s_CdlSync_801931d4,PTR_s_NoIntr_80193254,_DAT_801cb688,_DAT_801cb68c,_DAT_801cb690,s_CD_cw_80122f68,s_CD_timeout__80122eb4,s__s____80122f50,s__s___s__Sync__s__Ready__s_80122ec4,s__s__no_param_80122f58	Globals starting with '_' overlap smaller symbols at the same address | Subroutine does not return
+8012a8a4	FUN_8012a8a4	code_80128000.c:8615	visible returns 0xfffffffe / body: return 0xfffffffe;			
+8012a8ac	FUN_8012a8ac	code_80128000.c:8625	loop / indirect call expression / invokes CheckCallback, VSync, printf, puts	CheckCallback,FUN_80129d48,FUN_8012a2a4,VSync,printf,puts	DAT_801931b0,DAT_801931b4,DAT_801931c8,DAT_801931cc,DAT_801931cd,DAT_801932f4,DAT_801933f4,DAT_80193474,DAT_80193478,DAT_8019347c,DAT_8019348c,DAT_8019348d,DAT_801cb670,DAT_801cb678,PTR_s_CdlSync_801931d4,PTR_s_NoIntr_80193254,_DAT_801cb688,_DAT_801cb68c,_DAT_801cb690,s_CD_cw_80122f68,s_CD_timeout__80122eb4,s__s___s__Sync__s__Ready__s_80122ec4	Globals starting with '_' overlap smaller symbols at the same address | Subroutine does not return
+8012aaa4	FUN_8012aaa4	code_80128000.c:8728	loop / indirect call expression / visible returns 0xffffffff / invokes CheckCallback, VSync, printf, puts	CheckCallback,FUN_80129d48,FUN_8012ac80,VSync,printf,puts	DAT_801931b0,DAT_801931b4,DAT_801931cd,DAT_80193474,DAT_8019348c,DAT_801cb670,DAT_801cb678,_DAT_801cb688,_DAT_801cb68c,_DAT_801cb690,s_CD_timeout__80122eb4,s__s___s__Sync__s__Ready__s_80122ec4	Globals starting with '_' overlap smaller symbols at the same address | Subroutine does not return
+8012abf8	FUN_8012abf8	code_80128000.c:8802	visible returns 0		DAT_80193474,DAT_80193478,DAT_8019347c,DAT_80193480	
+8012ac80	FUN_8012ac80	code_80128000.c:8819	loop		DAT_80193474,DAT_8019347c,DAT_80193480,DAT_80193484,DAT_8019348c,DAT_8019348d,DAT_8019348e	
+8012ad54	FUN_8012ad54	code_80128000.c:8845	visible returns 0		DAT_80193474,DAT_80193478,DAT_8019347c,DAT_80193480,DAT_80193488	
+8012ad6c	FUN_8012ad6c	code_80128000.c:8873	visible returns 0		DAT_80193474,DAT_80193478,DAT_8019347c,DAT_80193480,DAT_80193488	
+8012ae44	FUN_8012ae44	code_80128000.c:8900	invokes InterruptCallback, ResetCallback	InterruptCallback,ResetCallback	DAT_801931b0,DAT_801931b4,DAT_801931c0,_DAT_801931bc	Globals starting with '_' overlap smaller symbols at the same address
+8012ae90	FUN_8012ae90	code_80128000.c:8918	invokes printf, puts / body: puts(s_CD_init__80122fa8); printf(s_addr__08x_80122fb4,&PTR_DAT_80193490);	printf,puts	PTR_DAT_80193490,s_CD_init__80122fa8,s_addr__08x_80122fb4	Subroutine does not return
+8012aebc	FUN_8012aebc	code_80128000.c:8930	loop / invokes InterruptCallback, ResetCallback	FUN_8012a2a4,FUN_8012a7ec,InterruptCallback,ResetCallback	DAT_801931b0,DAT_801931b4,DAT_801931c0,DAT_801931cc,DAT_801931cd,DAT_80193474,DAT_8019347c,DAT_80193480,DAT_80193484,DAT_8019348c,DAT_8019348d,DAT_8019348e,_DAT_801931bc	Globals starting with '_' overlap smaller symbols at the same address
+8012b070	FUN_8012b070	code_80128000.c:8987	loop / invokes VSync, printf, puts	VSync,printf,puts	DAT_801931cd,DAT_8019348c,DAT_8019348d,DAT_801934b8,PTR_s_CdlSync_801931d4,PTR_s_NoIntr_80193254,_DAT_801cb688,_DAT_801cb68c,_DAT_801cb690,s_CD_datasync_80122fc0,s_CD_timeout__80122eb4,s__s___s__Sync__s__Ready__s_80122ec4	Globals starting with '_' overlap smaller symbols at the same address | Subroutine does not return
+8012b174	FUN_8012b174	code_80128000.c:9020	loop / invokes VSync, printf, puts	FUN_8012ac80,VSync,printf,puts	DAT_801931cd,DAT_801934b8,_DAT_801cb688,_DAT_801cb68c,_DAT_801cb690,s_CD_timeout__80122eb4,s__s___s__Sync__s__Ready__s_80122ec4	Globals starting with '_' overlap smaller symbols at the same address | Subroutine does not return
+8012b1d8	CD_getsector	code_80128000.c:9057	loop / visible returns 0		DAT_80193474,DAT_80193480,DAT_80193484,DAT_801934a8,DAT_801934ac,DAT_801934b0,DAT_801934b4,DAT_801934b8	
+8012b2d8	FUN_8012b2d8	code_80128000.c:9084	loop / visible returns 0		DAT_80193474,DAT_80193480,DAT_80193484,DAT_801934a8,DAT_801934ac,DAT_801934b0,DAT_801934b4,DAT_801934b8	
+8012b374	FUN_8012b374	code_80128000.c:9108	loop / visible returns 0		DAT_801934b8	
+8012b3c4	FUN_8012b3c4	code_80128000.c:9123	body: DAT_80193458 = param_1; return;		DAT_80193458	
+8012b3d0	FUN_8012b3d0	code_80128000.c:9134	loop / indirect call expression	FUN_80129d48	DAT_801931b0,DAT_801931b4,DAT_80193474,DAT_8019348c,DAT_8019348d,DAT_801cb670,DAT_801cb678	
+8012b3d8	FUN_8012b3d8	code_80128000.c:9159	loop / indirect call expression	FUN_80129d48	DAT_801931b0,DAT_801931b4,DAT_80193474,DAT_8019348c,DAT_8019348d,DAT_801cb670,DAT_801cb678	
+8012b4a8	puts	code_80128000.c:9185	loop / invokes PUTS_OBJ_28, _putchar, _putchar_flash	PUTS_OBJ_28,_putchar,_putchar_flash		
+8012b4d0	PUTS_OBJ_28	code_80128000.c:9208	loop / invokes _putchar, _putchar_flash	_putchar,_putchar_flash		
+8012b508	CdSearchFile	code_80128000.c:9228	loop / invokes ISO9660_OBJ_108, ISO9660_OBJ_2A4, ISO9660_OBJ_2B0, ISO9660_OBJ_2D8, ISO9660_OBJ_2F8, ISO9660_OBJ_5BC, ISO9660_OBJ_660, printf	ISO9660_OBJ_108,ISO9660_OBJ_2A4,ISO9660_OBJ_2B0,ISO9660_OBJ_2D8,ISO9660_OBJ_2F8,ISO9660_OBJ_5BC,ISO9660_OBJ_660,printf	DAT_801931b8,DAT_801931c4,DAT_801934dc,DAT_801cb6a8,DAT_801cb6b0,s_CdSearchFile__disc_error_8012301c,s_CdSearchFile__searching__s____80123038,s__s__dir_was_not_found_80123004,s__s__found_80123058,s__s__not_found_80123064,s__s__path_level___d__error_80122fe8	Subroutine does not return
+8012b518	FUN_8012b518	code_80128000.c:9360	loop / visible returns 0 / invokes ISO9660_OBJ_108, ISO9660_OBJ_2A4, ISO9660_OBJ_2B0, ISO9660_OBJ_2D8, ISO9660_OBJ_2F8, ISO9660_OBJ_5BC, ISO9660_OBJ_660, printf	ISO9660_OBJ_108,ISO9660_OBJ_2A4,ISO9660_OBJ_2B0,ISO9660_OBJ_2D8,ISO9660_OBJ_2F8,ISO9660_OBJ_5BC,ISO9660_OBJ_660,printf	DAT_801931b8,DAT_801931c4,DAT_801934dc,DAT_801cb6a8,DAT_801cb6b0,s_CdSearchFile__disc_error_8012301c,s_CdSearchFile__searching__s____80123038,s__s__dir_was_not_found_80123004,s__s__found_80123058,s__s__not_found_80123064,s__s__path_level___d__error_80122fe8	Subroutine does not return
+8012b610	ISO9660_OBJ_108	code_80128000.c:9493	loop / visible returns 0 / invokes ISO9660_OBJ_2A4, ISO9660_OBJ_2B0, ISO9660_OBJ_2D8, ISO9660_OBJ_660, printf	ISO9660_OBJ_2A4,ISO9660_OBJ_2B0,ISO9660_OBJ_2D8,ISO9660_OBJ_660,printf	DAT_801931b8,DAT_801cb6a8,DAT_801cb6b0,s_CdSearchFile__disc_error_8012301c,s_CdSearchFile__searching__s____80123038,s__s__dir_was_not_found_80123004,s__s__found_80123058,s__s__not_found_80123064,s__s__path_level___d__error_80122fe8	Subroutine does not return
+8012b640	FUN_8012b640	code_80128000.c:9578	visible returns 0 / body: return 0;			
+8012b6a8	FUN_8012b6a8	code_80128000.c:9588	visible returns 0 / body: return 0;			
+8012b6d8	FUN_8012b6d8	code_80128000.c:9598	loop / visible returns 0 / invokes ISO9660_OBJ_2B0, ISO9660_OBJ_2D8, printf	ISO9660_OBJ_2B0,ISO9660_OBJ_2D8,printf	DAT_801931b8,DAT_801cb6a8,DAT_801cb6b0,s__s__found_80123058,s__s__not_found_80123064	Subroutine does not return
+8012b7ac	ISO9660_OBJ_2A4	code_80128000.c:9652	invokes printf / body: printf(param_1);	printf		Subroutine does not return
+8012b7b4	ISO9660_OBJ_2AC	code_80128000.c:9663	visible returns 0 / body: return 0;			
+8012b7b8	ISO9660_OBJ_2B0	code_80128000.c:9673	body: return;			
+8012b7e0	ISO9660_OBJ_2D8	code_80128000.c:9683	invokes strncmp / body: int iVar1; iVar1 = strncmp(param_1,param_2,0xc); return iVar1 == 0;	strncmp		
+8012b800	ISO9660_OBJ_2F8	code_80128000.c:9696	loop / invokes ISO9660_OBJ_8FC, memcpy, printf, strncmp	ISO9660_OBJ_8FC,memcpy,printf,strncmp	DAT_801931b8,DAT_801934d8,DAT_801cd2a8,DAT_801cdaa8,_DAT_801cd334,s_CD001_801230a0,s_CD_newmedia__Disc_format_error_i_801230a8,s_CD_newmedia__Read_error__PT__08x_801230d8,s_CD_newmedia__Read_error_in_cd_re_80123074,s_CD_newmedia___d_dir_entries_foun_80123130,s_CD_newmedia__sarching_dir___801230fc,s___08x__04x__04x__s_8012311c	Globals starting with '_' overlap smaller symbols at the same address | Subroutine does not return
+8012b86c	FUN_8012b86c	code_80128000.c:9801	visible returns 0 / body: return 0;			
+8012b8ac	FUN_8012b8ac	code_80128000.c:9811	visible returns 0 / body: return 0;			
+8012b904	FUN_8012b904	code_80128000.c:9821	visible returns 0 / body: return 0;			
+8012ba98	FUN_8012ba98	code_80128000.c:9831	visible returns 1 / body: return 1;			
+8012ba9c	ISO9660_OBJ_594	code_80128000.c:9841	body: return;			
+8012bac4	ISO9660_OBJ_5BC	code_80128000.c:9851	loop / visible returns 0xffffffff / invokes ISO9660_OBJ_640, strcmp	ISO9660_OBJ_640,strcmp		
+8012bb48	ISO9660_OBJ_640	code_80128000.c:9884	body: return;			
+8012bb68	ISO9660_OBJ_660	code_80128000.c:9894	invokes ISO9660_OBJ_7F0, ISO9660_OBJ_8FC, printf	FUN_80129bc4,ISO9660_OBJ_7F0,ISO9660_OBJ_8FC,printf	DAT_80123190,DAT_801931b8,DAT_801934d8,DAT_801cb6a8,DAT_801cd2a8,_DAT_801cb6ac,_DAT_801cb6b0,_DAT_801cd2a8,_DAT_801cd2ac,_DAT_801cd2b0,_DAT_801cd2b4,s_CD_cachefile___d_files_found_801231b4,s_CD_cachefile__dir_not_found_80123154,s_CD_cachefile__searching____80123174	Removing unreachable block (ram,0x8012bca0) | Removing unreachable block (ram,0x8012bca8) | Removing unreachable block (ram,0x8012bcc0) | Globals starting with '_' overlap smaller symbols at the same address | Subroutine does not return
+8012bb70	FUN_8012bb70	code_80128000.c:9954	invokes ISO9660_OBJ_7F0, ISO9660_OBJ_8FC, printf	FUN_80129bc4,ISO9660_OBJ_7F0,ISO9660_OBJ_8FC,printf	DAT_80123190,DAT_801931b8,DAT_801934d8,DAT_801cb6a8,DAT_801cd2a8,_DAT_801cb6ac,_DAT_801cb6b0,_DAT_801cd2a8,_DAT_801cd2ac,_DAT_801cd2b0,_DAT_801cd2b4,s_CD_cachefile___d_files_found_801231b4,s_CD_cachefile__dir_not_found_80123154,s_CD_cachefile__searching____80123174	Removing unreachable block (ram,0x8012bca0) | Removing unreachable block (ram,0x8012bca8) | Removing unreachable block (ram,0x8012bcc0) | Globals starting with '_' overlap smaller symbols at the same address | Subroutine does not return
+8012bbfc	FUN_8012bbfc	code_80128000.c:10015	visible returns 0xffffffff / body: return 0xffffffff;			
+8012bc28	FUN_8012bc28	code_80128000.c:10025	visible returns 1 / invokes ISO9660_OBJ_7F0, printf	FUN_80129bc4,ISO9660_OBJ_7F0,printf	DAT_80123190,DAT_801931b8,DAT_801934d8,DAT_801cb6a8,_DAT_801cb6ac,_DAT_801cb6b0,s_CD_cachefile___d_files_found_801231b4	Removing unreachable block (ram,0x8012bca0) | Removing unreachable block (ram,0x8012bca8) | Removing unreachable block (ram,0x8012bcc0) | Globals starting with '_' overlap smaller symbols at the same address | Subroutine does not return
+8012bcdc	ISO9660_OBJ_7D4	code_80128000.c:10075	visible returns 1 / invokes ISO9660_OBJ_7D4, ISO9660_OBJ_7F0, memcpy, printf	FUN_80129bc4,ISO9660_OBJ_7D4,ISO9660_OBJ_7F0,memcpy,printf	DAT_80123190,DAT_80123194,DAT_80123196,DAT_801931b8,DAT_801934d8,DAT_801cb6a8,DAT_801cb6b0,s_CD_cachefile___d_files_found_801231b4,s____02x__02x__02x___8d__s_80123198	Subroutine does not return
+8012bcf8	ISO9660_OBJ_7F0	code_80128000.c:10158	visible returns 1 / invokes ISO9660_OBJ_7D4, ISO9660_OBJ_7F0, printf	FUN_80129bc4,ISO9660_OBJ_7D4,ISO9660_OBJ_7F0,printf	DAT_80123190,DAT_80123194,DAT_80123196,DAT_801931b8,DAT_801934d8,DAT_801cb6a8,DAT_801cb6b0,s_CD_cachefile___d_files_found_801231b4,s____02x__02x__02x___8d__s_80123198	Subroutine does not return
+8012bdd8	ISO9660_OBJ_8D0	code_80128000.c:10239	visible returns 1 / body: return 1;			
+8012bddc	ISO9660_OBJ_8D4	code_80128000.c:10249	body: return;			
+8012be04	ISO9660_OBJ_8FC	code_80128000.c:10259	Purpose unresolved	FUN_80129764,FUN_80129bc4,FUN_8012c528,FUN_8012c628		
+8012be78	strcmp	code_80128000.c:10276	loop / invokes STRCMP_OBJ_5C	STRCMP_OBJ_5C		
+8012bed4	STRCMP_OBJ_5C	code_80128000.c:10309	body: return;			
+8012bee8	strncmp	code_80128000.c:10323	loop / invokes STRNCMP_OBJ_78	STRNCMP_OBJ_78		
+8012bf60	STRNCMP_OBJ_78	code_80128000.c:10366	body: return;			
+8012bf68	FUN_8012bf68	code_80128000.c:10376	indirect call expression / invokes DsGetSector, DsPosToInt, VSync, puts	DsGetSector,DsPosToInt,FUN_8012973c,FUN_80129750,FUN_801299d4,FUN_80129b60,FUN_80129b80,FUN_80129ba4,FUN_8012c2b4,VSync,puts	DAT_80193118,DAT_8019311c,DAT_801934f0,DAT_801934f8,DAT_801934fc,DAT_80193500,DAT_80193504,DAT_80193508,DAT_8019350c,DAT_80193510,DAT_80193514,DAT_80193518,s_CdRead__sector_error_801231d8	
+8012c1e0	FUN_8012c1e0	code_8012c000.c:3	indirect call expression	FUN_8012973c,FUN_80129750,FUN_801299d4,FUN_80129b80	DAT_80193118,DAT_8019311c,DAT_801934f0,DAT_801934f8,DAT_801934fc,DAT_80193508,DAT_8019350c,DAT_80193510,DAT_80193514,DAT_80193518	
+8012c2b4	FUN_8012c2b4	code_8012c000.c:27	visible returns 0xffffffff / invokes DsPosToInt, VSync, puts	DsPosToInt,FUN_801295b8,FUN_801295c8,FUN_801295e8,FUN_80129660,FUN_8012973c,FUN_80129750,FUN_80129764,FUN_801298a0,FUN_80129b80,VSync,puts	DAT_8019311c,DAT_801934e8,DAT_801934ec,DAT_801934f0,DAT_801934f4,DAT_801934fc,DAT_80193500,DAT_80193504,DAT_80193508,s_CdRead__Shell_open____801231f0,s_CdRead__retry____80123208	
+8012c49c	FUN_8012c49c	code_8012c000.c:88	Purpose unresolved	FUN_8012973c,FUN_80129750,FUN_801299d4,FUN_80129b80,FUN_80129ba4	DAT_8019311c,DAT_801934fc,DAT_8019350c,DAT_80193510,DAT_80193514	
+8012c4a4	FUN_8012c4a4	code_8012c000.c:108	Purpose unresolved	FUN_8012973c,FUN_80129750,FUN_801299d4,FUN_80129b80,FUN_80129ba4	DAT_8019311c,DAT_801934fc,DAT_8019350c,DAT_80193510,DAT_80193514	
+8012c528	FUN_8012c528	code_8012c000.c:130	invokes VSync	FUN_801295b8,FUN_8012973c,FUN_80129750,FUN_801299d4,FUN_80129b80,FUN_8012c2b4,VSync	DAT_8019311c,DAT_801934e8,DAT_801934ec,DAT_801934f4,DAT_801934f8,DAT_80193504,DAT_8019350c,DAT_80193510,DAT_80193514	
+8012c628	FUN_8012c628	code_8012c000.c:166	loop / invokes VSync	FUN_8012971c,FUN_8012c2b4,VSync	DAT_801934e8,DAT_801934fc,DAT_80193500,DAT_80193504	
+8012c6f0	FUN_8012c6f0	code_8012c000.c:190	Purpose unresolved		DAT_80193118	
+8012c704	FUN_8012c704	code_8012c000.c:204	Purpose unresolved		DAT_8019311c	
+8012c718	VSync	code_8012c000.c:218	loop / invokes VSYNC_OBJ_164, VSYNC_OBJ_178, VSYNC_OBJ_A4	VSYNC_OBJ_164,VSYNC_OBJ_178,VSYNC_OBJ_A4	DAT_80193530,DAT_80193534,DAT_80193538,DAT_8019353c,DAT_80194668	
+8012c728	FUN_8012c728	code_8012c000.c:260	loop / invokes VSYNC_OBJ_164, VSYNC_OBJ_178, VSYNC_OBJ_A4	VSYNC_OBJ_164,VSYNC_OBJ_178,VSYNC_OBJ_A4	DAT_80193530,DAT_80193534,DAT_80193538,DAT_8019353c,DAT_80194668	
+8012c7bc	VSYNC_OBJ_A4	code_8012c000.c:302	loop / invokes VSYNC_OBJ_178	VSYNC_OBJ_178	DAT_80193530,DAT_80193534,DAT_80193538,DAT_8019353c,DAT_80194668	
+8012c87c	VSYNC_OBJ_164	code_8012c000.c:325	body: return;			
+8012c890	VSYNC_OBJ_178	code_8012c000.c:335	loop / invokes ChangeClearPAD, ChangeClearRCnt, VSYNC_OBJ_200, puts	ChangeClearPAD,ChangeClearRCnt,VSYNC_OBJ_200,puts	DAT_80194668,s_VSync__timeout_80123228	
+8012c918	VSYNC_OBJ_200	code_8012c000.c:356	body: return;			
+8012c928	ChangeClearPAD	code_8012c000.c:366	body: (*(code *)&LAB_000000b0)(); return;			
+8012c938	ChangeClearRCnt	code_8012c000.c:377	body: (*(code *)&LAB_000000c0)(); return;			
+8012c948	ResetCallback	code_8012c000.c:388	body: int iVar1; iVar1 = (**(code **)(PTR_PTR_s__Id__intr_c_v_1_75_1997_02_07_09_80194628 + 0xc))(); return iVar1;		PTR_PTR_s__Id__intr_c_v_1_75_1997_02_07_09_80194628	Unknown calling convention -- yet parameter storage is locked
+8012c950	FUN_8012c950	code_8012c000.c:403	body: int in_v0; (**(code **)(in_v0 + 0xc))(); return;			
+8012c978	InterruptCallback	code_8012c000.c:416	body: (**(code **)(PTR_PTR_s__Id__intr_c_v_1_75_1997_02_07_09_80194628 + 8))(); return;		PTR_PTR_s__Id__intr_c_v_1_75_1997_02_07_09_80194628	
+8012c980	FUN_8012c980	code_8012c000.c:427	body: int in_v0; (**(code **)(in_v0 + 8))(); return;			
+8012c9a8	DMACallback	code_8012c000.c:440	body: (**(code **)(PTR_PTR_s__Id__intr_c_v_1_75_1997_02_07_09_80194628 + 4))(); return;		PTR_PTR_s__Id__intr_c_v_1_75_1997_02_07_09_80194628	
+8012c9b0	FUN_8012c9b0	code_8012c000.c:451	body: int in_v0; (**(code **)(in_v0 + 4))(); return;			
+8012c9d8	VSyncCallback	code_8012c000.c:464	body: int iVar1; iVar1 = (**(code **)(PTR_PTR_s__Id__intr_c_v_1_75_1997_02_07_09_80194628 + 0x14))(4,f); return iVar1;		PTR_PTR_s__Id__intr_c_v_1_75_1997_02_07_09_80194628	
+8012ca0c	VSyncCallbacks	code_8012c000.c:477	body: (**(code **)(PTR_PTR_s__Id__intr_c_v_1_75_1997_02_07_09_80194628 + 0x14))(); return;		PTR_PTR_s__Id__intr_c_v_1_75_1997_02_07_09_80194628	
+8012ca14	FUN_8012ca14	code_8012c000.c:488	body: int in_v0; (**(code **)(in_v0 + 0x14))(); return;			
+8012ca3c	StopCallback	code_8012c000.c:501	body: int iVar1; iVar1 = (**(code **)(PTR_PTR_s__Id__intr_c_v_1_75_1997_02_07_09_80194628 + 0x10))(); return iVar1;		PTR_PTR_s__Id__intr_c_v_1_75_1997_02_07_09_80194628	Unknown calling convention -- yet parameter storage is locked
+8012ca44	FUN_8012ca44	code_8012c000.c:516	body: int in_v0; (**(code **)(in_v0 + 0x10))(); return;			
+8012ca6c	RestartCallback	code_8012c000.c:529	body: int iVar1; iVar1 = (**(code **)(PTR_PTR_s__Id__intr_c_v_1_75_1997_02_07_09_80194628 + 0x18))(); return iVar1;		PTR_PTR_s__Id__intr_c_v_1_75_1997_02_07_09_80194628	Unknown calling convention -- yet parameter storage is locked
+8012ca74	FUN_8012ca74	code_8012c000.c:544	body: int in_v0; (**(code **)(in_v0 + 0x18))(); return;			
+8012ca9c	CheckCallback	code_8012c000.c:557	body: return (uint)DAT_801935a2;		DAT_801935a2	Unknown calling convention -- yet parameter storage is locked
+8012caac	GetIntrMask	code_8012c000.c:569	body: return *DAT_80194630;		DAT_80194630	
+8012cac4	SetIntrMask	code_8012c000.c:579	Purpose unresolved		DAT_80194630	
+8012cadc	INTR_OBJ_194	code_8012c000.c:593	invokes HookEntryInt, INTR_OBJ_26C, INTR_OBJ_69C, setjmp, startIntrDMA, startIntrVSync	FUN_8012d010,FUN_8012d058,HookEntryInt,INTR_OBJ_26C,INTR_OBJ_69C,setjmp,startIntrDMA,startIntrVSync	DAT_801935a0,DAT_801935d8,DAT_801935dc,DAT_801945b8,DAT_8019462c,DAT_80194630,DAT_80194634,PTR_PTR_s__Id__intr_c_v_1_75_1997_02_07_09_80194628	
+8012cbb4	INTR_OBJ_26C	code_8012c000.c:632	loop / indirect call expression / invokes ReturnFromException, printf	ReturnFromException,printf	DAT_801935a0,DAT_801935a2,DAT_801935a4,DAT_801935d0,DAT_8019462c,DAT_80194630,DAT_80194638,s_intr_timeout__04x__04x__80123288,s_unexpected_interrupt__04x__8012326c	Subroutine does not return
+8012cc04	FUN_8012cc04	code_8012c000.c:684	loop / indirect call expression / invokes ReturnFromException, printf	ReturnFromException,printf	DAT_801935a2,DAT_801935d0,DAT_8019462c,DAT_80194630,DAT_80194638,s_intr_timeout__04x__04x__80123288	Subroutine does not return
+8012cd38	FUN_8012cd38	code_8012c000.c:736	invokes INTR_OBJ_410	INTR_OBJ_410	DAT_8019462c,DAT_80194638	
+8012cd58	INTR_OBJ_410	code_8012c000.c:749	invokes ReturnFromException / body: DAT_801935a2 = 0; ReturnFromException(); return;	ReturnFromException	DAT_801935a2	
+8012cd84	INTR_OBJ_43C	code_8012c000.c:761	invokes ChangeClearPAD, ChangeClearRCnt, INTR_OBJ_4EC	ChangeClearPAD,ChangeClearRCnt,INTR_OBJ_4EC	DAT_801935a0,DAT_801935a4,DAT_801935d0,DAT_80194630	
+8012ce34	INTR_OBJ_4EC	code_8012c000.c:805	invokes ChangeClearPAD, ChangeClearRCnt	ChangeClearPAD,ChangeClearRCnt	DAT_80194630	
+8012cecc	INTR_OBJ_584	code_8012c000.c:833	invokes ResetEntryInt	FUN_80125698,ResetEntryInt	DAT_801935a0,DAT_801935d2,DAT_801935d4,DAT_8019462c,DAT_80194630,DAT_80194634	
+8012cf6c	INTR_OBJ_624	code_8012c000.c:860	visible returns 0 / invokes HookEntryInt, INTR_OBJ_68C	FUN_8012d058,HookEntryInt,INTR_OBJ_68C	DAT_801935a0,DAT_801935d2,DAT_801935d4,DAT_801935d8,DAT_80194630,DAT_80194634	
+8012cfd4	INTR_OBJ_68C	code_8012c000.c:881	body: return;			
+8012cfe4	INTR_OBJ_69C	code_8012c000.c:891	loop			
+8012d010	FUN_8012d010	code_8012c000.c:911	body: (*(code *)&LAB_000000a0)(); return;			
+8012d028	ReturnFromException	code_8012c000.c:922	body: (*(code *)&LAB_000000b0)(); return;			Unknown calling convention -- yet parameter storage is locked
+8012d038	ResetEntryInt	code_8012c000.c:935	body: (*(code *)&LAB_000000b0)(); return;			
+8012d048	HookEntryInt	code_8012c000.c:946	body: (*(code *)&LAB_000000b0)(); return;			
+8012d058	FUN_8012d058	code_8012c000.c:957	invokes syscall / body: syscall(0); return;	syscall		
+8012d068	setjmp	code_8012c000.c:970	visible returns 0			
+8012d0a4	longjmp	code_8012c000.c:1004	body: return;			
+8012d0e8	startIntrVSync	code_8012c000.c:1014	invokes INTR_VB_OBJ_F0, InterruptCallback	INTR_VB_OBJ_F0,InterruptCallback	DAT_80194648,DAT_80194668,DAT_8019466c	
+8012d140	INTR_VB_OBJ_58	code_8012c000.c:1028	loop / indirect call expression		DAT_80194648,DAT_80194668	
+8012d148	FUN_8012d148	code_8012c000.c:1051	loop / indirect call expression		DAT_80194648,DAT_80194668	
+8012d1ac	INTR_VB_OBJ_C4	code_8012c000.c:1075	Purpose unresolved		DAT_80194648	
+8012d1d8	INTR_VB_OBJ_F0	code_8012c000.c:1088	loop			
+8012d208	startIntrDMA	code_8012c000.c:1108	invokes INTR_DMA_OBJ_278, InterruptCallback	INTR_DMA_OBJ_278,InterruptCallback	DAT_80194678,DAT_8019467c	
+8012d254	INTR_DMA_OBJ_4C	code_8012c000.c:1121	loop / indirect call expression / invokes printf	printf	DAT_80194678,DAT_8019467c,s_DMA_bus_error__code__08x_801232a8	Subroutine does not return
+8012d25c	FUN_8012d25c	code_8012c000.c:1156	loop / indirect call expression / invokes printf	printf	DAT_80194678,DAT_8019467c,s_DMA_bus_error__code__08x_801232a8	Subroutine does not return
+8012d37c	INTR_DMA_OBJ_174	code_8012c000.c:1192	invokes printf / body: printf(s_MADR__d___08x_801232c4);	printf	s_MADR__d___08x_801232c4	Subroutine does not return
+8012d3a4	FUN_8012d3a4	code_8012c000.c:1203	invokes printf	printf	s_MADR__d___08x_801232c4	Subroutine does not return
+8012d3d4	INTR_DMA_OBJ_1CC	code_8012c000.c:1219	invokes INTR_DMA_OBJ_270	INTR_DMA_OBJ_270	DAT_80194678,DAT_8019467c	
+8012d478	INTR_DMA_OBJ_270	code_8012c000.c:1246	body: return;			
+8012d480	INTR_DMA_OBJ_278	code_8012c000.c:1256	loop			
+8012d4a8	FUN_8012d4a8	code_8012c000.c:1276	Purpose unresolved		DAT_801946a8	
+8012d4bc	FUN_8012d4bc	code_8012c000.c:1292	body: return DAT_801946a8;		DAT_801946a8	
+8012d4d8	FUN_8012d4d8	code_8012c000.c:1306	invokes ResetCallback, SpuClearReverbWorkArea	FUN_8012d518,FUN_801318f8,ResetCallback,SpuClearReverbWorkArea		
+8012d518	FUN_8012d518	code_8012c000.c:1322	loop	FUN_8012fa78	DAT_1f801c00,DAT_1f801d80,DAT_801946c4,DAT_801946d4,_DAT_801cdb3c,_DAT_801cdb40,_DAT_801cdb44	Globals starting with '_' overlap smaller symbols at the same address
+8012d608	SsSetSerialAttr	code_8012c000.c:1383	invokes SpuSetCommonAttr	SpuSetCommonAttr		
+8012d6c8	SsSetMVol	code_8012c000.c:1416	invokes SpuSetCommonAttr	SpuSetCommonAttr		
+8012d718	SSSTART_OBJ_0	code_8012c000.c:1432	loop / invokes InterruptCallback, ResetRCnt, SSSTART_OBJ_170, SSSTART_OBJ_208, SSSTART_OBJ_218, SSSTART_OBJ_C0, SetRCnt	FUN_80125698,FUN_8012d058,InterruptCallback,ResetRCnt,SSSTART_OBJ_170,SSSTART_OBJ_208,SSSTART_OBJ_218,SSSTART_OBJ_C0,SetRCnt	DAT_801946f8,DAT_80194704,DAT_80194708,DAT_80194709,DAT_8019470a,PTR_SsSeqCalledTbyT_80194700	Removing unreachable block (ram,0x8012d8a0)
+8012d7d8	SSSTART_OBJ_C0	code_8012c000.c:1498	invokes InterruptCallback, ResetRCnt, SSSTART_OBJ_170, SSSTART_OBJ_208, SSSTART_OBJ_210, SetRCnt, VSyncCallback, trap	FUN_80125698,FUN_8012d058,InterruptCallback,ResetRCnt,SSSTART_OBJ_170,SSSTART_OBJ_208,SSSTART_OBJ_210,SetRCnt,VSyncCallback,trap	DAT_801946f8,DAT_801946fc,DAT_80194704,DAT_80194708,DAT_80194709,DAT_8019470a,PTR_SsSeqCalledTbyT_80194700	Removing unreachable block (ram,0x8012d87c) | Removing unreachable block (ram,0x8012d830)
+8012d888	SSSTART_OBJ_170	code_8012c000.c:1549	invokes InterruptCallback, ResetRCnt, SSSTART_OBJ_208, SSSTART_OBJ_210, SetRCnt, VSyncCallback	FUN_80125698,FUN_8012d058,InterruptCallback,ResetRCnt,SSSTART_OBJ_208,SSSTART_OBJ_210,SetRCnt,VSyncCallback	DAT_80194704,DAT_80194708,DAT_80194709,DAT_8019470a,PTR_SsSeqCalledTbyT_80194700	
+8012d920	SSSTART_OBJ_208	code_8012c000.c:1583	invokes InterruptCallback / body: InterruptCallback(); FUN_8012d058(); return;	FUN_8012d058,InterruptCallback		
+8012d928	SSSTART_OBJ_210	code_8012c000.c:1595	body: FUN_8012d058(); return;	FUN_8012d058		
+8012d930	SSSTART_OBJ_218	code_8012c000.c:1606	body: return;			
+8012d948	SsStart	code_8012c000.c:1616	invokes SSSTART_OBJ_0 / body: SSSTART_OBJ_0(1); return;	SSSTART_OBJ_0		Unknown calling convention -- yet parameter storage is locked
+8012d968	SsStart2	code_8012c000.c:1631	invokes SSSTART_OBJ_0 / body: SSSTART_OBJ_0(0); return;	SSSTART_OBJ_0		Unknown calling convention -- yet parameter storage is locked
+8012d988	SSSTART_OBJ_270	code_8012c000.c:1646	indirect call expression		DAT_80194704,PTR_SsSeqCalledTbyT_80194700	
+8012d9d4	SSSTART_OBJ_2BC	code_8012c000.c:1660	invokes SSSTART_OBJ_2F4	SSSTART_OBJ_2F4	DAT_8019470c,PTR_SsSeqCalledTbyT_80194700	
+8012d9dc	FUN_8012d9dc	code_8012c000.c:1677	invokes SSSTART_OBJ_2F4	SSSTART_OBJ_2F4	DAT_8019470c,PTR_SsSeqCalledTbyT_80194700	
+8012da0c	SSSTART_OBJ_2F4	code_8012c000.c:1696	body: return;			
+8012da28	SetRCnt	code_8012c000.c:1706	visible returns 1 / invokes COUNTER_OBJ_74, COUNTER_OBJ_94	COUNTER_OBJ_74,COUNTER_OBJ_94	DAT_8019471c	
+8012da9c	COUNTER_OBJ_74	code_8012c000.c:1747	visible returns 1		DAT_8019471c	
+8012dabc	COUNTER_OBJ_94	code_8012c000.c:1765	body: return;			
+8012dac4	GetRCnt	code_8012c000.c:1775	visible returns 0 / invokes COUNTER_OBJ_CC	COUNTER_OBJ_CC		
+8012daf4	COUNTER_OBJ_CC	code_8012c000.c:1791	body: return;			
+8012dafc	StartRCnt	code_8012c000.c:1801	body: *(uint *)(DAT_80194718 + 4) = *(uint *)(DAT_80194718 + 4) | *(uint *)(&DAT_80194720 + (param_1 & 0xffff) * 4); return (uint)((param_1 & 0xffff) < 3);		DAT_80194718,DAT_80194720	
+8012db2c	StopRCnt	code_8012c000.c:1813	visible returns 1 / body: *(uint *)(DAT_80194718 + 4) = *(uint *)(DAT_80194718 + 4) & ~*(uint *)(&DAT_80194720 + (param_1 & 0xffff) * 4); return 1;		DAT_80194718,DAT_80194720	
+8012db60	ResetRCnt	code_8012c000.c:1825	visible returns 0 / invokes COUNTER_OBJ_164	COUNTER_OBJ_164	DAT_8019471c	
+8012db8c	COUNTER_OBJ_164	code_8012c000.c:1842	body: return;			
+8012db98	SsSeqCalledTbyT	code_8012c000.c:1852	loop / invokes _SsSndCrescendo, _SsSndPause, _SsSndPlay, _SsSndReplay, _SsSndStop, _SsSndTempo	FUN_8012f5e8,_SsSndCrescendo,_SsSndPause,_SsSndPlay,_SsSndReplay,_SsSndStop,_SsSndTempo	DAT_801cdb48,_DAT_801cdb3c,_DAT_801cdb40,_DAT_801ce3c8,_DAT_801ce3ca	Globals starting with '_' overlap smaller symbols at the same address | Unknown calling convention -- yet parameter storage is locked
+8012de08	_SsSndCrescendo	code_8012c000.c:1922	invokes CRES_OBJ_1B8, trap	CRES_OBJ_1B8,FUN_80130aa8,FUN_8013102c,trap	DAT_801cdb48	
+8012dfc0	CRES_OBJ_1B8	code_8012c000.c:1982	Purpose unresolved	FUN_8013102c		
+8012e018	_SsSndPause	code_8012c000.c:1999	Purpose unresolved	FUN_80131120	DAT_801cdb48	
+8012e0b8	_SsSndPlay	code_8012c000.c:2018	invokes _SsSeqPlay / body: _SsSeqPlay(param_1,param_2,param_3); return;	_SsSeqPlay		
+8012e0e8	_SsSeqPlay	code_8012c000.c:2029	loop / invokes MIDIREAD_OBJ_DC, MIDIREAD_OBJ_E0, _SsGetSeqData	CONCAT31,MIDIREAD_OBJ_DC,MIDIREAD_OBJ_E0,_SsGetSeqData	DAT_801cdb48	
+8012e1c4	MIDIREAD_OBJ_DC	code_8012c000.c:2073	Purpose unresolved			
+8012e1c8	MIDIREAD_OBJ_E0	code_8012c000.c:2087	body: return;			
+8012e1e4	_SsSeqGetEof	code_8012c000.c:2097	invokes MIDIREAD_OBJ_204, MIDIREAD_OBJ_2D4, MIDIREAD_OBJ_328, _SsSndNextSep	FUN_80131120,MIDIREAD_OBJ_204,MIDIREAD_OBJ_2D4,MIDIREAD_OBJ_328,_SsSndNextSep	DAT_801cdb48	
+8012e2ec	MIDIREAD_OBJ_204	code_8012c000.c:2163	Purpose unresolved			
+8012e2f4	MIDIREAD_OBJ_20C	code_8012c000.c:2177	invokes MIDIREAD_OBJ_2D4, _SsSndNextSep	FUN_80131120,MIDIREAD_OBJ_2D4,_SsSndNextSep		
+8012e3bc	MIDIREAD_OBJ_2D4	code_8012c000.c:2210	invokes _SsSndNextSep	FUN_80131120,_SsSndNextSep		
+8012e410	MIDIREAD_OBJ_328	code_8012c000.c:2231	body: return;			
+8012e428	_SsGetSeqData	code_8012c000.c:2241	indirect call expression / visible returns 0 / invokes MIDIREAD_OBJ_5F8, MIDIREAD_OBJ_654, MIDIREAD_OBJ_6A8, MIDIREAD_OBJ_6BC, MIDIREAD_OBJ_6C8, _SsReadDeltaValue, _SsSeqGetEof	MIDIREAD_OBJ_5F8,MIDIREAD_OBJ_654,MIDIREAD_OBJ_6A8,MIDIREAD_OBJ_6BC,MIDIREAD_OBJ_6C8,_SsReadDeltaValue,_SsSeqGetEof	DAT_801cdb48,_DAT_801cdaa8,_DAT_801cdab0,_DAT_801cdab4	Globals starting with '_' overlap smaller symbols at the same address
+8012e6e0	MIDIREAD_OBJ_5F8	code_8012c000.c:2360	indirect call expression / invokes MIDIREAD_OBJ_6C8	MIDIREAD_OBJ_6C8		
+8012e6f0	MIDIREAD_OBJ_608	code_8012c000.c:2374	invokes MIDIREAD_OBJ_6BC / body: MIDIREAD_OBJ_6BC((int)param_1,(int)param_2); return;	MIDIREAD_OBJ_6BC		Globals starting with '_' overlap smaller symbols at the same address
+8012e710	MIDIREAD_OBJ_628	code_8012c000.c:2387	invokes MIDIREAD_OBJ_6BC / body: MIDIREAD_OBJ_6BC((int)param_1,(int)param_2); return;	MIDIREAD_OBJ_6BC		Globals starting with '_' overlap smaller symbols at the same address
+8012e73c	MIDIREAD_OBJ_654	code_8012c000.c:2400	indirect call expression / invokes MIDIREAD_OBJ_6C8 / body: (*_DAT_801cdab0)(param_1,param_2 >> 0x10); MIDIREAD_OBJ_6C8(); return;	MIDIREAD_OBJ_6C8	_DAT_801cdab0	Globals starting with '_' overlap smaller symbols at the same address
+8012e758	MIDIREAD_OBJ_670	code_8012c000.c:2414	indirect call expression / invokes MIDIREAD_OBJ_6C8, _SsSeqGetEof	MIDIREAD_OBJ_6C8,_SsSeqGetEof	_DAT_801cdab4	Globals starting with '_' overlap smaller symbols at the same address
+8012e790	MIDIREAD_OBJ_6A8	code_8012c000.c:2434	indirect call expression / body: (*_DAT_801cdab4)(param_1 >> 0x10,(int)param_2); return;		_DAT_801cdab4	Globals starting with '_' overlap smaller symbols at the same address
+8012e7a4	MIDIREAD_OBJ_6BC	code_8012c000.c:2447	indirect call expression / body: code *in_v0; (*in_v0)(); return;			
+8012e7b0	MIDIREAD_OBJ_6C8	code_8012c000.c:2460	body: return;			
+8012e7d8	_SsReadDeltaValue	code_8012c000.c:2470	loop		DAT_801cdb48	
+8012e888	_SsSndNextSep	code_8012c000.c:2504	Purpose unresolved		DAT_801cdb48	
+8012e988	_SsSndReplay	code_8012c000.c:2531	Purpose unresolved		DAT_801cdb48	
+8012e9e8	_SsSndStop	code_8012c000.c:2546	loop	FUN_8012f5d8,FUN_80131120	DAT_801cdb48	
+8012eb68	SsSeqStop	code_8012c000.c:2607	invokes _SsSndStop / body: _SsSndStop((int)param_1,0); return;	_SsSndStop		
+8012eb90	SsSepStop	code_8012c000.c:2618	invokes _SsSndStop / body: _SsSndStop((int)param_1,(int)param_2); return;	_SsSndStop		
+8012ebc8	SsSetSerialVol	code_8012c000.c:2631	invokes SpuSetCommonAttr	SpuSetCommonAttr		
+8012ecd8	SsSetTickMode	code_8012c000.c:2666	switch dispatch / invokes SSTICK_OBJ_124, SSTICK_OBJ_138, SSTICK_OBJ_4C	FUN_8012d4bc,SSTICK_OBJ_124,SSTICK_OBJ_138,SSTICK_OBJ_4C	DAT_801946f8,DAT_801946fc,_DAT_801cdb44	Globals starting with '_' overlap smaller symbols at the same address
+8012ed24	SSTICK_OBJ_4C	code_8012c000.c:2741	switch dispatch / invokes SSTICK_OBJ_124, SSTICK_OBJ_138	SSTICK_OBJ_124,SSTICK_OBJ_138	DAT_801946f8,_DAT_801cdb44	Globals starting with '_' overlap smaller symbols at the same address
+8012ed5c	SSTICK_OBJ_84	code_8012c000.c:2805	invokes SSTICK_OBJ_138	SSTICK_OBJ_138	DAT_801946f8,_DAT_801cdb44	Globals starting with '_' overlap smaller symbols at the same address
+8012ed80	SSTICK_OBJ_A8	code_8012c000.c:2825	invokes SSTICK_OBJ_138	SSTICK_OBJ_138	DAT_801946f8,_DAT_801cdb44	Globals starting with '_' overlap smaller symbols at the same address
+8012eda0	SSTICK_OBJ_C8	code_8012c000.c:2843	invokes SSTICK_OBJ_138 / body: _DAT_801cdb44 = 0x78; SSTICK_OBJ_138(); return;	SSTICK_OBJ_138	_DAT_801cdb44	Globals starting with '_' overlap smaller symbols at the same address
+8012edb0	SSTICK_OBJ_D8	code_8012c000.c:2857	invokes SSTICK_OBJ_138 / body: _DAT_801cdb44 = 0xf0; SSTICK_OBJ_138(); return;	SSTICK_OBJ_138	_DAT_801cdb44	Globals starting with '_' overlap smaller symbols at the same address
+8012edc0	SSTICK_OBJ_E8	code_8012c000.c:2871	invokes SSTICK_OBJ_124, SSTICK_OBJ_138	SSTICK_OBJ_124,SSTICK_OBJ_138	_DAT_801cdb44	Globals starting with '_' overlap smaller symbols at the same address
+8012edd8	SSTICK_OBJ_100	code_8012c000.c:2894	invokes SSTICK_OBJ_138	SSTICK_OBJ_138	_DAT_801cdb44	Globals starting with '_' overlap smaller symbols at the same address
+8012edfc	SSTICK_OBJ_124	code_8012c000.c:2913	invokes SSTICK_OBJ_138	SSTICK_OBJ_138	_DAT_801cdb44	Globals starting with '_' overlap smaller symbols at the same address
+8012ee08	caseD_7	code_8012c000.c:2929	body: undefined4 in_v1; _DAT_801cdb44 = in_v1; return;		_DAT_801cdb44	Globals starting with '_' overlap smaller symbols at the same address
+8012ee10	SSTICK_OBJ_138	code_8012c000.c:2944	body: return;			
+8012ee28	_SsSndTempo	code_8012c000.c:2954	invokes TEMPO_OBJ_124, TEMPO_OBJ_130, TEMPO_OBJ_204, trap	TEMPO_OBJ_124,TEMPO_OBJ_130,TEMPO_OBJ_204,trap	DAT_801cdb48,_DAT_801cdb44	Globals starting with '_' overlap smaller symbols at the same address
+8012ef4c	TEMPO_OBJ_124	code_8012c000.c:3028	invokes trap	trap	DAT_801cdb48,_DAT_801cdb44	Globals starting with '_' overlap smaller symbols at the same address
+8012ef58	TEMPO_OBJ_130	code_8012c000.c:3063	invokes trap	trap	DAT_801cdb48,_DAT_801cdb44	Globals starting with '_' overlap smaller symbols at the same address
+8012f02c	TEMPO_OBJ_204	code_8012c000.c:3093	body: int in_v1; *(uint *)(in_v1 + 0x98) = *(uint *)(in_v1 + 0x98) & 0xffffff7f; return;			
+8012f048	see listing	code_8012c000.c:3106	visible returns -1 / invokes _SsVmVSetUp, trap	FUN_8012f408,FUN_8012fdfc,FUN_8012ff88,FUN_801305d8,_SsVmVSetUp,trap	DAT_801ce3fd,DAT_801cebd8,DAT_801cebda,DAT_801cebdb,DAT_801cebdc,DAT_801cebdd,DAT_801cebdf,DAT_801cebe2,DAT_801cebe3,DAT_801cebe4,DAT_801cebe5,DAT_801cebe6,DAT_801cebe7,DAT_801cebe8,DAT_801cebe9,DAT_801cebea,_DAT_801cdb3c,_DAT_801cebc4,_DAT_801cebd0,_DAT_801cebec,_DAT_801cebee,_DAT_801cebf0	Globals starting with '_' overlap smaller symbols at the same address
+8012f390	FUN_8012f390	code_8012c000.c:3198	Purpose unresolved	FUN_80130508	_DAT_801cdb3c,_DAT_801cebf0	Globals starting with '_' overlap smaller symbols at the same address
+8012f408	FUN_8012f408	code_8012c000.c:3228	loop		DAT_801ce8f0,DAT_801ce916,DAT_801ce918,DAT_801ce91a,DAT_801cea98,DAT_801cebdf,DAT_801cebe4,_DAT_801ceb78,_DAT_801cebc4,_DAT_801cebd0,_DAT_801cebee,_DAT_801cebf0	Globals starting with '_' overlap smaller symbols at the same address
+8012f5d8	FUN_8012f5d8	code_8012c000.c:3275	body: _DAT_801ceb78 = 0; return;		_DAT_801ceb78	Globals starting with '_' overlap smaller symbols at the same address
+8012f5e8	FUN_8012f5e8	code_8012c000.c:3289	loop / indirect call expression / invokes SpuGetVoiceEnvelope, SpuSetKey, SpuSetVoiceAttr	CONCAT12,FUN_80132d58,FUN_80133098,SpuGetVoiceEnvelope,SpuSetKey,SpuSetVoiceAttr	DAT_801ce3d2,DAT_801ce3d6,DAT_801ce3da,DAT_801ce3fd,DAT_801ce8f0,DAT_801ce910,DAT_801ce912,DAT_801ce914,DAT_801ce916,DAT_801ce918,DAT_801ce91a,DAT_801cea98,DAT_801ceada,DAT_801cebd4,DAT_801cec08,_DAT_801ce3d0,_DAT_801ce3d2,_DAT_801ce3d4,_DAT_801ce3d8,_DAT_801ce3da,_DAT_801ce908,_DAT_801cea90,_DAT_801cea94,_DAT_801cead8,_DAT_801ceada	Globals starting with '_' overlap smaller symbols at the same address
+8012f5f0	FUN_8012f5f0	code_8012c000.c:3431	loop / indirect call expression / invokes SpuGetVoiceEnvelope, SpuSetKey, SpuSetVoiceAttr	CONCAT12,FUN_80132d58,FUN_80133098,SpuGetVoiceEnvelope,SpuSetKey,SpuSetVoiceAttr	DAT_801ce3d2,DAT_801ce3d6,DAT_801ce3da,DAT_801ce3fd,DAT_801ce8f0,DAT_801ce910,DAT_801ce912,DAT_801ce914,DAT_801ce916,DAT_801ce918,DAT_801ce91a,DAT_801cea98,DAT_801ceada,DAT_801cebd4,DAT_801cec08,_DAT_801ce3d0,_DAT_801ce3d2,_DAT_801ce3d4,_DAT_801ce3d8,_DAT_801ce3da,_DAT_801ce908,_DAT_801cea90,_DAT_801cea94,_DAT_801cead8,_DAT_801ceada	Globals starting with '_' overlap smaller symbols at the same address
+8012fa78	FUN_8012fa78	code_8012c000.c:3574	loop / invokes SpuInitMalloc, SpuSetVoiceAttr	FUN_8012f5e8,FUN_80130508,FUN_80133858,SpuInitMalloc,SpuSetVoiceAttr	DAT_801ce3fd,DAT_801ce8f0,DAT_801ce910,DAT_801cebd4,DAT_801cec08,_DAT_801ce3d0,_DAT_801ce3d2,_DAT_801ce3d4,_DAT_801ce3d6,_DAT_801ce3d8,_DAT_801ce3da,_DAT_801cead8,_DAT_801ceae0,_DAT_801ceae4,_DAT_801ceae8,_DAT_801ceaea,_DAT_801ceb78,_DAT_801cebc0,_DAT_801cebc2,_DAT_801cebf0,_DAT_801cec50	Globals starting with '_' overlap smaller symbols at the same address
+8012fdc8	FUN_8012fdc8	code_8012c000.c:3675	body: undefined2 uVar1; uVar1 = FUN_8012fe64((int)DAT_801cebda,0,DAT_801cebe8,DAT_801cebe9); return uVar1;	FUN_8012fe64	DAT_801cebda,DAT_801cebe8,DAT_801cebe9	
+8012fdfc	FUN_8012fdfc	code_8012c000.c:3688	Purpose unresolved	FUN_8012fe64	DAT_801cebdf,DAT_801cebe4,_DAT_801cebd0	Globals starting with '_' overlap smaller symbols at the same address
+8012fe64	FUN_8012fe64	code_8012c000.c:3706	Purpose unresolved		DAT_80194738,DAT_80194750	
+8012ff88	FUN_8012ff88	code_8012c000.c:3752	loop / invokes SpuSetNoiseClock	SpuSetNoiseClock	DAT_801946b8,DAT_801cdb48,DAT_801ce3fd,DAT_801ce8f0,DAT_801ce910,DAT_801ce912,DAT_801cebd4,DAT_801cebda,DAT_801cebdc,DAT_801cebdd,DAT_801cebe2,DAT_801cebe3,DAT_801cebe5,DAT_801cebe6,DAT_801cebe8,DAT_801cebea,_DAT_801ce3d0,_DAT_801ce3d2,_DAT_801ce3d4,_DAT_801ce3d6,_DAT_801ce3d8,_DAT_801ce3da,_DAT_801cead8,_DAT_801ceada,_DAT_801cebc0,_DAT_801cebcc,_DAT_801cebec	Globals starting with '_' overlap smaller symbols at the same address
+80130508	FUN_80130508	code_80130000.c:3	Purpose unresolved		DAT_801ce3fd,_DAT_801ce3d0,_DAT_801ce3d2,_DAT_801cead8,_DAT_801ceada,_DAT_801cebf0	Globals starting with '_' overlap smaller symbols at the same address
+801305d8	FUN_801305d8	code_80130000.c:37	Purpose unresolved		DAT_801cdb48,DAT_801ce8f0,DAT_801ce910,DAT_801ce912,DAT_801ce914,DAT_801cebdc,DAT_801cebdd,DAT_801cebe2,DAT_801cebe3,DAT_801cebe5,DAT_801cebe6,DAT_801cebea,_DAT_801ce3d0,_DAT_801ce3d2,_DAT_801ce3d4,_DAT_801ce3d6,_DAT_801ce3d8,_DAT_801ce3da,_DAT_801cead8,_DAT_801ceada,_DAT_801cebc0,_DAT_801cebcc,_DAT_801cebec,_DAT_801cebf0	Globals starting with '_' overlap smaller symbols at the same address
+80130aa8	FUN_80130aa8	code_80130000.c:124	loop / invokes _SsVmVSetUp	_SsVmVSetUp	DAT_801946b8,DAT_801cdb48,DAT_801ce8f0,DAT_801ce910,DAT_801ce912,DAT_801cebd4,_DAT_801cebc0,_DAT_801cebc4,_DAT_801cebcc,_DAT_801cebd0	Globals starting with '_' overlap smaller symbols at the same address
+8013102c	FUN_8013102c	code_80130000.c:214	Purpose unresolved		DAT_801cdb48,_DAT_801cebec	Globals starting with '_' overlap smaller symbols at the same address
+80131090	_SsVmGetSeqLVol	code_80130000.c:232	Purpose unresolved		DAT_801cdb48,_DAT_801cebec	Globals starting with '_' overlap smaller symbols at the same address
+801310d8	_SsVmGetSeqRVol	code_80130000.c:246	Purpose unresolved		DAT_801cdb48,_DAT_801cebec	Globals starting with '_' overlap smaller symbols at the same address
+80131120	FUN_80131120	code_80130000.c:260	loop	FUN_80130508	DAT_801946b8,DAT_801cebd4,_DAT_801cebf0	Globals starting with '_' overlap smaller symbols at the same address
+80131128	FUN_80131128	code_80130000.c:288	loop	FUN_80130508	DAT_801946b8,DAT_801cebd4,_DAT_801cebf0	Globals starting with '_' overlap smaller symbols at the same address
+801311d8	_SsVmVSetUp	code_80130000.c:317	invokes VM_VSU_OBJ_B8	VM_VSU_OBJ_B8	DAT_801ceb38,DAT_801cebd9,DAT_801cebde,DAT_801cebdf,_DAT_801cebc2,_DAT_801cebc4,_DAT_801cebcc,_DAT_801cebd0	Globals starting with '_' overlap smaller symbols at the same address
+80131290	VM_VSU_OBJ_B8	code_80130000.c:349	body: return;			
+80131298	FUN_80131298	code_80130000.c:359	invokes SpuFree	SpuFree	_DAT_801cec50	Globals starting with '_' overlap smaller symbols at the same address
+80131318	SsVabOpenHead	code_80130000.c:381	body: short sVar1; sVar1 = FUN_80131428(param_1,(int)param_2,VS_VH2_OBJ_34,0); return sVar1;	FUN_80131428		
+8013134c	VS_VH2_OBJ_34	code_80130000.c:394	invokes SpuMalloc	FUN_80133858,SpuMalloc	_DAT_801cec50	Globals starting with '_' overlap smaller symbols at the same address
+801313b8	FUN_801313b8	code_80130000.c:415	body: short sVar1; sVar1 = FUN_80131428(param_1,(int)param_2,FUN_80131420,param_3); return (int)sVar1;	FUN_80131428		
+801313ec	FUN_801313ec	code_80130000.c:428	body: short sVar1; sVar1 = FUN_80131428(param_1,(int)param_2,FUN_80131420,param_3); return (int)sVar1;	FUN_80131428		
+80131420	FUN_80131420	code_80130000.c:441	visible returns param_2 / body: return param_2;			
+80131428	FUN_80131428	code_80130000.c:451	loop / indirect call expression / visible returns -1	FUN_80133858,FUN_80133880	DAT_801ceb38,_DAT_801cebc2,_DAT_801cec50	Globals starting with '_' overlap smaller symbols at the same address
+80131808	SsVabTransBody	code_80130000.c:591	visible returns -1 / invokes SpuRead, SpuSetTransferMode, SpuSetTransferStartAddr, VS_VTB_OBJ_A4	FUN_80133858,SpuRead,SpuSetTransferMode,SpuSetTransferStartAddr,VS_VTB_OBJ_A4		
+801318ac	VS_VTB_OBJ_A4	code_80130000.c:620	body: return;			
+801318c8	SsVabTransCompleted	code_80130000.c:630	invokes SpuIsTransferCompleted / body: long lVar1; lVar1 = SpuIsTransferCompleted((int)param_1); return (short)lVar1;	SpuIsTransferCompleted		
+801318f8	FUN_801318f8	code_80130000.c:643	invokes _SpuInit / body: _SpuInit(); return;	_SpuInit		
+80131918	_SpuInit	code_80130000.c:657	loop / invokes ResetCallback, SpuStart, _spu_FsetRXX, _spu_init	ResetCallback,SpuStart,_spu_FsetRXX,_spu_init	DAT_80194864,DAT_80194868,DAT_8019486c,DAT_80194870,DAT_80194874,DAT_8019487c,DAT_80194880,DAT_80194882,DAT_80194884,DAT_80194888,DAT_8019488c,DAT_80194890,DAT_801948c2,DAT_801948c4,DAT_801948f4,DAT_80194938,DAT_8019493c,DAT_80194940,DAT_80194e68	Unknown calling convention -- yet parameter storage is locked
+80131a00	SpuStart	code_80130000.c:703	invokes EnableEvent, OpenEvent	EnableEvent,FUN_80125698,FUN_8012d058,FUN_801325d8,OpenEvent	DAT_80194860,DAT_801948c8	Unknown calling convention -- yet parameter storage is locked
+80131a08	FUN_80131a08	code_80130000.c:723	invokes EnableEvent, OpenEvent	EnableEvent,FUN_80125698,FUN_8012d058,FUN_801325d8,OpenEvent	DAT_80194860,DAT_801948c8	
+80131a78	OpenEvent	code_80130000.c:743	body: long lVar1; lVar1 = (*(code *)&LAB_000000b0)(); return lVar1;			
+80131a88	EnableEvent	code_80130000.c:756	body: long lVar1; lVar1 = (*(code *)&LAB_000000b0)(); return lVar1;			
+80131a98	_spu_init	code_80130000.c:769	loop / visible returns 0 / invokes SPU_OBJ_280, _spu_Fw1ts, printf	SPU_OBJ_280,_spu_Fw1ts,printf	DAT_801948d8,DAT_801948e8,DAT_801948f0,DAT_801948f4,DAT_801948f8,DAT_801948fc,DAT_80194900,DAT_80194904,DAT_80194908,DAT_8019490c,DAT_80194910,DAT_80194914,DAT_80194918,DAT_801ceda8,s_SPU_T_O___s__801232f8,s_wait__reset__80123308	Subroutine does not return
+80131b40	FUN_80131b40	code_80130000.c:868	loop / visible returns 0 / invokes SPU_OBJ_280, _spu_Fw1ts	SPU_OBJ_280,_spu_Fw1ts	DAT_801948d8,DAT_801948f0,DAT_801948fc,DAT_80194900,DAT_80194904,DAT_80194908,DAT_8019490c,DAT_80194910,DAT_80194914,DAT_80194918,DAT_801ceda8	
+80131b6c	SPU_OBJ_D4	code_80130000.c:945	loop / visible returns 0 / invokes SPU_OBJ_280, _spu_Fw1ts	SPU_OBJ_280,_spu_Fw1ts	DAT_801948d8,DAT_801948f0,DAT_801948fc,DAT_80194900,DAT_80194904,DAT_80194908,DAT_8019490c,DAT_80194910,DAT_80194914,DAT_80194918,DAT_801ceda8	
+80131d18	SPU_OBJ_280	code_80130000.c:1021	loop / invokes _spu_Fw1ts, printf	_spu_Fw1ts,printf	DAT_801948d8,DAT_801948f0,s_SPU_T_O___s__801232f8,s_wait__dmaf_clear_W__8012332c,s_wait__wrdy_H__	Subroutine does not return
+80131d28	FUN_80131d28	code_80130000.c:1091	loop / invokes _spu_Fw1ts, printf	_spu_Fw1ts,printf	DAT_801948d8,s_SPU_T_O___s__801232f8,s_wait__dmaf_clear_W__8012332c,s_wait__wrdy_H__	Subroutine does not return
+80131e00	SPU_OBJ_390	code_80130000.c:1161	loop / invokes _spu_Fw1ts, printf	_spu_Fw1ts,printf	DAT_801948d8,s_SPU_T_O___s__801232f8,s_wait__dmaf_clear_W__8012332c,s_wait__wrdy_H__	Subroutine does not return
+80131e28	SPU_OBJ_390	code_80130000.c:1224	loop / invokes _spu_Fw1ts, printf	_spu_Fw1ts,printf	DAT_801948d8,s_SPU_T_O___s__801232f8,s_wait__dmaf_clear_W__8012332c,s_wait__wrdy_H__	Subroutine does not return
+80131e94	SPU_OBJ_424	code_80130000.c:1287	body: return;			
+80131ebc	SPU_OBJ_424	code_80130000.c:1297	body: return;			
+80131ed8	_spu_FiDMA	code_80130000.c:1307	loop / indirect call expression / invokes DeliverEvent, SPU_OBJ_4EC, _spu_Fw1ts	DeliverEvent,SPU_OBJ_4EC,_spu_Fw1ts	DAT_801948d8,DAT_80194910,DAT_80194928	
+80131ee0	FUN_80131ee0	code_80130000.c:1338	loop / indirect call expression / invokes DeliverEvent, SPU_OBJ_4EC, _spu_Fw1ts	DeliverEvent,SPU_OBJ_4EC,_spu_Fw1ts	DAT_801948d8,DAT_80194910	
+80131f84	SPU_OBJ_4EC	code_80130000.c:1370	body: return;			
+80131f94	_spu_Fr_	code_80130000.c:1380	invokes SPU_OBJ_AB0, _spu_Fw1ts	SPU_OBJ_AB0,_spu_Fw1ts	DAT_801948d8,DAT_801948dc,DAT_801948e0,DAT_801948e4,DAT_80194928	
+80131f9c	FUN_80131f9c	code_80130000.c:1399	invokes SPU_OBJ_AB0, _spu_Fw1ts	SPU_OBJ_AB0,_spu_Fw1ts	DAT_801948d8,DAT_801948dc,DAT_801948e0,DAT_801948e4,DAT_80194928	
+8013203c	_spu_t	code_80130000.c:1420	loop / visible returns 0xfffffffe, 0 / invokes SPU_OBJ_78C, SPU_OBJ_814, SPU_OBJ_A88, SPU_OBJ_AB0	SPU_OBJ_78C,SPU_OBJ_814,SPU_OBJ_A88,SPU_OBJ_AB0	DAT_801948d8,DAT_801948dc,DAT_801948e0,DAT_801948e4,DAT_801948f0,DAT_80194900,DAT_80194928,DAT_8019492c,DAT_80194930	
+8013204c	FUN_8013204c	code_80130000.c:1509	loop / visible returns 0xfffffffe, 0 / invokes SPU_OBJ_78C, SPU_OBJ_814, SPU_OBJ_A88, SPU_OBJ_AB0	SPU_OBJ_78C,SPU_OBJ_814,SPU_OBJ_A88,SPU_OBJ_AB0	DAT_801948d8,DAT_801948dc,DAT_801948e0,DAT_801948e4,DAT_801948f0,DAT_80194900,DAT_80194928,DAT_8019492c,DAT_80194930	
+80132224	SPU_OBJ_78C	code_80130000.c:1600	visible returns 0		DAT_801948dc,DAT_801948e0,DAT_801948e4,DAT_80194928,DAT_8019492c,DAT_80194930	
+801322ac	SPU_OBJ_814	code_80130000.c:1621	body: return;			
+801322bc	_spu_Fw	code_80130000.c:1631	visible returns param_2 / invokes SPU_OBJ_280, SPU_OBJ_894, _spu_t	SPU_OBJ_280,SPU_OBJ_894,_spu_t	DAT_801948f0,DAT_801948f4,DAT_80194900	
+801322c4	FUN_801322c4	code_80130000.c:1651	visible returns param_2 / invokes SPU_OBJ_280, SPU_OBJ_894, _spu_t	SPU_OBJ_280,SPU_OBJ_894,_spu_t	DAT_801948f0,DAT_80194900	
+8013232c	SPU_OBJ_894	code_80130000.c:1672	body: return;			
+80132340	_spu_Fr	code_80130000.c:1682	visible returns param_2 / invokes _spu_t	_spu_t	DAT_801948f0,DAT_80194900	
+801323a4	_spu_FsetRXX	code_80130000.c:1695	invokes SPU_OBJ_948	SPU_OBJ_948	DAT_801948d8,DAT_80194900	
+801323e0	SPU_OBJ_948	code_80130000.c:1711	body: return;			
+801323e8	_spu_FsetRXXa	code_80130000.c:1721	visible returns param_2 / invokes SPU_OBJ_9EC, trap	SPU_OBJ_9EC,trap	DAT_801948d8,DAT_801948fc,DAT_80194900,DAT_80194904,DAT_80194908	
+80132484	SPU_OBJ_9EC	code_80130000.c:1750	body: return;			
+8013248c	_spu_FgetRXXa	code_80130000.c:1760	invokes SPU_OBJ_A28	SPU_OBJ_A28	DAT_801948d8	
+801324c0	SPU_OBJ_A28	code_80130000.c:1776	body: return;			
+801324c8	_spu_FsetPCR	code_80130000.c:1786	invokes SPU_OBJ_A7C	SPU_OBJ_A7C	DAT_801948e8	
+80132514	SPU_OBJ_A7C	code_80130000.c:1802	Purpose unresolved			
+80132520	SPU_OBJ_A88	code_80130000.c:1816	body: *DAT_801948ec = *DAT_801948ec & 0xf0ffffff | 0x20000000; return;		DAT_801948ec	
+80132548	SPU_OBJ_AB0	code_80130000.c:1827	body: *DAT_801948ec = *DAT_801948ec & 0xf0ffffff | 0x22000000; return;		DAT_801948ec	
+80132570	_spu_Fw1ts	code_80130000.c:1838	invokes SPU_OBJ_B18 / body: SPU_OBJ_B18(); return;	SPU_OBJ_B18		
+801325b0	SPU_OBJ_B18	code_80130000.c:1849	loop			
+801325d8	FUN_801325d8	code_80130000.c:1863	invokes DMACallback / body: DMACallback(4,param_1); return;	DMACallback		
+80132608	FUN_80132608	code_80130000.c:1876	invokes CloseEvent, DisableEvent	CloseEvent,DisableEvent,FUN_80125698,FUN_8012d058,FUN_801325d8	DAT_80194860,DAT_801948c8,DAT_80194910,DAT_80194914	
+80132688	CloseEvent	code_80130000.c:1898	body: long lVar1; lVar1 = (*(code *)&LAB_000000b0)(); return lVar1;			
+80132698	DisableEvent	code_80130000.c:1911	body: long lVar1; lVar1 = (*(code *)&LAB_000000b0)(); return lVar1;			
+801326a8	SpuInitMalloc	code_80130000.c:1924	invokes S_M_INIT_OBJ_4C	S_M_INIT_OBJ_4C	DAT_80194900,DAT_80194938,DAT_8019493c,DAT_80194940	
+801326f4	S_M_INIT_OBJ_4C	code_80130000.c:1947	body: return;			
+80132708	SpuMalloc	code_80130000.c:1961	loop / visible returns -1 / invokes S_M_M_OBJ_12C, S_M_M_OBJ_54, _spu_gcSPU	S_M_M_OBJ_12C,S_M_M_OBJ_54,_spu_gcSPU	DAT_80194870,DAT_80194900,DAT_80194908,DAT_80194938,DAT_80194940	Removing unreachable block (ram,0x80132840) | Removing unreachable block (ram,0x80132904) | Removing unreachable block (ram,0x80132918) | Removing unreachable block (ram,0x80132938) | Removing unreachable block (ram,0x80132974) | Removing unreachable block (ram,0x80132864) | Removing unreachable block (ram,0x8013287c) | Removing unreachable block (ram,0x80132894)
+80132710	FUN_80132710	code_80130000.c:2013	loop / visible returns 0xffffffff / invokes S_M_M_OBJ_12C, S_M_M_OBJ_54, _spu_gcSPU	S_M_M_OBJ_12C,S_M_M_OBJ_54,_spu_gcSPU	DAT_80194900,DAT_80194908,DAT_80194938,DAT_80194940	Removing unreachable block (ram,0x80132840) | Removing unreachable block (ram,0x80132904) | Removing unreachable block (ram,0x80132918) | Removing unreachable block (ram,0x80132938) | Removing unreachable block (ram,0x80132974) | Removing unreachable block (ram,0x80132864) | Removing unreachable block (ram,0x8013287c) | Removing unreachable block (ram,0x80132894)
+8013275c	S_M_M_OBJ_54	code_80130000.c:2067	loop / invokes S_M_M_OBJ_12C, S_M_M_OBJ_2A8, _spu_gcSPU	S_M_M_OBJ_12C,S_M_M_OBJ_2A8,_spu_gcSPU	DAT_80194900,DAT_80194908,DAT_80194938,DAT_8019493c,DAT_80194940	
+80132834	S_M_M_OBJ_12C	code_80130000.c:2147	invokes S_M_M_OBJ_2A8, _spu_gcSPU	S_M_M_OBJ_2A8,_spu_gcSPU	DAT_80194938,DAT_8019493c,DAT_80194940	
+801329b0	S_M_M_OBJ_2A8	code_80130000.c:2205	body: return;			
+801329d8	_spu_gcSPU	code_80130000.c:2215	loop / invokes S_M_INT_OBJ_270, S_M_INT_OBJ_C4	S_M_INT_OBJ_270,S_M_INT_OBJ_C4	DAT_8019493c,DAT_80194940	
+80132a2c	S_M_INT_OBJ_54	code_80130000.c:2332	loop / invokes S_M_INT_OBJ_270, S_M_INT_OBJ_C4	S_M_INT_OBJ_270,S_M_INT_OBJ_C4	DAT_8019493c,DAT_80194940	
+80132a9c	S_M_INT_OBJ_C4	code_80130000.c:2456	loop / invokes S_M_INT_OBJ_270, S_M_INT_OBJ_C4	S_M_INT_OBJ_270,S_M_INT_OBJ_C4	DAT_8019493c,DAT_80194940	
+80132c48	S_M_INT_OBJ_270	code_80130000.c:2574	loop		DAT_8019493c,DAT_80194940	
+80132cd8	SpuFree	code_80130000.c:2607	loop / invokes S_M_F_OBJ_64, _spu_gcSPU	S_M_F_OBJ_64,_spu_gcSPU	DAT_80194938,DAT_80194940	
+80132d3c	S_M_F_OBJ_64	code_80130000.c:2635	invokes _spu_gcSPU / body: _spu_gcSPU(); return;	_spu_gcSPU		
+80132d58	FUN_80132d58	code_80130000.c:2646	invokes _SpuSetAnyVoice / body: _SpuSetAnyVoice(param_1,param_2,0xca,0xcb); return;	_SpuSetAnyVoice		
+80132d88	_SpuSetAnyVoice	code_80130000.c:2659	invokes S_SAV_OBJ_130, S_SAV_OBJ_200, S_SAV_OBJ_2A4, S_SAV_OBJ_2AC, S_SAV_OBJ_2B4	S_SAV_OBJ_130,S_SAV_OBJ_200,S_SAV_OBJ_2A4,S_SAV_OBJ_2AC,S_SAV_OBJ_2B4	DAT_80194890,DAT_801948c4,DAT_801948d8	
+80132eb8	S_SAV_OBJ_130	code_80130000.c:2729	invokes S_SAV_OBJ_2AC / body: S_SAV_OBJ_2AC(); return;	S_SAV_OBJ_2AC		
+80132ec8	S_SAV_OBJ_140	code_80130000.c:2740	invokes S_SAV_OBJ_200, S_SAV_OBJ_2AC	S_SAV_OBJ_200,S_SAV_OBJ_2AC	DAT_80194890,DAT_801948c4,DAT_801948d8	
+80132f88	S_SAV_OBJ_200	code_80130000.c:2771	invokes S_SAV_OBJ_2AC / body: S_SAV_OBJ_2AC(); return;	S_SAV_OBJ_2AC		
+80132f9c	S_SAV_OBJ_214	code_80130000.c:2782	invokes S_SAV_OBJ_2A4	S_SAV_OBJ_2A4	DAT_80194890,DAT_801948c4,DAT_801948d8	
+8013302c	S_SAV_OBJ_2A4	code_80130000.c:2809	body: uint in_v0; uint in_t0; return in_t0 & (in_v0 | 0xffff) & 0xffffff;			
+80133034	S_SAV_OBJ_2AC	code_80130000.c:2822	body: uint in_t2; return in_t2 & 0xffffff;			
+8013303c	S_SAV_OBJ_2B4	code_80130000.c:2834	body: uint in_v0; uint in_t2; return in_t2 & in_v0;			
+80133048	SpuSetNoiseClock	code_80130000.c:2847	Purpose unresolved		DAT_801948d8	
+80133098	FUN_80133098	code_80130000.c:2865	invokes _SpuSetAnyVoice / body: _SpuSetAnyVoice(param_1,param_2,0xcc,0xcd); return;	_SpuSetAnyVoice		
+801330c8	SpuClearReverbWorkArea	code_80130000.c:2878	loop / visible returns 0 / invokes S_CRWA_OBJ_170, S_CRWA_OBJ_9C, WaitEvent, _SpuIsInAllocateArea_, _spu_t	S_CRWA_OBJ_170,S_CRWA_OBJ_9C,WaitEvent,_SpuIsInAllocateArea_,_spu_t	DAT_80194860,DAT_801948f4,DAT_80194900,DAT_80194910,DAT_80194948,DAT_80194e68	
+80133164	S_CRWA_OBJ_9C	code_80130000.c:2941	loop / visible returns 0 / invokes WaitEvent, _spu_t	WaitEvent,_spu_t	DAT_80194860,DAT_801948f4,DAT_80194910,DAT_80194948	
+80133238	S_CRWA_OBJ_170	code_80130000.c:2991	body: return;			
+80133268	WaitEvent	code_80130000.c:3001	body: long lVar1; lVar1 = (*(code *)&LAB_000000b0)(); return lVar1;			
+80133278	_SpuIsInAllocateArea	code_80130000.c:3014	loop / visible returns 0, 1 / invokes S_M_UTIL_OBJ_78	S_M_UTIL_OBJ_78	DAT_80194940	
+801332a4	S_M_UTIL_OBJ_2C	code_80130000.c:3047	loop / visible returns 0, 1			
+801332f0	S_M_UTIL_OBJ_78	code_80130000.c:3074	body: return;			
+801332f8	_SpuIsInAllocateArea_	code_80130000.c:3084	loop / visible returns 0, 1 / invokes S_M_UTIL_OBJ_104	S_M_UTIL_OBJ_104	DAT_80194900,DAT_80194940	
+80133330	S_M_UTIL_OBJ_B8	code_80130000.c:3119	loop / visible returns 0, 1			
+8013337c	S_M_UTIL_OBJ_104	code_80130000.c:3146	body: return;			
+80133388	SpuSetKey	code_80130000.c:3156	invokes S_SK_OBJ_1AC, S_SK_OBJ_1B4	S_SK_OBJ_1AC,S_SK_OBJ_1B4	DAT_80194864,DAT_8019488c,DAT_80194890,DAT_801948c4,DAT_801948d8,_DAT_801ceda8,_DAT_801cedaa,_DAT_801cedac,_DAT_801cedae	Globals starting with '_' overlap smaller symbols at the same address
+80133534	S_SK_OBJ_1AC	code_80130000.c:3218	body: undefined4 in_v0; DAT_80194864 = in_v0; return;		DAT_80194864	
+8013353c	S_SK_OBJ_1B4	code_80130000.c:3231	body: return;			
+80133548	SpuRead	code_80130000.c:3241	invokes _spu_Fw	_spu_Fw	DAT_8019490c,DAT_80194910	
+801335a8	SpuWrite0	code_80130000.c:3260	invokes S_W0_OBJ_B8, WaitEvent, _spu_t	S_W0_OBJ_B8,WaitEvent,_spu_t	DAT_80194860,DAT_801948f0,DAT_801948f4,DAT_80194900,DAT_80194910,DAT_80194948	
+80133660	S_W0_OBJ_B8	code_80130000.c:3303	loop / invokes S_W0_OBJ_B8, WaitEvent, _spu_t	S_W0_OBJ_B8,WaitEvent,_spu_t	DAT_80194860,DAT_801948f4,DAT_80194910,DAT_80194948	
+80133708	SpuSetTransferStartAddr	code_80130000.c:3348	visible returns 0 / invokes S_STSA_OBJ_4C, _spu_FsetRXXa	S_STSA_OBJ_4C,_spu_FsetRXXa	DAT_801948f0	
+80133754	S_STSA_OBJ_4C	code_80130000.c:3365	body: return;			
+80133768	SpuSetTransferMode	code_80130000.c:3375	visible returns 0 / invokes S_STM_OBJ_1C	S_STM_OBJ_1C	DAT_80194868,DAT_801948f4	
+80133784	S_STM_OBJ_1C	code_80130000.c:3393	Purpose unresolved		DAT_80194868,DAT_801948f4	
+80133798	SpuIsTransferCompleted	code_80130000.c:3407	loop / invokes S_ITC_OBJ_88, S_ITC_OBJ_90, TestEvent	S_ITC_OBJ_88,S_ITC_OBJ_90,TestEvent	DAT_80194860,DAT_80194868,DAT_8019490c	
+801337a0	FUN_801337a0	code_80130000.c:3440	loop / invokes S_ITC_OBJ_88, S_ITC_OBJ_90, TestEvent	S_ITC_OBJ_88,S_ITC_OBJ_90,TestEvent	DAT_80194860,DAT_8019490c	
+80133820	S_ITC_OBJ_88	code_80130000.c:3474	body: undefined4 in_v0; DAT_8019490c = in_v0; return;		DAT_8019490c	
+80133828	S_ITC_OBJ_90	code_80130000.c:3487	body: return;			
+80133848	TestEvent	code_80130000.c:3497	body: long lVar1; lVar1 = (*(code *)&LAB_000000b0)(); return lVar1;			
+80133858	FUN_80133858	code_80130000.c:3510	body: DAT_8019490c = (uint)(param_1 != 1); return;		DAT_8019490c	
+80133880	FUN_80133880	code_80130000.c:3523	body: return DAT_8019490c != 1;		DAT_8019490c	
+80133898	SpuSetCommonAttr	code_80130000.c:3535	switch dispatch / invokes S_SCA_OBJ_274, S_SCA_OBJ_2C8, S_SCA_OBJ_31C, S_SCA_OBJ_370	S_SCA_OBJ_274,S_SCA_OBJ_2C8,S_SCA_OBJ_31C,S_SCA_OBJ_370	DAT_801948d8	
+801338f0	S_SCA_OBJ_58	code_80130000.c:3681	switch dispatch / invokes S_SCA_OBJ_274, S_SCA_OBJ_2C8, S_SCA_OBJ_31C, S_SCA_OBJ_370	S_SCA_OBJ_274,S_SCA_OBJ_2C8,S_SCA_OBJ_31C,S_SCA_OBJ_370	DAT_801948d8	
+801338f8	S_SCA_OBJ_60	code_80130000.c:3783	switch dispatch / invokes S_SCA_OBJ_274, S_SCA_OBJ_2C8, S_SCA_OBJ_31C, S_SCA_OBJ_370	S_SCA_OBJ_274,S_SCA_OBJ_2C8,S_SCA_OBJ_31C,S_SCA_OBJ_370	DAT_801948d8	
+80133900	S_SCA_OBJ_68	code_80130000.c:3885	switch dispatch / invokes S_SCA_OBJ_274, S_SCA_OBJ_2C8, S_SCA_OBJ_31C, S_SCA_OBJ_370	S_SCA_OBJ_274,S_SCA_OBJ_2C8,S_SCA_OBJ_31C,S_SCA_OBJ_370	DAT_801948d8	
+80133908	S_SCA_OBJ_70	code_80130000.c:3987	switch dispatch / invokes S_SCA_OBJ_274, S_SCA_OBJ_2C8, S_SCA_OBJ_31C, S_SCA_OBJ_370	S_SCA_OBJ_274,S_SCA_OBJ_2C8,S_SCA_OBJ_31C,S_SCA_OBJ_370	DAT_801948d8	
+80133910	S_SCA_OBJ_78	code_80130000.c:4089	switch dispatch / invokes S_SCA_OBJ_274, S_SCA_OBJ_2C8, S_SCA_OBJ_31C, S_SCA_OBJ_370	S_SCA_OBJ_274,S_SCA_OBJ_2C8,S_SCA_OBJ_31C,S_SCA_OBJ_370	DAT_801948d8	
+80133918	S_SCA_OBJ_80	code_80130000.c:4191	switch dispatch / invokes S_SCA_OBJ_274, S_SCA_OBJ_2C8, S_SCA_OBJ_31C, S_SCA_OBJ_370	S_SCA_OBJ_274,S_SCA_OBJ_2C8,S_SCA_OBJ_31C,S_SCA_OBJ_370	DAT_801948d8	
+80133920	S_SCA_OBJ_88	code_80130000.c:4293	switch dispatch / invokes S_SCA_OBJ_274, S_SCA_OBJ_2C8, S_SCA_OBJ_31C, S_SCA_OBJ_370	S_SCA_OBJ_274,S_SCA_OBJ_2C8,S_SCA_OBJ_31C,S_SCA_OBJ_370	DAT_801948d8	
+80133928	S_SCA_OBJ_90	code_80130000.c:4395	switch dispatch / invokes S_SCA_OBJ_274, S_SCA_OBJ_2C8, S_SCA_OBJ_31C, S_SCA_OBJ_370	S_SCA_OBJ_274,S_SCA_OBJ_2C8,S_SCA_OBJ_31C,S_SCA_OBJ_370	DAT_801948d8	Removing unreachable block (ram,0x80133938) | Removing unreachable block (ram,0x8013394c) | Removing unreachable block (ram,0x80133954) | Removing unreachable block (ram,0x80133958)
+80133930	S_SCA_OBJ_98	code_80130000.c:4498	switch dispatch / invokes S_SCA_OBJ_274, S_SCA_OBJ_2C8, S_SCA_OBJ_31C, S_SCA_OBJ_370	S_SCA_OBJ_274,S_SCA_OBJ_2C8,S_SCA_OBJ_31C,S_SCA_OBJ_370	DAT_801948d8	
+801339b0	S_SCA_OBJ_118	code_80130000.c:4602	invokes S_SCA_OBJ_274, S_SCA_OBJ_2C8, S_SCA_OBJ_31C, S_SCA_OBJ_370	S_SCA_OBJ_274,S_SCA_OBJ_2C8,S_SCA_OBJ_31C,S_SCA_OBJ_370	DAT_801948d8	
+801339b8	S_SCA_OBJ_120	code_80130000.c:4661	invokes S_SCA_OBJ_274, S_SCA_OBJ_2C8, S_SCA_OBJ_31C, S_SCA_OBJ_370	S_SCA_OBJ_274,S_SCA_OBJ_2C8,S_SCA_OBJ_31C,S_SCA_OBJ_370	DAT_801948d8	
+801339c0	S_SCA_OBJ_128	code_80130000.c:4720	invokes S_SCA_OBJ_274, S_SCA_OBJ_2C8, S_SCA_OBJ_31C, S_SCA_OBJ_370	S_SCA_OBJ_274,S_SCA_OBJ_2C8,S_SCA_OBJ_31C,S_SCA_OBJ_370	DAT_801948d8	
+801339c8	S_SCA_OBJ_130	code_80130000.c:4779	invokes S_SCA_OBJ_274, S_SCA_OBJ_2C8, S_SCA_OBJ_31C, S_SCA_OBJ_370	S_SCA_OBJ_274,S_SCA_OBJ_2C8,S_SCA_OBJ_31C,S_SCA_OBJ_370	DAT_801948d8	
+801339d0	S_SCA_OBJ_138	code_80130000.c:4838	invokes S_SCA_OBJ_274, S_SCA_OBJ_2C8, S_SCA_OBJ_31C, S_SCA_OBJ_370	S_SCA_OBJ_274,S_SCA_OBJ_2C8,S_SCA_OBJ_31C,S_SCA_OBJ_370	DAT_801948d8	
+801339d8	S_SCA_OBJ_140	code_80130000.c:4897	invokes S_SCA_OBJ_274, S_SCA_OBJ_2C8, S_SCA_OBJ_31C, S_SCA_OBJ_370	S_SCA_OBJ_274,S_SCA_OBJ_2C8,S_SCA_OBJ_31C,S_SCA_OBJ_370	DAT_801948d8	
+801339e0	S_SCA_OBJ_148	code_80130000.c:4956	invokes S_SCA_OBJ_274, S_SCA_OBJ_2C8, S_SCA_OBJ_31C, S_SCA_OBJ_370	S_SCA_OBJ_274,S_SCA_OBJ_2C8,S_SCA_OBJ_31C,S_SCA_OBJ_370	DAT_801948d8	
+801339e8	S_SCA_OBJ_150	code_80130000.c:5015	invokes S_SCA_OBJ_274, S_SCA_OBJ_2C8, S_SCA_OBJ_31C, S_SCA_OBJ_370	S_SCA_OBJ_274,S_SCA_OBJ_2C8,S_SCA_OBJ_31C,S_SCA_OBJ_370	DAT_801948d8	Removing unreachable block (ram,0x801339f8) | Removing unreachable block (ram,0x80133a0c) | Removing unreachable block (ram,0x80133a14) | Removing unreachable block (ram,0x80133a18)
+801339f0	S_SCA_OBJ_158	code_80130000.c:5074	invokes S_SCA_OBJ_274, S_SCA_OBJ_2C8, S_SCA_OBJ_31C, S_SCA_OBJ_370	S_SCA_OBJ_274,S_SCA_OBJ_2C8,S_SCA_OBJ_31C,S_SCA_OBJ_370	DAT_801948d8	
+80133b0c	S_SCA_OBJ_274	code_80130000.c:5138	invokes S_SCA_OBJ_2C8, S_SCA_OBJ_31C, S_SCA_OBJ_370	S_SCA_OBJ_2C8,S_SCA_OBJ_31C,S_SCA_OBJ_370	DAT_801948d8	
+80133b60	S_SCA_OBJ_2C8	code_80130000.c:5175	invokes S_SCA_OBJ_31C, S_SCA_OBJ_370	S_SCA_OBJ_31C,S_SCA_OBJ_370	DAT_801948d8	
+80133bb4	S_SCA_OBJ_31C	code_80130000.c:5205	invokes S_SCA_OBJ_370	S_SCA_OBJ_370	DAT_801948d8	
+80133c08	S_SCA_OBJ_370	code_80130000.c:5228	Purpose unresolved			
+80133c18	SpuSetVoiceAttr	code_80130000.c:5242	switch dispatch / loop / invokes S_SVA_OBJ_1A0, S_SVA_OBJ_280, S_SVA_OBJ_480, S_SVA_OBJ_5C0, _spu_FsetRXXa, _spu_note2pitch	S_SVA_OBJ_1A0,S_SVA_OBJ_280,S_SVA_OBJ_480,S_SVA_OBJ_5C0,_spu_FsetRXXa,_spu_note2pitch	DAT_80194894,DAT_801948d8,s_mode	
+80133d54	S_SVA_OBJ_13C	code_80130000.c:5446	switch dispatch / loop / invokes S_SVA_OBJ_1A0, S_SVA_OBJ_280, S_SVA_OBJ_480, S_SVA_OBJ_5C0, _spu_FsetRXXa, _spu_note2pitch	S_SVA_OBJ_1A0,S_SVA_OBJ_280,S_SVA_OBJ_480,S_SVA_OBJ_5C0,_spu_FsetRXXa,_spu_note2pitch	DAT_801948d8	
+80133d5c	S_SVA_OBJ_144	code_80130000.c:5656	switch dispatch / loop / invokes S_SVA_OBJ_1A0, S_SVA_OBJ_280, S_SVA_OBJ_480, S_SVA_OBJ_5C0, _spu_FsetRXXa, _spu_note2pitch	S_SVA_OBJ_1A0,S_SVA_OBJ_280,S_SVA_OBJ_480,S_SVA_OBJ_5C0,_spu_FsetRXXa,_spu_note2pitch	DAT_801948d8	
+80133d64	S_SVA_OBJ_14C	code_80130000.c:5866	switch dispatch / loop / invokes S_SVA_OBJ_1A0, S_SVA_OBJ_280, S_SVA_OBJ_480, S_SVA_OBJ_5C0, _spu_FsetRXXa, _spu_note2pitch	S_SVA_OBJ_1A0,S_SVA_OBJ_280,S_SVA_OBJ_480,S_SVA_OBJ_5C0,_spu_FsetRXXa,_spu_note2pitch	DAT_801948d8	
+80133d6c	S_SVA_OBJ_154	code_80130000.c:6076	switch dispatch / loop / invokes S_SVA_OBJ_1A0, S_SVA_OBJ_280, S_SVA_OBJ_480, S_SVA_OBJ_5C0, _spu_FsetRXXa, _spu_note2pitch	S_SVA_OBJ_1A0,S_SVA_OBJ_280,S_SVA_OBJ_480,S_SVA_OBJ_5C0,_spu_FsetRXXa,_spu_note2pitch	DAT_801948d8	
+80133d74	S_SVA_OBJ_15C	code_80130000.c:6286	switch dispatch / loop / invokes S_SVA_OBJ_1A0, S_SVA_OBJ_280, S_SVA_OBJ_480, S_SVA_OBJ_5C0, _spu_FsetRXXa, _spu_note2pitch	S_SVA_OBJ_1A0,S_SVA_OBJ_280,S_SVA_OBJ_480,S_SVA_OBJ_5C0,_spu_FsetRXXa,_spu_note2pitch	DAT_801948d8	
+80133d7c	S_SVA_OBJ_164	code_80130000.c:6496	switch dispatch / loop / invokes S_SVA_OBJ_1A0, S_SVA_OBJ_280, S_SVA_OBJ_480, S_SVA_OBJ_5C0, _spu_FsetRXXa, _spu_note2pitch	S_SVA_OBJ_1A0,S_SVA_OBJ_280,S_SVA_OBJ_480,S_SVA_OBJ_5C0,_spu_FsetRXXa,_spu_note2pitch	DAT_801948d8	
+80133d84	S_SVA_OBJ_16C	code_80130000.c:6706	switch dispatch / loop / invokes S_SVA_OBJ_1A0, S_SVA_OBJ_280, S_SVA_OBJ_480, S_SVA_OBJ_5C0, _spu_FsetRXXa, _spu_note2pitch	S_SVA_OBJ_1A0,S_SVA_OBJ_280,S_SVA_OBJ_480,S_SVA_OBJ_5C0,_spu_FsetRXXa,_spu_note2pitch	DAT_801948d8	
+80133d88	S_SVA_OBJ_170	code_80130000.c:6916	switch dispatch / loop / invokes S_SVA_OBJ_1A0, S_SVA_OBJ_280, S_SVA_OBJ_480, S_SVA_OBJ_5C0, _spu_FsetRXXa, _spu_note2pitch	S_SVA_OBJ_1A0,S_SVA_OBJ_280,S_SVA_OBJ_480,S_SVA_OBJ_5C0,_spu_FsetRXXa,_spu_note2pitch	DAT_801948d8	
+80133db8	S_SVA_OBJ_1A0	code_80130000.c:7119	switch dispatch / loop / invokes S_SVA_OBJ_1A0, S_SVA_OBJ_280, S_SVA_OBJ_480, S_SVA_OBJ_5C0, _spu_FsetRXXa, _spu_note2pitch	S_SVA_OBJ_1A0,S_SVA_OBJ_280,S_SVA_OBJ_480,S_SVA_OBJ_5C0,_spu_FsetRXXa,_spu_note2pitch	DAT_801948d8	
+80133e34	S_SVA_OBJ_21C	code_80130000.c:7322	switch dispatch / loop / invokes S_SVA_OBJ_1A0, S_SVA_OBJ_280, S_SVA_OBJ_480, S_SVA_OBJ_5C0, _spu_FsetRXXa, _spu_note2pitch	S_SVA_OBJ_1A0,S_SVA_OBJ_280,S_SVA_OBJ_480,S_SVA_OBJ_5C0,_spu_FsetRXXa,_spu_note2pitch	DAT_801948d8	
+80133e3c	S_SVA_OBJ_224	code_80130000.c:7532	switch dispatch / loop / invokes S_SVA_OBJ_1A0, S_SVA_OBJ_280, S_SVA_OBJ_480, S_SVA_OBJ_5C0, _spu_FsetRXXa, _spu_note2pitch	S_SVA_OBJ_1A0,S_SVA_OBJ_280,S_SVA_OBJ_480,S_SVA_OBJ_5C0,_spu_FsetRXXa,_spu_note2pitch	DAT_801948d8	
+80133e44	S_SVA_OBJ_22C	code_80130000.c:7742	switch dispatch / loop / invokes S_SVA_OBJ_1A0, S_SVA_OBJ_280, S_SVA_OBJ_480, S_SVA_OBJ_5C0, _spu_FsetRXXa, _spu_note2pitch	S_SVA_OBJ_1A0,S_SVA_OBJ_280,S_SVA_OBJ_480,S_SVA_OBJ_5C0,_spu_FsetRXXa,_spu_note2pitch	DAT_801948d8	
+80133e4c	S_SVA_OBJ_234	code_80130000.c:7952	switch dispatch / loop / invokes S_SVA_OBJ_1A0, S_SVA_OBJ_280, S_SVA_OBJ_480, S_SVA_OBJ_5C0, _spu_FsetRXXa, _spu_note2pitch	S_SVA_OBJ_1A0,S_SVA_OBJ_280,S_SVA_OBJ_480,S_SVA_OBJ_5C0,_spu_FsetRXXa,_spu_note2pitch	DAT_801948d8	
+80133e54	S_SVA_OBJ_23C	code_80130000.c:8162	switch dispatch / loop / invokes S_SVA_OBJ_1A0, S_SVA_OBJ_280, S_SVA_OBJ_480, S_SVA_OBJ_5C0, _spu_FsetRXXa, _spu_note2pitch	S_SVA_OBJ_1A0,S_SVA_OBJ_280,S_SVA_OBJ_480,S_SVA_OBJ_5C0,_spu_FsetRXXa,_spu_note2pitch	DAT_801948d8	
+80133e5c	S_SVA_OBJ_244	code_80130000.c:8372	switch dispatch / loop / invokes S_SVA_OBJ_1A0, S_SVA_OBJ_280, S_SVA_OBJ_480, S_SVA_OBJ_5C0, _spu_FsetRXXa, _spu_note2pitch	S_SVA_OBJ_1A0,S_SVA_OBJ_280,S_SVA_OBJ_480,S_SVA_OBJ_5C0,_spu_FsetRXXa,_spu_note2pitch	DAT_801948d8	
+80133e64	S_SVA_OBJ_24C	code_80130000.c:8582	switch dispatch / loop / invokes S_SVA_OBJ_1A0, S_SVA_OBJ_280, S_SVA_OBJ_480, S_SVA_OBJ_5C0, _spu_FsetRXXa, _spu_note2pitch	S_SVA_OBJ_1A0,S_SVA_OBJ_280,S_SVA_OBJ_480,S_SVA_OBJ_5C0,_spu_FsetRXXa,_spu_note2pitch	DAT_801948d8	
+80133e68	S_SVA_OBJ_250	code_80130000.c:8792	switch dispatch / loop / invokes S_SVA_OBJ_1A0, S_SVA_OBJ_280, S_SVA_OBJ_480, S_SVA_OBJ_5C0, _spu_FsetRXXa, _spu_note2pitch	S_SVA_OBJ_1A0,S_SVA_OBJ_280,S_SVA_OBJ_480,S_SVA_OBJ_5C0,_spu_FsetRXXa,_spu_note2pitch	DAT_801948d8	
+80133e98	S_SVA_OBJ_280	code_80130000.c:8995	switch dispatch / loop / invokes S_SVA_OBJ_1A0, S_SVA_OBJ_280, S_SVA_OBJ_480, S_SVA_OBJ_5C0, _spu_FsetRXXa, _spu_note2pitch	S_SVA_OBJ_1A0,S_SVA_OBJ_280,S_SVA_OBJ_480,S_SVA_OBJ_5C0,_spu_FsetRXXa,_spu_note2pitch	DAT_801948d8	
+80134098	S_SVA_OBJ_480	code_80134000.c:3	switch dispatch / loop / invokes S_SVA_OBJ_1A0, S_SVA_OBJ_280, S_SVA_OBJ_480, S_SVA_OBJ_5C0, _spu_FsetRXXa, _spu_note2pitch	S_SVA_OBJ_1A0,S_SVA_OBJ_280,S_SVA_OBJ_480,S_SVA_OBJ_5C0,_spu_FsetRXXa,_spu_note2pitch	DAT_801948d8	
+801341d8	S_SVA_OBJ_5C0	code_80134000.c:206	loop			
+80134218	_spu_note2pitch	code_80134000.c:220	invokes S_N2P_OBJ_C8	S_N2P_OBJ_C8	DAT_80194d48,DAT_80194d60	
+801342e0	S_N2P_OBJ_C8	code_80134000.c:252	visible returns param_2 / body: return param_2;			
+801342e8	_spu_pitch2note	code_80134000.c:262	loop / invokes S_N2P_OBJ_158, S_N2P_OBJ_1C0, trap	S_N2P_OBJ_158,S_N2P_OBJ_1C0,trap	DAT_80194d48,DAT_80194d5e,DAT_80194e5e	
+80134370	S_N2P_OBJ_158	code_80134000.c:321	loop / invokes S_N2P_OBJ_1C0, trap	S_N2P_OBJ_1C0,trap	DAT_80194d48,DAT_80194e5e	
+801343d8	S_N2P_OBJ_1C0	code_80134000.c:355	Purpose unresolved			
+80134418	SpuGetVoiceEnvelope	code_80134000.c:372	body: *envx = *(short *)(vNum * 0x10 + DAT_801948d8 + 0xc); return;		DAT_801948d8	
+80134438	FUN_80134438	code_80134000.c:383	body: FUN_80134c00(); return;	FUN_80134c00		
+80134458	FUN_80134458	code_80134000.c:407	invokes PadStartCom / body: PadStartCom(); return;	PadStartCom		
+80134478	FUN_80134478	code_80134000.c:431	invokes PadStopCom / body: PadStopCom(); return;	PadStopCom		
+80134498	FUN_80134498	code_80134000.c:455	Purpose unresolved		DAT_80194edc,DAT_80194ef4	
+801344e4	FUN_801344e4	code_80134000.c:473	indirect call expression / visible returns 1, 4		DAT_80194ebc	
+801344ec	FUN_801344ec	code_80134000.c:503	indirect call expression / visible returns 1, 4			
+801345a4	FUN_801345a4	code_80134000.c:534	indirect call expression		DAT_80194ebc	
+801345ac	FUN_801345ac	code_80134000.c:579	indirect call expression			
+8013469c	FUN_8013469c	code_80134000.c:625	switch dispatch / indirect call expression		DAT_80194ebc	
+801346a4	FUN_801346a4	code_80134000.c:661	switch dispatch / indirect call expression			
+80134770	FUN_80134770	code_80134000.c:698	indirect call expression		DAT_80194ebc	
+80134778	FUN_80134778	code_80134000.c:731	indirect call expression			
+80134818	FUN_80134818	code_80134000.c:765	indirect call expression	FUN_80135c1c	DAT_80194ebc	
+80134820	FUN_80134820	code_80134000.c:779	indirect call expression	FUN_80135c1c		
+80134850	FUN_80134850	code_80134000.c:794	indirect call expression	FUN_80135d68	DAT_80194ebc	
+80134858	FUN_80134858	code_80134000.c:808	indirect call expression	FUN_80135d68		
+80134898	FUN_80134898	code_80134000.c:823	indirect call expression	FUN_80135608	DAT_80194ebc	
+801348a0	FUN_801348a0	code_80134000.c:837	indirect call expression	FUN_80135608		
+801348e8	FUN_801348e8	code_80134000.c:852	indirect call expression		DAT_80194eac,DAT_80194edc,DAT_80194ee0,DAT_80194ef8,DAT_80194efc,_DAT_801cedd8,_DAT_801ceddc	Globals starting with '_' overlap smaller symbols at the same address
+801348f8	FUN_801348f8	code_80134000.c:891	indirect call expression		DAT_80194eac,DAT_80194edc,DAT_80194ee0,DAT_80194ef8,DAT_80194efc,_DAT_801cedd8,_DAT_801ceddc	Globals starting with '_' overlap smaller symbols at the same address
+80134a00	FUN_80134a00	code_80134000.c:932	Purpose unresolved		_DAT_801cedc8,_DAT_801cedcc,_DAT_801cedd0,_DAT_801cedd4	Globals starting with '_' overlap smaller symbols at the same address
+80134a2c	FUN_80134a2c	code_80134000.c:948	indirect call expression		DAT_80194ed0,DAT_80194f08	
+80134a34	FUN_80134a34	code_80134000.c:967	indirect call expression		DAT_80194ed0	
+80134a94	FUN_80134a94	code_80134000.c:987	loop / indirect call expression / visible returns 0	FUN_80134d24,FUN_80135058	DAT_80194ea8,DAT_80194edc,DAT_80194ee0,DAT_80194ee8,DAT_80194eec,DAT_80194ef0,DAT_80194ef8,DAT_80194efc,DAT_80194f0c,DAT_80194f10,_DAT_801cedd8,_DAT_801ceddc	Globals starting with '_' overlap smaller symbols at the same address
+80134c00	FUN_80134c00	code_80134000.c:1023	Purpose unresolved		DAT_80194f10	
+80134c14	PadStartCom	code_80134000.c:1037	indirect call expression / invokes ChangeClearRCnt, SysDeqIntRP, SysEnqIntRP	ChangeClearRCnt,FUN_80125698,FUN_8012d058,SysDeqIntRP,SysEnqIntRP	DAT_80194eac,DAT_80194edc,DAT_80194ee0,DAT_80194f08,DAT_801cedc8,_DAT_801cedd8,_DAT_801ceddc	Globals starting with '_' overlap smaller symbols at the same address | Unknown calling convention -- yet parameter storage is locked
+80134ce0	PadStopCom	code_80134000.c:1066	invokes ChangeClearRCnt, SysDeqIntRP	ChangeClearRCnt,FUN_80125698,FUN_8012d058,SysDeqIntRP	DAT_801cedc8	Unknown calling convention -- yet parameter storage is locked
+80134d24	FUN_80134d24	code_80134000.c:1082	loop / indirect call expression / visible returns 0, 1	FUN_80135530,FUN_801355c0,FUN_80136558,FUN_80136578	DAT_80194ec8,DAT_80194ecc,DAT_80194ee8,DAT_80194f00,DAT_80194f08,DAT_80194f0c	
+80135058	FUN_80135058	code_80134000.c:1182	indirect call expression	FUN_80135530,FUN_80136558	DAT_80194ea8,DAT_80194eec,PTR_FUN_80194f2c	
+80135120	FUN_80135120	code_80134000.c:1213	loop / visible returns 0xffffffec	FUN_80136578	DAT_80194f08,DAT_80194f0c,_DAT_1f801120,_DAT_801cedf8,_DAT_801cedfc	Globals starting with '_' overlap smaller symbols at the same address
+801352f8	FUN_801352f8	code_80134000.c:1276	loop / visible returns 0xfffffffe	FUN_80136558,FUN_80136578	DAT_80194eec,DAT_80194f08,DAT_80194f0c,_DAT_1f801120,_DAT_1f801124,_DAT_1f801128,_DAT_801cedf8,_DAT_801cedfc	Globals starting with '_' overlap smaller symbols at the same address
+80135530	FUN_80135530	code_80134000.c:1340	loop / visible returns 1, 0	FUN_80136578	DAT_80194f08,DAT_80194f0c	
+801355c0	FUN_801355c0	code_80134000.c:1365	loop		DAT_80194f0c	
+801355e8	SysEnqIntRP	code_80134000.c:1377	body: (*(code *)&LAB_000000c0)(); return;			
+801355f8	SysDeqIntRP	code_80134000.c:1388	body: (*(code *)&LAB_000000c0)(); return;			
+80135608	FUN_80135608	code_80134000.c:1399	body: *(undefined4 *)(param_1 + 0x28) = param_2; *(undefined *)(param_1 + 0x34) = param_3; return;			
+80135614	FUN_80135614	code_80134000.c:1411	Purpose unresolved			
+80135624	FUN_80135624	code_80134000.c:1424	Purpose unresolved	FUN_80135ed4,FUN_80135ee8,FUN_80135f28		
+801356a8	FUN_801356a8	code_80134000.c:1448	visible returns 1, 0	FUN_801357f4,FUN_8013582c		
+801357f4	FUN_801357f4	code_80134000.c:1505	body: return ((int)(*(byte *)(param_1 + 0xe3) + 1) >> 1) * 4 + ((uint)*(byte *)(param_1 + 0xe9) * 5 + 3 & 0xffc) + 4 + *(int *)(param_1 + 0xec);			
+8013582c	FUN_8013582c	code_80134000.c:1516	indirect call expression / visible returns 0, 1		DAT_80194ec4	
+80135900	FUN_80135900	code_80134000.c:1547	Purpose unresolved	FUN_80135ee8,FUN_80135f08,FUN_80135f28,FUN_80135f48		
+801359a8	FUN_801359a8	code_80134000.c:1576	loop / visible returns 0, 1		_DAT_801cede8	Globals starting with '_' overlap smaller symbols at the same address
+80135c1c	FUN_80135c1c	code_80134000.c:1672	indirect call expression		DAT_80194ec4	
+80135c84	FUN_80135c84	code_80134000.c:1691	Purpose unresolved			
+80135ca0	FUN_80135ca0	code_80134000.c:1704	loop / visible returns 0			
+80135d68	FUN_80135d68	code_80134000.c:1765	indirect call expression		DAT_80194ec4	
+80135e00	FUN_80135e00	code_80134000.c:1786	Purpose unresolved			
+80135e54	FUN_80135e54	code_80134000.c:1806	indirect call expression / visible returns 1, 0		DAT_80194eac	
+80135eb4	FUN_80135eb4	code_80134000.c:1825	Purpose unresolved			
+80135ed4	FUN_80135ed4	code_80134000.c:1839	Purpose unresolved			
+80135ee8	FUN_80135ee8	code_80134000.c:1852	Purpose unresolved			
+80135f08	FUN_80135f08	code_80134000.c:1866	Purpose unresolved			
+80135f28	FUN_80135f28	code_80134000.c:1880	Purpose unresolved			
+80135f48	FUN_80135f48	code_80134000.c:1894	Purpose unresolved			
+80135f68	FUN_80135f68	code_80134000.c:1907	indirect call expression	FUN_80135120	DAT_80194ec0,DAT_80194f28	
+80135fb0	FUN_80135fb0	code_80134000.c:1920	indirect call expression	FUN_801352f8	DAT_80194ec0,DAT_80194ed4,DAT_80194ed8,DAT_80194ee4,DAT_80194ee8,DAT_80194ef8,DAT_80194f28	
+80135fc0	FUN_80135fc0	code_80134000.c:1947	indirect call expression	FUN_801352f8	DAT_80194ec0,DAT_80194ed4,DAT_80194ed8,DAT_80194ee4,DAT_80194f28	
+80136088	FUN_80136088	code_80134000.c:1976	indirect call expression	FUN_801352f8	DAT_80194ec0,DAT_80194ef4,DAT_80194f20,DAT_80194f28	
+80136090	FUN_80136090	code_80134000.c:2013	indirect call expression	FUN_801352f8	DAT_80194ec0,DAT_80194ef4,DAT_80194f20	
+80136148	FUN_80136148	code_80134000.c:2051	indirect call expression	FUN_801352f8	DAT_80194eb0	
+801361d4	FUN_801361d4	code_80134000.c:2076	loop / indirect call expression / visible returns -3, 0	FUN_80135120,FUN_801352f8,FUN_80135530,FUN_801355c0,FUN_80136558	DAT_80194ea8,DAT_80194eb0,DAT_80194eb4,DAT_80194ec8,DAT_80194ecc,DAT_80194edc,DAT_80194ee8,DAT_80194ef4,DAT_80194f00,DAT_80194f20,DAT_80194f24	
+80136558	FUN_80136558	code_80134000.c:2184	body: _DAT_801cedfc = param_1; _DAT_801cedf8 = (uint)_DAT_1f801120; return;		_DAT_1f801120,_DAT_801cedf8,_DAT_801cedfc	Globals starting with '_' overlap smaller symbols at the same address
+80136578	FUN_80136578	code_80134000.c:2198	Purpose unresolved		_DAT_1f801120,_DAT_1f801124,_DAT_1f801128,_DAT_801cedf8,_DAT_801cedfc	Globals starting with '_' overlap smaller symbols at the same address
+8012e730	fragment_8012e730	code_fragments.c:12	Purpose unresolved			
