@@ -70,6 +70,22 @@ static void check_irq(uint32_t addr, uint32_t len)
     }
 }
 
+/* Decoded-block cache: looping sounds decode the same blocks with the same
+ * filter history again and again. Keyed by block and incoming history, so a
+ * hit is exactly what decoding would give; sound RAM writes drop entries. */
+#define DCACHE 1024
+typedef struct { uint32_t blk1; int16_t p1, p2, np1, np2; int16_t s[28]; } DecEntry;
+static DecEntry s_dcache[DCACHE];
+
+static void dcache_invalidate(uint32_t addr, uint32_t len)
+{
+    if (len >= DCACHE * 16) { for (int i = 0; i < DCACHE; i++) s_dcache[i].blk1 = 0; return; }
+    for (uint32_t a = addr & ~15u; a < addr + len; a += 16) {
+        DecEntry *e = &s_dcache[(a >> 4) & (DCACHE - 1)];
+        if (e->blk1 == (((a & (SPU_RAM_SIZE - 1)) >> 4) + 1)) e->blk1 = 0;
+    }
+}
+
 static void decode_block_irq(Voice *v, int irq)
 {
     const uint8_t *b = &s_ram[v->addr & (SPU_RAM_SIZE - 1)];
@@ -81,6 +97,14 @@ static void decode_block_irq(Voice *v, int irq)
     v->flags = b[1];
     if (v->flags & 4) v->repeat = v->addr;    /* loop start */
     v->hist[0] = v->hist[28]; v->hist[1] = v->hist[29]; v->hist[2] = v->hist[30];
+    uint32_t blk = (v->addr & (SPU_RAM_SIZE - 1)) >> 4;
+    DecEntry *e = &s_dcache[blk & (DCACHE - 1)];
+    if (e->blk1 == blk + 1 && e->p1 == v->p1 && e->p2 == v->p2) {
+        memcpy(&v->hist[3], e->s, sizeof e->s);
+        v->p1 = e->np1; v->p2 = e->np2;
+        return;
+    }
+    e->blk1 = blk + 1; e->p1 = v->p1; e->p2 = v->p2;
     int32_t pos = k_pos[filter], neg = k_neg[filter];
     for (int i = 0; i < 28; i++) {
         int32_t n = (int16_t)((((b[2 + i / 2] >> ((i & 1) * 4)) & 15) << 12));
@@ -90,6 +114,8 @@ static void decode_block_irq(Voice *v, int irq)
         v->p2 = v->p1; v->p1 = (int16_t)s;
         v->hist[3 + i] = (int16_t)s;
     }
+    memcpy(e->s, &v->hist[3], sizeof e->s);
+    e->np1 = v->p1; e->np2 = v->p2;
 }
 
 static void decode_block(Voice *v) { decode_block_irq(v, 1); }
@@ -217,6 +243,66 @@ static void noise_tick(void)
     }
 }
 
+/* ---- reverb (psx-spx "SPU Reverb Formula"), 22050 Hz: one step every
+ * other output sample, its result held for both ---- */
+static uint32_t s_rev_addr;
+static int s_rev_phase;
+static int32_t s_rev_out_l, s_rev_out_r;
+
+static inline uint32_t rev_ea(uint32_t off_bytes)  /* off may be "negative" (mod 2^32) */
+{
+    int32_t base = (int32_t)R(0xDA2) * 8, size = (int32_t)SPU_RAM_SIZE - base;
+    int32_t rel = (int32_t)(s_rev_addr - (uint32_t)base) + (int32_t)off_bytes;
+    if (__builtin_expect(rel >= size || rel < 0, 0)) {   /* wrap inside [mBASE, 80000h) */
+        if (size <= 0) return 0;
+        rel %= size;
+        if (rel < 0) rel += size;
+    }
+    return (uint32_t)(base + rel) & (SPU_RAM_SIZE - 2);
+}
+static inline int32_t rev_rd(uint32_t off) { int16_t v; memcpy(&v, &s_ram[rev_ea(off)], 2); return v; }
+static void dcache_invalidate(uint32_t addr, uint32_t len);
+static inline void rev_wr(uint32_t off, int32_t v)
+{
+    int16_t s = clamp16(v);
+    uint32_t a = rev_ea(off);
+    memcpy(&s_ram[a], &s, 2);
+    if (__builtin_expect(s_dcache[(a >> 4) & (DCACHE - 1)].blk1 == (a >> 4) + 1, 0)) s_dcache[(a >> 4) & (DCACHE - 1)].blk1 = 0;
+}
+#define RR(o) ((uint32_t)R(o) * 8u)                 /* address register, bytes */
+#define RV(o) ((int32_t)(int16_t)R(o))              /* volume register */
+
+static void reverb(int32_t inl, int32_t inr, int32_t *outl, int32_t *outr)
+{
+    if (s_rev_phase ^= 1) {
+        uint32_t base = (uint32_t)R(0xDA2) * 8;
+        if (s_rev_addr < base) s_rev_addr = base;
+        int32_t lin = inl * RV(0xDFC) >> 15, rin = inr * RV(0xDFE) >> 15;
+        int32_t iir = RV(0xDC4), wall = RV(0xDCE);
+        /* same side / different side reflections */
+        rev_wr(RR(0xDD4), (((lin + (rev_rd(RR(0xDE0)) * wall >> 15) - rev_rd(RR(0xDD4) - 2)) * iir) >> 15) + rev_rd(RR(0xDD4) - 2));
+        rev_wr(RR(0xDD6), (((rin + (rev_rd(RR(0xDE2)) * wall >> 15) - rev_rd(RR(0xDD6) - 2)) * iir) >> 15) + rev_rd(RR(0xDD6) - 2));
+        rev_wr(RR(0xDE4), (((lin + (rev_rd(RR(0xDF2)) * wall >> 15) - rev_rd(RR(0xDE4) - 2)) * iir) >> 15) + rev_rd(RR(0xDE4) - 2));
+        rev_wr(RR(0xDE6), (((rin + (rev_rd(RR(0xDF0)) * wall >> 15) - rev_rd(RR(0xDE6) - 2)) * iir) >> 15) + rev_rd(RR(0xDE6) - 2));
+        /* early echo */
+        int32_t lo = (RV(0xDC6) * rev_rd(RR(0xDD8)) + RV(0xDC8) * rev_rd(RR(0xDDC)) + RV(0xDCA) * rev_rd(RR(0xDE8)) + RV(0xDCC) * rev_rd(RR(0xDEC))) >> 15;
+        int32_t ro = (RV(0xDC6) * rev_rd(RR(0xDDA)) + RV(0xDC8) * rev_rd(RR(0xDDE)) + RV(0xDCA) * rev_rd(RR(0xDEA)) + RV(0xDCC) * rev_rd(RR(0xDEE))) >> 15;
+        /* late reverb all-pass filters */
+        int32_t apf1 = RV(0xDD0), apf2 = RV(0xDD2);
+        uint32_t d1 = RR(0xDC0), d2 = RR(0xDC2);
+        int32_t t;
+        t = rev_rd(RR(0xDF4) - d1); lo = clamp16(lo - (apf1 * t >> 15)); rev_wr(RR(0xDF4), lo); lo = (lo * apf1 >> 15) + t;
+        t = rev_rd(RR(0xDF6) - d1); ro = clamp16(ro - (apf1 * t >> 15)); rev_wr(RR(0xDF6), ro); ro = (ro * apf1 >> 15) + t;
+        t = rev_rd(RR(0xDF8) - d2); lo = clamp16(lo - (apf2 * t >> 15)); rev_wr(RR(0xDF8), lo); lo = (lo * apf2 >> 15) + t;
+        t = rev_rd(RR(0xDFA) - d2); ro = clamp16(ro - (apf2 * t >> 15)); rev_wr(RR(0xDFA), ro); ro = (ro * apf2 >> 15) + t;
+        s_rev_out_l = clamp16(lo) * RV(0xD84) >> 15;
+        s_rev_out_r = clamp16(ro) * RV(0xD86) >> 15;
+        s_rev_addr += 2;
+        if (s_rev_addr >= SPU_RAM_SIZE) s_rev_addr = base;
+    }
+    *outl = s_rev_out_l; *outr = s_rev_out_r;
+}
+
 /* Plain voice (no noise, no pitch modulation) over a run with a constant
  * envelope. Returns the samples done: fewer when a block end changed the
  * envelope (end without repeat) or stopped the voice. */
@@ -273,11 +359,13 @@ static int skip_silent(Voice *v, int idx, int16_t *co, int run, uint32_t step)
 #define SPAN 512
 static void mix_span(int n)
 {
-    static int32_t accl[SPAN], accr[SPAN];
+    static int32_t accl[SPAN], accr[SPAN], waccl[SPAN], waccr[SPAN];   /* dry / reverb-send voices */
     static int16_t prev_out[SPAN], cur_out[SPAN], noise[SPAN];
     uint32_t pmon = (uint32_t)R(0xD90) | (uint32_t)R(0xD92) << 16;
     uint32_t non = (uint32_t)R(0xD94) | (uint32_t)R(0xD96) << 16;
+    uint32_t eon = (uint32_t)R(0xD98) | (uint32_t)R(0xD9A) << 16;
     memset(accl, 0, (size_t)n * 4); memset(accr, 0, (size_t)n * 4);
+    if (eon) { memset(waccl, 0, (size_t)n * 4); memset(waccr, 0, (size_t)n * 4); }
     memset(prev_out, 0, (size_t)n * 2);
     if (non) for (int k = 0; k < n; k++) { noise_tick(); noise[k] = (int16_t)s_noise; }
     for (int i = 0; i < 24; i++) {
@@ -289,6 +377,7 @@ static void mix_span(int n)
             uint32_t pitch = R(0xC04 + i * 16);
             uint32_t pstep = pitch > 0x3FFF ? 0x3FFF : pitch;
             int need_out = (pmon >> (i + 1)) & 1;
+            int32_t *AL = ((eon >> i) & 1) ? waccl : accl, *AR = ((eon >> i) & 1) ? waccr : accr;
             for (int k = 0; k < n && v->on; ) {
                 int run = 0;
                 if (!use_pmon && !use_noise && v->env_wait > 1) run = v->env_wait - 1 < n - k ? v->env_wait - 1 : n - k;
@@ -296,7 +385,7 @@ static void mix_span(int n)
 #ifdef AC3_TRACE
                     s_st_run += run; if (!v->env) s_st_sil += run;
 #endif
-                    int done = v->env ? render_plain(v, i, accl + k, accr + k, need_out ? cur_out + k : NULL, run, vl, vr, pstep)
+                    int done = v->env ? render_plain(v, i, AL + k, AR + k, need_out ? cur_out + k : NULL, run, vl, vr, pstep)
                                       : skip_silent(v, i, cur_out + k, run, pstep);
                     if (v->env_wait != 0x7FFFFFFF) v->env_wait -= done;
                     k += done;
@@ -311,8 +400,8 @@ static void mix_span(int n)
                 int32_t smp = use_noise ? noise[k] : a + (((b - a) * (int32_t)frac) >> 12);
                 smp = smp * v->env >> 15;
                 cur_out[k] = (int16_t)smp;
-                accl[k] += smp * vl >> 15;
-                accr[k] += smp * vr >> 15;
+                AL[k] += smp * vl >> 15;
+                AR[k] += smp * vr >> 15;
                 uint32_t step = pitch;
                 if (use_pmon) step = (uint32_t)(((int32_t)(int16_t)step * (prev_out[k] + 0x8000)) >> 15) & 0xFFFF;
                 if (step > 0x3FFF) step = 0x3FFF;
@@ -331,15 +420,20 @@ static void mix_span(int n)
     int32_t cdl = (int16_t)R(0xDB0), cdr = (int16_t)R(0xDB2);
     int32_t ml = vol(R(0xD80)), mr = vol(R(0xD82));
     if (!(R(0xDAA) & 0x4000)) ml = mr = 0;                   /* SPUCNT bit 14 = unmute */
+    int rev_on = (R(0xDAA) & 0x80) != 0, cd_rev = (R(0xDAA) & 0x04) != 0;
+    if (!eon) { memset(waccl, 0, (size_t)n * 4); memset(waccr, 0, (size_t)n * 4); }
     for (int k = 0; k < n; k++) {
-        int32_t l = accl[k], r = accr[k];
+        int32_t wl = waccl[k], wr = waccr[k];
+        int32_t l = accl[k] + wl, r = accr[k] + wr;
         if (s_cd_r != s_cd_w) {
             if (cd_on) {
-                l += s_cd[s_cd_r % CD_RING][0] * cdl >> 15;
-                r += s_cd[s_cd_r % CD_RING][1] * cdr >> 15;
+                int32_t a = s_cd[s_cd_r % CD_RING][0] * cdl >> 15, b = s_cd[s_cd_r % CD_RING][1] * cdr >> 15;
+                l += a; r += b;
+                if (cd_rev) { wl += a; wr += b; }
             }
             s_cd_r++;
         }
+        if (rev_on) { int32_t ol, orr; reverb(clamp16(wl), clamp16(wr), &ol, &orr); l += ol; r += orr; }
         l = l * ml >> 15; r = r * mr >> 15;
         uint32_t w = s_out_w % OUT_RING;
         s_out[w][0] = clamp16(l); s_out[w][1] = clamp16(r);
@@ -409,6 +503,7 @@ static void write16(uint32_t a, uint16_t v)
     case 0xDA6: R(a) = v; s_xfer_addr = (uint32_t)v * 8; return;
     case 0xDA8:                                              /* manual transfer FIFO */
         check_irq(s_xfer_addr, 2);
+        dcache_invalidate(s_xfer_addr, 2);
         memcpy(&s_ram[s_xfer_addr & (SPU_RAM_SIZE - 1)], &v, 2);
         s_xfer_addr = (s_xfer_addr + 2) & (SPU_RAM_SIZE - 1);
         return;
@@ -432,6 +527,7 @@ void spu_write(uint32_t off, uint32_t value, int width)
 void spu_dma(uint32_t addr, uint32_t words, int to_spu)
 {
     spu_catch_up();
+    if (to_spu) dcache_invalidate(s_xfer_addr & (SPU_RAM_SIZE - 1), words * 4);
     for (uint32_t i = 0; i < words; i++) {
         uint32_t a = 0x80000000u | ((addr + 4 * i) & 0x1FFFFC);
         uint32_t o = s_xfer_addr & (SPU_RAM_SIZE - 1);
@@ -459,7 +555,7 @@ void spu_vblank(void)
 #ifdef AC3_TRACE
     { static uint32_t f; if (++f % 600 == 0) { int act = 0; for (int i = 0; i < 24; i++) act += s_v[i].on;
         rt_log("spu: %u key-ons, %d voices active, voice peak %d, cd queued %u, generic %u run %u silent %u\n", s_kon_count, act, s_voice_peak, spu_cd_queued(), s_st_on, s_st_run, s_st_sil); s_st_on = s_st_run = s_st_sil = 0;
-        { char buf[256]; int o = 0; for (int i = 0; i < 24 && o < 230; i++) if (s_v[i].on) o += snprintf(buf + o, sizeof buf - o, " %d:%X/p%d/v%X", i, s_v[i].env, s_v[i].phase, R(0xC00 + i * 16) & 0x7FFF); rt_log("spu voices%s\n", buf); }
+        { char buf[256]; int o = 0; for (int i = 0; i < 24 && o < 230; i++) if (s_v[i].on) o += snprintf(buf + o, sizeof buf - o, " %d:%X/p%d/v%X", i, s_v[i].env, s_v[i].phase, R(0xC00 + i * 16) & 0x7FFF); rt_log("spu voices%s | cnt %04X eon %04X%04X rvol %04X/%04X\n", buf, R(0xDAA), R(0xD9A), R(0xD98), R(0xD84), R(0xD86)); }
         s_kon_count = 0; s_voice_peak = 0; } }
 #endif
     while (s_out_r != s_out_w) {
