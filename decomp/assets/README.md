@@ -24,3 +24,5 @@ The inventory covers ISO directory files, all top-level BPH entries, and every S
 python tools/catalogue_assets.py jp decomp/assets/jp.tsv disc1.bin disc2.bin
 python tools/catalogue_assets.py lwt decomp/assets/lwt.tsv english1.bin english2.bin
 ```
+
+See the [radio and dialogue catalogue](dialogue/README.md) for mission cues, packed caption controls and sample locations.

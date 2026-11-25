@@ -1,4 +1,4 @@
-# Decompilation contributor handoff
+# Ace Combat 3: Electrosphere NTSC-J decompilation
 
 Use the image name **and** guest address to identify an entry. Overlays can use the same address for different code. The catalogue covers 3,949 indexed Japanese entries; some are interior labels that share a stack frame. There is one additional indexed LWT implementation.
 
@@ -19,3 +19,5 @@ Use the image name **and** guest address to identify an entry. Overlays can use 
 The boot report retains frame numbers and hashes; the original screenshots and full transient run logs are outside this repository. The [PSX-SPX GPU reference](https://psx-spx.consoledev.net/graphicsprocessingunitgpu/) supports the packet interpretations in the [analysis notes](analysis/README.md).
 
 For asset locations, dependencies and confirmed consumers, see the [asset usage catalogue](assets/README.md).
+
+The `resident` source directory is ACE3.BIN, the main executable that stays loaded while overlays change. See the [named radio routines and dialogue-to-audio catalogue](assets/dialogue/README.md).
