@@ -94,6 +94,18 @@ static inline void ad(uint64_t reg, uint64_t val)
     if (s_n - s_tag - 1 >= 0x7000) close_tag();
 }
 
+/* room for k A+D register writes in the open tag; then ad_put() needs no checks */
+static inline qword *ad_reserve(int k)
+{
+    if (__builtin_expect(s_n + k + 3 >= PKT_QW, 0)) gsb_flush();
+    if (s_tag < 0) s_tag = s_n++;
+    else if (__builtin_expect(s_n - s_tag - 1 + k >= 0x7000, 0)) { close_tag(); s_tag = s_n++; }
+    qword *q = &s_pkt[s_cur][s_n];
+    s_n += k;
+    return q;
+}
+#define AD_PUT(q, reg, val) do { (q)->lo = (val); (q)->hi = (reg); (q)++; } while (0)
+
 /* ---- GS register state cache ---- */
 static uint64_t s_tex0 = ~0ull, s_clamp = ~0ull, s_test = ~0ull, s_alpha = ~0ull, s_scissor = ~0ull, s_texclut = ~0ull;
 static int s_fba = -1, s_dthe = -1, s_pabe = -1;
@@ -165,12 +177,20 @@ static void tile_probe_gs(int t, int full, void *a) { (void)full; (void)a; s_any
 
 static void need_texflush_for(int x, int y, int w, int h)
 {
-    uint32_t lo = 0, hi = 0;
-    int tx0 = x >> 6, ty0 = y >> 6, tx1 = (x + w - 1) >> 6, ty1 = (y + h - 1) >> 6;
-    if (tx1 > 15) tx1 = 15;
-    if (ty1 > 7) ty1 = 7;
-    for (int ty = ty0; ty <= ty1; ty++)
-        for (int tx = tx0; tx <= tx1; tx++) { int t = ty * 16 + tx; if (t < 64) lo |= 1u << t; else hi |= 1u << (t - 64); }
+    /* tile mask of the area: two small caches (texture page, CLUT) since each
+     * textured polygon asks for both */
+    static struct { int x, y, w, h; uint32_t lo, hi; } c[2] = { { -1, 0, 0, 0, 0, 0 }, { -1, 0, 0, 0, 0, 0 } };
+    int k = h == 1;
+    if (c[k].x != x || c[k].y != y || c[k].w != w || c[k].h != h) {
+        uint32_t lo = 0, hi = 0;
+        int tx0 = x >> 6, ty0 = y >> 6, tx1 = (x + w - 1) >> 6, ty1 = (y + h - 1) >> 6;
+        if (tx1 > 15) tx1 = 15;
+        if (ty1 > 7) ty1 = 7;
+        for (int ty = ty0; ty <= ty1; ty++)
+            for (int tx = tx0; tx <= tx1; tx++) { int t = ty * 16 + tx; if (t < 64) lo |= 1u << t; else hi |= 1u << (t - 64); }
+        c[k].x = x; c[k].y = y; c[k].w = w; c[k].h = h; c[k].lo = lo; c[k].hi = hi;
+    }
+    uint32_t lo = c[k].lo, hi = c[k].hi;
     if ((lo & s_drawn_lo) || (hi & s_drawn_hi)) {
         ad(GS_REG_TEXFLUSH, 0);
         s_drawn_lo = s_drawn_hi = 0;
@@ -475,16 +495,17 @@ void gsb_polygon(RasterState *rs, const uint32_t *cmd)
     p.dither_ok = s_dither && (g || (tex && !p.raw));
     apply_state(rs, &p, 0);
     mark_drawn(rs);
-    ad(GS_REG_PRIM, prim_bits(quad ? 4 : 3, &p));               /* quad = strip 0-1-2, 1-2-3 */
+    qword *q = ad_reserve(1 + n * (tex ? 3 : 2));
+    AD_PUT(q, GS_REG_PRIM, prim_bits(quad ? 4 : 3, &p));       /* quad = strip 0-1-2, 1-2-3 */
     int base_u = (tex && p.depth >= 2) ? p.tpx : 0, base_v = (tex && p.depth >= 2) ? p.tpy : 0;
     uint32_t a = (tex ? 0x80u : 0u);
     for (int i = 0; i < n; i++) {
         uint32_t c = g ? col[i] : col[0];
         uint32_t r = c & 0xFF, gg = (c >> 8) & 0xFF, b = (c >> 16) & 0xFF;
         if (p.raw) r = gg = b = 0x80;
-        ad(GS_REG_RGBAQ, GS_SET_RGBAQ(r, gg, b, a, 0));
-        if (tex) ad(GS_REG_UV, GS_SET_UV((base_u + vu[i]) << 4, (base_v + vv[i]) << 4));
-        ad(GS_REG_XYZ2, GS_SET_XYZ((vx[i] + 1024) << 4, (vy[i] + 1024) << 4, 0));
+        AD_PUT(q, GS_REG_RGBAQ, GS_SET_RGBAQ(r, gg, b, a, 0));
+        if (tex) AD_PUT(q, GS_REG_UV, GS_SET_UV((base_u + vu[i]) << 4, (base_v + vv[i]) << 4));
+        AD_PUT(q, GS_REG_XYZ2, GS_SET_XYZ((vx[i] + 1024) << 4, (vy[i] + 1024) << 4, 0));
     }
 }
 
