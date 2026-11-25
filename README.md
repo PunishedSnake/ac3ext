@@ -7,16 +7,11 @@ Goals: one merged disc, original 30 FPS locked, 640×448 at 480p, perspective-co
 and a choice of translation at boot (Japanese, Load Word Team English, Project NEMO English).
 See [docs/GOALS.md](docs/GOALS.md).
 
-**Status:** M1 (boot) in progress. All game code recompiles and links into a PS2 ELF; the runtime
-skeleton boots `ACE3.BIN` on a host harness up to the CD-ROM driver's first wait.
-See [docs/BRINGUP.md](docs/BRINGUP.md).
+**Host bring-up.** The Japanese Rev 1 build reached difficulty selection, aircraft selection and an in-flight HUD under scripted input. The test stopped at five million dispatches. The [boot report](decomp/validation/host-boot.md) records the build, controller sequence and framebuffer hashes.
 
-## No game data here
+## Working on the decompilation
 
-This repository contains tools, profiles and runtime code only. You need your own
-Japanese Rev 1 discs (SLPS-02020 / SLPS-02021) and, for English, the translation patch
-files from their authors. Generated C, disc images and patched images are derived from
-the game and are never committed or distributed.
+Start with the [contributor handoff](decomp/README.md) for function listings, proposed names, translation differences, tests and open questions. This research branch includes decompiler listings and archived recompiler output. Reproducing the tests requires your own Japanese Rev 1 discs (SLPS-02020 and SLPS-02021) and the corresponding translation patches for English builds.
 
 ## Layout
 
