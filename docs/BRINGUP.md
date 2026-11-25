@@ -148,7 +148,7 @@ reverb, XA music).
   to date from the GS (tile readback) only where something reads it: 24-bit
   display, GS-rendered CLUT texture pages, VRAM->CPU transfers.
 - Audio: software SPU (ADPCM with a decoded-block cache, ADSR, pitch modulation,
-  noise, reverb) + XA through audsrv at 44.1 kHz; chunks stretch slightly when the
+  noise, reverb, 4-point Gaussian interpolation with the hardware table) + XA through audsrv at 44.1 kHz; chunks stretch slightly when the
   game falls behind real time instead of clicking.
 - Memory card: a raw 128 KB `MEMCARD1.MCR` in the game folder.
 - Disc 2: `ac3tool.py merge-discs` folds its streams into one image.
@@ -169,5 +169,4 @@ packets ~14 %, SPU ~10 %, interrupt handlers ~11 %, CD/XA ~4 %.
 
 1. Real-hardware run from USB (`mass:/AC3EXT/`): boot, audio, saves, timing.
 2. Remaining speed: GTE fast paths, MDEC on the news grid, VU0 options.
-3. SPU Gaussian interpolation (needs the hardware table; linear for now).
-4. Enhancements: language select, widescreen, ...
+3. Enhancements: language select, widescreen, ...

@@ -18,6 +18,7 @@
 #include <string.h>
 #include "ac3rt.h"
 #include "devices.h"
+#include "spu_gauss.h"
 #include <stdio.h>
 
 #define SPU_RAM_SIZE 0x80000u
@@ -303,6 +304,18 @@ static void reverb(int32_t inl, int32_t inr, int32_t *outl, int32_t *outr)
     *outl = s_rev_out_l; *outr = s_rev_out_r;
 }
 
+/* 4-point Gaussian interpolation (psx-spx): h points at the sample position in
+ * hist[] (h[0..3] = oldest, older, old, new), i = pitch counter bits 4-11. */
+static inline int32_t gauss4(const int16_t *h, uint32_t ctr)
+{
+    uint32_t i = (ctr >> 4) & 0xFF;
+    int32_t out = (k_gauss[0x0FF - i] * h[0]) >> 15;
+    out += (k_gauss[0x1FF - i] * h[1]) >> 15;
+    out += (k_gauss[0x100 + i] * h[2]) >> 15;
+    out += (k_gauss[0x000 + i] * h[3]) >> 15;
+    return out;
+}
+
 /* Plain voice (no noise, no pitch modulation) over a run with a constant
  * envelope. Returns the samples done: fewer when a block end changed the
  * envelope (end without repeat) or stopped the voice. */
@@ -315,9 +328,7 @@ int render_plain_t(Voice *v, int idx, int32_t *al, int32_t *ar, int16_t *co, int
     const int16_t *h = v->hist;
     uint32_t ctr = v->counter;
     for (int k = 0; k < run; k++) {
-        uint32_t ix = ctr >> 12;
-        int32_t a = h[2 + ix], b = h[3 + ix];
-        int32_t smp = ((a + (((b - a) * (int32_t)(ctr & 0xFFF)) >> 12)) * env) >> 15;
+        int32_t smp = (gauss4(h + (ctr >> 12), ctr) * env) >> 15;
         if (store) co[k] = (int16_t)smp;
         al[k] += smp * vl >> 15;
         ar[k] += smp * vr >> 15;
@@ -395,9 +406,8 @@ static void mix_span(int n)
                 s_st_on++;
 #endif
                 refresh(v);
-                uint32_t idx = v->counter >> 12, frac = v->counter & 0xFFF;
-                int32_t a = v->hist[2 + idx], b = v->hist[3 + idx];
-                int32_t smp = use_noise ? noise[k] : a + (((b - a) * (int32_t)frac) >> 12);
+                uint32_t idx = v->counter >> 12;
+                int32_t smp = use_noise ? noise[k] : gauss4(v->hist + idx, v->counter);
                 smp = smp * v->env >> 15;
                 cur_out[k] = (int16_t)smp;
                 AL[k] += smp * vl >> 15;

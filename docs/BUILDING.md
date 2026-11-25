@@ -61,19 +61,26 @@ couple of minutes at `-O2`.
 
 ## 5. Game files (one disc, no swap)
 
-AC3ext reads the game from a single image named `DISC1.BIN` in the game folder, next to the files
-extracted from it (`ACE3.BIN`, `ACE.BPB`, `ACE.BPH`). The two discs differ only in the stream pack
-(movies, XA music, voices), so merge them once and the game never asks for disc 2:
+One command turns your two disc images into the game folder:
 
 ```sh
-python3 tools/ac3tool.py merge-discs "Disc 1.bin" "Disc 2.bin" gamefiles/DISC1.BIN
-# ACE.SPH: 168 streams moved in from disc 2, 0 not on either disc
+python3 tools/prepare_gamefiles.py "Disc 1.bin" "Disc 2.bin" -o gamefiles --elf build/ac3ext.elf
 ```
 
-This works the same for the English-patched pair (patch each disc first, then merge the patched
-images). The result is disc 1 plus disc 2's `ACE.SPB` appended raw, with `ACE.SPH` re-pointed; every
-moved stream is byte-identical to disc 2. It is ~1.3 GB, for your own use only — like the patched
-images, never share it. The patched sectors keep their old EDC/ECC, so it is not meant for burning.
+- Takes `.bin` or `.cue` (single-track MODE2/2352), in either order: the discs say which is which.
+- Works for the Japanese v1.1 discs as dumped and for an English-patched pair (apply the patch to
+  both discs first). It reports which profile (`aot/ac3_jp.json`, `aot/ac3_lwt_en.json`) the code
+  matches, i.e. which `ac3ext.elf` build goes with the folder, and stops if none does (`--force`
+  overrides).
+- Writes `ACE3.BIN` (the executable) and `DISC1.BIN`: disc 1 with disc 2's stream pack joined in
+  and `ACE.SPH` re-pointed, so the game never asks for a disc swap. The joined image is then checked
+  sector by sector against both discs (`--no-verify` skips that).
+- Those two files are all the game needs; `--elf` adds the port itself. An existing `MEMCARD1.MCR`
+  (your saves) is left alone. About 1.4 GB free space needed; your images are only read.
+
+The folder is made from your discs: keep it for your own use and never share it — like the patched
+images. The patched sectors in `DISC1.BIN` keep their old EDC/ECC, so it is not meant for burning.
+(`ac3tool.py merge-discs` / `extract` do the same steps individually.)
 
 ## Test targets
 
@@ -85,7 +92,7 @@ changes also go to a real console before they count as done.
 PCSX2 2.8.0 (Linux AppImage) runs under Xvfb. You supply your own BIOS dump.
 
 ```sh
-python3 tools/ac3tool.py extract "Disc 1.bin" ACE3.BIN gamefiles/ACE3.BIN   # plus ACE.BPB/BPH/SPB/SPH
+python3 tools/prepare_gamefiles.py "Disc 1.bin" "Disc 2.bin" -o gamefiles
 tools/run_pcsx2.sh --bios /path/to/your-bios.bin --files gamefiles --seconds 30 \
                    --pcsx2 /path/to/pcsx2/squashfs-root/AppRun
 ```
@@ -96,8 +103,8 @@ The script writes a portable PCSX2 config with `[EmuCore] HostFs = true` (game f
 
 ### Real hardware
 
-Put the game folder on a FAT32 (or exFAT) USB drive as `mass:/AC3EXT/` — `ACE3.BIN`, `ACE.BPB`,
-`ACE.BPH` and the merged `DISC1.BIN` (step 5) — and launch `ac3ext.elf` from your loader (wLaunchELF,
+Put the game folder from step 5 on a FAT32 (or exFAT) USB drive as `mass:/AC3EXT/` — `ACE3.BIN`,
+`DISC1.BIN` and `ac3ext.elf` — and launch `ac3ext.elf` from your loader (wLaunchELF,
 OPL's ELF launcher, FMCB, ...). At start AC3ext resets the IOP, and when `host:` has no game files
 it loads the USB stack embedded in the ELF (`iomanX`, `fileXio`, `bdm`, `bdmfs_fatfs`, `usbd`,
 `usbmass_bd`) and waits up to 5 s for the drive. The memory card image (`MEMCARD1.MCR`) is created
