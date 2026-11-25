@@ -1,21 +1,21 @@
 entry	symbol	listing:line	behavior_evidence	visible_calls	named_data_refs	catalogue_warning
-800cdefc	FUN_800cdefc	code_800cc000.c:3	loop		DAT_800d1544	
-800cdf38	FUN_800cdf38	code_800cc000.c:26	loop		DAT_800d1544	
-800cdf88	FUN_800cdf88	code_800cc000.c:57	Purpose unresolved	FUN_800cdf38	DAT_800d1544	
-800cdf90	FUN_800cdf90	code_800cc000.c:74	Purpose unresolved	FUN_800cdf38		
-800cdfdc	FUN_800cdfdc	code_800cc000.c:96	body: *(undefined *)(DAT_800d1544 + 0x450) = 0; return;		DAT_800d1544	
-800cdfec	FUN_800cdfec	code_800cc000.c:107	Purpose unresolved		DAT_800d1544	
-800ce040	FUN_800ce040	code_800cc000.c:127	Purpose unresolved	FUN_800cdfec,FUN_800ce154		
-800ce070	FUN_800ce070	code_800cc000.c:140	Purpose unresolved		DAT_800d1544	
-800ce0c0	FUN_800ce0c0	code_800cc000.c:172	switch dispatch	FUN_800cdf88,FUN_800cdfdc,FUN_800ce040	DAT_800d1544	
-800ce154	FUN_800ce154	code_800cc000.c:202	Purpose unresolved	FUN_800cdf88,FUN_800ce0c0,func_0x8002dbe0	DAT_800d1544	
-800ce218	FUN_800ce218	code_800cc000.c:232	loop	FUN_800cdf88,FUN_800ce0c0	DAT_800d1544	
-800ce2e4	FUN_800ce2e4	code_800cc000.c:264	Builds purge messages from an indexed name and suffix, then emits characters and handles control bytes.	FUN_800cdf88,FUN_800ce0c0,func_0x800add18,func_0x800add88	DAT_800cd690,DAT_800cd691,DAT_800d1544,PTR_s_Abyssal_Dision_800d0fc4,s__especial_data_800cd694,s__parameter_800cd6b4,s__purged_800cd6cc,s__special_data_800cd6a4,s__subsystem_800cd6c0	
-800ce498	FUN_800ce498	code_800cc000.c:315	Purpose unresolved	FUN_800cdf88,func_0x8002dbe0	DAT_800d1544,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
-800ce4a0	FUN_800ce4a0	code_800cc000.c:342	Purpose unresolved	FUN_800cdf88,func_0x8002dbe0	DAT_800d1544	
-800ce554	FUN_800ce554	code_800cc000.c:368	loop		DAT_800cd6d4,DAT_800cd6d8,DAT_800cd6dc,DAT_800cd6e0,DAT_800d1544	
-800ce808	FUN_800ce808	code_800cc000.c:454	switch dispatch / visible returns 0, 1	FUN_800ce154,FUN_800ce218,FUN_800ce2e4,FUN_800ce498,func_0x8002c6a8,func_0x8002c8d8	DAT_800d14f8,DAT_800d1520,DAT_800d1544	
-800ce9b4	FUN_800ce9b4	code_800cc000.c:515	body: func_0x800a8500(*(int *)(_DAT_800bce60 + 4) * 8 + -0x7ff2eafc,0x2c0,0); return;	func_0x800a8500	_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
-800ce9f4	FUN_800ce9f4	code_800cc000.c:528	loop	func_0x800a60f8,func_0x800ac7f8	DAT_800d1528,DAT_800d1530,DAT_800d1544	
-800ced74	FUN_800ced74	code_800cc000.c:635	loop / visible returns 0x4000000	FUN_800cdefc,FUN_800ce9b4,func_0x800271a0,func_0x80027410,func_0x800ac6c8	DAT_800cd6fc,DAT_800cd700,DAT_800d1520,DAT_800d1524,DAT_800d1528,DAT_800d1530,DAT_800d1544,DAT_800d1548,_DAT_800bce48,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
-800ceefc	FUN_800ceefc	code_800cc000.c:704	switch dispatch / visible returns 0	FUN_800ce554,FUN_800ce808,FUN_800ce9f4,func_0x8002c6a8,func_0x80093b2c	DAT_800d0d50,DAT_800d1524,DAT_800d1528,DAT_800d1544,DAT_800d1548,PTR_s_login__800d0d10,_DAT_1f800000,_DAT_1f800002,_DAT_1f800004,_DAT_1f800006,_DAT_800bce48,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800cdefc	FUN_800cdefc	code_800cc000.c:3	Reset the cursor and zero all 1,100 character cells.		DAT_800d1544	
+800cdf38	FUN_800cdf38	code_800cc000.c:26	Scroll up one row by copying 24 rows forward and clearing the last 44 cells.		DAT_800d1544	
+800cdf88	FUN_800cdf88	code_800cc000.c:57	Start a new line at column zero, scrolling if already on row 24.	FUN_800cdf38	DAT_800d1544	
+800cdf90	FUN_800cdf90	code_800cc000.c:74	Interior entry eight bytes into the newline routine. Continues using incoming v0/v1 register values.	FUN_800cdf38		
+800cdfdc	FUN_800cdfdc	code_800cc000.c:96	Carriage return. Reset the column and preserve the row.		DAT_800d1544	
+800cdfec	FUN_800cdfec	code_800cc000.c:107	Move left one cell, wrapping to the previous row and clamping at the origin.		DAT_800d1544	
+800ce040	FUN_800ce040	code_800cc000.c:127	Destructive backspace. Move left, print a space and move left again.	FUN_800cdfec,FUN_800ce154		
+800ce070	FUN_800ce070	code_800cc000.c:140	Set cursor position, clamping column to 0..43 and row to 0..24.		DAT_800d1544	
+800ce0c0	FUN_800ce0c0	code_800cc000.c:172	Dispatch terminal controls 1/2 (cursor mode), 8 (backspace), 10 (newline) and 13 (carriage return).	FUN_800cdf88,FUN_800cdfdc,FUN_800ce040	DAT_800d1544	
+800ce154	FUN_800ce154	code_800cc000.c:202	Emit one byte, dispatch controls, wrap printable output and call the resident helper with 0x3F for nonzero input.	FUN_800cdf88,FUN_800ce0c0,func_0x8002dbe0	DAT_800d1544	
+800ce218	FUN_800ce218	code_800cc000.c:232	Write a NUL-terminated byte string to the grid, interpreting embedded controls and wrapping lines.	FUN_800cdf88,FUN_800ce0c0	DAT_800d1544	
+800ce2e4	FUN_800ce2e4	code_800cc000.c:264	Build a purge message from an indexed name and category suffix, emit it and report whether the next name pointer is null.	FUN_800cdf88,FUN_800ce0c0,func_0x800add18,func_0x800add88	DAT_800cd690,DAT_800cd691,DAT_800d1544,PTR_s_Abyssal_Dision_800d0fc4,s__especial_data_800cd694,s__parameter_800cd6b4,s__purged_800cd6cc,s__special_data_800cd6a4,s__subsystem_800cd6c0	
+800ce498	FUN_800ce498	code_800cc000.c:315	Print the indexed byte from the shared table at offset 0x948 if printable and reset the cursor animation counter.	FUN_800cdf88,func_0x8002dbe0	DAT_800d1544,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800ce4a0	FUN_800ce4a0	code_800cc000.c:342	Interior entry eight bytes into the indexed-character routine. Requires the shared table base in v0.	FUN_800cdf88,func_0x8002dbe0	DAT_800d1544	
+800ce554	FUN_800ce554	code_800cc000.c:368	Draw the 44 by 25 grid with 6 by 16 glyphs and an optional blinking or cycling cursor.		DAT_800cd6d4,DAT_800cd6d8,DAT_800cd6dc,DAT_800cd6e0,DAT_800d1544	
+800ce808	FUN_800ce808	code_800cc000.c:454	Interpret timed four-byte script records. Emit characters, strings or up to two purge messages per invocation of opcode 4; opcode zero reports completion.	FUN_800ce154,FUN_800ce218,FUN_800ce2e4,FUN_800ce498,func_0x8002c6a8,func_0x8002c8d8	DAT_800d14f8,DAT_800d1520,DAT_800d1544	
+800ce9b4	FUN_800ce9b4	code_800cc000.c:515	Select an eight-byte rectangle by the active buffer index and pass it to the resident MoveImage routine at 0x800A8500 with destination (704,0).	func_0x800a8500	_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800ce9f4	FUN_800ce9f4	code_800cc000.c:528	Build transition primitives, including five textured strips, and switch the overlay to state 2 when their width collapses.	func_0x800a60f8,func_0x800ac7f8	DAT_800d1528,DAT_800d1530,DAT_800d1544	
+800ced74	FUN_800ced74	code_800cc000.c:635	Allocate overlay state and paired drawing buffers, reset the terminal and initialize five texture-page descriptors.	FUN_800cdefc,FUN_800ce9b4,func_0x800271a0,func_0x80027410,func_0x800ac6c8	DAT_800cd6fc,DAT_800cd700,DAT_800d1520,DAT_800d1524,DAT_800d1528,DAT_800d1530,DAT_800d1544,DAT_800d1548,_DAT_800bce48,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
+800ceefc	FUN_800ceefc	code_800cc000.c:704	Per-frame state machine. Select drawing buffers, render the terminal, run the transition and login script, and signal completion in state 11.	FUN_800ce554,FUN_800ce808,FUN_800ce9f4,func_0x8002c6a8,func_0x80093b2c	DAT_800d0d50,DAT_800d1524,DAT_800d1528,DAT_800d1544,DAT_800d1548,PTR_s_login__800d0d10,_DAT_1f800000,_DAT_1f800002,_DAT_1f800004,_DAT_1f800006,_DAT_800bce48,_DAT_800bce60	Globals starting with '_' overlap smaller symbols at the same address
