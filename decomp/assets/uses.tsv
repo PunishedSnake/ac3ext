@@ -12,3 +12,4 @@ both	overlay4/fn_800ce2e4	reads	overlay4/name_table_800d0fc4	All 332 purge-messa
 both	overlay4/fn_800ce808	calls	overlay4/fn_800ce2e4	Overlay 4 script opcode 4; decomp/jp-rev1/source/overlay_4/code_800cc000.c	static
 lwt	overlay4/fn_800ce2e4	reads	overlay4/string_800cd694	LWT special-data suffix for entries 0 through 82; decomp/validation/purge.rs	execution-tested
 jp	overlay4/fn_800ce2e4	reads	overlay4/string_800cd694	JP especial-data suffix for entries 0 through 9; decomp/validation/purge.rs	execution-tested
+both	scene/52X	presented_as	fmv/simons_message	Hifu identifies the final cutscene; LWT lists 52X among unsubtitled sequences. Logical asset ID; physical stream unresolved.	contributor-identified

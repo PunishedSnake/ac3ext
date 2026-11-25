@@ -12,7 +12,7 @@ To record a discovery, append a row to uses.tsv with variant, source, directiona
 | --- | --- | --- |
 | M06 Ghost of the Past | Dialogue lacks in-game subtitles | Unresolved |
 | M29 Betrayal | Dialogue lacks in-game subtitles | Unresolved |
-| 52X Simon’s Message | Dialogue lacks in-game subtitles | Unresolved |
+| 52X Simon’s Message | Final cutscene, an unsubtitled full-motion video | Exact movie stream and audio channel unresolved |
 
 LWT supplies the translations and reference footage on its [release page](https://loadwordteam.com/projects/ace-combat-3-electrosphere-a-complete-fan-translation/). To bind a scene, capture the requested stream index or playback LBA and confirm it against the correct disc and variant. Stream extents can overlap; retain channel and playback-event evidence before assigning dialogue to a specific index.
 
