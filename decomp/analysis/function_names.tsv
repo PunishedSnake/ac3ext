@@ -1,0 +1,3951 @@
+image	address	proposed_name	basis	LWT_function_bytes
+loader	801233e8		unresolved	same
+loader	80123bec		unresolved	same
+loader	80123e14		unresolved	same
+loader	80124030		unresolved	same
+loader	80124060		unresolved	same
+loader	801240e8		unresolved	same
+loader	80124120		unresolved	same
+loader	80124188		unresolved	same
+loader	80124220		unresolved	same
+loader	80124348		unresolved	same
+loader	80124464		unresolved	same
+loader	801249a4		unresolved	same
+loader	80124cec		unresolved	same
+loader	80124e98		unresolved	same
+loader	80124f40		unresolved	same
+loader	80124f74		unresolved	same
+loader	801250ec		unresolved	same
+loader	80125258		unresolved	same
+loader	801252b4		unresolved	same
+loader	8012539c		unresolved	same
+loader	801253d8		unresolved	same
+loader	80125478		unresolved	same
+loader	80125578		unresolved	same
+loader	801255a4	__main	existing catalogue symbol	same
+loader	801255ac	stup2	existing catalogue symbol	same
+loader	801255d0	stup1	existing catalogue symbol	same
+loader	8012564c	stup0	existing catalogue symbol	same
+loader	80125668	InitHeap	existing catalogue symbol	same
+loader	80125678	Exec	existing catalogue symbol	same
+loader	80125688	FlushCache	existing catalogue symbol	same
+loader	80125698		unresolved	same
+loader	801256a8		unresolved	same
+loader	80125790		unresolved	same
+loader	801257f4		unresolved	same
+loader	80125858		unresolved	same
+loader	8012590c	SetDefDispEnv	candidate: identical code bytes to resident	same
+loader	80125948		unresolved	same
+loader	80125abc		unresolved	same
+loader	80125b04		unresolved	same
+loader	80125b18		unresolved	same
+loader	80125bbc		unresolved	same
+loader	80125bcc		unresolved	same
+loader	80125c2c		unresolved	same
+loader	80125cc4		unresolved	same
+loader	80125ccc		unresolved	same
+loader	80125d2c		unresolved	same
+loader	80125e10		unresolved	same
+loader	80125e38		unresolved	same
+loader	80125e48		unresolved	same
+loader	80125ed8		unresolved	same
+loader	80125f70		unresolved	same
+loader	80125fd0		unresolved	same
+loader	80126030		unresolved	same
+loader	801260e8		unresolved	same
+loader	801260f0		unresolved	same
+loader	801261b0		unresolved	same
+loader	801261b8		unresolved	same
+loader	8012625c		unresolved	same
+loader	801262b8		unresolved	same
+loader	801262c0		unresolved	same
+loader	80126328		unresolved	same
+loader	801263e8		unresolved	same
+loader	801264c0		unresolved	same
+loader	801264f4		unresolved	same
+loader	801269ec		unresolved	same
+loader	80126a20		unresolved	same
+loader	80126a28		unresolved	same
+loader	80126a50		unresolved	same
+loader	80126a88		unresolved	same
+loader	80126b08		unresolved	same
+loader	80126b48		unresolved	same
+loader	80126b70		unresolved	same
+loader	80126b98		unresolved	same
+loader	80126bec		unresolved	same
+loader	80126de4		unresolved	same
+loader	80127054		unresolved	same
+loader	80127074		unresolved	same
+loader	8012710c		unresolved	same
+loader	801271a4		unresolved	same
+loader	801271c0		unresolved	same
+loader	801271c4		unresolved	same
+loader	80127240		unresolved	same
+loader	80127258		unresolved	same
+loader	80127338		unresolved	same
+loader	80127568		unresolved	same
+loader	801277a4		unresolved	same
+loader	80127a24		unresolved	same
+loader	80127a48		unresolved	same
+loader	80127a5c		unresolved	same
+loader	80127a9c		unresolved	same
+loader	80127ae4		unresolved	same
+loader	80127b14		unresolved	same
+loader	80127b38		unresolved	same
+loader	80127de8		unresolved	same
+loader	80127df0		unresolved	same
+loader	80128048		unresolved	same
+loader	80128198		unresolved	same
+loader	801282d4		unresolved	same
+loader	80128308		unresolved	same
+loader	801283ac		unresolved	same
+loader	80128438		unresolved	same
+loader	8012844c		unresolved	same
+loader	801284ec		unresolved	same
+loader	801285d8		unresolved	same
+loader	801286c4		unresolved	same
+loader	80128808		unresolved	same
+loader	80128810		unresolved	same
+loader	80128904		unresolved	same
+loader	8012892c		unresolved	same
+loader	80128958	GPU_cw	existing catalogue symbol	same
+loader	80128968	memcpy	existing catalogue symbol	same
+loader	801289a8	printf	existing catalogue symbol	same
+loader	801289e8	prnt	existing catalogue symbol	same
+loader	80128a38	PRNT_OBJ_50	existing catalogue symbol	same
+loader	80128a64	PRNT_OBJ_7C	existing catalogue symbol	same
+loader	80128a94	PRNT_OBJ_AC	existing catalogue symbol	same
+loader	80128aa4	PRNT_OBJ_BC	existing catalogue symbol	same
+loader	80128aac	PRNT_OBJ_C4	existing catalogue symbol	same
+loader	80128ac8	PRNT_OBJ_E0	existing catalogue symbol	same
+loader	80128ad0	PRNT_OBJ_E8	existing catalogue symbol	same
+loader	80128ad8	PRNT_OBJ_F0	existing catalogue symbol	same
+loader	80128b50	PRNT_OBJ_168	existing catalogue symbol	same
+loader	80128b60	PRNT_OBJ_178	existing catalogue symbol	same
+loader	80128b68	PRNT_OBJ_180	existing catalogue symbol	same
+loader	80128bc4	PRNT_OBJ_1DC	existing catalogue symbol	same
+loader	80128bcc	PRNT_OBJ_1E4	existing catalogue symbol	same
+loader	80128bd4	PRNT_OBJ_1EC	existing catalogue symbol	same
+loader	80128bdc	PRNT_OBJ_1F4	existing catalogue symbol	same
+loader	80128bf8	PRNT_OBJ_210	existing catalogue symbol	same
+loader	80128bfc	PRNT_OBJ_214	existing catalogue symbol	same
+loader	80128c2c	PRNT_OBJ_244	existing catalogue symbol	same
+loader	80128c40	PRNT_OBJ_258	existing catalogue symbol	same
+loader	80128c7c	PRNT_OBJ_294	existing catalogue symbol	same
+loader	80128c80	PRNT_OBJ_298	existing catalogue symbol	same
+loader	80128cb4	PRNT_OBJ_2CC	existing catalogue symbol	same
+loader	80128cc4	PRNT_OBJ_2DC	existing catalogue symbol	same
+loader	80128d1c	PRNT_OBJ_334	existing catalogue symbol	same
+loader	80128d24	PRNT_OBJ_33C	existing catalogue symbol	same
+loader	80128d28	PRNT_OBJ_340	existing catalogue symbol	same
+loader	80128d5c	PRNT_OBJ_374	existing catalogue symbol	same
+loader	80128d68	PRNT_OBJ_380	existing catalogue symbol	same
+loader	80128d9c	PRNT_OBJ_3B4	existing catalogue symbol	same
+loader	80128db0	PRNT_OBJ_3C8	existing catalogue symbol	same
+loader	80128db4	PRNT_OBJ_3CC	existing catalogue symbol	same
+loader	80128e54	PRNT_OBJ_46C	existing catalogue symbol	same
+loader	80128f74	PRNT_OBJ_58C	existing catalogue symbol	same
+loader	80129018	PRNT_OBJ_630	existing catalogue symbol	same
+loader	8012902c	PRNT_OBJ_644	existing catalogue symbol	same
+loader	80129044	PRNT_OBJ_65C	existing catalogue symbol	same
+loader	8012904c	PRNT_OBJ_664	existing catalogue symbol	same
+loader	80129088		unresolved	same
+loader	801290bc		unresolved	same
+loader	801290f8	memchr	existing catalogue symbol	same
+loader	80129118	MEMCHR_OBJ_20	existing catalogue symbol	same
+loader	80129140	MEMCHR_OBJ_48	existing catalogue symbol	same
+loader	80129148	_putchar	existing catalogue symbol	same
+loader	80129188	PUTCHAR_OBJ_40	existing catalogue symbol	same
+loader	801291b0	PUTCHAR_OBJ_68	existing catalogue symbol	same
+loader	801291e4	PUTCHAR_OBJ_9C	existing catalogue symbol	same
+loader	80129244	_putchar_flash	existing catalogue symbol	same
+loader	8012924c		unresolved	same
+loader	80129280	putchar	existing catalogue symbol	same
+loader	801292c0	PUTCHAR_OBJ_178	existing catalogue symbol	same
+loader	801292e8	PUTCHAR_OBJ_1A0	existing catalogue symbol	same
+loader	8012931c	PUTCHAR_OBJ_1D4	existing catalogue symbol	same
+loader	801293a8	write	existing catalogue symbol	same
+loader	801293b8		unresolved	same
+loader	801293f8	GetTPage	existing catalogue symbol	same
+loader	80129438	GetClut	existing catalogue symbol	same
+loader	80129458	CdInit	existing catalogue symbol	same
+loader	801294d4		unresolved	same
+loader	801294d8	EVENT_OBJ_80	existing catalogue symbol	same
+loader	801294e8	EVENT_OBJ_90	existing catalogue symbol	same
+loader	80129514	EVENT_OBJ_BC	existing catalogue symbol	same
+loader	80129524	EVENT_OBJ_CC	existing catalogue symbol	same
+loader	8012954c	EVENT_OBJ_F4	existing catalogue symbol	same
+loader	80129574	EVENT_OBJ_11C	existing catalogue symbol	same
+loader	801295a8	DeliverEvent	existing catalogue symbol	same
+loader	801295b8		unresolved	same
+loader	801295c8		unresolved	same
+loader	801295d8		unresolved	same
+loader	801295e8		unresolved	same
+loader	801295f4		unresolved	same
+loader	80129660		unresolved	same
+loader	80129680		unresolved	same
+loader	80129694		unresolved	same
+loader	801296c8		unresolved	same
+loader	801296fc		unresolved	same
+loader	8012971c		unresolved	same
+loader	8012973c		unresolved	same
+loader	80129750		unresolved	same
+loader	80129764		unresolved	same
+loader	801298a0		unresolved	same
+loader	801299d4		unresolved	same
+loader	80129b20	DsMix	existing catalogue symbol	same
+loader	80129b40	DsGetSector	existing catalogue symbol	same
+loader	80129b60		unresolved	same
+loader	80129b80		unresolved	same
+loader	80129ba4		unresolved	same
+loader	80129bc4		unresolved	same
+loader	80129cc8	DsPosToInt	existing catalogue symbol	same
+loader	80129d48		unresolved	same
+loader	80129f2c		unresolved	same
+loader	8012a28c		unresolved	same
+loader	8012a2a4		unresolved	same
+loader	8012a3c8		unresolved	same
+loader	8012a524		unresolved	same
+loader	8012a648		unresolved	same
+loader	8012a7ec		unresolved	same
+loader	8012a7f4		unresolved	same
+loader	8012a8a4		unresolved	same
+loader	8012a8ac		unresolved	same
+loader	8012aaa4		unresolved	same
+loader	8012abf8		unresolved	same
+loader	8012ac80		unresolved	same
+loader	8012ad54		unresolved	same
+loader	8012ad6c		unresolved	same
+loader	8012ae44		unresolved	same
+loader	8012ae90		unresolved	same
+loader	8012aebc		unresolved	same
+loader	8012b070		unresolved	same
+loader	8012b174		unresolved	same
+loader	8012b1d8	CD_getsector	existing catalogue symbol	same
+loader	8012b2d8		unresolved	same
+loader	8012b374		unresolved	same
+loader	8012b3c4		unresolved	same
+loader	8012b3d0		unresolved	same
+loader	8012b3d8		unresolved	same
+loader	8012b4a8	puts	existing catalogue symbol	same
+loader	8012b4d0	PUTS_OBJ_28	existing catalogue symbol	same
+loader	8012b508	CdSearchFile	existing catalogue symbol	same
+loader	8012b518		unresolved	same
+loader	8012b610	ISO9660_OBJ_108	existing catalogue symbol	same
+loader	8012b640		unresolved	same
+loader	8012b6a8		unresolved	same
+loader	8012b6d8		unresolved	same
+loader	8012b7ac	ISO9660_OBJ_2A4	existing catalogue symbol	same
+loader	8012b7b4	ISO9660_OBJ_2AC	existing catalogue symbol	same
+loader	8012b7b8	ISO9660_OBJ_2B0	existing catalogue symbol	same
+loader	8012b7e0	ISO9660_OBJ_2D8	existing catalogue symbol	same
+loader	8012b800	ISO9660_OBJ_2F8	existing catalogue symbol	same
+loader	8012b86c		unresolved	same
+loader	8012b8ac		unresolved	same
+loader	8012b904		unresolved	same
+loader	8012ba98		unresolved	same
+loader	8012ba9c	ISO9660_OBJ_594	existing catalogue symbol	same
+loader	8012bac4	ISO9660_OBJ_5BC	existing catalogue symbol	same
+loader	8012bb48	ISO9660_OBJ_640	existing catalogue symbol	same
+loader	8012bb68	ISO9660_OBJ_660	existing catalogue symbol	same
+loader	8012bb70		unresolved	same
+loader	8012bbfc		unresolved	same
+loader	8012bc28		unresolved	same
+loader	8012bcdc	ISO9660_OBJ_7D4	existing catalogue symbol	same
+loader	8012bcf8	ISO9660_OBJ_7F0	existing catalogue symbol	same
+loader	8012bdd8	ISO9660_OBJ_8D0	existing catalogue symbol	same
+loader	8012bddc	ISO9660_OBJ_8D4	existing catalogue symbol	same
+loader	8012be04	ISO9660_OBJ_8FC	existing catalogue symbol	same
+loader	8012be78	strcmp	existing catalogue symbol	same
+loader	8012bed4	STRCMP_OBJ_5C	existing catalogue symbol	same
+loader	8012bee8	strncmp	existing catalogue symbol	same
+loader	8012bf60	STRNCMP_OBJ_78	existing catalogue symbol	same
+loader	8012bf68		unresolved	same
+loader	8012c1e0		unresolved	same
+loader	8012c2b4		unresolved	same
+loader	8012c49c		unresolved	same
+loader	8012c4a4		unresolved	same
+loader	8012c528		unresolved	same
+loader	8012c628		unresolved	same
+loader	8012c6f0		unresolved	same
+loader	8012c704		unresolved	same
+loader	8012c718	VSync	existing catalogue symbol	same
+loader	8012c728		unresolved	same
+loader	8012c7bc	VSYNC_OBJ_A4	existing catalogue symbol	same
+loader	8012c87c	VSYNC_OBJ_164	existing catalogue symbol	same
+loader	8012c890	VSYNC_OBJ_178	existing catalogue symbol	same
+loader	8012c918	VSYNC_OBJ_200	existing catalogue symbol	same
+loader	8012c928	ChangeClearPAD	existing catalogue symbol	same
+loader	8012c938	ChangeClearRCnt	existing catalogue symbol	same
+loader	8012c948	ResetCallback	existing catalogue symbol	same
+loader	8012c950		unresolved	same
+loader	8012c978	InterruptCallback	existing catalogue symbol	same
+loader	8012c980		unresolved	same
+loader	8012c9a8	DMACallback	existing catalogue symbol	same
+loader	8012c9b0		unresolved	same
+loader	8012c9d8	VSyncCallback	existing catalogue symbol	same
+loader	8012ca0c	VSyncCallbacks	existing catalogue symbol	same
+loader	8012ca14		unresolved	same
+loader	8012ca3c	StopCallback	existing catalogue symbol	same
+loader	8012ca44		unresolved	same
+loader	8012ca6c	RestartCallback	existing catalogue symbol	same
+loader	8012ca74		unresolved	same
+loader	8012ca9c	CheckCallback	existing catalogue symbol	same
+loader	8012caac	GetIntrMask	existing catalogue symbol	same
+loader	8012cac4	SetIntrMask	existing catalogue symbol	same
+loader	8012cadc	INTR_OBJ_194	existing catalogue symbol	same
+loader	8012cbb4	INTR_OBJ_26C	existing catalogue symbol	same
+loader	8012cc04		unresolved	same
+loader	8012cd38		unresolved	same
+loader	8012cd58	INTR_OBJ_410	existing catalogue symbol	same
+loader	8012cd84	INTR_OBJ_43C	existing catalogue symbol	same
+loader	8012ce34	INTR_OBJ_4EC	existing catalogue symbol	same
+loader	8012cecc	INTR_OBJ_584	existing catalogue symbol	same
+loader	8012cf6c	INTR_OBJ_624	existing catalogue symbol	same
+loader	8012cfd4	INTR_OBJ_68C	existing catalogue symbol	same
+loader	8012cfe4	INTR_OBJ_69C	existing catalogue symbol	same
+loader	8012d010		unresolved	same
+loader	8012d028	ReturnFromException	existing catalogue symbol	same
+loader	8012d038	ResetEntryInt	existing catalogue symbol	same
+loader	8012d048	HookEntryInt	existing catalogue symbol	same
+loader	8012d058		unresolved	same
+loader	8012d068	setjmp	existing catalogue symbol	same
+loader	8012d0a4	longjmp	existing catalogue symbol	same
+loader	8012d0e8	startIntrVSync	existing catalogue symbol	same
+loader	8012d140	INTR_VB_OBJ_58	existing catalogue symbol	same
+loader	8012d148		unresolved	same
+loader	8012d1ac	INTR_VB_OBJ_C4	existing catalogue symbol	same
+loader	8012d1d8	INTR_VB_OBJ_F0	existing catalogue symbol	same
+loader	8012d208	startIntrDMA	existing catalogue symbol	same
+loader	8012d254	INTR_DMA_OBJ_4C	existing catalogue symbol	same
+loader	8012d25c		unresolved	same
+loader	8012d37c	INTR_DMA_OBJ_174	existing catalogue symbol	same
+loader	8012d3a4		unresolved	same
+loader	8012d3d4	INTR_DMA_OBJ_1CC	existing catalogue symbol	same
+loader	8012d478	INTR_DMA_OBJ_270	existing catalogue symbol	same
+loader	8012d480	INTR_DMA_OBJ_278	existing catalogue symbol	same
+loader	8012d4a8		unresolved	same
+loader	8012d4bc		unresolved	same
+loader	8012d4d8		unresolved	same
+loader	8012d518		unresolved	same
+loader	8012d608	SsSetSerialAttr	existing catalogue symbol	same
+loader	8012d6c8	SsSetMVol	existing catalogue symbol	same
+loader	8012d718	SSSTART_OBJ_0	existing catalogue symbol	same
+loader	8012d7d8	SSSTART_OBJ_C0	existing catalogue symbol	same
+loader	8012d888	SSSTART_OBJ_170	existing catalogue symbol	same
+loader	8012d920	SSSTART_OBJ_208	existing catalogue symbol	same
+loader	8012d928	SSSTART_OBJ_210	existing catalogue symbol	same
+loader	8012d930	SSSTART_OBJ_218	existing catalogue symbol	same
+loader	8012d948	SsStart	existing catalogue symbol	same
+loader	8012d968	SsStart2	existing catalogue symbol	same
+loader	8012d988	SSSTART_OBJ_270	existing catalogue symbol	same
+loader	8012d9d4	SSSTART_OBJ_2BC	existing catalogue symbol	same
+loader	8012d9dc		unresolved	same
+loader	8012da0c	SSSTART_OBJ_2F4	existing catalogue symbol	same
+loader	8012da28	SetRCnt	existing catalogue symbol	same
+loader	8012da9c	COUNTER_OBJ_74	existing catalogue symbol	same
+loader	8012dabc	COUNTER_OBJ_94	existing catalogue symbol	same
+loader	8012dac4	GetRCnt	existing catalogue symbol	same
+loader	8012daf4	COUNTER_OBJ_CC	existing catalogue symbol	same
+loader	8012dafc	StartRCnt	existing catalogue symbol	same
+loader	8012db2c	StopRCnt	existing catalogue symbol	same
+loader	8012db60	ResetRCnt	existing catalogue symbol	same
+loader	8012db8c	COUNTER_OBJ_164	existing catalogue symbol	same
+loader	8012db98	SsSeqCalledTbyT	existing catalogue symbol	same
+loader	8012de08	_SsSndCrescendo	existing catalogue symbol	same
+loader	8012dfc0	CRES_OBJ_1B8	existing catalogue symbol	same
+loader	8012e018	_SsSndPause	existing catalogue symbol	same
+loader	8012e0b8	_SsSndPlay	existing catalogue symbol	same
+loader	8012e0e8	_SsSeqPlay	existing catalogue symbol	same
+loader	8012e1c4	MIDIREAD_OBJ_DC	existing catalogue symbol	same
+loader	8012e1c8	MIDIREAD_OBJ_E0	existing catalogue symbol	same
+loader	8012e1e4	_SsSeqGetEof	existing catalogue symbol	same
+loader	8012e2ec	MIDIREAD_OBJ_204	existing catalogue symbol	same
+loader	8012e2f4	MIDIREAD_OBJ_20C	existing catalogue symbol	same
+loader	8012e3bc	MIDIREAD_OBJ_2D4	existing catalogue symbol	same
+loader	8012e410	MIDIREAD_OBJ_328	existing catalogue symbol	same
+loader	8012e428	_SsGetSeqData	existing catalogue symbol	same
+loader	8012e6e0	MIDIREAD_OBJ_5F8	existing catalogue symbol	same
+loader	8012e6f0	MIDIREAD_OBJ_608	existing catalogue symbol	same
+loader	8012e710	MIDIREAD_OBJ_628	existing catalogue symbol	same
+loader	8012e73c	MIDIREAD_OBJ_654	existing catalogue symbol	same
+loader	8012e758	MIDIREAD_OBJ_670	existing catalogue symbol	same
+loader	8012e790	MIDIREAD_OBJ_6A8	existing catalogue symbol	same
+loader	8012e7a4	MIDIREAD_OBJ_6BC	existing catalogue symbol	same
+loader	8012e7b0	MIDIREAD_OBJ_6C8	existing catalogue symbol	same
+loader	8012e7d8	_SsReadDeltaValue	existing catalogue symbol	same
+loader	8012e888	_SsSndNextSep	existing catalogue symbol	same
+loader	8012e988	_SsSndReplay	existing catalogue symbol	same
+loader	8012e9e8	_SsSndStop	existing catalogue symbol	same
+loader	8012eb68	SsSeqStop	existing catalogue symbol	same
+loader	8012eb90	SsSepStop	existing catalogue symbol	same
+loader	8012ebc8	SsSetSerialVol	existing catalogue symbol	same
+loader	8012ecd8	SsSetTickMode	existing catalogue symbol	same
+loader	8012ed24	SSTICK_OBJ_4C	existing catalogue symbol	same
+loader	8012ed5c	SSTICK_OBJ_84	existing catalogue symbol	same
+loader	8012ed80	SSTICK_OBJ_A8	existing catalogue symbol	same
+loader	8012eda0	SSTICK_OBJ_C8	existing catalogue symbol	same
+loader	8012edb0	SSTICK_OBJ_D8	existing catalogue symbol	same
+loader	8012edc0	SSTICK_OBJ_E8	existing catalogue symbol	same
+loader	8012edd8	SSTICK_OBJ_100	existing catalogue symbol	same
+loader	8012edfc	SSTICK_OBJ_124	existing catalogue symbol	same
+loader	8012ee08	caseD_7	existing catalogue symbol	same
+loader	8012ee10	SSTICK_OBJ_138	existing catalogue symbol	same
+loader	8012ee28	_SsSndTempo	existing catalogue symbol	same
+loader	8012ef4c	TEMPO_OBJ_124	existing catalogue symbol	same
+loader	8012ef58	TEMPO_OBJ_130	existing catalogue symbol	same
+loader	8012f02c	TEMPO_OBJ_204	existing catalogue symbol	same
+loader	8012f048		unresolved	same
+loader	8012f390		unresolved	same
+loader	8012f408		unresolved	same
+loader	8012f5d8		unresolved	same
+loader	8012f5e8		unresolved	same
+loader	8012f5f0		unresolved	same
+loader	8012fa78		unresolved	same
+loader	8012fdc8		unresolved	same
+loader	8012fdfc		unresolved	same
+loader	8012fe64		unresolved	same
+loader	8012ff88		unresolved	same
+loader	80130508		unresolved	same
+loader	801305d8		unresolved	same
+loader	80130aa8		unresolved	same
+loader	8013102c		unresolved	same
+loader	80131090	_SsVmGetSeqLVol	existing catalogue symbol	same
+loader	801310d8	_SsVmGetSeqRVol	existing catalogue symbol	same
+loader	80131120		unresolved	same
+loader	80131128		unresolved	same
+loader	801311d8	_SsVmVSetUp	existing catalogue symbol	same
+loader	80131290	VM_VSU_OBJ_B8	existing catalogue symbol	same
+loader	80131298		unresolved	same
+loader	80131318	SsVabOpenHead	existing catalogue symbol	same
+loader	8013134c	VS_VH2_OBJ_34	existing catalogue symbol	same
+loader	801313b8		unresolved	same
+loader	801313ec		unresolved	same
+loader	80131420		unresolved	same
+loader	80131428		unresolved	same
+loader	80131808	SsVabTransBody	existing catalogue symbol	same
+loader	801318ac	VS_VTB_OBJ_A4	existing catalogue symbol	same
+loader	801318c8	SsVabTransCompleted	existing catalogue symbol	same
+loader	801318f8		unresolved	same
+loader	80131918	_SpuInit	existing catalogue symbol	same
+loader	80131a00	SpuStart	existing catalogue symbol	same
+loader	80131a08		unresolved	same
+loader	80131a78	OpenEvent	existing catalogue symbol	same
+loader	80131a88	EnableEvent	existing catalogue symbol	same
+loader	80131a98	_spu_init	existing catalogue symbol	same
+loader	80131b40		unresolved	same
+loader	80131b6c	SPU_OBJ_D4	existing catalogue symbol	same
+loader	80131d18	SPU_OBJ_280	existing catalogue symbol	same
+loader	80131d28		unresolved	same
+loader	80131e00	SPU_OBJ_390	existing catalogue symbol	same
+loader	80131e28	SPU_OBJ_390	existing catalogue symbol	same
+loader	80131e94	SPU_OBJ_424	existing catalogue symbol	same
+loader	80131ebc	SPU_OBJ_424	existing catalogue symbol	same
+loader	80131ed8	_spu_FiDMA	existing catalogue symbol	same
+loader	80131ee0		unresolved	same
+loader	80131f84	SPU_OBJ_4EC	existing catalogue symbol	same
+loader	80131f94	_spu_Fr_	existing catalogue symbol	same
+loader	80131f9c		unresolved	same
+loader	8013203c	_spu_t	existing catalogue symbol	same
+loader	8013204c		unresolved	same
+loader	80132224	SPU_OBJ_78C	existing catalogue symbol	same
+loader	801322ac	SPU_OBJ_814	existing catalogue symbol	same
+loader	801322bc	_spu_Fw	existing catalogue symbol	same
+loader	801322c4		unresolved	same
+loader	8013232c	SPU_OBJ_894	existing catalogue symbol	same
+loader	80132340	_spu_Fr	existing catalogue symbol	same
+loader	801323a4	_spu_FsetRXX	existing catalogue symbol	same
+loader	801323e0	SPU_OBJ_948	existing catalogue symbol	same
+loader	801323e8	_spu_FsetRXXa	existing catalogue symbol	same
+loader	80132484	SPU_OBJ_9EC	existing catalogue symbol	same
+loader	8013248c	_spu_FgetRXXa	existing catalogue symbol	same
+loader	801324c0	SPU_OBJ_A28	existing catalogue symbol	same
+loader	801324c8	_spu_FsetPCR	existing catalogue symbol	same
+loader	80132514	SPU_OBJ_A7C	existing catalogue symbol	same
+loader	80132520	SPU_OBJ_A88	existing catalogue symbol	same
+loader	80132548	SPU_OBJ_AB0	existing catalogue symbol	same
+loader	80132570	_spu_Fw1ts	existing catalogue symbol	same
+loader	801325b0	SPU_OBJ_B18	existing catalogue symbol	same
+loader	801325d8		unresolved	same
+loader	80132608		unresolved	same
+loader	80132688	CloseEvent	existing catalogue symbol	same
+loader	80132698	DisableEvent	existing catalogue symbol	same
+loader	801326a8	SpuInitMalloc	existing catalogue symbol	same
+loader	801326f4	S_M_INIT_OBJ_4C	existing catalogue symbol	same
+loader	80132708	SpuMalloc	existing catalogue symbol	same
+loader	80132710		unresolved	same
+loader	8013275c	S_M_M_OBJ_54	existing catalogue symbol	same
+loader	80132834	S_M_M_OBJ_12C	existing catalogue symbol	same
+loader	801329b0	S_M_M_OBJ_2A8	existing catalogue symbol	same
+loader	801329d8	_spu_gcSPU	existing catalogue symbol	same
+loader	80132a2c	S_M_INT_OBJ_54	existing catalogue symbol	same
+loader	80132a9c	S_M_INT_OBJ_C4	existing catalogue symbol	same
+loader	80132c48	S_M_INT_OBJ_270	existing catalogue symbol	same
+loader	80132cd8	SpuFree	existing catalogue symbol	same
+loader	80132d3c	S_M_F_OBJ_64	existing catalogue symbol	same
+loader	80132d58		unresolved	same
+loader	80132d88	_SpuSetAnyVoice	existing catalogue symbol	same
+loader	80132eb8	S_SAV_OBJ_130	existing catalogue symbol	same
+loader	80132ec8	S_SAV_OBJ_140	existing catalogue symbol	same
+loader	80132f88	S_SAV_OBJ_200	existing catalogue symbol	same
+loader	80132f9c	S_SAV_OBJ_214	existing catalogue symbol	same
+loader	8013302c	S_SAV_OBJ_2A4	existing catalogue symbol	same
+loader	80133034	S_SAV_OBJ_2AC	existing catalogue symbol	same
+loader	8013303c	S_SAV_OBJ_2B4	existing catalogue symbol	same
+loader	80133048	SpuSetNoiseClock	existing catalogue symbol	same
+loader	80133098		unresolved	same
+loader	801330c8	SpuClearReverbWorkArea	existing catalogue symbol	same
+loader	80133164	S_CRWA_OBJ_9C	existing catalogue symbol	same
+loader	80133238	S_CRWA_OBJ_170	existing catalogue symbol	same
+loader	80133268	WaitEvent	existing catalogue symbol	same
+loader	80133278	_SpuIsInAllocateArea	existing catalogue symbol	same
+loader	801332a4	S_M_UTIL_OBJ_2C	existing catalogue symbol	same
+loader	801332f0	S_M_UTIL_OBJ_78	existing catalogue symbol	same
+loader	801332f8	_SpuIsInAllocateArea_	existing catalogue symbol	same
+loader	80133330	S_M_UTIL_OBJ_B8	existing catalogue symbol	same
+loader	8013337c	S_M_UTIL_OBJ_104	existing catalogue symbol	same
+loader	80133388	SpuSetKey	existing catalogue symbol	same
+loader	80133534	S_SK_OBJ_1AC	existing catalogue symbol	same
+loader	8013353c	S_SK_OBJ_1B4	existing catalogue symbol	same
+loader	80133548	SpuRead	existing catalogue symbol	same
+loader	801335a8	SpuWrite0	existing catalogue symbol	same
+loader	80133660	S_W0_OBJ_B8	existing catalogue symbol	same
+loader	80133708	SpuSetTransferStartAddr	existing catalogue symbol	same
+loader	80133754	S_STSA_OBJ_4C	existing catalogue symbol	same
+loader	80133768	SpuSetTransferMode	existing catalogue symbol	same
+loader	80133784	S_STM_OBJ_1C	existing catalogue symbol	same
+loader	80133798	SpuIsTransferCompleted	existing catalogue symbol	same
+loader	801337a0		unresolved	same
+loader	80133820	S_ITC_OBJ_88	existing catalogue symbol	same
+loader	80133828	S_ITC_OBJ_90	existing catalogue symbol	same
+loader	80133848	TestEvent	existing catalogue symbol	same
+loader	80133858		unresolved	same
+loader	80133880		unresolved	same
+loader	80133898	SpuSetCommonAttr	existing catalogue symbol	same
+loader	801338f0	S_SCA_OBJ_58	existing catalogue symbol	same
+loader	801338f8	S_SCA_OBJ_60	existing catalogue symbol	same
+loader	80133900	S_SCA_OBJ_68	existing catalogue symbol	same
+loader	80133908	S_SCA_OBJ_70	existing catalogue symbol	same
+loader	80133910	S_SCA_OBJ_78	existing catalogue symbol	same
+loader	80133918	S_SCA_OBJ_80	existing catalogue symbol	same
+loader	80133920	S_SCA_OBJ_88	existing catalogue symbol	same
+loader	80133928	S_SCA_OBJ_90	existing catalogue symbol	same
+loader	80133930	S_SCA_OBJ_98	existing catalogue symbol	same
+loader	801339b0	S_SCA_OBJ_118	existing catalogue symbol	same
+loader	801339b8	S_SCA_OBJ_120	existing catalogue symbol	same
+loader	801339c0	S_SCA_OBJ_128	existing catalogue symbol	same
+loader	801339c8	S_SCA_OBJ_130	existing catalogue symbol	same
+loader	801339d0	S_SCA_OBJ_138	existing catalogue symbol	same
+loader	801339d8	S_SCA_OBJ_140	existing catalogue symbol	same
+loader	801339e0	S_SCA_OBJ_148	existing catalogue symbol	same
+loader	801339e8	S_SCA_OBJ_150	existing catalogue symbol	same
+loader	801339f0	S_SCA_OBJ_158	existing catalogue symbol	same
+loader	80133b0c	S_SCA_OBJ_274	existing catalogue symbol	same
+loader	80133b60	S_SCA_OBJ_2C8	existing catalogue symbol	same
+loader	80133bb4	S_SCA_OBJ_31C	existing catalogue symbol	same
+loader	80133c08	S_SCA_OBJ_370	existing catalogue symbol	same
+loader	80133c18	SpuSetVoiceAttr	existing catalogue symbol	same
+loader	80133d54	S_SVA_OBJ_13C	existing catalogue symbol	same
+loader	80133d5c	S_SVA_OBJ_144	existing catalogue symbol	same
+loader	80133d64	S_SVA_OBJ_14C	existing catalogue symbol	same
+loader	80133d6c	S_SVA_OBJ_154	existing catalogue symbol	same
+loader	80133d74	S_SVA_OBJ_15C	existing catalogue symbol	same
+loader	80133d7c	S_SVA_OBJ_164	existing catalogue symbol	same
+loader	80133d84	S_SVA_OBJ_16C	existing catalogue symbol	same
+loader	80133d88	S_SVA_OBJ_170	existing catalogue symbol	same
+loader	80133db8	S_SVA_OBJ_1A0	existing catalogue symbol	same
+loader	80133e34	S_SVA_OBJ_21C	existing catalogue symbol	same
+loader	80133e3c	S_SVA_OBJ_224	existing catalogue symbol	same
+loader	80133e44	S_SVA_OBJ_22C	existing catalogue symbol	same
+loader	80133e4c	S_SVA_OBJ_234	existing catalogue symbol	same
+loader	80133e54	S_SVA_OBJ_23C	existing catalogue symbol	same
+loader	80133e5c	S_SVA_OBJ_244	existing catalogue symbol	same
+loader	80133e64	S_SVA_OBJ_24C	existing catalogue symbol	same
+loader	80133e68	S_SVA_OBJ_250	existing catalogue symbol	same
+loader	80133e98	S_SVA_OBJ_280	existing catalogue symbol	same
+loader	80134098	S_SVA_OBJ_480	existing catalogue symbol	same
+loader	801341d8	S_SVA_OBJ_5C0	existing catalogue symbol	same
+loader	80134218	_spu_note2pitch	existing catalogue symbol	same
+loader	801342e0	S_N2P_OBJ_C8	existing catalogue symbol	same
+loader	801342e8	_spu_pitch2note	existing catalogue symbol	same
+loader	80134370	S_N2P_OBJ_158	existing catalogue symbol	same
+loader	801343d8	S_N2P_OBJ_1C0	existing catalogue symbol	same
+loader	80134418	SpuGetVoiceEnvelope	existing catalogue symbol	same
+loader	80134438		unresolved	same
+loader	80134458		unresolved	same
+loader	80134478		unresolved	same
+loader	80134498		unresolved	same
+loader	801344e4		unresolved	same
+loader	801344ec		unresolved	same
+loader	801345a4		unresolved	same
+loader	801345ac		unresolved	same
+loader	8013469c		unresolved	same
+loader	801346a4		unresolved	same
+loader	80134770		unresolved	same
+loader	80134778		unresolved	same
+loader	80134818		unresolved	same
+loader	80134820		unresolved	same
+loader	80134850		unresolved	same
+loader	80134858		unresolved	same
+loader	80134898		unresolved	same
+loader	801348a0		unresolved	same
+loader	801348e8		unresolved	same
+loader	801348f8		unresolved	same
+loader	80134a00		unresolved	same
+loader	80134a2c		unresolved	same
+loader	80134a34		unresolved	same
+loader	80134a94		unresolved	same
+loader	80134c00		unresolved	same
+loader	80134c14	PadStartCom	existing catalogue symbol	same
+loader	80134ce0	PadStopCom	existing catalogue symbol	same
+loader	80134d24		unresolved	same
+loader	80135058		unresolved	same
+loader	80135120		unresolved	same
+loader	801352f8		unresolved	same
+loader	80135530		unresolved	same
+loader	801355c0		unresolved	same
+loader	801355e8	SysEnqIntRP	existing catalogue symbol	same
+loader	801355f8	SysDeqIntRP	existing catalogue symbol	same
+loader	80135608		unresolved	same
+loader	80135614		unresolved	same
+loader	80135624		unresolved	same
+loader	801356a8		unresolved	same
+loader	801357f4		unresolved	same
+loader	8013582c		unresolved	same
+loader	80135900		unresolved	same
+loader	801359a8		unresolved	same
+loader	80135c1c		unresolved	same
+loader	80135c84		unresolved	same
+loader	80135ca0		unresolved	same
+loader	80135d68		unresolved	same
+loader	80135e00		unresolved	same
+loader	80135e54		unresolved	same
+loader	80135eb4		unresolved	same
+loader	80135ed4		unresolved	same
+loader	80135ee8		unresolved	same
+loader	80135f08		unresolved	same
+loader	80135f28		unresolved	same
+loader	80135f48		unresolved	same
+loader	80135f68		unresolved	same
+loader	80135fb0		unresolved	same
+loader	80135fc0		unresolved	same
+loader	80136088		unresolved	same
+loader	80136090		unresolved	same
+loader	80136148		unresolved	same
+loader	801361d4		unresolved	same
+loader	80136558		unresolved	same
+loader	80136578		unresolved	same
+loader	8012e730		unresolved	same
+overlay_1	800cc5d8		unresolved	same
+overlay_1	800cc764		unresolved	same
+overlay_1	800cc938		unresolved	same
+overlay_1	800ccb38		unresolved	same
+overlay_1	800ccc90		unresolved	same
+overlay_1	800ccd48		unresolved	same
+overlay_1	800cce38		unresolved	same
+overlay_1	800cce98		unresolved	same
+overlay_1	800ccfa4		unresolved	same
+overlay_1	800ccfac		unresolved	same
+overlay_1	800cd07c		unresolved	same
+overlay_1	800cd1a0		unresolved	same
+overlay_1	800cd2f0		unresolved	same
+overlay_1	800cd8c8		unresolved	same
+overlay_1	800cd914		unresolved	same
+overlay_1	800cd930		unresolved	same
+overlay_1	800cd968		unresolved	same
+overlay_1	800cd978		unresolved	same
+overlay_1	800cd9a8		unresolved	same
+overlay_1	800cdb64		unresolved	same
+overlay_1	800ce24c		unresolved	same
+overlay_1	800ce25c		unresolved	same
+overlay_1	800ce290		unresolved	same
+overlay_1	800ce3f4		unresolved	same
+overlay_1	800ce518		unresolved	same
+overlay_1	800ce520		unresolved	same
+overlay_1	800ce5ac		unresolved	same
+overlay_1	800ceb20		unresolved	same
+overlay_1	800ceb28		unresolved	same
+overlay_1	800ceb90		unresolved	same
+overlay_1	800cec70		unresolved	same
+overlay_1	800cec78		unresolved	same
+overlay_1	800cecf8		unresolved	same
+overlay_1	800ced00		unresolved	same
+overlay_1	800ceecc		unresolved	same
+overlay_1	800ceed4		unresolved	same
+overlay_1	800cef44		unresolved	same
+overlay_1	800cef4c		unresolved	same
+overlay_1	800cf004		unresolved	same
+overlay_1	800cf00c		unresolved	same
+overlay_1	800cf06c		unresolved	same
+overlay_1	800cf750		unresolved	same
+overlay_1	800cf758		unresolved	same
+overlay_1	800cf7b4		unresolved	same
+overlay_1	800cf7bc		unresolved	same
+overlay_1	800cfa34		unresolved	same
+overlay_1	800cfa94		unresolved	same
+overlay_1	800cfa9c		unresolved	same
+overlay_1	800cfb2c		unresolved	same
+overlay_1	800cfbd0		unresolved	same
+overlay_1	800cfbd8		unresolved	same
+overlay_1	800cfc38		unresolved	same
+overlay_1	800cfc94		unresolved	same
+overlay_1	800cfd28		unresolved	same
+overlay_1	800cfd60		unresolved	same
+overlay_1	800cfdcc		unresolved	same
+overlay_1	800cfea4		unresolved	same
+overlay_1	800cff90		unresolved	same
+overlay_1	800d0074		unresolved	same
+overlay_1	800d02dc		unresolved	same
+overlay_1	800d0384		unresolved	same
+overlay_1	800d0460		unresolved	same
+overlay_1	800d0548		unresolved	same
+overlay_1	800d061c		unresolved	same
+overlay_1	800d0668		unresolved	same
+overlay_1	800d06d4		unresolved	same
+overlay_1	800d076c		unresolved	same
+overlay_1	800d0848		unresolved	same
+overlay_1	800d08dc		unresolved	same
+overlay_1	800d0978		unresolved	same
+overlay_1	800d0a10		unresolved	same
+overlay_1	800d0aec		unresolved	same
+overlay_1	800d0b0c		unresolved	same
+overlay_1	800d0bfc		unresolved	same
+overlay_1	800d0cec		unresolved	same
+overlay_1	800d0dc8		unresolved	same
+overlay_1	800d0e54		unresolved	same
+overlay_1	800d1080		unresolved	same
+overlay_1	800d1108		unresolved	same
+overlay_1	800d12a4		unresolved	same
+overlay_1	800d1300		unresolved	same
+overlay_1	800d13b8		unresolved	same
+overlay_1	800d1488		unresolved	same
+overlay_1	800d1554		unresolved	same
+overlay_1	800d15c4		unresolved	same
+overlay_1	800d1618		unresolved	same
+overlay_1	800d16d4		unresolved	same
+overlay_1	800d1738		unresolved	same
+overlay_1	800d1798		unresolved	same
+overlay_1	800d181c		unresolved	same
+overlay_1	800d1a5c		unresolved	same
+overlay_1	800d1adc		unresolved	same
+overlay_1	800d1b2c		unresolved	same
+overlay_1	800d1c18		unresolved	same
+overlay_1	800d1cf0		unresolved	same
+overlay_1	800d1dcc		unresolved	same
+overlay_1	800d202c		unresolved	same
+overlay_1	800d20bc		unresolved	same
+overlay_1	800d2154		unresolved	same
+overlay_1	800d21d0		unresolved	same
+overlay_1	800d2268		unresolved	same
+overlay_1	800d22e4		unresolved	same
+overlay_1	800d237c		unresolved	same
+overlay_1	800d23cc		unresolved	same
+overlay_1	800d248c		unresolved	same
+overlay_1	800d255c		unresolved	same
+overlay_1	800d2600		unresolved	same
+overlay_1	800d2608		unresolved	same
+overlay_1	800d26f0		unresolved	same
+overlay_1	800d2954		unresolved	same
+overlay_1	800d2994		unresolved	same
+overlay_1	800d29fc		unresolved	same
+overlay_1	800d2ae8		unresolved	same
+overlay_1	800d2ba0		unresolved	same
+overlay_1	800d2c84		unresolved	same
+overlay_1	800d2e74		unresolved	same
+overlay_1	800d2fb8		unresolved	same
+overlay_1	800d34fc		unresolved	same
+overlay_1	800d3504		unresolved	same
+overlay_1	800d3584		unresolved	same
+overlay_1	800d358c		unresolved	same
+overlay_1	800d37fc		unresolved	same
+overlay_1	800d3840		unresolved	same
+overlay_1	800d3a24		unresolved	same
+overlay_1	800d3a8c		unresolved	same
+overlay_1	800d3ae8		unresolved	same
+overlay_1	800d3b3c		unresolved	same
+overlay_1	800d3ce8		unresolved	same
+overlay_1	800d3d60		unresolved	same
+overlay_1	800d3d90		unresolved	same
+overlay_1	800d3ea8		unresolved	same
+overlay_1	800d3f88		unresolved	same
+overlay_1	800d3ff4		unresolved	same
+overlay_1	800d4060		unresolved	same
+overlay_1	800d4140		unresolved	same
+overlay_1	800d4158		unresolved	same
+overlay_1	800d4168		unresolved	same
+overlay_1	800d4190		unresolved	same
+overlay_1	800d41a0		unresolved	same
+overlay_1	800d41c8		unresolved	same
+overlay_1	800d4658		unresolved	same
+overlay_1	800d47b8		unresolved	same
+overlay_1	800d4808		unresolved	same
+overlay_1	800d4d54		unresolved	same
+overlay_1	800d4d6c		unresolved	same
+overlay_1	800d4df4		unresolved	same
+overlay_1	800d4f0c		unresolved	same
+overlay_1	800d4ff0		unresolved	same
+overlay_1	800d51fc		unresolved	same
+overlay_1	800d5270		unresolved	same
+overlay_1	800d5290		unresolved	same
+overlay_1	800d5528		unresolved	same
+overlay_1	800d5548		unresolved	same
+overlay_1	800d5550		unresolved	same
+overlay_1	800d56e0		unresolved	same
+overlay_1	800d5870		unresolved	same
+overlay_1	800d5880		unresolved	same
+overlay_1	800d58b0		unresolved	same
+overlay_1	800d5968		unresolved	same
+overlay_1	800d5970		unresolved	same
+overlay_1	800d59c0		unresolved	same
+overlay_1	800d5a20		unresolved	same
+overlay_1	800d5a38		unresolved	same
+overlay_1	800d5a70		unresolved	same
+overlay_1	800d5aa8		unresolved	same
+overlay_1	800d5ac8		unresolved	same
+overlay_1	800d5bf4		unresolved	same
+overlay_1	800d5c2c		unresolved	same
+overlay_1	800d5c74		unresolved	same
+overlay_1	800d5c80		unresolved	same
+overlay_1	800d5ca0		unresolved	same
+overlay_1	800d5cc0		unresolved	same
+overlay_1	800d5cf4		unresolved	same
+overlay_1	800d5d0c		unresolved	same
+overlay_1	800d5d24		unresolved	same
+overlay_1	800d5d3c		unresolved	same
+overlay_1	800d5d54		unresolved	same
+overlay_1	800d5d6c		unresolved	same
+overlay_1	800d5d84		unresolved	same
+overlay_1	800d5d9c		unresolved	same
+overlay_1	800d5db4		unresolved	same
+overlay_1	800d5e74		unresolved	same
+overlay_1	800d5ec4		unresolved	same
+overlay_1	800d5f6c		unresolved	same
+overlay_1	800d5f74		unresolved	same
+overlay_1	800d64c4		unresolved	same
+overlay_1	800d6604		unresolved	same
+overlay_1	800d6814		unresolved	same
+overlay_1	800d6ab4		unresolved	same
+overlay_1	800d6d78		unresolved	same
+overlay_1	800d6f04		unresolved	same
+overlay_1	800d713c		unresolved	same
+overlay_1	800d73b8		unresolved	same
+overlay_1	800d75b4		unresolved	same
+overlay_1	800d75e4		unresolved	same
+overlay_1	800d7600		unresolved	same
+overlay_1	800d7644		unresolved	same
+overlay_1	800d783c		unresolved	same
+overlay_1	800d7868		unresolved	same
+overlay_1	800d7a58		unresolved	same
+overlay_1	800d7c18		unresolved	same
+overlay_1	800d7c40		unresolved	same
+overlay_1	800d7c60		unresolved	same
+overlay_1	800d7c88		unresolved	same
+overlay_1	800d7cd4		unresolved	same
+overlay_1	800d7ce4		unresolved	same
+overlay_1	800d7d08		unresolved	same
+overlay_1	800d7d8c		unresolved	same
+overlay_1	800d7ddc	caseD_2	existing catalogue symbol	same
+overlay_1	800d7ef4		unresolved	same
+overlay_1	800d7f04	caseD_4	existing catalogue symbol	same
+overlay_1	800d8094		unresolved	same
+overlay_1	800d80c0		unresolved	same
+overlay_1	800d81f0		unresolved	same
+overlay_1	800d82a4		unresolved	same
+overlay_1	800d8980		unresolved	same
+overlay_1	800d8aa0		unresolved	same
+overlay_1	800d8ab0		unresolved	same
+overlay_1	800d8af0		unresolved	same
+overlay_1	800d8ba8		unresolved	same
+overlay_1	800d8c30		unresolved	same
+overlay_1	800d8cec		unresolved	same
+overlay_1	800d8d64		unresolved	same
+overlay_1	800d8e38		unresolved	same
+overlay_1	800d8f34		unresolved	same
+overlay_1	800d8f3c		unresolved	same
+overlay_1	800d9024		unresolved	same
+overlay_1	800d90e8		unresolved	same
+overlay_1	800d9140		unresolved	same
+overlay_1	800d9230		unresolved	same
+overlay_1	800d9294		unresolved	same
+overlay_1	800d939c		unresolved	same
+overlay_1	800d9400		unresolved	same
+overlay_1	800d94c4		unresolved	same
+overlay_1	800d9624		unresolved	same
+overlay_1	800d9748		unresolved	same
+overlay_1	800d9a08		unresolved	same
+overlay_1	800da0e0		unresolved	same
+overlay_1	800da1b8		unresolved	same
+overlay_1	800da25c		unresolved	same
+overlay_1	800da2a8		unresolved	same
+overlay_1	800da340		unresolved	same
+overlay_1	800da418		unresolved	same
+overlay_1	800da484		unresolved	same
+overlay_1	800da49c		unresolved	same
+overlay_1	800da4dc		unresolved	same
+overlay_1	800da4f4		unresolved	same
+overlay_1	800da504		unresolved	same
+overlay_1	800da520		unresolved	same
+overlay_1	800da694		unresolved	same
+overlay_1	800da6b8		unresolved	same
+overlay_1	800da6fc		unresolved	same
+overlay_1	800da714		unresolved	same
+overlay_1	800da77c		unresolved	same
+overlay_1	800da7a8		unresolved	same
+overlay_1	800da800		unresolved	same
+overlay_1	800da828		unresolved	same
+overlay_1	800da838		unresolved	same
+overlay_1	800da898		unresolved	same
+overlay_1	800da8bc		unresolved	same
+overlay_1	800da8e0		unresolved	same
+overlay_1	800da9a8		unresolved	same
+overlay_1	800da9d4		unresolved	same
+overlay_1	800da9dc		unresolved	same
+overlay_1	800da9e4		unresolved	same
+overlay_1	800dac98		unresolved	same
+overlay_1	800dacd0		unresolved	same
+overlay_1	800dacd8		unresolved	same
+overlay_1	800dae44		unresolved	same
+overlay_1	800db024		unresolved	same
+overlay_1	800db254		unresolved	same
+overlay_1	800db374		unresolved	same
+overlay_1	800db834		unresolved	same
+overlay_1	800db83c		unresolved	same
+overlay_1	800db910		unresolved	same
+overlay_1	800db928		unresolved	same
+overlay_1	800dbb30		unresolved	same
+overlay_1	800dbd20		unresolved	same
+overlay_1	800dbf6c		unresolved	same
+overlay_1	800dbfe4		unresolved	same
+overlay_1	800dbfec		unresolved	same
+overlay_1	800dc028		unresolved	same
+overlay_1	800dc098		unresolved	same
+overlay_1	800dc424		unresolved	same
+overlay_1	800dc42c		unresolved	same
+overlay_1	800dc434		unresolved	same
+overlay_1	800dc5e4		unresolved	same
+overlay_1	800dc5ec		unresolved	same
+overlay_1	800dc694		unresolved	same
+overlay_1	800dc69c		unresolved	same
+overlay_1	800dc6a4		unresolved	same
+overlay_1	800dc6ac		unresolved	same
+overlay_1	800dc6b4		unresolved	same
+overlay_1	800dc6bc		unresolved	same
+overlay_1	800dc6c4		unresolved	same
+overlay_1	800dc7ac		unresolved	same
+overlay_1	800dc7b4		unresolved	same
+overlay_1	800dc810		unresolved	same
+overlay_1	800dc9ec		unresolved	same
+overlay_1	800dcaa4		unresolved	same
+overlay_2	800cd7c0		unresolved	same
+overlay_2	800cd7f0		unresolved	same
+overlay_2	800cdaf4		unresolved	same
+overlay_2	800cdbf0		unresolved	same
+overlay_2	800cdbf8		unresolved	same
+overlay_2	800cdc68		unresolved	same
+overlay_2	800cdcd4		unresolved	same
+overlay_2	800cdd84		unresolved	same
+overlay_2	800cdf40		unresolved	same
+overlay_2	800ce4d0		unresolved	same
+overlay_2	800ce4d8		unresolved	same
+overlay_2	800ce554		unresolved	same
+overlay_2	800ce55c		unresolved	same
+overlay_2	800ce6b0		unresolved	same
+overlay_2	800ce6ec		unresolved	same
+overlay_2	800ce6f4		unresolved	same
+overlay_2	800ce754		unresolved	same
+overlay_2	800ce75c		unresolved	same
+overlay_2	800ce7ec		unresolved	same
+overlay_2	800ce7f4		unresolved	same
+overlay_2	800ce894		unresolved	same
+overlay_2	800ce924		unresolved	same
+overlay_2	800ce92c		unresolved	same
+overlay_2	800ce9e4		unresolved	same
+overlay_2	800cea6c		unresolved	same
+overlay_2	800cea74		unresolved	same
+overlay_2	800ceafc		unresolved	same
+overlay_2	800ceb94		unresolved	same
+overlay_2	800ceb9c		unresolved	same
+overlay_2	800cec70		unresolved	same
+overlay_2	800ced08		unresolved	same
+overlay_2	800ced38		unresolved	same
+overlay_2	800ceda8		unresolved	same
+overlay_2	800cf1dc		unresolved	same
+overlay_2	800cf364		unresolved	same
+overlay_2	800cf494		unresolved	same
+overlay_2	800cf504		unresolved	same
+overlay_2	800cf564		unresolved	same
+overlay_2	800cf56c		unresolved	same
+overlay_2	800cf640		unresolved	same
+overlay_2	800cf648		unresolved	same
+overlay_2	800cf6b0		unresolved	same
+overlay_2	800cf6c0		unresolved	same
+overlay_2	800cf854		unresolved	same
+overlay_2	800cf9a8		unresolved	same
+overlay_2	800cf9b0		unresolved	same
+overlay_2	800cff5c		unresolved	same
+overlay_2	800d0034		unresolved	same
+overlay_2	800d013c		unresolved	same
+overlay_2	800d04f4		unresolved	same
+overlay_2	800d0588		unresolved	same
+overlay_2	800d07c0		unresolved	same
+overlay_2	800d0828		unresolved	same
+overlay_2	800d0830		unresolved	same
+overlay_2	800d0838		unresolved	same
+overlay_2	800d0970		unresolved	same
+overlay_2	800d09e8		unresolved	same
+overlay_2	800d0c34		unresolved	same
+overlay_2	800d1214		unresolved	same
+overlay_2	800d1258		unresolved	same
+overlay_2	800d129c		unresolved	same
+overlay_2	800d12e0		unresolved	same
+overlay_2	800d1410		unresolved	same
+overlay_2	800d1418		unresolved	same
+overlay_2	800d14a0		unresolved	same
+overlay_2	800d14d0		unresolved	same
+overlay_2	800d1558		unresolved	same
+overlay_2	800d1588		unresolved	same
+overlay_2	800d180c		unresolved	same
+overlay_2	800d18e4		unresolved	same
+overlay_2	800d19a8		unresolved	same
+overlay_2	800d1a3c		unresolved	same
+overlay_2	800d1b04		unresolved	same
+overlay_2	800d1b6c		unresolved	same
+overlay_2	800d1f54		unresolved	same
+overlay_2	800d240c		unresolved	same
+overlay_2	800d2414		unresolved	same
+overlay_2	800d24e8		unresolved	same
+overlay_2	800d2568		unresolved	same
+overlay_2	800d2bcc		unresolved	same
+overlay_2	800d2d74		unresolved	same
+overlay_2	800d2df0		unresolved	same
+overlay_2	800d2df8		unresolved	same
+overlay_2	800d2fa8		unresolved	same
+overlay_2	800d3088		unresolved	same
+overlay_2	800d31a8		unresolved	same
+overlay_2	800d31b0		unresolved	same
+overlay_2	800d31e0		unresolved	same
+overlay_2	800d3210		unresolved	same
+overlay_2	800d3240		unresolved	same
+overlay_2	800d32dc		unresolved	same
+overlay_2	800d32fc		unresolved	same
+overlay_2	800d3388		unresolved	same
+overlay_2	800d3390		unresolved	same
+overlay_2	800d38ec		unresolved	same
+overlay_2	800d3be0		unresolved	same
+overlay_2	800d3fa0		unresolved	same
+overlay_2	800d4394		unresolved	same
+overlay_2	800d4430		unresolved	same
+overlay_2	800d4438		unresolved	same
+overlay_2	800d47dc		unresolved	same
+overlay_2	800d47e4		unresolved	same
+overlay_2	800d48f8		unresolved	same
+overlay_2	800d4900		unresolved	same
+overlay_2	800d4ca4		unresolved	same
+overlay_2	800d4d20		unresolved	same
+overlay_2	800d4f78		unresolved	same
+overlay_2	800d4f80		unresolved	same
+overlay_2	800d5bd4		unresolved	same
+overlay_2	800d5d64		unresolved	same
+overlay_2	800d5d6c		unresolved	same
+overlay_2	800d60fc		unresolved	same
+overlay_2	800d65bc		unresolved	same
+overlay_2	800d6b3c		unresolved	same
+overlay_2	800d7194		unresolved	same
+overlay_2	800d719c		unresolved	same
+overlay_2	800d7750		unresolved	same
+overlay_2	800d7db0		unresolved	same
+overlay_2	800d8ca8		unresolved	same
+overlay_2	800d8cb0		unresolved	same
+overlay_2	800d911c		unresolved	same
+overlay_2	800d91fc		unresolved	same
+overlay_2	800d9994		unresolved	same
+overlay_2	800da444		unresolved	same
+overlay_2	800da4f4		unresolved	same
+overlay_2	800da4fc		unresolved	same
+overlay_2	800da5ec		unresolved	same
+overlay_2	800da5f4		unresolved	same
+overlay_2	800da66c		unresolved	same
+overlay_2	800da674		unresolved	same
+overlay_2	800da870		unresolved	same
+overlay_2	800da878		unresolved	same
+overlay_2	800daa6c		unresolved	same
+overlay_2	800daa74		unresolved	same
+overlay_2	800db3f8		unresolved	same
+overlay_2	800db400		unresolved	same
+overlay_2	800db714		unresolved	same
+overlay_2	800db71c		unresolved	same
+overlay_2	800dbaec		unresolved	same
+overlay_2	800dbaf4		unresolved	same
+overlay_2	800dbc94		unresolved	same
+overlay_2	800dbc9c		unresolved	same
+overlay_2	800dbfc4		unresolved	same
+overlay_2	800dc0a0		unresolved	same
+overlay_2	800dc144		unresolved	same
+overlay_2	800dc43c		unresolved	same
+overlay_2	800dcb5c		unresolved	same
+overlay_2	800dcb64		unresolved	same
+overlay_2	800dcbe0		unresolved	same
+overlay_2	800dcc80		unresolved	same
+overlay_2	800dcdc4		unresolved	same
+overlay_2	800dce0c		unresolved	same
+overlay_2	800dd1d0		unresolved	same
+overlay_2	800ddfa4		unresolved	same
+overlay_2	800de078		unresolved	same
+overlay_2	800de080		unresolved	same
+overlay_2	800de188		unresolved	same
+overlay_2	800de3cc		unresolved	same
+overlay_2	800de4bc		unresolved	same
+overlay_2	800de540		unresolved	same
+overlay_2	800de718		unresolved	same
+overlay_2	800de73c		unresolved	same
+overlay_2	800de79c		unresolved	same
+overlay_2	800de8f0		unresolved	same
+overlay_2	800de908		unresolved	same
+overlay_2	800de924		unresolved	same
+overlay_2	800deb5c		unresolved	same
+overlay_2	800debb8		unresolved	same
+overlay_2	800deca8		unresolved	same
+overlay_2	800decd4		unresolved	same
+overlay_2	800ded38		unresolved	same
+overlay_2	800ded68		unresolved	same
+overlay_2	800deda0		unresolved	same
+overlay_2	800dedf0		unresolved	same
+overlay_2	800dee08		unresolved	same
+overlay_2	800dee60		unresolved	same
+overlay_2	800dee84		unresolved	same
+overlay_2	800deea8		unresolved	same
+overlay_2	800deecc		unresolved	same
+overlay_2	800def94		unresolved	same
+overlay_2	800defb4		unresolved	same
+overlay_2	800defec		unresolved	same
+overlay_2	800deff4		unresolved	same
+overlay_2	800deffc		unresolved	same
+overlay_2	800df2b0		unresolved	same
+overlay_2	800df2e8		unresolved	same
+overlay_2	800df2f0		unresolved	same
+overlay_2	800df45c		unresolved	same
+overlay_2	800df464		unresolved	same
+overlay_2	800df5d8		unresolved	same
+overlay_2	800df5e0		unresolved	same
+overlay_2	800df760		unresolved	same
+overlay_2	800df940		unresolved	same
+overlay_2	800dfba8		unresolved	same
+overlay_2	800dfcc8		unresolved	same
+overlay_2	800e019c		unresolved	same
+overlay_2	800e01ac		unresolved	same
+overlay_2	800e01c4		unresolved	same
+overlay_2	800e03cc		unresolved	same
+overlay_2	800e03d4		unresolved	same
+overlay_2	800e056c		unresolved	same
+overlay_2	800e0798		unresolved	same
+overlay_2	800e08d4		unresolved	same
+overlay_2	800e0f88		unresolved	same
+overlay_2	800e1040		unresolved	same
+overlay_2	800e1118		unresolved	same
+overlay_2	800e11e4		unresolved	same
+overlay_2	800e11ec		unresolved	same
+overlay_2	800e11f4		unresolved	same
+overlay_2	800e1258		unresolved	same
+overlay_2	800e1260		unresolved	same
+overlay_2	800e1334		unresolved	same
+overlay_2	800e133c		unresolved	same
+overlay_2	800e14d0		unresolved	same
+overlay_2	800e18b8		unresolved	same
+overlay_2	800e1b48		unresolved	same
+overlay_2	800e1f04		unresolved	same
+overlay_2	800e1f0c		unresolved	same
+overlay_2	800e1f14		unresolved	same
+overlay_2	800e1f1c		unresolved	same
+overlay_2	800e1f24		unresolved	same
+overlay_2	800e1f2c		unresolved	same
+overlay_2	800e1f34		unresolved	same
+overlay_2	800e1f3c		unresolved	same
+overlay_2	800e1f44		unresolved	same
+overlay_2	800e1f4c		unresolved	same
+overlay_2	800e1f54		unresolved	same
+overlay_2	800e1f5c		unresolved	same
+overlay_2	800e1f64		unresolved	same
+overlay_2	800e1f6c		unresolved	same
+overlay_2	800e1f74		unresolved	same
+overlay_2	800e1f7c		unresolved	same
+overlay_2	800e1f84		unresolved	same
+overlay_2	800e1f8c		unresolved	same
+overlay_2	800e1f94		unresolved	same
+overlay_2	800e2124		unresolved	same
+overlay_2	800e22e4		unresolved	same
+overlay_2	800e23fc		unresolved	same
+overlay_2	800e2494		unresolved	same
+overlay_2	800e25d4		unresolved	same
+overlay_2	800e264c		unresolved	same
+overlay_2	800e267c		unresolved	same
+overlay_2	800e2794		unresolved	same
+overlay_2	800e2874		unresolved	same
+overlay_2	800e28e0		unresolved	same
+overlay_2	800e294c		unresolved	same
+overlay_2	800e2a2c		unresolved	same
+overlay_2	800e2a44		unresolved	same
+overlay_2	800e2a54		unresolved	same
+overlay_2	800e2a7c		unresolved	same
+overlay_2	800e2a8c		unresolved	same
+overlay_2	800e2ab4		unresolved	same
+overlay_2	800e2f44		unresolved	same
+overlay_2	800e30a4		unresolved	same
+overlay_2	800e30f4		unresolved	same
+overlay_2	800e3640		unresolved	same
+overlay_2	800e3658		unresolved	same
+overlay_2	800e36e0		unresolved	same
+overlay_2	800e37f8		unresolved	same
+overlay_2	800e38dc		unresolved	same
+overlay_2	800e3ae8		unresolved	same
+overlay_2	800e3b5c		unresolved	same
+overlay_2	800e3b7c		unresolved	same
+overlay_2	800e3e14		unresolved	same
+overlay_2	800e3e34		unresolved	same
+overlay_2	800e3e3c		unresolved	same
+overlay_2	800e3fcc		unresolved	same
+overlay_2	800e415c		unresolved	same
+overlay_2	800e416c		unresolved	same
+overlay_2	800e419c		unresolved	same
+overlay_2	800e4254		unresolved	same
+overlay_2	800e425c		unresolved	same
+overlay_2	800e42ac		unresolved	same
+overlay_2	800e430c		unresolved	same
+overlay_2	800e4324		unresolved	same
+overlay_2	800e435c		unresolved	same
+overlay_2	800e4394		unresolved	same
+overlay_2	800e43b4		unresolved	same
+overlay_2	800e44e0		unresolved	same
+overlay_2	800e4518		unresolved	same
+overlay_2	800e4560		unresolved	same
+overlay_2	800e456c		unresolved	same
+overlay_2	800e458c		unresolved	same
+overlay_2	800e45ac		unresolved	same
+overlay_2	800e45e0		unresolved	same
+overlay_2	800e45f8		unresolved	same
+overlay_2	800e4610		unresolved	same
+overlay_2	800e4628		unresolved	same
+overlay_2	800e4640		unresolved	same
+overlay_2	800e4658		unresolved	same
+overlay_2	800e4670		unresolved	same
+overlay_2	800e4688		unresolved	same
+overlay_2	800e46a0		unresolved	same
+overlay_2	800e4760		unresolved	same
+overlay_2	800e47b0		unresolved	same
+overlay_2	800e4858		unresolved	same
+overlay_2	800e4860		unresolved	same
+overlay_2	800e4db0		unresolved	same
+overlay_2	800e4ef0		unresolved	same
+overlay_2	800e5100		unresolved	same
+overlay_2	800e53a0		unresolved	same
+overlay_2	800e5664		unresolved	same
+overlay_2	800e57f0		unresolved	same
+overlay_2	800e5a28		unresolved	same
+overlay_2	800e5ca4		unresolved	same
+overlay_2	800e5ea0		unresolved	same
+overlay_2	800e5ed0		unresolved	same
+overlay_2	800e5f88		unresolved	same
+overlay_2	800e6288		unresolved	same
+overlay_2	800e6334		unresolved	same
+overlay_2	800e633c		unresolved	same
+overlay_2	800e63f4		unresolved	same
+overlay_2	800e65a4		unresolved	same
+overlay_2	800e65f8		unresolved	same
+overlay_2	800e660c		unresolved	same
+overlay_2	800e6658		unresolved	same
+overlay_2	800e67ac		unresolved	same
+overlay_2	800e6954		unresolved	same
+overlay_2	800e69a8		unresolved	same
+overlay_2	800e6a6c		unresolved	same
+overlay_2	800e6c4c		unresolved	same
+overlay_2	800e6dfc		unresolved	same
+overlay_2	800e7498		unresolved	same
+overlay_2	800e7554		unresolved	same
+overlay_2	800e7758		unresolved	same
+overlay_2	800e77ec		unresolved	same
+overlay_2	800e78a0		unresolved	same
+overlay_2	800e7948		unresolved	same
+overlay_2	800e7b8c		unresolved	same
+overlay_2	800e7cdc		unresolved	same
+overlay_2	800e80b8		unresolved	same
+overlay_2	800e8174		unresolved	same
+overlay_2	800e83ac		unresolved	same
+overlay_2	800e8404		unresolved	same
+overlay_2	800e8454		unresolved	same
+overlay_2	800e84e8		unresolved	same
+overlay_2	800e8600		unresolved	same
+overlay_2	800e868c		unresolved	same
+overlay_2	800e8708		unresolved	same
+overlay_2	800e8910		unresolved	same
+overlay_2	800e89f8		unresolved	same
+overlay_2	800e8b2c		unresolved	same
+overlay_2	800e8b98		unresolved	same
+overlay_2	800e8c50		unresolved	same
+overlay_2	800e8d08		unresolved	same
+overlay_2	800e8d78		unresolved	same
+overlay_2	800e8e28		unresolved	same
+overlay_2	800e8ef0		unresolved	same
+overlay_2	800e8fc4		unresolved	same
+overlay_2	800e9068		unresolved	same
+overlay_2	800e927c		unresolved	same
+overlay_2	800e9310		unresolved	same
+overlay_2	800e93b8		unresolved	same
+overlay_2	800e94e0		unresolved	same
+overlay_2	800e955c		unresolved	same
+overlay_2	800e95dc		unresolved	same
+overlay_2	800e965c		unresolved	same
+overlay_2	800e97a4		unresolved	same
+overlay_2	800e9824		unresolved	same
+overlay_2	800e982c		unresolved	same
+overlay_2	800e9ab4		unresolved	same
+overlay_2	800e9c40		unresolved	same
+overlay_2	800e9e20		unresolved	same
+overlay_2	800e9ec4		unresolved	same
+overlay_2	800e9f64		unresolved	same
+overlay_2	800ea004		unresolved	same
+overlay_2	800ea0c8		unresolved	same
+overlay_2	800ea0d0		unresolved	same
+overlay_2	800ea1c4		unresolved	same
+overlay_2	800ea2e8		unresolved	same
+overlay_2	800ea3f4		unresolved	same
+overlay_2	800ea744		unresolved	same
+overlay_2	800ea8ac		unresolved	same
+overlay_2	800eac04		unresolved	same
+overlay_2	800eaf44		unresolved	same
+overlay_2	800eb064		unresolved	same
+overlay_2	800eb174		unresolved	same
+overlay_2	800eb280		unresolved	same
+overlay_2	800eb388		unresolved	same
+overlay_2	800eb42c		unresolved	same
+overlay_2	800eb4f4		unresolved	same
+overlay_2	800eb57c		unresolved	same
+overlay_2	800eb73c		unresolved	same
+overlay_2	800eb944		unresolved	same
+overlay_2	800eb98c		unresolved	same
+overlay_2	800eb9ec		unresolved	same
+overlay_2	800ebbd0		unresolved	same
+overlay_2	800ebc3c		unresolved	same
+overlay_2	800ebd48		unresolved	same
+overlay_2	800ebd50		unresolved	same
+overlay_2	800ec11c		unresolved	same
+overlay_2	800ec340		unresolved	same
+overlay_2	800ec4ec		unresolved	same
+overlay_2	800ec6b4		unresolved	same
+overlay_2	800ec824		unresolved	same
+overlay_2	800ec880		unresolved	same
+overlay_2	800ec888		unresolved	same
+overlay_2	800ecbec		unresolved	same
+overlay_2	800ecc70		unresolved	same
+overlay_2	800ecc78		unresolved	same
+overlay_2	800ecd20		unresolved	same
+overlay_2	800ecd28		unresolved	same
+overlay_2	800ecd4c		unresolved	same
+overlay_2	800ecda8		unresolved	same
+overlay_2	800ece38		unresolved	same
+overlay_2	800ecec8		unresolved	same
+overlay_2	800ecf88		unresolved	same
+overlay_2	800ed000		unresolved	same
+overlay_2	800ed0d4		unresolved	same
+overlay_2	800ed15c		unresolved	same
+overlay_2	800ed16c		unresolved	same
+overlay_2	800ed190		unresolved	same
+overlay_2	800ed2b4		unresolved	same
+overlay_2	800ed398		unresolved	same
+overlay_2	800ed468		unresolved	same
+overlay_2	800ed498		unresolved	same
+overlay_2	800ed6e8		unresolved	same
+overlay_2	800ed7d4		unresolved	same
+overlay_2	800ed880		unresolved	same
+overlay_2	800ed958		unresolved	same
+overlay_2	800eda60		unresolved	same
+overlay_2	800edad4		unresolved	same
+overlay_2	800edadc		unresolved	same
+overlay_2	800edbcc		unresolved	same
+overlay_2	800edbd4		unresolved	same
+overlay_2	800edc80		unresolved	same
+overlay_2	800edcc0		unresolved	same
+overlay_2	800eddf4		unresolved	same
+overlay_2	800edf84		unresolved	same
+overlay_2	800ee0d8		unresolved	same
+overlay_2	800ee570		unresolved	same
+overlay_2	800ee9e4		unresolved	same
+overlay_2	800ee9ec		unresolved	same
+overlay_2	800ef4f4		unresolved	same
+overlay_2	800f00a8		unresolved	same
+overlay_2	800f0144		unresolved	same
+overlay_2	800f0174		unresolved	same
+overlay_2	800f0244		unresolved	same
+overlay_2	800f072c		unresolved	same
+overlay_2	800f0734		unresolved	same
+overlay_2	800f07b0		unresolved	same
+overlay_2	800f07b8		unresolved	same
+overlay_2	800f07f4		unresolved	same
+overlay_2	800f07fc		unresolved	same
+overlay_2	800f0898		unresolved	same
+overlay_2	800f0a7c		unresolved	same
+overlay_2	800f0a84		unresolved	same
+overlay_2	800f0dc4		unresolved	same
+overlay_2	800f0f5c		unresolved	same
+overlay_2	800f108c		unresolved	same
+overlay_2	800f11bc		unresolved	same
+overlay_2	800f11c4		unresolved	same
+overlay_2	800f132c		unresolved	same
+overlay_2	800f1384		unresolved	same
+overlay_2	800f13dc		unresolved	same
+overlay_2	800f13e4		unresolved	same
+overlay_2	800f1430		unresolved	same
+overlay_2	800f16c4		unresolved	same
+overlay_2	800f1848		unresolved	same
+overlay_2	800f1a7c		unresolved	same
+overlay_2	800f1b8c		unresolved	same
+overlay_2	800f1c8c		unresolved	same
+overlay_2	800f1d04		unresolved	same
+overlay_2	800f2240		unresolved	same
+overlay_2	800f23cc		unresolved	same
+overlay_2	800f2618		unresolved	same
+overlay_2	800f26ec		unresolved	same
+overlay_2	800f2820		unresolved	same
+overlay_2	800f2990		unresolved	same
+overlay_2	800f29e8		unresolved	same
+overlay_2	800f2a8c		unresolved	same
+overlay_2	800f2b6c		unresolved	same
+overlay_2	800f2c34		unresolved	same
+overlay_2	800f2d1c		unresolved	same
+overlay_2	800f2dc0		unresolved	same
+overlay_2	800f2eb0		unresolved	same
+overlay_2	800f3020		unresolved	same
+overlay_2	800f3064		unresolved	same
+overlay_2	800f30d4		unresolved	same
+overlay_2	800f3218		unresolved	same
+overlay_2	800f33a8		unresolved	same
+overlay_2	800f33d0		unresolved	same
+overlay_2	800f33f8		unresolved	same
+overlay_2	800f34b0		unresolved	same
+overlay_2	800f34c8		unresolved	same
+overlay_2	800f34f4		unresolved	same
+overlay_2	800f35b8		unresolved	same
+overlay_2	800f3c14		unresolved	same
+overlay_2	800f3db4		unresolved	same
+overlay_2	800f3dbc		unresolved	same
+overlay_2	800f3ef4		unresolved	same
+overlay_2	800f3f2c		unresolved	same
+overlay_2	800f4124		unresolved	same
+overlay_2	800f46e4		unresolved	same
+overlay_2	800f4928		unresolved	same
+overlay_2	800f4a78		unresolved	same
+overlay_2	800f4ae0		unresolved	same
+overlay_2	800f4af0		unresolved	same
+overlay_2	800f4b40		unresolved	same
+overlay_2	800f4b50		unresolved	same
+overlay_2	800f4c04		unresolved	same
+overlay_2	800f4df0		unresolved	same
+overlay_2	800f4df8		unresolved	same
+overlay_2	800f5018		unresolved	same
+overlay_2	800f5028		unresolved	same
+overlay_2	800f5388		unresolved	same
+overlay_2	800f56d8		unresolved	same
+overlay_2	800f5834		unresolved	same
+overlay_2	800f5844		unresolved	same
+overlay_2	800f59b4		unresolved	same
+overlay_2	800f5a24		unresolved	same
+overlay_2	800f5a88		unresolved	same
+overlay_2	800f5ac4		unresolved	same
+overlay_2	800f5b04		unresolved	same
+overlay_2	800f5ca4		unresolved	same
+overlay_2	800f5cac		unresolved	same
+overlay_2	800f5ff8		unresolved	same
+overlay_2	800f60a4		unresolved	same
+overlay_2	800f60e8		unresolved	same
+overlay_2	800f60f0		unresolved	same
+overlay_2	800f6774		unresolved	same
+overlay_2	800f6848		unresolved	same
+overlay_2	800f6cb4		unresolved	same
+overlay_2	800f6cbc		unresolved	same
+overlay_2	800f6da4		unresolved	same
+overlay_2	800f6e68		unresolved	same
+overlay_2	800f6ec0		unresolved	same
+overlay_2	800f6fb0		unresolved	same
+overlay_2	800f7014		unresolved	same
+overlay_2	800f711c		unresolved	same
+overlay_2	800f7180		unresolved	same
+overlay_2	800f7244		unresolved	same
+overlay_2	800f73a4		unresolved	same
+overlay_2	800f74c8		unresolved	same
+overlay_2	800f7514		unresolved	same
+overlay_2	800f7524		unresolved	same
+overlay_2	800f770c		unresolved	same
+overlay_2	800f77a4		unresolved	same
+overlay_2	800f787c		unresolved	same
+overlay_2	800f78b0		unresolved	same
+overlay_2	800f7994		unresolved	same
+overlay_2	800f7be8		unresolved	same
+overlay_2	800f7c24		unresolved	same
+overlay_2	800f7ea4		unresolved	same
+overlay_2	800f7eac		unresolved	same
+overlay_2	800f8ac4		unresolved	same
+overlay_2	800f8c0c		unresolved	same
+overlay_2	800f8fa8		unresolved	same
+overlay_2	800f9b10		unresolved	same
+overlay_2	800f9b20		unresolved	same
+overlay_2	800f9cf0		unresolved	same
+overlay_2	800f9e68		unresolved	same
+overlay_2	800f9ec8		unresolved	same
+overlay_2	800f9ed0		unresolved	same
+overlay_2	800fa4e4		unresolved	same
+overlay_2	800fa860		unresolved	same
+overlay_2	800fa8e0		unresolved	same
+overlay_2	800faa48		unresolved	same
+overlay_2	800faa50		unresolved	same
+overlay_2	800fabe8		unresolved	same
+overlay_2	800fb10c		unresolved	same
+overlay_2	800fb114		unresolved	same
+overlay_2	800fb2a0		unresolved	same
+overlay_2	800fb330		unresolved	same
+overlay_2	800fb4f0		unresolved	same
+overlay_2	800fb574		unresolved	same
+overlay_2	800fb58c		unresolved	same
+overlay_2	800fb594		unresolved	same
+overlay_2	800fb6e8		unresolved	same
+overlay_2	800fb7a4		unresolved	same
+overlay_2	800fb7f4		unresolved	same
+overlay_2	800fb7fc		unresolved	same
+overlay_2	800fb948		unresolved	same
+overlay_2	800fb9c4		unresolved	same
+overlay_2	800fba30		unresolved	same
+overlay_2	800fba38		unresolved	same
+overlay_2	800fbb74		unresolved	same
+overlay_2	800fbbe0		unresolved	same
+overlay_2	800fbc0c		unresolved	same
+overlay_2	800fbc40		unresolved	same
+overlay_2	800fbc48		unresolved	same
+overlay_2	800fbd74		unresolved	same
+overlay_2	800fbd7c		unresolved	same
+overlay_2	800fbf70		unresolved	same
+overlay_2	800fc148		unresolved	same
+overlay_2	800fc37c		unresolved	same
+overlay_2	800fc488		unresolved	same
+overlay_2	800fc5a8		unresolved	same
+overlay_2	800fc600		unresolved	same
+overlay_2	800fc750		unresolved	same
+overlay_2	800fc764		unresolved	same
+overlay_2	800fc854		unresolved	same
+overlay_2	800fc89c		unresolved	same
+overlay_2	800fc970		unresolved	same
+overlay_2	800fca70		unresolved	same
+overlay_2	800fcb44		unresolved	same
+overlay_2	800fcc7c		unresolved	same
+overlay_2	800fce40		unresolved	same
+overlay_2	800fcf80		unresolved	same
+overlay_2	800fd028		unresolved	same
+overlay_2	800fd030		unresolved	same
+overlay_2	800fd408		unresolved	same
+overlay_2	800fd48c		unresolved	same
+overlay_2	800fd634		unresolved	same
+overlay_2	800fd698		unresolved	same
+overlay_2	800fd6a0		unresolved	same
+overlay_2	800fd770		unresolved	same
+overlay_2	800fd7d0		unresolved	same
+overlay_2	800fd8f4		unresolved	same
+overlay_2	800fd958		unresolved	same
+overlay_2	800fd9cc		unresolved	same
+overlay_2	800fd9d4		unresolved	same
+overlay_2	800fde78		unresolved	same
+overlay_2	800fdf38		unresolved	same
+overlay_2	800fdf64		unresolved	same
+overlay_2	800fdf6c		unresolved	same
+overlay_2	800fe0d4		unresolved	same
+overlay_2	800fe180		unresolved	same
+overlay_2	800fe1e8		unresolved	same
+overlay_2	800fe444		unresolved	same
+overlay_2	800fe564		unresolved	same
+overlay_2	800fe584		unresolved	same
+overlay_2	800fe668		unresolved	same
+overlay_2	800fe6e0		unresolved	same
+overlay_2	800fe764		unresolved	same
+overlay_2	800fe864		unresolved	same
+overlay_2	800fe86c		unresolved	same
+overlay_2	800fe8d8		unresolved	same
+overlay_2	800fe950		unresolved	same
+overlay_2	800fe9c0		unresolved	same
+overlay_2	800fead4		unresolved	same
+overlay_2	800febb8		unresolved	same
+overlay_2	800fec84		unresolved	same
+overlay_2	800fedec		unresolved	same
+overlay_2	800fee68		unresolved	same
+overlay_2	800feee0		unresolved	same
+overlay_2	800feef8		unresolved	same
+overlay_2	800fef08		unresolved	same
+overlay_2	800fef24		unresolved	same
+overlay_2	800ff098		unresolved	same
+overlay_2	800ff0bc		unresolved	same
+overlay_2	800ff100		unresolved	same
+overlay_2	800ff108		unresolved	same
+overlay_2	800ff19c		unresolved	same
+overlay_2	800ff1a4		unresolved	same
+overlay_2	800ff2bc		unresolved	same
+overlay_2	800ff2f0		unresolved	same
+overlay_2	800ff390		unresolved	same
+overlay_2	800ff4ec		unresolved	same
+overlay_2	800ff95c		unresolved	same
+overlay_2	80100304		unresolved	same
+overlay_2	8010084c		unresolved	same
+overlay_2	8010097c		unresolved	same
+overlay_2	80100994		unresolved	same
+overlay_2	801009ac		unresolved	same
+overlay_2	80100b94		unresolved	same
+overlay_2	80100fac		unresolved	same
+overlay_2	80100fc4		unresolved	same
+overlay_2	80100fdc		unresolved	same
+overlay_2	80101514		unresolved	same
+overlay_2	80101570		unresolved	same
+overlay_2	801016a4		unresolved	same
+overlay_2	801017a8		unresolved	same
+overlay_2	801018d8		unresolved	same
+overlay_2	80101a0c		unresolved	same
+overlay_2	80101ad4		unresolved	same
+overlay_2	80101e4c		unresolved	same
+overlay_2	80101ee4		unresolved	same
+overlay_2	80101fec		unresolved	same
+overlay_2	801020c0		unresolved	same
+overlay_2	801020f4		unresolved	same
+overlay_2	80102120		unresolved	same
+overlay_2	80102184		unresolved	same
+overlay_2	80102564		unresolved	same
+overlay_2	80102650		unresolved	same
+overlay_2	80102658		unresolved	same
+overlay_2	80102aa8		unresolved	same
+overlay_2	80102bfc		unresolved	same
+overlay_2	80102d1c		unresolved	same
+overlay_2	80102e78		unresolved	same
+overlay_2	80102f5c		unresolved	same
+overlay_2	80102f9c		unresolved	same
+overlay_2	80102ff0		unresolved	same
+overlay_2	801030e0		unresolved	same
+overlay_2	80103100		unresolved	same
+overlay_2	80103108		unresolved	same
+overlay_2	80103834		unresolved	same
+overlay_2	80103854		unresolved	same
+overlay_2	8010417c		unresolved	same
+overlay_2	80104218		unresolved	same
+overlay_2	801048f0		unresolved	same
+overlay_2	80105c20		unresolved	same
+overlay_2	80105d54		unresolved	same
+overlay_2	80105e18		unresolved	same
+overlay_2	80105e20		unresolved	same
+overlay_2	80105f04		unresolved	same
+overlay_2	80105f78		unresolved	same
+overlay_2	80105f80		unresolved	same
+overlay_2	80105fd8		unresolved	same
+overlay_2	80105fe0		unresolved	same
+overlay_2	80106000		unresolved	same
+overlay_2	8010606c		unresolved	same
+overlay_2	801062b8		unresolved	same
+overlay_2	8010655c		unresolved	same
+overlay_2	80106564		unresolved	same
+overlay_2	801065c8		unresolved	same
+overlay_2	8010673c		unresolved	same
+overlay_2	80106744		unresolved	same
+overlay_2	80106780		unresolved	same
+overlay_2	801067b0		unresolved	same
+overlay_2	80106a34		unresolved	same
+overlay_2	801071b8		unresolved	same
+overlay_2	80107200		unresolved	same
+overlay_2	80107270		unresolved	same
+overlay_2	80107358		unresolved	same
+overlay_2	801073b0		unresolved	same
+overlay_2	80107518		unresolved	same
+overlay_2	8010817c		unresolved	same
+overlay_2	80108298		unresolved	same
+overlay_2	80108334		unresolved	same
+overlay_2	80108478		unresolved	same
+overlay_2	801084d0		unresolved	same
+overlay_2	801085f8		unresolved	same
+overlay_2	80108874		unresolved	same
+overlay_2	80108b7c		unresolved	same
+overlay_2	80108d90		unresolved	same
+overlay_2	80108e88		unresolved	same
+overlay_2	801092bc		unresolved	same
+overlay_2	801093e8		unresolved	same
+overlay_2	80109588		unresolved	same
+overlay_2	80109660		unresolved	same
+overlay_3	8011b328		unresolved	same
+overlay_3	8011b39c		unresolved	same
+overlay_3	8011b690		unresolved	same
+overlay_3	8011bb7c		unresolved	same
+overlay_3	8011bd94		unresolved	same
+overlay_3	8011bd9c		unresolved	same
+overlay_3	8011c05c		unresolved	same
+overlay_3	8011c100		unresolved	same
+overlay_3	8011c260		unresolved	same
+overlay_3	8011c2a0		unresolved	same
+overlay_3	8011c2b4		unresolved	same
+overlay_3	8011c2d8		unresolved	same
+overlay_3	8011c2f0		unresolved	same
+overlay_3	8011c39c		unresolved	same
+overlay_3	8011cb5c		unresolved	same
+overlay_3	8011cb64		unresolved	same
+overlay_3	8011d474		unresolved	same
+overlay_3	8011d59c		unresolved	same
+overlay_3	8011d8f4		unresolved	same
+overlay_3	8011e474	scroll_and_draw_visible_entries	reviewed listing	modified
+overlay_3	8011e744		unresolved	same
+overlay_3	8011e7fc		unresolved	same
+overlay_4	800cdefc	terminal_clear	reviewed listing	same
+overlay_4	800cdf38	terminal_scroll_up	reviewed listing	same
+overlay_4	800cdf88	terminal_newline	reviewed listing	same
+overlay_4	800cdf90	terminal_newline_tail	reviewed listing	same
+overlay_4	800cdfdc	terminal_carriage_return	reviewed listing	same
+overlay_4	800cdfec	terminal_move_left	reviewed listing	same
+overlay_4	800ce040	terminal_backspace	reviewed listing	same
+overlay_4	800ce070	terminal_set_cursor	reviewed listing	same
+overlay_4	800ce0c0	terminal_control	reviewed listing	same
+overlay_4	800ce154	terminal_emit_byte	reviewed listing	same
+overlay_4	800ce218	terminal_write_string	reviewed listing	same
+overlay_4	800ce2e4	terminal_emit_purge_message	reviewed listing	modified
+overlay_4	800ce498	terminal_emit_indexed_byte	reviewed listing	same
+overlay_4	800ce4a0	terminal_emit_indexed_byte_tail	reviewed listing	same
+overlay_4	800ce554	terminal_draw	reviewed listing	same
+overlay_4	800ce808	terminal_script_step	reviewed listing	same
+overlay_4	800ce9b4	terminal_copy_vram_rect	reviewed listing	same
+overlay_4	800ce9f4	terminal_draw_transition	reviewed listing	same
+overlay_4	800ced74	terminal_init	reviewed listing	same
+overlay_4	800ceefc	terminal_update	reviewed listing	same
+resident	80025724	__main	existing catalogue symbol	same
+resident	8002572c	stup2	existing catalogue symbol	same
+resident	80025750	stup1	existing catalogue symbol	same
+resident	800257cc	stup0	existing catalogue symbol	same
+resident	800257e8		unresolved	same
+resident	80025b00		unresolved	same
+resident	80025bc8		unresolved	same
+resident	80025ddc		unresolved	same
+resident	80025e38		unresolved	same
+resident	80025ea0		unresolved	same
+resident	80025f68		unresolved	same
+resident	80025fe8		unresolved	same
+resident	80026034		unresolved	same
+resident	80026044		unresolved	same
+resident	80026050		unresolved	same
+resident	80026054		unresolved	same
+resident	800260c0		unresolved	same
+resident	800260c4		unresolved	same
+resident	800261a8		unresolved	same
+resident	80026350		unresolved	same
+resident	80026354		unresolved	same
+resident	8002654c		unresolved	same
+resident	800265f0		unresolved	same
+resident	8002660c		unresolved	same
+resident	80026628		unresolved	same
+resident	80026694		unresolved	same
+resident	80026700		unresolved	same
+resident	80026754		unresolved	same
+resident	800267a8		unresolved	same
+resident	800267f0		unresolved	same
+resident	8002685c		unresolved	same
+resident	80026ba4		unresolved	same
+resident	80026e84		unresolved	same
+resident	80027064		unresolved	same
+resident	80027084		unresolved	same
+resident	800271a0		unresolved	same
+resident	8002722c		unresolved	same
+resident	800272f0		unresolved	same
+resident	80027338		unresolved	same
+resident	80027380		unresolved	same
+resident	800273bc		unresolved	same
+resident	800273fc		unresolved	same
+resident	80027410		unresolved	same
+resident	80027464		unresolved	same
+resident	80027478		unresolved	same
+resident	800274cc		unresolved	same
+resident	800274e0		unresolved	same
+resident	80027524		unresolved	same
+resident	80027538		unresolved	same
+resident	8002753c		unresolved	same
+resident	80027570		unresolved	same
+resident	80027584		unresolved	same
+resident	8002759c		unresolved	same
+resident	800275c8		unresolved	same
+resident	800275fc		unresolved	same
+resident	80027608		unresolved	same
+resident	800276c8		unresolved	same
+resident	800277f0		unresolved	same
+resident	800278a8		unresolved	same
+resident	80027990		unresolved	same
+resident	80027998		unresolved	same
+resident	80027ae0		unresolved	same
+resident	80027af0		unresolved	same
+resident	80027c24		unresolved	same
+resident	80027c3c		unresolved	same
+resident	80027e80		unresolved	same
+resident	80028074	format_and_emit	reviewed listing	same
+resident	8002877c		unresolved	same
+resident	800287bc		unresolved	same
+resident	800287e4		unresolved	same
+resident	80028848		unresolved	same
+resident	8002895c		unresolved	same
+resident	80028a7c		unresolved	same
+resident	80028b1c		unresolved	same
+resident	80028bc0		unresolved	same
+resident	80028c24		unresolved	same
+resident	8002937c		unresolved	same
+resident	8002939c		unresolved	same
+resident	800293f0		unresolved	same
+resident	80029448		unresolved	same
+resident	8002944c		unresolved	same
+resident	800294c4		unresolved	same
+resident	800294c8		unresolved	same
+resident	80029588		unresolved	same
+resident	800295cc		unresolved	same
+resident	80029604		unresolved	same
+resident	8002963c		unresolved	same
+resident	80029674		unresolved	same
+resident	800296b8		unresolved	same
+resident	800296f0		unresolved	same
+resident	80029734		unresolved	same
+resident	8002995c		unresolved	same
+resident	8002999c		unresolved	same
+resident	800299d8		unresolved	same
+resident	80029a44		unresolved	same
+resident	80029a48		unresolved	same
+resident	80029bd8		unresolved	same
+resident	80029bdc		unresolved	same
+resident	80029d70		unresolved	same
+resident	80029d74		unresolved	same
+resident	80029dfc		unresolved	same
+resident	80029e74		unresolved	same
+resident	80029e78		unresolved	same
+resident	80029fe4		unresolved	same
+resident	80029fe8		unresolved	same
+resident	8002a200		unresolved	same
+resident	8002a204		unresolved	same
+resident	8002a2c0		unresolved	same
+resident	8002a2c4		unresolved	same
+resident	8002a498		unresolved	same
+resident	8002a49c		unresolved	same
+resident	8002a79c		unresolved	same
+resident	8002abe0		unresolved	same
+resident	8002ac3c		unresolved	same
+resident	8002acd4		unresolved	same
+resident	8002ad30		unresolved	same
+resident	8002ad38		unresolved	same
+resident	8002ad90		unresolved	same
+resident	8002ae0c		unresolved	same
+resident	8002aed4		unresolved	same
+resident	8002aedc		unresolved	same
+resident	8002b034		unresolved	same
+resident	8002b094		unresolved	same
+resident	8002b194		unresolved	same
+resident	8002b428		unresolved	same
+resident	8002b42c		unresolved	same
+resident	8002b46c		unresolved	same
+resident	8002b470		unresolved	same
+resident	8002b504		unresolved	same
+resident	8002b528		unresolved	same
+resident	8002b558		unresolved	same
+resident	8002b56c		unresolved	same
+resident	8002b588		unresolved	same
+resident	8002b59c		unresolved	same
+resident	8002b5b0		unresolved	same
+resident	8002b5fc		unresolved	same
+resident	8002b610		unresolved	same
+resident	8002b6d0		unresolved	same
+resident	8002b718		unresolved	same
+resident	8002b748		unresolved	same
+resident	8002b760		unresolved	same
+resident	8002b764		unresolved	same
+resident	8002b9ec		unresolved	same
+resident	8002bbe0		unresolved	same
+resident	8002bc30		unresolved	same
+resident	8002bc44		unresolved	same
+resident	8002bca4		unresolved	same
+resident	8002bcd8		unresolved	same
+resident	8002bcdc		unresolved	same
+resident	8002bd28		unresolved	same
+resident	8002bd34		unresolved	same
+resident	8002bd5c		unresolved	same
+resident	8002bd60		unresolved	same
+resident	8002bd88		unresolved	same
+resident	8002bd9c		unresolved	same
+resident	8002bdb0		unresolved	same
+resident	8002bdc4		unresolved	same
+resident	8002bdcc		unresolved	same
+resident	8002be14		unresolved	same
+resident	8002bee4		unresolved	same
+resident	8002c1d4		unresolved	same
+resident	8002c2e4		unresolved	same
+resident	8002c2e8		unresolved	same
+resident	8002c41c		unresolved	same
+resident	8002c45c		unresolved	same
+resident	8002c4dc		unresolved	same
+resident	8002c580		unresolved	same
+resident	8002c5e0		unresolved	same
+resident	8002c63c		unresolved	same
+resident	8002c6a8		unresolved	same
+resident	8002c6f4		unresolved	same
+resident	8002c71c		unresolved	same
+resident	8002c7ac		unresolved	same
+resident	8002c7b0		unresolved	same
+resident	8002c82c		unresolved	same
+resident	8002c8b8		unresolved	same
+resident	8002c8d8		unresolved	same
+resident	8002c928		unresolved	same
+resident	8002c980		unresolved	same
+resident	8002ca2c		unresolved	same
+resident	8002ca30		unresolved	same
+resident	8002cad0		unresolved	same
+resident	8002cae4		unresolved	same
+resident	8002cae8		unresolved	same
+resident	8002cb58		unresolved	same
+resident	8002cba4		unresolved	same
+resident	8002cbcc		unresolved	same
+resident	8002cc44		unresolved	same
+resident	8002cd24		unresolved	same
+resident	8002ce70		unresolved	same
+resident	8002d10c		unresolved	same
+resident	8002d330		unresolved	same
+resident	8002d3f4		unresolved	same
+resident	8002d544		unresolved	same
+resident	8002d560		unresolved	same
+resident	8002d6e0		unresolved	same
+resident	8002d6e8		unresolved	same
+resident	8002d71c		unresolved	same
+resident	8002d73c		unresolved	same
+resident	8002d75c		unresolved	same
+resident	8002d79c		unresolved	same
+resident	8002d80c		unresolved	same
+resident	8002d844		unresolved	same
+resident	8002d880		unresolved	same
+resident	8002d8c8		unresolved	same
+resident	8002d910		unresolved	same
+resident	8002d96c		unresolved	same
+resident	8002da20		unresolved	same
+resident	8002da60		unresolved	same
+resident	8002da94		unresolved	same
+resident	8002daf4		unresolved	same
+resident	8002db4c		unresolved	same
+resident	8002dbe0		unresolved	same
+resident	8002dc7c		unresolved	same
+resident	8002dcb0		unresolved	same
+resident	8002dcf8		unresolved	same
+resident	8002dd38		unresolved	same
+resident	8002dd7c		unresolved	same
+resident	8002dda8		unresolved	same
+resident	8002dde0		unresolved	same
+resident	8002de24		unresolved	same
+resident	8002de68		unresolved	same
+resident	8002de8c		unresolved	same
+resident	8002dec8		unresolved	same
+resident	8002df40		unresolved	same
+resident	8002df98		unresolved	same
+resident	8002e0d0		unresolved	same
+resident	8002e1f4		unresolved	same
+resident	8002e514		unresolved	same
+resident	8002e5b4		unresolved	same
+resident	8002e604		unresolved	same
+resident	8002e64c		unresolved	same
+resident	8002e67c		unresolved	same
+resident	8002e6dc		unresolved	same
+resident	8002e834		unresolved	same
+resident	8002e84c		unresolved	same
+resident	8002e8dc		unresolved	same
+resident	8002ea24		unresolved	same
+resident	8002ea74		unresolved	same
+resident	8002ec48		unresolved	same
+resident	8002ed08		unresolved	same
+resident	8002ed2c		unresolved	same
+resident	8002ee7c		unresolved	same
+resident	8002ee88		unresolved	same
+resident	8002eea8		unresolved	same
+resident	8002eec8		unresolved	same
+resident	8002f0d4		unresolved	same
+resident	8002f140		unresolved	same
+resident	8002f178		unresolved	same
+resident	8002f19c		unresolved	same
+resident	8002f1e0		unresolved	same
+resident	8002f254		unresolved	same
+resident	8002f294		unresolved	same
+resident	8002f2cc		unresolved	same
+resident	8002f3c0		unresolved	same
+resident	8002f460		unresolved	same
+resident	8002f500		unresolved	same
+resident	8002f620		unresolved	same
+resident	8002f6e4		unresolved	same
+resident	8002f70c		unresolved	same
+resident	8002f770		unresolved	same
+resident	8002f778		unresolved	same
+resident	8002f9ac		unresolved	same
+resident	800300e0		unresolved	same
+resident	80030178		unresolved	same
+resident	800301a8		unresolved	same
+resident	800301ac		unresolved	same
+resident	800301f0		unresolved	same
+resident	800301f4		unresolved	same
+resident	80030464		unresolved	same
+resident	8003048c		unresolved	same
+resident	800304cc		unresolved	same
+resident	800304ec		unresolved	same
+resident	800304f4		unresolved	same
+resident	80030528		unresolved	same
+resident	80030750		unresolved	same
+resident	80030778		unresolved	same
+resident	800308f0		unresolved	same
+resident	80030a68		unresolved	same
+resident	80030bdc		unresolved	same
+resident	80030d54		unresolved	same
+resident	80030eb8		unresolved	same
+resident	80030ef8		unresolved	same
+resident	80030f64		unresolved	same
+resident	800313a8		unresolved	same
+resident	800317f0		unresolved	same
+resident	800319c8		unresolved	same
+resident	80031bb4		unresolved	same
+resident	80031cd8		unresolved	same
+resident	80031e08		unresolved	same
+resident	80031e64		unresolved	same
+resident	80031e9c		unresolved	same
+resident	80031ea4		unresolved	same
+resident	80031edc		unresolved	same
+resident	80031efc		unresolved	same
+resident	80031f1c		unresolved	same
+resident	80031f24		unresolved	same
+resident	80031f5c		unresolved	same
+resident	80031f64		unresolved	same
+resident	80031fa0		unresolved	same
+resident	80031fa8		unresolved	same
+resident	80031fd8		unresolved	same
+resident	80032008		unresolved	same
+resident	80032010		unresolved	same
+resident	80032040		unresolved	same
+resident	80032070		unresolved	same
+resident	80032078		unresolved	same
+resident	80032080		unresolved	same
+resident	800323f8		unresolved	same
+resident	800324ac		unresolved	same
+resident	80032518		unresolved	same
+resident	800325ac	caseD_20	existing catalogue symbol	same
+resident	80032638	caseD_37	existing catalogue symbol	same
+resident	800326a8	caseD_2a	existing catalogue symbol	same
+resident	8003270c	caseD_7	existing catalogue symbol	same
+resident	80032754		unresolved	same
+resident	80032758		unresolved	same
+resident	80032f18		unresolved	same
+resident	80032f3c		unresolved	same
+resident	80032f40		unresolved	same
+resident	8003307c		unresolved	same
+resident	800330cc		unresolved	same
+resident	80033104		unresolved	same
+resident	800331e0		unresolved	same
+resident	800331e4		unresolved	same
+resident	8003329c		unresolved	same
+resident	800332a4		unresolved	same
+resident	800332c4		unresolved	same
+resident	800332e4		unresolved	same
+resident	80033324		unresolved	same
+resident	80033328		unresolved	same
+resident	800333d8		unresolved	same
+resident	800333dc		unresolved	same
+resident	8003342c		unresolved	same
+resident	8003346c		unresolved	same
+resident	80033470		unresolved	same
+resident	800337bc		unresolved	same
+resident	800337dc		unresolved	same
+resident	800337e0		unresolved	same
+resident	80033814		unresolved	same
+resident	800339e0		unresolved	same
+resident	80033dc0		unresolved	same
+resident	80033dc4		unresolved	same
+resident	80033ef0		unresolved	same
+resident	80034000		unresolved	same
+resident	80034004		unresolved	same
+resident	80034040		unresolved	same
+resident	80034160		unresolved	same
+resident	8003423c		unresolved	same
+resident	80034240		unresolved	same
+resident	80034274		unresolved	same
+resident	80034278		unresolved	same
+resident	800342ac		unresolved	same
+resident	800342b0		unresolved	same
+resident	800342ec		unresolved	same
+resident	80034360		unresolved	same
+resident	800343c8		unresolved	same
+resident	800346c0		unresolved	same
+resident	80034718		unresolved	same
+resident	8003471c		unresolved	same
+resident	80034930		unresolved	same
+resident	80035044		unresolved	same
+resident	8003514c		unresolved	same
+resident	80035184		unresolved	same
+resident	800353e8		unresolved	same
+resident	8003545c		unresolved	same
+resident	80035578		unresolved	same
+resident	8003563c		unresolved	same
+resident	80035740		unresolved	same
+resident	800357b4		unresolved	same
+resident	800357c0		unresolved	same
+resident	800358f8		unresolved	same
+resident	80035a38		unresolved	same
+resident	80035f18		unresolved	same
+resident	80035f98		unresolved	same
+resident	80036130		unresolved	same
+resident	800361bc		unresolved	same
+resident	8003623c		unresolved	same
+resident	800362a0		unresolved	same
+resident	800363b0		unresolved	same
+resident	80036440		unresolved	same
+resident	800364c4		unresolved	same
+resident	800365fc		unresolved	same
+resident	80036824		unresolved	same
+resident	80036828		unresolved	same
+resident	800369c8		unresolved	same
+resident	80036a84		unresolved	same
+resident	80036e84		unresolved	same
+resident	80037070		unresolved	same
+resident	80037074		unresolved	same
+resident	80037108		unresolved	same
+resident	8003710c		unresolved	same
+resident	800371c4		unresolved	same
+resident	800371c8		unresolved	same
+resident	80037e50		unresolved	same
+resident	80037e54		unresolved	same
+resident	80038054		unresolved	same
+resident	80038078		unresolved	same
+resident	8003809c		unresolved	same
+resident	80038100		unresolved	same
+resident	800382d4		unresolved	same
+resident	80038320		unresolved	same
+resident	800383ac		unresolved	same
+resident	80038a3c		unresolved	same
+resident	80038a6c		unresolved	same
+resident	80038ad4		unresolved	same
+resident	80038af4		unresolved	same
+resident	80038b2c		unresolved	same
+resident	80038b30		unresolved	same
+resident	80038c28		unresolved	same
+resident	80038c78		unresolved	same
+resident	80038c7c		unresolved	same
+resident	80038d1c		unresolved	same
+resident	80038e48		unresolved	same
+resident	80038e58		unresolved	same
+resident	80038e98		unresolved	same
+resident	80038f00		unresolved	same
+resident	80039028		unresolved	same
+resident	800390e4		unresolved	same
+resident	8003916c		unresolved	same
+resident	80039230		unresolved	same
+resident	80039380		unresolved	same
+resident	80039388		unresolved	same
+resident	800393b0		unresolved	same
+resident	800393b8		unresolved	same
+resident	80039420		unresolved	same
+resident	80039430		unresolved	same
+resident	800395d4		unresolved	same
+resident	800396e8		unresolved	same
+resident	800396ec		unresolved	same
+resident	800399d4		unresolved	same
+resident	800399e0		unresolved	same
+resident	8003a008		unresolved	same
+resident	8003a07c		unresolved	same
+resident	8003a0b4		unresolved	same
+resident	8003a12c		unresolved	same
+resident	8003a23c		unresolved	same
+resident	8003a2b8		unresolved	same
+resident	8003a444		unresolved	same
+resident	8003a4e8		unresolved	same
+resident	8003a598		unresolved	same
+resident	8003a5c0		unresolved	same
+resident	8003a624		unresolved	same
+resident	8003a62c		unresolved	same
+resident	8003a68c		unresolved	same
+resident	8003aa60		unresolved	same
+resident	8003abec		unresolved	same
+resident	8003abf0		unresolved	same
+resident	8003ac8c		unresolved	same
+resident	8003adb4		unresolved	same
+resident	8003adb8		unresolved	same
+resident	8003afc0		unresolved	same
+resident	8003b2e4		unresolved	same
+resident	8003b34c		unresolved	same
+resident	8003b350		unresolved	same
+resident	8003b758		unresolved	same
+resident	8003b7b0		unresolved	same
+resident	8003b924		unresolved	same
+resident	8003c250		unresolved	same
+resident	8003c5b0		unresolved	same
+resident	8003c650		unresolved	same
+resident	8003c690		unresolved	same
+resident	8003cb90		unresolved	same
+resident	8003d08c		unresolved	same
+resident	8003d138		unresolved	same
+resident	8003d280		unresolved	same
+resident	8003d458		unresolved	same
+resident	8003d5c0		unresolved	same
+resident	8003d9c8		unresolved	same
+resident	8003da08		unresolved	same
+resident	8003dcf0		unresolved	same
+resident	8003de5c		unresolved	same
+resident	8003dff8		unresolved	same
+resident	8003e274		unresolved	same
+resident	8003e69c		unresolved	same
+resident	8003e6a0		unresolved	same
+resident	8003ec0c		unresolved	same
+resident	8003ecbc		unresolved	same
+resident	8003ef40		unresolved	same
+resident	8003ef44		unresolved	same
+resident	8003efe0		unresolved	same
+resident	8003f018		unresolved	same
+resident	8003f054		unresolved	same
+resident	8003f284		unresolved	same
+resident	8003f2cc		unresolved	same
+resident	8003f520		unresolved	same
+resident	8003fa80		unresolved	same
+resident	8003fd48		unresolved	same
+resident	800401ac		unresolved	same
+resident	80040530		unresolved	same
+resident	80040544		unresolved	same
+resident	80040740		unresolved	same
+resident	8004084c		unresolved	same
+resident	80040900		unresolved	same
+resident	800409ac		unresolved	same
+resident	800409d4		unresolved	same
+resident	80040a18		unresolved	same
+resident	80040a24		unresolved	same
+resident	80040e70		unresolved	same
+resident	80041120		unresolved	same
+resident	800413fc		unresolved	same
+resident	800414a4		unresolved	same
+resident	800414d8		unresolved	same
+resident	80041640		unresolved	same
+resident	80041654		unresolved	same
+resident	80041670		unresolved	same
+resident	8004167c		unresolved	same
+resident	80041698		unresolved	same
+resident	8004169c		unresolved	same
+resident	80041794		unresolved	same
+resident	80041900		unresolved	same
+resident	80041920		unresolved	same
+resident	8004197c		unresolved	same
+resident	800419c0		unresolved	same
+resident	80041adc		unresolved	same
+resident	80041f88		unresolved	same
+resident	80041f8c		unresolved	same
+resident	80042524		unresolved	same
+resident	80042544		unresolved	same
+resident	8004287c		unresolved	same
+resident	800428ec		unresolved	same
+resident	800428f8		unresolved	same
+resident	8004291c		unresolved	same
+resident	80042938		unresolved	same
+resident	80042b20		unresolved	same
+resident	80042bf4		unresolved	same
+resident	80042c2c		unresolved	same
+resident	80042d98		unresolved	same
+resident	80042d9c		unresolved	same
+resident	8004357c		unresolved	same
+resident	80043580		unresolved	same
+resident	80043bf0		unresolved	same
+resident	80043bf8		unresolved	same
+resident	80043bfc		unresolved	same
+resident	80043e0c		unresolved	same
+resident	80043e74		unresolved	same
+resident	80043efc		unresolved	same
+resident	80044034		unresolved	same
+resident	8004409c		unresolved	same
+resident	80044188		unresolved	same
+resident	80044360		unresolved	same
+resident	80044474		unresolved	same
+resident	8004463c		unresolved	same
+resident	8004470c		unresolved	same
+resident	80044884		unresolved	same
+resident	800449dc		unresolved	same
+resident	80044a6c		unresolved	same
+resident	80044c28		unresolved	same
+resident	80044f94		unresolved	same
+resident	80045024		unresolved	same
+resident	80045090		unresolved	same
+resident	80045148		unresolved	same
+resident	800451ac		unresolved	same
+resident	80045240		unresolved	same
+resident	80045278		unresolved	same
+resident	800455b8		unresolved	same
+resident	80045768		unresolved	same
+resident	80045898		unresolved	same
+resident	800458d0		unresolved	same
+resident	8004596c		unresolved	same
+resident	80045a40		unresolved	same
+resident	80045ff0		unresolved	same
+resident	80046030		unresolved	same
+resident	80046124		unresolved	same
+resident	800463b8		unresolved	same
+resident	800464b0		unresolved	same
+resident	8004651c		unresolved	same
+resident	8004658c		unresolved	same
+resident	80046600		unresolved	same
+resident	80046854		unresolved	same
+resident	80046928		unresolved	same
+resident	800469ec		unresolved	same
+resident	80046dfc		unresolved	same
+resident	8004701c		unresolved	same
+resident	80047470		unresolved	same
+resident	800475b0		unresolved	same
+resident	800476f0		unresolved	same
+resident	8004781c		unresolved	same
+resident	80047864		unresolved	same
+resident	80047a54		unresolved	same
+resident	80047b00		unresolved	same
+resident	80047d68		unresolved	same
+resident	8004833c		unresolved	same
+resident	8004856c		unresolved	same
+resident	80048658		unresolved	same
+resident	80048758		unresolved	same
+resident	80048a40		unresolved	same
+resident	80048a80		unresolved	same
+resident	80048ad4		unresolved	same
+resident	80048ad8		unresolved	same
+resident	80048b48		unresolved	same
+resident	80048bdc		unresolved	same
+resident	80048c0c		unresolved	same
+resident	80048c14		unresolved	same
+resident	8004925c		unresolved	same
+resident	80049438		unresolved	same
+resident	8004960c		unresolved	same
+resident	8004966c		unresolved	same
+resident	8004986c		unresolved	same
+resident	80049a1c		unresolved	same
+resident	80049af8		unresolved	same
+resident	80049c4c		unresolved	same
+resident	80049e28		unresolved	same
+resident	80049ec4		unresolved	same
+resident	80049f38		unresolved	same
+resident	8004a018		unresolved	same
+resident	8004a0c0		unresolved	same
+resident	8004a2d8		unresolved	same
+resident	8004a394		unresolved	same
+resident	8004a474		unresolved	same
+resident	8004a56c		unresolved	same
+resident	8004a678		unresolved	same
+resident	8004a7e8		unresolved	same
+resident	8004aa3c		unresolved	same
+resident	8004ac90		unresolved	same
+resident	8004ad98		unresolved	same
+resident	8004afac		unresolved	same
+resident	8004b108		unresolved	same
+resident	8004b308		unresolved	same
+resident	8004b3c8		unresolved	same
+resident	8004b4d8		unresolved	same
+resident	8004b6e4		unresolved	same
+resident	8004b88c		unresolved	same
+resident	8004ba0c		unresolved	same
+resident	8004ba10		unresolved	same
+resident	8004ba7c		unresolved	same
+resident	8004bd18		unresolved	same
+resident	8004bd68		unresolved	same
+resident	8004bda8		unresolved	same
+resident	8004be34		unresolved	same
+resident	8004bed4		unresolved	same
+resident	8004bed8		unresolved	same
+resident	8004c2c8		unresolved	same
+resident	8004c338		unresolved	same
+resident	8004c3c4		unresolved	same
+resident	8004c3c8		unresolved	same
+resident	8004c5b8		unresolved	same
+resident	8004c6ec		unresolved	same
+resident	8004c824		unresolved	same
+resident	8004c858		unresolved	same
+resident	8004c86c		unresolved	same
+resident	8004c998		unresolved	same
+resident	8004c99c		unresolved	same
+resident	8004ca28		unresolved	same
+resident	8004ce9c		unresolved	same
+resident	8004ceb0		unresolved	same
+resident	8004d038		unresolved	same
+resident	8004d124		unresolved	same
+resident	8004d1ac		unresolved	same
+resident	8004d4d0		unresolved	same
+resident	8004d4d4		unresolved	same
+resident	8004d680		unresolved	same
+resident	8004d684		unresolved	same
+resident	8004d794		unresolved	same
+resident	8004d798		unresolved	same
+resident	8004d800		unresolved	same
+resident	8004d84c		unresolved	same
+resident	8004db40		unresolved	same
+resident	8004dc38		unresolved	same
+resident	8004e060		unresolved	same
+resident	8004e0fc		unresolved	same
+resident	8004e124		unresolved	same
+resident	8004e3a8		unresolved	same
+resident	8004e620		unresolved	same
+resident	8004e80c		unresolved	same
+resident	8004e900		unresolved	same
+resident	8004e94c		unresolved	same
+resident	8004eba4		unresolved	same
+resident	8004ecc4		unresolved	same
+resident	8004ed9c		unresolved	same
+resident	8004ee68		unresolved	same
+resident	8004ef80		unresolved	same
+resident	8004f034		unresolved	same
+resident	8004f0c8		unresolved	same
+resident	8004f4d8		unresolved	same
+resident	8004f570		unresolved	same
+resident	8004fb28		unresolved	same
+resident	8004fba4		unresolved	same
+resident	8004fc04		unresolved	same
+resident	8004fcf0		unresolved	same
+resident	8004fd38		unresolved	same
+resident	8004fd9c		unresolved	same
+resident	8004ff88		unresolved	same
+resident	800500ec		unresolved	same
+resident	80050134		unresolved	same
+resident	80050184		unresolved	same
+resident	800502d4		unresolved	same
+resident	80050534		unresolved	same
+resident	800505dc		unresolved	same
+resident	80050690		unresolved	same
+resident	800506f8		unresolved	same
+resident	80050720		unresolved	same
+resident	800508d0		unresolved	same
+resident	80050ac0		unresolved	same
+resident	80050bb4		unresolved	same
+resident	80050de8		unresolved	same
+resident	80050fa8		unresolved	same
+resident	80051010		unresolved	same
+resident	80051050		unresolved	same
+resident	80051304		unresolved	same
+resident	800513d8		unresolved	same
+resident	80051414		unresolved	same
+resident	80051498		unresolved	same
+resident	8005157c		unresolved	same
+resident	800517f4		unresolved	same
+resident	80051824		unresolved	same
+resident	80051840		unresolved	same
+resident	80051844		unresolved	same
+resident	80051a54		unresolved	same
+resident	80051ba0		unresolved	same
+resident	80051e34		unresolved	same
+resident	80051f88		unresolved	same
+resident	80052000		unresolved	same
+resident	80052060		unresolved	same
+resident	800520c8		unresolved	same
+resident	800522b0		unresolved	same
+resident	80052d70		unresolved	same
+resident	80052fa8		unresolved	same
+resident	80053214		unresolved	same
+resident	800535d4		unresolved	same
+resident	800539d0		unresolved	same
+resident	80053b24		unresolved	same
+resident	80053b5c		unresolved	same
+resident	80053b78		unresolved	same
+resident	80053b7c		unresolved	same
+resident	80053ba0		unresolved	same
+resident	80053bac		unresolved	same
+resident	80053bb4		unresolved	same
+resident	80053da0		unresolved	same
+resident	80053e08		unresolved	same
+resident	80053e10		unresolved	same
+resident	800540e0		unresolved	same
+resident	80054dbc		unresolved	same
+resident	80054ebc	script_dispatch	reviewed listing	modified
+resident	80055c4c		unresolved	same
+resident	80055cbc		unresolved	same
+resident	80055d2c		unresolved	same
+resident	80055d94		unresolved	same
+resident	80055dfc		unresolved	same
+resident	80055e64		unresolved	same
+resident	80055ed8		unresolved	same
+resident	80055f3c		unresolved	same
+resident	80055fa4		unresolved	same
+resident	80056004		unresolved	same
+resident	80056080		unresolved	same
+resident	800560e4		unresolved	same
+resident	80056148		unresolved	same
+resident	80056164		unresolved	same
+resident	80056198		unresolved	same
+resident	800561a0		unresolved	same
+resident	80056234		unresolved	same
+resident	8005628c		unresolved	same
+resident	80056290		unresolved	same
+resident	8005650c		unresolved	same
+resident	80056518		unresolved	same
+resident	800565e8		unresolved	same
+resident	80056634		unresolved	same
+resident	800566f0		unresolved	same
+resident	8005671c		unresolved	same
+resident	80056778		unresolved	same
+resident	8005677c		unresolved	same
+resident	80056964		unresolved	same
+resident	8005697c	select_entry_by_id	reviewed listing	same
+resident	80056a10		unresolved	same
+resident	80056a44		unresolved	same
+resident	80056a54		unresolved	same
+resident	80056ac8		unresolved	same
+resident	80056b1c		unresolved	same
+resident	80056b30		unresolved	same
+resident	80056b88		unresolved	same
+resident	80056c9c		unresolved	same
+resident	80056cac		unresolved	same
+resident	80056d7c		unresolved	same
+resident	80056d84		unresolved	same
+resident	80056ddc		unresolved	same
+resident	80056e68		unresolved	same
+resident	80056e8c		unresolved	same
+resident	80056eb8		unresolved	same
+resident	80056ebc		unresolved	same
+resident	80056fa4		unresolved	same
+resident	80056fd8		unresolved	same
+resident	80057084		unresolved	same
+resident	80057170		unresolved	same
+resident	80057174		unresolved	same
+resident	800572c8		unresolved	same
+resident	800573e8		unresolved	same
+resident	80057640		unresolved	same
+resident	80057720		unresolved	same
+resident	80057724		unresolved	same
+resident	8005792c		unresolved	same
+resident	80057984	caseD_2	existing catalogue symbol	same
+resident	80057a80		unresolved	same
+resident	80057ba8	caseD_5	existing catalogue symbol	same
+resident	80057bbc		unresolved	same
+resident	80057bc0		unresolved	same
+resident	80057cc4		unresolved	same
+resident	80057cd0		unresolved	same
+resident	80057e34		unresolved	same
+resident	80057e38		unresolved	same
+resident	80057ebc		unresolved	same
+resident	80057ec0		unresolved	same
+resident	80058134		unresolved	same
+resident	800581c4		unresolved	same
+resident	800581c8		unresolved	same
+resident	800582f8		unresolved	same
+resident	800582fc		unresolved	same
+resident	8005860c		unresolved	same
+resident	800586ac		unresolved	same
+resident	80058800		unresolved	same
+resident	80058804		unresolved	same
+resident	80058854		unresolved	same
+resident	80058864		unresolved	same
+resident	80058888		unresolved	same
+resident	8005889c		unresolved	same
+resident	80058938		unresolved	same
+resident	8005911c		unresolved	same
+resident	80059120		unresolved	same
+resident	800592e0		unresolved	same
+resident	80059488		unresolved	same
+resident	800598bc		unresolved	same
+resident	80059bd8		unresolved	same
+resident	80059e1c		unresolved	same
+resident	8005a034		unresolved	same
+resident	8005a2c4		unresolved	same
+resident	8005ae8c		unresolved	same
+resident	8005b124		unresolved	same
+resident	8005b128		unresolved	same
+resident	8005b234		unresolved	same
+resident	8005b308		unresolved	same
+resident	8005b30c		unresolved	same
+resident	8005b4e4		unresolved	same
+resident	8005b4e8		unresolved	same
+resident	8005b5bc		unresolved	same
+resident	8005b648		unresolved	same
+resident	8005b654		unresolved	same
+resident	8005b658		unresolved	same
+resident	8005bc64		unresolved	same
+resident	8005be0c		unresolved	same
+resident	8005c270		unresolved	same
+resident	8005c5b0		unresolved	same
+resident	8005c680		unresolved	same
+resident	8005c990		unresolved	same
+resident	8005cb48		unresolved	same
+resident	8005cedc		unresolved	same
+resident	8005d000		unresolved	same
+resident	8005d344		unresolved	same
+resident	8005d468		unresolved	same
+resident	8005d844		unresolved	same
+resident	8005d998		unresolved	same
+resident	8005dca8		unresolved	same
+resident	8005de40		unresolved	same
+resident	8005defc		unresolved	same
+resident	8005e018		unresolved	same
+resident	8005e10c		unresolved	same
+resident	8005e178		unresolved	same
+resident	8005e2c0		unresolved	same
+resident	8005e31c		unresolved	same
+resident	8005e40c		unresolved	same
+resident	8005e460		unresolved	same
+resident	8005e4cc		unresolved	same
+resident	8005e6dc		unresolved	same
+resident	8005e7ec		unresolved	same
+resident	8005eab8		unresolved	same
+resident	8005eb20		unresolved	same
+resident	8005ebb8		unresolved	same
+resident	8005edc8		unresolved	same
+resident	8005eff0		unresolved	same
+resident	8005f0e4		unresolved	same
+resident	8005f124		unresolved	same
+resident	8005f174		unresolved	same
+resident	8005f1c4		unresolved	same
+resident	8005f2b4		unresolved	same
+resident	8005f510		unresolved	same
+resident	8005f734		unresolved	same
+resident	8005f7fc		unresolved	same
+resident	8005f90c		unresolved	same
+resident	80060cb8		unresolved	same
+resident	80060ea8		unresolved	same
+resident	80060ec4		unresolved	same
+resident	80061534		unresolved	same
+resident	80061614		unresolved	same
+resident	800616b0		unresolved	same
+resident	80061768		unresolved	same
+resident	800619e0		unresolved	same
+resident	80061c3c		unresolved	same
+resident	80061e50		unresolved	same
+resident	80061ed4		unresolved	same
+resident	80061fa8		unresolved	same
+resident	8006258c		unresolved	same
+resident	800626e0		unresolved	same
+resident	80062828		unresolved	same
+resident	800628bc		unresolved	same
+resident	80062a38		unresolved	same
+resident	80062bd4		unresolved	same
+resident	80062d68		unresolved	same
+resident	80062ec8		unresolved	same
+resident	8006305c		unresolved	same
+resident	800631f8		unresolved	same
+resident	800633d8		unresolved	same
+resident	8006358c		unresolved	same
+resident	800637b0		unresolved	same
+resident	80063af0		unresolved	same
+resident	80063e4c		unresolved	same
+resident	80063f80		unresolved	same
+resident	80063fcc		unresolved	same
+resident	80063fd4		unresolved	same
+resident	80064000		unresolved	same
+resident	80064008		unresolved	same
+resident	80064078		unresolved	same
+resident	80064400		unresolved	same
+resident	8006447c		unresolved	same
+resident	8006466c		unresolved	same
+resident	80064670		unresolved	same
+resident	8006477c		unresolved	same
+resident	80064cb4		unresolved	same
+resident	80064d98		unresolved	same
+resident	80065598		unresolved	same
+resident	800657b0		unresolved	same
+resident	80065d8c		unresolved	same
+resident	800660f8		unresolved	same
+resident	800662b4		unresolved	same
+resident	800662b8		unresolved	same
+resident	80066590		unresolved	same
+resident	80066a74		unresolved	same
+resident	80066a9c		unresolved	same
+resident	80066c18		unresolved	same
+resident	80066c80		unresolved	same
+resident	80066dcc		unresolved	same
+resident	80066ef8		unresolved	same
+resident	8006701c		unresolved	same
+resident	8006704c		unresolved	same
+resident	80067088		unresolved	same
+resident	80067144		unresolved	same
+resident	80067380		unresolved	same
+resident	80067494		unresolved	same
+resident	80068334		unresolved	same
+resident	80068454		unresolved	same
+resident	800684d4		unresolved	same
+resident	800685c0		unresolved	same
+resident	800685c4		unresolved	same
+resident	80068800		unresolved	same
+resident	800689e8		unresolved	same
+resident	80068a58		unresolved	same
+resident	80068afc		unresolved	same
+resident	80068ba8		unresolved	same
+resident	80068c0c		unresolved	same
+resident	80068c80		unresolved	same
+resident	80068d0c		unresolved	same
+resident	80068e28		unresolved	same
+resident	80068f34		unresolved	same
+resident	80068fa8		unresolved	same
+resident	80069018		unresolved	same
+resident	8006903c		unresolved	same
+resident	80069158		unresolved	same
+resident	800692c4		unresolved	same
+resident	800694cc		unresolved	same
+resident	800696d4		unresolved	same
+resident	80069900		unresolved	same
+resident	80069a9c		unresolved	same
+resident	80069c8c		unresolved	same
+resident	80069d18		unresolved	same
+resident	80069d6c		unresolved	same
+resident	80069d88		unresolved	same
+resident	80069e10		unresolved	same
+resident	80069ec0		unresolved	same
+resident	80069f48		unresolved	same
+resident	80069fc0		unresolved	same
+resident	80069fc8		unresolved	same
+resident	80069fcc		unresolved	same
+resident	8006a11c		unresolved	same
+resident	8006a978		unresolved	same
+resident	8006aafc		unresolved	same
+resident	8006abb8		unresolved	same
+resident	8006ac34		unresolved	same
+resident	8006ac38		unresolved	same
+resident	8006af20		unresolved	same
+resident	8006af58		unresolved	same
+resident	8006af80		unresolved	same
+resident	8006b034		unresolved	same
+resident	8006b110		unresolved	same
+resident	8006b114		unresolved	same
+resident	8006b504		unresolved	same
+resident	8006c20c		unresolved	same
+resident	8006c530		unresolved	same
+resident	8006c588		unresolved	same
+resident	8006c5b4		unresolved	same
+resident	8006c5ec		unresolved	same
+resident	8006c6b8		unresolved	same
+resident	8006c740		unresolved	same
+resident	8006c760		unresolved	same
+resident	8006c99c		unresolved	same
+resident	8006c9b8		unresolved	same
+resident	8006cb10		unresolved	same
+resident	8006cb30		unresolved	same
+resident	8006cb44		unresolved	same
+resident	8006cce0		unresolved	same
+resident	8006cd6c		unresolved	same
+resident	8006ce70		unresolved	same
+resident	8006d078		unresolved	same
+resident	8006d0dc		unresolved	same
+resident	8006d678		unresolved	same
+resident	8006dd5c		unresolved	same
+resident	8006e7e0		unresolved	same
+resident	8006e874		unresolved	same
+resident	8006e908		unresolved	same
+resident	8006ea88		unresolved	same
+resident	8006ec70		unresolved	same
+resident	8006ee38		unresolved	same
+resident	8006ef30		unresolved	same
+resident	800702d8		unresolved	same
+resident	8007084c		unresolved	same
+resident	80070a34		unresolved	same
+resident	80070a80		unresolved	same
+resident	80070cf4		unresolved	same
+resident	800711fc		unresolved	same
+resident	800713b0		unresolved	same
+resident	800714e0		unresolved	same
+resident	800714e4		unresolved	same
+resident	80071544		unresolved	same
+resident	80071548		unresolved	same
+resident	800715ac		unresolved	same
+resident	800715b0		unresolved	same
+resident	80071614		unresolved	same
+resident	80071618		unresolved	same
+resident	8007167c		unresolved	same
+resident	80071680		unresolved	same
+resident	80071708		unresolved	same
+resident	8007170c		unresolved	same
+resident	80071770		unresolved	same
+resident	800718a0		unresolved	same
+resident	800718e0		unresolved	same
+resident	80071950		unresolved	same
+resident	80071954		unresolved	same
+resident	80071a00		unresolved	same
+resident	80071a04		unresolved	same
+resident	80071ab0		unresolved	same
+resident	80071ab4		unresolved	same
+resident	80071b54		unresolved	same
+resident	80071b58		unresolved	same
+resident	80071bf8		unresolved	same
+resident	80071bfc		unresolved	same
+resident	80071c9c		unresolved	same
+resident	80071ca0		unresolved	same
+resident	80071d40		unresolved	same
+resident	80071d44		unresolved	same
+resident	80071de4		unresolved	same
+resident	80071de8		unresolved	same
+resident	80071ebc		unresolved	same
+resident	80071ec0		unresolved	same
+resident	80071f60		unresolved	same
+resident	80071f64		unresolved	same
+resident	80072004		unresolved	same
+resident	80072008		unresolved	same
+resident	80072094		unresolved	same
+resident	800720d4		unresolved	same
+resident	80072114		unresolved	same
+resident	80072178		unresolved	same
+resident	80072780		unresolved	same
+resident	80072938		unresolved	same
+resident	80072940		unresolved	same
+resident	800729dc		unresolved	same
+resident	80073928		unresolved	same
+resident	80073a30		unresolved	same
+resident	80073a40		unresolved	same
+resident	80073b18		unresolved	same
+resident	8007407c		unresolved	same
+resident	80074560		unresolved	same
+resident	80074878		unresolved	same
+resident	80074ba8		unresolved	same
+resident	80074e64		unresolved	same
+resident	80075084		unresolved	same
+resident	8007542c		unresolved	same
+resident	8007599c		unresolved	same
+resident	80075b04		unresolved	same
+resident	80075e08		unresolved	same
+resident	8007601c		unresolved	same
+resident	80076274		unresolved	same
+resident	80076290		unresolved	same
+resident	800762b0		unresolved	same
+resident	800762d0		unresolved	same
+resident	800762f0		unresolved	same
+resident	80076338		unresolved	same
+resident	80076360		unresolved	same
+resident	800763cc		unresolved	same
+resident	800763d4		unresolved	same
+resident	80076408		unresolved	same
+resident	80076428		unresolved	same
+resident	800765b0		unresolved	same
+resident	80076924		unresolved	same
+resident	80076a38		unresolved	same
+resident	80076ac0		unresolved	same
+resident	80076b18		unresolved	same
+resident	80076c54		unresolved	same
+resident	80076dbc		unresolved	same
+resident	80076dec		unresolved	same
+resident	80076f04		unresolved	same
+resident	80076f08		unresolved	same
+resident	80076fa4		unresolved	same
+resident	80076fac		unresolved	same
+resident	80077004		unresolved	same
+resident	80077460		unresolved	same
+resident	8007754c		unresolved	same
+resident	80077768		unresolved	same
+resident	800777b0		unresolved	same
+resident	8007786c		unresolved	same
+resident	80077880		unresolved	same
+resident	800779c8		unresolved	same
+resident	80077a30		unresolved	same
+resident	80077a34		unresolved	same
+resident	80077dd0		unresolved	same
+resident	80077dd4		unresolved	same
+resident	80078234		unresolved	same
+resident	8007867c		unresolved	same
+resident	8007895c		unresolved	same
+resident	80078b28		unresolved	same
+resident	80078b2c		unresolved	same
+resident	80078d70		unresolved	same
+resident	80078d74		unresolved	same
+resident	80078fdc		unresolved	same
+resident	80078fe0		unresolved	same
+resident	800791e8		unresolved	same
+resident	800791ec		unresolved	same
+resident	800793c4		unresolved	same
+resident	800794d8		unresolved	same
+resident	8007953c		unresolved	same
+resident	80079540		unresolved	same
+resident	80079564		unresolved	same
+resident	800795c8		unresolved	same
+resident	8007961c		unresolved	same
+resident	80079680		unresolved	same
+resident	80079688		unresolved	same
+resident	800796b8		unresolved	same
+resident	80079730		unresolved	same
+resident	800797fc		unresolved	same
+resident	80079804		unresolved	same
+resident	800798a8		unresolved	same
+resident	800798b0		unresolved	same
+resident	800798ec		unresolved	same
+resident	800798f4		unresolved	same
+resident	80079924		unresolved	same
+resident	8007992c		unresolved	same
+resident	8007995c		unresolved	same
+resident	800799d4		unresolved	same
+resident	80079ae8		unresolved	same
+resident	80079b1c		unresolved	same
+resident	80079cb0		unresolved	same
+resident	80079cfc		unresolved	same
+resident	80079dac		unresolved	same
+resident	80079f2c		unresolved	same
+resident	8007a060		unresolved	same
+resident	8007a0f0		unresolved	same
+resident	8007a260		unresolved	same
+resident	8007a3b4		unresolved	same
+resident	8007a52c		unresolved	same
+resident	8007a6cc		unresolved	same
+resident	8007a8c4		unresolved	same
+resident	8007aab4		unresolved	same
+resident	8007ac50		unresolved	same
+resident	8007ae40		unresolved	same
+resident	8007affc		unresolved	same
+resident	8007b438		unresolved	same
+resident	8007bc88		unresolved	same
+resident	8007be3c		unresolved	same
+resident	8007bf30		unresolved	same
+resident	8007c00c		unresolved	same
+resident	8007c010		unresolved	same
+resident	8007c9e8		unresolved	same
+resident	8007cc6c		unresolved	same
+resident	8007cdf8		unresolved	same
+resident	8007ceb0		unresolved	same
+resident	8007cfa4		unresolved	same
+resident	8007d7e0		unresolved	same
+resident	8007da1c		unresolved	same
+resident	8007da98		unresolved	same
+resident	8007dac8		unresolved	same
+resident	8007db00		unresolved	same
+resident	8007db30		unresolved	same
+resident	8007dbc4		unresolved	same
+resident	8007dc3c		unresolved	same
+resident	8007dc84	caseD_1	existing catalogue symbol	same
+resident	8007dcd4	caseD_2	existing catalogue symbol	same
+resident	8007dcf8	caseD_3	existing catalogue symbol	same
+resident	8007dd1c	caseD_4	existing catalogue symbol	same
+resident	8007dd58		unresolved	same
+resident	8007ddf4		unresolved	same
+resident	8007ddf8		unresolved	same
+resident	8007de64		unresolved	same
+resident	8007de68		unresolved	same
+resident	8007df28		unresolved	same
+resident	8007dfc4		unresolved	same
+resident	8007e1cc		unresolved	same
+resident	8007e2b0		unresolved	same
+resident	8007e530		unresolved	same
+resident	8007e5bc		unresolved	same
+resident	8007e6d8		unresolved	same
+resident	8007e720		unresolved	same
+resident	8007e890		unresolved	same
+resident	8007e8c4		unresolved	same
+resident	8007e900		unresolved	same
+resident	8007e930		unresolved	same
+resident	8007e968		unresolved	same
+resident	8007e998		unresolved	same
+resident	8007eb30		unresolved	same
+resident	8007eb50		unresolved	same
+resident	8007eb80		unresolved	same
+resident	8007ebb4		unresolved	same
+resident	8007ec54		unresolved	same
+resident	8007ec58		unresolved	same
+resident	8007ece8		unresolved	same
+resident	8007ed9c		unresolved	same
+resident	8007eeac		unresolved	same
+resident	8007efbc		unresolved	same
+resident	8007f048		unresolved	same
+resident	8007f0f8		unresolved	same
+resident	8007f0fc		unresolved	same
+resident	8007f1d4		unresolved	same
+resident	8007f1d8		unresolved	same
+resident	8007f298		unresolved	same
+resident	8007f448		unresolved	same
+resident	8007f5b4		unresolved	same
+resident	8007f5b8		unresolved	same
+resident	8007f808		unresolved	same
+resident	8007f8e4		unresolved	same
+resident	8007f8e8		unresolved	same
+resident	8007f9cc		unresolved	same
+resident	8007f9e8		unresolved	same
+resident	8007fb24		unresolved	same
+resident	8007fca0		unresolved	same
+resident	8007fdb4		unresolved	same
+resident	8007fe28		unresolved	same
+resident	800800e0		unresolved	same
+resident	80080140		unresolved	same
+resident	800804b8		unresolved	same
+resident	80080534		unresolved	same
+resident	8008074c		unresolved	same
+resident	800807a4		unresolved	same
+resident	800809f0		unresolved	same
+resident	80080a94		unresolved	same
+resident	80080c08		unresolved	same
+resident	80080eb4		unresolved	same
+resident	80080f10		unresolved	same
+resident	80080f70		unresolved	same
+resident	80081298		unresolved	same
+resident	8008129c		unresolved	same
+resident	8008130c		unresolved	same
+resident	8008136c		unresolved	same
+resident	8008158c		unresolved	same
+resident	80081760		unresolved	same
+resident	80081994		unresolved	same
+resident	80081bc8		unresolved	same
+resident	80081c30		unresolved	same
+resident	80081d4c		unresolved	same
+resident	80081d50		unresolved	same
+resident	80081f94		unresolved	same
+resident	80081fdc		unresolved	same
+resident	800821ec		unresolved	same
+resident	800821f0		unresolved	same
+resident	800822a4		unresolved	same
+resident	80082504		unresolved	same
+resident	80082594		unresolved	same
+resident	8008276c		unresolved	same
+resident	80082770		unresolved	same
+resident	800827e0		unresolved	same
+resident	800829bc		unresolved	same
+resident	80082a3c		unresolved	same
+resident	80082b54		unresolved	same
+resident	80082bac		unresolved	same
+resident	80082c1c		unresolved	same
+resident	80082d38		unresolved	same
+resident	80082d80		unresolved	same
+resident	80082e80		unresolved	same
+resident	80082e84		unresolved	same
+resident	80082ff0		unresolved	same
+resident	80083054		unresolved	same
+resident	800830dc		unresolved	same
+resident	800831d0		unresolved	same
+resident	800833c8		unresolved	same
+resident	8008350c		unresolved	same
+resident	80083554		unresolved	same
+resident	80083764		unresolved	same
+resident	80083844		unresolved	same
+resident	80083a40		unresolved	same
+resident	80083c3c		unresolved	same
+resident	80083ca4		unresolved	same
+resident	80083d88		unresolved	same
+resident	80083dfc		unresolved	same
+resident	80083f40		unresolved	same
+resident	80083fe0		unresolved	same
+resident	80084318		unresolved	same
+resident	80084474		unresolved	same
+resident	80084560		unresolved	same
+resident	800846cc		unresolved	same
+resident	800847a8		unresolved	same
+resident	8008488c		unresolved	same
+resident	80084978		unresolved	same
+resident	800849ec		unresolved	same
+resident	80084a6c		unresolved	same
+resident	80084b84		unresolved	same
+resident	80084d04		unresolved	same
+resident	80084e6c		unresolved	same
+resident	80084e70		unresolved	same
+resident	80084f6c		unresolved	same
+resident	800850d8		unresolved	same
+resident	800850dc		unresolved	same
+resident	80085204		unresolved	same
+resident	80085208		unresolved	same
+resident	800854b8		unresolved	same
+resident	8008591c		unresolved	same
+resident	80085a94		unresolved	same
+resident	80085c8c		unresolved	same
+resident	80085eac		unresolved	same
+resident	800860a4		unresolved	same
+resident	80086320		unresolved	same
+resident	800867e4		unresolved	same
+resident	80086948		unresolved	same
+resident	80086a0c		unresolved	same
+resident	8008700c		unresolved	same
+resident	80087168		unresolved	same
+resident	8008721c		unresolved	same
+resident	800873e0		unresolved	same
+resident	80087520		unresolved	same
+resident	80087584		unresolved	same
+resident	8008762c		unresolved	same
+resident	8008775c		unresolved	same
+resident	800877fc		unresolved	same
+resident	800878b4		unresolved	same
+resident	80087ad0		unresolved	same
+resident	80087c18		unresolved	same
+resident	80087c7c		unresolved	same
+resident	80087ee0		unresolved	same
+resident	8008812c		unresolved	same
+resident	80088150		unresolved	same
+resident	800881bc		unresolved	same
+resident	80088254		unresolved	same
+resident	80088454		unresolved	same
+resident	800885dc		unresolved	same
+resident	80088748		unresolved	same
+resident	80088968		unresolved	same
+resident	80088a84		unresolved	same
+resident	80088b48		unresolved	same
+resident	80088d60		unresolved	same
+resident	80088ea8		unresolved	same
+resident	80088fbc		unresolved	same
+resident	800890d8		unresolved	same
+resident	800891ec		unresolved	same
+resident	800892fc		unresolved	same
+resident	80089378		unresolved	same
+resident	80089488		unresolved	same
+resident	80089504		unresolved	same
+resident	8008978c		unresolved	same
+resident	80089880		unresolved	same
+resident	80089974		unresolved	same
+resident	80089a04		unresolved	same
+resident	80089a94		unresolved	same
+resident	80089b24		unresolved	same
+resident	80089bb4		unresolved	same
+resident	80089c40		unresolved	same
+resident	80089cd8		unresolved	same
+resident	80089d70		unresolved	same
+resident	80089e48		unresolved	same
+resident	80089ed8		unresolved	same
+resident	80089f44		unresolved	same
+resident	8008a61c		unresolved	same
+resident	8008abf0		unresolved	same
+resident	8008b048		unresolved	same
+resident	8008b178		unresolved	same
+resident	8008b310		unresolved	same
+resident	8008b7ac		unresolved	same
+resident	8008ba8c		unresolved	same
+resident	8008c0a0		unresolved	same
+resident	8008c644		unresolved	same
+resident	8008c9d4		unresolved	same
+resident	8008c9dc		unresolved	same
+resident	8008cd80		unresolved	same
+resident	8008cefc		unresolved	same
+resident	8008d140		unresolved	same
+resident	8008d144		unresolved	same
+resident	8008d244		unresolved	same
+resident	8008d248		unresolved	same
+resident	8008d348		unresolved	same
+resident	8008d34c		unresolved	same
+resident	8008d4e8		unresolved	same
+resident	8008d678		unresolved	same
+resident	8008d9f4		unresolved	same
+resident	8008de18		unresolved	same
+resident	8008e038		unresolved	same
+resident	8008e4f8		unresolved	same
+resident	8008eb58		unresolved	same
+resident	8008f1b8		unresolved	same
+resident	8008f580		unresolved	same
+resident	8008f950		unresolved	same
+resident	8008faa8		unresolved	same
+resident	8008fc9c		unresolved	same
+resident	8008ffac		unresolved	same
+resident	8008ffb0		unresolved	same
+resident	800900a4		unresolved	same
+resident	80090110		unresolved	same
+resident	80090148		unresolved	same
+resident	80090210		unresolved	same
+resident	8009044c		unresolved	same
+resident	80090a74		unresolved	same
+resident	80090bf8		unresolved	same
+resident	80090ed0		unresolved	same
+resident	800911b0		unresolved	same
+resident	80091370		unresolved	same
+resident	80091654		unresolved	same
+resident	800916a8		unresolved	same
+resident	80091a70		unresolved	same
+resident	80091ce8		unresolved	same
+resident	80092014		unresolved	same
+resident	8009211c		unresolved	same
+resident	80092168		unresolved	same
+resident	8009236c		unresolved	same
+resident	80092850		unresolved	same
+resident	800928f4		unresolved	same
+resident	80092ab8		unresolved	same
+resident	80092b04		unresolved	same
+resident	80092b80		unresolved	same
+resident	80092d90		unresolved	same
+resident	80092d94		unresolved	same
+resident	80093040		unresolved	same
+resident	80093044		unresolved	same
+resident	8009319c		unresolved	same
+resident	800931a0		unresolved	same
+resident	80093324		unresolved	same
+resident	80093484		unresolved	same
+resident	8009351c		unresolved	same
+resident	800935ac		unresolved	same
+resident	800937d8		unresolved	same
+resident	80093944		unresolved	same
+resident	800939d4		unresolved	same
+resident	80093b2c		unresolved	same
+resident	80093bc4		unresolved	same
+resident	80093c90		unresolved	same
+resident	80093d1c		unresolved	same
+resident	80093fc0		unresolved	same
+resident	8009423c		unresolved	same
+resident	80094380		unresolved	same
+resident	800943a8		unresolved	same
+resident	80094718		unresolved	same
+resident	8009471c		unresolved	same
+resident	800948a0		unresolved	same
+resident	800949ac		unresolved	same
+resident	80094ac8		unresolved	same
+resident	80094d10		unresolved	same
+resident	80094f50		unresolved	same
+resident	80095018		unresolved	same
+resident	80095074		unresolved	same
+resident	80095078		unresolved	same
+resident	80095298		unresolved	same
+resident	8009546c		unresolved	same
+resident	800957a4		unresolved	same
+resident	80095930		unresolved	same
+resident	80095cb8		unresolved	same
+resident	80095fa0		unresolved	same
+resident	80096184		unresolved	same
+resident	800962b8		unresolved	same
+resident	800963f8		unresolved	same
+resident	80096518		unresolved	same
+resident	800965d4		unresolved	same
+resident	80096630		unresolved	same
+resident	80096a48		unresolved	same
+resident	8009754c		unresolved	same
+resident	8009757c		unresolved	same
+resident	800976f8		unresolved	same
+resident	80097eb4		unresolved	same
+resident	80098044		unresolved	same
+resident	8009830c		unresolved	same
+resident	80098414		unresolved	same
+resident	80098714		unresolved	same
+resident	80098850		unresolved	same
+resident	80098c68		unresolved	same
+resident	80098dbc		unresolved	same
+resident	80099428		unresolved	same
+resident	80099750		unresolved	same
+resident	80099894		unresolved	same
+resident	8009a484		unresolved	same
+resident	8009a5d0		unresolved	same
+resident	8009a800		unresolved	same
+resident	8009a944		unresolved	same
+resident	8009b4ec		unresolved	same
+resident	8009b6ac		unresolved	same
+resident	8009b6b8		unresolved	same
+resident	8009b6bc		unresolved	same
+resident	8009b7cc		unresolved	same
+resident	8009b904		unresolved	same
+resident	8009b910		unresolved	same
+resident	8009b920		unresolved	same
+resident	8009ba28		unresolved	same
+resident	8009ba54		unresolved	same
+resident	8009ba5c		unresolved	same
+resident	8009babc		unresolved	same
+resident	8009bac4		unresolved	same
+resident	8009bc4c		unresolved	same
+resident	8009bc60	PadStartCom	existing catalogue symbol	same
+resident	8009bd2c	PadStopCom	existing catalogue symbol	same
+resident	8009bd70		unresolved	same
+resident	8009c0a4		unresolved	same
+resident	8009c194		unresolved	same
+resident	8009c3a4		unresolved	same
+resident	8009c61c		unresolved	same
+resident	8009c6ac		unresolved	same
+resident	8009c6e0		unresolved	same
+resident	8009c728		unresolved	same
+resident	8009c738		unresolved	same
+resident	8009c800		unresolved	same
+resident	8009c808		unresolved	same
+resident	8009c8ac		unresolved	same
+resident	8009c970		unresolved	same
+resident	8009c978		unresolved	same
+resident	8009cd10		unresolved	same
+resident	8009cd30		unresolved	same
+resident	8009cd50		unresolved	same
+resident	8009cd70		unresolved	same
+resident	8009cdbc		unresolved	same
+resident	8009cdc4		unresolved	same
+resident	8009ce88		unresolved	same
+resident	8009ce90		unresolved	same
+resident	8009cf80		unresolved	same
+resident	8009cf88		unresolved	same
+resident	8009d054		unresolved	same
+resident	8009d05c		unresolved	same
+resident	8009d0fc		unresolved	same
+resident	8009d104		unresolved	same
+resident	8009d134		unresolved	same
+resident	8009d13c		unresolved	same
+resident	8009d17c		unresolved	same
+resident	8009d184		unresolved	same
+resident	8009d1d0		unresolved	same
+resident	8009d1dc		unresolved	same
+resident	8009d1ec		unresolved	same
+resident	8009d270		unresolved	same
+resident	8009d4e0		unresolved	same
+resident	8009d518		unresolved	same
+resident	8009d5ec		unresolved	same
+resident	8009d694		unresolved	same
+resident	8009da8c		unresolved	same
+resident	8009daf4		unresolved	same
+resident	8009db10		unresolved	same
+resident	8009dbd8		unresolved	same
+resident	8009dc70		unresolved	same
+resident	8009dcc4		unresolved	same
+resident	8009dd24		unresolved	same
+resident	8009dd44		unresolved	same
+resident	8009dd58		unresolved	same
+resident	8009dd78		unresolved	same
+resident	8009dd98		unresolved	same
+resident	8009ddb8		unresolved	same
+resident	8009ddd0		unresolved	same
+resident	8009df30		unresolved	same
+resident	8009df98		unresolved	same
+resident	8009e08c		unresolved	same
+resident	8009e09c		unresolved	same
+resident	8009e158		unresolved	same
+resident	8009e3d4		unresolved	same
+resident	8009e40c		unresolved	same
+resident	8009e430		unresolved	same
+resident	8009e464		unresolved	same
+resident	8009e574		unresolved	same
+resident	8009e7d8		unresolved	same
+resident	8009e8b8		unresolved	same
+resident	8009e8f0		unresolved	same
+resident	8009e910		unresolved	same
+resident	8009e9b0		unresolved	same
+resident	8009ea48		unresolved	same
+resident	8009ea68		unresolved	same
+resident	8009f078	_SpuInit	existing catalogue symbol	same
+resident	8009f160	SpuStart	existing catalogue symbol	same
+resident	8009f168		unresolved	same
+resident	8009f1d8	_spu_init	existing catalogue symbol	same
+resident	8009f280		unresolved	same
+resident	8009f2ac	SPU_OBJ_D4	existing catalogue symbol	same
+resident	8009f458	SPU_OBJ_280	existing catalogue symbol	same
+resident	8009f468		unresolved	same
+resident	8009f540	SPU_OBJ_390	existing catalogue symbol	same
+resident	8009f568	SPU_OBJ_390	existing catalogue symbol	same
+resident	8009f5d4	SPU_OBJ_424	existing catalogue symbol	same
+resident	8009f5fc	SPU_OBJ_424	existing catalogue symbol	same
+resident	8009f618	_spu_FiDMA	existing catalogue symbol	same
+resident	8009f620		unresolved	same
+resident	8009f6c4	SPU_OBJ_4EC	existing catalogue symbol	same
+resident	8009f6d4	_spu_Fr_	existing catalogue symbol	same
+resident	8009f6dc		unresolved	same
+resident	8009f77c	_spu_t	existing catalogue symbol	same
+resident	8009f78c		unresolved	same
+resident	8009f964	SPU_OBJ_78C	existing catalogue symbol	same
+resident	8009f9ec	SPU_OBJ_814	existing catalogue symbol	same
+resident	8009f9fc	_spu_Fw	existing catalogue symbol	same
+resident	8009fa04		unresolved	same
+resident	8009fa6c	SPU_OBJ_894	existing catalogue symbol	same
+resident	8009fa80	_spu_Fr	existing catalogue symbol	same
+resident	8009fae4	_spu_FsetRXX	existing catalogue symbol	same
+resident	8009fb20	SPU_OBJ_948	existing catalogue symbol	same
+resident	8009fb28	_spu_FsetRXXa	existing catalogue symbol	same
+resident	8009fbc4	SPU_OBJ_9EC	existing catalogue symbol	same
+resident	8009fbcc	_spu_FgetRXXa	existing catalogue symbol	same
+resident	8009fc00	SPU_OBJ_A28	existing catalogue symbol	same
+resident	8009fc08	_spu_FsetPCR	existing catalogue symbol	same
+resident	8009fc54	SPU_OBJ_A7C	existing catalogue symbol	same
+resident	8009fc60	SPU_OBJ_A88	existing catalogue symbol	same
+resident	8009fc88	SPU_OBJ_AB0	existing catalogue symbol	same
+resident	8009fcb0	_spu_Fw1ts	existing catalogue symbol	same
+resident	8009fcf0	SPU_OBJ_B18	existing catalogue symbol	same
+resident	8009fd18		unresolved	same
+resident	8009fd48	SsUtReverbOff	existing catalogue symbol	same
+resident	8009fd68		unresolved	same
+resident	8009fde8		unresolved	same
+resident	8009feb8	_SpuIsInAllocateArea	existing catalogue symbol	same
+resident	8009fee4	S_M_UTIL_OBJ_2C	existing catalogue symbol	same
+resident	8009ff30	S_M_UTIL_OBJ_78	existing catalogue symbol	same
+resident	8009ff38	_SpuIsInAllocateArea_	existing catalogue symbol	same
+resident	8009ff70	S_M_UTIL_OBJ_B8	existing catalogue symbol	same
+resident	8009ffbc	S_M_UTIL_OBJ_104	existing catalogue symbol	same
+resident	8009ffc8	SpuSetReverbModeParam	existing catalogue symbol	same
+resident	800a0120	S_SRMP_OBJ_158	existing catalogue symbol	same
+resident	800a0130	S_SRMP_OBJ_168	existing catalogue symbol	same
+resident	800a02e4	S_SRMP_OBJ_31C	existing catalogue symbol	same
+resident	800a03c8	S_SRMP_OBJ_400	existing catalogue symbol	same
+resident	800a03ec	S_SRMP_OBJ_424	existing catalogue symbol	same
+resident	800a046c	S_SRMP_OBJ_4A4	existing catalogue symbol	same
+resident	800a04a8	_spu_setReverbAttr	existing catalogue symbol	same
+resident	800a0978	SpuSetReverbDepth	existing catalogue symbol	same
+resident	800a09f8		unresolved	same
+resident	800a0a28	_SpuSetAnyVoice	existing catalogue symbol	same
+resident	800a0b58	S_SAV_OBJ_130	existing catalogue symbol	same
+resident	800a0b68	S_SAV_OBJ_140	existing catalogue symbol	same
+resident	800a0c28	S_SAV_OBJ_200	existing catalogue symbol	same
+resident	800a0c3c	S_SAV_OBJ_214	existing catalogue symbol	same
+resident	800a0ccc	S_SAV_OBJ_2A4	existing catalogue symbol	same
+resident	800a0cd4	S_SAV_OBJ_2AC	existing catalogue symbol	same
+resident	800a0cdc	S_SAV_OBJ_2B4	existing catalogue symbol	same
+resident	800a0ce8	SpuClearReverbWorkArea	existing catalogue symbol	same
+resident	800a0d84	S_CRWA_OBJ_9C	existing catalogue symbol	same
+resident	800a0e58	S_CRWA_OBJ_170	existing catalogue symbol	same
+resident	800a0e88	SpuReadDecodedData	existing catalogue symbol	same
+resident	800a0ec4	S_RDD_OBJ_3C	existing catalogue symbol	same
+resident	800a0ef8	SpuSetKey	existing catalogue symbol	same
+resident	800a10a4	S_SK_OBJ_1AC	existing catalogue symbol	same
+resident	800a10ac	S_SK_OBJ_1B4	existing catalogue symbol	same
+resident	800a10b8	SpuRead	existing catalogue symbol	same
+resident	800a1118	SpuWrite0	existing catalogue symbol	same
+resident	800a11d0	S_W0_OBJ_B8	existing catalogue symbol	same
+resident	800a1278	SpuSetTransferStartAddr	existing catalogue symbol	same
+resident	800a12c4	S_STSA_OBJ_4C	existing catalogue symbol	same
+resident	800a12d8	SpuSetTransferMode	existing catalogue symbol	same
+resident	800a12f4	S_STM_OBJ_1C	existing catalogue symbol	same
+resident	800a1308	SpuIsTransferCompleted	existing catalogue symbol	same
+resident	800a1310		unresolved	same
+resident	800a1390	S_ITC_OBJ_88	existing catalogue symbol	same
+resident	800a1398	S_ITC_OBJ_90	existing catalogue symbol	same
+resident	800a13b8	SpuSetCommonAttr	existing catalogue symbol	same
+resident	800a1410	S_SCA_OBJ_58	existing catalogue symbol	same
+resident	800a1418	S_SCA_OBJ_60	existing catalogue symbol	same
+resident	800a1420	S_SCA_OBJ_68	existing catalogue symbol	same
+resident	800a1428	S_SCA_OBJ_70	existing catalogue symbol	same
+resident	800a1430	S_SCA_OBJ_78	existing catalogue symbol	same
+resident	800a1438	S_SCA_OBJ_80	existing catalogue symbol	same
+resident	800a1440	S_SCA_OBJ_88	existing catalogue symbol	same
+resident	800a1448	S_SCA_OBJ_90	existing catalogue symbol	same
+resident	800a1450	S_SCA_OBJ_98	existing catalogue symbol	same
+resident	800a14d0	S_SCA_OBJ_118	existing catalogue symbol	same
+resident	800a14d8	S_SCA_OBJ_120	existing catalogue symbol	same
+resident	800a14e0	S_SCA_OBJ_128	existing catalogue symbol	same
+resident	800a14e8	S_SCA_OBJ_130	existing catalogue symbol	same
+resident	800a14f0	S_SCA_OBJ_138	existing catalogue symbol	same
+resident	800a14f8	S_SCA_OBJ_140	existing catalogue symbol	same
+resident	800a1500	S_SCA_OBJ_148	existing catalogue symbol	same
+resident	800a1508	S_SCA_OBJ_150	existing catalogue symbol	same
+resident	800a1510	S_SCA_OBJ_158	existing catalogue symbol	same
+resident	800a162c	S_SCA_OBJ_274	existing catalogue symbol	same
+resident	800a1680	S_SCA_OBJ_2C8	existing catalogue symbol	same
+resident	800a16d4	S_SCA_OBJ_31C	existing catalogue symbol	same
+resident	800a1728	S_SCA_OBJ_370	existing catalogue symbol	same
+resident	800a1738	SpuRGetAllKeysStatus	existing catalogue symbol	same
+resident	800a17f0	SR_GAKS_OBJ_B8	existing catalogue symbol	same
+resident	800a1804	SR_GAKS_OBJ_CC	existing catalogue symbol	same
+resident	800a180c	SpuGetAllKeysStatus	existing catalogue symbol	same
+resident	800a187c	SR_GAKS_OBJ_144	existing catalogue symbol	same
+resident	800a1898	SpuSetVoiceAttr	existing catalogue symbol	same
+resident	800a19d4	S_SVA_OBJ_13C	existing catalogue symbol	same
+resident	800a19dc	S_SVA_OBJ_144	existing catalogue symbol	same
+resident	800a19e4	S_SVA_OBJ_14C	existing catalogue symbol	same
+resident	800a19ec	S_SVA_OBJ_154	existing catalogue symbol	same
+resident	800a19f4	S_SVA_OBJ_15C	existing catalogue symbol	same
+resident	800a19fc	S_SVA_OBJ_164	existing catalogue symbol	same
+resident	800a1a04	S_SVA_OBJ_16C	existing catalogue symbol	same
+resident	800a1a08	S_SVA_OBJ_170	existing catalogue symbol	same
+resident	800a1a38	S_SVA_OBJ_1A0	existing catalogue symbol	same
+resident	800a1ab4	S_SVA_OBJ_21C	existing catalogue symbol	same
+resident	800a1abc	S_SVA_OBJ_224	existing catalogue symbol	same
+resident	800a1ac4	S_SVA_OBJ_22C	existing catalogue symbol	same
+resident	800a1acc	S_SVA_OBJ_234	existing catalogue symbol	same
+resident	800a1ad4	S_SVA_OBJ_23C	existing catalogue symbol	same
+resident	800a1adc	S_SVA_OBJ_244	existing catalogue symbol	same
+resident	800a1ae4	S_SVA_OBJ_24C	existing catalogue symbol	same
+resident	800a1ae8	S_SVA_OBJ_250	existing catalogue symbol	same
+resident	800a1b18	S_SVA_OBJ_280	existing catalogue symbol	same
+resident	800a1d18	S_SVA_OBJ_480	existing catalogue symbol	same
+resident	800a1e58	S_SVA_OBJ_5C0	existing catalogue symbol	same
+resident	800a1e98	_spu_note2pitch	existing catalogue symbol	same
+resident	800a1f60	S_N2P_OBJ_C8	existing catalogue symbol	same
+resident	800a1f68	_spu_pitch2note	existing catalogue symbol	same
+resident	800a1ff0	S_N2P_OBJ_158	existing catalogue symbol	same
+resident	800a2058	S_N2P_OBJ_1C0	existing catalogue symbol	same
+resident	800a2098	VSync	existing catalogue symbol	same
+resident	800a20a8		unresolved	same
+resident	800a213c	VSYNC_OBJ_A4	existing catalogue symbol	same
+resident	800a21fc	VSYNC_OBJ_164	existing catalogue symbol	same
+resident	800a2210	VSYNC_OBJ_178	existing catalogue symbol	same
+resident	800a2298	VSYNC_OBJ_200	existing catalogue symbol	same
+resident	800a22a8	ResetCallback	existing catalogue symbol	same
+resident	800a22b0		unresolved	same
+resident	800a22d8	InterruptCallback	existing catalogue symbol	same
+resident	800a22e0		unresolved	same
+resident	800a2308	DMACallback	existing catalogue symbol	same
+resident	800a2310		unresolved	same
+resident	800a2338	VSyncCallback	existing catalogue symbol	same
+resident	800a236c	VSyncCallbacks	existing catalogue symbol	same
+resident	800a2374		unresolved	same
+resident	800a239c	StopCallback	existing catalogue symbol	same
+resident	800a23a4		unresolved	same
+resident	800a23cc	RestartCallback	existing catalogue symbol	same
+resident	800a23d4		unresolved	same
+resident	800a23fc	CheckCallback	existing catalogue symbol	same
+resident	800a240c	GetIntrMask	existing catalogue symbol	same
+resident	800a2424	SetIntrMask	existing catalogue symbol	same
+resident	800a243c	INTR_OBJ_194	existing catalogue symbol	same
+resident	800a2514	INTR_OBJ_26C	existing catalogue symbol	same
+resident	800a2564		unresolved	same
+resident	800a2698		unresolved	same
+resident	800a26b8	INTR_OBJ_410	existing catalogue symbol	same
+resident	800a26e4	INTR_OBJ_43C	existing catalogue symbol	same
+resident	800a2794	INTR_OBJ_4EC	existing catalogue symbol	same
+resident	800a282c	INTR_OBJ_584	existing catalogue symbol	same
+resident	800a28cc	INTR_OBJ_624	existing catalogue symbol	same
+resident	800a2934	INTR_OBJ_68C	existing catalogue symbol	same
+resident	800a2944	INTR_OBJ_69C	existing catalogue symbol	same
+resident	800a2968	startIntrVSync	existing catalogue symbol	same
+resident	800a29c0	INTR_VB_OBJ_58	existing catalogue symbol	same
+resident	800a29c8		unresolved	same
+resident	800a2a2c	INTR_VB_OBJ_C4	existing catalogue symbol	same
+resident	800a2a58	INTR_VB_OBJ_F0	existing catalogue symbol	same
+resident	800a2a88	startIntrDMA	existing catalogue symbol	same
+resident	800a2ad4	INTR_DMA_OBJ_4C	existing catalogue symbol	same
+resident	800a2adc		unresolved	same
+resident	800a2bfc	INTR_DMA_OBJ_174	existing catalogue symbol	same
+resident	800a2c24		unresolved	same
+resident	800a2c54	INTR_DMA_OBJ_1CC	existing catalogue symbol	same
+resident	800a2cf8	INTR_DMA_OBJ_270	existing catalogue symbol	same
+resident	800a2d00	INTR_DMA_OBJ_278	existing catalogue symbol	same
+resident	800a2d28		unresolved	same
+resident	800a2d3c		unresolved	same
+resident	800a2d58	CdInit	existing catalogue symbol	same
+resident	800a2dd4		unresolved	same
+resident	800a2dd8	EVENT_OBJ_80	existing catalogue symbol	same
+resident	800a2de8	EVENT_OBJ_90	existing catalogue symbol	same
+resident	800a2e14	EVENT_OBJ_BC	existing catalogue symbol	same
+resident	800a2e24	EVENT_OBJ_CC	existing catalogue symbol	same
+resident	800a2e4c	EVENT_OBJ_F4	existing catalogue symbol	same
+resident	800a2e74	EVENT_OBJ_11C	existing catalogue symbol	same
+resident	800a2ea8		unresolved	same
+resident	800a2eb8		unresolved	same
+resident	800a2ec8		unresolved	same
+resident	800a2ed8		unresolved	same
+resident	800a2ee4		unresolved	same
+resident	800a2f50		unresolved	same
+resident	800a2f70		unresolved	same
+resident	800a2f84		unresolved	same
+resident	800a2fb8		unresolved	same
+resident	800a2fec		unresolved	same
+resident	800a300c		unresolved	same
+resident	800a302c		unresolved	same
+resident	800a3040		unresolved	same
+resident	800a3054		unresolved	same
+resident	800a3190		unresolved	same
+resident	800a32c4		unresolved	same
+resident	800a3410	DsMix	existing catalogue symbol	same
+resident	800a3430	DsGetSector	existing catalogue symbol	same
+resident	800a3450		unresolved	same
+resident	800a3470		unresolved	same
+resident	800a3494		unresolved	same
+resident	800a34b8		unresolved	same
+resident	800a36a0		unresolved	same
+resident	800a3a04		unresolved	same
+resident	800a3a1c		unresolved	same
+resident	800a3b40		unresolved	same
+resident	800a3c9c		unresolved	same
+resident	800a3dc0		unresolved	same
+resident	800a3f64		unresolved	same
+resident	800a3f6c		unresolved	same
+resident	800a401c		unresolved	same
+resident	800a4024		unresolved	same
+resident	800a421c		unresolved	same
+resident	800a4370		unresolved	same
+resident	800a43f8		unresolved	same
+resident	800a44cc		unresolved	same
+resident	800a44e4		unresolved	same
+resident	800a45bc		unresolved	same
+resident	800a4608		unresolved	same
+resident	800a4634		unresolved	same
+resident	800a47e8		unresolved	same
+resident	800a48ec		unresolved	same
+resident	800a4950	CD_getsector	existing catalogue symbol	same
+resident	800a4a50		unresolved	same
+resident	800a4aec		unresolved	same
+resident	800a4b3c		unresolved	same
+resident	800a4b48		unresolved	same
+resident	800a4b50		unresolved	same
+resident	800a4c28	CdSearchFile	existing catalogue symbol	same
+resident	800a4c38		unresolved	same
+resident	800a4d30	ISO9660_OBJ_108	existing catalogue symbol	same
+resident	800a4d60		unresolved	same
+resident	800a4dc8		unresolved	same
+resident	800a4df8		unresolved	same
+resident	800a4ecc	ISO9660_OBJ_2A4	existing catalogue symbol	same
+resident	800a4ed4	ISO9660_OBJ_2AC	existing catalogue symbol	same
+resident	800a4ed8	ISO9660_OBJ_2B0	existing catalogue symbol	same
+resident	800a4f00	ISO9660_OBJ_2D8	existing catalogue symbol	same
+resident	800a4f20	ISO9660_OBJ_2F8	existing catalogue symbol	same
+resident	800a4f8c		unresolved	same
+resident	800a4fcc		unresolved	same
+resident	800a5024		unresolved	same
+resident	800a51b8		unresolved	same
+resident	800a51bc	ISO9660_OBJ_594	existing catalogue symbol	same
+resident	800a51e4	ISO9660_OBJ_5BC	existing catalogue symbol	same
+resident	800a5268	ISO9660_OBJ_640	existing catalogue symbol	same
+resident	800a5288	ISO9660_OBJ_660	existing catalogue symbol	same
+resident	800a5290		unresolved	same
+resident	800a531c		unresolved	same
+resident	800a5348		unresolved	same
+resident	800a53fc	ISO9660_OBJ_7D4	existing catalogue symbol	same
+resident	800a5418	ISO9660_OBJ_7F0	existing catalogue symbol	same
+resident	800a54f8	ISO9660_OBJ_8D0	existing catalogue symbol	same
+resident	800a54fc	ISO9660_OBJ_8D4	existing catalogue symbol	same
+resident	800a5524	ISO9660_OBJ_8FC	existing catalogue symbol	same
+resident	800a5598	CDR_1_OBJ_0	existing catalogue symbol	same
+resident	800a55cc	CDR_1_OBJ_34	existing catalogue symbol	same
+resident	800a566c	CDR_1_OBJ_D4	existing catalogue symbol	same
+resident	800a5730	CDR_1_OBJ_198	existing catalogue symbol	same
+resident	800a5734	CDR_1_OBJ_19C	existing catalogue symbol	same
+resident	800a5840	CDR_1_OBJ_2A8	existing catalogue symbol	same
+resident	800a5910	CDR_1_OBJ_378	existing catalogue symbol	same
+resident	800a5ae0	CDR_1_OBJ_548	existing catalogue symbol	same
+resident	800a5af8	CdReadBreak	existing catalogue symbol	same
+resident	800a5b00		unresolved	same
+resident	800a5bcc	CDR_1_OBJ_634	existing catalogue symbol	same
+resident	800a5c84	CDR_1_OBJ_6EC	existing catalogue symbol	same
+resident	800a5c98	CdRead	existing catalogue symbol	same
+resident	800a5d14	CDR_1_OBJ_77C	existing catalogue symbol	same
+resident	800a5d44	CDR_1_OBJ_7AC	existing catalogue symbol	same
+resident	800a5d7c	CDR_1_OBJ_7E4	existing catalogue symbol	same
+resident	800a5d88	CDR_1_OBJ_7F0	existing catalogue symbol	same
+resident	800a5e34	CdReadSync	existing catalogue symbol	same
+resident	800a5ecc	CDR_1_OBJ_934	existing catalogue symbol	same
+resident	800a5f38		unresolved	same
+resident	800a5f4c		unresolved	same
+resident	800a5f68		unresolved	same
+resident	800a606c	DsPosToInt	existing catalogue symbol	same
+resident	800a60f8	rsin	existing catalogue symbol	same
+resident	800a6124	GEO_00_OBJ_2C	existing catalogue symbol	same
+resident	800a6134	sin_1	existing catalogue symbol	same
+resident	800a61bc	GEO_00_OBJ_C4	existing catalogue symbol	same
+resident	800a61c8	rcos	existing catalogue symbol	same
+resident	800a6260	GEO_01_OBJ_98	existing catalogue symbol	same
+resident	800a6270		unresolved	same
+resident	800a62f8	SquareRoot0	existing catalogue symbol	same
+resident	800a6388	InvSquareRoot	existing catalogue symbol	same
+resident	800a6414	VectorNormalS	existing catalogue symbol	same
+resident	800a6428	VectorNormal	existing catalogue symbol	same
+resident	800a6458	VectorNormalSS	existing catalogue symbol	same
+resident	800a6488	MSC02_OBJ_100	existing catalogue symbol	same
+resident	800a6548	MatrixNormal	existing catalogue symbol	same
+resident	800a6638	MulMatrix0	existing catalogue symbol	same
+resident	800a6748	CompMatrix	existing catalogue symbol	same
+resident	800a68a8	ApplyMatrixLV	existing catalogue symbol	same
+resident	800a6a08	SetMulMatrix	existing catalogue symbol	same
+resident	800a6b18	ApplyRotMatrixLV	existing catalogue symbol	same
+resident	800a6c58	MulMatrix	existing catalogue symbol	same
+resident	800a6d68	MulMatrix2	existing catalogue symbol	same
+resident	800a6e78	ApplyMatrixSV	existing catalogue symbol	same
+resident	800a6ed8		unresolved	same
+resident	800a6f08	ScaleMatrix	existing catalogue symbol	same
+resident	800a7048	SetRotMatrix	existing catalogue symbol	same
+resident	800a7078	SetColorMatrix	existing catalogue symbol	same
+resident	800a70a8	SetTransMatrix	existing catalogue symbol	same
+resident	800a70c8	ReadGeomOffset	existing catalogue symbol	same
+resident	800a70e8		unresolved	same
+resident	800a70f8	SetBackColor	existing catalogue symbol	same
+resident	800a7118		unresolved	same
+resident	800a7138		unresolved	same
+resident	800a7148		unresolved	same
+resident	800a7170		unresolved	same
+resident	800a7198		unresolved	same
+resident	800a71d4		unresolved	same
+resident	800a71f8		unresolved	same
+resident	800a7220		unresolved	same
+resident	800a7248	AverageZ3	existing catalogue symbol	same
+resident	800a7268		unresolved	same
+resident	800a728c		unresolved	same
+resident	800a72e4		unresolved	same
+resident	800a733c		unresolved	same
+resident	800a7358	RotTransPers	existing catalogue symbol	same
+resident	800a7388		unresolved	same
+resident	800a73e8	RotTrans	existing catalogue symbol	same
+resident	800a7418		unresolved	same
+resident	800a7448	TransposeMatrix	existing catalogue symbol	same
+resident	800a7488	RotMatrix	existing catalogue symbol	same
+resident	800a74ec	FGO_01_OBJ_64	existing catalogue symbol	same
+resident	800a7554	FGO_01_OBJ_CC	existing catalogue symbol	same
+resident	800a75e8	FGO_01_OBJ_160	existing catalogue symbol	same
+resident	800a7718	RotMatrixYXZ	existing catalogue symbol	same
+resident	800a7780	FGO_02_OBJ_68	existing catalogue symbol	same
+resident	800a77e4	FGO_02_OBJ_CC	existing catalogue symbol	same
+resident	800a7878	FGO_02_OBJ_160	existing catalogue symbol	same
+resident	800a79a8	RotMatrix_gte	existing catalogue symbol	same
+resident	800a7bb8	ratan2	existing catalogue symbol	same
+resident	800a7c6c	RATAN_OBJ_B4	existing catalogue symbol	same
+resident	800a7c80	RATAN_OBJ_C8	existing catalogue symbol	same
+resident	800a7cf4	RATAN_OBJ_13C	existing catalogue symbol	same
+resident	800a7d08	RATAN_OBJ_150	existing catalogue symbol	same
+resident	800a7d38	_patch_gte	existing catalogue symbol	same
+resident	800a7de4	PATCHGTE_OBJ_AC	existing catalogue symbol	same
+resident	800a7dfc	PATCHGTE_OBJ_C4	existing catalogue symbol	same
+resident	800a7e14	PATCHGTE_OBJ_DC	existing catalogue symbol	same
+resident	800a7e18		unresolved	same
+resident	800a7f8c		unresolved	same
+resident	800a7fd4		unresolved	same
+resident	800a7fe8		unresolved	same
+resident	800a808c		unresolved	same
+resident	800a809c		unresolved	same
+resident	800a80fc		unresolved	same
+resident	800a8194		unresolved	same
+resident	800a819c		unresolved	same
+resident	800a81fc		unresolved	same
+resident	800a82e0		unresolved	same
+resident	800a8308		unresolved	same
+resident	800a8318	ClearImage	reviewed listing	modified
+resident	800a83a8		unresolved	same
+resident	800a8440	LoadImage	reviewed listing	modified
+resident	800a84a0		unresolved	same
+resident	800a8500	MoveImage	reviewed listing	modified
+resident	800a85b8		unresolved	same
+resident	800a85c0	ClearOTag	reviewed listing	modified
+resident	800a8680		unresolved	same
+resident	800a8688	ClearOTagR	reviewed listing	modified
+resident	800a872c		unresolved	same
+resident	800a8788		unresolved	same
+resident	800a8790		unresolved	same
+resident	800a87f8	PutDrawEnv	reviewed listing	modified
+resident	800a88b8	DrawOTagEnv	reviewed listing	modified
+resident	800a8990		unresolved	same
+resident	800a89c4		unresolved	same
+resident	800a8ebc		unresolved	same
+resident	800a8ef0		unresolved	same
+resident	800a8ef8		unresolved	same
+resident	800a8f20		unresolved	same
+resident	800a8fa0		unresolved	same
+resident	800a8fe0		unresolved	same
+resident	800a91d8		unresolved	same
+resident	800a9448		unresolved	same
+resident	800a9468		unresolved	same
+resident	800a9500		unresolved	same
+resident	800a9598		unresolved	same
+resident	800a95b4		unresolved	same
+resident	800a95b8		unresolved	same
+resident	800a9634		unresolved	same
+resident	800a964c		unresolved	same
+resident	800a972c		unresolved	same
+resident	800a995c		unresolved	same
+resident	800a9b98		unresolved	same
+resident	800a9e18		unresolved	same
+resident	800a9e3c		unresolved	same
+resident	800a9e50		unresolved	same
+resident	800a9e90		unresolved	same
+resident	800a9ed8		unresolved	same
+resident	800a9f08		unresolved	same
+resident	800a9f2c		unresolved	same
+resident	800aa1dc		unresolved	same
+resident	800aa1e4		unresolved	same
+resident	800aa43c		unresolved	same
+resident	800aa58c		unresolved	same
+resident	800aa6c8		unresolved	same
+resident	800aa6fc	check_gpu_timeout	reviewed listing	modified
+resident	800aa7a0		unresolved	same
+resident	800aa82c		unresolved	same
+resident	800aa840		unresolved	same
+resident	800aa8e0	LoadImage2	reviewed listing	modified
+resident	800aa9cc		unresolved	same
+resident	800aaab8		unresolved	same
+resident	800aabfc		unresolved	same
+resident	800aac04		unresolved	same
+resident	800aacf8		unresolved	same
+resident	800aad20		unresolved	same
+resident	800aad48		unresolved	same
+resident	800aad58		unresolved	same
+resident	800aadbc		unresolved	same
+resident	800aadfc		unresolved	same
+resident	800ab0a4	parse_tim_blocks	reviewed listing	modified
+resident	800ab1bc		unresolved	same
+resident	800ab2c8		unresolved	same
+resident	800ab330		unresolved	same
+resident	800ac5b0		unresolved	same
+resident	800ac5c8	SetDefDrawEnv	existing catalogue symbol	same
+resident	800ac640	E03_OBJ_78	existing catalogue symbol	same
+resident	800ac688	SetDefDispEnv	existing catalogue symbol	same
+resident	800ac6c8	GetTPage	existing catalogue symbol	same
+resident	800ac708	GetClut	existing catalogue symbol	same
+resident	800ac728	CatPrim	existing catalogue symbol	same
+resident	800ac758	SetDrawTPage	existing catalogue symbol	same
+resident	800ac788	SetDrawLoad	existing catalogue symbol	same
+resident	800ac7f8	SetDrawMode	existing catalogue symbol	same
+resident	800ac884	P41_OBJ_8C	existing catalogue symbol	same
+resident	800ac898	DecDCTReset	existing catalogue symbol	same
+resident	800ac8cc	DecDCTGetEnv	existing catalogue symbol	same
+resident	800ac958	DecDCTPutEnv	existing catalogue symbol	same
+resident	800ac9f0	DecDCTin	existing catalogue symbol	same
+resident	800aca20	LIBPRESS_OBJ_188	existing catalogue symbol	same
+resident	800aca4c	LIBPRESS_OBJ_1B4	existing catalogue symbol	same
+resident	800aca6c	DecDCTout	existing catalogue symbol	same
+resident	800aca8c	DecDCTinSync	existing catalogue symbol	same
+resident	800acab8	LIBPRESS_OBJ_220	existing catalogue symbol	same
+resident	800acac8	DecDCToutSync	existing catalogue symbol	same
+resident	800acb00	LIBPRESS_OBJ_268	existing catalogue symbol	same
+resident	800acb10	DecDCTinCallback	existing catalogue symbol	same
+resident	800acb34	DecDCToutCallback	existing catalogue symbol	same
+resident	800acb58	LIBPRESS_OBJ_2C0	existing catalogue symbol	same
+resident	800acc2c	LIBPRESS_OBJ_394	existing catalogue symbol	same
+resident	800acc38	LIBPRESS_OBJ_3A0	existing catalogue symbol	same
+resident	800acc48	LIBPRESS_OBJ_3B0	existing catalogue symbol	same
+resident	800accd8	LIBPRESS_OBJ_440	existing catalogue symbol	same
+resident	800acd64	LIBPRESS_OBJ_4CC	existing catalogue symbol	same
+resident	800acde8	LIBPRESS_OBJ_550	existing catalogue symbol	same
+resident	800acdf8	LIBPRESS_OBJ_560	existing catalogue symbol	same
+resident	800ace7c	LIBPRESS_OBJ_5E4	existing catalogue symbol	same
+resident	800ace8c	LIBPRESS_OBJ_5F4	existing catalogue symbol	same
+resident	800acea4	LIBPRESS_OBJ_60C	existing catalogue symbol	same
+resident	800acec0		unresolved	same
+resident	800acf28	DecDCTvlcSize2	existing catalogue symbol	same
+resident	800acf58	DecDCTvlc2	existing catalogue symbol	same
+resident	800ad2a8	DecDCTvlcBuild	existing catalogue symbol	same
+resident	800ad354	BUILD_OBJ_AC	existing catalogue symbol	same
+resident	800ad398		unresolved	same
+resident	800ad3a8	_bu_init	existing catalogue symbol	same
+resident	800ad3b8	_card_info	existing catalogue symbol	same
+resident	800ad3c8	_card_load	existing catalogue symbol	same
+resident	800ad3d8	_card_clear	existing catalogue symbol	same
+resident	800ad418	_card_write	existing catalogue symbol	same
+resident	800ad428	_new_card	existing catalogue symbol	same
+resident	800ad438	InitCARD	existing catalogue symbol	same
+resident	800ad4c8	StartCARD	existing catalogue symbol	same
+resident	800ad510	StopCARD	existing catalogue symbol	same
+resident	800ad538	InitCARD2	existing catalogue symbol	same
+resident	800ad548	StartCARD2	existing catalogue symbol	same
+resident	800ad558	StopCARD2	existing catalogue symbol	same
+resident	800ad568	_patch_card_info	existing catalogue symbol	same
+resident	800ad5ac	PATCH_OBJ_44	existing catalogue symbol	same
+resident	800ad5d8		unresolved	same
+resident	800ad61c	PATCH_OBJ_B4	existing catalogue symbol	same
+resident	800ad644	_patch_card	existing catalogue symbol	same
+resident	800ad6d8	_patch_card2	existing catalogue symbol	same
+resident	800ad748	_copy_memcard_patch	existing catalogue symbol	same
+resident	800ad788		unresolved	same
+resident	800ad7f8		unresolved	same
+resident	800ad808		unresolved	same
+resident	800adbc8	_card_read	existing catalogue symbol	same
+resident	800adbd8	_card_status	existing catalogue symbol	same
+resident	800adbe8	bzero	existing catalogue symbol	same
+resident	800adc10	BZERO_OBJ_28	existing catalogue symbol	same
+resident	800adc18		unresolved	same
+resident	800adc4c		unresolved	same
+resident	800adc88	memchr	existing catalogue symbol	same
+resident	800adca8	MEMCHR_OBJ_20	existing catalogue symbol	same
+resident	800adcd0	MEMCHR_OBJ_48	existing catalogue symbol	same
+resident	800adcd8	memcpy	existing catalogue symbol	same
+resident	800add18	memset	existing catalogue symbol	same
+resident	800add40	MEMSET_OBJ_28	existing catalogue symbol	same
+resident	800add48	rand	existing catalogue symbol	same
+resident	800add78	srand	existing catalogue symbol	same
+resident	800add88	strcat	existing catalogue symbol	same
+resident	800ade14	STRCAT_OBJ_8C	existing catalogue symbol	same
+resident	800ade38	strcmp	existing catalogue symbol	same
+resident	800ade94	STRCMP_OBJ_5C	existing catalogue symbol	same
+resident	800adea8	strcpy	existing catalogue symbol	same
+resident	800adef8		unresolved	same
+resident	800adf38	strncmp	existing catalogue symbol	same
+resident	800adfb0	STRNCMP_OBJ_78	existing catalogue symbol	same
+resident	800adfb8	printf	existing catalogue symbol	same
+resident	800adff8	prnt	existing catalogue symbol	same
+resident	800ae048	PRNT_OBJ_50	existing catalogue symbol	same
+resident	800ae074	PRNT_OBJ_7C	existing catalogue symbol	same
+resident	800ae0a4	PRNT_OBJ_AC	existing catalogue symbol	same
+resident	800ae0b4	PRNT_OBJ_BC	existing catalogue symbol	same
+resident	800ae0bc	PRNT_OBJ_C4	existing catalogue symbol	same
+resident	800ae0d8	PRNT_OBJ_E0	existing catalogue symbol	same
+resident	800ae0e0	PRNT_OBJ_E8	existing catalogue symbol	same
+resident	800ae0e8	PRNT_OBJ_F0	existing catalogue symbol	same
+resident	800ae160	PRNT_OBJ_168	existing catalogue symbol	same
+resident	800ae170	PRNT_OBJ_178	existing catalogue symbol	same
+resident	800ae178	PRNT_OBJ_180	existing catalogue symbol	same
+resident	800ae1d4	PRNT_OBJ_1DC	existing catalogue symbol	same
+resident	800ae1dc	PRNT_OBJ_1E4	existing catalogue symbol	same
+resident	800ae1e4	PRNT_OBJ_1EC	existing catalogue symbol	same
+resident	800ae1ec	PRNT_OBJ_1F4	existing catalogue symbol	same
+resident	800ae208	PRNT_OBJ_210	existing catalogue symbol	same
+resident	800ae20c	PRNT_OBJ_214	existing catalogue symbol	same
+resident	800ae23c	PRNT_OBJ_244	existing catalogue symbol	same
+resident	800ae250	PRNT_OBJ_258	existing catalogue symbol	same
+resident	800ae28c	PRNT_OBJ_294	existing catalogue symbol	same
+resident	800ae290	PRNT_OBJ_298	existing catalogue symbol	same
+resident	800ae2c4	PRNT_OBJ_2CC	existing catalogue symbol	same
+resident	800ae2d4	PRNT_OBJ_2DC	existing catalogue symbol	same
+resident	800ae32c	PRNT_OBJ_334	existing catalogue symbol	same
+resident	800ae334	PRNT_OBJ_33C	existing catalogue symbol	same
+resident	800ae338	PRNT_OBJ_340	existing catalogue symbol	same
+resident	800ae36c	PRNT_OBJ_374	existing catalogue symbol	same
+resident	800ae378	PRNT_OBJ_380	existing catalogue symbol	same
+resident	800ae3ac	PRNT_OBJ_3B4	existing catalogue symbol	same
+resident	800ae3c0	PRNT_OBJ_3C8	existing catalogue symbol	same
+resident	800ae3c4	PRNT_OBJ_3CC	existing catalogue symbol	same
+resident	800ae464	PRNT_OBJ_46C	existing catalogue symbol	same
+resident	800ae584	PRNT_OBJ_58C	existing catalogue symbol	same
+resident	800ae628	PRNT_OBJ_630	existing catalogue symbol	same
+resident	800ae63c	PRNT_OBJ_644	existing catalogue symbol	same
+resident	800ae654	PRNT_OBJ_65C	existing catalogue symbol	same
+resident	800ae65c	PRNT_OBJ_664	existing catalogue symbol	same
+resident	800ae698	_putchar	existing catalogue symbol	same
+resident	800ae6d8	PUTCHAR_OBJ_40	existing catalogue symbol	same
+resident	800ae700	PUTCHAR_OBJ_68	existing catalogue symbol	same
+resident	800ae734	PUTCHAR_OBJ_9C	existing catalogue symbol	same
+resident	800ae794	_putchar_flash	existing catalogue symbol	same
+resident	800ae79c		unresolved	same
+resident	800ae7d0	putchar	existing catalogue symbol	same
+resident	800ae810	PUTCHAR_OBJ_178	existing catalogue symbol	same
+resident	800ae838	PUTCHAR_OBJ_1A0	existing catalogue symbol	same
+resident	800ae86c	PUTCHAR_OBJ_1D4	existing catalogue symbol	same
+resident	800ae8f8	sprintf	existing catalogue symbol	same
+resident	800ae904		unresolved	same
+resident	800ae988	SPRINTF_OBJ_90	existing catalogue symbol	same
+resident	800aeab4	SPRINTF_OBJ_1BC	existing catalogue symbol	same
+resident	800aeb50	SPRINTF_OBJ_258	existing catalogue symbol	same
+resident	800aeb94	SPRINTF_OBJ_29C	existing catalogue symbol	same
+resident	800aebb8	SPRINTF_OBJ_2C0	existing catalogue symbol	same
+resident	800aebc4	SPRINTF_OBJ_2CC	existing catalogue symbol	same
+resident	800aebd0	SPRINTF_OBJ_2D8	existing catalogue symbol	same
+resident	800aebdc	SPRINTF_OBJ_2E4	existing catalogue symbol	same
+resident	800aebfc	SPRINTF_OBJ_304	existing catalogue symbol	same
+resident	800aec54	SPRINTF_OBJ_35C	existing catalogue symbol	same
+resident	800aec88	SPRINTF_OBJ_390	existing catalogue symbol	same
+resident	800aed74	SPRINTF_OBJ_47C	existing catalogue symbol	same
+resident	800aee74	SPRINTF_OBJ_57C	existing catalogue symbol	same
+resident	800aee88	SPRINTF_OBJ_590	existing catalogue symbol	same
+resident	800aee94	SPRINTF_OBJ_59C	existing catalogue symbol	same
+resident	800aee9c	SPRINTF_OBJ_5A4	existing catalogue symbol	same
+resident	800aefa0	SPRINTF_OBJ_6A8	existing catalogue symbol	same
+resident	800aefc0	SPRINTF_OBJ_6C8	existing catalogue symbol	same
+resident	800af04c	SPRINTF_OBJ_754	existing catalogue symbol	same
+resident	800af080	SPRINTF_OBJ_788	existing catalogue symbol	same
+resident	800af098	SPRINTF_OBJ_7A0	existing catalogue symbol	same
+resident	800af124	SPRINTF_OBJ_82C	existing catalogue symbol	same
+resident	800af178	memmove	existing catalogue symbol	same
+resident	800af1dc	MEMMOVE_OBJ_64	existing catalogue symbol	same
+resident	800af1e8	puts	existing catalogue symbol	same
+resident	800af210	PUTS_OBJ_28	existing catalogue symbol	same
+resident	800af248	setjmp	existing catalogue symbol	same
+resident	800af284	longjmp	existing catalogue symbol	same
+resident	800af2c8	InitHeap	existing catalogue symbol	same
+resident	800af2d8	FlushCache	existing catalogue symbol	same
+resident	800af2e8	GPU_cw	existing catalogue symbol	same
+resident	800af300		unresolved	same
+resident	800af318	DeliverEvent	existing catalogue symbol	same
+resident	800af328	OpenEvent	existing catalogue symbol	same
+resident	800af338	CloseEvent	existing catalogue symbol	same
+resident	800af348	WaitEvent	existing catalogue symbol	same
+resident	800af358	TestEvent	existing catalogue symbol	same
+resident	800af368	EnableEvent	existing catalogue symbol	same
+resident	800af378	DisableEvent	existing catalogue symbol	same
+resident	800af388	ReturnFromException	existing catalogue symbol	same
+resident	800af398	ResetEntryInt	existing catalogue symbol	same
+resident	800af3a8	HookEntryInt	existing catalogue symbol	same
+resident	800af3b8		unresolved	same
+resident	800af3c8		unresolved	same
+resident	800af3d8	open	existing catalogue symbol	same
+resident	800af3e8	lseek	existing catalogue symbol	same
+resident	800af3f8	read	existing catalogue symbol	same
+resident	800af408	write	existing catalogue symbol	same
+resident	800af418	close	existing catalogue symbol	same
+resident	800af428	nextfile	existing catalogue symbol	same
+resident	800af438	Krom2RawAdd	existing catalogue symbol	same
+resident	800af448	ChangeClearPAD	existing catalogue symbol	same
+resident	800af458	SysEnqIntRP	existing catalogue symbol	same
+resident	800af468	SysDeqIntRP	existing catalogue symbol	same
+resident	800af478	ChangeClearRCnt	existing catalogue symbol	same
+resident	800af488	SetRCnt	existing catalogue symbol	same
+resident	800af4fc	COUNTER_OBJ_74	existing catalogue symbol	same
+resident	800af51c	COUNTER_OBJ_94	existing catalogue symbol	same
+resident	800af524	GetRCnt	existing catalogue symbol	same
+resident	800af554	COUNTER_OBJ_CC	existing catalogue symbol	same
+resident	800af55c	StartRCnt	existing catalogue symbol	same
+resident	800af58c	StopRCnt	existing catalogue symbol	same
+resident	800af5c0	ResetRCnt	existing catalogue symbol	same
+resident	800af5ec	COUNTER_OBJ_164	existing catalogue symbol	same
+resident	800af5f8	firstfile	existing catalogue symbol	same
+resident	800af6c8	FIRST_OBJ_D0	existing catalogue symbol	same
+resident	800af6d8	FIRST_OBJ_E0	existing catalogue symbol	same
+resident	800af76c	FIRST_OBJ_174	existing catalogue symbol	same
+resident	800af778	FIRST_OBJ_180	existing catalogue symbol	same
+resident	800af794	FIRST_OBJ_19C	existing catalogue symbol	same
+resident	800af854	FIRST_OBJ_25C	existing catalogue symbol	same
+resident	800af898	firstfile2	existing catalogue symbol	same
+resident	800af8a8		unresolved	same
+resident	800af8b4		unresolved	same
+resident	800af8c4		unresolved	same
+resident	800af954		unresolved	same
+resident	800af9e4		unresolved	same
+resident	800afa14		unresolved	same
+resident	800afa4c		unresolved	same
+resident	800afac4		unresolved	same
+resident	800afafc		unresolved	same
+resident	800afb04		unresolved	same
+resident	800afb64		unresolved	same
+resident	800afba8	InitPAD2	existing catalogue symbol	same
+resident	800afbb8	StartPAD2	existing catalogue symbol	same
+resident	800afbc8	StopPAD2	existing catalogue symbol	same
+resident	800afbd8	PAD_init2	existing catalogue symbol	same
+resident	800afbe8	EnablePAD	existing catalogue symbol	same
+resident	800afbfc	DisablePAD	existing catalogue symbol	same
+resident	800afc10	_patch_pad	existing catalogue symbol	same
+resident	800afc88	_remove_ChgclrPAD	existing catalogue symbol	same
+resident	800afcf8		unresolved	same
+resident	800afd08		unresolved	same
+resident	800afd40		unresolved	same
+resident	800afde4		unresolved	same
+resident	800afe90		unresolved	same
+resident	800aff74		unresolved	same
+resident	800afff0		unresolved	same
+resident	800b0118		unresolved	same
+resident	80057b90		unresolved	same
+resident	80057ba0		unresolved	same
+resident	800ad62c		unresolved	same
+resident	80025178	lwt_select_entry_with_state_override	reviewed replacement	LWT only
