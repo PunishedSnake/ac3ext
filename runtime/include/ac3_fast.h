@@ -37,6 +37,18 @@ extern int32_t  g_edge_budget;
 extern uint8_t  g_ram[0x00200000];
 extern uint8_t  g_psx_scratch[0x400];
 extern uint8_t  g_code_watch[0x00200000 >> 6];   /* PSX_PAGE_SHIFT (ac3rt.h): 64-byte lines */
+#ifdef _EE
+/* Guest RAM and the code-watch table are addressed through s6 / s5 for the
+ * whole program (-ffixed-s5 -ffixed-s6, set by ac3_regs_init() before guest code
+ * runs): no address materialisation on every guest load and store. */
+register uint8_t *ac3_ram   asm("$22");
+register uint8_t *ac3_watch asm("$21");
+#define AC3_RAM   ac3_ram
+#define AC3_WATCH ac3_watch
+#else
+#define AC3_RAM   g_ram
+#define AC3_WATCH g_code_watch
+#endif
 extern uint32_t g_guest_writes;
 void     ac3_code_touch(uint32_t ram_off);
 uint32_t psx_read_word(uint32_t a);
@@ -69,21 +81,21 @@ extern volatile uint32_t g_prof_pc;                /* last block edge, for the E
 AC3_FAST_ALWAYS_INLINE uint32_t ac3_load_word(uint32_t a)
 {
     uint32_t p = AC3_PHYS(a);
-    if (__builtin_expect(p < 0x00800000u, 1)) return *(const ac3_u32a *)(g_ram + (p & 0x1FFFFCu));
+    if (__builtin_expect(p < 0x00800000u, 1)) return *(const ac3_u32a *)(AC3_RAM + (p & 0x1FFFFCu));
     if (p - 0x1F800000u < 0x400u) return *(const ac3_u32a *)(g_psx_scratch + (p & 0x3FCu));
     return psx_read_word(a);
 }
 AC3_FAST_ALWAYS_INLINE uint16_t ac3_load_half(uint32_t a)
 {
     uint32_t p = AC3_PHYS(a);
-    if (__builtin_expect(p < 0x00800000u, 1)) return *(const ac3_u16a *)(g_ram + (p & 0x1FFFFEu));
+    if (__builtin_expect(p < 0x00800000u, 1)) return *(const ac3_u16a *)(AC3_RAM + (p & 0x1FFFFEu));
     if (p - 0x1F800000u < 0x400u) return *(const ac3_u16a *)(g_psx_scratch + (p & 0x3FEu));
     return psx_read_half(a);
 }
 AC3_FAST_ALWAYS_INLINE uint8_t ac3_load_byte(uint32_t a)
 {
     uint32_t p = AC3_PHYS(a);
-    if (__builtin_expect(p < 0x00800000u, 1)) return g_ram[p & 0x1FFFFFu];
+    if (__builtin_expect(p < 0x00800000u, 1)) return AC3_RAM[p & 0x1FFFFFu];
     if (p - 0x1F800000u < 0x400u) return g_psx_scratch[p & 0x3FFu];
     return psx_read_byte(a);
 }
@@ -97,8 +109,8 @@ AC3_FAST_ALWAYS_INLINE uint8_t ac3_load_byte(uint32_t a)
     AC3_NOTE_WRITE(cpu, _a); \
     if (__builtin_expect(_p < 0x00800000u, 1)) { \
         uint32_t _o = _p & (mask); \
-        if (__builtin_expect(g_code_watch[_o >> 6], 0)) ac3_code_touch(_o); \
-        *(T *)(g_ram + _o) = (v); \
+        if (__builtin_expect(AC3_WATCH[_o >> 6], 0)) ac3_code_touch(_o); \
+        *(T *)(AC3_RAM + _o) = (v); \
     } else if (_p - 0x1F800000u < 0x400u) { \
         *(T *)(g_psx_scratch + (_p & 0x3FFu & (mask))) = (v); \
     } else slow(_a, (v)); } while (0)

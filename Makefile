@@ -30,7 +30,7 @@ EE_INCS   = -Iruntime/include -I$(PSXRECOMP)/runtime/include -I$(PSXRECOMP)/reco
 GSKIT    ?= $(PS2DEV)/gsKit
 EE_LDFLAGS = -L$(GSKIT)/lib
 EE_LIBS   = -lgskit -ldmakit -ldma -laudsrv -lpad -lpatches -lfileXio
-EE_CFLAGS = -DPSX_NO_DEBUG_TOOLS -ffixed-s7   # s7 = g_edge_budget (ac3_fast.h)
+EE_CFLAGS = -DPSX_NO_DEBUG_TOOLS -ffixed-s7 -ffixed-s6 -ffixed-s5   # s7 edge budget, s6/s5 RAM + code watch (ac3_fast.h)
 
 # Build switches (0/1): HOST_BOOT = also look for game files on PCSX2 host:,
 # SIO_LOG = mirror logs to the EE serial port (PCSX2 EE console / SIO cable),
@@ -68,7 +68,7 @@ $(BUILD)/gensrc/%.c: $(GEN_DIR)/%.c Makefile
 	    -e 's/(int64_t)(int32_t)\(cpu->gpr\[[0-9]*\]\) \* (int64_t)(int32_t)\(cpu->gpr\[[0-9]*\]\)/AC3_MULT(\1, \2)/' \
 	    -e 's/(uint64_t)\(cpu->gpr\[[0-9]*\]\) \* (uint64_t)\(cpu->gpr\[[0-9]*\]\)/AC3_MULTU(\1, \2)/' $< > $@
 
-$(BUILD)/gen/%.o: $(BUILD)/gensrc/%.c runtime/include/ac3_fast.h
+$(BUILD)/gen/%.o: $(BUILD)/gensrc/%.c runtime/include/ac3_fast.h Makefile
 	$(DIR_GUARD)
 	$(EE_CC) $(EE_CFLAGS) -w $(EE_INCS) -I$(GEN_DIR) -include ac3_fast.h -c $< -o $@
 
@@ -76,7 +76,7 @@ $(BUILD)/rt/%.o: runtime/src/%.S
 	$(DIR_GUARD)
 	$(EE_CC) -DPS2SDK_IRX=$(PS2SDK)/iop/irx -c $< -o $@
 
-$(BUILD)/rt/%.o: runtime/src/%.c runtime/include/ac3rt.h
+$(BUILD)/rt/%.o: runtime/src/%.c runtime/include/ac3rt.h Makefile
 	$(DIR_GUARD)
 	$(EE_CC) $(EE_CFLAGS) $(EE_INCS) -c $< -o $@
 

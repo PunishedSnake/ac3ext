@@ -2,6 +2,11 @@
 #include <string.h>
 #include "ac3rt.h"
 
+#ifdef _EE
+register uint8_t *ac3_ram   asm("$22");            /* see ac3_fast.h */
+register uint8_t *ac3_watch asm("$21");
+#endif
+
 /* The fast-path macros from psx_block_edge.h would rewrite the definitions below. */
 #undef psx_cyc_load_word
 #undef psx_cyc_load_half
@@ -143,4 +148,13 @@ void ram_read_block(uint32_t addr, uint32_t *dst, uint32_t words)
         memcpy(dst, g_ram + o, run * 4);
         dst += run; words -= run; o = 0;
     }
+}
+
+/* Fixed registers the generated code addresses guest RAM through (EE). */
+void ac3_regs_init(void)
+{
+#ifdef _EE
+    ac3_ram = g_ram;
+    ac3_watch = g_code_watch;
+#endif
 }

@@ -150,6 +150,7 @@ int main(int argc, char **argv)
 #endif
     static volatile int forever;
     { extern void irq_time_init(void); irq_time_init(); }
+    { extern void ac3_regs_init(void); ac3_regs_init(); }
     rt_run(&g_cpu, &forever);
     return 0;
 }
