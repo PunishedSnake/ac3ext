@@ -148,11 +148,53 @@ static void skip_block(Voice *v, int idx)
 
 static inline void refresh(Voice *v) { if (v->stale) decode_block_irq(v, 0); }
 
-/* ---- ADSR ----
- * env_tick() is the per-sample entry: most samples only count down the wait;
- * the step itself (env_step) runs when the wait expires. A sustain phase that
- * has reached its limit (7FFFh rising, 0 falling) no longer changes and is
- * parked (env_wait = INT32_MAX) until the next key-on/off. */
+/* ---- ADSR (psx-spx "Envelope Operation", stepping as hardware-tested by
+ * DuckStation) ----
+ * rate = shift << 2 | step bits; a step happens when a 15-bit counter, advanced
+ * by CounterIncrement each sample and cleared on every step, reaches 8000h.
+ * env_wait holds the samples left until that step (it is recomputed at each
+ * step and phase start), so env_tick() is a countdown on most samples. A phase
+ * that can no longer change (sustain at its limit, rate 7Fh) is parked
+ * (env_wait = INT32_MAX) until the next key-on/off or ADSR write. */
+typedef struct { int32_t step; uint32_t inc; int dec; } EnvP;
+
+static EnvP env_params(const Voice *v, int idx)
+{
+    uint16_t a1 = R(0xC08 + idx * 16), a2 = R(0xC0A + idx * 16);
+    int exp, dec, rate, never = 0;
+    switch (v->phase) {
+    case PH_ATTACK:  exp = a1 >> 15; dec = 0; rate = (a1 >> 8) & 0x7F; never = rate == 0x7F; break;
+    case PH_DECAY:   exp = 1; dec = 1; rate = ((a1 >> 4) & 0xF) << 2; break;
+    case PH_SUSTAIN: exp = a2 >> 15; dec = (a2 >> 14) & 1; rate = (a2 >> 6) & 0x7F; never = rate == 0x7F; break;
+    case PH_RELEASE: exp = (a2 >> 5) & 1; dec = 1; rate = (a2 & 0x1F) << 2; never = rate == 0x7C; break;
+    default: { EnvP p = { 0, 0, 0 }; return p; }
+    }
+    int shift = rate >> 2;
+    int32_t step = 7 - (rate & 3);
+    if (dec) step = ~step;                                   /* +7..+4 -> -8..-5 */
+    uint32_t inc = 0x8000;
+    if (shift < 11) step <<= 11 - shift;
+    else if (shift > 11) { inc = shift - 11 >= 16 ? 0 : 0x8000u >> (shift - 11); if (!never && !inc) inc = 1; }
+    if (never) inc = 0;
+    if (exp) {
+        if (dec) step = (step * v->env) >> 15;               /* arithmetic shift: reaches 0 */
+        else if (v->env >= 0x6000) {
+            if (shift < 10) step >>= 2;
+            else if (shift >= 11) inc >>= 2;
+            else { step >>= 1; inc >>= 1; }
+        }
+    }
+    EnvP p = { step, inc, dec };
+    return p;
+}
+
+static void env_wait_set(Voice *v, int idx)
+{
+    EnvP p = env_params(v, idx);
+    int limit = v->phase == PH_SUSTAIN && ((!p.dec && v->env >= 0x7FFF) || (p.dec && v->env <= 0));
+    v->env_wait = (!p.inc || limit) ? 0x7FFFFFFF : (int32_t)((0x8000u + p.inc - 1) / p.inc);
+}
+
 static void env_step(Voice *v, int idx);
 static inline void env_tick(Voice *v, int idx)
 {
@@ -162,34 +204,18 @@ static inline void env_tick(Voice *v, int idx)
 
 static void env_step(Voice *v, int idx)
 {
-    uint16_t a1 = R(0xC08 + idx * 16), a2 = R(0xC0A + idx * 16);
-    int exp, dec, shift, step;
-    switch (v->phase) {
-    case PH_ATTACK:  exp = a1 >> 15; dec = 0; shift = (a1 >> 10) & 31; step = 7 - ((a1 >> 8) & 3); break;
-    case PH_DECAY:   exp = 1; dec = 1; shift = (a1 >> 4) & 15; step = -8; break;
-    case PH_SUSTAIN: exp = a2 >> 15; dec = (a2 >> 14) & 1; shift = (a2 >> 9) & 31;
-                     step = dec ? -8 + ((a2 >> 6) & 3) : 7 - ((a2 >> 6) & 3); break;
-    case PH_RELEASE: exp = (a2 >> 5) & 1; dec = 1; shift = a2 & 31; step = -8; break;
-    default: return;
-    }
-    if (v->phase == PH_SUSTAIN && ((!dec && v->env >= 0x7FFF) || (dec && v->env <= 0))) { v->env_wait = 0x7FFFFFFF; return; }
-    v->env_wait = 0;
-    int32_t cycles = 1 << (shift > 11 ? shift - 11 : 0);
-    int32_t delta = step << (shift < 11 ? 11 - shift : 0);
-    if (exp && !dec && v->env > 0x6000) cycles *= 4;
-    if (exp && dec) delta = delta * v->env / 0x8000;
-    v->env_wait = cycles;
-    int32_t e = v->env + delta;
+    if (v->phase == PH_OFF) return;
+    EnvP p = env_params(v, idx);
+    if (!p.inc) { v->env_wait = 0x7FFFFFFF; return; }
+    int32_t e = v->env + p.step;
     if (e < 0) e = 0;
     if (e > 0x7FFF) e = 0x7FFF;
-    if (e == v->env && e && v->phase != PH_ATTACK) {
-        v->env_wait = 0x7FFFFFFF;             /* exponential decrease stuck at a small level: */
-        return;                               /* nothing changes until a register write */
-    }
     v->env = e;
-    if (v->phase == PH_ATTACK && e >= 0x7FFF) { v->phase = PH_DECAY; v->env_wait = 0; }
-    else if (v->phase == PH_DECAY && e <= (int32_t)(((a1 & 15) + 1) * 0x800)) { v->phase = PH_SUSTAIN; v->env_wait = 0; }
-    else if (v->phase == PH_RELEASE && e == 0) { v->phase = PH_OFF; v->on = 0; }
+    uint16_t a1 = R(0xC08 + idx * 16);
+    if (v->phase == PH_ATTACK && e >= 0x7FFF) v->phase = PH_DECAY;
+    else if (v->phase == PH_DECAY && e <= (int32_t)(((a1 & 15) + 1) * 0x800)) v->phase = PH_SUSTAIN;
+    else if (v->phase == PH_RELEASE && e == 0) { v->phase = PH_OFF; v->on = 0; return; }
+    env_wait_set(v, idx);
 }
 
 static uint32_t s_kon_count;
@@ -211,18 +237,18 @@ static void key_on(int i)
     v->on = 1;
     v->phase = PH_ATTACK;
     v->env = 0;
-    v->env_wait = 0;
+    env_wait_set(v, i);
     s_endx &= ~(1u << i);
     decode_block(v);
 }
 
 static void key_off(int i)
 {
-    if (s_v[i].on && s_v[i].phase != PH_RELEASE) { s_v[i].phase = PH_RELEASE; s_v[i].env_wait = 0; }
+    if (s_v[i].on && s_v[i].phase != PH_RELEASE) { s_v[i].phase = PH_RELEASE; env_wait_set(&s_v[i], i); }
 }
 
 /* an ADSR register write may un-park a sustaining voice */
-static void adsr_written(int i) { if (s_v[i].phase != PH_OFF) s_v[i].env_wait = 0; }
+static void adsr_written(int i) { if (s_v[i].phase != PH_OFF) env_wait_set(&s_v[i], i); }
 
 static inline int32_t vol(uint16_t r)
 {
@@ -365,15 +391,16 @@ static int render_plain(Voice *v, int idx, int32_t *al, int32_t *ar, int16_t *co
               : render_plain_t(v, idx, al, ar, NULL, run, vl, vr, step, 0, 1);
 }
 
-/* Silent voice (envelope 0): only the play position moves. */
+/* Silent voice (envelope or both volumes 0): only the play position moves. */
 static int skip_silent(Voice *v, int idx, int16_t *co, int run, uint32_t step)
 {
     memset(co, 0, (size_t)run * 2);
     uint32_t ctr = v->counter + step * (uint32_t)run;
+    int32_t env0 = v->env;
     while (ctr >= (28u << 12)) {
         ctr -= 28u << 12;
         skip_block(v, idx);
-        if (!v->on || v->env) break;                  /* (positions past here are approximate) */
+        if (!v->on || v->env != env0) break;          /* (positions past here are approximate) */
     }
     v->counter = ctr % (28u << 12);
     return run;
@@ -413,7 +440,8 @@ static void mix_span(int n)
 #ifdef AC3_TRACE
                     s_st_run += run; if (!v->env) s_st_sil += run;
 #endif
-                    int done = v->env ? render_plain(v, i, AL + k, AR + k, need_out ? cur_out + k : NULL, run, vl, vr, pstep)
+                    int audible = v->env && (vl | vr | need_out);   /* volume 0: only the position moves */
+                    int done = audible ? render_plain(v, i, AL + k, AR + k, need_out ? cur_out + k : NULL, run, vl, vr, pstep)
                                       : skip_silent(v, i, cur_out + k, run, pstep);
                     if (v->env_wait != 0x7FFFFFFF) v->env_wait -= done;
                     k += done;
