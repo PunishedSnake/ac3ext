@@ -44,11 +44,14 @@ int audio_out_init(void)
 void audio_out_push(const int16_t *lr, uint32_t frames)
 {
     if (!s_ok || !frames) return;
+    PROF_IN(7);
     int bytes = (int)(frames * 4);
     int room = audsrv_available();
-    if (room <= 0) return;
-    if (bytes > room) bytes = room & ~3;
-    audsrv_play_audio((const char *)lr, bytes);
+    if (room > 0) {
+        if (bytes > room) bytes = room & ~3;
+        audsrv_play_audio((const char *)lr, bytes);
+    }
+    PROF_OUT();
 }
 
 #else

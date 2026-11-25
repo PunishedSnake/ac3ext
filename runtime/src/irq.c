@@ -46,8 +46,13 @@ static int      s_pacing = 1;
  * g_edge_budget at each block edge and calls psx_check_interrupts_at() when it
  * goes negative. Time is synced lazily: edges run since the last sync are
  * s_budget_start - g_edge_budget. */
+#ifdef _EE
+register int32_t g_edge_budget asm("$23");             /* see ac3_fast.h; -ffixed-s7 */
+#else
 int32_t g_edge_budget;
+#endif
 static int32_t s_budget_start;
+void irq_time_init(void) { s_budget_start = g_edge_budget = 0; }
 
 static inline uint64_t now_cycles(void)
 {
@@ -63,7 +68,21 @@ static void sync_time(void)
 /* Force the next block edge onto the slow path (interrupt raised, mask changed). */
 void rt_edge_poke(void) { sync_time(); }
 
-uint64_t rt_time_us(void) { return now_cycles() * 1000000u / PSX_CLOCK_HZ; }
+/* Guest microseconds = floor(cycles * 625 / 21168), kept incrementally so the
+ * common call is 32-bit arithmetic (the EE has no 64-bit divide). */
+uint64_t rt_time_us(void)
+{
+    static uint64_t base_cyc, base_us;
+    static uint32_t base_rem;
+    uint64_t c = now_cycles(), d = c - base_cyc;
+    if (c < base_cyc || d >= (1u << 22)) {
+        base_cyc = c; base_us = c * 625u / 21168u; base_rem = (uint32_t)(c * 625u % 21168u);
+        return base_us;
+    }
+    uint32_t t = base_rem + (uint32_t)d * 625u;
+    base_cyc = c; base_us += t / 21168u; base_rem = t % 21168u;
+    return base_us;
+}
 uint64_t rt_cycles(void) { return now_cycles(); }
 
 #ifdef _EE
@@ -173,7 +192,7 @@ static void tick(void)
         s_next_service = s_cycles + SERVICE_CYCLES;
         uint64_t now = rt_time_us();
         timers_tick(now);
-        cdrom_tick(now);
+        { PROF_IN(6); cdrom_tick(now); PROF_OUT(); }
     }
 }
 
@@ -181,8 +200,9 @@ static void tick(void)
 static void set_budget(void)
 {
     uint64_t next = s_next_vblank < s_next_service ? s_next_vblank : s_next_service;
-    uint64_t edges = next > s_cycles ? (next - s_cycles + CYCLES_PER_EDGE - 1) / CYCLES_PER_EDGE : 1;
-    if (edges > 0x10000u) edges = 0x10000u;
+    uint64_t diff = next > s_cycles ? next - s_cycles : 0;
+    uint32_t edges = diff >= 0x10000u * CYCLES_PER_EDGE ? 0x10000u : ((uint32_t)diff + CYCLES_PER_EDGE - 1) / CYCLES_PER_EDGE;
+    if (!edges) edges = 1;
     s_budget_start = g_edge_budget = (int32_t)edges;
 }
 
@@ -238,7 +258,9 @@ void irq_return_from_exception(CPUState *cpu)
 }
 
 extern uint32_t g_prof_edges;
-void psx_check_interrupts_at(CPUState *cpu, uint32_t resume_pc)
+static void check_interrupts_impl(CPUState *cpu, uint32_t resume_pc);
+void psx_check_interrupts_at(CPUState *cpu, uint32_t resume_pc) { PROF_IN(5); check_interrupts_impl(cpu, resume_pc); PROF_OUT(); }
+static void check_interrupts_impl(CPUState *cpu, uint32_t resume_pc)
 {
     (void)resume_pc;
     int32_t done = s_budget_start - g_edge_budget;          /* edges since the last sync */

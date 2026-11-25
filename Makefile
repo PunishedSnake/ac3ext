@@ -30,7 +30,7 @@ EE_INCS   = -Iruntime/include -I$(PSXRECOMP)/runtime/include -I$(PSXRECOMP)/reco
 GSKIT    ?= $(PS2DEV)/gsKit
 EE_LDFLAGS = -L$(GSKIT)/lib
 EE_LIBS   = -lgskit -ldmakit -ldma -laudsrv -lpad -lpatches
-EE_CFLAGS = -DPSX_NO_DEBUG_TOOLS
+EE_CFLAGS = -DPSX_NO_DEBUG_TOOLS -ffixed-s7   # s7 = g_edge_budget (ac3_fast.h)
 
 # Build switches (0/1): HOST_BOOT = also look for game files on PCSX2 host:,
 # SIO_LOG = mirror logs to the EE serial port (PCSX2 EE console / SIO cable),

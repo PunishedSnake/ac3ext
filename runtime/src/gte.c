@@ -6,6 +6,7 @@
  * Reference implementation in C; a VU0 path is an M3 option.
  */
 #include "ac3rt.h"
+#include "devices.h"
 
 #define D(i) (cpu->gte_data[i])
 #define C(i) (cpu->gte_ctrl[i])
@@ -14,8 +15,14 @@ static uint32_t s_flag;
 static uint8_t  s_unr[0x101];
 static int      s_unr_ready;
 
+static int clz16(uint32_t v);
 static void unr_init(void)
 {
+    for (uint32_t v = 1; v < 0x10000; v++) {        /* self-check of the fast leading-zero count */
+        int z = 0;
+        while (z < 16 && !(v & (0x8000u >> z))) z++;
+        if (clz16(v) != z) { rt_log("GTE: clz16(%04X) = %d, expected %d\n", (unsigned)v, clz16(v), z); break; }
+    }
     for (int i = 0; i < 0x101; i++) {
         int v = (0x40000 / (i + 0x100) + 1) / 2 - 0x101;
         s_unr[i] = (uint8_t)(v < 0 ? 0 : v);
@@ -89,11 +96,22 @@ GTE_INLINE void push_color(CPUState *cpu)
 GTE_INLINE int32_t IR(CPUState *cpu, int i) { return (int16_t)D(8 + i); }   /* IR0..IR3 */
 
 /* ---- UNR division (perspective) ---- */
+/* leading zeros of a 16-bit value v (1..FFFFh) */
+static inline int clz16(uint32_t v)
+{
+#ifdef _EE
+    uint64_t r;                                     /* PLZCW: leading sign-bit copies - 1 (v > 0) */
+    __asm__("plzcw %0, %1" : "=r"(r) : "r"(v));
+    return (int)(uint32_t)r + 1 - 16;
+#else
+    return __builtin_clz(v) - 16;
+#endif
+}
+
 static uint32_t divide(uint32_t h, uint32_t sz3)
 {
-    if (h < sz3 * 2) {
-        int z = 0;
-        while (z < 16 && !(sz3 & (0x8000u >> z))) z++;
+    if (h < sz3 * 2) {                              /* implies sz3 >= 1 */
+        int z = clz16(sz3);
         uint32_t n = h << z, d = sz3 << z;
         uint32_t u = s_unr[(d - 0x7FC0) >> 7] + 0x101;
         d = (0x2000080u - d * u) >> 8;
@@ -121,7 +139,7 @@ GTE_INLINE void push_sxy(CPUState *cpu, int32_t x, int32_t y)
     D(14) = ((uint32_t)y & 0xFFFF) << 16 | ((uint32_t)x & 0xFFFF);
 }
 
-static void rtp(CPUState *cpu, int v, int sf, int lm, int last)
+GTE_INLINE void rtp(CPUState *cpu, int v, int sf, int lm, int last)
 {
     int32_t vx = lo16(D(v * 2)), vy = hi16(D(v * 2)), vz = lo16(D(v * 2 + 1));
     int64_t m[3];
@@ -194,7 +212,10 @@ static void nc(CPUState *cpu, int v, int sf, int lm, int mode)   /* mode 0 NCS, 
 
 uint32_t g_gte_ops;
 
-void gte_execute(CPUState *cpu, uint32_t cmd)
+static void gte_execute_impl(CPUState *cpu, uint32_t cmd);
+void gte_execute(CPUState *cpu, uint32_t cmd) { PROF_IN(1); gte_execute_impl(cpu, cmd); PROF_OUT(); }
+
+static void gte_execute_impl(CPUState *cpu, uint32_t cmd)
 {
     if (!s_unr_ready) unr_init();
     int sf = (cmd >> 19) & 1, lm = (cmd >> 10) & 1;

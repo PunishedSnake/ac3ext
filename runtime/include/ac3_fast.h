@@ -26,7 +26,14 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+#ifdef _EE
+/* The edge budget lives in s7 for the whole program (all EE code is built with
+ * -ffixed-s7): the per-block countdown is then a register decrement and branch.
+ * Library code saves s7 as a callee-saved register. */
+register int32_t g_edge_budget asm("$23");
+#else
 extern int32_t  g_edge_budget;
+#endif
 extern uint8_t  g_ram[0x00200000];
 extern uint8_t  g_psx_scratch[0x400];
 extern uint8_t  g_code_watch[0x00200000 >> 6];   /* PSX_PAGE_SHIFT (ac3rt.h): 64-byte lines */
@@ -47,7 +54,13 @@ typedef uint32_t __attribute__((may_alias)) ac3_u32a;
 typedef uint16_t __attribute__((may_alias)) ac3_u16a;
 
 #undef PSX_BLOCK_EDGE
-#define PSX_BLOCK_EDGE(cpu, pc) do { \
+#ifdef AC3_PROF_PC
+extern volatile uint32_t g_prof_pc;                /* last block edge, for the EE PC sampler */
+#define AC3_PROF_NOTE(pc) (g_prof_pc = (uint32_t)(pc))
+#else
+#define AC3_PROF_NOTE(pc) ((void)0)
+#endif
+#define PSX_BLOCK_EDGE(cpu, pc) do { AC3_PROF_NOTE(pc); \
     if (__builtin_expect(--g_edge_budget < 0, 0)) psx_check_interrupts_at((cpu), (pc)); } while (0)
 
 /* RAM is 2 MB mirrored to 8 MB in every segment; the scratchpad sits at 1F800000. */

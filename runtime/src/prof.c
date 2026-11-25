@@ -56,31 +56,25 @@ void prof_frame(void)
     }
 }
 
-/* ---- PC sampling (EE, build with PROF_PC=1) ----
- * TIM0 interrupts at ~4 kHz; the handler reads COP0 EPC (the interrupted PC)
- * into a histogram of 64-byte buckets over .text. prof_pc_dump() prints the
- * hottest buckets; tools/prof_map.py maps them to functions with nm. */
+/* ---- guest PC sampling (EE, build with PROF_PC=1) ----
+ * Generated code notes each block edge's guest PC in g_prof_pc; TIM0 at ~4 kHz
+ * samples it into a histogram of 64-byte guest-code buckets, and also samples
+ * g_prof_where (non-zero while runtime services run: GTE, SPU, GS build...).
+ * prof_pc_dump() prints the hottest buckets. */
 #if defined(_EE) && defined(AC3_PROF_PC)
 #include <kernel.h>
 #include <timer.h>
-extern char _ftext[], _etext[];
+volatile uint32_t g_prof_pc, g_prof_where;
+#define PC_BUCKETS (0x200000u >> 6)
 static uint16_t *s_hist;
-static uint32_t s_buckets, s_samples, s_last_epc[4];
+static uint32_t s_samples, s_where[16];
 
-static uint32_t s_probe[96], s_probe_sp, s_probed;
 static int tim0_handler(int cause)
 {
     (void)cause;
-    uint32_t epc, sp;
-    __asm__ volatile("mfc0 %0, $14" : "=r"(epc));
-    __asm__ volatile("move %0, $sp" : "=r"(sp));
-    if (s_samples == 1000 && !s_probed) {
-        s_probed = 1; s_probe_sp = sp;
-        for (int i = 0; i < 96; i++) s_probe[i] = ((volatile uint32_t *)(sp & ~3u))[i];
-    }
-    uint32_t b = (epc - (uint32_t)_ftext) >> 6;
-    if (b < s_buckets && s_hist[b] != 0xFFFF) s_hist[b]++;
-    s_last_epc[s_samples & 3] = epc;
+    uint32_t b = (g_prof_pc & 0x1FFFFFu) >> 6;
+    if (s_hist[b] != 0xFFFF) s_hist[b]++;
+    s_where[g_prof_where & 15]++;
     s_samples++;
     *T0_MODE |= (1 << 10);                       /* clear the compare flag */
     ExitHandler();
@@ -89,8 +83,7 @@ static int tim0_handler(int cause)
 
 void prof_pc_init(void)
 {
-    s_buckets = (uint32_t)(_etext - _ftext) >> 6;
-    s_hist = (uint16_t *)calloc(s_buckets, 2);
+    s_hist = (uint16_t *)calloc(PC_BUCKETS, 2);
     if (!s_hist) return;
     *T0_MODE = 0;
     *T0_COUNT = 0;
@@ -104,24 +97,18 @@ void prof_pc_init(void)
 void prof_pc_dump(void)
 {
     if (!s_hist || !s_samples) return;
-    rt_log("pcprof: %lu samples, text %08lX, last epc %08lX %08lX %08lX %08lX\n", (unsigned long)s_samples, (unsigned long)(uint32_t)_ftext,
-           (unsigned long)s_last_epc[0], (unsigned long)s_last_epc[1], (unsigned long)s_last_epc[2], (unsigned long)s_last_epc[3]);
-    if (s_probed == 1) {
-        s_probed = 2;
-        rt_log("pcprobe sp %08lX\n", (unsigned long)s_probe_sp);
-        for (int i = 0; i < 96; i += 8)
-            rt_log("pcprobe +%03X: %08lX %08lX %08lX %08lX %08lX %08lX %08lX %08lX\n", i * 4,
-                   (unsigned long)s_probe[i], (unsigned long)s_probe[i+1], (unsigned long)s_probe[i+2], (unsigned long)s_probe[i+3],
-                   (unsigned long)s_probe[i+4], (unsigned long)s_probe[i+5], (unsigned long)s_probe[i+6], (unsigned long)s_probe[i+7]);
-    }
-    for (int k = 0; k < 60; k++) {
+    rt_log("pcprof: %lu samples; where: guest %lu gte %lu spu %lu gsb %lu gp0 %lu irq %lu cd %lu audio-out %lu\n", (unsigned long)s_samples,
+           (unsigned long)s_where[0], (unsigned long)s_where[1], (unsigned long)s_where[2], (unsigned long)s_where[3],
+           (unsigned long)s_where[4], (unsigned long)s_where[5], (unsigned long)s_where[6], (unsigned long)s_where[7]);
+    for (int k = 0; k < 40; k++) {
         uint32_t best = 0, bi = 0;
-        for (uint32_t i = 0; i < s_buckets; i++) if (s_hist[i] > best) { best = s_hist[i]; bi = i; }
+        for (uint32_t i = 0; i < PC_BUCKETS; i++) if (s_hist[i] > best) { best = s_hist[i]; bi = i; }
         if (!best) break;
-        rt_log("pcprof %08lX %lu\n", (unsigned long)((uint32_t)_ftext + bi * 64), (unsigned long)best);
+        rt_log("pcprof %08lX %lu\n", (unsigned long)(0x80000000u + bi * 64), (unsigned long)best);
         s_hist[bi] = 0;
     }
-    for (uint32_t i = 0; i < s_buckets; i++) s_hist[i] = 0;
+    for (uint32_t i = 0; i < PC_BUCKETS; i++) s_hist[i] = 0;
+    for (int i = 0; i < 16; i++) s_where[i] = 0;
     s_samples = 0;
 }
 #else

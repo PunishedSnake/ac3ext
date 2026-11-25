@@ -18,6 +18,7 @@
 #include <string.h>
 #include "ac3rt.h"
 #include "devices.h"
+#include <stdio.h>
 
 #define SPU_RAM_SIZE 0x80000u
 static uint8_t  s_ram[SPU_RAM_SIZE];
@@ -354,6 +355,7 @@ static void catch_up(uint32_t min_samples)
     uint64_t d = rt_cycles() - s_mix_cycles;
     if (d < (uint64_t)min_samples * CYC_PER_SAMPLE) return;
     uint32_t t0 = prof_now();
+    PROF_IN(2);
     if (d > 44100u * CYC_PER_SAMPLE) {                       /* after long stalls: at most 1 s */
         s_mix_cycles += d - 44100u * CYC_PER_SAMPLE;
         d = 44100u * CYC_PER_SAMPLE;
@@ -362,6 +364,7 @@ static void catch_up(uint32_t min_samples)
     s_mix_cycles += (uint64_t)n * CYC_PER_SAMPLE;
     if (R(0xDAA) & 0x8000)                                   /* SPU enabled */
         while (n) { uint32_t m = n > SPAN ? SPAN : n; mix_span((int)m); n -= m; }
+    PROF_OUT();
     prof_add(PROF_SPU, t0);
 }
 
@@ -456,6 +459,7 @@ void spu_vblank(void)
 #ifdef AC3_TRACE
     { static uint32_t f; if (++f % 600 == 0) { int act = 0; for (int i = 0; i < 24; i++) act += s_v[i].on;
         rt_log("spu: %u key-ons, %d voices active, voice peak %d, cd queued %u, generic %u run %u silent %u\n", s_kon_count, act, s_voice_peak, spu_cd_queued(), s_st_on, s_st_run, s_st_sil); s_st_on = s_st_run = s_st_sil = 0;
+        { char buf[256]; int o = 0; for (int i = 0; i < 24 && o < 230; i++) if (s_v[i].on) o += snprintf(buf + o, sizeof buf - o, " %d:%X/p%d/v%X", i, s_v[i].env, s_v[i].phase, R(0xC00 + i * 16) & 0x7FFF); rt_log("spu voices%s\n", buf); }
         s_kon_count = 0; s_voice_peak = 0; } }
 #endif
     while (s_out_r != s_out_w) {

@@ -95,6 +95,15 @@ int  display_paces(void);                     /* 1 if present() waits for the re
 int  input_init(void);
 
 /* ---- Profiling (EE COP0 Count, 294.912 MHz; host: monotonic ns) ---- */
+/* PROF_PC builds: tag runtime services for the guest-PC sampler (prof.c) */
+#if defined(_EE) && defined(AC3_PROF_PC)
+extern volatile uint32_t g_prof_where;
+#define PROF_IN(n)  uint32_t prof_where_saved_ = g_prof_where; g_prof_where = (n)
+#define PROF_OUT()  (g_prof_where = prof_where_saved_)
+#else
+#define PROF_IN(n)  ((void)0)
+#define PROF_OUT()  ((void)0)
+#endif
 enum { PROF_RASTER, PROF_PRESENT, PROF_VSYNC_WAIT, PROF_CD, PROF_MDEC, PROF_UPLOAD, PROF_GSB, PROF_SPU, PROF_COUNT };
 uint32_t prof_now(void);
 void     prof_add(int bucket, uint32_t start);

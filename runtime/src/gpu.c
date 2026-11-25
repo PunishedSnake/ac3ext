@@ -363,7 +363,9 @@ void gpu_dma_block(uint32_t addr, uint32_t words, int to_gpu)
     prof_add(PROF_UPLOAD, t0);
 }
 
-void gpu_dma_linked_list(uint32_t addr)
+static void gpu_dma_linked_list_impl(uint32_t addr);
+void gpu_dma_linked_list(uint32_t addr) { PROF_IN(4); gpu_dma_linked_list_impl(addr); PROF_OUT(); }
+static void gpu_dma_linked_list_impl(uint32_t addr)
 {
     for (int guard = 0; guard < 0x40000; guard++) {
         const uint32_t *ram = (const uint32_t *)g_ram;

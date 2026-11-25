@@ -148,6 +148,7 @@ int main(int argc, char **argv)
     s_watch = w ? (uint32_t)strtoul(w, NULL, 0) : 0;
 #endif
     static volatile int forever;
+    { extern void irq_time_init(void); irq_time_init(); }
     rt_run(&g_cpu, &forever);
     return 0;
 }
