@@ -1,5 +1,7 @@
 # Function catalogue and first-pass analysis
 
+[Browse the annotated C listings, core paths and cross-project symbol index](../annotated/README.md).
+
 The six tables cover all 3,949 entries in the Japanese Rev 1 function indexes. Addresses are scoped to each image because overlays reuse the same RAM. Open the named file and line under the corresponding jp-rev1/source directory for the full listing. The Japanese catalogue also records byte ranges, hashes and unassigned fragments.
 
 | Image | Functions |

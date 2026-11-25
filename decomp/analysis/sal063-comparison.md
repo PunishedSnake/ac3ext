@@ -28,7 +28,7 @@ Hifu supplied the release-note excerpt identifying two player-visible changes.
 
 | Feature | Documented behavior | Evidence still needed |
 | --- | --- | --- |
-| Mission music | M27 and M29 each play their intended soundtrack. | Trace command 0x37 in each mission on Japanese and LWT builds. Record the requested selector, returned selector and resolved audio resource. The state-0x30 override at 0x80025178 is a candidate explanation. Its relationship to each mission remains open. |
+| Mission music | M27 and M29 each play their intended soundtrack. | Trace command 0x37 in each mission on Japanese and LWT builds. Record the requested selector, returned selector and resolved audio resource. The state-30 (0x1E) override at 0x80025178 is a candidate explanation. Its relationship to each mission remains open. |
 | Search articles | An article displays an image whenever at least one non-generic image is available. | Compare the same affected article in both builds and trace its image references. Whether the change is in article data, selection logic, or both remains open. |
 
 The notes do not name the tracks, describe a direct swap, or specify how Search behaves when every available image is generic.
