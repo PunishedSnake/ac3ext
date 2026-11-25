@@ -104,7 +104,7 @@ extern volatile uint32_t g_prof_where;
 #define PROF_IN(n)  ((void)0)
 #define PROF_OUT()  ((void)0)
 #endif
-enum { PROF_RASTER, PROF_PRESENT, PROF_VSYNC_WAIT, PROF_CD, PROF_MDEC, PROF_UPLOAD, PROF_GSB, PROF_SPU, PROF_COUNT };
+enum { PROF_RASTER, PROF_PRESENT, PROF_VSYNC_WAIT, PROF_CD, PROF_MDEC, PROF_UPLOAD, PROF_GSB, PROF_SPU, PROF_GTE, PROF_COUNT };
 uint32_t prof_now(void);
 void     prof_add(int bucket, uint32_t start);
 void     prof_frame(void);

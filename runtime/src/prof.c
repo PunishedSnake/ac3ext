@@ -28,7 +28,7 @@ void prof_frame(void)
     s_frame_start = now;
     if (++s_frames % 60 == 0 && s_total) {
         uint64_t other = s_total - s_acc[PROF_RASTER] - s_acc[PROF_PRESENT] - s_acc[PROF_VSYNC_WAIT]
-                       - s_acc[PROF_MDEC] - s_acc[PROF_UPLOAD] - s_acc[PROF_GSB] - s_acc[PROF_SPU];
+                       - s_acc[PROF_MDEC] - s_acc[PROF_UPLOAD] - s_acc[PROF_GSB] - s_acc[PROF_SPU] - s_acc[PROF_GTE];
         extern uint32_t g_gate_slow, g_gate_crc_bytes;
         { rt_log("prof: gate slow %lu crc-bytes %lu per frame, %lu GS tile readbacks\n", (unsigned long)(g_gate_slow / 60), (unsigned long)(g_gate_crc_bytes / 60), (unsigned long)g_gs_readbacks); g_gs_readbacks = 0; }
         g_gate_slow = g_gate_crc_bytes = 0;
@@ -45,9 +45,13 @@ void prof_frame(void)
           for (int k = 0; k < 64; k++) if (g_gte_hist[k]) { o += snprintf(b + o, sizeof b - o, " %02X:%u", k, g_gte_hist[k] / 60); g_gte_hist[k] = 0; if (o > 180) break; }
           rt_log("prof: gte per frame%s\n", b); }
 #endif
-        rt_log("prof: detail mdec %llu upload %llu gs-build %llu spu %llu (ms)\n",
+        { extern uint32_t g_gte_cyc[66], g_gte_cnt[66]; char b[400]; int o = 0;
+          for (int k = 0; k < 66; k++) if (g_gte_cnt[k]) { o += snprintf(b + o, sizeof b - o, " %02X:%lux%lu", k, (unsigned long)(g_gte_cnt[k] / 60), (unsigned long)(g_gte_cyc[k] / (g_gte_cnt[k] ? g_gte_cnt[k] : 1))); g_gte_cnt[k] = g_gte_cyc[k] = 0; if (o > 360) break; }
+          rt_log("prof: gte ops/frame x ticks/op%s\n", b); }
+        rt_log("prof: detail mdec %llu upload %llu gs-build %llu spu %llu gte %llu (ms)\n",
                (unsigned long long)(s_acc[PROF_MDEC] / TICKS_PER_MS), (unsigned long long)(s_acc[PROF_UPLOAD] / TICKS_PER_MS),
-               (unsigned long long)(s_acc[PROF_GSB] / TICKS_PER_MS), (unsigned long long)(s_acc[PROF_SPU] / TICKS_PER_MS));
+               (unsigned long long)(s_acc[PROF_GSB] / TICKS_PER_MS), (unsigned long long)(s_acc[PROF_SPU] / TICKS_PER_MS),
+               (unsigned long long)(s_acc[PROF_GTE] / TICKS_PER_MS));
         rt_log("prof: 60 frames in %llu ms | game %llu raster %llu present %llu vsync-wait %llu (ms) | per frame: %lu dispatches, %lu edges, %lu gp0 words, %lu idle skips\n",
                (unsigned long long)(s_total / TICKS_PER_MS), (unsigned long long)(other / TICKS_PER_MS),
                (unsigned long long)(s_acc[PROF_RASTER] / TICKS_PER_MS), (unsigned long long)(s_acc[PROF_PRESENT] / TICKS_PER_MS),
