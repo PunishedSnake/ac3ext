@@ -1,0 +1,14 @@
+variant	source	relation	target	evidence	status
+both	iso/SYSTEM.CNF	boots	iso/SLPS_020.20	Disc 1 SYSTEM.CNF BOOT field	disc-verified
+both	iso/SYSTEM.CNF	boots	iso/SLPS_020.21	Disc 2 SYSTEM.CNF BOOT field	disc-verified
+both	iso/ACE.BPH	indexes	iso/ACE.BPB	tools/ac3lib/packs.py bph_entries	disc-verified
+both	iso/ACE.SPH	indexes	iso/ACE.SPB	tools/ac3lib/packs.py sph_entries	disc-verified
+both	iso/ACE3.BIN	declares_module	bpb/1	Resident module table at 800B0154, module ID 1	disc-verified
+both	iso/ACE3.BIN	declares_module	bpb/2	Resident module table at 800B0154, module ID 2	disc-verified
+both	iso/ACE3.BIN	declares_module	bpb/3	Resident module table at 800B0154, module ID 3	disc-verified
+both	iso/ACE3.BIN	declares_module	bpb/4	Resident module table at 800B0154, module ID 4	disc-verified
+both	bpb/4	contains	overlay4/name_table_800d0fc4	332 indexed name pointers; decomp/validation/purge.rs	execution-tested
+both	overlay4/fn_800ce2e4	reads	overlay4/name_table_800d0fc4	All 332 purge-message cases per variant; decomp/validation/purge.rs	execution-tested
+both	overlay4/fn_800ce808	calls	overlay4/fn_800ce2e4	Overlay 4 script opcode 4; decomp/jp-rev1/source/overlay_4/code_800cc000.c	static
+lwt	overlay4/fn_800ce2e4	reads	overlay4/string_800cd694	LWT special-data suffix for entries 0 through 82; decomp/validation/purge.rs	execution-tested
+jp	overlay4/fn_800ce2e4	reads	overlay4/string_800cd694	JP especial-data suffix for entries 0 through 9; decomp/validation/purge.rs	execution-tested

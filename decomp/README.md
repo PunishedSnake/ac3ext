@@ -17,3 +17,5 @@ Use the image name **and** guest address to identify an entry. Overlays can use 
 * Repeat the linked host boot with an LWT-specific build. For retail parity, compare a controlled input sequence against the corresponding original or patched disc. Mission completion, audio, save/load, streaming and PS2 hardware behavior still need end-to-end checks.
 
 The boot report retains frame numbers and hashes; the original screenshots and full transient run logs are outside this repository. The [PSX-SPX GPU reference](https://psx-spx.consoledev.net/graphicsprocessingunitgpu/) supports the packet interpretations in the [analysis notes](analysis/README.md).
+
+For asset locations, dependencies and confirmed consumers, see the [asset usage catalogue](assets/README.md).
