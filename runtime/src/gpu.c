@@ -112,7 +112,18 @@ static int draws_on_display(const RasterState *rs)
     int w = 640, h = (s_disp_mode & 0x24) == 0x24 ? 480 : 240;   /* 24-bit rows span up to 1.5x the width */
     return rs->clip_x1 >= x0 && rs->clip_x0 < x0 + w && rs->clip_y1 >= y0 && rs->clip_y0 < y0 + h;
 }
-#define LINE gsb_line
+static void gs_line(RasterState *rs, uint32_t c0, uint32_t xy0, uint32_t c1, uint32_t xy1, int gouraud, int semi)
+{
+    if (s_disp_mode & 0x10) {                           /* 24-bit display reads the EE copy */
+        RasterState keep = *rs;
+        int on = draws_on_display(&keep);
+        gsb_set_mirrored(on);
+        gsb_line(rs, c0, xy0, c1, xy1, gouraud, semi);
+        gsb_set_mirrored(0);
+        if (on) raster_line(&keep, c0, xy0, c1, xy1, gouraud, semi);
+    } else gsb_line(rs, c0, xy0, c1, xy1, gouraud, semi);
+}
+#define LINE gs_line
 #else
 #define LINE raster_line
 #endif
@@ -371,7 +382,25 @@ static void gpu_dma_linked_list_impl(uint32_t addr)
         const uint32_t *ram = (const uint32_t *)g_ram;
         uint32_t hdr = ram[(addr & 0x1FFFFC) >> 2];
         uint32_t n = hdr >> 24;
-        for (uint32_t i = 1; i <= n; i++) gp0(ram[((addr + 4 * i) & 0x1FFFFC) >> 2]);
+        for (uint32_t i = 1; i <= n; ) {
+            uint32_t w = ram[((addr + 4 * i) & 0x1FFFFC) >> 2];
+            /* whole command inside the packet: hand it over at once (same as word by word) */
+            if (s_cmd_len == 0 && !s_xfer && !s_polyline) {
+                uint32_t op = w >> 24;
+                int need = gp0_length(w);
+                if ((op < 0x40 || op >= 0x60) && (op < 0xA0 || op >= 0xE0) && i + (uint32_t)need - 1 <= n) {
+                    for (int k = 0; k < need; k++) s_cmd[k] = ram[((addr + 4 * (i + (uint32_t)k)) & 0x1FFFFC) >> 2];
+                    s_cmd_need = need; s_cmd_len = need;
+                    g_prof_gp0 += (uint32_t)need;
+                    exec_gp0();
+                    if (!s_polyline) s_cmd_len = 0;
+                    i += (uint32_t)need;
+                    continue;
+                }
+            }
+            gp0(w);
+            i++;
+        }
         if (hdr & 0x800000u) return;                   /* end marker 0xFFFFFF */
         addr = hdr & 0xFFFFFF;
     }

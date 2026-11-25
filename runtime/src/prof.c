@@ -97,9 +97,9 @@ void prof_pc_init(void)
 void prof_pc_dump(void)
 {
     if (!s_hist || !s_samples) return;
-    rt_log("pcprof: %lu samples; where: guest %lu gte %lu spu %lu gsb %lu gp0 %lu irq %lu cd %lu audio-out %lu\n", (unsigned long)s_samples,
+    rt_log("pcprof: %lu samples; where: guest %lu gte %lu spu %lu gsb %lu gp0 %lu irq %lu cd %lu audio-out %lu idct %lu mdec-color %lu mdec-other %lu\n", (unsigned long)s_samples,
            (unsigned long)s_where[0], (unsigned long)s_where[1], (unsigned long)s_where[2], (unsigned long)s_where[3],
-           (unsigned long)s_where[4], (unsigned long)s_where[5], (unsigned long)s_where[6], (unsigned long)s_where[7]);
+           (unsigned long)s_where[4], (unsigned long)s_where[5], (unsigned long)s_where[6], (unsigned long)s_where[7], (unsigned long)s_where[8], (unsigned long)s_where[9], (unsigned long)s_where[10]);
     for (int k = 0; k < 40; k++) {
         uint32_t best = 0, bi = 0;
         for (uint32_t i = 0; i < PC_BUCKETS; i++) if (s_hist[i] > best) { best = s_hist[i]; bi = i; }

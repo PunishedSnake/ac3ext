@@ -42,8 +42,25 @@ void audio_out_push(const int16_t *lr, uint32_t frames)
 {
     if (!s_ok || !frames) return;
     PROF_IN(7);
-    int bytes = (int)(frames * 4);
+    static int cap;                                     /* ring size: the largest free space seen */
+    static int16_t stretched[2 * 2048];
     int room = audsrv_available();
+    if (room > cap) cap = room;
+    int queued = cap - room;
+    /* Running behind real time (heavy scenes) drains the IOP ring; rather than
+     * letting it underrun (clicks), stretch this chunk by up to 1/8. */
+    if (queued < (int)frames * 4 * 3 && frames >= 64 && frames * 9 / 8 <= 2048) {
+        uint32_t out = frames * 9 / 8;
+        uint32_t step = (uint32_t)(((uint64_t)(frames - 1) << 16) / (out - 1));
+        for (uint32_t k = 0, pos = 0; k < out; k++, pos += step) {
+            uint32_t i = pos >> 16, f = pos & 0xFFFF;
+            uint32_t j = i + 1 < frames ? i + 1 : i;
+            for (int c = 0; c < 2; c++)
+                stretched[2 * k + c] = (int16_t)(lr[2 * i + c] + (((int32_t)lr[2 * j + c] - lr[2 * i + c]) * (int32_t)f >> 16));
+        }
+        lr = stretched; frames = out;
+    }
+    int bytes = (int)(frames * 4);
     if (room > 0) {
         if (bytes > room) bytes = room & ~3;
         audsrv_play_audio((const char *)lr, bytes);

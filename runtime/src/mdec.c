@@ -52,6 +52,8 @@ static int32_t clampi(int32_t v, int32_t lo, int32_t hi) { return v < lo ? lo : 
 static int16_t s_scaleT[64] __attribute__((aligned(16)));    /* ST[x*8 + z] = S[z*8 + x] / 8 */
 static uint8_t zagzigT[64];                                   /* zigzag index -> transposed slot */
 
+static int s_dc_flat;                                         /* S row 0 constant (always, for the real table) */
+
 static inline int32_t rdiv(int32_t sum)
 {
     int32_t t = sum + 0xFFF;
@@ -90,24 +92,34 @@ static uint32_t rl_block(const uint16_t *src, uint32_t avail, int16_t *out, cons
     while (p < avail && src[p] == 0xFE00) p++;          /* padding */
     if (p >= avail) return 0;
     uint32_t n = src[p++];
-    int i = 0;
+    int i = 0, ac = 0;
     int32_t q = (int32_t)((n >> 10) & 0x3F);
     int32_t val = s10(n) * qt[0];
     for (;;) {
         if (q == 0) val = s10(n) * 2;
         val = clampi(val, -0x400, 0x3FF);
         coefT[q > 0 ? zagzigT[i] : ((i & 7) << 3 | i >> 3)] = (int16_t)val;
+        ac |= i;
         if (p >= avail) break;
         n = src[p++];
         i += (int)((n >> 10) & 0x3F) + 1;
         if (i > 63) break;
         val = (s10(n) * qt[i] * q + 4) / 8;
     }
-    IDCT16(coefT, out, tmp);
+    if (!ac && s_dc_flat) {                              /* DC only: the IDCT output is flat */
+        int32_t c = rdiv(rdiv(coefT[0] * s_scaleT[0]) * s_scaleT[0]);
+        uint32_t w = (uint16_t)c | (uint32_t)(uint16_t)c << 16;
+        uint32_t *o = (uint32_t *)out;
+        for (int k = 0; k < 32; k++) o[k] = w;
+        return p;
+    }
+    { PROF_IN(8); IDCT16(coefT, out, tmp); PROF_OUT(); }
     return p;
 }
 
 static void out_word(uint32_t w) { if (s_out_len < OUT_WORDS) s_out[s_out_len++] = w; }
+
+
 
 static void decode(void)
 {
@@ -144,43 +156,56 @@ static void decode(void)
         /* YCbCr -> RGB in 8.8 fixed point, per chroma sample (shared by 4 pixels):
          * R = 1.402 Cr, G = -0.3437 Cb - 0.7143 Cr, B = 1.772 Cb; clamping to
          * -128..127 and the unsigned offset come from one lookup table. */
+        PROF_IN(9);
         int16_t cr_r[64], cg[64], cb_b[64];
         for (int k = 0; k < 64; k++) {
             int32_t Cr = blk[0][k], Cb = blk[1][k];
             int32_t r = Cr * 359, g = -88 * Cb - 183 * Cr, b = Cb * 454;
-            cr_r[k] = (int16_t)(r >= 0 ? r >> 8 : -((-r) >> 8));    /* truncate toward zero, like (int) */
-            cg[k]   = (int16_t)(g >= 0 ? g >> 8 : -((-g) >> 8));
-            cb_b[k] = (int16_t)(b >= 0 ? b >> 8 : -((-b) >> 8));
+            cr_r[k] = (int16_t)((r + ((r >> 31) & 255)) >> 8);      /* truncate toward zero, like (int) */
+            cg[k]   = (int16_t)((g + ((g >> 31) & 255)) >> 8);
+            cb_b[k] = (int16_t)((b + ((b >> 31) & 255)) >> 8);
         }
         const uint8_t *clip = s_clip + CLIP_BIAS + (is_signed ? 0 : CLIP_UNSIGNED);
         if (depth == 2) {                                /* 24-bit: R,G,B bytes, 16x16 pixels row by row */
             if (s_out_len + 192 > OUT_WORDS) break;
             uint8_t *o = (uint8_t *)&s_out[s_out_len];
-            for (int y = 0; y < 16; y++) {
-                const int16_t *Yrow = blk[2 + (y >> 3) * 2] + (y & 7) * 8;
-                const int16_t *cr = cr_r + (y >> 1) * 8, *cgp = cg + (y >> 1) * 8, *cb = cb_b + (y >> 1) * 8;
-                for (int x = 0; x < 16; x++) {
-                    int32_t Y = (x < 8 ? Yrow : Yrow + 64)[x & 7];
-                    int c = x >> 1;
-                    o[0] = clip[Y + cr[c]]; o[1] = clip[Y + cgp[c]]; o[2] = clip[Y + cb[c]];
-                    o += 3;
+
+            for (int cy = 0; cy < 8; cy++)                  /* per chroma sample: its 2x2 pixels */
+                for (int cx = 0; cx < 8; cx++) {
+                    int c = cy * 8 + cx;
+                    const uint8_t *cr = clip + cr_r[c], *cgp = clip + cg[c], *cb = clip + cb_b[c];
+                    const int16_t *Yb = blk[2 + (cy >> 2) * 2 + (cx >> 2)] + ((cy * 2) & 7) * 8 + ((cx * 2) & 7);
+                    uint8_t *o0 = o + ((cy * 2) * 16 + cx * 2) * 3;
+                    for (int dy = 0; dy < 2; dy++)
+                        for (int dx = 0; dx < 2; dx++) {
+                            int32_t Y = Yb[dy * 8 + dx];
+                            uint8_t *q = o0 + (dy * 16 + dx) * 3;
+                            q[0] = cr[Y]; q[1] = cgp[Y]; q[2] = cb[Y];
+                        }
                 }
-            }
+
             s_out_len += 192;
+            PROF_OUT();
         } else {                                         /* 15-bit */
             if (s_out_len + 128 > OUT_WORDS) break;
             uint16_t *o = (uint16_t *)&s_out[s_out_len];
             uint16_t top = (uint16_t)(bit15 << 15);
-            for (int y = 0; y < 16; y++) {
-                const int16_t *Yrow = blk[2 + (y >> 3) * 2] + (y & 7) * 8;
-                const int16_t *cr = cr_r + (y >> 1) * 8, *cgp = cg + (y >> 1) * 8, *cb = cb_b + (y >> 1) * 8;
-                for (int x = 0; x < 16; x++) {
-                    int32_t Y = (x < 8 ? Yrow : Yrow + 64)[x & 7];
-                    int c = x >> 1;
-                    *o++ = (uint16_t)(top | clip[Y + cr[c]] >> 3 | (clip[Y + cgp[c]] >> 3) << 5 | (clip[Y + cb[c]] >> 3) << 10);
+
+            for (int cy = 0; cy < 8; cy++)                  /* per chroma sample: its 2x2 pixels */
+                for (int cx = 0; cx < 8; cx++) {
+                    int c = cy * 8 + cx;
+                    const uint8_t *cr = clip + cr_r[c], *cgp = clip + cg[c], *cb = clip + cb_b[c];
+                    const int16_t *Yb = blk[2 + (cy >> 2) * 2 + (cx >> 2)] + ((cy * 2) & 7) * 8 + ((cx * 2) & 7);
+                    uint16_t *o0 = o + (cy * 2) * 16 + cx * 2;
+                    for (int dy = 0; dy < 2; dy++)
+                        for (int dx = 0; dx < 2; dx++) {
+                            int32_t Y = Yb[dy * 8 + dx];
+                            o0[dy * 16 + dx] = (uint16_t)(top | cr[Y] >> 3 | (cgp[Y] >> 3) << 5 | (cb[Y] >> 3) << 10);
+                        }
                 }
-            }
+
             s_out_len += 128;
+            PROF_OUT();
         }
     }
 }
@@ -210,8 +235,10 @@ static void param_word(uint32_t w)
             int idx = (int)(2 * i) + k;                     /* S[z*8 + x] -> ST[x*8 + z] */
             s_scaleT[(idx & 7) * 8 + (idx >> 3)] = (int16_t)(s_scale[idx] / 8);
         }
+        s_dc_flat = 1;
+        for (int x = 1; x < 8; x++) if (s_scaleT[x * 8] != s_scaleT[0]) s_dc_flat = 0;
     }
-    if (--s_remaining == 0 && op == 1) { uint32_t t0 = prof_now(); decode(); prof_add(PROF_MDEC, t0); }
+    if (--s_remaining == 0 && op == 1) { uint32_t t0 = prof_now(); PROF_IN(10); decode(); PROF_OUT(); prof_add(PROF_MDEC, t0); }
 }
 
 void mdec_write(uint32_t port, uint32_t v)

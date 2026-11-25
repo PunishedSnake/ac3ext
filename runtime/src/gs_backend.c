@@ -639,7 +639,7 @@ static void wait_vsync(void)
 {
     s_presented++;
     int32_t ahead = (int32_t)(s_presented - s_vsyncs);
-    if (ahead < -2) s_presented = s_vsyncs;            /* far behind: don't try to catch up */
+    if (ahead < -6) s_presented = s_vsyncs;            /* far behind (>100 ms): don't try to catch up */
     while ((int32_t)(s_presented - s_vsyncs) > 0) { }
 }
 
