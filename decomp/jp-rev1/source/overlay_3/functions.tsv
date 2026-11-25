@@ -1,0 +1,23 @@
+entry	symbol	file	line	byte_ranges_end_exclusive	sha256_of_ranges	warnings
+8011b328	FUN_8011b328	code_80118000.c	3	8011b328-8011b39c	ad862eca1ce941458205009587289f67f13e70304196141b32e095a2cdb6a510	
+8011b39c	FUN_8011b39c	code_80118000.c	42	8011b39c-8011b690	2fd6aeb9f958b824e01ea02e81e1b207e0e596d4cd3a0ace2bbf4a3d7f72c9cd	Removing unreachable block (ram,0x8011b3b8) | Removing unreachable block (ram,0x8011b3bc) | Removing unreachable block (ram,0x8011b408) | Globals starting with '_' overlap smaller symbols at the same address
+8011b690	FUN_8011b690	code_80118000.c	234	8011b690-8011bb7c	f71c366a269ed0453ecd7ea6a4fc627e614fe41508b82c1b4df208a1936593d2	
+8011bb7c	FUN_8011bb7c	code_80118000.c	341	8011bb7c-8011bd94	4f77fc533c7a644917f37798468aeacfef371083a98f4a9a1c62c4ec66ad09dc	Globals starting with '_' overlap smaller symbols at the same address
+8011bd94	FUN_8011bd94	code_80118000.c	433	8011bd94-8011bd9c	746e8a86d52837be35cb32fa91e501b9d9e34c85ab71abe13dd82002e56842ef	Globals starting with '_' overlap smaller symbols at the same address
+8011bd9c	FUN_8011bd9c	code_80118000.c	515	8011bd9c-8011c05c	e0df453fc7f60c9e981161931b69c607987fc2fb1784149a18006df926459866	Globals starting with '_' overlap smaller symbols at the same address
+8011c05c	see listing	code_8011c000.c	3	8011c05c-8011c100	2180858e0a85a92d75e0ab662090dcd39eb4bcab5d2b9bb099e28648d8ec76b2	Globals starting with '_' overlap smaller symbols at the same address
+8011c100	FUN_8011c100	code_8011c000.c	47	8011c100-8011c260	adc14f851c9bbe7eaf0c11540856661e8140ccc047837ac6403a7c5031ae2cc4	Globals starting with '_' overlap smaller symbols at the same address
+8011c260	FUN_8011c260	code_8011c000.c	125	8011c260-8011c2a0	2436ceb8fb09491137c48621aa5949877eb57842136fcb6af556a312e2611c4b	Globals starting with '_' overlap smaller symbols at the same address
+8011c2a0	FUN_8011c2a0	code_8011c000.c	139	8011c2a0-8011c2b4	675d76fe271eacc028173df18e40ee66a07a530b8d27ce6225df8cd533458fd9	Globals starting with '_' overlap smaller symbols at the same address
+8011c2b4	FUN_8011c2b4	code_8011c000.c	152	8011c2b4-8011c2d8	d988155eac7e53db90346550c80d475cff536e71048ab4404e9e3f19b314af6b	
+8011c2d8	FUN_8011c2d8	code_8011c000.c	163	8011c2d8-8011c2f0	81283fe54d793372481b46490b76f438c687dc07aa4f4172807706119941a098	Globals starting with '_' overlap smaller symbols at the same address
+8011c2f0	FUN_8011c2f0	code_8011c000.c	175	8011c2f0-8011c39c	e87b137074d26d9e9bae9e03fea593ab8f2673fc4a078a8659796126e7171076	Globals starting with '_' overlap smaller symbols at the same address
+8011c39c	FUN_8011c39c	code_8011c000.c	212	8011c39c-8011cb5c	6a76eb8e26b1250003ed0e20dbaddee5f38e84ef18fe816fc6759a08eef0b3cb	
+8011cb5c	FUN_8011cb5c	code_8011c000.c	403	8011cb5c-8011cb64	42a6a518d60ce9c639b762fd8ea47c09f7052dbd25b803c27eed90ab9224c418	Globals starting with '_' overlap smaller symbols at the same address
+8011cb64	FUN_8011cb64	code_8011c000.c	653	8011cb64-8011d474	5d5cfe5d44216818f8822d0bef9e989c0ddc3635daf1a88f93763ea7de0a4308	Globals starting with '_' overlap smaller symbols at the same address
+8011d474	FUN_8011d474	code_8011c000.c	926	8011d474-8011d59c	cce5f09190901f8701a06f6a6cd470a1e73472395b368d0f2efcd837a905106d	
+8011d59c	FUN_8011d59c	code_8011c000.c	968	8011d59c-8011d8f4	7a9564c7fce926775731c65637b49d822f0cd879f6f294c14efcd5eeed577119	
+8011d8f4	FUN_8011d8f4	code_8011c000.c	1132	8011d8f4-8011e474	d7ae11701b1dee5ea10a4ca63ade3993645ffcd72faa18cecfdb106f21c6a42d	
+8011e474	FUN_8011e474	code_8011c000.c	1410	8011e474-8011e744	2d0669b040c8eaf7f5a24cb371f714bb0b348cc824b6eb3aab3e15b713e97438	Removing unreachable block (ram,0x8011e4d0) | Removing unreachable block (ram,0x8011e4e0) | Removing unreachable block (ram,0x8011e4e8) | Globals starting with '_' overlap smaller symbols at the same address
+8011e744	FUN_8011e744	code_8011c000.c	1513	8011e744-8011e7fc	d7cd9ba9322f7f5175bd80cdab451c54e823af05a6a7b40c5d289aa8329b3716	Globals starting with '_' overlap smaller symbols at the same address
+8011e7fc	FUN_8011e7fc	code_8011c000.c	1545	8011e7fc-8011e854	f5267a0898f595159fe9785805f34ff641990bc2502032214312bb09de396f99	Globals starting with '_' overlap smaller symbols at the same address

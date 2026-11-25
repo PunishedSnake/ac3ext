@@ -1,4 +1,35 @@
-# Japanese Rev 1 startup
+# Ace Combat 3 Japanese Rev 1 decompilation
+
+The searchable C listings cover the retail boot loader, ACE3.BIN and the four profiled ACE.BPB overlays. The loaders on the two discs have different filenames and identical bytes. Code at an overlay address must be identified by both the module and the address.
+
+| Image | Indexed C entries | Bytes in indexed bodies (union) | Sites flagged by the independent indirect-flow scan |
+|---|---:|---:|---:|
+| [loader](source/loader/functions.tsv) | 637 | 77,752 | 104 |
+| [resident](source/resident/functions.tsv) | 2,239 | 566,896 | 137 |
+| [overlay_1](source/overlay_1/functions.tsv) | 300 | 66,856 | 13 |
+| [overlay_2](source/overlay_2/functions.tsv) | 731 | 245,736 | 58 |
+| [overlay_3](source/overlay_3/functions.tsv) | 22 | 13,612 | 3 |
+| [overlay_4](source/overlay_4/functions.tsv) | 20 | 5,036 | 3 |
+
+Each functions.tsv links a symbol to its listing filename and line, original address ranges (exclusive ends), SHA-256 of those ranges in order, and warnings. The entries include SDK sublabels and basic-block fragments. Overlapping ranges are counted once in the byte column. Names inferred by SDK pattern matching and inferred types need review. The C uses Ghidra types and intrinsics. Start at [the loader's search for ACE3.BIN and transfer via Exec](source/loader/code_80120000.c), [the resident startup and game initialization](source/resident/code_80024000.c), or the [hand-reviewed startup model](startup.c).
+
+## What coverage establishes
+
+* Every byte of the four code extents specified by the JP profile belongs to at least one indexed body. The profile describes code extents within larger pack entries; the surrounding overlay data is used during analysis.
+* In the observed loader code range 0x801233e8–0x80136618 and resident range 0x80025724–0x800b0130, the remaining gaps contain zero bytes or six short table/marker spans. Two spans are the startup RAM-size tables. Two resident spans and one loader span contain short records beginning with the bytes for “Ps” (one includes leading alignment). The last span is the three-target Ulz table and its alignment word. Each image's unassigned.tsv lists gaps in the scan envelope. The loader's large trailing region begins with a pBAV sound bank. Its leading region and the resident's leading region include initialized data; the resident's separately profiled data tail begins at 0x800b0130.
+* A function-body hash verifies which original bytes the listing describes. It cannot validate an inferred C type or control-flow edge. Return addresses, function pointers, and overlay swaps still require runtime evidence. The indirect.tsv files preserve the independent static scan's open sites. For example, the Ulz jump at 0x800afd28 selects 0x800afd40, 0x800afde4 or 0x800afe90 for version 0, 1 or 2. EnablePAD and DisablePAD at 0x800afbe8 and 0x800afbfc jump through RAM words at 0x800cbfd0 and 0x800cbfd4. Their live targets depend on prior initialization.
+
+## Source recovery and verification
+
+The high-level pass used Ghidra 11.0.3 with ghidra_psx_ldr 2025.06.28 and PSX:LE:32:default. Each program was imported at its guest base, in a separate address space from the other images. Seeds included EXE or overlay profile entry points, candidate stack prologues and address-taken entries. A second pass compared the coverage against psxrecomp's function analysis. Subsequent passes examined uncovered runs and retained additional code fragments. The four small manually translated fragments live in the loader and resident code_fragments.c files. Branch-delay effects are explicit there.
+
+The [recompiler directory](recompiler/) holds the complete C output of a separate psxrecomp pass, compressed losslessly. Extract either archive with `tar -xJf ARCHIVE -C DESTINATION` into its own existing directory. The loader archive contains 35 C shards, its dispatcher, declarations and code-range manifest. The resident/overlay archive contains seven C translation units and AOT_STATIC_AUDIT.json. The latter records 39,063 variants, all required profile entries, and byte guards matching the input images. A variant is a dispatchable translation and several variants can belong to one game function.
+
+The emitter revision is `mstan/psxrecomp@cea1b825e48480530a38815499b8112992a1b2ff`. For the loader, run `psxrecomp-game disc/SLPS_020.20 --strict --project-root . --out-dir loader-output` from the prepared recompiler project. For the resident and overlays, use the repository's [build instructions](../../docs/BUILDING.md) and add `--cps` to the static pipeline step. All 43 generated C translation units passed host GCC syntax checks with this emitter's headers and PSX_NO_DEBUG_TOOLS. This snapshot has not been linked and campaign-tested on hardware. The emitter explicitly leaves full static coverage unproven.
+
+From the repository root, run `python3 decomp/jp-rev1/verify_source.py disc1.bin` or pass the Disc 2 BIN. This checks the full raw-disc hash, every indexed body hash, and every listing location. Both original disc images passed.
+
+## Hand-reviewed startup
 
 Both raw MODE2/2352 images passed the checks in `aot/ac3_jp.json`. The catalogue records SHA-256 over each exact byte span and uses exclusive end addresses. Its overlay entries cover the profiled code extents inside ACE.BPB. Its resident and loader entries cover whole disc files including their headers. Both discs were read and compared for every entry.
 

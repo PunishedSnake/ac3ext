@@ -1,0 +1,4 @@
+site	enclosing_candidate	opcode	register
+8011b5fc	8011b39c	jr	2
+8011bdd0	8011bd94	jr	2
+8011c5b8	8011c39c	jr	2
