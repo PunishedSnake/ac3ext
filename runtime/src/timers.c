@@ -28,12 +28,43 @@ static uint32_t rate(int n)
     }
 }
 
+/* Counter value = (floor((now - base_us) * rate / 1e6) + base_val) mod limit,
+ * advanced incrementally from the previous call
+ * with 32-bit arithmetic (the EE has no 64-bit multiply/divide; timers_tick
+ * runs ~16k times a second). */
+static struct {
+    uint64_t base_us, now;
+    uint32_t base_val, mode, target, rate;
+    uint32_t q_rem;           /* (now - base_us) * rate mod 1000000 */
+    uint32_t val;             /* current value (mod limit) */
+    int valid;
+} s_vc[3];
+
 static uint32_t value_at(int n, uint64_t now)
 {
     Counter *c = &s_ctr[n];
-    uint64_t ticks = (now - c->base_us) * rate(n) / 1000000u + c->base_val;
-    uint32_t limit = (c->mode & 0x08) && c->target ? c->target + 1 : 0x10000u;   /* reset at target */
-    return (uint32_t)(ticks % limit);
+    uint32_t r = rate(n);
+    uint32_t limit = (c->mode & 0x08) && c->target ? c->target + 1 : 0x10000u;
+    typeof(&s_vc[0]) k = &s_vc[n];
+    if (!k->valid || k->base_us != c->base_us || k->base_val != c->base_val || k->mode != c->mode ||
+        k->target != c->target || k->rate != r || now < k->now || now - k->now > 100) {
+        uint64_t prod = (now - c->base_us) * r;
+        k->base_us = c->base_us; k->base_val = c->base_val; k->mode = c->mode; k->target = c->target; k->rate = r;
+        k->now = now;
+        k->q_rem = (uint32_t)(prod % 1000000u);
+        k->val = (uint32_t)((prod / 1000000u + c->base_val) % limit);
+        k->valid = 1;
+        return k->val;
+    }
+    uint32_t d = (uint32_t)(now - k->now);                   /* <= 100 us: d * rate < 2^32 */
+    uint32_t t = k->q_rem + d * r;
+    uint32_t dq = t / 1000000u;
+    k->q_rem = t % 1000000u;
+    k->now = now;
+    uint32_t v = k->val + dq;
+    if (v >= limit) v = v - limit < limit ? v - limit : v % limit;
+    k->val = v;
+    return v;
 }
 
 uint32_t timers_read(uint32_t off, int width)

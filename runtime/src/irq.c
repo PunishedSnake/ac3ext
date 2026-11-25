@@ -277,5 +277,5 @@ static void check_interrupts_impl(CPUState *cpu, uint32_t resume_pc)
     if (!(g_istat & g_imask)) return;
     uint32_t sr = cpu->cop0[12];
     if ((sr & 0x401u) != 0x401u) return;        /* IEc and IM2 (hardware interrupts) */
-    take_exception(cpu, resume_pc);
+    { PROF_IN(11); take_exception(cpu, resume_pc); PROF_OUT(); }
 }

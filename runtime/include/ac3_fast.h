@@ -175,4 +175,23 @@ AC3_FAST_ALWAYS_INLINE uint32_t ac3_gte_read_ctrl(CPUState *cpu, uint8_t reg)
 #define gte_read_ctrl(cpu, reg)     ac3_gte_read_ctrl(cpu, reg)
 #define gte_precision_store_word(addr, reg) ((void)0)
 
+/* Guest MULT / MULTU (the gensrc sed rewrites the generated expressions). */
+#ifdef _EE
+AC3_FAST_ALWAYS_INLINE int64_t AC3_MULT(uint32_t a, uint32_t b)
+{
+    uint32_t lo, hi;
+    __asm__("mult %0, %2, %3\n\tmfhi %1" : "=r"(lo), "=r"(hi) : "r"(a), "r"(b) : "lo", "hi");
+    return (int64_t)(((uint64_t)hi << 32) | lo);
+}
+AC3_FAST_ALWAYS_INLINE uint64_t AC3_MULTU(uint32_t a, uint32_t b)
+{
+    uint32_t lo, hi;
+    __asm__("multu %0, %2, %3\n\tmfhi %1" : "=r"(lo), "=r"(hi) : "r"(a), "r"(b) : "lo", "hi");
+    return ((uint64_t)hi << 32) | lo;
+}
+#else
+#define AC3_MULT(a, b)  ((int64_t)(int32_t)(a) * (int64_t)(int32_t)(b))
+#define AC3_MULTU(a, b) ((uint64_t)(a) * (uint64_t)(b))
+#endif
+
 #endif

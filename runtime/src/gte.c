@@ -95,6 +95,20 @@ GTE_INLINE void push_color(CPUState *cpu)
 
 GTE_INLINE int32_t IR(CPUState *cpu, int i) { return (int16_t)D(8 + i); }   /* IR0..IR3 */
 
+/* signed 32x32 -> 64 multiply. The EE has no 64-bit multiply; GCC widens
+ * int64 products of 32-bit values only when it can see both are 32-bit and
+ * otherwise calls __muldi3, so the widening is spelled out here. */
+GTE_INLINE int64_t mul32(int32_t a, int32_t b)
+{
+#ifdef _EE
+    uint32_t lo, hi;
+    __asm__("mult %0, %2, %3\n\tmfhi %1" : "=r"(lo), "=r"(hi) : "r"(a), "r"(b) : "lo", "hi");
+    return (int64_t)(((uint64_t)hi << 32) | lo);
+#else
+    return (int64_t)a * b;
+#endif
+}
+
 /* ---- UNR division (perspective) ---- */
 /* leading zeros of a 16-bit value v (1..FFFFh) */
 static inline int clz16(uint32_t v)
@@ -153,12 +167,12 @@ GTE_INLINE void rtp(CPUState *cpu, int v, int sf, int lm, int last)
     if (z12 < -0x8000 || z12 > 0x7FFF) s_flag |= 1u << 22;
     push_sz(cpu, z12);
     uint32_t q = divide((uint16_t)C(26), D(19));
-    int64_t sx = (int64_t)IR(cpu, 1) * (int32_t)q + (int32_t)C(24);      /* q <= 1FFFFh: 32x32 widening */
-    int64_t sy = (int64_t)IR(cpu, 2) * (int32_t)q + (int32_t)C(25);
+    int64_t sx = mul32(IR(cpu, 1), (int32_t)q) + (int32_t)C(24);      /* q <= 1FFFFh: 32x32 widening */
+    int64_t sy = mul32(IR(cpu, 2), (int32_t)q) + (int32_t)C(25);
     mac0_check(sx); mac0_check(sy);
     push_sxy(cpu, (int32_t)(sx >> 16), (int32_t)(sy >> 16));
     if (last) {
-        int64_t m0 = (int64_t)(int16_t)C(27) * (int32_t)q + (int32_t)C(28);
+        int64_t m0 = mul32((int16_t)C(27), (int32_t)q) + (int32_t)C(28);
         D(24) = (uint32_t)mac0_check(m0);
         int64_t ir0 = m0 >> 12;
         if (ir0 < 0) { s_flag |= 1u << 12; ir0 = 0; } else if (ir0 > 0x1000) { s_flag |= 1u << 12; ir0 = 0x1000; }
@@ -186,7 +200,7 @@ GTE_INLINE void interpolate(CPUState *cpu, int64_t m1, int64_t m2, int64_t m3, i
     for (int i = 0; i < 3; i++) {
         int64_t v = mac_check(i + 1, ((int64_t)vec_t(cpu, 2, i) << 12) - m[i]) >> sh;
         int32_t ir = ir_sat(i + 1, (int32_t)v, 0);
-        t[i] = (int64_t)ir * IR(cpu, 0) + m[i];
+        t[i] = mul32(ir, IR(cpu, 0)) + m[i];
     }
     set_mac_ir(cpu, t, sf, lm);
     push_color(cpu);
@@ -195,7 +209,7 @@ GTE_INLINE void interpolate(CPUState *cpu, int64_t m1, int64_t m2, int64_t m3, i
 GTE_INLINE void color_ir(CPUState *cpu, int64_t out[3])        /* [R*IR1, G*IR2, B*IR3] << 4 */
 {
     uint32_t rgb = D(6);
-    for (int i = 0; i < 3; i++) out[i] = ((int64_t)((rgb >> (8 * i)) & 0xFF) * IR(cpu, i + 1)) << 4;
+    for (int i = 0; i < 3; i++) out[i] = (int64_t)((int32_t)((rgb >> (8 * i)) & 0xFF) * IR(cpu, i + 1)) << 4;
 }
 
 static void nc(CPUState *cpu, int v, int sf, int lm, int mode)   /* mode 0 NCS, 1 NCCS, 2 NCDS */
@@ -210,7 +224,7 @@ static void nc(CPUState *cpu, int v, int sf, int lm, int mode)   /* mode 0 NCS, 
     interpolate(cpu, m[0], m[1], m[2], sf, lm);
 }
 
-uint32_t g_gte_ops;
+uint32_t g_gte_ops, g_gte_hist[64];
 
 static void gte_execute_impl(CPUState *cpu, uint32_t cmd);
 void gte_execute(CPUState *cpu, uint32_t cmd) { PROF_IN(1); gte_execute_impl(cpu, cmd); PROF_OUT(); }
@@ -221,18 +235,22 @@ static void gte_execute_impl(CPUState *cpu, uint32_t cmd)
     int sf = (cmd >> 19) & 1, lm = (cmd >> 10) & 1;
     s_flag = 0;
     g_gte_ops++;
+#if !defined(_EE)
+    g_gte_hist[cmd & 63]++;
+#endif
     switch (cmd & 0x3F) {
     case 0x01: rtp(cpu, 0, sf, lm, 1); break;                                     /* RTPS */
     case 0x30: rtp(cpu, 0, sf, lm, 0); rtp(cpu, 1, sf, lm, 0); rtp(cpu, 2, sf, lm, 1); break;   /* RTPT */
     case 0x06: {                                                                  /* NCLIP */
-        int64_t x0 = lo16(D(12)), y0 = hi16(D(12)), x1 = lo16(D(13)), y1 = hi16(D(13)), x2 = lo16(D(14)), y2 = hi16(D(14));
-        D(24) = (uint32_t)mac0_check(x0 * y1 + x1 * y2 + x2 * y0 - x0 * y2 - x1 * y0 - x2 * y1);
+        int32_t x0 = lo16(D(12)), y0 = hi16(D(12)), x1 = lo16(D(13)), y1 = hi16(D(13)), x2 = lo16(D(14)), y2 = hi16(D(14));
+        /* 16x16 products fit 32 bits (the EE has no 64x64 multiply: keep them 32-bit) */
+        D(24) = (uint32_t)mac0_check((int64_t)(x0 * y1) + (x1 * y2) + (x2 * y0) - (int64_t)(x0 * y2) - (x1 * y0) - (x2 * y1));
         break;
     }
     case 0x0C: {                                                                  /* OP */
-        int64_t d1 = mat(cpu, 0, 0, 0), d2 = mat(cpu, 0, 1, 1), d3 = mat(cpu, 0, 2, 2);
-        int64_t i1 = IR(cpu, 1), i2 = IR(cpu, 2), i3 = IR(cpu, 3);
-        int64_t m[3] = { i3 * d2 - i2 * d3, i1 * d3 - i3 * d1, i2 * d1 - i1 * d2 };
+        int32_t d1 = mat(cpu, 0, 0, 0), d2 = mat(cpu, 0, 1, 1), d3 = mat(cpu, 0, 2, 2);
+        int32_t i1 = IR(cpu, 1), i2 = IR(cpu, 2), i3 = IR(cpu, 3);
+        int64_t m[3] = { (int64_t)(i3 * d2) - (i2 * d3), (int64_t)(i1 * d3) - (i3 * d1), (int64_t)(i2 * d1) - (i1 * d2) };
         set_mac_ir(cpu, m, sf, lm);
         break;
     }
@@ -278,13 +296,13 @@ static void gte_execute_impl(CPUState *cpu, uint32_t cmd)
         break;
     }
     case 0x28: {                                                                  /* SQR */
-        int64_t m[3] = { (int64_t)IR(cpu, 1) * IR(cpu, 1), (int64_t)IR(cpu, 2) * IR(cpu, 2), (int64_t)IR(cpu, 3) * IR(cpu, 3) };
+        int64_t m[3] = { mul32(IR(cpu, 1), IR(cpu, 1)), mul32(IR(cpu, 2), IR(cpu, 2)), mul32(IR(cpu, 3), IR(cpu, 3)) };
         set_mac_ir(cpu, m, sf, lm);
         break;
     }
     case 0x2D: case 0x2E: {                                                       /* AVSZ3 / AVSZ4 */
-        int64_t sum = (cmd & 0x3F) == 0x2D ? (int64_t)(int16_t)C(29) * (int32_t)(D(17) + D(18) + D(19))
-                                           : (int64_t)(int16_t)C(30) * (int32_t)(D(16) + D(17) + D(18) + D(19));
+        int64_t sum = (cmd & 0x3F) == 0x2D ? mul32((int16_t)C(29), (int32_t)(D(17) + D(18) + D(19)))
+                                           : mul32((int16_t)C(30), (int32_t)(D(16) + D(17) + D(18) + D(19)));
         D(24) = (uint32_t)mac0_check(sum);
         int64_t otz = sum >> 12;
         if (otz < 0) { s_flag |= 1u << 18; otz = 0; } else if (otz > 0xFFFF) { s_flag |= 1u << 18; otz = 0xFFFF; }
@@ -292,14 +310,14 @@ static void gte_execute_impl(CPUState *cpu, uint32_t cmd)
         break;
     }
     case 0x3D: {                                                                  /* GPF */
-        int64_t m[3] = { (int64_t)IR(cpu, 0) * IR(cpu, 1), (int64_t)IR(cpu, 0) * IR(cpu, 2), (int64_t)IR(cpu, 0) * IR(cpu, 3) };
+        int64_t m[3] = { mul32(IR(cpu, 0), IR(cpu, 1)), mul32(IR(cpu, 0), IR(cpu, 2)), mul32(IR(cpu, 0), IR(cpu, 3)) };
         set_mac_ir(cpu, m, sf, lm); push_color(cpu);
         break;
     }
     case 0x3E: {                                                                  /* GPL */
         int sh = sf ? 12 : 0;
         int64_t m[3];
-        for (int i = 0; i < 3; i++) m[i] = ((int64_t)(int32_t)D(25 + i) << sh) + (int64_t)IR(cpu, 0) * IR(cpu, i + 1);
+        for (int i = 0; i < 3; i++) m[i] = ((int64_t)(int32_t)D(25 + i) << sh) + mul32(IR(cpu, 0), IR(cpu, i + 1));
         set_mac_ir(cpu, m, sf, lm); push_color(cpu);
         break;
     }

@@ -59,11 +59,14 @@ all: $(EE_BIN)
 # Generated code: no warnings (machine output), same optimisation level.
 # Generated functions take the guest CPU as `CPUState* cpu`; marking it __restrict
 # lets GCC keep guest registers in host registers across guest RAM stores. The
-# dispatcher reports each gate-validated function to main.c's front cache.
-$(BUILD)/gensrc/%.c: $(GEN_DIR)/%.c
+# dispatcher reports each gate-validated function to main.c's front cache. MULT/MULTU
+# go through ac3_fast.h (GCC otherwise calls __muldi3 for some of them on the EE).
+$(BUILD)/gensrc/%.c: $(GEN_DIR)/%.c Makefile
 	@mkdir -p $(dir $@)
 	sed -e 's/(CPUState\* cpu)/(CPUState* __restrict cpu)/' \
-	    -e 's/^    v->fn(cpu);$$/    ac3_dispatch_note(addr, v->fn); v->fn(cpu);/' $< > $@
+	    -e 's/^    v->fn(cpu);$$/    ac3_dispatch_note(addr, v->fn); v->fn(cpu);/' \
+	    -e 's/(int64_t)(int32_t)\(cpu->gpr\[[0-9]*\]\) \* (int64_t)(int32_t)\(cpu->gpr\[[0-9]*\]\)/AC3_MULT(\1, \2)/' \
+	    -e 's/(uint64_t)\(cpu->gpr\[[0-9]*\]\) \* (uint64_t)\(cpu->gpr\[[0-9]*\]\)/AC3_MULTU(\1, \2)/' $< > $@
 
 $(BUILD)/gen/%.o: $(BUILD)/gensrc/%.c runtime/include/ac3_fast.h
 	$(DIR_GUARD)

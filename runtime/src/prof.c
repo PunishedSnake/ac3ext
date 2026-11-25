@@ -40,6 +40,11 @@ void prof_frame(void)
               rt_log("touch: line %08X x%u\n", 0x80000000u + bi * 64, best); g_touch_hist[bi] = 0; }
           if (n % 50 == 0) for (uint32_t i = 0; i < 32768; i++) g_touch_hist[i] = 0; }
 #endif
+#if !defined(_EE)
+        { extern uint32_t g_gte_hist[64]; char b[200]; int o = 0;
+          for (int k = 0; k < 64; k++) if (g_gte_hist[k]) { o += snprintf(b + o, sizeof b - o, " %02X:%u", k, g_gte_hist[k] / 60); g_gte_hist[k] = 0; if (o > 180) break; }
+          rt_log("prof: gte per frame%s\n", b); }
+#endif
         rt_log("prof: detail mdec %llu upload %llu gs-build %llu spu %llu (ms)\n",
                (unsigned long long)(s_acc[PROF_MDEC] / TICKS_PER_MS), (unsigned long long)(s_acc[PROF_UPLOAD] / TICKS_PER_MS),
                (unsigned long long)(s_acc[PROF_GSB] / TICKS_PER_MS), (unsigned long long)(s_acc[PROF_SPU] / TICKS_PER_MS));
@@ -97,9 +102,9 @@ void prof_pc_init(void)
 void prof_pc_dump(void)
 {
     if (!s_hist || !s_samples) return;
-    rt_log("pcprof: %lu samples; where: guest %lu gte %lu spu %lu gsb %lu gp0 %lu irq %lu cd %lu audio-out %lu idct %lu mdec-color %lu mdec-other %lu\n", (unsigned long)s_samples,
+    rt_log("pcprof: %lu samples; where: guest %lu gte %lu spu %lu gsb %lu gp0 %lu irq %lu cd %lu audio-out %lu idct %lu mdec-color %lu mdec-other %lu isr %lu\n", (unsigned long)s_samples,
            (unsigned long)s_where[0], (unsigned long)s_where[1], (unsigned long)s_where[2], (unsigned long)s_where[3],
-           (unsigned long)s_where[4], (unsigned long)s_where[5], (unsigned long)s_where[6], (unsigned long)s_where[7], (unsigned long)s_where[8], (unsigned long)s_where[9], (unsigned long)s_where[10]);
+           (unsigned long)s_where[4], (unsigned long)s_where[5], (unsigned long)s_where[6], (unsigned long)s_where[7], (unsigned long)s_where[8], (unsigned long)s_where[9], (unsigned long)s_where[10], (unsigned long)s_where[11]);
     for (int k = 0; k < 40; k++) {
         uint32_t best = 0, bi = 0;
         for (uint32_t i = 0; i < PC_BUCKETS; i++) if (s_hist[i] > best) { best = s_hist[i]; bi = i; }
