@@ -20,7 +20,7 @@
 #define VRAM_W 1024
 #define VRAM_H 512
 
-uint16_t g_vram[VRAM_W * VRAM_H];
+uint16_t g_vram[VRAM_W * VRAM_H] __attribute__((aligned(64)));
 #define s_vram g_vram
 static RasterState s_rs = { .clip_x1 = 1023, .clip_y1 = 511 };
 static int s_pl_gouraud, s_pl_semi, s_pl_have_color;
@@ -128,7 +128,16 @@ static void gs_line(RasterState *rs, uint32_t c0, uint32_t xy0, uint32_t c1, uin
 #define LINE raster_line
 #endif
 
+uint32_t g_gp0_cyc[8], g_gp0_cnt[8], g_ll_cyc;
+static void exec_gp0_impl(void);
 static void exec_gp0(void)
+{
+    uint32_t t0 = prof_now(); uint32_t op = s_cmd[0] >> 24;
+    exec_gp0_impl();
+    int c = op < 0x20 ? 0 : op < 0x40 ? 1 : op < 0x60 ? 2 : op < 0x80 ? 3 : op < 0xE0 ? 4 : 5;
+    g_gp0_cyc[c] += prof_now() - t0; g_gp0_cnt[c]++;
+}
+static void exec_gp0_impl(void)
 {
     uint32_t op = s_cmd[0] >> 24;
     trace_cmd();
@@ -142,7 +151,12 @@ static void exec_gp0(void)
         uint16_t px = (uint16_t)(((c >> 3) & 0x1F) | (((c >> 11) & 0x1F) << 5) | (((c >> 19) & 0x1F) << 10));
         uint32_t x = s_cmd[1] & 0x3F0, y = (s_cmd[1] >> 16) & 0x1FF;
         uint32_t w = ((s_cmd[2] & 0x3FF) + 15) & ~15u, h = (s_cmd[2] >> 16) & 0x1FF;
-        for (uint32_t j = 0; j < h; j++) for (uint32_t i = 0; i < w; i++) vram_put(x + i, y + j, px);
+        /* x is 16-aligned and w a multiple of 16: rows of 64-bit stores, wrapping at 1024 / 512 */
+        uint64_t pat = px * 0x0001000100010001ull;
+        for (uint32_t j = 0; j < h; j++) {
+            uint64_t *row = (uint64_t *)&s_vram[((y + j) & 511) * VRAM_W];
+            for (uint32_t i = 0; i < w; i += 4) row[((x + i) & 1023) >> 2] = pat;
+        }
 #ifdef AC3_GS
         gsb_fill((int)x, (int)y, (int)w, (int)h, c & 0xFFFFFF);
 #endif
@@ -153,10 +167,10 @@ static void exec_gp0(void)
             RasterState keep = s_rs;
             int on = draws_on_display(&keep);
             gsb_set_mirrored(on);                           /* the EE copy gets the same pixels */
-            uint32_t tg = prof_now(); gsb_polygon(&s_rs, s_cmd); prof_add(PROF_GSB, tg);
+            uint32_t tg = prof_now(); PROF_IN(3); gsb_polygon(&s_rs, s_cmd); PROF_OUT(); prof_add(PROF_GSB, tg);
             gsb_set_mirrored(0);
             if (on) { uint32_t t0 = prof_now(); raster_polygon(&keep, s_cmd); prof_add(PROF_RASTER, t0); }
-        } else { uint32_t tg = prof_now(); gsb_polygon(&s_rs, s_cmd); prof_add(PROF_GSB, tg); }
+        } else { uint32_t tg = prof_now(); PROF_IN(3); gsb_polygon(&s_rs, s_cmd); PROF_OUT(); prof_add(PROF_GSB, tg); }
 #else
         { uint32_t t0 = prof_now(); raster_polygon(&s_rs, s_cmd); prof_add(PROF_RASTER, t0); }
 #endif
@@ -167,10 +181,10 @@ static void exec_gp0(void)
             RasterState keep = s_rs;
             int on = draws_on_display(&keep);
             gsb_set_mirrored(on);
-            uint32_t tg = prof_now(); gsb_rect(&s_rs, s_cmd); prof_add(PROF_GSB, tg);
+            uint32_t tg = prof_now(); PROF_IN(3); gsb_rect(&s_rs, s_cmd); PROF_OUT(); prof_add(PROF_GSB, tg);
             gsb_set_mirrored(0);
             if (on) { uint32_t t0 = prof_now(); raster_rect(&keep, s_cmd); prof_add(PROF_RASTER, t0); }
-        } else { uint32_t tg = prof_now(); gsb_rect(&s_rs, s_cmd); prof_add(PROF_GSB, tg); }
+        } else { uint32_t tg = prof_now(); PROF_IN(3); gsb_rect(&s_rs, s_cmd); PROF_OUT(); prof_add(PROF_GSB, tg); }
 #else
         { uint32_t t0 = prof_now(); raster_rect(&s_rs, s_cmd); prof_add(PROF_RASTER, t0); }
 #endif
@@ -189,10 +203,18 @@ static void exec_gp0(void)
         uint32_t sx = s_cmd[1] & 0x3FF, sy = (s_cmd[1] >> 16) & 0x1FF;
         uint32_t dx = s_cmd[2] & 0x3FF, dy = (s_cmd[2] >> 16) & 0x1FF;
         uint32_t w = ((s_cmd[3] - 1) & 0x3FF) + 1, h = (((s_cmd[3] >> 16) - 1) & 0x1FF) + 1;
-        for (uint32_t j = 0; j < h; j++) for (uint32_t i = 0; i < w; i++) vram_put(dx + i, dy + j, vram_get(sx + i, sy + j));
+        int ee = 1;
 #ifdef AC3_GS
-        gsb_copy((int)sx, (int)sy, (int)dx, (int)dy, (int)w, (int)h);
+        ee = !gsb_copy((int)sx, (int)sy, (int)dx, (int)dy, (int)w, (int)h);   /* GS-drawn source: EE copy stays stale */
 #endif
+        if (ee) {
+            int overlap = sx < dx + w && dx < sx + w && sy < dy + h && dy < sy + h;
+            if (!overlap && sx + w <= 1024 && dx + w <= 1024 && sy + h <= 512 && dy + h <= 512)
+                for (uint32_t j = 0; j < h; j++)
+                    memcpy(&s_vram[((dy + j) & 511) * VRAM_W + dx], &s_vram[((sy + j) & 511) * VRAM_W + sx], w * 2);
+            else
+                for (uint32_t j = 0; j < h; j++) for (uint32_t i = 0; i < w; i++) vram_put(dx + i, dy + j, vram_get(sx + i, sy + j));
+        }
     } else if (op >= 0xA0 && op < 0xE0) {
         s_x0 = s_cmd[1] & 0x3FF; s_y0 = (s_cmd[1] >> 16) & 0x1FF;
         s_w = ((s_cmd[2] - 1) & 0x3FF) + 1; s_h = (((s_cmd[2] >> 16) - 1) & 0x1FF) + 1;
@@ -374,13 +396,16 @@ void gpu_dma_block(uint32_t addr, uint32_t words, int to_gpu)
     prof_add(PROF_UPLOAD, t0);
 }
 
+uint32_t g_prof_links;
 static void gpu_dma_linked_list_impl(uint32_t addr);
-void gpu_dma_linked_list(uint32_t addr) { PROF_IN(4); gpu_dma_linked_list_impl(addr); PROF_OUT(); }
+void gpu_dma_linked_list(uint32_t addr) { uint32_t t0 = prof_now(); PROF_IN(4); gpu_dma_linked_list_impl(addr); PROF_OUT(); g_ll_cyc += prof_now() - t0; }
 static void gpu_dma_linked_list_impl(uint32_t addr)
 {
+    const uint32_t *ram = (const uint32_t *)g_ram;
     for (int guard = 0; guard < 0x40000; guard++) {
-        const uint32_t *ram = (const uint32_t *)g_ram;
         uint32_t hdr = ram[(addr & 0x1FFFFC) >> 2];
+        /* empty ordering-table entries: follow them in a tight loop */
+        while (!(hdr & 0xFF800000u) && ++guard < 0x40000) { addr = hdr; hdr = ram[(addr & 0x1FFFFC) >> 2]; }
         uint32_t n = hdr >> 24;
         for (uint32_t i = 1; i <= n; ) {
             uint32_t w = ram[((addr + 4 * i) & 0x1FFFFC) >> 2];

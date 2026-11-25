@@ -598,9 +598,9 @@ void gsb_fill(int x, int y, int w, int h, uint32_t rgb)
 
 /* GP0 80h: VRAM -> VRAM. Local-to-local transfer when the width allows it,
  * otherwise a 1:1 textured sprite from the mirror. */
-void gsb_copy(int sx, int sy, int dx, int dy, int w, int h)
+int gsb_copy(int sx, int sy, int dx, int dy, int w, int h)
 {
-    if (w <= 0 || h <= 0) return;
+    if (w <= 0 || h <= 0) return 0;
     s_any_gs = 0;                                           /* gpu.c copies the EE side too: exact unless the source was GS-drawn */
     tiles_rect(sx, sy, w, h, tile_probe_gs, NULL);
     tiles_rect(dx, dy, w, h, s_any_gs ? tile_gs_draw : tile_ee_write, NULL);
@@ -618,7 +618,7 @@ void gsb_copy(int sx, int sy, int dx, int dy, int w, int h)
         ad(GS_REG_TRXPOS, GS_SET_TRXPOS(sx, sy, dx, dy, dir));
         ad(GS_REG_TRXREG, GS_SET_TRXREG(w, h));
         ad(GS_REG_TRXDIR, 2);
-        return;
+        return s_any_gs;
     }
     need_texflush_for(sx, sy, w, h);
     set_reg(GS_REG_SCISSOR_1, GS_SET_SCISSOR(0, 1023, 0, 511), &s_scissor);
@@ -634,6 +634,7 @@ void gsb_copy(int sx, int sy, int dx, int dy, int w, int h)
     ad(GS_REG_XYZ2, GS_SET_XYZ((dx + 1024) << 4, (dy + 1024) << 4, 0));
     ad(GS_REG_UV, GS_SET_UV((sx + w) << 4, (sy + h) << 4));
     ad(GS_REG_XYZ2, GS_SET_XYZ((dx + w + 1024) << 4, (dy + h + 1024) << 4, 0));
+    return s_any_gs;
 }
 
 

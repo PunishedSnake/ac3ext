@@ -48,6 +48,16 @@ void prof_frame(void)
         { extern uint32_t g_gte_cyc[66], g_gte_cnt[66]; char b[400]; int o = 0;
           for (int k = 0; k < 66; k++) if (g_gte_cnt[k]) { o += snprintf(b + o, sizeof b - o, " %02X:%lux%lu", k, (unsigned long)(g_gte_cnt[k] / 60), (unsigned long)(g_gte_cyc[k] / (g_gte_cnt[k] ? g_gte_cnt[k] : 1))); g_gte_cnt[k] = g_gte_cyc[k] = 0; if (o > 360) break; }
           rt_log("prof: gte ops/frame x ticks/op%s\n", b); }
+        { extern uint32_t g_prof_links, g_gp0_cyc[8], g_gp0_cnt[8], g_ll_cyc;
+          rt_log("prof: gp0 links/frame %lu, list ms %lu | misc %lux%lu poly %lux%lu line %lux%lu rect %lux%lu copy %lux%lu env %lux%lu (n/frame x cyc)\n",
+                 (unsigned long)(g_prof_links / 60), (unsigned long)(g_ll_cyc / TICKS_PER_MS),
+                 (unsigned long)(g_gp0_cnt[0] / 60), (unsigned long)(g_gp0_cyc[0] / (g_gp0_cnt[0] ? g_gp0_cnt[0] : 1)),
+                 (unsigned long)(g_gp0_cnt[1] / 60), (unsigned long)(g_gp0_cyc[1] / (g_gp0_cnt[1] ? g_gp0_cnt[1] : 1)),
+                 (unsigned long)(g_gp0_cnt[2] / 60), (unsigned long)(g_gp0_cyc[2] / (g_gp0_cnt[2] ? g_gp0_cnt[2] : 1)),
+                 (unsigned long)(g_gp0_cnt[3] / 60), (unsigned long)(g_gp0_cyc[3] / (g_gp0_cnt[3] ? g_gp0_cnt[3] : 1)),
+                 (unsigned long)(g_gp0_cnt[4] / 60), (unsigned long)(g_gp0_cyc[4] / (g_gp0_cnt[4] ? g_gp0_cnt[4] : 1)),
+                 (unsigned long)(g_gp0_cnt[5] / 60), (unsigned long)(g_gp0_cyc[5] / (g_gp0_cnt[5] ? g_gp0_cnt[5] : 1)));
+          g_prof_links = g_ll_cyc = 0; for (int i = 0; i < 8; i++) g_gp0_cyc[i] = g_gp0_cnt[i] = 0; }
         rt_log("prof: detail mdec %llu upload %llu gs-build %llu spu %llu gte %llu (ms)\n",
                (unsigned long long)(s_acc[PROF_MDEC] / TICKS_PER_MS), (unsigned long long)(s_acc[PROF_UPLOAD] / TICKS_PER_MS),
                (unsigned long long)(s_acc[PROF_GSB] / TICKS_PER_MS), (unsigned long long)(s_acc[PROF_SPU] / TICKS_PER_MS),
