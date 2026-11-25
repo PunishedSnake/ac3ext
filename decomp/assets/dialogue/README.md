@@ -21,3 +21,5 @@ Here **resident** means ACE3.BIN, the main executable that remains in RAM when t
 **52X, Simon’s Message, is the final cutscene, an unsubtitled FMV** (scene identification supplied by Hifu). Track it through movie playback. The resident movie initializer at 0x80056B30 resets MDEC and installs the decode callback at 0x80057170. These are shared movie routines. A playback trace or matching decoded footage is needed to bind this ending to its exact stream, audio channel and subtitle timings.
 
 Regenerate with python tools/catalogue_dialogue.py OUTDIR DISC1 DISC2 and python tools/catalogue_radio_scripts.py DISC1 OUTDIR/scripts.tsv for each variant. Inputs are the original or patched raw BINs. The files contain indices and locations only.
+
+The three packed display IDs have independent evidence as face/portrait controls; 80041920 is the stronger subtitle-line selector. See the [cross-project comparison](../../analysis/sal063-comparison.md).
