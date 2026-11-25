@@ -137,10 +137,37 @@ Reached on the host harness: title → New Account → name entry ("Nemo") → s
 memory card check (none) → Data Swallow desktop → news and story conversations → first mission
 briefing.
 
+## 2026-11-25: playable in PCSX2
+
+End-to-end in PCSX2 2.8 (one merged disc image, scripted pad): title, account
+creation + memory card save, Electrosphere news screens (24-bit), FMV, briefing,
+sortie and mission 1 in flight with HUD, radar, missiles and audio (SPU voices,
+reverb, XA music).
+
+- Renderer: GS-native (PS1 VRAM mirrored in GS memory). The EE copy is brought up
+  to date from the GS (tile readback) only where something reads it: 24-bit
+  display, GS-rendered CLUT texture pages, VRAM->CPU transfers.
+- Audio: software SPU (ADPCM with a decoded-block cache, ADSR, pitch modulation,
+  noise, reverb) + XA through audsrv at 44.1 kHz; chunks stretch slightly when the
+  game falls behind real time instead of clicking.
+- Memory card: a raw 128 KB `MEMCARD1.MCR` in the game folder.
+- Disc 2: `ac3tool.py merge-discs` folds its streams into one image.
+
+PCSX2 timing (EE profile counters, 60 vblanks; full speed = 1001 ms):
+
+| scene                          | ms / 60 vblanks |
+|--------------------------------|-----------------|
+| title, menus, story screens    | ~1000 (paced)   |
+| FMV                            | ~1000-1190      |
+| mission 1 flight (heavy views) | 1000-1070       |
+| news grid (24 MDEC thumbnails) | ~1470           |
+
+Flight profile (guest-PC sampler): game code ~39 %, GTE ~16 %, GPU list + GS
+packets ~14 %, SPU ~10 %, interrupt handlers ~11 %, CD/XA ~4 %.
+
 ## Next
 
-0. USB IOP module loading for hardware boots.
-1. Briefing → sortie → first mission in flight on the harness.
-2. Performance pass: batched block edges, inline RAM fast path, GS-native rendering.
-3. USB IOP modules for real-hardware boots.
-4. SPU and XA audio; memory card.
+1. Real-hardware run from USB (`mass:/AC3EXT/`): boot, audio, saves, timing.
+2. Remaining speed: GTE fast paths, MDEC on the news grid, VU0 options.
+3. SPU Gaussian interpolation (needs the hardware table; linear for now).
+4. Enhancements: language select, widescreen, ...
