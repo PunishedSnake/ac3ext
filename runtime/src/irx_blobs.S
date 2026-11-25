@@ -1,16 +1,17 @@
 /* IOP modules embedded in the ELF (from the ps2sdk this is built with). */
 #define STR(x) #x
 #define XSTR(x) STR(x)
-    .section .rodata
-    .align 4
-    .globl irx_libsd, irx_libsd_size, irx_audsrv, irx_audsrv_size
-irx_libsd:
-    .incbin XSTR(PS2SDK_IRX/libsd.irx)
-irx_libsd_end:
-    .align 4
-irx_audsrv:
-    .incbin XSTR(PS2SDK_IRX/audsrv.irx)
-irx_audsrv_end:
-    .align 4
-irx_libsd_size:  .word irx_libsd_end - irx_libsd
-irx_audsrv_size: .word irx_audsrv_end - irx_audsrv
+#define IRX(name) \
+    .section .rodata; .align 4; .globl irx_##name, irx_##name##_size; \
+irx_##name: .incbin XSTR(PS2SDK_IRX/name.irx); \
+irx_##name##_end: .align 4; \
+irx_##name##_size: .word irx_##name##_end - irx_##name
+
+IRX(libsd)
+IRX(audsrv)
+IRX(iomanX)
+IRX(fileXio)
+IRX(bdm)
+IRX(bdmfs_fatfs)
+IRX(usbd)
+IRX(usbmass_bd)

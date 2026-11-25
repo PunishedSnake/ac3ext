@@ -24,9 +24,6 @@ static int s_ok;
 int audio_out_init(void)
 {
     int ret;
-    SifInitIopHeap();
-    sbv_patch_enable_lmb();                   /* the ROM's MODLOAD can't load modules from EE memory otherwise */
-    sbv_patch_disable_prefix_check();
     if (SifExecModuleBuffer(irx_libsd, irx_libsd_size, 0, NULL, &ret) < 0 ||
         SifExecModuleBuffer(irx_audsrv, irx_audsrv_size, 0, NULL, &ret) < 0) {
         rt_log("audio: could not load libsd/audsrv\n");

@@ -121,7 +121,8 @@ uint32_t rt_call_guest(CPUState *cpu, uint32_t addr, uint32_t a0, uint32_t a1)
 
 int main(int argc, char **argv)
 {
-    rt_log("AC3ext runtime (M1 bring-up)\n");
+    rt_log("AC3ext runtime\n");
+    { extern void iop_init(void); iop_init(); }
     const char *base = storage_init(argc > 1 ? argv[1] : NULL);
     if (!base)
         rt_fatal("game files not found (need ACE3.BIN, ACE.BPB, ... in host: or mass:/AC3EXT/)\n");

@@ -96,9 +96,13 @@ The script writes a portable PCSX2 config with `[EmuCore] HostFs = true` (game f
 
 ### Real hardware
 
-Copy `ac3ext.elf` and the game files to `mass:/AC3EXT/` on a USB stick and launch the ELF from your
-loader. **Pending (M1):** loading the USB IOP modules (`usbd`, `bdm`, `usbmass_bd`, `bdmfs_fatfs`)
-so `mass:` is available; until then hardware boots stop at "game files not found".
+Put the game folder on a FAT32 (or exFAT) USB drive as `mass:/AC3EXT/` — `ACE3.BIN`, `ACE.BPB`,
+`ACE.BPH` and the merged `DISC1.BIN` (step 5) — and launch `ac3ext.elf` from your loader (wLaunchELF,
+OPL's ELF launcher, FMCB, ...). At start AC3ext resets the IOP, and when `host:` has no game files
+it loads the USB stack embedded in the ELF (`iomanX`, `fileXio`, `bdm`, `bdmfs_fatfs`, `usbd`,
+`usbmass_bd`) and waits up to 5 s for the drive. The memory card image (`MEMCARD1.MCR`) is created
+in the same folder. The console's USB is 1.1 (about 1 MB/s), which is enough for the game's 2x
+CD streaming.
 
 Build switches: `make HOST_BOOT=0` for a hardware-only build (no `host:` probe), `SIO_LOG=1` (default)
 mirrors logs to the EE serial port, `TRACE=1` adds dispatch-loop PC samples.

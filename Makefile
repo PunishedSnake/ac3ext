@@ -29,7 +29,7 @@ EE_OBJS  = $(RT_OBJS) $(GEN_OBJS)
 EE_INCS   = -Iruntime/include -I$(PSXRECOMP)/runtime/include -I$(PSXRECOMP)/recompiler/build -I$(GSKIT)/include
 GSKIT    ?= $(PS2DEV)/gsKit
 EE_LDFLAGS = -L$(GSKIT)/lib
-EE_LIBS   = -lgskit -ldmakit -ldma -laudsrv -lpad -lpatches
+EE_LIBS   = -lgskit -ldmakit -ldma -laudsrv -lpad -lpatches -lfileXio
 EE_CFLAGS = -DPSX_NO_DEBUG_TOOLS -ffixed-s7   # s7 = g_edge_budget (ac3_fast.h)
 
 # Build switches (0/1): HOST_BOOT = also look for game files on PCSX2 host:,
