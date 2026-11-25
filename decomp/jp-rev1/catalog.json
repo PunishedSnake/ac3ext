@@ -1,0 +1,104 @@
+{
+  "discs": [
+    {
+      "name": "Disc 1 (SLPS-02020, Rev 1)",
+      "disc_hashes": {
+        "sha256": "cfdec8640cfb0fe5c1ad1ad8c76c958d756fbe75d73e1f449d468ebbafb8d60f"
+      }
+    },
+    {
+      "name": "Disc 2 (SLPS-02021, Rev 1)",
+      "disc_hashes": {
+        "sha256": "cfd9cd36ba858aa81927306ec761a228c8e88be48f1b1db9ac9d7f2bdbe8c854"
+      }
+    }
+  ],
+  "images": [
+    {
+      "image": "BOOT_LOADER",
+      "disc_paths": [
+        "SLPS_020.20",
+        "SLPS_020.21"
+      ],
+      "bytes": 481280,
+      "sha256": "daddca3ac3299372370a8cf7a046eb066537a39cf53216904009c46f2924b0e5"
+    },
+    {
+      "image": "RESIDENT",
+      "disc_path": "ACE3.BIN",
+      "entry": "0x8002572c",
+      "bytes": 710656,
+      "sha256": "2c3f2ce41268176128973ea0cd9b28784a26c0061bff5550c99599388f13ebe9"
+    },
+    {
+      "image": "OVERLAY_1",
+      "disc_path": "ACE.BPB",
+      "file_offset": "0x665f0",
+      "guest_address": "0x800cc5d8",
+      "bytes": 66856,
+      "sha256": "a578d1ffd8e7e80da639ce570b42abb142c3fe72eebbf507b138a1c5bdfb9c44"
+    },
+    {
+      "image": "OVERLAY_2",
+      "disc_path": "ACE.BPB",
+      "file_offset": "0x797d8",
+      "guest_address": "0x800cd7c0",
+      "bytes": 245736,
+      "sha256": "0206a56d8cd39a9f69515532557419300de9e8d025365f8b2b0e8b9316a02996"
+    },
+    {
+      "image": "OVERLAY_3",
+      "disc_path": "ACE.BPB",
+      "file_offset": "0x10e340",
+      "guest_address": "0x8011b328",
+      "bytes": 13612,
+      "sha256": "f5d357995364505d5a11314ca404dbc3c961811e4a3ed9626259b899938e9427"
+    },
+    {
+      "image": "OVERLAY_4",
+      "disc_path": "ACE.BPB",
+      "file_offset": "0x113f14",
+      "guest_address": "0x800cdefc",
+      "bytes": 5036,
+      "sha256": "eaf7ffe19246cb3830f2b72b55ca46277da661883ecda654626ede806de57b66"
+    }
+  ],
+  "functions": [
+    {
+      "image": "RESIDENT",
+      "name": "ac3_startup_noop",
+      "start": "0x80025724",
+      "end_exclusive": "0x8002572c",
+      "file_offset": "0x15f24",
+      "bytes": 8,
+      "sha256": "6d64edf91449c1b17746c1ef18afa2eb25c70bdf1322ab3df5a2630993b7e2f1"
+    },
+    {
+      "image": "RESIDENT",
+      "name": "ac3_resident_start",
+      "start": "0x8002572c",
+      "end_exclusive": "0x800257d8",
+      "file_offset": "0x15f2c",
+      "bytes": 172,
+      "sha256": "018b36592ec50ff59aae8ffa96e0b3d911847976bc5c97e7d19abc159678e030"
+    },
+    {
+      "image": "RESIDENT",
+      "name": "ac3_initialize_subsystems",
+      "start": "0x80025f68",
+      "end_exclusive": "0x80025fe8",
+      "file_offset": "0x16768",
+      "bytes": 128,
+      "sha256": "37a326f69ced2889198113fc65ac9d9c0598171e10708632581b614e573c9c00"
+    },
+    {
+      "image": "RESIDENT",
+      "name": "ac3_init_heap",
+      "start": "0x800af2c8",
+      "end_exclusive": "0x800af2d4",
+      "file_offset": "0x9fac8",
+      "bytes": 12,
+      "sha256": "4487ee3019aae533a71d191483e6876aa40c2530923670ec0e012a78204fb863"
+    }
+  ]
+}
