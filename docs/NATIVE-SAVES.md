@@ -1,8 +1,10 @@
 # Native memory card save bring-up
 
-The native game writes one Browser directory per physical port, `mc0:/BISLPS-02020AC3X/` or `mc1:/BISLPS-02020AC3X/`. Each holds the AC3 guest card as a 128 KiB payload. This preserves the game's account layout. Two alternating banks retain the previous verified generation. Each bank starts with three little-endian words: magic 0x31583341, generation and FNV-1a over the little-endian generation and the payload. Peak file data is 304,308 bytes including Browser assets; allow additional card directory and allocation overhead.
+The native game writes one Browser directory per physical port, `mc0:/BISLPS-02020AC3X/` or `mc1:/BISLPS-02020AC3X/`. Each holds the AC3 guest card as a 128 KiB payload. This preserves the game's account layout. Two alternating banks retain the previous verified generation. Each bank starts with three little-endian words: magic 0x31583341, generation and FNV-1a over the little-endian generation and the payload. Peak file data is 329,724 bytes including Browser assets; allow additional card directory and allocation overhead.
 
-The Browser title is ACE COMBAT 3 / ELECTROSPHERE. View, copy and delete all select the same original low-poly UPEO MiG-33 Fulcrum SS. Its paired engines, swept wings, raised canopy and twin tails are modeled as geometry; the pose puts the nose above and to the side of the wing roots. Run `node tools/make_card_icon.mjs` from the root to regenerate the two shipped files.
+The Browser title is ACE COMBAT 3 / ELECTROSPHERE. View, copy and delete use the same 469-triangle MiG-33 Fulcrum SS in a climbing pose. The mesh and atlas come from the supplied AC3 model export credited to Krishty (2017). Run `python tools/import_card_icon.py MiG-33.wrl MiG-33.bmp candidate.icn` with Pillow installed and copy the result to `game/assets/card/upeo.icn`. The older `tools/make_card_icon.mjs` generates the placeholder and will overwrite the imported model if run.
+
+![Decoded Browser model](mig33-preview.png)
 
 ## Integration and acceptance
 

@@ -59,13 +59,25 @@ def build(args):
     scene = re.sub(r'#[^\n]*', '', args.mesh.read_text(encoding='utf-8-sig'))
     if re.search(r'\b(?:translation|rotation|scaleFactor|scaleOrientation|scale|matrix|center)\s+[-+.\d]', scene):
         raise ValueError('Bake scene transforms before conversion')
-    xyz = points(scene, 'Coordinate3|Coordinate', 3)
-    uv = points(scene, 'TextureCoordinate2|TextureCoordinate', 2)
-    polygons = faces(field(scene, 'coordIndex'))
-    indices = field(scene, 'texCoordIndex|\\btextureCoordIndex', False)
-    texfaces = polygons if indices is None or indices == ['-1'] else faces(indices)
-    if [len(f) for f in polygons] != [len(f) for f in texfaces]:
-        raise ValueError('Geometry and UV face boundaries differ')
+    # VRML lists LOD children nearest first. Their shapes share one atlas.
+    levels = re.split(r'\bDEF\s+LOD\d+\s+Group\s*\{', scene)
+    level = levels[1] if len(levels) > 1 else scene
+    shapes = re.split(r'\bIndexedFaceSet\s*\{', level)[1:]
+    xyz, uv, polygons, texfaces = [], [], [], []
+    for shape in shapes:
+        vertices = points(shape, 'Coordinate3|Coordinate', 3)
+        coords = points(shape, 'TextureCoordinate2|TextureCoordinate', 2)
+        mesh_faces = faces(field(shape, 'coordIndex'))
+        indices = field(shape, 'texCoordIndex|textureCoordIndex', False)
+        uv_faces = faces(indices) if indices and indices != ['-1'] else mesh_faces
+        if [len(f) for f in mesh_faces] != [len(f) for f in uv_faces]:
+            raise ValueError('Geometry and UV face boundaries differ')
+        if any(max(f) >= len(vertices) for f in mesh_faces) or any(max(f) >= len(coords) for f in uv_faces):
+            raise ValueError('Shape index outside source array')
+        polygons.extend([[i + len(xyz) for i in f] for f in mesh_faces])
+        texfaces.extend([[i + len(uv) for i in f] for f in uv_faces])
+        xyz.extend(vertices)
+        uv.extend(coords)
     up, us = axis(args.up)
     nose, ns = axis(args.nose)
     if up == nose:
@@ -75,7 +87,8 @@ def build(args):
     posed = []
     for p in xyz:
         x, y, z = sign*p[right], ns*p[nose], us*p[up]
-        posed.append((x, -.97*y-.243*z, .243*y-.97*z))
+        screen_y = -.97*y-.243*z
+        posed.append((.94*x-.342*screen_y, .342*x+.94*screen_y, .243*y-.97*z))
     bounds = [(min(v), max(v)) for v in zip(*posed)]
     span = max(b-a for a,b in bounds)
     if not span:
@@ -120,3 +133,4 @@ if __name__ == '__main__':
     for flag,default in [('--up','y'),('--nose','-z')]:
         parser.add_argument(flag,choices=['x','y','z','-x','-y','-z'],default=default)
     build(parser.parse_args())
+
