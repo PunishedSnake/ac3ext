@@ -759,8 +759,22 @@ void gsb_polygon(RasterState *rs, const uint32_t *cmd)
         }
     }
     found = gte_poly_notes(g_gpu_cmd_addr, xys, n, fx, fy, &tz);
+    if (n == 4 && (found & 0xF) == 3) {
+        /* a quad whose fourth corner the game completed as a parallelogram
+         * (corner = a + b - c of the three projected ones): its exact position
+         * is the same sum of exact ones, so its offset from the integer
+         * corner is fa + fb - fc (may leave 0..15: GS coordinates take it) */
+        static const int other[4][3] = { { 1, 2, 3 }, { 0, 3, 2 }, { 0, 3, 1 }, { 1, 2, 0 } };   /* m = a + b - c */
+        const int m = (found & 0x10) == 0 ? 0 : (found & 0x20) == 0 ? 1 : (found & 0x40) == 0 ? 2 : 3;
+        const int a = other[m][0], b = other[m][1], c = other[m][2];
+        if (vx[m] == vx[a] + vx[b] - vx[c] && vy[m] == vy[a] + vy[b] - vy[c]) {
+            fx[m] = fx[a] + fx[b] - fx[c];
+            fy[m] = fy[a] + fy[b] - fy[c];
+            found = (found & ~0xFF) | 4 | 0xF0;
+        }
+    }
 #ifdef AC3_TEST_SCRIPT
-    sp_hits = found & 0xFF;
+    sp_hits = found & 0xF;
     sp_exact = found & 0x100 ? n : 0;
 #endif
     }
@@ -768,6 +782,23 @@ void gsb_polygon(RasterState *rs, const uint32_t *cmd)
     {   /* sub-pixel coverage: polygons with all, some or none of their vertices found */
         static unsigned all, some, none, exact, polys;
         if (sp_hits == n) all++; else if (sp_hits) some++; else none++;
+#ifdef AC3_PROF_NATIVE
+        {   /* by the pass whose packets this command is in */
+            extern u32 g_zone_packet_range[][2], g_zone_subpx[][3];
+            for (int z = 0; z < Z_COUNT; z++)
+                if (g_gpu_cmd_addr >= g_zone_packet_range[z][0] && g_gpu_cmd_addr < g_zone_packet_range[z][1]) {
+                    g_zone_subpx[z][sp_hits == n ? 0 : sp_hits ? 1 : 2]++;
+                    {   static unsigned logged;
+                        if (sp_hits && sp_hits < n && logged < 40 && g_zone_packet_range[z][1] - g_zone_packet_range[z][0] > 0) {
+                            logged++;
+                            rt_log("subpx partial: zone %d op %02X hits %d/%d xy %08X %08X %08X\n", z, (unsigned)op, sp_hits, n,
+                                   (unsigned)xys[0], (unsigned)xys[1], (unsigned)xys[2]);
+                        }
+                    }
+                    break;
+                }
+        }
+#endif
         if (sp_exact == n) exact++;
         if (++polys % 200000 == 0) rt_log("subpx: polygons all %u (by packet %u), some %u, none %u\n", all, exact, some, none);
     }
@@ -820,6 +851,40 @@ void gsb_polygon(RasterState *rs, const uint32_t *cmd)
     }
 }
 
+/* Palette switch for a 4/8-bit textured polygon whose state differs from
+ * the one just set only in its CLUT: the CLUT's mirror area brought up to
+ * date, flushed if drawn, TEXCLUT moved and TEX0 written again (CLD=1 loads
+ * the palette on every TEX0 write). Everything else stays. */
+static void clut_switch(RasterState *rs, PrimState *p, uint32_t uv0)
+{
+    ZONE(Z_G_CLUT);
+    rs->clut_x = (int)((uv0 >> 16) & 0x3F) * 16; rs->clut_y = (int)((uv0 >> 22) & 0x1FF);
+    p->clutx = rs->clut_x; p->cluty = rs->clut_y;
+#ifdef AC3_GS_HIRES
+    hires_sync_mirror(p->clutx, p->cluty, p->depth == 1 ? 256 : 16, 1);
+#endif
+    need_texflush_for(p->clutx, p->cluty, p->depth == 0 ? 16 : 256, 1);
+    set_reg(GS_REG_TEXCLUT, GS_SET_TEXCLUT(16, p->clutx >> 4, p->cluty), &s_texclut);
+    s_cmemo.x = p->clutx; s_cmemo.y = p->cluty; s_cmemo.depth = p->depth;
+    s_cmemo.lo = s_cmemo.hi = 0;
+    const int w = p->depth == 0 ? 16 : 256;
+    for (int tx = p->clutx >> 6; tx <= ((p->clutx + w - 1) >> 6) && tx < 16; tx++) {
+        const int t = ((p->cluty >> 6) & 7) * 16 + tx;
+        if (t < 64) s_cmemo.lo |= 1u << t; else s_cmemo.hi |= 1u << (t - 64);
+    }
+    s_cmemo.valid = 1;
+    const uint64_t tex0 = s_tex0;
+    s_tex0 = ~0ull;
+    set_reg(GS_REG_TEX0_1, tex0, &s_tex0);
+}
+
+static inline uint32_t native_key(const NativePoly *np)
+{
+    const uint32_t op = np->w[0] >> 24;
+    const int g = (op & 0x10) != 0;
+    return ((op & 0x07) << 16) | ((op & 0x04) ? ((g ? np->w[5] : np->w[4]) >> 16) & 0xFFFF : 0);
+}
+
 /* A list of native polygons for one ordering-table entry (textured quads of
  * the world: never in the HUD, never 24-bit). Same results as gsb_polygon
  * per polygon, but the draw state is only set again when a polygon's texture
@@ -832,9 +897,29 @@ void gsb_native_polys(RasterState *rs, const NativePoly *pool, uint16_t head)
     int have_state = 0, fade_prev = -2;
     PrimState p;
     s_sq = 0;
-    for (uint16_t i = head; i; ) {
-        const NativePoly *np = &pool[i - 1];
-        i = np->next;
+    /* grouped by texture page and kind (order inside one ordering-table entry
+     * is free): fewer full state changes */
+    static const NativePoly *list[512];
+    int count = 0;
+    for (uint16_t i = head; i && count < 512; i = pool[i - 1].next) list[count++] = &pool[i - 1];
+    if (count > 2 && count <= 48) {      /* (the far list arrives grouped already) */
+        uint32_t key[48];
+        for (int k = 0; k < count; k++) key[k] = native_key(list[k]);
+        for (int a = 0; a < count; ) {
+            const uint32_t ka = key[a];
+            int end = a + 1;
+            for (int b = a + 1; b < count; b++)
+                if (key[b] == ka) {
+                    const NativePoly *t = list[b];
+                    for (int c = b; c > end; c--) { list[c] = list[c - 1]; key[c] = key[c - 1]; }
+                    list[end] = t; key[end] = ka;
+                    end++;
+                }
+            a = end;
+        }
+    }
+    for (int li = 0; li < count; li++) {
+        const NativePoly *np = list[li];
         const uint32_t *cmd = np->w;
         const uint32_t op = cmd[0] >> 24;
         const int g = (op & 0x10) != 0, tex = (op & 0x04) != 0, quad = (op & 0x08) != 0;
@@ -858,7 +943,11 @@ void gsb_native_polys(RasterState *rs, const NativePoly *pool, uint16_t head)
             if (fade < 0) continue;
         }
         const uint32_t uv0 = tex ? cmd[2] : 0, uv1 = tex ? (g ? cmd[5] : cmd[4]) : 0;
-        if (!have_state || op != key0 || (uv0 >> 16) != key1 || (uv1 >> 16) != key2 || fade != fade_prev) {
+        /* only what changed: a texture page or blending kind needs the full
+         * state; palette, shading and fade have their own cheap switches */
+        const int page_change = !have_state || tex != (int)p.textured || (op & 0x03) != (key0 & 0x03) ||
+                                (uv1 >> 16) != key2 || (!tex && op != key0);
+        if (page_change) {
             key0 = op; key1 = uv0 >> 16; key2 = uv1 >> 16; fade_prev = fade;
             if (tex) {
                 rs->clut_x = (int)((uv0 >> 16) & 0x3F) * 16; rs->clut_y = (int)((uv0 >> 22) & 0x1FF);
@@ -872,6 +961,27 @@ void gsb_native_polys(RasterState *rs, const NativePoly *pool, uint16_t head)
             if (!have_state) mark_drawn(rs);
             p = q;
             have_state = 1;
+        } else {
+            if (g != p.gouraud) {                   /* Gouraud or flat: dithering only */
+                p.gouraud = g;
+                p.dither_ok = s_dither && (g || (tex && !p.raw));
+                set_flag(GS_REG_DTHE, p.dither_ok ? 1 : 0, &s_dthe);
+            }
+            key0 = op;
+            if ((uv0 >> 16) != key1) {
+                key1 = uv0 >> 16;
+                if (p.depth < 2) clut_switch(rs, &p, uv0);
+            }
+            if (fade != fade_prev && !p.semi) {     /* fade: the blend factor only */
+                fade_prev = fade;
+                p.fade = fade;
+                if (fade) {
+                    set_reg(GS_REG_ALPHA_1, GS_SET_ALPHA(0, 1, 2, 1, fade), &s_alpha);
+                    set_flag(GS_REG_PABE, 0, &s_pabe);
+                } else {
+                    set_flag(GS_REG_PABE, tex ? 1 : 0, &s_pabe);
+                }
+            }
         }
 #ifdef AC3_TEST_SCRIPT
         {

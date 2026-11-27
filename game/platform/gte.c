@@ -180,6 +180,21 @@ static inline void subpx_note(uint32_t key, int64_t sx, int64_t sy, uint32_t z)
     subpx[h].terrain = (uint8_t)gte_terrain_tag;
 }
 
+/* Exact projections of the last three vertices (the game's Exact FIFO, which
+ * its effects code hands to fx_begin): kept while notes are on. */
+struct gte_exact { float sx, sy, vz, vx, vy; _Bool ok; };
+__attribute__((weak)) struct gte_exact g_gte_exact_fifo[3];
+static inline void exact_push(int64_t sx, int64_t sy, int32_t z)
+{
+    g_gte_exact_fifo[0] = g_gte_exact_fifo[1];
+    g_gte_exact_fifo[1] = g_gte_exact_fifo[2];
+    struct gte_exact *e = &g_gte_exact_fifo[2];
+    e->sx = (float)(int32_t)(sx >> 4) * (1.0f / 4096.0f);   /* 16.16 -> float (|sx| < 2^31 after >> 4) */
+    e->sy = (float)(int32_t)(sy >> 4) * (1.0f / 4096.0f);
+    e->vz = (float)z;
+    e->ok = z > 0;
+}
+
 /* Notes a vertex projected outside the GTE (far terrain, game/logic):
  * fractions in 1/16 pixel. */
 void gte_note_vertex(uint32_t key, int fx, int fy)
@@ -274,7 +289,7 @@ GTE_INLINE void rtp(uint32_t *fl, CPUState *cpu, int v, int sf, int lm, int last
     sx = widescreen_x(sx, (int32_t)C(24));
     mac0_check(fl, sx); mac0_check(fl, sy);
     push_sxy(fl, cpu, (int32_t)(sx >> 16), (int32_t)(sy >> 16));
-    if (gte_note_on) subpx_note(D(14), sx, sy, D(19));
+    if (gte_note_on) { subpx_note(D(14), sx, sy, D(19)); exact_push(sx, sy, (int32_t)D(19)); }
     if (last) {
         int64_t m0 = mul32((int16_t)C(27), fog_q(q)) + (int32_t)C(28);
         D(24) = (uint32_t)mac0_check(fl, m0);
@@ -507,7 +522,7 @@ GTE_INLINE void rtp_s1(CPUState *cpu, const RtpCtx *k, int v, int last, uint32_t
     if (y < -0x400) { *f |= 1u << 13; y = -0x400; } else if (y > 0x3FF) { *f |= 1u << 13; y = 0x3FF; }
     D(12) = D(13); D(13) = D(14);
     D(14) = ((uint32_t)y & 0xFFFF) << 16 | ((uint32_t)x & 0xFFFF);
-    if (gte_note_on) subpx_note(D(14), sx, sy, D(19));
+    if (gte_note_on) { subpx_note(D(14), sx, sy, D(19)); exact_push(sx, sy, (int32_t)D(19)); }
     if (last) {
         int64_t m0 = mul32(k->dqa, fog_q(q)) + k->dqb;
         mac0f(m0, f);
@@ -794,13 +809,24 @@ void gte_project_stream_fast(const uint32_t *src, int32_t count, uint32_t *dst, 
 }
 #endif
 
+/* The sub-pixel fraction of a value projected for the list being built:
+ * 0x100 | fx | fy << 4, or 0 if unknown. For game code that places corners
+ * at whole-pixel offsets from a projected point. */
+uint32_t gte_value_frac(uint32_t xy)
+{
+    const uint32_t h = (xy * 2654435761u) >> (32 - SUBPX_BITS);
+    if (!gte_note_on || subpx[h].key != xy || (uint8_t)(subpx_gen - subpx[h].gen) > 2) return 0;
+    return 0x100u | subpx[h].fx | (uint32_t)subpx[h].fy << 4;
+}
+
 /* Everything the GS backend wants about a polygon's vertices, in one call:
  * sub-pixel fractions (from the packet side channel, else by value) and the
  * largest terrain depth (-1 unless every vertex is a terrain vertex).
- * Returns how many vertices have fractions. */
+ * Returns how many vertices have fractions, with a mask of which (bits 4-7)
+ * and 0x100 when they came from the packet side channel. */
 int gte_poly_notes(uint32_t cmd_addr, const uint32_t *xy, int n, int *fx, int *fy, int *zmax)
 {
-    int found = 0, zm = 0, all_terrain = 1;
+    int found = 0, zm = 0, all_terrain = 1, mask = 0;
     int by_packet = 0;
     if (cmd_addr) {
         const uint32_t a = cmd_addr & 0x00FFFFFFu, h = (a >> 2) & ((1u << PKT_BITS) - 1);
@@ -812,12 +838,13 @@ int gte_poly_notes(uint32_t cmd_addr, const uint32_t *xy, int n, int *fx, int *f
     for (int i = 0; i < n; i++) {
         const uint32_t h = (xy[i] * 2654435761u) >> (32 - SUBPX_BITS);
         const int hit = subpx[h].key == xy[i] && (uint8_t)(subpx_gen - subpx[h].gen) <= 2;
-        if (!by_packet && hit && gte_subpixel_on) { fx[i] = subpx[h].fx; fy[i] = subpx[h].fy; found++; }
+        if (!by_packet && hit && gte_subpixel_on) { fx[i] = subpx[h].fx; fy[i] = subpx[h].fy; found++; mask |= 1 << i; }
         if (hit && subpx[h].terrain) { if (subpx[h].z > zm) zm = subpx[h].z; }
         else all_terrain = 0;
     }
     *zmax = all_terrain ? zm : -1;
-    return by_packet ? n | 0x100 : found;   /* 0x100: from the packet side channel */
+    /* count, which vertices (bits 4..7), 0x100: all from the packet side channel */
+    return by_packet ? n | 0xF0 | 0x100 : found | mask << 4;
 }
 
 /* NCLIP of three screen points as MTC2 12/13/14 + NCLIP + MFC2 24 would do. */

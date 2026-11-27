@@ -248,6 +248,16 @@ static void project_tile(const FtVertex *vs, u32 n, float r[3][3], float ox, flo
 }
 #endif
 
+/* Texture pages seen this frame, numbered in order of appearance (the far
+ * list groups by them inside each depth band). */
+static u32 s_pages[15], s_page_count;
+static inline u32 page_group(u32 page)
+{
+    for (u32 i = 0; i < s_page_count; ++i) if (s_pages[i] == page) return i;
+    if (s_page_count < 15) { s_pages[s_page_count] = page; return s_page_count++; }
+    return 15;
+}
+
 /* Narrows [lo, hi] to the x where k x + c <= bound. */
 static inline void clip_run(float *lo, float *hi, float k, float c, float bound)
 {
@@ -311,6 +321,7 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
     u32 st_proj = 0;
     u32 count = 0, st_tiles = 0, st_verts = 0, st_quads = 0, st_bad = 0, st_back = 0;
     for (u32 i = 0; i < FT_BUCKETS; ++i) s_bucket_head[i] = 0xFFFF;
+    s_page_count = 0;
 
     const s32 cx = floor_div(camX, FT_TILE) + 128, cz = floor_div(camZ, FT_TILE) + 128;
     const s32 span = (s32)reach / FT_TILE + 2;
@@ -425,8 +436,7 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
                      * then changes texture far less often */
                     u32 band = (u32)(s32)((zmax - nearest) * bucket_k) >> 4;
                     if (band > 63) band = 63;
-                    const u32 tk = (qd->uv0 >> 16) * 31u + (qd->uv1 >> 16);
-                    const u32 b = band * 16 + ((tk ^ (tk >> 4) ^ (tk >> 8)) & 15u);
+                    const u32 b = band * 16 + page_group(qd->uv1 >> 16);
                     f->depth = (u16)b;
                     s_next[count] = s_bucket_head[b];
                     s_bucket_head[b] = (u16)count;

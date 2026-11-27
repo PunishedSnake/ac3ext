@@ -109,6 +109,7 @@ extern int gte_fast_on;
 void gte_rtpt_group_fast(const u32 g[5], u32 out[7], u16 frac[3]);
 void gte_project_stream_fast(const u32 *src, s32 count, u32 *dst, u16 *frac, int max_slots);
 void gte_packet_note(u32 cmd_addr, const u16 *frac, int n);
+u32  gte_value_frac(u32 xy);   /* fraction of a projected value, 0 if unknown */
 extern u16 g_proj_frac[256];   /* terrain/model projected vertex slots (work + 32 + 16 i) */
 extern u16 g_model_frac[256];  /* model screens (work + 16 + 4 i) */
 /* Native polygons (runtime/src/gpu.c): command words for an ordering-table

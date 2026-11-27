@@ -16,7 +16,7 @@ enum {
     Z_TICK, Z_DRAW, Z_EFFECTS, Z_SEGMENTS, Z_MODELS, Z_WORLD, Z_TERRAIN, Z_FAR, Z_SKY,
     Z_HUD, Z_MESSAGES, Z_FACE, Z_COCKPIT, Z_GPU_LIST, Z_GTE, Z_SPU, Z_PRESENT, Z_VIEW,
     Z_T_LIST, Z_T_PROJECT, Z_T_POLYS, Z_T_PATCH,
-    Z_G_POLY, Z_G_STATE, Z_G_TEX, Z_G_SYNC, Z_G_FLUSH, Z_G_RECT, Z_G_EXEC, Z_G_LOOK, Z_G_EMIT, Z_G_MARK, Z_G_NATIVE, Z_COUNT
+    Z_G_POLY, Z_G_STATE, Z_G_TEX, Z_G_SYNC, Z_G_FLUSH, Z_G_RECT, Z_G_EXEC, Z_G_LOOK, Z_G_EMIT, Z_G_MARK, Z_G_NATIVE, Z_G_CLUT, Z_COUNT
 };
 
 #if defined(_EE) && defined(AC3_PROF_NATIVE)
@@ -28,8 +28,14 @@ static inline void zone_end(ZoneMark *m) { g_zone_cycles[m->zone] += zone_now() 
 #define ZONE_CAT2(a, b) a##b
 #define ZONE_CAT(a, b) ZONE_CAT2(a, b)
 #define ZONE(z) ZoneMark ZONE_CAT(zone_mark_, __LINE__) __attribute__((cleanup(zone_end))) = { zone_now(), (z) }
+/* PS1 packet bytes each pass leaves in guest RAM (the cursor at world + 20) */
+extern u32 g_zone_packet_bytes[Z_COUNT];
+extern u32 g_zone_packet_range[Z_COUNT][2];   /* this frame's packets of each pass */
+#define ZONE_PACKETS(z, before, after) (g_zone_packet_bytes[z] += (after) - (before), \
+    g_zone_packet_range[z][0] = (before) & 0xFFFFFF, g_zone_packet_range[z][1] = (after) & 0xFFFFFF)
 #else
 #define ZONE(z) do { } while (0)
+#define ZONE_PACKETS(z, before, after) do { } while (0)
 #endif
 
 #endif

@@ -52,12 +52,15 @@ void pcprof_init(void)
 }
 
 u64 g_zone_cycles[Z_COUNT];
+u32 g_zone_packet_bytes[Z_COUNT];
+u32 g_zone_packet_range[Z_COUNT][2];
+u32 g_zone_subpx[Z_COUNT][3];   /* polygons: all, some, none vertices with fractions */
 u32 g_zone_calls[Z_COUNT];
 static const char *const zone_names[Z_COUNT] = {
     "tick", "draw", "effects", "segments", "models", "world", "terrain", "far", "sky",
     "hud", "messages", "face", "cockpit", "gpu-list", "gte", "spu", "present", "view",
     "t-list", "t-project", "t-polys", "t-patch",
-    "g-poly", "g-state", "g-tex", "g-sync", "g-flush", "g-rect", "g-exec", "g-look", "g-emit", "g-mark", "g-native" };
+    "g-poly", "g-state", "g-tex", "g-sync", "g-flush", "g-rect", "g-exec", "g-look", "g-emit", "g-mark", "g-native", "g-clut" };
 
 void pcprof_dump(void)
 {
@@ -72,6 +75,21 @@ void pcprof_dump(void)
             g_zone_cycles[z] = 0; g_zone_calls[z] = 0;
         }
         rt_log("zones (ms/field):%s\n", line);
+        n = 0;
+        for (int z = 0; z < Z_COUNT; z++) {
+            if (!g_zone_packet_bytes[z]) continue;
+            n += snprintf(line + n, sizeof line - n, " %s %u", zone_names[z], (unsigned)(g_zone_packet_bytes[z] / 600));
+            g_zone_packet_bytes[z] = 0;
+        }
+        rt_log("PS1 packet bytes/field:%s\n", line);
+        n = 0;
+        for (int z = 0; z < Z_COUNT; z++) {
+            const u32 *c = g_zone_subpx[z];
+            if (!(c[0] | c[1] | c[2])) continue;
+            n += snprintf(line + n, sizeof line - n, " %s %u/%u/%u", zone_names[z], (unsigned)(c[0] / 600), (unsigned)(c[1] / 600), (unsigned)(c[2] / 600));
+            g_zone_subpx[z][0] = g_zone_subpx[z][1] = g_zone_subpx[z][2] = 0;
+        }
+        rt_log("sub-pixel polygons/field (all/some/none):%s\n", line);
     }
     if (!s_samples) return;
     rt_log("pcprof: %u samples, %u outside the program (last %08X)\n", (unsigned)s_samples, (unsigned)s_outside, (unsigned)s_last_out);

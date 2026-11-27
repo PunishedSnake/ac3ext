@@ -1,6 +1,9 @@
-# AC3ext
+# Ace Combat 3: Electrosphere Re-Sublimation
 
-An enhanced native PlayStation 2 port of **Ace Combat 3: Electrosphere** (Japan, 1999).
+An extended native PlayStation 2 edition of **Ace Combat 3: Electrosphere** (Japan, 1999):
+the original game rebuilt as native PS2 code and taken as far as the PS2 allows, in the
+spirit of an "Ace Combat 3.5" (the way Gran Turismo 2000 brought Gran Turismo 2 to the PS2).
+The repository and code name is AC3ext.
 
 The game code is being rewritten as documented native C for the PS2 (ps2sdk / ps2dev), based on
 [sal063's AC3-decomp](https://github.com/sal063/AC3-decomp), used with the author's permission.
@@ -11,8 +14,11 @@ Goals: one merged disc, original 30 FPS locked, 640×448 at 480p, perspective-co
 and a choice of translation at boot (Japanese, Load Word Team English, Project NEMO English).
 See [docs/GOALS.md](docs/GOALS.md).
 
-**Status:** the recompiled build is playable in PCSX2 at full speed in flight
-([docs/BRINGUP.md](docs/BRINGUP.md)); the native C rewrite of the game code has started.
+**Status:** the native C build (`make -f Makefile.native`) runs the game on PS2 hardware paths:
+GS rendering at 2x with sub-pixel vertices, widescreen, terrain fade-in and extended view
+distance, SPU2 sound with the remastered soundtrack, IPU movies
+([docs/PLATFORM.md](docs/PLATFORM.md), [docs/ROADMAP.md](docs/ROADMAP.md)). The original
+code is checked field by field against the reference ([game/README.md](game/README.md)).
 
 ## No game data here
 

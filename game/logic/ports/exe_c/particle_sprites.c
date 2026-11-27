@@ -88,6 +88,10 @@ u32 particle_quad(u32 context, u32 packet)
     mem_w16(packet + 24, wrap_sub(centerX, lowerX)); mem_w16(packet + 26, wrap_sub(centerY, lowerY));
     mem_w16(packet + 32, wrap_add(centerX, upperX));
     const u32 bottom = signed_word(wrap_add(centerY, upperY)); mem_w16(packet + 34, bottom);
+    if (gte_fast_on) {   /* native: whole-pixel offsets from the projected centre share its fraction */
+        const u16 f = (u16)gte_value_frac(mem_r32(context + K_CENTER));
+        if (f) { const u16 fr[4] = { f, f, f, f }; gte_packet_note(packet + 4, fr, 4); }
+    }
     return bottom;
 }
 

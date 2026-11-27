@@ -1,0 +1,54 @@
+# Native rendering: what still goes through PS1 packets
+
+The original game builds PS1 GPU packets in guest RAM and links them into
+ordering tables; the GPU front end (runtime/src/gpu.c) walks those lists and
+the GS backend (runtime/src/gs_backend.c) turns each command into GS
+primitives. The native build replaces that round trip piece by piece with
+**native polygons**: command words kept outside guest RAM with their exact
+sub-pixel fractions and depth, handed to the front end per ordering-table
+entry (`display_native_poly`) and drawn in batches (`gsb_native_polys`).
+
+## Measured (PCSX2, flight, widescreen, PROF_NATIVE=1)
+
+Per video field, mission 1 with the HUD on:
+
+| Pass | PS1 packet bytes | Polygons with exact sub-pixel | Path |
+|---|---|---|---|
+| Terrain (game's tiles) | 0 | 100% | native polygons |
+| Far terrain (view distance) | 0 | 100% | native polygons |
+| World pass leftovers: sky, horizon, ground fill, near-ground subdivided patches | ~2.2 KB | 3-4 of 5 | PS1 packets |
+| Effects: trails, glows, flashes, particles, clouds, muzzle flashes, beams | ~1.6 KB | 41-43 of 44 | PS1 packets + packet side channel |
+| Models (aircraft, ground objects) | ~0.2 KB | all | PS1 packets + packet side channel |
+| HUD, radar, cockpit, messages | own buffers | (2D: not needed) | PS1 packets |
+
+The **packet side channel** (`gte_packet_note`) attaches exact fractions to a
+PS1 packet by its address, so those packets already draw with sub-pixel
+vertices; what they still cost is the build-in-guest-RAM / parse-back round
+trip.
+
+## Files that still build PS1 packets
+
+By the number of places that link packets (grep of `ot_link`, `link_area`,
+tag writes), largest first:
+
+- **HUD and 2D**: hud_radar (40), gauges (14), hud_panels, hud_packets,
+  hud_lock_draw, hud_landing, text and kanji glyphs, menus (o134/, o2_*/),
+  loading screens, title, mission flow screens.
+- **Sky and horizon**: sky, sky_copy, sky_rings, night_sky, horizon,
+  horizon_fan, ground_horizon.
+- **Effects**: effects_draw, trails_draw, particle_triangles,
+  particle_sprites, weather, weather_particles, engine_flames, flashes,
+  beams, muzzle_draw, annular_glows, rounded_caps/segments, filters.
+- **Models**: model_polygons (stored, lit and depth-cued paths), mesh_draw.
+- **Terrain near the ground**: terrain_patch_0 (subdivision of close
+  polygons) and terrain_triangle (clipping).
+- **Movies and transitions**: movie_effects, movie_border, gmv.
+
+## Order of work
+
+1. Effects and models to native polygons (same pattern as terrain: build the
+   command words locally, hand them over with fractions; no guest packet).
+2. Sky and horizon: a native sky renderer (the sky dome is a fixed mesh: it
+   can be drawn straight to the GS with a gradient and no packet parsing).
+3. Near-ground terrain subdivision on VU0.
+4. HUD: stays 2D; candidates for a native HUD layer drawn at 2x directly.

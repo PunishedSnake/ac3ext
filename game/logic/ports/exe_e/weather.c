@@ -106,6 +106,11 @@ u32 draw_cloud_layers(void)
                     mem_w32(packet + 36, mem_r32(kWork + 124));
                 }
                 for (u32 i = 0; i < 3; ++i) mem_w32(packet + 16 + 8 * i, gte_mfc2(12 + i));
+                if (gte_fast_on) {   /* native: all four corners were projected: note their fractions now */
+                    const u16 f[4] = { (u16)gte_value_frac(centre), (u16)gte_value_frac(gte_mfc2(12)),
+                                       (u16)gte_value_frac(gte_mfc2(13)), (u16)gte_value_frac(gte_mfc2(14)) };
+                    gte_packet_note(packet + 4, f, 4);
+                }
                 packet += page == 89 ? 44 : 40;
             }
             cloud();
