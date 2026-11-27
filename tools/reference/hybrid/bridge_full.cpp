@@ -3,7 +3,18 @@
 // MDEC, pads, cards: the PsyQ-level services in hw_bridge.inc), its GTE, and
 // guest memory outside RAM. Used to check the C game against upstream's own
 // game code (ac3ref) field by field.
+#include <array>
+#include <cstdio>
+#include <cstring>
+#include <functional>
+#include <string>
+#include <vector>
+// The CD check reads upstream's disc layer (merged discs, translation
+// overlays), which upstream keeps private; host test tooling only.
+#define private public
 #include "machine/machine.hpp"
+#undef private
+#include "vfs/iso9660.hpp"
 #include "sim/gte.hpp"
 #include "sim/memory.hpp"
 
@@ -74,9 +85,30 @@ void dev_gpu_store_image(u32 rect, u32 dst) { g_machine->gpu.store_image(rect, d
 void dev_gpu_move_image(u32 rect, u32 x, u32 y) { g_machine->gpu.move_image(rect, x, y); }
 void dev_gpu_reset_graph(u32 mode) { g_machine->gpu.reset_graph(mode); }
 void dev_gpu_set_disp_mask(u32 on) { g_machine->gpu.set_disp_mask(on); }
+#ifndef AC3_OWN_CD
 void dev_cd_tick(void) { g_machine->cd.tick(); }
 int  dev_cd_debt_frames(void) { return g_machine->cd.debt_frames(); }
 void dev_cd_stream_ahead(void) { g_machine->cd.stream_ahead(); }
+#else
+/* platform/cd.c runs the drive; upstream supplies the disc (platform/disc.h). */
+#include "platform/disc.h"
+int disc_present(void) { return g_machine->cd.discs_[0].open(); }
+int disc_read(u32 lba, u8 *out) { return g_machine->cd.read_sector_whole(lba, out); }
+u32 disc_sector_count(void) { return g_machine->cd.drive_sectors(); }
+int disc_find(const char *name, u32 *lba, u32 *size)
+{
+    const auto e = ac3::vfs::iso_find(g_machine->cd.discs_[0].disc, name);
+    if (!e) return 0;
+    *lba = e->lba;
+    *size = e->size;
+    return 1;
+}
+void disc_note_read(u32 lba) { g_machine->cd.pack_note_read(lba); }
+u32 disc_both(void) { return g_machine->cd.both_discs(); }
+void disc_follow(u32 number) { g_machine->cd.pack_follow(static_cast<int>(number)); }
+void dev_spu_cd_push(const s16 *frames, int count) { g_machine->spu.cd_push(frames, count); }
+void dev_spu_cd_flush(void) { g_machine->spu.cd_flush(); }
+#endif
 void dev_spu_pump(void) { g_machine->spu.pump(); }
 #ifndef AC3_OWN_MDEC
 void dev_mdec_in(u32 buf, u32 mode) { g_machine->mdec.in(buf, mode); }
@@ -137,7 +169,9 @@ void full_attach_machine()
     g_psx.poll_input = host_poll_input;
     g_psx.on_field = host_on_field;
     g_psx.on_draw = host_on_draw;
+#ifndef AC3_OWN_CD
     g_machine->cd.deliver_event = [](u32 cls, u32 spec) { psx_deliver_event(cls, spec); };
+#endif
 #ifndef AC3_OWN_CARD
     g_machine->card.deliver_event = [](u32 cls, u32 spec) { psx_deliver_event(cls, spec); };
 #endif
