@@ -50,33 +50,38 @@ static bool pressed(u32 button, u32 chord)
     return (mem_r32(scene + 300) & button) && !(mem_r32(scene + 296) & chord);
 }
 
-/* AC3_TODO: template<class Sound> void confirmation(Game& game, Memory& m, u32 fade, u32 fadeIndex, u32 cancelButton, u32 cancelChord, u32 cancelPhase, u32 confirmPhase, bool paired, Sound&& sound) { if (pressed(m, cancelButton, cancelChord) || !fade) { if (fade && fade != 3) { game.o2_fade_set(fadeIndex, 3, -1, -1); */
-
-/* AC3_TODO: declaration if (paired) game.o2_fade_set(4, 3, -1, -1); */
-
-/* AC3_TODO: declaration m.w8(dialog(m) + 3, 1); */
-
-/* AC3_TODO: declaration sound(60); */
-
-static } else if(m.r8(dialog(m) + 3) == 1)
+/* Yes/no confirmation in a fading dialog: the cancel button (or no fade)
+ * fades out and restarts at cancel_phase, circle restarts at confirm_phase.
+ * `paired` also fades dialog 4 with it. The first press starts the fade and
+ * plays a sound; the step after the fade completes it. */
+static void confirmation(u32 fade, u32 fade_index, u32 cancel_button, u32 cancel_chord,
+                         u32 cancel_phase, u32 confirm_phase, bool paired)
 {
-            game.o2_fade_set(fadeIndex, 0, 0, 0);
-            if(paired) game.o2_fade_set(4, 0, 0, 0);
-            restart(cancelPhase);
-        }
-
-static } if(pressed(m, 32, 0x5F) || ! fade)
-{
-        if(fade && fade != 3) {
-            game.o2_fade_set(fadeIndex, 3, -1, -1);
-            if(paired) game.o2_fade_set(4, 3, -1, -1);
-            mem_w8(dialog() + 3, 2); sound(59);
-        } else if(mem_r8(dialog() + 3) == 2) {
-            game.o2_fade_set(fadeIndex, 0, 0, 0);
-            if(paired) game.o2_fade_set(4, 0, 0, 0);
-            restart(confirmPhase);
+    if (pressed(cancel_button, cancel_chord) || !fade) {
+        if (fade && fade != 3) {
+            o2_fade_set(fade_index, 3, -1, -1);
+            if (paired) o2_fade_set(4, 3, -1, -1);
+            mem_w8(dialog() + 3, 1);
+            sound_play(60);
+        } else if (mem_r8(dialog() + 3) == 1) {
+            o2_fade_set(fade_index, 0, 0, 0);
+            if (paired) o2_fade_set(4, 0, 0, 0);
+            restart(cancel_phase);
         }
     }
+    if (pressed(32, 0x5F) || !fade) {
+        if (fade && fade != 3) {
+            o2_fade_set(fade_index, 3, -1, -1);
+            if (paired) o2_fade_set(4, 3, -1, -1);
+            mem_w8(dialog() + 3, 2);
+            sound_play(59);
+        } else if (mem_r8(dialog() + 3) == 2) {
+            o2_fade_set(fade_index, 0, 0, 0);
+            if (paired) o2_fade_set(4, 0, 0, 0);
+            restart(confirm_phase);
+        }
+    }
+}
 
 /* 800EA3F4 */
 u32 o2_save_record_input(void)
@@ -97,7 +102,7 @@ u32 o2_save_record_input(void)
             mem_w8(record + 6, index ? index - 1 : 5); sound_play(61);
         }
     }
-    confirmation(* AC3_TODO(this) , g_m, fade, 1, 16, 0x2F, 14, 0, false, [ AC3_TODO(this) ](u32 id) { sound_play(id); });
+    confirmation(fade, 1, 16, 0x2F, 14, 0, false);
     return 0;
 }
 
@@ -126,7 +131,7 @@ u32 o2_save_empty_record_input(void)
     const u32 fade = o2_fade_state(2);
     mem_w8(flags() + 1, 63); highlights(true); record_markers();
     if(status == 2 || status == 6) restart(3);
-    if(status) confirmation(* AC3_TODO(this) , g_m, fade, 2, 64, 0, 15, 13, true, [ AC3_TODO(this) ](u32 id) { sound_play(id); });
+    if(status) confirmation(fade, 2, 64, 0, 15, 13, true);
     return 0;
 }
 
@@ -139,7 +144,7 @@ void o2_save_existing_record_input(void)
     details();
     mem_w8(flags() + 1, 64); highlights(true); record_markers();
     if(status == 2 || status == 6) { restart(3); return; }
-    if(status) confirmation(* AC3_TODO(this) , g_m, fade, 2, 64, 0, 15, 13, true, [ AC3_TODO(this) ](u32 id) { sound_play(id); });
+    if(status) confirmation(fade, 2, 64, 0, 15, 13, true);
 }
 
 /* 800EAF44 */

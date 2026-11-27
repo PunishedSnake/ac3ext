@@ -58,9 +58,6 @@ void model_pass(void)
     
     GUEST_FRAME(f, 544);
     const u32 w = mem_r32(G_WORLD);
-    g_far_statics.clear();
-    for (u32 i = 0; i < 3; ++i) g_far_statics_tr[i] = ((s32)(gte_cfc2(5 + i)));
-    g_far_statics_cut = 0 /* PC setting */ && !(mem_r32(w) & 0x100u) ? AC3_MIN(28673, g_terrain_far - 2048) : 0;
     mem_w32(w + 20,
           draw_model_pass(w + 580, mem_r32(w + 16) + 4, mem_r32(w + 20), FRAME_AT(f, 0x10)));
 }
@@ -171,22 +168,8 @@ void draw_passes(void)
     offset_packet(p + 12, mem_r32(v + 16) + 4, mem_r16s(v + 660), mem_r16s(v + 662));
     mem_w32(v + 20, p + 24);
     set_geom_offset(0, 0);
-    if (const u32 ws = 0 /* PC setting */; ws && NULL) {
-        static const s32 kSqueeze[] = {0x10000, 0xC000, 0xD555, 0x9249};
-        g_gte_x_squeeze = kSqueeze[ws & 3u];
-        NULL->squeeze = ((float)(g_gte_x_squeeze)) / 65536.0f;
-        NULL->wide = true;
-        NULL->centre = ((float)(x)) + ((float)(width)) * 0.5f;
-        NULL->screen[0] = x;
-        NULL->screen[1] = y;
-        NULL->screen[2] = width;
-        NULL->screen[3] = height;
-        const u32 slot0 = mem_r32(mem_r32(G_WORLD) + 16) & 0x00FFFFFFu;
-        if (NULL->hud_slot[0] != slot0 && NULL->hud_slot[1] != slot0) {
-            NULL->hud_slot[1] = NULL->hud_slot[0];
-            NULL->hud_slot[0] = slot0;
-        }
-    }
+    /* (upstream: PC widescreen projection set-up here; not used) */
+
     const bool clear = false /* PC setting */;
     const u32 cueSlope = gte_cfc2(27), cueOffset = gte_cfc2(28);
     if (clear) {
@@ -201,7 +184,6 @@ void draw_passes(void)
         gte_ctc2(27, cueSlope);
         gte_ctc2(28, cueOffset);
     }
-    g_gte_x_squeeze = 0x10000;
     v = mem_r32(G_WORLD);
     const u32 q = mem_r32(v + 20);
     offset_packet(q, mem_r32(v + 16) + K_SKY_SLOT, mem_r16s(v + 664), mem_r16s(v + 666));

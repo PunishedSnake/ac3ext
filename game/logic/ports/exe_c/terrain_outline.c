@@ -14,21 +14,19 @@
 
 #define K_WIDEST_FAR (29500)
 
-typedef struct Unsqueezed {
-    Gte& gte;
-    s32 squeeze;
-    /* AC3_TODO: member function explicit Unsqueezed(Gte& g) : gte(g), squeeze(g.x_squeeze) */
-    /* AC3_TODO: member function ~Unsqueezed() */
-    /* AC3_TODO: Unsqueezed(const Unsqueezed&) = delete */
-    /* AC3_TODO: Unsqueezed& operator=(const Unsqueezed&) = delete */
-} Unsqueezed;
+/* Four corner indices into an array (C has no array assignment). */
+static void set4(u32 out[4], u32 a, u32 b, u32 c, u32 d)
+{
+    out[0] = a; out[1] = b; out[2] = c; out[3] = d;
+}
+
+
 
 /* 8005F90C */
 u32 terrain_outline_build(u32 viewport, u32 position, u32 angles, u32 outline)
 {
     
     GUEST_FRAME(frame, 0x3D0);
-    const Unsqueezed unsqueezed(g_gte);
     const u32 points = FRAME_AT(frame, 0x10), compact = FRAME_AT(frame, 0x190);
     const u32 selected = FRAME_AT(frame, 0x1D0), corners = FRAME_AT(frame, 0x1F0), horizon = FRAME_AT(frame, 0x210);
     const u32 rotation = FRAME_AT(frame, 0x230), inverse = FRAME_AT(frame, 0x250), projectionMatrix = FRAME_AT(frame, 0x270);
@@ -53,11 +51,6 @@ u32 terrain_outline_build(u32 viewport, u32 position, u32 angles, u32 outline)
         halfHeight = ((s32)(((float)(halfHeight)) * g_terrain_widen));
     }
     s32 far = 32767;
-    if (unsqueezed.squeeze != 0x10000 && unsqueezed.squeeze > 0 && projection > 0) {
-        halfWidth = ((s32)(((s64)(halfWidth)) * 65536 / unsqueezed.squeeze));
-        const s32 wide = halfWidth * 32767 / projection;
-        if (wide > K_WIDEST_FAR) far = ((s32)(32767LL * K_WIDEST_FAR / wide));
-    }
     g_terrain_far = far;
     u32 extent(s32 half, u32 zeroAddress, u32 overflowAddress) {
         const s32 product = half * far;
@@ -169,14 +162,12 @@ u32 terrain_outline_build(u32 viewport, u32 position, u32 angles, u32 outline)
             u32 sorted[4];
             if (opposite) {
                 const bool bFirst = mem_r32s(compact + 16 * b + 8) < mem_r32s(compact + 16 * a + 8);
-                sorted = {indexAt(order, bFirst ? b : a), indexAt(order, minimum),
-                    indexAt(order, bFirst ? a : b), indexAt(order, maximum)};
+                set4(sorted, indexAt(order, bFirst ? b : a), indexAt(order, minimum), indexAt(order, bFirst ? a : b), indexAt(order, maximum));
             } else {
                 const bool bLow = mem_r32s(compact + 16 * b) < mem_r32s(compact + 16 * a);
                 const u32 low = bLow ? b : a, high = bLow ? a : b;
-                sorted = mem_r32s(point(high) + 8) < mem_r32s(point(maximum) + 8)
-                    ?  AC3_TODO(std::array) <u32, 4>{low, minimum, maximum, high}
-                    :  AC3_TODO(std::array) <u32, 4>{minimum, low, high, maximum};
+                if (mem_r32s(point(high) + 8) < mem_r32s(point(maximum) + 8)) set4(sorted, low, minimum, maximum, high);
+                else set4(sorted, minimum, low, high, maximum);
             }
             for (u32 i = 0; i < 4; ++i) mem_w32(spare + 4 * i, sorted[i]);
             const u32 slots[4] = {1, 2, 5, 6};
@@ -217,13 +208,12 @@ u32 terrain_outline_build(u32 viewport, u32 position, u32 angles, u32 outline)
         u32 sorted[4];
         if (opposite) {
             const bool bFirst = mem_r32s(point(b) + 8) < mem_r32s(point(a) + 8);
-            sorted = {bFirst ? b : a, minimum, bFirst ? a : b, maximum};
+            set4(sorted, bFirst ? b : a, minimum, bFirst ? a : b, maximum);
         } else {
             const bool bLow = mem_r32s(point(b)) < mem_r32s(point(a));
             const u32 low = bLow ? b : a, high = bLow ? a : b;
-            sorted = mem_r32s(point(high) + 8) < mem_r32s(point(maximum) + 8)
-                ?  AC3_TODO(std::array) <u32, 4>{low, minimum, maximum, high}
-                :  AC3_TODO(std::array) <u32, 4>{minimum, low, high, maximum};
+            if (mem_r32s(point(high) + 8) < mem_r32s(point(maximum) + 8)) set4(sorted, low, minimum, maximum, high);
+                else set4(sorted, minimum, low, high, maximum);
         }
         for (u32 i = 0; i < 4; ++i) mem_w32(order + 4 * i, sorted[i]);
         if (outline_same_facing(points, 4)) {
@@ -249,7 +239,7 @@ u32 terrain_outline_build(u32 viewport, u32 position, u32 angles, u32 outline)
     }
     mem_w16(corners, 0); mem_w16(corners + 4, 0); mem_w16(corners + 2, mem_r16(angles + 2));
     rot_matrix_yxz_gte(corners, rotation); set_rot_matrix(rotation);
-    s32 minX =  AC3_TODO(std::numeric_limits) <s32>::max(), minZ = minX;
+    s32 minX = INT32_MAX, minZ = minX;
     for (u32 slot = 0; slot < 7; ++slot) if (selection & (1u << slot)) {
         const u32 count = mem_r32(outline + 24), dest = resultPoints + 16 * count;
         const s32 index = mem_r32s(selected + 4 * slot);

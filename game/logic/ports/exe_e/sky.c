@@ -238,15 +238,7 @@ u32 draw_sky(u32 ot, u32 packet)
     horizon_view_setup(K_SCRATCH, K_SKY_WORK);
     mem_w32(K_SKY_WORK + 368, mem_r16s(mem_r32(G_SCENE) + 908) == 6 ? 1 : 0);
     horizon_colours(K_SCRATCH, K_SKY_WORK);
-    if (g_gte_precise && NULL) {
-        PreciseCache::Water& w = g_gte_precise->water;
-        const u32 environment = mem_r32(mem_r32(G_WORLD) + 580);
-        for (u32 band = 0; band < 4; ++band)
-            for (u32 c = 0; c < 3; ++c) w.sky[band][c] = ((float)(mem_r8(K_SKY_WORK + 248 + 4 * band + c) / 255.0));
-        static const u32 kHeights[3] = {34, 32, 16};
-        for (u32 i = 0; i < 3; ++i) w.sky_tan[i] = ((float)(-mem_r16s(environment + kHeights[i]) / 32767.0));
-        w.sky_age = 0;
-    }
+    
     horizon_project(K_SKY_WORK, ((s32)(horizon_boundaries(K_SCRATCH, K_SKY_WORK))));
     horizon_clip_codes(K_SKY_WORK);
     horizon_draw(K_SCRATCH, K_SKY_WORK);

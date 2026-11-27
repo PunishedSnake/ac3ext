@@ -117,11 +117,7 @@ void hud_blips(void)
             const u32 fl = mem_r32(rel + 32) | 0x40000u;
             mem_w32(rel + 32, fl);
             u32 left = 0, across = 0x141u;
-            if (NULL && NULL->wide) {
-                const float half = 160.0f / NULL->squeeze;
-                left = ((u32)(((s32)(160.0f - half))));
-                across = ((u32)(2.0f * half)) + 1u;
-            }
+            
             if (((u32)(mem_r16(blip + 8) - left)) % 0x10000u < across &&
                 ((u32)(mem_r16s(blip + 10))) <= 0xF0u)
                 mem_w32(rel + 32, fl | 0x20000u);

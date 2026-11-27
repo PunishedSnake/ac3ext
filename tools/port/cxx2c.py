@@ -36,9 +36,13 @@ import re
 import subprocess
 import sys
 
-ENGINE = os.path.abspath(sys.argv[1])
-OUT = os.path.abspath(sys.argv[2])
-GAME = os.path.join(ENGINE, "sim", "game")
+ENGINE = OUT = GAME = None   # set by main() when run as a program
+
+
+def setup(engine, out):
+    global ENGINE, OUT, GAME
+    ENGINE, OUT = os.path.abspath(engine), os.path.abspath(out)
+    GAME = os.path.join(ENGINE, "sim", "game")
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 # --------------------------------------------------------------------------- tokens
@@ -1139,6 +1143,7 @@ def handle_function(hs, toks, body_open, close, fs, collect, out, anon):
 
 
 def main():
+    setup(sys.argv[1], sys.argv[2])
     funcs, members, nested = class_declarations()
     os.makedirs(OUT, exist_ok=True)
     base = Ctx(funcs, members, {}, {})

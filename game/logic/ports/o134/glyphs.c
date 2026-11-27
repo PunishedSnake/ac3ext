@@ -29,7 +29,7 @@
 static s32 psxDivide(s32 numerator, s32 denominator)
 {
     if (!denominator) return numerator < 0 ? 1 : -1;
-    if (numerator ==  AC3_TODO(std::numeric_limits) <s32>::min() && denominator == -1) return numerator;
+    if (numerator == INT32_MIN && denominator == -1) return numerator;
     return numerator / denominator;
 }
 

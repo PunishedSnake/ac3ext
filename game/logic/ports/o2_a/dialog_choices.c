@@ -44,7 +44,7 @@ void o2_dialog_first_choice_apply(void)
         mem_w16(mem_r32(K_MENU) + 134, 0); mem_w8(current, 10);
         o2_group_set(2, 0); o2_group_set(0, 0);
     }
-    if (NULL && (choice == 6 || choice == 7)) mem_w8(current, K_ENGINE_PAGE + choice - 6);
+    
     o2_fade_set(1, 1, 0, 40);
     mem_w8(dialog() + 1, 0);
     o2_fade_set(2, 1, 0, 40); sound_play(90);

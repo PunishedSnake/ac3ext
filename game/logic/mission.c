@@ -659,14 +659,14 @@ u32 msn_vm_exec(u32 pc)
 {
     
     GUEST_FRAME(f, 80);
-    if (NULL) NULL->script_begin(pc);
+    
     const u32 sc = mem_r32(G_SCENE);
     auto ms(void) { return ms_base(); }
     void setb(u32 off) { mem_w8(ms() + off, mem_r8(pc)); ++pc; }
     void sf_or(u32 k, u32 bit) { mem_w32(sflag(k), mem_r32(sflag(k)) | bit); }
     void sf_clr(u32 k, u32 bit) { mem_w32(sflag(k), mem_r32(sflag(k)) & ~bit); }
     for (u32 op = mem_r8(pc); op; op = mem_r8(pc)) {
-        if (NULL) NULL->script_op(pc, op);
+        
         ++pc;
         switch (op) {
         case 0x01: {
@@ -978,7 +978,7 @@ u32 msn_vm_exec(u32 pc)
         default: break;
         }
     }
-    if (NULL) NULL->script_end(pc);
+    
     return pc;
 }
 

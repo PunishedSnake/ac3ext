@@ -26,10 +26,7 @@ u32 prepare_model_entries(u32 models, u32 display, u32 submeshes, u32 selectedAi
     mem_w32(FRAME_AT(frame, 0x48), ((u32)(projection))); mem_w32(FRAME_AT(frame, 0x44), ((u32)(nearDistance)));
     mem_w32(FRAME_AT(frame, 0x38), view + 4); mem_w32(FRAME_AT(frame, 0x3C), world + 76); mem_w32(FRAME_AT(frame, 0x40), world + 108);
     mem_w32(FRAME_AT(frame, 0x4C), ((u32)(halfWidth))); mem_w32(FRAME_AT(frame, 0x50), ((u32)(halfHeight)));
-    if (NULL) {
-        halfWidth += halfWidth / 2;
-        halfHeight += halfHeight / 2;
-    }
+    
     void projectOrigin(s32 x, s32 y, s32 z) {
         for (u32 word = 0; word < 5; ++word) gte_ctc2(word, mem_r32(world + 76 + 4 * word));
         gte_mtc2(0, (((u32)(x)) & 0xFFFFu) | (((u32)(y)) << 16));

@@ -35,9 +35,7 @@ void model_project_vertices(u32 stream, u32 work, bool prefetch)
         if (prefetch) group = readGroup(source);
         for (u32 corner = 0; corner < 3; ++corner) mem_w32(screens + 4 * corner, gte_mfc2(12 + corner));
         for (u32 corner = 0; corner < 3; ++corner) mem_w16(depths + 2 * corner, gte_mfc2(17 + corner));
-        if (g_model_exact_on)
-            for (u32 corner = 0; corner < 3; ++corner)
-                if (vertex + corner < 256) g_model_exact[vertex + corner] = g_gte_exact_fifo[corner];
+        
         screens += 12; depths += 6; vertex += 3;
         if (!prefetch && remaining > 0) group = readGroup(source);
     } while (remaining > 0);
