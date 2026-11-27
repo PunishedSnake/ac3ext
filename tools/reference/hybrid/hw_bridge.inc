@@ -25,8 +25,12 @@ u32 psx_pad_start_com(void) { return g_machine->pad_start_com(); }
 #ifndef AC3_OWN_MACHINE
 u32 psx_pad_enable_com(u32 mode) { return g_machine->pad_enable_com(mode); }
 #endif
+#ifndef AC3_OWN_CARD
 void psx_init_card(u32 pad_enable) { g_machine->init_card(pad_enable); }
+#endif
+#ifndef AC3_OWN_CARD
 u32 psx_start_card(void) { return g_machine->start_card(); }
+#endif
 #ifndef AC3_OWN_MACHINE
 u32 psx_dma_callback(u32 ch, u32 fn) { return g_machine->dma_callback(ch, fn); }
 #endif
@@ -34,7 +38,9 @@ void psx_spu_set_reverb_attr(u32 attr) { g_machine->spu_set_reverb_attr(attr); }
 void psx_spu_start(void) { g_machine->spu_start(); }
 void psx_spu_quit(void) { g_machine->spu_quit(); }
 u32 psx_spu_write0(u32 size) { return g_machine->spu_write0(size); }
+#ifndef AC3_OWN_CARD
 u32 psx_stop_card(void) { return g_machine->stop_card(); }
+#endif
 #ifndef AC3_OWN_MACHINE
 void psx_deliver_event_hw(u32 cls, u32 spec) { g_machine->deliver_event_hw(cls, spec); }
 #endif
@@ -120,19 +126,45 @@ u32 psx_enter_critical_section(void) { return g_machine->enter_critical_section(
 #ifndef AC3_OWN_MACHINE
 u32 psx_exit_critical_section(void) { return g_machine->exit_critical_section(); }
 #endif
+#ifndef AC3_OWN_CARD
 u32 psx_card_info(u32 chan) { return g_machine->card_info(chan); }
+#endif
+#ifndef AC3_OWN_CARD
 u32 psx_card_load(u32 chan) { return g_machine->card_load(chan); }
+#endif
+#ifndef AC3_OWN_CARD
 u32 psx_card_clear(u32 chan) { return g_machine->card_clear(chan); }
+#endif
+#ifndef AC3_OWN_CARD
 u32 psx_card_read(u32 chan, u32 frame, u32 dst) { return g_machine->card_read(chan, frame, dst); }
+#endif
+#ifndef AC3_OWN_CARD
 u32 psx_card_write(u32 chan, u32 frame, u32 src) { return g_machine->card_write(chan, frame, src); }
+#endif
+#ifndef AC3_OWN_CARD
 u32 psx_card_chan(void) { return g_machine->card_chan(); }
+#endif
+#ifndef AC3_OWN_CARD
 u32 psx_file_open(u32 path, u32 flags) { return g_machine->file_open(path, flags); }
+#endif
+#ifndef AC3_OWN_CARD
 u32 psx_file_close(u32 fd) { return g_machine->file_close(fd); }
+#endif
+#ifndef AC3_OWN_CARD
 u32 psx_file_lseek(u32 fd, u32 off, u32 whence) { return g_machine->file_lseek(fd, off, whence); }
+#endif
+#ifndef AC3_OWN_CARD
 u32 psx_file_read(u32 fd, u32 dst, u32 n) { return g_machine->file_read(fd, dst, n); }
+#endif
+#ifndef AC3_OWN_CARD
 u32 psx_file_write(u32 fd, u32 src, u32 n) { return g_machine->file_write(fd, src, n); }
+#endif
+#ifndef AC3_OWN_CARD
 u32 psx_first_file(u32 path, u32 out) { return g_machine->first_file(path, out); }
+#endif
+#ifndef AC3_OWN_CARD
 u32 psx_next_file(u32 out) { return g_machine->next_file(out); }
+#endif
 u32 psx_cd_control(u32 com, u32 param, u32 result) { return g_machine->cd_control(com, param, result); }
 u32 psx_cd_control_b(u32 com, u32 param, u32 result) { return g_machine->cd_control_b(com, param, result); }
 u32 psx_cd_control_f(u32 com, u32 param) { return g_machine->cd_control_f(com, param); }

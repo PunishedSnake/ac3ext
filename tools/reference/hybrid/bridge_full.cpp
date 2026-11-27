@@ -7,6 +7,8 @@
 #include "sim/gte.hpp"
 #include "sim/memory.hpp"
 
+#include <string>
+
 extern "C" {
 #include "ac3/types.h"
 }
@@ -114,6 +116,18 @@ static void host_on_draw(u32 ot)
 #endif
 }
 
+#ifdef AC3_OWN_CARD
+extern "C" void card_store_set_path(int slot, const char *path, int persist);
+#endif
+void full_card_path(int slot, const std::string &path)
+{
+#ifdef AC3_OWN_CARD
+    card_store_set_path(slot, path.c_str(), 1);
+#else
+    g_machine->card.set_path(slot, path, true);
+#endif
+}
+
 void full_attach_machine()
 {
 #ifdef AC3_OWN_MACHINE
@@ -124,6 +138,8 @@ void full_attach_machine()
     g_psx.on_field = host_on_field;
     g_psx.on_draw = host_on_draw;
     g_machine->cd.deliver_event = [](u32 cls, u32 spec) { psx_deliver_event(cls, spec); };
+#ifndef AC3_OWN_CARD
     g_machine->card.deliver_event = [](u32 cls, u32 spec) { psx_deliver_event(cls, spec); };
+#endif
 #endif
 }

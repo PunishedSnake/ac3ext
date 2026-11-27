@@ -43,6 +43,7 @@ extern u8 *g_mem_ram, *g_mem_scratch;
 void bridge_attach(ac3::sim::Game *game, ac3::sim::Memory *memory);
 void full_attach(ac3::machine::Machine *machine, ac3::sim::Gte *gte, ac3::sim::Memory *memory);
 void full_attach_machine();
+void full_card_path(int slot, const std::string &path);
 #endif
 
 #include <cstdio>
@@ -160,8 +161,13 @@ int main(int argc, char **argv)
     std::string error;
     if (!machine.mount(disc, {}, &error)) { std::fprintf(stderr, "ac3ref: %s\n", error.c_str()); return 1; }
     if (!cards_dir.empty()) {
+#ifdef AC3_FULL_C
+        full_card_path(0, cards_dir + "/card1.mcd");
+        full_card_path(1, cards_dir + "/card2.mcd");
+#else
         machine.card.set_path(0, cards_dir + "/card1.mcd", true);
         machine.card.set_path(1, cards_dir + "/card2.mcd", true);
+#endif
     }
 
     // The resident executable comes straight from disc 1.
