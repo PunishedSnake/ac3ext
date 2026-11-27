@@ -31,6 +31,11 @@ EE_LDFLAGS = -L$(GSKIT)/lib
 EE_LIBS    = -lgskit -ldmakit -ldma -lsdr -lpad -lpatches -lfileXio -lm
 EE_CFLAGS  = -DAC3_NATIVE_PS2 -DAC3_HOST_BOOT -DAC3_SIO_LOG -std=gnu11 -O2 \
              -Werror=implicit-function-declaration -Werror=incompatible-pointer-types -Werror=int-conversion
+# GS_HIRES=1: display buffers rendered at twice the resolution (runtime/src/gs_backend.c).
+GS_HIRES ?= 0
+ifeq ($(GS_HIRES),1)
+EE_CFLAGS += -DAC3_GS_HIRES
+endif
 # TEST_SCRIPT=1: scripted pad input (game/platform/ps2/pad.c) for unattended runs.
 TEST_SCRIPT ?= 0
 ifeq ($(TEST_SCRIPT),1)

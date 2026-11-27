@@ -37,7 +37,14 @@
 /* ---- GS memory map (8 KB pages / 256-byte blocks) ---- */
 #define MIRROR_FBP     0          /* 1024x512 CT16: pages 0..127 */
 #define FMV_FBP        128        /* 640x480 CT24: pages 128..277 */
+#ifdef AC3_GS_HIRES
+/* 2x display targets share the FMV pages (128..287); the cache moves up */
+#define HIRES_FBP0     128        /* 640x480 CT16: pages 128..207 */
+#define HIRES_FBP1     208        /* 640x480 CT16: pages 208..287 */
+#define TEXC_BLOCK0    (288 * 32) /* texture cache from page 288 (to 511) */
+#else
 #define TEXC_BLOCK0    (280 * 32) /* texture cache from page 280 */
+#endif
 #define TEXC_SLOT_BLKS 256        /* 64 KB per slot: 256x256 PSMT8 (or PSMT4) */
 #define TEXC_SLOTS     28
 
@@ -110,13 +117,45 @@ static inline qword *ad_reserve(int k)
 static uint64_t s_tex0 = ~0ull, s_clamp = ~0ull, s_test = ~0ull, s_alpha = ~0ull, s_scissor = ~0ull, s_texclut = ~0ull;
 static int s_fba = -1, s_dthe = -1, s_pabe = -1;
 
+#ifdef AC3_GS_HIRES
+/* ---- 2x rendering of the display buffers ----
+ * The PS1 framebuffers (the VRAM rectangles the game displays) get a twice
+ * as large twin in GS memory. A primitive drawn inside one of them is drawn
+ * again through drawing context 2 at doubled coordinates into its twin, with
+ * the same texture state (textures still come from the 1x mirror, the PS1
+ * VRAM). Uploads, copies and fills into a framebuffer are scaled into the
+ * twin. The display shows the twin, in 480-line frame mode. */
+typedef struct { int valid, x, y, w, h, fbp; } HiresTarget;
+static HiresTarget s_hr[2] = { { 0, 0, 0, 0, 0, HIRES_FBP0 }, { 0, 0, 0, 0, 0, HIRES_FBP1 } };
+static int s_hr_off;                 /* 24-bit display: the FMV overwrote the targets */
+static int s_hr_cur = -1;            /* target of the current draw state */
+static uint64_t s_scissor2 = ~0ull;
+static void hires_select(int clip_x0, int clip_y0, int clip_x1, int clip_y1);
+static void hires_resolve(int x, int y, int w, int h);
+#endif
+
 static inline void set_reg(uint64_t reg, uint64_t val, uint64_t *shadow)
 {
-    if (*shadow != val) { *shadow = val; ad(reg, val); }
+    if (*shadow != val) {
+        *shadow = val;
+        ad(reg, val);
+#ifdef AC3_GS_HIRES
+        /* the same state for context 2 (scissor is set per target instead) */
+        if (reg == GS_REG_TEX0_1 || reg == GS_REG_CLAMP_1 || reg == GS_REG_TEST_1 || reg == GS_REG_ALPHA_1)
+            ad(reg + 1, val);
+#endif
+    }
 }
 static inline void set_flag(uint64_t reg, int val, int *shadow)
 {
-    if (*shadow != val) { *shadow = val; ad(reg, (uint64_t)val); }
+    if (*shadow != val) {
+        *shadow = val;
+        ad(reg, (uint64_t)val);
+#ifdef AC3_GS_HIRES
+        if (reg == GS_REG_FBA_1)
+            ad(GS_REG_FBA_2, (uint64_t)val);
+#endif
+    }
 }
 
 /* ---- VRAM tiles: 64x64 halfwords, 16 x 8. Versions bump on EE-side writes;
@@ -241,6 +280,9 @@ void gsb_upload(int x, int y, int w, int h)
         }
     }
     if (aw < w) put_points(x + aw, y, w - aw, h);
+#ifdef AC3_GS_HIRES
+    hires_resolve(x, y, w, h);
+#endif
 }
 
 /* Single pixels as GS points (exact: 8-bit = 5-bit << 3, truncated back on write). */
@@ -362,6 +404,9 @@ static void apply_state(const RasterState *rs, const PrimState *p, int sprite)
 {
     /* draw area -> scissor (mirror coordinates) */
     set_reg(GS_REG_SCISSOR_1, GS_SET_SCISSOR(rs->clip_x0, rs->clip_x1, rs->clip_y0, rs->clip_y1), &s_scissor);
+#ifdef AC3_GS_HIRES
+    hires_select(rs->clip_x0, rs->clip_y0, rs->clip_x1, rs->clip_y1);
+#endif
     set_flag(GS_REG_FBA, rs->mask_set, &s_fba);
     set_flag(GS_REG_DTHE, (!sprite && p->dither_ok) ? 1 : 0, &s_dthe);
 
@@ -457,6 +502,112 @@ static void mark_drawn(const RasterState *rs)
     s_marked_lo |= mlo; s_marked_hi |= mhi;
 }
 
+#ifdef AC3_GS_HIRES
+static inline uint64_t xyz_2x(uint64_t v)
+{
+    uint64_t x = v & 0xFFFF, y = (v >> 16) & 0xFFFF;
+    x = (2 * x - (1024 << 4)) & 0xFFFF;
+    y = (2 * y - (1024 << 4)) & 0xFFFF;
+    return (v & ~0xFFFFFFFFull) | (y << 16) | x;
+}
+
+/* Context 2 now draws into target t (frame, offset, scissor). */
+static void hires_bind(int t, int cx0, int cy0, int cx1, int cy1)
+{
+    const HiresTarget *h = &s_hr[t];
+    if (s_hr_cur != t) {
+        s_hr_cur = t;
+        ad(GS_REG_FRAME_2, GS_SET_FRAME(h->fbp, 10, GS_PSM_16, 0));
+        ad(GS_REG_XYOFFSET_2, GS_SET_XYOFFSET((1024 + 2 * h->x) << 4, (1024 + 2 * h->y) << 4));
+        s_scissor2 = ~0ull;
+    }
+    int x0 = 2 * (cx0 - h->x), x1 = 2 * (cx1 - h->x) + 1, y0 = 2 * (cy0 - h->y), y1 = 2 * (cy1 - h->y) + 1;
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > 2 * h->w - 1) x1 = 2 * h->w - 1;
+    if (y1 > 2 * h->h - 1) y1 = 2 * h->h - 1;
+    uint64_t sc = GS_SET_SCISSOR(x0, x1, y0, y1);
+    if (sc != s_scissor2) { s_scissor2 = sc; ad(GS_REG_SCISSOR_2, sc); }
+}
+
+static int hires_target_of(int x0, int y0, int x1, int y1)
+{
+    for (int t = 0; t < 2; t++) {
+        const HiresTarget *h = &s_hr[t];
+        if (h->valid && !s_hr_off && x0 >= h->x && y0 >= h->y && x1 < h->x + h->w && y1 < h->y + h->h) return t;
+    }
+    return -1;
+}
+
+/* Draw state for a primitive with this clip rect; -1 = no twin. */
+static int s_hr_draw = -1;
+static void hires_select(int cx0, int cy0, int cx1, int cy1)
+{
+    s_hr_draw = hires_target_of(cx0, cy0, cx1, cy1);
+    if (s_hr_draw >= 0) hires_bind(s_hr_draw, cx0, cy0, cx1, cy1);
+}
+
+/* Re-emits the primitive written since (buf, start) through context 2 at 2x. */
+static void hires_dup(int buf, int start)
+{
+    if (s_hr_draw < 0 || buf != s_cur || start > s_n || (s_tag >= start)) return;
+    int n = s_n - start;
+    qword copy[32];
+    int k = 0;
+    for (int i = 0; i < n && k < 32; i++) {
+        qword q = s_pkt[s_cur][start + i];
+        uint64_t reg = q.hi & 0xFF;
+        if (reg == GS_REG_PRIM) q.lo |= 1ull << 9;                       /* CTXT = 2 */
+        else if (reg == GS_REG_XYZ2 || reg == GS_REG_XYZ3) q.lo = xyz_2x(q.lo);
+        else if (reg != GS_REG_RGBAQ && reg != GS_REG_UV && reg != GS_REG_ST) continue;
+        copy[k++] = q;
+    }
+    qword *d = ad_reserve(k);
+    for (int i = 0; i < k; i++) d[i] = copy[i];
+}
+
+/* Scales a mirror rectangle into every twin it touches (after uploads and
+ * copies, which only the 1x mirror received). */
+static void hires_resolve(int x, int y, int w, int h)
+{
+    int any = 0;
+    for (int t = 0; t < 2; t++) {
+        const HiresTarget *r = &s_hr[t];
+        if (!r->valid || s_hr_off) continue;
+        int x0 = x > r->x ? x : r->x, y0 = y > r->y ? y : r->y;
+        int x1 = (x + w < r->x + r->w ? x + w : r->x + r->w), y1 = (y + h < r->y + r->h ? y + h : r->y + r->h);
+        if (x1 <= x0 || y1 <= y0) continue;
+        if (!any) {
+            ad(GS_REG_TEXFLUSH, 0);
+            ad(GS_REG_TEX0_2, GS_SET_TEX0(MIRROR_FBP * 32, 16, GS_PSM_16, 10, 9, 1, 1, 0, 0, 0, 0, 0));
+            ad(GS_REG_CLAMP_2, GS_SET_CLAMP(1, 1, 0, 0, 0, 0));
+            ad(GS_REG_TEST_2, GS_SET_TEST(0, 0, 0, 0, 0, 0, 1, 1));
+            ad(GS_REG_FBA_2, 0);
+            any = 1;
+        }
+        hires_bind(t, r->x, r->y, r->x + r->w - 1, r->y + r->h - 1);
+        ad(GS_REG_PRIM, GS_SET_PRIM(6, 0, 1, 0, 0, 0, 1, 1, 0));
+        ad(GS_REG_RGBAQ, GS_SET_RGBAQ(0x80, 0x80, 0x80, 0x80, 0));
+        ad(GS_REG_UV, GS_SET_UV(x0 << 4, y0 << 4));
+        ad(GS_REG_XYZ2, xyz_2x(GS_SET_XYZ((x0 + 1024) << 4, (y0 + 1024) << 4, 0)));
+        ad(GS_REG_UV, GS_SET_UV(x1 << 4, y1 << 4));
+        ad(GS_REG_XYZ2, xyz_2x(GS_SET_XYZ((x1 + 1024) << 4, (y1 + 1024) << 4, 0)));
+    }
+    if (any) {   /* context 2 follows context 1's state again */
+        if (s_tex0 != ~0ull) ad(GS_REG_TEX0_2, s_tex0);
+        if (s_clamp != ~0ull) ad(GS_REG_CLAMP_2, s_clamp);
+        if (s_test != ~0ull) ad(GS_REG_TEST_2, s_test);
+        if (s_fba >= 0) ad(GS_REG_FBA_2, (uint64_t)s_fba);
+        s_hr_draw = -1;
+    }
+}
+#define HIRES_BEGIN int hr_buf = s_cur, hr_start = s_n
+#define HIRES_END() hires_dup(hr_buf, hr_start)
+#else
+#define HIRES_BEGIN do { } while (0)
+#define HIRES_END() do { } while (0)
+#endif
+
 /* ---- primitives ---- */
 static int s_dither;
 void gsb_set_dither(int on) { s_dither = on; }
@@ -495,7 +646,11 @@ void gsb_polygon(RasterState *rs, const uint32_t *cmd)
     p.dither_ok = s_dither && (g || (tex && !p.raw));
     apply_state(rs, &p, 0);
     mark_drawn(rs);
+    HIRES_BEGIN;
     qword *q = ad_reserve(1 + n * (tex ? 3 : 2));
+#ifdef AC3_GS_HIRES
+    hr_start = (int)(q - s_pkt[s_cur]); hr_buf = s_cur;
+#endif
     AD_PUT(q, GS_REG_PRIM, prim_bits(quad ? 4 : 3, &p));       /* quad = strip 0-1-2, 1-2-3 */
     int base_u = (tex && p.depth >= 2) ? p.tpx : 0, base_v = (tex && p.depth >= 2) ? p.tpy : 0;
     uint32_t a = (tex ? 0x80u : 0u);
@@ -507,6 +662,7 @@ void gsb_polygon(RasterState *rs, const uint32_t *cmd)
         if (tex) AD_PUT(q, GS_REG_UV, GS_SET_UV((base_u + vu[i]) << 4, (base_v + vv[i]) << 4));
         AD_PUT(q, GS_REG_XYZ2, GS_SET_XYZ((vx[i] + 1024) << 4, (vy[i] + 1024) << 4, 0));
     }
+    HIRES_END();
 }
 
 void gsb_rect(RasterState *rs, const uint32_t *cmd)
@@ -537,6 +693,9 @@ void gsb_rect(RasterState *rs, const uint32_t *cmd)
     uint32_t c = cmd[0];
     uint32_t r = c & 0xFF, g = (c >> 8) & 0xFF, b = (c >> 16) & 0xFF;
     if (p.raw) r = g = b = 0x80;
+    ad_reserve(0);                                   /* (an open tag before the copy point) */
+    room(8);
+    HIRES_BEGIN;
     ad(GS_REG_PRIM, prim_bits(6, &p));
     ad(GS_REG_RGBAQ, GS_SET_RGBAQ(r, g, b, tex ? 0x80 : 0, 0));
     if (tex) {
@@ -551,6 +710,7 @@ void gsb_rect(RasterState *rs, const uint32_t *cmd)
         ad(GS_REG_XYZ2, GS_SET_XYZ((x + 1024) << 4, (y + 1024) << 4, 0));
     }
     ad(GS_REG_XYZ2, GS_SET_XYZ((x + w + 1024) << 4, (y + h + 1024) << 4, 0));
+    HIRES_END();
 }
 
 void gsb_line(RasterState *rs, uint32_t c0, uint32_t xy0, uint32_t c1, uint32_t xy1, int gouraud, int semi)
@@ -563,6 +723,9 @@ void gsb_line(RasterState *rs, uint32_t c0, uint32_t xy0, uint32_t c1, uint32_t 
     if (dx > 1023 || dx < -1023 || dy > 511 || dy < -511) return;
     apply_state(rs, &p, 0);
     mark_drawn(rs);
+    ad_reserve(0);
+    room(8);
+    HIRES_BEGIN;
     ad(GS_REG_PRIM, prim_bits(1, &p));
     ad(GS_REG_RGBAQ, GS_SET_RGBAQ(c0 & 0xFF, (c0 >> 8) & 0xFF, (c0 >> 16) & 0xFF, 0, 0));
     ad(GS_REG_XYZ2, GS_SET_XYZ((x0 + 1024) << 4, (y0 + 1024) << 4, 0));
@@ -572,6 +735,7 @@ void gsb_line(RasterState *rs, uint32_t c0, uint32_t xy0, uint32_t c1, uint32_t 
     int ex = x1 + (dx > 0) - (dx < 0), ey = y1 + (dy > 0) - (dy < 0);
     if (!dx && !dy) ex = x1 + 1;
     ad(GS_REG_XYZ2, GS_SET_XYZ((ex + 1024) << 4, (ey + 1024) << 4, 0));
+    HIRES_END();
 }
 
 /* GP0 02h: unaffected by draw area, offset and mask; clears the mask bit. */
@@ -594,6 +758,9 @@ void gsb_fill(int x, int y, int w, int h, uint32_t rgb)
         ad(GS_REG_XYZ2, GS_SET_XYZ((px + 1024) << 4, (py + 1024) << 4, 0));
         ad(GS_REG_XYZ2, GS_SET_XYZ((px + pw + 1024) << 4, (py + ph + 1024) << 4, 0));
     }
+#ifdef AC3_GS_HIRES
+    hires_resolve(x, y, w, h);
+#endif
 }
 
 /* GP0 80h: VRAM -> VRAM. Local-to-local transfer when the width allows it,
@@ -618,6 +785,9 @@ int gsb_copy(int sx, int sy, int dx, int dy, int w, int h)
         ad(GS_REG_TRXPOS, GS_SET_TRXPOS(sx, sy, dx, dy, dir));
         ad(GS_REG_TRXREG, GS_SET_TRXREG(w, h));
         ad(GS_REG_TRXDIR, 2);
+#ifdef AC3_GS_HIRES
+        hires_resolve(dx, dy, w, h);
+#endif
         return s_any_gs;
     }
     need_texflush_for(sx, sy, w, h);
@@ -634,6 +804,9 @@ int gsb_copy(int sx, int sy, int dx, int dy, int w, int h)
     ad(GS_REG_XYZ2, GS_SET_XYZ((dx + 1024) << 4, (dy + 1024) << 4, 0));
     ad(GS_REG_UV, GS_SET_UV((sx + w) << 4, (sy + h) << 4));
     ad(GS_REG_XYZ2, GS_SET_XYZ((dx + w + 1024) << 4, (dy + h + 1024) << 4, 0));
+#ifdef AC3_GS_HIRES
+    hires_resolve(dx, dy, w, h);
+#endif
     return s_any_gs;
 }
 
@@ -767,6 +940,44 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
     wait_vsync();
     prof_add(PROF_VSYNC_WAIT, t1);
 
+#ifdef AC3_GS_HIRES
+    /* 2x display: a 16-bit 320x240 (or smaller) framebuffer is shown from its
+     * twin; a framebuffer seen for the first time gets one (filled from the
+     * mirror). 24-bit screens (movies) use the twins' pages: they are dropped. */
+    int hr = -1;
+    if (depth24) {
+        s_hr_off = 1;
+        s_hr[0].valid = s_hr[1].valid = 0;
+        s_hr_cur = -1;
+    } else if (w <= 320 && h <= 240 && !disp_off) {
+        s_hr_off = 0;
+        for (int t = 0; t < 2; t++)
+            if (s_hr[t].valid && s_hr[t].x == x0 && s_hr[t].y == y0 && s_hr[t].w == w && s_hr[t].h == h) hr = t;
+        if (hr < 0) {
+            static int s_hr_last;
+            hr = !s_hr[0].valid ? 0 : !s_hr[1].valid ? 1 : 1 - s_hr_last;
+            s_hr[hr] = (HiresTarget){ 1, x0, y0, w, h, hr ? HIRES_FBP1 : HIRES_FBP0 };
+            if (s_hr_cur == hr) s_hr_cur = -1;
+            hires_resolve(x0, y0, w, h);
+            gsb_flush();
+            dma_channel_wait(DMA_CHANNEL_GIF, 0);
+            s_dma_busy = 0;
+            s_hr_last = hr;
+        }
+    }
+    if (hr >= 0) {
+        if (s_crt_mode != 2) {
+            s_crt_mode = 2;
+            SetGsCrt(1, 2, 0);                                      /* NTSC interlaced, as the 480-line PS1 modes (all 480 lines) */
+        }
+        int magh2 = (2560 + w) / (2 * w) - 1;
+        *GS_REG_PMODE = GS_SET_PMODE(1, 0, 1, 0, 0, 0xFF);
+        *GS_REG_DISPFB1 = GS_SET_DISPFB(s_hr[hr].fbp, 10, GS_PSM_16, 0, 0);
+        *GS_REG_DISPLAY1 = GS_SET_DISPLAY(652, 50, magh2, 0, 2 * w * (magh2 + 1) - 1, 2 * h - 1);
+        *GS_REG_BGCOLOR = GS_SET_BGCOLOR(0, 0, 0);
+        return;
+    }
+#endif
     if (interlaced != s_crt_mode) {
         s_crt_mode = interlaced;
         SetGsCrt(interlaced ? 1 : 0, 2, interlaced ? 0 : 0);       /* NTSC; FIELD mode when interlaced */
@@ -796,6 +1007,11 @@ int gsb_init(void)
     /* fixed state */
     ad(GS_REG_FRAME_1, GS_SET_FRAME(MIRROR_FBP, 16, GS_PSM_16, 0));
     ad(GS_REG_ZBUF_1, GS_SET_ZBUF(0, 0, 1));
+#ifdef AC3_GS_HIRES
+    ad(GS_REG_ZBUF_2, GS_SET_ZBUF(0, 0, 1));
+    ad(GS_REG_TEX1_2, GS_SET_TEX1(0, 0, 0, 0, 0, 0, 0));
+    ad(GS_REG_FRAME_2, GS_SET_FRAME(HIRES_FBP0, 10, GS_PSM_16, 0));
+#endif
     ad(GS_REG_XYOFFSET_1, GS_SET_XYOFFSET(1024 << 4, 1024 << 4));
     ad(GS_REG_PRMODECONT, 1);
     ad(GS_REG_COLCLAMP, 1);
@@ -820,8 +1036,14 @@ int gsb_init(void)
         gsb_upload(960, 448, 64, 64);
         g_gs_readbacks = 0;
     }
-    rt_log("gs: native backend: mirror CT16 1024x512 @page %d, FMV CT24 @page %d, %d texture slots\n",
-           MIRROR_FBP, FMV_FBP, TEXC_SLOTS);
+    rt_log("gs: native backend: mirror CT16 1024x512 @page %d, FMV CT24 @page %d, %d texture slots%s\n",
+           MIRROR_FBP, FMV_FBP, TEXC_SLOTS,
+#ifdef AC3_GS_HIRES
+           ", 2x display targets @pages 128/208"
+#else
+           ""
+#endif
+           );
     return 0;
 }
 
