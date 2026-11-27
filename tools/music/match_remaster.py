@@ -23,6 +23,7 @@ Everything is derived from your own files and stays in your game folder; it
 is never part of the AC3ext repository. Needs numpy, ffmpeg and a C compiler.
 """
 import argparse
+import json
 import glob
 import os
 import shutil
@@ -59,7 +60,11 @@ def music_segments(image):
     audio = ((sub[:, 2] & 4) != 0) & ((sub[:, 2] & 8) == 0) & ((sub[:, 3] == 1) | (sub[:, 3] == 5))
     segs = []
     idx = np.nonzero(audio)[0]
-    keys = (sub[idx, 3].astype(np.int64) << 16) | (sub[idx, 0].astype(np.int64) << 8) | sub[idx, 1]
+    # Streams are told apart by file and channel, and by interleave phase:
+    # disc 2's songs all use channel 255, eight of them interleaved sector by
+    # sector, so the sector position modulo 8 separates them.
+    keys = ((idx.astype(np.int64) % 8) << 24) | (sub[idx, 3].astype(np.int64) << 16) | \
+           (sub[idx, 0].astype(np.int64) << 8) | sub[idx, 1]
     for key in np.unique(keys):
         lbas = idx[keys == key]
         for run in np.split(lbas, np.nonzero(np.diff(lbas) > 64)[0] + 1):
@@ -68,12 +73,12 @@ def music_segments(image):
                 stride = int(np.bincount(d).argmax()) if len(d) else 1
                 segs.append(dict(file=int(key >> 8 & 255), channel=int(key & 255), first=int(run[0]),
                                  last=int(run[-1]), sectors=len(run), stride=stride,
-                                 rate=18900 if key >> 16 == 5 else XA_RATE))
+                                 rate=18900 if (key >> 16) & 255 == 5 else XA_RATE))
     return sorted(segs, key=lambda s: s['first'])
 
 
 def decode_segment(exe, image, seg):
-    out = subprocess.run([exe, image, str(seg['file']), str(seg['channel']), str(seg['first']), str(seg['last'])],
+    out = subprocess.run([exe, image, str(seg['file']), str(seg['channel']), str(seg['first']), str(seg['last']), '8'],
                          check=True, capture_output=True).stdout
     pcm = np.frombuffer(out, dtype=np.int16).reshape(-1, 2).astype(np.float32)
     mono = pcm.mean(axis=1) / 32768.0
@@ -124,10 +129,10 @@ def correlate(track_f, seg_f):
     return score, t - 1
 
 
-def refine(seg_pcm, track_pcm, lag_samples):
-    """Sample-accurate offset: waveform correlation in a 6 s window, +-0.2 s."""
-    w, r = 6 * XA_RATE, int(0.2 * XA_RATE)
-    t0 = max(0, -lag_samples) + XA_RATE * 5
+def refine(seg_pcm, track_pcm, lag_samples, window=6):
+    """Sample-accurate offset: waveform correlation in a window, +-0.2 s."""
+    w, r = window * XA_RATE, int(0.2 * XA_RATE)
+    t0 = max(0, -lag_samples) + min(XA_RATE * 5, max(0, len(track_pcm) - w - 1))
     s0 = lag_samples + t0
     if s0 - r < 0 or s0 + w + r > len(seg_pcm) or t0 + w > len(track_pcm):
         return lag_samples, 0.0, 1.0
@@ -142,6 +147,55 @@ def refine(seg_pcm, track_pcm, lag_samples):
     # was balanced against the sound effects; match the game's level
     gain = float(np.clip(np.linalg.norm(seg_win) / (np.linalg.norm(b) + 1e-9), 0.25, 2.0))
     return lag_samples - r + best, corr, gain
+
+
+def whole_track_matches(pcm, seg_pcm, seg_f, segs):
+    """Every channel where the whole track lines up and its waveform agrees."""
+    f = features(pcm)
+    found = []
+    for si, sf in enumerate(seg_f):
+        score, zero = correlate(f, sf)
+        if not len(score) or score.max() < MIN_SCORE:
+            continue
+        lag = int(score.argmax()) - zero
+        start, wave, gain = refine(seg_pcm[si], pcm, lag * HOP)
+        if wave >= MIN_WAVE:
+            found.append(dict(seg=si, start=start, length=len(pcm), score=float(score.max()), wave=wave, gain=gain))
+    return found
+
+
+SECTION = 30 * XA_RATE          # remastered sections tried on their own
+MIN_SECTION_WAVE = 0.5          # stricter: a short section matches by chance more easily
+
+
+def section_matches(pcm, seg_pcm, seg_f):
+    """For rearranged remasters: 30 s sections, accepted where at least two
+    sections agree on the same place; only the agreeing stretch is used."""
+    votes = {}
+    for off in range(0, max(1, len(pcm) - SECTION), SECTION // 2):
+        part = pcm[off:off + SECTION]
+        f = features(part)
+        for si, sf in enumerate(seg_f):
+            score, zero = correlate(f, sf)
+            if not len(score) or score.max() < MIN_SCORE:
+                continue
+            lag = int(score.argmax()) - zero
+            start, wave, gain = refine(seg_pcm[si], part, lag * HOP, window=4)
+            if wave < MIN_SECTION_WAVE:
+                continue
+            track_start = start - off            # where the whole track would begin
+            key = (si, round(track_start / (XA_RATE // 2)))
+            votes.setdefault(key, []).append((off, track_start, float(score.max()), wave, gain))
+    found = []
+    for (si, _), v in votes.items():
+        if len(v) < 2:
+            continue
+        offs = [o for o, *_ in v]
+        start = int(np.median([t for _, t, *_ in v]))
+        lo, hi = min(offs), max(offs) + SECTION
+        found.append(dict(seg=si, start=start, length=hi, from_frame=lo, score=float(np.mean([x[2] for x in v])),
+                          wave=float(np.mean([x[3] for x in v])), gain=float(np.median([x[4] for x in v]))))
+    return found
 
 
 def ost_tracks(src, tmp):
@@ -180,26 +234,22 @@ def main():
         matches = []
         for ti, path in enumerate(tracks):
             pcm = decode_track(path)
-            f = features(pcm)
-            best = (0.0, None, 0)
-            for si, sf in enumerate(seg_f):
-                score, zero = correlate(f, sf)
-                if len(score) and score.max() > best[0]:
-                    best = (float(score.max()), si, int(score.argmax()) - zero)
             name = os.path.basename(path)
-            if best[0] < MIN_SCORE:
-                print(f'  -- {name}: no match (best {best[0]:.2f})')
+            found = whole_track_matches(pcm, seg_pcm, seg_f, segs)
+            how = 'whole track'
+            if not found:
+                found = section_matches(pcm, seg_pcm, seg_f)
+                how = 'sections'
+            if not found:
+                print(f'  -- {name}: not found in the game data')
                 continue
-            si, lag = best[1], best[2]
-            lag_samples, wave, gain = refine(seg_pcm[si], pcm, lag * HOP)
-            if wave < MIN_WAVE:
-                print(f'  -- {name}: rhythm resembles channel {segs[si]["channel"]} but the waveform does not '
-                      f'(score {best[0]:.2f}, waveform {wave:.2f}): not used')
-                continue
-            matches.append(dict(track=ti, path=path, name=name, seg=si, start=lag_samples, length=len(pcm),
-                                score=best[0], wave=wave, gain=gain))
-            print(f"  ok {name}: channel {segs[si]['channel']} ({segs[si]['rate']} Hz) at {lag_samples / XA_RATE:7.2f} s "
-                  f"(score {best[0]:.2f}, waveform {wave:.2f}, level x{gain:.2f})")
+            for m in found:
+                m.update(track=ti, path=path, name=name)
+                matches.append(m)
+                s_ = segs[m['seg']]
+                print(f"  ok {name}: channel {s_['channel']} (LBA {s_['first']}, {s_['rate']} Hz) at "
+                      f"{m['start'] / XA_RATE:7.2f} s, {how} (score {m['score']:.2f}, waveform {m['wave']:.2f}, "
+                      f"level x{m['gain']:.2f})")
         # Two tracks claiming the same stretch of a channel: keep the better one.
         kept = []
         for m in sorted(matches, key=lambda m: -m['wave']):
@@ -222,23 +272,35 @@ def main():
         for si, s in enumerate(segs):
             ms = sorted((m for m in matches if m['seg'] == si), key=lambda m: m['start'])
             for k, m in enumerate(ms):
-                end = m['start'] + m['length']
+                end = m['start'] + m['length']   # (length: up to the last matched frame)
                 if k + 1 < len(ms):
                     end = min(end, ms[k + 1]['start'])
                 fps = FRAMES_PER_SECTOR * XA_RATE // s['rate']     # sector length in 37.8 kHz frames
-                lo = max(0, m['start']) // fps
+                lo = max(0, m['start'] + m.get('from_frame', 0)) // fps
                 hi = min(s['sectors'], -(-end // fps))
                 if hi <= lo:
                     continue
                 lines.append(f"{s['file']} {s['channel']} {s['first']} {s['stride']} {lo} {hi} {m['start']} "
                              f"T{m['track'] + 1:02d}.PCM {s['rate']}")
+        converted = set()
         for m in matches:
+            if m['track'] in converted:
+                continue
+            converted.add(m['track'])
             out = os.path.join(music, f"T{m['track'] + 1:02d}.PCM")
             subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', m['path'], '-ac', '2', '-ar', str(OUT_RATE),
                             '-af', f"volume={m['gain']:.3f},aresample=resampler=soxr", '-f', 's16le', out], check=True)
+        # Machine-readable record of every match, for audits (MATCHES.JSON).
+        with open(os.path.join(music, 'MATCHES.JSON'), 'w') as f:
+            json.dump([dict(track_no=m['track'] + 1, source=m['name'], file=segs[m['seg']]['file'],
+                            channel=segs[m['seg']]['channel'], first_lba=segs[m['seg']]['first'],
+                            stride=segs[m['seg']]['stride'], rate=segs[m['seg']]['rate'],
+                            start_seconds=round(m['start'] / XA_RATE, 3), method='sections' if 'from_frame' in m
+                            else 'whole track', onset_score=round(m['score'], 3), waveform=round(m['wave'], 3),
+                            level=round(m['gain'], 3)) for m in matches], f, indent=1)
         with open(os.path.join(music, 'MAP.TXT'), 'w') as f:
             f.write('\n'.join(lines) + '\n')
-        print(f'{len(matches)} of {len(tracks)} tracks matched; wrote {music}')
+        print(f'{len(converted)} of {len(tracks)} tracks matched at {len(matches)} places; wrote {music}')
 
 
 if __name__ == '__main__':

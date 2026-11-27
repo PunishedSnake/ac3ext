@@ -112,7 +112,9 @@ int music_replace_sector(u8 file, u8 channel, u8 coding, u32 lba)
         const struct music_entry *e = &entries[i];
         if (e->file != file || e->channel != channel || e->rate != rate || lba < e->first_lba)
             continue;
-        u32 index = (lba - e->first_lba + e->stride / 2) / e->stride;
+        if ((lba - e->first_lba) % e->stride)
+            continue;                   /* another stream interleaved in the same channel */
+        u32 index = (lba - e->first_lba) / e->stride;
         if (index < e->from_sector || index >= e->to_sector)
             continue;
         if (!open_track(e->track))
