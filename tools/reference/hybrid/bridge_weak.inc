@@ -693,7 +693,7 @@ extern "C" __attribute__((weak)) u32 lib_call(u32 fn, u32 a0, u32 a1, u32 a2, u3
 extern "C" __attribute__((weak)) u32 lib_clear_words(u32 fn, u32 p, u32 n) { Sync s; return g_up->lib_clear_words(fn, p, n); }
 extern "C" __attribute__((weak)) u32 libc_memmove(u32 d, u32 s, u32 n) { Sync s; return g_up->libc_memmove(d, s, n); }
 extern "C" __attribute__((weak)) u32 libc_setjmp(u32 buf, u32 ra, u32 sp_, u32 fp, const u32* s, u32 gp) { Sync s; return g_up->libc_setjmp(buf, ra, sp_, fp, s, gp); }
-extern "C" __attribute__((weak)) u32 libc_sprintf_1(u32 buf, u32 fmt, const u32* args, size_t n) { Sync s; return g_up->libc_sprintf(buf, fmt, args, n); }
+extern "C" __attribute__((weak)) u32 libc_sprintf(u32 buf, u32 fmt, const u32* args, size_t n) { Sync s; return g_up->libc_sprintf(buf, fmt, args, n); }
 extern "C" __attribute__((weak)) u32 libc_strcat(u32 d, u32 s) { Sync s; return g_up->libc_strcat(d, s); }
 extern "C" __attribute__((weak)) s32 libc_strcmp(u32 a, u32 b) { Sync s; return g_up->libc_strcmp(a, b); }
 extern "C" __attribute__((weak)) u32 libc_strcpy(u32 d, u32 s) { Sync s; return g_up->libc_strcpy(d, s); }

@@ -31,6 +31,11 @@
 #define AC3_CLAMP(v, lo, hi) ({ __auto_type v_ = (v); __auto_type lo_ = (lo); __auto_type hi_ = (hi); \
                                 v_ < lo_ ? lo_ : hi_ < v_ ? hi_ : v_; })
 #define AC3_ABS(v) ({ __auto_type v_ = (v); v_ < 0 ? -v_ : v_; })
+#define AC3_MAX_LIST(first, ...) ({ __typeof__(first) l_[] = { first, __VA_ARGS__ }; __typeof__(first) m_ = l_[0]; \
+    for (size_t k_ = 1; k_ < AC3_COUNT(l_); k_++) if (m_ < l_[k_]) m_ = l_[k_]; m_; })
+#define AC3_MIN_LIST(first, ...) ({ __typeof__(first) l_[] = { first, __VA_ARGS__ }; __typeof__(first) m_ = l_[0]; \
+    for (size_t k_ = 1; k_ < AC3_COUNT(l_); k_++) if (l_[k_] < m_) m_ = l_[k_]; m_; })
+#define K_ENGINE_PAGE 0x20u   /* first page of the engine (garage) menus */
 #define AC3_SWAP(a, b) do { __auto_type t_ = (a); (a) = (b); (b) = t_; } while (0)
 
 AC3_INLINE u32 AC3_CLZ32(u32 v) { return v ? (u32)__builtin_clz(v) : 32u; }

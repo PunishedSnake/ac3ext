@@ -54,10 +54,10 @@ u32 o2_campaign_brief_begin(void)
     for (s32 entry = 15; entry >= 0; --entry) mem_w16(mem_r32(K_BRIEF) + 0x52C + 160 * entry, 0);
     for (s32 entry = 15; entry >= 0; --entry) mem_w16(mem_r32(K_BRIEF) + 0x1450 + 32 * entry, 0);
     mem_w16(mem_r32(K_MENU) + 0x86, 1);
-    __auto_type pageKind = [&] {
+    auto pageKind(void) {
         const s32 page = mem_r16s(mem_r32(mem_r32(K_BRIEF) + K_PAGE_CURSOR));
         return mem_r8(K_PAGE_TABLE + 8 * ((u32)(page)) + 6);
-    };
+    }
     mem_w32(mem_r32(K_BRIEF) + 0x28, o2_page_has_picture(pageKind()));
     mem_w32(mem_r32(K_BRIEF) + 0x1C, o2_page_layout(pageKind()));
     if (pageKind() != 10) return 10;
@@ -90,10 +90,10 @@ u32 o2_single_brief_begin(void)
     mem_w8(mem_r32(K_BRIEF) + 0xF48, 0); mem_w8(mem_r32(K_BRIEF) + 0xF49, 0);
     for (s32 entry = 15; entry >= 0; --entry) mem_w16(mem_r32(K_BRIEF) + 0x52C + 160 * entry, 0);
     for (s32 entry = 15; entry >= 0; --entry) mem_w16(mem_r32(K_BRIEF) + 0x1450 + 32 * entry, 0);
-    __auto_type pageKind = [&] {
+    auto pageKind(void) {
         const s32 id = mem_r16s(mem_r32(mem_r32(K_BRIEF) + K_PAGE_CURSOR));
         return mem_r8(K_PAGE_TABLE + 8 * ((u32)(id)) + 6);
-    };
+    }
     mem_w32(mem_r32(K_BRIEF) + 0x1C, o2_page_has_picture(pageKind()));
     mem_w32(mem_r32(K_BRIEF) + 0x1C, o2_page_layout(pageKind()));
     mem_w16(mem_r32(K_MENU) + 0x86, 4);

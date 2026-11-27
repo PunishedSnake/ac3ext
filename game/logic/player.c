@@ -527,21 +527,21 @@ void player_explosion_fx(u32 pos, u32 vel)
         fx_80089504(x, y, z);
         return;
     }
-    if (const u32 p = fx_flashes()) {
+    { const u32 p = fx_flashes(); if (p) {
         mem_w32(p, 0xFFFFF);
         mem_w32(p + 4, ((u32)(x)));
         mem_w32(p + 8, ((u32)(y)));
         mem_w32(p + 12, ((u32)(z)));
         mem_w16(p + 22, 0);
         mem_w32(p + 24, 26214656);
-    }
-    if (const u32 q = fx_light()) {
+    } }
+    { const u32 q = fx_light(); if (q) {
         mem_w32(q, 786432);
         mem_w32(q + 4, ((u32)(x)));
         mem_w32(q + 8, ((u32)(y)));
         mem_w32(q + 12, ((u32)(z)));
         mem_w32(q + 20, 45875200);
-    }
+    } }
     const s32 dy = (0 - mem_r32s(vel + 4)) >> 12, dz = (0 - mem_r32s(vel + 8)) >> 12, dx = (0 - mem_r32s(vel)) >> 12;
     for (s32 k = 0; k < 20; ++k) {
         const u32 d = fx_debris();
@@ -580,7 +580,7 @@ void wreck_flames(u32 pos, u32 vel, u32 tick)
     const s32 lo = rand();
     const s32 r = lo | (rand() << 15);
     if (!(tick & 7u)) {
-        if (const u32 p = fx_flashes()) {
+        { const u32 p = fx_flashes(); if (p) {
             mem_w32(p, 917504);
             mem_w16(p + 24, 256);
             mem_w32(p + 4, ((u32)(x)));
@@ -588,9 +588,9 @@ void wreck_flames(u32 pos, u32 vel, u32 tick)
             mem_w32(p + 12, ((u32)(z)));
             mem_w16(p + 22, 0);
             mem_w16(p + 26, ((u32)((r & 0x3F) + 58)));
-        }
+        } }
     }
-    if (const u32 q = fx_flashes()) {
+    { const u32 q = fx_flashes(); if (q) {
         mem_w32(q, 0x100000);
         mem_w16(q + 24, 528);
         mem_w32(q + 4, ((u32)(x)));
@@ -598,7 +598,7 @@ void wreck_flames(u32 pos, u32 vel, u32 tick)
         mem_w32(q + 12, ((u32)(z)));
         mem_w16(q + 22, 0);
         mem_w16(q + 26, ((u32)((r & 0x3F) + 68)));
-    }
+    } }
     if (!(r & 3)) return;
     const u32 d = fx_debris();
     if (!d) return;
@@ -656,7 +656,7 @@ void wreck_scatter_fx(u32 pos, u32 kind)
     const s32 z = mem_r32s(pos + 8) + (((rand() & 0x3F) - 32) << 12);
     const s32 r = rand();
     if (kind & 1u) {
-        if (const u32 p = fx_flashes()) {
+        { const u32 p = fx_flashes(); if (p) {
             mem_w32(p, 8519680);
             mem_w16(p + 16, ((u32)(r & 0x3F)));
             mem_w16(p + 18, ((u32)(-112)));
@@ -667,8 +667,8 @@ void wreck_scatter_fx(u32 pos, u32 kind)
             mem_w32(p + 8, ((u32)(y)));
             mem_w32(p + 12, ((u32)(z)));
             mem_w16(p + 26, ((u32)(((r >> 3) & 0x3F) + 78)));
-        }
-    } else if (const u32 p = fx_flashes()) {
+        } }
+    } else { const u32 p = fx_flashes(); if (p) {
         mem_w32(p, 720892);
         mem_w16(p + 24, 256);
         mem_w32(p + 4, ((u32)(x)));
@@ -676,7 +676,7 @@ void wreck_scatter_fx(u32 pos, u32 kind)
         mem_w32(p + 12, ((u32)(z)));
         mem_w16(p + 22, 0);
         mem_w16(p + 26, ((u32)((r & 0x3F) + 48)));
-    }
+    } }
     if (!(kind & 1u) || !(r & 1)) return;
     const u32 d = fx_debris();
     if (!d) return;
@@ -705,13 +705,13 @@ s32 ground_height(u32 pos, u32 nrm, u32 flags)
         return c;
     }
     const s32 cx = cell(mem_r32s(pos)), cz = cell(mem_r32s(pos + 8));
-    __auto_type flat = [&] {
+    auto flat(void) {
         if (nrm) {
             mem_w16(nrm, 0);
             mem_w16(nrm + 2, 0xF000);
             mem_w16(nrm + 4, 0);
         }
-    };
+    }
     if (!(mem_r16(2u * ((u32)(cx + (cz << 8))) + mem_r32(mem_r32(G_WORLD) + 584)) & 0x1FFu)) {
         flat();
         if (flags) mem_w32(flags, 1);
@@ -1146,14 +1146,14 @@ void runway_start(u32 e, u32 st, u32 ctl, u32 surf, u32 where, u32 short_field)
     mem_w16(v + 4, 0x1000);
     rot_matrix_yxz(e + 0x18, rot);
     for (u32 r = 0; r < 5; ++r) gte_ctc2(r, mem_r32(rot + 4 * r));
-    __auto_type turn = [&] {
+    auto turn(void) {
         gte_mtc2(0, mem_r32(v));
         gte_mtc2(1, mem_r32(v + 4));
         gte_op(0x486012);
         mem_w32(out, gte_mfc2(25));
         mem_w32(out + 4, gte_mfc2(26));
         mem_w32(out + 8, gte_mfc2(27));
-    };
+    }
     turn();
     for (u32 k = 0; k < 12; k += 4) mem_w32(out + k, mem_r32(out + k) << 5);
     mem_w32(e + 0x38, mem_r32(out));
@@ -1378,14 +1378,14 @@ void formation_hold(u32 e, u32 st, u32 surf, u32 tanker)
     mem_w16(v + 2, ((u32)(mem_r32s(tanker + 8) >> 6)));
     mem_w16(v + 4, ((u32)((mem_r32s(tanker + 12) - 0x64000) >> 6)));
     for (u32 r = 0; r < 5; ++r) gte_ctc2(r, mem_r32(rot + 4 * r));
-    __auto_type turn = [&] {
+    auto turn(void) {
         gte_mtc2(0, mem_r32(v));
         gte_mtc2(1, mem_r32(v + 4));
         gte_op(0x486012);
         mem_w32(out, gte_mfc2(25));
         mem_w32(out + 4, gte_mfc2(26));
         mem_w32(out + 8, gte_mfc2(27));
-    };
+    }
     turn();
     mem_w32(e + 8, mem_r32(t + 8) + (mem_r32(out) << 6));
     mem_w32(e + 12, mem_r32(t + 12) + (mem_r32(out + 4) << 6));
@@ -1574,23 +1574,23 @@ void sim_step1(void)
     const u32 st = P();
     const u32 fp = mem_r32(CS());
     const u32 mode = mem_r32(st + 4);
-    __auto_type ctl = [&] { return mem_r32(K_CTL); };
-    __auto_type surf = [&] { return mem_r32(K_CTL_SURF); };
-    __auto_type stick = [&] { return mem_r32(K_CTL_STICK); };
-    __auto_type zero_ctl = [&] {
+    auto ctl(void) { return mem_r32(K_CTL); }
+    auto surf(void) { return mem_r32(K_CTL_SURF); }
+    auto stick(void) { return mem_r32(K_CTL_STICK); }
+    auto zero_ctl(void) {
         const u32 c = ctl();
         for (size_t _i6 = 0; _i6 < 6; ++_i6) { const u32 o = ((const u32[]){8u, 6u, 4u, 0xEu, 0xCu, 0xAu})[_i6]; mem_w16(c + o, 0); }
-    };
-    __auto_type clamp_roll_input = [&] {
+    }
+    auto clamp_roll_input(void) {
         if (mem_r32(P() + 0x10) & 0xFu) {
             const u32 c = ctl();
             if (mem_r16s(c + 8) >= 0x101) mem_w16(c + 8, 0x100);
             if (mem_r16s(mem_r32(K_CTL) + 8) < -0x100) mem_w16(mem_r32(K_CTL) + 8, 0xFF00);
         }
-    };
+    }
     const u32 carrier_flag = mem_r32(K_CARRIER_KIND);
-    __auto_type kind_ne2 = [&] { return mem_r32(K_CARRIER_KIND) == 2 ? 0u : 1u; };
-    __auto_type approach = [&] { return mem_r32(K_APPROACH); };
+    auto kind_ne2(void) { return mem_r32(K_CARRIER_KIND) == 2 ? 0u : 1u; }
+    auto approach(void) { return mem_r32(K_APPROACH); }
     switch (mode) {
     case 1:
     case 4:

@@ -588,7 +588,7 @@ u32 pad_direct_request(u32 port)
     }
     const u32 state = mem_r8(port + K_PORT_STATE);
     if (state == 1 || state == 0 || state == 0xFE || state == 0xFF) return 0;
-    if (const u32 request = mem_r32(port + K_PORT_REQUEST)) lib_call(request, port, 0, 0, 0);
+    { const u32 request = mem_r32(port + K_PORT_REQUEST); if (request) lib_call(request, port, 0, 0, 0); }
     return 0;
 }
 

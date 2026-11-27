@@ -476,7 +476,7 @@ void input_map(u32 pad, u32 in, u32 cfg)
         }
         mem_w32(in + 4, kind);
         load_axes();
-        if (type == 0x73 && option(&Settings::analog_sticks)) {
+        if (type == 0x73 && 0 /* PC setting */) {
             for (u32 k = 0; k < 4; k += 2) {
                 s32 a = 0, b = 0;
                 stick_modern(s16v(mem_r16(axes + 2 * k)), s16v(mem_r16(axes + 2 * k + 2)), &(a), &(b));

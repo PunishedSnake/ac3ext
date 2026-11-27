@@ -227,12 +227,9 @@ u32 libc_strcpy(u32 d, u32 s)
     return d;
 }
 
-u32 libc_sprintf_0(u32 buf, u32 fmt, AC3_TODO(initializer_list) const u32 * args)
-{
-    return libc_sprintf_1(buf, fmt, args.begin(), args.size());
-}
+/* libc_sprintf(..., initializer_list): C callers pass an array (libc_sprintf) */
 
-u32 libc_sprintf_1(u32 buf, u32 fmt, const u32* av, size_t an)
+u32 libc_sprintf(u32 buf, u32 fmt, const u32* av, size_t an)
 {
     size_t argn = 0;
     u32 arg(void) { return argn < an ? av[argn++] : (++argn, 0u); }

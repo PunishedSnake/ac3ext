@@ -86,7 +86,7 @@ u32 terrain_triangle(u32 a, u32 b, u32 c, u32 work)
     const u32 colourA = mem_r32(a + 8);
     const u32 packet = mem_r32(work + 4);
     gte_op(0x280030);
-    Gte::Exact exact[3];
+    Exact exact[3];
     if (g_terrain_exact_on)
         for (u32 i = 0; i < 3; ++i) exact[i] = terrain_exact(&(g_gte_exact_fifo[i]));
     const u32 colourB = mem_r32(b + 8);
@@ -110,7 +110,7 @@ u32 terrain_triangle(u32 a, u32 b, u32 c, u32 work)
     mem_w32(mem_r32(work) + 4 * depth, packet & 0xFFFFFFu);
     for (u32 i = 0; i < 3; ++i) mem_w32(packet + 8 + 12 * i, gte_mfc2(12 + i));
     if (g_terrain_exact_on) {
-        const Gte::Exact* corners[3] = {&exact[0], &exact[1], &exact[2]};
+        const Exact* corners[3] = {&exact[0], &exact[1], &exact[2]};
         terrain_record(packet, corners, 3);
     }
     return packet & 0xFFFFFFu;

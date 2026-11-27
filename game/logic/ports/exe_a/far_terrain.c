@@ -324,12 +324,12 @@ void far_terrain(u32 position, u32 rings, s32 nearCut)
 
     u32 cursor = region + K_OT_BYTES;
     bool full = false;
-    struct Corner {
-        PreciseVertex p;
-        bool ok;
-        double z;
-        u32 word;
-    };
+    typedef struct Corner {
+    PreciseVertex p;
+    bool ok;
+    double z;
+    u32 word;
+} Corner;
      AC3_TODO(std::vector) <Corner> corners;
     void draw(const FarMesh* mesh, const double origin[3], const FarMesh* to, s32 blend, bool tile) {
         if (cursor + 52 * mesh.polygons.size() + 16 > limit) {

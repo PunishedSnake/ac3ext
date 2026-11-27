@@ -698,7 +698,7 @@ u32 lib_clear_words(u32 fn, u32 p, u32 n);
 u32 libc_memmove(u32 d, u32 s, u32 n);
 u32 libc_setjmp(u32 buf, u32 ra, u32 sp_, u32 fp, const u32* s, u32 gp);
 /* libc_sprintf: C++ container in its signature; ported by hand */
-u32 libc_sprintf_1(u32 buf, u32 fmt, const u32* args, size_t n);
+u32 libc_sprintf(u32 buf, u32 fmt, const u32* args, size_t n);
 u32 libc_strcat(u32 d, u32 s);
 s32 libc_strcmp(u32 a, u32 b);
 u32 libc_strcpy(u32 d, u32 s);

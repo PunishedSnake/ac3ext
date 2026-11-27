@@ -35,7 +35,10 @@ u32 draw_sky_rings(void)
     gte_mtc2(6, 0x3C838383u);
     sky_ring_project(kRingA, kPoints, 1);
 
-    struct TextureTile { u32 u, v; u16 clut; };
+    typedef struct TextureTile {
+    u32 u, v;
+    u16 clut;
+} TextureTile;
     TextureTile tile_for(u32 a, u32 b) {
         TextureTile tile{255, 0, 168};
         if (mem_r16s(a + kUv) + mem_r16s(b + kUv) >= 0) { tile.u = 0; tile.clut = 170; }

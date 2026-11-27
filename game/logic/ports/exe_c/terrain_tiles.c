@@ -114,7 +114,7 @@ u32 terrain_draw_tiles(u32 tiles, u32 models, u32 work)
         if (seams & 0x04000000u) mem_w32(work + 48, mem_r32(mem_r32(work + 12) + 4 * column));
         mem_w32(mem_r32(work + 16) + 4 * column, mem_r32(work + 80));
         if (exact) {
-            const Gte::Exact* previous = g_terrain_rows_exact[g_terrain_row ^ 1u];
+            const Exact* previous = g_terrain_rows_exact[g_terrain_row ^ 1u];
             if (seams & 0x08000000u) g_terrain_exact[2] = g_terrain_shared_exact;
             if ((seams & 0x02000000u) && column) g_terrain_exact[0] = previous[column - 1];
             if (seams & 0x04000000u) g_terrain_exact[1] = previous[column];

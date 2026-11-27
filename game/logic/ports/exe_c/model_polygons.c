@@ -91,7 +91,7 @@ u32 model_polygon_list(u32 work, bool quad, u32 colourPath)
             g_model_exact[vertex[0]].ok && g_model_exact[vertex[1]].ok && g_model_exact[vertex[2]].ok &&
             (!quad || g_model_exact[vertex[3]].ok)) {
     double nclip(u32 a, u32 b, u32 c) {
-                const Gte::Exact &p = g_model_exact[a], &q = g_model_exact[b], &r = g_model_exact[c];
+                const Exact &p = g_model_exact[a], &q = g_model_exact[b], &r = g_model_exact[c];
                 return ((double)(p.sx)) * (q.sy - r.sy) + ((double)(q.sx)) * (r.sy - p.sy) +
                        ((double)(r.sx)) * (p.sy - q.sy);
             }
@@ -220,7 +220,7 @@ u32 model_polygon_list(u32 work, bool quad, u32 colourPath)
         if (exactFacing >= 0) {
             PreciseCache::Packet kept;
             for (u32 corner = 0; corner < (quad ? 4u : 3u); ++corner) {
-                const Gte::Exact& e = g_model_exact[vertex[corner]];
+                const Exact& e = g_model_exact[vertex[corner]];
                 kept.v[corner] = PreciseVertex{e.sx, e.sy, e.vx, e.vy, e.vz};
             }
             kept.ok = quad ? 15 : 7;

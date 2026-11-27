@@ -166,12 +166,12 @@ u32 effects_draw(u32 ot, u32 packets)
         const u32 rec = mem_r32(K_FX) + K_FX_FLAGS;
         sun_flare(rec, sun, -mem_r32s(mem_r32(K_AREA) + 4));
         const u32 world = mem_r32(G_WORLD);
-        if (const u32 colour = mem_r32(mem_r32(world + 580) + 112)) {
+        { const u32 colour = mem_r32(mem_r32(world + 580) + 112); if (colour) {
             if (mem_r16s(mem_r32(G_SCENE) + 910) == 25 && mem_r32(mem_r32(world + 40) + 80) == 2)
                 mem_w32(rec, mem_r32(rec) | 4u);
             else
                 sun_disc(rec, colour);
-        }
+        } }
     }
     if (mem_r8(mem_r32(mem_r32(G_WORLD) + 580) + 110)) draw_cloud_layers();
     const u32 weather = mem_r8(mem_r32(mem_r32(G_WORLD) + 580) + 111);
@@ -237,7 +237,7 @@ u32 light_glow(u32 light, u32 work)
     if (((s32)(flag)) < 0) return flag;
     s32 sz = ((s32)(gte_mfc2(19)));
     mem_w32(work + wScreen, gte_mfc2(14));
-    const Gte::Exact centre = g_gte_exact_fifo[2];
+    const Exact centre = g_gte_exact_fifo[2];
     if (sz == 0) sz = 1;
     const s32 phase = ((s32)(((u32)(age)) << 10)) / life;
     const s32 scale = mem_r16s(light + lSize) * mem_r16s(K_EYE_H) / sz;
@@ -380,10 +380,10 @@ u32 light_ring(u32 light, u32 work)
     gte_op(K_RTPT);
     mem_w32(work + wColour, ((u32)(age_level(age, life))));
     mem_w32(work + wFlag, gte_cfc2(31));
-    __auto_type edge = [&] {
+    auto edge(void) {
         mem_w32(work + wInnerXY, gte_mfc2(13));
         mem_w32(work + wOuterXY, gte_mfc2(14));
-    };
+    }
     if (mem_r32s(work + wFlag) >= 0) {
         edge();
         mem_w32(work + wFirstInner, mem_r32(work + wInnerXY));
@@ -472,7 +472,7 @@ u32 light_flash(u32 light, u32 work)
     if (((s32)(flag)) < 0) return flag;
     s32 sz = ((s32)(gte_mfc2(19)));
     const u32 xy = gte_mfc2(14);
-    const Gte::Exact centre = g_gte_exact_fifo[2];
+    const Exact centre = g_gte_exact_fifo[2];
     const double exact = centre.ok && centre.vz > 0 ? AC3_MIN(180.0, radius / ((double)(centre.vz))) : 0.0;
     if (sz == 0) sz = 1;
     radius /= sz;
@@ -646,7 +646,7 @@ u32 sun_flare(u32 rec, s32 kind, s32 floor)
 {
     g_sun_on_screen = false;
     const u32 result = sun_flare_original(rec, kind, floor);
-    if (g_sun_on_screen && (option(&Settings::hdr_sun) || option(&Settings::lens_flare))) sun_enhance(kind);
+    if (g_sun_on_screen && (0 /* PC setting */ || 0 /* PC setting */)) sun_enhance(kind);
     return result;
 }
 
@@ -674,7 +674,7 @@ u32 sun_flare_original(u32 rec, s32 kind, s32 floor)
     const s32 ay = iabs(mem_r16s(w + 0xA));
     if (ay >= 137) return ((u32)(kind)) & 0xFF00u;
     g_sun_on_screen = true;
-    __auto_type brightness = [&] { mem_w32(w + 0xC, ((u32)(((312 - (ax + ay)) << 12) / 312))); };
+    auto brightness(void) { mem_w32(w + 0xC, ((u32)(((312 - (ax + ay)) << 12) / 312))); }
     u32 left;
     if (kind & 0xFF00) {
         for (u32 k = 0; k < 6; ++k) gte_mtc2(k, mem_r32(rec + 0x10 + 4 * k));
@@ -897,7 +897,7 @@ void sun_enhance(s32 kind)
     }
     void halo(s32 cx, s32 cy, s32 r, u32 colour) { disc(cx, cy, wide(r), r, 0xA0, K_HALO_CLUT, K_HALO_PAGE, colour); }
 
-    if (option(&Settings::hdr_sun) && (kind & 0xFF00)) {
+    if (0 /* PC setting */ && (kind & 0xFF00)) {
         const u32 first = q;
         const s32 lift = 2048 + bright / 2;
         halo(sx, sy, 92, rgb_scaled(0x2C, 0x22, 0x16, bright));
@@ -907,7 +907,7 @@ void sun_enhance(s32 kind)
         last = 0;
     }
     const u32 front = q;
-    if (option(&Settings::lens_flare) && (kind & 0xFF)) {
+    if (0 /* PC setting */ && (kind & 0xFF)) {
     u32 clut_of(u32 texture) {
             for (u32 i = 0; i < 10; ++i)
                 if (mem_r8(K_FLARE_TABLE + 8 * i) == texture) return ((u32)(mem_r16(K_FLARE_TABLE + 8 * i + 2)));
@@ -928,7 +928,7 @@ void sun_enhance(s32 kind)
          }
         disc(sx, sy, wide(150), 3, 0xA0, K_HALO_CLUT, K_HALO_PAGE, rgb_scaled(0x58, 0x68, 0x90, 2048 + bright / 2));
     }
-    if (option(&Settings::hdr_sun) && (kind & 0xFF00) && bright > 2048) {
+    if (0 /* PC setting */ && (kind & 0xFF00) && bright > 2048) {
         const s32 v = (bright - 2048) * 16 / 2048;
         mem_w32(q, tag(q + 0x08, 1));
         mem_w32(q + 4, 0xE1000000u | K_FLARE_PAGE);

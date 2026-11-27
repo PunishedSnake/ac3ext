@@ -460,10 +460,10 @@ u32 gpu_run_queue(void)
     }
     psx_set_intr_mask(mem_r32(K_MASK_RUN));
     if (mem_r32(K_QUEUE_HEAD) == mem_r32(K_QUEUE_TAIL) && !(mem_r32(mem_r32(K_DMA2_CHCR)) & K_DMA_BUSY) && mem_r32(K_DRAWING)) {
-        if (const u32 callback = mem_r32(K_DRAW_CALLBACK)) {
+        { const u32 callback = mem_r32(K_DRAW_CALLBACK); if (callback) {
             mem_w32(K_DRAWING, 0);
             lib_call(callback, 0, 0, 0, 0);
-        }
+        } }
     }
     return (mem_r32(K_QUEUE_HEAD) - mem_r32(K_QUEUE_TAIL)) & K_QUEUE_WRAP;
 }

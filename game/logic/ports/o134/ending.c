@@ -287,7 +287,8 @@ u32 o3_sector(u32 p)
     GUEST_FRAME(frame, 0x28);
     const u32 data_at = FRAME_AT(frame, 0x10), sector_at = FRAME_AT(frame, 0x14);
     if (kcd_ring_get(data_at, sector_at)) return 0;
-    const __auto_type sector = [&] { return mem_r32(sector_at); };
+    
+    auto sector(void) { return mem_r32(sector_at); }
     if (!mem_r16(sector() + 6)) mem_w8(p + 0xA0, 1);
     const u32 flags = mem_r8(sector() + 0xC), last = mem_r8(sector() + 0xD), strip = mem_r8(sector() + 0xF);
     const u32 base_cue = mem_r8(sector() + 0x13) & 0xFu;
@@ -367,7 +368,9 @@ u32 o3_movie_tiles(u32 p, u32 pk, u32 ot)
         level = v > 128 ? 128 : v < 0 ? 0 : v;
     }
     const u32 colour = grey(((u32)(level)));
-    struct Tile { u32 w, h, x, y, page0, page1; };
+    typedef struct Tile {
+    u32 w, h, x, y, page0, page1;
+} Tile;
     static const Tile kTiles[4] = {{0x100, 0x100, 0, 0, 0x85, 0x88}, {0x40, 0x100, 0x100, 0, 0x87, 0x8A},
                                        {0x100, 0xE0, 0, 0x100, 0x95, 0x98}, {0x40, 0xE0, 0x100, 0x100, 0x97, 0x9A}};
     for (u32 t = 0; t < 4; ++t, pk += 24) {
@@ -427,10 +430,14 @@ u32 o3_trail(u32 b, u32 ot, u32 pk)
     mem_w16(local + 0xA, 0xFFE0);
     mem_w16(local + 0x10, 0xB4);
     mem_w16(local + 0x12, 0x50);
-    const __auto_type segment = [&] { return mem_r32(b + 0x10); };
-    const __auto_type clock = [&] { return mem_r32s(b + 0x2E4); };
-    const __auto_type start = [&] { return mem_r32s(local + 8 * segment()); };
-    const __auto_type end = [&] { return mem_r32s(local + 8 * segment() + 4); };
+    
+    auto segment(void) { return mem_r32(b + 0x10); }
+    
+    auto clock(void) { return mem_r32s(b + 0x2E4); }
+    
+    auto start(void) { return mem_r32s(local + 8 * segment()); }
+    
+    auto end(void) { return mem_r32s(local + 8 * segment() + 4); }
     
     void add_point(u32 brightness) {
         const u32 x = mem_r16(b), n = mem_r32(b + 0x2D0) + 1;

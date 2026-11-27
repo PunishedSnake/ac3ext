@@ -12,7 +12,7 @@ u32 o2_parent_dialog_tick(void)
     const u32 kDialog = 0x80112DDCu, kMenu = 0x80112DC4u;
     const u32 original = mem_r32(kDialog);
     mem_w32(original + 8, mem_r32(mem_r32(kMenu) + 628));
-    if (mem_r8(original) >= g_kEnginePage) {
+    if (mem_r8(original) >= K_ENGINE_PAGE) {
         o2x_page_tick();
     } else {
         const u32 states = mem_r32(0x8010AD00u + 4 * mem_r8(original));

@@ -403,7 +403,7 @@ u32 o2_card_directory(u32 port)
     if (!o2_cards_poll_end()) return 0xFFFFFFFFu;
     const u32 pattern = FRAME_AT(frame, 16), entry = FRAME_AT(frame, 32);
     mem_w16(mem_r32(K_PILOTS) + 84 + 2 * port, 15);
-    libc_sprintf_0(pattern, 0x800CCE10u, {port});
+    libc_sprintf(pattern, 0x800CCE10u, (const u32[]){port}, 1);
     u32 files = 0;
     if (psx_first_file(pattern, entry)) {
         do {

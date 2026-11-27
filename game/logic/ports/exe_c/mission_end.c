@@ -52,21 +52,21 @@ u32 mission_end_transition(u32 retainedEvent, u32 retainedDelay)
     GUEST_FRAME(frame, 0x28);
     u32 mode = player_mode(), phrase = 255;
     const u32 variant = mem_r32(world() + 8);
-    __auto_type handoff = [&] {
+    auto handoff(void) {
         radio_stop(); mem_w8(mission() + 37, mem_r8(mission() + 40));
         mem_w32(world() + 8, mem_r8(mission() + 40)); request_exit(0x2000u, 1);
         const u32 flags = mem_r32(scene()) | 0x10000000u;
         mem_w32(scene(), flags); return flags;
-    };
-    __auto_type animation = [&] {
+    }
+    auto animation(void) {
         mem_w8(mission() + 49, 2); mem_w8(mission() + 48, 1);
         mem_w16(mission() + 50, 30); mem_w16(mission() + 26, 0);
-    };
-    __auto_type finish = [&] {
+    }
+    auto finish(void) {
         wingmen_route_reset();
         if (mem_r8(mission() + 41)) sound_reset(); else snd_nothing_b();
         mission_end();
-    };
+    }
     const u32 status = mem_r32(K_STATUS);
     if (variant & 2u) {
         if (mode & 0x7000u) return handoff();

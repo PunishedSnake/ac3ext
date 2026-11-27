@@ -16,10 +16,10 @@ u32 quad_exceeds_gpu_span(u32 a, u32 b, u32 c, u32 d)
     
     const s32 ya = ((s16)(a >> 16)), yb = ((s16)(b >> 16));
     const s32 yc = ((s16)(c >> 16)), yd = ((s16)(d >> 16));
-    if (AC3_MAX({ya, yb, yc, yd}) - AC3_MIN({ya, yb, yc, yd}) >= 512) return 1;
+    if (AC3_MAX_LIST(ya, yb, yc, yd) - AC3_MIN_LIST(ya, yb, yc, yd) >= 512) return 1;
     const s32 xa = ((s16)(a)), xb = ((s16)(b));
     const s32 xc = ((s16)(c)), xd = ((s16)(d));
-    return AC3_MAX({xa, xb, xc, xd}) - AC3_MIN({xa, xb, xc, xd}) >= 1024 ? 1u : 0u;
+    return AC3_MAX_LIST(xa, xb, xc, xd) - AC3_MIN_LIST(xa, xb, xc, xd) >= 1024 ? 1u : 0u;
 }
 
 /* 80096518 */

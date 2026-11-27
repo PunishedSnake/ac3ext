@@ -236,12 +236,12 @@ s32 ground_probe(u32 pos, u32 normal, u32 flags)
     if (z < 0) z &= 7;
     if (x >= 256) x = (x & 7) + 248;
     const s32 zz = (z >= 256 ? (z & 7) + 248 : z) << 8;
-    __auto_type no_normal = [&] {
+    auto no_normal(void) {
         if (!normal) return;
         mem_w16(normal, 0);
         mem_w16(normal + 2, 0xF000);
         mem_w16(normal + 4, 0);
-    };
+    }
     if (!(mem_r16(mem_r32(mem_r32(G_WORLD) + 584) + 2 * ((u32)(x + zz))) & 0x1FFu)) {
         no_normal();
         return 0;

@@ -44,7 +44,7 @@ void o2_dialog_first_choice_apply(void)
         mem_w16(mem_r32(K_MENU) + 134, 0); mem_w8(current, 10);
         o2_group_set(2, 0); o2_group_set(0, 0);
     }
-    if (NULL && (choice == 6 || choice == 7)) mem_w8(current, g_kEnginePage + choice - 6);
+    if (NULL && (choice == 6 || choice == 7)) mem_w8(current, K_ENGINE_PAGE + choice - 6);
     o2_fade_set(1, 1, 0, 40);
     mem_w8(dialog() + 1, 0);
     o2_fade_set(2, 1, 0, 40); sound_play(90);
@@ -57,7 +57,8 @@ u32 o2_dialog_first_choice_input(void)
     GUEST_FRAME(frame, 32);
     const bool locked = (mem_r32(scene() + 0x96C) & 0x10u) != 0;
     o2_flag(0x3E, 1);
-    const __auto_type repeat = [&] { return mem_r32(scene() + K_REPEAT); };
+    
+    auto repeat(void) { return mem_r32(scene() + K_REPEAT); }
     bool moved = false;
     
     void move(u32 choice) { moved = true; mem_w8(dialog() + 4, choice); }
@@ -131,7 +132,7 @@ u32 o2_dialog_first_choice_input(void)
     }
     const u32 now = scene();
     if (!(mem_r32(now + K_PRESSED) & 0x20)) return 0;
-    if (const u32 held = mem_r32(now + K_HELD) & 0x5F) return held;
+    { const u32 held = mem_r32(now + K_HELD) & 0x5F; if (held) return held; }
     mem_w8(dialog() + 1, 3);
     mem_w8(dialog() + 3, 1);
     o2_fade_set(1, 3, -1, -1);

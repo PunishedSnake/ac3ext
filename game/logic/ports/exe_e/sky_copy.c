@@ -8,7 +8,7 @@
 u32 sky_copy_strips(u32 ot, u32 packet, u32 area, u32 offset)
 {
     
-    if (fog_off()) return packet;
+    if (false /* PC setting */) return packet;
     GUEST_FRAME(frame, 16);
     const u32 world = mem_r32(G_WORLD);
     const u32 buckets = mem_r32(world + 648);

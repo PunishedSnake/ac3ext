@@ -1564,7 +1564,7 @@ s32 t1_card_free(u32 slot)
     if (!t1_cards_idle()) return -1;
     mem_w16(mem_r32(K_CARDS) + 2 * slot + 0x54, 15);
     const u32 pat = FRAME_AT(f, 0x10), ent = FRAME_AT(f, 0x20);
-    libc_sprintf_0(pat, 0x800CC55Cu, {slot});
+    libc_sprintf(pat, 0x800CC55Cu, (const u32[]){slot}, 1);
     u32 n = 0;
     if (psx_first_file(pat, ent)) {
         u32 at = 0;

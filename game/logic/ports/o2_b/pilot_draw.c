@@ -23,7 +23,7 @@ u32 o2_pilot_time_text(u32 index)
     const u32 minutes = ((u32)((ticks / 1800) % 60));
     const u32 seconds = ((u32)((ticks / 30) % 60));
     mem_w32(FRAME_AT(frame, 16), seconds);
-    libc_sprintf_0(K_TIME_TEXT, 0x800CCDDCu, {hours, minutes, seconds});
+    libc_sprintf(K_TIME_TEXT, 0x800CCDDCu, (const u32[]){hours, minutes, seconds}, 3);
     for (u32 character = 0; character < 12; ++character)
         if (mem_r8(K_TIME_TEXT + character) == ' ') mem_w8(K_TIME_TEXT + character, '0');
     return K_TIME_TEXT;

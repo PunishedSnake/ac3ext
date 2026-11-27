@@ -161,7 +161,7 @@ void controls_novice(u32 pad, u32 stick, u32 ctl, u32 surf, u32 e, u32 fp, u32 s
     }
     const s32 turn = q12(wrap_mul(lift / 4096, mem_r16s(st + 76)));
     mem_w16(e + 26, mem_r16(e + 26) + ((u32)(turn)));
-    const bool both = option(&Settings::normal_controls) != 0;
+    const bool both = 0 /* PC setting */ != 0;
     s32 w2 = 4096;
     if (aroll >= 2048 && !both) w2 = 4096 - ((aroll - 2048) << 12) / 2048;
     const s32 pv = wrap_mul(w2, pitch);

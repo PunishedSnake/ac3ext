@@ -29,7 +29,8 @@ u32 o1_text_sprites(u32 x0, u32 y0, u32 text, u32 ot, u32 rgb, u32 flags)
     GUEST_FRAME(frame, 0x38);
     const s32 period = ((s16)(libc_strlen(text))) + 4;
     const u32 base[3] = {rgb & 0xFFu, (rgb >> 8) & 0xFFu, (rgb >> 16) & 0xFFu};
-    const __auto_type clock = [&] { return mem_r32s(mem_r32(K_SPRITES) + 0x20); };
+    
+    auto clock(void) { return mem_r32s(mem_r32(K_SPRITES) + 0x20); }
     u32 x = 0, line = 0, index = 0;
     for (u32 at = text; mem_r8(at); ++at) {
         if (mem_r8(at) == '\n') {
@@ -126,7 +127,7 @@ u32 o1_saved_account_run(void)
     t1_flag(0x10, mem_r8(state() + 0xD1) == 1 ? 2u : mem_r8(state() + 0x5A));
     t1_flag(3, mem_r32(scene() + 0x394));
     t1_flag(5, (mem_r32(scene() + 0x124) & 0x10u) ? 1u : 0u);
-    if (const u32 pending = cd_pending(1)) return pending;
+    { const u32 pending = cd_pending(1); if (pending) return pending; }
     cd_request_stream(state() + 0x7C, 1, 0);
     return 0;
 }

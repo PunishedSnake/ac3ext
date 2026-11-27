@@ -10,8 +10,8 @@ u32 o2_selector_choose(void)
     
     GUEST_FRAME(frame, 32);
     const u32 kMenu = 0x80112DC4u, kSelector = 0x80112E10u;
-    __auto_type scene = [&] { return mem_r32(G_SCENE); };
-    __auto_type freeSelection = [&] { return (mem_r32(scene() + 0x96C) & 16u) != 0; };
+    auto scene(void) { return mem_r32(G_SCENE); }
+    auto freeSelection(void) { return (mem_r32(scene() + 0x96C) & 16u) != 0; }
     if (freeSelection() && mem_r16s(mem_r32(kMenu) + 0x1C6) != 3) {
         mem_w32(scene() + 0x130, mem_r32(scene() + 0x130) & 0xFFFFFFC3u);
         mem_w32(scene() + 0x12C, mem_r32(scene() + 0x12C) & 0xFFFFFFC3u);
@@ -64,7 +64,7 @@ u32 o2_selector_choose(void)
         }
     }
     if (!(mem_r32(scene() + 0x12C) & 32u)) return 0;
-    if (const u32 held = mem_r32(scene() + 0x128) & 0x5Fu) return held;
+    { const u32 held = mem_r32(scene() + 0x128) & 0x5Fu; if (held) return held; }
     for (size_t _i2 = 0; _i2 < 8; ++_i2) { const u32 fade = ((const u32[]){2u, 1u, 3u, 11u, 5u, 6u, 7u, 8u})[_i2]; o2_fade_set(fade, 3, -1, -1); }
     sound_play(91); sound_play(59); o2_hangar_effect2_exit();
     mem_w16(mem_r32(kSelector) + 2, 2); mem_w16(mem_r32(kSelector), 2);

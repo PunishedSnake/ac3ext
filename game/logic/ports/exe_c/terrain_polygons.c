@@ -33,7 +33,7 @@ Exact terrain_exact(const Exact* e)
     if (!(*e).ok || (g_terrain_delta[0] == 0.0 && g_terrain_delta[1] == 0.0 && g_terrain_delta[2] == 0.0)) return (*e);
     const double view[3] = {(*e).vx + g_terrain_delta[0], (*e).vy + g_terrain_delta[1], (*e).vz + g_terrain_delta[2]};
     PreciseVertex p;
-    Gte::Exact out;
+    Exact out;
     out.ok = gte_project_exact(view, p);
     out.sx = p.sx;
     out.sy = p.sy;
@@ -48,7 +48,7 @@ void terrain_record(u32 packet, const Exact* const* corners, u32 n)
     PreciseCache::Packet kept;
     for (u32 i = 0; i < n; ++i) {
         if (!corners[i]->ok) return;
-        const Gte::Exact& e = *corners[i];
+        const Exact& e = *corners[i];
         kept.v[i] = PreciseVertex{e.sx, e.sy, e.vx, e.vy, e.vz};
     }
     kept.ok = ((u8)((1u << n) - 1u));
@@ -118,7 +118,7 @@ u32 terrain_patch_0(u32 patch, u32 work, s32 levels, u32 orientation)
         mem_w32(mem_r32(work) + 4 * depthSlot, packet & 0xFFFFFFu);
         mem_w32(work + 4, mem_r32(work + 4) + 52);
         if (g_terrain_exact_on) {
-            const Gte::Exact* corners[4];
+            const Exact* corners[4];
             for (u32 i = 0; i < 4; ++i) corners[i] = &g_patch_exact[level][order[i]];
             terrain_record(packet, corners, 4);
         }
@@ -204,7 +204,7 @@ u32 terrain_polygon_list(u32 work, bool gouraud)
         g_terrain_kind = g_terrain_tiles ? (mem_r32(polygon) & 15u) : 0u;
         u32 points[4];
         for (u32 k = 0; k < 4; ++k) points[k] = work + K_PROJECTED_VERTICES + 16 * ((indices >> (8 * k)) & 255u);
-        const Gte::Exact* exact[4] = {};
+        const Exact* exact[4] = {};
         bool facing = false;
         if (g_terrain_exact_on) {
             bool known = true;
@@ -215,7 +215,7 @@ u32 terrain_polygon_list(u32 work, bool gouraud)
             }
             if (known) {
     double nclip(u32 a, u32 b, u32 c) {
-                    const Gte::Exact &p = *exact[a], &q = *exact[b], &r = *exact[c];
+                    const Exact &p = *exact[a], &q = *exact[b], &r = *exact[c];
                     return ((double)(p.sx)) * (q.sy - r.sy) + ((double)(q.sx)) * (r.sy - p.sy) +
                            ((double)(r.sx)) * (p.sy - q.sy);
                 }

@@ -65,7 +65,7 @@ u32 palette_animate(u32 orderTable, u32 packet, u32 list, s32 count)
         gte_ctc2(21, red); gte_ctc2(22, green); gte_ctc2(23, blue);
         gte_mtc2(6, source);
         for (u32 shade = 0; shade < 16; ++shade, depths += 2, packet += 24) {
-            gte_mtc2(8, fog_off() ? 0u : 256 * shade);
+            gte_mtc2(8, false /* PC setting */ ? 0u : 256 * shade);
             gte_op(0x780010u);
             const u32 bucket = orderTable + 4u * ((u32)(mem_r16s(depths)));
             mem_w32(packet, 0x05000000u);

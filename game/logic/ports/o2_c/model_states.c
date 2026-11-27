@@ -186,10 +186,10 @@ u32 o2_catalogue_browse(void)
 {
     
     GUEST_FRAME(frame, 32);
-    __auto_type pressed = [&] { return mem_r32(mem_r32(G_SCENE) + 0x12C); };
-    __auto_type held = [&] { return mem_r32(mem_r32(G_SCENE) + 0x128); };
+    auto pressed(void) { return mem_r32(mem_r32(G_SCENE) + 0x12C); }
+    auto held(void) { return mem_r32(mem_r32(G_SCENE) + 0x128); }
     void hide(u32 fade) { o2_fade_set(fade, 3, 0xFFFFFFFFu, 0xFFFFFFFFu); }
-    __auto_type hideView = [&] { for (size_t _i6 = 0; _i6 < 6; ++_i6) { const u32 fade = ((const u32[]){2u, 8u, 1u, 3u, 11u, 5u})[_i6]; hide(fade); } };
+    auto hideView(void) { for (size_t _i6 = 0; _i6 < 6; ++_i6) { const u32 fade = ((const u32[]){2u, 8u, 1u, 3u, 11u, 5u})[_i6]; hide(fade); } }
     o2_flag(1, 0); o2_flag(2, (held() & 4) ? 1 : 0); o2_flag(3, (held() & 8) ? 1 : 0);
     o2_flag(4, mem_r16s(mem_r32(mem_r32(K_MENU) + 0x16C) + 0x6A) == 2 ? 1 : 0);
     if (pressed() & 8) {

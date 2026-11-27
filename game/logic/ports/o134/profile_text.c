@@ -22,7 +22,7 @@ u32 o1_profile_time_text(u32 rank)
     const u32 seconds = ((u32)(ticks)) / 30;
     const u32 minutes = seconds / 60, hours = minutes / 60;
     mem_w32(FRAME_AT(frame, 16), seconds % 60);
-    libc_sprintf_0(K_TIME_TEXT, 0x800CC52Cu, {hours, minutes % 60, seconds % 60});
+    libc_sprintf(K_TIME_TEXT, 0x800CC52Cu, (const u32[]){hours, minutes % 60, seconds % 60}, 3);
     for (u32 i = 0; i < 12; ++i)
         if (mem_r8(K_TIME_TEXT + i) == ' ') mem_w8(K_TIME_TEXT + i, '0');
     return K_TIME_TEXT;

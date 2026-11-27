@@ -18,7 +18,9 @@ u32 hud_packets_link(void)
     
     GUEST_FRAME(frame, 0x18);
     const u32 ot = mem_r32(mem_r32(G_WORLD) + 16);
-    struct Group { u32 countOffset, packetOffset, stride; };
+    typedef struct Group {
+    u32 countOffset, packetOffset, stride;
+} Group;
     const Group groups[7] = {{{8, 8, 24}, {12, 392, 28}, {16, 504, 40},
         {20, 984, 16}, {24, 2008, 20}, {28, 2168, 40}, {32, 2208, 20}}};
     for (size_t _i1 = 0; _i1 < AC3_COUNT(groups); ++_i1) { __auto_type group = (groups)[_i1]; 

@@ -86,11 +86,11 @@ u32 o2_model_classify(u32 view, u32 objects, u32 submeshes, u32 aircraft, u32 ov
         const s32 x = ((s16)(screenPoint)), y = ((s16)(screenPoint >> 16));
         if (absolute(x) > wrap_add(halfWidth, extent) || absolute(y) > wrap_add(halfHeight, extent)) continue;
         rot_matrix_yxz(position + 16, rotation);
-        if (const u32 caption = mem_r32(entry + 12)) {
+        { const u32 caption = mem_r32(entry + 12); if (caption) {
             const u32 count = mem_r32(captions), record = captions + 8 * count;
             mem_w32(record + 4, caption); mem_w16(record + 8, x); mem_w16(record + 10, y);
             mem_w32(captions, count + 1);
-        }
+        } }
         if (flags & 9) {
             composeRotation(submeshes + 20); submeshes += 56;
         } else if (flags & 2) {

@@ -144,11 +144,11 @@ void hud_blips(void)
         }
         if (!(mem_r32(fl) & 0x1000000u) && mem_r32s(rel + 36) >= due) {
             mem_w32(fl, mem_r32(fl) | 0x1000000u);
-            if (const u32 s = script(56, 32)) msn_vm_exec(s);
+            { const u32 s = script(56, 32); if (s) msn_vm_exec(s); }
         }
         if (mem_r32s(world_of() + 8) > 0 && !(mem_r32(fl) & 0x2000000u) && mem_r32s(rel + 36) >= due) {
             mem_w32(fl, mem_r32(fl) | 0x2000000u);
-            if (const u32 s = script(60, 36)) msn_vm_exec(s);
+            { const u32 s = script(60, 36); if (s) msn_vm_exec(s); }
         }
     }
 }

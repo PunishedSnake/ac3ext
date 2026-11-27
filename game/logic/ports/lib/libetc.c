@@ -126,7 +126,7 @@ void intr_dispatch(void)
         for (u32 n = 0; pending && n < K_INTR_SOURCES; ++n, pending >>= 1) {
             if (!(pending & 1u)) continue;
             mem_w16(mem_r32(K_I_STAT_PTR), ~(1u << n));
-            if (const u32 handler = mem_r32(K_INTR_HANDLERS + 4 * n)) lib_call(handler, 0, 0, 0, 0);
+            { const u32 handler = mem_r32(K_INTR_HANDLERS + 4 * n); if (handler) lib_call(handler, 0, 0, 0, 0); }
         }
         istat = mem_r32(K_I_STAT_PTR);
         mask = mem_r16(K_INTR_MASK);
@@ -219,7 +219,7 @@ void vsync_intr(void)
     GUEST_FRAME(f, 0x20);
     mem_w32(K_VSYNC_COUNT, mem_r32(K_VSYNC_COUNT) + 1);
     for (u32 k = 0; k < 8; ++k)
-        if (const u32 callback = mem_r32(K_VSYNC_CALLBACKS + 4 * k)) lib_call(callback, 0, 0, 0, 0);
+        { const u32 callback = mem_r32(K_VSYNC_CALLBACKS + 4 * k); if (callback) lib_call(callback, 0, 0, 0, 0); }
 }
 
 /* 800A2A2C */
@@ -237,13 +237,13 @@ void dma_intr(void)
 {
     
     GUEST_FRAME(f, 0x30);
-    __auto_type flags = [&] { return (mem_r32(mem_r32(K_DICR_PTR)) >> 24) & 0x7Fu; };
+    auto flags(void) { return (mem_r32(mem_r32(K_DICR_PTR)) >> 24) & 0x7Fu; }
     for (u32 pending = flags(); pending; pending = flags()) {
         for (u32 ch = 0; pending && ch < K_DMA_CHANNELS; ++ch, pending >>= 1) {
             if (!(pending & 1u)) continue;
             const u32 dicr = mem_r32(K_DICR_PTR);
             mem_w32(dicr, mem_r32(dicr) & ((1u << (ch + 24)) | 0xFFFFFFu));
-            if (const u32 callback = mem_r32(K_DMA_CALLBACKS + 4 * ch)) lib_call(callback, 0, 0, 0, 0);
+            { const u32 callback = mem_r32(K_DMA_CALLBACKS + 4 * ch); if (callback) lib_call(callback, 0, 0, 0, 0); }
         }
     }
     const u32 dicr = mem_r32(K_DICR_PTR);

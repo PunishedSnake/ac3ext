@@ -401,11 +401,11 @@ void scene_fades(void)
         fades = which;
         fade = wrap_div(((s32)(((u32)(count)) << shift)), length - from).lo;
     }
-    __auto_type head90 = [&] {
+    auto head90(void) {
         if (((u32)(frame - 1)) >= 0x5Au) return;
         fades = 1;
         fade = 4096 - ((s32)(((u32)(count)) << 12)) / 90;
-    };
+    }
     switch (scene_number()) {
     case 39: tail(150, 1, 12); break;
     case 52: tail(150, 1, 12); break;
@@ -470,10 +470,10 @@ void scene_tick(void)
     if (mem_r16(K_FRAMES_LEFT) < 0x17u) radio_face(255, 0, 0);
     scene_fades();
     const s32 waiting = ((s32)(stream_ring_mark()));
-    __auto_type give_up = [&] {
+    auto give_up(void) {
         mem_w32(K_STATE, 5);
         request_exit(64, mem_r32(world_of() + 8));
-    };
+    }
     if (!mem_r32(K_PLAYING)) {
         if (waiting < 4 && mem_r32(K_LOADED) != 1) {
             const s32 n = mem_r32s(K_STARVED) + 1;

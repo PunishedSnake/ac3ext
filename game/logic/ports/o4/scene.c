@@ -75,7 +75,8 @@ u32 o4_music_update(void)
 {
     
     GUEST_FRAME(frame, 0x50);
-    const __auto_type state = [&] { return mem_r32(0x800D1518u); };
+    
+    auto state(void) { return mem_r32(0x800D1518u); }
     
     u32 pad(u32 offset) { return mem_r32(mem_r32(G_SCENE) + offset); }
     const u32 kHeld = 0x128, kPressed = 0x12C, kRepeat = 0x130;
@@ -115,12 +116,13 @@ u32 o4_music_update(void)
     }
     if (kcd_stream_flags() & 0x40000000u) mem_w32(state(), mem_r32(state()) | 2u);
     else mem_w32(state(), mem_r32(state()) & ~2u);
-    const __auto_type play = [&] {
+    
+    auto play(void) {
         cd_request_stream(kTracks + 12 * mem_r32(state() + 8), 1, 0);
         const u32 s = state(), flags = mem_r32(s) | 1u;
         mem_w32(s + 4, mem_r32(s + 8));
         return flags;
-    };
+    }
     if (command == 2) {
         cd_pause((mem_r32(state()) & 2) ? 0 : 1);
     } else if (command == 1) {
@@ -291,11 +293,11 @@ u32 o4_phase1(void)
     const u32 state = mem_r32(st + K_SCENE_STATE);
     mem_w32(st + K_PACKET_CURSOR, after_text);
     void become(u32 next) { mem_w32(mem_r32(K_STATE) + K_SCENE_STATE, next); }
-    __auto_type fade_color_clear = [&] {
+    auto fade_color_clear(void) {
         mem_w8(mem_r32(K_DISPLAY) + 16, 0);
         mem_w8(mem_r32(K_DISPLAY) + 17, 0);
         mem_w8(mem_r32(K_DISPLAY) + 18, 0);
-    };
+    }
     switch (state) {
     case 0:
         mem_w32(K_FADE, 0);

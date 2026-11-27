@@ -113,11 +113,11 @@ void o2x_text(s32 x, s32 y, const char* s, u32 rgb, u32 font, s32 scale)
 void o2x_options_buttons(void)
 {
     const u32 choice = mem_r8(dialog() + 4);
-    struct Button {
-        s32 y;
-        const char* label;
-        u32 id;
-    };
+    typedef struct Button {
+    s32 y;
+    const char* label;
+    u32 id;
+} Button;
     static const Button kButtons[] = {{218, "GRAPHICS", 6}, {303, "ENHANCE", 7}};
     for (size_t _i1 = 0; _i1 < AC3_COUNT(kButtons); ++_i1) { const Button *b = &(kButtons)[_i1]; 
         const bool on = choice == b->id;
@@ -131,7 +131,7 @@ void o2x_options_buttons(void)
 
 void o2x_page_tick(void)
 {
-    const u32 d = dialog(), page = mem_r8(d) - g_kEnginePage;
+    const u32 d = dialog(), page = mem_r8(d) - K_ENGINE_PAGE;
     const SettingInfo* rows[16];
     u32 n = 0;
     for (u32 i = 0; i < kSettingCount && n < 16; ++i)

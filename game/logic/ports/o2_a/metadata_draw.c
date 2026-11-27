@@ -37,7 +37,7 @@ void o2_metadata_labels_full(void)
     GUEST_FRAME(frame, 48);
     const u32 dialog = mem_r32(K_DIALOG), labels = dialog + 36, palettes = dialog + 132;
     const bool markLabels = mem_r8(dialog + 35) != 0;
-    __auto_type flags = [&] { return mem_r32(mem_r32(K_SCREENS) + 92); };
+    auto flags(void) { return mem_r32(mem_r32(K_SCREENS) + 92); }
     for (u32 i = 10; i < 32; ++i) mem_w8(flags() + i, 0);
     if (markLabels) {
         for (u32 i = 0; i < 15; ++i) {
@@ -114,7 +114,11 @@ void o2_metadata_icons_at(struct guest_frame* frame, u32 palettes, u32 options, 
     }
     const u32 mask = selection(K_ICON_SELECTION);
     o2_entry_position_read(2, entry, FRAME_AT(*frame, 24));
-    struct IconPlacement { s16 x; u16 y, pair; bool right; };
+    typedef struct IconPlacement {
+    s16 x;
+    u16 y, pair;
+    bool right;
+} IconPlacement;
     const IconPlacement layout[] = {
         {45,155,0,false}, {45,304,0,true}, {-1,231,1,false}, {82,231,1,true},
         {235,155,2,false}, {235,304,2,true}, {188,231,3,false}, {271,231,3,true}

@@ -59,7 +59,7 @@ void fx_8008721C(s32 x, s32 y, s32 z)
     
     GUEST_FRAME(f, 48);
     s32 vy = -100;
-    if (const u32 p = fx_flashes()) {
+    { const u32 p = fx_flashes(); if (p) {
         const s32 r = rand();
         mem_w32(p, 2686975);
         mem_w16(p + 22, 134);
@@ -71,7 +71,7 @@ void fx_8008721C(s32 x, s32 y, s32 z)
         mem_w32(p + 8, ((u32)(y)));
         mem_w32(p + 12, ((u32)(z)));
         mem_w16(p + 26, ((u32)((r & 0x7F) + 436)));
-    }
+    } }
     for (s32 k = 0; k < 5; ++k) {
         const u32 q = fx_flashes();
         if (!q) break;
@@ -252,7 +252,7 @@ void fx_80089504(s32 x, s32 y, s32 z)
         mem_w32(p + 12, ((u32)(z + ((u8of(r >> 6) - 128) << 11))));
         mem_w16(p + 26, ((u32)(u8of(v13) + 300)));
     }
-    if (const u32 q = fx_light()) {
+    { const u32 q = fx_light(); if (q) {
         const s32 r = u8of(rand());
         mem_w16(q, 0);
         mem_w16(q + 2, ((u32)((r & 3) + 20)));
@@ -261,7 +261,7 @@ void fx_80089504(s32 x, s32 y, s32 z)
         mem_w32(q + 12, ((u32)(z)));
         mem_w16(q + 20, 0);
         mem_w16(q + 22, ((u32)(r + 1600)));
-    }
+    } }
     s32 life = 580;
     for (s32 k = 0; k < 24; ++k, life += 32) {
         const u32 p = fx_debris();
@@ -331,13 +331,13 @@ void fx_800890D8(s32 x, s32 y, s32 z)
     fx_8008721C(x, y, z);
     fx_800873E0(x, y, z);
     fx_light_at(x, y, z, 117964824);
-    if (const u32 p = fx_timed()) {
+    { const u32 p = fx_timed(); if (p) {
         mem_w32(p + 8, ((u32)(y + 2007040)));
         mem_w32(p, 9961471);
         mem_w32(p + 4, ((u32)(x)));
         mem_w32(p + 12, ((u32)(z - 2457600)));
         mem_w32(p + 16, 0x80088A84u);
-    }
+    } }
     fx_replay_marker(3600u << 16, x, y, z, 0x80089C40u, true);
 }
 
@@ -349,13 +349,13 @@ void fx_80088FBC(s32 x, s32 y, s32 z)
     fx_8008721C(x, y, z);
     fx_800873E0(x, y, z);
     fx_light_at(x, y, z, 117964824);
-    if (const u32 p = fx_timed()) {
+    { const u32 p = fx_timed(); if (p) {
         mem_w32(p + 4, ((u32)(x - 2457600)));
         mem_w32(p + 12, ((u32)(z + 1638400)));
         mem_w32(p, 9306111);
         mem_w32(p + 8, ((u32)(y + 4096000)));
         mem_w32(p + 16, 0x80088A84u);
-    }
+    } }
     fx_replay_marker(3600u << 16, x, y, z, 0x80089C40u, true);
 }
 
@@ -433,13 +433,13 @@ void fx_80088EA8(s32 x, s32 y, s32 z)
     fx_80088B48(x, y, z);
     fx_80088D60(x, y, z);
     fx_light_at(x, y, z, 117964824);
-    if (const u32 p = fx_timed()) {
+    { const u32 p = fx_timed(); if (p) {
         mem_w32(p + 4, ((u32)(x + 3686400)));
         mem_w32(p, 7995391);
         mem_w32(p + 8, ((u32)(y + 4096000)));
         mem_w32(p + 12, ((u32)(z)));
         mem_w32(p + 16, 0x80088A84u);
-    }
+    } }
     fx_replay_marker(58982401, x, y, z, 0x80089C40u, false);
 }
 
@@ -449,13 +449,13 @@ void fx_80089880(s32 x, s32 y, s32 z)
     
     GUEST_FRAME(f, 32);
     fx_80087520(x, y, z);
-    if (const u32 p = fx_timed()) {
+    { const u32 p = fx_timed(); if (p) {
         mem_w32(p + 4, ((u32)(x + 1024000)));
         mem_w32(p + 12, ((u32)(z - 1638400)));
         mem_w32(p, 5898239);
         mem_w32(p + 8, ((u32)(y + 2252800)));
         mem_w32(p + 16, 0x80088A84u);
-    }
+    } }
     fx_replay_marker(58982401, x, y, z, 0x80089C40u, false);
 }
 
@@ -465,13 +465,13 @@ void fx_8008978C(s32 x, s32 y, s32 z)
     
     GUEST_FRAME(f, 32);
     fx_80087520(x, y, z);
-    if (const u32 p = fx_timed()) {
+    { const u32 p = fx_timed(); if (p) {
         mem_w32(p + 4, ((u32)(x + 819200)));
         mem_w32(p + 12, ((u32)(z - 1638400)));
         mem_w32(p, 6029311);
         mem_w32(p + 8, ((u32)(y + 737280)));
         mem_w32(p + 16, 0x80088A84u);
-    }
+    } }
     fx_replay_marker(19660801, x, y, z, 0x80089C40u, false);
 }
 
@@ -776,10 +776,10 @@ void fx_800881BC(s32 x, s32 y, s32 z)
     fx_80087C7C(x, y, z);
     fx_80087EE0(x, y, z);
     fx_light_at(x, y, z, 196608030);
-    if (const u32 p = fx_timed()) {
+    { const u32 p = fx_timed(); if (p) {
         mem_w32(p, 1638399);
         mem_w32(p + 16, 0x8008812Cu);
-    }
+    } }
 }
 
 /* 80083554 */
@@ -789,7 +789,7 @@ void fx_80083554(u32 pos, u32 puff)
     GUEST_FRAME(f, 48);
     const s32 x = mem_r32s(pos), z = mem_r32s(pos + 8);
     s32 y = mem_r32s(pos + 4) - 4300800;
-    if (const u32 p = fx_debris()) {
+    { const u32 p = fx_debris(); if (p) {
         const s32 r = rand();
         mem_w16(p, 10);
         mem_w16(p + 2, ((u32)((r & 0xF) + 40)));
@@ -802,7 +802,7 @@ void fx_80083554(u32 pos, u32 puff)
         mem_w32(p + 12, ((u32)(z)));
         mem_w16(p + 24, 6148);
         mem_w16(p + 26, ((u32)((r & 0x7F) + 200)));
-    }
+    } }
     if (!puff) return;
     s32 vy = -320, life = 200;
     for (s32 k = 0; k < 5; ++k) {
@@ -862,7 +862,7 @@ void fx_smoke(u32 pos, u32 puff, bool large)
     
     GUEST_FRAME(f, 40);
     const s32 x = mem_r32s(pos), y = mem_r32s(pos + 4), z = mem_r32s(pos + 8);
-    if (const u32 p = fx_debris()) {
+    { const u32 p = fx_debris(); if (p) {
         const s32 r = rand();
         const s32 r2 = mix(r);
         mem_w16(p, 10);
@@ -876,7 +876,7 @@ void fx_smoke(u32 pos, u32 puff, bool large)
         mem_w32(p + 8, ((u32)(y + ((u8of(r >> 3) - 128) << 10))));
         mem_w32(p + 12, ((u32)(z + ((u8of(r >> 6) - 128) << 10))));
         mem_w16(p + 26, ((u32)(((r >> 8) & 0x7F) + (large ? 500 : 400))));
-    }
+    } }
     if (!puff) return;
     const u32 q = fx_flashes();
     if (!q) return;
@@ -938,7 +938,7 @@ void fx_80088254(s32 x, s32 y, s32 z)
 {
     
     GUEST_FRAME(f, 40);
-    if (const u32 p = fx_flashes()) {
+    { const u32 p = fx_flashes(); if (p) {
         const s32 r = rand();
         mem_w16(p, ((u32)(~(r & 3))));
         mem_w16(p + 2, ((u32)((r & 0x1F) + 32)));
@@ -952,7 +952,7 @@ void fx_80088254(s32 x, s32 y, s32 z)
         mem_w16(p + 22, 132);
         mem_w16(p + 24, 528);
         mem_w16(p + 26, ((u32)(u8of(s) + 600)));
-    }
+    } }
     for (s32 k = 0; k < 3; ++k) {
         const u32 q = fx_debris();
         if (!q) break;
@@ -1027,7 +1027,7 @@ void cb_80088454(s32 age, u32 e)
     GUEST_FRAME(f, 48);
     if (age < 38 && !(age & 3)) {
         const s32 r = rand();
-        if (const u32 p = fx_debris()) {
+        { const u32 p = fx_debris(); if (p) {
             mem_w16(p, 0);
             mem_w16(p + 2, ((u32)((r & 0x1F) + 30)));
             mem_w32(p + 4, mem_r32(e + 4) - 0x800000u);
@@ -1040,7 +1040,7 @@ void cb_80088454(s32 age, u32 e)
             mem_w16(p + 24, 5892);
             mem_w16(p + 26, ((u32)(u8of(r) + 200)));
             mem_w32(p + 12, z);
-        }
+        } }
     }
     if (age != 90) return;
     const s32 z = mem_r32s(e + 12);

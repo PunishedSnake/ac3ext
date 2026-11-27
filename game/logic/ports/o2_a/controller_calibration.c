@@ -65,7 +65,9 @@ u32 o2_controller_thresholds(void)
     }
     mem_w8(flags() + 20, mem_r8(dialog() + K_STAGE) + 74);
     for (u32 channel = 0; channel < 3; ++channel) mem_w8(FRAME_AT(frame, 24 + channel), 128);
-    struct Line { u16 x0, y0, x1, y1; };
+    typedef struct Line {
+    u16 x0, y0, x1, y1;
+} Line;
     const Line outlines[] = {
         {130,40,150,40}, {130,110,150,110}, {130,180,150,180}, {130,40,130,180}, {150,40,150,180},
         {170,40,190,40}, {170,110,190,110}, {170,180,190,180}, {170,40,170,180}, {190,40,190,180}
@@ -121,7 +123,9 @@ u32 o2_controller_extrema(void)
     for (u32 vertex = 1; vertex < 3; ++vertex) {
         mem_w8(shape + 16 + 4 * vertex, 64); mem_w8(shape + 17 + 4 * vertex, 55); mem_w8(shape + 18 + 4 * vertex, 0);
     }
-    struct ExtremaPoint { u16 yField, xField; };
+    typedef struct ExtremaPoint {
+    u16 yField, xField;
+} ExtremaPoint;
     const ExtremaPoint left[] = {{242,239}, {238,239}, {238,243}, {242,243}};
     const ExtremaPoint right[] = {{240,237}, {236,237}, {236,241}, {240,241}};
     void limitTriangle(u32 centre, u32 origin, ExtremaPoint point) {

@@ -511,7 +511,7 @@ void damage_apply(void)
         u32 hits = mem_r32(e + 84);
         const u32 by = mem_r32(e + 80) & 0x3Fu;
         const s32 mission = mem_r16s(scene + 908);
-        __auto_type explode_sound = [&] { sound_at(mission == 42 ? 88u : i < 32 ? 27u : 29u, e + 8, 0); };
+    auto explode_sound(void) { sound_at(mission == 42 ? 88u : i < 32 ? 27u : 29u, e + 8, 0); }
     u32 attacker_weapon(u32 field) {
             return by >= 32 ? mem_r32(mem_r32(0x800BCEFCu) + 40 * by - 1264) : mem_r32(mem_r32(G_SLOT_RECORDS) + 64 * by + field);
         }

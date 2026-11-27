@@ -117,12 +117,12 @@ s32 tmd_prim(u32 packet, u32 prim)
     }
     get_graph_debug();
     const Layout& l = *layout;
-    __auto_type colours = [&] {
+    auto colours(void) {
         for (u32 k = 0; k < l.corners; ++k) {
             const u32 from = l.flat >= 0 ? ((u32)(l.flat)) : ((u32)(l.gouraud)) + 4 * k;
             for (u32 c = 0; c < 3; ++c) mem_w8(prim + K_PRIM_COLOUR + 4 * k + c, mem_r8(packet + from + c));
         }
-    };
+    }
     if (l.texture) {
         mem_w16(prim + K_PRIM_TPAGE, mem_r16(packet + 10));
         mem_w16(prim + K_PRIM_CLUT, mem_r16(packet + 6));

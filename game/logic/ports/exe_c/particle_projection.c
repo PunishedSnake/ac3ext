@@ -88,10 +88,10 @@ u32 particle_spray_draw(u32 bank)
     
     GUEST_FRAME(frame, 0x40);
     u32 count = 0;
-    struct Exact {
-        Gte::Exact centre;
-        double radius = 0;
-    };
+    typedef struct Exact {
+    Exact centre;
+    double radius;
+} Exact;
     Exact exact[256] = {};
     for (u32 group = 0; group < 3; ++group) {
         u32 mask = mem_r32(bank + 4 * group);
@@ -134,7 +134,7 @@ u32 particle_spray_draw(u32 bank)
             else if (layer < 0) layer = 0;
             mem_w16(sample + 4, layer);
             if (count < exact.size()) {
-                const Gte::Exact& e = g_gte_exact_fifo[2];
+                const Exact& e = g_gte_exact_fifo[2];
                 exact[count].centre = e;
                 exact[count].radius = e.ok && e.vz > 0 ? ((double)(numerator)) / (e.vz / (close ? 2.0 : 1.0)) /
                                                              ((double)(radius))

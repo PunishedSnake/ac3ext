@@ -565,7 +565,7 @@ void debris_burst_fx(u32 pos, u32 vel, u32 kind)
         spray_spawn(pos, 512);
     } else {
         const u32 fx = mem_r32(K_FX);
-        if (const u32 a = pool_take(fx + 1536, 3, 7)) {
+        { const u32 a = pool_take(fx + 1536, 3, 7); if (a) {
             mem_w32(a, 0x100000);
             mem_w16(a + 0x18, 0x100);
             mem_w32(a + 4, x);
@@ -573,8 +573,8 @@ void debris_burst_fx(u32 pos, u32 vel, u32 kind)
             mem_w32(a + 12, z);
             mem_w16(a + 0x16, 0);
             mem_w16(a + 0x1A, ((u32)((r & 0xF) + 0x5A)));
-        }
-        if (const u32 a = pool_take(mem_r32(K_FX) + 1536, 3, 7)) {
+        } }
+        { const u32 a = pool_take(mem_r32(K_FX) + 1536, 3, 7); if (a) {
             mem_w32(a, 0x640000);
             mem_w16(a + 0x10, ((u32)(-sx - 0x40 + (r & 0x7F))));
             mem_w16(a + 0x12, ((u32)(((r >> 3) & 0x7F) - 0xB0)));
@@ -585,7 +585,7 @@ void debris_burst_fx(u32 pos, u32 vel, u32 kind)
             mem_w32(a + 12, z);
             mem_w16(a + 0x14, ((u32)(-sz - 0x40 + ((r >> 6) & 0x7F))));
             mem_w16(a + 0x1A, ((u32)((r & 0x3F) + 0x44)));
-        }
+        } }
     }
     if (!(r & 1)) return;
     const u32 d = pool_take(mem_r32(K_FX) + 4248, 10, 7);

@@ -286,11 +286,11 @@ u32 o4_script_step(u32 script, u32 texts)
         if (left & 0xFFFFu) return 0;
     }
     u32 cmd = script + 4 * ((u32)(mem_r16s(mem_r32(K_STATE) + K_COMMAND)));
-    __auto_type next_command = [&] {
+    auto next_command(void) {
         const u32 s = mem_r32(K_STATE);
         mem_w16(s + K_COMMAND, mem_r16(s + K_COMMAND) + 1);
         cmd += 4;
-    };
+    }
     u32 kind = mem_r8(cmd);
     if (kind < 6) {
         switch (kind) {

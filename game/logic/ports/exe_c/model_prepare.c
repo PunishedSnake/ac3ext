@@ -20,7 +20,7 @@ u32 prepare_model_entries(u32 models, u32 display, u32 submeshes, u32 selectedAi
     const u32 world = mem_r32(G_WORLD), view = mem_r32(world + 40);
     const s32 projection = mem_r16s(view + 36), nearDistance = 12 * projection;
     s32 halfWidth = mem_r16s(view + 32) >> 1, halfHeight = mem_r16s(view + 34) >> 1;
-    const s32 lod = NULL ? 1 << option(&Settings::view_distance) : 1;
+    const s32 lod = NULL ? 1 << 0 /* PC setting */ : 1;
     const u32 objectMatrix = FRAME_AT(frame, 0x10), cockpitAngles = FRAME_AT(frame, 0x30);
     mem_w32(FRAME_AT(frame, 0x98), models);
     mem_w32(FRAME_AT(frame, 0x48), ((u32)(projection))); mem_w32(FRAME_AT(frame, 0x44), ((u32)(nearDistance)));

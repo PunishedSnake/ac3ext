@@ -209,10 +209,10 @@ u32 o2_metadata_icon_option(void)
     }
     mem_w8(flags() + 7, 5 * mem_r8(dialog() + 32) + 18);
     const s32 currentCategory = mem_r16s(dialog() + K_CATEGORY);
-    __auto_type base_flag = [&] {
+    auto base_flag(void) {
         return currentCategory == 1 || currentCategory == 2 ? 15u
             : ((u32)(7 * ((((s32)(mem_r8(dialog() + 30))) - 1) % 2) + 1));
-    };
+    }
     if (mem_r8(option) == 0) {
         mem_w8(flags() + 62, base_flag());
         mem_w8(flags() + 63, base_flag() + 1 + mem_r8(dialog() + 32));

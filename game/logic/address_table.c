@@ -213,7 +213,7 @@ u32 call_engine(u32 fn, u32* r)
     case 0x800AE8F8u: {
         u32 av[16] = {a2, a3};
         for (u32 k = 2; k < 16; ++k) av[k] = arg(k + 2);
-        return libc_sprintf_1(a0, a1, av, 16);
+        return libc_sprintf(a0, a1, av, 16);
     }
     case 0x800AF338u: return psx_close_event(a0);
     case 0x800AF358u: return psx_test_event(a0);

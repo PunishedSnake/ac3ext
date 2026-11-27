@@ -245,6 +245,7 @@ def ctype(t):
 
 # Upstream names that clash with the C library or with our own modules.
 RENAME = {
+    "kEnginePage": "K_ENGINE_PAGE",
     "memset": "lib_memset", "rand": "lib_rand", "distance": "vec_distance",
     "boot": "up_boot", "main_loop": "up_main_loop", "run_phase": "up_run_phase",
 }
@@ -423,6 +424,13 @@ def translate_body(toks, ctx, base_line, local_names, ref_params):
                 close_t = match(toks, p, "<", ">")
                 targ = untok(toks[p + 1:close_t]).strip()
                 p = sig(toks, close_t + 1)
+            if name in ("min", "max") and p < n and toks[p][1] == "(" and toks[sig(toks, p + 1)][1] == "{":
+                close = match(toks, p, "(", ")")
+                lb = sig(toks, p + 1)
+                inner = translate_body(toks[lb + 1:match(toks, lb, "{", "}")], ctx, base_line, local_names, ref_params)
+                out.append(("id", "AC3_%s_LIST(%s)" % (name.upper(), untok(inner).strip())))
+                i = close + 1
+                continue
             if name in STD_FUNCS and p < n and toks[p][1] == "(":
                 close = match(toks, p, "(", ")")
                 args = [translate_body(a, ctx, base_line, local_names, ref_params) for a in split_args(toks[p + 1:close])]
@@ -447,6 +455,10 @@ def translate_body(toks, ctx, base_line, local_names, ref_params):
             k = sig(toks, nxt + 1)
             out.append(("id", gname(toks[k][1]))); i = k + 1; continue
 
+        if v == "Gte" and nv == "::":
+            i = nxt + 1; continue
+        if v == "kEnginePage":
+            out.append(("id", "K_ENGINE_PAGE")); i += 1; continue
         # Game::x
         if v == "Game" and nv == "::":
             i = nxt + 1; continue
@@ -470,6 +482,24 @@ def translate_body(toks, ctx, base_line, local_names, ref_params):
                     continue
             out.append(("id", "__auto_type")); i += 1; continue
 
+        # in-body struct definition: struct NAME { ... };  -> typedef so NAME works alone
+        if v == "struct" and ctx.fs is not None:
+            k = sig(toks, i + 1)
+            b2 = sig(toks, k + 1) if k < n else n
+            if k < n and toks[k][0] == "id" and b2 < n and toks[b2][1] == "{":
+                bc = match(toks, b2, "{", "}")
+                semi = sig(toks, bc + 1)
+                ctx.fs.structs.add(toks[k][1])
+                out.append(("id", struct_text("struct", toks[k][1], toks[b2:bc + 1], ctx)))
+                i = semi + 1 if semi < n and toks[semi][1] == ";" else bc + 1
+                continue
+        # Type{...} temporaries of known structs -> compound literals
+        if kind == "id" and nv == "{" and ctx.fs is not None and v in ctx.fs.structs:
+            close = match(toks, nxt, "{", "}")
+            inner = translate_body(toks[nxt:close + 1], ctx, base_line, local_names, ref_params)
+            out.append(("id", "(%s)%s" % (v, untok(inner))))
+            i = close + 1
+            continue
         if v == "nullptr":
             out.append(("id", "NULL")); i += 1; continue
         if v == "this":
@@ -477,6 +507,32 @@ def translate_body(toks, ctx, base_line, local_names, ref_params):
         if v == "constexpr":
             out.append(("id", "const")); i += 1; continue
 
+        # if (const T x = expr) ...  ->  const T x = expr; if (x) ...
+        if v == "if" and nv == "(":
+            close = match(toks, nxt, "(", ")")
+            cond = untok(toks[nxt + 1:close]).strip()
+            mdecl = re.match(r"^(const\s+)?(u8|u16|u32|s8|s16|s32|bool|auto)\s+(\w+)\s*=\s*(.+)$", cond, re.S)
+            if mdecl and ";" not in cond:
+                vname = mdecl.group(3)
+                inner_locals = dict(local_names)
+                inner_locals[vname] = True
+                expr = untok(translate_body(tokenize(mdecl.group(4)), ctx, base_line, local_names, ref_params))
+                vt = "__auto_type" if mdecl.group(2) == "auto" else mdecl.group(2)
+                end = statement_end(toks, close + 1)
+                k2 = sig(toks, end)
+                while k2 < n and toks[k2][1] == "else":
+                    end = statement_end(toks, k2 + 1)
+                    k2 = sig(toks, end)
+                rest = untok(translate_body(toks[close + 1:end], ctx, base_line, inner_locals, ref_params))
+                out.append(("id", "{ %s%s %s = %s; if (%s)%s }" % (mdecl.group(1) or "", vt, vname, expr.strip(), vname, rest)))
+                i = end
+                continue
+        if v == "option" and nv == "(" and kind == "id":
+            close = match(toks, nxt, "(", ")")
+            out.append(("id", "0 /* PC setting */")); i = close + 1; continue
+        if v == "fog_off" and nv == "(" and kind == "id":
+            close = match(toks, nxt, "(", ")")
+            out.append(("id", "false /* PC setting */")); i = close + 1; continue
         # range-for
         if v == "for" and nv == "(":
             res = translate_range_for(toks, i, nxt, ctx, base_line, local_names, ref_params)
@@ -513,6 +569,10 @@ def translate_body(toks, ctx, base_line, local_names, ref_params):
                 kept = [p for k2, p in enumerate(info["params"]) if k2 not in info["drop"]]
                 for k2, a in enumerate(args):
                     at = untok(translate_body(a, ctx, base_line, local_names, ref_params)).strip()
+                    if at.startswith("{") and k2 < len(kept):
+                        pt = kept[k2]["type"].replace("const", "").replace("&", "").strip()
+                        if pt in fs.structs:
+                            at = "(%s)%s" % (pt, at)
                     if k2 < len(kept) and "&" in kept[k2]["type"] and not (
                             "const" in kept[k2]["type"] and re.search(r"\b(u32|s32|u16|s16|u8|s8|bool|int)\b", kept[k2]["type"])):
                         at = "&(%s)" % at
@@ -560,6 +620,8 @@ def choose_overload(name, args, ctx):
 
 
 def overload_name(name, decl, ctx):
+    if name == "libc_sprintf":
+        return "libc_sprintf"
     decls = ctx.funcs[name]
     if len(decls) == 1:
         return RENAME.get(name, name)
@@ -567,6 +629,12 @@ def overload_name(name, decl, ctx):
 
 
 def call_text(name, args, ctx):
+    if name == "libc_sprintf":
+        a = [untok(x).strip() for x in args]
+        if len(a) == 3 and a[2].startswith("{"):
+            n = len(split_args(tokenize(a[2][1:-1])))
+            return "libc_sprintf(%s, %s, (const u32[])%s, %d)" % (a[0], a[1], a[2], n)
+        return "libc_sprintf(%s)" % ", ".join(a)
     decl, cname = choose_overload(name, args, ctx)
     params = decl["params"]
     out = []
@@ -589,13 +657,48 @@ def call_text(name, args, ctx):
     return "%s(%s)" % (cname, ", ".join(out))
 
 
+def statement_end(toks, i):
+    """Index just past the statement starting at (or after) i, including else branches."""
+    i = sig(toks, i)
+    v = toks[i][1]
+    if v == "{":
+        return match(toks, i, "{", "}") + 1
+    if v in ("if", "for", "while", "switch"):
+        p = sig(toks, i + 1)
+        close = match(toks, p, "(", ")")
+        end = statement_end(toks, close + 1)
+        if v == "if":
+            k = sig(toks, end)
+            if k < len(toks) and toks[k][1] == "else":
+                end = statement_end(toks, k + 1)
+        return end
+    if v == "do":
+        end = statement_end(toks, i + 1)
+        k = sig(toks, end)  # while (...) ;
+        p = sig(toks, k + 1)
+        close = match(toks, p, "(", ")")
+        return sig(toks, close + 1) + 1
+    depth = 0
+    while i < len(toks):
+        t = toks[i][1]
+        if toks[i][0] == "op":
+            if t in "([{": depth += 1
+            elif t in ")]}": depth -= 1
+            elif t == ";" and depth == 0:
+                return i + 1
+        i += 1
+    return i
+
+
 def translate_lambda(toks, br, name, ctx, base_line, local_names, ref_params):
     cap_end = match(toks, br, "[", "]")
     p = sig(toks, cap_end + 1)
-    if toks[p][1] != "(":
-        return None
-    pclose = match(toks, p, "(", ")")
-    params = untok(toks[p + 1:pclose]).strip()
+    if toks[p][1] == "(":
+        pclose = match(toks, p, "(", ")")
+        params = untok(toks[p + 1:pclose]).strip()
+    else:
+        pclose = cap_end          # [&] { ... }: no parameters
+        params = ""
     b = sig(toks, pclose + 1)
     trailing = None
     if toks[b][1] == "->":
@@ -780,12 +883,43 @@ def translate_file(path, funcs, members, ctx_base):
     ctx = Ctx(funcs, members, by_name, dict(ctx_base.consts))
     fs = FileState(ctx)
     ctx.fs = fs
+    includes = []
+    for hdr in SHARED_HEADERS:
+        if re.search(r"#include \"(?:[\w/]*/)?%s\"" % re.escape(os.path.basename(hdr)), read(path)):
+            htext = read(os.path.join(ENGINE, hdr))
+            htext = re.sub(r"^\s*#[^\n]*\n", "", htext, flags=re.M)
+            collect_scope(tokenize(htext), 0, len(tokenize(htext)), fs, collect=True)
+            includes.append('#include "logic/%s.h"' % os.path.splitext(os.path.relpath(os.path.join(ENGINE, hdr), GAME))[0])
     toks = tokenize(text)
     # pass 1: collect local free functions (for call-site rewriting)
     collect_scope(toks, 0, len(toks), fs, collect=True)
     out = []
     collect_scope(toks, 0, len(toks), fs, collect=False, out=out)
-    return rel, [], out, ctx.todo, text
+    return rel, includes, out, ctx.todo, text
+
+
+SHARED_HEADERS = ["sim/game/ports/exe_b/hud_packets.hpp"]
+
+
+def translate_header(hdr, funcs, members, ctx_base):
+    """An upstream header of inline helpers -> a C header of static inline functions."""
+    path = os.path.join(ENGINE, hdr)
+    text = re.sub(r"^\s*#[^\n]*\n", "", read(path), flags=re.M)
+    ctx = Ctx(funcs, members, {}, dict(ctx_base.consts))
+    fs = FileState(ctx)
+    ctx.fs = fs
+    toks = tokenize(text)
+    collect_scope(toks, 0, len(toks), fs, collect=True)
+    for info in fs.local_funcs.values():
+        info["inline"] = True
+    out = []
+    collect_scope(toks, 0, len(toks), fs, collect=False, out=out)
+    body = "\n".join(out).replace("static u32 ", "static inline u32 ").replace("static void ", "static inline void ") \
+        .replace("static s32 ", "static inline s32 ").replace("static bool ", "static inline bool ")
+    rel = os.path.splitext(os.path.relpath(path, GAME))[0]
+    guard = "AC3_LOGIC_" + re.sub(r"\W", "_", rel).upper() + "_H"
+    return rel + ".h", "/* %s.h - translated from upstream %s (tools/port/cxx2c.py) */\n#ifndef %s\n#define %s\n\n#include \"logic/port.h\"\n\n%s\n#endif\n" % (
+        rel, hdr, guard, guard, body)
 
 
 def collect_scope(toks, a, b, fs, collect, out=None, anon=False):
@@ -945,6 +1079,10 @@ def handle_function(hs, toks, body_open, close, fs, collect, out, anon):
     is_member = qname.startswith("Game::")
     name = qname.split("::")[-1]
     params = parse_params(untok(ptoks))
+    if any("initializer_list" in p["type"] for p in params):
+        if not collect and out is not None:
+            out.append("/* %s(..., initializer_list): C callers pass an array (libc_sprintf) */\n" % name)
+        return
     if collect:
         if not is_member:
             drop = [k for k, p in enumerate(params) if CONTEXT_PARAM.match(p["type"].strip())]
@@ -1031,6 +1169,11 @@ def main():
                 f.write("\n")
             f.write("\n".join(bodies))
         report.append((rel, len(bodies), todo))
+    for hdr in SHARED_HEADERS:
+        name, content = translate_header(hdr, funcs, members, base)
+        os.makedirs(os.path.dirname(os.path.join(OUT, name)), exist_ok=True)
+        with open(os.path.join(OUT, name), "w") as f:
+            f.write(content)
     with open(os.path.join(OUT, "translation_report.txt"), "w") as f:
         for rel, nb, todo in report:
             f.write("%-50s %4d functions %4d todo\n" % (rel, nb, todo))

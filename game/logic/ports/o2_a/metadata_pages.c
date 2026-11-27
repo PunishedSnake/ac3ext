@@ -258,7 +258,7 @@ u32 o2_metadata_page_tick(u32 inheritedOffset)
 {
     
     GUEST_FRAME(frame, 32);
-    __auto_type reset = [&] { mem_w32(dialog() + K_PAGE, 0); o2_entry_reset(2, 2); o2_entry_reset(2, 3); o2_group_set(2, 12); };
+    auto reset(void) { mem_w32(dialog() + K_PAGE, 0); o2_entry_reset(2, 2); o2_entry_reset(2, 3); o2_group_set(2, 12); }
     if (mem_r16(scene() + 342) & 0xB) { mem_w32(dialog() + 224, 1); reset(); }
     if (mem_r32(dialog() + K_PAGE) == 0) o2_metadata_font_dispatch();
     if (mem_r32(dialog() + K_PAGE) == 1) {

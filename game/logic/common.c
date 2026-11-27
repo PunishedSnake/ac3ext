@@ -348,10 +348,10 @@ void attitude_step(u32 ang, u32 rates, u32 out)
     mem_w16(r, r0);
     mem_w16(r + 2, mem_r16(rates + 2));
     mem_w16(r + 4, mem_r16(rates + 4));
-    __auto_type pitch = [&] {
+    auto pitch(void) {
         const s32 p = mem_r16s(ang);
         return p < 0 ? -p : p;
-    };
+    }
     void boost(u32 at, s32 limit) {
         const s32 v = mem_r16s(at);
         if ((v < 0 ? -v : v) < limit) mem_w16(at, ((u32)(mem_r16(at) << 1)));
@@ -365,9 +365,9 @@ void attitude_step(u32 ang, u32 rates, u32 out)
     if (pitch() >= 0xFC1) boost(r + 2, 0xC);
     if (pitch() >= 0xFE1) boost(r, 0x10);
     if (pitch() >= 0xFDB) boost(r + 2, 0x10);
-    __auto_type load_rt = [&] {
+    auto load_rt(void) {
         for (u32 k = 0; k < 5; ++k) gte_ctc2(k, mem_r32(mat + 4 * k));
-    };
+    }
     rot_matrix_yxz_14(r, mat);
     load_rt();
     apply_rot_matrix_lv(va, a);

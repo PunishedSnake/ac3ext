@@ -29,16 +29,16 @@ static bool pressed(u32 button, u32 blocked)
 void o2_grid_navigate(bool panel)
 {
     const u32 global = panel ? K_PANEL : K_SELECTOR, countField = panel ? 184 : 596;
-    __auto_type grid = [&] { return mem_r32(global); };
-    __auto_type lastPage = [&] { return ((s32)(mem_r32(grid() + countField) - 1)) / 4; };
-    __auto_type image = [&] {
+    auto grid(void) { return mem_r32(global); }
+    auto lastPage(void) { return ((s32)(mem_r32(grid() + countField) - 1)) / 4; }
+    auto image(void) {
         const s32 page = mem_r8(grid() + 2);
         if (panel) o2_panel_image_column(page); else o2_selector_image_column(page);
-    };
-    __auto_type palette = [&] {
+    }
+    auto palette(void) {
         const u32 column = mem_r8(grid() + 3);
         if (panel) o2_panel_palette(column); else o2_selector_palette(column);
-    };
+    }
     void pageTransition(u32 direction) { mem_w8(flags() + 51, direction); mem_w32(K_COOLDOWN, 12); }
     if (mem_r32(K_COOLDOWN) == 0) {
         const u32 page = mem_r8(grid() + 2);

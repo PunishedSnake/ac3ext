@@ -277,9 +277,9 @@ u32 cd_intr(void)
         const u32 got = cd_getintr();
         if (!got) break;
         if (got & K_INTR_READY)
-            if (const u32 cb = mem_r32(K_READY_CALLBACK)) lib_call(cb, mem_r8(K_READY_STATUS), K_READY_RESULT, 0, 0);
+            { const u32 cb = mem_r32(K_READY_CALLBACK); if (cb) lib_call(cb, mem_r8(K_READY_STATUS), K_READY_RESULT, 0, 0); }
         if (got & K_INTR_SYNC)
-            if (const u32 cb = mem_r32(K_SYNC_CALLBACK)) lib_call(cb, mem_r8(K_SYNC_STATUS), K_SYNC_RESULT, 0, 0);
+            { const u32 cb = mem_r32(K_SYNC_CALLBACK); if (cb) lib_call(cb, mem_r8(K_SYNC_STATUS), K_SYNC_RESULT, 0, 0); }
     }
     const u32 reg = mem_r32(K_REG_INDEX);
     mem_w8(reg, index);

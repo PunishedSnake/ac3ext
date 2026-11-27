@@ -54,7 +54,7 @@ u32 projected_glow(u32 context)
     const u32 scale = gte_cfc2(26) << 3;
     if (((u32)(depth)) - 31u >= 0x77D9u) return scale;
     const s32 size = AC3_MAX(3, ((s32)(scale)) / depth);
-    const Gte::Exact centre = g_gte_exact_fifo[2];
+    const Exact centre = g_gte_exact_fifo[2];
     const u32 word = gte_mfc2(14);
     const u32 bucket = mem_r32(context) + 4u * ((u32)(depth >> 3));
     mem_w32(packet, mem_r32(bucket) | 0x09000000u);

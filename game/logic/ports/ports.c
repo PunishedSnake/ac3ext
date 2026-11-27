@@ -6,11 +6,11 @@
 
 bool port_call(u32 fn, const u32* r, u32* out)
 {
-    struct RestoreHeading {
-        u32& heading;
-        u32 saved;
-        ~RestoreHeading() { heading = saved; }
-    } restore{g_inherited_restart_heading, g_inherited_restart_heading};
+    typedef struct RestoreHeading {
+    u32& heading;
+    u32 saved;
+    /* AC3_TODO: member function ~RestoreHeading() */
+} RestoreHeading; restore{g_inherited_restart_heading, g_inherited_restart_heading};
     g_inherited_restart_heading = r[19];
     if (port_call_exe_a(fn, r, &((*out)))) return true;
     if (port_call_exe_b(fn, r, &((*out)))) return true;

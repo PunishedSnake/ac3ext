@@ -61,7 +61,10 @@ void o2_screen_adjust_input(void)
     
     GUEST_FRAME(frame, 32);
     bool sounded = false;
-    struct Direction { u32 button, field, flag; s32 bound, delta; };
+    typedef struct Direction {
+    u32 button, field, flag;
+    s32 bound, delta;
+} Direction;
     const Direction directions[] = {{8,8,7,12,1},{4,8,9,-12,-1},{2,12,8,8,1},{1,12,6,0,-1}};
     for (size_t _i2 = 0; _i2 < AC3_COUNT(directions); ++_i2) { __auto_type direction = (directions)[_i2]; 
         bool moved = false;
@@ -75,11 +78,11 @@ void o2_screen_adjust_input(void)
         if (moved && !sounded) { sound_play(46); sounded = true; }
      }
     u32 state = scene();
-    __auto_type finish = [&] {
+    auto finish(void) {
         o2_fade_set(1, 1, 0, 30); mem_w8(mem_r32(K_DIALOG) + 1, 1);
         o2_group_set(0, 3); o2_group_set(2, 0x1000);
         const u32 currentView = view(); mem_w32(currentView, mem_r32(currentView) | 2);
-    };
+    }
     if ((mem_r32(state + 300) & 16) && !(mem_r32(state + 296) & 0x2F)) {
         finish(); sound_play(60); return;
     }

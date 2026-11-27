@@ -165,7 +165,7 @@ u32 o2_sound_test(void)
         mem_w16(screen() + 0x23B6, mem_r16(screen() + 0x23B6) + 1);
     const u32 now = scene();
     if (!(mem_r32(now + K_PRESSED) & 0x20)) return 0;
-    if (const u32 held = mem_r32(now + K_HELD) & 0x5F) return held;
+    { const u32 held = mem_r32(now + K_HELD) & 0x5F; if (held) return held; }
     const u32 voice = leave(3);
     mem_w32(scene() + K_PRESSED, 0);
     return voice;

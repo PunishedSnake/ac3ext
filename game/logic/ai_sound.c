@@ -345,7 +345,7 @@ void radio_message_update(void)
 {
     
     GUEST_FRAME(f, 24);
-    __auto_type skip = [&] { return radio_busy() != 0; };
+    auto skip(void) { return radio_busy() != 0; }
     if (mem_r16s(K_MSG_STATE) == 1 && mem_r16s(K_MSG_DELAY) >= 0 && (skip() || (player_mode() & 0x7000u)))
         mem_w16(K_MSG_DELAY, 0xFFFF);
     if (mem_r16s(K_MSG_STATE) == 2) {

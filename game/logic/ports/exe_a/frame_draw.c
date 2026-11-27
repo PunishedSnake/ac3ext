@@ -60,7 +60,7 @@ void model_pass(void)
     const u32 w = mem_r32(G_WORLD);
     g_far_statics.clear();
     for (u32 i = 0; i < 3; ++i) g_far_statics_tr[i] = ((s32)(gte_cfc2(5 + i)));
-    g_far_statics_cut = option(&Settings::view_distance) && !(mem_r32(w) & 0x100u) ? AC3_MIN(28673, g_terrain_far - 2048) : 0;
+    g_far_statics_cut = 0 /* PC setting */ && !(mem_r32(w) & 0x100u) ? AC3_MIN(28673, g_terrain_far - 2048) : 0;
     mem_w32(w + 20,
           draw_model_pass(w + 580, mem_r32(w + 16) + 4, mem_r32(w + 20), FRAME_AT(f, 0x10)));
 }
@@ -73,13 +73,13 @@ void world_pass(void)
     const u32 tiles = FRAME_AT(f, 0x10), half = FRAME_AT(f, 0x128), from = FRAME_AT(f, 0x130);
     const u32 view = mem_r32(mem_r32(G_WORLD) + 40);
     for (u32 k = 0; k < 3; ++k) mem_w16(half + 2 * k, ((u32)(mem_r16s(view + 20 + 2 * k) >> 2)));
-    __auto_type world = [&] { return mem_r32(G_WORLD); };
+    auto world(void) { return mem_r32(G_WORLD); }
     void terrain(u32 pos, bool main) {
-        g_terrain_widen = main && option(&Settings::view_distance) ? 1.1f : 1.0f;
+        g_terrain_widen = main && 0 /* PC setting */ ? 1.1f : 1.0f;
         terrain_outline(pos, half, view + 28, tiles);
         const u32 w = world();
         for (u32 k = 0; k < 8; ++k) gte_ctc2(k, mem_r32(w + 76 + 4 * k));
-        const u32 rings = main ? option(&Settings::view_distance) : 0u;
+        const u32 rings = main ? 0 /* PC setting */ : 0u;
         const s32 cut = rings ? AC3_MIN(28673, g_terrain_far - 2048) : 28673;
         g_terrain_widen = 1.0f;
         g_terrain_near_cut = cut;
@@ -99,8 +99,8 @@ void world_pass(void)
         mem_w32(w + 20, terrain_draw_modes(mem_r32(w + 16) + 4, mem_r32(w + 20)));
     w = world();
     const u32 map = mem_r32(w + 580);
-    if (const u32 n = mem_r32(map + 116))
-        mem_w32(w + 20, palette_animate(mem_r32(w + 16) + 4, mem_r32(w + 20), map + 120, ((s32)(n))));
+    { const u32 n = mem_r32(map + 116); if (n)
+        mem_w32(w + 20, palette_animate(mem_r32(w + 16) + 4, mem_r32(w + 20), map + 120, ((s32)(n)))); }
     w = world();
     if (!(mem_r32(w) & 0x200u))
         mem_w32(w + 20, sky_copy_strips(mem_r32(w + 16) + 4, mem_r32(w + 20), draw_env(), w + 664));
@@ -171,7 +171,7 @@ void draw_passes(void)
     offset_packet(p + 12, mem_r32(v + 16) + 4, mem_r16s(v + 660), mem_r16s(v + 662));
     mem_w32(v + 20, p + 24);
     set_geom_offset(0, 0);
-    if (const u32 ws = option(&Settings::widescreen); ws && NULL) {
+    if (const u32 ws = 0 /* PC setting */; ws && NULL) {
         static const s32 kSqueeze[] = {0x10000, 0xC000, 0xD555, 0x9249};
         g_gte_x_squeeze = kSqueeze[ws & 3u];
         NULL->squeeze = ((float)(g_gte_x_squeeze)) / 65536.0f;
@@ -187,7 +187,7 @@ void draw_passes(void)
             NULL->hud_slot[0] = slot0;
         }
     }
-    const bool clear = fog_off();
+    const bool clear = false /* PC setting */;
     const u32 cueSlope = gte_cfc2(27), cueOffset = gte_cfc2(28);
     if (clear) {
         gte_ctc2(27, 0);

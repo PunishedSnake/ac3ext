@@ -70,7 +70,7 @@ void hit_sparks(u32 pos, u32 kind)
     GUEST_FRAME(f, 48);
     if (kind >= 6) return;
     const s32 x = mem_r32s(pos), y = mem_r32s(pos + 4), z = mem_r32s(pos + 8);
-    if (const u32 p = pool_take(flashes(), 3, 7)) {
+    { const u32 p = pool_take(flashes(), 3, 7); if (p) {
         s32 size = 50;
         mem_w32(p, 0x8FFFFu);
         mem_w32(p + 4, ((u32)(x)));
@@ -80,7 +80,7 @@ void hit_sparks(u32 pos, u32 kind)
         if (kind == 2) size = 100;
         mem_w16(p + 24, 256);
         mem_w16(p + 26, ((u32)(size + (rand() & 0x1F))));
-    }
+    } }
     s32 n = kind == 2 ? 5 : 2;
     do {
         const u32 q = pool_take(debris(), 10, 7);
@@ -244,15 +244,15 @@ void air_burst(u32 pos, u32 vel)
     
     GUEST_FRAME(f, 56);
     const s32 x = mem_r32s(pos), y = mem_r32s(pos + 4), z = mem_r32s(pos + 8);
-    if (const u32 p = pool_take(flashes(), 3, 7)) {
+    { const u32 p = pool_take(flashes(), 3, 7); if (p) {
         mem_w32(p, 0xEFFFFu);
         mem_w32(p + 4, ((u32)(x)));
         mem_w32(p + 8, ((u32)(y)));
         mem_w32(p + 12, ((u32)(z)));
         mem_w16(p + 22, 0);
         mem_w32(p + 24, 0x1000100u);
-    }
-    if (const u32 q = pool_take(lights(), 1, 6)) {
+    } }
+    { const u32 q = pool_take(lights(), 1, 6); if (q) {
         const s32 r = rand();
         mem_w16(q, 0);
         mem_w16(q + 2, ((u32)((r & 3) + 9)));
@@ -261,7 +261,7 @@ void air_burst(u32 pos, u32 vel)
         mem_w32(q + 12, ((u32)(z)));
         mem_w16(q + 20, 0);
         mem_w16(q + 22, ((u32)((r & 0x3F) + 400)));
-    }
+    } }
     const s32 dx = mem_r32s(vel) >> 9, dy = mem_r32s(vel + 4) >> 9, dz = (mem_r32s(vel + 8) >> 9) - 128;
     for (s32 k = 0; k < 8; ++k) {
         const u32 q = pool_take(debris(), 10, 7);
@@ -303,15 +303,15 @@ void fireball(u32 pos, u32 vel, u32 angles)
     
     GUEST_FRAME(f, 56);
     const s32 x = mem_r32s(pos), y = mem_r32s(pos + 4), z = mem_r32s(pos + 8);
-    if (const u32 p = pool_take(flashes(), 3, 7)) {
+    { const u32 p = pool_take(flashes(), 3, 7); if (p) {
         mem_w32(p, 0xEFFFFu);
         mem_w32(p + 4, ((u32)(x)));
         mem_w32(p + 8, ((u32)(y)));
         mem_w32(p + 12, ((u32)(z)));
         mem_w16(p + 22, 0);
         mem_w32(p + 24, 0x1000100u);
-    }
-    if (const u32 q = pool_take(lights(), 1, 6)) {
+    } }
+    { const u32 q = pool_take(lights(), 1, 6); if (q) {
         const s32 r = rand();
         mem_w16(q + 2, ((u32)((r & 3) + 9)));
         mem_w16(q, 0);
@@ -321,7 +321,7 @@ void fireball(u32 pos, u32 vel, u32 angles)
         mem_w32(q + 16, angles);
         mem_w16(q + 20, 1);
         mem_w16(q + 22, ((u32)((r & 0x3F) + 400)));
-    }
+    } }
     const s32 dx = (0 - mem_r32s(vel)) >> 11, dy = (0 - mem_r32s(vel + 4)) >> 11, dz = (0 - mem_r32s(vel + 8)) >> 11;
     for (s32 k = 0; k < 8; ++k) {
         const u32 q = pool_take(debris(), 10, 7);
@@ -367,13 +367,13 @@ void blast_small(s32 x, s32 y, s32 z)
 {
     
     GUEST_FRAME(f, 48);
-    if (const u32 q = pool_take(lights(), 1, 6)) {
+    { const u32 q = pool_take(lights(), 1, 6); if (q) {
         mem_w32(q, 0x29000Au);
         mem_w32(q + 4, ((u32)(x)));
         mem_w32(q + 8, ((u32)(y)));
         mem_w32(q + 12, ((u32)(z)));
         mem_w32(q + 20, 0x3200002u);
-    }
+    } }
     s32 life = 800;
     for (s32 k = 0; k < 20; ++k) {
         const u32 p = pool_take(debris(), 10, 7);
@@ -400,7 +400,7 @@ void blast_large(s32 x, s32 y, s32 z)
 {
     
     GUEST_FRAME(f, 48);
-    if (const u32 p = pool_take(flashes(), 3, 7)) {
+    { const u32 p = pool_take(flashes(), 3, 7); if (p) {
         const s32 r = rand();
         s32 order = -1;
         mem_w16(p, 0xFFFFu);
@@ -428,8 +428,8 @@ void blast_large(s32 x, s32 y, s32 z)
             mem_w32(q + 8, ((u32)(y)));
             mem_w16(q + 22, 0);
         }
-    }
-    if (const u32 q = pool_take(lights(), 1, 6)) {
+    } }
+    { const u32 q = pool_take(lights(), 1, 6); if (q) {
         const s32 r = rand();
         mem_w16(q + 2, ((u32)((r & 3) + 24)));
         mem_w16(q + 20, 1);
@@ -439,7 +439,7 @@ void blast_large(s32 x, s32 y, s32 z)
         mem_w32(q + 8, ((u32)(y)));
         mem_w32(q + 12, ((u32)(z)));
         mem_w32(q + 16, 1024);
-    }
+    } }
     const s32 top = y - 327680;
     for (s32 k = 0; k < 10; ++k) {
         const u32 p = pool_take(debris(), 10, 7);

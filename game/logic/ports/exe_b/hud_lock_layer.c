@@ -4,6 +4,8 @@
  */
 #include "logic/port.h"
 
+#include "logic/ports/exe_b/hud_packets.h"
+
 /* AC3_TODO: using namespace hud_packets; */
 
 /* 8003FD48 */
@@ -11,9 +13,9 @@ u32 lock_draw_hexagon(u32 index, u32 rgb)
 {
     
     GUEST_FRAME(frame, 32);
-    const u32 blip = mem_r32(kBlips + 4 * index);
+    const u32 blip = mem_r32(K_BLIPS + 4 * index);
     if (!blip) return 1;
-    const u32 relation = mem_r32(kRelations + 4 * index);
+    const u32 relation = mem_r32(K_RELATIONS + 4 * index);
     if (!relation) return 1;
     const s32 radius = mem_r16s(blip + 6), x = mem_r16s(blip + 8), y = mem_r16s(blip + 10);
     const s32 left = x - radius, right = x + radius, top = y - radius, bottom = y + radius;
@@ -22,17 +24,17 @@ u32 lock_draw_hexagon(u32 index, u32 rgb)
                                   {20u, upper}, {24u, lower}, {28u, bottom}})
         mem_w32(FRAME_AT(frame, off), ((u32)(value)));
     if (mem_r32(relation) & 0x100u) {
-        polyline(g_m, rgb, {left, upper}, {x, top}, {right, upper});
-        polyline(g_m, rgb, {left, upper}, {left, lower}, {x, bottom});
-        return polyline(g_m, rgb, {right, upper}, {right, lower}, {x, bottom});
+        polyline(rgb, (Point){left, upper}, (Point){x, top}, (Point){right, upper});
+        polyline(rgb, (Point){left, upper}, (Point){left, lower}, (Point){x, bottom});
+        return polyline(rgb, (Point){right, upper}, (Point){right, lower}, (Point){x, bottom});
     }
     const s32 quarter = radius >> 2, eighth = radius >> 3, slope = (9 * eighth) >> 2;
-    polyline(g_m, rgb, {x - quarter, top + eighth}, {x, top}, {x + quarter, top + eighth});
-    polyline(g_m, rgb, {left, upper + slope}, {left, upper}, {left + quarter, upper - eighth});
-    polyline(g_m, rgb, {left, lower - slope}, {left, lower}, {left + quarter, lower + eighth});
-    polyline(g_m, rgb, {x - quarter, bottom - eighth}, {x, bottom}, {x + quarter, bottom - eighth});
-    polyline(g_m, rgb, {right, upper + slope}, {right, upper}, {right - quarter, upper - eighth});
-    return polyline(g_m, rgb, {right, lower - slope}, {right, lower}, {right - quarter, lower + eighth});
+    polyline(rgb, (Point){x - quarter, top + eighth}, (Point){x, top}, (Point){x + quarter, top + eighth});
+    polyline(rgb, (Point){left, upper + slope}, (Point){left, upper}, (Point){left + quarter, upper - eighth});
+    polyline(rgb, (Point){left, lower - slope}, (Point){left, lower}, (Point){left + quarter, lower + eighth});
+    polyline(rgb, (Point){x - quarter, bottom - eighth}, (Point){x, bottom}, (Point){x + quarter, bottom - eighth});
+    polyline(rgb, (Point){right, upper + slope}, (Point){right, upper}, (Point){right - quarter, upper - eighth});
+    return polyline(rgb, (Point){right, lower - slope}, (Point){right, lower}, (Point){right - quarter, lower + eighth});
 }
 
 /* 800401AC */
@@ -40,9 +42,9 @@ u32 lock_draw_cross(u32 index, u32 rgb)
 {
     
     GUEST_FRAME(frame, 16);
-    const u32 blip = mem_r32(kBlips + 4 * index);
+    const u32 blip = mem_r32(K_BLIPS + 4 * index);
     if (!blip) return 1;
-    const u32 relation = mem_r32(kRelations + 4 * index);
+    const u32 relation = mem_r32(K_RELATIONS + 4 * index);
     if (!relation) return 1;
     const s32 radius = mem_r16s(blip + 6), x = mem_r16s(blip + 8), y = mem_r16s(blip + 10);
     const s32 left = x - radius, right = x + radius, top = y - radius, bottom = y + radius;
@@ -50,10 +52,10 @@ u32 lock_draw_cross(u32 index, u32 rgb)
     mem_w32(FRAME_AT(frame, 8), ((u32)(top))); mem_w32(FRAME_AT(frame, 12), ((u32)(bottom)));
     
     u32 draw(Point a, Point b) {
-        const u32 state = mem_r32(kLockBlocks);
-        const u32 packet = mem_r32(kLockPrims) + 8 + 16 * mem_r32(state + 8);
+        const u32 state = mem_r32(K_LOCK_BLOCKS);
+        const u32 packet = mem_r32(K_LOCK_PRIMS) + 8 + 16 * mem_r32(state + 8);
         mem_w32(packet + 4, rgb | 0x42000000u);
-        point(g_m, packet, 8, a); point(g_m, packet, 12, b);
+        point(packet, 8, a); point(packet, 12, b);
         const u32 count = mem_r32(state + 8) + 1;
         mem_w32(state + 8, count);
         return count;
@@ -83,7 +85,7 @@ u32 lock_draw_targets(u32 inheritedColor)
     for (u32 index = 0; index < 64; ++index) {
         const u32 flags = mem_r32(G_SLOT_FLAGS + 4 * index);
         if (!(flags & 0x1000u)) continue;
-        const u32 blip = mem_r32(kBlips + 4 * index);
+        const u32 blip = mem_r32(K_BLIPS + 4 * index);
         if (!blip || !mem_r8(blip)) continue;
         const u32 state = mem_r8(blip);
         if (state == 1) rgb = 0x00FF00;
@@ -95,17 +97,17 @@ u32 lock_draw_targets(u32 inheritedColor)
         mem_w16(FRAME_AT(frame, 0x30), flattened ? y - 4 : y - radius - 4);
         mem_w16(FRAME_AT(frame, 0x38), flattened ? y - 4 : y + radius);
         if (state != 1) {
-            const u32 relation = mem_r32(kRelations + 4 * index);
+            const u32 relation = mem_r32(K_RELATIONS + 4 * index);
             if (!relation) continue;
             if (flags & 0x400u) lock_draw_heading(index);
             const s32 distance = mem_r32s(relation + 4) >> 2;
             const s32 thousands = distance / 1000, hundreds = distance / 100, tens = distance / 10;
             const s32 digits[] = {thousands, hundreds - 10 * thousands, tens - 10 * hundreds, distance - 10 * tens};
-            const u32 block = mem_r32(kLockBlocks);
-            u32 packet = mem_r32(kLockPrims) + 0x1508 + 20 * mem_r32(block + 20);
+            const u32 block = mem_r32(K_LOCK_BLOCKS);
+            u32 packet = mem_r32(K_LOCK_PRIMS) + 0x1508 + 20 * mem_r32(block + 20);
             for (u32 i = 0; i < 4; ++i, packet += 20) {
                 gauge_digit(FRAME_AT(frame, 0x10), digits[i], ((u32)(mem_r16s(FRAME_AT(frame, 0x28)) + 2 + 5 * i)), ((u32)(mem_r16s(FRAME_AT(frame, 0x38)))), 2, packet, 0);
-                const u32 counts = mem_r32(kLockBlocks);
+                const u32 counts = mem_r32(K_LOCK_BLOCKS);
                 mem_w32(counts + 20, mem_r32(counts + 20) + 1);
             }
             lock_draw_type(mem_r8(blip + 3), mem_r16s(FRAME_AT(frame, 0x20)), mem_r16s(FRAME_AT(frame, 0x30)));
