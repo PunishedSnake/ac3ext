@@ -18,12 +18,28 @@
 //
 // The second disc is found by swapping "(Disc 1)" for "(Disc 2)" in the name.
 // Build: tools/reference/build.sh (Linux, g++ >= 13).
+//
+// Built with AC3_HYBRID (tools/reference/hybrid/build.sh) the same runner
+// drives AC3ext's native C game instead (game/): boot, main loop and every
+// ported function run as C; functions not yet ported come from upstream
+// through hybrid/bridge.cpp. Identical hashes for the same input are the
+// test that the C port is exact.
 #include "machine/machine.hpp"
 #include "sim/game/game.hpp"
 #include "sim/gte.hpp"
 #include "sim/memory.hpp"
 #include "vfs/disc_image.hpp"
 #include "vfs/iso9660.hpp"
+
+#ifdef AC3_HYBRID
+extern "C" {
+#include "core/state.h"
+#include "flow/boot.h"
+#include "flow/frame.h"
+#include "flow/phase.h"
+}
+void bridge_attach(ac3::sim::Game *game, ac3::sim::Memory *memory);
+#endif
 
 #include <cstdio>
 #include <cstdlib>
@@ -134,7 +150,14 @@ int main(int argc, char **argv)
         vfs::DiscImage image;
         Bytes exe;
         const auto entry = image.open(disc) ? vfs::iso_find(image, "ACE3.BIN") : std::nullopt;
-        if (!entry || !image.read_bytes(entry->lba, entry->size, exe) || !game.load_exe(exe)) {
+#ifdef AC3_HYBRID
+        bridge_attach(&game, &memory);
+        const bool loaded = entry && image.read_bytes(entry->lba, entry->size, exe) &&
+                            boot_load_executable(exe.data(), static_cast<u32>(exe.size()));
+#else
+        const bool loaded = entry && image.read_bytes(entry->lba, entry->size, exe) && game.load_exe(exe);
+#endif
+        if (!loaded) {
             std::fprintf(stderr, "ac3ref: no ACE3.BIN on %s\n", disc.c_str());
             return 1;
         }
@@ -171,15 +194,24 @@ int main(int argc, char **argv)
         }
     };
 
+#ifdef AC3_HYBRID
+    u32 phase = boot_game();
+#else
     u32 phase = game.boot();
+#endif
     std::printf("ac3ref: booted, field %u, first phase %08X\n", machine.vblank(), phase);
     u32 phases = 0;
     while (machine.vblank() < last_field) {
         // One game frame: run the current phase function, then the main loop
         // picks the next one from its result (as the PC player does).
         const u32 before = phase;
+#ifdef AC3_HYBRID
+        if (!phase_run(phase)) { std::printf("ac3ref: phase %08X is not implemented\n", phase); break; }
+        phase = main_loop_step(g_ac3.phase_result);
+#else
         if (!game.run_phase(phase)) { std::printf("ac3ref: phase %08X is not reimplemented\n", phase); break; }
         phase = game.main_loop(game.phase_result);
+#endif
         if (phase != before) std::printf("ac3ref: field %u phase %08X\n", machine.vblank(), phase);
         ++phases;
     }

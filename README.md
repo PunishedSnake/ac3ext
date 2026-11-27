@@ -30,6 +30,7 @@ the game and are never committed or distributed.
 | `runtime/` | PS2 runtime: guest memory, dispatch gate, CPU services, GTE, I/O |
 | `Makefile` | EE build: runtime + generated code → `build/ac3ext.elf` |
 | `docs/` | Goals, technical notes, build steps, bring-up log |
+| `game/` | The native C game (rewrite in progress, see [game/README.md](game/README.md)) |
 | `runtime/native/` | Native C game functions swapped in for recompiled ones, with an exact-check mode |
 | `tools/reference/` | Headless runner for upstream AC3-decomp: the behavioural reference for the C rewrite |
 | `third_party/psxrecomp` | Recompiler (submodule, PolyForm Noncommercial) |
