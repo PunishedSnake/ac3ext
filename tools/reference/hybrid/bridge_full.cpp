@@ -27,11 +27,13 @@ void full_attach(ac3::machine::Machine *machine, ac3::sim::Gte *gte, ac3::sim::M
 extern "C" {
 struct gte_exact { float sx, sy, vz, vx, vy; bool ok; } g_gte_exact_fifo[3];
 
+#ifndef AC3_OWN_GTE   /* else game/platform/gte.c */
 u32  gte_mfc2(u32 reg)            { return g_gte->mfc2(reg); }
 void gte_mtc2(u32 reg, u32 value) { g_gte->mtc2(reg, value); }
 u32  gte_cfc2(u32 reg)            { return g_gte->cfc2(reg); }
 void gte_ctc2(u32 reg, u32 value) { g_gte->ctc2(reg, value); }
 void gte_op(u32 command)          { g_gte->op(command); }
+#endif
 
 u32 mem_slow_read(u32 addr, u32 size)
 {
