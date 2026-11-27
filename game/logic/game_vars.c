@@ -54,11 +54,13 @@ __attribute__((weak)) void display_far_list(u32 ot_entry, const u32 *words, u32 
     (void)ot_entry; (void)words; (void)count;
 }
 __attribute__((weak)) void gte_note_vertex(u32 key, int fx, int fy) { (void)key; (void)fx; (void)fy; }
-__attribute__((weak)) void display_native_poly(u32 ot, u32 slot, const u32 *words, u32 n, const u16 *frac, s32 depth, u32 fade)
+__attribute__((weak)) void display_native_poly(u32 ot, u32 slot, const u32 *words, u32 n, const u16 *frac, s32 depth, u32 fade,
+                         const u16 *vz, u32 band)
 {
-    (void)ot; (void)slot; (void)words; (void)n; (void)frac; (void)depth; (void)fade;
+    (void)ot; (void)slot; (void)words; (void)n; (void)frac; (void)depth; (void)fade; (void)vz; (void)band;
 }
 __attribute__((weak)) u32 gte_value_frac(u32 xy) { (void)xy; return 0; }
+__attribute__((weak)) void display_far_band(s32 start, s32 end) { (void)start; (void)end; }
 __attribute__((weak)) void gte_packet_note(u32 cmd_addr, const u16 *frac, int n) { (void)cmd_addr; (void)frac; (void)n; }
 __attribute__((weak)) void display_hud_hint(u32 ot_entry, s32 x, s32 y, s32 w, s32 h, s32 squeeze)
 {

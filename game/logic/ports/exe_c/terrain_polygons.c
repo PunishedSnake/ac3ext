@@ -224,7 +224,9 @@ u32 terrain_polygon_list(u32 work, bool gouraud)
                 }
                 u16 f[4];
                 for (u32 k = 0; k < 4; ++k) f[k] = g_proj_frac[(indices >> (8 * k)) & 255u];
-                display_native_poly(ot, (u32)nslot, w, gouraud ? 12 : 9, f, depth, 0);
+                u16 vz[4];
+                for (u32 k = 0; k < 4; ++k) vz[k] = (u16)mem_r32(points[k] + 4);
+                display_native_poly(ot, (u32)nslot, w, gouraud ? 12 : 9, f, depth, 0, vz, 1);
                 continue;
             }
             /* near polygons are subdivided: the original path below */

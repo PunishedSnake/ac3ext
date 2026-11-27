@@ -707,6 +707,7 @@ extern uint32_t g_gpu_cmd_addr;
  * front of it, so polygons are gone from there on and fully drawn
  * FADE_LENGTH nearer, and tiles appear gradually instead of as squares. */
 #define FADE_REACH  1500
+#define FADE_VERTEX 255     /* fade marker: per-vertex alpha instead of FIX */
 #define FADE_LENGTH 6000
 __attribute__((weak)) int gte_poly_notes(uint32_t cmd_addr, const uint32_t *xy, int n, int *fx, int *fy, int *zmax)
 {
@@ -716,7 +717,16 @@ __attribute__((weak)) int gte_poly_notes(uint32_t cmd_addr, const uint32_t *xy, 
 }
 static int s_fade, s_tfade_end;
 void gsb_set_fade(int alpha) { s_fade = alpha; }
-void gsb_set_terrain_fade(int cut) { s_tfade_end = cut ? cut - FADE_REACH : 0; }
+static int s_band[3][2];
+void gsb_set_fade_band(int band, int start, int end)
+{
+    if (band > 0 && band < 3) { s_band[band][0] = start; s_band[band][1] = end; }
+}
+void gsb_set_terrain_fade(int cut)
+{
+    s_tfade_end = cut ? cut - FADE_REACH : 0;
+    gsb_set_fade_band(1, cut ? s_tfade_end - FADE_LENGTH : 0, s_tfade_end);
+}
 
 /* 0 = opaque, -1 = invisible, else alpha 1..127, for a terrain polygon whose
  * farthest vertex has depth zmax */
@@ -937,11 +947,24 @@ void gsb_native_polys(RasterState *rs, const NativePoly *pool, uint16_t head)
         }
         if (maxx - minx > 1023 || maxy - miny > 511) continue;
         if (maxx < rs->clip_x0 || minx > rs->clip_x1 + 1 || maxy < rs->clip_y0 || miny > rs->clip_y1 + 1) continue;
-        int fade = np->fade ? np->fade : s_fade;
-        if (!fade && s_tfade_end && !(op & 0x02)) {
-            fade = terrain_fade_z(np->depth);
-            if (fade < 0) continue;
+        /* fade by depth, per vertex: the GS blends with each vertex's alpha
+         * (interpolated across the polygon), so the edge of the drawn ground
+         * is a smooth gradient instead of whole polygons or tiles */
+        int av[4] = { 256, 256, 256, 256 }, vfade = 0;
+        if (np->band && !(op & 0x02)) {
+            const int bs = s_band[np->band][0], be = s_band[np->band][1];
+            if (be > bs) {
+                int all_gone = 1;
+                for (int v = 0; v < n; v++) {
+                    const int z = np->vz[v];
+                    av[v] = z <= bs ? 256 : z >= be ? 0 : (be - z) * 256 / (be - bs);
+                    if (av[v] < 256) vfade = 1;
+                    if (av[v] > 0) all_gone = 0;
+                }
+                if (all_gone) continue;
+            }
         }
+        int fade = vfade ? FADE_VERTEX : np->fade ? np->fade : s_fade;
         const uint32_t uv0 = tex ? cmd[2] : 0, uv1 = tex ? (g ? cmd[5] : cmd[4]) : 0;
         /* only what changed: a texture page or blending kind needs the full
          * state; palette, shading and fade have their own cheap switches */
@@ -958,6 +981,8 @@ void gsb_native_polys(RasterState *rs, const NativePoly *pool, uint16_t head)
             q.dither_ok = s_dither && (g || (tex && !q.raw));
             if (!q.semi) q.fade = fade;
             apply_state(rs, &q, 0);
+            if (q.fade == FADE_VERTEX)               /* Cs * As + Cd * (1 - As), As from the vertices */
+                set_reg(GS_REG_ALPHA_1, GS_SET_ALPHA(0, 1, 0, 1, 0), &s_alpha);
             if (!have_state) mark_drawn(rs);
             p = q;
             have_state = 1;
@@ -975,7 +1000,10 @@ void gsb_native_polys(RasterState *rs, const NativePoly *pool, uint16_t head)
             if (fade != fade_prev && !p.semi) {     /* fade: the blend factor only */
                 fade_prev = fade;
                 p.fade = fade;
-                if (fade) {
+                if (fade == FADE_VERTEX) {
+                    set_reg(GS_REG_ALPHA_1, GS_SET_ALPHA(0, 1, 0, 1, 0), &s_alpha);
+                    set_flag(GS_REG_PABE, 0, &s_pabe);
+                } else if (fade) {
                     set_reg(GS_REG_ALPHA_1, GS_SET_ALPHA(0, 1, 2, 1, fade), &s_alpha);
                     set_flag(GS_REG_PABE, 0, &s_pabe);
                 } else {
@@ -999,8 +1027,11 @@ void gsb_native_polys(RasterState *rs, const NativePoly *pool, uint16_t head)
 #endif
         AD_PUT(qw, GS_REG_PRIM, prim_bits(quad ? 4 : 3, &p) | (twin ? 1ull << 9 : 0));
         const int base_u = (tex && p.depth >= 2) ? p.tpx : 0, base_v = (tex && p.depth >= 2) ? p.tpy : 0;
-        const uint32_t a = tex ? 0x80u : 0u;
         for (int v = 0; v < n; v++) {
+            /* vertex alpha: textured, As = texel alpha (40h) x A / 128, so A
+             * up to FFh gives 1; untextured, As = A / 128 */
+            const uint32_t a = fade == FADE_VERTEX ? (tex ? (uint32_t)(av[v] > 255 ? 255 : av[v]) : (uint32_t)av[v] >> 1)
+                                                   : (tex ? 0x80u : 0u);
             const uint32_t c = g ? cmd[3 * v] : cmd[0];
             uint32_t r = c & 0xFF, gg = (c >> 8) & 0xFF, b = (c >> 16) & 0xFF;
             if (p.raw) r = gg = b = 0x80;

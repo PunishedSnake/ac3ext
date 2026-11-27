@@ -46,7 +46,7 @@
 
 int g_view_distance;          /* 0 off, 1..3: 2x, 4x, 8x (AC3EXT.CFG) */
 
-typedef struct { u32 w[13]; u16 depth; u8 n, fade; u16 frac[4]; } FarPoly;
+typedef struct { u32 w[13]; u16 depth; u8 n, fade; u16 frac[4]; u16 vz[4]; } FarPoly;
 
 /* Tile models decoded once per map into native arrays (the guest layout
  * costs more to unpack than to project). */
@@ -258,6 +258,8 @@ static inline u32 page_group(u32 page)
     return 15;
 }
 
+static inline u16 vz4(float z) { const s32 v = (s32)z >> 2; return (u16)(v < 0 ? 0 : v > 65535 ? 65535 : v); }
+
 /* Narrows [lo, hi] to the x where k x + c <= bound. */
 static inline void clip_run(float *lo, float *hi, float k, float c, float bound)
 {
@@ -393,15 +395,14 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
                     if (vzs[k1] > zmax) zmax = vzs[k1];
                     if (vzs[k2] > zmax) zmax = vzs[k2];
                     if (vzs[k3] > zmax) zmax = vzs[k3];
-                    /* fade: opaque until fade_from, gone at farthest */
-                    u32 fade = 0;
-                    if (zmax > fade_from) {
-                        const float a = (farthest - zmax) / (farthest - fade_from);
-                        if (a <= 0.02f) continue;
-                        fade = (u32)(s32)(a * 128.0f);
-                        if (fade < 1) fade = 1;
-                        if (fade > 127) fade = 0;
-                    }
+                    /* fade: per vertex, opaque until fade_from and gone at
+                     * farthest (the GS interpolates it across the polygon) */
+                    float zmin = vzs[k0];
+                    if (vzs[k1] < zmin) zmin = vzs[k1];
+                    if (vzs[k2] < zmin) zmin = vzs[k2];
+                    if (vzs[k3] < zmin) zmin = vzs[k3];
+                    if (zmin >= farthest) continue;
+                    const u32 fade = 0;
                     /* depth cue from the quad's last-group vertex, as upstream */
                     const u32 last = AC3_MIN(3 * (k0 / 3) + 2, (u32)m->nv - 1);
                     float q = h * 65536.0f / (vzs[last] > 1.0f ? vzs[last] : 1.0f);
@@ -431,6 +432,7 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
                     }
                     f->fade = (u8)fade;
                     f->frac[0] = s_vfrac[k0]; f->frac[1] = s_vfrac[k1]; f->frac[2] = s_vfrac[k2]; f->frac[3] = s_vfrac[k3];
+                    f->vz[0] = vz4(vzs[k0]); f->vz[1] = vz4(vzs[k1]); f->vz[2] = vz4(vzs[k2]); f->vz[3] = vz4(vzs[k3]);
                     /* 64 depth bands, and within a band 16 groups by texture
                      * page and palette: far tiles barely overlap, and the GS
                      * then changes texture far less often */
@@ -451,11 +453,12 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
      * which draws a list in the reverse order of insertion: nearest first in,
      * so the farthest is drawn first */
     const u32 world_ot = (mem_r32(world + 16) + 4) & 0x00FFFFFFu;
+    display_far_band((s32)fade_from >> 2, (s32)farthest >> 2);
     u32 n_out = 0;
     for (s32 b = 0; b < FT_BUCKETS; ++b)
         for (u32 i = s_bucket_head[b]; i != 0xFFFF; i = s_next[i]) {
             const FarPoly *f = &s_polys[i];
-            display_native_poly(world_ot, 4093, f->w, f->n, f->frac, 0x7FFFFFFF, f->fade);
+            display_native_poly(world_ot, 4093, f->w, f->n, f->frac, 0x7FFFFFFF, f->fade, f->vz, 2);
             ++n_out;
         }
     u32 *o = s_out[buf];

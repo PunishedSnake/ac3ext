@@ -19,7 +19,7 @@
 #else
 static inline void gsb_set_fade(int a) { (void)a; }
 static inline void gsb_set_terrain_fade(int c) { (void)c; }
-typedef struct { uint32_t w[12]; uint16_t next; uint8_t n, fvalid, fade, pad; uint8_t frac[4]; int32_t depth; } NativePoly;
+typedef struct { uint32_t w[12]; uint16_t next; uint8_t n, fvalid, fade, band; uint8_t frac[4]; int32_t depth; uint16_t vz[4]; } NativePoly;
 #endif
 
 #define VRAM_W 1024
@@ -454,6 +454,16 @@ void display_far_list(uint32_t ot_entry, const uint32_t *words, uint32_t count)
     s_hooks = 1;
 }
 
+/* Far terrain's fade band (depth / 4) */
+void display_far_band(int32_t start, int32_t end)
+{
+#ifdef AC3_GS
+    gsb_set_fade_band(2, start, end);
+#else
+    (void)start; (void)end;
+#endif
+}
+
 /* Terrain fade near the original cut (0 = off); lapses like the hints. */
 static int s_fade_lists;
 void display_terrain_fade(int32_t cut)
@@ -488,7 +498,8 @@ int g_native_polys = 1;
 typedef struct { uint32_t ot; int lists, count, drawn; uint16_t head[4096]; NativePoly p[NP_MAX]; } NativePool;
 static NativePool s_np[2];
 
-void display_native_poly(uint32_t ot, uint32_t slot, const uint32_t *words, uint32_t n, const uint16_t *frac, int32_t depth, uint32_t fade)
+void display_native_poly(uint32_t ot, uint32_t slot, const uint32_t *words, uint32_t n, const uint16_t *frac, int32_t depth, uint32_t fade,
+                         const uint16_t *vz, uint32_t band)
 {
     ot &= 0xFFFFFF;
     int k = s_np[0].ot == ot ? 0 : s_np[1].ot == ot ? 1 : (s_np[0].lists <= s_np[1].lists ? 0 : 1);
@@ -503,6 +514,8 @@ void display_native_poly(uint32_t ot, uint32_t slot, const uint32_t *words, uint
     q->fvalid = (frac[0] & frac[1] & frac[2] & frac[3] & 0x100) != 0;
     q->depth = depth;
     q->fade = (uint8_t)fade;
+    q->band = (uint8_t)band;
+    for (int i = 0; i < 4; i++) q->vz[i] = vz ? vz[i] : 0;
     q->next = pl->head[slot];
     pl->head[slot] = (uint16_t)(++pl->count);
     s_hooks = 1;

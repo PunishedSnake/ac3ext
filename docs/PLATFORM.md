@@ -132,6 +132,10 @@ committed.
   everything drawn from the HUD's ordering-table entry on into the middle of
   the screen, so it keeps its shape (full-width bars stay full width). Panel
   clip rectangles (the radar) are squeezed with it.
+- **Per-vertex fade**: native polygons in a fade band (the game's terrain near
+  its cut, far terrain's last quarter) are blended with each vertex's own
+  alpha, which the GS interpolates across the polygon, so the edge of the
+  drawn ground is a smooth gradient rather than whole polygons or tiles.
 - **Terrain fade** (default on; `terrain_fade=0` for the PS1 look): the game
   stops drawing terrain tiles at a fixed depth, so whole tiles pop in at the
   edge. The GTE keeps each terrain vertex's depth with its sub-pixel note, and

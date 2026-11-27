@@ -116,7 +116,9 @@ extern u16 g_model_frac[256];  /* model screens (work + 16 + 4 i) */
  * entry kept outside guest RAM; g_native_polys is set when the GPU front end
  * takes them. */
 extern int g_native_polys;
-void display_native_poly(u32 ot, u32 slot, const u32 *words, u32 n, const u16 *frac, s32 depth, u32 fade);
+void display_far_band(s32 start, s32 end);   /* far terrain fade band, depth / 4 */
+void display_native_poly(u32 ot, u32 slot, const u32 *words, u32 n, const u16 *frac, s32 depth, u32 fade,
+                         const u16 *vz, u32 band);
 
 /* State of upstream's PC-renderer extensions to the GTE: inactive here. */
 struct gte_exact { float sx, sy, vz, vx, vy; bool ok; };
