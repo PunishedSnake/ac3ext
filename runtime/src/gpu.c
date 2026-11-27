@@ -15,6 +15,9 @@
 #if defined(_EE) && !defined(AC3_SWRAST)
 #define AC3_GS 1
 #include "gs_backend.h"
+#else
+static inline void gsb_set_fade(int a) { (void)a; }
+static inline void gsb_set_terrain_fade(int c) { (void)c; }
 #endif
 
 #define VRAM_W 1024
@@ -26,6 +29,7 @@ static RasterState s_rs = { .clip_x1 = 1023, .clip_y1 = 511 };
 static int s_pl_gouraud, s_pl_semi, s_pl_have_color;
 static uint32_t s_pl_c, s_pl_xy, s_pl_next_c;
 static uint32_t s_cmd[16];
+
 static int      s_cmd_len, s_cmd_need;
 static uint32_t s_texpage, s_draw_area_tl, s_draw_area_br, s_draw_offset, s_mask_bits, s_tex_window;
 static uint32_t s_disp_start, s_disp_mode, s_hrange, s_vrange, s_dma_dir;
@@ -419,33 +423,84 @@ void display_hud_hint(uint32_t ot_entry, int32_t x, int32_t y, int32_t w, int32_
     s_hud_lists = 3;
 }
 
-/* Squeeze (16.16) for a primitive drawn now, 0 if none; centre in pixels. */
-int gpu_hud_squeeze(const RasterState *rs, int *centre)
+/* Squeeze (16.16) for a primitive drawn now, 0 if none; centre in pixels;
+ * *part: the draw area is only part of the screen's width (a panel's clip). */
+int gpu_hud_squeeze(const RasterState *rs, int *centre, int *part)
 {
     if (!s_in_hud || rs->clip_x0 < s_hud_x || rs->clip_x1 >= s_hud_x + s_hud_w ||
         rs->clip_y0 < s_hud_y || rs->clip_y1 >= s_hud_y + s_hud_h)
         return 0;
     *centre = s_hud_x + s_hud_w / 2;
+    *part = rs->clip_x0 > s_hud_x || rs->clip_x1 < s_hud_x + s_hud_w - 1;
     return s_hud_squeeze;
+}
+
+/* ---- far terrain (view distance) ----
+ * game/logic far_terrain.c builds PS1 polygon commands for the terrain past
+ * the game's cut, outside guest RAM, sorted far to near, and names the
+ * ordering-table entry before which they are drawn (the world's farthest:
+ * after the sky, before the game's terrain). Two lists, one per frame
+ * buffer; each lapses like the HUD hint. */
+static struct { uint32_t node; const uint32_t *words; uint32_t count; int lists; } s_far[2];
+static int s_hooks;            /* any of the hooks below may be active */
+
+void display_far_list(uint32_t ot_entry, const uint32_t *words, uint32_t count)
+{
+    int k = s_far[0].node == ot_entry ? 0 : s_far[1].node == ot_entry ? 1 : (s_far[0].lists <= s_far[1].lists ? 0 : 1);
+    s_far[k].node = ot_entry; s_far[k].words = words; s_far[k].count = count; s_far[k].lists = 3;
+    s_hooks = 1;
+}
+
+/* Terrain fade near the original cut (0 = off); lapses like the hints. */
+static int s_fade_lists;
+void display_terrain_fade(int32_t cut)
+{
+    gsb_set_terrain_fade(cut);
+    s_fade_lists = cut ? 3 : 0;
+}
+
+static void run_far(const uint32_t *w, uint32_t n)
+{
+    for (uint32_t i = 0; i < n; ) {
+        uint32_t len = w[i] & 0xFF, fade = w[i] >> 24;
+        if (len == 0 || len > 16 || i + 1 + len > n) break;
+        for (uint32_t k = 0; k < len; k++) s_cmd[k] = w[i + 1 + k];
+        s_cmd_need = (int)len; s_cmd_len = (int)len;
+        gsb_set_fade((int)fade);
+        exec_gp0();
+        s_cmd_len = 0;
+        i += 1 + len;
+    }
+    gsb_set_fade(0);
 }
 
 static inline void hud_node(uint32_t addr)
 {
     addr &= 0xFFFFFF;
     if (s_hud_lists && (addr == s_hud_ot[0] || addr == s_hud_ot[1])) s_in_hud = 1;
+    for (int k = 0; k < 2; k++)
+        if (s_far[k].lists && addr == s_far[k].node && s_far[k].count && !s_cmd_len) run_far(s_far[k].words, s_far[k].count);
 }
 
 uint32_t g_prof_links;
 static void gpu_dma_linked_list_impl(uint32_t addr);
-void gpu_dma_linked_list(uint32_t addr) { PROF_D(uint32_t t0 = prof_now();) PROF_IN(4); gpu_dma_linked_list_impl(addr); PROF_OUT(); PROF_D(g_ll_cyc += prof_now() - t0;) }
+/* The GTE's per-vertex notes (sub-pixel fractions, terrain depth) are kept
+ * for the list being drawn: a new generation after each list. */
+__attribute__((weak)) void gte_subpixel_frame(void) {}
+void gpu_dma_linked_list(uint32_t addr) { PROF_D(uint32_t t0 = prof_now();) PROF_IN(4); gpu_dma_linked_list_impl(addr); gte_subpixel_frame(); PROF_OUT(); PROF_D(g_ll_cyc += prof_now() - t0;) }
 static void gpu_dma_linked_list_impl(uint32_t addr)
 {
     const uint32_t *ram = (const uint32_t *)g_ram;
     s_in_hud = 0;
     if (s_hud_lists) s_hud_lists--;
+    if (s_far[0].lists) s_far[0].lists--;
+    if (s_far[1].lists) s_far[1].lists--;
+    if (s_fade_lists && !--s_fade_lists) gsb_set_terrain_fade(0);
+    if (s_hud_lists || s_far[0].lists || s_far[1].lists) s_hooks = 1;
+    else s_hooks = 0;
     for (int guard = 0; guard < 0x40000; guard++) {
         uint32_t hdr = ram[(addr & 0x1FFFFC) >> 2];
-        if (s_hud_lists) {      /* (slow path only while the widescreen HUD is on) */
+        if (s_hooks) {      /* (slow path only while an enhancement hook is on) */
             hud_node(addr);
             while (!(hdr & 0xFF800000u) && ++guard < 0x40000) { addr = hdr; hud_node(addr); hdr = ram[(addr & 0x1FFFFC) >> 2]; }
         }

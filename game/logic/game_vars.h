@@ -36,6 +36,11 @@ extern Exact g_terrain_shared_exact;
 extern bool g_terrain_tiles;
 extern float g_terrain_widen;
 extern int gte_widescreen_on;
+extern int g_terrain_fade, gte_terrain_tag, g_view_distance;
+extern s32 gte_fog_shift;
+void display_terrain_fade(s32 cut);
+void display_far_list(u32 ot_entry, const u32 *words, u32 count);
+void gte_note_vertex(u32 key, float sx, float sy);
 void display_hud_hint(u32 ot_entry, s32 x, s32 y, s32 w, s32 h, s32 squeeze);
 extern u32 g_unported_hits;
 

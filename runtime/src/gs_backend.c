@@ -400,23 +400,52 @@ static int texture_slot_lookup(int tpx, int tpy, int depth)
     return blk;
 }
 
+/* Widescreen HUD: GS X coordinates (12.4, offset 1024) squeezed around the
+ * screen centre while the GPU draws the HUD part of the list. */
+static int s_sq, s_sq_c, s_sq_part, s_sq_cx;
+static inline void squeeze_begin(const RasterState *rs)
+{
+    int c;
+    s_sq = gpu_hud_squeeze(rs, &c, &s_sq_part);
+    s_sq_cx = c;
+    s_sq_c = (c + 1024) << 4;
+}
+
+/* The draw area (scissor) X range: squeezed with the HUD when it clips a
+ * panel (the radar map is cut to its frame this way). */
+static inline int clip_x0_of(const RasterState *rs)
+{
+    if (!s_sq || !s_sq_part) return rs->clip_x0;
+    return s_sq_cx + (int)(((int64_t)(rs->clip_x0 - s_sq_cx) * s_sq) >> 16);
+}
+static inline int clip_x1_of(const RasterState *rs)
+{
+    if (!s_sq || !s_sq_part) return rs->clip_x1;
+    return s_sq_cx + (int)(((int64_t)(rs->clip_x1 + 1 - s_sq_cx) * s_sq + 0xFFFF) >> 16) - 1;
+}
+static inline int sqx(int x16)
+{
+    return s_sq ? s_sq_c + (int)(((int64_t)(x16 - s_sq_c) * s_sq) >> 16) : x16;
+}
+
 /* ---- primitive state ---- */
-typedef struct { int textured, raw, semi, gouraud, dither_ok; int tpx, tpy, depth, clutx, cluty; } PrimState;
+typedef struct { int textured, raw, semi, gouraud, dither_ok; int tpx, tpy, depth, clutx, cluty, fade; } PrimState;
 
 static void apply_state(const RasterState *rs, const PrimState *p, int sprite)
 {
     /* draw area -> scissor (mirror coordinates) */
-    set_reg(GS_REG_SCISSOR_1, GS_SET_SCISSOR(rs->clip_x0, rs->clip_x1, rs->clip_y0, rs->clip_y1), &s_scissor);
+    const int cx0 = clip_x0_of(rs), cx1 = clip_x1_of(rs);
+    set_reg(GS_REG_SCISSOR_1, GS_SET_SCISSOR(cx0, cx1, rs->clip_y0, rs->clip_y1), &s_scissor);
 #ifdef AC3_GS_HIRES
     if (p->textured) {
         int tw = p->depth == 0 ? 64 : p->depth == 1 ? 128 : 256;
         hires_sync_mirror(p->tpx, p->tpy, tw, 256);
         hires_sync_mirror(p->clutx, p->cluty, p->depth == 1 ? 256 : 16, 1);
     }
-    hires_select(rs->clip_x0, rs->clip_y0, rs->clip_x1, rs->clip_y1);
+    hires_select(cx0, rs->clip_y0, cx1, rs->clip_y1);
     if (s_hr_draw < 0)   /* a 1x draw where a twin may be ahead of the mirror */
-        hires_sync_mirror(rs->clip_x0, rs->clip_y0, rs->clip_x1 - rs->clip_x0 + 1, rs->clip_y1 - rs->clip_y0 + 1);
-    set_reg(GS_REG_SCISSOR_1, GS_SET_SCISSOR(rs->clip_x0, rs->clip_x1, rs->clip_y0, rs->clip_y1), &s_scissor);
+        hires_sync_mirror(cx0, rs->clip_y0, cx1 - cx0 + 1, rs->clip_y1 - rs->clip_y0 + 1);
+    set_reg(GS_REG_SCISSOR_1, GS_SET_SCISSOR(cx0, cx1, rs->clip_y0, rs->clip_y1), &s_scissor);
 #endif
     set_flag(GS_REG_FBA, rs->mask_set, &s_fba);
     set_flag(GS_REG_DTHE, (!sprite && p->dither_ok) ? 1 : 0, &s_dthe);
@@ -467,12 +496,15 @@ static void apply_state(const RasterState *rs, const PrimState *p, int sprite)
             GS_SET_ALPHA(0, 1, 2, 1, 0x40), GS_SET_ALPHA(0, 2, 2, 1, 0x80),
             GS_SET_ALPHA(1, 0, 2, 2, 0x80), GS_SET_ALPHA(0, 2, 2, 1, 0x20) };
         set_reg(GS_REG_ALPHA_1, modes[rs->semi_mode & 3], &s_alpha);
+    } else if (p->fade) {          /* fade: Cs * f + Cd * (1 - f), every pixel */
+        set_reg(GS_REG_ALPHA_1, GS_SET_ALPHA(0, 1, 2, 1, p->fade), &s_alpha);
+        set_flag(GS_REG_PABE, 0, &s_pabe);
     }
 }
 
 static inline uint64_t prim_bits(int type, const PrimState *p)
 {
-    return GS_SET_PRIM(type, p->gouraud, p->textured, 0, p->semi, 0, 1, 0, 0);
+    return GS_SET_PRIM(type, p->gouraud, p->textured, 0, p->semi || p->fade, 0, 1, 0, 0);
 }
 
 static inline int sx11(uint32_t w) { return (int32_t)(w << 21) >> 21; }
@@ -650,18 +682,42 @@ static void hires_resolve(int x, int y, int w, int h)
  * build); none elsewhere. */
 __attribute__((weak)) int subpixel_lookup(uint32_t xy, int *fx, int *fy) { (void)xy; (void)fx; (void)fy; return 0; }
 
-/* Widescreen HUD: GS X coordinates (12.4, offset 1024) squeezed around the
- * screen centre while the GPU draws the HUD part of the list. */
-static int s_sq, s_sq_c;
-static inline void squeeze_begin(const RasterState *rs)
+/* ---- fades ----
+ * Explicit (far terrain from the GPU front end) or by depth for the game's
+ * own terrain tiles (the GTE keeps each terrain vertex's SZ): a tile whose
+ * centre just crossed the cut has its nearest corner about FADE_REACH in
+ * front of it, so polygons are gone from there on and fully drawn
+ * FADE_LENGTH nearer, and tiles appear gradually instead of as squares. */
+#define FADE_REACH  1500
+#define FADE_LENGTH 6000
+__attribute__((weak)) int terrain_depth_lookup(uint32_t xy) { (void)xy; return -1; }
+static int s_fade, s_tfade_end;
+void gsb_set_fade(int alpha) { s_fade = alpha; }
+void gsb_set_terrain_fade(int cut) { s_tfade_end = cut ? cut - FADE_REACH : 0; }
+
+/* 0 = opaque, -1 = invisible, else alpha 1..127 */
+static int terrain_fade_of(const uint32_t *xy, int n)
 {
-    int c;
-    s_sq = gpu_hud_squeeze(rs, &c);
-    s_sq_c = (c + 1024) << 4;
-}
-static inline int sqx(int x16)
-{
-    return s_sq ? s_sq_c + (int)(((int64_t)(x16 - s_sq_c) * s_sq) >> 16) : x16;
+    int zmax = 0, miss = 0;
+    for (int i = 0; i < n; i++) {
+        int z = terrain_depth_lookup(xy[i]);
+        if (z < 0) { miss++; continue; }
+        if (z > zmax) zmax = z;
+    }
+#ifdef AC3_TEST_SCRIPT
+    {
+        static int zseen, calls, hits, part;
+        calls++;
+        if (!miss) { hits++; if (zmax > zseen) zseen = zmax; }
+        else if (miss < n) part++;
+        if (calls % 100000 == 0) { rt_log("fade: %d polys, %d terrain, %d partly; max SZ %d, end %d\n", calls, hits, part, zseen, s_tfade_end); zseen = 0; }
+    }
+#endif
+    if (miss) return 0;
+    if (zmax <= s_tfade_end - FADE_LENGTH) return 0;
+    if (zmax >= s_tfade_end) return -1;
+    int a = (s_tfade_end - zmax) * 128 / FADE_LENGTH;
+    return a < 1 ? 1 : a > 127 ? 0 : a;
 }
 
 /* ---- primitives ---- */
@@ -675,13 +731,19 @@ void gsb_polygon(RasterState *rs, const uint32_t *cmd)
     int n = quad ? 4 : 3;
     PrimState p = { tex, tex && (op & 0x01), (op & 0x02) != 0, g, 0, 0, 0, 0, 0, 0 };
     int vx[4], vy[4], vu[4] = { 0 }, vv[4] = { 0 }, fx[4] = { 0 }, fy[4] = { 0 };
-    uint32_t col[4];
+    uint32_t col[4], xys[4];
     int k = 1;
     for (int i = 0; i < n; i++) {
         col[i] = (i == 0) ? cmd[0] : (g ? cmd[k++] : cmd[0]);
         uint32_t xy = cmd[k++];
+        xys[i] = xy;
         vx[i] = sx11(xy) + rs->off_x; vy[i] = sx11(xy >> 16) + rs->off_y;
+#ifdef AC3_TEST_SCRIPT
+        { static unsigned tot, hit; tot++; hit += subpixel_lookup(xy, &fx[i], &fy[i]);
+          if (tot % 400000 == 0) rt_log("subpx: %u of %u vertices\n", hit, tot); }
+#else
         subpixel_lookup(xy, &fx[i], &fy[i]);
+#endif
         if (tex) {
             uint32_t uv = cmd[k++];
             vu[i] = (int)(uv & 0xFF); vv[i] = (int)((uv >> 8) & 0xFF);
@@ -701,6 +763,14 @@ void gsb_polygon(RasterState *rs, const uint32_t *cmd)
     if (maxx < rs->clip_x0 || minx > rs->clip_x1 + 1 || maxy < rs->clip_y0 || miny > rs->clip_y1 + 1) return;
     if (tex) { p.tpx = rs->tp_x; p.tpy = rs->tp_y; p.depth = rs->tp_depth; p.clutx = rs->clut_x; p.cluty = rs->clut_y; }
     p.dither_ok = s_dither && (g || (tex && !p.raw));
+    if (!p.semi) {
+        if (s_fade) p.fade = s_fade;
+        else if (s_tfade_end) {
+            int f = terrain_fade_of(xys, n);
+            if (f < 0) return;
+            p.fade = f;
+        }
+    }
     squeeze_begin(rs);
     apply_state(rs, &p, 0);
     mark_drawn(rs);
@@ -747,7 +817,7 @@ void gsb_rect(RasterState *rs, const uint32_t *cmd)
     if (x + w <= rs->clip_x0 || x > rs->clip_x1 || y + h <= rs->clip_y0 || y > rs->clip_y1) return;
     PrimState p = { tex, tex && (op & 0x01), (op & 0x02) != 0, 0, 0, rs->tp_x, rs->tp_y, rs->tp_depth, rs->clut_x, rs->clut_y };
     squeeze_begin(rs);
-    if (s_sq && w >= rs->clip_x1 - rs->clip_x0 + 1) s_sq = 0;     /* (full-width bars stay) */
+    if (s_sq && !s_sq_part && w >= rs->clip_x1 - rs->clip_x0 + 1) s_sq = 0;   /* (full-width bars stay) */
     apply_state(rs, &p, 1);
     mark_drawn(rs);
     uint32_t c = cmd[0];

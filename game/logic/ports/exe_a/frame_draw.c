@@ -76,11 +76,16 @@ void world_pass(void)
         terrain_outline(pos, half, view + 28, tiles);
         const u32 w = world();
         for (u32 k = 0; k < 8; ++k) gte_ctc2(k, mem_r32(w + 76 + 4 * k));
-        const u32 rings = main ? 0 /* PC setting */ : 0u;
+        /* view distance (option): far_terrain draws the tiles past the cut */
+        const u32 rings = main ? (u32)g_view_distance : 0u;
         const s32 cut = rings ? AC3_MIN(28673, g_terrain_far - 2048) : 28673;
         g_terrain_widen = 1.0f;
         g_terrain_near_cut = cut;
+        /* terrain fade (option): the renderer fades tiles in near the cut */
+        if (main) display_terrain_fade(g_terrain_fade && !rings ? cut : 0);
+        gte_terrain_tag = main;
         mem_w32(w + 20, terrain_draw(w + 580, tiles, mem_r32(w + 16) + 4, mem_r32(w + 20)));
+        gte_terrain_tag = 0;
         g_terrain_near_cut = 28673;
         if (rings) far_terrain(pos, rings, cut);
     }
@@ -92,8 +97,11 @@ void world_pass(void)
         terrain(from, false);
     }
     u32 w = world();
-    if (mem_r32(w) & 4u)
+    if (mem_r32(w) & 4u) {
+        gte_terrain_tag = 1;
         mem_w32(w + 20, terrain_draw_modes(mem_r32(w + 16) + 4, mem_r32(w + 20)));
+        gte_terrain_tag = 0;
+    }
     w = world();
     const u32 map = mem_r32(w + 580);
     { const u32 n = mem_r32(map + 116); if (n)
@@ -105,7 +113,11 @@ void world_pass(void)
     const u32 sky = mem_r32(w + 16) + K_SKY_SLOT, p = mem_r32(w + 20);
     switch (mem_r16(mem_r32(w + 580) + 2) & 7u) {
     case 1: mem_w32(w + 20, draw_sky(sky, p)); break;
-    case 2: mem_w32(w + 20, draw_terrain_and_horizon(tiles, sky, p)); break;
+    case 2:
+        gte_terrain_tag = 1;
+        mem_w32(w + 20, draw_terrain_and_horizon(tiles, sky, p));
+        gte_terrain_tag = 0;
+        break;
     case 3: mem_w32(w + 20, draw_night_sky(sky, p)); break;
     case 4: mem_w32(w + 20, draw_warp_sky(sky, p)); break;
     default: break;
@@ -183,6 +195,8 @@ void draw_passes(void)
         gte_ctc2(27, 0);
         gte_ctc2(28, 0);
     }
+    /* view distance (option): the haze moves out with the drawn distance */
+    gte_fog_shift = g_view_distance;
     effects_pass();
     segments_pass();
     model_pass();
@@ -192,6 +206,7 @@ void draw_passes(void)
         gte_ctc2(28, cueOffset);
     }
     g_gte_x_squeeze = 0x10000;
+    gte_fog_shift = 0;
     v = mem_r32(G_WORLD);
     const u32 q = mem_r32(v + 20);
     offset_packet(q, mem_r32(v + 16) + K_SKY_SLOT, mem_r16s(v + 664), mem_r16s(v + 666));

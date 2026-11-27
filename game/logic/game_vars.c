@@ -39,6 +39,18 @@ s32 gte_x_squeeze = 0x10000;
 /* Tells the renderer which ordering-table entry starts the HUD this frame and
  * where the screen is, so it can squeeze the HUD into the middle (widescreen).
  * The native runtime provides it; elsewhere nothing to do. */
+/* Terrain enhancements (AC3EXT.CFG): fade tiles in near the draw distance,
+ * view distance in steps of 2x (far_terrain.c). gte_terrain_tag: the GTE is
+ * projecting the game's terrain tiles (game/platform/gte.c). */
+int g_terrain_fade;
+s32 gte_fog_shift;
+int gte_terrain_tag;
+__attribute__((weak)) void display_terrain_fade(s32 cut) { (void)cut; }
+__attribute__((weak)) void display_far_list(u32 ot_entry, const u32 *words, u32 count)
+{
+    (void)ot_entry; (void)words; (void)count;
+}
+__attribute__((weak)) void gte_note_vertex(u32 key, float sx, float sy) { (void)key; (void)sx; (void)sy; }
 __attribute__((weak)) void display_hud_hint(u32 ot_entry, s32 x, s32 y, s32 w, s32 h, s32 squeeze)
 {
     (void)ot_entry; (void)x; (void)y; (void)w; (void)h; (void)squeeze;

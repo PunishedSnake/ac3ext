@@ -6,6 +6,10 @@
 
 int  gsb_init(void);
 void gsb_set_dither(int on);
+/* Fades: next polygons blended at alpha/128 (0 = opaque, as the PS1 drew it);
+ * terrain tiles faded by depth near a draw-distance cut (0 = off). */
+void gsb_set_fade(int alpha);
+void gsb_set_terrain_fade(int cut);
 void gsb_polygon(RasterState *rs, const uint32_t *cmd);
 void gsb_rect(RasterState *rs, const uint32_t *cmd);
 void gsb_line(RasterState *rs, uint32_t c0, uint32_t xy0, uint32_t c1, uint32_t xy1, int gouraud, int semi);

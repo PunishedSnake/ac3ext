@@ -17,7 +17,7 @@ typedef struct {
 
 void gpu_set_texpage(RasterState *rs, uint32_t tp);
 /* Widescreen HUD: X squeeze (16.16, 0 = none) for a primitive drawn now. */
-int gpu_hud_squeeze(const RasterState *rs, int *centre);
+int gpu_hud_squeeze(const RasterState *rs, int *centre, int *part);
 void raster_polygon(RasterState *rs, const uint32_t *cmd);
 void raster_rect(RasterState *rs, const uint32_t *cmd);
 void raster_line(RasterState *rs, uint32_t c0, uint32_t xy0, uint32_t c1, uint32_t xy1, int gouraud, int semi);

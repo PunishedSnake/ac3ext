@@ -130,4 +130,22 @@ committed.
   horizon, effects and target-marker visibility use the wider view, so the
   sides are filled in. The HUD is projected at 4:3 and the renderer squeezes
   everything drawn from the HUD's ordering-table entry on into the middle of
-  the screen, so it keeps its shape (full-width bars stay full width).
+  the screen, so it keeps its shape (full-width bars stay full width). Panel
+  clip rectangles (the radar) are squeezed with it.
+- **Terrain fade** (default on; `terrain_fade=0` for the PS1 look): the game
+  stops drawing terrain tiles at a fixed depth, so whole tiles pop in at the
+  edge. The GTE keeps each terrain vertex's depth with its sub-pixel note, and
+  the GS backend blends polygons near that edge in with GS alpha (6000 units,
+  ending where a newly cut-in tile's nearest corner would be), so the ground
+  dissolves into the haze instead.
+- **View distance** (optional, `view_distance=1..3`: 2x, 4x, 8x): terrain past
+  the game's cut is drawn natively (game/logic/ports/exe_a/far_terrain.c) from
+  the same map grid and tile models, projected in floating point, depth-cued,
+  faded out over the last quarter, and handed to the GPU front end, which draws
+  it after the sky and before the game's terrain. The fog moves out with it.
+  The reach adapts to a 2.5 ms budget and shrinks while frames are missed; in
+  PCSX2 that currently holds it near 1.25x at about 55 fps, so it is off by
+  default until it runs on VU0.
+- Per-vertex notes (sub-pixel, depth) now last for the draw list they were
+  made for (a generation per list); they used to expire per video field, which
+  dropped almost all of them in 30 fps scenes.

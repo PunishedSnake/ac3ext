@@ -58,22 +58,24 @@ static u8 scratchpad[MEM_SCRATCH_SIZE] __attribute__((aligned(64)));
 static u32 current_phase;
 /* End of a field: show it and wait for the TV's vertical blank, which paces
  * the game at the PS1's 60 fields per second. */
-extern int gte_subpixel_on, gte_widescreen_on;
-void gte_subpixel_frame(void);
+extern int gte_subpixel_on, gte_widescreen_on, gte_note_on, g_terrain_fade, g_view_distance;
 
 static void on_vblank(u32 field)
 {
     (void)field;
     gpu_vblank();
-    gte_subpixel_frame();   /* sub-pixel fractions older than a frame expire */
 }
 
 /* AC3EXT.CFG in the game folder: one "key=value" per line.
  *   widescreen=1   16:9 field of view (anamorphic: set the TV to 16:9 / full)
- *   subpixel=0     PS1-style whole-pixel vertices */
+ *   subpixel=0     PS1-style whole-pixel vertices
+ *   terrain_fade=0 terrain tiles pop in at the draw distance as on the PS1
+ *   view_distance=N terrain drawn to 2^N times the original distance (0-3) */
 static void read_options(void)
 {
     gte_subpixel_on = 1;
+    g_terrain_fade = 1;
+    g_view_distance = 0;
     FILE *f = storage_open_mode("AC3EXT.CFG", "r");
     if (!f)
         return;
@@ -84,9 +86,19 @@ static void read_options(void)
             gte_widescreen_on = v != 0;
         else if (sscanf(line, " subpixel = %d", &v) == 1)
             gte_subpixel_on = v != 0;
+        else if (sscanf(line, " terrain_fade = %d", &v) == 1)
+            g_terrain_fade = v != 0;
+        else if (sscanf(line, " view_distance = %d", &v) == 1)
+            g_view_distance = v < 0 ? 0 : v > 3 ? 3 : v;
     }
     fclose(f);
-    rt_log("options: widescreen %d, sub-pixel vertices %d\n", gte_widescreen_on, gte_subpixel_on);
+}
+
+static void log_options(void)
+{
+    gte_note_on = gte_subpixel_on || g_terrain_fade || g_view_distance;
+    rt_log("options: widescreen %d, sub-pixel vertices %d, terrain fade %d, view distance %d\n",
+           gte_widescreen_on, gte_subpixel_on, g_terrain_fade, g_view_distance);
 }
 
 static void on_field(void)
@@ -147,6 +159,7 @@ int main(int argc, char **argv)
         rt_fatal("could not load ACE3.BIN\n");
     music_init();   /* remastered music, if MUSIC/ was prepared */
     read_options();
+    log_options();
 
     u32 phase = boot_game();
     for (;;) {

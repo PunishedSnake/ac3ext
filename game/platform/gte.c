@@ -156,33 +156,63 @@ static inline int clz16(uint32_t v)
  * exactly the PS1's results by default. */
 int gte_subpixel_on;
 extern int32_t gte_x_squeeze;
+/* Terrain fade: while the game draws its terrain tiles (gte_terrain_tag set by
+ * world_pass) each projected vertex's depth (SZ) is kept with it too, so the
+ * GS backend can fade tiles in near the edge of the draw distance. */
+int gte_note_on;
+extern int gte_terrain_tag;
 
 #define SUBPX_BITS 13
-static struct { uint32_t key; uint8_t fx, fy, gen; } subpx[1 << SUBPX_BITS];
+static struct { uint32_t key; uint16_t z; uint8_t fx, fy, gen, terrain; } subpx[1 << SUBPX_BITS];
 static uint8_t subpx_gen;
 
 void gte_subpixel_frame(void) { subpx_gen++; }
 
-static inline void subpx_note(uint32_t key, int64_t sx, int64_t sy)
+static inline void subpx_note(uint32_t key, int64_t sx, int64_t sy, uint32_t z)
 {
     uint32_t h = (key * 2654435761u) >> (32 - SUBPX_BITS);
     subpx[h].key = key;
     subpx[h].fx = (uint8_t)((sx >> 12) & 15);
     subpx[h].fy = (uint8_t)((sy >> 12) & 15);
     subpx[h].gen = subpx_gen;
+    subpx[h].z = (uint16_t)z;
+    subpx[h].terrain = (uint8_t)gte_terrain_tag;
+}
+
+/* Notes a vertex projected outside the GTE (far terrain, game/logic). */
+void gte_note_vertex(uint32_t key, float sx, float sy)
+{
+    if (!gte_note_on) return;
+    subpx_note(key, (int32_t)(sx * 65536.0f), (int32_t)(sy * 65536.0f), 0);   /* |s| < 2048: fits */
+}
+
+/* The GS backend's depth lookup: SZ of a terrain vertex projected this frame
+ * or the last, -1 for anything else. */
+int terrain_depth_lookup(uint32_t xy)
+{
+    uint32_t h = (xy * 2654435761u) >> (32 - SUBPX_BITS);
+    if (subpx[h].key != xy || !subpx[h].terrain || (uint8_t)(subpx_gen - subpx[h].gen) > 2) return -1;
+    return subpx[h].z;
 }
 
 /* The GS backend's lookup: 1 and the fractions (1/16 px) if xy was projected
- * this frame or the last. */
+ * for the list being drawn (or the two before: gpu.c starts a generation
+ * after each list it draws). */
 int subpixel_lookup(uint32_t xy, int *fx, int *fy)
 {
     uint32_t h = (xy * 2654435761u) >> (32 - SUBPX_BITS);
-    if (!gte_subpixel_on || subpx[h].key != xy || (uint8_t)(subpx_gen - subpx[h].gen) > 1)
+    if (!gte_subpixel_on || subpx[h].key != xy || (uint8_t)(subpx_gen - subpx[h].gen) > 2)
         return 0;
     *fx = subpx[h].fx;
     *fy = subpx[h].fy;
     return 1;
 }
+
+/* View distance: while the 3D world is drawn the depth cue (fog) is computed
+ * as if everything were 2^gte_fog_shift times nearer, so the haze moves out
+ * with the drawn distance. 0 (PS1 fog) otherwise. */
+extern int32_t gte_fog_shift;
+static inline int32_t fog_q(uint32_t q) { return (int32_t)(q << gte_fog_shift); }   /* q < 2^17 */
 
 static inline int64_t widescreen_x(int64_t sx, int32_t ofx)
 {
@@ -239,9 +269,9 @@ GTE_INLINE void rtp(uint32_t *fl, CPUState *cpu, int v, int sf, int lm, int last
     sx = widescreen_x(sx, (int32_t)C(24));
     mac0_check(fl, sx); mac0_check(fl, sy);
     push_sxy(fl, cpu, (int32_t)(sx >> 16), (int32_t)(sy >> 16));
-    if (gte_subpixel_on) subpx_note(D(14), sx, sy);
+    if (gte_note_on) subpx_note(D(14), sx, sy, D(19));
     if (last) {
-        int64_t m0 = mul32((int16_t)C(27), (int32_t)q) + (int32_t)C(28);
+        int64_t m0 = mul32((int16_t)C(27), fog_q(q)) + (int32_t)C(28);
         D(24) = (uint32_t)mac0_check(fl, m0);
         int64_t ir0 = m0 >> 12;
         if (ir0 < 0) { *fl |= 1u << 12; ir0 = 0; } else if (ir0 > 0x1000) { *fl |= 1u << 12; ir0 = 0x1000; }
@@ -472,9 +502,9 @@ GTE_INLINE void rtp_s1(CPUState *cpu, const RtpCtx *k, int v, int last, uint32_t
     if (y < -0x400) { *f |= 1u << 13; y = -0x400; } else if (y > 0x3FF) { *f |= 1u << 13; y = 0x3FF; }
     D(12) = D(13); D(13) = D(14);
     D(14) = ((uint32_t)y & 0xFFFF) << 16 | ((uint32_t)x & 0xFFFF);
-    if (gte_subpixel_on) subpx_note(D(14), sx, sy);
+    if (gte_note_on) subpx_note(D(14), sx, sy, D(19));
     if (last) {
-        int64_t m0 = mul32(k->dqa, (int32_t)q) + k->dqb;
+        int64_t m0 = mul32(k->dqa, fog_q(q)) + k->dqb;
         mac0f(m0, f);
         D(24) = (uint32_t)(int32_t)m0;
         int64_t ir0 = m0 >> 12;
