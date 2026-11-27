@@ -297,14 +297,14 @@ u32 alert_sound(u32 ear, u32 st)
         if (limit >= doppler) {
             if ((limit >> 1) < doppler) {
                 mem_w8(st, 1);
-                const s32 r = rand();
+                const s32 r = lib_rand();
                 mem_w8(st + 3, sound_play(((u32)(r % 3 + 10))));
             }
         } else {
             mem_w8(st, 1);
             mem_w8(st + 3, sound_play_free(mem_r16s(ear + 10) < 0 ? mem_r8(st + 2) : mem_r8(st + 1)));
         }
-        const s32 r = rand();
+        const s32 r = lib_rand();
         sound_detune(mem_r8(st + 3), -(r & 0x3FF));
     }
     if (mem_r8(st) == 1) {

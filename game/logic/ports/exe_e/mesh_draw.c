@@ -118,7 +118,7 @@ u32 draw_slice_mesh(u32 context)
                     mem_w32(packet + 4, colour | 0x5A000000u); mem_w32(packet + 8, screen);
                     mem_w32(packet + 12, mem_r32(p + 8)); mem_w32(packet + 16, mem_r32(p + 4));
                     mem_w32(packet + 20, mem_r32(q + 8)); mem_w32(packet + 24, mem_r32(q + 4));
-                    rand(); rand(); mem_w32(packet + 28, 0x55555555u); packet = end;
+                    lib_rand(); lib_rand(); mem_w32(packet + 28, 0x55555555u); packet = end;
                 }
             }
         }

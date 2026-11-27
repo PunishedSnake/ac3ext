@@ -28,18 +28,18 @@
 static u32 fire_debris(u32 source, const u32 (position)[3] )
 {
     if (!(mem_r32(source + K_FLAGS) & (1u << 13))) return 0;
-    if (!(rand() & 1)) return 0;
+    if (!(lib_rand() & 1)) return 0;
     const u32 debris = pool_take(mem_r32(K_EFFECTS_POINTER) + K_DEBRIS_POOL, 10, 7);
     if (!debris) return 0;
     s32 velocity[3];
     for (u32 axis = 0; axis < 3; ++axis) velocity[axis] = mem_r16s(source + K_VELOCITY + 2 * axis);
     mem_w16(debris + K_PARTICLE_KIND, 0);
-    mem_w16(debris + K_LIFE, (rand() & 7) + 20);
+    mem_w16(debris + K_LIFE, (lib_rand() & 7) + 20);
     mem_w16(debris + K_STYLE, 0);
-    mem_w16(debris + K_SIZE, (rand() & 7) + 12);
+    mem_w16(debris + K_SIZE, (lib_rand() & 7) + 12);
     for (u32 axis = 0; axis < 3; ++axis) mem_w32(debris + K_PARTICLE_POSITION + 4 * axis, position[axis] + velocity[axis]);
     for (u32 axis = 0; axis < 3; ++axis)
-        mem_w16(debris + K_PARTICLE_VELOCITY + 2 * axis, (velocity[axis] >> 1) + ((s32)(rand() & 255)) - 128);
+        mem_w16(debris + K_PARTICLE_VELOCITY + 2 * axis, (velocity[axis] >> 1) + ((s32)(lib_rand() & 255)) - 128);
     mem_w16(debris + K_DRAG, 392);
     return 392;
 }
@@ -54,10 +54,10 @@ u32 emit_fire_smoke(u32 source)
     const s32 scale = mem_r16s(source + K_SCALE);
     u32 position[3];
     for (u32 axis = 0; axis < 3; ++axis) {
-        const s32 noise = ((s32)(rand() & 255)) - 128;
+        const s32 noise = ((s32)(lib_rand() & 255)) - 128;
         position[axis] = mem_r32(source + K_POSITION + 4 * axis) + (scale * noise >> 2);
     }
-    if ((mem_r32(source + K_FLAGS) & (1u << 14)) && (rand() & 3)) {
+    if ((mem_r32(source + K_FLAGS) & (1u << 14)) && (lib_rand() & 3)) {
         const u32 particle = pool_take(mem_r32(K_EFFECTS_POINTER) + K_SMOKE_POOL, 3, 7);
         if (particle) {
             mem_w16(particle + K_LIFE, 10);
@@ -65,7 +65,7 @@ u32 emit_fire_smoke(u32 source)
             for (u32 axis = 0; axis < 3; ++axis) mem_w32(particle + K_PARTICLE_POSITION + 4 * axis, position[axis]);
             mem_w16(particle + K_DRAG, 0);
             mem_w16(particle + K_STYLE, 256);
-            mem_w16(particle + K_SIZE, scale * ((s32)((rand() & 63) + 58)) >> 12);
+            mem_w16(particle + K_SIZE, scale * ((s32)((lib_rand() & 63) + 58)) >> 12);
         }
     }
     const u32 smoke = pool_take(mem_r32(K_EFFECTS_POINTER) + K_SMOKE_POOL, 3, 7);
@@ -75,7 +75,7 @@ u32 emit_fire_smoke(u32 source)
         for (u32 axis = 0; axis < 3; ++axis) mem_w32(smoke + K_PARTICLE_POSITION + 4 * axis, position[axis]);
         mem_w16(smoke + K_DRAG, 0);
         mem_w16(smoke + K_STYLE, 528);
-        mem_w16(smoke + K_SIZE, scale * ((s32)((rand() & 127) + 76)) >> 12);
+        mem_w16(smoke + K_SIZE, scale * ((s32)((lib_rand() & 127) + 76)) >> 12);
     }
     return fire_debris(source, position);
 }
@@ -88,7 +88,7 @@ u32 emit_hot_puff(u32 source)
     const s32 scale = mem_r16s(source + K_SCALE);
     u32 position[3];
     for (u32 axis = 0; axis < 3; ++axis) {
-        const s32 noise = ((s32)(rand() & 255)) - 128;
+        const s32 noise = ((s32)(lib_rand() & 255)) - 128;
         position[axis] = mem_r32(source + K_POSITION + 4 * axis) + (scale * noise >> 3);
     }
     const u32 particle = pool_take(mem_r32(K_EFFECTS_POINTER) + K_SMOKE_POOL, 3, 7);
@@ -96,7 +96,7 @@ u32 emit_hot_puff(u32 source)
         mem_w16(particle + K_LIFE, 10); mem_w16(particle + K_PARTICLE_KIND, 0);
         for (u32 axis = 0; axis < 3; ++axis) mem_w32(particle + K_PARTICLE_POSITION + 4 * axis, position[axis]);
         mem_w16(particle + K_DRAG, 0); mem_w16(particle + K_STYLE, 256);
-        mem_w16(particle + K_SIZE, scale * ((s32)((rand() & 63) + 78)) >> 12);
+        mem_w16(particle + K_SIZE, scale * ((s32)((lib_rand() & 63) + 78)) >> 12);
     }
     return fire_debris(source, position);
 }
@@ -115,7 +115,7 @@ u32 emit_travelling_debris(u32 source, u32 mode)
     for (u32 axis = 0; axis < 3; ++axis)
         mem_w32(particle + K_PARTICLE_POSITION + 4 * axis, mem_r32(source + K_POSITION + 4 * axis) - ((u32)(320 * velocity[axis])));
     const s32 scale = mem_r16s(source + K_SCALE);
-    mem_w16(particle + K_SIZE, ((s32)((rand() & 127) + 160)) * scale / 4096);
+    mem_w16(particle + K_SIZE, ((s32)((lib_rand() & 127) + 160)) * scale / 4096);
     const s32 duration = mem_r16s(source + K_PHASE);
     const u32 style = mode == 2 ? 2564 : mode ? 5635 : 5632;
     mem_w16(particle + K_LIFE, mode == 2 ? duration / 256 : 80 * duration / 4096);
@@ -130,29 +130,29 @@ void emit_seeded_cloud(u32 source, s32 count, u32 mode)
     
     GUEST_FRAME(frame, 72);
     if (count <= 0) return;
-    const u32 saved_seed = ((u32)(rand()));
+    const u32 saved_seed = ((u32)(lib_rand()));
     mem_w32(g_ac3.sp + 28, saved_seed);
     lib_srand(((u32)(mem_r16s(source + K_PHASE))));
     for (u32 axis = 0; axis < 3; ++axis) mem_w32(g_ac3.sp + 16 + 4 * axis, mem_r32(source + K_POSITION + 4 * axis));
     const s32 age = mem_r16s(source + 4), spread = mem_r16s(source + 6), scale = mem_r16s(source + K_SCALE);
     for (s32 index = 0; index < count; ++index) {
-        const u32 choice = ((u32)(rand()));
+        const u32 choice = ((u32)(lib_rand()));
         const s32 particle_age = wrap_sub(age, wrap_add(index, ((s32)(choice & (mode ? 3 : 1)))));
         const s32 life = mode ? ((s32)((choice >> 2) & 7)) + 20 : ((s32)(choice & 7)) + 8;
         if (particle_age < 0 || particle_age >= life) {
-            rand(); rand();
+            lib_rand(); lib_rand();
             continue;
         }
         const u32 particle = transient_particle_alloc();
         if (!particle) continue;
         mem_w32(particle, ((u32)(particle_age)) | (((u32)(life)) << 16));
-        const u32 noise = ((u32)(rand()));
+        const u32 noise = ((u32)(lib_rand()));
         mem_w16(particle + K_DRAG, 0);
         for (u32 axis = 0; axis < 3; ++axis) {
             const s32 displacement = (((s32)((noise >> (2 * axis)) & 511)) - 256) * spread;
             mem_w32(particle + K_PARTICLE_POSITION + 4 * axis, mem_r32(g_ac3.sp + 16 + 4 * axis) + (((u32)(displacement)) << 4));
         }
-        const u32 size_noise = ((u32)(rand()));
+        const u32 size_noise = ((u32)(lib_rand()));
         mem_w16(particle + K_SIZE, scale * ((s32)(((size_noise >> 3) & 2047) + 3072)) >> 12);
         mem_w16(particle + K_STYLE, mode ? (mode == 1 ? 272 : 528) : ((size_noise & 3) ? 256 : 0));
     }
@@ -173,7 +173,7 @@ void emit_debris_burst(u32 source, s32 count)
         const u32 particle = pool_take(mem_r32(K_EFFECTS_POINTER) + K_DEBRIS_POOL, 10, 7);
         if (!particle) break;
         mem_w32(particle, life << 16);
-        const u32 noise = ((u32)(rand()));
+        const u32 noise = ((u32)(lib_rand()));
         const s32 x = (((s32)((noise >> 2) & 255)) - 128) * spread;
         const s32 y = (((s32)((noise >> 4) & 255)) - 128) * spread;
         const s32 z = (((s32)(noise & 255)) - 128) * spread >> 8;
@@ -184,7 +184,7 @@ void emit_debris_burst(u32 source, s32 count)
         mem_w16(particle + K_PARTICLE_VELOCITY + 4, y >> 8);
         mem_w32(particle + 12, position[2] + (((u32)(z)) << 9));
         mem_w16(particle + K_PARTICLE_VELOCITY, z);
-        mem_w16(particle + K_SIZE, scale * ((s32)((rand() & 4095) + 2048)) / 4096);
+        mem_w16(particle + K_SIZE, scale * ((s32)((lib_rand() & 4095) + 2048)) / 4096);
     }
 }
 
@@ -200,17 +200,17 @@ u32 emit_rising_smoke(u32 source)
     if (!particle) return 0x00500000u;
     mem_w32(particle, 0x00500000u);
     for (u32 axis = 0; axis < 3; ++axis) {
-        const s32 noise = ((s32)(rand() & 63)) - 32;
+        const s32 noise = ((s32)(lib_rand() & 63)) - 32;
         mem_w32(particle + K_PARTICLE_POSITION + 4 * axis, mem_r32(source + K_POSITION + 4 * axis) + (scale * noise >> 1));
     }
-    const s32 x_velocity = scale * (((s32)(rand() & 63)) - 32) >> 12;
+    const s32 x_velocity = scale * (((s32)(lib_rand() & 63)) - 32) >> 12;
     mem_w16(particle + K_PARTICLE_VELOCITY + 2, -144 * scale >> 12);
     mem_w16(particle + K_PARTICLE_VELOCITY, x_velocity);
-    const s32 z_velocity = scale * (((s32)(rand() & 63)) - 32) >> 12;
+    const s32 z_velocity = scale * (((s32)(lib_rand() & 63)) - 32) >> 12;
     mem_w16(particle + K_DRAG, 128);
     mem_w16(particle + K_STYLE, 528);
     mem_w16(particle + K_PARTICLE_VELOCITY + 4, z_velocity);
-    const s32 size = scale * ((s32)((rand() & 63) + 88)) >> 12;
+    const s32 size = scale * ((s32)((lib_rand() & 63) + 88)) >> 12;
     mem_w16(particle + K_SIZE, size);
     return ((u32)(size));
 }
@@ -225,7 +225,7 @@ u32 emit_trailing_smoke(u32 source)
     if (!particle) return 0;
     const s32 duration = mem_r16s(source + K_PHASE), scale = mem_r16s(source + K_SCALE);
     mem_w16(particle + K_PARTICLE_KIND, duration / 1024);
-    mem_w16(particle + K_LIFE, ((s32)((rand() & 15) + 64)) * duration / 4096);
+    mem_w16(particle + K_LIFE, ((s32)((lib_rand() & 15) + 64)) * duration / 4096);
     s32 velocity[3];
     for (u32 axis = 0; axis < 3; ++axis) velocity[axis] = mem_r16s(source + K_VELOCITY + 2 * axis);
     mem_w16(particle + K_DRAG, 6);
@@ -234,11 +234,11 @@ u32 emit_trailing_smoke(u32 source)
     for (u32 axis = 0; axis < 3; ++axis)
         position[axis] = mem_r32(source + K_POSITION + 4 * axis) + (((u32)(velocity[axis])) << 9);
     for (u32 axis = 0; axis < 3; ++axis) {
-        const s32 noise = ((s32)(rand() & 255)) - 128;
+        const s32 noise = ((s32)(lib_rand() & 255)) - 128;
         if (axis == 2) mem_w16(particle + K_STYLE, 273);
         mem_w32(particle + K_PARTICLE_POSITION + 4 * axis, position[axis] + (noise * scale >> 3));
     }
-    const s32 size = ((s32)((rand() & 15) + 240)) * scale >> 12;
+    const s32 size = ((s32)((lib_rand() & 15) + 240)) * scale >> 12;
     mem_w16(particle + K_SIZE, size);
     return ((u32)(size));
 }

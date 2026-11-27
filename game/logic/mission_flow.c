@@ -496,11 +496,11 @@ void ground_shuffle(void)
     GUEST_FRAME(f, 48);
     for (u32 i = 0; i < 4; ++i) {
         const u32 a = mem_r8(0x800B20C8u + i);
-        if (rand() & 1) ground_swap(a, a + 1);
+        if (lib_rand() & 1) ground_swap(a, a + 1);
     }
     for (u32 i = 0; i < 6; ++i) {
         const u32 a = mem_r8(0x800B20CCu + i);
-        switch (rand() % 6) {
+        switch (lib_rand() % 6) {
         case 1: ground_swap(a + 1, a + 2); break;
         case 2: ground_swap(a, a + 1); break;
         case 3:
@@ -843,7 +843,7 @@ void wingmen_start(void)
             mem_w32(w + 16, mem_r32(w + 16) + 0x1000000u);
             mem_w32(w + 12, mem_r32(w + 12) - 0x100000u);
             if (mem_r32s(scene_of() + 916) >= 2) {
-                mem_w32(w + 8, (rand() & 1) ? mem_r32(w + 8) + 0x400000u : mem_r32(w + 8) - 0x400000u);
+                mem_w32(w + 8, (lib_rand() & 1) ? mem_r32(w + 8) + 0x400000u : mem_r32(w + 8) - 0x400000u);
             }
             mem_w32(w + 24, mem_r32(p + 24));
             mem_w32(w + 28, mem_r32(p + 28));
@@ -990,7 +990,7 @@ void scenery_fires(u32 k)
     for (u32 i = 0; i < n; ++i, t += 12) {
         const u32 e = pool_take(mem_r32(K_FX) + 14020, 1, 5);
         if (!e) break;
-        mem_w16(e, 2 * i + ((u32)(rand() & 1)));
+        mem_w16(e, 2 * i + ((u32)(lib_rand() & 1)));
         mem_w16(e + 2, 0x7FFF);
         mem_w32(e + 4, mem_r32(t));
         mem_w32(e + 8, mem_r32(t + 4));
@@ -1388,7 +1388,7 @@ void mission_frame_flight(u32 k)
     }
     if (mem_r16(scene_of() + 908) == 30 && !mem_r32(world_of() + 8) && mem_r32(world_of() + 12) - 1200u < 0xA8Du) {
         const u32 kLevel = 0x800BD014u;
-        const u32 r = ((u32)(rand())) & 0xFFu;
+        const u32 r = ((u32)(lib_rand())) & 0xFFu;
         scene_or(0x10000000u);
         const s32 t = mem_r32s(world_of() + 12);
         const s32 lv = mem_r32s(kLevel);

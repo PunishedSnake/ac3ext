@@ -36,7 +36,7 @@ u32 o2_sequence_clock_draw(void)
     u32 hundredths = 0;
     if (mem_r8(sequence + kRunning)) {
         if (mem_r16s(sequence + kSeconds) < ((s32)(ticks / 30)))
-            hundredths = ((u32)(rand() % 30 + 30));
+            hundredths = ((u32)(lib_rand() % 30 + 30));
         else
             hundredths = (ticks % 30) * 100 / 30;
     }

@@ -760,7 +760,7 @@ u32 sun_flare_original(u32 rec, s32 kind, s32 floor)
         if (b >= 3073) mem_w32(w + 0xC, ((u32)(0x3000 - 3 * b)));
     }
     s32 size = ((mem_r32s(w + 0xC) - 0x200) >> 5) + 24;
-    if (size < 241) size += rand() & 7;
+    if (size < 241) size += lib_rand() & 7;
     else size = 240;
     const s32 low = floor - 0x380000;
     const s32 eye_y = mem_r32s(K_EYE + 4);

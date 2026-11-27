@@ -469,12 +469,12 @@ void noise_tables(u32 p)
     
     GUEST_FRAME(f, 0x30);
     for (u32 i = 0; i < 0x210; ++i) {
-        s32 v = rand();
-        if (rand() & 1) v = -v;
+        s32 v = lib_rand();
+        if (lib_rand() & 1) v = -v;
         mem_w16(p + 2 * i, ((u32)(v)));
     }
     s32 sum4(void) {
-        const s32 a = rand() & 0x7FF, b = rand() & 0x7FF, c = rand() & 0x7FF, d = rand() & 0x7FF;
+        const s32 a = lib_rand() & 0x7FF, b = lib_rand() & 0x7FF, c = lib_rand() & 0x7FF, d = lib_rand() & 0x7FF;
         return (a + b + c + d) >> 2;
     }
     for (u32 i = 0; i < 0x6A; ++i) {
@@ -658,7 +658,7 @@ void world_setup(void)
     const u32 file = mem_r32(mem_r32(G_WORLD) + 608);
     mem_w32(K_MSN_FILE, file);
     if (mem_r32(file) == 3) {
-        const s32 k = rand() % 3;
+        const s32 k = lib_rand() % 3;
         mem_w32(K_MSN_FILE, file + mem_r32(mem_r32(K_MSN_FILE) + 4 * ((u32)(k)) + 4));
     }
     units_parse();

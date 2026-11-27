@@ -10,3 +10,4 @@
 
 void fx_begin(u32 word, const Exact *centre, double ratio) { (void)word; (void)centre; (void)ratio; }
 void fx_record(u32 from, u32 to) { (void)from; (void)to; }
+void fx_end(void) {}   /* closes an fx_begin recording */

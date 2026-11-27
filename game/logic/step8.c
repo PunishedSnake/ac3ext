@@ -214,7 +214,7 @@ void puff_spawn(u32 pos, u32 vel, u32 kind)
     mem_w16(p + 0x14, ((u32)(vz >> 8)));
     mem_w32(p + 12, ((u32)(mem_r32s(pos + 8) - vz - (vz >> 2))));
     const u32 look = mem_r32(table + 8 * kind), look2 = mem_r32(table + 8 * kind + 4);
-    const u32 r = ((u32)(rand()));
+    const u32 r = ((u32)(lib_rand()));
     mem_w32(p, ((u32)((((s32)(look)) >> 24) << 16)));
     mem_w16(p + 0x16, look2 >> 16);
     mem_w16(p + 0x18, look2);
@@ -236,7 +236,7 @@ void spray_spawn(u32 pos, s32 strength)
 {
     
     GUEST_FRAME(f, 40);
-    const s32 s = strength + (rand() & 0x3F) - 0x20;
+    const s32 s = strength + (lib_rand() & 0x3F) - 0x20;
     if (s <= 0) return;
     const u32 p = pool_take(mem_r32(K_FX) + 0x600, 3, 7);
     if (!p) return;
@@ -247,9 +247,9 @@ void spray_spawn(u32 pos, s32 strength)
     const u32 lz = gte_mfc2(31);
     const s32 spread = ((s32)(wrap_shl(1u, 0x1Fu - lz))) - 1;
     const s32 half = ((s32)(wrap_shl(1u, 0x1Eu - lz)));
-    const s32 rx = (rand() & spread) - half;
+    const s32 rx = (lib_rand() & spread) - half;
     mem_w32(p + 4, ((u32)(mem_r32s(pos) + (rx << 10))));
-    const s32 rz = (rand() & spread) - half;
+    const s32 rz = (lib_rand() & spread) - half;
     mem_w32(p + 12, ((u32)(mem_r32s(pos + 8) + (rz << 10))));
     mem_w32(p + 8, mem_r32(pos + 4));
 }
@@ -322,7 +322,7 @@ void sea_spray(u32 pos, u32 vel)
     const s32 y = mem_r32s(pos + 4), vy = mem_r32s(vel + 4);
     const s32 k = ((y - mem_r32s(mem_r32(K_SEA) + 4)) >> 12) + (vy >> 10);
     if (k < 0) return;
-    if (k < (rand() & 0xFFF)) return;
+    if (k < (lib_rand() & 0xFFF)) return;
     const s32 x = mem_r32s(pos), z = mem_r32s(pos + 8), vx = mem_r32s(vel), vz = mem_r32s(vel + 8);
     mem_w32(G_SCRATCH + 4, ((u32)(y + vy)));
     mem_w32(G_SCRATCH + 0x14, ((u32)(vy)));
@@ -602,7 +602,7 @@ u32 noise_sprites(u32 packet, u32 clut_word, u32 xy, u32 wh)
             mem_w32(packet + 4, color);
             mem_w16(packet + 8, ((u32)(x)));
             mem_w16(packet + 10, ((u32)(y)));
-            u32 uv = ((u32)(rand()));
+            u32 uv = ((u32)(lib_rand()));
             uv &= clut_word == 0x4696 ? 0x7C7Eu : 0x7E7Fu;
             mem_w16(packet + 12, uv);
             mem_w16(packet + 14, clut_word);
@@ -723,7 +723,7 @@ void screen_flash_update(u32 st)
         const u32 e = pool_take(mem_r32(K_FX) + 0x33C0, 1, 6);
         if (e) {
             mem_w16(e, 0);
-            mem_w16(e + 2, ((u32)((rand() & 7) + 0x3C)));
+            mem_w16(e + 2, ((u32)((lib_rand() & 7) + 0x3C)));
             mem_w32(e + 4, mem_r32(st + 8));
             mem_w32(e + 8, mem_r32(st + 12));
             const u32 z = mem_r32(st + 16);
@@ -731,12 +731,12 @@ void screen_flash_update(u32 st)
             mem_w16(e + 0x12, 0);
             mem_w16(e + 0x14, 1);
             mem_w32(e + 12, z);
-            mem_w16(e + 0x16, ((u32)((rand() & 0xFF) + 0x7D0)));
+            mem_w16(e + 0x16, ((u32)((lib_rand() & 0xFF) + 0x7D0)));
         }
     }
     if (t < 16) return;
     const s32 k = (0x30 - t) << 5;
-    const s32 r = rand();
+    const s32 r = lib_rand();
     const u32 w = mem_r32(G_WORLD);
     const u32 p = noise_overlay(mem_r32(w + 16) + 8, mem_r32(w + 20), k + (r & 0x1FF));
     mem_w32(mem_r32(G_WORLD) + 20, p);

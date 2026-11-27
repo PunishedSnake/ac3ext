@@ -556,11 +556,11 @@ void debris_burst_fx(u32 pos, u32 vel, u32 kind)
     
     GUEST_FRAME(f, 0x38);
     const s32 vx = mem_r32s(vel), vy = mem_r32s(vel + 4), vz = mem_r32s(vel + 8);
-    const u32 x = mem_r32(pos) + ((u32)(vx)) + ((u32)(((rand() & 0x3F) - 32) << 12));
-    const u32 y = mem_r32(pos + 4) + ((u32)(vy)) + ((u32)(((rand() & 0x3F) - 32) << 12));
-    const u32 z = mem_r32(pos + 8) + ((u32)(vz)) + ((u32)(((rand() & 0x3F) - 32) << 12));
+    const u32 x = mem_r32(pos) + ((u32)(vx)) + ((u32)(((lib_rand() & 0x3F) - 32) << 12));
+    const u32 y = mem_r32(pos + 4) + ((u32)(vy)) + ((u32)(((lib_rand() & 0x3F) - 32) << 12));
+    const u32 z = mem_r32(pos + 8) + ((u32)(vz)) + ((u32)(((lib_rand() & 0x3F) - 32) << 12));
     const s32 sx = vx >> 9, sy = vy >> 9, sz = vz >> 9;
-    const s32 r = rand();
+    const s32 r = lib_rand();
     if (kind == 1) {
         spray_spawn(pos, 512);
     } else {
@@ -594,7 +594,7 @@ void debris_burst_fx(u32 pos, u32 vel, u32 kind)
     mem_w32(d + 4, x);
     mem_w32(d + 8, y);
     mem_w32(d + 12, z);
-    const s32 q = rand();
+    const s32 q = lib_rand();
     mem_w16(d + 0x10, ((u32)(-sx - 0x80 + (q & 0xFF))));
     mem_w16(d + 0x12, ((u32)(-sy - 0x80 + ((q >> 3) & 0xFF))));
     mem_w16(d + 0x16, 0x188);

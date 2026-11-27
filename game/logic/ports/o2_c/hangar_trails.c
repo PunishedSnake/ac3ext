@@ -84,7 +84,7 @@ u32 o2_hangar_trails(u32 hangar, u32 view, u32 packet)
             }
         }
         for (u32 component = 0; component < 3; ++component) {
-            const u32 delta = ((u32)(rand())) & 31;
+            const u32 delta = ((u32)(lib_rand())) & 31;
             const u32 angles = mem_r32(mem_r32(hangar + K_ANGLE_TRACKS) + track);
             mem_w16(angles + 2 * component, mem_r16(angles + 2 * component) + delta);
         }

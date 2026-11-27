@@ -15,15 +15,15 @@
 //     --hash FILE       per field: field, RAM hash, VRAM hash
 //     --cards DIR       memory card images (card1.mcd, card2.mcd); default none
 //     --wav FILE        mixed SPU output
+//     --ram-dump F,PATH write guest RAM (2 MB) at field F
 //
 // The second disc is found by swapping "(Disc 1)" for "(Disc 2)" in the name.
 // Build: tools/reference/build.sh (Linux, g++ >= 13).
 //
-// Built with AC3_HYBRID (tools/reference/hybrid/build.sh) the same runner
-// drives AC3ext's native C game instead (game/): boot, main loop and every
-// ported function run as C; functions not yet ported come from upstream
-// through hybrid/bridge.cpp. Identical hashes for the same input are the
-// test that the C port is exact.
+// Built with AC3_FULL_C (tools/reference/hybrid/build_full.sh) the same runner
+// drives AC3ext's native C game instead (game/): every game function runs as
+// C, and upstream provides only the PS1 machine model, GTE and file system.
+// Identical hashes for the same input are the test that the C game is exact.
 #include "machine/machine.hpp"
 #include "sim/game/game.hpp"
 #include "sim/gte.hpp"
@@ -31,14 +31,17 @@
 #include "vfs/disc_image.hpp"
 #include "vfs/iso9660.hpp"
 
-#ifdef AC3_HYBRID
+#if defined(AC3_HYBRID) || defined(AC3_FULL_C)
 extern "C" {
 #include "core/state.h"
 #include "flow/boot.h"
 #include "flow/frame.h"
 #include "flow/phase.h"
+u32 call_guest(u32 fn, u32 a0, u32 a1);
+extern u8 *g_mem_ram, *g_mem_scratch;
 }
 void bridge_attach(ac3::sim::Game *game, ac3::sim::Memory *memory);
+void full_attach(ac3::machine::Machine *machine, ac3::sim::Gte *gte, ac3::sim::Memory *memory);
 #endif
 
 #include <cstdio>
@@ -113,7 +116,8 @@ int main(int argc, char **argv)
     u32 tap_from = 0, tap_step = 0;
     u16 tap_buttons = 0;
     std::vector<PadEvent> pad_script;
-    std::string dump_dir, hash_path, cards_dir, wav_path;
+    std::string dump_dir, hash_path, cards_dir, wav_path, ram_dump_path;
+    u32 ram_dump_field = 0;
     for (int i = 2; i < argc; ++i) {
         const char *a = argv[i];
         const bool more = i + 1 < argc;
@@ -128,15 +132,28 @@ int main(int argc, char **argv)
         else if (!std::strcmp(a, "--hash") && more) hash_path = argv[++i];
         else if (!std::strcmp(a, "--cards") && more) cards_dir = argv[++i];
         else if (!std::strcmp(a, "--wav") && more) wav_path = argv[++i];
+        else if (!std::strcmp(a, "--ram-dump") && more) {
+            const char *arg = argv[++i];
+            ram_dump_field = static_cast<u32>(std::strtoul(arg, nullptr, 10));
+            if (const char *comma = std::strchr(arg, ',')) ram_dump_path = comma + 1;
+        }
         else { std::fprintf(stderr, "ac3ref: unknown option %s\n", a); return 2; }
     }
 
     sim::Memory memory;
     sim::Gte gte;
-    sim::Game game(memory, gte);
     machine::Machine machine(memory);
+#ifdef AC3_FULL_C
+    // Every game function is AC3ext's C; upstream is only the hardware.
+    full_attach(&machine, &gte, &memory);
+    g_mem_ram = memory.ram();
+    g_mem_scratch = memory.scratch();
+    machine.call_guest = [](u32 fn, u32 a0, u32 a1) { call_guest(fn, a0, a1); };
+#else
+    sim::Game game(memory, gte);
     game.hw = &machine;
     machine.call_guest = [&game](u32 fn, u32 a0, u32 a1) { game.call_guest(fn, a0, a1); };
+#endif
 
     std::string error;
     if (!machine.mount(disc, {}, &error)) { std::fprintf(stderr, "ac3ref: %s\n", error.c_str()); return 1; }
@@ -150,7 +167,10 @@ int main(int argc, char **argv)
         vfs::DiscImage image;
         Bytes exe;
         const auto entry = image.open(disc) ? vfs::iso_find(image, "ACE3.BIN") : std::nullopt;
-#ifdef AC3_HYBRID
+#if defined(AC3_FULL_C)
+        const bool loaded = entry && image.read_bytes(entry->lba, entry->size, exe) &&
+                            boot_load_executable(exe.data(), static_cast<u32>(exe.size()));
+#elif defined(AC3_HYBRID)
         bridge_attach(&game, &memory);
         const bool loaded = entry && image.read_bytes(entry->lba, entry->size, exe) &&
                             boot_load_executable(exe.data(), static_cast<u32>(exe.size()));
@@ -188,13 +208,20 @@ int main(int argc, char **argv)
                          static_cast<unsigned long long>(hash_bytes(memory.ram(), sim::Memory::kRamSize)),
                          static_cast<unsigned long long>(hash_bytes(machine.gpu.vram.data(), machine.gpu.vram.size() * 2)));
         }
+        if (!ram_dump_path.empty() && field == ram_dump_field) {
+            if (std::FILE *f = std::fopen(ram_dump_path.c_str(), "wb")) {
+                std::fwrite(memory.ram(), 1, sim::Memory::kRamSize, f);
+                std::fwrite(memory.scratch(), 1, sim::Memory::kScratchSize, f);
+                std::fclose(f);
+            }
+        }
         if (!dump_dir.empty() && dump_every && field / dump_every != last_dumped / dump_every) {
             last_dumped = field;
             write_vram_ppm(dump_dir + "/vram_" + std::to_string(field) + ".ppm", machine.gpu.vram);
         }
     };
 
-#ifdef AC3_HYBRID
+#if defined(AC3_HYBRID) || defined(AC3_FULL_C)
     u32 phase = boot_game();
 #else
     u32 phase = game.boot();
@@ -205,7 +232,7 @@ int main(int argc, char **argv)
         // One game frame: run the current phase function, then the main loop
         // picks the next one from its result (as the PC player does).
         const u32 before = phase;
-#ifdef AC3_HYBRID
+#if defined(AC3_HYBRID) || defined(AC3_FULL_C)
         if (!phase_run(phase)) { std::printf("ac3ref: phase %08X is not implemented\n", phase); break; }
         phase = main_loop_step(g_ac3.phase_result);
 #else

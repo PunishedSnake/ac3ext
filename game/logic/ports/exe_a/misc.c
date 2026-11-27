@@ -184,7 +184,7 @@ void hud_alert_burning_hard(void)
     const u32 p = hud_alert_take(161);
     if (!p) return;
     mem_w8(p, 1);
-    mem_w8(p + 2, ((u32)((rand() & 0x3F) + 97)));
+    mem_w8(p + 2, ((u32)((lib_rand() & 0x3F) + 97)));
 }
 
 /* 8002B46C */

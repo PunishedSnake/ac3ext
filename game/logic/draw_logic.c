@@ -60,7 +60,7 @@ void view_filters(void)
             
             
             for (s32 h = 0xF0; h > 0; h -= 0x30)
-                for (s32 w = 0x140; w > 0; w -= 0x20) rand();
+                for (s32 w = 0x140; w > 0; w -= 0x20) lib_rand();
         }
     }
 }
@@ -80,6 +80,6 @@ void engine_flames(u32 st)
     u32 bits = mem_r32(st + 12);
     if (!stop) bits <<= 2;
     for (u32 i = 0; i < n; ++i)
-        if (!stop && (rand() & 0xFFF) >= 2 * (3966 - thrust)) bits |= 1u << i;
+        if (!stop && (lib_rand() & 0xFFF) >= 2 * (3966 - thrust)) bits |= 1u << i;
     if (!stop) mem_w32(st + 12, bits);
 }

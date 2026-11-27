@@ -7,13 +7,10 @@ used with permission. See [docs/NATIVE.md](../docs/NATIVE.md) for the plan.
 | Path | What |
 | --- | --- |
 | `include/ac3/types.h` | basic types, sign extension |
-| `core/mem.h` | the game's PS1 address space (RAM, scratchpad) |
-| `core/stack.h` | guest stack frames for locals passed by address |
-| `core/state.h` | state outside RAM: stack pointer, current phase, carried registers |
-| `core/hw.h` | the PsyQ-level hardware services the game calls (platform-provided) |
-| `core/guest.h` | guest addresses of global variables |
-| `flow/` | boot, main loop, display buffers, phase dispatch |
-| `pending.h` | functions not yet ported (the host build borrows them from upstream) |
+| `core/` | guest memory, guest stack frames, state outside RAM, hardware API, guest addresses |
+| `flow/` | boot, main loop, display buffers, phase dispatch (reviewed and documented) |
+| `logic/` | the rest of the game: 2,700 functions in 300 files, translated from upstream by `tools/port/cxx2c.py` and being reviewed module by module |
+| `logic/port.h` | common header of logic/: helpers, GTE and hardware APIs, generated declarations |
 
 ## Conventions
 
@@ -22,19 +19,24 @@ used with permission. See [docs/NATIVE.md](../docs/NATIVE.md) for the plan.
 - Guest addresses and structure offsets are named (`G_SCENE`, `SCENE_PHASE`);
   interpretations not yet confirmed in the game are marked "(inferred)".
 - Module prefixes: `boot_`, `frame_`, `scene_`, `display_`, `phase_`, ...
-- C11 with GNU extensions; builds warning-free with `-Wall -Wextra`.
+- C11 with GNU extensions (nested functions remain in translated code until
+  review turns them into static helpers).
+- Upstream's PC-renderer extensions (precise vertices, widescreen squeeze,
+  view-distance terrain, frame interpolation, its settings pages) are not part
+  of the game and are stubbed or removed; the PS2 gets its own enhancements.
 
-## Verifying a port
+## Verifying
 
 ```
-tools/reference/build.sh <AC3-decomp checkout>          # upstream reference: ac3ref
-tools/reference/hybrid/build.sh <AC3-decomp checkout>   # this C game + upstream for the rest: ac3hybrid
+tools/reference/build.sh <AC3-decomp checkout>             # upstream reference: ac3ref
+tools/reference/hybrid/build_full.sh <AC3-decomp checkout> # this C game on upstream's PS1 machine model: ac3full
 ```
 
-Run both with the same disc, pad script and `--hash FILE`. The hash files
-(per field: RAM and VRAM hashes) must be identical. To port a function, move
-it from `pending.h` into its module, delete its line from
-`tools/reference/hybrid/bridge.cpp`, and check the hashes.
+Run both with the same disc, pad script and `--hash FILE`: the per-field RAM
+and VRAM hashes must be identical. `--ram-dump F,PATH` writes guest RAM at a
+field for finding the first difference.
 
-Status: boot, main loop, display buffers and phase dispatch are C; identical
-to the reference for 4,000 fields (boot, title, account creation, menus, news).
+Status: all game code builds as C (strict: implicit declarations, int/pointer
+mixing and incompatible pointers are errors). Identical to the upstream
+reference for 20,000 fields: boot, title, account creation, Data Swallow
+menus, briefing and mission 1 flight.

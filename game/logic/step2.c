@@ -209,7 +209,7 @@ u32 sound_at(u32 id, u32 pos, u32 shift)
     sound_attenuate(v, buf, shift);
     sound_pan(v, buf);
     sound_side(v, mem_r16s(buf + 10));
-    const s32 r = rand();
+    const s32 r = lib_rand();
     return sound_detune(v, ((s16)((r & 0x3FF) - 512)));
 }
 
@@ -225,7 +225,7 @@ u32 sound_at_repeat(u32 id, u32 pos, u32 shift)
     sound_attenuate(v, buf, shift);
     sound_pan(v, buf);
     sound_side(v, mem_r16s(buf + 10));
-    const s32 r = rand();
+    const s32 r = lib_rand();
     return sound_detune(v, ((s16)((r & 0x3FF) - 512)));
 }
 

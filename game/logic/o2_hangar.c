@@ -46,14 +46,14 @@ void o2_hangar_stars(u32 h)
     
     GUEST_FRAME(f, 0x28);
     for (u32 i = 0; i < 48; ++i) {
-        mem_w16(mem_r32(h + 0xDC) + 2 * i, ((u32)(rand() % 64)));
-        const s32 c = rcos(rand() & 0xFFF);
-        const s32 rc = rand() % 1536;
+        mem_w16(mem_r32(h + 0xDC) + 2 * i, ((u32)(lib_rand() % 64)));
+        const s32 c = rcos(lib_rand() & 0xFFF);
+        const s32 rc = lib_rand() % 1536;
         mem_w32(mem_r32(h + 0xE0) + 16 * i, ((u32)(c * rc / 4096)));
-        const s32 s = rsin(rand() & 0xFFF);
-        const s32 rs = rand() % 1536;
+        const s32 s = rsin(lib_rand() & 0xFFF);
+        const s32 rs = lib_rand() % 1536;
         mem_w32(mem_r32(h + 0xE0) + 16 * i + 4, ((u32)(s * rs / 4096)));
-        mem_w32(mem_r32(h + 0xE0) + 16 * i + 8, ((u32)(rand() % 1562)));
+        mem_w32(mem_r32(h + 0xE0) + 16 * i + 8, ((u32)(lib_rand() % 1562)));
         const u32 p = mem_r32(h + 0xE0) + 16 * i;
         const s32 x = mem_r32s(p);
         mem_w32(p, ((u32)(x >= 0 ? x + 384 : x - 384)));
@@ -67,9 +67,9 @@ void o2_hangar_streak(u32 k, u32 h)
 {
     
     GUEST_FRAME(f, 0x30);
-    const s32 z = rand() & 0x3FFF;
+    const s32 z = lib_rand() & 0x3FFF;
     const s32 xe = 160 * z / 250, ye = 240 * z / 250;
-    const s32 edge = rand() & 3;
+    const s32 edge = lib_rand() & 3;
     const u32 pos = mem_r32(mem_r32(h + 0xF4) + 4 * k), rot = mem_r32(mem_r32(h + 0xF0) + 4 * k);
     void set_pos(s32 x, s32 y) {
         const u32 p = mem_r32(mem_r32(h + 0xF4) + 4 * k);
@@ -82,26 +82,26 @@ void o2_hangar_streak(u32 k, u32 h)
     u32 a0, a1;
     if (edge == 1) {
         const s32 x = -((s32)(((s16)(xe))));
-        const s32 r = rand();
+        const s32 r = lib_rand();
         set_pos(x, (r % 480 - 240) * z / 250);
-        a0 = rand() & 0x1FF;
+        a0 = lib_rand() & 0x1FF;
         mem_w16(mem_r32(mem_r32(h + 0xF0) + 4 * k), a0);
-        a1 = rand() & 0x5FF;
+        a1 = lib_rand() & 0x5FF;
     } else if (edge == 2 || edge == 3) {
-        const s32 r = rand();
+        const s32 r = lib_rand();
         const s32 x = (r % 320 - 160) * z / 250;
         const s32 y = edge == 2 ? ((s16)(ye)) : -((s32)(((s16)(ye))));
         set_pos(x, y);
-        a0 = rand() & (edge == 2 ? 0xDFFu : 0x5FFu);
+        a0 = lib_rand() & (edge == 2 ? 0xDFFu : 0x5FFu);
         mem_w16(mem_r32(mem_r32(h + 0xF0) + 4 * k), a0);
-        a1 = rand() & 0xFFF;
+        a1 = lib_rand() & 0xFFF;
     } else {
         const s32 x = ((s16)(xe));
-        const s32 r = rand();
+        const s32 r = lib_rand();
         set_pos(x, (r % 480 - 240) * z / 250);
-        a0 = rand() & 0x1FF;
+        a0 = lib_rand() & 0x1FF;
         mem_w16(mem_r32(mem_r32(h + 0xF0) + 4 * k), a0);
-        a1 = rand() & 0xDFF;
+        a1 = lib_rand() & 0xDFF;
     }
     mem_w16(mem_r32(mem_r32(h + 0xF0) + 4 * k) + 2, a1);
     mem_w16(mem_r32(mem_r32(h + 0xF0) + 4 * k) + 4, 0);

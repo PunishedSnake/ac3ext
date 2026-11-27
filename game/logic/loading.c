@@ -204,7 +204,7 @@ u32 starfield(u32 ot, u32 p)
     mem_w32(p + 0x10, 0x00F00140u);
     mem_w32(p + 0x14, (((p + 0x1C) << 8) >> 8) | 0x01000000u);
     mem_w32(p + 0x18, 0xE1000220u);
-    mem_w32(s + 0x28, ((u32)(rand())));
+    mem_w32(s + 0x28, ((u32)(lib_rand())));
     lib_srand(0x2FD);
     transpose_matrix(K_SAVED, K_SAVED);
     const u32 cx = 0u - gte_mfc2(25), cy = 0u - gte_mfc2(26), cz = 0u - gte_mfc2(27);
@@ -228,9 +228,9 @@ u32 starfield(u32 ot, u32 p)
         gte_mtc2(1, mem_r32(s + 4));
         const u32 bx = mem_r32(s + 0x1C), by = mem_r32(s + 0x20);
         gte_op(0x180001);
-        mem_w16(s, ((bx + ((u32)(rand()))) & 0x1FFFu) - 0x1000u);
-        mem_w16(s + 2, ((by + ((u32)(rand()))) & 0x1FFFu) - 0x1000u);
-        mem_w16(s + 4, ((mem_r16(s + 0x24) + ((u32)(rand()))) & 0x1FFFu) - 0x1000u);
+        mem_w16(s, ((bx + ((u32)(lib_rand()))) & 0x1FFFu) - 0x1000u);
+        mem_w16(s + 2, ((by + ((u32)(lib_rand()))) & 0x1FFFu) - 0x1000u);
+        mem_w16(s + 4, ((mem_r16(s + 0x24) + ((u32)(lib_rand()))) & 0x1FFFu) - 0x1000u);
         const u32 sxy = gte_mfc2(14);
         const s32 sz = ((s32)(gte_mfc2(19)));
         if (((u32)(((s32)(sxy)) >> 16)) >= 0xF1u) continue;

@@ -86,10 +86,10 @@ u32 o2_marker_scan_draw(void)
     const u32 current = mem_r32(K_SCREENS);
     mem_w32(current + 96, mem_r32(current + 96) + 1);
     for (u32 point = 0; point < 20; ++point) {
-        const s32 randomX = rand();
+        const s32 randomX = lib_rand();
         const u32 entryX = mem_r32(mem_r32(K_MENU) + 364);
         const u32 x = ((u32)(((s16)(mem_r16(entryX + 16) + 14 + randomX % 128))));
-        const s32 randomY = rand();
+        const s32 randomY = lib_rand();
         const u32 entryY = mem_r32(mem_r32(K_MENU) + 364);
         const u32 y = ((u32)(((s16)(mem_r16(entryY + 18) + 252 + randomY % 156))));
         mem_w32(FRAME_AT(frame, 16), 1);

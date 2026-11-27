@@ -42,7 +42,7 @@ void fx_light_at(s32 x, s32 y, s32 z, u32 look)
     GUEST_FRAME(f, 32);
     const u32 p = fx_light();
     if (!p) return;
-    const s32 r = u8of(rand());
+    const s32 r = u8of(lib_rand());
     mem_w16(p + 2, (look & 0xFFu) + ((u32)(r & 3)));
     mem_w16(p, 1);
     mem_w32(p + 4, ((u32)(x)));
@@ -60,7 +60,7 @@ void fx_8008721C(s32 x, s32 y, s32 z)
     GUEST_FRAME(f, 48);
     s32 vy = -100;
     { const u32 p = fx_flashes(); if (p) {
-        const s32 r = rand();
+        const s32 r = lib_rand();
         mem_w32(p, 2686975);
         mem_w16(p + 22, 134);
         mem_w16(p + 16, ((u32)(((r >> 2) & 0x7F) - 64)));
@@ -75,13 +75,13 @@ void fx_8008721C(s32 x, s32 y, s32 z)
     for (s32 k = 0; k < 5; ++k) {
         const u32 q = fx_flashes();
         if (!q) break;
-        const s32 r = rand();
+        const s32 r = lib_rand();
         mem_w16(q, 0xFFFF);
         mem_w16(q + 2, ((u32)(k + (r & 1) + 18)));
         mem_w32(q + 4, ((u32)(x + ((u8of(r) - 128) << 11))));
         mem_w32(q + 8, ((u32)(y + ((u8of(r >> 3) - 128) << 11))));
         mem_w32(q + 12, ((u32)(z + ((u8of(r >> 6) - 128) << 11))));
-        const s32 s = rand();
+        const s32 s = lib_rand();
         mem_w16(q + 18, ((u32)(vy)));
         vy -= 80;
         mem_w16(q + 16, ((u32)(u8of(s) - 128)));
@@ -100,7 +100,7 @@ void fx_800873E0(s32 x, s32 y, s32 z)
     for (s32 k = 0; k < 16; ++k) {
         const u32 p = fx_debris();
         if (!p) break;
-        const s32 r = rand();
+        const s32 r = lib_rand();
         const s32 lo = r & 0xF;
         const s32 a = u8of(r) - 128, c = u8of(r >> 6) - 128, b = u8of(r >> 3);
         s32 vy = 4 * (b - 224);
@@ -137,7 +137,7 @@ void fx_80088D60(s32 x, s32 y, s32 z)
     for (s32 k = 0; k < 18; ++k) {
         const u32 p = fx_debris();
         if (!p) break;
-        const s32 r = rand();
+        const s32 r = lib_rand();
         const s32 a = u8of(r) - 128, c = u8of(r >> 6) - 128, b = u8of(r >> 3) - 128;
         s32 vy = 4 * b - 384;
         mem_w32(p + 8, ((u32)(y + (a << 8))));
@@ -173,7 +173,7 @@ void fx_80087AD0(s32 x, s32 y, s32 z)
     for (s32 k = 0; k < 20; ++k) {
         const u32 p = fx_debris();
         if (!p) break;
-        const s32 r = rand();
+        const s32 r = lib_rand();
         const s32 a = u8of(r) - 128, c = u8of(r >> 6) - 128, b = u8of(r >> 3) - 128;
         s32 vy = 4 * b - 384;
         mem_w32(p + 8, ((u32)(y + (a << 8))));
@@ -220,7 +220,7 @@ void fx_80087584(s32 x, s32 y, s32 z)
     fx_800873E0(x, y, z);
     const u32 p = fx_light();
     if (!p) return;
-    const s32 r = u8of(rand());
+    const s32 r = u8of(lib_rand());
     mem_w16(p, 0);
     mem_w16(p + 2, ((u32)((r & 3) + 12)));
     mem_w32(p + 4, ((u32)(x)));
@@ -238,7 +238,7 @@ void fx_80089504(s32 x, s32 y, s32 z)
     for (s32 k = 0; k < 6; ++k) {
         const u32 p = fx_flashes();
         if (!p) break;
-        const s32 r = rand();
+        const s32 r = lib_rand();
         const s32 v13 = (r << 8) | (r >> 7);
         mem_w32(p + 4, ((u32)(x + ((u8of(r) - 128) << 11))));
         mem_w16(p, ((u32)(~k)));
@@ -253,7 +253,7 @@ void fx_80089504(s32 x, s32 y, s32 z)
         mem_w16(p + 26, ((u32)(u8of(v13) + 300)));
     }
     { const u32 q = fx_light(); if (q) {
-        const s32 r = u8of(rand());
+        const s32 r = u8of(lib_rand());
         mem_w16(q, 0);
         mem_w16(q + 2, ((u32)((r & 3) + 20)));
         mem_w32(q + 4, ((u32)(x)));
@@ -268,7 +268,7 @@ void fx_80089504(s32 x, s32 y, s32 z)
         if (!p) break;
         mem_w16(p, 0);
         mem_w16(p + 2, ((u32)(k + 50)));
-        const s32 r = rand();
+        const s32 r = lib_rand();
         const s32 r2 = mix(r);
         mem_w16(p + 16, ((u32)(u8of(r2) - 128)));
         mem_w16(p + 18, ((u32)(u8of(r2 >> 3) - 128)));
@@ -384,7 +384,7 @@ void fx_80088B48(s32 x, s32 y, s32 z)
     for (;;) {
         const u32 p = fx_flashes();
         if (!p) return;
-        const s32 r = rand();
+        const s32 r = lib_rand();
         mem_w16(p + 18, ((u32)(vy)));
         vy -= 220;
         mem_w32(p + 8, ((u32)(yy)));
@@ -406,7 +406,7 @@ void fx_80088B48(s32 x, s32 y, s32 z)
     for (s32 n = 0; n < 5; ++n) {
         const u32 q = fx_flashes();
         if (!q) return;
-        const s32 r = rand();
+        const s32 r = lib_rand();
         const s32 r2 = mix(r);
         mem_w16(q + 18, ((u32)(v2)));
         v2 = v2 - 110 - ((r >> 8) & 7);
@@ -482,7 +482,7 @@ void fx_800885DC(s32 x, s32 y, s32 z)
     GUEST_FRAME(f, 48);
     fx_80087584(x + 122880, y + 1556480, z);
     for (s32 k = 0; k < 8; ++k) {
-        const s32 r = rand();
+        const s32 r = lib_rand();
         const u32 p = fx_debris();
         if (!p) break;
         mem_w16(p + 2, ((u32)((r & 0xF) + 40)));
@@ -509,7 +509,7 @@ void fx_800878B4(s32 x, s32 y, s32 z)
     for (;;) {
         const u32 p = fx_flashes();
         if (!p) return;
-        const s32 r = rand();
+        const s32 r = lib_rand();
         mem_w16(p + 18, ((u32)(vy)));
         vy -= 220;
         mem_w32(p + 8, ((u32)(yy)));
@@ -531,7 +531,7 @@ void fx_800878B4(s32 x, s32 y, s32 z)
     for (s32 n = 0; n < 8; ++n) {
         const u32 q = fx_flashes();
         if (!q) return;
-        const s32 r = rand();
+        const s32 r = lib_rand();
         const s32 r2 = mix(r);
         const s32 base = v2 - 128;
         v2 -= 110;
@@ -605,7 +605,7 @@ void fx_8008762C(s32 x, s32 y, s32 z)
     for (s32 k = 0; k < 8; ++k) {
         const u32 p = fx_debris();
         if (!p) break;
-        const s32 r = rand();
+        const s32 r = lib_rand();
         const s32 lo = r & 0xFF;
         const s32 a = u8of(r) - 128;
         mem_w16(p + 16, ((u32)(a)));
@@ -642,7 +642,7 @@ void fx_8008775C(s32 x, s32 y, s32 z)
     GUEST_FRAME(f, 32);
     const u32 p = fx_flashes();
     if (!p) return;
-    const s32 r = u8of(rand());
+    const s32 r = u8of(lib_rand());
     mem_w16(p, 0xFFFF);
     mem_w16(p + 2, ((u32)((r & 7) + 20)));
     mem_w32(p + 4, ((u32)(x)));
@@ -662,7 +662,7 @@ void fx_800877FC(s32 x, s32 y, s32 z)
     fx_8008762C(x, y, z);
     const u32 p = fx_light();
     if (!p) return;
-    const s32 r = rand();
+    const s32 r = lib_rand();
     mem_w16(p + 2, ((u32)((r & 3) + 10)));
     mem_w16(p + 20, 1);
     mem_w16(p, 0);
@@ -671,7 +671,7 @@ void fx_800877FC(s32 x, s32 y, s32 z)
     mem_w32(p + 12, ((u32)(z)));
     mem_w16(p + 22, ((u32)((r & 0x7F) + 600)));
     mem_w16(p + 16, ((u32)(r)));
-    mem_w16(p + 18, ((u32)(rand())));
+    mem_w16(p + 18, ((u32)(lib_rand())));
 }
 
 /* 80087EE0 */
@@ -683,7 +683,7 @@ void fx_80087EE0(s32 x, s32 y, s32 z)
     for (s32 k = 0; k < 16; ++k) {
         const u32 p = fx_debris();
         if (!p) break;
-        const s32 r = rand();
+        const s32 r = lib_rand();
         const s32 r2 = mix(r);
         const s32 v11 = vy + 4 * (u8of(r2 >> 3) - 128);
         vy -= 100;
@@ -702,7 +702,7 @@ void fx_80087EE0(s32 x, s32 y, s32 z)
     for (s32 k = 0; k < 8; ++k) {
         const u32 p = fx_debris();
         if (!p) break;
-        const s32 r = rand();
+        const s32 r = lib_rand();
         const s32 r2 = mix(r);
         mem_w16(p + 2, ((u32)(k + 50)));
         mem_w16(p + 16, ((u32)(2 * (u8of(r2) - 128))));
@@ -727,13 +727,13 @@ void fx_80087C7C(s32 x, s32 y, s32 z)
     for (;;) {
         const u32 p = fx_flashes();
         if (!p) return;
-        const s32 r = rand();
+        const s32 r = lib_rand();
         mem_w16(p, 0xFFFF);
         mem_w16(p + 2, ((u32)(k + 42)));
         mem_w32(p + 4, ((u32)(x + ((u8of(r) - 128) << 13))));
         mem_w32(p + 8, ((u32)(yy + ((u8of(r >> 3) - 128) << 13))));
         mem_w32(p + 12, ((u32)(z + ((u8of(r >> 6) - 128) << 13))));
-        const s32 s = rand();
+        const s32 s = lib_rand();
         const s32 base = vy - 128;
         vy -= 100;
         yy -= 0x100000;
@@ -750,13 +750,13 @@ void fx_80087C7C(s32 x, s32 y, s32 z)
     for (s32 n = 0; n < 9; ++n) {
         const u32 q = fx_flashes();
         if (!q) return;
-        const s32 r = rand();
+        const s32 r = lib_rand();
         mem_w16(q, 0xFFFF);
         mem_w32(q + 4, ((u32)(x + ((u8of(r) - 128) << 14))));
         mem_w32(q + 8, ((u32)(cap + ((u8of(r >> 3) - 128) << 14))));
         mem_w16(q + 2, ((u32)(2 * n + (r & 7) + 24)));
         mem_w32(q + 12, ((u32)(z + ((u8of(r >> 6) - 128) << 14))));
-        const s32 s = rand();
+        const s32 s = lib_rand();
         mem_w16(q + 18, ((u32)(v2)));
         v2 = v2 - 98 - (s & 7);
         cap -= 327680;
@@ -790,7 +790,7 @@ void fx_80083554(u32 pos, u32 puff)
     const s32 x = mem_r32s(pos), z = mem_r32s(pos + 8);
     s32 y = mem_r32s(pos + 4) - 4300800;
     { const u32 p = fx_debris(); if (p) {
-        const s32 r = rand();
+        const s32 r = lib_rand();
         mem_w16(p, 10);
         mem_w16(p + 2, ((u32)((r & 0xF) + 40)));
         mem_w16(p + 16, ((u32)(r & 0x3F)));
@@ -808,7 +808,7 @@ void fx_80083554(u32 pos, u32 puff)
     for (s32 k = 0; k < 5; ++k) {
         const u32 q = fx_flashes();
         if (!q) return;
-        const s32 r = rand();
+        const s32 r = lib_rand();
         const s32 r2 = mix(r);
         const s32 qy = y + ((u8of(r >> 3) - 128) << 8);
         y -= 327680;
@@ -840,7 +840,7 @@ void fx_80083764(u32 pos)
     for (s32 k = 0; k < 2; ++k) {
         const u32 p = fx_debris();
         if (!p) break;
-        const s32 r = u8of(rand());
+        const s32 r = u8of(lib_rand());
         const s32 l = life + (r & 0x7F);
         life += 80;
         mem_w16(p + 2, ((u32)(k + (r & 3) + 30)));
@@ -863,7 +863,7 @@ void fx_smoke(u32 pos, u32 puff, bool large)
     GUEST_FRAME(f, 40);
     const s32 x = mem_r32s(pos), y = mem_r32s(pos + 4), z = mem_r32s(pos + 8);
     { const u32 p = fx_debris(); if (p) {
-        const s32 r = rand();
+        const s32 r = lib_rand();
         const s32 r2 = mix(r);
         mem_w16(p, 10);
         mem_w16(p + 16, ((u32)((u8of(r2) + 20) & 0x7F)));
@@ -880,14 +880,14 @@ void fx_smoke(u32 pos, u32 puff, bool large)
     if (!puff) return;
     const u32 q = fx_flashes();
     if (!q) return;
-    const s32 r = rand();
+    const s32 r = lib_rand();
     const u32 sh = large ? 11 : 10;
     mem_w16(q, large ? 10u : 8u);
     mem_w16(q + 2, ((u32)(large ? (r & 0xF) + 100 : (r & 7) + 68)));
     mem_w32(q + 4, ((u32)(x + ((u8of(r) - 128) << sh))));
     mem_w32(q + 8, ((u32)(y + ((u8of(r >> 3) - 128) << sh))));
     mem_w32(q + 12, ((u32)(z + ((u8of(r >> 6) - 128) << sh))));
-    const s32 s = rand();
+    const s32 s = lib_rand();
     mem_w16(q + 16, ((u32)((s & 0x7F) + 20)));
     mem_w16(q + 20, ((u32)(((s >> 7) & 0x7F) + 50)));
     mem_w16(q + 18, ((u32)(-400 - (s & (large ? 0xF : 0x1F)))));
@@ -939,13 +939,13 @@ void fx_80088254(s32 x, s32 y, s32 z)
     
     GUEST_FRAME(f, 40);
     { const u32 p = fx_flashes(); if (p) {
-        const s32 r = rand();
+        const s32 r = lib_rand();
         mem_w16(p, ((u32)(~(r & 3))));
         mem_w16(p + 2, ((u32)((r & 0x1F) + 32)));
         mem_w32(p + 4, ((u32)(x + ((u8of(r) - 128) << 12))));
         mem_w32(p + 8, ((u32)(y + ((u8of(r >> 3) - 128) << 12))));
         mem_w32(p + 12, ((u32)(z + ((u8of(r >> 6) - 128) << 12))));
-        const s32 s = rand();
+        const s32 s = lib_rand();
         mem_w16(p + 16, ((u32)((s & 0x7F) - 64)));
         mem_w16(p + 18, ((u32)(((s >> 3) & 0x7F) - 320)));
         mem_w16(p + 20, ((u32)(((s >> 6) & 0x7F) - 64)));
@@ -956,7 +956,7 @@ void fx_80088254(s32 x, s32 y, s32 z)
     for (s32 k = 0; k < 3; ++k) {
         const u32 q = fx_debris();
         if (!q) break;
-        const s32 r = rand();
+        const s32 r = lib_rand();
         const s32 r2 = mix(r);
         mem_w16(q, 8);
         mem_w16(q + 16, ((u32)(((r >> 8) & 0x7F) - 64)));
@@ -1026,7 +1026,7 @@ void cb_80088454(s32 age, u32 e)
     
     GUEST_FRAME(f, 48);
     if (age < 38 && !(age & 3)) {
-        const s32 r = rand();
+        const s32 r = lib_rand();
         { const u32 p = fx_debris(); if (p) {
             mem_w16(p, 0);
             mem_w16(p + 2, ((u32)((r & 0x1F) + 30)));
@@ -1066,7 +1066,7 @@ void cb_80088748(s32 age, u32 e)
         for (s32 k = 0; k < 4; ++k) {
             const u32 p = fx_flashes();
             if (!p) break;
-            const s32 r = rand();
+            const s32 r = lib_rand();
             mem_w16(p, 0xFFFF);
             mem_w16(p + 2, ((u32)((r & 0xF) + 20)));
             mem_w32(p + 12, ((u32)(z + ((u8of(r >> 6) - 128) << 11))));
@@ -1081,7 +1081,7 @@ void cb_80088748(s32 age, u32 e)
         return;
     }
     if (!(age < 80)) return;
-    const s32 r = ((s16)(rand()));
+    const s32 r = ((s16)(lib_rand()));
     s32 z = mem_r32s(e + 12);
     if (r & 1) z -= 6144000;
     const s32 x = mem_r32s(e + 4) + (((r & 0xFFF) - 2048) << 11);
@@ -1111,7 +1111,7 @@ void cb_burning(s32 age, u32 e, bool along_x)
     
     GUEST_FRAME(f, 32);
     if (age < 40 && !(age & 3)) {
-        const s32 r = u8of(rand());
+        const s32 r = u8of(lib_rand());
         if (age < 20 || (r & 1)) {
             if (along_x) fx_8008762C(mem_r32s(e + 4) + ((r & 1) << 22), mem_r32s(e + 8), mem_r32s(e + 12) + ((r - 128) << 11));
             else fx_8008762C(mem_r32s(e + 4) + ((r - 128) << 11), mem_r32s(e + 8), mem_r32s(e + 12) + ((r & 1) << 22));

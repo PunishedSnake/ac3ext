@@ -116,7 +116,7 @@ u32 msn_if_random(u32 pc)
     GUEST_FRAME(f, 32);
     const u32 end = pc + mem_r8(pc);
     const u32 p = pc + 1;
-    const s32 r = rand();
+    const s32 r = lib_rand();
     msn_vm_exec((r & 1) ? p + 1 : p + mem_r8(p));
     return end;
 }
@@ -1005,7 +1005,7 @@ void hud_alert_damage(void)
     const u32 p = hud_alert_take(16);
     if (!p) return;
     mem_w8(p, 10);
-    mem_w8(p + 2, ((u32)((rand() & 0x3F) + 168)));
+    mem_w8(p + 2, ((u32)((lib_rand() & 0x3F) + 168)));
 }
 
 /* 8006CB44 */

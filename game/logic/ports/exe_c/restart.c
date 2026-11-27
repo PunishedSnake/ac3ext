@@ -116,9 +116,9 @@ u32 restart_setup_result(u32 inheritedHeading)
         if (difficulty == 0) {
             heading = mem_r16(startRecord + 18) + 0x2000u;
         } else if (difficulty == 1) {
-            heading = mem_r16(startRecord + 18) + ((u32)(rand() & 0x3FF)) + 7680u;
+            heading = mem_r16(startRecord + 18) + ((u32)(lib_rand() & 0x3FF)) + 7680u;
         } else if (difficulty >= 2) {
-            heading = mem_r16(startRecord + 18) + ((u32)(rand() & 0xFFF)) + 6144u;
+            heading = mem_r16(startRecord + 18) + ((u32)(lib_rand() & 0xFFF)) + 6144u;
             mem_w16(placement + 18, heading - 0x2000u);
         }
         const u32 angleIndex = heading & 0x3FFFu;

@@ -163,7 +163,7 @@ u32 draw_engine_flames(u32 context)
         mem_w32(packet + 4, 0x3A030303u);
         mem_w32(second, ((packet + 72) & 0xFFFFFFu) | 0x08000000u);
         mem_w32(second + 4, 0x3A030303u);
-        if (!mem_r32(work + 80) && (rand() & 0xFFF) >= 2 * (3966 - thrust))
+        if (!mem_r32(work + 80) && (lib_rand() & 0xFFF) >= 2 * (3966 - thrust))
             mem_w32(work + 12, mem_r32(work + 12) | (1u << engine));
         mem_w32(work + 16, (mem_r32(work + 12) >> engine) & 0x55555555u);
         mem_w32(second + 8, gte_mfc2(12));

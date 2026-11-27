@@ -75,9 +75,9 @@ void bullets_spawn(void)
         turn(vb, rb);
         s32 sx = 0, sy = 0, sz = 0;
         if (!(mem_r32(b) & 0x10000u)) {
-            sx = (0x4000 - rand()) >> 1;
-            sy = (0x4000 - rand()) >> 1;
-            sz = (0x4000 - rand()) >> 1;
+            sx = (0x4000 - lib_rand()) >> 1;
+            sy = (0x4000 - lib_rand()) >> 1;
+            sz = (0x4000 - lib_rand()) >> 1;
         }
         if (!(mem_r32(b) & 2u)) sy -= 0x3332;
         mem_w32(b + 0x28, (mem_r32(ra) << 7) + mem_r32(mem_r32(req + 12)) + ((u32)(sx)));

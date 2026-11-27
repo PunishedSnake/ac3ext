@@ -16,41 +16,41 @@ u32 emit_cinematic_fire(u32 x, u32 y, u32 z, u32 phase)
     if (phase & 1) {
         const u32 smoke = pool_take(mem_r32(K_EFFECTS_POINTER) + K_SMOKE_POOL, 3, 7);
         if (smoke) {
-            const bool bright = (rand() & 1) != 0;
+            const bool bright = (lib_rand() & 1) != 0;
             mem_w16(smoke, 0xFFFFu);
-            mem_w16(smoke + 2, (rand() & 7) + (bright ? 12 : 30));
-            mem_w32(smoke + 4, x + ((((u32)(rand())) - 16384u) << 9));
+            mem_w16(smoke + 2, (lib_rand() & 7) + (bright ? 12 : 30));
+            mem_w32(smoke + 4, x + ((((u32)(lib_rand())) - 16384u) << 9));
             mem_w32(smoke + 8, y);
-            mem_w32(smoke + 12, z + ((((u32)(rand())) - 16384u) << 9));
+            mem_w32(smoke + 12, z + ((((u32)(lib_rand())) - 16384u) << 9));
             mem_w16(smoke + 22, 0); mem_w16(smoke + 24, bright ? 256 : 528);
-            mem_w16(smoke + 26, (rand() & (bright ? 511 : 255)) + (bright ? 1000 : 1600));
+            mem_w16(smoke + 26, (lib_rand() & (bright ? 511 : 255)) + (bright ? 1000 : 1600));
         }
     }
-    if (rand() & 1) {
+    if (lib_rand() & 1) {
         const u32 debris = pool_take(mem_r32(K_EFFECTS_POINTER) + K_DEBRIS_POOL, 10, 7);
         if (debris) {
-            mem_w16(debris, 0); mem_w16(debris + 2, (rand() & 15) + 60);
-            mem_w32(debris + 4, x + ((((u32)(rand())) - 16384u) << 9));
+            mem_w16(debris, 0); mem_w16(debris + 2, (lib_rand() & 15) + 60);
+            mem_w32(debris + 4, x + ((((u32)(lib_rand())) - 16384u) << 9));
             mem_w32(debris + 8, y - 3276800u);
-            mem_w32(debris + 12, z + ((((u32)(rand())) - 16384u) << 9));
+            mem_w32(debris + 12, z + ((((u32)(lib_rand())) - 16384u) << 9));
             mem_w16(debris + 22, 152);
-            mem_w16(debris + 16, ((s32)(rand() & 255)) - 128);
-            mem_w16(debris + 20, ((s32)(rand() & 255)) - 128);
+            mem_w16(debris + 16, ((s32)(lib_rand() & 255)) - 128);
+            mem_w16(debris + 20, ((s32)(lib_rand() & 255)) - 128);
             mem_w16(debris + 18, 0); mem_w16(debris + 24, 0);
-            mem_w16(debris + 26, (rand() & 255) + 240);
+            mem_w16(debris + 26, (lib_rand() & 255) + 240);
         }
     }
     const u32 spark = pool_take(mem_r32(K_EFFECTS_POINTER) + K_DEBRIS_POOL, 10, 7);
     if (!spark) return 30;
-    mem_w16(spark, 30); mem_w16(spark + 2, (rand() & 7) + 80);
-    const s32 offset_x = ((s32)((((u32)(rand())) - 16384u) << 9)) >> 1;
+    mem_w16(spark, 30); mem_w16(spark + 2, (lib_rand() & 7) + 80);
+    const s32 offset_x = ((s32)((((u32)(lib_rand())) - 16384u) << 9)) >> 1;
     mem_w32(spark + 4, x + offset_x); mem_w32(spark + 8, y - 819200u);
-    const s32 offset_z = ((s32)((((u32)(rand())) - 16384u) << 9)) >> 1;
+    const s32 offset_z = ((s32)((((u32)(lib_rand())) - 16384u) << 9)) >> 1;
     mem_w32(spark + 12, z + offset_z); mem_w16(spark + 22, 152);
-    mem_w16(spark + 16, ((s32)(rand() & 127)) - 64);
-    mem_w16(spark + 20, ((s32)(rand() & 127)) - 64);
+    mem_w16(spark + 16, ((s32)(lib_rand() & 127)) - 64);
+    mem_w16(spark + 20, ((s32)(lib_rand() & 127)) - 64);
     mem_w16(spark + 18, 0); mem_w16(spark + 24, 7684);
-    const u32 size = (rand() & 1023) + 2000;
+    const u32 size = (lib_rand() & 1023) + 2000;
     mem_w16(spark + 26, size);
     return size;
 }
@@ -70,7 +70,7 @@ u32 cinematic_fire_update(s32 age)
     mem_w32(mem_r32(G_WORLD) + 20, next);
     mem_w32(mem_r32(K_EFFECTS_POINTER) + 1480, 1);
     if (age >= 391) return 0;
-    const u32 noise = ((u32)(rand()));
+    const u32 noise = ((u32)(lib_rand()));
     if (noise & 1) {
         world = mem_r32(G_WORLD);
         mem_w16(world + 656, mem_r16(world + 656) + ((noise >> 1) & 1));

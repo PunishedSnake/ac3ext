@@ -471,11 +471,11 @@ void smoke_puff(u32 pos, u32 vel)
     GUEST_FRAME(f, 32);
     const u32 q = fx_debris();
     if (!q) return;
-    const s32 r = u8of(rand());
+    const s32 r = u8of(lib_rand());
     mem_w32(q, ((u32)(((r & 3) + 9) << 16)));
     mem_w16(q + 24, 7172);
     mem_w16(q + 26, ((u32)((r & 0x3F) + 50)));
-    const s32 s = rand();
+    const s32 s = lib_rand();
     const s32 vx = mem_r32s(vel), vy = mem_r32s(vel + 4), vz = mem_r32s(vel + 8);
     mem_w32(q + 4, ((u32)(mem_r32s(pos) + vx + ((u8of(s) - 128) << 8))));
     mem_w32(q + 8, ((u32)(mem_r32s(pos + 4) + vy + ((u8of(s >> 3) - 128) << 8))));
@@ -548,7 +548,7 @@ void player_explosion_fx(u32 pos, u32 vel)
         if (!d) break;
         mem_w16(d, 0);
         mem_w16(d + 2, ((u32)(k + 20)));
-        const s32 r = rand();
+        const s32 r = lib_rand();
         const s32 r2 = mix(r);
         mem_w16(d + 16, ((u32)(dx + 2 * (u8of(r2) - 128))));
         mem_w16(d + 18, ((u32)(dy + ((r2 >> 2) & 0x1FE) - 288)));
@@ -574,11 +574,11 @@ void wreck_flames(u32 pos, u32 vel, u32 tick)
     
     GUEST_FRAME(f, 56);
     const s32 vx = mem_r32s(vel), vy = mem_r32s(vel + 4), vz = mem_r32s(vel + 8);
-    const s32 x = mem_r32s(pos) + vx + ((rand() & 0x3F) << 11);
-    const s32 y = mem_r32s(pos + 4) + vy + ((rand() & 0x3F) << 11);
-    const s32 z = mem_r32s(pos + 8) + vz + ((rand() & 0x3F) << 11);
-    const s32 lo = rand();
-    const s32 r = lo | (rand() << 15);
+    const s32 x = mem_r32s(pos) + vx + ((lib_rand() & 0x3F) << 11);
+    const s32 y = mem_r32s(pos + 4) + vy + ((lib_rand() & 0x3F) << 11);
+    const s32 z = mem_r32s(pos + 8) + vz + ((lib_rand() & 0x3F) << 11);
+    const s32 lo = lib_rand();
+    const s32 r = lo | (lib_rand() << 15);
     if (!(tick & 7u)) {
         { const u32 p = fx_flashes(); if (p) {
             mem_w32(p, 917504);
@@ -651,10 +651,10 @@ void wreck_scatter_fx(u32 pos, u32 kind)
 {
     
     GUEST_FRAME(g2, 40);
-    const s32 x = mem_r32s(pos) + (((rand() & 0x3F) - 32) << 12);
-    const s32 y = mem_r32s(pos + 4) + (((rand() & 0x3F) - 32) << 12);
-    const s32 z = mem_r32s(pos + 8) + (((rand() & 0x3F) - 32) << 12);
-    const s32 r = rand();
+    const s32 x = mem_r32s(pos) + (((lib_rand() & 0x3F) - 32) << 12);
+    const s32 y = mem_r32s(pos + 4) + (((lib_rand() & 0x3F) - 32) << 12);
+    const s32 z = mem_r32s(pos + 8) + (((lib_rand() & 0x3F) - 32) << 12);
+    const s32 r = lib_rand();
     if (kind & 1u) {
         { const u32 p = fx_flashes(); if (p) {
             mem_w32(p, 8519680);

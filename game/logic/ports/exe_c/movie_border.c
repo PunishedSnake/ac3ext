@@ -26,8 +26,8 @@ u32 movie_draw_border(u32 packet, u32 head)
         for (u32 edge = 0; edge < 4; ++edge) {
             mem_w32(FRAME_AT(frame, 0x14C), 4 * edge);
             for (u32 point = 0; point < 38; ++point) {
-                mem_w8(K_NOISE + 38 * edge + point, ((u32)(8 * rand() / 32767)));
-                mem_w32(K_SHAPES + 4 * edge, ((u32)(4 * rand() / 32767)));
+                mem_w8(K_NOISE + 38 * edge + point, ((u32)(8 * lib_rand() / 32767)));
+                mem_w32(K_SHAPES + 4 * edge, ((u32)(4 * lib_rand() / 32767)));
             }
         }
     }

@@ -358,9 +358,9 @@ s32 ground_gun_fire(u32 i, s32 d)
         spread = 600;
     }
     if (2 * spread) {
-        const s32 r1 = rand();
+        const s32 r1 = lib_rand();
         mem_w16(e + 124, mem_r16(e + 124) + ((u32)(r1 % (2 * spread) - spread)));
-        const s32 r2 = rand();
+        const s32 r2 = lib_rand();
         mem_w16(e + 126, mem_r16(e + 126) + ((u32)(r2 % (2 * spread) - spread)));
     }
     if (!aim_within(e, wd)) return 1;
@@ -1033,7 +1033,7 @@ void scenery_effect_timed(u32 pos, u32 tick, u32 mode)
     if (mode == 0) {
         if (tick & 0xFu) return;
         variant = 0;
-        if (((tick >> 4) & 7u) == 0) variant = (rand() & 7) != 0 ? 1u : 0u;
+        if (((tick >> 4) & 7u) == 0) variant = (lib_rand() & 7) != 0 ? 1u : 0u;
     } else if (mode == 1 && (tick & 3u)) {
         return;
     }

@@ -318,8 +318,8 @@ u32 submunition_spawn(u32 owner, u32 pos, u32 vel, u32 target)
     mem_w16(o + 6, 4);
     mem_w8(o + 5, 0);
     mem_w8(o + 53, b53 | 0x18u);
-    mem_w16(o + 126, ((u32)(rand() & 3)));
-    mem_w16(o + 48, mem_r16(o + 48) - 512u + ((u32)(rand() & 0x3FF)));
+    mem_w16(o + 126, ((u32)(lib_rand() & 3)));
+    mem_w16(o + 48, mem_r16(o + 48) - 512u + ((u32)(lib_rand() & 0x3FF)));
     if (target & 0x20u) {
         mem_w16(o + 24, 150);
         mem_w16(o + 124, 24);

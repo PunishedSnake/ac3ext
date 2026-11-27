@@ -81,6 +81,12 @@ the same machine model and must produce identical hashes for the same input. On
 the host, functions not yet ported fall back to the upstream implementation, so
 the game runs end to end at every step of the rewrite.
 
+### Status
+All ~2,700 game functions are C (game/), translated by tools/port/cxx2c.py
+and fixed by hand; identical to upstream for 20,000 fields into mission 1
+flight. Review (names, comments, nested functions to static helpers) goes
+module by module; flow/ is done.
+
 ### Steps
 1. **Core:** memory access, GTE, PsyQ-library shims, boot, main loop, phase
    dispatch. The C game boots on the host with upstream fallback for the rest.

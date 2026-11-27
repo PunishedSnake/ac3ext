@@ -728,12 +728,12 @@ void escort_position(u32 i)
     mem_w8(a + 61, 2);
     if (kind == 2) {
         mem_w32(a + 68, 0);
-        mem_w32(a + 72, ((u32)(((rand() & 0x1FF) - 256) << 7)));
+        mem_w32(a + 72, ((u32)(((lib_rand() & 0x1FF) - 256) << 7)));
         mem_w32(a + 76, 0x1000000);
     } else if (kind == 4) {
         const s32 k = ((s32)((i & 0xFu) << 10));
         mem_w32(a + 68, ((u32)(sin_at(k) << 7)));
-        const s32 r = ((s16)(rand()));
+        const s32 r = ((s16)(lib_rand()));
         const s32 c = cos_at(k);
         mem_w32(a + 72, ((u32)(((r & 0x1FF) - 256) << 7)));
         mem_w32(a + 76, ((u32)(c << 7)));
@@ -1091,7 +1091,7 @@ void beh_attack_player(u32 i)
             st = kTricks[mem_r32(e + 8) & 3u];
         } else {
             mem_w32(a + 120, 0x2000);
-            mem_w16(a + 124, ((u32)((rand() & 0x3FFF) - 0x2000)));
+            mem_w16(a + 124, ((u32)((lib_rand() & 0x3FFF) - 0x2000)));
         }
     } else {
         st = 15;
@@ -1171,7 +1171,7 @@ void beh_evade(u32 i)
     if (mem_r8(a + 62) != 1 || mem_r16s(sk + 18) < mem_r16s(a + 64)) return;
     mem_w8(a + 62, 2);
     const u32 dd = mem_r32(mem_r32(G_SCENE) + 916) & 3u;
-    const s32 rnd = ((s16)((rand() & 0x3FFF) - 0x2000));
+    const s32 rnd = ((s16)((lib_rand() & 0x3FFF) - 0x2000));
     const u32 k = mem_r32(fp);
     s32 turn = rnd;
     if (k == 1) {
@@ -1257,7 +1257,7 @@ void beh_leave(u32 i)
             const s32 kind = mem_r16s(slot(i) + 72);
             if (kind == 26) st = 42;
             else if (kind == 44) st = 40;
-            else st = rand() % 3 + 40;
+            else st = lib_rand() % 3 + 40;
         }
         mem_w8(a + 99, ((u32)(st)));
         mem_w8(a + 62, 1);
@@ -1302,7 +1302,7 @@ void beh_arrive(u32 i)
         s32 base = 0;
         const s32 s = last_wave_slot();
         if (s != -1 && mem_r32s(slot(((u32)(s))) + 8) < 0) base = 3;
-        const u32 k = ((u32)(base + rand() % 3));
+        const u32 k = ((u32)(base + lib_rand() % 3));
         mem_w32(e + 8, mem_r32(K_SPAWN_X + 4 * k));
         const u32 z = mem_r32(K_SPAWN_Z + 4 * k);
         mem_w16(e + 24, 4096);
@@ -1685,7 +1685,7 @@ void spark_shower_fx(u32 pos, u32 vel)
     mem_w32(p + 8, ((u32)(mem_r32s(pos + 4) - vy)));
     mem_w16(p + 22, 135);
     mem_w32(p + 12, ((u32)(mem_r32s(pos + 8) - vz)));
-    const s32 r = rand();
+    const s32 r = lib_rand();
     mem_w16(p, ((u32)((r & 1) + 4)));
     mem_w16(p + 2, ((u32)((r & 3) + 40)));
     mem_w16(p + 16, ((u32)(((0 - vx) >> 6) - 64 + (r & 0x7F))));
@@ -1708,8 +1708,8 @@ void smoke(u32 pos, u32 vel, u32 c, u32 kind)
     switch (k) {
     case 1: if (c & 1u) return; break;
     case 0: if (c & 3u) return; break;
-    case 2: if ((c & 3u) || (rand() & 1)) return; break;
-    case 3: if ((c & 1u) || !(rand() & 3)) return; break;
+    case 2: if ((c & 3u) || (lib_rand() & 1)) return; break;
+    case 3: if ((c & 1u) || !(lib_rand() & 3)) return; break;
     default: break;
     }
     mem_w8(record_motion(4, 2, pos, vel) + 2, k);
@@ -1744,10 +1744,10 @@ void smoke_fire(u32 pos, u32 vel)
     
     GUEST_FRAME(f, 56);
     const s32 vx = mem_r32s(vel), vy = mem_r32s(vel + 4), vz = mem_r32s(vel + 8);
-    const s32 x = mem_r32s(pos) + ((rand() & 0x7F) << 11);
-    const s32 y = mem_r32s(pos + 4) + ((rand() & 0x7F) << 11);
-    const s32 z = mem_r32s(pos + 8) + ((rand() & 0x7F) << 11);
-    const s32 r = rand();
+    const s32 x = mem_r32s(pos) + ((lib_rand() & 0x7F) << 11);
+    const s32 y = mem_r32s(pos + 4) + ((lib_rand() & 0x7F) << 11);
+    const s32 z = mem_r32s(pos + 8) + ((lib_rand() & 0x7F) << 11);
+    const s32 r = lib_rand();
     { const u32 p = fx_flashes(); if (p) {
         mem_w32(p, 2621440);
         mem_w16(p + 24, 528);
@@ -1774,7 +1774,7 @@ void smoke_fire(u32 pos, u32 vel)
     mem_w32(d + 4, ((u32)(x)));
     mem_w32(d + 8, ((u32)(y)));
     mem_w32(d + 12, ((u32)(z)));
-    const s32 s = rand();
+    const s32 s = lib_rand();
     mem_w16(d + 16, ((u32)((vx >> 8) - 128 + u8of(s))));
     mem_w16(d + 18, ((u32)((vy >> 8) - 128 + u8of(s >> 3))));
     mem_w16(d + 20, ((u32)((vz >> 8) - 128 + u8of(s >> 6))));
@@ -1798,7 +1798,7 @@ void smoke_flash(u32 pos, u32 vel)
     GUEST_FRAME(f, 56);
     const s32 vx = mem_r32s(vel), vy = mem_r32s(vel + 4), vz = mem_r32s(vel + 8);
     const s32 x = mem_r32s(pos) + vx, z = mem_r32s(pos + 8) + vz, y = mem_r32s(pos + 4) + vy;
-    const s32 r = rand();
+    const s32 r = lib_rand();
     { const u32 p = fx_flashes(); if (p) {
         mem_w16(p, 0xFFFF);
         mem_w16(p + 2, ((u32)((r & 7) + 9)));
@@ -1817,7 +1817,7 @@ void smoke_flash(u32 pos, u32 vel)
     mem_w32(d + 4, ((u32)(x)));
     mem_w32(d + 8, ((u32)(y)));
     mem_w32(d + 12, ((u32)(z)));
-    const s32 s = rand();
+    const s32 s = lib_rand();
     mem_w16(d + 16, ((u32)((vx >> 8) - 64 + (s & 0x7F))));
     mem_w16(d + 18, ((u32)((vy >> 8) - 64 + ((s >> 3) & 0x7F))));
     mem_w16(d + 20, ((u32)((vz >> 8) - 64 + ((s >> 6) & 0x7F))));
@@ -1841,7 +1841,7 @@ void smoke_black(u32 pos, u32 vel)
     const s32 x = mem_r32s(pos) + vx, y = mem_r32s(pos + 4) + vy, z = mem_r32s(pos + 8) + vz;
     const s32 dx = (0 - vx) >> 11, dy = (0 - vy) >> 11, dz = (0 - vz) >> 11;
     { const u32 p = fx_flashes(); if (p) {
-        const s32 r = rand();
+        const s32 r = lib_rand();
         const s32 q = mix(r);
         mem_w32(p + 4, ((u32)(x + ((u8of(r) - 128) << 9))));
         mem_w16(p + 16, ((u32)(dx - 128 + u8of(q))));
@@ -1857,7 +1857,7 @@ void smoke_black(u32 pos, u32 vel)
     } }
     const u32 d = fx_debris();
     if (!d) return;
-    const s32 r = rand();
+    const s32 r = lib_rand();
     const s32 q = mix(r);
     mem_w32(d + 4, ((u32)(x + ((u8of(r) - 128) << 9))));
     mem_w16(d + 16, ((u32)(dx - 64 + ((r >> 8) & 0x7F))));
@@ -1880,7 +1880,7 @@ void smoke_trail_light(u32 pos, u32 vel)
     const s32 vx = mem_r32s(vel), vy = mem_r32s(vel + 4), vz = mem_r32s(vel + 8);
     const s32 x = mem_r32s(pos) - vx, y = mem_r32s(pos + 4) - vy, z = mem_r32s(pos + 8) - vz;
     const s32 dx = (0 - vx) >> 7, dy = (0 - vy) >> 7, dz = (0 - vz) >> 7;
-    s32 r = rand();
+    s32 r = lib_rand();
     const u32 d = fx_debris();
     const s32 life = r & 0xF;
     if (d) {
@@ -1901,7 +1901,7 @@ void smoke_trail_light(u32 pos, u32 vel)
     if (!(r & 1)) return;
     const u32 p = fx_flashes();
     if (!p) return;
-    const s32 s = rand();
+    const s32 s = lib_rand();
     mem_w16(p, 0xFFFF);
     mem_w32(p + 8, ((u32)(y + ((u8of(s >> 3) - 128) << 8))));
     mem_w16(p + 16, ((u32)(dx - 64 + ((s >> 8) & 0x7F))));
@@ -1936,7 +1936,7 @@ void explosion_fall_fx(u32 pos, u32 vel, u32 small)
         return;
     }
     { const u32 p = fx_flashes(); if (p) {
-        const s32 r = rand();
+        const s32 r = lib_rand();
         mem_w32(p, 1900543);
         mem_w32(p + 4, ((u32)(x)));
         mem_w32(p + 8, ((u32)(y)));
@@ -1948,7 +1948,7 @@ void explosion_fall_fx(u32 pos, u32 vel, u32 small)
     for (s32 n = 0; n < 4; ++n) {
         const u32 q = fx_flashes();
         if (!q) break;
-        const s32 r = rand();
+        const s32 r = lib_rand();
         mem_w16(q, ((u32)(-(r & 1) - 2 * n)));
         mem_w16(q + 2, ((u32)(((r >> 1) & 3) + 15)));
         mem_w32(q + 4, ((u32)(x + ((u8of(r) - 128) << 12))));
@@ -1959,7 +1959,7 @@ void explosion_fall_fx(u32 pos, u32 vel, u32 small)
         mem_w16(q + 22, 0);
     }
     { const u32 l = fx_light(); if (l) {
-        const s32 r = u8of(rand());
+        const s32 r = u8of(lib_rand());
         mem_w16(l, 0);
         mem_w16(l + 2, ((u32)((r & 3) + 16)));
         mem_w32(l + 4, ((u32)(x)));
@@ -1974,7 +1974,7 @@ void explosion_fall_fx(u32 pos, u32 vel, u32 small)
         if (!d) break;
         mem_w16(d, 0);
         mem_w16(d + 2, ((u32)(n + 28)));
-        const s32 r = rand();
+        const s32 r = lib_rand();
         const s32 q = mix(r);
         mem_w32(d + 4, ((u32)(x + ((u8of(r) - 128) << 9))));
         mem_w16(d + 16, ((u32)(dx - 128 + u8of(q))));

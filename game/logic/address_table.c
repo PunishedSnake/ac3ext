@@ -274,7 +274,7 @@ u32 call_engine(u32 fn, u32* r)
     case 0x800AFD08u: return ulz_decode(a0, a1);
     case 0x800A0EF8u: spu_set_key(s(a0), a1); return 0;
     case 0x800AC728u: return cat_prim(a0, a1);
-    case 0x800ADD48u: return ((u32)(rand()));
+    case 0x800ADD48u: return ((u32)(lib_rand()));
     case 0x800ADFB8u: return 0;
     case 0x800ADEA8u: return libc_strcpy(a0, a1);
     case 0x800ADEF8u: return libc_strlen(a0);

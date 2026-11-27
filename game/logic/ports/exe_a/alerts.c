@@ -40,7 +40,7 @@ void hud_alert_burning(void)
     const u32 p = hud_alert_take(160);
     if (!p) return;
     mem_w8(p, 1);
-    mem_w8(p + 2, ((u32)((rand() & 0x3F) + 65)));
+    mem_w8(p + 2, ((u32)((lib_rand() & 0x3F) + 65)));
 }
 
 /* 800296B8 */

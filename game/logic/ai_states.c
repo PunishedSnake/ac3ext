@@ -837,7 +837,7 @@ void st_crash_spin(u32 i)
     mem_w16(e + 50, 0);
     mem_w16(e + 52, 0);
     mem_w32(e + 84, q | 0x800000u);
-    const s32 r = ((s16)(rand()));
+    const s32 r = ((s16)(lib_rand()));
     switch (mem_r32(mem_r32(G_WORLD) + 12) & 3u) {
     case 0: mem_w16(e + 52, ((u32)((r & 0x3FF) - 512))); break;
     case 1: mem_w16(e + 50, ((u32)((r & 0xFF) - 128))); break;
