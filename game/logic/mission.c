@@ -259,6 +259,29 @@ void music_play(u32 k)
     cd_request_stream(mem_r32(K_MUSIC_TABLE + 4 * k), 0, 0);
 }
 
+/*
+ * Mission script command 37h ("play the mission's music") under the Load
+ * Word Team English patch. LWT's ACE3.BIN redirects that one call site
+ * (80055A3C, the 37h handler; 38h and the mission-flow call are untouched)
+ * to its own routine at 80025178: FFh still cancels the streams, but while
+ * the byte at 800BF65C is 1Eh the selector is forced to 4 before the usual
+ * already-playing check. The native game follows whichever executable it
+ * loaded: the redirect is used only when that call site holds LWT's jal.
+ */
+#define MUSIC_37H_CALL_SITE   0x80055A3Cu
+#define LWT_MUSIC_37H_JAL     0x0C00945Eu   /* jal 80025178 */
+#define LWT_MUSIC_STATE       0x800BF65Cu
+#define LWT_MUSIC_STATE_FORCE 0x1Eu
+#define LWT_MUSIC_FORCED      4u
+
+static void music_play_command_37h(u32 k)
+{
+    if (mem_r32(MUSIC_37H_CALL_SITE) == LWT_MUSIC_37H_JAL && k != 255 &&
+        mem_r8(LWT_MUSIC_STATE) == LWT_MUSIC_STATE_FORCE)
+        k = LWT_MUSIC_FORCED;
+    music_play(k);
+}
+
 /* 8005F0E4 */
 void world_flag4(u32 on)
 {
@@ -921,7 +944,7 @@ u32 msn_vm_exec(u32 pc)
         case 0x34: setb(43); break;
         case 0x35: mem_w8(ms() + 32, mem_r8(ms() + 32) * 2u); break;
         case 0x36: setb(44); break;
-        case 0x37: music_play(mem_r8(ms() + 44)); break;
+        case 0x37: music_play_command_37h(mem_r8(ms() + 44)); break;
         case 0x38:
             music_play(mem_r8(pc));
             ++pc;
