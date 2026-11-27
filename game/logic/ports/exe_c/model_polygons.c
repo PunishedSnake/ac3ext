@@ -1,0 +1,246 @@
+/*
+ * ports/exe_c/model_polygons.c - translated from upstream AC3-decomp engine/sim/game/ports/exe_c/model_polygons.cpp
+ * (first pass, tools/port/cxx2c.py; to be reviewed).
+ */
+#include "logic/port.h"
+
+#define K_SCREENS (16)
+
+#define K_DEPTHS (676)
+
+#define K_NORMALS (1008)
+
+#define K_CENTER_DEPTH (1014)
+
+#define K_LOCAL_ORDER_TABLE (1016)
+
+enum ColourPath { Stored, DepthCued, Lit };
+
+/* Five words of packed vertex coordinates: three SVECTORs for one RTPT. */
+static void read_vertex_group(u32 address, u32 group[5])
+{
+    for (u32 k = 0; k < 5; ++k) group[k] = mem_r32(address + 4 * k);
+}
+
+u32 model_polygon_list(u32 work, bool quad, u32 colourPath)
+{
+    const u32 list = mem_r32(work + 8);
+    u32 packet = mem_r32(work + 4);
+    const u32 orderTable = mem_r32(work + (colourPath == Stored ? 0u : K_LOCAL_ORDER_TABLE));
+    const s32 count = mem_r32s(list);
+    if (colourPath == Lit) gte_mtc2(6, quad ? 0x3C808080u : 0x34808080u);
+    const u32 normals = colourPath == Lit ? mem_r32(work + K_NORMALS) : 0u;
+    const u32 stride = colourPath == Lit ? 24u : quad ? 36u : 32u;
+    for (s32 i = 0; i < count; ++i) {
+        const u32 polygon = list + 4 + ((u32)(i)) * stride;
+        const u32 indices = mem_r32(polygon + 4);
+        const u32 vertex[4] = {indices & 255u, (indices >> 8) & 255u,
+            quad ? (indices >> 16) & 255u : indices >> 16, indices >> 24};
+        u32 firstScreen = 0;
+        if (quad) {
+            firstScreen = mem_r32(work + K_SCREENS + 4 * vertex[0]);
+            gte_mtc2(13, mem_r32(work + K_SCREENS + 4 * vertex[1]));
+            gte_mtc2(14, mem_r32(work + K_SCREENS + 4 * vertex[2]));
+            gte_mtc2(12, firstScreen);
+            const u32 fourthScreen = mem_r32(work + K_SCREENS + 4 * vertex[3]);
+            gte_op(0x1400006);
+            const s32 firstArea = ((s32)(gte_mfc2(24)));
+            gte_mtc2(12, fourthScreen);
+            if (firstArea <= 0) {
+                gte_op(0x1400006);
+                if (((s32)(gte_mfc2(24))) >= 0) continue;
+            }
+        } else {
+            for (u32 corner = 0; corner < 3; ++corner)
+                gte_mtc2(12 + corner, mem_r32(work + K_SCREENS + 4 * vertex[corner]));
+            gte_op(0x1400006);
+            if (((s32)(gte_mfc2(24))) <= 0) continue;
+        }
+        s32 depth;
+        if (quad) {
+            s32 total = 0;
+            for (u32 corner = 0; corner < 4; ++corner) total += mem_r16s(work + K_DEPTHS + 2 * vertex[corner]);
+            depth = (total >> 2) >> (mem_r32(work + 12) & 31u);
+        } else {
+            for (u32 corner = 0; corner < 3; ++corner)
+                gte_mtc2(17 + corner, ((u32)(mem_r16s(work + K_DEPTHS + 2 * vertex[corner]))));
+            gte_op(0x158002D);
+            depth = ((s32)(gte_mfc2(24))) >> ((mem_r32(work + 12) + 10u) & 31u);
+        }
+        s32 slot;
+        if (colourPath == Stored) {
+            if (((u32)(depth)) - 31u >= 0x77D9u) continue;
+            slot = depth >> 3;
+        } else {
+            const s32 relativeDepth = wrap_sub(wrap_add(depth, colourPath == DepthCued ? 4 : 0), mem_r16s(work + K_CENTER_DEPTH));
+            if (((u32)(relativeDepth)) + 75u >= 152u) continue;
+            slot = relativeDepth >> 2;
+        }
+    void loadNormal(u32 normalSlot, u32 corner) {
+            const u32 normal = normals + 8u * mem_r8(polygon + 8 + corner);
+            gte_mtc2(2 * normalSlot, mem_r32(normal));
+            gte_mtc2(2 * normalSlot + 1, mem_r32(normal + 4));
+        }
+        if (colourPath == Lit) {
+            if (quad) {
+                loadNormal(0, 0);
+                gte_op(0xC8041E);
+                loadNormal(2, 3);
+                loadNormal(1, 2);
+                mem_w32(packet + 4, gte_mfc2(22));
+                loadNormal(0, 1);
+            } else {
+                for (u32 corner = 0; corner < 3; ++corner) loadNormal(corner, corner);
+            }
+            gte_op(0xD80420);
+        }
+        const u32 entry = orderTable + 4u * ((u32)(slot));
+        mem_w32(packet, mem_r32(entry) | (quad ? 0x0C000000u : 0x09000000u));
+        mem_w32(entry, packet & 0xFFFFFFu);
+
+        if (colourPath == Stored) {
+            if (quad) {
+                const u32 colour0 = mem_r32(polygon + 8), uv0 = mem_r32(polygon + 24);
+                mem_w32(packet + 8, firstScreen); mem_w32(packet + 4, colour0); mem_w32(packet + 12, uv0);
+                const u32 colour1 = mem_r32(polygon + 12), uv1 = mem_r32(polygon + 28), colour2 = mem_r32(polygon + 16);
+                mem_w32(packet + 16, colour1); mem_w32(packet + 20, gte_mfc2(13));
+                mem_w32(packet + 24, uv1); mem_w32(packet + 28, colour2); mem_w32(packet + 32, gte_mfc2(14));
+                const u32 uv2 = mem_r32(polygon + 32), colour3 = mem_r32(polygon + 20);
+                mem_w32(packet + 36, uv2); mem_w32(packet + 40, colour3);
+                mem_w32(packet + 44, gte_mfc2(12)); mem_w32(packet + 48, uv2 >> 16);
+            } else {
+                const u32 colour0 = mem_r32(polygon + 8), uv0 = mem_r32(polygon + 20), colour1 = mem_r32(polygon + 12);
+                mem_w32(packet + 4, colour0); mem_w32(packet + 8, gte_mfc2(12));
+                mem_w32(packet + 12, uv0); mem_w32(packet + 16, colour1);
+                const u32 uv1 = mem_r32(polygon + 24), colour2 = mem_r32(polygon + 16), uv2 = mem_r32(polygon + 28);
+                mem_w32(packet + 20, gte_mfc2(13)); mem_w32(packet + 24, uv1); mem_w32(packet + 28, colour2);
+                mem_w32(packet + 32, gte_mfc2(14)); mem_w32(packet + 36, uv2);
+            }
+        } else if (colourPath == DepthCued) {
+            mem_w32(packet + 8, quad ? firstScreen : gte_mfc2(12));
+            mem_w32(packet + 20, gte_mfc2(13)); mem_w32(packet + 32, gte_mfc2(14));
+            if (quad) {
+                mem_w32(packet + 44, gte_mfc2(12));
+                gte_mtc2(6, mem_r32(polygon + 8));
+                gte_op(0x780010);
+                mem_w32(packet + 12, mem_r32(polygon + 24));
+                mem_w32(packet + 24, mem_r32(polygon + 28));
+                mem_w32(packet + 4, gte_mfc2(22));
+                for (u32 corner = 0; corner < 3; ++corner) gte_mtc2(20 + corner, mem_r32(polygon + 12 + 4 * corner));
+                gte_op(0xF8002A);
+                const u32 uv = mem_r32(polygon + 32);
+                mem_w32(packet + 36, uv); mem_w32(packet + 48, uv >> 16);
+                for (u32 corner = 0; corner < 3; ++corner) mem_w32(packet + 16 + 12 * corner, gte_mfc2(20 + corner));
+            } else {
+                const u32 colour = mem_r32(polygon + 8);
+                gte_mtc2(6, colour); gte_mtc2(20, colour);
+                gte_mtc2(21, mem_r32(polygon + 12)); gte_mtc2(22, mem_r32(polygon + 16));
+                gte_op(0xF8002A);
+                for (u32 corner = 0; corner < 3; ++corner) mem_w32(packet + 12 + 12 * corner, mem_r32(polygon + 20 + 4 * corner));
+                for (u32 corner = 0; corner < 3; ++corner) mem_w32(packet + 4 + 12 * corner, gte_mfc2(20 + corner));
+            }
+        } else {
+            if (quad) {
+                const u32 uv0 = mem_r32(polygon + 12);
+                mem_w32(packet + 8, firstScreen); mem_w32(packet + 12, uv0);
+                const u32 uv2 = mem_r32(polygon + 20), uv1 = mem_r32(polygon + 16);
+                mem_w32(packet + 36, uv2); mem_w32(packet + 24, uv1); mem_w32(packet + 48, uv2 >> 16);
+                mem_w32(packet + 20, gte_mfc2(13)); mem_w32(packet + 32, gte_mfc2(14)); mem_w32(packet + 44, gte_mfc2(12));
+                for (u32 corner = 0; corner < 3; ++corner) mem_w32(packet + 16 + 12 * corner, gte_mfc2(20 + corner));
+            } else {
+                const u32 uv[3] = {mem_r32(polygon + 12), mem_r32(polygon + 16), mem_r32(polygon + 20)};
+                for (u32 corner = 0; corner < 3; ++corner) mem_w32(packet + 12 + 12 * corner, uv[corner]);
+                for (u32 corner = 0; corner < 3; ++corner) mem_w32(packet + 8 + 12 * corner, gte_mfc2(12 + corner));
+                for (u32 corner = 0; corner < 3; ++corner) mem_w32(packet + 4 + 12 * corner, gte_mfc2(20 + corner));
+            }
+        }
+        packet += quad ? 52u : 40u;
+    }
+    mem_w32(work + 4, packet);
+    return count > 0 ? 0u : list;
+}
+
+/* 80062D68 */
+u32 model_stored_triangles(u32 work)
+{
+    
+    return model_polygon_list(work, false, Stored);
+}
+
+/* 80062EC8 */
+u32 model_stored_quads(u32 work)
+{
+    
+    return model_polygon_list(work, true, Stored);
+}
+
+/* 8006305C */
+u32 model_fog_triangles(u32 work)
+{
+    
+    return model_polygon_list(work, false, DepthCued);
+}
+
+/* 800631F8 */
+u32 model_fog_quads(u32 work)
+{
+    
+    GUEST_FRAME(frame, 8);
+    return model_polygon_list(work, true, DepthCued);
+}
+
+/* 800633D8 */
+u32 model_lit_triangles(u32 work)
+{
+    
+    return model_polygon_list(work, false, Lit);
+}
+
+/* 8006358C */
+u32 model_lit_quads(u32 work)
+{
+    
+    GUEST_FRAME(frame, 8);
+    return model_polygon_list(work, true, Lit);
+}
+
+/* 800626E0 */
+u32 terrain_models(u32 entries, u32 work)
+{
+    
+    GUEST_FRAME(frame, 0x20);
+    for (u32 channel = 21; channel <= 23; ++channel) gte_ctc2(channel, 2096);
+    u32 result = entries;
+    for (u32 entry = entries; mem_r32(entry + 16); entry += 20) {
+        const u32 model = mem_r32(entry + 16);
+        for (u32 axis = 0; axis < 3; ++axis) gte_ctc2(5 + axis, ((u32)(mem_r16s(entry + 8 + 2 * axis))));
+        terrain_project_vertices(mem_r32(model + 4), work);
+        mem_w32(work + 560, mem_r32(model + 4) + 4);
+        mem_w32(work + 8, mem_r32(model + 16));
+        terrain_gouraud_polygons(work);
+        mem_w32(work + 8, mem_r32(model + 12));
+        result = terrain_flat_polygons(work);
+    }
+    return result;
+}
+
+void terrain_project_vertices(u32 vertices, u32 work)
+{
+    s32 remaining = mem_r32s(vertices);
+    u32 source = vertices + 4, projected = work + 32;
+    u32 group[5];
+    read_vertex_group(source, group);
+    do {
+        gte_mtc2(0, group[0]); gte_mtc2(2, group[1]); gte_mtc2(4, group[2]);
+        gte_mtc2(1, group[3]); gte_mtc2(3, group[3] >> 16); gte_mtc2(5, group[4]);
+        gte_op(0x280030);
+        source += 20;
+        read_vertex_group(source, group);   /* the next three vertices, read ahead as the original does */
+        for (u32 corner = 0; corner < 3; ++corner) {
+            mem_w32(projected + 16 * corner, gte_mfc2(12 + corner));
+            mem_w32(projected + 16 * corner + 4, gte_mfc2(17 + corner));
+            mem_w32(projected + 16 * corner + 8, gte_mfc2(8));
+        }
+        projected += 48; remaining = wrap_sub(remaining, 3);
+    } while (remaining > 0);
+}

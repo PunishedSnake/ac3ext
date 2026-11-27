@@ -1,0 +1,574 @@
+/*
+ * main_loop.c - translated from upstream AC3-decomp engine/sim/game/main_loop.cpp
+ * (first pass, tools/port/cxx2c.py; to be reviewed).
+ */
+#include "logic/port.h"
+
+#define K_DISP_GLOBALS (0x800BCE48u)
+
+#define K_DISP_BUFFERS (0x800BCE58u)
+
+#define K_PAD_BASE (0x800BCB84u)
+
+#define K_RUMBLE (0x800BCBA4u)
+
+#define K_OVERLAY_LIST (0x800BCB98u)
+
+#define K_GROUP_TABLE (0x800B0134u)
+
+#define K_PAD_ID_TABLES (0x800B01C4u)
+
+#define K_ACT_TABLES (0x800B01D4u)
+
+#define K_RUMBLE_PATTERN (0x800B0340u)
+
+#define K_PAD_ACT (0x800C04DCu)
+
+static s32 s16v(u32 v)
+{ return ((s32)(((s16)(v)))); }
+
+/* 800265F0 */
+s32 pad_id_cmp(u32 a, u32 b)
+{
+    
+    for (;;) {
+        const u32 x = mem_r16(a);
+        const s32 d = s16v(x) - s16v(mem_r16(b));
+        if (d) return d;
+        a += 2;
+        if (!x) return 0;
+        b += 2;
+    }
+}
+
+/* 80026628 */
+u32 pad_id_lookup(u32 table)
+{
+    
+    u32 e = K_PAD_ID_TABLES;
+    for (u32 k = 0; k < 2; ++k, e += 8)
+        if (!pad_id_cmp(table, mem_r32(e + 4))) return mem_r32(e);
+    return 0xFFFFFFFEu;
+}
+
+/* 80026694 */
+u32 pad_mode_code(u32 id)
+{
+    
+    switch (id) {
+    case 1: return 3;
+    case 2: return 2;
+    case 3: return 5;
+    case 4: return 1;
+    case 5: return 4;
+    case 6: return 7;
+    case 7: return 6;
+    default: return 0xFFFFFFFFu;
+    }
+}
+
+/* 80026700 */
+u32 pad_act_byte(u32 id, u32 which)
+{
+    
+    const u32 base = mem_r32(K_PAD_BASE);
+    const u32 n = mem_r32(base + (K_PAD_ACT - 0x800C0418u));
+    if (((s32)(n)) <= 0) return 0;
+    u32 e = mem_r32(base + (K_PAD_ACT - 0x800C0418u) + 4);
+    for (u32 k = 0;; e += 3) {
+        ++k;
+        if (mem_r8(e) == id) return mem_r8(e + which);
+        if (((s32)(k)) >= ((s32)(n))) return 0;
+    }
+}
+
+/* 800267F0 */
+u32 pad_act_bit(u32 info)
+{
+    
+    GUEST_FRAME(f, 32);
+    u32 e = K_ACT_TABLES;
+    for (u32 k = 0; k < 3; ++k, e += 4)
+        if (!bytes3_differ(info, e + 1)) return mem_r8(e);
+    return 0;
+}
+
+/* 8002685C */
+u32 pad_setup(u32 rec)
+{
+    
+    GUEST_FRAME(f, 0x48);
+    const u32 port = mem_r8(rec);
+    u32 result = 0;
+    const u32 state = psx_pad_get_state(port);
+    const u32 cur_id = psx_pad_info_mode(port, 1, 0);
+    const u32 ex_id = psx_pad_info_mode(port, 2, 0);
+    mem_w8(rec + 2, state);
+    const u32 pad = mem_r32(rec + 4);
+    if (!state) {
+        mem_w8(pad, 0);
+        mem_w8(pad + 1, 0);
+        mem_w16(pad + 10, 0);
+        mem_w8(rec + 1, 0);
+        return 0;
+    }
+    const u32 phase = mem_r8(rec + 1);
+    if (phase == 1) {
+        if (state != 6) return 0;
+        for (u32 k = 8; k <= 13; ++k) mem_w8(rec + k, 0xFF);
+        const u32 acts = psx_pad_info_act(port, 0xFFFFFFFFu, 0) & 0xFFu;
+        u32 found = 0;
+        const u32 info = FRAME_AT(f, 0x20);
+        for (u32 k = 0; k < acts && k < 6; ++k) {
+            mem_w8(info, psx_pad_info_act(port, k, 1));
+            mem_w8(info + 1, psx_pad_info_act(port, k, 2));
+            mem_w8(info + 2, psx_pad_info_act(port, k, 3));
+            const u32 bit = pad_act_bit(info);
+            if (bit) mem_w8(rec + 8 + (found++ & 0xFFu), k);
+            mem_w8(pad + 1, mem_r8(pad + 1) | (bit & 0xFFu));
+        }
+        libpad_set_act_align(port, rec + 8);
+        mem_w8(rec + 1, 2);
+        return 0;
+    }
+    if (phase >= 2) {
+        if (phase != 2) {
+            mem_w8(rec + 1, 0);
+            return 0;
+        }
+        if (state != 6) return 0;
+        u32 n = 0;
+        for (u32 k = 0; k < 6; ++k)
+            if ((mem_r8(pad + 1) >> k) & 1u) ++n;
+        libpad_set_act(port, pad + 2, n);
+        mem_w16(pad + 10, ex_id);
+        return cur_id;
+    }
+    if (state != 2) {
+        if (state == 6) {
+            const u32 ids = FRAME_AT(f, 0x10);
+            const u32 count = psx_pad_info_mode(port, 4, 0xFFFFFFFFu);
+            for (u32 k = 0; k < 8; ++k) mem_w16(ids + 2 * k, 0);
+            for (u32 k = 0; ((s32)(k)) < ((s32)(count)) && k < 7; ++k)
+                mem_w16(ids + 2 * k, psx_pad_info_mode(port, 4, k));
+            const u32 id = pad_id_lookup(ids);
+            const u32 mode = pad_act_byte(id, 1);
+            const u32 lock = pad_act_byte(id, 2);
+            mem_w8(pad, id & 0xFFu);
+            libpad_set_main_mode(port, mode, lock);
+            mem_w8(pad + 1, 0);
+            mem_w8(rec + 1, 1);
+        }
+        return result;
+    }
+    mem_w8(pad, pad_mode_code(cur_id) & 0xFFu);
+    mem_w8(pad + 1, mem_r8(mem_r32(K_PAD_BASE) + (0x800C04E4u - 0x800C0418u)) & 1u);
+    libpad_set_act(port, pad + 2, 2);
+    mem_w16(pad + 10, ex_id);
+    return cur_id;
+}
+
+/* 80026BA4 */
+void pad_parse(u32 buf, u32 rec)
+{
+    
+    GUEST_FRAME(f, 0x28);
+    const u32 pad = mem_r32(rec + 4);
+    u32 head = mem_r16(buf);
+    const u32 had = mem_r8(pad + 12);
+    mem_w8(pad + 13, 0);
+    bool setup_status = false;
+    if (had || (head & 0xFFu) != 0) {
+        if (mem_r8(rec + 14)) {
+            if (pad_setup(rec)) mem_w8(rec + 14, 0);
+            else setup_status = true;
+        }
+    } else {
+        if (!pad_setup(rec)) {
+            head = 0;
+            setup_status = true;
+        }
+    }
+    if (setup_status) mem_w8(pad + 13, 2);
+    void clear_axes(bool with24) {
+        if (with24) mem_w16(pad + 24, 0);
+        mem_w16(pad + 22, 0);
+        mem_w16(pad + 20, 0);
+        mem_w16(pad + 18, 0);
+    }
+    if ((head & 0xFFu) != 0) {
+        mem_w8(pad + 13, mem_r8(pad + 12) ? 8 : 1);
+        mem_w8(rec + 1, 0);
+        for (u32 k = 0; k < 8; ++k) mem_w8(pad + k, 0);
+        mem_w16(pad + 8, 0);
+        mem_w16(pad + 10, 0);
+        mem_w8(pad + 12, 0);
+        mem_w16(pad + 16, 0);
+        mem_w16(pad + 14, 0);
+        clear_axes(true);
+        return;
+    }
+    u32 type = head >> 8;
+    if (mem_r8(pad + 12) && mem_r16(pad + 10)) {
+        psx_pad_get_state(mem_r8(rec));
+        if (psx_pad_info_mode(mem_r8(rec), 2, 0) != mem_r16(pad + 10)) {
+            type = 0;
+            mem_w8(pad + 13, 4);
+            mem_w8(rec + 1, 1);
+            mem_w8(rec + 14, 1);
+        }
+    }
+    mem_w8(pad + 12, type & 0xFFu);
+    const u32 held = ~mem_r16(buf + 2) & 0xFFFFu;
+    const u32 before = ~mem_r16(pad + 14) & 0xFFFFu;
+    mem_w16(pad + 14, held);
+    mem_w16(pad + 16, held & before);
+    const u32 w0 = mem_r16(buf + 4), w1 = mem_r16(buf + 6);
+    switch (type & 0xFFFFu) {
+    case 0x23: case 0x53: case 0x73:
+        mem_w16(pad + 18, w0 >> 8);
+        mem_w16(pad + 20, w0 & 0xFFu);
+        mem_w16(pad + 22, w1 >> 8);
+        mem_w16(pad + 24, w1 & 0xFFu);
+        return;
+    case 0x12: {
+        const s32 dx = ((s8)(w0 >> 8)), dy = ((s8)(w0 & 0xFFu));
+        mem_w16(pad + 18, ((u32)(dx)));
+        mem_w16(pad + 20, ((u32)(dy)));
+        mem_w16(pad + 22, mem_r16(pad + 22) + ((u32)(dx)));
+        mem_w16(pad + 24, mem_r16(pad + 24) + ((u32)(dy)));
+        return;
+    }
+    case 0x63:
+        mem_w16(pad + 24, 0);
+        mem_w16(pad + 22, 0);
+        mem_w16(pad + 18, w0);
+        mem_w16(pad + 20, w1);
+        return;
+    case 0xE3:
+        mem_w16(pad + 24, 0);
+        mem_w16(pad + 22, w0 - mem_r16(pad + 18));
+        mem_w16(pad + 18, w0);
+        mem_w16(pad + 20, w1);
+        return;
+    default:
+        clear_axes(true);
+        return;
+    }
+}
+
+/* 80026E84 */
+void pad_poll(void)
+{
+    
+    GUEST_FRAME(f, 0x28);
+    if (!psx_pad_chk_vsync()) return;
+    const u32 base = mem_r32(K_PAD_BASE);
+    u32 rec(u32 k) { return mem_r32(K_PAD_BASE) + 0x44u + 16u * k; }
+    u32 k = 0;
+    const u32 h0 = mem_r16(base);
+    if ((h0 & 0xFFu) == 0 && (h0 >> 8) == 0x80u) {
+        for (u32 i = 0; i < 4; ++i) pad_parse(base + 2 + 8 * i, rec(i));
+        k = 4;
+    } else {
+        pad_parse(base, rec(0));
+        for (u32 i = 1; i < 4; ++i) {
+            mem_w16(base + 8 * i, 0xFFFF);
+            pad_parse(base + 8 * i, rec(i));
+        }
+        k = 4;
+    }
+    const u32 b1 = mem_r32(K_PAD_BASE) + 0x22u;
+    const u32 h1 = mem_r16(b1);
+    if ((h1 & 0xFFu) == 0 && (h1 >> 8) == 0x80u) {
+        for (u32 i = k, p = mem_r32(K_PAD_BASE) + 0x24u; i < 8; ++i, p += 8) pad_parse(p, rec(i));
+        return;
+    }
+    pad_parse(b1, rec(k));
+    for (u32 i = k + 1, p = b1 + 8; i < 8; ++i, p += 8) {
+        mem_w16(p, 0xFFFF);
+        pad_parse(p, rec(i));
+    }
+}
+
+/* 8002895C */
+void axes_calibrate(u32 axes, u32 cal)
+{
+    s32 div(s32 a, s32 b) { return b ? a / b : (a >= 0 ? -1 : 1); }
+    for (u32 k = 0; k < 4; ++k, axes += 2, cal += 4) {
+        const s32 lo = mem_r8(cal), mid = mem_r8(cal + 1), hi = mem_r8(cal + 2), dead = mem_r8(cal + 3);
+        if (s16v(mem_r16(axes)) < lo) mem_w16(axes, ((u32)(lo)));
+        if (hi < s16v(mem_r16(axes))) mem_w16(axes, ((u32)(hi)));
+        const s32 d = s16v(mem_r16(axes) - ((u32)(mid)));
+        if (dead < d) {
+            mem_w16(axes, ((u32)(div((d - dead) << 13, 2 * (hi - mid - dead)) - 1)));
+        } else if (d >= -dead) {
+            mem_w16(axes, 0);
+        } else {
+            mem_w16(axes, ((u32)(div((d + dead) << 13, -2 * (lo - mid + dead)))));
+        }
+    }
+}
+
+void stick_modern(s32 raw_a, s32 raw_b, s32* a, s32* b)
+{
+    const float kDead = 0.10f, kFull = 0.95f;
+    const float x = AC3_CLAMP((((float)(raw_a)) - 128.0f) / 127.0f, -1.0f, 1.0f);
+    const float y = AC3_CLAMP((((float)(raw_b)) - 128.0f) / 127.0f, -1.0f, 1.0f);
+    const float r = sqrt(x * x + y * y);
+    (*a) = (*b) = 0;
+    if (r <= kDead) return;
+    const float len = AC3_MIN(1.0f, (r - kDead) / (kFull - kDead));
+    const float dx = x / r, dy = y / r, edge = AC3_MAX(fabs(dx), fabs(dy));
+    s32 out(float v) { return AC3_CLAMP(((s32)(lround(v * 4096.0f))), -4096, 4095); }
+    (*a) = out(dx / edge * len);
+    (*b) = out(dy / edge * len);
+}
+
+s32 axis_curve(s32 a, bool second)
+{
+    
+    const s32 half = s16v(((u32)(a))) / 2;
+    const s32 s = rsin((second ? -half : half) & 0xFFF);
+    s32 v = s16v(((u32)(a + 7 * s / 24)));
+    if (v < -4096) v = -4096;
+    if (v >= 4096) v = 4095;
+    return v;
+}
+
+/* 80029734 */
+void rumble_update(u32 out)
+{
+    
+    u32 big = 0, small = 0;
+    u32 e = mem_r32(K_RUMBLE);
+    for (u32 k = 0; k < 6; ++k, e += 4) {
+        u32 n = mem_r8(e);
+        if (!n) continue;
+        const u32 type = mem_r8(e + 1), v = mem_r8(e + 2);
+        s32 decay = -1;
+        bool dec_only = false;
+        switch (type) {
+        case 0x14: {
+            if (big < v) big = v;
+            if (small < (v >> 1)) small = v >> 1;
+            decay = 4;
+            break;
+        }
+        case 5:
+            if (small < v) small = v;
+            break;
+        case 1: case 2: case 3: case 9:
+            if ((type & 1) && big < v) big = v;
+            if (type & 2) {
+                if (small < v) small = v;
+                decay = 2;
+            }
+            break;
+        case 0x10:
+            if (small < v) small = v;
+            decay = 3;
+            break;
+        case 0xA1:
+            if (big < v) big = v;
+            if (small < v) small = v;
+            break;
+        case 0x1E:
+            if (big < (v >> 1)) big = v >> 1;
+            if (small < v) small = v;
+            decay = 5;
+            break;
+        case 0xA0:
+            if (small < v) small = v;
+            break;
+        case 0xB4:
+            if (big < v) big = v;
+            if (small < v) small = v;
+            if (n < 6) decay = 4;
+            break;
+        case 0xFA:
+            if (big < v) big = v;
+            if (small < v) small = v;
+            if (n < 0x39) decay = 5;
+            break;
+        case 0: case 4:
+            break;
+        default:
+            dec_only = true;
+            break;
+        }
+        (void)dec_only;
+        if (decay >= 0) mem_w8(e + 2, (v - (v >> decay)) & 0xFFu);
+        --n;
+        mem_w8(e, n & 0xFFu);
+        if (!n) mem_w8(e + 1, 0);
+    }
+    if (big >= 0x100) big = 0xFF;
+    if (small >= 0x100) small = 0xFF;
+    mem_w8(out, big);
+    mem_w8(out + 1, small);
+}
+
+/* 80028C24 */
+void input_map(u32 pad, u32 in, u32 cfg)
+{
+    
+    GUEST_FRAME(f, 0x40);
+    u32 table = cfg;
+    u32 buttons = mem_r16(pad + 14);
+    mem_w32(in + 24, 0);
+    mem_w16(in + 54, 0);
+    const u32 type = mem_r8(pad + 12);
+    u32 bits = 0;
+    const u32 axes = FRAME_AT(f, 0x10);
+    void map_axes(u32 tbl) {
+        for (u32 k = 0; k < 6; ++k) {
+            const u32 idx = mem_r8(tbl + 82 + k);
+            const u32 slot = in + 28 + 4 * k;
+            if (idx == 255) {
+                mem_w32(slot, 0);
+                continue;
+            }
+            s32 v = s16v(mem_r16(axes + 2 * idx));
+            mem_w32(in + 24, mem_r32(in + 24) | (1u << k));
+            const u32 fl = mem_r16(tbl + 80);
+            if (fl & 1u) v = axis_curve(v, false);
+            else if (fl & 2u) v = axis_curve(v, true);
+            mem_w32(slot, ((u32)(v)));
+        }
+    }
+    void load_axes(void) {
+        for (u32 k = 0; k < 4; ++k) mem_w16(axes + 2 * k, mem_r16(pad + 18 + 2 * k));
+    }
+    void clear_all(u32 kind) {
+        mem_w32(in + 4, kind);
+        for (size_t _i1 = 0; _i1 < 10; ++_i1) { const u32 o = ((const u32[]){16u, 12u, 8u, 24u, 36u, 32u, 28u, 48u, 44u, 40u})[_i1]; mem_w32(in + o, 0); }
+        mem_w8(in + 56, 0);
+        mem_w8(in + 59, 0);
+        mem_w8(in + 58, 0);
+        mem_w8(in + 57, 0);
+    }
+    if (type == 0x41 || type == 0x43) {
+        mem_w32(in + 4, 1);
+    } else if (type == 0x23) {
+        mem_w32(in + 4, 16);
+        table = cfg + 368;
+        load_axes();
+        axes_calibrate(axes, cfg + 432);
+        map_axes(table);
+        const s32 a0 = s16v(mem_r16(axes)), a2 = s16v(mem_r16(axes + 4)), a3 = s16v(mem_r16(axes + 6));
+        if (a0 >= 1537) buttons |= 0x4000u;
+        if (a3 >= 1537) buttons |= 0x8000u;
+        if (a2 >= 1537) buttons |= 0x400u;
+        if (buttons & 0x400u) buttons |= 0x100u;
+        if (buttons & 0x800u) buttons |= 0x200u;
+    } else if (type == 0x53 || type == 0x73) {
+        u32 kind = 8;
+        if (type == 0x73) {
+            kind = 4;
+            if (mem_r16(pad + 10) == 7) table = cfg + 184;
+            else {
+                table = cfg + 92;
+                kind = 2;
+            }
+        } else {
+            table = cfg + 276;
+        }
+        mem_w32(in + 4, kind);
+        load_axes();
+        if (type == 0x73 && 0 /* PC setting */) {
+            for (u32 k = 0; k < 4; k += 2) {
+                s32 a = 0, b = 0;
+                stick_modern(s16v(mem_r16(axes + 2 * k)), s16v(mem_r16(axes + 2 * k + 2)), &(a), &(b));
+                mem_w16(axes + 2 * k, ((u32)(a)));
+                mem_w16(axes + 2 * k + 2, ((u32)(b)));
+            }
+        } else {
+            axes_calibrate(axes, table + 64);
+        }
+        map_axes(table);
+        const s32 x = s16v(mem_r16(axes + (type == 0x53 ? 0 : 4)));
+        const s32 y = s16v(mem_r16(axes + (type == 0x53 ? 2 : 6)));
+        const s32 t = type == 0x53 ? 1536 : 3754;
+        if (x < -t) bits = 1;
+        if (x > t) bits |= 2;
+        if (y < -t) bits |= 4;
+        if (t < y) bits |= 8;
+    } else if (type == 0) {
+        buttons = 0;
+        clear_all(0);
+    } else {
+        buttons = 0;
+        clear_all(32);
+    }
+    const u32 status = mem_r8(pad + 13);
+    if (status & 1u) mem_w16(in + 54, mem_r16(in + 54) | 2u);
+    else if (status & 2u) mem_w16(in + 54, mem_r16(in + 54) | 8u);
+    else if (status & 8u) mem_w16(in + 54, mem_r16(in + 54) | 1u);
+    for (u32 i = 0; i < 32; ++i) {
+        const s32 mask = s16v(mem_r16(table + 2 * i));
+        if (mask && (((s32)(buttons)) & mask)) bits |= 1u << i;
+    }
+    const u32 opts = mem_r32(table + 88);
+    if (opts & 0x10u) {
+        if (bits & 0x200000u) {
+            const u32 c = mem_r8(in + 57);
+            bits &= ~0x200000u;
+            if (c >= 7) bits |= 0x2000u;
+            else {
+                mem_w8(in + 57, c + 1);
+                if (((c + 1) & 0xFFu) >= 7) bits |= 0x2000u;
+            }
+        } else {
+            if (mem_r8(in + 57) - 1u < 6u) bits |= 0x200000u;
+            mem_w8(in + 57, 0);
+        }
+    }
+    if (opts & 8u) {
+        if (bits & 0x4000u) {
+            const u32 c = mem_r8(in + 58);
+            bits &= ~0x4000u;
+            if (c >= 10) bits |= 0x80000000u;
+            else {
+                mem_w8(in + 58, c + 1);
+                if (((c + 1) & 0xFFu) >= 10) bits |= 0x80000000u;
+            }
+        } else {
+            if (mem_r8(in + 58) - 1u < 9u) bits |= 0x4000u;
+            mem_w8(in + 58, 0);
+        }
+    }
+    const u32 prev = mem_r32(in + 8);
+    const u32 dir = bits & 0xFu;
+    mem_w32(in + 8, bits);
+    const u32 pressed = ~prev & bits;
+    mem_w32(in + 12, pressed);
+    mem_w32(in + 16, pressed);
+    mem_w32(in + 20, prev & ~bits);
+    if (dir && dir == (prev & 0xFu)) mem_w8(in + 56, mem_r8(in + 56) + 1);
+    else mem_w8(in + 56, 0);
+    const u32 rep = mem_r8(in + 56);
+    if (rep >= 0x17 && !(rep & 3u)) mem_w32(in + 16, mem_r32(in + 16) | dir);
+    const u32 fl = mem_r16(table + 80);
+    if (fl & 4u) mem_w32(in + 28, 0u - mem_r32(in + 28));
+    if (fl & 8u) mem_w32(in + 40, 0u - mem_r32(in + 40));
+    if (fl & 0x10u) mem_w32(in + 44, 0u - mem_r32(in + 44));
+    rumble_update(in + 52);
+    if ((mem_r32(in) & 1u) && !(mem_r32(mem_r32(G_SCENE)) & 0x20000000u)) {
+        u32 big = mem_r8(in + 52), small = mem_r8(in + 53);
+        const u32 caps = mem_r8(pad + 1);
+        if (!(caps & 1u)) small = (small + big) >> 1;
+        if (!(caps & 2u)) big = (big + small) >> 1;
+        u32 out = pad + 2;
+        const u32 pulse =
+            (mem_r32s(K_RUMBLE_PATTERN + ((big >> 2) & 0x3Cu)) >> (mem_r32(mem_r32(G_SCENE) + 36) & 31u)) & 1u;
+        if (!mem_r16(pad + 10) && mem_r8(pad + 12)) {
+            mem_w8(pad + 2, 64);
+            out = pad + 3;
+        }
+        if (caps & 1u) mem_w8(out++, pulse);
+        if (caps & 2u) mem_w8(out, small);
+    } else {
+        for (u32 k = 2; k <= 7; ++k) mem_w8(pad + k, 0);
+    }
+}

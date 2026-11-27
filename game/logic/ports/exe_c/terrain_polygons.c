@@ -1,0 +1,246 @@
+/*
+ * ports/exe_c/terrain_polygons.c - translated from upstream AC3-decomp engine/sim/game/ports/exe_c/terrain_polygons.cpp
+ * (first pass, tools/port/cxx2c.py; to be reviewed).
+ */
+#include "logic/port.h"
+
+#define K_PROJECTED_VERTICES (32)
+
+#define K_SOURCE_VERTICES (560)
+
+#define K_FLAT_AS_GOURAUD (564)
+
+#define K_ORDER_DEPTH (612)
+
+#define K_TEXTURE_PAGE (616)
+
+#define K_PALETTE (618)
+
+#define K_PATCH (624)
+
+#define K_PATCH_BYTES (72)
+
+#define K_VERTEX_BYTES (12)
+
+#define K_SCREENS (48)
+
+#define K_DEPTHS (64)
+
+#define K_SUBDIVIDE_DEPTH (911)
+/* 80061FA8 */
+u32 terrain_patch_0(u32 patch, u32 work, s32 levels, u32 orientation)
+{
+    
+    GUEST_FRAME(f, 0x38);
+    for (u32 i = 0; i < 3; ++i) {
+        gte_mtc2(2 * i, mem_r32(patch + K_VERTEX_BYTES * i));
+        gte_mtc2(2 * i + 1, mem_r32(patch + K_VERTEX_BYTES * i + 4));
+    }
+    gte_op(0x280030);
+    const u32 level = AC3_MIN(((u32)((patch - (work + K_PATCH)) / K_PATCH_BYTES)), ((u32)(7u)));
+    
+    const u32 packet = mem_r32(work + 4), depthSlot = mem_r32(work + K_ORDER_DEPTH);
+    mem_w16(packet + 26, mem_r16(work + K_TEXTURE_PAGE));
+    mem_w16(packet + 14, mem_r16(work + K_PALETTE));
+    for (u32 i = 0; i < 3; ++i) mem_w32(patch + K_SCREENS + 4 * i, gte_mfc2(12 + i));
+
+    u32 outside = 0;
+    bool inside = false;
+    for (u32 i = 0; i < 4; ++i) {
+        const s32 x = mem_r16s(patch + K_SCREENS + 4 * i), y = mem_r16s(patch + K_SCREENS + 4 * i + 2);
+        u32 code = x < -160 ? 1u : x > 160 ? 16u : 0u;
+        code |= y < -120 ? 256u : y > 120 ? 4096u : 0u;
+        outside |= code << i;
+        if (!code) { inside = true; break; }
+    }
+    if (!inside) {
+        for (size_t _i1 = 0; _i1 < 4; ++_i1) { const u32 shift = ((const u32[]){0u, 4u, 8u, 12u})[_i1]; if (((outside >> shift) & 15u) == 15u) return 0; }
+    }
+    for (u32 i = 0; i < 3; ++i) mem_w16(patch + K_DEPTHS + 2 * i, gte_mfc2(17 + i));
+    gte_op(0x1400006);
+    s32 farthest = mem_r16s(patch + K_DEPTHS);
+    for (u32 i = 1; i < 4; ++i) farthest = AC3_MAX(farthest, ((s32)(mem_r16s(patch + K_DEPTHS + 2 * i))));
+    if (farthest < 31) return 0;
+    s32 firstArea = ((s32)(gte_mfc2(24)));
+    gte_mtc2(15, mem_r32(patch + K_SCREENS + 12));
+    if (firstArea < 0) firstArea = wrap_neg(firstArea);
+    gte_op(0x1400006);
+    s32 secondArea = ((s32)(gte_mfc2(24)));
+    if (secondArea < 0) secondArea = wrap_neg(secondArea);
+    const s32 area = wrap_add(firstArea, secondArea);
+    if (area <= 81918 && levels >= 4) levels = 3;
+    if (area < 28735 && levels >= 3) levels = 2;
+    if (area < 12415 && levels >= 2) levels = 1;
+    if (area < 5375 && levels > 0) levels = 0;
+    const s32 nextLevel = wrap_sub(levels, 1);
+    if (nextLevel < 0) {
+        static const u32 order_turned[4] = { 1, 3, 0, 2 }, order_plain[4] = { 0, 1, 2, 3 };
+        const u32 *order = (orientation & 1u) ? order_turned : order_plain;
+        u32 colours[4], uv[4], screens[4];
+        for (u32 i = 0; i < 4; ++i) {
+            colours[i] = mem_r32(patch + K_VERTEX_BYTES * order[i] + 8);
+            uv[i] = mem_r16(patch + K_VERTEX_BYTES * order[i] + 6);
+            screens[i] = mem_r32(patch + K_SCREENS + 4 * order[i]);
+        }
+        for (u32 i = 0; i < 4; ++i) mem_w32(packet + 4 + 12 * i, colours[i]);
+        for (u32 i = 0; i < 4; ++i) mem_w16(packet + 12 + 12 * i, uv[i]);
+        for (u32 i = 0; i < 4; ++i) mem_w32(packet + 8 + 12 * i, screens[i]);
+        mem_w32(packet, mem_r32(mem_r32(work) + 4 * depthSlot) | 0x0C000000u);
+        mem_w32(mem_r32(work) + 4 * depthSlot, packet & 0xFFFFFFu);
+        mem_w32(work + 4, mem_r32(work + 4) + 52);
+        
+        return 1;
+    }
+
+    const u32 child = patch + K_PATCH_BYTES;
+    vertex_midpoint(child, patch + ((orientation & 1u) ? 0u : 12u), patch + ((orientation & 1u) ? 36u : 24u));
+    vertex_midpoint(child + 12, patch, patch + 24);
+    vertex_midpoint(child + 24, patch, patch + 12);
+    const u32 corners[4] = {0, 1, 3, 2};
+    const u32 turns[4] = {2, 3, 0, 1};
+    for (u32 i = 0; i < 4; ++i) {
+        if (i) {
+            const u32 x = mem_r32(child + 24), y = mem_r32(child + 28), z = mem_r32(child + 32);
+            mem_w32(child + 12, x); mem_w32(child + 16, y); mem_w32(child + 20, z);
+            const u32 a = patch + K_VERTEX_BYTES * corners[i], b = patch + K_VERTEX_BYTES * corners[(i + 1) & 3u];
+            vertex_midpoint(child + 24, i == 3 ? b : a, i == 3 ? a : b);
+        }
+        const u32 corner = corners[i];
+        for (size_t _i2 = 0; _i2 < 3; ++_i2) { const u32 offset = ((const u32[]){0u, 4u, 8u})[_i2]; mem_w32(child + 36 + offset, mem_r32(patch + K_VERTEX_BYTES * corner + offset)); }
+        mem_w32(child + 60, mem_r32(patch + K_SCREENS + 4 * corner));
+        mem_w16(child + 70, mem_r16(patch + K_DEPTHS + 2 * corner));
+        
+        if (terrain_patch_0(child, work, nextLevel, orientation + turns[i])) {
+            const u32 a = patch + K_VERTEX_BYTES * corners[i], b = patch + K_VERTEX_BYTES * corners[(i + 1) & 3u];
+            terrain_triangle(a, b, child + 24, work);
+        }
+    }
+    return 1;
+}
+
+/* 8006258C */
+u32 terrain_polygon_patch(u32 polygon, u32 work)
+{
+    
+    GUEST_FRAME(f, 0x18);
+    mem_w16(work + K_TEXTURE_PAGE, mem_r16(polygon + 26));
+    mem_w16(work + K_PALETTE, mem_r16(polygon + 22));
+    gte_mtc2(6, mem_r32(polygon + 32));
+    for (u32 i = 0; i < 3; ++i) gte_mtc2(20 + i, mem_r32(polygon + 36 + 4 * i));
+    const u32 vertices = mem_r32(work + K_SOURCE_VERTICES), patch = work + K_PATCH;
+    const u32 lastPair = mem_r32(polygon + 12);
+    const u32 xy2 = mem_r32(vertices + (lastPair & 255u));
+    const u32 z2 = mem_r16(vertices + ((lastPair >> 8) & 255u));
+    mem_w16(patch + 28, z2);
+    mem_w32(patch + 24, xy2);
+    const u32 xy3 = mem_r32(vertices + ((lastPair >> 16) & 255u));
+    const u32 z3 = mem_r16(vertices + (lastPair >> 24));
+    const u32 firstPair = mem_r32(polygon + 8);
+    gte_mtc2(0, xy3); gte_mtc2(1, z3);
+    mem_w32(patch + 36, xy3); mem_w16(patch + 40, z3);
+    gte_op(0x180001);
+    
+    const u32 xy0 = mem_r32(vertices + (firstPair & 255u));
+    const u32 z0 = mem_r16(vertices + ((firstPair >> 8) & 255u));
+    mem_w32(patch, xy0); mem_w16(patch + 4, z0);
+    gte_op(0xF8002A);
+    const u32 xy1 = mem_r32(vertices + ((firstPair >> 16) & 255u));
+    const u32 z1 = mem_r16(vertices + (firstPair >> 24));
+    for (u32 i = 0; i < 3; ++i) mem_w32(patch + 20 + 12 * i, gte_mfc2(20 + i));
+    mem_w32(patch + 12, xy1); mem_w16(patch + 16, z1);
+    gte_op(0x780010);
+    const u32 lastUv = mem_r32(polygon + 28), uv0 = mem_r16(polygon + 20), uv1 = mem_r16(polygon + 24);
+    mem_w16(patch + 30, lastUv);
+    mem_w16(patch + 6, uv0); mem_w16(patch + 18, uv1); mem_w16(patch + 42, lastUv >> 16);
+    mem_w32(patch + 8, gte_mfc2(22));
+    mem_w32(patch + 60, gte_mfc2(14));
+    mem_w16(patch + 70, gte_mfc2(19));
+    terrain_patch_0(patch, work, 4, 0);
+    return mem_r32(work + 4);
+}
+
+u32 terrain_polygon_list(u32 work, bool gouraud)
+{
+    const u32 list = mem_r32(work + 8), ot = mem_r32(work);
+    const s32 count = mem_r32s(list);
+    u32 cursor = mem_r32(work + 4);
+    const u32 stride = gouraud ? 48u : 36u;
+    for (s32 i = 0; i < count; ++i) {
+        const u32 polygon = list + 4 + stride * ((u32)(i));
+        const u32 indices = mem_r32(polygon + 16);
+        g_terrain_kind = g_terrain_tiles ? (mem_r32(polygon) & 15u) : 0u;
+        u32 points[4];
+        for (u32 k = 0; k < 4; ++k) points[k] = work + K_PROJECTED_VERTICES + 16 * ((indices >> (8 * k)) & 255u);
+        bool facing = false;
+        
+        const u32 screen0 = mem_r32(points[0]), screen3 = mem_r32(points[3]);
+        gte_mtc2(13, mem_r32(points[1])); gte_mtc2(14, mem_r32(points[2])); gte_mtc2(12, screen0);
+        gte_op(0x1400006);
+        s32 depth = mem_r32s(points[0] + 4);
+        for (u32 k = 1; k < 4; ++k) depth = AC3_MAX(depth, mem_r32s(points[k] + 4));
+        const s32 area = ((s32)(gte_mfc2(24)));
+        gte_mtc2(12, screen3);
+        if (!facing && area <= 0) { gte_op(0x1400006); if (((s32)(gte_mfc2(24))) >= 0) continue; }
+        if (((u32)(depth)) - 121u >= 0x777Fu) continue;
+        const s32 slot = depth >> 3;
+        if (slot < K_SUBDIVIDE_DEPTH) {
+            mem_w32(work + K_ORDER_DEPTH, ((u32)(slot)));
+            u32 source = polygon;
+            if (!gouraud) {
+                source = work + K_FLAT_AS_GOURAUD;
+                mem_w32(source, mem_r32(polygon));
+                const u32 xy = mem_r32(polygon + 8), z = mem_r32(polygon + 12);
+                mem_w32(source + 8, xy); mem_w32(source + 12, z);
+                const u32 uv0 = mem_r32(polygon + 20), uv1 = mem_r32(polygon + 24), uv2 = mem_r32(polygon + 28);
+                mem_w32(source + 28, uv2); mem_w32(source + 20, uv0); mem_w32(source + 24, uv1);
+                const u32 colour = (mem_r32(polygon + 32) & 0xFFFFFFu) | 0x3C000000u;
+                for (u32 k = 0; k < 4; ++k) mem_w32(source + 32 + 4 * k, colour);
+            }
+            mem_w32(work + 4, cursor);
+            cursor = terrain_polygon_patch(source, work);
+            continue;
+        }
+        gte_mtc2(8, mem_r32(points[0] + 8));
+        gte_mtc2(6, mem_r32(polygon + 32));
+        if (gouraud) for (u32 k = 0; k < 3; ++k) gte_mtc2(20 + k, mem_r32(polygon + 36 + 4 * k));
+        mem_w32(cursor + 8, screen0);
+        if (gouraud) gte_op(0xF8002A);
+        mem_w32(cursor, mem_r32(ot + 4 * ((u32)(slot))) | (gouraud ? 0x0C000000u : 0x09000000u));
+        mem_w32(ot + 4 * ((u32)(slot)), cursor & 0xFFFFFFu);
+        if (!gouraud) gte_op(0x780010);
+        const u32 lastUv = mem_r32(polygon + 28), firstUv = mem_r32(polygon + 20), secondUv = mem_r32(polygon + 24);
+        if (gouraud) {
+            for (u32 k = 0; k < 3; ++k) mem_w32(cursor + 16 + 12 * k, gte_mfc2(20 + k));
+            mem_w32(cursor + 12, firstUv); mem_w32(cursor + 24, secondUv);
+            gte_op(0x780010);
+            mem_w32(cursor + 36, lastUv); mem_w32(cursor + 48, lastUv >> 16);
+        } else {
+            mem_w32(cursor + 28, lastUv); mem_w32(cursor + 12, firstUv);
+            mem_w32(cursor + 20, secondUv); mem_w32(cursor + 36, lastUv >> 16);
+        }
+        mem_w32(cursor + 4, gte_mfc2(22));
+        mem_w32(cursor + (gouraud ? 20u : 16u), gte_mfc2(13));
+        mem_w32(cursor + (gouraud ? 32u : 24u), gte_mfc2(14));
+        mem_w32(cursor + (gouraud ? 44u : 32u), gte_mfc2(12));
+        
+        cursor += gouraud ? 52u : 40u;
+    }
+    mem_w32(work + 4, cursor);
+    return count > 0 ? 0u : list;
+}
+
+/* 800619E0 */
+u32 terrain_flat_polygons(u32 work)
+{
+    
+    GUEST_FRAME(f, 0x38);
+    return terrain_polygon_list(work, false);
+}
+
+/* 80061C3C */
+u32 terrain_gouraud_polygons(u32 work)
+{
+    
+    GUEST_FRAME(f, 0x30);
+    return terrain_polygon_list(work, true);
+}

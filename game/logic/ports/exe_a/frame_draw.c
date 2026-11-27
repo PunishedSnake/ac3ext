@@ -1,0 +1,210 @@
+/*
+ * ports/exe_a/frame_draw.c - translated from upstream AC3-decomp engine/sim/game/ports/exe_a/frame_draw.cpp
+ * (first pass, tools/port/cxx2c.py; to be reviewed).
+ */
+#include "logic/port.h"
+
+#define K_PRIMS_PTR (0x800BCE58u)
+
+#define K_TAG (0x00FFFFFFu)
+
+#define K_OFFSET_CODE (0xE5000000u)
+
+#define K_BULLET_OFFSET (0x800B09B4u)
+
+#define K_SKY_SLOT (16380)
+
+static u32 draw_env(void)
+{ return mem_r32(mem_r32(K_PRIMS_PTR) + 4116 * mem_r32(mem_r32(G_SCENE) + 4)); }
+
+static void offset_packet(u32 p, u32 at, s32 x, s32 y)
+{
+    mem_w32(p + 4, (((u32)(y)) << 11) | ((u32)(x)) | K_OFFSET_CODE);
+    mem_w32(p + 8, 0);
+    mem_w32(p, mem_r32(at) | 0x02000000u);
+    mem_w32(at, p & K_TAG);
+}
+
+/* 80033324 */
+void effects_pass(void)
+{
+    
+    GUEST_FRAME(f, 24);
+    const u32 w = mem_r32(G_WORLD);
+    set_rot_matrix(w + 76);
+    set_trans_matrix(w + 76);
+    set_back_color(mem_r32(w + 172), mem_r32(w + 176), mem_r32(w + 180));
+    set_color_matrix(w + 140);
+    mem_w32(w + 20, trails_draw(mem_r32(w + 16) + 4, mem_r32(w + 20)));
+    set_rot_matrix(w + 76);
+    set_trans_matrix(w + 76);
+    mem_w32(w + 20, effects_draw(mem_r32(w + 16) + 4, mem_r32(w + 20)));
+}
+
+/* 800333D8 */
+void segments_pass(void)
+{
+    
+    GUEST_FRAME(f, 24);
+    const u32 w = mem_r32(G_WORLD);
+    set_rot_matrix(w + 76);
+    set_trans_matrix(K_BULLET_OFFSET);
+    mem_w32(w + 20, draw_effect_segments_0(mem_r32(w + 16) + 4, mem_r32(w + 20)));
+}
+
+/* 8003342C */
+void model_pass(void)
+{
+    
+    GUEST_FRAME(f, 544);
+    const u32 w = mem_r32(G_WORLD);
+    mem_w32(w + 20,
+          draw_model_pass(w + 580, mem_r32(w + 16) + 4, mem_r32(w + 20), FRAME_AT(f, 0x10)));
+}
+
+/* 8003346C */
+void world_pass(void)
+{
+    
+    GUEST_FRAME(f, 328);
+    const u32 tiles = FRAME_AT(f, 0x10), half = FRAME_AT(f, 0x128), from = FRAME_AT(f, 0x130);
+    const u32 view = mem_r32(mem_r32(G_WORLD) + 40);
+    for (u32 k = 0; k < 3; ++k) mem_w16(half + 2 * k, ((u32)(mem_r16s(view + 20 + 2 * k) >> 2)));
+    u32 world(void) { return mem_r32(G_WORLD); }
+    void terrain(u32 pos, bool main) {
+        g_terrain_widen = main && 0 /* PC setting */ ? 1.1f : 1.0f;
+        terrain_outline(pos, half, view + 28, tiles);
+        const u32 w = world();
+        for (u32 k = 0; k < 8; ++k) gte_ctc2(k, mem_r32(w + 76 + 4 * k));
+        const u32 rings = main ? 0 /* PC setting */ : 0u;
+        const s32 cut = rings ? AC3_MIN(28673, g_terrain_far - 2048) : 28673;
+        g_terrain_widen = 1.0f;
+        g_terrain_near_cut = cut;
+        mem_w32(w + 20, terrain_draw(w + 580, tiles, mem_r32(w + 16) + 4, mem_r32(w + 20)));
+        g_terrain_near_cut = 28673;
+        if (rings) far_terrain(pos, rings, cut);
+    }
+    if (!(mem_r32(world()) & 0x100u)) terrain(view + 4, true);
+    if (mem_r32(world()) & 8u) {
+        mem_w32(from, mem_r32(view + 4) + 0x40000000u);
+        mem_w32(from + 4, mem_r32(view + 8) - 0xC00000u);
+        mem_w32(from + 8, mem_r32(view + 12));
+        terrain(from, false);
+    }
+    u32 w = world();
+    if (mem_r32(w) & 4u)
+        mem_w32(w + 20, terrain_draw_modes(mem_r32(w + 16) + 4, mem_r32(w + 20)));
+    w = world();
+    const u32 map = mem_r32(w + 580);
+    { const u32 n = mem_r32(map + 116); if (n)
+        mem_w32(w + 20, palette_animate(mem_r32(w + 16) + 4, mem_r32(w + 20), map + 120, ((s32)(n)))); }
+    w = world();
+    if (!(mem_r32(w) & 0x200u))
+        mem_w32(w + 20, sky_copy_strips(mem_r32(w + 16) + 4, mem_r32(w + 20), draw_env(), w + 664));
+    w = world();
+    const u32 sky = mem_r32(w + 16) + K_SKY_SLOT, p = mem_r32(w + 20);
+    switch (mem_r16(mem_r32(w + 580) + 2) & 7u) {
+    case 1: mem_w32(w + 20, draw_sky(sky, p)); break;
+    case 2: mem_w32(w + 20, draw_terrain_and_horizon(tiles, sky, p)); break;
+    case 3: mem_w32(w + 20, draw_night_sky(sky, p)); break;
+    case 4: mem_w32(w + 20, draw_warp_sky(sky, p)); break;
+    default: break;
+    }
+}
+
+/* 800337BC */
+u32 messages_pass(void)
+{
+    
+    GUEST_FRAME(f, 24);
+    messages_frame();
+    return 0;
+}
+
+/* 800337DC */
+void face_pass(void)
+{
+    
+    GUEST_FRAME(f, 24);
+    const u32 w = mem_r32(G_WORLD);
+    mem_w32(w + 20, face_draw(mem_r32(w + 16), mem_r32(w + 20)));
+}
+
+/* 80033AB8 */
+void draw_passes(void)
+{
+    
+    const u32 w = mem_r32(G_WORLD);
+    const u32 env = draw_env();
+    u32 p = mem_r32(w + 20);
+    const s32 x = mem_r16s(env + 8), y = mem_r16s(env + 10);
+    const s32 width = mem_r16s(env + 4), height = mem_r16s(env + 6);
+    mem_w16(w + 660, mem_r16(w + 652) + ((u32)(x)));
+    mem_w16(w + 662, mem_r16(w + 654) + ((u32)(y)));
+    mem_w16(w + 666, mem_r16(w + 658) + ((u32)(y + (height >> 1))));
+    mem_w16(w + 664, mem_r16(w + 656) + ((u32)(x + (width >> 1))));
+    void bar(u32 bw, u32 bh) {
+        mem_w8(p + 3, 3);
+        mem_w8(p + 7, 0x60);
+        mem_w8(p + 4, 0);
+        mem_w8(p + 5, 0);
+        mem_w8(p + 6, 0);
+        mem_w16(p + 8, 0);
+        mem_w16(p + 10, 0);
+        mem_w16(p + 12, bw);
+        mem_w16(p + 14, bh);
+        const u32 ot = mem_r32(mem_r32(G_WORLD) + 16);
+        mem_w32(p, (mem_r32(p) & ~K_TAG) | (mem_r32(ot) & K_TAG));
+        mem_w32(ot, (mem_r32(ot) & ~K_TAG) | (p & K_TAG));
+        p += 16;
+    }
+    if (mem_r16s(w + 656)) bar(mem_r16(mem_r32(G_WORLD) + 656), 240);
+    if (mem_r16s(mem_r32(G_WORLD) + 658)) bar(((u32)(width)), mem_r16(mem_r32(G_WORLD) + 658));
+    u32 v = mem_r32(G_WORLD);
+    mem_w32(v + 20, p);
+    offset_packet(p, mem_r32(v + 16), x, y);
+    v = mem_r32(G_WORLD);
+    mem_w32(v + 20, p + 12);
+    offset_packet(p + 12, mem_r32(v + 16) + 4, mem_r16s(v + 660), mem_r16s(v + 662));
+    mem_w32(v + 20, p + 24);
+    set_geom_offset(0, 0);
+    /* (upstream: PC widescreen projection set-up here; not used) */
+
+    const bool clear = false /* PC setting */;
+    const u32 cueSlope = gte_cfc2(27), cueOffset = gte_cfc2(28);
+    if (clear) {
+        gte_ctc2(27, 0);
+        gte_ctc2(28, 0);
+    }
+    effects_pass();
+    segments_pass();
+    model_pass();
+    world_pass();
+    if (clear) {
+        gte_ctc2(27, cueSlope);
+        gte_ctc2(28, cueOffset);
+    }
+    v = mem_r32(G_WORLD);
+    const u32 q = mem_r32(v + 20);
+    offset_packet(q, mem_r32(v + 16) + K_SKY_SLOT, mem_r16s(v + 664), mem_r16s(v + 666));
+    mem_w32(v + 20, q + 12);
+    set_geom_offset(160, 120);
+    hud_update();
+    messages_pass();
+    face_pass();
+    if (!(mem_r32(mem_r32(G_WORLD)) & 1u)) hud_cockpit();
+}
+
+/* 800339E0 */
+void flight_frame(u32 tick, u32 ra, u32 s4)
+{
+    
+    flight_frame_head(ra);
+    g_ac3.saved_s0 = tick;
+    g_ac3.saved_ra = 0x80033A8Cu;
+    g_ac3.saved_s4 = s4;
+    run_tick(tick);
+    flight_frame_view();
+    draw_passes();
+    g_ac3.sp += 32;
+}

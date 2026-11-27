@@ -1,0 +1,19 @@
+#!/bin/sh
+# Host build of the all-C game: AC3ext's game/ for every game function, upstream
+# AC3-decomp only for the PS1 machine model, GTE and file system. No upstream
+# game code is linked.
+#   tools/reference/hybrid/build_full.sh <AC3-decomp checkout> [out dir]
+# Needs the upstream objects from tools/reference/build.sh in the same out dir.
+set -e
+UP=$(cd "$1" && pwd); OUT=${2:-build/reference}; ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
+mkdir -p "$OUT/gamefull"
+STRICT="-Werror=implicit-function-declaration -Werror=implicit-int -Werror=incompatible-pointer-types -Werror=int-conversion"
+(cd "$ROOT/game" && find . -name '*.c') | xargs -P "$(nproc)" -I{} sh -c '
+  f={}; o="'"$OUT"'/gamefull/$(echo "$f" | sed "s|^\./||; s|/|_|g; s|\.c$|.o|")"
+  gcc -std=gnu11 -O1 -g -fwrapv -w '"$STRICT"' -I"'"$ROOT"'/game" -I"'"$ROOT"'/game/include" -c "'"$ROOT"'/game/$f" -o "$o"'
+CXX="g++ -std=c++20 -O2 -g -fwrapv -w -D_fseeki64=fseeko64 -D_ftelli64=ftello64 -D_FILE_OFFSET_BITS=64 -I$UP/engine -I$ROOT/game -I$ROOT/game/include"
+$CXX -c "$ROOT/tools/reference/hybrid/bridge_full.cpp" -I"$ROOT/tools/reference/hybrid" -o "$OUT/bridge_full.o"
+$CXX -DAC3_FULL_C -c "$ROOT/tools/reference/ref_main.cpp" -o "$OUT/full_main.o"
+UPOBJ=$(ls "$OUT"/obj/*.o | grep -v "/sim_game_")
+g++ -o "$OUT/ac3full" "$OUT/full_main.o" "$OUT/bridge_full.o" "$OUT"/gamefull/*.o $UPOBJ -lpthread -lm
+echo "built $OUT/ac3full"

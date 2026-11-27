@@ -1,0 +1,494 @@
+/*
+ * mission_load.c - translated from upstream AC3-decomp engine/sim/game/mission_load.cpp
+ * (first pass, tools/port/cxx2c.py; to be reviewed).
+ */
+#include "logic/port.h"
+
+#define K_LOAD_SCREEN (0x800BCBE0u)
+
+#define K_DISPLAY (0x800BCE48u)
+
+#define K_MISSION_RECORDS (0x800B0B08u)
+
+#define K_BRIEFING_RECORDS (0x800B0B84u)
+
+#define K_MISSION_KINDS (0x800B0C64u)
+
+#define K_DEMO_MISSIONS (0x800B0BD0u)
+
+#define K_VOICE_TABLE (0x800C5A10u)
+
+#define K_REVERB_MODE (0x800C65F4u)
+
+#define K_TIM_CURSOR (0x800CBC58u)
+
+#define K_FADE_SOURCE (0x800BCDCCu)
+
+#define K_HEAP_TOP (0x801FB700u)
+
+#define K_RECORDS_LOADED (0x800357B4u)
+
+/* 800358F8 */
+u32 request_mission(void)
+{
+    
+    GUEST_FRAME(f, 0x20);
+    cd_reset(0, 0);
+    reverb_off();
+    if (mem_r8(mem_r32(G_SCENE) + 0x3A5)) demo_next_mission();
+    mem_w8(mem_r32(G_SCENE) + 0x957, 0);
+    const u32 sc = mem_r32(G_SCENE);
+    const s32 msn = mem_r16s(sc + 0x38C);
+    mem_w16(sc + 0x958, 0);
+    mem_w16(sc + 0x3AC, 0);
+    const u32 x = mem_r32(G_EXIT);
+    mem_w32(x + 0x60, ((u32)(mem_r16s(K_MISSION_RECORDS + (((u32)(msn)) << 1)))));
+    const u32 at = mem_alloc(records_size(x + 0x60, 1));
+    mem_w32(mem_r32(K_LOAD_SCREEN) + 8, 1);
+    request_records(mem_r32(G_EXIT) + 0x60, 1, at, K_RECORDS_LOADED);
+    const u32 d = mem_r32(K_DISPLAY);
+    const u32 flags = mem_r32(d);
+    mem_w32(d + 4, 0);
+    mem_w32(d + 0x14, 0);
+    mem_w32(d, flags | 1u);
+    const u32 l = mem_r32(K_LOAD_SCREEN);
+    mem_w16(l, 0);
+    mem_w8(l + 4, mem_r8(K_MISSION_KINDS + ((u32)(msn))));
+    if (mem_r8(mem_r32(G_SCENE) + 0x3A5)) mem_w8(mem_r32(K_LOAD_SCREEN) + 4, 1);
+    mem_w8(mem_r32(K_LOAD_SCREEN) + 6, 0);
+    mem_w16(mem_r32(K_LOAD_SCREEN) + 2, 0);
+    loading_frame();
+    return 0x04000000u;
+}
+
+/* 80035A38 */
+u32 unpack_mission(void)
+{
+    
+    GUEST_FRAME(f, 0x28);
+    const u32 x = mem_r32(G_EXIT);
+    const u32 d = ld_relocate_dir(mem_r32(x + 0x60));
+    snd_load_bank(mem_r32(d + 0x40));
+    for (u32 k = 0x3C; k >= 0x2C; k -= 4) ld_texture_set(mem_r32(d + k), mem_r32(d + k + 4));
+    const s32 n = ((s32)(mem_r32(d + 0x2C) - d)) >> 2;
+    const u32 top = K_HEAP_TOP - (((u32)(n)) << 2);
+    const u32 delta = ((u32)(((s32)(top - d)) >> 2)) << 2;
+    word_copy(top, d, ((u32)(n)));
+    for (u32 i = 0; i < 11; ++i) mem_w32(top + 4 * i, mem_r32(top + 4 * i) + delta);
+    u32 at = d + 0x44;
+    mem_w32(d, at);
+    for (u32 i = 0; i < 11; ++i) {
+        at = ulz_decode(mem_r32(top + 4 * i), at);
+        mem_w32(d + 4 + 4 * i, at);
+    }
+    mem_w32(x + 0x18, mem_r32(d));
+    const u32 sc = mem_r32(G_SCENE);
+    mem_w32(sc + 0x103C, mem_r32(mem_r32(d + 0xC)));
+    mem_w32(sc + 0x1044, mem_r32(mem_r32(d + 0x14)));
+    const u32 v = x + 0x18;
+    mem_w32(v + 4, mem_r32(d + 4));
+    mem_w32(v + 0x20, mem_r32(d + 0x20));
+    mem_w32(v + 0x18, mem_r32(d + 0x18));
+    mem_w32(v + 0x1C, mem_r32(d + 0x1C));
+    mem_w32(v + 8, ld_relocate_dir(mem_r32(d + 8)) - 4);
+    mem_w32(v + 0xC, ld_relocate_dir(mem_r32(d + 0xC)));
+    mem_w32(v + 0x10, ld_relocate_dir(mem_r32(d + 0x10)));
+    mem_w32(v + 0x14, ld_relocate_dir(mem_r32(d + 0x14)));
+    mem_w32(v + 0x24, ld_relocate_dir(mem_r32(d + 0x24)));
+    mem_w32(v + 0x28, ld_relocate_dir(mem_r32(d + 0x28)));
+    void relocate_all(u32 list, u32 count, s32 from, u32 words) {
+        for (s32 i = from; i < mem_r32s(mem_r32(d + count)) + from; ++i) {
+            const u32 a = mem_r32(mem_r32(v + list) + 4u * ((u32)(i)));
+            ld_relocate_words(a, a + 4, ((s32)(words)));
+        }
+    }
+    relocate_all(8, 8, 1, 4);
+    relocate_all(0xC, 0xC, 0, 6);
+    relocate_all(0x10, 0x10, 0, 6);
+    relocate_all(0x14, 0x14, 0, 4);
+    for (s32 i = 0; i < mem_r32s(mem_r32(d + 0x10)); ++i) {
+        const u32 o = 4u * ((u32)(i));
+        mem_w32(mem_r32(v + 0xC) + o + 0x180, mem_r32(mem_r32(v + 0x10) + o));
+    }
+    const u32 b = mem_r32(v);
+    palette_fades(b + 8, b + 0x78, mem_r32s(b + 0x74));
+    heap_set(mem_r32(d + 0x2C));
+    loading_frame();
+    return 0x04000000u;
+}
+
+/* 80035F18 */
+u32 request_briefing(void)
+{
+    
+    GUEST_FRAME(f, 0x18);
+    const u32 x = mem_r32(G_EXIT);
+    const s32 id = mem_r16s(K_BRIEFING_RECORDS + (((u32)(mem_r16s(mem_r32(G_SCENE) + 0x38E))) << 1));
+    mem_w32(x + 0x60, ((u32)(id)));
+    const u32 at = mem_alloc(records_size(x + 0x60, 1));
+    mem_w32(mem_r32(K_LOAD_SCREEN) + 8, 1);
+    request_records(mem_r32(G_EXIT) + 0x60, 1, at, K_RECORDS_LOADED);
+    loading_frame();
+    return 0x04000000u;
+}
+
+/* 80035F98 */
+u32 unpack_briefing(void)
+{
+    
+    GUEST_FRAME(f, 0x28);
+    const u32 x = mem_r32(G_EXIT);
+    const u32 d = ld_relocate_dir(mem_r32(x + 0x60));
+    snd_load_bank(mem_r32(d + 0xC));
+    ld_texture_set(mem_r32(d + 8), mem_r32(d + 0xC));
+    const s32 n = ((s32)(mem_r32(d + 8) - d)) >> 2;
+    const u32 top = K_HEAP_TOP - (((u32)(n)) << 2);
+    const u32 delta = ((u32)(((s32)(top - d)) >> 2)) << 2;
+    word_copy(top, d, ((u32)(n)));
+    mem_w32(top, mem_r32(top) + delta);
+    mem_w32(top + 4, mem_r32(top + 4) + delta);
+    mem_w32(d, d + 0x10);
+    u32 at = ulz_decode(mem_r32(top), d + 0x10);
+    mem_w32(d + 4, at);
+    at = ulz_decode(mem_r32(top + 4), at);
+    mem_w32(d + 8, at);
+    mem_w32(x + 8, ld_relocate_dir(mem_r32(d)));
+    const u32 v = x + 8;
+    for (s32 i = 0; i < mem_r32s(mem_r32(d)); ++i) {
+        const u32 a = mem_r32(mem_r32(v) + 4u * ((u32)(i)));
+        ld_relocate_words(a, a + 4, 6);
+    }
+    mem_w32(mem_r32(G_SCENE) + 0x1040, mem_r32(mem_r32(d)));
+    mem_w32(v + 4, mem_r32(d + 4));
+    heap_set(mem_r32(d + 8));
+    mem_w32(mem_r32(G_EXIT) + 0x5C, mem_peek(0));
+    loading_frame();
+    const u32 dp = mem_r32(K_DISPLAY);
+    const u32 flags = mem_r32(dp);
+    mem_w32(dp + 4, 0);
+    mem_w32(dp + 0x14, 0);
+    mem_w32(dp, flags | 5u);
+    return 0x04000000u;
+}
+
+/* 80036130 */
+void demo_next_mission(void)
+{
+    
+    const u32 sc = mem_r32(G_SCENE);
+    mem_w8(sc + 0x3A6, mem_r8(sc + 0x3A6) + 1);
+    mem_w8(sc + 0x3A6, mem_r8(sc + 0x3A6) % 37u);
+    const u32 e = K_DEMO_MISSIONS + 4 * mem_r8(sc + 0x3A6);
+    mem_w16(sc + 0x38C, mem_r8(e + 2));
+    mem_w16(sc + 0x38E, mem_r8(e + 3));
+}
+
+/* 8002C63C */
+u32 records_size(u32 list, s32 n)
+{
+    
+    GUEST_FRAME(f, 0x28);
+    u32 total = 0;
+    for (s32 i = 0; i < n; ++i) total += ld_record_size(mem_r32(list + 4u * ((u32)(i))));
+    return total;
+}
+
+/* 8002C82C */
+u32 request_records(u32 list, s32 n, u32 at, u32 cb)
+{
+    
+    GUEST_FRAME(f, 0x28);
+    for (s32 i = 0; i < n - 1; ++i, list += 4) {
+        const u32 id = mem_r32(list);
+        mem_w32(list, at);
+        at = ld_request(id, at, 0);
+    }
+    const u32 id = mem_r32(list);
+    mem_w32(list, at);
+    return ld_request(id, at, cb);
+}
+
+/* 80027338 */
+u32 ld_relocate_dir(u32 dir)
+{
+    
+    const u32 n = mem_r16(dir);
+    for (u32 i = 0; i < n; ++i) {
+        const u32 e = dir + 4 + 4 * i;
+        const u32 w = mem_r32(e);
+        if (!(w & 0x80000000u)) mem_w32(e, w + dir);
+    }
+    return dir + 4;
+}
+
+/* 80027380 */
+u32 ld_relocate_words(u32 base, u32 p, s32 n)
+{
+    
+    for (s32 i = 0; i < n; ++i, p += 4) {
+        const u32 w = mem_r32(p);
+        if (!(w & 0x80000000u)) mem_w32(p, w + base);
+    }
+    return base;
+}
+
+/* 800272F0 */
+u32 ld_texture_set(u32 src, u32 dst)
+{
+    
+    GUEST_FRAME(f, 0x20);
+    const u32 end = ulz_decode(src, dst);
+    ld_upload_tims(ld_relocate_dir(dst), mem_r32s(dst));
+    return end;
+}
+
+/* 8002722C */
+void ld_upload_tims(u32 list, s32 n)
+{
+    
+    GUEST_FRAME(f, 0x38);
+    const u32 img = FRAME_AT(f, 0x10);
+    for (s32 i = 0; i < n; ++i, list += 4) {
+        open_tim(mem_r32(list));
+        if (!read_tim(img)) unported(0x800ADFB8u, "ld_upload_tims' \"Can't read TIM\"");
+        if (mem_r32(img + 0x10)) psx_load_image(mem_r32(img + 0xC), mem_r32(img + 0x10));
+        if (mem_r32(img + 8)) psx_load_image(mem_r32(img + 4), mem_r32(img + 8));
+    }
+}
+
+/* 800AAD48 */
+u32 open_tim(u32 tim)
+{
+    
+    mem_w32(K_TIM_CURSOR, tim);
+    return 0;
+}
+
+/* 800AAD58 */
+u32 read_tim(u32 img)
+{
+    
+    GUEST_FRAME(f, 0x18);
+    const s32 n = tim_parse(mem_r32(K_TIM_CURSOR), img);
+    if (n == -1) return 0;
+    mem_w32(K_TIM_CURSOR, mem_r32(K_TIM_CURSOR) + (((u32)(n)) << 2));
+    return img;
+}
+
+/* 800AB0A4 */
+s32 tim_parse(u32 tim, u32 img)
+{
+    
+    GUEST_FRAME(f, 0x20);
+    if (mem_r32(tim) != 0x10) return -1;
+    mem_w32(img, mem_r32(tim + 4));
+    u32 p = tim + 8;
+    for (int k = 0; k < 3; ++k) get_graph_debug();
+    u32 clut = 0;
+    if (mem_r32(img) & 8u) {
+        const u32 bytes = mem_r32(p);
+        mem_w32(img + 4, p + 4);
+        mem_w32(img + 8, p + 0xC);
+        clut = bytes >> 2;
+        p += clut << 2;
+    } else {
+        mem_w32(img + 4, 0);
+        mem_w32(img + 8, 0);
+    }
+    const u32 bytes = mem_r32(p);
+    mem_w32(img + 0xC, p + 4);
+    mem_w32(img + 0x10, p + 0xC);
+    return ((s32)(clut + (bytes >> 2) + 2));
+}
+
+/* 800AFD08 */
+u32 ulz_decode(u32 src, u32 dst)
+{
+    
+    const u32 type = mem_r8(src + 7), bits = mem_r8(src + 11);
+    u32 flags = src + 16;
+    u32 lit = src + (mem_r32(src + 8) & 0xFFFFFFu);
+    u32 ref = src + (mem_r32(src + 12) & 0xFFFFFFu);
+    u32 out = dst;
+    if (type == 0 || type == 1) {
+        const u32 b = (type == 0 ? bits : bits - 1u) & 31u;
+        const u32 mask = (1u << b) - 1u;
+        for (;;) {
+            u32 w = mem_r32(flags);
+            flags += 4;
+            if (!w) return out;
+            for (;;) {
+                const bool literal = (w & 0x80000000u) != 0;
+                w <<= 1;
+                if (!w) break;
+                const u32 e = literal ? 0u : mem_r16(ref);
+                if (type == 0) {
+                    if (literal) {
+                        mem_w8(out++, mem_r8(lit++));
+                        continue;
+                    }
+                    ref += 2;
+                    u32 from = out - ((e & mask) + 1u);
+                    for (u32 k = (e >> b) + 3u; k; --k) mem_w8(out++, mem_r8(from++));
+                } else {
+                    if (literal) {
+                        mem_w16(out, mem_r16(lit));
+                        lit += 2;
+                        out += 2;
+                        continue;
+                    }
+                    ref += 2;
+                    u32 from = out - (((e & mask) << 1) + 2u);
+                    for (u32 k = (e >> b) + 2u; k; --k, out += 2, from += 2) mem_w16(out, mem_r16(from));
+                }
+            }
+        }
+    }
+    if (type != 2) {
+        unported(0x800AFD08u, "an ULZ of type 3");
+        return out;
+    }
+    const u32 b = bits & 31u;
+    const u32 mask = (1u << b) - 1u;
+    s32 left = ((s32)(mem_r32(src + 4) & 0xFFFFFFu));
+    s32 nbits = 0x20, have = -1;
+    u32 w = mem_r32(flags), word = 0;
+    flags += 4;
+    if (left <= 0) return out;
+    for (;;) {
+        if (--nbits < 0) {
+            nbits = 0x1F;
+            w = mem_r32(flags);
+            flags += 4;
+        }
+        const bool literal = ((s32)(w)) < 0;
+        w <<= 1;
+        if (literal) {
+            --left;
+            if (have > 0) {
+                --have;
+            } else {
+                word = mem_r32(lit);
+                lit += 4;
+                have = 3;
+            }
+            mem_w8(out++, word & 0xFFu);
+            word >>= 8;
+        } else {
+            const u32 e = mem_r16(ref);
+            ref += 2;
+            u32 from = out - ((e & mask) + 1u);
+            const s32 len = ((s32)(e >> b)) + 3;
+            left -= len;
+            for (s32 k = len; k > 0; --k) mem_w8(out++, mem_r8(from++));
+        }
+        if (left <= 0) return out;
+    }
+}
+
+/* 8002D96C */
+void snd_load_bank(u32 b)
+{
+    
+    GUEST_FRAME(f, 0x18);
+    for (u32 i = 0; i < mem_r8(b + 1); ++i) {
+        const u32 to = K_VOICE_TABLE + 20 * (mem_r8(b) + i), from = b + 0xC + 20 * i;
+        for (u32 k = 0; k < 20; k += 4) mem_w32(to + k, mem_r32(from + k));
+    }
+    snd_spu_upload(mem_r32(b + 4), b + (((u32)(mem_r16s(b + 2))) << 2), mem_r32(b + 8));
+}
+
+/* 8002D910 */
+void snd_spu_upload(u32 addr, u32 src, u32 size)
+{
+    
+    GUEST_FRAME(f, 0x20);
+    psx_spu_set_transfer_mode(1);
+    psx_spu_set_transfer_start_addr(addr);
+    psx_spu_write(src, size);
+    psx_spu_is_transfer_completed(1);
+}
+
+/* 8002DAF4 */
+void reverb_off(void)
+{
+    
+    GUEST_FRAME(f, 0x30);
+    const u32 attr = FRAME_AT(f, 0x10);
+    mem_w32(attr, 6);
+    mem_w16(attr + 8, 0);
+    mem_w16(attr + 0xA, 0);
+    psx_spu_set_reverb_depth(attr);
+    psx_spu_set_reverb(0);
+    psx_spu_set_reverb_voice(0, 0xFFFFFF);
+    psx_spu_clear_reverb_work_area(mem_r32(K_REVERB_MODE));
+}
+
+/* 8005EBB8 */
+void palette_fades(u32 color, u32 list, s32 n)
+{
+    
+    GUEST_FRAME(f, 0x1050);
+    mem_w32(FRAME_AT(f, 0x1050), color);
+    mem_w32(FRAME_AT(f, 0x1058), ((u32)(n)));
+    const u32 rect = FRAME_AT(f, 0x1018), buf = FRAME_AT(f, 0x18), out = FRAME_AT(f, 0x818), r = FRAME_AT(f, 0x1020);
+    mem_w32(rect, mem_r32(K_FADE_SOURCE));
+    mem_w32(rect + 4, mem_r32(K_FADE_SOURCE + 4));
+    psx_store_image(rect, buf);
+    s32 ex = 0x140, ey = 0x180, ox = 0, oy = 0xF0;
+    for (u32 i = 0; i < 16; ++i) {
+        const s32 t = rsin(((s32)(i << 6)));
+        mem_w32(FRAME_AT(f, 0x10), ((u32)(t)));
+        palette_fade(out, buf, 0x400, mem_r32(FRAME_AT(f, 0x1050)), ((u32)(t)));
+        if (i & 1u) {
+            mem_w16(r, ((u32)(ox)));
+            ox += 64;
+            mem_w16(r + 2, ((u32)(oy)));
+            mem_w16(r + 4, 16);
+            mem_w16(r + 6, 16);
+            if (ox >= 256) {
+                ox = 0;
+                oy = 0x1F0;
+            }
+            psx_load_image(r, out);
+            for (u32 k = 1; k < 4; ++k) {
+                mem_w16(r, mem_r16(r) + 16);
+                psx_load_image(r, out + 0x200 * k);
+            }
+        } else {
+            mem_w16(r, ((u32)(ex)));
+            ex += 16;
+            mem_w16(r + 6, 64);
+            mem_w16(r + 2, ((u32)(ey)));
+            mem_w16(r + 4, 16);
+            if (ex >= 384) {
+                ex = 0x140;
+                ey += 64;
+            }
+            psx_load_image(r, out);
+        }
+    }
+    for (s32 j = 0; j < mem_r32s(FRAME_AT(f, 0x1058)); ++j, list += 12)
+        mem_w16(list + 6, mem_r16(buf + (((u32)(mem_r16s(list))) << 1)));
+}
+
+/* 8005EB20 */
+void palette_fade(u32 out, u32 in, s32 n, u32 color, u32 t)
+{
+    
+    gte_ctc2(21, mem_r8(color) << 4);
+    gte_ctc2(22, mem_r8(color + 1) << 4);
+    gte_ctc2(23, mem_r8(color + 2) << 4);
+    gte_mtc2(8, t);
+    for (s32 i = 0; i < n; ++i, in += 2, out += 2) {
+        const u32 c = mem_r16(in);
+        u32 o = 0;
+        if (c) {
+            gte_mtc2(28, c);
+            gte_op(0x980011);
+            o = gte_mfc2(29);
+            if (c & 0x8000u) o |= 0x8000u;
+        }
+        mem_w16(out, o);
+    }
+}

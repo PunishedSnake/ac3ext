@@ -5,7 +5,7 @@
  * tables (flow/scene.h). This maps each address to its implementation.
  *
  * Ported from upstream AC3-decomp (sim/game/tick.cpp, loader.cpp). Upstream
- * also routes addresses it implements elsewhere (ports_phase) or only through
+ * also routes addresses it implements elsewhere (port_phase) or only through
  * its address table; those paths go away as the port completes.
  */
 #include "flow/phase.h"
@@ -14,7 +14,7 @@
 #include "core/state.h"
 #include "flow/boot.h"
 #include "flow/scene.h"
-#include "pending.h"
+#include "logic/port.h"   /* the translated game logic */
 
 /* Resident phase functions (ACE3.BIN). */
 #define PHASE_LOADER_BEGIN      0x8009B6B8u
@@ -81,14 +81,14 @@ static void run_loader(u32 fn)
 
 bool phase_run(u32 fn)
 {
-    if (ports_phase(fn, false)) {
+    if (port_phase(fn, false)) {
         g_ac3.phase_fn = fn;
-        ports_phase(fn, true);
+        port_phase(fn, true);
         return true;
     }
     if (!is_resident_phase(fn) && !is_overlay_phase(loaded_overlay(), fn)) {
         u32 result = 0;
-        if (!upstream_call_address(fn, &result)) return false;
+        if (!call_address(fn, 0, 0, 0, 0, &result)) return false;
         g_ac3.phase_fn = fn;
         g_ac3.phase_result = result;
         return true;
@@ -96,8 +96,8 @@ bool phase_run(u32 fn)
     g_ac3.phase_fn = fn;
     if (!is_resident_phase(fn)) {
         const u32 overlay = loaded_overlay();
-        if (overlay == OVERLAY_TITLE) g_ac3.phase_result = title_phase(fn);
-        else if (overlay == OVERLAY_MENU) g_ac3.phase_result = menu_phase(fn);
+        if (overlay == OVERLAY_TITLE) g_ac3.phase_result = run_title_phase(fn);
+        else if (overlay == OVERLAY_MENU) g_ac3.phase_result = run_o2_phase(fn);
         return true;
     }
     switch (fn) {
@@ -111,7 +111,7 @@ bool phase_run(u32 fn)
     case PHASE_REQUEST_BRIEFING: g_ac3.phase_result = request_briefing(); break;
     case PHASE_UNPACK_BRIEFING:  g_ac3.phase_result = unpack_briefing(); break;
     case 0x80057CD0u: case 0x80057E34u: case 0x80057EBCu: case 0x800581C4u:
-                                 g_ac3.phase_result = gmv_phase(fn); break;
+                                 g_ac3.phase_result = run_gmv_phase(fn); break;
     default:                     g_ac3.phase_result = flight_phase_frame(fn); break;
     }
     return true;

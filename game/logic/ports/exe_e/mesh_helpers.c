@@ -1,0 +1,127 @@
+/*
+ * ports/exe_e/mesh_helpers.c - translated from upstream AC3-decomp engine/sim/game/ports/exe_e/mesh_helpers.cpp
+ * (first pass, tools/port/cxx2c.py; to be reviewed).
+ */
+#include "logic/port.h"
+
+static u32 packed_outcode(u32 screen)
+{
+    const s32 x = ((s16)(screen)), y = ((s16)(screen >> 16));
+    return (x < -160 ? 1u : x > 160 ? 2u : 0u) | (y < -120 ? 4u : y > 120 ? 8u : 0u);
+}
+
+/* 800963F8 */
+u32 quad_exceeds_gpu_span(u32 a, u32 b, u32 c, u32 d)
+{
+    
+    const s32 ya = ((s16)(a >> 16)), yb = ((s16)(b >> 16));
+    const s32 yc = ((s16)(c >> 16)), yd = ((s16)(d >> 16));
+    if (AC3_MAX_LIST(ya, yb, yc, yd) - AC3_MIN_LIST(ya, yb, yc, yd) >= 512) return 1;
+    const s32 xa = ((s16)(a)), xb = ((s16)(b));
+    const s32 xc = ((s16)(c)), xd = ((s16)(d));
+    return AC3_MAX_LIST(xa, xb, xc, xd) - AC3_MIN_LIST(xa, xb, xc, xd) >= 1024 ? 1u : 0u;
+}
+
+/* 80096518 */
+u32 mesh_vertex_midpoint(u32 out, u32 a, u32 b)
+{
+    
+    for (u32 axis = 0; axis < 3; ++axis) mem_w16(out + 2 * axis, (mem_r16s(a + 2 * axis) + mem_r16s(b + 2 * axis)) >> 1);
+    const u32 kEvenBytes = 0x00FF00FFu, kOddBytes = 0xFF00FF00u;
+    const u32 colour_a = mem_r32(a + 12), colour_b = mem_r32(b + 12);
+    const u32 even = (((colour_a & kEvenBytes) + (colour_b & kEvenBytes)) >> 1) & kEvenBytes;
+    const u32 odd = (((colour_a & kOddBytes) + (colour_b & kOddBytes)) >> 1) & kOddBytes;
+    mem_w32(out + 12, even | odd);
+    const u32 uv_a = mem_r16(a + 18), uv_b = mem_r16(b + 18);
+    const u32 uv_low = ((uv_a & kEvenBytes) + (uv_b & kEvenBytes)) >> 1;
+    const u32 uv_high = (((uv_a & kOddBytes) + (uv_b & kOddBytes)) >> 1) & 0xFF00u;
+    mem_w16(out + 18, uv_low | uv_high);
+    return uv_high;
+}
+
+/* 8009757C */
+u32 sky_ring_project(u32 out, u32 points, s32 level)
+{
+    
+    GUEST_FRAME(frame, 48);
+    const s32 cosine = rcos(level < 9 ? wrap_mul(100, level) : 862);
+    const s32 scale = level < 9 ? wrap_mul(508, level) : 4096;
+    const s32 depth = wrap_sub(cosine, cosine >> 2);
+    const u32 first = out;
+    for (u32 vertex = 0; vertex < 24; ++vertex, out += 16, points += 4) {
+        const s32 x = wrap_mul(scale, -mem_r16s(points + 2));
+        const s32 y = wrap_mul(scale, -mem_r16s(points));
+        const u32 packed = (((u32)(x >> 12)) & 65535) | (((u32)(y >> 12)) << 16);
+        gte_mtc2(0, packed); gte_mtc2(1, ((u32)(depth)));
+        gte_op(0x180001u);
+        mem_w16(out + 8, x >> 16); mem_w16(out + 10, ((s32)(packed)) >> 20);
+        if (((s32)(gte_cfc2(31))) < 0) {
+            mem_w32(out, 0xFFFFFFFFu);
+        } else {
+            mem_w32(out + 4, gte_mfc2(14));
+            gte_mtc2(1, ((u32)(wrap_neg(cosine))));
+            gte_op(0x108041Bu);
+            mem_w32(out, screen_outcode(out + 4));
+            mem_w32(out + 12, gte_mfc2(22));
+        }
+    }
+    const u32 code = mem_r32(first), screen = mem_r32(first + 4), uv = mem_r32(first + 8), colour = mem_r32(first + 12);
+    mem_w32(out, code); mem_w32(out + 4, screen); mem_w32(out + 8, uv); mem_w32(out + 12, colour);
+    return 0;
+}
+
+/* 8009830C */
+u32 mesh_ring_project(u32 mesh, u32 out, u32 depth)
+{
+    
+    GUEST_FRAME(frame, 40);
+    gte_mtc2(0, 0); gte_mtc2(1, depth); gte_op(0x486012u);
+    const s32 z = ((s32)(gte_mfc2(27)));
+    const u32 x = gte_mfc2(25), y = gte_mfc2(26);
+    if (z < -2048) {
+        for (s32 vertex = 19; vertex >= 0; --vertex) mem_w32(out + 12 * ((u32)(vertex)), 0xFFFFFFFFu);
+        return 0xFFFFFFFFu;
+    }
+    gte_ctc2(5, x); gte_ctc2(6, y); gte_ctc2(7, ((u32)(z)));
+    gte_mtc2(1, 0);
+    const u32 first = out;
+    for (u32 vertex = 0; vertex < 20; ++vertex, out += 12) {
+        gte_mtc2(0, mem_r32(mesh + 76 + 4 * vertex)); gte_op(0x180001u);
+        if (((s32)(gte_cfc2(31))) < 0) {
+            mem_w32(out, 0xFFFFFFFFu);
+        } else {
+            mem_w32(out + 4, gte_mfc2(14)); gte_op(0x780010u);
+            mem_w32(out, screen_outcode(out + 4)); mem_w32(out + 8, gte_mfc2(22));
+        }
+    }
+    const u32 code = mem_r32(first), screen = mem_r32(first + 4), colour = mem_r32(first + 8);
+    mem_w32(out, code); mem_w32(out + 4, screen); mem_w32(out + 8, colour);
+    return 0;
+}
+
+/* 80098714 */
+u32 mesh_slice_project(u32 mesh, u32 out, u32 slice)
+{
+    
+    const u32 x = mem_r32(mesh + 32), z = mem_r32(mesh + 40), y = mem_r32(mesh + 36);
+    const s32 depth = ((s32)(z + 8192u - (slice << 10)));
+    gte_mtc2(1, ((u32)(depth)));
+    const s32 distance = depth < 0 ? wrap_neg(depth) : depth;
+    const s32 taper = wrap_sub(4096, wrap_mul(3840, distance) / 8192);
+    const u32 screen_y = ((u32)(wrap_mul(((s32)(y)), taper) / 4096)) << 16;
+    s32 screen_x = wrap_mul(((s32)(x - 8192u)), taper);
+    for (u32 vertex = 0; vertex < 16; ++vertex, out += 12) {
+        gte_mtc2(0, (((u32)(screen_x / 4096)) & 65535) | screen_y);
+        screen_x = wrap_add(screen_x, ((s32)(((u32)(taper)) << 10)));
+        gte_op(0x180001u);
+        if (((s32)(gte_cfc2(31))) < 0) {
+            mem_w32(out, 0xFFFFFFFFu);
+        } else {
+            const u32 screen = gte_mfc2(14);
+            gte_op(0x780010u); mem_w32(out + 4, screen);
+            mem_w32(out, packed_outcode(screen)); mem_w32(out + 8, gte_mfc2(22));
+        }
+    }
+    mem_w32(out, 0xFFFFFFFFu);
+    return 0xFFFFFFFFu;
+}

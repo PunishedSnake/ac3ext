@@ -1,0 +1,135 @@
+/*
+ * logic/port.h - common header of the game logic (the files under logic/).
+ *
+ * The game logic was translated from upstream AC3-decomp's C++ by
+ * tools/port/cxx2c.py and is being reviewed module by module. This header
+ * gives it the core services and the small helpers the translation uses.
+ */
+#ifndef AC3_LOGIC_PORT_H
+#define AC3_LOGIC_PORT_H
+
+#include "ac3/types.h"
+#include "core/guest.h"
+#include "core/mem.h"
+#include "core/stack.h"
+#include "core/state.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* ---- helpers for the translation ---------------------------------------- */
+
+/* Marks code the translator could not convert; must not survive review. */
+#define AC3_TODO(what) __ac3_todo_##what
+
+#define AC3_COUNT(a) (sizeof(a) / sizeof((a)[0]))
+
+/* std::min / max / clamp / abs / swap (operands of one type, as in C++). */
+#define AC3_MIN(a, b) ({ __auto_type a_ = (a); __auto_type b_ = (b); b_ < a_ ? b_ : a_; })
+#define AC3_MAX(a, b) ({ __auto_type a_ = (a); __auto_type b_ = (b); a_ < b_ ? b_ : a_; })
+#define AC3_CLAMP(v, lo, hi) ({ __auto_type v_ = (v); __auto_type lo_ = (lo); __auto_type hi_ = (hi); \
+                                v_ < lo_ ? lo_ : hi_ < v_ ? hi_ : v_; })
+#define AC3_ABS(v) ({ __auto_type v_ = (v); v_ < 0 ? -v_ : v_; })
+#define AC3_MAX_LIST(first, ...) ({ __typeof__(first) l_[] = { first, __VA_ARGS__ }; __auto_type m_ = l_[0]; \
+    for (size_t k_ = 1; k_ < AC3_COUNT(l_); k_++) if (m_ < l_[k_]) m_ = l_[k_]; m_; })
+#define AC3_MIN_LIST(first, ...) ({ __typeof__(first) l_[] = { first, __VA_ARGS__ }; __auto_type m_ = l_[0]; \
+    for (size_t k_ = 1; k_ < AC3_COUNT(l_); k_++) if (l_[k_] < m_) m_ = l_[k_]; m_; })
+#define K_ENGINE_PAGE 0x20u   /* first page of the engine (garage) menus */
+#define AC3_SWAP(a, b) do { __auto_type t_ = (a); (a) = (b); (b) = t_; } while (0)
+
+AC3_INLINE u32 AC3_CLZ32(u32 v) { return v ? (u32)__builtin_clz(v) : 32u; }
+AC3_INLINE u32 AC3_CTZ32(u32 v) { return v ? (u32)__builtin_ctz(v) : 32u; }
+AC3_INLINE u32 AC3_CTO32(u32 v) { return AC3_CTZ32(~v); }   /* std::countr_one */
+
+/* Logging (upstream log::warn/info/error): silent in the game. */
+#define AC3_LOG_WARN(...)  ((void)0)
+#define AC3_LOG_INFO(...)  ((void)0)
+#define AC3_LOG_ERROR(...) ((void)0)
+#define AC3_LOG_DEBUG(...) ((void)0)
+
+/* ---- wrapping arithmetic (MIPS semantics) -------------------------------- */
+AC3_INLINE s32 wrap_add(s32 a, s32 b) { return (s32)((u32)a + (u32)b); }
+AC3_INLINE s32 wrap_sub(s32 a, s32 b) { return (s32)((u32)a - (u32)b); }
+AC3_INLINE s32 wrap_neg(s32 a)        { return (s32)(0u - (u32)a); }
+AC3_INLINE s32 wrap_mul(s32 a, s32 b) { return (s32)((u32)a * (u32)b); }
+AC3_INLINE u32 wrap_shl(u32 v, u32 s) { return v << (s & 31u); }
+AC3_INLINE u32 wrap_shr(u32 v, u32 s) { return v >> (s & 31u); }
+AC3_INLINE s32 wrap_sar(s32 v, u32 s) { return v >> (s & 31u); }
+
+/* HI/LO results of MULT, MULTU, DIV, DIVU */
+typedef struct HiLo { u32 hi, lo; } HiLo;
+AC3_INLINE HiLo wrap_mult(s32 a, s32 b)
+{
+    const u64 r = (u64)((s64)a * (s64)b);
+    return (HiLo){ (u32)(r >> 32), (u32)r };
+}
+AC3_INLINE HiLo wrap_multu(u32 a, u32 b)
+{
+    const u64 r = (u64)a * (u64)b;
+    return (HiLo){ (u32)(r >> 32), (u32)r };
+}
+AC3_INLINE HiLo wrap_div(s32 n, s32 d)
+{
+    if (d == 0) return (HiLo){ (u32)n, n >= 0 ? 0xFFFFFFFFu : 1u };
+    if ((u32)n == 0x80000000u && d == -1) return (HiLo){ 0u, 0x80000000u };
+    return (HiLo){ (u32)(n % d), (u32)(n / d) };
+}
+AC3_INLINE HiLo wrap_divu(u32 n, u32 d)
+{
+    if (d == 0) return (HiLo){ n, 0xFFFFFFFFu };
+    return (HiLo){ n % d, n / d };
+}
+
+/* ---- guest memory bulk helpers (upstream Memory::copy / fill) ------------ */
+AC3_INLINE void mem_copy(u32 dst, u32 src, u32 n)
+{
+    for (u32 i = 0; i < n; ++i) mem_w8(dst + i, mem_r8(src + i));
+}
+AC3_INLINE void mem_fill(u32 dst, u8 v, u32 n)
+{
+    u8 *p = mem_ptr(dst, n);
+    if (p) { memset(p, v, n); return; }
+    for (u32 i = 0; i < n; ++i) mem_w8(dst + i, v);
+}
+void mem_extend(void);   /* the optional extended area (far terrain enhancement) */
+
+/* ---- GTE (geometry coprocessor) ------------------------------------------- */
+u32  gte_mfc2(u32 reg);
+void gte_mtc2(u32 reg, u32 value);
+u32  gte_cfc2(u32 reg);
+void gte_ctc2(u32 reg, u32 value);
+void gte_op(u32 command);
+
+/* State of upstream's PC-renderer extensions to the GTE: inactive here. */
+struct gte_exact { float sx, sy, vz, vx, vy; bool ok; };
+typedef struct gte_exact Exact;
+#define g_gte_precise     false
+#define g_gte_x_squeeze   0x10000
+extern struct gte_exact g_gte_exact_fifo[3];
+
+/* ---- hardware services ---------------------------------------------------- */
+#define PSX_HW_PRESENT 1
+#include "logic/hw_api.h"
+
+/* ---- game state and functions ---------------------------------------------- */
+#include "logic/game_consts.h"
+#include "logic/game_types.h"
+
+/* PC-only interpolation state (upstream smooth.cpp): opaque here. */
+typedef struct SmoothPose SmoothPose;
+typedef struct SmoothState SmoothState;
+#include "logic/game_vars.h"
+
+/* Guest registers a function called by address hands back to its caller
+ * besides v0 (upstream Game::port_regs). */
+extern PortRegs g_port_regs;
+AC3_INLINE void port_regs_set(u32 n, u32 v)
+{
+    g_port_regs.mask |= 1u << n;
+    g_port_regs.value[n] = v;
+}
+#include "logic/game_protos.h"
+
+#endif
