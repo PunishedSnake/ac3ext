@@ -1,0 +1,63 @@
+# AC3ext - native PS2 build: the game as C (game/), no recompiler.
+#
+#   make -f Makefile.native            build build/native/ac3native.elf
+#
+# Needs only the ps2dev toolchain (PS2DEV/PS2SDK, gsKit). Game data is read
+# at run time from the game folder prepared by tools/prepare_gamefiles.py.
+
+ifndef PS2SDK
+$(error PS2SDK is not set; install the ps2dev toolchain and export PS2DEV/PS2SDK)
+endif
+
+BUILD   ?= build/native
+EE_BIN   = $(BUILD)/ac3native.elf
+GSKIT   ?= $(PS2DEV)/gsKit
+
+# The game: everything in game/ except the host-only pieces.
+GAME_SRCS = $(filter-out game/platform/ps2/%,$(shell find game -name '*.c' | sort)) \
+            $(wildcard game/platform/ps2/*.c)
+# Runtime pieces reused as the PS2 device layer (GPU -> GS, audio, storage, IOP).
+RT_REUSE  = gpu gpu_raster gs_backend display audio_out storage iop prof
+RT_SRCS   = $(addprefix runtime/src/,$(addsuffix .c,$(RT_REUSE)))
+
+GAME_OBJS = $(patsubst %.c,$(BUILD)/%.o,$(GAME_SRCS))
+RT_OBJS   = $(patsubst %.c,$(BUILD)/%.o,$(RT_SRCS)) $(BUILD)/runtime/src/irx_blobs.o
+EE_OBJS   = $(GAME_OBJS) $(RT_OBJS)
+
+PSXRECOMP ?= third_party/psxrecomp
+# The reused runtime files include the recompiler's CPU state header (types only).
+EE_INCS    = -Igame -Igame/include -Iruntime/include -I$(PSXRECOMP)/runtime/include -I$(GSKIT)/include
+EE_LDFLAGS = -L$(GSKIT)/lib
+EE_LIBS    = -lgskit -ldmakit -ldma -laudsrv -lpad -lpatches -lfileXio -lm
+EE_CFLAGS  = -DAC3_NATIVE_PS2 -DAC3_HOST_BOOT -DAC3_SIO_LOG -std=gnu11 -O2 \
+             -Werror=implicit-function-declaration -Werror=incompatible-pointer-types -Werror=int-conversion
+# TEST_SCRIPT=1: scripted pad input (game/platform/ps2/pad.c) for unattended runs.
+TEST_SCRIPT ?= 0
+ifeq ($(TEST_SCRIPT),1)
+EE_CFLAGS += -DAC3_TEST_SCRIPT
+endif
+EE_DBGINFOFLAGS =
+
+all: $(EE_BIN)
+	$(EE_TOOL_PREFIX)size $(EE_BIN)
+
+$(BUILD)/game/%.o: game/%.c
+	@mkdir -p $(dir $@)
+	$(EE_CC) $(EE_CFLAGS) $(EE_INCS) -w -c $< -o $@
+
+# display_init is also a game function: the runtime's is renamed here.
+$(BUILD)/runtime/src/%.o: runtime/src/%.c
+	@mkdir -p $(dir $@)
+	$(EE_CC) $(EE_CFLAGS) $(EE_INCS) -Ddisplay_init=rt_display_init -w -c $< -o $@
+
+$(BUILD)/runtime/src/irx_blobs.o: runtime/src/irx_blobs.S
+	@mkdir -p $(dir $@)
+	$(EE_CC) -DPS2SDK_IRX=$(PS2SDK)/iop/irx -c $< -o $@
+
+clean:
+	rm -rf $(BUILD)
+
+.PHONY: all clean
+
+include $(PS2SDK)/samples/Makefile.pref
+include $(PS2SDK)/samples/Makefile.eeglobal

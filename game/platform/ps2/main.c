@@ -1,0 +1,112 @@
+/*
+ * platform/ps2/main.c - the native PS2 build's entry point.
+ *
+ * Start-up, in order (docs/PLATFORM.md):
+ *   1. IOP reset and module loading from EE memory (runtime/src/iop.c), then
+ *      the USB storage stack and the game folder (runtime/src/storage.c):
+ *      mass:/AC3EXT/, or host: under PCSX2.
+ *   2. SIO2MAN + PADMAN from the console ROM, libpad on both ports.
+ *   3. The GS (runtime GPU front end + GS backend) and audio output (audsrv).
+ *   4. DISC1.BIN opened as the game disc; ACE3.BIN loaded into guest RAM for
+ *      its data (the code in it is not run: the game is our C).
+ *   5. The game's frame loop: boot, then one phase step after another.
+ *
+ * Timing: the game advances the logical field clock itself (VSync in
+ * platform/machine.c). Each field also flushes deferred memory card writes;
+ * real vertical blanks pace presentation in the GS backend.
+ */
+#include "core/mem.h"
+#include "core/state.h"
+#include "flow/boot.h"
+#include "flow/frame.h"
+#include "flow/phase.h"
+#include "platform/machine.h"
+
+#include <kernel.h>
+#include <loadfile.h>
+#include <sifrpc.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+void iop_init(void);
+const char *storage_init(const char *override);
+FILE *storage_open_mode(const char *name, const char *mode);
+int rt_display_init(void);   /* runtime/src/display.c, renamed in this build */
+int audio_out_init(void);
+void audio_out_push(const s16 *frames, u32 count);
+void rt_log(const char *fmt, ...);
+void rt_fatal(const char *fmt, ...);
+
+int disc_open(void);
+void ps2_pad_init(void);
+void ps2_pad_poll(u32 field, struct psx_pad pads[2]);
+void card_store_tick(void);
+
+extern u8 g_ram[];                 /* guest RAM, shared with the runtime GPU */
+static u8 scratchpad[MEM_SCRATCH_SIZE] __attribute__((aligned(64)));
+
+void dev_audio_submit(const s16 *frames, int count) { audio_out_push(frames, (u32)count); }
+
+/* Once per field: deferred memory card writes, and a heartbeat in the log
+ * every ten seconds of game time (field count and the running phase). */
+static u32 current_phase;
+static void on_field(void)
+{
+    card_store_tick();
+    if (g_psx.field % 600 == 0)
+        rt_log("field %u, phase %08X\n", (unsigned)g_psx.field, (unsigned)current_phase);
+}
+
+/* Reads ACE3.BIN from the game folder into guest RAM. */
+static int load_executable(void)
+{
+    FILE *f = storage_open_mode("ACE3.BIN", "rb");
+    if (!f)
+        return 0;
+    fseek(f, 0, SEEK_END);
+    long size = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    u8 *exe = size > 0 ? malloc((size_t)size) : NULL;
+    int ok = exe && fread(exe, 1, (size_t)size, f) == (size_t)size && boot_load_executable(exe, (u32)size);
+    free(exe);
+    fclose(f);
+    return ok;
+}
+
+int main(int argc, char **argv)
+{
+    rt_log("AC3ext native\n");
+    iop_init();
+    const char *base = storage_init(argc > 1 ? argv[1] : NULL);
+    if (!base)
+        rt_fatal("game files not found (need ACE3.BIN and DISC1.BIN in mass:/AC3EXT/ or host:)\n");
+    rt_log("game files: %s\n", base);
+
+    if (SifLoadModule("rom0:SIO2MAN", 0, NULL) < 0 || SifLoadModule("rom0:PADMAN", 0, NULL) < 0)
+        rt_log("pad: could not load SIO2MAN/PADMAN\n");
+    else
+        ps2_pad_init();
+    rt_display_init();
+    audio_out_init();
+
+    g_mem_ram = g_ram;
+    g_mem_scratch = scratchpad;
+    psx_machine_init();
+    g_psx.poll_input = ps2_pad_poll;
+    g_psx.on_field = on_field;
+
+    if (!disc_open())
+        rt_fatal("could not open DISC1.BIN (run tools/prepare_gamefiles.py)\n");
+    if (!load_executable())
+        rt_fatal("could not load ACE3.BIN\n");
+
+    u32 phase = boot_game();
+    for (;;) {
+        current_phase = phase;
+        if (!phase_run(phase))
+            rt_fatal("phase %08X is not implemented\n", phase);
+        phase = main_loop_step(g_ac3.phase_result);
+    }
+    return 0;
+}

@@ -76,10 +76,31 @@ fallback while the SPU2 path is brought up.
 | Piece | C (game/platform/) | Host check vs. reference (20,000 fields) | PS2 backend (game/platform/ps2/) |
 | --- | --- | --- | --- |
 | GTE | gte.c | identical | same file |
-| Core services | machine.c | identical | real-vblank pacing in the PS2 main (next) |
-| MDEC | mdec.c | identical (opening movie) | same file; IPU later |
+| Core services | machine.c | identical | ps2/main.c: start-up, frame loop |
+| MDEC | mdec.c | identical (opening movie) | same file in single precision (the EE has no double FPU); IPU later |
 | Memory cards | card.c | identical | card_store.c: MEMCARD1/2.MCR in the game folder, written once the game stops saving |
 | CD | cd.c | identical, audio bit-identical | disc.c: DISC1.BIN (merged image) via the runtime's storage |
 | Pads | machine.c | identical | pad.c: libpad, DualShock 2 → PS1 DualShock |
 | GPU | (libgpu calls) | upstream model on the host | gpu.c: GP0/GP1 commands into the runtime GPU → GS |
-| SPU | — | upstream model | next: libspu state in C, SPU2 voices |
+| SPU | spu.c | identical, audio bit-identical | same file, mixed stream out through audsrv; SPU2 voices next |
+
+## Building and running the native game
+
+```
+make -f Makefile.native PSXRECOMP=<psxrecomp checkout>      # build/native/ac3native.elf
+```
+
+Only the ps2dev toolchain is needed (the recompiler's CPU state header is
+included by the reused runtime files, types only). Put `ac3native.elf` in
+the game folder tools/prepare_gamefiles.py wrote (ACE3.BIN, DISC1.BIN) and
+boot it from USB (mass:/AC3EXT/) or PCSX2 (host:). Log lines go to the EE
+serial port (PCSX2: enable the EE console log).
+
+`TEST_SCRIPT=1` builds in the host check's pad script, for unattended runs.
+In PCSX2 2.8 (software renderer) that build boots, plays the opening movie,
+goes through the title and menus, and reaches mission flight (phase
+80033EF0) by field 6000, still flying at field 39,000.
+
+Known gaps: movies run below full speed in PCSX2's software renderer (to be
+measured on hardware; the IPU is the real fix); no real-vblank pacing yet
+(the game runs as fast as the GS backend presents); sound is software-mixed.

@@ -13,6 +13,11 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#if defined(_EE)
+/* The same spellings as ps2sdk's tamtypes.h, so the game and ps2sdk headers
+ * can be included together (on the EE, uint32_t is `unsigned long`). */
+#include <tamtypes.h>
+#elif !defined(_EE)
 typedef uint8_t  u8;
 typedef uint16_t u16;
 typedef uint32_t u32;
@@ -21,6 +26,7 @@ typedef int8_t   s8;
 typedef int16_t  s16;
 typedef int32_t  s32;
 typedef int64_t  s64;
+#endif
 
 #define AC3_INLINE static inline __attribute__((always_inline))
 

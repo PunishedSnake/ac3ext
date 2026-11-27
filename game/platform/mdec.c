@@ -57,16 +57,29 @@ static struct {
     u32 in_callback, out_callback;
 } mdec;
 
-/* IDCT basis: basis[x][u] = C(u) cos((2x + 1) u pi / 16). */
-static double basis[8][8];
+/* IDCT basis: basis[x][u] = C(u) cos((2x + 1) u pi / 16).
+ *
+ * The host build computes in double precision, which reproduces the
+ * reference decoder bit for bit. The EE has no double-precision FPU (each
+ * double operation is a library call), so the PS2 build uses single
+ * precision: frames can differ from the reference by one level in rare
+ * pixels, which is invisible, and decoding is fast enough for full-rate
+ * movies. (The IPU replaces this on the PS2 later.) */
+#ifdef _EE
+typedef float idct_t;
+#else
+typedef double idct_t;
+#endif
+
+static idct_t basis[8][8];
 static int basis_ready;
 
 static void basis_init(void)
 {
     for (int x = 0; x < 8; x++)
         for (int u = 0; u < 8; u++)
-            basis[x][u] = cos((2.0 * x + 1.0) * u * 3.14159265358979 / 16.0) *
-                          (u == 0 ? 0.353553390593274 : 0.5);
+            basis[x][u] = (idct_t)(cos((2.0 * x + 1.0) * u * 3.14159265358979 / 16.0) *
+                                   (u == 0 ? 0.353553390593274 : 0.5));
     basis_ready = 1;
 }
 
@@ -79,22 +92,28 @@ static const u8 *quant_table(void)
  * signed 9-bit range the colour conversion takes. */
 static void idct_block(const s16 coef[64], s16 out[64])
 {
-    double rows[64];
+    idct_t rows[64];
     if (!basis_ready)
         basis_init();
-    for (int y = 0; y < 8; y++)
+    for (int y = 0; y < 8; y++) {
+        const s16 *c = coef + y * 8;
+        int any = 0;
+        for (int u = 0; u < 8; u++)
+            any |= c[u];
         for (int x = 0; x < 8; x++) {
-            double sum = 0;
-            for (int u = 0; u < 8; u++)
-                sum += basis[x][u] * coef[y * 8 + u];
+            idct_t sum = 0;
+            if (any)   /* most rows of a coded block are all zero */
+                for (int u = 0; u < 8; u++)
+                    sum += basis[x][u] * c[u];
             rows[y * 8 + x] = sum;
         }
+    }
     for (int x = 0; x < 8; x++)
         for (int y = 0; y < 8; y++) {
-            double sum = 0;
+            idct_t sum = 0;
             for (int v = 0; v < 8; v++)
                 sum += basis[y][v] * rows[v * 8 + x];
-            int value = (int)(sum + (sum < 0 ? -0.5 : 0.5));
+            int value = (int)(sum + (sum < 0 ? (idct_t)-0.5 : (idct_t)0.5));
             out[y * 8 + x] = (s16)(value < -256 ? -256 : value > 255 ? 255 : value);
         }
 }

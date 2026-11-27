@@ -136,7 +136,7 @@ void dev_gpu_clear_image(u32 rect, u32 r, u32 g, u32 b)
     clamp_rect(rect, 1023, 511);
     u32 rgb = (r & 0xFF) | (g & 0xFF) << 8 | (b & 0xFF) << 16;
     u32 xy = mem_r32(rect), wh = mem_r32(rect + 4);
-    u32 texpage, area_tl, area_br, offset;
+    uint32_t texpage, area_tl, area_br, offset;
     gpu_draw_state(&texpage, &area_tl, &area_br, &offset);
     if (!(xy & 0x3F) && !(wh & 0x3F)) {
         gp0(0xE6000000u);

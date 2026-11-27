@@ -17,7 +17,7 @@ static char pad_buffer[2][256] __attribute__((aligned(64)));
 static int port_open[2];
 
 /* Opens both controller ports (padman must already be loaded). */
-void pad_init(void)
+void ps2_pad_init(void)
 {
     padInit(0);
     for (int port = 0; port < 2; port++) {
@@ -52,7 +52,29 @@ static void read_port(int port, struct psx_pad *out)
 /* The platform's poll_input hook. Port 1 stays "connected" as a DualShock
  * when nothing answers, as on the PS1 model, so the game does not stop on a
  * controller warning while a USB pad adapter starts up. */
-void pad_poll(u32 field, struct psx_pad pads[2])
+#ifdef AC3_TEST_SCRIPT
+/* Test builds (make -f Makefile.native TEST_SCRIPT=1): the same input as the
+ * host check, so a PCSX2 run follows the verified path to mission 1:
+ * Start through the intro and title, Circle to confirm, then Start+Circle
+ * taps every 150 fields from field 1250. */
+static const struct { u32 field; u16 buttons; } test_script[] = {
+    { 650, 0x0008 }, { 656, 0 }, { 950, 0x2000 }, { 956, 0 },
+    { 1100, 0x0008 }, { 1106, 0 }, { 2780, 0x0008 }, { 2786, 0 },
+};
+
+static u16 test_buttons(u32 field)
+{
+    u16 held = 0;
+    for (unsigned i = 0; i < sizeof test_script / sizeof test_script[0]; i++)
+        if (test_script[i].field <= field)
+            held = test_script[i].buttons;
+    if (field >= 1250 && (field - 1250) % 150 < 6)
+        held |= 0x2008;
+    return held;
+}
+#endif
+
+void ps2_pad_poll(u32 field, struct psx_pad pads[2])
 {
     (void)field;
     for (int port = 0; port < 2; port++)
@@ -63,4 +85,7 @@ void pad_poll(u32 field, struct psx_pad pads[2])
         pads[0].buttons = 0;
         pads[0].lx = pads[0].ly = pads[0].rx = pads[0].ry = 0x80;
     }
+#ifdef AC3_TEST_SCRIPT
+    pads[0].buttons = test_buttons(field);
+#endif
 }
