@@ -42,6 +42,7 @@ extern u8 *g_mem_ram, *g_mem_scratch;
 }
 void bridge_attach(ac3::sim::Game *game, ac3::sim::Memory *memory);
 void full_attach(ac3::machine::Machine *machine, ac3::sim::Gte *gte, ac3::sim::Memory *memory);
+void full_attach_machine();
 #endif
 
 #include <cstdio>
@@ -146,6 +147,7 @@ int main(int argc, char **argv)
 #ifdef AC3_FULL_C
     // Every game function is AC3ext's C; upstream is only the hardware.
     full_attach(&machine, &gte, &memory);
+    full_attach_machine();
     g_mem_ram = memory.ram();
     g_mem_scratch = memory.scratch();
     machine.call_guest = [](u32 fn, u32 a0, u32 a1) { call_guest(fn, a0, a1); };

@@ -48,4 +48,80 @@ void mem_slow_write(u32 addr, u32 value, u32 size)
 void mem_extend(void) { g_memory->extend(); }
 
 #include "hw_bridge.inc"
+
+#ifdef AC3_OWN_MACHINE
+/* game/platform/machine.c runs the core services; upstream's devices stay
+ * behind the dev_* interface until each is ported. */
+#include "platform/machine.h"
+
+void dev_gpu_put_disp_env(u32 env) { g_machine->gpu.put_disp_env(env); }
+void dev_gpu_put_draw_env(u32 env) { g_machine->gpu.put_draw_env(env); }
+void dev_gpu_get_disp_env(u32 env)
+{
+    for (u32 i = 0; i < g_machine->gpu.cur_disp.size(); ++i) g_memory->w8(env + i, g_machine->gpu.cur_disp[i]);
+}
+void dev_gpu_get_draw_env(u32 env)
+{
+    for (u32 i = 0; i < g_machine->gpu.cur_draw.size(); ++i) g_memory->w8(env + i, g_machine->gpu.cur_draw[i]);
+}
+void dev_gpu_draw_otag(u32 ot) { g_machine->gpu.draw_otag(ot); }
+void dev_gpu_draw_prim(u32 prim) { g_machine->gpu.draw_prim(prim); }
+void dev_gpu_clear_image(u32 rect, u32 r, u32 g, u32 b) { g_machine->gpu.clear_image(rect, r, g, b); }
+void dev_gpu_load_image(u32 rect, u32 src) { g_machine->gpu.load_image(rect, src); }
+void dev_gpu_store_image(u32 rect, u32 dst) { g_machine->gpu.store_image(rect, dst); }
+void dev_gpu_move_image(u32 rect, u32 x, u32 y) { g_machine->gpu.move_image(rect, x, y); }
+void dev_gpu_reset_graph(u32 mode) { g_machine->gpu.reset_graph(mode); }
+void dev_gpu_set_disp_mask(u32 on) { g_machine->gpu.set_disp_mask(on); }
+void dev_cd_tick(void) { g_machine->cd.tick(); }
+int  dev_cd_debt_frames(void) { return g_machine->cd.debt_frames(); }
+void dev_cd_stream_ahead(void) { g_machine->cd.stream_ahead(); }
+void dev_spu_pump(void) { g_machine->spu.pump(); }
+void dev_mdec_in(u32 buf, u32 mode) { g_machine->mdec.in(buf, mode); }
+
+/* The runner's hooks live on upstream's Machine; forward to them and keep
+ * its field counter in step (the runner loops on machine.vblank()). */
+static void host_on_vblank(u32 field)
+{
+    if (g_machine->on_vblank) g_machine->on_vblank(field);
+}
+static void host_poll_input(u32 field, struct psx_pad pads[2])
+{
+    g_machine->set_clock(g_psx.field, g_psx.vsync_ref);
+    if (!g_machine->poll_input) return;
+    for (int i = 0; i < 2; ++i) {
+        ac3::machine::PadInput &p = g_machine->pads[i];
+        p.connected = pads[i].connected; p.type = pads[i].type; p.buttons = pads[i].buttons;
+        p.lx = pads[i].lx; p.ly = pads[i].ly; p.rx = pads[i].rx; p.ry = pads[i].ry;
+    }
+    g_machine->poll_input(field, g_machine->pads);
+    for (int i = 0; i < 2; ++i) {
+        const ac3::machine::PadInput &p = g_machine->pads[i];
+        pads[i].connected = p.connected; pads[i].type = p.type; pads[i].buttons = p.buttons;
+        pads[i].lx = p.lx; pads[i].ly = p.ly; pads[i].rx = p.rx; pads[i].ry = p.ry;
+    }
+}
+static void host_on_field(void)
+{
+    g_machine->set_clock(g_psx.field, g_psx.vsync_ref);
+    if (g_machine->on_field) g_machine->on_field();
+}
+static void host_on_draw(u32 ot)
+{
+    if (g_machine->on_draw) g_machine->on_draw(ot);
+}
+#endif
+}
+
+void full_attach_machine()
+{
+#ifdef AC3_OWN_MACHINE
+    psx_machine_init();
+    g_psx.field = g_machine->vblank();
+    g_psx.on_vblank = host_on_vblank;
+    g_psx.poll_input = host_poll_input;
+    g_psx.on_field = host_on_field;
+    g_psx.on_draw = host_on_draw;
+    g_machine->cd.deliver_event = [](u32 cls, u32 spec) { psx_deliver_event(cls, spec); };
+    g_machine->card.deliver_event = [](u32 cls, u32 spec) { psx_deliver_event(cls, spec); };
+#endif
 }
