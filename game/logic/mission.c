@@ -260,25 +260,22 @@ void music_play(u32 k)
 }
 
 /*
- * Mission script command 37h ("play the mission's music") under the Load
- * Word Team English patch. LWT's ACE3.BIN redirects that one call site
- * (80055A3C, the 37h handler; 38h and the mission-flow call are untouched)
- * to its own routine at 80025178: FFh still cancels the streams, but while
- * the byte at 800BF65C is 1Eh the selector is forced to 4 before the usual
- * already-playing check. The native game follows whichever executable it
- * loaded: the redirect is used only when that call site holds LWT's jal.
+ * Mission script command 37h ("play the mission's music"), with the fix the
+ * Load Word Team patch made to the original game: while the byte at
+ * 800BF65C is 1Eh the selector is forced to 4 (FFh still just cancels).
+ * The original game plays the wrong track there; AC3ext applies the fix in
+ * every build, whatever translation the data comes from. LWT changed only
+ * this call site (80055A3C): 38h (80055A50) and the mission-flow call
+ * (800566CC) keep the original behaviour, and so does AC3ext.
  */
-#define MUSIC_37H_CALL_SITE   0x80055A3Cu
-#define LWT_MUSIC_37H_JAL     0x0C00945Eu   /* jal 80025178 */
-#define LWT_MUSIC_STATE       0x800BF65Cu
-#define LWT_MUSIC_STATE_FORCE 0x1Eu
-#define LWT_MUSIC_FORCED      4u
+#define MUSIC_FIX_STATE       0x800BF65Cu
+#define MUSIC_FIX_STATE_VALUE 0x1Eu
+#define MUSIC_FIX_SELECTOR    4u
 
 static void music_play_command_37h(u32 k)
 {
-    if (mem_r32(MUSIC_37H_CALL_SITE) == LWT_MUSIC_37H_JAL && k != 255 &&
-        mem_r8(LWT_MUSIC_STATE) == LWT_MUSIC_STATE_FORCE)
-        k = LWT_MUSIC_FORCED;
+    if (k != 255 && mem_r8(MUSIC_FIX_STATE) == MUSIC_FIX_STATE_VALUE)
+        k = MUSIC_FIX_SELECTOR;
     music_play(k);
 }
 
