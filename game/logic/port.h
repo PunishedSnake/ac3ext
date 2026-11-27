@@ -101,6 +101,14 @@ void gte_mtc2(u32 reg, u32 value);
 u32  gte_cfc2(u32 reg);
 void gte_ctc2(u32 reg, u32 value);
 void gte_op(u32 command);
+void gte_rtpt_group(const u32 g[5], u32 out[7]);   /* RTPT on a stored vertex group */
+s32  gte_nclip3(u32 s0, u32 s1, u32 s2);            /* SXY0..2 set, NCLIP, MAC0 */
+/* Native enhancements (game/platform/gte.c): fast projection with sub-pixel
+ * fractions, and the packet side channel that carries them to the GS. */
+extern int gte_fast_on;
+void gte_rtpt_group_fast(const u32 g[5], u32 out[7], u16 frac[3]);
+void gte_packet_note(u32 cmd_addr, const u16 *frac, int n);
+extern u16 g_proj_frac[256];   /* terrain/model projected vertex slots (work + 32 + 16 i) */
 
 /* State of upstream's PC-renderer extensions to the GTE: inactive here. */
 struct gte_exact { float sx, sy, vz, vx, vy; bool ok; };

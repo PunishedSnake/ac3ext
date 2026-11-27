@@ -32,6 +32,7 @@
  * about 9% faster than on the PS1.
  */
 #include "platform/spu.h"
+#include "ac3/zone.h"
 
 #include <kernel.h>
 #include <libsdr.h>
@@ -98,6 +99,7 @@ static void stream_pump(void);
 
 void spu2_flush(void)
 {
+    ZONE(Z_SPU);
     if (!ready)
         return;
     stream_pump();

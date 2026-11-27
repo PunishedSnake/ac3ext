@@ -230,16 +230,22 @@ void terrain_project_vertices(u32 vertices, u32 work)
     u32 source = vertices + 4, projected = work + 32;
     u32 group[5];
     read_vertex_group(source, group);
+    u32 slot = 0;
     do {
-        gte_mtc2(0, group[0]); gte_mtc2(2, group[1]); gte_mtc2(4, group[2]);
-        gte_mtc2(1, group[3]); gte_mtc2(3, group[3] >> 16); gte_mtc2(5, group[4]);
-        gte_op(0x280030);
+        u32 out[7];
+        if (gte_fast_on && slot + 3 <= 256) {   /* native: VU0, with sub-pixel fractions */
+            gte_rtpt_group_fast(group, out, &g_proj_frac[slot]);
+        } else {
+            gte_rtpt_group(group, out);          /* (MTC2 x6, RTPT, MFC2 x9 in one call) */
+            if (slot + 3 <= 256) g_proj_frac[slot] = g_proj_frac[slot + 1] = g_proj_frac[slot + 2] = 0;
+        }
+        slot += 3;
         source += 20;
         read_vertex_group(source, group);   /* the next three vertices, read ahead as the original does */
         for (u32 corner = 0; corner < 3; ++corner) {
-            mem_w32(projected + 16 * corner, gte_mfc2(12 + corner));
-            mem_w32(projected + 16 * corner + 4, gte_mfc2(17 + corner));
-            mem_w32(projected + 16 * corner + 8, gte_mfc2(8));
+            mem_w32(projected + 16 * corner, out[corner]);
+            mem_w32(projected + 16 * corner + 4, out[3 + corner]);
+            mem_w32(projected + 16 * corner + 8, out[6]);
         }
         projected += 48; remaining = wrap_sub(remaining, 3);
     } while (remaining > 0);

@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "ac3/zone.h"
 
 #define K_PROJECTED_VERTICES (32)
 
@@ -155,7 +156,7 @@ u32 terrain_polygon_patch(u32 polygon, u32 work)
     mem_w32(patch + 8, gte_mfc2(22));
     mem_w32(patch + 60, gte_mfc2(14));
     mem_w16(patch + 70, gte_mfc2(19));
-    terrain_patch_0(patch, work, 4, 0);
+    { ZONE(Z_T_PATCH); terrain_patch_0(patch, work, 4, 0); }
     return mem_r32(work + 4);
 }
 
@@ -174,13 +175,12 @@ u32 terrain_polygon_list(u32 work, bool gouraud)
         bool facing = false;
         
         const u32 screen0 = mem_r32(points[0]), screen3 = mem_r32(points[3]);
-        gte_mtc2(13, mem_r32(points[1])); gte_mtc2(14, mem_r32(points[2])); gte_mtc2(12, screen0);
-        gte_op(0x1400006);
+        const u32 screen1 = mem_r32(points[1]), screen2 = mem_r32(points[2]);
+        const s32 area = gte_nclip3(screen0, screen1, screen2);
         s32 depth = mem_r32s(points[0] + 4);
         for (u32 k = 1; k < 4; ++k) depth = AC3_MAX(depth, mem_r32s(points[k] + 4));
-        const s32 area = ((s32)(gte_mfc2(24)));
         gte_mtc2(12, screen3);
-        if (!facing && area <= 0) { gte_op(0x1400006); if (((s32)(gte_mfc2(24))) >= 0) continue; }
+        if (!facing && area <= 0) { if (gte_nclip3(screen3, screen1, screen2) >= 0) continue; }
         if (((u32)(depth)) - 121u >= 0x777Fu) continue;
         const s32 slot = depth >> 3;
         if (slot < K_SUBDIVIDE_DEPTH) {
@@ -217,6 +217,11 @@ u32 terrain_polygon_list(u32 work, bool gouraud)
         } else {
             mem_w32(cursor + 28, lastUv); mem_w32(cursor + 12, firstUv);
             mem_w32(cursor + 20, secondUv); mem_w32(cursor + 36, lastUv >> 16);
+        }
+        if (gte_fast_on) {   /* the vertices' sub-pixel fractions travel with the packet */
+            u16 f[4];
+            for (u32 k = 0; k < 4; ++k) f[k] = g_proj_frac[(indices >> (8 * k)) & 255u];
+            gte_packet_note(cursor + 4, f, 4);
         }
         mem_w32(cursor + 4, gte_mfc2(22));
         mem_w32(cursor + (gouraud ? 20u : 16u), gte_mfc2(13));

@@ -58,7 +58,7 @@ static u8 scratchpad[MEM_SCRATCH_SIZE] __attribute__((aligned(64)));
 static u32 current_phase;
 /* End of a field: show it and wait for the TV's vertical blank, which paces
  * the game at the PS1's 60 fields per second. */
-extern int gte_subpixel_on, gte_widescreen_on, gte_note_on, g_terrain_fade, g_view_distance;
+extern int gte_subpixel_on, gte_widescreen_on, gte_note_on, gte_fast_on, g_terrain_fade, g_view_distance;
 
 static void on_vblank(u32 field)
 {
@@ -97,9 +97,13 @@ static void read_options(void)
 static void log_options(void)
 {
     gte_note_on = gte_subpixel_on || g_terrain_fade || g_view_distance;
+    gte_fast_on = gte_subpixel_on;   /* VU0 terrain projection with exact fractions */
     rt_log("options: widescreen %d, sub-pixel vertices %d, terrain fade %d, view distance %d\n",
            gte_widescreen_on, gte_subpixel_on, g_terrain_fade, g_view_distance);
 }
+
+void pcprof_init(void);
+void pcprof_dump(void);
 
 static void on_field(void)
 {
@@ -108,6 +112,7 @@ static void on_field(void)
     if (g_psx.field % 600 == 0)
     {
         rt_log("field %u, phase %08X\n", (unsigned)g_psx.field, (unsigned)current_phase);
+        pcprof_dump();
 #ifdef AC3_TEST_SCRIPT
         spu2_report();
 #endif
@@ -160,6 +165,7 @@ int main(int argc, char **argv)
     music_init();   /* remastered music, if MUSIC/ was prepared */
     read_options();
     log_options();
+    pcprof_init();
 
     u32 phase = boot_game();
     for (;;) {

@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "ac3/zone.h"
 
 #define K_PRIMS_PTR (0x800BCE58u)
 
@@ -84,10 +85,10 @@ void world_pass(void)
         /* terrain fade (option): the renderer fades tiles in near the cut */
         if (main) display_terrain_fade(g_terrain_fade && !rings ? cut : 0);
         gte_terrain_tag = main;
-        mem_w32(w + 20, terrain_draw(w + 580, tiles, mem_r32(w + 16) + 4, mem_r32(w + 20)));
+        { ZONE(Z_TERRAIN); mem_w32(w + 20, terrain_draw(w + 580, tiles, mem_r32(w + 16) + 4, mem_r32(w + 20))); }
         gte_terrain_tag = 0;
         g_terrain_near_cut = 28673;
-        if (rings) far_terrain(pos, rings, cut);
+        if (rings) { ZONE(Z_FAR); far_terrain(pos, rings, cut); }
     }
     if (!(mem_r32(world()) & 0x100u)) terrain(view + 4, true);
     if (mem_r32(world()) & 8u) {
@@ -111,6 +112,7 @@ void world_pass(void)
         mem_w32(w + 20, sky_copy_strips(mem_r32(w + 16) + 4, mem_r32(w + 20), draw_env(), w + 664));
     w = world();
     const u32 sky = mem_r32(w + 16) + K_SKY_SLOT, p = mem_r32(w + 20);
+    ZONE(Z_SKY);
     switch (mem_r16(mem_r32(w + 580) + 2) & 7u) {
     case 1: mem_w32(w + 20, draw_sky(sky, p)); break;
     case 2:
@@ -197,10 +199,10 @@ void draw_passes(void)
     }
     /* view distance (option): the haze moves out with the drawn distance */
     gte_fog_shift = g_view_distance;
-    effects_pass();
-    segments_pass();
-    model_pass();
-    world_pass();
+    { ZONE(Z_EFFECTS); effects_pass(); }
+    { ZONE(Z_SEGMENTS); segments_pass(); }
+    { ZONE(Z_MODELS); model_pass(); }
+    { ZONE(Z_WORLD); world_pass(); }
     if (clear) {
         gte_ctc2(27, cueSlope);
         gte_ctc2(28, cueOffset);
@@ -212,10 +214,10 @@ void draw_passes(void)
     offset_packet(q, mem_r32(v + 16) + K_SKY_SLOT, mem_r16s(v + 664), mem_r16s(v + 666));
     mem_w32(v + 20, q + 12);
     set_geom_offset(160, 120);
-    hud_update();
-    messages_pass();
-    face_pass();
-    if (!(mem_r32(mem_r32(G_WORLD)) & 1u)) hud_cockpit();
+    { ZONE(Z_HUD); hud_update(); }
+    { ZONE(Z_MESSAGES); messages_pass(); }
+    { ZONE(Z_FACE); face_pass(); }
+    if (!(mem_r32(mem_r32(G_WORLD)) & 1u)) { ZONE(Z_COCKPIT); hud_cockpit(); }
 }
 
 /* 800339E0 */
@@ -226,8 +228,8 @@ void flight_frame(u32 tick, u32 ra, u32 s4)
     g_ac3.saved_s0 = tick;
     g_ac3.saved_ra = 0x80033A8Cu;
     g_ac3.saved_s4 = s4;
-    run_tick(tick);
-    flight_frame_view();
-    draw_passes();
+    { ZONE(Z_TICK); run_tick(tick); }
+    { ZONE(Z_VIEW); flight_frame_view(); }
+    { ZONE(Z_DRAW); draw_passes(); }
     g_ac3.sp += 32;
 }

@@ -43,6 +43,7 @@ s32 gte_x_squeeze = 0x10000;
  * view distance in steps of 2x (far_terrain.c). gte_terrain_tag: the GTE is
  * projecting the game's terrain tiles (game/platform/gte.c). */
 int g_terrain_fade;
+u16 g_proj_frac[256];
 s32 gte_fog_shift;
 int gte_terrain_tag;
 __attribute__((weak)) void display_terrain_fade(s32 cut) { (void)cut; }
@@ -51,6 +52,7 @@ __attribute__((weak)) void display_far_list(u32 ot_entry, const u32 *words, u32 
     (void)ot_entry; (void)words; (void)count;
 }
 __attribute__((weak)) void gte_note_vertex(u32 key, int fx, int fy) { (void)key; (void)fx; (void)fy; }
+__attribute__((weak)) void gte_packet_note(u32 cmd_addr, const u16 *frac, int n) { (void)cmd_addr; (void)frac; (void)n; }
 __attribute__((weak)) void display_hud_hint(u32 ot_entry, s32 x, s32 y, s32 w, s32 h, s32 squeeze)
 {
     (void)ot_entry; (void)x; (void)y; (void)w; (void)h; (void)squeeze;

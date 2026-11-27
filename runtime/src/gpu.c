@@ -12,6 +12,7 @@
 #include "ac3rt.h"
 #include "devices.h"
 #include "gpu_internal.h"
+#include "ac3/zone.h"
 #if defined(_EE) && !defined(AC3_SWRAST)
 #define AC3_GS 1
 #include "gs_backend.h"
@@ -136,6 +137,7 @@ uint32_t g_gp0_cyc[8], g_gp0_cnt[8], g_ll_cyc;
 static void exec_gp0_impl(void);
 static void exec_gp0(void)
 {
+    ZONE(Z_G_EXEC);
     PROF_D(uint32_t t0 = prof_now(); uint32_t op = s_cmd[0] >> 24;)
     exec_gp0_impl();
     PROF_D(int c = op < 0x20 ? 0 : op < 0x40 ? 1 : op < 0x60 ? 2 : op < 0x80 ? 3 : op < 0xE0 ? 4 : 5;
@@ -474,20 +476,32 @@ static void run_far(const uint32_t *w, uint32_t n)
     gsb_set_fade(0);
 }
 
+static uint32_t s_hook_lo, s_hook_span;   /* every hooked entry is in [lo, lo + span] */
+static void hooks_range(void)
+{
+    uint32_t a[4] = { s_hud_ot[0], s_hud_ot[1], s_far[0].node, s_far[1].node }, lo = 0xFFFFFF, hi = 0;
+    for (int i = 0; i < 4; i++) if (a[i]) { if (a[i] < lo) lo = a[i]; if (a[i] > hi) hi = a[i]; }
+    s_hook_lo = lo; s_hook_span = hi >= lo ? hi - lo : 0;
+}
+
 static inline void hud_node(uint32_t addr)
 {
     addr &= 0xFFFFFF;
+    if (addr - s_hook_lo > s_hook_span) return;
     if (s_hud_lists && (addr == s_hud_ot[0] || addr == s_hud_ot[1])) s_in_hud = 1;
     for (int k = 0; k < 2; k++)
         if (s_far[k].lists && addr == s_far[k].node && s_far[k].count && !s_cmd_len) run_far(s_far[k].words, s_far[k].count);
 }
 
+/* Guest address of the command being executed from a DMA list (0: none);
+ * the GS backend finds the packet's sub-pixel fractions by it. */
+uint32_t g_gpu_cmd_addr;
 uint32_t g_prof_links;
 static void gpu_dma_linked_list_impl(uint32_t addr);
 /* The GTE's per-vertex notes (sub-pixel fractions, terrain depth) are kept
  * for the list being drawn: a new generation after each list. */
 __attribute__((weak)) void gte_subpixel_frame(void) {}
-void gpu_dma_linked_list(uint32_t addr) { PROF_D(uint32_t t0 = prof_now();) PROF_IN(4); gpu_dma_linked_list_impl(addr); gte_subpixel_frame(); PROF_OUT(); PROF_D(g_ll_cyc += prof_now() - t0;) }
+void gpu_dma_linked_list(uint32_t addr) { ZONE(Z_GPU_LIST); PROF_D(uint32_t t0 = prof_now();) PROF_IN(4); gpu_dma_linked_list_impl(addr); gte_subpixel_frame(); PROF_OUT(); PROF_D(g_ll_cyc += prof_now() - t0;) }
 static void gpu_dma_linked_list_impl(uint32_t addr)
 {
     const uint32_t *ram = (const uint32_t *)g_ram;
@@ -496,7 +510,7 @@ static void gpu_dma_linked_list_impl(uint32_t addr)
     if (s_far[0].lists) s_far[0].lists--;
     if (s_far[1].lists) s_far[1].lists--;
     if (s_fade_lists && !--s_fade_lists) gsb_set_terrain_fade(0);
-    if (s_hud_lists || s_far[0].lists || s_far[1].lists) s_hooks = 1;
+    if (s_hud_lists || s_far[0].lists || s_far[1].lists) { s_hooks = 1; hooks_range(); }
     else s_hooks = 0;
     for (int guard = 0; guard < 0x40000; guard++) {
         uint32_t hdr = ram[(addr & 0x1FFFFC) >> 2];
@@ -517,7 +531,9 @@ static void gpu_dma_linked_list_impl(uint32_t addr)
                     for (int k = 0; k < need; k++) s_cmd[k] = ram[((addr + 4 * (i + (uint32_t)k)) & 0x1FFFFC) >> 2];
                     s_cmd_need = need; s_cmd_len = need;
                     g_prof_gp0 += (uint32_t)need;
+                    g_gpu_cmd_addr = (addr + 4 * i) & 0xFFFFFF;   /* (packet side channel) */
                     exec_gp0();
+                    g_gpu_cmd_addr = 0;
                     if (!s_polyline) s_cmd_len = 0;
                     i += (uint32_t)need;
                     continue;

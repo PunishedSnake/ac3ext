@@ -32,6 +32,7 @@
 #include "ac3rt.h"
 #include "devices.h"
 #include "gpu_internal.h"
+#include "ac3/zone.h"
 #include "gs_backend.h"
 
 /* ---- GS memory map (8 KB pages / 256-byte blocks) ---- */
@@ -73,6 +74,7 @@ static void close_tag(void)
 
 void gsb_flush(void)
 {
+    ZONE(Z_G_FLUSH);
     close_tag();
     if (!s_n) return;
     /* end-of-packet: an empty EOP tag */
@@ -345,6 +347,7 @@ static void page_mask(int tpx, int tpy, int depth, uint32_t *lo, uint32_t *hi)
 static int texture_slot_lookup(int tpx, int tpy, int depth);
 static int texture_slot(int tpx, int tpy, int depth)
 {
+    ZONE(Z_G_TEX);
     if (s_tmemo.valid && s_tmemo.tpx == tpx && s_tmemo.tpy == tpy && s_tmemo.depth == depth) {
         s_slots[s_tmemo.slot].used = ++s_use_clock;
         return s_tmemo.blk;
@@ -433,6 +436,7 @@ typedef struct { int textured, raw, semi, gouraud, dither_ok; int tpx, tpy, dept
 
 static void apply_state(const RasterState *rs, const PrimState *p, int sprite)
 {
+    ZONE(Z_G_STATE);
     /* draw area -> scissor (mirror coordinates) */
     const int cx0 = clip_x0_of(rs), cx1 = clip_x1_of(rs);
     set_reg(GS_REG_SCISSOR_1, GS_SET_SCISSOR(cx0, cx1, rs->clip_y0, rs->clip_y1), &s_scissor);
@@ -610,6 +614,7 @@ static void hires_dup(int buf, int start)
 static uint64_t s_tex1_dummy;
 static void hires_sync_mirror(int x, int y, int w, int h)
 {
+    ZONE(Z_G_SYNC);
     for (int t = 0; t < 2; t++) {
         HiresTarget *r = &s_hr[t];
         if (!r->valid || !r->stale || x >= r->x + r->w || r->x >= x + w || y >= r->y + r->h || r->y >= y + h) continue;
@@ -681,6 +686,8 @@ static void hires_resolve(int x, int y, int w, int h)
 /* Sub-pixel vertex fractions from the GTE (game/platform/gte.c in the native
  * build); none elsewhere. */
 __attribute__((weak)) int subpixel_lookup(uint32_t xy, int *fx, int *fy) { (void)xy; (void)fx; (void)fy; return 0; }
+__attribute__((weak)) int gte_packet_frac(uint32_t cmd_addr, int i, int *fx, int *fy) { (void)cmd_addr; (void)i; (void)fx; (void)fy; return 0; }
+extern uint32_t g_gpu_cmd_addr;
 
 /* ---- fades ----
  * Explicit (far terrain from the GPU front end) or by depth for the game's
@@ -690,30 +697,20 @@ __attribute__((weak)) int subpixel_lookup(uint32_t xy, int *fx, int *fy) { (void
  * FADE_LENGTH nearer, and tiles appear gradually instead of as squares. */
 #define FADE_REACH  1500
 #define FADE_LENGTH 6000
-__attribute__((weak)) int terrain_depth_lookup(uint32_t xy) { (void)xy; return -1; }
+__attribute__((weak)) int gte_poly_notes(uint32_t cmd_addr, const uint32_t *xy, int n, int *fx, int *fy, int *zmax)
+{
+    (void)cmd_addr; (void)xy; (void)n; (void)fx; (void)fy;
+    *zmax = -1;
+    return 0;
+}
 static int s_fade, s_tfade_end;
 void gsb_set_fade(int alpha) { s_fade = alpha; }
 void gsb_set_terrain_fade(int cut) { s_tfade_end = cut ? cut - FADE_REACH : 0; }
 
-/* 0 = opaque, -1 = invisible, else alpha 1..127 */
-static int terrain_fade_of(const uint32_t *xy, int n)
+/* 0 = opaque, -1 = invisible, else alpha 1..127, for a terrain polygon whose
+ * farthest vertex has depth zmax */
+static int terrain_fade_z(int zmax)
 {
-    int zmax = 0, miss = 0;
-    for (int i = 0; i < n; i++) {
-        int z = terrain_depth_lookup(xy[i]);
-        if (z < 0) { miss++; continue; }
-        if (z > zmax) zmax = z;
-    }
-#ifdef AC3_TEST_SCRIPT
-    {
-        static int zseen, calls, hits, part;
-        calls++;
-        if (!miss) { hits++; if (zmax > zseen) zseen = zmax; }
-        else if (miss < n) part++;
-        if (calls % 100000 == 0) { rt_log("fade: %d polys, %d terrain, %d partly; max SZ %d, end %d\n", calls, hits, part, zseen, s_tfade_end); zseen = 0; }
-    }
-#endif
-    if (miss) return 0;
     if (zmax <= s_tfade_end - FADE_LENGTH) return 0;
     if (zmax >= s_tfade_end) return -1;
     int a = (s_tfade_end - zmax) * 128 / FADE_LENGTH;
@@ -726,26 +723,23 @@ void gsb_set_dither(int on) { s_dither = on; }
 
 void gsb_polygon(RasterState *rs, const uint32_t *cmd)
 {
+    ZONE(Z_G_POLY);
     uint32_t op = cmd[0] >> 24;
     int quad = (op & 0x08) != 0, tex = (op & 0x04) != 0, g = (op & 0x10) != 0;
     int n = quad ? 4 : 3;
     PrimState p = { tex, tex && (op & 0x01), (op & 0x02) != 0, g, 0, 0, 0, 0, 0, 0 };
     int vx[4], vy[4], vu[4] = { 0 }, vv[4] = { 0 }, fx[4] = { 0 }, fy[4] = { 0 };
     uint32_t col[4], xys[4];
-    int k = 1;
+    int k = 1, found, tz = -1;
 #ifdef AC3_TEST_SCRIPT
-    int sp_hits = 0;
+    int sp_hits = 0, sp_exact = 0;
 #endif
+    { ZONE(Z_G_LOOK);
     for (int i = 0; i < n; i++) {
         col[i] = (i == 0) ? cmd[0] : (g ? cmd[k++] : cmd[0]);
         uint32_t xy = cmd[k++];
         xys[i] = xy;
         vx[i] = sx11(xy) + rs->off_x; vy[i] = sx11(xy >> 16) + rs->off_y;
-#ifdef AC3_TEST_SCRIPT
-        sp_hits += subpixel_lookup(xy, &fx[i], &fy[i]);
-#else
-        subpixel_lookup(xy, &fx[i], &fy[i]);
-#endif
         if (tex) {
             uint32_t uv = cmd[k++];
             vu[i] = (int)(uv & 0xFF); vv[i] = (int)((uv >> 8) & 0xFF);
@@ -753,11 +747,18 @@ void gsb_polygon(RasterState *rs, const uint32_t *cmd)
             if (i == 1) gpu_set_texpage(rs, (uv >> 16) & 0xFFFF);
         }
     }
+    found = gte_poly_notes(g_gpu_cmd_addr, xys, n, fx, fy, &tz);
+#ifdef AC3_TEST_SCRIPT
+    sp_hits = found & 0xFF;
+    sp_exact = found & 0x100 ? n : 0;
+#endif
+    }
 #ifdef AC3_TEST_SCRIPT
     {   /* sub-pixel coverage: polygons with all, some or none of their vertices found */
-        static unsigned all, some, none, polys;
+        static unsigned all, some, none, exact, polys;
         if (sp_hits == n) all++; else if (sp_hits) some++; else none++;
-        if (++polys % 200000 == 0) rt_log("subpx: polygons all %u, some %u, none %u\n", all, some, none);
+        if (sp_exact == n) exact++;
+        if (++polys % 200000 == 0) rt_log("subpx: polygons all %u (by packet %u), some %u, none %u\n", all, exact, some, none);
     }
 #endif
     /* the PS1 drops polygons wider than 1023 or taller than 511 */
@@ -774,21 +775,26 @@ void gsb_polygon(RasterState *rs, const uint32_t *cmd)
     p.dither_ok = s_dither && (g || (tex && !p.raw));
     if (!p.semi) {
         if (s_fade) p.fade = s_fade;
-        else if (s_tfade_end) {
-            int f = terrain_fade_of(xys, n);
+        else if (s_tfade_end && tz >= 0) {
+            int f = terrain_fade_z(tz);
             if (f < 0) return;
             p.fade = f;
         }
     }
     squeeze_begin(rs);
     apply_state(rs, &p, 0);
-    mark_drawn(rs);
-    HIRES_BEGIN;
+    { ZONE(Z_G_MARK); mark_drawn(rs); }
+    ZONE(Z_G_EMIT);
     qword *q = ad_reserve(1 + n * (tex ? 3 : 2));
+    /* 2x: drawn straight into the twin through context 2 (doubled
+     * coordinates), the 1x mirror left stale (see hires_dup) */
 #ifdef AC3_GS_HIRES
-    hr_start = (int)(q - s_pkt[s_cur]); hr_buf = s_cur;
+    const int twin = s_hr_draw >= 0;
+    if (twin) s_hr[s_hr_draw].stale = 1;
+#else
+    const int twin = 0;
 #endif
-    AD_PUT(q, GS_REG_PRIM, prim_bits(quad ? 4 : 3, &p));       /* quad = strip 0-1-2, 1-2-3 */
+    AD_PUT(q, GS_REG_PRIM, prim_bits(quad ? 4 : 3, &p) | (twin ? 1ull << 9 : 0));   /* quad = strip 0-1-2, 1-2-3 */
     int base_u = (tex && p.depth >= 2) ? p.tpx : 0, base_v = (tex && p.depth >= 2) ? p.tpy : 0;
     uint32_t a = (tex ? 0x80u : 0u);
     for (int i = 0; i < n; i++) {
@@ -797,13 +803,15 @@ void gsb_polygon(RasterState *rs, const uint32_t *cmd)
         if (p.raw) r = gg = b = 0x80;
         AD_PUT(q, GS_REG_RGBAQ, GS_SET_RGBAQ(r, gg, b, a, 0));
         if (tex) AD_PUT(q, GS_REG_UV, GS_SET_UV((base_u + vu[i]) << 4, (base_v + vv[i]) << 4));
-        AD_PUT(q, GS_REG_XYZ2, GS_SET_XYZ(sqx(((vx[i] + 1024) << 4) + fx[i]), ((vy[i] + 1024) << 4) + fy[i], 0));
+        int x16 = sqx(((vx[i] + 1024) << 4) + fx[i]), y16 = ((vy[i] + 1024) << 4) + fy[i];
+        if (twin) { x16 = (2 * x16 - (1024 << 4)) & 0xFFFF; y16 = (2 * y16 - (1024 << 4)) & 0xFFFF; }
+        AD_PUT(q, GS_REG_XYZ2, GS_SET_XYZ(x16, y16, 0));
     }
-    HIRES_END();
 }
 
 void gsb_rect(RasterState *rs, const uint32_t *cmd)
 {
+    ZONE(Z_G_RECT);
     uint32_t op = cmd[0] >> 24;
     int tex = (op & 0x04) != 0, size = (op >> 3) & 3;
     int k = 1;
@@ -1067,6 +1075,7 @@ int gsb_sync_ee(int x, int y, int w, int h)
 
 void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
 {
+    ZONE(Z_PRESENT);
     static const int widths[4] = { 256, 320, 512, 640 };
     int w = (disp_mode & 0x40) ? 368 : widths[disp_mode & 3];
     int interlaced = (disp_mode & 0x24) == 0x24;

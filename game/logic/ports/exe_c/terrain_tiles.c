@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "ac3/zone.h"
 
 #define K_SCRATCH (0x1F800000u)
 
@@ -107,11 +108,11 @@ u32 terrain_draw_tiles(u32 tiles, u32 models, u32 work)
             }
             continue;
         }
-        terrain_project_vertices(stream, work);
+        { ZONE(Z_T_PROJECT); terrain_project_vertices(stream, work); }
         const u32 seams = flags ^ (flags & (flags << 16));
-        if (seams & 0x08000000u) mem_w32(work + 64, sharedScreen);
-        if (seams & 0x02000000u) mem_w32(work + 32, mem_r32(mem_r32(work + 12) + 4 * column - 4));
-        if (seams & 0x04000000u) mem_w32(work + 48, mem_r32(mem_r32(work + 12) + 4 * column));
+        if (seams & 0x08000000u) { mem_w32(work + 64, sharedScreen); g_proj_frac[2] = 0; }
+        if (seams & 0x02000000u) { mem_w32(work + 32, mem_r32(mem_r32(work + 12) + 4 * column - 4)); g_proj_frac[0] = 0; }
+        if (seams & 0x04000000u) { mem_w32(work + 48, mem_r32(mem_r32(work + 12) + 4 * column)); g_proj_frac[1] = 0; }
         mem_w32(mem_r32(work + 16) + 4 * column, mem_r32(work + 80));
         if (exact) {
             const Exact* previous = g_terrain_rows_exact[g_terrain_row ^ 1u];
@@ -123,8 +124,9 @@ u32 terrain_draw_tiles(u32 tiles, u32 models, u32 work)
         }
         mem_w32(work + 560, mem_r32(model + 4) + 4);
         g_terrain_tiles = true;
+        { ZONE(Z_T_POLYS);
         mem_w32(work + 8, mem_r32(model + 16)); terrain_gouraud_polygons(work);
-        mem_w32(work + 8, mem_r32(model + 12)); terrain_flat_polygons(work);
+        mem_w32(work + 8, mem_r32(model + 12)); terrain_flat_polygons(work); }
         g_terrain_tiles = false;
     }
 }
@@ -135,7 +137,7 @@ u32 terrain_draw(u32 map, u32 outline, u32 orderTable, u32 packets)
     
     GUEST_FRAME(frame, 0x128);
     water_frame();
-    mem_w32(K_SCRATCH + 4, terrain_tile_list(mem_r32(map + 4), outline, packets));
+    { ZONE(Z_T_LIST); mem_w32(K_SCRATCH + 4, terrain_tile_list(mem_r32(map + 4), outline, packets)); }
     mem_w32(K_SCRATCH + 12, FRAME_AT(frame, 0x10));
     mem_w32(K_SCRATCH + 16, FRAME_AT(frame, 0x90));
     mem_w32(K_SCRATCH + 20, mem_r32(K_TILE_ORIGIN_X) + 31744u);

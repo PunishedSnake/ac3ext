@@ -1,0 +1,91 @@
+/*
+ * platform/ps2/pcprof.c - statistical profiler for the native build.
+ *
+ * make -f Makefile.native PROF_NATIVE=1: timer 0 interrupts the EE at about
+ * 4 kHz and the handler bins the interrupted PC (COP0 EPC) into 64-byte
+ * buckets of the program's code. pcprof_dump() logs the hottest buckets;
+ * tools/prof/symbolize.py turns them into functions with the ELF's symbols.
+ * Without PROF_NATIVE both functions are empty.
+ */
+#include "ac3/types.h"
+#include "ac3/zone.h"
+#include <stdio.h>
+
+#if defined(_EE) && defined(AC3_PROF_NATIVE)
+#include <kernel.h>
+#include <timer.h>
+
+void rt_log(const char *fmt, ...);
+extern char _ftext[], _etext[];
+
+#define MAX_BUCKETS 0x20000          /* 8 MB of code */
+static u16 s_hist[MAX_BUCKETS];
+static u32 s_base, s_buckets, s_samples, s_outside, s_last_out;
+
+static int tim0_handler(int cause)
+{
+    (void)cause;
+    u32 epc;
+    __asm__ volatile("mfc0 %0, $14" : "=r"(epc));
+    const u32 b = (epc - s_base) >> 6;
+    if (b < s_buckets) { if (s_hist[b] != 0xFFFF) s_hist[b]++; }
+    else { s_outside++; s_last_out = epc; }
+    s_samples++;
+    *T0_MODE |= (1 << 10);                       /* clear the compare flag */
+    ExitHandler();
+    return 0;
+}
+
+void pcprof_init(void)
+{
+    s_base = (u32)_ftext & ~63u;
+    s_buckets = ((u32)_etext - s_base + 63) >> 6;
+    if (s_buckets > MAX_BUCKETS) s_buckets = MAX_BUCKETS;
+    *T0_MODE = 0;
+    *T0_COUNT = 0;
+    AddIntcHandler(INTC_TIM0, tim0_handler, 0);
+    EnableIntc(INTC_TIM0);
+    /* BUSCLK/16 = 9.216 MHz, reset and interrupt on compare: 4 kHz */
+    *T0_COMP = 2304;
+    *T0_MODE = 1 | (1 << 6) | (1 << 7) | (1 << 8);
+    rt_log("pcprof: %u buckets from %08X\n", (unsigned)s_buckets, (unsigned)s_base);
+}
+
+u64 g_zone_cycles[Z_COUNT];
+u32 g_zone_calls[Z_COUNT];
+static const char *const zone_names[Z_COUNT] = {
+    "tick", "draw", "effects", "segments", "models", "world", "terrain", "far", "sky",
+    "hud", "messages", "face", "cockpit", "gpu-list", "gte", "spu", "present", "view",
+    "t-list", "t-project", "t-polys", "t-patch",
+    "g-poly", "g-state", "g-tex", "g-sync", "g-flush", "g-rect", "g-exec", "g-look", "g-emit", "g-mark" };
+
+void pcprof_dump(void)
+{
+    {   /* zones: ms per field over the last 600 fields */
+        char line[512];
+        int n = 0;
+        for (int z = 0; z < Z_COUNT; z++) {
+            const u32 us100 = (u32)(g_zone_cycles[z] / 600 / 2949);   /* 0.01 ms */
+            if (!g_zone_calls[z]) continue;
+            n += snprintf(line + n, sizeof line - n, " %s %u.%02u/%u", zone_names[z], (unsigned)(us100 / 100), (unsigned)(us100 % 100),
+                          (unsigned)(g_zone_calls[z] / 600));
+            g_zone_cycles[z] = 0; g_zone_calls[z] = 0;
+        }
+        rt_log("zones (ms/field):%s\n", line);
+    }
+    if (!s_samples) return;
+    rt_log("pcprof: %u samples, %u outside the program (last %08X)\n", (unsigned)s_samples, (unsigned)s_outside, (unsigned)s_last_out);
+    for (int k = 0; k < 60; k++) {
+        u32 best = 0, bi = 0;
+        for (u32 i = 0; i < s_buckets; i++) if (s_hist[i] > best) { best = s_hist[i]; bi = i; }
+        if (!best) break;
+        rt_log("pcprof %08X %u\n", (unsigned)(s_base + bi * 64), (unsigned)best);
+        s_hist[bi] = 0;
+    }
+    for (u32 i = 0; i < s_buckets; i++) s_hist[i] = 0;
+    s_samples = s_outside = 0;
+}
+#else
+void pcprof_init(void) {}
+void pcprof_dump(void) {}
+#endif
