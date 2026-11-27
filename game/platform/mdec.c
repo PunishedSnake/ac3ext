@@ -124,12 +124,12 @@ static int sign_extend10(u32 v)
     return (x & 0x200) ? x - 0x400 : x;
 }
 
-/* Decodes the next block of the stream into pixels; 0 when the data ran out. */
-static int decode_block(u32 *pos, u32 end, s16 out[64])
+/* Reads the next block's dequantised coefficients (natural order); 0 when
+ * the data ran out. */
+static int parse_block(u32 *pos, u32 end, s16 coef[64])
 {
     const u8 *q = quant_table();
-    s16 coef[64];
-    memset(coef, 0, sizeof coef);
+    memset(coef, 0, 64 * sizeof coef[0]);
     if (*pos + 2 > end)
         return 0;
     u32 header = mem_r16(*pos);
@@ -147,6 +147,15 @@ static int decode_block(u32 *pos, u32 end, s16 out[64])
         int k = zigzag[index];
         coef[k] = (s16)(sign_extend10(code) * q[k] * scale / 8);
     }
+    return 1;
+}
+
+/* Decodes the next block of the stream into pixels; 0 when the data ran out. */
+static int decode_block(u32 *pos, u32 end, s16 out[64])
+{
+    s16 coef[64];
+    if (!parse_block(pos, end, coef))
+        return 0;
     idct_block(coef, out);
     return 1;
 }
@@ -160,6 +169,11 @@ static void ycc_to_rgb(int y, int cb, int cr, u8 rgb[3])
     rgb[1] = clamp_u8(y - ((22554 * cb + 46802 * cr) >> 16) + 128);
     rgb[2] = clamp_u8(y + ((116130 * cb) >> 16) + 128);
 }
+
+#if defined(_EE) && !defined(AC3_MDEC_SOFTWARE)
+#define MDEC_USE_IPU 1   /* the PS2's IPU decodes the frames (see below) */
+static void ipu_decode_frame(void);
+#endif
 
 /* DecDCTin(buf, mode): mode bit 0 = 24-bit output, bit 1 = set STP bit. */
 void dev_mdec_in(u32 buf, u32 mode)
@@ -178,7 +192,112 @@ void dev_mdec_in(u32 buf, u32 mode)
     mdec.end = buf + 4 + words * 4;
     mdec.out_24bit = ((cmd >> MDEC_CMD_DEPTH_SHIFT) & 3) == 2;
     mdec.out_stp = (cmd & MDEC_CMD_STP_BIT) != 0;
+#ifdef MDEC_USE_IPU
+    ipu_decode_frame();
+#endif
 }
+
+#ifdef MDEC_USE_IPU
+/* ---- PS2: the IPU decodes (platform/ps2/ipu.c) ----------------------------
+ * DecDCTin re-encodes the whole frame for the IPU and decodes it at once;
+ * DecDCTout hands the RGB32 macroblocks out in the PS1's pixel format. */
+void ipu_frame_begin(void);
+int ipu_put_macroblock(const s16 blocks[6][64]);
+const u32 *ipu_frame_decode(int *count);
+
+static const u32 *ipu_pixels;
+static int ipu_count, ipu_next;
+
+static void ipu_decode_frame(void)
+{
+    s16 blocks[6][64];
+    u32 pos = mdec.read_pos;
+    ipu_frame_begin();
+    for (;;) {
+        int i = 0;
+        for (; i < 6; i++)
+            if (!parse_block(&pos, mdec.end, blocks[i]))
+                break;
+        if (i < 6 || !ipu_put_macroblock(blocks))
+            break;
+    }
+    ipu_pixels = ipu_frame_decode(&ipu_count);
+    ipu_next = 0;
+}
+
+#ifdef AC3_TEST_SCRIPT
+void rt_log(const char *fmt, ...);
+/* Test builds: the first frames are also decoded in software and compared. */
+static void ipu_compare(u32 pos, const u32 *pixels, u32 count)
+{
+    static int frames;
+    if (frames >= 8)
+        return;
+    frames++;
+    s16 blocks[6][64];
+    int worst = 0;
+    long total = 0, samples = 0;
+    for (u32 m = 0; m < count; m++) {
+        for (int i = 0; i < 6; i++)
+            if (!decode_block(&pos, mdec.end, blocks[i]))
+                return;
+        for (int p = 0; p < 256; p++) {
+            int y = p >> 4, x = p & 15;
+            int luma = blocks[2 + (y >= 8 ? 2 : 0) + (x >= 8 ? 1 : 0)][(y & 7) * 8 + (x & 7)];
+            int chroma = (y >> 1) * 8 + (x >> 1);
+            u8 rgb[3];
+            ycc_to_rgb(luma, blocks[1][chroma], blocks[0][chroma], rgb);
+            u32 hw = pixels[m * 256 + (u32)p];
+            for (int c = 0; c < 3; c++) {
+                int d = (int)((hw >> (8 * c)) & 0xFF) - rgb[c];
+                d = d < 0 ? -d : d;
+                worst = d > worst ? d : worst;
+                total += d;
+                samples++;
+            }
+        }
+    }
+    rt_log("mdec: IPU vs software, %u macroblocks: mean error %d.%02d, worst %d (levels of 255)\n",
+           (unsigned)count, (int)(total / samples), (int)(total * 100 / samples % 100), worst);
+}
+#endif
+
+u32 psx_dec_dct_out(u32 dst, u32 words)
+{
+    if (!mdec.stream || !dst || !words)
+        return 0;
+    if (!ipu_pixels)
+        return 0;
+    u32 pixel_bytes = mdec.out_24bit ? 3 : 2;
+    u32 count = words * 4 / (256 * pixel_bytes);
+    if (count > (u32)(ipu_count - ipu_next))
+        count = (u32)(ipu_count - ipu_next);
+    const u32 *src = ipu_pixels + ipu_next * 256;
+#ifdef AC3_TEST_SCRIPT
+    if (ipu_next == 0)
+        ipu_compare(mdec.read_pos, src, (u32)ipu_count);
+#endif
+    u8 *out = mem_ptr(dst, count * 256 * pixel_bytes);
+    if (out) {
+        for (u32 i = 0; i < count * 256; i++) {
+            u32 c = src[i];
+            if (mdec.out_24bit) {
+                out[i * 3 + 0] = (u8)c;
+                out[i * 3 + 1] = (u8)(c >> 8);
+                out[i * 3 + 2] = (u8)(c >> 16);
+            } else {
+                u16 v = (u16)((mdec.out_stp ? 0x8000u : 0u) | ((c >> 19) & 31u) << 10 | ((c >> 11) & 31u) << 5 |
+                              ((c >> 3) & 31u));
+                memcpy(out + i * 2, &v, 2);
+            }
+        }
+    }
+    ipu_next += (int)count;
+    if (mdec.out_callback)
+        call_guest(mdec.out_callback, 1, 0);
+    return count;
+}
+#else
 
 /* DecDCTout(dst, words): decodes as many whole macroblocks as fit, then
  * runs the game's output callback. Returns the macroblocks written. */
@@ -219,6 +338,7 @@ u32 psx_dec_dct_out(u32 dst, u32 words)
         call_guest(mdec.out_callback, 1, 0);
     return done;
 }
+#endif
 
 u32 psx_dec_dct_reset(u32 mode)
 {
