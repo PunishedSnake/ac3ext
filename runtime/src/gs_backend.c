@@ -192,12 +192,17 @@ static inline int in_mask(int t, uint32_t lo, uint32_t hi) { return t < 64 ? (lo
  *  - the texture memo: the last page looked up and its slot;
  *  - the CLUT memo: the palette the GS last loaded is still current. */
 static uint32_t s_marked_lo, s_marked_hi;
-static struct { int valid, tpx, tpy, depth, slot, blk; uint32_t lo, hi; } s_tmemo;
+/* texture pages recently looked up (terrain alternates between a few):
+ * each entry is dropped when a tile of its page changes */
+#define TMEMO_N 8
+static struct { int valid, tpx, tpy, depth, slot, blk; uint32_t lo, hi; } s_tmemos[TMEMO_N];
+static int s_tmemo_next;
 static struct { int valid, x, y, depth; uint32_t lo, hi; } s_cmemo;
 
 static inline void tile_changed(int t)
 {
-    if (s_tmemo.valid && in_mask(t, s_tmemo.lo, s_tmemo.hi)) s_tmemo.valid = 0;
+    for (int m = 0; m < TMEMO_N; m++)
+        if (s_tmemos[m].valid && in_mask(t, s_tmemos[m].lo, s_tmemos[m].hi)) s_tmemos[m].valid = 0;
     if (s_cmemo.valid && in_mask(t, s_cmemo.lo, s_cmemo.hi)) s_cmemo.valid = 0;
 }
 /* written identically on the EE copy and the GS (uploads, fills, copies of EE-valid data) */
@@ -348,15 +353,21 @@ static int texture_slot_lookup(int tpx, int tpy, int depth);
 static int texture_slot(int tpx, int tpy, int depth)
 {
     ZONE(Z_G_TEX);
-    if (s_tmemo.valid && s_tmemo.tpx == tpx && s_tmemo.tpy == tpy && s_tmemo.depth == depth) {
-        s_slots[s_tmemo.slot].used = ++s_use_clock;
-        return s_tmemo.blk;
-    }
+    for (int m = 0; m < TMEMO_N; m++)
+        if (s_tmemos[m].valid && s_tmemos[m].tpx == tpx && s_tmemos[m].tpy == tpy && s_tmemos[m].depth == depth) {
+            s_slots[s_tmemos[m].slot].used = ++s_use_clock;
+            return s_tmemos[m].blk;
+        }
     int blk = texture_slot_lookup(tpx, tpy, depth);
-    s_tmemo.tpx = tpx; s_tmemo.tpy = tpy; s_tmemo.depth = depth; s_tmemo.blk = blk;
-    s_tmemo.slot = (blk - TEXC_BLOCK0) / TEXC_SLOT_BLKS;
-    page_mask(tpx, tpy, depth, &s_tmemo.lo, &s_tmemo.hi);
-    s_tmemo.valid = 1;
+    const int slot = (blk - TEXC_BLOCK0) / TEXC_SLOT_BLKS;
+    for (int m = 0; m < TMEMO_N; m++)          /* a reloaded slot no longer holds what others noted */
+        if (s_tmemos[m].valid && s_tmemos[m].slot == slot) s_tmemos[m].valid = 0;
+    int m = s_tmemo_next;
+    s_tmemo_next = (s_tmemo_next + 1) % TMEMO_N;
+    s_tmemos[m].tpx = tpx; s_tmemos[m].tpy = tpy; s_tmemos[m].depth = depth; s_tmemos[m].blk = blk;
+    s_tmemos[m].slot = slot;
+    page_mask(tpx, tpy, depth, &s_tmemos[m].lo, &s_tmemos[m].hi);
+    s_tmemos[m].valid = 1;
     return blk;
 }
 
@@ -806,6 +817,94 @@ void gsb_polygon(RasterState *rs, const uint32_t *cmd)
         int x16 = sqx(((vx[i] + 1024) << 4) + fx[i]), y16 = ((vy[i] + 1024) << 4) + fy[i];
         if (twin) { x16 = (2 * x16 - (1024 << 4)) & 0xFFFF; y16 = (2 * y16 - (1024 << 4)) & 0xFFFF; }
         AD_PUT(q, GS_REG_XYZ2, GS_SET_XYZ(x16, y16, 0));
+    }
+}
+
+/* A list of native polygons for one ordering-table entry (textured quads of
+ * the world: never in the HUD, never 24-bit). Same results as gsb_polygon
+ * per polygon, but the draw state is only set again when a polygon's texture
+ * page, palette or kind differs from the one before it, and the fractions
+ * and depth come with the polygon. */
+void gsb_native_polys(RasterState *rs, const NativePoly *pool, uint16_t head)
+{
+    ZONE(Z_G_NATIVE);
+    uint32_t key0 = 0, key1 = 0, key2 = 0;
+    int have_state = 0, fade_prev = -2;
+    PrimState p;
+    s_sq = 0;
+    for (uint16_t i = head; i; ) {
+        const NativePoly *np = &pool[i - 1];
+        i = np->next;
+        const uint32_t *cmd = np->w;
+        const uint32_t op = cmd[0] >> 24;
+        const int g = (op & 0x10) != 0, tex = (op & 0x04) != 0, quad = (op & 0x08) != 0;
+        const int n = quad ? 4 : 3;
+        int vx[4], vy[4];
+        int minx = 1 << 20, maxx = -(1 << 20), miny = 1 << 20, maxy = -(1 << 20);
+        /* vertex words: flat textured: c xy uv xy uv ...; Gouraud: c xy uv c xy uv ... */
+        for (int v = 0; v < n; v++) {
+            const uint32_t xy = g ? cmd[3 * v + 1] : cmd[2 * v + 1];
+            vx[v] = sx11(xy) + rs->off_x; vy[v] = sx11(xy >> 16) + rs->off_y;
+            if (vx[v] < minx) minx = vx[v];
+            if (vx[v] > maxx) maxx = vx[v];
+            if (vy[v] < miny) miny = vy[v];
+            if (vy[v] > maxy) maxy = vy[v];
+        }
+        if (maxx - minx > 1023 || maxy - miny > 511) continue;
+        if (maxx < rs->clip_x0 || minx > rs->clip_x1 + 1 || maxy < rs->clip_y0 || miny > rs->clip_y1 + 1) continue;
+        int fade = np->fade ? np->fade : s_fade;
+        if (!fade && s_tfade_end && !(op & 0x02)) {
+            fade = terrain_fade_z(np->depth);
+            if (fade < 0) continue;
+        }
+        const uint32_t uv0 = tex ? cmd[2] : 0, uv1 = tex ? (g ? cmd[5] : cmd[4]) : 0;
+        if (!have_state || op != key0 || (uv0 >> 16) != key1 || (uv1 >> 16) != key2 || fade != fade_prev) {
+            key0 = op; key1 = uv0 >> 16; key2 = uv1 >> 16; fade_prev = fade;
+            if (tex) {
+                rs->clut_x = (int)((uv0 >> 16) & 0x3F) * 16; rs->clut_y = (int)((uv0 >> 22) & 0x1FF);
+                gpu_set_texpage(rs, (uv1 >> 16) & 0xFFFF);
+            }
+            PrimState q = { tex, tex && (op & 0x01), (op & 0x02) != 0, g, 0, 0, 0, 0, 0, 0, 0 };
+            if (tex) { q.tpx = rs->tp_x; q.tpy = rs->tp_y; q.depth = rs->tp_depth; q.clutx = rs->clut_x; q.cluty = rs->clut_y; }
+            q.dither_ok = s_dither && (g || (tex && !q.raw));
+            if (!q.semi) q.fade = fade;
+            apply_state(rs, &q, 0);
+            if (!have_state) mark_drawn(rs);
+            p = q;
+            have_state = 1;
+        }
+#ifdef AC3_TEST_SCRIPT
+        {
+            static unsigned total, exact;
+            total++; exact += np->fvalid;
+            if (total % 100000 == 0) rt_log("subpx: native polygons %u, exact %u\n", total, exact);
+        }
+#endif
+        qword *qw = ad_reserve(1 + n * (tex ? 3 : 2));
+#ifdef AC3_GS_HIRES
+        const int twin = s_hr_draw >= 0;
+        if (twin) s_hr[s_hr_draw].stale = 1;
+#else
+        const int twin = 0;
+#endif
+        AD_PUT(qw, GS_REG_PRIM, prim_bits(quad ? 4 : 3, &p) | (twin ? 1ull << 9 : 0));
+        const int base_u = (tex && p.depth >= 2) ? p.tpx : 0, base_v = (tex && p.depth >= 2) ? p.tpy : 0;
+        const uint32_t a = tex ? 0x80u : 0u;
+        for (int v = 0; v < n; v++) {
+            const uint32_t c = g ? cmd[3 * v] : cmd[0];
+            uint32_t r = c & 0xFF, gg = (c >> 8) & 0xFF, b = (c >> 16) & 0xFF;
+            if (p.raw) r = gg = b = 0x80;
+            AD_PUT(qw, GS_REG_RGBAQ, GS_SET_RGBAQ(r, gg, b, a, 0));
+            if (tex) {
+                const uint32_t uv = g ? cmd[3 * v + 2] : cmd[2 * v + 2];
+                AD_PUT(qw, GS_REG_UV, GS_SET_UV((base_u + (int)(uv & 0xFF)) << 4, (base_v + (int)((uv >> 8) & 0xFF)) << 4));
+            }
+            int fx = 0, fy = 0;
+            if (np->fvalid) { fx = np->frac[v] & 15; fy = np->frac[v] >> 4; }
+            int x16 = ((vx[v] + 1024) << 4) + fx, y16 = ((vy[v] + 1024) << 4) + fy;
+            if (twin) { x16 = (2 * x16 - (1024 << 4)) & 0xFFFF; y16 = (2 * y16 - (1024 << 4)) & 0xFFFF; }
+            AD_PUT(qw, GS_REG_XYZ2, GS_SET_XYZ(x16, y16, 0));
+        }
     }
 }
 

@@ -679,10 +679,35 @@ static void fast_setup(CPUState *cpu)
     s_fast[7][0] = 32767.0f; s_fast[7][1] = 32767.0f; s_fast[7][2] = 1e9f; s_fast[7][3] = 131071.0f / 65536.0f;   /* limits */
 }
 
+static void fast_group(CPUState *cpu, const uint32_t g[5], uint32_t out[7], uint16_t frac[3], int load);
+
 void gte_rtpt_group_fast(const uint32_t g[5], uint32_t out[7], uint16_t frac[3])
 {
     CPUState *cpu = &g_gte_regs;
     fast_setup(cpu);
+    fast_group(cpu, g, out, frac, 1);
+}
+
+/* A whole vertex stream (count vertices in 5-word groups of three) projected
+ * into the game's projected-vertex records (16 bytes: SXY, SZ, IR0), with the
+ * fractions: one set-up for all of it. */
+void gte_project_stream_fast(const uint32_t *src, int32_t count, uint32_t *dst, uint16_t *frac, int max_slots)
+{
+    CPUState *cpu = &g_gte_regs;
+    fast_setup(cpu);
+    int load = 1, slot = 0;
+    do {
+        uint32_t out[7];
+        if (slot + 3 > max_slots) break;
+        fast_group(cpu, src, out, &frac[slot], load);
+        load = 0;
+        for (int c = 0; c < 3; c++) { dst[4 * c] = out[c]; dst[4 * c + 1] = out[3 + c]; dst[4 * c + 2] = out[6]; }
+        src += 5; dst += 12; slot += 3; count -= 3;
+    } while (count > 0);
+}
+
+static void fast_group(CPUState *cpu, const uint32_t g[5], uint32_t out[7], uint16_t frac[3], int load)
+{
     static int32_t vin[3][4] __attribute__((aligned(16)));
     static float view[3][4] __attribute__((aligned(16)));
     static int32_t fix[3][4] __attribute__((aligned(16)));
@@ -690,7 +715,7 @@ void gte_rtpt_group_fast(const uint32_t g[5], uint32_t out[7], uint16_t frac[3])
     vin[0][0] = (int16_t)g[0]; vin[0][1] = (int16_t)(g[0] >> 16); vin[0][2] = (int16_t)g[3];
     vin[1][0] = (int16_t)g[1]; vin[1][1] = (int16_t)(g[1] >> 16); vin[1][2] = (int16_t)(g[3] >> 16);
     vin[2][0] = (int16_t)g[2]; vin[2][1] = (int16_t)(g[2] >> 16); vin[2][2] = (int16_t)g[4];
-    __asm__ volatile(
+    if (load) __asm__ volatile(
         "lqc2 $vf20, 0x00(%0)\n"
         "lqc2 $vf21, 0x10(%0)\n"
         "lqc2 $vf22, 0x20(%0)\n"
@@ -754,6 +779,18 @@ void gte_rtpt_group_fast(const uint32_t g[5], uint32_t out[7], uint16_t frac[3])
 {
     gte_rtpt_group(g, out);
     frac[0] = frac[1] = frac[2] = 0;
+}
+void gte_project_stream_fast(const uint32_t *src, int32_t count, uint32_t *dst, uint16_t *frac, int max_slots)
+{
+    int slot = 0;
+    do {
+        uint32_t out[7];
+        if (slot + 3 > max_slots) break;
+        gte_rtpt_group(src, out);
+        frac[slot] = frac[slot + 1] = frac[slot + 2] = 0;
+        for (int c = 0; c < 3; c++) { dst[4 * c] = out[c]; dst[4 * c + 1] = out[3 + c]; dst[4 * c + 2] = out[6]; }
+        src += 5; dst += 12; slot += 3; count -= 3;
+    } while (count > 0);
 }
 #endif
 

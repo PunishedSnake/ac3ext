@@ -75,7 +75,7 @@ static void read_options(void)
 {
     gte_subpixel_on = 1;
     g_terrain_fade = 1;
-    g_view_distance = 0;
+    g_view_distance = 1;
     FILE *f = storage_open_mode("AC3EXT.CFG", "r");
     if (!f)
         return;

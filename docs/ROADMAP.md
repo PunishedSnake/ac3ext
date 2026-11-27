@@ -57,12 +57,16 @@ reproduces it from the user's files.
 
 ## Exact sub-pixel vertices everywhere
 
-The GTE note table finds the fraction of every vertex the game passes through
-unchanged (86% of polygons in flight). Full coverage means the drawing code
-that builds packets from projected values keeps them in 12.4 fixed point and
-hands the fractions over with the packet instead of by value lookup:
-about 30 files read SXY (103 sites), mostly effects, particles, trails, flames,
-sky, terrain subdivision and model polygons. Plan: a packet side channel
-(packet address -> per-vertex fractions) written where the game stores a
-vertex, starting with terrain subdivision and model polygons, which carry most
-of the visible geometry.
+Done for terrain (native polygons) and stored-colour models (packet side
+channel). Left: the CPU-computed vertices of effects, particles, trails,
+flames and sky (about 25 files that read SXY and offset it), terrain patch
+subdivision near the ground, and the lit and depth-cued model paths' own
+packet layouts. Each needs its packet-building code to keep 12.4 coordinates
+and note them with gte_packet_note.
+
+## Frame budget
+
+PROF_NATIVE zones in flight (PCSX2, widescreen, 1.6x view distance): terrain
+3.5 ms, far terrain 1.5, GS state changes 1.6, effects 1.0. Next: cheaper
+texture/palette switches in the GS backend (most native terrain batches change
+palette every polygon) and native effects.

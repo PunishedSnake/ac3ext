@@ -19,6 +19,7 @@
 #else
 static inline void gsb_set_fade(int a) { (void)a; }
 static inline void gsb_set_terrain_fade(int c) { (void)c; }
+typedef struct { uint32_t w[12]; uint16_t next; uint8_t n, fvalid, fade, pad; uint8_t frac[4]; int32_t depth; } NativePoly;
 #endif
 
 #define VRAM_W 1024
@@ -476,11 +477,55 @@ static void run_far(const uint32_t *w, uint32_t n)
     gsb_set_fade(0);
 }
 
+/* ---- native polygons ----
+ * Terrain polygons in the native build arrive here as command words for an
+ * entry of the world's ordering table (display_native_poly) instead of guest
+ * packets. They are drawn when the list walk reaches that entry, in one batch
+ * per entry (gsb_native_polys). Two pools, one per ordering-table buffer; a
+ * pool is emptied when its list has been drawn. */
+int g_native_polys = 1;
+#define NP_MAX 16384
+typedef struct { uint32_t ot; int lists, count, drawn; uint16_t head[4096]; NativePoly p[NP_MAX]; } NativePool;
+static NativePool s_np[2];
+
+void display_native_poly(uint32_t ot, uint32_t slot, const uint32_t *words, uint32_t n, const uint16_t *frac, int32_t depth, uint32_t fade)
+{
+    ot &= 0xFFFFFF;
+    int k = s_np[0].ot == ot ? 0 : s_np[1].ot == ot ? 1 : (s_np[0].lists <= s_np[1].lists ? 0 : 1);
+    NativePool *pl = &s_np[k];
+    if (pl->ot != ot || pl->drawn) { pl->ot = ot; pl->count = 0; pl->drawn = 0; memset(pl->head, 0, sizeof pl->head); }
+    pl->lists = 3;
+    if (pl->count >= NP_MAX || slot >= 4096 || n > 12) return;
+    NativePoly *q = &pl->p[pl->count];
+    q->n = (uint8_t)n;
+    for (uint32_t i = 0; i < n; i++) q->w[i] = words[i];
+    for (int i = 0; i < 4; i++) q->frac[i] = (uint8_t)frac[i];
+    q->fvalid = (frac[0] & frac[1] & frac[2] & frac[3] & 0x100) != 0;
+    q->depth = depth;
+    q->fade = (uint8_t)fade;
+    q->next = pl->head[slot];
+    pl->head[slot] = (uint16_t)(++pl->count);
+    s_hooks = 1;
+}
+
+static void native_node(NativePool *pl, uint32_t addr)
+{
+    const uint32_t slot = (addr - pl->ot) >> 2;
+    if (slot >= 4096 || !pl->head[slot]) return;
+#ifdef AC3_GS
+    gsb_native_polys(&s_rs, pl->p, pl->head[slot]);
+#endif
+    pl->head[slot] = 0;
+    pl->drawn = 1;
+}
+
 static uint32_t s_hook_lo, s_hook_span;   /* every hooked entry is in [lo, lo + span] */
 static void hooks_range(void)
 {
-    uint32_t a[4] = { s_hud_ot[0], s_hud_ot[1], s_far[0].node, s_far[1].node }, lo = 0xFFFFFF, hi = 0;
-    for (int i = 0; i < 4; i++) if (a[i]) { if (a[i] < lo) lo = a[i]; if (a[i] > hi) hi = a[i]; }
+    uint32_t a[8] = { s_hud_ot[0], s_hud_ot[1], s_far[0].node, s_far[1].node,
+                      s_np[0].count ? s_np[0].ot : 0, s_np[0].count ? s_np[0].ot + 4 * 4095 : 0,
+                      s_np[1].count ? s_np[1].ot : 0, s_np[1].count ? s_np[1].ot + 4 * 4095 : 0 }, lo = 0xFFFFFF, hi = 0;
+    for (int i = 0; i < 8; i++) if (a[i]) { if (a[i] < lo) lo = a[i]; if (a[i] > hi) hi = a[i]; }
     s_hook_lo = lo; s_hook_span = hi >= lo ? hi - lo : 0;
 }
 
@@ -488,6 +533,8 @@ static inline void hud_node(uint32_t addr)
 {
     addr &= 0xFFFFFF;
     if (addr - s_hook_lo > s_hook_span) return;
+    for (int k = 0; k < 2; k++)
+        if (s_np[k].count && addr - s_np[k].ot < 4 * 4096 && !s_cmd_len) native_node(&s_np[k], addr);
     if (s_hud_lists && (addr == s_hud_ot[0] || addr == s_hud_ot[1])) s_in_hud = 1;
     for (int k = 0; k < 2; k++)
         if (s_far[k].lists && addr == s_far[k].node && s_far[k].count && !s_cmd_len) run_far(s_far[k].words, s_far[k].count);
@@ -509,8 +556,9 @@ static void gpu_dma_linked_list_impl(uint32_t addr)
     if (s_hud_lists) s_hud_lists--;
     if (s_far[0].lists) s_far[0].lists--;
     if (s_far[1].lists) s_far[1].lists--;
+    for (int k = 0; k < 2; k++) if (s_np[k].lists && !--s_np[k].lists) s_np[k].count = 0;
     if (s_fade_lists && !--s_fade_lists) gsb_set_terrain_fade(0);
-    if (s_hud_lists || s_far[0].lists || s_far[1].lists) { s_hooks = 1; hooks_range(); }
+    if (s_hud_lists || s_far[0].lists || s_far[1].lists || s_np[0].count || s_np[1].count) { s_hooks = 1; hooks_range(); }
     else s_hooks = 0;
     for (int guard = 0; guard < 0x40000; guard++) {
         uint32_t hdr = ram[(addr & 0x1FFFFC) >> 2];

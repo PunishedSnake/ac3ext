@@ -97,6 +97,11 @@ u32 model_polygon_list(u32 work, bool quad, u32 colourPath)
         const u32 entry = orderTable + 4u * ((u32)(slot));
         mem_w32(packet, mem_r32(entry) | (quad ? 0x0C000000u : 0x09000000u));
         mem_w32(entry, packet & 0xFFFFFFu);
+        if (gte_fast_on) {   /* native: the vertices' sub-pixel fractions travel with the packet */
+            u16 f[4];
+            for (u32 k = 0; k < 4; ++k) f[k] = vertex[k] < 256 ? g_model_frac[vertex[k]] : 0;
+            gte_packet_note(packet + 4, f, quad ? 4 : 3);
+        }
 
         if (colourPath == Stored) {
             if (quad) {
@@ -227,6 +232,15 @@ u32 terrain_models(u32 entries, u32 work)
 void terrain_project_vertices(u32 vertices, u32 work)
 {
     s32 remaining = mem_r32s(vertices);
+    if (gte_fast_on) {   /* native: the whole stream on VU0, straight from and to memory */
+        const s32 groups = (remaining > 0 ? remaining + 2 : 3) / 3;
+        u32 *src = (u32 *)mem_ptr(vertices + 4, 20u * (u32)groups);
+        u32 *dst = (u32 *)mem_ptr(work + 32, 48u * (u32)groups);
+        if (src && dst && groups <= 85) {
+            gte_project_stream_fast(src, remaining, dst, g_proj_frac, 256);
+            return;
+        }
+    }
     u32 source = vertices + 4, projected = work + 32;
     u32 group[5];
     read_vertex_group(source, group);

@@ -60,6 +60,10 @@ u32 terrain_tile_list(u32 grid, u32 outline, u32 output)
     return output + 12;
 }
 
+/* Native build: sub-pixel fractions of the seam points, kept beside the
+ * screen points the rows share (g_proj_frac slot 3 of each tile). */
+static u16 s_row_frac[2][32], s_shared_frac;
+
 /* 80061768 */
 u32 terrain_draw_tiles(u32 tiles, u32 models, u32 work)
 {
@@ -102,6 +106,7 @@ u32 terrain_draw_tiles(u32 tiles, u32 models, u32 work)
             gte_op(0x180001);
             mem_w32(work + 80, gte_mfc2(14));
             mem_w32(mem_r32(work + 16) + 4 * column, mem_r32(work + 80));
+            s_row_frac[g_terrain_row][column] = s_shared_frac = 0;
             if (exact) {
                 g_terrain_shared_exact = terrain_exact(&(g_gte_exact_fifo[2]));
                 g_terrain_rows_exact[g_terrain_row][column] = g_terrain_shared_exact;
@@ -110,10 +115,12 @@ u32 terrain_draw_tiles(u32 tiles, u32 models, u32 work)
         }
         { ZONE(Z_T_PROJECT); terrain_project_vertices(stream, work); }
         const u32 seams = flags ^ (flags & (flags << 16));
-        if (seams & 0x08000000u) { mem_w32(work + 64, sharedScreen); g_proj_frac[2] = 0; }
-        if (seams & 0x02000000u) { mem_w32(work + 32, mem_r32(mem_r32(work + 12) + 4 * column - 4)); g_proj_frac[0] = 0; }
-        if (seams & 0x04000000u) { mem_w32(work + 48, mem_r32(mem_r32(work + 12) + 4 * column)); g_proj_frac[1] = 0; }
+        /* seams take the neighbours' screen points (and, native, their fractions) */
+        if (seams & 0x08000000u) { mem_w32(work + 64, sharedScreen); g_proj_frac[2] = s_shared_frac; }
+        if (seams & 0x02000000u) { mem_w32(work + 32, mem_r32(mem_r32(work + 12) + 4 * column - 4)); g_proj_frac[0] = column ? s_row_frac[g_terrain_row ^ 1u][column - 1] : 0; }
+        if (seams & 0x04000000u) { mem_w32(work + 48, mem_r32(mem_r32(work + 12) + 4 * column)); g_proj_frac[1] = s_row_frac[g_terrain_row ^ 1u][column]; }
         mem_w32(mem_r32(work + 16) + 4 * column, mem_r32(work + 80));
+        s_row_frac[g_terrain_row][column] = s_shared_frac = g_proj_frac[3];
         if (exact) {
             const Exact* previous = g_terrain_rows_exact[g_terrain_row ^ 1u];
             if (seams & 0x08000000u) g_terrain_exact[2] = g_terrain_shared_exact;

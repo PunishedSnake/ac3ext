@@ -41,12 +41,12 @@
 #define FT_CUT         28673     /* the game's terrain depth cut */
 #define FT_MAX_POLYS   12288
 #define FT_BUCKETS     1024
-#define FT_BUDGET      (295000u * 5 / 2)   /* EE cycles: 2.5 ms */
+#define FT_BUDGET      (295000u * 4)       /* EE cycles: 4 ms */
 #define FT_FIELD       4915200u            /* EE cycles in a 60 Hz field */
 
 int g_view_distance;          /* 0 off, 1..3: 2x, 4x, 8x (AC3EXT.CFG) */
 
-typedef struct { u32 w[13]; u16 depth; u8 n, fade; } FarPoly;
+typedef struct { u32 w[13]; u16 depth; u8 n, fade; u16 frac[4]; } FarPoly;
 
 /* Tile models decoded once per map into native arrays (the guest layout
  * costs more to unpack than to project). */
@@ -163,6 +163,7 @@ static float s_h, s_ofx, s_ofy, s_squeeze;
 
 /* Notes a projected vertex: packed screen word, sub-pixel fractions, depth.
  * x16, y16: screen position in 1/16 pixel, biased by +2048 pixels. */
+static u16 s_vfrac[258];   /* the tile's vertices' sub-pixel fractions (0x100 | fx | fy << 4) */
 static inline int ft_store(u32 i, s32 x16, s32 y16, float pz, u32 *word, float *vzs, u8 *ok)
 {
     vzs[i] = pz;
@@ -173,6 +174,7 @@ static inline int ft_store(u32 i, s32 x16, s32 y16, float pz, u32 *word, float *
     const s32 ix = (x16 >> 4) - 2048, iy = (y16 >> 4) - 2048;
     word[i] = ((u32)ix & 0xFFFFu) | ((u32)iy << 16);
     gte_note_vertex(word[i], x16 & 15, y16 & 15);
+    s_vfrac[i] = (u16)(0x100 | (x16 & 15) | (y16 & 15) << 4);
     ok[i] = 1;
     return 1;
 }
@@ -254,6 +256,7 @@ static inline void clip_run(float *lo, float *hi, float k, float c, float bound)
     else if (c > bound) { *lo = 1.0f; *hi = 0.0f; }
 }
 
+static u32 s_last_interval;
 static inline u32 ft_cycles(void)
 {
 #if defined(_EE)
@@ -416,8 +419,14 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
                         f->n = 9;
                     }
                     f->fade = (u8)fade;
-                    u32 b = (u32)(s32)((zmax - nearest) * bucket_k);
-                    if (b >= FT_BUCKETS) b = FT_BUCKETS - 1;
+                    f->frac[0] = s_vfrac[k0]; f->frac[1] = s_vfrac[k1]; f->frac[2] = s_vfrac[k2]; f->frac[3] = s_vfrac[k3];
+                    /* 64 depth bands, and within a band 16 groups by texture
+                     * page and palette: far tiles barely overlap, and the GS
+                     * then changes texture far less often */
+                    u32 band = (u32)(s32)((zmax - nearest) * bucket_k) >> 4;
+                    if (band > 63) band = 63;
+                    const u32 tk = (qd->uv0 >> 16) * 31u + (qd->uv1 >> 16);
+                    const u32 b = band * 16 + ((tk ^ (tk >> 4) ^ (tk >> 8)) & 15u);
                     f->depth = (u16)b;
                     s_next[count] = s_bucket_head[b];
                     s_bucket_head[b] = (u16)count;
@@ -428,24 +437,35 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
     }
 
     const u32 t_out = ft_cycles();
-    /* far to near: [fade << 24 | length] then the GPU command words */
-    u32 *o = s_out[buf], n_out = 0;
-    for (s32 b = FT_BUCKETS - 1; b >= 0; --b)
+    /* to the GPU front end: native polygons on the world's farthest entry,
+     * which draws a list in the reverse order of insertion: nearest first in,
+     * so the farthest is drawn first */
+    const u32 world_ot = (mem_r32(world + 16) + 4) & 0x00FFFFFFu;
+    u32 n_out = 0;
+    for (s32 b = 0; b < FT_BUCKETS; ++b)
         for (u32 i = s_bucket_head[b]; i != 0xFFFF; i = s_next[i]) {
             const FarPoly *f = &s_polys[i];
-            o[n_out++] = ((u32)f->fade << 24) | f->n;
-            for (u32 j = 0; j < f->n; ++j) o[n_out++] = f->w[j];
+            display_native_poly(world_ot, 4093, f->w, f->n, f->frac, 0x7FFFFFFF, f->fade);
+            ++n_out;
         }
-    display_far_list(ot_entry, o, n_out);
+    u32 *o = s_out[buf];
+    (void)o;
+    display_far_list(ot_entry, s_out[buf], 0);
 #ifdef _EE
     {
-        /* frames of the game's 60 per second: one missed (the previous call
-         * more than 1.25 fields ago) pulls the reach in, as does running over
-         * the budget; otherwise it creeps back out */
-        static u32 s_last;
+        /* the game's own frame rate (flight runs at 30 per second: two fields)
+         * is the shortest interval between calls lately; a longer one means a
+         * frame was missed, which pulls the reach in, as does running over the
+         * budget; otherwise it creeps back out */
+        static u32 s_last, s_fields_min = 2, s_window;
         const u32 now = ft_cycles(), spent = now - t_start, interval = t_start - s_last;
         s_last = t_start;
-        const int missed = interval > FT_FIELD * 5 / 4 && interval < FT_FIELD * 4;
+        const u32 fields = (interval + FT_FIELD / 2) / FT_FIELD;
+        static u32 s_fields_seen = 99;
+        if (fields >= 1 && fields < s_fields_seen) s_fields_seen = fields;
+        if (++s_window >= 120) { s_fields_min = s_fields_seen; s_fields_seen = 99; s_window = 0; }
+        const int missed = fields > s_fields_min && fields < 8;
+        s_last_interval = interval;
         if (missed || spent > FT_BUDGET) s_scale = s_scale * 0.9f < 0.25f ? 0.25f : s_scale * 0.9f;
         else if (spent < FT_BUDGET * 3 / 4) s_scale = s_scale * 1.01f > 1.0f ? 1.0f : s_scale * 1.01f;
     }
@@ -457,8 +477,8 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
         if (!(calls++ % 120))
             rt_log("far: tiles %u verts %u quads %u bad %u back %u; proj %u us, out %u us\n", st_tiles, st_verts, st_quads,
                    st_bad, st_back, st_proj / 295, (ft_cycles() - t_out) / 295),
-            rt_log("far: %u us, %u polys, %u words, near %d far %d (x%d%%), fc %d %d %d, dq %d %d, h %d ofs %d %d\n",
-                   (ft_cycles() - t_start) / 295, count, n_out,
+            rt_log("far: interval %u us; %u us, %u polys, %u words, near %d far %d (x%d%%), fc %d %d %d, dq %d %d, h %d ofs %d %d\n",
+                   s_last_interval / 295, (ft_cycles() - t_start) / 295, count, n_out,
                    (s32)nearest, (s32)farthest, (s32)(s_scale * 100), far_colour[0], far_colour[1], far_colour[2], (s32)dqa, (s32)dqb,
                    (s32)h, (s32)ofx, (s32)ofy);
     }

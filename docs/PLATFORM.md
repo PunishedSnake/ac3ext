@@ -138,18 +138,29 @@ committed.
   the GS backend blends polygons near that edge in with GS alpha (6000 units,
   ending where a newly cut-in tile's nearest corner would be), so the ground
   dissolves into the haze instead.
-- **View distance** (optional, `view_distance=1..3`: 2x, 4x, 8x): terrain past
-  the game's cut is drawn natively (game/logic/ports/exe_a/far_terrain.c) from
-  the same map grid and tile models, projected in floating point, depth-cued,
-  faded out over the last quarter, and handed to the GPU front end, which draws
-  it after the sky and before the game's terrain. The fog moves out with it.
-  Vertices are projected on VU0 in macro mode (matrix multiply-add, divide on
-  Q, VFTOI4 straight to the GS's 12.4 sub-pixel format), and only the run of
-  tiles in each map row that can pass the depth and side tests is visited:
-  about 1 ms per frame in PCSX2 at 1.25x. The reach adapts to a 2.5 ms budget
-  and shrinks while frames are missed; flight scenes already use about 75% of
-  a field without it, so it is off by default until the rest of the frame
-  gets faster.
+- **View distance** (default `view_distance=1`, up to 3: 2x, 4x, 8x; 0 off):
+  terrain past the game's cut is drawn natively (game/logic/ports/exe_a/
+  far_terrain.c) from the same map grid and tile models: VU0 projection,
+  depth cue, the last quarter faded out, sorted in 64 depth bands grouped by
+  texture, and handed to the GPU front end as native polygons on the world's
+  farthest ordering-table entry. The fog moves out with it. The reach adapts:
+  it shrinks while the game misses frames (measured against its own frame
+  rate: flight runs at 30 per second) or runs over a 4 ms budget. In PCSX2 it
+  settles around 1.6x the original distance at 30 fps.
+- **Native terrain and model projection** (native build, with sub-pixel on):
+  terrain and model vertex groups are projected on VU0 (`gte_project_stream_fast`,
+  `gte_rtpt_group_fast`), and terrain polygons go to the GPU front end as
+  native polygons (`display_native_poly`): command words with their vertices'
+  exact 1/16 fractions and depth, kept outside guest RAM and drawn in a batch
+  when the list walk reaches their ordering-table entry, with the draw state
+  only set again when texture page, palette or kind changes. Model packets
+  carry their fractions through the packet side channel (by packet address).
+  Every terrain polygon and every stored-colour model polygon is drawn with
+  exact sub-pixel vertices; the value table covers the rest. In PCSX2 the
+  terrain went from 5.4 to 3.5 ms per field and the GPU list from 4.4 to 3.5.
+  The reference build keeps the exact GTE path, so the host check is unchanged.
+- **Profiling**: `make -f Makefile.native PROF_NATIVE=1` logs timing zones
+  (game/include/ac3/zone.h) every 600 fields as ms/field and calls.
 - Per-vertex notes (sub-pixel, depth) last for the draw list they were made
   for (a generation per list), in a 32768-entry table. Coverage in flight
   (PCSX2): 86% of polygons have every vertex found, 8% some, 6% none (2D and

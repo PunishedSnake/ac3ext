@@ -10,6 +10,11 @@ void gsb_set_dither(int on);
  * terrain tiles faded by depth near a draw-distance cut (0 = off). */
 void gsb_set_fade(int alpha);
 void gsb_set_terrain_fade(int cut);
+/* Native polygons: PS1 polygon command words kept outside guest RAM with
+ * their vertices' sub-pixel fractions (fx | fy << 4) and depth; a list is
+ * linked by 1-based next indices. */
+typedef struct { uint32_t w[12]; uint16_t next; uint8_t n, fvalid, fade, pad; uint8_t frac[4]; int32_t depth; } NativePoly;
+void gsb_native_polys(RasterState *rs, const NativePoly *pool, uint16_t head);
 void gsb_polygon(RasterState *rs, const uint32_t *cmd);
 void gsb_rect(RasterState *rs, const uint32_t *cmd);
 void gsb_line(RasterState *rs, uint32_t c0, uint32_t xy0, uint32_t c1, uint32_t xy1, int gouraud, int semi);

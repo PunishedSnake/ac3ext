@@ -19,6 +19,20 @@ void model_project_vertices(u32 stream, u32 work, bool prefetch)
     /* five words of packed coordinates: three SVECTORs for one RTPT */
     void read_group(u32 address) { for (u32 k = 0; k < 5; ++k) group[k] = mem_r32(address + 4 * k); }
     read_group(source);
+    if (gte_fast_on) {   /* native: VU0, keeping each vertex's sub-pixel fraction */
+        do {
+            u32 out[7];
+            if (vertex + 3 <= 256) gte_rtpt_group_fast(group, out, &g_model_frac[vertex]);
+            else gte_rtpt_group(group, out);
+            source += 20;
+            remaining = wrap_sub(remaining, 3);
+            read_group(source);
+            for (u32 corner = 0; corner < 3; ++corner) mem_w32(screens + 4 * corner, out[corner]);
+            for (u32 corner = 0; corner < 3; ++corner) mem_w16(depths + 2 * corner, out[3 + corner]);
+            screens += 12; depths += 6; vertex += 3;
+        } while (remaining > 0);
+        return;
+    }
     do {
         gte_mtc2(0, group[0]); gte_mtc2(2, group[1]); gte_mtc2(4, group[2]);
         if (prefetch) {

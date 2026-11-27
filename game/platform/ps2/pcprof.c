@@ -57,7 +57,7 @@ static const char *const zone_names[Z_COUNT] = {
     "tick", "draw", "effects", "segments", "models", "world", "terrain", "far", "sky",
     "hud", "messages", "face", "cockpit", "gpu-list", "gte", "spu", "present", "view",
     "t-list", "t-project", "t-polys", "t-patch",
-    "g-poly", "g-state", "g-tex", "g-sync", "g-flush", "g-rect", "g-exec", "g-look", "g-emit", "g-mark" };
+    "g-poly", "g-state", "g-tex", "g-sync", "g-flush", "g-rect", "g-exec", "g-look", "g-emit", "g-mark", "g-native" };
 
 void pcprof_dump(void)
 {

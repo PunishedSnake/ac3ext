@@ -107,8 +107,15 @@ s32  gte_nclip3(u32 s0, u32 s1, u32 s2);            /* SXY0..2 set, NCLIP, MAC0 
  * fractions, and the packet side channel that carries them to the GS. */
 extern int gte_fast_on;
 void gte_rtpt_group_fast(const u32 g[5], u32 out[7], u16 frac[3]);
+void gte_project_stream_fast(const u32 *src, s32 count, u32 *dst, u16 *frac, int max_slots);
 void gte_packet_note(u32 cmd_addr, const u16 *frac, int n);
 extern u16 g_proj_frac[256];   /* terrain/model projected vertex slots (work + 32 + 16 i) */
+extern u16 g_model_frac[256];  /* model screens (work + 16 + 4 i) */
+/* Native polygons (runtime/src/gpu.c): command words for an ordering-table
+ * entry kept outside guest RAM; g_native_polys is set when the GPU front end
+ * takes them. */
+extern int g_native_polys;
+void display_native_poly(u32 ot, u32 slot, const u32 *words, u32 n, const u16 *frac, s32 depth, u32 fade);
 
 /* State of upstream's PC-renderer extensions to the GTE: inactive here. */
 struct gte_exact { float sx, sy, vz, vx, vy; bool ok; };

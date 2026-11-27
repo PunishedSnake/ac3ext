@@ -160,9 +160,32 @@ u32 terrain_polygon_patch(u32 polygon, u32 work)
     return mem_r32(work + 4);
 }
 
+/* Native build helpers: NCLIP and the depth cue towards the far colour (fc,
+ * GTE units: 16 per colour step), as the GTE computes them for DPCS. */
+static inline s32 nclip_c(u32 a, u32 b, u32 c)
+{
+    const s32 x0 = (s16)a, y0 = (s16)(a >> 16), x1 = (s16)b, y1 = (s16)(b >> 16), x2 = (s16)c, y2 = (s16)(c >> 16);
+    return x0 * y1 + x1 * y2 + x2 * y0 - x0 * y2 - x1 * y0 - x2 * y1;
+}
+
+static inline u32 cue_c(u32 rgb, s32 ir0, const s32 fc[3])
+{
+    u32 out = 0;
+    for (u32 c = 0; c < 3; ++c) {
+        const s32 v = (s32)((rgb >> (8 * c)) & 0xFFu);
+        s32 o = ((v << 16) + ir0 * (fc[c] - (v << 4))) >> 16;
+        o = o < 0 ? 0 : o > 255 ? 255 : o;
+        out |= (u32)o << (8 * c);
+    }
+    return out;
+}
+
 u32 terrain_polygon_list(u32 work, bool gouraud)
 {
     const u32 list = mem_r32(work + 8), ot = mem_r32(work);
+    const bool native = g_native_polys && gte_fast_on;
+    s32 fc[3] = { 0, 0, 0 };
+    if (native) for (u32 c = 0; c < 3; ++c) fc[c] = (s32)gte_cfc2(21 + c);
     const s32 count = mem_r32s(list);
     u32 cursor = mem_r32(work + 4);
     const u32 stride = gouraud ? 48u : 36u;
@@ -176,9 +199,37 @@ u32 terrain_polygon_list(u32 work, bool gouraud)
         
         const u32 screen0 = mem_r32(points[0]), screen3 = mem_r32(points[3]);
         const u32 screen1 = mem_r32(points[1]), screen2 = mem_r32(points[2]);
-        const s32 area = gte_nclip3(screen0, screen1, screen2);
         s32 depth = mem_r32s(points[0] + 4);
         for (u32 k = 1; k < 4; ++k) depth = AC3_MAX(depth, mem_r32s(points[k] + 4));
+        if (native) {
+            /* native: the same tests in C, and the polygon handed over directly */
+            if (!facing && nclip_c(screen0, screen1, screen2) <= 0 && nclip_c(screen3, screen1, screen2) >= 0) continue;
+            if (((u32)(depth)) - 121u >= 0x777Fu) continue;
+            const s32 nslot = depth >> 3;
+            if (nslot >= K_SUBDIVIDE_DEPTH) {
+                const s32 ir0 = mem_r32s(points[0] + 8);
+                const u32 rgbc = mem_r32(polygon + 32), code = rgbc & 0xFF000000u;
+                const u32 lastUv = mem_r32(polygon + 28), firstUv = mem_r32(polygon + 20), secondUv = mem_r32(polygon + 24);
+                u32 w[12];
+                w[0] = cue_c(rgbc, ir0, fc) | code;
+                if (gouraud) {
+                    w[3] = cue_c(mem_r32(polygon + 36), ir0, fc) | code;
+                    w[6] = cue_c(mem_r32(polygon + 40), ir0, fc) | code;
+                    w[9] = cue_c(mem_r32(polygon + 44), ir0, fc) | code;
+                    w[1] = screen0; w[2] = firstUv; w[4] = screen1; w[5] = secondUv;
+                    w[7] = screen2; w[8] = lastUv; w[10] = screen3; w[11] = lastUv >> 16;
+                } else {
+                    w[1] = screen0; w[2] = firstUv; w[3] = screen1; w[4] = secondUv;
+                    w[5] = screen2; w[6] = lastUv; w[7] = screen3; w[8] = lastUv >> 16;
+                }
+                u16 f[4];
+                for (u32 k = 0; k < 4; ++k) f[k] = g_proj_frac[(indices >> (8 * k)) & 255u];
+                display_native_poly(ot, (u32)nslot, w, gouraud ? 12 : 9, f, depth, 0);
+                continue;
+            }
+            /* near polygons are subdivided: the original path below */
+        }
+        const s32 area = gte_nclip3(screen0, screen1, screen2);
         gte_mtc2(12, screen3);
         if (!facing && area <= 0) { if (gte_nclip3(screen3, screen1, screen2) >= 0) continue; }
         if (((u32)(depth)) - 121u >= 0x777Fu) continue;
