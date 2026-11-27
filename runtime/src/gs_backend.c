@@ -733,14 +733,16 @@ void gsb_polygon(RasterState *rs, const uint32_t *cmd)
     int vx[4], vy[4], vu[4] = { 0 }, vv[4] = { 0 }, fx[4] = { 0 }, fy[4] = { 0 };
     uint32_t col[4], xys[4];
     int k = 1;
+#ifdef AC3_TEST_SCRIPT
+    int sp_hits = 0;
+#endif
     for (int i = 0; i < n; i++) {
         col[i] = (i == 0) ? cmd[0] : (g ? cmd[k++] : cmd[0]);
         uint32_t xy = cmd[k++];
         xys[i] = xy;
         vx[i] = sx11(xy) + rs->off_x; vy[i] = sx11(xy >> 16) + rs->off_y;
 #ifdef AC3_TEST_SCRIPT
-        { static unsigned tot, hit; tot++; hit += subpixel_lookup(xy, &fx[i], &fy[i]);
-          if (tot % 400000 == 0) rt_log("subpx: %u of %u vertices\n", hit, tot); }
+        sp_hits += subpixel_lookup(xy, &fx[i], &fy[i]);
 #else
         subpixel_lookup(xy, &fx[i], &fy[i]);
 #endif
@@ -751,6 +753,13 @@ void gsb_polygon(RasterState *rs, const uint32_t *cmd)
             if (i == 1) gpu_set_texpage(rs, (uv >> 16) & 0xFFFF);
         }
     }
+#ifdef AC3_TEST_SCRIPT
+    {   /* sub-pixel coverage: polygons with all, some or none of their vertices found */
+        static unsigned all, some, none, polys;
+        if (sp_hits == n) all++; else if (sp_hits) some++; else none++;
+        if (++polys % 200000 == 0) rt_log("subpx: polygons all %u, some %u, none %u\n", all, some, none);
+    }
+#endif
     /* the PS1 drops polygons wider than 1023 or taller than 511 */
     int minx = vx[0], maxx = vx[0], miny = vy[0], maxy = vy[0];
     for (int i = 1; i < n; i++) {

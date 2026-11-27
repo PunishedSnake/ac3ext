@@ -162,7 +162,7 @@ extern int32_t gte_x_squeeze;
 int gte_note_on;
 extern int gte_terrain_tag;
 
-#define SUBPX_BITS 13
+#define SUBPX_BITS 15
 static struct { uint32_t key; uint16_t z; uint8_t fx, fy, gen, terrain; } subpx[1 << SUBPX_BITS];
 static uint8_t subpx_gen;
 
@@ -179,11 +179,12 @@ static inline void subpx_note(uint32_t key, int64_t sx, int64_t sy, uint32_t z)
     subpx[h].terrain = (uint8_t)gte_terrain_tag;
 }
 
-/* Notes a vertex projected outside the GTE (far terrain, game/logic). */
-void gte_note_vertex(uint32_t key, float sx, float sy)
+/* Notes a vertex projected outside the GTE (far terrain, game/logic):
+ * fractions in 1/16 pixel. */
+void gte_note_vertex(uint32_t key, int fx, int fy)
 {
     if (!gte_note_on) return;
-    subpx_note(key, (int32_t)(sx * 65536.0f), (int32_t)(sy * 65536.0f), 0);   /* |s| < 2048: fits */
+    subpx_note(key, (int64_t)fx << 12, (int64_t)fy << 12, 0);
 }
 
 /* The GS backend's depth lookup: SZ of a terrain vertex projected this frame

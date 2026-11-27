@@ -46,14 +46,21 @@ EE_DBGINFOFLAGS =
 all: $(EE_BIN)
 	$(EE_TOOL_PREFIX)size $(EE_BIN)
 
-$(BUILD)/game/%.o: game/%.c
+# Rebuild everything when the switches change (GS_HIRES, TEST_SCRIPT, ...):
+# objects built with different flags must never be linked together.
+FLAGS_STAMP = $(BUILD)/.cflags
+$(shell mkdir -p $(BUILD); echo '$(EE_CFLAGS)' | cmp -s - $(FLAGS_STAMP) || echo '$(EE_CFLAGS)' > $(FLAGS_STAMP))
+
+$(BUILD)/game/%.o: game/%.c $(FLAGS_STAMP)
 	@mkdir -p $(dir $@)
-	$(EE_CC) $(EE_CFLAGS) $(EE_INCS) -w -c $< -o $@
+	$(EE_CC) $(EE_CFLAGS) $(EE_INCS) -MMD -MP -w -c $< -o $@
 
 # display_init is also a game function: the runtime's is renamed here.
-$(BUILD)/runtime/src/%.o: runtime/src/%.c
+$(BUILD)/runtime/src/%.o: runtime/src/%.c $(FLAGS_STAMP)
 	@mkdir -p $(dir $@)
-	$(EE_CC) $(EE_CFLAGS) $(EE_INCS) -Ddisplay_init=rt_display_init -w -c $< -o $@
+	$(EE_CC) $(EE_CFLAGS) $(EE_INCS) -MMD -MP -Ddisplay_init=rt_display_init -w -c $< -o $@
+
+-include $(EE_OBJS:.o=.d)
 
 $(BUILD)/runtime/src/irx_blobs.o: runtime/src/irx_blobs.S
 	@mkdir -p $(dir $@)

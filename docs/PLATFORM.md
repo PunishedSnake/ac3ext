@@ -143,9 +143,16 @@ committed.
   the same map grid and tile models, projected in floating point, depth-cued,
   faded out over the last quarter, and handed to the GPU front end, which draws
   it after the sky and before the game's terrain. The fog moves out with it.
-  The reach adapts to a 2.5 ms budget and shrinks while frames are missed; in
-  PCSX2 that currently holds it near 1.25x at about 55 fps, so it is off by
-  default until it runs on VU0.
-- Per-vertex notes (sub-pixel, depth) now last for the draw list they were
-  made for (a generation per list); they used to expire per video field, which
-  dropped almost all of them in 30 fps scenes.
+  Vertices are projected on VU0 in macro mode (matrix multiply-add, divide on
+  Q, VFTOI4 straight to the GS's 12.4 sub-pixel format), and only the run of
+  tiles in each map row that can pass the depth and side tests is visited:
+  about 1 ms per frame in PCSX2 at 1.25x. The reach adapts to a 2.5 ms budget
+  and shrinks while frames are missed; flight scenes already use about 75% of
+  a field without it, so it is off by default until the rest of the frame
+  gets faster.
+- Per-vertex notes (sub-pixel, depth) last for the draw list they were made
+  for (a generation per list), in a 32768-entry table. Coverage in flight
+  (PCSX2): 86% of polygons have every vertex found, 8% some, 6% none (2D and
+  HUD). The rest are vertices the game computes on the CPU from projected
+  ones (subdivision midpoints, sprite corners, clipped segments): those need
+  their drawing code to carry 12.4 coordinates (docs/ROADMAP.md).

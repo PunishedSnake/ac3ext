@@ -54,3 +54,15 @@ reproduces it from the user's files.
 - Mission music (script command 37h): the track fix the Load Word Team patch
   introduced is applied for all translations and the original Japanese data
   (game/logic/mission.c).
+
+## Exact sub-pixel vertices everywhere
+
+The GTE note table finds the fraction of every vertex the game passes through
+unchanged (86% of polygons in flight). Full coverage means the drawing code
+that builds packets from projected values keeps them in 12.4 fixed point and
+hands the fractions over with the packet instead of by value lookup:
+about 30 files read SXY (103 sites), mostly effects, particles, trails, flames,
+sky, terrain subdivision and model polygons. Plan: a packet side channel
+(packet address -> per-vertex fractions) written where the game stores a
+vertex, starting with terrain subdivision and model polygons, which carry most
+of the visible geometry.

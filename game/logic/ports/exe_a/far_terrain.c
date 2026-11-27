@@ -50,7 +50,7 @@ typedef struct { u32 w[13]; u16 depth; u8 n, fade; } FarPoly;
 
 /* Tile models decoded once per map into native arrays (the guest layout
  * costs more to unpack than to project). */
-typedef struct { float x, y, z; } FtVertex;
+typedef struct { float x, y, z, w; } __attribute__((aligned(16))) FtVertex;   /* (a VU0 vector) */
 typedef struct { u8 idx[4]; u32 gouraud, uv0, uv1, uv23, rgbc, col[3]; } FtQuad;
 typedef struct { u32 addr, v0, q0; u16 nv, nq; } FtModel;
 #define FT_VPOOL 24576
@@ -84,6 +84,7 @@ static const FtModel *model_of(u32 index, u32 addr)
         v[0].x = (s16)w0; v[0].y = (s16)(w0 >> 16); v[0].z = (s16)w3;
         v[1].x = (s16)w1; v[1].y = (s16)(w1 >> 16); v[1].z = (s16)(w3 >> 16);
         v[2].x = (s16)w2; v[2].y = (s16)(w2 >> 16); v[2].z = (s16)w4;
+        v[0].w = v[1].w = v[2].w = 1.0f;
     }
     s_vused += nverts;
     for (u32 gouraud = 0; gouraud < 2; ++gouraud) {
@@ -157,6 +158,102 @@ double far_tile_depth(u32 position)
     return z / 4096.0;
 }
 
+/* Projection constants for the frame (set by far_terrain). */
+static float s_h, s_ofx, s_ofy, s_squeeze;
+
+/* Notes a projected vertex: packed screen word, sub-pixel fractions, depth.
+ * x16, y16: screen position in 1/16 pixel, biased by +2048 pixels. */
+static inline int ft_store(u32 i, s32 x16, s32 y16, float pz, u32 *word, float *vzs, u8 *ok)
+{
+    vzs[i] = pz;
+    ok[i] = 0;
+    if (pz < 121.0f) return 0;
+    if (x16 < (2048 - 1024) * 16 || x16 >= (2048 + 1024) * 16 || y16 < (2048 - 1024) * 16 || y16 >= (2048 + 1024) * 16)
+        return 0;
+    const s32 ix = (x16 >> 4) - 2048, iy = (y16 >> 4) - 2048;
+    word[i] = ((u32)ix & 0xFFFFu) | ((u32)iy << 16);
+    gte_note_vertex(word[i], x16 & 15, y16 & 15);
+    ok[i] = 1;
+    return 1;
+}
+
+#ifdef _EE
+/* VU0 (macro mode): per vertex, the view position is R * v + origin (four
+ * multiply-adds on whole vectors), the perspective divide runs on the VU's
+ * divider (Q), and the screen position is converted straight to 12.4 fixed
+ * point (VFTOI4), which is the sub-pixel format the GS takes.
+ *   vf4..vf6  rotation columns  vf7  tile origin (view space)
+ *   vf8       (h, 0, 0, 0)        vf9  (squeeze, 1, 1, 1)
+ *   vf10      (ofx + 2048, ofy + 2048, 0, 0) */
+static void project_tile(const FtVertex *vs, u32 n, float r[3][3], float ox, float oy, float oz,
+                         u32 *word, float *vzs, u8 *ok)
+{
+    static float c[7][4] __attribute__((aligned(16)));
+    c[0][0] = r[0][0]; c[0][1] = r[1][0]; c[0][2] = r[2][0]; c[0][3] = 0;
+    c[1][0] = r[0][1]; c[1][1] = r[1][1]; c[1][2] = r[2][1]; c[1][3] = 0;
+    c[2][0] = r[0][2]; c[2][1] = r[1][2]; c[2][2] = r[2][2]; c[2][3] = 0;
+    c[3][0] = ox; c[3][1] = oy; c[3][2] = oz; c[3][3] = 0;
+    c[4][0] = s_h; c[4][1] = c[4][2] = c[4][3] = 0;
+    c[5][0] = s_squeeze; c[5][1] = c[5][2] = c[5][3] = 1.0f;
+    c[6][0] = s_ofx + 2048.0f; c[6][1] = s_ofy + 2048.0f; c[6][2] = c[6][3] = 0;
+    __asm__ volatile(
+        "lqc2 $vf4, 0x00(%0)\n"
+        "lqc2 $vf5, 0x10(%0)\n"
+        "lqc2 $vf6, 0x20(%0)\n"
+        "lqc2 $vf7, 0x30(%0)\n"
+        "lqc2 $vf8, 0x40(%0)\n"
+        "lqc2 $vf9, 0x50(%0)\n"
+        "lqc2 $vf10, 0x60(%0)\n"
+        : : "r"(c) : "memory");
+    static float view[4] __attribute__((aligned(16)));
+    static s32 fix[4] __attribute__((aligned(16)));
+    for (u32 i = 0; i < n; ++i) {
+        __asm__ volatile(
+            "lqc2       $vf1, 0(%0)\n"
+            "vmulax.xyz  $ACC, $vf4, $vf1\n"
+            "vmadday.xyz $ACC, $vf5, $vf1\n"
+            "vmaddaz.xyz $ACC, $vf6, $vf1\n"
+            "vmaddw.xyz  $vf2, $vf7, $vf0\n"         /* view position (vf0.w = 1) */
+            "vdiv        $Q, $vf8x, $vf2z\n"
+            "vwaitq\n"
+            "vmulq.xy    $vf3, $vf2, $Q\n"
+            "vmul.xy     $vf3, $vf3, $vf9\n"
+            "vadd.xy     $vf3, $vf3, $vf10\n"
+            "vftoi4.xy   $vf3, $vf3\n"              /* 12.4 fixed point (positive: floor) */
+            "sqc2        $vf2, 0(%1)\n"
+            "sqc2        $vf3, 0(%2)\n"
+            : : "r"(&vs[i]), "r"(view), "r"(fix) : "memory");
+        ft_store(i, fix[0], fix[1], view[2], word, vzs, ok);
+    }
+}
+#else
+static void project_tile(const FtVertex *vs, u32 n, float r[3][3], float ox, float oy, float oz,
+                         u32 *word, float *vzs, u8 *ok)
+{
+    for (u32 i = 0; i < n; ++i) {
+        const float px = ox + r[0][0] * vs[i].x + r[0][1] * vs[i].y + r[0][2] * vs[i].z;
+        const float py = oy + r[1][0] * vs[i].x + r[1][1] * vs[i].y + r[1][2] * vs[i].z;
+        const float pz = oz + r[2][0] * vs[i].x + r[2][1] * vs[i].y + r[2][2] * vs[i].z;
+        s32 x16 = 0, y16 = 0;
+        if (pz >= 121.0f) {
+            const float k = s_h / pz;
+            const float sx = s_ofx + px * k * s_squeeze + 2048.0f, sy = s_ofy + py * k + 2048.0f;
+            x16 = sx > 0 && sx < 4096.0f ? (s32)(sx * 16.0f) : -1;
+            y16 = sy > 0 && sy < 4096.0f ? (s32)(sy * 16.0f) : -1;
+        }
+        ft_store(i, x16, y16, pz, word, vzs, ok);
+    }
+}
+#endif
+
+/* Narrows [lo, hi] to the x where k x + c <= bound. */
+static inline void clip_run(float *lo, float *hi, float k, float c, float bound)
+{
+    if (k > 1e-6f) { const float x = (bound - c) / k; if (x < *hi) *hi = x; }
+    else if (k < -1e-6f) { const float x = (bound - c) / k; if (x > *lo) *lo = x; }
+    else if (c > bound) { *lo = 1.0f; *hi = 0.0f; }
+}
+
 static inline u32 ft_cycles(void)
 {
 #if defined(_EE)
@@ -189,6 +286,7 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
     if (h < 1.0f) h = 1.0f;
     const float ofx = (float)(s32)gte_cfc2(24) / 65536.0f, ofy = (float)(s32)gte_cfc2(25) / 65536.0f;
     const float squeeze = (float)g_gte_x_squeeze / 65536.0f;
+    s_h = h; s_ofx = ofx; s_ofy = ofy; s_squeeze = squeeze;
     float half_w = (float)(mem_r16s(view + 32) >> 1), half_h = (float)(mem_r16s(view + 34) >> 1);
     half_w /= squeeze;
     const float tan_x = 1.1f * half_w / h, tan_y = 1.1f * half_h / h;
@@ -213,18 +311,33 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
 
     const s32 cx = floor_div(camX, FT_TILE) + 128, cz = floor_div(camZ, FT_TILE) + 128;
     const s32 span = (s32)reach / FT_TILE + 2;
-    /* rings of tiles outwards from the camera, so a full budget drops the farthest */
-    for (s32 d = 0; d <= span && count < FT_MAX_POLYS; ++d) {
-        for (s32 tz = cz - d; tz <= cz + d; ++tz) {
-            const s32 step = (tz == cz - d || tz == cz + d) ? 1 : 2 * d;
-            for (s32 tx = cx - d; tx <= cx + d; tx += step ? step : 1) {
+    const float ry = (float)(lift - camY), my = ry - FT_TILE_MIDDLE;
+    /* Row by row: each test below is linear in the tile's X offset, so the
+     * tiles that can pass them form one run per row; only that run is
+     * visited (the square around the camera is mostly behind or beside it). */
+    for (s32 tz = cz - span; tz <= cz + span && count < FT_MAX_POLYS; ++tz) {
+        {
+            const float rz = (float)((tz - 128) * FT_TILE + FT_TILE / 2 - camZ);
+            const float half = reach * reach - rz * rz;
+            if (half <= 0.0f) continue;
+            float lo = -sqrtf(half), hi = -lo;
+            /* depth: nearest - margin <= r20 rx + (r21 ry + r22 rz) < farthest */
+            const float d0 = r[2][1] * ry + r[2][2] * rz;
+            clip_run(&lo, &hi, r[2][0], d0, farthest);
+            clip_run(&lo, &hi, -r[2][0], -d0, -nearest);
+            /* sides: |vx| <= vz tan_x + reach sec_x, vx and vz at the tile middle */
+            const float x0 = r[0][1] * my + r[0][2] * rz, z0 = r[2][1] * my + r[2][2] * rz;
+            const float m = FT_TILE_REACH * sec_x;
+            clip_run(&lo, &hi, r[0][0] - tan_x * r[2][0], x0 - tan_x * z0, m);
+            clip_run(&lo, &hi, -r[0][0] - tan_x * r[2][0], -x0 - tan_x * z0, m);
+            if (lo > hi) continue;
+            const s32 tx0 = AC3_MAX(cx - span, floor_div((s32)lo + camX - FT_TILE / 2, FT_TILE) + 128 - 1);
+            const s32 tx1 = AC3_MIN(cx + span, floor_div((s32)hi + camX - FT_TILE / 2, FT_TILE) + 128 + 1);
+            for (s32 tx = tx0; tx <= tx1; ++tx) {
                 const float rx = (float)((tx - 128) * FT_TILE + FT_TILE / 2 - camX);
-                const float rz = (float)((tz - 128) * FT_TILE + FT_TILE / 2 - camZ);
                 if (rx * rx + rz * rz > reach * reach) continue;
-                const float ry = (float)(lift - camY);
                 const float depth = r[2][0] * rx + r[2][1] * ry + r[2][2] * rz;
                 if (depth < nearest || depth >= farthest) continue;
-                const float my = ry - FT_TILE_MIDDLE;
                 const float vx = r[0][0] * rx + r[0][1] * my + r[0][2] * rz;
                 const float vy = r[1][0] * rx + r[1][1] * my + r[1][2] * rz;
                 const float vz = r[2][0] * rx + r[2][1] * my + r[2][2] * rz;
@@ -244,21 +357,7 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
                 static float vzs[258];
                 static u8 ok[258];
                 const FtVertex *vs = &s_vpool[m->v0];
-                for (u32 i = 0; i < m->nv; ++i) {
-                    const float px = ox + r[0][0] * vs[i].x + r[0][1] * vs[i].y + r[0][2] * vs[i].z;
-                    const float py = oy + r[1][0] * vs[i].x + r[1][1] * vs[i].y + r[1][2] * vs[i].z;
-                    const float pz = oz + r[2][0] * vs[i].x + r[2][1] * vs[i].y + r[2][2] * vs[i].z;
-                    vzs[i] = pz;
-                    ok[i] = 0;
-                    if (pz < 121.0f) continue;
-                    const float inv = h / pz;
-                    const float sx = ofx + px * inv * squeeze, sy = ofy + py * inv;
-                    if (sx < -1024.0f || sx > 1023.0f || sy < -1024.0f || sy > 1023.0f) continue;
-                    const s32 ix = (s32)(sx + 2048.0f) - 2048, iy = (s32)(sy + 2048.0f) - 2048;   /* floor */
-                    word[i] = ((u32)ix & 0xFFFFu) | ((u32)iy << 16);
-                    gte_note_vertex(word[i], sx, sy);
-                    ok[i] = 1;
-                }
+                project_tile(vs, m->nv, r, ox, oy, oz, word, vzs, ok);
                 st_verts += m->nv;
                 st_proj += ft_cycles() - t_tile;
 
