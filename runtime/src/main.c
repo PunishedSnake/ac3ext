@@ -62,11 +62,14 @@ static uint64_t s_max_steps;
 static uint32_t s_watch;                 /* host: AC3_WATCH=addr prints that word in trace lines */
 #endif
 
-/* Dispatch loop; nested for exceptions and guest calls made by the HLE BIOS. */
-void rt_run(CPUState *cpu, volatile int *stop)
+/* Dispatch loop; nested for exceptions, guest calls made by the HLE BIOS and
+ * calls from native code into recompiled code (stop_pc/stop_sp: the return
+ * address and stack pointer of the caller; stop_pc 1 never matches). */
+static inline __attribute__((always_inline)) void run_loop(CPUState *cpu, volatile int *stop, uint32_t stop_pc, uint32_t stop_sp)
 {
     while (!*stop) {
         if (cpu->pc == RT_RETURN_MAGIC) return;
+        if (cpu->pc == stop_pc && cpu->gpr[29] == stop_sp) return;
         if ((cpu->pc & 0x1FFFFF00u) == 0 && bios_hle_dispatch(cpu))   /* A0/B0/C0 vectors only */
             continue;
         uint32_t pc = cpu->pc;
@@ -105,6 +108,14 @@ void rt_run(CPUState *cpu, volatile int *stop)
                      pc, cpu->gpr[31], (unsigned long long)s_steps);
         }
     }
+}
+
+void rt_run(CPUState *cpu, volatile int *stop) { run_loop(cpu, stop, 1u, 0u); }
+
+void rt_run_until(CPUState *cpu, uint32_t stop_pc, uint32_t stop_sp)
+{
+    static volatile int never;
+    run_loop(cpu, &never, stop_pc, stop_sp);
 }
 
 uint32_t rt_call_guest(CPUState *cpu, uint32_t addr, uint32_t a0, uint32_t a1)

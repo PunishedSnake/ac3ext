@@ -18,6 +18,9 @@ static void note(const char *what, uint32_t phys, uint32_t value, int width)
 
 uint32_t io_read(uint32_t phys, int width)
 {
+#ifdef AC3_NATIVE_CHECK
+    { extern uint32_t g_io_count; g_io_count++; }
+#endif
     uint32_t off = phys - PSX_IO_BASE;
     if (off < PSX_IO_SIZE) {
         if (off == 0x070) { sio0_deliver_ack(); return g_istat; }
@@ -46,6 +49,9 @@ uint32_t io_read(uint32_t phys, int width)
 
 void io_write(uint32_t phys, uint32_t value, int width)
 {
+#ifdef AC3_NATIVE_CHECK
+    { extern uint32_t g_io_count; g_io_count++; }
+#endif
     uint32_t off = phys - PSX_IO_BASE;
     if (off < PSX_IO_SIZE) {
         if (off == 0x070) { g_istat &= value; return; }          /* acknowledge */

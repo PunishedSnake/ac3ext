@@ -21,10 +21,12 @@ ifeq ($(GEN_SRCS),)
 $(error no generated code in $(GEN_DIR); run the static AOT pipeline first)
 endif
 
+NAT_SRCS = $(filter-out runtime/native/native_check.c,$(wildcard runtime/native/*.c))
 RT_ASMS  = $(wildcard runtime/src/*.S)
 RT_OBJS  = $(patsubst runtime/src/%.c,$(BUILD)/rt/%.o,$(RT_SRCS)) $(patsubst runtime/src/%.S,$(BUILD)/rt/%.o,$(RT_ASMS))
 GEN_OBJS = $(patsubst $(GEN_DIR)/%.c,$(BUILD)/gen/%.o,$(GEN_SRCS))
-EE_OBJS  = $(RT_OBJS) $(GEN_OBJS)
+NAT_OBJS = $(patsubst runtime/native/%.c,$(BUILD)/nat/%.o,$(NAT_SRCS))
+EE_OBJS  = $(RT_OBJS) $(NAT_OBJS) $(GEN_OBJS)
 
 EE_INCS   = -Iruntime/include -I$(PSXRECOMP)/runtime/include -I$(PSXRECOMP)/recompiler/build -I$(GSKIT)/include
 GSKIT    ?= $(PS2DEV)/gsKit
@@ -65,16 +67,23 @@ all: $(EE_BIN)
 # lets GCC keep guest registers in host registers across guest RAM stores. The
 # dispatcher reports each gate-validated function to main.c's front cache. MULT/MULTU
 # go through ac3_fast.h (GCC otherwise calls __muldi3 for some of them on the EE).
-$(BUILD)/gensrc/%.c: $(GEN_DIR)/%.c Makefile
+# Native overrides (runtime/native/overrides.txt) are swapped in afterwards.
+$(BUILD)/gensrc/%.c: $(GEN_DIR)/%.c Makefile runtime/native/overrides.txt tools/native_overrides.py
 	@mkdir -p $(dir $@)
 	sed -e 's/(CPUState\* cpu)/(CPUState* __restrict cpu)/' \
 	    -e 's/^    v->fn(cpu);$$/    ac3_dispatch_note(addr, v->fn); v->fn(cpu);/' \
 	    -e 's/(int64_t)(int32_t)\(cpu->gpr\[[0-9]*\]\) \* (int64_t)(int32_t)\(cpu->gpr\[[0-9]*\]\)/AC3_MULT(\1, \2)/' \
-	    -e 's/(uint64_t)\(cpu->gpr\[[0-9]*\]\) \* (uint64_t)\(cpu->gpr\[[0-9]*\]\)/AC3_MULTU(\1, \2)/' $< > $@
+	    -e 's/(uint64_t)\(cpu->gpr\[[0-9]*\]\) \* (uint64_t)\(cpu->gpr\[[0-9]*\]\)/AC3_MULTU(\1, \2)/' $< | python3 tools/native_overrides.py runtime/native/overrides.txt > $@.tmp
+	mv $@.tmp $@
 
 $(BUILD)/gen/%.o: $(BUILD)/gensrc/%.c runtime/include/ac3_fast.h Makefile
 	$(DIR_GUARD)
 	$(EE_CC) $(EE_CFLAGS) -w $(EE_INCS) -I$(GEN_DIR) -include ac3_fast.h -c $< -o $@
+
+# Native replacements for game functions (see runtime/native/native.h).
+$(BUILD)/nat/%.o: runtime/native/%.c runtime/native/native.h runtime/include/ac3_fast.h Makefile
+	$(DIR_GUARD)
+	$(EE_CC) $(EE_CFLAGS) $(EE_INCS) -include ac3_fast.h -c $< -o $@
 
 $(BUILD)/rt/%.o: runtime/src/%.S
 	$(DIR_GUARD)
@@ -85,7 +94,7 @@ $(BUILD)/rt/%.o: runtime/src/%.c runtime/include/ac3rt.h Makefile
 	$(EE_CC) $(EE_CFLAGS) $(EE_INCS) -c $< -o $@
 
 clean:
-	rm -rf $(BUILD)/rt $(BUILD)/gen $(EE_BIN)
+	rm -rf $(BUILD)/rt $(BUILD)/nat $(BUILD)/gen $(BUILD)/gensrc $(EE_BIN)
 
 .PHONY: all clean
 

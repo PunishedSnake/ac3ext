@@ -72,7 +72,16 @@ extern volatile uint32_t g_prof_pc;                /* last block edge, for the E
 #else
 #define AC3_PROF_NOTE(pc) ((void)0)
 #endif
-#define PSX_BLOCK_EDGE(cpu, pc) do { AC3_PROF_NOTE(pc); \
+/* Host check builds (AC3_NATIVE_CHECK) record block edges while a native
+ * function is compared against its recompiled original (native_check.c). */
+#ifdef AC3_NATIVE_CHECK
+extern int g_edge_log_on;
+void ac3_edge_log(uint32_t pc);
+#define AC3_EDGE_LOG(pc) do { if (g_edge_log_on) ac3_edge_log((uint32_t)(pc)); } while (0)
+#else
+#define AC3_EDGE_LOG(pc) ((void)0)
+#endif
+#define PSX_BLOCK_EDGE(cpu, pc) do { AC3_PROF_NOTE(pc); AC3_EDGE_LOG(pc); \
     if (__builtin_expect(--g_edge_budget < 0, 0)) psx_check_interrupts_at((cpu), (pc)); } while (0)
 
 /* RAM is 2 MB mirrored to 8 MB in every segment; the scratchpad sits at 1F800000. */
