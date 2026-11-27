@@ -1,0 +1,35 @@
+/* game_vars.c - generated */
+#include "logic/port.h"
+
+bool g_engine_miss;
+u32 g_engine_miss_fn;
+s32 g_far_statics_cut;
+s32 g_far_statics_tr[3];
+float g_frame_fraction;
+u32 g_frame_owner;
+Exact g_fx_centre;
+bool g_fx_on;
+double g_fx_ratio;
+u32 g_fx_word;
+u32 g_inherited_restart_heading;
+u32 g_last_covered;
+bool g_model_depth;
+Exact g_model_exact[256];
+bool g_model_exact_on;
+bool g_model_fx;
+u32 g_o2x_cursor;
+u32 g_o2x_scroll;
+Exact g_patch_exact[8][4];
+bool g_sun_on_screen;
+double g_terrain_delta[3];
+Exact g_terrain_exact[64];
+bool g_terrain_exact_on;
+s32 g_terrain_far;
+u32 g_terrain_kind;
+s32 g_terrain_near_cut;
+u32 g_terrain_row;
+Exact g_terrain_rows_exact[2][32];
+Exact g_terrain_shared_exact;
+bool g_terrain_tiles;
+float g_terrain_widen;
+u32 g_unported_hits;

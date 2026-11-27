@@ -1,0 +1,188 @@
+/*
+ * ports/exe_c/model_prepare.c - translated from upstream AC3-decomp engine/sim/game/ports/exe_c/model_prepare.cpp
+ * (first pass, tools/port/cxx2c.py; to be reviewed).
+ */
+#include "logic/port.h"
+
+#define K_DISPLAY_STRIDE (16)
+#define K_SUBMESH_STRIDE (56)
+#define K_AIRCRAFT_STRIDE (160)
+#define K_STATIC_STRIDE (20)
+
+#define K_SUBMESH_CALLBACKS (0x800B2C48u)
+#define K_AIRCRAFT_CALLBACKS (0x800B2C60u)
+
+/* 80067494 */
+u32 prepare_model_entries(u32 models, u32 display, u32 submeshes, u32 selectedAircraft, u32 otherAircraft, u32 statics, u32 hitList)
+{
+    
+    GUEST_FRAME(frame, 0x98);
+    const u32 world = mem_r32(G_WORLD), view = mem_r32(world + 40);
+    const s32 projection = mem_r16s(view + 36), nearDistance = 12 * projection;
+    s32 halfWidth = mem_r16s(view + 32) >> 1, halfHeight = mem_r16s(view + 34) >> 1;
+    const s32 lod = NULL ? 1 << option(&Settings::view_distance) : 1;
+    const u32 objectMatrix = FRAME_AT(frame, 0x10), cockpitAngles = FRAME_AT(frame, 0x30);
+    mem_w32(FRAME_AT(frame, 0x98), models);
+    mem_w32(FRAME_AT(frame, 0x48), ((u32)(projection))); mem_w32(FRAME_AT(frame, 0x44), ((u32)(nearDistance)));
+    mem_w32(FRAME_AT(frame, 0x38), view + 4); mem_w32(FRAME_AT(frame, 0x3C), world + 76); mem_w32(FRAME_AT(frame, 0x40), world + 108);
+    mem_w32(FRAME_AT(frame, 0x4C), ((u32)(halfWidth))); mem_w32(FRAME_AT(frame, 0x50), ((u32)(halfHeight)));
+    if (NULL) {
+        halfWidth += halfWidth / 2;
+        halfHeight += halfHeight / 2;
+    }
+    void projectOrigin(s32 x, s32 y, s32 z) {
+        for (u32 word = 0; word < 5; ++word) gte_ctc2(word, mem_r32(world + 76 + 4 * word));
+        gte_mtc2(0, (((u32)(x)) & 0xFFFFu) | (((u32)(y)) << 16));
+        gte_mtc2(1, ((u32)(z))); gte_op(0x180001u);
+    }
+    void storeTranslation(u32 entry) {
+        for (u32 axis = 0; axis < 3; ++axis) mem_w32(entry + 4 * axis, gte_mfc2(25 + axis));
+    }
+    void composeRotation(u32 output) {
+        for (u32 column = 0; column < 3; ++column) {
+            for (u32 row = 0; row < 3; ++row) gte_mtc2(9 + row, mem_r16(objectMatrix + 2 * column + 6 * row));
+            gte_op(0x49E012u);
+            for (u32 row = 0; row < 3; ++row) mem_w16(output + 2 * column + 6 * row, gte_mfc2(9 + row));
+        }
+    }
+    void rememberCallLocals(void) {
+        mem_w32(FRAME_AT(frame, 0x58), view); mem_w32(FRAME_AT(frame, 0x5C), statics + 12);
+        mem_w32(FRAME_AT(frame, 0x64), submeshes); mem_w32(FRAME_AT(frame, 0x68), display);
+    }
+    bool screenVisible(s32 depth, s32 radius) {
+        if (depth < -radius) return false;
+        const u32 screen = gte_mfc2(14);
+        s32 margin = ((s32)(wrap_div(wrap_mul(radius, projection), AC3_MAX(1, depth)).lo));
+        if (wrap_mul(radius, 16) < margin) margin = wrap_mul(radius, 4);
+        return wrap_add(halfWidth, margin) >= AC3_ABS(((s16)(screen)))
+            && wrap_add(halfHeight, margin) >= AC3_ABS(((s32)(screen)) >> 16);
+    }
+    void appendHit(void) {
+        const u32 entity = mem_r32(display + 12);
+        if (!entity) return;
+        const u32 count = mem_r32(hitList), screen = gte_mfc2(14), out = hitList + 8 * count;
+        mem_w32(out + 4, entity); mem_w16(out + 8, screen); mem_w16(out + 10, screen >> 16);
+        mem_w32(hitList, count + 1);
+    }
+    while (mem_r8(display) != 255) {
+        const u32 position = mem_r32(display + 8);
+        const s32 dx = wrap_sub(mem_r32s(position), mem_r32s(view + 4));
+        const s32 dy = wrap_sub(mem_r32s(position + 4), mem_r32s(view + 8));
+        const s32 dz = wrap_sub(mem_r32s(position + 8), mem_r32s(view + 12));
+        const s32 distance = AC3_ABS(dx >> 10) + AC3_ABS(dy >> 10) + AC3_ABS(dz >> 10);
+        if (distance <= 139288) {
+            const u32 kind = mem_r8(display + 4);
+            if (kind & 15) {
+                const u32 thrust = mem_r32(0x800BD090u);
+                mem_w32(FRAME_AT(frame, 0x6C), thrust);
+                const u32 modelIndex = 4 * mem_r8(display) + (wrap_mul(nearDistance, 4 * lod) < distance ? 2u
+                                                          : wrap_mul(nearDistance, 2 * lod) < distance ? 1u : 0u);
+                const u32 model = mem_r32(mem_r32(models + 12) + 4 * modelIndex);
+                const u32 detail = nearDistance < distance ? 0u : (nearDistance >> 1) < distance ? 1u : 2u;
+                const u32 shift = 2 - detail, vertices = mem_r32(model + 4 + 4 * detail);
+                projectOrigin((dx >> 10) >> shift, (dy >> 10) >> shift, (dz >> 10) >> shift);
+                if (kind & 9) {
+                    mem_w8(submeshes, mem_r8(display + 1)); mem_w16(submeshes + 2, mem_r16(display + 2));
+                    mem_w32(submeshes + 8, detail); mem_w32(submeshes + 16, model); mem_w32(submeshes + 12, vertices);
+                    mem_w32(submeshes + 4, mem_r32(models + 12) + 4 * modelIndex);
+                    mem_w32(submeshes + 52, mem_r32(K_SUBMESH_CALLBACKS + 4 * mem_r8(display + 6)));
+                    storeTranslation(submeshes + 40);
+                }
+                const bool selected = (kind & 2) != 0;
+                const u32 aircraft = selected ? selectedAircraft : otherAircraft;
+                mem_w32(aircraft + 152, selected ? thrust : 0);
+                mem_w32(aircraft + 156, selected ? mem_r32(K_AIRCRAFT_CALLBACKS + 4 * mem_r8(display + 7)) : 0);
+                const u32 parts = mem_r32(mem_r32(models + 12) + 12);
+                for (u32 part = 0; part < 2; ++part) {
+                    const u32 header = mem_r32(parts + 4 * part);
+                    mem_w32(aircraft + 4 + 4 * part, mem_r32(header + 4 + 4 * detail));
+                    mem_w32(aircraft + 24 + 4 * part, header);
+                }
+                mem_w32(aircraft + 32, mem_r32(parts + 8)); mem_w32(aircraft + 36, mem_r32(parts + 28)); mem_w32(aircraft + 40, mem_r32(parts + 36));
+                if (selected) {
+                    for (u32 control = 0; control < 10; ++control) {
+                        const u32 stream = mem_r32(mem_r32(parts + 8 + 4 * control) + 4 + 4 * detail);
+                        mem_w32(aircraft + 44 + 4 * control, stream);
+                        if (control == 0) mem_w32(aircraft + 12, stream);
+                        if (control == 5) mem_w32(aircraft + 16, stream);
+                        if (control == 7) mem_w32(aircraft + 20, stream);
+                    }
+                } else {
+                    const u32 front = mem_r32(mem_r32(parts + 8) + 4 + 4 * detail);
+                    const u32 middle = mem_r32(mem_r32(parts + 28) + 4 + 4 * detail);
+                    mem_w32(aircraft + 20, mem_r32(mem_r32(parts + 36) + 4 + 4 * detail));
+                    mem_w32(aircraft + 12, front); mem_w32(aircraft + 16, middle);
+                }
+                mem_w32(aircraft, detail); storeTranslation(aircraft + 108);
+                const s32 depth = ((s32)(gte_mfc2(27))) >> detail, radius = mem_r16s(model + 2) >> shift;
+                if (depth >= -radius) {
+                    if (selected || (kind & 4)) mem_w32(aircraft + 84, ((u32)(depth)));
+                    if (screenVisible(depth, radius)) {
+                        rememberCallLocals(); rot_matrix_yxz(position + 16, objectMatrix);
+                        appendHit();
+                        if (kind & 9) {
+                            composeRotation(submeshes + 20); submeshes += K_SUBMESH_STRIDE;
+                        } else {
+                            if (selected && mem_r8(display + 5)) {
+                                const s32 damp = 4096 - AC3_MIN(4096, 4 * (AC3_ABS(mem_r16s(view + 180)) + AC3_ABS(mem_r16s(view + 182))));
+                                const s32 pitchCorrection = wrap_mul(mem_r16s(thrust + 2) >> 4, damp) / 4096;
+                                const s32 yawCorrection = wrap_mul(mem_r16s(thrust + 4) >> 6, damp) / 4096;
+                                const s32 rollCorrection = wrap_mul(mem_r16s(thrust) >> 3, damp) / 4096;
+                                mem_w16(cockpitAngles, mem_r16(view + 180) - ((u32)(pitchCorrection)));
+                                mem_w16(cockpitAngles + 2, mem_r16(view + 182) - ((u32)(yawCorrection)));
+                                rememberCallLocals();
+                                mem_w16(cockpitAngles + 4, mem_r16(view + 184) - ((u32)(rollCorrection)));
+                                rot_matrix_yxz_t(cockpitAngles, aircraft + 88);
+                                for (u32 axis = 0; axis < 3; ++axis)
+                                    mem_w32(aircraft + 108 + 4 * axis, ((u32)(-mem_r16s(view + 44 + 2 * axis) >> (6 - detail))));
+                            } else composeRotation(aircraft + 88);
+                            for (u32 word = 0; word < 5; ++word) gte_ctc2(word, mem_r32(world + 108 + 4 * word));
+                            composeRotation(aircraft + 120);
+                            if (selected) selectedAircraft += K_AIRCRAFT_STRIDE; else otherAircraft += K_AIRCRAFT_STRIDE;
+                        }
+                    }
+                }
+            } else {
+                projectOrigin(dx >> 12, dy >> 12, dz >> 12);
+                mem_w8(statics, mem_r8(display + 1)); mem_w16(statics + 2, mem_r16(display + 2));
+                const u32 modelRef = mem_r32(models + 20) + 4 * mem_r8(display), model = mem_r32(modelRef);
+                mem_w32(statics + 4, modelRef); mem_w32(statics + 16, model);
+                for (u32 axis = 0; axis < 3; ++axis) mem_w16(statics + 8 + 2 * axis, gte_mfc2(25 + axis));
+                if (screenVisible(((s32)(gte_mfc2(27))), mem_r16s(model + 2))) {
+                    if (g_far_statics_cut && far_tile_depth(position) >= ((double)(g_far_statics_cut)) - 64.0)
+                        g_far_statics.push_back({position, modelRef, mem_r8(display + 1), mem_r16(display + 2)});
+                    else {
+                        statics += K_STATIC_STRIDE;
+                        mem_w32(FRAME_AT(frame, 0xAC), statics);
+                    }
+                    appendHit();
+                }
+            }
+        }
+        display += K_DISPLAY_STRIDE;
+    }
+    mem_w32(submeshes + 8, 0xFFFFFFFFu); mem_w32(selectedAircraft, 0xFFFFFFFFu); mem_w32(otherAircraft, 0xFFFFFFFFu);
+    mem_w32(statics + 16, 0);
+    return 0xFFFFFFFFu;
+}
+
+/* 80068334 */
+u32 draw_model_pass(u32 models, u32 orderTable, u32 packets, u32 hitList)
+{
+    
+    GUEST_FRAME(frame, 0x1AD0);
+    const u32 display = FRAME_AT(frame, 0x20), submeshes = FRAME_AT(frame, 0x620), selected = FRAME_AT(frame, 0x1458);
+    const u32 other = FRAME_AT(frame, 0x1638), statics = FRAME_AT(frame, 0x1818);
+    mem_w32(hitList, 0);
+    display_ground_list(display_aircraft_list(display));
+    mem_w32(FRAME_AT(frame, 0x18), hitList); mem_w32(FRAME_AT(frame, 0x10), other); mem_w32(FRAME_AT(frame, 0x14), statics);
+    prepare_model_entries(models, display, submeshes, selected, other, statics, hitList);
+    const u32 work = 0x1F800000u;
+    mem_w32(work, orderTable); mem_w32(work + 4, packets);
+    animate_models(statics, work); animate_submeshes(submeshes, work); animate_aircraft(selected, work);
+    set_rot_matrix(mem_r32(G_WORLD) + 76);
+    terrain_models(statics, work); draw_submeshes(submeshes, work);
+    mem_w16(work + 1012, mem_r16(mem_r32(G_WORLD) + 12));
+    draw_aircraft_models(selected, work); draw_aircraft_models(other, work);
+    return mem_r32(work + 4);
+}
