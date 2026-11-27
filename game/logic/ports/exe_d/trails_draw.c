@@ -24,18 +24,54 @@ static u32 neighbours(u32 mask)
 static s32 magnitude(s32 value)
 { return value < 0 ? wrap_neg(value) : value; }
 
-typedef struct TrailProjection {
-    Memory& m;
-    Gte& gte;
-    u32 x, y, z;
-    struct Vector;
-    /* AC3_TODO: member function Vector relative(u32 point, u32 shift) const */
-    /* AC3_TODO: member function static s32 distance(Vector v) */
-    /* AC3_TODO: member function static u32 scale(s32 distance, s32 threshold) */
-    /* AC3_TODO: member function void load(u32 vertex, Vector v) */
-    /* AC3_TODO: member function Vector interpolate(Vector from, Vector to, u32 t) */
-    /* AC3_TODO: member function void link(u32 ot, u32 packet, u32 words) */
-} TrailProjection;
+/* Camera position the trail samples are taken relative to. */
+typedef struct TrailView { u32 x, y, z; } TrailView;
+typedef struct TrailVector { s32 x, y, z; } TrailVector;
+
+/* A world point relative to the camera, scaled down by `shift`. */
+static TrailVector trail_relative(const TrailView *view, u32 point, u32 shift)
+{
+    return (TrailVector){ wrap_sar((s32)(mem_r32(point) - view->x), shift),
+                          wrap_sar((s32)(mem_r32(point + 4) - view->y), shift),
+                          wrap_sar((s32)(mem_r32(point + 8) - view->z), shift) };
+}
+
+/* Cheap distance estimate: a quarter of the sum of the absolute components. */
+static s32 trail_distance(TrailVector v) { return (magnitude(v.x) + magnitude(v.y) + magnitude(v.z)) >> 2; }
+
+/* Level of detail shift for a distance: 0 near, 1 mid, 2 far. */
+static u32 trail_scale(s32 distance, s32 threshold)
+{
+    return distance > threshold ? 2 : distance > (threshold >> 1) ? 1 : 0;
+}
+
+/* GTE vector register `vertex` (V0..V2) from v. */
+static void trail_load(u32 vertex, TrailVector v)
+{
+    gte_mtc2(vertex * 2, ((u32)v.x & 0xFFFFu) | ((u32)v.y << 16));
+    gte_mtc2(vertex * 2 + 1, (u32)v.z);
+}
+
+/* GTE INTPL: from + (to - from) * t / 4096 (IR0 = t). */
+static TrailVector trail_interpolate(TrailVector from, TrailVector to, u32 t)
+{
+    gte_mtc2(8, t);
+    gte_mtc2(9, (u32)from.x);
+    gte_mtc2(10, (u32)from.y);
+    gte_mtc2(11, (u32)from.z);
+    gte_ctc2(21, (u32)to.x);
+    gte_ctc2(22, (u32)to.y);
+    gte_ctc2(23, (u32)to.z);
+    gte_op(0x980011u);
+    return (TrailVector){ (s32)gte_mfc2(9), (s32)gte_mfc2(10), (s32)gte_mfc2(11) };
+}
+
+/* Link a primitive of `words` words into ordering table entry `ot`. */
+static void trail_link(u32 ot, u32 packet, u32 words)
+{
+    mem_w32(packet, mem_r32(ot) | (words << 24));
+    mem_w32(ot, packet & 0xFFFFFFu);
+}
 
 /* 8007C00C */
 u32 trails_draw_weapons(u32 ot, u32 packets)
@@ -47,7 +83,7 @@ u32 trails_draw_weapons(u32 ot, u32 packets)
     const u32 view = mem_r32(mem_r32(G_WORLD) + 40);
     const s32 width = (mem_r16s(view + 32) >> 1) + 56;
     const s32 height = (mem_r16s(view + 34) >> 1) + 56;
-    TrailProjection projection{g_m, g_gte, mem_r32(view + 4), mem_r32(view + 8), mem_r32(view + 12)};
+    const TrailView projection = { mem_r32(view + 4), mem_r32(view + 8), mem_r32(view + 12) };
     const s32 range = ((s32)(gte_cfc2(26) << 2));
     const s32 detailedRange = range * 3, nearRange = range * 4;
     gte_mtc2(6, 0);
@@ -60,11 +96,11 @@ u32 trails_draw_weapons(u32 ot, u32 packets)
         for (s32 sampleIndex = mem_r32s(ring + 4); sampleIndex < mem_r32s(ring); ++sampleIndex) {
             const u32 index = ((u32)(sampleIndex)) & 31u;
             const u32 sample = ring + K_SAMPLES + 64 * index;
-            const __auto_type center = projection.relative(sample, 10);
-            const s32 distance = TrailProjection::distance(center);
+            const __auto_type center = trail_relative(&projection, sample, 10);
+            const s32 distance = trail_distance(center);
             if (distance > K_MAX_DISTANCE) continue;
-            const u32 shift = TrailProjection::scale(distance, detailedRange);
-            projection.load(0, {center.x >> shift, center.y >> shift, center.z >> shift});
+            const u32 shift = trail_scale(distance, detailedRange);
+            trail_load(0, (TrailVector){center.x >> shift, center.y >> shift, center.z >> shift});
             gte_op(0x180001u);
             const u32 entry = K_SCRATCH + 28 * count, bit = 1u << count;
             mem_w16(entry + 26, shift);
@@ -105,17 +141,17 @@ u32 trails_draw_weapons(u32 ot, u32 packets)
                 const s32 numerator = (depth - (((s32)(gte_cfc2(26))) >> 3)) << 12;
                 const u32 fraction = wrap_div(numerator, depth - neighbourDepth).lo;
                 const u32 neighbourSample = mem_r32(neighbour);
-                projection.load(0, projection.interpolate(projection.relative(sample, shift),
-                    projection.relative(neighbourSample, shift), fraction));
+                trail_load(0, trail_interpolate(trail_relative(&projection, sample, shift),
+                    trail_relative(&projection, neighbourSample, shift), fraction));
                 gte_op(0x180001u);
                 mem_w32(entry + 8, gte_mfc2(14));
                 for (u32 point = 1; point < 4; ++point) {
-                    projection.load(point - 1, projection.interpolate(projection.relative(sample + point * 16, shift),
-                        projection.relative(neighbourSample + point * 16, shift), fraction));
+                    trail_load(point - 1, trail_interpolate(trail_relative(&projection, sample + point * 16, shift),
+                        trail_relative(&projection, neighbourSample + point * 16, shift), fraction));
                 }
                 mem_w32(entry + 4, 0);
             } else {
-                for (u32 point = 1; point < 4; ++point) projection.load(point - 1, projection.relative(sample + point * 16, shift));
+                for (u32 point = 1; point < 4; ++point) trail_load(point - 1, trail_relative(&projection, sample + point * 16, shift));
             }
             gte_op(0x280030u);
             if (depth < 0) mem_w16(entry + 24, 0);
@@ -134,7 +170,7 @@ u32 trails_draw_weapons(u32 ot, u32 packets)
                 mem_w32(packets + 8, mem_r32(previous + 8));
                 mem_w32(packets + 12, mem_r32(next + 4));
                 mem_w32(packets + 16, mem_r32(next + 8));
-                projection.link(bucket, packets, 4);
+                trail_link(bucket, packets, 4);
                 packets += 20;
             } else {
                 for (u32 side = 0; side < 3; ++side) {
@@ -146,7 +182,7 @@ u32 trails_draw_weapons(u32 ot, u32 packets)
                     mem_w32(packets + 24, mem_r32(next + 8));
                     mem_w32(packets + 28, 0);
                     mem_w32(packets + 32, mem_r32(next + 12 + side * 4));
-                    projection.link(bucket, packets, 8);
+                    trail_link(bucket, packets, 8);
                     packets += 36;
                 }
             }
@@ -165,7 +201,7 @@ u32 trails_draw_aircraft(u32 ot, u32 packets)
     const u32 view = mem_r32(mem_r32(G_WORLD) + 40);
     const s32 width = mem_r16s(view + 32) >> 1, height = mem_r16s(view + 34) >> 1;
     const s32 detailedRange = mem_r16s(view + 36) * 12, nearRange = mem_r16s(view + 36) * 8;
-    TrailProjection projection{g_m, g_gte, mem_r32(view + 4), mem_r32(view + 8), mem_r32(view + 12)};
+    const TrailView projection = { mem_r32(view + 4), mem_r32(view + 8), mem_r32(view + 12) };
     for (u32 ringIndex = 0; ringIndex < 32; ++ringIndex) {
         if (!(mask & (1u << ringIndex))) continue;
         const u32 ring = pool + K_POOL_B + 4 + ringIndex * 1288;
@@ -173,14 +209,14 @@ u32 trails_draw_aircraft(u32 ot, u32 packets)
         for (s32 sampleIndex = mem_r32s(ring + 4); sampleIndex < mem_r32s(ring); ++sampleIndex) {
             const u32 index = ((u32)(sampleIndex)) & 31u;
             const u32 sample = ring + K_SAMPLES + 32 * index;
-            TrailProjection::Vector center{
+            TrailVector center = {
                 wrap_sar(((u32)(wrap_sar(mem_r32(sample) + mem_r32(sample + 16), 1))) - projection.x, 10),
                 wrap_sar(((u32)(wrap_sar(mem_r32(sample + 4) + mem_r32(sample + 20), 1))) - projection.y, 10),
                 wrap_sar(((u32)(wrap_sar(mem_r32(sample + 8) + mem_r32(sample + 24), 1))) - projection.z, 10)};
-            const s32 distance = TrailProjection::distance(center);
+            const s32 distance = trail_distance(center);
             if (distance > K_MAX_DISTANCE) continue;
-            const u32 shift = TrailProjection::scale(distance, detailedRange);
-            projection.load(0, {center.x >> shift, center.y >> shift, center.z >> shift});
+            const u32 shift = trail_scale(distance, detailedRange);
+            trail_load(0, (TrailVector){center.x >> shift, center.y >> shift, center.z >> shift});
             gte_op(0x180001u);
             const u32 entry = K_SCRATCH + 24 * count, bit = 1u << count;
             mem_w32(entry + 20, shift);
@@ -206,8 +242,8 @@ u32 trails_draw_aircraft(u32 ot, u32 packets)
             if (!(visible & (1u << i))) continue;
             const u32 entry = K_SCRATCH + i * 24, sample = mem_r32(entry);
             const u32 shift = mem_r32(entry + 20) + 10;
-            projection.load(0, projection.relative(sample, shift));
-            projection.load(1, projection.relative(sample + 16, shift));
+            trail_load(0, trail_relative(&projection, sample, shift));
+            trail_load(1, trail_relative(&projection, sample + 16, shift));
             gte_op(0x280030u);
             mem_w32(entry + 4, gte_mfc2(12));
             mem_w32(entry + 8, gte_mfc2(13));
@@ -225,16 +261,16 @@ u32 trails_draw_aircraft(u32 ot, u32 packets)
                     mem_w32(packets + 8, mem_r32(previous + 4 + side * 4));
                     mem_w32(packets + 12, nextColor);
                     mem_w32(packets + 16, mem_r32(next + 4 + side * 4));
-                    projection.link(bucket, packets, 4);
+                    trail_link(bucket, packets, 4);
                     packets += 20;
                 }
                 continue;
             }
-            const TrailProjection::Vector previousLeft{mem_r16s(previous + 4), mem_r16s(previous + 6), 0};
-            const TrailProjection::Vector previousRight{mem_r16s(previous + 8), mem_r16s(previous + 10), 0};
-            const TrailProjection::Vector nextLeft{mem_r16s(next + 4), mem_r16s(next + 6), 0};
-            const TrailProjection::Vector nextRight{mem_r16s(next + 8), mem_r16s(next + 10), 0};
-    void feather(TrailProjection::Vector left, u32 t, u32 output) {
+            const TrailVector previousLeft = {mem_r16s(previous + 4), mem_r16s(previous + 6), 0};
+            const TrailVector previousRight = {mem_r16s(previous + 8), mem_r16s(previous + 10), 0};
+            const TrailVector nextLeft = {mem_r16s(next + 4), mem_r16s(next + 6), 0};
+            const TrailVector nextRight = {mem_r16s(next + 8), mem_r16s(next + 10), 0};
+    void feather(TrailVector left, u32 t, u32 output) {
                 gte_mtc2(8, t);
                 gte_mtc2(9, ((u32)(left.x)));
                 gte_mtc2(10, ((u32)(left.y)));
@@ -242,7 +278,7 @@ u32 trails_draw_aircraft(u32 ot, u32 packets)
                 mem_w16(output, gte_mfc2(9));
                 mem_w16(output + 2, gte_mfc2(10));
             }
-    void edge(TrailProjection::Vector left, TrailProjection::Vector right, u32 offset) {
+    void edge(TrailVector left, TrailVector right, u32 offset) {
                 gte_ctc2(21, ((u32)(right.x)));
                 gte_ctc2(22, ((u32)(right.y)));
                 feather(left, ((u32)(-192)), packets + offset);
@@ -267,7 +303,7 @@ u32 trails_draw_aircraft(u32 ot, u32 packets)
                 mem_w32(packet + 12, outerFirst ? previousColor : 0);
                 mem_w32(packet + 20, outerFirst ? 0 : nextColor);
                 mem_w32(packet + 28, outerFirst ? nextColor : 0);
-                projection.link(bucket, packet, 8);
+                trail_link(bucket, packet, 8);
             }
             packets += 144;
         }

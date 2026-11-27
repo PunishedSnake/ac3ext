@@ -137,9 +137,9 @@ u32 lock_draw_acquisition(void)
     const s32 innerLeft = x - inset, innerRight = x + inset, innerTop = y - inset, innerBottom = y + inset;
     
     void draw(Point a, Point b) { line(K_LOCK_BLOCKS, K_LOCK_PRIMS, 8, 8, a, b, 0x0000FF); }
-    draw({x, top}, {x, innerTop}); draw({x, bottom}, {x, innerBottom});
-    draw({left, y}, {innerLeft, y}); draw({right, y}, {innerRight, y});
-    draw({innerLeft, top}, {innerRight, top}); draw({innerLeft, bottom}, {innerRight, bottom});
-    draw({left, innerTop}, {left, innerBottom});
+    draw((Point){x, top}, (Point){x, innerTop}); draw((Point){x, bottom}, (Point){x, innerBottom});
+    draw((Point){left, y}, (Point){innerLeft, y}); draw((Point){right, y}, (Point){innerRight, y});
+    draw((Point){innerLeft, top}, (Point){innerRight, top}); draw((Point){innerLeft, bottom}, (Point){innerRight, bottom});
+    draw((Point){left, innerTop}, (Point){left, innerBottom});
     return line(K_LOCK_BLOCKS, K_LOCK_PRIMS, 8, 8, (Point){right, innerTop}, (Point){right, innerBottom}, 0x0000FF);
 }

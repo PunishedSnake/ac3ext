@@ -40,7 +40,7 @@ u32 draw_sky_rings(void)
     u16 clut;
 } TextureTile;
     TextureTile tile_for(u32 a, u32 b) {
-        TextureTile tile{255, 0, 168};
+        TextureTile tile = {255, 0, 168};
         if (mem_r16s(a + kUv) + mem_r16s(b + kUv) >= 0) { tile.u = 0; tile.clut = 170; }
         if ((mem_r16s(a + kUv + 2) + mem_r16s(b + kUv + 2)) >> 1 >= 0) tile.clut += 4;
         else tile.v = 255;

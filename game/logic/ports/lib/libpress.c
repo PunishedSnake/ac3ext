@@ -208,7 +208,7 @@ u32 dct_vlc2(u32 bs, u32 buf, u32 table)
 {
     
     const u32 count = mem_r32(K_VLC_SIZE);
-    Vlc s{};
+    Vlc s = {0};
     u32 limit;
     bool resume = bs == 0;
     if (resume) {

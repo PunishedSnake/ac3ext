@@ -61,9 +61,9 @@ u32 hud_attitude_shape(s32 x, s32 y)
     for (u32 vertex = 0; vertex < 4; ++vertex)
         rot_trans_pers(K_ATTITUDE_VERTICES + 8 * vertex, screens + 4 * vertex, FRAME_AT(frame, 0x38), FRAME_AT(frame, 0x3C));
     set_geom_offset(160, 120);
-    const  AC3_TODO(std::array) < AC3_TODO(std::array) <u32, 3>, 4> faces = {{{0, 2, 1}, {0, 1, 3}, {0, 3, 2}, {1, 2, 3}}};
+    static const u32 faces[4][3] = { {0, 2, 1}, {0, 1, 3}, {0, 3, 2}, {1, 2, 3} };   /* the four faces of the tetrahedron */
     for (u32 face = 0; face < 4; ++face) {
-        const __auto_type& v = faces[face];
+        const u32 *v = faces[face];
         gte_mtc2(12, mem_r32(screens + 4 * v[0]));
         gte_mtc2(14, mem_r32(screens + 4 * v[2]));
         gte_mtc2(13, mem_r32(screens + 4 * v[1]));
@@ -73,7 +73,7 @@ u32 hud_attitude_shape(s32 x, s32 y)
     u32 packet = mem_r32(K_HUD_PACKETS) + 392 + 28 * mem_r32(mem_r32(K_HUD_COUNTS) + 12);
     for (u32 face = 0; face < 4; ++face) {
         if (mem_r32s(areas + 4 * face) <= 0) continue;
-        const __auto_type& v = faces[face];
+        const u32 *v = faces[face];
         for (u32 corner = 0; corner < 3; ++corner) {
             mem_w8(packet + 4 + 8 * corner, 0);
             mem_w8(packet + 5 + 8 * corner, v[corner] == 1 ? 64 : 16);
@@ -85,11 +85,11 @@ u32 hud_attitude_shape(s32 x, s32 y)
         mem_w32(counts + 12, mem_r32(counts + 12) + 1);
     }
     packet = mem_r32(K_HUD_PACKETS) + 2008 + 20 * mem_r32(mem_r32(K_HUD_COUNTS) + 24);
-    const  AC3_TODO(std::array) < AC3_TODO(std::array) <u32, 4>, 6> edges = {{{0, 1, 0, 1}, {0, 2, 0, 2},
-        {0, 3, 1, 2}, {1, 2, 0, 3}, {1, 3, 1, 3}, {2, 3, 2, 3}}};
+    /* edges: two vertices and the two faces that share them */
+    static const u32 edges[6][4] = { {0, 1, 0, 1}, {0, 2, 0, 2}, {0, 3, 1, 2}, {1, 2, 0, 3}, {1, 3, 1, 3}, {2, 3, 2, 3} };
     u32 result = 0;
-    for (u32 edge = 0; edge < edges.size(); ++edge) {
-        const __auto_type& e = edges[edge];
+    for (u32 edge = 0; edge < AC3_COUNT(edges); ++edge) {
+        const u32 *e = edges[edge];
         const bool visible = mem_r32s(areas + 4 * e[2]) >= 0 || mem_r32s(areas + 4 * e[3]) >= 0;
         if (edge == 5 && !visible) result = mem_r32(areas + 12);
         if (!visible) continue;
@@ -114,9 +114,9 @@ u32 hud_horizontal_marks(void)
     u32 packet = mem_r32(K_HUD_PACKETS) + 984 + 16 * mem_r32(mem_r32(K_HUD_COUNTS) + 20);
     const u32 colour[3] = {((u32)(mem_r8(K_HUD_SECONDARY_COLOR) >> 1)),
         ((u32)(mem_r8(K_HUD_SECONDARY_COLOR + 1) >> 1)), ((u32)(mem_r8(K_HUD_SECONDARY_COLOR + 2) >> 1))};
-    const  AC3_TODO(std::array) < AC3_TODO(std::array) <u32, 2>, 3> positions = {{{0, 60}, {260, 290}, {314, 320}}};
+    static const u32 positions[3][2] = { {0, 60}, {260, 290}, {314, 320} };   /* horizon line segments: x from, x to */
     u32 count = 0;
-    for (size_t _i1 = 0; _i1 < AC3_COUNT(positions); ++_i1) { __auto_type ends = (positions)[_i1]; 
+    for (size_t _i1 = 0; _i1 < AC3_COUNT(positions); ++_i1) { const u32 *ends = positions[_i1]; 
         for (u32 component = 0; component < 3; ++component) mem_w8(packet + 4 + component, colour[component]);
         const u32 counts = mem_r32(K_HUD_COUNTS);
         mem_w16(packet + 8, ends[0]); mem_w16(packet + 12, ends[1]);

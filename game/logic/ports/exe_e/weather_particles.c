@@ -32,7 +32,7 @@ static WeatherPosition weather_space(u32 depth, u32 shift, bool scroll)
         const s32 camera = wrap_neg(((s32)(mem_r32(G_SCRATCH + 8 + 4 * axis)))) >> shift;
         return ((u32)(camera)) - gte_mfc2(25 + axis);
     }
-    WeatherPosition position{offset(0), offset(1), offset(2)};
+    WeatherPosition position = {offset(0), offset(1), offset(2)};
     if (scroll) position.y += mem_r32(mem_r32(G_SCENE) + 40) << 7;
     restore_view(); gte_ctc2(7, depth);
     return position;
@@ -63,7 +63,7 @@ static void splice_weather(u32 first, u32 end, u32 last_size, u32 ot_offset)
 void weather_streak_mesh(u32 x, u32 y, u32 z, s32 count, u32 velocity_shift, s32 fall)
 {
     Game& game = * AC3_TODO(this) ;
-    const WeatherPosition position{x, y, z};
+    const WeatherPosition position = {x, y, z};
     const u32 first = game.mem_r32(G_SCRATCH + 4), noise = game.mem_r32(K_EFFECTS);
     weather_vertex(K_VERTEX, position, 0, 8, 8191);
     for (s32 streak = 0; streak < count; ++streak) {

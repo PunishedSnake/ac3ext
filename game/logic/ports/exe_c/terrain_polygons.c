@@ -27,35 +27,6 @@
 #define K_DEPTHS (64)
 
 #define K_SUBDIVIDE_DEPTH (911)
-
-Exact terrain_exact(const Exact* e)
-{
-    if (!(*e).ok || (g_terrain_delta[0] == 0.0 && g_terrain_delta[1] == 0.0 && g_terrain_delta[2] == 0.0)) return (*e);
-    const double view[3] = {(*e).vx + g_terrain_delta[0], (*e).vy + g_terrain_delta[1], (*e).vz + g_terrain_delta[2]};
-    PreciseVertex p;
-    Exact out;
-    out.ok = gte_project_exact(view, p);
-    out.sx = p.sx;
-    out.sy = p.sy;
-    out.vx = p.vx;
-    out.vy = p.vy;
-    out.vz = p.vz;
-    return out;
-}
-
-void terrain_record(u32 packet, const Exact* const* corners, u32 n)
-{
-    PreciseCache::Packet kept;
-    for (u32 i = 0; i < n; ++i) {
-        if (!corners[i]->ok) return;
-        const Exact& e = *corners[i];
-        kept.v[i] = PreciseVertex{e.sx, e.sy, e.vx, e.vy, e.vz};
-    }
-    kept.ok = ((u8)((1u << n) - 1u));
-    kept.fx = g_terrain_kind == 1 ? 6 : 2;
-    g_gte_precise->record_packet(packet, kept);
-}
-
 /* 80061FA8 */
 u32 terrain_patch_0(u32 patch, u32 work, s32 levels, u32 orientation)
 {
@@ -67,8 +38,7 @@ u32 terrain_patch_0(u32 patch, u32 work, s32 levels, u32 orientation)
     }
     gte_op(0x280030);
     const u32 level = AC3_MIN(((u32)((patch - (work + K_PATCH)) / K_PATCH_BYTES)), ((u32)(7u)));
-    if (g_terrain_exact_on)
-        for (u32 i = 0; i < 3; ++i) g_patch_exact[level][i] = terrain_exact(&(g_gte_exact_fifo[i]));
+    
     const u32 packet = mem_r32(work + 4), depthSlot = mem_r32(work + K_ORDER_DEPTH);
     mem_w16(packet + 26, mem_r16(work + K_TEXTURE_PAGE));
     mem_w16(packet + 14, mem_r16(work + K_PALETTE));
@@ -104,8 +74,9 @@ u32 terrain_patch_0(u32 patch, u32 work, s32 levels, u32 orientation)
     if (area < 5375 && levels > 0) levels = 0;
     const s32 nextLevel = wrap_sub(levels, 1);
     if (nextLevel < 0) {
-        const u32 order[4] = orientation & 1u ?  AC3_TODO(std::array) <u32, 4>{1, 3, 0, 2} :  AC3_TODO(std::array) <u32, 4>{0, 1, 2, 3};
-        u32 colours[4], uv, screens;
+        static const u32 order_turned[4] = { 1, 3, 0, 2 }, order_plain[4] = { 0, 1, 2, 3 };
+        const u32 *order = (orientation & 1u) ? order_turned : order_plain;
+        u32 colours[4], uv[4], screens[4];
         for (u32 i = 0; i < 4; ++i) {
             colours[i] = mem_r32(patch + K_VERTEX_BYTES * order[i] + 8);
             uv[i] = mem_r16(patch + K_VERTEX_BYTES * order[i] + 6);
@@ -117,11 +88,7 @@ u32 terrain_patch_0(u32 patch, u32 work, s32 levels, u32 orientation)
         mem_w32(packet, mem_r32(mem_r32(work) + 4 * depthSlot) | 0x0C000000u);
         mem_w32(mem_r32(work) + 4 * depthSlot, packet & 0xFFFFFFu);
         mem_w32(work + 4, mem_r32(work + 4) + 52);
-        if (g_terrain_exact_on) {
-            const Exact* corners[4];
-            for (u32 i = 0; i < 4; ++i) corners[i] = &g_patch_exact[level][order[i]];
-            terrain_record(packet, corners, 4);
-        }
+        
         return 1;
     }
 
@@ -142,7 +109,7 @@ u32 terrain_patch_0(u32 patch, u32 work, s32 levels, u32 orientation)
         for (size_t _i2 = 0; _i2 < 3; ++_i2) { const u32 offset = ((const u32[]){0u, 4u, 8u})[_i2]; mem_w32(child + 36 + offset, mem_r32(patch + K_VERTEX_BYTES * corner + offset)); }
         mem_w32(child + 60, mem_r32(patch + K_SCREENS + 4 * corner));
         mem_w16(child + 70, mem_r16(patch + K_DEPTHS + 2 * corner));
-        if (g_terrain_exact_on && level + 1 < 8) g_patch_exact[level + 1][3] = g_patch_exact[level][corner];
+        
         if (terrain_patch_0(child, work, nextLevel, orientation + turns[i])) {
             const u32 a = patch + K_VERTEX_BYTES * corners[i], b = patch + K_VERTEX_BYTES * corners[(i + 1) & 3u];
             terrain_triangle(a, b, child + 24, work);
@@ -172,7 +139,7 @@ u32 terrain_polygon_patch(u32 polygon, u32 work)
     gte_mtc2(0, xy3); gte_mtc2(1, z3);
     mem_w32(patch + 36, xy3); mem_w16(patch + 40, z3);
     gte_op(0x180001);
-    if (g_terrain_exact_on) g_patch_exact[0][3] = terrain_exact(&(g_gte_exact_fifo[2]));
+    
     const u32 xy0 = mem_r32(vertices + (firstPair & 255u));
     const u32 z0 = mem_r16(vertices + ((firstPair >> 8) & 255u));
     mem_w32(patch, xy0); mem_w16(patch + 4, z0);
@@ -204,26 +171,8 @@ u32 terrain_polygon_list(u32 work, bool gouraud)
         g_terrain_kind = g_terrain_tiles ? (mem_r32(polygon) & 15u) : 0u;
         u32 points[4];
         for (u32 k = 0; k < 4; ++k) points[k] = work + K_PROJECTED_VERTICES + 16 * ((indices >> (8 * k)) & 255u);
-        const Exact* exact[4] = {};
         bool facing = false;
-        if (g_terrain_exact_on) {
-            bool known = true;
-            for (u32 k = 0; k < 4; ++k) {
-                const u32 index = (indices >> (8 * k)) & 255u;
-                exact[k] = index < 64 ? &g_terrain_exact[index] : NULL;
-                known = known && exact[k] && exact[k]->ok;
-            }
-            if (known) {
-    double nclip(u32 a, u32 b, u32 c) {
-                    const Exact &p = *exact[a], &q = *exact[b], &r = *exact[c];
-                    return ((double)(p.sx)) * (q.sy - r.sy) + ((double)(q.sx)) * (r.sy - p.sy) +
-                           ((double)(r.sx)) * (p.sy - q.sy);
-                }
-                facing = nclip(0, 1, 2) > 0.0 || nclip(3, 1, 2) < 0.0;
-            } else {
-                exact[0] = NULL;
-            }
-        }
+        
         const u32 screen0 = mem_r32(points[0]), screen3 = mem_r32(points[3]);
         gte_mtc2(13, mem_r32(points[1])); gte_mtc2(14, mem_r32(points[2])); gte_mtc2(12, screen0);
         gte_op(0x1400006);
@@ -273,7 +222,7 @@ u32 terrain_polygon_list(u32 work, bool gouraud)
         mem_w32(cursor + (gouraud ? 20u : 16u), gte_mfc2(13));
         mem_w32(cursor + (gouraud ? 32u : 24u), gte_mfc2(14));
         mem_w32(cursor + (gouraud ? 44u : 32u), gte_mfc2(12));
-        if (exact[0]) terrain_record(cursor, exact, 4);
+        
         cursor += gouraud ? 52u : 40u;
     }
     mem_w32(work + 4, cursor);

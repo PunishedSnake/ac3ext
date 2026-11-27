@@ -20,9 +20,12 @@ u32 lock_draw_hexagon(u32 index, u32 rgb)
     const s32 radius = mem_r16s(blip + 6), x = mem_r16s(blip + 8), y = mem_r16s(blip + 10);
     const s32 left = x - radius, right = x + radius, top = y - radius, bottom = y + radius;
     const s32 upper = y - (radius >> 1), lower = y + (radius >> 1);
-    for (const __auto_type [off, value] : { AC3_TODO(std::pair) {0u, left}, {4u, x}, {8u, right}, {16u, top},
-                                  {20u, upper}, {24u, lower}, {28u, bottom}})
-        mem_w32(FRAME_AT(frame, off), ((u32)(value)));
+    {
+        /* the bracket's coordinates, as stack locals at these offsets */
+        const struct { u32 offset; s32 value; } locals[] = {
+            {0u, left}, {4u, x}, {8u, right}, {16u, top}, {20u, upper}, {24u, lower}, {28u, bottom} };
+        for (size_t k = 0; k < AC3_COUNT(locals); ++k) mem_w32(FRAME_AT(frame, locals[k].offset), (u32)locals[k].value);
+    }
     if (mem_r32(relation) & 0x100u) {
         polyline(rgb, (Point){left, upper}, (Point){x, top}, (Point){right, upper});
         polyline(rgb, (Point){left, upper}, (Point){left, lower}, (Point){x, bottom});
@@ -61,19 +64,19 @@ u32 lock_draw_cross(u32 index, u32 rgb)
         return count;
     }
     const s32 length = radius >> 2;
-    draw({left, top}, {left + length, top + length});
-    draw({right, top}, {right - length, top + length});
-    draw({left, bottom}, {left + length, bottom - length});
-    draw({right, bottom}, {right - length, bottom - length});
+    draw((Point){left, top}, (Point){left + length, top + length});
+    draw((Point){right, top}, (Point){right - length, top + length});
+    draw((Point){left, bottom}, (Point){left + length, bottom - length});
+    draw((Point){right, bottom}, (Point){right - length, bottom - length});
     if (!(mem_r32(relation) & 0x20u)) return 0;
     const s32 cross = radius >> 3;
-    draw({left - cross, top + cross}, {left + cross, top - cross});
-    draw({right - cross, top - cross}, {right + cross, top + cross});
-    draw({left - cross, bottom - cross}, {left + cross, bottom + cross});
-    draw({right - cross, bottom + cross}, {right + cross, bottom - cross});
+    draw((Point){left - cross, top + cross}, (Point){left + cross, top - cross});
+    draw((Point){right - cross, top - cross}, (Point){right + cross, top + cross});
+    draw((Point){left - cross, bottom - cross}, (Point){left + cross, bottom + cross});
+    draw((Point){right - cross, bottom + cross}, (Point){right + cross, bottom - cross});
     const u32 center = mem_r32(blip + 8);
-    return draw({((s16)(center)), ((s16)(center >> 16))},
-                {((s16)(center)), ((s16)(center >> 16))});
+    return draw((Point){((s16)(center)), ((s16)(center >> 16))},
+                (Point){((s16)(center)), ((s16)(center >> 16))});
 }
 
 /* 8003F520 */
