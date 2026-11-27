@@ -11,8 +11,13 @@
  *   libspu reverb mode / depth  -> core 0 effect mode / effect volume
  *   master volume               -> core 0 master volume
  *
- * Core 0's output feeds core 1, where audsrv (runtime/src/audio_out.c)
- * streams the CD audio (XA music and voice) as PCM; core 1 drives the DAC.
+ * CD audio (XA music and radio voices, or the remastered music that
+ * replaces it, platform/ps2/music.c) is PCM: on the PS1 it entered the
+ * SPU's mixer through the CD input. Here it is streamed into core 0's sound
+ * data input (a looping block transfer from an IOP buffer, refilled half by
+ * half), so the game's CD volume and CD reverb send apply to it in hardware
+ * as they did on the PS1. Core 0's output feeds core 1, which drives the DAC.
+ * No other sound driver is involved (no audsrv).
  *
  * The IOP side is libsd behind sdrdrv's RPC server (ps2sdk). Register
  * changes made during a field are queued as one sceSdProcBatch and sent in
@@ -37,8 +42,8 @@
 
 void rt_log(const char *fmt, ...);
 
-extern unsigned char irx_sdrdrv[];
-extern unsigned int irx_sdrdrv_size;
+extern unsigned char irx_sdrdrv[], irx_libsd[];
+extern unsigned int irx_sdrdrv_size, irx_libsd_size;
 
 #define CORE0          0
 #ifndef SD_CORE_0
@@ -54,7 +59,14 @@ extern unsigned int irx_sdrdrv_size;
 /* Mixer routing bits (SD_PARAM_MMIX): core input (from core 0) dry and wet,
  * and the core's own voices dry and wet. */
 #define MMIX_CORE_INPUT 0x00Fu
+#define MMIX_DATA_DRY   0x0C0u    /* sound data input (our PCM stream), dry */
+#define MMIX_DATA_WET   0x030u    /* ... into the effect unit */
 #define MMIX_VOICES     0xF00u
+
+#define UPLOAD_DMA      1         /* sample uploads use core 1's DMA: core 0's runs the stream */
+#define STREAM_DMA      0
+#define STREAM_HALF     16384u    /* bytes per half buffer: 4096 frames, 85 ms at 48 kHz */
+#define FIFO_FRAMES     32768u    /* EE queue ahead of the stream, 0.68 s */
 
 static int ready;
 static void *iop_buffer;
@@ -63,14 +75,33 @@ static sceSdBatch batch[BATCH_MAX] __attribute__((aligned(64)));
 static void *iop_batch;
 static int batch_count;
 static int effect_mode = -1;
+static int cd_reverb_send;
+
+/* The PCM stream: the EE queue (48 kHz stereo frames), the IOP loop buffer
+ * and the 44.1 -> 48 kHz converter for CD audio. */
+static s16 fifo[FIFO_FRAMES * 2];
+static u32 fifo_read, fifo_write;
+static void *iop_stream;
+static int stream_half = -1;
+static u32 stream_flips;          /* half-buffer changes seen (the stream is running) */
+static u8 half_buffer[STREAM_HALF] __attribute__((aligned(64)));
+static int stream_primed;          /* enough queued to play without gaps */
+#define PRIME_FRAMES 8192u          /* ~170 ms cushion: CD audio arrives a sector at a time */
+static u32 resample_phase;          /* in 1/48000 s units */
+static s16 resample_last[2];
 
 /* ---- batch -------------------------------------------------------------- */
 
 /* sdrdrv's RPC buffer is 64 bytes, so a batch is sent the way libsd takes
  * it on the IOP: copied to IOP memory, then sceSdProcBatch on that copy. */
+static void stream_pump(void);
+
 void spu2_flush(void)
 {
-    if (!ready || !batch_count)
+    if (!ready)
+        return;
+    stream_pump();
+    if (!batch_count)
         return;
     u32 bytes = ((u32)batch_count * sizeof(sceSdBatch) + 63u) & ~63u;
     FlushCache(0);
@@ -145,8 +176,8 @@ void snd_hw_ram_write(u32 addr, u32 size)
         memcpy(upload, ram + a, n);
         FlushCache(0);
         sceSdTransToIOP(upload, iop_buffer, n, 1);
-        sceSdRemote(1, rSdVoiceTrans, CORE0, SD_TRANS_WRITE | SD_TRANS_MODE_DMA, iop_buffer, sound_address(a), n);
-        sceSdRemote(1, rSdVoiceTransStatus, CORE0, 1);
+        sceSdRemote(1, rSdVoiceTrans, UPLOAD_DMA, SD_TRANS_WRITE | SD_TRANS_MODE_DMA, iop_buffer, sound_address(a), n);
+        sceSdRemote(1, rSdVoiceTransStatus, UPLOAD_DMA, 1);
     }
 }
 
@@ -197,11 +228,16 @@ void snd_hw_reverb(const struct snd_reverb *rv)
         spu2_flush();
         static union { sceSdEffectAttr attr; u8 rpc[64]; } msg __attribute__((aligned(64)));   /* sent as 64 bytes */
         memset(&msg, 0, sizeof msg);
-        msg.attr = (sceSdEffectAttr){ .core = CORE0, .mode = rv->mode | SD_EFFECT_MODE_CLEAR,
-                                      .delay = rv->delay, .feedback = rv->feedback };
+        msg.attr = (sceSdEffectAttr){ .core = CORE0, .mode = rv->mode, .delay = rv->delay, .feedback = rv->feedback };
         sceSdRemote(1, rSdSetEffectAttr, CORE0, &msg.attr);
+        /* Cleared through core 1's DMA channel: core 0's carries the PCM
+         * stream, and libsd's own clear (SD_EFFECT_MODE_CLEAR) would wait for
+         * it forever. */
+        sceSdRemote(1, rSdClearEffectWorkArea, CORE0, UPLOAD_DMA, rv->mode);
         effect_mode = rv->mode;
     }
+    cd_reverb_send = rv->cd_reverb;
+    set_param(SD_CORE_0 | SD_PARAM_MMIX, MMIX_VOICES | MMIX_DATA_DRY | (cd_reverb_send ? MMIX_DATA_WET : 0));
     set_switch(SD_CORE_0 | SD_SWITCH_VMIXEL, rv->voices);
     set_switch(SD_CORE_0 | SD_SWITCH_VMIXER, rv->voices);
     set_param(SD_CORE_0 | SD_PARAM_EVOLL, (u16)(rv->depth[0] & 0x7FFF));
@@ -221,9 +257,99 @@ void spu2_report(void)
     for (int v = 0; v < 24; v++)
         sounding += sceSdRemote(1, rSdGetParam, SD_VOICE(CORE0, v) | SD_VPARAM_ENVX) != 0;
     u32 ended = (u32)sceSdRemote(1, rSdGetSwitch, SD_CORE_0 | SD_SWITCH_ENDX);
-    rt_log("spu2: %d voices sounding, ENDX %06X\n", sounding, (unsigned)ended);
+    rt_log("spu2: %d voices sounding, ENDX %06X; stream %u half-buffers played, %u frames queued\n", sounding,
+           (unsigned)ended, (unsigned)stream_flips, (unsigned)(fifo_write - fifo_read));
 }
 #endif
+
+/* ---- the PCM stream ------------------------------------------------------- */
+
+/* 48 kHz stereo frames into the queue (remastered music comes this way). */
+void spu2_pcm_push(const s16 *frames, int count)
+{
+    for (int i = 0; i < count; i++) {
+        if (fifo_write - fifo_read >= FIFO_FRAMES)   /* full: drop the oldest */
+            fifo_read = fifo_write - (FIFO_FRAMES - 1u);
+        u32 at = (fifo_write % FIFO_FRAMES) * 2u;
+        fifo[at] = frames[i * 2];
+        fifo[at + 1] = frames[i * 2 + 1];
+        fifo_write++;
+    }
+}
+
+/* CD audio from the model (44.1 kHz), converted to 48 kHz by linear
+ * interpolation. */
+void dev_audio_submit(const s16 *frames, int count)
+{
+    s16 out[256 * 2];
+    int n = 0;
+    for (int i = 0; i < count; i++) {
+        for (; resample_phase < 48000u; resample_phase += 44100u) {
+            u32 t = resample_phase;
+            for (int ch = 0; ch < 2; ch++)
+                out[n * 2 + ch] = (s16)((resample_last[ch] * (s32)(48000u - t) + frames[i * 2 + ch] * (s32)t) / 48000);
+            if (++n == 256) {
+                spu2_pcm_push(out, n);
+                n = 0;
+            }
+        }
+        resample_phase -= 48000u;
+        resample_last[0] = frames[i * 2];
+        resample_last[1] = frames[i * 2 + 1];
+    }
+    if (n)
+        spu2_pcm_push(out, n);
+}
+
+/* One half of the loop buffer from the queue, in the SPU2's input layout:
+ * 512-byte runs of 256 left samples, then 256 right, alternating. */
+static void stream_fill(int half)
+{
+    s16 *dst = (s16 *)half_buffer;
+    u32 queued = fifo_write - fifo_read;
+    if (!stream_primed && queued >= PRIME_FRAMES)
+        stream_primed = 1;
+    else if (stream_primed && queued == 0)
+        stream_primed = 0;            /* ran dry (the CD stopped): build the cushion again */
+    for (u32 block = 0; block < STREAM_HALF / 1024u; block++, dst += 512) {
+        for (int i = 0; i < 256; i++) {
+            s16 l = 0, r = 0;
+            if (stream_primed && fifo_read != fifo_write) {
+                u32 at = (fifo_read % FIFO_FRAMES) * 2u;
+                l = fifo[at];
+                r = fifo[at + 1];
+                fifo_read++;
+            }
+            dst[i] = l;
+            dst[256 + i] = r;
+        }
+    }
+    FlushCache(0);
+    sceSdTransToIOP(half_buffer, (u8 *)iop_stream + (u32)half * STREAM_HALF, STREAM_HALF, 1);
+}
+
+/* Once per field: when the hardware moves to the other half, refill the one
+ * it left. */
+static void stream_pump(void)
+{
+    if (!iop_stream)
+        return;
+    int playing = (int)((u32)sceSdRemote(1, rSdBlockTransStatus, STREAM_DMA, 0) >> 24) & 1;
+    if (playing != stream_half) {
+        stream_half = playing;
+        stream_flips++;
+        stream_fill(1 - playing);
+    }
+}
+
+void snd_hw_cd_settings(const s32 vol[2], int mix, int reverb)
+{
+    if (!ready)
+        return;
+    (void)reverb;   /* the send follows the reverb settings (snd_hw_reverb) */
+    set_param(SD_CORE_0 | SD_PARAM_BVOLL, mix ? (u16)(vol[0] & 0x7FFF) : 0);
+    set_param(SD_CORE_0 | SD_PARAM_BVOLR, mix ? (u16)(vol[1] & 0x7FFF) : 0);
+}
 
 /* ---- start-up ------------------------------------------------------------ */
 
@@ -232,24 +358,32 @@ void spu2_report(void)
 int spu2_init(void)
 {
     int ret;
-    if (SifExecModuleBuffer(irx_sdrdrv, irx_sdrdrv_size, 0, NULL, &ret) < 0 || ret == 1) {
-        rt_log("spu2: could not load sdrdrv; sound effects disabled\n");
+    if (SifExecModuleBuffer(irx_libsd, irx_libsd_size, 0, NULL, &ret) < 0 ||
+        SifExecModuleBuffer(irx_sdrdrv, irx_sdrdrv_size, 0, NULL, &ret) < 0 || ret == 1) {
+        rt_log("spu2: could not load libsd/sdrdrv; no sound\n");
         return -1;
     }
-    rt_log("spu2: sdrdrv loaded (%d)\n", ret);
     sceSdRemoteInit();
-    rt_log("spu2: rpc bound\n");
+    sceSdRemote(1, rSdInit, 0);   /* SD_INIT_COLD */
     iop_buffer = SifAllocIopHeap(UPLOAD_CHUNK);
     iop_batch = SifAllocIopHeap(sizeof batch);
-    if (!iop_buffer || !iop_batch) {
-        rt_log("spu2: no IOP memory for uploads\n");
+    iop_stream = SifAllocIopHeap(2 * STREAM_HALF);
+    if (!iop_buffer || !iop_batch || !iop_stream) {
+        rt_log("spu2: no IOP memory\n");
         return -1;
     }
     ready = 1;
-    int core1_mix = sceSdRemote(1, rSdGetParam, SD_CORE_1 | SD_PARAM_MMIX);
-    rt_log("spu2: core 1 mix %x\n", core1_mix);
-    set_param(SD_CORE_1 | SD_PARAM_MMIX, (u32)core1_mix | MMIX_CORE_INPUT);
-    set_param(SD_CORE_0 | SD_PARAM_MMIX, MMIX_VOICES);
+    /* Core 1 passes core 0 through to the outputs. */
+    set_param(SD_CORE_1 | SD_PARAM_MMIX, MMIX_CORE_INPUT);
+    set_param(SD_CORE_1 | SD_PARAM_AVOLL, 0x7FFF);
+    set_param(SD_CORE_1 | SD_PARAM_AVOLR, 0x7FFF);
+    set_param(SD_CORE_1 | SD_PARAM_MVOLL, 0x3FFF);
+    set_param(SD_CORE_1 | SD_PARAM_MVOLR, 0x3FFF);
+    /* Core 0: the game's voices and the CD stream, dry, into its effect unit
+     * as the game asks. */
+    set_param(SD_CORE_0 | SD_PARAM_MMIX, MMIX_VOICES | MMIX_DATA_DRY);
+    set_param(SD_CORE_0 | SD_PARAM_BVOLL, 0x7FFF);
+    set_param(SD_CORE_0 | SD_PARAM_BVOLR, 0x7FFF);
     set_switch(SD_CORE_0 | SD_SWITCH_VMIXL, 0xFFFFFF);
     set_switch(SD_CORE_0 | SD_SWITCH_VMIXR, 0xFFFFFF);
     set_switch(SD_CORE_0 | SD_SWITCH_VMIXEL, 0);
@@ -259,8 +393,11 @@ int spu2_init(void)
     set_addr(SD_CORE_0 | SD_ADDR_EEA, EFFECT_END);
     snd_hw_reset();
     spu2_flush();
-    rt_log("spu2: 24 voices on core 0, sound RAM at %05X, core 1 mix %03X\n", SOUND_BASE,
-           (unsigned)core1_mix | MMIX_CORE_INPUT);
+    /* Start the stream on silence. */
+    stream_fill(0);
+    stream_fill(1);
+    sceSdRemote(1, rSdBlockTrans, STREAM_DMA, SD_TRANS_WRITE | SD_TRANS_LOOP, iop_stream, 2 * STREAM_HALF, 0);
+    rt_log("spu2: 24 voices + CD stream on core 0, sound RAM at %05X\n", SOUND_BASE);
     return 0;
 }
 

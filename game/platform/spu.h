@@ -50,8 +50,17 @@ void snd_hw_loop(int v, u32 addr);
 void snd_hw_keys(u32 on, u32 off);
 void snd_hw_master(const s16 vol[2], const s16 mode[2]);
 void snd_hw_reverb(const struct snd_reverb *rv);
+void snd_hw_cd_settings(const s32 vol[2], int mix, int reverb);
 
-/* Mixed output, SPU_MIX_RATE stereo frames: the platform's audio output. */
+/* Set while cd.c decodes a sector whose audio is replaced (hardware sound). */
+extern int spu_cd_output_muted;
+
+/* Platform music replacement: 1 if the platform plays its own audio for
+ * this XA sector (file, channel, coding byte, disc LBA); default 0. */
+int music_replace_sector(u8 file, u8 channel, u8 coding, u32 lba);
+
+/* Mixed output, SPU_MIX_RATE stereo frames: the platform's audio output
+ * (with hardware sound: the CD audio only). */
 void dev_audio_submit(const s16 *frames, int count);
 
 #endif

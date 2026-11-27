@@ -206,7 +206,16 @@ static void xa_resample(const s16 *left, const s16 *right, int count, u32 rate)
         dev_spu_cd_push(out, fill);
 }
 
-static void xa_decode_sector(const u8 *s)
+__attribute__((weak)) int music_replace_sector(u8 file, u8 channel, u8 coding, u32 lba)
+{
+    (void)file; (void)channel; (void)coding; (void)lba;
+    return 0;
+}
+#ifndef SPU_HARDWARE_BUILD
+__attribute__((weak)) int spu_cd_output_muted;
+#endif
+
+static void xa_decode_sector(const u8 *s, u32 lba)
 {
     u8 submode = s[SUB_MODE];
     if (!(submode & SUBMODE_AUDIO) || (submode & SUBMODE_DATA) || !xa.enabled)
@@ -246,10 +255,14 @@ static void xa_decode_sector(const u8 *s)
             }
         }
     }
+    /* The game's model always hears the disc's audio; the platform may play
+     * its own (remastered music) in place of this sector. */
+    spu_cd_output_muted = music_replace_sector(s[SUB_FILE], s[SUB_CHANNEL], coding, lba);
     if (stereo)
         xa_resample(xa.pcm[0], xa.pcm[1], count[0] < count[1] ? count[0] : count[1], rate);
     else
         xa_resample(xa.pcm[0], xa.pcm[0], count[0], rate);
+    spu_cd_output_muted = 0;
 }
 
 /* ---- the drive ------------------------------------------------------ */
@@ -268,7 +281,7 @@ static int read_next(void)
         return -1;
     cd.lba++;
     if (!(cd.buffer[SUB_MODE] & SUBMODE_DATA)) {
-        xa_decode_sector(cd.buffer);
+        xa_decode_sector(cd.buffer, cd.lba - 1);
         return 0;
     }
     cd.buffer_full = 1;

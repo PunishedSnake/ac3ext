@@ -6,7 +6,8 @@
  *      the USB storage stack and the game folder (runtime/src/storage.c):
  *      mass:/AC3EXT/, or host: under PCSX2.
  *   2. SIO2MAN + PADMAN from the console ROM, libpad on both ports.
- *   3. The GS (runtime GPU front end + GS backend) and audio output (audsrv).
+ *   3. The GS (runtime GPU front end + GS backend) and the SPU2 (libsd +
+ *      sdrdrv: the game's voices and the CD audio stream).
  *   4. DISC1.BIN opened as the game disc; ACE3.BIN loaded into guest RAM for
  *      its data (the code in it is not run: the game is our C).
  *   5. The game's frame loop: boot, then one phase step after another.
@@ -36,8 +37,6 @@ void iop_init(void);
 const char *storage_init(const char *override);
 FILE *storage_open_mode(const char *name, const char *mode);
 int rt_display_init(void);   /* runtime/src/display.c, renamed in this build */
-int audio_out_init(void);
-void audio_out_push(const s16 *frames, u32 count);
 void rt_log(const char *fmt, ...);
 void rt_fatal(const char *fmt, ...);
 
@@ -47,13 +46,12 @@ void ps2_pad_poll(u32 field, struct psx_pad pads[2]);
 void card_store_tick(void);
 void gpu_vblank(void);   /* runtime/src/gpu.c: present the field, wait for the real vblank */
 int spu2_init(void);
+void music_init(void);
 void spu2_flush(void);
 void spu2_report(void);
 
 extern u8 g_ram[];                 /* guest RAM, shared with the runtime GPU */
 static u8 scratchpad[MEM_SCRATCH_SIZE] __attribute__((aligned(64)));
-
-void dev_audio_submit(const s16 *frames, int count) { audio_out_push(frames, (u32)count); }
 
 /* Once per field: deferred memory card writes, and a heartbeat in the log
  * every ten seconds of game time (field count and the running phase). */
@@ -109,8 +107,7 @@ int main(int argc, char **argv)
     else
         ps2_pad_init();
     rt_display_init();
-    audio_out_init();
-    spu2_init();
+    spu2_init();   /* all sound: libsd + sdrdrv, voices and CD stream on SPU2 */
 
     g_mem_ram = g_ram;
     g_mem_scratch = scratchpad;
@@ -123,6 +120,7 @@ int main(int argc, char **argv)
         rt_fatal("could not open DISC1.BIN (run tools/prepare_gamefiles.py)\n");
     if (!load_executable())
         rt_fatal("could not load ACE3.BIN\n");
+    music_init();   /* remastered music, if MUSIC/ was prepared */
 
     u32 phase = boot_game();
     for (;;) {

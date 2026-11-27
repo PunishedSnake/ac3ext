@@ -16,8 +16,8 @@ GSKIT   ?= $(PS2DEV)/gsKit
 # The game: everything in game/ except the host-only pieces.
 GAME_SRCS = $(filter-out game/platform/ps2/%,$(shell find game -name '*.c' | sort)) \
             $(wildcard game/platform/ps2/*.c)
-# Runtime pieces reused as the PS2 device layer (GPU -> GS, audio, storage, IOP).
-RT_REUSE  = gpu gpu_raster gs_backend display audio_out storage iop prof
+# Runtime pieces reused as the PS2 device layer (GPU -> GS, storage, IOP).
+RT_REUSE  = gpu gpu_raster gs_backend display storage iop prof
 RT_SRCS   = $(addprefix runtime/src/,$(addsuffix .c,$(RT_REUSE)))
 
 GAME_OBJS = $(patsubst %.c,$(BUILD)/%.o,$(GAME_SRCS))
@@ -28,7 +28,7 @@ PSXRECOMP ?= third_party/psxrecomp
 # The reused runtime files include the recompiler's CPU state header (types only).
 EE_INCS    = -Igame -Igame/include -Iruntime/include -I$(PSXRECOMP)/runtime/include -I$(GSKIT)/include
 EE_LDFLAGS = -L$(GSKIT)/lib
-EE_LIBS    = -lgskit -ldmakit -ldma -laudsrv -lsdr -lpad -lpatches -lfileXio -lm
+EE_LIBS    = -lgskit -ldmakit -ldma -lsdr -lpad -lpatches -lfileXio -lm
 EE_CFLAGS  = -DAC3_NATIVE_PS2 -DAC3_HOST_BOOT -DAC3_SIO_LOG -std=gnu11 -O2 \
              -Werror=implicit-function-declaration -Werror=incompatible-pointer-types -Werror=int-conversion
 # TEST_SCRIPT=1: scripted pad input (game/platform/ps2/pad.c) for unattended runs.

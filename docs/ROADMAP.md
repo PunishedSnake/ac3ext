@@ -8,7 +8,7 @@ Every device on PS2 hardware instead of a software model on the EE:
 
 | Device | Today on the PS2 | Target |
 | --- | --- | --- |
-| Sound | done: 24 voices on SPU2 core 0 (platform/ps2/spu2.c); CD audio (XA) streamed as PCM into core 1 through audsrv | own sdrdrv block-transfer stream for the CD audio, dropping audsrv |
+| Sound | done: everything on SPU2 core 0 through libsd/sdrdrv (platform/ps2/spu2.c): the 24 voices, and the CD audio as a PCM stream into the sound data input, where the game's CD volume and reverb send apply; no audsrv | — |
 | Movies | done: IPU (platform/ps2/ipu.c, frames re-encoded as MPEG-2 intra) | — |
 | Graphics | the GS draws everything (runtime/src/gs_backend.c), but into a PS1-sized copy of PS1 VRAM in GS memory | resolution-independent rendering: the display buffers as 2x render targets (sharing the movie framebuffer's GS pages), uploads and copies into them resolved with scaled sprites; then sub-pixel vertices from the GTE for the 3D scene |
 | Geometry (GTE) | C model of the GTE | VU0 macro mode for transforms; VU1 microprograms for whole meshes |
@@ -38,7 +38,9 @@ game folder:
 
 - checks and merges the two discs (done today by tools/prepare_gamefiles.py),
 - applies the chosen translation patch (Load Word Team, Project NEMO),
-- replaces the music with the higher-quality AppenDisc tracks when given,
+- replaces the music with the 2024 remastered soundtrack when given (done as
+  tools/music/match_remaster.py: 23 of the 43 tracks are found in the game's
+  music channels; the others are not used in-game in that form),
 - re-encodes data into native PS2 formats (textures for the GS, sound
   banks for SPU2, movies for the IPU),
 - builds the memory card Browser icons from the user's own model export,

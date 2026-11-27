@@ -82,7 +82,7 @@ fallback while the SPU2 path is brought up.
 | CD | cd.c | identical, audio bit-identical | disc.c: DISC1.BIN (merged image) via the runtime's storage |
 | Pads | machine.c | identical | pad.c: libpad, DualShock 2 → PS1 DualShock |
 | GPU | (libgpu calls) | upstream model on the host | gpu.c: GP0/GP1 commands into the runtime GPU → GS |
-| SPU | spu.c | identical, audio bit-identical | same file, mixed stream out through audsrv; SPU2 voices next |
+| SPU | spu.c | identical, audio bit-identical | spu2.c: voices and CD stream on SPU2 core 0 (libsd + sdrdrv); music.c: remastered music |
 
 ## Building and running the native game
 
@@ -104,3 +104,14 @@ goes through the title and menus, and reaches mission flight (phase
 Known gaps: movies run below full speed in PCSX2's software renderer (to be
 measured on hardware; the IPU is the real fix); no real-vblank pacing yet
 (the game runs as fast as the GS backend presents); sound is software-mixed.
+
+## Remastered music
+
+`python3 tools/music/match_remaster.py GAMEDIR/DISC1.BIN OST.zip -o GAMEDIR`
+finds the tracks of the 2024 remastered soundtrack in the disc's XA music
+channels (onset fingerprints, then waveform alignment and a waveform check),
+matches their loudness to the game's, and writes `GAMEDIR/MUSIC/` (Tnn.PCM at
+48 kHz, MAP.TXT). The native build plays the remastered audio in place of
+each matched XA sector (platform/ps2/music.c), so the game's own streaming
+still drives timing, loops and seeks. Generated from the user's files; never
+committed.

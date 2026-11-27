@@ -57,6 +57,7 @@ __attribute__((weak)) void snd_hw_loop(int v, u32 addr) { (void)v; (void)addr; }
 __attribute__((weak)) void snd_hw_keys(u32 on, u32 off) { (void)on; (void)off; }
 __attribute__((weak)) void snd_hw_master(const s16 vol[2], const s16 mode[2]) { (void)vol; (void)mode; }
 __attribute__((weak)) void snd_hw_reverb(const struct snd_reverb *rv) { (void)rv; }
+__attribute__((weak)) void snd_hw_cd_settings(const s32 vol[2], int mix, int reverb) { (void)vol; (void)mix; (void)reverb; }
 
 #define SPU_RAM_SIZE   0x80000u
 #define SPU_VOICES     24
@@ -730,24 +731,16 @@ void dev_spu_pump(void)
 }
 
 #ifdef SPU_HARDWARE
-/* CD audio with hardware voices: scaled by the CD and master volumes as the
- * SPU would, and sent to the audio output (the voices mix on SPU2). */
+/* CD audio with hardware voices: the frames go to SPU2's sound data input,
+ * where the hardware applies the CD volume, reverb send and master volume
+ * (snd_hw_cd_settings). Sectors whose music is replaced (platform/ps2/
+ * music.c) still feed the model above but are not played. */
+int spu_cd_output_muted;
+
 static void cd_output(const s16 *frames, int count)
 {
-    if (!spu.cd_mix)
-        return;
-    s16 out[512 * 2];
-    while (count > 0) {
-        int n = count > 512 ? 512 : count;
-        for (int i = 0; i < n; i++)
-            for (int ch = 0; ch < 2; ch++) {
-                s32 v = (frames[i * 2 + ch] * spu.cd_vol[ch]) >> 15;
-                out[i * 2 + ch] = sat16((v * spu.master_cur[ch]) >> 14);
-            }
-        dev_audio_submit(out, n);
-        frames += n * 2;
-        count -= n;
-    }
+    if (!spu_cd_output_muted)
+        dev_audio_submit(frames, count);
 }
 #endif
 
@@ -1054,6 +1047,7 @@ void psx_spu_set_common_attr(u32 p)
     if (SET(SC_CD_REVERB))  spu.cd_reverb = (s32)mem_r32(p + CA_CD_REVERB) == LIB_ON;
     if (SET(SC_CD_MIX))     spu.cd_mix = (s32)mem_r32(p + CA_CD_MIX) == LIB_ON;
 #undef SET
+    snd_hw_cd_settings(spu.cd_vol, spu.cd_mix, spu.cd_reverb);
     snd_hw_master(spu.mvol, spu.mvol_mode);
     reverb_report();
     mem_w16(p + CA_MVOLX_L, (u32)spu.master_cur[0]);
