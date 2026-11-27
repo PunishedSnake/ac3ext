@@ -76,7 +76,9 @@ void dev_cd_tick(void) { g_machine->cd.tick(); }
 int  dev_cd_debt_frames(void) { return g_machine->cd.debt_frames(); }
 void dev_cd_stream_ahead(void) { g_machine->cd.stream_ahead(); }
 void dev_spu_pump(void) { g_machine->spu.pump(); }
+#ifndef AC3_OWN_MDEC
 void dev_mdec_in(u32 buf, u32 mode) { g_machine->mdec.in(buf, mode); }
+#endif
 
 /* The runner's hooks live on upstream's Machine; forward to them and keep
  * its field counter in step (the runner loops on machine.vblank()). */

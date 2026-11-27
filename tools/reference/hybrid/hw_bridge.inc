@@ -151,13 +151,21 @@ u32 psx_cd_mix(u32 vol) { return g_machine->cd_mix(vol); }
 #ifndef AC3_OWN_MACHINE
 u32 psx_dec_dct_out_sync(u32 mode) { return g_machine->dec_dct_out_sync(mode); }
 #endif
+#ifndef AC3_OWN_MDEC
 u32 psx_dec_dct_reset(u32 mode) { return g_machine->dec_dct_reset(mode); }
+#endif
 #ifndef AC3_OWN_MACHINE
 u32 psx_dec_dct_in(u32 buf, u32 mode) { return g_machine->dec_dct_in(buf, mode); }
 #endif
+#ifndef AC3_OWN_MDEC
 u32 psx_dec_dct_out(u32 dst, u32 words) { return g_machine->dec_dct_out(dst, words); }
+#endif
+#ifndef AC3_OWN_MDEC
 u32 psx_dec_dct_in_callback(u32 fn) { return g_machine->dec_dct_in_callback(fn); }
+#endif
+#ifndef AC3_OWN_MDEC
 u32 psx_dec_dct_out_callback(u32 fn) { return g_machine->dec_dct_out_callback(fn); }
+#endif
 #ifndef AC3_OWN_MACHINE
 u32 psx_stop_callback(void) { return g_machine->stop_callback(); }
 #endif
@@ -190,4 +198,6 @@ void psx_get_draw_env(u32 arg0) { g_machine->get_draw_env(arg0); }
 #ifndef AC3_OWN_MACHINE
 void psx_get_disp_env(u32 arg0) { g_machine->get_disp_env(arg0); }
 #endif
+#ifndef AC3_OWN_MDEC
 u32 psx_dec_dct_put_env(u32 arg0) { return g_machine->dec_dct_put_env(arg0); }
+#endif

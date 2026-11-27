@@ -1,0 +1,234 @@
+/*
+ * platform/mdec.c - the PS1 movie decoder (libpress DecDCT*), in software.
+ *
+ * The game's movies (title, briefings, endings) are STR streams: each frame
+ * is a run-length coded stream of DCT blocks, which the game hands to
+ * DecDCTin and pulls back as 16-bit or 24-bit pixels, one 16x16 macroblock
+ * column at a time, with DecDCTout.
+ *
+ * Coded stream: a 32-bit MDEC command word (low 16 bits: length in words),
+ * then per 8x8 block a header half-word (quantiser scale << 10 | DC level)
+ * and run/level half-words (run of zero coefficients << 10 | level) up to an
+ * end-of-block code. A macroblock is six blocks: Cr, Cb (8x8 chroma for the
+ * whole 16x16) and four 8x8 luma blocks.
+ *
+ * Results match upstream AC3-decomp's reference decoder bit for bit (same
+ * rounding), so movie frames are identical on the host check. The PS2 has a
+ * hardware decoder for this job (the IPU); it replaces this file once movie
+ * output is verified against it.
+ */
+#include "core/hw.h"
+#include "core/mem.h"
+#include "platform/machine.h"
+
+#include <math.h>
+#include <string.h>
+
+u32 call_guest(u32 fn, u32 a0, u32 a1);
+
+#define MDEC_END_OF_BLOCK   0xFE00u
+#define MDEC_MAX_WORDS      (512u * 1024u / 4u)   /* longest coded frame accepted */
+#define MDEC_CMD_DEPTH_SHIFT 27                    /* 2 = 24-bit output, else 15-bit */
+#define MDEC_CMD_STP_BIT    0x02000000u            /* set bit 15 of 15-bit pixels */
+#define MDEC_CMD_15BIT      0x08000000u
+
+/* Coefficient order within a block (standard zig-zag scan). */
+static const u8 zigzag[64] = {
+     0,  1,  8, 16,  9,  2,  3, 10, 17, 24, 32, 25, 18, 11,  4,  5,
+    12, 19, 26, 33, 40, 48, 41, 34, 27, 20, 13,  6,  7, 14, 21, 28,
+    35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51,
+    58, 59, 52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63,
+};
+
+/* libpress's default quantisation matrix (DecDCTPutEnv replaces it). */
+static const u8 default_quant[64] = {
+     2, 16, 19, 22, 26, 27, 29, 34, 16, 16, 22, 24, 27, 29, 34, 37,
+    19, 22, 26, 27, 29, 34, 34, 38, 22, 22, 26, 27, 29, 34, 37, 40,
+    22, 26, 27, 29, 32, 35, 40, 48, 26, 27, 29, 32, 35, 40, 48, 58,
+    26, 27, 29, 34, 38, 46, 56, 69, 27, 29, 35, 38, 46, 56, 69, 83,
+};
+
+static struct {
+    u8  quant[64];
+    u8  quant_loaded;
+    u32 stream;            /* guest address of the command word, 0 = idle */
+    u32 read_pos, end;     /* coded data still to decode */
+    u8  out_24bit, out_stp;
+    u32 in_callback, out_callback;
+} mdec;
+
+/* IDCT basis: basis[x][u] = C(u) cos((2x + 1) u pi / 16). */
+static double basis[8][8];
+static int basis_ready;
+
+static void basis_init(void)
+{
+    for (int x = 0; x < 8; x++)
+        for (int u = 0; u < 8; u++)
+            basis[x][u] = cos((2.0 * x + 1.0) * u * 3.14159265358979 / 16.0) *
+                          (u == 0 ? 0.353553390593274 : 0.5);
+    basis_ready = 1;
+}
+
+static const u8 *quant_table(void)
+{
+    return mdec.quant_loaded ? mdec.quant : default_quant;
+}
+
+/* Separable 8x8 inverse DCT, rows then columns, rounded and clamped to the
+ * signed 9-bit range the colour conversion takes. */
+static void idct_block(const s16 coef[64], s16 out[64])
+{
+    double rows[64];
+    if (!basis_ready)
+        basis_init();
+    for (int y = 0; y < 8; y++)
+        for (int x = 0; x < 8; x++) {
+            double sum = 0;
+            for (int u = 0; u < 8; u++)
+                sum += basis[x][u] * coef[y * 8 + u];
+            rows[y * 8 + x] = sum;
+        }
+    for (int x = 0; x < 8; x++)
+        for (int y = 0; y < 8; y++) {
+            double sum = 0;
+            for (int v = 0; v < 8; v++)
+                sum += basis[y][v] * rows[v * 8 + x];
+            int value = (int)(sum + (sum < 0 ? -0.5 : 0.5));
+            out[y * 8 + x] = (s16)(value < -256 ? -256 : value > 255 ? 255 : value);
+        }
+}
+
+static int sign_extend10(u32 v)
+{
+    int x = (int)(v & 0x3FF);
+    return (x & 0x200) ? x - 0x400 : x;
+}
+
+/* Decodes the next block of the stream into pixels; 0 when the data ran out. */
+static int decode_block(u32 *pos, u32 end, s16 out[64])
+{
+    const u8 *q = quant_table();
+    s16 coef[64];
+    memset(coef, 0, sizeof coef);
+    if (*pos + 2 > end)
+        return 0;
+    u32 header = mem_r16(*pos);
+    *pos += 2;
+    int scale = (int)((header >> 10) & 0x3F);
+    coef[0] = (s16)(sign_extend10(header) * q[0]);
+    for (int index = 0; *pos + 2 <= end;) {
+        u32 code = mem_r16(*pos);
+        *pos += 2;
+        if (code == MDEC_END_OF_BLOCK)
+            break;
+        index += (int)((code >> 10) & 0x3F) + 1;
+        if (index > 63)
+            break;
+        int k = zigzag[index];
+        coef[k] = (s16)(sign_extend10(code) * q[k] * scale / 8);
+    }
+    idct_block(coef, out);
+    return 1;
+}
+
+static u8 clamp_u8(int v) { return (u8)(v < 0 ? 0 : v > 255 ? 255 : v); }
+
+/* YCbCr to RGB (ITU-R BT.601 in 16.16 fixed point, level-shifted by 128). */
+static void ycc_to_rgb(int y, int cb, int cr, u8 rgb[3])
+{
+    rgb[0] = clamp_u8(y + ((91881 * cr) >> 16) + 128);
+    rgb[1] = clamp_u8(y - ((22554 * cb + 46802 * cr) >> 16) + 128);
+    rgb[2] = clamp_u8(y + ((116130 * cb) >> 16) + 128);
+}
+
+/* DecDCTin(buf, mode): mode bit 0 = 24-bit output, bit 1 = set STP bit. */
+void dev_mdec_in(u32 buf, u32 mode)
+{
+    if (!buf)
+        return;
+    u32 cmd = mem_r32(buf);
+    u32 words = cmd & 0xFFFF;
+    if (words > MDEC_MAX_WORDS)
+        words = MDEC_MAX_WORDS;
+    cmd = (mode & 1) ? cmd & ~MDEC_CMD_15BIT : cmd | MDEC_CMD_15BIT;
+    cmd = (mode & 2) ? cmd | MDEC_CMD_STP_BIT : cmd & ~MDEC_CMD_STP_BIT;
+    mem_w32(buf, cmd);
+    mdec.stream = buf;
+    mdec.read_pos = buf + 4;
+    mdec.end = buf + 4 + words * 4;
+    mdec.out_24bit = ((cmd >> MDEC_CMD_DEPTH_SHIFT) & 3) == 2;
+    mdec.out_stp = (cmd & MDEC_CMD_STP_BIT) != 0;
+}
+
+/* DecDCTout(dst, words): decodes as many whole macroblocks as fit, then
+ * runs the game's output callback. Returns the macroblocks written. */
+u32 psx_dec_dct_out(u32 dst, u32 words)
+{
+    if (!mdec.stream || !dst || !words)
+        return 0;
+    u32 pixel_bytes = mdec.out_24bit ? 3 : 2;
+    u32 macroblocks = words * 4 / (256 * pixel_bytes);
+    u32 pos = mdec.read_pos;
+    s16 blocks[6][64];   /* Cr, Cb, Y top-left, top-right, bottom-left, bottom-right */
+    u32 done = 0;
+    for (; done < macroblocks; done++) {
+        for (int i = 0; i < 6; i++)
+            if (!decode_block(&pos, mdec.end, blocks[i])) {
+                mdec.read_pos = pos;
+                return done;
+            }
+        for (int y = 0; y < 16; y++)
+            for (int x = 0; x < 16; x++) {
+                int luma = blocks[2 + (y >= 8 ? 2 : 0) + (x >= 8 ? 1 : 0)][(y & 7) * 8 + (x & 7)];
+                int chroma = (y >> 1) * 8 + (x >> 1);
+                u8 rgb[3];
+                ycc_to_rgb(luma, blocks[1][chroma], blocks[0][chroma], rgb);
+                u32 pixel = done * 256 + (u32)(y * 16 + x);
+                if (mdec.out_24bit) {
+                    mem_w8(dst + pixel * 3 + 0, rgb[0]);
+                    mem_w8(dst + pixel * 3 + 1, rgb[1]);
+                    mem_w8(dst + pixel * 3 + 2, rgb[2]);
+                } else {
+                    mem_w16(dst + pixel * 2, (mdec.out_stp ? 0x8000u : 0u) | (u32)(rgb[2] >> 3) << 10 |
+                                             (u32)(rgb[1] >> 3) << 5 | (u32)(rgb[0] >> 3));
+                }
+            }
+    }
+    mdec.read_pos = pos;
+    if (mdec.out_callback)
+        call_guest(mdec.out_callback, 1, 0);
+    return done;
+}
+
+u32 psx_dec_dct_reset(u32 mode)
+{
+    (void)mode;
+    mdec.stream = mdec.read_pos = mdec.end = 0;
+    return 0;
+}
+
+/* DecDCTPutEnv(env): a new quantisation matrix (64 bytes). */
+u32 psx_dec_dct_put_env(u32 env)
+{
+    if (env) {
+        for (u32 i = 0; i < 64; i++)
+            mdec.quant[i] = mem_r8(env + i);
+        mdec.quant_loaded = 1;
+    }
+    return 0;
+}
+
+u32 psx_dec_dct_in_callback(u32 fn)
+{
+    u32 prev = mdec.in_callback;
+    mdec.in_callback = fn;
+    return prev;
+}
+
+u32 psx_dec_dct_out_callback(u32 fn)
+{
+    u32 prev = mdec.out_callback;
+    mdec.out_callback = fn;
+    return prev;
+}
