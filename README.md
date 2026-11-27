@@ -1,15 +1,18 @@
 # AC3ext
 
-An enhanced native PlayStation 2 port of **Ace Combat 3: Electrosphere** (Japan, 1999), built by
-statically recompiling the PS1 game code to C and running it on a PS2-native runtime.
+An enhanced native PlayStation 2 port of **Ace Combat 3: Electrosphere** (Japan, 1999).
+
+The game code is being rewritten as documented native C for the PS2 (ps2sdk / ps2dev), based on
+[sal063's AC3-decomp](https://github.com/sal063/AC3-decomp), used with the author's permission.
+Until the rewrite is complete, the playable build runs the original game code through a static
+recompilation on a PS2-native runtime. See [docs/NATIVE.md](docs/NATIVE.md).
 
 Goals: one merged disc, original 30 FPS locked, 640×448 at 480p, perspective-correct rendering,
 and a choice of translation at boot (Japanese, Load Word Team English, Project NEMO English).
 See [docs/GOALS.md](docs/GOALS.md).
 
-**Status:** M1 (boot) in progress. All game code recompiles and links into a PS2 ELF; the runtime
-skeleton boots `ACE3.BIN` on a host harness up to the CD-ROM driver's first wait.
-See [docs/BRINGUP.md](docs/BRINGUP.md).
+**Status:** the recompiled build is playable in PCSX2 at full speed in flight
+([docs/BRINGUP.md](docs/BRINGUP.md)); the native C rewrite of the game code has started.
 
 ## No game data here
 
@@ -27,8 +30,17 @@ the game and are never committed or distributed.
 | `runtime/` | PS2 runtime: guest memory, dispatch gate, CPU services, GTE, I/O |
 | `Makefile` | EE build: runtime + generated code → `build/ac3ext.elf` |
 | `docs/` | Goals, technical notes, build steps, bring-up log |
+| `runtime/native/` | Native C game functions swapped in for recompiled ones, with an exact-check mode |
+| `tools/reference/` | Headless runner for upstream AC3-decomp: the behavioural reference for the C rewrite |
 | `third_party/psxrecomp` | Recompiler (submodule, PolyForm Noncommercial) |
 
 ## Quick start
 
 See [docs/BUILDING.md](docs/BUILDING.md).
+
+## Credits
+
+- **sal063** — [AC3-decomp](https://github.com/sal063/AC3-decomp), the C++ reimplementation of the
+  game this port's native code is based on. Used with permission; AC3ext's code is a documented
+  C rewrite for the PS2, and each ported function cites its original guest address.
+- **Load Word Team** and **Project NEMO** — English translations (patch files from their authors).

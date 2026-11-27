@@ -46,41 +46,59 @@ Exactness is required while the game logic still depends on the PS1 model
 (physics, AI, replays and saves must not drift). Rendering output may change
 once a path is native end to end (more precise transforms are an enhancement).
 
-## Plan
+## Plan: native C game based on AC3-decomp
 
-### Phase 1: native frame (game logic)
-Rewrite the per-frame game code, hottest first, exactly as above. Order by
-profile: model renderer (done: 80061768, 800619E0, 80061C3C, 75k calls checked,
-0 mismatches), subdivider 8006258C, other draw lists (ground, HUD, effects),
-then the flight model / AI / mission tick. Benefit: understood, named code;
-speed only where the next phases build on it.
+sal063 has allowed us to use [AC3-decomp](https://github.com/sal063/AC3-decomp)
+as the base, on two conditions: our code is properly documented, commented and
+named, and it is rewritten as native PS2 code built against ps2sdk / ps2dev.
 
-### Phase 2: native rendering
-Once a draw path is native, stop producing PS1 packets for it.
-- Native models: transform on VU0/VU1 in floating point, clip, emit GS packets
-  directly. Keep the game's draw order by placing a marker entry in the
-  ordering table that the GPU walker replaces with the pre-built GS chunk.
-- Ground, sky, HUD and effects follow the same way.
-- When nothing produces PS1 packets any more, the GP0 interpreter and the
-  EE-side VRAM mirror go.
+AC3-decomp is a C++ reimplementation of the game logic (~67k lines,
+~2,360 functions). It works on the PS1 RAM image and talks to the hardware
+through PsyQ-library-level calls (`Hw`: DrawOTag, SpuSetKey, CdRead,
+card, pad, events). Its PC build adds a PS1 machine model and a Vulkan
+renderer. AC3ext keeps that seam:
 
-### Phase 3: native sound and video
-- SPU voices on the PS2's SPU2 (same ADPCM format; key on/off, pitch and
-  envelopes from the game's sound driver once it is native).
-- MDEC frames through the IPU (colour conversion first: it is ~90% of the
-  news-grid cost).
+```
+  game/      documented C rewrite of the game logic     (from AC3-decomp sim/game)
+  platform/  the PsyQ-level hardware API on ps2sdk      (from our runtime: GS, SPU, CD, pad, card)
+```
 
-### Phase 4: native data
-Replace guest-RAM structures with native C structs where the PS1 layout no
-longer matters (save data and streamed assets keep their formats). When no
-recompiled code runs in normal play, drop the recompiler output, the dispatcher
-and the PS1 address space.
+### Rules for the rewrite
+- **C (gnu11), ee-gcc, ps2sdk.** No C++ runtime on the EE.
+- **Every function documented:** what it does, its arguments and result, the
+  original guest address(es) and the upstream function it comes from.
+- **Names, not numbers:** guest RAM addresses and structure offsets become named
+  constants and accessor functions; variables are named for what they hold.
+- **Module prefixes:** `flight_`, `ai_`, `hud_`, `mission_`... one header per module.
+- Upstream lambdas become named static helpers; the `Game` class becomes a context
+  struct (`struct ac3_game`).
+
+### Verification
+`tools/reference/` builds a headless runner of upstream AC3-decomp
+(`ac3ref`). It boots the user's discs, plays a pad script, and records per field
+RAM and VRAM hashes, VRAM images and audio. The C port runs on the host against
+the same machine model and must produce identical hashes for the same input. On
+the host, functions not yet ported fall back to the upstream implementation, so
+the game runs end to end at every step of the rewrite.
+
+### Steps
+1. **Core:** memory access, GTE, PsyQ-library shims, boot, main loop, phase
+   dispatch. The C game boots on the host with upstream fallback for the rest.
+2. **Modules, in upstream order:** title and account screens, menus (overlay 2),
+   mission load, the flight frame (steps 2-8), AI, weapons, HUD, sound driver,
+   replays, cutscenes. Each verified by hashes before the next.
+3. **PS2 platform layer:** implement the PsyQ-level API on ps2sdk from our
+   runtime (GPU-to-GS, SPU, CD, pad, memory card, timers, events). Switch the
+   PS2 build from the recompiled code to the C game once it boots on the host
+   without fallback; the recompiler, dispatcher and gate then go.
+4. **Native data paths** (where the speed is, see above): models and ground
+   through VU1 straight to the GS, SPU2 voices, IPU video, native structs in
+   place of the PS1 RAM layout.
 
 ## External work
 
 - `decomp/jp-rev1-startup` (this repo): function catalogue, names, Ghidra
   listings, validation notes. Use it as the map.
-- [sal063/AC3-decomp](https://github.com/sal063/AC3-decomp): a hand-written C++
-  reimplementation (~2,360 functions) running on PC with Vulkan, checked
-  against an emulator oracle. It has **no licence**, so its code cannot be
-  copied into AC3ext until its author grants one; ask first.
+- [sal063/AC3-decomp](https://github.com/sal063/AC3-decomp): the C++
+  reimplementation this rewrite is based on, used with the author's
+  permission (see the conditions above).
