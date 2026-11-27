@@ -1,75 +1,181 @@
-/*
- * platform/ps2/card_store.c - memory card images on the PS2.
- *
- * The PS1 cards are kept as MEMCARD1.MCR / MEMCARD2.MCR in the game folder
- * (the raw 128 KB layout PS1 emulators and card tools use), where the
- * earlier AC3ext builds kept them, so existing saves carry over and can be
- * copied to and from a PC.
- *
- * Writing a whole image to USB after every 128-byte frame would stall the
- * game while it saves, so changes are marked and written out once the game
- * has stopped writing for half a second (card_store_tick, every field).
- */
+/* Native PS2 save directory. Each physical port holds one AC3ext card.
+ * Game-visible PS1 sectors remain intact for compatibility with existing saves.
+ * Run from the EE thread after mcman/mcserv are loaded; libmc RPC is serialized. */
 #include "platform/card.h"
-
+#include <fcntl.h>
+#include <libmc.h>
 #include <stdio.h>
 #include <string.h>
 
-FILE *storage_open_mode(const char *name, const char *mode);   /* runtime/src/storage.c */
-void rt_log(const char *fmt, ...);
+FILE *storage_open_mode(const char *, const char *);
+void rt_log(const char *, ...);
 
-#define FLUSH_AFTER_FIELDS 30
+#define DIR "/BISLPS-02020AC3X"
+#define SIZE (128 * 1024)
+#define MISSING (-4)  /* sceMcResNoEntry */
+#define INVALID (-10000)
+#define IO_ERROR (-10001)
 
-static const char *const card_file[2] = { "MEMCARD1.MCR", "MEMCARD2.MCR" };
-static const u8 *pending_image[2];
-static u32 pending_size[2], quiet_fields[2];
+__asm__(".pushsection .rodata\n.balign 64\nac3_model:\n"
+        ".incbin \"game/assets/card/upeo.icn\"\nac3_model_end:\n"
+        ".balign 64\nac3_browser:\n.incbin \"game/assets/card/icon.sys\"\nac3_browser_end:\n.popsection");
+extern const u8 ac3_model[], ac3_model_end[], ac3_browser[], ac3_browser_end[];
+static const char *const bank_path[] = {DIR "/save-a.bin", DIR "/save-b.bin"};
+static const char *const legacy[] = {"MEMCARD1.MCR","MEMCARD2.MCR"};
+static struct slot_state {
+    const u8 *dirty;
+    unsigned quiet, generation;
+    int active, mounted, icons_ready;
+} slots[2];
+static u8 scratch[SIZE] __attribute__((aligned(64)));
+static int initialized;
 
-int card_store_load(int slot, u8 *image, u32 size)
+static int finish(int request)
 {
-    FILE *f = storage_open_mode(card_file[slot], "rb");
-    if (!f)
-        return -1;
-    size_t got = fread(image, 1, size, f);
-    fclose(f);
-    rt_log("memcard %d: %s loaded\n", slot + 1, card_file[slot]);
-    return (int)got;
+    int result;
+    if (request < 0 || mcSync(MC_WAIT, NULL, &result) != 1)
+        return IO_ERROR;
+    return result;
 }
 
-static void write_out(int slot)
+static int present(int port, int initial)
 {
-    FILE *f = storage_open_mode(card_file[slot], "wb");
-    if (!f) {
-        rt_log("memcard %d: cannot write %s, saves will not persist\n", slot + 1, card_file[slot]);
-        pending_image[slot] = 0;
-        return;
+    int type = 0, format = 0;
+    int result = finish(mcGetInfo(port, 0, &type, NULL, &format));
+    return (result == 0 || (initial && result == -1)) && type == MC_TYPE_PS2 && format;
+}
+
+static unsigned checksum(unsigned generation, const u8 *data)
+{
+    unsigned hash = 2166136261u;
+    for (int i=0; i<4; ++i)
+        hash = (hash ^ ((generation >> (8*i)) & 255)) * 16777619u;
+    for (int i=0; i<SIZE; ++i)
+        hash = (hash ^ data[i]) * 16777619u;
+    return hash;
+}
+
+/* A valid header binds the serial number to the entire payload. */
+static int read_bank(int port, int bank, unsigned *serial)
+{
+    unsigned header[3] __attribute__((aligned(64)));
+    int fd = finish(mcOpen(port, 0, bank_path[bank], O_RDONLY));
+    if (fd < 0) return fd;
+    int n = finish(mcRead(fd, header, sizeof header));
+    int payload = n == sizeof header ? finish(mcRead(fd, scratch, SIZE)) : 0;
+    if (finish(mcClose(fd)) < 0 || n < 0 || payload < 0) return IO_ERROR;
+    if (n != sizeof header || payload != SIZE || header[0] != 0x31583341 ||
+        header[2] != checksum(header[1], scratch)) return INVALID;
+    *serial = header[1];
+    return 0;
+}
+
+int card_store_load(int port, u8 *image, u32 size)
+{
+    if ((unsigned)port >= 2 || size != SIZE) return -1;
+    struct slot_state *s = &slots[port];
+    if (!initialized) initialized = mcInit(MC_TYPE_MC) >= 0;
+    if (!initialized || !present(port, 1)) return -1;
+    s->active = -1;
+    int damaged = 0;
+    for (int bank=0; bank<2; ++bank) {
+        unsigned serial;
+        int result = read_bank(port, bank, &serial);
+        if (result == MISSING) continue;
+        if (result == INVALID) { damaged = 1; continue; }
+        if (result < 0) return -1;
+        if (s->active < 0 || (int)(serial - s->generation) > 0) {
+            memcpy(image, scratch, SIZE);
+            s->active = bank;
+            s->generation = serial;
+        }
     }
-    size_t put = fwrite(pending_image[slot], 1, pending_size[slot], f);
-    fclose(f);
-    rt_log("memcard %d: saved %s (%s)\n", slot + 1, card_file[slot], put == pending_size[slot] ? "ok" : "short write");
-    pending_image[slot] = 0;
+    if (s->active >= 0) { s->mounted = 1; return SIZE; }
+    if (damaged) return -1; /* Protect unreadable existing saves. */
+    FILE *old = storage_open_mode(legacy[port], "rb");
+    if (old) {
+        int ok = fread(scratch, 1, SIZE, old) == SIZE && fgetc(old) == EOF &&
+                 !ferror(old) && scratch[0] == 'M' && scratch[1] == 'C';
+        fclose(old);
+        if (!ok) return -1;
+        memcpy(image, scratch, SIZE);
+        s->dirty = image;
+        s->mounted = 1;
+        return SIZE;
+    }
+    s->mounted = 1;
+    return -1; /* The guest initializes an empty image. */
 }
 
-void card_store_save(int slot, const u8 *image, u32 size)
+static int write_file(int port, const char *path, const void *prefix, int n,
+                      const void *data, int size)
 {
-    pending_image[slot] = image;
-    pending_size[slot] = size;
-    quiet_fields[slot] = 0;
+    int fd = finish(mcOpen(port, 0, path, O_CREAT | O_TRUNC | O_WRONLY));
+    if (fd < 0) return 0;
+    int ok = !n || finish(mcWrite(fd, prefix, n)) == n;
+    if (ok) ok = finish(mcWrite(fd, data, size)) == size;
+    if (ok) ok = finish(mcFlush(fd)) >= 0;
+    return finish(mcClose(fd)) >= 0 && ok;
 }
 
-/* Called once per field: writes images the game has finished changing. */
+/* Avoid rewriting Browser metadata on every boot. Repair interrupted installs. */
+static int install_asset(int port, const char *path, const u8 *data, int size)
+{
+    int fd = finish(mcOpen(port, 0, path, O_RDONLY));
+    if (fd >= 0) {
+        int got = finish(mcRead(fd, scratch, size + 1));
+        if (finish(mcClose(fd)) < 0 || got < 0) return 0;
+        if (got == size && memcmp(scratch, data, size) == 0) return 1;
+    } else if (fd != MISSING) return 0;
+    return write_file(port, path, NULL, 0, data, size);
+}
+
+static int persist(int port, struct slot_state *s)
+{
+    if (!present(port, 0)) {
+        s->mounted = 0; /* Reboot to bind another physical card. */
+        return 0;
+    }
+    if (!s->icons_ready) {
+        /* Opening files below also checks that the directory exists. */
+        finish(mcMkDir(port, 0, DIR));
+        if (!install_asset(port, DIR "/upeo.icn", ac3_model, ac3_model_end-ac3_model) ||
+            !install_asset(port, DIR "/icon.sys", ac3_browser, ac3_browser_end-ac3_browser))
+            return 0;
+        s->icons_ready = 1;
+    }
+    int bank = s->active == 0 ? 1 : 0;
+    unsigned serial = s->generation + 1;
+    unsigned header[3] __attribute__((aligned(64))) = {
+        0x31583341, serial, checksum(serial, s->dirty)
+    };
+    unsigned verified;
+    if (!write_file(port, bank_path[bank], header, sizeof header, s->dirty, SIZE) ||
+        read_bank(port, bank, &verified) != 0 || verified != serial ||
+        memcmp(scratch, s->dirty, SIZE) != 0) return 0;
+    s->active = bank;
+    s->generation = serial;
+    return 1;
+}
+
+void card_store_save(int port, const u8 *image, u32 size)
+{
+    if ((unsigned)port >= 2 || size != SIZE) return;
+    slots[port].dirty = image;
+    slots[port].quiet = 0;
+}
+
 void card_store_tick(void)
 {
-    for (int slot = 0; slot < 2; slot++)
-        if (pending_image[slot] && ++quiet_fields[slot] >= FLUSH_AFTER_FIELDS)
-            write_out(slot);
+    for (int port=0; port<2; ++port) {
+        struct slot_state *s = &slots[port];
+        if (!s->mounted || !s->dirty || ++s->quiet < 30) continue;
+        if (persist(port, s)) s->dirty = NULL;
+        else rt_log("card %d: save pending after storage failure\n", port+1);
+        s->quiet = 0;
+    }
 }
 
-void card_store_note(int slot, const char *what)
-{
-    rt_log("memcard %d: %s (%s)\n", slot + 1, what, card_file[slot]);
-}
-
-void card_store_set_path(int slot, const char *path, int persist)
-{
-    (void)slot; (void)path; (void)persist;   /* fixed names in the game folder */
-}
+void card_store_note(int port, const char *what) { rt_log("card %d: %s\n", port+1, what); }
+void card_store_set_path(int port, const char *path, int persist_flag)
+{ (void)port; (void)path; (void)persist_flag; }
