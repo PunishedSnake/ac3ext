@@ -8,11 +8,11 @@ Every device on PS2 hardware instead of a software model on the EE:
 
 | Device | Today on the PS2 | Target |
 | --- | --- | --- |
-| Sound | software mixer (platform/spu.c) on the EE → audsrv | the 24 voices on SPU2 core 0 through libsd/sdrdrv (same ADPCM format, same ADSR); XA music into SPU2's PCM input |
-| Movies | software MDEC (single precision) | the IPU (MPEG-1 style DCT/colour conversion in hardware) |
-| Graphics | PS1 command stream → runtime GPU emulation → GS | the game's draw calls straight to GS packets over PATH3/VIF1, no PS1 VRAM emulation |
+| Sound | done: 24 voices on SPU2 core 0 (platform/ps2/spu2.c); CD audio (XA) streamed as PCM into core 1 through audsrv | own sdrdrv block-transfer stream for the CD audio, dropping audsrv |
+| Movies | done: IPU (platform/ps2/ipu.c, frames re-encoded as MPEG-2 intra) | — |
+| Graphics | the GS draws everything (runtime/src/gs_backend.c), but into a PS1-sized copy of PS1 VRAM in GS memory | resolution-independent rendering: the display buffers as 2x render targets (sharing the movie framebuffer's GS pages), uploads and copies into them resolved with scaled sprites; then sub-pixel vertices from the GTE for the 3D scene |
 | Geometry (GTE) | C model of the GTE | VU0 macro mode for transforms; VU1 microprograms for whole meshes |
-| Timing | game clock runs as fast as frames present | real vertical-blank pacing (60 Hz NTSC fields) |
+| Timing | done: presented and paced on real vertical blanks | — |
 | Pads / cards / disc | libpad, game-folder card images, fileXio | done; PS2 memory card saves (libmc) after review |
 
 Each step keeps a host check: the game-visible state (RAM) must stay
