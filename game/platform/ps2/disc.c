@@ -31,13 +31,17 @@ static int raw_read(u32 lba, const u8 **sector)
         return 0;
     if (lba - cache_lba >= cache_count) {
         u32 n = image_sectors - lba < READ_AHEAD ? image_sectors - lba : READ_AHEAD;
-        fseek(image, (long)lba * RAW_SECTOR, SEEK_SET);
-        cache_count = (u32)fread(cache, RAW_SECTOR, n, image);
-        cache_lba = lba;
-        if (!cache_count) {
-            cache_lba = 0xFFFFFFFFu;
+        /* Invalidate first: a failed seek or read must not leave a cache
+         * that claims to hold the requested sectors. */
+        cache_lba = 0xFFFFFFFFu;
+        cache_count = 0;
+        if (fseek(image, (long)lba * RAW_SECTOR, SEEK_SET) != 0)
             return 0;
-        }
+        u32 got = (u32)fread(cache, RAW_SECTOR, n, image);
+        if (!got)
+            return 0;
+        cache_count = got;
+        cache_lba = lba;
     }
     *sector = cache + (lba - cache_lba) * RAW_SECTOR;
     return 1;
