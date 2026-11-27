@@ -12,8 +12,11 @@
  *   5. The game's frame loop: boot, then one phase step after another.
  *
  * Timing: the game advances the logical field clock itself (VSync in
- * platform/machine.c). Each field also flushes deferred memory card writes;
- * real vertical blanks pace presentation in the GS backend.
+ * platform/machine.c). At the end of each field the frame is presented and
+ * the loop waits for the real vertical blank (runtime/src/gs_backend.c), so
+ * the game runs at the PS1's speed; when a field overruns, the next ones
+ * catch up instead of slowing the game down. Each field also flushes the
+ * sound register batch and deferred memory card writes.
  */
 #include "core/mem.h"
 #include "core/state.h"
@@ -42,6 +45,7 @@ int disc_open(void);
 void ps2_pad_init(void);
 void ps2_pad_poll(u32 field, struct psx_pad pads[2]);
 void card_store_tick(void);
+void gpu_vblank(void);   /* runtime/src/gpu.c: present the field, wait for the real vblank */
 int spu2_init(void);
 void spu2_flush(void);
 void spu2_report(void);
@@ -54,6 +58,14 @@ void dev_audio_submit(const s16 *frames, int count) { audio_out_push(frames, (u3
 /* Once per field: deferred memory card writes, and a heartbeat in the log
  * every ten seconds of game time (field count and the running phase). */
 static u32 current_phase;
+/* End of a field: show it and wait for the TV's vertical blank, which paces
+ * the game at the PS1's 60 fields per second. */
+static void on_vblank(u32 field)
+{
+    (void)field;
+    gpu_vblank();
+}
+
 static void on_field(void)
 {
     card_store_tick();
@@ -104,6 +116,7 @@ int main(int argc, char **argv)
     g_mem_scratch = scratchpad;
     psx_machine_init();
     g_psx.poll_input = ps2_pad_poll;
+    g_psx.on_vblank = on_vblank;
     g_psx.on_field = on_field;
 
     if (!disc_open())
