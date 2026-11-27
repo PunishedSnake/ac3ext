@@ -42,6 +42,9 @@ int disc_open(void);
 void ps2_pad_init(void);
 void ps2_pad_poll(u32 field, struct psx_pad pads[2]);
 void card_store_tick(void);
+int spu2_init(void);
+void spu2_flush(void);
+void spu2_report(void);
 
 extern u8 g_ram[];                 /* guest RAM, shared with the runtime GPU */
 static u8 scratchpad[MEM_SCRATCH_SIZE] __attribute__((aligned(64)));
@@ -54,8 +57,14 @@ static u32 current_phase;
 static void on_field(void)
 {
     card_store_tick();
+    spu2_flush();   /* the field's sound register changes, in one RPC */
     if (g_psx.field % 600 == 0)
+    {
         rt_log("field %u, phase %08X\n", (unsigned)g_psx.field, (unsigned)current_phase);
+#ifdef AC3_TEST_SCRIPT
+        spu2_report();
+#endif
+    }
 }
 
 /* Reads ACE3.BIN from the game folder into guest RAM. */
@@ -89,6 +98,7 @@ int main(int argc, char **argv)
         ps2_pad_init();
     rt_display_init();
     audio_out_init();
+    spu2_init();
 
     g_mem_ram = g_ram;
     g_mem_scratch = scratchpad;

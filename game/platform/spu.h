@@ -19,6 +19,38 @@ void dev_spu_cd_push(const s16 *frames, int count);
 /* Drops queued CD audio (the drive stopped or changed track). */
 void dev_spu_cd_flush(void);
 
+/* ---- hardware voices ---------------------------------------------------
+ * When the voices play on real sound hardware (the PS2's SPU2), spu.c
+ * reports every change the game makes through these hooks; the hardware
+ * backend (platform/ps2/spu2.c) applies them. Defaults do nothing. */
+
+struct snd_voice {
+    u32 start_addr;          /* sound RAM byte address (PS1 layout) */
+    u16 pitch;               /* 0x1000 = 44.1 kHz */
+    s16 vol[2], vol_mode[2]; /* libspu volume and mode (0 direct, 1..7 sweeps) */
+    u16 adsr1, adsr2;        /* envelope registers, PS1 format */
+};
+
+struct snd_reverb {
+    int mode;                /* libspu reverb mode 0..9 */
+    int enabled;
+    s16 depth[2];
+    u32 voices;              /* voices fed to the reverb */
+    s32 delay, feedback;     /* echo / delay modes */
+    u8  cd_reverb;           /* CD audio fed to the reverb */
+};
+
+void snd_hw_reset(void);
+
+/* The model's copy of the 512 KB sound RAM (PS1 layout). */
+const u8 *spu_ram(void);
+void snd_hw_ram_write(u32 addr, u32 size);   /* sound RAM changed: see spu_ram() */
+void snd_hw_voice(int v, const struct snd_voice *sv);
+void snd_hw_loop(int v, u32 addr);
+void snd_hw_keys(u32 on, u32 off);
+void snd_hw_master(const s16 vol[2], const s16 mode[2]);
+void snd_hw_reverb(const struct snd_reverb *rv);
+
 /* Mixed output, SPU_MIX_RATE stereo frames: the platform's audio output. */
 void dev_audio_submit(const s16 *frames, int count);
 

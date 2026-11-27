@@ -38,6 +38,26 @@
 
 #include "platform/spu_gauss.h"
 
+/* Hardware sound (the PS2 build): the voices play on SPU2 (platform/ps2/
+ * spu2.c), driven through the snd_hw_* hooks below. This file then runs only
+ * the parts of the model the game can observe -- envelopes and sample ends
+ * (key status), the CD and voice 1/3 output rings (SpuReadDecodedData), the
+ * master volume readback -- and skips interpolation, voice volume sweeps and
+ * the reverb unit, which only shape the sound. CD audio goes straight to the
+ * audio output. The host build mixes everything in software. */
+#if defined(_EE) && !defined(SPU_SOFTWARE)
+#define SPU_HARDWARE 1
+#endif
+
+/* Default hooks: nothing to drive (the software mixer is the sound). */
+__attribute__((weak)) void snd_hw_reset(void) {}
+__attribute__((weak)) void snd_hw_ram_write(u32 addr, u32 size) { (void)addr; (void)size; }
+__attribute__((weak)) void snd_hw_voice(int v, const struct snd_voice *sv) { (void)v; (void)sv; }
+__attribute__((weak)) void snd_hw_loop(int v, u32 addr) { (void)v; (void)addr; }
+__attribute__((weak)) void snd_hw_keys(u32 on, u32 off) { (void)on; (void)off; }
+__attribute__((weak)) void snd_hw_master(const s16 vol[2], const s16 mode[2]) { (void)vol; (void)mode; }
+__attribute__((weak)) void snd_hw_reverb(const struct snd_reverb *rv) { (void)rv; }
+
 #define SPU_RAM_SIZE   0x80000u
 #define SPU_VOICES     24
 #define ADDR_MASK      (SPU_RAM_SIZE - 16u)   /* ADPCM blocks are 16 bytes */
@@ -240,6 +260,8 @@ static void pitch_tables_init(void)
         fine_ratio[i] = (u16)floor(32768.0 * pow(2.0, i / 1536.0));
 }
 
+const u8 *spu_ram(void) { return spu.ram; }
+
 /* ---- helpers ---------------------------------------------------------- */
 
 static s32 clamp16(s32 v) { return v > 32767 ? 32767 : v < -32768 ? -32768 : v; }
@@ -293,10 +315,13 @@ static u8 adpcm_decode(const u8 *block, s16 out[28], s16 history[2])
     return block[1];
 }
 
-static void voice_load_block(struct voice_run *r)
+static void voice_load_block(struct voice_run *r, int decode)
 {
     r->addr &= ADDR_MASK;
-    r->flags = adpcm_decode(spu.ram + r->addr, r->samples, r->history);
+    if (decode)
+        r->flags = adpcm_decode(spu.ram + r->addr, r->samples, r->history);
+    else
+        r->flags = spu.ram[r->addr + 1];   /* only the loop flags matter */
     if ((r->flags & BLOCK_LOOP_START) && !r->keep_loop_addr)
         r->loop_addr = r->addr;
     r->index = 0;
@@ -311,7 +336,7 @@ static void voice_silence(struct voice_run *r)
 
 /* Shifts the next decoded sample into the interpolation window; 0 when the
  * sample ended (a loop end without repeat). */
-static int voice_next_sample(struct voice_run *r)
+static int voice_next_sample(struct voice_run *r, int decode)
 {
     if (!r->have_block || r->index >= 28) {
         if (r->have_block) {
@@ -325,7 +350,7 @@ static int voice_next_sample(struct voice_run *r)
                 r->addr += 16;
             }
         }
-        voice_load_block(r);
+        voice_load_block(r, decode);
     }
     r->window[0] = r->window[1];
     r->window[1] = r->window[2];
@@ -603,6 +628,14 @@ static void cd_take(s32 *l, s32 *r)
     spu.cd_read++;
 }
 
+#ifdef SPU_HARDWARE
+#define SOFTWARE_SOUND 0
+#else
+#define SOFTWARE_SOUND 1
+#endif
+
+/* One stretch of frames: the full mix into out, or (hardware sound) only
+ * the observable state, out unused. */
 static void mix(s16 *out, int frames)
 {
     for (int f = 0; f < frames; f++) {
@@ -617,26 +650,31 @@ static void mix(s16 *out, int frames)
                     decoded_put(3, 0);
                 continue;
             }
-            s32 shaped = (voice_interpolate(r) * r->env) >> 15;
-            s32 l = (shaped * r->vol[0]) >> 14, rr = (shaped * r->vol[1]) >> 14;
-            dry[0] += l;
-            dry[1] += rr;
-            if (spu.reverb_voices & (1u << v)) {
-                wet[0] += l;
-                wet[1] += rr;
+            int observed = v == 1 || v == 3;   /* their output goes to the decoded rings */
+            if (SOFTWARE_SOUND || observed) {
+                s32 shaped = (voice_interpolate(r) * r->env) >> 15;
+                if (v == 1)
+                    decoded_put(2, sat16(shaped));
+                else if (v == 3)
+                    decoded_put(3, sat16(shaped));
+                if (SOFTWARE_SOUND) {
+                    s32 l = (shaped * r->vol[0]) >> 14, rr = (shaped * r->vol[1]) >> 14;
+                    dry[0] += l;
+                    dry[1] += rr;
+                    if (spu.reverb_voices & (1u << v)) {
+                        wet[0] += l;
+                        wet[1] += rr;
+                    }
+                    sweep_tick(&r->vol[0], &r->vol_cycles[0], a->vol_mode[0], a->vol[0]);
+                    sweep_tick(&r->vol[1], &r->vol_cycles[1], a->vol_mode[1], a->vol[1]);
+                }
             }
-            if (v == 1)
-                decoded_put(2, sat16(shaped));
-            else if (v == 3)
-                decoded_put(3, sat16(shaped));
-            sweep_tick(&r->vol[0], &r->vol_cycles[0], a->vol_mode[0], a->vol[0]);
-            sweep_tick(&r->vol[1], &r->vol_cycles[1], a->vol_mode[1], a->vol[1]);
             envelope_tick(r, a);
             u32 step = a->pitch > 0x3FFFu ? 0x3FFFu : a->pitch;
             r->counter += step;
             while (r->counter >= 0x1000u) {
                 r->counter -= 0x1000u;
-                if (!voice_next_sample(r))
+                if (!voice_next_sample(r, SOFTWARE_SOUND || observed))
                     break;
             }
         }
@@ -644,6 +682,12 @@ static void mix(s16 *out, int frames)
         cd_take(&cd_l, &cd_r);
         decoded_put(0, sat16(cd_l));
         decoded_put(1, sat16(cd_r));
+        if (!SOFTWARE_SOUND) {
+            sweep_tick(&spu.master_cur[0], &spu.master_cycles[0], spu.master_mode[0], spu.master[0]);
+            sweep_tick(&spu.master_cur[1], &spu.master_cycles[1], spu.master_mode[1], spu.master[1]);
+            spu.decoded_pos = (spu.decoded_pos + 1) % DECODED_FRAMES;
+            continue;
+        }
         if (spu.cd_mix) {
             s32 gl = (cd_l * spu.cd_vol[0]) >> 15, gr = (cd_r * spu.cd_vol[1]) >> 15;
             dry[0] += gl;
@@ -672,6 +716,9 @@ void dev_spu_pump(void)
     spu.field_frac += FIELD_FRAMES_NUM;
     int frames = (int)(spu.field_frac / FIELD_FRAMES_DEN);
     spu.field_frac %= FIELD_FRAMES_DEN;
+#ifdef SPU_HARDWARE
+    mix(0, frames);
+#else
     s16 buffer[1024 * 2];
     while (frames > 0) {
         int n = frames > 1024 ? 1024 : frames;
@@ -679,10 +726,36 @@ void dev_spu_pump(void)
         dev_audio_submit(buffer, n);
         frames -= n;
     }
+#endif
 }
+
+#ifdef SPU_HARDWARE
+/* CD audio with hardware voices: scaled by the CD and master volumes as the
+ * SPU would, and sent to the audio output (the voices mix on SPU2). */
+static void cd_output(const s16 *frames, int count)
+{
+    if (!spu.cd_mix)
+        return;
+    s16 out[512 * 2];
+    while (count > 0) {
+        int n = count > 512 ? 512 : count;
+        for (int i = 0; i < n; i++)
+            for (int ch = 0; ch < 2; ch++) {
+                s32 v = (frames[i * 2 + ch] * spu.cd_vol[ch]) >> 15;
+                out[i * 2 + ch] = sat16((v * spu.master_cur[ch]) >> 14);
+            }
+        dev_audio_submit(out, n);
+        frames += n * 2;
+        count -= n;
+    }
+}
+#endif
 
 void dev_spu_cd_push(const s16 *frames, int count)
 {
+#ifdef SPU_HARDWARE
+    cd_output(frames, count);
+#endif
     for (int i = 0; i < count; i++) {
         if (spu.cd_write - spu.cd_read >= CD_FIFO_FRAMES)   /* full: drop the oldest */
             spu.cd_read = spu.cd_write - (CD_FIFO_FRAMES - 1u);
@@ -709,7 +782,7 @@ static void key_on(int v)
     r->vol[0] = a->vol_mode[0] == VOL_DIRECT ? a->vol[0] : 0;
     r->vol[1] = a->vol_mode[1] == VOL_DIRECT ? a->vol[1] : 0;
     r->vol_cycles[0] = r->vol_cycles[1] = 1;
-    voice_next_sample(r);
+    voice_next_sample(r, 1);
 }
 
 static void key_off(int v)
@@ -765,6 +838,7 @@ static void voice_attr_apply(u32 p, int v, u32 mask)
         r->loop_addr = mem_r32(p + VA_LOOP_ADDR) & ADDR_MASK;
         if (r->phase != ENV_OFF)
             r->keep_loop_addr = 1;
+        snd_hw_loop(v, r->loop_addr);
     }
     if (SET(SV_A_MODE))
         a->adsr1 = (u16)((a->adsr1 & 0x7FFFu) | (u32)mode_exponential((s32)mem_r32(p + VA_A_MODE)) << 15);
@@ -787,6 +861,17 @@ static void voice_attr_apply(u32 p, int v, u32 mask)
         spu.run[v].vol[0] = a->vol[0];
     if (a->vol_mode[1] == VOL_DIRECT)
         spu.run[v].vol[1] = a->vol[1];
+    struct snd_voice sv = { a->start_addr, a->pitch, { a->vol[0], a->vol[1] }, { a->vol_mode[0], a->vol_mode[1] },
+                            a->adsr1, a->adsr2 };
+    snd_hw_voice(v, &sv);
+}
+
+/* Tells the hardware backend the current reverb settings. */
+static void reverb_report(void)
+{
+    struct snd_reverb rv = { spu.rev_mode, spu.rv_enable, { (s16)spu.rv_vol[0], (s16)spu.rv_vol[1] },
+                             spu.reverb_voices, spu.rev_delay, spu.rev_feedback, spu.cd_reverb };
+    snd_hw_reverb(&rv);
 }
 
 /* ---- libspu ------------------------------------------------------------ */
@@ -834,6 +919,7 @@ void psx_spu_init(void)
     spu.ready = 1;
     spu_reset();
     reverb_settings_reset();
+    snd_hw_reset();
 }
 
 void psx_spu_start(void) { spu.ready = 1; }
@@ -845,6 +931,7 @@ void psx_spu_quit(void)
         spu.attr[v].keyed_on = 0;
     spu_reset();
     reverb_settings_reset();
+    snd_hw_reset();
 }
 
 u32 psx_spu_set_transfer_mode(u32 mode) { return spu.transfer_mode = mode; }
@@ -871,6 +958,7 @@ u32 psx_spu_write(u32 src, u32 size)
     if (!from)
         return 0;
     memcpy(spu.ram + spu.transfer_addr, from, size);
+    snd_hw_ram_write(spu.transfer_addr, size);
     spu.transfer_addr += size;
     return size;
 }
@@ -879,6 +967,7 @@ u32 psx_spu_write0(u32 size)
 {
     size = transfer_size(size);
     memset(spu.ram + spu.transfer_addr, 0, size);
+    snd_hw_ram_write(spu.transfer_addr, size);
     spu.transfer_addr += size;
     return size;
 }
@@ -911,6 +1000,8 @@ void psx_spu_set_voice_attr(u32 p)
 
 void psx_spu_set_key(s32 on, u32 voices)
 {
+    voices &= (1u << SPU_VOICES) - 1;
+    snd_hw_keys(on == LIB_ON ? voices : 0, on == LIB_ON ? 0 : voices);
     for (int v = 0; v < SPU_VOICES; v++) {
         if (!(voices & (1u << v)))
             continue;
@@ -963,6 +1054,8 @@ void psx_spu_set_common_attr(u32 p)
     if (SET(SC_CD_REVERB))  spu.cd_reverb = (s32)mem_r32(p + CA_CD_REVERB) == LIB_ON;
     if (SET(SC_CD_MIX))     spu.cd_mix = (s32)mem_r32(p + CA_CD_MIX) == LIB_ON;
 #undef SET
+    snd_hw_master(spu.mvol, spu.mvol_mode);
+    reverb_report();
     mem_w16(p + CA_MVOLX_L, (u32)spu.master_cur[0]);
     mem_w16(p + CA_MVOLX_R, (u32)spu.master_cur[1]);
 }
@@ -997,6 +1090,7 @@ u32 psx_spu_set_reverb(s32 on)
 {
     if (on == LIB_OFF || on == LIB_ON)
         spu.rev_on = spu.rv_enable = (u8)(on == LIB_ON);
+    reverb_report();
     return spu.rev_on;
 }
 
@@ -1078,6 +1172,7 @@ u32 psx_spu_set_reverb_mode_param(u32 p)
         if (was_on)
             spu.rv_enable = 1;
     }
+    reverb_report();
     return 0;
 }
 
@@ -1090,6 +1185,7 @@ void psx_spu_set_reverb_depth(u32 p)
         spu.rv_vol[0] = spu.rev_depth[0] = (s16)mem_r16(p + RA_DEPTH_L);
     if (mask == 0 || (mask & SR_DEPTH_R))
         spu.rv_vol[1] = spu.rev_depth[1] = (s16)mem_r16(p + RA_DEPTH_R);
+    reverb_report();
 }
 
 /* SpuSetReverbVoice(on, voices): on/off for those voices, or (SPU_BIT) set
@@ -1103,6 +1199,7 @@ u32 psx_spu_set_reverb_voice(s32 on, u32 voices)
     else if (on == LIB_BIT)
         spu.reverb_voices = voices;
     spu.reverb_voices &= 0xFFFFFFu;
+    reverb_report();
     return spu.reverb_voices;
 }
 
@@ -1127,6 +1224,8 @@ u32 psx_spu_fset_rxx(u32 reg, u32 value, u32 in_bytes)
     case 0xC3: spu.rv_vol[1] = (s16)v; break;
     default: break;
     }
+    if (reg == 0xC2 || reg == 0xC3)
+        reverb_report();
     return 0x1F801C00u + 2u * reg;
 }
 
