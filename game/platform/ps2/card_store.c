@@ -4,6 +4,7 @@
 #include "platform/card.h"
 #include <fcntl.h>
 #include <libmc.h>
+#include "campaign_icon.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -18,14 +19,16 @@ void rt_log(const char *, ...);
 
 __asm__(".pushsection .rodata\n.balign 64\nac3_model:\n"
         ".incbin \"game/assets/card/upeo.icn\"\nac3_model_end:\n"
+        ".balign 64\nac3_raven:\n.incbin \"game/assets/card/raven.icn\"\nac3_raven_end:\n"
         ".balign 64\nac3_browser:\n.incbin \"game/assets/card/icon.sys\"\nac3_browser_end:\n.popsection");
 extern const u8 ac3_model[], ac3_model_end[], ac3_browser[], ac3_browser_end[];
+extern const u8 ac3_raven[], ac3_raven_end[];
 static const char *const bank_path[] = {DIR "/save-a.bin", DIR "/save-b.bin"};
 static const char *const legacy[] = {"MEMCARD1.MCR","MEMCARD2.MCR"};
 static struct slot_state {
     const u8 *dirty;
     unsigned quiet, generation;
-    int active, mounted, icons_ready;
+    int active, mounted, desired_icon, installed_icon, icon_pending;
 } slots[2];
 static u8 scratch[SIZE] __attribute__((aligned(64)));
 static int initialized;
@@ -76,6 +79,8 @@ int card_store_load(int port, u8 *image, u32 size)
     struct slot_state *s = &slots[port];
     if (!initialized) initialized = mcInit(MC_TYPE_MC) >= 0;
     if (!initialized || !present(port, 1)) return -1;
+    memset(s, 0, sizeof *s);
+    s->installed_icon = -1;
     s->active = -1;
     int damaged = 0;
     for (int bank=0; bank<2; ++bank) {
@@ -90,7 +95,12 @@ int card_store_load(int port, u8 *image, u32 size)
             s->generation = serial;
         }
     }
-    if (s->active >= 0) { s->mounted = 1; return SIZE; }
+    if (s->active >= 0) {
+        s->mounted = 1;
+        s->desired_icon = card_has_all_endings(image);
+        s->icon_pending = 1;
+        return SIZE;
+    }
     if (damaged) return -1; /* Protect unreadable existing saves. */
     FILE *old = storage_open_mode(legacy[port], "rb");
     if (old) {
@@ -136,14 +146,7 @@ static int persist(int port, struct slot_state *s)
         s->mounted = 0; /* Reboot to bind another physical card. */
         return 0;
     }
-    if (!s->icons_ready) {
-        /* Opening files below also checks that the directory exists. */
-        finish(mcMkDir(port, 0, DIR));
-        if (!install_asset(port, DIR "/upeo.icn", ac3_model, ac3_model_end-ac3_model) ||
-            !install_asset(port, DIR "/icon.sys", ac3_browser, ac3_browser_end-ac3_browser))
-            return 0;
-        s->icons_ready = 1;
-    }
+    if (s->active < 0) finish(mcMkDir(port, 0, DIR));
     int bank = s->active == 0 ? 1 : 0;
     unsigned serial = s->generation + 1;
     unsigned header[3] __attribute__((aligned(64))) = {
@@ -155,6 +158,8 @@ static int persist(int port, struct slot_state *s)
         memcmp(scratch, s->dirty, SIZE) != 0) return 0;
     s->active = bank;
     s->generation = serial;
+    s->desired_icon = card_has_all_endings(scratch);
+    s->icon_pending = s->installed_icon != s->desired_icon;
     return 1;
 }
 
@@ -169,9 +174,21 @@ void card_store_tick(void)
 {
     for (int port=0; port<2; ++port) {
         struct slot_state *s = &slots[port];
-        if (!s->mounted || !s->dirty || ++s->quiet < 30) continue;
-        if (persist(port, s)) s->dirty = NULL;
-        else rt_log("card %d: save pending after storage failure\n", port+1);
+        if (!s->mounted || (!s->dirty && !s->icon_pending) || ++s->quiet < 30) continue;
+        if (s->dirty) {
+            if (persist(port, s)) s->dirty = NULL;
+            else rt_log("card %d: save pending after storage failure\n", port+1);
+        }
+        if (!s->dirty && s->icon_pending) {
+            const u8 *model = s->desired_icon ? ac3_raven : ac3_model;
+            int size = s->desired_icon ? ac3_raven_end-ac3_raven : ac3_model_end-ac3_model;
+            if (!present(port, 0)) s->mounted = 0;
+            else if (install_asset(port, DIR "/upeo.icn", model, size) &&
+                     install_asset(port, DIR "/icon.sys", ac3_browser, ac3_browser_end-ac3_browser)) {
+                s->installed_icon = s->desired_icon;
+                s->icon_pending = 0;
+            } else s->installed_icon = -1;
+        }
         s->quiet = 0;
     }
 }
@@ -179,3 +196,4 @@ void card_store_tick(void)
 void card_store_note(int port, const char *what) { rt_log("card %d: %s\n", port+1, what); }
 void card_store_set_path(int port, const char *path, int persist_flag)
 { (void)port; (void)path; (void)persist_flag; }
+

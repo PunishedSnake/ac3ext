@@ -1,10 +1,18 @@
 # Native memory card save bring-up
 
-The native game writes one Browser directory per physical port, `mc0:/BISLPS-02020AC3X/` or `mc1:/BISLPS-02020AC3X/`. Each holds the AC3 guest card as a 128 KiB payload. This preserves the game's account layout. Two alternating banks retain the previous verified generation. Each bank starts with three little-endian words: magic 0x31583341, generation and FNV-1a over the little-endian generation and the payload. Peak file data is 329,724 bytes including Browser assets; allow additional card directory and allocation overhead.
+The native game writes one Browser directory per physical port, `mc0:/BISLPS-02020AC3X/` or `mc1:/BISLPS-02020AC3X/`. Each holds the AC3 guest card as a 128 KiB payload. This preserves the game's account layout. Two alternating banks retain the previous verified generation. Each bank starts with three little-endian words: magic 0x31583341, generation and FNV-1a over the little-endian generation and the payload. Peak file data is 330,804 bytes including Browser assets; allow additional card directory and allocation overhead.
 
-The Browser title is ACE COMBAT 3 / ELECTROSPHERE. View, copy and delete use the same 469-triangle MiG-33 Fulcrum SS in a climbing pose. The mesh and atlas come from the supplied AC3 model export credited to Krishty (2017). Run `python tools/import_card_icon.py MiG-33.wrl MiG-33.bmp candidate.icn` with Pillow installed and copy the result to `game/assets/card/upeo.icn`. The older `tools/make_card_icon.mjs` generates the placeholder and will overwrite the imported model if run.
+The Browser title is ACE COMBAT 3 / ELECTROSPHERE. The default icon for view, copy and delete is the 469-triangle MiG-33 Fulcrum SS in a climbing pose. The mesh and atlas come from the supplied AC3 model export credited to Krishty (2017). Run `python tools/import_card_icon.py MiG-33.wrl MiG-33.bmp candidate.icn` with Pillow installed and copy the result to `game/assets/card/upeo.icn`. The older `tools/make_card_icon.mjs` generates the placeholder and will overwrite the imported model if run.
 
 ![Decoded Browser model](mig33-preview.png)
+
+### Night Raven completion icon
+
+One active pilot on the card must hold a nonzero best rank for each internal mission ID 34, 39, 18, 53 and 48. Difficulties may differ. This mirrors the persisted portion of [o2_campaign_milestones](https://github.com/sal063/AC3-decomp/blob/31f7019b7a9ce3a1ad31339be7431b6a6e199449/engine/sim/game/ports/o2_c/mission_results.cpp). The live routine also credits the current mission before its rank is stored. The card reader validates the AC3 header and each occupied pilot checksum before reading the four packed rank tables. The six selectable record slots do not count endings.
+
+After a verified bank write or a successful load, the Browser backend reconciles the model at `upeo.icn`. One model is stored on the card at a time. A failed icon write is retried separately from the campaign data. Removing the last qualifying pilot restores the MiG. Generate the second asset with `python tools/import_card_icon.py X-49.wrl X-49.bmp raven.icn`. The supplied export credits Krishty (2017).
+
+![Decoded Night Raven icon](night-raven-preview.png)
 
 ## Integration and acceptance
 
