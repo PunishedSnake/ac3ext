@@ -23,8 +23,12 @@ u32 psx_cd_both_discs(void) { return g_machine->cd_both_discs(); }
 #ifndef AC3_OWN_CD
 void psx_cd_pack_follow(u32 number) { g_machine->cd_pack_follow(number); }
 #endif
+#ifndef AC3_OWN_SPU
 void psx_spu_init(void) { g_machine->spu_init(); }
+#endif
+#ifndef AC3_OWN_SPU
 u32 psx_spu_set_reverb_mode_param(u32 attr) { return g_machine->spu_set_reverb_mode_param(attr); }
+#endif
 #ifndef AC3_OWN_MACHINE
 u32 psx_pad_start_com(void) { return g_machine->pad_start_com(); }
 #endif
@@ -40,10 +44,18 @@ u32 psx_start_card(void) { return g_machine->start_card(); }
 #ifndef AC3_OWN_MACHINE
 u32 psx_dma_callback(u32 ch, u32 fn) { return g_machine->dma_callback(ch, fn); }
 #endif
+#ifndef AC3_OWN_SPU
 void psx_spu_set_reverb_attr(u32 attr) { g_machine->spu_set_reverb_attr(attr); }
+#endif
+#ifndef AC3_OWN_SPU
 void psx_spu_start(void) { g_machine->spu_start(); }
+#endif
+#ifndef AC3_OWN_SPU
 void psx_spu_quit(void) { g_machine->spu_quit(); }
+#endif
+#ifndef AC3_OWN_SPU
 u32 psx_spu_write0(u32 size) { return g_machine->spu_write0(size); }
+#endif
 #ifndef AC3_OWN_CARD
 u32 psx_stop_card(void) { return g_machine->stop_card(); }
 #endif
@@ -98,19 +110,45 @@ u32 psx_pad_info_act(u32 port, u32 act, u32 term) { return g_machine->pad_info_a
 #ifndef AC3_OWN_MACHINE
 u32 psx_pad_chk_vsync(void) { return g_machine->pad_chk_vsync(); }
 #endif
+#ifndef AC3_OWN_SPU
 void psx_spu_set_key(s32 on, u32 voices) { g_machine->spu_set_key(on, voices); }
+#endif
+#ifndef AC3_OWN_SPU
 void psx_spu_set_voice_attr(u32 attr) { g_machine->spu_set_voice_attr(attr); }
+#endif
+#ifndef AC3_OWN_SPU
 void psx_spu_set_common_attr(u32 attr) { g_machine->spu_set_common_attr(attr); }
+#endif
+#ifndef AC3_OWN_SPU
 void psx_spu_get_all_keys_status(u32 out) { g_machine->spu_get_all_keys_status(out); }
+#endif
+#ifndef AC3_OWN_SPU
 u32 psx_spu_set_transfer_mode(u32 mode) { return g_machine->spu_set_transfer_mode(mode); }
+#endif
+#ifndef AC3_OWN_SPU
 u32 psx_spu_set_transfer_start_addr(u32 addr) { return g_machine->spu_set_transfer_start_addr(addr); }
+#endif
+#ifndef AC3_OWN_SPU
 u32 psx_spu_write(u32 src, u32 size) { return g_machine->spu_write(src, size); }
+#endif
+#ifndef AC3_OWN_SPU
 u32 psx_spu_is_transfer_completed(u32 flag) { return g_machine->spu_is_transfer_completed(flag); }
+#endif
+#ifndef AC3_OWN_SPU
 u32 psx_spu_set_reverb(s32 on) { return g_machine->spu_set_reverb(on); }
+#endif
+#ifndef AC3_OWN_SPU
 void psx_spu_set_reverb_depth(u32 attr) { g_machine->spu_set_reverb_depth(attr); }
+#endif
+#ifndef AC3_OWN_SPU
 u32 psx_spu_set_reverb_voice(s32 on, u32 voices) { return g_machine->spu_set_reverb_voice(on, voices); }
+#endif
+#ifndef AC3_OWN_SPU
 u32 psx_spu_clear_reverb_work_area(u32 mode) { return g_machine->spu_clear_reverb_work_area(mode); }
+#endif
+#ifndef AC3_OWN_SPU
 u32 psx_spu_read_decoded_data(u32 dst, s32 flag) { return g_machine->spu_read_decoded_data(dst, flag); }
+#endif
 #ifndef AC3_OWN_MACHINE
 u32 psx_open_event(u32 cls, u32 spec, u32 mode, u32 func) { return g_machine->open_event(cls, spec, mode, func); }
 #endif
@@ -261,9 +299,15 @@ u32 psx_cd_ready(u32 arg0, u32 arg1) { return g_machine->cd_ready(arg0, arg1); }
 #ifndef AC3_OWN_CD
 u32 psx_cd_ready_raw(u32 arg0) { return g_machine->cd_ready_raw(arg0); }
 #endif
+#ifndef AC3_OWN_SPU
 u32 psx_spu_fset_rxx(u32 reg, u32 arg1, u32 arg2) { return g_machine->spu_fset_rxx(reg, arg1, arg2); }
+#endif
+#ifndef AC3_OWN_SPU
 u32 psx_spu_is_in_allocate_area(u32 arg0) { return g_machine->spu_is_in_allocate_area(arg0); }
+#endif
+#ifndef AC3_OWN_SPU
 u32 psx_spu_rget_all_keys_status(s32 arg0, s32 arg1, u32 arg2) { return g_machine->spu_rget_all_keys_status(arg0, arg1, arg2); }
+#endif
 #ifndef AC3_OWN_MACHINE
 void psx_get_draw_env(u32 arg0) { g_machine->get_draw_env(arg0); }
 #endif

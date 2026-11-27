@@ -106,10 +106,16 @@ int disc_find(const char *name, u32 *lba, u32 *size)
 void disc_note_read(u32 lba) { g_machine->cd.pack_note_read(lba); }
 u32 disc_both(void) { return g_machine->cd.both_discs(); }
 void disc_follow(u32 number) { g_machine->cd.pack_follow(static_cast<int>(number)); }
+#ifndef AC3_OWN_SPU
 void dev_spu_cd_push(const s16 *frames, int count) { g_machine->spu.cd_push(frames, count); }
 void dev_spu_cd_flush(void) { g_machine->spu.cd_flush(); }
 #endif
+#endif
+#ifndef AC3_OWN_SPU
 void dev_spu_pump(void) { g_machine->spu.pump(); }
+#else
+void dev_audio_submit(const s16 *frames, int count) { if (g_machine->spu.submit) g_machine->spu.submit(frames, count); }
+#endif
 #ifndef AC3_OWN_MDEC
 void dev_mdec_in(u32 buf, u32 mode) { g_machine->mdec.in(buf, mode); }
 #endif

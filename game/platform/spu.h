@@ -19,4 +19,7 @@ void dev_spu_cd_push(const s16 *frames, int count);
 /* Drops queued CD audio (the drive stopped or changed track). */
 void dev_spu_cd_flush(void);
 
+/* Mixed output, SPU_MIX_RATE stereo frames: the platform's audio output. */
+void dev_audio_submit(const s16 *frames, int count);
+
 #endif
