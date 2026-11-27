@@ -87,6 +87,7 @@ void     gpu_write(uint32_t port, uint32_t value);   /* 0 = GP0, 4 = GP1 */
 void     gpu_vblank(void);
 void     gpu_dma_block(uint32_t addr, uint32_t words, int to_gpu);
 void     gpu_dma_linked_list(uint32_t addr);
+void     gpu_draw_state(uint32_t *texpage, uint32_t *area_tl, uint32_t *area_br, uint32_t *offset);
 
 /* ---- Display (display.c) and pad (input.c) ---- */
 int  display_init(void);

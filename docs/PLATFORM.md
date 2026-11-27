@@ -25,7 +25,7 @@ backend.
                  events, VSync & fields, root counters, callbacks
                  pads (PS1 protocol)   ──> ps2: libpad / padman
                  CD (libcd, streams)   ──> ps2: fileXio (USB/host) or cdvdman
-                 memory cards (libcard)──> ps2: libmc / mcman+mcserv, PS1 card images
+                 memory cards (libcard)──> ps2: MEMCARD1/2.MCR in the game folder
                  GPU (libgpu)          ──> ps2: GS (runtime GPU→GS backend, later native)
                  SPU (libspu)          ──> ps2: SPU2 voices via libsd / sdrdrv (libsdr)
                  MDEC (libpress)       ──> ps2: EE (later IPU)
@@ -43,7 +43,7 @@ Loaded after an IOP reset (`SifIopReset` + `sbv_patch_enable_lmb`,
 | `iomanX`, `fileXio` | `libfileXio` | file access (game data, settings) |
 | `usbd`, `bdm`, `bdmfs_fatfs`, `usbmass_bd` | (block devices) | USB storage: `mass:/AC3EXT/` |
 | `sio2man`, `padman` | `libpad` | controllers: DualShock 2 → PS1 DualShock reports |
-| `mcman`, `mcserv` | `libmc` | memory cards: PS1 card images stored as files in a PS2 save folder |
+| `mcman`, `mcserv` | `libmc` | optional: PS1 card images on the PS2 memory card (default: MEMCARD1/2.MCR in the game folder) |
 | `libsd`, `sdrdrv` | `libsdr` | SPU2: voices, sample RAM transfers, reverb, PCM input for streamed music |
 | `cdvdman`/`cdvdfsv` (rom) | `libcdvd` | optional: game data from a burned disc |
 
@@ -70,3 +70,16 @@ fallback while the SPU2 path is brought up.
    and fed to the SPU2 PCM input with block transfers.
 7. **PS2 main** — IOP setup, storage, platform init, then the game's frame
    loop paced by real vertical blanks.
+
+## Status
+
+| Piece | C (game/platform/) | Host check vs. reference (20,000 fields) | PS2 backend (game/platform/ps2/) |
+| --- | --- | --- | --- |
+| GTE | gte.c | identical | same file |
+| Core services | machine.c | identical | real-vblank pacing in the PS2 main (next) |
+| MDEC | mdec.c | identical (opening movie) | same file; IPU later |
+| Memory cards | card.c | identical | card_store.c: MEMCARD1/2.MCR in the game folder, written once the game stops saving |
+| CD | cd.c | identical, audio bit-identical | disc.c: DISC1.BIN (merged image) via the runtime's storage |
+| Pads | machine.c | identical | pad.c: libpad, DualShock 2 → PS1 DualShock |
+| GPU | (libgpu calls) | upstream model on the host | gpu.c: GP0/GP1 commands into the runtime GPU → GS |
+| SPU | — | upstream model | next: libspu state in C, SPU2 voices |

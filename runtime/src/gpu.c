@@ -381,6 +381,13 @@ static uint32_t xfer_bulk(uint32_t addr, uint32_t words)
     return used;
 }
 
+/* Drawing state the libgpu layer of the native game needs to restore after
+ * an unaligned ClearImage (platform/ps2/gpu.c). */
+void gpu_draw_state(uint32_t *texpage, uint32_t *area_tl, uint32_t *area_br, uint32_t *offset)
+{
+    *texpage = s_texpage; *area_tl = s_draw_area_tl; *area_br = s_draw_area_br; *offset = s_draw_offset;
+}
+
 void gpu_dma_block(uint32_t addr, uint32_t words, int to_gpu)
 {
     uint32_t t0 = prof_now();
