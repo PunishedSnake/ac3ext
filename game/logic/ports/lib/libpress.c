@@ -272,9 +272,9 @@ u32 dct_vlc2(u32 bs, u32 buf, u32 table)
                     s.fill += size;
                 }
                 use(length);
-                u32& pred = s.block > 2 ? s.dc[2] : s.dc[s.block - 1];
-                pred += diff;
-                put(s.qscale | ((pred << 2) & 0x3FFu));
+                u32 *pred = s.block > 2 ? &s.dc[2] : &s.dc[s.block - 1];
+                *pred += diff;
+                put(s.qscale | ((*pred << 2) & 0x3FFu));
                 if (++s.block == 7) s.block = 1;
             }
             if (((s32)(dc_slot - limit)) >= 0) {

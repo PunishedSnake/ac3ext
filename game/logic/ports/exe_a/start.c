@@ -132,7 +132,7 @@ void flow_globals_init(void)
     const u32 e = mem_r32(G_EXIT);
     mem_w32(e + 112, 1);
     mem_w32(e + 116, 0);
-    mem_heap_reset(mem_r32(s + 64));
+    scene_heap_reset(mem_r32(s + 64));
 }
 
 /* 800287BC */
@@ -245,7 +245,7 @@ u32 display_init(void)
     set_geom_offset(0, 0);
     set_geom_screen(277);
     mem_w32(mem_r32(K_DISPLAY_PTR), 11);
-    display_env_update();
+    display_apply_requests();
     psx_set_rcnt(K_RCNT1, 7680, 0x2000);
     return psx_start_rcnt(K_RCNT1);
 }

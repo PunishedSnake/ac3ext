@@ -97,7 +97,7 @@ void relations_to_player(void)
         } else if (prev > 34000 && (i & 0xFu) != (tick & 0xFu)) {
             continue;
         }
-        const s32 d = distance(e + 8, player + 8);
+        const s32 d = vec_distance(e + 8, player + 8);
         mem_w32(rel + 4, ((u32)(d)));
         if (i < 32 ? d <= 33999 : d < 12288) mem_w32(rel, mem_r32(rel) | 0x80u);
         if (mem_r32s(rel + 4) > 0x7FFF) continue;
@@ -154,7 +154,7 @@ void ai_targets_update(void)
         const u32 sf = G_SLOT_FLAGS + 4 * i;
         if ((mem_r32(e) & 0xC000u) != 0xC000u) continue;
         if (mem_r32(sf) & 0x20u) {
-            mem_w32(ai + 136, ((u32)(distance(e + 8, ai + 104))));
+            mem_w32(ai + 136, ((u32)(vec_distance(e + 8, ai + 104))));
             to_local(e + 8, ai + 104, ai + 140);
             mem_w16(ai + 156, ((u32)(off_axis_angle(ai + 140))));
             mem_w32(sf, mem_r32(sf) & ~0x20u);
@@ -166,7 +166,7 @@ void ai_targets_update(void)
             mem_w16(ai + 180, mem_r16(ai + 156));
         } else {
             const u32 target = slot(mem_r8(ai + 96)) + 8;
-            mem_w32(ai + 160, ((u32)(distance(e + 8, target))));
+            mem_w32(ai + 160, ((u32)(vec_distance(e + 8, target))));
             to_local(e + 8, target, ai + 164);
             mem_w16(ai + 180, ((u32)(off_axis_angle(ai + 164))));
             if (mem_r32(ai + 160) < 0x2000u) mem_w16(ai + 182, mem_r16(ai + 182) + 16u);

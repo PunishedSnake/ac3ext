@@ -21,8 +21,8 @@ u32 hud_packets_link(void)
     typedef struct Group {
     u32 countOffset, packetOffset, stride;
 } Group;
-    const Group groups[7] = {{{8, 8, 24}, {12, 392, 28}, {16, 504, 40},
-        {20, 984, 16}, {24, 2008, 20}, {28, 2168, 40}, {32, 2208, 20}}};
+    const Group groups[7] = { {8, 8, 24}, {12, 392, 28}, {16, 504, 40},
+        {20, 984, 16}, {24, 2008, 20}, {28, 2168, 40}, {32, 2208, 20} };
     for (size_t _i1 = 0; _i1 < AC3_COUNT(groups); ++_i1) { __auto_type group = (groups)[_i1]; 
         const u32 counts = mem_r32(K_COUNTS);
         if (group.countOffset == 8 && mem_r32(counts + 8) >= 16) {
@@ -266,9 +266,10 @@ u32 hud_impact_cue(u32 hud)
     set_rot_matrix(matrix); set_trans_matrix(matrix);
     rot_trans_pers(point, screen, FRAME_AT(frame, 0x50), FRAME_AT(frame, 0x54));
     u32 packet = mem_r32(K_PACKETS) + 984 + 16 * mem_r32(mem_r32(K_COUNTS) + 20), result = 0;
-    const  AC3_TODO(std::array) < AC3_TODO(std::array) <s32, 4>, 6> lines = {{{-10, -10, 10, 10}, {-10, 10, 10, -10},
-        {0, -6, 6, 0}, {6, 0, 0, 6}, {0, 6, -6, 0}, {-6, 0, 0, -6}}};
-    for (size_t _i3 = 0; _i3 < AC3_COUNT(lines); ++_i3) { __auto_type line = (lines)[_i3]; 
+    /* the marker: an X and a diamond, as line offsets x0, y0, x1, y1 */
+    static const s32 lines[6][4] = { {-10, -10, 10, 10}, {-10, 10, 10, -10},
+        {0, -6, 6, 0}, {6, 0, 0, 6}, {0, 6, -6, 0}, {-6, 0, 0, -6} };
+    for (size_t _i3 = 0; _i3 < AC3_COUNT(lines); ++_i3) { const s32 *line = lines[_i3]; 
         for (u32 component = 0; component < 3; ++component) mem_w8(packet + 4 + component, mem_r8(K_SECONDARY_COLOR + component));
         mem_w16(packet + 8, mem_r16(screen) + ((u32)(line[0])));
         mem_w16(packet + 10, mem_r16(screen + 2) + ((u32)(line[1])));

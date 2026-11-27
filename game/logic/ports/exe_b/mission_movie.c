@@ -153,7 +153,7 @@ void mission_movie_tick(void)
     const u32 ot = p + 8 * buffer + 0xC;
     mem_w32(p + 0x20, ot);
     mem_w32(p + 0x1C, mem_r32(p + 4 * buffer + 4));
-    clear_otag_r(ot, 2);
+    gpu_clear_otag_r(ot, 2);
     if (gmv_play()) {
         request_exit(0x10000, mem_r32(mem_r32(G_WORLD) + 8));
         return;

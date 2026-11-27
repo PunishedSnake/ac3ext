@@ -15,15 +15,15 @@ u32 flow_scene_machine(void)
     GUEST_FRAME(f, 24);
     const u32 sc = mem_r32(G_SCENE);
     const bool loading = mem_r32(sc + 52) != mem_r32(sc + 56);
-    const u32 fn = scene_phase_fn();
-    if (!run_phase(fn)) unported(fn, "a phase function");
+    const u32 fn = scene_next_phase();
+    if (!phase_run(fn)) unported(fn, "a phase function");
     const u32 r = g_ac3.phase_result;
     if (loading && (r & 0x2000000u)) {
         const u32 s = mem_r32(G_SCENE);
         mem_w32(s + 48, 0);
         mem_w32(s + 56, mem_r32(s + 52));
     }
-    flow_phase_return(r);
+    scene_apply_phase_result(r);
     return 0;
 }
 

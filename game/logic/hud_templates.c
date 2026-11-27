@@ -199,7 +199,7 @@ void hud_gauge_templates(void)
             {0xEF4, 0xC0}, {0xEF6, 0x60}, {0xF04, 0x88}, {0xF06, 0x98}, {0xF0A, 0x98}, {0xF0E, 0x90},
             {0xF1C, 0xB8}, {0xF1E, 0x98}, {0xF20, 0xC0}, {0xF22, 0x98}, {0xF24, 0xC0}, {0xF26, 0x90},
         };
-        for (const __auto_type& [off, v] : kBracket) mem_w16(t2 + off, v);
+        for (size_t k_ = 0; k_ < AC3_COUNT(kBracket); ++k_) { const __auto_type off = kBracket[k_][0]; const __auto_type v = kBracket[k_][1]; mem_w16(t2 + off, v); }
         for (u32 i = 0; i < 10; ++i) {
             const u32 p = t2 + 0xF2C + 16 * i;
             pkt(p, 3, 0x42);
@@ -214,7 +214,7 @@ void hud_gauge_templates(void)
             {0xFA6, 0x74}, {0xFA8, 0xC0}, {0xFB4, 0xA0}, {0xFBA, 0x5C}, {0xFB6, 0x58}, {0xFB8, 0xA0},
             {0xFC4, 0xA0}, {0xFC6, 0x98}, {0xFC8, 0xA0}, {0xFCA, 0x94},
         };
-        for (const __auto_type& [off, v] : kCross) mem_w16(t2 + off, v);
+        for (size_t k_ = 0; k_ < AC3_COUNT(kCross); ++k_) { const __auto_type off = kCross[k_][0]; const __auto_type v = kCross[k_][1]; mem_w16(t2 + off, v); }
         for (u32 i = 0; i < 2; ++i) {
             const u32 p = t2 + 0xFCC + 24 * i;
             pkt(p, 5, 0x2A);

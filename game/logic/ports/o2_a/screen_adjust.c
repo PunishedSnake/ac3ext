@@ -78,7 +78,7 @@ void o2_screen_adjust_input(void)
         if (moved && !sounded) { sound_play(46); sounded = true; }
      }
     u32 state = scene();
-    auto finish(void) {
+    void finish(void) {
         o2_fade_set(1, 1, 0, 30); mem_w8(mem_r32(K_DIALOG) + 1, 1);
         o2_group_set(0, 3); o2_group_set(2, 0x1000);
         const u32 currentView = view(); mem_w32(currentView, mem_r32(currentView) | 2);

@@ -112,7 +112,7 @@ u32 o1_screenshot(u32 arguments)
     mem_w32(kCapture, 0x10); mem_w32(kCapture + 4, 2);
     mem_w32(kCapture + 8, 0x2580C); mem_w32(kCapture + 12, 0); mem_w32(kCapture + 16, 0x1E00140);
     mem_w16(rect + 2, 0); psx_store_image(rect, kCapture + 20);
-    vsprintf(filename, 0x800CC594u, arguments);
+    lib_vsprintf(filename, 0x800CC594u, arguments);
     const u32 file = psx_file_open(filename, 0x202);
     psx_file_write(file, kCapture, 0x4B014);
     return psx_file_close(file);

@@ -58,7 +58,7 @@ u32 o2_dialog_first_choice_input(void)
     const bool locked = (mem_r32(scene() + 0x96C) & 0x10u) != 0;
     o2_flag(0x3E, 1);
     
-    auto repeat(void) { return mem_r32(scene() + K_REPEAT); }
+    u32 repeat(void) { return mem_r32(scene() + K_REPEAT); }
     bool moved = false;
     
     void move(u32 choice) { moved = true; mem_w8(dialog() + 4, choice); }

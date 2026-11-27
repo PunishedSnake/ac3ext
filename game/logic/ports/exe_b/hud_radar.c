@@ -246,7 +246,7 @@ u32 radar_beacon_draw(u32 beacon)
     }
     mem_w32(mem_r32(K_RADAR_BLOCKS) + 24, 1);
     const u32 w = mem_r32(G_WORLD);
-    const s32 away = distance(beacon, mem_r32(w + 40) + 4);
+    const s32 away = vec_distance(beacon, mem_r32(w + 40) + 4);
     if (away > 0x7FFF) return 0;
     const u32 mat = FRAME_AT(f, 0x10), v = FRAME_AT(f, 0x30), sxy = FRAME_AT(f, 0x38), p = FRAME_AT(f, 0x40), flag = FRAME_AT(f, 0x44);
     mem_w16(v, ((u32)((mem_r32s(beacon) - mem_r32s(mem_r32(mem_r32(G_WORLD) + 40) + 4)) >> 12)));

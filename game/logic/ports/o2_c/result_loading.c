@@ -53,7 +53,7 @@ u32 o2_result_screen(void)
     u32 menu = mem_r32(K_MENU);
     const u32 ot = mem_r32(menu + 4 * mem_r32(scene + 4));
     mem_w32(menu + 8, ot);
-    clear_otag_r(ot, 16);
+    gpu_clear_otag_r(ot, 16);
     const u32 parent = mem_r32(scene + 8);
     mem_w32(ot, (mem_r32(ot) & 0xFF000000u) | (mem_r32(parent) & 0x00FFFFFFu));
     mem_w32(parent, (mem_r32(parent) & 0xFF000000u) | ((ot + 60) & 0x00FFFFFFu));

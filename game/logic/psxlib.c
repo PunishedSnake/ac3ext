@@ -251,7 +251,7 @@ u32 libc_sprintf(u32 buf, u32 fmt, const u32* av, size_t an)
             const u32 d = mem_r8(p++);
             if (!d) break;
             spec[si++] = ((char)(d));
-            if ( AC3_TODO(std::strchr) ("diouxXcspfgeEG%", ((s32)(d)))) {
+            if (strchr("diouxXcspfgeEG%", ((s32)(d)))) {
                 conv = ((char)(d));
                 break;
             }
@@ -311,19 +311,19 @@ u32 rot_matrix(u32 ang, u32 out)
     void sc(s32 a, s32* s, s32* c) {
         const u32 e = mem_r32(kTable + 4 * (((u32)(a < 0 ? -a : a)) & 0xFFFu));
         const s32 v = ((s16)(e));
-        s = a < 0 ? -v : v;
-        c = ((s32)(e)) >> 16;
+        *s = a < 0 ? -v : v;
+        *c = ((s32)(e)) >> 16;
     }
     s32 mul(s32 a, s32 b) { return ((s32)(((u32)(a)) * ((u32)(b)))); }
     s32 sx, cx, sy, cy, sz, cz;
-    sc(mem_r16s(ang), sx, cx);
-    sc(mem_r16s(ang + 2), sy, cy);
+    sc(mem_r16s(ang), &sx, &cx);
+    sc(mem_r16s(ang + 2), &sy, &cy);
     const s32 az = mem_r16s(ang + 4);
     const s32 nsy = -sy;
     mem_w16(out + 4, ((u32)(sy)));
     mem_w16(out + 0xA, ((u32)(-mul(cy, sx) >> 12)));
     mem_w16(out + 0x10, ((u32)(mul(cy, cx) >> 12)));
-    sc(az, sz, cz);
+    sc(az, &sz, &cz);
     mem_w16(out + 0, ((u32)(mul(cz, cy) >> 12)));
     mem_w16(out + 2, ((u32)(-mul(sz, cy) >> 12)));
     s32 t8 = mul(cz, nsy) >> 12;
@@ -359,18 +359,18 @@ u32 rot_matrix_gte(u32 ang, u32 out)
         gte_mtc2(10, ((u32)(b)));
         gte_mtc2(11, ((u32)(c)));
         gte_op(0x198003D);
-        r1 = ((s32)(gte_mfc2(9)));
-        r2 = ((s32)(gte_mfc2(10)));
-        r3 = ((s32)(gte_mfc2(11)));
+        *r1 = ((s32)(gte_mfc2(9)));
+        *r2 = ((s32)(gte_mfc2(10)));
+        *r3 = ((s32)(gte_mfc2(11)));
     }
     s32 cxsy, cxsz, cxcz, sxsy, sxsz, sxcz, a0, a1, a2, szcy, szsxsy, szcxsy;
-    gpf(cx, sy, sz, cz, cxsy, cxsz, cxcz);
+    gpf(cx, sy, sz, cz, &cxsy, &cxsz, &cxcz);
     const s32 cycx = ((s32)(((u32)(cy)) * ((u32)(cx))));
-    gpf(sx, sy, sz, cz, sxsy, sxsz, sxcz);
+    gpf(sx, sy, sz, cz, &sxsy, &sxsz, &sxcz);
     mem_w16(out + 16, ((u32)(cycx >> 12)));
     const s32 cysx = ((s32)(((u32)(cy)) * ((u32)(sx))));
-    gpf(cz, cy, sxsy, cxsy, a0, a1, a2);
-    gpf(sz, cy, sxsy, cxsy, szcy, szsxsy, szcxsy);
+    gpf(cz, cy, sxsy, cxsy, &a0, &a1, &a2);
+    gpf(sz, cy, sxsy, cxsy, &szcy, &szsxsy, &szcxsy);
     mem_w32(out + 4, (((u32)(a1 + cxsz)) << 16) | (((u32)(sy)) & 0xFFFFu));
     mem_w32(out + 0, (((u32)(-szcy)) << 16) | (((u32)(a0)) & 0xFFFFu));
     mem_w32(out + 8, (((u32)(-(cysx >> 12))) << 16) | (((u32)(cxcz - szsxsy)) & 0xFFFFu));
@@ -448,7 +448,6 @@ s32 lib_rand(void)
 void spu_set_key(s32 on, u32 voices)
 {
     if (PSX_HW_PRESENT) psx_spu_set_key(on, voices);
-    if (g_sound.set_key) g_sound.set_key(on, voices);
 }
 
 void unported(u32 addr, const char* what)

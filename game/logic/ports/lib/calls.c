@@ -12,11 +12,11 @@ bool port_call_lib(u32 fn, const u32* r, u32* out)
     const u32 ra = r[31];
     s32 s(u32 v) { return ((s32)(v)); }
     void out64(u64 v) {
-        g_port_regs.set(3, ((u32)(v >> 32)));
+        port_regs_set(3, ((u32)(v >> 32)));
         (*out) = ((u32)(v));
     }
     u64 u64of(u32 lo, u32 hi) { return (((u64)(hi)) << 32) | lo; }
-    void set_reg(u32 n, u32 v) { g_port_regs.set(n, v); }
+    void set_reg(u32 n, u32 v) { port_regs_set(n, v); }
     switch (fn) {
     case 0x800A6134u: (*out) = ((u32)(sin_1(s(a0)))); return true;
     case 0x800A6268u:

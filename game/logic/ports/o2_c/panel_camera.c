@@ -9,7 +9,7 @@ u32 o2_panel_scene_alloc(void)
 {
     
     GUEST_FRAME(frame, 32);
-    const u32 kMenu = 0x80112DC4u, G_SLOTS = 0x800BCE5Cu, kEffects = 0x800BCE4Cu;
+    const u32 kMenu = 0x80112DC4u, kEffects = 0x800BCE4Cu;   /* menu record; effects table pointer */
     u32 menu = mem_r32(kMenu);
     mem_w16(menu + 0xD8, 1008); mem_w16(menu + 0xDA, 248);
     mem_w16(menu + 0xDC, 16); mem_w16(menu + 0xDE, 8);

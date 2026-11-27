@@ -601,7 +601,7 @@ u32 gmv_phase3(void)
     const u32 ot = p + 8 * k + 0xC;
     mem_w32(p + 0x20, ot);
     mem_w32(p + 0x1C, mem_r32(p + 4 * k + 4));
-    clear_otag_r(ot, 2);
+    gpu_clear_otag_r(ot, 2);
     if (gmv_play()) {
         gmv_end();
         const u32 sc = mem_r32(G_SCENE);

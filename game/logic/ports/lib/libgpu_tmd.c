@@ -106,18 +106,18 @@ s32 tmd_prim(u32 packet, u32 prim)
 {
     
     GUEST_FRAME(f, 0x20);
-    memset(prim, 0, ((s32)(K_PRIM_SIZE)));
+    lib_memset(prim, 0, ((s32)(K_PRIM_SIZE)));
     const u32 id = mem_r32(packet);
     mem_w32(prim, id);
     const Layout* layout = NULL;
-    for (size_t _i1 = 0; _i1 < AC3_COUNT(K_LAYOUTS); ++_i1) { const Layout *l = &(K_LAYOUTS)[_i1]; if ((id & 0xFDFFFFFFu) == l->id[0] || (id & 0xFDFFFFFFu) == l->id[1]) layout = &l; }
+    for (size_t _i1 = 0; _i1 < AC3_COUNT(K_LAYOUTS); ++_i1) { const Layout *l = &(K_LAYOUTS)[_i1]; if ((id & 0xFDFFFFFFu) == l->id[0] || (id & 0xFDFFFFFFu) == l->id[1]) layout = l; }
     if (!layout) {
         (void)mem_r32(prim);
         return -1;
     }
     get_graph_debug();
-    const Layout& l = *layout;
-    auto colours(void) {
+    const Layout l = *layout;
+    void colours(void) {
         for (u32 k = 0; k < l.corners; ++k) {
             const u32 from = l.flat >= 0 ? ((u32)(l.flat)) : ((u32)(l.gouraud)) + 4 * k;
             for (u32 c = 0; c < 3; ++c) mem_w8(prim + K_PRIM_COLOUR + 4 * k + c, mem_r8(packet + from + c));

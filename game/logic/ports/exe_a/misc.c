@@ -95,7 +95,7 @@ u32 debug_print_at(u32 x, u32 y, u32 fmt, u32 first)
     const u32 args = g_ac3.sp + 12;
     GUEST_FRAME(f, 0x230);
     const u32 buf = FRAME_AT(f, 0x10);
-    const s32 n = ((s32)(vsprintf(buf, fmt, args)));
+    const s32 n = ((s32)(lib_vsprintf(buf, fmt, args)));
     u32 start = 0, px = x, py = y;
     for (s32 i = 0; i < n; ++i) {
         const u32 at = buf + ((u32)(i));
@@ -131,7 +131,7 @@ u32 debug_print(u32 fmt, u32 a1, u32 a2, u32 a3)
     const u32 buf = FRAME_AT(f, 0x10);
     const u32 cursor = mem_r32(K_DEBUG_CURSOR);
     u32 px = cursor & 0xFFFFu, py = cursor >> 16;
-    const s32 n = ((s32)(vsprintf(buf, fmt, args)));
+    const s32 n = ((s32)(lib_vsprintf(buf, fmt, args)));
     u32 start = 0;
     for (s32 i = 0; i < n; ++i) {
         const u32 at = buf + ((u32)(i));
@@ -371,7 +371,7 @@ u32 sound_scene(u32 rec)
     for (u32 k = 0; k < 3; ++k) mem_w32(ear + 4 * k, mem_r32(rec + 12 + 4 * k) << 12);
     for (u32 k = 0; k < 3; ++k) mem_w16(ear + 16 + 2 * k, mem_r16(rec + 4 + 2 * k));
     const u32 list = rec + 24;
-    distance(ear, K_EAR);
+    vec_distance(ear, K_EAR);
     for (u32 k = 0; k < 4; ++k) mem_w32(K_EAR + 4 * k, mem_r32(ear + 4 * k));
     for (s32 i = 0; i < mem_r32s(K_ENGINE_COUNT); ++i)
         mem_w32(cand + 4 * ((u32)(i)), ((u32)(((s32)(mem_r16s(list + 24 * ((u32)(i))))))));

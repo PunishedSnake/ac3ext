@@ -661,7 +661,7 @@ u32 msn_vm_exec(u32 pc)
     GUEST_FRAME(f, 80);
     
     const u32 sc = mem_r32(G_SCENE);
-    auto ms(void) { return ms_base(); }
+    u32 ms(void) { return ms_base(); }
     void setb(u32 off) { mem_w8(ms() + off, mem_r8(pc)); ++pc; }
     void sf_or(u32 k, u32 bit) { mem_w32(sflag(k), mem_r32(sflag(k)) | bit); }
     void sf_clr(u32 k, u32 bit) { mem_w32(sflag(k), mem_r32(sflag(k)) & ~bit); }
@@ -1111,7 +1111,7 @@ u32 fade_overlay(u32 ot, u32 packet, s32 level)
             {0x44, 0xEE03}, {0x4C, 0xEDA1}, {0x5C, 0x31F}, {0x64, 0x2BD}, {0x6C, 0x791F}, {0x74, 0x79BB},
             {0x84, 0x771F}, {0x8C, 0x77BB}, {0x94, 0xED1F}, {0x9C, 0xEEBD},
         };
-        for (const __auto_type& [o, v] : kUv) mem_w16(q + o, v);
+        for (size_t k_ = 0; k_ < AC3_COUNT(kUv); ++k_) { const __auto_type o = kUv[k_][0]; const __auto_type v = kUv[k_][1]; mem_w16(q + o, v); }
     }
     mem_w32(t0, ((t0 + 0xC) & 0xFFFFFFu) | 0x2000000u);
     mem_w32(t0 + 4, 0xE6000000u);

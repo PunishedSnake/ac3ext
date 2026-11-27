@@ -659,7 +659,7 @@ u32 noise_overlay_green(u32 ot, u32 packet, s32 level)
 }
 
 /* 800846CC */
-u32 noise_rect_0(u32 ot, u32 packet, u32 rect, u32 level)
+u32 noise_rect_1(u32 ot, u32 packet, u32 rect, u32 level)
 {
     
     GUEST_FRAME(f, 32);

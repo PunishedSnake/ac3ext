@@ -27,21 +27,20 @@
 
 static u32 fire_debris(u32 source, const u32 (position)[3] )
 {
-    __auto_type& memory = g_m;
-    if (!(memory.r32(source + K_FLAGS) & (1u << 13))) return 0;
+    if (!(mem_r32(source + K_FLAGS) & (1u << 13))) return 0;
     if (!(rand() & 1)) return 0;
-    const u32 debris = pool_take(memory.r32(K_EFFECTS_POINTER) + K_DEBRIS_POOL, 10, 7);
+    const u32 debris = pool_take(mem_r32(K_EFFECTS_POINTER) + K_DEBRIS_POOL, 10, 7);
     if (!debris) return 0;
     s32 velocity[3];
-    for (u32 axis = 0; axis < 3; ++axis) velocity[axis] = memory.r16s(source + K_VELOCITY + 2 * axis);
-    memory.w16(debris + K_PARTICLE_KIND, 0);
-    memory.w16(debris + K_LIFE, (rand() & 7) + 20);
-    memory.w16(debris + K_STYLE, 0);
-    memory.w16(debris + K_SIZE, (rand() & 7) + 12);
-    for (u32 axis = 0; axis < 3; ++axis) memory.w32(debris + K_PARTICLE_POSITION + 4 * axis, position[axis] + velocity[axis]);
+    for (u32 axis = 0; axis < 3; ++axis) velocity[axis] = mem_r16s(source + K_VELOCITY + 2 * axis);
+    mem_w16(debris + K_PARTICLE_KIND, 0);
+    mem_w16(debris + K_LIFE, (rand() & 7) + 20);
+    mem_w16(debris + K_STYLE, 0);
+    mem_w16(debris + K_SIZE, (rand() & 7) + 12);
+    for (u32 axis = 0; axis < 3; ++axis) mem_w32(debris + K_PARTICLE_POSITION + 4 * axis, position[axis] + velocity[axis]);
     for (u32 axis = 0; axis < 3; ++axis)
-        memory.w16(debris + K_PARTICLE_VELOCITY + 2 * axis, (velocity[axis] >> 1) + ((s32)(rand() & 255)) - 128);
-    memory.w16(debris + K_DRAG, 392);
+        mem_w16(debris + K_PARTICLE_VELOCITY + 2 * axis, (velocity[axis] >> 1) + ((s32)(rand() & 255)) - 128);
+    mem_w16(debris + K_DRAG, 392);
     return 392;
 }
 
@@ -133,7 +132,7 @@ void emit_seeded_cloud(u32 source, s32 count, u32 mode)
     if (count <= 0) return;
     const u32 saved_seed = ((u32)(rand()));
     mem_w32(g_ac3.sp + 28, saved_seed);
-    srand(((u32)(mem_r16s(source + K_PHASE))));
+    lib_srand(((u32)(mem_r16s(source + K_PHASE))));
     for (u32 axis = 0; axis < 3; ++axis) mem_w32(g_ac3.sp + 16 + 4 * axis, mem_r32(source + K_POSITION + 4 * axis));
     const s32 age = mem_r16s(source + 4), spread = mem_r16s(source + 6), scale = mem_r16s(source + K_SCALE);
     for (s32 index = 0; index < count; ++index) {
@@ -157,7 +156,7 @@ void emit_seeded_cloud(u32 source, s32 count, u32 mode)
         mem_w16(particle + K_SIZE, scale * ((s32)(((size_noise >> 3) & 2047) + 3072)) >> 12);
         mem_w16(particle + K_STYLE, mode ? (mode == 1 ? 272 : 528) : ((size_noise & 3) ? 256 : 0));
     }
-    srand(mem_r32(g_ac3.sp + 28));
+    lib_srand(mem_r32(g_ac3.sp + 28));
 }
 
 /* 800937D8 */

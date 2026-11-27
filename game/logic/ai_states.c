@@ -1283,7 +1283,7 @@ u32 ai_speed(u32 i)
     const s32 top = mem_r32s(fp + 8);
     s32 want = mem_r32s(fp + 4);
     const s32 cruise_here = mem_r32s(FRAME_AT(f, 0x14));
-    auto other_speed(void) { return mem_r32s(slot(mem_r8(a + 63)) + 40); }
+    s32 other_speed(void) { return mem_r32s(slot(mem_r8(a + 63)) + 40); }
     s32 offset(s32 base) {
         s32 d, s;
         if (mem_r32s(a + 148) >= 0) {

@@ -723,7 +723,9 @@ def translate_lambda(toks, br, name, ctx, base_line, local_names, ref_params):
     if trailing:
         ret = map_type(trailing, ctx)
     elif sigs:
-        ret = map_type(sigs.pop(0).split("(")[0].strip(), ctx)
+        sig_text = sigs.pop(0)
+        # deduced return types print as "auto () const -> T"
+        ret = map_type(sig_text.split("->")[-1].strip() if "->" in sig_text else sig_text.split("(")[0].strip(), ctx)
     else:
         ret = "AC3_TODO(lambda_type) u32"
         ctx.todo += 1

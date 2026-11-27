@@ -6,7 +6,7 @@
 
 #include "logic/ports/exe_b/hud_packets.h"
 
-/* AC3_TODO: using namespace hud_packets; */
+/* uses the lock-on HUD packet helpers (hud_packets.h) */
 
 static u32 landing_line(Point a, Point b, u32 rgb)
 {
@@ -122,7 +122,7 @@ u32 landing_prompts_carrier(u32 hud)
     const u32 guidance = mem_r32(hud + 56), player = slot(0);
     if (player_mode() & 0x80u) return 0;
     
-    auto tick(void) { return mem_r32(mem_r32(G_WORLD) + 12) & 127u; }
+    u32 tick(void) { return mem_r32(mem_r32(G_WORLD) + 12) & 127u; }
     if (mem_r32s(guidance + 24) >= 8193) {
         const u32 heading = (mem_r16(player + 26) + ((u32)(ratan2(mem_r32s(guidance + 28) >> 12, -mem_r32s(guidance + 36) >> 12)))) & 0x3FFFu;
         const s32 error = ((s16)(heading >= 0x2000 ? heading | 0xC000u : heading));
@@ -201,7 +201,7 @@ u32 landing_prompts_runway(u32 hud)
     rot_matrix_yxz(angles, matrix);
     apply_matrix_lv(matrix, vector, local);
     
-    auto tick(void) { return mem_r32(mem_r32(G_WORLD) + 12) & 127u; }
+    u32 tick(void) { return mem_r32(mem_r32(G_WORLD) + 12) & 127u; }
     const u32 heading = (2u * ((u32)(ratan2(mem_r32s(guidance + 28) >> 12, -mem_r32s(guidance + 36) >> 12)))
                         + mem_r16(guidance + 46)) & 0x3FFFu;
     if (heading - 513u < 0x1DFFu) {

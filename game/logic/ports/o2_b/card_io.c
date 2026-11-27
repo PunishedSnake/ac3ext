@@ -172,7 +172,7 @@ u32 o2_card_slots_read(u32 port, u32 resumePolling)
     
     GUEST_FRAME(frame, 32);
     if (!o2_cards_poll_end()) return 0;
-    const u32 kIndex = 80, G_SLOTS = 748, kBytes = 1152;
+    const u32 kIndex = 80, kSlots = 748, kBytes = 1152;
     const u32 state = pilots(), index = ((u32)(mem_r16s(state + kIndex)));
     if ((mem_r8(mem_r32(state + K_HEADER) + 8) >> (index & 31)) & 1) {
         if (!o2_cards_poll_end()) return 0;
@@ -189,7 +189,7 @@ u32 o2_card_slots_read(u32 port, u32 resumePolling)
             const u32 slot = ((u32)(mem_r16s(pilots() + kIndex)));
             psx_file_lseek(handle, 768 + kBytes * slot, 0);
             const u32 current = pilots(), currentSlot = ((u32)(mem_r16s(current + kIndex)));
-            psx_file_read(mem_r32(current + K_FILE), mem_r32(current + G_SLOTS + 4 * currentSlot), kBytes);
+            psx_file_read(mem_r32(current + K_FILE), mem_r32(current + kSlots + 4 * currentSlot), kBytes);
             mem_w8(pilots() + K_TRANSFER, 1);
         }
         const u32 event = o2_card_event_software(port, 0);
@@ -202,10 +202,10 @@ u32 o2_card_slots_read(u32 port, u32 resumePolling)
             mem_w16(pilots() + K_OPERATION, 0); mem_w16(pilots() + kIndex, 0);
             return 0xFFFFFFFFu;
         }
-        const u32 record = mem_r32(pilots() + G_SLOTS + 4 * ((u32)(mem_r16s(pilots() + kIndex))));
+        const u32 record = mem_r32(pilots() + kSlots + 4 * ((u32)(mem_r16s(pilots() + kIndex))));
         u32 checksum = K_CHECKSUM_SEED;
         for (u32 offset = 4; offset < kBytes; offset += 4) checksum ^= mem_r32(record + offset);
-        const u32 completedRecord = mem_r32(pilots() + G_SLOTS + 4 * ((u32)(mem_r16s(pilots() + kIndex))));
+        const u32 completedRecord = mem_r32(pilots() + kSlots + 4 * ((u32)(mem_r16s(pilots() + kIndex))));
         if (mem_r32(completedRecord) != checksum) {
             o2_cards_poll_begin();
             mem_w16(pilots() + K_OPERATION, 0); mem_w16(pilots() + kIndex, 0);
@@ -228,8 +228,8 @@ u32 o2_card_records_read(u32 port, u32 slot, u32 resumePolling)
     
     GUEST_FRAME(frame, 40);
     if (!o2_cards_poll_end()) return 0;
-    const u32 kIndex = 80, G_SLOTS = 748, kRecords = 764, kBytes = 384;
-    const u32 state = pilots(), pilot = mem_r32(state + G_SLOTS + 4 * slot);
+    const u32 kIndex = 80, kSlots = 748, kRecords = 764, kBytes = 384;
+    const u32 state = pilots(), pilot = mem_r32(state + kSlots + 4 * slot);
     const u32 shift = ((u32)(mem_r16s(state + kIndex))) & 31;
     if ((mem_r16s(pilot + 22) >> shift) & 1) {
         if (!o2_cards_poll_end()) return 0;

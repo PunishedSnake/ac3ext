@@ -162,7 +162,7 @@ void replay_rewind(void)
     mem_w32(r + 0x1848, 0);
     mem_w32(r + 0x101C, oldest);
     const u32 v = FRAME_AT(f, 0x10), mat = FRAME_AT(f, 0x18);
-    memset(v, 0, 8);
+    lib_memset(v, 0, 8);
     mem_w16(v + 4, 0x4800);
     rot_matrix_yxz(mem_r32(K_RECORDER) + 0x1038, mat);
     for (u32 k = 0; k < 5; ++k) gte_ctc2(k, mem_r32(mat + 4 * k));

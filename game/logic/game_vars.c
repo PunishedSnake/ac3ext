@@ -33,3 +33,4 @@ Exact g_terrain_shared_exact;
 bool g_terrain_tiles;
 float g_terrain_widen;
 u32 g_unported_hits;
+PortRegs g_port_regs;

@@ -131,7 +131,7 @@ u32 o2_text_format(u32 format, u32 first, u32 second, u32 third, bool zeroSpaces
     mem_w32(g_ac3.sp + 12, third);
     GUEST_FRAME(frame, 0x218);
     const u32 buffer = FRAME_AT(frame, 16);
-    const u32 count = vsprintf(buffer, format, FRAME_AT(frame, 0x21C));
+    const u32 count = lib_vsprintf(buffer, format, FRAME_AT(frame, 0x21C));
     mem_w32(mem_r32(K_TEXT) + K_LENGTH, count);
     if (zeroSpaces)
         for (s32 i = 0; i < mem_r32s(mem_r32(K_TEXT) + K_LENGTH); ++i)

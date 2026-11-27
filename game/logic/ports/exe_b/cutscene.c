@@ -401,7 +401,7 @@ void scene_fades(void)
         fades = which;
         fade = wrap_div(((s32)(((u32)(count)) << shift)), length - from).lo;
     }
-    auto head90(void) {
+    void head90(void) {
         if (((u32)(frame - 1)) >= 0x5Au) return;
         fades = 1;
         fade = 4096 - ((s32)(((u32)(count)) << 12)) / 90;
@@ -470,7 +470,7 @@ void scene_tick(void)
     if (mem_r16(K_FRAMES_LEFT) < 0x17u) radio_face(255, 0, 0);
     scene_fades();
     const s32 waiting = ((s32)(stream_ring_mark()));
-    auto give_up(void) {
+    void give_up(void) {
         mem_w32(K_STATE, 5);
         request_exit(64, mem_r32(world_of() + 8));
     }

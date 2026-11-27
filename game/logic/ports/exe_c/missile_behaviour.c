@@ -61,7 +61,7 @@ u32 weapon_split(u32 weapon)
     for (u32 axis = 0; axis < 3; ++axis)
         mem_w16(mount + 16 + 2 * axis, mem_r16(weapon + 44 + 2 * axis));
     void turn(u32 angle, s32 delta) { mem_w16(angle, mem_r16(angle) + ((u32)(delta))); }
-    auto spawn(void) {
+    u32 spawn(void) {
         return submunition_spawn(mem_r32(weapon + 108), mount, weapon + 56, mem_r32(weapon + 112));
     }
     if (mem_r32(weapon + 112) & 32u) {

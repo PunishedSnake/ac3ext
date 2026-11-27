@@ -413,7 +413,7 @@ void t1_text_frame(u32 ot)
     mem_w32(d + 8, mem_r32(d + 4 * b));
     const u32 t = mem_r32(d + 4 * b + 0x14);
     mem_w32(d + 0x1C, t);
-    clear_otag_r(t, 1);
+    gpu_clear_otag_r(t, 1);
     ot_link(ot, mem_r32(mem_r32(K_PRIMS) + 0x1C));
 }
 
@@ -456,7 +456,7 @@ void t1_printf(u32 fmt, u32 a1, u32 a2, u32 a3)
     mem_w32(g_ac3.sp + 12, a3);
     GUEST_FRAME(f, 0x218);
     const u32 buf = FRAME_AT(f, 0x10);
-    mem_w32(mem_r32(K_PRIMS) + 0x10, vsprintf(buf, fmt, FRAME_AT(f, 0x21C)));
+    mem_w32(mem_r32(K_PRIMS) + 0x10, lib_vsprintf(buf, fmt, FRAME_AT(f, 0x21C)));
     t1_text(buf);
 }
 
@@ -544,7 +544,7 @@ void t1_screens_frame(u32 ot)
     const u32 t = mem_r32(K_SCREENS), b = mem_r32(mem_r32(G_SCENE) + 4);
     mem_w32(t + 0x10, mem_r32(t + 4 * b + 0x14));
     mem_w32(t + 4, mem_r32(t + 4 * b + 8));
-    clear_otag_r(mem_r32(t + 0x10), 16);
+    gpu_clear_otag_r(mem_r32(t + 0x10), 16);
     const u32 o = mem_r32(mem_r32(K_SCREENS) + 0x10);
     mem_w32(o, (mem_r32(o) & 0xFF000000u) | (mem_r32(ot) & 0x00FFFFFFu));
     mem_w32(ot, (mem_r32(ot) & 0xFF000000u) | ((o + 0x3C) & 0x00FFFFFFu));
@@ -613,7 +613,7 @@ void t1_fades(void)
 }
 
 /* 8002877C */
-u32 vsprintf(u32 buf, u32 fmt, u32 args)
+u32 lib_vsprintf(u32 buf, u32 fmt, u32 args)
 {
     
     GUEST_FRAME(f, 0x20);

@@ -63,7 +63,7 @@ u32 weapon_queue_request(u32 first, u32 second, u32 third)
     while (word < 4 && mem_r32(work + 0x33D0 + 4 * word) == 0xFFFFFFFFu) ++word;
     if (word == 4) return 0;
     const u32 bitmap = work + 0x33D0 + 4 * word;
-    const u32 bit = ((u32)( AC3_TODO(std::countr_one) (mem_r32(bitmap))));
+    const u32 bit = ((u32)(AC3_CTO32(mem_r32(bitmap))));
     mem_w32(bitmap, mem_r32(bitmap) | (1u << bit));
     mem_w32(work + 0x154C, ((u32)(count)) + 1);
     const u32 request = work + 0x1550 + 16u * ((u32)(count));

@@ -1014,7 +1014,7 @@ void cb_wreck_smoke(s32 age, u32 e, u32 mode)
     if (age & 7) return;
     const u32 variant = ((u32)((age >> 3) & 1));
     if (mem_r32(mem_r32(G_WORLD)) & 2u) {
-        if (distance(e + 4, slot(0) + 8) <= 0x7FFF) scenery_effect_timed(e + 4, variant, mode);
+        if (vec_distance(e + 4, slot(0) + 8) <= 0x7FFF) scenery_effect_timed(e + 4, variant, mode);
     } else {
         scenery_effect(e + 4, variant, mode);
     }

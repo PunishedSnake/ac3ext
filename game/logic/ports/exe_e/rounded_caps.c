@@ -13,7 +13,7 @@
 #define K_TANGENT0 (20)
 #define K_TANGENT1 (28)
 
-static void cap_rotation(Gte* gte)
+static void cap_rotation(void)
 {
     const u32 sine = gte_mfc2(25), cosine = gte_mfc2(26) & 0xFFFFu;
     gte_ctc2(0, cosine | ((0u - sine) << 16));
@@ -52,7 +52,7 @@ u32 effect_round_disc(u32 packet, u32 work, u32 endpoint)
     mem_w32(work + 40, 0x10000000u);
     gte_op(0x198003Du);
     const u32 outside = screen_outcode(endpoint + K_CENTRE);
-    cap_rotation(&(g_gte));
+    cap_rotation();
     mem_w32(work + 44, 0x0EC8061Fu);
     mem_w32(work + 48, 0x0B500B50u);
     for (u32 wedge = 0; wedge < 8; ++wedge) {
@@ -115,7 +115,7 @@ u32 effect_round_end(u32 packet, u32 work, u32 endpoint)
     gte_op(0x198003Du);
     u32 outside = screen_outcode(endpoint + K_CENTRE);
     u32 clip_mask = gte_mfc2(25);
-    cap_rotation(&(g_gte));
+    cap_rotation();
     gte_mtc2(0, 0x10000000u);
     mem_w32(endpoint + K_CODE, outside);
     const s32 sweep = mem_r32s(work + 36);

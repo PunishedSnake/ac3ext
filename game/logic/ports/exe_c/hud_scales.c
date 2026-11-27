@@ -89,7 +89,8 @@ u32 hud_compass_label(u32 hud, u32 heading)
     for (u32 letter = 0; letter < (diagonal ? 2u : 1u); ++letter) {
         mem_w16(packet + 22, 54); mem_w16(packet + 14, 0x7F98);
         for (u32 component = 0; component < 3; ++component) mem_w8(packet + 4 + component, mem_r8(K_COLOR + 3 + component) >> 2);
-        const u32 corners[4] = diagonal ?  AC3_TODO(std::array) <u32, 4>{letter, letter + 1, letter + 3, letter + 4} :  AC3_TODO(std::array) <u32, 4>{0, 1, 2, 3};
+        u32 corners[4] = { 0, 1, 2, 3 };
+        if (diagonal) { corners[0] = letter; corners[1] = letter + 1; corners[2] = letter + 3; corners[3] = letter + 4; }
         for (u32 corner = 0; corner < 4; ++corner) mem_w32(packet + 8 + 8 * corner, mem_r32(screens + 4 * corners[corner]));
         const u32 glyph = K_GLYPH_WIDTHS + 2 * mem_r8(K_COMPASS_LETTERS + 2 * (angle >> 11) + letter);
         mem_w8(packet + 13, 40); mem_w8(packet + 12, mem_r8(glyph));
@@ -132,7 +133,7 @@ u32 hud_pitch_ladder(u32 hud)
         mem_w32(FRAME_AT(frame, 0x18), fog); mem_w32(FRAME_AT(frame, 0x1C), flag);
         rot_trans_pers3(K_SCALE_SCRATCH, K_SCALE_SCRATCH + 8, K_SCALE_SCRATCH + 16, packet + 8, packet + 12, lastScreen, fog, flag);
     }
-    void finishRung(const std::array< u32, 3>* color, bool advance) {
+    void finishRung(const u32 color[3], bool advance) {
         if (mem_r32s(flag) < 0) return;
         for (u32 component = 0; component < 3; ++component) mem_w8(packet + 4 + component, color[component]);
         const u32 counts = mem_r32(K_COUNTS);
@@ -180,7 +181,7 @@ u32 hud_pitch_ladder(u32 hud)
     mem_w32(FRAME_AT(frame, 0x40), mem_r32(lastScreen));
     for (size_t _i3 = 0; _i3 < 3; ++_i3) { const u32 point = ((const u32[]){0u, 8u, 16u})[_i3]; mem_w16(K_SCALE_SCRATCH + point, 0u - mem_r16(K_SCALE_SCRATCH + point)); }
     projectRung();
-    color = {mem_r8(K_COLOR), mem_r8(K_COLOR + 1), mem_r8(K_COLOR + 2)};
+    color[0] = mem_r8(K_COLOR); color[1] = mem_r8(K_COLOR + 1); color[2] = mem_r8(K_COLOR + 2);
     finishRung(color, false);
     mem_w32(FRAME_AT(frame, 0x48), mem_r32(lastScreen));
     if ((leftFlags | mem_r32(flag)) & 0x80000000u) return 0;

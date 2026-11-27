@@ -705,7 +705,7 @@ s32 ground_height(u32 pos, u32 nrm, u32 flags)
         return c;
     }
     const s32 cx = cell(mem_r32s(pos)), cz = cell(mem_r32s(pos + 8));
-    auto flat(void) {
+    void flat(void) {
         if (nrm) {
             mem_w16(nrm, 0);
             mem_w16(nrm + 2, 0xF000);
@@ -1146,7 +1146,7 @@ void runway_start(u32 e, u32 st, u32 ctl, u32 surf, u32 where, u32 short_field)
     mem_w16(v + 4, 0x1000);
     rot_matrix_yxz(e + 0x18, rot);
     for (u32 r = 0; r < 5; ++r) gte_ctc2(r, mem_r32(rot + 4 * r));
-    auto turn(void) {
+    void turn(void) {
         gte_mtc2(0, mem_r32(v));
         gte_mtc2(1, mem_r32(v + 4));
         gte_op(0x486012);
@@ -1378,7 +1378,7 @@ void formation_hold(u32 e, u32 st, u32 surf, u32 tanker)
     mem_w16(v + 2, ((u32)(mem_r32s(tanker + 8) >> 6)));
     mem_w16(v + 4, ((u32)((mem_r32s(tanker + 12) - 0x64000) >> 6)));
     for (u32 r = 0; r < 5; ++r) gte_ctc2(r, mem_r32(rot + 4 * r));
-    auto turn(void) {
+    void turn(void) {
         gte_mtc2(0, mem_r32(v));
         gte_mtc2(1, mem_r32(v + 4));
         gte_op(0x486012);
@@ -1574,14 +1574,14 @@ void sim_step1(void)
     const u32 st = P();
     const u32 fp = mem_r32(CS());
     const u32 mode = mem_r32(st + 4);
-    auto ctl(void) { return mem_r32(K_CTL); }
-    auto surf(void) { return mem_r32(K_CTL_SURF); }
-    auto stick(void) { return mem_r32(K_CTL_STICK); }
-    auto zero_ctl(void) {
+    u32 ctl(void) { return mem_r32(K_CTL); }
+    u32 surf(void) { return mem_r32(K_CTL_SURF); }
+    u32 stick(void) { return mem_r32(K_CTL_STICK); }
+    void zero_ctl(void) {
         const u32 c = ctl();
         for (size_t _i6 = 0; _i6 < 6; ++_i6) { const u32 o = ((const u32[]){8u, 6u, 4u, 0xEu, 0xCu, 0xAu})[_i6]; mem_w16(c + o, 0); }
     }
-    auto clamp_roll_input(void) {
+    void clamp_roll_input(void) {
         if (mem_r32(P() + 0x10) & 0xFu) {
             const u32 c = ctl();
             if (mem_r16s(c + 8) >= 0x101) mem_w16(c + 8, 0x100);
@@ -1589,8 +1589,8 @@ void sim_step1(void)
         }
     }
     const u32 carrier_flag = mem_r32(K_CARRIER_KIND);
-    auto kind_ne2(void) { return mem_r32(K_CARRIER_KIND) == 2 ? 0u : 1u; }
-    auto approach(void) { return mem_r32(K_APPROACH); }
+    u32 kind_ne2(void) { return mem_r32(K_CARRIER_KIND) == 2 ? 0u : 1u; }
+    u32 approach(void) { return mem_r32(K_APPROACH); }
     switch (mode) {
     case 1:
     case 4:
@@ -1821,7 +1821,7 @@ void sim_step1(void)
         mem_w16(a + 0x2C, ((u32)(a0)) - mem_r16(c + 0x10));
         mem_w16(a + 0x2E, ((u32)(a2)) - mem_r16(c + 0x12));
         mem_w16(a + 0x30, ((u32)(v1)) - mem_r16(c + 0x14));
-        mem_w32(approach() + 0x18, ((u32)(distance(mem_r32(K_CARRIER), e + 8))));
+        mem_w32(approach() + 0x18, ((u32)(vec_distance(mem_r32(K_CARRIER), e + 8))));
     }
     if (mem_r32(P() + 4) & 0x1F00u) {
         const u32 tanker = mem_r32(K_TANKER);

@@ -111,7 +111,7 @@ void sound_listener(u32 buf, u32 ear, u32 src)
 {
     
     GUEST_FRAME(f, 96);
-    const s32 d = distance(ear, src);
+    const s32 d = vec_distance(ear, src);
     const s32 prev = mem_r32s(buf);
     mem_w32(buf + 4, (prev && prev != 0x100000) ? ((u32)(prev - d)) : 0u);
     s32 dd = mem_r32s(buf + 4);
@@ -511,7 +511,7 @@ void damage_apply(void)
         u32 hits = mem_r32(e + 84);
         const u32 by = mem_r32(e + 80) & 0x3Fu;
         const s32 mission = mem_r16s(scene + 908);
-    auto explode_sound(void) { sound_at(mission == 42 ? 88u : i < 32 ? 27u : 29u, e + 8, 0); }
+    void explode_sound(void) { sound_at(mission == 42 ? 88u : i < 32 ? 27u : 29u, e + 8, 0); }
     u32 attacker_weapon(u32 field) {
             return by >= 32 ? mem_r32(mem_r32(0x800BCEFCu) + 40 * by - 1264) : mem_r32(mem_r32(G_SLOT_RECORDS) + 64 * by + field);
         }

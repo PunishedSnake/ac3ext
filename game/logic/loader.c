@@ -21,24 +21,6 @@
 #define K_STRM (0x800BCBACu)
 
 #define K_LOAD_DONE (0x8009B6ACu)
-
-bool is_loader(u32 fn)
-{ return fn == 0x8009B6B8u || fn == 0x8009B7CCu; }
-
-u32 scene_loader_fn(void)
-{
-    const u32 sc = mem_r32(G_SCENE);
-    if (mem_r32(sc + 52) == mem_r32(sc + 56)) return 0;
-    return mem_r32(K_LOADER_TABLE + 4u * mem_r32(sc + 48));
-}
-
-void run_loader(u32 fn)
-{
-    const u32 sc = mem_r32(G_SCENE);
-    if (fn == 0x8009B6B8u) g_ac3.phase_result = overlay_load_begin(mem_r32(sc + 52), mem_r32(sc + 60));
-    else g_ac3.phase_result = overlay_load_poll();
-}
-
 /* 8002C5E0 */
 u32 ld_record_size(u32 id)
 {

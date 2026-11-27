@@ -153,30 +153,5 @@ u32 terrain_draw(u32 map, u32 outline, u32 orderTable, u32 packets)
     return end;
 }
 
-void water_frame(void)
-{
-    if (!g_gte_precise || !NULL) return;
-    PreciseCache::Water& w = g_gte_precise->water;
-    w.valid = false;
-    const u32 world = mem_r32(G_WORLD);
-    const u32 view = mem_r32(world + 40), haze = mem_r32(world + 580);
-    if (!world || !view) return;
-    for (u32 i = 0; i < 9; ++i) w.rot[i / 3][i % 3] = ((float)(mem_r16s(world + 76 + 2 * i) / 4096.0));
-    for (u32 i = 0; i < 3; ++i) w.eye[i] = mem_r32s(view + 4 + 4 * i) / 4096.0;
-    double sun[3], length = 0;
-    for (u32 i = 0; i < 3; ++i) {
-        sun[i] = mem_r16s(world + 108 + 2 * i) / 4096.0;
-        length += sun[i] * sun[i];
-    }
-    length = length > 0 ? 1.0 / sqrt(length) : 0.0;
-    for (u32 i = 0; i < 3; ++i) {
-        w.sun[i] = ((float)(sun[i] * length));
-        w.sun_colour[i] = ((float)(2.0 * mem_r16s(world + 140 + 2 * (3 * i)) / 4096.0));
-        w.back[i] = ((float)(mem_r32s(world + 172 + 4 * i) / 128.0));
-        w.horizon[i] = haze ? ((float)(mem_r8(haze + 8 + i) / 255.0)) : 0.5f;
-    }
-    w.time = ((float)((mem_r32(mem_r32(G_SCENE) + 40) - (1.0 - g_frame_fraction)) / 30.0));
-    if (w.sky_age < 255) ++w.sky_age;
-    w.valid = true;
-    water_shore();
-}
+/* Upstream's water surface data for its PC renderer (precise mode only); unused here. */
+void water_frame(void) {}

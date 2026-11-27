@@ -53,7 +53,7 @@ void bullets_spawn(void)
         for (u32 r = 0; r < 5; ++r) gte_ctc2(r, mem_r32(rot + 4 * r));
         const u32 gun = ((u32)(mem_r16s(req + 2)));
         if (gun < 6) {
-            const Gun& g = K_GUNS[gun];
+            const Gun g = K_GUNS[gun];
             mem_w32(b, g.flags);
             mem_w32(b + 4, g.life);
             mem_w16(va, 0);
@@ -179,12 +179,10 @@ void bullets_update(void)
                 }
                 const u32 fl = mem_r32(b);
                 static const u32 kDamage[6][2] = {{0x400u, 1}, {0x800u, 2}, {0x1000u, 4}, {0x2000u, 8}, {0x4000u, 0x10}, {0x8000u, 0x20}};
-                for (const __auto_type& [bit, dmg] : kDamage) {
-                    if (fl & bit) {
+                for (size_t k_ = 0; k_ < AC3_COUNT(kDamage); ++k_) { const __auto_type bit = kDamage[k_][0]; const __auto_type dmg = kDamage[k_][1]; if (fl & bit) {
                         mem_w32(e + 0x54, mem_r32(e + 0x54) | dmg);
                         break;
-                    }
-                }
+                    } }
                 mem_w32(e + 0x50, mem_r32(b + 0x38));
                 mem_w32(b + 8, ((u32)(nx)) << 12);
                 mem_w32(b + 0xC, ((u32)(ny)) << 12);

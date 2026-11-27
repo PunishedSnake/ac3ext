@@ -49,7 +49,7 @@ void ai_engine_sounds(void)
         if (!(sf & 1u) || (sf & 0x400000u)) continue;
         s32 d = 0x8000;
         if (mem_r32(mem_r32(G_RELATION + 4 * i) + 32) & 0x10000u)
-            d = distance(mem_r32(mem_r32(G_WORLD) + 40) + 4, slot(i) + 8);
+            d = vec_distance(mem_r32(mem_r32(G_WORLD) + 40) + 4, slot(i) + 8);
         if (d >= d1) {
             if (d < d2) {
                 d2 = d;
@@ -345,7 +345,7 @@ void radio_message_update(void)
 {
     
     GUEST_FRAME(f, 24);
-    auto skip(void) { return radio_busy() != 0; }
+    bool skip(void) { return radio_busy() != 0; }
     if (mem_r16s(K_MSG_STATE) == 1 && mem_r16s(K_MSG_DELAY) >= 0 && (skip() || (player_mode() & 0x7000u)))
         mem_w16(K_MSG_DELAY, 0xFFFF);
     if (mem_r16s(K_MSG_STATE) == 2) {

@@ -37,7 +37,7 @@ void o2_metadata_labels_full(void)
     GUEST_FRAME(frame, 48);
     const u32 dialog = mem_r32(K_DIALOG), labels = dialog + 36, palettes = dialog + 132;
     const bool markLabels = mem_r8(dialog + 35) != 0;
-    auto flags(void) { return mem_r32(mem_r32(K_SCREENS) + 92); }
+    u32 flags(void) { return mem_r32(mem_r32(K_SCREENS) + 92); }
     for (u32 i = 10; i < 32; ++i) mem_w8(flags() + i, 0);
     if (markLabels) {
         for (u32 i = 0; i < 15; ++i) {

@@ -35,7 +35,7 @@ u32 movie_poll(u32 player)
         mem_w8(player + 158, mem_r8(player + 158) == 0);
         if (firstFrame == 1) mem_w8(player + 158, 0);
         for (u32 index = 0; index < 5; ++index) {
-    auto record(void) { return player + 70 * mem_r8(player + 158) + 14 * index; }
+    u32 record(void) { return player + 70 * mem_r8(player + 158) + 14 * index; }
             mem_w8(record() + 18, 0);
             mem_w16(record() + 20, 0xFFFF); mem_w16(record() + 22, 0xFFFF);
             for (u32 parameter = 0; parameter < 4; ++parameter) mem_w16(record() + 24 + 2 * parameter, 0);
@@ -48,7 +48,7 @@ u32 movie_poll(u32 player)
     }
     const u32 cueHeader = mem_r8(sector + 16), cueIndex = cueHeader >> 4;
     if ((cueHeader & 15u) == 1) {
-    auto record(void) { return player + 70 * mem_r8(player + 158) + 14 * cueIndex; }
+    u32 record(void) { return player + 70 * mem_r8(player + 158) + 14 * cueIndex; }
         mem_w8(record() + 18, mem_r8(sector + 17) & 15u);
         mem_w16(record() + 20, mem_r16(sector + 20));
         mem_w16(record() + 22, mem_r16(sector + 22));
@@ -142,7 +142,7 @@ u32 movie_tick(void)
             s32 alpha = age - 30u < 64u ? 4096 - ((s32)((age - 30u) << 6)) :
                 age - 94u < 52u ? 0 : age - 146u < 64u ? ((s32)((age - 146u) << 6)) : 4096;
             if (alpha < 0) alpha = 0;
-            mem_w32(mem_r32(K_WORK) + 52, noise_rect_0(mem_r32(mem_r32(K_WORK) + 56) + 12, mem_r32(mem_r32(K_WORK) + 52), FRAME_AT(frame, 0x10), ((u32)(alpha))));
+            mem_w32(mem_r32(K_WORK) + 52, noise_rect_1(mem_r32(mem_r32(K_WORK) + 56) + 12, mem_r32(mem_r32(K_WORK) + 52), FRAME_AT(frame, 0x10), ((u32)(alpha))));
         }
         packet = movie_draw_border(mem_r32(mem_r32(K_WORK) + 52), mem_r32(mem_r32(K_WORK) + 56));
     }

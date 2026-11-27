@@ -10,20 +10,20 @@ bool port_call_exe_a(u32 fn, const u32* r, u32* out)
     u32 arg(u32 k) { return mem_r32(r[29] + 0x10 + 4 * (k - 4)); }
     s32 s(u32 v) { return ((s32)(v)); }
     switch (fn) {
-    case 0x80025BC8u: display_env_update(); return true;
-    case 0x80026050u: buffers_flip(); return true;
+    case 0x80025BC8u: display_apply_requests(); return true;
+    case 0x80026050u: display_flip_buffers(); return true;
     case 0x800260C0u: frame_present(); return true;
     case 0x80026628u: (*out) = pad_id_lookup(a0); return true;
     case 0x8002685Cu: (*out) = pad_setup(a0); return true;
     case 0x80026BA4u: pad_parse(a0, a1); return true;
     case 0x80026E84u: pad_poll(); return true;
     case 0x800272F0u: (*out) = ld_texture_set(a0, a1); return true;
-    case 0x800273FCu: mem_heap_reset(a0); return true;
+    case 0x800273FCu: scene_heap_reset(a0); return true;
     case 0x80027584u: (*out) = heap_free(); return true;
     case 0x80027608u: (*out) = debug_text(a0, a1, a2); return true;
     case 0x800276C8u: (*out) = debug_number(a0, a1, s(a2), a3); return true;
     case 0x800277F0u: (*out) = debug_hex(a0, a1, a2, s(a3)); return true;
-    case 0x800278A8u: (*out) = overlay_packets(a0, a1); return true;
+    case 0x800278A8u: (*out) = display_add_overlay_sprites(a0, a1); return true;
     case 0x8002895Cu: axes_calibrate(a0, a1); return true;
     case 0x80028C24u: input_map(a0, a1, a2); return true;
     case 0x8002937Cu: rumble_clear(); return true;
@@ -314,9 +314,9 @@ bool port_call_exe_a(u32 fn, const u32* r, u32* out)
         return true;
     case 0x8002572Cu:
     case 0x800261A8u:
-        for (u32 next = fn == 0x8002572Cu ? boot() : main_start(r[31]);;) {
-            if (!run_phase(next)) unported(next, "a phase function");
-            next = main_loop(g_ac3.phase_result);
+        for (u32 next = fn == 0x8002572Cu ? boot_game() : boot_main_start(r[31]);;) {
+            if (!phase_run(next)) unported(next, "a phase function");
+            next = main_loop_step(g_ac3.phase_result);
         }
     default: return false;
     }

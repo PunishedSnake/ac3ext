@@ -14,13 +14,11 @@ void model_project_vertices(u32 stream, u32 work, bool prefetch)
 {
     s32 remaining = mem_r32s(stream);
     u32 source = stream + 4, screens = work + 16, depths = work + 676;
-    g_model_exact_on = g_gte_precise && NULL;
     u32 vertex = 0;
-    std::array<u32, 5> readGroup(u32 address) {
-        return  AC3_TODO(std::array) <u32, 5>{mem_r32(address), mem_r32(address + 4), mem_r32(address + 8),
-            mem_r32(address + 12), mem_r32(address + 16)};
-    }
-    __auto_type group = readGroup(source);
+    u32 group[5];
+    /* five words of packed coordinates: three SVECTORs for one RTPT */
+    void read_group(u32 address) { for (u32 k = 0; k < 5; ++k) group[k] = mem_r32(address + 4 * k); }
+    read_group(source);
     do {
         gte_mtc2(0, group[0]); gte_mtc2(2, group[1]); gte_mtc2(4, group[2]);
         if (prefetch) {
@@ -32,12 +30,12 @@ void model_project_vertices(u32 stream, u32 work, bool prefetch)
         gte_op(0x280030);
         source += 20;
         remaining = wrap_sub(remaining, 3);
-        if (prefetch) group = readGroup(source);
+        if (prefetch) read_group(source);
         for (u32 corner = 0; corner < 3; ++corner) mem_w32(screens + 4 * corner, gte_mfc2(12 + corner));
         for (u32 corner = 0; corner < 3; ++corner) mem_w16(depths + 2 * corner, gte_mfc2(17 + corner));
         
         screens += 12; depths += 6; vertex += 3;
-        if (!prefetch && remaining > 0) group = readGroup(source);
+        if (!prefetch && remaining > 0) read_group(source);
     } while (remaining > 0);
 }
 
@@ -69,7 +67,7 @@ u32 draw_aircraft_models(u32 entries, u32 work)
         if (((s32)(scale)) < 0) return scale;
         const u32 localTable = mem_r32(work + 4);
         mem_w32(work + 4, localTable + 156);
-        clear_otag_r(localTable, 39);
+        gpu_clear_otag_r(localTable, 39);
         const u32 depth = mem_r32(entry + 84);
         mem_w16(work + 1014, depth);
         if (depth - 31u < 0x77D9u) {

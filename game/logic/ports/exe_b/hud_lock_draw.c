@@ -6,7 +6,7 @@
 
 #include "logic/ports/exe_b/hud_packets.h"
 
-/* AC3_TODO: using namespace hud_packets; */
+/* uses the lock-on HUD packet helpers (hud_packets.h) */
 
 /* 8003F018 */
 u32 lock_draw_begin(void)

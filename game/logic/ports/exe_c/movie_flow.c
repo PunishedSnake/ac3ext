@@ -149,7 +149,7 @@ u32 movie_mission_draw(void)
     if (mode == 0x80000u) return video_restore_mission();
     const u32 field = mem_r32(mem_r32(G_SCENE) + 4), work = mem_r32(K_WORK);
     mem_w32(work + 56, work + 12 + 20 * field); mem_w32(work + 52, mem_r32(work + 4 + 4 * field));
-    clear_otag_r(work + 12 + 20 * field, 5);
+    gpu_clear_otag_r(work + 12 + 20 * field, 5);
     if (movie_phase()) {
         const u32 world = mem_r32(G_WORLD);
         request_exit(0x80000u, mem_r32(world + 8)); return 0;
@@ -168,7 +168,7 @@ u32 movie_standalone_draw(void)
     GUEST_FRAME(frame, 0x18);
     const u32 field = mem_r32(mem_r32(G_SCENE) + 4), work = mem_r32(K_WORK);
     mem_w32(work + 56, work + 12 + 20 * field); mem_w32(work + 52, mem_r32(work + 4 + 4 * field));
-    clear_otag_r(work + 12 + 20 * field, 5);
+    gpu_clear_otag_r(work + 12 + 20 * field, 5);
     if (movie_phase()) {
         video_restore_image(); return mem_r32(mem_r32(G_SCENE) + 928) | 0x60000000u;
     }

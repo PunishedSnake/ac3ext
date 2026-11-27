@@ -96,7 +96,7 @@ u32 o1_glyph_frame_begin(u32 orderingTable)
     mem_w32(prims + 8, mem_r32(prims + 4 * mem_r32(scene + 4)));
     const u32 tag = mem_r32(prims + 20 + 4 * mem_r32(scene + 4));
     mem_w32(prims + 28, tag);
-    clear_otag_r(tag, 1);
+    gpu_clear_otag_r(tag, 1);
     const u32 current = mem_r32(0x800DDA58u), selectedTag = mem_r32(current + 28);
     mem_w32(selectedTag, (mem_r32(selectedTag) & 0xFF000000u) | (mem_r32(orderingTable) & 0x00FFFFFFu));
     const u32 result = mem_r32(current + 28) & 0x00FFFFFFu;

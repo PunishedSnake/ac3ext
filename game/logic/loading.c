@@ -25,7 +25,7 @@
 static s32 mul_local(s32 a, s32 b)
 { return ((s32)(((u32)(a)) * ((u32)(b)))); }
 
-void srand(u32 seed)
+void lib_srand(u32 seed)
 { mem_w32(0x800CBF58u, seed); }
 
 /* 800357C0 */
@@ -205,7 +205,7 @@ u32 starfield(u32 ot, u32 p)
     mem_w32(p + 0x14, (((p + 0x1C) << 8) >> 8) | 0x01000000u);
     mem_w32(p + 0x18, 0xE1000220u);
     mem_w32(s + 0x28, ((u32)(rand())));
-    srand(0x2FD);
+    lib_srand(0x2FD);
     transpose_matrix(K_SAVED, K_SAVED);
     const u32 cx = 0u - gte_mfc2(25), cy = 0u - gte_mfc2(26), cz = 0u - gte_mfc2(27);
     mem_w16(s, (cx & 0x1FFFu) - 0x1000u);
@@ -260,7 +260,7 @@ u32 starfield(u32 ot, u32 p)
     }
     ot_link(ot, q);
     mem_w32(ot, (mem_r32(ot) & 0xFF000000u) | (p & 0x00FFFFFFu));
-    srand(mem_r32(s + 0x28));
+    lib_srand(mem_r32(s + 0x28));
     return end;
 }
 

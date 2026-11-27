@@ -276,7 +276,7 @@ bool o2_clip_wipe(void)
 /* 800DF5D8 */
 bool o2_clip_ease(bool quad)
 {
-    if (quad)  else 
+
     GUEST_FRAME(f, 8);
     const u32 q0 = mem_r32(K_Q_ADDR);
     const u32 c = mem_r32(q0 + 0x3C);

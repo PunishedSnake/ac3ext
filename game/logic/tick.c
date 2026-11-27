@@ -38,17 +38,6 @@ bool part_ported_0(s32 part)
     default: return false;
     }
 }
-
-bool part_ported_1(s32 part, u32 target)
-{
-    if (!part_ported_0(part)) return false;
-    switch (part) {
-    case 13: case 15: return phase_ported(target);
-    case 17: return tick_ported(target);
-    default: return true;
-    }
-}
-
 bool run_part(s32 part)
 {
     if (!part_ported_0(part)) return false;
@@ -71,7 +60,7 @@ bool run_part(s32 part)
     case 12: draw_passes(); break;
     case 13: phase_leave(g_ac3.phase_fn); break;
     case 14:
-        main_loop(g_ac3.phase_result);
+        main_loop_step(g_ac3.phase_result);
         break;
     case 15: phase_enter(g_ac3.phase_fn); break;
     case 17: run_tick(g_ac3.phase_fn); break;
@@ -81,30 +70,6 @@ bool run_part(s32 part)
     }
     return true;
 }
-
-bool phase_ported(u32 fn)
-{
-    switch (fn) {
-    case 0x80026044u:
-    case 0x8009B6B8u:
-    case 0x8009B7CCu:
-    case 0x80032754u:
-    case 0x800357C0u:
-    case 0x800358F8u:
-    case 0x80035A38u:
-    case 0x80035F18u:
-    case 0x80035F98u:
-    case 0x80033EF0u:
-    case 0x80034040u:
-    case 0x800342ECu:
-    case 0x80057CD0u:
-    case 0x80057E34u:
-    case 0x80057EBCu:
-    case 0x800581C4u: return true;
-    default: return false;
-    }
-}
-
 bool tick_ported(u32 fn)
 {
     switch (fn) {
@@ -114,67 +79,6 @@ bool tick_ported(u32 fn)
     default: return false;
     }
 }
-
-bool overlay_phase_ported(u32 overlay, u32 fn)
-{
-    switch (overlay) {
-    case 1:
-        switch (fn) {
-        case 0x800CCE98u: case 0x800CD07Cu: case 0x800CC5D8u: case 0x800CC764u: return true;
-        default: return false;
-        }
-    case 2:
-        switch (fn) {
-        case 0x800F60F0u: case 0x800F6848u: case 0x800FBC48u: case 0x800FBD74u: case 0x800FBF70u:
-        case 0x800FD634u: case 0x800FD698u: case 0x800CDCD4u: case 0x800CDF40u: return true;
-        default: return false;
-        }
-    case 4:
-        return fn == 0x800CED74u || fn == 0x800CEEFCu;
-    default: return false;
-    }
-}
-
-bool runs_phase(u32 fn)
-{
-    return phase_ported(fn) || overlay_phase_ported(mem_r32(mem_r32(K_SCENE) + 56), fn) || port_phase(fn, false);
-}
-
-bool up_run_phase(u32 fn)
-{
-    if (port_phase(fn, false)) {
-        g_ac3.phase_fn = fn;
-        port_phase(fn, true);
-        return true;
-    }
-    if (!runs_phase(fn)) {
-        u32 out = 0;
-        if (!call_address(fn, 0, 0, 0, 0, &(out))) return false;
-        g_ac3.phase_fn = fn;
-        g_ac3.phase_result = out;
-        return true;
-    }
-    g_ac3.phase_fn = fn;
-    if (!phase_ported(fn)) {
-        const u32 ovl = mem_r32(mem_r32(K_SCENE) + 56);
-        if (ovl == 1) g_ac3.phase_result = run_title_phase(fn);
-        else if (ovl == 2) g_ac3.phase_result = run_o2_phase(fn);
-        return true;
-    }
-    if (is_loader(fn)) run_loader(fn);
-    else if (fn == 0x80026044u) g_ac3.phase_result = boot_phase();
-    else if (fn == 0x80032754u) g_ac3.phase_result = mission_init();
-    else if (fn == 0x800357C0u) g_ac3.phase_result = loading_frame();
-    else if (fn == 0x800358F8u) g_ac3.phase_result = request_mission();
-    else if (fn == 0x80035A38u) g_ac3.phase_result = unpack_mission();
-    else if (fn == 0x80035F18u) g_ac3.phase_result = request_briefing();
-    else if (fn == 0x80035F98u) g_ac3.phase_result = unpack_briefing();
-    else if (fn == 0x80057CD0u || fn == 0x80057E34u || fn == 0x80057EBCu || fn == 0x800581C4u)
-        g_ac3.phase_result = run_gmv_phase(fn);
-    else g_ac3.phase_result = flight_phase_frame(fn);
-    return true;
-}
-
 void sim_tick_p7(void)
 {
     GUEST_FRAME(frame, 0x30);

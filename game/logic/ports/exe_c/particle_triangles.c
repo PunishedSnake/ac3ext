@@ -15,7 +15,7 @@
 static s32 absolute(s32 x)
 { return x < 0 ? wrap_neg(x) : x; }
 
-static bool relative_position(Gte* gte, u32 particle, u32 view, u32 rotation)
+static bool relative_position(u32 particle, u32 view, u32 rotation)
 {
     const s32 x = wrap_sub(mem_r32(particle + 4), mem_r32(view + 8)) >> 12;
     if (((u32)(x)) + 32768u > 65535u) return false;
@@ -63,7 +63,7 @@ static void mesh_half(u32 mesh, u32 context, bool second)
     mem_w16(context + 0x8C, second ? middle_component(c) : low_component(c));
 }
 
-static void mesh_vectors(Gte* gte, u32 context)
+static void mesh_vectors(u32 context)
 {
     gte_mtc2(0, mem_r32(context + 0x78)); gte_mtc2(1, mem_r32(context + 0x7C));
     gte_mtc2(2, mem_r32(context + 0x80)); gte_mtc2(3, mem_r32(context + 0x84));
@@ -75,7 +75,7 @@ u32 particle_debris(u32 particle, u32 view, u32 context)
 {
     
     GUEST_FRAME(frame, 0x30);
-    if (!relative_position(&(g_gte), particle, view, context)) return 1;
+    if (!relative_position(particle, view, context)) return 1;
     const u32 seed = mem_r32(mem_r32(K_GP + 0x41C) + (particle & 0x1FCu));
     gte_op(0x180001u);
     mem_w32(context + K_ORIENTATION, seed);
@@ -134,7 +134,7 @@ u32 particle_smoke(u32 particle, u32 view, u32 context)
 {
     
     GUEST_FRAME(frame, 0x30);
-    if (!relative_position(&(g_gte), particle, view, context)) return 1;
+    if (!relative_position(particle, view, context)) return 1;
     const u32 randomTable = mem_r32(K_GP + 0x41C);
     gte_op(0x180001u);
     const u32 seed = mem_r32(randomTable + (particle & 0x1FCu));
@@ -192,10 +192,10 @@ u32 particle_smoke(u32 particle, u32 view, u32 context)
             const u32 color = gte_mfc2(20 + i);
             mem_w32(packet + 4 + 16 * i, color); mem_w32(packet + 12 + 16 * i, color);
         }
-        mesh_vectors(&(g_gte), context); gte_op(0x280030u);
+        mesh_vectors(context); gte_op(0x280030u);
         mesh_half(mesh, context, true); mesh += 12;
         mem_w32(packet + 8, gte_mfc2(12)); mem_w32(packet + 16, gte_mfc2(13)); mem_w32(packet + 24, gte_mfc2(14));
-        mesh_vectors(&(g_gte), context);
+        mesh_vectors(context);
         mem_w32(packet, ((packet + 52) & 0xFFFFFFu) | 0x0C000000u);
         gte_op(0x280030u);
         currentFade = baseFade + (mem_r32(noise) & 1023u); noise += 4;

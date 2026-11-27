@@ -43,9 +43,9 @@ typedef struct Strip {
 static Strip strip(u32 index)
 {
     const u32 band = index / 4;
-    if (band == 3) return {46, 310, 210};
-    if (band == 4) return {24, 356, 0};
-    return {70, 100 + 70 * band, 70 * band};
+    if (band == 3) return (Strip){46, 310, 210};
+    if (band == 4) return (Strip){24, 356, 0};
+    return (Strip){70, 100 + 70 * band, 70 * band};
 }
 
 static void texture(u32 player, u32 bank, u32 index, bool blend, u32* page, u32* clut)

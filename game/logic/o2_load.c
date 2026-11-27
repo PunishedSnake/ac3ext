@@ -519,7 +519,7 @@ u32 o2_phase1(void)
     const u32 s = sc();
     const u32 o = O();
     mem_w32(o + 8, mem_r32(o + 4 * mem_r32(s + 4)));
-    clear_otag_r(mem_r32(O() + 8), 16);
+    gpu_clear_otag_r(mem_r32(O() + 8), 16);
     {
         const u32 o2 = O(), s2 = sc();
         const u32 ot = mem_r32(o2 + 8), top = mem_r32(s2 + 8);
@@ -588,7 +588,7 @@ u32 o2_phase4(void)
     const u32 r = o2_front_loader_call(mem_r32(0x80111730u + 4 * mem_r8(O() + 0x7D)));
     const u32 ot = mem_r32(O() + 4 * mem_r32(sc() + 4));
     mem_w32(O() + 8, ot);
-    clear_otag_r(ot, 16);
+    gpu_clear_otag_r(ot, 16);
     {
         const u32 o = O(), s = sc();
         const u32 t = mem_r32(o + 8), top = mem_r32(s + 8);

@@ -102,7 +102,7 @@ u32 o2_selector_tick(void)
         o2_voice_control(1, 0);
     if (mem_r32(mem_r32(K_SELECTOR)) != 0x00020002u) {
         const u32 world = mem_r32(G_WORLD);
-        clear_otag_r(mem_r32(world + 16), 64);
+        gpu_clear_otag_r(mem_r32(world + 16), 64);
         const u32 activeWorld = mem_r32(G_WORLD), menu = mem_r32(K_MENU);
         const u32 table = mem_r32(activeWorld + 16), parent = mem_r32(menu + 8) + 12;
         mem_w32(table, (mem_r32(table) & 0xFF000000u) | (mem_r32(parent) & 0xFFFFFFu));

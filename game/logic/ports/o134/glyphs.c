@@ -117,7 +117,7 @@ u32 o1_screens_frame_begin(u32 orderingTable)
     mem_w32(screens + 16, mem_r32(screens + 20 + 4 * mem_r32(scene + 4)));
     const u32 table = mem_r32(screens + 16);
     mem_w32(screens + 4, mem_r32(screens + 8 + 4 * mem_r32(scene + 4)));
-    clear_otag_r(table, 16);
+    gpu_clear_otag_r(table, 16);
     const u32 current = mem_r32(kScreens), own = mem_r32(current + 16);
     mem_w32(own, (mem_r32(own) & 0xFF000000u) | (mem_r32(orderingTable) & 0xFFFFFFu));
     const u32 last = (mem_r32(current + 16) + 60) & 0xFFFFFFu;

@@ -23,7 +23,7 @@ u32 weapon_alloc(u32 owner, u32 position, u32 velocity, s32 target)
     GUEST_FRAME(frame, 0x28);
     const u32 work = mem_r32(G_WEAPONS), mask = mem_r32(work + K_ACTIVE_MASK);
     if (mask == 0xFFFFFFFFu) return 0;
-    const u32 index = ((u32)( AC3_TODO(std::countr_one) (mask)));
+    const u32 index = ((u32)(AC3_CTO32(mask)));
     mem_w32(work + K_ACTIVE_MASK, mask | (1u << index));
     const u32 ownerCount = work + 72 + (owner & 63u);
     mem_w8(ownerCount, mem_r8(ownerCount) + 1);
@@ -70,7 +70,7 @@ u32 spawn_weapon(u32 owner, u32 position, u32 velocity, s32 target, u32 flags)
     if (flags & 0x08000000u) mem_w32(weapon, mem_r32(weapon) | 0x100u);
     mem_w8(weapon + 6, 0); mem_w8(weapon + 7, 0); mem_w32(weapon, mem_r32(weapon) | 8u);
     u32 range = flags & 255u;
-    if (range == 2) range = distance(position, mem_r32(weapon + 116)) >= 5000 ? 1 : 0;
+    if (range == 2) range = vec_distance(position, mem_r32(weapon + 116)) >= 5000 ? 1 : 0;
     if (range > 1) return weapon;
     const bool longRange = range == 1;
     const u32 model = (flags >> 8) & 255u, performance = (flags >> 16) & 255u;

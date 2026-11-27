@@ -26,12 +26,12 @@ u32 o2_metadata_icon_input(void)
         if (mem_r8(dialog() + 30) == selection)
             o2_entry_position(2, category == 0 ? 9 : 11, ((u32)(x)), 0);
     }
-    auto begin(void) {
+    void begin(void) {
         mem_w8(dialog() + 34, 1);
         const u32 current = dialog(), group = ((u32)(mem_r16s(current + 12)));
         mem_w8(current + 32, mem_r8(current + 132 + 4 * group + mem_r8(current + 30) - 1) >> 1);
     }
-    auto confirm(void) {
+    bool confirm(void) {
         const u32 state = scene();
         return (mem_r32(state + 300) & 16) && !(mem_r32(state + 296) & 0x2F);
     }

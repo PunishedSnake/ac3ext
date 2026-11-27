@@ -30,7 +30,7 @@ u32 o1_text_sprites(u32 x0, u32 y0, u32 text, u32 ot, u32 rgb, u32 flags)
     const s32 period = ((s16)(libc_strlen(text))) + 4;
     const u32 base[3] = {rgb & 0xFFu, (rgb >> 8) & 0xFFu, (rgb >> 16) & 0xFFu};
     
-    auto clock(void) { return mem_r32s(mem_r32(K_SPRITES) + 0x20); }
+    s32 clock(void) { return mem_r32s(mem_r32(K_SPRITES) + 0x20); }
     u32 x = 0, line = 0, index = 0;
     for (u32 at = text; mem_r8(at); ++at) {
         if (mem_r8(at) == '\n') {

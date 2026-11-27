@@ -36,7 +36,7 @@ void flight_model(u32 e, u32 ctl, u32 fp, u32 st)
     const u32 angleOfAttack = st + 0x38;
     mem_w32(FRAME_AT(f, 0x114), angleOfAttack);
     const u32 attitude = e + 0x18;
-    memset(acceleration, 0, 16);
+    lib_memset(acceleration, 0, 16);
     rot_matrix_yxz_t(attitude, inverseRotation);
     for (u32 r = 0; r < 5; ++r) gte_ctc2(r, mem_r32(inverseRotation + 4 * r));
     mem_w16(velocityShort, ((u32)(wrap_neg(mem_r32s(e + 0x38)) >> 5)));

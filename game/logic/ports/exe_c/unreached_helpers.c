@@ -8,7 +8,7 @@
 
 #define K_MOVIE_OPTIONS (0x800BCDA0u)
 
-static void projectTriple(Gte* gte, u32 vertices)
+static void projectTriple(u32 vertices)
 {
     for (u32 vertex = 0; vertex < 3; ++vertex) gte_mtc2(2 * vertex, mem_r32(vertices + 4 * vertex));
     const u32 firstDepths = mem_r32(vertices + 12);
@@ -65,7 +65,7 @@ u32 terrain_project_model(u32 vertices, u32 origin, u32 output)
     vertices += 4;
     u32 last = output;
     do {
-        projectTriple(&(g_gte), vertices); vertices += 20;
+        projectTriple(vertices); vertices += 20;
         remaining = wrap_sub(remaining, 3);
         for (u32 i = 0; i < 3; ++i) {
             mem_w32(output + 16 * i, gte_mfc2(12 + i));
@@ -85,7 +85,7 @@ u32 model_project_screens(u32 vertices, u32 work)
     vertices += 4;
     u32 screen = work, depth = work + 0x294, result;
     do {
-        projectTriple(&(g_gte), vertices); vertices += 20;
+        projectTriple(vertices); vertices += 20;
         remaining = wrap_sub(remaining, 3);
         for (u32 i = 0; i < 3; ++i) mem_w32(screen + 4 * i, gte_mfc2(12 + i));
         for (u32 i = 0; i < 3; ++i) {

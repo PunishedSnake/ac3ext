@@ -26,13 +26,13 @@ u32 rot_matrix_yxz_gte(u32 ang, u32 out)
     void sc(s32 a, s32* s, s32* c) {
         const u32 e = mem_r32(kTable + 4 * (((u32)(a < 0 ? -a : a)) & 0xFFFu));
         const s32 v = ((s16)(e));
-        s = a < 0 ? -v : v;
-        c = ((s32)(e)) >> 16;
+        *s = a < 0 ? -v : v;
+        *c = ((s32)(e)) >> 16;
     }
     s32 sx, cx, sy, cy, sz, cz;
-    sc(mem_r16s(ang), sx, cx);
-    sc(mem_r16s(ang + 2), sy, cy);
-    sc(mem_r16s(ang + 4), sz, cz);
+    sc(mem_r16s(ang), &sx, &cx);
+    sc(mem_r16s(ang + 2), &sy, &cy);
+    sc(mem_r16s(ang + 4), &sz, &cz);
     s32 mul12(s32 a, s32 b) { return wrap_mul(a, b) >> 12; }
     mem_w16(out + 0xA, ((u32)(-sx)));
     mem_w16(out + 4, ((u32)(mul12(sy, cx))));
@@ -693,7 +693,7 @@ void units_parse(void)
         {0x54, 0x10}, {0x74, 0x14}, {0x68, 0x18}, {0x94, 0x1C}, {0xB0, 0x20}, {0xAC, 0x24},
         {0xA0, 0x28}, {0xA8, 0x2C}, {0x6C, 0x30}, {0x90, 0x34}, {0x98, 0x38}, {0x88, 0x3C},
     };
-    for (const __auto_type& [dst, src] : kPtrs) mem_w32(K_MG + dst, t + 4 * mem_r32(t + src));
+    for (size_t k_ = 0; k_ < AC3_COUNT(kPtrs); ++k_) { const __auto_type dst = kPtrs[k_][0]; const __auto_type src = kPtrs[k_][1]; mem_w32(K_MG + dst, t + 4 * mem_r32(t + src)); }
     {
         const u32 list = t + 4 * mem_r32(t + 0x40);
         const u32 base = list + 0x40;
@@ -1035,7 +1035,7 @@ void air_units_setup(void)
         mem_w16(e + 0x4E, mem_r16(hp));
         mem_w16(e + 0x48, mem_r8(def + 1));
         for (u32 k = 0; k < 24; k += 4) mem_w32(e + 8 + k, mem_r32(def + 4 + k));
-        mem_w32(mem_r32(G_RELATION + 4 * i) + 4, ((u32)(distance(e + 8, slot(0) + 8))));
+        mem_w32(mem_r32(G_RELATION + 4 * i) + 4, ((u32)(vec_distance(e + 8, slot(0) + 8))));
         mem_w32(e + 0x20, 0);
         mem_w32(e + 0x24, 0);
         const u32 a0 = mem_r32(mem_r32(mem_r32(K_MG + 0x60) + 64 * i + 0x14) + 4);
@@ -1108,7 +1108,7 @@ void ground_units_setup(void)
         mem_w16(e + 0x34, 0);
         mem_w32(e + 0x54, 0x80000000u);
         mem_w16(e + 0x4E, h);
-        mem_w32(mem_r32(G_RELATION + 0x80 + 4 * i) + 4, ((u32)(distance(e + 8, slot(0) + 8))));
+        mem_w32(mem_r32(G_RELATION + 0x80 + 4 * i) + 4, ((u32)(vec_distance(e + 8, slot(0) + 8))));
         mem_w8(e + 0x58, 0);
         mem_w8(e + 0x59, 0);
         mem_w8(e + 0x5A, 0);

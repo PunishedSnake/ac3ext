@@ -70,7 +70,7 @@ void world_pass(void)
     const u32 tiles = FRAME_AT(f, 0x10), half = FRAME_AT(f, 0x128), from = FRAME_AT(f, 0x130);
     const u32 view = mem_r32(mem_r32(G_WORLD) + 40);
     for (u32 k = 0; k < 3; ++k) mem_w16(half + 2 * k, ((u32)(mem_r16s(view + 20 + 2 * k) >> 2)));
-    auto world(void) { return mem_r32(G_WORLD); }
+    u32 world(void) { return mem_r32(G_WORLD); }
     void terrain(u32 pos, bool main) {
         g_terrain_widen = main && 0 /* PC setting */ ? 1.1f : 1.0f;
         terrain_outline(pos, half, view + 28, tiles);

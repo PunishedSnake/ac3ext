@@ -196,7 +196,7 @@ void ray_matrix(u32 mat, u32 dir)
     void identity(u32 at) {
         for (u32 k = 0; k < 9; ++k) mem_w16(at + 2 * k, (k % 4 == 0) ? 0x1000u : 0u);
     }
-    auto multiply(void) {
+    void multiply(void) {
         for (u32 r = 0; r < 5; ++r) gte_ctc2(r, mem_r32(mat + 4 * r));
         for (u32 c = 0; c < 3; ++c) {
             gte_mtc2(9, mem_r16(tmp + 2 * c));
@@ -238,7 +238,7 @@ void tile_transform(u32 vb, u32 offset, u32 out)
     u32 xy(u32 at) {
         return (((u32)(mem_r16s(at) + ox)) & 0xFFFFu) | (((u32)(mem_r16s(at + 2) + oy)) << 16);
     }
-    auto put(void) {
+    void put(void) {
         mem_w16(out, gte_mfc2(9));
         mem_w16(out + 2, gte_mfc2(10));
         mem_w16(out + 4, gte_mfc2(11));
@@ -283,7 +283,7 @@ void ray_hit_list(u32 list, u32 stride, RayState* st)
         gte_mtc2(0, (x & 0xFFFFu) | (y << 16));
         return z;
     }
-    auto nclip(void) {
+    s32 nclip(void) {
         gte_op(0x1400006);
         return ((s32)(gte_mfc2(24)));
     }

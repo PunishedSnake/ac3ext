@@ -21,16 +21,19 @@ u32 effect_segment_lists(u32 first, u32 second, u32 third, u32 fourth, u32 fifth
     const u32 view = mem_r32(mem_r32(G_WORLD) + 40);
     const s32 origin[3] = {mem_r32s(view + 4), mem_r32s(view + 8), mem_r32s(view + 12)};
     const s32 scaleRange = 12 * mem_r16s(view + 36);
-    std::array<s32, 3> relative(u32 position) {
-        return  AC3_TODO(std::array) <s32, 3>{wrap_sub(mem_r32s(position), origin[0]) >> 12,
-            wrap_sub(mem_r32s(position + 4), origin[1]) >> 12,
-            wrap_sub(mem_r32s(position + 8), origin[2]) >> 12};
+    /* a world position relative to the camera, in 1/4096 units dropped */
+    void relative(u32 position, s32 out[3]) {
+        out[0] = wrap_sub(mem_r32s(position), origin[0]) >> 12;
+        out[1] = wrap_sub(mem_r32s(position + 4), origin[1]) >> 12;
+        out[2] = wrap_sub(mem_r32s(position + 8), origin[2]) >> 12;
     }
-    auto fits(const auto* point) {
-        for (size_t _i1 = 0; _i1 < AC3_COUNT(point); ++_i1) { s32 coordinate = (point)[_i1]; if (coordinate < -32767 || coordinate > 32767) return false; }
+    /* every coordinate fits a GTE 16-bit vector component */
+    bool fits(const s32 point[3]) {
+        for (u32 k = 0; k < 3; ++k) if (point[k] < -32767 || point[k] > 32767) return false;
         return true;
     }
-    auto load(u32 vertex, const auto* point, u32 scale) {
+    /* GTE vector `vertex` from point, scaled up by `scale` bits */
+    void load(u32 vertex, const s32 point[3], u32 scale) {
         const u32 x = ((u32)(point[0])) << scale, y = ((u32)(point[1])) << scale;
         gte_mtc2(2 * vertex, (x & 0xFFFFu) | (y << 16));
         gte_mtc2(2 * vertex + 1, ((u32)(point[2])) << scale);
@@ -40,13 +43,15 @@ u32 effect_segment_lists(u32 first, u32 second, u32 third, u32 fourth, u32 fifth
         for (u32 bit = 0; bit < 32; ++bit) {
             if (!(mask & (1u << bit))) continue;
             const u32 segment = mem_r32(K_WEAPON_BLOCK) + K_SEGMENTS + K_SEGMENT_BYTES * (32 * group + bit);
-            const __auto_type start = relative(segment + 8);
+            s32 start[3];
+            relative(segment + 8, start);
             if (!fits(start)) continue;
             s32 distance = 0;
             for (size_t _i2 = 0; _i2 < AC3_COUNT(start); ++_i2) { s32 coordinate = (start)[_i2]; distance += coordinate < 0 ? -coordinate : coordinate; }
             const u32 scale = distance > scaleRange ? 0u : distance > (scaleRange >> 1) ? 1u : 2u;
             load(0, start, scale);
-            const __auto_type end = relative(segment + 24);
+            s32 end[3];
+            relative(segment + 24, end);
             if (!fits(end)) continue;
             load(1, end, scale);
             gte_op(0x280030);

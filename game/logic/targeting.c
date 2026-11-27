@@ -343,7 +343,7 @@ void missile_alert(void)
         sound_pan(v, K_ALERT_EAR);
     }
     const u32 pos = player + 8;
-    const s32 d = distance(missile, pos);
+    const s32 d = vec_distance(missile, pos);
     if (d >= 0x2000) return;
     const u32 local = FRAME_AT(f, 0x18);
     to_local(missile, pos, local);

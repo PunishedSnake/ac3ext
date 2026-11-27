@@ -308,7 +308,7 @@ u32 ground_pick_target(u32 a)
             if (!(best_d >= dx)) continue;
             const s32 dz = absv((mem_r32s(e + 16) - mem_r32s(t + 16)) >> 12);
             if (!(best_d >= dz)) continue;
-            const s32 d = distance(e + 8, t + 8);
+            const s32 d = vec_distance(e + 8, t + 8);
             if (d < best_d) {
                 best = k;
                 best_d = d;
@@ -511,7 +511,7 @@ void ground_route(u32 i)
         mem_w32(e + 60, ((u32)((mem_r32s(rd + 8) * mem_r32s(dir + 4)) >> 14)));
         mem_w32(e + 64, ((u32)((mem_r32s(rd + 8) * mem_r32s(dir + 8)) >> 14)));
     }
-    auto scene908(void) { return mem_r16(mem_r32(G_SCENE) + 908); }
+    u16 scene908(void) { return mem_r16(mem_r32(G_SCENE) + 908); }
     switch (mem_r8(rd)) {
     case 0:
         mem_w32(e + 56, 0);
@@ -551,7 +551,7 @@ void ground_route(u32 i)
     case 4: {
         const u32 a = FRAME_AT(f, 0x10), b = FRAME_AT(f, 0x20), dir = FRAME_AT(f, 0x30);
         const s32 st = mem_r8s(e + 88);
-    auto own(void) { for (u32 k = 0; k < 16; k += 4) mem_w32(a + k, mem_r32(e + 8 + k)); }
+    void own(void) { for (u32 k = 0; k < 16; k += 4) mem_w32(a + k, mem_r32(e + 8 + k)); }
     void pt(u32 to, u32 from) { for (u32 k = 0; k < 12; k += 4) mem_w32(to + k, mem_r32(from + k)); }
         if (st == 0) {
             own();
@@ -668,7 +668,7 @@ void ground_route_zones(u32 i)
     if (i == 0) {
         s32 best = 0x7FFFFFFF;
         for (u32 k = 0; k < 3; ++k) {
-            const s32 d = distance(kZones + 16 * k, p + 8);
+            const s32 d = vec_distance(kZones + 16 * k, p + 8);
             if (d < best) {
                 best = d;
                 mem_w16(kZone, k);

@@ -68,7 +68,7 @@ void load_scratch_rotation(void)
     for (u32 r = 0; r < 5; ++r) gte_ctc2(r, mem_r32(G_SCRATCH + 4 * r));
 }
 
-static s32 sqrt_of_sum(Gte* gte, u32 scale_shift)
+static s32 sqrt_of_sum(u32 scale_shift)
 {
     const s32 sum = ((s32)(gte_mfc2(25))) + ((s32)(gte_mfc2(26))) + ((s32)(gte_mfc2(27)));
     gte_mtc2(30, ((u32)(sum)));
@@ -102,7 +102,7 @@ s32 vec_distance(u32 a, u32 b)
         shift = 3;
         gte_op(0xA00428);
     }
-    return sqrt_of_sum(&(g_gte), shift);
+    return sqrt_of_sum(shift);
 }
 
 /* 80083F40 */
@@ -113,7 +113,7 @@ s32 length3(s32 x, s32 y, s32 z)
     gte_mtc2(10, ((u32)(y)));
     gte_mtc2(11, ((u32)(z)));
     gte_op(0xA00428);
-    return sqrt_of_sum(&(g_gte), 0);
+    return sqrt_of_sum(0);
 }
 
 /* 80030D54 */
@@ -348,7 +348,7 @@ void attitude_step(u32 ang, u32 rates, u32 out)
     mem_w16(r, r0);
     mem_w16(r + 2, mem_r16(rates + 2));
     mem_w16(r + 4, mem_r16(rates + 4));
-    auto pitch(void) {
+    s32 pitch(void) {
         const s32 p = mem_r16s(ang);
         return p < 0 ? -p : p;
     }
@@ -365,7 +365,7 @@ void attitude_step(u32 ang, u32 rates, u32 out)
     if (pitch() >= 0xFC1) boost(r + 2, 0xC);
     if (pitch() >= 0xFE1) boost(r, 0x10);
     if (pitch() >= 0xFDB) boost(r + 2, 0x10);
-    auto load_rt(void) {
+    void load_rt(void) {
         for (u32 k = 0; k < 5; ++k) gte_ctc2(k, mem_r32(mat + 4 * k));
     }
     rot_matrix_yxz_14(r, mat);

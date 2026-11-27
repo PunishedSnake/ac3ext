@@ -205,7 +205,7 @@ u32 o4_purge_line(u32 i)
     const u32 line = FRAME_AT(f, 0x10);
     mem_w8(line, mem_r8(K_NEWLINE));
     mem_w8(line + 1, mem_r8(K_NEWLINE + 1));
-    memset(line + 2, 0, 254);
+    lib_memset(line + 2, 0, 254);
     libc_strcat(line, mem_r32(K_PURGE_LINES + 4 * i));
     if (i < 10) libc_strcat(line, K_ESPECIAL);
     if (i - 10 < 73) libc_strcat(line, K_SPECIAL);
@@ -286,7 +286,7 @@ u32 o4_script_step(u32 script, u32 texts)
         if (left & 0xFFFFu) return 0;
     }
     u32 cmd = script + 4 * ((u32)(mem_r16s(mem_r32(K_STATE) + K_COMMAND)));
-    auto next_command(void) {
+    void next_command(void) {
         const u32 s = mem_r32(K_STATE);
         mem_w16(s + K_COMMAND, mem_r16(s + K_COMMAND) + 1);
         cmd += 4;

@@ -293,7 +293,7 @@ void flight_simple(u32 e, u32 ctl, u32 fp, u32 st)
     
     GUEST_FRAME(f, 0xC8);
     const u32 A = FRAME_AT(f, 0x18), rates = FRAME_AT(f, 0x10);
-    memset(A, 0, 16);
+    lib_memset(A, 0, 16);
     const s32 t0 = q12(mem_r16s(ctl + 4) * mem_r32s(fp));
     const s32 t1 = q12(mem_r16s(ctl + 6) * mem_r32s(fp + 8));
     const s32 t2 = q12(mem_r16s(ctl + 8) * mem_r32s(fp + 0xC));

@@ -623,7 +623,7 @@ void ai_goal_chase(u32 i)
     mem_w8(a + 63, t);
     mem_w8(a + 96, mem_r8(a + 31));
     set_bits(sflag(i), 0x10000u);
-    auto weave(void) {
+    void weave(void) {
         mem_w8(a + 61, 1);
         mem_w32(a + 68, 0);
         mem_w32(a + 72, 0);

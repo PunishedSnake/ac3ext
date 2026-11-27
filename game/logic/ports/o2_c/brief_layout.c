@@ -39,7 +39,7 @@ u32 o2_brief_layout_init(u32 pageKind)
     mem_w32(brief + K_VOICE_AVAILABLE, 0);
     o2_unlock_by_id(mem_r16s(mem_r32(brief + 0x189C)));
     const s32 kind = ((s16)(pageKind));
-    auto voicePicture(void) {
+    void voicePicture(void) {
         mem_w32(brief + K_HAS_PICTURE, 1);
         mem_w32(brief + K_VOICE_AVAILABLE, 1);
         o2_brief_image_open(((u32)(kind)));

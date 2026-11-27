@@ -104,7 +104,7 @@ bool port_call_lib_native(u32 fn, const u32* r, u32* out)
     case 0x800A85B8u: (*out) = clear_otag(a0, s(a1)); return true;
     case 0x800A872Cu: psx_draw_prim(a0); (*out) = 0; return true;
     case 0x800A88B8u:
-        build_dr_env(a1);
+        display_build_draw_env_packet(a1);
         mem_w32(a1 + 28, (mem_r32(a1 + 28) & 0xFF000000u) | (a0 & 0x00FFFFFFu));
         psx_put_draw_env(a1);
         (*out) = 0;

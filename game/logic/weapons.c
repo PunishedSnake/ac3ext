@@ -16,7 +16,6 @@ static u32 weapons_base(void)
 u32 record_weapon(u32 kind, u32 slot_i, u32 a3, u32 a4, u32 a5)
 {
     static const u32 kWrappers[4] = {0x8007E8C4u, 0x8007E900u, 0x8007E930u, 0x8007E968u};
-    if (kind < 4) 
     GUEST_FRAME(wrapper, 32);
     mem_w32(FRAME_AT(wrapper, 0x10), a5);
     return record_weapon_kind(kind, slot_i, a3, a4, a5);
@@ -139,7 +138,7 @@ void blast_damage(u32 obj, s32 radius)
         dy = dy < 0 ? -dy : dy;
         dz = dz < 0 ? -dz : dz;
         if (!(reach >= dx + dy + dz + mem_r16s(e + 74))) continue;
-        const s32 d = distance(e + 8, obj + 28);
+        const s32 d = vec_distance(e + 8, obj + 28);
         if (radius >= d) {
             const s32 divisor = mem_r32s(obj + 160);
             if (!divisor) unported(0x8006AA8Cu, "blast delay division by zero");

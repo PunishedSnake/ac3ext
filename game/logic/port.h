@@ -1,5 +1,5 @@
 /*
- * logic/port.h - common header of the game logic (logic/**.c).
+ * logic/port.h - common header of the game logic (the files under logic/).
  *
  * The game logic was translated from upstream AC3-decomp's C++ by
  * tools/port/cxx2c.py and is being reviewed module by module. This header
@@ -15,6 +15,7 @@
 #include "core/state.h"
 
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -31,15 +32,16 @@
 #define AC3_CLAMP(v, lo, hi) ({ __auto_type v_ = (v); __auto_type lo_ = (lo); __auto_type hi_ = (hi); \
                                 v_ < lo_ ? lo_ : hi_ < v_ ? hi_ : v_; })
 #define AC3_ABS(v) ({ __auto_type v_ = (v); v_ < 0 ? -v_ : v_; })
-#define AC3_MAX_LIST(first, ...) ({ __typeof__(first) l_[] = { first, __VA_ARGS__ }; __typeof__(first) m_ = l_[0]; \
+#define AC3_MAX_LIST(first, ...) ({ __typeof__(first) l_[] = { first, __VA_ARGS__ }; __auto_type m_ = l_[0]; \
     for (size_t k_ = 1; k_ < AC3_COUNT(l_); k_++) if (m_ < l_[k_]) m_ = l_[k_]; m_; })
-#define AC3_MIN_LIST(first, ...) ({ __typeof__(first) l_[] = { first, __VA_ARGS__ }; __typeof__(first) m_ = l_[0]; \
+#define AC3_MIN_LIST(first, ...) ({ __typeof__(first) l_[] = { first, __VA_ARGS__ }; __auto_type m_ = l_[0]; \
     for (size_t k_ = 1; k_ < AC3_COUNT(l_); k_++) if (l_[k_] < m_) m_ = l_[k_]; m_; })
 #define K_ENGINE_PAGE 0x20u   /* first page of the engine (garage) menus */
 #define AC3_SWAP(a, b) do { __auto_type t_ = (a); (a) = (b); (b) = t_; } while (0)
 
 AC3_INLINE u32 AC3_CLZ32(u32 v) { return v ? (u32)__builtin_clz(v) : 32u; }
 AC3_INLINE u32 AC3_CTZ32(u32 v) { return v ? (u32)__builtin_ctz(v) : 32u; }
+AC3_INLINE u32 AC3_CTO32(u32 v) { return AC3_CTZ32(~v); }   /* std::countr_one */
 
 /* Logging (upstream log::warn/info/error): silent in the game. */
 #define AC3_LOG_WARN(...)  ((void)0)
@@ -119,6 +121,15 @@ extern struct gte_exact g_gte_exact_fifo[3];
 typedef struct SmoothPose SmoothPose;
 typedef struct SmoothState SmoothState;
 #include "logic/game_vars.h"
+
+/* Guest registers a function called by address hands back to its caller
+ * besides v0 (upstream Game::port_regs). */
+extern PortRegs g_port_regs;
+AC3_INLINE void port_regs_set(u32 n, u32 v)
+{
+    g_port_regs.mask |= 1u << n;
+    g_port_regs.value[n] = v;
+}
 #include "logic/game_protos.h"
 
 #endif

@@ -236,7 +236,7 @@ s32 ground_probe(u32 pos, u32 normal, u32 flags)
     if (z < 0) z &= 7;
     if (x >= 256) x = (x & 7) + 248;
     const s32 zz = (z >= 256 ? (z & 7) + 248 : z) << 8;
-    auto no_normal(void) {
+    void no_normal(void) {
         if (!normal) return;
         mem_w16(normal, 0);
         mem_w16(normal + 2, 0xF000);
@@ -651,7 +651,7 @@ void cam_debug_free(u32 pos, u32 motion, u32 vel, u32 pad)
     
     GUEST_FRAME(f, 64);
     const u32 b = FRAME_AT(f, 0x10);
-    memset(b, 0, 24);
+    lib_memset(b, 0, 24);
     const s32 sh = (2 * ((s32)(pad))) & 4;
     void add16(u32 at, s32 d) { mem_w16(at, mem_r16(at) + ((u32)(d))); }
     void add32(u32 at, s32 d) { mem_w32(at, mem_r32(at) + ((u32)(d))); }

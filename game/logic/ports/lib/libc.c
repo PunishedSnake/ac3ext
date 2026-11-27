@@ -11,29 +11,34 @@
 #define K_UPPER (1u)
 #define K_LOWER (2u)
 
-static void udiv_qrnnd(u32* q, u32* r, u32 n1, u32 n0, u32 d)
+/* One 32/16-bit step of udiv_qrnnd: divide (hi:low16) by d using its high
+ * half, then correct the estimate at most twice (libgcc's longlong.h). */
+static void udiv_half(u32 hi, u32 low16, u32 d, u32 *qh, u32 *rh)
 {
     const u32 dh = d >> 16, dl = d & 0xFFFFu;
-    AC3_TODO(lambda_type) u32 half(u32 hi, u32 low16, u32* qh, u32* rh) {
-        const wrap_HiLo t = wrap_divu(hi, dh);
-        qh = t.lo;
-        const u32 m = qh * dl;
-        rh = (t.hi << 16) | low16;
-        if (rh < m) {
-            --qh;
-            rh += d;
-            if (rh >= d && rh < m) {
-                --qh;
-                rh += d;
-            }
+    const HiLo t = wrap_divu(hi, dh);
+    const u32 m = t.lo * dl;
+    *qh = t.lo;
+    *rh = (t.hi << 16) | low16;
+    if (*rh < m) {
+        --*qh;
+        *rh += d;
+        if (*rh >= d && *rh < m) {
+            --*qh;
+            *rh += d;
         }
-        rh -= m;
     }
+    *rh -= m;
+}
+
+/* libgcc udiv_qrnnd: (n1:n0) / d -> quotient q, remainder r (n1 < d). */
+static void udiv_qrnnd(u32 *q, u32 *r, u32 n1, u32 n0, u32 d)
+{
     u32 q1, r1, q0, r0;
-    half(n1, n0 >> 16, q1, r1);
-    half(r1, n0 & 0xFFFFu, q0, r0);
-    (*q) = (q1 << 16) | q0;
-    (*r) = r0;
+    udiv_half(n1, n0 >> 16, d, &q1, &r1);
+    udiv_half(r1, n0 & 0xFFFFu, d, &q0, &r0);
+    *q = (q1 << 16) | q0;
+    *r = r0;
 }
 
 u32 libgcc_clz(u32 x)

@@ -55,7 +55,7 @@ u32 call_engine(u32 fn, u32* r)
     case 0x80027478u: return mem_peek(a0);
     case 0x80027538u: return heap_set(a0);
     case 0x8002759Cu: return word_copy(a0, a1, a2);
-    case 0x8002877Cu: return vsprintf(a0, a1, a2);
+    case 0x8002877Cu: return lib_vsprintf(a0, a1, a2);
     case 0x8002B588u: return kcd_stream_flags();
     case 0x8002B9ECu: return kcd_ring_get(a0, a1);
     case 0x8002BBE0u: return kcd_ring_free(a0);
@@ -111,7 +111,7 @@ u32 call_engine(u32 fn, u32* r)
     case 0x800A8440u: psx_load_image(a0, a1); return 0;
     case 0x800A84A0u: psx_store_image(a0, a1); return 0;
     case 0x800A8500u: psx_move_image(a0, a1, a2); return 0;
-    case 0x800A8680u: clear_otag_r(a0, a1); return a0;
+    case 0x800A8680u: gpu_clear_otag_r(a0, a1); return a0;
     case 0x800A8F20u: return set_draw_area(a0, a1);
     case 0x800AC6C8u: return get_tpage(a0, a1, a2, a3);
     case 0x800AC708u: return ((a1 << 6) | ((a0 >> 4) & 0x3Fu)) & 0xFFFFu;
@@ -178,7 +178,7 @@ u32 call_engine(u32 fn, u32* r)
     case 0x800A4608u: return 0;
     case 0x800A8788u: psx_draw_otag(a0); return 0;
     case 0x800A87F8u:
-        build_dr_env(a0);
+        display_build_draw_env_packet(a0);
         mem_w32(a0 + 28, mem_r32(a0 + 28) | 0x00FFFFFFu);
         psx_put_draw_env(a0);
         return a0;
@@ -270,7 +270,7 @@ u32 call_engine(u32 fn, u32* r)
     case 0x800AF478u: return 0;
     case 0x800AF488u: return psx_set_rcnt(a0, a1, a2);
     case 0x800AF55Cu: return psx_start_rcnt(a0);
-    case 0x800ADD18u: return memset(a0, s(a1), s(a2));
+    case 0x800ADD18u: return lib_memset(a0, s(a1), s(a2));
     case 0x800AFD08u: return ulz_decode(a0, a1);
     case 0x800A0EF8u: spu_set_key(s(a0), a1); return 0;
     case 0x800AC728u: return cat_prim(a0, a1);

@@ -6,12 +6,12 @@
 
 #define K_CIRCLE (0x800B7104u)
 
-static void save_view(Gte* gte, u32 work)
+static void save_view(u32 work)
 {
     for (u32 component = 0; component < 8; ++component) mem_w32(work + 4 * component, gte_cfc2(component));
 }
 
-static void restore_view(Gte* gte, u32 work)
+static void restore_view(u32 work)
 {
     for (u32 component = 0; component < 8; ++component) gte_ctc2(component, mem_r32(work + 4 * component));
 }
@@ -112,13 +112,13 @@ u32 draw_central_annular_glow(u32 context)
     
     GUEST_FRAME(frame, 32);
     const u32 work = context + 16, tick = mem_r32(mem_r32(G_SCENE) + 40);
-    save_view(&(g_gte), work);
+    save_view(work);
     mem_w16(work + 34, ((u32)(-1))); mem_w16(work + 36, 4); mem_w16(work + 32, 0);
     mem_w32(work + 40, 40); mem_w32(work + 44, tick * 513u);
     const u32 visible = annular_glow_setup(work, mem_r32(context + 12), ((s32)(gte_cfc2(26))));
     if (!visible) return 0;
     const u32 next = annular_glow_draw(context, work, 3, 341, 0);
-    restore_view(&(g_gte), work);
+    restore_view(work);
     return next;
 }
 
@@ -128,13 +128,13 @@ u32 draw_small_annular_glow(u32 context)
     
     GUEST_FRAME(frame, 32);
     const u32 work = context + 16, tick = mem_r32(mem_r32(G_SCENE) + 40);
-    save_view(&(g_gte), work);
+    save_view(work);
     mem_w16(work + 34, ((u32)(-1))); mem_w16(work + 36, 2); mem_w16(work + 32, 0);
     mem_w32(work + 40, 36); mem_w32(work + 44, tick * 513u);
     const u32 visible = annular_glow_setup(work, mem_r32(context + 12), ((s32)(gte_cfc2(26))));
     if (!visible) return 0;
     const u32 next = annular_glow_draw(context, work, 5, 318, 0);
-    restore_view(&(g_gte), work);
+    restore_view(work);
     return next;
 }
 
@@ -146,16 +146,16 @@ u32 draw_paired_annular_glows(u32 context)
     const u32 work = context + 16, tick = mem_r32(mem_r32(G_SCENE) + 40);
     const s32 focal = ((s32)(gte_cfc2(26)));
     const u32 shift = mem_r32(context + 12);
-    save_view(&(g_gte), work);
+    save_view(work);
     mem_w16(work + 32, 40); mem_w16(work + 34, ((u32)(-15))); mem_w16(work + 36, 0);
     mem_w32(work + 40, 37); mem_w32(work + 44, tick * 511u);
     if (!annular_glow_setup(work, shift, focal)) return 0;
     annular_glow_draw(context, work, 3, -318, 0);
-    restore_view(&(g_gte), work);
+    restore_view(work);
     const u32 opposite_phase = 1000u - mem_r32(work + 44);
     mem_w16(work + 32, 0u - mem_r16(work + 32)); mem_w32(work + 44, opposite_phase);
     if (!annular_glow_setup(work, shift, focal)) return 0;
     const u32 next = annular_glow_draw(context, work, 3, 318, 0);
-    restore_view(&(g_gte), work);
+    restore_view(work);
     return next;
 }

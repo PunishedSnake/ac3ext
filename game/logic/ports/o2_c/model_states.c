@@ -112,7 +112,7 @@ u32 o2_catalogue_choice_tick(void)
         }
         return 2;
     }
-    clear_otag_r(mem_r32(mem_r32(G_WORLD) + 16), 64); linkWorldOt();
+    gpu_clear_otag_r(mem_r32(mem_r32(G_WORLD) + 16), 64); linkWorldOt();
     o2_selector_model_view(0);
     return o2_selector_model_draw(1);
 }
@@ -155,7 +155,7 @@ u32 o2_catalogue_details_tick(void)
 {
     
     GUEST_FRAME(frame, 24);
-    clear_otag_r(mem_r32(mem_r32(G_WORLD) + 16), 64); linkWorldOt();
+    gpu_clear_otag_r(mem_r32(mem_r32(G_WORLD) + 16), 64); linkWorldOt();
     const u32 scene = mem_r32(G_SCENE);
     if ((mem_r32(scene + 0x12C) & 32) && !(mem_r32(scene + 0x128) & 0x5F)) {
         mem_w8(mem_r32(K_FRONT) + 1, 6); return 6;
@@ -186,10 +186,10 @@ u32 o2_catalogue_browse(void)
 {
     
     GUEST_FRAME(frame, 32);
-    auto pressed(void) { return mem_r32(mem_r32(G_SCENE) + 0x12C); }
-    auto held(void) { return mem_r32(mem_r32(G_SCENE) + 0x128); }
+    u32 pressed(void) { return mem_r32(mem_r32(G_SCENE) + 0x12C); }
+    u32 held(void) { return mem_r32(mem_r32(G_SCENE) + 0x128); }
     void hide(u32 fade) { o2_fade_set(fade, 3, 0xFFFFFFFFu, 0xFFFFFFFFu); }
-    auto hideView(void) { for (size_t _i6 = 0; _i6 < 6; ++_i6) { const u32 fade = ((const u32[]){2u, 8u, 1u, 3u, 11u, 5u})[_i6]; hide(fade); } }
+    void hideView(void) { for (size_t _i6 = 0; _i6 < 6; ++_i6) { const u32 fade = ((const u32[]){2u, 8u, 1u, 3u, 11u, 5u})[_i6]; hide(fade); } }
     o2_flag(1, 0); o2_flag(2, (held() & 4) ? 1 : 0); o2_flag(3, (held() & 8) ? 1 : 0);
     o2_flag(4, mem_r16s(mem_r32(mem_r32(K_MENU) + 0x16C) + 0x6A) == 2 ? 1 : 0);
     if (pressed() & 8) {
@@ -216,7 +216,7 @@ u32 o2_catalogue_browse(void)
         mem_w8(mem_r32(K_SELECTION) + K_CHOICE, 1);
     }
     o2_catalogue_model_ready();
-    clear_otag_r(mem_r32(mem_r32(G_WORLD) + 16), 64); linkWorldOt();
+    gpu_clear_otag_r(mem_r32(mem_r32(G_WORLD) + 16), 64); linkWorldOt();
     o2_selector_model_view(0); o2_selector_model_draw(1);
     if (!(pressed() & 32)) return 0;
     const u32 excluded = held() & 0x5F;

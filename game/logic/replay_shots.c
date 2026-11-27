@@ -417,7 +417,7 @@ u32 shot_side(u32 args, u32 s, s32 len)
     } else if (st != 1) {
         return 0;
     }
-    distance(mem_r32(args), mem_r32(args + 4));
+    vec_distance(mem_r32(args), mem_r32(args + 4));
     if (mem_r32(s + 0x28)) mem_w32(s + 0x28, mem_r32(s + 0x28) - 1);
     const u32 o = mem_r32(args);
     const s32 sr = mem_r16s(G_SIN_COS + 2 * (mem_r16(o + 0x14) & 0x3FFFu));

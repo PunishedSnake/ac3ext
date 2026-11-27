@@ -237,7 +237,7 @@ void dma_intr(void)
 {
     
     GUEST_FRAME(f, 0x30);
-    auto flags(void) { return (mem_r32(mem_r32(K_DICR_PTR)) >> 24) & 0x7Fu; }
+    u32 flags(void) { return (mem_r32(mem_r32(K_DICR_PTR)) >> 24) & 0x7Fu; }
     for (u32 pending = flags(); pending; pending = flags()) {
         for (u32 ch = 0; pending && ch < K_DMA_CHANNELS; ++ch, pending >>= 1) {
             if (!(pending & 1u)) continue;

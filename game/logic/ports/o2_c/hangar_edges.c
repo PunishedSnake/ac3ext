@@ -27,7 +27,7 @@ u32 o2_hangar_ot_link(u32 ot)
     const u32 hangar = mem_r32(K_HANGAR);
     const u32 table = mem_r32(hangar + 4 * mem_r32(mem_r32(G_SCENE) + 4));
     mem_w32(hangar + 8, table);
-    clear_otag_r(table, 256);
+    gpu_clear_otag_r(table, 256);
     const u32 active = mem_r32(mem_r32(K_HANGAR) + 8);
     mem_w32(active, (mem_r32(active) & K_GPU_TAG) | (mem_r32(ot) & K_GPU_ADDRESS));
     const u32 tail = (active + 255 * 4) & K_GPU_ADDRESS;

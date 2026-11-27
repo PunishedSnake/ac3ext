@@ -10,7 +10,7 @@
 #include "core/mem.h"
 #include "core/state.h"
 #include "flow/frame.h"
-#include "pending.h"
+#include "logic/port.h"   /* the translated game logic */
 
 #include <string.h>
 

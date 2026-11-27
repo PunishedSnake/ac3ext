@@ -76,7 +76,7 @@ u32 o4_music_update(void)
     
     GUEST_FRAME(frame, 0x50);
     
-    auto state(void) { return mem_r32(0x800D1518u); }
+    u32 state(void) { return mem_r32(0x800D1518u); }
     
     u32 pad(u32 offset) { return mem_r32(mem_r32(G_SCENE) + offset); }
     const u32 kHeld = 0x128, kPressed = 0x12C, kRepeat = 0x130;
@@ -117,7 +117,7 @@ u32 o4_music_update(void)
     if (kcd_stream_flags() & 0x40000000u) mem_w32(state(), mem_r32(state()) | 2u);
     else mem_w32(state(), mem_r32(state()) & ~2u);
     
-    auto play(void) {
+    u32 play(void) {
         cd_request_stream(kTracks + 12 * mem_r32(state() + 8), 1, 0);
         const u32 s = state(), flags = mem_r32(s) | 1u;
         mem_w32(s + 4, mem_r32(s + 8));
@@ -293,7 +293,7 @@ u32 o4_phase1(void)
     const u32 state = mem_r32(st + K_SCENE_STATE);
     mem_w32(st + K_PACKET_CURSOR, after_text);
     void become(u32 next) { mem_w32(mem_r32(K_STATE) + K_SCENE_STATE, next); }
-    auto fade_color_clear(void) {
+    void fade_color_clear(void) {
         mem_w8(mem_r32(K_DISPLAY) + 16, 0);
         mem_w8(mem_r32(K_DISPLAY) + 17, 0);
         mem_w8(mem_r32(K_DISPLAY) + 18, 0);

@@ -288,7 +288,7 @@ u32 o3_sector(u32 p)
     const u32 data_at = FRAME_AT(frame, 0x10), sector_at = FRAME_AT(frame, 0x14);
     if (kcd_ring_get(data_at, sector_at)) return 0;
     
-    auto sector(void) { return mem_r32(sector_at); }
+    u32 sector(void) { return mem_r32(sector_at); }
     if (!mem_r16(sector() + 6)) mem_w8(p + 0xA0, 1);
     const u32 flags = mem_r8(sector() + 0xC), last = mem_r8(sector() + 0xD), strip = mem_r8(sector() + 0xF);
     const u32 base_cue = mem_r8(sector() + 0x13) & 0xFu;
@@ -374,7 +374,7 @@ u32 o3_movie_tiles(u32 p, u32 pk, u32 ot)
     static const Tile kTiles[4] = {{0x100, 0x100, 0, 0, 0x85, 0x88}, {0x40, 0x100, 0x100, 0, 0x87, 0x8A},
                                        {0x100, 0xE0, 0, 0x100, 0x95, 0x98}, {0x40, 0xE0, 0x100, 0x100, 0x97, 0x9A}};
     for (u32 t = 0; t < 4; ++t, pk += 24) {
-        const Tile& tile = kTiles[t];
+        const Tile tile = kTiles[t];
         const bool second = mem_r8(p + 0x9F) != 0;
         mem_w32(pk + 4, second ? tile.page1 : tile.page0);
         mem_w32(pk + 0xC, pair(tile.y, tile.x));
@@ -431,13 +431,13 @@ u32 o3_trail(u32 b, u32 ot, u32 pk)
     mem_w16(local + 0x10, 0xB4);
     mem_w16(local + 0x12, 0x50);
     
-    auto segment(void) { return mem_r32(b + 0x10); }
+    u32 segment(void) { return mem_r32(b + 0x10); }
     
-    auto clock(void) { return mem_r32s(b + 0x2E4); }
+    s32 clock(void) { return mem_r32s(b + 0x2E4); }
     
-    auto start(void) { return mem_r32s(local + 8 * segment()); }
+    s32 start(void) { return mem_r32s(local + 8 * segment()); }
     
-    auto end(void) { return mem_r32s(local + 8 * segment() + 4); }
+    s32 end(void) { return mem_r32s(local + 8 * segment() + 4); }
     
     void add_point(u32 brightness) {
         const u32 x = mem_r16(b), n = mem_r32(b + 0x2D0) + 1;
@@ -769,7 +769,7 @@ u32 o3_phase1(void)
     const u32 ot = w + 24 * b + 0xC;
     mem_w32(w + 0x40, ot);
     mem_w32(w + 0x3C, mem_r32(w + 4 * b + 4));
-    clear_otag_r(ot, 6);
+    gpu_clear_otag_r(ot, 6);
     if (!o3_step()) {
         psx_draw_otag(mem_r32(work() + 0x40) + 0x14);
         return 0;

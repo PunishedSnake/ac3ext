@@ -28,7 +28,7 @@ static WeatherPosition weather_space(u32 depth, u32 shift, bool scroll)
     const u32 world = mem_r32(G_WORLD);
     for (u32 reg = 0; reg < 5; ++reg) gte_ctc2(reg, mem_r32(world + 44 + 4 * reg));
     gte_mtc2(0, 0); gte_mtc2(1, depth); gte_op(0x486012u);
-    AC3_TODO(lambda_type) u32 offset(u32 axis) {
+    u32 offset(u32 axis) {
         const s32 camera = wrap_neg(((s32)(mem_r32(G_SCRATCH + 8 + 4 * axis)))) >> shift;
         return ((u32)(camera)) - gte_mfc2(25 + axis);
     }
@@ -62,46 +62,45 @@ static void splice_weather(u32 first, u32 end, u32 last_size, u32 ot_offset)
 
 void weather_streak_mesh(u32 x, u32 y, u32 z, s32 count, u32 velocity_shift, s32 fall)
 {
-    Game& game = * AC3_TODO(this) ;
     const WeatherPosition position = {x, y, z};
-    const u32 first = game.mem_r32(G_SCRATCH + 4), noise = game.mem_r32(K_EFFECTS);
+    const u32 first = mem_r32(G_SCRATCH + 4), noise = mem_r32(K_EFFECTS);
     weather_vertex(K_VERTEX, position, 0, 8, 8191);
     for (s32 streak = 0; streak < count; ++streak) {
         for (u32 vertex = 0; vertex < 3; ++vertex) {
-            load_vertex(K_VERTEX, 0); const u32 random = game.mem_r32(noise + 4 * (3 * streak + vertex));
-            game.gte_op(0x180001u); weather_vertex(K_VERTEX, position, random, 8, 8191);
-            const s32 depth = ((s32)(game.gte_mfc2(19))), fade = AC3_MIN(4096, AC3_ABS(depth - 8192));
+            load_vertex(K_VERTEX, 0); const u32 random = mem_r32(noise + 4 * (3 * streak + vertex));
+            gte_op(0x180001u); weather_vertex(K_VERTEX, position, random, 8, 8191);
+            const s32 depth = ((s32)(gte_mfc2(19))), fade = AC3_MIN(4096, AC3_ABS(depth - 8192));
             const u32 packet = first + 52 * streak + 16 * vertex;
-            game.mem_w32(packet + 8, game.gte_mfc2(14)); game.gte_mtc2(8, fade); game.gte_op(0x780010u);
-            game.mem_w32(packet + 12, 0x00030303u); game.mem_w32(packet + 4, game.gte_mfc2(22));
+            mem_w32(packet + 8, gte_mfc2(14)); gte_mtc2(8, fade); gte_op(0x780010u);
+            mem_w32(packet + 12, 0x00030303u); mem_w32(packet + 4, gte_mfc2(22));
         }
     }
-    const u32 params = game.mem_r32(game.mem_r32(G_WORLD) + 40);
+    const u32 params = mem_r32(mem_r32(G_WORLD) + 40);
     for (u32 axis = 0; axis < 3; ++axis)
-        game.mem_w16(K_VERTEX + 2 * axis, game.mem_r16(G_SCRATCH + 20 + 2 * axis) - game.mem_r16(params + 172 + 2 * axis));
-    game.rot_matrix_yxz_t(K_VERTEX, K_MOTION);
-    for (u32 reg = 0; reg < 5; ++reg) game.gte_ctc2(reg, game.mem_r32(K_MOTION + 4 * reg));
+        mem_w16(K_VERTEX + 2 * axis, mem_r16(G_SCRATCH + 20 + 2 * axis) - mem_r16(params + 172 + 2 * axis));
+    rot_matrix_yxz_t(K_VERTEX, K_MOTION);
+    for (u32 reg = 0; reg < 5; ++reg) gte_ctc2(reg, mem_r32(K_MOTION + 4 * reg));
     for (u32 axis = 0; axis < 3; ++axis) {
-        s32 speed = ((s32)(game.mem_r32(params + 156 + 4 * axis))) >> velocity_shift;
+        s32 speed = ((s32)(mem_r32(params + 156 + 4 * axis))) >> velocity_shift;
         if (axis == 1) speed += fall;
-        game.mem_w16(K_VERTEX + 2 * axis, speed);
+        mem_w16(K_VERTEX + 2 * axis, speed);
     }
-    load_vertex(K_VERTEX, 0); game.gte_op(0x486012u);
-    game.gte_ctc2(5, game.gte_mfc2(25)); game.gte_ctc2(6, game.gte_mfc2(26));
-    game.gte_ctc2(7, game.gte_mfc2(27) + 8192);
+    load_vertex(K_VERTEX, 0); gte_op(0x486012u);
+    gte_ctc2(5, gte_mfc2(25)); gte_ctc2(6, gte_mfc2(26));
+    gte_ctc2(7, gte_mfc2(27) + 8192);
     weather_vertex(K_VERTEX, position, 0, 8, 8191);
-    weather_vertex(K_VERTEX + 8, position, game.mem_r32(noise), 8, 8191);
-    weather_vertex(K_VERTEX + 16, position, game.mem_r32(noise + 4), 8, 8191);
+    weather_vertex(K_VERTEX + 8, position, mem_r32(noise), 8, 8191);
+    weather_vertex(K_VERTEX + 16, position, mem_r32(noise + 4), 8, 8191);
     for (s32 streak = 0; streak < count; ++streak) {
         for (u32 vertex = 0; vertex < 3; ++vertex) load_vertex(K_VERTEX + 8 * vertex, vertex);
-        const u32 next_noise = game.mem_r32(noise + 4 * (2 + 3 * streak));
-        game.gte_op(0x280030u);
+        const u32 next_noise = mem_r32(noise + 4 * (2 + 3 * streak));
+        gte_op(0x280030u);
         weather_vertex(K_VERTEX, position, next_noise, 8, 8191);
-        weather_vertex(K_VERTEX + 8, position, game.mem_r32(noise + 4 * (3 + 3 * streak)), 8, 8191);
-        weather_vertex(K_VERTEX + 16, position, game.mem_r32(noise + 4 * (4 + 3 * streak)), 8, 8191);
+        weather_vertex(K_VERTEX + 8, position, mem_r32(noise + 4 * (3 + 3 * streak)), 8, 8191);
+        weather_vertex(K_VERTEX + 16, position, mem_r32(noise + 4 * (4 + 3 * streak)), 8, 8191);
         const u32 packet = first + 52 * streak;
-        game.mem_w32(packet, 0x0C000000u | ((packet + 52) & 0xFFFFFFu));
-        for (u32 vertex = 0; vertex < 3; ++vertex) game.mem_w32(packet + 16 + 16 * vertex, game.gte_mfc2(12 + vertex));
+        mem_w32(packet, 0x0C000000u | ((packet + 52) & 0xFFFFFFu));
+        for (u32 vertex = 0; vertex < 3; ++vertex) mem_w32(packet + 16 + 16 * vertex, gte_mfc2(12 + vertex));
     }
 }
 

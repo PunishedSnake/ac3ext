@@ -153,7 +153,7 @@ bool port_call_exe_c(u32 fn, const u32* r, u32* out)
     case 0x80068334u: (*out) = draw_model_pass(a0, a1, a2, a3); return true;
     case 0x80068454u: {
         const u32 work = mem_r32(G_WEAPONS), mask = mem_r32(work + 0x33E0u);
-        (*out) = mask == 0xFFFFFFFFu ? 0 : work + 0x33E4u + 12u *  AC3_TODO(std::countr_one) (mask);
+        (*out) = mask == 0xFFFFFFFFu ? 0 : work + 0x33E4u + 12u * AC3_CTO32(mask);
         damage_queue_add(a0, a1, a2, ((s32)(a3))); return true;
     }
     case 0x800684D4u: damage_queue_update(); (*out) = mem_r32(G_WEAPONS); return true;
@@ -211,7 +211,7 @@ bool port_call_exe_c(u32 fn, const u32* r, u32* out)
                 (*out) = targetFlags & mem_r32(a0 + 108u) & 0x1C0u;
                 if (!(*out)) {
                     const u32 work = mem_r32(G_WEAPONS), mask = mem_r32(work + 0x33E0u);
-                    (*out) = mask == 0xFFFFFFFFu ? 0 : work + 0x33E4u + 12u *  AC3_TODO(std::countr_one) (mask);
+                    (*out) = mask == 0xFFFFFFFFu ? 0 : work + 0x33E4u + 12u * AC3_CTO32(mask);
                 }
             }
         }

@@ -146,9 +146,7 @@ u32 prepare_model_entries(u32 models, u32 display, u32 submeshes, u32 selectedAi
                 mem_w32(statics + 4, modelRef); mem_w32(statics + 16, model);
                 for (u32 axis = 0; axis < 3; ++axis) mem_w16(statics + 8 + 2 * axis, gte_mfc2(25 + axis));
                 if (screenVisible(((s32)(gte_mfc2(27))), mem_r16s(model + 2))) {
-                    if (g_far_statics_cut && far_tile_depth(position) >= ((double)(g_far_statics_cut)) - 64.0)
-                        g_far_statics.push_back({position, modelRef, mem_r8(display + 1), mem_r16(display + 2)});
-                    else {
+                    {
                         statics += K_STATIC_STRIDE;
                         mem_w32(FRAME_AT(frame, 0xAC), statics);
                     }

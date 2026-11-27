@@ -29,13 +29,13 @@ static bool pressed(u32 button, u32 blocked)
 void o2_grid_navigate(bool panel)
 {
     const u32 global = panel ? K_PANEL : K_SELECTOR, countField = panel ? 184 : 596;
-    auto grid(void) { return mem_r32(global); }
-    auto lastPage(void) { return ((s32)(mem_r32(grid() + countField) - 1)) / 4; }
-    auto image(void) {
+    u32 grid(void) { return mem_r32(global); }
+    s32 lastPage(void) { return ((s32)(mem_r32(grid() + countField) - 1)) / 4; }
+    void image(void) {
         const s32 page = mem_r8(grid() + 2);
         if (panel) o2_panel_image_column(page); else o2_selector_image_column(page);
     }
-    auto palette(void) {
+    void palette(void) {
         const u32 column = mem_r8(grid() + 3);
         if (panel) o2_panel_palette(column); else o2_selector_palette(column);
     }

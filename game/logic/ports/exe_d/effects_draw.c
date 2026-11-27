@@ -132,12 +132,12 @@ static s32 age_level(s32 age, s32 life)
 static u32 disc_shift(s32 radius)
 { return radius < 5 ? 3u : radius < 10 ? 2u : radius < 44 ? 1u : 0u; }
 
-static void load_rotation(Gte* gte, u32 src)
+static void load_rotation(u32 src)
 {
     for (u32 k = 0; k < 5; ++k) gte_ctc2(k, mem_r32(src + 4 * k));
 }
 
-static void load_rotation_translation(Gte* gte, u32 src)
+static void load_rotation_translation(u32 src)
 {
     for (u32 k = 0; k < 8; ++k) gte_ctc2(k, mem_r32(src + 4 * k));
 }
@@ -380,7 +380,7 @@ u32 light_ring(u32 light, u32 work)
     gte_op(K_RTPT);
     mem_w32(work + wColour, ((u32)(age_level(age, life))));
     mem_w32(work + wFlag, gte_cfc2(31));
-    auto edge(void) {
+    void edge(void) {
         mem_w32(work + wInnerXY, gte_mfc2(13));
         mem_w32(work + wOuterXY, gte_mfc2(14));
     }
@@ -440,7 +440,7 @@ u32 light_ring(u32 light, u32 work)
         link(mem_r32(work + wEntry), q, 10);
         q += 0x2C;
     }
-    load_rotation(&(g_gte), work + wViewRotation);
+    load_rotation(work + wViewRotation);
     gte_ctc2(5, 0);
     gte_ctc2(6, 0);
     gte_ctc2(7, 0);
@@ -593,7 +593,7 @@ u32 sun_disc(u32 rec, u32 colour)
     rot_matrix_yxz(w, w + 0x1C);
     mem_w32(w + 0x14, 0);
     scale_matrix(w + 0x1C, w + 0xC);
-    load_rotation(&(g_gte), w + 0x1C);
+    load_rotation(w + 0x1C);
     mem_w32(w + 0x38, 0);
     mem_w32(w + 0x30, ((u32)(((s32)(mem_r16s(w + 8))))));
     mem_w32(w + 0x34, ((u32)(((s32)(mem_r16s(w + 0xA))))));
@@ -638,7 +638,7 @@ u32 sun_disc(u32 rec, u32 colour)
     splice(mem_r32(K_OT) + 4 * 30, mem_r32(K_PACKETS), q);
     const u32 world = mem_r32(G_WORLD);
     mem_w32(K_PACKETS, q + 8);
-    load_rotation_translation(&(g_gte), world + 76);
+    load_rotation_translation(world + 76);
     return world + 76;
 }
 
@@ -674,7 +674,7 @@ u32 sun_flare_original(u32 rec, s32 kind, s32 floor)
     const s32 ay = iabs(mem_r16s(w + 0xA));
     if (ay >= 137) return ((u32)(kind)) & 0xFF00u;
     g_sun_on_screen = true;
-    auto brightness(void) { mem_w32(w + 0xC, ((u32)(((312 - (ax + ay)) << 12) / 312))); }
+    void brightness(void) { mem_w32(w + 0xC, ((u32)(((312 - (ax + ay)) << 12) / 312))); }
     u32 left;
     if (kind & 0xFF00) {
         for (u32 k = 0; k < 6; ++k) gte_mtc2(k, mem_r32(rec + 0x10 + 4 * k));
@@ -695,7 +695,7 @@ u32 sun_flare_original(u32 rec, s32 kind, s32 floor)
             mem_w32(kAngles, 0);
             mem_w16(kAngles + 4, (mem_r16(w + 8) << 2) + (mem_r16(w + 0xA) << 3));
             rot_matrix(kAngles, kTurn);
-            load_rotation(&(g_gte), kTurn);
+            load_rotation(kTurn);
             const s32 level = (centred >> 2) + 23, reach = (centred >> 2) + 14;
             mem_w32(w + 0x10, grey(((u32)(level))) | 0x2E000000u);
             mem_w16(kAngles + 4, 0x400);
@@ -728,7 +728,7 @@ u32 sun_flare_original(u32 rec, s32 kind, s32 floor)
                 mem_w32(q + 0x10, gte_mfc2((k & 1) ? 14 : 13));
                 mem_w32(q + 0x18, gte_mfc2((k & 1) ? 13 : 14));
             }
-            load_rotation_translation(&(g_gte), mem_r32(G_WORLD) + 0x4C);
+            load_rotation_translation(mem_r32(G_WORLD) + 0x4C);
         }
         splice(mem_r32(K_OT) + 4 * 4094, mem_r32(K_PACKETS), q - 0x28);
         left = mem_r32(K_PACKETS) << 8;
@@ -846,7 +846,7 @@ u32 flare_sprites(u32 work, u32 scratch)
 
 static u32 rgb_scaled(s32 r, s32 g, s32 b, s32 scale)
 {
-    AC3_TODO(lambda_type) u32 c(s32 v) { return ((u32)(AC3_CLAMP(v * scale / 4096, 0, 255))); }
+    u32 c(s32 v) { return ((u32)(AC3_CLAMP(v * scale / 4096, 0, 255))); }
     return c(r) | (c(g) << 8) | (c(b) << 16);
 }
 

@@ -234,7 +234,7 @@ u32 launch_dispenser(u32 owner, u32 pos, u32 vel, u32 target)
     mem_w32(o + 136, 2560);
     mem_w8(o + 53, b53 | 0x18u);
     if (target != 0xFFFFFFFFu) {
-        const s32 d = distance(pos, slot(target & 0x3Fu) + 8);
+        const s32 d = vec_distance(pos, slot(target & 0x3Fu) + 8);
         const u32 splitRange = (target & 0x20u)
             ? ((u32)((d >> 2) + (d >> 1)))
             : ((u32)(((s32)(972u * ((u32)(d)))) >> 10));

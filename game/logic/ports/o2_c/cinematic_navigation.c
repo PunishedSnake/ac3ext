@@ -20,10 +20,10 @@ u32 o2_cinematic_navigation(void)
 {
     
     GUEST_FRAME(frame, 24);
-    auto lastPage(void) { return (mem_r16s(mem_r32(K_CINEMATIC) + 0x42) - 1) / 4; }
-    auto column(void) { return mem_r8(mem_r32(K_CINEMATIC) + 4); }
-    auto page(void) { return mem_r8(mem_r32(K_CINEMATIC) + 5); }
-    auto repeat(void) { return mem_r32(mem_r32(G_SCENE) + 0x130); }
+    s32 lastPage(void) { return (mem_r16s(mem_r32(K_CINEMATIC) + 0x42) - 1) / 4; }
+    u8 column(void) { return mem_r8(mem_r32(K_CINEMATIC) + 4); }
+    u8 page(void) { return mem_r8(mem_r32(K_CINEMATIC) + 5); }
+    u32 repeat(void) { return mem_r32(mem_r32(G_SCENE) + 0x130); }
     void pageChanged(u32 direction) {
         mem_w8(flags() + 0x33, direction); mem_w32(K_PAGE_DELAY, 12);
     }

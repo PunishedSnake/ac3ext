@@ -25,7 +25,7 @@ static const FlightPhase K_FLIGHT_PHASES[] = {
 
 static const FlightPhase* flight_phase(u32 fn)
 {
-    for (size_t _i1 = 0; _i1 < AC3_COUNT(K_FLIGHT_PHASES); ++_i1) { const FlightPhase *p = &(K_FLIGHT_PHASES)[_i1]; if (p->fn == fn) return &p; }
+    for (size_t _i1 = 0; _i1 < AC3_COUNT(K_FLIGHT_PHASES); ++_i1) { const FlightPhase *p = &(K_FLIGHT_PHASES)[_i1]; if (p->fn == fn) return p; }
     return NULL;
 }
 
@@ -37,16 +37,6 @@ bool is_flight_tick(u32 fn)
     for (size_t _i2 = 0; _i2 < AC3_COUNT(K_FLIGHT_PHASES); ++_i2) { const FlightPhase *p = &(K_FLIGHT_PHASES)[_i2]; if (p->tick == fn) return true; }
     return false;
 }
-
-void clear_otag_r(u32 ot, u32 n)
-{
-    for (u32 i = 0; i < n; ++i) mem_w32(ot + 4 * i, i ? ((ot + 4 * (i - 1)) & 0x00FFFFFFu) : K_OT_TERM);
-    if (!n) return;
-    mem_w32(K_LIBGPU_TAIL, (4u << 24) | (K_LIBGPU_TAIL_NEXT & 0x00FFFFFFu));
-    mem_w32(K_LIBGPU_TAIL_NEXT, (4u << 24) | K_OT_TERM);
-    mem_w32(ot, K_LIBGPU_TAIL & 0x00FFFFFFu);
-}
-
 void flight_frame_head(u32 ret)
 {
     const u32 world = mem_r32(G_WORLD), scene = mem_r32(G_SCENE);
@@ -59,7 +49,7 @@ void flight_frame_head(u32 ret)
     const u32 ot = mem_r32(sel + 24);
     mem_w32(world + 16, ot);
     mem_w32(world + 20, mem_r32(sel + 32));
-    clear_otag_r(ot, 4096);
+    gpu_clear_otag_r(ot, 4096);
     const u32 w = mem_r32(G_WORLD), link = mem_r32(scene + 8);
     const u32 first = mem_r32(w + 16);
     mem_w32(first, (mem_r32(first) & 0xFF000000u) | (mem_r32(link) & 0x00FFFFFFu));
