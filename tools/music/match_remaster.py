@@ -170,7 +170,8 @@ MIN_SECTION_WAVE = 0.5          # stricter: a short section matches by chance mo
 
 def section_matches(pcm, seg_pcm, seg_f):
     """For rearranged remasters: 30 s sections, accepted where at least two
-    sections agree on the same place; only the agreeing stretch is used."""
+    sections agree on the same place. The whole track then replaces the
+    game's version from that alignment on (the arrangement may differ later)."""
     votes = {}
     for off in range(0, max(1, len(pcm) - SECTION), SECTION // 2):
         part = pcm[off:off + SECTION]
@@ -193,9 +194,12 @@ def section_matches(pcm, seg_pcm, seg_f):
         offs = [o for o, *_ in v]
         start = int(np.median([t for _, t, *_ in v]))
         lo, hi = min(offs), max(offs) + SECTION
-        found.append(dict(seg=si, start=start, length=hi, from_frame=lo, score=float(np.mean([x[2] for x in v])),
+        found.append(dict(seg=si, start=start, length=len(pcm), sections=len(v), score=float(np.mean([x[2] for x in v])),
                           wave=float(np.mean([x[3] for x in v])), gain=float(np.median([x[4] for x in v]))))
     return found
+
+
+AUDIO_TYPES = ('.flac', '.wav', '.mp3', '.m4a', '.ogg', '.opus')   # preference order
 
 
 def ost_tracks(src, tmp):
@@ -203,16 +207,24 @@ def ost_tracks(src, tmp):
         with zipfile.ZipFile(src) as z:
             z.extractall(os.path.join(tmp, 'ost'))
         src = os.path.join(tmp, 'ost')
-    files = sorted(glob.glob(os.path.join(src, '**', '*.mp3'), recursive=True) +
-                   glob.glob(os.path.join(src, '**', '*.flac'), recursive=True) +
-                   glob.glob(os.path.join(src, '**', '*.wav'), recursive=True))
+    # Any format ffmpeg reads. When the album is present in several formats
+    # (FLAC and MP3 of the same release), the lossless file of each track wins.
+    best = {}
+    for path in glob.glob(os.path.join(src, '**', '*'), recursive=True):
+        ext = os.path.splitext(path)[1].lower()
+        if ext not in AUDIO_TYPES:
+            continue
+        key = os.path.splitext(os.path.basename(path))[0].lower()
+        if key not in best or AUDIO_TYPES.index(ext) < AUDIO_TYPES.index(os.path.splitext(best[key])[1].lower()):
+            best[key] = path
+    files = sorted(best.values(), key=lambda p: os.path.basename(p).lower())
     return files
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('image', help='DISC1.BIN from tools/prepare_gamefiles.py')
-    ap.add_argument('ost', help='folder or zip with the remastered tracks')
+    ap.add_argument('ost', help='folder or zip with the remastered tracks (FLAC, WAV, MP3, ...)')
     ap.add_argument('-o', '--out', required=True, help='game folder (MUSIC/ is written there)')
     args = ap.parse_args()
     for tool in ('ffmpeg',):
@@ -295,7 +307,7 @@ def main():
             json.dump([dict(track_no=m['track'] + 1, source=m['name'], file=segs[m['seg']]['file'],
                             channel=segs[m['seg']]['channel'], first_lba=segs[m['seg']]['first'],
                             stride=segs[m['seg']]['stride'], rate=segs[m['seg']]['rate'],
-                            start_seconds=round(m['start'] / XA_RATE, 3), method='sections' if 'from_frame' in m
+                            start_seconds=round(m['start'] / XA_RATE, 3), method='sections' if 'sections' in m
                             else 'whole track', onset_score=round(m['score'], 3), waveform=round(m['wave'], 3),
                             level=round(m['gain'], 3)) for m in matches], f, indent=1)
         with open(os.path.join(music, 'MAP.TXT'), 'w') as f:
