@@ -115,3 +115,16 @@ matches their loudness to the game's, and writes `GAMEDIR/MUSIC/` (Tnn.PCM at
 each matched XA sector (platform/ps2/music.c), so the game's own streaming
 still drives timing, loops and seeks. Generated from the user's files; never
 committed.
+
+## Display enhancements
+
+- **2x rendering** (default; `make -f Makefile.native GS_HIRES=0` for 1x): the
+  game's 320x240 framebuffers are drawn at 640x480 through GS context 2;
+  the PS1-resolution copy of VRAM is only brought up to date (scaled down)
+  when the game reads that region (texture, copy, EE readback, 1x display).
+- **Sub-pixel vertices** (default on): the GTE's projection fractions reach the
+  GS (1/16 pixel), so geometry no longer snaps to whole pixels.
+- **Widescreen** (optional): `widescreen=1` in `AC3EXT.CFG` in the game folder
+  squeezes the 3D view to a 16:9 field of view inside the 4:3 picture; set the
+  TV to stretch (16:9). The HUD is not repositioned yet, and the game still
+  culls against its 4:3 view, so scenery can be missing at the side edges.

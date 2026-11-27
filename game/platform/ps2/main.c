@@ -58,10 +58,35 @@ static u8 scratchpad[MEM_SCRATCH_SIZE] __attribute__((aligned(64)));
 static u32 current_phase;
 /* End of a field: show it and wait for the TV's vertical blank, which paces
  * the game at the PS1's 60 fields per second. */
+extern int gte_subpixel_on, gte_widescreen_on;
+void gte_subpixel_frame(void);
+
 static void on_vblank(u32 field)
 {
     (void)field;
     gpu_vblank();
+    gte_subpixel_frame();   /* sub-pixel fractions older than a frame expire */
+}
+
+/* AC3EXT.CFG in the game folder: one "key=value" per line.
+ *   widescreen=1   16:9 field of view (anamorphic: set the TV to 16:9 / full)
+ *   subpixel=0     PS1-style whole-pixel vertices */
+static void read_options(void)
+{
+    gte_subpixel_on = 1;
+    FILE *f = storage_open_mode("AC3EXT.CFG", "r");
+    if (!f)
+        return;
+    char line[80];
+    while (fgets(line, sizeof line, f)) {
+        int v;
+        if (sscanf(line, " widescreen = %d", &v) == 1)
+            gte_widescreen_on = v != 0;
+        else if (sscanf(line, " subpixel = %d", &v) == 1)
+            gte_subpixel_on = v != 0;
+    }
+    fclose(f);
+    rt_log("options: widescreen %d, sub-pixel vertices %d\n", gte_widescreen_on, gte_subpixel_on);
 }
 
 static void on_field(void)
@@ -121,6 +146,7 @@ int main(int argc, char **argv)
     if (!load_executable())
         rt_fatal("could not load ACE3.BIN\n");
     music_init();   /* remastered music, if MUSIC/ was prepared */
+    read_options();
 
     u32 phase = boot_game();
     for (;;) {

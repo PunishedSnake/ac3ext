@@ -32,7 +32,7 @@ EE_LIBS    = -lgskit -ldmakit -ldma -lsdr -lpad -lpatches -lfileXio -lm
 EE_CFLAGS  = -DAC3_NATIVE_PS2 -DAC3_HOST_BOOT -DAC3_SIO_LOG -std=gnu11 -O2 \
              -Werror=implicit-function-declaration -Werror=incompatible-pointer-types -Werror=int-conversion
 # GS_HIRES=1: display buffers rendered at twice the resolution (runtime/src/gs_backend.c).
-GS_HIRES ?= 0
+GS_HIRES ?= 1
 ifeq ($(GS_HIRES),1)
 EE_CFLAGS += -DAC3_GS_HIRES
 endif

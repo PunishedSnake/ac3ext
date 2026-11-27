@@ -141,6 +141,50 @@ static inline int clz16(uint32_t v)
 #endif
 }
 
+/* ---- enhancements (native PS2 build) ----------------------------------------
+ * Sub-pixel vertices: projection computes screen X/Y in 16.16 fixed point and
+ * the game keeps only the integer part (SXY). Each projected vertex's 1/16
+ * pixel fraction is remembered here under its packed SXY value; the GS
+ * backend looks it up when it draws a polygon with that vertex, so geometry
+ * moves smoothly instead of snapping to whole pixels.
+ * Widescreen: projected X is squeezed by 3/4 around the screen centre, so a
+ * 4:3 frame holds a 16:9 field of view (shown anamorphic on a 16:9 TV).
+ * Both are off unless the platform turns them on, so the game logic sees
+ * exactly the PS1's results by default. */
+int gte_subpixel_on, gte_widescreen_on;
+
+#define SUBPX_BITS 13
+static struct { uint32_t key; uint8_t fx, fy, gen; } subpx[1 << SUBPX_BITS];
+static uint8_t subpx_gen;
+
+void gte_subpixel_frame(void) { subpx_gen++; }
+
+static inline void subpx_note(uint32_t key, int64_t sx, int64_t sy)
+{
+    uint32_t h = (key * 2654435761u) >> (32 - SUBPX_BITS);
+    subpx[h].key = key;
+    subpx[h].fx = (uint8_t)((sx >> 12) & 15);
+    subpx[h].fy = (uint8_t)((sy >> 12) & 15);
+    subpx[h].gen = subpx_gen;
+}
+
+/* The GS backend's lookup: 1 and the fractions (1/16 px) if xy was projected
+ * this frame or the last. */
+int subpixel_lookup(uint32_t xy, int *fx, int *fy)
+{
+    uint32_t h = (xy * 2654435761u) >> (32 - SUBPX_BITS);
+    if (!gte_subpixel_on || subpx[h].key != xy || (uint8_t)(subpx_gen - subpx[h].gen) > 1)
+        return 0;
+    *fx = subpx[h].fx;
+    *fy = subpx[h].fy;
+    return 1;
+}
+
+static inline int64_t widescreen_x(int64_t sx, int32_t ofx)
+{
+    return gte_widescreen_on ? ((sx - ofx) * 3 >> 2) + ofx : sx;
+}
+
 static uint32_t divide(uint32_t *fl, uint32_t h, uint32_t sz3)
 {
     if (h < sz3 * 2) {                              /* implies sz3 >= 1 */
@@ -188,8 +232,10 @@ GTE_INLINE void rtp(uint32_t *fl, CPUState *cpu, int v, int sf, int lm, int last
     uint32_t q = divide(fl, (uint16_t)C(26), D(19));
     int64_t sx = mul32(IR(cpu, 1), (int32_t)q) + (int32_t)C(24);      /* q <= 1FFFFh: 32x32 widening */
     int64_t sy = mul32(IR(cpu, 2), (int32_t)q) + (int32_t)C(25);
+    sx = widescreen_x(sx, (int32_t)C(24));
     mac0_check(fl, sx); mac0_check(fl, sy);
     push_sxy(fl, cpu, (int32_t)(sx >> 16), (int32_t)(sy >> 16));
+    if (gte_subpixel_on) subpx_note(D(14), sx, sy);
     if (last) {
         int64_t m0 = mul32((int16_t)C(27), (int32_t)q) + (int32_t)C(28);
         D(24) = (uint32_t)mac0_check(fl, m0);
@@ -415,12 +461,14 @@ GTE_INLINE void rtp_s1(CPUState *cpu, const RtpCtx *k, int v, int last, uint32_t
     D(16) = D(17); D(17) = D(18); D(18) = D(19); D(19) = (uint32_t)z;
     uint32_t q = dividef(k->h, (uint32_t)z, f);
     int64_t sx = mul32(i1, (int32_t)q) + k->ofx, sy = mul32(i2, (int32_t)q) + k->ofy;
+    sx = widescreen_x(sx, k->ofx);
     mac0f(sx, f); mac0f(sy, f);
     int32_t x = (int32_t)(sx >> 16), y = (int32_t)(sy >> 16);
     if (x < -0x400) { *f |= 1u << 14; x = -0x400; } else if (x > 0x3FF) { *f |= 1u << 14; x = 0x3FF; }
     if (y < -0x400) { *f |= 1u << 13; y = -0x400; } else if (y > 0x3FF) { *f |= 1u << 13; y = 0x3FF; }
     D(12) = D(13); D(13) = D(14);
     D(14) = ((uint32_t)y & 0xFFFF) << 16 | ((uint32_t)x & 0xFFFF);
+    if (gte_subpixel_on) subpx_note(D(14), sx, sy);
     if (last) {
         int64_t m0 = mul32(k->dqa, (int32_t)q) + k->dqb;
         mac0f(m0, f);

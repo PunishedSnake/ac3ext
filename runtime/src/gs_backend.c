@@ -125,8 +125,11 @@ static int s_fba = -1, s_dthe = -1, s_pabe = -1;
  * the same texture state (textures still come from the 1x mirror, the PS1
  * VRAM). Uploads, copies and fills into a framebuffer are scaled into the
  * twin. The display shows the twin, in 480-line frame mode. */
-typedef struct { int valid, x, y, w, h, fbp; } HiresTarget;
-static HiresTarget s_hr[2] = { { 0, 0, 0, 0, 0, HIRES_FBP0 }, { 0, 0, 0, 0, 0, HIRES_FBP1 } };
+/* stale: drawn only at 2x since the 1x mirror was last brought up to date */
+typedef struct { int valid, x, y, w, h, fbp, stale; } HiresTarget;
+static HiresTarget s_hr[2] = { { 0, 0, 0, 0, 0, HIRES_FBP0, 0 }, { 0, 0, 0, 0, 0, HIRES_FBP1, 0 } };
+static void hires_sync_mirror(int x, int y, int w, int h);
+static int s_hr_draw = -1;
 static int s_hr_off;                 /* 24-bit display: the FMV overwrote the targets */
 static int s_hr_cur = -1;            /* target of the current draw state */
 static uint64_t s_scissor2 = ~0ull;
@@ -405,7 +408,15 @@ static void apply_state(const RasterState *rs, const PrimState *p, int sprite)
     /* draw area -> scissor (mirror coordinates) */
     set_reg(GS_REG_SCISSOR_1, GS_SET_SCISSOR(rs->clip_x0, rs->clip_x1, rs->clip_y0, rs->clip_y1), &s_scissor);
 #ifdef AC3_GS_HIRES
+    if (p->textured) {
+        int tw = p->depth == 0 ? 64 : p->depth == 1 ? 128 : 256;
+        hires_sync_mirror(p->tpx, p->tpy, tw, 256);
+        hires_sync_mirror(p->clutx, p->cluty, p->depth == 1 ? 256 : 16, 1);
+    }
     hires_select(rs->clip_x0, rs->clip_y0, rs->clip_x1, rs->clip_y1);
+    if (s_hr_draw < 0)   /* a 1x draw where a twin may be ahead of the mirror */
+        hires_sync_mirror(rs->clip_x0, rs->clip_y0, rs->clip_x1 - rs->clip_x0 + 1, rs->clip_y1 - rs->clip_y0 + 1);
+    set_reg(GS_REG_SCISSOR_1, GS_SET_SCISSOR(rs->clip_x0, rs->clip_x1, rs->clip_y0, rs->clip_y1), &s_scissor);
 #endif
     set_flag(GS_REG_FBA, rs->mask_set, &s_fba);
     set_flag(GS_REG_DTHE, (!sprite && p->dither_ok) ? 1 : 0, &s_dthe);
@@ -539,31 +550,58 @@ static int hires_target_of(int x0, int y0, int x1, int y1)
     return -1;
 }
 
-/* Draw state for a primitive with this clip rect; -1 = no twin. */
-static int s_hr_draw = -1;
+/* Draw state for a primitive with this clip rect (s_hr_draw: -1 = no twin). */
 static void hires_select(int cx0, int cy0, int cx1, int cy1)
 {
     s_hr_draw = hires_target_of(cx0, cy0, cx1, cy1);
     if (s_hr_draw >= 0) hires_bind(s_hr_draw, cx0, cy0, cx1, cy1);
 }
 
-/* Re-emits the primitive written since (buf, start) through context 2 at 2x. */
+/* Turns the primitive written since (buf, start) into a context 2 draw at 2x:
+ * it is drawn only into the twin, and the twin's region of the 1x mirror is
+ * stale until something reads it (hires_sync_mirror). */
 static void hires_dup(int buf, int start)
 {
     if (s_hr_draw < 0 || buf != s_cur || start > s_n || (s_tag >= start)) return;
-    int n = s_n - start;
-    qword copy[32];
-    int k = 0;
-    for (int i = 0; i < n && k < 32; i++) {
-        qword q = s_pkt[s_cur][start + i];
-        uint64_t reg = q.hi & 0xFF;
-        if (reg == GS_REG_PRIM) q.lo |= 1ull << 9;                       /* CTXT = 2 */
-        else if (reg == GS_REG_XYZ2 || reg == GS_REG_XYZ3) q.lo = xyz_2x(q.lo);
-        else if (reg != GS_REG_RGBAQ && reg != GS_REG_UV && reg != GS_REG_ST) continue;
-        copy[k++] = q;
+    for (int i = start; i < s_n; i++) {
+        qword *q = &s_pkt[s_cur][i];
+        uint64_t reg = q->hi & 0xFF;
+        if (reg == GS_REG_PRIM) q->lo |= 1ull << 9;                       /* CTXT = 2 */
+        else if (reg == GS_REG_XYZ2 || reg == GS_REG_XYZ3) q->lo = xyz_2x(q->lo);
     }
-    qword *d = ad_reserve(k);
-    for (int i = 0; i < k; i++) d[i] = copy[i];
+    s_hr[s_hr_draw].stale = 1;
+}
+
+/* Brings the 1x mirror up to date where (x, y, w, h) overlaps a stale twin:
+ * the twin scaled down by 2 into it. Needed before the region is used as a
+ * texture, copied, read back by the EE, shown 1x or drawn into at 1x. */
+static uint64_t s_tex1_dummy;
+static void hires_sync_mirror(int x, int y, int w, int h)
+{
+    for (int t = 0; t < 2; t++) {
+        HiresTarget *r = &s_hr[t];
+        if (!r->valid || !r->stale || x >= r->x + r->w || r->x >= x + w || y >= r->y + r->h || r->y >= y + h) continue;
+        r->stale = 0;
+        ad(GS_REG_TEXFLUSH, 0);
+        ad(GS_REG_SCISSOR_1, GS_SET_SCISSOR(r->x, r->x + r->w - 1, r->y, r->y + r->h - 1));
+        ad(GS_REG_TEX0_1, GS_SET_TEX0(r->fbp * 32, 10, GS_PSM_16, 10, 9, 1, 1, 0, 0, 0, 0, 0));
+        ad(GS_REG_CLAMP_1, GS_SET_CLAMP(1, 1, 0, 0, 0, 0));
+        ad(GS_REG_TEST_1, GS_SET_TEST(0, 0, 0, 0, 0, 0, 1, 1));
+        ad(GS_REG_FBA_1, 0);
+        ad(GS_REG_PABE, 0);
+        ad(GS_REG_DTHE, 0);
+        ad(GS_REG_PRIM, GS_SET_PRIM(6, 0, 1, 0, 0, 0, 1, 0, 0));
+        ad(GS_REG_RGBAQ, GS_SET_RGBAQ(0x80, 0x80, 0x80, 0x80, 0));
+        ad(GS_REG_UV, GS_SET_UV(0, 0));
+        ad(GS_REG_XYZ2, GS_SET_XYZ((r->x + 1024) << 4, (r->y + 1024) << 4, 0));
+        ad(GS_REG_UV, GS_SET_UV((2 * r->w) << 4, (2 * r->h) << 4));
+        ad(GS_REG_XYZ2, GS_SET_XYZ((r->x + r->w + 1024) << 4, (r->y + r->h + 1024) << 4, 0));
+        tiles_rect(r->x, r->y, r->w, r->h, tile_gs_draw, NULL);
+        /* context 1 state is unknown now: re-emit everything next time */
+        s_tex0 = s_clamp = s_test = s_alpha = s_scissor = ~0ull;
+        s_fba = s_dthe = s_pabe = -1;
+        (void)s_tex1_dummy;
+    }
 }
 
 /* Scales a mirror rectangle into every twin it touches (after uploads and
@@ -608,6 +646,10 @@ static void hires_resolve(int x, int y, int w, int h)
 #define HIRES_END() do { } while (0)
 #endif
 
+/* Sub-pixel vertex fractions from the GTE (game/platform/gte.c in the native
+ * build); none elsewhere. */
+__attribute__((weak)) int subpixel_lookup(uint32_t xy, int *fx, int *fy) { (void)xy; (void)fx; (void)fy; return 0; }
+
 /* ---- primitives ---- */
 static int s_dither;
 void gsb_set_dither(int on) { s_dither = on; }
@@ -618,13 +660,14 @@ void gsb_polygon(RasterState *rs, const uint32_t *cmd)
     int quad = (op & 0x08) != 0, tex = (op & 0x04) != 0, g = (op & 0x10) != 0;
     int n = quad ? 4 : 3;
     PrimState p = { tex, tex && (op & 0x01), (op & 0x02) != 0, g, 0, 0, 0, 0, 0, 0 };
-    int vx[4], vy[4], vu[4] = { 0 }, vv[4] = { 0 };
+    int vx[4], vy[4], vu[4] = { 0 }, vv[4] = { 0 }, fx[4] = { 0 }, fy[4] = { 0 };
     uint32_t col[4];
     int k = 1;
     for (int i = 0; i < n; i++) {
         col[i] = (i == 0) ? cmd[0] : (g ? cmd[k++] : cmd[0]);
         uint32_t xy = cmd[k++];
         vx[i] = sx11(xy) + rs->off_x; vy[i] = sx11(xy >> 16) + rs->off_y;
+        subpixel_lookup(xy, &fx[i], &fy[i]);
         if (tex) {
             uint32_t uv = cmd[k++];
             vu[i] = (int)(uv & 0xFF); vv[i] = (int)((uv >> 8) & 0xFF);
@@ -660,7 +703,7 @@ void gsb_polygon(RasterState *rs, const uint32_t *cmd)
         if (p.raw) r = gg = b = 0x80;
         AD_PUT(q, GS_REG_RGBAQ, GS_SET_RGBAQ(r, gg, b, a, 0));
         if (tex) AD_PUT(q, GS_REG_UV, GS_SET_UV((base_u + vu[i]) << 4, (base_v + vv[i]) << 4));
-        AD_PUT(q, GS_REG_XYZ2, GS_SET_XYZ((vx[i] + 1024) << 4, (vy[i] + 1024) << 4, 0));
+        AD_PUT(q, GS_REG_XYZ2, GS_SET_XYZ(((vx[i] + 1024) << 4) + fx[i], ((vy[i] + 1024) << 4) + fy[i], 0));
     }
     HIRES_END();
 }
@@ -768,6 +811,9 @@ void gsb_fill(int x, int y, int w, int h, uint32_t rgb)
 int gsb_copy(int sx, int sy, int dx, int dy, int w, int h)
 {
     if (w <= 0 || h <= 0) return 0;
+#ifdef AC3_GS_HIRES
+    hires_sync_mirror(sx, sy, w, h);
+#endif
     s_any_gs = 0;                                           /* gpu.c copies the EE side too: exact unless the source was GS-drawn */
     tiles_rect(sx, sy, w, h, tile_probe_gs, NULL);
     tiles_rect(dx, dy, w, h, s_any_gs ? tile_gs_draw : tile_ee_write, NULL);
@@ -873,6 +919,9 @@ static qword s_rb[64 * 64 * 2 / 16] __attribute__((aligned(64)));
 static void readback_tile(int t)
 {
     int x = (t % 16) * 64, y = (t / 16) * 64;
+#ifdef AC3_GS_HIRES
+    hires_sync_mirror(x, y, 64, 64);
+#endif
     gsb_flush();
     dma_channel_wait(DMA_CHANNEL_GIF, 0);
     s_dma_busy = 0;
@@ -929,6 +978,10 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
     int depth24 = (disp_mode & 0x10) != 0;
 
     uint32_t t0 = prof_now();
+#ifdef AC3_GS_HIRES
+    if (depth24 || w > 320 || h > 240)   /* shown 1x: the mirror must be current */
+        hires_sync_mirror(0, 0, 1024, 512);
+#endif
     if (depth24 && !disp_off) gsb_sync_ee(x0, y0, (w * 3 + 1) / 2, h);   /* only GS-only (stale) tiles */
     if (depth24 && !disp_off) fmv_upload(x0, y0, w, h);
     gsb_flush();
