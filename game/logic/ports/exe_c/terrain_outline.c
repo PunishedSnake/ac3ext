@@ -22,8 +22,20 @@ static void set4(u32 out[4], u32 a, u32 b, u32 c, u32 d)
 
 
 
-/* 8005F90C */
+static s32 s_outline_squeeze = 0x10000;
+static u32 outline_build(u32 viewport, u32 position, u32 angles, u32 outline);
+
+/* 8005F90C. Widescreen: the outline is built from unsqueezed projections. */
 u32 terrain_outline_build(u32 viewport, u32 position, u32 angles, u32 outline)
+{
+    s_outline_squeeze = g_gte_x_squeeze;
+    g_gte_x_squeeze = 0x10000;
+    const u32 r = outline_build(viewport, position, angles, outline);
+    g_gte_x_squeeze = s_outline_squeeze;
+    return r;
+}
+
+static u32 outline_build(u32 viewport, u32 position, u32 angles, u32 outline)
 {
     
     GUEST_FRAME(frame, 0x3D0);
@@ -51,6 +63,15 @@ u32 terrain_outline_build(u32 viewport, u32 position, u32 angles, u32 outline)
         halfHeight = ((s32)(((float)(halfHeight)) * g_terrain_widen));
     }
     s32 far = 32767;
+    /* Widescreen: the outline is built from unsqueezed projections against a
+     * screen 4/3 as wide; past a width the far distance is pulled in so the
+     * frustum's far corners stay inside the terrain the game keeps loaded. */
+    const s32 squeeze = s_outline_squeeze;
+    if (squeeze != 0x10000 && squeeze > 0 && projection > 0) {
+        halfWidth = (s32)((s64)halfWidth * 65536 / squeeze);
+        const s32 wide = halfWidth * 32767 / projection;
+        if (wide > 29500) far = (s32)(32767LL * 29500 / wide);
+    }
     g_terrain_far = far;
     u32 extent(s32 half, u32 zeroAddress, u32 overflowAddress) {
         const s32 product = half * far;

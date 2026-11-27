@@ -35,6 +35,8 @@ extern Exact g_terrain_rows_exact[2][32];
 extern Exact g_terrain_shared_exact;
 extern bool g_terrain_tiles;
 extern float g_terrain_widen;
+extern int gte_widescreen_on;
+void display_hud_hint(u32 ot_entry, s32 x, s32 y, s32 w, s32 h, s32 squeeze);
 extern u32 g_unported_hits;
 
 #endif

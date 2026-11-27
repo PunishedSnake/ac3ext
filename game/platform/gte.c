@@ -147,11 +147,15 @@ static inline int clz16(uint32_t v)
  * pixel fraction is remembered here under its packed SXY value; the GS
  * backend looks it up when it draws a polygon with that vertex, so geometry
  * moves smoothly instead of snapping to whole pixels.
- * Widescreen: projected X is squeezed by 3/4 around the screen centre, so a
- * 4:3 frame holds a 16:9 field of view (shown anamorphic on a 16:9 TV).
+ * Widescreen: while the game draws the 3D world, projected X is squeezed
+ * around the screen centre by gte_x_squeeze (16.16; 3/4 for 16:9), so a 4:3
+ * frame holds a wider field of view, shown anamorphic on a 16:9 TV. The game
+ * sets and clears it around its 3D passes (game/logic: draw_passes); the
+ * option itself is gte_widescreen_on (game_vars.c).
  * Both are off unless the platform turns them on, so the game logic sees
  * exactly the PS1's results by default. */
-int gte_subpixel_on, gte_widescreen_on;
+int gte_subpixel_on;
+extern int32_t gte_x_squeeze;
 
 #define SUBPX_BITS 13
 static struct { uint32_t key; uint8_t fx, fy, gen; } subpx[1 << SUBPX_BITS];
@@ -182,7 +186,7 @@ int subpixel_lookup(uint32_t xy, int *fx, int *fy)
 
 static inline int64_t widescreen_x(int64_t sx, int32_t ofx)
 {
-    return gte_widescreen_on ? ((sx - ofx) * 3 >> 2) + ofx : sx;
+    return gte_x_squeeze != 0x10000 ? (((sx - ofx) * gte_x_squeeze) >> 16) + ofx : sx;
 }
 
 static uint32_t divide(uint32_t *fl, uint32_t h, uint32_t sz3)

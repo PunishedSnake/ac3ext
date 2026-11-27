@@ -168,7 +168,14 @@ void draw_passes(void)
     offset_packet(p + 12, mem_r32(v + 16) + 4, mem_r16s(v + 660), mem_r16s(v + 662));
     mem_w32(v + 20, p + 24);
     set_geom_offset(0, 0);
-    /* (upstream: PC widescreen projection set-up here; not used) */
+    /* Widescreen (option): the 3D world is projected with X squeezed to 3/4
+     * around the screen centre (16:9 field of view in the 4:3 picture); the
+     * HUD after it is projected normally and the renderer squeezes it into
+     * the middle of the screen, keeping its 4:3 shape. */
+    if (gte_widescreen_on) {
+        g_gte_x_squeeze = 0xC000;
+        display_hud_hint(mem_r32(mem_r32(G_WORLD) + 16) & 0x00FFFFFFu, x, y, width, height, 0xC000);
+    }
 
     const bool clear = false /* PC setting */;
     const u32 cueSlope = gte_cfc2(27), cueOffset = gte_cfc2(28);
@@ -184,6 +191,7 @@ void draw_passes(void)
         gte_ctc2(27, cueSlope);
         gte_ctc2(28, cueOffset);
     }
+    g_gte_x_squeeze = 0x10000;
     v = mem_r32(G_WORLD);
     const u32 q = mem_r32(v + 20);
     offset_packet(q, mem_r32(v + 16) + K_SKY_SLOT, mem_r16s(v + 664), mem_r16s(v + 666));

@@ -650,6 +650,20 @@ static void hires_resolve(int x, int y, int w, int h)
  * build); none elsewhere. */
 __attribute__((weak)) int subpixel_lookup(uint32_t xy, int *fx, int *fy) { (void)xy; (void)fx; (void)fy; return 0; }
 
+/* Widescreen HUD: GS X coordinates (12.4, offset 1024) squeezed around the
+ * screen centre while the GPU draws the HUD part of the list. */
+static int s_sq, s_sq_c;
+static inline void squeeze_begin(const RasterState *rs)
+{
+    int c;
+    s_sq = gpu_hud_squeeze(rs, &c);
+    s_sq_c = (c + 1024) << 4;
+}
+static inline int sqx(int x16)
+{
+    return s_sq ? s_sq_c + (int)(((int64_t)(x16 - s_sq_c) * s_sq) >> 16) : x16;
+}
+
 /* ---- primitives ---- */
 static int s_dither;
 void gsb_set_dither(int on) { s_dither = on; }
@@ -687,6 +701,7 @@ void gsb_polygon(RasterState *rs, const uint32_t *cmd)
     if (maxx < rs->clip_x0 || minx > rs->clip_x1 + 1 || maxy < rs->clip_y0 || miny > rs->clip_y1 + 1) return;
     if (tex) { p.tpx = rs->tp_x; p.tpy = rs->tp_y; p.depth = rs->tp_depth; p.clutx = rs->clut_x; p.cluty = rs->clut_y; }
     p.dither_ok = s_dither && (g || (tex && !p.raw));
+    squeeze_begin(rs);
     apply_state(rs, &p, 0);
     mark_drawn(rs);
     HIRES_BEGIN;
@@ -703,7 +718,7 @@ void gsb_polygon(RasterState *rs, const uint32_t *cmd)
         if (p.raw) r = gg = b = 0x80;
         AD_PUT(q, GS_REG_RGBAQ, GS_SET_RGBAQ(r, gg, b, a, 0));
         if (tex) AD_PUT(q, GS_REG_UV, GS_SET_UV((base_u + vu[i]) << 4, (base_v + vv[i]) << 4));
-        AD_PUT(q, GS_REG_XYZ2, GS_SET_XYZ(((vx[i] + 1024) << 4) + fx[i], ((vy[i] + 1024) << 4) + fy[i], 0));
+        AD_PUT(q, GS_REG_XYZ2, GS_SET_XYZ(sqx(((vx[i] + 1024) << 4) + fx[i]), ((vy[i] + 1024) << 4) + fy[i], 0));
     }
     HIRES_END();
 }
@@ -731,6 +746,8 @@ void gsb_rect(RasterState *rs, const uint32_t *cmd)
     if (w <= 0 || h <= 0) return;
     if (x + w <= rs->clip_x0 || x > rs->clip_x1 || y + h <= rs->clip_y0 || y > rs->clip_y1) return;
     PrimState p = { tex, tex && (op & 0x01), (op & 0x02) != 0, 0, 0, rs->tp_x, rs->tp_y, rs->tp_depth, rs->clut_x, rs->clut_y };
+    squeeze_begin(rs);
+    if (s_sq && w >= rs->clip_x1 - rs->clip_x0 + 1) s_sq = 0;     /* (full-width bars stay) */
     apply_state(rs, &p, 1);
     mark_drawn(rs);
     uint32_t c = cmd[0];
@@ -747,12 +764,12 @@ void gsb_rect(RasterState *rs, const uint32_t *cmd)
         if (rs->flip_x) { u0 = u + 1; u1 = u + 1 - w; }
         if (rs->flip_y) { v0 = v + 1; v1 = v + 1 - h; }
         ad(GS_REG_UV, GS_SET_UV((bu + u0) << 4, (bv + v0) << 4));
-        ad(GS_REG_XYZ2, GS_SET_XYZ((x + 1024) << 4, (y + 1024) << 4, 0));
+        ad(GS_REG_XYZ2, GS_SET_XYZ(sqx((x + 1024) << 4), (y + 1024) << 4, 0));
         ad(GS_REG_UV, GS_SET_UV((bu + u1) << 4, (bv + v1) << 4));
     } else {
-        ad(GS_REG_XYZ2, GS_SET_XYZ((x + 1024) << 4, (y + 1024) << 4, 0));
+        ad(GS_REG_XYZ2, GS_SET_XYZ(sqx((x + 1024) << 4), (y + 1024) << 4, 0));
     }
-    ad(GS_REG_XYZ2, GS_SET_XYZ((x + w + 1024) << 4, (y + h + 1024) << 4, 0));
+    ad(GS_REG_XYZ2, GS_SET_XYZ(sqx((x + w + 1024) << 4), (y + h + 1024) << 4, 0));
     HIRES_END();
 }
 
@@ -764,6 +781,7 @@ void gsb_line(RasterState *rs, uint32_t c0, uint32_t xy0, uint32_t c1, uint32_t 
     int x1 = sx11(xy1) + rs->off_x, y1 = sx11(xy1 >> 16) + rs->off_y;
     int dx = x1 - x0, dy = y1 - y0;
     if (dx > 1023 || dx < -1023 || dy > 511 || dy < -511) return;
+    squeeze_begin(rs);
     apply_state(rs, &p, 0);
     mark_drawn(rs);
     ad_reserve(0);
@@ -771,13 +789,13 @@ void gsb_line(RasterState *rs, uint32_t c0, uint32_t xy0, uint32_t c1, uint32_t 
     HIRES_BEGIN;
     ad(GS_REG_PRIM, prim_bits(1, &p));
     ad(GS_REG_RGBAQ, GS_SET_RGBAQ(c0 & 0xFF, (c0 >> 8) & 0xFF, (c0 >> 16) & 0xFF, 0, 0));
-    ad(GS_REG_XYZ2, GS_SET_XYZ((x0 + 1024) << 4, (y0 + 1024) << 4, 0));
+    ad(GS_REG_XYZ2, GS_SET_XYZ(sqx((x0 + 1024) << 4), (y0 + 1024) << 4, 0));
     uint32_t c = gouraud ? c1 : c0;
     ad(GS_REG_RGBAQ, GS_SET_RGBAQ(c & 0xFF, (c >> 8) & 0xFF, (c >> 16) & 0xFF, 0, 0));
     /* PS1 lines include the end point; GS lines stop one short */
     int ex = x1 + (dx > 0) - (dx < 0), ey = y1 + (dy > 0) - (dy < 0);
     if (!dx && !dy) ex = x1 + 1;
-    ad(GS_REG_XYZ2, GS_SET_XYZ((ex + 1024) << 4, (ey + 1024) << 4, 0));
+    ad(GS_REG_XYZ2, GS_SET_XYZ(sqx((ex + 1024) << 4), (ey + 1024) << 4, 0));
     HIRES_END();
 }
 

@@ -403,14 +403,52 @@ void gpu_dma_block(uint32_t addr, uint32_t words, int to_gpu)
     prof_add(PROF_UPLOAD, t0);
 }
 
+/* ---- widescreen HUD ----
+ * The game (draw_passes) names the ordering-table entry where its HUD starts
+ * and the screen rectangle; everything the GPU draws from that entry to the
+ * end of the list is squeezed horizontally into the middle of the screen by
+ * the GS backend, so the HUD keeps its 4:3 shape on a 16:9 picture. The hint
+ * lapses after a few lists without it (menus reuse the same memory). */
+static uint32_t s_hud_ot[2];
+static int s_hud_x, s_hud_y, s_hud_w, s_hud_h, s_hud_squeeze, s_hud_lists, s_in_hud;
+
+void display_hud_hint(uint32_t ot_entry, int32_t x, int32_t y, int32_t w, int32_t h, int32_t squeeze)
+{
+    if (s_hud_ot[0] != ot_entry && s_hud_ot[1] != ot_entry) { s_hud_ot[1] = s_hud_ot[0]; s_hud_ot[0] = ot_entry; }
+    s_hud_x = x; s_hud_y = y; s_hud_w = w; s_hud_h = h; s_hud_squeeze = squeeze;
+    s_hud_lists = 3;
+}
+
+/* Squeeze (16.16) for a primitive drawn now, 0 if none; centre in pixels. */
+int gpu_hud_squeeze(const RasterState *rs, int *centre)
+{
+    if (!s_in_hud || rs->clip_x0 < s_hud_x || rs->clip_x1 >= s_hud_x + s_hud_w ||
+        rs->clip_y0 < s_hud_y || rs->clip_y1 >= s_hud_y + s_hud_h)
+        return 0;
+    *centre = s_hud_x + s_hud_w / 2;
+    return s_hud_squeeze;
+}
+
+static inline void hud_node(uint32_t addr)
+{
+    addr &= 0xFFFFFF;
+    if (s_hud_lists && (addr == s_hud_ot[0] || addr == s_hud_ot[1])) s_in_hud = 1;
+}
+
 uint32_t g_prof_links;
 static void gpu_dma_linked_list_impl(uint32_t addr);
 void gpu_dma_linked_list(uint32_t addr) { PROF_D(uint32_t t0 = prof_now();) PROF_IN(4); gpu_dma_linked_list_impl(addr); PROF_OUT(); PROF_D(g_ll_cyc += prof_now() - t0;) }
 static void gpu_dma_linked_list_impl(uint32_t addr)
 {
     const uint32_t *ram = (const uint32_t *)g_ram;
+    s_in_hud = 0;
+    if (s_hud_lists) s_hud_lists--;
     for (int guard = 0; guard < 0x40000; guard++) {
         uint32_t hdr = ram[(addr & 0x1FFFFC) >> 2];
+        if (s_hud_lists) {      /* (slow path only while the widescreen HUD is on) */
+            hud_node(addr);
+            while (!(hdr & 0xFF800000u) && ++guard < 0x40000) { addr = hdr; hud_node(addr); hdr = ram[(addr & 0x1FFFFC) >> 2]; }
+        }
         /* empty ordering-table entries: follow them in a tight loop */
         while (!(hdr & 0xFF800000u) && ++guard < 0x40000) { addr = hdr; hdr = ram[(addr & 0x1FFFFC) >> 2]; }
         uint32_t n = hdr >> 24;
@@ -438,6 +476,7 @@ static void gpu_dma_linked_list_impl(uint32_t addr)
     }
     rt_log("gpu: DMA2 linked list did not terminate\n");
 }
+
 
 #ifndef _EE
 static void dump_screen(uint32_t frame)

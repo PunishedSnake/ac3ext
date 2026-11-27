@@ -32,5 +32,16 @@ Exact g_terrain_rows_exact[2][32];
 Exact g_terrain_shared_exact;
 bool g_terrain_tiles;
 float g_terrain_widen;
+/* Widescreen option (AC3EXT.CFG) and the GTE's current X squeeze (16.16):
+ * 0x10000 except while draw_passes draws the 3D world with the option on. */
+int gte_widescreen_on;
+s32 gte_x_squeeze = 0x10000;
+/* Tells the renderer which ordering-table entry starts the HUD this frame and
+ * where the screen is, so it can squeeze the HUD into the middle (widescreen).
+ * The native runtime provides it; elsewhere nothing to do. */
+__attribute__((weak)) void display_hud_hint(u32 ot_entry, s32 x, s32 y, s32 w, s32 h, s32 squeeze)
+{
+    (void)ot_entry; (void)x; (void)y; (void)w; (void)h; (void)squeeze;
+}
 u32 g_unported_hits;
 PortRegs g_port_regs;

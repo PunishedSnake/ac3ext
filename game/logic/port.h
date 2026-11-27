@@ -106,7 +106,9 @@ void gte_op(u32 command);
 struct gte_exact { float sx, sy, vz, vx, vy; bool ok; };
 typedef struct gte_exact Exact;
 #define g_gte_precise     false
-#define g_gte_x_squeeze   0x10000
+/* Widescreen: X squeeze of projections during the 3D passes (16.16) */
+extern s32 gte_x_squeeze;
+#define g_gte_x_squeeze   gte_x_squeeze
 extern struct gte_exact g_gte_exact_fifo[3];
 
 /* ---- hardware services ---------------------------------------------------- */

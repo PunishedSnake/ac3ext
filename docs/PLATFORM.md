@@ -124,7 +124,10 @@ committed.
   when the game reads that region (texture, copy, EE readback, 1x display).
 - **Sub-pixel vertices** (default on): the GTE's projection fractions reach the
   GS (1/16 pixel), so geometry no longer snaps to whole pixels.
-- **Widescreen** (optional): `widescreen=1` in `AC3EXT.CFG` in the game folder
-  squeezes the 3D view to a 16:9 field of view inside the 4:3 picture; set the
-  TV to stretch (16:9). The HUD is not repositioned yet, and the game still
-  culls against its 4:3 view, so scenery can be missing at the side edges.
+- **Widescreen** (optional): `widescreen=1` in `AC3EXT.CFG` in the game folder.
+  The 3D world is projected with X squeezed to 3/4 (a 16:9 field of view in
+  the 4:3 picture; set the TV to stretch / 16:9). The terrain outline, sky,
+  horizon, effects and target-marker visibility use the wider view, so the
+  sides are filled in. The HUD is projected at 4:3 and the renderer squeezes
+  everything drawn from the HUD's ordering-table entry on into the middle of
+  the screen, so it keeps its shape (full-width bars stay full width).

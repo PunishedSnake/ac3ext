@@ -117,7 +117,10 @@ void hud_blips(void)
             const u32 fl = mem_r32(rel + 32) | 0x40000u;
             mem_w32(rel + 32, fl);
             u32 left = 0, across = 0x141u;
-            
+            if (gte_widescreen_on) {      /* the wider 3D view: 160 / (3/4) each side */
+                left = (u32)(160 - 213);
+                across = 2 * 213 + 1;
+            }
             if (((u32)(mem_r16(blip + 8) - left)) % 0x10000u < across &&
                 ((u32)(mem_r16s(blip + 10))) <= 0xF0u)
                 mem_w32(rel + 32, fl | 0x20000u);
