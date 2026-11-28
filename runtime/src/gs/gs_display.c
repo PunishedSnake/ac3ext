@@ -78,20 +78,24 @@ static void readback_rect(int t, int x, int y, int w, int h)
     const int lx = sxp(x - r->x), ly = syp(y - r->y);
     const int ax = lx & ~7, tw = ((sxp_up(x + w - r->x) + 7) & ~7) - ax, th = syp_up(y + h - r->y) - ly;
     if (tw > RB_W || th > RB_H) return;                     /* (cannot happen with the scales in use) */
+    /* the stream so far, all the way to the GS (VIF1 idle, VU1 kicked) */
     gsb_flush();
-    dma_channel_wait(DMA_CHANNEL_GIF, 0);
-    s_dma_busy = 0;
+    gs_dma_wait();
+    while (*VIF1_STAT & 0x1F000003u) { }                    /* VIF1 FIFO empty, no command in progress */
+    /* the transfer setup through the GIF channel (PATH3), as the VIF1 FIFO
+     * is about to turn round: nothing may be left in it */
+    static qword s_rbs[7] __attribute__((aligned(64)));
+    s_rbs[0].lo = GIF_TAG(5, 1, 0, 0, 0, 1); s_rbs[0].hi = GIF_AD;
+    s_rbs[1].lo = GS_SET_BITBLTBUF(r->fbp * 32, target_fbw(), GS_PSM_16, 0, 0, 0); s_rbs[1].hi = GS_REG_BITBLTBUF;
+    s_rbs[2].lo = GS_SET_TRXPOS(ax, ly, 0, 0, 0); s_rbs[2].hi = GS_REG_TRXPOS;
+    s_rbs[3].lo = GS_SET_TRXREG(tw, th); s_rbs[3].hi = GS_REG_TRXREG;
+    s_rbs[4].lo = 0; s_rbs[4].hi = GS_REG_FINISH;
+    s_rbs[5].lo = GS_SET_TRXDIR(1); s_rbs[5].hi = GS_REG_TRXDIR;
     *GS_REG_CSR = 2;                                        /* clear FINISH */
-    ad(GS_REG_BITBLTBUF, GS_SET_BITBLTBUF(r->fbp * 32, target_fbw(), GS_PSM_16, 0, 0, 0));
-    ad(GS_REG_TRXPOS, GS_SET_TRXPOS(ax, ly, 0, 0, 0));
-    ad(GS_REG_TRXREG, GS_SET_TRXREG(tw, th));
-    ad(GS_REG_FINISH, 0);
-    ad(GS_REG_TRXDIR, GS_SET_TRXDIR(1));
-    gsb_flush();
+    FlushCache(0);
+    dma_channel_send_normal(DMA_CHANNEL_GIF, s_rbs, 6, 0, 0);
     dma_channel_wait(DMA_CHANNEL_GIF, 0);
-    s_dma_busy = 0;
     while (!(*GS_REG_CSR & 2)) { }                          /* GS done with everything before */
-    while (*VIF1_STAT & 0x1F000000u) { }                    /* VIF1 FIFO empty */
     *VIF1_STAT = 1u << 23;                                  /* FDR: VIF1 FIFO GS -> memory */
     *GS_REG_BUSDIR = GS_SET_BUSDIR(1);
     FlushCache(0);
@@ -160,6 +164,18 @@ static void targets_drop(void)
     s_hr_cur = -1;
 }
 
+/* SetGsCrt resets the GS and leaves the GIF on PATH3 (PCSX2 shows
+ * APATH 3 afterwards), which would block the VIF1 stream's PATH1/PATH2
+ * transfers: the GIF is reset after it, with the stream idle. */
+static void gs_set_crt(int interlace, int mode, int ffmd)
+{
+    gs_dma_wait();
+    while (*(volatile uint32_t *)0x10003C00 & 0x1F000003u) { }   /* VIF1 idle */
+    SetGsCrt(interlace, mode, ffmd);
+    *(volatile uint32_t *)0x10003000 = 1;                          /* GIF_CTRL: reset */
+    __asm__ volatile("sync.l");
+}
+
 static int s_shown = -1;                    /* target on screen (-1: none / the movie frame) */
 
 /* GP1 05h: the game shows another framebuffer. A PS1 game swaps right after
@@ -176,8 +192,7 @@ void gsb_display_start(uint32_t disp_start)
         const HiresTarget *r = &s_hr[t];
         if (t == s_shown || !r->valid || r->x != x0 || r->y != y0) continue;
         gsb_flush();
-        dma_channel_wait(DMA_CHANNEL_GIF, 0);
-        s_dma_busy = 0;
+        gs_dma_wait();
         *GS_REG_DISPFB1 = GS_SET_DISPFB(r->fbp, target_fbw(), GS_PSM_16, 0, 0);
         s_shown = t;
         return;
@@ -248,8 +263,7 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
         }
     }
     gsb_flush();
-    dma_channel_wait(DMA_CHANNEL_GIF, 0);
-    s_dma_busy = 0;
+    gs_dma_wait();
     prof_add(PROF_PRESENT, t0);
 
     uint32_t t1 = prof_now();
@@ -263,7 +277,7 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
          * mode: every buffer line in both fields, 540 lines -> 1080 */
         const int i1080 = g_gs_output == 3;
         const int mode = i1080 ? 5 : 4;
-        if (s_crt_mode != mode) { s_crt_mode = mode; if (i1080) SetGsCrt(1, 0x51, 1); else SetGsCrt(0, 0x52, 0); }
+        if (s_crt_mode != mode) { s_crt_mode = mode; if (i1080) gs_set_crt(1, 0x51, 1); else gs_set_crt(0, 0x52, 0); }
         int bw, bh, magv;
         uint64_t dispfb;
         if (hr >= 0) {
@@ -294,8 +308,8 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
         const int crt = g_gs_output == 1 ? 3 : 2;
         if (s_crt_mode != crt) {
             s_crt_mode = crt;
-            if (crt == 3) SetGsCrt(0, 0x50, 0);                     /* 480p (DTV) */
-            else SetGsCrt(1, 2, 0);                                 /* NTSC interlaced, as the 480-line PS1 modes (all 480 lines) */
+            if (crt == 3) gs_set_crt(0, 0x50, 0);                     /* 480p (DTV) */
+            else gs_set_crt(1, 2, 0);                                 /* NTSC interlaced, as the 480-line PS1 modes (all 480 lines) */
         }
         *GS_REG_PMODE = GS_SET_PMODE(1, 0, 1, 0, 0, 0xFF);
         *GS_REG_DISPFB1 = GS_SET_DISPFB(s_hr[hr].fbp, target_fbw(), GS_PSM_16, 0, 0);
@@ -312,7 +326,7 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
     /* 1x: the target as the PS1 showed it, or the movie frame */
     if (interlaced != s_crt_mode) {
         s_crt_mode = interlaced;
-        SetGsCrt(interlaced ? 1 : 0, 2, 0);                         /* NTSC; FIELD mode when interlaced */
+        gs_set_crt(interlaced ? 1 : 0, 2, 0);                         /* NTSC; FIELD mode when interlaced */
     }
     int magh = (2560 + w / 2) / w - 1;
     uint64_t dispfb = depth24 ? GS_SET_DISPFB(FMV_FBP, 10, GS_PSM_24, 0, 0)
@@ -334,9 +348,10 @@ int gsb_init(void)
     *GS_REG_CSR = GS_SET_CSR(0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0);     /* reset */
     __asm__ volatile("sync.p");
     *GS_REG_CSR = 0;
-    SetGsCrt(0, 2, 0);
+    gs_set_crt(0, 2, 0);
     s_crt_mode = 0;
     s_tag = -1;
+    gsb_vu_upload();                                             /* VU1: the triangle program */
     /* fixed state: everything draws through context 2 (gs_targets.c) */
     ad(GS_REG_FRAME_2, GS_SET_FRAME(TARGET_FBP0, target_fbw(), GS_PSM_16, 0));
     ad(GS_REG_ZBUF_2, GS_SET_ZBUF(ZBUF_FBP, 2, 1));
@@ -347,8 +362,7 @@ int gsb_init(void)
     ad(GS_REG_TEXA, GS_SET_TEXA(0x40, 1, 0x80));                 /* AEM: black with A=0 -> alpha 0 */
     ad(GS_REG_DIMX, GS_SET_DIMX(4, 0, 5, 1, 2, 6, 3, 7, 5, 1, 4, 0, 3, 7, 2, 6));   /* PS1 matrix, 3-bit signed */
     gsb_flush();
-    dma_channel_wait(DMA_CHANNEL_GIF, 0);
-    s_dma_busy = 0;
+    gs_dma_wait();
     rt_log("gs: native backend: no PS1 VRAM in GS memory; targets CT16 @pages %d/%d, Z @%d, "
            "FMV CT24 @%d, %d texture slots, %d palette rows\n",
            TARGET_FBP0, TARGET_FBP1, ZBUF_FBP, FMV_FBP, TEXC_SLOTS, CLUT_ROWS);

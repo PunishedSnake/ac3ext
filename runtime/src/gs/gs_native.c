@@ -205,12 +205,46 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
 #endif
         const int zmode = s_world_z ? (p.semi ? 2 : 1) : 0;
         z_apply(zmode);
-        qword *qw = ad_reserve(1 + n * (tex ? 3 : 2));
         /* perspective-correct texturing (TEXTURES setting): S, T and Q = 1/depth
          * per vertex instead of the PS1's affine UV, when the depths are known */
         int persp = tex && g_gs_perspective;
         for (int v = 0; persp && v < n; v++)
             persp = np->vz[v] > 0;
+        if (g_gs_vu1) {
+            /* VU1: three qwords per vertex, the program does the rest; a
+             * quad is two triangles of the strip 0-1-2, 1-2-3 */
+            const uint64_t prim = prim_bits(3, &p) & ~(1ull << 8);          /* triangles, ST and Q */
+            const float zmul = zmode ? -1.0f : 0.0f, zadd = zmode ? 65535.0f : 0.0f;
+            if (s_vb < 0 || ((s_pkt[s_cur][s_vb + 3].lo >> 47) & 0x7FF) != prim ||
+                ((float *)&s_pkt[s_cur][s_vb + 1])[2] != zmul)
+                gsb_vu_open(prim, zmul, zadd);
+            int ux[4], vy2[4], x16[4], y16[4];
+            uint32_t cr[4], cg[4], cb[4], ca[4];
+            float zi[4], dq[4];
+            for (int v = 0; v < n; v++) {
+                const uint32_t c = g ? cmd[3 * v] : cmd[0];
+                cr[v] = c & 0xFF; cg[v] = (c >> 8) & 0xFF; cb[v] = (c >> 16) & 0xFF;
+                if (p.raw) cr[v] = cg[v] = cb[v] = 0x80;
+                ca[v] = fade == FADE_VERTEX ? (tex ? (uint32_t)(av[v] > 255 ? 255 : av[v]) : (uint32_t)av[v] >> 1)
+                                            : (tex ? 0x80u : 0u);
+                const uint32_t uv = tex ? (g ? cmd[3 * v + 2] : cmd[2 * v + 2]) : 0;
+                ux[v] = (int)(uv & 0xFF); vy2[v] = (int)((uv >> 8) & 0xFF);
+                int fx = 0, fy = 0;
+                if (np->fvalid) { fx = np->frac[v] & 15; fy = np->frac[v] >> 4; }
+                x16[v] = ((vx[v] + 1024) << 4) + fx; y16[v] = ((vy[v] + 1024) << 4) + fy;
+                zi[v] = zmode ? (float)(np->band == 2 ? np->vz[v] + 256 : np->vz[v] >> 2) : 0.0f;
+                dq[v] = persp ? (float)np->vz[v] : 1.0f;
+            }
+            for (int t = 0; t < n - 2; t++) {
+                qword *q = gsb_vu_tri();
+                for (int k = 0; k < 3; k++) {
+                    const int v = t + k;
+                    gsb_vu_vertex(q + 3 * k, ux[v], vy2[v], cr[v], cg[v], cb[v], ca[v], x16[v], y16[v], zi[v], dq[v]);
+                }
+            }
+            continue;
+        }
+        qword *qw = ad_reserve(1 + n * (tex ? 3 : 2));
         const uint64_t prim = prim_bits(quad ? 4 : 3, &p);
         AD_PUT(qw, GS_REG_PRIM, persp ? prim & ~(1ull << 8) : prim);   /* FST off: ST and Q */
         const float inv_w = 1.0f / 256.0f, inv_h = 1.0f / 256.0f;   /* (the cached 256x256 page) */

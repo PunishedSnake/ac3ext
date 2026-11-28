@@ -44,18 +44,59 @@ static GsMap s_map = { 80, 160, 240 * 32, 256 * 32, 260 * 32, 31, 512 };
 #define TEXC_SLOTS_MAX 31
 #define TEXC_SLOTS     (s_map.slots)
 
-/* ---- packet buffer: one GIF A+D stream ---- */
+/* ---- the GS stream: one VIF1 DMA stream ----
+ * Everything for the GS goes through VIF1, in order: GIF packets (register
+ * writes, image transfers) as VIF DIRECT segments (PATH2), and VU1 batches
+ * (gs_vu1.c) that VU1 turns into GIF packets itself (XGKICK, PATH1). Each
+ * DIRECT segment ends with an EOP tag so the GIF can switch paths, and one
+ * that follows a VU1 batch starts with a FLUSH (the batch kicked first). */
 #define PKT_QW 16384
 typedef struct { uint64_t lo, hi; } __attribute__((aligned(16))) qword;
 static qword s_pkt[2][PKT_QW] __attribute__((aligned(64)));
-static int s_cur, s_n;                    /* current buffer, qwords used (incl. tag at 0) */
+static int s_cur, s_n;                    /* current buffer, qwords used */
 static int s_tag;                         /* index of the open A+D tag, -1 = none */
+static int s_dir = -1;                    /* index of the open DIRECT segment's VIF header, -1 = none */
+static int s_after_vu;                    /* the last thing in the stream was a VU1 batch */
 static int s_dma_busy;
 
 #define GIF_TAG(nloop, eop, pre, prim, flg, nreg) \
     ((uint64_t)(nloop) | (uint64_t)(eop) << 15 | (uint64_t)(pre) << 46 | (uint64_t)(prim) << 47 | \
      (uint64_t)(flg) << 58 | (uint64_t)(nreg) << 60)
 #define GIF_AD 0x0E
+#define VIF_NOP       0x00000000u
+#define VIF_STCYCL11  0x01000101u
+#define VIF_FLUSH     0x11000000u
+#define VIF_MSCAL(a)  (0x14000000u | (a))
+#define VIF_MPG(n, a) (0x4A000000u | ((uint32_t)(n) & 0xFF) << 16 | (a))
+#define VIF_DIRECT(n) (0x50000000u | (n))
+#define VIF_UNPACK_V4_32(n, a) (0x6C000000u | ((uint32_t)(n) & 0xFF) << 16 | (a))
+static inline void vif_qword(qword *q, uint32_t w0, uint32_t w1, uint32_t w2, uint32_t w3)
+{
+    q->lo = (uint64_t)w0 | (uint64_t)w1 << 32;
+    q->hi = (uint64_t)w2 | (uint64_t)w3 << 32;
+}
+
+static void gsb_vu_close(void);            /* gs_vu1.c: end the open VU1 batch */
+static void gs_dma_wait(void)
+{
+    if (!s_dma_busy) return;
+#ifdef AC3_TEST_SCRIPT
+    {   /* (bring-up: report a stuck stream instead of hanging silently) */
+        volatile uint32_t *chcr = (volatile uint32_t *)0x10009000, *vstat = (volatile uint32_t *)0x10003C00;
+        uint32_t spins = 0;
+        while (*chcr & 0x100) {
+            if (++spins == 50000000u) {
+                extern void rt_log(const char *, ...);
+                rt_log("gs: VIF1 stream stuck: CHCR %08X MADR %08X QWC %08X VIF1_STAT %08X ERR %08X CODE %08X GIF_STAT %08X GIF_TAG0 %08X\n",
+                       (unsigned)*chcr, (unsigned)*(volatile uint32_t *)0x10009010, (unsigned)*(volatile uint32_t *)0x10009020,
+                       (unsigned)*vstat, (unsigned)*(volatile uint32_t *)0x10003C20, (unsigned)*(volatile uint32_t *)0x10003C80, (unsigned)*(volatile uint32_t *)0x10003020, (unsigned)*(volatile uint32_t *)0x10003040);
+            }
+        }
+    }
+#endif
+    dma_channel_wait(DMA_CHANNEL_VIF1, 0);
+    s_dma_busy = 0;
+}
 
 static void close_tag(void)
 {
@@ -67,18 +108,35 @@ static void close_tag(void)
     }
 }
 
+/* GIF data follows: a DIRECT segment must be open */
+static inline void open_direct(void)
+{
+    if (__builtin_expect(s_dir < 0, 0)) {
+        gsb_vu_close();
+        s_dir = s_n++;
+    }
+}
+static void close_direct(void)
+{
+    close_tag();
+    if (s_dir < 0) return;
+    s_pkt[s_cur][s_n].lo = GIF_TAG(0, 1, 0, 0, 0, 0);    /* EOP: the GIF may change path now */
+    s_pkt[s_cur][s_n].hi = 0;
+    s_n++;
+    vif_qword(&s_pkt[s_cur][s_dir], VIF_NOP, VIF_NOP, s_after_vu ? VIF_FLUSH : VIF_NOP, VIF_DIRECT(s_n - s_dir - 1));
+    s_after_vu = 0;
+    s_dir = -1;
+}
+
 void gsb_flush(void)
 {
     ZONE(Z_G_FLUSH);
-    close_tag();
+    gsb_vu_close();
+    close_direct();
     if (!s_n) return;
-    /* end-of-packet: an empty EOP tag */
-    s_pkt[s_cur][s_n].lo = GIF_TAG(0, 1, 0, 0, 0, 0);
-    s_pkt[s_cur][s_n].hi = 0;
-    s_n++;
-    if (s_dma_busy) dma_channel_wait(DMA_CHANNEL_GIF, 0);
+    gs_dma_wait();
     FlushCache(0);
-    dma_channel_send_normal(DMA_CHANNEL_GIF, s_pkt[s_cur], s_n, 0, 0);
+    dma_channel_send_normal(DMA_CHANNEL_VIF1, s_pkt[s_cur], s_n, 0, 0);
     s_dma_busy = 1;
     s_cur ^= 1;
     s_n = 0;
@@ -86,12 +144,13 @@ void gsb_flush(void)
 
 static inline void room(int qw)
 {
-    if (s_n + qw + 2 >= PKT_QW) gsb_flush();
+    if (s_n + qw + 4 >= PKT_QW) gsb_flush();
 }
 
 static inline void ad(uint64_t reg, uint64_t val)
 {
-    if (__builtin_expect(s_n + 3 >= PKT_QW, 0)) gsb_flush();      /* closes the tag */
+    if (__builtin_expect(s_n + 5 >= PKT_QW, 0)) gsb_flush();      /* closes the tag */
+    open_direct();
     if (s_tag < 0) s_tag = s_n++;
     qword *q = &s_pkt[s_cur][s_n++];
     q->lo = val; q->hi = reg;
@@ -101,7 +160,8 @@ static inline void ad(uint64_t reg, uint64_t val)
 /* room for k A+D register writes in the open tag; then ad_put() needs no checks */
 static inline qword *ad_reserve(int k)
 {
-    if (__builtin_expect(s_n + k + 3 >= PKT_QW, 0)) gsb_flush();
+    if (__builtin_expect(s_n + k + 5 >= PKT_QW, 0)) gsb_flush();
+    open_direct();
     if (s_tag < 0) s_tag = s_n++;
     else if (__builtin_expect(s_n - s_tag - 1 + k >= 0x7000, 0)) { close_tag(); s_tag = s_n++; }
     qword *q = &s_pkt[s_cur][s_n];
@@ -253,12 +313,14 @@ static void tile_gs_draw(int t, int full, void *a)
 /* ---- image transfers ---- */
 static void image_begin(uint64_t bitbltbuf, int x, int y, int w, int h, int qwords)
 {
+    room(qwords + 12);                         /* the setup and the data in one DIRECT segment */
     ad(GS_REG_BITBLTBUF, bitbltbuf);
     ad(GS_REG_TRXPOS, GS_SET_TRXPOS(0, 0, x, y, 0));
     ad(GS_REG_TRXREG, GS_SET_TRXREG(w, h));
     ad(GS_REG_TRXDIR, 0);
     close_tag();
     room(qwords + 2);
+    open_direct();
     s_pkt[s_cur][s_n].lo = GIF_TAG(qwords, 0, 0, 0, 2, 0);   /* IMAGE */
     s_pkt[s_cur][s_n].hi = 0;
     s_n++;

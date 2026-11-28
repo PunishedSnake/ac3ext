@@ -46,6 +46,7 @@
 
 /* The backend in parts (runtime/src/gs/), in dependency order. */
 #include "gs/gs_core.c"
+#include "gs/gs_vu1.c"
 #include "gs/gs_texcache.c"
 #include "gs/gs_state.c"
 #include "gs/gs_targets.c"

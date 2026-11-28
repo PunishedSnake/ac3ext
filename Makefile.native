@@ -21,7 +21,7 @@ RT_REUSE  = gpu gpu_raster gs_backend display storage iop prof
 RT_SRCS   = $(addprefix runtime/src/,$(addsuffix .c,$(RT_REUSE)))
 
 GAME_OBJS = $(patsubst %.c,$(BUILD)/%.o,$(GAME_SRCS))
-RT_OBJS   = $(patsubst %.c,$(BUILD)/%.o,$(RT_SRCS)) $(BUILD)/runtime/src/irx_blobs.o
+RT_OBJS   = $(patsubst %.c,$(BUILD)/%.o,$(RT_SRCS)) $(BUILD)/runtime/src/irx_blobs.o $(BUILD)/runtime/src/vu_blobs.o
 EE_OBJS   = $(GAME_OBJS) $(RT_OBJS)
 
 PSXRECOMP ?= third_party/psxrecomp
@@ -69,6 +69,18 @@ $(BUILD)/runtime/src/%.o: runtime/src/%.c $(FLAGS_STAMP)
 $(BUILD)/runtime/src/irx_blobs.o: runtime/src/irx_blobs.S
 	@mkdir -p $(dir $@)
 	$(EE_CC) -DPS2SDK_IRX=$(PS2SDK)/iop/irx -c $< -o $@
+
+# VU1 microprograms: dvp-as, then the code section as a raw blob.
+DVP_AS      ?= $(PS2DEV)/dvp/bin/dvp-as
+DVP_OBJCOPY ?= $(EE_TOOL_PREFIX)objcopy
+$(BUILD)/runtime/src/vu/%.bin: runtime/src/vu/%.vsm
+	@mkdir -p $(dir $@)
+	$(DVP_AS) -o $(@:.bin=.o) $<
+	$(DVP_OBJCOPY) -O binary -j .vutext $(@:.bin=.o) $@
+
+$(BUILD)/runtime/src/vu_blobs.o: runtime/src/vu_blobs.S $(BUILD)/runtime/src/vu/vu1_tris.bin
+	@mkdir -p $(dir $@)
+	$(EE_CC) -DVU1_TRIS_BIN='"$(BUILD)/runtime/src/vu/vu1_tris.bin"' -c $< -o $@
 
 clean:
 	rm -rf $(BUILD)
