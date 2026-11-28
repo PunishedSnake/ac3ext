@@ -36,6 +36,24 @@ void gsb_upload(int x, int y, int w, int h);       /* after the EE copy holds th
 void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off);
 void gsb_display_start(uint32_t disp_start);         /* GP1 05h: show a drawn framebuffer now */
 void gsb_flush(void);
+/* VU1 terrain (gs_vu1_terrain.c): the terrain's far quads, gathered by the
+ * terrain pass and drawn by VU1 (Z buffer on) during the list walk, in
+ * stretches between the entries with anything else to draw (the game
+ * rewrites the terrain's palette between entries). A quad: its four
+ * vertices ((x 16 + fx) | (y 16 + fy) << 16, sz | ir0 << 16), then uv0,
+ * uv1, uv2 | uv3 << 16 (with the palette and texture page as in the PS1's
+ * words), colours c0..c3 (code byte in c0) and its material index. */
+#define VUT_MATS 8
+typedef struct { uint32_t v[8], r[8]; } VutQuad;
+typedef struct {
+    uint32_t key[VUT_MATS];                    /* texture page | palette << 16 */
+    uint8_t op[VUT_MATS];                      /* (op & 3: semi-transparent, raw) */
+    int n;
+    int32_t fc[3];                             /* the GTE far colour of the depth cue */
+} VutMaterials;
+int  gsb_vu_terrain_ok(void);                  /* VU1 can draw them now */
+void gsb_vu_terrain(RasterState *rs, const VutQuad *const *quads, int n, const VutMaterials *mats);
+int  gsb_terrain_band_start(void);             /* the terrain fade band's start depth, 0 = none */
 void gsb_set_mirrored(int on);                     /* 24-bit screen: next draws go to g_vram only */
 extern int g_gs_dropped;                           /* the last primitive was not drawn on the GS: rasterize it */
 int  gsb_sync_ee(int x, int y, int w, int h);       /* read GS-only pixels back into the EE copy */

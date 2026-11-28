@@ -79,8 +79,7 @@ static void readback_rect(int t, int x, int y, int w, int h)
     const int ax = lx & ~7, tw = ((sxp_up(x + w - r->x) + 7) & ~7) - ax, th = syp_up(y + h - r->y) - ly;
     if (tw > RB_W || th > RB_H) return;                     /* (cannot happen with the scales in use) */
     /* the stream so far, all the way to the GS (VIF1 idle, VU1 kicked) */
-    gsb_flush();
-    gs_dma_wait();
+    gsb_drain();
     while (*VIF1_STAT & 0x1F000003u) { }                    /* VIF1 FIFO empty, no command in progress */
     /* the transfer setup through the GIF channel (PATH3), as the VIF1 FIFO
      * is about to turn round: nothing may be left in it */
@@ -191,8 +190,7 @@ void gsb_display_start(uint32_t disp_start)
     for (int t = 0; t < 2; t++) {
         const HiresTarget *r = &s_hr[t];
         if (t == s_shown || !r->valid || r->x != x0 || r->y != y0) continue;
-        gsb_flush();
-        gs_dma_wait();
+        gsb_drain();
         *GS_REG_DISPFB1 = GS_SET_DISPFB(r->fbp, target_fbw(), GS_PSM_16, 0, 0);
         s_shown = t;
         return;
@@ -263,8 +261,7 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
 #endif
         }
     }
-    gsb_flush();
-    gs_dma_wait();
+    gsb_drain();
     prof_add(PROF_PRESENT, t0);
 
     uint32_t t1 = prof_now();
@@ -362,8 +359,7 @@ int gsb_init(void)
     ad(GS_REG_COLCLAMP, 1);
     ad(GS_REG_TEXA, GS_SET_TEXA(0x40, 1, 0x80));                 /* AEM: black with A=0 -> alpha 0 */
     ad(GS_REG_DIMX, GS_SET_DIMX(4, 0, 5, 1, 2, 6, 3, 7, 5, 1, 4, 0, 3, 7, 2, 6));   /* PS1 matrix, 3-bit signed */
-    gsb_flush();
-    gs_dma_wait();
+    gsb_drain();
     rt_log("gs: native backend: no PS1 VRAM in GS memory; targets CT16 @pages %d/%d, Z @%d, "
            "FMV CT24 @%d, %d texture slots, %d palette rows\n",
            TARGET_FBP0, TARGET_FBP1, ZBUF_FBP, FMV_FBP, TEXC_SLOTS, CLUT_ROWS);

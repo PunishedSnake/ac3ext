@@ -7,3 +7,9 @@ vu1_tris_code:
 	.incbin VU1_TRIS_BIN
 	.globl vu1_tris_code_end
 vu1_tris_code_end:
+	.align 4
+	.globl vu1_terrain_code
+vu1_terrain_code:
+	.incbin VU1_TERRAIN_BIN
+	.globl vu1_terrain_code_end
+vu1_terrain_code_end:

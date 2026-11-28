@@ -24,7 +24,8 @@ static uint64_t s_vb_prim;
 static float s_vb_zmul, s_vb_zadd;
 /* the open batch's vertices, one array per UNPACK (the PS1's words) */
 static uint32_t s_vc[VU_BATCH_MAX], s_vxy[VU_BATCH_MAX], s_vuv[VU_BATCH_MAX], s_vex[2 * VU_BATCH_MAX];
-extern const uint8_t vu1_tris_code[], vu1_tris_code_end[];
+extern const uint8_t vu1_tris_code[], vu1_tris_code_end[], vu1_terrain_code[], vu1_terrain_code_end[];
+#define VU_TERRAIN_PROG 256                   /* its place in VU1 micro memory (instructions) */
 int g_gs_vu1 = 0;                             /* (development switch: 0 = EE-built packets) */
 
 #define VIF_STCYCL(cl, wl) (0x01000000u | (wl) << 8 | (cl))
@@ -101,18 +102,23 @@ static inline void gsb_vu_vertex(int i, uint32_t colour, uint32_t xy, uint32_t u
     s_vex[2 * i + 1] = a | frac << 16;
 }
 
-/* the microprogram into VU1 micro memory (at boot) */
-static void gsb_vu_upload(void)
+/* a microprogram into VU1 micro memory at `at` (instructions; at boot) */
+static void gsb_vu_upload_prog(const uint8_t *code, const uint8_t *end, int at)
 {
-    const int bytes = (int)(vu1_tris_code_end - vu1_tris_code), dwords = bytes / 8;
+    const int bytes = (int)(end - code), dwords = bytes / 8;
     close_direct();
     room(2 + (dwords + 1) / 2 + 1);
     qword *q = &s_pkt[s_cur][s_n];
-    vif_qword(q, VIF_NOP, VIF_NOP, VIF_NOP, VIF_MPG(dwords, 0));   /* (256 instructions at most: 0 = 256) */
-    memcpy(&q[1], vu1_tris_code, (size_t)bytes);
-    int qw = 1 + (bytes + 15) / 16;
+    vif_qword(q, VIF_NOP, VIF_NOP, VIF_NOP, VIF_MPG(dwords, at));   /* (256 instructions at most: 0 = 256) */
+    memcpy(&q[1], code, (size_t)bytes);
     if (bytes & 15) memset((uint8_t *)&q[1] + bytes, 0, (size_t)(16 - (bytes & 15)));   /* (NOP padding) */
-    s_n += qw;
+    s_n += 1 + (bytes + 15) / 16;
     gsb_flush();
     gs_dma_wait();
 }
+static void gsb_vu_upload(void)
+{
+    gsb_vu_upload_prog(vu1_tris_code, vu1_tris_code_end, 0);
+    gsb_vu_upload_prog(vu1_terrain_code, vu1_terrain_code_end, VU_TERRAIN_PROG);
+}
+

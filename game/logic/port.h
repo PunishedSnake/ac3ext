@@ -137,7 +137,11 @@ extern u16 g_model_frac[256];  /* model screens (work + 16 + 4 i) */
  * takes them. */
 extern int g_native_polys;
 void display_far_band(s32 start, s32 end);   /* far terrain fade band, depth / 4 */
-void model_native_flush(u32 ot, s32 slot, bool visible);   /* ports/exe_c/model_polygons.c */
+void model_native_flush(u32 ot, s32 slot, bool visible);
+/* VU1 terrain (runtime/src/gpu/gpu_hooks.c): a tile's list for VU1, then its
+ * quads one by one (0: draw it the usual way) */
+int vu_terrain_begin(u32 ot, u32 verts, u32 nverts, int gouraud, const s32 fc[3]);
+int vu_terrain_quad(u32 polygon, u32 slot);   /* ports/exe_c/model_polygons.c */
 void display_native_poly(u32 ot, u32 slot, const u32 *words, u32 n, const u16 *frac, s32 depth, u32 fade,
                          const u16 *vz, u32 band);
 

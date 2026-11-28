@@ -188,6 +188,12 @@ u32 terrain_polygon_list(u32 work, bool gouraud)
     if (native) for (u32 c = 0; c < 3; ++c) fc[c] = (s32)gte_cfc2(21 + c);
     const s32 count = mem_r32s(list);
     u32 cursor = mem_r32(work + 4);
+    /* native: the tile's far quads go to VU1 (drawn during the list walk) */
+    int vu = 0;
+    if (native && g_terrain_tiles && count > 0) {
+        const s32 nverts = mem_r32s(mem_r32(work + 560) - 4);
+        vu = vu_terrain_begin(ot, work + K_PROJECTED_VERTICES, nverts > 256 ? 256u : (u32)(nverts < 0 ? 0 : nverts), gouraud, fc);
+    }
     const u32 stride = gouraud ? 48u : 36u;
     for (s32 i = 0; i < count; ++i) {
         const u32 polygon = list + 4 + stride * ((u32)(i));
@@ -207,6 +213,7 @@ u32 terrain_polygon_list(u32 work, bool gouraud)
             if (((u32)(depth)) - 121u >= 0x777Fu) continue;
             const s32 nslot = depth >> 3;
             if (nslot >= K_SUBDIVIDE_DEPTH) {
+                if (vu && vu_terrain_quad(polygon, (u32)nslot)) continue;
                 const s32 ir0 = mem_r32s(points[0] + 8);
                 const u32 rgbc = mem_r32(polygon + 32), code = rgbc & 0xFF000000u;
                 const u32 lastUv = mem_r32(polygon + 28), firstUv = mem_r32(polygon + 20), secondUv = mem_r32(polygon + 24);

@@ -25,6 +25,7 @@ __attribute__((weak)) int gte_poly_notes(uint32_t cmd_addr, const uint32_t *xy, 
 static int s_fade, s_tfade_end;
 void gsb_set_fade(int alpha) { s_fade = alpha; }
 static int s_band[3][2];
+int gsb_terrain_band_start(void) { return s_band[1][1] > s_band[1][0] ? s_band[1][0] : 0; }
 void gsb_set_fade_band(int band, int start, int end)
 {
     if (band > 0 && band < 3) { s_band[band][0] = start; s_band[band][1] = end; }

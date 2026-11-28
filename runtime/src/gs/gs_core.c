@@ -147,6 +147,23 @@ static inline void room(int qw)
     if (s_n + qw + 4 >= PKT_QW) gsb_flush();
 }
 
+/* The stream so far all the way to the GS, VU1 included: when it ends with
+ * a VU1 batch, a VIF FLUSH (end of the microprogram and of its PATH1
+ * transfers) goes last, so that the DMA's end means the GS has it all. A
+ * readback turns the bus round; VU1 still kicking then would be cut off. */
+static void gsb_drain(void)
+{
+    gsb_vu_close();
+    close_direct();
+    if (s_after_vu) {
+        room(1);
+        vif_qword(&s_pkt[s_cur][s_n++], VIF_NOP, VIF_NOP, VIF_NOP, VIF_FLUSH);
+        s_after_vu = 0;
+    }
+    gsb_flush();
+    gs_dma_wait();
+}
+
 static inline void ad(uint64_t reg, uint64_t val)
 {
     if (__builtin_expect(s_n + 5 >= PKT_QW, 0)) gsb_flush();      /* closes the tag */

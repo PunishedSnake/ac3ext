@@ -62,15 +62,32 @@ these add up to about 27 ms of it.
    the previous list's state; the last state is now kept while nothing else
    touched the GS state (an epoch bumped by every other setup, texture or
    palette change). 170 -> 119 setups per field.
-3. **Terrain on VU1, with materials**: what the measurements say the VU1
-   path needs: no per-polygon EE work and no batch break per texture. The
-   EE resolves each distinct texture/palette/kind of a tile once (texture
-   cache slot, palette row) into a small material table of GS register
-   values; VIF1 sends the tile's projected vertices and its polygon list
-   straight from memory (DMA REF, no copy); VU1 does the backface test,
-   depth range, depth cue, Z, fade, writes a register packet when the
-   material index changes, and kicks. This is how the PS2 Ace Combats draw
-   their meshes.
+3. **Terrain on VU1, with materials** *(done, far quads)*:
+   `runtime/src/vu/vu1_terrain.vsm`, `gs/gs_vu1_terrain.c`, the hooks in
+   `gpu/gpu_hooks.c`. The terrain pass hands every far quad outside the
+   fade band to `vu_terrain_quad`, which stores a 16-word record (its four
+   vertices: x, y with the sub-pixel fraction, sz, ir0; its UVs, colours
+   and a material index into a per-frame table of at most 8 texture page /
+   palette / kind entries). VU1 does Z, Q and perspective ST, the GTE's depth
+   cue (DPCS with vertex 0's ir0), and the GS packets, kicking a material's
+   register packet (TEXCLUT, TEX0, ALPHA, ZBUF) when it changes.
+   What it took:
+   - the projected vertices live in the **scratchpad**, not RAM;
+   - the game **rewrites the terrain's palette between ordering-table
+     entries** (a palette per depth band, about every 91 entries), so the
+     quads cannot all be drawn at once: they wait in their entries and,
+     when the walk comes to an entry with anything else to draw, the ones
+     at that entry and beyond go to VU1 in one call (the original order,
+     batched over the stretches with nothing else in them);
+   - tiles are tiny (1-4 far quads each, ~160 per frame): a per-tile vertex
+     table upload cost more than it saved, hence vertices inside the
+     record;
+   - a VIF FLUSH ends the stream before every readback (`gsb_drain`): the
+     last MSCAL returns at once, and turning the bus round while VU1 still
+     kicks would cut it off.
+   Result: ~300 far quads per field off the EE path, game time 1035 ->
+   1011-1025 ms per 60 frames. The near (subdivided) terrain and the fade
+   band still go the EE way.
 4. **Projection on VU1**: view-space vertices instead of projected ones, so
    VU1 also does the perspective divide at target resolution (exact sub-pixel
    positions without the fraction side channel). Models (lit, depth-cued)

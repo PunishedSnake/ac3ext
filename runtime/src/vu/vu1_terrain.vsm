@@ -1,0 +1,184 @@
+; runtime/src/vu/vu1_terrain.vsm - VU1 microprogram: terrain quads with a
+; material table (runtime/src/gs/gs_vu1.c, gsb_vu_terrain).
+;
+; VU1 data memory (integers are UNPACK results, floats from the EE):
+;   0      scale   (sx, sy, -1/4, 1/256)
+;   1      offset  (ox, oy, 65535, count of quads as an integer)
+;   2      cue     (fc_r, fc_g, fc_b in 1/65536 units, perspective 1 or 0)
+;   3      EOP tag (an empty GIF tag ending a packet)
+;   4      const   (1/4096, 128, 255, 0)
+;   5 + 6m material m: a GIF A+D packet (tag + TEXCLUT, TEX0, ALPHA, ZBUF)
+;                      and the quad's GIF tag (strip of 4, ST RGBAQ XYZ2)
+;   53 + 4q  quad q's vertices: (x 16 + fx, y 16 + fy, sz, ir0)   V4-16 signed
+;   173 + 8q quad q's words, V4-8: (u0, v0, -, -), (u1, v1, -, -),
+;            (u2, v2, u3, v3), colours c0..c3 (r, g, b, code), (material, -, -, -)
+;   OUT    the GS packets, from 413 on
+; Per quad: when its material differs from the last one, what has been
+; built so far is closed with an EOP tag and kicked, then the material's
+; register packet is kicked. Each vertex: X, Y into the target, Z = 65535 -
+; sz/4 (>= 0), Q = 1/sz (perspective) or 1, S, T = u/256 Q, v/256 Q, colour
+; = depth-cued like the GTE's DPCS with the first vertex's ir0: c (1 -
+; ir0/4096) + ir0 fc, clamped to 0..255; alpha 128.
+		.vu
+		.align 4
+		.global	vu1_terrain_start
+		.global	vu1_terrain_end
+vu1_terrain_start:
+	NOP					lq VF10, 0(VI00)
+	NOP					lq VF11, 1(VI00)
+	NOP					lq VF12, 2(VI00)
+	NOP					lq VF13, 3(VI00)
+	NOP					lq VF15, 4(VI00)
+	NOP					ilw.w VI01, 1(VI00)
+	NOP					iaddiu VI02, VI00, 173
+	NOP					iaddiu VI03, VI00, 413
+	NOP					iaddiu VI04, VI00, 413
+	NOP					iaddiu VI05, VI00, 0x7fff
+	NOP					iaddiu VI11, VI00, 53
+	sub.w VF20, VF00, VF00			NOP
+	sub.w VF21, VF00, VF00			NOP
+	sub.w VF22, VF00, VF00			NOP
+	sub.w VF23, VF00, VF00			NOP
+quad:
+	NOP					ilw.x VI10, 7(VI02)
+	NOP					NOP
+	NOP					ibeq VI10, VI05, same
+	NOP					NOP
+	NOP					ibeq VI03, VI04, nochunk
+	NOP					NOP
+	NOP					sq VF13, 0(VI03)
+	NOP					iaddiu VI03, VI03, 1
+	NOP					xgkick VI04
+nochunk:
+	NOP					iadd VI12, VI10, VI10
+	NOP					iadd VI13, VI12, VI12
+	NOP					iadd VI12, VI12, VI13
+	NOP					iaddiu VI12, VI12, 5
+	NOP					xgkick VI12
+	NOP					iaddiu VI14, VI12, 5
+	NOP					iadd VI05, VI10, VI00
+	NOP					iadd VI04, VI03, VI00
+same:
+	NOP					lq VF14, 0(VI14)
+	NOP					lq VF02, 0(VI11)
+	NOP					lq VF03, 1(VI11)
+	NOP					lq VF04, 2(VI11)
+	NOP					lq VF05, 3(VI11)
+	NOP					sq VF14, 0(VI03)
+	itof0 VF02, VF02			NOP
+	itof0 VF03, VF03			NOP
+	itof0 VF04, VF04			NOP
+	itof0 VF05, VF05			NOP
+	; the depth cue factors from vertex 0: VF16 = ir0/4096 (x), VF17 = ir0 fc
+	mulw.x VF16, VF15, VF02w		NOP
+	mulw.xyz VF17, VF12, VF02w		NOP
+	; vertex 0
+	NOP					lq VF06, 0(VI02)
+	NOP					lq VF07, 3(VI02)
+	itof0 VF06, VF06			div Q, VF00w, VF02z
+	itof0 VF07, VF07			NOP
+	mul.xyz VF20, VF02, VF10		NOP
+	mulw.xy VF06, VF06, VF10w		NOP
+	mulx.xyz VF08, VF07, VF16x		NOP
+	add.xyz VF20, VF20, VF11		NOP
+	sub.xyz VF07, VF07, VF08		NOP
+	max.z VF20, VF20, VF00			NOP
+	add.xyz VF07, VF07, VF17		NOP
+	ftoi0.xyz VF20, VF20			waitq
+	maxx.xyz VF07, VF07, VF00x		NOP
+	mulq.xy VF06, VF06, Q			NOP
+	addq.z VF06, VF00, Q			NOP
+	miniz.xyz VF07, VF07, VF15z		NOP
+	muly.w VF07, VF00, VF15y		NOP
+	NOP					sq.xyz VF06, 1(VI03)
+	ftoi0 VF07, VF07			NOP
+	NOP					sq VF20, 3(VI03)
+	NOP					NOP
+	NOP					NOP
+	NOP					sq VF07, 2(VI03)
+	; vertex 1
+	NOP					lq VF06, 1(VI02)
+	NOP					lq VF07, 4(VI02)
+	itof0 VF06, VF06			div Q, VF00w, VF03z
+	itof0 VF07, VF07			NOP
+	mul.xyz VF21, VF03, VF10		NOP
+	mulw.xy VF06, VF06, VF10w		NOP
+	mulx.xyz VF08, VF07, VF16x		NOP
+	add.xyz VF21, VF21, VF11		NOP
+	sub.xyz VF07, VF07, VF08		NOP
+	max.z VF21, VF21, VF00			NOP
+	add.xyz VF07, VF07, VF17		NOP
+	ftoi0.xyz VF21, VF21			waitq
+	maxx.xyz VF07, VF07, VF00x		NOP
+	mulq.xy VF06, VF06, Q			NOP
+	addq.z VF06, VF00, Q			NOP
+	miniz.xyz VF07, VF07, VF15z		NOP
+	muly.w VF07, VF00, VF15y		NOP
+	NOP					sq.xyz VF06, 4(VI03)
+	ftoi0 VF07, VF07			NOP
+	NOP					sq VF21, 6(VI03)
+	NOP					NOP
+	NOP					NOP
+	NOP					sq VF07, 5(VI03)
+	; vertex 2: u2, v2 are the x, y of record word 3
+	NOP					lq VF06, 2(VI02)
+	NOP					lq VF07, 5(VI02)
+	itof0 VF06, VF06			div Q, VF00w, VF04z
+	itof0 VF07, VF07			NOP
+	mul.xyz VF22, VF04, VF10		NOP
+	mulw.xy VF09, VF06, VF10w		NOP
+	mulw.zw VF06, VF06, VF10w		NOP
+	mulx.xyz VF08, VF07, VF16x		NOP
+	add.xyz VF22, VF22, VF11		NOP
+	sub.xyz VF07, VF07, VF08		NOP
+	max.z VF22, VF22, VF00			NOP
+	add.xyz VF07, VF07, VF17		NOP
+	ftoi0.xyz VF22, VF22			waitq
+	maxx.xyz VF07, VF07, VF00x		NOP
+	mulq.xy VF09, VF09, Q			NOP
+	addq.z VF09, VF00, Q			NOP
+	miniz.xyz VF07, VF07, VF15z		NOP
+	muly.w VF07, VF00, VF15y		NOP
+	NOP					sq.xyz VF09, 7(VI03)
+	ftoi0 VF07, VF07			NOP
+	NOP					sq VF22, 9(VI03)
+	NOP					NOP
+	NOP					NOP
+	NOP					sq VF07, 8(VI03)
+	; vertex 3: u3, v3 are the z, w of record word 3 (scaled above)
+	NOP					lq VF07, 6(VI02)
+	NOP					NOP
+	NOP					div Q, VF00w, VF05z
+	itof0 VF07, VF07			NOP
+	mul.xyz VF23, VF05, VF10		NOP
+	addz.x VF09, VF00, VF06z		NOP
+	addw.y VF09, VF00, VF06w		NOP
+	mulx.xyz VF08, VF07, VF16x		NOP
+	add.xyz VF23, VF23, VF11		NOP
+	sub.xyz VF07, VF07, VF08		NOP
+	max.z VF23, VF23, VF00			NOP
+	add.xyz VF07, VF07, VF17		NOP
+	ftoi0.xyz VF23, VF23			waitq
+	maxx.xyz VF07, VF07, VF00x		NOP
+	mulq.xy VF09, VF09, Q			NOP
+	addq.z VF09, VF00, Q			NOP
+	miniz.xyz VF07, VF07, VF15z		NOP
+	muly.w VF07, VF00, VF15y		NOP
+	NOP					sq.xyz VF09, 10(VI03)
+	ftoi0 VF07, VF07			NOP
+	NOP					sq VF23, 12(VI03)
+	NOP					isubiu VI01, VI01, 1
+	NOP					iaddiu VI02, VI02, 8
+	NOP					iaddiu VI11, VI11, 4
+	NOP					sq VF07, 11(VI03)
+	NOP					iaddiu VI03, VI03, 13
+	NOP					ibne VI01, VI00, quad
+	NOP					NOP
+	; the rest: an EOP tag, then kick
+	NOP					sq VF13, 0(VI03)
+	NOP					NOP
+	NOP					xgkick VI04
+	NOP[E]					NOP
+	NOP					NOP
+		.align 4
+vu1_terrain_end:

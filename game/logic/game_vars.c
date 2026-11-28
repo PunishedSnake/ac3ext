@@ -59,6 +59,12 @@ __attribute__((weak)) void display_native_poly(u32 ot, u32 slot, const u32 *word
 {
     (void)ot; (void)slot; (void)words; (void)n; (void)frac; (void)depth; (void)fade; (void)vz; (void)band;
 }
+__attribute__((weak)) int vu_terrain_begin(u32 ot, u32 verts, u32 nverts, int gouraud, const s32 fc[3])
+{
+    (void)ot; (void)verts; (void)nverts; (void)gouraud; (void)fc;
+    return 0;
+}
+__attribute__((weak)) int vu_terrain_quad(u32 polygon, u32 slot) { (void)polygon; (void)slot; return 0; }
 __attribute__((weak)) u32 gte_value_frac(u32 xy) { (void)xy; return 0; }
 __attribute__((weak)) void display_far_band(s32 start, s32 end) { (void)start; (void)end; }
 __attribute__((weak)) void gte_packet_note(u32 cmd_addr, const u16 *frac, int n) { (void)cmd_addr; (void)frac; (void)n; }
