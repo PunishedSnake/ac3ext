@@ -1,0 +1,279 @@
+#!/usr/bin/env python3
+"""Re-Sublimation builder: a window over tools/resub_build.py.
+
+    python3 tools/resub_gui.py
+
+Pick your two Japanese discs, the folders holding translation patches, the
+2024 soundtrack (optional), the game ELF and an output folder, then BUILD.
+The log shows what the builder does; the result is the same as running
+resub_build.py by hand. Needs Python 3 with tkinter (on Linux: the
+python3-tk package) and xdelta3 for patches.
+"""
+import os
+import queue
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import tkinter as tk
+from tkinter import filedialog, messagebox, ttk
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+BUILDER = os.path.join(HERE, 'resub_build.py')
+REPO = os.path.dirname(HERE)
+
+BG, PANEL, FG, DIM, ACCENT, BAR = '#0b0d10', '#14181d', '#d8d8d8', '#7a8088', '#f08818', '#3a1c06'
+DISC_TYPES = [('Disc image', '*.cue *.bin *.CUE *.BIN'), ('All files', '*')]
+MUSIC_TYPES = [('Album archive', '*.zip *.ZIP'), ('All files', '*')]
+ELF_TYPES = [('PS2 executable', '*.elf *.ELF'), ('All files', '*')]
+
+
+class Field:
+    """A labelled path entry with a Browse button."""
+
+    def __init__(self, parent, row, label, browse, hint=''):
+        ttk.Label(parent, text=label, style='Label.TLabel').grid(row=row, column=0, sticky='w', pady=4)
+        self.var = tk.StringVar()
+        ttk.Entry(parent, textvariable=self.var, width=64).grid(row=row, column=1, sticky='we', padx=8)
+        ttk.Button(parent, text='Browse', command=lambda: self._browse(browse)).grid(row=row, column=2, sticky='e')
+        if hint:
+            ttk.Label(parent, text=hint, style='Hint.TLabel').grid(row=row + 1, column=1, sticky='w', padx=8)
+
+    def _browse(self, browse):
+        path = browse()
+        if path:
+            self.var.set(path)
+
+    def get(self):
+        return self.var.get().strip()
+
+
+class App:
+    def __init__(self, root):
+        self.root = root
+        self.proc = None
+        self.lines = queue.Queue()
+        root.title('Ace Combat 3: Electrosphere Re-Sublimation - Builder')
+        root.configure(bg=BG)
+        root.minsize(820, 640)
+        self._style()
+
+        head = tk.Frame(root, bg=BG)
+        head.pack(fill='x', padx=20, pady=(16, 4))
+        tk.Label(head, text='ACE COMBAT 3: ELECTROSPHERE', bg=BG, fg=DIM, font=('Helvetica', 11, 'bold')).pack(anchor='w')
+        tk.Label(head, text='RE-SUBLIMATION  BUILDER', bg=BG, fg=ACCENT, font=('Helvetica', 20, 'bold')).pack(anchor='w')
+        tk.Label(head, text='Everything is made from your own files and stays on your machine.', bg=BG, fg=DIM,
+                 font=('Helvetica', 9)).pack(anchor='w')
+
+        form = ttk.Frame(root, style='Panel.TFrame', padding=14)
+        form.pack(fill='x', padx=20, pady=8)
+        form.columnconfigure(1, weight=1)
+        self.disc1 = Field(form, 0, 'Disc 1', lambda: filedialog.askopenfilename(filetypes=DISC_TYPES))
+        self.disc2 = Field(form, 2, 'Disc 2', lambda: filedialog.askopenfilename(filetypes=DISC_TYPES),
+                           'Japanese SLPS-02020 / 02021, .cue or .bin (v1.0 is converted if its patch is given)')
+
+        ttk.Label(form, text='Translations', style='Label.TLabel').grid(row=4, column=0, sticky='nw', pady=4)
+        box = ttk.Frame(form, style='Panel.TFrame')
+        box.grid(row=4, column=1, sticky='we', padx=8)
+        self.patches = tk.Listbox(box, height=4, bg=BG, fg=FG, selectbackground=BAR, highlightthickness=0,
+                                  borderwidth=1, relief='solid')
+        self.patches.pack(fill='x')
+        ttk.Label(form, text='Folders or .xdelta files (Load Word Team, Project NEMO, ...): each becomes a language',
+                  style='Hint.TLabel').grid(row=5, column=1, sticky='w', padx=8)
+        buttons = ttk.Frame(form, style='Panel.TFrame')
+        buttons.grid(row=4, column=2, sticky='ne')
+        ttk.Button(buttons, text='Add folder', command=self.add_folder).pack(fill='x')
+        ttk.Button(buttons, text='Add file', command=self.add_file).pack(fill='x', pady=2)
+        ttk.Button(buttons, text='Remove', command=self.remove_patch).pack(fill='x')
+
+        self.music = Field(form, 6, 'Soundtrack', self.pick_music,
+                           '2024 remastered album: folder or zip, FLAC / MP3 / WAV (optional)')
+        self.elf = Field(form, 8, 'Game ELF', lambda: filedialog.askopenfilename(filetypes=ELF_TYPES),
+                         'build/native/ac3native.elf (optional)')
+        self.out = Field(form, 10, 'Output folder', lambda: filedialog.askdirectory(mustexist=False),
+                         'Copy it to the USB stick as mass:/AC3EXT/ (about 1.4 GB plus 30 MB per language)')
+        default_elf = os.path.join(REPO, 'build', 'native', 'ac3native.elf')
+        if os.path.exists(default_elf):
+            self.elf.var.set(default_elf)
+
+        run = tk.Frame(root, bg=BG)
+        run.pack(fill='x', padx=20)
+        self.status = tk.StringVar(value='Ready.')
+        tk.Label(run, textvariable=self.status, bg=BG, fg=FG, anchor='w').pack(side='left', fill='x', expand=True)
+        self.build_btn = ttk.Button(run, text='BUILD', style='Accent.TButton', command=self.build)
+        self.build_btn.pack(side='right')
+        self.progress = ttk.Progressbar(root, mode='determinate', maximum=100, style='Accent.Horizontal.TProgressbar')
+        self.progress.pack(fill='x', padx=20, pady=6)
+
+        logf = tk.Frame(root, bg=BG)
+        logf.pack(fill='both', expand=True, padx=20, pady=(0, 16))
+        self.log = tk.Text(logf, bg=PANEL, fg=FG, insertbackground=FG, borderwidth=0, font=('Courier', 9),
+                           state='disabled', wrap='word')
+        scroll = ttk.Scrollbar(logf, command=self.log.yview)
+        self.log.configure(yscrollcommand=scroll.set)
+        scroll.pack(side='right', fill='y')
+        self.log.pack(fill='both', expand=True)
+        self.log.tag_configure('accent', foreground=ACCENT)
+        self.log.tag_configure('error', foreground='#ff5a4a')
+        root.protocol('WM_DELETE_WINDOW', self.close)
+        root.after(100, self.pump)
+        if not shutil.which('xdelta3'):
+            self.write('Note: xdelta3 is not installed; translation patches cannot be applied.\n', 'error')
+
+    def _style(self):
+        s = ttk.Style()
+        s.theme_use('clam')
+        s.configure('.', background=PANEL, foreground=FG, fieldbackground=BG, bordercolor='#2a3038')
+        s.configure('Panel.TFrame', background=PANEL)
+        s.configure('Label.TLabel', background=PANEL, foreground=FG, font=('Helvetica', 10, 'bold'))
+        s.configure('Hint.TLabel', background=PANEL, foreground=DIM, font=('Helvetica', 8))
+        s.configure('TEntry', foreground=FG, insertcolor=FG)
+        s.configure('TButton', background='#232a32', foreground=FG, padding=(10, 3))
+        s.map('TButton', background=[('active', '#2e3640'), ('disabled', PANEL)])
+        s.configure('Accent.TButton', background=ACCENT, foreground='#000000', font=('Helvetica', 11, 'bold'),
+                    padding=(26, 6))
+        s.map('Accent.TButton', background=[('active', '#ffa040'), ('disabled', BAR)])
+        s.configure('Vertical.TScrollbar', background='#232a32', troughcolor=PANEL, bordercolor=PANEL, arrowcolor=DIM)
+        s.configure('Accent.Horizontal.TProgressbar', troughcolor=PANEL, background=ACCENT, bordercolor=PANEL)
+
+    # ---- inputs --------------------------------------------------------------
+
+    def add_folder(self):
+        p = filedialog.askdirectory(mustexist=True)
+        if p:
+            self.patches.insert('end', p)
+
+    def add_file(self):
+        for p in filedialog.askopenfilenames(filetypes=[('xdelta patch', '*.xdelta'), ('All files', '*')]):
+            self.patches.insert('end', p)
+
+    def remove_patch(self):
+        for i in reversed(self.patches.curselection()):
+            self.patches.delete(i)
+
+    def pick_music(self):
+        if messagebox.askyesno('Soundtrack', 'Is the album a folder of tracks?\n(No = a zip file)'):
+            return filedialog.askdirectory(mustexist=True)
+        return filedialog.askopenfilename(filetypes=MUSIC_TYPES)
+
+    # ---- running the builder -------------------------------------------------
+
+    def command(self):
+        cmd = [sys.executable, '-u', BUILDER, self.disc1.get(), self.disc2.get(), '-o', self.out.get()]
+        patches = list(self.patches.get(0, 'end'))
+        if patches:
+            cmd += ['--patches'] + patches
+        if self.music.get():
+            cmd += ['--music', self.music.get()]
+        if self.elf.get():
+            cmd += ['--elf', self.elf.get()]
+        return cmd
+
+    def build(self):
+        missing = [n for n, f in (('Disc 1', self.disc1), ('Disc 2', self.disc2), ('Output folder', self.out))
+                   if not f.get()]
+        if missing:
+            messagebox.showwarning('Builder', 'Please choose: ' + ', '.join(missing))
+            return
+        for name, f in (('Disc 1', self.disc1), ('Disc 2', self.disc2), ('Soundtrack', self.music),
+                        ('Game ELF', self.elf)):
+            if f.get() and not os.path.exists(f.get()):
+                messagebox.showwarning('Builder', f'{name} not found:\n{f.get()}')
+                return
+        self.build_btn.configure(state='disabled')
+        self.progress['value'] = 0
+        self.log.configure(state='normal')
+        self.log.delete('1.0', 'end')
+        self.log.configure(state='disabled')
+        self.status.set('Building ...')
+        self.proc = subprocess.Popen(self.command(), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                     text=True, errors='replace', bufsize=1)
+        threading.Thread(target=self.reader, daemon=True).start()
+
+    def reader(self):
+        buf = ''
+        while True:
+            ch = self.proc.stdout.read(1)
+            if not ch:
+                break
+            if ch in '\r\n':
+                self.lines.put((buf, ch))
+                buf = ''
+            else:
+                buf += ch
+        self.lines.put((buf, '\n'))
+        self.lines.put((None, self.proc.wait()))
+
+    def pump(self):
+        try:
+            while True:
+                line, end = self.lines.get_nowait()
+                if line is None:
+                    self.finished(end)
+                    break
+                self.handle(line, end)
+        except queue.Empty:
+            pass
+        self.root.after(50, self.pump)
+
+    # coarse progress by stage; "comparing: NN%" moves within a language
+    STAGES = [(r'^disc 1:', 2, 'Checking disc 1'), (r'^disc 2:', 5, 'Checking disc 2'),
+              (r'^joining the discs', 8, 'Joining the discs'), (r'^wrote DISC1', 25, 'Japanese game ready'),
+              (r'^patch ', 30, 'Sorting translation patches'), (r'^language ', None, None),
+              (r'^\d+ languages', 90, 'Languages ready'), (r'music|remaster', 93, 'Matching the soundtrack'),
+              (r'^done:', 100, 'Done')]
+
+    def handle(self, line, end):
+        m = re.search(r'comparing:\s*(\d+)%', line)
+        if m:
+            self.status.set(f'{self.stage}: comparing sectors {m.group(1)}%')
+            return
+        for rx, pct, text in self.STAGES:
+            if re.search(rx, line, re.I):
+                if rx == r'^language ':
+                    self.stage = line.rstrip(':')
+                    self.progress['value'] = max(self.progress['value'], 35)
+                    self.status.set(self.stage)
+                else:
+                    self.progress['value'] = max(self.progress['value'], pct)
+                    self.status.set(text)
+                break
+        if line.strip():
+            tag = 'error' if line.startswith('error') else 'accent' if re.match(r'(language |\d+ languages|done)', line) else None
+            self.write(line + '\n', tag)
+
+    stage = 'Language'
+
+    def write(self, text, tag=None):
+        self.log.configure(state='normal')
+        self.log.insert('end', text, tag)
+        self.log.see('end')
+        self.log.configure(state='disabled')
+
+    def finished(self, code):
+        self.build_btn.configure(state='normal')
+        self.proc = None
+        if code == 0:
+            self.progress['value'] = 100
+            self.status.set('Done. Copy the output folder to your USB stick as mass:/AC3EXT/.')
+        else:
+            self.status.set('The build stopped: see the log.')
+            messagebox.showerror('Builder', 'The build stopped; the log says why.')
+
+    def close(self):
+        if self.proc and messagebox.askyesno('Builder', 'A build is running. Stop it and quit?'):
+            self.proc.terminate()
+        elif self.proc:
+            return
+        self.root.destroy()
+
+
+def main():
+    root = tk.Tk()
+    App(root)
+    root.mainloop()
+
+
+if __name__ == '__main__':
+    main()

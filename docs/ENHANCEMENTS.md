@@ -78,7 +78,7 @@ variables used before they are set, and frame-count timing (needed for 60 fps).
 | Item | Status |
 |---|---|
 | Builder: disc join, every translation as a language, remastered music (`tools/resub_build.py`) | **done** |
-| Builder GUI | in progress |
+| Builder GUI (`tools/resub_gui.py`) | **done** |
 
 Not planned: texture replacement packs (PCSX2 has its own; the target is
 real hardware).

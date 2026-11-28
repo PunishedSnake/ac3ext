@@ -62,7 +62,9 @@ couple of minutes at `-O2`.
 ## 5. Game files: Re-Sublimation builder (native build)
 
 For the native game (`Makefile.native`), one command makes the whole folder
-from your own files, with every translation patch you have as a language:
+from your own files, with every translation patch you have as a language.
+`python3 tools/resub_gui.py` does the same in a window (pick the files, press
+BUILD, follow the log; needs tkinter, the `python3-tk` package on Linux):
 
 ```sh
 python3 tools/resub_build.py "Disc 1.cue" "Disc 2.cue" -o gamefiles \
