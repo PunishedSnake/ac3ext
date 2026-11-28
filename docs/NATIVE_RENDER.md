@@ -18,7 +18,7 @@ Per video field, mission 1 with the HUD on:
 | Far terrain (view distance) | 0 | 100% | native polygons |
 | World pass leftovers: sky, horizon, ground fill, near-ground subdivided patches | ~2.2 KB | 3-4 of 5 | PS1 packets |
 | Effects: trails, glows, flashes, particles, clouds, muzzle flashes, beams | ~1.6 KB | 41-43 of 44 | PS1 packets + packet side channel |
-| Models (aircraft, ground objects) | ~0.2 KB | all | PS1 packets + packet side channel |
+| Models (aircraft, ground objects) | 0 | all | native polygons (2026-11-28) |
 | HUD, radar, cockpit, messages | own buffers | (2D: not needed) | PS1 packets |
 
 The **packet side channel** (`gte_packet_note`) attaches exact fractions to a
@@ -46,8 +46,12 @@ tag writes), largest first:
 
 ## Order of work
 
-1. Effects and models to native polygons (same pattern as terrain: build the
-   command words locally, hand them over with fractions; no guest packet).
+1. ~~Models to native polygons~~ **done**: `model_polygon_list` builds the
+   command words locally; ground objects go straight into their world
+   entry, aircraft are held per model and handed over in their 39-entry
+   local table's order (`model_native_flush`). Effects next: they also
+   need draw-mode words (E1h) and sprites, so the native pool has to carry
+   any GP0 command, not only polygons.
 2. Sky and horizon: a native sky renderer (the sky dome is a fixed mesh: it
    can be drawn straight to the GS with a gradient and no packet parsing).
 3. Near-ground terrain subdivision on VU0.

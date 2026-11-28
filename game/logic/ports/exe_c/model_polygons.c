@@ -16,6 +16,35 @@
 
 enum ColourPath { Stored, DepthCued, Lit };
 
+/* ---- native build: model polygons as native polygons ----
+ * With the native GTE path on, a polygon's command words are built here
+ * instead of in a guest packet, and handed to the renderer with each
+ * vertex's sub-pixel fraction and depth (display_native_poly). Stored
+ * models (ground objects) go straight into their world ordering-table
+ * entry; aircraft are sorted into a 39-entry table of their own linked at
+ * their centre's entry, so their polygons are kept here until the model is
+ * done and then handed over in the order the game's table would draw them. */
+typedef struct { u32 w[12]; u16 f[4], vz[4]; s32 depth; u8 local, n; } ModelPoly;
+#define MODEL_POLYS_MAX 2048
+static ModelPoly s_model_polys[MODEL_POLYS_MAX];
+static u32 s_model_count;
+
+/* The aircraft model's polygons (local entries 0..38) into world entry
+ * `slot` of `ot`: the entry draws its newest polygon first, and the
+ * game's local table draws entry 38 first, then within an entry the
+ * newest packet first. */
+void model_native_flush(u32 ot, s32 slot, bool visible)
+{
+    if (visible && s_model_count) {
+        for (u32 local = 0; local < 39; ++local)
+            for (u32 i = 0; i < s_model_count; ++i) {
+                const ModelPoly *m = &s_model_polys[i];
+                if (m->local == local) display_native_poly(ot, (u32)slot, m->w, m->n, m->f, m->depth, 0, m->vz, 0);
+            }
+    }
+    s_model_count = 0;
+}
+
 /* Five words of packed vertex coordinates: three SVECTORs for one RTPT. */
 static void read_vertex_group(u32 address, u32 group[5])
 {
@@ -30,6 +59,10 @@ u32 model_polygon_list(u32 work, bool quad, u32 colourPath)
     const s32 count = mem_r32s(list);
     if (colourPath == Lit) gte_mtc2(6, quad ? 0x3C808080u : 0x34808080u);
     const u32 normals = colourPath == Lit ? mem_r32(work + K_NORMALS) : 0u;
+    const bool native = g_native_polys && gte_fast_on;
+    u32 pk[12];
+    /* a command word at packet offset off (4..48): the guest packet, or pk */
+    void pw(u32 off, u32 v) { if (native) pk[(off - 4) >> 2] = v; else mem_w32(packet + off, v); }
     const u32 stride = colourPath == Lit ? 24u : quad ? 36u : 32u;
     for (s32 i = 0; i < count; ++i) {
         const u32 polygon = list + 4 + ((u32)(i)) * stride;
@@ -87,54 +120,54 @@ u32 model_polygon_list(u32 work, bool quad, u32 colourPath)
                 gte_op(0xC8041E);
                 loadNormal(2, 3);
                 loadNormal(1, 2);
-                mem_w32(packet + 4, gte_mfc2(22));
+                pw(4, gte_mfc2(22));
                 loadNormal(0, 1);
             } else {
                 for (u32 corner = 0; corner < 3; ++corner) loadNormal(corner, corner);
             }
             gte_op(0xD80420);
         }
-        const u32 entry = orderTable + 4u * ((u32)(slot));
-        mem_w32(packet, mem_r32(entry) | (quad ? 0x0C000000u : 0x09000000u));
-        mem_w32(entry, packet & 0xFFFFFFu);
-        if (gte_fast_on) {   /* native: the vertices' sub-pixel fractions travel with the packet */
-            u16 f[4];
-            for (u32 k = 0; k < 4; ++k) f[k] = vertex[k] < 256 ? g_model_frac[vertex[k]] : 0;
-            gte_packet_note(packet + 4, f, quad ? 4 : 3);
+        u16 f[4];
+        for (u32 k = 0; k < 4; ++k) f[k] = vertex[k] < 256 ? g_model_frac[vertex[k]] : 0;
+        if (!native) {
+            const u32 entry = orderTable + 4u * ((u32)(slot));
+            mem_w32(packet, mem_r32(entry) | (quad ? 0x0C000000u : 0x09000000u));
+            mem_w32(entry, packet & 0xFFFFFFu);
+            if (gte_fast_on) gte_packet_note(packet + 4, f, quad ? 4 : 3);   /* the fractions travel with the packet */
         }
 
         if (colourPath == Stored) {
             if (quad) {
                 const u32 colour0 = mem_r32(polygon + 8), uv0 = mem_r32(polygon + 24);
-                mem_w32(packet + 8, firstScreen); mem_w32(packet + 4, colour0); mem_w32(packet + 12, uv0);
+                pw(8, firstScreen); pw(4, colour0); pw(12, uv0);
                 const u32 colour1 = mem_r32(polygon + 12), uv1 = mem_r32(polygon + 28), colour2 = mem_r32(polygon + 16);
-                mem_w32(packet + 16, colour1); mem_w32(packet + 20, gte_mfc2(13));
-                mem_w32(packet + 24, uv1); mem_w32(packet + 28, colour2); mem_w32(packet + 32, gte_mfc2(14));
+                pw(16, colour1); pw(20, gte_mfc2(13));
+                pw(24, uv1); pw(28, colour2); pw(32, gte_mfc2(14));
                 const u32 uv2 = mem_r32(polygon + 32), colour3 = mem_r32(polygon + 20);
-                mem_w32(packet + 36, uv2); mem_w32(packet + 40, colour3);
-                mem_w32(packet + 44, gte_mfc2(12)); mem_w32(packet + 48, uv2 >> 16);
+                pw(36, uv2); pw(40, colour3);
+                pw(44, gte_mfc2(12)); pw(48, uv2 >> 16);
             } else {
                 const u32 colour0 = mem_r32(polygon + 8), uv0 = mem_r32(polygon + 20), colour1 = mem_r32(polygon + 12);
-                mem_w32(packet + 4, colour0); mem_w32(packet + 8, gte_mfc2(12));
-                mem_w32(packet + 12, uv0); mem_w32(packet + 16, colour1);
+                pw(4, colour0); pw(8, gte_mfc2(12));
+                pw(12, uv0); pw(16, colour1);
                 const u32 uv1 = mem_r32(polygon + 24), colour2 = mem_r32(polygon + 16), uv2 = mem_r32(polygon + 28);
-                mem_w32(packet + 20, gte_mfc2(13)); mem_w32(packet + 24, uv1); mem_w32(packet + 28, colour2);
-                mem_w32(packet + 32, gte_mfc2(14)); mem_w32(packet + 36, uv2);
+                pw(20, gte_mfc2(13)); pw(24, uv1); pw(28, colour2);
+                pw(32, gte_mfc2(14)); pw(36, uv2);
             }
         } else if (colourPath == DepthCued) {
-            mem_w32(packet + 8, quad ? firstScreen : gte_mfc2(12));
-            mem_w32(packet + 20, gte_mfc2(13)); mem_w32(packet + 32, gte_mfc2(14));
+            pw(8, quad ? firstScreen : gte_mfc2(12));
+            pw(20, gte_mfc2(13)); pw(32, gte_mfc2(14));
             if (quad) {
-                mem_w32(packet + 44, gte_mfc2(12));
+                pw(44, gte_mfc2(12));
                 gte_mtc2(6, mem_r32(polygon + 8));
                 gte_op(0x780010);
-                mem_w32(packet + 12, mem_r32(polygon + 24));
-                mem_w32(packet + 24, mem_r32(polygon + 28));
-                mem_w32(packet + 4, gte_mfc2(22));
+                pw(12, mem_r32(polygon + 24));
+                pw(24, mem_r32(polygon + 28));
+                pw(4, gte_mfc2(22));
                 for (u32 corner = 0; corner < 3; ++corner) gte_mtc2(20 + corner, mem_r32(polygon + 12 + 4 * corner));
                 gte_op(0xF8002A);
                 const u32 uv = mem_r32(polygon + 32);
-                mem_w32(packet + 36, uv); mem_w32(packet + 48, uv >> 16);
+                pw(36, uv); pw(48, uv >> 16);
                 for (u32 corner = 0; corner < 3; ++corner) mem_w32(packet + 16 + 12 * corner, gte_mfc2(20 + corner));
             } else {
                 const u32 colour = mem_r32(polygon + 8);
@@ -147,10 +180,10 @@ u32 model_polygon_list(u32 work, bool quad, u32 colourPath)
         } else {
             if (quad) {
                 const u32 uv0 = mem_r32(polygon + 12);
-                mem_w32(packet + 8, firstScreen); mem_w32(packet + 12, uv0);
+                pw(8, firstScreen); pw(12, uv0);
                 const u32 uv2 = mem_r32(polygon + 20), uv1 = mem_r32(polygon + 16);
-                mem_w32(packet + 36, uv2); mem_w32(packet + 24, uv1); mem_w32(packet + 48, uv2 >> 16);
-                mem_w32(packet + 20, gte_mfc2(13)); mem_w32(packet + 32, gte_mfc2(14)); mem_w32(packet + 44, gte_mfc2(12));
+                pw(36, uv2); pw(24, uv1); pw(48, uv2 >> 16);
+                pw(20, gte_mfc2(13)); pw(32, gte_mfc2(14)); pw(44, gte_mfc2(12));
                 for (u32 corner = 0; corner < 3; ++corner) mem_w32(packet + 16 + 12 * corner, gte_mfc2(20 + corner));
             } else {
                 const u32 uv[3] = {mem_r32(polygon + 12), mem_r32(polygon + 16), mem_r32(polygon + 20)};
@@ -158,6 +191,25 @@ u32 model_polygon_list(u32 work, bool quad, u32 colourPath)
                 for (u32 corner = 0; corner < 3; ++corner) mem_w32(packet + 8 + 12 * corner, gte_mfc2(12 + corner));
                 for (u32 corner = 0; corner < 3; ++corner) mem_w32(packet + 4 + 12 * corner, gte_mfc2(20 + corner));
             }
+        }
+        if (native) {
+            const u32 n = quad ? 12u : 9u;
+            u16 vz[4] = { 0, 0, 0, 0 };
+            s32 deepest = 0;
+            for (u32 k = 0; k < (quad ? 4u : 3u); ++k) {
+                const s32 z = mem_r16s(work + K_DEPTHS + 2 * vertex[k]);
+                vz[k] = (u16)(z < 0 ? 0 : z);
+                if (z > deepest) deepest = z;
+            }
+            if (colourPath == Stored) display_native_poly(orderTable, (u32)slot, pk, n, f, deepest, 0, vz, 0);
+            else if (s_model_count < MODEL_POLYS_MAX) {
+                ModelPoly *m = &s_model_polys[s_model_count++];
+                for (u32 k = 0; k < n; ++k) m->w[k] = pk[k];
+                for (u32 k = 0; k < 4; ++k) { m->f[k] = f[k]; m->vz[k] = vz[k]; }
+                m->depth = deepest; m->n = (u8)n;
+                m->local = (u8)(19 + slot);          /* (the local table's centre is entry 19) */
+            }
+            continue;
         }
         packet += quad ? 52u : 40u;
     }

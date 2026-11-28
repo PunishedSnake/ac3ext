@@ -129,5 +129,6 @@ u32 draw_aircraft_models(u32 entries, u32 work)
             }
         }
         g_model_depth = false;
+        model_native_flush(mem_r32(work), (s32)(depth >> 3), depth - 31u < 0x77D9u);
     }
 }
