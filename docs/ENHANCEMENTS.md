@@ -41,7 +41,6 @@ variables used before they are set, and frame-count timing (needed for 60 fps).
 | Perspective-correct texturing (no affine warping) | **done**: terrain, far terrain, and every model and effect polygon whose vertex depths come with it (TEXTURES) |
 | Dither off (DITHER setting) | **done** |
 | No PS1 VRAM copy in GS memory | **done**: the GS holds the two framebuffer targets, Z, a staging area, palettes and a 31-page texture cache; g_vram is the PS1 VRAM (see `runtime/src/gs_backend.c`) |
-| 32-bit colour buffers | next: with the mirror gone, two 640x512 CT32 targets (320 pages) leave too little for a 24-bit Z buffer plus the texture cache; options: one 32-bit target + a 16-bit back buffer resolve, or Z16 with CT16 kept for the 2D screens |
 | Texture filtering for the ground (FILTERING); sprites and models stay sharp (their transparent texels would fringe) | **done**; mipmaps planned |
 | GS per-vertex fog instead of the PS1 colour blend | planned |
 | Edge antialiasing, banding-free sky | planned |
