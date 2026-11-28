@@ -162,7 +162,7 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
             }
             PrimState q = { tex, tex && (op & 0x01), (op & 0x02) != 0, g, 0, 0, 0, 0, 0, 0, 0 };
             if (tex) { q.tpx = rs->tp_x; q.tpy = rs->tp_y; q.depth = rs->tp_depth; q.clutx = rs->clut_x; q.cluty = rs->clut_y; }
-            q.dither_ok = s_dither && (g || (tex && !q.raw));
+            q.dither_ok = dither_now() && (g || (tex && !q.raw));
             if (!q.semi) q.fade = fade;
             apply_state(rs, &q, 0);
             if (s_hr_draw < 0) return;               /* the whole list: outside every target */
@@ -174,7 +174,7 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
         } else {
             if (g != p.gouraud) {                   /* Gouraud or flat: dithering only */
                 p.gouraud = g;
-                p.dither_ok = s_dither && (g || (tex && !p.raw));
+                p.dither_ok = dither_now() && (g || (tex && !p.raw));
                 set_flag(GS_REG_DTHE, p.dither_ok ? 1 : 0, &s_dthe);
             }
             key0 = op;
@@ -239,7 +239,7 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
             }
             int fx = 0, fy = 0;
             if (np->fvalid) { fx = np->frac[v] & 15; fy = np->frac[v] >> 4; }
-            const int x16 = tx16(((vx[v] + 1024) << 4) + fx), y16 = tx16(((vy[v] + 1024) << 4) + fy);
+            const int x16 = txx(((vx[v] + 1024) << 4) + fx), y16 = txy(((vy[v] + 1024) << 4) + fy);
             /* far terrain overlaps the game's tiles near the cut with its own
              * projection of the same ground: it stays a little behind them */
             const uint32_t zv = zmode ? zval(np->band == 2 ? np->vz[v] + 256 : np->vz[v] >> 2) : 0;

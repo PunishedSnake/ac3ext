@@ -46,18 +46,18 @@ void gsb_rect(RasterState *rs, const uint32_t *cmd)
         if (rs->flip_x) { u0 = u + 1; u1 = u + 1 - w; }
         if (rs->flip_y) { v0 = v + 1; v1 = v + 1 - h; }
         ad(GS_REG_UV, GS_SET_UV(u0 << 4, v0 << 4));
-        ad(GS_REG_XYZ2, GS_SET_XYZ(tx16(sqx((x + 1024) << 4)), tx16((y + 1024) << 4), 0));
+        ad(GS_REG_XYZ2, GS_SET_XYZ(txx(sqx((x + 1024) << 4)), txy((y + 1024) << 4), 0));
         ad(GS_REG_UV, GS_SET_UV(u1 << 4, v1 << 4));
     } else {
-        ad(GS_REG_XYZ2, GS_SET_XYZ(tx16(sqx((x + 1024) << 4)), tx16((y + 1024) << 4), 0));
+        ad(GS_REG_XYZ2, GS_SET_XYZ(txx(sqx((x + 1024) << 4)), txy((y + 1024) << 4), 0));
     }
-    ad(GS_REG_XYZ2, GS_SET_XYZ(tx16(sqx((x + w + 1024) << 4)), tx16((y + h + 1024) << 4), 0));
+    ad(GS_REG_XYZ2, GS_SET_XYZ(txx(sqx((x + w + 1024) << 4)), txy((y + h + 1024) << 4), 0));
 }
 
 void gsb_line(RasterState *rs, uint32_t c0, uint32_t xy0, uint32_t c1, uint32_t xy1, int gouraud, int semi)
 {
     PrimState p = { 0, 0, semi, gouraud, 0, 0, 0, 0, 0, 0 };
-    p.dither_ok = s_dither && gouraud;
+    p.dither_ok = dither_now() && gouraud;
     int x0 = sx11(xy0) + rs->off_x, y0 = sx11(xy0 >> 16) + rs->off_y;
     int x1 = sx11(xy1) + rs->off_x, y1 = sx11(xy1 >> 16) + rs->off_y;
     int dx = x1 - x0, dy = y1 - y0;
@@ -69,13 +69,13 @@ void gsb_line(RasterState *rs, uint32_t c0, uint32_t xy0, uint32_t c1, uint32_t 
     mark_drawn(rs);
     ad(GS_REG_PRIM, prim_bits(1, &p));
     ad(GS_REG_RGBAQ, GS_SET_RGBAQ(c0 & 0xFF, (c0 >> 8) & 0xFF, (c0 >> 16) & 0xFF, 0, 0));
-    ad(GS_REG_XYZ2, GS_SET_XYZ(tx16(sqx((x0 + 1024) << 4)), tx16((y0 + 1024) << 4), 0));
+    ad(GS_REG_XYZ2, GS_SET_XYZ(txx(sqx((x0 + 1024) << 4)), txy((y0 + 1024) << 4), 0));
     uint32_t c = gouraud ? c1 : c0;
     ad(GS_REG_RGBAQ, GS_SET_RGBAQ(c & 0xFF, (c >> 8) & 0xFF, (c >> 16) & 0xFF, 0, 0));
     /* PS1 lines include the end point; GS lines stop one short */
     int ex = x1 + (dx > 0) - (dx < 0), ey = y1 + (dy > 0) - (dy < 0);
     if (!dx && !dy) ex = x1 + 1;
-    ad(GS_REG_XYZ2, GS_SET_XYZ(tx16(sqx((ex + 1024) << 4)), tx16((ey + 1024) << 4), 0));
+    ad(GS_REG_XYZ2, GS_SET_XYZ(txx(sqx((ex + 1024) << 4)), txy((ey + 1024) << 4), 0));
 }
 
 /* GP0 02h: unaffected by draw area, offset and mask; clears the mask bit.
@@ -101,14 +101,14 @@ int gsb_copy(int sx, int sy, int dx, int dy, int w, int h)
 {
     if (w <= 0 || h <= 0) return 0;
     const int ts = target_holding(sx, sy, w, h), td = target_holding(dx, dy, w, h);
-    if (ts >= 0 && td >= 0 && ((s_scale * w) & 3) == 0) {
+    if (ts >= 0 && td >= 0 && scale_whole() && (sxp(w) & 3) == 0) {
         const HiresTarget *a = &s_hr[ts], *b = &s_hr[td];
-        const int ax = s_scale * (sx - a->x), ay = s_scale * (sy - a->y);
-        const int bx = s_scale * (dx - b->x), by = s_scale * (dy - b->y);
+        const int ax = sxp(sx - a->x), ay = syp(sy - a->y);
+        const int bx = sxp(dx - b->x), by = syp(dy - b->y);
         const int dir = (ts == td && (by > ay || (by == ay && bx > ax))) ? 3 : 0;   /* overlap: from the far corner */
         ad(GS_REG_BITBLTBUF, GS_SET_BITBLTBUF(a->fbp * 32, target_fbw(), GS_PSM_16, b->fbp * 32, target_fbw(), GS_PSM_16));
         ad(GS_REG_TRXPOS, GS_SET_TRXPOS(ax, ay, bx, by, dir));
-        ad(GS_REG_TRXREG, GS_SET_TRXREG(s_scale * w, s_scale * h));
+        ad(GS_REG_TRXREG, GS_SET_TRXREG(sxp(w), syp(h)));
         ad(GS_REG_TRXDIR, 2);
         tiles_rect(dx, dy, w, h, tile_gs_draw, NULL);
         return 1;

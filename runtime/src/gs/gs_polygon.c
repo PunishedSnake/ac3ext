@@ -10,6 +10,10 @@
 static int s_dither;
 int g_gs_dither = 1;   /* DITHER setting: 0 never dithers, whatever the game asks */
 void gsb_set_dither(int on) { s_dither = on && g_gs_dither; }
+/* 720p is 16-bit on a larger screen: shading and blending are dithered
+ * whatever the game or the DITHER setting asks (raw texels and flat 2D
+ * stay exact) */
+static inline int dither_now(void) { return s_dither || g_gs_output == 2; }
 
 void gsb_polygon(RasterState *rs, const uint32_t *cmd)
 {
@@ -93,7 +97,7 @@ void gsb_polygon(RasterState *rs, const uint32_t *cmd)
     if (maxx - minx > 1023 || maxy - miny > 511) return;
     if (maxx < rs->clip_x0 || minx > rs->clip_x1 + 1 || maxy < rs->clip_y0 || miny > rs->clip_y1 + 1) return;
     if (tex) { p.tpx = rs->tp_x; p.tpy = rs->tp_y; p.depth = rs->tp_depth; p.clutx = rs->clut_x; p.cluty = rs->clut_y; }
-    p.dither_ok = s_dither && (g || (tex && !p.raw));
+    p.dither_ok = dither_now() && (g || (tex && !p.raw));
     if (!p.semi) {
         if (s_fade) p.fade = s_fade;
         else if (s_tfade_end && tz >= 0) {
@@ -136,7 +140,7 @@ void gsb_polygon(RasterState *rs, const uint32_t *cmd)
             AD_PUT(q, GS_REG_RGBAQ, GS_SET_RGBAQ(r, gg, b, a, 0));
             if (tex) AD_PUT(q, GS_REG_UV, GS_SET_UV((base_u + vu[i]) << 4, (base_v + vv[i]) << 4));
         }
-        const int x16 = tx16(sqx(((vx[i] + 1024) << 4) + fx[i])), y16 = tx16(((vy[i] + 1024) << 4) + fy[i]);
+        const int x16 = txx(sqx(((vx[i] + 1024) << 4) + fx[i])), y16 = txy(((vy[i] + 1024) << 4) + fy[i]);
         const uint32_t zv = zmode ? zval(vz[i] >> 2) : 0;
         AD_PUT(q, GS_REG_XYZ2, GS_SET_XYZ(x16, y16, zv));
     }

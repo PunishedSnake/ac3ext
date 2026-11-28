@@ -1,8 +1,8 @@
 /*
  * gs/gs_targets.c - part of the GS backend (runtime/src/gs_backend.c).
  *
- * Render targets: one per displayed PS1 framebuffer, at s_scale times its
- * size, drawn through context 2. There is no PS1 VRAM in GS memory, so:
+ * Render targets: one per displayed PS1 framebuffer, scaled by s_sfx /
+ * s_sfy (2x; 1x; 720p), drawn through context 2. There is no PS1 VRAM in GS memory, so:
  *
  *   - a primitive is drawn into the target its draw area overlaps most
  *     (scissored to that target); one outside every target is dropped (the
@@ -11,7 +11,7 @@
  *   - what the CPU writes into a framebuffer area (g_vram) is scaled into the
  *     target through the staging area (targets_load);
  *   - what the game reads back from a framebuffer area is read from the
- *     target into g_vram (target_readback: every s_scale-th pixel).
+ *     target into g_vram (target_readback: the target pixel at each PS1 pixel's centre).
  *
  * Compiled as part of gs_backend.c (one translation unit: the parts share
  * the backend's private state); not built on its own.
@@ -26,15 +26,15 @@ static void hires_bind(int t, int cx0, int cy0, int cx1, int cy1)
     if (s_hr_cur != t) {
         s_hr_cur = t;
         ad(GS_REG_FRAME_2, GS_SET_FRAME(h->fbp, target_fbw(), GS_PSM_16, 0));
-        ad(GS_REG_XYOFFSET_2, GS_SET_XYOFFSET((1024 + s_scale * h->x) << 4, (1024 + s_scale * h->y) << 4));
+        ad(GS_REG_XYOFFSET_2, GS_SET_XYOFFSET(txx((1024 + h->x) << 4), txy((1024 + h->y) << 4)));
         s_scissor2 = ~0ull;
     }
-    int x0 = s_scale * (cx0 - h->x), x1 = s_scale * (cx1 + 1 - h->x) - 1;
-    int y0 = s_scale * (cy0 - h->y), y1 = s_scale * (cy1 + 1 - h->y) - 1;
+    int x0 = sxp(cx0 - h->x), x1 = sxp(cx1 + 1 - h->x) - 1;
+    int y0 = syp(cy0 - h->y), y1 = syp(cy1 + 1 - h->y) - 1;
     if (x0 < 0) x0 = 0;
     if (y0 < 0) y0 = 0;
-    if (x1 > s_scale * h->w - 1) x1 = s_scale * h->w - 1;
-    if (y1 > s_scale * h->h - 1) y1 = s_scale * h->h - 1;
+    if (x1 > sxp(h->w) - 1) x1 = sxp(h->w) - 1;
+    if (y1 > syp(h->h) - 1) y1 = syp(h->h) - 1;
     uint64_t sc = GS_SET_SCISSOR(x0, x1, y0, y1);
     if (sc != s_scissor2) { s_scissor2 = sc; ad(GS_REG_SCISSOR_2, sc); }
 }
@@ -93,9 +93,9 @@ static void stage_into(int t, int x, int y, int w, int h)
     ad(GS_REG_PRIM, GS_SET_PRIM(6, 0, 1, 0, 0, 0, 1, 1, 0));
     ad(GS_REG_RGBAQ, GS_SET_RGBAQ(0x80, 0x80, 0x80, 0x80, 0));
     ad(GS_REG_UV, GS_SET_UV((x - sx) << 4, 0));
-    ad(GS_REG_XYZ2, GS_SET_XYZ(tx16((x + 1024) << 4), tx16((y + 1024) << 4), 0));
+    ad(GS_REG_XYZ2, GS_SET_XYZ(txx((x + 1024) << 4), txy((y + 1024) << 4), 0));
     ad(GS_REG_UV, GS_SET_UV((x - sx + w) << 4, h << 4));
-    ad(GS_REG_XYZ2, GS_SET_XYZ(tx16((x + w + 1024) << 4), tx16((y + h + 1024) << 4), 0));
+    ad(GS_REG_XYZ2, GS_SET_XYZ(txx((x + w + 1024) << 4), txy((y + h + 1024) << 4), 0));
 }
 
 /* Forget the drawing state context 2 had (after a staging copy or a clear). */
@@ -150,8 +150,8 @@ static void targets_fill(int x, int y, int w, int h, uint32_t rgb)
         hires_bind(t, x0, y0, x1 - 1, y1 - 1);
         ad(GS_REG_PRIM, GS_SET_PRIM(6, 0, 0, 0, 0, 0, 0, 1, 0));
         ad(GS_REG_RGBAQ, GS_SET_RGBAQ(rgb & 0xF8, (rgb >> 8) & 0xF8, (rgb >> 16) & 0xF8, 0, 0));
-        ad(GS_REG_XYZ2, GS_SET_XYZ(tx16((x0 + 1024) << 4), tx16((y0 + 1024) << 4), 0));
-        ad(GS_REG_XYZ2, GS_SET_XYZ(tx16((x1 + 1024) << 4), tx16((y1 + 1024) << 4), 0));
+        ad(GS_REG_XYZ2, GS_SET_XYZ(txx((x0 + 1024) << 4), txy((y0 + 1024) << 4), 0));
+        ad(GS_REG_XYZ2, GS_SET_XYZ(txx((x1 + 1024) << 4), txy((y1 + 1024) << 4), 0));
     }
     if (any) state_forget();
 }
@@ -183,8 +183,8 @@ void gsb_z_frame(void)
     ad(GS_REG_ZBUF_2, GS_SET_ZBUF(ZBUF_FBP, 2, 0));
     ad(GS_REG_PRIM, GS_SET_PRIM(6, 0, 0, 0, 0, 0, 1, 1, 0));
     ad(GS_REG_RGBAQ, GS_SET_RGBAQ(0, 0, 0, 0, 0));
-    ad(GS_REG_XYZ2, GS_SET_XYZ(tx16((r->x + 1024) << 4), tx16((r->y + 1024) << 4), 0));
-    ad(GS_REG_XYZ2, GS_SET_XYZ(tx16((r->x + r->w + 1024) << 4), tx16((r->y + r->h + 1024) << 4), 0));
+    ad(GS_REG_XYZ2, GS_SET_XYZ(txx((r->x + 1024) << 4), txy((r->y + 1024) << 4), 0));
+    ad(GS_REG_XYZ2, GS_SET_XYZ(txx((r->x + r->w + 1024) << 4), txy((r->y + r->h + 1024) << 4), 0));
     s_hr_cur = -1;                                   /* FRAME_2 unmasked again at the next bind */
     s_test = ~0ull;
     s_zmode_cur = -1;

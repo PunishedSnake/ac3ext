@@ -63,17 +63,21 @@ static void fmv_upload(int x0, int y0, int w, int h)
  * What only the GS drew (into a target) is read back into g_vram when the
  * CPU side needs it: a VRAM -> CPU transfer, a copy out of a target, a
  * texture page the game drew into, a target being dropped. A local -> host
- * transfer through the VIF1 FIFO, then every s_scale-th pixel. */
+ * transfer through the VIF1 FIFO, then for each PS1 pixel the target pixel
+ * where it starts (rounded: every second one at 2x). */
 #define VIF1_STAT ((volatile uint32_t *)0x10003C00)
-static qword s_rb[128 * 128 * 2 / 16] __attribute__((aligned(64)));   /* one 64x64 tile at 2x */
+#define RB_W 176                         /* a 64x64 tile at up to 2.5 x 3 (+ qword rounding) */
+#define RB_H 192
+static qword s_rb[RB_W * RB_H * 2 / 16] __attribute__((aligned(64)));
 
 /* Target t's pixels for g_vram (x, y, w, h), w, h <= 64, inside the target. */
 static void readback_rect(int t, int x, int y, int w, int h)
 {
     const HiresTarget *r = &s_hr[t];
     /* transfer whole qwords: start rounded down to 8 target pixels, width up */
-    const int lx = s_scale * (x - r->x), ly = s_scale * (y - r->y);
-    const int ax = lx & ~7, tw = ((lx + s_scale * w + 7) & ~7) - ax, th = s_scale * h;
+    const int lx = sxp(x - r->x), ly = syp(y - r->y);
+    const int ax = lx & ~7, tw = ((sxp_up(x + w - r->x) + 7) & ~7) - ax, th = syp_up(y + h - r->y) - ly;
+    if (tw > RB_W || th > RB_H) return;                     /* (cannot happen with the scales in use) */
     gsb_flush();
     dma_channel_wait(DMA_CHANNEL_GIF, 0);
     s_dma_busy = 0;
@@ -98,12 +102,16 @@ static void readback_rect(int t, int x, int y, int w, int h)
     *GS_REG_BUSDIR = GS_SET_BUSDIR(0);
     *GS_REG_CSR = 2;
     const uint16_t *src = (const uint16_t *)((uintptr_t)s_rb | 0x20000000u);   /* uncached view */
-    const int off = lx - ax;
+    const int px0 = x - r->x, py0 = y - r->y;
     for (int j = 0; j < h; j++) {
-        const uint16_t *row = &src[s_scale * j * tw + off];
+        const int sy = (int)((((int64_t)(py0 + j) * s_sfy) + 0x8000) >> 16) - ly;
+        const uint16_t *row = &src[(sy < th ? sy : th - 1) * tw];
         uint16_t *d = &g_vram[(y + j) * 1024 + x];
-        if (s_scale == 1) memcpy(d, row, (size_t)w * 2);
-        else for (int i = 0; i < w; i++) d[i] = row[2 * i];
+        if (s_sfx == 1 << 16) memcpy(d, row + (lx - ax), (size_t)w * 2);
+        else for (int i = 0; i < w; i++) {
+            const int sx = (int)((((int64_t)(px0 + i) * s_sfx) + 0x8000) >> 16) - ax;
+            d[i] = row[sx < tw ? sx : tw - 1];
+        }
     }
 }
 
@@ -194,18 +202,28 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
         if (!s_hr_off) { targets_drop(); s_hr_off = 1; }
         if (!disp_off) fmv_upload(x0, y0, w, h);
     }
+    const int hd = g_gs_output == 2;
     int hr = -1;
     if (!depth24 && !disp_off) {
         s_hr_off = 0;
-        /* scale: 2x for the game's 320x240 screens with the RESOLUTION
-         * setting on; 1x otherwise (a 640-wide target is the most there is) */
-        const int scale = g_gs_hires && w <= 320 && h <= 240 ? 2 : 1;
-        if (scale != s_scale) { targets_drop(); s_scale = scale; }
+        /* scale: 720p: the buffer is 640 (16:9) or 480 (4:3) wide and 720
+         * lines tall; otherwise 2x for the game's 320x240 screens with the
+         * RESOLUTION setting on, 1x for the rest (640 wide is the most) */
+        int32_t fx, fy;
+        if (hd) { fx = (int32_t)(((g_gs_wide ? 640 : 480) << 16) / w); fy = (int32_t)((720 << 16) / h); }
+        else if (g_gs_hires && w <= 320 && h <= 240) fx = fy = 2 << 16;
+        else fx = fy = 1 << 16;
+        const GsMap *map = hd ? &k_map720 : &k_map480;
+        if (fx != s_sfx || fy != s_sfy || map->fbp1 != s_map.fbp1) {
+            targets_drop();
+            if (map->fbp1 != s_map.fbp1) { s_map = *map; texcache_reset(); state_forget(); }
+            s_sfx = fx; s_sfy = fy;
+        }
         /* a target covers the framebuffer down to the next 256-line edge:
          * the game draws into the rows below the shown ones (240..255) and
          * copies from there (the radar) */
         int th = ((y0 + h + 255) & ~255) - y0;
-        if (th > 512 / s_scale) th = 512 / s_scale;
+        while (syp_up(th) > s_map.hmax) th--;
         if (th < h) th = h;
         for (int t = 0; t < 2; t++)
             if (s_hr[t].valid && s_hr[t].x == x0 && s_hr[t].y == y0 && s_hr[t].w == w && s_hr[t].h == th) hr = t;
@@ -225,7 +243,7 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
             targets_load(x0, y0, w, th);
             s_hr_last = hr;
 #ifdef AC3_TEST_SCRIPT
-            { static int n; if (n++ < 40) rt_log("gs: target %d for framebuffer %d,%d %dx%d (scale %d)\n", hr, x0, y0, w, th, s_scale); }
+            { static int n; if (n++ < 40) rt_log("gs: target %d for framebuffer %d,%d %dx%d (%dx%d)\n", hr, x0, y0, w, th, sxp(w), syp(th)); }
 #endif
         }
     }
@@ -239,10 +257,33 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
     prof_add(PROF_VSYNC_WAIT, t1);
 
     s_shown = hr;
-    if (hr >= 0 && s_scale == 2) {
+    if (hd) {
+        /* 720p: the target (or the movie frame) magnified by the CRTC to
+         * fill the 720 lines; 4:3 pictures are pillarboxed (960 wide) */
+        if (s_crt_mode != 4) { s_crt_mode = 4; SetGsCrt(0, 0x52, 0); }
+        int bw, bh, magv;
+        uint64_t dispfb;
+        if (hr >= 0) {
+            bw = sxp(w); bh = 720; magv = 0;
+            dispfb = GS_SET_DISPFB(s_hr[hr].fbp, target_fbw(), GS_PSM_16, 0, 0);
+        } else {
+            bw = w; bh = h; magv = 720 / h - 1;
+            dispfb = GS_SET_DISPFB(FMV_FBP, 10, GS_PSM_24, 0, 0);
+        }
+        const int out_w = hr >= 0 && g_gs_wide ? 1280 : 960;    /* (movies stay 4:3) */
+        int magh = out_w / bw - 1;
+        if (magh < 0) magh = 0;
+        const int dw = bw * (magh + 1);
+        *GS_REG_PMODE = GS_SET_PMODE(disp_off || (!depth24 && hr < 0) ? 0 : 1, 0, 1, 0, 0, 0xFF);
+        *GS_REG_DISPFB1 = dispfb;
+        *GS_REG_DISPLAY1 = GS_SET_DISPLAY(302 + (1280 - dw) / 2, 24, magh, magv, dw - 1, bh * (magv + 1) - 1);
+        *GS_REG_BGCOLOR = GS_SET_BGCOLOR(0, 0, 0);
+        return;
+    }
+    if (hr >= 0 && s_sfx == 2 << 16) {
         /* VIDEO OUTPUT setting: 480p (component/D-terminal: every line every
          * frame) or NTSC 480i */
-        const int crt = g_gs_480p ? 3 : 2;
+        const int crt = g_gs_output == 1 ? 3 : 2;
         if (s_crt_mode != crt) {
             s_crt_mode = crt;
             if (crt == 3) SetGsCrt(0, 0x50, 0);                     /* 480p (DTV) */

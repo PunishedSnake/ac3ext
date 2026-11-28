@@ -8,21 +8,36 @@
  * the backend's private state); not built on its own.
  */
 /* ---- GS memory map (8 KB pages / 256-byte blocks) ----
- * No PS1 VRAM mirror: targets, Z, staging, palettes and textures. The movie
- * frame (CT24 640x480, 150 pages) reuses the targets' pages (targets are
- * dropped while a 24-bit screen shows). */
-#define TARGET_FBP0    0          /* 640x512 CT16: pages 0..79 */
-#define TARGET_FBP1    80         /* 640x512 CT16: pages 80..159 */
-#define FMV_FBP        0          /* 640x480 CT24: pages 0..149 (over the targets) */
-#define ZBUF_FBP       160        /* 640x512 Z16: pages 160..239 */
-#define STAGE_BLK      (240 * 32) /* 512x128 CT16 staging: pages 240..255 */
+ * No PS1 VRAM mirror: targets, Z, staging, palettes and textures. Two
+ * layouts (the 720p targets are larger, the texture cache smaller); the
+ * movie frame (CT24, at most 640x480: 150 pages) reuses the targets' pages
+ * (targets are dropped while a 24-bit screen shows).
+ *
+ *              480 lines (2x)              720p (640x768 buffers)
+ *   target 0   0..79    640x512 CT16       0..119
+ *   target 1   80..159                     120..239
+ *   Z buffer   160..239 Z16                240..359
+ *   staging    240..255 512x128 CT16       360..375
+ *   palettes   256..259 CT16 256x32        376..379
+ *   textures   260..507 31 slots           380..507 16 slots
+ */
+typedef struct { int fbp1, zbuf, stage_blk, clut_blk, texc0, slots, hmax; } GsMap;
+static const GsMap k_map480 = { 80, 160, 240 * 32, 256 * 32, 260 * 32, 31, 512 };
+static const GsMap k_map720 = { 120, 240, 360 * 32, 376 * 32, 380 * 32, 16, 768 };
+static GsMap s_map = { 80, 160, 240 * 32, 256 * 32, 260 * 32, 31, 512 };
+#define TARGET_FBP0    0
+#define TARGET_FBP1    (s_map.fbp1)
+#define FMV_FBP        0
+#define ZBUF_FBP       (s_map.zbuf)
+#define STAGE_BLK      (s_map.stage_blk)
 #define STAGE_W        512
 #define STAGE_H        128
-#define CLUT_BLK       (256 * 32) /* palettes: CT16 256 wide (four 64x64 pages across), 32 rows: pages 256..259 */
+#define CLUT_BLK       (s_map.clut_blk)
 #define CLUT_ROWS      32
-#define TEXC_BLOCK0    (260 * 32) /* texture cache from page 260 */
+#define TEXC_BLOCK0    (s_map.texc0)
 #define TEXC_SLOT_BLKS 256        /* 64 KB per slot: 256x256 PSMT8 (or PSMT4); a 15-bit page takes two */
-#define TEXC_SLOTS     31         /* pages 260..507 */
+#define TEXC_SLOTS_MAX 31
+#define TEXC_SLOTS     (s_map.slots)
 
 /* ---- packet buffer: one GIF A+D stream ---- */
 #define PKT_QW 16384
@@ -94,19 +109,27 @@ static inline qword *ad_reserve(int k)
 static inline uint32_t fbits(float f) { union { float f; uint32_t u; } c = { f }; return c.u; }
 
 int g_gs_perspective = 1;
-int g_gs_480p;                       /* VIDEO OUTPUT setting: 480p instead of 480i (2x screens) */            /* TEXTURES setting: perspective-correct native polygons */
+int g_gs_output;                     /* VIDEO OUTPUT setting: 0 480i, 1 480p, 2 720p */
+int g_gs_wide;                       /* SCREEN setting: 16:9 (720p draws 640 wide, else 480) */
 
 /* ---- GS register state cache ---- */
 static uint64_t s_tex0 = ~0ull, s_clamp = ~0ull, s_test = ~0ull, s_alpha = ~0ull, s_texclut = ~0ull;
 static int s_fba = -1, s_dthe = -1, s_pabe = -1;
 
 /* ---- render targets (gs_targets.c) ----
- * One per displayed PS1 framebuffer, s_scale times its size; every primitive
+ * One per displayed PS1 framebuffer, scaled (s_sfx, s_sfy); every primitive
  * draws into the target its draw area falls in, through drawing context 2
  * (context 1 is not used for drawing). */
 typedef struct { int valid, x, y, w, h, fbp; } HiresTarget;
-static HiresTarget s_hr[2] = { { 0, 0, 0, 0, 0, TARGET_FBP0 }, { 0, 0, 0, 0, 0, TARGET_FBP1 } };
-static int s_scale = 2;              /* 2x, or 1x with RESOLUTION 240 LINES */
+static HiresTarget s_hr[2] = { { 0, 0, 0, 0, 0, 0 }, { 0, 0, 0, 0, 0, 80 } };
+/* Target scale per axis, 16.16: 2x (480 lines), 1x (RESOLUTION 240 LINES),
+ * or 720p: 640 / 480 across (16:9 / 4:3) by 720 lines down. */
+static int32_t s_sfx = 2 << 16, s_sfy = 2 << 16;
+static inline int sxp(int px) { return (int)(((int64_t)px * s_sfx) >> 16); }     /* PS1 pixels -> target pixels */
+static inline int syp(int px) { return (int)(((int64_t)px * s_sfy) >> 16); }
+static inline int sxp_up(int px) { return (int)(((int64_t)px * s_sfx + 0xFFFF) >> 16); }
+static inline int syp_up(int px) { return (int)(((int64_t)px * s_sfy + 0xFFFF) >> 16); }
+static inline int scale_whole(void) { return !(s_sfx & 0xFFFF) && !(s_sfy & 0xFFFF); }
 static int s_hr_draw = -1;           /* target of the primitive being drawn, -1 = none (dropped) */
 static int s_hr_off;                 /* no targets: a 24-bit screen (the movie frame is over them) */
 extern int g_gs_hires;               /* the RESOLUTION setting (gs_targets.c) */
@@ -115,8 +138,9 @@ static uint64_t s_scissor2 = ~0ull;
 static void hires_select(int clip_x0, int clip_y0, int clip_x1, int clip_y1);
 static void targets_load(int x, int y, int w, int h);
 static int target_readback(int x, int y, int w, int h);
-/* a PS1 GS coordinate (12.4, offset 1024) into the bound target's */
-static inline int tx16(int v) { return s_scale == 2 ? (2 * v - (1024 << 4)) & 0xFFFF : v; }
+/* a PS1 GS coordinate (12.4, offset 1024) into the targets' */
+static inline int txx(int v) { return ((int)(((int64_t)(v - (1024 << 4)) * s_sfx) >> 16) + (1024 << 4)) & 0xFFFF; }
+static inline int txy(int v) { return ((int)(((int64_t)(v - (1024 << 4)) * s_sfy) >> 16) + (1024 << 4)) & 0xFFFF; }
 
 /* ---- Z buffer (the 3D world, context 2) ----
  * The 3D world's primitives whose vertices have a known depth are drawn with

@@ -10,7 +10,7 @@
  */
 /* ---- texture cache for 4/8-bit pages ---- */
 typedef struct { int tpx, tpy, depth; uint32_t ver; uint32_t used; int valid; } TexSlot;
-static TexSlot s_slots[TEXC_SLOTS];
+static TexSlot s_slots[TEXC_SLOTS_MAX];
 static uint32_t s_use_clock;
 static uint32_t s_warn_gs_texture;
 
@@ -237,3 +237,12 @@ static inline int sqx(int x16)
     return s_sq ? s_sq_c + (int)(((int64_t)(x16 - s_sq_c) * s_sq) >> 16) : x16;
 }
 
+
+/* The memory map changed (480 lines <-> 720p): nothing cached is where it was. */
+static void texcache_reset(void)
+{
+    for (int i = 0; i < TEXC_SLOTS_MAX; i++) s_slots[i].valid = 0;
+    for (int r = 0; r < CLUT_ROWS; r++) s_clut[r].valid = 0;
+    for (int m = 0; m < TMEMO_N; m++) s_tmemos[m].valid = 0;
+    for (int m = 0; m < CMEMO_N; m++) s_cmemos[m].valid = 0;
+}
