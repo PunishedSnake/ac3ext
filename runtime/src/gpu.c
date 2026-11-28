@@ -13,6 +13,7 @@
 #include "devices.h"
 #include "gpu_internal.h"
 #include "ac3/zone.h"
+#include "ac3/far_vu.h"
 #if defined(_EE) && !defined(AC3_SWRAST)
 #define AC3_GS 1
 #include "gs_backend.h"
@@ -134,9 +135,30 @@ static void gs_line(RasterState *rs, uint32_t c0, uint32_t xy0, uint32_t c1, uin
 
 uint32_t g_gp0_cyc[8], g_gp0_cnt[8], g_ll_cyc;
 static void exec_gp0_impl(void);
+#if defined(_EE) && defined(AC3_PROF_NATIVE)
+extern uint32_t g_gpu_cmd_addr;
+uint32_t g_exec_by_pass[Z_COUNT + 1][2];   /* emulated primitives per pass that made them: cycles, count */
+uint32_t g_exec_by_op[8][2];
+#endif
 static void exec_gp0(void)
 {
     ZONE(Z_G_EXEC);
+#if defined(_EE) && defined(AC3_PROF_NATIVE)
+    extern u32 g_zone_packet_range[][2];
+    const uint32_t ec0 = zone_now();
+    struct ExecTail { uint32_t c0, op; };
+    void exec_tail(struct ExecTail *t) {
+        int z = Z_COUNT;
+        for (int k = 0; k < Z_COUNT; k++)
+            if (g_gpu_cmd_addr >= g_zone_packet_range[k][0] && g_gpu_cmd_addr < g_zone_packet_range[k][1]) { z = k; break; }
+        const uint32_t d = zone_now() - t->c0;
+        g_exec_by_pass[z][0] += d; g_exec_by_pass[z][1]++;
+        const uint32_t op = t->op;
+        const int c = op < 0x20 ? 0 : op < 0x40 ? (op & 0x08 ? 2 : 1) : op < 0x60 ? 3 : op < 0x80 ? 4 : op < 0xE0 ? 5 : 6;
+        g_exec_by_op[c][0] += d; g_exec_by_op[c][1]++;
+    }
+    struct ExecTail et __attribute__((cleanup(exec_tail))) = { ec0, s_cmd[0] >> 24 };
+#endif
     PROF_D(uint32_t t0 = prof_now(); uint32_t op = s_cmd[0] >> 24;)
     exec_gp0_impl();
     PROF_D(int c = op < 0x20 ? 0 : op < 0x40 ? 1 : op < 0x60 ? 2 : op < 0x80 ? 3 : op < 0xE0 ? 4 : 5;
@@ -429,6 +451,7 @@ __attribute__((weak)) void gte_subpixel_frame(void) {}
 void gpu_dma_linked_list(uint32_t addr) { ZONE(Z_GPU_LIST); PROF_D(uint32_t t0 = prof_now();) PROF_IN(4); gpu_dma_linked_list_impl(addr); gte_subpixel_frame(); PROF_OUT(); PROF_D(g_ll_cyc += prof_now() - t0;) }
 static void gpu_dma_linked_list_impl(uint32_t addr)
 {
+    ZONE(Z_G_WALK);
     const uint32_t *ram = (const uint32_t *)g_ram;
     s_in_hud = 0;
     if (s_hud_lists) s_hud_lists--;
@@ -436,13 +459,14 @@ static void gpu_dma_linked_list_impl(uint32_t addr)
     if (s_far[1].lists) s_far[1].lists--;
     for (int k = 0; k < 2; k++) if (s_np[k].lists && !--s_np[k].lists) { s_np[k].count = 0; vut_clear(&s_np[k]); }
     if (s_fade_lists && !--s_fade_lists) gsb_set_terrain_fade(0);
-    gsb_set_world_z(0);
+    gsb_set_world_z(0); s_world_on = 0;
     if (pool_busy(&s_np[0]) || pool_busy(&s_np[1])) gsb_z_frame();   /* a 3D world frame: a clear Z buffer */
     if (s_hud_lists || s_far[0].lists || s_far[1].lists || pool_busy(&s_np[0]) || pool_busy(&s_np[1])) { s_hooks = 1; hooks_range(); }
     else s_hooks = 0;
     for (int guard = 0; guard < 0x40000; guard++) {
         uint32_t hdr = ram[(addr & 0x1FFFFC) >> 2];
         if (s_hooks) {      /* (slow path only while an enhancement hook is on) */
+            ZONE(Z_G_HOOK);
             hud_node(addr);
             while (!(hdr & 0xFF800000u) && ++guard < 0x40000) { addr = hdr; hud_node(addr); hdr = ram[(addr & 0x1FFFFC) >> 2]; }
         }

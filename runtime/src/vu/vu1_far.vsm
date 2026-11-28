@@ -1,0 +1,468 @@
+; runtime/src/vu/vu1_far.vsm - VU1 microprogram: the far terrain rings (view
+; distance option), projected on VU1 (runtime/src/gs/gs_vu1_far.c).
+;
+; Two modes (word 4.z): 0 transforms a tile's vertices in place, 1 draws a
+; chunk of its quads from them.
+;
+; VU1 data memory:
+;   0..2   view rotation columns (r00 r10 r20 0), (r01 r11 r21 0), (r02 r12 r22 0)
+;   3      the tile's origin in view space (ox, oy, oz, fade: 1 = its quads fade)
+;   4      integers: (vertices, quads, mode, first material of the tile's set)
+;   5      projection (PX, PY, XO, YO): GS X = vx / vz PX + XO (12.4), same in Y
+;   6      depth cue (fc_r, fc_g, fc_b in 1/65536 units, 1/4096)
+;   7      depth cue factor (A, QMAX, K1, K0): ir0 = K0 + K1 min(A / vz, QMAX), 0..4096
+;   8      fade (kf, -, 121, farthest): alpha = (farthest - vz) kf, 0..255
+;   9      (-1/4, 65279, 4096, 255): Z = 65279 - vz / 4
+;   10     (65520, 65520, 0, -1): the GS coordinate limit
+;   11     (128, 1/256, 0, 0)
+;   12     EOP tag
+;   13+6m  material m: a GIF A+D packet (TEXCLUT, TEX0, ALPHA, ZBUF), the quad tag
+;   109+i  vertex i: (x, y, z, -) model space; transformed: (X, Y, vz, Q = 1/vz),
+;          Q = -1 if it cannot be drawn (behind the near plane, off the GS range)
+;   365+9q quad q, V4-8 of its words: (i0, i1, i2, i3), (u0, v0, -, -),
+;          (u1, v1, -, -), (u2, v2, u3, v3), colours c0..c3, (material, cue vertex, -, -)
+;   OUT    the GS packets, from 581 on
+		.vu
+		.align 4
+		.global	vu1_far_start
+		.global	vu1_far_end
+vu1_far_start:
+	NOP					ilw.z VI01, 4(VI00)
+	NOP					ilw.x VI07, 4(VI00)
+	NOP					ilw.y VI08, 4(VI00)
+	NOP					ilw.w VI09, 4(VI00)
+	NOP					ibne VI01, VI00, quads
+	NOP					NOP
+; ---- mode 0: the tile's vertices ----
+	NOP					lq VF01, 0(VI00)
+	NOP					lq VF02, 1(VI00)
+	NOP					lq VF03, 2(VI00)
+	NOP					lq VF04, 3(VI00)
+	NOP					lq VF05, 5(VI00)
+	NOP					lq VF19, 8(VI00)
+	NOP					lq VF14, 10(VI00)
+	NOP					iaddiu VI02, VI00, 109
+	NOP					iaddiu VI15, VI00, 0xE0
+	NOP					iaddiu VI14, VI00, 0xC0
+xloop:
+	NOP					lq VF06, 0(VI02)
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	mulax.xyz ACC, VF01, VF06x		NOP
+	madday.xyz ACC, VF02, VF06y		NOP
+	maddaz.xyz ACC, VF03, VF06z		NOP
+	maddw.xyz VF07, VF04, VF00w		NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					div Q, VF00w, VF07z
+	NOP					waitq
+	mulq.xy VF08, VF07, Q			NOP
+	mulq.w VF08, VF00, Q			NOP
+	addz.z VF08, VF00, VF07z		NOP
+	subz.z VF09, VF07, VF19z		NOP
+	NOP					NOP
+	NOP					NOP
+	mul.xy VF08, VF08, VF05			NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	addz.x VF08, VF08, VF05z		NOP
+	addw.y VF08, VF08, VF05w		NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	add.xy VF09, VF08, VF00			NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	addx.xyz VF09, VF09, VF00x		NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					fmand VI13, VI15
+	NOP					NOP
+	NOP					ibne VI13, VI00, xbad
+	NOP					NOP
+	sub.xy VF09, VF14, VF08			NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	addx.xy VF09, VF09, VF00x		NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					fmand VI13, VI14
+	NOP					NOP
+	NOP					ibeq VI13, VI00, xstore
+	NOP					NOP
+xbad:
+	mulw.w VF08, VF00, VF14w		NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+xstore:
+	NOP					sq VF08, 0(VI02)
+	NOP					iaddiu VI02, VI02, 1
+	NOP					isubiu VI07, VI07, 1
+	NOP					NOP
+	NOP					ibne VI07, VI00, xloop
+	NOP					NOP
+	NOP[E]					NOP
+	NOP					NOP
+; ---- mode 1: a chunk of the tile's quads ----
+quads:
+	NOP					lq VF12, 6(VI00)
+	NOP					lq VF13, 12(VI00)
+	NOP					lq VF15, 11(VI00)
+	NOP					lq VF18, 7(VI00)
+	NOP					lq VF19, 8(VI00)
+	NOP					lq VF24, 9(VI00)
+	NOP					lq VF04, 3(VI00)
+	NOP					iadd VI01, VI08, VI00
+	NOP					iaddiu VI02, VI00, 365
+	NOP					iaddiu VI03, VI00, 581
+	NOP					iaddiu VI04, VI00, 581
+	NOP					iaddiu VI05, VI00, 0x7fff
+	NOP					iaddiu VI11, VI00, 109
+	NOP					iaddiu VI15, VI00, 0xB9
+	sub.w VF20, VF00, VF00			NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	addw.y VF19, VF00, VF04w		NOP
+qloop:
+	NOP					ilw.x VI10, 8(VI02)
+	NOP					NOP
+	NOP					iadd VI10, VI10, VI09
+	NOP					NOP
+	NOP					ibeq VI10, VI05, same
+	NOP					NOP
+	NOP					ibeq VI03, VI04, nochunk
+	NOP					NOP
+	NOP					sq VF13, 0(VI03)
+	NOP					iaddiu VI03, VI03, 1
+	NOP					xgkick VI04
+nochunk:
+	NOP					iadd VI12, VI10, VI10
+	NOP					iadd VI13, VI12, VI12
+	NOP					iadd VI12, VI12, VI13
+	NOP					iaddiu VI12, VI12, 13
+	NOP					xgkick VI12
+	NOP					iaddiu VI14, VI12, 5
+	NOP					iadd VI05, VI10, VI00
+	NOP					iadd VI04, VI03, VI00
+same:
+	NOP					lq VF14, 0(VI14)
+	NOP					lq VF01, 0(VI02)
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					mtir VI06, VF01x
+	NOP					mtir VI07, VF01y
+	NOP					mtir VI12, VF01z
+	NOP					mtir VI13, VF01w
+	NOP					iadd VI06, VI06, VI11
+	NOP					iadd VI07, VI07, VI11
+	NOP					iadd VI12, VI12, VI11
+	NOP					iadd VI13, VI13, VI11
+	NOP					lq VF02, 0(VI06)
+	NOP					lq VF03, 0(VI07)
+	NOP					lq VF04, 0(VI12)
+	NOP					lq VF05, 0(VI13)
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	; tests: VF22 = (max(t0, -t1), -, min Q, farthest - min vz)
+	mini.z VF26, VF02, VF03			NOP
+	addw.z VF22, VF00, VF02w		NOP
+	sub.xy VF27, VF03, VF02			NOP
+	sub.xy VF28, VF04, VF02			NOP
+	mini.z VF26, VF26, VF04			NOP
+	miniw.z VF22, VF22, VF03w		NOP
+	NOP					NOP
+	NOP					NOP
+	muly.x VF29, VF27, VF28y		NOP
+	mulx.y VF29, VF27, VF28x		NOP
+	mini.z VF26, VF26, VF05			NOP
+	miniw.z VF22, VF22, VF04w		NOP
+	sub.xy VF27, VF03, VF05			NOP
+	sub.xy VF28, VF04, VF05			NOP
+	miniw.z VF22, VF22, VF05w		NOP
+	suby.x VF29, VF29, VF29y		NOP
+	NOP					NOP
+	NOP					NOP
+	muly.x VF30, VF27, VF28y		NOP
+	mulx.y VF30, VF27, VF28x		NOP
+	subz.w VF22, VF19, VF26z		NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	suby.x VF30, VF30, VF30y		NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	subx.y VF29, VF00, VF30x		NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	maxy.x VF22, VF29, VF29y		NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	addx.xzw VF22, VF22, VF00x		NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					fmand VI13, VI15
+	NOP					NOP
+	NOP					ibne VI13, VI00, next
+	NOP					NOP
+	; the depth cue from the quad's cue vertex
+	NOP					lq VF08, 8(VI02)
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					mtir VI13, VF08y
+	NOP					NOP
+	NOP					iadd VI13, VI13, VI11
+	NOP					NOP
+	NOP					lq VF25, 0(VI13)
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	mulw.x VF26, VF18, VF25w		NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	miniy.x VF26, VF26, VF18y		NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	mulz.x VF26, VF26, VF18z		NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	addw.x VF26, VF26, VF18w		NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	maxx.x VF26, VF26, VF00x		NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	miniz.x VF26, VF26, VF24z		NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	mulw.x VF16, VF26, VF12w		NOP
+	mulx.xyz VF17, VF12, VF26x		NOP
+	NOP					sq VF14, 0(VI03)
+	; vertex 0
+	NOP					lq VF06, 1(VI02)
+	NOP					lq VF07, 4(VI02)
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	itof0 VF06, VF06			NOP
+	itof0 VF07, VF07			NOP
+	subz.w VF27, VF19, VF02z		NOP
+	add.xy VF20, VF02, VF00			NOP
+	mulw.xy VF06, VF06, VF02w		NOP
+	mulx.xyz VF08, VF07, VF16x		NOP
+	mulx.w VF27, VF27, VF19x		NOP
+	mulx.z VF20, VF02, VF24x		NOP
+	muly.xy VF06, VF06, VF15y		NOP
+	sub.xyz VF07, VF07, VF08		NOP
+	maxx.w VF27, VF27, VF00x		NOP
+	addy.z VF20, VF20, VF24y		NOP
+	addw.z VF06, VF00, VF02w		NOP
+	add.xyz VF07, VF07, VF17		NOP
+	miniw.w VF27, VF27, VF24w		NOP
+	maxx.z VF20, VF20, VF00x		NOP
+	NOP					NOP
+	maxx.xyz VF07, VF07, VF00x		NOP
+	subx.w VF27, VF27, VF15x		NOP
+	ftoi0.xyz VF20, VF20			NOP
+	NOP					NOP
+	miniw.xyz VF07, VF07, VF24w		NOP
+	muly.w VF27, VF27, VF19y		NOP
+	NOP					sq.xyz VF06, 1(VI03)
+	NOP					sq VF20, 3(VI03)
+	NOP					NOP
+	addx.w VF27, VF27, VF15x		NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	addx.w VF07, VF27, VF00x		NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	ftoi0 VF07, VF07			NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					sq VF07, 2(VI03)
+	; vertex 1
+	NOP					lq VF06, 2(VI02)
+	NOP					lq VF07, 5(VI02)
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	itof0 VF06, VF06			NOP
+	itof0 VF07, VF07			NOP
+	subz.w VF27, VF19, VF03z		NOP
+	add.xy VF20, VF03, VF00			NOP
+	mulw.xy VF06, VF06, VF03w		NOP
+	mulx.xyz VF08, VF07, VF16x		NOP
+	mulx.w VF27, VF27, VF19x		NOP
+	mulx.z VF20, VF03, VF24x		NOP
+	muly.xy VF06, VF06, VF15y		NOP
+	sub.xyz VF07, VF07, VF08		NOP
+	maxx.w VF27, VF27, VF00x		NOP
+	addy.z VF20, VF20, VF24y		NOP
+	addw.z VF06, VF00, VF03w		NOP
+	add.xyz VF07, VF07, VF17		NOP
+	miniw.w VF27, VF27, VF24w		NOP
+	maxx.z VF20, VF20, VF00x		NOP
+	NOP					NOP
+	maxx.xyz VF07, VF07, VF00x		NOP
+	subx.w VF27, VF27, VF15x		NOP
+	ftoi0.xyz VF20, VF20			NOP
+	NOP					NOP
+	miniw.xyz VF07, VF07, VF24w		NOP
+	muly.w VF27, VF27, VF19y		NOP
+	NOP					sq.xyz VF06, 4(VI03)
+	NOP					sq VF20, 6(VI03)
+	NOP					NOP
+	addx.w VF27, VF27, VF15x		NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	addx.w VF07, VF27, VF00x		NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	ftoi0 VF07, VF07			NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					sq VF07, 5(VI03)
+	; vertex 2: u2, v2 are the x, y of record word 3
+	NOP					lq VF06, 3(VI02)
+	NOP					lq VF07, 6(VI02)
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	itof0 VF06, VF06			NOP
+	itof0 VF07, VF07			NOP
+	subz.w VF27, VF19, VF04z		NOP
+	add.xy VF20, VF04, VF00			NOP
+	mulw.xy VF09, VF06, VF04w		NOP
+	mulw.zw VF06, VF06, VF05w		NOP
+	mulx.xyz VF08, VF07, VF16x		NOP
+	mulx.w VF27, VF27, VF19x		NOP
+	mulx.z VF20, VF04, VF24x		NOP
+	muly.xy VF09, VF09, VF15y		NOP
+	muly.zw VF06, VF06, VF15y		NOP
+	sub.xyz VF07, VF07, VF08		NOP
+	maxx.w VF27, VF27, VF00x		NOP
+	addy.z VF20, VF20, VF24y		NOP
+	addw.z VF09, VF00, VF04w		NOP
+	add.xyz VF07, VF07, VF17		NOP
+	miniw.w VF27, VF27, VF24w		NOP
+	maxx.z VF20, VF20, VF00x		NOP
+	NOP					NOP
+	maxx.xyz VF07, VF07, VF00x		NOP
+	subx.w VF27, VF27, VF15x		NOP
+	ftoi0.xyz VF20, VF20			NOP
+	NOP					NOP
+	miniw.xyz VF07, VF07, VF24w		NOP
+	muly.w VF27, VF27, VF19y		NOP
+	NOP					sq.xyz VF09, 7(VI03)
+	NOP					sq VF20, 9(VI03)
+	NOP					NOP
+	addx.w VF27, VF27, VF15x		NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	addx.w VF07, VF27, VF00x		NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	ftoi0 VF07, VF07			NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					sq VF07, 8(VI03)
+	; vertex 3: u3, v3 are the z, w of record word 3 (scaled by vertex 3's Q above)
+	NOP					lq VF07, 7(VI02)
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	itof0 VF07, VF07			NOP
+	subz.w VF27, VF19, VF05z		NOP
+	add.xy VF20, VF05, VF00			NOP
+	addz.x VF09, VF00, VF06z		NOP
+	addw.y VF09, VF00, VF06w		NOP
+	mulx.xyz VF08, VF07, VF16x		NOP
+	mulx.w VF27, VF27, VF19x		NOP
+	mulx.z VF20, VF05, VF24x		NOP
+	addw.z VF09, VF00, VF05w		NOP
+	sub.xyz VF07, VF07, VF08		NOP
+	maxx.w VF27, VF27, VF00x		NOP
+	addy.z VF20, VF20, VF24y		NOP
+	add.xyz VF07, VF07, VF17		NOP
+	miniw.w VF27, VF27, VF24w		NOP
+	maxx.z VF20, VF20, VF00x		NOP
+	NOP					NOP
+	maxx.xyz VF07, VF07, VF00x		NOP
+	subx.w VF27, VF27, VF15x		NOP
+	ftoi0.xyz VF20, VF20			NOP
+	NOP					NOP
+	miniw.xyz VF07, VF07, VF24w		NOP
+	muly.w VF27, VF27, VF19y		NOP
+	NOP					sq.xyz VF09, 10(VI03)
+	NOP					sq VF20, 12(VI03)
+	NOP					NOP
+	addx.w VF27, VF27, VF15x		NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	addx.w VF07, VF27, VF00x		NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	ftoi0 VF07, VF07			NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					sq VF07, 11(VI03)
+	NOP					iaddiu VI03, VI03, 13
+next:
+	NOP					iaddiu VI02, VI02, 9
+	NOP					isubiu VI01, VI01, 1
+	NOP					NOP
+	NOP					ibne VI01, VI00, qloop
+	NOP					NOP
+	; the rest: an EOP tag, then kick (if anything was built)
+	NOP					ibeq VI03, VI04, done
+	NOP					NOP
+	NOP					sq VF13, 0(VI03)
+	NOP					NOP
+	NOP					xgkick VI04
+done:
+	NOP[E]					NOP
+	NOP					NOP
+		.align 4
+vu1_far_end:

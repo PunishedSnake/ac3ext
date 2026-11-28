@@ -88,7 +88,23 @@ these add up to about 27 ms of it.
    Result: ~300 far quads per field off the EE path, game time 1035 ->
    1011-1025 ms per 60 frames. The near (subdivided) terrain and the fade
    band still go the EE way.
-4. **Projection on VU1**: view-space vertices instead of projected ones, so
+3b. **Overheads found on the way** *(done)*: the per-node list hook was
+   ~1.4 ms per field of bookkeeping (now set-once flags, one subtract per
+   pool); the sky-strip copies that build the terrain's fog palettes forced
+   a GS readback each (1.6 ms per field) because their 16-row source strips
+   under each framebuffer share 64x64 dirty tiles with the picture: those
+   rows now have their own dirty bits. 1035 -> 971 ms per 60 frames.
+4. **Projection on VU1** *(started: the far terrain rings)*:
+   `vu/vu1_far.vsm`, `gs/gs_vu1_far.c`, `ac3/far_vu.h`. The view-distance
+   rings hand VU1 each tile's float model and its view-space origin; VU1
+   transforms and projects the vertices in place (mode 0), then draws the
+   quads (mode 1): drops back faces, vertices behind the near plane or off
+   the GS range and quads wholly past the far end, computes the GTE depth
+   cue from the quad's cue vertex, the fade alpha, Z and perspective ST.
+   The EE only picks and sorts tiles: 3.0 ms -> 0.65 ms per frame while
+   drawing 412 tiles at full reach instead of 190 at the 55% the time budget
+   allowed; game time 971 -> 855 ms per 60 frames.
+   Next the same for the game's own terrain and models: 
    VU1 also does the perspective divide at target resolution (exact sub-pixel
    positions without the fraction side channel). Models (lit, depth-cued)
    follow the same way; this is what AC5's VU1 renderer does.

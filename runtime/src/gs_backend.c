@@ -54,6 +54,7 @@
 #include "gs/gs_polygon.c"
 #include "gs/gs_native.c"
 #include "gs/gs_vu1_terrain.c"
+#include "gs/gs_vu1_far.c"
 #include "gs/gs_prims2d.c"
 #include "gs/gs_display.c"
 

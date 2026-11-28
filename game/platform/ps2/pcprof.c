@@ -60,12 +60,12 @@ static const char *const zone_names[Z_COUNT] = {
     "tick", "draw", "effects", "segments", "models", "world", "terrain", "far", "sky",
     "hud", "messages", "face", "cockpit", "gpu-list", "gte", "spu", "present", "view",
     "t-list", "t-project", "t-polys", "t-patch",
-    "g-poly", "g-state", "g-tex", "g-sync", "g-flush", "g-rect", "g-exec", "g-look", "g-emit", "g-mark", "g-native", "g-clut", "n-pre", "n-emit", "n-page" };
+    "g-poly", "g-state", "g-tex", "g-sync", "g-flush", "g-rect", "g-exec", "g-look", "g-emit", "g-mark", "g-native", "g-clut", "n-pre", "n-emit", "n-page", "g-hook", "g-walk" };
 
 void pcprof_dump(void)
 {
     {   /* zones: ms per field over the last 600 fields */
-        char line[512];
+        char line[1024];
         int n = 0;
         for (int z = 0; z < Z_COUNT; z++) {
             const u32 us100 = (u32)(g_zone_cycles[z] / 600 / 2949);   /* 0.01 ms */
@@ -73,8 +73,9 @@ void pcprof_dump(void)
             n += snprintf(line + n, sizeof line - n, " %s %u.%02u/%u", zone_names[z], (unsigned)(us100 / 100), (unsigned)(us100 % 100),
                           (unsigned)(g_zone_calls[z] / 600));
             g_zone_cycles[z] = 0; g_zone_calls[z] = 0;
+            if (n > 300) { rt_log("zones (ms/field):%s\n", line); n = 0; line[0] = 0; }   /* (the log's line limit) */
         }
-        rt_log("zones (ms/field):%s\n", line);
+        if (n) rt_log("zones (ms/field):%s\n", line);
         n = 0;
         for (int z = 0; z < Z_COUNT; z++) {
             if (!g_zone_packet_bytes[z]) continue;
@@ -82,6 +83,27 @@ void pcprof_dump(void)
             g_zone_packet_bytes[z] = 0;
         }
         rt_log("PS1 packet bytes/field:%s\n", line);
+        {   /* emulated primitives by the pass that made them, and by kind */
+            extern u32 g_exec_by_pass[Z_COUNT + 1][2], g_exec_by_op[8][2];
+            static const char *const kinds[8] = { "misc", "tri", "quad", "line", "rect", "vram", "env", "?" };
+            n = 0;
+            for (int z = 0; z <= Z_COUNT; z++) {
+                if (!g_exec_by_pass[z][1]) continue;
+                const u32 us100 = g_exec_by_pass[z][0] / 600 / 2949;
+                n += snprintf(line + n, sizeof line - n, " %s %u.%02u/%u", z < Z_COUNT ? zone_names[z] : "other",
+                              (unsigned)(us100 / 100), (unsigned)(us100 % 100), (unsigned)(g_exec_by_pass[z][1] / 600));
+                g_exec_by_pass[z][0] = g_exec_by_pass[z][1] = 0;
+            }
+            rt_log("exec by pass:%s\n", line);
+            n = 0;
+            for (int c = 0; c < 8; c++) {
+                if (!g_exec_by_op[c][1]) continue;
+                const u32 us100 = g_exec_by_op[c][0] / 600 / 2949;
+                n += snprintf(line + n, sizeof line - n, " %s %u.%02u/%u", kinds[c], (unsigned)(us100 / 100), (unsigned)(us100 % 100), (unsigned)(g_exec_by_op[c][1] / 600));
+                g_exec_by_op[c][0] = g_exec_by_op[c][1] = 0;
+            }
+            rt_log("exec by kind:%s\n", line);
+        }
         n = 0;
         for (int z = 0; z < Z_COUNT; z++) {
             const u32 *c = g_zone_subpx[z];

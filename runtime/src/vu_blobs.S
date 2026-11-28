@@ -13,3 +13,9 @@ vu1_terrain_code:
 	.incbin VU1_TERRAIN_BIN
 	.globl vu1_terrain_code_end
 vu1_terrain_code_end:
+	.align 4
+	.globl vu1_far_code
+vu1_far_code:
+	.incbin VU1_FAR_BIN
+	.globl vu1_far_code_end
+vu1_far_code_end:

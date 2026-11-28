@@ -58,6 +58,7 @@ typedef struct { u32 addr, v0, q0; u16 nv, nq; } FtModel;
 static FtModel s_model[512];
 static FtVertex s_vpool[FT_VPOOL];
 static FtQuad s_qpool[FT_QPOOL];
+static u32 s_vq[FT_QPOOL][FAR_VU_QUAD_WORDS];   /* the same quads as words for VU1 (ac3/far_vu.h) */
 static u32 s_vused, s_qused, s_key[3];
 
 static const FtModel *model_of(u32 index, u32 addr)
@@ -105,6 +106,10 @@ static const FtModel *model_of(u32 index, u32 addr)
             q->uv0 = mem_r32(p + 20); q->uv1 = mem_r32(p + 24); q->uv23 = mem_r32(p + 28);
             q->rgbc = mem_r32(p + 32);
             if (gouraud) for (u32 k = 0; k < 3; ++k) q->col[k] = mem_r32(p + 36 + 4 * k);
+            u32 *vq = s_vq[s_qused];
+            vq[0] = indices; vq[1] = q->uv0; vq[2] = q->uv1; vq[3] = q->uv23; vq[4] = q->rgbc;
+            for (u32 k = 0; k < 3; ++k) vq[5 + k] = gouraud ? q->col[k] : q->rgbc;
+            vq[8] = AC3_MIN(3 * (q->idx[0] / 3u) + 2u, nverts - 1u) << 8;   /* the cue vertex, as below */
             ++s_qused; ++m->nq;
         }
     }
@@ -120,6 +125,11 @@ static void models_sync(u32 grid, u32 models, u32 table)
 }
 
 static FarPoly s_polys[FT_MAX_POLYS];
+#define FT_VTILES 1024
+#define FT_VBANDS 64
+static FarVuTile s_vtile[2][FT_VTILES], s_vsorted[2][FT_VTILES];
+static FarVuFrame s_vframe[2];
+static u16 s_vband[FT_VBANDS], s_vnext[FT_VTILES];
 static u32 s_out[2][FT_MAX_POLYS * 13 + 4];
 static u16 s_bucket_head[FT_BUCKETS], s_next[FT_MAX_POLYS];
 
@@ -322,6 +332,10 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
 
     u32 st_proj = 0;
     u32 count = 0, st_tiles = 0, st_verts = 0, st_quads = 0, st_bad = 0, st_back = 0;
+    /* VU1: the tiles as they are, far to near by their centre's depth */
+    const int vu = display_far_vu_ok();
+    u32 nvt = 0;
+    if (vu) for (u32 i = 0; i < FT_VBANDS; ++i) s_vband[i] = 0xFFFF;
     for (u32 i = 0; i < FT_BUCKETS; ++i) s_bucket_head[i] = 0xFFFF;
     s_page_count = 0;
 
@@ -367,6 +381,21 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
                 const float ox = r[0][0] * rx + r[0][1] * ry + r[0][2] * rz;
                 const float oy = r[1][0] * rx + r[1][1] * ry + r[1][2] * rz;
                 const float oz = depth;
+                if (vu) {
+                    if (nvt >= FT_VTILES || m->nv > 256) continue;
+                    FarVuTile *vt = &s_vtile[buf][nvt];
+                    vt->o[0] = ox; vt->o[1] = oy; vt->o[2] = oz;
+                    vt->fade = depth + FT_TILE_REACH > fade_from;
+                    vt->verts = &s_vpool[m->v0].x; vt->nv = m->nv;
+                    vt->quads = (const uint32_t *)s_vq[m->q0]; vt->nq = m->nq;
+                    u32 band = (u32)(s32)((depth - nearest) * (FT_VBANDS / (farthest - nearest + 1.0f)));
+                    if (band >= FT_VBANDS) band = FT_VBANDS - 1;
+                    s_vnext[nvt] = s_vband[band];
+                    s_vband[band] = (u16)nvt;
+                    ++nvt;
+                    st_verts += m->nv; st_quads += m->nq;
+                    continue;
+                }
 
                 /* project the tile's vertices */
                 static u32 word[258];
@@ -449,12 +478,25 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
     }
 
     const u32 t_out = ft_cycles();
+    u32 n_out = 0;
+    if (vu) {   /* VU1 draws them (gs_vu1_far.c): the frame's constants, the tiles far to near */
+        FarVuFrame *fr = &s_vframe[buf];
+        for (u32 i = 0; i < 3; ++i) for (u32 j = 0; j < 3; ++j) fr->r[i][j] = r[i][j];
+        fr->h = h; fr->squeeze = squeeze; fr->ofx = ofx; fr->ofy = ofy;
+        fr->A = h * 65536.0f; fr->qmax = 131071.0f; fr->K1 = dqa * fog_k / 4096.0f; fr->K0 = dqb / 4096.0f;
+        for (u32 c = 0; c < 3; ++c) fr->fc[c] = far_colour[c];
+        fr->fade_from = fade_from; fr->farthest = farthest;
+        for (s32 b = FT_VBANDS - 1; b >= 0; --b)
+            for (u32 i = s_vband[b]; i != 0xFFFF; i = s_vnext[i]) s_vsorted[buf][n_out++] = s_vtile[buf][i];
+        display_far_list(ot_entry, s_out[buf], 0);
+        display_far_vu(ot_entry, fr, s_vsorted[buf], n_out);
+        count = n_out;
+    } else {
     /* to the GPU front end: native polygons on the world's farthest entry,
      * which draws a list in the reverse order of insertion: nearest first in,
      * so the farthest is drawn first */
     const u32 world_ot = (mem_r32(world + 16) + 4) & 0x00FFFFFFu;
     display_far_band((s32)fade_from >> 2, (s32)farthest >> 2);
-    u32 n_out = 0;
     for (s32 b = 0; b < FT_BUCKETS; ++b)
         for (u32 i = s_bucket_head[b]; i != 0xFFFF; i = s_next[i]) {
             const FarPoly *f = &s_polys[i];
@@ -464,6 +506,7 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
     u32 *o = s_out[buf];
     (void)o;
     display_far_list(ot_entry, s_out[buf], 0);
+    }
 #ifdef _EE
     {
         /* the game's own frame rate (flight runs at 30 per second: two fields)

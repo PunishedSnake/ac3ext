@@ -111,6 +111,7 @@ int gsb_copy(int sx, int sy, int dx, int dy, int w, int h)
         ad(GS_REG_TRXREG, GS_SET_TRXREG(sxp(w), syp(h)));
         ad(GS_REG_TRXDIR, 2);
         tiles_rect(dx, dy, w, h, tile_gs_draw, NULL);
+        strip_mark(dx, dy, dx + w - 1, dy + h - 1);
         return 1;
     }
     target_readback(sx, sy, w, h);                            /* (only GS-drawn tiles) */

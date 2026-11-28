@@ -130,6 +130,9 @@ static int target_readback(int x, int y, int w, int h)
             const int t = ty * 16 + tx;
             if (!s_tile_gs[t]) continue;
             const int bx = tx * 64, by = ty * 64;
+            /* only the rows under a framebuffer, which the GS has not drawn */
+            if ((ty == 3 || ty == 7) && y >= by + 48 && y + h <= by + 64 && x + w <= 1024 &&
+                !((s_strip_gs[ty == 7] >> tx) & 1)) continue;
             /* rectangle overlap, with wrap-around taken as covering everything */
             const int ox = (x + w > 1024) || (bx < x + w && bx + 64 > x);
             const int oy = (y + h > 512) || (by < y + h && by + 64 > y);
@@ -143,6 +146,7 @@ static int target_readback(int x, int y, int w, int h)
                 if (x1 > x0 && y1 > y0) readback_rect(k, x0, y0, x1 - x0, y1 - y0);
             }
             s_tile_gs[t] = 0;
+            if (ty == 3 || ty == 7) s_strip_gs[ty == 7] &= (uint16_t)~(1u << tx);
             if (t < 64) s_marked_lo &= ~(1u << t); else s_marked_hi &= ~(1u << (t - 64));   /* the next draw marks it again */
             n++;
             g_gs_readbacks++;

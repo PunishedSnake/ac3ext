@@ -1,0 +1,173 @@
+/*
+ * gs/gs_vu1_far.c - part of the GS backend (runtime/src/gs_backend.c).
+ *
+ * The far terrain rings (view distance option) on VU1
+ * (runtime/src/vu/vu1_far.vsm). game/logic far_terrain.c picks the tiles
+ * and hands over each one's model and view-space origin (ac3/far_vu.h);
+ * per tile VU1 transforms and projects the vertices in place, then draws
+ * the quads in chunks of 24: back faces, vertices it cannot draw and quads
+ * wholly past the far end are dropped there, and the depth cue (the GTE's,
+ * from the quad's cue vertex), the fade alpha, Z and perspective ST are
+ * VU1's. The EE copies the tile's words into the stream and notes each
+ * quad's material (texture page, palette, kind: at most 8 a frame, each in
+ * an opaque and a fading version).
+ *
+ * Compiled as part of gs_backend.c; not built on its own.
+ */
+#include "ac3/far_vu.h"
+
+int gsb_vu_far_ok(void) { return g_gs_perspective && g_gs_zbuffer; }
+
+#define VUF_CONSTS 13
+#define VUF_MAT0   13
+#define VUF_MATS   8                           /* (x 2: opaque, fading) */
+#define VUF_VTX    109
+#define VUF_QUADS  365
+#define VUF_CHUNK  24                          /* (output from 581: 13 qwords a quad, EOP tags) */
+
+void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, int n)
+{
+    if (n <= 0 || !s_world_z || s_fade) return;
+    ZONE(Z_G_NATIVE);
+    /* the materials */
+    uint32_t key[VUF_MATS];
+    uint8_t op[VUF_MATS];
+    int nm = 0;
+    uint32_t last_key = ~0u, last_m = 0;
+    for (int t = 0; t < n; t++)
+        for (uint32_t q = 0; q < tiles[t].nq; q++) {
+            const uint32_t *w = &tiles[t].quads[FAR_VU_QUAD_WORDS * q];
+            const uint32_t k = (w[2] >> 16) | (w[1] >> 16) << 16, o = (w[4] >> 24) & 3;
+            if (k == last_key && op[last_m] == o) continue;
+            uint32_t m = 0;
+            while (m < (uint32_t)nm && (key[m] != k || op[m] != o)) m++;
+            if (m == (uint32_t)nm && nm < VUF_MATS) { key[nm] = k; op[nm] = (uint8_t)o; nm++; }
+            last_key = k; last_m = m < (uint32_t)nm ? m : 0;
+        }
+    if (!nm) return;
+    static const uint64_t modes[4] = {
+        GS_SET_ALPHA(0, 1, 2, 1, 0x40), GS_SET_ALPHA(0, 2, 2, 1, 0x80),
+        GS_SET_ALPHA(1, 0, 2, 2, 0x80), GS_SET_ALPHA(0, 2, 2, 1, 0x20) };
+    gsb_vu_close();
+    s_in_native = 1;
+    gsb_set_filter(1);
+    s_sq = 0;
+    uint64_t texclut[VUF_MATS], tex0[VUF_MATS], alpha[VUF_MATS], zbuf[VUF_MATS], prim[VUF_MATS];
+    for (int m = 0; m < nm; m++) {
+        RasterState r = *rs;
+        const uint32_t tpage = key[m] & 0xFFFF, clut = key[m] >> 16;
+        gpu_set_texpage(&r, tpage);
+        r.clut_x = (int)(clut & 0x3F) * 16; r.clut_y = (int)((clut >> 6) & 0x1FF);
+        const int semi = (op[m] & 2) != 0, raw = op[m] & 1;
+        if (m == 0) {   /* the common state (draw area, test, dither, mask...) once */
+            PrimState q = { 1, raw, semi, 1, 0, r.tp_x, r.tp_y, r.tp_depth, r.clut_x, r.clut_y, 0 };
+            q.dither_ok = dither_now();
+            apply_state(rs, &q, 0);
+            if (s_hr_draw < 0) { s_in_native = 0; return; }
+            mark_drawn(rs);
+            z_apply(1);
+            set_flag(GS_REG_PABE, 0, &s_pabe);   /* (fading texels are under 80h alpha) */
+        }
+        const int blk = texture_slot(r.tp_x, r.tp_y, r.tp_depth);
+        if (r.tp_depth >= 2) {
+            tex0[m] = GS_SET_TEX0(blk, 4, GS_PSM_16, 8, 8, 1, raw, 0, 0, 0, 0, 0);
+            texclut[m] = s_texclut == ~0ull ? GS_SET_TEXCLUT(4, 0, 0) : s_texclut;
+        } else {
+            const int row = clut_row_memo(r.clut_x, r.clut_y, r.tp_depth == 0 ? 16 : 256);
+            tex0[m] = GS_SET_TEX0(blk, 4, r.tp_depth == 0 ? GS_PSM_4 : GS_PSM_8, 8, 8, 1, raw, CLUT_BLK, GS_PSM_16, 1, 0, 1);
+            texclut[m] = GS_SET_TEXCLUT(256 / 64, 0, row);
+        }
+        alpha[m] = semi ? modes[r.semi_mode & 3] : GS_SET_ALPHA(0, 1, 2, 1, 0x80);
+        zbuf[m] = GS_SET_ZBUF(ZBUF_FBP, 2, semi);
+        prim[m] = GS_SET_PRIM(4, 1, 1, 0, semi, 0, 0, 1, 0);   /* strip, gouraud, ST and Q, context 2 */
+    }
+    /* the frame's constants and materials (opaque m, fading nm + m) */
+    close_direct();
+    const int head_qw = VUF_CONSTS + 6 * 2 * nm;
+    room(1 + head_qw);
+    qword *b = &s_pkt[s_cur][s_n];
+    vif_qword(&b[0], VIF_FLUSH, VIF_STCYCL11, VIF_NOP, VIF_UNPACK_V4_32(head_qw, 0));
+    float (*c)[4] = (float (*)[4])&b[1];
+    for (int i = 0; i < 3; i++) {   /* columns */
+        c[i][0] = f->r[0][i]; c[i][1] = f->r[1][i]; c[i][2] = f->r[2][i]; c[i][3] = 0.0f;
+    }
+    c[3][0] = c[3][1] = c[3][2] = 0.0f; c[3][3] = 0.0f;
+    memset(c[4], 0, 16);
+    const float sx = (float)s_sfx / 65536.0f, sy = (float)s_sfy / 65536.0f;
+    c[5][0] = f->h * f->squeeze * 16.0f * sx; c[5][1] = f->h * 16.0f * sy;
+    c[5][2] = (f->ofx + (float)rs->off_x) * 16.0f * sx + 16384.0f;
+    c[5][3] = (f->ofy + (float)rs->off_y) * 16.0f * sy + 16384.0f;
+    for (int i = 0; i < 3; i++) c[6][i] = (float)f->fc[i] / 65536.0f;
+    c[6][3] = 1.0f / 4096.0f;
+    c[7][0] = f->A; c[7][1] = f->qmax; c[7][2] = f->K1; c[7][3] = f->K0;
+    c[8][0] = f->farthest > f->fade_from ? 256.0f / (f->farthest - f->fade_from) : 0.0f;
+    c[8][1] = 0.0f; c[8][2] = 121.0f; c[8][3] = f->farthest;
+    c[9][0] = -0.25f; c[9][1] = 65279.0f; c[9][2] = 4096.0f; c[9][3] = 255.0f;
+    c[10][0] = 65520.0f; c[10][1] = 65520.0f; c[10][2] = 0.0f; c[10][3] = -1.0f;
+    c[11][0] = 128.0f; c[11][1] = 1.0f / 256.0f; c[11][2] = 0.0f; c[11][3] = 0.0f;
+    b[1 + 12].lo = GIF_TAG(0, 1, 0, 0, 0, 0); b[1 + 12].hi = 0;   /* EOP */
+    for (int v = 0; v < 2; v++)
+        for (int m = 0; m < nm; m++) {
+            qword *e = &b[1 + VUF_MAT0 + 6 * (v * nm + m)];
+            const int semi = (op[m] & 2) != 0;
+            e[0].lo = GIF_TAG(4, 1, 0, 0, 0, 1); e[0].hi = GIF_AD;
+            e[1].lo = texclut[m]; e[1].hi = GS_REG_TEXCLUT;
+            e[2].lo = tex0[m]; e[2].hi = GS_REG_TEX0_2;
+            /* fading: Cs As + Cd (1 - As), As from the vertices */
+            e[3].lo = v && !semi ? GS_SET_ALPHA(0, 1, 0, 1, 0) : alpha[m]; e[3].hi = GS_REG_ALPHA_2;
+            e[4].lo = zbuf[m]; e[4].hi = GS_REG_ZBUF_2;
+            const uint64_t pr = v ? prim[m] | (1ull << 6) : prim[m];   /* fading: ABE */
+            e[5].lo = GIF_TAG(4, 0, 1, pr & 0x7FF, 0, 3); e[5].hi = 0x512;   /* ST, RGBAQ, XYZ2 */
+        }
+    s_n += 1 + head_qw;
+    /* the tiles */
+    last_key = ~0u; last_m = 0;
+    for (int t = 0; t < n; t++) {
+        const FarVuTile *tl = &tiles[t];
+        if (!tl->nq || !tl->nv || tl->nv > 256) continue;
+        const uint32_t matbase = tl->fade ? (uint32_t)nm : 0u;
+        /* the vertices, transformed in place */
+        room(3 + (int)tl->nv + 2);
+        qword *h = &s_pkt[s_cur][s_n];
+        vif_qword(&h[0], VIF_FLUSH, VIF_STCYCL11, VIF_NOP, VIF_UNPACK_V4_32(2, 3));
+        float *o = (float *)&h[1];
+        o[0] = tl->o[0]; o[1] = tl->o[1]; o[2] = tl->o[2]; o[3] = tl->fade ? 1.0f : 0.0f;
+        uint32_t *cnt = (uint32_t *)&h[2];
+        cnt[0] = tl->nv; cnt[1] = 0; cnt[2] = 0; cnt[3] = matbase;
+        vif_qword(&h[3], VIF_NOP, VIF_NOP, VIF_NOP, VIF_UNPACK_V4_32(tl->nv, VUF_VTX));
+        memcpy(&h[4], tl->verts, 16u * tl->nv);
+        vif_qword(&h[4 + tl->nv], VIF_NOP, VIF_NOP, VIF_NOP, VIF_MSCAL(VU_FAR_PROG));
+        s_n += 5 + (int)tl->nv;
+        /* the quads, in chunks */
+        for (uint32_t q0 = 0; q0 < tl->nq; q0 += VUF_CHUNK) {
+            const uint32_t k = tl->nq - q0 < VUF_CHUNK ? tl->nq - q0 : VUF_CHUNK;
+            room(2 + (int)(9 * k + 8) / 4 + 2);
+            qword *qh = &s_pkt[s_cur][s_n];
+            vif_qword(&qh[0], VIF_FLUSH, VIF_STCYCL11, VIF_NOP, VIF_UNPACK_V4_32(1, 4));
+            uint32_t *cq = (uint32_t *)&qh[1];
+            cq[0] = tl->nv; cq[1] = k; cq[2] = 1; cq[3] = matbase;
+            uint32_t *x = (uint32_t *)&qh[2];
+            *x++ = VIF_UNPACK(0x6E, 9 * k, 1, VUF_QUADS);                 /* V4-8: every word of a quad */
+            for (uint32_t i = 0; i < k; i++) {
+                const uint32_t *w = &tl->quads[FAR_VU_QUAD_WORDS * (q0 + i)];
+                const uint32_t kk = (w[2] >> 16) | (w[1] >> 16) << 16, oo = (w[4] >> 24) & 3;
+                if (kk != last_key || op[last_m] != oo) {
+                    uint32_t m = 0;
+                    while (m < (uint32_t)nm && (key[m] != kk || op[m] != oo)) m++;
+                    last_key = kk; last_m = m < (uint32_t)nm ? m : 0;   /* (past the table: the first) */
+                }
+                memcpy(x, w, 32);
+                x[8] = (w[8] & ~0xFFu) | last_m;
+                x += 9;
+            }
+            *x++ = VIF_MSCAL(VU_FAR_PROG);
+            while (((uintptr_t)x & 15) != 0) *x++ = VIF_NOP;
+            s_n = (int)((qword *)x - s_pkt[s_cur]);
+        }
+    }
+    s_after_vu = 1;
+    /* the GS registers now hold the last material: the shadows forget */
+    state_forget();
+    s_texclut = ~0ull;
+    s_in_native = 0;
+}

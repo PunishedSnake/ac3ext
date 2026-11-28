@@ -67,6 +67,9 @@ __attribute__((weak)) int vu_terrain_begin(u32 ot, u32 verts, u32 nverts, int go
 __attribute__((weak)) int vu_terrain_quad(u32 polygon, u32 slot) { (void)polygon; (void)slot; return 0; }
 __attribute__((weak)) u32 gte_value_frac(u32 xy) { (void)xy; return 0; }
 __attribute__((weak)) void display_far_band(s32 start, s32 end) { (void)start; (void)end; }
+__attribute__((weak)) int display_far_vu_ok(void) { return 0; }
+__attribute__((weak)) void display_far_vu(u32 ot_entry, const FarVuFrame *frame, const FarVuTile *tiles, u32 n)
+{ (void)ot_entry; (void)frame; (void)tiles; (void)n; }
 __attribute__((weak)) void gte_packet_note(u32 cmd_addr, const u16 *frac, int n) { (void)cmd_addr; (void)frac; (void)n; }
 __attribute__((weak)) void display_hud_hint(u32 ot_entry, s32 x, s32 y, s32 w, s32 h, s32 squeeze)
 {

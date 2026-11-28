@@ -44,14 +44,33 @@ int gpu_hud_squeeze(const RasterState *rs, int *centre, int *part)
  * ordering-table entry before which they are drawn (the world's farthest:
  * after the sky, before the game's terrain). Two lists, one per frame
  * buffer; each lapses like the HUD hint. */
-static struct { uint32_t node; const uint32_t *words; uint32_t count; int lists; } s_far[2];
+static struct { uint32_t node; const uint32_t *words; uint32_t count; int lists;
+                const FarVuFrame *vf; const FarVuTile *vt; uint32_t vn; } s_far[2];
 static int s_hooks;            /* any of the hooks below may be active */
 
 void display_far_list(uint32_t ot_entry, const uint32_t *words, uint32_t count)
 {
     int k = s_far[0].node == ot_entry ? 0 : s_far[1].node == ot_entry ? 1 : (s_far[0].lists <= s_far[1].lists ? 0 : 1);
     s_far[k].node = ot_entry; s_far[k].words = words; s_far[k].count = count; s_far[k].lists = 3;
+    s_far[k].vn = 0;
     s_hooks = 1;
+}
+
+/* The far rings for VU1 instead (after display_far_list for the same entry):
+ * the frame and its tiles, kept by the caller until the list is drawn. */
+int g_vu_far = 1;
+int display_far_vu_ok(void)
+{
+#ifdef AC3_GS
+    return g_vu_far && gsb_vu_far_ok();
+#else
+    return 0;
+#endif
+}
+void display_far_vu(uint32_t ot_entry, const FarVuFrame *frame, const FarVuTile *tiles, uint32_t n)
+{
+    for (int k = 0; k < 2; k++)
+        if (s_far[k].node == ot_entry && s_far[k].lists) { s_far[k].vf = frame; s_far[k].vt = tiles; s_far[k].vn = n; }
 }
 
 /* Far terrain's fade band (depth / 4) */
@@ -328,41 +347,46 @@ static void hooks_range(void)
     s_hook_lo = lo; s_hook_span = hi >= lo ? hi - lo : 0;
 }
 
+static int s_world_on;   /* the walk is in the 3D world (set once per list) */
 static inline void hud_node(uint32_t addr)
 {
     addr &= 0xFFFFFF;
     if (addr - s_hook_lo > s_hook_span) return;
-    for (int k = 0; k < 2; k++)
-        if (pool_busy(&s_np[k]) && addr - s_np[k].ot < 4 * 4096) {
-            /* the 3D world starts after the sky (entry 4094 of this table) */
-            if (addr - s_np[k].ot <= 4 * 4093 && !s_in_hud) {
-                gsb_set_world_z(1);
+    for (int k = 0; k < 2; k++) {
+        NativePool *pl = &s_np[k];
+        const uint32_t off = addr - pl->ot;
+        if (off >= 4 * 4096 || !pool_busy(pl)) continue;
+        const int slot = (int)(off >> 2);
+        /* the 3D world starts after the sky (entry 4094 of this table) */
+        if (slot <= 4093 && !s_in_hud) {
+            if (!s_world_on) { s_world_on = 1; gsb_set_world_z(1); }
 #ifdef AC3_GS
-                if (s_np[k].nvq && !s_cmd_len) {
-                    NativePool *pl = &s_np[k];
-                    const int slot = (int)(addr - pl->ot) >> 2;
-                    if (!pl->vu_done) vut_prepare(pl);
-                    if (pl->vu_hi >= slot) {   /* anything else at this entry: what waits beyond it first */
-                        const uint32_t hdr = ((const uint32_t *)g_ram)[(addr & 0x1FFFFC) >> 2];
-                        if (pl->head[slot] || (hdr >> 24) || (hdr & 0xFFFFFF) != addr - 4) vut_flush(pl, slot);
-                    }
+            if (pl->nvq && !s_cmd_len) {
+                if (!pl->vu_done) vut_prepare(pl);
+                if (pl->vu_hi >= slot) {   /* anything else at this entry: what waits beyond it first */
+                    const uint32_t hdr = ((const uint32_t *)g_ram)[(addr & 0x1FFFFC) >> 2];
+                    if (pl->head[slot] || (hdr >> 24) || (hdr & 0xFFFFFF) != addr - 4) vut_flush(pl, slot);
                 }
-#endif
-#ifdef AC3_GS
-                /* (off: the city's ground decals lie on their base polygons and
-                 * rely on being drawn after them; sorting the whole frame by
-                 * texture puts some first. Needs per-layer depth bias first.) */
-                if (g_gs_zsort && !s_np[k].world && gsb_world_z() && !s_cmd_len) {   /* the opaque batch, sorted by texture */
-                    s_np[k].world = 1;
-                    gsb_native_world(&s_rs, s_np[k].p, s_np[k].count, s_np[k].done);
-                }
-#endif
             }
-            if (!s_cmd_len) native_node(&s_np[k], addr);
+            /* (off: the city's ground decals lie on their base polygons and
+             * rely on being drawn after them; sorting the whole frame by
+             * texture puts some first. Needs per-layer depth bias first.) */
+            if (g_gs_zsort && !pl->world && gsb_world_z() && !s_cmd_len) {   /* the opaque batch, sorted by texture */
+                pl->world = 1;
+                gsb_native_world(&s_rs, pl->p, pl->count, pl->done);
+            }
+#endif
         }
+        if (pl->head[slot] && !s_cmd_len) native_node(pl, addr);
+    }
     if (s_hud_lists && (addr == s_hud_ot[0] || addr == s_hud_ot[1])) {
         vut_finish();
-        s_in_hud = 1; gsb_set_world_z(0); }
+        s_in_hud = 1; s_world_on = 0; gsb_set_world_z(0); }
     for (int k = 0; k < 2; k++)
-        if (s_far[k].lists && addr == s_far[k].node && s_far[k].count && !s_cmd_len) run_far(s_far[k].words, s_far[k].count);
+        if (s_far[k].lists && addr == s_far[k].node && !s_cmd_len) {
+            if (s_far[k].count) run_far(s_far[k].words, s_far[k].count);
+#ifdef AC3_GS
+            if (s_far[k].vn) gsb_vu_far(&s_rs, s_far[k].vf, s_far[k].vt, (int)s_far[k].vn);
+#endif
+        }
 }

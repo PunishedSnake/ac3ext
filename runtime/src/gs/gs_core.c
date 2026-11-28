@@ -267,6 +267,28 @@ static inline void set_flag(uint64_t reg, int val, int *shadow)
  * "drawn" marks tiles the GS rendered into since the last TEXFLUSH / ever. */
 static uint32_t s_tile_ver[128];
 static uint8_t  s_tile_gs[128];          /* 1 = GS rendered into it: EE copy stale */
+/* The 16 rows under each 240-line framebuffer (240..255, 496..511) share
+ * their tiles with the bottom of the picture, drawn every frame, but the
+ * game keeps data there (the sky strips it copies into the terrain's
+ * palette per depth band, the radar's work area): bit tx = the GS drew in
+ * those rows of tile column tx since its last readback. A copy from there
+ * needs no readback while its bit is clear. */
+static uint16_t s_strip_gs[2];
+static inline uint16_t strip_cols(int x0, int y0, int x1, int y1, int s)
+{
+    const int r0 = 240 + 256 * s, r1 = r0 + 15;
+    if (y1 < r0 || y0 > r1 || x1 < x0) return 0;
+    if (x1 - x0 >= 1023) return 0xFFFF;
+    const int t0 = (x0 & 1023) >> 6, t1 = (x1 & 1023) >> 6;
+    uint16_t m = 0;
+    for (int t = t0; ; t = (t + 1) & 15) { m |= (uint16_t)(1u << t); if (t == t1) break; }
+    return m;
+}
+static inline void strip_mark(int x0, int y0, int x1, int y1)
+{
+    s_strip_gs[0] |= strip_cols(x0, y0, x1, y1, 0);
+    s_strip_gs[1] |= strip_cols(x0, y0, x1, y1, 1);
+}
 static uint32_t s_drawn_lo, s_drawn_hi;  /* tiles drawn since the last TEXFLUSH (bitmask) */
 
 static void tiles_rect(int x, int y, int w, int h, void (*fn)(int t, int full, void *), void *arg)

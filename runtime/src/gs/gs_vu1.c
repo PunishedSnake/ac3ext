@@ -25,7 +25,9 @@ static float s_vb_zmul, s_vb_zadd;
 /* the open batch's vertices, one array per UNPACK (the PS1's words) */
 static uint32_t s_vc[VU_BATCH_MAX], s_vxy[VU_BATCH_MAX], s_vuv[VU_BATCH_MAX], s_vex[2 * VU_BATCH_MAX];
 extern const uint8_t vu1_tris_code[], vu1_tris_code_end[], vu1_terrain_code[], vu1_terrain_code_end[];
-#define VU_TERRAIN_PROG 256                   /* its place in VU1 micro memory (instructions) */
+extern const uint8_t vu1_far_code[], vu1_far_code_end[];
+#define VU_TERRAIN_PROG 256                   /* places in VU1 micro memory (instructions) */
+#define VU_FAR_PROG     512
 int g_gs_vu1 = 0;                             /* (development switch: 0 = EE-built packets) */
 
 #define VIF_STCYCL(cl, wl) (0x01000000u | (wl) << 8 | (cl))
@@ -105,14 +107,17 @@ static inline void gsb_vu_vertex(int i, uint32_t colour, uint32_t xy, uint32_t u
 /* a microprogram into VU1 micro memory at `at` (instructions; at boot) */
 static void gsb_vu_upload_prog(const uint8_t *code, const uint8_t *end, int at)
 {
-    const int bytes = (int)(end - code), dwords = bytes / 8;
     close_direct();
-    room(2 + (dwords + 1) / 2 + 1);
-    qword *q = &s_pkt[s_cur][s_n];
-    vif_qword(q, VIF_NOP, VIF_NOP, VIF_NOP, VIF_MPG(dwords, at));   /* (256 instructions at most: 0 = 256) */
-    memcpy(&q[1], code, (size_t)bytes);
-    if (bytes & 15) memset((uint8_t *)&q[1] + bytes, 0, (size_t)(16 - (bytes & 15)));   /* (NOP padding) */
-    s_n += 1 + (bytes + 15) / 16;
+    while (code < end) {   /* one MPG takes 256 instructions at most */
+        const int bytes = end - code > 2048 ? 2048 : (int)(end - code), dwords = bytes / 8;
+        room(2 + (dwords + 1) / 2 + 1);
+        qword *q = &s_pkt[s_cur][s_n];
+        vif_qword(q, VIF_NOP, VIF_NOP, VIF_NOP, VIF_MPG(dwords, at));   /* (0 = 256) */
+        memcpy(&q[1], code, (size_t)bytes);
+        if (bytes & 15) memset((uint8_t *)&q[1] + bytes, 0, (size_t)(16 - (bytes & 15)));   /* (NOP padding) */
+        s_n += 1 + (bytes + 15) / 16;
+        code += bytes; at += dwords;
+    }
     gsb_flush();
     gs_dma_wait();
 }
@@ -120,5 +125,6 @@ static void gsb_vu_upload(void)
 {
     gsb_vu_upload_prog(vu1_tris_code, vu1_tris_code_end, 0);
     gsb_vu_upload_prog(vu1_terrain_code, vu1_terrain_code_end, VU_TERRAIN_PROG);
+    gsb_vu_upload_prog(vu1_far_code, vu1_far_code_end, VU_FAR_PROG);
 }
 

@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "ac3/zone.h"
 
 #define K_LIBGPU_TAIL (0x800BBA24u)
 
@@ -154,10 +155,10 @@ void normal_flight_tail(void)
 u32 flight_phase_frame(u32 fn)
 {
     phase_enter(fn);
-    run_tick(flight_phase(fn)->tick);
-    flight_frame_view();
+    { ZONE(Z_TICK); run_tick(flight_phase(fn)->tick); }
+    { ZONE(Z_VIEW); flight_frame_view(); }
     smooth_capture(fn);
-    draw_passes();
+    { ZONE(Z_DRAW); draw_passes(); }
     phase_leave(fn);
     g_ac3.sp += 24;
     return g_ac3.phase_result;

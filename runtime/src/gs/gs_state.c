@@ -108,6 +108,7 @@ static void mark_drawn(const RasterState *rs)
     if (s_hr_draw < 0) return;
     static int rx0 = -1, ry0, rx1, ry1, kt = -1;
     static uint32_t mlo, mhi;
+    static uint16_t sm0, sm1;
     if (rs->clip_x0 != rx0 || rs->clip_y0 != ry0 || rs->clip_x1 != rx1 || rs->clip_y1 != ry1 || kt != s_hr_draw) {
         const HiresTarget *h = &s_hr[s_hr_draw];   /* only the part inside the target is drawn */
         rx0 = rs->clip_x0; ry0 = rs->clip_y0; rx1 = rs->clip_x1; ry1 = rs->clip_y1; kt = s_hr_draw;
@@ -117,6 +118,7 @@ static void mark_drawn(const RasterState *rs)
         kx1 = rs->clip_x1 < h->x + h->w - 1 ? rs->clip_x1 : h->x + h->w - 1;
         ky1 = rs->clip_y1 < h->y + h->h - 1 ? rs->clip_y1 : h->y + h->h - 1;
         mlo = mhi = 0;
+        sm0 = strip_cols(kx0, ky0, kx1, ky1, 0); sm1 = strip_cols(kx0, ky0, kx1, ky1, 1);
         if (kx1 >= kx0 && ky1 >= ky0) {
             int tx0 = (kx0 & 1023) >> 6, ty0 = (ky0 & 511) >> 6, tx1 = (kx1 & 1023) >> 6, ty1 = (ky1 & 511) >> 6;
             if (kx1 - kx0 + 1 + kx0 > 1024) { tx0 = 0; tx1 = 15; }
@@ -125,6 +127,7 @@ static void mark_drawn(const RasterState *rs)
                 for (int tx = tx0; tx <= tx1; tx++) { int t = ty * 16 + tx; if (t < 64) mlo |= 1u << t; else mhi |= 1u << (t - 64); }
         }
     }
+    s_strip_gs[0] |= sm0; s_strip_gs[1] |= sm1;
     uint32_t nlo = mlo & ~s_marked_lo, nhi = mhi & ~s_marked_hi;
     if (!(nlo | nhi)) return;
     for (int t = 0; t < 128; t++) if (in_mask(t, nlo, nhi)) tile_gs_draw(t, 0, NULL);

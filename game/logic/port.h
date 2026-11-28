@@ -137,6 +137,9 @@ extern u16 g_model_frac[256];  /* model screens (work + 16 + 4 i) */
  * takes them. */
 extern int g_native_polys;
 void display_far_band(s32 start, s32 end);   /* far terrain fade band, depth / 4 */
+#include "ac3/far_vu.h"
+int display_far_vu_ok(void);                  /* the far rings can go to VU1 (ac3/far_vu.h) */
+void display_far_vu(u32 ot_entry, const FarVuFrame *frame, const FarVuTile *tiles, u32 n);
 void model_native_flush(u32 ot, s32 slot, bool visible);
 /* VU1 terrain (runtime/src/gpu/gpu_hooks.c): a tile's list for VU1, then its
  * quads one by one (0: draw it the usual way) */

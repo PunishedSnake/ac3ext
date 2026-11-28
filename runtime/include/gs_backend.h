@@ -53,7 +53,10 @@ typedef struct {
 } VutMaterials;
 int  gsb_vu_terrain_ok(void);                  /* VU1 can draw them now */
 void gsb_vu_terrain(RasterState *rs, const VutQuad *const *quads, int n, const VutMaterials *mats);
-int  gsb_terrain_band_start(void);             /* the terrain fade band's start depth, 0 = none */
+int  gsb_terrain_band_start(void);
+#include "ac3/far_vu.h"
+int  gsb_vu_far_ok(void);                      /* the far terrain rings can go to VU1 */
+void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, int n);             /* the terrain fade band's start depth, 0 = none */
 void gsb_set_mirrored(int on);                     /* 24-bit screen: next draws go to g_vram only */
 extern int g_gs_dropped;                           /* the last primitive was not drawn on the GS: rasterize it */
 int  gsb_sync_ee(int x, int y, int w, int h);       /* read GS-only pixels back into the EE copy */
