@@ -195,8 +195,26 @@ u32 terrain_polygon_list(u32 work, bool gouraud)
         vu = vu_terrain_begin(ot, work + K_PROJECTED_VERTICES, nverts > 256 ? 256u : (u32)(nverts < 0 ? 0 : nverts), gouraud, fc);
     }
     const u32 stride = gouraud ? 48u : 36u;
+    /* native: the projected vertices (scratchpad) and the polygons (RAM)
+     * read in place, through host pointers (the words are little-endian) */
+    const u32 *pv = native ? (const u32 *)mem_ptr(work + K_PROJECTED_VERTICES, 16) : NULL;
+    const u32 *pl = native && count > 0 ? (const u32 *)mem_ptr(list + 4, stride * (u32)count) : NULL;
     for (s32 i = 0; i < count; ++i) {
         const u32 polygon = list + 4 + stride * ((u32)(i));
+        if (pv && pl) {
+            const u32 *pw = pl + (stride / 4) * (u32)i;
+            const u32 indices = pw[4];
+            g_terrain_kind = g_terrain_tiles ? (pw[0] & 15u) : 0u;
+            const u32 *v[4];
+            for (u32 k = 0; k < 4; ++k) v[k] = pv + 4 * ((indices >> (8 * k)) & 255u);
+            s32 depth = (s32)v[0][1];
+            for (u32 k = 1; k < 4; ++k) depth = AC3_MAX(depth, (s32)v[k][1]);
+            if (nclip_c(v[0][0], v[1][0], v[2][0]) <= 0 && nclip_c(v[3][0], v[1][0], v[2][0]) >= 0) continue;
+            if (((u32)(depth)) - 121u >= 0x777Fu) continue;
+            const s32 nslot = depth >> 3;
+            if (nslot >= K_SUBDIVIDE_DEPTH && vu && vu_terrain_quad_p(pw, pv, (u32)nslot)) continue;
+            /* everything else: the general path below */
+        }
         const u32 indices = mem_r32(polygon + 16);
         g_terrain_kind = g_terrain_tiles ? (mem_r32(polygon) & 15u) : 0u;
         u32 points[4];

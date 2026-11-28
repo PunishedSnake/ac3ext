@@ -25,7 +25,7 @@ int gsb_vu_terrain_ok(void) { return s_world_z && !s_fade && g_gs_perspective; }
 
 void gsb_vu_terrain(RasterState *rs, const VutQuad *const *quads, int n, const VutMaterials *mats)
 {
-    ZONE(Z_G_NATIVE);
+    ZONE(Z_G_VUT);
     static const uint64_t modes[4] = {
         GS_SET_ALPHA(0, 1, 2, 1, 0x40), GS_SET_ALPHA(0, 2, 2, 1, 0x80),
         GS_SET_ALPHA(1, 0, 2, 2, 0x80), GS_SET_ALPHA(0, 2, 2, 1, 0x20) };
@@ -100,13 +100,16 @@ void gsb_vu_terrain(RasterState *rs, const VutQuad *const *quads, int n, const V
         vif_qword(&c[0], VIF_FLUSH, VIF_STCYCL11, VIF_NOP, VIF_UNPACK_V4_32(1, 1));
         memcpy(&c[1], off_saved, 16);
         ((uint32_t *)&c[1])[3] = (uint32_t)k;
-        uint32_t *x = (uint32_t *)&c[2];
-        *x++ = VIF_UNPACK(0x6D, 4 * k, 0, VUT_VTX);                    /* V4-16 signed: the vertices */
-        for (int i = 0; i < k; i++) { memcpy(x, quads[q0 + i]->v, 32); x += 8; }
-        *x++ = VIF_UNPACK(0x6E, 8 * k, 1, VUT_REC);                    /* V4-8: the rest */
-        for (int i = 0; i < k; i++) { memcpy(x, quads[q0 + i]->r, 32); x += 8; }
-        *x++ = VIF_MSCAL(VU_TERRAIN_PROG);
-        while (((uintptr_t)x & 15) != 0) *x++ = VIF_NOP;
+        /* the data qword-aligned, moved 128 bits at a time (lq / sq) */
+        typedef unsigned int u128v __attribute__((mode(TI)));
+        vif_qword(&c[2], VIF_NOP, VIF_NOP, VIF_NOP, VIF_UNPACK(0x6D, 4 * k, 0, VUT_VTX));   /* V4-16 signed: the vertices */
+        u128v *d = (u128v *)&c[3];
+        for (int i = 0; i < k; i++) { const u128v *src = (const u128v *)quads[q0 + i]; d[0] = src[0]; d[1] = src[1]; d += 2; }
+        vif_qword((qword *)d, VIF_NOP, VIF_NOP, VIF_NOP, VIF_UNPACK(0x6E, 8 * k, 1, VUT_REC));   /* V4-8: the rest */
+        d++;
+        for (int i = 0; i < k; i++) { const u128v *src = (const u128v *)quads[q0 + i]; d[0] = src[2]; d[1] = src[3]; d += 2; }
+        vif_qword((qword *)d, VIF_NOP, VIF_NOP, VIF_NOP, VIF_MSCAL(VU_TERRAIN_PROG));
+        uint32_t *x = (uint32_t *)(d + 1);
         s_n = (int)((qword *)x - s_pkt[s_cur]);
     }
     s_after_vu = 1;

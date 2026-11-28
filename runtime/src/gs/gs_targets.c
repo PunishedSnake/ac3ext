@@ -131,6 +131,25 @@ static void targets_load(int x, int y, int w, int h)
 }
 
 /* A fill (GP0 02h, already done on g_vram) in the targets: a sprite. */
+/* A sprite over (x0, y0)-(x1, y1) (PS1 pixels, end exclusive) in target t,
+ * drawn as columns one 16-bit page (64 target pixels) wide, aligned to the
+ * pages: the GS works a page at a time, and one sprite across the whole
+ * target breaks pages every few cycles (SCE: "many small primitives are
+ * much quicker than one large one"). PRIM must be set to SPRITE before. */
+static void sprite_columns(int t, int x0, int y0, int x1, int y1, uint32_t z)
+{
+    const int ox = txx((1024 + s_hr[t].x) << 4);
+    const int X0 = txx((x0 + 1024) << 4), X1 = txx((x1 + 1024) << 4);
+    const int Y0 = txy((y0 + 1024) << 4), Y1 = txy((y1 + 1024) << 4);
+    for (int a = X0; a < X1; ) {
+        int b = ox + ((a - ox) / 1024 + 1) * 1024;
+        if (b > X1) b = X1;
+        ad(GS_REG_XYZ2, GS_SET_XYZ(a, Y0, z));
+        ad(GS_REG_XYZ2, GS_SET_XYZ(b, Y1, z));
+        a = b;
+    }
+}
+
 static void targets_fill(int x, int y, int w, int h, uint32_t rgb)
 {
     int any = 0;
@@ -151,8 +170,7 @@ static void targets_fill(int x, int y, int w, int h, uint32_t rgb)
         hires_bind(t, x0, y0, x1 - 1, y1 - 1);
         ad(GS_REG_PRIM, GS_SET_PRIM(6, 0, 0, 0, 0, 0, 0, 1, 0));
         ad(GS_REG_RGBAQ, GS_SET_RGBAQ(rgb & 0xF8, (rgb >> 8) & 0xF8, (rgb >> 16) & 0xF8, 0, 0));
-        ad(GS_REG_XYZ2, GS_SET_XYZ(txx((x0 + 1024) << 4), txy((y0 + 1024) << 4), 0));
-        ad(GS_REG_XYZ2, GS_SET_XYZ(txx((x1 + 1024) << 4), txy((y1 + 1024) << 4), 0));
+        sprite_columns(t, x0, y0, x1, y1, 0);
     }
     if (any) state_forget();
 }
@@ -184,8 +202,7 @@ void gsb_z_frame(void)
     ad(GS_REG_ZBUF_2, GS_SET_ZBUF(ZBUF_FBP, 2, 0));
     ad(GS_REG_PRIM, GS_SET_PRIM(6, 0, 0, 0, 0, 0, 1, 1, 0));
     ad(GS_REG_RGBAQ, GS_SET_RGBAQ(0, 0, 0, 0, 0));
-    ad(GS_REG_XYZ2, GS_SET_XYZ(txx((r->x + 1024) << 4), txy((r->y + 1024) << 4), 0));
-    ad(GS_REG_XYZ2, GS_SET_XYZ(txx((r->x + r->w + 1024) << 4), txy((r->y + r->h + 1024) << 4), 0));
+    sprite_columns(t, r->x, r->y, r->x + r->w, r->y + r->h, 0);
     s_hr_cur = -1;                                   /* FRAME_2 unmasked again at the next bind */
     s_test = ~0ull;
     s_zmode_cur = -1;

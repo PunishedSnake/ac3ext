@@ -13,6 +13,14 @@ u8 *mem_ptr(u32 addr, u32 size)
 
 u32 mem_read_other(u32 addr, u32 size)
 {
+    /* the scratchpad first: the game's hot work areas (terrain, models, effects) */
+    const u32 o = addr - MEM_SCRATCH_BASE;
+    if (__builtin_expect(o <= MEM_SCRATCH_SIZE - size, 1)) {
+        const u8 *q = g_mem_scratch + o;
+        if (size == 4) return (u32)q[0] | (u32)q[1] << 8 | (u32)q[2] << 16 | (u32)q[3] << 24;
+        if (size == 2) return (u32)q[0] | (u32)q[1] << 8;
+        return q[0];
+    }
     const u8 *p = mem_ptr(addr, size);
     if (!p) return mem_slow_read(addr, size);
     if (size == 4) { u32 v; memcpy(&v, p, 4); return v; }
@@ -22,6 +30,14 @@ u32 mem_read_other(u32 addr, u32 size)
 
 void mem_write_other(u32 addr, u32 value, u32 size)
 {
+    const u32 o = addr - MEM_SCRATCH_BASE;
+    if (__builtin_expect(o <= MEM_SCRATCH_SIZE - size, 1)) {
+        u8 *q = g_mem_scratch + o;
+        q[0] = (u8)value;
+        if (size >= 2) q[1] = (u8)(value >> 8);
+        if (size == 4) { q[2] = (u8)(value >> 16); q[3] = (u8)(value >> 24); }
+        return;
+    }
     u8 *p = mem_ptr(addr, size);
     if (!p) { mem_slow_write(addr, value, size); return; }
     if (size == 4) memcpy(p, &value, 4);

@@ -60,6 +60,8 @@ static FtVertex s_vpool[FT_VPOOL];
 static FtQuad s_qpool[FT_QPOOL];
 static u32 s_vq[FT_QPOOL][FAR_VU_QUAD_WORDS];   /* the same quads as words for VU1 (ac3/far_vu.h) */
 static u32 s_vused, s_qused, s_key[3];
+static u32 s_mat_key[FAR_VU_MATS], s_nmat;   /* the map's quad materials (ids in s_vq) */
+static u8 s_mat_op[FAR_VU_MATS];
 
 static const FtModel *model_of(u32 index, u32 addr)
 {
@@ -109,7 +111,16 @@ static const FtModel *model_of(u32 index, u32 addr)
             u32 *vq = s_vq[s_qused];
             vq[0] = indices; vq[1] = q->uv0; vq[2] = q->uv1; vq[3] = q->uv23; vq[4] = q->rgbc;
             for (u32 k = 0; k < 3; ++k) vq[5 + k] = gouraud ? q->col[k] : q->rgbc;
-            vq[8] = AC3_MIN(3 * (q->idx[0] / 3u) + 2u, nverts - 1u) << 8;   /* the cue vertex, as below */
+            u32 mat = 0;
+            {
+                const u32 key = (q->uv1 >> 16) | (q->uv0 >> 16) << 16, op = (q->rgbc >> 24) & 3u;
+                while (mat < s_nmat && (s_mat_key[mat] != key || s_mat_op[mat] != op)) ++mat;
+                if (mat == s_nmat) {
+                    if (s_nmat < FAR_VU_MATS) { s_mat_key[mat] = key; s_mat_op[mat] = (u8)op; ++s_nmat; }
+                    else mat = 0;   /* (a ninth: drawn with the first) */
+                }
+            }
+            vq[8] = AC3_MIN(3 * (q->idx[0] / 3u) + 2u, nverts - 1u) << 8 | mat;   /* the cue vertex, as below */
             ++s_qused; ++m->nq;
         }
     }
@@ -122,6 +133,7 @@ static void models_sync(u32 grid, u32 models, u32 table)
     s_key[0] = grid; s_key[1] = models; s_key[2] = table;
     for (u32 i = 0; i < 512; ++i) s_model[i].addr = 0;
     s_vused = s_qused = 0;
+    s_nmat = 0;
 }
 
 static FarPoly s_polys[FT_MAX_POLYS];
@@ -486,6 +498,8 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
         fr->A = h * 65536.0f; fr->qmax = 131071.0f; fr->K1 = dqa * fog_k / 4096.0f; fr->K0 = dqb / 4096.0f;
         for (u32 c = 0; c < 3; ++c) fr->fc[c] = far_colour[c];
         fr->fade_from = fade_from; fr->farthest = farthest;
+        for (u32 i = 0; i < s_nmat; ++i) { fr->mat_key[i] = s_mat_key[i]; fr->mat_op[i] = s_mat_op[i]; }
+        fr->nmat = s_nmat;
         for (s32 b = FT_VBANDS - 1; b >= 0; --b)
             for (u32 i = s_vband[b]; i != 0xFFFF; i = s_vnext[i]) s_vsorted[buf][n_out++] = s_vtile[buf][i];
         display_far_list(ot_entry, s_out[buf], 0);

@@ -209,27 +209,28 @@ int vu_terrain_begin(uint32_t ot, uint32_t verts, uint32_t nverts, int gouraud, 
     return 1;
 }
 
-/* one far quad of the current list (its words in guest memory, its
- * entry): 0 if VU1 cannot take it (the caller draws it the usual way) */
-int vu_terrain_quad(uint32_t polygon, uint32_t slot)
+/* one far quad of the current list: its words (host pointer) and the
+ * list's projected vertices (16 bytes each: xy, sz, ir0); its entry. 0 if
+ * VU1 cannot take it (the caller draws it the usual way) */
+int vu_terrain_quad_p(const uint32_t *w, const uint32_t *pv, uint32_t slot)
 {
     NativePool *pl = s_vut.pl;
     if (!pl || pl->nvq >= VUT_Q || slot >= 4096) return 0;
-    const uint32_t idx = vut_word(polygon + 16);
+    const uint32_t idx = w[4];
     VutQuad *q = &pl->vq[pl->nvq];
     const int band = gsb_terrain_band_start();
     for (int k = 0; k < 4; k++) {
         const uint32_t i = (idx >> (8 * k)) & 255;
         if (i >= s_vut.nverts) return 0;
-        const uint32_t a = s_vut.verts + 16 * i, xy = vut_word(a), f = g_proj_frac[i];
-        const int32_t sz = (int32_t)vut_word(a + 4), ir0 = (int32_t)vut_word(a + 8);
+        const uint32_t *e = pv + 4 * i, xy = e[0], f = g_proj_frac[i];
+        const int32_t sz = (int32_t)e[1], ir0 = (int32_t)e[2];
         if (band && sz > band) return 0;             /* fading: the native path's per-vertex alpha */
         const int fx = (f & 0x100) ? (f & 15) : 0, fy = (f & 0x100) ? ((f >> 4) & 15) : 0;
         const int x16 = (int16_t)xy * 16 + fx, y16 = (int16_t)(xy >> 16) * 16 + fy;
         q->v[2 * k] = ((uint32_t)x16 & 0xFFFF) | (uint32_t)y16 << 16;
         q->v[2 * k + 1] = (uint32_t)(sz < 0 ? 0 : sz > 32767 ? 32767 : sz) | ((uint32_t)ir0 & 0xFFFF) << 16;
     }
-    const uint32_t uv0 = vut_word(polygon + 20), uv1 = vut_word(polygon + 24), rgbc = vut_word(polygon + 32);
+    const uint32_t uv0 = w[5], uv1 = w[6], rgbc = w[8];
     const uint32_t key = (uv1 >> 16) | (uv0 >> 16) << 16, op = (rgbc >> 24) & 3;
     VutMaterials *m = &pl->mats;
     int mi = 0;
@@ -238,15 +239,30 @@ int vu_terrain_quad(uint32_t polygon, uint32_t slot)
         if (mi == VUT_MATS) return 0;
         m->key[mi] = key; m->op[mi] = (uint8_t)op; m->n++;
     }
-    q->r[0] = uv0; q->r[1] = uv1; q->r[2] = vut_word(polygon + 28);
+    q->r[0] = uv0; q->r[1] = uv1; q->r[2] = w[7];
     q->r[3] = rgbc;
-    if (s_vut.gouraud) { q->r[4] = vut_word(polygon + 36); q->r[5] = vut_word(polygon + 40); q->r[6] = vut_word(polygon + 44); }
+    if (s_vut.gouraud) { q->r[4] = w[9]; q->r[5] = w[10]; q->r[6] = w[11]; }
     else q->r[4] = q->r[5] = q->r[6] = rgbc;
     q->r[7] = (uint32_t)mi;
     pl->vnext[pl->nvq] = pl->vhead[slot];
     pl->vhead[slot] = (uint16_t)(++pl->nvq);
     if ((int)slot > pl->vu_hi) pl->vu_hi = (int)slot;
     return 1;
+}
+
+/* the same from guest addresses */
+int vu_terrain_quad(uint32_t polygon, uint32_t slot)
+{
+    if (!s_vut.pl) return 0;
+    uint32_t w[12], pv[4 * 256];
+    for (int k = 0; k < 12; k++) w[k] = vut_word(polygon + 4 * k);
+    const uint32_t idx = w[4];
+    for (int k = 0; k < 4; k++) {
+        const uint32_t i = (idx >> (8 * k)) & 255;
+        if (i >= s_vut.nverts) return 0;
+        for (int j = 0; j < 3; j++) pv[4 * i + j] = vut_word(s_vut.verts + 16 * i + 4 * j);
+    }
+    return vu_terrain_quad_p(w, pv, slot);
 }
 
 /* A waiting quad as a native polygon in its entry (no VU1 now), depth-cued

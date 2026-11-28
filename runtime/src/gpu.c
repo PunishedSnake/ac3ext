@@ -24,7 +24,7 @@ static inline void gsb_set_world_z(int on) { (void)on; }
 static inline int gsb_world_z(void) { return 0; }
 static inline void gsb_z_frame(void) {}
 typedef struct { uint32_t w[12]; uint16_t next; uint8_t n, fvalid, fade, band; uint8_t frac[4]; int32_t depth; uint16_t vz[4]; } NativePoly;
-typedef struct { uint32_t v[8], r[8]; } VutQuad;
+typedef struct { uint32_t v[8], r[8]; } __attribute__((aligned(16))) VutQuad;
 typedef struct { uint32_t key[8]; uint8_t op[8]; int n; int32_t fc[3]; } VutMaterials;
 static inline int gsb_terrain_band_start(void) { return 0; }
 #endif

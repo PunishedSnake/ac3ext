@@ -145,6 +145,7 @@ void model_native_flush(u32 ot, s32 slot, bool visible);
  * quads one by one (0: draw it the usual way) */
 int vu_terrain_begin(u32 ot, u32 verts, u32 nverts, int gouraud, const s32 fc[3]);
 int vu_terrain_quad(u32 polygon, u32 slot);   /* ports/exe_c/model_polygons.c */
+int vu_terrain_quad_p(const u32 *polygon, const u32 *verts, u32 slot);   /* the same, from host pointers */
 void display_native_poly(u32 ot, u32 slot, const u32 *words, u32 n, const u16 *frac, s32 depth, u32 fade,
                          const u16 *vz, u32 band);
 

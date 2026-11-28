@@ -28,22 +28,11 @@ int gsb_vu_far_ok(void) { return g_gs_perspective && g_gs_zbuffer; }
 void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, int n)
 {
     if (n <= 0 || !s_world_z || s_fade) return;
-    ZONE(Z_G_NATIVE);
-    /* the materials */
-    uint32_t key[VUF_MATS];
-    uint8_t op[VUF_MATS];
-    int nm = 0;
-    uint32_t last_key = ~0u, last_m = 0;
-    for (int t = 0; t < n; t++)
-        for (uint32_t q = 0; q < tiles[t].nq; q++) {
-            const uint32_t *w = &tiles[t].quads[FAR_VU_QUAD_WORDS * q];
-            const uint32_t k = (w[2] >> 16) | (w[1] >> 16) << 16, o = (w[4] >> 24) & 3;
-            if (k == last_key && op[last_m] == o) continue;
-            uint32_t m = 0;
-            while (m < (uint32_t)nm && (key[m] != k || op[m] != o)) m++;
-            if (m == (uint32_t)nm && nm < VUF_MATS) { key[nm] = k; op[nm] = (uint8_t)o; nm++; }
-            last_key = k; last_m = m < (uint32_t)nm ? m : 0;
-        }
+    ZONE(Z_G_VUF);
+    /* the materials (the quads carry their ids) */
+    const int nm = (int)(f->nmat < VUF_MATS ? f->nmat : VUF_MATS);
+    const uint32_t *key = f->mat_key;
+    const uint8_t *op = f->mat_op;
     if (!nm) return;
     static const uint64_t modes[4] = {
         GS_SET_ALPHA(0, 1, 2, 1, 0x40), GS_SET_ALPHA(0, 2, 2, 1, 0x80),
@@ -121,7 +110,6 @@ void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, in
         }
     s_n += 1 + head_qw;
     /* the tiles */
-    last_key = ~0u; last_m = 0;
     for (int t = 0; t < n; t++) {
         const FarVuTile *tl = &tiles[t];
         if (!tl->nq || !tl->nv || tl->nv > 256) continue;
@@ -135,7 +123,12 @@ void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, in
         uint32_t *cnt = (uint32_t *)&h[2];
         cnt[0] = tl->nv; cnt[1] = 0; cnt[2] = 0; cnt[3] = matbase;
         vif_qword(&h[3], VIF_NOP, VIF_NOP, VIF_NOP, VIF_UNPACK_V4_32(tl->nv, VUF_VTX));
-        memcpy(&h[4], tl->verts, 16u * tl->nv);
+        {   /* (both 16-byte aligned: lq / sq) */
+            typedef unsigned int u128v __attribute__((mode(TI)));
+            const u128v *src = (const u128v *)tl->verts;
+            u128v *dst = (u128v *)&h[4];
+            for (uint32_t i = 0; i < tl->nv; i++) dst[i] = src[i];
+        }
         vif_qword(&h[4 + tl->nv], VIF_NOP, VIF_NOP, VIF_NOP, VIF_MSCAL(VU_FAR_PROG));
         s_n += 5 + (int)tl->nv;
         /* the quads, in chunks */
@@ -148,18 +141,8 @@ void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, in
             cq[0] = tl->nv; cq[1] = k; cq[2] = 1; cq[3] = matbase;
             uint32_t *x = (uint32_t *)&qh[2];
             *x++ = VIF_UNPACK(0x6E, 9 * k, 1, VUF_QUADS);                 /* V4-8: every word of a quad */
-            for (uint32_t i = 0; i < k; i++) {
-                const uint32_t *w = &tl->quads[FAR_VU_QUAD_WORDS * (q0 + i)];
-                const uint32_t kk = (w[2] >> 16) | (w[1] >> 16) << 16, oo = (w[4] >> 24) & 3;
-                if (kk != last_key || op[last_m] != oo) {
-                    uint32_t m = 0;
-                    while (m < (uint32_t)nm && (key[m] != kk || op[m] != oo)) m++;
-                    last_key = kk; last_m = m < (uint32_t)nm ? m : 0;   /* (past the table: the first) */
-                }
-                memcpy(x, w, 32);
-                x[8] = (w[8] & ~0xFFu) | last_m;
-                x += 9;
-            }
+            memcpy(x, &tl->quads[FAR_VU_QUAD_WORDS * q0], 4u * FAR_VU_QUAD_WORDS * k);
+            x += FAR_VU_QUAD_WORDS * k;
             *x++ = VIF_MSCAL(VU_FAR_PROG);
             while (((uintptr_t)x & 15) != 0) *x++ = VIF_NOP;
             s_n = (int)((qword *)x - s_pkt[s_cur]);

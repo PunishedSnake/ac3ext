@@ -12,17 +12,22 @@
 
 #include <stdint.h>
 
+#define FAR_VU_MATS 8              /* materials per map (each opaque and fading) */
+
 typedef struct {
     float r[3][3];                 /* view rotation (the GTE's, / 4096) */
     float h, squeeze, ofx, ofy;    /* projection plane distance, widescreen X squeeze, screen offset */
     float A, qmax, K1, K0;         /* depth cue: ir0 = K0 + K1 min(A / vz, qmax), 0..4096 */
     int32_t fc[3];                 /* the GTE far colour */
     float fade_from, farthest;     /* the last stretch fades out (view depth) */
+    uint32_t mat_key[FAR_VU_MATS]; /* the materials the quads name: texture page | palette << 16 */
+    uint8_t mat_op[FAR_VU_MATS];   /* (op & 3: semi-transparent, raw) */
+    uint32_t nmat;
 } FarVuFrame;
 
 /* A quad: indices (one byte each), uv0 (with the palette), uv1 (with the
  * texture page), uv2 | uv3 << 16, colours c0..c3 (code byte in c0), then
- * the vertex whose depth sets the cue << 8 (the low byte is the renderer's). */
+ * the vertex whose depth sets the cue << 8 | its material (FarVuFrame). */
 #define FAR_VU_QUAD_WORDS 9
 
 typedef struct {

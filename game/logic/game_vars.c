@@ -65,6 +65,7 @@ __attribute__((weak)) int vu_terrain_begin(u32 ot, u32 verts, u32 nverts, int go
     return 0;
 }
 __attribute__((weak)) int vu_terrain_quad(u32 polygon, u32 slot) { (void)polygon; (void)slot; return 0; }
+__attribute__((weak)) int vu_terrain_quad_p(const u32 *polygon, const u32 *verts, u32 slot) { (void)polygon; (void)verts; (void)slot; return 0; }
 __attribute__((weak)) u32 gte_value_frac(u32 xy) { (void)xy; return 0; }
 __attribute__((weak)) void display_far_band(s32 start, s32 end) { (void)start; (void)end; }
 __attribute__((weak)) int display_far_vu_ok(void) { return 0; }

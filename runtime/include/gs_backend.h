@@ -44,7 +44,7 @@ void gsb_flush(void);
  * uv1, uv2 | uv3 << 16 (with the palette and texture page as in the PS1's
  * words), colours c0..c3 (code byte in c0) and its material index. */
 #define VUT_MATS 8
-typedef struct { uint32_t v[8], r[8]; } VutQuad;
+typedef struct { uint32_t v[8], r[8]; } __attribute__((aligned(16))) VutQuad;
 typedef struct {
     uint32_t key[VUT_MATS];                    /* texture page | palette << 16 */
     uint8_t op[VUT_MATS];                      /* (op & 3: semi-transparent, raw) */
