@@ -1,0 +1,212 @@
+/*
+ * gs/gs_targets.c - part of the GS backend (runtime/src/gs_backend.c).
+ *
+ * Render targets: one per displayed PS1 framebuffer, at s_scale times its
+ * size, drawn through context 2. There is no PS1 VRAM in GS memory, so:
+ *
+ *   - a primitive is drawn into the target its draw area overlaps most
+ *     (scissored to that target); one outside every target is dropped (the
+ *     game draws only into its framebuffers; a survey of the whole game
+ *     found no other render target);
+ *   - what the CPU writes into a framebuffer area (g_vram) is scaled into the
+ *     target through the staging area (targets_load);
+ *   - what the game reads back from a framebuffer area is read from the
+ *     target into g_vram (target_readback: every s_scale-th pixel).
+ *
+ * Compiled as part of gs_backend.c (one translation unit: the parts share
+ * the backend's private state); not built on its own.
+ */
+static int target_fbw(void) { return 10; }      /* 640 wide: 320 at 2x, up to 640 at 1x */
+static uint64_t s_tex1_2 = ~0ull;                    /* TEX1_2 shadow (filtering) */
+
+/* Context 2 now draws into target t (frame, offset, scissor). */
+static void hires_bind(int t, int cx0, int cy0, int cx1, int cy1)
+{
+    const HiresTarget *h = &s_hr[t];
+    if (s_hr_cur != t) {
+        s_hr_cur = t;
+        ad(GS_REG_FRAME_2, GS_SET_FRAME(h->fbp, target_fbw(), GS_PSM_16, 0));
+        ad(GS_REG_XYOFFSET_2, GS_SET_XYOFFSET((1024 + s_scale * h->x) << 4, (1024 + s_scale * h->y) << 4));
+        s_scissor2 = ~0ull;
+    }
+    int x0 = s_scale * (cx0 - h->x), x1 = s_scale * (cx1 + 1 - h->x) - 1;
+    int y0 = s_scale * (cy0 - h->y), y1 = s_scale * (cy1 + 1 - h->y) - 1;
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > s_scale * h->w - 1) x1 = s_scale * h->w - 1;
+    if (y1 > s_scale * h->h - 1) y1 = s_scale * h->h - 1;
+    uint64_t sc = GS_SET_SCISSOR(x0, x1, y0, y1);
+    if (sc != s_scissor2) { s_scissor2 = sc; ad(GS_REG_SCISSOR_2, sc); }
+}
+
+/* The target a draw area belongs to: the one it overlaps most, or -1. */
+static int hires_target_of(int x0, int y0, int x1, int y1)
+{
+    int best = -1, best_area = 0;
+    for (int t = 0; t < 2 && !s_hr_off; t++) {
+        const HiresTarget *h = &s_hr[t];
+        if (!h->valid) continue;
+        const int ox0 = x0 > h->x ? x0 : h->x, oy0 = y0 > h->y ? y0 : h->y;
+        const int ox1 = x1 < h->x + h->w - 1 ? x1 : h->x + h->w - 1, oy1 = y1 < h->y + h->h - 1 ? y1 : h->y + h->h - 1;
+        const int area = ox1 >= ox0 && oy1 >= oy0 ? (ox1 - ox0 + 1) * (oy1 - oy0 + 1) : 0;
+        if (area > best_area) { best_area = area; best = t; }
+    }
+    return best;
+}
+
+/* Draw state for a primitive with this clip rect (s_hr_draw: -1 = no
+ * target: the primitive is not drawn). */
+static void hires_select(int cx0, int cy0, int cx1, int cy1)
+{
+    s_hr_draw = hires_target_of(cx0, cy0, cx1, cy1);
+    if (s_hr_draw >= 0) hires_bind(s_hr_draw, cx0, cy0, cx1, cy1);
+}
+
+/* ---- CPU data into targets ------------------------------------------- */
+
+/* A rectangle of g_vram (at most STAGE_W x STAGE_H, in one target) scaled
+ * into target t through the staging area. */
+static void stage_into(int t, int x, int y, int w, int h)
+{
+    /* stage whole qwords: columns from x rounded down to 8, width up to 8 */
+    const int sx = x & ~7, sw = ((x + w + 7) & ~7) - sx;
+    const int qw = sw * h / 8;
+    image_begin(GS_SET_BITBLTBUF(0, 0, 0, STAGE_BLK, STAGE_W / 64, GS_PSM_16), 0, 0, sw, h, qw);
+    uint16_t *d = (uint16_t *)&s_pkt[s_cur][s_n];
+    for (int j = 0; j < h; j++) {
+        const uint16_t *row = &g_vram[((y + j) & 511) * 1024];
+        if (sx + sw <= 1024) memcpy(d, &row[sx], (size_t)sw * 2);
+        else for (int i = 0; i < sw; i++) d[i] = row[(sx + i) & 1023];
+        d += sw;
+    }
+    s_n += qw;
+    ad(GS_REG_TEXFLUSH, 0);
+    z_apply(0);
+    hires_bind(t, x, y, x + w - 1, y + h - 1);
+    ad(GS_REG_TEX0_2, GS_SET_TEX0(STAGE_BLK, STAGE_W / 64, GS_PSM_16, 9, 7, 1, 1, 0, 0, 0, 0, 0));
+    ad(GS_REG_CLAMP_2, GS_SET_CLAMP(1, 1, 0, 0, 0, 0));
+    ad(GS_REG_TEST_2, GS_SET_TEST(0, 0, 0, 0, 0, 0, 1, 1));
+    ad(GS_REG_FBA_2, 0);
+    ad(GS_REG_TEX1_2, GS_SET_TEX1(0, 0, 0, 0, 0, 0, 0));
+    ad(GS_REG_PABE, 0);
+    ad(GS_REG_DTHE, 0);
+    ad(GS_REG_PRIM, GS_SET_PRIM(6, 0, 1, 0, 0, 0, 1, 1, 0));
+    ad(GS_REG_RGBAQ, GS_SET_RGBAQ(0x80, 0x80, 0x80, 0x80, 0));
+    ad(GS_REG_UV, GS_SET_UV((x - sx) << 4, 0));
+    ad(GS_REG_XYZ2, GS_SET_XYZ(tx16((x + 1024) << 4), tx16((y + 1024) << 4), 0));
+    ad(GS_REG_UV, GS_SET_UV((x - sx + w) << 4, h << 4));
+    ad(GS_REG_XYZ2, GS_SET_XYZ(tx16((x + w + 1024) << 4), tx16((y + h + 1024) << 4), 0));
+}
+
+/* Forget the drawing state context 2 had (after a staging copy or a clear). */
+static void state_forget(void)
+{
+    s_tex0 = s_clamp = s_test = s_alpha = ~0ull;
+    s_fba = s_dthe = s_pabe = -1;
+    s_tex1_2 = ~0ull;
+    s_zmode_cur = -1;
+    s_hr_cur = -1;
+}
+
+/* The CPU changed g_vram in (x, y, w, h): scale it into every target it
+ * touches. */
+static void targets_load(int x, int y, int w, int h)
+{
+    int any = 0;
+    for (int t = 0; t < 2 && !s_hr_off; t++) {
+        const HiresTarget *r = &s_hr[t];
+        if (!r->valid) continue;
+        const int x0 = x > r->x ? x : r->x, y0 = y > r->y ? y : r->y;
+        const int x1 = x + w < r->x + r->w ? x + w : r->x + r->w, y1 = y + h < r->y + r->h ? y + h : r->y + r->h;
+        if (x1 <= x0 || y1 <= y0) continue;
+        for (int cy = y0; cy < y1; cy += STAGE_H)
+            for (int cx = x0; cx < x1; cx += STAGE_W - 8) {
+                const int cw = x1 - cx < STAGE_W - 8 ? x1 - cx : STAGE_W - 8, ch = y1 - cy < STAGE_H ? y1 - cy : STAGE_H;
+                stage_into(t, cx, cy, cw, ch);
+            }
+        any = 1;
+    }
+    if (any) state_forget();
+}
+
+/* A fill (GP0 02h, already done on g_vram) in the targets: a sprite. */
+static void targets_fill(int x, int y, int w, int h, uint32_t rgb)
+{
+    int any = 0;
+    for (int t = 0; t < 2 && !s_hr_off; t++) {
+        const HiresTarget *r = &s_hr[t];
+        if (!r->valid) continue;
+        const int x0 = x > r->x ? x : r->x, y0 = y > r->y ? y : r->y;
+        const int x1 = x + w < r->x + r->w ? x + w : r->x + r->w, y1 = y + h < r->y + r->h ? y + h : r->y + r->h;
+        if (x1 <= x0 || y1 <= y0) continue;
+        if (!any) {
+            z_apply(0);
+            ad(GS_REG_TEST_2, GS_SET_TEST(0, 0, 0, 0, 0, 0, 1, 1));
+            ad(GS_REG_FBA_2, 0);
+            ad(GS_REG_PABE, 0);
+            ad(GS_REG_DTHE, 0);
+            any = 1;
+        }
+        hires_bind(t, x0, y0, x1 - 1, y1 - 1);
+        ad(GS_REG_PRIM, GS_SET_PRIM(6, 0, 0, 0, 0, 0, 0, 1, 0));
+        ad(GS_REG_RGBAQ, GS_SET_RGBAQ(rgb & 0xF8, (rgb >> 8) & 0xF8, (rgb >> 16) & 0xF8, 0, 0));
+        ad(GS_REG_XYZ2, GS_SET_XYZ(tx16((x0 + 1024) << 4), tx16((y0 + 1024) << 4), 0));
+        ad(GS_REG_XYZ2, GS_SET_XYZ(tx16((x1 + 1024) << 4), tx16((y1 + 1024) << 4), 0));
+    }
+    if (any) state_forget();
+}
+
+/* (x, y, w, h) entirely inside one target, or -1. */
+static int target_holding(int x, int y, int w, int h)
+{
+    for (int t = 0; t < 2 && !s_hr_off; t++) {
+        const HiresTarget *r = &s_hr[t];
+        if (r->valid && x >= r->x && y >= r->y && x + w <= r->x + r->w && y + h <= r->y + r->h) return t;
+    }
+    return -1;
+}
+
+/* ---- the Z buffer, filtering, the world flag --------------------------- */
+
+/* Clears the Z buffer to the far value for a new frame of the 3D world (a
+ * sprite over a target with the colour masked off). */
+void gsb_z_frame(void)
+{
+    extern int g_gs_zbuffer;
+    if (!g_gs_zbuffer) return;
+    int t = s_hr[0].valid ? 0 : s_hr[1].valid ? 1 : -1;
+    if (t < 0 || s_hr_off) return;
+    const HiresTarget *r = &s_hr[t];
+    hires_bind(t, r->x, r->y, r->x + r->w - 1, r->y + r->h - 1);
+    ad(GS_REG_FRAME_2, GS_SET_FRAME(r->fbp, target_fbw(), GS_PSM_16, 0xFFFFFFFFu));
+    ad(GS_REG_TEST_2, GS_SET_TEST(0, 0, 0, 0, 0, 0, 1, 1));
+    ad(GS_REG_ZBUF_2, GS_SET_ZBUF(ZBUF_FBP, 2, 0));
+    ad(GS_REG_PRIM, GS_SET_PRIM(6, 0, 0, 0, 0, 0, 1, 1, 0));
+    ad(GS_REG_RGBAQ, GS_SET_RGBAQ(0, 0, 0, 0, 0));
+    ad(GS_REG_XYZ2, GS_SET_XYZ(tx16((r->x + 1024) << 4), tx16((r->y + 1024) << 4), 0));
+    ad(GS_REG_XYZ2, GS_SET_XYZ(tx16((r->x + r->w + 1024) << 4), tx16((r->y + r->h + 1024) << 4), 0));
+    s_hr_cur = -1;                                   /* FRAME_2 unmasked again at the next bind */
+    s_test = ~0ull;
+    s_zmode_cur = -1;
+    z_apply(0);
+}
+
+int g_gs_zbuffer = 1;                                /* setting: 0 keeps the PS1's ordering only */
+int g_gs_hires = 1;                                  /* setting: 0 draws the targets at 1x */
+int g_gs_filter;                                     /* FILTERING setting: bilinear for the ground */
+/* Bilinear filtering for the native polygons (terrain, far terrain: no
+ * transparent texels). Sprites and models stay sharp: filtering their
+ * transparent (black) texels would draw dark fringes. */
+void gsb_set_filter(int on)
+{
+    const int lin = on && g_gs_filter && !s_hr_off;
+    set_reg(GS_REG_TEX1_2, GS_SET_TEX1(0, 0, lin, lin, 0, 0, 0), &s_tex1_2);
+}
+void gsb_set_world_z(int on) { s_world_z = on && g_gs_zbuffer && !s_hr_off; }
+int gsb_world_z(void) { return s_world_z; }
+
+/* Sub-pixel vertex fractions from the GTE (game/platform/gte.c in the native
+ * build); none elsewhere. */
+__attribute__((weak)) int subpixel_lookup(uint32_t xy, int *fx, int *fy) { (void)xy; (void)fx; (void)fy; return 0; }
+__attribute__((weak)) int gte_packet_frac(uint32_t cmd_addr, int i, int *fx, int *fy) { (void)cmd_addr; (void)i; (void)fx; (void)fy; return 0; }
+extern uint32_t g_gpu_cmd_addr;

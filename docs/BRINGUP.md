@@ -144,7 +144,7 @@ creation + memory card save, Electrosphere news screens (24-bit), FMV, briefing,
 sortie and mission 1 in flight with HUD, radar, missiles and audio (SPU voices,
 reverb, XA music).
 
-- Renderer: GS-native (PS1 VRAM mirrored in GS memory). The EE copy is brought up
+- Renderer: GS-native (at the time with PS1 VRAM mirrored in GS memory; removed 2026-11-28, see `runtime/src/gs_backend.c`). The EE copy is brought up
   to date from the GS (tile readback) only where something reads it: 24-bit
   display, GS-rendered CLUT texture pages, VRAM->CPU transfers.
 - Audio: software SPU (ADPCM with a decoded-block cache, ADSR, pitch modulation,

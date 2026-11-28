@@ -7,30 +7,19 @@
  * the backend's private state); not built on its own.
  */
 /* Palette switch for a 4/8-bit textured polygon whose state differs from
- * the one just set only in its CLUT: the CLUT's mirror area brought up to
- * date, flushed if drawn, TEXCLUT moved and TEX0 written again (CLD=1 loads
+ * the one just set only in its CLUT: the palette's row looked up (loaded
+ * from g_vram if needed), TEXCLUT moved and TEX0 written again (CLD=1 loads
  * the palette on every TEX0 write). Everything else stays. */
 static void clut_switch(RasterState *rs, PrimState *p, uint32_t uv0)
 {
     ZONE(Z_G_CLUT);
     rs->clut_x = (int)((uv0 >> 16) & 0x3F) * 16; rs->clut_y = (int)((uv0 >> 22) & 0x1FF);
     p->clutx = rs->clut_x; p->cluty = rs->clut_y;
-#ifdef AC3_GS_HIRES
-    hires_sync_mirror(p->clutx, p->cluty, p->depth == 1 ? 256 : 16, 1);
-#endif
-    need_texflush_for(p->clutx, p->cluty, p->depth == 0 ? 16 : 256, 1);
-    set_reg(GS_REG_TEXCLUT, GS_SET_TEXCLUT(16, p->clutx >> 4, p->cluty), &s_texclut);
-    s_cmemo.x = p->clutx; s_cmemo.y = p->cluty; s_cmemo.depth = p->depth;
-    s_cmemo.lo = s_cmemo.hi = 0;
-    const int w = p->depth == 0 ? 16 : 256;
-    for (int tx = p->clutx >> 6; tx <= ((p->clutx + w - 1) >> 6) && tx < 16; tx++) {
-        const int t = ((p->cluty >> 6) & 7) * 16 + tx;
-        if (t < 64) s_cmemo.lo |= 1u << t; else s_cmemo.hi |= 1u << (t - 64);
-    }
-    s_cmemo.valid = 1;
     const uint64_t tex0 = s_tex0;
+    const int row = clut_row_memo(p->clutx, p->cluty, p->depth == 0 ? 16 : 256);
+    set_reg(GS_REG_TEXCLUT, GS_SET_TEXCLUT(256 / 64, 0, row), &s_texclut);
     s_tex0 = ~0ull;
-    set_reg(GS_REG_TEX0_1, tex0, &s_tex0);
+    set_reg(GS_REG_TEX0_2, tex0, &s_tex0);
 }
 
 static inline uint32_t native_key(const NativePoly *np)
@@ -176,8 +165,9 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
             q.dither_ok = s_dither && (g || (tex && !q.raw));
             if (!q.semi) q.fade = fade;
             apply_state(rs, &q, 0);
+            if (s_hr_draw < 0) return;               /* the whole list: outside every target */
             if (q.fade == FADE_VERTEX)               /* Cs * As + Cd * (1 - As), As from the vertices */
-                set_reg(GS_REG_ALPHA_1, GS_SET_ALPHA(0, 1, 0, 1, 0), &s_alpha);
+                set_reg(GS_REG_ALPHA_2, GS_SET_ALPHA(0, 1, 0, 1, 0), &s_alpha);
             if (!have_state) mark_drawn(rs);
             p = q;
             have_state = 1;
@@ -196,10 +186,10 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
                 fade_prev = fade;
                 p.fade = fade;
                 if (fade == FADE_VERTEX) {
-                    set_reg(GS_REG_ALPHA_1, GS_SET_ALPHA(0, 1, 0, 1, 0), &s_alpha);
+                    set_reg(GS_REG_ALPHA_2, GS_SET_ALPHA(0, 1, 0, 1, 0), &s_alpha);
                     set_flag(GS_REG_PABE, 0, &s_pabe);
                 } else if (fade) {
-                    set_reg(GS_REG_ALPHA_1, GS_SET_ALPHA(0, 1, 2, 1, fade), &s_alpha);
+                    set_reg(GS_REG_ALPHA_2, GS_SET_ALPHA(0, 1, 2, 1, fade), &s_alpha);
                     set_flag(GS_REG_PABE, 0, &s_pabe);
                 } else {
                     set_flag(GS_REG_PABE, tex ? 1 : 0, &s_pabe);
@@ -213,27 +203,18 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
             if (total % 100000 == 0) rt_log("subpx: native polygons %u, exact %u\n", total, exact);
         }
 #endif
-#ifdef AC3_GS_HIRES
         const int zmode = s_world_z ? (p.semi ? 2 : 1) : 0;
         z_apply(zmode);
-#endif
         qword *qw = ad_reserve(1 + n * (tex ? 3 : 2));
-#ifdef AC3_GS_HIRES
-        const int twin = s_hr_draw >= 0;
-        if (twin) s_hr[s_hr_draw].stale = 1;
-#else
-        const int twin = 0;
-#endif
         /* perspective-correct texturing (TEXTURES setting): S, T and Q = 1/depth
          * per vertex instead of the PS1's affine UV, when the depths are known */
         int persp = tex && g_gs_perspective;
         for (int v = 0; persp && v < n; v++)
             persp = np->vz[v] > 0;
-        const uint64_t prim = prim_bits(quad ? 4 : 3, &p) | (twin ? 1ull << 9 : 0);
+        const uint64_t prim = prim_bits(quad ? 4 : 3, &p);
         AD_PUT(qw, GS_REG_PRIM, persp ? prim & ~(1ull << 8) : prim);   /* FST off: ST and Q */
-        const float inv_w = p.depth >= 2 ? 1.0f / 1024.0f : 1.0f / 256.0f;
-        const float inv_h = p.depth >= 2 ? 1.0f / 512.0f : 1.0f / 256.0f;
-        const int base_u = (tex && p.depth >= 2) ? p.tpx : 0, base_v = (tex && p.depth >= 2) ? p.tpy : 0;
+        const float inv_w = 1.0f / 256.0f, inv_h = 1.0f / 256.0f;   /* (the cached 256x256 page) */
+        const int base_u = 0, base_v = 0;
         for (int v = 0; v < n; v++) {
             /* vertex alpha: textured, As = texel alpha (40h) x A / 128, so A
              * up to FFh gives 1; untextured, As = A / 128 */
@@ -258,15 +239,10 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
             }
             int fx = 0, fy = 0;
             if (np->fvalid) { fx = np->frac[v] & 15; fy = np->frac[v] >> 4; }
-            int x16 = ((vx[v] + 1024) << 4) + fx, y16 = ((vy[v] + 1024) << 4) + fy;
-            if (twin) { x16 = (2 * x16 - (1024 << 4)) & 0xFFFF; y16 = (2 * y16 - (1024 << 4)) & 0xFFFF; }
-#ifdef AC3_GS_HIRES
+            const int x16 = tx16(((vx[v] + 1024) << 4) + fx), y16 = tx16(((vy[v] + 1024) << 4) + fy);
             /* far terrain overlaps the game's tiles near the cut with its own
              * projection of the same ground: it stays a little behind them */
             const uint32_t zv = zmode ? zval(np->band == 2 ? np->vz[v] + 256 : np->vz[v] >> 2) : 0;
-#else
-            const uint32_t zv = 0;
-#endif
             AD_PUT(qw, GS_REG_XYZ2, GS_SET_XYZ(x16, y16, zv));
         }
     }

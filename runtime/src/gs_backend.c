@@ -1,15 +1,25 @@
 /* GS-native PS1 GPU backend (EE build).
  *
- * PS1 VRAM lives in GS memory as a 1024x512 PSMCT16 buffer (1 MB at page 0).
- * A PSMCT16 pixel has the PS1 bit layout (5:5:5 + top bit), so:
- *   - every primitive draws straight into that buffer (FRAME = the mirror),
- *   - 15-bit textures and render-to-texture sample the same buffer,
- *   - the display reads the PS1 framebuffer in place (no per-frame upload).
- * 4/8-bit CLUT textures: a PS1 texture page's index bytes are the GS
- * PSMT4/PSMT8 byte layout, so the page uploads raw (from the EE-side VRAM
- * copy, which tracks CPU uploads, fills and copies) into a texture cache;
- * palettes load straight from the mirror (TEX0 CSM2: CLUT X in units of 16
- * pixels, the PS1 CLUT addressing).
+ * There is no copy of PS1 VRAM in GS memory. The EE-side copy (g_vram) is the
+ * PS1 VRAM: CPU uploads, fills and copies land there, and textures come from
+ * it. The GS holds only what it draws and what it samples:
+ *
+ *   - render targets: one per PS1 framebuffer the game displays, at 2x (or
+ *     1x with RESOLUTION 240 LINES). Every primitive draws straight into the
+ *     target its draw area belongs to (drawing context 2). What the CPU puts
+ *     into a framebuffer (uploads, copies, fills) is scaled into the target
+ *     from g_vram through a staging area. A framebuffer region the game reads
+ *     back (or samples, or copies from) is read from the target into g_vram
+ *     first. A target covers its framebuffer down to the next 256-line edge
+ *     (the game draws the radar map in the rows under the shown ones).
+ *     A primitive outside every target (the radar's 16x64 composition area)
+ *     is drawn on g_vram by the software rasterizer, as are the few draws
+ *     of the 24-bit (movie) screens.
+ *   - the Z buffer of the 3D world,
+ *   - a texture cache: 4/8-bit pages (PS1 index bytes are the GS PSMT4/PSMT8
+ *     layout) and 15-bit pages (PSMCT16 = the PS1 pixel), uploaded from
+ *     g_vram, and a palette cache (CSM2 rows),
+ *   - the movie frame (24-bit display, uploaded from g_vram).
  *
  * PS1 rules mapped to GS features:
  *   texel 0000h transparent      TEXA AEM=1 (black with A=0 -> alpha 0) + alpha test
@@ -19,8 +29,6 @@
  *   texture window               CLAMP REGION_REPEAT
  *   dithering                    DTHE with the PS1 matrix in DIMX
  *   draw area / offset           SCISSOR / vertex offset
- * The EE-side VRAM copy (g_vram) stays authoritative for CPU-written data
- * (CLUT texture pages, 24-bit FMV display, VRAM->CPU reads).
  */
 #ifdef _EE
 #include <string.h>
@@ -40,7 +48,7 @@
 #include "gs/gs_core.c"
 #include "gs/gs_texcache.c"
 #include "gs/gs_state.c"
-#include "gs/gs_hires.c"
+#include "gs/gs_targets.c"
 #include "gs/gs_fade.c"
 #include "gs/gs_polygon.c"
 #include "gs/gs_native.c"

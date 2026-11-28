@@ -1,8 +1,9 @@
 /*
  * gs/gs_texcache.c - part of the GS backend (runtime/src/gs_backend.c).
  *
- * 4/8-bit texture page cache in GS memory (pages uploaded from the EE copy,
- * eight remembered lookups).
+ * Texture cache in GS memory, filled from g_vram (the PS1 VRAM): 4/8-bit
+ * pages (PSMT4/PSMT8, one slot), 15-bit pages (PSMCT16, two slots), and the
+ * palettes (one CT16 row each, read with CSM2). Eight remembered lookups.
  *
  * Compiled as part of gs_backend.c (one translation unit: the parts share
  * the backend's private state); not built on its own.
@@ -15,7 +16,7 @@ static uint32_t s_warn_gs_texture;
 
 static uint32_t page_version(int tpx, int tpy, int depth)
 {
-    int cols = depth == 0 ? 1 : 2;
+    int cols = depth == 0 ? 1 : depth == 1 ? 2 : 4;
     uint32_t v = 0;
     for (int ty = 0; ty < 4; ty++)
         for (int c = 0; c < cols; c++) {
@@ -23,8 +24,8 @@ static uint32_t page_version(int tpx, int tpy, int depth)
             v = v * 31 + s_tile_ver[t];
             if (t < 64) s_marked_lo &= ~(1u << t); else s_marked_hi &= ~(1u << (t - 64));   /* observed */
             if (s_tile_gs[t]) {                             /* rendered by the GS: fetch it first */
-                if (s_warn_gs_texture++ < 4) rt_log("gs: CLUT texture page %d,%d reads GS-rendered tile %d back\n", tpx, tpy, t);
-                readback_tile(t);
+                if (s_warn_gs_texture++ < 4) rt_log("gs: texture page %d,%d reads GS-rendered tile %d back\n", tpx, tpy, t);
+                target_readback((t % 16) * 64, (t / 16) * 64, 64, 64);
             }
         }
     return v;
@@ -35,7 +36,7 @@ static void page_mask(int tpx, int tpy, int depth, uint32_t *lo, uint32_t *hi)
 {
     *lo = *hi = 0;
     for (int ty = 0; ty < 4; ty++)
-        for (int c = 0; c < (depth == 0 ? 1 : 2); c++) {
+        for (int c = 0; c < (depth == 0 ? 1 : depth == 1 ? 2 : 4); c++) {
             int t = ((tpy >> 6) + ty) % 8 * 16 + ((tpx >> 6) + c) % 16;
             if (t < 64) *lo |= 1u << t; else *hi |= 1u << (t - 64);
         }
@@ -66,6 +67,7 @@ static int texture_slot(int tpx, int tpy, int depth)
 static int texture_slot_lookup(int tpx, int tpy, int depth)
 {
     uint32_t ver = page_version(tpx, tpy, depth);
+    const int span = depth >= 2 ? 2 : 1;           /* a 15-bit page: two slots, starting at an even one */
     int lru = -1;
     for (int i = 0; i < TEXC_SLOTS; i++) {
         TexSlot *s = &s_slots[i];
@@ -76,15 +78,46 @@ static int texture_slot_lookup(int tpx, int tpy, int depth)
         }
     }
     if (lru < 0) {
-        lru = 0;
-        for (int i = 0; i < TEXC_SLOTS; i++) {
-            if (!s_slots[i].valid) { lru = i; break; }
-            if (s_slots[i].used < s_slots[lru].used) lru = i;
+        uint32_t best = ~0u;
+        for (int i = 0; i + span <= TEXC_SLOTS; i += span) {
+            uint32_t age = 0;                                /* the newest use among the slots it covers */
+            for (int k = 0; k < span; k++)
+                if (s_slots[i + k].valid && s_slots[i + k].used > age) age = s_slots[i + k].used;
+            if (age < best) { best = age; lru = i; }
+        }
+    }
+    for (int k = 0; k < span; k++) {                        /* (what the slots held is gone, pairs whole) */
+        const int i = lru + k;
+        int drop[2] = { i, -1 };
+        if (s_slots[i].valid && s_slots[i].depth >= 2)
+            drop[1] = s_slots[i].tpx == -1 ? i - 1 : i + 1;   /* the other half of a 15-bit page */
+        for (int d = 0; d < 2; d++) {
+            if (drop[d] < 0 || drop[d] >= TEXC_SLOTS) continue;
+            s_slots[drop[d]].valid = 0;
+            for (int m = 0; m < TMEMO_N; m++)
+                if (s_tmemos[m].valid && s_tmemos[m].slot == drop[d]) s_tmemos[m].valid = 0;
         }
     }
     TexSlot *s = &s_slots[lru];
     s->tpx = tpx; s->tpy = tpy; s->depth = depth; s->ver = ver; s->valid = 1; s->used = ++s_use_clock;
+    if (span == 2) { s_slots[lru + 1] = *s; s_slots[lru + 1].tpx = -1; }   /* reserved by the pair */
     int blk = TEXC_BLOCK0 + lru * TEXC_SLOT_BLKS;
+    if (depth >= 2) {                                        /* 256x256 PSMCT16, four 64-row chunks */
+        for (int part = 0; part < 4; part++) {
+            const int qw = 256 * 64 * 2 / 16;
+            image_begin(GS_SET_BITBLTBUF(0, 0, 0, blk, 4, GS_PSM_16), 0, part * 64, 256, 64, qw);
+            uint16_t *d = (uint16_t *)&s_pkt[s_cur][s_n];
+            for (int j = 0; j < 64; j++) {
+                const uint16_t *row = &g_vram[((tpy + part * 64 + j) & 511) * 1024];
+                if (tpx + 256 <= 1024) memcpy(d, &row[tpx], 512);
+                else for (int k = 0; k < 256; k++) d[k] = row[(tpx + k) & 1023];
+                d += 256;
+            }
+            s_n += qw;
+        }
+        ad(GS_REG_TEXFLUSH, 0);
+        return blk;
+    }
     /* 256 rows of 128 (PSMT4) or 256 (PSMT8) bytes, straight from the VRAM rows */
     int row_bytes = depth == 0 ? 128 : 256;
     int psm = depth == 0 ? GS_PSM_4 : GS_PSM_8;
@@ -104,6 +137,76 @@ static int texture_slot_lookup(int tpx, int tpy, int depth)
     }
     ad(GS_REG_TEXFLUSH, 0);
     return blk;
+}
+
+/* ---- palettes ----
+ * Each palette in use gets a row of the palette area (CT16, 256 wide), read
+ * with CSM2 (TEXCLUT row). Keyed by position, size and the versions of the
+ * tiles it lies in. */
+typedef struct { int x, y, n; uint32_t ver; uint32_t used; int valid; } ClutRow;
+static ClutRow s_clut[CLUT_ROWS];
+
+static uint32_t clut_version(int x, int y, int n)
+{
+    uint32_t v = 0;
+    for (int tx = x >> 6; tx <= ((x + n - 1) >> 6) && tx < 16; tx++) {
+        const int t = ((y >> 6) & 7) * 16 + tx;
+        if (s_tile_gs[t]) target_readback(tx * 64, (y >> 6) * 64, 64, 64);
+        v = v * 31 + s_tile_ver[t];
+    }
+    return v;
+}
+
+/* The palette-area row holding the palette at (x, y), n entries. */
+static int clut_row(int x, int y, int n)
+{
+    const uint32_t ver = clut_version(x, y, n);
+    int lru = 0;
+    for (int r = 0; r < CLUT_ROWS; r++) {
+        ClutRow *c = &s_clut[r];
+        if (c->valid && c->x == x && c->y == y && c->n == n) {
+            if (c->ver == ver) { c->used = ++s_use_clock; return r; }
+            lru = r;
+            goto load;
+        }
+        if (!c->valid || c->used < s_clut[lru].used) lru = r;
+    }
+load:;
+    for (int m = 0; m < CMEMO_N; m++)                        /* the row is reused: memos of it go */
+        if (s_cmemos[m].valid && s_cmemos[m].row == lru) s_cmemos[m].valid = 0;
+    ClutRow *c = &s_clut[lru];
+    c->x = x; c->y = y; c->n = n; c->ver = ver; c->valid = 1; c->used = ++s_use_clock;
+    const int w = n < 16 ? 16 : n;                           /* (qword multiple) */
+    const int qw = w * 2 / 16;
+    image_begin(GS_SET_BITBLTBUF(0, 0, 0, CLUT_BLK, 256 / 64, GS_PSM_16), 0, lru, w, 1, qw);
+    uint16_t *d = (uint16_t *)&s_pkt[s_cur][s_n];
+    const uint16_t *row = &g_vram[(y & 511) * 1024];
+    for (int k = 0; k < w; k++) d[k] = row[(x + k) & 1023];
+    s_n += qw;
+    ad(GS_REG_TEXFLUSH, 0);
+    s_tex0 = ~0ull;                                          /* CLD=1: reload at the next TEX0 */
+    return lru;
+}
+
+/* clut_row through the memos (most polygons reuse a recent palette). */
+static int clut_row_memo(int x, int y, int n)
+{
+    for (int m = 0; m < CMEMO_N; m++)
+        if (s_cmemos[m].valid && s_cmemos[m].x == x && s_cmemos[m].y == y && s_cmemos[m].n == n) {
+            s_clut[s_cmemos[m].row].used = ++s_use_clock;
+            return s_cmemos[m].row;
+        }
+    const int row = clut_row(x, y, n);
+    const int m = s_cmemo_next;
+    s_cmemo_next = (s_cmemo_next + 1) % CMEMO_N;
+    s_cmemos[m].x = x; s_cmemos[m].y = y; s_cmemos[m].n = n; s_cmemos[m].row = row;
+    s_cmemos[m].lo = s_cmemos[m].hi = 0;
+    for (int tx = x >> 6; tx <= ((x + n - 1) >> 6) && tx < 16; tx++) {
+        const int t = ((y >> 6) & 7) * 16 + tx;
+        if (t < 64) s_cmemos[m].lo |= 1u << t; else s_cmemos[m].hi |= 1u << (t - 64);
+    }
+    s_cmemos[m].valid = 1;
+    return row;
 }
 
 /* Widescreen HUD: GS X coordinates (12.4, offset 1024) squeezed around the

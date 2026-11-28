@@ -60,25 +60,27 @@ static void fmv_upload(int x0, int y0, int w, int h)
 }
 
 /* ---- GS -> EE readback ----
- * Copies a rectangle of the mirror back into the EE VRAM copy (local->host
- * transfer through the VIF1 FIFO). Used when the display switches to 24-bit:
- * that path shows the EE copy, which misses what only the GS drew before. */
+ * What only the GS drew (into a target) is read back into g_vram when the
+ * CPU side needs it: a VRAM -> CPU transfer, a copy out of a target, a
+ * texture page the game drew into, a target being dropped. A local -> host
+ * transfer through the VIF1 FIFO, then every s_scale-th pixel. */
 #define VIF1_STAT ((volatile uint32_t *)0x10003C00)
-static qword s_rb[64 * 64 * 2 / 16] __attribute__((aligned(64)));
+static qword s_rb[128 * 128 * 2 / 16] __attribute__((aligned(64)));   /* one 64x64 tile at 2x */
 
-static void readback_tile(int t)
+/* Target t's pixels for g_vram (x, y, w, h), w, h <= 64, inside the target. */
+static void readback_rect(int t, int x, int y, int w, int h)
 {
-    int x = (t % 16) * 64, y = (t / 16) * 64;
-#ifdef AC3_GS_HIRES
-    hires_sync_mirror(x, y, 64, 64);
-#endif
+    const HiresTarget *r = &s_hr[t];
+    /* transfer whole qwords: start rounded down to 8 target pixels, width up */
+    const int lx = s_scale * (x - r->x), ly = s_scale * (y - r->y);
+    const int ax = lx & ~7, tw = ((lx + s_scale * w + 7) & ~7) - ax, th = s_scale * h;
     gsb_flush();
     dma_channel_wait(DMA_CHANNEL_GIF, 0);
     s_dma_busy = 0;
     *GS_REG_CSR = 2;                                        /* clear FINISH */
-    ad(GS_REG_BITBLTBUF, GS_SET_BITBLTBUF(MIRROR_FBP * 32, 16, GS_PSM_16, 0, 0, 0));
-    ad(GS_REG_TRXPOS, GS_SET_TRXPOS(x, y, 0, 0, 0));
-    ad(GS_REG_TRXREG, GS_SET_TRXREG(64, 64));
+    ad(GS_REG_BITBLTBUF, GS_SET_BITBLTBUF(r->fbp * 32, target_fbw(), GS_PSM_16, 0, 0, 0));
+    ad(GS_REG_TRXPOS, GS_SET_TRXPOS(ax, ly, 0, 0, 0));
+    ad(GS_REG_TRXREG, GS_SET_TRXREG(tw, th));
     ad(GS_REG_FINISH, 0);
     ad(GS_REG_TRXDIR, GS_SET_TRXDIR(1));
     gsb_flush();
@@ -89,33 +91,89 @@ static void readback_tile(int t)
     *VIF1_STAT = 1u << 23;                                  /* FDR: VIF1 FIFO GS -> memory */
     *GS_REG_BUSDIR = GS_SET_BUSDIR(1);
     FlushCache(0);
-    dma_channel_receive_normal(DMA_CHANNEL_VIF1, s_rb, (int)sizeof s_rb, 0, 0);   /* size in bytes here */
+    dma_channel_receive_normal(DMA_CHANNEL_VIF1, s_rb, tw * th * 2, 0, 0);   /* size in bytes here */
     dma_channel_wait(DMA_CHANNEL_VIF1, 0);
     __asm__ volatile("sync.l");
     *VIF1_STAT = 0;
     *GS_REG_BUSDIR = GS_SET_BUSDIR(0);
     *GS_REG_CSR = 2;
     const uint16_t *src = (const uint16_t *)((uintptr_t)s_rb | 0x20000000u);   /* uncached view */
-    for (int j = 0; j < 64; j++) memcpy(&g_vram[(y + j) * 1024 + x], &src[j * 64], 128);
-    s_tile_gs[t] = 0;
-    g_gs_readbacks++;
+    const int off = lx - ax;
+    for (int j = 0; j < h; j++) {
+        const uint16_t *row = &src[s_scale * j * tw + off];
+        uint16_t *d = &g_vram[(y + j) * 1024 + x];
+        if (s_scale == 1) memcpy(d, row, (size_t)w * 2);
+        else for (int i = 0; i < w; i++) d[i] = row[2 * i];
+    }
+}
+
+/* Bring g_vram up to date with the targets in (x, y, w, h): every GS-drawn
+ * tile there, the parts of it inside each target (the GS draws nowhere
+ * else). Returns the number of tiles read. */
+static int target_readback(int x, int y, int w, int h)
+{
+    int n = 0;
+    if (w <= 0 || h <= 0) return 0;
+    for (int ty = 0; ty < 8; ty++)
+        for (int tx = 0; tx < 16; tx++) {
+            const int t = ty * 16 + tx;
+            if (!s_tile_gs[t]) continue;
+            const int bx = tx * 64, by = ty * 64;
+            /* rectangle overlap, with wrap-around taken as covering everything */
+            const int ox = (x + w > 1024) || (bx < x + w && bx + 64 > x);
+            const int oy = (y + h > 512) || (by < y + h && by + 64 > y);
+            if (!(ox && oy)) continue;
+            for (int k = 0; k < 2; k++) {
+                const HiresTarget *r = &s_hr[k];
+                if (!r->valid) continue;
+                const int x0 = bx > r->x ? bx : r->x, y0 = by > r->y ? by : r->y;
+                const int x1 = bx + 64 < r->x + r->w ? bx + 64 : r->x + r->w;
+                const int y1 = by + 64 < r->y + r->h ? by + 64 : r->y + r->h;
+                if (x1 > x0 && y1 > y0) readback_rect(k, x0, y0, x1 - x0, y1 - y0);
+            }
+            s_tile_gs[t] = 0;
+            if (t < 64) s_marked_lo &= ~(1u << t); else s_marked_hi &= ~(1u << (t - 64));   /* the next draw marks it again */
+            n++;
+            g_gs_readbacks++;
+        }
+    if (n) state_forget();
+    return n;
 }
 
 /* Bring the EE copy of a VRAM rectangle up to date with the GS. */
-int gsb_sync_ee(int x, int y, int w, int h)
+int gsb_sync_ee(int x, int y, int w, int h) { return target_readback(x, y, w, h); }
+
+/* Every target's pixels into g_vram, then no targets. */
+static void targets_drop(void)
 {
-    int n = 0;
-    for (int ty = 0; ty < 8; ty++)
-        for (int tx = 0; tx < 16; tx++) {
-            int t = ty * 16 + tx;
-            if (!s_tile_gs[t]) continue;
-            int bx = tx * 64, by = ty * 64;
-            /* rectangle overlap, with wrap-around taken as covering everything */
-            int ox = (x + w > 1024) || (bx < x + w && bx + 64 > x);
-            int oy = (y + h > 512) || (by < y + h && by + 64 > y);
-            if (ox && oy) { readback_tile(t); n++; }
-        }
-    return n;
+    for (int t = 0; t < 2; t++)
+        if (s_hr[t].valid) target_readback(s_hr[t].x, s_hr[t].y, s_hr[t].w, s_hr[t].h);
+    s_hr[0].valid = s_hr[1].valid = 0;
+    s_hr_cur = -1;
+}
+
+static int s_shown = -1;                    /* target on screen (-1: none / the movie frame) */
+
+/* GP1 05h: the game shows another framebuffer. A PS1 game swaps right after
+ * its VSync and then draws into the buffer that was on screen; waiting for
+ * the next present would show that buffer half drawn for a field. So when
+ * the new framebuffer has a target, it goes on screen now (we are just past
+ * the vertical blank the present waited for), once the GS has drawn
+ * everything queued for it. */
+void gsb_display_start(uint32_t disp_start)
+{
+    if (s_shown < 0 || s_hr_off) return;
+    const int x0 = (int)(disp_start & 0x3FF), y0 = (int)((disp_start >> 10) & 0x1FF);
+    for (int t = 0; t < 2; t++) {
+        const HiresTarget *r = &s_hr[t];
+        if (t == s_shown || !r->valid || r->x != x0 || r->y != y0) continue;
+        gsb_flush();
+        dma_channel_wait(DMA_CHANNEL_GIF, 0);
+        s_dma_busy = 0;
+        *GS_REG_DISPFB1 = GS_SET_DISPFB(r->fbp, target_fbw(), GS_PSM_16, 0, 0);
+        s_shown = t;
+        return;
+    }
 }
 
 void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
@@ -129,12 +187,48 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
     int depth24 = (disp_mode & 0x10) != 0;
 
     uint32_t t0 = prof_now();
-#ifdef AC3_GS_HIRES
-    if (depth24 || !g_gs_hires || w > 320 || h > 240)   /* shown 1x: the mirror must be current */
-        hires_sync_mirror(0, 0, 1024, 512);
+    /* 24-bit screens (movies) show g_vram through the movie frame, which
+     * lies over the targets' pages: the targets go (their pixels into
+     * g_vram first) and nothing is drawn until a 16-bit screen again. */
+    if (depth24) {
+        if (!s_hr_off) { targets_drop(); s_hr_off = 1; }
+        if (!disp_off) fmv_upload(x0, y0, w, h);
+    }
+    int hr = -1;
+    if (!depth24 && !disp_off) {
+        s_hr_off = 0;
+        /* scale: 2x for the game's 320x240 screens with the RESOLUTION
+         * setting on; 1x otherwise (a 640-wide target is the most there is) */
+        const int scale = g_gs_hires && w <= 320 && h <= 240 ? 2 : 1;
+        if (scale != s_scale) { targets_drop(); s_scale = scale; }
+        /* a target covers the framebuffer down to the next 256-line edge:
+         * the game draws into the rows below the shown ones (240..255) and
+         * copies from there (the radar) */
+        int th = ((y0 + h + 255) & ~255) - y0;
+        if (th > 512 / s_scale) th = 512 / s_scale;
+        if (th < h) th = h;
+        for (int t = 0; t < 2; t++)
+            if (s_hr[t].valid && s_hr[t].x == x0 && s_hr[t].y == y0 && s_hr[t].w == w && s_hr[t].h == th) hr = t;
+        if (hr < 0) {   /* a framebuffer seen for the first time: a target, filled from g_vram */
+            static int s_hr_last;
+            hr = !s_hr[0].valid ? 0 : !s_hr[1].valid ? 1 : 1 - s_hr_last;
+            if (s_hr[hr].valid) target_readback(s_hr[hr].x, s_hr[hr].y, s_hr[hr].w, s_hr[hr].h);
+            for (int k = 0; k < 2; k++) {                   /* an older target it overlaps goes */
+                const HiresTarget *o = &s_hr[k];
+                if (k != hr && o->valid && o->x < x0 + w && x0 < o->x + o->w && o->y < y0 + th && y0 < o->y + o->h) {
+                    target_readback(o->x, o->y, o->w, o->h);
+                    s_hr[k].valid = 0;
+                }
+            }
+            s_hr[hr] = (HiresTarget){ 1, x0, y0, w, th, hr ? TARGET_FBP1 : TARGET_FBP0 };
+            s_hr_cur = -1;
+            targets_load(x0, y0, w, th);
+            s_hr_last = hr;
+#ifdef AC3_TEST_SCRIPT
+            { static int n; if (n++ < 40) rt_log("gs: target %d for framebuffer %d,%d %dx%d (scale %d)\n", hr, x0, y0, w, th, s_scale); }
 #endif
-    if (depth24 && !disp_off) gsb_sync_ee(x0, y0, (w * 3 + 1) / 2, h);   /* only GS-only (stale) tiles */
-    if (depth24 && !disp_off) fmv_upload(x0, y0, w, h);
+        }
+    }
     gsb_flush();
     dma_channel_wait(DMA_CHANNEL_GIF, 0);
     s_dma_busy = 0;
@@ -144,33 +238,8 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
     wait_vsync();
     prof_add(PROF_VSYNC_WAIT, t1);
 
-#ifdef AC3_GS_HIRES
-    /* 2x display: a 16-bit 320x240 (or smaller) framebuffer is shown from its
-     * twin; a framebuffer seen for the first time gets one (filled from the
-     * mirror). 24-bit screens (movies) use the twins' pages: they are dropped,
-     * and so are the twins when the setting is off (the mirror is current). */
-    int hr = -1;
-    if (depth24 || !g_gs_hires) {
-        s_hr_off = 1;
-        s_hr[0].valid = s_hr[1].valid = 0;
-        s_hr_cur = -1;
-    } else if (w <= 320 && h <= 240 && !disp_off) {
-        s_hr_off = 0;
-        for (int t = 0; t < 2; t++)
-            if (s_hr[t].valid && s_hr[t].x == x0 && s_hr[t].y == y0 && s_hr[t].w == w && s_hr[t].h == h) hr = t;
-        if (hr < 0) {
-            static int s_hr_last;
-            hr = !s_hr[0].valid ? 0 : !s_hr[1].valid ? 1 : 1 - s_hr_last;
-            s_hr[hr] = (HiresTarget){ 1, x0, y0, w, h, hr ? HIRES_FBP1 : HIRES_FBP0 };
-            if (s_hr_cur == hr) s_hr_cur = -1;
-            hires_resolve(x0, y0, w, h);
-            gsb_flush();
-            dma_channel_wait(DMA_CHANNEL_GIF, 0);
-            s_dma_busy = 0;
-            s_hr_last = hr;
-        }
-    }
-    if (hr >= 0) {
+    s_shown = hr;
+    if (hr >= 0 && s_scale == 2) {
         /* VIDEO OUTPUT setting: 480p (component/D-terminal: every line every
          * frame) or NTSC 480i */
         const int crt = g_gs_480p ? 3 : 2;
@@ -180,7 +249,7 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
             else SetGsCrt(1, 2, 0);                                 /* NTSC interlaced, as the 480-line PS1 modes (all 480 lines) */
         }
         *GS_REG_PMODE = GS_SET_PMODE(1, 0, 1, 0, 0, 0xFF);
-        *GS_REG_DISPFB1 = GS_SET_DISPFB(s_hr[hr].fbp, 10, GS_PSM_16, 0, 0);
+        *GS_REG_DISPFB1 = GS_SET_DISPFB(s_hr[hr].fbp, target_fbw(), GS_PSM_16, 0, 0);
         if (crt == 3) {   /* 27 MHz: two clocks per pixel, 640 wide */
             const int magh3 = (1280 + w) / (2 * w) - 1;
             *GS_REG_DISPLAY1 = GS_SET_DISPLAY(290, 35, magh3, 0, 2 * w * (magh3 + 1) - 1, 2 * h - 1);
@@ -191,15 +260,16 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
         *GS_REG_BGCOLOR = GS_SET_BGCOLOR(0, 0, 0);
         return;
     }
-#endif
+    /* 1x: the target as the PS1 showed it, or the movie frame */
     if (interlaced != s_crt_mode) {
         s_crt_mode = interlaced;
-        SetGsCrt(interlaced ? 1 : 0, 2, interlaced ? 0 : 0);       /* NTSC; FIELD mode when interlaced */
+        SetGsCrt(interlaced ? 1 : 0, 2, 0);                         /* NTSC; FIELD mode when interlaced */
     }
     int magh = (2560 + w / 2) / w - 1;
     uint64_t dispfb = depth24 ? GS_SET_DISPFB(FMV_FBP, 10, GS_PSM_24, 0, 0)
-                              : GS_SET_DISPFB(MIRROR_FBP, 16, GS_PSM_16, x0, y0);
-    *GS_REG_PMODE = GS_SET_PMODE(disp_off ? 0 : 1, 0, 1, 0, 0, 0xFF);
+                    : hr >= 0 ? GS_SET_DISPFB(s_hr[hr].fbp, target_fbw(), GS_PSM_16, 0, 0)
+                              : 0;
+    *GS_REG_PMODE = GS_SET_PMODE(disp_off || (!depth24 && hr < 0) ? 0 : 1, 0, 1, 0, 0, 0xFF);
     *GS_REG_DISPFB1 = dispfb;
     *GS_REG_DISPLAY1 = GS_SET_DISPLAY(652, interlaced ? 50 : 25, magh, 0, w * (magh + 1) - 1, h - 1);
     *GS_REG_BGCOLOR = GS_SET_BGCOLOR(0, 0, 0);
@@ -218,49 +288,21 @@ int gsb_init(void)
     SetGsCrt(0, 2, 0);
     s_crt_mode = 0;
     s_tag = -1;
-    /* fixed state */
-    ad(GS_REG_FRAME_1, GS_SET_FRAME(MIRROR_FBP, 16, GS_PSM_16, 0));
-    ad(GS_REG_ZBUF_1, GS_SET_ZBUF(0, 0, 1));
-#ifdef AC3_GS_HIRES
-    ad(GS_REG_ZBUF_2, GS_SET_ZBUF(0, 0, 1));
-    ad(GS_REG_TEX1_2, GS_SET_TEX1(0, 0, 0, 0, 0, 0, 0));
-#ifdef AC3_GS_HIRES
+    /* fixed state: everything draws through context 2 (gs_targets.c) */
+    ad(GS_REG_FRAME_2, GS_SET_FRAME(TARGET_FBP0, target_fbw(), GS_PSM_16, 0));
+    ad(GS_REG_ZBUF_2, GS_SET_ZBUF(ZBUF_FBP, 2, 1));
+    ad(GS_REG_TEX1_2, GS_SET_TEX1(0, 0, 0, 0, 0, 0, 0));        /* nearest */
     s_tex1_2 = GS_SET_TEX1(0, 0, 0, 0, 0, 0, 0);
-#endif
-    ad(GS_REG_FRAME_2, GS_SET_FRAME(HIRES_FBP0, 10, GS_PSM_16, 0));
-#endif
-    ad(GS_REG_XYOFFSET_1, GS_SET_XYOFFSET(1024 << 4, 1024 << 4));
     ad(GS_REG_PRMODECONT, 1);
     ad(GS_REG_COLCLAMP, 1);
-    ad(GS_REG_TEX1_1, GS_SET_TEX1(0, 0, 0, 0, 0, 0, 0));        /* nearest */
     ad(GS_REG_TEXA, GS_SET_TEXA(0x40, 1, 0x80));                 /* AEM: black with A=0 -> alpha 0 */
     ad(GS_REG_DIMX, GS_SET_DIMX(4, 0, 5, 1, 2, 6, 3, 7, 5, 1, 4, 0, 3, 7, 2, 6));   /* PS1 matrix, 3-bit signed */
-    /* clear the whole mirror */
-    gsb_fill(0, 0, 1024, 512, 0);
     gsb_flush();
     dma_channel_wait(DMA_CHANNEL_GIF, 0);
     s_dma_busy = 0;
-    {   /* readback self-test on tile 127 (bottom-right corner, unused at boot) */
-        for (int j = 0; j < 64; j++) for (int i = 0; i < 64; i++) g_vram[(448 + j) * 1024 + 960 + i] = (uint16_t)(j * 64 + i + 1);
-        gsb_upload(960, 448, 64, 64);
-        for (int j = 0; j < 64; j++) for (int i = 0; i < 64; i++) g_vram[(448 + j) * 1024 + 960 + i] = 0;
-        readback_tile(127);
-        int ok = 0, first_bad = -1;
-        for (int k = 0; k < 4096; k++) { if (g_vram[(448 + k / 64) * 1024 + 960 + k % 64] == (uint16_t)(k + 1)) ok++; else if (first_bad < 0) first_bad = k; }
-        rt_log("gs: readback self-test: %d/4096 ok, first bad %d (got %04X)\n", ok, first_bad,
-               first_bad >= 0 ? g_vram[(448 + first_bad / 64) * 1024 + 960 + first_bad % 64] : 0);
-        for (int j = 0; j < 64; j++) for (int i = 0; i < 64; i++) g_vram[(448 + j) * 1024 + 960 + i] = 0;
-        gsb_upload(960, 448, 64, 64);
-        g_gs_readbacks = 0;
-    }
-    rt_log("gs: native backend: mirror CT16 1024x512 @page %d, FMV CT24 @page %d, %d texture slots%s\n",
-           MIRROR_FBP, FMV_FBP, TEXC_SLOTS,
-#ifdef AC3_GS_HIRES
-           ", 2x display targets @pages 128/208"
-#else
-           ""
-#endif
-           );
+    rt_log("gs: native backend: no PS1 VRAM in GS memory; targets CT16 @pages %d/%d, Z @%d, "
+           "FMV CT24 @%d, %d texture slots, %d palette rows\n",
+           TARGET_FBP0, TARGET_FBP1, ZBUF_FBP, FMV_FBP, TEXC_SLOTS, CLUT_ROWS);
     return 0;
 }
 

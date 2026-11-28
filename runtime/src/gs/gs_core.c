@@ -7,24 +7,22 @@
  * Compiled as part of gs_backend.c (one translation unit: the parts share
  * the backend's private state); not built on its own.
  */
-/* ---- GS memory map (8 KB pages / 256-byte blocks) ---- */
-#define MIRROR_FBP     0          /* 1024x512 CT16: pages 0..127 */
-#define FMV_FBP        128        /* 640x480 CT24: pages 128..277 */
-#ifdef AC3_GS_HIRES
-/* 2x display targets share the FMV pages (128..287); the cache moves up */
-#define HIRES_FBP0     128        /* 640x480 CT16: pages 128..207 */
-#define HIRES_FBP1     208        /* 640x480 CT16: pages 208..287 */
-#define TEXC_BLOCK0    (288 * 32) /* texture cache from page 288 (to 511) */
-#else
-#define TEXC_BLOCK0    (280 * 32) /* texture cache from page 280 */
-#endif
-#define TEXC_SLOT_BLKS 256        /* 64 KB per slot: 256x256 PSMT8 (or PSMT4) */
-#ifdef AC3_GS_HIRES
-#define TEXC_SLOTS     18         /* pages 288..431 */
-#define ZBUF_FBP       432        /* 640x480 Z16 for the 2x world: pages 432..511 */
-#else
-#define TEXC_SLOTS     28
-#endif
+/* ---- GS memory map (8 KB pages / 256-byte blocks) ----
+ * No PS1 VRAM mirror: targets, Z, staging, palettes and textures. The movie
+ * frame (CT24 640x480, 150 pages) reuses the targets' pages (targets are
+ * dropped while a 24-bit screen shows). */
+#define TARGET_FBP0    0          /* 640x512 CT16: pages 0..79 */
+#define TARGET_FBP1    80         /* 640x512 CT16: pages 80..159 */
+#define FMV_FBP        0          /* 640x480 CT24: pages 0..149 (over the targets) */
+#define ZBUF_FBP       160        /* 640x512 Z16: pages 160..239 */
+#define STAGE_BLK      (240 * 32) /* 512x128 CT16 staging: pages 240..255 */
+#define STAGE_W        512
+#define STAGE_H        128
+#define CLUT_BLK       (256 * 32) /* palettes: CT16 256 wide (four 64x64 pages across), 32 rows: pages 256..259 */
+#define CLUT_ROWS      32
+#define TEXC_BLOCK0    (260 * 32) /* texture cache from page 260 */
+#define TEXC_SLOT_BLKS 256        /* 64 KB per slot: 256x256 PSMT8 (or PSMT4); a 15-bit page takes two */
+#define TEXC_SLOTS     31         /* pages 260..507 */
 
 /* ---- packet buffer: one GIF A+D stream ---- */
 #define PKT_QW 16384
@@ -99,38 +97,33 @@ int g_gs_perspective = 1;
 int g_gs_480p;                       /* VIDEO OUTPUT setting: 480p instead of 480i (2x screens) */            /* TEXTURES setting: perspective-correct native polygons */
 
 /* ---- GS register state cache ---- */
-static uint64_t s_tex0 = ~0ull, s_clamp = ~0ull, s_test = ~0ull, s_alpha = ~0ull, s_scissor = ~0ull, s_texclut = ~0ull;
+static uint64_t s_tex0 = ~0ull, s_clamp = ~0ull, s_test = ~0ull, s_alpha = ~0ull, s_texclut = ~0ull;
 static int s_fba = -1, s_dthe = -1, s_pabe = -1;
 
-#ifdef AC3_GS_HIRES
-/* ---- 2x rendering of the display buffers ----
- * The PS1 framebuffers (the VRAM rectangles the game displays) get a twice
- * as large twin in GS memory. A primitive drawn inside one of them is drawn
- * again through drawing context 2 at doubled coordinates into its twin, with
- * the same texture state (textures still come from the 1x mirror, the PS1
- * VRAM). Uploads, copies and fills into a framebuffer are scaled into the
- * twin. The display shows the twin, in 480-line frame mode. */
-/* stale: drawn only at 2x since the 1x mirror was last brought up to date */
-typedef struct { int valid, x, y, w, h, fbp, stale; } HiresTarget;
-static HiresTarget s_hr[2] = { { 0, 0, 0, 0, 0, HIRES_FBP0, 0 }, { 0, 0, 0, 0, 0, HIRES_FBP1, 0 } };
-static void hires_sync_mirror(int x, int y, int w, int h);
-static int s_hr_draw = -1;
-static int s_hr_off;                 /* no twins: 24-bit display (the FMV overwrote them) or 2x off */
-extern int g_gs_hires;               /* the RESOLUTION setting (gs_hires.c) */
-static int s_hr_cur = -1;            /* target of the current draw state */
+/* ---- render targets (gs_targets.c) ----
+ * One per displayed PS1 framebuffer, s_scale times its size; every primitive
+ * draws into the target its draw area falls in, through drawing context 2
+ * (context 1 is not used for drawing). */
+typedef struct { int valid, x, y, w, h, fbp; } HiresTarget;
+static HiresTarget s_hr[2] = { { 0, 0, 0, 0, 0, TARGET_FBP0 }, { 0, 0, 0, 0, 0, TARGET_FBP1 } };
+static int s_scale = 2;              /* 2x, or 1x with RESOLUTION 240 LINES */
+static int s_hr_draw = -1;           /* target of the primitive being drawn, -1 = none (dropped) */
+static int s_hr_off;                 /* no targets: a 24-bit screen (the movie frame is over them) */
+extern int g_gs_hires;               /* the RESOLUTION setting (gs_targets.c) */
+static int s_hr_cur = -1;            /* target context 2 is bound to */
 static uint64_t s_scissor2 = ~0ull;
 static void hires_select(int clip_x0, int clip_y0, int clip_x1, int clip_y1);
-static void hires_resolve(int x, int y, int w, int h);
-#endif
+static void targets_load(int x, int y, int w, int h);
+static int target_readback(int x, int y, int w, int h);
+/* a PS1 GS coordinate (12.4, offset 1024) into the bound target's */
+static inline int tx16(int v) { return s_scale == 2 ? (2 * v - (1024 << 4)) & 0xFFFF : v; }
 
-#ifdef AC3_GS_HIRES
-/* ---- Z buffer (2x world only, context 2) ----
+/* ---- Z buffer (the 3D world, context 2) ----
  * The 3D world's primitives whose vertices have a known depth are drawn with
  * a Z test (GEQUAL: Z holds 65535 - depth / 4, nearer is larger) and, unless
  * semi-transparent, a Z write; everything else (sky, HUD, 2D, unknown depth)
  * with the test set to ALWAYS and no write, in the game's own order. Mode:
- * 0 no Z, 1 test and write, 2 test only. Context 1 (the 1x mirror) never
- * uses Z. */
+ * 0 no Z, 1 test and write, 2 test only. */
 static int s_zmode_cur = -1;
 static int s_world_z;                /* the list walk is inside the 3D world's entries */
 static inline uint64_t ztest_bits(int mode) { return (1ull << 16) | (uint64_t)(mode ? 2 : 1) << 17; }
@@ -142,20 +135,18 @@ static void z_apply(int mode)
     ad(GS_REG_ZBUF_2, GS_SET_ZBUF(ZBUF_FBP, 2, mode != 1));
 }
 static inline uint32_t zval(int depth4) { return 65535u - (uint32_t)(depth4 < 0 ? 0 : depth4 > 65534 ? 65534 : depth4); }
-#endif
 
+/* Register writes through a shadow. Drawing state is context 2's (the
+ * targets); TEST_2 also carries the Z test bits. */
 static inline void set_reg(uint64_t reg, uint64_t val, uint64_t *shadow)
 {
     if (*shadow != val) {
         *shadow = val;
-        ad(reg, val);
-#ifdef AC3_GS_HIRES
-        /* the same state for context 2 (scissor is set per target instead;
-         * the test gets context 2's Z bits) */
-        if (reg == GS_REG_TEST_1) ad(GS_REG_TEST_2, val | ztest_bits(s_zmode_cur > 0 ? s_zmode_cur : 0));
-        else if (reg == GS_REG_TEX0_1 || reg == GS_REG_CLAMP_1 || reg == GS_REG_ALPHA_1)
-            ad(reg + 1, val);
-#endif
+        if (reg == GS_REG_TEST_2) ad(reg, val | ztest_bits(s_zmode_cur > 0 ? s_zmode_cur : 0));
+        else ad(reg, val);
+        /* the CLUT buffer loads on a TEX0 write (CLD 1) from the row TEXCLUT
+         * names: a new row needs TEX0 written again, even if unchanged */
+        if (reg == GS_REG_TEXCLUT) s_tex0 = ~0ull;
     }
 }
 static inline void set_flag(uint64_t reg, int val, int *shadow)
@@ -163,10 +154,6 @@ static inline void set_flag(uint64_t reg, int val, int *shadow)
     if (*shadow != val) {
         *shadow = val;
         ad(reg, (uint64_t)val);
-#ifdef AC3_GS_HIRES
-        if (reg == GS_REG_FBA_1)
-            ad(GS_REG_FBA_2, (uint64_t)val);
-#endif
     }
 }
 
@@ -204,13 +191,18 @@ static uint32_t s_marked_lo, s_marked_hi;
 #define TMEMO_N 8
 static struct { int valid, tpx, tpy, depth, slot, blk; uint32_t lo, hi; } s_tmemos[TMEMO_N];
 static int s_tmemo_next;
-static struct { int valid, x, y, depth; uint32_t lo, hi; } s_cmemo;
+/* palettes recently looked up: each entry is dropped when a tile of the
+ * palette changes or its palette-area row is reloaded */
+#define CMEMO_N 8
+static struct { int valid, x, y, n, row; uint32_t lo, hi; } s_cmemos[CMEMO_N];
+static int s_cmemo_next;
 
 static inline void tile_changed(int t)
 {
     for (int m = 0; m < TMEMO_N; m++)
         if (s_tmemos[m].valid && in_mask(t, s_tmemos[m].lo, s_tmemos[m].hi)) s_tmemos[m].valid = 0;
-    if (s_cmemo.valid && in_mask(t, s_cmemo.lo, s_cmemo.hi)) s_cmemo.valid = 0;
+    for (int m = 0; m < CMEMO_N; m++)
+        if (s_cmemos[m].valid && in_mask(t, s_cmemos[m].lo, s_cmemos[m].hi)) s_cmemos[m].valid = 0;
 }
 /* written identically on the EE copy and the GS (uploads, fills, copies of EE-valid data) */
 static void tile_ee_write(int t, int full, void *a)
@@ -228,31 +220,6 @@ static void tile_gs_draw(int t, int full, void *a)
     mark_tex_dirty(t);
     tile_changed(t);
 }
-static int s_any_gs;
-static void tile_probe_gs(int t, int full, void *a) { (void)full; (void)a; s_any_gs |= s_tile_gs[t]; }
-
-static void need_texflush_for(int x, int y, int w, int h)
-{
-    /* tile mask of the area: two small caches (texture page, CLUT) since each
-     * textured polygon asks for both */
-    static struct { int x, y, w, h; uint32_t lo, hi; } c[2] = { { -1, 0, 0, 0, 0, 0 }, { -1, 0, 0, 0, 0, 0 } };
-    int k = h == 1;
-    if (c[k].x != x || c[k].y != y || c[k].w != w || c[k].h != h) {
-        uint32_t lo = 0, hi = 0;
-        int tx0 = x >> 6, ty0 = y >> 6, tx1 = (x + w - 1) >> 6, ty1 = (y + h - 1) >> 6;
-        if (tx1 > 15) tx1 = 15;
-        if (ty1 > 7) ty1 = 7;
-        for (int ty = ty0; ty <= ty1; ty++)
-            for (int tx = tx0; tx <= tx1; tx++) { int t = ty * 16 + tx; if (t < 64) lo |= 1u << t; else hi |= 1u << (t - 64); }
-        c[k].x = x; c[k].y = y; c[k].w = w; c[k].h = h; c[k].lo = lo; c[k].hi = hi;
-    }
-    uint32_t lo = c[k].lo, hi = c[k].hi;
-    if ((lo & s_drawn_lo) || (hi & s_drawn_hi)) {
-        ad(GS_REG_TEXFLUSH, 0);
-        s_drawn_lo = s_drawn_hi = 0;
-        s_marked_lo = s_marked_hi = 0;                   /* the drawn bits must be set again */
-    }
-}
 
 /* ---- image transfers ---- */
 static void image_begin(uint64_t bitbltbuf, int x, int y, int w, int h, int qwords)
@@ -268,57 +235,17 @@ static void image_begin(uint64_t bitbltbuf, int x, int y, int w, int h, int qwor
     s_n++;
 }
 
-/* Upload a rectangle of the EE VRAM copy to the mirror. Image transfers use a
- * width that is a multiple of 8 pixels (whole qwords per row, within the
- * PSMCT16 width rule); leftover columns go as single points. */
-static void put_points(int x, int y, int w, int h);
-
+/* The CPU wrote a rectangle of g_vram (LoadImage, or a copy / fill done on
+ * the EE side): textures there change, and the parts inside targets are
+ * scaled into them. */
 void gsb_upload(int x, int y, int w, int h)
 {
     if (w <= 0 || h <= 0) return;
     tiles_rect(x, y, w, h, tile_ee_write, NULL);
     if (x + w > 1024) { gsb_upload(x, y, 1024 - x, h); gsb_upload(0, y, x + w - 1024, h); return; }
     if (y + h > 512) { gsb_upload(x, y, w, 512 - y); gsb_upload(x, 0, w, y + h - 512); return; }
-    int aw = w & ~7;
-    if (aw) {
-        int rows_per_chunk = (PKT_QW / 2) * 8 / aw;          /* keep each image chunk well inside a buffer */
-        if (rows_per_chunk < 1) rows_per_chunk = 1;
-        for (int r = 0; r < h; ) {
-            int rh = h - r < rows_per_chunk ? h - r : rows_per_chunk;
-            int qw = aw * rh / 8;
-            image_begin(GS_SET_BITBLTBUF(0, 0, 0, MIRROR_FBP * 32, 16, GS_PSM_16), x, y + r, aw, rh, qw);
-            uint16_t *d = (uint16_t *)&s_pkt[s_cur][s_n];
-            for (int j = 0; j < rh; j++) {
-                memcpy(d, &g_vram[(y + r + j) * 1024 + x], (size_t)aw * 2);
-                d += aw;
-            }
-            s_n += qw;
-            r += rh;
-        }
-    }
-    if (aw < w) put_points(x + aw, y, w - aw, h);
-#ifdef AC3_GS_HIRES
-    hires_resolve(x, y, w, h);
-#endif
+    targets_load(x, y, w, h);
 }
 
-/* Single pixels as GS points (exact: 8-bit = 5-bit << 3, truncated back on write). */
-static void put_points(int x, int y, int w, int h)
-{
-    set_reg(GS_REG_TEST_1, GS_SET_TEST(0, 0, 0, 0, 0, 0, 1, 1), &s_test);
-    set_reg(GS_REG_SCISSOR_1, GS_SET_SCISSOR(0, 1023, 0, 511), &s_scissor);
-    set_flag(GS_REG_FBA, 0, &s_fba);
-    set_flag(GS_REG_DTHE, 0, &s_dthe);
-    for (int j = 0; j < h; j++)
-        for (int i = 0; i < w; i++) {
-            int px = (x + i) & 1023, py = (y + j) & 511;
-            uint16_t c = g_vram[py * 1024 + px];
-            ad(GS_REG_PRIM, GS_SET_PRIM(0, 0, 0, 0, 0, 0, 0, 0, 0));
-            ad(GS_REG_RGBAQ, GS_SET_RGBAQ((c & 31) << 3, ((c >> 5) & 31) << 3, ((c >> 10) & 31) << 3, (c & 0x8000) ? 0x80 : 0, 0));
-            ad(GS_REG_XYZ2, GS_SET_XYZ((px + 1024) << 4, (py + 1024) << 4, 0));
-        }
-}
-
-static void readback_tile(int t);
 extern uint32_t g_gs_readbacks;
 

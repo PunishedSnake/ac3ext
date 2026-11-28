@@ -104,34 +104,25 @@ void gsb_polygon(RasterState *rs, const uint32_t *cmd)
     }
     squeeze_begin(rs);
     apply_state(rs, &p, 0);
+    if (s_hr_draw < 0) return;             /* outside every target */
     { ZONE(Z_G_MARK); mark_drawn(rs); }
     ZONE(Z_G_EMIT);
-#ifdef AC3_GS_HIRES
     int zmode = 0;
     if (s_world_z) {                       /* the 3D world with every vertex's depth known */
         zmode = p.semi ? 2 : 1;
         for (int i = 0; i < n; i++) if (vz[i] < 0) zmode = 0;
     }
     z_apply(zmode);
-#endif
     qword *q = ad_reserve(1 + n * (tex ? 3 : 2));
-    /* 2x: drawn straight into the twin through context 2 (doubled
-     * coordinates), the 1x mirror left stale (see hires_dup) */
-#ifdef AC3_GS_HIRES
-    const int twin = s_hr_draw >= 0;
-    if (twin) s_hr[s_hr_draw].stale = 1;
-#else
-    const int twin = 0;
-#endif
     /* perspective-correct texturing (TEXTURES setting) when every vertex's
      * depth came with the packet's notes: models, effects in the world */
     int persp = tex && g_gs_perspective;
     for (int i = 0; persp && i < n; i++)
         persp = vz[i] > 0;
-    const uint64_t prim = prim_bits(quad ? 4 : 3, &p) | (twin ? 1ull << 9 : 0);
+    const uint64_t prim = prim_bits(quad ? 4 : 3, &p);
     AD_PUT(q, GS_REG_PRIM, persp ? prim & ~(1ull << 8) : prim);   /* quad = strip 0-1-2, 1-2-3 */
-    int base_u = (tex && p.depth >= 2) ? p.tpx : 0, base_v = (tex && p.depth >= 2) ? p.tpy : 0;
-    const float inv_w = p.depth >= 2 ? 1.0f / 1024.0f : 1.0f / 256.0f, inv_h = p.depth >= 2 ? 1.0f / 512.0f : 1.0f / 256.0f;
+    const int base_u = 0, base_v = 0;                  /* (UVs are within the cached 256x256 page) */
+    const float inv_w = 1.0f / 256.0f, inv_h = 1.0f / 256.0f;
     uint32_t a = (tex ? 0x80u : 0u);
     for (int i = 0; i < n; i++) {
         uint32_t c = g ? col[i] : col[0];
@@ -145,13 +136,8 @@ void gsb_polygon(RasterState *rs, const uint32_t *cmd)
             AD_PUT(q, GS_REG_RGBAQ, GS_SET_RGBAQ(r, gg, b, a, 0));
             if (tex) AD_PUT(q, GS_REG_UV, GS_SET_UV((base_u + vu[i]) << 4, (base_v + vv[i]) << 4));
         }
-        int x16 = sqx(((vx[i] + 1024) << 4) + fx[i]), y16 = ((vy[i] + 1024) << 4) + fy[i];
-        if (twin) { x16 = (2 * x16 - (1024 << 4)) & 0xFFFF; y16 = (2 * y16 - (1024 << 4)) & 0xFFFF; }
-#ifdef AC3_GS_HIRES
+        const int x16 = tx16(sqx(((vx[i] + 1024) << 4) + fx[i])), y16 = tx16(((vy[i] + 1024) << 4) + fy[i]);
         const uint32_t zv = zmode ? zval(vz[i] >> 2) : 0;
-#else
-        const uint32_t zv = 0;
-#endif
         AD_PUT(q, GS_REG_XYZ2, GS_SET_XYZ(x16, y16, zv));
     }
 }

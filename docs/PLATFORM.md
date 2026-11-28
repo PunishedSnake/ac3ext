@@ -190,9 +190,11 @@ switches: they are development tools, not settings.
 ## Display enhancements
 
 - **2x rendering** (default; RESOLUTION setting, `hires=0` for 1x): the
-  game's 320x240 framebuffers are drawn at 640x480 through GS context 2;
-  the PS1-resolution copy of VRAM is only brought up to date (scaled down)
-  when the game reads that region (texture, copy, EE readback, 1x display).
+  game's 320x240 framebuffers are drawn at 640x480 (targets 640x512: the
+  rows under the picture are drawn too). There is no PS1 VRAM in GS memory:
+  the EE copy (g_vram) is brought up to date from a target (every second
+  pixel) only when the game reads that region (texture, copy, VRAM->CPU).
+  With `hires=0` the same targets are drawn at 1x.
 - **Sub-pixel vertices** (default on): the GTE's projection fractions reach the
   GS (1/16 pixel), so geometry no longer snaps to whole pixels.
 - **Widescreen** (optional): SCREEN 16:9 (`widescreen=1`).
@@ -204,7 +206,7 @@ switches: they are development tools, not settings.
   the screen, so it keeps its shape (full-width bars stay full width). Panel
   clip rectangles (the radar) are squeezed with it.
 - **Z buffer** (2x, default on; `zbuffer=0` for the PS1's ordering alone):
-  a 640x480 Z16 buffer (GS pages 432..511; the texture cache is 18 slots).
+  a 640x512 Z16 buffer (GS pages 160..239; the texture cache is 31 slots).
   Inside the 3D world's ordering-table entries, primitives whose vertices all
   have a known depth (native polygons, and GTE-projected packets through the
   per-vertex notes) are drawn with a GEQUAL test on 65535 - depth/4 and,

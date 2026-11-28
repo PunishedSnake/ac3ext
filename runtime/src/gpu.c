@@ -115,22 +115,14 @@ static void trace_cmd(void) {}
 #ifdef AC3_GS
 /* In 24-bit display mode the screen comes from the EE copy: primitives whose
  * draw area overlaps the displayed VRAM region are rasterised there too. */
-static int draws_on_display(const RasterState *rs)
-{
-    int x0 = (int)(s_disp_start & 0x3FF), y0 = (int)((s_disp_start >> 10) & 0x1FF);
-    int w = 640, h = (s_disp_mode & 0x24) == 0x24 ? 480 : 240;   /* 24-bit rows span up to 1.5x the width */
-    return rs->clip_x1 >= x0 && rs->clip_x0 < x0 + w && rs->clip_y1 >= y0 && rs->clip_y0 < y0 + h;
-}
 static void gs_line(RasterState *rs, uint32_t c0, uint32_t xy0, uint32_t c1, uint32_t xy1, int gouraud, int semi)
 {
-    if (s_disp_mode & 0x10) {                           /* 24-bit display reads the EE copy */
-        RasterState keep = *rs;
-        int on = draws_on_display(&keep);
-        gsb_set_mirrored(on);
-        gsb_line(rs, c0, xy0, c1, xy1, gouraud, semi);
-        gsb_set_mirrored(0);
-        if (on) raster_line(&keep, c0, xy0, c1, xy1, gouraud, semi);
-    } else gsb_line(rs, c0, xy0, c1, xy1, gouraud, semi);
+    RasterState keep = *rs;                             /* outside the targets (or 24-bit): on g_vram */
+    g_gs_dropped = 0;
+    gsb_set_mirrored((s_disp_mode & 0x10) != 0);
+    gsb_line(rs, c0, xy0, c1, xy1, gouraud, semi);
+    gsb_set_mirrored(0);
+    if (g_gs_dropped) raster_line(&keep, c0, xy0, c1, xy1, gouraud, semi);
 }
 #define LINE gs_line
 #else
@@ -173,28 +165,28 @@ static void exec_gp0_impl(void)
         s_fills++;
     } else if (op >= 0x20 && op < 0x40) {
 #ifdef AC3_GS
-        if (s_disp_mode & 0x10) {                           /* 24-bit display reads the EE copy */
+        {   /* outside the targets (or a 24-bit screen): drawn on g_vram */
             RasterState keep = s_rs;
-            int on = draws_on_display(&keep);
-            gsb_set_mirrored(on);                           /* the EE copy gets the same pixels */
+            g_gs_dropped = 0;
+            gsb_set_mirrored((s_disp_mode & 0x10) != 0);
             uint32_t tg = prof_now(); PROF_IN(3); gsb_polygon(&s_rs, s_cmd); PROF_OUT(); prof_add(PROF_GSB, tg);
             gsb_set_mirrored(0);
-            if (on) { uint32_t t0 = prof_now(); raster_polygon(&keep, s_cmd); prof_add(PROF_RASTER, t0); }
-        } else { uint32_t tg = prof_now(); PROF_IN(3); gsb_polygon(&s_rs, s_cmd); PROF_OUT(); prof_add(PROF_GSB, tg); }
+            if (g_gs_dropped) { uint32_t t0 = prof_now(); raster_polygon(&keep, s_cmd); prof_add(PROF_RASTER, t0); }
+        }
 #else
         { uint32_t t0 = prof_now(); raster_polygon(&s_rs, s_cmd); prof_add(PROF_RASTER, t0); }
 #endif
         s_prims++;
     } else if (op >= 0x60 && op < 0x80) {
 #ifdef AC3_GS
-        if (s_disp_mode & 0x10) {
+        {
             RasterState keep = s_rs;
-            int on = draws_on_display(&keep);
-            gsb_set_mirrored(on);
+            g_gs_dropped = 0;
+            gsb_set_mirrored((s_disp_mode & 0x10) != 0);
             uint32_t tg = prof_now(); PROF_IN(3); gsb_rect(&s_rs, s_cmd); PROF_OUT(); prof_add(PROF_GSB, tg);
             gsb_set_mirrored(0);
-            if (on) { uint32_t t0 = prof_now(); raster_rect(&keep, s_cmd); prof_add(PROF_RASTER, t0); }
-        } else { uint32_t tg = prof_now(); PROF_IN(3); gsb_rect(&s_rs, s_cmd); PROF_OUT(); prof_add(PROF_GSB, tg); }
+            if (g_gs_dropped) { uint32_t t0 = prof_now(); raster_rect(&keep, s_cmd); prof_add(PROF_RASTER, t0); }
+        }
 #else
         { uint32_t t0 = prof_now(); raster_rect(&s_rs, s_cmd); prof_add(PROF_RASTER, t0); }
 #endif
@@ -225,6 +217,9 @@ static void exec_gp0_impl(void)
             else
                 for (uint32_t j = 0; j < h; j++) for (uint32_t i = 0; i < w; i++) vram_put(dx + i, dy + j, vram_get(sx + i, sy + j));
         }
+#ifdef AC3_GS
+        if (ee) gsb_upload((int)dx, (int)dy, (int)w, (int)h);   /* the copied pixels into any target */
+#endif
     } else if (op >= 0xA0 && op < 0xE0) {
         s_x0 = s_cmd[1] & 0x3FF; s_y0 = (s_cmd[1] >> 16) & 0x1FF;
         s_w = ((s_cmd[2] - 1) & 0x3FF) + 1; s_h = (((s_cmd[2] >> 16) - 1) & 0x1FF) + 1;
@@ -302,7 +297,12 @@ static void gp1(uint32_t w)
     case 0x02: s_irq = 0; break;
     case 0x03: s_disp_off = w & 1; break;
     case 0x04: s_dma_dir = w & 3; break;
-    case 0x05: s_disp_start = w & 0x7FFFF; break;
+    case 0x05:
+        s_disp_start = w & 0x7FFFF;
+#ifdef AC3_GS
+        if (!(s_disp_mode & 0x10)) gsb_display_start(s_disp_start);
+#endif
+        break;
     case 0x06: if (s_hrange != (w & 0xFFFFFF)) rt_log("gpu: hrange %u..%u\n", (unsigned)(w & 0xFFF), (unsigned)((w >> 12) & 0xFFF)); s_hrange = w & 0xFFFFFF; break;
     case 0x07: if (s_vrange != (w & 0xFFFFF)) rt_log("gpu: vrange %u..%u\n", (unsigned)(w & 0x3FF), (unsigned)((w >> 10) & 0x3FF)); s_vrange = w & 0xFFFFF; break;
     case 0x08: if (s_disp_mode != (w & 0xFF)) rt_log("gpu: display mode %02X\n", (unsigned)(w & 0xFF)); s_disp_mode = w & 0xFF; break;

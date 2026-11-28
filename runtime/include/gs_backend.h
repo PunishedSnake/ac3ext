@@ -34,7 +34,9 @@ void gsb_fill(int x, int y, int w, int h, uint32_t rgb);
 int  gsb_copy(int sx, int sy, int dx, int dy, int w, int h);   /* 1: the source was GS-drawn (EE copy stale) */
 void gsb_upload(int x, int y, int w, int h);       /* after the EE copy holds the pixels */
 void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off);
+void gsb_display_start(uint32_t disp_start);         /* GP1 05h: show a drawn framebuffer now */
 void gsb_flush(void);
-void gsb_set_mirrored(int on);                     /* next draws are also rasterized on the EE copy */
+void gsb_set_mirrored(int on);                     /* 24-bit screen: next draws go to g_vram only */
+extern int g_gs_dropped;                           /* the last primitive was not drawn on the GS: rasterize it */
 int  gsb_sync_ee(int x, int y, int w, int h);       /* read GS-only pixels back into the EE copy */
 #endif
