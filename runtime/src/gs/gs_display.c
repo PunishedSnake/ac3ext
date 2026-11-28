@@ -202,7 +202,7 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
         if (!s_hr_off) { targets_drop(); s_hr_off = 1; }
         if (!disp_off) fmv_upload(x0, y0, w, h);
     }
-    const int hd = g_gs_output == 2;
+    const int hd = g_gs_output >= 2, hd_lines = g_gs_output == 3 ? 540 : 720;
     int hr = -1;
     if (!depth24 && !disp_off) {
         s_hr_off = 0;
@@ -210,10 +210,10 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
          * lines tall; otherwise 2x for the game's 320x240 screens with the
          * RESOLUTION setting on, 1x for the rest (640 wide is the most) */
         int32_t fx, fy;
-        if (hd) { fx = (int32_t)(((g_gs_wide ? 640 : 480) << 16) / w); fy = (int32_t)((720 << 16) / h); }
+        if (hd) { fx = (int32_t)(((g_gs_wide ? 640 : 480) << 16) / w); fy = (int32_t)((hd_lines << 16) / h); }
         else if (g_gs_hires && w <= 320 && h <= 240) fx = fy = 2 << 16;
         else fx = fy = 1 << 16;
-        const GsMap *map = hd ? &k_map720 : &k_map480;
+        const GsMap *map = !hd ? &k_map480 : g_gs_output == 3 ? &k_map1080 : &k_map720;
         if (fx != s_sfx || fy != s_sfy || map->fbp1 != s_map.fbp1) {
             targets_drop();
             if (map->fbp1 != s_map.fbp1) { s_map = *map; texcache_reset(); state_forget(); }
@@ -258,25 +258,33 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
 
     s_shown = hr;
     if (hd) {
-        /* 720p: the target (or the movie frame) magnified by the CRTC to
-         * fill the 720 lines; 4:3 pictures are pillarboxed (960 wide) */
-        if (s_crt_mode != 4) { s_crt_mode = 4; SetGsCrt(0, 0x52, 0); }
+        /* 720p / 1080i: the target (or the movie frame) magnified by the
+         * CRTC; 4:3 pictures are pillarboxed. 1080i is interlaced in FRAME
+         * mode: every buffer line in both fields, 540 lines -> 1080 */
+        const int i1080 = g_gs_output == 3;
+        const int mode = i1080 ? 5 : 4;
+        if (s_crt_mode != mode) { s_crt_mode = mode; if (i1080) SetGsCrt(1, 0x51, 1); else SetGsCrt(0, 0x52, 0); }
         int bw, bh, magv;
         uint64_t dispfb;
         if (hr >= 0) {
-            bw = sxp(w); bh = 720; magv = 0;
+            bw = sxp(w); bh = hd_lines; magv = 0;
             dispfb = GS_SET_DISPFB(s_hr[hr].fbp, target_fbw(), GS_PSM_16, 0, 0);
         } else {
-            bw = w; bh = h; magv = 720 / h - 1;
+            bw = w; bh = h; magv = hd_lines / h - 1;
+            if (magv < 0) magv = 0;
             dispfb = GS_SET_DISPFB(FMV_FBP, 10, GS_PSM_24, 0, 0);
         }
-        const int out_w = hr >= 0 && g_gs_wide ? 1280 : 960;    /* (movies stay 4:3) */
+        const int full = i1080 ? 1920 : 1280;
+        const int out_w = hr >= 0 && g_gs_wide ? full : full * 3 / 4;   /* (movies stay 4:3) */
         int magh = out_w / bw - 1;
         if (magh < 0) magh = 0;
         const int dw = bw * (magh + 1);
+        const int dh = bh * (magv + 1);   /* (lines per field in FRAME mode) */
+        const int dx = i1080 ? 238 + (1920 - dw) / 2 : 302 + (1280 - dw) / 2;
+        const int dy = i1080 ? 40 + (540 - dh) / 2 : 24 + (720 - dh) / 2;
         *GS_REG_PMODE = GS_SET_PMODE(disp_off || (!depth24 && hr < 0) ? 0 : 1, 0, 1, 0, 0, 0xFF);
         *GS_REG_DISPFB1 = dispfb;
-        *GS_REG_DISPLAY1 = GS_SET_DISPLAY(302 + (1280 - dw) / 2, 24, magh, magv, dw - 1, bh * (magv + 1) - 1);
+        *GS_REG_DISPLAY1 = GS_SET_DISPLAY(dx, dy, magh, magv, dw - 1, dh - 1);
         *GS_REG_BGCOLOR = GS_SET_BGCOLOR(0, 0, 0);
         return;
     }

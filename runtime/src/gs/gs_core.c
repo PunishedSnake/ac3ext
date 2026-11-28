@@ -20,10 +20,15 @@
  *   staging    240..255 512x128 CT16       360..375
  *   palettes   256..259 CT16 256x32        376..379
  *   textures   260..507 31 slots           380..507 16 slots
+ *
+ * 1080i (GT4's way: a 640x540 picture, the CRTC triples it across and shows
+ * every line in both fields): targets 640x576 (0..89, 90..179), Z 180..269,
+ * staging 270..285, palettes 286..289, 27 texture slots from 290.
  */
 typedef struct { int fbp1, zbuf, stage_blk, clut_blk, texc0, slots, hmax; } GsMap;
 static const GsMap k_map480 = { 80, 160, 240 * 32, 256 * 32, 260 * 32, 31, 512 };
 static const GsMap k_map720 = { 120, 240, 360 * 32, 376 * 32, 380 * 32, 16, 768 };
+static const GsMap k_map1080 = { 90, 180, 270 * 32, 286 * 32, 290 * 32, 27, 576 };
 static GsMap s_map = { 80, 160, 240 * 32, 256 * 32, 260 * 32, 31, 512 };
 #define TARGET_FBP0    0
 #define TARGET_FBP1    (s_map.fbp1)
@@ -109,7 +114,7 @@ static inline qword *ad_reserve(int k)
 static inline uint32_t fbits(float f) { union { float f; uint32_t u; } c = { f }; return c.u; }
 
 int g_gs_perspective = 1;
-int g_gs_output;                     /* VIDEO OUTPUT setting: 0 480i, 1 480p, 2 720p */
+int g_gs_output;                     /* VIDEO OUTPUT setting: 0 480i, 1 480p, 2 720p, 3 1080i */
 int g_gs_wide;                       /* SCREEN setting: 16:9 (720p draws 640 wide, else 480) */
 
 /* ---- GS register state cache ---- */

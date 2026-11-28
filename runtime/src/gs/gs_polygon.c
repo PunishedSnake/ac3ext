@@ -10,10 +10,10 @@
 static int s_dither;
 int g_gs_dither = 1;   /* DITHER setting: 0 never dithers, whatever the game asks */
 void gsb_set_dither(int on) { s_dither = on && g_gs_dither; }
-/* 720p is 16-bit on a larger screen: shading and blending are dithered
+/* 720p and 1080i are 16-bit on a larger screen: shading and blending are dithered
  * whatever the game or the DITHER setting asks (raw texels and flat 2D
  * stay exact) */
-static inline int dither_now(void) { return s_dither || g_gs_output == 2; }
+static inline int dither_now(void) { return s_dither || g_gs_output >= 2; }
 
 void gsb_polygon(RasterState *rs, const uint32_t *cmd)
 {

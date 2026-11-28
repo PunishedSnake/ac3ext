@@ -199,9 +199,11 @@ switches: they are development tools, not settings.
   down) shown at 1280x720 by the CRTC with SCREEN 16:9; 480 wide (1.5x),
   pillarboxed to 960, with 4:3. 16-bit with dithering always on; the
   texture cache drops to 16 slots to fit. Movies are magnified 3x, 4:3.
-  1080i is not offered: a 1920x1080 16-bit frame alone is more than the
-  GS's 4 MB, and the layouts that fit trade away either the Z buffer or
-  most of the vertical detail.
+- **1080i** (VIDEO OUTPUT 1080I, `output=3`), the way Gran Turismo 4 did
+  it: a 640x540 picture (2x across, 2.25x down; 480 wide for 4:3) that the
+  CRTC triples across and shows in both fields (FRAME mode), so 540 real
+  lines in a 1080i signal. The Z buffer stays; 27 texture slots. 2D gets
+  uneven line doubling at 2.25x.
 - **Sub-pixel vertices** (default on): the GTE's projection fractions reach the
   GS (1/16 pixel), so geometry no longer snaps to whole pixels.
 - **Widescreen** (optional): SCREEN 16:9 (`widescreen=1`).

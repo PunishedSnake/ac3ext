@@ -47,7 +47,7 @@ variables used before they are set, and frame-count timing (needed for 60 fps).
 | Model and object draw distance / LOD | planned |
 | 480p progressive output (VIDEO OUTPUT) | **done** (2x screens; movies stay 480i) |
 | 720p output (VIDEO OUTPUT 720P), 16-bit dithered | **done**: 640x720 (16:9) / 480x720 (4:3) magnified by the CRTC, Z buffer kept |
-| 1080i output | not now: does not fit 4 MB with the Z buffer and useful vertical detail |
+| 1080i output (VIDEO OUTPUT 1080I) | **done**, GT4's layout: 640x540 shown 3x across in FRAME mode, Z buffer kept |
 | Native draw path: models | **done** |
 | Native draw path: effects, sky, near-ground terrain, HUD | in progress (before the 60 fps work) |
 | 32-bit colour for the 3D world, 16-bit for 2D screens (480i/480p) | planned, after the native paths |
