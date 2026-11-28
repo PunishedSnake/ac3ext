@@ -1,0 +1,84 @@
+# Re-Sublimation: enhancements and legacy bug fixes
+
+The plan for turning the native port into the extended edition. Every
+enhancement is a setting (OPTIONS > DISPLAY / EXTRAS, `game/logic/settings.c`)
+unless it is a pure fix. Status: **done**, **in progress**, **planned**.
+
+## Legacy bugs of the original game
+
+Sources: the Ace Combat wiki's glitch page (Japanese version section) and The
+Cutting Room Floor. Causes are ours to find in the native code.
+
+| Bug | Where | Status |
+|---|---|---|
+| Missiles pass through a target, usually the first one fired at it (the southeast launcher on Megafloat; some helicopters) | "Paper Tiger", "Partners", "Claustrophobia" | planned: suspected tunnelling (position tested once per frame) or a hit box set up late |
+| Analog controls switch off after taking damage until ANALOG is pressed | "Paper Tiger", F/A-18I with analog controls | planned: suspected pad mode reset in the damage path; moot once input is native |
+| Unused mission "Mission Code" crashes when loaded; "Game Show" cannot be finished | GameShark-only missions | planned: fix and offer both as extras |
+| Wrong music in one mission (fixed by Load Word Team in their patch) | | **done**, for every language |
+| Terrain pops in as square tiles | | **done** (TERRAIN EDGE) |
+| Wobbling vertices | | **done** (VERTICES) |
+| Polygon sorting errors in the 3D world | | **done** (DEPTH BUFFER) |
+| Our own: IPU movie bitstream (luma DC sizes 10-11) | | **done** |
+
+Also planned: an audit of the decompiled code for out-of-range table reads,
+variables used before they are set, and frame-count timing (needed for 60 fps).
+
+## PS2-native systems
+
+| Item | Status |
+|---|---|
+| Saves on the memory card as a PS2 title (own directory, icon.sys, Browser icon made by the builder from the user's files) instead of a PS1 card image | in progress |
+| Native DualShock 2 input (libpad) read by the game directly instead of the PS1 pad protocol; pressure-sensitive throttle and air brake | in progress |
+| Movies on the IPU | **done** |
+| Sound on SPU2 | **done** |
+
+## Rendering
+
+| Item | Status |
+|---|---|
+| 2x resolution, widescreen, sub-pixel vertices, Z buffer, terrain fade, view distance | **done** |
+| Perspective-correct texturing (no affine warping) | planned |
+| 32-bit colour without the PS1 dither | planned |
+| Texture filtering and mipmaps for the ground (HUD and atlases stay sharp) | planned |
+| GS per-vertex fog instead of the PS1 colour blend | planned |
+| Edge antialiasing, banding-free sky | planned |
+| Model and object draw distance / LOD | planned |
+| 480p progressive output | planned |
+| Unified native draw path for effects and sky | planned |
+
+## Speed
+
+| Item | Status |
+|---|---|
+| Terrain projection on VU0 | **done** |
+| Model transforms on VU1 | planned |
+| Preload map packs and streams into the 32 MB of RAM; FAST LOADING setting skipping emulated seek times | planned |
+| 60 fps (interpolated frames over the 30 Hz game logic) | planned, after the timing audit |
+
+## Audio and movies
+
+| Item | Status |
+|---|---|
+| 2024 remastered soundtrack | **done** |
+| Better reverb, cleaner output rate, Dolby Pro Logic II | planned |
+| Movie deblocking on the vector units | planned |
+
+## Quality of life and modes
+
+| Item | Status |
+|---|---|
+| Restart mission from pause, skip cutscenes, faster text, FOV, invert pitch | planned |
+| Extras page: all aircraft, mission select, restored unused missions | planned |
+| Free Flight | groundwork **done** (docs/FREE_FLIGHT.md) |
+| Photo mode (pause, free camera, no HUD) | planned |
+| Replay free camera, aircraft hangar viewer | planned |
+
+## Tools
+
+| Item | Status |
+|---|---|
+| Builder: disc join, every translation as a language, remastered music (`tools/resub_build.py`) | **done** |
+| Builder GUI | in progress |
+
+Not planned: texture replacement packs (PCSX2 has its own; the target is
+real hardware).
