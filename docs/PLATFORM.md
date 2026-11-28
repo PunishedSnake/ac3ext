@@ -105,6 +105,25 @@ Known gaps: movies run below full speed in PCSX2's software renderer (to be
 measured on hardware; the IPU is the real fix); no real-vblank pacing yet
 (the game runs as fast as the GS backend presents); sound is software-mixed.
 
+## Memory card and controllers (PS2-native)
+
+Saves go to the physical PS2 memory card as a PS2 title: a save directory
+`mc0:/BISLPS-02020RESUB/` (slot 2: `mc1:`) with the Browser title and icon
+(`icon.sys`, `RESUB.ICN`, made by the builder; an original emblem) and one
+file per file the game saves, under the game's own name. The game's PS1 card
+layer (platform/card.c) only exists in memory; `game/platform/ps2/
+card_store.c` builds it from the directory at load and writes back only the
+files that changed (through `NAME.NEW` and a rename when XMCMAN is there, so
+a power cut leaves the old or the new file). A card image from an earlier
+build (MEMCARD1.MCR) is imported once. No card: the game says so. An
+unformatted card: the game asks to format it, and formatting it there
+formats the PS2 card.
+
+The DualShock 2 is set up as a PS2 controller: analog mode locked on (the
+ANALOG button cannot drop it, so the game's old "analog controls switch off
+after taking damage" bug cannot occur), pressure-sensitive buttons on
+(`g_pad_pressure`), and the game's motor values drive the motors directly.
+
 ## Languages
 
 `tools/resub_build.py` turns the user's discs and translation patches into
@@ -149,9 +168,12 @@ game folder when the page closes; the file can still be edited by hand.
 | DISPLAY | RESOLUTION | `hires` | 480 LINES (2x), 240 LINES |
 | DISPLAY | VERTICES | `subpixel` | EXACT (sub-pixel), PS1 |
 | DISPLAY | DEPTH BUFFER | `zbuffer` | ON, OFF (needs 480 lines) |
+| DISPLAY | TEXTURES | `perspective` | CORRECT (perspective-correct), PS1 (affine) |
+| DISPLAY | DITHER | `dither` | ON (as the game asks), OFF |
 | EXTRAS | TERRAIN EDGE | `terrain_fade` | FADE, POP IN |
 | EXTRAS | VIEW DISTANCE | `view_distance` | 2X, ORIGINAL, 4X, 8X |
 | EXTRAS | LANGUAGE MENU | `language_menu` | ON (ask at boot), OFF |
+| EXTRAS | BUG FIXES | `fixes` | FIXED, ORIGINAL (legacy bugs, docs/ENHANCEMENTS.md) |
 | (boot menu) | language | `language` | 0 Japanese, 1.. LANG/LANGS.TXT |
 
 The table is `game/logic/settings.c` (one row per setting: label, key, page,

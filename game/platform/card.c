@@ -42,6 +42,7 @@
 #define EVENT_CLASS_CARD_SW 0xF4000001u
 #define EVENT_IOE           0x0004u   /* operation finished */
 #define EVENT_NEW_CARD      0x2000u   /* card changed / unformatted */
+#define EVENT_TIMEOUT       0x0100u   /* no card in the slot */
 #define EVENT_ERROR         0x8000u
 
 /* Directory entry fields and states. */
@@ -78,6 +79,7 @@ static struct {
     u8  image[2][CARD_SIZE];
     u8  loaded[2];
     u8  unconfirmed[2];   /* not yet written since load: reported as a new card */
+    u8  absent[2];        /* storage says no card is in the slot (tried again on each check) */
     u32 last_chan;
     struct card_file files[MAX_FILES];
     int scan_slot, scan_next_block;   /* firstfile/nextfile position (0 = done) */
@@ -105,27 +107,29 @@ static void frame_checksum(u8 *f)
 
 static int card_formatted(int slot) { return card.image[slot][0] == 'M' && card.image[slot][1] == 'C'; }
 
-static void card_format_image(int slot)
+void card_image_format(u8 *image)
 {
-    memset(card.image[slot], 0, CARD_SIZE);
-    u8 *header = frame(slot, 0);
+    memset(image, 0, CARD_SIZE);
+    u8 *header = image;
     header[0] = 'M';
     header[1] = 'C';
     frame_checksum(header);
     for (int b = 1; b <= DATA_BLOCKS; b++) {
-        u8 *e = frame(slot, (u32)b);
+        u8 *e = image + (u32)b * FRAME_SIZE;
         put32(e + DIR_STATE, STATE_FREE);
         put16(e + DIR_LINK, LINK_END);
         frame_checksum(e);
     }
     for (u32 f = 16; f < 36; f++) {
-        u8 *e = frame(slot, f);
+        u8 *e = image + f * FRAME_SIZE;
         put32(e, 0xFFFFFFFFu);
         put16(e + 8, LINK_END);
         frame_checksum(e);
     }
-    memcpy(frame(slot, 63), header, FRAME_SIZE);
+    memcpy(image + 63 * FRAME_SIZE, header, FRAME_SIZE);
 }
+
+static void card_format_image(int slot) { card_image_format(card.image[slot]); }
 
 static void card_save(int slot) { card_store_save(slot, card.image[slot], CARD_SIZE); }
 
@@ -136,8 +140,19 @@ static void card_ensure(int slot)
         return;
     card.loaded[slot] = 1;
     card.unconfirmed[slot] = 1;
+    card.absent[slot] = 0;
     memset(card.image[slot], 0, CARD_SIZE);
-    int had = card_store_load(slot, card.image[slot], CARD_SIZE) >= 0;
+    const int got = card_store_load(slot, card.image[slot], CARD_SIZE);
+    if (got == CARD_STORE_ABSENT) {          /* no card: the game says so; look again next time */
+        card.absent[slot] = 1;
+        card.loaded[slot] = 0;
+        return;
+    }
+    if (got == CARD_STORE_UNFORMATTED) {     /* the game offers to format it */
+        card_store_note(slot, "unformatted card");
+        return;
+    }
+    int had = got >= 0;
     if (!card_formatted(slot)) {
         card_format_image(slot);
         card_store_note(slot, had ? "unformatted, formatting" : "new card, formatted empty");
@@ -166,7 +181,7 @@ u32 psx_card_info(u32 chan)
 {
     int slot = slot_of(chan);
     card_ensure(slot);
-    complete(chan, EVENT_CLASS_CARD_SW, card.unconfirmed[slot] ? EVENT_NEW_CARD : EVENT_IOE);
+    complete(chan, EVENT_CLASS_CARD_SW, card.absent[slot] ? EVENT_TIMEOUT : card.unconfirmed[slot] ? EVENT_NEW_CARD : EVENT_IOE);
     return 1;
 }
 
@@ -175,7 +190,7 @@ u32 psx_card_load(u32 chan)
 {
     int slot = slot_of(chan);
     card_ensure(slot);
-    complete(chan, EVENT_CLASS_CARD_SW, card_formatted(slot) ? EVENT_IOE : EVENT_NEW_CARD);
+    complete(chan, EVENT_CLASS_CARD_SW, card.absent[slot] ? EVENT_TIMEOUT : card_formatted(slot) ? EVENT_IOE : EVENT_NEW_CARD);
     return 1;
 }
 
@@ -199,10 +214,15 @@ u32 psx_card_write(u32 chan, u32 index, u32 src)
     if (index >= FRAMES)
         return 0;
     u8 *dst = frame(slot, index);
-    for (u32 i = 0; i < FRAME_SIZE; i++)
-        dst[i] = mem_r8(src + i);
+    int changed = 0;
+    for (u32 i = 0; i < FRAME_SIZE; i++) {
+        const u8 v = mem_r8(src + i);
+        changed |= dst[i] != v;
+        dst[i] = v;
+    }
     card.unconfirmed[slot] = 0;
-    card_save(slot);
+    if (changed)
+        card_save(slot);
     complete(chan, EVENT_CLASS_CARD_HW, EVENT_IOE);
     return 1;
 }
@@ -213,8 +233,10 @@ u32 psx_card_clear(u32 chan)
     int slot = slot_of(chan);
     card_ensure(slot);
     card.unconfirmed[slot] = 0;
-    memcpy(frame(slot, 63), frame(slot, 0), FRAME_SIZE);
-    card_save(slot);
+    if (memcmp(frame(slot, 63), frame(slot, 0), FRAME_SIZE) != 0) {   /* (the game clears on every poll) */
+        memcpy(frame(slot, 63), frame(slot, 0), FRAME_SIZE);
+        card_save(slot);
+    }
     complete(chan, EVENT_CLASS_CARD_HW, EVENT_IOE);
     return 1;
 }
@@ -299,6 +321,76 @@ static int file_block(int slot, int first, u32 index)
         b = link == LINK_END || link >= DATA_BLOCKS ? 0 : (int)link + 1;
     }
     return b;
+}
+
+/* ---- image helpers for storage backends (card.h) ----------------------
+ * The PS2 build keeps every PS1 file as its own file in a PS2 save
+ * directory; these build the image from those files and walk it back. */
+
+static u32 image_state(const u8 *image, int b) { return get32(image + (u32)b * FRAME_SIZE + DIR_STATE) & 0xFF; }
+
+static int image_block(const u8 *image, int first, u32 index)
+{
+    int b = first;
+    while (index-- && b) {
+        u32 link = get16(image + (u32)b * FRAME_SIZE + DIR_LINK);
+        b = link == LINK_END || link >= DATA_BLOCKS ? 0 : (int)link + 1;
+    }
+    return b;
+}
+
+int card_image_add(u8 *image, const char *name, const u8 *data, u32 size)
+{
+    const int blocks = (int)((size + BLOCK_SIZE - 1) / BLOCK_SIZE);
+    int chain[DATA_BLOCKS], n = 0;
+    for (int b = 1; b <= DATA_BLOCKS && n < blocks; b++)
+        if (image_state(image, b) == STATE_FREE)
+            chain[n++] = b;
+    if (blocks < 1 || n < blocks)
+        return 0;
+    const size_t name_len = strlen(name);
+    for (int i = 0; i < blocks; i++) {
+        u8 *e = image + (u32)chain[i] * FRAME_SIZE;
+        memset(e, 0, FRAME_SIZE);
+        put32(e + DIR_STATE, i == 0 ? STATE_FIRST : i == blocks - 1 ? STATE_LAST : STATE_MIDDLE);
+        put32(e + DIR_SIZE, i == 0 ? (u32)blocks * BLOCK_SIZE : 0);
+        put16(e + DIR_LINK, i + 1 < blocks ? (u32)(chain[i + 1] - 1) : LINK_END);
+        if (i == 0)
+            memcpy(e + DIR_NAME, name, name_len < NAME_MAX ? name_len : NAME_MAX);
+        frame_checksum(e);
+        u8 *dst = image + (u32)chain[i] * BLOCK_SIZE;
+        const u32 at = (u32)i * BLOCK_SIZE, take = size - at < BLOCK_SIZE ? size - at : BLOCK_SIZE;
+        memset(dst, 0, BLOCK_SIZE);
+        memcpy(dst, data + at, take);
+    }
+    return 1;
+}
+
+void card_image_files(const u8 *image, card_file_cb cb, void *ctx)
+{
+    for (int b = 1; b <= DATA_BLOCKS; b++) {
+        if (image_state(image, b) != STATE_FIRST)
+            continue;
+        const u8 *e = image + (u32)b * FRAME_SIZE;
+        char name[NAME_MAX + 1];
+        memcpy(name, e + DIR_NAME, NAME_MAX);
+        name[NAME_MAX] = 0;
+        cb(name, b, get32(e + DIR_SIZE), ctx);
+    }
+}
+
+u32 card_image_read(const u8 *image, int first, u32 offset, u8 *out, u32 n)
+{
+    u32 done = 0;
+    while (done < n) {
+        const int b = image_block(image, first, (offset + done) / BLOCK_SIZE);
+        if (!b)
+            break;
+        const u32 in = (offset + done) % BLOCK_SIZE, chunk = BLOCK_SIZE - in < n - done ? BLOCK_SIZE - in : n - done;
+        memcpy(out + done, image + (u32)b * BLOCK_SIZE + in, chunk);
+        done += chunk;
+    }
+    return done;
 }
 
 /* "bu00:NAME" / "bu10:NAME" -> slot and name. */

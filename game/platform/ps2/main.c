@@ -59,6 +59,7 @@ static u8 scratchpad[MEM_SCRATCH_SIZE] __attribute__((aligned(64)));
 static u32 current_phase;
 /* End of a field: show it and wait for the TV's vertical blank, which paces
  * the game at the PS1's 60 fields per second. */
+extern int g_mc_type;   /* card_store.c: 1 XMCMAN, 0 MCMAN */
 void settings_load(void);   /* settings_store.c: AC3EXT.CFG */
 
 static void on_vblank(u32 field)
@@ -110,8 +111,16 @@ int main(int argc, char **argv)
         rt_fatal("game files not found (need ACE3.BIN and DISC1.BIN in mass:/AC3EXT/ or host:)\n");
     rt_log("game files: %s\n", base);
 
-    if (SifLoadModule("rom0:SIO2MAN", 0, NULL) < 0 || SifLoadModule("rom0:PADMAN", 0, NULL) < 0)
-        rt_log("pad: could not load SIO2MAN/PADMAN\n");
+    if (SifLoadModule("rom0:SIO2MAN", 0, NULL) < 0)
+        rt_log("could not load SIO2MAN: no pads, no memory cards\n");
+    /* XMCMAN/XMCSERV (newer BIOSes) can rename, which makes saving safe
+     * against power cuts; MCMAN/MCSERV are the fallback */
+    if (SifLoadModule("rom0:XMCMAN", 0, NULL) >= 0 && SifLoadModule("rom0:XMCSERV", 0, NULL) >= 0)
+        g_mc_type = 1;
+    else if (SifLoadModule("rom0:MCMAN", 0, NULL) < 0 || SifLoadModule("rom0:MCSERV", 0, NULL) < 0)
+        rt_log("memcard: could not load MCMAN/MCSERV; saves will not be kept\n");
+    if (SifLoadModule("rom0:PADMAN", 0, NULL) < 0)
+        rt_log("pad: could not load PADMAN\n");
     else
         ps2_pad_init();
     settings_load();    /* Re-Sublimation settings (also in the game's OPTIONS) */

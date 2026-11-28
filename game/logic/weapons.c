@@ -515,6 +515,28 @@ static bool sphere_hit(u32 k, u32 radii, s32 x, s32 y, s32 z, s32 reach, s32 rea
     return wrap_add(mem_r32s(radii + 8 * k + 4), reach_sq9) >= distanceSquared;
 }
 
+/* Legacy fix (BUG FIXES setting): the original tests only where a weapon
+ * will be after this frame, with a little slack, so a fast missile can jump
+ * past a small target (helicopters, the launchers on Megafloat) between two
+ * frames: the "ghost" hits the game is known for. This tests the whole step:
+ * the distance from the target's centre to the segment the weapon travels. */
+static bool swept_hit(u32 k, u32 radii, s32 x0, s32 y0, s32 z0, s32 x1, s32 y1, s32 z1)
+{
+    const u32 at = G_SCRATCH + 16 * k;
+    const s32 cx = mem_r32s(at) - x0, cy = mem_r32s(at + 4) - y0, cz = mem_r32s(at + 8) - z0;
+    const s32 dx = x1 - x0, dy = y1 - y0, dz = z1 - z0;
+    const s32 abs_c = (cx < 0 ? -cx : cx) + (cy < 0 ? -cy : cy) + (cz < 0 ? -cz : cz);
+    const s32 abs_d = (dx < 0 ? -dx : dx) + (dy < 0 ? -dy : dy) + (dz < 0 ? -dz : dz);
+    if (abs_c > mem_r32s(radii + 8 * k) + abs_d) return false;   /* far from the whole step (3r bound) */
+    const float fx = (float)dx, fy = (float)dy, fz = (float)dz;
+    const float len2 = fx * fx + fy * fy + fz * fz;
+    float t = (float)cx * fx + (float)cy * fy + (float)cz * fz;
+    if (len2 <= 0.0f || t <= 0.0f) return false;   /* behind the start: the original test covers it */
+    t = t > len2 ? 1.0f : t / len2;
+    const float ex = (float)cx - fx * t, ey = (float)cy - fy * t, ez = (float)cz - fz * t;
+    return ex * ex + ey * ey + ez * ez <= (float)mem_r32s(radii + 8 * k + 4);
+}
+
 /* 8006A11C */
 void weapons_collide(void)
 {
@@ -542,7 +564,10 @@ void weapons_collide(void)
         for (u32 k = 0; k < n; ++k) {
             const u32 ef = mem_r32(G_SCRATCH + 16 * k + 12);
             if (!(ef & s4)) continue;
-            if (!sphere_hit(k, radii, nx, ny, nz, reach, reach9, FRAME_AT(f, 0x27C))) continue;
+            if (!sphere_hit(k, radii, nx, ny, nz, reach, reach9, FRAME_AT(f, 0x27C)) &&
+                !(g_setting[SET_FIXES] && swept_hit(k, radii, mem_r32s(w + 28) >> 12, mem_r32s(w + 32) >> 12,
+                                                    mem_r32s(w + 36) >> 12, nx, ny, nz)))
+                continue;
             const u32 e = slot(ef & 0x3Fu);
             if (ef & 0x1800u) {
                 mem_w32(models + 8 * n_models, w);

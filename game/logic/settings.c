@@ -12,18 +12,23 @@ static const char *const k_off_on[] = { "OFF", "ON" };
 static const char *const k_screen[] = { "4:3", "16:9" };
 static const char *const k_lines[] = { "240 LINES", "480 LINES" };
 static const char *const k_vertices[] = { "PS1", "EXACT" };   /* (the small font has no hyphen) */
+static const char *const k_textures[] = { "PS1", "CORRECT" };
 static const char *const k_edge[] = { "POP IN", "FADE" };
 static const char *const k_distance[] = { "ORIGINAL", "2X", "4X", "8X" };
+static const char *const k_fixes[] = { "ORIGINAL", "FIXED" };
 
 const SettingInfo k_settings[SETTING_COUNT] = {
     [SET_WIDESCREEN]    = { "SCREEN",        "widescreen",    PAGE_DISPLAY, 2, 0, k_screen },
     [SET_HIRES]         = { "RESOLUTION",    "hires",         PAGE_DISPLAY, 2, 1, k_lines },
     [SET_SUBPIXEL]      = { "VERTICES",      "subpixel",      PAGE_DISPLAY, 2, 1, k_vertices },
     [SET_ZBUFFER]       = { "DEPTH BUFFER",  "zbuffer",       PAGE_DISPLAY, 2, 1, k_off_on },
+    [SET_PERSPECTIVE]   = { "TEXTURES",      "perspective",   PAGE_DISPLAY, 2, 1, k_textures },
+    [SET_DITHER]        = { "DITHER",        "dither",        PAGE_DISPLAY, 2, 1, k_off_on },
     [SET_TERRAIN_FADE]  = { "TERRAIN EDGE",  "terrain_fade",  PAGE_EXTRAS,  2, 1, k_edge },
     [SET_VIEW_DISTANCE] = { "VIEW DISTANCE", "view_distance", PAGE_EXTRAS,  4, 1, k_distance },
     [SET_LANGUAGE]      = { "LANGUAGE",      "language",      PAGE_HIDDEN, 16, 0, NULL },
     [SET_LANGUAGE_MENU] = { "LANGUAGE MENU", "language_menu", PAGE_EXTRAS,  2, 1, k_off_on },
+    [SET_FIXES]         = { "BUG FIXES",     "fixes",         PAGE_EXTRAS,  2, 1, k_fixes },
 };
 
 int g_setting[SETTING_COUNT];

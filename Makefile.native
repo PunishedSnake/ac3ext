@@ -28,7 +28,7 @@ PSXRECOMP ?= third_party/psxrecomp
 # The reused runtime files include the recompiler's CPU state header (types only).
 EE_INCS    = -Igame -Igame/include -Iruntime/include -I$(PSXRECOMP)/runtime/include -I$(GSKIT)/include
 EE_LDFLAGS = -L$(GSKIT)/lib
-EE_LIBS    = -lgskit -ldmakit -ldma -lsdr -lpad -lpatches -lfileXio -lm
+EE_LIBS    = -lgskit -ldmakit -ldma -lsdr -lpad -lmc -lpatches -lfileXio -lm
 EE_CFLAGS  = -DAC3_NATIVE_PS2 -DAC3_HOST_BOOT -DAC3_SIO_LOG -std=gnu11 -O2 \
              -Werror=implicit-function-declaration -Werror=incompatible-pointer-types -Werror=int-conversion
 # 2x rendering is always built in; the RESOLUTION setting turns it on and off

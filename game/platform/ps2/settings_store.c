@@ -16,7 +16,7 @@ FILE *storage_open_mode(const char *name, const char *mode);
 void rt_log(const char *fmt, ...);
 
 extern int gte_subpixel_on, gte_note_on, gte_fast_on;   /* platform/gte */
-extern int g_gs_zbuffer, g_gs_hires;                     /* runtime/src/gs */
+extern int g_gs_zbuffer, g_gs_hires, g_gs_perspective, g_gs_dither;                     /* runtime/src/gs */
 
 #define CFG_NAME "AC3EXT.CFG"
 
@@ -53,6 +53,8 @@ void platform_settings_apply(void)
     gte_fast_on = g_setting[SET_SUBPIXEL];   /* VU0 projection, which keeps the exact fractions */
     g_gs_hires = g_setting[SET_HIRES];
     g_gs_zbuffer = g_setting[SET_ZBUFFER];
+    g_gs_perspective = g_setting[SET_PERSPECTIVE];
+    g_gs_dither = g_setting[SET_DITHER];
     rt_log("settings: widescreen %d, 480 lines %d, sub-pixel %d, Z buffer %d, terrain fade %d, view distance %d\n",
            g_setting[SET_WIDESCREEN], g_setting[SET_HIRES], g_setting[SET_SUBPIXEL], g_setting[SET_ZBUFFER],
            g_setting[SET_TERRAIN_FADE], g_setting[SET_VIEW_DISTANCE]);

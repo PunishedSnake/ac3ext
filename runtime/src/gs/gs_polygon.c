@@ -8,7 +8,8 @@
  */
 /* ---- primitives ---- */
 static int s_dither;
-void gsb_set_dither(int on) { s_dither = on; }
+int g_gs_dither = 1;   /* DITHER setting: 0 never dithers, whatever the game asks */
+void gsb_set_dither(int on) { s_dither = on && g_gs_dither; }
 
 void gsb_polygon(RasterState *rs, const uint32_t *cmd)
 {

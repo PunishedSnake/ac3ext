@@ -2,20 +2,36 @@
  * platform/ps2/pad.c - controllers on the PS2 through libpad (sio2man +
  * padman on the IOP).
  *
- * A DualShock 2 reports its buttons in the same bit order as the PS1 pad
- * (active low), so they pass straight through; in analog mode the sticks
- * come too and the game sees a PS1 DualShock (type 0x73). Each field the
- * platform's input hook copies the latest report into g_psx.pads.
+ * The controller is driven as a PS2 controller, not a PS1 pad: once a
+ * DualShock 2 is found it is put in analog mode with the mode LOCKED (the
+ * ANALOG button cannot drop it to digital, and nothing the game's PS1 pad
+ * library asks for reaches it), pressure-sensitive buttons on, and both
+ * motors set up. The game always sees a DualShock (type 0x73): the legacy
+ * "analog controls switch off after taking damage" bug cannot happen.
+ *
+ * Each field the latest report goes to g_psx.pads (buttons in the PS1 bit
+ * order, which the DualShock 2 shares; the sticks; button pressures in
+ * g_pad_pressure for the game's analog throttle), and the game's motor
+ * values (its PS1 actuator buffer) go to the controller's motors.
  */
 #include "platform/machine.h"
 
 #include <libpad.h>
 #include <stdio.h>
+#include <string.h>
 
 void rt_log(const char *fmt, ...);
 
 static char pad_buffer[2][256] __attribute__((aligned(64)));
 static int port_open[2];
+/* Per port: 0 not set up, 1 analog lock sent, 2 pressure mode sent, 3 ready. */
+static int port_phase[2];
+
+/* Button pressures (0-255) of the last report, PS2 order: right, left, up,
+ * down, triangle, circle, cross, square, L1, R1, L2, R2. */
+u8 g_pad_pressure[2][12];
+
+void psx_pad_actuators(int port, u8 *small, u8 *big);   /* platform/machine.c */
 
 /* Opens both controller ports (padman must already be loaded). */
 void ps2_pad_init(void)
@@ -27,26 +43,76 @@ void ps2_pad_init(void)
     }
 }
 
+/* Steps a newly found controller into locked analog + pressure mode, one
+ * request at a time (padman takes them asynchronously). */
+static void set_up(int port)
+{
+    if (padGetReqState(port, 0) == PAD_RSTAT_BUSY)
+        return;
+    switch (port_phase[port]) {
+    case 0:
+        if (padInfoMode(port, 0, PAD_MODETABLE, -1) == 0) {   /* a digital-only pad: as it is */
+            port_phase[port] = 3;
+            return;
+        }
+        padSetMainMode(port, 0, PAD_MMODE_DUALSHOCK, PAD_MMODE_LOCK);
+        port_phase[port] = 1;
+        break;
+    case 1:
+        padEnterPressMode(port, 0);
+        port_phase[port] = 2;
+        break;
+    case 2: {
+        static const char align[6] = { 0, 1, (char)0xFF, (char)0xFF, (char)0xFF, (char)0xFF };
+        padSetActAlign(port, 0, align);
+        port_phase[port] = 3;
+        rt_log("pad: port %d analog (locked), pressure buttons, motors\n", port + 1);
+        break;
+    }
+    }
+}
+
 static void read_port(int port, struct psx_pad *out)
 {
     struct padButtonStatus st;
     int state = port_open[port] ? padGetState(port, 0) : PAD_STATE_DISCONN;
     if ((state != PAD_STATE_STABLE && state != PAD_STATE_FINDCTP1) || padRead(port, 0, &st) == 0) {
         out->connected = 0;
+        if (state == PAD_STATE_DISCONN)   /* unplugged: set it up again when it returns */
+            port_phase[port] = 0;
         return;
     }
+    if (state == PAD_STATE_STABLE && port_phase[port] < 3)
+        set_up(port);
     out->connected = 1;
     out->buttons = (u16)(st.btns ^ 0xFFFF);
-    /* Analog reports (mode 7 in the high nibble) carry the sticks. */
+    out->type = 0x73;   /* always a DualShock to the game */
     if ((st.mode >> 4) == 7) {
-        out->type = 0x73;
         out->rx = st.rjoy_h;
         out->ry = st.rjoy_v;
         out->lx = st.ljoy_h;
         out->ly = st.ljoy_v;
-    } else {
-        out->type = 0x41;
+        const u8 p[12] = { st.right_p, st.left_p, st.up_p, st.down_p, st.triangle_p, st.circle_p,
+                           st.cross_p, st.square_p, st.l1_p, st.r1_p, st.l2_p, st.r2_p };
+        memcpy(g_pad_pressure[port], p, sizeof p);
+    } else {   /* a digital-only pad: centred sticks, all-or-nothing pressure */
         out->rx = out->ry = out->lx = out->ly = 0x80;
+        static const u16 bit[12] = { PAD_RIGHT, PAD_LEFT, PAD_UP, PAD_DOWN, PAD_TRIANGLE, PAD_CIRCLE,
+                                     PAD_CROSS, PAD_SQUARE, PAD_L1, PAD_R1, PAD_L2, PAD_R2 };
+        for (int i = 0; i < 12; i++)
+            g_pad_pressure[port][i] = (out->buttons & bit[i]) ? 255 : 0;
+    }
+    /* the game's motors: small on/off, big 0-255 */
+    if (port_phase[port] == 3) {
+        u8 small, big;
+        psx_pad_actuators(port, &small, &big);
+        static u8 last[2][2] = { { 0xFF, 0xFF }, { 0xFF, 0xFF } };
+        if (small != last[port][0] || big != last[port][1]) {
+            char act[6] = { (char)(small ? 1 : 0), (char)big, 0, 0, 0, 0 };
+            padSetActDirect(port, 0, act);
+            last[port][0] = small;
+            last[port][1] = big;
+        }
     }
 }
 

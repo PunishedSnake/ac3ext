@@ -11,8 +11,8 @@ Cutting Room Floor. Causes are ours to find in the native code.
 
 | Bug | Where | Status |
 |---|---|---|
-| Missiles pass through a target, usually the first one fired at it (the southeast launcher on Megafloat; some helicopters) | "Paper Tiger", "Partners", "Claustrophobia" | planned: suspected tunnelling (position tested once per frame) or a hit box set up late |
-| Analog controls switch off after taking damage until ANALOG is pressed | "Paper Tiger", F/A-18I with analog controls | planned: suspected pad mode reset in the damage path; moot once input is native |
+| Missiles pass through a target, usually the first one fired at it (the southeast launcher on Megafloat; some helicopters) | "Paper Tiger", "Partners", "Claustrophobia" | **fixed** (BUG FIXES): the hit test checked only the weapon's next position with a little slack, so a fast missile could step over a small target between frames; the whole step is tested now (`swept_hit`, weapons.c). To confirm in those missions |
+| Analog controls switch off after taking damage until ANALOG is pressed | "Paper Tiger", F/A-18I with analog controls | **fixed**: the DualShock 2 is locked in analog mode and the game always sees a DualShock |
 | Unused mission "Mission Code" crashes when loaded; "Game Show" cannot be finished | GameShark-only missions | planned: fix and offer both as extras |
 | Wrong music in one mission (fixed by Load Word Team in their patch) | | **done**, for every language |
 | Terrain pops in as square tiles | | **done** (TERRAIN EDGE) |
@@ -27,8 +27,9 @@ variables used before they are set, and frame-count timing (needed for 60 fps).
 
 | Item | Status |
 |---|---|
-| Saves on the memory card as a PS2 title (own directory, icon.sys, Browser icon made by the builder from the user's files) instead of a PS1 card image | in progress |
-| Native DualShock 2 input (libpad) read by the game directly instead of the PS1 pad protocol; pressure-sensitive throttle and air brake | in progress |
+| Saves on the memory card as a PS2 title (own directory, one file per save file, icon.sys and an original Browser icon from the builder) instead of a PS1 card image | **done** (an icon from the game's own aircraft models, made by the builder from the user's files: planned) |
+| DualShock 2 driven natively: analog locked, pressure buttons, motors | **done** |
+| Pressure-sensitive throttle and air brake in flight | planned (pressures are read; the flight code still takes on/off) |
 | Movies on the IPU | **done** |
 | Sound on SPU2 | **done** |
 
@@ -37,8 +38,9 @@ variables used before they are set, and frame-count timing (needed for 60 fps).
 | Item | Status |
 |---|---|
 | 2x resolution, widescreen, sub-pixel vertices, Z buffer, terrain fade, view distance | **done** |
-| Perspective-correct texturing (no affine warping) | planned |
-| 32-bit colour without the PS1 dither | planned |
+| Perspective-correct texturing (no affine warping) | **done** for native polygons (terrain, far terrain: TEXTURES setting); PS1-packet models and effects follow with the unified draw path |
+| Dither off (DITHER setting) | **done** |
+| 32-bit colour buffers | blocked for now: two 2x 32-bit twins, the Z buffer and the PS1 VRAM mirror do not fit the GS's 4 MB together; needs the unified draw path (no mirror for the 3D world) |
 | Texture filtering and mipmaps for the ground (HUD and atlases stay sharp) | planned |
 | GS per-vertex fog instead of the PS1 colour blend | planned |
 | Edge antialiasing, banding-free sky | planned |

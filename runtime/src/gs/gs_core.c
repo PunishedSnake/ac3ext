@@ -92,6 +92,11 @@ static inline qword *ad_reserve(int k)
 }
 #define AD_PUT(q, reg, val) do { (q)->lo = (val); (q)->hi = (reg); (q)++; } while (0)
 
+/* the bits of a float, for ST and Q */
+static inline uint32_t fbits(float f) { union { float f; uint32_t u; } c = { f }; return c.u; }
+
+int g_gs_perspective = 1;            /* TEXTURES setting: perspective-correct native polygons */
+
 /* ---- GS register state cache ---- */
 static uint64_t s_tex0 = ~0ull, s_clamp = ~0ull, s_test = ~0ull, s_alpha = ~0ull, s_scissor = ~0ull, s_texclut = ~0ull;
 static int s_fba = -1, s_dthe = -1, s_pabe = -1;

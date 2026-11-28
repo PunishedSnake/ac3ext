@@ -216,7 +216,15 @@ static void native_draw_list(RasterState *rs, const NativePoly *pool, const Nati
 #else
         const int twin = 0;
 #endif
-        AD_PUT(qw, GS_REG_PRIM, prim_bits(quad ? 4 : 3, &p) | (twin ? 1ull << 9 : 0));
+        /* perspective-correct texturing (TEXTURES setting): S, T and Q = 1/depth
+         * per vertex instead of the PS1's affine UV, when the depths are known */
+        int persp = tex && g_gs_perspective;
+        for (int v = 0; persp && v < n; v++)
+            persp = np->vz[v] > 0;
+        const uint64_t prim = prim_bits(quad ? 4 : 3, &p) | (twin ? 1ull << 9 : 0);
+        AD_PUT(qw, GS_REG_PRIM, persp ? prim & ~(1ull << 8) : prim);   /* FST off: ST and Q */
+        const float inv_w = p.depth >= 2 ? 1.0f / 1024.0f : 1.0f / 256.0f;
+        const float inv_h = p.depth >= 2 ? 1.0f / 512.0f : 1.0f / 256.0f;
         const int base_u = (tex && p.depth >= 2) ? p.tpx : 0, base_v = (tex && p.depth >= 2) ? p.tpy : 0;
         for (int v = 0; v < n; v++) {
             /* vertex alpha: textured, As = texel alpha (40h) x A / 128, so A
@@ -226,10 +234,19 @@ static void native_draw_list(RasterState *rs, const NativePoly *pool, const Nati
             const uint32_t c = g ? cmd[3 * v] : cmd[0];
             uint32_t r = c & 0xFF, gg = (c >> 8) & 0xFF, b = (c >> 16) & 0xFF;
             if (p.raw) r = gg = b = 0x80;
-            AD_PUT(qw, GS_REG_RGBAQ, GS_SET_RGBAQ(r, gg, b, a, 0));
-            if (tex) {
+            if (persp) {
                 const uint32_t uv = g ? cmd[3 * v + 2] : cmd[2 * v + 2];
-                AD_PUT(qw, GS_REG_UV, GS_SET_UV((base_u + (int)(uv & 0xFF)) << 4, (base_v + (int)((uv >> 8) & 0xFF)) << 4));
+                const float q = 1.0f / (float)np->vz[v];
+                const float sx = (float)(base_u + (int)(uv & 0xFF)) * inv_w * q;
+                const float ty = (float)(base_v + (int)((uv >> 8) & 0xFF)) * inv_h * q;
+                AD_PUT(qw, GS_REG_RGBAQ, GS_SET_RGBAQ(r, gg, b, a, fbits(q)));
+                AD_PUT(qw, GS_REG_ST, GS_SET_ST(fbits(sx), fbits(ty)));
+            } else {
+                AD_PUT(qw, GS_REG_RGBAQ, GS_SET_RGBAQ(r, gg, b, a, 0));
+                if (tex) {
+                    const uint32_t uv = g ? cmd[3 * v + 2] : cmd[2 * v + 2];
+                    AD_PUT(qw, GS_REG_UV, GS_SET_UV((base_u + (int)(uv & 0xFF)) << 4, (base_v + (int)((uv >> 8) & 0xFF)) << 4));
+                }
             }
             int fx = 0, fy = 0;
             if (np->fvalid) { fx = np->frac[v] & 15; fy = np->frac[v] >> 4; }

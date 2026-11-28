@@ -26,7 +26,8 @@ What it does:
      the game then offers a language menu at boot;
   4. with --music: finds the remastered tracks in the game's music and
      writes MUSIC/ (tools/music/match_remaster.py);
-  5. with --elf: copies the game (ac3native.elf) into the folder.
+  5. writes the memory card Browser title and icon (icon.sys, RESUB.ICN);
+     with --elf, copies the game (ac3native.elf) into the folder.
 
 Everything in OUTDIR is made from your files: keep it for your own use and
 never share it (the patch authors ask the same). Your inputs are only read.
@@ -327,6 +328,10 @@ def main():
         if a.music:
             subprocess.run([sys.executable, os.path.join(HERE, 'music', 'match_remaster.py'), base, a.music,
                             '-o', a.out], check=True)
+        # memory card Browser title and icon for the save directory
+        from ac3lib.card_icon import write_assets
+        write_assets(a.out)
+        print('wrote icon.sys and RESUB.ICN (memory card Browser icon)')
         # 5. the game
         if a.elf:
             shutil.copyfile(a.elf, os.path.join(a.out, 'ac3ext.elf'))

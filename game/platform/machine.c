@@ -91,6 +91,25 @@ static void pads_deliver(void)
     }
 }
 
+/* The motor values the game's libpad would send this field: the port
+ * record's actuator buffer (PadSetAct), DualShock order small, big. */
+#define LIBPAD_PORT_ACT_DATA 40u
+#define LIBPAD_PORT_ACT_LEN  52u
+
+void psx_pad_actuators(int port, u8 *small, u8 *big)
+{
+    *small = *big = 0;
+    const u32 table = mem_r32(LIBPAD_PORT_TABLE_PTR);
+    if (!table || !g_psx.pad_com)
+        return;
+    const u32 rec = table + (u32)port * LIBPAD_PORT_STRIDE;
+    const u32 data = mem_r32(rec + LIBPAD_PORT_ACT_DATA), len = mem_r8(rec + LIBPAD_PORT_ACT_LEN);
+    if (data < 0x80000000u || data >= 0x80200000u)
+        return;
+    if (len > 0) *small = mem_r8(data);
+    if (len > 1) *big = mem_r8(data + 1);
+}
+
 /* libpad port numbers: 0x00 = port 1, 0x10 = port 2. */
 static const struct psx_pad *pad_of(u32 port)
 {
