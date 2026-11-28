@@ -1,0 +1,222 @@
+/*
+ * gte/gte_native.c - part of the GTE (game/platform/gte.c): the native build's fast paths:
+ * VU0 projection of vertex groups and streams, the packet side channel and
+ * the one-call polygon notes for the GS backend.
+ *
+ * Compiled as part of gte.c (shares the GTE's registers and helpers); not
+ * built on its own.
+ */
+/* ---- fast vertex groups (native build, enhancements on) -------------------
+ * gte_rtpt_group_fast: the same results as gte_rtpt_group computed on VU0 in
+ * floating point, plus each vertex's sub-pixel fraction (frac: fx | fy << 4 |
+ * 0x100). Screen positions agree with the GTE to within a pixel; the game
+ * only draws them, so this is used for terrain when the platform turns it on
+ * (gte_fast_on) and never in the reference build. */
+int gte_fast_on;
+void gte_rtpt_group(const uint32_t g[5], uint32_t out[7]);
+
+/* Packet side channel: the sub-pixel fractions of a polygon's vertices,
+ * noted by the game code that writes the packet, under the address of its
+ * first command word. The GS backend asks for them by the address the GPU
+ * list walk is at, so no value lookup (and no collision) is involved. */
+#define PKT_BITS 14
+static struct { uint32_t addr; uint8_t gen, n; uint8_t f[4]; } s_pkt_frac[1 << PKT_BITS];
+
+void gte_packet_note(uint32_t cmd_addr, const uint16_t *frac, int n)
+{
+    cmd_addr &= 0x00FFFFFFu;
+    const uint32_t h = (cmd_addr >> 2) & ((1u << PKT_BITS) - 1);
+    for (int i = 0; i < n; i++) if (!(frac[i] & 0x100)) { s_pkt_frac[h].addr = 0; return; }
+    s_pkt_frac[h].addr = cmd_addr;
+    s_pkt_frac[h].gen = subpx_gen;
+    s_pkt_frac[h].n = (uint8_t)n;
+    for (int i = 0; i < n; i++) s_pkt_frac[h].f[i] = (uint8_t)frac[i];
+}
+
+/* 1 and the fractions (1/16 px) for vertex i of the polygon whose first
+ * command word is at cmd_addr, if noted for the list being drawn. */
+int gte_packet_frac(uint32_t cmd_addr, int i, int *fx, int *fy)
+{
+    cmd_addr &= 0x00FFFFFFu;
+    const uint32_t h = (cmd_addr >> 2) & ((1u << PKT_BITS) - 1);
+    if (!gte_subpixel_on || s_pkt_frac[h].addr != cmd_addr || (uint8_t)(subpx_gen - s_pkt_frac[h].gen) > 2 || i >= s_pkt_frac[h].n)
+        return 0;
+    *fx = s_pkt_frac[h].f[i] & 15;
+    *fy = s_pkt_frac[h].f[i] >> 4;
+    return 1;
+}
+
+#ifdef _EE
+static float s_fast[8][4] __attribute__((aligned(16)));
+static uint32_t s_fast_key[10];
+
+static void fast_setup(CPUState *cpu)
+{
+    const uint32_t key[10] = { C(0), C(1), C(2), C(3), C(4), C(5), C(6), C(7), C(24) ^ (C(26) << 7), C(25) ^ (uint32_t)gte_x_squeeze };
+    if (!memcmp(key, s_fast_key, sizeof key)) return;
+    memcpy(s_fast_key, key, sizeof key);
+    const float k = 1.0f / 4096.0f;
+    const int32_t r[9] = { lo16(C(0)), hi16(C(0)), lo16(C(1)), hi16(C(1)), lo16(C(2)), hi16(C(2)), lo16(C(3)), hi16(C(3)), lo16(C(4)) };
+    for (int col = 0; col < 3; col++) {          /* columns of R: vf20..vf22 */
+        s_fast[col][0] = r[col] * k; s_fast[col][1] = r[3 + col] * k; s_fast[col][2] = r[6 + col] * k; s_fast[col][3] = 0;
+    }
+    s_fast[3][0] = (float)(int32_t)C(5); s_fast[3][1] = (float)(int32_t)C(6); s_fast[3][2] = (float)(int32_t)C(7); s_fast[3][3] = 0;
+    s_fast[4][0] = (float)(uint16_t)C(26); s_fast[4][1] = s_fast[4][2] = s_fast[4][3] = 0;            /* h */
+    s_fast[5][0] = (float)gte_x_squeeze / 65536.0f; s_fast[5][1] = 1.0f; s_fast[5][2] = s_fast[5][3] = 1.0f;
+    s_fast[6][0] = (float)(int32_t)C(24) / 65536.0f + 2048.0f; s_fast[6][1] = (float)(int32_t)C(25) / 65536.0f + 2048.0f;
+    s_fast[6][2] = s_fast[6][3] = 0;
+    s_fast[7][0] = 32767.0f; s_fast[7][1] = 32767.0f; s_fast[7][2] = 1e9f; s_fast[7][3] = 131071.0f / 65536.0f;   /* limits */
+}
+
+static void fast_group(CPUState *cpu, const uint32_t g[5], uint32_t out[7], uint16_t frac[3], int load);
+
+void gte_rtpt_group_fast(const uint32_t g[5], uint32_t out[7], uint16_t frac[3])
+{
+    CPUState *cpu = &g_gte_regs;
+    fast_setup(cpu);
+    fast_group(cpu, g, out, frac, 1);
+}
+
+/* A whole vertex stream (count vertices in 5-word groups of three) projected
+ * into the game's projected-vertex records (16 bytes: SXY, SZ, IR0), with the
+ * fractions: one set-up for all of it. */
+void gte_project_stream_fast(const uint32_t *src, int32_t count, uint32_t *dst, uint16_t *frac, int max_slots)
+{
+    CPUState *cpu = &g_gte_regs;
+    fast_setup(cpu);
+    int load = 1, slot = 0;
+    do {
+        uint32_t out[7];
+        if (slot + 3 > max_slots) break;
+        fast_group(cpu, src, out, &frac[slot], load);
+        load = 0;
+        for (int c = 0; c < 3; c++) { dst[4 * c] = out[c]; dst[4 * c + 1] = out[3 + c]; dst[4 * c + 2] = out[6]; }
+        src += 5; dst += 12; slot += 3; count -= 3;
+    } while (count > 0);
+}
+
+static void fast_group(CPUState *cpu, const uint32_t g[5], uint32_t out[7], uint16_t frac[3], int load)
+{
+    static int32_t vin[3][4] __attribute__((aligned(16)));
+    static float view[3][4] __attribute__((aligned(16)));
+    static int32_t fix[3][4] __attribute__((aligned(16)));
+    static float qs[3][4] __attribute__((aligned(16)));
+    vin[0][0] = (int16_t)g[0]; vin[0][1] = (int16_t)(g[0] >> 16); vin[0][2] = (int16_t)g[3];
+    vin[1][0] = (int16_t)g[1]; vin[1][1] = (int16_t)(g[1] >> 16); vin[1][2] = (int16_t)(g[3] >> 16);
+    vin[2][0] = (int16_t)g[2]; vin[2][1] = (int16_t)(g[2] >> 16); vin[2][2] = (int16_t)g[4];
+    if (load) __asm__ volatile(
+        "lqc2 $vf20, 0x00(%0)\n"
+        "lqc2 $vf21, 0x10(%0)\n"
+        "lqc2 $vf22, 0x20(%0)\n"
+        "lqc2 $vf23, 0x30(%0)\n"
+        "lqc2 $vf24, 0x40(%0)\n"
+        "lqc2 $vf25, 0x50(%0)\n"
+        "lqc2 $vf26, 0x60(%0)\n"
+        "lqc2 $vf27, 0x70(%0)\n"
+        "vsub.xyzw $vf28, $vf0, $vf27\n"          /* -limits */
+        : : "r"(s_fast) : "memory");
+    for (int i = 0; i < 3; i++) {
+        __asm__ volatile(
+            "lqc2        $vf11, 0(%0)\n"
+            "vitof0.xyz  $vf11, $vf11\n"
+            "vmulax.xyz  $ACC, $vf20, $vf11\n"
+            "vmadday.xyz $ACC, $vf21, $vf11\n"
+            "vmaddaz.xyz $ACC, $vf22, $vf11\n"
+            "vmaddw.xyz  $vf12, $vf23, $vf0\n"     /* view = R v + T */
+            "vmini.xy    $vf13, $vf12, $vf27\n"    /* IR1, IR2 saturate */
+            "vmax.xy     $vf13, $vf13, $vf28\n"
+            "vdiv        $Q, $vf24x, $vf12z\n"     /* h / z */
+            "vwaitq\n"
+            "vaddq.x     $vf14, $vf0, $Q\n"
+            "vminiw.x    $vf14, $vf14, $vf27\n"   /* GTE divide limit (0x1FFFF/65536) */
+            "vmulx.xy    $vf15, $vf13, $vf14\n"
+            "vmul.xy     $vf15, $vf15, $vf25\n"    /* widescreen squeeze */
+            "vadd.xy     $vf15, $vf15, $vf26\n"    /* + offset + 2048 */
+            "vftoi4.xy   $vf15, $vf15\n"
+            "sqc2        $vf12, 0(%1)\n"
+            "sqc2        $vf15, 0(%2)\n"
+            "sqc2        $vf14, 0(%3)\n"
+            : : "r"(vin[i]), "r"(view[i]), "r"(fix[i]), "r"(qs[i]) : "memory");
+    }
+    for (int i = 0; i < 3; i++) {
+        const float z = view[i][2];
+        int32_t sz = z <= 0.0f ? 0 : z >= 65535.0f ? 0xFFFF : (int32_t)z;
+        int32_t x16 = fix[i][0], y16 = fix[i][1];
+        if (z <= 0.0f) { x16 = y16 = 2048 * 16; }         /* (behind: the GTE gives the offset) */
+        int32_t x = (x16 >> 4) - 2048, y = (y16 >> 4) - 2048;
+        if (x < -0x400) x = -0x400; else if (x > 0x3FF) x = 0x3FF;
+        if (y < -0x400) y = -0x400; else if (y > 0x3FF) y = 0x3FF;
+        out[i] = ((uint32_t)y & 0xFFFF) << 16 | ((uint32_t)x & 0xFFFF);
+        out[3 + i] = (uint32_t)sz;
+        frac[i] = (uint16_t)(0x100 | (x16 & 15) | (y16 & 15) << 4);
+        if (gte_note_on) subpx_note(out[i], (int64_t)x16 << 12, (int64_t)y16 << 12, (uint32_t)sz);
+    }
+    /* depth cue from the last vertex, as RTPT */
+    uint32_t q = (uint32_t)(qs[2][0] * 65536.0f);
+    if (q > 0x1FFFF) q = 0x1FFFF;
+    int64_t m0 = mul32((int16_t)C(27), fog_q(q)) + (int32_t)C(28);
+    int64_t ir0 = m0 >> 12;
+    if (ir0 < 0) ir0 = 0; else if (ir0 > 0x1000) ir0 = 0x1000;
+    out[6] = (uint32_t)ir0;
+    /* the GTE registers the game may look at afterwards */
+    D(12) = out[0]; D(13) = out[1]; D(14) = out[2];
+    D(16) = D(19); D(17) = out[3]; D(18) = out[4]; D(19) = out[5];
+    D(8) = (uint32_t)ir0; D(24) = (uint32_t)(int32_t)m0;
+}
+#else
+void gte_rtpt_group_fast(const uint32_t g[5], uint32_t out[7], uint16_t frac[3])
+{
+    gte_rtpt_group(g, out);
+    frac[0] = frac[1] = frac[2] = 0;
+}
+void gte_project_stream_fast(const uint32_t *src, int32_t count, uint32_t *dst, uint16_t *frac, int max_slots)
+{
+    int slot = 0;
+    do {
+        uint32_t out[7];
+        if (slot + 3 > max_slots) break;
+        gte_rtpt_group(src, out);
+        frac[slot] = frac[slot + 1] = frac[slot + 2] = 0;
+        for (int c = 0; c < 3; c++) { dst[4 * c] = out[c]; dst[4 * c + 1] = out[3 + c]; dst[4 * c + 2] = out[6]; }
+        src += 5; dst += 12; slot += 3; count -= 3;
+    } while (count > 0);
+}
+#endif
+
+/* The sub-pixel fraction of a value projected for the list being built:
+ * 0x100 | fx | fy << 4, or 0 if unknown. For game code that places corners
+ * at whole-pixel offsets from a projected point. */
+uint32_t gte_value_frac(uint32_t xy)
+{
+    const uint32_t h = (xy * 2654435761u) >> (32 - SUBPX_BITS);
+    if (!gte_note_on || subpx[h].key != xy || (uint8_t)(subpx_gen - subpx[h].gen) > 2) return 0;
+    return 0x100u | subpx[h].fx | (uint32_t)subpx[h].fy << 4;
+}
+
+/* Everything the GS backend wants about a polygon's vertices, in one call:
+ * sub-pixel fractions (from the packet side channel, else by value) and the
+ * largest terrain depth (-1 unless every vertex is a terrain vertex).
+ * Returns how many vertices have fractions, with a mask of which (bits 4-7)
+ * and 0x100 when they came from the packet side channel. */
+int gte_poly_notes(uint32_t cmd_addr, const uint32_t *xy, int n, int *fx, int *fy, int *zmax)
+{
+    int found = 0, zm = 0, all_terrain = 1, mask = 0;
+    int by_packet = 0;
+    if (cmd_addr) {
+        const uint32_t a = cmd_addr & 0x00FFFFFFu, h = (a >> 2) & ((1u << PKT_BITS) - 1);
+        by_packet = gte_subpixel_on && s_pkt_frac[h].addr == a && (uint8_t)(subpx_gen - s_pkt_frac[h].gen) <= 2 &&
+                    s_pkt_frac[h].n >= n;
+        if (by_packet)
+            for (int i = 0; i < n; i++) { fx[i] = s_pkt_frac[h].f[i] & 15; fy[i] = s_pkt_frac[h].f[i] >> 4; }
+    }
+    for (int i = 0; i < n; i++) {
+        const uint32_t h = (xy[i] * 2654435761u) >> (32 - SUBPX_BITS);
+        const int hit = subpx[h].key == xy[i] && (uint8_t)(subpx_gen - subpx[h].gen) <= 2;
+        if (!by_packet && hit && gte_subpixel_on) { fx[i] = subpx[h].fx; fy[i] = subpx[h].fy; found++; mask |= 1 << i; }
+        if (hit && subpx[h].terrain) { if (subpx[h].z > zm) zm = subpx[h].z; }
+        else all_terrain = 0;
+    }
+    *zmax = all_terrain ? zm : -1;
+    /* count, which vertices (bits 4..7), 0x100: all from the packet side channel */
+    return by_packet ? n | 0xF0 | 0x100 : found | mask << 4;
+}

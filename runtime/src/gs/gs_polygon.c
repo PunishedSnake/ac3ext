@@ -1,0 +1,130 @@
+/*
+ * gs/gs_polygon.c - part of the GS backend (runtime/src/gs_backend.c).
+ *
+ * PS1 polygons from GPU commands (sub-pixel notes, fades, squeeze).
+ *
+ * Compiled as part of gs_backend.c (one translation unit: the parts share
+ * the backend's private state); not built on its own.
+ */
+/* ---- primitives ---- */
+static int s_dither;
+void gsb_set_dither(int on) { s_dither = on; }
+
+void gsb_polygon(RasterState *rs, const uint32_t *cmd)
+{
+    ZONE(Z_G_POLY);
+    uint32_t op = cmd[0] >> 24;
+    int quad = (op & 0x08) != 0, tex = (op & 0x04) != 0, g = (op & 0x10) != 0;
+    int n = quad ? 4 : 3;
+    PrimState p = { tex, tex && (op & 0x01), (op & 0x02) != 0, g, 0, 0, 0, 0, 0, 0 };
+    int vx[4], vy[4], vu[4] = { 0 }, vv[4] = { 0 }, fx[4] = { 0 }, fy[4] = { 0 };
+    uint32_t col[4], xys[4];
+    int k = 1, found, tz = -1;
+#ifdef AC3_TEST_SCRIPT
+    int sp_hits = 0, sp_exact = 0;
+#endif
+    { ZONE(Z_G_LOOK);
+    for (int i = 0; i < n; i++) {
+        col[i] = (i == 0) ? cmd[0] : (g ? cmd[k++] : cmd[0]);
+        uint32_t xy = cmd[k++];
+        xys[i] = xy;
+        vx[i] = sx11(xy) + rs->off_x; vy[i] = sx11(xy >> 16) + rs->off_y;
+        if (tex) {
+            uint32_t uv = cmd[k++];
+            vu[i] = (int)(uv & 0xFF); vv[i] = (int)((uv >> 8) & 0xFF);
+            if (i == 0) { rs->clut_x = (int)((uv >> 16) & 0x3F) * 16; rs->clut_y = (int)((uv >> 22) & 0x1FF); }
+            if (i == 1) gpu_set_texpage(rs, (uv >> 16) & 0xFFFF);
+        }
+    }
+    found = gte_poly_notes(g_gpu_cmd_addr, xys, n, fx, fy, &tz);
+    if (n == 4 && (found & 0xF) == 3) {
+        /* a quad whose fourth corner the game completed as a parallelogram
+         * (corner = a + b - c of the three projected ones): its exact position
+         * is the same sum of exact ones, so its offset from the integer
+         * corner is fa + fb - fc (may leave 0..15: GS coordinates take it) */
+        static const int other[4][3] = { { 1, 2, 3 }, { 0, 3, 2 }, { 0, 3, 1 }, { 1, 2, 0 } };   /* m = a + b - c */
+        const int m = (found & 0x10) == 0 ? 0 : (found & 0x20) == 0 ? 1 : (found & 0x40) == 0 ? 2 : 3;
+        const int a = other[m][0], b = other[m][1], c = other[m][2];
+        if (vx[m] == vx[a] + vx[b] - vx[c] && vy[m] == vy[a] + vy[b] - vy[c]) {
+            fx[m] = fx[a] + fx[b] - fx[c];
+            fy[m] = fy[a] + fy[b] - fy[c];
+            found = (found & ~0xFF) | 4 | 0xF0;
+        }
+    }
+#ifdef AC3_TEST_SCRIPT
+    sp_hits = found & 0xF;
+    sp_exact = found & 0x100 ? n : 0;
+#endif
+    }
+#ifdef AC3_TEST_SCRIPT
+    {   /* sub-pixel coverage: polygons with all, some or none of their vertices found */
+        static unsigned all, some, none, exact, polys;
+        if (sp_hits == n) all++; else if (sp_hits) some++; else none++;
+#ifdef AC3_PROF_NATIVE
+        {   /* by the pass whose packets this command is in */
+            extern u32 g_zone_packet_range[][2], g_zone_subpx[][3];
+            for (int z = 0; z < Z_COUNT; z++)
+                if (g_gpu_cmd_addr >= g_zone_packet_range[z][0] && g_gpu_cmd_addr < g_zone_packet_range[z][1]) {
+                    g_zone_subpx[z][sp_hits == n ? 0 : sp_hits ? 1 : 2]++;
+                    {   static unsigned logged;
+                        if (sp_hits && sp_hits < n && logged < 40 && g_zone_packet_range[z][1] - g_zone_packet_range[z][0] > 0) {
+                            logged++;
+                            rt_log("subpx partial: zone %d op %02X hits %d/%d xy %08X %08X %08X\n", z, (unsigned)op, sp_hits, n,
+                                   (unsigned)xys[0], (unsigned)xys[1], (unsigned)xys[2]);
+                        }
+                    }
+                    break;
+                }
+        }
+#endif
+        if (sp_exact == n) exact++;
+        if (++polys % 200000 == 0) rt_log("subpx: polygons all %u (by packet %u), some %u, none %u\n", all, exact, some, none);
+    }
+#endif
+    /* the PS1 drops polygons wider than 1023 or taller than 511 */
+    int minx = vx[0], maxx = vx[0], miny = vy[0], maxy = vy[0];
+    for (int i = 1; i < n; i++) {
+        if (vx[i] < minx) minx = vx[i];
+        if (vx[i] > maxx) maxx = vx[i];
+        if (vy[i] < miny) miny = vy[i];
+        if (vy[i] > maxy) maxy = vy[i];
+    }
+    if (maxx - minx > 1023 || maxy - miny > 511) return;
+    if (maxx < rs->clip_x0 || minx > rs->clip_x1 + 1 || maxy < rs->clip_y0 || miny > rs->clip_y1 + 1) return;
+    if (tex) { p.tpx = rs->tp_x; p.tpy = rs->tp_y; p.depth = rs->tp_depth; p.clutx = rs->clut_x; p.cluty = rs->clut_y; }
+    p.dither_ok = s_dither && (g || (tex && !p.raw));
+    if (!p.semi) {
+        if (s_fade) p.fade = s_fade;
+        else if (s_tfade_end && tz >= 0) {
+            int f = terrain_fade_z(tz);
+            if (f < 0) return;
+            p.fade = f;
+        }
+    }
+    squeeze_begin(rs);
+    apply_state(rs, &p, 0);
+    { ZONE(Z_G_MARK); mark_drawn(rs); }
+    ZONE(Z_G_EMIT);
+    qword *q = ad_reserve(1 + n * (tex ? 3 : 2));
+    /* 2x: drawn straight into the twin through context 2 (doubled
+     * coordinates), the 1x mirror left stale (see hires_dup) */
+#ifdef AC3_GS_HIRES
+    const int twin = s_hr_draw >= 0;
+    if (twin) s_hr[s_hr_draw].stale = 1;
+#else
+    const int twin = 0;
+#endif
+    AD_PUT(q, GS_REG_PRIM, prim_bits(quad ? 4 : 3, &p) | (twin ? 1ull << 9 : 0));   /* quad = strip 0-1-2, 1-2-3 */
+    int base_u = (tex && p.depth >= 2) ? p.tpx : 0, base_v = (tex && p.depth >= 2) ? p.tpy : 0;
+    uint32_t a = (tex ? 0x80u : 0u);
+    for (int i = 0; i < n; i++) {
+        uint32_t c = g ? col[i] : col[0];
+        uint32_t r = c & 0xFF, gg = (c >> 8) & 0xFF, b = (c >> 16) & 0xFF;
+        if (p.raw) r = gg = b = 0x80;
+        AD_PUT(q, GS_REG_RGBAQ, GS_SET_RGBAQ(r, gg, b, a, 0));
+        if (tex) AD_PUT(q, GS_REG_UV, GS_SET_UV((base_u + vu[i]) << 4, (base_v + vv[i]) << 4));
+        int x16 = sqx(((vx[i] + 1024) << 4) + fx[i]), y16 = ((vy[i] + 1024) << 4) + fy[i];
+        if (twin) { x16 = (2 * x16 - (1024 << 4)) & 0xFFFF; y16 = (2 * y16 - (1024 << 4)) & 0xFFFF; }
+        AD_PUT(q, GS_REG_XYZ2, GS_SET_XYZ(x16, y16, 0));
+    }
+}

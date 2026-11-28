@@ -14,7 +14,7 @@ EE_BIN   = $(BUILD)/ac3native.elf
 GSKIT   ?= $(PS2DEV)/gsKit
 
 # The game: everything in game/ except the host-only pieces.
-GAME_SRCS = $(filter-out game/platform/ps2/%,$(shell find game -name '*.c' | sort)) \
+GAME_SRCS = $(filter-out game/platform/ps2/% game/platform/gte/%,$(shell find game -name '*.c' | sort)) \
             $(wildcard game/platform/ps2/*.c)
 # Runtime pieces reused as the PS2 device layer (GPU -> GS, storage, IOP).
 RT_REUSE  = gpu gpu_raster gs_backend display storage iop prof
