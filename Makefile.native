@@ -24,9 +24,9 @@ GAME_OBJS = $(patsubst %.c,$(BUILD)/%.o,$(GAME_SRCS))
 RT_OBJS   = $(patsubst %.c,$(BUILD)/%.o,$(RT_SRCS)) $(BUILD)/runtime/src/irx_blobs.o $(BUILD)/runtime/src/vu_blobs.o
 EE_OBJS   = $(GAME_OBJS) $(RT_OBJS)
 
-PSXRECOMP ?= third_party/psxrecomp
-# The reused runtime files include the recompiler's CPU state header (types only).
-EE_INCS    = -Igame -Igame/include -Iruntime/include -I$(PSXRECOMP)/runtime/include -I$(GSKIT)/include
+# No recompiler: the reused runtime files only name its CPUState type, which
+# runtime/include/ac3rt.h declares itself under AC3_NATIVE_PS2.
+EE_INCS    = -Igame -Igame/include -Iruntime/include -I$(GSKIT)/include
 EE_LDFLAGS = -L$(GSKIT)/lib
 EE_LIBS    = -lgskit -ldmakit -ldma -lsdr -lpad -lmc -lpatches -lfileXio -lm
 EE_CFLAGS  = -DAC3_NATIVE_PS2 -DAC3_HOST_BOOT -DAC3_SIO_LOG -std=gnu11 -O2 \

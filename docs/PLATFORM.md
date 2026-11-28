@@ -87,7 +87,7 @@ fallback while the SPU2 path is brought up.
 ## Building and running the native game
 
 ```
-make -f Makefile.native PSXRECOMP=<psxrecomp checkout>      # build/native/ac3native.elf
+make -f Makefile.native      # build/native/ac3native.elf
 ```
 
 Only the ps2dev toolchain is needed (the recompiler's CPU state header is

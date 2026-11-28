@@ -41,7 +41,7 @@ the game and are never committed or distributed.
 | `game/` | The native C game (rewrite in progress, see [game/README.md](game/README.md)) |
 | `runtime/native/` | Native C game functions swapped in for recompiled ones, with an exact-check mode |
 | `tools/reference/` | Headless runner for upstream AC3-decomp: the behavioural reference for the C rewrite |
-| `third_party/psxrecomp` | Recompiler (submodule, PolyForm Noncommercial) |
+| `third_party/psxrecomp` | Recompiler (submodule, PolyForm Noncommercial): only the recompiled build (`Makefile`) uses it; the native game does not |
 
 ## Quick start
 

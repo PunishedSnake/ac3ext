@@ -10,7 +10,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <inttypes.h>
-#include "cpu_state.h"
+#include "rt_cpu.h"
 #include "devices.h"
 
 /* ---- Guest memory (PS1 physical map) -------------------------------------- */

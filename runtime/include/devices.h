@@ -9,7 +9,7 @@
 #define AC3_DEVICES_H
 
 #include <stdint.h>
-#include "cpu_state.h"
+#include "rt_cpu.h"
 
 /* ---- Interrupts (irq.c) ---- */
 enum {

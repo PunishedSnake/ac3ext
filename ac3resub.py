@@ -29,7 +29,7 @@ Windows %LOCALAPPDATA%\\AC3Resub):
     of the repository when it is public (or private with GITHUB_TOKEN /
     GH_TOKEN / a `gh` login), or a folder you point it to - and the game is
     compiled with the official ps2dev toolchain for your OS (its development
-    build, downloaded once, about 250 MB) and the psxrecomp headers. Compiling needs `make` (macOS:
+    build, downloaded once, about 250 MB). Compiling needs `make` (macOS:
     `xcode-select --install`; Windows: MSYS2 or WSL, or use a release).
   - Python packages for the soundtrack step: numpy and imageio-ffmpeg (an
     ffmpeg build), in a private virtual environment.
@@ -54,7 +54,6 @@ import zipfile
 
 REPO = os.environ.get('AC3RESUB_REPO', 'PunishedSnake/ac3ext')   # (a fork: owner/name)
 BRANCH = 'main'
-PSXRECOMP_REPO = 'mstan/psxrecomp'
 # ps2dev's rolling "Development build": the game needs libsdr, which the
 # numbered releases (v2.0.0) predate. Cached once; delete the folder to refresh.
 PS2DEV_TAG = os.environ.get('AC3RESUB_PS2DEV_TAG', 'latest')
@@ -381,58 +380,6 @@ def get_toolchain(opts, st):
     die(f'the toolchain in {d} has no ps2sdk/ (delete the folder and try again)')
 
 
-def submodule_sha(src, src_sha, token):
-    """The psxrecomp commit the source pins, if it can be told."""
-    if src_sha:
-        code, info = api_json(f'/repos/{REPO}/contents/third_party/psxrecomp?ref={src_sha}', token)
-        if code == 200 and isinstance(info, dict) and info.get('sha'):
-            return info['sha']
-    if shutil.which('git') and os.path.isdir(os.path.join(src, '.git')):
-        r = subprocess.run(['git', '-C', src, 'ls-tree', 'HEAD', 'third_party/psxrecomp'],
-                           capture_output=True, text=True)
-        if r.returncode == 0 and r.stdout.split()[1:2] == ['commit']:
-            return r.stdout.split()[2]
-    return None
-
-
-def get_psxrecomp(src, src_sha, opts, token, st):
-    """The psxrecomp tree for its runtime headers: the source's submodule
-    when checked out, else a download of the pinned commit."""
-    local = os.path.join(src, 'third_party', 'psxrecomp')
-    if os.path.isdir(os.path.join(local, 'runtime', 'include')):
-        return local
-    sha = None if opts.offline else submodule_sha(src, src_sha, token)
-    key = sha or 'latest'
-    d = os.path.join(home(), 'psxrecomp', key[:12])
-    if not os.path.exists(os.path.join(d, '.complete')):
-        if opts.offline:
-            die('psxrecomp was not fetched yet: run once without --offline')
-        if not sha:
-            say('psxrecomp: the pinned commit is unknown; using its latest')
-        arc = d + '.zip'
-        os.makedirs(os.path.dirname(d), exist_ok=True)
-        try:
-            http(f'https://codeload.github.com/{PSXRECOMP_REPO}/zip/{sha or "HEAD"}', dest=arc, label='psxrecomp')
-            top = extract(arc, d)
-            os.remove(arc)
-        except (urllib.error.HTTPError, urllib.error.URLError) as e:
-            if not shutil.which('git'):
-                die(f'psxrecomp download failed ({e})')
-            say(f'psxrecomp: archive download failed ({e}); trying git')
-            shutil.rmtree(d, ignore_errors=True)
-            url = f'https://github.com/{PSXRECOMP_REPO}'
-            steps = [['git', 'init', '-q', d], ['git', '-C', d, 'fetch', '-q', '--depth', '1', url, sha or 'HEAD'],
-                     ['git', '-C', d, 'checkout', '-q', 'FETCH_HEAD']]
-            for step in steps:
-                if subprocess.run(step).returncode != 0:
-                    die(f'psxrecomp could not be fetched: {" ".join(step)}')
-            top = d
-        with open(os.path.join(d, '.complete'), 'w') as f:
-            f.write(top)
-    with open(os.path.join(d, '.complete')) as f:
-        return f.read().strip()
-
-
 def build_elf(src, src_sha, opts, token, st):
     """Compiles the game (make -f Makefile.native) into build/resub/."""
     make = shutil.which('make') or shutil.which('gmake') or shutil.which('mingw32-make')
@@ -442,7 +389,6 @@ def build_elf(src, src_sha, opts, token, st):
                     sys.platform, 'install make (apt install make / dnf install make / pacman -S make)')
         die(f'compiling the game needs make: {hint}')
     ps2dev = get_toolchain(opts, st)
-    psxrecomp = get_psxrecomp(src, src_sha, opts, token, st)
     env = dict(os.environ)
     env['PS2DEV'] = ps2dev
     env['PS2SDK'] = os.path.join(ps2dev, 'ps2sdk')
@@ -451,7 +397,7 @@ def build_elf(src, src_sha, opts, token, st):
                                   + [env.get('PATH', '')])
     jobs = str(max(1, min(os.cpu_count() or 2, 16)))
     say(f'compiling the game ({jobs} jobs; a few minutes the first time) ...')
-    cmd = [make, '-f', 'Makefile.native', f'PSXRECOMP={psxrecomp}', 'BUILD=build/resub', f'-j{jobs}']
+    cmd = [make, '-f', 'Makefile.native', 'BUILD=build/resub', f'-j{jobs}']
     p = subprocess.Popen(cmd, cwd=src, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                          text=True, errors='replace')
     tail = []
