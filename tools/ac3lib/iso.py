@@ -35,7 +35,10 @@ BOOT_ID = 'RESB_030.03'
 VOLUME_ID = 'AC3RESUB'
 LEVEL1 = re.compile(r'^[A-Z0-9_]{1,8}(\.[A-Z0-9_]{1,3})?$')
 DIR_NAME = re.compile(r'^[A-Z0-9_]{1,8}$')
-SKIP = re.compile(r'.*\.(ELF|TMP)$|^SYSTEM\.CNF$')
+# not for the disc: other ELFs, temporaries, memory card images (the disc
+# build keeps saves on the console's card), logs, notes and pictures. (.TXT
+# stays: LANG/LANGS.TXT and MUSIC/MAP.TXT are read from the disc.)
+SKIP = re.compile(r'.*\.(ELF|TMP|PART|MCR|PS2|LOG|MD|PNG|JPG)$|^SYSTEM\.CNF$')
 
 
 def both16(v):

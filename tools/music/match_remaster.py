@@ -20,7 +20,8 @@ exactly as on the disc. Unmatched audio (radio voices, songs not in the
 package) plays from the disc as before.
 
 Everything is derived from your own files and stays in your game folder; it
-is never part of the AC3ext repository. Needs numpy, ffmpeg and a C compiler.
+is never part of the AC3ext repository. Needs numpy and ffmpeg (on PATH, or
+the imageio-ffmpeg package); a C compiler makes the disc decoding faster.
 """
 import argparse
 import json
@@ -45,10 +46,88 @@ MIN_WAVE = 0.3                    # waveform correlation needed to accept it
 
 
 def build_xa_dump(tmp):
-    exe = os.path.join(tmp, 'xa_dump')
-    cc = os.environ.get('CC', 'cc')
-    subprocess.run([cc, '-O2', '-o', exe, os.path.join(HERE, 'xa_dump.c')], check=True)
-    return exe
+    """xa_dump.c compiled, or None without a C compiler (then the numpy
+    decoder below is used: the same filter in floating point, close enough
+    for matching; the music you hear comes from the remaster files)."""
+    exe = os.path.join(tmp, 'xa_dump.exe' if os.name == 'nt' else 'xa_dump')
+    for cc in [os.environ.get('CC')] + ['cc', 'gcc', 'clang']:
+        if not cc or not shutil.which(cc):
+            continue
+        r = subprocess.run([cc, '-O2', '-o', exe, os.path.join(HERE, 'xa_dump.c')], capture_output=True)
+        if r.returncode == 0:
+            return exe
+    print('no C compiler: decoding the disc audio with numpy')
+    return None
+
+
+def find_ffmpeg():
+    """ffmpeg from AC3_FFMPEG, PATH, or the imageio-ffmpeg package."""
+    exe = os.environ.get('AC3_FFMPEG') or shutil.which('ffmpeg')
+    if exe:
+        return exe
+    try:
+        import imageio_ffmpeg
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:
+        return None
+
+
+FFMPEG = None
+XA_K0, XA_K1 = np.array([0, 60, 115, 98]) / 64.0, np.array([0, 0, -52, -55]) / 64.0
+
+
+def xa_decode_numpy(image, file, channel, first, last, stride):
+    """Stereo 4-bit XA of one disc channel as an (n, 2) float array in
+    int16 units: xa_dump's decoder, vectorised. Within each 28-sample unit
+    the filter runs over all units at once; the history carried from unit
+    to unit is a linear recurrence, solved with a prefix scan."""
+    img = np.memmap(image, dtype=np.uint8, mode='r')
+    lbas = np.arange(first, last + 1, stride)
+    lbas = lbas[(lbas + 1) * SECTOR <= len(img)]
+    sec = img[:len(img) // SECTOR * SECTOR].reshape(-1, SECTOR)[lbas]
+    sh = sec[:, 16:20]
+    sec = sec[(sh[:, 0] == file) & (sh[:, 1] == channel) & ((sh[:, 2] & 4) != 0) & ((sh[:, 2] & 8) == 0)]
+    if not len(sec):
+        return np.zeros((0, 2))
+    groups = sec[:, 24:24 + 18 * 128].reshape(len(sec), 18, 128)
+    params = groups[:, :, 4:12].astype(np.int64)               # (S, 18, 8 units)
+    data = groups[:, :, 16:].reshape(len(sec), 18, 28, 4)       # (S, 18, k, byte)
+    out = []
+    for ch in (0, 1):
+        units = np.arange(ch, 8, 2)                              # this channel's units
+        nib = np.stack([(data[:, :, :, u >> 1] >> (4 * (u & 1))) & 15 for u in units], axis=2)  # S,18,4,28
+        p = params[:, :, units]
+        shift, filt = p & 15, (p >> 4) & 3
+        x = (((nib.astype(np.int64) << 12) ^ 0x8000) - 0x8000) >> shift[..., None]  # int16 sign
+        x = np.ascontiguousarray(x.reshape(-1, 28).T, dtype=np.float64)   # (28, units): rows contiguous
+        a, b = XA_K0[filt.reshape(-1)], XA_K1[filt.reshape(-1)]
+        n = x.shape[1]
+        P, Ha, Hb = np.empty((28, n)), np.empty((28, n)), np.empty((28, n))
+        p1 = p2 = np.zeros(n)
+        a1, a2, b1, b2 = np.ones(n), np.zeros(n), np.zeros(n), np.ones(n)   # responses to h0, h1
+        for k in range(28):
+            np.multiply(a, p1, out=P[k]); P[k] += x[k]; P[k] += b * p2
+            np.multiply(a, a1, out=Ha[k]); Ha[k] += b * a2
+            np.multiply(a, b1, out=Hb[k]); Hb[k] += b * b2
+            p1, p2 = P[k], p1
+            a1, a2 = Ha[k], a1
+            b1, b2 = Hb[k], b1
+        # s(i+1) = A(i) s(i) + c(i), s = (h0, h1); scan from s(0) = 0
+        a00, a01, a10, a11 = Ha[27].copy(), Hb[27].copy(), Ha[26].copy(), Hb[26].copy()
+        c0, c1 = P[27].copy(), P[26].copy()
+        d = 1
+        while d < n:   # (A, c)[i] <- (A, c)[i] after (A, c)[i - d]
+            q00, q01, q10, q11, e0, e1 = a00[:-d], a01[:-d], a10[:-d], a11[:-d], c0[:-d], c1[:-d]
+            r00, r01, r10, r11 = a00[d:], a01[d:], a10[d:], a11[d:]
+            n0, n1 = r00 * e0 + r01 * e1 + c0[d:], r10 * e0 + r11 * e1 + c1[d:]
+            m00, m01 = r00 * q00 + r01 * q10, r00 * q01 + r01 * q11
+            m10, m11 = r10 * q00 + r11 * q10, r10 * q01 + r11 * q11
+            c0[d:], c1[d:], a00[d:], a01[d:], a10[d:], a11[d:] = n0, n1, m00, m01, m10, m11
+            d *= 2
+        h0, h1 = np.concatenate([[0.0], c0[:-1]]), np.concatenate([[0.0], c1[:-1]])
+        v = P + Ha * h0 + Hb * h1
+        out.append(np.clip(v.T, -32768, 32767).reshape(-1))
+    return np.stack(out, -1)
 
 
 def music_segments(image):
@@ -78,9 +157,12 @@ def music_segments(image):
 
 
 def decode_segment(exe, image, seg):
-    out = subprocess.run([exe, image, str(seg['file']), str(seg['channel']), str(seg['first']), str(seg['last']), '8'],
-                         check=True, capture_output=True).stdout
-    pcm = np.frombuffer(out, dtype=np.int16).reshape(-1, 2).astype(np.float32)
+    if exe is None:
+        pcm = xa_decode_numpy(image, seg['file'], seg['channel'], seg['first'], seg['last'], 8).astype(np.float32)
+    else:
+        out = subprocess.run([exe, image, str(seg['file']), str(seg['channel']), str(seg['first']), str(seg['last']),
+                              '8'], check=True, capture_output=True).stdout
+        pcm = np.frombuffer(out, dtype=np.int16).reshape(-1, 2).astype(np.float32)
     mono = pcm.mean(axis=1) / 32768.0
     if seg['rate'] != XA_RATE:              # matched at 37.8 kHz throughout
         mono = np.repeat(mono, XA_RATE // seg['rate'])
@@ -88,7 +170,7 @@ def decode_segment(exe, image, seg):
 
 
 def decode_track(path, rate=XA_RATE, channels=1):
-    out = subprocess.run(['ffmpeg', '-v', 'error', '-i', path, '-ac', str(channels), '-ar', str(rate),
+    out = subprocess.run([FFMPEG, '-v', 'error', '-i', path, '-ac', str(channels), '-ar', str(rate),
                           '-f', 's16le', '-'], check=True, capture_output=True).stdout
     return np.frombuffer(out, dtype=np.int16).astype(np.float32) / 32768.0
 
@@ -227,9 +309,10 @@ def main():
     ap.add_argument('ost', help='folder or zip with the remastered tracks (FLAC, WAV, MP3, ...)')
     ap.add_argument('-o', '--out', required=True, help='game folder (MUSIC/ is written there)')
     args = ap.parse_args()
-    for tool in ('ffmpeg',):
-        if not shutil.which(tool):
-            sys.exit(f'{tool} is required')
+    global FFMPEG
+    FFMPEG = find_ffmpeg()
+    if not FFMPEG:
+        sys.exit('ffmpeg is required (start through ac3resub.py, or pip install imageio-ffmpeg)')
     with tempfile.TemporaryDirectory() as tmp:
         exe = build_xa_dump(tmp)
         segs = music_segments(args.image)
@@ -300,8 +383,11 @@ def main():
                 continue
             converted.add(m['track'])
             out = os.path.join(music, f"T{m['track'] + 1:02d}.PCM")
-            subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', m['path'], '-ac', '2', '-ar', str(OUT_RATE),
-                            '-af', f"volume={m['gain']:.3f},aresample=resampler=soxr", '-f', 's16le', out], check=True)
+            cmd = [FFMPEG, '-v', 'error', '-y', '-i', m['path'], '-ac', '2', '-ar', str(OUT_RATE),
+                   '-af', f"volume={m['gain']:.3f},aresample=resampler=soxr", '-f', 's16le', out]
+            if subprocess.run(cmd, capture_output=True).returncode != 0:   # an ffmpeg without soxr
+                cmd[cmd.index('-af') + 1] = f"volume={m['gain']:.3f}"
+                subprocess.run(cmd, check=True)
         # Machine-readable record of every match, for audits (MATCHES.JSON).
         with open(os.path.join(music, 'MATCHES.JSON'), 'w') as f:
             json.dump([dict(track_no=m['track'] + 1, source=m['name'], file=segs[m['seg']]['file'],

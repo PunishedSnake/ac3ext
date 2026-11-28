@@ -31,6 +31,8 @@ the game and are never committed or distributed.
 
 | Path | What |
 |---|---|
+| `ac3resub.py` | Launcher: fetches the game and tools, opens the builder (Linux, macOS, Windows) |
+| `tools/resub_build.py`, `resub_gui.py`, `resub_image.py` | The Re-Sublimation builder: game folder, translations, soundtrack, disc image |
 | `tools/ac3tool.py` | Disc inspection, Ulz decoding, BPB unpacking, recompiler profile make/verify |
 | `aot/` | psxrecomp overlay profiles (hashes and addresses only) for JP and LWT-English |
 | `runtime/` | PS2 runtime: guest memory, dispatch gate, CPU services, GTE, I/O |
@@ -43,7 +45,16 @@ the game and are never committed or distributed.
 
 ## Quick start
 
-See [docs/BUILDING.md](docs/BUILDING.md).
+To make the game from your discs, all you need is Python 3.9+ (Linux, macOS or Windows):
+
+```sh
+python3 ac3resub.py
+```
+
+It fetches the game (the newest release, or compiles it from source with a downloaded ps2dev
+toolchain) and opens the builder: pick your discs, translation patches and soundtrack, and get a
+USB folder or a disc image (.bin/.cue) for a DVD-R or OPL. Details and development builds:
+[docs/BUILDING.md](docs/BUILDING.md).
 
 ## Credits
 

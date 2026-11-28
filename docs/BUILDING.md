@@ -2,13 +2,63 @@
 
 All builds run locally. Nothing here downloads game data.
 
-## Requirements
+## The easy way: ac3resub.py (Linux, macOS, Windows)
+
+For playing, not developing: `ac3resub.py` is a single file that needs only
+Python 3.9+. It fetches everything else and opens the builder window:
+
+```sh
+python3 ac3resub.py                      # the window
+python3 ac3resub.py build "Disc 1.cue" "Disc 2.cue" -o gamefiles --patches patches/ --image AC3_RESUB
+python3 ac3resub.py image gamefiles -o AC3_RESUB      # disc image of a finished folder
+python3 ac3resub.py fetch | status       # just fetch / show what is installed
+```
+
+It keeps its own folder (Linux `~/.local/share/ac3resub`, macOS
+`~/Library/Application Support/AC3Resub`, Windows `%LOCALAPPDATA%\AC3Resub`;
+`AC3RESUB_HOME` overrides) and fills it with:
+
+- **The game and the builder tools.** The newest GitHub release (betas
+  included) when there is one: `ac3native.elf` and `ac3resub-tools.zip`,
+  checked against the release's `SHA256SUMS`. Without a release it uses the
+  source instead, in this order: `--source DIR`; the checkout the file sits
+  in; a download of the repository (public, or private with `GITHUB_TOKEN` /
+  `GH_TOKEN` / a `gh auth login`); otherwise it asks for the folder of your
+  source code. The game is then compiled with ps2dev's own prebuilt toolchain
+  for your OS (its rolling "Development build", downloaded once, about 250 MB;
+  numbered releases such as v2.0.0 lack libsdr) and the psxrecomp headers
+  (the pinned submodule commit, by archive or git). Compiling needs `make`:
+  macOS `xcode-select --install`; Linux your package manager; Windows MSYS2 or
+  WSL (or use a release). `--elf FILE` skips all of it; `--from-source`
+  compiles even when a release exists; `--offline` uses only what was fetched.
+- **Python packages** for the soundtrack step: numpy and imageio-ffmpeg (an
+  ffmpeg build with soxr) in a private venv per Python version. Without
+  them, everything but the soundtrack step still works.
+
+Nothing else is needed on the machine: translation patches are applied by
+`tools/ac3lib/vcdiff.py` (xdelta3's format, including its LZMA compression,
+checked byte for byte against xdelta3 on every LWT and NEMO patch), and the
+disc audio is decoded with numpy when there is no C compiler. The window
+needs tkinter: included with the python.org installers; Linux
+`python3-tk`; Homebrew `brew install python-tk`.
+
+### Releases
+
+`.github/workflows/build.yml` runs `tools/tests/selftest.py` (synthetic data
+only) on Linux, macOS and Windows with Python 3.9 and current, and compiles
+the game through `ac3resub.py` on Linux and macOS. Pushing a tag `v*`
+publishes a release from the Linux build (`tools/package_release.py`: the
+ELF, the tools zip, SHA256SUMS); a tag with a `-` (`v0.7.0-beta.1`) is a
+pre-release.
+
+## Requirements (development)
 
 - Your own *Ace Combat 3: Electrosphere* JP Rev 1 dumps, single-track MODE2/2352 BIN/CUE:
   - Disc 1 SLPS-02020: MD5 `30f7dce98b6901290cb26c9baf27268f`
   - Disc 2 SLPS-02021: MD5 `50760963ae8a26ea0188b165f05b33a1`
 - Optional: translation patches (Load Word Team v1.1 `lwt-ac3es-disc{1,2}-v1.1-160e1555.xdelta`,
-  Project NEMO v0.9b3), applied with `xdelta3 -d -s original.bin patch.xdelta patched.bin`
+  Project NEMO v0.9b3), applied by the builder (`xdelta3 -d -s original.bin patch.xdelta
+  patched.bin` does the same by hand)
 - Python 3.11+, CMake ≥ 3.20, Ninja, GCC/Clang (to build the recompiler)
 - ps2dev toolchain (`PS2DEV`, `PS2SDK` exported; EE GCC 15.2 tested)
 
@@ -74,8 +124,8 @@ python3 tools/resub_build.py "Disc 1.cue" "Disc 2.cue" -o gamefiles \
 - Your Japanese discs (v1.1; a v1.0 pair is converted if the conversion
   patches are among `--patches`), in either order, are joined into
   `DISC1.BIN` with `ACE3.BIN`: the Japanese game.
-- Every `.xdelta` under `--patches` is tried on both discs (xdelta3 checks the
-  source); the two discs' patches of one translation form a language. Load
+- Every `.xdelta` under `--patches` is tried on both discs (each window's
+  checksum is checked, so a patch only fits its own disc); the two discs' patches of one translation form a language. Load
   Word Team and Project NEMO are recognised by name; `--name KEY=NAME` names
   others. Each language is stored as `LANG/<ID>.DLT`, a sector delta against
   `DISC1.BIN` (about 25-35 MB, checked to rebuild the translated disc byte
@@ -83,7 +133,7 @@ python3 tools/resub_build.py "Disc 1.cue" "Disc 2.cue" -o gamefiles \
   for the language at boot (it can be switched off in OPTIONS, EXTRAS).
 - `--music`: the 2024 remastered album (folder or zip, FLAC/MP3/WAV) matched
   into `MUSIC/` (tools/music/match_remaster.py); it plays in every language.
-- Needs `xdelta3`, about 3 GB of temporary space in the folder; your inputs
+- Needs about 3 GB of temporary space in the folder; your inputs
   are only read. Keep the folder for yourself: it is made from your discs.
 - `--image OUT` (with `--elf`; the "Disc image (.bin / .cue)" box in the
   window) also writes `OUT.bin` + `OUT.cue`, a bootable PS2 DVD image of the

@@ -1,0 +1,180 @@
+#!/usr/bin/env python3
+"""Self-test of the builder's pure-Python parts, with synthetic data only
+(no game files needed). CI runs it on Linux, macOS and Windows.
+
+    python3 tools/tests/selftest.py
+
+  - ac3lib/vcdiff.py: an xdelta3 patch (LZMA secondary compression, several
+    windows) applies byte for byte, and is refused for a wrong source;
+  - ac3lib/iso.py: a disc image of a small folder reads back, with the path
+    table at sector 257 (the BIOS's DVD rule) and the boot ELF realigned;
+  - music/match_remaster.py: the numpy XA decoder matches a plain per-sample
+    decoder (skipped without numpy);
+  - ac3resub.py: parses its options and reports its status.
+"""
+import hashlib
+import os
+import random
+import struct
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TOOLS = os.path.dirname(HERE)
+REPO = os.path.dirname(TOOLS)
+sys.path.insert(0, TOOLS)
+sys.path.insert(0, HERE)
+
+from ac3lib import iso, vcdiff  # noqa: E402
+import synthetic  # noqa: E402
+
+failed = []
+
+
+def check(name, ok, detail=''):
+    print(f'{"ok  " if ok else "FAIL"} {name}{": " + detail if detail and not ok else ""}', flush=True)
+    if not ok:
+        failed.append(name)
+
+
+def test_vcdiff(tmp):
+    patch = os.path.join(HERE, 'data', 'synthetic.xdelta')
+    src = os.path.join(tmp, 'src.bin')
+    with open(src, 'wb') as f:
+        f.write(synthetic.source())
+    out = os.path.join(tmp, 'out.bin')
+    check('vcdiff: target name', vcdiff.target_name(patch) == 'vt_tgt.bin', vcdiff.target_name(patch))
+    check('vcdiff: applies', vcdiff.apply(patch, src, out))
+    with open(out, 'rb') as f:
+        md5 = hashlib.md5(f.read()).hexdigest()
+    check('vcdiff: output matches xdelta3', md5 == synthetic.TARGET_MD5, md5)
+    bad = bytearray(synthetic.source())
+    bad[500] ^= 0xFF
+    with open(src, 'wb') as f:
+        f.write(bad)
+    os.remove(out)
+    check('vcdiff: wrong source refused', vcdiff.apply(patch, src, out) is False and not os.path.exists(out))
+
+
+def tiny_elf(path):
+    """A MIPS ELF with an ABI-flags segment and one PT_LOAD at offset 0x80,
+    laid out like this project's link."""
+    code = bytes(random.Random(5).getrandbits(8) for _ in range(5000))
+    ehdr = struct.pack('<4sBBBB8xHHIIIIIHHHHHH', b'\x7fELF', 1, 1, 1, 0, 2, 8, 1, 0x100000, 52, 0, 0,
+                       52, 32, 2, 40, 0, 0)
+    abiflags = struct.pack('<8I', 0x70000003, 0x200, 0, 0, 24, 24, 4, 8)
+    load = struct.pack('<8I', 1, 0x80, 0x100000, 0x100000, len(code), len(code) + 4096, 7, 0x80)
+    data = (ehdr + abiflags + load).ljust(0x80, b'\0') + code
+    with open(path, 'wb') as f:
+        f.write(data)
+    return code
+
+
+def test_iso(tmp):
+    folder = os.path.join(tmp, 'GAME')
+    os.makedirs(os.path.join(folder, 'LANG'))
+    files = {'ACE3.BIN': b'A' * 70000, 'DISC1.BIN': bytes(range(256)) * 9000, 'LANG/LANGS.TXT': b'ENG|ENGLISH\n',
+             'notes.md': b'left out', 'MEMCARD1.MCR': b'left out', 'read me first.txt': b'left out (not 8.3)'}
+    for name, data in files.items():
+        with open(os.path.join(folder, name), 'wb') as f:
+            f.write(data)
+    elf = os.path.join(tmp, 'game.elf')
+    code = tiny_elf(elf)
+    base = os.path.join(tmp, 'IMG')
+    iso.write_disc_image(folder, base, elf, log=lambda m: None)
+    got = iso.read_back(base + '.bin')
+    want = {'ACE3.BIN', 'DISC1.BIN', 'LANG/LANGS.TXT', 'SYSTEM.CNF', iso.BOOT_ID}
+    check('iso: files on the disc', set(got) == want, str(sorted(got)))
+    with open(base + '.bin', 'rb') as f:
+        img = f.read()
+    for name in ('ACE3.BIN', 'DISC1.BIN', 'LANG/LANGS.TXT'):
+        lba, size = got[name]
+        check(f'iso: {name} contents', img[lba * 2048:lba * 2048 + size] == files[name])
+    lba, size = got['SYSTEM.CNF']
+    cnf = img[lba * 2048:lba * 2048 + size]
+    check('iso: SYSTEM.CNF boots the ELF', f'cdrom0:\\{iso.BOOT_ID};1'.encode() in cnf, cnf.decode('latin-1'))
+    pvd = img[16 * 2048:17 * 2048]
+    check('iso: L path table at sector 257', struct.unpack_from('<I', pvd, 140)[0] == 257)
+    lba, size = got[iso.BOOT_ID]
+    belf = img[lba * 2048:lba * 2048 + size]
+    phoff, phnum = struct.unpack_from('<I', belf, 28)[0], struct.unpack_from('<H', belf, 44)[0]
+    ph = struct.unpack_from('<8I', belf, phoff)
+    check('iso: boot ELF has one 64 KB-aligned PT_LOAD',
+          phnum == 1 and ph[0] == 1 and ph[1] % 0x10000 == 0 and belf[ph[1]:ph[1] + len(code)] == code)
+    with open(base + '.cue') as f:
+        check('iso: cue sheet', 'MODE1/2048' in f.read())
+
+
+def xa_reference(sectors):
+    """xa_dump.c, sample by sample (stereo 4-bit)."""
+    k0, k1 = (0, 60, 115, 98), (0, 0, -52, -55)
+    hist = [[0, 0], [0, 0]]
+    out = []
+    for s in sectors:
+        pcm = [[], []]
+        for g in range(18):
+            params, data = s[24 + g * 128:], s[24 + g * 128 + 16:]
+            for u in range(8):
+                p = params[4 + u]
+                shift, filt, ch = p & 15, p >> 4 & 3, u & 1
+                h = hist[ch]
+                for k in range(28):
+                    byte = data[k * 4 + (u >> 1)]
+                    nib = (byte >> 4 & 15) if u & 1 else (byte & 15)
+                    sample = ((nib << 12) ^ 0x8000) - 0x8000
+                    v = max(-32768, min(32767, (sample >> shift) + ((k0[filt] * h[0] + k1[filt] * h[1] + 32) >> 6)))
+                    h[1], h[0] = h[0], v
+                    pcm[ch].append(v)
+        out += list(zip(pcm[0], pcm[1]))
+    return out
+
+
+def test_xa(tmp):
+    try:
+        import numpy as np
+    except ImportError:
+        print('skip music: no numpy')
+        return
+    sys.path.insert(0, os.path.join(TOOLS, 'music'))
+    import match_remaster as m
+    r = random.Random(7)
+    sectors = []
+    for _ in range(6):
+        s = bytearray(r.getrandbits(8) for _ in range(2352))
+        s[16:20] = bytes([1, 0, 0x64, 0x01])       # file 1, channel 0, audio, stereo 37.8 kHz 4-bit
+        for g in range(18):                        # music-like levels: no clipping, which the
+            for u in range(8):                     # float decoder only approximates
+                s[24 + g * 128 + 4 + u] = (r.randrange(4) << 4) | r.randrange(10, 13)
+        sectors.append(bytes(s))
+    img = os.path.join(tmp, 'xa.bin')
+    with open(img, 'wb') as f:
+        f.write(b''.join(sectors))
+    got = m.xa_decode_numpy(img, 1, 0, 0, len(sectors) - 1, 1)
+    ref = np.array(xa_reference(sectors), dtype=np.float64)
+    corr = np.corrcoef(got.reshape(-1), ref.reshape(-1))[0, 1]
+    check('music: numpy XA decoder', got.shape == ref.shape and corr > 0.999, f'shape {got.shape} corr {corr:.5f}')
+
+
+def test_launcher(tmp):
+    env = dict(os.environ, AC3RESUB_HOME=os.path.join(tmp, 'home'))
+    r = subprocess.run([sys.executable, os.path.join(REPO, 'ac3resub.py'), 'status'], capture_output=True, text=True,
+                       env=env)
+    check('launcher: status', r.returncode == 0 and 'folder:' in r.stdout, r.stdout + r.stderr)
+    r = subprocess.run([sys.executable, os.path.join(REPO, 'ac3resub.py'), '--bogus'], capture_output=True, text=True,
+                       env=env)
+    check('launcher: rejects unknown options', r.returncode != 0)
+
+
+def main():
+    with tempfile.TemporaryDirectory() as tmp:
+        for t in (test_vcdiff, test_iso, test_xa, test_launcher):
+            d = os.path.join(tmp, t.__name__)
+            os.makedirs(d)
+            t(d)
+    print(f'\n{"all passed" if not failed else str(len(failed)) + " failed"} ({sys.platform}, Python {sys.version.split()[0]})')
+    return 1 if failed else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

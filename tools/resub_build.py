@@ -17,7 +17,7 @@ What it does:
   1. joins the two discs into one image (DISC1.BIN, no disc swap) and writes
      the Japanese executable (ACE3.BIN): the base game, language 0;
   2. finds the translation patches: every .xdelta under --patches is tried
-     on both discs (xdelta3 checks the source, so a patch only applies to the
+     on both discs (each window's checksum is checked, so a patch only applies to the
      disc it was made for); patches for disc 1 and disc 2 that belong
      together (same name apart from the disc number) form one language;
   3. for each language: patches both discs, joins them like the base, and
@@ -37,7 +37,9 @@ What it does:
 
 Everything in OUTDIR is made from your files: keep it for your own use and
 never share it (the patch authors ask the same). Your inputs are only read.
-Needs xdelta3 on PATH; temporary space of about 3 GB in OUTDIR.
+Needs only Python 3 (patches are applied by ac3lib/vcdiff.py; the music
+step also wants numpy and ffmpeg, which ac3resub.py provides); temporary
+space of about 3 GB in OUTDIR.
 """
 import argparse
 import hashlib
@@ -53,6 +55,7 @@ import tempfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from ac3lib.disc import Disc, SECTOR, resolve_bin  # noqa: E402
 from ac3lib.merge import disc_number, merge_discs  # noqa: E402
+from ac3lib import vcdiff  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -85,7 +88,14 @@ def md5_of(path, progress=None):
 
 
 def xdelta_apply(patch, source, out):
-    """True if the patch was made for this source (and out was written)."""
+    """True if the patch was made for this source (and out was written).
+    ac3lib.vcdiff reads xdelta3 patches itself; the xdelta3 program is only
+    used for the rare kind it does not read (DJW / FGK compression)."""
+    try:
+        return vcdiff.apply(patch, source, out)
+    except vcdiff.PatchError as e:
+        if not shutil.which('xdelta3'):
+            die(f'{os.path.basename(patch)}: {e}')
     r = subprocess.run(['xdelta3', '-d', '-f', '-s', source, patch, out], capture_output=True)
     if r.returncode != 0:
         if os.path.exists(out):
@@ -95,9 +105,7 @@ def xdelta_apply(patch, source, out):
 
 
 def xdelta_target_name(patch):
-    r = subprocess.run(['xdelta3', 'printhdr', patch], capture_output=True, text=True, errors='replace')
-    m = re.search(r'XDELTA filename \(output\):\s*(.+)', r.stdout)
-    return m.group(1).strip() if m else ''
+    return vcdiff.target_name(patch)
 
 
 def key_of(patch):
@@ -262,8 +270,6 @@ def main():
     a = ap.parse_args()
     if a.image and not a.elf:
         die('--image needs --elf (the game goes on the disc)')
-    if a.patches and not shutil.which('xdelta3'):
-        die('xdelta3 is needed for the patches (apt install xdelta3)')
     names = dict(n.split('=', 1) for n in a.name)
     os.makedirs(os.path.join(a.out, 'LANG'), exist_ok=True)
     tmp = tempfile.mkdtemp(prefix='resub-', dir=a.out)

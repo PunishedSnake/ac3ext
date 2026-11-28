@@ -9,7 +9,8 @@ With "Disc image" ticked it also writes a bootable PS2 DVD image beside the
 output folder (AC3_RESUB.bin + .cue) for a DVD-R or OPL.
 The log shows what the builder does; the result is the same as running
 resub_build.py by hand. Needs Python 3 with tkinter (on Linux: the
-python3-tk package) and xdelta3 for patches.
+python3-tk package; macOS: the python.org installer, or brew install
+python-tk). Start it through ac3resub.py, which sets everything else up.
 """
 import os
 import queue
@@ -92,7 +93,7 @@ class App:
         self.music = Field(form, 6, 'Soundtrack', self.pick_music,
                            '2024 remastered album: folder or zip, FLAC / MP3 / WAV (optional)')
         self.elf = Field(form, 8, 'Game ELF', lambda: filedialog.askopenfilename(filetypes=ELF_TYPES),
-                         'build/native/ac3native.elf (optional)')
+                         'filled in when started through ac3resub.py (or build/native/ac3native.elf)')
         self.out = Field(form, 10, 'Output folder', lambda: filedialog.askdirectory(mustexist=False),
                          'Copy it to the USB stick as mass:/AC3EXT/ (about 1.4 GB plus 30 MB per language)')
         self.image = tk.BooleanVar(value=False)
@@ -127,8 +128,6 @@ class App:
         self.log.tag_configure('error', foreground='#ff5a4a')
         root.protocol('WM_DELETE_WINDOW', self.close)
         root.after(100, self.pump)
-        if not shutil.which('xdelta3'):
-            self.write('Note: xdelta3 is not installed; translation patches cannot be applied.\n', 'error')
 
     def _style(self):
         s = ttk.Style()
@@ -295,8 +294,14 @@ class App:
 
 
 def main():
+    import argparse
+    ap = argparse.ArgumentParser(description='Re-Sublimation builder window')
+    ap.add_argument('--elf', help='the game ELF to fill in (ac3resub.py passes it)')
+    a = ap.parse_args()
     root = tk.Tk()
-    App(root)
+    app = App(root)
+    if a.elf:
+        app.elf.var.set(a.elf)
     root.mainloop()
 
 
