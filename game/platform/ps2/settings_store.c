@@ -13,6 +13,9 @@
 #include <stdio.h>
 
 FILE *storage_open_mode(const char *name, const char *mode);
+int storage_read_only(void);
+int card_store_read_settings(char *out, u32 max);
+int card_store_write_settings(const char *text, u32 size);
 void rt_log(const char *fmt, ...);
 
 extern int gte_subpixel_on, gte_note_on, gte_fast_on;   /* platform/gte */
@@ -23,6 +26,25 @@ extern int g_gs_zbuffer, g_gs_hires, g_gs_perspective, g_gs_dither, g_gs_output,
 void settings_load(void)
 {
     settings_defaults();
+    if (storage_read_only()) {   /* a disc: the card's copy, else the disc's */
+        static char text[1024];
+        if (card_store_read_settings(text, sizeof text) > 0) {
+            for (char *line = text, *end; *line; line = end) {
+                end = line;
+                while (*end && *end != '\n') end++;
+                const char keep = *end;
+                *end = 0;
+                settings_parse_line(line);
+                *end = keep;
+                if (*end) end++;
+            }
+            rt_log("settings: from the memory card (the game runs from a disc)\n");
+            g_settings_menu = 1;
+            g_settings_dirty = 0;
+            settings_apply();
+            return;
+        }
+    }
     FILE *f = storage_open_mode(CFG_NAME, "r");
     if (f) {
         char line[96];
@@ -39,6 +61,11 @@ void platform_settings_save(void)
 {
     char text[1024];
     const int n = settings_format(text, sizeof text);
+    if (storage_read_only()) {
+        if (!card_store_write_settings(text, (u32)n))
+            rt_log("settings: could not write " CFG_NAME " to the memory card in slot 1\n");
+        return;
+    }
     FILE *f = storage_open_mode(CFG_NAME, "w");
     if (!f || fwrite(text, 1, (size_t)n, f) != (size_t)n)
         rt_log("settings: could not write " CFG_NAME "\n");

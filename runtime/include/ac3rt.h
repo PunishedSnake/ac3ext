@@ -51,7 +51,8 @@ uint32_t io_read(uint32_t phys, int width);
 void     io_write(uint32_t phys, uint32_t value, int width);
 
 /* ---- Storage (storage.c) ---- */
-const char *storage_init(const char *override);   /* folder holding the game files, or NULL */
+const char *storage_init(const char *override, const char *boot);   /* folder holding the game files, or NULL */
+int storage_read_only(void);   /* the game files are on a disc */
 FILE       *storage_open(const char *name);
 FILE       *storage_open_mode(const char *name, const char *mode);
 

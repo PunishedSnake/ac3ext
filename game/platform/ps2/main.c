@@ -34,7 +34,8 @@
 #include <string.h>
 
 void iop_init(void);
-const char *storage_init(const char *override);
+const char *storage_init(const char *override, const char *boot);
+int storage_read_only(void);   /* the game files are on a disc */
 FILE *storage_open_mode(const char *name, const char *mode);
 int rt_display_init(void);   /* runtime/src/display.c, renamed in this build */
 void rt_log(const char *fmt, ...);
@@ -106,9 +107,9 @@ int main(int argc, char **argv)
 {
     rt_log("AC3ext native\n");
     iop_init();
-    const char *base = storage_init(argc > 1 ? argv[1] : NULL);
+    const char *base = storage_init(argc > 1 ? argv[1] : NULL, argc > 0 ? argv[0] : NULL);
     if (!base)
-        rt_fatal("game files not found (need ACE3.BIN and DISC1.BIN in mass:/AC3EXT/ or host:)\n");
+        rt_fatal("game files not found (need ACE3.BIN and DISC1.BIN on the disc, in mass:/AC3EXT/ or host:)\n");
     rt_log("game files: %s\n", base);
 
     if (SifLoadModule("rom0:SIO2MAN", 0, NULL) < 0)

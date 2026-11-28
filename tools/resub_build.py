@@ -6,6 +6,7 @@
         [--music OST]                 the 2024 remastered soundtrack (folder or zip; FLAC, MP3, WAV ...)
         [--elf build/native/ac3native.elf]
         [--name KEY=NAME ...]         menu name for a patch set (KEY as printed)
+        [--image OUT_BASE]            also a bootable disc image: OUT_BASE.bin + .cue
 
 DISC1/DISC2: your Japanese discs (.bin or .cue, single-track MODE2/2352), in
 either order. v1.1 is what the game code is; a v1.0 pair is converted when a
@@ -27,7 +28,12 @@ What it does:
   4. with --music: finds the remastered tracks in the game's music and
      writes MUSIC/ (tools/music/match_remaster.py);
   5. writes the memory card Browser title and icon (icon.sys, RESUB.ICN);
-     with --elf, copies the game (ac3native.elf) into the folder.
+     with --elf, copies the game (ac3native.elf) into the folder;
+  6. with --image (needs --elf): a bootable PS2 DVD image of the folder,
+     OUT_BASE.bin + OUT_BASE.cue (tools/ac3lib/iso.py): burn it to a DVD-R,
+     install it for OPL on the internal HDD (hdl_dump, HDL Batch Installer),
+     or rename the .bin to .iso for OPL on USB / SMB. The game data is too
+     large for a CD.
 
 Everything in OUTDIR is made from your files: keep it for your own use and
 never share it (the patch authors ask the same). Your inputs are only read.
@@ -252,7 +258,10 @@ def main():
     ap.add_argument('--music')
     ap.add_argument('--elf')
     ap.add_argument('--name', action='append', default=[], help='KEY=NAME for a patch set')
+    ap.add_argument('--image', help='OUT_BASE: also write OUT_BASE.bin / .cue, a bootable disc image')
     a = ap.parse_args()
+    if a.image and not a.elf:
+        die('--image needs --elf (the game goes on the disc)')
     if a.patches and not shutil.which('xdelta3'):
         die('xdelta3 is needed for the patches (apt install xdelta3)')
     names = dict(n.split('=', 1) for n in a.name)
@@ -336,9 +345,23 @@ def main():
         if a.elf:
             shutil.copyfile(a.elf, os.path.join(a.out, 'ac3ext.elf'))
             print('copied ac3ext.elf')
+        # 6. the disc image
+        if a.image:
+            from ac3lib.iso import write_disc_image
+            shutil.rmtree(tmp, ignore_errors=True)   # (not on the disc)
+            print('writing the disc image ...')
+            last = [-1]
+
+            def progress(p):
+                if p // 5 != last[0]:
+                    last[0] = p // 5
+                    print(f'image: {p}%', flush=True)
+            write_disc_image(a.out, a.image, a.elf, log=print, progress=progress)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print(f'\ndone: {a.out} is ready (USB: copy it as mass:/AC3EXT/).')
+    if a.image:
+        print(f'disc image: {a.image}.bin / {a.image}.cue (DVD-R, or OPL: HDD via hdl_dump, USB/SMB as .iso)')
 
 
 if __name__ == '__main__':

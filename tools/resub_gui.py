@@ -5,6 +5,8 @@
 
 Pick your two Japanese discs, the folders holding translation patches, the
 2024 soundtrack (optional), the game ELF and an output folder, then BUILD.
+With "Disc image" ticked it also writes a bootable PS2 DVD image beside the
+output folder (AC3_RESUB.bin + .cue) for a DVD-R or OPL.
 The log shows what the builder does; the result is the same as running
 resub_build.py by hand. Needs Python 3 with tkinter (on Linux: the
 python3-tk package) and xdelta3 for patches.
@@ -93,6 +95,13 @@ class App:
                          'build/native/ac3native.elf (optional)')
         self.out = Field(form, 10, 'Output folder', lambda: filedialog.askdirectory(mustexist=False),
                          'Copy it to the USB stick as mass:/AC3EXT/ (about 1.4 GB plus 30 MB per language)')
+        self.image = tk.BooleanVar(value=False)
+        ttk.Checkbutton(form, text='Disc image (.bin / .cue)', variable=self.image, style='Panel.TCheckbutton').grid(
+            row=12, column=1, sticky='w', padx=8, pady=(6, 0))
+        ttk.Label(form, text='Also writes AC3_RESUB.bin + .cue beside the output folder: burn to a DVD-R, install for OPL '
+                             'on the internal HDD (hdl_dump / HDL Batch Installer), or rename the .bin to .iso for OPL '
+                             'on USB / SMB. Needs the game ELF; about 1.5 GB more (too big for a CD).',
+                  style='Hint.TLabel', wraplength=560, justify='left').grid(row=13, column=1, sticky='w', padx=8)
         default_elf = os.path.join(REPO, 'build', 'native', 'ac3native.elf')
         if os.path.exists(default_elf):
             self.elf.var.set(default_elf)
@@ -136,6 +145,8 @@ class App:
         s.map('Accent.TButton', background=[('active', '#ffa040'), ('disabled', BAR)])
         s.configure('Vertical.TScrollbar', background='#232a32', troughcolor=PANEL, bordercolor=PANEL, arrowcolor=DIM)
         s.configure('Accent.Horizontal.TProgressbar', troughcolor=PANEL, background=ACCENT, bordercolor=PANEL)
+        s.configure('Panel.TCheckbutton', background=PANEL, foreground=FG, font=('Helvetica', 10, 'bold'))
+        s.map('Panel.TCheckbutton', background=[('active', PANEL)], indicatorcolor=[('selected', ACCENT), ('!selected', BG)])
 
     # ---- inputs --------------------------------------------------------------
 
@@ -168,13 +179,22 @@ class App:
             cmd += ['--music', self.music.get()]
         if self.elf.get():
             cmd += ['--elf', self.elf.get()]
+        if self.image.get():
+            cmd += ['--image', self.image_base()]
         return cmd
+
+    def image_base(self):
+        out = os.path.abspath(self.out.get())
+        return os.path.join(os.path.dirname(out.rstrip('/\\')), 'AC3_RESUB')
 
     def build(self):
         missing = [n for n, f in (('Disc 1', self.disc1), ('Disc 2', self.disc2), ('Output folder', self.out))
                    if not f.get()]
         if missing:
             messagebox.showwarning('Builder', 'Please choose: ' + ', '.join(missing))
+            return
+        if self.image.get() and not self.elf.get():
+            messagebox.showwarning('Builder', 'The disc image needs the game ELF.')
             return
         for name, f in (('Disc 1', self.disc1), ('Disc 2', self.disc2), ('Soundtrack', self.music),
                         ('Game ELF', self.elf)):
@@ -222,9 +242,13 @@ class App:
               (r'^joining the discs', 8, 'Joining the discs'), (r'^wrote DISC1', 25, 'Japanese game ready'),
               (r'^patch ', 30, 'Sorting translation patches'), (r'^language ', None, None),
               (r'^\d+ languages', 90, 'Languages ready'), (r'music|remaster', 93, 'Matching the soundtrack'),
-              (r'^done:', 100, 'Done')]
+              (r'^writing the disc image', 95, 'Writing the disc image'), (r'^done:', 100, 'Done')]
 
     def handle(self, line, end):
+        m = re.search(r'^image: (\d+)%', line)
+        if m:
+            self.status.set(f'Writing the disc image: {m.group(1)}%')
+            return
         m = re.search(r'comparing:\s*(\d+)%', line)
         if m:
             self.status.set(f'{self.stage}: comparing sectors {m.group(1)}%')
@@ -256,7 +280,8 @@ class App:
         self.proc = None
         if code == 0:
             self.progress['value'] = 100
-            self.status.set('Done. Copy the output folder to your USB stick as mass:/AC3EXT/.')
+            self.status.set('Done. Copy the output folder to your USB stick as mass:/AC3EXT/' +
+                            (', or use AC3_RESUB.bin / .cue (DVD-R, OPL).' if self.image.get() else '.'))
         else:
             self.status.set('The build stopped: see the log.')
             messagebox.showerror('Builder', 'The build stopped; the log says why.')

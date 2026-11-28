@@ -35,6 +35,7 @@ void rt_log(const char *fmt, ...);
 #define SAVE_DIR "/BISLPS-02020RESUB"
 #define ICON_SYS "icon.sys"
 #define ICON_ICN "RESUB.ICN"
+#define SETTINGS "AC3EXT.CFG"   /* the settings, when the game runs from a disc */
 #define FLUSH_AFTER_FIELDS 30
 #define MAX_ENTRIES 40
 #define RES_NO_ENTRY (-4)
@@ -145,7 +146,7 @@ static int replace_file(int port, const char *name, const void *data, u32 size)
 static int is_game_file(const char *name)
 {
     const size_t n = strlen(name);
-    return name[0] != '.' && strcmp(name, ICON_SYS) != 0 && strcmp(name, ICON_ICN) != 0 &&
+    return name[0] != '.' && strcmp(name, ICON_SYS) != 0 && strcmp(name, ICON_ICN) != 0 && strcmp(name, SETTINGS) != 0 &&
            !(n > 4 && strcmp(name + n - 4, ".NEW") == 0);
 }
 
@@ -352,6 +353,31 @@ void card_store_tick(void)
     for (int slot = 0; slot < 2; slot++)
         if (s_slot[slot].pending && ++s_slot[slot].quiet >= FLUSH_AFTER_FIELDS)
             flush(slot);
+}
+
+/* ---- the settings, from a disc --------------------------------------------
+ * A disc is read-only: AC3EXT.CFG lives in the save directory of the card
+ * in slot 1 instead (the image's own copy gives the defaults). */
+int card_store_read_settings(char *out, u32 max)
+{
+    if (!mc_ready() || card_state(0) != 1 || max < 2)
+        return -1;
+    const int n = read_file(0, SETTINGS, s_buffer, max - 1 < sizeof s_buffer ? max - 1 : sizeof s_buffer);
+    if (n < 0)
+        return -1;
+    memcpy(out, s_buffer, (size_t)n);
+    out[n] = 0;
+    return n;
+}
+
+int card_store_write_settings(const char *text, u32 size)
+{
+    if (!mc_ready() || card_state(0) != 1 || size > sizeof s_buffer)
+        return 0;
+    if (mc_wait(mcMkDir(0, 0, SAVE_DIR)) == 0)   /* a new directory: its Browser icon too */
+        install_icon(0);
+    memcpy(s_buffer, text, size);
+    return replace_file(0, SETTINGS, s_buffer, size);
 }
 
 void card_store_note(int slot, const char *what) { rt_log("memcard %d: %s\n", slot + 1, what); }

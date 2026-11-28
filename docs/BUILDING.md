@@ -85,6 +85,30 @@ python3 tools/resub_build.py "Disc 1.cue" "Disc 2.cue" -o gamefiles \
   into `MUSIC/` (tools/music/match_remaster.py); it plays in every language.
 - Needs `xdelta3`, about 3 GB of temporary space in the folder; your inputs
   are only read. Keep the folder for yourself: it is made from your discs.
+- `--image OUT` (with `--elf`; the "Disc image (.bin / .cue)" box in the
+  window) also writes `OUT.bin` + `OUT.cue`, a bootable PS2 DVD image of the
+  folder, for burning or for OPL (HDD, USB, SMB). `python3 tools/resub_image.py
+  gamefiles --elf build/native/ac3native.elf -o AC3_RESUB` makes one from a
+  finished folder. Like the folder, the image is yours alone.
+
+### The disc image
+
+- ISO9660 + UDF 1.02 bridge, 2048-byte sectors (`TRACK 01 MODE1/2048`; the
+  `.bin` is a plain ISO, rename it to `.iso` if your tool wants that). With
+  the game data it is about 1.4 GB, so it is always a DVD: burn it to DVD-R
+  as a data disc, or install it with OPL Manager / hdl_dump as a DVD.
+- `SYSTEM.CNF` boots `cdrom0:\RESB_030.03;1` (the ELF, rewritten with its
+  LOAD segment at a 64 KB-aligned file offset, which the BIOS loader needs).
+  Names are ISO9660 level 1 (8.3, upper case); other files in the folder
+  (`.ELF`, notes, `MEMCARD1.MCR`) are left out.
+- Sector plan: PVD at 16, UDF descriptors at 18-65, UDF anchor at 256, the
+  ISO path table at 257, then the directories, the UDF partition and the
+  files. The 257 matters: on DVD media the BIOS's cdvdman ignores the path
+  table location in the PVD and reads sector 257, and it reads one sector of
+  each directory (so the builder stops if a directory outgrows one sector).
+- Booted from the disc, the game reads its files from `cdrom0:` (log line
+  `game files: cdrom0:`) and keeps its settings (`AC3EXT.CFG`) and saves on
+  memory card 1, since the disc cannot be written.
 
 ## 5b. Game files for the recompiled build (one disc, no swap)
 
