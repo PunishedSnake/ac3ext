@@ -93,7 +93,9 @@ these add up to about 27 ms of it.
    pool); the sky-strip copies that build the terrain's fog palettes forced
    a GS readback each (1.6 ms per field) because their 16-row source strips
    under each framebuffer share 64x64 dirty tiles with the picture: those
-   rows now have their own dirty bits. 1035 -> 971 ms per 60 frames.
+   rows now have their own dirty bits; empty entries of the world's table
+   with no native work skip the hook (a bitmap test in the walk loop).
+   1035 -> 971 ms per 60 frames, and 855 -> 797 after step 4's first part.
 4. **Projection on VU1** *(started: the far terrain rings)*:
    `vu/vu1_far.vsm`, `gs/gs_vu1_far.c`, `ac3/far_vu.h`. The view-distance
    rings hand VU1 each tile's float model and its view-space origin; VU1

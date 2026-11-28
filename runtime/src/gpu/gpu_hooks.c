@@ -348,6 +348,18 @@ static void hooks_range(void)
 }
 
 static int s_world_on;   /* the walk is in the 3D world (set once per list) */
+static NativePool *s_walk_pl;   /* the pool whose world the walk is in */
+/* An empty entry of the world's table with no native polygons there and
+ * none of the special nodes: nothing to do (most of the 4096). */
+static inline int hook_idle(uint32_t addr, uint32_t hdr)
+{
+    const NativePool *pl = s_walk_pl;
+    if (!pl || (hdr >> 24) || (hdr & 0xFFFFFF) != ((addr - 4) & 0xFFFFFF)) return 0;
+    const uint32_t off = (addr & 0xFFFFFF) - pl->ot;
+    if (off >= 4 * 4096 || pl->head[off >> 2]) return 0;
+    addr &= 0xFFFFFF;
+    return addr != s_hud_ot[0] && addr != s_hud_ot[1] && addr != s_far[0].node && addr != s_far[1].node;
+}
 static inline void hud_node(uint32_t addr)
 {
     addr &= 0xFFFFFF;
@@ -359,7 +371,7 @@ static inline void hud_node(uint32_t addr)
         const int slot = (int)(off >> 2);
         /* the 3D world starts after the sky (entry 4094 of this table) */
         if (slot <= 4093 && !s_in_hud) {
-            if (!s_world_on) { s_world_on = 1; gsb_set_world_z(1); }
+            if (!s_world_on) { s_world_on = 1; s_walk_pl = pl; gsb_set_world_z(1); }
 #ifdef AC3_GS
             if (pl->nvq && !s_cmd_len) {
                 if (!pl->vu_done) vut_prepare(pl);
@@ -381,7 +393,7 @@ static inline void hud_node(uint32_t addr)
     }
     if (s_hud_lists && (addr == s_hud_ot[0] || addr == s_hud_ot[1])) {
         vut_finish();
-        s_in_hud = 1; s_world_on = 0; gsb_set_world_z(0); }
+        s_in_hud = 1; s_world_on = 0; s_walk_pl = NULL; gsb_set_world_z(0); }
     for (int k = 0; k < 2; k++)
         if (s_far[k].lists && addr == s_far[k].node && !s_cmd_len) {
             if (s_far[k].count) run_far(s_far[k].words, s_far[k].count);
