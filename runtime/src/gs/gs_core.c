@@ -286,8 +286,10 @@ static int s_tmemo_next;
 static struct { int valid, x, y, n, row; uint32_t lo, hi; } s_cmemos[CMEMO_N];
 static int s_cmemo_next;
 
+static uint32_t s_state_epoch;
 static inline void tile_changed(int t)
 {
+    s_state_epoch++;
     for (int m = 0; m < TMEMO_N; m++)
         if (s_tmemos[m].valid && in_mask(t, s_tmemos[m].lo, s_tmemos[m].hi)) s_tmemos[m].valid = 0;
     for (int m = 0; m < CMEMO_N; m++)

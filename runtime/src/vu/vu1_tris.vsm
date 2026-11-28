@@ -1,19 +1,24 @@
 ; runtime/src/vu/vu1_tris.vsm - VU1 microprogram: a batch of triangles into
 ; a GS packet (the GS backend's polygon path, runtime/src/gs/gs_vu1.c).
 ;
-; VU1 data memory, written by one VIF UNPACK per batch:
+; The EE sends each vertex as the PS1's own words, which VIF UNPACK expands
+; into one input record of four qwords (integers):
+;   C  (r, g, b, -)             V4-8  of the colour word
+;   XY (x, y, -, -)             V2-16 of the screen position word (signed)
+;   UV (u, v, -, -)             V4-8  of the texture coordinate word
+;   EX (d, zin, a, f)           V4-16 of two words: d = the depth for the
+;                               perspective divide (1: affine), zin = the Z
+;                               input, a = alpha, f = sub-pixel fx | fy << 4
+; VU1 data memory:
 ;   0      scale   (sx, sy, zmul, 1/256)
 ;   1      offset  (ox, oy, zadd, count as an integer)
-;   2      GIF tag (PACKED, NREG 3: ST, RGBAQ, XYZ2; NLOOP = count, EOP, PRIM)
-;   3 + 3v vertex v, three qwords, rewritten in place:
-;            in  (u, v, -, -)          out ST    (u/256 Q, v/256 Q, Q)
-;            in  (r, g, b, a) ints     out RGBAQ (unchanged)
-;            in  (x, y, z, d) floats   out XYZ2  (x sx + ox, y sy + oy,
-;                                                 max(z zmul + zadd, 0)) ints
-;   with Q = 1 / d (d = the depth for perspective-correct texturing, else 1);
-;   x, y are PS1 screen positions in GS 12.4 units (offset 1024), so the
-;   scale and offset put them in the bound target. Then the packet is kicked
-;   from address 2.
+;   2      const   (16, 16384, 1/16, 0)
+;   3      GIF tag (PACKED, NREG 3: ST, RGBAQ, XYZ2; NLOOP = count, EOP, PRIM)
+;   4 + 3v output vertex v: ST (S, T, Q), RGBAQ, XYZ2
+;   436 + 4v input record v
+; Per vertex: X = ((x 16 + 16384 + fx) sx + ox), Y likewise, Z = max(zin
+; zmul + zadd, 0), Q = 1/d, S = u/256 Q, T = v/256 Q. Then the packet is
+; kicked from address 3.
 		.vu
 		.align 4
 		.global	vu1_tris_start
@@ -21,41 +26,73 @@
 vu1_tris_start:
 	NOP					lq VF10, 0(VI00)
 	NOP					lq VF11, 1(VI00)
+	NOP					lq VF12, 2(VI00)
 	NOP					ilw.w VI01, 1(VI00)
-	NOP					iaddiu VI02, VI00, 3
-	sub.w VF04, VF00, VF00			NOP
-	NOP					NOP
+	NOP					iaddiu VI02, VI00, 436
+	NOP					iaddiu VI03, VI00, 4
+	sub.w VF07, VF00, VF00			NOP
 loop:
-	NOP					lq VF03, 2(VI02)
 	NOP					lq VF01, 0(VI02)
-	NOP					NOP
-	NOP					NOP
-	mul.xyz VF04, VF03, VF10		div Q, VF00w, VF03w
-	mulw.xy VF05, VF01, VF10w		NOP
-	NOP					NOP
-	NOP					NOP
-	add.xyz VF04, VF04, VF11		NOP
-	NOP					NOP
-	NOP					NOP
-	NOP					NOP
-	max.z VF04, VF04, VF00			NOP
+	NOP					lq VF02, 1(VI02)
+	NOP					lq VF03, 2(VI02)
+	NOP					lq VF04, 3(VI02)
+	itof0 VF01, VF01			NOP
+	itof0 VF02, VF02			NOP
+	itof0 VF03, VF03			NOP
+	itof0 VF04, VF04			NOP
 	NOP					NOP
 	NOP					NOP
 	NOP					NOP
-	ftoi0.xyz VF04, VF04			waitq
-	mulq.xy VF05, VF05, Q			NOP
-	addq.z VF05, VF00, Q			NOP
+	mulz.w VF05, VF04, VF12z		div Q, VF00w, VF04x
+	mulx.xy VF06, VF02, VF12x		NOP
+	mulw.xy VF08, VF03, VF10w		NOP
+	mulz.w VF01, VF00, VF04z		NOP
+	ftoi0.w VF05, VF05			NOP
+	addy.xy VF06, VF06, VF12y		NOP
+	addy.z VF06, VF00, VF04y		NOP
+	NOP					NOP
+	itof0.w VF05, VF05			NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	mulx.w VF09, VF05, VF12x		NOP
+	addw.y VF06, VF06, VF05w		NOP
+	NOP					NOP
+	NOP					NOP
+	sub.w VF09, VF04, VF09			NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	addw.x VF06, VF06, VF09w		NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	mul.xyz VF06, VF06, VF10		NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	add.xyz VF06, VF06, VF11		NOP
+	ftoi0 VF01, VF01			NOP
+	NOP					NOP
+	NOP					NOP
+	max.z VF06, VF06, VF00			NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	ftoi0.xyz VF07, VF06			waitq
+	mulq.xy VF08, VF08, Q			NOP
+	addq.z VF08, VF00, Q			NOP
+	NOP					sq VF01, 1(VI03)
 	NOP					isubiu VI01, VI01, 1
-	NOP					sq VF04, 2(VI02)
-	NOP					NOP
-	NOP					NOP
-	NOP					sq.xyz VF05, 0(VI02)
-	NOP					iaddiu VI02, VI02, 3
+	NOP					sq VF07, 2(VI03)
+	NOP					sq.xyz VF08, 0(VI03)
+	NOP					iaddiu VI02, VI02, 4
+	NOP					iaddiu VI03, VI03, 3
 	NOP					ibne VI01, VI00, loop
 	NOP					NOP
-	NOP					iaddiu VI03, VI00, 2
+	NOP					iaddiu VI04, VI00, 3
 	NOP					NOP
-	NOP					xgkick VI03
+	NOP					xgkick VI04
 	NOP[E]					NOP
 	NOP					NOP
 		.align 4

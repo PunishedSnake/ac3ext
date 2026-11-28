@@ -97,9 +97,28 @@ void gsb_native_world(RasterState *rs, const NativePoly *pool, int count, uint8_
 static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const NativePoly **list, int count, int mode, uint8_t *done);
 static void native_draw_list(RasterState *rs, const NativePoly *pool, const NativePoly **list, int count, int mode, uint8_t *done)
 {
-    gsb_set_filter(1);
+    s_in_native = 1;
+    gsb_set_filter(1);                       /* (back to 0 at the next other draw: apply_state) */
     native_draw_list_body(rs, pool, list, count, mode, done);
-    gsb_set_filter(0);
+    s_in_native = 0;
+}
+
+/* The state the last native list ended with, kept while nothing else has
+ * touched the drawing state (s_state_epoch): the next list whose first
+ * polygon has the same texture page, kind, fade and drawing environment
+ * goes on without setting it up again (most lists start that way). */
+static struct {
+    int valid;
+    uint32_t epoch, key0, key1, key2;
+    int fade, clip[4], mask_set, mask_check, tw[4], semi_mode, dither, hr;
+    PrimState p;
+} s_nlast;
+static inline int nlast_env_same(const RasterState *rs)
+{
+    return s_nlast.clip[0] == rs->clip_x0 && s_nlast.clip[1] == rs->clip_y0 && s_nlast.clip[2] == rs->clip_x1 &&
+           s_nlast.clip[3] == rs->clip_y1 && s_nlast.mask_set == rs->mask_set && s_nlast.mask_check == rs->mask_check &&
+           s_nlast.tw[0] == rs->tw_mask_x && s_nlast.tw[1] == rs->tw_mask_y && s_nlast.tw[2] == rs->tw_off_x &&
+           s_nlast.tw[3] == rs->tw_off_y && s_nlast.semi_mode == rs->semi_mode && s_nlast.dither == s_dither;
 }
 
 static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const NativePoly **list, int count, int mode, uint8_t *done)
@@ -111,6 +130,10 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
     for (int li = 0; li < count; li++) {
         const NativePoly *np = list[li];
         const uint32_t *cmd = np->w;
+        uint32_t zt0 = 0;
+#ifdef AC3_PROF_NATIVE
+        zt0 = zone_now();
+#endif
         const uint32_t op = cmd[0] >> 24;
         const int g = (op & 0x10) != 0, tex = (op & 0x04) != 0, quad = (op & 0x08) != 0;
         const int n = quad ? 4 : 3;
@@ -152,9 +175,17 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
         const uint32_t uv0 = tex ? cmd[2] : 0, uv1 = tex ? (g ? cmd[5] : cmd[4]) : 0;
         /* only what changed: a texture page or blending kind needs the full
          * state; palette, shading and fade have their own cheap switches */
+        if (!have_state && s_nlast.valid && s_nlast.epoch == s_state_epoch && s_nlast.hr == s_hr_draw &&
+            s_hr_draw >= 0 && s_nlast.fade == fade && nlast_env_same(rs)) {
+            have_state = 1;                         /* the previous list's state is still in place */
+            p = s_nlast.p; key0 = s_nlast.key0; key1 = s_nlast.key1; key2 = s_nlast.key2; fade_prev = fade;
+            if (tex) gpu_set_texpage(rs, (uv1 >> 16) & 0xFFFF);
+            mark_drawn(rs);
+        }
         const int page_change = !have_state || tex != (int)p.textured || (op & 0x03) != (key0 & 0x03) ||
                                 (uv1 >> 16) != key2 || (!tex && op != key0);
         if (page_change) {
+            ZONE(Z_N_PAGE);
             key0 = op; key1 = uv0 >> 16; key2 = uv1 >> 16; fade_prev = fade;
             if (tex) {
                 rs->clut_x = (int)((uv0 >> 16) & 0x3F) * 16; rs->clut_y = (int)((uv0 >> 22) & 0x1FF);
@@ -203,6 +234,11 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
             if (total % 100000 == 0) rt_log("subpx: native polygons %u, exact %u\n", total, exact);
         }
 #endif
+#ifdef AC3_PROF_NATIVE
+        g_zone_cycles[Z_N_PRE] += zone_now() - zt0; g_zone_calls[Z_N_PRE]++;
+        ZONE(Z_N_EMIT);
+#endif
+        (void)zt0;
         const int zmode = s_world_z ? (p.semi ? 2 : 1) : 0;
         z_apply(zmode);
         /* perspective-correct texturing (TEXTURES setting): S, T and Q = 1/depth
@@ -211,35 +247,30 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
         for (int v = 0; persp && v < n; v++)
             persp = np->vz[v] > 0;
         if (g_gs_vu1) {
-            /* VU1: three qwords per vertex, the program does the rest; a
-             * quad is two triangles of the strip 0-1-2, 1-2-3 */
+            /* VU1: the vertices as the PS1's words, the program does the
+             * rest; a quad is two triangles of the strip 0-1-2, 1-2-3 */
             const uint64_t prim = prim_bits(3, &p) & ~(1ull << 8);          /* triangles, ST and Q */
             const float zmul = zmode ? -1.0f : 0.0f, zadd = zmode ? 65535.0f : 0.0f;
-            if (s_vb < 0 || ((s_pkt[s_cur][s_vb + 3].lo >> 47) & 0x7FF) != prim ||
-                ((float *)&s_pkt[s_cur][s_vb + 1])[2] != zmul)
-                gsb_vu_open(prim, zmul, zadd);
-            int ux[4], vy2[4], x16[4], y16[4];
-            uint32_t cr[4], cg[4], cb[4], ca[4];
-            float zi[4], dq[4];
+            if (!gsb_vu_same(prim, zmul)) gsb_vu_open(prim, zmul, zadd);
+            uint32_t vc[4], vxy[4], vuv[4], vd[4], vzin[4], va[4], vf[4];
             for (int v = 0; v < n; v++) {
-                const uint32_t c = g ? cmd[3 * v] : cmd[0];
-                cr[v] = c & 0xFF; cg[v] = (c >> 8) & 0xFF; cb[v] = (c >> 16) & 0xFF;
-                if (p.raw) cr[v] = cg[v] = cb[v] = 0x80;
-                ca[v] = fade == FADE_VERTEX ? (tex ? (uint32_t)(av[v] > 255 ? 255 : av[v]) : (uint32_t)av[v] >> 1)
+                vc[v] = p.raw ? 0x808080u : (g ? cmd[3 * v] : cmd[0]);
+                va[v] = fade == FADE_VERTEX ? (tex ? (uint32_t)(av[v] > 255 ? 255 : av[v]) : (uint32_t)av[v] >> 1)
                                             : (tex ? 0x80u : 0u);
-                const uint32_t uv = tex ? (g ? cmd[3 * v + 2] : cmd[2 * v + 2]) : 0;
-                ux[v] = (int)(uv & 0xFF); vy2[v] = (int)((uv >> 8) & 0xFF);
-                int fx = 0, fy = 0;
-                if (np->fvalid) { fx = np->frac[v] & 15; fy = np->frac[v] >> 4; }
-                x16[v] = ((vx[v] + 1024) << 4) + fx; y16[v] = ((vy[v] + 1024) << 4) + fy;
-                zi[v] = zmode ? (float)(np->band == 2 ? np->vz[v] + 256 : np->vz[v] >> 2) : 0.0f;
-                dq[v] = persp ? (float)np->vz[v] : 1.0f;
+                vuv[v] = tex ? (g ? cmd[3 * v + 2] : cmd[2 * v + 2]) : 0;
+                vxy[v] = ((uint32_t)vx[v] & 0xFFFF) | (uint32_t)vy[v] << 16;
+                vf[v] = np->fvalid ? np->frac[v] : 0;
+                if (zmode) {
+                    const int z = np->band == 2 ? np->vz[v] + 256 : np->vz[v] >> 2;
+                    vzin[v] = (uint32_t)(z > 65535 ? 65535 : z);
+                } else vzin[v] = 0;
+                vd[v] = persp ? np->vz[v] : 1;
             }
             for (int t = 0; t < n - 2; t++) {
-                qword *q = gsb_vu_tri();
+                const int i = gsb_vu_tri();
                 for (int k = 0; k < 3; k++) {
                     const int v = t + k;
-                    gsb_vu_vertex(q + 3 * k, ux[v], vy2[v], cr[v], cg[v], cb[v], ca[v], x16[v], y16[v], zi[v], dq[v]);
+                    gsb_vu_vertex(i + k, vc[v], vxy[v], vuv[v], vd[v], vzin[v], va[v], vf[v]);
                 }
             }
             continue;
@@ -280,5 +311,12 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
             AD_PUT(qw, GS_REG_XYZ2, GS_SET_XYZ(x16, y16, zv));
         }
     }
+    if (have_state) {                               /* for the next list */
+        s_nlast.valid = 1; s_nlast.epoch = s_state_epoch; s_nlast.hr = s_hr_draw;
+        s_nlast.key0 = key0; s_nlast.key1 = key1; s_nlast.key2 = key2; s_nlast.fade = fade_prev; s_nlast.p = p;
+        s_nlast.clip[0] = rs->clip_x0; s_nlast.clip[1] = rs->clip_y0; s_nlast.clip[2] = rs->clip_x1; s_nlast.clip[3] = rs->clip_y1;
+        s_nlast.mask_set = rs->mask_set; s_nlast.mask_check = rs->mask_check;
+        s_nlast.tw[0] = rs->tw_mask_x; s_nlast.tw[1] = rs->tw_mask_y; s_nlast.tw[2] = rs->tw_off_x; s_nlast.tw[3] = rs->tw_off_y;
+        s_nlast.semi_mode = rs->semi_mode; s_nlast.dither = s_dither;
+    }
 }
-

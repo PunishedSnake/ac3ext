@@ -51,11 +51,26 @@ these add up to about 27 ms of it.
    boot. `vu1_tris` scales vertices into the target, computes Z and the
    perspective-correct S, T, Q, and kicks. Measured: with screen-space input
    it is no faster than the EE path (the EE still prepares every vertex), so
-   it is off (`g_gs_vu1`) until step 3 gives it real work.
-3. **Terrain on VU1**: the EE sends a tile's projected vertices and its
-   polygon list as they are in memory (VIF UNPACK expands the packed words);
-   VU1 does the backface test, depth cue, Z, fade and the GS packet. Removes
-   most of "terrain polygons" and the terrain share of the native lists.
+   it is off (`g_gs_vu1`) until step 3 gives it real work. Second version:
+   the EE sends each vertex as the PS1's own words (colour, position,
+   texture word, depth/Z/alpha/fraction: 5 words), VIF UNPACK expands them
+   and VU1 does every conversion. Still not faster: per polygon the EE cost
+   is in the polygon itself (bounds, fades, keys) and in state changes,
+   which also cut VU1 batches to two or three polygons each.
+2b. **State kept across ordering-table entries** *(done)*: 63% of the
+   native lists' state setups were the first polygon of a list repeating
+   the previous list's state; the last state is now kept while nothing else
+   touched the GS state (an epoch bumped by every other setup, texture or
+   palette change). 170 -> 119 setups per field.
+3. **Terrain on VU1, with materials**: what the measurements say the VU1
+   path needs: no per-polygon EE work and no batch break per texture. The
+   EE resolves each distinct texture/palette/kind of a tile once (texture
+   cache slot, palette row) into a small material table of GS register
+   values; VIF1 sends the tile's projected vertices and its polygon list
+   straight from memory (DMA REF, no copy); VU1 does the backface test,
+   depth range, depth cue, Z, fade, writes a register packet when the
+   material index changes, and kicks. This is how the PS2 Ace Combats draw
+   their meshes.
 4. **Projection on VU1**: view-space vertices instead of projected ones, so
    VU1 also does the perspective divide at target resolution (exact sub-pixel
    positions without the fraction side channel). Models (lit, depth-cued)

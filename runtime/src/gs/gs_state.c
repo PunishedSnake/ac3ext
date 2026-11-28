@@ -26,9 +26,18 @@ static void tile_both_draw(int t)
 
 /* Draw state for one primitive. Afterwards s_hr_draw says which target it
  * draws into; -1: none, the caller drops the primitive. */
+/* Bumped by everything that may change what the GS's drawing state means
+ * (a full state setup, forgotten shadows, texture or palette data changing):
+ * the native lists keep their last state across ordering-table entries
+ * while it stays the same (gs_native.c). */
+static int s_in_native;
+
+void gsb_set_filter(int on);
 static void apply_state(const RasterState *rs, const PrimState *p, int sprite)
 {
     ZONE(Z_G_STATE);
+    s_state_epoch++;
+    if (!s_in_native) gsb_set_filter(0);
     const int cx0 = clip_x0_of(rs), cx1 = clip_x1_of(rs);
     g_gs_dropped = 0;
     if (s_mirrored) {

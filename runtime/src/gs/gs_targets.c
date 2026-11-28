@@ -101,6 +101,7 @@ static void stage_into(int t, int x, int y, int w, int h)
 /* Forget the drawing state context 2 had (after a staging copy or a clear). */
 static void state_forget(void)
 {
+    s_state_epoch++;
     s_tex0 = s_clamp = s_test = s_alpha = ~0ull;
     s_fba = s_dthe = s_pabe = -1;
     s_tex1_2 = ~0ull;

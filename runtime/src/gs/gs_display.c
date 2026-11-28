@@ -202,6 +202,7 @@ void gsb_display_start(uint32_t disp_start)
 void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
 {
     ZONE(Z_PRESENT);
+    s_state_epoch++;
     static const int widths[4] = { 256, 320, 512, 640 };
     int w = (disp_mode & 0x40) ? 368 : widths[disp_mode & 3];
     int interlaced = (disp_mode & 0x24) == 0x24;

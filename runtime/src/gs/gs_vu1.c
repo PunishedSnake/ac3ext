@@ -16,24 +16,50 @@
  *
  * Compiled as part of gs_backend.c; not built on its own.
  */
-#define VU_BATCH_MAX 84                       /* vertices: 3 + 3 * 84 = 255 qwords, one UNPACK */
-static int s_vb = -1;                         /* index of the open batch's VIF header, -1 = none */
+#define VU_BATCH_MAX 144                      /* vertices: 4 + 3 n output + 4 n input qwords <= 1024 */
+#define VU_INPUT 436                          /* VU1 address of the input records */
+static int s_vb = -1;                         /* 1: a batch is open */
 static int s_vb_n;                            /* vertices in it */
+static uint64_t s_vb_prim;
+static float s_vb_zmul, s_vb_zadd;
+/* the open batch's vertices, one array per UNPACK (the PS1's words) */
+static uint32_t s_vc[VU_BATCH_MAX], s_vxy[VU_BATCH_MAX], s_vuv[VU_BATCH_MAX], s_vex[2 * VU_BATCH_MAX];
 extern const uint8_t vu1_tris_code[], vu1_tris_code_end[];
 int g_gs_vu1 = 0;                             /* (development switch: 0 = EE-built packets) */
+
+#define VIF_STCYCL(cl, wl) (0x01000000u | (wl) << 8 | (cl))
+#define VIF_UNPACK(cmd, n, usn, a) ((uint32_t)(cmd) << 24 | ((uint32_t)(n) & 0xFF) << 16 | (usn) << 14 | (a))
 
 static void gsb_vu_close(void)
 {
     if (s_vb < 0) return;
-    qword *b = &s_pkt[s_cur][s_vb];
-    if (!s_vb_n) { s_n = s_vb; s_vb = -1; return; }
-    const int data = 3 + 3 * s_vb_n;
-    vif_qword(&b[0], VIF_FLUSH, VIF_STCYCL11, VIF_NOP, VIF_UNPACK_V4_32(data, 0));
-    ((uint32_t *)&b[2])[3] = (uint32_t)s_vb_n;            /* offset.w: the count */
-    b[3].lo = (b[3].lo & ~0x7FFFull) | (uint64_t)s_vb_n;  /* GIF tag NLOOP */
-    vif_qword(&s_pkt[s_cur][s_n], VIF_NOP, VIF_NOP, VIF_NOP, VIF_MSCAL(0));
-    s_n++;
     s_vb = -1;
+    const int n = s_vb_n;
+    if (!n) return;
+    room(6 + (6 + 6 * n + 3) / 4);
+    qword *b = &s_pkt[s_cur][s_n];
+    vif_qword(&b[0], VIF_FLUSH, VIF_STCYCL11, VIF_NOP, VIF_UNPACK_V4_32(4, 0));
+    float *sc = (float *)&b[1], *of = (float *)&b[2], *k = (float *)&b[3];
+    const float fx = (float)s_sfx / 65536.0f, fy = (float)s_sfy / 65536.0f;
+    sc[0] = fx; sc[1] = fy; sc[2] = s_vb_zmul; sc[3] = 1.0f / 256.0f;
+    of[0] = 16384.0f * (1.0f - fx); of[1] = 16384.0f * (1.0f - fy); of[2] = s_vb_zadd;
+    ((uint32_t *)of)[3] = (uint32_t)n;
+    k[0] = 16.0f; k[1] = 16384.0f; k[2] = 1.0f / 16.0f; k[3] = 0.0f;
+    b[4].lo = GIF_TAG(n, 1, 1, s_vb_prim & 0x7FF, 0, 3);
+    b[4].hi = 0x512;                                      /* ST, RGBAQ, XYZ2 */
+    uint32_t *w = (uint32_t *)&b[5];
+    *w++ = VIF_STCYCL(4, 1);                              /* one qword of each record per UNPACK */
+    *w++ = VIF_UNPACK(0x6E, n, 1, VU_INPUT + 0);          /* V4-8: colours */
+    memcpy(w, s_vc, 4u * n); w += n;
+    *w++ = VIF_UNPACK(0x65, n, 0, VU_INPUT + 1);          /* V2-16 signed: positions */
+    memcpy(w, s_vxy, 4u * n); w += n;
+    *w++ = VIF_UNPACK(0x6E, n, 1, VU_INPUT + 2);          /* V4-8: texture coordinates */
+    memcpy(w, s_vuv, 4u * n); w += n;
+    *w++ = VIF_UNPACK(0x6D, n, 1, VU_INPUT + 3);          /* V4-16: depth, Z, alpha, fraction */
+    memcpy(w, s_vex, 8u * n); w += 2 * n;
+    *w++ = VIF_MSCAL(0);
+    while (((uintptr_t)w & 15) != 0) *w++ = VIF_NOP;
+    s_n = (int)((qword *)w - s_pkt[s_cur]);
     s_after_vu = 1;
 }
 
@@ -43,47 +69,36 @@ static void gsb_vu_open(uint64_t prim, float zmul, float zadd)
 {
     gsb_vu_close();
     close_direct();
-    room(4 + 3 * VU_BATCH_MAX + 2);
-    s_vb = s_n;
-    qword *b = &s_pkt[s_cur][s_n];
-    float *sc = (float *)&b[1], *of = (float *)&b[2];
-    const float fx = (float)s_sfx / 65536.0f, fy = (float)s_sfy / 65536.0f;
-    sc[0] = fx; sc[1] = fy; sc[2] = zmul; sc[3] = 1.0f / 256.0f;
-    of[0] = 16384.0f * (1.0f - fx); of[1] = 16384.0f * (1.0f - fy); of[2] = zadd; of[3] = 0.0f;
-    b[3].lo = GIF_TAG(0, 1, 1, prim & 0x7FF, 0, 3);
-    b[3].hi = 0x512;                                      /* ST, RGBAQ, XYZ2 */
-    s_n += 4;
+    s_vb = 1;
     s_vb_n = 0;
+    s_vb_prim = prim; s_vb_zmul = zmul; s_vb_zadd = zadd;
 }
+static inline int gsb_vu_same(uint64_t prim, float zmul) { return s_vb >= 0 && s_vb_prim == prim && s_vb_zmul == zmul; }
 
-/* room for three more vertices in the open batch (a new batch with the
- * same setup when it is full); returns where they go */
-static inline qword *gsb_vu_tri(void)
+/* the index of the first of three more vertices in the open batch (a new
+ * batch with the same setup when it is full) */
+static inline int gsb_vu_tri(void)
 {
     if (__builtin_expect(s_vb_n + 3 > VU_BATCH_MAX, 0)) {
-        const qword *b = &s_pkt[s_cur][s_vb];
-        const float *sc = (const float *)&b[1], *of = (const float *)&b[2];
-        const uint64_t prim = (b[3].lo >> 47) & 0x7FF;
-        const float zmul = sc[2], zadd = of[2];
+        const uint64_t prim = s_vb_prim;
+        const float zmul = s_vb_zmul, zadd = s_vb_zadd;
         gsb_vu_open(prim, zmul, zadd);
     }
-    qword *q = &s_pkt[s_cur][s_n];
-    s_n += 9;
+    const int i = s_vb_n;
     s_vb_n += 3;
-    return q;
+    return i;
 }
 
-/* one vertex: texel u, v; colour; x, y in GS 12.4 units (PS1 offset 1024);
- * zin; d = depth for the perspective divide (1: affine) */
-static inline void gsb_vu_vertex(qword *q, int u, int v, uint32_t r, uint32_t g, uint32_t b, uint32_t a,
-                                 int x16, int y16, float zin, float d)
+/* one vertex: the PS1 colour word (r, g, b in the low bytes), the screen
+ * position (x, y: 16 bits each, the draw offset applied), the texture word
+ * (u, v in the low bytes), d (perspective depth, 1 = affine), zin, alpha
+ * and the sub-pixel fraction byte (fx | fy << 4) */
+static inline void gsb_vu_vertex(int i, uint32_t colour, uint32_t xy, uint32_t uv,
+                                 uint32_t d, uint32_t zin, uint32_t a, uint32_t frac)
 {
-    float *t = (float *)&q[0];
-    t[0] = (float)u; t[1] = (float)v; t[2] = 0.0f; t[3] = 0.0f;
-    uint32_t *c = (uint32_t *)&q[1];
-    c[0] = r; c[1] = g; c[2] = b; c[3] = a;
-    float *p = (float *)&q[2];
-    p[0] = (float)x16; p[1] = (float)y16; p[2] = zin; p[3] = d;
+    s_vc[i] = colour; s_vxy[i] = xy; s_vuv[i] = uv;
+    s_vex[2 * i] = d | zin << 16;
+    s_vex[2 * i + 1] = a | frac << 16;
 }
 
 /* the microprogram into VU1 micro memory (at boot) */
