@@ -13,7 +13,7 @@
 static u32 voiceChoice(void)
 {
     const u32 scene = mem_r32(G_SCENE);
-    return K_VOICE_CHOICES + 2 * (4 * ((u32)(mem_r16s(scene + 0x38C))) + mem_r8(scene + 0x956));
+    return K_VOICE_CHOICES + 2 * (4 * ((u32)(mem_r16s(scene + SC_MISSION))) + mem_r8(scene + 0x956));
 }
 
 void o2_sequence_setup(u32 rects)

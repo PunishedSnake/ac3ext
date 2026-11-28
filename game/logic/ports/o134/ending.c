@@ -578,8 +578,10 @@ u32 o3_credits(u32 t, u32 ot, u32 pk)
         mem_w16(t + 0x1534, ((u32)(i)));
     {
         const s32 last = mem_r16s(t + 0x1534);
+        /* a line leaves the top at -49 (JP); the LWT credits use -112 (slti at 8011E580) */
+        const s32 gone = patched_imm(0x8011E580u, 10, -49);
         if (last > 0)
-            for (s32 i = 0; mem_r32s(t + 4 * ((u32)(i)) + 0x54C) < -49;) {
+            for (s32 i = 0; mem_r32s(t + 4 * ((u32)(i)) + 0x54C) < gone;) {
                 mem_w16(t + 0x1532, ((u32)(i + 1)));
                 if (!(++i < last)) break;
             }

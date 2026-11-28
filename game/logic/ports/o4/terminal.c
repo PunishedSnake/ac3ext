@@ -207,11 +207,12 @@ u32 o4_purge_line(u32 i)
     mem_w8(line + 1, mem_r8(K_NEWLINE + 1));
     lib_memset(line + 2, 0, 254);
     libc_strcat(line, mem_r32(K_PURGE_LINES + 4 * i));
-    if (i < 10) libc_strcat(line, K_ESPECIAL);
-    if (i - 10 < 73) libc_strcat(line, K_SPECIAL);
-    if (i - 83 < 21) libc_strcat(line, K_PARAMETER);
-    if (((s32)(i)) >= 104) libc_strcat(line, K_SUBSYSTEM);
-    libc_strcat(line, K_PURGED);
+    /* the suffix strings: translations move them (patched_addr) */
+    if (i < 10) libc_strcat(line, patched_addr(0x800CE35Cu, K_ESPECIAL));
+    if (i - 10 < 73) libc_strcat(line, patched_addr(0x800CE378u, K_SPECIAL));
+    if (i - 83 < 21) libc_strcat(line, patched_addr(0x800CE394u, K_PARAMETER));
+    if (((s32)(i)) >= 104) libc_strcat(line, patched_addr(0x800CE3ACu, K_SUBSYSTEM));
+    libc_strcat(line, patched_addr(0x800CE3BCu, K_PURGED));
     o4_print_text(line, 0);
     return mem_r32(K_PURGE_LINES + 4 * (i + 1)) == 0 ? 1u : 0u;
 }

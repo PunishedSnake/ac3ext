@@ -112,7 +112,7 @@ u32 o2_phase8(void)
         mem_w32(d, mem_r32(d) | 4u);
         if (mem_r8(O() + 0x94) == 4) {
             const u32 s = sc();
-            const u32 a = mem_r16(s + 0x38C), b = mem_r16(s + 0x38E);
+            const u32 a = mem_r16(s + SC_MISSION), b = mem_r16(s + SC_AIRCRAFT);
             mem_w16(s + 0x390, a);
             mem_w16(s + 0x392, b);
         }
@@ -124,7 +124,7 @@ u32 o2_phase8(void)
         const u32 d = mem_r32(K_DISPLAY);
         mem_w32(d, mem_r32(d) | 4u);
         const u32 s = sc();
-        const u32 a = mem_r16(s + 0x38C), b = mem_r16(s + 0x38E);
+        const u32 a = mem_r16(s + SC_MISSION), b = mem_r16(s + SC_AIRCRAFT);
         mem_w16(s + 0x390, a);
         mem_w16(s + 0x392, b);
         return 0x60000004u;
@@ -170,7 +170,7 @@ void o2_menus_init(void)
         mem_w32(O() + 0x84, 5);
     } else if (f2 & 8u) {
         mem_w16(O() + 0x84, 6);
-    } else if (mem_r16s(sc() + 0x38C) == 59) {
+    } else if (mem_r16s(sc() + SC_MISSION) == 59) {
         mem_w16(O() + 0x84, 8);
     }
     mem_w16(O() + 0x86, 0);

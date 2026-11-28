@@ -69,7 +69,7 @@ u32 o2_selector_model_stage(u32 request)
         return 0;
     }
     u32 menu = mem_r32(K_MENU);
-    const u32 group = o2_mission_aircraft_group_index(((u32)(mem_r16s(mem_r32(G_SCENE) + 0x38C))), mem_r32(menu + 0xC0));
+    const u32 group = o2_mission_aircraft_group_index(((u32)(mem_r16s(mem_r32(G_SCENE) + SC_MISSION))), mem_r32(menu + 0xC0));
     const u32 pack = ld_relocate_dir(mem_r32(mem_r32(menu + 0xF4) + 4 * group));
     o2_upload_menu_palette(mem_r32(pack));
     ulz_decode(mem_r32(pack + 4), mem_r32(mem_r32(K_SELECTOR) + 4));

@@ -109,12 +109,12 @@ u32 o2_aircraft_preview_driver(void)
     }
     if (mem_r16s(mem_r32(mem_r32(kMenu) + 0x16C) + 0x46) != 3) return 3;
     if (mem_r8(mem_r32(kPanel) + 0x9D6) == 1) {
-        o2_voice_control(3, mem_r16s(mem_r32(G_SCENE) + 0x38C));
+        o2_voice_control(3, mem_r16s(mem_r32(G_SCENE) + SC_MISSION));
         menu = mem_r32(kMenu); mem_w16(menu + 0x84, 2); mem_w16(menu + 0x86, 0);
     }
     if (mem_r8(mem_r32(kPanel) + 0x9D6) == 2) {
         for (size_t _i1 = 0; _i1 < 3; ++_i1) { const u32 offset = ((const u32[]){0x7Cu, 0x7Du, 0x7Eu})[_i1]; mem_w8(mem_r32(kMenu) + offset, 0); }
-        o2_entry_enter(0, 1); o2_voice_control(3, mem_r16s(mem_r32(G_SCENE) + 0x38C));
+        o2_entry_enter(0, 1); o2_voice_control(3, mem_r16s(mem_r32(G_SCENE) + SC_MISSION));
     }
     return o2_aircraft_panel_release();
 }

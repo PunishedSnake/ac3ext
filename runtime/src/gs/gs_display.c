@@ -130,7 +130,7 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
 
     uint32_t t0 = prof_now();
 #ifdef AC3_GS_HIRES
-    if (depth24 || w > 320 || h > 240)   /* shown 1x: the mirror must be current */
+    if (depth24 || !g_gs_hires || w > 320 || h > 240)   /* shown 1x: the mirror must be current */
         hires_sync_mirror(0, 0, 1024, 512);
 #endif
     if (depth24 && !disp_off) gsb_sync_ee(x0, y0, (w * 3 + 1) / 2, h);   /* only GS-only (stale) tiles */
@@ -147,9 +147,10 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
 #ifdef AC3_GS_HIRES
     /* 2x display: a 16-bit 320x240 (or smaller) framebuffer is shown from its
      * twin; a framebuffer seen for the first time gets one (filled from the
-     * mirror). 24-bit screens (movies) use the twins' pages: they are dropped. */
+     * mirror). 24-bit screens (movies) use the twins' pages: they are dropped,
+     * and so are the twins when the setting is off (the mirror is current). */
     int hr = -1;
-    if (depth24) {
+    if (depth24 || !g_gs_hires) {
         s_hr_off = 1;
         s_hr[0].valid = s_hr[1].valid = 0;
         s_hr_cur = -1;

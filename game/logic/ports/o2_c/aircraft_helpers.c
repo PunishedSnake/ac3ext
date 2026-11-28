@@ -137,7 +137,7 @@ u32 o2_aircraft_intro(void)
 {
     
     GUEST_FRAME(frame, 24);
-    o2_voice_control(1, ((u32)(mem_r16s(mem_r32(G_SCENE) + 0x38C))));
+    o2_voice_control(1, ((u32)(mem_r16s(mem_r32(G_SCENE) + SC_MISSION))));
     o2_aircraft_camera();
     o2_aircraft_markers_draw();
     o2_aircraft_captions_draw();

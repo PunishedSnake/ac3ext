@@ -109,7 +109,8 @@ typedef struct { int valid, x, y, w, h, fbp, stale; } HiresTarget;
 static HiresTarget s_hr[2] = { { 0, 0, 0, 0, 0, HIRES_FBP0, 0 }, { 0, 0, 0, 0, 0, HIRES_FBP1, 0 } };
 static void hires_sync_mirror(int x, int y, int w, int h);
 static int s_hr_draw = -1;
-static int s_hr_off;                 /* 24-bit display: the FMV overwrote the targets */
+static int s_hr_off;                 /* no twins: 24-bit display (the FMV overwrote them) or 2x off */
+extern int g_gs_hires;               /* the RESOLUTION setting (gs_hires.c) */
 static int s_hr_cur = -1;            /* target of the current draw state */
 static uint64_t s_scissor2 = ~0ull;
 static void hires_select(int clip_x0, int clip_y0, int clip_x1, int clip_y1);

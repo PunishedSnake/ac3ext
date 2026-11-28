@@ -36,12 +36,32 @@
     for (size_t k_ = 1; k_ < AC3_COUNT(l_); k_++) if (m_ < l_[k_]) m_ = l_[k_]; m_; })
 #define AC3_MIN_LIST(first, ...) ({ __typeof__(first) l_[] = { first, __VA_ARGS__ }; __auto_type m_ = l_[0]; \
     for (size_t k_ = 1; k_ < AC3_COUNT(l_); k_++) if (l_[k_] < m_) m_ = l_[k_]; m_; })
-#define K_ENGINE_PAGE 0x20u   /* first page of the engine (garage) menus */
+#define K_ENGINE_PAGE 0x20u   /* options dialog: first Re-Sublimation settings page (logic/settings.h) */
 #define AC3_SWAP(a, b) do { __auto_type t_ = (a); (a) = (b); (b) = t_; } while (0)
 
 AC3_INLINE u32 AC3_CLZ32(u32 v) { return v ? (u32)__builtin_clz(v) : 32u; }
 AC3_INLINE u32 AC3_CTZ32(u32 v) { return v ? (u32)__builtin_ctz(v) : 32u; }
 AC3_INLINE u32 AC3_CTO32(u32 v) { return AC3_CTZ32(~v); }   /* std::countr_one */
+
+/* ---- operands that translation patches change ----------------------------
+ * The fan translations (Load Word Team, Project NEMO) edit a few immediates
+ * in the original code: string addresses moved by the new text, a scroll
+ * limit for taller credits. The native code reads such an operand from the
+ * original instruction, which is still loaded in guest memory, so one build
+ * follows whichever translation's data is loaded. JP keeps the value written
+ * in the code (`original`); if the word is not the expected instruction, the
+ * original value is used. (docs/TECHNICAL_NOTES.md lists the edits.) */
+AC3_INLINE s32 patched_imm(u32 insn_at, u32 opcode, s32 original)
+{
+    const u32 w = mem_r32(insn_at);
+    return (w >> 26) == opcode ? (s32)(s16)(w & 0xFFFFu) : original;
+}
+/* An address loaded by lui/addiu whose addiu (opcode 9) is at insn_at. */
+AC3_INLINE u32 patched_addr(u32 insn_at, u32 original)
+{
+    const u32 hi = (original + 0x8000u) & 0xFFFF0000u;
+    return hi + (u32)patched_imm(insn_at, 9, (s32)(original - hi));
+}
 
 /* Logging (upstream log::warn/info/error): silent in the game. */
 #define AC3_LOG_WARN(...)  ((void)0)
@@ -141,6 +161,8 @@ extern struct gte_exact g_gte_exact_fifo[3];
 typedef struct SmoothPose SmoothPose;
 typedef struct SmoothState SmoothState;
 #include "logic/game_vars.h"
+#include "logic/settings.h"
+#include "logic/free_flight.h"
 
 /* Guest registers a function called by address hands back to its caller
  * besides v0 (upstream Game::port_regs). */

@@ -105,6 +105,24 @@ Known gaps: movies run below full speed in PCSX2's software renderer (to be
 measured on hardware; the IPU is the real fix); no real-vblank pacing yet
 (the game runs as fast as the GS backend presents); sound is software-mixed.
 
+## Languages
+
+`tools/resub_build.py` turns the user's discs and translation patches into
+one game folder with every translation as a language (see docs/BUILDING.md).
+A translation is kept as `LANG/<ID>.DLT`, a sector delta against the joined
+Japanese image (runs of DISC1.BIN sectors wherever the translation left them
+alone, wherever they moved, plus the sectors it changed), and `LANG/<ID>.EXE`,
+its ACE3.BIN. With more than one language installed, a menu at boot (drawn
+with gsKit and the console's own ROM font before the game starts) asks which
+one to play, cursor on the last choice; LANGUAGE MENU OFF starts straight
+in the saved one. The music map is made against DISC1.BIN and looked up
+through the delta, so the remastered music plays in every language.
+
+One build runs every translation: the few code operands the patches change
+(string addresses in the purge terminal, the credits' scroll limit) are read
+from the loaded original instructions (`patched_addr`/`patched_imm` in
+game/logic/port.h), and the Load Word Team music fix is applied to all.
+
 ## Remastered music
 
 `python3 tools/music/match_remaster.py GAMEDIR/DISC1.BIN OST.zip -o GAMEDIR`
@@ -116,15 +134,43 @@ each matched XA sector (platform/ps2/music.c), so the game's own streaming
 still drives timing, loops and seeks. Generated from the user's files; never
 committed.
 
+## Settings (in game)
+
+Every enhancement below is a run-time setting, not a build switch. The game's
+OPTIONS screen (Data Swallow, OPTIONS) gets two more buttons under its own,
+DISPLAY and EXTRAS; each opens a page in the dialog's style with the
+settings as rows (up/down to pick, left/right or Circle to change, Cross to
+go back). Changes take effect at once and are saved to `AC3EXT.CFG` in the
+game folder when the page closes; the file can still be edited by hand.
+
+| Page | Setting | Key | Values (default first) |
+|---|---|---|---|
+| DISPLAY | SCREEN | `widescreen` | 4:3, 16:9 |
+| DISPLAY | RESOLUTION | `hires` | 480 LINES (2x), 240 LINES |
+| DISPLAY | VERTICES | `subpixel` | EXACT (sub-pixel), PS1 |
+| DISPLAY | DEPTH BUFFER | `zbuffer` | ON, OFF (needs 480 lines) |
+| EXTRAS | TERRAIN EDGE | `terrain_fade` | FADE, POP IN |
+| EXTRAS | VIEW DISTANCE | `view_distance` | 2X, ORIGINAL, 4X, 8X |
+| EXTRAS | LANGUAGE MENU | `language_menu` | ON (ask at boot), OFF |
+| (boot menu) | language | `language` | 0 Japanese, 1.. LANG/LANGS.TXT |
+
+The table is `game/logic/settings.c` (one row per setting: label, key, page,
+values); the pages are `game/logic/ports/o2_a/engine_pages.c` (drawn with
+the game's own rectangles and font), and the PS2 side, AC3EXT.CFG and the GS
+and GTE switches, is `game/platform/ps2/settings_store.c`. The reference
+build never shows the buttons (`g_settings_menu` stays 0), so the host check
+is unchanged. `TEST_SCRIPT`, `PROF_NATIVE` and the like remain build
+switches: they are development tools, not settings.
+
 ## Display enhancements
 
-- **2x rendering** (default; `make -f Makefile.native GS_HIRES=0` for 1x): the
+- **2x rendering** (default; RESOLUTION setting, `hires=0` for 1x): the
   game's 320x240 framebuffers are drawn at 640x480 through GS context 2;
   the PS1-resolution copy of VRAM is only brought up to date (scaled down)
   when the game reads that region (texture, copy, EE readback, 1x display).
 - **Sub-pixel vertices** (default on): the GTE's projection fractions reach the
   GS (1/16 pixel), so geometry no longer snaps to whole pixels.
-- **Widescreen** (optional): `widescreen=1` in `AC3EXT.CFG` in the game folder.
+- **Widescreen** (optional): SCREEN 16:9 (`widescreen=1`).
   The 3D world is projected with X squeezed to 3/4 (a 16:9 field of view in
   the 4:3 picture; set the TV to stretch / 16:9). The terrain outline, sky,
   horizon, effects and target-marker visibility use the wider view, so the

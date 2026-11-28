@@ -158,14 +158,15 @@ void gsb_z_frame(void)
     z_apply(0);
 }
 
-int g_gs_zbuffer = 1;                                /* option: zbuffer=0 keeps the PS1's ordering only */
-void gsb_set_world_z(int on) { s_world_z = on && g_gs_zbuffer; }
+int g_gs_zbuffer = 1;                                /* setting: 0 keeps the PS1's ordering only */
+int g_gs_hires = 1;                                  /* setting: 0 shows the PS1 framebuffers at 1x */
+void gsb_set_world_z(int on) { s_world_z = on && g_gs_zbuffer && !s_hr_off; }
 int gsb_world_z(void) { return s_world_z; }
 
 #define HIRES_BEGIN int hr_buf = s_cur, hr_start = s_n
 #define HIRES_END() hires_dup(hr_buf, hr_start)
 #else
-int g_gs_zbuffer;
+int g_gs_zbuffer, g_gs_hires;
 void gsb_z_frame(void) {}
 void gsb_set_world_z(int on) { (void)on; }
 int gsb_world_z(void) { return 0; }

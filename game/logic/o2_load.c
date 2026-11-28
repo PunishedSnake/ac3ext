@@ -237,7 +237,7 @@ u32 o2_ld_brief(void)
     
     GUEST_FRAME(f, 0x20);
     const u32 list = req_list();
-    mem_w32(list, ((u32)(mem_r16s(0x80111688u + 2 * ((u32)(mem_r16s(sc() + 0x38C)))))));
+    mem_w32(list, ((u32)(mem_r16s(0x80111688u + 2 * ((u32)(mem_r16s(sc() + SC_MISSION)))))));
     const u32 size = records_size(list, 1);
     mem_w32(O() + 0x1C8, mem_r32(O() + 0x1C8) + size);
     const u32 buf = mem_alloc(size);
@@ -273,7 +273,7 @@ u32 o2_ld_brief_unpack(void)
     mem_w32(K_BRIEF, mem_r32(b));
     o2_upload_pack(mem_r32(b + 0x1C));
     o2_upload_pack(mem_r32(mem_r32(O() + 0x20) + 0x20));
-    const u32 k = 0x8010E674u + 8u * ((u32)(mem_r16s(sc() + 0x38C))) + 1 + 2u * mem_r8(sc() + 0x956);
+    const u32 k = 0x8010E674u + 8u * ((u32)(mem_r16s(sc() + SC_MISSION))) + 1 + 2u * mem_r8(sc() + 0x956);
     u32 pic = 0;
     if (!mem_r8(k)) pic = mem_r32(mem_r32(O() + 0x20) + 0x10);
     else if (mem_r8(k) == 1) pic = mem_r32(mem_r32(O() + 0x20) + 0x14);
@@ -412,12 +412,12 @@ u32 o2_phase0(void)
         if (mem_r8(sc() + 0x3BD) == 0x39) mem_w8(sc() + 0x3BD, 0x25);
         const u32 s2 = sc();
         if (mem_r8(s2 + 0x957) == 1) {
-            const u32 v = mem_r8(0x8010E638u + ((u32)(mem_r16s(s2 + 0x38C))));
+            const u32 v = mem_r8(0x8010E638u + ((u32)(mem_r16s(s2 + SC_MISSION))));
             mem_w16(s2 + 0x954, 0);
-            mem_w16(s2 + 0x38C, v);
+            mem_w16(s2 + SC_MISSION, v);
         }
     }
-    mem_w32(O() + 0x80, o2_brief_kind(mem_r16s(sc() + 0x38C)));
+    mem_w32(O() + 0x80, o2_brief_kind(mem_r16s(sc() + SC_MISSION)));
     for (u32 gi = 0; gi < 3; ++gi) {
         const u32 b = mem_alloc(0x180);
         mem_w32(O() + 4 * gi + 0x16C, b);
@@ -460,7 +460,7 @@ u32 o2_phase0(void)
             mem_w32(O() + 0xC4, 0);
             if (mem_r16s(s + 0x954) == 1) mem_w16(s + 0x954, 3);
             const u32 s2 = sc();
-            if (mem_r32(s2 + 0x96C) & 0x10u) mem_w16(s2 + 0x38C, 0x3B);
+            if (mem_r32(s2 + 0x96C) & 0x10u) mem_w16(s2 + SC_MISSION, 0x3B);
         }
     }
     {
@@ -498,13 +498,13 @@ u32 o2_phase0(void)
     if (mem_r8(s + 0x957) == 1) return 0x4000000u;
     const s32 st = mem_r16s(s + 0x954);
     if (st == 1) {
-        mem_w16(s + 0x38C, mem_r8(s + 0x3BD));
-        if (mem_r32(s + 0x96C) & 0x10u) mem_w16(s + 0x38C, 0x3B);
+        mem_w16(s + SC_MISSION, mem_r8(s + 0x3BD));
+        if (mem_r32(s + 0x96C) & 0x10u) mem_w16(s + SC_MISSION, 0x3B);
     } else if (st == 0 || st == 2) {
-        if (mem_r32(s + 0x96C) & 0x10u) mem_w16(s + 0x38C, 0x3B);
+        if (mem_r32(s + 0x96C) & 0x10u) mem_w16(s + SC_MISSION, 0x3B);
         return 0x4000000u;
     } else if (st == 3) {
-        mem_w16(s + 0x38C, 0x3B);
+        mem_w16(s + SC_MISSION, 0x3B);
     }
     o2_shop_reset();
     o2_sequence_setup(FRAME_AT(f, 16));
@@ -553,7 +553,7 @@ u32 o2_phase2(void)
         o2_group_set(2, 64);
         const u32 s = sc();
         mem_w32(O() + 0x50, 120);
-        const u32 at = s + 4 * ((u32)(mem_r16s(s + 0x38C))) + 0xF3C;
+        const u32 at = s + 4 * ((u32)(mem_r16s(s + SC_MISSION))) + 0xF3C;
         mem_w32(at, mem_r32(at) + ((u32)(mem_r16s(s + 0x958))));
         mem_w32(s + 0x1034, mem_r32(s + 0x1034) + ((u32)(mem_r16s(s + 0x958))));
     }
@@ -584,7 +584,7 @@ u32 o2_phase4(void)
     if (v & 8u) return 0x4000000u;
     if (mem_r8(sc() + 0x95F) == 1) return 0x4000000u;
     if (mem_r8(sc() + 0x95E)) return 0x4000000u;
-    if (mem_r16s(sc() + 0x38C) == 59) return 0x4000000u;
+    if (mem_r16s(sc() + SC_MISSION) == 59) return 0x4000000u;
     const u32 r = o2_front_loader_call(mem_r32(0x80111730u + 4 * mem_r8(O() + 0x7D)));
     const u32 ot = mem_r32(O() + 4 * mem_r32(sc() + 4));
     mem_w32(O() + 8, ot);
@@ -619,7 +619,7 @@ u32 o2_phase5(void)
     mem_w8(O() + 0x7C, 0);
     mem_w8(O() + 0x7D, 0);
     const u32 v = mem_r32(sc() + 0x96C);
-    if (v & 0x20u) mem_w16(sc() + 0x38C, 59);
+    if (v & 0x20u) mem_w16(sc() + SC_MISSION, 59);
     else if (v & 8u) mem_w16(O() + 0x1C6, 3);
     return 0x4000000u;
 }
@@ -670,7 +670,7 @@ u32 o2_p7_setup(void)
         const u32 b = mem_alloc(0x1C);
         mem_w32(mem_r32(mem_r32(G_WORLD) + 0x250) + 4 * i, b);
     }
-    const s32 mission = mem_r16s(sc() + 0x38C);
+    const s32 mission = mem_r16s(sc() + SC_MISSION);
     mem_w32(sc() + 0x964, mem_r32(sc() + 0x964) | 1u);
     o2_unlock_by_mission(mission);
     mem_w32(O() + 0x94, 0);

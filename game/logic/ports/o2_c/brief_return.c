@@ -17,7 +17,7 @@
 
 static u32 missionDisc(void)
 {
-    return mem_r8(K_MISSION_DISC + ((u32)(mem_r16s(mem_r32(G_SCENE) + 0x38C))));
+    return mem_r8(K_MISSION_DISC + ((u32)(mem_r16s(mem_r32(G_SCENE) + SC_MISSION))));
 }
 
 static u32 sceneDisc(u32 booted, u32 drive)

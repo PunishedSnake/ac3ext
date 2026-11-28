@@ -19,7 +19,7 @@ u32 o2_selector_choose(void)
     o2_flag(1, 0);
     const u32 menu = mem_r32(kMenu);
     if (freeSelection()) {
-        if (mem_r16s(scene() + 0x38C) == 42) { o2_flag(3, 2); o2_flag(2, 2); }
+        if (mem_r16s(scene() + SC_MISSION) == 42) { o2_flag(3, 2); o2_flag(2, 2); }
         else {
             o2_flag(2, (mem_r32(scene() + 0x128) & 4u) ? 1 : 0);
             o2_flag(3, (mem_r32(scene() + 0x128) & 8u) ? 1 : 0);
@@ -30,7 +30,7 @@ u32 o2_selector_choose(void)
                           (mem_r32(scene() + 0x128) & 8u) ? 1 : 0);
     }
     o2_flag(4, mem_r16s(mem_r32(menu + 0x16C) + 0x6A) == 2 ? 1 : 0);
-    if (mem_r16s(scene() + 0x38C) != 42) {
+    if (mem_r16s(scene() + SC_MISSION) != 42) {
         const u32 repeat = mem_r32(scene() + 0x130);
         const bool right = (repeat & 8u) != 0, left = !right && (repeat & 4u) != 0;
         if (right || left) {

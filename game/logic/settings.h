@@ -1,0 +1,78 @@
+/*
+ * logic/settings.h - Re-Sublimation settings (the options added to the game).
+ *
+ * Every enhancement is a run-time setting: a row in k_settings, shown on the
+ * two extra pages of the Data Swallow options dialog (ports/o2_a/
+ * engine_pages.c) and kept in AC3EXT.CFG in the game folder. The original
+ * game's own options (sound, controls, ...) are untouched; these sit next to
+ * them.
+ *
+ * The logic side owns the values and the table. What a value does is up to
+ * whoever reads it: settings_apply() copies them into the variables the
+ * renderer and the GTE read each frame, partly here (logic variables) and
+ * partly through platform_settings_apply() (GS and GTE switches of the PS2
+ * build). Storage is the platform's too (platform_settings_save()).
+ *
+ * The reference (host) build never opens the pages: g_settings_menu stays 0
+ * there, so the dialog behaves exactly as the original game.
+ */
+#ifndef AC3_LOGIC_SETTINGS_H
+#define AC3_LOGIC_SETTINGS_H
+
+#include "ac3/types.h"
+
+/* One value per setting, in table order. */
+enum SettingId {
+    SET_WIDESCREEN,      /* 0 4:3, 1 16:9 (anamorphic) */
+    SET_HIRES,           /* 0 PS1 resolution, 1 twice the resolution (480 lines) */
+    SET_SUBPIXEL,        /* 0 whole-pixel vertices, 1 exact sub-pixel vertices */
+    SET_ZBUFFER,         /* 0 the PS1's ordering only, 1 Z buffer for the 3D world (needs SET_HIRES) */
+    SET_TERRAIN_FADE,    /* 0 tiles pop in, 1 tiles fade in at the draw distance */
+    SET_VIEW_DISTANCE,   /* 0 original, 1..3: terrain to 2x, 4x, 8x the distance */
+    SET_LANGUAGE,        /* index into the installed languages (LANG/LANGS.TXT); chosen at boot */
+    SET_LANGUAGE_MENU,   /* 0 boot straight into the chosen language, 1 ask at every boot */
+    SETTING_COUNT
+};
+
+/* Pages of the options dialog (K_ENGINE_PAGE + page). */
+enum SettingPage {
+    PAGE_DISPLAY, PAGE_EXTRAS,
+    SETTING_PAGES,
+    PAGE_HIDDEN = SETTING_PAGES     /* stored, not on a page (the language: picked at boot) */
+};
+
+typedef struct SettingInfo {
+    const char *name;               /* menu label (the game's small font: capitals) */
+    const char *key;                /* AC3EXT.CFG key */
+    u8 page;                        /* enum SettingPage */
+    u8 count;                       /* number of values: 0 .. count - 1 */
+    u8 def;                         /* default */
+    const char *const *labels;      /* count labels, or NULL to show the number */
+} SettingInfo;
+
+extern const SettingInfo k_settings[SETTING_COUNT];
+extern int g_setting[SETTING_COUNT];
+extern int g_settings_menu;         /* the pages are available (set by the platform) */
+extern int g_settings_dirty;        /* changed since the last save */
+
+void settings_defaults(void);
+/* "key=value" (spaces allowed, '#' starts a comment); 1 if it set something. */
+int  settings_parse_line(const char *line);
+/* Writes every setting as "key=value\n" lines; returns the length. */
+int  settings_format(char *buf, int size);
+/* Sets value v (clamped) and pushes it to the game; marks the settings dirty. */
+void settings_set(int id, int v);
+/* Pushes every value to the variables the game reads. */
+void settings_apply(void);
+/* Saves if anything changed (leaving the options pages). */
+void settings_commit(void);
+/* The label of a setting's current value. */
+const char *settings_label(int id);
+
+/* Platform hooks (weak no-ops in the logic). */
+void platform_settings_apply(void);
+void platform_settings_save(void);
+/* Name of installed language i, or NULL past the last one. */
+const char *platform_language_name(int i);
+
+#endif

@@ -635,8 +635,8 @@ u32 t1_phase2(void)
         mem_w8(mem_r32(G_SCENE) + 0x95F, 0);
         const u32 sc = mem_r32(G_SCENE);
         mem_w32(sc + 0x96C, mem_r32(sc + 0x96C) & ~8u);
-        mem_w16(sc + 0x38C, mem_r16(sc + 0x390));
-        mem_w16(sc + 0x38E, mem_r16(sc + 0x392));
+        mem_w16(sc + SC_MISSION, mem_r16(sc + 0x390));
+        mem_w16(sc + SC_AIRCRAFT, mem_r16(sc + 0x392));
     }
     mem_w32(K_STATE, mem_alloc(0xE4));
     for (u32 i = 0; i < 2; ++i) {

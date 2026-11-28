@@ -89,7 +89,7 @@ u32 o2_aircraft_playback_setup(void)
     mem_w16(0x80112E2Eu, 0); mem_w16(0x80112E2Cu, 0);
     mem_w32(panel + 0x9D0, 0); mem_w32(menu + 0x50, 0);
     mem_w8(panel + 0x9D5, mem_r8(panel + 0x9D5) + 1); mem_w8(mem_r32(kPanel) + 0x9D8, 0);
-    o2_voice_control(1, ((u32)(mem_r16s(mem_r32(G_SCENE) + 0x38C))));
+    o2_voice_control(1, ((u32)(mem_r16s(mem_r32(G_SCENE) + SC_MISSION))));
     for (u32 buffer = 0; buffer < 2; ++buffer) {
         const u32 packets = mem_r32(mem_r32(kMenu) + 0x38 + 4 * buffer);
         for (u32 marker = 0; marker < 32; ++marker) {
@@ -127,7 +127,7 @@ u32 o2_aircraft_script_begin(void)
     
     GUEST_FRAME(frame, 32);
     const u32 kMenu = 0x80112DC4u, kPanel = 0x80112DACu, kScripts = 0x801127ACu;
-    const s32 mission = mem_r16s(mem_r32(G_SCENE) + 0x38C);
+    const s32 mission = mem_r16s(mem_r32(G_SCENE) + SC_MISSION);
     if (mem_r16s(kScripts + ((u32)(mission)) * 12) == -1) {
         const u32 menu = mem_r32(kMenu);
         mem_w16(menu + 0x84, mem_r16(menu + 0x84) + 1);
@@ -135,7 +135,7 @@ u32 o2_aircraft_script_begin(void)
     }
     o2_aircraft_panel_alloc(); o2_aircraft_panel_records(); o2_aircraft_panel_slots(); o2_aircraft_panel_reset();
     o2_voice_script(kScripts);
-    s16 faceMode(void) { return mem_r16s(0x80112AACu + ((u32)(mem_r16s(mem_r32(G_SCENE) + 0x38C))) * 4 + 2); }
+    s16 faceMode(void) { return mem_r16s(0x80112AACu + ((u32)(mem_r16s(mem_r32(G_SCENE) + SC_MISSION))) * 4 + 2); }
     if (faceMode() == 1) {
         radio_face(2, 0, 0);
         snd_nothing_a();

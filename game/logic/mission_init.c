@@ -446,7 +446,7 @@ void effects_setup(void)
     effects_reset();
     const u32 sc = mem_r32(G_SCENE);
     if (!(mem_r32(sc + 0x96C) & 0x10u)) return;
-    const s32 mission = mem_r16s(sc + 0x38C);
+    const s32 mission = mem_r16s(sc + SC_MISSION);
     const u32 fl = mem_r16(sc + 0x5E);
     if (mission == 13 || mission == 42 || mission == 56) return;
     if ((fl & 0x1008u) == 0x1008u && mission != 32 && mission != 47 && mission != 53 && mission != 55) {
@@ -957,10 +957,10 @@ void flight_log_init(void)
     mem_w8(a, 0);
     mem_w8(a + 1, 0);
     mem_w16(a + 2, 0);
-    mem_w8(a + 4, mem_r8(sc + 0x38C));
+    mem_w8(a + 4, mem_r8(sc + SC_MISSION));
     mem_w8(a + 11, 4);
     mem_w8(a + 10, 0);
-    mem_w8(a + 5, mem_r8(mem_r32(G_SCENE) + 0x38C));
+    mem_w8(a + 5, mem_r8(mem_r32(G_SCENE) + SC_MISSION));
     mem_w16(a + 8, 0);
     mem_w8(mem_r32(G_SCENE) + 0x956, 0);
     const u32 pos = slot(0) + 8;

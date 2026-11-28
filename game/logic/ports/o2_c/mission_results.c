@@ -46,8 +46,8 @@ u32 o2_mission_result_store(void)
         }
         mem_w32(pilot + 0x6D0, mem_r32(pilot + 0x6D0) + ((u32)(time)));
     }
-    o2_aircraft_unlock_mission(((u32)(mem_r16s(mem_r32(G_SCENE) + 0x38C))));
-    o2_aircraft_unlock_variants(((u32)(mem_r16s(mem_r32(G_SCENE) + 0x38C))));
+    o2_aircraft_unlock_mission(((u32)(mem_r16s(mem_r32(G_SCENE) + SC_MISSION))));
+    o2_aircraft_unlock_variants(((u32)(mem_r16s(mem_r32(G_SCENE) + SC_MISSION))));
     mem_w8(pilot + K_LATEST_RANK + mission, rank);
     if (difficulty < 4) {
         const u32 best = pilot + K_RANKS + K_RANK_STRIDE * difficulty + mission;

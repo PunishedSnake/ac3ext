@@ -1,0 +1,107 @@
+/*
+ * logic/settings.c - Re-Sublimation settings: table, values, AC3EXT.CFG text.
+ *
+ * See settings.h. The table is the single list of options: the menu pages,
+ * the config file and the apply step all walk it, so a new option is one row
+ * here plus whatever reads its value.
+ */
+#include "logic/port.h"
+#include "logic/settings.h"
+
+static const char *const k_off_on[] = { "OFF", "ON" };
+static const char *const k_screen[] = { "4:3", "16:9" };
+static const char *const k_lines[] = { "240 LINES", "480 LINES" };
+static const char *const k_vertices[] = { "PS1", "EXACT" };   /* (the small font has no hyphen) */
+static const char *const k_edge[] = { "POP IN", "FADE" };
+static const char *const k_distance[] = { "ORIGINAL", "2X", "4X", "8X" };
+
+const SettingInfo k_settings[SETTING_COUNT] = {
+    [SET_WIDESCREEN]    = { "SCREEN",        "widescreen",    PAGE_DISPLAY, 2, 0, k_screen },
+    [SET_HIRES]         = { "RESOLUTION",    "hires",         PAGE_DISPLAY, 2, 1, k_lines },
+    [SET_SUBPIXEL]      = { "VERTICES",      "subpixel",      PAGE_DISPLAY, 2, 1, k_vertices },
+    [SET_ZBUFFER]       = { "DEPTH BUFFER",  "zbuffer",       PAGE_DISPLAY, 2, 1, k_off_on },
+    [SET_TERRAIN_FADE]  = { "TERRAIN EDGE",  "terrain_fade",  PAGE_EXTRAS,  2, 1, k_edge },
+    [SET_VIEW_DISTANCE] = { "VIEW DISTANCE", "view_distance", PAGE_EXTRAS,  4, 1, k_distance },
+    [SET_LANGUAGE]      = { "LANGUAGE",      "language",      PAGE_HIDDEN, 16, 0, NULL },
+    [SET_LANGUAGE_MENU] = { "LANGUAGE MENU", "language_menu", PAGE_EXTRAS,  2, 1, k_off_on },
+};
+
+int g_setting[SETTING_COUNT];
+int g_settings_menu;
+int g_settings_dirty;
+
+__attribute__((weak)) void platform_settings_apply(void) {}
+__attribute__((weak)) void platform_settings_save(void) {}
+__attribute__((weak)) const char *platform_language_name(int i) { return i == 0 ? "JAPANESE" : NULL; }
+
+void settings_defaults(void)
+{
+    for (int i = 0; i < SETTING_COUNT; i++)
+        g_setting[i] = k_settings[i].def;
+}
+
+static int clamp_value(int id, int v)
+{
+    return v < 0 ? 0 : v >= k_settings[id].count ? k_settings[id].count - 1 : v;
+}
+
+int settings_parse_line(const char *line)
+{
+    while (*line == ' ' || *line == '\t') line++;
+    if (*line == '#' || *line == 0) return 0;
+    for (int i = 0; i < SETTING_COUNT; i++) {
+        const size_t n = strlen(k_settings[i].key);
+        if (strncmp(line, k_settings[i].key, n) != 0) continue;
+        const char *p = line + n;
+        while (*p == ' ' || *p == '\t') p++;
+        if (*p++ != '=') continue;
+        g_setting[i] = clamp_value(i, atoi(p));
+        return 1;
+    }
+    return 0;
+}
+
+int settings_format(char *buf, int size)
+{
+    int n = snprintf(buf, (size_t)size, "# Ace Combat 3: Electrosphere Re-Sublimation settings\n"
+                                        "# (also changed in game: OPTIONS, DISPLAY and EXTRAS)\n");
+    for (int i = 0; i < SETTING_COUNT && n < size; i++)
+        n += snprintf(buf + n, (size_t)(size - n), "%s=%d\n", k_settings[i].key, g_setting[i]);
+    return n < size ? n : size - 1;
+}
+
+void settings_apply(void)
+{
+    gte_widescreen_on = g_setting[SET_WIDESCREEN];
+    g_terrain_fade = g_setting[SET_TERRAIN_FADE];
+    g_view_distance = g_setting[SET_VIEW_DISTANCE];
+    platform_settings_apply();
+}
+
+void settings_set(int id, int v)
+{
+    v = clamp_value(id, v);
+    if (g_setting[id] == v) return;
+    g_setting[id] = v;
+    g_settings_dirty = 1;
+    settings_apply();
+}
+
+void settings_commit(void)
+{
+    if (!g_settings_dirty) return;
+    platform_settings_save();
+    g_settings_dirty = 0;
+}
+
+const char *settings_label(int id)
+{
+    static char number[12];
+    if (id == SET_LANGUAGE) {
+        const char *name = platform_language_name(g_setting[id]);
+        return name ? name : "?";
+    }
+    if (k_settings[id].labels) return k_settings[id].labels[g_setting[id]];
+    snprintf(number, sizeof number, "%d", g_setting[id]);
+    return number;
+}

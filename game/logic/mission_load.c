@@ -36,9 +36,10 @@ u32 request_mission(void)
     cd_reset(0, 0);
     reverb_off();
     if (mem_r8(mem_r32(G_SCENE) + 0x3A5)) demo_next_mission();
+    free_flight_before_mission();   /* Free Flight: its mission and aircraft (free_flight.h) */
     mem_w8(mem_r32(G_SCENE) + 0x957, 0);
     const u32 sc = mem_r32(G_SCENE);
-    const s32 msn = mem_r16s(sc + 0x38C);
+    const s32 msn = mem_r16s(sc + SC_MISSION);
     mem_w16(sc + 0x958, 0);
     mem_w16(sc + 0x3AC, 0);
     const u32 x = mem_r32(G_EXIT);
@@ -123,7 +124,7 @@ u32 request_briefing(void)
     
     GUEST_FRAME(f, 0x18);
     const u32 x = mem_r32(G_EXIT);
-    const s32 id = mem_r16s(K_BRIEFING_RECORDS + (((u32)(mem_r16s(mem_r32(G_SCENE) + 0x38E))) << 1));
+    const s32 id = mem_r16s(K_BRIEFING_RECORDS + (((u32)(mem_r16s(mem_r32(G_SCENE) + SC_AIRCRAFT))) << 1));
     mem_w32(x + 0x60, ((u32)(id)));
     const u32 at = mem_alloc(records_size(x + 0x60, 1));
     mem_w32(mem_r32(K_LOAD_SCREEN) + 8, 1);
@@ -179,8 +180,8 @@ void demo_next_mission(void)
     mem_w8(sc + 0x3A6, mem_r8(sc + 0x3A6) + 1);
     mem_w8(sc + 0x3A6, mem_r8(sc + 0x3A6) % 37u);
     const u32 e = K_DEMO_MISSIONS + 4 * mem_r8(sc + 0x3A6);
-    mem_w16(sc + 0x38C, mem_r8(e + 2));
-    mem_w16(sc + 0x38E, mem_r8(e + 3));
+    mem_w16(sc + SC_MISSION, mem_r8(e + 2));
+    mem_w16(sc + SC_AIRCRAFT, mem_r8(e + 3));
 }
 
 /* 8002C63C */

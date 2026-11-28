@@ -203,7 +203,7 @@ u32 o2_marker_select(u32 state, u32 timer)
     const u32 screens = mem_r32(K_SCREENS);
     mem_w16(screens + 0x172, state);
     mem_w16(screens + 0x170, timer);
-    const u32 mission = ((u32)(mem_r16s(mem_r32(G_SCENE) + 0x38C)));
+    const u32 mission = ((u32)(mem_r16s(mem_r32(G_SCENE) + SC_MISSION)));
     const u32 mapping = 0x8010ADACu + 4 * mission;
     const u32 row = ((u32)(mem_r16s(mapping)));
     const u32 bit = wrap_shl(1u, ((u32)(mem_r16s(mapping + 2))));

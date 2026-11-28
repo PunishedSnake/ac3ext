@@ -13,7 +13,7 @@ u32 o2_selector_cards(u32 packet, u32 ot)
     const u32 kSelector = 0x80112E10u;
     u32 label(u32 category, u32 offset) {
         const u32 scene = mem_r32(G_SCENE);
-        return o2_aircraft_label(mem_r16s(scene + 0x38C), mem_r16s(scene + 0x38E), category, mem_r8(mem_r32(kSelector) + offset));
+        return o2_aircraft_label(mem_r16s(scene + SC_MISSION), mem_r16s(scene + SC_AIRCRAFT), category, mem_r8(mem_r32(kSelector) + offset));
     }
     mem_w8(FRAME_AT(frame, 64), label(0, 20)); mem_w8(FRAME_AT(frame, 65), label(2, 21));
     const u32 upperIncoming = label(0, 22);

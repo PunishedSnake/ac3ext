@@ -36,8 +36,8 @@ u32 loading_frame(void)
     const u32 at = cd_current();
     const u32 sc = mem_r32(G_SCENE);
     u32 kind = 0;
-    if (at == ((u32)(mem_r16s(K_MISSION_RECORDS + 2u * ((u32)(mem_r16s(sc + 0x38C))))))) kind = 1;
-    else if (at == ((u32)(mem_r16s(K_BRIEFING_RECORDS + 2u * ((u32)(mem_r16s(sc + 0x38E))))))) kind = 2;
+    if (at == ((u32)(mem_r16s(K_MISSION_RECORDS + 2u * ((u32)(mem_r16s(sc + SC_MISSION))))))) kind = 1;
+    else if (at == ((u32)(mem_r16s(K_BRIEFING_RECORDS + 2u * ((u32)(mem_r16s(sc + SC_AIRCRAFT))))))) kind = 2;
     if (kind) {
         mem_w8(mem_r32(K_LOAD_SCREEN) + 6, kind);
         mem_w16(mem_r32(K_LOAD_SCREEN) + 2, ((u32)(load_progress(0))));
@@ -368,7 +368,7 @@ u32 loading_text(u32 ot, u32 p)
     const u32 l = mem_r32(K_LOAD_SCREEN);
     const u32 k = mem_r8(l + 6);
     if (!((k == 1 && mem_r16s(l + 2) > 0) || k == 2)) return p;
-    const u32 s = mem_r32(K_MISSION_NAMES + 4u * ((u32)(mem_r16s(mem_r32(G_SCENE) + 0x38C))));
+    const u32 s = mem_r32(K_MISSION_NAMES + 4u * ((u32)(mem_r16s(mem_r32(G_SCENE) + SC_MISSION))));
     u32 n = 0;
     while (mem_r8(s + n)) ++n;
     const s32 x = ((s32)(0x140u - 8u * n)) >> 1;

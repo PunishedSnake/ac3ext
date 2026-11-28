@@ -59,7 +59,32 @@ make GEN_DIR=work/proj/generated -j$(nproc)
 Result: `build/ac3ext.elf` (≈10.2 MB `.text`, ≈2.6 MB `.bss`). The big generated unit takes a
 couple of minutes at `-O2`.
 
-## 5. Game files (one disc, no swap)
+## 5. Game files: Re-Sublimation builder (native build)
+
+For the native game (`Makefile.native`), one command makes the whole folder
+from your own files, with every translation patch you have as a language:
+
+```sh
+python3 tools/resub_build.py "Disc 1.cue" "Disc 2.cue" -o gamefiles \
+    --patches patches/ --music "OST 2024.zip" --elf build/native/ac3native.elf
+```
+
+- Your Japanese discs (v1.1; a v1.0 pair is converted if the conversion
+  patches are among `--patches`), in either order, are joined into
+  `DISC1.BIN` with `ACE3.BIN`: the Japanese game.
+- Every `.xdelta` under `--patches` is tried on both discs (xdelta3 checks the
+  source); the two discs' patches of one translation form a language. Load
+  Word Team and Project NEMO are recognised by name; `--name KEY=NAME` names
+  others. Each language is stored as `LANG/<ID>.DLT`, a sector delta against
+  `DISC1.BIN` (about 25-35 MB, checked to rebuild the translated disc byte
+  for byte), and `LANG/<ID>.EXE`, listed in `LANG/LANGS.TXT`. The game asks
+  for the language at boot (it can be switched off in OPTIONS, EXTRAS).
+- `--music`: the 2024 remastered album (folder or zip, FLAC/MP3/WAV) matched
+  into `MUSIC/` (tools/music/match_remaster.py); it plays in every language.
+- Needs `xdelta3`, about 3 GB of temporary space in the folder; your inputs
+  are only read. Keep the folder for yourself: it is made from your discs.
+
+## 5b. Game files for the recompiled build (one disc, no swap)
 
 One command turns your two disc images into the game folder:
 

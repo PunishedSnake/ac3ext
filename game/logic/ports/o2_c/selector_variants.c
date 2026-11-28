@@ -60,7 +60,7 @@ u32 o2_selector_variants_tick(void)
     const u32 selector = mem_r32(K_SELECTOR), row = mem_r8(selector + K_ACTIVE_ROW);
     if (row <= 1) {
         const u32 currentScene = mem_r32(G_SCENE);
-        const u32 label = o2_aircraft_label(mem_r16s(currentScene + 0x38C), mem_r16s(currentScene + 0x38E), row ? 2 : 0, mem_r8(selector + K_WANTED_VARIANT + row));
+        const u32 label = o2_aircraft_label(mem_r16s(currentScene + SC_MISSION), mem_r16s(currentScene + SC_AIRCRAFT), row ? 2 : 0, mem_r8(selector + K_WANTED_VARIANT + row));
         mem_w8(mem_r32(K_SELECTOR) + 0x119, label);
         return label;
     }
@@ -82,24 +82,24 @@ u32 o2_selector_commit_tick(void)
             const u32 selector = mem_r32(K_SELECTOR);
             mem_w16(selector, 3); mem_w32(selector + 16, mem_r32(selector + 16) & ~2u);
             u32 scene = mem_r32(G_SCENE);
-            const s32 aircraft = o2_aircraft_id(mem_r16s(scene + 0x38C), mem_r32(mem_r32(K_MENU) + 0xC0));
-            scene = mem_r32(G_SCENE); mem_w16(scene + 0x38E, aircraft);
+            const s32 aircraft = o2_aircraft_id(mem_r16s(scene + SC_MISSION), mem_r32(mem_r32(K_MENU) + 0xC0));
+            scene = mem_r32(G_SCENE); mem_w16(scene + SC_AIRCRAFT, aircraft);
             for (u32 row = 0; row < 2; ++row) {
                 scene = mem_r32(G_SCENE);
-                const u32 variant = o2_aircraft_default_variant(mem_r16s(scene + 0x38C), mem_r16s(scene + 0x38E), row);
+                const u32 variant = o2_aircraft_default_variant(mem_r16s(scene + SC_MISSION), mem_r16s(scene + SC_AIRCRAFT), row);
                 mem_w8(mem_r32(K_SELECTOR) + K_WANTED_VARIANT + row, variant);
                 mem_w8(mem_r32(K_SELECTOR) + K_CURRENT_VARIANT + row, variant);
             }
             for (u32 row = 0; row < 2; ++row) {
                 scene = mem_r32(G_SCENE);
                 mem_w8(mem_r32(K_SELECTOR) + K_VARIANT_COUNTS + row,
-                      o2_aircraft_variant(mem_r16s(scene + 0x38C), mem_r16s(scene + 0x38E), row));
+                      o2_aircraft_variant(mem_r16s(scene + SC_MISSION), mem_r16s(scene + SC_AIRCRAFT), row));
             }
         }
         if (mem_r16s(mem_r32(K_SELECTOR) + 2) == 2) {
             cd_reset(0, 0);
             u32 scene = mem_r32(G_SCENE);
-            const s32 mission = mem_r16s(scene + 0x38C);
+            const s32 mission = mem_r16s(scene + SC_MISSION);
             if (mem_r16s(0x801127ACu + 12 * ((u32)(mission))) != -1 && !(mem_r32(scene + 0x96C) & 16)) {
                 o2_entry_enter(0, 5); o2_entry_enter(0, 6);
                 mem_w32(FRAME_AT(frame, 16), 496); mem_w32(FRAME_AT(frame, 20), 0);
@@ -109,7 +109,7 @@ u32 o2_selector_commit_tick(void)
                 for (size_t _i2 = 0; _i2 < 3; ++_i2) { const u32 offset = ((const u32[]){0x7Cu, 0x7Du, 0x7Eu})[_i2]; mem_w8(mem_r32(K_MENU) + offset, 0); }
                 o2_entry_enter(0, 1);
                 scene = mem_r32(G_SCENE);
-                if (mem_r32(scene + 0x96C) & 16) mem_w16(scene + 0x38C, 59);
+                if (mem_r32(scene + 0x96C) & 16) mem_w16(scene + SC_MISSION, 59);
             }
             for (u32 soundId = 93; soundId <= 97; ++soundId)
                 mem_w32(mem_r32(K_MENU) + 0x130 + 4 * (soundId - 93), sound_play(soundId));
@@ -140,19 +140,19 @@ u32 o2_selector_alloc(void)
         if (rank & 1) for (size_t _i3 = 0; _i3 < 10; ++_i3) { const u32 offset = ((const u32[]){0x993u, 0x994u, 0x995u, 0x996u, 0x997u, 0x998u, 0x975u, 0x976u, 0x986u, 0x987u})[_i3]; mem_w8(mem_r32(G_SCENE) + offset, 1); }
         const u32 menu = mem_r32(K_MENU);
         scene = mem_r32(G_SCENE); mem_w16(menu + 0x262, 0); mem_w16(menu + 0x260, 0);
-        if (mem_r16s(scene + 0x38C) == 42) {
+        if (mem_r16s(scene + SC_MISSION) == 42) {
             mem_w16(menu + 0x1E0, 24); mem_w16(menu + 0x262, 1);
         } else {
             for (u32 aircraft = 0; aircraft < 64; ++aircraft) {
                 if (mem_r8(scene + 0x974 + aircraft) != 1 || aircraft == 24) continue;
                 const s32 index = mem_r16s(menu + 0x262);
                 mem_w16(menu + 0x1E0 + 2 * ((u32)(index)), aircraft);
-                if (mem_r16s(scene + 0x38E) == ((s32)(aircraft))) mem_w16(menu + 0x260, mem_r16(menu + 0x262));
+                if (mem_r16s(scene + SC_AIRCRAFT) == ((s32)(aircraft))) mem_w16(menu + 0x260, mem_r16(menu + 0x262));
                 mem_w16(menu + 0x262, mem_r16(menu + 0x262) + 1);
             }
         }
         const s32 selected = mem_r16s(menu + 0x260); mem_w32(menu + 0xC0, selected);
-        if (mem_r16s(menu + 0x1E0 + 2 * ((u32)(selected))) != mem_r16s(scene + 0x38E)) {
+        if (mem_r16s(menu + 0x1E0 + 2 * ((u32)(selected))) != mem_r16s(scene + SC_AIRCRAFT)) {
             mem_w32(menu + 0xC0, 0); mem_w16(menu + 0x260, 0);
         }
         mem_w32(mem_r32(K_MENU) + 0xC4, 0);

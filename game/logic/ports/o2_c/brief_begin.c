@@ -20,16 +20,16 @@ u32 o2_campaign_brief_begin(void)
     GUEST_FRAME(frame, 32);
     const u32 scene = mem_r32(G_SCENE);
     mem_w32(scene + 0x96C, (mem_r32(scene + 0x96C) | 0x80u) & ~0x40u);
-    const s32 mission = mem_r16s(scene + 0x38C);
+    const s32 mission = mem_r16s(scene + SC_MISSION);
     const u32 missionKind = mem_r8(K_MISSION_KINDS + ((u32)(mission)));
     if (missionKind == 0) {
         mem_w32(mem_r32(K_MENU) + 0x94, 0x60000002u);
         mem_w16(scene + 0x954, 1);
     } else if (missionKind == 2) {
         if (mission == 16) mem_w8(scene + 0x3A8, 8);
-        if (mem_r16s(mem_r32(G_SCENE) + 0x38C) == 37) {
+        if (mem_r16s(mem_r32(G_SCENE) + SC_MISSION) == 37) {
             mem_w8(mem_r32(G_SCENE) + 0x3A8, 26);
-            mem_w16(mem_r32(G_SCENE) + 0x38C, 57);
+            mem_w16(mem_r32(G_SCENE) + SC_MISSION, 57);
         }
         mem_w32(mem_r32(G_SCENE) + 0x3A0, missionKind);
         mem_w16(mem_r32(G_SCENE) + 0x954, 1);

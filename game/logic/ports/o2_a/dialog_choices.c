@@ -44,7 +44,8 @@ void o2_dialog_first_choice_apply(void)
         mem_w16(mem_r32(K_MENU) + 134, 0); mem_w8(current, 10);
         o2_group_set(2, 0); o2_group_set(0, 0);
     }
-    
+    /* the Re-Sublimation settings buttons (engine_pages.c) open their pages */
+    if (g_settings_menu && (choice == 6 || choice == 7)) mem_w8(current, K_ENGINE_PAGE + choice - 6);
     o2_fade_set(1, 1, 0, 40);
     mem_w8(dialog() + 1, 0);
     o2_fade_set(2, 1, 0, 40); sound_play(90);
@@ -62,7 +63,7 @@ u32 o2_dialog_first_choice_input(void)
     bool moved = false;
     
     void move(u32 choice) { moved = true; mem_w8(dialog() + 4, choice); }
-    const bool more = NULL != NULL;
+    const bool more = g_settings_menu != 0;   /* the two settings buttons (engine_pages.c) */
     switch (mem_r8(dialog() + 4)) {
     case 0:
         if ((repeat() & 3) && !locked) move(2);

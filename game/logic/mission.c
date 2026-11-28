@@ -276,7 +276,7 @@ static void music_play_command_37h(u32 k)
 {
     if (k != 255 && mem_r8(MUSIC_FIX_STATE) == MUSIC_FIX_STATE_VALUE)
         k = MUSIC_FIX_SELECTOR;
-    music_play(k);
+    music_play(free_flight_music(k));   /* Free Flight may choose the track */
 }
 
 /* 8005F0E4 */

@@ -1313,7 +1313,7 @@ void t1_n19_0(void)
     const u32 st = mem_r32(K_STATE);
     mem_w32(st + 0xD4, 0);
     mem_w16(st + 0x4E, mem_r16(st + 0x4E) + 1);
-    mem_w16(scene() + 0x38C, 1);
+    mem_w16(scene() + SC_MISSION, 1);
     t1_cursor(0x6F, 0x96, 0, 1);
 }
 

@@ -31,15 +31,15 @@ identical to the reference; only the output path changes.
 - Longer view distance: draw terrain and objects beyond the PS1 far plane,
   with fog to blend.
 
-## 3. Game-file builder (later)
+## 3. Game-file builder (tools/resub_build.py; in progress)
 
 One tool that takes only the user's own files and produces the finished PS2
 game folder:
 
-- checks and merges the two discs (done today by tools/prepare_gamefiles.py),
-- applies the chosen translation patch (Load Word Team, Project NEMO),
-- replaces the music with the 2024 remastered soundtrack when given (done as
-  tools/music/match_remaster.py: 23 of the 43 tracks are found in the game's
+- checks and merges the two discs, applies every translation patch given
+  as its own language (done: tools/resub_build.py, language menu at boot),
+- replaces the music with the 2024 remastered soundtrack when given (done:
+  --music runs tools/music/match_remaster.py: 23 of the 43 tracks are found in the game's
   music channels; the others are not used in-game in that form),
 - re-encodes data into native PS2 formats (textures for the GS, sound
   banks for SPU2, movies for the IPU),

@@ -1,0 +1,59 @@
+/*
+ * platform/ps2/settings_store.c - the Re-Sublimation settings on the PS2:
+ * AC3EXT.CFG in the game folder, and the switches of the GS backend and the
+ * GTE that the settings drive.
+ *
+ * AC3EXT.CFG holds "key=value" lines (logic/settings.c lists the keys). It is
+ * read once at boot and rewritten whenever the settings pages close with a
+ * change; editing it by hand still works. A missing file means defaults.
+ */
+#include "logic/port.h"
+#include "logic/settings.h"
+
+#include <stdio.h>
+
+FILE *storage_open_mode(const char *name, const char *mode);
+void rt_log(const char *fmt, ...);
+
+extern int gte_subpixel_on, gte_note_on, gte_fast_on;   /* platform/gte */
+extern int g_gs_zbuffer, g_gs_hires;                     /* runtime/src/gs */
+
+#define CFG_NAME "AC3EXT.CFG"
+
+void settings_load(void)
+{
+    settings_defaults();
+    FILE *f = storage_open_mode(CFG_NAME, "r");
+    if (f) {
+        char line[96];
+        while (fgets(line, sizeof line, f))
+            settings_parse_line(line);
+        fclose(f);
+    }
+    g_settings_menu = 1;
+    g_settings_dirty = 0;
+    settings_apply();
+}
+
+void platform_settings_save(void)
+{
+    char text[1024];
+    const int n = settings_format(text, sizeof text);
+    FILE *f = storage_open_mode(CFG_NAME, "w");
+    if (!f || fwrite(text, 1, (size_t)n, f) != (size_t)n)
+        rt_log("settings: could not write " CFG_NAME "\n");
+    if (f) fclose(f);
+}
+
+void platform_settings_apply(void)
+{
+    gte_subpixel_on = g_setting[SET_SUBPIXEL];
+    /* the GTE notes projected vertices for any of the enhancements that use them */
+    gte_note_on = g_setting[SET_SUBPIXEL] || g_setting[SET_TERRAIN_FADE] || g_setting[SET_VIEW_DISTANCE];
+    gte_fast_on = g_setting[SET_SUBPIXEL];   /* VU0 projection, which keeps the exact fractions */
+    g_gs_hires = g_setting[SET_HIRES];
+    g_gs_zbuffer = g_setting[SET_ZBUFFER];
+    rt_log("settings: widescreen %d, 480 lines %d, sub-pixel %d, Z buffer %d, terrain fade %d, view distance %d\n",
+           g_setting[SET_WIDESCREEN], g_setting[SET_HIRES], g_setting[SET_SUBPIXEL], g_setting[SET_ZBUFFER],
+           g_setting[SET_TERRAIN_FADE], g_setting[SET_VIEW_DISTANCE]);
+}

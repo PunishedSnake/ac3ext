@@ -174,7 +174,7 @@ u32 o2_cinematic_tick(void)
     if (exit == 1) {
         const u32 menu = mem_r32(K_MENU);
         mem_w16(menu + 0x84, 2); mem_w16(menu + 0x86, 0);
-        mem_w16(mem_r32(G_SCENE) + 0x38C, mem_r8(state + 6 + mem_r8(state + 4) + 4 * mem_r8(state + 5)));
+        mem_w16(mem_r32(G_SCENE) + SC_MISSION, mem_r8(state + 6 + mem_r8(state + 4) + 4 * mem_r8(state + 5)));
         return heap_set(mem_r32(menu + 0x28));
     }
     if (exit == 2) {

@@ -15,6 +15,9 @@
 #ifndef G_SLOTS
 #define G_SLOTS 0x800BCE5Cu
 #endif
+/* Scene fields named for Free Flight (logic/free_flight.h). */
+#define SC_MISSION  0x38C   /* s16: mission number, 0..59 */
+#define SC_AIRCRAFT 0x38E   /* s16: the player's aircraft, 1..36 */
 #ifndef G_SCENE
 #define G_SCENE 0x800BCE60u
 #endif

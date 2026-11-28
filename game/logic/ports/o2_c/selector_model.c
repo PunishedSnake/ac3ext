@@ -192,10 +192,10 @@ u32 o2_selector_commit_variants(void)
     GUEST_FRAME(frame, 24);
     const u32 kSelector = 0x80112E10u;
     u32 scene = mem_r32(G_SCENE);
-    const u32 aircraftKind = o2_aircraft_label(((u32)(mem_r16s(scene + 0x38C))), ((u32)(mem_r16s(scene + 0x38E))), 0, mem_r8(mem_r32(kSelector) + 20));
+    const u32 aircraftKind = o2_aircraft_label(((u32)(mem_r16s(scene + SC_MISSION))), ((u32)(mem_r16s(scene + SC_AIRCRAFT))), 0, mem_r8(mem_r32(kSelector) + 20));
     if (aircraftKind < 6) mem_w8(mem_r32(G_SCENE) + 0x3A9, aircraftKind + 1);
     scene = mem_r32(G_SCENE);
-    const u32 weaponKind = o2_aircraft_label(((u32)(mem_r16s(scene + 0x38C))), ((u32)(mem_r16s(scene + 0x38E))), 1, mem_r8(mem_r32(kSelector) + 21));
+    const u32 weaponKind = o2_aircraft_label(((u32)(mem_r16s(scene + SC_MISSION))), ((u32)(mem_r16s(scene + SC_AIRCRAFT))), 1, mem_r8(mem_r32(kSelector) + 21));
     if (weaponKind >= 9) return 0x800D0000u;
     const u32 weaponType[] = {0, 1, 2, 1, 4, 10, 7, 1, 6};
     const u32 weaponVariant[] = {0, 1, 2, 3, 4, 10, 7, 5, 6};
