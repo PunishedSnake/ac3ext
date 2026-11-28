@@ -105,7 +105,15 @@ void gsb_native_world(RasterState *rs, const NativePoly *pool, int count, uint8_
     native_draw_list(rs, pool, list, n, 1, done);
 }
 
+static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const NativePoly **list, int count, int mode, uint8_t *done);
 static void native_draw_list(RasterState *rs, const NativePoly *pool, const NativePoly **list, int count, int mode, uint8_t *done)
+{
+    gsb_set_filter(1);
+    native_draw_list_body(rs, pool, list, count, mode, done);
+    gsb_set_filter(0);
+}
+
+static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const NativePoly **list, int count, int mode, uint8_t *done)
 {
     uint32_t key0 = 0, key1 = 0, key2 = 0;
     int have_state = 0, fade_prev = -2;

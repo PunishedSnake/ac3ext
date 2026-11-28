@@ -123,15 +123,28 @@ void gsb_polygon(RasterState *rs, const uint32_t *cmd)
 #else
     const int twin = 0;
 #endif
-    AD_PUT(q, GS_REG_PRIM, prim_bits(quad ? 4 : 3, &p) | (twin ? 1ull << 9 : 0));   /* quad = strip 0-1-2, 1-2-3 */
+    /* perspective-correct texturing (TEXTURES setting) when every vertex's
+     * depth came with the packet's notes: models, effects in the world */
+    int persp = tex && g_gs_perspective;
+    for (int i = 0; persp && i < n; i++)
+        persp = vz[i] > 0;
+    const uint64_t prim = prim_bits(quad ? 4 : 3, &p) | (twin ? 1ull << 9 : 0);
+    AD_PUT(q, GS_REG_PRIM, persp ? prim & ~(1ull << 8) : prim);   /* quad = strip 0-1-2, 1-2-3 */
     int base_u = (tex && p.depth >= 2) ? p.tpx : 0, base_v = (tex && p.depth >= 2) ? p.tpy : 0;
+    const float inv_w = p.depth >= 2 ? 1.0f / 1024.0f : 1.0f / 256.0f, inv_h = p.depth >= 2 ? 1.0f / 512.0f : 1.0f / 256.0f;
     uint32_t a = (tex ? 0x80u : 0u);
     for (int i = 0; i < n; i++) {
         uint32_t c = g ? col[i] : col[0];
         uint32_t r = c & 0xFF, gg = (c >> 8) & 0xFF, b = (c >> 16) & 0xFF;
         if (p.raw) r = gg = b = 0x80;
-        AD_PUT(q, GS_REG_RGBAQ, GS_SET_RGBAQ(r, gg, b, a, 0));
-        if (tex) AD_PUT(q, GS_REG_UV, GS_SET_UV((base_u + vu[i]) << 4, (base_v + vv[i]) << 4));
+        if (persp) {
+            const float qf = 1.0f / (float)vz[i];
+            AD_PUT(q, GS_REG_RGBAQ, GS_SET_RGBAQ(r, gg, b, a, fbits(qf)));
+            AD_PUT(q, GS_REG_ST, GS_SET_ST(fbits((float)(base_u + vu[i]) * inv_w * qf), fbits((float)(base_v + vv[i]) * inv_h * qf)));
+        } else {
+            AD_PUT(q, GS_REG_RGBAQ, GS_SET_RGBAQ(r, gg, b, a, 0));
+            if (tex) AD_PUT(q, GS_REG_UV, GS_SET_UV((base_u + vu[i]) << 4, (base_v + vv[i]) << 4));
+        }
         int x16 = sqx(((vx[i] + 1024) << 4) + fx[i]), y16 = ((vy[i] + 1024) << 4) + fy[i];
         if (twin) { x16 = (2 * x16 - (1024 << 4)) & 0xFFFF; y16 = (2 * y16 - (1024 << 4)) & 0xFFFF; }
 #ifdef AC3_GS_HIRES

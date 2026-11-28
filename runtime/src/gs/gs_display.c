@@ -171,14 +171,23 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
         }
     }
     if (hr >= 0) {
-        if (s_crt_mode != 2) {
-            s_crt_mode = 2;
-            SetGsCrt(1, 2, 0);                                      /* NTSC interlaced, as the 480-line PS1 modes (all 480 lines) */
+        /* VIDEO OUTPUT setting: 480p (component/D-terminal: every line every
+         * frame) or NTSC 480i */
+        const int crt = g_gs_480p ? 3 : 2;
+        if (s_crt_mode != crt) {
+            s_crt_mode = crt;
+            if (crt == 3) SetGsCrt(0, 0x50, 0);                     /* 480p (DTV) */
+            else SetGsCrt(1, 2, 0);                                 /* NTSC interlaced, as the 480-line PS1 modes (all 480 lines) */
         }
-        int magh2 = (2560 + w) / (2 * w) - 1;
         *GS_REG_PMODE = GS_SET_PMODE(1, 0, 1, 0, 0, 0xFF);
         *GS_REG_DISPFB1 = GS_SET_DISPFB(s_hr[hr].fbp, 10, GS_PSM_16, 0, 0);
-        *GS_REG_DISPLAY1 = GS_SET_DISPLAY(652, 50, magh2, 0, 2 * w * (magh2 + 1) - 1, 2 * h - 1);
+        if (crt == 3) {   /* 27 MHz: two clocks per pixel, 640 wide */
+            const int magh3 = (1280 + w) / (2 * w) - 1;
+            *GS_REG_DISPLAY1 = GS_SET_DISPLAY(290, 35, magh3, 0, 2 * w * (magh3 + 1) - 1, 2 * h - 1);
+        } else {
+            const int magh2 = (2560 + w) / (2 * w) - 1;
+            *GS_REG_DISPLAY1 = GS_SET_DISPLAY(652, 50, magh2, 0, 2 * w * (magh2 + 1) - 1, 2 * h - 1);
+        }
         *GS_REG_BGCOLOR = GS_SET_BGCOLOR(0, 0, 0);
         return;
     }
@@ -215,6 +224,9 @@ int gsb_init(void)
 #ifdef AC3_GS_HIRES
     ad(GS_REG_ZBUF_2, GS_SET_ZBUF(0, 0, 1));
     ad(GS_REG_TEX1_2, GS_SET_TEX1(0, 0, 0, 0, 0, 0, 0));
+#ifdef AC3_GS_HIRES
+    s_tex1_2 = GS_SET_TEX1(0, 0, 0, 0, 0, 0, 0);
+#endif
     ad(GS_REG_FRAME_2, GS_SET_FRAME(HIRES_FBP0, 10, GS_PSM_16, 0));
 #endif
     ad(GS_REG_XYOFFSET_1, GS_SET_XYOFFSET(1024 << 4, 1024 << 4));

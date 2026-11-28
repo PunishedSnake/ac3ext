@@ -95,7 +95,8 @@ static inline qword *ad_reserve(int k)
 /* the bits of a float, for ST and Q */
 static inline uint32_t fbits(float f) { union { float f; uint32_t u; } c = { f }; return c.u; }
 
-int g_gs_perspective = 1;            /* TEXTURES setting: perspective-correct native polygons */
+int g_gs_perspective = 1;
+int g_gs_480p;                       /* VIDEO OUTPUT setting: 480p instead of 480i (2x screens) */            /* TEXTURES setting: perspective-correct native polygons */
 
 /* ---- GS register state cache ---- */
 static uint64_t s_tex0 = ~0ull, s_clamp = ~0ull, s_test = ~0ull, s_alpha = ~0ull, s_scissor = ~0ull, s_texclut = ~0ull;

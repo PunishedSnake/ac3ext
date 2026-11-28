@@ -29,7 +29,7 @@ variables used before they are set, and frame-count timing (needed for 60 fps).
 |---|---|
 | Saves on the memory card as a PS2 title (own directory, one file per save file, icon.sys and an original Browser icon from the builder) instead of a PS1 card image | **done** (an icon from the game's own aircraft models, made by the builder from the user's files: planned) |
 | DualShock 2 driven natively: analog locked, pressure buttons, motors | **done** |
-| Pressure-sensitive throttle and air brake in flight | planned (pressures are read; the flight code still takes on/off) |
+| Pressure-sensitive throttle and air brake in flight (PRESSURE THROTTLE) | **done**: the accelerate and brake buttons, wherever the key config puts them, become the game's analog throttle axis |
 | Movies on the IPU | **done** |
 | Sound on SPU2 | **done** |
 
@@ -38,14 +38,14 @@ variables used before they are set, and frame-count timing (needed for 60 fps).
 | Item | Status |
 |---|---|
 | 2x resolution, widescreen, sub-pixel vertices, Z buffer, terrain fade, view distance | **done** |
-| Perspective-correct texturing (no affine warping) | **done** for native polygons (terrain, far terrain: TEXTURES setting); PS1-packet models and effects follow with the unified draw path |
+| Perspective-correct texturing (no affine warping) | **done**: terrain, far terrain, and every model and effect polygon whose vertex depths come with it (TEXTURES) |
 | Dither off (DITHER setting) | **done** |
 | 32-bit colour buffers | blocked for now: two 2x 32-bit twins, the Z buffer and the PS1 VRAM mirror do not fit the GS's 4 MB together; needs the unified draw path (no mirror for the 3D world) |
-| Texture filtering and mipmaps for the ground (HUD and atlases stay sharp) | planned |
+| Texture filtering for the ground (FILTERING); sprites and models stay sharp (their transparent texels would fringe) | **done**; mipmaps planned |
 | GS per-vertex fog instead of the PS1 colour blend | planned |
 | Edge antialiasing, banding-free sky | planned |
 | Model and object draw distance / LOD | planned |
-| 480p progressive output | planned |
+| 480p progressive output (VIDEO OUTPUT) | **done** (2x screens; movies stay 480i) |
 | Unified native draw path for effects and sky | planned |
 
 ## Speed

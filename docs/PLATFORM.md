@@ -170,10 +170,13 @@ game folder when the page closes; the file can still be edited by hand.
 | DISPLAY | DEPTH BUFFER | `zbuffer` | ON, OFF (needs 480 lines) |
 | DISPLAY | TEXTURES | `perspective` | CORRECT (perspective-correct), PS1 (affine) |
 | DISPLAY | DITHER | `dither` | ON (as the game asks), OFF |
+| DISPLAY | FILTERING | `filter` | OFF, ON (bilinear on the ground; sprites and models stay sharp) |
+| DISPLAY | VIDEO OUTPUT | `output` | 480I, 480P (component / D-terminal) |
 | EXTRAS | TERRAIN EDGE | `terrain_fade` | FADE, POP IN |
 | EXTRAS | VIEW DISTANCE | `view_distance` | 2X, ORIGINAL, 4X, 8X |
 | EXTRAS | LANGUAGE MENU | `language_menu` | ON (ask at boot), OFF |
 | EXTRAS | BUG FIXES | `fixes` | FIXED, ORIGINAL (legacy bugs, docs/ENHANCEMENTS.md) |
+| EXTRAS | PRESSURE THROTTLE | `pressure` | ON (accelerate/brake follow how hard they are pressed), OFF |
 | (boot menu) | language | `language` | 0 Japanese, 1.. LANG/LANGS.TXT |
 
 The table is `game/logic/settings.c` (one row per setting: label, key, page,

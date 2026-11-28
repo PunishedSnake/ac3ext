@@ -29,11 +29,14 @@ enum SettingId {
     SET_ZBUFFER,         /* 0 the PS1's ordering only, 1 Z buffer for the 3D world (needs SET_HIRES) */
     SET_PERSPECTIVE,     /* 0 affine textures (PS1), 1 perspective-correct where depths are known */
     SET_DITHER,          /* 0 no dithering, 1 the PS1's dither pattern where the game asks for it */
+    SET_OUTPUT,          /* 0 480i, 1 480p (component / D-terminal; 2x screens) */
+    SET_FILTER,          /* 0 sharp texels, 1 bilinear filtering for the 3D world */
     SET_TERRAIN_FADE,    /* 0 tiles pop in, 1 tiles fade in at the draw distance */
     SET_VIEW_DISTANCE,   /* 0 original, 1..3: terrain to 2x, 4x, 8x the distance */
     SET_LANGUAGE,        /* index into the installed languages (LANG/LANGS.TXT); chosen at boot */
     SET_LANGUAGE_MENU,   /* 0 boot straight into the chosen language, 1 ask at every boot */
     SET_FIXES,           /* 0 original behaviour, 1 legacy bugs fixed (docs/ENHANCEMENTS.md) */
+    SET_PRESSURE,        /* 0 on/off throttle buttons, 1 analog from the DualShock 2's button pressure */
     SETTING_COUNT
 };
 
@@ -77,5 +80,7 @@ void platform_settings_apply(void);
 void platform_settings_save(void);
 /* Name of installed language i, or NULL past the last one. */
 const char *platform_language_name(int i);
+/* How hard a PS1-order button (one PAD_* bit) is pressed, 0-255 (weak: 255 when held). */
+u32 platform_button_pressure(u32 ps1_bit);
 
 #endif

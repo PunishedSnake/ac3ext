@@ -160,13 +160,24 @@ void gsb_z_frame(void)
 
 int g_gs_zbuffer = 1;                                /* setting: 0 keeps the PS1's ordering only */
 int g_gs_hires = 1;                                  /* setting: 0 shows the PS1 framebuffers at 1x */
+int g_gs_filter;                                     /* FILTERING setting: bilinear for the ground */
+static uint64_t s_tex1_2 = ~0ull;
+/* Bilinear filtering for the native polygons (terrain, far terrain: no
+ * transparent texels). Sprites and models stay sharp: filtering their
+ * transparent (black) texels would draw dark fringes. */
+void gsb_set_filter(int on)
+{
+    const int lin = on && g_gs_filter && !s_hr_off;
+    set_reg(GS_REG_TEX1_2, GS_SET_TEX1(0, 0, lin, lin, 0, 0, 0), &s_tex1_2);
+}
 void gsb_set_world_z(int on) { s_world_z = on && g_gs_zbuffer && !s_hr_off; }
 int gsb_world_z(void) { return s_world_z; }
 
 #define HIRES_BEGIN int hr_buf = s_cur, hr_start = s_n
 #define HIRES_END() hires_dup(hr_buf, hr_start)
 #else
-int g_gs_zbuffer, g_gs_hires;
+int g_gs_zbuffer, g_gs_hires, g_gs_filter;
+void gsb_set_filter(int on) { (void)on; }
 void gsb_z_frame(void) {}
 void gsb_set_world_z(int on) { (void)on; }
 int gsb_world_z(void) { return 0; }

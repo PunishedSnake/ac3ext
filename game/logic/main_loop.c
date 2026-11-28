@@ -538,6 +538,21 @@ void input_map(u32 pad, u32 in, u32 cfg)
             mem_w8(in + 58, 0);
         }
     }
+    /* Re-Sublimation: PRESSURE THROTTLE. With no analog throttle axis mapped,
+     * the accelerate and brake buttons (logical bits 27, 28, whatever they
+     * are mapped to) become an analog throttle from how hard they are
+     * pressed (DualShock 2 pressure buttons). */
+    if (g_setting[SET_PRESSURE] && (bits & 0x18000000u) && !(mem_r32(in + 24) & 8u)) {
+        u32 press[2] = { 0, 0 };
+        for (u32 j = 0; j < 2; ++j) {
+            const u32 mask = (u32)(u16)mem_r16(table + 2 * (27 + j));
+            for (u32 b = 0; b < 16; ++b)
+                if ((mask & buttons & (1u << b)) && platform_button_pressure(1u << b) > press[j])
+                    press[j] = platform_button_pressure(1u << b);
+        }
+        mem_w32(in + 24, mem_r32(in + 24) | 8u);
+        mem_w32(in + 40, (u32)(((s32)press[0] - (s32)press[1]) * 4096 / 255));
+    }
     const u32 prev = mem_r32(in + 8);
     const u32 dir = bits & 0xFu;
     mem_w32(in + 8, bits);

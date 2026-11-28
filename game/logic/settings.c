@@ -12,6 +12,7 @@ static const char *const k_off_on[] = { "OFF", "ON" };
 static const char *const k_screen[] = { "4:3", "16:9" };
 static const char *const k_lines[] = { "240 LINES", "480 LINES" };
 static const char *const k_vertices[] = { "PS1", "EXACT" };   /* (the small font has no hyphen) */
+static const char *const k_output[] = { "480I", "480P" };
 static const char *const k_textures[] = { "PS1", "CORRECT" };
 static const char *const k_edge[] = { "POP IN", "FADE" };
 static const char *const k_distance[] = { "ORIGINAL", "2X", "4X", "8X" };
@@ -24,11 +25,14 @@ const SettingInfo k_settings[SETTING_COUNT] = {
     [SET_ZBUFFER]       = { "DEPTH BUFFER",  "zbuffer",       PAGE_DISPLAY, 2, 1, k_off_on },
     [SET_PERSPECTIVE]   = { "TEXTURES",      "perspective",   PAGE_DISPLAY, 2, 1, k_textures },
     [SET_DITHER]        = { "DITHER",        "dither",        PAGE_DISPLAY, 2, 1, k_off_on },
+    [SET_FILTER]        = { "FILTERING",     "filter",        PAGE_DISPLAY, 2, 0, k_off_on },
+    [SET_OUTPUT]        = { "VIDEO OUTPUT",  "output",        PAGE_DISPLAY, 2, 0, k_output },
     [SET_TERRAIN_FADE]  = { "TERRAIN EDGE",  "terrain_fade",  PAGE_EXTRAS,  2, 1, k_edge },
     [SET_VIEW_DISTANCE] = { "VIEW DISTANCE", "view_distance", PAGE_EXTRAS,  4, 1, k_distance },
     [SET_LANGUAGE]      = { "LANGUAGE",      "language",      PAGE_HIDDEN, 16, 0, NULL },
     [SET_LANGUAGE_MENU] = { "LANGUAGE MENU", "language_menu", PAGE_EXTRAS,  2, 1, k_off_on },
     [SET_FIXES]         = { "BUG FIXES",     "fixes",         PAGE_EXTRAS,  2, 1, k_fixes },
+    [SET_PRESSURE]      = { "PRESSURE THROTTLE", "pressure",  PAGE_EXTRAS,  2, 1, k_off_on },
 };
 
 int g_setting[SETTING_COUNT];
@@ -37,6 +41,7 @@ int g_settings_dirty;
 
 __attribute__((weak)) void platform_settings_apply(void) {}
 __attribute__((weak)) void platform_settings_save(void) {}
+__attribute__((weak)) u32 platform_button_pressure(u32 ps1_bit) { (void)ps1_bit; return 255; }
 __attribute__((weak)) const char *platform_language_name(int i) { return i == 0 ? "JAPANESE" : NULL; }
 
 void settings_defaults(void)

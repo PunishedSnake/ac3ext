@@ -33,6 +33,19 @@ u8 g_pad_pressure[2][12];
 
 void psx_pad_actuators(int port, u8 *small, u8 *big);   /* platform/machine.c */
 
+/* logic/settings.h: pressure of a PS1-order button on port 1 */
+u32 platform_button_pressure(u32 ps1_bit)
+{
+#ifdef AC3_TEST_SCRIPT
+    return 255;   /* scripted buttons are fully pressed */
+#endif
+    static const u16 bit[12] = { PAD_RIGHT, PAD_LEFT, PAD_UP, PAD_DOWN, PAD_TRIANGLE, PAD_CIRCLE,
+                                 PAD_CROSS, PAD_SQUARE, PAD_L1, PAD_R1, PAD_L2, PAD_R2 };
+    for (int i = 0; i < 12; i++)
+        if (bit[i] == ps1_bit) return g_pad_pressure[0][i];
+    return 255;   /* START, SELECT, L3, R3: on/off */
+}
+
 /* Opens both controller ports (padman must already be loaded). */
 void ps2_pad_init(void)
 {
