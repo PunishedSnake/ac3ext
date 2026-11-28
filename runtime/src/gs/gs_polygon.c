@@ -19,7 +19,7 @@ void gsb_polygon(RasterState *rs, const uint32_t *cmd)
     PrimState p = { tex, tex && (op & 0x01), (op & 0x02) != 0, g, 0, 0, 0, 0, 0, 0 };
     int vx[4], vy[4], vu[4] = { 0 }, vv[4] = { 0 }, fx[4] = { 0 }, fy[4] = { 0 };
     uint32_t col[4], xys[4];
-    int k = 1, found, tz = -1;
+    int k = 1, found, tz = -1, vz[4] = { -1, -1, -1, -1 };
 #ifdef AC3_TEST_SCRIPT
     int sp_hits = 0, sp_exact = 0;
 #endif
@@ -36,7 +36,7 @@ void gsb_polygon(RasterState *rs, const uint32_t *cmd)
             if (i == 1) gpu_set_texpage(rs, (uv >> 16) & 0xFFFF);
         }
     }
-    found = gte_poly_notes(g_gpu_cmd_addr, xys, n, fx, fy, &tz);
+    found = gte_poly_notes(g_gpu_cmd_addr, xys, n, fx, fy, &tz, vz);
     if (n == 4 && (found & 0xF) == 3) {
         /* a quad whose fourth corner the game completed as a parallelogram
          * (corner = a + b - c of the three projected ones): its exact position
@@ -105,6 +105,14 @@ void gsb_polygon(RasterState *rs, const uint32_t *cmd)
     apply_state(rs, &p, 0);
     { ZONE(Z_G_MARK); mark_drawn(rs); }
     ZONE(Z_G_EMIT);
+#ifdef AC3_GS_HIRES
+    int zmode = 0;
+    if (s_world_z) {                       /* the 3D world with every vertex's depth known */
+        zmode = p.semi ? 2 : 1;
+        for (int i = 0; i < n; i++) if (vz[i] < 0) zmode = 0;
+    }
+    z_apply(zmode);
+#endif
     qword *q = ad_reserve(1 + n * (tex ? 3 : 2));
     /* 2x: drawn straight into the twin through context 2 (doubled
      * coordinates), the 1x mirror left stale (see hires_dup) */
@@ -125,6 +133,11 @@ void gsb_polygon(RasterState *rs, const uint32_t *cmd)
         if (tex) AD_PUT(q, GS_REG_UV, GS_SET_UV((base_u + vu[i]) << 4, (base_v + vv[i]) << 4));
         int x16 = sqx(((vx[i] + 1024) << 4) + fx[i]), y16 = ((vy[i] + 1024) << 4) + fy[i];
         if (twin) { x16 = (2 * x16 - (1024 << 4)) & 0xFFFF; y16 = (2 * y16 - (1024 << 4)) & 0xFFFF; }
-        AD_PUT(q, GS_REG_XYZ2, GS_SET_XYZ(x16, y16, 0));
+#ifdef AC3_GS_HIRES
+        const uint32_t zv = zmode ? zval(vz[i] >> 2) : 0;
+#else
+        const uint32_t zv = 0;
+#endif
+        AD_PUT(q, GS_REG_XYZ2, GS_SET_XYZ(x16, y16, zv));
     }
 }

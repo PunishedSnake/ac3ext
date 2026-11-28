@@ -19,7 +19,12 @@
 #define TEXC_BLOCK0    (280 * 32) /* texture cache from page 280 */
 #endif
 #define TEXC_SLOT_BLKS 256        /* 64 KB per slot: 256x256 PSMT8 (or PSMT4) */
+#ifdef AC3_GS_HIRES
+#define TEXC_SLOTS     18         /* pages 288..431 */
+#define ZBUF_FBP       432        /* 640x480 Z16 for the 2x world: pages 432..511 */
+#else
 #define TEXC_SLOTS     28
+#endif
 
 /* ---- packet buffer: one GIF A+D stream ---- */
 #define PKT_QW 16384
@@ -111,14 +116,37 @@ static void hires_select(int clip_x0, int clip_y0, int clip_x1, int clip_y1);
 static void hires_resolve(int x, int y, int w, int h);
 #endif
 
+#ifdef AC3_GS_HIRES
+/* ---- Z buffer (2x world only, context 2) ----
+ * The 3D world's primitives whose vertices have a known depth are drawn with
+ * a Z test (GEQUAL: Z holds 65535 - depth / 4, nearer is larger) and, unless
+ * semi-transparent, a Z write; everything else (sky, HUD, 2D, unknown depth)
+ * with the test set to ALWAYS and no write, in the game's own order. Mode:
+ * 0 no Z, 1 test and write, 2 test only. Context 1 (the 1x mirror) never
+ * uses Z. */
+static int s_zmode_cur = -1;
+static int s_world_z;                /* the list walk is inside the 3D world's entries */
+static inline uint64_t ztest_bits(int mode) { return (1ull << 16) | (uint64_t)(mode ? 2 : 1) << 17; }
+static void z_apply(int mode)
+{
+    if (mode == s_zmode_cur) return;
+    s_zmode_cur = mode;
+    ad(GS_REG_TEST_2, (s_test == ~0ull ? 0 : s_test) | ztest_bits(mode));
+    ad(GS_REG_ZBUF_2, GS_SET_ZBUF(ZBUF_FBP, 2, mode != 1));
+}
+static inline uint32_t zval(int depth4) { return 65535u - (uint32_t)(depth4 < 0 ? 0 : depth4 > 65534 ? 65534 : depth4); }
+#endif
+
 static inline void set_reg(uint64_t reg, uint64_t val, uint64_t *shadow)
 {
     if (*shadow != val) {
         *shadow = val;
         ad(reg, val);
 #ifdef AC3_GS_HIRES
-        /* the same state for context 2 (scissor is set per target instead) */
-        if (reg == GS_REG_TEX0_1 || reg == GS_REG_CLAMP_1 || reg == GS_REG_TEST_1 || reg == GS_REG_ALPHA_1)
+        /* the same state for context 2 (scissor is set per target instead;
+         * the test gets context 2's Z bits) */
+        if (reg == GS_REG_TEST_1) ad(GS_REG_TEST_2, val | ztest_bits(s_zmode_cur > 0 ? s_zmode_cur : 0));
+        else if (reg == GS_REG_TEX0_1 || reg == GS_REG_CLAMP_1 || reg == GS_REG_ALPHA_1)
             ad(reg + 1, val);
 #endif
     }

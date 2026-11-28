@@ -186,10 +186,10 @@ void draw_passes(void)
      * around the screen centre (16:9 field of view in the 4:3 picture); the
      * HUD after it is projected normally and the renderer squeezes it into
      * the middle of the screen, keeping its 4:3 shape. */
-    if (gte_widescreen_on) {
-        g_gte_x_squeeze = 0xC000;
-        display_hud_hint(mem_r32(mem_r32(G_WORLD) + 16) & 0x00FFFFFFu, x, y, width, height, 0xC000);
-    }
+    if (gte_widescreen_on) g_gte_x_squeeze = 0xC000;
+    /* where the HUD starts (the renderer squeezes it in widescreen and ends
+     * the 3D world's Z buffer use there) */
+    display_hud_hint(mem_r32(mem_r32(G_WORLD) + 16) & 0x00FFFFFFu, x, y, width, height, gte_widescreen_on ? 0xC000 : 0x10000);
 
     const bool clear = false /* PC setting */;
     const u32 cueSlope = gte_cfc2(27), cueOffset = gte_cfc2(28);

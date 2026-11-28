@@ -111,6 +111,7 @@ static void hires_resolve(int x, int y, int w, int h)
         int x1 = (x + w < r->x + r->w ? x + w : r->x + r->w), y1 = (y + h < r->y + r->h ? y + h : r->y + r->h);
         if (x1 <= x0 || y1 <= y0) continue;
         if (!any) {
+            z_apply(0);                              /* (no Z write for the scaled copy) */
             ad(GS_REG_TEXFLUSH, 0);
             ad(GS_REG_TEX0_2, GS_SET_TEX0(MIRROR_FBP * 32, 16, GS_PSM_16, 10, 9, 1, 1, 0, 0, 0, 0, 0));
             ad(GS_REG_CLAMP_2, GS_SET_CLAMP(1, 1, 0, 0, 0, 0));
@@ -129,14 +130,45 @@ static void hires_resolve(int x, int y, int w, int h)
     if (any) {   /* context 2 follows context 1's state again */
         if (s_tex0 != ~0ull) ad(GS_REG_TEX0_2, s_tex0);
         if (s_clamp != ~0ull) ad(GS_REG_CLAMP_2, s_clamp);
-        if (s_test != ~0ull) ad(GS_REG_TEST_2, s_test);
         if (s_fba >= 0) ad(GS_REG_FBA_2, (uint64_t)s_fba);
+        s_zmode_cur = -1;                            /* TEST_2 and ZBUF_2 again at the next draw */
+        z_apply(0);
         s_hr_draw = -1;
     }
 }
+/* Clears the Z buffer to the far value for a new frame of the 3D world (a
+ * sprite over a 2x target with the colour masked off). */
+void gsb_z_frame(void)
+{
+    extern int g_gs_zbuffer;
+    if (!g_gs_zbuffer) return;
+    int t = s_hr[0].valid ? 0 : s_hr[1].valid ? 1 : -1;
+    if (t < 0 || s_hr_off) return;
+    const HiresTarget *r = &s_hr[t];
+    hires_bind(t, r->x, r->y, r->x + r->w - 1, r->y + r->h - 1);
+    ad(GS_REG_FRAME_2, GS_SET_FRAME(r->fbp, 10, GS_PSM_16, 0xFFFFFFFFu));
+    ad(GS_REG_TEST_2, GS_SET_TEST(0, 0, 0, 0, 0, 0, 1, 1));
+    ad(GS_REG_ZBUF_2, GS_SET_ZBUF(ZBUF_FBP, 2, 0));
+    ad(GS_REG_PRIM, GS_SET_PRIM(6, 0, 0, 0, 0, 0, 1, 1, 0));
+    ad(GS_REG_RGBAQ, GS_SET_RGBAQ(0, 0, 0, 0, 0));
+    ad(GS_REG_XYZ2, xyz_2x(GS_SET_XYZ((r->x + 1024) << 4, (r->y + 1024) << 4, 0)));
+    ad(GS_REG_XYZ2, xyz_2x(GS_SET_XYZ((r->x + r->w + 1024) << 4, (r->y + r->h + 1024) << 4, 0)));
+    s_hr_cur = -1;                                   /* FRAME_2 unmasked again at the next bind */
+    s_zmode_cur = -1;
+    z_apply(0);
+}
+
+int g_gs_zbuffer = 1;                                /* option: zbuffer=0 keeps the PS1's ordering only */
+void gsb_set_world_z(int on) { s_world_z = on && g_gs_zbuffer; }
+int gsb_world_z(void) { return s_world_z; }
+
 #define HIRES_BEGIN int hr_buf = s_cur, hr_start = s_n
 #define HIRES_END() hires_dup(hr_buf, hr_start)
 #else
+int g_gs_zbuffer;
+void gsb_z_frame(void) {}
+void gsb_set_world_z(int on) { (void)on; }
+int gsb_world_z(void) { return 0; }
 #define HIRES_BEGIN do { } while (0)
 #define HIRES_END() do { } while (0)
 #endif

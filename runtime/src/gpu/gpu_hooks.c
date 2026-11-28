@@ -32,6 +32,7 @@ int gpu_hud_squeeze(const RasterState *rs, int *centre, int *part)
     if (!s_in_hud || rs->clip_x0 < s_hud_x || rs->clip_x1 >= s_hud_x + s_hud_w ||
         rs->clip_y0 < s_hud_y || rs->clip_y1 >= s_hud_y + s_hud_h)
         return 0;
+    if (s_hud_squeeze == 0x10000) return 0;           /* (no widescreen: the hint only marks the HUD) */
     *centre = s_hud_x + s_hud_w / 2;
     *part = rs->clip_x0 > s_hud_x || rs->clip_x1 < s_hud_x + s_hud_w - 1;
     return s_hud_squeeze;
@@ -93,8 +94,9 @@ static void run_far(const uint32_t *w, uint32_t n)
  * per entry (gsb_native_polys). Two pools, one per ordering-table buffer; a
  * pool is emptied when its list has been drawn. */
 int g_native_polys = 1;
+int g_gs_zsort;                 /* experimental: whole-frame texture sort with the Z buffer */
 #define NP_MAX 16384
-typedef struct { uint32_t ot; int lists, count, drawn; uint16_t head[4096]; NativePoly p[NP_MAX]; } NativePool;
+typedef struct { uint32_t ot; int lists, count, drawn, world; uint16_t head[4096]; uint8_t done[NP_MAX]; NativePoly p[NP_MAX]; } NativePool;
 static NativePool s_np[2];
 
 void display_native_poly(uint32_t ot, uint32_t slot, const uint32_t *words, uint32_t n, const uint16_t *frac, int32_t depth, uint32_t fade,
@@ -103,7 +105,11 @@ void display_native_poly(uint32_t ot, uint32_t slot, const uint32_t *words, uint
     ot &= 0xFFFFFF;
     int k = s_np[0].ot == ot ? 0 : s_np[1].ot == ot ? 1 : (s_np[0].lists <= s_np[1].lists ? 0 : 1);
     NativePool *pl = &s_np[k];
-    if (pl->ot != ot || pl->drawn) { pl->ot = ot; pl->count = 0; pl->drawn = 0; memset(pl->head, 0, sizeof pl->head); }
+    if (pl->ot != ot || pl->drawn) {
+        pl->ot = ot; pl->count = 0; pl->drawn = 0; pl->world = 0;
+        memset(pl->head, 0, sizeof pl->head);
+        memset(pl->done, 0, sizeof pl->done);
+    }
     pl->lists = 3;
     if (pl->count >= NP_MAX || slot >= 4096 || n > 12) return;
     NativePoly *q = &pl->p[pl->count];
@@ -125,7 +131,7 @@ static void native_node(NativePool *pl, uint32_t addr)
     const uint32_t slot = (addr - pl->ot) >> 2;
     if (slot >= 4096 || !pl->head[slot]) return;
 #ifdef AC3_GS
-    gsb_native_polys(&s_rs, pl->p, pl->head[slot]);
+    gsb_native_polys(&s_rs, pl->p, pl->head[slot], pl->done);
 #endif
     pl->head[slot] = 0;
     pl->drawn = 1;
@@ -146,8 +152,23 @@ static inline void hud_node(uint32_t addr)
     addr &= 0xFFFFFF;
     if (addr - s_hook_lo > s_hook_span) return;
     for (int k = 0; k < 2; k++)
-        if (s_np[k].count && addr - s_np[k].ot < 4 * 4096 && !s_cmd_len) native_node(&s_np[k], addr);
-    if (s_hud_lists && (addr == s_hud_ot[0] || addr == s_hud_ot[1])) s_in_hud = 1;
+        if (s_np[k].count && addr - s_np[k].ot < 4 * 4096) {
+            /* the 3D world starts after the sky (entry 4094 of this table) */
+            if (addr - s_np[k].ot <= 4 * 4093 && !s_in_hud) {
+                gsb_set_world_z(1);
+#ifdef AC3_GS
+                /* (off: the city's ground decals lie on their base polygons and
+                 * rely on being drawn after them; sorting the whole frame by
+                 * texture puts some first. Needs per-layer depth bias first.) */
+                if (g_gs_zsort && !s_np[k].world && gsb_world_z() && !s_cmd_len) {   /* the opaque batch, sorted by texture */
+                    s_np[k].world = 1;
+                    gsb_native_world(&s_rs, s_np[k].p, s_np[k].count, s_np[k].done);
+                }
+#endif
+            }
+            if (!s_cmd_len) native_node(&s_np[k], addr);
+        }
+    if (s_hud_lists && (addr == s_hud_ot[0] || addr == s_hud_ot[1])) { s_in_hud = 1; gsb_set_world_z(0); }
     for (int k = 0; k < 2; k++)
         if (s_far[k].lists && addr == s_far[k].node && s_far[k].count && !s_cmd_len) run_far(s_far[k].words, s_far[k].count);
 }

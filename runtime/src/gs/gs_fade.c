@@ -15,9 +15,10 @@
 #define FADE_REACH  1500
 #define FADE_VERTEX 255     /* fade marker: per-vertex alpha instead of FIX */
 #define FADE_LENGTH 6000
-__attribute__((weak)) int gte_poly_notes(uint32_t cmd_addr, const uint32_t *xy, int n, int *fx, int *fy, int *zmax)
+__attribute__((weak)) int gte_poly_notes(uint32_t cmd_addr, const uint32_t *xy, int n, int *fx, int *fy, int *zmax, int *z)
 {
-    (void)cmd_addr; (void)xy; (void)n; (void)fx; (void)fy;
+    (void)cmd_addr; (void)xy; (void)fx; (void)fy;
+    for (int i = 0; i < n; i++) z[i] = -1;
     *zmax = -1;
     return 0;
 }

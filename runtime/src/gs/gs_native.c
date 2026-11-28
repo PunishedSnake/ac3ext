@@ -45,18 +45,17 @@ static inline uint32_t native_key(const NativePoly *np)
  * per polygon, but the draw state is only set again when a polygon's texture
  * page, palette or kind differs from the one before it, and the fractions
  * and depth come with the polygon. */
-void gsb_native_polys(RasterState *rs, const NativePoly *pool, uint16_t head)
+static void native_draw_list(RasterState *rs, const NativePoly *pool, const NativePoly **list, int count, int mode, uint8_t *done);
+
+void gsb_native_polys(RasterState *rs, const NativePoly *pool, uint16_t head, uint8_t *done)
 {
     ZONE(Z_G_NATIVE);
-    uint32_t key0 = 0, key1 = 0, key2 = 0;
-    int have_state = 0, fade_prev = -2;
-    PrimState p;
-    s_sq = 0;
     /* grouped by texture page and kind (order inside one ordering-table entry
      * is free): fewer full state changes */
     static const NativePoly *list[512];
     int count = 0;
-    for (uint16_t i = head; i && count < 512; i = pool[i - 1].next) list[count++] = &pool[i - 1];
+    for (uint16_t i = head; i && count < 512; i = pool[i - 1].next)
+        if (!done[i - 1]) list[count++] = &pool[i - 1];
     if (count > 2 && count <= 48) {      /* (the far list arrives grouped already) */
         uint32_t key[48];
         for (int k = 0; k < count; k++) key[k] = native_key(list[k]);
@@ -73,6 +72,45 @@ void gsb_native_polys(RasterState *rs, const NativePoly *pool, uint16_t head)
             a = end;
         }
     }
+    native_draw_list(rs, pool, list, count, 0, done);
+}
+
+/* With the Z buffer on: every opaque, unfaded native polygon of the frame at
+ * once, at the start of the 3D world, sorted by texture page and kind (the Z
+ * test keeps them correct whatever the order). The rest stays with its
+ * ordering-table entry. */
+void gsb_native_world(RasterState *rs, const NativePoly *pool, int count, uint8_t *done)
+{
+    ZONE(Z_G_NATIVE);
+    static const NativePoly *list[16384];
+    static uint32_t keys[64];
+    static uint16_t nkey[64], first[64], next[16384];
+    int nkeys = 0;
+    if (count > 16384) count = 16384;
+    for (int i = count - 1; i >= 0; i--) {          /* buckets by key (reverse: kept in pool order) */
+        const uint32_t k = native_key(&pool[i]);
+        int b = 0;
+        while (b < nkeys && keys[b] != k) b++;
+        if (b == nkeys) {
+            if (nkeys == 64) b = 63;
+            else { keys[nkeys] = k; first[nkeys] = 0xFFFF; nkey[nkeys] = 0; nkeys++; }
+        }
+        next[i] = first[b];
+        first[b] = (uint16_t)i;
+        nkey[b]++;
+    }
+    int n = 0;
+    for (int b = 0; b < nkeys; b++)
+        for (uint16_t i = first[b]; i != 0xFFFF; i = next[i]) list[n++] = &pool[i];
+    native_draw_list(rs, pool, list, n, 1, done);
+}
+
+static void native_draw_list(RasterState *rs, const NativePoly *pool, const NativePoly **list, int count, int mode, uint8_t *done)
+{
+    uint32_t key0 = 0, key1 = 0, key2 = 0;
+    int have_state = 0, fade_prev = -2;
+    PrimState p;
+    s_sq = 0;
     for (int li = 0; li < count; li++) {
         const NativePoly *np = list[li];
         const uint32_t *cmd = np->w;
@@ -110,6 +148,10 @@ void gsb_native_polys(RasterState *rs, const NativePoly *pool, uint16_t head)
             }
         }
         int fade = vfade ? FADE_VERTEX : np->fade ? np->fade : s_fade;
+        if (mode == 1) {                         /* the world batch: opaque, unfaded only */
+            if (fade || (op & 0x02)) continue;
+        }
+        done[np - pool] = 1;
         const uint32_t uv0 = tex ? cmd[2] : 0, uv1 = tex ? (g ? cmd[5] : cmd[4]) : 0;
         /* only what changed: a texture page or blending kind needs the full
          * state; palette, shading and fade have their own cheap switches */
@@ -163,6 +205,10 @@ void gsb_native_polys(RasterState *rs, const NativePoly *pool, uint16_t head)
             if (total % 100000 == 0) rt_log("subpx: native polygons %u, exact %u\n", total, exact);
         }
 #endif
+#ifdef AC3_GS_HIRES
+        const int zmode = s_world_z ? (p.semi ? 2 : 1) : 0;
+        z_apply(zmode);
+#endif
         qword *qw = ad_reserve(1 + n * (tex ? 3 : 2));
 #ifdef AC3_GS_HIRES
         const int twin = s_hr_draw >= 0;
@@ -189,7 +235,14 @@ void gsb_native_polys(RasterState *rs, const NativePoly *pool, uint16_t head)
             if (np->fvalid) { fx = np->frac[v] & 15; fy = np->frac[v] >> 4; }
             int x16 = ((vx[v] + 1024) << 4) + fx, y16 = ((vy[v] + 1024) << 4) + fy;
             if (twin) { x16 = (2 * x16 - (1024 << 4)) & 0xFFFF; y16 = (2 * y16 - (1024 << 4)) & 0xFFFF; }
-            AD_PUT(qw, GS_REG_XYZ2, GS_SET_XYZ(x16, y16, 0));
+#ifdef AC3_GS_HIRES
+            /* far terrain overlaps the game's tiles near the cut with its own
+             * projection of the same ground: it stays a little behind them */
+            const uint32_t zv = zmode ? zval(np->band == 2 ? np->vz[v] + 256 : np->vz[v] >> 2) : 0;
+#else
+            const uint32_t zv = 0;
+#endif
+            AD_PUT(qw, GS_REG_XYZ2, GS_SET_XYZ(x16, y16, zv));
         }
     }
 }

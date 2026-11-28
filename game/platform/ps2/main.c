@@ -58,7 +58,7 @@ static u8 scratchpad[MEM_SCRATCH_SIZE] __attribute__((aligned(64)));
 static u32 current_phase;
 /* End of a field: show it and wait for the TV's vertical blank, which paces
  * the game at the PS1's 60 fields per second. */
-extern int gte_subpixel_on, gte_widescreen_on, gte_note_on, gte_fast_on, g_terrain_fade, g_view_distance;
+extern int gte_subpixel_on, gte_widescreen_on, gte_note_on, gte_fast_on, g_terrain_fade, g_view_distance, g_gs_zbuffer;
 
 static void on_vblank(u32 field)
 {
@@ -88,6 +88,8 @@ static void read_options(void)
             gte_subpixel_on = v != 0;
         else if (sscanf(line, " terrain_fade = %d", &v) == 1)
             g_terrain_fade = v != 0;
+        else if (sscanf(line, " zbuffer = %d", &v) == 1)
+            g_gs_zbuffer = v != 0;
         else if (sscanf(line, " view_distance = %d", &v) == 1)
             g_view_distance = v < 0 ? 0 : v > 3 ? 3 : v;
     }
@@ -98,8 +100,8 @@ static void log_options(void)
 {
     gte_note_on = gte_subpixel_on || g_terrain_fade || g_view_distance;
     gte_fast_on = gte_subpixel_on;   /* VU0 terrain projection with exact fractions */
-    rt_log("options: widescreen %d, sub-pixel vertices %d, terrain fade %d, view distance %d\n",
-           gte_widescreen_on, gte_subpixel_on, g_terrain_fade, g_view_distance);
+    rt_log("options: widescreen %d, sub-pixel vertices %d, terrain fade %d, view distance %d, Z buffer %d\n",
+           gte_widescreen_on, gte_subpixel_on, g_terrain_fade, g_view_distance, g_gs_zbuffer);
 }
 
 void pcprof_init(void);

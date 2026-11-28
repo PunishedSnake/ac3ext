@@ -198,7 +198,7 @@ uint32_t gte_value_frac(uint32_t xy)
  * largest terrain depth (-1 unless every vertex is a terrain vertex).
  * Returns how many vertices have fractions, with a mask of which (bits 4-7)
  * and 0x100 when they came from the packet side channel. */
-int gte_poly_notes(uint32_t cmd_addr, const uint32_t *xy, int n, int *fx, int *fy, int *zmax)
+int gte_poly_notes(uint32_t cmd_addr, const uint32_t *xy, int n, int *fx, int *fy, int *zmax, int *z)
 {
     int found = 0, zm = 0, all_terrain = 1, mask = 0;
     int by_packet = 0;
@@ -213,6 +213,7 @@ int gte_poly_notes(uint32_t cmd_addr, const uint32_t *xy, int n, int *fx, int *f
         const uint32_t h = (xy[i] * 2654435761u) >> (32 - SUBPX_BITS);
         const int hit = subpx[h].key == xy[i] && (uint8_t)(subpx_gen - subpx[h].gen) <= 2;
         if (!by_packet && hit && gte_subpixel_on) { fx[i] = subpx[h].fx; fy[i] = subpx[h].fy; found++; mask |= 1 << i; }
+        z[i] = hit ? subpx[h].z : -1;          /* (SZ of any projected vertex: for the Z buffer) */
         if (hit && subpx[h].terrain) { if (subpx[h].z > zm) zm = subpx[h].z; }
         else all_terrain = 0;
     }

@@ -132,6 +132,19 @@ committed.
   everything drawn from the HUD's ordering-table entry on into the middle of
   the screen, so it keeps its shape (full-width bars stay full width). Panel
   clip rectangles (the radar) are squeezed with it.
+- **Z buffer** (2x, default on; `zbuffer=0` for the PS1's ordering alone):
+  a 640x480 Z16 buffer (GS pages 432..511; the texture cache is 18 slots).
+  Inside the 3D world's ordering-table entries, primitives whose vertices all
+  have a known depth (native polygons, and GTE-projected packets through the
+  per-vertex notes) are drawn with a GEQUAL test on 65535 - depth/4 and,
+  unless semi-transparent, write it; sky, HUD, 2D and anything of unknown
+  depth keep the game's painter's order with the test set to ALWAYS. It is
+  cleared once per world frame. The game's ordering still runs, so the Z
+  buffer only corrects what the ordering table got wrong (models and
+  terrain crossing). Far terrain stays 256 units behind the game's tiles
+  where both cover the same ground. A whole-frame texture sort on top of it
+  is in place but off (`g_gs_zsort`): the city's ground decals rely on being
+  drawn after their base polygons.
 - **Per-vertex fade**: native polygons in a fade band (the game's terrain near
   its cut, far terrain's last quarter) are blended with each vertex's own
   alpha, which the GS interpolates across the polygon, so the edge of the

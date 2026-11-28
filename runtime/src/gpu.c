@@ -19,6 +19,9 @@
 #else
 static inline void gsb_set_fade(int a) { (void)a; }
 static inline void gsb_set_terrain_fade(int c) { (void)c; }
+static inline void gsb_set_world_z(int on) { (void)on; }
+static inline int gsb_world_z(void) { return 0; }
+static inline void gsb_z_frame(void) {}
 typedef struct { uint32_t w[12]; uint16_t next; uint8_t n, fvalid, fade, band; uint8_t frac[4]; int32_t depth; uint16_t vz[4]; } NativePoly;
 #endif
 
@@ -430,6 +433,8 @@ static void gpu_dma_linked_list_impl(uint32_t addr)
     if (s_far[1].lists) s_far[1].lists--;
     for (int k = 0; k < 2; k++) if (s_np[k].lists && !--s_np[k].lists) s_np[k].count = 0;
     if (s_fade_lists && !--s_fade_lists) gsb_set_terrain_fade(0);
+    gsb_set_world_z(0);
+    if (s_np[0].count || s_np[1].count) gsb_z_frame();   /* a 3D world frame: a clear Z buffer */
     if (s_hud_lists || s_far[0].lists || s_far[1].lists || s_np[0].count || s_np[1].count) { s_hooks = 1; hooks_range(); }
     else s_hooks = 0;
     for (int guard = 0; guard < 0x40000; guard++) {

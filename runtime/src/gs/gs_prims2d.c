@@ -33,6 +33,9 @@ void gsb_rect(RasterState *rs, const uint32_t *cmd)
     squeeze_begin(rs);
     if (s_sq && !s_sq_part && w >= rs->clip_x1 - rs->clip_x0 + 1) s_sq = 0;   /* (full-width bars stay) */
     apply_state(rs, &p, 1);
+#ifdef AC3_GS_HIRES
+    z_apply(0);
+#endif
     mark_drawn(rs);
     uint32_t c = cmd[0];
     uint32_t r = c & 0xFF, g = (c >> 8) & 0xFF, b = (c >> 16) & 0xFF;
@@ -67,6 +70,9 @@ void gsb_line(RasterState *rs, uint32_t c0, uint32_t xy0, uint32_t c1, uint32_t 
     if (dx > 1023 || dx < -1023 || dy > 511 || dy < -511) return;
     squeeze_begin(rs);
     apply_state(rs, &p, 0);
+#ifdef AC3_GS_HIRES
+    z_apply(0);
+#endif
     mark_drawn(rs);
     ad_reserve(0);
     room(8);
