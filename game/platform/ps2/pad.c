@@ -10,6 +10,7 @@
 #include "platform/machine.h"
 
 #include <libpad.h>
+#include <stdio.h>
 
 void rt_log(const char *fmt, ...);
 
@@ -62,8 +63,34 @@ static const struct { u32 field; u16 buttons; } test_script[] = {
     { 1100, 0x0008 }, { 1106, 0 }, { 2780, 0x0008 }, { 2786, 0 },
 };
 
+/* TESTPAD.TXT in the game folder replaces the built-in steps: one
+ * "field buttons" pair per line (decimal field, hex PS1 buttons, active high;
+ * 0008 Start, 2000 Circle, 4000 Cross, 0010 Up, 0040 Down, 0080 Left,
+ * 0020 Right). Each step holds until the next. */
+FILE *storage_open_mode(const char *name, const char *mode);
+static struct { u32 field; u16 buttons; } file_script[512];
+static int file_steps = -1;
+
 static u16 test_buttons(u32 field)
 {
+    if (file_steps < 0) {
+        file_steps = 0;
+        FILE *f = storage_open_mode("TESTPAD.TXT", "r");
+        if (f) {
+            unsigned fl, bt;
+            char line[64];
+            while (file_steps < 512 && fgets(line, sizeof line, f))
+                if (sscanf(line, "%u %x", &fl, &bt) == 2)
+                    file_script[file_steps].field = fl, file_script[file_steps++].buttons = (u16)bt;
+            fclose(f);
+        }
+    }
+    if (file_steps > 0) {
+        u16 held = 0;
+        for (int i = 0; i < file_steps && file_script[i].field <= field; i++)
+            held = file_script[i].buttons;
+        return held;
+    }
     u16 held = 0;
     for (unsigned i = 0; i < sizeof test_script / sizeof test_script[0]; i++)
         if (test_script[i].field <= field)

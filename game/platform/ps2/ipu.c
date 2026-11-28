@@ -33,6 +33,7 @@
 #include <ee_regs.h>
 #include <kernel.h>
 #include <string.h>
+#include <stdio.h>
 
 void rt_log(const char *fmt, ...);
 
@@ -77,7 +78,7 @@ static void put_bits(u32 value, int count)
 /* ---- MPEG-2 intra block coding -------------------------------------------- */
 
 /* dct_dc_size VLCs (ISO/IEC 13818-2 tables B.12 and B.13): {code, length}. */
-static const u8 dc_size_luma[12][2] = {
+static const u16 dc_size_luma[12][2] = {   /* (u16: the 9-bit codes of sizes 10 and 11) */
     {0x4, 3}, {0x0, 2}, {0x1, 2}, {0x5, 3}, {0x6, 3}, {0xE, 4},
     {0x1E, 5}, {0x3E, 6}, {0x7E, 7}, {0xFE, 8}, {0x1FE, 9}, {0x1FF, 9},
 };
@@ -218,6 +219,14 @@ const u32 *ipu_frame_decode(int *count)
     *R_EE_D3_CHCR = 0;
     if (!ok || (ctrl & IPU_CTRL_ECD)) {
         rt_log("ipu: frame of %d macroblocks failed (ctrl %08X)\n", macroblocks, (unsigned)ctrl);
+#ifdef AC3_TEST_SCRIPT
+        static int dumped;
+        if (!dumped++) {   /* the first failing bitstream, for tools/ checks */
+            FILE *storage_open_mode(const char *name, const char *mode);
+            FILE *f = storage_open_mode("IPUFAIL.BIN", "wb");
+            if (f) { fwrite(&macroblocks, 4, 1, f); fwrite(stream, 1, bytes, f); fclose(f); }
+        }
+#endif
         return 0;
     }
     InvalidDCache(rgb32, (u8 *)rgb32 + macroblocks * 1024);
