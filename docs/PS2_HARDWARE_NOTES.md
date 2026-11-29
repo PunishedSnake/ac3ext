@@ -1,7 +1,8 @@
 # PS2 hardware notes for the Re-Sublimation engine
 
 What the literature says about getting speed out of the EE, VU1 and GS, and
-what this port did with it. Sources at the end.
+what this port did with it. Sources at the end. Ideas not yet tried are
+listed in [SPEED_IDEAS.md](SPEED_IDEAS.md).
 
 ## The caveat that matters most
 
