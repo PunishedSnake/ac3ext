@@ -99,12 +99,13 @@ static void set_up(int port)
 
 static void read_port(int port, struct psx_pad *out)
 {
+    static int motor_valid[2];
     struct padButtonStatus st;
     int state = port_open[port] ? padGetState(port, 0) : PAD_STATE_DISCONN;
     if ((state != PAD_STATE_STABLE && state != PAD_STATE_FINDCTP1) || padRead(port, 0, &st) == 0) {
         out->connected = 0;
         if (state == PAD_STATE_DISCONN)   /* unplugged: set it up again when it returns */
-            port_phase[port] = attempts[port] = pending[port] = motors[port] = 0;
+            motor_valid[port] = port_phase[port] = attempts[port] = pending[port] = motors[port] = 0;
         return;
     }
     if (state == PAD_STATE_STABLE && port_phase[port] < 3)
@@ -135,9 +136,10 @@ static void read_port(int port, struct psx_pad *out)
         u8 small, big;
         psx_pad_actuators(port, &small, &big);
         static u8 last[2][2] = { { 0xFF, 0xFF }, { 0xFF, 0xFF } };
-        if (small != last[port][0] || big != last[port][1]) {
+        if (!motor_valid[port] || small != last[port][0] || big != last[port][1]) {
             char act[6] = { (char)(small ? 1 : 0), (char)big, 0, 0, 0, 0 };
-            padSetActDirect(port, 0, act);
+            if (padSetActDirect(port, 0, act) != 1) return;
+            motor_valid[port] = 1;
             last[port][0] = small;
             last[port][1] = big;
         }

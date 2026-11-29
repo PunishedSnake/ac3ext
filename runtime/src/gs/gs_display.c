@@ -272,6 +272,11 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
     const int hd = g_gs_output >= 2, hd_lines = g_gs_output == 3 ? 540 : 720;
     int hr = -1;
     if (!depth24 && !disp_off) {
+        if (s_hr_off) {
+            /* CT16 targets reuse the pages still being scanned as CT24. */
+            wait_vsync();
+            *GS_REG_PMODE = GS_SET_PMODE(0, 0, 1, 0, 0, 0xff);
+        }
         s_hr_off = 0;
         /* scale: 720p: the buffer is 640 (16:9) or 480 (4:3) wide and 720
          * lines tall; otherwise 2x for the game's 320x240 screens with the

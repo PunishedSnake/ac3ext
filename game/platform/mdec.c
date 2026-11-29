@@ -286,13 +286,17 @@ u32 psx_dec_dct_out(u32 dst, u32 words)
     u32 count = words / (64 * pixel_bytes);
     if (count > (u32)(ipu_count - ipu_next))
         count = (u32)(ipu_count - ipu_next);
+    if (!count) {
+        if (mdec.out_callback) call_guest(mdec.out_callback, 1, 0);
+        return 0;
+    }
     const u32 *src = ipu_pixels + ipu_next * 256;
 #ifdef AC3_TEST_SCRIPT
     if (ipu_next == 0)
         ipu_compare(mdec.read_pos, src, (u32)ipu_count);
 #endif
     u8 *out = mem_ptr(dst, count * 256 * pixel_bytes);
-    if (!out || !count) return 0;
+    if (!out) return 0;
     {
         for (u32 i = 0; i < count * 256; i++) {
             u32 c = src[i];

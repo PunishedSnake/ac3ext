@@ -36,7 +36,7 @@ void rt_log(const char *fmt, ...);
 #define ICON_ICN "RESUB.ICN"
 #define SETTINGS "AC3EXT.CFG"   /* the settings, when the game runs from a disc */
 #define FLUSH_AFTER_FIELDS 30
-#define MAX_ENTRIES 40
+#define MAX_ENTRIES 96
 #define RES_NO_ENTRY (-4)
 /* mcOpen takes the IOP's open flags, not newlib's (whose O_RDONLY is 0). */
 #define MC_RDONLY 0x0001
@@ -197,10 +197,12 @@ static int import_legacy(int slot, u8 *image)
     return 1;
 }
 
-int card_store_load(int slot, u8 *image, u32 size)
+int card_store_load(int slot, u8 *destination, u32 size)
 {
+    /* Publish only after the complete directory has been reconstructed. */
+    static u8 image[CARD_IMAGE_SIZE] __attribute__((aligned(64)));
     if (size != CARD_IMAGE_SIZE || !mc_ready())
-        return -1;
+        return CARD_STORE_ABSENT;
     int state = card_state(slot);
 #ifdef AC3_TEST_SCRIPT
     {   /* test builds: TESTFMT.TXT in the game folder formats blank cards (to make test cards) */
@@ -222,14 +224,17 @@ int card_store_load(int slot, u8 *image, u32 size)
     }
     card_image_format(image);
     const int n = mc_wait(mcGetDir(slot, 0, SAVE_DIR "/*", 0, MAX_ENTRIES, s_dir));
-    if (n < 0) {   /* no save directory yet */
+    if (n == RES_NO_ENTRY) {   /* no save directory yet */
         memcpy(s_slot[slot].shadow, image, CARD_IMAGE_SIZE);
         if (import_legacy(slot, image)) {
-            card_store_save(slot, image, size);
+            memcpy(destination, image, size);
+            card_store_save(slot, destination, size);
             return (int)size;
         }
-        return -1;
+        card_image_format(destination);
+        return (int)size;
     }
+    if (n < 0 || n == MAX_ENTRIES) return CARD_STORE_ABSENT;
     int files = 0;
     for (int i = 0; i < n; i++) {
         const char *name = (const char *)s_dir[i].EntryName;
@@ -247,10 +252,14 @@ int card_store_load(int slot, u8 *image, u32 size)
                 /* Legacy builds left a raw .NEW without a commit marker. */
                 if (len <= 4 || strcmp(name + len - 4, ".NEW") != 0) continue;
                 snprintf(base, sizeof base, "%.*s", (int)(len - 4), name);
-                if (exists(slot, base) != 0) continue;
+                int present = exists(slot, base);
+                if (present < 0) return CARD_STORE_ABSENT;
+                if (present) continue;
             } else snprintf(base, sizeof base, "%s", name);
             snprintf(marker, sizeof marker, "%s.OK", base);
-            if (exists(slot, marker) != 0) continue;
+            int present = exists(slot, marker);
+            if (present < 0) return CARD_STORE_ABSENT;
+            if (present) continue;
         }
         int got = read_file(slot, source, s_buffer, sizeof s_buffer);
         if (committed) {
@@ -262,12 +271,17 @@ int card_store_load(int slot, u8 *image, u32 size)
                     expected = (int)s_dir[k].FileSizeByte;
             if (got != expected) got = -1;
         }
+        if (!committed && got != (int)s_dir[i].FileSizeByte) return CARD_STORE_ABSENT;
         if (got > 0 && card_image_add(image, base, s_buffer, (u32)got)) {
             files++;
             if (committed) finish_replace(slot, base, tmp, name);
-        } else rt_log("memcard %d: could not load %s (%d)\n", slot + 1, source, got);
+        } else {
+            rt_log("memcard %d: could not load %s (%d)\n", slot + 1, source, got);
+            return CARD_STORE_ABSENT;
+        }
     }
     memcpy(s_slot[slot].shadow, image, CARD_IMAGE_SIZE);
+    memcpy(destination, image, size);
     rt_log("memcard %d: %d saved file(s) from mc%d:" SAVE_DIR "\n", slot + 1, files, slot);
     return (int)size;
 }
