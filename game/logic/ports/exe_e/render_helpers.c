@@ -67,8 +67,8 @@ u32 projected_glow(u32 context)
         mem_w16(packet + 10 + 8 * corner, mem_r16(context + K_PROJECTED_POINT + 2) + ((corner & 2u) ? size : 0));
     }
     if (centre.ok && centre.vz > 0) {
-        const double exact = AC3_MAX(3.0, ((double)(scale)) /
-                                               (((double)(centre.vz)) / ((double)(1u << (mem_r32(context + K_DEPTH_SHIFT) & 31u)))));
+        const float exact = AC3_MAX(3.0f, ((float)(scale)) /
+                                              (((float)(centre.vz)) / ((float)(1u << (mem_r32(context + K_DEPTH_SHIFT) & 31u)))));
         fx_begin(word, &(centre), exact / size);
         fx_record(packet, packet + 40);
         fx_end();

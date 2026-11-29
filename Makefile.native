@@ -27,9 +27,20 @@ EE_OBJS   = $(GAME_OBJS) $(RT_OBJS)
 # No recompiler: the reused runtime files only name its CPUState type, which
 # runtime/include/ac3rt.h declares itself under AC3_NATIVE_PS2.
 EE_INCS    = -Igame -Igame/include -Iruntime/include -I$(GSKIT)/include
-EE_LDFLAGS = -L$(GSKIT)/lib
+# (ps2sdk's libraries are abicalls objects: --no-warn-mismatch silences the
+# harmless abicalls/non-abicalls note, one per object file)
+EE_LDFLAGS = -L$(GSKIT)/lib -Wl,--gc-sections -Wl,--no-warn-mismatch
 EE_LIBS    = -lgskit -ldmakit -ldma -lsdr -lpad -lmc -lpatches -lfileXio -lm
-EE_CFLAGS  = -DAC3_NATIVE_PS2 -DAC3_HOST_BOOT -DAC3_SIO_LOG -std=gnu11 -O2 \
+# Code generation (measured in PCSX2: docs/PS2_HARDWARE_NOTES.md, "MIPS code
+# generation"). The toolchain's default is the SVR4 abicalls model (n32,
+# -mabicalls -mno-shared), where every global costs lui + load and $gp is not
+# used for data. -mno-abicalls -G8 puts globals of 8 bytes or less in
+# .sdata/.sbss, one gp-relative load away (ps2sdk's crt0 sets $gp; the kernel
+# keeps it in interrupt handlers). -mno-check-zero-division drops the trap
+# after every divide: the R3000 the game was written for never trapped
+# either. -ffunction-sections + --gc-sections drop unused code.
+CODEGEN    = -mno-abicalls -G8 -mno-check-zero-division -ffunction-sections -fdata-sections
+EE_CFLAGS  = -DAC3_NATIVE_PS2 -DAC3_HOST_BOOT -DAC3_SIO_LOG -std=gnu11 -O2 $(CODEGEN) \
              -Werror=implicit-function-declaration -Werror=incompatible-pointer-types -Werror=int-conversion
 # 2x rendering is always built in; the RESOLUTION setting turns it on and off
 # at run time (game/logic/settings.c). Every user-facing enhancement is a
@@ -51,6 +62,8 @@ EE_DBGINFOFLAGS =
 # PCSX2 does not model the caches: compare on a real console.
 OPT ?= O2
 EE_CFLAGS += -$(OPT)
+# EXTRA=...: extra compiler flags, for trying code-generation options.
+EE_CFLAGS += $(EXTRA)
 ifeq ($(OPT),Os)
 HOT_O2 = runtime/src/gpu.o runtime/src/gs_backend.o game/platform/gte.o game/platform/gte/gte_native.o \
          game/logic/ports/exe_c/terrain_polygons.o game/logic/ports/exe_c/terrain_tiles.o game/logic/ports/exe_c/terrain_outline.o \

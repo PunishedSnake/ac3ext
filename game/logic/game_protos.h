@@ -402,7 +402,7 @@ void fx_80089974(s32 x, s32 y, s32 z);
 void fx_80089A04(s32 x, s32 y, s32 z);
 void fx_80089A94(s32 x, s32 y, s32 z);
 void fx_80089B24(s32 x, s32 y, s32 z);
-void fx_begin(u32 word, const Exact* centre, double ratio);
+void fx_begin(u32 word, const Exact* centre, float ratio);
 u32 fx_debris(void);
 void fx_end(void);
 u32 fx_flashes(void);

@@ -44,7 +44,7 @@
 void rt_log(const char *fmt, ...);
 
 extern unsigned char irx_sdrdrv[], irx_libsd[];
-extern unsigned int irx_sdrdrv_size, irx_libsd_size;
+extern unsigned int irx_sdrdrv_size __attribute__((section(".rodata"))), irx_libsd_size __attribute__((section(".rodata")));   /* irx_blobs.S (.rodata) */
 
 #define CORE0          0
 #ifndef SD_CORE_0

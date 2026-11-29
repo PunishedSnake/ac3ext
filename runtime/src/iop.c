@@ -20,7 +20,9 @@
 #define NEWLIB_PORT_AWARE                     /* only fileXioInit(): file I/O stays POSIX */
 #include <fileXio_rpc.h>
 
-#define IRX(n) extern unsigned char irx_##n[]; extern unsigned int irx_##n##_size;
+/* (defined in irx_blobs.S, in .rodata: the section keeps -G gp-relative
+ * addressing away from these words) */
+#define IRX(n) extern unsigned char irx_##n[]; extern unsigned int irx_##n##_size __attribute__((section(".rodata")));
 IRX(iomanX) IRX(fileXio) IRX(bdm) IRX(bdmfs_fatfs) IRX(usbd) IRX(usbmass_bd)
 
 void iop_init(void)

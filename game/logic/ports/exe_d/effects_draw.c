@@ -335,7 +335,7 @@ u32 light_glow(u32 light, u32 work)
     mem_w32(q, 0x01000000u);
     mem_w32(q + 4, mem_r32(work + wMaskOff));
     if (centre.ok && centre.vz > 0 && size > 0) {
-        const double exact = rsin(phase) * (mem_r16s(light + lSize) * mem_r16s(K_EYE_H) / ((double)(centre.vz))) / 4096.0;
+        const float exact = rsin(phase) * (mem_r16s(light + lSize) * mem_r16s(K_EYE_H) / ((float)(centre.vz))) / 4096.0f;
         fx_begin(mem_r32(work + wScreen), &(centre), exact / size);
         fx_record(first, q);
         fx_end();
@@ -473,7 +473,7 @@ u32 light_flash(u32 light, u32 work)
     s32 sz = ((s32)(gte_mfc2(19)));
     const u32 xy = gte_mfc2(14);
     const Exact centre = g_gte_exact_fifo[2];
-    const double exact = centre.ok && centre.vz > 0 ? AC3_MIN(180.0, radius / ((double)(centre.vz))) : 0.0;
+    const float exact = centre.ok && centre.vz > 0 ? AC3_MIN(180.0f, radius / ((float)(centre.vz))) : 0.0f;
     if (sz == 0) sz = 1;
     radius /= sz;
     if (radius <= 0) return 1;

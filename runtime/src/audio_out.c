@@ -18,7 +18,7 @@
 #include <sbv_patches.h>
 
 extern unsigned char irx_libsd[], irx_audsrv[];
-extern unsigned int irx_libsd_size, irx_audsrv_size;
+extern unsigned int irx_libsd_size __attribute__((section(".rodata"))), irx_audsrv_size __attribute__((section(".rodata")));   /* irx_blobs.S (.rodata) */
 static int s_ok;
 
 int audio_out_init(void)

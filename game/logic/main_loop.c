@@ -315,12 +315,12 @@ void stick_modern(s32 raw_a, s32 raw_b, s32* a, s32* b)
     const float kDead = 0.10f, kFull = 0.95f;
     const float x = AC3_CLAMP((((float)(raw_a)) - 128.0f) / 127.0f, -1.0f, 1.0f);
     const float y = AC3_CLAMP((((float)(raw_b)) - 128.0f) / 127.0f, -1.0f, 1.0f);
-    const float r = sqrt(x * x + y * y);
+    const float r = sqrtf(x * x + y * y);
     (*a) = (*b) = 0;
     if (r <= kDead) return;
     const float len = AC3_MIN(1.0f, (r - kDead) / (kFull - kDead));
-    const float dx = x / r, dy = y / r, edge = AC3_MAX(fabs(dx), fabs(dy));
-    s32 out(float v) { return AC3_CLAMP(((s32)(lround(v * 4096.0f))), -4096, 4095); }
+    const float dx = x / r, dy = y / r, edge = AC3_MAX(fabsf(dx), fabsf(dy));
+    s32 out(float v) { return AC3_CLAMP(((s32)(lroundf(v * 4096.0f))), -4096, 4095); }
     (*a) = out(dx / edge * len);
     (*b) = out(dy / edge * len);
 }

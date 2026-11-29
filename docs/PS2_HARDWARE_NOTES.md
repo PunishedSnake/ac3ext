@@ -32,6 +32,36 @@ hot work areas: terrain, models, effects) was reached through two
 out-of-line calls and a memcpy per access. It now has a lean case at the top
 of the out-of-line accessor: same code size, ~6% less game time.
 
+## MIPS code generation
+
+What the MIPS compiler literature and the toolchain's own documentation
+offer the EE core, tried one at a time on this build (scripted flight in
+PCSX2, game time per 60 frames; the measurements repeat to the millisecond).
+Baseline: 683 ms, 4.71 MB of code.
+
+| Idea | Source | Result here |
+|---|---|---|
+| gp-relative small data: globals of 8 bytes or less one load away instead of lui + load | GCC MIPS options (-G, -mgpopt); MIPS ABI | The ps2dev toolchain defaults to n32 with **-mabicalls -mno-shared**, where -G cannot be used. `-mno-abicalls -G8`: **675 ms (-1.2%), -71 KB of code**. ps2sdk's crt0 sets $gp; the kernel keeps it in interrupt handlers (the vsync handler's counter is gp-relative and frame pacing is unchanged). Assembly-defined words the C code declares (`irx_*_size`) carry `section(".rodata")` so GCC does not assume they are small data. **Adopted** |
+| No divide-by-zero trap after each divide | GCC MIPS options (-mcheck-zero-division is the default) | 294 `teq` traps gone, -0.9 KB, no time change. The R3000 the game was written for never trapped either, so a stray divide by zero now behaves like the original instead of stopping the console. **Adopted** |
+| Drop unused functions | GCC -ffunction-sections, ld --gc-sections | -17 KB (dead ports such as `far_tile_depth`). **Adopted** |
+| No doubles in per-frame code | EE FPU is single precision only and not IEEE 754; SCEE 2003 | Four per-frame functions still did double math in software (ported from AC3-decomp, a PC program): the HD effect ratios of `light_glow`, `light_flash`, `projected_glow` (stored as float anyway) and the stick shaping's `sqrt`/`fabs`/`lround`. Now float. What remains is newlib (printf, strtod, pow) and one-time table setup |
+| sqrt as one instruction | GCC -fno-math-errno (sqrt.s inlined) | No change (one sqrt per frame). Not adopted |
+| Link-time optimisation | GCC -flto | 674 ms (-1.3%) but **+685 KB of code (+14.5%)**: with a 16 KB I-cache and cache misses the top problem on shipped games (SCEE 2003), that is likely a loss on a console. Not adopted |
+| Code placement for the I-cache: hot functions together, ordered by call frequency | McFarling, ASPLOS 1989; Hwu and Chang, ISCA 1989; Pettis and Hansen, PLDI 1990 | Not done yet: needs a PC profile (the sampler is broken, below) and a console to measure, as PCSX2 does not model the I-cache. With -ffunction-sections it is a linker-script list of `.text.<function>` sections |
+| Cache-conscious structure layout: hot fields together, cold fields split off | Chilimbi, Davidson and Larus, PLDI 1999 | Applies to the port's own structures (GS packet builder, texture cache), not to guest memory, whose layout is the game's. Console-only, not done |
+
+Together: **683 -> 675 ms, 4.71 -> 4.61 MB of code**; host hashes identical.
+
+Found on the way: `PROF_NATIVE=1`'s PC sampler reads COP0 EPC inside its
+timer handler, after the kernel's dispatcher has overwritten it, so every
+sample lands at 0x81FE0 (kernel); it needs the EPC the kernel saved for the
+interrupted thread. Fix it before profile-guided placement.
+
+R5900 facts behind these: a six-stage integer pipeline, two-way issue, a
+three-cycle branch misprediction penalty with a 64-entry branch target
+cache (Wikipedia, *Emotion Engine*); GCC targets it with branch-likely
+instructions on by default.
+
 ## VU1
 
 | Fact | Source | Use here |
@@ -61,3 +91,8 @@ of the out-of-line accessor: same code size, ~6% less game time.
 - jbit, "PS2 Graphics Synthesizer Fill Performance" (PS2Dev forum post): https://jbit.net/PS2_Graphics_Synthesizer_Fill_Performance/
 - ps2tek: https://israpps.github.io/ps2tek/ (EE caches, GS effects and optimizations).
 - R5900 short loop erratum: https://github.com/frno7/linux/wiki/R5900-short-loop-erratum
+- GCC manual, *MIPS Options* (-G, -mgpopt, -mabicalls, -mcheck-zero-division): https://gcc.gnu.org/onlinedocs/gcc/MIPS-Options.html
+- S. McFarling, "Program Optimization for Instruction Caches", ASPLOS III, 1989 (doi:10.1145/70082.68200).
+- W. W. Hwu, P. P. Chang, "Achieving High Instruction Cache Performance with an Optimizing Compiler", ISCA 1989.
+- K. Pettis, R. C. Hansen, "Profile Guided Code Positioning", PLDI 1990.
+- T. M. Chilimbi, B. Davidson, J. R. Larus, "Cache-Conscious Structure Definition", PLDI 1999 (doi:10.1145/301618.301635).

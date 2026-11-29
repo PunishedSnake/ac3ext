@@ -19,7 +19,7 @@
 
 static struct { bool on; s32 cx, cy; float ex, ey, ratio; } s_fx;
 
-void fx_begin(u32 word, const Exact *centre, double ratio)
+void fx_begin(u32 word, const Exact *centre, float ratio)
 {
     s_fx.on = gte_fast_on && centre->ok;
     if (!s_fx.on) return;
@@ -27,7 +27,7 @@ void fx_begin(u32 word, const Exact *centre, double ratio)
     s_fx.cy = (s16)(word >> 16);
     s_fx.ex = centre->sx;
     s_fx.ey = centre->sy;
-    s_fx.ratio = (float)ratio;
+    s_fx.ratio = ratio;
 }
 
 /* 1/16 fraction (0x100 | fx | fy << 4) of one corner over its integer position */
