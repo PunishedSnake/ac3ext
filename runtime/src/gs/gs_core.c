@@ -80,21 +80,9 @@ static void gsb_vu_close(void);            /* gs_vu1.c: end the open VU1 batch *
 static void gs_dma_wait(void)
 {
     if (!s_dma_busy) return;
-#ifdef AC3_TEST_SCRIPT
-    {   /* (bring-up: report a stuck stream instead of hanging silently) */
-        volatile uint32_t *chcr = (volatile uint32_t *)0x10009000, *vstat = (volatile uint32_t *)0x10003C00;
-        uint32_t spins = 0;
-        while (*chcr & 0x100) {
-            if (++spins == 50000000u) {
-                extern void rt_log(const char *, ...);
-                rt_log("gs: VIF1 stream stuck: CHCR %08X MADR %08X QWC %08X VIF1_STAT %08X ERR %08X CODE %08X GIF_STAT %08X GIF_TAG0 %08X\n",
-                       (unsigned)*chcr, (unsigned)*(volatile uint32_t *)0x10009010, (unsigned)*(volatile uint32_t *)0x10009020,
-                       (unsigned)*vstat, (unsigned)*(volatile uint32_t *)0x10003C20, (unsigned)*(volatile uint32_t *)0x10003C80, (unsigned)*(volatile uint32_t *)0x10003020, (unsigned)*(volatile uint32_t *)0x10003040);
-            }
-        }
-    }
-#endif
-    dma_channel_wait(DMA_CHANNEL_VIF1, 0);
+    /* A timed-out channel still owns its source buffer. Stop before reuse. */
+    if (dma_channel_wait(DMA_CHANNEL_VIF1, 50000000) < 0)
+        rt_fatal("GS: VIF1 packet DMA timed out");
     s_dma_busy = 0;
 }
 
@@ -135,7 +123,7 @@ void gsb_flush(void)
     close_direct();
     if (!s_n) return;
     gs_dma_wait();
-    FlushCache(0);
+    /* libdma writes back exactly the submitted range. */
     dma_channel_send_normal(DMA_CHANNEL_VIF1, s_pkt[s_cur], s_n, 0, 0);
     s_dma_busy = 1;
     s_cur ^= 1;
@@ -289,7 +277,8 @@ static inline void strip_mark(int x0, int y0, int x1, int y1)
     s_strip_gs[0] |= strip_cols(x0, y0, x1, y1, 0);
     s_strip_gs[1] |= strip_cols(x0, y0, x1, y1, 1);
 }
-static uint32_t s_drawn_lo, s_drawn_hi;  /* tiles drawn since the last TEXFLUSH (bitmask) */
+typedef struct { uint32_t word[4]; } TileMask;
+static TileMask s_drawn;  /* tiles drawn since the last TEXFLUSH (bitmask) */
 
 static void tiles_rect(int x, int y, int w, int h, void (*fn)(int t, int full, void *), void *arg)
 {
@@ -304,8 +293,8 @@ static void tiles_rect(int x, int y, int w, int h, void (*fn)(int t, int full, v
             fn(ty * 16 + tx, full, arg);
         }
 }
-static inline void mark_tex_dirty(int t) { if (t < 64) s_drawn_lo |= 1u << t; else s_drawn_hi |= 1u << (t - 64); }
-static inline int in_mask(int t, uint32_t lo, uint32_t hi) { return t < 64 ? (lo >> t) & 1 : (hi >> (t - 64)) & 1; }
+static inline void mark_tex_dirty(int t) { s_drawn.word[t >> 5] |= 1u << (t & 31); }
+static inline int in_mask(int t, const TileMask *mask) { return (mask->word[t >> 5] >> (t & 31)) & 1; }
 
 /* Per-polygon bookkeeping shortcuts. Each is dropped by any change to the
  * tiles it depends on:
@@ -313,16 +302,16 @@ static inline int in_mask(int t, uint32_t lo, uint32_t hi) { return t < 64 ? (lo
  *    versions / drawn bits since (marking them again changes nothing visible);
  *  - the texture memo: the last page looked up and its slot;
  *  - the CLUT memo: the palette the GS last loaded is still current. */
-static uint32_t s_marked_lo, s_marked_hi;
+static TileMask s_marked;
 /* texture pages recently looked up (terrain alternates between a few):
  * each entry is dropped when a tile of its page changes */
 #define TMEMO_N 8
-static struct { int valid, tpx, tpy, depth, slot, blk; uint32_t lo, hi; } s_tmemos[TMEMO_N];
+static struct { int valid, tpx, tpy, depth, slot, blk; TileMask mask; } s_tmemos[TMEMO_N];
 static int s_tmemo_next;
 /* palettes recently looked up: each entry is dropped when a tile of the
  * palette changes or its palette-area row is reloaded */
 #define CMEMO_N 8
-static struct { int valid, x, y, n, row; uint32_t lo, hi; } s_cmemos[CMEMO_N];
+static struct { int valid, x, y, n, row; TileMask mask; } s_cmemos[CMEMO_N];
 static int s_cmemo_next;
 
 static uint32_t s_state_epoch;
@@ -330,15 +319,15 @@ static inline void tile_changed(int t)
 {
     s_state_epoch++;
     for (int m = 0; m < TMEMO_N; m++)
-        if (s_tmemos[m].valid && in_mask(t, s_tmemos[m].lo, s_tmemos[m].hi)) s_tmemos[m].valid = 0;
+        if (s_tmemos[m].valid && in_mask(t, &s_tmemos[m].mask)) s_tmemos[m].valid = 0;
     for (int m = 0; m < CMEMO_N; m++)
-        if (s_cmemos[m].valid && in_mask(t, s_cmemos[m].lo, s_cmemos[m].hi)) s_cmemos[m].valid = 0;
+        if (s_cmemos[m].valid && in_mask(t, &s_cmemos[m].mask)) s_cmemos[m].valid = 0;
 }
 /* written identically on the EE copy and the GS (uploads, fills, copies of EE-valid data) */
 static void tile_ee_write(int t, int full, void *a)
 {
     (void)a; s_tile_ver[t]++; if (full) s_tile_gs[t] = 0; mark_tex_dirty(t);
-    if (t < 64) s_marked_lo &= ~(1u << t); else s_marked_hi &= ~(1u << (t - 64));
+    s_marked.word[t >> 5] &= ~(1u << (t & 31));
     tile_changed(t);
 }
 /* drawn by the GS only: the EE copy is stale there */

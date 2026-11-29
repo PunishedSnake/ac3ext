@@ -25,7 +25,7 @@ void rt_log(const char *fmt, ...);
 static char pad_buffer[2][256] __attribute__((aligned(64)));
 static int port_open[2];
 /* Per port: 0 not set up, 1 analog lock sent, 2 pressure mode sent, 3 ready. */
-static int port_phase[2];
+static int port_phase[2], pending[2], attempts[2], motors[2];
 
 /* Button pressures (0-255) of the last report, PS2 order: right, left, up,
  * down, triangle, circle, cross, square, L1, R1, L2, R2. */
@@ -60,29 +60,41 @@ void ps2_pad_init(void)
  * request at a time (padman takes them asynchronously). */
 static void set_up(int port)
 {
-    if (padGetReqState(port, 0) == PAD_RSTAT_BUSY)
+    int state = padGetReqState(port, 0);
+    if (state == PAD_RSTAT_BUSY) return;
+    if (pending[port]) {
+        pending[port] = 0;
+        if (state == PAD_RSTAT_COMPLETE) {
+            if (port_phase[port] == 2) motors[port] = 1;
+            port_phase[port]++;
+            attempts[port] = 0;
+        }
+    }
+    if (port_phase[port] >= 3) return;
+    if (attempts[port] >= 3) {
+        rt_log("pad: port %d setup stage %d unavailable\n", port + 1, port_phase[port]);
+        attempts[port] = 0;
+        port_phase[port]++;
         return;
+    }
+    int accepted = 0;
+    static const char align[6] = {0, 1, -1, -1, -1, -1};
     switch (port_phase[port]) {
     case 0:
-        if (padInfoMode(port, 0, PAD_MODETABLE, -1) == 0) {   /* a digital-only pad: as it is */
-            port_phase[port] = 3;
-            return;
-        }
-        padSetMainMode(port, 0, PAD_MMODE_DUALSHOCK, PAD_MMODE_LOCK);
-        port_phase[port] = 1;
+        if (padInfoMode(port, 0, PAD_MODETABLE, -1) <= 0) { port_phase[port] = 3; return; }
+        accepted = padSetMainMode(port, 0, PAD_MMODE_DUALSHOCK, PAD_MMODE_LOCK);
         break;
     case 1:
-        padEnterPressMode(port, 0);
-        port_phase[port] = 2;
+        if (padInfoPressMode(port, 0) <= 0) { port_phase[port]++; return; }
+        accepted = padEnterPressMode(port, 0);
         break;
-    case 2: {
-        static const char align[6] = { 0, 1, (char)0xFF, (char)0xFF, (char)0xFF, (char)0xFF };
-        padSetActAlign(port, 0, align);
-        port_phase[port] = 3;
-        rt_log("pad: port %d analog (locked), pressure buttons, motors\n", port + 1);
+    case 2:
+        if (!padInfoAct(port, 0, -1, 0)) { port_phase[port]++; return; }
+        accepted = padSetActAlign(port, 0, align);
         break;
     }
-    }
+    attempts[port]++;
+    pending[port] = accepted == 1;
 }
 
 static void read_port(int port, struct psx_pad *out)
@@ -92,7 +104,7 @@ static void read_port(int port, struct psx_pad *out)
     if ((state != PAD_STATE_STABLE && state != PAD_STATE_FINDCTP1) || padRead(port, 0, &st) == 0) {
         out->connected = 0;
         if (state == PAD_STATE_DISCONN)   /* unplugged: set it up again when it returns */
-            port_phase[port] = 0;
+            port_phase[port] = attempts[port] = pending[port] = motors[port] = 0;
         return;
     }
     if (state == PAD_STATE_STABLE && port_phase[port] < 3)
@@ -105,18 +117,21 @@ static void read_port(int port, struct psx_pad *out)
         out->ry = st.rjoy_v;
         out->lx = st.ljoy_h;
         out->ly = st.ljoy_v;
+    } else {
+        out->rx = out->ry = out->lx = out->ly = 0x80;
+    }
+    if (st.mode == 0x79) {
         const u8 p[12] = { st.right_p, st.left_p, st.up_p, st.down_p, st.triangle_p, st.circle_p,
                            st.cross_p, st.square_p, st.l1_p, st.r1_p, st.l2_p, st.r2_p };
         memcpy(g_pad_pressure[port], p, sizeof p);
-    } else {   /* a digital-only pad: centred sticks, all-or-nothing pressure */
-        out->rx = out->ry = out->lx = out->ly = 0x80;
+    } else {   /* analog-only and digital reports carry button bits */
         static const u16 bit[12] = { PAD_RIGHT, PAD_LEFT, PAD_UP, PAD_DOWN, PAD_TRIANGLE, PAD_CIRCLE,
                                      PAD_CROSS, PAD_SQUARE, PAD_L1, PAD_R1, PAD_L2, PAD_R2 };
         for (int i = 0; i < 12; i++)
             g_pad_pressure[port][i] = (out->buttons & bit[i]) ? 255 : 0;
     }
     /* the game's motors: small on/off, big 0-255 */
-    if (port_phase[port] == 3) {
+    if (motors[port]) {
         u8 small, big;
         psx_pad_actuators(port, &small, &big);
         static u8 last[2][2] = { { 0xFF, 0xFF }, { 0xFF, 0xFF } };

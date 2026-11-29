@@ -72,7 +72,15 @@ void rt_fatal(const char *fmt, ...)
 /* Block reads for the GPU's bulk image transfers. */
 void ram_read_block(uint32_t addr, uint32_t *dst, uint32_t words)
 {
-    memcpy(dst, g_ram + (addr & 0x1FFFFCu), words * 4u);
+    uint32_t offset = addr & 0x1ffffcu;
+    while (words) {
+        uint32_t chunk = (0x200000u - offset) / 4;
+        if (chunk > words) chunk = words;
+        memcpy(dst, g_ram + offset, chunk * 4);
+        dst += chunk;
+        words -= chunk;
+        offset = 0;
+    }
 }
 
 /* GPU interrupts: the native game is not interrupt driven (libgpu calls

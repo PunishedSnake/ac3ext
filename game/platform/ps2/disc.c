@@ -51,6 +51,7 @@ static FILE *delta;                 /* the language's .DLT, or NULL */
 static DeltaRun *runs;
 static u32 run_count, literal_base; /* file offset of the literal sectors */
 static u8 cache[READ_AHEAD * RAW_SECTOR] __attribute__((aligned(64)));
+void spu2_service_stream(void);
 static u32 cache_lba = 0xFFFFFFFFu, cache_count;
 
 static const DeltaRun *run_of(u32 lba)
@@ -114,7 +115,9 @@ static int raw_read(u32 lba, const u8 **sector)
         FILE *f = source_of(lba, &offset, &n, &msf_delta);
         if (!f || fseek(f, offset, SEEK_SET) != 0)
             return 0;
+        spu2_service_stream();
         u32 got = (u32)fread(cache, RAW_SECTOR, n < READ_AHEAD ? n : READ_AHEAD, f);
+        spu2_service_stream();
         if (!got)
             return 0;
         for (u32 i = 0; msf_delta && i < got; i++)

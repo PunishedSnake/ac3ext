@@ -114,10 +114,11 @@ static void run_far(const uint32_t *w, uint32_t n)
  * pool is emptied when its list has been drawn. */
 int g_native_polys = 1;
 int g_gs_zsort;                 /* experimental: whole-frame texture sort with the Z buffer */
-#define NP_MAX 16384
+#include <stdlib.h>
+#define NP_INITIAL 1024
 #define VUT_Q 2048
 typedef struct {
-    uint32_t ot; int lists, count, drawn, world; uint16_t head[4096]; uint8_t done[NP_MAX]; NativePoly p[NP_MAX];
+    uint32_t ot; int lists, count, drawn, world; uint16_t head[4096]; int capacity; uint8_t *done; NativePoly *p;
     /* the VU1 terrain's quads (gs_vu1_terrain.c), waiting per entry */
     int nvq, vu_done, vu_hi; VutMaterials mats; uint16_t vhead[4096], vnext[VUT_Q]; VutQuad vq[VUT_Q];
 } NativePool;
@@ -139,7 +140,7 @@ static NativePool *pool_for(uint32_t ot)
         pl->ot = ot; pl->count = 0; pl->drawn = 0; pl->world = 0;
         vut_clear(pl);
         memset(pl->head, 0, sizeof pl->head);
-        memset(pl->done, 0, sizeof pl->done);
+        if (pl->capacity) memset(pl->done, 0, (size_t)pl->capacity);
     }
     pl->lists = 3;
     return pl;
@@ -156,7 +157,20 @@ void display_native_poly(uint32_t ot, uint32_t slot, const uint32_t *words, uint
 static void native_add(NativePool *pl, uint32_t slot, const uint32_t *words, uint32_t n, const uint16_t *frac, int32_t depth, uint32_t fade,
                        const uint16_t *vz, uint32_t band)
 {
-    if (pl->count >= NP_MAX || slot >= 4096 || n > 12) return;
+    if (slot >= 4096 || !n || n > 12)
+        rt_fatal("GPU: invalid native polygon slot %u, words %u", (unsigned)slot, (unsigned)n);
+    if (pl->count == pl->capacity) {
+        int cap = pl->capacity ? 2 * pl->capacity : NP_INITIAL;
+        if (cap > 65535) cap = 65535;
+        if (cap == pl->capacity) rt_fatal("GPU: exhausted native polygon indices");
+        NativePoly *polys = realloc(pl->p, (size_t)cap * sizeof *polys);
+        uint8_t *done = realloc(pl->done, (size_t)cap);
+        if (!polys || !done) rt_fatal("GPU: cannot allocate %d native polygon records", cap);
+        memset(done + pl->capacity, 0, (size_t)(cap - pl->capacity));
+        pl->p = polys;
+        pl->done = done;
+        pl->capacity = cap;
+    }
     NativePoly *q = &pl->p[pl->count];
     q->n = (uint8_t)n;
     for (uint32_t i = 0; i < n; i++) q->w[i] = words[i];

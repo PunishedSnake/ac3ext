@@ -42,22 +42,41 @@ void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, in
     gsb_set_filter(1);
     s_sq = 0;
     uint64_t texclut[VUF_MATS], tex0[VUF_MATS], alpha[VUF_MATS], zbuf[VUF_MATS], prim[VUF_MATS];
+    {
+        const int m = 0;
+        RasterState r = *rs;
+        const uint32_t tpage = key[m] & 0xFFFF, clut = key[m] >> 16;
+        gpu_set_texpage(&r, tpage);
+        r.clut_x = (int)(clut & 0x3F) * 16; r.clut_y = (int)((clut >> 6) & 0x1FF);
+        const int semi = (op[m] & 2) != 0, raw = op[m] & 1;
+        PrimState q = { 1, raw, semi, 1, 0, r.tp_x, r.tp_y, r.tp_depth, r.clut_x, r.clut_y, 0 };
+        q.dither_ok = dither_now();
+        apply_state(rs, &q, 0);
+        if (s_hr_draw < 0) { s_in_native = 0; return; }
+        mark_drawn(rs);
+        z_apply(1);
+        set_flag(GS_REG_PABE, 0, &s_pabe);   /* (fading texels are under 80h alpha) */
+    }
+    int blocks[VUF_MATS];
+    /* Allocate aligned pairs before single slots. Pin all pages until the
+     * material table is complete, including cache hits and paired halves. */
+    for (int pairs = 1; pairs >= 0; pairs--) {
+        for (int m = 0; m < nm; m++) {
+            RasterState r = *rs;
+            gpu_set_texpage(&r, key[m] & 0xffff);
+            if ((r.tp_depth >= 2) != pairs) continue;
+            blocks[m] = texture_slot(r.tp_x, r.tp_y, r.tp_depth);
+            int slot = (blocks[m] - TEXC_BLOCK0) / TEXC_SLOT_BLKS;
+            pinned_slots |= (pairs ? 3u : 1u) << slot;
+        }
+    }
     for (int m = 0; m < nm; m++) {
         RasterState r = *rs;
         const uint32_t tpage = key[m] & 0xFFFF, clut = key[m] >> 16;
         gpu_set_texpage(&r, tpage);
         r.clut_x = (int)(clut & 0x3F) * 16; r.clut_y = (int)((clut >> 6) & 0x1FF);
         const int semi = (op[m] & 2) != 0, raw = op[m] & 1;
-        if (m == 0) {   /* the common state (draw area, test, dither, mask...) once */
-            PrimState q = { 1, raw, semi, 1, 0, r.tp_x, r.tp_y, r.tp_depth, r.clut_x, r.clut_y, 0 };
-            q.dither_ok = dither_now();
-            apply_state(rs, &q, 0);
-            if (s_hr_draw < 0) { s_in_native = 0; return; }
-            mark_drawn(rs);
-            z_apply(1);
-            set_flag(GS_REG_PABE, 0, &s_pabe);   /* (fading texels are under 80h alpha) */
-        }
-        const int blk = texture_slot(r.tp_x, r.tp_y, r.tp_depth);
+        const int blk = blocks[m];
         if (r.tp_depth >= 2) {
             tex0[m] = GS_SET_TEX0(blk, 4, GS_PSM_16, 8, 8, 1, raw, 0, 0, 0, 0, 0);
             texclut[m] = s_texclut == ~0ull ? GS_SET_TEXCLUT(4, 0, 0) : s_texclut;
@@ -71,6 +90,7 @@ void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, in
         prim[m] = GS_SET_PRIM(4, 1, 1, 0, semi, 0, 0, 1, 0);   /* strip, gouraud, ST and Q, context 2 */
     }
     /* the frame's constants and materials (opaque m, fading nm + m) */
+    pinned_slots = 0;
     close_direct();
     const int head_qw = VUF_CONSTS + 6 * 2 * nm;
     room(1 + head_qw);

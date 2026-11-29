@@ -140,14 +140,14 @@ static int parse_block(u32 *pos, u32 end, s16 coef[64])
         u32 code = mem_r16(*pos);
         *pos += 2;
         if (code == MDEC_END_OF_BLOCK)
-            break;
+            return 1;
         index += (int)((code >> 10) & 0x3F) + 1;
         if (index > 63)
             break;
         int k = zigzag[index];
         coef[k] = (s16)(sign_extend10(code) * q[k] * scale / 8);
     }
-    return 1;
+    return 0;
 }
 
 /* Decodes the next block of the stream into pixels; 0 when the data ran out. */
@@ -197,6 +197,7 @@ void dev_mdec_in(u32 buf, u32 mode)
 #endif
 }
 
+static u32 software_out(u32 dst, u32 words);
 #ifdef MDEC_USE_IPU
 /* ---- PS2: the IPU decodes (platform/ps2/ipu.c) ----------------------------
  * DecDCTin re-encodes the whole frame for the IPU and decodes it at once;
@@ -212,14 +213,19 @@ static void ipu_decode_frame(void)
 {
     s16 blocks[6][64];
     u32 pos = mdec.read_pos;
+    ipu_pixels = NULL;
+    ipu_count = ipu_next = 0;
     ipu_frame_begin();
     for (;;) {
         int i = 0;
         for (; i < 6; i++)
             if (!parse_block(&pos, mdec.end, blocks[i]))
                 break;
-        if (i < 6 || !ipu_put_macroblock(blocks))
+        if (i < 6) {
+            if (i != 0) return;
             break;
+        }
+        if (!ipu_put_macroblock(blocks)) return;
     }
     ipu_pixels = ipu_frame_decode(&ipu_count);
     ipu_next = 0;
@@ -266,10 +272,18 @@ u32 psx_dec_dct_out(u32 dst, u32 words)
 {
     if (!mdec.stream || !dst || !words)
         return 0;
-    if (!ipu_pixels)
-        return 0;
+    if (!ipu_pixels || words / (64u * (mdec.out_24bit ? 3u : 2u)) > (u32)(ipu_count - ipu_next)) {
+        if (ipu_pixels && ipu_next) {
+            /* Continue software output at the first unconsumed macroblock. */
+            s16 scratch[64];
+            for (int m = 0; m < ipu_next; m++)
+                for (int b = 0; b < 6; b++) parse_block(&mdec.read_pos, mdec.end, scratch);
+        }
+        ipu_pixels = NULL;
+        return software_out(dst, words);
+    }
     u32 pixel_bytes = mdec.out_24bit ? 3 : 2;
-    u32 count = words * 4 / (256 * pixel_bytes);
+    u32 count = words / (64 * pixel_bytes);
     if (count > (u32)(ipu_count - ipu_next))
         count = (u32)(ipu_count - ipu_next);
     const u32 *src = ipu_pixels + ipu_next * 256;
@@ -278,7 +292,8 @@ u32 psx_dec_dct_out(u32 dst, u32 words)
         ipu_compare(mdec.read_pos, src, (u32)ipu_count);
 #endif
     u8 *out = mem_ptr(dst, count * 256 * pixel_bytes);
-    if (out) {
+    if (!out || !count) return 0;
+    {
         for (u32 i = 0; i < count * 256; i++) {
             u32 c = src[i];
             if (mdec.out_24bit) {
@@ -297,16 +312,16 @@ u32 psx_dec_dct_out(u32 dst, u32 words)
         call_guest(mdec.out_callback, 1, 0);
     return count;
 }
-#else
+#endif
 
 /* DecDCTout(dst, words): decodes as many whole macroblocks as fit, then
  * runs the game's output callback. Returns the macroblocks written. */
-u32 psx_dec_dct_out(u32 dst, u32 words)
+static u32 software_out(u32 dst, u32 words)
 {
     if (!mdec.stream || !dst || !words)
         return 0;
     u32 pixel_bytes = mdec.out_24bit ? 3 : 2;
-    u32 macroblocks = words * 4 / (256 * pixel_bytes);
+    u32 macroblocks = words / (64 * pixel_bytes);
     u32 pos = mdec.read_pos;
     s16 blocks[6][64];   /* Cr, Cb, Y top-left, top-right, bottom-left, bottom-right */
     u32 done = 0;
@@ -314,6 +329,12 @@ u32 psx_dec_dct_out(u32 dst, u32 words)
         for (int i = 0; i < 6; i++)
             if (!decode_block(&pos, mdec.end, blocks[i])) {
                 mdec.read_pos = pos;
+                /* Conceal an incomplete tail with black pixels. Every byte
+                 * promised to the guest is initialized before the callback. */
+                for (u32 m = done; m < macroblocks; m++)
+                    for (u32 b = 0; b < 256 * pixel_bytes; b++)
+                        mem_w8(dst + m * 256 * pixel_bytes + b, 0);
+                if (mdec.out_callback) call_guest(mdec.out_callback, 1, 0);
                 return done;
             }
         for (int y = 0; y < 16; y++)
@@ -338,6 +359,9 @@ u32 psx_dec_dct_out(u32 dst, u32 words)
         call_guest(mdec.out_callback, 1, 0);
     return done;
 }
+
+#ifndef MDEC_USE_IPU
+u32 psx_dec_dct_out(u32 dst, u32 words) { return software_out(dst, words); }
 #endif
 
 u32 psx_dec_dct_reset(u32 mode)

@@ -25,12 +25,20 @@
 #define IRX(n) extern unsigned char irx_##n[]; extern unsigned int irx_##n##_size __attribute__((section(".rodata")));
 IRX(iomanX) IRX(fileXio) IRX(bdm) IRX(bdmfs_fatfs) IRX(usbd) IRX(usbmass_bd)
 
+void iop_delay_ms(unsigned ms);
+
 void iop_init(void)
 {
     SifInitRpc(0);
 #ifndef AC3_NO_IOP_RESET
-    while (!SifIopReset("", 0)) { }
-    while (!SifIopSync()) { }
+    for (unsigned retry = 0; !SifIopReset("", 0); retry++) {
+        if (retry == 3000) rt_fatal("IOP: reset request timed out");
+        iop_delay_ms(1);
+    }
+    for (unsigned retry = 0; !SifIopSync(); retry++) {
+        if (retry == 3000) rt_fatal("IOP: reset acknowledgement timed out");
+        iop_delay_ms(1);
+    }
     SifInitRpc(0);
 #endif
     SifInitIopHeap();

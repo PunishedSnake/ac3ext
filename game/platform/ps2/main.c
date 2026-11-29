@@ -50,6 +50,7 @@ void gpu_vblank(void);   /* runtime/src/gpu.c: present the field, wait for the r
 int spu2_init(void);
 void music_init(void);
 void spu2_flush(void);
+void spu2_service_stream(void);
 void spu2_report(void);
 
 extern u8 g_ram[];                 /* guest RAM, shared with the runtime GPU */
@@ -75,8 +76,8 @@ void pcprof_dump(void);
 
 static void on_field(void)
 {
-    card_store_tick();
     spu2_flush();   /* the field's sound register changes, in one RPC */
+    card_store_tick();
     if (g_psx.field % 600 == 0)
     {
         rt_log("field %u, phase %08X\n", (unsigned)g_psx.field, (unsigned)current_phase);

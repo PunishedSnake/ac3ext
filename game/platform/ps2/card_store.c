@@ -65,7 +65,7 @@ static int mc_wait(int request)
     int result;
     if (request < 0)
         return request;
-    mcSync(0, NULL, &result);
+    if (mcSync(0, NULL, &result) < 0) return -1;
     return result;
 }
 
@@ -124,30 +124,57 @@ static int write_file(int port, const char *name, const void *data, u32 size)
     return mc_wait(mcClose(fd)) >= 0 && put == (int)size;
 }
 
-/* Writes NAME through NAME.NEW, so a cut leaves the old or the new file. */
+/* A zero-length .OK file commits the verified .TMP file. Original MCMAN
+ * lacks rename, so leave both in place until the base is complete. */
+static u8 verify[CARD_IMAGE_SIZE] __attribute__((aligned(64)));
+
+static int remove_file(int port, const char *name)
+{
+    char path[64];
+    path_of(path, sizeof path, name);
+    int result = mc_wait(mcDelete(port, 0, path));
+    return result >= 0 || result == RES_NO_ENTRY;
+}
+
+static int exists(int port, const char *name)
+{
+    char path[64];
+    path_of(path, sizeof path, name);
+    int fd = mc_wait(mcOpen(port, 0, path, MC_RDONLY));
+    if (fd == RES_NO_ENTRY) return 0;
+    if (fd < 0 || mc_wait(mcClose(fd)) < 0) return -1;
+    return 1;
+}
+
+static int finish_replace(int port, const char *name, const char *tmp, const char *marker)
+{
+    int bytes = read_file(port, tmp, verify, sizeof verify);
+    if (bytes <= 0 || !remove_file(port, name) ||
+        !write_file(port, name, verify, (u32)bytes)) return 0;
+    /* Once the marker is gone, the base is authoritative again. */
+    return remove_file(port, marker) && remove_file(port, tmp);
+}
+
 static int replace_file(int port, const char *name, const void *data, u32 size)
 {
-    char tmp[40], path[64], tmp_path[64];
-    snprintf(tmp, sizeof tmp, "%s.NEW", name);
-    path_of(path, sizeof path, name);
-    path_of(tmp_path, sizeof tmp_path, tmp);
-    mc_wait(mcDelete(port, 0, tmp_path));
-    if (!write_file(port, tmp, data, size))
-        return 0;
-    mc_wait(mcDelete(port, 0, path));
-    const int renamed = mc_wait(mcRename(port, 0, tmp_path, name));
-    if (renamed >= 0)
-        return 1;
-    /* no rename (old MCMAN): write the file itself */
-    mc_wait(mcDelete(port, 0, tmp_path));
-    return write_file(port, name, data, size);
+    char tmp[40], marker[40];
+    snprintf(tmp, sizeof tmp, "%s.TMP", name);
+    snprintf(marker, sizeof marker, "%s.OK", name);
+    int committed = exists(port, marker);
+    if (committed < 0 || (committed && !finish_replace(port, name, tmp, marker))) return 0;
+    if (!remove_file(port, tmp) || !write_file(port, tmp, data, size)) return 0;
+    if (read_file(port, tmp, verify, sizeof verify) != (int)size ||
+        memcmp(verify, data, size) != 0) return 0;
+    if (!write_file(port, marker, data, 0)) return 0;
+    return finish_replace(port, name, tmp, marker);
 }
 
 static int is_game_file(const char *name)
 {
     const size_t n = strlen(name);
     return name[0] != '.' && strcmp(name, ICON_SYS) != 0 && strcmp(name, ICON_ICN) != 0 && strcmp(name, SETTINGS) != 0 &&
-           !(n > 4 && strcmp(name + n - 4, ".NEW") == 0);
+           !(n > 4 && (strcmp(name + n - 4, ".NEW") == 0 || strcmp(name + n - 4, ".TMP") == 0)) &&
+           !(n > 3 && strcmp(name + n - 3, ".OK") == 0);
 }
 
 /* ---- load --------------------------------------------------------------- */
@@ -198,31 +225,33 @@ int card_store_load(int slot, u8 *image, u32 size)
         }
         return -1;
     }
-    /* finish a replacement a power cut interrupted */
-    for (int i = 0; i < n; i++) {
-        char *name = (char *)s_dir[i].EntryName;
-        const size_t len = strlen(name);
-        if (len > 4 && strcmp(name + len - 4, ".NEW") == 0) {
-            char base[40], path[64];
-            snprintf(base, sizeof base, "%.*s", (int)(len - 4), name);
-            path_of(path, sizeof path, name);
-            int has_base = 0;
-            for (int k = 0; k < n; k++)
-                has_base |= strcmp((char *)s_dir[k].EntryName, base) == 0;
-            if (!has_base && mc_wait(mcRename(slot, 0, path, base)) >= 0)
-                snprintf(name, 32, "%s", base);
-        }
-    }
     int files = 0;
     for (int i = 0; i < n; i++) {
         const char *name = (const char *)s_dir[i].EntryName;
-        if (!(s_dir[i].AttrFile & MC_ATTR_FILE) || !is_game_file(name))
-            continue;
-        const int got = read_file(slot, name, s_buffer, CARD_IMAGE_SIZE);
-        if (got > 0 && card_image_add(image, name, s_buffer, (u32)got))
+        if (!(s_dir[i].AttrFile & MC_ATTR_FILE)) continue;
+        size_t len = strlen(name);
+        char base[40], tmp[40], marker[40];
+        const char *source = name;
+        int committed = len > 3 && strcmp(name + len - 3, ".OK") == 0;
+        if (committed) {
+            snprintf(base, sizeof base, "%.*s", (int)(len - 3), name);
+            snprintf(tmp, sizeof tmp, "%s.TMP", base);
+            source = tmp;
+        } else {
+            if (!is_game_file(name)) {
+                /* Legacy builds left a raw .NEW without a commit marker. */
+                if (len <= 4 || strcmp(name + len - 4, ".NEW") != 0) continue;
+                snprintf(base, sizeof base, "%.*s", (int)(len - 4), name);
+                if (exists(slot, base) != 0) continue;
+            } else snprintf(base, sizeof base, "%s", name);
+            snprintf(marker, sizeof marker, "%s.OK", base);
+            if (exists(slot, marker) != 0) continue;
+        }
+        int got = read_file(slot, source, s_buffer, sizeof s_buffer);
+        if (got > 0 && card_image_add(image, base, s_buffer, (u32)got)) {
             files++;
-        else
-            rt_log("memcard %d: could not load %s (%d bytes read)\n", slot + 1, name, got);
+            if (committed) finish_replace(slot, base, tmp, name);
+        } else rt_log("memcard %d: could not load %s (%d)\n", slot + 1, source, got);
     }
     memcpy(s_slot[slot].shadow, image, CARD_IMAGE_SIZE);
     rt_log("memcard %d: %d saved file(s) from mc%d:" SAVE_DIR "\n", slot + 1, files, slot);
@@ -269,9 +298,15 @@ static void delete_gone(const char *name, int first, u32 size, void *ctx)
     struct found now = { name, 0, 0 };
     card_image_files(fl->image, find_cb, &now);
     if (!now.first) {
-        char path[64];
-        path_of(path, sizeof path, name);
-        mc_wait(mcDelete(fl->slot, 0, path));
+        char tmp[40], marker[40], legacy[40];
+        snprintf(tmp, sizeof tmp, "%s.TMP", name);
+        snprintf(marker, sizeof marker, "%s.OK", name);
+        snprintf(legacy, sizeof legacy, "%s.NEW", name);
+        if (!remove_file(fl->slot, legacy) || !remove_file(fl->slot, marker) ||
+            !remove_file(fl->slot, tmp) || !remove_file(fl->slot, name)) {
+            fl->ok = 0;
+            return;
+        }
         rt_log("memcard %d: deleted %s\n", fl->slot + 1, name);
     }
 }
@@ -338,6 +373,8 @@ static void flush(int slot)
     card_image_files(s_slot[slot].shadow, delete_gone, &fl);
     if (fl.ok)
         memcpy(s_slot[slot].shadow, image, CARD_IMAGE_SIZE);
+    else
+        card_store_save(slot, image, CARD_IMAGE_SIZE);
 }
 
 void card_store_save(int slot, const u8 *image, u32 size)

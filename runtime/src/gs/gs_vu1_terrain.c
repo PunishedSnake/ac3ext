@@ -37,21 +37,40 @@ void gsb_vu_terrain(RasterState *rs, const VutQuad *const *quads, int n, const V
     /* the materials: texture slots and palette rows (uploaded now if
      * needed), as register values */
     uint64_t texclut[VUT_MATS], tex0[VUT_MATS], alpha[VUT_MATS], zbuf[VUT_MATS], prim[VUT_MATS];
+    {
+        const int m = 0;
+        RasterState r = *rs;
+        const uint32_t tpage = mats->key[m] & 0xFFFF, clut = mats->key[m] >> 16;
+        gpu_set_texpage(&r, tpage);
+        r.clut_x = (int)(clut & 0x3F) * 16; r.clut_y = (int)((clut >> 6) & 0x1FF);
+        const int semi = (mats->op[m] & 2) != 0, raw = mats->op[m] & 1;
+        PrimState q = { 1, raw, semi, 1, 0, r.tp_x, r.tp_y, r.tp_depth, r.clut_x, r.clut_y, 0 };
+        q.dither_ok = dither_now();
+        apply_state(rs, &q, 0);
+        if (s_hr_draw < 0) { s_in_native = 0; return; }
+        mark_drawn(rs);
+        z_apply(1);
+    }
+    int blocks[VUT_MATS];
+    /* Allocate aligned pairs before single slots. Pin all pages until the
+     * material table is complete, including cache hits and paired halves. */
+    for (int pairs = 1; pairs >= 0; pairs--) {
+        for (int m = 0; m < mats->n; m++) {
+            RasterState r = *rs;
+            gpu_set_texpage(&r, mats->key[m] & 0xffff);
+            if ((r.tp_depth >= 2) != pairs) continue;
+            blocks[m] = texture_slot(r.tp_x, r.tp_y, r.tp_depth);
+            int slot = (blocks[m] - TEXC_BLOCK0) / TEXC_SLOT_BLKS;
+            pinned_slots |= (pairs ? 3u : 1u) << slot;
+        }
+    }
     for (int m = 0; m < mats->n; m++) {
         RasterState r = *rs;
         const uint32_t tpage = mats->key[m] & 0xFFFF, clut = mats->key[m] >> 16;
         gpu_set_texpage(&r, tpage);
         r.clut_x = (int)(clut & 0x3F) * 16; r.clut_y = (int)((clut >> 6) & 0x1FF);
         const int semi = (mats->op[m] & 2) != 0, raw = mats->op[m] & 1;
-        if (m == 0) {   /* the common state (draw area, test, dither, mask...) once */
-            PrimState q = { 1, raw, semi, 1, 0, r.tp_x, r.tp_y, r.tp_depth, r.clut_x, r.clut_y, 0 };
-            q.dither_ok = dither_now();
-            apply_state(rs, &q, 0);
-            if (s_hr_draw < 0) { s_in_native = 0; return; }
-            mark_drawn(rs);
-            z_apply(1);
-        }
-        const int blk = texture_slot(r.tp_x, r.tp_y, r.tp_depth);
+        const int blk = blocks[m];
         if (r.tp_depth >= 2) {
             tex0[m] = GS_SET_TEX0(blk, 4, GS_PSM_16, 8, 8, 1, raw, 0, 0, 0, 0, 0);
             texclut[m] = s_texclut == ~0ull ? GS_SET_TEXCLUT(4, 0, 0) : s_texclut;
@@ -65,6 +84,7 @@ void gsb_vu_terrain(RasterState *rs, const VutQuad *const *quads, int n, const V
         prim[m] = GS_SET_PRIM(4, 1, 1, 0, semi, 0, 0, 1, 0);   /* strip, gouraud, ST and Q, context 2 */
     }
     /* the constants and materials */
+    pinned_slots = 0;
     close_direct();
     const int head_qw = VUT_CONSTS + 6 * mats->n;
     room(1 + head_qw);

@@ -135,7 +135,7 @@ static int boot_menu(int current)
     const u32 white = 0xD8D8D8, dim = 0x707070, accent = 0xF08818, bar = 0x3A1C06;
     const int left = 40, top = 92, step = 20;
     u16 last = 0xFFFF;                         /* ignore buttons held at boot */
-    int choice = current;
+    int choice = current, painted = -1;
     for (u32 field = 0;; field++) {
         const u16 now = pad_now(field), hit = now & ~last;
         last = now;
@@ -143,16 +143,19 @@ static int boot_menu(int current)
         if (hit & PAD_UP) choice = (choice + s_count - 1) % s_count;
         if (hit & (PAD_CROSS | PAD_CIRCLE | PAD_START)) break;
 
-        gp0(0x02000000u);                      /* clear */
-        gp0(0);
-        gp0(240u << 16 | 320u);
-        text(left, 32, "ACE COMBAT 3: ELECTROSPHERE", dim, 1);
-        text(left, 46, "RE-SUBLIMATION", accent, 2);
-        rect(left - 6, top - 4 + step * choice, 320 - 2 * (left - 6), 15, bar);
-        rect(left - 6, top - 4 + step * choice, 2, 15, accent);
-        for (int i = 0; i < s_count; i++)
-            text(left + 4, top + step * i, s_lang[i].name, i == choice ? accent : white, 1);
-        text(left, 212, "UP/DOWN: LANGUAGE   O/X/START: PLAY", dim, 1);
+        if (choice != painted) {
+            gp0(0x02000000u);                      /* clear */
+            gp0(0);
+            gp0(240u << 16 | 320u);
+            text(left, 32, "ACE COMBAT 3: ELECTROSPHERE", dim, 1);
+            text(left, 46, "RE-SUBLIMATION", accent, 2);
+            rect(left - 6, top - 4 + step * choice, 320 - 2 * (left - 6), 15, bar);
+            rect(left - 6, top - 4 + step * choice, 2, 15, accent);
+            for (int i = 0; i < s_count; i++)
+                text(left + 4, top + step * i, s_lang[i].name, i == choice ? accent : white, 1);
+            text(left, 212, "UP/DOWN: LANGUAGE   O/X/START: PLAY", dim, 1);
+            painted = choice;
+        }
         gpu_vblank();                          /* shows the frame (and waits for the TV) */
     }
     gp0(0x02000000u);                          /* leave a black screen */

@@ -92,9 +92,7 @@ static void play_track(long pos, int count)
     s16 buffer[512 * 2];
     while (count > 0) {
         int n = count > 512 ? 512 : count, got = 0;
-        if (pos >= 0) {
-            if (pos != track_pos)
-                fseek(track_file, pos * 4L, SEEK_SET);
+        if (pos >= 0 && (pos == track_pos || fseek(track_file, pos * 4L, SEEK_SET) == 0)) {
             got = (int)fread(buffer, 4, (size_t)n, track_file);
             track_pos = pos + got;
         }

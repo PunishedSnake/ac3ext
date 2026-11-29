@@ -12,6 +12,7 @@
 typedef struct { int tpx, tpy, depth; uint32_t ver; uint32_t used; int valid; } TexSlot;
 static TexSlot s_slots[TEXC_SLOTS_MAX];
 static uint32_t s_use_clock;
+static uint32_t pinned_slots;  /* transient during VU material resolution */
 static uint32_t s_warn_gs_texture;
 
 static uint32_t page_version(int tpx, int tpy, int depth)
@@ -22,7 +23,7 @@ static uint32_t page_version(int tpx, int tpy, int depth)
         for (int c = 0; c < cols; c++) {
             int t = ((tpy >> 6) + ty) % 8 * 16 + ((tpx >> 6) + c) % 16;
             v = v * 31 + s_tile_ver[t];
-            if (t < 64) s_marked_lo &= ~(1u << t); else s_marked_hi &= ~(1u << (t - 64));   /* observed */
+            s_marked.word[t >> 5] &= ~(1u << (t & 31));   /* observed */
             if (s_tile_gs[t]) {                             /* rendered by the GS: fetch it first */
                 if (s_warn_gs_texture++ < 4) rt_log("gs: texture page %d,%d reads GS-rendered tile %d back\n", tpx, tpy, t);
                 target_readback((t % 16) * 64, (t / 16) * 64, 64, 64);
@@ -32,13 +33,13 @@ static uint32_t page_version(int tpx, int tpy, int depth)
 }
 
 /* Returns the GS block address of a cached 256x256 index texture for the page. */
-static void page_mask(int tpx, int tpy, int depth, uint32_t *lo, uint32_t *hi)
+static void page_mask(int tpx, int tpy, int depth, TileMask *mask)
 {
-    *lo = *hi = 0;
+    *mask = (TileMask){0};
     for (int ty = 0; ty < 4; ty++)
         for (int c = 0; c < (depth == 0 ? 1 : depth == 1 ? 2 : 4); c++) {
             int t = ((tpy >> 6) + ty) % 8 * 16 + ((tpx >> 6) + c) % 16;
-            if (t < 64) *lo |= 1u << t; else *hi |= 1u << (t - 64);
+            mask->word[t >> 5] |= 1u << (t & 31);
         }
 }
 
@@ -59,7 +60,7 @@ static int texture_slot(int tpx, int tpy, int depth)
     s_tmemo_next = (s_tmemo_next + 1) % TMEMO_N;
     s_tmemos[m].tpx = tpx; s_tmemos[m].tpy = tpy; s_tmemos[m].depth = depth; s_tmemos[m].blk = blk;
     s_tmemos[m].slot = slot;
-    page_mask(tpx, tpy, depth, &s_tmemos[m].lo, &s_tmemos[m].hi);
+    page_mask(tpx, tpy, depth, &s_tmemos[m].mask);
     s_tmemos[m].valid = 1;
     return blk;
 }
@@ -80,12 +81,14 @@ static int texture_slot_lookup(int tpx, int tpy, int depth)
     if (lru < 0) {
         uint32_t best = ~0u;
         for (int i = 0; i + span <= TEXC_SLOTS; i += span) {
+            if (pinned_slots & (((1u << span) - 1u) << i)) continue;
             uint32_t age = 0;                                /* the newest use among the slots it covers */
             for (int k = 0; k < span; k++)
                 if (s_slots[i + k].valid && s_slots[i + k].used > age) age = s_slots[i + k].used;
             if (age < best) { best = age; lru = i; }
         }
     }
+    if (lru < 0) rt_fatal("GS: material set exceeds texture cache");
     for (int k = 0; k < span; k++) {                        /* (what the slots held is gone, pairs whole) */
         const int i = lru + k;
         int drop[2] = { i, -1 };
@@ -146,21 +149,24 @@ static int texture_slot_lookup(int tpx, int tpy, int depth)
 typedef struct { int x, y, n; uint32_t ver; uint32_t used; int valid; } ClutRow;
 static ClutRow s_clut[CLUT_ROWS];
 
-static uint32_t clut_version(int x, int y, int n)
+static uint32_t clut_version(int x, int y, int n, TileMask *mask)
 {
+    *mask = (TileMask){0};
     uint32_t v = 0;
-    for (int tx = x >> 6; tx <= ((x + n - 1) >> 6) && tx < 16; tx++) {
-        const int t = ((y >> 6) & 7) * 16 + tx;
-        if (s_tile_gs[t]) target_readback(tx * 64, (y >> 6) * 64, 64, 64);
+    for (int tx = x >> 6; tx <= ((x + n - 1) >> 6); tx++) {
+        const int t = ((y >> 6) & 7) * 16 + (tx & 15);
+        mask->word[t >> 5] |= 1u << (t & 31);
+        s_marked.word[t >> 5] &= ~(1u << (t & 31));
+        if (s_tile_gs[t]) target_readback((tx & 15) * 64, (y >> 6) * 64, 64, 64);
         v = v * 31 + s_tile_ver[t];
     }
     return v;
 }
 
 /* The palette-area row holding the palette at (x, y), n entries. */
-static int clut_row(int x, int y, int n)
+static int clut_row(int x, int y, int n, TileMask *mask)
 {
-    const uint32_t ver = clut_version(x, y, n);
+    const uint32_t ver = clut_version(x, y, n, mask);
     int lru = 0;
     for (int r = 0; r < CLUT_ROWS; r++) {
         ClutRow *c = &s_clut[r];
@@ -196,15 +202,12 @@ static int clut_row_memo(int x, int y, int n)
             s_clut[s_cmemos[m].row].used = ++s_use_clock;
             return s_cmemos[m].row;
         }
-    const int row = clut_row(x, y, n);
+    TileMask mask;
+    const int row = clut_row(x, y, n, &mask);
     const int m = s_cmemo_next;
     s_cmemo_next = (s_cmemo_next + 1) % CMEMO_N;
     s_cmemos[m].x = x; s_cmemos[m].y = y; s_cmemos[m].n = n; s_cmemos[m].row = row;
-    s_cmemos[m].lo = s_cmemos[m].hi = 0;
-    for (int tx = x >> 6; tx <= ((x + n - 1) >> 6) && tx < 16; tx++) {
-        const int t = ((y >> 6) & 7) * 16 + tx;
-        if (t < 64) s_cmemos[m].lo |= 1u << t; else s_cmemos[m].hi |= 1u << (t - 64);
-    }
+    s_cmemos[m].mask = mask;
     s_cmemos[m].valid = 1;
     return row;
 }

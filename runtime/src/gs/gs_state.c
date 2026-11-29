@@ -107,30 +107,38 @@ static void mark_drawn(const RasterState *rs)
 {
     if (s_hr_draw < 0) return;
     static int rx0 = -1, ry0, rx1, ry1, kt = -1;
-    static uint32_t mlo, mhi;
+    static TileMask mask;
+    static int hx, hy, hw, hh;
+    const HiresTarget *h = &s_hr[s_hr_draw];
     static uint16_t sm0, sm1;
-    if (rs->clip_x0 != rx0 || rs->clip_y0 != ry0 || rs->clip_x1 != rx1 || rs->clip_y1 != ry1 || kt != s_hr_draw) {
-        const HiresTarget *h = &s_hr[s_hr_draw];   /* only the part inside the target is drawn */
+    if (rs->clip_x0 != rx0 || rs->clip_y0 != ry0 || rs->clip_x1 != rx1 || rs->clip_y1 != ry1 || kt != s_hr_draw ||
+        hx != h->x || hy != h->y || hw != h->w || hh != h->h) {
+        hx = h->x; hy = h->y; hw = h->w; hh = h->h;   /* only the part inside the target is drawn */
         rx0 = rs->clip_x0; ry0 = rs->clip_y0; rx1 = rs->clip_x1; ry1 = rs->clip_y1; kt = s_hr_draw;
         int kx0, ky0, kx1, ky1;
         kx0 = rs->clip_x0 > h->x ? rs->clip_x0 : h->x;
         ky0 = rs->clip_y0 > h->y ? rs->clip_y0 : h->y;
         kx1 = rs->clip_x1 < h->x + h->w - 1 ? rs->clip_x1 : h->x + h->w - 1;
         ky1 = rs->clip_y1 < h->y + h->h - 1 ? rs->clip_y1 : h->y + h->h - 1;
-        mlo = mhi = 0;
+        mask = (TileMask){0};
         sm0 = strip_cols(kx0, ky0, kx1, ky1, 0); sm1 = strip_cols(kx0, ky0, kx1, ky1, 1);
         if (kx1 >= kx0 && ky1 >= ky0) {
             int tx0 = (kx0 & 1023) >> 6, ty0 = (ky0 & 511) >> 6, tx1 = (kx1 & 1023) >> 6, ty1 = (ky1 & 511) >> 6;
             if (kx1 - kx0 + 1 + kx0 > 1024) { tx0 = 0; tx1 = 15; }
             if (ky1 - ky0 + 1 + ky0 > 512) { ty0 = 0; ty1 = 7; }
             for (int ty = ty0; ty <= ty1; ty++)
-                for (int tx = tx0; tx <= tx1; tx++) { int t = ty * 16 + tx; if (t < 64) mlo |= 1u << t; else mhi |= 1u << (t - 64); }
+                for (int tx = tx0; tx <= tx1; tx++) { int t = ty * 16 + tx; mask.word[t >> 5] |= 1u << (t & 31); }
         }
     }
     s_strip_gs[0] |= sm0; s_strip_gs[1] |= sm1;
-    uint32_t nlo = mlo & ~s_marked_lo, nhi = mhi & ~s_marked_hi;
-    if (!(nlo | nhi)) return;
-    for (int t = 0; t < 128; t++) if (in_mask(t, nlo, nhi)) tile_gs_draw(t, 0, NULL);
-    s_marked_lo |= mlo; s_marked_hi |= mhi;
+    for (int w = 0; w < 4; w++) {
+        uint32_t bits = mask.word[w] & ~s_marked.word[w];
+        while (bits) {
+            int bit = __builtin_ctz(bits);
+            tile_gs_draw(32 * w + bit, 0, NULL);
+            bits &= bits - 1;
+        }
+        s_marked.word[w] |= mask.word[w];
+    }
 }
 

@@ -43,8 +43,14 @@ void gsb_native_polys(RasterState *rs, const NativePoly *pool, uint16_t head, ui
      * is free): fewer full state changes */
     static const NativePoly *list[512];
     int count = 0;
-    for (uint16_t i = head; i && count < 512; i = pool[i - 1].next)
-        if (!done[i - 1]) list[count++] = &pool[i - 1];
+    for (uint16_t i = head; i; i = pool[i - 1].next) {
+        if (done[i - 1]) continue;
+        if (count == 512) {
+            native_draw_list(rs, pool, list, count, 0, done);
+            count = 0;
+        }
+        list[count++] = &pool[i - 1];
+    }
     if (count > 2 && count <= 48) {      /* (the far list arrives grouped already) */
         uint32_t key[48];
         for (int k = 0; k < count; k++) key[k] = native_key(list[k]);
@@ -137,11 +143,12 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
         const uint32_t op = cmd[0] >> 24;
         const int g = (op & 0x10) != 0, tex = (op & 0x04) != 0, quad = (op & 0x08) != 0;
         const int n = quad ? 4 : 3;
+        const int stride = 1 + g + tex; /* XY, optional color and UV per corner */
         int vx[4], vy[4];
         int minx = 1 << 20, maxx = -(1 << 20), miny = 1 << 20, maxy = -(1 << 20);
         /* vertex words: flat textured: c xy uv xy uv ...; Gouraud: c xy uv c xy uv ... */
         for (int v = 0; v < n; v++) {
-            const uint32_t xy = g ? cmd[3 * v + 1] : cmd[2 * v + 1];
+            const uint32_t xy = cmd[stride * v + 1];
             vx[v] = sx11(xy) + rs->off_x; vy[v] = sx11(xy >> 16) + rs->off_y;
             if (vx[v] < minx) minx = vx[v];
             if (vx[v] > maxx) maxx = vx[v];
@@ -254,7 +261,7 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
             if (!gsb_vu_same(prim, zmul)) gsb_vu_open(prim, zmul, zadd);
             uint32_t vc[4], vxy[4], vuv[4], vd[4], vzin[4], va[4], vf[4];
             for (int v = 0; v < n; v++) {
-                vc[v] = p.raw ? 0x808080u : (g ? cmd[3 * v] : cmd[0]);
+                vc[v] = p.raw ? 0x808080u : (g ? cmd[stride * v] : cmd[0]);
                 va[v] = fade == FADE_VERTEX ? (tex ? (uint32_t)(av[v] > 255 ? 255 : av[v]) : (uint32_t)av[v] >> 1)
                                             : (tex ? 0x80u : 0u);
                 vuv[v] = tex ? (g ? cmd[3 * v + 2] : cmd[2 * v + 2]) : 0;
@@ -285,7 +292,7 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
              * up to FFh gives 1; untextured, As = A / 128 */
             const uint32_t a = fade == FADE_VERTEX ? (tex ? (uint32_t)(av[v] > 255 ? 255 : av[v]) : (uint32_t)av[v] >> 1)
                                                    : (tex ? 0x80u : 0u);
-            const uint32_t c = g ? cmd[3 * v] : cmd[0];
+            const uint32_t c = g ? cmd[stride * v] : cmd[0];
             uint32_t r = c & 0xFF, gg = (c >> 8) & 0xFF, b = (c >> 16) & 0xFF;
             if (p.raw) r = gg = b = 0x80;
             if (persp) {

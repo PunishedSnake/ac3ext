@@ -49,7 +49,7 @@ void rt_log(const char *fmt, ...);
 #define IPU_CTRL_PCT_I (1u << 24)   /* picture coding type: intra */
 #define IDEC_QSC(c)    ((u32)(c) << 16)
 
-#define MAX_MACROBLOCKS 1200        /* 640 x 480 */
+#define MAX_MACROBLOCKS 1023        /* D3 QWC is 16 bits, 64 QW per macroblock */
 #define STREAM_BYTES    (1024u * 1024u)
 
 static u8  stream[STREAM_BYTES] __attribute__((aligned(64)));
@@ -193,11 +193,12 @@ const u32 *ipu_frame_decode(int *count)
     u32 bytes = (bit_pos / 8 + 15u) & ~15u;
     memset(stream + bit_pos / 8, 0, bytes + 64 - bit_pos / 8);
     bytes += 64;
+    if (bytes / 16 > 65535u) return 0;
 
     *R_EE_IPU_CTRL = IPU_CTRL_RST;
-    wait_clear(R_EE_IPU_CTRL, IPU_CTRL_BUSY, "reset");
+    if (!wait_clear(R_EE_IPU_CTRL, IPU_CTRL_BUSY, "reset")) return 0;
     *R_EE_IPU_CMD = IPU_CMD_BCLR;
-    wait_clear(R_EE_IPU_CTRL, IPU_CTRL_BUSY, "clear");
+    if (!wait_clear(R_EE_IPU_CTRL, IPU_CTRL_BUSY, "clear")) return 0;
     *R_EE_IPU_CTRL = IPU_CTRL_IDP_10BIT | IPU_CTRL_QST | IPU_CTRL_PCT_I;   /* MPEG-2, intra VLC table B.14 */
 
     FlushCache(0);

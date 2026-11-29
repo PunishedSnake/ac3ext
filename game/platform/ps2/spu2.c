@@ -84,6 +84,7 @@ static s16 fifo[FIFO_FRAMES * 2];
 static u32 fifo_read, fifo_write;
 static void *iop_stream;
 static int stream_half = -1;
+static int stream_running;
 static u32 stream_flips;          /* half-buffer changes seen (the stream is running) */
 static u8 half_buffer[STREAM_HALF] __attribute__((aligned(64)));
 static int stream_primed;          /* enough queued to play without gaps */
@@ -95,14 +96,14 @@ static s16 resample_last[2];
 
 /* sdrdrv's RPC buffer is 64 bytes, so a batch is sent the way libsd takes
  * it on the IOP: copied to IOP memory, then sceSdProcBatch on that copy. */
-static void stream_pump(void);
+void spu2_service_stream(void);
 
 void spu2_flush(void)
 {
     ZONE(Z_SPU);
     if (!ready)
         return;
-    stream_pump();
+    spu2_service_stream();
     if (!batch_count)
         return;
     u32 bytes = ((u32)batch_count * sizeof(sceSdBatch) + 63u) & ~63u;
@@ -332,11 +333,18 @@ static void stream_fill(int half)
 
 /* Once per field: when the hardware moves to the other half, refill the one
  * it left. */
-static void stream_pump(void)
+void spu2_service_stream(void)
 {
-    if (!iop_stream)
+    if (!stream_running)
         return;
-    int playing = (int)((u32)sceSdRemote(1, rSdBlockTransStatus, STREAM_DMA, 0) >> 24) & 1;
+    static u32 last_poll;
+    u32 now;
+    __asm__ volatile("mfc0 %0, $9" : "=r"(now));
+    if (last_poll && now - last_poll < 2949120u) return; /* 10 ms */
+    last_poll = now;
+    int status = sceSdRemote(1, rSdBlockTransStatus, STREAM_DMA, 0);
+    if (status < 0) return;
+    int playing = ((u32)status >> 24) & 1;
     if (playing != stream_half) {
         stream_half = playing;
         stream_flips++;
@@ -360,12 +368,15 @@ void snd_hw_cd_settings(const s32 vol[2], int mix, int reverb)
 int spu2_init(void)
 {
     int ret;
-    if (SifExecModuleBuffer(irx_libsd, irx_libsd_size, 0, NULL, &ret) < 0 ||
+    if (SifExecModuleBuffer(irx_libsd, irx_libsd_size, 0, NULL, &ret) < 0 || ret == 1 ||
         SifExecModuleBuffer(irx_sdrdrv, irx_sdrdrv_size, 0, NULL, &ret) < 0 || ret == 1) {
         rt_log("spu2: could not load libsd/sdrdrv; no sound\n");
         return -1;
     }
-    sceSdRemoteInit();
+    if (sceSdRemoteInit() < 0) {
+        rt_log("spu2: sound RPC bind failed\n");
+        return -1;
+    }
     sceSdRemote(1, rSdInit, 0);   /* SD_INIT_COLD */
     iop_buffer = SifAllocIopHeap(UPLOAD_CHUNK);
     iop_batch = SifAllocIopHeap(sizeof batch);
@@ -398,7 +409,8 @@ int spu2_init(void)
     /* Start the stream on silence. */
     stream_fill(0);
     stream_fill(1);
-    sceSdRemote(1, rSdBlockTrans, STREAM_DMA, SD_TRANS_WRITE | SD_TRANS_LOOP, iop_stream, 2 * STREAM_HALF, 0);
+    stream_running = sceSdRemote(1, rSdBlockTrans, STREAM_DMA, SD_TRANS_WRITE | SD_TRANS_LOOP, iop_stream, 2 * STREAM_HALF, 0) >= 0;
+    if (!stream_running) rt_log("spu2: PCM DMA start failed\n");
     rt_log("spu2: 24 voices + CD stream on core 0, sound RAM at %05X\n", SOUND_BASE);
     return 0;
 }

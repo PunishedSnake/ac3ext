@@ -10,11 +10,7 @@
 /* ---- display ---- */
 static int s_crt_mode = -1;                 /* 0 = 240p, 1 = 480i */
 
-/* Pacing: a VSync interrupt counts real frames; each present advances the guest
- * frame count. We wait only while the guest is ahead of real time, so a frame
- * that overruns is made up by the next light one (the game runs at 30 fps:
- * heavy and light guest frames alternate). More than two frames behind, the
- * baseline resets instead of fast-forwarding. */
+/* Count physical vblanks so a new scanout base is latched at a field boundary. */
 static volatile uint32_t s_vsyncs;
 static uint32_t s_presented;
 
@@ -29,13 +25,26 @@ static int vsync_handler(int cause)
 extern int g_behind;
 static void wait_vsync(void)
 {
-    s_presented++;
-    int32_t ahead = (int32_t)(s_presented - s_vsyncs);
-    g_behind = ahead < -1;                              /* SPU drops to linear interpolation */
-    if (ahead < -6) s_presented = s_vsyncs;            /* far behind (>100 ms): don't try to catch up */
-    while ((int32_t)(s_presented - s_vsyncs) > 0) { }
+    uint32_t field = s_vsyncs;
+    g_behind = field - s_presented > 1;
+    uint32_t start = prof_now();
+    while (field == s_vsyncs)
+        if (prof_now() - start > 294912000u) rt_fatal("GS: no vertical blank");
+    s_presented = s_vsyncs;
 }
 
+/* Write FINISH through the same ordered VIF stream as the drawing commands. */
+static void finish_frame(void)
+{
+    *GS_REG_CSR = 2;
+    ad(GS_REG_FINISH, 0);
+    gsb_drain();
+    uint32_t start = prof_now();
+    while (!(*GS_REG_CSR & 2))
+        if (prof_now() - start > 294912000u) rt_fatal("GS: presentation FINISH timed out");
+}
+
+static int movie_page;
 static void fmv_upload(int x0, int y0, int w, int h)
 {
     /* 24-bit display: R,G,B bytes packed in the PS1 VRAM rows; PSMCT24 takes the same order */
@@ -45,7 +54,7 @@ static void fmv_upload(int x0, int y0, int w, int h)
         int rh = h - r < rows_per ? h - r : rows_per;
         int bytes = row_bytes * rh;
         int qw = (bytes + 15) / 16;
-        image_begin(GS_SET_BITBLTBUF(0, 0, 0, FMV_FBP * 32, 10, GS_PSM_24), 0, r, w, rh, qw);
+        image_begin(GS_SET_BITBLTBUF(0, 0, 0, movie_page * 32, 10, GS_PSM_24), 0, r, w, rh, qw);
         uint8_t *d = (uint8_t *)&s_pkt[s_cur][s_n];
         for (int j = 0; j < rh; j++) {
             const uint8_t *row = (const uint8_t *)&g_vram[((y0 + r + j) & 511) * 1024];
@@ -66,6 +75,12 @@ static void fmv_upload(int x0, int y0, int w, int h)
  * transfer through the VIF1 FIFO, then for each PS1 pixel the target pixel
  * where it starts (rounded: every second one at 2x). */
 #define VIF1_STAT ((volatile uint32_t *)0x10003C00)
+static void wait_vif_idle(void)
+{
+    for (unsigned spin = 0; *VIF1_STAT & 0x1f000003u; spin++)
+        if (spin == 50000000u) rt_fatal("GS: VIF1 did not become idle");
+}
+
 #define RB_W 176                         /* a 64x64 tile at up to 2.5 x 3 (+ qword rounding) */
 #define RB_H 192
 static qword s_rb[RB_W * RB_H * 2 / 16] __attribute__((aligned(64)));
@@ -77,10 +92,10 @@ static void readback_rect(int t, int x, int y, int w, int h)
     /* transfer whole qwords: start rounded down to 8 target pixels, width up */
     const int lx = sxp(x - r->x), ly = syp(y - r->y);
     const int ax = lx & ~7, tw = ((sxp_up(x + w - r->x) + 7) & ~7) - ax, th = syp_up(y + h - r->y) - ly;
-    if (tw > RB_W || th > RB_H) return;                     /* (cannot happen with the scales in use) */
+    if (tw > RB_W || th > RB_H) rt_fatal("GS: readback exceeds staging buffer");                     /* (cannot happen with the scales in use) */
     /* the stream so far, all the way to the GS (VIF1 idle, VU1 kicked) */
     gsb_drain();
-    while (*VIF1_STAT & 0x1F000003u) { }                    /* VIF1 FIFO empty, no command in progress */
+    wait_vif_idle();                    /* VIF1 FIFO empty, no command in progress */
     /* the transfer setup through the GIF channel (PATH3), as the VIF1 FIFO
      * is about to turn round: nothing may be left in it */
     static qword s_rbs[7] __attribute__((aligned(64)));
@@ -91,15 +106,16 @@ static void readback_rect(int t, int x, int y, int w, int h)
     s_rbs[4].lo = 0; s_rbs[4].hi = GS_REG_FINISH;
     s_rbs[5].lo = GS_SET_TRXDIR(1); s_rbs[5].hi = GS_REG_TRXDIR;
     *GS_REG_CSR = 2;                                        /* clear FINISH */
-    FlushCache(0);
     dma_channel_send_normal(DMA_CHANNEL_GIF, s_rbs, 6, 0, 0);
-    dma_channel_wait(DMA_CHANNEL_GIF, 0);
-    while (!(*GS_REG_CSR & 2)) { }                          /* GS done with everything before */
+    if (dma_channel_wait(DMA_CHANNEL_GIF, 50000000) < 0) rt_fatal("GS: readback setup DMA timed out");
+    for (unsigned spin = 0; !(*GS_REG_CSR & 2); spin++)
+        if (spin == 50000000u) rt_fatal("GS: readback FINISH timed out");                          /* GS done with everything before */
     *VIF1_STAT = 1u << 23;                                  /* FDR: VIF1 FIFO GS -> memory */
     *GS_REG_BUSDIR = GS_SET_BUSDIR(1);
     FlushCache(0);
     dma_channel_receive_normal(DMA_CHANNEL_VIF1, s_rb, tw * th * 2, 0, 0);   /* size in bytes here */
-    dma_channel_wait(DMA_CHANNEL_VIF1, 0);
+    if (dma_channel_wait(DMA_CHANNEL_VIF1, 50000000) < 0)
+        rt_fatal("GS: reverse DMA timed out");
     __asm__ volatile("sync.l");
     *VIF1_STAT = 0;
     *GS_REG_BUSDIR = GS_SET_BUSDIR(0);
@@ -125,6 +141,7 @@ static int target_readback(int x, int y, int w, int h)
 {
     int n = 0;
     if (w <= 0 || h <= 0) return 0;
+    x &= 1023; y &= 511;
     for (int ty = 0; ty < 8; ty++)
         for (int tx = 0; tx < 16; tx++) {
             const int t = ty * 16 + tx;
@@ -134,8 +151,8 @@ static int target_readback(int x, int y, int w, int h)
             if ((ty == 3 || ty == 7) && y >= by + 48 && y + h <= by + 64 && x + w <= 1024 &&
                 !((s_strip_gs[ty == 7] >> tx) & 1)) continue;
             /* rectangle overlap, with wrap-around taken as covering everything */
-            const int ox = (x + w > 1024) || (bx < x + w && bx + 64 > x);
-            const int oy = (y + h > 512) || (by < y + h && by + 64 > y);
+            const int ox = (bx < x + w && bx + 64 > x) || bx < x + w - 1024;
+            const int oy = (by < y + h && by + 64 > y) || by < y + h - 512;
             if (!(ox && oy)) continue;
             for (int k = 0; k < 2; k++) {
                 const HiresTarget *r = &s_hr[k];
@@ -147,7 +164,7 @@ static int target_readback(int x, int y, int w, int h)
             }
             s_tile_gs[t] = 0;
             if (ty == 3 || ty == 7) s_strip_gs[ty == 7] &= (uint16_t)~(1u << tx);
-            if (t < 64) s_marked_lo &= ~(1u << t); else s_marked_hi &= ~(1u << (t - 64));   /* the next draw marks it again */
+            s_marked.word[t >> 5] &= ~(1u << (t & 31));   /* the next draw marks it again */
             n++;
             g_gs_readbacks++;
         }
@@ -173,12 +190,13 @@ static void targets_drop(void)
 static void gs_set_crt(int interlace, int mode, int ffmd)
 {
     gs_dma_wait();
-    while (*(volatile uint32_t *)0x10003C00 & 0x1F000003u) { }   /* VIF1 idle */
+    wait_vif_idle();   /* VIF1 idle */
     SetGsCrt(interlace, mode, ffmd);
     *(volatile uint32_t *)0x10003000 = 1;                          /* GIF_CTRL: reset */
     __asm__ volatile("sync.l");
 }
 
+static int gp1_latched;
 static int s_shown = -1;                    /* target on screen (-1: none / the movie frame) */
 
 /* GP1 05h: the game shows another framebuffer. A PS1 game swaps right after
@@ -194,8 +212,10 @@ void gsb_display_start(uint32_t disp_start)
     for (int t = 0; t < 2; t++) {
         const HiresTarget *r = &s_hr[t];
         if (t == s_shown || !r->valid || r->x != x0 || r->y != y0) continue;
-        gsb_drain();
+        finish_frame();
+        wait_vsync();
         *GS_REG_DISPFB1 = GS_SET_DISPFB(r->fbp, target_fbw(), GS_PSM_16, 0, 0);
+        gp1_latched = 1;
         s_shown = t;
         return;
     }
@@ -217,8 +237,29 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
      * lies over the targets' pages: the targets go (their pixels into
      * g_vram first) and nothing is drawn until a 16-bit screen again. */
     if (depth24) {
-        if (!s_hr_off) { targets_drop(); s_hr_off = 1; }
-        if (!disp_off) fmv_upload(x0, y0, w, h);
+        if (!s_hr_off) {
+            /* Both CT24 surfaces reuse target, depth and texture pages. Blank
+             * the old CT16 scanout before recycling them. */
+            wait_vsync();
+            *GS_REG_PMODE = GS_SET_PMODE(0, 0, 1, 0, 0, 0xff);
+            targets_drop();
+            texcache_reset();
+            state_forget();
+            s_hr_off = 1;
+        }
+        /* A timing change resets GIF. Do it before submitting the first
+         * movie upload rather than resetting the path carrying that image. */
+        int mode = g_gs_output == 3 ? 5 : g_gs_output == 2 ? 4 : interlaced;
+        if (mode != s_crt_mode) {
+            if (mode == 5) gs_set_crt(1, 0x51, 1);
+            else if (mode == 4) gs_set_crt(0, 0x52, 0);
+            else gs_set_crt(interlaced, 2, 0);
+            s_crt_mode = mode;
+        }
+        if (!disp_off) {
+            movie_page = movie_page ? 0 : 150;
+            fmv_upload(x0, y0, w, h);
+        }
     }
     const int hd = g_gs_output >= 2, hd_lines = g_gs_output == 3 ? 540 : 720;
     int hr = -1;
@@ -265,11 +306,12 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
 #endif
         }
     }
-    gsb_drain();
+    finish_frame();
     prof_add(PROF_PRESENT, t0);
 
     uint32_t t1 = prof_now();
-    wait_vsync();
+    if (!gp1_latched || hr != s_shown || depth24 || disp_off) wait_vsync();
+    gp1_latched = 0;
     prof_add(PROF_VSYNC_WAIT, t1);
 
     s_shown = hr;
@@ -288,7 +330,7 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
         } else {
             bw = w; bh = h; magv = hd_lines / h - 1;
             if (magv < 0) magv = 0;
-            dispfb = GS_SET_DISPFB(FMV_FBP, 10, GS_PSM_24, 0, 0);
+            dispfb = GS_SET_DISPFB(movie_page, 10, GS_PSM_24, 0, 0);
         }
         const int full = i1080 ? 1920 : 1280;
         const int out_w = hr >= 0 && g_gs_wide ? full : full * 3 / 4;   /* (movies stay 4:3) */
@@ -331,7 +373,7 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
         gs_set_crt(interlaced ? 1 : 0, 2, 0);                         /* NTSC; FIELD mode when interlaced */
     }
     int magh = (2560 + w / 2) / w - 1;
-    uint64_t dispfb = depth24 ? GS_SET_DISPFB(FMV_FBP, 10, GS_PSM_24, 0, 0)
+    uint64_t dispfb = depth24 ? GS_SET_DISPFB(movie_page, 10, GS_PSM_24, 0, 0)
                     : hr >= 0 ? GS_SET_DISPFB(s_hr[hr].fbp, target_fbw(), GS_PSM_16, 0, 0)
                               : 0;
     *GS_REG_PMODE = GS_SET_PMODE(disp_off || (!depth24 && hr < 0) ? 0 : 1, 0, 1, 0, 0, 0xFF);
@@ -342,7 +384,8 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
 
 int gsb_init(void)
 {
-    AddIntcHandler(INTC_VBLANK_S, vsync_handler, 0);
+    if (AddIntcHandler(INTC_VBLANK_S, vsync_handler, 0) < 0)
+        rt_fatal("GS: cannot install vertical blank handler");
     EnableIntc(INTC_VBLANK_S);
     dma_channel_initialize(DMA_CHANNEL_GIF, NULL, 0);
     dma_channel_fast_waits(DMA_CHANNEL_GIF);
