@@ -29,7 +29,10 @@ It keeps its own folder (Linux `~/.local/share/ac3resub`, macOS
   numbered releases such as v2.0.0 lack libsdr); the native game does not
   use the recompiler, so nothing else is fetched. Compiling needs `make`:
   macOS `xcode-select --install`; Linux your package manager; Windows MSYS2 or
-  WSL (or use a release). `--elf FILE` skips all of it; `--from-source`
+  WSL (or use a release). `--elf FILE` skips all of it: with the tools
+  that came with the launcher (`ac3resub-tools.zip`) a ready ELF needs no
+  network and no source, and when nothing can be fetched the launcher asks
+  for a ready ELF before it asks for a source folder; `--from-source`
   compiles even when a release exists; `--offline` uses only what was fetched.
 - **Python packages** for the soundtrack step: numpy and imageio-ffmpeg (an
   ffmpeg build with soxr) in a private venv per Python version. Without

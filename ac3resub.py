@@ -16,7 +16,8 @@ and starts it. Works on Linux, macOS and Windows.
 Options (before the command):
     --source DIR      use this ac3ext source tree (and build the game from it)
     --from-source     build the game from source even when a release exists
-    --elf FILE        use this game ELF (nothing is built or downloaded for it)
+    --elf FILE        use this ready game ELF: with the tools that came with
+                      this file (ac3resub-tools.zip), nothing is downloaded
     --offline         use only what was fetched before
 
 What it fetches, into one folder of its own (AC3RESUB_HOME overrides;
@@ -281,25 +282,43 @@ def latest_release(token, st):
     die(f'{TOOLS_ASSET} of release {tag} has no resub_build.py')
 
 
-def ask_source_dir():
+class ReadyElf(Exception):
+    """The user picked a ready game ELF instead of a source folder."""
+
+
+def bundled_tools():
+    t = os.path.join(HERE, 'tools')
+    return t if os.path.isfile(os.path.join(t, 'resub_build.py')) else None
+
+
+def ask_source_dir(elf_ok=False):
+    """A source folder, or (elf_ok: the tools came with this file) a ready
+    ac3ext.elf; the caller tells them apart by the .elf ending."""
     msg = (f'The AC3ext repository ({REPO}) is private or cannot be reached, and there is no release yet.\n'
-           'Choose the folder of your AC3ext source code (a clone or an unpacked download).')
+           + ('Choose a ready game ELF (ac3ext.elf), or the folder of your AC3ext source code to compile it.'
+              if elf_ok else 'Choose the folder of your AC3ext source code (a clone or an unpacked download).'))
     try:
         import tkinter as tk
         from tkinter import filedialog, messagebox
         if has_display():
             root = tk.Tk()
             root.withdraw()
-            messagebox.showinfo('AC3ext', msg)
-            d = filedialog.askdirectory(title='AC3ext source folder', mustexist=True)
+            d = None
+            if elf_ok and messagebox.askyesno('AC3ext', msg + '\n\nDo you have a ready ac3ext.elf?'):
+                d = filedialog.askopenfilename(title='Game ELF', filetypes=[('PS2 executable', '*.elf *.ELF'),
+                                                                            ('All files', '*')])
+            elif not elf_ok:
+                messagebox.showinfo('AC3ext', msg)
+            if not d:
+                d = filedialog.askdirectory(title='AC3ext source folder', mustexist=True)
             root.destroy()
             return d or None
     except Exception:
         pass
     if not sys.stdin or not sys.stdin.isatty():
-        die(msg.replace('\n', ' ') + ' Pass it with --source DIR.')
+        die(msg.replace('\n', ' ') + (' Pass --elf FILE or --source DIR.' if elf_ok else ' Pass it with --source DIR.'))
     say(msg)
-    return input('Folder: ').strip().strip('"\'') or None
+    return input('ELF file or source folder: ' if elf_ok else 'Folder: ').strip().strip('"\'') or None
 
 
 def get_source(opts, token, st):
@@ -332,7 +351,9 @@ def get_source(opts, token, st):
         return st.get('source'), sha
     if is_source_tree(st.get('source')):
         return st.get('source'), st.get('source_sha')
-    d = ask_source_dir()
+    d = ask_source_dir(bool(bundled_tools()))
+    if d and d.lower().endswith('.elf') and os.path.isfile(d):
+        raise ReadyElf(d)
     if not is_source_tree(d):
         die(f'{d or "no folder"}: not an AC3ext source tree (no tools/resub_build.py, Makefile.native)')
     st.set('source', os.path.abspath(d))
@@ -420,9 +441,16 @@ def build_elf(src, src_sha, opts, token, st):
 
 def get_game(opts, st):
     """(tools_dir, elf, description)."""
-    token = None if opts.offline else github_token()
+    if opts.elf and not os.path.isfile(opts.elf):
+        die(f'{opts.elf}: no such file')
     if opts.elf and opts.source:
         return os.path.join(opts.source, 'tools'), os.path.abspath(opts.elf), 'given ELF'
+    # the tools that came with this file (a checkout, or ac3resub-tools.zip):
+    # with a ready ELF nothing else is needed, no network either
+    bundled = os.path.join(HERE, 'tools') if os.path.isfile(os.path.join(HERE, 'tools', 'resub_build.py')) else None
+    if opts.elf and bundled and not opts.from_source:
+        return bundled, os.path.abspath(opts.elf), 'given ELF'
+    token = None if opts.offline else github_token()
     if not opts.from_source and not opts.source and not is_source_tree(HERE):
         rel = None
         if opts.offline:
@@ -436,7 +464,10 @@ def get_game(opts, st):
             rel = latest_release(token, st)
         if rel:
             return rel['tools'], opts.elf or rel['elf'], f"release {rel['tag']}"
-    src, sha = get_source(opts, token, st)
+    try:
+        src, sha = get_source(opts, token, st)
+    except ReadyElf as e:
+        return bundled, os.path.abspath(str(e)), 'given ELF'
     tools = os.path.join(src, 'tools')
     if opts.elf:
         return tools, os.path.abspath(opts.elf), 'given ELF'
@@ -471,7 +502,7 @@ def get_python(opts, st):
     vdir = os.path.dirname(os.path.dirname(py))
     r = subprocess.run([sys.executable, '-m', 'venv', '--clear', vdir], capture_output=True, text=True)
     if r.returncode == 0 and os.path.exists(py):
-        r = subprocess.run([py, '-m', 'pip', 'install', '--disable-pip-version-check', '-q'] + PY_PACKAGES)
+        r = subprocess.run([py, '-m', 'pip', 'install', '--disable-pip-version-check', '-q', '--timeout', '20', '--retries', '1'] + PY_PACKAGES)
         if r.returncode == 0:
             st.set('venv:' + py, want)
             return py, {}
