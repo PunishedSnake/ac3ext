@@ -1,0 +1,21 @@
+#ifndef AC3_PS2_HARDWARE_STATS_H
+#define AC3_PS2_HARDWARE_STATS_H
+
+#include <stdint.h>
+
+/* Each measurement has one EE-thread writer. No RPC, serial or file I/O in
+ * the sampling path. Reset the window after the existing field heartbeat. */
+struct hardware_stats {
+    uint32_t packets, send_qwords, reads, read_bytes, read_max;
+    uint32_t audio_polls, audio_errors, audio_gap, audio_refill;
+    uint32_t disc_misses, disc_errors, disc_max, pcm_max, card_max;
+    uint32_t native_peak, native_in, native_drawn, terrain_converted;
+};
+extern struct hardware_stats hw_stats;
+uint32_t prof_now(void);
+
+static inline void hw_max(uint32_t *peak, uint32_t value)
+{
+    if (value > *peak) *peak = value;
+}
+#endif

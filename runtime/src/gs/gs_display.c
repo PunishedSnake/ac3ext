@@ -88,6 +88,9 @@ static qword s_rb[RB_W * RB_H * 2 / 16] __attribute__((aligned(64)));
 /* Target t's pixels for g_vram (x, y, w, h), w, h <= 64, inside the target. */
 static void readback_rect(int t, int x, int y, int w, int h)
 {
+#ifdef AC3_NATIVE_PS2
+    uint32_t started = prof_now();
+#endif
     const HiresTarget *r = &s_hr[t];
     /* transfer whole qwords: start rounded down to 8 target pixels, width up */
     const int lx = sxp(x - r->x), ly = syp(y - r->y);
@@ -132,6 +135,11 @@ static void readback_rect(int t, int x, int y, int w, int h)
             d[i] = row[sx < tw ? sx : tw - 1];
         }
     }
+#ifdef AC3_NATIVE_PS2
+    hw_stats.reads++;
+    hw_stats.read_bytes += tw * th * 2;
+    hw_max(&hw_stats.read_max, prof_now() - started);
+#endif
 }
 
 /* Bring g_vram up to date with the targets in (x, y, w, h): every GS-drawn

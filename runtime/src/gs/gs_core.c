@@ -7,6 +7,10 @@
  * Compiled as part of gs_backend.c (one translation unit: the parts share
  * the backend's private state); not built on its own.
  */
+#ifdef AC3_NATIVE_PS2
+#include "platform/ps2/hardware_stats.h"
+#endif
+
 /* ---- GS memory map (8 KB pages / 256-byte blocks) ----
  * No PS1 VRAM mirror: targets, Z, staging, palettes and textures. Two
  * layouts (the 720p targets are larger, the texture cache smaller); the
@@ -125,6 +129,10 @@ void gsb_flush(void)
     gs_dma_wait();
     /* libdma writes back exactly the submitted range. */
     dma_channel_send_normal(DMA_CHANNEL_VIF1, s_pkt[s_cur], s_n, 0, 0);
+#ifdef AC3_NATIVE_PS2
+    hw_stats.packets++;
+    hw_stats.send_qwords += s_n;
+#endif
     s_dma_busy = 1;
     s_cur ^= 1;
     s_n = 0;

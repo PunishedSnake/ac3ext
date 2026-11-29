@@ -178,6 +178,9 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
         if (mode == 1) {                         /* the world batch: opaque, unfaded only */
             if (fade || (op & 0x02)) continue;
         }
+#ifdef AC3_NATIVE_PS2
+        hw_stats.native_drawn++;
+#endif
         done[np - pool] = 1;
         const uint32_t uv0 = tex ? cmd[2] : 0, uv1 = tex ? (g ? cmd[5] : cmd[4]) : 0;
         /* only what changed: a texture page or blending kind needs the full

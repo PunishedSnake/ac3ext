@@ -14,6 +14,10 @@
  * the game by construction, since the replacement is driven sector by sector.
  * Without a MUSIC folder nothing changes.
  */
+#ifdef AC3_NATIVE_PS2
+#include "platform/ps2/hardware_stats.h"
+#endif
+
 #include "platform/spu.h"
 
 #include <stdio.h>
@@ -89,6 +93,7 @@ static int open_track(const char *name)
 /* count frames of the track from frame pos (silence outside the file). */
 static void play_track(long pos, int count)
 {
+    uint32_t started = prof_now();
     s16 buffer[512 * 2];
     while (count > 0) {
         int n = count > 512 ? 512 : count, got = 0;
@@ -101,6 +106,7 @@ static void play_track(long pos, int count)
         pos += n;
         count -= n;
     }
+    hw_max(&hw_stats.pcm_max, prof_now() - started);
 }
 
 u32 disc_base_lba(u32 lba);   /* disc.c: MAP.TXT is made against DISC1.BIN */

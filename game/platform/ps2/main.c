@@ -19,6 +19,10 @@
  * catch up instead of slowing the game down. Each field also flushes the
  * sound register batch and deferred memory card writes.
  */
+#ifdef AC3_NATIVE_PS2
+#include "platform/ps2/hardware_stats.h"
+#endif
+
 #include "core/mem.h"
 #include "core/state.h"
 #include "flow/boot.h"
@@ -58,6 +62,7 @@ static u8 scratchpad[MEM_SCRATCH_SIZE] __attribute__((aligned(64)));
 
 /* Once per field: deferred memory card writes, and a heartbeat in the log
  * every ten seconds of game time (field count and the running phase). */
+struct hardware_stats hw_stats;
 static u32 current_phase;
 /* End of a field: show it and wait for the TV's vertical blank, which paces
  * the game at the PS1's 60 fields per second. */
@@ -77,10 +82,19 @@ void pcprof_dump(void);
 static void on_field(void)
 {
     spu2_flush();   /* the field's sound register changes, in one RPC */
+    uint32_t started = prof_now();
     card_store_tick();
+    hw_max(&hw_stats.card_max, prof_now() - started);
     if (g_psx.field % 600 == 0)
     {
         rt_log("field %u, phase %08X\n", (unsigned)g_psx.field, (unsigned)current_phase);
+        rt_log("GS packets %u qwords %u readbacks %u bytes %u worst %u us; polygons in %u processed %u peak %u terrain converted %u\n",
+               hw_stats.packets, hw_stats.send_qwords, hw_stats.reads, hw_stats.read_bytes, hw_stats.read_max / 295,
+               hw_stats.native_in, hw_stats.native_drawn, hw_stats.native_peak, hw_stats.terrain_converted);
+        rt_log("audio polls %u errors %u worst gap/refill %u/%u us; disc misses/errors %u/%u worst disc/PCM/card %u/%u/%u us\n",
+               hw_stats.audio_polls, hw_stats.audio_errors, hw_stats.audio_gap / 295, hw_stats.audio_refill / 295,
+               hw_stats.disc_misses, hw_stats.disc_errors, hw_stats.disc_max / 295, hw_stats.pcm_max / 295, hw_stats.card_max / 295);
+        memset(&hw_stats, 0, sizeof hw_stats);
         pcprof_dump();
 #ifdef AC3_TEST_SCRIPT
         spu2_report();

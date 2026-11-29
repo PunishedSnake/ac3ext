@@ -27,6 +27,10 @@
  * disc_base_lba() gives the DISC1.BIN sector behind a translated one, so the
  * remastered music map (made against DISC1.BIN) works for every language.
  */
+#ifdef AC3_NATIVE_PS2
+#include "platform/ps2/hardware_stats.h"
+#endif
+
 #include "platform/disc.h"
 
 #include <stdio.h>
@@ -109,17 +113,18 @@ static int raw_read(u32 lba, const u8 **sector)
          * that claims to hold the requested sectors. */
         cache_lba = 0xFFFFFFFFu;
         cache_count = 0;
+        uint32_t started = prof_now();
+        hw_stats.disc_misses++;
         long offset;
         u32 n;
         s32 msf_delta;
         FILE *f = source_of(lba, &offset, &n, &msf_delta);
-        if (!f || fseek(f, offset, SEEK_SET) != 0)
-            return 0;
+        if (!f || fseek(f, offset, SEEK_SET) != 0) { hw_stats.disc_errors++; return 0; }
         spu2_service_stream();
         u32 got = (u32)fread(cache, RAW_SECTOR, n < READ_AHEAD ? n : READ_AHEAD, f);
         spu2_service_stream();
-        if (!got)
-            return 0;
+        hw_max(&hw_stats.disc_max, prof_now() - started);
+        if (!got) { hw_stats.disc_errors++; return 0; }
         for (u32 i = 0; msf_delta && i < got; i++)
             move_header(cache + i * RAW_SECTOR, msf_delta);
         cache_count = got;

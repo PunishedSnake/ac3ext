@@ -9,6 +9,10 @@
  *
  * Compiled as part of gpu.c (shares its private state); not built on its own.
  */
+#ifdef AC3_NATIVE_PS2
+#include "platform/ps2/hardware_stats.h"
+#endif
+
 /* ---- widescreen HUD ----
  * The game (draw_passes) names the ordering-table entry where its HUD starts
  * and the screen rectangle; everything the GPU draws from that entry to the
@@ -171,6 +175,10 @@ static void native_add(NativePool *pl, uint32_t slot, const uint32_t *words, uin
         pl->done = done;
         pl->capacity = cap;
     }
+#ifdef AC3_NATIVE_PS2
+    hw_stats.native_in++;
+    hw_max(&hw_stats.native_peak, pl->count + 1);
+#endif
     NativePoly *q = &pl->p[pl->count];
     q->n = (uint8_t)n;
     for (uint32_t i = 0; i < n; i++) q->w[i] = words[i];
@@ -318,6 +326,9 @@ static void vut_quad_native(NativePool *pl, const VutQuad *q, uint32_t slot)
         words[5] = xy[2]; words[6] = uv23; words[7] = xy[3]; words[8] = uv23 >> 16;
         n = 9;
     }
+#ifdef AC3_NATIVE_PS2
+    hw_stats.terrain_converted++;
+#endif
     native_add(pl, slot, words, n, frac, depth, 0, vz, 1);   /* not via pool_for: the pool may be marked drawn already */
 }
 

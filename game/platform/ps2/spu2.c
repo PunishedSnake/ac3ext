@@ -31,6 +31,10 @@
  * principle: SPU2 steps envelopes at 48 kHz, so attack/decay/release run
  * about 9% faster than on the PS1.
  */
+#ifdef AC3_NATIVE_PS2
+#include "platform/ps2/hardware_stats.h"
+#endif
+
 #include "platform/spu.h"
 #include "ac3/zone.h"
 
@@ -341,14 +345,17 @@ void spu2_service_stream(void)
     u32 now;
     __asm__ volatile("mfc0 %0, $9" : "=r"(now));
     if (last_poll && now - last_poll < 2949120u) return; /* 10 ms */
+    if (last_poll) hw_max(&hw_stats.audio_gap, now - last_poll);
+    hw_stats.audio_polls++;
     last_poll = now;
     int status = sceSdRemote(1, rSdBlockTransStatus, STREAM_DMA, 0);
-    if (status < 0) return;
+    if (status < 0) { hw_stats.audio_errors++; return; }
     int playing = ((u32)status >> 24) & 1;
     if (playing != stream_half) {
         stream_half = playing;
         stream_flips++;
         stream_fill(1 - playing);
+        hw_max(&hw_stats.audio_refill, prof_now() - now);
     }
 }
 

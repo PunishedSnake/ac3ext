@@ -14,9 +14,8 @@
  *
  * Loading builds the in-memory PS1 card from those files. Saving writes,
  * once the game has stopped writing for half a second, only the files that
- * changed: each goes to NAME.NEW first, then replaces NAME (a power cut
- * leaves either the old or the new file; a leftover .NEW is finished at the
- * next load). Files the game deleted are deleted.
+ * changed: each goes to NAME.TMP and is read back before NAME.OK
+ * commits it. Loading prefers the committed stage until replacement finishes. Files the game deleted are deleted.
  *
  * First run: if the directory does not exist yet, a PS1 card image from an
  * earlier AC3ext build (MEMCARD1.MCR / MEMCARD2.MCR in the game folder) is
@@ -109,7 +108,7 @@ static int read_file(int port, const char *name, u8 *out, u32 max)
         if (n < want)
             break;
     }
-    mc_wait(mcClose(fd));
+    if (mc_wait(mcClose(fd)) < 0) return -1;
     return got;
 }
 
@@ -124,7 +123,7 @@ static int write_file(int port, const char *name, const void *data, u32 size)
     return mc_wait(mcClose(fd)) >= 0 && put == (int)size;
 }
 
-/* A zero-length .OK file commits the verified .TMP file. Original MCMAN
+/* The .OK marker commits the verified .TMP file. Original MCMAN
  * lacks rename, so leave both in place until the base is complete. */
 static u8 verify[CARD_IMAGE_SIZE] __attribute__((aligned(64)));
 
@@ -148,9 +147,15 @@ static int exists(int port, const char *name)
 
 static int finish_replace(int port, const char *name, const char *tmp, const char *marker)
 {
+    static sceMcTblGetDir entry __attribute__((aligned(64)));
+    char path[64];
+    path_of(path, sizeof path, tmp);
+    if (mc_wait(mcGetDir(port, 0, path, 0, 1, &entry)) != 1 ||
+        !entry.FileSizeByte || entry.FileSizeByte > sizeof verify) return 0;
     int bytes = read_file(port, tmp, verify, sizeof verify);
-    if (bytes <= 0 || !remove_file(port, name) ||
-        !write_file(port, name, verify, (u32)bytes)) return 0;
+    if (bytes != (int)entry.FileSizeByte) return 0;
+    if (!remove_file(port, name)) return 0;
+    if (!write_file(port, name, verify, (u32)bytes)) return 0;
     /* Once the marker is gone, the base is authoritative again. */
     return remove_file(port, marker) && remove_file(port, tmp);
 }
@@ -248,6 +253,15 @@ int card_store_load(int slot, u8 *image, u32 size)
             if (exists(slot, marker) != 0) continue;
         }
         int got = read_file(slot, source, s_buffer, sizeof s_buffer);
+        if (committed) {
+            /* The marker has no payload. Check the selected stage's length
+             * against its own directory entry, including on a legacy IOP. */
+            int expected = -1;
+            for (int k = 0; k < n; k++)
+                if (strcmp((const char *)s_dir[k].EntryName, source) == 0)
+                    expected = (int)s_dir[k].FileSizeByte;
+            if (got != expected) got = -1;
+        }
         if (got > 0 && card_image_add(image, base, s_buffer, (u32)got)) {
             files++;
             if (committed) finish_replace(slot, base, tmp, name);
