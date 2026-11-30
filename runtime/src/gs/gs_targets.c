@@ -111,7 +111,7 @@ static void state_forget(void)
 
 /* The CPU changed g_vram in (x, y, w, h): scale it into every target it
  * touches. */
-static void targets_load(int x, int y, int w, int h)
+static void targets_load_piece(int x, int y, int w, int h)
 {
     int any = 0;
     for (int t = 0; t < 2 && !s_hr_off; t++) {
@@ -128,6 +128,24 @@ static void targets_load(int x, int y, int w, int h)
         any = 1;
     }
     if (any) state_forget();
+}
+
+/* Split the toroidal guest rectangle before intersecting linear GS targets. */
+static void targets_load(int x, int y, int w, int h)
+{
+    if (w <= 0 || h <= 0 || s_hr_off) return;
+    x &= 1023;
+    y &= 511;
+    if (w > 1024) w = 1024;
+    if (h > 512) h = 512;
+    int right = w < 1024 - x ? w : 1024 - x;
+    int bottom = h < 512 - y ? h : 512 - y;
+    targets_load_piece(x, y, right, bottom);
+    if (right < w) targets_load_piece(0, y, w - right, bottom);
+    if (bottom < h) {
+        targets_load_piece(x, 0, right, h - bottom);
+        if (right < w) targets_load_piece(0, 0, w - right, h - bottom);
+    }
 }
 
 /* A fill (GP0 02h, already done on g_vram) in the targets: a sprite. */

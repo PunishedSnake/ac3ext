@@ -39,8 +39,7 @@ static void native_draw_list(RasterState *rs, const NativePoly *pool, const Nati
 void gsb_native_polys(RasterState *rs, const NativePoly *pool, uint16_t head, uint8_t *done)
 {
     ZONE(Z_G_NATIVE);
-    /* grouped by texture page and kind (order inside one ordering-table entry
-     * is free): fewer full state changes */
+    /* Keep ordering-table order across material changes and packet boundaries. */
     static const NativePoly *list[512];
     int count = 0;
     for (uint16_t i = head; i; i = pool[i - 1].next) {
@@ -50,22 +49,6 @@ void gsb_native_polys(RasterState *rs, const NativePoly *pool, uint16_t head, ui
             count = 0;
         }
         list[count++] = &pool[i - 1];
-    }
-    if (count > 2 && count <= 48) {      /* (the far list arrives grouped already) */
-        uint32_t key[48];
-        for (int k = 0; k < count; k++) key[k] = native_key(list[k]);
-        for (int a = 0; a < count; ) {
-            const uint32_t ka = key[a];
-            int end = a + 1;
-            for (int b = a + 1; b < count; b++)
-                if (key[b] == ka) {
-                    const NativePoly *t = list[b];
-                    for (int c = b; c > end; c--) { list[c] = list[c - 1]; key[c] = key[c - 1]; }
-                    list[end] = t; key[end] = ka;
-                    end++;
-                }
-            a = end;
-        }
     }
     native_draw_list(rs, pool, list, count, 0, done);
 }

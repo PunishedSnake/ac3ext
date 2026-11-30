@@ -45,7 +45,7 @@ static void finish_frame(void)
 }
 
 static int movie_page;
-static void fmv_upload(int x0, int y0, int w, int h)
+static void fmv_upload(int page, int x0, int y0, int w, int h)
 {
     /* 24-bit display: R,G,B bytes packed in the PS1 VRAM rows; PSMCT24 takes the same order */
     int row_bytes = w * 3;
@@ -54,7 +54,7 @@ static void fmv_upload(int x0, int y0, int w, int h)
         int rh = h - r < rows_per ? h - r : rows_per;
         int bytes = row_bytes * rh;
         int qw = (bytes + 15) / 16;
-        image_begin(GS_SET_BITBLTBUF(0, 0, 0, movie_page * 32, 10, GS_PSM_24), 0, r, w, rh, qw);
+        image_begin(GS_SET_BITBLTBUF(0, 0, 0, page * 32, 10, GS_PSM_24), 0, r, w, rh, qw);
         uint8_t *d = (uint8_t *)&s_pkt[s_cur][s_n];
         for (int j = 0; j < rh; j++) {
             const uint8_t *row = (const uint8_t *)&g_vram[((y0 + r + j) & 511) * 1024];
@@ -66,6 +66,30 @@ static void fmv_upload(int x0, int y0, int w, int h)
         s_n += qw;
         r += rh;
     }
+}
+
+/* During movies all gameplay pages are available. Two scanout slots start at
+ * pages 0 and 150. Each holds 150 CT24 pages at most. HD source pages
+ * 300..449 are independent of both slots, including the one still on screen. */
+#define MOVIE_SOURCE_PAGE 300
+static void fmv_scale(int w, int h, int dw, int dh)
+{
+    int pitch = (dw + 63) / 64;
+    ad(GS_REG_TEXFLUSH, 0);
+    ad(GS_REG_FRAME_2, GS_SET_FRAME(movie_page, pitch, GS_PSM_24, 0));
+    ad(GS_REG_ZBUF_2, GS_SET_ZBUF(450, 2, 1));
+    ad(GS_REG_XYOFFSET_2, GS_SET_XYOFFSET(0, 0));
+    ad(GS_REG_SCISSOR_2, GS_SET_SCISSOR(0, dw - 1, 0, dh - 1));
+    ad(GS_REG_TEST_2, GS_SET_TEST(0, 0, 0, 0, 0, 0, 1, 1));
+    ad(GS_REG_TEX0_2, GS_SET_TEX0(MOVIE_SOURCE_PAGE * 32, 10, GS_PSM_24, 10, 9, 0, 1, 0, 0, 0, 0, 0));
+    ad(GS_REG_TEX1_2, GS_SET_TEX1(0, 0, 1, 1, 0, 0, 0));
+    ad(GS_REG_CLAMP_2, GS_SET_CLAMP(2, 2, 0, w - 1, 0, h - 1));
+    ad(GS_REG_PRIM, GS_SET_PRIM(6, 0, 1, 0, 0, 0, 1, 1, 0));
+    ad(GS_REG_UV, GS_SET_UV(0, 0));
+    ad(GS_REG_XYZ2, GS_SET_XYZ(0, 0, 0));
+    ad(GS_REG_UV, GS_SET_UV(w << 4, h << 4));
+    ad(GS_REG_XYZ2, GS_SET_XYZ(dw << 4, dh << 4, 0));
+    state_forget();
 }
 
 /* ---- GS -> EE readback ----
@@ -244,6 +268,8 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
     /* 24-bit screens (movies) show g_vram through the movie frame, which
      * lies over the targets' pages: the targets go (their pixels into
      * g_vram first) and nothing is drawn until a 16-bit screen again. */
+    const int hd = g_gs_output >= 2, hd_lines = g_gs_output == 3 ? 540 : 720;
+    const int movie_width = g_gs_output == 3 ? 480 : 320;
     if (depth24) {
         if (!s_hr_off) {
             /* Both CT24 surfaces reuse target, depth and texture pages. Blank
@@ -266,10 +292,10 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
         }
         if (!disp_off) {
             movie_page = movie_page ? 0 : 150;
-            fmv_upload(x0, y0, w, h);
+            fmv_upload(hd ? MOVIE_SOURCE_PAGE : movie_page, x0, y0, w, h);
+            if (hd) fmv_scale(w, h, movie_width, hd_lines);
         }
     }
-    const int hd = g_gs_output >= 2, hd_lines = g_gs_output == 3 ? 540 : 720;
     int hr = -1;
     if (!depth24 && !disp_off) {
         if (s_hr_off) {
@@ -341,9 +367,8 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
             bw = sxp(w); bh = hd_lines; magv = 0;
             dispfb = GS_SET_DISPFB(s_hr[hr].fbp, target_fbw(), GS_PSM_16, 0, 0);
         } else {
-            bw = w; bh = h; magv = hd_lines / h - 1;
-            if (magv < 0) magv = 0;
-            dispfb = GS_SET_DISPFB(movie_page, 10, GS_PSM_24, 0, 0);
+            bw = movie_width; bh = hd_lines; magv = 0;
+            dispfb = GS_SET_DISPFB(movie_page, (bw + 63) / 64, GS_PSM_24, 0, 0);
         }
         const int full = i1080 ? 1920 : 1280;
         const int out_w = hr >= 0 && g_gs_wide ? full : full * 3 / 4;   /* (movies stay 4:3) */
