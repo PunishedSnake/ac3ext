@@ -94,14 +94,16 @@ static int open_track(const char *name)
 static void play_track(long pos, int count)
 {
     uint32_t started = prof_now();
-    s16 buffer[512 * 2];
+    /* One sector at 18.9 kHz expands to 5120 stereo frames. */
+    static s16 buffer[5120 * 2] __attribute__((aligned(64)));
     while (count > 0) {
-        int n = count > 512 ? 512 : count, got = 0;
+        int n = count > 5120 ? 5120 : count, got = 0;
+        if (pos < 0 && pos > -n) n = (int)-pos;
         if (pos >= 0 && (pos == track_pos || fseek(track_file, pos * 4L, SEEK_SET) == 0)) {
             got = (int)fread(buffer, 4, (size_t)n, track_file);
             track_pos = pos + got;
         }
-        memset(buffer + got * 2, 0, (size_t)(n - got) * 4);
+        if (got < n) memset(buffer + got * 2, 0, (size_t)(n - got) * 4);
         spu2_pcm_push(buffer, n);
         pos += n;
         count -= n;

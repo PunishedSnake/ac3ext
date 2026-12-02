@@ -111,7 +111,7 @@ void spu2_flush(void)
     if (!batch_count)
         return;
     u32 bytes = ((u32)batch_count * sizeof(sceSdBatch) + 63u) & ~63u;
-    FlushCache(0);
+    SyncDCache(batch, (u8 *)batch + bytes);
     sceSdTransToIOP(batch, iop_batch, bytes, 1);
     sceSdRemote(1, rSdProcBatch, iop_batch, 0, batch_count);
     batch_count = 0;
@@ -181,7 +181,7 @@ void snd_hw_ram_write(u32 addr, u32 size)
     for (u32 a = start; a < end; a += UPLOAD_CHUNK) {
         u32 n = end - a < UPLOAD_CHUNK ? end - a : UPLOAD_CHUNK;
         memcpy(upload, ram + a, n);
-        FlushCache(0);
+        SyncDCache(upload, upload + n);
         sceSdTransToIOP(upload, iop_buffer, n, 1);
         sceSdRemote(1, rSdVoiceTrans, UPLOAD_DMA, SD_TRANS_WRITE | SD_TRANS_MODE_DMA, iop_buffer, sound_address(a), n);
         sceSdRemote(1, rSdVoiceTransStatus, UPLOAD_DMA, 1);
@@ -331,7 +331,7 @@ static void stream_fill(int half)
             dst[256 + i] = r;
         }
     }
-    FlushCache(0);
+    SyncDCache(half_buffer, half_buffer + sizeof half_buffer);
     sceSdTransToIOP(half_buffer, (u8 *)iop_stream + (u32)half * STREAM_HALF, STREAM_HALF, 1);
 }
 

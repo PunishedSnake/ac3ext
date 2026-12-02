@@ -25,6 +25,9 @@ static int vsync_handler(int cause)
 extern int g_behind;
 static void wait_vsync(void)
 {
+#ifdef AC3_NATIVE_PS2
+    hw_stats.vblank_waits++;
+#endif
     uint32_t field = s_vsyncs;
     g_behind = field - s_presented > 1;
     uint32_t start = prof_now();
@@ -36,12 +39,28 @@ static void wait_vsync(void)
 /* Write FINISH through the same ordered VIF stream as the drawing commands. */
 static void finish_frame(void)
 {
+    gsb_vu_close();
+    close_direct();
+    if (s_stream_finished && !s_n && !s_after_vu) {
+#ifdef AC3_NATIVE_PS2
+        hw_stats.reused_fences++;
+#endif
+        return;
+    }
+#ifdef AC3_NATIVE_PS2
+    uint32_t began = prof_now();
+#endif
     *GS_REG_CSR = 2;
     ad(GS_REG_FINISH, 0);
     gsb_drain();
     uint32_t start = prof_now();
     while (!(*GS_REG_CSR & 2))
         if (prof_now() - start > 294912000u) rt_fatal("GS: presentation FINISH timed out");
+    s_stream_finished = 1;
+#ifdef AC3_NATIVE_PS2
+    hw_stats.fences++;
+    hw_stats.fence_ticks += prof_now() - began;
+#endif
 }
 
 static int movie_page;
@@ -223,6 +242,7 @@ static void gs_set_crt(int interlace, int mode, int ffmd)
 {
     gs_dma_wait();
     wait_vif_idle();   /* VIF1 idle */
+    s_stream_finished = 0;
     SetGsCrt(interlace, mode, ffmd);
     *(volatile uint32_t *)0x10003000 = 1;                          /* GIF_CTRL: reset */
     __asm__ volatile("sync.l");
@@ -247,6 +267,9 @@ void gsb_display_start(uint32_t disp_start)
         finish_frame();
         wait_vsync();
         *GS_REG_DISPFB1 = GS_SET_DISPFB(r->fbp, target_fbw(), GS_PSM_16, 0, 0);
+#ifdef AC3_NATIVE_PS2
+        hw_stats.display_flips++;
+#endif
         gp1_latched = 1;
         s_shown = t;
         return;

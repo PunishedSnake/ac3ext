@@ -115,14 +115,23 @@ void pcprof_dump(void)
     }
     if (!s_samples) return;
     rt_log("pcprof: %u samples, %u outside the program (last %08X)\n", (unsigned)s_samples, (unsigned)s_outside, (unsigned)s_last_out);
-    for (int k = 0; k < 60; k++) {
-        u32 best = 0, bi = 0;
-        for (u32 i = 0; i < s_buckets; i++) if (s_hist[i] > best) { best = s_hist[i]; bi = i; }
-        if (!best) break;
-        rt_log("pcprof %08X %u\n", (unsigned)(s_base + bi * 64), (unsigned)best);
-        s_hist[bi] = 0;
+    u32 bucket[60], hits[60];
+    int used = 0;
+    for (u32 i = 0; i < s_buckets; i++) {
+        u32 count = s_hist[i];
+        s_hist[i] = 0;
+        if (!count || (used == 60 && count <= hits[59])) continue;
+        int j = used < 60 ? used++ : 59;
+        while (j && hits[j - 1] < count) {
+            hits[j] = hits[j - 1];
+            bucket[j] = bucket[j - 1];
+            j--;
+        }
+        hits[j] = count;
+        bucket[j] = i;
     }
-    for (u32 i = 0; i < s_buckets; i++) s_hist[i] = 0;
+    for (int j = 0; j < used; j++)
+        rt_log("pcprof %08X %u\n", (unsigned)(s_base + bucket[j] * 64), (unsigned)hits[j]);
     s_samples = s_outside = 0;
 }
 #else

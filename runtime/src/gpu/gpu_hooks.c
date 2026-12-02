@@ -141,10 +141,10 @@ static NativePool *pool_for(uint32_t ot)
     int k = s_np[0].ot == ot ? 0 : s_np[1].ot == ot ? 1 : (s_np[0].lists <= s_np[1].lists ? 0 : 1);
     NativePool *pl = &s_np[k];
     if (pl->ot != ot || pl->drawn) {
+        if (pl->count) memset(pl->done, 0, (size_t)pl->count);
         pl->ot = ot; pl->count = 0; pl->drawn = 0; pl->world = 0;
         vut_clear(pl);
         memset(pl->head, 0, sizeof pl->head);
-        if (pl->capacity) memset(pl->done, 0, (size_t)pl->capacity);
     }
     pl->lists = 3;
     return pl;

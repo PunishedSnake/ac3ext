@@ -3,6 +3,9 @@
  * See platform/machine.h and docs/PLATFORM.md.
  */
 #include "platform/machine.h"
+#ifdef AC3_NATIVE_PS2
+#include "platform/ps2/hardware_stats.h"
+#endif
 #include "core/hw.h"
 #include "core/mem.h"
 
@@ -183,8 +186,12 @@ u32 psx_vsync(s32 mode)
     } else if (mode == 0) {
         psx_field_advance();
     }
-    for (int guard = 0; guard < VSYNC_GUARD_FIELDS && dev_cd_debt_frames() > 0; guard++)
+    for (int guard = 0; guard < VSYNC_GUARD_FIELDS && dev_cd_debt_frames() > 0; guard++) {
+#ifdef AC3_NATIVE_PS2
+        hw_stats.debt_fields++;
+#endif
         psx_field_advance();
+    }
     u32 elapsed = (g_psx.field - g_psx.vsync_ref) * HBLANKS_PER_FIELD;
     if (mode != 1)
         g_psx.vsync_ref = g_psx.field;

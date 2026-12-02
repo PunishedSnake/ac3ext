@@ -94,6 +94,9 @@ static void on_field(void)
         rt_log("audio polls %u errors %u worst gap/refill %u/%u us; disc misses/errors %u/%u worst disc/PCM/card %u/%u/%u us\n",
                hw_stats.audio_polls, hw_stats.audio_errors, hw_stats.audio_gap / 295, hw_stats.audio_refill / 295,
                hw_stats.disc_misses, hw_stats.disc_errors, hw_stats.disc_max / 295, hw_stats.pcm_max / 295, hw_stats.card_max / 295);
+        rt_log("CD debt fields %u, GP1 flips %u, vblank waits %u, FINISH sent/reused %u/%u, fence time %u us\n",
+               hw_stats.debt_fields, hw_stats.display_flips, hw_stats.vblank_waits, hw_stats.fences,
+               hw_stats.reused_fences, hw_stats.fence_ticks / 295);
         memset(&hw_stats, 0, sizeof hw_stats);
         pcprof_dump();
 #ifdef AC3_TEST_SCRIPT

@@ -62,6 +62,7 @@ static int s_tag;                         /* index of the open A+D tag, -1 = non
 static int s_dir = -1;                    /* index of the open DIRECT segment's VIF header, -1 = none */
 static int s_after_vu;                    /* the last thing in the stream was a VU1 batch */
 static int s_dma_busy;
+static int s_stream_finished; /* acknowledged FINISH since last VIF submission */
 
 #define GIF_TAG(nloop, eop, pre, prim, flg, nreg) \
     ((uint64_t)(nloop) | (uint64_t)(eop) << 15 | (uint64_t)(pre) << 46 | (uint64_t)(prim) << 47 | \
@@ -133,6 +134,7 @@ void gsb_flush(void)
     hw_stats.packets++;
     hw_stats.send_qwords += s_n;
 #endif
+    s_stream_finished = 0;
     s_dma_busy = 1;
     s_cur ^= 1;
     s_n = 0;
