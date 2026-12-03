@@ -17,18 +17,26 @@ static uint32_t s_warn_gs_texture;
 
 static uint32_t page_version(int tpx, int tpy, int depth)
 {
-    int cols = depth == 0 ? 1 : depth == 1 ? 2 : 4;
+    const int cols = depth == 0 ? 1 : depth == 1 ? 2 : 4;
     uint32_t v = 0;
+    int dirty = 0;
     for (int ty = 0; ty < 4; ty++)
         for (int c = 0; c < cols; c++) {
-            int t = ((tpy >> 6) + ty) % 8 * 16 + ((tpx >> 6) + c) % 16;
+            const int t = ((tpy >> 6) + ty) % 8 * 16 + ((tpx >> 6) + c) % 16;
             v = v * 31 + s_tile_ver[t];
-            s_marked.word[t >> 5] &= ~(1u << (t & 31));   /* observed */
-            if (s_tile_gs[t]) {                             /* rendered by the GS: fetch it first */
-                if (s_warn_gs_texture++ < 4) rt_log("gs: texture page %d,%d reads GS-rendered tile %d back\n", tpx, tpy, t);
-                target_readback((t % 16) * 64, (t / 16) * 64, 64, 64);
-            }
+            s_marked.word[t >> 5] &= ~(1u << (t & 31));
+            dirty |= s_tile_gs[t];
         }
+    if (dirty) {
+        if (s_warn_gs_texture++ < 4) rt_log("gs: texture page %d,%d reads GS-rendered tiles back\n", tpx, tpy);
+#ifdef AC3_NATIVE_PS2
+        const uint32_t before = hw_stats.reads;
+#endif
+        target_readback(tpx, tpy, cols * 64, 256);
+#ifdef AC3_NATIVE_PS2
+        hw_stats.read_page += hw_stats.reads - before;
+#endif
+    }
     return v;
 }
 
@@ -105,6 +113,10 @@ static int texture_slot_lookup(int tpx, int tpy, int depth)
     s->tpx = tpx; s->tpy = tpy; s->depth = depth; s->ver = ver; s->valid = 1; s->used = ++s_use_clock;
     if (span == 2) { s_slots[lru + 1] = *s; s_slots[lru + 1].tpx = -1; }   /* reserved by the pair */
     int blk = TEXC_BLOCK0 + lru * TEXC_SLOT_BLKS;
+#ifdef AC3_NATIVE_PS2
+    hw_stats.tex_uploads[depth >= 2 ? 2 : depth]++;
+    hw_stats.tex_bytes += (depth >= 2 ? 512u : depth == 1 ? 256u : 128u) * 256u;
+#endif
     if (depth >= 2) {                                        /* 256x256 PSMCT16, four 64-row chunks */
         for (int part = 0; part < 4; part++) {
             const int qw = 256 * 64 * 2 / 16;
@@ -157,7 +169,15 @@ static uint32_t clut_version(int x, int y, int n, TileMask *mask)
         const int t = ((y >> 6) & 7) * 16 + (tx & 15);
         mask->word[t >> 5] |= 1u << (t & 31);
         s_marked.word[t >> 5] &= ~(1u << (t & 31));
-        if (s_tile_gs[t]) target_readback((tx & 15) * 64, (y >> 6) * 64, 64, 64);
+        if (s_tile_gs[t]) {
+#ifdef AC3_NATIVE_PS2
+            const uint32_t before = hw_stats.reads;
+#endif
+            target_readback((tx & 15) * 64, (y >> 6) * 64, 64, 64);
+#ifdef AC3_NATIVE_PS2
+            hw_stats.read_clut += hw_stats.reads - before;
+#endif
+        }
         v = v * 31 + s_tile_ver[t];
     }
     return v;

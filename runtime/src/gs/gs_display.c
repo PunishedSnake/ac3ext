@@ -13,6 +13,9 @@ static int s_crt_mode = -1;                 /* 0 = 240p, 1 = 480i */
 /* Count physical vblanks so a new scanout base is latched at a field boundary. */
 static volatile uint32_t s_vsyncs;
 static uint32_t s_presented;
+#ifdef AC3_NATIVE_PS2
+static int s_vblank_sampled;
+#endif
 
 static int vsync_handler(int cause)
 {
@@ -33,7 +36,14 @@ static void wait_vsync(void)
     uint32_t start = prof_now();
     while (field == s_vsyncs)
         if (prof_now() - start > 294912000u) rt_fatal("GS: no vertical blank");
-    s_presented = s_vsyncs;
+    const uint32_t completed = s_vsyncs;
+#ifdef AC3_NATIVE_PS2
+    const uint32_t elapsed = completed - s_presented;
+    if (s_vblank_sampled && elapsed > 1) hw_stats.missed_vblanks += elapsed - 1;
+    s_vblank_sampled = 1;
+    hw_stats.vsync_ticks += prof_now() - start;
+#endif
+    s_presented = completed;
 }
 
 /* Write FINISH through the same ordered VIF stream as the drawing commands. */
@@ -124,11 +134,11 @@ static void wait_vif_idle(void)
         if (spin == 50000000u) rt_fatal("GS: VIF1 did not become idle");
 }
 
-#define RB_W 176                         /* a 64x64 tile at up to 2.5 x 3 (+ qword rounding) */
+#define RB_W 336                         /* two adjacent 64-pixel tiles at up to 2.5x, rounded */
 #define RB_H 192
 static qword s_rb[RB_W * RB_H * 2 / 16] __attribute__((aligned(64)));
 
-/* Target t's pixels for g_vram (x, y, w, h), w, h <= 64, inside the target. */
+/* Target t's pixels for g_vram, up to 128x64, inside the target. */
 static void readback_rect(int t, int x, int y, int w, int h)
 {
 #ifdef AC3_NATIVE_PS2
@@ -159,10 +169,16 @@ static void readback_rect(int t, int x, int y, int w, int h)
     *VIF1_STAT = 1u << 23;                                  /* FDR: VIF1 FIFO GS -> memory */
     *GS_REG_BUSDIR = GS_SET_BUSDIR(1);
     FlushCache(0);
+#ifdef AC3_NATIVE_PS2
+    uint32_t dma_started = prof_now();
+#endif
     dma_channel_receive_normal(DMA_CHANNEL_VIF1, s_rb, tw * th * 2, 0, 0);   /* size in bytes here */
     if (dma_channel_wait(DMA_CHANNEL_VIF1, 50000000) < 0)
         rt_fatal("GS: reverse DMA timed out");
     __asm__ volatile("sync.l");
+#ifdef AC3_NATIVE_PS2
+    hw_stats.read_dma_ticks += prof_now() - dma_started;
+#endif
     *VIF1_STAT = 0;
     *GS_REG_BUSDIR = GS_SET_BUSDIR(0);
     *GS_REG_CSR = 2;
@@ -185,9 +201,20 @@ static void readback_rect(int t, int x, int y, int w, int h)
 #endif
 }
 
-/* Bring g_vram up to date with the targets in (x, y, w, h): every GS-drawn
- * tile there, the parts of it inside each target (the GS draws nowhere
- * else). Returns the number of tiles read. */
+/* Dirty tiles eligible for the requested toroidal rectangle. Never join
+ * across an edge, across a clean tile, or into an unrequested tile. */
+static int readback_tile(int tx, int ty, int x, int y, int w, int h)
+{
+    if (!s_tile_gs[ty * 16 + tx]) return 0;
+    const int bx = tx * 64, by = ty * 64;
+    if ((ty == 3 || ty == 7) && y >= by + 48 && y + h <= by + 64 && x + w <= 1024 &&
+        !((s_strip_gs[ty == 7] >> tx) & 1)) return 0;
+    const int ox = (bx < x + w && bx + 64 > x) || bx < x + w - 1024;
+    const int oy = (by < y + h && by + 64 > y) || by < y + h - 512;
+    return ox && oy;
+}
+
+/* Return the number of tiles reconciled, not the number of DMA transfers. */
 static int target_readback(int x, int y, int w, int h)
 {
     int n = 0;
@@ -195,36 +222,43 @@ static int target_readback(int x, int y, int w, int h)
     x &= 1023; y &= 511;
     for (int ty = 0; ty < 8; ty++)
         for (int tx = 0; tx < 16; tx++) {
-            const int t = ty * 16 + tx;
-            if (!s_tile_gs[t]) continue;
-            const int bx = tx * 64, by = ty * 64;
-            /* only the rows under a framebuffer, which the GS has not drawn */
-            if ((ty == 3 || ty == 7) && y >= by + 48 && y + h <= by + 64 && x + w <= 1024 &&
-                !((s_strip_gs[ty == 7] >> tx) & 1)) continue;
-            /* rectangle overlap, with wrap-around taken as covering everything */
-            const int ox = (bx < x + w && bx + 64 > x) || bx < x + w - 1024;
-            const int oy = (by < y + h && by + 64 > y) || by < y + h - 512;
-            if (!(ox && oy)) continue;
+            if (!readback_tile(tx, ty, x, y, w, h)) continue;
+            const int pair = tx < 15 && readback_tile(tx + 1, ty, x, y, w, h);
+            const int bx = tx * 64, by = ty * 64, right = bx + 64 * (pair + 1);
             for (int k = 0; k < 2; k++) {
                 const HiresTarget *r = &s_hr[k];
                 if (!r->valid) continue;
                 const int x0 = bx > r->x ? bx : r->x, y0 = by > r->y ? by : r->y;
-                const int x1 = bx + 64 < r->x + r->w ? bx + 64 : r->x + r->w;
+                const int x1 = right < r->x + r->w ? right : r->x + r->w;
                 const int y1 = by + 64 < r->y + r->h ? by + 64 : r->y + r->h;
                 if (x1 > x0 && y1 > y0) readback_rect(k, x0, y0, x1 - x0, y1 - y0);
             }
-            s_tile_gs[t] = 0;
-            if (ty == 3 || ty == 7) s_strip_gs[ty == 7] &= (uint16_t)~(1u << tx);
-            s_marked.word[t >> 5] &= ~(1u << (t & 31));   /* the next draw marks it again */
-            n++;
-            g_gs_readbacks++;
+            for (int col = tx; col <= tx + pair; col++) {
+                const int t = ty * 16 + col;
+                s_tile_gs[t] = 0;
+                if (ty == 3 || ty == 7) s_strip_gs[ty == 7] &= (uint16_t)~(1u << col);
+                s_marked.word[t >> 5] &= ~(1u << (t & 31));
+            }
+            n += pair + 1;
+            tx += pair;
         }
+    g_gs_readbacks += n;
     if (n) state_forget();
     return n;
 }
 
 /* Bring the EE copy of a VRAM rectangle up to date with the GS. */
-int gsb_sync_ee(int x, int y, int w, int h) { return target_readback(x, y, w, h); }
+int gsb_sync_ee(int x, int y, int w, int h)
+{
+#ifdef AC3_NATIVE_PS2
+    const uint32_t before = hw_stats.reads;
+#endif
+    const int n = target_readback(x, y, w, h);
+#ifdef AC3_NATIVE_PS2
+    hw_stats.read_guest += hw_stats.reads - before;
+#endif
+    return n;
+}
 
 /* Every target's pixels into g_vram, then no targets. */
 static void targets_drop(void)

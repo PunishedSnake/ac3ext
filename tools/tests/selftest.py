@@ -167,6 +167,9 @@ def test_launcher(tmp):
 
 
 def main():
+    if sys.platform != 'win32':
+        proc = subprocess.run([sys.executable, os.path.join(HERE, 'ps2_runtime_regression.py')])
+        check('PS2 runtime regressions (host)', proc.returncode == 0)
     with tempfile.TemporaryDirectory() as tmp:
         for t in (test_vcdiff, test_iso, test_xa, test_launcher):
             d = os.path.join(tmp, t.__name__)

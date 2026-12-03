@@ -274,14 +274,21 @@ void spu2_report(void)
 /* 48 kHz stereo frames into the queue (remastered music comes this way). */
 void spu2_pcm_push(const s16 *frames, int count)
 {
-    for (int i = 0; i < count; i++) {
-        if (fifo_write - fifo_read >= FIFO_FRAMES)   /* full: drop the oldest */
-            fifo_read = fifo_write - (FIFO_FRAMES - 1u);
-        u32 at = (fifo_write % FIFO_FRAMES) * 2u;
-        fifo[at] = frames[i * 2];
-        fifo[at + 1] = frames[i * 2 + 1];
-        fifo_write++;
+    if (count <= 0) return;
+    const u32 end = fifo_write + (u32)count;
+    /* The ring only retains the newest FIFO_FRAMES. Copy at most two
+     * contiguous spans and preserve the original drop-oldest semantics. */
+    if ((u32)count > FIFO_FRAMES) {
+        frames += ((u32)count - FIFO_FRAMES) * 2u;
+        count = FIFO_FRAMES;
     }
+    const u32 at = (end - (u32)count) % FIFO_FRAMES;
+    const u32 first = (u32)count < FIFO_FRAMES - at ? (u32)count : FIFO_FRAMES - at;
+    memcpy(fifo + at * 2u, frames, first * 2u * sizeof(s16));
+    if (first < (u32)count)
+        memcpy(fifo, frames + first * 2u, ((u32)count - first) * 2u * sizeof(s16));
+    if (end - fifo_read > FIFO_FRAMES) fifo_read = end - FIFO_FRAMES;
+    fifo_write = end;
 }
 
 /* CD audio from the model (44.1 kHz), converted to 48 kHz by linear

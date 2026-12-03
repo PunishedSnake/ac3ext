@@ -57,6 +57,8 @@ static u32 run_count, literal_base; /* file offset of the literal sectors */
 static u8 cache[READ_AHEAD * RAW_SECTOR] __attribute__((aligned(64)));
 void spu2_service_stream(void);
 static u32 cache_lba = 0xFFFFFFFFu, cache_count;
+static FILE *last_read_file;
+static long last_read_end = -1;
 
 static const DeltaRun *run_of(u32 lba)
 {
@@ -119,12 +121,21 @@ static int raw_read(u32 lba, const u8 **sector)
         u32 n;
         s32 msf_delta;
         FILE *f = source_of(lba, &offset, &n, &msf_delta);
-        if (!f || fseek(f, offset, SEEK_SET) != 0) { hw_stats.disc_errors++; return 0; }
         spu2_service_stream();
-        u32 got = (u32)fread(cache, RAW_SECTOR, n < READ_AHEAD ? n : READ_AHEAD, f);
+        const int seek = f != last_read_file || offset != last_read_end;
+        last_read_file = NULL;
+        last_read_end = -1;
+        if (!f || (seek && fseek(f, offset, SEEK_SET) != 0)) { hw_stats.disc_errors++; return 0; }
+        const u32 wanted = n < READ_AHEAD ? n : READ_AHEAD;
+        u32 got = (u32)fread(cache, RAW_SECTOR, wanted, f);
         spu2_service_stream();
         hw_max(&hw_stats.disc_max, prof_now() - started);
         if (!got) { hw_stats.disc_errors++; return 0; }
+        /* Only a complete read guarantees the next physical file offset. */
+        if (got == wanted) {
+            last_read_file = f;
+            last_read_end = offset + (long)got * RAW_SECTOR;
+        }
         for (u32 i = 0; msf_delta && i < got; i++)
             move_header(cache + i * RAW_SECTOR, msf_delta);
         cache_count = got;
@@ -166,6 +177,9 @@ static int open_delta(const char *path)
  * one is given. The game cannot start without it. */
 int disc_open_language(const char *delta_path)
 {
+    last_read_file = NULL;
+    last_read_end = -1;
+    cache_count = 0;
     image = storage_open_mode("DISC1.BIN", "rb");
     if (!image)
         return 0;

@@ -97,6 +97,11 @@ static void on_field(void)
         rt_log("CD debt fields %u, GP1 flips %u, vblank waits %u, FINISH sent/reused %u/%u, fence time %u us\n",
                hw_stats.debt_fields, hw_stats.display_flips, hw_stats.vblank_waits, hw_stats.fences,
                hw_stats.reused_fences, hw_stats.fence_ticks / 295);
+        rt_log("missed physical vblanks %u, vblank wait %u us; reverse DMA %u us, reads guest/page/CLUT %u/%u/%u\n",
+               hw_stats.missed_vblanks, hw_stats.vsync_ticks / 295, hw_stats.read_dma_ticks / 295,
+               hw_stats.read_guest, hw_stats.read_page, hw_stats.read_clut);
+        rt_log("GS texture uploads 4/8/16-bit %u/%u/%u bytes %u\n",
+               hw_stats.tex_uploads[0], hw_stats.tex_uploads[1], hw_stats.tex_uploads[2], hw_stats.tex_bytes);
         memset(&hw_stats, 0, sizeof hw_stats);
         pcprof_dump();
 #ifdef AC3_TEST_SCRIPT
