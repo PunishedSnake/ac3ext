@@ -266,3 +266,19 @@ switches: they are development tools, not settings.
   HUD). The rest are vertices the game computes on the CPU from projected
   ones (subdivision midpoints, sprite corners, clipped segments): those need
   their drawing code to carry 12.4 coordinates (docs/ROADMAP.md).
+
+### Experimental USB disc read-ahead
+
+Default is off. To A/B on the same ELF, make an empty `DISCFAST.CFG` alongside
+`DISC1.BIN` in the USB game folder and restart. Remove it and restart to
+restore the original path. This is intentionally not enabled for DVD, OPL
+disc images or PCSX2 HostFS.
+
+The worker uses independent read-only descriptors, one bounded request and a
+separate cache bank; only the main thread delivers guest sectors or invokes
+callbacks. Late/failed prefetch falls back to the original demand read. The
+IOP file server still serializes its requests, so overlapping CPU work does
+not guarantee lower latency when another storage request arrives. Compare
+prefetch hits/late, worst disc/PCM time, SPU2 service gaps and missed physical
+vblanks for the same mission/cutscene and USB hardware. Do not enable by
+default until real-hardware results demonstrate an improvement.

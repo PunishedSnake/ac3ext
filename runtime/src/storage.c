@@ -11,6 +11,9 @@
  *   4. mass:/AC3EXT/    USB mass storage on real hardware (USB stack loaded on demand)
  */
 #include <string.h>
+#ifdef AC3_NATIVE_PS2
+#include <fcntl.h>
+#endif
 #include "ac3rt.h"
 
 static char s_base[128];
@@ -90,3 +93,15 @@ FILE *storage_open_mode(const char *name, const char *mode)
 }
 
 FILE *storage_open(const char *name) { return storage_open_mode(name, "rb"); }
+
+#ifdef AC3_NATIVE_PS2
+/* A separate descriptor means speculative reads never move the guest
+ * disc reader's FILE cursor. The experiment is limited to USB folders. */
+int storage_open_prefetch_fd(const char *name)
+{
+    char path[192];
+    if (strncmp(s_base, "mass:", 5) != 0) return -1;
+    path_of(path, sizeof path, s_base, name);
+    return open(path, O_RDONLY);
+}
+#endif

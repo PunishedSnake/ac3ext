@@ -102,6 +102,10 @@ static void on_field(void)
                hw_stats.read_guest, hw_stats.read_page, hw_stats.read_clut);
         rt_log("GS texture uploads 4/8/16-bit %u/%u/%u bytes %u\n",
                hw_stats.tex_uploads[0], hw_stats.tex_uploads[1], hw_stats.tex_uploads[2], hw_stats.tex_bytes);
+        if (hw_stats.prefetch_queued || hw_stats.prefetch_hits || hw_stats.prefetch_late || hw_stats.prefetch_errors)
+            rt_log("disc prefetch queued/hit/late/errors %u/%u/%u/%u, worst %u us\n",
+                   hw_stats.prefetch_queued, hw_stats.prefetch_hits, hw_stats.prefetch_late,
+                   hw_stats.prefetch_errors, hw_stats.prefetch_max / 295);
         memset(&hw_stats, 0, sizeof hw_stats);
         pcprof_dump();
 #ifdef AC3_TEST_SCRIPT

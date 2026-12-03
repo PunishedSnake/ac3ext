@@ -181,6 +181,38 @@ int main(void)
     }
 }
 """)
+        disc = source("game/platform/ps2/disc.c")
+        run(cc, tmp, "disc_prefetch", include + r"""
+typedef uint32_t u32;
+typedef uint8_t u8;
+static u8 bank[2][64];
+static u8 *cache=bank[0];
+static u32 cache_lba, cache_count;
+static struct { int ready,busy; u32 lba,count; u8 *data; } ahead;
+static struct { u32 prefetch_hits,prefetch_late; } hw_stats;
+static void ahead_poll(void) {}
+""" + region(disc, "#define AHEAD_TRIGGER", "static struct {")
+        + region(disc, "static int ahead_take(", "static void ahead_after_read(") + r"""
+int main(void)
+{
+    u32 next=0;
+    assert(!ahead_next_window(55,54,32,32,128,&next));
+    assert(ahead_next_window(56,55,32,32,128,&next) && next==64);
+    assert(!ahead_next_window(57,42,32,32,128,&next));
+    assert(!ahead_next_window(58,57,32,32,64,&next));
+    assert(!ahead_next_window(0,UINT32_MAX,0,16,128,&next));
+    assert(ahead_next_window(122,121,120,4,126,&next) && next==124);
+    ahead.lba=64; ahead.count=16; ahead.data=bank[1]; ahead.busy=1;
+    assert(!ahead_take(73) && hw_stats.prefetch_late==1 && cache==bank[0]);
+    assert(!ahead_take(80) && hw_stats.prefetch_late==1);
+    ahead.busy=0; ahead.ready=1;
+    assert(!ahead_take(63) && ahead.ready && cache==bank[0]);
+    assert(ahead_take(79) && !ahead.ready && cache==bank[1] && ahead.data==bank[0]);
+    assert(cache_lba==64 && cache_count==16 && hw_stats.prefetch_hits==1);
+    assert(!ahead_take(65));
+}
+""")
+
 
 if __name__ == "__main__":
     main()
