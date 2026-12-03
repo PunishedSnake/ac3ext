@@ -125,13 +125,17 @@ typedef struct {
     uint32_t ot; int lists, count, drawn, world; uint16_t head[4096]; int capacity; uint8_t *done; NativePoly *p;
     /* the VU1 terrain's quads (gs_vu1_terrain.c), waiting per entry */
     int nvq, vu_done, vu_hi; VutMaterials mats; uint16_t vhead[4096], vnext[VUT_Q]; VutQuad vq[VUT_Q];
+    uint32_t vused[4096 / 32]; /* occupied terrain ordering-table slots */
 } NativePool;
 static NativePool s_np[2];
 static inline int pool_busy(const NativePool *pl) { return pl->count || pl->nvq; }
 
 static void vut_clear(NativePool *pl)
 {
-    if (pl->nvq || pl->vu_hi >= 0) memset(pl->vhead, 0, sizeof pl->vhead);
+    if (pl->nvq || pl->vu_hi >= 0) {
+        memset(pl->vhead, 0, sizeof pl->vhead);
+        memset(pl->vused, 0, sizeof pl->vused);
+    }
     pl->nvq = 0; pl->vu_done = 0; pl->vu_hi = -1; pl->mats.n = 0;
 }
 
@@ -269,6 +273,7 @@ int vu_terrain_quad_p(const uint32_t *w, const uint32_t *pv, uint32_t slot)
     q->r[7] = (uint32_t)mi;
     pl->vnext[pl->nvq] = pl->vhead[slot];
     pl->vhead[slot] = (uint16_t)(++pl->nvq);
+    pl->vused[slot >> 5] |= 1u << (slot & 31);
     if ((int)slot > pl->vu_hi) pl->vu_hi = (int)slot;
     return 1;
 }
@@ -333,14 +338,27 @@ static void vut_quad_native(NativePool *pl, const VutQuad *q, uint32_t slot)
     native_add(pl, slot, words, n, frac, depth, 0, vz, 1);   /* not via pool_for: the pool may be marked drawn already */
 }
 
+/* Find the highest occupied entry at or below 'slot', skipping empty
+ * groups of 32. The clz operand is explicitly never zero. */
+static int vut_prev(const NativePool *pl, int slot)
+{
+    if (slot < 0) return -1;
+    int word = slot >> 5;
+    uint32_t bits = pl->vused[word] & (~0u >> (31 - (slot & 31)));
+    while (!bits && word > 0) bits = pl->vused[--word];
+    return bits ? word * 32 + 31 - __builtin_clz(bits) : -1;
+}
+
 /* the world's first entry: VU1 now, or the waiting quads as native polygons */
 static void vut_prepare(NativePool *pl)
 {
     pl->vu_done = 1;
     if (gsb_vu_terrain_ok()) return;
-    for (int s = pl->vu_hi; s >= 0; s--)
+    for (int s = pl->vu_hi; s >= 0; s = vut_prev(pl, s - 1)) {
         for (uint16_t i = pl->vhead[s]; i; i = pl->vnext[i - 1]) vut_quad_native(pl, &pl->vq[i - 1], (uint32_t)s);
-    memset(pl->vhead, 0, sizeof pl->vhead);
+        pl->vhead[s] = 0;
+        pl->vused[s >> 5] &= ~(1u << (s & 31));
+    }
     pl->vu_hi = -1; pl->nvq = 0;
 }
 
@@ -349,11 +367,11 @@ static void vut_flush(NativePool *pl, int slot)
 {
     static const VutQuad *list[VUT_Q];
     int n = 0, s = pl->vu_hi;
-    for (; s >= slot; s--) {
+    for (; s >= slot && s >= 0; s = vut_prev(pl, s - 1)) {
         for (uint16_t i = pl->vhead[s]; i; i = pl->vnext[i - 1]) list[n++] = &pl->vq[i - 1];
         pl->vhead[s] = 0;
+        pl->vused[s >> 5] &= ~(1u << (s & 31));
     }
-    while (s >= 0 && !pl->vhead[s]) s--;
     pl->vu_hi = s;
     if (s < 0) pl->nvq = 0;
 #ifdef AC3_GS

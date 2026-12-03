@@ -131,5 +131,56 @@ int main(void)
 """)
 
 
+        run(cc, tmp, "sparse_terrain", include + r"""
+#define VUT_Q 2048
+typedef struct { int nvq, vu_hi; uint16_t vhead[4096], vnext[VUT_Q]; uint32_t vused[128]; int vq[VUT_Q]; } NativePool;
+typedef int VutQuad;
+#define AC3_GS 1
+static int s_rs, emitted, output[8];
+static void gsb_vu_terrain(int *rs, const VutQuad **list, int n, void *mats)
+{
+    while (n--) output[emitted++] = **list++;
+}
+""" + region(hooks, "static int vut_prev(", "/* the world's first entry:")
+        + region(hooks, "static void vut_flush(", "static void native_node(").replace("&pl->mats", "0") + r"""
+int main(void)
+{
+    NativePool p = {0};
+    const int slots[] = {0, 31, 32, 63, 130, 130, 4095};
+    for (int i=0;i<7;i++) {
+        unsigned s=slots[i];
+        p.vq[i]=i; p.vnext[i]=p.vhead[s]; p.vhead[s]=(uint16_t)++p.nvq;
+        p.vused[s>>5] |= 1u << (s&31);
+    }
+    p.vu_hi=4095;
+    vut_flush(&p,130);
+    assert(emitted==3 && p.vu_hi==63 && output[0]==6 && output[1]==5 && output[2]==4);
+    vut_flush(&p,0);
+    assert(emitted==7 && p.vu_hi==-1 && !p.nvq);
+    for(int i=3;i<7;i++) assert(output[i]==6-i);
+}
+""")
+
+        mdec = source("game/platform/mdec.c")
+        run(cc, tmp, "ipu_rgb24", include + r"""
+typedef uint8_t u8;
+typedef uint32_t u32;
+""" + region(mdec, "static void ipu_pack_rgb24(", "static void ipu_decode_frame(void)\n{") + r"""
+int main(void)
+{
+    u32 src[256], x=0x9E3779B9u;
+    u8 dst[772];
+    for(int i=0;i<256;i++) { x=x*1664525u+1013904223u; src[i]=x; }
+    for(unsigned a=0;a<4;a++) {
+        memset(dst,0xF5,sizeof dst);
+        ipu_pack_rgb24(dst+a,src,256);
+        for(unsigned i=0;i<256;i++)
+            for(unsigned c=0;c<3;c++)
+                assert(dst[a+3*i+c]==(u8)(src[i]>>(8*c)));
+        assert(dst[a+768]==0xF5);
+    }
+}
+""")
+
 if __name__ == "__main__":
     main()

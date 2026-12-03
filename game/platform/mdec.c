@@ -209,6 +209,19 @@ const u32 *ipu_frame_decode(int *count);
 static const u32 *ipu_pixels;
 static int ipu_count, ipu_next;
 
+/* Hardware produces little-endian RGBX. Four pixels become three words
+ * without twelve byte stores. Guest buffers need not be word-aligned. */
+static void ipu_pack_rgb24(u8 *out, const u32 *src, u32 count)
+{
+    for (u32 i = 0; i < count; i += 4) {
+        const u32 a = src[i] & 0xFFFFFFu, b = src[i + 1] & 0xFFFFFFu;
+        const u32 c = src[i + 2] & 0xFFFFFFu, d = src[i + 3] & 0xFFFFFFu;
+        const u32 words[3] = {a | b << 24, b >> 8 | c << 16, c >> 16 | d << 8};
+        memcpy(out, words, sizeof words);
+        out += sizeof words;
+    }
+}
+
 static void ipu_decode_frame(void)
 {
     s16 blocks[6][64];
@@ -297,18 +310,14 @@ u32 psx_dec_dct_out(u32 dst, u32 words)
 #endif
     u8 *out = mem_ptr(dst, count * 256 * pixel_bytes);
     if (!out) return 0;
-    {
+    if (mdec.out_24bit) {
+        ipu_pack_rgb24(out, src, count * 256);
+    } else {
+        const u32 stp = mdec.out_stp ? 0x8000u : 0u;
         for (u32 i = 0; i < count * 256; i++) {
-            u32 c = src[i];
-            if (mdec.out_24bit) {
-                out[i * 3 + 0] = (u8)c;
-                out[i * 3 + 1] = (u8)(c >> 8);
-                out[i * 3 + 2] = (u8)(c >> 16);
-            } else {
-                u16 v = (u16)((mdec.out_stp ? 0x8000u : 0u) | ((c >> 19) & 31u) << 10 | ((c >> 11) & 31u) << 5 |
-                              ((c >> 3) & 31u));
-                memcpy(out + i * 2, &v, 2);
-            }
+            const u32 c = src[i];
+            const u16 v = (u16)(stp | ((c >> 19) & 31u) << 10 | ((c >> 11) & 31u) << 5 | ((c >> 3) & 31u));
+            memcpy(out + i * 2, &v, 2);
         }
     }
     ipu_next += (int)count;
