@@ -38,6 +38,8 @@
 
 #include "platform/spu_gauss.h"
 
+void rt_log(const char *fmt, ...);
+
 /* Hardware sound (the PS2 build): the voices play on SPU2 (platform/ps2/
  * spu2.c), driven through the snd_hw_* hooks below. This file then runs only
  * the parts of the model the game can observe -- envelopes and sample ends
@@ -635,10 +637,83 @@ static void cd_take(s32 *l, s32 *r)
 #define SOFTWARE_SOUND 1
 #endif
 
+#if !SOFTWARE_SOUND
+/* Hardware sound: only the state the game can observe is kept (envelopes,
+ * play positions, block flags, the decoded rings of voices 1 and 3, the CD
+ * ring and the master sweep); SPU2 makes the sound. Voices share no state,
+ * so each runs through the whole stretch on its own (the same result as
+ * the frame-by-frame mixer below, without its per-frame pass over all 24
+ * voices: about a tenth of the EE's time before). */
+static void mix_state(int frames)
+{
+    const u32 pos0 = spu.decoded_pos;
+    for (int v = 0; v < SPU_VOICES; v++) {
+        struct voice_run *r = &spu.run[v];
+        const struct voice_attr *a = &spu.attr[v];
+        const int area = v == 1 ? 2 : v == 3 ? 3 : -1;   /* their output goes to the decoded rings */
+        const u32 step = a->pitch > 0x3FFFu ? 0x3FFFu : a->pitch;
+        u32 pos = pos0;
+        for (int f = 0; f < frames; f++) {
+            if (r->phase == ENV_OFF) {
+                if (area >= 0) {
+                    for (; f < frames; f++) {
+                        spu.decoded_pos = pos;
+                        decoded_put(area, 0);
+                        pos = (pos + 1) % DECODED_FRAMES;
+                    }
+                }
+                break;
+            }
+            if (area >= 0) {
+                spu.decoded_pos = pos;
+                decoded_put(area, sat16((voice_interpolate(r) * r->env) >> 15));
+                pos = (pos + 1) % DECODED_FRAMES;
+            }
+            envelope_tick(r, a);
+            r->counter += step;
+            while (r->counter >= 0x1000u) {
+                r->counter -= 0x1000u;
+                if (!voice_next_sample(r, area >= 0))
+                    break;
+            }
+        }
+    }
+    u32 pos = pos0;
+    for (int f = 0; f < frames; f++) {
+        s32 cd_l, cd_r;
+        cd_take(&cd_l, &cd_r);
+        spu.decoded_pos = pos;
+        decoded_put(0, sat16(cd_l));
+        decoded_put(1, sat16(cd_r));
+        sweep_tick(&spu.master_cur[0], &spu.master_cycles[0], spu.master_mode[0], spu.master[0]);
+        sweep_tick(&spu.master_cur[1], &spu.master_cycles[1], spu.master_mode[1], spu.master[1]);
+        pos = (pos + 1) % DECODED_FRAMES;
+    }
+    spu.decoded_pos = pos;
+}
+#endif
+
 /* One stretch of frames: the full mix into out, or (hardware sound) only
  * the observable state, out unused. */
+/* Test builds (not profiling ones) check mix_state against the frame-by-frame
+ * mixer during play. */
+#if defined(AC3_TEST_SCRIPT) && !defined(AC3_PROF_NATIVE)
+#define SPU_MIX_CHECK 1
+#endif
+#if !SOFTWARE_SOUND && defined(SPU_MIX_CHECK)
+static int mix_reference;   /* test builds: the frame-by-frame mixer, to check mix_state against */
+#else
+#define mix_reference 0
+#endif
+
 static void mix(s16 *out, int frames)
 {
+#if !SOFTWARE_SOUND
+    if (!out && !mix_reference) {
+        mix_state(frames);
+        return;
+    }
+#endif
     for (int f = 0; f < frames; f++) {
         s32 dry[2] = { 0, 0 }, wet[2] = { 0, 0 };
         for (int v = 0; v < SPU_VOICES; v++) {
@@ -718,6 +793,31 @@ void dev_spu_pump(void)
     int frames = (int)(spu.field_frac / FIELD_FRAMES_DEN);
     spu.field_frac %= FIELD_FRAMES_DEN;
 #ifdef SPU_HARDWARE
+#ifdef SPU_MIX_CHECK
+    /* every 16th field: both mixers from the same state must agree */
+    static unsigned field, checks, mismatches;
+    if (++field % 16 == 0) {
+        static __typeof__(spu) saved, reference;
+        saved = spu;
+        mix_reference = 1;
+        mix(0, frames);
+        mix_reference = 0;
+        reference = spu;
+        spu = saved;
+        mix(0, frames);
+        checks++;
+        if (memcmp(&spu, &reference, sizeof spu) != 0) {
+            const u8 *x = (const u8 *)&spu, *y = (const u8 *)&reference;
+            size_t at = 0;
+            while (x[at] == y[at]) at++;
+            rt_log("spu: state mixer differs from the reference at byte %u (check %u)\n", (unsigned)at, checks);
+            mismatches++;
+        }
+        if (checks % 64 == 0)
+            rt_log("spu: state mixer checks %u, mismatches %u\n", checks, mismatches);
+        return;
+    }
+#endif
     mix(0, frames);
 #else
     s16 buffer[1024 * 2];

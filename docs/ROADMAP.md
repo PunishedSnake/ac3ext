@@ -43,11 +43,36 @@ game folder:
   music channels; the others are not used in-game in that form),
 - re-encodes data into native PS2 formats (textures for the GS, sound
   banks for SPU2, movies for the IPU),
-- builds the memory card Browser icons from the user's own model export,
+- builds the memory card Browser icons from the game's own aircraft models
+  (done: MiG-33, X-49 after every ending; list, copy and delete icons),
 - writes the ready-to-run folder with the ELF.
 
 Nothing derived from the game is ever committed to the repository; the tool
 reproduces it from the user's files.
+
+## 4. Native asset formats
+
+What the game still loads in its PS1 form and converts while it runs, and
+the PS2-native form each should take. Measured with the EE PC sampler
+(PCPROF.CFG, TEST_SCRIPT flight with the disc's XA music, PCSX2, 2026-12):
+the frame waits (gsb_present, to_vblank) are about 40% of EE time, i.e.
+idle; the rest is ranked below where an asset is involved.
+
+| # | Asset (PS1 form) | Converted at run time by | Cost measured | Native form | Status |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Sound effects' play state (SPU ADPCM) | the PS1 SPU model in platform/spu.c, kept beside SPU2 for what the game reads back (envelopes, positions, flags, voices 1/3 capture) | 10.3% | a state-only pass per voice (mix_state); later block-stepping and closed-form envelopes | **started**: mix_state, exact (checked against the frame mixer in test builds), 10.3% -> 6.8% |
+| 2 | 2D/UI and the remaining 3D (PS1 GPU command lists) | exec_gp0 and the GPU front end (runtime/src/gpu.c) | 7.1% | GIF packets built directly (native 2D, native effects; NATIVE_RENDER.md) | planned |
+| 3 | Textures (TIM 4/8/15-bit, CLUTs, in a PS1 VRAM copy) | the texture cache (gs_texcache.c): VRAM bookkeeping, slot conversion, palette rows | ~1% (texture_slot, mark_drawn, readback) | GS-ready PSMT4/PSMT8 pages and CSM1 palettes made by the builder, uploaded as-is | planned |
+| 4 | Models (GTE fixed point, PS1 polygon packets) | the native renderer, per frame (gsb_polygon, gte_*) | ~4% | pre-built VU1 packets with float vertices | planned (renderer rebuild) |
+| 5 | XA music and voices (XA ADPCM in disc sectors) | xa_decode + xa_resample on the EE | ~1% | SPU ADPCM streamed by two SPU2 voices at the stream's own pitch: XA sound units and SPU blocks share the same 28-sample, 4-filter ADPCM, so the builder can repack them losslessly, no EE decode or resample at all. (Pre-decoded PCM was ruled out: about 2 GB for 2.9 h of XA.) | planned |
+| 6 | Movies (STR: MDEC run-length blocks) | ipu.c re-encodes every frame as MPEG-2 intra on the EE | movies only | the builder writes the MPEG-2 intra frames (ipu.c's encoder, run once); the player feeds them to the IPU | planned |
+| 7 | Disc image (raw 2352-byte sectors) | disc.c strips sector headers | <1% | 2048-byte sectors for data, XA kept in its own stream file | planned |
+| 8 | Data packs (ULZ-compressed) | ulz_decode at every load | loads only | measure load times first; store the hottest packs uncompressed if it pays | planned |
+| — | Sound effects' samples (SPU ADPCM) | nothing: SPU2 plays the PS1 format | — | — | native already |
+| — | Saves (PS1 card image) | card_store.c stores it as files | — | — | fine as is |
+
+Each conversion keeps the game-visible state identical (host check, or an
+in-build comparison like item 1's) and is made only from the user's files.
 
 ## Game fixes applied in every build
 
