@@ -420,6 +420,32 @@ static inline int hook_idle(uint32_t addr, uint32_t hdr)
     addr &= 0xFFFFFF;
     return addr != s_hud_ot[0] && addr != s_hud_ot[1] && addr != s_far[0].node && addr != s_far[1].node;
 }
+/* addr is an idle entry (hook_idle): the run of idle entries below it, in a
+ * tight loop (an empty ordering table links each entry to the one before
+ * it). Returns the lowest idle entry of the run and its link in *hdr; what
+ * follows is walked as before. ~4000 of the world table's 4096 entries are
+ * idle, each took the full hook_idle test. */
+static uint32_t idle_run(uint32_t addr, uint32_t *hdr, int *steps)
+{
+    const NativePool *pl = s_walk_pl;
+    const uint32_t base = pl->ot;
+    int i = (int)(((addr & 0xFFFFFF) - base) >> 2);
+    /* the special nodes bound the run from below */
+    int floor = 0;
+    const uint32_t special[4] = { s_hud_ot[0], s_hud_ot[1], s_far[0].node, s_far[1].node };
+    for (int k = 0; k < 4; k++) {
+        const uint32_t off = special[k] - base;
+        if (off < 4 * 4096 && (int)(off >> 2) < i && (int)(off >> 2) >= floor) floor = (int)(off >> 2) + 1;
+    }
+    const uint32_t *ot = (const uint32_t *)g_ram + ((base & 0x1FFFFC) >> 2);
+    int j = i;
+    while (j - 1 >= floor && j - 1 >= 1 && ot[j - 1] == ((base + 4u * (uint32_t)(j - 2)) & 0xFFFFFF) && !pl->head[j - 1])
+        j--;
+    *steps = i - j;
+    *hdr = ot[j];
+    return (base + 4u * (uint32_t)j) & 0xFFFFFF;
+}
+
 static inline void hud_node(uint32_t addr)
 {
     addr &= 0xFFFFFF;

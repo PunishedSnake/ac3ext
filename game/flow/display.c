@@ -247,8 +247,17 @@ void display_build_draw_env_packet(u32 env)
  * entry 0 to libgpu's terminator node. */
 void gpu_clear_otag_r(u32 ot, u32 entries)
 {
-    for (u32 i = 0; i < entries; i++)
-        mem_w32(ot + 4 * i, i ? ((ot + 4 * (i - 1)) & LINK_MASK) : OT_TERMINATOR);
+    if (entries && mem_in_kseg0_ram(ot, 4 * entries) && !(ot & 3)) {
+        /* the usual case, a table in main RAM: straight stores (4096 entries a frame) */
+        u32 *e = (u32 *)(void *)(g_mem_ram + (ot - 0x80000000u));
+        u32 link = ot & LINK_MASK;
+        e[0] = OT_TERMINATOR;
+        for (u32 i = 1; i < entries; i++, link += 4)
+            e[i] = link;
+    } else {
+        for (u32 i = 0; i < entries; i++)
+            mem_w32(ot + 4 * i, i ? ((ot + 4 * (i - 1)) & LINK_MASK) : OT_TERMINATOR);
+    }
     if (!entries) return;
     mem_w32(LIBGPU_OT_TAIL, (4u << 24) | (LIBGPU_OT_TAIL_NEXT & LINK_MASK));
     mem_w32(LIBGPU_OT_TAIL_NEXT, (4u << 24) | OT_TERMINATOR);

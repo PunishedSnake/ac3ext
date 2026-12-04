@@ -81,6 +81,73 @@ static void upload_tiles(int blk, int tpx, int tpy, int depth, uint32_t changed)
 #endif
 }
 
+/* ---- write-through: small VRAM writes into cached pages ----
+ * A small rectangle written on the EE copy (a VRAM copy or upload) that
+ * lies inside a cached page the slot is current for goes straight into the
+ * slot, and the slot takes the tiles' new versions: the page stays valid
+ * instead of reloading the tiles at its next use. AC3's sky rewrites a
+ * 16x64 strip of its page before each depth band (2 KB instead of 8). */
+static int wt_fits(const TexSlot *s, int x, int y, int w, int h)
+{
+    const int cols = s->depth == 0 ? 1 : s->depth == 1 ? 2 : 4;
+    return x >= s->tpx && x + w <= s->tpx + cols * 64 && y >= s->tpy && y + h <= s->tpy + 256 &&
+           s->tpx + cols * 64 <= 1024 && ((x - s->tpx) & 3) == 0 && (w & 3) == 0 && (w * 2 * h) % 16 == 0;
+}
+
+/* Is the slot current for every tile the rectangle touches? */
+static int wt_current(const TexSlot *s, int x, int y, int w, int h)
+{
+    for (int ty = (y - s->tpy) >> 6; ty <= (y + h - 1 - s->tpy) >> 6; ty++)
+        for (int c = (x - s->tpx) >> 6; c <= (x + w - 1 - s->tpx) >> 6; c++) {
+            const int t = ((s->tpy >> 6) + ty) % 8 * 16 + ((s->tpx >> 6) + c) % 16;
+            if (s->tver[ty * 4 + c] != s_tile_ver[t] || s_tile_gs[t]) return 0;
+        }
+    return 1;
+}
+
+static int texcache_write_through_begin(int x, int y, int w, int h, uint32_t *slots)
+{
+    *slots = 0;
+    if (w * h > 64 * 64) return 0;   /* larger writes: the tiles reload at the next use */
+    for (int i = 0; i < TEXC_SLOTS; i++) {
+        const TexSlot *s = &s_slots[i];
+        if (s->valid && s->tpx >= 0 && wt_fits(s, x, y, w, h) && wt_current(s, x, y, w, h)) *slots |= 1u << i;
+    }
+    return *slots != 0;
+}
+
+static void texcache_write_through_end(int x, int y, int w, int h, uint32_t slots)
+{
+    for (int i = 0; i < TEXC_SLOTS; i++) {
+        if (!((slots >> i) & 1)) continue;
+        TexSlot *s = &s_slots[i];
+        const int blk = TEXC_BLOCK0 + i * TEXC_SLOT_BLKS;
+        const int psm = s->depth == 0 ? GS_PSM_4 : s->depth == 1 ? GS_PSM_8 : GS_PSM_16;
+        const int scale = s->depth == 0 ? 4 : s->depth == 1 ? 2 : 1;   /* texels per VRAM pixel */
+        const int qw = (w * 2 * h + 15) / 16;
+        image_begin(GS_SET_BITBLTBUF(0, 0, 0, blk, 4, psm), (x - s->tpx) * scale, y - s->tpy, w * scale, h, qw);
+        uint8_t *d = (uint8_t *)&s_pkt[s_cur][s_n];
+        for (int j = 0; j < h; j++) {
+            memcpy(d, &g_vram[(y + j) * 1024 + x], (size_t)w * 2);
+            d += w * 2;
+        }
+        s_n += qw;
+        ad(GS_REG_TEXFLUSH, 0);
+        for (int ty = (y - s->tpy) >> 6; ty <= (y + h - 1 - s->tpy) >> 6; ty++)   /* only the tiles written */
+            for (int c = (x - s->tpx) >> 6; c <= (x + w - 1 - s->tpx) >> 6; c++)
+                s->tver[ty * 4 + c] = s_tile_ver[((s->tpy >> 6) + ty) % 8 * 16 + ((s->tpx >> 6) + c) % 16];
+        uint32_t v = 0;
+        const int cols = s->depth == 0 ? 1 : s->depth == 1 ? 2 : 4;
+        for (int ty = 0; ty < 4; ty++)
+            for (int c = 0; c < cols; c++) v = v * 31 + s->tver[ty * 4 + c];
+        s->ver = v;
+        if (s->depth >= 2) { s_slots[i + 1].ver = v; memcpy(s_slots[i + 1].tver, s->tver, sizeof s->tver); }
+#ifdef AC3_NATIVE_PS2
+        hw_stats.tex_bytes += (uint32_t)(w * h * 2);
+#endif
+    }
+}
+
 /* Returns the GS block address of a cached 256x256 index texture for the page. */
 static void page_mask(int tpx, int tpy, int depth, TileMask *mask)
 {
@@ -269,8 +336,37 @@ load:;
     return lru;
 }
 
+/* Palettes inside one 64x64 tile (all 16-colour ones, most 256-colour ones
+ * do not qualify): a 64-entry table checked against that tile's version and
+ * the row it was loaded into, so nothing has to drop entries when VRAM
+ * changes; the scene uses more palettes than the eight memos below hold. */
+static struct { int16_t x, y, n, row; uint32_t tver, cver; } s_cfast[64];
+
+static int clut_row_memo_slow(int x, int y, int n);
 /* clut_row through the memos (most polygons reuse a recent palette). */
 static int clut_row_memo(int x, int y, int n)
+{
+    const int one_tile = (x & 63) + n <= 64;
+    const int t = ((y >> 6) & 7) * 16 + ((x >> 6) & 15);
+    const unsigned slot = ((unsigned)x >> 4 ^ (unsigned)y * 5u ^ (unsigned)n) & 63u;
+    if (one_tile) {
+        const int row = s_cfast[slot].row;
+        if (s_cfast[slot].x == x && s_cfast[slot].y == y && s_cfast[slot].n == n &&
+            s_cfast[slot].tver == s_tile_ver[t] && !s_tile_gs[t] && s_clut[row].valid && s_clut[row].x == x &&
+            s_clut[row].y == y && s_clut[row].n == n && s_clut[row].ver == s_cfast[slot].cver) {
+            s_clut[row].used = ++s_use_clock;
+            return row;
+        }
+    }
+    const int row = clut_row_memo_slow(x, y, n);
+    if (one_tile) {
+        s_cfast[slot].x = (int16_t)x; s_cfast[slot].y = (int16_t)y; s_cfast[slot].n = (int16_t)n;
+        s_cfast[slot].row = (int16_t)row; s_cfast[slot].tver = s_tile_ver[t]; s_cfast[slot].cver = s_clut[row].ver;
+    }
+    return row;
+}
+
+static int clut_row_memo_slow(int x, int y, int n)
 {
     for (int m = 0; m < CMEMO_N; m++)
         if (s_cmemos[m].valid && s_cmemos[m].x == x && s_cmemos[m].y == y && s_cmemos[m].n == n) {

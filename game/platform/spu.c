@@ -797,7 +797,7 @@ static void mix_state(int frames)
  * the observable state, out unused. */
 /* Test builds (not profiling ones) check mix_state against the frame-by-frame
  * mixer during play. */
-#if defined(AC3_TEST_SCRIPT) && !defined(AC3_PROF_NATIVE)
+#if defined(AC3_TEST_SCRIPT) && !defined(AC3_PROF_NATIVE) && !defined(AC3_NO_SPU_CHECK)
 #define SPU_MIX_CHECK 1
 #endif
 #if !SOFTWARE_SOUND && defined(SPU_MIX_CHECK)

@@ -369,10 +369,16 @@ static void image_begin(uint64_t bitbltbuf, int x, int y, int w, int h, int qwor
 /* The CPU wrote a rectangle of g_vram (LoadImage, or a copy / fill done on
  * the EE side): textures there change, and the parts inside targets are
  * scaled into them. */
+static int texcache_write_through_begin(int x, int y, int w, int h, uint32_t *slots);
+static void texcache_write_through_end(int x, int y, int w, int h, uint32_t slots);
+
 void gsb_upload(int x, int y, int w, int h)
 {
     if (w <= 0 || h <= 0) return;
+    uint32_t through = 0;   /* cached pages that take these pixels directly (gs_texcache.c) */
+    const int wt = x + w <= 1024 && y + h <= 512 && texcache_write_through_begin(x, y, w, h, &through);
     tiles_rect(x, y, w, h, tile_ee_write, NULL);
+    if (wt) texcache_write_through_end(x, y, w, h, through);
     if (x + w > 1024) { gsb_upload(x, y, 1024 - x, h); gsb_upload(0, y, x + w - 1024, h); return; }
     if (y + h > 512) { gsb_upload(x, y, w, 512 - y); gsb_upload(x, 0, w, y + h - 512); return; }
     targets_load(x, y, w, h);

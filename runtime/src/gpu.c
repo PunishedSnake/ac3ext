@@ -484,6 +484,11 @@ static void gpu_dma_linked_list_impl(uint32_t addr)
             while (!(hdr & 0xFF800000u) && ++guard < 0x40000) {
                 addr = hdr; hdr = ram[(addr & 0x1FFFFC) >> 2];
                 if (!hook_idle(addr, hdr)) hud_node(addr);
+                else if ((addr & 0x1FFFFC) == (addr & 0xFFFFFF)) {   /* (main RAM, as the table always is) */
+                    int steps;
+                    addr = idle_run(addr, &hdr, &steps);
+                    guard += steps;
+                }
             }
         }
         /* empty ordering-table entries: follow them in a tight loop */
