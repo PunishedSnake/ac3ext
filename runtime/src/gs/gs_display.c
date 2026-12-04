@@ -300,9 +300,21 @@ static int target_readback(int x, int y, int w, int h)
     int n = 0;
     if (w <= 0 || h <= 0) return 0;
     x &= 1023; y &= 511;
-    for (int ty = 0; ty < 8; ty++)
+    /* the tile rows and columns the (wrapping) rectangle touches; called for
+     * every copy and texture page lookup, so the other tiles are not visited */
+    uint32_t cols = 0, rows = 0;
+    for (int c = x >> 6, e = (w >= 1024 ? 1024 : x + w - 1) >> 6; ; c++) {
+        cols |= 1u << (c & 15);
+        if (c >= e || (cols & 0xFFFF) == 0xFFFF) break;
+    }
+    for (int c = y >> 6, e = (h >= 512 ? 512 : y + h - 1) >> 6; ; c++) {
+        rows |= 1u << (c & 7);
+        if (c >= e || (rows & 0xFF) == 0xFF) break;
+    }
+    for (int ty = 0; ty < 8; ty++) {
+        if (!((rows >> ty) & 1)) continue;
         for (int tx = 0; tx < 16; tx++) {
-            if (!readback_tile(tx, ty, x, y, w, h)) continue;
+            if (!((cols >> tx) & 1) || !readback_tile(tx, ty, x, y, w, h)) continue;
             const int pair = tx < 15 && readback_tile(tx + 1, ty, x, y, w, h);
             const int bx = tx * 64, by = ty * 64, right = bx + 64 * (pair + 1);
             for (int k = 0; k < 2; k++) {
@@ -322,6 +334,7 @@ static int target_readback(int x, int y, int w, int h)
             n += pair + 1;
             tx += pair;
         }
+    }
     g_gs_readbacks += n;
     if (n) state_forget();
     return n;
