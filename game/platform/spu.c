@@ -404,10 +404,13 @@ static void envelope_step(int zero_speed, int speed, int exponential, int decrea
         *counter_inc = 1;
 }
 
-static void envelope_tick(struct voice_run *r, const struct voice_attr *a)
+/* This tick's envelope rates (with the attack's end at the top, as the tick
+ * itself makes it); 0 for an envelope that does not run. */
+static int envelope_rates(struct voice_run *r, const struct voice_attr *a, s32 *delta_out, s32 *inc_out,
+                          u16 *limit_out)
 {
     if (r->phase == ENV_OFF)
-        return;
+        return 0;
     if (r->phase == ENV_ATTACK && r->env == 0x7FFF)
         r->phase = ENV_DECAY;
     s32 delta = 0, counter_inc = 0;
@@ -432,8 +435,20 @@ static void envelope_tick(struct voice_run *r, const struct voice_attr *a)
                       r->env, &delta, &counter_inc);
         break;
     default:
-        return;
+        return 0;
     }
+    *delta_out = delta;
+    *inc_out = counter_inc;
+    *limit_out = limit;
+    return 1;
+}
+
+static void envelope_tick(struct voice_run *r, const struct voice_attr *a)
+{
+    s32 delta, counter_inc;
+    u16 limit;
+    if (!envelope_rates(r, a, &delta, &counter_inc, &limit))
+        return;
     r->env_div += (u32)counter_inc;
     if (!(r->env_div & 0x8000u))
         return;
@@ -638,6 +653,88 @@ static void cd_take(s32 *l, s32 *r)
 #endif
 
 #if !SOFTWARE_SOUND
+/* Advances a voice n samples exactly as n voice_next_sample(r, 0) calls
+ * would, a block at a time; 0 (and r unchanged) if the voice would end on
+ * the way (the caller then goes frame by frame). */
+static int voice_skip(struct voice_run *r, u32 n)
+{
+    struct voice_run v = *r;
+    while (n) {
+        if (!v.have_block || v.index >= 28) {
+            if (v.have_block) {
+                if (v.flags & BLOCK_LOOP_END) {
+                    if (!(v.flags & BLOCK_REPEAT))
+                        return 0;
+                    v.addr = v.loop_addr;
+                } else {
+                    v.addr += 16;
+                }
+            }
+            voice_load_block(&v, 0);
+        }
+        u32 take = 28u - (u32)v.index;
+        if (take > n)
+            take = n;
+        /* the window shifts in samples[index .. index + take - 1] */
+        if (take >= 4) {
+            for (int k = 0; k < 4; k++)
+                v.window[k] = v.samples[v.index + (int)take - 4 + k];
+        } else {
+            for (u32 k = 0; k < take; k++) {
+                v.window[0] = v.window[1];
+                v.window[1] = v.window[2];
+                v.window[2] = v.window[3];
+                v.window[3] = v.samples[v.index + (int)k];
+            }
+        }
+        v.index += (int)take;
+        n -= take;
+    }
+    *r = v;
+    return 1;
+}
+
+/* A voice whose output nobody reads (all but 1 and 3): between envelope
+ * steps nothing but counters move, so those frames go in one stretch (the
+ * envelope divider by inc * frames, the samples a block at a time); a frame
+ * on which the envelope steps runs as the frame mixer runs it. Returns the
+ * frames done: all of them, or where the voice would end (the caller goes
+ * on frame by frame from there). */
+static int voice_run_batched(struct voice_run *r, const struct voice_attr *a, u32 step, int frames)
+{
+    int f = 0;
+    while (f < frames) {
+        s32 delta, inc;
+        u16 limit;
+        if (!envelope_rates(r, a, &delta, &inc, &limit))
+            return f;   /* off: the frame loop finishes */
+        /* ticks until the divider sets bit 15 (it is below it between steps) */
+        u32 k = inc > 0 ? (0x8000u - (r->env_div & 0x7FFFu) + (u32)inc - 1u) / (u32)inc : 0xFFFFFFFFu;
+        u32 left = (u32)(frames - f);
+        u32 quiet = k <= left ? k - 1u : left;   /* frames with no envelope step */
+        if (quiet) {
+            const u32 total = r->counter + step * quiet;
+            if (!voice_skip(r, total >> 12))
+                return f;
+            r->counter = total & 0xFFFu;
+            r->env_div += (u32)inc * quiet;
+            f += (int)quiet;
+        }
+        if (k > left)
+            break;
+        /* the stepping frame, as the frame mixer runs it */
+        envelope_tick(r, a);
+        r->counter += step;
+        while (r->counter >= 0x1000u) {
+            r->counter -= 0x1000u;
+            if (!voice_next_sample(r, 0))
+                return f + 1;
+        }
+        f++;
+    }
+    return f;
+}
+
 /* Hardware sound: only the state the game can observe is kept (envelopes,
  * play positions, block flags, the decoded rings of voices 1 and 3, the CD
  * ring and the master sweep); SPU2 makes the sound. Voices share no state,
@@ -653,7 +750,10 @@ static void mix_state(int frames)
         const int area = v == 1 ? 2 : v == 3 ? 3 : -1;   /* their output goes to the decoded rings */
         const u32 step = a->pitch > 0x3FFFu ? 0x3FFFu : a->pitch;
         u32 pos = pos0;
-        for (int f = 0; f < frames; f++) {
+        int f = 0;
+        if (area < 0)
+            f = voice_run_batched(r, a, step, frames);
+        for (; f < frames; f++) {
             if (r->phase == ENV_OFF) {
                 if (area >= 0) {
                     for (; f < frames; f++) {
