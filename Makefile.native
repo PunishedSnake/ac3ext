@@ -51,7 +51,8 @@ TEST_SCRIPT ?= 0
 ifeq ($(TEST_SCRIPT),1)
 EE_CFLAGS += -DAC3_TEST_SCRIPT
 endif
-# PROF_NATIVE=1: statistical PC profiler (game/platform/ps2/pcprof.c).
+# PROF_NATIVE=1: add software zone counters. The Timer 0 PC sampler in
+# game/platform/ps2/pcprof.c independently needs PCPROF.CFG at runtime.
 PROF_NATIVE ?= 0
 ifeq ($(PROF_NATIVE),1)
 EE_CFLAGS += -DAC3_PROF_NATIVE
