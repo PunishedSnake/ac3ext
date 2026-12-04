@@ -30,7 +30,11 @@ void gsb_set_world_z(int on);
 void gsb_polygon(RasterState *rs, const uint32_t *cmd);
 void gsb_rect(RasterState *rs, const uint32_t *cmd);
 void gsb_line(RasterState *rs, uint32_t c0, uint32_t xy0, uint32_t c1, uint32_t xy1, int gouraud, int semi);
-void gsb_fill(int x, int y, int w, int h, uint32_t rgb);
+/* GP0 02h fill. Tiles (64x64) the fill covers whole and that lie inside a
+ * render target are filled on the GS only and marked GS-drawn: their bits
+ * are set in gs_only[tile row] (bit = tile column), and the caller leaves
+ * them out of the EE copy of VRAM. */
+void gsb_fill(int x, int y, int w, int h, uint32_t rgb, uint16_t gs_only[8]);
 int  gsb_copy(int sx, int sy, int dx, int dy, int w, int h);   /* 1: the source was GS-drawn (EE copy stale) */
 void gsb_upload(int x, int y, int w, int h);       /* after the EE copy holds the pixels */
 void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off);

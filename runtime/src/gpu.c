@@ -178,15 +178,24 @@ static void exec_gp0_impl(void)
         uint16_t px = (uint16_t)(((c >> 3) & 0x1F) | (((c >> 11) & 0x1F) << 5) | (((c >> 19) & 0x1F) << 10));
         uint32_t x = s_cmd[1] & 0x3F0, y = (s_cmd[1] >> 16) & 0x1FF;
         uint32_t w = ((s_cmd[2] & 0x3FF) + 15) & ~15u, h = (s_cmd[2] >> 16) & 0x1FF;
-        /* x is 16-aligned and w a multiple of 16: rows of 64-bit stores, wrapping at 1024 / 512 */
+        /* x is 16-aligned and w a multiple of 16: rows of 64-bit stores, wrapping at 1024 / 512.
+         * Whole 64x64 tiles inside a render target are filled on the GS only (gsb_fill):
+         * clearing the frame no longer rewrites the EE copy of it (1.5 ms a clear). */
+        uint16_t gs_only[8] = { 0 };
+#ifdef AC3_GS
+        gsb_fill((int)x, (int)y, (int)w, (int)h, c & 0xFFFFFF, gs_only);
+#endif
         uint64_t pat = px * 0x0001000100010001ull;
         for (uint32_t j = 0; j < h; j++) {
-            uint64_t *row = (uint64_t *)&s_vram[((y + j) & 511) * VRAM_W];
-            for (uint32_t i = 0; i < w; i += 4) row[((x + i) & 1023) >> 2] = pat;
+            const uint32_t vy = (y + j) & 511;
+            const uint32_t skip = gs_only[vy >> 6];
+            uint64_t *row = (uint64_t *)&s_vram[vy * VRAM_W];
+            for (uint32_t i = 0; i < w; i += 4) {
+                const uint32_t vx = (x + i) & 1023;
+                if ((skip >> (vx >> 6)) & 1) { i += 60 - (vx & 63); continue; }   /* to the next tile */
+                row[vx >> 2] = pat;
+            }
         }
-#ifdef AC3_GS
-        gsb_fill((int)x, (int)y, (int)w, (int)h, c & 0xFFFFFF);
-#endif
         s_fills++;
     } else if (op >= 0x20 && op < 0x40) {
 #ifdef AC3_GS
@@ -230,6 +239,10 @@ static void exec_gp0_impl(void)
         uint32_t sx = s_cmd[1] & 0x3FF, sy = (s_cmd[1] >> 16) & 0x1FF;
         uint32_t dx = s_cmd[2] & 0x3FF, dy = (s_cmd[2] >> 16) & 0x1FF;
         uint32_t w = ((s_cmd[3] - 1) & 0x3FF) + 1, h = (((s_cmd[3] >> 16) - 1) & 0x1FF) + 1;
+        /* A copy onto itself changes nothing (this copy ignores the mask bits);
+         * the game issues 2x1 ones at 0,0 as a GPU sync, ~1900 in a flight,
+         * each of which read the GS-drawn tile back first. */
+        if (sx == dx && sy == dy) return;
         int ee = 1;
 #ifdef AC3_GS
         ee = !gsb_copy((int)sx, (int)sy, (int)dx, (int)dy, (int)w, (int)h);   /* GS-drawn source: EE copy stays stale */

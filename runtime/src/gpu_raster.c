@@ -180,6 +180,19 @@ void raster_rect(RasterState *rs, const uint32_t *cmd)
     default: w = (int)(cmd[p] & 0x3FF); h = (int)((cmd[p] >> 16) & 0x1FF); break;
     }
     rs->raw = tex && (op & 0x01);
+    if (!tex && !semi && !rs->mask_check) {
+        /* Flat opaque rectangle: one colour, clipped, row by row (as plot()
+         * would write it pixel by pixel; a 480x240 one took 26 ms that way). */
+        const int x0 = x > rs->clip_x0 ? x : rs->clip_x0, y0 = y > rs->clip_y0 ? y : rs->clip_y0;
+        const int x1 = x + w - 1 < rs->clip_x1 ? x + w - 1 : rs->clip_x1;
+        const int y1 = y + h - 1 < rs->clip_y1 ? y + h - 1 : rs->clip_y1;
+        const uint16_t px = (uint16_t)((r >> 3) | (g >> 3) << 5 | (b >> 3) << 10 | (rs->mask_set ? 0x8000 : 0));
+        for (int yy = y0; yy <= y1; yy++) {
+            uint16_t *row = &g_vram[(yy & 511) * 1024];
+            for (int xx = x0; xx <= x1; xx++) row[xx & 1023] = px;
+        }
+        return;
+    }
     for (int j = 0; j < h; j++)
         for (int i = 0; i < w; i++) {
             uint16_t t = 0;

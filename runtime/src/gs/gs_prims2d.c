@@ -80,10 +80,23 @@ void gsb_line(RasterState *rs, uint32_t c0, uint32_t xy0, uint32_t c1, uint32_t 
 
 /* GP0 02h: unaffected by draw area, offset and mask; clears the mask bit.
  * gpu.c fills g_vram too; the targets get it as a sprite. */
-void gsb_fill(int x, int y, int w, int h, uint32_t rgb)
+/* tiles_rect callback: whole tiles inside a target are left to the GS */
+static void tile_fill(int t, int full, void *a)
 {
+    uint16_t *gs_only = a;
+    if (full && target_holding((t & 15) * 64, (t >> 4) * 64, 64, 64) >= 0) {
+        tile_gs_draw(t, full, NULL);
+        gs_only[t >> 4] |= (uint16_t)(1u << (t & 15));
+    } else {
+        tile_ee_write(t, full, NULL);
+    }
+}
+
+void gsb_fill(int x, int y, int w, int h, uint32_t rgb, uint16_t gs_only[8])
+{
+    memset(gs_only, 0, 8 * sizeof *gs_only);
     if (w <= 0 || h <= 0) return;
-    tiles_rect(x, y, w, h, tile_ee_write, NULL);
+    tiles_rect(x, y, w, h, tile_fill, gs_only);
     for (int pass = 0; pass < 4; pass++) {                    /* wrap around the VRAM edges */
         int px = pass & 1 ? 0 : x, py = pass & 2 ? 0 : y;
         int pw = pass & 1 ? x + w - 1024 : (x + w > 1024 ? 1024 - x : w);
