@@ -97,3 +97,18 @@ instructions on by default.
 - W. W. Hwu, P. P. Chang, "Achieving High Instruction Cache Performance with an Optimizing Compiler", ISCA 1989.
 - K. Pettis, R. C. Hansen, "Profile Guided Code Positioning", PLDI 1990.
 - T. M. Chilimbi, B. Davidson, J. R. Larus, "Cache-Conscious Structure Definition", PLDI 1999 (doi:10.1145/301618.301635).
+
+### Opt-in interrupted-PC diagnostic
+
+The diagnostic branch keeps normal boot unchanged unless an empty
+`PCPROF.CFG` is next to `DISC1.BIN`. On startup, the serial log compares the
+PS2SDK `AddIntcHandler2` context argument against a direct EPC read over two
+separately bounded busy loops. The sampler stays off unless the argument
+lands in both expected ranges for a majority of samples. Save the two
+`pcprof check` lines along with the calibration result; do not treat a failed
+run as a gameplay profile. Remove the marker and restart to disable it.
+`PROF_NATIVE=1` still adds software zone counters but is not required for
+the PC sampling experiment. Use the existing retail renderer ELF for visual
+and timing A/B; interrupts and serial logging can perturb performance.
+
+Reference: [PS2SDK's Timer 2 callback](https://github.com/ps2dev/ps2sdk/blob/master/ee/kernel/src/timer.c#L413-L443).
