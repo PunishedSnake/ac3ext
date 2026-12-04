@@ -166,12 +166,58 @@ def test_launcher(tmp):
     check('launcher: rejects unknown options', r.returncode != 0)
 
 
+def synthetic_aircraft():
+    """An ACE.BPB aircraft record in the game's layout: one textured, lit
+    triangle and one quad per part, a 4-bit texture with two CLUT rows."""
+    def container(items):
+        offs, at = [], 4 + 4 * len(items)
+        for b in items:
+            offs.append(at)
+            at += len(b)
+        return struct.pack('<I%dI' % len(items), len(items), *offs) + b''.join(items)
+
+    def part(k):
+        verts = [(0, 0, 100 + k), (-80, 10, -60), (80, 10, -60), (0, -40, -70)]
+        stream = struct.pack('<I', len(verts))
+        for g in range(0, 6, 3):
+            v = (verts + [(0, 0, 0)] * 2)[g:g + 3]
+            stream += struct.pack('<10h', v[0][0], v[0][1], v[1][0], v[1][1], v[2][0], v[2][1],
+                                  v[0][2], v[1][2], v[2][2], 0)
+        normals = struct.pack('<4h', 0, -4096, 0, 0) * 2
+        tri = struct.pack('<I', 1) + struct.pack('<6I', 0, 0x020100, 0x000100, (480 << 22) | 0x0000, (59 << 16) | 0x00FF, 0xFF00)
+        quad = struct.pack('<I', 1) + struct.pack('<6I', 0, 0x03020100, 0x01000100, (481 << 22) | 0x1010, (59 << 16) | 0x1020, 0x20202010)
+        at = 28
+        offs = [at, at + len(stream), at + 2 * len(stream)]
+        at += 3 * len(stream)
+        offs += [at, at + len(normals), at + len(normals) + len(tri)]
+        return struct.pack('<2H6i', 0, 120, *offs) + stream * 3 + normals + tri + quad
+
+    tim = struct.pack('<II', 0x10, 8) + struct.pack('<IHHHH', 12 + 64, 0, 480, 16, 2)
+    tim += struct.pack('<16H', *range(16)) + struct.pack('<16H', *(0x7C00 | i for i in range(16)))
+    tim += struct.pack('<IHHHH', 12 + 64 * 256 * 2, 704, 256, 64, 256) + bytes(range(256)) * 128
+    return container([container([part(k) for k in range(12)]), b'\0' * 8, container([tim]), b'\0' * 4])
+
+
+def test_card_icon(tmp):
+    from ac3lib import card_icon
+    icn = card_icon.aircraft_icn(synthetic_aircraft())
+    magic, shapes, kind, _, count = struct.unpack_from('<IIIfI', icn)
+    check('card icon: aircraft ICN header', (magic, shapes, kind) == (0x10000, 1, 7) and count == 4 * 9,
+          f'{magic:x} {shapes} {kind} {count}')
+    check('card icon: ICN size', len(icn) == 20 + count * 24 + 20 + 16 + 128 * 128 * 2, str(len(icn)))
+    xs = [struct.unpack_from('<h', icn, 20 + 24 * i)[0] for i in range(count)]
+    check('card icon: aircraft fills SPAN', abs((max(xs) - min(xs)) / 4096 - card_icon.SPAN) < 0.6, f'{min(xs)} {max(xs)}')
+    card_icon.write_assets(tmp, log=lambda m: None)
+    check('card icon: emblem without game data',
+          all(os.path.getsize(os.path.join(tmp, n)) > 0 for n in ('icon.sys', 'RESUB.ICN', 'RAVEN.ICN')))
+
+
 def main():
     if sys.platform != 'win32':
         proc = subprocess.run([sys.executable, os.path.join(HERE, 'ps2_runtime_regression.py')])
         check('PS2 runtime regressions (host)', proc.returncode == 0)
     with tempfile.TemporaryDirectory() as tmp:
-        for t in (test_vcdiff, test_iso, test_xa, test_launcher):
+        for t in (test_vcdiff, test_iso, test_xa, test_card_icon, test_launcher):
             d = os.path.join(tmp, t.__name__)
             os.makedirs(d)
             t(d)

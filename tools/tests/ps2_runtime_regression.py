@@ -212,6 +212,41 @@ int main(void)
     assert(!ahead_take(65));
 }
 """)
+        card = source("game/platform/ps2/card_store.c")
+        run(cc, tmp, "card_endings", include + r"""
+typedef uint8_t u8; typedef uint32_t u32;
+typedef void (*card_file_cb)(const char *name, int first, u32 size, void *ctx);
+static u8 file[16384];
+/* one save file, the game's, in block 1 */
+static void card_image_files(const u8 *image, card_file_cb cb, void *ctx)
+{ (void)image; cb("BISLPSP02020AC3ES-00", 1, sizeof file, ctx); }
+static u32 card_image_read(const u8 *image, int first, u32 offset, u8 *out, u32 n)
+{ (void)image; (void)first; memcpy(out, file + offset, n); return n; }
+""" + region(card, "#define SAVE_NAME", "/* icon.sys and the icon for this card") + r"""
+static void put32(u8 *p, u32 v) { p[0]=v; p[1]=v>>8; p[2]=v>>16; p[3]=v>>24; }
+static void seal(u8 *p, u32 size) { u32 s = RECORD_SEED; for (u32 i = 4; i < size; i += 4) s ^= le32(p + i); put32(p, s); }
+static void rank(u8 *pilot, int difficulty, int mission, int r)
+{ u8 *b = pilot + PILOT_RANKS + 30 * difficulty + mission / 2; *b = mission & 1 ? (*b & 15) | r << 4 : (*b & 0xF0) | r; }
+int main(void)
+{
+    u8 *header = file + SAVE_HEADER, *pilot = file + SAVE_PILOTS + PILOT_SIZE;   /* pilot 2 */
+    put32(header + 4, SAVE_MAGIC); header[8] = 2; seal(header, 128);
+    static const int endings[] = { 34, 39, 18, 53, 48 };
+    for (int i = 0; i < 4; i++) rank(pilot, i % 4, endings[i], 3);
+    rank(pilot, 0, 35, 1); rank(pilot, 1, 47, 2);       /* neighbours of an ending do not count */
+    seal(pilot, PILOT_SIZE);
+    assert(!card_has_every_ending(file));              /* four of five */
+    rank(pilot, 3, 48, 1); seal(pilot, PILOT_SIZE);
+    assert(card_has_every_ending(file));               /* all five, on different difficulties */
+    pilot[600] ^= 1;
+    assert(!card_has_every_ending(file));              /* a bad checksum */
+    seal(pilot, PILOT_SIZE); header[8] = 1; seal(header, 128);
+    assert(!card_has_every_ending(file));              /* that pilot slot is not in use */
+    header[8] = 2; seal(header, 128); put32(header + 4, 0);
+    assert(!card_has_every_ending(file));              /* not the game's save */
+    assert(!card_has_every_ending(NULL));
+}
+""")
 
 
 if __name__ == "__main__":

@@ -109,7 +109,10 @@ measured on hardware; the IPU is the real fix); no real-vblank pacing yet
 
 Saves go to the physical PS2 memory card as a PS2 title: a save directory
 `mc0:/BISLPS-02020RESUB/` (slot 2: `mc1:`) with the Browser title and icon
-(`icon.sys`, `RESUB.ICN`, made by the builder; an original emblem) and one
+(`icon.sys`, `RESUB.ICN`: the builder makes them from the player's own game
+data, never stored in the repository. The icon is the game's MiG-33 model;
+once a pilot on the card has reached all five endings it becomes the X-49
+Night Raven, from the game folder's `RAVEN.ICN`) and one
 file per file the game saves, under the game's own name. The game's PS1 card
 layer (platform/card.c) only exists in memory; `game/platform/ps2/
 card_store.c` builds it from the directory at load and writes back only the
