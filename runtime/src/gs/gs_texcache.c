@@ -9,7 +9,10 @@
  * the backend's private state); not built on its own.
  */
 /* ---- texture cache for 4/8-bit pages ---- */
-typedef struct { int tpx, tpy, depth; uint32_t ver; uint32_t used; int valid; } TexSlot;
+typedef struct {
+    int tpx, tpy, depth; uint32_t ver; uint32_t used; int valid;
+    uint32_t tver[16];   /* the tile versions it was loaded from (row * 4 + column) */
+} TexSlot;
 static TexSlot s_slots[TEXC_SLOTS_MAX];
 static uint32_t s_use_clock;
 static uint32_t pinned_slots;  /* transient during VU material resolution */
@@ -38,6 +41,44 @@ static uint32_t page_version(int tpx, int tpy, int depth)
 #endif
     }
     return v;
+}
+
+/* The page's tile versions, row * 4 + column (columns: 1, 2 or 4 by depth). */
+static void page_tile_versions(int tpx, int tpy, int depth, uint32_t out[16])
+{
+    const int cols = depth == 0 ? 1 : depth == 1 ? 2 : 4;
+    for (int ty = 0; ty < 4; ty++)
+        for (int c = 0; c < cols; c++)
+            out[ty * 4 + c] = s_tile_ver[((tpy >> 6) + ty) % 8 * 16 + ((tpx >> 6) + c) % 16];
+}
+
+/* Reloads only the 64x64 VRAM tiles of a cached page whose versions moved
+ * (bit row * 4 + column of changed). PS1 games rewrite small parts of a page
+ * between draws -- AC3's sky recomposes a 16x64 strip of its page for each
+ * depth band, ~16 times a frame -- and the whole page (32-128 KB) used to be
+ * sent again each time; a tile is 8 KB. */
+static void upload_tiles(int blk, int tpx, int tpy, int depth, uint32_t changed)
+{
+    const int cols = depth == 0 ? 1 : depth == 1 ? 2 : 4;
+    const int psm = depth == 0 ? GS_PSM_4 : depth == 1 ? GS_PSM_8 : GS_PSM_16;
+    const int texels = depth == 0 ? 256 : depth == 1 ? 128 : 64;   /* across one 64-px VRAM column */
+    const int qw = 128 * 64 / 16;                                  /* 64 rows of 128 bytes */
+    for (int ty = 0; ty < 4; ty++)
+        for (int c = 0; c < cols; c++) {
+            if (!((changed >> (ty * 4 + c)) & 1)) continue;
+            image_begin(GS_SET_BITBLTBUF(0, 0, 0, blk, 4, psm), c * texels, ty * 64, texels, 64, qw);
+            uint8_t *d = (uint8_t *)&s_pkt[s_cur][s_n];
+            const int x = (tpx + c * 64) & 1023;
+            for (int j = 0; j < 64; j++) {
+                memcpy(d, &g_vram[((tpy + ty * 64 + j) & 511) * 1024 + x], 128);
+                d += 128;
+            }
+            s_n += qw;
+        }
+    ad(GS_REG_TEXFLUSH, 0);
+#ifdef AC3_NATIVE_PS2
+    hw_stats.tex_bytes += 8192u * (uint32_t)__builtin_popcount(changed);
+#endif
 }
 
 /* Returns the GS block address of a cached 256x256 index texture for the page. */
@@ -82,8 +123,21 @@ static int texture_slot_lookup(int tpx, int tpy, int depth)
         TexSlot *s = &s_slots[i];
         if (s->valid && s->tpx == tpx && s->tpy == tpy && s->depth == depth) {
             if (s->ver == ver) { s->used = ++s_use_clock; return TEXC_BLOCK0 + i * TEXC_SLOT_BLKS; }
-            lru = i;                                         /* stale: reload in place */
-            break;
+            /* stale: reload the tiles that changed, in place */
+            uint32_t now[16], changed = 0;
+            page_tile_versions(tpx, tpy, depth, now);
+            for (int k = 0; k < 16; k++)
+                if (now[k] != s->tver[k]) changed |= 1u << k;
+            const int blk = TEXC_BLOCK0 + i * TEXC_SLOT_BLKS;
+            upload_tiles(blk, tpx, tpy, depth, changed);
+            memcpy(s->tver, now, sizeof now);
+            s->ver = ver;
+            s->used = ++s_use_clock;
+            if (depth >= 2) { s_slots[i + 1].ver = ver; memcpy(s_slots[i + 1].tver, now, sizeof now); }
+#ifdef AC3_NATIVE_PS2
+            hw_stats.tex_uploads[depth >= 2 ? 2 : depth]++;
+#endif
+            return blk;
         }
     }
     if (lru < 0) {
@@ -111,6 +165,7 @@ static int texture_slot_lookup(int tpx, int tpy, int depth)
     }
     TexSlot *s = &s_slots[lru];
     s->tpx = tpx; s->tpy = tpy; s->depth = depth; s->ver = ver; s->valid = 1; s->used = ++s_use_clock;
+    page_tile_versions(tpx, tpy, depth, s->tver);
     if (span == 2) { s_slots[lru + 1] = *s; s_slots[lru + 1].tpx = -1; }   /* reserved by the pair */
     int blk = TEXC_BLOCK0 + lru * TEXC_SLOT_BLKS;
 #ifdef AC3_NATIVE_PS2
