@@ -52,6 +52,7 @@ void ps2_pad_poll(u32 field, struct psx_pad pads[2]);
 void card_store_tick(void);
 void gpu_vblank(void);   /* runtime/src/gpu.c: present the field, wait for the real vblank */
 int spu2_init(void);
+void log_file_start(void);
 void music_init(void);
 void spu2_flush(void);
 void spu2_service_stream(void);
@@ -94,8 +95,8 @@ static void on_field(void)
         rt_log("audio polls %u errors %u worst gap/refill %u/%u us; disc misses/errors %u/%u worst disc/PCM/card %u/%u/%u us\n",
                hw_stats.audio_polls, hw_stats.audio_errors, hw_stats.audio_gap / 295, hw_stats.audio_refill / 295,
                hw_stats.disc_misses, hw_stats.disc_errors, hw_stats.disc_max / 295, hw_stats.pcm_max / 295, hw_stats.card_max / 295);
-        rt_log("CD debt fields %u, GP1 flips %u, vblank waits %u, FINISH sent/reused %u/%u, fence time %u us\n",
-               hw_stats.debt_fields, hw_stats.display_flips, hw_stats.vblank_waits, hw_stats.fences,
+        rt_log("CD debt fields %u, GP1 flips %u, display changes inside the blank %u, vblank waits %u, FINISH sent/reused %u/%u, fence time %u us\n",
+               hw_stats.debt_fields, hw_stats.display_flips, hw_stats.flips_in_blank, hw_stats.vblank_waits, hw_stats.fences,
                hw_stats.reused_fences, hw_stats.fence_ticks / 295);
         rt_log("missed physical vblanks %u, vblank wait %u us; reverse DMA %u us, reads guest/page/CLUT %u/%u/%u\n",
                hw_stats.missed_vblanks, hw_stats.vsync_ticks / 295, hw_stats.read_dma_ticks / 295,
@@ -137,6 +138,7 @@ int main(int argc, char **argv)
     const char *base = storage_init(argc > 1 ? argv[1] : NULL, argc > 0 ? argv[0] : NULL);
     if (!base)
         rt_fatal("game files not found (need ACE3.BIN and DISC1.BIN on the disc, in mass:/AC3EXT/ or host:)\n");
+    log_file_start();   /* AC3LOG.TXT beside the game files (not on a disc) */
     rt_log("game files: %s\n", base);
 
     if (SifLoadModule("rom0:SIO2MAN", 0, NULL) < 0)

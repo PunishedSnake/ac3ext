@@ -30,6 +30,15 @@
  * on the PS1 regardless of the hardware. One difference is audible in
  * principle: SPU2 steps envelopes at 48 kHz, so attack/decay/release run
  * about 9% faster than on the PS1.
+ *
+ * Nothing here waits on the IOP without a time limit. libsd's own waits
+ * (sceSdVoiceTransStatus with the wait flag, sceSdClearEffectWorkArea,
+ * libsdr's bind loop) spin until an interrupt or a server shows up; if one
+ * never does, the console hangs at a black screen. So transfers are polled
+ * with a deadline, the reverb area is cleared with our own polled uploads,
+ * and the RPC server is looked for with a bounded bind first. Any failure
+ * turns hardware sound off (the game carries on silent) and is logged.
+ * An empty NOSPU2.CFG in the game folder starts with hardware sound off.
  */
 #ifdef AC3_NATIVE_PS2
 #include "platform/ps2/hardware_stats.h"
@@ -43,9 +52,13 @@
 #include <loadfile.h>
 #include <iopheap.h>
 #include <sifrpc.h>
+#include <stdio.h>
 #include <string.h>
 
+FILE *storage_open_mode(const char *name, const char *mode);
+
 void rt_log(const char *fmt, ...);
+void iop_delay_ms(unsigned ms);
 
 extern unsigned char irx_sdrdrv[], irx_libsd[];
 extern unsigned int irx_sdrdrv_size __attribute__((section(".rodata"))), irx_libsd_size __attribute__((section(".rodata")));   /* irx_blobs.S (.rodata) */
@@ -60,6 +73,8 @@ extern unsigned int irx_sdrdrv_size __attribute__((section(".rodata"))), irx_lib
 #define EFFECT_END     0x1FFFFFu        /* core 0 reverb work area ends at the top of RAM */
 #define UPLOAD_CHUNK   0x10000u         /* bytes per IOP transfer */
 #define BATCH_MAX      256
+#define TICKS_PER_MS   294912u          /* COP0 Count */
+#define TRANS_TIMEOUT_MS 500u           /* one 64 KB upload takes well under 1 ms */
 
 /* Mixer routing bits (SD_PARAM_MMIX): core input (from core 0) dry and wet,
  * and the core's own voices dry and wet. */
@@ -150,6 +165,53 @@ static u16 pitch_48k(u16 pitch)
 
 static u32 sound_address(u32 ps1_addr) { return SOUND_BASE + (ps1_addr & 0x7FFF8u); }
 
+static u32 ticks(void)
+{
+    u32 t;
+    __asm__ volatile("mfc0 %0, $9" : "=r"(t));
+    return t;
+}
+
+/* Something on the IOP side failed: the game carries on with hardware sound
+ * off (platform/spu.c's model still answers the game). */
+static void sound_off(const char *why)
+{
+    if (!ready)
+        return;
+    rt_log("spu2: %s; hardware sound off\n", why);
+    ready = 0;
+    batch_count = 0;
+    /* The RPC server still answers (the failure was a transfer): silence
+     * the outputs and stop the stream loop so it does not repeat. */
+    sceSdRemote(1, rSdSetParam, SD_CORE_1 | SD_PARAM_MVOLL, 0);
+    sceSdRemote(1, rSdSetParam, SD_CORE_1 | SD_PARAM_MVOLR, 0);
+    if (stream_running)
+        sceSdRemote(1, rSdBlockTrans, STREAM_DMA, SD_TRANS_STOP, NULL, 0, 0);
+    stream_running = 0;
+}
+
+/* One sound RAM upload from the IOP buffer, through core 1's DMA channel.
+ * sceSdVoiceTrans refuses (-1) while the channel is still busy; the status
+ * is polled without libsd's wait flag (which spins on the IOP until the
+ * completion interrupt) -- it answers 1 once the transfer has finished. */
+static int voice_upload(const void *iop_src, u32 spu_addr, u32 bytes)
+{
+    const u32 start = ticks();
+    while (sceSdRemote(1, rSdVoiceTrans, UPLOAD_DMA, SD_TRANS_WRITE | SD_TRANS_MODE_DMA, iop_src, spu_addr, bytes) < 0) {
+        if (ticks() - start > TRANS_TIMEOUT_MS * TICKS_PER_MS) {
+            sound_off("sound RAM upload could not start (DMA channel busy)");
+            return -1;
+        }
+    }
+    while (sceSdRemote(1, rSdVoiceTransStatus, UPLOAD_DMA, 0) != 1) {
+        if (ticks() - start > TRANS_TIMEOUT_MS * TICKS_PER_MS) {
+            sound_off("sound RAM upload did not finish");
+            return -1;
+        }
+    }
+    return 0;
+}
+
 /* ---- hooks from platform/spu.c ------------------------------------------ */
 
 void snd_hw_reset(void)
@@ -183,8 +245,8 @@ void snd_hw_ram_write(u32 addr, u32 size)
         memcpy(upload, ram + a, n);
         SyncDCache(upload, upload + n);
         sceSdTransToIOP(upload, iop_buffer, n, 1);
-        sceSdRemote(1, rSdVoiceTrans, UPLOAD_DMA, SD_TRANS_WRITE | SD_TRANS_MODE_DMA, iop_buffer, sound_address(a), n);
-        sceSdRemote(1, rSdVoiceTransStatus, UPLOAD_DMA, 1);
+        if (voice_upload(iop_buffer, sound_address(a), n) < 0)
+            return;
     }
 }
 
@@ -225,6 +287,29 @@ void snd_hw_master(const s16 vol[2], const s16 mode[2])
     set_param(SD_CORE_0 | SD_PARAM_MVOLR, volume_register(vol[1], mode[1]));
 }
 
+/* Zeroes the mode's reverb work area (it ends at EFFECT_END) with polled
+ * uploads through core 1's DMA channel. Not libsd's sceSdClearEffectWorkArea:
+ * that waits for each 1 KB piece without a time limit, and core 0's channel
+ * (its default) carries the PCM stream. Sizes are libsd's EffectSizes, in
+ * 16-byte units, rounded up to whole 64-byte DMA blocks. */
+static void clear_effect_area(int mode)
+{
+    static const u16 effect_sizes[10] = { 0x1, 0x26C, 0x1F4, 0x484, 0x6FE, 0xADE, 0xF6C, 0x1804, 0x1804, 0x3C0 };
+    if (mode <= 0 || mode > 9)
+        return;
+    u32 bytes = ((u32)effect_sizes[mode] * 16u + 63u) & ~63u;
+    u32 zeros = bytes < UPLOAD_CHUNK ? bytes : UPLOAD_CHUNK;
+    memset(upload, 0, zeros);
+    SyncDCache(upload, upload + zeros);
+    sceSdTransToIOP(upload, iop_buffer, zeros, 1);
+    for (u32 a = EFFECT_END + 1u - bytes; a <= EFFECT_END; ) {
+        u32 n = EFFECT_END + 1u - a < zeros ? EFFECT_END + 1u - a : zeros;
+        if (voice_upload(iop_buffer, a, n) < 0)
+            return;
+        a += n;
+    }
+}
+
 void snd_hw_reverb(const struct snd_reverb *rv)
 {
     if (!ready)
@@ -237,10 +322,9 @@ void snd_hw_reverb(const struct snd_reverb *rv)
         memset(&msg, 0, sizeof msg);
         msg.attr = (sceSdEffectAttr){ .core = CORE0, .mode = rv->mode, .delay = rv->delay, .feedback = rv->feedback };
         sceSdRemote(1, rSdSetEffectAttr, CORE0, &msg.attr);
-        /* Cleared through core 1's DMA channel: core 0's carries the PCM
-         * stream, and libsd's own clear (SD_EFFECT_MODE_CLEAR) would wait for
-         * it forever. */
-        sceSdRemote(1, rSdClearEffectWorkArea, CORE0, UPLOAD_DMA, rv->mode);
+        clear_effect_area(rv->mode);
+        if (!ready)
+            return;
         effect_mode = rv->mode;
     }
     cd_reverb_send = rv->cd_reverb;
@@ -379,19 +463,56 @@ void snd_hw_cd_settings(const s32 vol[2], int mix, int reverb)
 
 /* After audio_out_init (audsrv has initialised libsd and set up core 1):
  * loads sdrdrv, then routes core 0's voices into core 1. */
+/* libsdr's sceSdRemoteInit binds to sdrdrv's server in a loop that never
+ * gives up; look for the server ourselves first, for up to two seconds. */
+static int sdr_server_present(void)
+{
+    static SifRpcClientData_t probe __attribute__((aligned(64)));
+    for (int i = 0; i < 2000; i++) {
+        memset(&probe, 0, sizeof probe);
+        if (SifBindRpc(&probe, 0x80000701 /* sce_SDR_DEV */, 0) < 0)
+            return 0;
+        if (probe.server)
+            return 1;
+        iop_delay_ms(1);
+    }
+    return 0;
+}
+
+static int marker_present(const char *name)
+{
+    FILE *f = storage_open_mode(name, "rb");
+    if (!f)
+        return 0;
+    fclose(f);
+    return 1;
+}
+
 int spu2_init(void)
 {
     int ret;
+    if (marker_present("NOSPU2.CFG")) {
+        rt_log("spu2: NOSPU2.CFG found; hardware sound off\n");
+        return -1;
+    }
+    rt_log("spu2: loading libsd and sdrdrv\n");
     if (SifExecModuleBuffer(irx_libsd, irx_libsd_size, 0, NULL, &ret) < 0 || ret == 1 ||
         SifExecModuleBuffer(irx_sdrdrv, irx_sdrdrv_size, 0, NULL, &ret) < 0 || ret == 1) {
         rt_log("spu2: could not load libsd/sdrdrv; no sound\n");
+        return -1;
+    }
+    rt_log("spu2: looking for the sound RPC server\n");
+    if (!sdr_server_present()) {
+        rt_log("spu2: sdrdrv's RPC server did not appear; no sound\n");
         return -1;
     }
     if (sceSdRemoteInit() < 0) {
         rt_log("spu2: sound RPC bind failed\n");
         return -1;
     }
+    rt_log("spu2: initialising SPU2\n");
     sceSdRemote(1, rSdInit, 0);   /* SD_INIT_COLD */
+    rt_log("spu2: SPU2 initialised\n");
     iop_buffer = SifAllocIopHeap(UPLOAD_CHUNK);
     iop_batch = SifAllocIopHeap(sizeof batch);
     iop_stream = SifAllocIopHeap(2 * STREAM_HALF);
@@ -420,6 +541,7 @@ int spu2_init(void)
     set_addr(SD_CORE_0 | SD_ADDR_EEA, EFFECT_END);
     snd_hw_reset();
     spu2_flush();
+    rt_log("spu2: mixer set; starting the PCM stream\n");
     /* Start the stream on silence. */
     stream_fill(0);
     stream_fill(1);

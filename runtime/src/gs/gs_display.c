@@ -10,9 +10,24 @@
 /* ---- display ---- */
 static int s_crt_mode = -1;                 /* 0 = 240p, 1 = 480i */
 
-/* Count physical vblanks so a new scanout base is latched at a field boundary. */
+/* Pacing and tear-free display changes.
+ *
+ * The VSync interrupt counts real fields and notes when the latest vertical
+ * blank began. Each present is one guest field: it waits only while the game
+ * is ahead of real time (s_due > s_vsyncs), so a field that overruns is made
+ * up by the next light one, as the PS1 game expects.
+ *
+ * The display registers (PMODE, DISPFB1, DISPLAY1) are read by the CRTC while
+ * it scans: a change in mid-field shows as a tear, two pictures with a bar
+ * between them. So a change is written only inside a vertical blank: at once
+ * when the current blank began less than VBLANK_WINDOW ago (the usual case:
+ * the game flips right after its VSync), otherwise at the start of the next
+ * one (a late frame waits at most one field). Values that do not change are
+ * not written. The GS has finished the frame (FINISH) before it is shown. */
 static volatile uint32_t s_vsyncs;
-static uint32_t s_presented;
+static volatile uint32_t s_vblank_tick;     /* COP0 Count when the latest vertical blank began */
+static uint32_t s_due;
+#define VBLANK_WINDOW 235000u               /* 0.8 ms: inside every mode's vertical blank (NTSC ~1.4 ms) */
 #ifdef AC3_NATIVE_PS2
 static int s_vblank_sampled;
 #endif
@@ -20,30 +35,95 @@ static int s_vblank_sampled;
 static int vsync_handler(int cause)
 {
     (void)cause;
+    uint32_t c;
+    __asm__ volatile("mfc0 %0, $9" : "=r"(c));
+    s_vblank_tick = c;
     s_vsyncs++;
     ExitHandler();
     return 0;
 }
 
 extern int g_behind;
+static void wait_vsync(void);
+
+/* In the vertical blank now (it began less than VBLANK_WINDOW ago)? */
+static int in_vblank(void)
+{
+    const uint32_t field = s_vsyncs, began = s_vblank_tick;
+    return field == s_vsyncs && prof_now() - began < VBLANK_WINDOW;
+}
+
+/* Called before a visible display change: returns inside a vertical blank. */
+static void to_vblank(void)
+{
+    if (!in_vblank()) wait_vsync();
+#ifdef AC3_NATIVE_PS2
+    else hw_stats.flips_in_blank++;
+#endif
+}
+
+/* The display registers as last written (all ones: unknown, as after a mode change). */
+static uint64_t s_pmode = ~0ull, s_dispfb = ~0ull, s_display = ~0ull;
+static void display_forget(void) { s_pmode = s_dispfb = s_display = ~0ull; }
+static void display_set(uint64_t pmode, uint64_t dispfb, uint64_t display)
+{
+    if (pmode == s_pmode && dispfb == s_dispfb && display == s_display) return;
+    to_vblank();
+    if (pmode != s_pmode) *GS_REG_PMODE = s_pmode = pmode;
+    if (dispfb != s_dispfb) *GS_REG_DISPFB1 = s_dispfb = dispfb;
+    if (display != s_display) *GS_REG_DISPLAY1 = s_display = display;
+}
+
+static void display_fb(uint64_t dispfb)
+{
+    if (dispfb == s_dispfb) return;
+    to_vblank();
+    *GS_REG_DISPFB1 = s_dispfb = dispfb;
+}
+
+/* Blank the picture (PMODE: no circuit) at the next vertical blank. */
+static void display_blank(void)
+{
+    const uint64_t off = GS_SET_PMODE(0, 0, 1, 0, 0, 0xff);
+    if (off == s_pmode) return;
+    to_vblank();
+    *GS_REG_PMODE = s_pmode = off;
+}
+
+/* One guest field presented: wait while the game is ahead of real time.
+ * More than six fields behind (a load), the schedule restarts from now
+ * instead of fast-forwarding. */
+static void pace_field(void)
+{
+    s_due++;
+    const int32_t ahead = (int32_t)(s_due - s_vsyncs);
+    g_behind = ahead < -1;                              /* SPU drops to linear interpolation */
+#ifdef AC3_NATIVE_PS2
+    if (s_vblank_sampled && ahead < 0) hw_stats.missed_vblanks += (uint32_t)-ahead;
+    s_vblank_sampled = 1;
+#endif
+    if (ahead < -6) s_due = s_vsyncs;
+    const uint32_t start = prof_now();
+    while ((int32_t)(s_due - s_vsyncs) > 0)
+        if (prof_now() - start > 294912000u) rt_fatal("GS: no vertical blank");
+#ifdef AC3_NATIVE_PS2
+    hw_stats.vsync_ticks += prof_now() - start;
+#endif
+}
+
+/* Waits for the start of the next vertical blank. */
 static void wait_vsync(void)
 {
 #ifdef AC3_NATIVE_PS2
     hw_stats.vblank_waits++;
 #endif
     uint32_t field = s_vsyncs;
-    g_behind = field - s_presented > 1;
     uint32_t start = prof_now();
     while (field == s_vsyncs)
         if (prof_now() - start > 294912000u) rt_fatal("GS: no vertical blank");
-    const uint32_t completed = s_vsyncs;
 #ifdef AC3_NATIVE_PS2
-    const uint32_t elapsed = completed - s_presented;
-    if (s_vblank_sampled && elapsed > 1) hw_stats.missed_vblanks += elapsed - 1;
-    s_vblank_sampled = 1;
     hw_stats.vsync_ticks += prof_now() - start;
 #endif
-    s_presented = completed;
 }
 
 /* Write FINISH through the same ordered VIF stream as the drawing commands. */
@@ -278,11 +358,11 @@ static void gs_set_crt(int interlace, int mode, int ffmd)
     wait_vif_idle();   /* VIF1 idle */
     s_stream_finished = 0;
     SetGsCrt(interlace, mode, ffmd);
+    display_forget();
     *(volatile uint32_t *)0x10003000 = 1;                          /* GIF_CTRL: reset */
     __asm__ volatile("sync.l");
 }
 
-static int gp1_latched;
 static int s_shown = -1;                    /* target on screen (-1: none / the movie frame) */
 
 /* GP1 05h: the game shows another framebuffer. A PS1 game swaps right after
@@ -298,13 +378,11 @@ void gsb_display_start(uint32_t disp_start)
     for (int t = 0; t < 2; t++) {
         const HiresTarget *r = &s_hr[t];
         if (t == s_shown || !r->valid || r->x != x0 || r->y != y0) continue;
-        finish_frame();
-        wait_vsync();
-        *GS_REG_DISPFB1 = GS_SET_DISPFB(r->fbp, target_fbw(), GS_PSM_16, 0, 0);
+        finish_frame();   /* the new picture is complete before it is shown */
+        display_fb(GS_SET_DISPFB(r->fbp, target_fbw(), GS_PSM_16, 0, 0));
 #ifdef AC3_NATIVE_PS2
         hw_stats.display_flips++;
 #endif
-        gp1_latched = 1;
         s_shown = t;
         return;
     }
@@ -331,8 +409,7 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
         if (!s_hr_off) {
             /* Both CT24 surfaces reuse target, depth and texture pages. Blank
              * the old CT16 scanout before recycling them. */
-            wait_vsync();
-            *GS_REG_PMODE = GS_SET_PMODE(0, 0, 1, 0, 0, 0xff);
+            display_blank();
             targets_drop();
             texcache_reset();
             state_forget();
@@ -357,8 +434,7 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
     if (!depth24 && !disp_off) {
         if (s_hr_off) {
             /* CT16 targets reuse the pages still being scanned as CT24. */
-            wait_vsync();
-            *GS_REG_PMODE = GS_SET_PMODE(0, 0, 1, 0, 0, 0xff);
+            display_blank();
         }
         s_hr_off = 0;
         /* scale: 720p: the buffer is 640 (16:9) or 480 (4:3) wide and 720
@@ -406,8 +482,7 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
     prof_add(PROF_PRESENT, t0);
 
     uint32_t t1 = prof_now();
-    if (!gp1_latched || hr != s_shown || depth24 || disp_off) wait_vsync();
-    gp1_latched = 0;
+    pace_field();
     prof_add(PROF_VSYNC_WAIT, t1);
 
     s_shown = hr;
@@ -435,9 +510,8 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
         const int dh = bh * (magv + 1);   /* (lines per field in FRAME mode) */
         const int dx = i1080 ? 238 + (1920 - dw) / 2 : 302 + (1280 - dw) / 2;
         const int dy = i1080 ? 40 + (540 - dh) / 2 : 24 + (720 - dh) / 2;
-        *GS_REG_PMODE = GS_SET_PMODE(disp_off || (!depth24 && hr < 0) ? 0 : 1, 0, 1, 0, 0, 0xFF);
-        *GS_REG_DISPFB1 = dispfb;
-        *GS_REG_DISPLAY1 = GS_SET_DISPLAY(dx, dy, magh, magv, dw - 1, dh - 1);
+        display_set(GS_SET_PMODE(disp_off || (!depth24 && hr < 0) ? 0 : 1, 0, 1, 0, 0, 0xFF), dispfb,
+                    GS_SET_DISPLAY(dx, dy, magh, magv, dw - 1, dh - 1));
         *GS_REG_BGCOLOR = GS_SET_BGCOLOR(0, 0, 0);
         return;
     }
@@ -450,15 +524,15 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
             if (crt == 3) gs_set_crt(0, 0x50, 0);                     /* 480p (DTV) */
             else gs_set_crt(1, 2, 0);                                 /* NTSC interlaced, as the 480-line PS1 modes (all 480 lines) */
         }
-        *GS_REG_PMODE = GS_SET_PMODE(1, 0, 1, 0, 0, 0xFF);
-        *GS_REG_DISPFB1 = GS_SET_DISPFB(s_hr[hr].fbp, target_fbw(), GS_PSM_16, 0, 0);
+        uint64_t display;
         if (crt == 3) {   /* 27 MHz: two clocks per pixel, 640 wide */
             const int magh3 = (1280 + w) / (2 * w) - 1;
-            *GS_REG_DISPLAY1 = GS_SET_DISPLAY(290, 35, magh3, 0, 2 * w * (magh3 + 1) - 1, 2 * h - 1);
+            display = GS_SET_DISPLAY(290, 35, magh3, 0, 2 * w * (magh3 + 1) - 1, 2 * h - 1);
         } else {
             const int magh2 = (2560 + w) / (2 * w) - 1;
-            *GS_REG_DISPLAY1 = GS_SET_DISPLAY(652, 50, magh2, 0, 2 * w * (magh2 + 1) - 1, 2 * h - 1);
+            display = GS_SET_DISPLAY(652, 50, magh2, 0, 2 * w * (magh2 + 1) - 1, 2 * h - 1);
         }
+        display_set(GS_SET_PMODE(1, 0, 1, 0, 0, 0xFF), GS_SET_DISPFB(s_hr[hr].fbp, target_fbw(), GS_PSM_16, 0, 0), display);
         *GS_REG_BGCOLOR = GS_SET_BGCOLOR(0, 0, 0);
         return;
     }
@@ -471,9 +545,8 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
     uint64_t dispfb = depth24 ? GS_SET_DISPFB(movie_page, 10, GS_PSM_24, 0, 0)
                     : hr >= 0 ? GS_SET_DISPFB(s_hr[hr].fbp, target_fbw(), GS_PSM_16, 0, 0)
                               : 0;
-    *GS_REG_PMODE = GS_SET_PMODE(disp_off || (!depth24 && hr < 0) ? 0 : 1, 0, 1, 0, 0, 0xFF);
-    *GS_REG_DISPFB1 = dispfb;
-    *GS_REG_DISPLAY1 = GS_SET_DISPLAY(652, interlaced ? 50 : 25, magh, 0, w * (magh + 1) - 1, h - 1);
+    display_set(GS_SET_PMODE(disp_off || (!depth24 && hr < 0) ? 0 : 1, 0, 1, 0, 0, 0xFF), dispfb,
+                GS_SET_DISPLAY(652, interlaced ? 50 : 25, magh, 0, w * (magh + 1) - 1, h - 1));
     *GS_REG_BGCOLOR = GS_SET_BGCOLOR(0, 0, 0);
 }
 

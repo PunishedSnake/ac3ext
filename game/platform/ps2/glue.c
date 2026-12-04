@@ -42,13 +42,71 @@ void mem_extend(void) {}
 /* Precise-projection side channel of the PC build; unused here. */
 struct gte_exact { float sx, sy, vz, vx, vy; _Bool ok; } g_gte_exact_fifo[3];
 
-/* Log lines go to the EE serial port (PCSX2's EE console, or an SIO cable). */
+/* Log lines go to the EE serial port (PCSX2's EE console, or an SIO cable)
+ * and, on real hardware, to AC3LOG.TXT in the game folder (USB or host:).
+ * The file is opened, appended to and closed for every line, so after a
+ * hang the last line in it shows where the console stopped. Lines logged
+ * before the game folder is known are kept and written when it is
+ * (log_file_start). Discs are read-only: no file there. */
+#define LOG_FILE      "AC3LOG.TXT"
+#define LOG_FILE_MAX  (512u * 1024u)   /* stop appending past this */
+FILE *storage_open_mode(const char *name, const char *mode);
+int storage_read_only(void);
+
+static char log_early[4096];
+static unsigned log_early_used;
+static int log_file_state;              /* 0 = buffering, 1 = writing, -1 = off */
+static unsigned log_file_size;
+static int log_busy;                    /* a line is being written (no re-entry) */
+
+static void log_file_write(const char *text, unsigned n)
+{
+    FILE *f = storage_open_mode(LOG_FILE, "ab");
+    if (!f) { log_file_state = -1; return; }
+    fwrite(text, 1, n, f);
+    fclose(f);
+    log_file_size += n;
+    if (log_file_size >= LOG_FILE_MAX) log_file_state = -1;
+}
+
+void log_file_start(void)
+{
+    if (log_file_state != 0) return;
+    log_file_state = -1;
+    if (storage_read_only()) return;
+    /* A log that has grown large starts over; a short one keeps the last
+     * run's lines above this one's. */
+    FILE *f = storage_open_mode(LOG_FILE, "rb");
+    long old = 0;
+    if (f) { fseek(f, 0, SEEK_END); old = ftell(f); fclose(f); }
+    f = storage_open_mode(LOG_FILE, old > 0 && (unsigned long)old < LOG_FILE_MAX / 2 ? "ab" : "wb");
+    if (!f) return;
+    static const char header[] = "\n==== AC3ext boot ====\n";
+    fwrite(header, 1, sizeof header - 1, f);
+    fwrite(log_early, 1, log_early_used, f);
+    fclose(f);
+    log_file_size = (unsigned)(old > 0 && (unsigned long)old < LOG_FILE_MAX / 2 ? old : 0) + sizeof header - 1 + log_early_used;
+    log_file_state = 1;
+}
+
 static void log_line(const char *prefix, const char *fmt, va_list ap)
 {
     char buf[512];
     int n = prefix ? snprintf(buf, sizeof buf, "%s", prefix) : 0;
     vsnprintf(buf + n, sizeof buf - (size_t)n, fmt, ap);
     sio_putsn(buf);
+    if (log_busy || log_file_state < 0) return;
+    log_busy = 1;
+    unsigned len = (unsigned)strlen(buf);
+    if (log_file_state == 0) {
+        if (log_early_used + len <= sizeof log_early) {
+            memcpy(log_early + log_early_used, buf, len);
+            log_early_used += len;
+        }
+    } else {
+        log_file_write(buf, len);
+    }
+    log_busy = 0;
 }
 
 void rt_log(const char *fmt, ...)

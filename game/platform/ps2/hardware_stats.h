@@ -6,7 +6,7 @@
 /* Each measurement has one EE-thread writer. No RPC, serial or file I/O in
  * the sampling path. Reset the window after the existing field heartbeat. */
 struct hardware_stats {
-    uint32_t debt_fields, vblank_waits, display_flips, fences, reused_fences, fence_ticks;
+    uint32_t debt_fields, vblank_waits, display_flips, flips_in_blank, fences, reused_fences, fence_ticks;
     uint32_t missed_vblanks, vsync_ticks, read_dma_ticks, read_guest, read_page, read_clut;
     uint32_t tex_uploads[3], tex_bytes;
     uint32_t packets, send_qwords, reads, read_bytes, read_max;
