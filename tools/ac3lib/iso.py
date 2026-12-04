@@ -18,7 +18,7 @@ On the disc:
   SYSTEM.CNF     BOOT2 = cdrom0:\\RESB_030.03;1 (the PS2 boots that file; OPL
                  also takes the title's ID from it)
   RESB_030.03    the game (the ELF)
-  ACE3.BIN, DISC1.BIN, AC3EXT.CFG, ICON.SYS, RESUB.ICN, RAVEN.ICN, LANG/, MUSIC/ ...
+  ACE3.BIN, DISC1.BIN, AC3EXT.CFG, ICON.SYS, RESUB*.ICN, RAVEN*.ICN, LANG/, MUSIC/ ...
                  the folder's files under their ISO9660 names (8.3, upper
                  case); anything else (other ELFs, notes) is left out
 The game finds its files on cdrom0: when it was booted from there

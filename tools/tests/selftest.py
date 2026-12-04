@@ -208,9 +208,28 @@ def test_card_icon(tmp):
     ys = [struct.unpack_from('<h', icn, 22 + 24 * i)[0] / 4096 for i in range(count)]
     check('card icon: stands on y = 0, HEIGHT tall',
           abs(max(ys)) < 0.01 and min(ys) >= -card_icon.HEIGHT - 0.01 and min(ys) < -1, f'{min(ys)} {max(ys)}')
+    copy = card_icon.aircraft_icn(synthetic_aircraft(), poses=card_icon.COPY_POSES)
+    shapes, count = struct.unpack_from('<I', copy, 4)[0], struct.unpack_from('<I', copy, 16)[0]
+    at = 20 + count * (8 * shapes + 16)
+    tag, frames, _speed, _play, frame_count = struct.unpack_from('<IIfII', copy, at)
+    weights_ok = True
+    at += 20
+    keys = []
+    for k in range(frame_count):
+        shape, n = struct.unpack_from('<II', copy, at)
+        keys.append([struct.unpack_from('<ff', copy, at + 8 + 8 * j) for j in range(n)])
+        at += 8 + 8 * n
+    for j in range(len(keys[0])):   # the shape weights sum to 1 at every key
+        weights_ok &= abs(sum(k[j][1] for k in keys) - 1) < 1e-6 and keys[0][j][0] == keys[-1][j][0]
+    check('card icon: copy icon morphs through its shapes',
+          shapes == len(card_icon.COPY_POSES) == frame_count and tag == 1 and weights_ok and at + 2 * 128 * 128 == len(copy),
+          f'{shapes} shapes, {frame_count} frames, {len(copy) - at} bytes left')
     card_icon.write_assets(tmp, log=lambda m: None)
-    check('card icon: emblem without game data',
-          all(os.path.getsize(os.path.join(tmp, n)) > 0 for n in ('icon.sys', 'RESUB.ICN', 'RAVEN.ICN')))
+    names = [n for s in card_icon.ICON_SETS for n in s[3]]
+    sys_ = open(os.path.join(tmp, 'icon.sys'), 'rb').read()
+    check('card icon: emblem without game data, icon.sys names list/copy/delete',
+          all(os.path.getsize(os.path.join(tmp, n)) > 0 for n in names)
+          and all(sys_[o:o + len(n)] == n.encode() for o, n in zip((260, 324, 388), card_icon.CARD_ICONS)))
 
 
 def main():

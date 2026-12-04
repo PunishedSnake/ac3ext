@@ -27,8 +27,9 @@ What it does:
      the game then offers a language menu at boot;
   4. with --music: finds the remastered tracks in the game's music and
      writes MUSIC/ (tools/music/match_remaster.py);
-  5. writes the memory card Browser title and icons (icon.sys, RESUB.ICN:
-     the game's MiG-33, RAVEN.ICN: its X-49, from the joined disc);
+  5. writes the memory card Browser title and icons (icon.sys; list, copy
+     and delete icons of the game's MiG-33, RESUB*.ICN, and of its X-49,
+     RAVEN*.ICN, from the joined disc);
      with --elf, copies the game (ac3native.elf) into the folder;
   6. with --image (needs --elf): a bootable PS2 DVD image of the folder,
      OUT_BASE.bin + OUT_BASE.cue (tools/ac3lib/iso.py): burn it to a DVD-R,
@@ -348,7 +349,7 @@ def main():
         from ac3lib.card_icon import write_assets
         game = Disc(base)
         write_assets(a.out, game.read('ACE.BPH'), game.read('ACE.BPB'), log=print)
-        print('wrote icon.sys, RESUB.ICN (MiG-33) and RAVEN.ICN (X-49): memory card Browser icons')
+        print('wrote icon.sys, RESUB*.ICN (MiG-33) and RAVEN*.ICN (X-49): memory card Browser icons')
         # 5. the game
         if a.elf:
             shutil.copyfile(a.elf, os.path.join(a.out, 'ac3ext.elf'))

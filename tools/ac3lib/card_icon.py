@@ -105,11 +105,15 @@ def make_icn():
 AIRCRAFT_PARTS = (1, 2, 7, 9)
 MIG_33, X_49 = 77, 92     # ACE.BPB records (66 + aircraft id)
 TEX = 128                  # ICN texture size
-# The Browser's icon convention (as in the console's own and in games'
-# icons): the model stands on y = 0 and rises into negative y (y is down),
-# about four units tall, centred on x and z. ICN units: 4096 = 1.
-HEIGHT = 4.0               # the posed aircraft's height
-WIDTH = 4.0                # its widest extent across x or z (it turns about y)
+# The Browser's icon convention, followed by the console's own and by games'
+# icons: the model stands on y = 0 and rises into negative y (y is down),
+# centred on x and z. ICN units: 4096 = 1. The public icon viewers tuned on
+# retail icons aim at the middle of a typical one: mymcplus pivots its view
+# 2.5 units above the floor, babyno's ps2mc-browser looks at 2 units up
+# (camera at (0, -2, -10), 50 degree field of view). So icons are about 4
+# to 5 units tall; ours are 4.5, the middle at 2.25.
+HEIGHT = 4.5               # the posed aircraft's height
+WIDTH = 4.5                # its widest extent across x or z (it turns about y)
 
 
 def _tim4(data):
@@ -194,10 +198,13 @@ def _bake(polys, tex_rows, clut, clut_y, gain=1.0):
     return out
 
 
-def _rotate(p, pitch, roll, yaw):
-    """Nose up by pitch, bank by roll, then turn by yaw to show the aircraft
-    three-quarters on (y down: negative y is up)."""
+def _rotate(p, pitch, roll, yaw, spin=0.0):
+    """spin about the aircraft's own nose axis (a barrel roll), nose up by
+    pitch, bank by roll, then turn by yaw to show it three-quarters on
+    (y down: negative y is up)."""
     x, y, z = p
+    c, s = math.cos(spin), math.sin(spin)
+    x, y = x * c - y * s, x * s + y * c
     c, s = math.cos(pitch), math.sin(pitch)
     y, z = y * c - z * s, y * s + z * c
     c, s = math.cos(roll), math.sin(roll)
@@ -206,11 +213,51 @@ def _rotate(p, pitch, roll, yaw):
     return (x * c + z * s, y, -x * s + z * c)
 
 
-def aircraft_icn(record, gain=1.0, pitch=math.radians(55), roll=math.radians(-20), yaw=math.radians(-35)):
-    """RESUB.ICN-style icon of the game's aircraft model (an ACE.BPB entry).
-    gain brightens the texture (the X-49's near-black finish would vanish
-    against the Browser's dark background)."""
+class Pose:
+    """One animation shape: angles in degrees, lift in ICN units (negative
+    is up, after sizing)."""
+    def __init__(self, pitch=55, roll=-20, yaw=-35, spin=0, lift=0.0):
+        self.pitch, self.roll, self.yaw, self.spin = (math.radians(a) for a in (pitch, roll, yaw, spin))
+        self.lift = lift
+
+    def apply(self, p):
+        return _rotate(p, self.pitch, self.roll, self.yaw, self.spin)
+
+
+# The three icons icon.sys names, as shape cycles the Browser loops, with
+# the loop's length in the ICN's frame units (about 30 a second in the
+# BIOS Browser, measured in PCSX2). Shape weights are tent functions
+# between consecutive shapes (each frame of the ICN animation lists one
+# shape's weight over time), so the model morphs linearly from pose to pose.
+# What the Browser shows when: the list icon in the list and on the copy
+# and delete menus; the copy icon while a copy runs (it flies from one card
+# to the other, a few seconds); the delete icon while the save is deleted
+# (well under a second as the Browser shrinks it away).
+LIST_POSES = [Pose(), Pose(roll=-30, lift=-0.12)]                  # a slow, gentle sway
+COPY_POSES = [Pose(spin=a) for a in range(0, 360, 45)]             # a barrel roll in the climb
+DELETE_POSES = [Pose(pitch=55 - 18 * i, spin=50 * i, lift=0.35 * i * i / 7) for i in range(8)]   # stall, spin, fall
+ICON_ANIMATIONS = ((LIST_POSES, 120), (COPY_POSES, 160), (DELETE_POSES, 30))
+
+
+def _animation(shapes, frames):
+    if shapes == 1:
+        return struct.pack('<IIfII', 1, 1, 1.0, 0, 1) + struct.pack('<IIff', 0, 1, 0.0, 1.0)
+    step = frames / shapes
+    out = bytearray(struct.pack('<IIfII', 1, frames, 1.0, 0, shapes))
+    for k in range(shapes):
+        keys = [(i * step, 1.0 if i % shapes == k else 0.0) for i in range(shapes + 1)]
+        out += struct.pack('<II', k, len(keys)) + b''.join(struct.pack('<ff', *key) for key in keys)
+    return bytes(out)
+
+
+def aircraft_icn(record, gain=1.0, poses=None, frames=60):
+    """An ICN of the game's aircraft model (an ACE.BPB entry), one shape per
+    pose (default: the list icon's). Size and placement come from the
+    first pose, so every icon of a set starts from the same picture. gain
+    brightens the texture (the X-49's near-black finish would vanish against
+    the Browser's dark background)."""
     from . import packs, ulz
+    poses = poses or [Pose()]
     if record[:4] == ulz.MAGIC:
         record = ulz.decompress(record)[0]
     if not packs.is_container(record):
@@ -235,30 +282,34 @@ def aircraft_icn(record, gain=1.0, pitch=math.radians(55), roll=math.radians(-20
         raise ValueError('no polygons')
     texture = _bake(polys, tex_rows, clut, clut_y, gain)
 
-    # posed (climbing steeply, banked, three-quarters on), then sized and
-    # placed by the Browser's convention: standing on y = 0, centred on x, z
-    posed = [_rotate(v, pitch, roll, yaw) for v in verts]
-    lo = [min(v[k] for v in posed) for k in range(3)]
-    hi = [max(v[k] for v in posed) for k in range(3)]
+    # sized and placed by the Browser's convention from the first pose:
+    # standing on y = 0, centred on x and z
+    base = [poses[0].apply(v) for v in verts]
+    lo = [min(v[k] for v in base) for k in range(3)]
+    hi = [max(v[k] for v in base) for k in range(3)]
     scale = min(HEIGHT / (hi[1] - lo[1]), WIDTH / max(hi[0] - lo[0], hi[2] - lo[2]))
-    origin = ((lo[0] + hi[0]) / 2, hi[1], (lo[2] + hi[2]) / 2)
-    pos = [[(v[k] - origin[k]) * scale for k in range(3)] for v in posed]
-    nrm = [_rotate([c / 4096 for c in n], pitch, roll, yaw) for n in normals]
+    # turns pivot on the aircraft's centre, not on the floor point
+    centre = [(a + b) / 2 for a, b in zip(lo, hi)]
+    floor = (hi[1] - centre[1]) * scale
+    shapes = []
+    for pose in poses:
+        shapes.append([[(c - centre[k]) * scale + (floor * -1 + pose.lift if k == 1 else 0)
+                        for k, c in enumerate(pose.apply(v))] for v in verts])
+    nrm = [poses[0].apply([c / 4096 for c in n]) for n in normals]
 
-    tris = []
+    corners = []
     for vi, ni, uv, _cy in polys:
         for t in ((0, 1, 2), (1, 3, 2)) if len(vi) == 4 else ((0, 1, 2),):
-            tris.append([(pos[vi[k]], nrm[ni[k]] if ni[k] < len(nrm) else (0, -1, 0), uv[k]) for k in t])
-    out = bytearray(struct.pack('<IIIfI', 0x10000, 1, 7, 1.0, len(tris) * 3))
+            corners += [(vi[k], nrm[ni[k]] if ni[k] < len(nrm) else (0, -1, 0), uv[k]) for k in t]
+    out = bytearray(struct.pack('<IIIfI', 0x10000, len(shapes), 7, 1.0, len(corners)))
     clamp = lambda v: max(-32768, min(32767, round(v * 4096)))
-    for tri in tris:
-        for p, n, (u, v) in tri:
-            out += struct.pack('<4h', *(clamp(c) for c in p), 0)
-            out += struct.pack('<4h', *(clamp(c) for c in n), 0)
-            out += struct.pack('<2h', round((u + 0.5) * 16), round((v + 0.5) * 16))   # 4096 = the whole page
-            out += bytes((128, 128, 128, 128))
-    out += struct.pack('<IIfII', 1, 1, 1.0, 0, 1)      # animation header: one still frame
-    out += struct.pack('<IIff', 0, 1, 0.0, 1.0)         # frame 0: one key
+    for v, n, (u, t) in corners:
+        for shape in shapes:
+            out += struct.pack('<4h', *(clamp(c) for c in shape[v]), 0)
+        out += struct.pack('<4h', *(clamp(c) for c in n), 0)
+        out += struct.pack('<2h', round((u + 0.5) * 16), round((t + 0.5) * 16))   # 4096 = the whole page
+        out += bytes((128, 128, 128, 128))
+    out += _animation(len(shapes), frames)
     out += struct.pack('<%dH' % (TEX * TEX), *texture)
     return bytes(out)
 
@@ -282,7 +333,10 @@ def _sjis_fullwidth(text):
     return out
 
 
-def make_icon_sys(icon_name='RESUB.ICN', line1='ACE COMBAT 3', line2='RE-SUBLIMATION'):
+CARD_ICONS = ('RESUB.ICN', 'COPY.ICN', 'DEL.ICN')   # on the card: list, copy, delete
+
+
+def make_icon_sys(icon_names=CARD_ICONS, line1='ACE COMBAT 3', line2='RE-SUBLIMATION'):
     sys_ = bytearray(964)
     sys_[0:4] = b'PS2D'
     title = _sjis_fullwidth(line1) + _sjis_fullwidth(line2)
@@ -297,25 +351,35 @@ def make_icon_sys(icon_name='RESUB.ICN', line1='ACE COMBAT 3', line2='RE-SUBLIMA
         struct.pack_into('<4f', sys_, 128 + 16 * i, *c, 0.0)
     struct.pack_into('<4f', sys_, 176, 0.35, 0.35, 0.4, 0.0)       # ambient
     sys_[192:192 + len(title)] = title
-    for off in (260, 324, 388):                                     # list, copy, delete icons
-        sys_[off:off + len(icon_name)] = icon_name.encode()
+    for off, name in zip((260, 324, 388), icon_names):             # list, copy, delete icons
+        sys_[off:off + len(name)] = name.encode()
     return bytes(sys_)
 
 
+# Game folder files: the MiG-33's list, copy and delete icons, then the
+# X-49's (card_store.c copies a set to the card's CARD_ICONS).
+ICON_SETS = (
+    (MIG_33, 'MiG-33', 1.0, ('RESUB.ICN', 'RESUBC.ICN', 'RESUBD.ICN')),
+    (X_49, 'X-49', 1.8, ('RAVEN.ICN', 'RAVENC.ICN', 'RAVEND.ICN')),
+)
+
+
 def write_assets(folder, bph=None, bpb=None, log=print):
-    """icon.sys, RESUB.ICN (MiG-33) and RAVEN.ICN (X-49) into folder, the
-    aircraft from the game's ACE.BPH/ACE.BPB (bytes); without them, or if a
-    model cannot be read, the original emblem."""
+    """icon.sys and both aircraft's list, copy and delete icons into folder,
+    from the game's ACE.BPH/ACE.BPB (bytes); without them, or if a model
+    cannot be read, the original emblem."""
     import os
     from . import packs
     with open(os.path.join(folder, 'icon.sys'), 'wb') as f:
         f.write(make_icon_sys())
-    for name, record, label, gain in (('RESUB.ICN', MIG_33, 'MiG-33', 1.0), ('RAVEN.ICN', X_49, 'X-49', 1.8)):
-        icn = None
+    for record, label, gain, names in ICON_SETS:
+        icons = [None] * 3
         if bph and bpb:
             try:
-                icn = aircraft_icn(packs.bpb_entry(bph, bpb, record), gain)
+                data = packs.bpb_entry(bph, bpb, record)
+                icons = [aircraft_icn(data, gain, poses, frames) for poses, frames in ICON_ANIMATIONS]
             except (ValueError, IndexError, struct.error) as e:
-                log(f'  {label} model unreadable ({e}); {name} gets the emblem')
-        with open(os.path.join(folder, name), 'wb') as f:
-            f.write(icn or make_icn())
+                log(f'  {label} model unreadable ({e}); its icons are the emblem')
+        for name, icn in zip(names, icons):
+            with open(os.path.join(folder, name), 'wb') as f:
+                f.write(icn or make_icn())

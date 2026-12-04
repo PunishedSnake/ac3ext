@@ -7,9 +7,10 @@
  * directory on the physical card in the same slot:
  *
  *   mc0:/BISLPS-02020RESUB/          (slot 1; slot 2 is mc1:)
- *       icon.sys, RESUB.ICN         Browser title and icon (from the game
- *                                   folder: tools/resub_build.py makes them
- *                                   from the game's own aircraft models)
+ *       icon.sys, RESUB.ICN,        Browser title and icons: list, copy,
+ *       COPY.ICN, DEL.ICN           delete (from the game folder:
+ *                                   tools/resub_build.py makes them from the
+ *                                   game's own aircraft models)
  *       BISLPS-02020...             one file per file the game saved, under
  *                                   the game's own name and at its size
  *
@@ -25,8 +26,8 @@
  *
  * The icon is the MiG-33 (the game folder's RESUB.ICN) until a pilot on the
  * card has reached all five endings; from the save that records the last
- * one it is the X-49 Night Raven (RAVEN.ICN), written over RESUB.ICN on the
- * card so icon.sys stays the same.
+ * one it is the X-49 Night Raven (RAVEN*.ICN), written over the card's
+ * icons so icon.sys stays the same.
  */
 #include "platform/card.h"
 
@@ -40,7 +41,12 @@ void rt_log(const char *fmt, ...);
 #define SAVE_DIR "/BISLPS-02020RESUB"
 #define ICON_SYS "icon.sys"
 #define ICON_ICN "RESUB.ICN"
-#define ICON_RAVEN "RAVEN.ICN"   /* game folder: the X-49, for a card with every ending */
+enum { ICON_FILES = 4 };
+static const char *const s_card_icon[ICON_FILES] = { ICON_SYS, ICON_ICN, "COPY.ICN", "DEL.ICN" };
+static const char *const s_folder_icon[2][ICON_FILES] = {
+    { ICON_SYS, "RESUB.ICN", "RESUBC.ICN", "RESUBD.ICN" },   /* MiG-33 */
+    { ICON_SYS, "RAVEN.ICN", "RAVENC.ICN", "RAVEND.ICN" },   /* X-49 */
+};
 #define SETTINGS "AC3EXT.CFG"   /* the settings, when the game runs from a disc */
 #define FLUSH_AFTER_FIELDS 30
 #define MAX_ENTRIES 96
@@ -185,7 +191,8 @@ static int replace_file(int port, const char *name, const void *data, u32 size)
 static int is_game_file(const char *name)
 {
     const size_t n = strlen(name);
-    return name[0] != '.' && strcmp(name, ICON_SYS) != 0 && strcmp(name, ICON_ICN) != 0 && strcmp(name, SETTINGS) != 0 &&
+    return name[0] != '.' && strcmp(name, ICON_SYS) != 0 && strcmp(name, SETTINGS) != 0 &&
+           !(n > 4 && strcmp(name + n - 4, ".ICN") == 0) &&
            !(n > 4 && (strcmp(name + n - 4, ".NEW") == 0 || strcmp(name + n - 4, ".TMP") == 0)) &&
            !(n > 3 && strcmp(name + n - 3, ".OK") == 0);
 }
@@ -205,7 +212,7 @@ static int import_legacy(int slot, u8 *image)
     return 1;
 }
 
-static void install_icon(int slot, const u8 *image, u32 on_card);
+static void install_icon(int slot, const u8 *image, const u32 *on_card);
 
 int card_store_load(int slot, u8 *destination, u32 size)
 {
@@ -293,11 +300,12 @@ int card_store_load(int slot, u8 *destination, u32 size)
     memcpy(s_slot[slot].shadow, image, CARD_IMAGE_SIZE);
     memcpy(destination, image, size);
     rt_log("memcard %d: %d saved file(s) from mc%d:" SAVE_DIR "\n", slot + 1, files, slot);
-    u32 icon_size = 0;   /* the Browser icon: the aircraft this card has earned */
+    u32 icon_sizes[ICON_FILES] = { 0 };   /* the Browser icons: the aircraft this card has earned */
     for (int i = 0; i < n; i++)
-        if (strcmp((const char *)s_dir[i].EntryName, ICON_ICN) == 0)
-            icon_size = s_dir[i].FileSizeByte;
-    install_icon(slot, image, icon_size ? icon_size : 1u);
+        for (int k = 0; k < ICON_FILES; k++)
+            if (strcmp((const char *)s_dir[i].EntryName, s_card_icon[k]) == 0)
+                icon_sizes[k] = s_dir[i].FileSizeByte;
+    install_icon(slot, image, icon_sizes);
     return (int)size;
 }
 
@@ -422,46 +430,51 @@ static int card_has_every_ending(const u8 *image)
     return e.found;
 }
 
-/* icon.sys and the icon for this card (made by the builder, in the game
- * folder): written when the card's icon is not the one wanted (on_card: the
- * size of the card's RESUB.ICN, 0 if unknown or missing; a file of the same
- * size is read back and compared). */
-static void install_icon(int slot, const u8 *image, u32 on_card)
+/* The Browser files, made by the builder in the game folder: icon.sys and
+ * each aircraft's list, copy and delete icons (an animated barrel roll for
+ * copying, a stalling spin for deleting). On the card they always have the
+ * names icon.sys gives them, whichever aircraft the card has earned. */
+#define ICON_MAX (192u * 1024u)
+static u8 s_icon_new[ICON_MAX] __attribute__((aligned(64)));
+static u8 s_icon_old[ICON_MAX] __attribute__((aligned(64)));
+
+/* Puts the icons this card has earned on it, writing only files that differ
+ * (on_card: the sizes of the card's files, s_card_icon order, 0 = missing
+ * or unknown; a file of the same size is read back and compared). A game
+ * folder from an older builder has no copy or delete icons: the list icon
+ * stands in for them. */
+static void install_icon(int slot, const u8 *image, const u32 *on_card)
 {
     int want = card_has_every_ending(image) ? ICON_X49 : ICON_MIG;
     if (s_slot[slot].icon == want)
         return;
     FILE *f = NULL;
-    if (want == ICON_X49 && !(f = storage_open_mode(ICON_RAVEN, "rb")))
-        want = ICON_MIG;   /* (a game folder from an older builder) */
-    if (!f)
-        f = storage_open_mode(ICON_ICN, "rb");
-    if (!f) {
-        rt_log("memcard %d: %s not in the game folder; no Browser icon\n", slot + 1, ICON_ICN);
-        s_slot[slot].icon = want;
-        return;
-    }
-    u32 n = (u32)fread(s_buffer, 1, sizeof s_buffer / 2, f);
-    fclose(f);
-    if (on_card == n) {   /* the same size: compare it with the card's */
-        u8 *card = s_buffer + sizeof s_buffer / 2;
-        if (read_file(slot, ICON_ICN, card, n) == (int)n && memcmp(card, s_buffer, n) == 0) {
-            s_slot[slot].icon = want;   /* already there */
-            return;
+    if (want == ICON_X49 && !(f = storage_open_mode(s_folder_icon[1][1], "rb")))
+        want = ICON_MIG;   /* (no X-49 icons from an older builder) */
+    if (f)
+        fclose(f);
+    const char *const *folder = s_folder_icon[want == ICON_X49];
+    int written = 0;
+    for (int i = 0; i < ICON_FILES; i++) {
+        f = storage_open_mode(folder[i], "rb");
+        if (!f && i > 1)
+            f = storage_open_mode(folder[1], "rb");
+        if (!f) {
+            rt_log("memcard %d: %s not in the game folder\n", slot + 1, folder[i]);
+            continue;
         }
-    }
-    if (!write_file(slot, ICON_ICN, s_buffer, n))
-        return;   /* tried again after the next save */
-    if (!s_slot[slot].icon) {
-        f = storage_open_mode(ICON_SYS, "rb");
-        if (f) {
-            n = (u32)fread(s_buffer, 1, sizeof s_buffer, f);
-            fclose(f);
-            write_file(slot, ICON_SYS, s_buffer, n);
-        }
+        const u32 n = (u32)fread(s_icon_new, 1, ICON_MAX, f);
+        fclose(f);
+        if (on_card && on_card[i] == n &&
+            read_file(slot, s_card_icon[i], s_icon_old, n) == (int)n && memcmp(s_icon_old, s_icon_new, n) == 0)
+            continue;   /* already there */
+        if (!write_file(slot, s_card_icon[i], s_icon_new, n))
+            return;     /* tried again after the next save */
+        written++;
     }
     s_slot[slot].icon = want;
-    rt_log("memcard %d: Browser icon: %s\n", slot + 1, want == ICON_X49 ? "X-49 (every ending reached)" : "MiG-33");
+    if (written)
+        rt_log("memcard %d: Browser icons: %s\n", slot + 1, want == ICON_X49 ? "X-49 (every ending reached)" : "MiG-33");
 }
 
 static void count_cb(const char *name, int first, u32 size, void *ctx)
@@ -506,7 +519,7 @@ static void flush(int slot)
     card_image_files(s_slot[slot].shadow, delete_gone, &fl);
     if (fl.ok) {
         memcpy(s_slot[slot].shadow, image, CARD_IMAGE_SIZE);
-        install_icon(slot, image, 0);
+        install_icon(slot, image, NULL);
     } else
         card_store_save(slot, image, CARD_IMAGE_SIZE);
 }
@@ -546,7 +559,7 @@ int card_store_write_settings(const char *text, u32 size)
     if (!mc_ready() || card_state(0) != 1 || size > sizeof s_buffer)
         return 0;
     if (mc_wait(mcMkDir(0, 0, SAVE_DIR)) == 0)   /* a new directory: its Browser icon too */
-        install_icon(0, s_slot[0].shadow, 0);
+        install_icon(0, s_slot[0].shadow, NULL);
     memcpy(s_buffer, text, size);
     return replace_file(0, SETTINGS, s_buffer, size);
 }

@@ -112,7 +112,10 @@ Saves go to the physical PS2 memory card as a PS2 title: a save directory
 (`icon.sys`, `RESUB.ICN`: the builder makes them from the player's own game
 data, never stored in the repository. The icon is the game's MiG-33 model;
 once a pilot on the card has reached all five endings it becomes the X-49
-Night Raven, from the game folder's `RAVEN.ICN`) and one
+Night Raven, from the game folder's `RAVEN*.ICN`. Each aircraft has list,
+copy and delete icons: a gentle sway, a barrel roll while a copy runs, a
+stalling spin while the save is deleted; on the card they are `RESUB.ICN`,
+`COPY.ICN` and `DEL.ICN`, about 350 KB with the save) and one
 file per file the game saves, under the game's own name. The game's PS1 card
 layer (platform/card.c) only exists in memory; `game/platform/ps2/
 card_store.c` builds it from the directory at load and writes back only the

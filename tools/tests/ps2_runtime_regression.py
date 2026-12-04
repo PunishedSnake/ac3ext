@@ -222,7 +222,7 @@ static void card_image_files(const u8 *image, card_file_cb cb, void *ctx)
 { (void)image; cb("BISLPSP02020AC3ES-00", 1, sizeof file, ctx); }
 static u32 card_image_read(const u8 *image, int first, u32 offset, u8 *out, u32 n)
 { (void)image; (void)first; memcpy(out, file + offset, n); return n; }
-""" + region(card, "#define SAVE_NAME", "/* icon.sys and the icon for this card") + r"""
+""" + region(card, "#define SAVE_NAME", "#define ICON_MAX") + r"""
 static void put32(u8 *p, u32 v) { p[0]=v; p[1]=v>>8; p[2]=v>>16; p[3]=v>>24; }
 static void seal(u8 *p, u32 size) { u32 s = RECORD_SEED; for (u32 i = 4; i < size; i += 4) s ^= le32(p + i); put32(p, s); }
 static void rank(u8 *pilot, int difficulty, int mission, int r)
