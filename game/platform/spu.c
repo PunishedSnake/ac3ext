@@ -443,12 +443,9 @@ static int envelope_rates(struct voice_run *r, const struct voice_attr *a, s32 *
     return 1;
 }
 
-static void envelope_tick(struct voice_run *r, const struct voice_attr *a)
+/* One envelope tick with this tick's rates already worked out (envelope_rates). */
+static void envelope_apply(struct voice_run *r, const struct voice_attr *a, s32 delta, s32 counter_inc, u16 limit)
 {
-    s32 delta, counter_inc;
-    u16 limit;
-    if (!envelope_rates(r, a, &delta, &counter_inc, &limit))
-        return;
     r->env_div += (u32)counter_inc;
     if (!(r->env_div & 0x8000u))
         return;
@@ -465,6 +462,14 @@ static void envelope_tick(struct voice_run *r, const struct voice_attr *a)
         r->phase = ENV_SUSTAIN;
     if (r->phase == ENV_RELEASE && next == 0)
         r->phase = ENV_OFF;
+}
+
+static void envelope_tick(struct voice_run *r, const struct voice_attr *a)
+{
+    s32 delta, counter_inc;
+    u16 limit;
+    if (envelope_rates(r, a, &delta, &counter_inc, &limit))
+        envelope_apply(r, a, delta, counter_inc, limit);
 }
 
 /* ---- volume sweeps ----------------------------------------------------- */
@@ -722,8 +727,9 @@ static int voice_run_batched(struct voice_run *r, const struct voice_attr *a, u3
         }
         if (k > left)
             break;
-        /* the stepping frame, as the frame mixer runs it */
-        envelope_tick(r, a);
+        /* the stepping frame, as the frame mixer runs it (with the rates above:
+         * nothing has changed since they were worked out) */
+        envelope_apply(r, a, delta, inc, limit);
         r->counter += step;
         while (r->counter >= 0x1000u) {
             r->counter -= 0x1000u;

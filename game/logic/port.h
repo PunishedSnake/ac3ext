@@ -116,10 +116,47 @@ AC3_INLINE void mem_fill(u32 dst, u8 v, u32 n)
 void mem_extend(void);   /* the optional extended area (far terrain enhancement) */
 
 /* ---- GTE (geometry coprocessor) ------------------------------------------- */
-u32  gte_mfc2(u32 reg);
-void gte_mtc2(u32 reg, u32 value);
-u32  gte_cfc2(u32 reg);
-void gte_ctc2(u32 reg, u32 value);
+/* Register transfers, inline: the GTE's register file is plain memory here
+ * (game/platform/gte.c); only the registers with side effects or packed
+ * reads go out of line. Same results as the GTE's MTC2/MFC2/CTC2/CFC2. */
+extern u32 g_gte_file[64];   /* data 0-31, control 32-63 */
+u32  gte_mfc2_slow(u32 reg);
+void gte_mtc2_slow(u32 reg, u32 value);
+void gte_ctc2_slow(u32 reg, u32 value);
+AC3_INLINE u32 gte_mfc2(u32 reg)
+{
+    reg &= 31;
+    switch (reg) {
+    case 1: case 3: case 5: case 8: case 9: case 10: case 11:
+        return (u32)(s32)(s16)g_gte_file[reg];
+    case 7: case 16: case 17: case 18: case 19:
+        return g_gte_file[reg] & 0xFFFF;
+    case 15: return g_gte_file[14];
+    case 28: case 29: case 31: return gte_mfc2_slow(reg);
+    }
+    return g_gte_file[reg];
+}
+AC3_INLINE void gte_mtc2(u32 reg, u32 value)
+{
+    reg &= 31;
+    if (reg == 15 || reg == 28 || reg == 29 || reg == 31) gte_mtc2_slow(reg, value);
+    else g_gte_file[reg] = value;
+}
+AC3_INLINE u32 gte_cfc2(u32 reg)
+{
+    reg &= 31;
+    switch (reg) {
+    case 4: case 12: case 20: case 26: case 27: case 29: case 30:
+        return (u32)(s32)(s16)g_gte_file[32 + reg];
+    }
+    return g_gte_file[32 + reg];
+}
+AC3_INLINE void gte_ctc2(u32 reg, u32 value)
+{
+    reg &= 31;
+    if (reg == 31) gte_ctc2_slow(reg, value);
+    else g_gte_file[32 + reg] = value;
+}
 void gte_op(u32 command);
 void gte_rtpt_group(const u32 g[5], u32 out[7]);   /* RTPT on a stored vertex group */
 s32  gte_nclip3(u32 s0, u32 s1, u32 s2);            /* SXY0..2 set, NCLIP, MAC0 */

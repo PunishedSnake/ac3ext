@@ -59,7 +59,10 @@ void spu2_service_stream(void);
 void spu2_report(void);
 
 extern u8 g_ram[];                 /* guest RAM, shared with the runtime GPU */
-static u8 scratchpad[MEM_SCRATCH_SIZE] __attribute__((aligned(64)));
+/* The PS1 scratchpad (1 KB of fast RAM at 0x1F800000) lives in the EE's own
+ * 16 KB scratchpad RAM (0x70000000, one-cycle access, never in the data
+ * cache's way). Nothing else here uses it. */
+#define EE_SCRATCHPAD ((u8 *)0x70000000u)
 
 /* Once per field: deferred memory card writes, and a heartbeat in the log
  * every ten seconds of game time (field count and the running phase). */
@@ -160,7 +163,8 @@ int main(int argc, char **argv)
     spu2_init();   /* all sound: libsd + sdrdrv, voices and CD stream on SPU2 */
 
     g_mem_ram = g_ram;
-    g_mem_scratch = scratchpad;
+    g_mem_scratch = EE_SCRATCHPAD;
+    memset(g_mem_scratch, 0, MEM_SCRATCH_SIZE);
     psx_machine_init();
     g_psx.poll_input = ps2_pad_poll;
     g_psx.on_vblank = on_vblank;

@@ -58,10 +58,25 @@ AC3_INLINE bool mem_in_kseg0_ram(u32 addr, u32 size)
     return addr - 0x80000000u <= MEM_RAM_SIZE - size;
 }
 
+/* Second fast case: the scratchpad (0x1F800000, 1 KB), the game's hot work
+ * area for terrain, models and effects (~3.6% of EE time in flight went
+ * through the out-of-line call). On the PS2 it lives in the EE's own
+ * scratchpad RAM (platform/ps2/main.c). */
+AC3_INLINE u8 *mem_scratch_ptr(u32 addr, u32 size)
+{
+    const u32 o = addr - MEM_SCRATCH_BASE;
+    return o <= MEM_SCRATCH_SIZE - size ? g_mem_scratch + o : 0;
+}
+
 AC3_INLINE u32 mem_r32(u32 addr)
 {
     u32 v;
-    if (!mem_in_kseg0_ram(addr, 4)) return mem_read_other(addr, 4);
+    if (!mem_in_kseg0_ram(addr, 4)) {
+        const u8 *q = mem_scratch_ptr(addr, 4);
+        if (!q) return mem_read_other(addr, 4);
+        memcpy(&v, q, 4);
+        return v;
+    }
     memcpy(&v, g_mem_ram + (addr - 0x80000000u), 4);
     return v;
 }
@@ -69,14 +84,22 @@ AC3_INLINE u32 mem_r32(u32 addr)
 AC3_INLINE u32 mem_r16(u32 addr)
 {
     u16 v;
-    if (!mem_in_kseg0_ram(addr, 2)) return mem_read_other(addr, 2);
+    if (!mem_in_kseg0_ram(addr, 2)) {
+        const u8 *q = mem_scratch_ptr(addr, 2);
+        if (!q) return mem_read_other(addr, 2);
+        memcpy(&v, q, 2);
+        return v;
+    }
     memcpy(&v, g_mem_ram + (addr - 0x80000000u), 2);
     return v;
 }
 
 AC3_INLINE u32 mem_r8(u32 addr)
 {
-    if (!mem_in_kseg0_ram(addr, 1)) return mem_read_other(addr, 1);
+    if (!mem_in_kseg0_ram(addr, 1)) {
+        const u8 *q = mem_scratch_ptr(addr, 1);
+        return q ? *q : mem_read_other(addr, 1);
+    }
     return g_mem_ram[addr - 0x80000000u];
 }
 
@@ -87,20 +110,26 @@ AC3_INLINE s32 mem_r8s(u32 addr)  { return sext8(mem_r8(addr)); }
 
 AC3_INLINE void mem_w32(u32 addr, u32 value)
 {
+    u8 *q;
     if (mem_in_kseg0_ram(addr, 4)) memcpy(g_mem_ram + (addr - 0x80000000u), &value, 4);
+    else if ((q = mem_scratch_ptr(addr, 4)) != 0) memcpy(q, &value, 4);
     else mem_write_other(addr, value, 4);
 }
 
 AC3_INLINE void mem_w16(u32 addr, u32 value)
 {
     const u16 v = (u16)value;
+    u8 *q;
     if (mem_in_kseg0_ram(addr, 2)) memcpy(g_mem_ram + (addr - 0x80000000u), &v, 2);
+    else if ((q = mem_scratch_ptr(addr, 2)) != 0) memcpy(q, &v, 2);
     else mem_write_other(addr, v, 2);
 }
 
 AC3_INLINE void mem_w8(u32 addr, u32 value)
 {
+    u8 *q;
     if (mem_in_kseg0_ram(addr, 1)) g_mem_ram[addr - 0x80000000u] = (u8)value;
+    else if ((q = mem_scratch_ptr(addr, 1)) != 0) *q = (u8)value;
     else mem_write_other(addr, value & 0xFFu, 1);
 }
 

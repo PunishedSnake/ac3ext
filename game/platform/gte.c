@@ -19,7 +19,10 @@
 /* The register file (32 data + 32 control registers). Named CPUState so the
  * command code below keeps its original shape. */
 typedef struct { uint32_t gte_data[32]; uint32_t gte_ctrl[32]; } CPUState;
-static CPUState g_gte_regs;
+/* The register file is shared with the game's inline MTC2/MFC2/CFC2/CTC2
+ * (logic/port.h): data registers 0-31, then control registers. */
+uint32_t g_gte_file[64] __attribute__((aligned(16)));
+#define g_gte_regs (*(CPUState *)g_gte_file)
 
 #define prof_now() 0u
 #define PROF_IN(x) ((void)0)
@@ -559,10 +562,10 @@ void gte_rtpt_group(const uint32_t g[5], uint32_t out[7])
     out[6] = (uint32_t)(int32_t)(int16_t)D(8);
 }
 
-uint32_t gte_mfc2(uint32_t reg)              { return gte_read_data(&g_gte_regs, (uint8_t)reg); }
-void     gte_mtc2(uint32_t reg, uint32_t v)  { gte_write_data(&g_gte_regs, (uint8_t)reg, v); }
-uint32_t gte_cfc2(uint32_t reg)              { return gte_read_ctrl(&g_gte_regs, (uint8_t)reg); }
-void     gte_ctc2(uint32_t reg, uint32_t v)  { gte_write_ctrl(&g_gte_regs, (uint8_t)reg, v); }
+/* The registers with side effects or packed reads (logic/port.h inlines the rest) */
+uint32_t gte_mfc2_slow(uint32_t reg)             { return gte_read_data(&g_gte_regs, (uint8_t)reg); }
+void     gte_mtc2_slow(uint32_t reg, uint32_t v) { gte_write_data(&g_gte_regs, (uint8_t)reg, v); }
+void     gte_ctc2_slow(uint32_t reg, uint32_t v) { gte_write_ctrl(&g_gte_regs, (uint8_t)reg, v); }
 void gte_op(uint32_t command)
 {
     ZONE(Z_GTE);
