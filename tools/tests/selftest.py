@@ -205,8 +205,9 @@ def test_card_icon(tmp):
     check('card icon: aircraft ICN header', (magic, shapes, kind) == (0x10000, 1, 7) and count == 4 * 9,
           f'{magic:x} {shapes} {kind} {count}')
     check('card icon: ICN size', len(icn) == 20 + count * 24 + 20 + 16 + 128 * 128 * 2, str(len(icn)))
-    xs = [struct.unpack_from('<h', icn, 20 + 24 * i)[0] for i in range(count)]
-    check('card icon: aircraft fills SPAN', abs((max(xs) - min(xs)) / 4096 - card_icon.SPAN) < 0.6, f'{min(xs)} {max(xs)}')
+    ys = [struct.unpack_from('<h', icn, 22 + 24 * i)[0] / 4096 for i in range(count)]
+    check('card icon: stands on y = 0, HEIGHT tall',
+          abs(max(ys)) < 0.01 and min(ys) >= -card_icon.HEIGHT - 0.01 and min(ys) < -1, f'{min(ys)} {max(ys)}')
     card_icon.write_assets(tmp, log=lambda m: None)
     check('card icon: emblem without game data',
           all(os.path.getsize(os.path.join(tmp, n)) > 0 for n in ('icon.sys', 'RESUB.ICN', 'RAVEN.ICN')))

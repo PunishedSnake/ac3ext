@@ -105,7 +105,11 @@ def make_icn():
 AIRCRAFT_PARTS = (1, 2, 7, 9)
 MIG_33, X_49 = 77, 92     # ACE.BPB records (66 + aircraft id)
 TEX = 128                  # ICN texture size
-SPAN = 5.0                 # the aircraft's longest side, in ICN units (4096 = 1)
+# The Browser's icon convention (as in the console's own and in games'
+# icons): the model stands on y = 0 and rises into negative y (y is down),
+# about four units tall, centred on x and z. ICN units: 4096 = 1.
+HEIGHT = 4.0               # the posed aircraft's height
+WIDTH = 4.0                # its widest extent across x or z (it turns about y)
 
 
 def _tim4(data):
@@ -202,7 +206,7 @@ def _rotate(p, pitch, roll, yaw):
     return (x * c + z * s, y, -x * s + z * c)
 
 
-def aircraft_icn(record, gain=1.0, pitch=math.radians(18), roll=math.radians(-14), yaw=math.radians(-35)):
+def aircraft_icn(record, gain=1.0, pitch=math.radians(55), roll=math.radians(-20), yaw=math.radians(-35)):
     """RESUB.ICN-style icon of the game's aircraft model (an ACE.BPB entry).
     gain brightens the texture (the X-49's near-black finish would vanish
     against the Browser's dark background)."""
@@ -231,12 +235,14 @@ def aircraft_icn(record, gain=1.0, pitch=math.radians(18), roll=math.radians(-14
         raise ValueError('no polygons')
     texture = _bake(polys, tex_rows, clut, clut_y, gain)
 
-    # centred on its bounding box, the longest side SPAN units across
-    lo = [min(v[k] for v in verts) for k in range(3)]
-    hi = [max(v[k] for v in verts) for k in range(3)]
-    mid = [(a + b) / 2 for a, b in zip(lo, hi)]
-    scale = SPAN / max(b - a for a, b in zip(lo, hi))
-    pos = [_rotate([(v[k] - mid[k]) * scale for k in range(3)], pitch, roll, yaw) for v in verts]
+    # posed (climbing steeply, banked, three-quarters on), then sized and
+    # placed by the Browser's convention: standing on y = 0, centred on x, z
+    posed = [_rotate(v, pitch, roll, yaw) for v in verts]
+    lo = [min(v[k] for v in posed) for k in range(3)]
+    hi = [max(v[k] for v in posed) for k in range(3)]
+    scale = min(HEIGHT / (hi[1] - lo[1]), WIDTH / max(hi[0] - lo[0], hi[2] - lo[2]))
+    origin = ((lo[0] + hi[0]) / 2, hi[1], (lo[2] + hi[2]) / 2)
+    pos = [[(v[k] - origin[k]) * scale for k in range(3)] for v in posed]
     nrm = [_rotate([c / 4096 for c in n], pitch, roll, yaw) for n in normals]
 
     tris = []
