@@ -164,10 +164,16 @@ static void exec_gp0(void)
     PROF_D(int c = op < 0x20 ? 0 : op < 0x40 ? 1 : op < 0x60 ? 2 : op < 0x80 ? 3 : op < 0xE0 ? 4 : 5;
            g_gp0_cyc[c] += prof_now() - t0; g_gp0_cnt[c]++;)
 }
+#ifdef AC3_HUD_SKIP
+static int s_in_hud;
+#endif
 static void exec_gp0_impl(void)
 {
     uint32_t op = s_cmd[0] >> 24;
     trace_cmd();
+#ifdef AC3_HUD_SKIP
+    if (s_in_hud && op >= 0x20 && op < 0x80) return;
+#endif
     if (((op >= 0x20 && op < 0x80)) && fast_forward()) {     /* primitives only: VRAM state stays exact */
         if (op >= 0x40 && op < 0x60 && (op & 0x08)) { s_pl_gouraud = (op & 0x10) != 0; s_pl_have_color = 0; }
         s_prims++;

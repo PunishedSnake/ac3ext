@@ -62,17 +62,16 @@ static int macroblocks;
 
 static void put_bits(u32 value, int count)
 {
-    while (count > 0) {
-        int room = 8 - (int)(bit_pos & 7);
-        int n = count < room ? count : room;
-        u32 bits = (value >> (count - n)) & ((1u << n) - 1);
-        u8 *byte = &stream[bit_pos >> 3];
-        if ((bit_pos & 7) == 0)
-            *byte = 0;
-        *byte |= (u8)(bits << (room - n));
-        bit_pos += (u32)n;
-        count -= n;
-    }
+    /* the partial byte's bits and the new ones, written a byte at a time
+     * (count <= 32: at most 39 bits) */
+    const u32 at = bit_pos >> 3, r = bit_pos & 7;
+    const u64 v = ((u64)(r ? stream[at] >> (8 - r) : 0) << count) | ((u64)value & ((1ull << count) - 1));
+    const int total = (int)r + count, full = total >> 3, rem = total & 7;
+    for (int i = 0; i < full; i++)
+        stream[at + (u32)i] = (u8)(v >> (total - 8 * (i + 1)));
+    if (rem)
+        stream[at + (u32)full] = (u8)(v << (8 - rem));
+    bit_pos += (u32)count;
 }
 
 /* ---- MPEG-2 intra block coding -------------------------------------------- */
@@ -133,9 +132,7 @@ static void put_block(const s16 coef[64], int component)
         int level = clamp(scale(coef[zigzag[i]], num, 255), -2047, 2047);
         if (!level)
             continue;
-        put_bits(0x01, 6);
-        put_bits((u32)(i - last - 1), 6);
-        put_bits((u32)level & 0xFFF, 12);
+        put_bits(0x01u << 18 | (u32)(i - last - 1) << 12 | ((u32)level & 0xFFF), 24);   /* escape, run, level */
         last = i;
     }
     put_bits(0x2, 2);

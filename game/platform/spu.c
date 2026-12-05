@@ -771,6 +771,53 @@ static int voice_run_batched(struct voice_run *r, const struct voice_attr *a, u3
     return f;
 }
 
+/* Voices 1 and 3, whose output goes to the decoded rings: frame by frame,
+ * but the envelope's rates are worked out once per envelope step instead of
+ * every frame (between steps only the divider moves). From frame f; returns
+ * where it stopped: frames, or a frame on which the voice went off. */
+static int voice_run_output(struct voice_run *r, const struct voice_attr *a, u32 step, int area, u32 *pos_io,
+                            int f, int frames)
+{
+    u32 pos = *pos_io;
+    while (f < frames && r->phase != ENV_OFF) {
+        s32 delta, inc;
+        u16 limit;
+        const int has = envelope_rates(r, a, &delta, &inc, &limit);
+        /* frames before the one on which the envelope steps */
+        u32 quiet = (u32)(frames - f);
+        if (has && inc > 0) {
+            const u32 k = (0x8000u - (r->env_div & 0x7FFFu) + (u32)inc - 1u) / (u32)inc;
+            if (k - 1u < quiet)
+                quiet = k - 1u;
+        }
+        int ended = 0;
+        for (u32 q = 0; q <= quiet && f < frames; q++) {
+            spu.decoded_pos = pos;
+            decoded_put(area, sat16((voice_interpolate(r) * r->env) >> 15));
+            pos = (pos + 1) % DECODED_FRAMES;
+            if (q < quiet)
+                r->env_div += has ? (u32)inc : 0u;   /* no step on this frame */
+            else if (has)
+                envelope_apply(r, a, delta, inc, limit);
+            r->counter += step;
+            while (r->counter >= 0x1000u) {
+                r->counter -= 0x1000u;
+                if (!voice_next_sample(r, 1)) {
+                    ended = 1;
+                    break;
+                }
+            }
+            f++;
+            if (ended)
+                break;
+        }
+        if (!has && !ended)
+            break;   /* (no envelope: the stretch ran to its end) */
+    }
+    *pos_io = pos;
+    return f;
+}
+
 /* Hardware sound: only the state the game can observe is kept (envelopes,
  * play positions, block flags, the decoded rings of voices 1 and 3, the CD
  * ring and the master sweep); SPU2 makes the sound. Voices share no state,
@@ -789,6 +836,8 @@ static void mix_state(int frames)
         int f = 0;
         if (area < 0)
             f = voice_run_batched(r, a, step, frames);
+        else
+            f = voice_run_output(r, a, step, area, &pos, f, frames);
         for (; f < frames; f++) {
             if (r->phase == ENV_OFF) {
                 if (area >= 0) {
@@ -814,14 +863,29 @@ static void mix_state(int frames)
             }
         }
     }
+    /* the CD's frames into decoded areas 0 and 1, in runs (what cd_take and
+     * decoded_put do frame by frame) */
     u32 pos = pos0;
-    for (int f = 0; f < frames; f++) {
-        s32 cd_l, cd_r;
-        cd_take(&cd_l, &cd_r);
-        spu.decoded_pos = pos;
-        decoded_put(0, sat16(cd_l));
-        decoded_put(1, sat16(cd_r));
-        pos = (pos + 1) % DECODED_FRAMES;
+    s16 *dl = (s16 *)(void *)spu.ram, *dr = (s16 *)(void *)(spu.ram + 0x400u);
+    for (u32 left = (u32)frames; left; ) {
+        u32 n = left < DECODED_FRAMES - pos ? left : DECODED_FRAMES - pos;
+        const u32 avail = spu.cd_write - spu.cd_read;
+        if (avail == 0) {
+            for (u32 k = 0; k < n; k++)
+                dl[pos + k] = dr[pos + k] = 0;
+        } else {
+            const u32 at = spu.cd_read % CD_FIFO_FRAMES;
+            if (n > avail) n = avail;
+            if (n > CD_FIFO_FRAMES - at) n = CD_FIFO_FRAMES - at;
+            const s16 *src = &spu.cd_fifo[at * 2u];
+            for (u32 k = 0; k < n; k++) {
+                dl[pos + k] = src[2 * k];
+                dr[pos + k] = src[2 * k + 1];
+            }
+            spu.cd_read += n;
+        }
+        pos = (pos + n) % DECODED_FRAMES;
+        left -= n;
     }
     spu.decoded_pos = pos;
     /* the master sweeps share nothing with the rest: the whole stretch at once */

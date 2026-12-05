@@ -20,7 +20,10 @@
  * the GS backend, so the HUD keeps its 4:3 shape on a 16:9 picture. The hint
  * lapses after a few lists without it (menus reuse the same memory). */
 static uint32_t s_hud_ot[2];
-static int s_hud_x, s_hud_y, s_hud_w, s_hud_h, s_hud_squeeze, s_hud_lists, s_in_hud;
+#ifndef AC3_HUD_SKIP
+static int s_in_hud;
+#endif
+static int s_hud_x, s_hud_y, s_hud_w, s_hud_h, s_hud_squeeze, s_hud_lists;
 
 void display_hud_hint(uint32_t ot_entry, int32_t x, int32_t y, int32_t w, int32_t h, int32_t squeeze)
 {
