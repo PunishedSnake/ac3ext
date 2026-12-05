@@ -396,6 +396,28 @@ static int s_shown = -1;                    /* target on screen (-1: none / the 
  * the new framebuffer has a target, it goes on screen now (we are just past
  * the vertical blank the present waited for), once the GS has drawn
  * everything queued for it. */
+/* Single-buffered screens (the briefing's 480-line one: the game draws into
+ * the buffer it shows, a frame over several fields, in two lists): what
+ * the TV gets is a copy of the target taken when the game puts its display
+ * environment, i.e. between two of its frames, kept in the other target's
+ * pages (unused then). Showing the target itself showed half-drawn frames
+ * (the background without the panels) every few fields. */
+static int s_snap = -1;                     /* target whose copy is shown, -1: none */
+static inline int shown_fbp(int t)
+{
+    return s_snap == t && !s_hr[1 - t].valid ? (t ? TARGET_FBP0 : TARGET_FBP1) : s_hr[t].fbp;
+}
+static void target_snapshot(int t)
+{
+    const HiresTarget *r = &s_hr[t];
+    const int dst = t ? TARGET_FBP0 : TARGET_FBP1;
+    ad(GS_REG_BITBLTBUF, GS_SET_BITBLTBUF(r->fbp * 32, target_fbw(), GS_PSM_16, dst * 32, target_fbw(), GS_PSM_16));
+    ad(GS_REG_TRXPOS, GS_SET_TRXPOS(0, 0, 0, 0, 0));
+    ad(GS_REG_TRXREG, GS_SET_TRXREG(sxp(r->w), syp(r->h)));
+    ad(GS_REG_TRXDIR, 2);
+    s_snap = t;
+}
+
 void gsb_display_start(uint32_t disp_start)
 {
     if (s_shown < 0 || s_hr_off) return;
@@ -404,13 +426,18 @@ void gsb_display_start(uint32_t disp_start)
         const HiresTarget *r = &s_hr[t];
         if (t == s_shown || !r->valid || r->x != x0 || r->y != y0) continue;
         finish_frame();   /* the new picture is complete before it is shown */
-        display_fb(GS_SET_DISPFB(r->fbp, target_fbw(), GS_PSM_16, 0, 0));
+        display_fb(GS_SET_DISPFB(r->fbp, target_fbw(), GS_PSM_16, 0, 0));   /* (a swap: double-buffered) */
 #ifdef AC3_NATIVE_PS2
         hw_stats.display_flips++;
 #endif
         s_shown = t;
+        s_snap = -1;
         return;
     }
+    /* the same buffer again: single-buffered while the other slot is free */
+    const HiresTarget *r = &s_hr[s_shown];
+    if (r->valid && r->x == x0 && r->y == y0 && !s_hr[1 - s_shown].valid) target_snapshot(s_shown);
+    else s_snap = -1;
 }
 
 void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
@@ -541,7 +568,7 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
         uint64_t dispfb;
         if (hr >= 0) {
             bw = sxp(w); bh = hd_lines; magv = 0;
-            dispfb = GS_SET_DISPFB(s_hr[hr].fbp, target_fbw(), GS_PSM_16, 0, 0);
+            dispfb = GS_SET_DISPFB(shown_fbp(hr), target_fbw(), GS_PSM_16, 0, 0);
         } else {
             bw = movie_width; bh = hd_lines; magv = 0;
             dispfb = GS_SET_DISPFB(movie_page, (bw + 63) / 64, GS_PSM_24, 0, 0);
@@ -576,7 +603,7 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
             const int magh2 = (2560 + w) / (2 * w) - 1;
             display = GS_SET_DISPLAY(652, 50, magh2, 0, 2 * w * (magh2 + 1) - 1, 2 * h - 1);
         }
-        display_set(GS_SET_PMODE(1, 0, 1, 0, 0, 0xFF), GS_SET_DISPFB(s_hr[hr].fbp, target_fbw(), GS_PSM_16, 0, 0), display);
+        display_set(GS_SET_PMODE(1, 0, 1, 0, 0, 0xFF), GS_SET_DISPFB(shown_fbp(hr), target_fbw(), GS_PSM_16, 0, 0), display);
         *GS_REG_BGCOLOR = GS_SET_BGCOLOR(0, 0, 0);
         return;
     }
@@ -587,7 +614,7 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
     }
     int magh = (2560 + w / 2) / w - 1;
     uint64_t dispfb = depth24 ? GS_SET_DISPFB(movie_page, 10, GS_PSM_24, 0, 0)
-                    : hr >= 0 ? GS_SET_DISPFB(s_hr[hr].fbp, target_fbw(), GS_PSM_16, 0, 0)
+                    : hr >= 0 ? GS_SET_DISPFB(shown_fbp(hr), target_fbw(), GS_PSM_16, 0, 0)
                               : 0;
     display_set(GS_SET_PMODE(disp_off || (!depth24 && hr < 0) ? 0 : 1, 0, 1, 0, 0, 0xFF), dispfb,
                 GS_SET_DISPLAY(652, interlaced ? 50 : 25, magh, 0, w * (magh + 1) - 1, h - 1));

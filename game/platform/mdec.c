@@ -234,10 +234,10 @@ static void ipu_decode_frame(void)
         for (; i < 6; i++)
             if (!parse_block(&pos, mdec.end, blocks[i]))
                 break;
-        if (i < 6) {
-            if (i != 0) return;
+        if (i < 6)   /* the end (a partial macroblock: the frame's padding, which the
+                      * game never asks for; returning here sent every such frame
+                      * through the software decoder at a third of the speed) */
             break;
-        }
         if (!ipu_put_macroblock(blocks)) return;
     }
     ipu_pixels = ipu_frame_decode(&ipu_count);
