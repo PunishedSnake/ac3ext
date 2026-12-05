@@ -249,10 +249,20 @@ static void exec_gp0_impl(void)
 #endif
         if (ee) {
             int overlap = sx < dx + w && dx < sx + w && sy < dy + h && dy < sy + h;
-            if (!overlap && sx + w <= 1024 && dx + w <= 1024 && sy + h <= 512 && dy + h <= 512)
-                for (uint32_t j = 0; j < h; j++)
-                    memcpy(&s_vram[((dy + j) & 511) * VRAM_W + dx], &s_vram[((sy + j) & 511) * VRAM_W + sx], w * 2);
-            else
+            if (!overlap && sx + w <= 1024 && dx + w <= 1024 && sy + h <= 512 && dy + h <= 512) {
+                if (!((sx | dx | w) & 3)) {
+                    /* 8-byte aligned rows (the sky's 16-pixel strips, ~16 copies of 16-64
+                     * rows a frame): 64-bit moves instead of a memcpy call per row */
+                    for (uint32_t j = 0; j < h; j++) {
+                        uint64_t *d = (uint64_t *)&s_vram[(dy + j) * VRAM_W + dx];
+                        const uint64_t *q = (const uint64_t *)&s_vram[(sy + j) * VRAM_W + sx];
+                        for (uint32_t i = 0; i < w / 4; i++) d[i] = q[i];
+                    }
+                } else {
+                    for (uint32_t j = 0; j < h; j++)
+                        memcpy(&s_vram[((dy + j) & 511) * VRAM_W + dx], &s_vram[((sy + j) & 511) * VRAM_W + sx], w * 2);
+                }
+            } else
                 for (uint32_t j = 0; j < h; j++) for (uint32_t i = 0; i < w; i++) vram_put(dx + i, dy + j, vram_get(sx + i, sy + j));
         }
 #ifdef AC3_GS
