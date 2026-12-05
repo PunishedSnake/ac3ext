@@ -244,14 +244,6 @@ static void exec_gp0_impl(void)
         s_prims++;
         return;
     }
-#ifdef AC3_TEST_SCRIPT
-    if ((s_disp_mode & 0x10) && op != 0 && op != 0xa0 && op < 0xe0) {   /* (test: what 24-bit screens get) */
-        static uint32_t seen[64]; static int ns;
-        const uint32_t k = op << 24 ^ (s_cmd[1] & 0xFFFFFF) * 7u ^ s_rs.clip_x0 * 131u ^ s_rs.clip_y0 * 977u;
-        int f = 0; for (int i = 0; i < ns; i++) if (seen[i] == k) f = 1;
-        if (!f && ns < 64) { seen[ns++] = k; rt_log("vram24: op %02x %08x %08x %08x clip %d,%d-%d,%d\n", (unsigned)op, (unsigned)s_cmd[1], (unsigned)s_cmd[2], (unsigned)s_cmd[3], s_rs.clip_x0, s_rs.clip_y0, s_rs.clip_x1, s_rs.clip_y1); }
-    }
-#endif
     if (op == 0x02) {                                  /* fill */
         uint32_t c = s_cmd[0];
         uint16_t px = (uint16_t)(((c >> 3) & 0x1F) | (((c >> 11) & 0x1F) << 5) | (((c >> 19) & 0x1F) << 10));
