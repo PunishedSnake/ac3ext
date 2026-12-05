@@ -157,7 +157,22 @@ AC3_INLINE void gte_ctc2(u32 reg, u32 value)
     if (reg == 31) gte_ctc2_slow(reg, value);
     else g_gte_file[32 + reg] = value;
 }
-void gte_op(u32 command);
+void gte_op_slow(u32 command);
+/* A GTE command. NCLIP (the commonest: ~830k in a minute of flight) inline,
+ * exactly as the GTE: MAC0 from the three screen points, its overflow flags,
+ * FLAG rebuilt for this command alone; everything else out of line. */
+AC3_INLINE void gte_op(u32 command)
+{
+    if ((command & 0x3F) != 0x06) { gte_op_slow(command); return; }
+    const s32 x0 = (s16)g_gte_file[12], y0 = (s16)(g_gte_file[12] >> 16);
+    const s32 x1 = (s16)g_gte_file[13], y1 = (s16)(g_gte_file[13] >> 16);
+    const s32 x2 = (s16)g_gte_file[14], y2 = (s16)(g_gte_file[14] >> 16);
+    const s64 m = (s64)(x0 * y1) + (x1 * y2) + (x2 * y0) - (s64)(x0 * y2) - (x1 * y0) - (x2 * y1);
+    u32 flag = 0;
+    if (((u64)m + (1ull << 31)) >> 32) flag = (m > 0 ? 1u << 16 : 1u << 15) | 0x80000000u;
+    g_gte_file[24] = (u32)m;
+    g_gte_file[32 + 31] = flag;
+}
 void gte_rtpt_group(const u32 g[5], u32 out[7]);   /* RTPT on a stored vertex group */
 s32  gte_nclip3(u32 s0, u32 s1, u32 s2);            /* SXY0..2 set, NCLIP, MAC0 */
 /* Native enhancements (game/platform/gte.c): fast projection with sub-pixel

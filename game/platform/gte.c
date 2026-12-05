@@ -566,7 +566,7 @@ void gte_rtpt_group(const uint32_t g[5], uint32_t out[7])
 uint32_t gte_mfc2_slow(uint32_t reg)             { return gte_read_data(&g_gte_regs, (uint8_t)reg); }
 void     gte_mtc2_slow(uint32_t reg, uint32_t v) { gte_write_data(&g_gte_regs, (uint8_t)reg, v); }
 void     gte_ctc2_slow(uint32_t reg, uint32_t v) { gte_write_ctrl(&g_gte_regs, (uint8_t)reg, v); }
-void gte_op(uint32_t command)
+void gte_op_slow(uint32_t command)
 {
     ZONE(Z_GTE);
     /* RTPS / RTPT with sf=1, lm=0 (all the game uses) take the direct paths */

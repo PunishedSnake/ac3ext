@@ -508,6 +508,36 @@ static void sweep_tick(s32 *level, s32 *cycles, int mode, s32 rate)
     *level = negative ? -magnitude : magnitude;
 }
 
+/* n frames of sweep_tick at once (same result): the frames between steps
+ * only count down, and a level held at its limit only keeps the count
+ * cycling. */
+static void sweep_run(s32 *level, s32 *cycles, int mode, s32 rate, u32 n)
+{
+    if (mode == VOL_DIRECT)
+        return;
+    while (n) {
+        if (*cycles > (s32)n) {
+            *cycles -= (s32)n;
+            return;
+        }
+        n -= (u32)(*cycles > 0 ? *cycles : 1);
+        const s32 before = *level;
+        *cycles = 1;
+        sweep_tick(level, cycles, mode, rate);
+        if (*level == before && (before == VOL_MAX || before == -VOL_MAX || before == 0)) {
+            /* at the limit: every later step leaves it there with the same wait */
+            const s32 wait = *cycles;
+            if ((s32)n < wait) {
+                *cycles -= (s32)n;
+            } else {
+                const u32 r = n - (u32)wait;
+                *cycles = wait - (s32)(r % (u32)wait);
+            }
+            return;
+        }
+    }
+}
+
 /* ---- reverb unit --------------------------------------------------------
  * Runs at half rate, alternating left and right, on a ring buffer (the work
  * area) at the top of sound RAM; addresses are in 16-bit words. Input is
@@ -791,11 +821,12 @@ static void mix_state(int frames)
         spu.decoded_pos = pos;
         decoded_put(0, sat16(cd_l));
         decoded_put(1, sat16(cd_r));
-        sweep_tick(&spu.master_cur[0], &spu.master_cycles[0], spu.master_mode[0], spu.master[0]);
-        sweep_tick(&spu.master_cur[1], &spu.master_cycles[1], spu.master_mode[1], spu.master[1]);
         pos = (pos + 1) % DECODED_FRAMES;
     }
     spu.decoded_pos = pos;
+    /* the master sweeps share nothing with the rest: the whole stretch at once */
+    sweep_run(&spu.master_cur[0], &spu.master_cycles[0], spu.master_mode[0], spu.master[0], (u32)frames);
+    sweep_run(&spu.master_cur[1], &spu.master_cycles[1], spu.master_mode[1], spu.master[1], (u32)frames);
 }
 #endif
 
