@@ -277,11 +277,19 @@ static int texture_slot_lookup(int tpx, int tpy, int depth)
 }
 
 /* ---- palettes ----
- * Each palette in use gets a row of the palette area (CT16, 256 wide), read
- * with CSM2 (TEXCLUT row). Keyed by position, size and the versions of the
- * tiles it lies in. */
-typedef struct { int x, y, n; uint32_t ver; uint32_t used; int valid; } ClutRow;
-static ClutRow s_clut[CLUT_ROWS];
+ * Palettes in use are kept in the GS palette area (CT16 rows 256 wide, read
+ * with CSM2): a 16-colour palette takes one of 16 slots in a row (TEXCLUT's
+ * COU picks it), a 256-colour one a whole row. A palette "slot" below is
+ * row * 16 + slot in the row. Keyed by position, size and versions. With
+ * 32 rows that is 512 sixteen-colour palettes (it was 32, one per row: the
+ * terrain, models and HUD of a flight use more, so they kept pushing each
+ * other out, ~70 reloads a frame). */
+#define CLUT_SLOTS (CLUT_ROWS * 16)
+typedef struct { int16_t x, y, n, valid; uint32_t ver, used, gen, sum; uint16_t c[16]; } ClutSlot;
+static uint32_t s_clut_gen;
+uint32_t g_gs_clut_loads, g_gs_clut_slow;
+static ClutSlot s_clut[CLUT_SLOTS];
+static inline uint64_t clut_texclut(int slot) { return GS_SET_TEXCLUT(256 / 64, slot & 15, slot >> 4); }
 
 static uint32_t clut_version(int x, int y, int n, TileMask *mask)
 {
@@ -300,36 +308,112 @@ static uint32_t clut_version(int x, int y, int n, TileMask *mask)
             hw_stats.read_clut += hw_stats.reads - before;
 #endif
         }
-        v = v * 31 + s_tile_ver[t];
+        v = v * 31 + s_tile_coarse[t];
     }
+    for (int k = x >> 4; k <= (x + n - 1) >> 4; k++)
+        v = v * 31 + s_seg_ver[y & 511][k & 63];
     return v;
 }
 
-/* The palette-area row holding the palette at (x, y), n entries. */
+/* Slots by their colours (16-colour palettes): an open-addressed table of
+ * slot numbers, checked against the slot on every hit (entries of reused
+ * slots simply stop matching). */
+#define CHASH_N 1024
+static int16_t s_chash[CHASH_N];
+static int s_clut_cursor;
+static uint32_t s_clut_frame;            /* s_use_clock when the frame began (gs_display.c) */
+static inline unsigned chash_of(uint32_t sum) { return (sum ^ (sum >> 10) ^ (sum >> 20)) & (CHASH_N - 1); }
+
+/* the slot (or, wide, the row's first slot) to load into: one not used this
+ * frame, found from a cursor (the next after the last one taken) */
+static int clut_victim(int wide)
+{
+    const int step = wide ? 16 : 1;
+    int best = -1;
+    uint32_t best_age = ~0u;
+    for (int i = 0; i < CLUT_SLOTS; i += step) {
+        const int r = (s_clut_cursor + i) % CLUT_SLOTS & ~(step - 1);
+        uint32_t age = 0;
+        if (wide) {
+            for (int k = 0; k < 16; k++)
+                if (s_clut[r + k].valid && s_clut[r + k].used > age) age = s_clut[r + k].used;
+        } else {
+            const ClutSlot *h = &s_clut[r & ~15];
+            age = (h->valid && h->n > 16) ? h->used : s_clut[r].valid ? s_clut[r].used : 0;
+        }
+        if (age < s_clut_frame) { best = r; break; }   /* (not used this frame) */
+        if (age < best_age) { best_age = age; best = r; }
+    }
+    s_clut_cursor = (best + step) % CLUT_SLOTS;
+    return best;
+}
+
+/* The palette slot holding the palette at (x, y), n entries (16 or 256). */
 static int clut_row(int x, int y, int n, TileMask *mask)
 {
     const uint32_t ver = clut_version(x, y, n, mask);
-    int lru = 0;
-    for (int r = 0; r < CLUT_ROWS; r++) {
-        ClutRow *c = &s_clut[r];
-        if (c->valid && c->x == x && c->y == y && c->n == n) {
-            if (c->ver == ver) { c->used = ++s_use_clock; return r; }
-            lru = r;
-            goto load;
+    const int wide = n > 16;
+    int lru = -1;
+    /* A 16-colour palette by its colours: the terrain's fog uploads each
+     * depth band's palettes over the same places every frame, mostly the
+     * same colours each time, so a slot with these colours is used whoever
+     * loaded it (the bands' slots stay loaded). */
+    uint16_t col[16];
+    uint32_t sum = 0;
+    unsigned h0 = 0;
+    if (!wide) {
+        const uint16_t *src = &g_vram[(y & 511) * 1024];
+        for (int k = 0; k < 16; k++) { col[k] = src[(x + k) & 1023]; sum = sum * 33u + col[k]; }
+        h0 = chash_of(sum);
+        for (int i = 0; i < 8; i++) {
+            const int r = s_chash[(h0 + i) & (CHASH_N - 1)] - 1;
+            if (r < 0) break;
+            ClutSlot *c = &s_clut[r];
+            if (c->valid && c->n == 16 && c->sum == sum && !memcmp(c->c, col, sizeof col)) {
+                c->used = ++s_use_clock;
+                return r;
+            }
         }
-        if (!c->valid || c->used < s_clut[lru].used) lru = r;
+    } else {
+        for (int r = 0; r < CLUT_SLOTS; r += 16) {
+            ClutSlot *c = &s_clut[r];
+            if (c->valid && c->x == x && c->y == y && c->n == n) {
+                if (c->ver == ver) { c->used = ++s_use_clock; return r; }
+                lru = r;
+                break;
+            }
+        }
     }
-load:;
-    for (int m = 0; m < CMEMO_N; m++)                        /* the row is reused: memos of it go */
-        if (s_cmemos[m].valid && s_cmemos[m].row == lru) s_cmemos[m].valid = 0;
-    ClutRow *c = &s_clut[lru];
-    c->x = x; c->y = y; c->n = n; c->ver = ver; c->valid = 1; c->used = ++s_use_clock;
-    const int w = n < 16 ? 16 : n;                           /* (qword multiple) */
+    if (lru < 0) lru = clut_victim(wide);
+    g_gs_clut_loads++;
+    /* what the load overwrites: the row (a 256-colour palette), or the slot
+     * and any 256-colour palette its row held; memos of those go */
+    int first = lru, count = 1;
+    if (wide || (s_clut[lru & ~15].valid && s_clut[lru & ~15].n > 16)) { first = lru & ~15; count = 16; }
+    for (int k = 0; k < count; k++) s_clut[first + k].valid = 0;
+    for (int m = 0; m < CMEMO_N; m++)
+        if (s_cmemos[m].valid && s_cmemos[m].row >= first && s_cmemos[m].row < first + count) s_cmemos[m].valid = 0;
+    ClutSlot *c = &s_clut[lru];
+    c->x = (int16_t)x; c->y = (int16_t)y; c->n = (int16_t)n; c->ver = ver; c->valid = 1; c->used = ++s_use_clock;
+    c->gen = ++s_clut_gen;
+    if (!wide) {
+        c->sum = sum;
+        memcpy(c->c, col, sizeof col);
+        int i = 0;                                            /* into the table: a free or stale entry */
+        for (; i < 7; i++) {
+            const int r = s_chash[(h0 + i) & (CHASH_N - 1)] - 1;
+            if (r < 0 || r == lru || !s_clut[r].valid || s_clut[r].n != 16 || chash_of(s_clut[r].sum) != h0) break;
+        }
+        s_chash[(h0 + i) & (CHASH_N - 1)] = (int16_t)(lru + 1);
+    }
+    const int w = wide ? n : 16;
     const int qw = w * 2 / 16;
-    image_begin(GS_SET_BITBLTBUF(0, 0, 0, CLUT_BLK, 256 / 64, GS_PSM_16), 0, lru, w, 1, qw);
+    image_begin(GS_SET_BITBLTBUF(0, 0, 0, CLUT_BLK, 256 / 64, GS_PSM_16), (lru & 15) * 16, lru >> 4, w, 1, qw);
     uint16_t *d = (uint16_t *)&s_pkt[s_cur][s_n];
-    const uint16_t *row = &g_vram[(y & 511) * 1024];
-    for (int k = 0; k < w; k++) d[k] = row[(x + k) & 1023];
+    if (wide) {
+        const uint16_t *row = &g_vram[(y & 511) * 1024];
+        for (int k = 0; k < w; k++) d[k] = row[(x + k) & 1023];
+    } else memcpy(d, col, sizeof col);
     s_n += qw;
     ad(GS_REG_TEXFLUSH, 0);
     s_tex0 = ~0ull;                                          /* CLD=1: reload at the next TEX0 */
@@ -340,20 +424,20 @@ load:;
  * do not qualify): a 64-entry table checked against that tile's version and
  * the row it was loaded into, so nothing has to drop entries when VRAM
  * changes; the scene uses more palettes than the eight memos below hold. */
-static struct { int16_t x, y, n, row; uint32_t tver, cver; } s_cfast[64];
+static struct { int16_t x, y, n, row; uint16_t sver; uint32_t tver, cver; } s_cfast[64];
 
 static int clut_row_memo_slow(int x, int y, int n);
 /* clut_row through the memos (most polygons reuse a recent palette). */
 static int clut_row_memo(int x, int y, int n)
 {
-    const int one_tile = (x & 63) + n <= 64;
+    const int one_tile = n <= 16 && (x & 63) + n <= 64;
     const int t = ((y >> 6) & 7) * 16 + ((x >> 6) & 15);
     const unsigned slot = ((unsigned)x >> 4 ^ (unsigned)y * 5u ^ (unsigned)n) & 63u;
     if (one_tile) {
         const int row = s_cfast[slot].row;
         if (s_cfast[slot].x == x && s_cfast[slot].y == y && s_cfast[slot].n == n &&
-            s_cfast[slot].tver == s_tile_ver[t] && !s_tile_gs[t] && s_clut[row].valid && s_clut[row].x == x &&
-            s_clut[row].y == y && s_clut[row].n == n && s_clut[row].ver == s_cfast[slot].cver) {
+            s_cfast[slot].tver == s_tile_coarse[t] && s_cfast[slot].sver == s_seg_ver[y & 511][(x >> 4) & 63] &&
+            !s_tile_gs[t] && s_clut[row].valid && s_clut[row].gen == s_cfast[slot].cver) {
             s_clut[row].used = ++s_use_clock;
             return row;
         }
@@ -361,13 +445,15 @@ static int clut_row_memo(int x, int y, int n)
     const int row = clut_row_memo_slow(x, y, n);
     if (one_tile) {
         s_cfast[slot].x = (int16_t)x; s_cfast[slot].y = (int16_t)y; s_cfast[slot].n = (int16_t)n;
-        s_cfast[slot].row = (int16_t)row; s_cfast[slot].tver = s_tile_ver[t]; s_cfast[slot].cver = s_clut[row].ver;
+        s_cfast[slot].row = (int16_t)row; s_cfast[slot].tver = s_tile_coarse[t];
+        s_cfast[slot].sver = s_seg_ver[y & 511][(x >> 4) & 63]; s_cfast[slot].cver = s_clut[row].gen;
     }
     return row;
 }
 
 static int clut_row_memo_slow(int x, int y, int n)
 {
+    g_gs_clut_slow++;
     for (int m = 0; m < CMEMO_N; m++)
         if (s_cmemos[m].valid && s_cmemos[m].x == x && s_cmemos[m].y == y && s_cmemos[m].n == n) {
             s_clut[s_cmemos[m].row].used = ++s_use_clock;
@@ -416,7 +502,8 @@ static inline int sqx(int x16)
 static void texcache_reset(void)
 {
     for (int i = 0; i < TEXC_SLOTS_MAX; i++) s_slots[i].valid = 0;
-    for (int r = 0; r < CLUT_ROWS; r++) s_clut[r].valid = 0;
+    for (int r = 0; r < CLUT_SLOTS; r++) s_clut[r].valid = 0;
+    memset(s_chash, 0, sizeof s_chash);
     for (int m = 0; m < TMEMO_N; m++) s_tmemos[m].valid = 0;
     for (int m = 0; m < CMEMO_N; m++) s_cmemos[m].valid = 0;
 }

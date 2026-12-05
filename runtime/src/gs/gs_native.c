@@ -17,7 +17,7 @@ static void clut_switch(RasterState *rs, PrimState *p, uint32_t uv0)
     p->clutx = rs->clut_x; p->cluty = rs->clut_y;
     const uint64_t tex0 = s_tex0;
     const int row = clut_row_memo(p->clutx, p->cluty, p->depth == 0 ? 16 : 256);
-    set_reg(GS_REG_TEXCLUT, GS_SET_TEXCLUT(256 / 64, 0, row), &s_texclut);
+    set_reg(GS_REG_TEXCLUT, clut_texclut(row), &s_texclut);
     s_tex0 = ~0ull;
     set_reg(GS_REG_TEX0_2, tex0, &s_tex0);
 }

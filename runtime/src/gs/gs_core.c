@@ -265,6 +265,23 @@ static inline void set_flag(uint64_t reg, int val, int *shadow)
  * "drawn" marks tiles the GS rendered into since the last TEXFLUSH / ever. */
 static uint32_t s_tile_ver[128];
 static uint8_t  s_tile_gs[128];          /* 1 = GS rendered into it: EE copy stale */
+/* Palettes are checked finer than tiles: a version per 16 halfwords of a
+ * row (a 16-colour palette), bumped by the writes whose rectangle is known
+ * (gsb_upload: CPU uploads and EE copies), and a coarse version per tile
+ * bumped by every other change (draws, fills, GS-side copies). A palette is
+ * unchanged while both are, so a palette uploaded into a tile no longer
+ * makes the GS reload every other palette in that tile (the HUD's and the
+ * terrain's share tiles; ~70 reloads a frame in flight before). */
+static uint16_t s_seg_ver[512][64];
+static uint32_t s_tile_coarse[128];
+static int s_precise;                     /* in gsb_upload: segment versions cover the tile writes */
+static void seg_bump(int x, int y, int w, int h)
+{
+    for (int j = 0; j < h; j++) {
+        uint16_t *row = s_seg_ver[(y + j) & 511];
+        for (int k = x >> 4; k <= (x + w - 1) >> 4; k++) row[k & 63]++;
+    }
+}
 /* The 16 rows under each 240-line framebuffer (240..255, 496..511) share
  * their tiles with the bottom of the picture, drawn every frame, but the
  * game keeps data there (the sky strips it copies into the terrain's
@@ -337,6 +354,7 @@ static inline void tile_changed(int t)
 static void tile_ee_write(int t, int full, void *a)
 {
     (void)a; s_tile_ver[t]++; if (full) s_tile_gs[t] = 0; mark_tex_dirty(t);
+    if (!s_precise) s_tile_coarse[t]++;
     s_marked.word[t >> 5] &= ~(1u << (t & 31));
     tile_changed(t);
 }
@@ -346,6 +364,7 @@ static void tile_gs_draw(int t, int full, void *a)
     (void)full; (void)a;
     s_tile_gs[t] = 1;
     s_tile_ver[t]++;
+    s_tile_coarse[t]++;
     mark_tex_dirty(t);
     tile_changed(t);
 }
@@ -377,7 +396,10 @@ void gsb_upload(int x, int y, int w, int h)
     if (w <= 0 || h <= 0) return;
     uint32_t through = 0;   /* cached pages that take these pixels directly (gs_texcache.c) */
     const int wt = x + w <= 1024 && y + h <= 512 && texcache_write_through_begin(x, y, w, h, &through);
+    seg_bump(x, y, w, h);
+    s_precise = 1;
     tiles_rect(x, y, w, h, tile_ee_write, NULL);
+    s_precise = 0;
     if (wt) texcache_write_through_end(x, y, w, h, through);
     if (x + w > 1024) { gsb_upload(x, y, 1024 - x, h); gsb_upload(0, y, x + w - 1024, h); return; }
     if (y + h > 512) { gsb_upload(x, y, w, 512 - y); gsb_upload(x, 0, w, y + h - 512); return; }

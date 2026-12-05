@@ -82,6 +82,10 @@ void prof_frame(void)
                 rt_log("prof: state runs %lu of %lu primitives per frame\n", (unsigned long)(g_gs_run_hits / 600),
                        (unsigned long)((g_gs_run_hits + g_gs_run_misses) / 600));
                 g_gs_run_hits = g_gs_run_misses = 0;
+                extern uint32_t g_gs_clut_loads __attribute__((weak)), g_gs_clut_slow __attribute__((weak));
+                rt_log("prof: palettes looked up slowly %lu, loaded %lu per frame\n", (unsigned long)(g_gs_clut_slow / 600),
+                       (unsigned long)(g_gs_clut_loads / 600));
+                g_gs_clut_loads = g_gs_clut_slow = 0;
             }
         }
 #endif

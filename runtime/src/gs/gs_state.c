@@ -20,6 +20,7 @@ void gsb_set_mirrored(int on) { s_mirrored = on; }
 static void tile_both_draw(int t)
 {
     s_tile_ver[t]++;
+    s_tile_coarse[t]++;
     mark_tex_dirty(t);
     tile_changed(t);
 }
@@ -68,7 +69,7 @@ static void apply_state(const RasterState *rs, const PrimState *p, int sprite)
             const int n = p->depth == 0 ? 16 : 256;
             const int row = clut_row_memo(p->clutx, p->cluty, n);
             tex0 = GS_SET_TEX0(blk, 4, p->depth == 0 ? GS_PSM_4 : GS_PSM_8, 8, 8, 1, tfx, CLUT_BLK, GS_PSM_16, 1, 0, 1);
-            set_reg(GS_REG_TEXCLUT, GS_SET_TEXCLUT(256 / 64, 0, row), &s_texclut);
+            set_reg(GS_REG_TEXCLUT, clut_texclut(row), &s_texclut);
         }
         if (rs->tw_mask_x || rs->tw_mask_y) {               /* texture window */
             int minu = ~(rs->tw_mask_x * 8) & 0xFF, maxu = (rs->tw_off_x & rs->tw_mask_x) * 8;
