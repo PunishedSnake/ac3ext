@@ -126,14 +126,10 @@ u32 terrain_draw_tiles(u32 tiles, u32 models, u32 work)
             continue;
         }
         /* every polygon of the tile past the subdivision depth (its centre
-         * that far plus its reach): VU1 draws it whole; the neighbours still
-         * get the point they share with it */
+         * that far plus its reach): VU1 draws it whole */
         if (near_vu && (s32)originZ >= K_NEAR_VU_DEPTH &&
             near_vu_tile(flags & 511u, model, (s32)originX, (s32)originY, (s32)originZ)) {
-            gte_mtc2(0, mem_r32(stream + 24)); gte_mtc2(1, mem_r32(stream + 36));
-            gte_op(0x180001);
-            mem_w32(work + 80, gte_mfc2(14));
-            mem_w32(mem_r32(work + 16) + 4 * column, mem_r32(work + 80));
+            /* (no shared point: the neighbours do not take it from a VU1 tile) */
             s_row_frac[g_terrain_row][column] = s_shared_frac = 0;
             s_row_vu[g_terrain_row][column] = s_shared_vu = 1;
             continue;

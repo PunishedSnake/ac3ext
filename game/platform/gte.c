@@ -566,9 +566,15 @@ void gte_rtpt_group(const uint32_t g[5], uint32_t out[7])
 uint32_t gte_mfc2_slow(uint32_t reg)             { return gte_read_data(&g_gte_regs, (uint8_t)reg); }
 void     gte_mtc2_slow(uint32_t reg, uint32_t v) { gte_write_data(&g_gte_regs, (uint8_t)reg, v); }
 void     gte_ctc2_slow(uint32_t reg, uint32_t v) { gte_write_ctrl(&g_gte_regs, (uint8_t)reg, v); }
+#ifdef AC3_TEST_SCRIPT
+uint32_t g_gte_op_count[64];
+#endif
 void gte_op_slow(uint32_t command)
 {
     ZONE(Z_GTE);
+#ifdef AC3_TEST_SCRIPT
+    g_gte_op_count[command & 0x3F]++;
+#endif
     /* RTPS / RTPT with sf=1, lm=0 (all the game uses) take the direct paths */
     const uint32_t op = command & 0x3F, sf = (command >> 19) & 1, lm = (command >> 10) & 1;
     if (op == 0x01 && sf && !lm) gte_rtps_s1(&g_gte_regs);

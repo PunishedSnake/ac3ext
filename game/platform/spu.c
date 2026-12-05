@@ -227,6 +227,7 @@ static struct {
 
     u32 reverb_voices;
     u32 decoded_pos;
+    u32 voice_rings_read;   /* the game has read voices 1/3's output rings (SpuReadDecodedData) */
     u32 field_frac;
     u32 transfer_addr, transfer_mode;
 
@@ -830,7 +831,7 @@ static void mix_state(int frames)
     for (int v = 0; v < SPU_VOICES; v++) {
         struct voice_run *r = &spu.run[v];
         const struct voice_attr *a = &spu.attr[v];
-        const int area = v == 1 ? 2 : v == 3 ? 3 : -1;   /* their output goes to the decoded rings */
+        const int area = !spu.voice_rings_read ? -1 : v == 1 ? 2 : v == 3 ? 3 : -1;   /* output to the decoded rings (once read) */
         const u32 step = a->pitch > 0x3FFFu ? 0x3FFFu : a->pitch;
         u32 pos = pos0;
         int f = 0;
@@ -920,19 +921,21 @@ static void mix(s16 *out, int frames)
         for (int v = 0; v < SPU_VOICES; v++) {
             struct voice_run *r = &spu.run[v];
             const struct voice_attr *a = &spu.attr[v];
+            /* voices 1 and 3's output goes to the decoded rings, written once
+             * the game has read them (mix_state: they cost per frame) */
+            const int observed = (v == 1 || v == 3) && (SOFTWARE_SOUND || spu.voice_rings_read);
             if (r->phase == ENV_OFF) {
-                if (v == 1)
+                if (observed && v == 1)
                     decoded_put(2, 0);
-                else if (v == 3)
+                else if (observed && v == 3)
                     decoded_put(3, 0);
                 continue;
             }
-            int observed = v == 1 || v == 3;   /* their output goes to the decoded rings */
             if (SOFTWARE_SOUND || observed) {
                 s32 shaped = (voice_interpolate(r) * r->env) >> 15;
-                if (v == 1)
+                if (observed && v == 1)
                     decoded_put(2, sat16(shaped));
-                else if (v == 3)
+                else if (observed && v == 3)
                     decoded_put(3, sat16(shaped));
                 if (SOFTWARE_SOUND) {
                     s32 l = (shaped * r->vol[0]) >> 14, rr = (shaped * r->vol[1]) >> 14;
@@ -1277,8 +1280,10 @@ u32 psx_spu_read_decoded_data(u32 dst, s32 flag)
         return 0;
     if (flag != LIB_VOICE_ONLY)
         memcpy(to, spu.ram, 0x800);
-    if (flag != LIB_CD_ONLY)
+    if (flag != LIB_CD_ONLY) {
         memcpy(to + 0x800, spu.ram + 0x800, 0x800);
+        spu.voice_rings_read = 1;   /* (from now on mix_state writes them) */
+    }
     return 0;
 }
 

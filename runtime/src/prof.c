@@ -86,6 +86,15 @@ void prof_frame(void)
                 rt_log("prof: palettes looked up slowly %lu, loaded %lu per frame\n", (unsigned long)(g_gs_clut_slow / 600),
                        (unsigned long)(g_gs_clut_loads / 600));
                 g_gs_clut_loads = g_gs_clut_slow = 0;
+                extern uint32_t g_gte_op_count[64] __attribute__((weak));
+                if (g_gte_op_count) {
+                    char line[400]; int n = 0;
+                    for (int op = 0; op < 64; op++)
+                        if (g_gte_op_count[op] / 600) n += snprintf(line + n, sizeof line - n, " %02X:%lu", op, (unsigned long)(g_gte_op_count[op] / 600));
+                    line[n] = 0;
+                    rt_log("prof: GTE ops per frame:%s\n", line);
+                    for (int op = 0; op < 64; op++) g_gte_op_count[op] = 0;
+                }
             }
         }
 #endif
