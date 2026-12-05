@@ -78,10 +78,12 @@ void gsb_line(RasterState *rs, uint32_t c0, uint32_t xy0, uint32_t c1, uint32_t 
     ad(GS_REG_XYZ2, GS_SET_XYZ(txx(sqx((x0 + 1024) << 4)), txy((y0 + 1024) << 4), 0));
     uint32_t c = gouraud ? c1 : c0;
     ad(GS_REG_RGBAQ, GS_SET_RGBAQ(c & 0xFF, (c >> 8) & 0xFF, (c >> 16) & 0xFF, 0, 0));
-    /* PS1 lines include the end point; GS lines stop one short */
-    int ex = x1 + (dx > 0) - (dx < 0), ey = y1 + (dy > 0) - (dy < 0);
-    if (!dx && !dy) ex = x1 + 1;
-    ad(GS_REG_XYZ2, GS_SET_XYZ(txx(sqx((ex + 1024) << 4)), txy((ey + 1024) << 4), 0));
+    /* PS1 lines include the end point; GS lines stop one short: one target
+     * pixel past it, not one PS1 pixel (at 2x and up that ran past the
+     * corner of every HUD box) */
+    int ex = txx(sqx((x1 + 1024) << 4)) + 16 * ((dx > 0) - (dx < 0)), ey = txy((y1 + 1024) << 4) + 16 * ((dy > 0) - (dy < 0));
+    if (!dx && !dy) ex += 16;
+    ad(GS_REG_XYZ2, GS_SET_XYZ(ex & 0xFFFF, ey & 0xFFFF, 0));
 }
 
 /* GP0 02h: unaffected by draw area, offset and mask; clears the mask bit.

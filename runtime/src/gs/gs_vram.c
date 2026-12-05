@@ -360,11 +360,19 @@ static int vram_image_clut(int x, int y, int n, uint64_t *texclut)
  * the plane in view. Returns 1 if done (0: the EE way). */
 static int img_from_target(int t, int sx, int sy, int dx, int dy, int w, int h)
 {
-    if (dx < IMG_X0 || dx + w > 1024 || dy + h > 512 || w * h > 1024 || s_movie) return 0;
+    /* Only the haze's kind: one row of at most 16 (a palette), out of what the
+     * GS drew. Wider, it took the sky strips the game copies into the
+     * terrain's fog palettes, from rows below the picture the target does not
+     * keep current: the ground flickered between bands, went untextured,
+     * and other aircraft lost their colours. */
+    if (h != 1 || w > 16 || dx < IMG_X0 || dx + w > 1024 || dy >= 512 || s_movie) return 0;
+    {   int drawn = 0;
+        for (int tx = sx >> 6; tx <= (sx + w - 1) >> 6; tx++) drawn |= s_tile_gs[((sy >> 6) & 7) * 16 + (tx & 15)];
+        if (!drawn) return 0; }
     const int tx0 = dx >> 6, tx1 = (dx + w - 1) >> 6, ty0 = dy >> 6, ty1 = (dy + h - 1) >> 6;
     for (int ty = ty0; ty <= ty1; ty++)
         for (int tx = tx0; tx <= tx1; tx++)
-            if (s_tile_gs[ty * 16 + tx]) return 0;        /* (a target over the image there) */
+            if (s_tile_gs[ty * 16 + tx]) return 0;    /* (a target over the image there) */
     vram_store_init();
     for (int ty = ty0; ty <= ty1; ty++)                  /* the EE's copies: sent if changed there, dropped */
         for (int tx = tx0; tx <= tx1; tx++) {

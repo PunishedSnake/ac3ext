@@ -583,11 +583,14 @@ __attribute__((weak, aligned(64))) u8 g_libsdr_cb_data[8192];
  * through it. The writer keeps ahead of the voice's address (NAX): a sector
  * arriving goes in right after what was written, and silence is kept
  * written past that (the guard, not counted as written) so the voice never
- * plays a lap old data. Silence is never queued between sectors: a voice
- * that ran out plays the guard, and the writer then moves up to just ahead
- * of it. (It used to append the silence, so each late sector pushed the rest
- * of the stream later: in the pilots' messages the voices fell up to half a
- * second behind their lips.) A stream silent for two seconds is keyed off.
+ * plays a lap old data. The stream starts XA_LEAD_MIN behind (a cushion for
+ * sectors that come a little late), and silence is never queued between
+ * sectors after that: a voice that ran out plays the guard, and the writer
+ * then moves to XA_LEAD_MIN ahead of it again. (It used to append silence
+ * at every late sector, so each one pushed the rest of the stream later: in
+ * the pilots' messages the voices fell up to half a second behind their
+ * lips. Without the cushion, sectors arriving just in time cut the sound
+ * every few seconds.) A stream silent for two seconds is keyed off.
  *
  * Volume: the CD input's volume and core 0's master volume, as on core 0
  * (the voices sit on core 1, after core 0's mix). The CD reverb send does
@@ -626,6 +629,8 @@ static void xa_voice_volumes(void)
     set_param(SD_VOICE(CORE1, 1) | SD_VPARAM_VOLR, v[1]);
 }
 
+static void xa_guard(void);
+
 /* the block the left voice is reading, of the ring */
 static u32 xa_play_block(void)
 {
@@ -646,6 +651,8 @@ static u32 xa_lead(void)
     u32 lead = (xv.w + XA_RING_BLKS - p) % XA_RING_BLKS;
     if (lead > XA_RING_BLKS - 4u * XA_SECTOR_BLKS) {
         xv.w = (p / XA_SECTOR_BLKS + 1u) % XA_RING * XA_SECTOR_BLKS;
+        xa_guard();                                   /* (the cushion again: silence, then the writer) */
+        xv.w = (xv.w + XA_LEAD_MIN) % XA_RING_BLKS;
         xv.resyncs++;
         lead = (xv.w + XA_RING_BLKS - p) % XA_RING_BLKS;
     }
@@ -707,9 +714,12 @@ int xa_voice_sector(const u8 *blocks, int stereo, u32 rate, int silent)
     if (xv.on && rate != xv.rate)
         xa_voice_stop();
     if (!xv.on) {
-        /* a fresh ring from its start: this sector, silence ahead, key on */
+        /* a fresh ring from its start: the cushion's silence, this sector,
+         * the guard, key on */
         xv.w = 0;
         xv.rate = rate;
+        xa_guard();
+        xv.w = XA_LEAD_MIN;
         if (xa_append(blocks, stereo, silent) < 0)
             return 0;
         xa_guard();
