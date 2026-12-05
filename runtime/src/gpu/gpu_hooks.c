@@ -72,6 +72,64 @@ void display_far_mesh(uint32_t ot_entry, const FarMeshVert *v, uint32_t nv, cons
         if (s_far[k].node == ot_entry && s_far[k].lists) { s_far[k].mv = v; s_far[k].mvn = nv; s_far[k].ms = strips; s_far[k].msn = nstrips; }
 }
 
+/* The game's own tiles that VU1 takes whole (far_terrain.c, near_vu_*).
+ * The game swaps the terrain's palettes per depth band as the walk goes, so
+ * a tile is drawn when the walk reaches its entry (its centre's depth / 8,
+ * as the game files polygons, per palette band: far_terrain.c): the tiles waiting at that entry and beyond
+ * go to VU1 in one call, before anything else there (s_near). */
+#define NEAR_MAX 1024
+typedef struct {
+    uint32_t base;                      /* the world table (its entry 0) */
+    const FarVuFrame *frame;
+    FarVuTile tiles[NEAR_MAX];          /* far to near */
+    uint16_t slot[NEAR_MAX];
+    uint32_t n, next;
+    int lists;
+} NearList;
+static NearList s_nears[2];             /* one per ordering-table buffer */
+
+void display_near_vu(uint32_t ot_entry, const FarVuFrame *frame, const FarVuTile *tiles, const uint16_t *slots, uint32_t n)
+{
+    const uint32_t base = (ot_entry - 4 * 4093) & 0xFFFFFF;
+    const int k = s_nears[0].base == base ? 0 : s_nears[1].base == base ? 1 : (s_nears[0].lists <= s_nears[1].lists ? 0 : 1);
+    NearList *nl = &s_nears[k];
+    nl->base = base;
+    nl->frame = frame; nl->n = 0; nl->next = 0; nl->lists = n ? 3 : 0;
+    if (n > NEAR_MAX) n = NEAR_MAX;
+    /* by entry, far to near (counting sort over the 4096 entries' high bits) */
+    static uint16_t count[513];
+    memset(count, 0, sizeof count);
+    uint16_t slot_of[NEAR_MAX];
+    for (uint32_t i = 0; i < n; i++) {
+        const uint32_t sl = slots[i] > 4093u ? 4093u : slots[i];
+        slot_of[i] = (uint16_t)sl;
+        count[511 - (sl >> 3)]++;
+    }
+    for (int b = 1; b < 513; b++) count[b] += count[b - 1];
+    for (int32_t i = (int32_t)n - 1; i >= 0; i--) {
+        const uint32_t at = --count[511 - (slot_of[i] >> 3)];
+        nl->tiles[at] = tiles[i]; nl->slot[at] = slot_of[i];
+    }
+    nl->n = n;
+    if (n) s_hooks = 1;
+}
+
+/* the waiting tiles of list nl at entries >= slot */
+static void near_flush(NearList *nl, int slot)
+{
+    const uint32_t first = nl->next;
+    while (nl->next < nl->n && (int)nl->slot[nl->next] >= slot) nl->next++;
+#ifdef AC3_GS
+    if (nl->next > first) gsb_vu_far(&s_rs, nl->frame, &nl->tiles[first], (int)(nl->next - first));
+#endif
+}
+static inline NearList *near_of(uint32_t base)
+{
+    for (int k = 0; k < 2; k++)
+        if (s_nears[k].lists && s_nears[k].base == base && s_nears[k].next < s_nears[k].n) return &s_nears[k];
+    return NULL;
+}
+
 /* The far rings for VU1 instead (after display_far_list for the same entry):
  * the frame and its tiles, kept by the caller until the list is drawn. */
 int g_vu_far = 1;
@@ -470,6 +528,7 @@ static inline void hud_node(uint32_t addr)
         /* the 3D world starts after the sky (entry 4094 of this table) */
         if (slot <= 4093 && !s_in_hud) {
             if (!s_world_on) { s_world_on = 1; s_walk_pl = pl; gsb_set_world_z(1); }
+            { NearList *nl = !s_cmd_len ? near_of(pl->ot) : NULL; if (nl) near_flush(nl, slot); }
 #ifdef AC3_GS
             if (pl->nvq && !s_cmd_len) {
                 if (!pl->vu_done) vut_prepare(pl);
@@ -490,6 +549,8 @@ static inline void hud_node(uint32_t addr)
         if (pl->head[slot] && !s_cmd_len) native_node(pl, addr);
     }
     if (s_hud_lists && (addr == s_hud_ot[0] || addr == s_hud_ot[1])) {
+        for (int k = 0; k < 2 && !s_cmd_len; k++)
+            if (s_nears[k].lists && s_nears[k].next < s_nears[k].n) near_flush(&s_nears[k], 0);
         vut_finish();
         s_in_hud = 1; s_world_on = 0; s_walk_pl = NULL; gsb_set_world_z(0); }
     for (int k = 0; k < 2; k++)

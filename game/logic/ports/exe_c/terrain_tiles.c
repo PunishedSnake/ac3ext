@@ -9,6 +9,10 @@
 
 #define K_TILE_ORIGIN_X (0x800BD068u)
 #define K_TILE_ORIGIN_Z (0x800BD06Cu)
+#define K_NEAR_VU_DEPTH (7288 + 2400 + 512)   /* subdivision depth + a tile's reach + a margin */
+int near_vu_begin(void);
+int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz);
+void near_vu_end(int main);
 
 #define K_END_TILES (0x00200000u)
 #define K_FIRST_IN_ROW (0x00400000u)
@@ -63,6 +67,10 @@ u32 terrain_tile_list(u32 grid, u32 outline, u32 output)
 /* Native build: sub-pixel fractions of the seam points, kept beside the
  * screen points the rows share (g_proj_frac slot 3 of each tile). */
 static u16 s_row_frac[2][32], s_shared_frac;
+/* ... and whether that neighbour went to VU1 whole (its corners are then not
+ * shared: VU1 projects them in floating point, the GTE here in fixed point,
+ * so each side keeps its own, both to 1/16 pixel) */
+static u8 s_row_vu[2][32], s_shared_vu;
 
 /* 80061768 */
 u32 terrain_draw_tiles(u32 tiles, u32 models, u32 work)
@@ -71,10 +79,13 @@ u32 terrain_draw_tiles(u32 tiles, u32 models, u32 work)
     GUEST_FRAME(frame, 0x28);
     for (u32 channel = 21; channel <= 23; ++channel) gte_ctc2(channel, 2096);
     g_terrain_row = 0;
+    memset(s_row_vu, 0, sizeof s_row_vu); s_shared_vu = 0;
     const bool exact = g_gte_precise && NULL;
+    /* native: whole tiles past the subdivision depth go to VU1 (far_terrain.c) */
+    const int near_vu = gte_terrain_tag && g_native_polys && gte_fast_on && near_vu_begin();
     for (u32 tile = tiles;; tile += 12) {
         const u32 flags = mem_r32(tile + 8);
-        if (flags & K_END_TILES) return 0;
+        if (flags & K_END_TILES) { near_vu_end(gte_terrain_tag); return 0; }
         const u32 model = mem_r32(models + 4 * (flags & 511u));
         const u32 translation[3] = {mem_r32(work + 20), mem_r32(work + 24), mem_r32(work + 28)};
         for (u32 axis = 0; axis < 3; ++axis) gte_ctc2(5 + axis, translation[axis]);
@@ -107,18 +118,35 @@ u32 terrain_draw_tiles(u32 tiles, u32 models, u32 work)
             mem_w32(work + 80, gte_mfc2(14));
             mem_w32(mem_r32(work + 16) + 4 * column, mem_r32(work + 80));
             s_row_frac[g_terrain_row][column] = s_shared_frac = 0;
+            s_row_vu[g_terrain_row][column] = s_shared_vu = 0;
             if (exact) {
                 g_terrain_shared_exact = terrain_exact(&(g_gte_exact_fifo[2]));
                 g_terrain_rows_exact[g_terrain_row][column] = g_terrain_shared_exact;
             }
             continue;
         }
+        /* every polygon of the tile past the subdivision depth (its centre
+         * that far plus its reach): VU1 draws it whole; the neighbours still
+         * get the point they share with it */
+        if (near_vu && (s32)originZ >= K_NEAR_VU_DEPTH &&
+            near_vu_tile(flags & 511u, model, (s32)originX, (s32)originY, (s32)originZ)) {
+            gte_mtc2(0, mem_r32(stream + 24)); gte_mtc2(1, mem_r32(stream + 36));
+            gte_op(0x180001);
+            mem_w32(work + 80, gte_mfc2(14));
+            mem_w32(mem_r32(work + 16) + 4 * column, mem_r32(work + 80));
+            s_row_frac[g_terrain_row][column] = s_shared_frac = 0;
+            s_row_vu[g_terrain_row][column] = s_shared_vu = 1;
+            continue;
+        }
         { ZONE(Z_T_PROJECT); terrain_project_vertices(stream, work); }
         const u32 seams = flags ^ (flags & (flags << 16));
         /* seams take the neighbours' screen points (and, native, their fractions) */
-        if (seams & 0x08000000u) { mem_w32(work + 64, sharedScreen); g_proj_frac[2] = s_shared_frac; }
-        if (seams & 0x02000000u) { mem_w32(work + 32, mem_r32(mem_r32(work + 12) + 4 * column - 4)); g_proj_frac[0] = column ? s_row_frac[g_terrain_row ^ 1u][column - 1] : 0; }
-        if (seams & 0x04000000u) { mem_w32(work + 48, mem_r32(mem_r32(work + 12) + 4 * column)); g_proj_frac[1] = s_row_frac[g_terrain_row ^ 1u][column]; }
+        if ((seams & 0x08000000u) && !(near_vu && s_shared_vu)) { mem_w32(work + 64, sharedScreen); g_proj_frac[2] = s_shared_frac; }
+        if ((seams & 0x02000000u) && !(near_vu && column && s_row_vu[g_terrain_row ^ 1u][column - 1]))
+            { mem_w32(work + 32, mem_r32(mem_r32(work + 12) + 4 * column - 4)); g_proj_frac[0] = column ? s_row_frac[g_terrain_row ^ 1u][column - 1] : 0; }
+        if ((seams & 0x04000000u) && !(near_vu && s_row_vu[g_terrain_row ^ 1u][column]))
+            { mem_w32(work + 48, mem_r32(mem_r32(work + 12) + 4 * column)); g_proj_frac[1] = s_row_frac[g_terrain_row ^ 1u][column]; }
+        s_row_vu[g_terrain_row][column] = s_shared_vu = 0;
         mem_w32(mem_r32(work + 16) + 4 * column, mem_r32(work + 80));
         s_row_frac[g_terrain_row][column] = s_shared_frac = g_proj_frac[3];
         if (exact) {

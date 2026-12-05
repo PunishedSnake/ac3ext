@@ -506,6 +506,7 @@ static void gpu_dma_linked_list_impl(uint32_t addr)
     if (s_hud_lists) s_hud_lists--;
     if (s_far[0].lists) s_far[0].lists--;
     if (s_far[1].lists) s_far[1].lists--;
+    for (int k = 0; k < 2; k++) if (s_nears[k].lists) s_nears[k].lists--;
     for (int k = 0; k < 2; k++) if (s_np[k].lists && !--s_np[k].lists) { s_np[k].count = 0; vut_clear(&s_np[k]); }
     if (s_fade_lists && !--s_fade_lists) gsb_set_terrain_fade(0);
     gsb_set_world_z(0); s_world_on = 0; s_walk_pl = NULL;
