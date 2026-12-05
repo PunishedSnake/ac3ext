@@ -2,6 +2,7 @@
 
     apply(patch, source, out) -> bool     False: not a patch for this source
     target_name(patch) -> str             the output name stored in the patch
+    description(patch) -> str             the text Delta Patcher stores instead
 
 Covers what xdelta3 3.x writes: the default code table, the xdelta3 header
 extensions (application header, a per-window Adler-32 of the output), and
@@ -9,6 +10,8 @@ its secondary compression of the sections (LZMA, which Python's lzma module
 reads; DJW and FGK are not supported). Every window's Adler-32 is checked, as
 xdelta3 does: that is what rejects a patch applied to the wrong disc.
 """
+import base64
+import binascii
 import lzma
 import mmap
 import os
@@ -93,15 +96,36 @@ def _header(r):
     return secondary, app
 
 
-def target_name(patch):
-    """xdelta3's application header is "output/enc/source/enc"; '' if none."""
+def _app_header(patch):
     try:
         with open(patch, 'rb') as f:
-            head = f.read(4096)
+            head = f.read(65536)
         _, app = _header(_Reader(head))
     except (OSError, PatchError):
+        return b''
+    return bytes(app)
+
+
+def target_name(patch):
+    """xdelta3's application header is "output/enc/source/enc"; '' if none
+    (or if it holds a Delta Patcher description instead: see description)."""
+    app = _app_header(patch)
+    if app.startswith(b'^*'):
         return ''
     return app.decode('latin-1').split('/')[0]
+
+
+def description(patch):
+    """Delta Patcher (the Windows tool most fan patches are made with) puts
+    "^*" and the patch's description in base64 where xdelta3 keeps the file
+    names; '' for other patches."""
+    app = _app_header(patch)
+    if not app.startswith(b'^*'):
+        return ''
+    try:
+        return base64.b64decode(app[2:], validate=False).decode('utf-8', 'replace')
+    except (ValueError, binascii.Error):
+        return ''
 
 
 def _section(data, compressed, secondary, stream):

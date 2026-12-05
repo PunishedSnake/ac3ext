@@ -51,7 +51,8 @@ Test targets: **PCSX2 and real hardware** (Japanese console). The original game 
 
 - [ ] One merged disc (rewrite `ACE.SPH`)
 - [ ] Language select at boot: JP, LWT English, NEMO English
-- [ ] LWT Spanish and Italian (if patch files are supplied)
+- [x] LWT Italian (v4.00: Delta Patcher descriptions read for the language; tested in flight)
+- [ ] LWT Spanish (if patch files are supplied)
 - [ ] FMV transcode to MPEG-2 for the IPU
 - [ ] OST mode from the user's own Direct Audio CD (optional)
 - [ ] AppenDisc extras (if a dump is supplied)

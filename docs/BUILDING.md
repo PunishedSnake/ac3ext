@@ -59,8 +59,10 @@ pre-release.
 - Your own *Ace Combat 3: Electrosphere* JP Rev 1 dumps, single-track MODE2/2352 BIN/CUE:
   - Disc 1 SLPS-02020: MD5 `30f7dce98b6901290cb26c9baf27268f`
   - Disc 2 SLPS-02021: MD5 `50760963ae8a26ea0188b165f05b33a1`
-- Optional: translation patches (Load Word Team v1.1 `lwt-ac3es-disc{1,2}-v1.1-160e1555.xdelta`,
-  Project NEMO v0.9b3), applied by the builder (`xdelta3 -d -s original.bin patch.xdelta
+- Optional: translation patches (Load Word Team v1.1 English `lwt-ac3es-disc{1,2}-v1.1-160e1555.xdelta`,
+  Load Word Team v4.00 Italian `lwt-ac3es-disc{1,2}-v40.xdelta`, Project NEMO v0.9b3), applied by the
+  builder; the language comes from the patch (its target file name, or the description Delta Patcher
+  stores), and the packages' v1.0 / Asian-edition conversion patches are recognised as such (`xdelta3 -d -s original.bin patch.xdelta
   patched.bin` does the same by hand)
 - Python 3.11+, CMake ≥ 3.20, Ninja, GCC/Clang (to build the recompiler)
 - ps2dev toolchain (`PS2DEV`, `PS2SDK` exported; EE GCC 15.2 tested)

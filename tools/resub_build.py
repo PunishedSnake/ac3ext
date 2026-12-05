@@ -19,7 +19,11 @@ What it does:
   2. finds the translation patches: every .xdelta under --patches is tried
      on both discs (each window's checksum is checked, so a patch only applies to the
      disc it was made for); patches for disc 1 and disc 2 that belong
-     together (same name apart from the disc number) form one language;
+     together (same name apart from the disc number) form one language,
+     named by what the patch says (its target file name, or the description
+     Delta Patcher stores: LWT's Italian patch keeps the English one's file
+     names); a patch whose output is Japanese v1.1 itself (the packages'
+     v1.0 / Asian-edition conversions) is not a language;
   3. for each language: patches both discs, joins them like the base, and
      stores the result as LANG/<ID>.DLT, a sector delta against DISC1.BIN
      (only the sectors the translation changed, a few MB), plus the
@@ -72,8 +76,31 @@ KNOWN = [
     (re.compile(r'lwt.*', re.I), 'LWT', 'Load Word Team'),
     (re.compile(r'.*nemo.*', re.I), 'NEMO', 'Project NEMO'),
 ]
-# Language of an LWT patch: from its target file name (AC3ES1-ENG.BIN, ...).
-LWT_LANG = {'ENG': 'ENGLISH', 'SPA': 'ESPANOL', 'ESP': 'ESPANOL', 'ITA': 'ITALIANO'}
+# Language of an LWT patch: from its target file name (AC3ES1-ENG.BIN, ...),
+# or, for patches made with Delta Patcher (no file names: a description,
+# "Patch ver 4.00 (ITA) per ..."), from the description. LWT's Italian
+# patch keeps the English one's file names (lwt-ac3es-disc1-v40.xdelta).
+LWT_LANG = {'ENG': 'ENGLISH', 'SPA': 'ESPANOL', 'ESP': 'ESPANOL', 'ITA': 'ITALIANO',
+            'FRA': 'FRANCAIS', 'FRE': 'FRANCAIS', 'GER': 'DEUTSCH', 'DEU': 'DEUTSCH',
+            'POR': 'PORTUGUES', 'BRA': 'PORTUGUES'}
+LANG_WORDS = [(re.compile(r'\bital(ian[oa]?|ia)\b', re.I), 'ITA'), (re.compile(r'\b(spanish|espa[nñ]ol)\b', re.I), 'SPA'),
+              (re.compile(r'\b(french|fran[cç]ais)\b', re.I), 'FRA'), (re.compile(r'\b(german|deutsch)\b', re.I), 'GER'),
+              (re.compile(r'\b(portuguese|portugu[eê]s)\b', re.I), 'POR'), (re.compile(r'\benglish\b', re.I), 'ENG')]
+
+
+def patch_language(target, desc):
+    """Three-letter language of a translation patch from what it stores
+    (target file name, Delta Patcher description); None if it does not say."""
+    m = re.search(r'-([A-Z]{3})\.BIN', target.upper())
+    if m:
+        return m.group(1)
+    m = re.search(r'\((ENG|ITA|SPA|ESP|FRA|FRE|GER|DEU|POR|BRA)\)', desc.upper())
+    if m:
+        return m.group(1)
+    for rx, code in LANG_WORDS:
+        if rx.search(desc):
+            return code
+    return None
 
 DELTA_MAGIC = b'AC3DLT2\0'
 LITERAL = 0x80000000
@@ -114,9 +141,12 @@ def xdelta_target_name(patch):
 
 
 def key_of(patch):
-    """Patch set key: the file name with the disc number taken out."""
+    """Patch set key: the file name with the disc number taken out, and the
+    language the patch says it is in (two translations can share a name)."""
     stem = os.path.splitext(os.path.basename(patch))[0]
-    return re.sub(r'(disc|cd)\s*[12]', r'\1#', stem, flags=re.I)
+    key = re.sub(r'(disc|cd)\s*[12]', r'\1#', stem, flags=re.I)
+    lang = patch_language(xdelta_target_name(patch), vcdiff.description(patch))
+    return f'{key} [{lang}]' if lang else key
 
 
 def find_patches(paths):
@@ -135,11 +165,12 @@ def language_id_and_name(key, patch, names):
         return re.sub(r'[^A-Z0-9]', '', name.upper())[:8] or 'LANG', name.upper()
     for rx, tag, team in KNOWN:
         if rx.match(key):
-            lang = 'ENGLISH'
-            if tag == 'LWT':
-                m = re.search(r'-([A-Z]{3})\.BIN', xdelta_target_name(patch).upper())
-                lang = LWT_LANG.get(m.group(1), m.group(1)) if m else lang
-            elif re.search(r'english', key, re.I) is None:
+            code = patch_language(xdelta_target_name(patch), vcdiff.description(patch))
+            if code:
+                lang = LWT_LANG.get(code, code)
+            elif tag == 'LWT' or re.search(r'english', key, re.I):
+                lang = 'ENGLISH'                            # (LWT's first patches named nothing else)
+            else:
                 lang = 'TRANSLATION'
             return f'{lang[:3]}_{tag}', f'{lang} ({team.upper()})'
     return re.sub(r'[^A-Z0-9]', '', key.upper())[:8] or 'LANG', key.upper()[:36]
@@ -298,6 +329,9 @@ def main():
             out = os.path.join(tmp, 'probe.bin')
             for n, src in ((1, d1), (2, d2)):
                 if xdelta_apply(p, src, out):
+                    if md5_of(out) == V11_MD5[n]:              # (a v1.0 / Asian edition -> v1.1 patch: it applies to v1.1 too)
+                        print(f'patch {os.path.basename(p)}: a conversion to v1.1, not a translation: skipped')
+                        break
                     k = key_of(p)
                     sets.setdefault(k, {})[n] = p
                     print(f'patch {os.path.basename(p)}: disc {n} of set "{k}"')

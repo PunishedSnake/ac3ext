@@ -10,7 +10,9 @@
     table at sector 257 (the BIOS's DVD rule) and the boot ELF realigned;
   - music/match_remaster.py: the numpy XA decoder matches a plain per-sample
     decoder (skipped without numpy);
-  - ac3resub.py: parses its options and reports its status.
+  - ac3resub.py: parses its options and reports its status;
+  - resub_build.py: a translation patch's language, from its target file
+    name or a Delta Patcher description.
 """
 import hashlib
 import os
@@ -268,12 +270,36 @@ def test_card_icon(tmp):
           and all(sys_[o:o + len(n)] == n.encode() for o, n in zip((260, 324, 388), card_icon.CARD_ICONS)))
 
 
+def test_patch_language(tmp):
+    import base64
+    import resub_build
+
+    def patch_with_app(app):
+        path = os.path.join(tmp, 'p.xdelta')
+        n = len(app)
+        size = bytes([0x80 | (n >> 7), n & 0x7F]) if n >= 128 else bytes([n])
+        with open(path, 'wb') as f:                      # a VCDIFF header with an application header, no windows
+            f.write(vcdiff.MAGIC + b'\x00' + bytes([vcdiff.VCD_APPHEADER]) + size + app)
+        return path
+
+    text = 'Patch ver 9.99 (ITA) for a test game - DISC 1.'
+    p = patch_with_app(b'^*' + base64.b64encode(text.encode()))
+    check('patch language: Delta Patcher description read', vcdiff.description(p) == text and vcdiff.target_name(p) == '',
+          repr(vcdiff.description(p)))
+    check('patch language: from the description', resub_build.patch_language('', vcdiff.description(p)) == 'ITA')
+    p = patch_with_app(b'AC3ES1-ENG.BIN//AC3_1.BIN/')
+    check('patch language: from the target name', vcdiff.target_name(p) == 'AC3ES1-ENG.BIN'
+          and resub_build.patch_language(vcdiff.target_name(p), vcdiff.description(p)) == 'ENG')
+    check('patch language: words, or nothing said',
+          resub_build.patch_language('', 'Traduzione italiana') == 'ITA' and resub_build.patch_language('', '') is None)
+
+
 def main():
     if sys.platform != 'win32':
         proc = subprocess.run([sys.executable, os.path.join(HERE, 'ps2_runtime_regression.py')])
         check('PS2 runtime regressions (host)', proc.returncode == 0)
     with tempfile.TemporaryDirectory() as tmp:
-        for t in (test_vcdiff, test_iso, test_xa, test_xa_spu, test_card_icon, test_launcher):
+        for t in (test_vcdiff, test_patch_language, test_iso, test_xa, test_xa_spu, test_card_icon, test_launcher):
             d = os.path.join(tmp, t.__name__)
             os.makedirs(d)
             t(d)

@@ -11,7 +11,7 @@ Until the rewrite is complete, the playable build runs the original game code th
 recompilation on a PS2-native runtime. See [docs/NATIVE.md](docs/NATIVE.md).
 
 Goals: one merged disc, original 30 FPS locked, 640×448 at 480p, perspective-correct rendering,
-and a choice of translation at boot (Japanese, Load Word Team English, Project NEMO English).
+and a choice of translation at boot (Japanese, Load Word Team English and Italian, Project NEMO English).
 See [docs/GOALS.md](docs/GOALS.md).
 
 **Status:** the native C build (`make -f Makefile.native`) runs the game on PS2 hardware paths:
@@ -61,4 +61,4 @@ USB folder or a disc image (.bin/.cue) for a DVD-R or OPL. Details and developme
 - **sal063** — [AC3-decomp](https://github.com/sal063/AC3-decomp), the C++ reimplementation of the
   game this port's native code is based on. Used with permission; AC3ext's code is a documented
   C rewrite for the PS2, and each ported function cites its original guest address.
-- **Load Word Team** and **Project NEMO** — English translations (patch files from their authors).
+- **Load Word Team** (English, Italian) and **Project NEMO** (English) — translations (patch files from their authors).
