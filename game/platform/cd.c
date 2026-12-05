@@ -112,6 +112,7 @@ static s32 get_msf(u32 addr)
  * left/right. Output is resampled from 37.8 or 18.9 kHz to the mixer rate. */
 
 #define XA_GROUPS       18
+#define XA_REPACKED     0x80   /* coding bit 7: the builder repacked the sector as SPU ADPCM */
 #define XA_MAX_SAMPLES  4032
 static const int xa_filter_k0[4] = { 0, 60, 115, 98 };
 static const int xa_filter_k1[4] = { 0, 0, -52, -55 };
@@ -129,8 +130,21 @@ static struct {
 
 static s32 clamp16(s32 v) { return v > 32767 ? 32767 : v < -32768 ? -32768 : v; }
 
+/* The platform's SPU2 voice player for XA the builder repacked as SPU ADPCM
+ * (tools/ac3lib/xa_spu.py, game/platform/ps2/xa_voice.c). xa_voice_sector
+ * returns 1 when the hardware plays the sector (then the model's decoded
+ * output only feeds the model); xa_voice_stop follows every restart of the
+ * decoder (its history starts again at zero, as a key-on starts a voice's). */
+__attribute__((weak)) int xa_voice_sector(const u8 *blocks, int stereo, u32 rate, int silent)
+{
+    (void)blocks; (void)stereo; (void)rate; (void)silent;
+    return 0;
+}
+__attribute__((weak)) void xa_voice_stop(void) {}
+
 static void xa_restart(void)
 {
+    xa_voice_stop();
     memset(xa.history, 0, sizeof xa.history);
     xa.have_last = 0;
     xa.phase = 0;
@@ -222,14 +236,36 @@ static void xa_decode_sector(const u8 *s, u32 lba)
         return;
     if (xa.filter_on && (s[SUB_FILE] != xa.file || s[SUB_CHANNEL] != xa.channel))
         return;
-    u8 coding = s[SUB_CODING];
+    const u8 coding = s[SUB_CODING] & 0x7F;
+    const int repacked = s[SUB_CODING] & XA_REPACKED;
     int stereo = (coding & 3) == 1;
     int eight_bit = (coding >> 4 & 3) == 1;
     u32 rate = (coding >> 2 & 3) == 1 ? 18900 : 37800;
     const u8 *audio = s + 12;
     memset(xa.pcm, 0, sizeof xa.pcm);
     int count[2] = { 0, 0 };
-    for (int g = 0; g < XA_GROUPS; g++) {
+    if (repacked) {
+        /* The same samples from SPU ADPCM blocks (stereo: 72 left, then 72
+         * right; mono: 144), with the same filters and history. */
+        const int per = stereo ? 72 : 144;
+        for (int ch = 0; ch < (stereo ? 2 : 1); ch++) {
+            s32 *h = xa.history[ch];
+            for (int b = 0; b < per; b++) {
+                const u8 *blk = audio + (ch * per + b) * 16;
+                const int shift = blk[0] & 0x0F, filter = blk[0] >> 4 & 3;
+                for (int k = 0; k < 28; k++) {
+                    const int byte = blk[2 + (k >> 1)];
+                    const int nibble = (k & 1) ? byte >> 4 & 15 : byte & 15;
+                    const s32 sample = (s16)(u16)(nibble << 12);
+                    s32 v = clamp16((sample >> shift) + ((xa_filter_k0[filter] * h[0] + xa_filter_k1[filter] * h[1] + 32) >> 6));
+                    h[1] = h[0];
+                    h[0] = v;
+                    if (count[ch] < XA_MAX_SAMPLES)
+                        xa.pcm[ch][count[ch]++] = (s16)v;
+                }
+            }
+        }
+    } else for (int g = 0; g < XA_GROUPS; g++) {
         const u8 *params = audio + g * 128;
         const u8 *data = params + 16;
         int units = eight_bit ? 4 : 8;
@@ -257,7 +293,10 @@ static void xa_decode_sector(const u8 *s, u32 lba)
     }
     /* The game's model always hears the disc's audio; the platform may play
      * its own (remastered music) in place of this sector. */
-    spu_cd_output_muted = music_replace_sector(s[SUB_FILE], s[SUB_CHANNEL], coding, lba);
+    const int replaced = music_replace_sector(s[SUB_FILE], s[SUB_CHANNEL], coding, lba);
+    /* repacked 4-bit XA: the SPU2 plays the blocks themselves */
+    const int by_voice = repacked && !eight_bit && xa_voice_sector(audio, stereo, rate, replaced || xa.muted);
+    spu_cd_output_muted = replaced || by_voice;
     if (stereo)
         xa_resample(xa.pcm[0], xa.pcm[1], count[0] < count[1] ? count[0] : count[1], rate);
     else

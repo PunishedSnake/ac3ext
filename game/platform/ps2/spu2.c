@@ -116,6 +116,9 @@ static s16 resample_last[2];
 /* sdrdrv's RPC buffer is 64 bytes, so a batch is sent the way libsd takes
  * it on the IOP: copied to IOP memory, then sceSdProcBatch on that copy. */
 void spu2_service_stream(void);
+static void xa_voice_cd(const s32 vol[2], int mix);
+void xa_voice_service(void);
+static void xa_voice_master(const s16 vol[2], const s16 mode[2]);
 
 void spu2_flush(void)
 {
@@ -285,6 +288,7 @@ void snd_hw_master(const s16 vol[2], const s16 mode[2])
         return;
     set_param(SD_CORE_0 | SD_PARAM_MVOLL, volume_register(vol[0], mode[0]));
     set_param(SD_CORE_0 | SD_PARAM_MVOLR, volume_register(vol[1], mode[1]));
+    xa_voice_master(vol, mode);
 }
 
 /* Zeroes the mode's reverb work area (it ends at EFFECT_END) with polled
@@ -439,6 +443,7 @@ void spu2_service_stream(void)
     if (last_poll) hw_max(&hw_stats.audio_gap, now - last_poll);
     hw_stats.audio_polls++;
     last_poll = now;
+    xa_voice_service();
     int status = sceSdRemote(1, rSdBlockTransStatus, STREAM_DMA, 0);
     if (status < 0) { hw_stats.audio_errors++; return; }
     int playing = ((u32)status >> 24) & 1;
@@ -457,6 +462,7 @@ void snd_hw_cd_settings(const s32 vol[2], int mix, int reverb)
     (void)reverb;   /* the send follows the reverb settings (snd_hw_reverb) */
     set_param(SD_CORE_0 | SD_PARAM_BVOLL, mix ? (u16)(vol[0] & 0x7FFF) : 0);
     set_param(SD_CORE_0 | SD_PARAM_BVOLR, mix ? (u16)(vol[1] & 0x7FFF) : 0);
+    xa_voice_cd(vol, mix);
 }
 
 /* ---- start-up ------------------------------------------------------------ */
@@ -522,7 +528,11 @@ int spu2_init(void)
     }
     ready = 1;
     /* Core 1 passes core 0 through to the outputs. */
-    set_param(SD_CORE_1 | SD_PARAM_MMIX, MMIX_CORE_INPUT);
+    set_param(SD_CORE_1 | SD_PARAM_MMIX, MMIX_CORE_INPUT | 0xC00u);   /* + its voices 0-1, dry: XA */
+    set_switch(SD_CORE_1 | SD_SWITCH_VMIXL, 3);
+    set_switch(SD_CORE_1 | SD_SWITCH_VMIXR, 3);
+    set_switch(SD_CORE_1 | SD_SWITCH_VMIXEL, 0);
+    set_switch(SD_CORE_1 | SD_SWITCH_VMIXER, 0);
     set_param(SD_CORE_1 | SD_PARAM_AVOLL, 0x7FFF);
     set_param(SD_CORE_1 | SD_PARAM_AVOLR, 0x7FFF);
     set_param(SD_CORE_1 | SD_PARAM_MVOLL, 0x3FFF);
@@ -556,3 +566,212 @@ int spu2_init(void)
  * Storage for it, comfortably larger than the struct (a 4 KB thread stack
  * plus RPC server/queue records); AC3ext uses no libsdr callbacks. */
 __attribute__((weak, aligned(64))) u8 g_libsdr_cb_data[8192];
+
+/* ---- XA on SPU2 voices -------------------------------------------------------
+ * The builder repacks the disc's 4-bit XA audio as SPU ADPCM in place
+ * (tools/ac3lib/xa_spu.py); platform/cd.c hands each sector the game would
+ * hear to xa_voice_sector. Two voices of core 1 play it from rings in sound
+ * RAM at the stream's own rate: voice 0 the left channel (or mono), voice 1
+ * the right. No decoding or resampling for the speakers on the EE, and one
+ * conversion (the SPU2's) instead of two linear ones (37.8 -> 44.1 -> 48 kHz).
+ *
+ * Each ring holds XA_RING sectors' blocks; its first block carries the
+ * loop-start flag and its last loop-end + repeat, so the voice cycles
+ * through it. The writer keeps ahead of the voice's address (NAX): a sector
+ * arriving goes in after what was written; when nothing arrives, silence is
+ * written so the voice never plays a lap old data. A stream silent for two
+ * seconds is keyed off.
+ *
+ * Volume: the CD input's volume and core 0's master volume, as on core 0
+ * (the voices sit on core 1, after core 0's mix). The CD reverb send does
+ * not apply to them (core 1's effect unit is unused). */
+#define XA_BASE        0x100000u          /* sound RAM: left ring, then right */
+#define XA_SECTOR_BLKS 72u                /* blocks per channel per stereo sector */
+#define XA_RING        28u                /* sectors of each channel in a ring (1.5 s at 37.8 kHz) */
+#define XA_RING_BLKS   (XA_SECTOR_BLKS * XA_RING)
+#define XA_RING_BYTES  (XA_RING_BLKS * 16u)
+#define XA_LEAD_MIN    (2u * XA_SECTOR_BLKS)   /* keep this far ahead of the voice */
+#define XA_IDLE_FIELDS 120
+
+static struct {
+    int on;          /* the voices are keyed on */
+    u32 rate;        /* 37800 or 18900 */
+    u32 w;           /* next block to write, of the ring */
+    u32 idle;        /* fields since real data came */
+    u32 sectors, silent_blocks, drops, starts, resyncs;   /* for the log */
+    s16 cd_vol[2];   /* the CD input volume (0..0x7FFF), 0 if not mixed */
+    s16 master[2];   /* core 0 master volume, direct (0..0x3FFF) */
+} xv = { .cd_vol = { 0x7FFF, 0x7FFF }, .master = { 0x3FFF, 0x3FFF } };
+static u8 xa_stage[XA_SECTOR_BLKS * 2u * 16u] __attribute__((aligned(64)));
+
+static void xa_voice_volumes(void)
+{
+    if (!ready)
+        return;
+    u16 v[2];
+    for (int c = 0; c < 2; c++) {
+        s32 x = (s32)(xv.cd_vol[c] >> 1) * xv.master[c] / 0x3FFF;
+        v[c] = (u16)(x < 0 ? 0 : x > 0x3FFF ? 0x3FFF : x);
+    }
+    set_param(SD_VOICE(CORE1, 0) | SD_VPARAM_VOLL, v[0]);
+    set_param(SD_VOICE(CORE1, 0) | SD_VPARAM_VOLR, 0);
+    set_param(SD_VOICE(CORE1, 1) | SD_VPARAM_VOLL, 0);
+    set_param(SD_VOICE(CORE1, 1) | SD_VPARAM_VOLR, v[1]);
+}
+
+/* the block the left voice is reading, of the ring */
+static u32 xa_play_block(void)
+{
+    spu2_flush();
+    const u32 nax = (u32)sceSdRemote(1, rSdGetAddr, SD_VOICE(CORE1, 0) | SD_VADDR_NAX);
+    const u32 off = nax - XA_BASE;
+    return off < XA_RING_BYTES ? off / 16u : 0;
+}
+
+/* How far the writer is ahead of the voice, in blocks. A voice that ran
+ * past the writer (the disc paused longer than the lead) would read as a
+ * nearly full ring; the writer then restarts a sector boundary ahead of it,
+ * the blocks between holding what the voice played a ring ago (counted as
+ * a resync; the service fills them with silence next). */
+static u32 xa_lead(void)
+{
+    const u32 p = xa_play_block();
+    u32 lead = (xv.w + XA_RING_BLKS - p) % XA_RING_BLKS;
+    if (lead > XA_RING_BLKS - 4u * XA_SECTOR_BLKS) {
+        xv.w = (p / XA_SECTOR_BLKS + 1u) % XA_RING * XA_SECTOR_BLKS;
+        xv.resyncs++;
+        lead = (xv.w + XA_RING_BLKS - p) % XA_RING_BLKS;
+    }
+    return lead;
+}
+
+/* n blocks (a whole number of sectors' worth) of one channel at ring block w */
+static int xa_put(int ch, const u8 *blocks, u32 n, u32 w)
+{
+    memcpy(xa_stage, blocks, n * 16u);
+    for (u32 i = 0; i < n; i++) {   /* the ring's loop flags */
+        const u32 b = (w + i) % XA_RING_BLKS;
+        xa_stage[i * 16u + 1] = b == 0 ? 0x04 : b == XA_RING_BLKS - 1 ? 0x03 : 0x00;
+    }
+    SyncDCache(xa_stage, xa_stage + n * 16u);
+    sceSdTransToIOP(xa_stage, iop_buffer, n * 16u, 1);
+    return voice_upload(iop_buffer, XA_BASE + (u32)ch * XA_RING_BYTES + w * 16u, n * 16u);
+}
+
+static void xa_put_silence(u32 n)
+{
+    static const u8 zero[XA_SECTOR_BLKS * 16u] __attribute__((aligned(16)));
+    for (u32 k = 0; k < n; k += XA_SECTOR_BLKS) {
+        if (xa_put(0, zero, XA_SECTOR_BLKS, xv.w) < 0 || xa_put(1, zero, XA_SECTOR_BLKS, xv.w) < 0)
+            return;
+        xv.w = (xv.w + XA_SECTOR_BLKS) % XA_RING_BLKS;
+    }
+}
+
+void xa_voice_stop(void)
+{
+    if (!ready || !xv.on)
+        return;
+    set_switch(SD_CORE_1 | SD_SWITCH_KOFF, 3);
+    spu2_flush();
+    xv.on = 0;
+}
+
+/* a sector's blocks after what was written (silent: zeros of its length) */
+static int xa_append(const u8 *blocks, int stereo, int silent)
+{
+    static const u8 zero[XA_SECTOR_BLKS * 16u] __attribute__((aligned(16)));
+    const u32 n = stereo ? XA_SECTOR_BLKS : 2u * XA_SECTOR_BLKS;
+    for (u32 part = 0; part < n; part += XA_SECTOR_BLKS) {
+        for (int ch = 0; ch < 2; ch++) {
+            const u8 *src = blocks + (stereo ? (u32)ch * XA_SECTOR_BLKS * 16u : part * 16u);
+            if (xa_put(ch, silent ? zero : src, XA_SECTOR_BLKS, xv.w) < 0)
+                return -1;
+        }
+        xv.w = (xv.w + XA_SECTOR_BLKS) % XA_RING_BLKS;
+    }
+    return 0;
+}
+
+int xa_voice_sector(const u8 *blocks, int stereo, u32 rate, int silent)
+{
+    if (!ready)
+        return 0;
+    if (xv.on && rate != xv.rate)
+        xa_voice_stop();
+    if (!xv.on) {
+        /* a fresh ring from its start: this sector, silence ahead, key on */
+        xv.w = 0;
+        xv.rate = rate;
+        if (xa_append(blocks, stereo, silent) < 0)
+            return 0;
+        xa_put_silence(XA_LEAD_MIN);
+        const u16 pitch = (u16)((rate * 4096u + 24000u) / 48000u);
+        for (int v = 0; v < 2; v++) {
+            const u16 voice = SD_VOICE(CORE1, v);
+            set_param(voice | SD_VPARAM_PITCH, pitch);
+            set_param(voice | SD_VPARAM_ADSR1, 0x000F);   /* instant attack, no decay */
+            set_param(voice | SD_VPARAM_ADSR2, 0x1FC0);   /* hold; instant release */
+            set_addr(voice | SD_VADDR_SSA, XA_BASE + (u32)v * XA_RING_BYTES);
+        }
+        xa_voice_volumes();
+        set_switch(SD_CORE_1 | SD_SWITCH_KON, 3);
+        spu2_flush();
+        xv.on = 1;
+        xv.starts++;
+        xv.sectors++;
+        xv.idle = 0;
+        return 1;
+    }
+    const u32 n = stereo ? XA_SECTOR_BLKS : 2u * XA_SECTOR_BLKS;
+    if (xa_lead() + n >= XA_RING_BLKS - 4u * XA_SECTOR_BLKS) {
+        hw_stats.audio_errors++;   /* the ring is full: drop this one */
+        xv.drops++;
+        return 1;
+    }
+    if (xa_append(blocks, stereo, silent) < 0)
+        return 0;
+    if (!silent)
+        xv.idle = 0;
+    xv.sectors++;
+    return 1;
+}
+
+/* Once a field: silence ahead of the voice when no sector came; key off a
+ * stream silent for long. */
+void xa_voice_service(void)
+{
+    if (!ready || !xv.on)
+        return;
+    if (++xv.idle > XA_IDLE_FIELDS) {
+        xa_voice_stop();
+        return;
+    }
+    const u32 lead = xa_lead();
+    if (lead < XA_LEAD_MIN) {
+        xv.silent_blocks += XA_LEAD_MIN - lead;
+        xa_put_silence(XA_LEAD_MIN - lead + XA_SECTOR_BLKS - 1);
+    }
+    static u32 fields;
+    if (++fields % 600 == 0)
+        rt_log("xa voices: %u sectors, %u started, %u dropped, %u resyncs, ~%u silent blocks; lead %u\n",
+               xv.sectors, xv.starts, xv.drops, xv.resyncs, xv.silent_blocks, lead);
+}
+
+/* the CD input's volume and core 0's master volume, for the XA voices */
+static void xa_voice_cd(const s32 vol[2], int mix)
+{
+    xv.cd_vol[0] = mix ? (s16)(vol[0] & 0x7FFF) : 0;
+    xv.cd_vol[1] = mix ? (s16)(vol[1] & 0x7FFF) : 0;
+    if (xv.on)
+        xa_voice_volumes();
+}
+
+static void xa_voice_master(const s16 vol[2], const s16 mode[2])
+{
+    for (int c = 0; c < 2; c++)
+        if (mode[c] <= 0 || mode[c] > 7)
+            xv.master[c] = (s16)(vol[c] & 0x3FFF);
+    if (xv.on)
+        xa_voice_volumes();
+}

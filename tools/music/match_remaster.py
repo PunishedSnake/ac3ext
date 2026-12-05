@@ -135,6 +135,10 @@ def music_segments(image):
     img = np.memmap(image, dtype=np.uint8, mode='r')
     n = len(img) // SECTOR
     sub = np.array(img[:n * SECTOR].reshape(n, SECTOR)[:, 16:20])
+    if np.any(((sub[:, 2] & 4) != 0) & ((sub[:, 3] & 0x80) != 0)):
+        raise SystemExit('this disc image has its XA repacked for SPU2 (tools/ac3lib/xa_spu.py): '
+                         'match the music against the original disc image (resub_build.py does this '
+                         'before it repacks)')
     # stereo 4-bit XA at 37.8 kHz (coding 01h) or 18.9 kHz (05h)
     audio = ((sub[:, 2] & 4) != 0) & ((sub[:, 2] & 8) == 0) & ((sub[:, 3] == 1) | (sub[:, 3] == 5))
     segs = []

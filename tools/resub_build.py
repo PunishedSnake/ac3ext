@@ -27,11 +27,14 @@ What it does:
      the game then offers a language menu at boot;
   4. with --music: finds the remastered tracks in the game's music and
      writes MUSIC/ (tools/music/match_remaster.py);
-  5. writes the memory card Browser title and icons (icon.sys; list, copy
+  5. repacks the disc's 4-bit XA audio as SPU ADPCM in place (lossless:
+     the same samples; the SPU2 plays it with two voices, no decoding or
+     resampling on the EE; tools/ac3lib/xa_spu.py);
+  6. writes the memory card Browser title and icons (icon.sys; list, copy
      and delete icons of the game's MiG-33, RESUB*.ICN, and of its X-49,
      RAVEN*.ICN, from the joined disc);
      with --elf, copies the game (ac3native.elf) into the folder;
-  6. with --image (needs --elf): a bootable PS2 DVD image of the folder,
+  7. with --image (needs --elf): a bootable PS2 DVD image of the folder,
      OUT_BASE.bin + OUT_BASE.cue (tools/ac3lib/iso.py): burn it to a DVD-R,
      install it for OPL on the internal HDD (hdl_dump, HDL Batch Installer),
      or rename the .bin to .iso for OPL on USB / SMB. The game data is too
@@ -345,16 +348,21 @@ def main():
         if a.music:
             subprocess.run([sys.executable, os.path.join(HERE, 'music', 'match_remaster.py'), base, a.music,
                             '-o', a.out], check=True)
-        # memory card Browser title and icon for the save directory
+        # 5. XA audio as SPU ADPCM, for the SPU2's voices (after the music
+        # step, which reads the disc's XA as it is)
+        from ac3lib.xa_spu import repack_image
+        print('repacking the XA audio for SPU2 ...')
+        repack_image(base, log=lambda m: print(m, end='', flush=True))
+        # 6. memory card Browser title and icons for the save directory
         from ac3lib.card_icon import write_assets
         game = Disc(base)
         write_assets(a.out, game.read('ACE.BPH'), game.read('ACE.BPB'), log=print)
         print('wrote icon.sys, RESUB*.ICN (MiG-33) and RAVEN*.ICN (X-49): memory card Browser icons')
-        # 5. the game
+        # the game
         if a.elf:
             shutil.copyfile(a.elf, os.path.join(a.out, 'ac3ext.elf'))
             print('copied ac3ext.elf')
-        # 6. the disc image
+        # 7. the disc image
         if a.image:
             from ac3lib.iso import write_disc_image
             shutil.rmtree(tmp, ignore_errors=True)   # (not on the disc)

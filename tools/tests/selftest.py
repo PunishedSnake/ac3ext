@@ -156,6 +156,42 @@ def test_xa(tmp):
     check('music: numpy XA decoder', got.shape == ref.shape and corr > 0.999, f'shape {got.shape} corr {corr:.5f}')
 
 
+def test_xa_spu(tmp):
+    """The builder's XA -> SPU ADPCM repack keeps every sample."""
+    sys.path.insert(0, TOOLS)
+    from ac3lib import xa_spu as x
+    r = random.Random(11)
+    sync = b'\x00' + b'\xff' * 10 + b'\x00'
+    secs = []
+    for coding in (0x01, 0x05, 0x04, 0x01, 0x11):        # stereo 37.8k, stereo 18.9k, mono, again, 8-bit
+        s = bytearray(r.getrandbits(8) for _ in range(2352))
+        s[0:12], s[15] = sync, 2
+        s[16:24] = bytes([1, 0, 0x64, coding]) * 2
+        for g in range(18):
+            for u in range(8):
+                s[24 + g * 128 + 4 + u] = (r.randrange(4) << 4) | r.randrange(13)
+        secs.append(bytes(s))
+    data = bytearray(r.getrandbits(8) for _ in range(2352))   # a data sector: left alone
+    data[0:12], data[15], data[18] = sync, 2, 0x08
+    img = os.path.join(tmp, 'xa.bin')
+    with open(img, 'wb') as f:
+        f.write(b''.join(secs) + bytes(data))
+    done, eight = x.repack_image(img, log=None)
+    again = x.repack_image(img, log=None)
+    with open(img, 'rb') as f:
+        out = f.read()
+    ok = done == 4 and eight == 1 and again == (0, 1) and out[-2352:] == bytes(data) and out[4 * 2352:5 * 2352] == secs[4]
+    hx, hs = [[0, 0], [0, 0]], [[0, 0], [0, 0]]
+    for i in range(4):
+        o, n = secs[i], out[i * 2352:(i + 1) * 2352]
+        st = (o[19] & 3) == 1
+        if n[19] != o[19] | 0x80 or n[23] != o[23] | 0x80 or n[2348:2352] != bytes(4):
+            ok = False
+        if x.decode_xa(o[24:24 + 2304], st, hx) != x.decode_spu(n[24:24 + 2304], st, hs):
+            ok = False
+    check('xa: SPU ADPCM repack is lossless', ok, f'done {done} eight {eight} again {again}')
+
+
 def test_launcher(tmp):
     env = dict(os.environ, AC3RESUB_HOME=os.path.join(tmp, 'home'))
     r = subprocess.run([sys.executable, os.path.join(REPO, 'ac3resub.py'), 'status'], capture_output=True, text=True,
@@ -237,7 +273,7 @@ def main():
         proc = subprocess.run([sys.executable, os.path.join(HERE, 'ps2_runtime_regression.py')])
         check('PS2 runtime regressions (host)', proc.returncode == 0)
     with tempfile.TemporaryDirectory() as tmp:
-        for t in (test_vcdiff, test_iso, test_xa, test_card_icon, test_launcher):
+        for t in (test_vcdiff, test_iso, test_xa, test_xa_spu, test_card_icon, test_launcher):
             d = os.path.join(tmp, t.__name__)
             os.makedirs(d)
             t(d)
