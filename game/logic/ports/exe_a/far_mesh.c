@@ -33,8 +33,8 @@
 
 #define FM_TILE       2048
 #define FM_CUT        28673
-#define FM_MAX_VERTS  20000
-#define FM_MAX_STRIPS 4000
+#define FM_MAX_VERTS  8192
+#define FM_MAX_STRIPS 1024
 #define FM_SPAN       320            /* columns a row can span (the coarsest ring's reach) */
 #define FM_W          512            /* (a power of two: column -> slot is a mask) */
 
