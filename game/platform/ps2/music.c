@@ -19,6 +19,7 @@
 #endif
 
 #include "platform/spu.h"
+#include "platform/ps2/cdread.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -45,7 +46,6 @@ static int entry_count;
 
 static FILE *track_file;
 static char track_open[16];
-static long track_pos = -1;         /* next frame the open file will read */
 
 void music_init(void)
 {
@@ -76,17 +76,82 @@ void music_init(void)
     rt_log("music: %d remastered track ranges\n", entry_count);
 }
 
+/* ---- the track's frames, read ahead ----
+ * Two banks of PCM_BANK frames, starting on 512-frame (2 KB) edges.
+ * play_track takes frames from them; when it reads into one, the bank
+ * after it is read: on a disc (DVD-R, OPL image) with libcdvd while the
+ * game goes on (platform/ps2/cdread.c: reading this file between the
+ * game's own sectors through the disc's file system stalled it for up to
+ * 0.17 s a read), elsewhere at once, in big reads. A jump (the game seeks,
+ * loops) reads where it lands. On a disc nothing waits for a read: until
+ * its sectors are in, the frames play as silence (as the PS1's drive would
+ * be silent through a seek), so the game never stalls on the music. */
+#define PCM_BANK 131072             /* frames: 512 KB, 2.7 s at 48 kHz (on a disc,
+                                     * each read costs the game's own stream a seek) */
+static s16 bank_data[2][PCM_BANK * 2] __attribute__((aligned(64)));
+static long bank_start[2] = { -1, -1 };
+static int bank_frames[2];
+static long track_frames;           /* the file's length */
+static u32 track_lbn;               /* its first disc sector (on a disc) */
+static int track_cd;
+static CdJob bank_job[2];
+
+/* bank k's read is in (or failed) */
+static void bank_settle(int k, int wait)
+{
+    CdJob *j = &bank_job[k];
+    if (j->state == 0) return;
+    if (!wait) { cdr_poll(); if (j->state == 1 || j->state == 2) return; }
+    if (!cdr_wait(j)) bank_start[k] = -1;
+    j->state = 0;
+}
+
+static void read_bank(int k, long start, int wait)
+{
+    start &= ~511L;
+    bank_settle(k, 1);
+    bank_start[k] = -1;
+    if (start >= track_frames) return;
+    const long frames = track_frames - start < PCM_BANK ? track_frames - start : PCM_BANK;
+    if (track_cd) {
+        bank_job[k].lbn = track_lbn + (u32)(start * 4 / 2048);
+        bank_job[k].sectors = (u32)((frames * 4 + 2047) / 2048);
+        bank_job[k].buf = bank_data[k];
+        bank_job[k].state = 0;
+        cdr_submit(&bank_job[k]);
+        bank_start[k] = start; bank_frames[k] = (int)frames;
+        if (wait) bank_settle(k, 1);
+        return;
+    }
+    if (fseek(track_file, start * 4L, SEEK_SET) != 0) return;
+    const int got = (int)fread(bank_data[k], 4, (size_t)frames, track_file);
+    if (got > 0) { bank_start[k] = start; bank_frames[k] = got; }
+}
+
 static int open_track(const char *name)
 {
     if (track_file && !strcmp(track_open, name))
         return 1;
+    bank_settle(0, 1); bank_settle(1, 1);
     if (track_file)
         fclose(track_file);
+    bank_start[0] = bank_start[1] = -1;
     char path[40];
     snprintf(path, sizeof path, "MUSIC/%s", name);
     track_file = storage_open_mode(path, "rb");
     snprintf(track_open, sizeof track_open, "%s", track_file ? name : "");
-    track_pos = -1;
+    track_cd = 0;
+    if (track_file) {
+        fseek(track_file, 0, SEEK_END);
+        track_frames = ftell(track_file) / 4;
+        extern int storage_read_only(void);
+        char iso[48];
+        u32 size;
+        cdr_iso_name(iso, sizeof iso, path);
+        track_cd = storage_read_only() && cdr_find(iso, &track_lbn, &size);
+        if (storage_read_only())
+            rt_log("music: %s %s\n", path, track_cd ? "read with libcdvd" : "not found on the disc: read through its file system");
+    }
     return track_file != NULL;
 }
 
@@ -94,19 +159,39 @@ static int open_track(const char *name)
 static void play_track(long pos, int count)
 {
     uint32_t started = prof_now();
-    /* One sector at 18.9 kHz expands to 5120 stereo frames. */
-    static s16 buffer[5120 * 2] __attribute__((aligned(64)));
+    static const s16 zero[1024 * 2];
     while (count > 0) {
-        int n = count > 5120 ? 5120 : count, got = 0;
-        if (pos < 0 && pos > -n) n = (int)-pos;
-        if (pos >= 0 && (pos == track_pos || fseek(track_file, pos * 4L, SEEK_SET) == 0)) {
-            got = (int)fread(buffer, 4, (size_t)n, track_file);
-            track_pos = pos + got;
+        if (pos < 0 || pos >= track_frames) {           /* outside the track: silence */
+            const long room = pos < 0 ? -pos : count;
+            const int m = (int)(room < count ? room : count) < 1024 ? (int)(room < count ? room : count) : 1024;
+            spu2_pcm_push(zero, m);
+            pos += m; count -= m;
+            continue;
         }
-        if (got < n) memset(buffer + got * 2, 0, (size_t)(n - got) * 4);
-        spu2_pcm_push(buffer, n);
-        pos += n;
-        count -= n;
+        int k = -1;
+        for (int i = 0; i < 2; i++)
+            if (bank_start[i] >= 0 && pos >= bank_start[i] && pos < bank_start[i] + bank_frames[i]) k = i;
+        if (k < 0) {                                    /* a jump: read where it lands */
+            k = bank_start[0] < 0 ? 0 : bank_start[1] < 0 ? 1 : (bank_start[0] < bank_start[1] ? 0 : 1);
+            if (track_cd && bank_job[k].state) bank_settle(k, 0);
+            if (track_cd && bank_job[k].state) k = 1 - k;   /* (the other bank, if this one is still reading) */
+            read_bank(k, pos, !track_cd);
+            if (bank_start[k] < 0) { pos = track_frames; continue; }
+        }
+        bank_settle(k, !track_cd);                      /* (read ahead: on a disc, only if it is in) */
+        if (bank_job[k].state) {                        /* still on its way: silence meanwhile */
+            const int m = count < 1024 ? count : 1024;
+            spu2_pcm_push(zero, m);
+            pos += m; count -= m;
+            continue;
+        }
+        if (bank_start[k] < 0) { pos = track_frames; continue; }
+        const long off = pos - bank_start[k];
+        const int n = (int)(bank_frames[k] - off) < count ? (int)(bank_frames[k] - off) : count;
+        spu2_pcm_push(&bank_data[k][off * 2], n);
+        pos += n; count -= n;
+        const long next = bank_start[k] + bank_frames[k];
+        if (bank_frames[k] == PCM_BANK && bank_start[1 - k] != next && !bank_job[1 - k].state) read_bank(1 - k, next, 0);
     }
     hw_max(&hw_stats.pcm_max, prof_now() - started);
 }

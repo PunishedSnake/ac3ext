@@ -328,10 +328,21 @@ static int read_next(void)
     return 1;
 }
 
-/* Reads until a data sector is buffered (skipping interleaved audio). */
-static int read_data(void)
+/* The PS2 build reading from a disc: is the next sector in yet
+ * (platform/ps2/disc.c)? Elsewhere always. */
+#ifdef _EE
+int disc_sector_ready(u32 lba);
+#else
+static inline int disc_sector_ready(u32 lba) { (void)lba; return 1; }
+#endif
+
+/* Reads until a data sector is buffered (skipping interleaved audio).
+ * wait 0: stop (0) at a sector not read in yet. */
+static int read_data_(int wait)
 {
     for (int tries = 0; tries < 4096; tries++) {
+        if (!wait && !disc_sector_ready(cd.lba))
+            return 0;
         int r = read_next();
         if (r < 0)
             return 0;
@@ -340,6 +351,7 @@ static int read_data(void)
     }
     return 0;
 }
+static int read_data(void) { return read_data_(1); }
 
 static u8 drive_status(void)
 {
@@ -436,9 +448,13 @@ static void command(u32 com, u32 param, u32 result)
 /* Sectors per second at the current speed. */
 static int drive_rate(void) { return (cd.mode & MODE_SPEED) ? 150 : 75; }
 
-/* Streams one sector; a data sector raises the ready and data callbacks. */
+
+/* Streams one sector; a data sector raises the ready and data callbacks.
+ * -2: not read in yet (the drive waits, as through a seek). */
 static int deliver_one(void)
 {
+    if (!disc_sector_ready(cd.lba))
+        return -2;
     int r = read_next();
     if (r <= 0)
         return r;
@@ -456,7 +472,9 @@ void dev_cd_tick(void)
         return;
     }
     while (cd.credit >= FIELDS_PER_SECOND) {
-        if (deliver_one() < 0)
+        const int r = deliver_one();
+        if (r == -2) { cd.credit = FIELDS_PER_SECOND; break; }   /* (waiting for the disc: no burst after) */
+        if (r < 0)
             break;
         cd.credit -= FIELDS_PER_SECOND;
         if (!cd.streaming)
@@ -558,7 +576,7 @@ u32 psx_cd_ready(u32 mode, u32 result)
 {
     (void)mode;
     if (cd.streaming && !cd.buffer_full)
-        read_data();
+        read_data_(0);      /* (a disc still seeking: not ready yet) */
     write_status(result);
     return cd.streaming && cd.buffer_full;
 }

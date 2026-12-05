@@ -32,6 +32,7 @@
 #endif
 
 #include "platform/disc.h"
+#include "platform/ps2/cdread.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -168,6 +169,7 @@ static void ahead_close(void)
 
 static void ahead_open(const char *delta_path)
 {
+    /* Opt-in on USB (DISCFAST.CFG); a disc reads with libcdvd (cd_fetch). */
     FILE *marker = storage_open_mode("DISCFAST.CFG", "rb");
     if (!marker) return;
     fclose(marker);
@@ -271,11 +273,163 @@ static void ahead_after_read(u32 lba)
     hw_stats.prefetch_queued++;
 }
 
+/* ---- on a disc: libcdvd (platform/ps2/cdread.c) ----
+ * DISC1.BIN's (and the .DLT's) sectors come from sceCdRead: the 2048-byte
+ * disc sectors under the wanted raw sectors into a bounce buffer, then into
+ * the cache. The window after each one is read ahead while the game works;
+ * the next miss there waits only for what is left of that read. */
+static int cd_mode;
+static u32 cd_image_lbn, cd_delta_lbn;
+/* Windows of raw sectors kept from the disc: the game reads two or three
+ * places in turn (its music, a voice, data), so one window (the old cache)
+ * was read again at every switch, a seek each time. */
+#define CD_WINDOW 48u             /* raw sectors a command: 0.32 s of the game's 2x stream */
+#define CD_SLOTS 6
+#define CD_BOUNCE ((CD_WINDOW * RAW_SECTOR + 2047u) / 2048u + 1u)
+static u8 cd_bounce[CD_SLOTS][CD_BOUNCE * 2048] __attribute__((aligned(64)));
+static struct { u32 lba, count; long offset; s32 msf; u32 used; int valid; } cd_slot[CD_SLOTS];
+static u32 cd_clock;
+#define CD_STREAMS (CD_SLOTS / 2)
+static struct { CdJob job; int slot; } cda[CD_STREAMS];   /* each stream's read ahead */
+
+/* The game reads several places in turn: its music, a voice, sound data,
+ * each a short stream of its own, returned to every second or two (with
+ * one cache window, each switch was a seek and a read). So the slots are
+ * three streams of two windows each, the one being read and the next one,
+ * read ahead; a read that continues no stream takes the least recently
+ * used stream's slots. */
+static u32 cd_stream_used[CD_STREAMS], cd_stream_end[CD_STREAMS];
+static int cd_busy(int i) { return cda[i >> 1].job.state && cda[i >> 1].slot == i; }
+
+/* slot i is to hold the window from lba: its disc command */
+static int cd_prepare(int i, u32 lba, CdJob *j)
+{
+    long offset; u32 n; s32 msf;
+    FILE *f = source_of(lba, &offset, &n, &msf);
+    if (!f || !n) return 0;
+    cd_slot[i].valid = 0;
+    cd_slot[i].lba = lba;
+    cd_slot[i].count = n < CD_WINDOW ? n : CD_WINDOW;
+    cd_slot[i].offset = offset;
+    cd_slot[i].msf = msf;
+    const u32 first = (u32)(offset / 2048), last = (u32)((offset + (long)cd_slot[i].count * RAW_SECTOR + 2047) / 2048);
+    j->lbn = (f == image ? cd_image_lbn : cd_delta_lbn) + first;
+    j->sectors = last - first;
+    j->buf = cd_bounce[i];
+    j->state = 0;
+    return 1;
+}
+
+static void cd_settle(int i)
+{
+    cd_slot[i].valid = 1;
+    u8 *data = cd_bounce[i] + cd_slot[i].offset % 2048;
+    for (u32 k = 0; cd_slot[i].msf && k < cd_slot[i].count; k++)
+        move_header(data + k * RAW_SECTOR, cd_slot[i].msf);
+}
+
+/* the window after slot from's, into the other slot of its stream */
+static void cd_ahead(int from)
+{
+    const int p = from >> 1, v = from ^ 1;
+    const u32 next = cd_slot[from].lba + cd_slot[from].count;
+    if (cda[p].job.state || next >= image_sectors) return;
+    for (int i = 0; i < CD_SLOTS; i++)
+        if (cd_slot[i].valid && next - cd_slot[i].lba < cd_slot[i].count) return;   /* (already here) */
+    if (!cd_prepare(v, next, &cda[p].job)) return;
+    cda[p].slot = v;
+    cdr_submit(&cda[p].job);
+    hw_stats.prefetch_queued++;
+}
+
+/* finished reads ahead become kept windows */
+static void cd_collect(void)
+{
+    cdr_poll();
+    for (int p = 0; p < CD_STREAMS; p++) {
+        if (cda[p].job.state == 3) { cd_settle(cda[p].slot); cda[p].job.state = 0; hw_stats.prefetch_hits++; }
+        else if (cda[p].job.state == 4) cda[p].job.state = 0;
+    }
+}
+
+/* the window holding lba into the cache: kept, read ahead, or read now */
+static int cd_fetch(u32 lba)
+{
+    int s = -1;
+    cd_collect();
+    for (int i = 0; i < CD_SLOTS; i++)
+        if (cd_slot[i].valid && lba - cd_slot[i].lba < cd_slot[i].count) s = i;
+    for (int p = 0; s < 0 && p < CD_STREAMS; p++)
+        if (cda[p].job.state && lba - cd_slot[cda[p].slot].lba < cd_slot[cda[p].slot].count) {
+            hw_stats.prefetch_late++;
+            const int ok = cdr_wait(&cda[p].job);
+            cda[p].job.state = 0;
+            if (!ok) return 0;
+            s = cda[p].slot;
+            cd_settle(s);
+        }
+    if (s < 0) {
+        int p = -1;                                   /* the stream it continues, or the oldest */
+        for (int q = 0; q < CD_STREAMS && p < 0; q++) if (cd_stream_end[q] == lba) p = q;
+        if (p < 0) { p = 0; for (int q = 1; q < CD_STREAMS; q++) if (cd_stream_used[q] < cd_stream_used[p]) p = q; }
+        if (cda[p].job.state) { cdr_wait(&cda[p].job); cda[p].job.state = 0; cd_settle(cda[p].slot); }
+        s = 2 * p + (cd_slot[2 * p].used > cd_slot[2 * p + 1].used);   /* (its older slot) */
+        CdJob j;
+        if (s < 0 || !cd_prepare(s, lba, &j)) return 0;
+        cdr_submit(&j);
+        if (!cdr_wait(&j)) return 0;
+        cd_settle(s);
+    }
+    cd_slot[s].used = cd_stream_used[s >> 1] = ++cd_clock;
+    cache = cd_bounce[s] + cd_slot[s].offset % 2048;
+    cache_lba = cd_slot[s].lba;
+    cache_count = cd_slot[s].count;
+    cd_stream_end[s >> 1] = cache_lba + cache_count;
+    cd_ahead(s);                  /* (the next window too: jumps are mostly short streams) */
+    return 1;
+}
+
+/* Is sector lba at hand? A disc's streams (the music, voices, movies, which
+ * the drive delivers at its own pace, platform/cd.c) ask before each
+ * sector: when it is not, its read starts in the background and the drive
+ * waits, as the PS1's would through a seek, instead of the whole game. */
+int disc_sector_ready(u32 lba)
+{
+    if (!cd_mode || lba - cache_lba < cache_count) return 1;
+    cd_collect();
+    for (int i = 0; i < CD_SLOTS; i++)
+        if (cd_slot[i].valid && lba - cd_slot[i].lba < cd_slot[i].count) return 1;
+    for (int q = 0; q < CD_STREAMS; q++)
+        if (cda[q].job.state && lba - cd_slot[cda[q].slot].lba < cd_slot[cda[q].slot].count) return 0;   /* (on its way) */
+    int p = -1;
+    for (int q = 0; q < CD_STREAMS && p < 0; q++) if (cd_stream_end[q] == lba) p = q;
+    if (p < 0) { p = 0; for (int q = 1; q < CD_STREAMS; q++) if (cd_stream_used[q] < cd_stream_used[p]) p = q; }
+    if (cda[p].job.state) return 0;                   /* (its stream's slot is busy: next time) */
+    const int v = 2 * p + (cd_slot[2 * p].used > cd_slot[2 * p + 1].used);
+    if (!cd_prepare(v, lba, &cda[p].job)) return 1;   /* (not on the disc: let the read fail as before) */
+    cda[p].slot = v;
+    cd_stream_used[p] = ++cd_clock;
+    cdr_submit(&cda[p].job);
+    hw_stats.prefetch_queued++;
+    return 0;
+}
+
+void disc_service(void) { if (cd_mode || cdr_init_done()) cdr_poll(); }
+
 static int raw_read(u32 lba, const u8 **sector)
 {
     if (!image || lba >= image_sectors)
         return 0;
-    if (lba - cache_lba >= cache_count && !ahead_take(lba)) {
+    if (cd_mode && lba - cache_lba >= cache_count) {
+        uint32_t started = prof_now();
+        hw_stats.disc_misses++;
+        spu2_service_stream();
+        const int ok = cd_fetch(lba);
+        if (!ok) { cache_lba = 0xFFFFFFFFu; cache_count = 0; }
+        spu2_service_stream();
+        hw_max(&hw_stats.disc_max, prof_now() - started);
+        if (!ok) { hw_stats.disc_errors++; return 0; }
+    } else if (lba - cache_lba >= cache_count && !ahead_take(lba)) {
         /* Invalidate first: a failed seek or read must not leave a cache
          * that claims to hold the requested sectors. */
         cache_lba = 0xFFFFFFFFu;
@@ -360,7 +514,24 @@ int disc_open_language(const char *delta_path)
     if (delta_path && !open_delta(delta_path))
         return 0;
     if (image_sectors <= 16) return 0;
-    ahead_open(delta_path);
+    {   /* on a disc: libcdvd for the big reads */
+        extern int storage_read_only(void);
+        extern void rt_log(const char *, ...);
+        u32 size;
+        char iso[64];
+        cd_mode = 0;
+        for (int p = 0; p < CD_STREAMS; p++) { if (cda[p].job.state == 1 || cda[p].job.state == 2) cdr_wait(&cda[p].job); cda[p].job.state = 0; cd_stream_end[p] = ~0u; }
+        for (int i = 0; i < CD_SLOTS; i++) cd_slot[i].valid = 0;
+        if (storage_read_only() && cdr_find("\\DISC1.BIN;1", &cd_image_lbn, &size)) {
+            cd_mode = 1;
+            if (delta_path) {
+                cdr_iso_name(iso, sizeof iso, delta_path);
+                if (!cdr_find(iso, &cd_delta_lbn, &size)) cd_mode = 0;
+            }
+            rt_log("disc: %s\n", cd_mode ? "read with libcdvd (whole commands, read ahead)" : "the language file is not on the disc's file system: read through it");
+        }
+    }
+    if (!cd_mode) ahead_open(delta_path);
     return 1;
 }
 

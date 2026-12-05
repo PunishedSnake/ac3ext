@@ -45,7 +45,7 @@ Loaded after an IOP reset (`SifIopReset` + `sbv_patch_enable_lmb`,
 | `sio2man`, `padman` | `libpad` | controllers: DualShock 2 → PS1 DualShock reports |
 | `mcman`, `mcserv` | `libmc` | optional: PS1 card images on the PS2 memory card (default: MEMCARD1/2.MCR in the game folder) |
 | `libsd`, `sdrdrv` | `libsdr` | SPU2: voices, sample RAM transfers, reverb, PCM input for streamed music |
-| `cdvdman`/`cdvdfsv` (rom) | `libcdvd` | optional: game data from a burned disc |
+| `cdvdman`/`cdvdfsv` (rom) | `libcdvd` | a burned disc or disc image: DISC1.BIN and MUSIC/*.PCM read with `sceCdRead` (platform/ps2/cdread.c) |
 
 `audsrv` is no longer needed once sound runs on SPU2 voices; it stays as the
 fallback while the SPU2 path is brought up.
@@ -291,6 +291,29 @@ switches: they are development tools, not settings.
   HUD). The rest are vertices the game computes on the CPU from projected
   ones (subdivision midpoints, sprite corners, clipped segments): those need
   their drawing code to carry 12.4 coordinates (docs/ROADMAP.md).
+
+### Playing from a disc (DVD-R, OPL disc image)
+
+Reading DISC1.BIN through the disc's file system (`cdrom0:`) stalled the game
+for 0.6-1.1 s a read in PCSX2, and every remastered-music read seeked the
+drive away from the game's own stream. On a disc (`storage_read_only()`), so:
+
+- `disc.c` finds DISC1.BIN (and the language's `.DLT`) with
+  `sceCdSearchFile` and reads them with `sceCdRead` into bounce buffers:
+  three streams (the game alternates music, voices and data) of two 48-sector
+  windows each, the next window of a stream read ahead in the background.
+- The PS1 drive's streams (`platform/cd.c`: XA music, voices, movies, ReadN
+  data) ask `disc_sector_ready` before each sector. A sector not in yet starts
+  its read and the emulated drive waits, as through a PS1 seek, instead of the
+  whole game. Block reads (`CdRead`) still wait for their sectors.
+- `music.c` reads MUSIC/Tnn.PCM in 2.7 s banks with `sceCdRead`, queued after
+  the game's reads, and never waits for one: until a bank is in, its frames
+  play as silence. (`sceCdSearchFile` fails while a read is running, so
+  `cdr_find` lets the queue finish first.)
+
+PCSX2, same mission: slow (over 1.1 s) 60-frame intervals went from most of
+them to 5 of 223, all on loading screens; worst music read inside a frame
+0.25 ms (was 1.8 s).
 
 ### Experimental USB disc read-ahead
 

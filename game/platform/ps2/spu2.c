@@ -120,9 +120,11 @@ static void xa_voice_cd(const s32 vol[2], int mix);
 void xa_voice_service(void);
 static void xa_voice_master(const s16 vol[2], const s16 mode[2]);
 
+void disc_service(void);   /* disc.c: the next disc read starts as soon as the drive is free */
 void spu2_flush(void)
 {
     ZONE(Z_SPU);
+    disc_service();
     if (!ready)
         return;
     spu2_service_stream();
