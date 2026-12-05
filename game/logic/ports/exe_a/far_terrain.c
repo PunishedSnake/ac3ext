@@ -186,9 +186,8 @@ int near_vu_begin(void)
     const float dqa = (float)(s16)gte_cfc2(27), dqb = (float)(s32)gte_cfc2(28);
     fr->A = fr->h * 65536.0f; fr->qmax = 131071.0f; fr->K1 = dqa * (float)(1 << gte_fog_shift) / 4096.0f; fr->K0 = dqb / 4096.0f;
     for (u32 c = 0; c < 3; ++c) fr->fc[c] = (s32)gte_cfc2(21 + c);
-    /* the terrain fade band, when the renderer has it on (frame_draw.c:
-     * not with the detailed far tiles behind; gs_fade.c's numbers) */
-    if (g_terrain_fade && !g_far_tiles) { fr->farthest = (float)(g_terrain_near_cut - 1500); fr->fade_from = fr->farthest - 6000.0f; }
+    /* the terrain fade band, when the renderer has it on (gs_fade.c's numbers) */
+    if (g_terrain_fade) { fr->farthest = (float)(g_terrain_near_cut - 1500); fr->fade_from = fr->farthest - 6000.0f; }
     else { fr->farthest = 1e9f; fr->fade_from = 1e9f; }
     /* The game swaps the terrain's palettes per depth band: band i's go in
      * at entry buckets[i] (palette_depth.c, sky_copy.c), so a polygon at
@@ -483,7 +482,10 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
                  far_colour, (float)near_cut - 8192.0f, (float)FT_CUT * k_mesh[rings], tan_x);
         return;
     }
-    const float nearest = (float)near_cut - 64.0f;
+    /* With the terrain fade the game's last tiles blend out over these: the
+     * far tiles start under that fade (the renderer's FADE_REACH and
+     * FADE_LENGTH, gs_fade.c), so no tile edge shows at the cut. */
+    const float nearest = (float)near_cut - 64.0f - (g_terrain_fade ? 1500.0f + 6000.0f : 0.0f);
     /* time budget: the reach shrinks while the last frames ran over it and
      * grows back while there is room (the fade always sits at the edge) */
     static float s_scale = 1.0f;
@@ -493,8 +495,17 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
     static const float k_detail[4] = { 1.0f, 1.75f, 2.0f, 2.5f };
     const float full = (float)FT_CUT * k_detail[rings] - 128.0f;
     const float farthest = nearest + (full - nearest) * s_scale;
-    const float fade_from = farthest - (farthest - nearest) * 0.25f;   /* last quarter fades out */
-    const float reach = farthest + FT_TILE_REACH;
+    /* the last quarter fades out, at least 6000 units of it (the game's
+     * own terrain fade length): a short reach no longer cuts off in steps */
+    float fade_from = farthest - (farthest - nearest) * 0.25f;
+    if (farthest - fade_from < 6000.0f) fade_from = farthest - 6000.0f;
+    if (fade_from < nearest) fade_from = nearest;
+    /* Tiles are picked by their centre's depth; one whose centre is past
+     * the edge still reaches into the fade with its near corners, so tiles
+     * are taken out to a tile's reach past it (their vertices past the
+     * edge fade to nothing): the land ends in a gradient, not in squares. */
+    const float pick_to = farthest + FT_TILE_REACH;
+    const float reach = pick_to + FT_TILE_REACH;
     const float fog_k = (float)(1 << gte_fog_shift);
     const float bucket_k = FT_BUCKETS / (reach - nearest + 4096.0f);
 
@@ -521,7 +532,7 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
             float lo = -sqrtf(half), hi = -lo;
             /* depth: nearest - margin <= r20 rx + (r21 ry + r22 rz) < farthest */
             const float d0 = r[2][1] * ry + r[2][2] * rz;
-            clip_run(&lo, &hi, r[2][0], d0, farthest);
+            clip_run(&lo, &hi, r[2][0], d0, pick_to);
             clip_run(&lo, &hi, -r[2][0], -d0, -nearest);
             /* sides: |vx| <= vz tan_x + reach sec_x, vx and vz at the tile middle */
             const float x0 = r[0][1] * my + r[0][2] * rz, z0 = r[2][1] * my + r[2][2] * rz;
@@ -535,7 +546,7 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
                 const float rx = (float)((tx - 128) * FT_TILE + FT_TILE / 2 - camX);
                 if (rx * rx + rz * rz > reach * reach) continue;
                 const float depth = r[2][0] * rx + r[2][1] * ry + r[2][2] * rz;
-                if (depth < nearest || depth >= farthest) continue;
+                if (depth < nearest || depth >= pick_to) continue;
                 const float vx = r[0][0] * rx + r[0][1] * my + r[0][2] * rz;
                 const float vy = r[1][0] * rx + r[1][1] * my + r[1][2] * rz;
                 const float vz = r[2][0] * rx + r[2][1] * my + r[2][2] * rz;
