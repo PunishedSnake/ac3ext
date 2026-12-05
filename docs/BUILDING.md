@@ -140,16 +140,16 @@ python3 tools/resub_build.py "Disc 1.cue" "Disc 2.cue" -o gamefiles \
   into `MUSIC/` (tools/music/match_remaster.py); it plays in every language.
 - Needs about 3 GB of temporary space in the folder; your inputs
   are only read. Keep the folder for yourself: it is made from your discs.
-- `--image OUT` (with `--elf`; the "Disc image (.bin / .cue)" box in the
-  window) also writes `OUT.bin` + `OUT.cue`, a bootable PS2 DVD image of the
-  folder, for burning or for OPL (HDD, USB, SMB). `python3 tools/resub_image.py
+- `--image OUT` (with `--elf`; the "Disc image (.iso)" box in the
+  window) also writes `OUT.iso`, a bootable PS2 DVD image of the
+  folder, for burning, for OPL (HDD, USB, SMB) or PCSX2. `python3 tools/resub_image.py
   gamefiles --elf build/native/ac3native.elf -o AC3_RESUB` makes one from a
   finished folder. Like the folder, the image is yours alone.
 
 ### The disc image
 
-- ISO9660 + UDF 1.02 bridge, 2048-byte sectors (`TRACK 01 MODE1/2048`; the
-  `.bin` is a plain ISO, rename it to `.iso` if your tool wants that). With
+- ISO9660 + UDF 1.02 bridge, 2048-byte sectors, a plain `.iso`. No `.cue`:
+  cue sheets describe CD tracks, and PCSX2 refuses a DVD image through one. With
   the game data it is about 1.4 GB, so it is always a DVD: burn it to DVD-R
   as a data disc, or install it with OPL Manager / hdl_dump as a DVD.
 - `SYSTEM.CNF` boots `cdrom0:\RESB_030.03;1` (the ELF, rewritten with its

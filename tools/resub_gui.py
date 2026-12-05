@@ -6,7 +6,7 @@
 Pick your two Japanese discs, the folders holding translation patches, the
 2024 soundtrack (optional), the game ELF and an output folder, then BUILD.
 With "Disc image" ticked it also writes a bootable PS2 DVD image beside the
-output folder (AC3_RESUB.bin + .cue) for a DVD-R or OPL.
+output folder (AC3_RESUB.iso) for a DVD-R, OPL or PCSX2.
 The log shows what the builder does; the result is the same as running
 resub_build.py by hand. Needs Python 3 with tkinter (on Linux: the
 python3-tk package; macOS: the python.org installer, or brew install
@@ -97,11 +97,11 @@ class App:
         self.out = Field(form, 10, 'Output folder', lambda: filedialog.askdirectory(mustexist=False),
                          'Copy it to the USB stick as mass:/AC3EXT/ (about 1.4 GB plus 30 MB per language)')
         self.image = tk.BooleanVar(value=False)
-        ttk.Checkbutton(form, text='Disc image (.bin / .cue)', variable=self.image, style='Panel.TCheckbutton').grid(
+        ttk.Checkbutton(form, text='Disc image (.iso)', variable=self.image, style='Panel.TCheckbutton').grid(
             row=12, column=1, sticky='w', padx=8, pady=(6, 0))
-        ttk.Label(form, text='Also writes AC3_RESUB.bin + .cue beside the output folder: burn to a DVD-R, install for OPL '
-                             'on the internal HDD (hdl_dump / HDL Batch Installer), or rename the .bin to .iso for OPL '
-                             'on USB / SMB. Needs the game ELF; about 1.5 GB more (too big for a CD).',
+        ttk.Label(form, text='Also writes AC3_RESUB.iso beside the output folder: burn to a DVD-R, install for OPL '
+                             'on the internal HDD (hdl_dump / HDL Batch Installer), put in DVD/ for OPL on USB / SMB, '
+                             'or boot in PCSX2. Needs the game ELF; about 1.5 GB more (too big for a CD).',
                   style='Hint.TLabel', wraplength=560, justify='left').grid(row=13, column=1, sticky='w', padx=8)
         default_elf = os.path.join(REPO, 'build', 'native', 'ac3native.elf')
         if os.path.exists(default_elf):
@@ -280,7 +280,7 @@ class App:
         if code == 0:
             self.progress['value'] = 100
             self.status.set('Done. Copy the output folder to your USB stick as mass:/AC3EXT/' +
-                            (', or use AC3_RESUB.bin / .cue (DVD-R, OPL).' if self.image.get() else '.'))
+                            (', or use AC3_RESUB.iso (DVD-R, OPL, PCSX2).' if self.image.get() else '.'))
         else:
             self.status.set('The build stopped: see the log.')
             messagebox.showerror('Builder', 'The build stopped; the log says why.')

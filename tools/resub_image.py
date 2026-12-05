@@ -3,12 +3,12 @@
 
     python3 tools/resub_image.py GAME_FOLDER --elf ac3native.elf [-o OUT_BASE]
 
-Writes OUT_BASE.bin + OUT_BASE.cue (default: next to the folder, named
-AC3_RESUB): an ISO9660 DVD image, one MODE1/2048 track, so the .bin is also
-a plain .iso.
-  - DVD-R: burn the .cue (a modded console boots it);
-  - OPL, internal HDD: install the .cue with hdl_dump / HDL Batch Installer;
-  - OPL, USB or SMB: rename the .bin to .iso and put it in the DVD folder.
+Writes OUT_BASE.iso (default: next to the folder, named AC3_RESUB): an
+ISO9660 DVD image.
+  - DVD-R: burn it (a modded console boots it);
+  - OPL, internal HDD: install it with hdl_dump / HDL Batch Installer;
+  - OPL, USB or SMB: put it in the DVD folder;
+  - PCSX2: boot it directly.
 The game data is too large for a CD (DISC1.BIN alone is ~1.3 GB).
 tools/resub_build.py --image does the same right after building the folder.
 """
@@ -37,7 +37,7 @@ def main():
             last[0] = p // 5
             print(f'image: {p}%', flush=True)
     write_disc_image(a.folder, out, elf, log=lambda m: print(m, flush=True), progress=progress)
-    print(f'done: {out}.bin / {out}.cue')
+    print(f'done: {out}.iso')
 
 
 if __name__ == '__main__':

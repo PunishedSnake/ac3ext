@@ -478,6 +478,15 @@ static void hooks_range(void)
 }
 
 static int s_world_on;   /* the walk is in the 3D world (set once per list) */
+
+/* Where sub-pixel vertices apply to what the walk draws now: 2 in the 3D
+ * world (fractions by packet or by value), 1 outside it (by packet only),
+ * 0 in the HUD (none). A by-value lookup is keyed by a vertex's integer
+ * screen position, so outside the world a 2D corner that happened to land
+ * on a projected vertex took its fraction: menu panels and text shimmered
+ * as the 3D background turned, and the HUD's lock boxes came out uneven
+ * (one corner off by a fraction). The HUD stays whole pixels, as on the PS1. */
+int display_subpixel_scope(void) { return s_in_hud ? 0 : s_world_on ? 2 : 1; }
 static NativePool *s_walk_pl;   /* the pool whose world the walk is in */
 /* An empty entry of the world's table with no native polygons there and
  * none of the special nodes: nothing to do (most of the 4096). */

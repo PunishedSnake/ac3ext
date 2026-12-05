@@ -9,7 +9,7 @@ and starts it. Works on Linux, macOS and Windows.
                                          the builder without a window (options as
                                          tools/resub_build.py; --elf is filled in)
     python3 ac3resub.py image FOLDER -o OUT_BASE
-                                         a disc image (.bin/.cue) of a finished folder
+                                         a disc image (.iso) of a finished folder
     python3 ac3resub.py fetch            get or update everything, then stop
     python3 ac3resub.py status           what is installed, and where
 

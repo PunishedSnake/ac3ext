@@ -179,7 +179,7 @@ game folder when the page closes; the file can still be edited by hand.
 | DISPLAY | FILTERING | `filter` | OFF, ON (bilinear on the ground; sprites and models stay sharp) |
 | DISPLAY | VIDEO OUTPUT | `output` | 480I, 480P (component / D-terminal) |
 | EXTRAS | TERRAIN EDGE | `terrain_fade` | FADE, POP IN |
-| EXTRAS | VIEW DISTANCE | `view_distance` | 4X, ORIGINAL, 8X, 16X |
+| EXTRAS | VIEW DISTANCE | `view_distance` | ORIGINAL, 4X, 8X, 16X |
 | EXTRAS | LANGUAGE MENU | `language_menu` | ON (ask at boot), OFF |
 | EXTRAS | BUG FIXES | `fixes` | FIXED, ORIGINAL (legacy bugs, docs/ENHANCEMENTS.md) |
 | EXTRAS | PRESSURE THROTTLE | `pressure` | ON (accelerate/brake follow how hard they are pressed), OFF |
@@ -216,6 +216,11 @@ switches: they are development tools, not settings.
   ones gets the same sum of their fractions; not in a Gouraud mesh or on the
   terrain, where neighbours complete a shared corner from different
   corners (the briefing's 3D map showed black cracks, new each frame).
+  Fractions found by a vertex's integer position apply in the 3D world
+  only, and none in the HUD (gpu_hooks.c `display_subpixel_scope`): a 2D
+  corner that landed on a projected vertex took its fraction, so menu
+  panels shimmered as the 3D background turned and lock boxes came out
+  uneven.
 - **Widescreen** (optional): SCREEN 16:9 (`widescreen=1`).
   The 3D world is projected with X squeezed to 3/4 (a 16:9 field of view in
   the 4:3 picture; set the TV to stretch / 16:9). The terrain outline, sky,
@@ -254,7 +259,7 @@ switches: they are development tools, not settings.
   `2` (FULL) spreads it over the whole width. Markers projected from the
   world (lock boxes, arrows) are pre-squeezed by 3/4 over the HUD's own
   squeeze, so they stay on their targets.
-- **View distance** (default `view_distance=1`, up to 3: 4x, 8x, 16x the
+- **View distance** (default off, `view_distance=0`; 1 to 3: 4x, 8x, 16x the
   game's terrain cut; 0 off): the land past the cut, the way Ace Combat 5 and
   Zero draw theirs, in two layers:
   - the **far mesh** (game/logic/ports/exe_a/far_mesh.c): a coarse height
@@ -279,6 +284,10 @@ switches: they are development tools, not settings.
   sky's ground band (drawn with the mask bit set to hide the cut) no longer
   masks the far land. Fading polygons blend at their vertex alpha whatever
   their texels' STP bit (TEXA, gs_core.c: they used to brighten).
+  Off by default: the mesh is untextured and coarse, and it takes over
+  from where the game's textured tiles fade out (a little before the
+  original cut), so the ground in middle distance looked untextured and
+  blocky, and with the haze moved out the land was darker than the sky.
 - **Native terrain and model projection** (native build, with sub-pixel on):
   terrain and model vertex groups are projected on VU0 (`gte_project_stream_fast`,
   `gte_rtpt_group_fast`), and terrain polygons go to the GPU front end as

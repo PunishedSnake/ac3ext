@@ -15,6 +15,7 @@ void gsb_set_dither(int on) { s_dither = on && g_gs_dither; }
  * stay exact) */
 static inline int dither_now(void) { return s_dither || g_gs_output >= 2; }
 
+int display_subpixel_scope(void);
 void gsb_polygon(RasterState *rs, const uint32_t *cmd)
 {
     ZONE(Z_G_POLY);
@@ -42,6 +43,13 @@ void gsb_polygon(RasterState *rs, const uint32_t *cmd)
         }
     }
     found = gte_poly_notes(g_gpu_cmd_addr, xys, n, fx, fy, &tz, vz);
+    {   /* (gpu_hooks.c: none in the HUD, by packet only outside the 3D world) */
+        const int scope = display_subpixel_scope();
+        if (scope == 0 || (scope == 1 && !(found & 0x100))) {
+            for (int i = 0; i < n; i++) fx[i] = fy[i] = 0;
+            found &= 0x200;
+        }
+    }
     if (n == 4 && !g && (found & 0x20F) == 3) {
         /* a quad whose fourth corner the game completed as a parallelogram
          * (corner = a + b - c of the three projected ones): its exact position

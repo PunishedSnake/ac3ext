@@ -85,10 +85,10 @@ def test_iso(tmp):
     code = tiny_elf(elf)
     base = os.path.join(tmp, 'IMG')
     iso.write_disc_image(folder, base, elf, log=lambda m: None)
-    got = iso.read_back(base + '.bin')
+    got = iso.read_back(base + '.iso')
     want = {'ACE3.BIN', 'DISC1.BIN', 'LANG/LANGS.TXT', 'SYSTEM.CNF', iso.BOOT_ID}
     check('iso: files on the disc', set(got) == want, str(sorted(got)))
-    with open(base + '.bin', 'rb') as f:
+    with open(base + '.iso', 'rb') as f:
         img = f.read()
     for name in ('ACE3.BIN', 'DISC1.BIN', 'LANG/LANGS.TXT'):
         lba, size = got[name]
@@ -104,8 +104,7 @@ def test_iso(tmp):
     ph = struct.unpack_from('<8I', belf, phoff)
     check('iso: boot ELF has one 64 KB-aligned PT_LOAD',
           phnum == 1 and ph[0] == 1 and ph[1] % 0x10000 == 0 and belf[ph[1]:ph[1] + len(code)] == code)
-    with open(base + '.cue') as f:
-        check('iso: cue sheet', 'MODE1/2048' in f.read())
+    check('iso: no cue sheet (PCSX2 cannot open a DVD image through one)', not os.path.exists(base + '.cue'))
 
 
 def xa_reference(sectors):

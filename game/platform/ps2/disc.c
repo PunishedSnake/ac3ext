@@ -283,7 +283,8 @@ static u32 cd_image_lbn, cd_delta_lbn;
 /* Windows of raw sectors kept from the disc: the game reads two or three
  * places in turn (its music, a voice, data), so one window (the old cache)
  * was read again at every switch, a seek each time. */
-#define CD_WINDOW 48u             /* raw sectors a command: 0.32 s of the game's 2x stream */
+#define CD_WINDOW 96u             /* raw sectors a command: 0.64 s of the game's 2x stream (48 left
+                                   * a slow drive too little time for the next one: movies lagged) */
 #define CD_SLOTS 6
 #define CD_BOUNCE ((CD_WINDOW * RAW_SECTOR + 2047u) / 2048u + 1u)
 static u8 cd_bounce[CD_SLOTS][CD_BOUNCE * 2048] __attribute__((aligned(64)));

@@ -38,6 +38,7 @@ static uint32_t s_vt_use[VT_N], s_vt_clock;
 static uint8_t  s_vt_dirty[VT_N];              /* image tile changed on the EE, not yet in the image */
 static uint8_t  s_vt_pin[VT_N];                /* framebuffer tile with nothing behind it: only here */
 static int      s_img_ready, s_movie;
+static uint32_t s_img_from_target;
 static uint32_t s_vt_reads, s_vt_read_bytes, s_vt_fb_reads, s_img_writes, s_img_bytes, s_clut_img, s_clut_cache, s_vt_pins, s_vt_lost;
 
 static int target_holding(int x, int y, int w, int h);
@@ -351,6 +352,55 @@ static int vram_image_clut(int x, int y, int n, uint64_t *texclut)
     return IMG_BLK;
 }
 
+/* A small copy out of target t into the texture area, done on the GS: a
+ * sprite sampling the target, drawn into the image. Behind every exhaust
+ * puff the engines' heat haze copies 16 pixels of the picture into a
+ * palette row (engine_flames.c); read back first, that was a GS drain (and
+ * in PCSX2's hardware renderer a GPU sync) per puff, dozens a second with
+ * the plane in view. Returns 1 if done (0: the EE way). */
+static int img_from_target(int t, int sx, int sy, int dx, int dy, int w, int h)
+{
+    if (dx < IMG_X0 || dx + w > 1024 || dy + h > 512 || w * h > 1024 || s_movie) return 0;
+    const int tx0 = dx >> 6, tx1 = (dx + w - 1) >> 6, ty0 = dy >> 6, ty1 = (dy + h - 1) >> 6;
+    for (int ty = ty0; ty <= ty1; ty++)
+        for (int tx = tx0; tx <= tx1; tx++)
+            if (s_tile_gs[ty * 16 + tx]) return 0;        /* (a target over the image there) */
+    vram_store_init();
+    for (int ty = ty0; ty <= ty1; ty++)                  /* the EE's copies: sent if changed there, dropped */
+        for (int tx = tx0; tx <= tx1; tx++) {
+            const int tile = ty * 16 + tx, sl = s_vt_of[tile] - 1;
+            if (sl < 0) continue;
+            if (s_vt_dirty[sl]) vt_send(sl);
+            s_vt_of[tile] = 0;
+            s_vt_tile[sl] = -1;
+            s_vt_pin[sl] = 0;
+        }
+    const HiresTarget *a = &s_hr[t];
+    const int u0 = sxp(sx - a->x), v0 = syp(sy - a->y), u1 = sxp(sx + w - a->x), v1 = syp(sy + h - a->y);
+    ad(GS_REG_TEXFLUSH, 0);
+    ad(GS_REG_FRAME_2, GS_SET_FRAME(IMG_PAGE, IMG_FBW, GS_PSM_16, 0));
+    ad(GS_REG_ZBUF_2, GS_SET_ZBUF(400, 2, 1));             /* (never written) */
+    ad(GS_REG_XYOFFSET_2, GS_SET_XYOFFSET(0, 0));
+    ad(GS_REG_SCISSOR_2, GS_SET_SCISSOR(dx - IMG_X0, dx - IMG_X0 + w - 1, dy, dy + h - 1));
+    ad(GS_REG_TEST_2, GS_SET_TEST(0, 0, 0, 0, 0, 0, 1, 1));
+    ad(GS_REG_FBA_2, 0);
+    ad(GS_REG_DTHE, 0);
+    ad(GS_REG_TEX0_2, GS_SET_TEX0(a->fbp * 32, target_fbw(), GS_PSM_16, 10, 10, 1, 1, 0, 0, 0, 0, 0));
+    ad(GS_REG_TEX1_2, GS_SET_TEX1(0, 0, 0, 0, 0, 0, 0));
+    ad(GS_REG_CLAMP_2, GS_SET_CLAMP(0, 0, 0, 0, 0, 0));
+    ad(GS_REG_PRIM, GS_SET_PRIM(6, 0, 1, 0, 0, 0, 1, 1, 0));  /* sprite, textured (UV), context 2 */
+    ad(GS_REG_UV, GS_SET_UV(u0 << 4, v0 << 4));
+    ad(GS_REG_XYZ2, GS_SET_XYZ((dx - IMG_X0) << 4, dy << 4, 0));
+    ad(GS_REG_UV, GS_SET_UV(u1 << 4, v1 << 4));
+    ad(GS_REG_XYZ2, GS_SET_XYZ((dx - IMG_X0 + w) << 4, (dy + h) << 4, 0));
+    ad(GS_REG_TEXFLUSH, 0);
+    state_forget();
+    seg_bump(dx, dy, w, h);
+    tiles_rect(dx, dy, w, h, tile_ee_write, NULL);
+    s_img_from_target++;
+    return 1;
+}
+
 /* Once: the image cleared (PS1 VRAM starts out black), the cache empty. */
 static void vram_store_init(void)
 {
@@ -385,8 +435,8 @@ static void vram_store_check(void)
         break;
     }
     if (frame % 600 == 0)
-        rt_log("vram store: %u tiles checked, %u differ; tiles read back %u from the image (%u KB), %u from targets; %u pinned, %u lost; %u image writes (%u KB); palettes %u from the image, %u cached\n",
-               checked, differ, s_vt_reads, s_vt_read_bytes >> 10, s_vt_fb_reads, s_vt_pins, s_vt_lost, s_img_writes, s_img_bytes >> 10, s_clut_img, s_clut_cache);
+        rt_log("vram store: %u tiles checked, %u differ; tiles read back %u from the image (%u KB), %u from targets; %u pinned, %u lost; %u image writes (%u KB); palettes %u from the image, %u cached; %u copies from targets on the GS\n",
+               checked, differ, s_vt_reads, s_vt_read_bytes >> 10, s_vt_fb_reads, s_vt_pins, s_vt_lost, s_img_writes, s_img_bytes >> 10, s_clut_img, s_clut_cache, s_img_from_target);
 }
 #else
 static void vram_store_check(void) {}

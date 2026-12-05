@@ -53,7 +53,7 @@ python3 ac3resub.py
 
 It fetches the game (the newest release, or compiles it from source with a downloaded ps2dev
 toolchain) and opens the builder: pick your discs, translation patches and soundtrack, and get a
-USB folder or a disc image (.bin/.cue) for a DVD-R or OPL. Details and development builds:
+USB folder or a disc image (.iso) for a DVD-R, OPL or PCSX2. Details and development builds:
 [docs/BUILDING.md](docs/BUILDING.md).
 
 ## Credits

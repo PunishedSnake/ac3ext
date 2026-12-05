@@ -2,14 +2,16 @@
 
     write_disc_image(folder, out_base, elf, log=print, progress=None)
 
-writes out_base.bin and out_base.cue: ISO9660 (Level 1) + UDF 1.02 in
-2048-byte sectors, one MODE1/2048 data track. That is what a PS2 DVD holds,
-and the .bin is byte for byte an .iso:
+writes out_base.iso: ISO9660 (Level 1) + UDF 1.02 in 2048-byte sectors,
+what a PS2 DVD holds:
 
-  - burn the .cue to a DVD-R (modded consoles);
+  - burn it to a DVD-R (modded consoles; ImgBurn and the like take an .iso);
   - install it on the internal HDD for OPL with hdl_dump / HDL Batch
-    Installer (both take the .cue or the .bin renamed to .iso);
-  - OPL on USB or SMB: rename the .bin to .iso and put it in DVD/.
+    Installer, or put it in DVD/ on USB or SMB for OPL;
+  - PCSX2 boots it directly.
+
+No .cue: a cue sheet describes CD tracks, and PCSX2 will not open a DVD
+image through one ("unable to identify the ISO image type").
 
 The game data does not fit on a CD: the joined disc image alone (DISC1.BIN)
 is about 1.3 GB, so a PS2 CD (MODE2/2352, at most ~870 MB) is not possible.
@@ -415,7 +417,7 @@ def write_disc_image(folder, out_base, elf, log=print, progress=None):
         if f.data is not None:
             fixed[f.lba] = f.data or b'\0'
 
-    bin_path, cue_path = out_base + '.bin', out_base + '.cue'
+    bin_path = out_base + '.iso'
     zero = b'\0' * SECTOR
     with open(bin_path + '.tmp', 'wb') as out:
         def pad_to(lba):
@@ -451,11 +453,9 @@ def write_disc_image(folder, out_base, elf, log=print, progress=None):
             out.write(b'\0' * ((-f.size) % SECTOR if f.size else SECTOR))
         assert out.tell() == total * SECTOR, (out.tell(), total * SECTOR)
     os.replace(bin_path + '.tmp', bin_path)
-    with open(cue_path, 'w', newline='\r\n') as c:
-        c.write(f'FILE "{os.path.basename(bin_path)}" BINARY\n  TRACK 01 MODE1/2048\n    INDEX 01 00:00:00\n')
-    log(f'image: {os.path.basename(bin_path)} + .cue, {total} sectors ({total * SECTOR / 1e9:.2f} GB), '
+    log(f'image: {os.path.basename(bin_path)}, {total} sectors ({total * SECTOR / 1e9:.2f} GB), '
         f'{len(files)} files, ISO9660 + UDF 1.02, boots {BOOT_ID}')
-    return bin_path, cue_path
+    return bin_path
 
 
 def read_back(bin_path):

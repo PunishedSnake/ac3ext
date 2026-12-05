@@ -107,7 +107,8 @@ static int stream_running;
 static u32 stream_flips;          /* half-buffer changes seen (the stream is running) */
 static u8 half_buffer[STREAM_HALF] __attribute__((aligned(64)));
 static int stream_primed;          /* enough queued to play without gaps */
-#define PRIME_FRAMES 8192u          /* ~170 ms cushion: CD audio arrives a sector at a time */
+#define PRIME_FRAMES 4096u          /* ~85 ms cushion: CD audio arrives a sector (53 ms) at a time;
+                                     * every frame of it is that much more delay against the picture */
 static u32 resample_phase;          /* in 1/48000 s units */
 static s16 resample_last[2];
 
@@ -580,9 +581,13 @@ __attribute__((weak, aligned(64))) u8 g_libsdr_cb_data[8192];
  * Each ring holds XA_RING sectors' blocks; its first block carries the
  * loop-start flag and its last loop-end + repeat, so the voice cycles
  * through it. The writer keeps ahead of the voice's address (NAX): a sector
- * arriving goes in after what was written; when nothing arrives, silence is
- * written so the voice never plays a lap old data. A stream silent for two
- * seconds is keyed off.
+ * arriving goes in right after what was written, and silence is kept
+ * written past that (the guard, not counted as written) so the voice never
+ * plays a lap old data. Silence is never queued between sectors: a voice
+ * that ran out plays the guard, and the writer then moves up to just ahead
+ * of it. (It used to append the silence, so each late sector pushed the rest
+ * of the stream later: in the pilots' messages the voices fell up to half a
+ * second behind their lips.) A stream silent for two seconds is keyed off.
  *
  * Volume: the CD input's volume and core 0's master volume, as on core 0
  * (the voices sit on core 1, after core 0's mix). The CD reverb send does
@@ -660,14 +665,14 @@ static int xa_put(int ch, const u8 *blocks, u32 n, u32 w)
     return voice_upload(iop_buffer, XA_BASE + (u32)ch * XA_RING_BYTES + w * 16u, n * 16u);
 }
 
-static void xa_put_silence(u32 n)
+/* the guard: XA_LEAD_MIN blocks of silence from the writer on, which the
+ * writer does not move past (the next sector goes over them) */
+static void xa_guard(void)
 {
     static const u8 zero[XA_SECTOR_BLKS * 16u] __attribute__((aligned(16)));
-    for (u32 k = 0; k < n; k += XA_SECTOR_BLKS) {
-        if (xa_put(0, zero, XA_SECTOR_BLKS, xv.w) < 0 || xa_put(1, zero, XA_SECTOR_BLKS, xv.w) < 0)
+    for (u32 k = 0, w = xv.w; k < XA_LEAD_MIN; k += XA_SECTOR_BLKS, w = (w + XA_SECTOR_BLKS) % XA_RING_BLKS)
+        if (xa_put(0, zero, XA_SECTOR_BLKS, w) < 0 || xa_put(1, zero, XA_SECTOR_BLKS, w) < 0)
             return;
-        xv.w = (xv.w + XA_SECTOR_BLKS) % XA_RING_BLKS;
-    }
 }
 
 void xa_voice_stop(void)
@@ -707,7 +712,7 @@ int xa_voice_sector(const u8 *blocks, int stereo, u32 rate, int silent)
         xv.rate = rate;
         if (xa_append(blocks, stereo, silent) < 0)
             return 0;
-        xa_put_silence(XA_LEAD_MIN);
+        xa_guard();
         const u16 pitch = (u16)((rate * 4096u + 24000u) / 48000u);
         for (int v = 0; v < 2; v++) {
             const u16 voice = SD_VOICE(CORE1, v);
@@ -733,13 +738,15 @@ int xa_voice_sector(const u8 *blocks, int stereo, u32 rate, int silent)
     }
     if (xa_append(blocks, stereo, silent) < 0)
         return 0;
+    xa_guard();
     if (!silent)
         xv.idle = 0;
     xv.sectors++;
     return 1;
 }
 
-/* Once a field: silence ahead of the voice when no sector came; key off a
+/* Once a field: a voice that ran past the writer (into the guard) has the
+ * writer moved up ahead of it (xa_lead), with a fresh guard; key off a
  * stream silent for long. */
 void xa_voice_service(void)
 {
@@ -749,10 +756,11 @@ void xa_voice_service(void)
         xa_voice_stop();
         return;
     }
+    const u32 resyncs = xv.resyncs;
     const u32 lead = xa_lead();
-    if (lead < XA_LEAD_MIN) {
-        xv.silent_blocks += XA_LEAD_MIN - lead;
-        xa_put_silence(XA_LEAD_MIN - lead + XA_SECTOR_BLKS - 1);
+    if (xv.resyncs != resyncs) {
+        xv.silent_blocks += XA_SECTOR_BLKS;
+        xa_guard();
     }
     static u32 fields;
     if (++fields % 600 == 0)

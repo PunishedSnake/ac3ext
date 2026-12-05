@@ -112,8 +112,10 @@ void gsb_fill(int x, int y, int w, int h, uint32_t rgb, uint16_t gs_only[8])
     }
 }
 
+static int img_from_target(int t, int sx, int sy, int dx, int dy, int w, int h);
 /* GP0 80h: VRAM -> VRAM. Inside one target to inside one target: a local
- * transfer at target scale (returns 1). Otherwise
+ * transfer at target scale (returns 1); a small one out of a target into the
+ * texture area: drawn on the GS (img_from_target, returns 1). Otherwise
  * the GS-drawn source parts are read back first, gpu.c copies through the VRAM store
  * (return 0) and then hands the destination to gsb_upload. */
 int gsb_copy(int sx, int sy, int dx, int dy, int w, int h)
@@ -133,6 +135,7 @@ int gsb_copy(int sx, int sy, int dx, int dy, int w, int h)
         strip_mark(dx, dy, dx + w - 1, dy + h - 1);
         return 1;
     }
+    if (ts >= 0 && td < 0 && img_from_target(ts, sx, sy, dx, dy, w, h)) return 1;   /* (into the texture area, on the GS) */
     target_readback(sx, sy, w, h);                            /* (only GS-drawn tiles) */
     return 0;
 }
