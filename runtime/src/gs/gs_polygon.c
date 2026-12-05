@@ -107,9 +107,12 @@ void gsb_polygon(RasterState *rs, const uint32_t *cmd)
         }
     }
     squeeze_begin(rs);
-    apply_state(rs, &p, 0);
-    if (s_hr_draw < 0) return;             /* outside every target */
-    { ZONE(Z_G_MARK); mark_drawn(rs); }
+    if (!state_again(rs, &p, 0)) {
+        apply_state(rs, &p, 0);
+        if (s_hr_draw < 0) return;         /* outside every target */
+        { ZONE(Z_G_MARK); mark_drawn(rs); }
+        state_note(rs, &p, 0);
+    }
     ZONE(Z_G_EMIT);
     int zmode = 0;
     if (s_world_z) {                       /* the 3D world with every vertex's depth known */

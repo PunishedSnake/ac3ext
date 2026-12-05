@@ -32,10 +32,13 @@ void gsb_rect(RasterState *rs, const uint32_t *cmd)
     PrimState p = { tex, tex && (op & 0x01), (op & 0x02) != 0, 0, 0, rs->tp_x, rs->tp_y, rs->tp_depth, rs->clut_x, rs->clut_y };
     squeeze_begin(rs);
     if (s_sq && !s_sq_part && w >= rs->clip_x1 - rs->clip_x0 + 1) s_sq = 0;   /* (full-width bars stay) */
-    apply_state(rs, &p, 1);
-    if (s_hr_draw < 0) return;                       /* outside every target */
-    z_apply(0);
-    mark_drawn(rs);
+    if (!state_again(rs, &p, 1)) {
+        apply_state(rs, &p, 1);
+        if (s_hr_draw < 0) return;                   /* outside every target */
+        z_apply(0);
+        mark_drawn(rs);
+        state_note(rs, &p, 1);
+    }
     uint32_t c = cmd[0];
     uint32_t r = c & 0xFF, g = (c >> 8) & 0xFF, b = (c >> 16) & 0xFF;
     if (p.raw) r = g = b = 0x80;
@@ -63,10 +66,13 @@ void gsb_line(RasterState *rs, uint32_t c0, uint32_t xy0, uint32_t c1, uint32_t 
     int dx = x1 - x0, dy = y1 - y0;
     if (dx > 1023 || dx < -1023 || dy > 511 || dy < -511) return;
     squeeze_begin(rs);
-    apply_state(rs, &p, 0);
-    if (s_hr_draw < 0) return;                       /* outside every target */
-    z_apply(0);
-    mark_drawn(rs);
+    if (!state_again(rs, &p, 2)) {
+        apply_state(rs, &p, 0);
+        if (s_hr_draw < 0) return;                   /* outside every target */
+        z_apply(0);
+        mark_drawn(rs);
+        state_note(rs, &p, 2);
+    }
     ad(GS_REG_PRIM, prim_bits(1, &p));
     ad(GS_REG_RGBAQ, GS_SET_RGBAQ(c0 & 0xFF, (c0 >> 8) & 0xFF, (c0 >> 16) & 0xFF, 0, 0));
     ad(GS_REG_XYZ2, GS_SET_XYZ(txx(sqx((x0 + 1024) << 4)), txy((y0 + 1024) << 4), 0));

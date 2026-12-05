@@ -96,6 +96,46 @@ static void apply_state(const RasterState *rs, const PrimState *p, int sprite)
     }
 }
 
+/* ---- state runs ----
+ * Most 2D and effect primitives come in runs with the same drawing state
+ * (a HUD panel's glyphs and bars, a particle burst): the state the last
+ * primitive set up is kept while nothing else has touched it (s_state_epoch:
+ * any other draw, a texture or palette tile changing, a staging copy, the
+ * frame's end), and the next one with the same environment, kind, texture
+ * page, palette and squeeze draws without setting it up again. */
+static struct {
+    int valid, sprite, sq, sq_part, sq_cx, hr;
+    uint32_t epoch;
+    RasterState rs;
+    PrimState p;
+} s_run;
+uint32_t g_gs_run_hits, g_gs_run_misses;
+static inline int words_differ(const void *a, const void *b, unsigned n)
+{
+    const int *x = a, *y = b;
+    int d = 0;
+    for (unsigned i = 0; i < n / sizeof(int); i++) d |= x[i] ^ y[i];
+    return d;
+}
+static inline int state_again(const RasterState *rs, const PrimState *p, int sprite)
+{
+    if (!s_run.valid || s_run.epoch != s_state_epoch || s_mirrored || s_in_native || s_run.sprite != sprite ||
+        s_run.sq != s_sq || s_run.sq_part != s_sq_part || s_run.sq_cx != s_sq_cx ||
+        words_differ(&s_run.rs, rs, sizeof *rs) | words_differ(&s_run.p, p, sizeof *p)) {
+        g_gs_run_misses++;
+        return 0;
+    }
+    g_gs_run_hits++;
+    g_gs_dropped = 0;
+    s_hr_draw = s_run.hr;
+    return 1;
+}
+static inline void state_note(const RasterState *rs, const PrimState *p, int sprite)
+{
+    s_run.valid = 1; s_run.sprite = sprite; s_run.sq = s_sq; s_run.sq_part = s_sq_part; s_run.sq_cx = s_sq_cx;
+    s_run.hr = s_hr_draw; s_run.rs = *rs; s_run.p = *p; s_run.epoch = s_state_epoch;
+}
+
 static inline uint64_t prim_bits(int type, const PrimState *p)
 {
     return GS_SET_PRIM(type, p->gouraud, p->textured, 0, p->semi || p->fade, 0, 1, 1, 0);

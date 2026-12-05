@@ -76,6 +76,15 @@ void prof_frame(void)
                (unsigned long long)(s_acc[PROF_VSYNC_WAIT] / TICKS_PER_MS),
                (unsigned long)(g_prof_dispatches / 60), (unsigned long)(g_prof_edges / 60), (unsigned long)(g_prof_gp0 / 60),
                (unsigned long)(g_idle_skips / 60));
+#ifdef AC3_TEST_SCRIPT
+        {   extern uint32_t g_gs_run_hits __attribute__((weak)), g_gs_run_misses __attribute__((weak));
+            if (&g_gs_run_hits && s_frames % 600 == 0) {
+                rt_log("prof: state runs %lu of %lu primitives per frame\n", (unsigned long)(g_gs_run_hits / 600),
+                       (unsigned long)((g_gs_run_hits + g_gs_run_misses) / 600));
+                g_gs_run_hits = g_gs_run_misses = 0;
+            }
+        }
+#endif
         if (s_frames % 300 == 0) prof_pc_dump();
         g_prof_dispatches = g_prof_edges = g_prof_gp0 = 0; g_idle_skips = 0;
         s_total = 0;

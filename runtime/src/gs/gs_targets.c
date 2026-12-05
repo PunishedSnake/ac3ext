@@ -236,7 +236,9 @@ int g_gs_filter;                                     /* FILTERING setting: bilin
 void gsb_set_filter(int on)
 {
     const int lin = on && g_gs_filter && !s_hr_off;
-    set_reg(GS_REG_TEX1_2, GS_SET_TEX1(0, 0, lin, lin, 0, 0, 0), &s_tex1_2);
+    const uint64_t v = GS_SET_TEX1(0, 0, lin, lin, 0, 0, 0);
+    if (v != s_tex1_2) s_state_epoch++;   /* (a state run's filtering changes) */
+    set_reg(GS_REG_TEX1_2, v, &s_tex1_2);
 }
 void gsb_set_world_z(int on) { s_world_z = on && g_gs_zbuffer && !s_hr_off; }
 int gsb_world_z(void) { return s_world_z; }
