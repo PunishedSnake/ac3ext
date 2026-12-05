@@ -269,6 +269,14 @@ static void exec_gp0_impl(void)
          * the game issues 2x1 ones at 0,0 as a GPU sync, ~1900 in a flight,
          * each of which read the GS-drawn tile back first. */
         if (sx == dx && sy == dy) return;
+#ifdef AC3_TEST_SCRIPT
+        {   static uint32_t key[64]; static int nk;   /* (each distinct copy once) */
+            const uint32_t k = sx | sy << 10 | (uint32_t)w << 19 ^ (uint32_t)h << 26 ^ dx * 31u ^ dy * 977u;
+            int seen = 0;
+            for (int i = 0; i < nk; i++) if (key[i] == k) seen = 1;
+            if (!seen && nk < 64) { key[nk++] = k; rt_log("vram read: copy %u,%u %ux%u -> %u,%u\n", (unsigned)sx, (unsigned)sy, (unsigned)w, (unsigned)h, (unsigned)dx, (unsigned)dy); }
+        }
+#endif
         int ee = 1;
 #ifdef AC3_GS
         ee = !gsb_copy((int)sx, (int)sy, (int)dx, (int)dy, (int)w, (int)h);   /* GS-drawn source: EE copy stays stale */

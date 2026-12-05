@@ -80,7 +80,8 @@ cheaper for everything still drawn from packets:
   over the same place every frame with the same colours, which made the GS
   reload ~70 palettes a frame; now 0-1.
 
-PS1 VRAM stays as the game's texture and palette store: the game reads it
+PS1 VRAM stays as the game's texture and palette store (the measured reads
+and the plan to move it into GS memory: docs/VRAM_FREE.md): the game reads it
 back itself (palette fades at mission load, the menus' palette save and
 restore, the briefing and hangar captures, the ending, the radar it
 composes in VRAM and samples). Removing it needs a GS-resident texture
@@ -92,4 +93,13 @@ Memory (release ELF, 2026-12): the program ends at 21.7 MB of the EE's 32,
 guest RAM 2 MB, the movie encoder's stream and frame buffers 2 MB (unused
 outside movies), memory card staging ~1.3 MB, PS1 VRAM 1 MB, SPU RAM model
 0.6 MB.
+
+## Terrain on VU1 (2026-12)
+
+Tiles whose polygons are all past the game's subdivision depth go whole to
+the far terrain's VU1 program (game/logic/ports/exe_c/terrain_tiles.c ->
+far_terrain.c near_vu_*): no GTE, no per-polygon work on the EE. Their quads
+are grouped by the depth band whose palettes the game swaps in as the list
+walk goes, and handed to VU1 when the walk reaches each band's entry. Tiles
+nearer than that (subdivided, clipped) stay on the game's path.
 

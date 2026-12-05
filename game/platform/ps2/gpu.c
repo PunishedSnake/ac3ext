@@ -112,6 +112,12 @@ void dev_gpu_store_image(u32 rect, u32 dst)
     u32 words = clamp_rect(rect, 1024, 512);
     if (!words)
         return;
+#ifdef AC3_TEST_SCRIPT
+    {   /* (docs/NATIVE_RENDER.md: what the game reads back from VRAM) */
+        void rt_log(const char *fmt, ...);
+        rt_log("vram read: StoreImage %d,%d %dx%d\n", (s16)mem_r16(rect), (s16)mem_r16(rect + 2), (s16)mem_r16(rect + 4), (s16)mem_r16(rect + 6));
+    }
+#endif
     gp0(0xC0000000u);
     gp0(mem_r32(rect));
     gp0(mem_r32(rect + 4));
@@ -122,6 +128,12 @@ void dev_gpu_move_image(u32 rect, u32 x, u32 y)
 {
     if (!mem_r16(rect + 4) || !mem_r16(rect + 6))
         return;
+#ifdef AC3_TEST_SCRIPT
+    {
+        void rt_log(const char *fmt, ...);
+        rt_log("vram read: MoveImage %d,%d %dx%d -> %u,%u\n", (s16)mem_r16(rect), (s16)mem_r16(rect + 2), (s16)mem_r16(rect + 4), (s16)mem_r16(rect + 6), x, y);
+    }
+#endif
     gp0(0x80000000u);
     gp0(mem_r32(rect));
     gp0(y << 16 | (x & 0xFFFF));
