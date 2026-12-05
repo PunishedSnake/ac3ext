@@ -78,15 +78,18 @@ cheaper for everything still drawn from packets:
   palette row (512 slots instead of 32), looked up by their colours when
   their VRAM changed. The terrain's fog uploads each depth band's palettes
   over the same place every frame with the same colours, which made the GS
-  reload ~70 palettes a frame; now 0-1.
+  reload ~70 palettes a frame; now 0-1. Since the PS1 VRAM image in GS
+  memory (below) only the fallback: at 480 lines every palette is read
+  from the image (CSM2), nothing looked up or uploaded.
 
 PS1 VRAM stays as the game's texture and palette store (the measured reads
 and the plan to move it into GS memory: docs/VRAM_FREE.md): the game reads it
 back itself (palette fades at mission load, the menus' palette save and
 restore, the briefing and hangar captures, the ending, the radar it
-composes in VRAM and samples). Removing it needs a GS-resident texture
-pool plus a copy of just the regions the game reads: frees at most 1 MB of
-the ~10 MB the EE has free, a project of its own.
+composes in VRAM and samples). Moving it into GS memory is under way in
+stages (docs/VRAM_FREE.md): its texture area is a GS image kept in step
+with g_vram, the palettes come from there; textures and the reads next,
+then g_vram goes (1 MB).
 
 Memory (release ELF, 2026-12): the program ends at 21.7 MB of the EE's 32,
 ~10.2 MB free. The largest blocks: far terrain (view distance) ~3.5 MB,

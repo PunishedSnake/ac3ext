@@ -29,11 +29,25 @@
  * every line in both fields): targets 640x576 (0..89, 90..179), Z 180..269,
  * staging 270..285, palettes 286..289, 27 texture slots from 290.
  */
-typedef struct { int fbp1, zbuf, stage_blk, clut_blk, texc0, slots, hmax; } GsMap;
-static const GsMap k_map480 = { 80, 160, 240 * 32, 256 * 32, 260 * 32, 31, 512 };
-static const GsMap k_map720 = { 120, 240, 360 * 32, 376 * 32, 380 * 32, 16, 768 };
-static const GsMap k_map1080 = { 90, 180, 270 * 32, 286 * 32, 290 * 32, 27, 576 };
-static GsMap s_map = { 80, 160, 240 * 32, 256 * 32, 260 * 32, 31, 512 };
+typedef struct { int fbp1, zbuf, stage_blk, clut_blk, texc0, slots, hmax, vram; } GsMap;
+#ifdef AC3_GS_VRAM
+/* PS1 VRAM in GS memory (docs/VRAM_FREE.md, stage 1): the texture area of
+ * PS1 VRAM (x 320..1023: the framebuffers left of it are the targets), CT16,
+ * 704x512 = 88 pages at 260..347; 20 texture slots after it. 480 lines only. */
+#define VRAM_IMG_X0   320
+#define VRAM_IMG_FBW  11
+#define MAP480_INIT { 80, 160, 240 * 32, 256 * 32, 348 * 32, 20, 512, 260 }
+#else
+#define MAP480_INIT { 80, 160, 240 * 32, 256 * 32, 260 * 32, 31, 512, 0 }
+#endif
+static const GsMap k_map480 = MAP480_INIT;
+static const GsMap k_map720 = { 120, 240, 360 * 32, 376 * 32, 380 * 32, 16, 768, 0 };
+static const GsMap k_map1080 = { 90, 180, 270 * 32, 286 * 32, 290 * 32, 27, 576, 0 };
+static GsMap s_map = MAP480_INIT;
+static void vram_image_reset(void);    /* gs_vram.c: the PS1 VRAM image in GS memory is stale */
+static void vram_image_frame(void);    /* gs_vram.c: brought up to date (end of frame) */
+static void vi_write(int x, int y, int w, int h);                     /* gs_vram.c: g_vram's rectangle into it */
+static int vram_image_clut(int x, int y, int n, uint64_t *texclut);  /* gs_vram.c: a palette from it (CBP, 0: not there) */
 #define TARGET_FBP0    0
 #define TARGET_FBP1    (s_map.fbp1)
 #define FMV_FBP        0
@@ -414,6 +428,7 @@ void gsb_upload(int x, int y, int w, int h)
     if (x + w > 1024) { gsb_upload(x, y, 1024 - x, h); gsb_upload(0, y, x + w - 1024, h); return; }
     if (y + h > 512) { gsb_upload(x, y, w, 512 - y); gsb_upload(x, 0, w, y + h - 512); return; }
     targets_load(x, y, w, h);
+    vi_write(x, y, w, h);
 }
 
 extern uint32_t g_gs_readbacks;

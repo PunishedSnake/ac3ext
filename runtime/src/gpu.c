@@ -146,7 +146,8 @@ static void gs_line(RasterState *rs, uint32_t c0, uint32_t xy0, uint32_t c1, uin
     gsb_set_mirrored((s_disp_mode & 0x10) != 0);
     gsb_line(rs, c0, xy0, c1, xy1, gouraud, semi);
     gsb_set_mirrored(0);
-    if (g_gs_dropped) raster_line(&keep, c0, xy0, c1, xy1, gouraud, semi);
+    if (g_gs_dropped) { raster_line(&keep, c0, xy0, c1, xy1, gouraud, semi);
+        gsb_vram_written(keep.clip_x0, keep.clip_y0, keep.clip_x1 - keep.clip_x0 + 1, keep.clip_y1 - keep.clip_y0 + 1); }
 }
 #define LINE gs_line
 #else
@@ -222,6 +223,9 @@ static void exec_gp0_impl(void)
                 row[vx >> 2] = pat;
             }
         }
+#ifdef AC3_GS
+        gsb_vram_written((int)x, (int)y, (int)w, (int)h);   /* (PS1 VRAM in GS memory) */
+#endif
         s_fills++;
     } else if (op >= 0x20 && op < 0x40) {
 #ifdef AC3_GS
@@ -231,7 +235,8 @@ static void exec_gp0_impl(void)
             gsb_set_mirrored((s_disp_mode & 0x10) != 0);
             uint32_t tg = prof_now(); PROF_IN(3); gsb_polygon(&s_rs, s_cmd); PROF_OUT(); prof_add(PROF_GSB, tg);
             gsb_set_mirrored(0);
-            if (g_gs_dropped) { uint32_t t0 = prof_now(); raster_polygon(&keep, s_cmd); prof_add(PROF_RASTER, t0); }
+            if (g_gs_dropped) { uint32_t t0 = prof_now(); raster_polygon(&keep, s_cmd); prof_add(PROF_RASTER, t0);
+                gsb_vram_written(keep.clip_x0, keep.clip_y0, keep.clip_x1 - keep.clip_x0 + 1, keep.clip_y1 - keep.clip_y0 + 1); }
         }
 #else
         { uint32_t t0 = prof_now(); raster_polygon(&s_rs, s_cmd); prof_add(PROF_RASTER, t0); }
@@ -245,7 +250,8 @@ static void exec_gp0_impl(void)
             gsb_set_mirrored((s_disp_mode & 0x10) != 0);
             uint32_t tg = prof_now(); PROF_IN(3); gsb_rect(&s_rs, s_cmd); PROF_OUT(); prof_add(PROF_GSB, tg);
             gsb_set_mirrored(0);
-            if (g_gs_dropped) { uint32_t t0 = prof_now(); raster_rect(&keep, s_cmd); prof_add(PROF_RASTER, t0); }
+            if (g_gs_dropped) { uint32_t t0 = prof_now(); raster_rect(&keep, s_cmd); prof_add(PROF_RASTER, t0);
+                gsb_vram_written(keep.clip_x0, keep.clip_y0, keep.clip_x1 - keep.clip_x0 + 1, keep.clip_y1 - keep.clip_y0 + 1); }
         }
 #else
         { uint32_t t0 = prof_now(); raster_rect(&s_rs, s_cmd); prof_add(PROF_RASTER, t0); }

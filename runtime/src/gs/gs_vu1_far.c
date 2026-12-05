@@ -82,9 +82,8 @@ void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, in
             tex0[m] = GS_SET_TEX0(blk, 4, GS_PSM_16, 8, 8, 1, raw, 0, 0, 0, 0, 0);
             texclut[m] = s_texclut == ~0ull ? GS_SET_TEXCLUT(4, 0, 0) : s_texclut;
         } else {
-            const int row = clut_row_memo(r.clut_x, r.clut_y, r.tp_depth == 0 ? 16 : 256);
-            tex0[m] = GS_SET_TEX0(blk, 4, r.tp_depth == 0 ? GS_PSM_4 : GS_PSM_8, 8, 8, 1, raw, CLUT_BLK, GS_PSM_16, 1, 0, 1);
-            texclut[m] = clut_texclut(row);
+            const int cbp = clut_ref(r.clut_x, r.clut_y, r.tp_depth == 0 ? 16 : 256, &texclut[m]);
+            tex0[m] = GS_SET_TEX0(blk, 4, r.tp_depth == 0 ? GS_PSM_4 : GS_PSM_8, 8, 8, 1, raw, cbp, GS_PSM_16, 1, 0, 1);
         }
         alpha[m] = semi ? modes[r.semi_mode & 3] : GS_SET_ALPHA(0, 1, 2, 1, 0x80);
         zbuf[m] = GS_SET_ZBUF(ZBUF_FBP, 2, semi);

@@ -218,17 +218,10 @@ static void wait_vif_idle(void)
 #define RB_H 192
 static qword s_rb[RB_W * RB_H * 2 / 16] __attribute__((aligned(64)));
 
-/* Target t's pixels for g_vram, up to 128x64, inside the target. */
-static void readback_rect(int t, int x, int y, int w, int h)
+/* A CT16 rectangle of GS memory into s_rb (returned: its uncached view),
+ * tw x th pixels at (ax, ly) of the buffer bitbltbuf names (source half). */
+static const uint16_t *gs_read_raw(uint64_t bitbltbuf, int ax, int ly, int tw, int th)
 {
-#ifdef AC3_NATIVE_PS2
-    uint32_t started = prof_now();
-#endif
-    const HiresTarget *r = &s_hr[t];
-    /* transfer whole qwords: start rounded down to 8 target pixels, width up */
-    const int lx = sxp(x - r->x), ly = syp(y - r->y);
-    const int ax = lx & ~7, tw = ((sxp_up(x + w - r->x) + 7) & ~7) - ax, th = syp_up(y + h - r->y) - ly;
-    if (tw > RB_W || th > RB_H) rt_fatal("GS: readback exceeds staging buffer");                     /* (cannot happen with the scales in use) */
     /* the stream so far, all the way to the GS (VIF1 idle, VU1 kicked) */
     gsb_drain();
     wait_vif_idle();                    /* VIF1 FIFO empty, no command in progress */
@@ -236,7 +229,7 @@ static void readback_rect(int t, int x, int y, int w, int h)
      * is about to turn round: nothing may be left in it */
     static qword s_rbs[7] __attribute__((aligned(64)));
     s_rbs[0].lo = GIF_TAG(5, 1, 0, 0, 0, 1); s_rbs[0].hi = GIF_AD;
-    s_rbs[1].lo = GS_SET_BITBLTBUF(r->fbp * 32, target_fbw(), GS_PSM_16, 0, 0, 0); s_rbs[1].hi = GS_REG_BITBLTBUF;
+    s_rbs[1].lo = bitbltbuf; s_rbs[1].hi = GS_REG_BITBLTBUF;
     s_rbs[2].lo = GS_SET_TRXPOS(ax, ly, 0, 0, 0); s_rbs[2].hi = GS_REG_TRXPOS;
     s_rbs[3].lo = GS_SET_TRXREG(tw, th); s_rbs[3].hi = GS_REG_TRXREG;
     s_rbs[4].lo = 0; s_rbs[4].hi = GS_REG_FINISH;
@@ -262,7 +255,21 @@ static void readback_rect(int t, int x, int y, int w, int h)
     *VIF1_STAT = 0;
     *GS_REG_BUSDIR = GS_SET_BUSDIR(0);
     *GS_REG_CSR = 2;
-    const uint16_t *src = (const uint16_t *)((uintptr_t)s_rb | 0x20000000u);   /* uncached view */
+    return (const uint16_t *)((uintptr_t)s_rb | 0x20000000u);   /* uncached view */
+}
+
+/* Target t's pixels for g_vram, up to 128x64, inside the target. */
+static void readback_rect(int t, int x, int y, int w, int h)
+{
+#ifdef AC3_NATIVE_PS2
+    uint32_t started = prof_now();
+#endif
+    const HiresTarget *r = &s_hr[t];
+    /* transfer whole qwords: start rounded down to 8 target pixels, width up */
+    const int lx = sxp(x - r->x), ly = syp(y - r->y);
+    const int ax = lx & ~7, tw = ((sxp_up(x + w - r->x) + 7) & ~7) - ax, th = syp_up(y + h - r->y) - ly;
+    if (tw > RB_W || th > RB_H) rt_fatal("GS: readback exceeds staging buffer");                     /* (cannot happen with the scales in use) */
+    const uint16_t *src = gs_read_raw(GS_SET_BITBLTBUF(r->fbp * 32, target_fbw(), GS_PSM_16, 0, 0, 0), ax, ly, tw, th);
     const int px0 = x - r->x, py0 = y - r->y;
     for (int j = 0; j < h; j++) {
         const int sy = (int)((((int64_t)(py0 + j) * s_sfy) + 0x8000) >> 16) - ly;
@@ -427,6 +434,7 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
             targets_drop();
             texcache_reset();
             state_forget();
+            vram_image_reset();
             s_hr_off = 1;
         }
         /* A timing change resets GIF. Do it before submitting the first
@@ -459,9 +467,9 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
         else if (g_gs_hires && w <= 320 && h <= 240) fx = fy = 2 << 16;
         else fx = fy = 1 << 16;
         const GsMap *map = !hd ? &k_map480 : g_gs_output == 3 ? &k_map1080 : &k_map720;
-        if (fx != s_sfx || fy != s_sfy || map->fbp1 != s_map.fbp1) {
+        if (fx != s_sfx || fy != s_sfy || map->fbp1 != s_map.fbp1 || map->vram != s_map.vram) {
             targets_drop();
-            if (map->fbp1 != s_map.fbp1) { s_map = *map; texcache_reset(); state_forget(); }
+            if (map->fbp1 != s_map.fbp1 || map->vram != s_map.vram) { s_map = *map; texcache_reset(); state_forget(); vram_image_reset(); }
             s_sfx = fx; s_sfy = fy;
         }
         /* a target covers the framebuffer down to the next 256-line edge:
@@ -492,6 +500,7 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
 #endif
         }
     }
+    vram_image_frame();
     finish_frame();
     prof_add(PROF_PRESENT, t0);
 

@@ -1,8 +1,28 @@
 # Textures without the EE's copy of PS1 VRAM: findings and plan
 
-Status (2026-12): measured and designed. Nothing here is built yet; test builds
-log what the game reads back (`vram read:` lines, `game/platform/ps2/gpu.c`,
-`runtime/src/gpu.c`).
+Status (2026-12): stage 1 and the palette half of stage 2 are built
+(`runtime/src/gs/gs_vram.c`, `GS_VRAM=1`, the default, 480-line output):
+
+- PS1 VRAM's texture area (x 320..1023, all 512 lines; the framebuffers left
+  of it are the render targets already) is a CT16 image in GS memory, pages
+  260..347, written in the GS stream wherever g_vram is written (uploads, EE
+  copies, fills, the software draws outside the targets). A tile whose
+  version moves without such a write is stale and uploaded at the frame's
+  end (none in the scripted run after the first frame).
+- **Every palette comes from it**: TEXCLUT (CSM2) points into the image,
+  CBW 11; the palette cache (hash lookups, row uploads from g_vram) only
+  serves palettes whose tiles are not current there (none in the scripted
+  run: 870 000 palette loads from the image, 0 from the cache). PCSX2 flight
+  profile: idle 51.9% -> 53.1% (game 618 -> 594 ms per 60 fields).
+- Test builds read two image tiles back a frame and compare them with
+  g_vram: 19 200 tiles, 0 differences over boot, menus, briefing and
+  mission 1.
+- Cost: the texture cache has 20 slots instead of 31 at 480 lines. 720p
+  and 1080i keep the old map (no room for the image beside their larger
+  targets yet) and the palette cache.
+
+Test builds also log what the game reads back (`vram read:` lines,
+`game/platform/ps2/gpu.c`, `runtime/src/gpu.c`).
 
 ## What holds PS1 VRAM today
 
@@ -67,8 +87,16 @@ paths; the 4/8-bit conversion has to be exact.
 
 ## Order of work
 
-1. GS-resident VRAM image kept in step with `g_vram` (both written), with a
-   test-build compare (GS readback of random tiles vs `g_vram`).
-2. 15-bit textures and palettes from the image; 4/8-bit conversion with the
-   compare in place.
-3. Reads served from the GS; then `g_vram` removed.
+1. **Done.** GS-resident VRAM image kept in step with `g_vram` (both
+   written), with a test-build compare (GS readback of tiles vs `g_vram`).
+2. **Palettes: done.** 15-bit textures sampled in place (TEX0 at the image's
+   page, TBW 11; frees two slots per 15-bit page); 4/8-bit pages converted
+   on the GS from the image (the texture-shuffle draw), checked against the
+   uploads from `g_vram` in test builds before they replace them.
+3. The EE-side consumers moved: the far mesh's texel colours
+   (`display_texel`, at map load: read back once), the movie frame, the
+   StoreImage reads and the palette fades (GS readback of the rectangle),
+   the targets' fills from g_vram (from the image instead), the software
+   rasteriser (GS draws into the image).
+4. `g_vram` removed (1 MB); 720p and 1080i get the image with a smaller
+   texture cache (stage 2 frees most of the slots' need).

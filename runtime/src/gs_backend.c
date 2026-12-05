@@ -1,8 +1,10 @@
 /* GS-native PS1 GPU backend (EE build).
  *
- * There is no copy of PS1 VRAM in GS memory. The EE-side copy (g_vram) is the
- * PS1 VRAM: CPU uploads, fills and copies land there, and textures come from
- * it. The GS holds only what it draws and what it samples:
+ * The EE-side copy (g_vram) is the PS1 VRAM: CPU uploads, fills and copies
+ * land there, and textures come from it. With GS_VRAM (480 lines) its
+ * texture area is also an image in GS memory that every palette is read
+ * from (gs/gs_vram.c, docs/VRAM_FREE.md). The GS holds what it draws and
+ * what it samples:
  *
  *   - render targets: one per PS1 framebuffer the game displays, at 2x (or
  *     1x with RESOLUTION 240 LINES). Every primitive draws straight into the
@@ -58,5 +60,6 @@
 #include "gs/gs_far_mesh.c"
 #include "gs/gs_prims2d.c"
 #include "gs/gs_display.c"
+#include "gs/gs_vram.c"
 
 #endif /* _EE */

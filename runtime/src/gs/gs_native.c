@@ -15,9 +15,10 @@ static void clut_switch(RasterState *rs, PrimState *p, uint32_t uv0)
     ZONE(Z_G_CLUT);
     rs->clut_x = (int)((uv0 >> 16) & 0x3F) * 16; rs->clut_y = (int)((uv0 >> 22) & 0x1FF);
     p->clutx = rs->clut_x; p->cluty = rs->clut_y;
-    const uint64_t tex0 = s_tex0;
-    const int row = clut_row_memo(p->clutx, p->cluty, p->depth == 0 ? 16 : 256);
-    set_reg(GS_REG_TEXCLUT, clut_texclut(row), &s_texclut);
+    uint64_t tc;
+    const int cbp = clut_ref(p->clutx, p->cluty, p->depth == 0 ? 16 : 256, &tc);
+    const uint64_t tex0 = (s_tex0 & ~(0x3FFFull << 37)) | (uint64_t)cbp << 37;   /* (CBP: the image or the palette cache) */
+    set_reg(GS_REG_TEXCLUT, tc, &s_texclut);
     s_tex0 = ~0ull;
     set_reg(GS_REG_TEX0_2, tex0, &s_tex0);
 }

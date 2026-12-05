@@ -469,6 +469,17 @@ static int clut_row_memo_slow(int x, int y, int n)
     return row;
 }
 
+/* The palette at (x, y), n entries: from the PS1 VRAM image in GS memory
+ * where it is current there, else from the palette cache. TEXCLUT into
+ * *texclut, the CLUT buffer (TEX0 CBP) returned. */
+static int clut_ref(int x, int y, int n, uint64_t *texclut)
+{
+    const int cbp = vram_image_clut(x, y, n, texclut);
+    if (cbp) return cbp;
+    *texclut = clut_texclut(clut_row_memo(x, y, n));
+    return CLUT_BLK;
+}
+
 /* Widescreen HUD: GS X coordinates (12.4, offset 1024) squeezed around the
  * screen centre while the GPU draws the HUD part of the list. */
 static int s_sq, s_sq_c, s_sq_part, s_sq_cx;
