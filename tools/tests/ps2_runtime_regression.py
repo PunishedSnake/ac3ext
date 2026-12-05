@@ -75,6 +75,8 @@ static unsigned s_tile_gs[128], g_gs_readbacks;
 static uint16_t s_strip_gs[2];
 static struct { uint32_t word[4]; } s_marked;
 static int transfers, last_width;
+static int8_t s_vt_of[128] = { [0 ... 127] = 1 };      /* (every tile cached on the EE: gs_vram.c) */
+static inline int img_tile(int t) { return (t & 15) >= 5; }
 static void state_forget(void) {}
 static void readback_rect(int k, int x, int y, int w, int h)
 {
@@ -82,7 +84,7 @@ static void readback_rect(int k, int x, int y, int w, int h)
     ++transfers;
     last_width = w;
 }
-""" + region(display, "static int readback_tile(", "/* Bring the EE copy") + r"""
+""" + region(display, "static int readback_tile(", "/* Framebuffer tile t from the targets") + r"""
 int main(void)
 {
     s_tile_gs[0] = s_tile_gs[1] = 1;
@@ -94,6 +96,10 @@ int main(void)
     s_tile_gs[48] = s_tile_gs[49] = 1;
     s_strip_gs[0] = 2;
     assert(target_readback(0,240,128,1) == 1 && transfers == 5 && s_tile_gs[48] && !s_tile_gs[49]);
+    /* a framebuffer tile with no EE copy is left to be read when fetched; an image tile is read */
+    s_vt_of[2] = 0; s_vt_of[6] = 0; s_tile_gs[2] = s_tile_gs[6] = 1;
+    assert(target_readback(128,0,64,64) == 0 && transfers == 5 && s_tile_gs[2]);
+    assert(target_readback(384,0,64,64) == 1 && transfers == 6 && !s_tile_gs[6]);
 }
 """)
 

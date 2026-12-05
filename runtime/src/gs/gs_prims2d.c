@@ -85,7 +85,7 @@ void gsb_line(RasterState *rs, uint32_t c0, uint32_t xy0, uint32_t c1, uint32_t 
 }
 
 /* GP0 02h: unaffected by draw area, offset and mask; clears the mask bit.
- * gpu.c fills g_vram too; the targets get it as a sprite. */
+ * gpu.c fills the PS1 VRAM store too (vram_fill); the targets get it as a sprite. */
 /* tiles_rect callback: whole tiles inside a target are left to the GS */
 static void tile_fill(int t, int full, void *a)
 {
@@ -113,8 +113,8 @@ void gsb_fill(int x, int y, int w, int h, uint32_t rgb, uint16_t gs_only[8])
 }
 
 /* GP0 80h: VRAM -> VRAM. Inside one target to inside one target: a local
- * transfer at target scale (g_vram then stale there: returns 1). Otherwise
- * the GS-drawn source parts are read into g_vram first, gpu.c copies g_vram
+ * transfer at target scale (returns 1). Otherwise
+ * the GS-drawn source parts are read back first, gpu.c copies through the VRAM store
  * (return 0) and then hands the destination to gsb_upload. */
 int gsb_copy(int sx, int sy, int dx, int dy, int w, int h)
 {

@@ -14,7 +14,7 @@ static int s_mirrored;
 int g_gs_dropped;                    /* the last primitive hit no target: gpu.c rasterizes it */
 void gsb_set_mirrored(int on) { s_mirrored = on; }
 
-/* 24-bit screens: gpu.c draws on g_vram (software) what lands on the
+/* 24-bit screens: gpu.c draws in software (the VRAM store) what lands on the
  * display, which lies over the targets' pages; here only the texture and
  * palette bookkeeping. A draw the EE copy also gets: textures / CLUTs there change, nothing goes stale */
 static void tile_both_draw(int t)
@@ -45,7 +45,7 @@ static void apply_state(const RasterState *rs, const PrimState *p, int sprite)
         if (!s_hr_off) target_readback(cx0, rs->clip_y0, cx1 - cx0 + 1, rs->clip_y1 - rs->clip_y0 + 1);
         s_hr_draw = -1;
     } else hires_select(cx0, rs->clip_y0, cx1, rs->clip_y1);
-    if (s_hr_draw < 0) {   /* gpu.c draws it on g_vram (software): textures there change */
+    if (s_hr_draw < 0) {   /* gpu.c draws it in software (gs_vram.c's tiles): textures there change */
         g_gs_dropped = 1;
 #ifdef AC3_TEST_SCRIPT
         { static int kx = -1, ky, n; if (!s_mirrored && (kx != cx0 || ky != rs->clip_y0) && n++ < 60) { kx = cx0; ky = rs->clip_y0;

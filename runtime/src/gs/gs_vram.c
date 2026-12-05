@@ -1,27 +1,28 @@
 /*
  * gs/gs_vram.c - part of the GS backend (runtime/src/gs_backend.c).
  *
- * PS1 VRAM without a 1 MB EE copy (docs/VRAM_FREE.md):
+ * PS1 VRAM without an EE copy (docs/VRAM_FREE.md). Where its pixels live:
  *
- *   - the texture area (x 320..1023, all 512 lines) lives in GS memory, a
- *     CT16 image (the PS1 pixel is the GS's PSMCT16 pixel) 704x512 at pages
- *     IMG_PAGE.. (88 pages, the top of GS memory, the same in every memory
- *     map; movies use the pages below). It is the truth for those pixels:
- *     CPU uploads, fills and EE copies go into it in the GS stream, so the
- *     draws after them see them; palettes are read from it (CSM2).
- *   - the EE keeps a cache of its 64x64 tiles (VT_N of the 88, 8 KB each)
- *     for what the CPU side reads: texture pages for the texture cache, the
- *     software draws (the radar's work area), StoreImage, the far mesh's
- *     texel colours. A tile not in the cache is read back from the image
- *     (a GS -> EE transfer: the stream drains first). Writes go to cached
- *     tiles too (write-through), so a cached tile never goes stale.
- *   - the framebuffer area (x 0..319) stays on the EE (s_fbv, 320 KB): the
- *     targets hold it at 2x (or more), and the uploads into it are scaled
- *     into them from here.
+ *   - the texture area (x 320..1023, all 512 lines): a CT16 image in GS
+ *     memory (the PS1 pixel is the GS's PSMCT16 pixel), 704x512 at pages
+ *     IMG_PAGE.. (88 pages, the top of GS memory in every memory map). CPU
+ *     uploads, fills and EE copies are written into it in the GS stream, so
+ *     the draws after them see them; palettes are read from it (CSM2).
+ *   - the framebuffer area (x 0..319): the render targets (gs_targets.c),
+ *     at 2x or more; uploads into it are scaled into them.
+ *   - 24-bit screens (movies): two CT24 frames (mov_put below).
  *
- * The software rasteriser changes cached tiles on the EE (dirty); gpu.c
- * calls gsb_vram_written after each such primitive, which sends them into
- * the image. A dirty tile leaving the cache is sent first.
+ * The EE keeps a cache of 64x64 tiles (VT_N, 8 KB each) for what the CPU
+ * side reads: texture pages for the texture cache, the software draws (the
+ * radar's work area), StoreImage, copies, the far mesh's texel colours. A
+ * tile not cached is fetched from the image or from the target over it (a
+ * GS -> EE transfer: the stream drains first); writes go to cached tiles
+ * too, so a cached tile never goes stale except where the GS draws, which
+ * the tile flags say (s_tile_gs: read back from the target first). A
+ * framebuffer tile no target holds (before the first frame is shown) stays
+ * in the cache, pinned. The software rasteriser changes cached tiles on the
+ * EE (dirty); gpu.c calls gsb_vram_written after each such primitive, which
+ * sends them into the image.
  *
  * Compiled as part of gs_backend.c; not built on its own.
  */
@@ -29,19 +30,28 @@
 #define IMG_X0   320                           /* VRAM x of the image's left edge */
 #define IMG_FBW  11                            /* 704 / 64 */
 #define IMG_BLK  (IMG_PAGE * 32)
-#define FBV_W    320
 
-static uint16_t s_fbv[512 * FBV_W] __attribute__((aligned(64)));
 #define VT_N 32
 static uint16_t s_vt[VT_N][64 * 64] __attribute__((aligned(64)));
-static int8_t   s_vt_of[128];                  /* tile -> slot + 1 (0: not cached) */
 static int8_t   s_vt_tile[VT_N];               /* slot -> tile, -1 free */
 static uint32_t s_vt_use[VT_N], s_vt_clock;
-static uint8_t  s_vt_dirty[VT_N];              /* changed on the EE, not yet in the image */
-static int      s_img_ready;
-static uint32_t s_vt_reads, s_vt_read_bytes, s_img_writes, s_img_bytes, s_clut_img, s_clut_cache;
+static uint8_t  s_vt_dirty[VT_N];              /* image tile changed on the EE, not yet in the image */
+static uint8_t  s_vt_pin[VT_N];                /* framebuffer tile with nothing behind it: only here */
+static int      s_img_ready, s_movie;
+static uint32_t s_vt_reads, s_vt_read_bytes, s_vt_fb_reads, s_img_writes, s_img_bytes, s_clut_img, s_clut_cache, s_vt_pins, s_vt_lost;
 
-static inline int img_tile(int t) { return (t & 15) >= IMG_X0 / 64; }
+static int target_holding(int x, int y, int w, int h);
+static inline int fb_backed(int t) { return target_holding((t & 15) * 64, (t >> 4) * 64, 64, 64) >= 0; }
+
+/* n pixels: rows of a tile are short (16..64 pixels), a memcpy call each
+ * cost more than the copy */
+static inline void cp16(uint16_t *d, const uint16_t *s, int n)
+{
+    if (!(((uintptr_t)d | (uintptr_t)s | (unsigned)n) & 3) && !((((uintptr_t)d | (uintptr_t)s) & 7))) {
+        uint64_t *dq = (uint64_t *)d; const uint64_t *sq = (const uint64_t *)s;
+        for (int i = 0; i < n / 4; i++) dq[i] = sq[i];
+    } else memcpy(d, s, (size_t)n * 2);
+}
 
 /* (x, y, w, h) of the image from src rows (stride in pixels; 0: one row
  * repeated). x and w multiples of 4, the whole qword-aligned in size. */
@@ -53,7 +63,7 @@ static void img_put(int x, int y, int w, int h, const uint16_t *src, int stride)
         const int qw = (w * rows * 2 + 15) / 16;
         image_begin(GS_SET_BITBLTBUF(0, 0, 0, IMG_BLK, IMG_FBW, GS_PSM_16), x - IMG_X0, y + y0, w, rows, qw);
         uint16_t *d = (uint16_t *)&s_pkt[s_cur][s_n];
-        for (int j = 0; j < rows; j++, d += w) memcpy(d, src + (size_t)(y0 + j) * stride, (size_t)w * 2);
+        for (int j = 0; j < rows; j++, d += w) cp16(d, src + (size_t)(y0 + j) * stride, w);
         s_n += qw;
         y0 += rows;
     }
@@ -77,8 +87,12 @@ static int vt_slot_for(int t)
     int best = -1;
     uint32_t age = ~0u;
     for (int s = 0; s < VT_N; s++) {
-        if (s_vt_tile[s] < 0) { best = s; break; }
-        if (s_vt_use[s] < age) { age = s_vt_use[s]; best = s; }
+        if (s_vt_tile[s] < 0) { best = s; age = 0; break; }
+        if (!s_vt_pin[s] && s_vt_use[s] < age) { age = s_vt_use[s]; best = s; }
+    }
+    if (best < 0) {                                      /* (all pinned: the oldest goes, its pixels lost) */
+        for (int s = 0; s < VT_N; s++) if (best < 0 || s_vt_use[s] < s_vt_use[best]) best = s;
+        s_vt_lost++;
     }
     if (s_vt_tile[best] >= 0) {
         if (s_vt_dirty[best]) vt_send(best);
@@ -87,24 +101,42 @@ static int vt_slot_for(int t)
     s_vt_tile[best] = (int8_t)t;
     s_vt_of[t] = (int8_t)(best + 1);
     s_vt_dirty[best] = 0;
+    s_vt_pin[best] = 0;
+    s_vt_use[best] = ++s_vt_clock;
     return best;
 }
 
 static int target_readback(int x, int y, int w, int h);
+static void target_tile_read(int t);
 static const uint16_t *gs_read_raw(uint64_t bitbltbuf, int ax, int ly, int tw, int th);
+static int s_rb_busy;
 
-/* tile t of the image, cached on the EE (read back if it was not) */
+/* tile t cached on the EE, fetched if it was not: from the image (a
+ * texture-area tile), the target over it (a framebuffer tile), or black
+ * (a framebuffer tile nothing holds) */
 static uint16_t *vt_tile(int t)
 {
     const int s0 = s_vt_of[t] - 1;
     if (s0 >= 0) { s_vt_use[s0] = ++s_vt_clock; return s_vt[s0]; }
-    if (s_tile_gs[t] && !s_rb_busy) target_readback((t & 15) * 64, (t >> 4) * 64, 64, 64);   /* (a target over the image: into it first) */
+    if (img_tile(t)) {
+        if (s_tile_gs[t] && !s_rb_busy) target_readback((t & 15) * 64, (t >> 4) * 64, 64, 64);   /* (a target over the image: into it first) */
+        const int s = vt_slot_for(t);
+        const uint16_t *src = gs_read_raw(GS_SET_BITBLTBUF(IMG_BLK, IMG_FBW, GS_PSM_16, 0, 0, 0), (t & 15) * 64 - IMG_X0, (t >> 4) * 64, 64, 64);
+        memcpy(s_vt[s], src, sizeof s_vt[s]);
+        s_vt_reads++;
+        s_vt_read_bytes += sizeof s_vt[s];
+        return s_vt[s];
+    }
     const int s = vt_slot_for(t);
-    s_vt_use[s] = ++s_vt_clock;
-    const uint16_t *src = gs_read_raw(GS_SET_BITBLTBUF(IMG_BLK, IMG_FBW, GS_PSM_16, 0, 0, 0), (t & 15) * 64 - IMG_X0, (t >> 4) * 64, 64, 64);
-    memcpy(s_vt[s], src, sizeof s_vt[s]);
-    s_vt_reads++;
-    s_vt_read_bytes += sizeof s_vt[s];
+    if (!s_rb_busy && fb_backed(t)) {                    /* the target's pixels (written into the slot) */
+        memset(s_vt[s], 0, sizeof s_vt[s]);
+        target_tile_read(t);
+        s_vt_fb_reads++;
+    } else {
+        memset(s_vt[s], 0, sizeof s_vt[s]);
+        s_vt_pin[s] = !s_rb_busy;                        /* (written next: only here) */
+        if (s_vt_pin[s]) s_vt_pins++;
+    }
     return s_vt[s];
 }
 
@@ -117,70 +149,117 @@ static void vram_prefetch(int x, int y, int w, int h)
     x &= 1023; y &= 511;
     const int tx0 = x >> 6, tx1 = (x + w - 1) >> 6, ty0 = y >> 6, ty1 = (y + h - 1) >> 6;
     for (int ty = ty0; ty <= ty1; ty++)
-        for (int tx = tx0; tx <= tx1; tx++) {
-            const int t = (ty & 7) * 16 + (tx & 15);
-            if (img_tile(t)) vt_tile(t);
-        }
+        for (int tx = tx0; tx <= tx1; tx++) vt_tile((ty & 7) * 16 + (tx & 15));
 }
 
-/* A pixel (any). */
+/* A pixel (any): a framebuffer tile nothing holds and not cached reads 0. */
 uint16_t vram_px(int x, int y)
 {
     x &= 1023; y &= 511;
-    if (x < FBV_W) return s_fbv[y * FBV_W + x];
-    return vt_tile((y >> 6) * 16 + (x >> 6))[(y & 63) * 64 + (x & 63)];
+    const int t = (y >> 6) * 16 + (x >> 6);
+    if (!s_vt_of[t] && !img_tile(t) && !fb_backed(t)) return 0;
+    return vt_tile(t)[(y & 63) * 64 + (x & 63)];
 }
 
 /* A pixel the EE changes (software draws); gsb_vram_written afterwards. */
 uint16_t *vram_px_w(int x, int y)
 {
     x &= 1023; y &= 511;
-    if (x < FBV_W) return &s_fbv[y * FBV_W + x];
     const int t = (y >> 6) * 16 + (x >> 6);
     uint16_t *p = vt_tile(t);
-    s_vt_dirty[s_vt_of[t] - 1] = 1;
+    const int s = s_vt_of[t] - 1;
+    if (img_tile(t)) s_vt_dirty[s] = 1;
+    else if (!fb_backed(t)) s_vt_pin[s] = 1;
     return &p[(y & 63) * 64 + (x & 63)];
 }
 
 /* A rectangle (wrapping) into dst. */
 void vram_read(int x, int y, int w, int h, uint16_t *dst, int stride)
 {
-    for (int j = 0; j < h; j++) {
-        const int vy = (y + j) & 511;
-        uint16_t *d = dst + (size_t)j * stride;
-        for (int i = 0; i < w; ) {
-            const int vx = (x + i) & 1023;
-            int run;
-            const uint16_t *src;
-            if (vx < FBV_W) { run = FBV_W - vx; src = &s_fbv[vy * FBV_W + vx]; }
-            else { run = 64 - (vx & 63); src = &vt_tile((vy >> 6) * 16 + (vx >> 6))[(vy & 63) * 64 + (vx & 63)]; }
-            if (run > w - i) run = w - i;
-            memcpy(d + i, src, (size_t)run * 2);
-            i += run;
+    if (w <= 0 || h <= 0) return;
+    x &= 1023; y &= 511;
+    if (x + w > 1024 || y + h > 512) {                       /* (wrapping: in pieces) */
+        const int rw = x + w <= 1024 ? w : 1024 - x, bh = y + h <= 512 ? h : 512 - y;
+        vram_read(x, y, rw, bh, dst, stride);
+        if (rw < w) vram_read(0, y, w - rw, bh, dst + rw, stride);
+        if (bh < h) {
+            vram_read(x, 0, rw, h - bh, dst + (size_t)bh * stride, stride);
+            if (rw < w) vram_read(0, 0, w - rw, h - bh, dst + (size_t)bh * stride + rw, stride);
         }
+        return;
+    }
+    for (int ty = y >> 6; ty <= (y + h - 1) >> 6; ty++)
+        for (int tx = x >> 6; tx <= (x + w - 1) >> 6; tx++) {
+            const int t = ty * 16 + tx;
+            const int x0 = x > tx * 64 ? x : tx * 64, x1 = x + w < tx * 64 + 64 ? x + w : tx * 64 + 64;
+            const int y0 = y > ty * 64 ? y : ty * 64, y1 = y + h < ty * 64 + 64 ? y + h : ty * 64 + 64;
+            uint16_t *d = dst + (size_t)(y0 - y) * stride + (x0 - x);
+            if (!s_vt_of[t] && !img_tile(t) && !fb_backed(t)) {
+                for (int j = y0; j < y1; j++, d += stride) memset(d, 0, (size_t)(x1 - x0) * 2);
+                continue;
+            }
+            const uint16_t *p = vt_tile(t) + (y0 & 63) * 64 + (x0 & 63);
+            for (int j = y0; j < y1; j++, d += stride, p += 64) cp16(d, p, x1 - x0);
+        }
+}
+
+/* ---- movies: 24-bit screens straight into CT24 frames ----
+ * While the display is 24-bit (GP1 08h), what lands in the framebuffer
+ * area (x < 480: 320 24-bit pixels) goes into one of two CT24 frames in GS
+ * memory, for VRAM rows 0..255 and 256..511 (the movie's double buffer),
+ * which are shown (or scaled) from there. AC3's movies only upload whole
+ * MDEC columns (x and width multiples of 24) and clear the screen. */
+void gsb_set_depth24(int on) { s_movie = on; }
+static void mov_put(int x, int y, int w, int h, const uint16_t *src, int stride)
+{
+    if (x >= 480) return;
+    if (x + w > 480) w = 480 - x;
+    if (x % 3 || w % 3) {
+        static int n; if (n++ < 8) rt_log("gs: 24-bit upload %d,%d %dx%d not on whole pixels: dropped\n", x, y, w, h);
+        return;
+    }
+    const int px = x * 2 / 3, pw = w * 2 / 3, row_bytes = w * 2;
+    for (int j = 0; j < h; ) {
+        const int vy = y + j;
+        int rows = 256 - (vy & 255) < h - j ? 256 - (vy & 255) : h - j;   /* (one frame at a time) */
+        const int per = 8192 / row_bytes > 0 ? 8192 / row_bytes : 1;
+        if (rows > per) rows = per;
+        while (rows > 1 && (row_bytes * rows) & 15) rows--;
+        const int qw = (row_bytes * rows + 15) / 16;
+        image_begin(GS_SET_BITBLTBUF(0, 0, 0, MOV_PAGE(vy) * 32, MOV_FBW, GS_PSM_24), px, vy & 255, pw, rows, qw);
+        uint8_t *d = (uint8_t *)&s_pkt[s_cur][s_n];
+        for (int k = 0; k < rows; k++, d += row_bytes) memcpy(d, src + (size_t)(j + k) * stride, (size_t)row_bytes);
+        s_n += qw;
+        j += rows;
     }
 }
 
 /* Pixels into the EE side and the image, nothing else (no versions, no
- * targets): a piece inside 0..1023 x 0..511. */
+ * targets): a piece inside 0..1023 x 0..511. gs_only (or NULL): tiles a
+ * target holds that a fill leaves to the GS. */
 static void vs_put_piece(int x, int y, int w, int h, const uint16_t *src, int stride)
 {
-    if (x < FBV_W) {                                       /* the framebuffer area */
-        const int fw = x + w <= FBV_W ? w : FBV_W - x;
-        for (int j = 0; j < h; j++) memcpy(&s_fbv[(y + j) * FBV_W + x], src + (size_t)j * stride, (size_t)fw * 2);
-        if (fw == w) return;
-        src += fw; x += fw; w -= fw;
+    if (s_movie && x < 480 && !s_rb_busy) {               /* a 24-bit screen (not the old targets read back as it begins) */
+        mov_put(x, y, w, h, src, stride);
+        if (x + w <= IMG_X0) return;
     }
-    /* cached tiles: written through */
+    /* cached tiles: written through; framebuffer tiles nothing holds: kept here */
     for (int ty = y >> 6; ty <= (y + h - 1) >> 6; ty++)
         for (int tx = x >> 6; tx <= (x + w - 1) >> 6; tx++) {
-            const int s = s_vt_of[ty * 16 + tx] - 1;
-            if (s < 0) continue;
+            const int t = ty * 16 + tx;
+            int s = s_vt_of[t] - 1;
+            if (s < 0) {
+                if (img_tile(t) || s_movie || s_rb_busy || fb_backed(t)) continue;
+                vt_tile(t);                                     /* (black, pinned) */
+                s = s_vt_of[t] - 1;
+            }
             const int x0 = x > tx * 64 ? x : tx * 64, x1 = x + w < tx * 64 + 64 ? x + w : tx * 64 + 64;
             const int y0 = y > ty * 64 ? y : ty * 64, y1 = y + h < ty * 64 + 64 ? y + h : ty * 64 + 64;
             for (int j = y0; j < y1; j++)
-                memcpy(&s_vt[s][(j & 63) * 64 + (x0 & 63)], src + (size_t)(j - y) * stride + (x0 - x), (size_t)(x1 - x0) * 2);
+                cp16(&s_vt[s][(j & 63) * 64 + (x0 & 63)], src + (size_t)(j - y) * stride + (x0 - x), x1 - x0);
         }
+    if (x + w <= IMG_X0) return;
+    if (x < IMG_X0) { src += IMG_X0 - x; w -= IMG_X0 - x; x = IMG_X0; }
     if (img_put_ok(x, w, h)) { img_put(x, y, w, h, src, stride); return; }
     /* not a transfer the GS takes: through the cached tiles, whole tile rows */
     for (int ty = y >> 6; ty <= (y + h - 1) >> 6; ty++)
@@ -212,33 +291,41 @@ static void vs_put(int x, int y, int w, int h, const uint16_t *src, int stride)
     }
 }
 
-/* A fill on the EE side and the image (GP0 02h; the targets get theirs
- * from gsb_fill): tiles in gs_only (whole tiles inside a target) are left
- * to the GS there. */
+/* The targets went: framebuffer tiles cached on the EE hold the only copy. */
+static void vt_pin_unbacked(void)
+{
+    for (int s = 0; s < VT_N; s++)
+        if (s_vt_tile[s] >= 0 && !img_tile(s_vt_tile[s]) && !fb_backed(s_vt_tile[s])) s_vt_pin[s] = 1;
+}
+
+/* A target now holds these framebuffer tiles (it was made from them): they
+ * need not stay on the EE. */
+static void vt_unpin_backed(void)
+{
+    for (int s = 0; s < VT_N; s++)
+        if (s_vt_pin[s] && fb_backed(s_vt_tile[s])) s_vt_pin[s] = 0;
+}
+
+/* A fill (GP0 02h; the targets get theirs from gsb_fill): tiles in gs_only
+ * (whole tiles inside a target) are left to the GS. */
 void vram_fill(int x, int y, int w, int h, uint16_t px, const uint16_t gs_only[8])
 {
     static uint16_t row[1024] __attribute__((aligned(16)));
     for (int i = 0; i < w && i < 1024; i++) row[i] = px;
-    for (int j = 0; j < h; j++) {                            /* the framebuffer area */
-        const int vy = (y + j) & 511;
-        for (int i = 0; i < w; ) {
-            const int vx = (x + i) & 1023;
-            if (vx >= FBV_W) { const int skip = 1024 - vx; i += skip < w - i ? skip : w - i; continue; }
-            int run = FBV_W - vx < w - i ? FBV_W - vx : w - i;
-            if (run > 64 - (vx & 63)) run = 64 - (vx & 63);
-            if (!((gs_only[vy >> 6] >> (vx >> 6)) & 1)) for (int k = 0; k < run; k++) s_fbv[vy * FBV_W + vx + k] = px;
-            i += run;
-        }
-    }
-    /* the image area: the pieces of the rectangle right of x 320 */
     vram_store_init();
-    for (int pass = 0; pass < 4; pass++) {
+    for (int pass = 0; pass < 4; pass++) {                    /* (wrapping) */
         int px0 = pass & 1 ? 0 : (x & 1023), py0 = pass & 2 ? 0 : (y & 511);
         int pw = pass & 1 ? (x & 1023) + w - 1024 : ((x & 1023) + w > 1024 ? 1024 - (x & 1023) : w);
         int ph = pass & 2 ? (y & 511) + h - 512 : ((y & 511) + h > 512 ? 512 - (y & 511) : h);
         if (pw <= 0 || ph <= 0) continue;
-        if (px0 < IMG_X0) { pw -= IMG_X0 - px0; px0 = IMG_X0; }
-        if (pw > 0) vs_put_piece(px0, py0, pw, ph, row, 0);
+        /* tile by tile, skipping the GS-only ones */
+        for (int ty = py0 >> 6; ty <= (py0 + ph - 1) >> 6; ty++)
+            for (int tx = px0 >> 6; tx <= (px0 + pw - 1) >> 6; tx++) {
+                if ((gs_only[ty] >> tx) & 1) continue;
+                const int x0 = px0 > tx * 64 ? px0 : tx * 64, x1 = px0 + pw < tx * 64 + 64 ? px0 + pw : tx * 64 + 64;
+                const int y0 = py0 > ty * 64 ? py0 : ty * 64, y1 = py0 + ph < ty * 64 + 64 ? py0 + ph : ty * 64 + 64;
+                vs_put_piece(x0, y0, x1 - x0, y1 - y0, row, 0);
+            }
     }
 }
 
@@ -283,7 +370,7 @@ static void vram_store_check(void)
     if (frame & 1) return;
     for (int k = 0; k < VT_N; k++) {
         const int s = (int)(next++ % VT_N);
-        if (s_vt_tile[s] < 0 || s_vt_dirty[s]) continue;
+        if (s_vt_tile[s] < 0 || s_vt_dirty[s] || !img_tile(s_vt_tile[s])) continue;
         const int t = s_vt_tile[s];
         if (s_tile_gs[t]) continue;
         const uint16_t *img = gs_read_raw(GS_SET_BITBLTBUF(IMG_BLK, IMG_FBW, GS_PSM_16, 0, 0, 0), (t & 15) * 64 - IMG_X0, (t >> 4) * 64, 64, 64);
@@ -298,8 +385,8 @@ static void vram_store_check(void)
         break;
     }
     if (frame % 600 == 0)
-        rt_log("vram store: %u tiles checked, %u differ; %u tiles read back (%u KB), %u image writes (%u KB); palettes %u from the image, %u cached\n",
-               checked, differ, s_vt_reads, s_vt_read_bytes >> 10, s_img_writes, s_img_bytes >> 10, s_clut_img, s_clut_cache);
+        rt_log("vram store: %u tiles checked, %u differ; tiles read back %u from the image (%u KB), %u from targets; %u pinned, %u lost; %u image writes (%u KB); palettes %u from the image, %u cached\n",
+               checked, differ, s_vt_reads, s_vt_read_bytes >> 10, s_vt_fb_reads, s_vt_pins, s_vt_lost, s_img_writes, s_img_bytes >> 10, s_clut_img, s_clut_cache);
 }
 #else
 static void vram_store_check(void) {}

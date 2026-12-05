@@ -154,49 +154,26 @@ static void finish_frame(void)
 }
 
 static int movie_page;
-static void fmv_upload(int page, int x0, int y0, int w, int h)
-{
-    /* 24-bit display: R,G,B bytes packed in the PS1 VRAM rows; PSMCT24 takes the same order */
-    int row_bytes = w * 3;
-    int rows_per = (PKT_QW / 2) * 16 / row_bytes;
-    for (int r = 0; r < h; ) {
-        int rh = h - r < rows_per ? h - r : rows_per;
-        int bytes = row_bytes * rh;
-        int qw = (bytes + 15) / 16;
-        vram_prefetch(x0, y0 + r, (row_bytes + 1) / 2, rh);
-        image_begin(GS_SET_BITBLTBUF(0, 0, 0, page * 32, 10, GS_PSM_24), 0, r, w, rh, qw);
-        uint8_t *d = (uint8_t *)&s_pkt[s_cur][s_n];
-        for (int j = 0; j < rh; j++) {
-            static uint16_t row[1024 * 3 / 2 + 2] __attribute__((aligned(16)));
-            vram_read(x0, y0 + r + j, (row_bytes + 1) / 2, 1, row, 0);
-            memcpy(d, row, (size_t)row_bytes);
-            d += row_bytes;
-        }
-        s_n += qw;
-        r += rh;
-    }
-}
-
-/* During movies the pages below the PS1 VRAM image are available. Two
- * scanout slots start at pages 0 and 150, each 150 CT24 pages at most; the
- * HD source (a 24-bit screen, 40..60 pages) from 300, below 424. */
-#define MOVIE_SOURCE_PAGE 300
-static void fmv_scale(int w, int h, int dw, int dh)
+/* Movies: the game's 24-bit screens are CT24 frames at pages 300 and 340
+ * (gs_vram.c), written as the game uploads; at each present the one shown
+ * is copied (1x) or scaled (720p / 1080i) into one of two scanout slots at
+ * pages 0 and 150 (150 CT24 pages at most each). */
+static void fmv_scale(int src_page, int sx, int sy, int w, int h, int dw, int dh)
 {
     int pitch = (dw + 63) / 64;
     ad(GS_REG_TEXFLUSH, 0);
     ad(GS_REG_FRAME_2, GS_SET_FRAME(movie_page, pitch, GS_PSM_24, 0));
-    ad(GS_REG_ZBUF_2, GS_SET_ZBUF(MOVIE_SOURCE_PAGE + 64, 2, 1));   /* (never written: below the VRAM image) */
+    ad(GS_REG_ZBUF_2, GS_SET_ZBUF(400, 2, 1));   /* (never written: below the VRAM image) */
     ad(GS_REG_XYOFFSET_2, GS_SET_XYOFFSET(0, 0));
     ad(GS_REG_SCISSOR_2, GS_SET_SCISSOR(0, dw - 1, 0, dh - 1));
     ad(GS_REG_TEST_2, GS_SET_TEST(0, 0, 0, 0, 0, 0, 1, 1));
-    ad(GS_REG_TEX0_2, GS_SET_TEX0(MOVIE_SOURCE_PAGE * 32, 10, GS_PSM_24, 10, 9, 0, 1, 0, 0, 0, 0, 0));
+    ad(GS_REG_TEX0_2, GS_SET_TEX0(src_page * 32, MOV_FBW, GS_PSM_24, 9, 9, 0, 1, 0, 0, 0, 0, 0));
     ad(GS_REG_TEX1_2, GS_SET_TEX1(0, 0, 1, 1, 0, 0, 0));
-    ad(GS_REG_CLAMP_2, GS_SET_CLAMP(2, 2, 0, w - 1, 0, h - 1));
+    ad(GS_REG_CLAMP_2, GS_SET_CLAMP(2, 2, sx, sx + w - 1, sy, sy + h - 1));
     ad(GS_REG_PRIM, GS_SET_PRIM(6, 0, 1, 0, 0, 0, 1, 1, 0));
-    ad(GS_REG_UV, GS_SET_UV(0, 0));
+    ad(GS_REG_UV, GS_SET_UV(sx << 4, sy << 4));
     ad(GS_REG_XYZ2, GS_SET_XYZ(0, 0, 0));
-    ad(GS_REG_UV, GS_SET_UV(w << 4, h << 4));
+    ad(GS_REG_UV, GS_SET_UV((sx + w) << 4, (sy + h) << 4));
     ad(GS_REG_XYZ2, GS_SET_XYZ(dw << 4, dh << 4, 0));
     state_forget();
 }
@@ -298,6 +275,7 @@ static void readback_rect(int t, int x, int y, int w, int h)
 static int readback_tile(int tx, int ty, int x, int y, int w, int h)
 {
     if (!s_tile_gs[ty * 16 + tx]) return 0;
+    if (!img_tile(ty * 16 + tx) && !s_vt_of[ty * 16 + tx]) return 0;   /* (no EE copy: read when fetched, gs_vram.c) */
     const int bx = tx * 64, by = ty * 64;
     if ((ty == 3 || ty == 7) && y >= by + 48 && y + h <= by + 64 && x + w <= 1024 &&
         !((s_strip_gs[ty == 7] >> tx) & 1)) return 0;
@@ -352,6 +330,26 @@ static int target_readback(int x, int y, int w, int h)
     return n;
 }
 
+/* Framebuffer tile t from the targets over it into its EE cache slot (the
+ * slot exists: gs_vram.c's vt_tile). */
+static void target_tile_read(int t)
+{
+    const int bx = (t & 15) * 64, by = (t >> 4) * 64;
+    for (int k = 0; k < 2; k++) {
+        const HiresTarget *r = &s_hr[k];
+        if (!r->valid) continue;
+        const int x0 = bx > r->x ? bx : r->x, y0 = by > r->y ? by : r->y;
+        const int x1 = bx + 64 < r->x + r->w ? bx + 64 : r->x + r->w;
+        const int y1 = by + 64 < r->y + r->h ? by + 64 : r->y + r->h;
+        if (x1 > x0 && y1 > y0) readback_rect(k, x0, y0, x1 - x0, y1 - y0);
+    }
+    s_tile_gs[t] = 0;
+    if ((t >> 4) == 3 || (t >> 4) == 7) s_strip_gs[(t >> 4) == 7] &= (uint16_t)~(1u << (t & 15));
+    s_marked.word[t >> 5] &= ~(1u << (t & 31));
+    g_gs_readbacks++;
+    state_forget();
+}
+
 /* Bring the EE copy of a VRAM rectangle up to date with the GS. */
 int gsb_sync_ee(int x, int y, int w, int h)
 {
@@ -366,12 +364,14 @@ int gsb_sync_ee(int x, int y, int w, int h)
 }
 
 /* Every target's pixels into the PS1 VRAM, then no targets. */
+static void vt_pin_unbacked(void);
 static void targets_drop(void)
 {
     for (int t = 0; t < 2; t++)
         if (s_hr[t].valid) target_readback(s_hr[t].x, s_hr[t].y, s_hr[t].w, s_hr[t].h);
     s_hr[0].valid = s_hr[1].valid = 0;
     s_hr_cur = -1;
+    vt_pin_unbacked();   /* (framebuffer tiles cached on the EE: kept; the rest is gone with the targets) */
 }
 
 /* SetGsCrt resets the GS and leaves the GIF on PATH3 (PCSX2 shows
@@ -426,9 +426,9 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
     int depth24 = (disp_mode & 0x10) != 0;
 
     uint32_t t0 = prof_now();
-    /* 24-bit screens (movies) show g_vram through the movie frame, which
-     * lies over the targets' pages: the targets go (their pixels into
-     * g_vram first) and nothing is drawn until a 16-bit screen again. */
+    /* 24-bit screens (movies) show their CT24 frames, which lie over the
+     * targets' pages: the targets go and nothing is drawn until a 16-bit
+     * screen again. */
     const int hd = g_gs_output >= 2, hd_lines = g_gs_output == 3 ? 540 : 720;
     const int movie_width = g_gs_output == 3 ? 480 : 320;
     if (depth24) {
@@ -450,10 +450,16 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
             else gs_set_crt(interlaced, 2, 0);
             s_crt_mode = mode;
         }
-        if (!disp_off) {
+        if (!disp_off && !hd) {   /* shown from a copy (in place, PCSX2 kept showing black) */
             movie_page = movie_page ? 0 : 150;
-            fmv_upload(hd ? MOVIE_SOURCE_PAGE : movie_page, x0, y0, w, h);
-            if (hd) fmv_scale(w, h, movie_width, hd_lines);
+            ad(GS_REG_BITBLTBUF, GS_SET_BITBLTBUF(MOV_PAGE(y0) * 32, MOV_FBW, GS_PSM_24, movie_page * 32, 10, GS_PSM_24));
+            ad(GS_REG_TRXPOS, GS_SET_TRXPOS(x0 * 2 / 3, y0 & 255, 0, 0, 0));
+            ad(GS_REG_TRXREG, GS_SET_TRXREG(w < 320 ? w : 320, h < 256 ? h : 256));
+            ad(GS_REG_TRXDIR, 2);
+        }
+        if (!disp_off && hd) {   /* (the frames are written as the game uploads: gs_vram.c) */
+            movie_page = movie_page ? 0 : 150;
+            fmv_scale(MOV_PAGE(y0), x0 * 2 / 3, y0 & 255, w, h, movie_width, hd_lines);
         }
     }
     int hr = -1;
@@ -484,20 +490,31 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
         if (th < h) th = h;
         for (int t = 0; t < 2; t++)
             if (s_hr[t].valid && s_hr[t].x == x0 && s_hr[t].y == y0 && s_hr[t].w == w && s_hr[t].h == th) hr = t;
-        if (hr < 0) {   /* a framebuffer seen for the first time: a target, filled from g_vram */
+        if (hr < 0) {   /* a framebuffer seen for the first time: a target */
             static int s_hr_last;
             hr = !s_hr[0].valid ? 0 : !s_hr[1].valid ? 1 : 1 - s_hr_last;
-            if (s_hr[hr].valid) target_readback(s_hr[hr].x, s_hr[hr].y, s_hr[hr].w, s_hr[hr].h);
+            if (s_hr[hr].valid) { target_readback(s_hr[hr].x, s_hr[hr].y, s_hr[hr].w, s_hr[hr].h); s_hr[hr].valid = 0; vt_pin_unbacked(); }
             for (int k = 0; k < 2; k++) {                   /* an older target it overlaps goes */
                 const HiresTarget *o = &s_hr[k];
                 if (k != hr && o->valid && o->x < x0 + w && x0 < o->x + o->w && o->y < y0 + th && y0 < o->y + o->h) {
                     target_readback(o->x, o->y, o->w, o->h);
                     s_hr[k].valid = 0;
+                    vt_pin_unbacked();
                 }
             }
             s_hr[hr] = (HiresTarget){ 1, x0, y0, w, th, hr ? TARGET_FBP1 : TARGET_FBP0 };
             s_hr_cur = -1;
-            targets_load(x0, y0, w, th, NULL, 0);
+            /* its pixels: black, then the tiles the EE holds (what the
+             * PS1 VRAM had there and is kept nowhere else) */
+            targets_fill(x0, y0, w, th, 0);
+            for (int ty = y0 >> 6; ty <= (y0 + th - 1) >> 6; ty++)
+                for (int tx = x0 >> 6; tx <= (x0 + w - 1) >> 6; tx++)
+                    if (s_vt_of[(ty & 7) * 16 + (tx & 15)]) {
+                        const int bx = tx * 64 > x0 ? tx * 64 : x0, by = ty * 64 > y0 ? ty * 64 : y0;
+                        const int ex = tx * 64 + 64 < x0 + w ? tx * 64 + 64 : x0 + w, ey = ty * 64 + 64 < y0 + th ? ty * 64 + 64 : y0 + th;
+                        targets_load(bx, by, ex - bx, ey - by, NULL, 0);
+                    }
+            vt_unpin_backed();
             s_hr_last = hr;
 #ifdef AC3_TEST_SCRIPT
             { static int n; if (n++ < 40) rt_log("gs: target %d for framebuffer %d,%d %dx%d (%dx%d)\n", hr, x0, y0, w, th, sxp(w), syp(th)); }
@@ -602,10 +619,11 @@ int gsb_init(void)
     ad(GS_REG_TEXA, GS_SET_TEXA(0x40, 1, 0x80));                 /* AEM: black with A=0 -> alpha 0 */
     s_texa = GS_SET_TEXA(0x40, 1, 0x80);
     ad(GS_REG_DIMX, GS_SET_DIMX(4, 0, 5, 1, 2, 6, 3, 7, 5, 1, 4, 0, 3, 7, 2, 6));   /* PS1 matrix, 3-bit signed */
+    vram_store_init();                                           /* the PS1 VRAM image (gs_vram.c) */
     gsb_drain();
-    rt_log("gs: native backend: no PS1 VRAM in GS memory; targets CT16 @pages %d/%d, Z @%d, "
-           "FMV CT24 @%d, %d texture slots, %d palette rows\n",
-           TARGET_FBP0, TARGET_FBP1, ZBUF_FBP, FMV_FBP, TEXC_SLOTS, CLUT_ROWS);
+    rt_log("gs: native backend: targets CT16 @pages %d/%d, Z @%d, %d texture slots, %d palette rows, "
+           "PS1 VRAM texture area CT16 @%d, movie frames CT24 @%d/%d\n",
+           TARGET_FBP0, TARGET_FBP1, ZBUF_FBP, TEXC_SLOTS, CLUT_ROWS, IMG_PAGE, MOV_PAGE(0), MOV_PAGE(256));
     return 0;
 }
 

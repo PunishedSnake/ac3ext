@@ -423,7 +423,11 @@ static void gp1(uint32_t w)
         break;
     case 0x06: if (s_hrange != (w & 0xFFFFFF)) rt_log("gpu: hrange %u..%u\n", (unsigned)(w & 0xFFF), (unsigned)((w >> 12) & 0xFFF)); s_hrange = w & 0xFFFFFF; break;
     case 0x07: if (s_vrange != (w & 0xFFFFF)) rt_log("gpu: vrange %u..%u\n", (unsigned)(w & 0x3FF), (unsigned)((w >> 10) & 0x3FF)); s_vrange = w & 0xFFFFF; break;
-    case 0x08: if (s_disp_mode != (w & 0xFF)) rt_log("gpu: display mode %02X\n", (unsigned)(w & 0xFF)); s_disp_mode = w & 0xFF; break;
+    case 0x08: if (s_disp_mode != (w & 0xFF)) rt_log("gpu: display mode %02X\n", (unsigned)(w & 0xFF)); s_disp_mode = w & 0xFF;
+#ifdef AC3_GS
+        gsb_set_depth24((s_disp_mode & 0x10) != 0);
+#endif
+        break;
     case 0x10:
         switch (w & 7) {
         case 2: s_gpuread = s_tex_window; break;

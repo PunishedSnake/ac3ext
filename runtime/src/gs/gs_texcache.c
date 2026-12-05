@@ -1,8 +1,9 @@
 /*
  * gs/gs_texcache.c - part of the GS backend (runtime/src/gs_backend.c).
  *
- * Texture cache in GS memory, filled from the PS1 VRAM (gs_vram.c): 4/8-bit
- * pages (PSMT4/PSMT8, one slot), 15-bit pages (PSMCT16, two slots), and the
+ * Texture cache in GS memory, filled from the PS1 VRAM (gs_vram.c): 32 KB
+ * slots, a 4-bit page (PSMT4) in one, an 8-bit one (PSMT8) in two, a 15-bit
+ * one (PSMCT16) in four, aligned to their size; and the
  * palettes (one CT16 row each, read with CSM2). Eight remembered lookups.
  *
  * Compiled as part of gs_backend.c (one translation unit: the parts share
@@ -11,11 +12,14 @@
 /* ---- texture cache for 4/8-bit pages ---- */
 typedef struct {
     int tpx, tpy, depth; uint32_t ver; uint32_t used; int valid;
+    int head;            /* the page's first slot (tpx -1 in the others) */
     uint32_t tver[16];   /* the tile versions it was loaded from (row * 4 + column) */
 } TexSlot;
 static TexSlot s_slots[TEXC_SLOTS_MAX];
 static uint32_t s_use_clock;
-static uint32_t pinned_slots;  /* transient during VU material resolution */
+static uint64_t pinned_slots;  /* transient during VU material resolution */
+static inline int slot_span(int depth) { return depth == 0 ? 1 : depth == 1 ? 2 : 4; }
+static inline uint64_t span_mask(int depth) { return (1ull << slot_span(depth)) - 1; }
 static uint32_t s_warn_gs_texture;
 
 static uint32_t page_version(int tpx, int tpy, int depth)
@@ -102,18 +106,18 @@ static int wt_current(const TexSlot *s, int x, int y, int w, int h)
     return 1;
 }
 
-static int texcache_write_through_begin(int x, int y, int w, int h, uint32_t *slots)
+static int texcache_write_through_begin(int x, int y, int w, int h, uint64_t *slots)
 {
     *slots = 0;
     if (w * h > 64 * 64) return 0;   /* larger writes: the tiles reload at the next use */
     for (int i = 0; i < TEXC_SLOTS; i++) {
         const TexSlot *s = &s_slots[i];
-        if (s->valid && s->tpx >= 0 && wt_fits(s, x, y, w, h) && wt_current(s, x, y, w, h)) *slots |= 1u << i;
+        if (s->valid && s->tpx >= 0 && wt_fits(s, x, y, w, h) && wt_current(s, x, y, w, h)) *slots |= 1ull << i;
     }
     return *slots != 0;
 }
 
-static void texcache_write_through_end(int x, int y, int w, int h, uint32_t slots, const uint16_t *src, int stride)
+static void texcache_write_through_end(int x, int y, int w, int h, uint64_t slots, const uint16_t *src, int stride)
 {
     for (int i = 0; i < TEXC_SLOTS; i++) {
         if (!((slots >> i) & 1)) continue;
@@ -138,7 +142,7 @@ static void texcache_write_through_end(int x, int y, int w, int h, uint32_t slot
         for (int ty = 0; ty < 4; ty++)
             for (int c = 0; c < cols; c++) v = v * 31 + s->tver[ty * 4 + c];
         s->ver = v;
-        if (s->depth >= 2) { s_slots[i + 1].ver = v; memcpy(s_slots[i + 1].tver, s->tver, sizeof s->tver); }
+        for (int k = 1; k < slot_span(s->depth); k++) { s_slots[i + k].ver = v; memcpy(s_slots[i + k].tver, s->tver, sizeof s->tver); }
 #ifdef AC3_NATIVE_PS2
         hw_stats.tex_bytes += (uint32_t)(w * h * 2);
 #endif
@@ -181,7 +185,7 @@ static int texture_slot(int tpx, int tpy, int depth)
 static int texture_slot_lookup(int tpx, int tpy, int depth)
 {
     uint32_t ver = page_version(tpx, tpy, depth);
-    const int span = depth >= 2 ? 2 : 1;           /* a 15-bit page: two slots, starting at an even one */
+    const int span = slot_span(depth);
     int lru = -1;
     for (int i = 0; i < TEXC_SLOTS; i++) {
         TexSlot *s = &s_slots[i];
@@ -197,40 +201,43 @@ static int texture_slot_lookup(int tpx, int tpy, int depth)
             memcpy(s->tver, now, sizeof now);
             s->ver = ver;
             s->used = ++s_use_clock;
-            if (depth >= 2) { s_slots[i + 1].ver = ver; memcpy(s_slots[i + 1].tver, now, sizeof now); }
+            for (int k = 1; k < span; k++) { s_slots[i + k].ver = ver; memcpy(s_slots[i + k].tver, now, sizeof now); }
 #ifdef AC3_NATIVE_PS2
             hw_stats.tex_uploads[depth >= 2 ? 2 : depth]++;
 #endif
             return blk;
         }
     }
-    if (lru < 0) {
+    /* a free or least recently used run of span slots (aligned), the age of
+     * a run being the newest use of the pages it overlaps */
+    for (int pass = 0; pass < 2 && lru < 0; pass++) {
         uint32_t best = ~0u;
         for (int i = 0; i + span <= TEXC_SLOTS; i += span) {
-            if (pinned_slots & (((1u << span) - 1u) << i)) continue;
-            uint32_t age = 0;                                /* the newest use among the slots it covers */
-            for (int k = 0; k < span; k++)
-                if (s_slots[i + k].valid && s_slots[i + k].used > age) age = s_slots[i + k].used;
+            if (!pass && (pinned_slots & (span_mask(depth) << i))) continue;
+            uint32_t age = 0;
+            for (int k = 0; k < span; k++) {
+                const TexSlot *q = &s_slots[i + k];
+                if (q->valid) { const uint32_t u = s_slots[q->tpx == -1 ? q->head : i + k].used; if (u > age) age = u; }
+            }
             if (age < best) { best = age; lru = i; }
         }
+        if (lru >= 0 && pass) { static int n; if (n++ < 4) rt_log("gs: material set exceeds the texture cache: a page still in use is replaced\n"); }
     }
-    if (lru < 0) rt_fatal("GS: material set exceeds texture cache");
-    for (int k = 0; k < span; k++) {                        /* (what the slots held is gone, pairs whole) */
-        const int i = lru + k;
-        int drop[2] = { i, -1 };
-        if (s_slots[i].valid && s_slots[i].depth >= 2)
-            drop[1] = s_slots[i].tpx == -1 ? i - 1 : i + 1;   /* the other half of a 15-bit page */
-        for (int d = 0; d < 2; d++) {
-            if (drop[d] < 0 || drop[d] >= TEXC_SLOTS) continue;
-            s_slots[drop[d]].valid = 0;
+    for (int k = 0; k < span; k++) {                        /* (the pages the run overlaps go, whole) */
+        const TexSlot *q = &s_slots[lru + k];
+        if (!q->valid) continue;
+        const int h = q->tpx == -1 ? q->head : lru + k;
+        const int n = slot_span(s_slots[h].depth);
+        for (int d = h; d < h + n && d < TEXC_SLOTS; d++) {
+            s_slots[d].valid = 0;
             for (int m = 0; m < TMEMO_N; m++)
-                if (s_tmemos[m].valid && s_tmemos[m].slot == drop[d]) s_tmemos[m].valid = 0;
+                if (s_tmemos[m].valid && s_tmemos[m].slot == d) s_tmemos[m].valid = 0;
         }
     }
     TexSlot *s = &s_slots[lru];
-    s->tpx = tpx; s->tpy = tpy; s->depth = depth; s->ver = ver; s->valid = 1; s->used = ++s_use_clock;
+    s->tpx = tpx; s->tpy = tpy; s->depth = depth; s->ver = ver; s->valid = 1; s->used = ++s_use_clock; s->head = lru;
     page_tile_versions(tpx, tpy, depth, s->tver);
-    if (span == 2) { s_slots[lru + 1] = *s; s_slots[lru + 1].tpx = -1; }   /* reserved by the pair */
+    for (int k = 1; k < span; k++) { s_slots[lru + k] = *s; s_slots[lru + k].tpx = -1; }   /* (reserved by the page) */
     int blk = TEXC_BLOCK0 + lru * TEXC_SLOT_BLKS;
 #ifdef AC3_NATIVE_PS2
     hw_stats.tex_uploads[depth >= 2 ? 2 : depth]++;

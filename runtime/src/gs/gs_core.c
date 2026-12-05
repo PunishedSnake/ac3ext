@@ -22,23 +22,27 @@
  *   Z buffer   160..239 Z16                240..359          180..269
  *   staging    240..255 512x128 CT16       360..375          270..285
  *   palettes   256..259 CT16 256x32        376..379          286..289
- *   textures   260..419 20 slots           380..419 5 slots  290..419 16 slots
+ *   textures   260..423 41 slots           380..423 11       290..423 33 (32 KB slots)
  *   VRAM image 424..511 704x512 CT16       (all maps)
  */
 #define IMG_PAGE 424
 typedef struct { int fbp1, zbuf, stage_blk, clut_blk, texc0, slots, hmax; } GsMap;
-static const GsMap k_map480 = { 80, 160, 240 * 32, 256 * 32, 260 * 32, 20, 512 };
-static const GsMap k_map720 = { 120, 240, 360 * 32, 376 * 32, 380 * 32, 5, 768 };
-static const GsMap k_map1080 = { 90, 180, 270 * 32, 286 * 32, 290 * 32, 16, 576 };
-static GsMap s_map = { 80, 160, 240 * 32, 256 * 32, 260 * 32, 20, 512 };
+static const GsMap k_map480 = { 80, 160, 240 * 32, 256 * 32, 260 * 32, 41, 512 };
+static const GsMap k_map720 = { 120, 240, 360 * 32, 376 * 32, 380 * 32, 11, 768 };
+static const GsMap k_map1080 = { 90, 180, 270 * 32, 286 * 32, 290 * 32, 33, 576 };
+static GsMap s_map = { 80, 160, 240 * 32, 256 * 32, 260 * 32, 41, 512 };
 static void vram_image_frame(void);    /* gs_vram.c: end of frame (test check) */
 static int vram_image_clut(int x, int y, int n, uint64_t *texclut);  /* gs_vram.c: a palette from the image (CBP, 0: not there) */
 static void vram_store_init(void);
+static void vt_unpin_backed(void);
+#define MOV_PAGE(y) ((y) < 256 ? 300 : 340)   /* gs_vram.c: the CT24 frames of 24-bit screens */
+#define MOV_FBW 5
+static int8_t s_vt_of[128];                   /* gs_vram.c: tile -> EE cache slot + 1 */
+static inline int img_tile(int t) { return (t & 15) >= 5; }   /* the texture area (x >= 320): the GS image holds it */
 static void vram_prefetch(int x, int y, int w, int h);   /* gs_vram.c: before an image transfer copies PS1 VRAM in */
 static void vs_put(int x, int y, int w, int h, const uint16_t *src, int stride);
 #define TARGET_FBP0    0
 #define TARGET_FBP1    (s_map.fbp1)
-#define FMV_FBP        0
 #define ZBUF_FBP       (s_map.zbuf)
 #define STAGE_BLK      (s_map.stage_blk)
 #define STAGE_W        512
@@ -46,8 +50,8 @@ static void vs_put(int x, int y, int w, int h, const uint16_t *src, int stride);
 #define CLUT_BLK       (s_map.clut_blk)
 #define CLUT_ROWS      32
 #define TEXC_BLOCK0    (s_map.texc0)
-#define TEXC_SLOT_BLKS 256        /* 64 KB per slot: 256x256 PSMT8 (or PSMT4); a 15-bit page takes two */
-#define TEXC_SLOTS_MAX 31
+#define TEXC_SLOT_BLKS 128        /* 32 KB per slot: a 256x256 PSMT4 page; PSMT8 takes two, a 15-bit page four (aligned) */
+#define TEXC_SLOTS_MAX 41
 #define TEXC_SLOTS     (s_map.slots)
 
 /* ---- the GS stream: one VIF1 DMA stream ----
@@ -397,8 +401,8 @@ static void image_begin(uint64_t bitbltbuf, int x, int y, int w, int h, int qwor
     s_n++;
 }
 
-static int texcache_write_through_begin(int x, int y, int w, int h, uint32_t *slots);
-static void texcache_write_through_end(int x, int y, int w, int h, uint32_t slots, const uint16_t *src, int stride);
+static int texcache_write_through_begin(int x, int y, int w, int h, uint64_t *slots);
+static void texcache_write_through_end(int x, int y, int w, int h, uint64_t slots, const uint16_t *src, int stride);
 
 static void targets_load(int x, int y, int w, int h, const uint16_t *src, int stride);
 /* The CPU writes (x, y, w, h) of PS1 VRAM (LoadImage, an EE copy): the EE
@@ -410,7 +414,7 @@ void vram_store(int x, int y, int w, int h, const uint16_t *src, int stride)
     if (w <= 0 || h <= 0) return;
     vram_store_init();
     vs_put(x, y, w, h, src, stride);
-    uint32_t through = 0;   /* cached pages that take these pixels directly (gs_texcache.c) */
+    uint64_t through = 0;   /* cached pages that take these pixels directly (gs_texcache.c) */
     const int wt = x + w <= 1024 && y + h <= 512 && texcache_write_through_begin(x, y, w, h, &through);
     seg_bump(x, y, w, h);
     s_precise = 1;

@@ -8,7 +8,7 @@
  */
 /* Palette switch for a 4/8-bit textured polygon whose state differs from
  * the one just set only in its CLUT: the palette's row looked up (loaded
- * from g_vram if needed), TEXCLUT moved and TEX0 written again (CLD=1 loads
+ * from the PS1 VRAM image or the palette cache), TEXCLUT moved and TEX0 written again (CLD=1 loads
  * the palette on every TEX0 write). Everything else stays. */
 static void clut_switch(RasterState *rs, PrimState *p, uint32_t uv0)
 {

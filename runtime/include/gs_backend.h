@@ -63,7 +63,8 @@ int  gsb_terrain_band_start(void);
 void gsb_far_mesh(RasterState *rs, const FarMeshVert *v, uint32_t nv, const uint16_t *strips, uint32_t nstrips);
 int  gsb_vu_far_ok(void);                      /* the far terrain rings can go to VU1 */
 void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, int n);             /* the terrain fade band's start depth, 0 = none */
-void gsb_set_mirrored(int on);                     /* 24-bit screen: next draws go to g_vram only */
+void gsb_set_depth24(int on);                      /* GP1 08h: 24-bit screen (movie): framebuffer writes go to its CT24 frames */
+void gsb_set_mirrored(int on);                     /* 24-bit screen: next draws are done in software only */
 extern int g_gs_dropped;                           /* the last primitive was not drawn on the GS: rasterize it */
 int  gsb_sync_ee(int x, int y, int w, int h);       /* read GS-only pixels back into the EE copy */
 #endif

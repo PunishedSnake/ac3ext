@@ -86,16 +86,18 @@ PS1 VRAM stays as the game's texture and palette store (the measured reads
 and the plan to move it into GS memory: docs/VRAM_FREE.md): the game reads it
 back itself (palette fades at mission load, the menus' palette save and
 restore, the briefing and hangar captures, the ending, the radar it
-composes in VRAM and samples). Moving it into GS memory is under way in
-stages (docs/VRAM_FREE.md): its texture area is a GS image kept in step
-with g_vram, the palettes come from there; textures and the reads next,
-then g_vram goes (1 MB).
+composes in VRAM and samples). It lives in GS memory now
+(docs/VRAM_FREE.md): the texture area as a CT16 image the palettes are
+read from, the framebuffer area in the targets, movies in CT24 frames, and
+a 256 KB EE cache of tiles for what the CPU side reads; the 1 MB EE copy is
+gone (679 KB more free).
 
-Memory (release ELF, 2026-12): the program ends at 21.7 MB of the EE's 32,
-~10.2 MB free. The largest blocks: far terrain (view distance) ~3.5 MB,
-guest RAM 2 MB, the movie encoder's stream and frame buffers 2 MB (unused
-outside movies), memory card staging ~1.3 MB, PS1 VRAM 1 MB, SPU RAM model
-0.6 MB.
+Memory (release ELF, 2026-12, after the far mesh and the VRAM move): the
+program ends at 23.55 MB of the EE's 32, ~8.3 MB free. The largest blocks:
+far terrain (view distance, far mesh) ~5 MB, guest RAM 2 MB, the movie
+encoder's stream and frame buffers 2 MB (unused outside movies), memory
+card staging ~1.3 MB, SPU RAM model 0.6 MB, the PS1 VRAM tile cache
+0.25 MB (the 1 MB copy is gone).
 
 ## Terrain on VU1 (2026-12)
 

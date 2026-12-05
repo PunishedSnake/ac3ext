@@ -8,10 +8,10 @@
  *     (scissored to that target); one outside every target is dropped (the
  *     game draws only into its framebuffers; a survey of the whole game
  *     found no other render target);
- *   - what the CPU writes into a framebuffer area (g_vram) is scaled into the
+ *   - what the CPU writes into a framebuffer area is scaled into the
  *     target through the staging area (targets_load);
  *   - what the game reads back from a framebuffer area is read from the
- *     target into g_vram (target_readback: the target pixel at each PS1 pixel's centre).
+ *     target into the EE tile cache (target_readback: the target pixel at each PS1 pixel's centre).
  *
  * Compiled as part of gs_backend.c (one translation unit: the parts share
  * the backend's private state); not built on its own.
@@ -64,7 +64,7 @@ static void hires_select(int cx0, int cy0, int cx1, int cy1)
 
 /* ---- CPU data into targets ------------------------------------------- */
 
-/* A rectangle of g_vram (at most STAGE_W x STAGE_H, in one target) scaled
+/* A rectangle of PS1 VRAM (at most STAGE_W x STAGE_H, in one target) scaled
  * into target t through the staging area. */
 static void stage_into(int t, int x, int y, int w, int h, const uint16_t *src, int stride)
 {

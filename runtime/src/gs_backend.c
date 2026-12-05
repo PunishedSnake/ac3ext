@@ -1,27 +1,26 @@
 /* GS-native PS1 GPU backend (EE build).
  *
- * The EE-side copy (g_vram) is the PS1 VRAM: CPU uploads, fills and copies
- * land there, and textures come from it. With GS_VRAM (480 lines) its
- * texture area is also an image in GS memory that every palette is read
- * from (gs/gs_vram.c, docs/VRAM_FREE.md). The GS holds what it draws and
- * what it samples:
+ * There is no EE copy of PS1 VRAM: its pixels live in GS memory (gs/gs_vram.c
+ * has the whole story) and the EE keeps a small cache of 64x64 tiles for
+ * what the CPU side reads. GS memory holds:
  *
  *   - render targets: one per PS1 framebuffer the game displays, at 2x (or
- *     1x with RESOLUTION 240 LINES). Every primitive draws straight into the
- *     target its draw area belongs to (drawing context 2). What the CPU puts
- *     into a framebuffer (uploads, copies, fills) is scaled into the target
- *     from g_vram through a staging area. A framebuffer region the game reads
- *     back (or samples, or copies from) is read from the target into g_vram
- *     first. A target covers its framebuffer down to the next 256-line edge
- *     (the game draws the radar map in the rows under the shown ones).
- *     A primitive outside every target (the radar's 16x64 composition area)
- *     is drawn on g_vram by the software rasterizer, as are the few draws
- *     of the 24-bit (movie) screens.
+ *     1x with RESOLUTION 240 LINES), the truth for the framebuffer area.
+ *     Every primitive draws straight into the target its draw area belongs
+ *     to (drawing context 2). What the CPU puts into a framebuffer (uploads,
+ *     copies, fills) is scaled into the target through a staging area. A
+ *     target covers its framebuffer down to the next 256-line edge (the game
+ *     draws the radar map in the rows under the shown ones). A primitive
+ *     outside every target (the radar's 16x64 composition area) is drawn by
+ *     the software rasterizer on cached tiles and sent into the image.
+ *   - the PS1 VRAM image: the texture area (x 320..1023) as CT16, the truth
+ *     there; every palette is read from it (CSM2),
  *   - the Z buffer of the 3D world,
  *   - a texture cache: 4/8-bit pages (PS1 index bytes are the GS PSMT4/PSMT8
- *     layout) and 15-bit pages (PSMCT16 = the PS1 pixel), uploaded from
- *     g_vram, and a palette cache (CSM2 rows),
- *   - the movie frame (24-bit display, uploaded from g_vram).
+ *     layout) and 15-bit pages (PSMCT16 = the PS1 pixel) in 32 KB slots,
+ *     uploaded from the EE tile cache, and a palette cache (CSM2 rows) for
+ *     palettes outside the image,
+ *   - the movie frames (24-bit screens, written as the game uploads).
  *
  * PS1 rules mapped to GS features:
  *   texel 0000h transparent      TEXA AEM=1 (black with A=0 -> alpha 0) + alpha test

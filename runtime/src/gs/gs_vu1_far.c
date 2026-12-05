@@ -59,16 +59,16 @@ void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, in
         texa_fade(1);                        /* (STP texels too: gs_core.c) */
     }
     int blocks[VUF_MATS];
-    /* Allocate aligned pairs before single slots. Pin all pages until the
-     * material table is complete, including cache hits and paired halves. */
-    for (int pairs = 1; pairs >= 0; pairs--) {
+    /* Pin every page until the material table is complete, cache hits and
+     * the slots of multi-slot pages included. */
+    for (int size = 2; size >= 0; size--) {                /* (larger pages first: they need aligned runs) */
         for (int m = 0; m < nm; m++) {
             RasterState r = *rs;
             gpu_set_texpage(&r, key[m] & 0xffff);
-            if ((r.tp_depth >= 2) != pairs) continue;
+            if ((r.tp_depth >= 2 ? 2 : r.tp_depth) != size) continue;
             blocks[m] = texture_slot(r.tp_x, r.tp_y, r.tp_depth);
             int slot = (blocks[m] - TEXC_BLOCK0) / TEXC_SLOT_BLKS;
-            pinned_slots |= (pairs ? 3u : 1u) << slot;
+            pinned_slots |= span_mask(r.tp_depth) << slot;
         }
     }
     for (int m = 0; m < nm; m++) {
