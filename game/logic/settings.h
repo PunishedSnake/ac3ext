@@ -37,6 +37,7 @@ enum SettingId {
     SET_LANGUAGE_MENU,   /* 0 boot straight into the chosen language, 1 ask at every boot */
     SET_FIXES,           /* 0 original behaviour, 1 legacy bugs fixed (docs/ENHANCEMENTS.md) */
     SET_PRESSURE,        /* 0 on/off throttle buttons, 1 analog from the DualShock 2's button pressure */
+    SET_HUD_WIDTH,       /* 16:9 only: the HUD at 4:3 (0), a little wider (1: the radar round), full width (2) */
     SETTING_COUNT
 };
 
@@ -82,5 +83,8 @@ void platform_settings_save(void);
 const char *platform_language_name(int i);
 /* How hard a PS1-order button (one PAD_* bit) is pressed, 0-255 (weak: 255 when held). */
 u32 platform_button_pressure(u32 ps1_bit);
+
+/* the HUD's X squeeze (16.16) for 16:9, by SET_HUD_WIDTH */
+extern const s32 k_hud_squeeze[3];
 
 #endif

@@ -189,8 +189,10 @@ void draw_passes(void)
      * the middle of the screen, keeping its 4:3 shape. */
     if (gte_widescreen_on) g_gte_x_squeeze = 0xC000;
     /* where the HUD starts (the renderer squeezes it in widescreen and ends
-     * the 3D world's Z buffer use there) */
-    display_hud_hint(mem_r32(mem_r32(G_WORLD) + 16) & 0x00FFFFFFu, x, y, width, height, gte_widescreen_on ? 0xC000 : 0x10000);
+     * the 3D world's Z buffer use there); HUD WIDTH (option) squeezes it less
+     * than the world, so the 4:3 art is drawn a little wider (the radar round) */
+    const s32 hud_sq = gte_widescreen_on ? k_hud_squeeze[g_setting[SET_HUD_WIDTH]] : 0x10000;
+    display_hud_hint(mem_r32(mem_r32(G_WORLD) + 16) & 0x00FFFFFFu, x, y, width, height, hud_sq);
 
     const bool clear = false /* PC setting */;
     const u32 cueSlope = gte_cfc2(27), cueOffset = gte_cfc2(28);
@@ -215,10 +217,15 @@ void draw_passes(void)
     offset_packet(q, mem_r32(v + 16) + K_SKY_SLOT, mem_r16s(v + 664), mem_r16s(v + 666));
     mem_w32(v + 20, q + 12);
     set_geom_offset(160, 120);
+    /* the HUD's markers (lock boxes, arrows) are projected from the world: the
+     * renderer squeezes the HUD by hud_sq, so they're pre-squeezed by the rest
+     * of the world's 3/4 to land on their targets */
+    g_gte_x_squeeze = gte_widescreen_on ? (s32)(((s64)0xC000 << 16) / hud_sq) : 0x10000;
     { ZONE(Z_HUD); const u32 pk0 = mem_r32(mem_r32(G_WORLD) + 20); hud_update(); ZONE_PACKETS(Z_HUD, pk0, mem_r32(mem_r32(G_WORLD) + 20)); }
     { ZONE(Z_MESSAGES); const u32 pk0 = mem_r32(mem_r32(G_WORLD) + 20); messages_pass(); ZONE_PACKETS(Z_MESSAGES, pk0, mem_r32(mem_r32(G_WORLD) + 20)); }
     { ZONE(Z_FACE); const u32 pk0 = mem_r32(mem_r32(G_WORLD) + 20); face_pass(); ZONE_PACKETS(Z_FACE, pk0, mem_r32(mem_r32(G_WORLD) + 20)); }
     if (!(mem_r32(mem_r32(G_WORLD)) & 1u)) { ZONE(Z_COCKPIT); const u32 pk0 = mem_r32(mem_r32(G_WORLD) + 20); hud_cockpit(); ZONE_PACKETS(Z_COCKPIT, pk0, mem_r32(mem_r32(G_WORLD) + 20)); }
+    g_gte_x_squeeze = 0x10000;
 }
 
 /* 800339E0 */

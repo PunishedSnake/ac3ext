@@ -243,6 +243,13 @@ switches: they are development tools, not settings.
   the GS backend blends polygons near that edge in with GS alpha (6000 units,
   ending where a newly cut-in tile's nearest corner would be), so the ground
   dissolves into the haze instead.
+- **HUD width** (16:9 only; default `hud_width=1`): the HUD is 4:3 art, and
+  the renderer squeezes it into the 16:9 picture. `0` keeps its 4:3 shape
+  (squeeze 3/4); `1` (WIDER) squeezes it to 13/16, which makes the radar
+  (art about 0.92 as wide as tall) round and the rest of the HUD 8% wider;
+  `2` (FULL) spreads it over the whole width. Markers projected from the
+  world (lock boxes, arrows) are pre-squeezed by 3/4 over the HUD's own
+  squeeze, so they stay on their targets.
 - **View distance** (default `view_distance=1`, up to 3: 4x, 8x, 16x the
   game's terrain cut; 0 off): the land past the cut, the way Ace Combat 5 and
   Zero draw theirs, in two layers:

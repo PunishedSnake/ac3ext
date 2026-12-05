@@ -17,6 +17,11 @@ static const char *const k_textures[] = { "PS1", "CORRECT" };
 static const char *const k_edge[] = { "POP IN", "FADE" };
 static const char *const k_distance[] = { "ORIGINAL", "4X", "8X", "16X" };   /* (the far mesh's reach) */
 static const char *const k_fixes[] = { "ORIGINAL", "FIXED" };
+static const char *const k_hud_width[] = { "4:3", "WIDER", "FULL" };
+/* 4:3 keeps the HUD's shape on a 16:9 picture; the radar's art is a little
+ * taller than wide (about 0.92), so 13/16 makes it round, the rest of the HUD
+ * 8% wider; full: the HUD across the whole 16:9 width */
+const s32 k_hud_squeeze[3] = { 0xC000, 0xD000, 0x10000 };
 
 const SettingInfo k_settings[SETTING_COUNT] = {
     [SET_WIDESCREEN]    = { "SCREEN",        "widescreen",    PAGE_DISPLAY, 2, 0, k_screen },
@@ -33,6 +38,7 @@ const SettingInfo k_settings[SETTING_COUNT] = {
     [SET_LANGUAGE_MENU] = { "LANGUAGE MENU", "language_menu", PAGE_EXTRAS,  2, 1, k_off_on },
     [SET_FIXES]         = { "BUG FIXES",     "fixes",         PAGE_EXTRAS,  2, 1, k_fixes },
     [SET_PRESSURE]      = { "PRESSURE THROTTLE", "pressure",  PAGE_EXTRAS,  2, 1, k_off_on },
+    [SET_HUD_WIDTH]     = { "HUD WIDTH",     "hud_width",     PAGE_EXTRAS,  3, 1, k_hud_width },
 };
 
 int g_setting[SETTING_COUNT];
