@@ -66,17 +66,18 @@ static void hires_select(int cx0, int cy0, int cx1, int cy1)
 
 /* A rectangle of g_vram (at most STAGE_W x STAGE_H, in one target) scaled
  * into target t through the staging area. */
-static void stage_into(int t, int x, int y, int w, int h)
+static void stage_into(int t, int x, int y, int w, int h, const uint16_t *src, int stride)
 {
-    /* stage whole qwords: columns from x rounded down to 8, width up to 8 */
+    /* stage whole qwords: columns from x rounded down to 8, width up to 8
+     * (the extra columns are not drawn: anything will do there) */
     const int sx = x & ~7, sw = ((x + w + 7) & ~7) - sx;
     const int qw = sw * h / 8;
+    if (!src) vram_prefetch(sx, y, sw, h);
     image_begin(GS_SET_BITBLTBUF(0, 0, 0, STAGE_BLK, STAGE_W / 64, GS_PSM_16), 0, 0, sw, h, qw);
     uint16_t *d = (uint16_t *)&s_pkt[s_cur][s_n];
-    for (int j = 0; j < h; j++) {
-        const uint16_t *row = &g_vram[((y + j) & 511) * 1024];
-        if (sx + sw <= 1024) memcpy(d, &row[sx], (size_t)sw * 2);
-        else for (int i = 0; i < sw; i++) d[i] = row[(sx + i) & 1023];
+    if (!src) vram_read(sx, y, sw, h, d, sw);                /* (from the PS1 VRAM) */
+    else for (int j = 0; j < h; j++) {
+        memcpy(d + (x - sx), src + (size_t)j * stride, (size_t)w * 2);
         d += sw;
     }
     s_n += qw;
@@ -109,9 +110,9 @@ static void state_forget(void)
     s_hr_cur = -1;
 }
 
-/* The CPU changed g_vram in (x, y, w, h): scale it into every target it
- * touches. */
-static void targets_load_piece(int x, int y, int w, int h)
+/* (x, y, w, h) of PS1 VRAM (from src, stride pixels a row; NULL: read from
+ * the VRAM) scaled into every target it touches. */
+static void targets_load_piece(int x, int y, int w, int h, const uint16_t *src, int stride)
 {
     int any = 0;
     for (int t = 0; t < 2 && !s_hr_off; t++) {
@@ -123,7 +124,7 @@ static void targets_load_piece(int x, int y, int w, int h)
         for (int cy = y0; cy < y1; cy += STAGE_H)
             for (int cx = x0; cx < x1; cx += STAGE_W - 8) {
                 const int cw = x1 - cx < STAGE_W - 8 ? x1 - cx : STAGE_W - 8, ch = y1 - cy < STAGE_H ? y1 - cy : STAGE_H;
-                stage_into(t, cx, cy, cw, ch);
+                stage_into(t, cx, cy, cw, ch, src ? src + (size_t)(cy - y) * stride + (cx - x) : NULL, stride);
             }
         any = 1;
     }
@@ -131,7 +132,7 @@ static void targets_load_piece(int x, int y, int w, int h)
 }
 
 /* Split the toroidal guest rectangle before intersecting linear GS targets. */
-static void targets_load(int x, int y, int w, int h)
+static void targets_load(int x, int y, int w, int h, const uint16_t *src, int stride)
 {
     if (w <= 0 || h <= 0 || s_hr_off) return;
     x &= 1023;
@@ -140,15 +141,17 @@ static void targets_load(int x, int y, int w, int h)
     if (h > 512) h = 512;
     int right = w < 1024 - x ? w : 1024 - x;
     int bottom = h < 512 - y ? h : 512 - y;
-    targets_load_piece(x, y, right, bottom);
-    if (right < w) targets_load_piece(0, y, w - right, bottom);
+#define TL_SRC(dx, dy) (src ? src + (size_t)(dy) * stride + (dx) : NULL)
+    targets_load_piece(x, y, right, bottom, src, stride);
+    if (right < w) targets_load_piece(0, y, w - right, bottom, TL_SRC(right, 0), stride);
     if (bottom < h) {
-        targets_load_piece(x, 0, right, h - bottom);
-        if (right < w) targets_load_piece(0, 0, w - right, h - bottom);
+        targets_load_piece(x, 0, right, h - bottom, TL_SRC(0, bottom), stride);
+        if (right < w) targets_load_piece(0, 0, w - right, h - bottom, TL_SRC(right, bottom), stride);
     }
+#undef TL_SRC
 }
 
-/* A fill (GP0 02h, already done on g_vram) in the targets: a sprite. */
+/* A fill (GP0 02h) in the targets: a sprite. */
 /* A sprite over (x0, y0)-(x1, y1) (PS1 pixels, end exclusive) in target t,
  * drawn as columns one 16-bit page (64 target pixels) wide, aligned to the
  * pages: the GS works a page at a time, and one sprite across the whole

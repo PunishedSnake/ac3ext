@@ -25,12 +25,12 @@ uint32_t display_texel(uint32_t tpage, uint32_t clut, uint32_t u, uint32_t v)
     const uint32_t cx = (clut & 63) * 16, cy = (clut >> 6) & 511;
     uint16_t p;
     if (depth == 0) {
-        const uint16_t w = g_vram[(y & 511) * 1024 + ((x + (u >> 2)) & 1023)];
-        p = g_vram[cy * 1024 + ((cx + ((w >> ((u & 3) * 4)) & 15)) & 1023)];
+        const uint16_t w = vram_px((int)(x + (u >> 2)), (int)y);
+        p = vram_px((int)(cx + ((w >> ((u & 3) * 4)) & 15)), (int)cy);
     } else if (depth == 1) {
-        const uint16_t w = g_vram[(y & 511) * 1024 + ((x + (u >> 1)) & 1023)];
-        p = g_vram[cy * 1024 + ((cx + ((w >> ((u & 1) * 8)) & 255)) & 1023)];
-    } else p = g_vram[(y & 511) * 1024 + ((x + u) & 1023)];
+        const uint16_t w = vram_px((int)(x + (u >> 1)), (int)y);
+        p = vram_px((int)(cx + ((w >> ((u & 1) * 8)) & 255)), (int)cy);
+    } else p = vram_px((int)(x + u), (int)y);
     if (!p) return 1u << 24;
     return ((p & 31u) << 3) | (((p >> 5) & 31u) << 11) | (((p >> 10) & 31u) << 19);
 }
@@ -52,8 +52,41 @@ static inline int gsb_terrain_band_start(void) { return 0; }
 #define VRAM_W 1024
 #define VRAM_H 512
 
+#ifndef AC3_VRAM_GS
+/* PS1 VRAM, all of it here (gpu_internal.h: the EE GS build keeps it in GS
+ * memory instead) */
 uint16_t g_vram[VRAM_W * VRAM_H] __attribute__((aligned(64)));
-#define s_vram g_vram
+static void vram_read(int x, int y, int w, int h, uint16_t *dst, int stride)
+{
+    for (int j = 0; j < h; j++)
+        for (int i = 0; i < w; i++) dst[(size_t)j * stride + i] = g_vram[((y + j) & 511) * VRAM_W + ((x + i) & 1023)];
+}
+static void vram_store(int x, int y, int w, int h, const uint16_t *src, int stride)
+{
+    for (int j = 0; j < h; j++) {
+        uint16_t *row = &g_vram[((y + j) & 511) * VRAM_W];
+        const uint16_t *q = src + (size_t)j * stride;
+        if ((x & 1023) + w <= 1024) memcpy(row + (x & 1023), q, (size_t)w * 2);
+        else for (int i = 0; i < w; i++) row[(x + i) & 1023] = q[i];
+    }
+}
+static void vram_fill(int x, int y, int w, int h, uint16_t px, const uint16_t gs_only[8])
+{
+    /* rows of 64-bit stores, wrapping at 1024 / 512; whole 64x64 tiles in
+     * gs_only are left to the GS (a render target holds them) */
+    const uint64_t pat = px * 0x0001000100010001ull;
+    for (int j = 0; j < h; j++) {
+        const int vy = (y + j) & 511;
+        const uint32_t skip = gs_only[vy >> 6];
+        uint64_t *row = (uint64_t *)&g_vram[vy * VRAM_W];
+        for (int i = 0; i < w; i += 4) {
+            const int vx = (x + i) & 1023;
+            if ((skip >> (vx >> 6)) & 1) { i += 60 - (vx & 63); continue; }   /* to the next tile */
+            row[vx >> 2] = pat;
+        }
+    }
+}
+#endif
 static RasterState s_rs = { .clip_x1 = 1023, .clip_y1 = 511 };
 static int s_pl_gouraud, s_pl_semi, s_pl_have_color;
 static uint32_t s_pl_c, s_pl_xy, s_pl_next_c;
@@ -74,8 +107,19 @@ static int      s_polyline;
 /* per-frame statistics */
 static uint32_t s_frame, s_prims, s_uploads, s_fills;
 
-static void vram_put(uint32_t x, uint32_t y, uint16_t v) { s_vram[(y & 511) * VRAM_W + (x & 1023)] = v; }
-static uint16_t vram_get(uint32_t x, uint32_t y) { return s_vram[(y & 511) * VRAM_W + (x & 1023)]; }
+static uint16_t vram_get(uint32_t x, uint32_t y) { return vram_px((int)x, (int)y); }
+
+/* CPU -> VRAM transfers arrive a pixel pair at a time; they are kept here
+ * and stored in bands of whole rows. */
+#define LD_PIX 16384
+static uint16_t s_ld[LD_PIX] __attribute__((aligned(16)));
+static uint32_t s_ld_row0;                 /* the band's first row (of the transfer) */
+static void ld_flush(void)
+{
+    if (s_uy > s_ld_row0) vram_store((int)s_x0, (int)(s_y0 + s_ld_row0), (int)s_w, (int)(s_uy - s_ld_row0), s_ld, (int)s_w);
+    s_ld_row0 = s_uy;
+}
+static inline uint32_t ld_rows(void) { return LD_PIX / s_w; }
 
 void gpu_set_texpage(RasterState *rs, uint32_t tp)
 {
@@ -125,7 +169,7 @@ static void trace_cmd(void)
     if (s_frame != s_trace_frame && s_frame != s_trace_frame + 1) return;
     { const char *w = getenv("AC3_GP0_WATCH_ROWS");                 /* "y0,y1": report commands that changed those rows */
       static uint32_t last; if (w) { int a = 0, b = 0; sscanf(w, "%d,%d", &a, &b); uint32_t h = 0;
-        for (int y = a; y <= b; y++) for (int x = 0; x < 1024; x++) h = h * 31 + s_vram[y * VRAM_W + x];
+        for (int y = a; y <= b; y++) for (int x = 0; x < 1024; x++) h = h * 31 + g_vram[y * VRAM_W + x];
         if (h != last) rt_log("gp0 rows %d..%d changed before this command\n", a, b);
         last = h; } }
     char line[256]; int n = snprintf(line, sizeof line, "gp0[%" PRIu32 "]", s_frame);
@@ -200,32 +244,26 @@ static void exec_gp0_impl(void)
         s_prims++;
         return;
     }
+#ifdef AC3_TEST_SCRIPT
+    if ((s_disp_mode & 0x10) && op != 0 && op != 0xa0 && op < 0xe0) {   /* (test: what 24-bit screens get) */
+        static uint32_t seen[64]; static int ns;
+        const uint32_t k = op << 24 ^ (s_cmd[1] & 0xFFFFFF) * 7u ^ s_rs.clip_x0 * 131u ^ s_rs.clip_y0 * 977u;
+        int f = 0; for (int i = 0; i < ns; i++) if (seen[i] == k) f = 1;
+        if (!f && ns < 64) { seen[ns++] = k; rt_log("vram24: op %02x %08x %08x %08x clip %d,%d-%d,%d\n", (unsigned)op, (unsigned)s_cmd[1], (unsigned)s_cmd[2], (unsigned)s_cmd[3], s_rs.clip_x0, s_rs.clip_y0, s_rs.clip_x1, s_rs.clip_y1); }
+    }
+#endif
     if (op == 0x02) {                                  /* fill */
         uint32_t c = s_cmd[0];
         uint16_t px = (uint16_t)(((c >> 3) & 0x1F) | (((c >> 11) & 0x1F) << 5) | (((c >> 19) & 0x1F) << 10));
         uint32_t x = s_cmd[1] & 0x3F0, y = (s_cmd[1] >> 16) & 0x1FF;
         uint32_t w = ((s_cmd[2] & 0x3FF) + 15) & ~15u, h = (s_cmd[2] >> 16) & 0x1FF;
-        /* x is 16-aligned and w a multiple of 16: rows of 64-bit stores, wrapping at 1024 / 512.
-         * Whole 64x64 tiles inside a render target are filled on the GS only (gsb_fill):
+        /* Whole 64x64 tiles inside a render target are filled on the GS only (gsb_fill):
          * clearing the frame no longer rewrites the EE copy of it (1.5 ms a clear). */
         uint16_t gs_only[8] = { 0 };
 #ifdef AC3_GS
         gsb_fill((int)x, (int)y, (int)w, (int)h, c & 0xFFFFFF, gs_only);
 #endif
-        uint64_t pat = px * 0x0001000100010001ull;
-        for (uint32_t j = 0; j < h; j++) {
-            const uint32_t vy = (y + j) & 511;
-            const uint32_t skip = gs_only[vy >> 6];
-            uint64_t *row = (uint64_t *)&s_vram[vy * VRAM_W];
-            for (uint32_t i = 0; i < w; i += 4) {
-                const uint32_t vx = (x + i) & 1023;
-                if ((skip >> (vx >> 6)) & 1) { i += 60 - (vx & 63); continue; }   /* to the next tile */
-                row[vx >> 2] = pat;
-            }
-        }
-#ifdef AC3_GS
-        gsb_vram_written((int)x, (int)y, (int)w, (int)h);   /* (PS1 VRAM in GS memory) */
-#endif
+        vram_fill((int)x, (int)y, (int)w, (int)h, px, gs_only);
         s_fills++;
     } else if (op >= 0x20 && op < 0x40) {
 #ifdef AC3_GS
@@ -288,30 +326,24 @@ static void exec_gp0_impl(void)
         ee = !gsb_copy((int)sx, (int)sy, (int)dx, (int)dy, (int)w, (int)h);   /* GS-drawn source: EE copy stays stale */
 #endif
         if (ee) {
-            int overlap = sx < dx + w && dx < sx + w && sy < dy + h && dy < sy + h;
-            if (!overlap && sx + w <= 1024 && dx + w <= 1024 && sy + h <= 512 && dy + h <= 512) {
-                if (!((sx | dx | w) & 3)) {
-                    /* 8-byte aligned rows (the sky's 16-pixel strips, ~16 copies of 16-64
-                     * rows a frame): 64-bit moves instead of a memcpy call per row */
-                    for (uint32_t j = 0; j < h; j++) {
-                        uint64_t *d = (uint64_t *)&s_vram[(dy + j) * VRAM_W + dx];
-                        const uint64_t *q = (const uint64_t *)&s_vram[(sy + j) * VRAM_W + sx];
-                        for (uint32_t i = 0; i < w / 4; i++) d[i] = q[i];
-                    }
-                } else {
-                    for (uint32_t j = 0; j < h; j++)
-                        memcpy(&s_vram[((dy + j) & 511) * VRAM_W + dx], &s_vram[((sy + j) & 511) * VRAM_W + sx], w * 2);
+            /* through a buffer, in bands of rows (whole bands when the
+             * rectangles do not overlap; a row at a time when they do) */
+            static uint16_t buf[LD_PIX] __attribute__((aligned(16)));
+            const int overlap = sx < dx + w && dx < sx + w && sy < dy + h && dy < sy + h;
+            const uint32_t band = overlap ? 1 : LD_PIX / w;
+            if (overlap && dy > sy)                         /* (downwards: from the bottom row up) */
+                for (uint32_t j = h; j-- > 0; ) { vram_read((int)sx, (int)(sy + j), (int)w, 1, buf, (int)w); vram_store((int)dx, (int)(dy + j), (int)w, 1, buf, (int)w); }
+            else
+                for (uint32_t j = 0; j < h; j += band) {
+                    const uint32_t n = h - j < band ? h - j : band;
+                    vram_read((int)sx, (int)(sy + j), (int)w, (int)n, buf, (int)w);
+                    vram_store((int)dx, (int)(dy + j), (int)w, (int)n, buf, (int)w);
                 }
-            } else
-                for (uint32_t j = 0; j < h; j++) for (uint32_t i = 0; i < w; i++) vram_put(dx + i, dy + j, vram_get(sx + i, sy + j));
         }
-#ifdef AC3_GS
-        if (ee) gsb_upload((int)dx, (int)dy, (int)w, (int)h);   /* the copied pixels into any target */
-#endif
     } else if (op >= 0xA0 && op < 0xE0) {
         s_x0 = s_cmd[1] & 0x3FF; s_y0 = (s_cmd[1] >> 16) & 0x1FF;
         s_w = ((s_cmd[2] - 1) & 0x3FF) + 1; s_h = (((s_cmd[2] >> 16) - 1) & 0x1FF) + 1;
-        s_px = 0; s_ux = 0; s_uy = 0;
+        s_px = 0; s_ux = 0; s_uy = 0; s_ld_row0 = 0;
         s_xfer = (op < 0xC0) ? 1 : 2;
 #ifdef AC3_GS
         if (s_xfer == 2) gsb_sync_ee((int)s_x0, (int)s_y0, (int)s_w, (int)s_h);   /* VRAM -> CPU */
@@ -350,14 +382,12 @@ static void gp0(uint32_t w)
     if (s_xfer == 1) {                                 /* pixel data for CPU -> VRAM */
         uint32_t total = s_w * s_h;
         for (int k = 0; k < 2 && s_px < total; k++, s_px++) {
-            vram_put(s_x0 + s_ux, s_y0 + s_uy, (uint16_t)(w >> (16 * k)));
-            if (++s_ux == s_w) { s_ux = 0; s_uy++; }
+            s_ld[(s_uy - s_ld_row0) * s_w + s_ux] = (uint16_t)(w >> (16 * k));
+            if (++s_ux == s_w) { s_ux = 0; s_uy++; if (s_uy - s_ld_row0 == ld_rows()) ld_flush(); }
         }
         if (s_px >= total) {
             s_xfer = 0;
-#ifdef AC3_GS
-            gsb_upload((int)s_x0, (int)s_y0, (int)s_w, (int)s_h);
-#endif
+            ld_flush();
         }
         return;
     }
@@ -462,18 +492,13 @@ static uint32_t xfer_bulk(uint32_t addr, uint32_t words)
         while (avail) {
             uint32_t run = s_w - s_ux;
             if (run > avail) run = avail;
-            uint16_t *row = &s_vram[((s_y0 + s_uy) & 511) * VRAM_W];
-            uint32_t x = (s_x0 + s_ux) & 1023;
-            if (x + run <= 1024) memcpy(row + x, h, run * 2);
-            else for (uint32_t i = 0; i < run; i++) row[(x + i) & 1023] = h[i];
+            memcpy(&s_ld[(s_uy - s_ld_row0) * s_w + s_ux], h, run * 2);
             h += run; avail -= run; s_px += run; s_ux += run;
-            if (s_ux == s_w) { s_ux = 0; s_uy++; }
+            if (s_ux == s_w) { s_ux = 0; s_uy++; if (s_uy - s_ld_row0 == ld_rows()) ld_flush(); }
         }
         if (s_px >= total) {
             s_xfer = 0;
-#ifdef AC3_GS
-            gsb_upload((int)s_x0, (int)s_y0, (int)s_w, (int)s_h);
-#endif
+            ld_flush();
         }
     }
     return used;
@@ -612,7 +637,7 @@ static void dump_vram(uint32_t frame)
     if (!f) return;
     fprintf(f, "P6\n%d %d\n255\n", VRAM_W, VRAM_H);
     for (int i = 0; i < VRAM_W * VRAM_H; i++) {
-        uint16_t p = s_vram[i];
+        uint16_t p = g_vram[i];
         uint8_t rgb[3] = { (uint8_t)((p & 31) << 3), (uint8_t)(((p >> 5) & 31) << 3), (uint8_t)(((p >> 10) & 31) << 3) };
         fwrite(rgb, 1, 3, f);
     }

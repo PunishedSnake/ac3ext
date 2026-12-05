@@ -163,13 +163,13 @@ static void fmv_upload(int page, int x0, int y0, int w, int h)
         int rh = h - r < rows_per ? h - r : rows_per;
         int bytes = row_bytes * rh;
         int qw = (bytes + 15) / 16;
+        vram_prefetch(x0, y0 + r, (row_bytes + 1) / 2, rh);
         image_begin(GS_SET_BITBLTBUF(0, 0, 0, page * 32, 10, GS_PSM_24), 0, r, w, rh, qw);
         uint8_t *d = (uint8_t *)&s_pkt[s_cur][s_n];
         for (int j = 0; j < rh; j++) {
-            const uint8_t *row = (const uint8_t *)&g_vram[((y0 + r + j) & 511) * 1024];
-            int start = x0 * 2;
-            if (start + row_bytes <= 2048) memcpy(d, row + start, (size_t)row_bytes);
-            else for (int b = 0; b < row_bytes; b++) d[b] = row[(start + b) & 2047];
+            static uint16_t row[1024 * 3 / 2 + 2] __attribute__((aligned(16)));
+            vram_read(x0, y0 + r + j, (row_bytes + 1) / 2, 1, row, 0);
+            memcpy(d, row, (size_t)row_bytes);
             d += row_bytes;
         }
         s_n += qw;
@@ -177,16 +177,16 @@ static void fmv_upload(int page, int x0, int y0, int w, int h)
     }
 }
 
-/* During movies all gameplay pages are available. Two scanout slots start at
- * pages 0 and 150. Each holds 150 CT24 pages at most. HD source pages
- * 300..449 are independent of both slots, including the one still on screen. */
+/* During movies the pages below the PS1 VRAM image are available. Two
+ * scanout slots start at pages 0 and 150, each 150 CT24 pages at most; the
+ * HD source (a 24-bit screen, 40..60 pages) from 300, below 424. */
 #define MOVIE_SOURCE_PAGE 300
 static void fmv_scale(int w, int h, int dw, int dh)
 {
     int pitch = (dw + 63) / 64;
     ad(GS_REG_TEXFLUSH, 0);
     ad(GS_REG_FRAME_2, GS_SET_FRAME(movie_page, pitch, GS_PSM_24, 0));
-    ad(GS_REG_ZBUF_2, GS_SET_ZBUF(450, 2, 1));
+    ad(GS_REG_ZBUF_2, GS_SET_ZBUF(MOVIE_SOURCE_PAGE + 64, 2, 1));   /* (never written: below the VRAM image) */
     ad(GS_REG_XYOFFSET_2, GS_SET_XYOFFSET(0, 0));
     ad(GS_REG_SCISSOR_2, GS_SET_SCISSOR(0, dw - 1, 0, dh - 1));
     ad(GS_REG_TEST_2, GS_SET_TEST(0, 0, 0, 0, 0, 0, 1, 1));
@@ -202,7 +202,7 @@ static void fmv_scale(int w, int h, int dw, int dh)
 }
 
 /* ---- GS -> EE readback ----
- * What only the GS drew (into a target) is read back into g_vram when the
+ * What only the GS drew (into a target) is read back into the PS1 VRAM when the
  * CPU side needs it: a VRAM -> CPU transfer, a copy out of a target, a
  * texture page the game drew into, a target being dropped. A local -> host
  * transfer through the VIF1 FIFO, then for each PS1 pixel the target pixel
@@ -258,7 +258,8 @@ static const uint16_t *gs_read_raw(uint64_t bitbltbuf, int ax, int ly, int tw, i
     return (const uint16_t *)((uintptr_t)s_rb | 0x20000000u);   /* uncached view */
 }
 
-/* Target t's pixels for g_vram, up to 128x64, inside the target. */
+static int s_rb_busy;                    /* readback_rect is storing what it read (gs_vram.c: no readback of targets then) */
+/* Target t's pixels into the PS1 VRAM, up to 128x64, inside the target. */
 static void readback_rect(int t, int x, int y, int w, int h)
 {
 #ifdef AC3_NATIVE_PS2
@@ -271,16 +272,20 @@ static void readback_rect(int t, int x, int y, int w, int h)
     if (tw > RB_W || th > RB_H) rt_fatal("GS: readback exceeds staging buffer");                     /* (cannot happen with the scales in use) */
     const uint16_t *src = gs_read_raw(GS_SET_BITBLTBUF(r->fbp * 32, target_fbw(), GS_PSM_16, 0, 0, 0), ax, ly, tw, th);
     const int px0 = x - r->x, py0 = y - r->y;
+    static uint16_t s_rbpix[128 * 64] __attribute__((aligned(16)));   /* (into the PS1 VRAM at the end) */
     for (int j = 0; j < h; j++) {
         const int sy = (int)((((int64_t)(py0 + j) * s_sfy) + 0x8000) >> 16) - ly;
         const uint16_t *row = &src[(sy < th ? sy : th - 1) * tw];
-        uint16_t *d = &g_vram[(y + j) * 1024 + x];
+        uint16_t *d = &s_rbpix[j * w];
         if (s_sfx == 1 << 16) memcpy(d, row + (lx - ax), (size_t)w * 2);
         else for (int i = 0; i < w; i++) {
             const int sx = (int)((((int64_t)(px0 + i) * s_sfx) + 0x8000) >> 16) - ax;
             d[i] = row[sx < tw ? sx : tw - 1];
         }
     }
+    s_rb_busy = 1;
+    vs_put(x, y, w, h, s_rbpix, w);
+    s_rb_busy = 0;
 #ifdef AC3_NATIVE_PS2
     hw_stats.reads++;
     hw_stats.read_bytes += tw * th * 2;
@@ -360,7 +365,7 @@ int gsb_sync_ee(int x, int y, int w, int h)
     return n;
 }
 
-/* Every target's pixels into g_vram, then no targets. */
+/* Every target's pixels into the PS1 VRAM, then no targets. */
 static void targets_drop(void)
 {
     for (int t = 0; t < 2; t++)
@@ -434,7 +439,6 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
             targets_drop();
             texcache_reset();
             state_forget();
-            vram_image_reset();
             s_hr_off = 1;
         }
         /* A timing change resets GIF. Do it before submitting the first
@@ -467,9 +471,9 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
         else if (g_gs_hires && w <= 320 && h <= 240) fx = fy = 2 << 16;
         else fx = fy = 1 << 16;
         const GsMap *map = !hd ? &k_map480 : g_gs_output == 3 ? &k_map1080 : &k_map720;
-        if (fx != s_sfx || fy != s_sfy || map->fbp1 != s_map.fbp1 || map->vram != s_map.vram) {
+        if (fx != s_sfx || fy != s_sfy || map->fbp1 != s_map.fbp1) {
             targets_drop();
-            if (map->fbp1 != s_map.fbp1 || map->vram != s_map.vram) { s_map = *map; texcache_reset(); state_forget(); vram_image_reset(); }
+            if (map->fbp1 != s_map.fbp1) { s_map = *map; texcache_reset(); state_forget(); }
             s_sfx = fx; s_sfy = fy;
         }
         /* a target covers the framebuffer down to the next 256-line edge:
@@ -493,7 +497,7 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
             }
             s_hr[hr] = (HiresTarget){ 1, x0, y0, w, th, hr ? TARGET_FBP1 : TARGET_FBP0 };
             s_hr_cur = -1;
-            targets_load(x0, y0, w, th);
+            targets_load(x0, y0, w, th, NULL, 0);
             s_hr_last = hr;
 #ifdef AC3_TEST_SCRIPT
             { static int n; if (n++ < 40) rt_log("gs: target %d for framebuffer %d,%d %dx%d (%dx%d)\n", hr, x0, y0, w, th, sxp(w), syp(th)); }

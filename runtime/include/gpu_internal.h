@@ -4,7 +4,22 @@
 
 #include <stdint.h>
 
+/* PS1 VRAM. Host builds (and the EE software-rasteriser build) keep it all
+ * in g_vram; the EE GS build keeps its texture area in GS memory and a
+ * cache of it on the EE (runtime/src/gs/gs_vram.c). Everything reads and
+ * writes it through these. */
+#if defined(_EE) && !defined(AC3_SWRAST)
+#define AC3_VRAM_GS 1
+uint16_t vram_px(int x, int y);                                   /* a pixel */
+uint16_t *vram_px_w(int x, int y);                                /* a pixel to change (software draws; gsb_vram_written after) */
+void vram_read(int x, int y, int w, int h, uint16_t *dst, int stride);      /* a rectangle (wrapping) */
+void vram_store(int x, int y, int w, int h, const uint16_t *src, int stride);  /* CPU writes (stride 0: one row for all) */
+void vram_fill(int x, int y, int w, int h, uint16_t px, const uint16_t gs_only[8]);
+#else
 extern uint16_t g_vram[1024 * 512];
+static inline uint16_t vram_px(int x, int y) { return g_vram[(y & 511) * 1024 + (x & 1023)]; }
+static inline uint16_t *vram_px_w(int x, int y) { return &g_vram[(y & 511) * 1024 + (x & 1023)]; }
+#endif
 
 typedef struct {
     int tp_x, tp_y, tp_depth, semi_mode, flip_x, flip_y;

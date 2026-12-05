@@ -12,42 +12,30 @@
 #endif
 
 /* ---- GS memory map (8 KB pages / 256-byte blocks) ----
- * No PS1 VRAM mirror: targets, Z, staging, palettes and textures. Two
- * layouts (the 720p targets are larger, the texture cache smaller); the
- * movie frame (CT24, at most 640x480: 150 pages) reuses the targets' pages
- * (targets are dropped while a 24-bit screen shows).
+ * Targets, Z, staging, palettes, textures, and the PS1 VRAM image (its
+ * texture area, gs_vram.c) at the top, the same in every map: the movie
+ * frames (CT24) reuse everything below it while a 24-bit screen shows.
  *
- *              480 lines (2x)              720p (640x768 buffers)
- *   target 0   0..79    640x512 CT16       0..119
- *   target 1   80..159                     120..239
- *   Z buffer   160..239 Z16                240..359
- *   staging    240..255 512x128 CT16       360..375
- *   palettes   256..259 CT16 256x32        376..379
- *   textures   260..507 31 slots           380..507 16 slots
- *
- * 1080i (GT4's way: a 640x540 picture, the CRTC triples it across and shows
- * every line in both fields): targets 640x576 (0..89, 90..179), Z 180..269,
- * staging 270..285, palettes 286..289, 27 texture slots from 290.
+ *              480 lines (2x)              720p (640x768)    1080i (640x576)
+ *   target 0   0..79    640x512 CT16       0..119            0..89
+ *   target 1   80..159                     120..239          90..179
+ *   Z buffer   160..239 Z16                240..359          180..269
+ *   staging    240..255 512x128 CT16       360..375          270..285
+ *   palettes   256..259 CT16 256x32        376..379          286..289
+ *   textures   260..419 20 slots           380..419 5 slots  290..419 16 slots
+ *   VRAM image 424..511 704x512 CT16       (all maps)
  */
-typedef struct { int fbp1, zbuf, stage_blk, clut_blk, texc0, slots, hmax, vram; } GsMap;
-#ifdef AC3_GS_VRAM
-/* PS1 VRAM in GS memory (docs/VRAM_FREE.md, stage 1): the texture area of
- * PS1 VRAM (x 320..1023: the framebuffers left of it are the targets), CT16,
- * 704x512 = 88 pages at 260..347; 20 texture slots after it. 480 lines only. */
-#define VRAM_IMG_X0   320
-#define VRAM_IMG_FBW  11
-#define MAP480_INIT { 80, 160, 240 * 32, 256 * 32, 348 * 32, 20, 512, 260 }
-#else
-#define MAP480_INIT { 80, 160, 240 * 32, 256 * 32, 260 * 32, 31, 512, 0 }
-#endif
-static const GsMap k_map480 = MAP480_INIT;
-static const GsMap k_map720 = { 120, 240, 360 * 32, 376 * 32, 380 * 32, 16, 768, 0 };
-static const GsMap k_map1080 = { 90, 180, 270 * 32, 286 * 32, 290 * 32, 27, 576, 0 };
-static GsMap s_map = MAP480_INIT;
-static void vram_image_reset(void);    /* gs_vram.c: the PS1 VRAM image in GS memory is stale */
-static void vram_image_frame(void);    /* gs_vram.c: brought up to date (end of frame) */
-static void vi_write(int x, int y, int w, int h);                     /* gs_vram.c: g_vram's rectangle into it */
-static int vram_image_clut(int x, int y, int n, uint64_t *texclut);  /* gs_vram.c: a palette from it (CBP, 0: not there) */
+#define IMG_PAGE 424
+typedef struct { int fbp1, zbuf, stage_blk, clut_blk, texc0, slots, hmax; } GsMap;
+static const GsMap k_map480 = { 80, 160, 240 * 32, 256 * 32, 260 * 32, 20, 512 };
+static const GsMap k_map720 = { 120, 240, 360 * 32, 376 * 32, 380 * 32, 5, 768 };
+static const GsMap k_map1080 = { 90, 180, 270 * 32, 286 * 32, 290 * 32, 16, 576 };
+static GsMap s_map = { 80, 160, 240 * 32, 256 * 32, 260 * 32, 20, 512 };
+static void vram_image_frame(void);    /* gs_vram.c: end of frame (test check) */
+static int vram_image_clut(int x, int y, int n, uint64_t *texclut);  /* gs_vram.c: a palette from the image (CBP, 0: not there) */
+static void vram_store_init(void);
+static void vram_prefetch(int x, int y, int w, int h);   /* gs_vram.c: before an image transfer copies PS1 VRAM in */
+static void vs_put(int x, int y, int w, int h, const uint16_t *src, int stride);
 #define TARGET_FBP0    0
 #define TARGET_FBP1    (s_map.fbp1)
 #define FMV_FBP        0
@@ -230,7 +218,7 @@ extern int g_gs_hires;               /* the RESOLUTION setting (gs_targets.c) */
 static int s_hr_cur = -1;            /* target context 2 is bound to */
 static uint64_t s_scissor2 = ~0ull;
 static void hires_select(int clip_x0, int clip_y0, int clip_x1, int clip_y1);
-static void targets_load(int x, int y, int w, int h);
+static void targets_load(int x, int y, int w, int h, const uint16_t *src, int stride);
 static int target_readback(int x, int y, int w, int h);
 /* a PS1 GS coordinate (12.4, offset 1024) into the targets' */
 static inline int txx(int v) { return ((int)(((int64_t)(v - (1024 << 4)) * s_sfx) >> 16) + (1024 << 4)) & 0xFFFF; }
@@ -409,26 +397,27 @@ static void image_begin(uint64_t bitbltbuf, int x, int y, int w, int h, int qwor
     s_n++;
 }
 
-/* The CPU wrote a rectangle of g_vram (LoadImage, or a copy / fill done on
- * the EE side): textures there change, and the parts inside targets are
- * scaled into them. */
 static int texcache_write_through_begin(int x, int y, int w, int h, uint32_t *slots);
-static void texcache_write_through_end(int x, int y, int w, int h, uint32_t slots);
+static void texcache_write_through_end(int x, int y, int w, int h, uint32_t slots, const uint16_t *src, int stride);
 
-void gsb_upload(int x, int y, int w, int h)
+static void targets_load(int x, int y, int w, int h, const uint16_t *src, int stride);
+/* The CPU writes (x, y, w, h) of PS1 VRAM (LoadImage, an EE copy): the EE
+ * side and the image (gs_vram.c), cached texture pages it lies in, the
+ * targets (scaled), the versions. src rows, stride pixels apart (0: one
+ * row for all). */
+void vram_store(int x, int y, int w, int h, const uint16_t *src, int stride)
 {
     if (w <= 0 || h <= 0) return;
+    vram_store_init();
+    vs_put(x, y, w, h, src, stride);
     uint32_t through = 0;   /* cached pages that take these pixels directly (gs_texcache.c) */
     const int wt = x + w <= 1024 && y + h <= 512 && texcache_write_through_begin(x, y, w, h, &through);
     seg_bump(x, y, w, h);
     s_precise = 1;
     tiles_rect(x, y, w, h, tile_ee_write, NULL);
     s_precise = 0;
-    if (wt) texcache_write_through_end(x, y, w, h, through);
-    if (x + w > 1024) { gsb_upload(x, y, 1024 - x, h); gsb_upload(0, y, x + w - 1024, h); return; }
-    if (y + h > 512) { gsb_upload(x, y, w, 512 - y); gsb_upload(x, 0, w, y + h - 512); return; }
-    targets_load(x, y, w, h);
-    vi_write(x, y, w, h);
+    if (wt) texcache_write_through_end(x, y, w, h, through, src, stride);
+    targets_load(x, y, w, h, src, stride);
 }
 
 extern uint32_t g_gs_readbacks;

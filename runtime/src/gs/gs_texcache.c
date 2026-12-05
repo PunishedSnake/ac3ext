@@ -1,7 +1,7 @@
 /*
  * gs/gs_texcache.c - part of the GS backend (runtime/src/gs_backend.c).
  *
- * Texture cache in GS memory, filled from g_vram (the PS1 VRAM): 4/8-bit
+ * Texture cache in GS memory, filled from the PS1 VRAM (gs_vram.c): 4/8-bit
  * pages (PSMT4/PSMT8, one slot), 15-bit pages (PSMCT16, two slots), and the
  * palettes (one CT16 row each, read with CSM2). Eight remembered lookups.
  *
@@ -66,13 +66,10 @@ static void upload_tiles(int blk, int tpx, int tpy, int depth, uint32_t changed)
     for (int ty = 0; ty < 4; ty++)
         for (int c = 0; c < cols; c++) {
             if (!((changed >> (ty * 4 + c)) & 1)) continue;
+            vram_prefetch(tpx + c * 64, tpy + ty * 64, 64, 64);
             image_begin(GS_SET_BITBLTBUF(0, 0, 0, blk, 4, psm), c * texels, ty * 64, texels, 64, qw);
             uint8_t *d = (uint8_t *)&s_pkt[s_cur][s_n];
-            const int x = (tpx + c * 64) & 1023;
-            for (int j = 0; j < 64; j++) {
-                memcpy(d, &g_vram[((tpy + ty * 64 + j) & 511) * 1024 + x], 128);
-                d += 128;
-            }
+            vram_read(tpx + c * 64, tpy + ty * 64, 64, 64, (uint16_t *)d, 64);
             s_n += qw;
         }
     ad(GS_REG_TEXFLUSH, 0);
@@ -116,7 +113,7 @@ static int texcache_write_through_begin(int x, int y, int w, int h, uint32_t *sl
     return *slots != 0;
 }
 
-static void texcache_write_through_end(int x, int y, int w, int h, uint32_t slots)
+static void texcache_write_through_end(int x, int y, int w, int h, uint32_t slots, const uint16_t *src, int stride)
 {
     for (int i = 0; i < TEXC_SLOTS; i++) {
         if (!((slots >> i) & 1)) continue;
@@ -128,7 +125,7 @@ static void texcache_write_through_end(int x, int y, int w, int h, uint32_t slot
         image_begin(GS_SET_BITBLTBUF(0, 0, 0, blk, 4, psm), (x - s->tpx) * scale, y - s->tpy, w * scale, h, qw);
         uint8_t *d = (uint8_t *)&s_pkt[s_cur][s_n];
         for (int j = 0; j < h; j++) {
-            memcpy(d, &g_vram[(y + j) * 1024 + x], (size_t)w * 2);
+            memcpy(d, src + (size_t)j * stride, (size_t)w * 2);
             d += w * 2;
         }
         s_n += qw;
@@ -242,14 +239,10 @@ static int texture_slot_lookup(int tpx, int tpy, int depth)
     if (depth >= 2) {                                        /* 256x256 PSMCT16, four 64-row chunks */
         for (int part = 0; part < 4; part++) {
             const int qw = 256 * 64 * 2 / 16;
+            vram_prefetch(tpx, tpy + part * 64, 256, 64);
             image_begin(GS_SET_BITBLTBUF(0, 0, 0, blk, 4, GS_PSM_16), 0, part * 64, 256, 64, qw);
             uint16_t *d = (uint16_t *)&s_pkt[s_cur][s_n];
-            for (int j = 0; j < 64; j++) {
-                const uint16_t *row = &g_vram[((tpy + part * 64 + j) & 511) * 1024];
-                if (tpx + 256 <= 1024) memcpy(d, &row[tpx], 512);
-                else for (int k = 0; k < 256; k++) d[k] = row[(tpx + k) & 1023];
-                d += 256;
-            }
+            vram_read(tpx, tpy + part * 64, 256, 64, d, 256);
             s_n += qw;
         }
         ad(GS_REG_TEXFLUSH, 0);
@@ -260,16 +253,10 @@ static int texture_slot_lookup(int tpx, int tpy, int depth)
     int psm = depth == 0 ? GS_PSM_4 : GS_PSM_8;
     for (int half = 0; half < 2; half++) {                  /* two 128-row chunks keep packets small */
         int qw = row_bytes * 128 / 16;
+        vram_prefetch(tpx, tpy + half * 128, row_bytes / 2, 128);
         image_begin(GS_SET_BITBLTBUF(0, 0, 0, blk, 4, psm), 0, half * 128, 256, 128, qw);
         uint8_t *d = (uint8_t *)&s_pkt[s_cur][s_n];
-        for (int j = 0; j < 128; j++) {
-            int vy = (tpy + half * 128 + j) & 511;
-            const uint16_t *row = &g_vram[vy * 1024];
-            int hw = row_bytes / 2;
-            if (tpx + hw <= 1024) memcpy(d, &row[tpx], (size_t)row_bytes);
-            else for (int k = 0; k < hw; k++) ((uint16_t *)d)[k] = row[(tpx + k) & 1023];
-            d += row_bytes;
-        }
+        vram_read(tpx, tpy + half * 128, row_bytes / 2, 128, (uint16_t *)d, row_bytes / 2);
         s_n += qw;
     }
     ad(GS_REG_TEXFLUSH, 0);
@@ -362,8 +349,8 @@ static int clut_row(int x, int y, int n, TileMask *mask)
     uint32_t sum = 0;
     unsigned h0 = 0;
     if (!wide) {
-        const uint16_t *src = &g_vram[(y & 511) * 1024];
-        for (int k = 0; k < 16; k++) { col[k] = src[(x + k) & 1023]; sum = sum * 33u + col[k]; }
+        vram_read(x, y, 16, 1, col, 16);
+        for (int k = 0; k < 16; k++) sum = sum * 33u + col[k];
         h0 = chash_of(sum);
         for (int i = 0; i < 8; i++) {
             const int r = s_chash[(h0 + i) & (CHASH_N - 1)] - 1;
@@ -408,12 +395,11 @@ static int clut_row(int x, int y, int n, TileMask *mask)
     }
     const int w = wide ? n : 16;
     const int qw = w * 2 / 16;
+    vram_prefetch(x, y, w, 1);
     image_begin(GS_SET_BITBLTBUF(0, 0, 0, CLUT_BLK, 256 / 64, GS_PSM_16), (lru & 15) * 16, lru >> 4, w, 1, qw);
     uint16_t *d = (uint16_t *)&s_pkt[s_cur][s_n];
-    if (wide) {
-        const uint16_t *row = &g_vram[(y & 511) * 1024];
-        for (int k = 0; k < w; k++) d[k] = row[(x + k) & 1023];
-    } else memcpy(d, col, sizeof col);
+    if (wide) vram_read(x, y, w, 1, d, w);
+    else memcpy(d, col, sizeof col);
     s_n += qw;
     ad(GS_REG_TEXFLUSH, 0);
     s_tex0 = ~0ull;                                          /* CLD=1: reload at the next TEX0 */

@@ -10,7 +10,7 @@
 
 typedef struct { int32_t x, y; int32_t r, g, b; int32_t u, v; } Vtx;
 
-static inline uint16_t vget(int x, int y) { return g_vram[((y & 511) * 1024) + (x & 1023)]; }
+static inline uint16_t vget(int x, int y) { return vram_px(x, y); }
 
 static uint16_t texel(const RasterState *rs, int u, int v)
 {
@@ -37,7 +37,7 @@ static uint16_t texel(const RasterState *rs, int u, int v)
 static void plot(const RasterState *rs, int x, int y, int r, int g, int b, uint16_t tex, int textured, int semi)
 {
     if (x < rs->clip_x0 || x > rs->clip_x1 || y < rs->clip_y0 || y > rs->clip_y1) return;
-    uint16_t *dst = &g_vram[(y & 511) * 1024 + (x & 1023)];
+    uint16_t *dst = vram_px_w(x, y);
     if (rs->mask_check && (*dst & 0x8000)) return;
     int cr, cg, cb, st = semi;
     if (textured) {
@@ -187,10 +187,18 @@ void raster_rect(RasterState *rs, const uint32_t *cmd)
         const int x1 = x + w - 1 < rs->clip_x1 ? x + w - 1 : rs->clip_x1;
         const int y1 = y + h - 1 < rs->clip_y1 ? y + h - 1 : rs->clip_y1;
         const uint16_t px = (uint16_t)((r >> 3) | (g >> 3) << 5 | (b >> 3) << 10 | (rs->mask_set ? 0x8000 : 0));
+#ifdef AC3_VRAM_GS
+        if (x1 >= x0 && y1 >= y0) {                        /* (one row for all) */
+            static uint16_t row[1024];
+            for (int xx = 0; xx <= x1 - x0 && xx < 1024; xx++) row[xx] = px;
+            vram_store(x0, y0, x1 - x0 + 1, y1 - y0 + 1, row, 0);
+        }
+#else
         for (int yy = y0; yy <= y1; yy++) {
             uint16_t *row = &g_vram[(yy & 511) * 1024];
             for (int xx = x0; xx <= x1; xx++) row[xx & 1023] = px;
         }
+#endif
         return;
     }
     for (int j = 0; j < h; j++)
