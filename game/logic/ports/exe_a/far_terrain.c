@@ -52,7 +52,9 @@ void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, 
 #define FT_FIELD       4915200u            /* EE cycles in a 60 Hz field */
 
 int g_view_distance;          /* 0 off, 1..3: 2x, 4x, 8x (AC3EXT.CFG) */
-int g_far_tiles = 1;              /* 1: the detailed far tiles (the earlier view distance) under the mesh */
+int g_far_tiles = 0;              /* 1: the detailed far tiles (the earlier view distance) under the mesh.
+                                   * Off: textured at a quarter of a texel per pixel and fading over
+                                   * the mesh, they shimmered in hatched patterns in the haze. */
 
 typedef struct { u32 w[13]; u16 depth; u8 n, fade; u16 frac[4]; u16 vz[4]; } FarPoly;
 

@@ -206,11 +206,12 @@ uint32_t gte_value_frac(uint32_t xy)
 /* Everything the GS backend wants about a polygon's vertices, in one call:
  * sub-pixel fractions (from the packet side channel, else by value) and the
  * largest terrain depth (-1 unless every vertex is a terrain vertex).
- * Returns how many vertices have fractions, with a mask of which (bits 4-7)
- * and 0x100 when they came from the packet side channel. */
+ * Returns how many vertices have fractions, with a mask of which (bits 4-7),
+ * 0x100 when they came from the packet side channel and 0x200 when one is a
+ * terrain vertex. */
 int gte_poly_notes(uint32_t cmd_addr, const uint32_t *xy, int n, int *fx, int *fy, int *zmax, int *z)
 {
-    int found = 0, zm = 0, all_terrain = 1, mask = 0;
+    int found = 0, zm = 0, all_terrain = 1, any_terrain = 0, mask = 0;
     int by_packet = 0;
     if (cmd_addr) {
         const uint32_t a = cmd_addr & 0x00FFFFFFu, h = (a >> 2) & ((1u << PKT_BITS) - 1);
@@ -224,10 +225,11 @@ int gte_poly_notes(uint32_t cmd_addr, const uint32_t *xy, int n, int *fx, int *f
         const int hit = subpx[h].key == xy[i] && (uint8_t)(subpx_gen - subpx[h].gen) <= 2;
         if (!by_packet && hit && gte_subpixel_on) { fx[i] = subpx[h].fx; fy[i] = subpx[h].fy; found++; mask |= 1 << i; }
         z[i] = hit ? subpx[h].z : -1;          /* (SZ of any projected vertex: for the Z buffer) */
-        if (hit && subpx[h].terrain) { if (subpx[h].z > zm) zm = subpx[h].z; }
+        if (hit && subpx[h].terrain) { any_terrain = 1; if (subpx[h].z > zm) zm = subpx[h].z; }
         else all_terrain = 0;
     }
     *zmax = all_terrain ? zm : -1;
-    /* count, which vertices (bits 4..7), 0x100: all from the packet side channel */
-    return by_packet ? n | 0xF0 | 0x100 : found | mask << 4;
+    /* count, which vertices (bits 4..7), 0x100: all from the packet side
+     * channel, 0x200: a terrain vertex among them */
+    return (by_packet ? n | 0xF0 | 0x100 : found | mask << 4) | any_terrain << 9;
 }

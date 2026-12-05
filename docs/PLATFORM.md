@@ -211,7 +211,11 @@ switches: they are development tools, not settings.
   lines in a 1080i signal. The Z buffer stays; 27 texture slots. 2D gets
   uneven line doubling at 2.25x.
 - **Sub-pixel vertices** (default on): the GTE's projection fractions reach the
-  GS (1/16 pixel), so geometry no longer snaps to whole pixels.
+  GS (1/16 pixel), so geometry no longer snaps to whole pixels. A flat quad
+  whose fourth corner the game made as a parallelogram of three projected
+  ones gets the same sum of their fractions; not in a Gouraud mesh or on the
+  terrain, where neighbours complete a shared corner from different
+  corners (the briefing's 3D map showed black cracks, new each frame).
 - **Widescreen** (optional): SCREEN 16:9 (`widescreen=1`).
   The 3D world is projected with X squeezed to 3/4 (a 16:9 field of view in
   the 4:3 picture; set the TV to stretch / 16:9). The terrain outline, sky,
@@ -257,17 +261,21 @@ switches: they are development tools, not settings.
     field to the horizon, one vertex per tile corner with the mean height
     and colour of the tiles there (every tile model summed up once per map:
     corner heights, texels times quad colours by area), cells of 1, 2, 4
-    and 8 tiles with distance, coloured by the game's own depth cue, then
-    into the haze colour and faded into the sky over the last stretch.
+    and 8 tiles with distance, coloured by the game's own depth cue, at
+    least 65% into the haze (the sky's ground band colour, which the game's
+    fog palettes are copied from; the GTE far colour is a plain grey), then
+    faded into the sky over the last stretch.
     VU0 projection, Gouraud strips drawn first in the world without the Z
     buffer, far rows first. About 1.5 ms a frame in PCSX2.
-  - the **detailed far tiles** (far_terrain.c): more of the game's own tiles
-    out to 1.75x, 2x or 2.5x, VU0/VU1 projection, depth cue, the last
-    quarter faded out into the mesh. Their reach adapts to a 4 ms budget
-    and to missed frames; the mesh behind them means a shorter reach no
-    longer leaves the ground ending in squares.
+  - the **detailed far tiles** (far_terrain.c; off, `g_far_tiles`): more
+    of the game's own tiles out to 1.75x, 2x or 2.5x, VU0/VU1 projection,
+    depth cue, the last quarter faded out into the mesh, within a 4 ms
+    budget. Off since, textured at about four texels a pixel and fading
+    over the mesh, they shimmered in hatched patterns in the haze, and
+    their colours (the game's farthest fog palette) never matched the
+    mesh's: a patchwork of squares.
   The game's haze is moved out to end where the mesh does
-  (`gte_fog_shift`), its terrain fades into the layers behind it, and the
+  (`gte_fog_shift`; not the sky's, which came out dark), its terrain fades into the layers behind it, and the
   sky's ground band (drawn with the mask bit set to hide the cut) no longer
   masks the far land. Fading polygons blend at their vertex alpha whatever
   their texels' STP bit (TEXA, gs_core.c: they used to brighten).

@@ -114,6 +114,8 @@ void world_pass(void)
     w = world();
     const u32 sky = mem_r32(w + 16) + K_SKY_SLOT, p = mem_r32(w + 20);
     ZONE(Z_SKY);
+    const s32 fog_shift = gte_fog_shift;
+    gte_fog_shift = 0;      /* (the sky keeps the PS1's haze: moved out, it came out dark) */
     switch (mem_r16(mem_r32(w + 580) + 2) & 7u) {
     case 1: mem_w32(w + 20, draw_sky(sky, p)); break;
     case 2:
@@ -125,6 +127,7 @@ void world_pass(void)
     case 4: mem_w32(w + 20, draw_warp_sky(sky, p)); break;
     default: break;
     }
+    gte_fog_shift = fog_shift;
 }
 
 /* 800337BC */

@@ -36,7 +36,9 @@
 #define FM_MAX_VERTS  12288
 #define FM_MAX_STRIPS 1536
 #define FM_SPAN       320            /* columns a row can span (the coarsest ring's reach) */
-#define FM_W          512            /* (a power of two: column -> slot is a mask) */
+#define FM_W          512
+#define FM_HAZE_FLOOR 0.65f         /* the least haze: the detailed tiles in front of it are
+                                     * drawn with the game's farthest fog palette */            /* (a power of two: column -> slot is a mask) */
 
 /* the renderer's texel lookup (runtime/src/gpu.c): RGB, bit 24 transparent */
 u32 display_texel(u32 tpage, u32 clut, u32 u, u32 v);
@@ -242,7 +244,8 @@ static void lut_build(const FmFrame *f, float z0, float z1)
         float t = (vz - f->fog0) * f->fog_inv;
         t = t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t;
         t = t * t * (3.0f - 2.0f * t);
-        const float cue = ir * (1.0f / 4096.0f), mix = cue + (1.0f - cue) * t;
+        const float cue = ir * (1.0f / 4096.0f), mix0 = cue + (1.0f - cue) * t;
+        const float mix = FM_HAZE_FLOOR + (1.0f - FM_HAZE_FLOOR) * mix0;
         s_lut_mix[i] = (u16)(mix * 256.0f + 0.5f);
         float a = (vz - f->alpha0) * f->alpha_inv;
         a = a < 0.0f ? 0.0f : a > 1.0f ? 1.0f : a;
@@ -348,6 +351,11 @@ void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, 
     f.fog0 = outer * 0.7f; f.fog1 = outer; f.alpha0 = outer * 0.85f;
     f.fog_inv = 1.0f / (f.fog1 - f.fog0); f.alpha_inv = 1.0f / (f.fog1 - f.alpha0);
     for (u32 c = 0; c < 3; ++c) { f.fc8[c] = (float)fc[c] / 16.0f; f.fc8i[c] = clampu8(fc[c] / 16); }
+    {   /* the haze it goes into: the sky's ground band colour (horizon_colours,
+         * what the game's fog palettes are copied from), not the GTE far colour */
+        const u32 haze = mem_r32(mem_r32(mem_r32(G_WORLD) + 580) + 8);
+        for (u32 c = 0; c < 3; ++c) f.fc8i[c] = (haze >> (8 * c)) & 255u;
+    }
     lut_build(&f, inner, outer);
 #ifdef _EE
     vu0_frame(&f);

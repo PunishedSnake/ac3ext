@@ -42,11 +42,15 @@ void gsb_polygon(RasterState *rs, const uint32_t *cmd)
         }
     }
     found = gte_poly_notes(g_gpu_cmd_addr, xys, n, fx, fy, &tz, vz);
-    if (n == 4 && (found & 0xF) == 3) {
+    if (n == 4 && !g && (found & 0x20F) == 3) {
         /* a quad whose fourth corner the game completed as a parallelogram
          * (corner = a + b - c of the three projected ones): its exact position
          * is the same sum of exact ones, so its offset from the integer
-         * corner is fa + fb - fc (may leave 0..15: GS coordinates take it) */
+         * corner is fa + fb - fc (may leave 0..15: GS coordinates take it).
+         * Flat quads off the terrain only (sprites, billboards): in a mesh
+         * (the briefing's 3D map, the subdivided ground) neighbours complete
+         * a shared corner from different triples, and their edges no longer
+         * met: black cracks, different every frame. */
         static const int other[4][3] = { { 1, 2, 3 }, { 0, 3, 2 }, { 0, 3, 1 }, { 1, 2, 0 } };   /* m = a + b - c */
         const int m = (found & 0x10) == 0 ? 0 : (found & 0x20) == 0 ? 1 : (found & 0x40) == 0 ? 2 : 3;
         const int a = other[m][0], b = other[m][1], c = other[m][2];
