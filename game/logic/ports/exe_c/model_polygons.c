@@ -168,14 +168,14 @@ u32 model_polygon_list(u32 work, bool quad, u32 colourPath)
                 gte_op(0xF8002A);
                 const u32 uv = mem_r32(polygon + 32);
                 pw(36, uv); pw(48, uv >> 16);
-                for (u32 corner = 0; corner < 3; ++corner) mem_w32(packet + 16 + 12 * corner, gte_mfc2(20 + corner));
+                for (u32 corner = 0; corner < 3; ++corner) pw(16 + 12 * corner, gte_mfc2(20 + corner));
             } else {
                 const u32 colour = mem_r32(polygon + 8);
                 gte_mtc2(6, colour); gte_mtc2(20, colour);
                 gte_mtc2(21, mem_r32(polygon + 12)); gte_mtc2(22, mem_r32(polygon + 16));
                 gte_op(0xF8002A);
-                for (u32 corner = 0; corner < 3; ++corner) mem_w32(packet + 12 + 12 * corner, mem_r32(polygon + 20 + 4 * corner));
-                for (u32 corner = 0; corner < 3; ++corner) mem_w32(packet + 4 + 12 * corner, gte_mfc2(20 + corner));
+                for (u32 corner = 0; corner < 3; ++corner) pw(12 + 12 * corner, mem_r32(polygon + 20 + 4 * corner));
+                for (u32 corner = 0; corner < 3; ++corner) pw(4 + 12 * corner, gte_mfc2(20 + corner));
             }
         } else {
             if (quad) {
@@ -184,12 +184,12 @@ u32 model_polygon_list(u32 work, bool quad, u32 colourPath)
                 const u32 uv2 = mem_r32(polygon + 20), uv1 = mem_r32(polygon + 16);
                 pw(36, uv2); pw(24, uv1); pw(48, uv2 >> 16);
                 pw(20, gte_mfc2(13)); pw(32, gte_mfc2(14)); pw(44, gte_mfc2(12));
-                for (u32 corner = 0; corner < 3; ++corner) mem_w32(packet + 16 + 12 * corner, gte_mfc2(20 + corner));
+                for (u32 corner = 0; corner < 3; ++corner) pw(16 + 12 * corner, gte_mfc2(20 + corner));
             } else {
                 const u32 uv[3] = {mem_r32(polygon + 12), mem_r32(polygon + 16), mem_r32(polygon + 20)};
-                for (u32 corner = 0; corner < 3; ++corner) mem_w32(packet + 12 + 12 * corner, uv[corner]);
-                for (u32 corner = 0; corner < 3; ++corner) mem_w32(packet + 8 + 12 * corner, gte_mfc2(12 + corner));
-                for (u32 corner = 0; corner < 3; ++corner) mem_w32(packet + 4 + 12 * corner, gte_mfc2(20 + corner));
+                for (u32 corner = 0; corner < 3; ++corner) pw(12 + 12 * corner, uv[corner]);
+                for (u32 corner = 0; corner < 3; ++corner) pw(8 + 12 * corner, gte_mfc2(12 + corner));
+                for (u32 corner = 0; corner < 3; ++corner) pw(4 + 12 * corner, gte_mfc2(20 + corner));
             }
         }
         if (native) {

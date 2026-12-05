@@ -142,7 +142,17 @@ static void fast_group(CPUState *cpu, const uint32_t g[5], uint32_t out[7], uint
         const float z = view[i][2];
         int32_t sz = z <= 0.0f ? 0 : z >= 65535.0f ? 0xFFFF : (int32_t)z;
         int32_t x16 = fix[i][0], y16 = fix[i][1];
-        if (z <= 0.0f) { x16 = y16 = 2048 * 16; }         /* (behind: the GTE gives the offset) */
+        if (z < 1.0f) {   /* SZ 0 (on or behind the eye): the GTE's divide overflows to 0x1FFFF, so
+                           * the vertex lands at offset + IR * 1.99998, at the screen's edge (the old
+                           * offset-only answer pulled the third-person view's plane into a spike) */
+            const float q = 131071.0f / 65536.0f;
+            float ix = view[i][0], iy = view[i][1];
+            if (ix > 32767.0f) ix = 32767.0f; else if (ix < -32768.0f) ix = -32768.0f;
+            if (iy > 32767.0f) iy = 32767.0f; else if (iy < -32768.0f) iy = -32768.0f;
+            x16 = (int32_t)((ix * q * s_fast[5][0] + s_fast[6][0]) * 16.0f);
+            y16 = (int32_t)((iy * q + s_fast[6][1]) * 16.0f);
+            if (i == 2) qs[2][0] = q;
+        }
         int32_t x = (x16 >> 4) - 2048, y = (y16 >> 4) - 2048;
         if (x < -0x400) x = -0x400; else if (x > 0x3FF) x = 0x3FF;
         if (y < -0x400) y = -0x400; else if (y > 0x3FF) y = 0x3FF;
