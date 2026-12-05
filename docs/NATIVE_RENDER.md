@@ -56,3 +56,40 @@ tag writes), largest first:
    can be drawn straight to the GS with a gradient and no packet parsing).
 3. Near-ground terrain subdivision on VU0.
 4. HUD: stays 2D; candidates for a native HUD layer drawn at 2x directly.
+
+## The HUD and the PS1 VRAM (2026-12)
+
+The HUD is retained-mode: hud_templates.c builds its packets once (shapes,
+glyph sprites, gauges, radar marks) in guest RAM and the game patches only
+coordinates, colours and counts every frame (hud_packets.c, hud_radar.c,
+gauges.c ...). Those packets are the HUD's data model, not a by-product, so
+a "native HUD" means either drawing from them (what the GPU front end
+already does) or rewriting the HUD's drawing from the game's state, ~10
+files, for a measured ceiling of 1.8% of EE time (AC3_HUD_SKIP drops every
+HUD primitive: flight idle 49.8% -> 51.6%). Instead, the backend got
+cheaper for everything still drawn from packets:
+
+- **State runs** (gs_state.c): a primitive with the same environment, kind,
+  texture page, palette and squeeze as the last one, with nothing else
+  having touched the GS state since, skips the state setup (target,
+  texture and palette lookup, Z, tile marking): ~90% of the HUD's,
+  effects' and menus' primitives.
+- **Palette cache** (gs_texcache.c): 16 sixteen-colour palettes per GS
+  palette row (512 slots instead of 32), looked up by their colours when
+  their VRAM changed. The terrain's fog uploads each depth band's palettes
+  over the same place every frame with the same colours, which made the GS
+  reload ~70 palettes a frame; now 0-1.
+
+PS1 VRAM stays as the game's texture and palette store: the game reads it
+back itself (palette fades at mission load, the menus' palette save and
+restore, the briefing and hangar captures, the ending, the radar it
+composes in VRAM and samples). Removing it needs a GS-resident texture
+pool plus a copy of just the regions the game reads: frees at most 1 MB of
+the ~10 MB the EE has free, a project of its own.
+
+Memory (release ELF, 2026-12): the program ends at 21.7 MB of the EE's 32,
+~10.2 MB free. The largest blocks: far terrain (view distance) ~3.5 MB,
+guest RAM 2 MB, the movie encoder's stream and frame buffers 2 MB (unused
+outside movies), memory card staging ~1.3 MB, PS1 VRAM 1 MB, SPU RAM model
+0.6 MB.
+
