@@ -590,7 +590,7 @@ __attribute__((weak, aligned(64))) u8 g_libsdr_cb_data[8192];
 #define XA_RING        28u                /* sectors of each channel in a ring (1.5 s at 37.8 kHz) */
 #define XA_RING_BLKS   (XA_SECTOR_BLKS * XA_RING)
 #define XA_RING_BYTES  (XA_RING_BLKS * 16u)
-#define XA_LEAD_MIN    (2u * XA_SECTOR_BLKS)   /* keep this far ahead of the voice */
+#define XA_GUARD_MS    32u                /* about two fields of playback */
 #define XA_IDLE_FIELDS 120
 
 static struct {
@@ -658,14 +658,13 @@ static int xa_put(int ch, const u8 *blocks, u32 n, u32 w)
     return voice_upload(iop_buffer, XA_BASE + (u32)ch * XA_RING_BYTES + w * 16u, n * 16u);
 }
 
-static void xa_put_silence(u32 n)
+static int xa_put_silence(void)
 {
     static const u8 zero[XA_SECTOR_BLKS * 16u] __attribute__((aligned(16)));
-    for (u32 k = 0; k < n; k += XA_SECTOR_BLKS) {
-        if (xa_put(0, zero, XA_SECTOR_BLKS, xv.w) < 0 || xa_put(1, zero, XA_SECTOR_BLKS, xv.w) < 0)
-            return;
-        xv.w = (xv.w + XA_SECTOR_BLKS) % XA_RING_BLKS;
-    }
+    if (xa_put(0, zero, XA_SECTOR_BLKS, xv.w) < 0 || xa_put(1, zero, XA_SECTOR_BLKS, xv.w) < 0)
+        return -1;
+    xv.w = (xv.w + XA_SECTOR_BLKS) % XA_RING_BLKS;
+    return 0;
 }
 
 void xa_voice_stop(void)
@@ -700,12 +699,13 @@ int xa_voice_sector(const u8 *blocks, int stereo, u32 rate, int silent)
     if (xv.on && rate != xv.rate)
         xa_voice_stop();
     if (!xv.on) {
-        /* a fresh ring from its start: this sector, silence ahead, key on */
+        /* Put the jitter buffer before the audio, not between sectors.
+         * One chunk leaves 53 ms (37.8 kHz) or 107 ms (18.9 kHz)
+         * before the cue; the following data can then append contiguously. */
         xv.w = 0;
         xv.rate = rate;
-        if (xa_append(blocks, stereo, silent) < 0)
+        if (xa_put_silence() < 0 || xa_append(blocks, stereo, silent) < 0)
             return 0;
-        xa_put_silence(XA_LEAD_MIN);
         const u16 pitch = (u16)((rate * 4096u + 24000u) / 48000u);
         for (int v = 0; v < 2; v++) {
             const u16 voice = SD_VOICE(CORE1, v);
@@ -748,10 +748,11 @@ void xa_voice_service(void)
         return;
     }
     const u32 lead = xa_lead();
-    if (lead < XA_LEAD_MIN) {
-        xv.silent_blocks += XA_LEAD_MIN - lead;
-        xa_put_silence(XA_LEAD_MIN - lead + XA_SECTOR_BLKS - 1);
-    }
+    /* A sector-sized refill is intentionally last resort: filling two
+     * sectors ahead of NAX inserts a hole even with on-time XA delivery. */
+    const u32 guard = (xv.rate * XA_GUARD_MS + 27999u) / 28000u;
+    if (lead < guard && xa_put_silence() == 0)
+        xv.silent_blocks += XA_SECTOR_BLKS;
     static u32 fields;
     if (++fields % 600 == 0)
         rt_log("xa voices: %u sectors, %u started, %u dropped, %u resyncs, ~%u silent blocks; lead %u\n",
