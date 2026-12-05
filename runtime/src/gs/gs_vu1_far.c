@@ -56,6 +56,7 @@ void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, in
         mark_drawn(rs);
         z_apply(1);
         set_flag(GS_REG_PABE, 0, &s_pabe);   /* (fading texels are under 80h alpha) */
+        texa_fade(1);                        /* (STP texels too: gs_core.c) */
     }
     int blocks[VUF_MATS];
     /* Allocate aligned pairs before single slots. Pin all pages until the
@@ -173,4 +174,5 @@ void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, in
     state_forget();
     s_texclut = ~0ull;
     s_in_native = 0;
+    texa_fade(0);
 }

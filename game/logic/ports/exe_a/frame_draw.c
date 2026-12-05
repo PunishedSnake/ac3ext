@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+extern int g_far_tiles;
 #include "ac3/zone.h"
 
 #define K_PRIMS_PTR (0x800BCE58u)
@@ -83,7 +84,7 @@ void world_pass(void)
         g_terrain_widen = 1.0f;
         g_terrain_near_cut = cut;
         /* terrain fade (option): the renderer fades tiles in near the cut */
-        if (main) display_terrain_fade(g_terrain_fade && !rings ? cut : 0);
+        if (main) display_terrain_fade(g_terrain_fade && (!rings || !g_far_tiles) ? cut : 0);   /* (into the far mesh) */
         gte_terrain_tag = main;
         { ZONE(Z_TERRAIN); mem_w32(w + 20, terrain_draw(w + 580, tiles, mem_r32(w + 16) + 4, mem_r32(w + 20))); }
         gte_terrain_tag = 0;
@@ -198,7 +199,7 @@ void draw_passes(void)
         gte_ctc2(28, 0);
     }
     /* view distance (option): the haze moves out with the drawn distance */
-    gte_fog_shift = g_view_distance;
+    gte_fog_shift = g_view_distance ? g_view_distance + 1 : 0;   /* (the haze ends where the far mesh does: 4x, 8x, 16x) */
     { ZONE(Z_EFFECTS); const u32 pk0 = mem_r32(mem_r32(G_WORLD) + 20); effects_pass(); ZONE_PACKETS(Z_EFFECTS, pk0, mem_r32(mem_r32(G_WORLD) + 20)); }
     { ZONE(Z_SEGMENTS); const u32 pk0 = mem_r32(mem_r32(G_WORLD) + 20); segments_pass(); ZONE_PACKETS(Z_SEGMENTS, pk0, mem_r32(mem_r32(G_WORLD) + 20)); }
     { ZONE(Z_MODELS); const u32 pk0 = mem_r32(mem_r32(G_WORLD) + 20); model_pass(); ZONE_PACKETS(Z_MODELS, pk0, mem_r32(mem_r32(G_WORLD) + 20)); }

@@ -587,6 +587,7 @@ int gsb_init(void)
     ad(GS_REG_PRMODECONT, 1);
     ad(GS_REG_COLCLAMP, 1);
     ad(GS_REG_TEXA, GS_SET_TEXA(0x40, 1, 0x80));                 /* AEM: black with A=0 -> alpha 0 */
+    s_texa = GS_SET_TEXA(0x40, 1, 0x80);
     ad(GS_REG_DIMX, GS_SET_DIMX(4, 0, 5, 1, 2, 6, 3, 7, 5, 1, 4, 0, 3, 7, 2, 6));   /* PS1 matrix, 3-bit signed */
     gsb_drain();
     rt_log("gs: native backend: no PS1 VRAM in GS memory; targets CT16 @pages %d/%d, Z @%d, "

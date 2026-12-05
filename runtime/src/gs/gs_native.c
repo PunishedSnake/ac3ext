@@ -209,6 +209,7 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
             if (fade != fade_prev && !p.semi) {     /* fade: the blend factor only */
                 fade_prev = fade;
                 p.fade = fade;
+                texa_fade(tex && fade == FADE_VERTEX);
                 if (fade == FADE_VERTEX) {
                     set_reg(GS_REG_ALPHA_2, GS_SET_ALPHA(0, 1, 0, 1, 0), &s_alpha);
                     set_flag(GS_REG_PABE, 0, &s_pabe);

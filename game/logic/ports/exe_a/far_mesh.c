@@ -1,0 +1,471 @@
+/*
+ * ports/exe_a/far_mesh.c - the land past the detailed terrain, as far as the
+ * eye goes (view distance option).
+ *
+ * Ace Combat 5 and Zero draw their far land as a coarse height field that
+ * melts into the haze, not as more of the near tiles. This does the same
+ * from the game's own map: every tile model (the grid's 512) is summed up
+ * once per map into the heights of its four corners and its average colour
+ * (its textures' texels, read through the renderer, times its quads'
+ * colours, weighted by area), and every tile corner into the mean of the
+ * tiles meeting there (s_corner, 264 x 264: outside the map the border's
+ * tiles repeat every 8). The mesh's cells grow with distance: 1 tile out to
+ * 2x the game's terrain cut, 2 to 6x, 4 to 12x, 8 beyond; each ring starts
+ * a cell and a half under the next one in, so the seams leave no gaps.
+ *
+ * Colours take the game's own depth cue towards the GTE far colour (the
+ * haze is moved out to end where the mesh does: frame_draw.c), then go the
+ * rest of the way into that colour over the last 30%, and the last 15%
+ * fades out with alpha into the sky; both by view depth, from a table made
+ * per frame. Projection runs on VU0 (macro mode). The mesh starts under the
+ * detailed tiles (the game's, and far_terrain.c's out to 1.75x/2x/2.5x),
+ * whose fades blend them into it.
+ *
+ * It is drawn first in the world, behind everything, without the Z buffer:
+ * rows are emitted far to near along the grid axis nearest the view
+ * direction, which is the order the land overlaps itself in. Nothing in
+ * guest memory changes.
+ */
+#include "logic/port.h"
+#include "ac3/far_mesh.h"
+
+#include <math.h>
+
+#define FM_TILE       2048
+#define FM_CUT        28673
+#define FM_MAX_VERTS  20000
+#define FM_MAX_STRIPS 4000
+#define FM_SPAN       320            /* columns a row can span (the coarsest ring's reach) */
+#define FM_W          512            /* (a power of two: column -> slot is a mask) */
+
+/* the renderer's texel lookup (runtime/src/gpu.c): RGB, bit 24 transparent */
+u32 display_texel(u32 tpage, u32 clut, u32 u, u32 v);
+void display_far_mesh(u32 ot_entry, const FarMeshVert *v, u32 nv, const u16 *strips, u32 nstrips);
+
+typedef struct { u32 addr; s16 corner[4]; u32 rgb; u8 state; } FmModel;   /* corners: (-x,-z) (+x,-z) (-x,+z) (+x,+z) */
+static FmModel s_fm[512];
+static u32 s_fm_key[3];
+
+static inline u32 clampu8(s32 v) { return (u32)(v < 0 ? 0 : v > 255 ? 255 : v); }
+
+/* A tile model's corners and colour, from the guest model (as far_terrain.c
+ * reads it). Returns 0 if it has nothing to show. */
+static int summarize(FmModel *m, u32 addr)
+{
+    const u32 stream = mem_r32(addr + 4);
+    s32 nv = mem_r32s(stream);
+    if (nv < 1) return 0;
+    if (nv > 255) nv = 255;
+    const u32 nverts = 3 * (((u32)nv + 2) / 3);
+    static s16 vx[258], vy[258], vz[258];
+    for (u32 g = 0; 3 * g < nverts; ++g) {
+        const u32 at = stream + 4 + 20 * g;
+        const u32 w0 = mem_r32(at), w1 = mem_r32(at + 4), w2 = mem_r32(at + 8);
+        const u32 w3 = mem_r32(at + 12), w4 = mem_r32(at + 16);
+        vx[3 * g] = (s16)w0; vy[3 * g] = (s16)(w0 >> 16); vz[3 * g] = (s16)w3;
+        vx[3 * g + 1] = (s16)w1; vy[3 * g + 1] = (s16)(w1 >> 16); vz[3 * g + 1] = (s16)(w3 >> 16);
+        vx[3 * g + 2] = (s16)w2; vy[3 * g + 2] = (s16)(w2 >> 16); vz[3 * g + 2] = (s16)w4;
+    }
+    /* corners: the nearest vertex's height */
+    for (u32 c = 0; c < 4; ++c) {
+        const s32 cx = (c & 1) ? FM_TILE / 2 : -FM_TILE / 2, cz = (c & 2) ? FM_TILE / 2 : -FM_TILE / 2;
+        u32 best = 0xFFFFFFFFu;
+        s32 y = 0;
+        for (u32 i = 0; i < (u32)nv; ++i) {
+            const s32 dx = vx[i] - cx, dz = vz[i] - cz;
+            const u32 d = (u32)(dx * dx + dz * dz);
+            if (d < best) { best = d; y = vy[i]; }
+        }
+        m->corner[c] = (s16)y;
+    }
+    /* colour: texels sampled over each quad, times its colour, by area */
+    float sum[3] = { 0, 0, 0 }, weight = 0;
+    for (u32 gouraud = 0; gouraud < 2; ++gouraud) {
+        const u32 list = mem_r32(addr + (gouraud ? 16 : 12)), stride = gouraud ? 48u : 36u;
+        s32 n = mem_r32s(list);
+        if (n > 4096) n = 4096;
+        for (s32 i = 0; i < n; ++i) {
+            const u32 p = list + 4 + stride * (u32)i;
+            const u32 idx = mem_r32(p + 16);
+            u32 k[4];
+            int good = 1;
+            for (u32 j = 0; j < 4; ++j) { k[j] = (idx >> (8 * j)) & 255u; if (k[j] >= nverts) good = 0; }
+            if (!good) continue;
+            const float ax = (float)(vx[k[3]] - vx[k[0]]), az = (float)(vz[k[3]] - vz[k[0]]);
+            const float bx = (float)(vx[k[2]] - vx[k[1]]), bz = (float)(vz[k[2]] - vz[k[1]]);
+            const float area = fabsf(ax * bz - az * bx) * 0.5f + 1.0f;
+            const u32 uv0 = mem_r32(p + 20), uv1 = mem_r32(p + 24), uv23 = mem_r32(p + 28), rgbc = mem_r32(p + 32);
+            u32 col[4] = { rgbc, rgbc, rgbc, rgbc };
+            if (gouraud) for (u32 j = 0; j < 3; ++j) col[j + 1] = mem_r32(p + 36 + 4 * j);
+            const int raw = (rgbc >> 24) & 1;
+            const s32 u[4] = { (s32)(uv0 & 255), (s32)(uv1 & 255), (s32)(uv23 & 255), (s32)((uv23 >> 16) & 255) };
+            const s32 v[4] = { (s32)((uv0 >> 8) & 255), (s32)((uv1 >> 8) & 255), (s32)((uv23 >> 8) & 255), (s32)((uv23 >> 24) & 255) };
+            const u32 clut = uv0 >> 16, tpage = uv1 >> 16;
+            float qs[3] = { 0, 0, 0 };
+            u32 hits = 0;
+            for (u32 sy = 0; sy < 4; ++sy)
+                for (u32 sx = 0; sx < 4; ++sx) {
+                    const float fx = (sx + 0.5f) / 4.0f, fy = (sy + 0.5f) / 4.0f;
+                    const float w0 = (1 - fx) * (1 - fy), w1 = fx * (1 - fy), w2 = (1 - fx) * fy, w3 = fx * fy;
+                    const u32 tu = (u32)(w0 * u[0] + w1 * u[1] + w2 * u[2] + w3 * u[3]);
+                    const u32 tv = (u32)(w0 * v[0] + w1 * v[1] + w2 * v[2] + w3 * v[3]);
+                    const u32 t = display_texel(tpage, clut, tu & 255, tv & 255);
+                    if (t >> 24) continue;
+                    for (u32 c = 0; c < 3; ++c) {
+                        float tc = (float)((t >> (8 * c)) & 255);
+                        if (!raw) {
+                            const float vc = (w0 * ((col[0] >> (8 * c)) & 255) + w1 * ((col[1] >> (8 * c)) & 255) +
+                                              w2 * ((col[2] >> (8 * c)) & 255) + w3 * ((col[3] >> (8 * c)) & 255));
+                            tc = tc * vc / 128.0f;
+                            if (tc > 255.0f) tc = 255.0f;
+                        }
+                        qs[c] += tc;
+                    }
+                    ++hits;
+                }
+            if (!hits) continue;
+            for (u32 c = 0; c < 3; ++c) sum[c] += qs[c] / (float)hits * area;
+            weight += area;
+        }
+    }
+    if (weight <= 0) return 0;
+    m->rgb = clampu8((s32)(sum[0] / weight)) | clampu8((s32)(sum[1] / weight)) << 8 | clampu8((s32)(sum[2] / weight)) << 16;
+    return 1;
+}
+
+static inline s32 border(s32 index)
+{
+    if ((u32)index < 256u) return index;
+    return index < 0 ? (index & 7) : ((index & 7) | 248);
+}
+static s32 floor_div(s32 a, s32 b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }
+
+static inline u32 fm_cycles(void)
+{
+#if defined(_EE)
+    u32 c;
+    __asm__ volatile("mfc0 %0, $9" : "=r"(c));
+    return c;
+#else
+    return 0;
+#endif
+}
+
+static u32 s_grid, s_models, s_new_left, s_st_proj;
+static u16 s_index[256][256];          /* the map grid's tile models (read once per map) */
+
+/* the tile at map position (tx, tz) (0..255 inside the map, the border's
+ * tiles repeat outside), summed up on first use (a few a frame: the first
+ * frames on a map show what is ready). *ready: 0 if not summed up yet. */
+static inline const FmModel *tile(s32 tx, s32 tz, int *ready)
+{
+    tx = border(tx); tz = border(tz);
+    const u32 index = s_index[tz][tx];
+    if (!index) return NULL;
+    FmModel *m = &s_fm[index];
+    if (__builtin_expect(!m->state, 0)) {
+        if (!s_new_left) { *ready = 0; return NULL; }
+        --s_new_left;
+        m->addr = mem_r32(s_models + 4 * index);
+        m->state = summarize(m, m->addr) ? 1 : 2;
+    }
+    return m->state == 1 ? m : NULL;
+}
+
+/* The mesh's vertices, one per tile corner, worked out once per map: the
+ * mean height and colour of the tiles meeting there. Outside the map the
+ * border's tiles repeat every 8, so corners there fold onto 8 extra rows
+ * and columns (264 x 264). */
+typedef struct { s16 y; u8 state; u8 pad; u32 rgb; } FmCorner;   /* state: 0 not yet, 1 land, 2 none */
+#define FM_CG 264
+static FmCorner s_corner[FM_CG][FM_CG];
+static inline s32 corner_key(s32 g) { return (u32)g <= 256u ? g : g < 0 ? (g & 7) : 256 + (g & 7); }
+static u32 s_corner_new;
+
+static const FmCorner *corner(s32 gx, s32 gz)
+{
+    const s32 kx = corner_key(gx), kz = corner_key(gz);
+    FmCorner *c = &s_corner[kz][kx];
+    if (__builtin_expect(c->state != 0, 1)) return c;
+    if (!s_corner_new) return c;
+    --s_corner_new;
+    s32 h = 0, n = 0, c0 = 0, c1 = 0, c2 = 0;
+    int ready = 1;
+    for (u32 k = 0; k < 4; ++k) {
+        const FmModel *m = tile(kx - 1 + (s32)(k & 1), kz - 1 + (s32)(k >> 1), &ready);
+        if (!m) continue;
+        h += m->corner[3 - k];   /* this corner of that tile: the one facing (gx, gz) */
+        c0 += (s32)(m->rgb & 255); c1 += (s32)((m->rgb >> 8) & 255); c2 += (s32)((m->rgb >> 16) & 255);
+        ++n;
+    }
+    if (!ready) return c;   /* (a tile still to sum up: again later) */
+    if (!n) { c->state = 2; return c; }
+    c->y = (s16)(h / n);
+    c->rgb = (u32)(c0 / n) | (u32)(c1 / n) << 8 | (u32)(c2 / n) << 16;
+    c->state = 1;
+    return c;
+}
+
+static FarMeshVert s_verts[2][FM_MAX_VERTS];
+static u16 s_strips[2][FM_MAX_STRIPS];
+
+/* a projected grid vertex of the current edge rows */
+typedef struct { s32 x16, y16; u32 rgba; u8 ok; } FmPoint;
+
+typedef struct {
+    float r[3][3], h, ofx, ofy, squeeze;
+    float ry;                       /* the map's ground level relative to the camera */
+    s32 cam_x, cam_z;
+    float dqa, dqb, fog_k;
+    s32 fc[3];                      /* the GTE far colour (x16) */
+    float fog0, fog1, alpha0;       /* horizon fog from fog0 to fog1, alpha fade from alpha0 (view depth) */
+    float fog_inv, alpha_inv, fc8[3];
+    u32 fc8i[3];
+} FmFrame;
+
+/* Colour mix (into the far colour, 0..256) and alpha by view depth, for
+ * the frame: the game's depth cue and the horizon fog both depend on depth
+ * alone, so a table replaces their arithmetic per vertex. */
+#define FM_LUT 256
+static u16 s_lut_mix[FM_LUT];
+static u8 s_lut_alpha[FM_LUT];
+static float s_lut_k, s_lut_z0;
+static void lut_build(const FmFrame *f, float z0, float z1)
+{
+    s_lut_z0 = z0; s_lut_k = (float)(FM_LUT - 1) / (z1 - z0);
+    for (u32 i = 0; i < FM_LUT; ++i) {
+        const float vz = z0 + (float)i / s_lut_k;
+        float q = f->h * 65536.0f / vz;
+        if (q > 131071.0f) q = 131071.0f;
+        float ir = (f->dqb + f->dqa * f->fog_k * q) * (1.0f / 4096.0f);
+        ir = ir < 0.0f ? 0.0f : ir > 4096.0f ? 4096.0f : ir;
+        float t = (vz - f->fog0) * f->fog_inv;
+        t = t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t;
+        t = t * t * (3.0f - 2.0f * t);
+        const float cue = ir * (1.0f / 4096.0f), mix = cue + (1.0f - cue) * t;
+        s_lut_mix[i] = (u16)(mix * 256.0f + 0.5f);
+        float a = (vz - f->alpha0) * f->alpha_inv;
+        a = a < 0.0f ? 0.0f : a > 1.0f ? 1.0f : a;
+        s_lut_alpha[i] = (u8)(s32)(128.0f * (1.0f - a * a * (3.0f - 2.0f * a)) + 0.5f);
+    }
+}
+
+#ifdef _EE
+/* VU0 (macro mode) constants for the frame: rotation columns vf4..vf6,
+ * (h, 0, 0, 0) vf8, (squeeze, 1, 1, 1) vf9, (ofx, ofy, 0, 0) vf10 */
+static void vu0_frame(const FmFrame *f)
+{
+    static float c[7][4] __attribute__((aligned(16)));
+    for (u32 j = 0; j < 3; ++j) { c[j][0] = f->r[0][j]; c[j][1] = f->r[1][j]; c[j][2] = f->r[2][j]; c[j][3] = 0; }
+    c[4][0] = f->h; c[4][1] = c[4][2] = c[4][3] = 0;
+    c[5][0] = f->squeeze; c[5][1] = c[5][2] = c[5][3] = 1.0f;
+    c[6][0] = f->ofx; c[6][1] = f->ofy; c[6][2] = c[6][3] = 0;
+    __asm__ volatile(
+        "lqc2 $vf4, 0x00(%0)\n" "lqc2 $vf5, 0x10(%0)\n" "lqc2 $vf6, 0x20(%0)\n"
+        "lqc2 $vf8, 0x40(%0)\n" "lqc2 $vf9, 0x50(%0)\n" "lqc2 $vf10, 0x60(%0)\n"
+        : : "r"(c) : "memory");
+}
+#endif
+
+static void project(const FmFrame *f, s32 gx, s32 gz, s32 step, FmPoint *out)
+{
+    (void)step;
+    ++s_st_proj;
+    out->ok = 0;
+    const FmCorner *cr = corner(gx, gz);
+    if (cr->state != 1) return;
+    static float rel[4] __attribute__((aligned(16)));
+    rel[0] = (float)((gx - 128) * FM_TILE - f->cam_x);
+    rel[1] = f->ry + (float)cr->y;
+    rel[2] = (float)((gz - 128) * FM_TILE - f->cam_z);
+    float vz, sx, sy;
+#ifdef _EE
+    static float o[8] __attribute__((aligned(16)));
+    __asm__ volatile(
+        "lqc2        $vf1, 0(%0)\n"
+        "vmulax.xyz  $ACC, $vf4, $vf1\n"
+        "vmadday.xyz $ACC, $vf5, $vf1\n"
+        "vmaddz.xyz  $vf2, $vf6, $vf1\n"          /* view position */
+        "vdiv        $Q, $vf8x, $vf2z\n"
+        "vwaitq\n"
+        "vmulq.xy    $vf3, $vf2, $Q\n"
+        "vmul.xy     $vf3, $vf3, $vf9\n"
+        "vadd.xy     $vf3, $vf3, $vf10\n"         /* screen position */
+        "sqc2        $vf2, 0(%1)\n"
+        "sqc2        $vf3, 16(%1)\n"
+        : : "r"(rel), "r"(o) : "memory");
+    vz = o[2]; sx = o[4]; sy = o[5];
+#else
+    const float vx = f->r[0][0] * rel[0] + f->r[0][1] * rel[1] + f->r[0][2] * rel[2];
+    const float vy = f->r[1][0] * rel[0] + f->r[1][1] * rel[1] + f->r[1][2] * rel[2];
+    vz = f->r[2][0] * rel[0] + f->r[2][1] * rel[1] + f->r[2][2] * rel[2];
+    const float k = vz > 1.0f ? f->h / vz : 0.0f;
+    sx = f->ofx + vx * k * f->squeeze; sy = f->ofy + vy * k;
+#endif
+    if (vz < 256.0f) return;
+    if (sx < -1500.0f || sx > 1500.0f || sy < -1500.0f || sy > 1500.0f) return;
+    out->x16 = (s32)(sx * 16.0f);
+    out->y16 = (s32)(sy * 16.0f);
+    s32 li = (s32)((vz - s_lut_z0) * s_lut_k);
+    li = li < 0 ? 0 : li >= FM_LUT ? FM_LUT - 1 : li;
+    const u32 m = s_lut_mix[li], im = 256u - m;
+    const u32 rgb = cr->rgb;
+    const u32 r = ((rgb & 255u) * im + f->fc8i[0] * m) >> 8;
+    const u32 g = (((rgb >> 8) & 255u) * im + f->fc8i[1] * m) >> 8;
+    const u32 b = (((rgb >> 16) & 255u) * im + f->fc8i[2] * m) >> 8;
+    out->rgba = r | g << 8 | b << 16 | (u32)s_lut_alpha[li] << 24;
+    out->ok = 1;
+}
+
+/* Builds and hands over this frame's mesh. inner: where it starts (view
+ * depth, under the detailed tiles' fade); outer: where it ends. */
+void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, s32 cam_z, s32 lift,
+              float h, float ofx, float ofy, float squeeze, float dqa, float dqb, float fog_k, const s32 fc[3],
+              float inner, float outer, float tan_x)
+{
+    const u32 t0 = fm_cycles();
+    (void)t0;
+    const u32 world = mem_r32(G_WORLD), map = world + 580;
+    s_grid = mem_r32(map + 4); s_models = mem_r32(map + 8);
+    if (!s_grid || !s_models || outer <= inner) { display_far_mesh(ot_entry, s_verts[buf], 0, s_strips[buf], 0); return; }
+    const u32 table = mem_r32(world + 600);
+    if (s_fm_key[0] != s_grid || s_fm_key[1] != s_models || s_fm_key[2] != table) {
+        s_fm_key[0] = s_grid; s_fm_key[1] = s_models; s_fm_key[2] = table;
+        for (u32 i = 0; i < 512; ++i) s_fm[i].state = 0, s_fm[i].addr = 0;
+        for (u32 z = 0; z < FM_CG; ++z) for (u32 x = 0; x < FM_CG; ++x) s_corner[z][x].state = 0;
+        for (u32 tz = 0; tz < 256; ++tz)
+            for (u32 tx = 0; tx < 256; ++tx) s_index[tz][tx] = (u16)((u32)mem_r16s(s_grid + 512 * tz + 2 * tx) & 511u);
+    }
+    s_new_left = 24;
+    s_corner_new = 2000;
+
+    FmFrame f;
+    for (u32 i = 0; i < 3; ++i) for (u32 j = 0; j < 3; ++j) f.r[i][j] = r[i][j];
+    f.h = h; f.ofx = ofx; f.ofy = ofy; f.squeeze = squeeze;
+    f.ry = (float)(lift - cam_y); f.cam_x = cam_x; f.cam_z = cam_z;
+    f.dqa = dqa; f.dqb = dqb; f.fog_k = fog_k;
+    for (u32 c = 0; c < 3; ++c) f.fc[c] = fc[c];
+    f.fog0 = outer * 0.7f; f.fog1 = outer; f.alpha0 = outer * 0.85f;
+    f.fog_inv = 1.0f / (f.fog1 - f.fog0); f.alpha_inv = 1.0f / (f.fog1 - f.alpha0);
+    for (u32 c = 0; c < 3; ++c) { f.fc8[c] = (float)fc[c] / 16.0f; f.fc8i[c] = clampu8(fc[c] / 16); }
+    lut_build(&f, inner, outer);
+#ifdef _EE
+    vu0_frame(&f);
+#endif
+
+    /* rows run along the grid axis nearest the view direction, far side first */
+    const float dx = r[2][0], dz = r[2][2];
+    const int along_z = fabsf(dz) >= fabsf(dx);
+    const int dir = along_z ? (dz > 0 ? -1 : 1) : (dx > 0 ? -1 : 1);   /* row step: towards the camera */
+    const s32 cgx = floor_div(cam_x, FM_TILE) + 128, cgz = floor_div(cam_z, FM_TILE) + 128;
+
+    u32 nv = 0, ns = 0;
+    FarMeshVert *vo = s_verts[buf];
+    u16 *so = s_strips[buf];
+    static FmPoint edge[2][FM_W];
+    static s32 stamp[2][FM_W], edge_row[2];
+
+    /* rings, farthest first: (inner edge, step in tiles) */
+    const float ring_in[4] = { inner, (float)FM_CUT * 2.0f, (float)FM_CUT * 6.0f, (float)FM_CUT * 12.0f };
+    const s32 ring_step[4] = { 1, 2, 4, 8 };
+    for (s32 ring = 3; ring >= 0; --ring) {
+        const s32 step = ring_step[ring];
+        /* each ring starts a cell and a half under the next one in (cells
+         * are picked by their centre: no gap at the seams), the nearest
+         * likewise under the detailed tiles, which cover it */
+        float lo_d = ring_in[ring] - 1.5f * (float)(step * FM_TILE);
+        float hi_d = ring == 3 ? outer : ring_in[ring + 1];
+        if (ring == 0) lo_d = inner;
+        if (hi_d > outer) hi_d = outer;
+        if (hi_d <= lo_d) continue;
+        const s32 reach = (s32)(hi_d / FM_TILE) + 2 * step;
+        /* cells in units of step tiles, on a grid aligned to step */
+        const s32 ca = (along_z ? cgz : cgx) / step, cb = (along_z ? cgx : cgz) / step;
+        const s32 n = reach / step + 1;
+        edge_row[0] = edge_row[1] = 0x7FFFFFFF;
+        for (s32 i = 0; i <= 2 * n; ++i) {
+            const s32 ra = ca + (dir < 0 ? n - i : i - n);          /* this row's cell index along the row axis */
+            /* the columns whose cell centre is in [lo_d, hi_d) and in view: depth and the
+             * view's sides are linear along the row (as far_terrain.c's runs) */
+            const float a_mid = ((float)ra + 0.5f) * step * FM_TILE - 128.0f * FM_TILE - (float)(along_z ? cam_z : cam_x);
+            const float rax = along_z ? 0.0f : a_mid, raz = along_z ? a_mid : 0.0f;
+            const float kb_d = along_z ? r[2][0] : r[2][2];   /* depth per unit along the row */
+            const float c_d = r[2][0] * rax + r[2][2] * raz + r[2][1] * f.ry;
+            const float kb_x = along_z ? r[0][0] : r[0][2];
+            const float c_x = r[0][0] * rax + r[0][2] * raz + r[0][1] * f.ry;
+            const float margin = (float)(step * FM_TILE) * 1.5f;
+            float blo = -(float)(n * step * FM_TILE), bhi = -blo;
+            /* lo_d <= kb_d b + c_d < hi_d */
+            #define CLIP(k, c, bound) do { const float k_ = (k), c_ = (c), b_ = (bound); \
+                if (k_ > 1e-6f) { const float x_ = (b_ - c_) / k_; if (x_ < bhi) bhi = x_; } \
+                else if (k_ < -1e-6f) { const float x_ = (b_ - c_) / k_; if (x_ > blo) blo = x_; } \
+                else if (c_ > b_) { blo = 1; bhi = 0; } } while (0)
+            CLIP(kb_d, c_d, hi_d);
+            CLIP(-kb_d, -c_d, -lo_d);
+            /* sides: |x| <= depth tan_x + margin */
+            CLIP(kb_x - tan_x * kb_d, c_x - tan_x * c_d, margin);
+            CLIP(-kb_x - tan_x * kb_d, -c_x - tan_x * c_d, margin);
+            #undef CLIP
+            if (blo > bhi) continue;
+            const s32 cam_b = along_z ? cam_x : cam_z;
+            s32 b0 = (s32)floorf((blo + (float)cam_b + 128.0f * FM_TILE) / (float)(step * FM_TILE) - 0.5f);
+            s32 b1 = (s32)floorf((bhi + (float)cam_b + 128.0f * FM_TILE) / (float)(step * FM_TILE) - 0.5f) + 1;
+            if (b0 < cb - n) b0 = cb - n;
+            if (b1 > cb + n) b1 = cb + n;
+            if (b1 - b0 + 1 > FM_SPAN) b1 = b0 + FM_SPAN - 1;
+            if (b1 < b0) continue;
+            /* the row's two edges, far and near; an edge row's points are kept
+             * (by column, mod FM_W) for the next row, which shares it */
+            const s32 rows[2] = { dir < 0 ? ra + 1 : ra, dir < 0 ? ra : ra + 1 };
+            FmPoint *e[2];
+            for (u32 k = 0; k < 2; ++k) {
+                int slot = edge_row[0] == rows[k] ? 0 : edge_row[1] == rows[k] ? 1 : -1;
+                if (slot < 0) {
+                    slot = edge_row[0] == rows[k ^ 1] ? 1 : 0;
+                    edge_row[slot] = rows[k];
+                }
+                e[k] = edge[slot];
+                for (s32 b = b0; b <= b1 + 1; ++b) {
+                    const u32 j = (u32)(b - (cb - n)) & (FM_W - 1);
+                    const s32 key = (rows[k] << 12) ^ b ^ (step << 24);   /* (row, column, ring: no clearing needed) */
+                    if (stamp[slot][j] == key) continue;
+                    stamp[slot][j] = key;
+                    const s32 ga = rows[k] * step, gb = b * step;
+                    project(&f, along_z ? gb : ga, along_z ? ga : gb, step, &edge[slot][j]);
+                }
+            }
+            #define PT(k, b) (&e[k][(u32)((b) - (cb - n)) & (FM_W - 1)])
+            /* strips over runs of cells with all four corners in view */
+            #define CELL_OK(b) (PT(0, b)->ok & PT(1, b)->ok & PT(0, (b) + 1)->ok & PT(1, (b) + 1)->ok)
+            s32 b = b0;
+            while (b <= b1) {
+                while (b <= b1 && !CELL_OK(b)) ++b;
+                if (b > b1) break;
+                const s32 start = b;
+                while (b <= b1 && CELL_OK(b)) ++b;
+                const u32 len = 2u * (u32)(b - start + 1);
+                if (nv + len > FM_MAX_VERTS || ns >= FM_MAX_STRIPS) goto full;
+                for (s32 c = start; c <= b; ++c)
+                    for (u32 k = 0; k < 2; ++k) {
+                        const FmPoint *p = PT(k, c);
+                        FarMeshVert *o = &vo[nv++];
+                        o->x16 = p->x16; o->y16 = p->y16; o->rgba = p->rgba; o->pad = 0;
+                    }
+                so[ns++] = (u16)len;
+            }
+            #undef CELL_OK
+            #undef PT
+        }
+    }
+full:
+    display_far_mesh(ot_entry, vo, nv, so, ns);
+#ifdef AC3_TEST_SCRIPT
+    {
+        extern void rt_log(const char *fmt, ...);
+        static u32 calls;
+        if (!(calls++ % 120)) rt_log("far mesh: %u vertices, %u strips, %d..%d, %u projected, %u us\n", nv, ns, (s32)inner, (s32)outer,
+                                 s_st_proj, (fm_cycles() - t0) / 295);
+        s_st_proj = 0;
+    }
+#endif
+}

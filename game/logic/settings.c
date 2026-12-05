@@ -15,7 +15,7 @@ static const char *const k_vertices[] = { "PS1", "EXACT" };   /* (the small font
 static const char *const k_output[] = { "480I", "480P", "720P", "1080I" };
 static const char *const k_textures[] = { "PS1", "CORRECT" };
 static const char *const k_edge[] = { "POP IN", "FADE" };
-static const char *const k_distance[] = { "ORIGINAL", "2X", "4X", "8X" };
+static const char *const k_distance[] = { "ORIGINAL", "4X", "8X", "16X" };   /* (the far mesh's reach) */
 static const char *const k_fixes[] = { "ORIGINAL", "FIXED" };
 
 const SettingInfo k_settings[SETTING_COUNT] = {

@@ -86,6 +86,7 @@ static void apply_state(const RasterState *rs, const PrimState *p, int sprite)
         set_reg(GS_REG_TEST_2, GS_SET_TEST(0, 0, 0, 0, rs->mask_check, 0, 1, 1), &s_test);
         set_flag(GS_REG_PABE, 0, &s_pabe);
     }
+    texa_fade(p->textured && p->fade == 255);   /* (FADE_VERTEX: per-vertex alpha) */
     if (p->semi) {
         static const uint64_t modes[4] = {
             GS_SET_ALPHA(0, 1, 2, 1, 0x40), GS_SET_ALPHA(0, 2, 2, 1, 0x80),

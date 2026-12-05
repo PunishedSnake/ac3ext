@@ -179,7 +179,7 @@ game folder when the page closes; the file can still be edited by hand.
 | DISPLAY | FILTERING | `filter` | OFF, ON (bilinear on the ground; sprites and models stay sharp) |
 | DISPLAY | VIDEO OUTPUT | `output` | 480I, 480P (component / D-terminal) |
 | EXTRAS | TERRAIN EDGE | `terrain_fade` | FADE, POP IN |
-| EXTRAS | VIEW DISTANCE | `view_distance` | 2X, ORIGINAL, 4X, 8X |
+| EXTRAS | VIEW DISTANCE | `view_distance` | 4X, ORIGINAL, 8X, 16X |
 | EXTRAS | LANGUAGE MENU | `language_menu` | ON (ask at boot), OFF |
 | EXTRAS | BUG FIXES | `fixes` | FIXED, ORIGINAL (legacy bugs, docs/ENHANCEMENTS.md) |
 | EXTRAS | PRESSURE THROTTLE | `pressure` | ON (accelerate/brake follow how hard they are pressed), OFF |
@@ -243,15 +243,27 @@ switches: they are development tools, not settings.
   the GS backend blends polygons near that edge in with GS alpha (6000 units,
   ending where a newly cut-in tile's nearest corner would be), so the ground
   dissolves into the haze instead.
-- **View distance** (default `view_distance=1`, up to 3: 2x, 4x, 8x; 0 off):
-  terrain past the game's cut is drawn natively (game/logic/ports/exe_a/
-  far_terrain.c) from the same map grid and tile models: VU0 projection,
-  depth cue, the last quarter faded out, sorted in 64 depth bands grouped by
-  texture, and handed to the GPU front end as native polygons on the world's
-  farthest ordering-table entry. The fog moves out with it. The reach adapts:
-  it shrinks while the game misses frames (measured against its own frame
-  rate: flight runs at 30 per second) or runs over a 4 ms budget. In PCSX2 it
-  settles around 1.6x the original distance at 30 fps.
+- **View distance** (default `view_distance=1`, up to 3: 4x, 8x, 16x the
+  game's terrain cut; 0 off): the land past the cut, the way Ace Combat 5 and
+  Zero draw theirs, in two layers:
+  - the **far mesh** (game/logic/ports/exe_a/far_mesh.c): a coarse height
+    field to the horizon, one vertex per tile corner with the mean height
+    and colour of the tiles there (every tile model summed up once per map:
+    corner heights, texels times quad colours by area), cells of 1, 2, 4
+    and 8 tiles with distance, coloured by the game's own depth cue, then
+    into the haze colour and faded into the sky over the last stretch.
+    VU0 projection, Gouraud strips drawn first in the world without the Z
+    buffer, far rows first. About 1.5 ms a frame in PCSX2.
+  - the **detailed far tiles** (far_terrain.c): more of the game's own tiles
+    out to 1.75x, 2x or 2.5x, VU0/VU1 projection, depth cue, the last
+    quarter faded out into the mesh. Their reach adapts to a 4 ms budget
+    and to missed frames; the mesh behind them means a shorter reach no
+    longer leaves the ground ending in squares.
+  The game's haze is moved out to end where the mesh does
+  (`gte_fog_shift`), its terrain fades into the layers behind it, and the
+  sky's ground band (drawn with the mask bit set to hide the cut) no longer
+  masks the far land. Fading polygons blend at their vertex alpha whatever
+  their texels' STP bit (TEXA, gs_core.c: they used to brighten).
 - **Native terrain and model projection** (native build, with sub-pixel on):
   terrain and model vertex groups are projected on VU0 (`gte_project_stream_fast`,
   `gte_rtpt_group_fast`), and terrain polygons go to the GPU front end as

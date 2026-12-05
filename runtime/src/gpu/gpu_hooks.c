@@ -52,15 +52,24 @@ int gpu_hud_squeeze(const RasterState *rs, int *centre, int *part)
  * after the sky, before the game's terrain). Two lists, one per frame
  * buffer; each lapses like the HUD hint. */
 static struct { uint32_t node; const uint32_t *words; uint32_t count; int lists;
-                const FarVuFrame *vf; const FarVuTile *vt; uint32_t vn; } s_far[2];
+                const FarVuFrame *vf; const FarVuTile *vt; uint32_t vn;
+                const FarMeshVert *mv; const uint16_t *ms; uint32_t mvn, msn; } s_far[2];
 static int s_hooks;            /* any of the hooks below may be active */
 
 void display_far_list(uint32_t ot_entry, const uint32_t *words, uint32_t count)
 {
     int k = s_far[0].node == ot_entry ? 0 : s_far[1].node == ot_entry ? 1 : (s_far[0].lists <= s_far[1].lists ? 0 : 1);
     s_far[k].node = ot_entry; s_far[k].words = words; s_far[k].count = count; s_far[k].lists = 3;
-    s_far[k].vn = 0;
+    s_far[k].vn = 0; s_far[k].mvn = s_far[k].msn = 0;
     s_hooks = 1;
+}
+
+/* The far mesh (after display_far_list for the same entry): drawn first
+ * there, behind the far tiles; kept by the caller until the list is drawn. */
+void display_far_mesh(uint32_t ot_entry, const FarMeshVert *v, uint32_t nv, const uint16_t *strips, uint32_t nstrips)
+{
+    for (int k = 0; k < 2; k++)
+        if (s_far[k].node == ot_entry && s_far[k].lists) { s_far[k].mv = v; s_far[k].mvn = nv; s_far[k].ms = strips; s_far[k].msn = nstrips; }
 }
 
 /* The far rings for VU1 instead (after display_far_list for the same entry):
@@ -485,9 +494,19 @@ static inline void hud_node(uint32_t addr)
         s_in_hud = 1; s_world_on = 0; s_walk_pl = NULL; gsb_set_world_z(0); }
     for (int k = 0; k < 2; k++)
         if (s_far[k].lists && addr == s_far[k].node && !s_cmd_len) {
+            /* The sky's ground band (ground_horizon.c) is drawn with the mask
+             * bit set and what follows checks it: the land past the game's cut
+             * would end under that band. With the far mesh there is land all
+             * the way to the horizon, so the far land ignores the mask. */
+            const int keep_check = s_rs.mask_check;
+            if (s_far[k].msn) s_rs.mask_check = 0;
+#ifdef AC3_GS
+            if (s_far[k].msn) gsb_far_mesh(&s_rs, s_far[k].mv, s_far[k].mvn, s_far[k].ms, s_far[k].msn);
+#endif
             if (s_far[k].count) run_far(s_far[k].words, s_far[k].count);
 #ifdef AC3_GS
             if (s_far[k].vn) gsb_vu_far(&s_rs, s_far[k].vf, s_far[k].vt, (int)s_far[k].vn);
 #endif
+            s_rs.mask_check = keep_check;
         }
 }

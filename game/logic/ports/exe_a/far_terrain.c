@@ -35,6 +35,11 @@
 
 #include <math.h>
 
+void display_far_mesh(u32 ot_entry, const FarMeshVert *v, u32 nv, const u16 *strips, u32 nstrips);
+void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, s32 cam_z, s32 lift,
+              float h, float ofx, float ofy, float squeeze, float dqa, float dqb, float fog_k, const s32 fc[3],
+              float inner, float outer, float tan_x);
+
 #define FT_TILE        2048
 #define FT_TILE_REACH  2200.0f   /* centre to farthest corner, with height */
 #define FT_TILE_MIDDLE 1500      /* typical height of the tile's middle */
@@ -45,6 +50,7 @@
 #define FT_FIELD       4915200u            /* EE cycles in a 60 Hz field */
 
 int g_view_distance;          /* 0 off, 1..3: 2x, 4x, 8x (AC3EXT.CFG) */
+int g_far_tiles = 1;              /* 1: the detailed far tiles (the earlier view distance) under the mesh */
 
 typedef struct { u32 w[13]; u16 depth; u8 n, fade; u16 frac[4]; u16 vz[4]; } FarPoly;
 
@@ -310,7 +316,7 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
     const u32 grid = mem_r32(map + 4), models = mem_r32(map + 8);
     const u32 buf = mem_r32(mem_r32(G_SCENE) + 4) & 1u;
     const u32 ot_entry = (mem_r32(world + 16) + 4 + 4 * 4093) & 0x00FFFFFFu;
-    if (!rings || !grid || !models) { display_far_list(ot_entry, s_out[buf], 0); return; }
+    if (!rings || !grid || !models) { display_far_list(ot_entry, s_out[buf], 0); display_far_mesh(ot_entry, NULL, 0, NULL, 0); return; }
     models_sync(grid, models, mem_r32(world + 600));
 
     float r[3][3];
@@ -331,11 +337,28 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
     const float dqa = (float)(s16)gte_cfc2(27), dqb = (float)(s32)gte_cfc2(28);
     const s32 far_colour[3] = { (s32)gte_cfc2(21), (s32)gte_cfc2(22), (s32)gte_cfc2(23) };
 
+    /* The land past the game's cut is the far mesh (far_mesh.c): a coarse
+     * height field fading into the haze, out to 4x, 8x or 16x the cut, the
+     * way Ace Combat 5 and Zero draw theirs. It starts under the game's own
+     * tiles where the terrain fade (frame_draw.c) blends them into it. The
+     * detailed far tiles below (more of the game's tiles, ring by ring) stay
+     * for g_far_tiles = 1. */
+    static const float k_mesh[4] = { 1.0f, 4.0f, 8.0f, 16.0f };
+    if (!g_far_tiles) {
+        display_far_list(ot_entry, s_out[buf], 0);
+        far_mesh(ot_entry, buf, r, camX, camY, camZ, lift, h, ofx, ofy, squeeze, dqa, dqb, (float)(1 << gte_fog_shift),
+                 far_colour, (float)near_cut - 8192.0f, (float)FT_CUT * k_mesh[rings], tan_x);
+        return;
+    }
     const float nearest = (float)near_cut - 64.0f;
     /* time budget: the reach shrinks while the last frames ran over it and
      * grows back while there is room (the fade always sits at the edge) */
     static float s_scale = 1.0f;
-    const float full = (float)(FT_CUT << rings) - 128.0f;
+    /* the detailed tiles reach 1.75x, 2x or 2.5x the cut; the low-detail
+     * mesh (far_mesh.c) takes the land on from their fade to 4x, 8x or 16x,
+     * where the haze (moved out to match, frame_draw.c) ends */
+    static const float k_detail[4] = { 1.0f, 1.75f, 2.0f, 2.5f };
+    const float full = (float)FT_CUT * k_detail[rings] - 128.0f;
     const float farthest = nearest + (full - nearest) * s_scale;
     const float fade_from = farthest - (farthest - nearest) * 0.25f;   /* last quarter fades out */
     const float reach = farthest + FT_TILE_REACH;
@@ -521,6 +544,8 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
     (void)o;
     display_far_list(ot_entry, s_out[buf], 0);
     }
+    far_mesh(ot_entry, buf, r, camX, camY, camZ, lift, h, ofx, ofy, squeeze, dqa, dqb, fog_k, far_colour,
+             fade_from - 2048.0f, (float)FT_CUT * k_mesh[rings], tan_x);
 #ifdef _EE
     {
         /* the game's own frame rate (flight runs at 30 per second: two fields)

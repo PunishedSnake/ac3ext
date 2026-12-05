@@ -253,6 +253,16 @@ static inline void set_reg(uint64_t reg, uint64_t val, uint64_t *shadow)
         if (reg == GS_REG_TEXCLUT) s_tex0 = ~0ull;
     }
 }
+/* Texel alpha (TEXA): 40h for texels without the PS1's STP bit, 80h with it
+ * (PABE then blends only those, as the PS1 does). A polygon fading out with
+ * per-vertex alpha multiplies that alpha by the texel's: STP texels would
+ * blend at twice their alpha (a bright band where the ground fades), so
+ * while one draws, both are 40h. */
+static uint64_t s_texa = ~0ull;
+static inline void texa_fade(int on)
+{
+    set_reg(GS_REG_TEXA, on ? GS_SET_TEXA(0x40, 1, 0x40) : GS_SET_TEXA(0x40, 1, 0x80), &s_texa);
+}
 static inline void set_flag(uint64_t reg, int val, int *shadow)
 {
     if (*shadow != val) {

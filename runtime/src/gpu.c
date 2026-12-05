@@ -14,6 +14,26 @@
 #include "gpu_internal.h"
 #include "ac3/zone.h"
 #include "ac3/far_vu.h"
+#include "ac3/far_mesh.h"
+
+/* A texel as the GPU would read it (far_mesh.c sums up tile colours with
+ * it): RGB, bit 24 set for a transparent one. tpage and clut as in a
+ * polygon's UV words. */
+uint32_t display_texel(uint32_t tpage, uint32_t clut, uint32_t u, uint32_t v)
+{
+    const uint32_t x = (tpage & 15) * 64, y = ((tpage >> 4) & 1) * 256 + (v & 255), depth = (tpage >> 7) & 3;
+    const uint32_t cx = (clut & 63) * 16, cy = (clut >> 6) & 511;
+    uint16_t p;
+    if (depth == 0) {
+        const uint16_t w = g_vram[(y & 511) * 1024 + ((x + (u >> 2)) & 1023)];
+        p = g_vram[cy * 1024 + ((cx + ((w >> ((u & 3) * 4)) & 15)) & 1023)];
+    } else if (depth == 1) {
+        const uint16_t w = g_vram[(y & 511) * 1024 + ((x + (u >> 1)) & 1023)];
+        p = g_vram[cy * 1024 + ((cx + ((w >> ((u & 1) * 8)) & 255)) & 1023)];
+    } else p = g_vram[(y & 511) * 1024 + ((x + u) & 1023)];
+    if (!p) return 1u << 24;
+    return ((p & 31u) << 3) | (((p >> 5) & 31u) << 11) | (((p >> 10) & 31u) << 19);
+}
 #if defined(_EE) && !defined(AC3_SWRAST)
 #define AC3_GS 1
 #include "gs_backend.h"
