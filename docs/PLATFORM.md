@@ -156,7 +156,13 @@ channels (onset fingerprints, then waveform alignment and a waveform check),
 matches their loudness to the game's, and writes `GAMEDIR/MUSIC/` (Tnn.PCM at
 48 kHz, MAP.TXT). The native build plays the remastered audio in place of
 each matched XA sector (platform/ps2/music.c), so the game's own streaming
-still drives starts, pauses and stops. A remastered track plays through:
+still drives starts, pauses and stops. Each match covers the game's whole
+song as its own stream index has it (ACE.SPH entries of stereo XA music: a
+channel, a first sector, a length), so the remaster replaces the game's
+version however long that runs; a match with no index entry starting
+within 30 s of it (songs further into an entry) keeps the remaster's own
+span. Ranges end where the next in their channel begins. A remastered
+track plays through:
 when the game loops its (often shorter) version back, the remaster plays on
 to its own end and then continues from the game's loop point; another song,
 a seek forward or the same song again after half a second without sectors

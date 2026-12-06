@@ -36,6 +36,10 @@ import zipfile
 
 import numpy as np
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from ac3lib.disc import Disc            # noqa: E402
+from ac3lib.packs import sph_entries    # noqa: E402
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 SECTOR = 2352
 XA_RATE = 37800
@@ -129,6 +133,32 @@ def xa_decode_numpy(image, file, channel, first, last, stride):
         v = P + Ha * h0 + Hb * h1
         out.append(np.clip(v.T, -32768, 32767).reshape(-1))
     return np.stack(out, -1)
+
+
+def songs(image):
+    """The game's own songs: ACE.SPH streams whose first sector is stereo XA
+    in the channel the entry names (field = channel * 8). Each runs from its
+    LBA over sectors * 8 disc sectors (its channel's share of them). A
+    remastered track covers the whole song it was found in, however long
+    the game's version is. [] when the image has no ACE.SPH."""
+    try:
+        d = Disc(image)
+        spb = d.extent('ACE.SPB')[0]
+        entries = sph_entries(d.read('ACE.SPH'))['entries']
+    except (ValueError, KeyError, OSError):
+        return []
+    out = []
+    for e in entries:
+        if not e['here'] or not e['sectors']:
+            continue
+        lba = spb + e['offset']
+        for k in range(16):                        # (its channel's first sector: within the interleave)
+            sh = d.raw(lba + k)[16:20]
+            if sh[1] == e['field'] >> 3 and sh[2] & 4 and not sh[2] & 8 and sh[3] in (1, 5):
+                out.append(dict(file=sh[0], channel=sh[1], first=lba + k, end=lba + e['sectors'] * 8,
+                                rate=18900 if sh[3] == 5 else XA_RATE, index=e['index']))
+                break
+    return out
 
 
 def music_segments(image):
@@ -414,8 +444,38 @@ def main():
                  '# file channel first_lba stride from_sector to_sector start_frame track rate',
                  '# sectors are counted within the channel; start_frame is the channel frame',
                  '# (37.8 kHz) where the track begins (negative: the track starts earlier)']
+        # Each match covers the game's whole song that starts within 30 s of
+        # it (not every song has an index entry: one far into an entry is a
+        # song of its own, and keeps its span): the remaster
+        # then plays through however long the game's version runs
+        # (platform/ps2/music.c loops it as the game loops). One track per
+        # song: the best waveform. Matches in no song keep their own span.
+        game_songs = songs(args.image)
+        by_song, loose = {}, []
+        for m in matches:
+            s_ = segs[m['seg']]
+            fps = FRAMES_PER_SECTOR * XA_RATE // s_['rate']
+            at = s_['first'] + max(0, m['start'] // fps) * s_['stride']
+            hit = [g for g in game_songs if g['file'] == s_['file'] and g['channel'] == s_['channel'] and
+                   g['rate'] == s_['rate'] and g['first'] <= at + 30 * 150 and at < g['end'] and
+                   abs(g['first'] - at) <= 30 * 150]   # (150 sectors a second)
+            if not hit:
+                loose.append(m)
+                continue
+            g = min(hit, key=lambda g: abs(g['first'] - at))
+            if g['index'] not in by_song or m['wave'] > by_song[g['index']][1]['wave']:
+                by_song[g['index']] = (g, m)
+        for g, m in by_song.values():
+            s_ = segs[m['seg']]
+            lo = max(0, (g['first'] - s_['first'] + s_['stride'] - 1) // s_['stride'])
+            hi = min((s_['last'] - s_['first']) // s_['stride'] + 1, (g['end'] - s_['first'] + s_['stride'] - 1) // s_['stride'])
+            lines.append(f"{s_['file']} {s_['channel']} {s_['first']} {s_['stride']} {lo} {hi} {m['start']} "
+                         f"T{m['track'] + 1:02d}.PCM {s_['rate']}")
+        if game_songs:
+            print(f'{len(by_song)} of the game\'s {len(game_songs)} songs get a remastered track; '
+                  f'{len(loose)} matches outside them keep their own span')
         for si, s in enumerate(segs):
-            ms = sorted((m for m in matches if m['seg'] == si), key=lambda m: m['start'])
+            ms = sorted((m for m in loose if m['seg'] == si), key=lambda m: m['start'])
             for k, m in enumerate(ms):
                 end = m['start'] + m['length']   # (length: up to the last matched frame)
                 if k + 1 < len(ms):
@@ -427,6 +487,14 @@ def main():
                     continue
                 lines.append(f"{s['file']} {s['channel']} {s['first']} {s['stride']} {lo} {hi} {m['start']} "
                              f"T{m['track'] + 1:02d}.PCM {s['rate']}")
+        # A range ends where the next one in its channel begins (an index
+        # entry's length runs a little past its song).
+        rows = [l.split() for l in lines if not l.startswith('#')]
+        rows.sort(key=lambda r: (int(r[0]), int(r[1]), int(r[2]), int(r[3]), int(r[4])))
+        for a, b in zip(rows, rows[1:]):
+            if a[:4] == b[:4] and int(a[5]) > int(b[4]):
+                a[5] = b[4]
+        lines = [l for l in lines if l.startswith('#')] + [' '.join(r) for r in rows if int(r[5]) > int(r[4])]
         # Linkage (Sky mix), added to the 2024 album from Joint Assault, is in
         # no AC3 disc: offered as an alternative to Linkage (the menus' song)
         # at Linkage's level (MENU MUSIC setting, platform/ps2/music.c).
