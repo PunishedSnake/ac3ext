@@ -437,16 +437,18 @@ static void stream_fill(int half)
  * it left. */
 void spu2_service_stream(void)
 {
-    if (!stream_running)
+    if (!ready)
         return;
     static u32 last_poll;
-    u32 now;
-    __asm__ volatile("mfc0 %0, $9" : "=r"(now));
+    const u32 now = ticks();
     if (last_poll && now - last_poll < 2949120u) return; /* 10 ms */
     if (last_poll) hw_max(&hw_stats.audio_gap, now - last_poll);
     hw_stats.audio_polls++;
     last_poll = now;
     xa_voice_service();
+    /* XA voices use a different DMA channel from the PCM loop. */
+    if (!stream_running)
+        return;
     int status = sceSdRemote(1, rSdBlockTransStatus, STREAM_DMA, 0);
     if (status < 0) { hw_stats.audio_errors++; return; }
     int playing = ((u32)status >> 24) & 1;
@@ -583,8 +585,8 @@ __attribute__((weak, aligned(64))) u8 g_libsdr_cb_data[8192];
  * through it. The writer keeps ahead of the voice's address (NAX): a sector
  * arriving goes in right after what was written, and silence is kept
  * written past that (the guard, not counted as written) so the voice never
- * plays a lap old data. The voices are keyed on XA_START_FIELDS after the
- * first sector came (a cushion of 50 ms for sectors that come a little
+ * plays a lap old data. The voices are keyed on after a 50 ms cushion for
+ * the first sector (to accommodate sectors that come a little
  * late), and silence is never queued between sectors: a voice that ran out
  * plays the guard and is keyed off; the next sector starts the stream again
  * the same way, so a stall of the disc is a gap of its own length and no
@@ -603,13 +605,13 @@ __attribute__((weak, aligned(64))) u8 g_libsdr_cb_data[8192];
 #define XA_RING_BLKS   (XA_SECTOR_BLKS * XA_RING)
 #define XA_RING_BYTES  (XA_RING_BLKS * 16u)
 #define XA_LEAD_MIN    (2u * XA_SECTOR_BLKS)   /* the guard's length */
-#define XA_START_FIELDS 3u
+#define XA_START_MS    50u
 #define XA_IDLE_FIELDS 120
 
 static struct {
     int on;          /* a stream is in the ring */
-    int keyed;       /* the voices are playing it (else keyed on in start_in fields) */
-    u32 start_in;
+    int keyed;       /* the voices are playing it (otherwise still priming) */
+    u32 start_tick;
     u16 base_pitch, pitch;   /* (xa_voice_service steers the pitch by the lead) */
     u32 rate;        /* 37800 or 18900 */
     u32 w;           /* next block to write, of the ring */
@@ -718,7 +720,7 @@ int xa_voice_sector(const u8 *blocks, int stereo, u32 rate, int silent)
     }
     if (!xv.on) {
         /* a fresh ring from its start: this sector, the guard; keyed on
-         * XA_START_FIELDS later (xa_voice_service) */
+         * after the startup delay (xa_voice_service) */
         xv.w = 0;
         xv.rate = rate;
         if (xa_append(blocks, stereo, silent) < 0)
@@ -742,7 +744,7 @@ int xa_voice_sector(const u8 *blocks, int stereo, u32 rate, int silent)
         spu2_flush();
         xv.on = 1;
         xv.keyed = 0;
-        xv.start_in = XA_START_FIELDS;
+        xv.start_tick = ticks();
         xv.starts++;
         xv.sectors++;
         xv.idle = 0;
@@ -775,7 +777,7 @@ void xa_voice_service(void)
         return;
     }
     if (!xv.keyed) {
-        if (xv.start_in && --xv.start_in) return;
+        if (ticks() - xv.start_tick < XA_START_MS * TICKS_PER_MS) return;
         set_switch(SD_CORE_1 | SD_SWITCH_KON, 3);
         spu2_flush();
         xv.keyed = 1;
