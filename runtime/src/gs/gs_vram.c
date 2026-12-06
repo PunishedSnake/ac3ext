@@ -380,7 +380,7 @@ static int img_from_target(int t, int sx, int sy, int dx, int dy, int w, int h)
      * terrain's fog palettes, from rows below the picture the target does not
      * keep current: the ground flickered between bands, went untextured,
      * and other aircraft lost their colours. */
-    if (h != 1 || w > 16 || dx < IMG_X0 || dx + w > 1024 || dy >= 512 || s_movie) return 0;
+    if (h != 1 || w > 16 || (w & 3) || dx < IMG_X0 || dx + w > 1024 || dy >= 512 || s_movie) return 0;
     {   int drawn = 0;
         for (int tx = sx >> 6; tx <= (sx + w - 1) >> 6; tx++) drawn |= s_tile_gs[((sy >> 6) & 7) * 16 + (tx & 15)];
         if (!drawn) return 0; }
@@ -400,11 +400,16 @@ static int img_from_target(int t, int sx, int sy, int dx, int dy, int w, int h)
         }
     const HiresTarget *a = &s_hr[t];
     const int u0 = sxp(sx - a->x), v0 = syp(sy - a->y), u1 = sxp(sx + w - a->x), v1 = syp(sy + h - a->y);
+    /* Drawn into the staging area, then moved into the image with a local
+     * transfer: the image itself is never drawn to. (Drawn there directly,
+     * PCSX2's hardware renderers took the image page for a render target and
+     * textured the player's aircraft and the sun's flare from that copy:
+     * they flickered into noise whenever the engines' haze ran.) */
     ad(GS_REG_TEXFLUSH, 0);
-    ad(GS_REG_FRAME_2, GS_SET_FRAME(IMG_PAGE, IMG_FBW, GS_PSM_16, 0));
+    ad(GS_REG_FRAME_2, GS_SET_FRAME(STAGE_BLK / 32, STAGE_W / 64, GS_PSM_16, 0));
     ad(GS_REG_ZBUF_2, GS_SET_ZBUF(400, 2, 1));             /* (never written) */
     ad(GS_REG_XYOFFSET_2, GS_SET_XYOFFSET(0, 0));
-    ad(GS_REG_SCISSOR_2, GS_SET_SCISSOR(dx - IMG_X0, dx - IMG_X0 + w - 1, dy, dy + h - 1));
+    ad(GS_REG_SCISSOR_2, GS_SET_SCISSOR(0, w - 1, 0, 0));
     ad(GS_REG_TEST_2, GS_SET_TEST(0, 0, 0, 0, 0, 0, 1, 1));
     ad(GS_REG_FBA_2, 0);
     ad(GS_REG_DTHE, 0);
@@ -413,9 +418,13 @@ static int img_from_target(int t, int sx, int sy, int dx, int dy, int w, int h)
     ad(GS_REG_CLAMP_2, GS_SET_CLAMP(0, 0, 0, 0, 0, 0));
     ad(GS_REG_PRIM, GS_SET_PRIM(6, 0, 1, 0, 0, 0, 1, 1, 0));  /* sprite, textured (UV), context 2 */
     ad(GS_REG_UV, GS_SET_UV(u0 << 4, v0 << 4));
-    ad(GS_REG_XYZ2, GS_SET_XYZ((dx - IMG_X0) << 4, dy << 4, 0));
+    ad(GS_REG_XYZ2, GS_SET_XYZ(0, 0, 0));
     ad(GS_REG_UV, GS_SET_UV(u1 << 4, v1 << 4));
-    ad(GS_REG_XYZ2, GS_SET_XYZ((dx - IMG_X0 + w) << 4, (dy + h) << 4, 0));
+    ad(GS_REG_XYZ2, GS_SET_XYZ(w << 4, h << 4, 0));
+    ad(GS_REG_BITBLTBUF, GS_SET_BITBLTBUF(STAGE_BLK, STAGE_W / 64, GS_PSM_16, IMG_BLK, IMG_FBW, GS_PSM_16));
+    ad(GS_REG_TRXPOS, GS_SET_TRXPOS(0, 0, dx - IMG_X0, dy, 0));
+    ad(GS_REG_TRXREG, GS_SET_TRXREG(w, h));
+    ad(GS_REG_TRXDIR, 2);
     ad(GS_REG_TEXFLUSH, 0);
     state_forget();
     seg_bump(dx, dy, w, h);
