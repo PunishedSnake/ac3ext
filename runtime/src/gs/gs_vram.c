@@ -426,7 +426,7 @@ static int haze_slot_of(int x, int y)
     return -1;
 }
 
-static int img_from_target(int t, int sx, int sy, int dx, int dy, int w, int h)
+static int img_from_target(int t, int sx, int sy, int dx, int dy, int w, int h, int mask_set)
 {
     if (h != 1 || w != 16 || (dx & 15) || dx < IMG_X0 || dx + w > 1024 || dy >= 512 || s_movie) return 0;
     {   int drawn = 0;
@@ -442,20 +442,29 @@ static int img_from_target(int t, int sx, int sy, int dx, int dy, int w, int h)
     }
     const int slot = HAZE_SLOT0 + k;
     const HiresTarget *a = &s_hr[t];
-    const int u0 = sxp(sx - a->x), v0 = syp(sy - a->y), u1 = sxp(sx + w - a->x), v1 = syp(sy + h - a->y);
     const int px = (slot & 15) * 16, py = slot >> 4;
+    /* The 16 pixels drawn into the staging area at 1x (each PS1 pixel's
+     * target pixel), then moved into the slot. The PS1's copy sets bit 15
+     * of what it writes while the set-mask bit is on (GP0 E6h), as it is
+     * for the haze: STP on every colour, so the puff is drawn half
+     * transparent over what is behind it. Without it the puffs came out as
+     * solid blocks of the flame's white. TEXA keeps the source's own bit
+     * otherwise (00h / 80h, black not transparent); FBA sets it. */
+    const int u0 = sxp(sx - a->x), v0 = syp(sy - a->y), u1 = sxp(sx + w - a->x), v1 = syp(sy + h - a->y);
     ad(GS_REG_TEXFLUSH, 0);
+    ad(GS_REG_TEXA, GS_SET_TEXA(0x00, 0, 0x80));
     ad(GS_REG_FRAME_2, GS_SET_FRAME(STAGE_BLK / 32, STAGE_W / 64, GS_PSM_16, 0));
     ad(GS_REG_ZBUF_2, GS_SET_ZBUF(400, 2, 1));             /* (never written) */
     ad(GS_REG_XYOFFSET_2, GS_SET_XYOFFSET(0, 0));
     ad(GS_REG_SCISSOR_2, GS_SET_SCISSOR(0, 15, 0, 0));
     ad(GS_REG_TEST_2, GS_SET_TEST(0, 0, 0, 0, 0, 0, 1, 1));
-    ad(GS_REG_FBA_2, 0);
+    ad(GS_REG_FBA_2, mask_set ? 1 : 0);
+    ad(GS_REG_PABE, 0);
     ad(GS_REG_DTHE, 0);
     ad(GS_REG_TEX0_2, GS_SET_TEX0(a->fbp * 32, target_fbw(), GS_PSM_16, 10, 10, 1, 1, 0, 0, 0, 0, 0));
     ad(GS_REG_TEX1_2, GS_SET_TEX1(0, 0, 0, 0, 0, 0, 0));
     ad(GS_REG_CLAMP_2, GS_SET_CLAMP(0, 0, 0, 0, 0, 0));
-    ad(GS_REG_PRIM, GS_SET_PRIM(6, 0, 1, 0, 0, 0, 1, 1, 0));  /* sprite, textured (UV), context 2 */
+    ad(GS_REG_PRIM, GS_SET_PRIM(6, 0, 1, 0, 0, 0, 1, 1, 0));  /* sprite, textured (UV), context 2, no blending */
     ad(GS_REG_UV, GS_SET_UV(u0 << 4, v0 << 4));
     ad(GS_REG_XYZ2, GS_SET_XYZ(0, 0, 0));
     ad(GS_REG_UV, GS_SET_UV(u1 << 4, v1 << 4));
@@ -465,7 +474,8 @@ static int img_from_target(int t, int sx, int sy, int dx, int dy, int w, int h)
     ad(GS_REG_TRXREG, GS_SET_TRXREG(16, 1));
     ad(GS_REG_TRXDIR, 2);
     ad(GS_REG_TEXFLUSH, 0);
-    state_forget();
+    if (s_texa != ~0ull) ad(GS_REG_TEXA, s_texa);              /* (the fade's TEXA back) */
+    state_forget();                                          /* (TEX0 written again: the palette reloaded) */
     s_img_from_target++;
     return 1;
 }

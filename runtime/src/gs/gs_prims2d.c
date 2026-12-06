@@ -32,6 +32,7 @@ void gsb_rect(RasterState *rs, const uint32_t *cmd)
     PrimState p = { tex, tex && (op & 0x01), (op & 0x02) != 0, 0, 0, rs->tp_x, rs->tp_y, rs->tp_depth, rs->clut_x, rs->clut_y };
     squeeze_begin(rs);
     if (s_sq && !s_sq_part && w >= rs->clip_x1 - rs->clip_x0 + 1) s_sq = 0;   /* (full-width bars stay) */
+    if (s_sq && fbtex_of(&p) >= 0) s_sq = 0;          /* (the screen as a texture: an effect over all of it) */
     if (!state_again(rs, &p, 1)) {
         apply_state(rs, &p, 1);
         if (s_hr_draw < 0) return;                   /* outside every target */
@@ -48,9 +49,11 @@ void gsb_rect(RasterState *rs, const uint32_t *cmd)
         int u0 = u, u1 = u + w, v0 = v, v1 = v + h;
         if (rs->flip_x) { u0 = u + 1; u1 = u + 1 - w; }
         if (rs->flip_y) { v0 = v + 1; v1 = v + 1 - h; }
-        ad(GS_REG_UV, GS_SET_UV(u0 << 4, v0 << 4));
+        if (s_fb_t >= 0) { u0 = fb_u(u0 << 4); v0 = fb_v(v0 << 4); u1 = fb_u(u1 << 4); v1 = fb_v(v1 << 4); }
+        else { u0 <<= 4; v0 <<= 4; u1 <<= 4; v1 <<= 4; }
+        ad(GS_REG_UV, GS_SET_UV(u0, v0));
         ad(GS_REG_XYZ2, GS_SET_XYZ(txx(sqx((x + 1024) << 4)), txy((y + 1024) << 4), 0));
-        ad(GS_REG_UV, GS_SET_UV(u1 << 4, v1 << 4));
+        ad(GS_REG_UV, GS_SET_UV(u1, v1));
     } else {
         ad(GS_REG_XYZ2, GS_SET_XYZ(txx(sqx((x + 1024) << 4)), txy((y + 1024) << 4), 0));
     }
@@ -114,13 +117,13 @@ void gsb_fill(int x, int y, int w, int h, uint32_t rgb, uint16_t gs_only[8])
     }
 }
 
-static int img_from_target(int t, int sx, int sy, int dx, int dy, int w, int h);
+static int img_from_target(int t, int sx, int sy, int dx, int dy, int w, int h, int mask_set);
 /* GP0 80h: VRAM -> VRAM. Inside one target to inside one target: a local
  * transfer at target scale (returns 1); a small one out of a target into the
  * texture area: drawn on the GS (img_from_target, returns 1). Otherwise
  * the GS-drawn source parts are read back first, gpu.c copies through the VRAM store
  * (return 0) and then hands the destination to gsb_upload. */
-int gsb_copy(int sx, int sy, int dx, int dy, int w, int h)
+int gsb_copy(int sx, int sy, int dx, int dy, int w, int h, int mask_set)
 {
     if (w <= 0 || h <= 0) return 0;
     const int ts = target_holding(sx, sy, w, h), td = target_holding(dx, dy, w, h);
@@ -137,7 +140,7 @@ int gsb_copy(int sx, int sy, int dx, int dy, int w, int h)
         strip_mark(dx, dy, dx + w - 1, dy + h - 1);
         return 1;
     }
-    if (ts >= 0 && td < 0 && img_from_target(ts, sx, sy, dx, dy, w, h)) return 1;   /* (into the texture area, on the GS) */
+    if (ts >= 0 && td < 0 && img_from_target(ts, sx, sy, dx, dy, w, h, mask_set)) return 1;   /* (into the texture area, on the GS) */
     target_readback(sx, sy, w, h);                            /* (only GS-drawn tiles) */
     return 0;
 }

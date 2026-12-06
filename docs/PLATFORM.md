@@ -372,12 +372,34 @@ previous one, or the menus, left there.
 
 ### Engine heat haze
 
-The game copies 16 pixels of the picture behind the exhaust into a palette
-row and draws the haze with that palette. The GS draws those 16 colours
-into one of the palette area's last 16 slots (kept out of the texture
-cache's use) instead of into the PS1 VRAM image: drawn into the image,
+Behind each exhaust puff the game copies 16 pixels of the picture into a
+palette row and draws a 16x5 sprite through it, half transparent. The copy
+runs with the set-mask bit on (GP0 E6h), so every colour gets bit 15 (STP)
+and the sprite is averaged with what is behind it: a faint shimmer. The GS
+draws the 16 pixels into one of the palette area's last 16 slots (kept out
+of the texture cache's use) with FBA for that bit and TEXA keeping the
+source's own otherwise, never into the PS1 VRAM image: drawn into the image,
 PCSX2's hardware renderers took its page for a render target and textured
 the player's aircraft and the sun's flare from that copy, which flickered.
+Without the STP bit the puffs came out as solid blocks of the flame's white.
+
+### The screen as a texture
+
+The mission's end, being hit and the Electrosphere draw the picture back
+over itself (15-bit texture pages inside a framebuffer). Such a page is
+textured straight from its render target, at the target's scale, instead of
+being read back to the EE and sent up again (a GS drain per page, several a
+frame), and the HUD's widescreen squeeze leaves those primitives alone:
+squeezed, the effect covered only the 4:3 middle and stacked nested copies
+of the picture.
+
+### Sub-pixel corners outside the world
+
+Outside the 3D world a polygon keeps the fractions of its projected corners
+when they came with its packet or when every corner was found by position
+(the cutscenes' cloud backdrops moved a whole pixel at a time). A
+half-transparent polygon with only some corners found (the sun's flare)
+gets none: it was bent by a fraction of a pixel, differently every frame.
 
 ### Experimental USB disc read-ahead
 

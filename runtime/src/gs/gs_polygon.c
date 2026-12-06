@@ -45,7 +45,17 @@ void gsb_polygon(RasterState *rs, const uint32_t *cmd)
     found = gte_poly_notes(g_gpu_cmd_addr, xys, n, fx, fy, &tz, vz);
     {   /* (gpu_hooks.c: none in the HUD, by packet only outside the 3D world) */
         const int scope = display_subpixel_scope();
-        if (scope == 0 || (scope == 1 && !(found & 0x100))) {
+        /* outside the 3D world: by packet, or every corner found by its
+         * position (the cutscenes' cloud and sky backdrops: they stepped a
+         * whole pixel at a time); one corner alone is a 2D panel that
+         * happens to sit on a projected vertex */
+        /* (below, anywhere: a half-transparent quad (the sun's flare,
+         * glows) with only some corners found was bent out of shape by a
+         * fraction of a pixel, differently every frame: whole pixels, as on
+         * the PS1; meshes are opaque and keep theirs, their shared corners
+         * must meet) */
+        const int partial = !(found & 0x100) && (found & 0xF) != n;
+        if (scope == 0 || (scope == 1 && partial)) {
             for (int i = 0; i < n; i++) fx[i] = fy[i] = 0;
             found &= 0x200;
         }
@@ -67,6 +77,10 @@ void gsb_polygon(RasterState *rs, const uint32_t *cmd)
             fy[m] = fy[a] + fy[b] - fy[c];
             found = (found & ~0xFF) | 4 | 0xF0;
         }
+    }
+    if (!(found & 0x100) && (found & 0xF) && (found & 0xF) != n && p.semi) {   /* (see above: partial, half-transparent) */
+        for (int i = 0; i < n; i++) fx[i] = fy[i] = 0;
+        found &= 0x200;
     }
 #ifdef AC3_TEST_SCRIPT
     sp_hits = found & 0xF;
@@ -119,6 +133,7 @@ void gsb_polygon(RasterState *rs, const uint32_t *cmd)
         }
     }
     squeeze_begin(rs);
+    if (s_sq && fbtex_of(&p) >= 0) s_sq = 0;          /* (the screen as a texture: an effect over all of it) */
     if (!state_again(rs, &p, 0)) {
         apply_state(rs, &p, 0);
         if (s_hr_draw < 0) return;         /* outside every target */
@@ -138,6 +153,7 @@ void gsb_polygon(RasterState *rs, const uint32_t *cmd)
     int persp = tex && g_gs_perspective;
     for (int i = 0; persp && i < n; i++)
         persp = vz[i] > 0;
+    if (s_fb_t >= 0) persp = 0;                        /* (UVs in the target's pixels) */
     const uint64_t prim = prim_bits(quad ? 4 : 3, &p);
     AD_PUT(q, GS_REG_PRIM, persp ? prim & ~(1ull << 8) : prim);   /* quad = strip 0-1-2, 1-2-3 */
     const int base_u = 0, base_v = 0;                  /* (UVs are within the cached 256x256 page) */
@@ -153,7 +169,8 @@ void gsb_polygon(RasterState *rs, const uint32_t *cmd)
             AD_PUT(q, GS_REG_ST, GS_SET_ST(fbits((float)(base_u + vu[i]) * inv_w * qf), fbits((float)(base_v + vv[i]) * inv_h * qf)));
         } else {
             AD_PUT(q, GS_REG_RGBAQ, GS_SET_RGBAQ(r, gg, b, a, 0));
-            if (tex) AD_PUT(q, GS_REG_UV, GS_SET_UV((base_u + vu[i]) << 4, (base_v + vv[i]) << 4));
+            if (tex && s_fb_t >= 0) AD_PUT(q, GS_REG_UV, GS_SET_UV(fb_u(vu[i] << 4), fb_v(vv[i] << 4)));
+            else if (tex) AD_PUT(q, GS_REG_UV, GS_SET_UV((base_u + vu[i]) << 4, (base_v + vv[i]) << 4));
         }
         const int x16 = txx(sqx(((vx[i] + 1024) << 4) + fx[i])), y16 = txy(((vy[i] + 1024) << 4) + fy[i]);
         const uint32_t zv = zmode ? zval(vz[i] >> 2) : 0;

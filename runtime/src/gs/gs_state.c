@@ -34,6 +34,26 @@ static void tile_both_draw(int t)
 static int s_in_native;
 
 void gsb_set_filter(int on);
+/* Textures in a framebuffer (the screen as a texture: the mission end's
+ * blur, the Electrosphere's trails): 15-bit pages over a target are taken
+ * from the target itself, at its scale, instead of being read back to the
+ * EE and sent up again as a texture page (a GS drain each, several a
+ * frame); UVs go into the target's pixels (fb_u, fb_v). Such a primitive
+ * is a screen effect: the HUD's squeeze leaves it alone, so it covers the
+ * whole 16:9 picture it samples. */
+static int target_fbw(void);
+static int s_fb_t = -1, s_fb_ox, s_fb_oy;
+static int fbtex_of(const PrimState *p)
+{
+    if (!p->textured || p->depth < 2 || s_hr_off) return -1;
+    for (int t = 0; t < 2; t++) {
+        const HiresTarget *h = &s_hr[t];
+        if (h->valid && p->tpx >= h->x && p->tpx < h->x + h->w && p->tpy >= h->y && p->tpy < h->y + h->h) return t;
+    }
+    return -1;
+}
+static inline int fb_u(int u16) { return (int)(((int64_t)((s_fb_ox << 4) + u16) * s_sfx) >> 16); }
+static inline int fb_v(int v16) { return (int)(((int64_t)((s_fb_oy << 4) + v16) * s_sfy) >> 16); }
 static void apply_state(const RasterState *rs, const PrimState *p, int sprite)
 {
     ZONE(Z_G_STATE);
@@ -59,11 +79,22 @@ static void apply_state(const RasterState *rs, const PrimState *p, int sprite)
     set_flag(GS_REG_FBA_2, rs->mask_set, &s_fba);
     set_flag(GS_REG_DTHE, (!sprite && p->dither_ok) ? 1 : 0, &s_dthe);
 
+    s_fb_t = -1;
     if (p->textured) {
         int tfx = p->raw ? 1 : 0;                           /* 0 MODULATE, 1 DECAL */
-        const int blk = texture_slot(p->tpx, p->tpy, p->depth);
         uint64_t tex0;
-        if (p->depth >= 2) {
+        s_fb_t = fbtex_of(p);
+        const int blk = s_fb_t >= 0 ? 0 : texture_slot(p->tpx, p->tpy, p->depth);
+        if (s_fb_t >= 0) {
+            const HiresTarget *h = &s_hr[s_fb_t];
+            s_fb_ox = p->tpx - h->x; s_fb_oy = p->tpy - h->y;
+            tex0 = GS_SET_TEX0(h->fbp * 32, target_fbw(), GS_PSM_16, 10, 10, 1, tfx, 0, 0, 0, 0, 0);
+            ad(GS_REG_TEXFLUSH, 0);                          /* (drawn into since it was last read) */
+#ifdef AC3_TEST_SCRIPT
+            { static int n; if (n++ < 12) { extern uint32_t psx_field_count(void); rt_log("gs: field %u texture from target %d: page %d,%d (%s, clip %d,%d-%d,%d)\n", (unsigned)psx_field_count(), s_fb_t, p->tpx, p->tpy,
+                p->semi ? "semi" : "opaque", rs->clip_x0, rs->clip_y0, rs->clip_x1, rs->clip_y1); } }
+#endif
+        } else if (p->depth >= 2) {
             tex0 = GS_SET_TEX0(blk, 4, GS_PSM_16, 8, 8, 1, tfx, 0, 0, 0, 0, 0);
         } else {
             const int n = p->depth == 0 ? 16 : 256;
@@ -72,7 +103,9 @@ static void apply_state(const RasterState *rs, const PrimState *p, int sprite)
             tex0 = GS_SET_TEX0(blk, 4, p->depth == 0 ? GS_PSM_4 : GS_PSM_8, 8, 8, 1, tfx, cbp, GS_PSM_16, 1, 0, 1);
             set_reg(GS_REG_TEXCLUT, tc, &s_texclut);
         }
-        if (rs->tw_mask_x || rs->tw_mask_y) {               /* texture window */
+        if (s_fb_t >= 0) {
+            set_reg(GS_REG_CLAMP_2, GS_SET_CLAMP(0, 0, 0, 0, 0, 0), &s_clamp);
+        } else if (rs->tw_mask_x || rs->tw_mask_y) {        /* texture window */
             int minu = ~(rs->tw_mask_x * 8) & 0xFF, maxu = (rs->tw_off_x & rs->tw_mask_x) * 8;
             int minv = ~(rs->tw_mask_y * 8) & 0xFF, maxv = (rs->tw_off_y & rs->tw_mask_y) * 8;
             set_reg(GS_REG_CLAMP_2, GS_SET_CLAMP(3, 3, minu, maxu, minv, maxv), &s_clamp);
