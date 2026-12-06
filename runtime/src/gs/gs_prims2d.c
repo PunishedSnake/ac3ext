@@ -36,10 +36,12 @@ void gsb_rect(RasterState *rs, const uint32_t *cmd)
     if (!state_again(rs, &p, 1)) {
         apply_state(rs, &p, 1);
         if (s_hr_draw < 0) return;                   /* outside every target */
-        z_apply(0);
         mark_drawn(rs);
         state_note(rs, &p, 1);
     }
+    const int zm = entry_zmode();
+    const uint32_t zv = zm ? entry_zval() : 0;
+    z_apply(zm);
     uint32_t c = cmd[0];
     uint32_t r = c & 0xFF, g = (c >> 8) & 0xFF, b = (c >> 16) & 0xFF;
     if (p.raw) r = g = b = 0x80;
@@ -52,12 +54,12 @@ void gsb_rect(RasterState *rs, const uint32_t *cmd)
         if (s_fb_t >= 0) { u0 = fb_u(u0 << 4); v0 = fb_v(v0 << 4); u1 = fb_u(u1 << 4); v1 = fb_v(v1 << 4); }
         else { u0 <<= 4; v0 <<= 4; u1 <<= 4; v1 <<= 4; }
         ad(GS_REG_UV, GS_SET_UV(u0, v0));
-        ad(GS_REG_XYZ2, GS_SET_XYZ(txx(sqx((x + 1024) << 4)), txy((y + 1024) << 4), 0));
+        ad(GS_REG_XYZ2, GS_SET_XYZ(txx(sqx((x + 1024) << 4)), txy((y + 1024) << 4), zv));
         ad(GS_REG_UV, GS_SET_UV(u1, v1));
     } else {
-        ad(GS_REG_XYZ2, GS_SET_XYZ(txx(sqx((x + 1024) << 4)), txy((y + 1024) << 4), 0));
+        ad(GS_REG_XYZ2, GS_SET_XYZ(txx(sqx((x + 1024) << 4)), txy((y + 1024) << 4), zv));
     }
-    ad(GS_REG_XYZ2, GS_SET_XYZ(txx(sqx((x + w + 1024) << 4)), txy((y + h + 1024) << 4), 0));
+    ad(GS_REG_XYZ2, GS_SET_XYZ(txx(sqx((x + w + 1024) << 4)), txy((y + h + 1024) << 4), zv));
 }
 
 void gsb_line(RasterState *rs, uint32_t c0, uint32_t xy0, uint32_t c1, uint32_t xy1, int gouraud, int semi)
@@ -72,13 +74,15 @@ void gsb_line(RasterState *rs, uint32_t c0, uint32_t xy0, uint32_t c1, uint32_t 
     if (!state_again(rs, &p, 2)) {
         apply_state(rs, &p, 0);
         if (s_hr_draw < 0) return;                   /* outside every target */
-        z_apply(0);
         mark_drawn(rs);
         state_note(rs, &p, 2);
     }
+    const int zm = entry_zmode();
+    const uint32_t zv = zm ? entry_zval() : 0;
+    z_apply(zm);
     ad(GS_REG_PRIM, prim_bits(1, &p));
     ad(GS_REG_RGBAQ, GS_SET_RGBAQ(c0 & 0xFF, (c0 >> 8) & 0xFF, (c0 >> 16) & 0xFF, 0, 0));
-    ad(GS_REG_XYZ2, GS_SET_XYZ(txx(sqx((x0 + 1024) << 4)), txy((y0 + 1024) << 4), 0));
+    ad(GS_REG_XYZ2, GS_SET_XYZ(txx(sqx((x0 + 1024) << 4)), txy((y0 + 1024) << 4), zv));
     uint32_t c = gouraud ? c1 : c0;
     ad(GS_REG_RGBAQ, GS_SET_RGBAQ(c & 0xFF, (c >> 8) & 0xFF, (c >> 16) & 0xFF, 0, 0));
     /* PS1 lines include the end point; GS lines stop one short: one target
@@ -86,7 +90,7 @@ void gsb_line(RasterState *rs, uint32_t c0, uint32_t xy0, uint32_t c1, uint32_t 
      * corner of every HUD box) */
     int ex = txx(sqx((x1 + 1024) << 4)) + 16 * ((dx > 0) - (dx < 0)), ey = txy((y1 + 1024) << 4) + 16 * ((dy > 0) - (dy < 0));
     if (!dx && !dy) ex += 16;
-    ad(GS_REG_XYZ2, GS_SET_XYZ(ex & 0xFFFF, ey & 0xFFFF, 0));
+    ad(GS_REG_XYZ2, GS_SET_XYZ(ex & 0xFFFF, ey & 0xFFFF, zv));
 }
 
 /* GP0 02h: unaffected by draw area, offset and mask; clears the mask bit.

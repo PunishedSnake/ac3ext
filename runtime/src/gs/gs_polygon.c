@@ -146,6 +146,8 @@ void gsb_polygon(RasterState *rs, const uint32_t *cmd)
         zmode = p.semi ? 2 : 1;
         for (int i = 0; i < n; i++) if (vz[i] < 0) zmode = 0;
     }
+    int zentry = 0;                        /* no depths: its entry's (entry_zval) */
+    if (!zmode && (zmode = entry_zmode()) != 0) zentry = 1;
     z_apply(zmode);
     qword *q = ad_reserve(1 + n * (tex ? 3 : 2));
     /* perspective-correct texturing (TEXTURES setting) when every vertex's
@@ -173,7 +175,7 @@ void gsb_polygon(RasterState *rs, const uint32_t *cmd)
             else if (tex) AD_PUT(q, GS_REG_UV, GS_SET_UV((base_u + vu[i]) << 4, (base_v + vv[i]) << 4));
         }
         const int x16 = txx(sqx(((vx[i] + 1024) << 4) + fx[i])), y16 = txy(((vy[i] + 1024) << 4) + fy[i]);
-        const uint32_t zv = zmode ? zval(vz[i] >> 2) : 0;
+        const uint32_t zv = zentry ? entry_zval() : zmode ? zval(vz[i] >> 2) : 0;
         AD_PUT(q, GS_REG_XYZ2, GS_SET_XYZ(x16, y16, zv));
     }
 }

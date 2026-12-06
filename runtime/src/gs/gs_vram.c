@@ -441,6 +441,7 @@ static int img_from_target(int t, int sx, int sy, int dx, int dy, int w, int h, 
         s_haze[k].x = (int16_t)dx; s_haze[k].y = (int16_t)dy; s_haze[k].valid = 1; s_haze[k].used = ++s_haze_clock;
     }
     const int slot = HAZE_SLOT0 + k;
+    if (s_world_z && s_entry > s_copy_slot) s_copy_slot = s_entry;   /* (the opaque batch keeps beyond it) */
     const HiresTarget *a = &s_hr[t];
     const int px = (slot & 15) * 16, py = slot >> 4;
     /* The 16 pixels drawn into the staging area at 1x (each PS1 pixel's

@@ -424,6 +424,69 @@ when they came with its packet or when every corner was found by position
 half-transparent polygon with only some corners found (the sun's flare)
 gets none: it was bent by a fraction of a pixel, differently every frame.
 
+### Drawing order with the Z buffer
+
+With the Z buffer on, the world's opaque native polygons go out first, as
+one batch sorted by texture; everything else keeps the game's order. Four
+rules keep that equal to what the PS1's ordering table gives:
+
+- **Depths in one unit.** Every native polygon's Z is the GTE's SZ (the
+  terrain's unit). A model's vertex depths are kept scaled up by its depth
+  shift (the same one its table entry is found with); they now come down by
+  it. Unscaled, a plane's Z was up to 2^shift times too far and the ground,
+  clouds and smoke behind it showed through: enemy aircraft partly
+  see-through or missing pieces.
+- **Depthless primitives tested at their entry's depth.** Sprites, lines
+  and polygons without vertex depths inside the world (clouds, smoke,
+  flashes, the engines' heat haze) are tested against the Z buffer, without
+  writing it, at the depth of the ordering-table entry they are in (entry n
+  holds depths 8n..8n+7), about 6% nearer so they stay on the surfaces they
+  lie on. Drawn untested, a far cloud went over a nearer plane already in
+  the batch. The screen used as a texture stays untested (an effect over
+  everything).
+- **Native polygons among the game's own packets.** A native polygon added
+  to an entry that already holds packets of the game's is drawn when the
+  walk reaches the newest of those packets (the PS1 walks an entry newest
+  first), and an aircraft's polygons when the walk reaches their entry of
+  the aircraft's own 39-entry table, not all at its world entry.
+- **Nothing nearer than a screen copy in the batch.** The heat haze copies
+  a row of the picture into a palette in the middle of the walk; the copy
+  must not see what the PS1 had not drawn yet. The batch keeps to the
+  entries more than 16 beyond the nearest haze copy of the frames before
+  (for half a second after the last); the rest draws in order.
+
+The haze puffs still differ from the PS1's: they come out paler (they
+pick up the flames' colours where the PS1's show the ground). Under
+investigation.
+
+### Palette switches and sub-pixel corners of native polygons
+
+A native polygon that differs from the one before only in its palette
+writes TEX0 again with the new palette. That TEX0 was built from the
+register's shadow, which holds an "unknown" marker (all ones) after any
+palette or image upload: texture block 16383 in a format the GS does not
+have, and the plane drew grey or garbled (most often at full throttle,
+where the haze uploads a palette per puff). It is now built from the value
+last asked for, and a polygon drawn after an upload writes TEX0 again first
+(the palette loads with it). TEST's Z bits are added the same way.
+
+Each corner of a native polygon now keeps its sub-pixel fraction on its
+own. All or none per polygon (and a triangle asked about a fourth corner it
+does not have) put a shared vertex at its fraction in one polygon and on the
+whole pixel in its neighbour: cracks along shared edges in models and the
+ground. A vertex found is found for every polygon using it.
+
+### Movies that fall behind their sound
+
+When the game falls more than 6 fields behind the vertical blank, the
+display's schedule restarts from now; the drive now streams on for the
+fields given up (up to a second; beyond that it was a load), as long as the
+XA voices' ring is under half full. A full-screen movie that kept missing
+vertical blanks used to fall behind its own sound and the voices ran dry
+every couple of seconds (the intro news movie: 21 times in under a minute
+under PCSX2, 3 now). A stream whose ring fills before its cushion is out
+starts its voices then.
+
 ### Experimental USB disc read-ahead
 
 Default is off. To A/B on the same ELF, make an empty `DISCFAST.CFG` alongside

@@ -193,7 +193,7 @@ void display_far_band(s32 start, s32 end);   /* far terrain fade band, depth / 4
 #include "ac3/far_mesh.h"
 int display_far_vu_ok(void);                  /* the far rings can go to VU1 (ac3/far_vu.h) */
 void display_far_vu(u32 ot_entry, const FarVuFrame *frame, const FarVuTile *tiles, u32 n);
-void model_native_flush(u32 ot, s32 slot, bool visible);
+void model_native_flush(u32 ot, s32 slot, bool visible, u32 local_table);
 /* VU1 terrain (runtime/src/gpu/gpu_hooks.c): a tile's list for VU1, then its
  * quads one by one (0: draw it the usual way) */
 int vu_terrain_begin(u32 ot, u32 verts, u32 nverts, int gouraud, const s32 fc[3]);
@@ -201,6 +201,7 @@ int vu_terrain_quad(u32 polygon, u32 slot);   /* ports/exe_c/model_polygons.c */
 int vu_terrain_quad_p(const u32 *polygon, const u32 *verts, u32 slot);   /* the same, from host pointers */
 void display_native_poly(u32 ot, u32 slot, const u32 *words, u32 n, const u16 *frac, s32 depth, u32 fade,
                          const u16 *vz, u32 band);
+void display_native_local(u32 ot, u32 slot, u32 node, const u32 *words, u32 n, const u16 *frac, s32 depth, const u16 *vz);
 
 /* State of upstream's PC-renderer extensions to the GTE: inactive here. */
 struct gte_exact { float sx, sy, vz, vx, vy; bool ok; };

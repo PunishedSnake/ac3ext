@@ -213,6 +213,11 @@ static int target_holding(int x, int y, int w, int h)
 void gsb_z_frame(void)
 {
     extern int g_gs_zbuffer;
+    /* (kept a while: a frame can take more than one list, and the haze
+     * comes and goes with the puffs) */
+    if (s_copy_slot >= 0) { s_copy_thr = s_copy_slot + 16; s_copy_age = 0; }
+    else if (s_copy_thr >= 0 && ++s_copy_age > 30) s_copy_thr = -1;
+    s_copy_slot = -1;
     if (!g_gs_zbuffer) return;
     int t = s_hr[0].valid ? 0 : s_hr[1].valid ? 1 : -1;
     if (t < 0 || s_hr_off) return;

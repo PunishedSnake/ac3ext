@@ -763,7 +763,27 @@ int xa_voice_sector(const u8 *blocks, int stereo, u32 rate, int silent)
     if (!silent)
         xv.idle = 0;
     xv.sectors++;
+    /* Sectors faster than fields while the voices wait for their cushion
+     * (the drive catching up on fields the game missed, platform/ps2's
+     * pacing: a movie's first frames): the cushion is in, the voices go now
+     * rather than the ring filling and sectors being dropped. */
+    if (!xv.keyed && xa_lead() >= 6u * XA_SECTOR_BLKS) {
+        set_switch(SD_CORE_1 | SD_SWITCH_KON, 3);
+        spu2_flush();
+        xv.keyed = 1;
+        xv.start_in = 0;
+    }
     return 1;
+}
+
+/* Room in the voices' ring for the drive to catch up on fields the game
+ * missed (platform/machine.c): the sectors those fields would have brought
+ * go in while the ring is under half full. Past that the voices have not
+ * played that long (a movie's first fields, held up by its own start):
+ * streaming on dropped sectors and cut the sound. */
+int xa_voice_room(void)
+{
+    return !ready || !xv.on || xa_lead() < XA_RING_BLKS / 2u;
 }
 
 /* Once a field: key a new stream's voices on when its cushion is in; key off

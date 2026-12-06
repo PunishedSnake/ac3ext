@@ -200,6 +200,13 @@ int g_gs_wide;                       /* SCREEN setting: 16:9 (720p draws 640 wid
 
 /* ---- GS register state cache ---- */
 static uint64_t s_tex0 = ~0ull, s_clamp = ~0ull, s_test = ~0ull, s_alpha = ~0ull, s_texclut = ~0ull;
+/* The shadows above say what the GS is known to hold, ~0 when unknown (a
+ * staging copy wrote over it, or a palette has to load again on the next
+ * TEX0 write). What was last asked for is kept apart: a switch that edits
+ * one field (the palette of TEX0, the Z bits of TEST) starts from that, never
+ * from the "unknown" marker (TEX0 ~0 is texture block 16383, a format the GS
+ * does not have: polygons drawn grey or with garbage). */
+static uint64_t s_tex0_want, s_test_want;
 static int s_fba = -1, s_dthe = -1, s_pabe = -1;
 
 /* ---- render targets (gs_targets.c) ----
@@ -241,15 +248,36 @@ static void z_apply(int mode)
 {
     if (mode == s_zmode_cur) return;
     s_zmode_cur = mode;
-    ad(GS_REG_TEST_2, (s_test == ~0ull ? 0 : s_test) | ztest_bits(mode));
+    ad(GS_REG_TEST_2, s_test_want | ztest_bits(mode));
     ad(GS_REG_ZBUF_2, GS_SET_ZBUF(ZBUF_FBP, 2, mode != 1));
 }
+/* Primitives in the world without depths of their own (sprites, lines,
+ * effect polygons: smoke, clouds, the engines' heat haze, flashes) are
+ * tested against the Z buffer at the depth of the ordering-table entry they
+ * are in (entry n holds depths 8n..8n+7, Z units are depth / 4), a little
+ * nearer to stay on the surfaces they lie on, and write none. With the
+ * opaque world drawn first as one batch, drawing them with no test put a
+ * cloud or a far smoke trail over a nearer plane (the plane looked
+ * see-through) and the heat haze over the plane's own body; the PS1 got
+ * this from the order alone. */
+static int s_entry = -1;
+/* Screen copies in the world (the heat haze copies a row of the screen
+ * into a palette, then draws through it): the copy must see only what the
+ * PS1 had drawn by then, the entries beyond its own. The opaque batch drawn
+ * at the start of the world (gsb_native_world) would put nearer polygons
+ * (the plane itself) into it, so it keeps to the entries beyond the
+ * nearest copy of the frame before (with a margin: things move); the rest
+ * draws in its own entries, in order. -1: no copy, everything batched. */
+static int s_copy_slot = -1, s_copy_thr = -1, s_copy_age;
+void gsb_set_entry(int slot) { s_entry = slot; }
 static inline uint32_t zval(int depth4) { return 65535u - (uint32_t)(depth4 < 0 ? 0 : depth4 > 65534 ? 65534 : depth4); }
 
 /* Register writes through a shadow. Drawing state is context 2's (the
  * targets); TEST_2 also carries the Z test bits. */
 static inline void set_reg(uint64_t reg, uint64_t val, uint64_t *shadow)
 {
+    if (shadow == &s_tex0) s_tex0_want = val;
+    else if (shadow == &s_test) s_test_want = val;
     if (*shadow != val) {
         *shadow = val;
         if (reg == GS_REG_TEST_2) ad(reg, val | ztest_bits(s_zmode_cur > 0 ? s_zmode_cur : 0));

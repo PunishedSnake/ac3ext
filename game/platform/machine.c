@@ -173,6 +173,17 @@ void psx_field_advance(void)
         g_psx.on_field();
 }
 
+/* Real time the game could not keep up with (platform/ps2: vertical
+ * blanks missed beyond its schedule's slack): the drive streams on for
+ * those fields, as the PS1's would while the game was busy. The field
+ * counter the game sees does not move. */
+__attribute__((weak)) int xa_voice_room(void) { return 1; }
+void psx_cd_catch_up(int fields)
+{
+    for (int i = 0; i < fields && xa_voice_room(); i++)
+        dev_cd_tick();
+}
+
 /* VSync(mode): -1 returns the field counter; 0 waits one field; n > 1 waits
  * until n fields have passed since the last call; 1 only reports. Either
  * way, fields owed to a CD read the game is blocked on are paid here, the

@@ -29,18 +29,20 @@ typedef struct { u32 w[12]; u16 f[4], vz[4]; s32 depth; u8 local, n; } ModelPoly
 static ModelPoly s_model_polys[MODEL_POLYS_MAX];
 static u32 s_model_count;
 
-/* The aircraft model's polygons (local entries 0..38) into world entry
- * `slot` of `ot`: the entry draws its newest polygon first, and the
- * game's local table draws entry 38 first, then within an entry the
- * newest packet first. */
-void model_native_flush(u32 ot, s32 slot, bool visible)
+/* The aircraft model's polygons (local entries 0..38 of its own table at
+ * local_table, linked into world entry `slot` of `ot`): each drawn when the
+ * walk reaches its local entry, between the game's own packets there (the
+ * heat haze behind the engines copies the screen as it was then; with all
+ * of the model drawn at the world entry, the copy had the flames and the
+ * nozzles in it). Within an entry the newest packet first, as the game's. */
+void model_native_flush(u32 ot, s32 slot, bool visible, u32 local_table)
 {
     if (visible && s_model_count) {
-        for (u32 local = 0; local < 39; ++local)
-            for (u32 i = 0; i < s_model_count; ++i) {
-                const ModelPoly *m = &s_model_polys[i];
-                if (m->local == local) display_native_poly(ot, (u32)slot, m->w, m->n, m->f, m->depth, 0, m->vz, 0);
-            }
+        for (u32 i = 0; i < s_model_count; ++i) {
+            const ModelPoly *m = &s_model_polys[i];
+            if (m->local < 39)
+                display_native_local(ot, (u32)slot, local_table + 4u * m->local, m->w, m->n, m->f, m->depth, m->vz);
+        }
     }
     s_model_count = 0;
 }
@@ -194,11 +196,19 @@ u32 model_polygon_list(u32 work, bool quad, u32 colourPath)
         }
         if (native) {
             const u32 n = quad ? 12u : 9u;
+            /* each vertex's depth in the world's units (the terrain's: the
+             * GTE's SZ). A model's depths are kept scaled up by its depth
+             * shift (work + 12, the same one its table entry is found with:
+             * planes far out are drawn at a finer scale), so they come down
+             * by it here; unscaled, a plane's Z was 2^shift times too far
+             * and the terrain and clouds behind it showed through. SZ is
+             * unsigned: 32768 and beyond are not near. */
             u16 vz[4] = { 0, 0, 0, 0 };
             s32 deepest = 0;
+            const u32 zshift = mem_r32(work + 12) & 31u;
             for (u32 k = 0; k < (quad ? 4u : 3u); ++k) {
-                const s32 z = mem_r16s(work + K_DEPTHS + 2 * vertex[k]);
-                vz[k] = (u16)(z < 0 ? 0 : z);
+                const s32 z = (s32)((u32)mem_r16(work + K_DEPTHS + 2 * vertex[k]) >> zshift);
+                vz[k] = (u16)z;
                 if (z > deepest) deepest = z;
             }
             if (colourPath == Stored) display_native_poly(orderTable, (u32)slot, pk, n, f, deepest, 0, vz, 0);

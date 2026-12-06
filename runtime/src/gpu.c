@@ -42,9 +42,10 @@ uint32_t display_texel(uint32_t tpage, uint32_t clut, uint32_t u, uint32_t v)
 static inline void gsb_set_fade(int a) { (void)a; }
 static inline void gsb_set_terrain_fade(int c) { (void)c; }
 static inline void gsb_set_world_z(int on) { (void)on; }
+static inline void gsb_set_entry(int slot) { (void)slot; }
 static inline int gsb_world_z(void) { return 0; }
 static inline void gsb_z_frame(void) {}
-typedef struct { uint32_t w[12]; uint16_t next; uint8_t n, fvalid, fade, band; uint8_t frac[4]; int32_t depth; uint16_t vz[4]; } NativePoly;
+typedef struct { uint32_t w[12]; uint16_t next, slot; uint8_t n, fvalid, fade, band; uint8_t frac[4]; int32_t depth; uint16_t vz[4]; } NativePoly;
 typedef struct { uint32_t v[8], r[8]; } __attribute__((aligned(16))) VutQuad;
 typedef struct { uint32_t key[8]; uint8_t op[8]; int n; int32_t fc[3]; } VutMaterials;
 static inline int gsb_terrain_band_start(void) { return 0; }
@@ -568,7 +569,7 @@ static void gpu_dma_linked_list_impl(uint32_t addr)
     for (int k = 0; k < 2; k++) if (s_nears[k].lists) s_nears[k].lists--;
     for (int k = 0; k < 2; k++) if (s_np[k].lists && !--s_np[k].lists) { s_np[k].count = 0; vut_clear(&s_np[k]); }
     if (s_fade_lists && !--s_fade_lists) gsb_set_terrain_fade(0);
-    gsb_set_world_z(0); s_world_on = 0; s_walk_pl = NULL;
+    gsb_set_world_z(0); gsb_set_entry(-1); s_world_on = 0; s_walk_pl = NULL;
     if (pool_busy(&s_np[0]) || pool_busy(&s_np[1])) gsb_z_frame();   /* a 3D world frame: a clear Z buffer */
     if (s_hud_lists || s_far[0].lists || s_far[1].lists || pool_busy(&s_np[0]) || pool_busy(&s_np[1])) { s_hooks = 1; hooks_range(); }
     else s_hooks = 0;

@@ -35,10 +35,13 @@ def main():
         run(cc, tmp, "poly_pool", include + r"""
 #define ZONE(x) ((void)0)
 #define rt_fatal(...) abort()
-typedef struct { uint8_t n,frac[4],fvalid,fade,band; uint32_t w[12]; int32_t depth; uint16_t vz[4],next; } NativePoly;
+typedef struct { uint8_t n,frac[4],fvalid,fade,band; uint32_t w[12]; int32_t depth; uint16_t vz[4],next,slot; } NativePoly;
+static uint32_t ram_words[0x80000];
+static uint8_t *g_ram = (uint8_t *)ram_words;
 typedef struct { int n; } VutMaterials;
 typedef int VutQuad;
 typedef int RasterState;
+static RasterState s_rs;
 static int s_hooks;
 """ + region(hooks, "#define NP_INITIAL", "/* ---- VU1 terrain ----")
         + region(native, "static void native_draw_list(", "/* With the Z buffer on:")
@@ -53,6 +56,8 @@ int main(void)
     uint32_t w[12] = {0};
     uint16_t frac[4] = {0};
     NativePool *p = &s_np[0];
+    for (uint32_t base = 0x1000; base <= 0x3000; base += 0x1000)       /* empty tables: entry k links to k - 1 */
+        for (uint32_t k = 1; k < 64; k++) ram_words[(base >> 2) + k] = base + 4 * (k - 1);
     display_native_poly(0x1000, 42, w, 12, frac, 0, 0, 0, 0);
     gsb_native_polys(0, p->p, p->head[42], p->done);
     assert(emitted == 1);
@@ -64,6 +69,16 @@ int main(void)
     display_native_poly(0x3000, 42, w, 12, frac, 0, 0, 0, 0);
     gsb_native_polys(0, p->p, p->head[42], p->done);
     assert(emitted == 2);
+    /* an entry with a packet of the game's already: drawn when the walk reaches that packet */
+    ram_words[(0x3000 >> 2) + 43] = 0x5000;
+    display_native_poly(0x3000, 43, w, 12, frac, 0, 0, 0, 0);
+    assert(p->head[43] == 0);
+    uint16_t *k = key_link(p, 0x5000);
+    assert(k && *k && p->p[*k - 1].slot == 43);
+    gsb_native_polys(0, p->p, *k, p->done);
+    assert(emitted == 3);
+    key_node(0x5000);                     /* (the walk there: the list emptied) */
+    assert(*k == 0);
 }
 """)
 

@@ -59,6 +59,12 @@ __attribute__((weak)) void display_native_poly(u32 ot, u32 slot, const u32 *word
 {
     (void)ot; (void)slot; (void)words; (void)n; (void)frac; (void)depth; (void)fade; (void)vz; (void)band;
 }
+__attribute__((weak)) void display_native_local(u32 ot, u32 slot, u32 node, const u32 *words, u32 n, const u16 *frac, s32 depth,
+                                                const u16 *vz)
+{
+    (void)node;
+    display_native_poly(ot, slot, words, n, frac, depth, 0, vz, 0);
+}
 __attribute__((weak)) int vu_terrain_begin(u32 ot, u32 verts, u32 nverts, int gouraud, const s32 fc[3])
 {
     (void)ot; (void)verts; (void)nverts; (void)gouraud; (void)fc;

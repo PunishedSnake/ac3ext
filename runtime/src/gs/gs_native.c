@@ -17,7 +17,7 @@ static void clut_switch(RasterState *rs, PrimState *p, uint32_t uv0)
     p->clutx = rs->clut_x; p->cluty = rs->clut_y;
     uint64_t tc;
     const int cbp = clut_ref(p->clutx, p->cluty, p->depth == 0 ? 16 : 256, &tc);
-    const uint64_t tex0 = (s_tex0 & ~(0x3FFFull << 37)) | (uint64_t)cbp << 37;   /* (CBP: the image or the palette cache) */
+    const uint64_t tex0 = (s_tex0_want & ~(0x3FFFull << 37)) | (uint64_t)cbp << 37;   /* (CBP: the image or the palette cache) */
     set_reg(GS_REG_TEXCLUT, tc, &s_texclut);
     s_tex0 = ~0ull;
     set_reg(GS_REG_TEX0_2, tex0, &s_tex0);
@@ -67,6 +67,7 @@ void gsb_native_world(RasterState *rs, const NativePoly *pool, int count, uint8_
     int nkeys = 0;
     if (count > 16384) count = 16384;
     for (int i = count - 1; i >= 0; i--) {          /* buckets by key (reverse: kept in pool order) */
+        if ((int)pool[i].slot <= s_copy_thr) continue;   /* (at or nearer than a screen copy: in order) */
         const uint32_t k = native_key(&pool[i]);
         int b = 0;
         while (b < nkeys && keys[b] != k) b++;
@@ -225,7 +226,7 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
 #ifdef AC3_TEST_SCRIPT
         {
             static unsigned total, exact;
-            total++; exact += np->fvalid;
+            total++; exact += np->fvalid != 0;
             if (total % 100000 == 0) rt_log("subpx: native polygons %u, exact %u\n", total, exact);
         }
 #endif
@@ -234,6 +235,10 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
         ZONE(Z_N_EMIT);
 #endif
         (void)zt0;
+        /* a palette or image upload since TEX0 was written (another list's
+         * palette, a VRAM row synced into the image): the CLUT buffer and
+         * TEX0 load again before this polygon samples them */
+        if (tex && s_tex0 == ~0ull) set_reg(GS_REG_TEX0_2, s_tex0_want, &s_tex0);
         const int zmode = s_world_z ? (p.semi ? 2 : 1) : 0;
         z_apply(zmode);
         /* perspective-correct texturing (TEXTURES setting): S, T and Q = 1/depth
@@ -254,7 +259,7 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
                                             : (tex ? 0x80u : 0u);
                 vuv[v] = tex ? (g ? cmd[3 * v + 2] : cmd[2 * v + 2]) : 0;
                 vxy[v] = ((uint32_t)vx[v] & 0xFFFF) | (uint32_t)vy[v] << 16;
-                vf[v] = np->fvalid ? np->frac[v] : 0;
+                vf[v] = (np->fvalid >> v) & 1 ? np->frac[v] : 0;
                 if (zmode) {
                     const int z = np->band == 2 ? np->vz[v] + 256 : np->vz[v] >> 2;
                     vzin[v] = (uint32_t)(z > 65535 ? 65535 : z);
@@ -298,7 +303,7 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
                 }
             }
             int fx = 0, fy = 0;
-            if (np->fvalid) { fx = np->frac[v] & 15; fy = np->frac[v] >> 4; }
+            if ((np->fvalid >> v) & 1) { fx = np->frac[v] & 15; fy = np->frac[v] >> 4; }
             const int x16 = txx(((vx[v] + 1024) << 4) + fx), y16 = txy(((vy[v] + 1024) << 4) + fy);
             /* far terrain overlaps the game's tiles near the cut with its own
              * projection of the same ground: it stays a little behind them */

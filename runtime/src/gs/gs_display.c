@@ -102,7 +102,19 @@ static void pace_field(void)
     if (s_vblank_sampled && ahead < 0) hw_stats.missed_vblanks += (uint32_t)-ahead;
     s_vblank_sampled = 1;
 #endif
-    if (ahead < -6) s_due = s_vsyncs;
+    if (ahead < -6) {
+        /* Too far behind to catch up (a load, a heavy stretch of a movie):
+         * the schedule restarts from now, but the drive does not lose the
+         * time. The fields given up are still streamed (CD sectors, so XA
+         * audio and the movie's sound keep real time); without this a
+         * movie that kept missing vertical blanks fell behind its own
+         * sound and the voices ran dry every couple of seconds. Not past a
+         * second (a load: nothing streams through it), and only while the
+         * voices' ring has room (machine.c, spu2.c). */
+        extern void psx_cd_catch_up(int fields);
+        if (-ahead <= 60) psx_cd_catch_up(-ahead);
+        s_due = s_vsyncs;
+    }
     const uint32_t start = prof_now();
     while ((int32_t)(s_due - s_vsyncs) > 0)
         if (prof_now() - start > 294912000u) rt_fatal("GS: no vertical blank");
