@@ -293,6 +293,7 @@ def whole_track_matches(pcm, seg_pcm, seg_f, segs):
 
 SECTION = 30 * XA_RATE          # remastered sections tried on their own
 MIN_SECTION_WAVE = 0.5          # stricter: a short section matches by chance more easily
+ONE_SECTION_WAVE = 0.85         # a section taken on its own
 
 
 def section_matches(pcm, seg_pcm, seg_f):
@@ -316,7 +317,10 @@ def section_matches(pcm, seg_pcm, seg_f):
             votes.setdefault(key, []).append((off, track_start, float(score.max()), wave, gain))
     found = []
     for (si, _), v in votes.items():
-        if len(v) < 2:
+        # two sections agreeing, or one whose waveform all but equals the
+        # game's (Shorelines: the remaster repeats a bar the game does not,
+        # so only its opening lines up, at 0.92)
+        if len(v) < 2 and max(x[3] for x in v) < ONE_SECTION_WAVE:
             continue
         offs = [o for o, *_ in v]
         start = int(np.median([t for _, t, *_ in v]))
