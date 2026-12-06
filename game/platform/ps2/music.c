@@ -10,8 +10,16 @@
  * The game keeps reading the disc exactly as before. Each XA sector the
  * drive plays (platform/cd.c) is looked up here; if a track covers it, the
  * same stretch of time from the remastered track goes to the SPU2 stream
- * instead of the sector's own audio. Seeks, loops, pauses and stops follow
- * the game by construction, since the replacement is driven sector by sector.
+ * instead of the sector's own audio, sector by sector: pauses and stops
+ * follow the game. The remastered track plays through: it starts where the
+ * game starts its version, and when the game loops back (its version is
+ * often shorter), the remaster plays on to its own end and then continues
+ * from where the game looped to. A seek elsewhere, another song, or a song
+ * started again after a pause starts afresh where the game is.
+ *
+ * MAP.TXT may also name an alternative for a track ("alt T02.PCM T01.PCM":
+ * Linkage (Sky mix) for the menus' Linkage): with the MENU MUSIC setting on
+ * it plays instead, from its own beginning each time the song starts.
  * Without a MUSIC folder nothing changes.
  */
 #ifdef AC3_NATIVE_PS2
@@ -19,6 +27,7 @@
 #endif
 
 #include "platform/spu.h"
+#include "logic/settings.h"
 #include "platform/ps2/cdread.h"
 
 #include <stdio.h>
@@ -43,6 +52,8 @@ struct music_entry {
 
 static struct music_entry entries[MAX_ENTRIES];
 static int entry_count;
+static struct { char from[16], to[16]; } alts[4];
+static int alt_count;
 
 static FILE *track_file;
 static char track_open[16];
@@ -56,6 +67,11 @@ void music_init(void)
     while (entry_count < MAX_ENTRIES && fgets(line, sizeof line, f)) {
         if (line[0] == '#')
             continue;
+        if (!strncmp(line, "alt ", 4)) {
+            if (alt_count < 4 && sscanf(line + 4, "%15s %15s", alts[alt_count].from, alts[alt_count].to) == 2)
+                alt_count++;
+            continue;
+        }
         struct music_entry e;
         unsigned file, channel, rate, first, stride, from, to;
         long start;
@@ -73,7 +89,7 @@ void music_init(void)
         entries[entry_count++] = e;
     }
     fclose(f);
-    rt_log("music: %d remastered track ranges\n", entry_count);
+    rt_log("music: %d remastered track ranges, %d alternatives\n", entry_count, alt_count);
 }
 
 /* ---- the track's frames, read ahead ----
@@ -212,32 +228,57 @@ int music_replace_sector(u8 file, u8 channel, u8 coding, u32 lba)
         u32 index = (lba - e->first_lba) / e->stride;
         if (index < e->from_sector || index >= e->to_sector)
             continue;
-        if (!open_track(e->track))
+        const char *name = e->track;
+        int alt = 0;
+        for (int a = 0; a < alt_count; a++)
+            if (g_setting[SET_MENU_MUSIC] && !strcmp(alts[a].from, e->track)) { name = alts[a].to; alt = 1; }
+        if (!open_track(name))
             return 0;
         static u8 announced[MAX_ENTRIES];
         if (!announced[i]) {
             announced[i] = 1;
-            rt_log("music: channel %u sector %u plays %s\n", (unsigned)channel, (unsigned)index, e->track);
+            rt_log("music: channel %u sector %u plays %s\n", (unsigned)channel, (unsigned)index, name);
         }
         /* This sector's time span, in 48 kHz frames of the track. */
         s32 frames37 = XA_FRAMES_PER_SECTOR * (s32)(37800 / rate);
         long start37 = (long)index * frames37 - e->start_frame;
-        /* Frames held back for a read still on its way (on a disc: the
-         * first read after the game seeks, or a read-ahead that came late)
-         * are played when it is in, and the sectors after them that much
-         * later: the music starts a moment behind the game instead of in
-         * the middle of a bar after a stretch of silence. A seek (a sector
-         * that does not follow the last) starts on time again; past a
-         * second behind, it catches up at once. */
-        static long expect = -1, lag;
-        static const struct music_entry *last;
         const long pos = start37 * 80 / 63;
         const int count = (int)(frames37 * 80 / 63);
-        if (e != last || pos != expect) lag = 0;
-        last = e;
+        /* cur: where the remaster plays. A fresh start (another song or
+         * track, a seek forward, or the same song again after half a second
+         * without sectors) takes the game's position (the alternative: its
+         * own beginning). The game looping back (a seek backwards while
+         * playing) is noted and the remaster plays on; at its end it goes on
+         * from the game's loop point. Frames held back for a read still on
+         * its way (on a disc: after a jump) are played when it is in. */
+        static const struct music_entry *last;
+        static const char *last_name;
+        static long cur, expect = -1, loop_to = -1;
+        static u32 last_field;
+        extern u32 psx_field_count(void);
+        const u32 field = psx_field_count();
+        const int fresh = e != last || name != last_name || field - last_field > 30 || pos > expect + count;
+        if (fresh) {
+            cur = alt ? 0 : pos;
+            loop_to = -1;
+        } else if (pos < expect) {
+            loop_to = alt ? 0 : pos;                    /* the game looped: the remaster plays on */
+        }
+        last = e; last_name = name; last_field = field;
         expect = pos + count;
-        lag += play_track(pos - lag, count);
-        if (lag > 48000) lag = 0;
+        int left = count;
+        while (left > 0) {
+            if (cur >= track_frames) {
+                const long back = loop_to >= 0 ? loop_to : 0;
+                if (back >= track_frames) break;
+                cur = back;
+            }
+            const int n = track_frames - cur < left ? (int)(track_frames - cur) : left;
+            const int held = play_track(cur, n);
+            cur += n - held;
+            if (held) break;                            /* (the rest when the read is in) */
+            left -= n;
+        }
         return 1;
     }
     return 0;

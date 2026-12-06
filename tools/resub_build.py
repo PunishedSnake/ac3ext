@@ -104,6 +104,7 @@ def patch_language(target, desc):
 
 DELTA_MAGIC = b'AC3DLT2\0'
 LITERAL = 0x80000000
+LANG_ORDER = ['ENG_NEMO', 'ENG_LWT', 'ITA_LWT']   # after the Japanese original (language 0)
 
 
 def die(msg):
@@ -405,6 +406,10 @@ def main():
                 continue
             print(f'  LANG/{lid}.DLT: {nr} runs, {nlit} changed sectors ({os.path.getsize(dlt) / 1e6:.1f} MB)')
             listed.append((lid, name))
+        # A fixed order (the language setting is an index into this list,
+        # and the patches' order in the folders differs from run to run):
+        # the known translations first, the rest by name.
+        listed.sort(key=lambda l: (LANG_ORDER.index(l[0]) if l[0] in LANG_ORDER else len(LANG_ORDER), l[1]))
         with open(os.path.join(a.out, 'LANG', 'LANGS.TXT'), 'w') as f:
             f.write('# Languages besides the Japanese original (tools/resub_build.py): ID|NAME\n')
             for lid, name in listed:

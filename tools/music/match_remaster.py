@@ -27,6 +27,7 @@ import argparse
 import json
 import glob
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -426,7 +427,23 @@ def main():
                     continue
                 lines.append(f"{s['file']} {s['channel']} {s['first']} {s['stride']} {lo} {hi} {m['start']} "
                              f"T{m['track'] + 1:02d}.PCM {s['rate']}")
+        # Linkage (Sky mix), added to the 2024 album from Joint Assault, is in
+        # no AC3 disc: offered as an alternative to Linkage (the menus' song)
+        # at Linkage's level (MENU MUSIC setting, platform/ps2/music.c).
+        def title(path):
+            t = re.sub(r'^\s*\d+\s*[.\-]?\s*', '', os.path.splitext(os.path.basename(path))[0])
+            return re.sub(r'\s*\(\s*\d{4} remaster(ed)?\s*\)\s*$', '', t, flags=re.I).strip().lower()
+        alts = []
+        for ti, path in enumerate(tracks):
+            mm = re.match(r'(.*?)\s*\(\s*sky mix\s*\)', title(path), re.I)
+            base = mm and [m for m in matches if title(m['path']) == mm.group(1).strip()]
+            if base:
+                alts.append((base[0], ti, path))
+                lines.append(f"alt T{base[0]['track'] + 1:02d}.PCM T{ti + 1:02d}.PCM")
+                print(f'  alternative: {os.path.basename(path)} for {base[0]["name"]} (MENU MUSIC setting)')
         converted = set()
+        for b, ti, path in alts:
+            matches.append(dict(b, track=ti, path=path, name=os.path.basename(path), alt=True))
         for m in matches:
             if m['track'] in converted:
                 continue
@@ -442,12 +459,13 @@ def main():
             json.dump([dict(track_no=m['track'] + 1, source=m['name'], file=segs[m['seg']]['file'],
                             channel=segs[m['seg']]['channel'], first_lba=segs[m['seg']]['first'],
                             stride=segs[m['seg']]['stride'], rate=segs[m['seg']]['rate'],
-                            start_seconds=round(m['start'] / XA_RATE, 3), method='sections' if 'sections' in m
-                            else 'whole track', onset_score=round(m['score'], 3), waveform=round(m['wave'], 3),
+                            start_seconds=round(m['start'] / XA_RATE, 3), method='alternative' if m.get('alt') else
+                            'sections' if 'sections' in m else 'whole track', onset_score=round(m['score'], 3), waveform=round(m['wave'], 3),
                             level=round(m['gain'], 3)) for m in matches], f, indent=1)
         with open(os.path.join(music, 'MAP.TXT'), 'w') as f:
             f.write('\n'.join(lines) + '\n')
-        print(f'{len(converted)} of {len(tracks)} tracks matched at {len(matches)} places; wrote {music}')
+        print(f'{len(converted) - len(alts)} of {len(tracks)} tracks matched at {len(matches) - len(alts)} places'
+              f'{f", {len(alts)} alternative" if alts else ""}; wrote {music}')
 
 
 if __name__ == '__main__':

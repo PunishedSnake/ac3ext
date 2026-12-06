@@ -156,8 +156,19 @@ channels (onset fingerprints, then waveform alignment and a waveform check),
 matches their loudness to the game's, and writes `GAMEDIR/MUSIC/` (Tnn.PCM at
 48 kHz, MAP.TXT). The native build plays the remastered audio in place of
 each matched XA sector (platform/ps2/music.c), so the game's own streaming
-still drives timing, loops and seeks. Generated from the user's files; never
+still drives starts, pauses and stops. A remastered track plays through:
+when the game loops its (often shorter) version back, the remaster plays on
+to its own end and then continues from the game's loop point; another song,
+a seek forward or the same song again after half a second without sectors
+starts afresh where the game is. Linkage (Sky mix), added to the album from
+Joint Assault, is in no AC3 disc: MAP.TXT names it as an alternative to
+Linkage (`alt T02.PCM T01.PCM`), played from its beginning in Linkage's
+place while MENU MUSIC is SKY MIX. Generated from the user's files; never
 committed.
+
+The builder lists the translations in a fixed order (the language setting
+is an index into LANGS.TXT): Japanese, ENG_NEMO, ENG_LWT, ITA_LWT, then any
+other by name.
 
 ## Settings (in game)
 
@@ -183,6 +194,8 @@ game folder when the page closes; the file can still be edited by hand.
 | EXTRAS | LANGUAGE MENU | `language_menu` | ON (ask at boot), OFF |
 | EXTRAS | BUG FIXES | `fixes` | FIXED, ORIGINAL (legacy bugs, docs/ENHANCEMENTS.md) |
 | EXTRAS | PRESSURE THROTTLE | `pressure` | ON (accelerate/brake follow how hard they are pressed), OFF |
+| EXTRAS | HUD WIDTH | `hud_width` | WIDER, 4:3, FULL (16:9 only) |
+| EXTRAS | MENU MUSIC | `menu_music` | SKY MIX (Linkage (Sky mix), if the soundtrack has it), ORIGINAL |
 | (boot menu) | language | `language` | 0 Japanese, 1.. LANG/LANGS.TXT |
 
 The table is `game/logic/settings.c` (one row per setting: label, key, page,
