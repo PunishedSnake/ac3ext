@@ -155,8 +155,10 @@ static int open_track(const char *name)
     return track_file != NULL;
 }
 
-/* count frames of the track from frame pos (silence outside the file). */
-static void play_track(long pos, int count)
+/* count frames of the track from frame pos (silence outside the file).
+ * Returns how many of them it held back: the end of the count, from a
+ * read still on its way (on a disc). */
+static int play_track(long pos, int count)
 {
     uint32_t started = prof_now();
     static const s16 zero[1024 * 2];
@@ -179,11 +181,9 @@ static void play_track(long pos, int count)
             if (bank_start[k] < 0) { pos = track_frames; continue; }
         }
         bank_settle(k, !track_cd);                      /* (read ahead: on a disc, only if it is in) */
-        if (bank_job[k].state) {                        /* still on its way: silence meanwhile */
-            const int m = count < 1024 ? count : 1024;
-            spu2_pcm_push(zero, m);
-            pos += m; count -= m;
-            continue;
+        if (bank_job[k].state) {                        /* still on its way: hold the rest back */
+            hw_max(&hw_stats.pcm_max, prof_now() - started);
+            return count;
         }
         if (bank_start[k] < 0) { pos = track_frames; continue; }
         const long off = pos - bank_start[k];
@@ -194,6 +194,7 @@ static void play_track(long pos, int count)
         if (bank_frames[k] == PCM_BANK && bank_start[1 - k] != next && !bank_job[1 - k].state) read_bank(1 - k, next, 0);
     }
     hw_max(&hw_stats.pcm_max, prof_now() - started);
+    return 0;
 }
 
 u32 disc_base_lba(u32 lba);   /* disc.c: MAP.TXT is made against DISC1.BIN */
@@ -221,7 +222,22 @@ int music_replace_sector(u8 file, u8 channel, u8 coding, u32 lba)
         /* This sector's time span, in 48 kHz frames of the track. */
         s32 frames37 = XA_FRAMES_PER_SECTOR * (s32)(37800 / rate);
         long start37 = (long)index * frames37 - e->start_frame;
-        play_track(start37 * 80 / 63, (int)(frames37 * 80 / 63));
+        /* Frames held back for a read still on its way (on a disc: the
+         * first read after the game seeks, or a read-ahead that came late)
+         * are played when it is in, and the sectors after them that much
+         * later: the music starts a moment behind the game instead of in
+         * the middle of a bar after a stretch of silence. A seek (a sector
+         * that does not follow the last) starts on time again; past a
+         * second behind, it catches up at once. */
+        static long expect = -1, lag;
+        static const struct music_entry *last;
+        const long pos = start37 * 80 / 63;
+        const int count = (int)(frames37 * 80 / 63);
+        if (e != last || pos != expect) lag = 0;
+        last = e;
+        expect = pos + count;
+        lag += play_track(pos - lag, count);
+        if (lag > 48000) lag = 0;
         return 1;
     }
     return 0;

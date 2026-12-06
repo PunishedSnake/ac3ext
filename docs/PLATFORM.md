@@ -325,7 +325,9 @@ drive away from the game's own stream. On a disc (`storage_read_only()`), so:
   whole game. Block reads (`CdRead`) still wait for their sectors.
 - `music.c` reads MUSIC/Tnn.PCM in 2.7 s banks with `sceCdRead`, queued after
   the game's reads, and never waits for one: until a bank is in, its frames
-  play as silence. (`sceCdSearchFile` fails while a read is running, so
+  are held back and the track plays on from them once it is, that much behind
+  the game (at most a second; a seek starts on time again). It used to play
+  them as silence, so a track began a bar in, abruptly, after a gap. (`sceCdSearchFile` fails while a read is running, so
   `cdr_find` lets the queue finish first.)
 
 PCSX2, same mission: slow (over 1.1 s) 60-frame intervals went from most of
@@ -341,7 +343,15 @@ checks (mission select, save prompt, cinematics) see the disc they want
 (`disc_number_for`), as if the player had swapped. The disc-2 missions (Zero
 Gravity on) no longer ask for a swap. (Reporting the game's disc 3 instead,
 which every check accepts, took those checks' other branch: disc-2
-cutscenes and missions ran their streams without their scripts.) Folders built before the full join (only 42 of the 210 disc-2 streams
+cutscenes and missions ran their streams without their scripts.)
+
+The joined disc's disc-2 sectors keep their disc-2 headers, and the game
+takes a voice stream's position from the sector header (kcd_stream_reader):
+those positions were behind where the drive read by the length of disc 1,
+so a stream never reached its end, the radio call after the first never
+started and the mission's script stalled with the stream playing on.
+`read_next` writes the address the sector is read from into its header (on
+disc 1 the same bytes). Folders built before the full join (only 42 of the 210 disc-2 streams
 marked) need rebuilding with tools/resub_build.py.
 
 ### XA voices and the picture
@@ -349,7 +359,25 @@ marked) need rebuilding with tools/resub_build.py.
 The XA voices are keyed on 50 ms after a stream's first sector, never get
 silence queued between sectors, and their pitch follows how far the writer
 is ahead (up to 1%), so they neither drift behind the movie nor run dry; a
-voice that does run out is keyed off and the next sector starts it again.
+voice that does run out is keyed off and the next sector starts it again,
+with 50 ms more lead (up to 250 ms, back down a step after 30 s without
+running out); the pitch steers on the least lead over the last half second,
+to 30 ms.
+
+### Full-screen movies
+
+The movie's 24-bit frames (pages 300/340) are filled black when a movie
+switches the display to 24 bits, so its first fields no longer show what the
+previous one, or the menus, left there.
+
+### Engine heat haze
+
+The game copies 16 pixels of the picture behind the exhaust into a palette
+row and draws the haze with that palette. The GS draws those 16 colours
+into one of the palette area's last 16 slots (kept out of the texture
+cache's use) instead of into the PS1 VRAM image: drawn into the image,
+PCSX2's hardware renderers took its page for a render target and textured
+the player's aircraft and the sun's flare from that copy, which flickered.
 
 ### Experimental USB disc read-ahead
 

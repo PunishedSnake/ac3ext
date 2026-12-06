@@ -210,7 +210,28 @@ void vram_read(int x, int y, int w, int h, uint16_t *dst, int stride)
  * memory, for VRAM rows 0..255 and 256..511 (the movie's double buffer),
  * which are shown (or scaled) from there. AC3's movies only upload whole
  * MDEC columns (x and width multiples of 24) and clear the screen. */
-void gsb_set_depth24(int on) { s_movie = on; }
+void gsb_set_depth24(int on)
+{
+    /* A movie starts: both CT24 frames black. Their pages are shared with
+     * the texture slots the rest of the time, and until the first frame is
+     * decoded the screen showed those textures as noise. */
+    if (on && !s_movie) {
+        for (int f = 0; f < 2; f++) {
+            ad(GS_REG_FRAME_2, GS_SET_FRAME(MOV_PAGE(f * 256), MOV_FBW, GS_PSM_24, 0));
+            ad(GS_REG_ZBUF_2, GS_SET_ZBUF(400, 2, 1));
+            ad(GS_REG_XYOFFSET_2, GS_SET_XYOFFSET(0, 0));
+            ad(GS_REG_SCISSOR_2, GS_SET_SCISSOR(0, MOV_FBW * 64 - 1, 0, 255));
+            ad(GS_REG_TEST_2, GS_SET_TEST(0, 0, 0, 0, 0, 0, 1, 1));
+            ad(GS_REG_PRIM, GS_SET_PRIM(6, 0, 0, 0, 0, 0, 0, 1, 0));   /* sprite, flat, context 2 */
+            ad(GS_REG_RGBAQ, GS_SET_RGBAQ(0, 0, 0, 0x80, 0));
+            ad(GS_REG_XYZ2, GS_SET_XYZ(0, 0, 0));
+            ad(GS_REG_XYZ2, GS_SET_XYZ((MOV_FBW * 64) << 4, 256 << 4, 0));
+        }
+        ad(GS_REG_TEXFLUSH, 0);
+        state_forget();
+    }
+    s_movie = on;
+}
 static void mov_put(int x, int y, int w, int h, const uint16_t *src, int stride)
 {
     if (x >= 480) return;
@@ -238,8 +259,13 @@ static void mov_put(int x, int y, int w, int h, const uint16_t *src, int stride)
 /* Pixels into the EE side and the image, nothing else (no versions, no
  * targets): a piece inside 0..1023 x 0..511. gs_only (or NULL): tiles a
  * target holds that a fill leaves to the GS. */
+#define HAZE_SLOTS 16                    /* the heat haze's palettes (img_from_target) */
+#define HAZE_SLOT0 (CLUT_ROWS * 16 - HAZE_SLOTS)
+static void haze_forget(int x, int y, int w, int h);
+static int haze_slot_of(int x, int y);
 static void vs_put_piece(int x, int y, int w, int h, const uint16_t *src, int stride)
 {
+    haze_forget(x, y, w, h);
     if (s_movie && x < 480 && !s_rb_busy) {               /* a 24-bit screen (not the old targets read back as it begins) */
         mov_put(x, y, w, h, src, stride);
         if (x + w <= IMG_X0) return;
@@ -358,6 +384,10 @@ void gsb_note_copy_dest(int x, int y, int w, int h)
 
 static int vram_image_clut(int x, int y, int n, uint64_t *texclut)
 {
+    if (n == 16) {
+        const int k = haze_slot_of(x, y & 511);
+        if (k >= 0) { *texclut = GS_SET_TEXCLUT(256 / 64, (HAZE_SLOT0 + k) & 15, (HAZE_SLOT0 + k) >> 4); return CLUT_BLK; }
+    }
     if (x < IMG_X0 || x + n > 1024) { s_clut_cache++; return 0; }
     y &= 511;
     for (int tx = x >> 6; tx <= (x + n - 1) >> 6; tx++)
@@ -367,49 +397,58 @@ static int vram_image_clut(int x, int y, int n, uint64_t *texclut)
     return IMG_BLK;
 }
 
-/* A small copy out of target t into the texture area, done on the GS: a
- * sprite sampling the target, drawn into the image. Behind every exhaust
- * puff the engines' heat haze copies 16 pixels of the picture into a
- * palette row (engine_flames.c); read back first, that was a GS drain (and
- * in PCSX2's hardware renderer a GPU sync) per puff, dozens a second with
- * the plane in view. Returns 1 if done (0: the EE way). */
+/* The engines' heat haze: behind every exhaust puff the game copies 16
+ * pixels of the picture into a palette (one row of VRAM) and draws the puff
+ * through it. Read back to the EE, that was a GS drain per puff, dozens a
+ * second with the plane in view (and a GPU sync each in PCSX2's hardware
+ * renderers). Drawn by the GS into the image instead, PCSX2's hardware
+ * renderers took the image page for a render target and textured the
+ * player's aircraft and the sun's flare from that copy: noise and flicker.
+ * So the GS draws the 16 colours into one of the palette area's last 16
+ * slots (texcache, kept out of its own use), and palette lookups of that
+ * position use it (vram_image_clut) until VRAM there is written again.
+ * The EE's VRAM never holds those colours: nothing reads them back. */
+static struct { int16_t x, y; uint8_t valid; uint32_t used; } s_haze[HAZE_SLOTS];
+static uint32_t s_haze_clock;
+
+static uint32_t s_haze_forgot, s_haze_hits;
+static void haze_forget(int x, int y, int w, int h)
+{
+    for (int i = 0; i < HAZE_SLOTS; i++)
+        if (s_haze[i].valid && s_haze[i].y >= y && s_haze[i].y < y + h && s_haze[i].x + 16 > x && s_haze[i].x < x + w)
+            s_haze[i].valid = 0, s_haze_forgot++;
+}
+
+static int haze_slot_of(int x, int y)
+{
+    for (int i = 0; i < HAZE_SLOTS; i++)
+        if (s_haze[i].valid && s_haze[i].x == x && s_haze[i].y == y) { s_haze[i].used = ++s_haze_clock; s_haze_hits++; return i; }
+    return -1;
+}
+
 static int img_from_target(int t, int sx, int sy, int dx, int dy, int w, int h)
 {
-    /* Only the haze's kind: one row of at most 16 (a palette), out of what the
-     * GS drew. Wider, it took the sky strips the game copies into the
-     * terrain's fog palettes, from rows below the picture the target does not
-     * keep current: the ground flickered between bands, went untextured,
-     * and other aircraft lost their colours. */
-    if (h != 1 || w > 16 || (w & 3) || dx < IMG_X0 || dx + w > 1024 || dy >= 512 || s_movie) return 0;
+    if (h != 1 || w != 16 || (dx & 15) || dx < IMG_X0 || dx + w > 1024 || dy >= 512 || s_movie) return 0;
     {   int drawn = 0;
         for (int tx = sx >> 6; tx <= (sx + w - 1) >> 6; tx++) drawn |= s_tile_gs[((sy >> 6) & 7) * 16 + (tx & 15)];
         if (!drawn) return 0; }
-    const int tx0 = dx >> 6, tx1 = (dx + w - 1) >> 6, ty0 = dy >> 6, ty1 = (dy + h - 1) >> 6;
-    for (int ty = ty0; ty <= ty1; ty++)
-        for (int tx = tx0; tx <= tx1; tx++)
-            if (s_tile_gs[ty * 16 + tx]) return 0;    /* (a target over the image there) */
-    vram_store_init();
-    for (int ty = ty0; ty <= ty1; ty++)                  /* the EE's copies: sent if changed there, dropped */
-        for (int tx = tx0; tx <= tx1; tx++) {
-            const int tile = ty * 16 + tx, sl = s_vt_of[tile] - 1;
-            if (sl < 0) continue;
-            if (s_vt_dirty[sl]) vt_send(sl);
-            s_vt_of[tile] = 0;
-            s_vt_tile[sl] = -1;
-            s_vt_pin[sl] = 0;
-        }
+    if (s_tile_gs[(dy >> 6) * 16 + (dx >> 6)]) return 0;      /* (a target over the image there) */
+    int k = haze_slot_of(dx, dy);
+    if (k < 0) {
+        k = 0;
+        for (int i = 1; i < HAZE_SLOTS; i++)
+            if (!s_haze[i].valid || (s_haze[k].valid && s_haze[i].used < s_haze[k].used)) k = i;
+        s_haze[k].x = (int16_t)dx; s_haze[k].y = (int16_t)dy; s_haze[k].valid = 1; s_haze[k].used = ++s_haze_clock;
+    }
+    const int slot = HAZE_SLOT0 + k;
     const HiresTarget *a = &s_hr[t];
     const int u0 = sxp(sx - a->x), v0 = syp(sy - a->y), u1 = sxp(sx + w - a->x), v1 = syp(sy + h - a->y);
-    /* Drawn into the staging area, then moved into the image with a local
-     * transfer: the image itself is never drawn to. (Drawn there directly,
-     * PCSX2's hardware renderers took the image page for a render target and
-     * textured the player's aircraft and the sun's flare from that copy:
-     * they flickered into noise whenever the engines' haze ran.) */
+    const int px = (slot & 15) * 16, py = slot >> 4;
     ad(GS_REG_TEXFLUSH, 0);
     ad(GS_REG_FRAME_2, GS_SET_FRAME(STAGE_BLK / 32, STAGE_W / 64, GS_PSM_16, 0));
     ad(GS_REG_ZBUF_2, GS_SET_ZBUF(400, 2, 1));             /* (never written) */
     ad(GS_REG_XYOFFSET_2, GS_SET_XYOFFSET(0, 0));
-    ad(GS_REG_SCISSOR_2, GS_SET_SCISSOR(0, w - 1, 0, 0));
+    ad(GS_REG_SCISSOR_2, GS_SET_SCISSOR(0, 15, 0, 0));
     ad(GS_REG_TEST_2, GS_SET_TEST(0, 0, 0, 0, 0, 0, 1, 1));
     ad(GS_REG_FBA_2, 0);
     ad(GS_REG_DTHE, 0);
@@ -420,15 +459,13 @@ static int img_from_target(int t, int sx, int sy, int dx, int dy, int w, int h)
     ad(GS_REG_UV, GS_SET_UV(u0 << 4, v0 << 4));
     ad(GS_REG_XYZ2, GS_SET_XYZ(0, 0, 0));
     ad(GS_REG_UV, GS_SET_UV(u1 << 4, v1 << 4));
-    ad(GS_REG_XYZ2, GS_SET_XYZ(w << 4, h << 4, 0));
-    ad(GS_REG_BITBLTBUF, GS_SET_BITBLTBUF(STAGE_BLK, STAGE_W / 64, GS_PSM_16, IMG_BLK, IMG_FBW, GS_PSM_16));
-    ad(GS_REG_TRXPOS, GS_SET_TRXPOS(0, 0, dx - IMG_X0, dy, 0));
-    ad(GS_REG_TRXREG, GS_SET_TRXREG(w, h));
+    ad(GS_REG_XYZ2, GS_SET_XYZ(16 << 4, 1 << 4, 0));
+    ad(GS_REG_BITBLTBUF, GS_SET_BITBLTBUF(STAGE_BLK, STAGE_W / 64, GS_PSM_16, CLUT_BLK, 256 / 64, GS_PSM_16));
+    ad(GS_REG_TRXPOS, GS_SET_TRXPOS(0, 0, px, py, 0));
+    ad(GS_REG_TRXREG, GS_SET_TRXREG(16, 1));
     ad(GS_REG_TRXDIR, 2);
     ad(GS_REG_TEXFLUSH, 0);
     state_forget();
-    seg_bump(dx, dy, w, h);
-    tiles_rect(dx, dy, w, h, tile_ee_write, NULL);
     s_img_from_target++;
     return 1;
 }
@@ -485,8 +522,8 @@ static void vram_store_check(void)
         break;
     }
     if (frame % 600 == 0)
-        rt_log("vram store: %u tiles checked, %u differ; tiles read back %u from the image (%u KB), %u from targets; %u pinned, %u lost; %u image writes (%u KB); palettes %u from the image, %u cached; %u copies from targets on the GS\n",
-               checked, differ, s_vt_reads, s_vt_read_bytes >> 10, s_vt_fb_reads, s_vt_pins, s_vt_lost, s_img_writes, s_img_bytes >> 10, s_clut_img, s_clut_cache, s_img_from_target);
+        rt_log("vram store: %u tiles checked, %u differ; tiles read back %u from the image (%u KB), %u from targets; %u pinned, %u lost; %u image writes (%u KB); palettes %u from the image, %u cached; %u copies from targets on the GS (haze: %u used, %u dropped)\n",
+               checked, differ, s_vt_reads, s_vt_read_bytes >> 10, s_vt_fb_reads, s_vt_pins, s_vt_lost, s_img_writes, s_img_bytes >> 10, s_clut_img, s_clut_cache, s_img_from_target, s_haze_hits, s_haze_forgot);
 }
 #else
 static void vram_store_check(void) {}

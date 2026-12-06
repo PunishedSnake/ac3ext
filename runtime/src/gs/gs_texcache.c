@@ -325,8 +325,8 @@ static int clut_victim(int wide)
     const int step = wide ? 16 : 1;
     int best = -1;
     uint32_t best_age = ~0u;
-    for (int i = 0; i < CLUT_SLOTS; i += step) {
-        const int r = (s_clut_cursor + i) % CLUT_SLOTS & ~(step - 1);
+    for (int i = 0; i < CLUT_SLOTS - 16; i += step) {     /* (the last row: the heat haze's, gs_vram.c) */
+        const int r = (s_clut_cursor + i) % (CLUT_SLOTS - 16) & ~(step - 1);
         uint32_t age = 0;
         if (wide) {
             for (int k = 0; k < 16; k++)
@@ -338,7 +338,7 @@ static int clut_victim(int wide)
         if (age < s_clut_frame) { best = r; break; }   /* (not used this frame) */
         if (age < best_age) { best_age = age; best = r; }
     }
-    s_clut_cursor = (best + step) % CLUT_SLOTS;
+    s_clut_cursor = (best + step) % (CLUT_SLOTS - 16);
     return best;
 }
 

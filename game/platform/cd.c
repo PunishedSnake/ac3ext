@@ -318,6 +318,17 @@ static int read_next(void)
 {
     if (!disc_read(cd.lba, cd.buffer))
         return -1;
+    {   /* The header's address is where the sector is read from. On the
+         * joined disc (tools/ac3lib/merge.py) disc 2's streams sit further
+         * on but keep their disc-2 headers; the game takes a stream's
+         * position from the header (kcd_stream_reader) and, ahead of its
+         * end by the difference, never ended it: disc-2 missions stalled
+         * after their first radio call. Elsewhere the same bytes. */
+        const u32 t = cd.lba + 150;
+        cd.buffer[0] = (u8)((t / 4500 / 10) << 4 | t / 4500 % 10);
+        cd.buffer[1] = (u8)((t / 75 % 60 / 10) << 4 | t / 75 % 60 % 10);
+        cd.buffer[2] = (u8)((t % 75 / 10) << 4 | t % 75 % 10);
+    }
     cd.lba++;
     if (!(cd.buffer[SUB_MODE] & SUBMODE_DATA)) {
         xa_decode_sector(cd.buffer, cd.lba - 1);

@@ -427,6 +427,7 @@ static void stream_fill(int half)
             }
             dst[i] = l;
             dst[256 + i] = r;
+
         }
     }
     SyncDCache(half_buffer, half_buffer + sizeof half_buffer);
@@ -609,7 +610,7 @@ __attribute__((weak, aligned(64))) u8 g_libsdr_cb_data[8192];
 static struct {
     int on;          /* a stream is in the ring */
     int keyed;       /* the voices are playing it (else keyed on in start_in fields) */
-    u32 start_in;
+    u32 start_in, cushion, calm, win, win_min;
     u16 base_pitch, pitch;   /* (xa_voice_service steers the pitch by the lead) */
     u32 rate;        /* 37800 or 18900 */
     u32 w;           /* next block to write, of the ring */
@@ -742,7 +743,9 @@ int xa_voice_sector(const u8 *blocks, int stereo, u32 rate, int silent)
         spu2_flush();
         xv.on = 1;
         xv.keyed = 0;
-        xv.start_in = XA_START_FIELDS;
+        if (xv.cushion < XA_START_FIELDS) xv.cushion = XA_START_FIELDS;
+        xv.start_in = xv.cushion;
+        xv.win = 0; xv.win_min = ~0u;
         xv.starts++;
         xv.sectors++;
         xv.idle = 0;
@@ -783,22 +786,36 @@ void xa_voice_service(void)
     }
     const u32 lead = xa_lead();
     if (lead > XA_RAN_OUT) {
+        /* Ran dry: the sectors came less evenly than the cushion allowed
+         * for (a disc's seeks, a stream of one sector in eight). The next
+         * streams start with a longer one, up to a quarter of a second. */
         xv.resyncs++;
+        if (xv.cushion < 15) xv.cushion += 3;
+        xv.calm = 0;
         xa_voice_stop();
         return;
     }
-    {   /* Keep the lead near 60 ms: the pitch follows it by up to 1%
-         * (inaudible), so sectors that come a little unevenly, or a drive
-         * a hair slower than the voices, no longer run them dry. */
-        const s32 target = (s32)(xv.rate * 6u / 100u / 28u);
-        s32 d = (s32)lead - target;
-        if (d > target) d = target;
-        if (d < -target) d = -target;
-        const u16 want = (u16)((s32)xv.base_pitch + (s32)xv.base_pitch * d / (100 * target));
-        if (want != xv.pitch) {
-            xv.pitch = want;
-            set_param(SD_VOICE(CORE1, 0) | SD_VPARAM_PITCH, want);
-            set_param(SD_VOICE(CORE1, 1) | SD_VPARAM_PITCH, want);
+    if (++xv.calm >= 1800 && xv.cushion > XA_START_FIELDS) { xv.cushion--; xv.calm = 0; }   /* (30 s without: shorter again) */
+    {   /* The pitch follows how far ahead the writer stays at its lowest
+         * (just before each sector comes), by up to 1%, inaudible: towards
+         * 30 ms, so sectors that come unevenly or a drive a hair slower
+         * than the voices do not run them dry, and the voices do not drift
+         * behind the picture either. (The average was steered before: with
+         * 18.9 kHz voices a sector is 213 ms, so the lowest point fell
+         * below zero and the voices kept running out.) */
+        if (lead < xv.win_min) xv.win_min = lead;
+        if (++xv.win >= 30) {
+            const s32 target = (s32)(xv.rate * 3u / 100u / 28u);
+            s32 d = (s32)xv.win_min - target;
+            if (d > 2 * target) d = 2 * target;
+            if (d < -2 * target) d = -2 * target;
+            const u16 want = (u16)((s32)xv.base_pitch + (s32)xv.base_pitch * d / (200 * target));
+            if (want != xv.pitch) {
+                xv.pitch = want;
+                set_param(SD_VOICE(CORE1, 0) | SD_VPARAM_PITCH, want);
+                set_param(SD_VOICE(CORE1, 1) | SD_VPARAM_PITCH, want);
+            }
+            xv.win = 0; xv.win_min = ~0u;
         }
     }
     static u32 fields;
