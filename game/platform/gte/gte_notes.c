@@ -27,21 +27,47 @@ extern int32_t gte_x_squeeze;
 int gte_note_on;
 extern int gte_terrain_tag;
 
-#define SUBPX_BITS 15
-static struct { uint32_t key; uint16_t z; uint8_t fx, fy, gen, terrain; } subpx[1 << SUBPX_BITS];
+/* 4-way buckets: one slot per hash (32K) dropped a vertex whenever a later
+ * one of the same frame landed on it, about one in five with a few thousand
+ * a frame: its polygon's corners came out partly whole-pixel, and the 2D
+ * backdrops and distant aircraft showed seams between neighbours. A vertex
+ * replaces the oldest entry of its bucket (or its own). */
+#define SUBPX_BITS 14
+#define SUBPX_WAYS 4
+typedef struct { uint32_t key; uint16_t z; uint8_t fx, fy, gen, terrain; } SubpxNote;
+static SubpxNote subpx[(1 << SUBPX_BITS) * SUBPX_WAYS];
 static uint8_t subpx_gen;
 
 void gte_subpixel_frame(void) { subpx_gen++; }
 
+static inline SubpxNote *subpx_bucket(uint32_t key)
+{
+    return &subpx[((key * 2654435761u) >> (32 - SUBPX_BITS)) * SUBPX_WAYS];
+}
+/* the note for xy from this list or the two before, or NULL */
+static inline const SubpxNote *subpx_find(uint32_t key)
+{
+    const SubpxNote *b = subpx_bucket(key);
+    for (int i = 0; i < SUBPX_WAYS; i++)
+        if (b[i].key == key && (uint8_t)(subpx_gen - b[i].gen) <= 2) return &b[i];
+    return 0;
+}
+
 static inline void subpx_note(uint32_t key, int64_t sx, int64_t sy, uint32_t z)
 {
-    uint32_t h = (key * 2654435761u) >> (32 - SUBPX_BITS);
-    subpx[h].key = key;
-    subpx[h].fx = (uint8_t)((sx >> 12) & 15);
-    subpx[h].fy = (uint8_t)((sy >> 12) & 15);
-    subpx[h].gen = subpx_gen;
-    subpx[h].z = (uint16_t)z;
-    subpx[h].terrain = (uint8_t)gte_terrain_tag;
+    SubpxNote *b = subpx_bucket(key), *e = &b[0];
+    int age = -1;
+    for (int i = 0; i < SUBPX_WAYS; i++) {
+        if (b[i].key == key) { e = &b[i]; break; }
+        const int a = (uint8_t)(subpx_gen - b[i].gen);
+        if (a > age) { age = a; e = &b[i]; }
+    }
+    e->key = key;
+    e->fx = (uint8_t)((sx >> 12) & 15);
+    e->fy = (uint8_t)((sy >> 12) & 15);
+    e->gen = subpx_gen;
+    e->z = (uint16_t)z;
+    e->terrain = (uint8_t)gte_terrain_tag;
 }
 
 /* Exact projections of the last three vertices (the game's Exact FIFO, which
@@ -71,9 +97,9 @@ void gte_note_vertex(uint32_t key, int fx, int fy)
  * or the last, -1 for anything else. */
 int terrain_depth_lookup(uint32_t xy)
 {
-    uint32_t h = (xy * 2654435761u) >> (32 - SUBPX_BITS);
-    if (subpx[h].key != xy || !subpx[h].terrain || (uint8_t)(subpx_gen - subpx[h].gen) > 2) return -1;
-    return subpx[h].z;
+    const SubpxNote *e = subpx_find(xy);
+    if (!e || !e->terrain) return -1;
+    return e->z;
 }
 
 /* The GS backend's lookup: 1 and the fractions (1/16 px) if xy was projected
@@ -81,11 +107,10 @@ int terrain_depth_lookup(uint32_t xy)
  * after each list it draws). */
 int subpixel_lookup(uint32_t xy, int *fx, int *fy)
 {
-    uint32_t h = (xy * 2654435761u) >> (32 - SUBPX_BITS);
-    if (!gte_subpixel_on || subpx[h].key != xy || (uint8_t)(subpx_gen - subpx[h].gen) > 2)
-        return 0;
-    *fx = subpx[h].fx;
-    *fy = subpx[h].fy;
+    const SubpxNote *e = gte_subpixel_on ? subpx_find(xy) : 0;
+    if (!e) return 0;
+    *fx = e->fx;
+    *fy = e->fy;
     return 1;
 }
 

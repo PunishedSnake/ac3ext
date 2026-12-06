@@ -11,12 +11,20 @@ ACE.SPH is rewritten so every disc-2-only stream uses disc 2's entry (type,
 channel and length fields included), points into the appended region and is
 flagged "here"; ACE.SPB's directory record grows to cover the region.
 
+Translations that changed ACE.BPB (the data pack) differently on the two
+discs (Project NEMO translated disc 2's missions in disc 2's copy only) get
+one pack holding both: merge_discs(..., orig=Japanese disc 1) takes each
+entry from the disc that changed it, nested containers piece by piece, and
+appends the result as the image's ACE.BPB (ACE.BPH rewritten in place).
+Otherwise disc 2's missions showed disc 1's untranslated data.
+
 The patched SPH and directory sectors keep their old EDC/ECC: AC3ext's CD
 model reads user data only. (A disc burner would need them recomputed.)
 """
 import struct
 
 from .disc import Disc, SECTOR
+from .packs import bph_entries, is_container
 
 
 def _sph_entries(sph):
@@ -63,6 +71,77 @@ def disc_number(disc):
     return struct.unpack_from('<I', sph, 4)[0]
 
 
+def _merged_piece(j, a, b):
+    """j: the Japanese bytes, a / b: disc 1's and disc 2's. The changed one;
+    containers changed on both sides piece by piece; else disc 1's."""
+    if a == b or b == j:
+        return a, 0
+    if a == j:
+        return b, 1
+    if is_container(j) and is_container(a) and is_container(b):
+        n = struct.unpack_from('<I', j)[0]
+        if struct.unpack_from('<I', a)[0] == n and struct.unpack_from('<I', b)[0] == n:
+            def kids(x):
+                offs = list(struct.unpack_from('<%dI' % n, x, 4)) + [len(x)]
+                return [x[offs[i]:offs[i + 1]] for i in range(n)]
+            parts, took = [], 0
+            for cj, ca, cb in zip(kids(j), kids(a), kids(b)):
+                piece, t = _merged_piece(cj, ca, cb)
+                parts.append(piece)
+                took += t
+            offs, at = [], 4 + 4 * n
+            for piece in parts:
+                offs.append(at)
+                at += len(piece)
+            return struct.pack('<%dI' % (n + 1), n, *offs) + b''.join(parts), took
+    return a, 0
+
+
+def merged_bpb(d1, d2, orig):
+    """(ACE.BPH, sectors, entries taken from disc 2) for a pack holding both
+    discs' changes, or None when the discs' packs are the same. sectors: per
+    2048 bytes of the pack, (disc, lba) of a raw sector to copy (an entry
+    as one disc has it: its EDC/ECC stay, and the language delta finds it in
+    the base image) or the 2048 bytes of a pack entry built here."""
+    h1, h2 = d1.read('ACE.BPH'), d2.read('ACE.BPH')
+    b1, b2 = d1.read('ACE.BPB'), d2.read('ACE.BPB')
+    if h1 == h2 and b1 == b2:
+        return None
+    hj, bj = orig.read('ACE.BPH'), orig.read('ACE.BPB')
+    ej, e1, e2 = bph_entries(hj), bph_entries(h1), bph_entries(h2)
+    if not (len(ej) == len(e1) == len(e2)):
+        return None
+    l1, l2 = d1.extent('ACE.BPB')[0], d2.extent('ACE.BPB')[0]
+    bph = bytearray(h1)
+    sectors, from2 = [], 0
+    for i, (xj, x1, x2) in enumerate(zip(ej, e1, e2)):
+        p1 = b1[x1['offset']:x1['offset'] + x1['size']]
+        p2 = b2[x2['offset']:x2['offset'] + x2['size']]
+        piece, took = _merged_piece(bj[xj['offset']:xj['offset'] + xj['size']], p1, p2)
+        from2 += took > 0
+        n = (len(piece) + 2047) // 2048
+        if piece == p1:
+            flags = x1['flags']
+            src = [(d1, l1 + x1['offset'] // 2048 + k) for k in range(n)]
+        elif piece == p2:
+            flags = x2['flags']
+            src = [(d2, l2 + x2['offset'] // 2048 + k) for k in range(n)]
+        else:
+            flags = x1['flags']
+            piece += b'\0' * (-len(piece) % 4)
+            src = [piece[k * 2048:(k + 1) * 2048].ljust(2048, b'\0') for k in range(n)]
+        struct.pack_into('<II', bph, 20 + 8 * i, flags << 24 | (len(piece) + 3) // 4, len(sectors))
+        sectors += src
+    return bytes(bph), sectors, from2
+
+
+def _form1_sector(lba, subheader, user):
+    t = lba + 150
+    bcd = lambda v: (v // 10) << 4 | v % 10
+    head = bytes([0] + [0xFF] * 10 + [0]) + bytes([bcd(t // 4500), bcd(t // 75 % 60), bcd(t % 75), 2])
+    return head + subheader + user + b'\0' * 280
+
+
 def _copy(src, dst, nbytes, progress, done, total):
     left = nbytes
     while left:
@@ -77,7 +156,7 @@ def _copy(src, dst, nbytes, progress, done, total):
     return done
 
 
-def merge_discs(disc1, disc2, out, log=print, progress=None):
+def merge_discs(disc1, disc2, out, log=print, progress=None, orig=None):
     d1, d2 = Disc(disc1), Disc(disc2)
     spb1_lba, spb1_size = d1.extent('ACE.SPB')
     spb2_lba, spb2_size = d2.extent('ACE.SPB')
@@ -113,6 +192,29 @@ def merge_discs(disc1, disc2, out, log=print, progress=None):
     total = base + n2
     new_spb_size = (total - spb1_lba) * 2048
     rec_lba, rec_off = _find_dir_record(d1, 'ACE.SPB')
+    bpb = merged_bpb(d1, d2, Disc(orig)) if orig else None
+    if bpb:
+        bph, sectors, from2 = bpb
+        bpb_lba = total
+        sub = d1.raw(d1.extent('ACE.BPB')[0])[16:24]
+        with open(out, 'ab') as o:
+            for k, src in enumerate(sectors):
+                if isinstance(src, bytes):
+                    o.write(_form1_sector(bpb_lba + k, sub, src))
+                else:
+                    raw = src[0].raw(src[1])
+                    o.write(_form1_sector(bpb_lba + k, b'', b'')[:16] + raw[16:])
+        total += len(sectors)
+        size = len(sectors) * 2048
+        brec_lba, brec_off = _find_dir_record(d1, 'ACE.BPB')
+        hlba, _ = d1.extent('ACE.BPH')
+        with open(out, 'r+b') as o:
+            _patch_user(o, hlba, 0, bph)
+            _patch_user(o, brec_lba, brec_off + 2, struct.pack('<I', bpb_lba) + struct.pack('>I', bpb_lba) +
+                        struct.pack('<I', size) + struct.pack('>I', size))
+        built = sum(isinstance(x, bytes) for x in sectors)
+        log(f'ACE.BPB: the two discs differ: {from2} entries taken from disc 2, one pack of {size} bytes '
+            f'({built} sectors merged here)')
     with open(out, 'r+b') as o:
         _patch_user(o, sph1_lba, 0, bytes(sph1))
         _patch_user(o, rec_lba, rec_off + 10, struct.pack('<I', new_spb_size) + struct.pack('>I', new_spb_size))

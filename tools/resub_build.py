@@ -388,7 +388,7 @@ def main():
             if not (xdelta_apply_twice(s[1], d1, p1) and xdelta_apply_twice(s[2], d2, p2)):
                 print(f'  patching failed ({vcdiff.last_error}), skipped')
                 continue
-            merge_discs(p1, p2, merged, log=lambda m: print('  ' + m))
+            merge_discs(p1, p2, merged, log=lambda m: print('  ' + m), orig=d1)
             with open(os.path.join(a.out, 'LANG', lid + '.EXE'), 'wb') as f:
                 f.write(Disc(p1).read('ACE3.BIN'))
             os.remove(p1)

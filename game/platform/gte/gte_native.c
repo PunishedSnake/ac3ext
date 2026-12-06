@@ -198,9 +198,9 @@ void gte_project_stream_fast(const uint32_t *src, int32_t count, uint32_t *dst, 
  * at whole-pixel offsets from a projected point. */
 uint32_t gte_value_frac(uint32_t xy)
 {
-    const uint32_t h = (xy * 2654435761u) >> (32 - SUBPX_BITS);
-    if (!gte_note_on || subpx[h].key != xy || (uint8_t)(subpx_gen - subpx[h].gen) > 2) return 0;
-    return 0x100u | subpx[h].fx | (uint32_t)subpx[h].fy << 4;
+    const SubpxNote *e = gte_note_on ? subpx_find(xy) : 0;
+    if (!e) return 0;
+    return 0x100u | e->fx | (uint32_t)e->fy << 4;
 }
 
 /* Everything the GS backend wants about a polygon's vertices, in one call:
@@ -221,11 +221,11 @@ int gte_poly_notes(uint32_t cmd_addr, const uint32_t *xy, int n, int *fx, int *f
             for (int i = 0; i < n; i++) { fx[i] = s_pkt_frac[h].f[i] & 15; fy[i] = s_pkt_frac[h].f[i] >> 4; }
     }
     for (int i = 0; i < n; i++) {
-        const uint32_t h = (xy[i] * 2654435761u) >> (32 - SUBPX_BITS);
-        const int hit = subpx[h].key == xy[i] && (uint8_t)(subpx_gen - subpx[h].gen) <= 2;
-        if (!by_packet && hit && gte_subpixel_on) { fx[i] = subpx[h].fx; fy[i] = subpx[h].fy; found++; mask |= 1 << i; }
-        z[i] = hit ? subpx[h].z : -1;          /* (SZ of any projected vertex: for the Z buffer) */
-        if (hit && subpx[h].terrain) { any_terrain = 1; if (subpx[h].z > zm) zm = subpx[h].z; }
+        const SubpxNote *e = subpx_find(xy[i]);
+        const int hit = e != 0;
+        if (!by_packet && hit && gte_subpixel_on) { fx[i] = e->fx; fy[i] = e->fy; found++; mask |= 1 << i; }
+        z[i] = hit ? e->z : -1;                /* (SZ of any projected vertex: for the Z buffer) */
+        if (hit && e->terrain) { any_terrain = 1; if (e->z > zm) zm = e->z; }
         else all_terrain = 0;
     }
     *zmax = all_terrain ? zm : -1;

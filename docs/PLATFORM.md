@@ -216,6 +216,10 @@ switches: they are development tools, not settings.
   ones gets the same sum of their fractions; not in a Gouraud mesh or on the
   terrain, where neighbours complete a shared corner from different
   corners (the briefing's 3D map showed black cracks, new each frame).
+  The notes are kept in 4-way buckets (gte_notes.c): one slot per hash
+  dropped about one vertex in five once a few thousand were projected a
+  frame, and the polygons around it drew partly whole-pixel (seams in the
+  cutscene backdrops, gaps in aircraft).
   Fractions found by a vertex's integer position apply in the 3D world
   only, and none in the HUD (gpu_hooks.c `display_subpixel_scope`): a 2D
   corner that landed on a projected vertex took its fraction, so menu

@@ -216,12 +216,21 @@ def correlate(track_f, seg_f):
 
 
 def refine(seg_pcm, track_pcm, lag_samples, window=6):
-    """Sample-accurate offset: waveform correlation in a window, +-0.2 s."""
+    """Sample-accurate offset: waveform correlation in a window, +-0.2 s.
+    The window sits 5 s into the track; where that is not inside both (a
+    track that starts before the segment or runs past its end), inside the
+    part they share."""
     w, r = window * XA_RATE, int(0.2 * XA_RATE)
     t0 = max(0, -lag_samples) + min(XA_RATE * 5, max(0, len(track_pcm) - w - 1))
     s0 = lag_samples + t0
     if s0 - r < 0 or s0 + w + r > len(seg_pcm) or t0 + w > len(track_pcm):
-        return lag_samples, 0.0, 1.0
+        lo, hi = max(0, -lag_samples), min(len(track_pcm), len(seg_pcm) - lag_samples)
+        if hi - lo < w + 2 * r:
+            w = hi - lo - 2 * r
+            if w < XA_RATE * 2:
+                return lag_samples, 0.0, 1.0
+        t0 = lo + r + (hi - lo - w - 2 * r) // 3
+        s0 = lag_samples + t0
     a = seg_pcm[s0 - r:s0 + w + r]
     b = track_pcm[t0:t0 + w]
     n = 1 << int(np.ceil(np.log2(len(a) + len(b))))
@@ -235,18 +244,50 @@ def refine(seg_pcm, track_pcm, lag_samples, window=6):
     return lag_samples - r + best, corr, gain
 
 
+LOW_SCORE = 0.3                   # a weaker onset match, taken when the waveform agrees well
+LOW_WAVE = 0.4
+MIN_OVERLAP = 750                 # feature frames (30 s): shorter overlaps at a channel's ends score high by chance
+
+
+def peaks(score, zero, t, s, count=4):
+    """The best few lags (feature frames), at least 2 s apart, where the
+    track and the channel share 30 s or all of the track."""
+    lags = np.arange(len(score)) - zero
+    overlap = np.minimum(np.minimum(lags + t, t), s - lags)
+    score = np.where(overlap >= min(t, MIN_OVERLAP), score, 0)
+    out = []
+    for i in np.argsort(score)[::-1][:200]:
+        if score[i] < LOW_SCORE or len(out) >= count:
+            break
+        if all(abs(int(i) - j) >= 50 for j, _ in out):
+            out.append((int(i), float(score[i])))
+    return [(int(lags[i]), sc) for i, sc in out]
+
+
 def whole_track_matches(pcm, seg_pcm, seg_f, segs):
-    """Every channel where the whole track lines up and its waveform agrees."""
+    """Every channel where the whole track lines up and its waveform agrees:
+    at the strongest onset match, else at the weaker one (30 s shared at
+    least) whose waveform agrees best, if it agrees well: at a channel's
+    ends a short overlap can outscore the real place."""
     f = features(pcm)
     found = []
     for si, sf in enumerate(seg_f):
         score, zero = correlate(f, sf)
-        if not len(score) or score.max() < MIN_SCORE:
+        if not len(score):
             continue
-        lag = int(score.argmax()) - zero
-        start, wave, gain = refine(seg_pcm[si], pcm, lag * HOP)
-        if wave >= MIN_WAVE:
-            found.append(dict(seg=si, start=start, length=len(pcm), score=float(score.max()), wave=wave, gain=gain))
+        best = None
+        if score.max() >= MIN_SCORE:
+            lag = int(score.argmax()) - zero
+            start, wave, gain = refine(seg_pcm[si], pcm, lag * HOP)
+            if wave >= MIN_WAVE:
+                best = dict(seg=si, start=start, length=len(pcm), score=float(score.max()), wave=wave, gain=gain)
+        if best is None:
+            for lag, sc in peaks(score, zero, len(f), len(sf)):
+                start, wave, gain = refine(seg_pcm[si], pcm, lag * HOP)
+                if wave >= LOW_WAVE and (best is None or wave > best['wave']):
+                    best = dict(seg=si, start=start, length=len(pcm), score=sc, wave=wave, gain=gain)
+        if best:
+            found.append(best)
     return found
 
 
