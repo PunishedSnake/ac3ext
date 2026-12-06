@@ -122,10 +122,10 @@ u32 o1_mission_disc_choice(void)
 {
     
     GUEST_FRAME(frame, 32);
-    const s32 disc = disc_number();
-    if (disc == 0) return o1_animation_command(1, 73);
     u8 required(void) { return mem_r8(0x800DD8D4u + ((u32)(mem_r16s(mem_r32(G_SCENE) + 908)))); }
     const u32 wanted = required();
+    const s32 disc = disc_number_for(wanted);
+    if (disc == 0) return o1_animation_command(1, 73);
     if (wanted == 3 || disc == 3 || (disc == 1 && wanted == 1) || (disc == 2 && wanted == 2)) {
         const u32 state = mem_r32(K_STATE);
         mem_w16(state + 12, 6); mem_w16(state + 14, 0); return 6;

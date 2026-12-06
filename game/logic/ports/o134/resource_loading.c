@@ -136,10 +136,10 @@ u32 o1_flow_disc_check(void)
 {
     
     GUEST_FRAME(frame, 24);
-    const s32 disc = disc_number();
     const u32 flow = mem_r32(K_FLOW);
-    if (disc == 0) { mem_w32(flow, 1); return 0; }
     const u32 required = mem_r8(K_REQUIRED_DISC + mem_r32(flow + 8));
+    const s32 disc = disc_number_for(required);
+    if (disc == 0) { mem_w32(flow, 1); return 0; }
     if (required == 3 || disc == 3) { mem_w32(flow, 0); return 2; }
     if (disc == 4 || disc == -1) {
         if (required == 1) mem_w32(flow, mem_r32(flow + 4) ? 4 : 2);

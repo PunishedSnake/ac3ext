@@ -628,19 +628,6 @@ s32 kcd_read_index(void)
     for (s32 k = 0; k < mem_r32s(s + 16); ++k) mem_w32(s + 24 + 8 * k, mem_r32(s + 24 + 8 * k) + mem_r32(kcd + 0x14));
     mem_w32(kcd + 0x0C, 0);
     if (mem_r32(s + 4)) mem_w32(kcd + 0x0C, mem_r32(s + 4));
-    /* AC3ext: disc 1 with disc 2's streams joined in (tools/ac3lib/merge.py)
-     * has every stream flagged "on this disc". Such a disc is the game's own
-     * disc 3, the one that holds both (each disc check takes 3 as the right
-     * disc), so the disc-2 missions and their movies no longer ask for a
-     * swap. A plain disc 1 or 2 has streams of the other disc missing. */
-    if (mem_r32(s + 4) == 1 && mem_r32s(s + 16) > 0) {
-        s32 here = 0, other = 0;
-        for (s32 k = 0; k < mem_r32s(s + 16); ++k) {
-            const u32 flags = mem_r32(s + 20 + 8 * k);
-            if (flags & 0x40000000u) { ++other; if (flags & 0x80000000u) ++here; }
-        }
-        if (other && here == other) mem_w32(kcd + 0x0C, 3);
-    }
     if (mem_r32(b + 8) != 0x427) mem_w32(kcd + 0x0C, 5);
     if (mem_r32(s + 8) != 0x19990427u) mem_w32(kcd + 0x0C, 5);
     return 1;

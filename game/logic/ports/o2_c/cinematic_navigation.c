@@ -90,10 +90,10 @@ u32 o2_transition_disc(void)
 {
     
     GUEST_FRAME(frame, 24);
-    const s32 disc = disc_number();
     u32 transition = mem_r32(K_TRANSITION);
-    if (!disc) { mem_w32(transition, 1); return 0; }
     const u32 wanted = mem_r8(K_DISC_KINDS + mem_r32(transition + 8));
+    const s32 disc = disc_number_for(wanted);
+    if (!disc) { mem_w32(transition, 1); return 0; }
     if (wanted == 3 || disc == 3) { mem_w32(transition, 0); return 2; }
     if (disc == 4 || disc == -1) {
         if (wanted == 1) mem_w32(transition, mem_r32(transition + 4) ? 4 : 2);

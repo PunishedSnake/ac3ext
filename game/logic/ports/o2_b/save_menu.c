@@ -44,9 +44,9 @@ void o2_save_disc_prompt(void)
     GUEST_FRAME(frame, 32);
     mem_w8(scene() + 2398, 0);
     if (!o2_cards_poll_end()) return;
-    const s32 disc = disc_number();
-    if (!disc) { mem_w8(flags() + 1, 73); return; }
     const u32 required = required_disc();
+    const s32 disc = disc_number_for(required);
+    if (!disc) { mem_w8(flags() + 1, 73); return; }
     if (required == 3 || disc == 3) { mem_w8(dialog() + K_EXIT, 1); return; }
     if (disc == 4 || disc == -1) {
         if (required == 1) mem_w8(flags() + 1, mem_r8(dialog() + K_COUNTDOWN) + 70);

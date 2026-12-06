@@ -677,6 +677,19 @@ s32 disc_number(void)
     return v == 5 ? -1 : v;
 }
 
+/* AC3ext: the disc a check that wants disc `wanted` should see. On the
+ * joined disc (disc 1 with disc 2's streams, psx_cd_both_discs) either
+ * disc's content is in the drive, so it is the wanted one, as if the player
+ * had swapped. (Calling it the game's disc 3, which every check accepts,
+ * took the checks' other branch: the disc-2 cutscenes and missions then
+ * ran their streams without their scripts, subtitles stuck.) */
+s32 disc_number_for(u32 wanted)
+{
+    const s32 v = disc_number();
+    if ((v == 1 || v == 2) && (wanted == 1 || wanted == 2) && PSX_HW_PRESENT && psx_cd_both_discs()) return (s32)wanted;
+    return v;
+}
+
 /* 8002CB58 */
 bool kcd_stream_on_this_disc(u32 id)
 {

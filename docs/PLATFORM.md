@@ -335,11 +335,13 @@ them to 5 of 223, all on loading screens; worst music read inside a frame
 ### Disc 2 missions
 
 The joined DISC1.BIN holds both discs' streams, every disc-2 entry of
-ACE.SPH flagged "on this disc". kcd_read_index then calls the disc number 3
-(the game's own "both discs" value, which every disc check accepts) and
-`disc_both()` reports 1, so the briefing takes the mission's own disc as the
-one in the drive: the disc-2 missions (Zero Gravity on) no longer ask for a
-swap. Folders built before the full join (only 42 of the 210 disc-2 streams
+ACE.SPH flagged "on this disc", so `disc_both()` reports 1: the briefing
+takes the mission's own disc as the one in the drive, and the other disc
+checks (mission select, save prompt, cinematics) see the disc they want
+(`disc_number_for`), as if the player had swapped. The disc-2 missions (Zero
+Gravity on) no longer ask for a swap. (Reporting the game's disc 3 instead,
+which every check accepts, took those checks' other branch: disc-2
+cutscenes and missions ran their streams without their scripts.) Folders built before the full join (only 42 of the 210 disc-2 streams
 marked) need rebuilding with tools/resub_build.py.
 
 ### XA voices and the picture

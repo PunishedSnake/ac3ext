@@ -231,6 +231,7 @@ u32 direct_flat_quads(u32 list, u32 vertices, u32 packets, u32 orderTable, u32 d
 u32 direct_gouraud_quads(u32 list, u32 vertices, u32 packets, u32 orderTable, u32 depthShift);
 u32 direct_model_quads(u32 list, u32 vertices, u32 packets, u32 orderTable, u32 depthShift, bool gouraud);
 s32 disc_number(void);
+s32 disc_number_for(u32 wanted);
 u32 display_aircraft_list(u32 out);
 void display_buffers_alloc(u32 at);
 void display_buffers_alloc_recorded(u32 at);
