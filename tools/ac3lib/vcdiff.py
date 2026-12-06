@@ -33,6 +33,9 @@ class PatchError(Exception):
     pass
 
 
+last_error = ''   # why the last apply() returned False
+
+
 def _code_table():
     """RFC 3284's default code table: 256 entries of (type1, size1, mode1, type2, size2, mode2)."""
     t = [(RUN, 0, 0, NOOP, 0, 0)]
@@ -239,7 +242,9 @@ def apply(patch, source, out, progress=None):
     ok = False
     with open(source, 'rb') as sf:
         size = os.fstat(sf.fileno()).st_size
-        src = mmap.mmap(sf.fileno(), 0, access=mmap.ACCESS_READ) if size else b''
+        mm = mmap.mmap(sf.fileno(), 0, access=mmap.ACCESS_READ) if size else None
+        # (a view: a window's source segment, up to ~73 MB, is not copied)
+        src = memoryview(mm) if mm is not None else b''
         try:
             with open(tmp, 'w+b') as of:
                 written = 0
@@ -249,6 +254,8 @@ def apply(patch, source, out, progress=None):
                     except PatchError as e:
                         if 'not supported' in str(e) or 'not a VCDIFF' in str(e):
                             raise
+                        global last_error
+                        last_error = f'{e} (window at patch byte {r.p})'
                         return False
                     of.write(w)
                     written += len(w)
@@ -256,8 +263,12 @@ def apply(patch, source, out, progress=None):
                         progress(r.p * 100 // len(pdata))
             ok = True
         finally:
-            if size:
-                src.close()
+            if mm is not None:
+                try:
+                    src.release()
+                    mm.close()
+                except BufferError:   # (a view still held: closed when it goes)
+                    pass
             if not ok and os.path.exists(tmp):
                 os.remove(tmp)
     os.replace(tmp, out)

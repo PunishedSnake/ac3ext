@@ -123,6 +123,7 @@ def xdelta_apply(patch, source, out):
     """True if the patch was made for this source (and out was written).
     ac3lib.vcdiff reads xdelta3 patches itself; the xdelta3 program is only
     used for the rare kind it does not read (DJW / FGK compression)."""
+    vcdiff.last_error = ''
     try:
         return vcdiff.apply(patch, source, out)
     except vcdiff.PatchError as e:
@@ -134,6 +135,43 @@ def xdelta_apply(patch, source, out):
             os.remove(out)
         return False
     return True
+
+
+def which_disc(patch, d1, d2, out):
+    """(disc number or 0, whether it converts to v1.1) for a patch. A patch
+    for the other disc fails on its first window's checksum; any other
+    failure is reported and tried once more (one translation of three or
+    four was turned down at random on Windows, a different one each run)."""
+    for attempt in (1, 2):
+        why = []
+        for n, src in ((1, d1), (2, d2)):
+            try:
+                ok = xdelta_apply(patch, src, out)
+            except OSError as e:          # (a file held by another program, out of space, ...)
+                ok, vcdiff.last_error = False, f'{type(e).__name__}: {e}'
+            if ok:
+                conv = md5_of(out) == V11_MD5[n]   # (a v1.0 / Asian edition -> v1.1 patch: it applies to v1.1 too)
+                os.remove(out)
+                return n, conv
+            why.append(f'disc {n}: {vcdiff.last_error or "xdelta3 failed"}')
+        if all('checksum mismatch' in w or 'too short' in w for w in why):
+            return 0, False
+        print(f'patch {os.path.basename(patch)}: did not apply ({"; ".join(why)})' +
+              (', trying again' if attempt == 1 else ''))
+    return 0, False
+
+
+def xdelta_apply_twice(patch, source, out):
+    """xdelta_apply, once more if it failed (see which_disc)."""
+    for attempt in (1, 2):
+        try:
+            if xdelta_apply(patch, source, out):
+                return True
+        except OSError as e:
+            vcdiff.last_error = f'{type(e).__name__}: {e}'
+        if attempt == 1:
+            print(f'  {os.path.basename(patch)} did not apply ({vcdiff.last_error}), trying again')
+    return False
 
 
 def xdelta_target_name(patch):
@@ -326,20 +364,15 @@ def main():
         # 2. patch sets: which disc each patch is for
         sets = {}
         for p in patches:
-            out = os.path.join(tmp, 'probe.bin')
-            for n, src in ((1, d1), (2, d2)):
-                if xdelta_apply(p, src, out):
-                    if md5_of(out) == V11_MD5[n]:              # (a v1.0 / Asian edition -> v1.1 patch: it applies to v1.1 too)
-                        print(f'patch {os.path.basename(p)}: a conversion to v1.1, not a translation: skipped')
-                        break
-                    k = key_of(p)
-                    sets.setdefault(k, {})[n] = p
-                    print(f'patch {os.path.basename(p)}: disc {n} of set "{k}"')
-                    break
+            n, conv = which_disc(p, d1, d2, os.path.join(tmp, 'probe.bin'))
+            if conv:
+                print(f'patch {os.path.basename(p)}: a conversion to v1.1, not a translation: skipped')
+            elif n:
+                k = key_of(p)
+                sets.setdefault(k, {})[n] = p
+                print(f'patch {os.path.basename(p)}: disc {n} of set "{k}"')
             else:
                 print(f'patch {os.path.basename(p)}: not for these discs, skipped')
-            if os.path.exists(out):
-                os.remove(out)
 
         # 3. languages
         listed = []
@@ -352,8 +385,8 @@ def main():
                 lid += 'X'
             print(f'language {name} ({lid}):')
             p1, p2, merged = (os.path.join(tmp, x) for x in ('p1.bin', 'p2.bin', 'merged.bin'))
-            if not (xdelta_apply(s[1], d1, p1) and xdelta_apply(s[2], d2, p2)):
-                print('  patching failed, skipped')
+            if not (xdelta_apply_twice(s[1], d1, p1) and xdelta_apply_twice(s[2], d2, p2)):
+                print(f'  patching failed ({vcdiff.last_error}), skipped')
                 continue
             merge_discs(p1, p2, merged, log=lambda m: print('  ' + m))
             with open(os.path.join(a.out, 'LANG', lid + '.EXE'), 'wb') as f:
