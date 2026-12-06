@@ -162,29 +162,37 @@ static const struct { u32 field; u16 buttons; } test_script[] = {
 /* TESTPAD.TXT in the game folder replaces the built-in steps: one
  * "field buttons" pair per line (decimal field, hex PS1 buttons, active high;
  * 0008 Start, 2000 Circle, 4000 Cross, 0010 Up, 0040 Down, 0080 Left,
- * 0020 Right). Each step holds until the next. */
+ * 0020 Right). Each step holds until the next. An optional third value
+ * (hex) sets the left stick's vertical axis for the step (00 up .. FF down;
+ * 80 centred), for flying in tests. */
 FILE *storage_open_mode(const char *name, const char *mode);
-static struct { u32 field; u16 buttons; } file_script[512];
+static struct { u32 field; u16 buttons; u8 ly; } file_script[512];
 static int file_steps = -1;
 
+static u8 s_test_ly = 0x80;
 static u16 test_buttons(u32 field)
 {
     if (file_steps < 0) {
         file_steps = 0;
         FILE *f = storage_open_mode("TESTPAD.TXT", "r");
         if (f) {
-            unsigned fl, bt;
+            unsigned fl, bt, ly;
             char line[64];
-            while (file_steps < 512 && fgets(line, sizeof line, f))
-                if (sscanf(line, "%u %x", &fl, &bt) == 2)
-                    file_script[file_steps].field = fl, file_script[file_steps++].buttons = (u16)bt;
+            while (file_steps < 512 && fgets(line, sizeof line, f)) {
+                const int n = sscanf(line, "%u %x %x", &fl, &bt, &ly);
+                if (n < 2) continue;
+                file_script[file_steps].field = fl;
+                file_script[file_steps].buttons = (u16)bt;
+                file_script[file_steps++].ly = n == 3 ? (u8)ly : 0x80;
+            }
             fclose(f);
         }
     }
     if (file_steps > 0) {
         u16 held = 0;
+        s_test_ly = 0x80;
         for (int i = 0; i < file_steps && file_script[i].field <= field; i++)
-            held = file_script[i].buttons;
+            held = file_script[i].buttons, s_test_ly = file_script[i].ly;
         return held;
     }
     u16 held = 0;
@@ -210,5 +218,6 @@ void ps2_pad_poll(u32 field, struct psx_pad pads[2])
     }
 #ifdef AC3_TEST_SCRIPT
     pads[0].buttons = test_buttons(field);
+    if (s_test_ly != 0x80) { pads[0].ly = pads[0].ry = s_test_ly; pads[0].type = 0x73; }
 #endif
 }

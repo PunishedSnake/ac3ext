@@ -583,14 +583,16 @@ __attribute__((weak, aligned(64))) u8 g_libsdr_cb_data[8192];
  * through it. The writer keeps ahead of the voice's address (NAX): a sector
  * arriving goes in right after what was written, and silence is kept
  * written past that (the guard, not counted as written) so the voice never
- * plays a lap old data. The stream starts XA_LEAD_MIN behind (a cushion for
- * sectors that come a little late), and silence is never queued between
- * sectors after that: a voice that ran out plays the guard, and the writer
- * then moves to XA_LEAD_MIN ahead of it again. (It used to append silence
- * at every late sector, so each one pushed the rest of the stream later: in
- * the pilots' messages the voices fell up to half a second behind their
- * lips. Without the cushion, sectors arriving just in time cut the sound
- * every few seconds.) A stream silent for two seconds is keyed off.
+ * plays a lap old data. The voices are keyed on XA_START_FIELDS after the
+ * first sector came (a cushion of 50 ms for sectors that come a little
+ * late), and silence is never queued between sectors: a voice that ran out
+ * plays the guard and is keyed off; the next sector starts the stream again
+ * the same way, so a stall of the disc is a gap of its own length and no
+ * more. (Silence used to be put in as a cushion, a sector's worth or two:
+ * 0.1 to 0.4 s of delay at 18.9 kHz, the pilots' lips well ahead of their
+ * voices, and moving the writer up to a voice that ran out left a gap of up
+ * to a sector, the intro's sound cutting out every few seconds.) A stream
+ * silent for two seconds is keyed off.
  *
  * Volume: the CD input's volume and core 0's master volume, as on core 0
  * (the voices sit on core 1, after core 0's mix). The CD reverb send does
@@ -600,11 +602,15 @@ __attribute__((weak, aligned(64))) u8 g_libsdr_cb_data[8192];
 #define XA_RING        28u                /* sectors of each channel in a ring (1.5 s at 37.8 kHz) */
 #define XA_RING_BLKS   (XA_SECTOR_BLKS * XA_RING)
 #define XA_RING_BYTES  (XA_RING_BLKS * 16u)
-#define XA_LEAD_MIN    (2u * XA_SECTOR_BLKS)   /* keep this far ahead of the voice */
+#define XA_LEAD_MIN    (2u * XA_SECTOR_BLKS)   /* the guard's length */
+#define XA_START_FIELDS 3u
 #define XA_IDLE_FIELDS 120
 
 static struct {
-    int on;          /* the voices are keyed on */
+    int on;          /* a stream is in the ring */
+    int keyed;       /* the voices are playing it (else keyed on in start_in fields) */
+    u32 start_in;
+    u16 base_pitch, pitch;   /* (xa_voice_service steers the pitch by the lead) */
     u32 rate;        /* 37800 or 18900 */
     u32 w;           /* next block to write, of the ring */
     u32 idle;        /* fields since real data came */
@@ -640,23 +646,14 @@ static u32 xa_play_block(void)
     return off < XA_RING_BYTES ? off / 16u : 0;
 }
 
-/* How far the writer is ahead of the voice, in blocks. A voice that ran
- * past the writer (the disc paused longer than the lead) would read as a
- * nearly full ring; the writer then restarts a sector boundary ahead of it,
- * the blocks between holding what the voice played a ring ago (counted as
- * a resync; the service fills them with silence next). */
+/* How far the writer is ahead of the voice, in blocks (before the voices
+ * are keyed on: from the ring's start). A voice that ran past the writer,
+ * into the guard, reads as a nearly full ring: XA_RAN_OUT. */
+#define XA_RAN_OUT (XA_RING_BLKS - 4u * XA_SECTOR_BLKS)
 static u32 xa_lead(void)
 {
-    const u32 p = xa_play_block();
-    u32 lead = (xv.w + XA_RING_BLKS - p) % XA_RING_BLKS;
-    if (lead > XA_RING_BLKS - 4u * XA_SECTOR_BLKS) {
-        xv.w = (p / XA_SECTOR_BLKS + 1u) % XA_RING * XA_SECTOR_BLKS;
-        xa_guard();                                   /* (the cushion again: silence, then the writer) */
-        xv.w = (xv.w + XA_LEAD_MIN) % XA_RING_BLKS;
-        xv.resyncs++;
-        lead = (xv.w + XA_RING_BLKS - p) % XA_RING_BLKS;
-    }
-    return lead;
+    const u32 p = xv.keyed ? xa_play_block() : 0;
+    return (xv.w + XA_RING_BLKS - p) % XA_RING_BLKS;
 }
 
 /* n blocks (a whole number of sectors' worth) of one channel at ring block w */
@@ -686,9 +683,11 @@ void xa_voice_stop(void)
 {
     if (!ready || !xv.on)
         return;
-    set_switch(SD_CORE_1 | SD_SWITCH_KOFF, 3);
-    spu2_flush();
-    xv.on = 0;
+    if (xv.keyed) {
+        set_switch(SD_CORE_1 | SD_SWITCH_KOFF, 3);
+        spu2_flush();
+    }
+    xv.on = xv.keyed = 0;
 }
 
 /* a sector's blocks after what was written (silent: zeros of its length) */
@@ -713,17 +712,25 @@ int xa_voice_sector(const u8 *blocks, int stereo, u32 rate, int silent)
         return 0;
     if (xv.on && rate != xv.rate)
         xa_voice_stop();
+    if (xv.on && xv.keyed && xa_lead() > XA_RAN_OUT) {
+        xv.resyncs++;                                 /* (ran out: this sector starts it again) */
+        xa_voice_stop();
+    }
     if (!xv.on) {
-        /* a fresh ring from its start: the cushion's silence, this sector,
-         * the guard, key on */
+        /* a fresh ring from its start: this sector, the guard; keyed on
+         * XA_START_FIELDS later (xa_voice_service) */
         xv.w = 0;
         xv.rate = rate;
-        xa_guard();
-        xv.w = XA_LEAD_MIN;
         if (xa_append(blocks, stereo, silent) < 0)
             return 0;
         xa_guard();
-        const u16 pitch = (u16)((rate * 4096u + 24000u) / 48000u);
+        /* The drive hands sectors over at its rate per field of 60 a second
+         * (platform/cd.c), and NTSC has 59.94: played at the stream's own
+         * rate the voices ran 0.1% ahead of what came, ran out every half
+         * minute or so (the sound cut out) and pulled ahead of the movie.
+         * Rounded down, a hair slower than what comes. */
+        const u16 pitch = (u16)((u64)rate * 4096u * 1000u / (48000u * 1001u));
+        xv.pitch = xv.base_pitch = pitch;
         for (int v = 0; v < 2; v++) {
             const u16 voice = SD_VOICE(CORE1, v);
             set_param(voice | SD_VPARAM_PITCH, pitch);
@@ -732,16 +739,17 @@ int xa_voice_sector(const u8 *blocks, int stereo, u32 rate, int silent)
             set_addr(voice | SD_VADDR_SSA, XA_BASE + (u32)v * XA_RING_BYTES);
         }
         xa_voice_volumes();
-        set_switch(SD_CORE_1 | SD_SWITCH_KON, 3);
         spu2_flush();
         xv.on = 1;
+        xv.keyed = 0;
+        xv.start_in = XA_START_FIELDS;
         xv.starts++;
         xv.sectors++;
         xv.idle = 0;
         return 1;
     }
     const u32 n = stereo ? XA_SECTOR_BLKS : 2u * XA_SECTOR_BLKS;
-    if (xa_lead() + n >= XA_RING_BLKS - 4u * XA_SECTOR_BLKS) {
+    if (xa_lead() + n >= XA_RAN_OUT) {
         hw_stats.audio_errors++;   /* the ring is full: drop this one */
         xv.drops++;
         return 1;
@@ -755,9 +763,9 @@ int xa_voice_sector(const u8 *blocks, int stereo, u32 rate, int silent)
     return 1;
 }
 
-/* Once a field: a voice that ran past the writer (into the guard) has the
- * writer moved up ahead of it (xa_lead), with a fresh guard; key off a
- * stream silent for long. */
+/* Once a field: key a new stream's voices on when its cushion is in; key off
+ * a voice that ran past the writer (into the guard: the next sector starts
+ * the stream again) or a stream silent for long. */
 void xa_voice_service(void)
 {
     if (!ready || !xv.on)
@@ -766,16 +774,37 @@ void xa_voice_service(void)
         xa_voice_stop();
         return;
     }
-    const u32 resyncs = xv.resyncs;
+    if (!xv.keyed) {
+        if (xv.start_in && --xv.start_in) return;
+        set_switch(SD_CORE_1 | SD_SWITCH_KON, 3);
+        spu2_flush();
+        xv.keyed = 1;
+        return;
+    }
     const u32 lead = xa_lead();
-    if (xv.resyncs != resyncs) {
-        xv.silent_blocks += XA_SECTOR_BLKS;
-        xa_guard();
+    if (lead > XA_RAN_OUT) {
+        xv.resyncs++;
+        xa_voice_stop();
+        return;
+    }
+    {   /* Keep the lead near 60 ms: the pitch follows it by up to 1%
+         * (inaudible), so sectors that come a little unevenly, or a drive
+         * a hair slower than the voices, no longer run them dry. */
+        const s32 target = (s32)(xv.rate * 6u / 100u / 28u);
+        s32 d = (s32)lead - target;
+        if (d > target) d = target;
+        if (d < -target) d = -target;
+        const u16 want = (u16)((s32)xv.base_pitch + (s32)xv.base_pitch * d / (100 * target));
+        if (want != xv.pitch) {
+            xv.pitch = want;
+            set_param(SD_VOICE(CORE1, 0) | SD_VPARAM_PITCH, want);
+            set_param(SD_VOICE(CORE1, 1) | SD_VPARAM_PITCH, want);
+        }
     }
     static u32 fields;
     if (++fields % 600 == 0)
-        rt_log("xa voices: %u sectors, %u started, %u dropped, %u resyncs, ~%u silent blocks; lead %u\n",
-               xv.sectors, xv.starts, xv.drops, xv.resyncs, xv.silent_blocks, lead);
+        rt_log("xa voices: %u sectors, %u started, %u dropped, %u ran out; lead %u\n",
+               xv.sectors, xv.starts, xv.drops, xv.resyncs, lead);
 }
 
 /* the CD input's volume and core 0's master volume, for the XA voices */

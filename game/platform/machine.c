@@ -157,6 +157,8 @@ u32 psx_pad_enable_com(u32 mode)
 
 /* ---- the field clock (libetc VSync, root counters) -------------------- */
 
+u32 psx_field_count(void) { return g_psx.field; }
+
 void psx_field_advance(void)
 {
     if (g_psx.on_vblank)

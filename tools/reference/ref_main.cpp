@@ -8,7 +8,8 @@
 //
 //   ac3ref "<...> (Disc 1) (v1.1).bin" [options]
 //     --fields N        stop at field (vblank) N            (default 3000)
-//     --pad SCRIPT      "field:buttons,..." held from that field (hex, PS1 pad bits)
+//     --pad SCRIPT      "field:buttons[:stick],..." held from that field (hex, PS1 pad
+//                       bits; stick: both sticks' vertical axis, 00 up .. FF down)
 //     --tap F,STEP,B    from field F, tap buttons B every STEP fields
 //     --dump DIR        write VRAM as DIR/vram_<field>.ppm ...
 //     --every K         ... every K fields                  (default 300)
@@ -59,6 +60,7 @@ namespace {
 struct PadEvent {
     u32 field;
     u16 buttons;
+    u8 stick;
 };
 
 // FNV-1a, 64-bit: stable across hosts, cheap enough to run every field.
@@ -97,7 +99,9 @@ std::vector<PadEvent> parse_pad_script(const char *text)
         const u32 field = static_cast<u32>(std::strtoul(p, &end, 10));
         if (*end != ':') break;
         const u16 buttons = static_cast<u16>(std::strtoul(end + 1, &end, 16));
-        events.push_back({field, buttons});
+        u8 stick = 0x80;
+        if (*end == ':') stick = static_cast<u8>(std::strtoul(end + 1, &end, 16));
+        events.push_back({field, buttons, stick});
         p = *end == ',' ? end + 1 : end;
         if (!*end) break;
     }
@@ -194,12 +198,14 @@ int main(int argc, char **argv)
     // Pad: the script's latest line at or before this field, plus periodic taps.
     machine.poll_input = [&](u32 field, machine::PadInput pads[2]) {
         u16 held = 0;
+        u8 stick = 0x80;
         for (const PadEvent &e : pad_script)
-            if (field >= e.field) held = e.buttons;
+            if (field >= e.field) held = e.buttons, stick = e.stick;
         if (tap_step && field >= tap_from && (field - tap_from) % tap_step < 6) held |= tap_buttons;
         pads[0] = machine::PadInput{};
         pads[0].connected = true;
         pads[0].buttons = held;
+        pads[0].ly = pads[0].ry = stick;
     };
 
     std::FILE *wav = wav_path.empty() ? nullptr : std::fopen(wav_path.c_str(), "wb");

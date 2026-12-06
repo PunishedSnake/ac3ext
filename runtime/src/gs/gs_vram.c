@@ -341,12 +341,27 @@ void gsb_vram_written(int x, int y, int w, int h)
 /* A palette at (x, y), n entries, from the image: TEXCLUT (CSM2) into
  * *texclut, the CBP returned; 0 when it is not there (the framebuffer
  * area, or a target drew over it: the palette cache serves it). */
+/* Tiles the game copies palettes into while it draws (VRAM -> VRAM copies:
+ * the terrain's fog palettes, a set per depth band, rewritten between
+ * ordering-table entries): their palettes go through the palette cache,
+ * which keys them by their colours. Taken from the image, a band's palette
+ * kept the CLUT of the band before wherever the draw state was not set again
+ * for an unchanged palette position (batched terrain): looking down, the
+ * near ground came out in the far bands' fog colour, untextured. */
+static uint8_t s_tile_copied[128];
+void gsb_note_copy_dest(int x, int y, int w, int h)
+{
+    if (w <= 0 || h <= 0) return;
+    for (int ty = y >> 6; ty <= (y + h - 1) >> 6; ty++)
+        for (int tx = x >> 6; tx <= (x + w - 1) >> 6; tx++) s_tile_copied[(ty & 7) * 16 + (tx & 15)] = 1;
+}
+
 static int vram_image_clut(int x, int y, int n, uint64_t *texclut)
 {
     if (x < IMG_X0 || x + n > 1024) { s_clut_cache++; return 0; }
     y &= 511;
     for (int tx = x >> 6; tx <= (x + n - 1) >> 6; tx++)
-        if (s_tile_gs[(y >> 6) * 16 + tx]) { s_clut_cache++; return 0; }
+        if (s_tile_gs[(y >> 6) * 16 + tx] || s_tile_copied[(y >> 6) * 16 + tx]) { s_clut_cache++; return 0; }
     s_clut_img++;
     *texclut = GS_SET_TEXCLUT(IMG_FBW, (x - IMG_X0) >> 4, y);
     return IMG_BLK;
@@ -408,6 +423,24 @@ static int img_from_target(int t, int sx, int sy, int dx, int dy, int w, int h)
     s_img_from_target++;
     return 1;
 }
+
+#ifdef AC3_TEST_SCRIPT
+/* Test builds: the whole PS1 VRAM as the CPU side would read it, into
+ * VRAM_<n>.BIN in the game folder (1024x512 little-endian 15-bit). */
+#include <stdio.h>
+FILE *storage_open_mode(const char *name, const char *mode);
+void gsb_debug_dump_vram(unsigned n)
+{
+    static uint16_t row[1024];
+    char name[32];
+    snprintf(name, sizeof name, "VRAM_%u.BIN", n);
+    FILE *f = storage_open_mode(name, "wb");
+    if (!f) return;
+    target_readback(0, 0, 1024, 512);
+    for (int y = 0; y < 512; y++) { vram_read(0, y, 1024, 1, row, 1024); fwrite(row, 2, 1024, f); }
+    fclose(f);
+}
+#endif
 
 /* Once: the image cleared (PS1 VRAM starts out black), the cache empty. */
 static void vram_store_init(void)

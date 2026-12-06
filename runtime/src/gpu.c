@@ -1,3 +1,4 @@
+#include <stdio.h>
 /* PS1 GPU front end: GPUSTAT, GP0/GP1 packet parsing, VRAM transfers, DMA2.
  *
  * Primitives are drawn by the reference software rasteriser (gpu_raster.c)
@@ -315,6 +316,7 @@ static void exec_gp0_impl(void)
 #endif
         int ee = 1;
 #ifdef AC3_GS
+        { void gsb_note_copy_dest(int x, int y, int w, int h); gsb_note_copy_dest((int)dx, (int)dy, (int)w, (int)h); }
         ee = !gsb_copy((int)sx, (int)sy, (int)dx, (int)dy, (int)w, (int)h);   /* GS-drawn source: EE copy stays stale */
 #endif
         if (ee) {
@@ -532,7 +534,29 @@ static void gpu_dma_linked_list_impl(uint32_t addr);
 /* The GTE's per-vertex notes (sub-pixel fractions, terrain depth) are kept
  * for the list being drawn: a new generation after each list. */
 __attribute__((weak)) void gte_subpixel_frame(void) {}
-void gpu_dma_linked_list(uint32_t addr) { ZONE(Z_GPU_LIST); PROF_D(uint32_t t0 = prof_now();) PROF_IN(4); gpu_dma_linked_list_impl(addr); gte_subpixel_frame(); PROF_OUT(); PROF_D(g_ll_cyc += prof_now() - t0;) }
+#if defined(AC3_TEST_SCRIPT) && defined(AC3_GS)
+/* Test builds: VRAMDUMP.TXT in the game folder lists fields ("6600" per
+ * line); the VRAM is written after the first list drawn at or past each. */
+void gsb_debug_dump_vram(unsigned n);
+uint32_t psx_field_count(void);
+FILE *storage_open_mode(const char *name, const char *mode);
+static void debug_vram_dumps(void)
+{
+    static int loaded; static unsigned at[16]; static int n, next;
+    if (!loaded) {
+        loaded = 1;
+        FILE *f = storage_open_mode("VRAMDUMP.TXT", "r");
+        if (f) { unsigned v; while (n < 16 && fscanf(f, "%u", &v) == 1) at[n++] = v; fclose(f); }
+    }
+    if (next < n && psx_field_count() >= at[next]) { gsb_debug_dump_vram(at[next]); next++; }
+}
+#endif
+void gpu_dma_linked_list(uint32_t addr) { ZONE(Z_GPU_LIST); PROF_D(uint32_t t0 = prof_now();) PROF_IN(4); gpu_dma_linked_list_impl(addr); gte_subpixel_frame();
+#if defined(AC3_TEST_SCRIPT) && defined(AC3_GS)
+    debug_vram_dumps();
+#endif
+ PROF_OUT(); PROF_D(g_ll_cyc += prof_now() - t0;) }
+
 static void gpu_dma_linked_list_impl(uint32_t addr)
 {
     ZONE(Z_G_WALK);

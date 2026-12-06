@@ -53,6 +53,7 @@ FILE *storage_open_mode(const char *name, const char *mode);   /* runtime/src/st
 typedef struct { u32 lba, count, source; s32 msf_delta; } DeltaRun;
 
 static FILE *image;                 /* DISC1.BIN */
+static int s_both = -1;             /* disc_both(), once known */
 static u32 image_sectors;           /* of the disc the game sees */
 static FILE *delta;                 /* the language's .DLT, or NULL */
 static DeltaRun *runs;
@@ -497,6 +498,7 @@ static int open_delta(const char *path)
  * one is given. The game cannot start without it. */
 int disc_open_language(const char *delta_path)
 {
+    s_both = -1;
     ahead_close();
     if (delta) fclose(delta);
     if (image) fclose(image);
@@ -601,5 +603,31 @@ int disc_find(const char *name, u32 *lba, u32 *size)
 
 /* One image holds both discs' data: nothing to follow. */
 void disc_note_read(u32 lba) { (void)lba; }
-u32  disc_both(void) { return 0; }
 void disc_follow(u32 number) { (void)number; }
+
+/* The booted disc (1) when the image is the joined one (every disc-2
+ * stream in ACE.SPH flagged "on this disc", tools/ac3lib/merge.py), else 0.
+ * The briefing then takes the mission's own disc as the one in the drive
+ * (o2_brief_disc_check), and kcd_read_index calls the disc 3, the game's
+ * disc that holds both, for its other disc checks: the disc-2 missions
+ * (Zero Gravity on) asked for a disc swap that can never come. */
+u32 disc_both(void)
+{
+    if (s_both >= 0) return (u32)s_both;
+    s_both = 0;
+    u32 lba, size;
+    if (!disc_find("ACE.SPH", &lba, &size) || size < 24) return 0;
+    static u8 sec[DISC_WHOLE_SECTOR];
+    u32 cached = ~0u, other = 0, here = 0;
+    for (u32 at = 20; at + 4 <= size; at += 8) {
+        if (at / 2048 != cached) {
+            cached = at / 2048;
+            if (!disc_read(lba + cached, sec)) return 0;
+        }
+        const u8 *p = sec + 12 + at % 2048;              /* (flags sit at 4 mod 8: never across sectors) */
+        const u32 flags = rd32(p);
+        if (flags & 0x40000000u) { other++; if (flags & 0x80000000u) here++; }
+    }
+    s_both = other && here == other;
+    return (u32)s_both;
+}

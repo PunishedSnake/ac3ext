@@ -332,6 +332,23 @@ PCSX2, same mission: slow (over 1.1 s) 60-frame intervals went from most of
 them to 5 of 223, all on loading screens; worst music read inside a frame
 0.25 ms (was 1.8 s).
 
+### Disc 2 missions
+
+The joined DISC1.BIN holds both discs' streams, every disc-2 entry of
+ACE.SPH flagged "on this disc". kcd_read_index then calls the disc number 3
+(the game's own "both discs" value, which every disc check accepts) and
+`disc_both()` reports 1, so the briefing takes the mission's own disc as the
+one in the drive: the disc-2 missions (Zero Gravity on) no longer ask for a
+swap. Folders built before the full join (only 42 of the 210 disc-2 streams
+marked) need rebuilding with tools/resub_build.py.
+
+### XA voices and the picture
+
+The XA voices are keyed on 50 ms after a stream's first sector, never get
+silence queued between sectors, and their pitch follows how far the writer
+is ahead (up to 1%), so they neither drift behind the movie nor run dry; a
+voice that does run out is keyed off and the next sector starts it again.
+
 ### Experimental USB disc read-ahead
 
 Default is off. To A/B on the same ELF, make an empty `DISCFAST.CFG` alongside
