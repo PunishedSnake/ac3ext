@@ -35,6 +35,7 @@ def main():
         run(cc, tmp, "poly_pool", include + r"""
 #define ZONE(x) ((void)0)
 #define rt_fatal(...) abort()
+#define rt_log(...) ((void)0)
 typedef struct { uint8_t n,frac[4],fvalid,fade,band; uint32_t w[12]; int32_t depth; uint16_t vz[4],next,slot; } NativePoly;
 static uint32_t ram_words[0x80000];
 static uint8_t *g_ram = (uint8_t *)ram_words;

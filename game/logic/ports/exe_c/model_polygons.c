@@ -207,7 +207,9 @@ u32 model_polygon_list(u32 work, bool quad, u32 colourPath)
             s32 deepest = 0;
             const u32 zshift = mem_r32(work + 12) & 31u;
             for (u32 k = 0; k < (quad ? 4u : 3u); ++k) {
-                const s32 z = (s32)((u32)mem_r16(work + K_DEPTHS + 2 * vertex[k]) >> zshift);
+                const u32 raw = mem_r16(work + K_DEPTHS + 2 * vertex[k]);
+                s32 z = (s32)(raw >> zshift);
+                if (raw && !z) z = 1;            /* (a depth, however near: 0 reads as no depth) */
                 vz[k] = (u16)z;
                 if (z > deepest) deepest = z;
             }

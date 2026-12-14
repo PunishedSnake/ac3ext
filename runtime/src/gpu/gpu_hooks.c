@@ -324,8 +324,12 @@ static inline void key_node(uint32_t addr)
 static void native_add(NativePool *pl, uint32_t slot, const uint32_t *words, uint32_t n, const uint16_t *frac, int32_t depth, uint32_t fade,
                        const uint16_t *vz, uint32_t band, uint16_t *link)
 {
-    if (slot >= 4096 || !link || !n || n > 12)
-        rt_fatal("GPU: invalid native polygon slot %u, words %u", (unsigned)slot, (unsigned)n);
+    if (slot >= 4096 || !link || !n || n > 12) {
+        /* (a bad slot or size from a caller: dropped and logged, not a stop) */
+        static unsigned logged;
+        if (logged++ < 8) rt_log("GPU: native polygon dropped: slot %u, words %u\n", (unsigned)slot, (unsigned)n);
+        return;
+    }
     if (pl->count == pl->capacity) {
         int cap = pl->capacity ? 2 * pl->capacity : NP_INITIAL;
         if (cap > 65535) cap = 65535;

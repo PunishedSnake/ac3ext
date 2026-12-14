@@ -99,7 +99,11 @@ static void pace_field(void)
     const int32_t ahead = (int32_t)(s_due - s_vsyncs);
     g_behind = ahead < -1;                              /* SPU drops to linear interpolation */
 #ifdef AC3_NATIVE_PS2
-    if (s_vblank_sampled && ahead < 0) hw_stats.missed_vblanks += (uint32_t)-ahead;
+    /* (only lag new since the last field: the whole lag again each late
+     * field counted one missed blank many times) */
+    { static int32_t lag; const int32_t now = ahead < 0 ? -ahead : 0;
+      if (s_vblank_sampled && now > lag) hw_stats.missed_vblanks += (uint32_t)(now - lag);
+      lag = now; }
     s_vblank_sampled = 1;
 #endif
     if (ahead < -6) {
