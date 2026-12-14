@@ -77,7 +77,10 @@ void gsb_line(RasterState *rs, uint32_t c0, uint32_t xy0, uint32_t c1, uint32_t 
         mark_drawn(rs);
         state_note(rs, &p, 2);
     }
-    const int zm = entry_zmode();
+    /* (lines keep no test: one depth for a line that can run from the
+     * horizon to the camera, the Electrosphere's grid, hid it behind nearer
+     * things along its whole length) */
+    const int zm = 0;
     const uint32_t zv = zm ? entry_zval() : 0;
     z_apply(zm);
     ad(GS_REG_PRIM, prim_bits(1, &p));

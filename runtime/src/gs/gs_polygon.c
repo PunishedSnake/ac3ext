@@ -133,6 +133,10 @@ void gsb_polygon(RasterState *rs, const uint32_t *cmd)
         }
     }
     squeeze_begin(rs);
+    /* a polygon over the whole width (a screen effect: the Electrosphere's
+     * darkening and colour layers; full-width bars) is not squeezed: it
+     * covered only the 4:3 middle of a 16:9 picture */
+    if (s_sq && !s_sq_part && minx <= rs->clip_x0 && maxx > rs->clip_x1) s_sq = 0;
     if (s_sq && fbtex_of(&p) >= 0) s_sq = 0;          /* (the screen as a texture: an effect over all of it) */
     if (!state_again(rs, &p, 0)) {
         apply_state(rs, &p, 0);
@@ -156,6 +160,32 @@ void gsb_polygon(RasterState *rs, const uint32_t *cmd)
     for (int i = 0; persp && i < n; i++)
         persp = vz[i] > 0;
     if (s_fb_t >= 0) persp = 0;                        /* (UVs in the target's pixels) */
+    /* A flat quad whose texture runs backwards (a mirrored image: the
+     * radar map is one quarter drawn four ways): the PS1 never samples the
+     * texel at the right or bottom edge's U or V (that edge is not drawn),
+     * and its last pixel samples a whole step in. Drawn at 2x the last
+     * target pixel came within half a step and sampled that edge texel:
+     * the next quarter's edge, a dark line along the radar's right and
+     * bottom. The edge's U (V) moves one texel in. */
+    if (quad && tex && !persp && s_fb_t < 0 && (s_sfx > (1 << 16) || s_sfy > (1 << 16))) {
+        int ux = 1, vy_ = 1;                          /* U a function of X only, V of Y only */
+        for (int i = 0; i < n; i++)
+            for (int j = i + 1; j < n; j++) {
+                if (vx[i] == vx[j] && vu[i] != vu[j]) ux = 0;
+                if (vy[i] == vy[j] && vv[i] != vv[j]) vy_ = 0;
+            }
+        if (ux && vy_ && maxx > minx && maxy > miny) {
+            int ul = -1, ur = -1, vt = -1, vb = -1;
+            for (int i = 0; i < n; i++) {
+                if (vx[i] == minx) ul = vu[i]; else if (vx[i] == maxx) ur = vu[i];
+                if (vy[i] == miny) vt = vv[i]; else if (vy[i] == maxy) vb = vv[i];
+            }
+            for (int i = 0; i < n; i++) {
+                if (vx[i] == maxx && ur >= 0 && ur < ul) vu[i]++;
+                if (vy[i] == maxy && vb >= 0 && vb < vt) vv[i]++;
+            }
+        }
+    }
     const uint64_t prim = prim_bits(quad ? 4 : 3, &p);
     AD_PUT(q, GS_REG_PRIM, persp ? prim & ~(1ull << 8) : prim);   /* quad = strip 0-1-2, 1-2-3 */
     const int base_u = 0, base_v = 0;                  /* (UVs are within the cached 256x256 page) */

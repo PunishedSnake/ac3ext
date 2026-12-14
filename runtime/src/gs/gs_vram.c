@@ -433,13 +433,19 @@ static int img_from_target(int t, int sx, int sy, int dx, int dy, int w, int h, 
         for (int tx = sx >> 6; tx <= (sx + w - 1) >> 6; tx++) drawn |= s_tile_gs[((sy >> 6) & 7) * 16 + (tx & 15)];
         if (!drawn) return 0; }
     if (s_tile_gs[(dy >> 6) * 16 + (dx >> 6)]) return 0;      /* (a target over the image there) */
-    int k = haze_slot_of(dx, dy);
-    if (k < 0) {
-        k = 0;
-        for (int i = 1; i < HAZE_SLOTS; i++)
-            if (!s_haze[i].valid || (s_haze[k].valid && s_haze[i].used < s_haze[k].used)) k = i;
-        s_haze[k].x = (int16_t)dx; s_haze[k].y = (int16_t)dy; s_haze[k].valid = 1; s_haze[k].used = ++s_haze_clock;
-    }
+    /* A new slot for every copy, the least recently used, even when the
+     * same palette row was copied to a moment ago (the haze copies every
+     * puff to the one row 352,299): with the same palette address again,
+     * PCSX2 keeps the palette it already loaded however TEX0 asks (its
+     * CLUT cache sees no write to that address in a GS-local copy), and
+     * every puff after the first was drawn with the first one's colours:
+     * the flame's white in blocks far below it. */
+    const int old = haze_slot_of(dx, dy);
+    if (old >= 0) s_haze[old].valid = 0;
+    int k = old == 0 ? 1 : 0;
+    for (int i = 0; i < HAZE_SLOTS; i++)
+        if (i != old && (!s_haze[i].valid || (s_haze[k].valid && s_haze[i].used < s_haze[k].used))) k = i;
+    s_haze[k].x = (int16_t)dx; s_haze[k].y = (int16_t)dy; s_haze[k].valid = 1; s_haze[k].used = ++s_haze_clock;
     const int slot = HAZE_SLOT0 + k;
     if (s_world_z && s_entry > s_copy_slot) s_copy_slot = s_entry;   /* (the opaque batch keeps beyond it) */
     const HiresTarget *a = &s_hr[t];

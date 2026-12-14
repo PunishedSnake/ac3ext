@@ -405,6 +405,30 @@ source's own otherwise, never into the PS1 VRAM image: drawn into the image,
 PCSX2's hardware renderers took its page for a render target and textured
 the player's aircraft and the sun's flare from that copy, which flickered.
 Without the STP bit the puffs came out as solid blocks of the flame's white.
+Every copy takes the least recently used of the 16 slots, even when the
+game copies to the same palette row as the puff before (it always does):
+with the same palette address again, PCSX2 keeps the palette it already
+loaded whatever TEX0 asks (a GS-local copy is not a write its CLUT cache
+sees), and every puff after the first was drawn with the first one's
+colours, so blocks of the flame's white trailed below the engines and over
+the aircraft (it looked see-through). With a slot per puff the result
+matches the PS1 frame for frame.
+
+### Mirrored textures at 2x
+
+A flat quad whose texture runs backwards (the radar map is one quarter
+drawn four ways) never samples, on the PS1, the texel at its right or
+bottom edge's U or V: that edge is not drawn, and the last pixel samples a
+whole step in. At 2x the last target pixel came within half a step and
+sampled the edge texel (the next quarter's edge): a dark line along the
+radar's right and bottom. Such an edge's U (V) moves one texel in.
+
+### Full-width polygons in the widescreen HUD
+
+A polygon spanning the whole draw width in the HUD's part of the frame (a
+screen effect, a full-width bar) is not squeezed to 4:3, as full-width
+rectangles already were: the Electrosphere's darkening and colour layers
+covered only the 4:3 middle of a 16:9 picture.
 
 ### The screen as a texture
 
@@ -455,9 +479,9 @@ rules keep that equal to what the PS1's ordering table gives:
   entries more than 16 beyond the nearest haze copy of the frames before
   (for half a second after the last); the rest draws in order.
 
-The haze puffs still differ from the PS1's: they come out paler (they
-pick up the flames' colours where the PS1's show the ground). Under
-investigation.
+Lines keep no depth test: one depth for a line that can run from the
+horizon to the camera (the Electrosphere's grid) hid all of it behind
+nearer things.
 
 ### Palette switches and sub-pixel corners of native polygons
 
