@@ -191,7 +191,7 @@ int g_gs_zsort;                 /* experimental: whole-frame texture sort with t
 #include <stdlib.h>
 #define NP_INITIAL 1024
 #define VUT_Q 2048
-#define KEY_N 512
+#define KEY_N 2048
 typedef struct {
     uint32_t ot; int lists, count, drawn, world; uint16_t head[4096]; int capacity; uint8_t *done; NativePoly *p;
     /* the VU1 terrain's quads (gs_vu1_terrain.c), waiting per entry */
@@ -243,7 +243,12 @@ void display_native_poly(uint32_t ot, uint32_t slot, const uint32_t *words, uint
     uint16_t *link = slot < 4096 ? &pl->head[slot] : NULL;
     if (link) {          /* the entry already has the game's packets: before the newest of them */
         const uint32_t e = (pl->ot + 4u * slot) & 0x1FFFFC, first = ((const uint32_t *)g_ram)[e >> 2] & 0xFFFFFF;
-        if (first != ((pl->ot + 4u * slot - 4u) & 0xFFFFFF) && first != 0xFFFFFF) link = key_link(pl, first);
+        if (first != ((pl->ot + 4u * slot - 4u) & 0xFFFFFF) && first != 0xFFFFFF) {
+            /* (the table full: drawn at the entry, as before. A NULL here
+             * stopped the game: the Electrosphere's dense frames filled it) */
+            uint16_t *k = key_link(pl, first);
+            if (k) link = k;
+        }
     }
     native_add(pl, slot, words, n, frac, depth, fade, vz, band, link);
 }
@@ -277,6 +282,24 @@ void display_native_local(uint32_t ot, uint32_t slot, uint32_t node, const uint3
     uint16_t *link = key_link(pl, node);
     if (!link) link = slot < 4096 ? &pl->head[slot] : NULL;
     native_add(pl, slot, words, n, frac, depth, 0, vz, 0, link);
+}
+/* The world's walk is over: polygons waiting for a node it never reached
+ * (a packet the game took out again, an aircraft table not linked in) are
+ * drawn now rather than lost. The opaque batch covered most; half-transparent
+ * ones (canopies, effects) went missing. */
+static void key_flush_all(void)
+{
+    for (int k = 0; k < 2; k++) {
+        NativePool *pl = &s_np[k];
+        if (!pl->nkey) continue;
+        for (int i = 0; i < KEY_N; i++)
+            if (pl->kaddr[i] && pl->khead[i]) {
+#ifdef AC3_GS
+                gsb_native_polys(&s_rs, pl->p, pl->khead[i], pl->done);
+#endif
+                pl->khead[i] = 0;
+            }
+    }
 }
 /* the walk at node addr: the polygons that go before it */
 static inline void key_node(uint32_t addr)
@@ -640,6 +663,7 @@ static inline void hud_node(uint32_t addr)
     if (s_hud_lists && (addr == s_hud_ot[0] || addr == s_hud_ot[1])) {
         for (int k = 0; k < 2 && !s_cmd_len; k++)
             if (s_nears[k].lists && s_nears[k].next < s_nears[k].n) near_flush(&s_nears[k], 0);
+        if (!s_cmd_len) key_flush_all();
         vut_finish();
         s_in_hud = 1; s_world_on = 0; s_walk_pl = NULL; gsb_set_world_z(0); gsb_set_entry(-1); }
     for (int k = 0; k < 2; k++)
