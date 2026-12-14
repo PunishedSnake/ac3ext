@@ -92,14 +92,16 @@ void gsb_vu_terrain(RasterState *rs, const VutQuad *const *quads, int n, const V
     float *sc = (float *)&b[1], *of = (float *)&b[2], *cu = (float *)&b[3], *k4 = (float *)&b[5];
     float off_saved[4];
     const float fx = (float)s_sfx / 65536.0f, fy = (float)s_sfy / 65536.0f;
+    /* Z = sz sc.z + of.z + cu.w / sz, min 65535 (k4.w): classic -sz/4 + 65535,
+     * reciprocal C / sz (gs_core.c, zval_sz) */
     sc[0] = fx; sc[1] = fy; sc[2] = -0.25f; sc[3] = 1.0f / 256.0f;
     of[0] = 16384.0f + 16.0f * (float)rs->off_x * fx; of[1] = 16384.0f + 16.0f * (float)rs->off_y * fy;
     of[2] = 65535.0f; ((uint32_t *)of)[3] = 0;
     memcpy(off_saved, of, 16);
     for (int c = 0; c < 3; c++) cu[c] = (float)mats->fc[c] / 65536.0f;
-    cu[3] = 1.0f;
+    cu[3] = g_gs_depth ? Z_C : 1.0e30f;
     b[4].lo = GIF_TAG(0, 1, 0, 0, 0, 0); b[4].hi = 0;                  /* EOP */
-    k4[0] = 1.0f / 4096.0f; k4[1] = 128.0f; k4[2] = 255.0f; k4[3] = 0.0f;
+    k4[0] = 1.0f / 4096.0f; k4[1] = 128.0f; k4[2] = 255.0f; k4[3] = 65535.0f;
     for (int m = 0; m < mats->n; m++) {
         qword *e = &b[1 + VUT_MAT0 + 6 * m];
         e[0].lo = GIF_TAG(4, 1, 0, 0, 0, 1); e[0].hi = GIF_AD;

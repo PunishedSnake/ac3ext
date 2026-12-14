@@ -12,9 +12,9 @@
 ;   6      depth cue (fc_r, fc_g, fc_b in 1/65536 units, 1/4096)
 ;   7      depth cue factor (A, QMAX, K1, K0): ir0 = K0 + K1 min(A / vz, QMAX), 0..4096
 ;   8      fade (kf, -, 121, farthest): alpha = (farthest - vz) kf, 0..255
-;   9      (-1/4, 65279, 4096, 255): Z = 65279 - vz / 4
+;   9      (-1/4, 65279, 4096, 255): Z = 65279 - vz / 4 classic; (0, 0, ...) reciprocal
 ;   10     (65520, 65520, 0, -1): the GS coordinate limit
-;   11     (128, 1/256, 0, 0)
+;   11     (128, 1/256, C, 65535): Z += C Q (reciprocal: C / vz), at most 65535
 ;   12     EOP tag
 ;   13+6m  material m: a GIF A+D packet (TEXCLUT, TEX0, ALPHA, ZBUF), the quad tag
 ;   109+i  vertex i: (x, y, z, -) model space; transformed: (X, Y, vz, Q = 1/vz),
@@ -285,10 +285,13 @@ same:
 	sub.xyz VF07, VF07, VF08		NOP
 	maxx.w VF27, VF27, VF00x		NOP
 	addy.z VF20, VF20, VF24y		NOP
+	mulw.z VF31, VF15, VF02w		NOP
+	add.z VF20, VF20, VF31			NOP
 	addw.z VF06, VF00, VF02w		NOP
 	add.xyz VF07, VF07, VF17		NOP
 	miniw.w VF27, VF27, VF24w		NOP
 	maxx.z VF20, VF20, VF00x		NOP
+	miniw.z VF20, VF20, VF15w		NOP
 	NOP					NOP
 	maxx.xyz VF07, VF07, VF00x		NOP
 	subx.w VF27, VF27, VF15x		NOP
@@ -330,10 +333,13 @@ same:
 	sub.xyz VF07, VF07, VF08		NOP
 	maxx.w VF27, VF27, VF00x		NOP
 	addy.z VF20, VF20, VF24y		NOP
+	mulw.z VF31, VF15, VF03w		NOP
+	add.z VF20, VF20, VF31			NOP
 	addw.z VF06, VF00, VF03w		NOP
 	add.xyz VF07, VF07, VF17		NOP
 	miniw.w VF27, VF27, VF24w		NOP
 	maxx.z VF20, VF20, VF00x		NOP
+	miniw.z VF20, VF20, VF15w		NOP
 	NOP					NOP
 	maxx.xyz VF07, VF07, VF00x		NOP
 	subx.w VF27, VF27, VF15x		NOP
@@ -377,10 +383,13 @@ same:
 	sub.xyz VF07, VF07, VF08		NOP
 	maxx.w VF27, VF27, VF00x		NOP
 	addy.z VF20, VF20, VF24y		NOP
+	mulw.z VF31, VF15, VF04w		NOP
+	add.z VF20, VF20, VF31			NOP
 	addw.z VF09, VF00, VF04w		NOP
 	add.xyz VF07, VF07, VF17		NOP
 	miniw.w VF27, VF27, VF24w		NOP
 	maxx.z VF20, VF20, VF00x		NOP
+	miniw.z VF20, VF20, VF15w		NOP
 	NOP					NOP
 	maxx.xyz VF07, VF07, VF00x		NOP
 	subx.w VF27, VF27, VF15x		NOP
@@ -422,9 +431,12 @@ same:
 	sub.xyz VF07, VF07, VF08		NOP
 	maxx.w VF27, VF27, VF00x		NOP
 	addy.z VF20, VF20, VF24y		NOP
+	mulw.z VF31, VF15, VF05w		NOP
+	add.z VF20, VF20, VF31			NOP
 	add.xyz VF07, VF07, VF17		NOP
 	miniw.w VF27, VF27, VF24w		NOP
 	maxx.z VF20, VF20, VF00x		NOP
+	miniw.z VF20, VF20, VF15w		NOP
 	NOP					NOP
 	maxx.xyz VF07, VF07, VF00x		NOP
 	subx.w VF27, VF27, VF15x		NOP

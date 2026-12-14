@@ -260,10 +260,8 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
                 vuv[v] = tex ? (g ? cmd[3 * v + 2] : cmd[2 * v + 2]) : 0;
                 vxy[v] = ((uint32_t)vx[v] & 0xFFFF) | (uint32_t)vy[v] << 16;
                 vf[v] = (np->fvalid >> v) & 1 ? np->frac[v] : 0;
-                if (zmode) {
-                    const int z = np->band == 2 ? np->vz[v] + 256 : np->vz[v] >> 2;
-                    vzin[v] = (uint32_t)(z > 65535 ? 65535 : z);
-                } else vzin[v] = 0;
+                /* (VU1: Z = 65535 - vzin) */
+                vzin[v] = zmode ? 65535u - (np->band == 2 ? zval_far4(np->vz[v]) : zval_sz((float)np->vz[v])) : 0;
                 vd[v] = persp ? np->vz[v] : 1;
             }
             for (int t = 0; t < n - 2; t++) {
@@ -307,7 +305,7 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
             const int x16 = txx(((vx[v] + 1024) << 4) + fx), y16 = txy(((vy[v] + 1024) << 4) + fy);
             /* far terrain overlaps the game's tiles near the cut with its own
              * projection of the same ground: it stays a little behind them */
-            const uint32_t zv = zmode ? zval(np->band == 2 ? np->vz[v] + 256 : np->vz[v] >> 2) : 0;
+            const uint32_t zv = zmode ? (np->band == 2 ? zval_far4(np->vz[v]) : zval_sz((float)np->vz[v])) : 0;
             AD_PUT(qw, GS_REG_XYZ2, GS_SET_XYZ(x16, y16, zv));
         }
     }

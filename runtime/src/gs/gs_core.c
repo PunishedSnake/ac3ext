@@ -270,7 +270,49 @@ static int s_entry = -1;
  * draws in its own entries, in order. -1: no copy, everything batched. */
 static int s_copy_slot = -1, s_copy_thr = -1, s_copy_age;
 void gsb_set_entry(int slot) { s_entry = slot; }
-static inline uint32_t zval(int depth4) { return 65535u - (uint32_t)(depth4 < 0 ? 0 : depth4 > 65534 ? 65534 : depth4); }
+/* ---- depth: what goes into the Z buffer for a view depth SZ (the GTE's
+ * unit; models are scaled into it, the far land too) ----
+ * DEPTH setting 0, classic: Z = 65535 - SZ/4, linear in SZ, saturating at
+ * SZ 262140. 1, hybrid (the default): Z = min(65535 - SZ/4, C / SZ), with
+ * C = S1 (65535 - S1/4) so the two meet at S1 = Z_NEAR (2,048 SZ).
+ *   nearer than S1: exactly classic. The player's aircraft in the chase view
+ *     and everything the PS1 art was tuned against (engine flames a hair
+ *     behind the nozzle rims, decals, the depthless sprites' -32 SZ offset)
+ *     keep the PS1's linear depth, so they sort as they did.
+ *   past S1: reciprocal. 1/SZ is the one depth quantity that is linear across
+ *     the screen, so the GS's straight interpolation of Z over a polygon is
+ *     exact (with SZ itself a large ground polygon's middle sat measurably off
+ *     its true depth: planes low over the ground cut into it or sank behind
+ *     it); precision goes where the eye is (1 Z step per 0.03 SZ at 2,048,
+ *     per 7 at 30,000) and the far land keeps an order out to any distance
+ *     instead of all saturating at Z 0 past 262,140.
+ * The VU1 terrain program computes the same min (its linear term clamps at 0
+ * past SZ 260,092, where the two cross again: classic's saturation, beyond
+ * the game's tiles). Depth offsets between layers, one table:
+ *   far land (band 2, the far rings)   3% farther than the game's tiles
+ *   depthless world primitives         classic: slot x 7.5 - 32 SZ */
+int g_gs_depth = 1;
+#define Z_NEAR 2048.0f
+#define Z_C    (Z_NEAR * (65535.0f - Z_NEAR * 0.25f))
+#define Z_FAR_F   1.03f
+#define Z_ENTRY_F 0.9375f
+#define Z_ENTRY_NEAR 32.0f
+static inline uint32_t zval_sz(float sz)
+{
+    const float d = sz * 0.25f;
+    if (d <= 0.0f) return 65535u;
+    const float l = 65535.0f - d;
+    if (!g_gs_depth) return l <= 1.0f ? 1u : (uint32_t)(65535.0f - (float)(uint32_t)d);
+    const float r = Z_C / sz;
+    const float z = (l > 1.0f && l < r) ? l : r;
+    return z >= 65535.0f ? 65535u : z <= 1.0f ? 1u : (uint32_t)z;
+}
+/* the far land, its depth given as SZ / 4 (far_terrain.c's units) */
+static inline uint32_t zval_far4(uint32_t vz4)
+{
+    if (!g_gs_depth) { const uint32_t d = vz4 + 256u; return d >= 65535u ? 1u : 65535u - d; }   /* (classic: 1,024 SZ behind) */
+    return zval_sz((float)vz4 * (4.0f * Z_FAR_F));
+}
 
 /* Register writes through a shadow. Drawing state is context 2's (the
  * targets); TEST_2 also carries the Z test bits. */

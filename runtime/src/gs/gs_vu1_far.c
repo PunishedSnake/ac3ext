@@ -111,9 +111,10 @@ void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, in
     c[7][0] = f->A; c[7][1] = f->qmax; c[7][2] = f->K1; c[7][3] = f->K0;
     c[8][0] = f->farthest > f->fade_from ? 256.0f / (f->farthest - f->fade_from) : 0.0f;
     c[8][1] = 0.0f; c[8][2] = 121.0f; c[8][3] = f->farthest;
-    c[9][0] = -0.25f; c[9][1] = 65279.0f; c[9][2] = 4096.0f; c[9][3] = 255.0f;
+    /* Z = vz c9.x + c9.y + c11.z / vz, min c11.w (gs_core.c, zval_sz / zval_far4) */
+    c[9][0] = g_gs_depth ? 0.0f : -0.25f; c[9][1] = g_gs_depth ? 0.0f : 65279.0f; c[9][2] = 4096.0f; c[9][3] = 255.0f;
     c[10][0] = 65520.0f; c[10][1] = 65520.0f; c[10][2] = 0.0f; c[10][3] = -1.0f;
-    c[11][0] = 128.0f; c[11][1] = 1.0f / 256.0f; c[11][2] = 0.0f; c[11][3] = 0.0f;
+    c[11][0] = 128.0f; c[11][1] = 1.0f / 256.0f; c[11][2] = g_gs_depth ? Z_C / Z_FAR_F : 0.0f; c[11][3] = 65535.0f;
     b[1 + 12].lo = GIF_TAG(0, 1, 0, 0, 0, 0); b[1 + 12].hi = 0;   /* EOP */
     for (int v = 0; v < 2; v++)
         for (int m = 0; m < nm; m++) {

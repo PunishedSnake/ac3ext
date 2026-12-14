@@ -47,8 +47,11 @@ static int s_fb_t = -1, s_fb_ox, s_fb_oy;
 static inline int entry_zmode(void) { return s_world_z && s_entry >= 0 && s_fb_t < 0 ? 2 : 0; }
 static inline uint32_t entry_zval(void)
 {
-    const int z = s_entry * 2 - (s_entry >> 3) - 8;          /* (about 6 % nearer) */
-    return 65535u - (uint32_t)(z < 0 ? 0 : z);
+    if (!g_gs_depth) {
+        const int z = s_entry * 2 - (s_entry >> 3) - 8;      /* (about 6 % nearer) */
+        return 65535u - (uint32_t)(z < 0 ? 0 : z);
+    }
+    return zval_sz((float)(s_entry * 8) * Z_ENTRY_F - Z_ENTRY_NEAR);   /* (the classic offset in SZ: slot x 7.5 - 32) */
 }
 static int fbtex_of(const PrimState *p)
 {

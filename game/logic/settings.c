@@ -19,6 +19,7 @@ static const char *const k_distance[] = { "ORIGINAL", "4X", "8X", "16X" };   /* 
 static const char *const k_fixes[] = { "ORIGINAL", "FIXED" };
 static const char *const k_hud_width[] = { "4:3", "WIDER", "FULL" };
 static const char *const k_menu_music[] = { "ORIGINAL", "SKY MIX" };
+static const char *const k_depth[] = { "CLASSIC", "MODERN" };
 /* 4:3 keeps the HUD's shape on a 16:9 picture; the radar's art is a little
  * taller than wide (about 0.92), so 13/16 makes it round, the rest of the HUD
  * 8% wider; full: the HUD across the whole 16:9 width */
@@ -41,6 +42,7 @@ const SettingInfo k_settings[SETTING_COUNT] = {
     [SET_PRESSURE]      = { "PRESSURE THROTTLE", "pressure",  PAGE_EXTRAS,  2, 1, k_off_on },
     [SET_HUD_WIDTH]     = { "HUD WIDTH",     "hud_width",     PAGE_EXTRAS,  3, 1, k_hud_width },
     [SET_MENU_MUSIC]    = { "MENU MUSIC",    "menu_music",    PAGE_EXTRAS,  2, 1, k_menu_music },   /* (Linkage (Sky mix): from the 2024 soundtrack, new with Re-Sublimation) */
+    [SET_DEPTH]         = { "DEPTH MODE",    "depth",         PAGE_DISPLAY, 2, 1, k_depth },   /* (runtime/src/gs/gs_core.c, zval_sz) */
 };
 
 int g_setting[SETTING_COUNT];

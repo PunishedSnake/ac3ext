@@ -4,9 +4,9 @@
 ; VU1 data memory (integers are UNPACK results, floats from the EE):
 ;   0      scale   (sx, sy, -1/4, 1/256)
 ;   1      offset  (ox, oy, 65535, count of quads as an integer)
-;   2      cue     (fc_r, fc_g, fc_b in 1/65536 units, perspective 1 or 0)
+;   2      cue     (fc_r, fc_g, fc_b in 1/65536 units, C: the reciprocal depth's numerator, 1e30 classic)
 ;   3      EOP tag (an empty GIF tag ending a packet)
-;   4      const   (1/4096, 128, 255, 0)
+;   4      const   (1/4096, 128, 255, 65535)
 ;   5 + 6m material m: a GIF A+D packet (tag + TEXCLUT, TEX0, ALPHA, ZBUF)
 ;                      and the quad's GIF tag (strip of 4, ST RGBAQ XYZ2)
 ;   53 + 4q  quad q's vertices: (x 16 + fx, y 16 + fy, sz, ir0)   V4-16 signed
@@ -15,8 +15,9 @@
 ;   OUT    the GS packets, from 413 on
 ; Per quad: when its material differs from the last one, what has been
 ; built so far is closed with an EOP tag and kicked, then the material's
-; register packet is kicked. Each vertex: X, Y into the target, Z = 65535 -
-; sz/4 (>= 0), Q = 1/sz (perspective) or 1, S, T = u/256 Q, v/256 Q, colour
+; register packet is kicked. Each vertex: X, Y into the target, Z =
+; min(sz scale.z + offset.z, cue.w / sz), at most const.w (classic: cue.w
+; huge, 65535 - sz/4; hybrid: min(65535 - sz/4, C / sz), gs_core.c zval_sz), Q = 1/sz (perspective) or 1, S, T = u/256 Q, v/256 Q, colour
 ; = depth-cued like the GTE's DPCS with the first vertex's ir0: c (1 -
 ; ir0/4096) + ir0 fc, clamped to 0..255; alpha 128.
 		.vu
@@ -84,7 +85,11 @@ same:
 	sub.xyz VF07, VF07, VF08		NOP
 	max.z VF20, VF20, VF00			NOP
 	add.xyz VF07, VF07, VF17		NOP
-	ftoi0.xyz VF20, VF20			waitq
+	NOP					waitq
+	mulq.w VF24, VF12, Q			NOP
+	miniw.z VF20, VF20, VF24w		NOP
+	miniw.z VF20, VF20, VF15w		NOP
+	ftoi0.xyz VF20, VF20			NOP
 	maxx.xyz VF07, VF07, VF00x		NOP
 	mulq.xy VF06, VF06, Q			NOP
 	addq.z VF06, VF00, Q			NOP
@@ -108,7 +113,11 @@ same:
 	sub.xyz VF07, VF07, VF08		NOP
 	max.z VF21, VF21, VF00			NOP
 	add.xyz VF07, VF07, VF17		NOP
-	ftoi0.xyz VF21, VF21			waitq
+	NOP					waitq
+	mulq.w VF24, VF12, Q			NOP
+	miniw.z VF21, VF21, VF24w		NOP
+	miniw.z VF21, VF21, VF15w		NOP
+	ftoi0.xyz VF21, VF21			NOP
 	maxx.xyz VF07, VF07, VF00x		NOP
 	mulq.xy VF06, VF06, Q			NOP
 	addq.z VF06, VF00, Q			NOP
@@ -133,7 +142,11 @@ same:
 	sub.xyz VF07, VF07, VF08		NOP
 	max.z VF22, VF22, VF00			NOP
 	add.xyz VF07, VF07, VF17		NOP
-	ftoi0.xyz VF22, VF22			waitq
+	NOP					waitq
+	mulq.w VF24, VF12, Q			NOP
+	miniw.z VF22, VF22, VF24w		NOP
+	miniw.z VF22, VF22, VF15w		NOP
+	ftoi0.xyz VF22, VF22			NOP
 	maxx.xyz VF07, VF07, VF00x		NOP
 	mulq.xy VF09, VF09, Q			NOP
 	addq.z VF09, VF00, Q			NOP
@@ -158,7 +171,11 @@ same:
 	sub.xyz VF07, VF07, VF08		NOP
 	max.z VF23, VF23, VF00			NOP
 	add.xyz VF07, VF07, VF17		NOP
-	ftoi0.xyz VF23, VF23			waitq
+	NOP					waitq
+	mulq.w VF24, VF12, Q			NOP
+	miniw.z VF23, VF23, VF24w		NOP
+	miniw.z VF23, VF23, VF15w		NOP
+	ftoi0.xyz VF23, VF23			NOP
 	maxx.xyz VF07, VF07, VF00x		NOP
 	mulq.xy VF09, VF09, Q			NOP
 	addq.z VF09, VF00, Q			NOP
