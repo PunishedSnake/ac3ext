@@ -502,6 +502,32 @@ void gsb_debug_dump_vram(unsigned n)
     target_readback(0, 0, 1024, 512);
     for (int y = 0; y < 512; y++) { vram_read(0, y, 1024, 1, row, 1024); fwrite(row, 2, 1024, f); }
     fclose(f);
+    /* and each render target at its own scale, as the GS drew it (the
+     * golden-frame tests compare these: tools/tests/golden_frames.py):
+     * TARGET_<n>_<t>.BIN, a 16-byte header (magic "AC3T", width, height,
+     * the target's PS1 x, y as 16-bit) then 15-bit pixels */
+    for (int t = 0; t < 2; t++) {
+        const HiresTarget *h = &s_hr[t];
+        if (!h->valid || s_hr_off) continue;
+        snprintf(name, sizeof name, "TARGET_%u_%d.BIN", n, t);
+        FILE *g = storage_open_mode(name, "wb");
+        if (!g) continue;
+        const int tw = sxp(h->w), th = syp(h->h);
+        const uint16_t hdr[8] = { 0x4341, 0x5433, (uint16_t)tw, (uint16_t)th, (uint16_t)h->x, (uint16_t)h->y, 0, 0 };
+        fwrite(hdr, 2, 8, g);
+        static uint16_t band[640 * 32];
+        for (int y = 0; y < th; y += 32) {
+            const int bh = th - y < 32 ? th - y : 32;
+            for (int x = 0; x < tw; x += 320) {
+                const int bw = tw - x < 320 ? tw - x : 320;
+                const uint16_t *src = gs_read_raw(GS_SET_BITBLTBUF(h->fbp * 32, target_fbw(), GS_PSM_16, 0, 0, 0), x, y, bw, bh);
+                for (int j = 0; j < bh; j++) memcpy(&band[j * 640 + x], src + j * bw, (size_t)bw * 2);
+            }
+            for (int j = 0; j < bh; j++) fwrite(&band[j * 640], 2, (size_t)tw, g);
+        }
+        fclose(g);
+    }
+    state_forget();
 }
 #endif
 
