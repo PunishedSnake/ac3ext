@@ -47,20 +47,22 @@ means waiting for the next field. The frame's own work, by software zone
    - **Plan:** check it on hardware, then turn it on.
 
 4. **VU1 microcode written one vertex at a time.** The terrain program
-   transformed each quad's four vertices one after another. Every
+   transformed each quad's four vertices one after another, and every
    dependent FMAC step waited its full 4 cycles.
-   - **Done:** the four vertices are now interleaved, and the colour work
-     fills the DIV unit's waits (about 209 → 118 cycles a quad by a static
-     count, the same pictures).
-   - **Plan:** the far-ring program (`vu1_far.vsm`) has the same shape and
-     gets the same treatment next.
+   - **Done:** all three programs now run their vertices side by side.
+   - **Terrain:** about 209 → 118 cycles a quad, by a static count.
+   - **Triangles:** about 57 → 38 cycles a vertex.
+   - **Far rings:** the vertex part goes from about 255 to 172 cycles a quad.
+     This one is packed by `tools/vu_sched.py`, a dependency-aware list
+     scheduler for straight-line VU code.
+   - The pictures are identical for all three.
 
-5. **Sound is mixed in software on the EE** (`platform/spu.c`): 24 ADPCM
-   voices with Gaussian interpolation, ADSR and reverb. This is the PS1
-   SPU's model, and SPU2 runs it in hardware. XA voices already go to SPU2
-   as repacked ADPCM. The music and voices still pass through
-   `xa_resample` (~1% of samples).
-   - **Plan:** the SPU2 voice path of docs/PLATFORM.md.
+5. **Sound: correction.** This item first said the sound was mixed in
+   software on the EE. That was wrong. The game's 24 voices already play
+   on SPU2 core 0 (`platform/ps2/spu2.c`, through libsd), with CD audio
+   streamed into its sound data input. The EE runs only the parts of the
+   SPU model the game reads back (envelopes, key status, the decoded-output
+   rings). Nothing is left to move here.
 
 6. **PS1 VRAM is kept as an EE-side copy** (1 MB, 64×64 tiles with
    versions), and texture pages reach GS memory from it. The game reads
