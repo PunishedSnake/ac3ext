@@ -284,12 +284,15 @@ static void vu0_frame(const FmFrame *f)
 }
 #endif
 
+static u32 s_st_corner, s_st_pcyc, s_st_ptime;
 static void project(const FmFrame *f, s32 gx, s32 gz, s32 step, FmPoint *out)
 {
     (void)step;
     ++s_st_proj;
     out->ok = 0;
+    const u32 tc0 = fm_cycles();
     const FmCorner *cr = corner(gx, gz);
+    s_st_corner += fm_cycles() - tc0;
     if (cr->state != 1) return;
     static float rel[4] __attribute__((aligned(16)));
     rel[0] = (float)((gx - 128) * FM_TILE - f->cam_x);
@@ -379,7 +382,7 @@ void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, 
         const u32 haze = mem_r32(mem_r32(mem_r32(G_WORLD) + 580) + 8);
         for (u32 c = 0; c < 3; ++c) f.fc8i[c] = (haze >> (8 * c)) & 255u;
     }
-    lut_build(&f, inner, outer);
+    { const u32 tl = fm_cycles(); lut_build(&f, inner, outer); s_st_pcyc += fm_cycles() - tl; }
 #ifdef _EE
     vu0_frame(&f);
 #endif
@@ -462,7 +465,9 @@ void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, 
                     if (stamp[slot][j] == key) continue;
                     stamp[slot][j] = key;
                     const s32 ga = rows[k] * step, gb = b * step;
+                    const u32 tp = fm_cycles();
                     project(&f, along_z ? gb : ga, along_z ? ga : gb, step, &edge[slot][j]);
+                    s_st_ptime += fm_cycles() - tp;
                 }
             }
             #define PT(k, b) (&e[k][(u32)((b) - (cb - n)) & (FM_W - 1)])
@@ -494,9 +499,9 @@ full:
     {
         extern void rt_log(const char *fmt, ...);
         static u32 calls;
-        if (!(calls++ % 120)) rt_log("far mesh: %u vertices, %u strips, %d..%d, %u projected, %u us\n", nv, ns, (s32)inner, (s32)outer,
-                                 s_st_proj, (fm_cycles() - t0) / 295);
-        s_st_proj = 0;
+        if (!(calls++ % 120)) rt_log("far mesh: %u vertices, %u strips, %d..%d, %u projected, %u us (corners %u us, lut %u us, project %u us)\n", nv, ns, (s32)inner, (s32)outer,
+                                 s_st_proj, (fm_cycles() - t0) / 295, s_st_corner / 295, s_st_pcyc / 295, s_st_ptime / 295);
+        s_st_proj = 0; s_st_corner = 0; s_st_pcyc = 0; s_st_ptime = 0;
     }
 #endif
 }

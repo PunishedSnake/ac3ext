@@ -201,6 +201,7 @@ void gsb_polygon(RasterState *rs, const uint32_t *cmd)
         uint32_t c = g ? col[i] : col[0];
         uint32_t r = c & 0xFF, gg = (c >> 8) & 0xFF, b = (c >> 16) & 0xFF;
         if (p.raw) r = gg = b = 0x80;
+        dp_tint(&r, &gg, &b, DP_GPU, tex);
         if (persp) {
             const float qf = 1.0f / (float)vz[i];
             AD_PUT(q, GS_REG_RGBAQ, GS_SET_RGBAQ(r, gg, b, a, fbits(qf)));

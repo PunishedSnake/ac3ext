@@ -300,6 +300,7 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
             const uint32_t c = g ? cmd[stride * v] : cmd[0];
             uint32_t r = c & 0xFF, gg = (c >> 8) & 0xFF, b = (c >> 16) & 0xFF;
             if (p.raw) r = gg = b = 0x80;
+            dp_tint(&r, &gg, &b, mode == 1 ? DP_WORLD : DP_ENTRY, tex);
             if (persp) {
                 const uint32_t uv = g ? cmd[3 * v + 2] : cmd[2 * v + 2];
                 const float q = 1.0f / (float)np->vz[v];

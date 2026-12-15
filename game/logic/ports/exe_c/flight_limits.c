@@ -21,10 +21,17 @@ s32 flight_thrust(s32 speed, s32 stall, s32 maximum, s32 throttle, s32 altitude,
     const bool upperBand = stall < speed;
     const s32 numerator = scaled(upperBand ? wrap_sub(speed, stall) : speed, 12);
     const s32 denominator = upperBand ? wrap_sub(maximum, stall) : stall;
-    if (!denominator)
+    /* (a zero or overflowing division: the last result again, logged; the
+     * PS1 would trap, the EE gives a wrong value for that frame) */
+    static s32 s_last_thrust;
+    if (!denominator) {
         unported(upperBand ? 0x8006E948u : 0x8006E988u, "throttle division by zero");
-    if (denominator == -1 && ((u32)(numerator)) == 0x80000000u)
+        return s_last_thrust;
+    }
+    if (denominator == -1 && ((u32)(numerator)) == 0x80000000u) {
         unported(upperBand ? 0x8006E960u : 0x8006E9A0u, "throttle division overflow");
+        return s_last_thrust;
+    }
     s32 normalized = ((s32)(wrap_div(numerator, denominator).lo)) >> 1;
     if (upperBand) normalized = wrap_add(normalized, 2048);
     if (normalized > 4096) normalized = 4096;
@@ -34,7 +41,7 @@ s32 flight_thrust(s32 speed, s32 stall, s32 maximum, s32 throttle, s32 altitude,
     s32 height = altitude >> 12;
     if (height < -54822) height = -54822;
     const s32 density = 4096 - (2867 * height) / -54822;
-    return wrap_mul(response, density) / 4096;
+    return s_last_thrust = wrap_mul(response, density) / 4096;
 }
 
 /* 8006EA88 */
@@ -51,16 +58,20 @@ s32 flight_envelope(s32 altitude, s32 speed, u32 definition, u32 stallOut, u32 c
     s32 height = altitude >> 12;
     if (height > 0) height = 0;
     if (height < ceiling) height = ceiling;
-    s32 divide(s32 numerator, s32 divisor, u32 zero, u32 overflow) {
-        if (!divisor) unported(zero, "flight envelope division by zero");
-        if (divisor == -1 && ((u32)(numerator)) == 0x80000000u)
+    /* (a zero or overflowing division: that division's last result, logged) */
+    static s32 s_last_div[3];
+    s32 divide(s32 numerator, s32 divisor, u32 zero, u32 overflow, u32 which) {
+        if (!divisor) { unported(zero, "flight envelope division by zero"); return s_last_div[which]; }
+        if (divisor == -1 && ((u32)(numerator)) == 0x80000000u) {
             unported(overflow, "flight envelope division overflow");
-        return ((s32)(wrap_div(numerator, divisor).lo));
+            return s_last_div[which];
+        }
+        return s_last_div[which] = ((s32)(wrap_div(numerator, divisor).lo));
     }
     const s32 descent = divide(wrap_neg(scaled(wrap_sub(height, ceiling), 14)), ceiling,
-                              0x8006EAE4u, 0x8006EAFCu);
+                              0x8006EAE4u, 0x8006EAFCu, 0);
     const s32 topDelta = wrap_sub(highTop, baseTop);
-    const s32 ascent = divide(scaled(height, 14), ceiling, 0x8006EB2Cu, 0x8006EB44u);
+    const s32 ascent = divide(scaled(height, 14), ceiling, 0x8006EB2Cu, 0x8006EB44u, 1);
     const s32 stallDelta = wrap_sub(highStall, baseStall) >> 2;
     const s32 liftBias = wrap_mul(stallDelta, ascent) >> 12;
     const s32 stallWave = wrap_mul(sine(ascent), stallDelta) >> 14;
@@ -71,7 +82,7 @@ s32 flight_envelope(s32 altitude, s32 speed, u32 definition, u32 stallOut, u32 c
     if (cap < topSpeed) topSpeed = cap;
     const s32 quarter = ceiling >> 2;
     const s32 fade = divide(scaled(wrap_sub(height, wrap_sub(ceiling, quarter)), 12),
-                           quarter, 0x8006EBECu, 0x8006EC04u);
+                           quarter, 0x8006EBECu, 0x8006EC04u, 2);
     const s32 cruiseDelta = wrap_sub(wrap_add(highStall, baseTop) >> 1, baseCruise) >> 2;
     const s32 cruiseSpeed = wrap_add(wrap_mul(cruiseDelta, ascent) >> 12, baseCruise);
     mem_w32(stallOut, ((u32)(stallSpeed)));

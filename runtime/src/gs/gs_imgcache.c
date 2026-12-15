@@ -489,21 +489,25 @@ static inline void tex_page(void)
  * coordinates (u' = (u - u0) * scale, sampled over 2^tw_log x 2^th_log). */
 static int tex_bind(const RasterState *rs, const PrimState *p, const int *u, const int *v, int n, TexRepUse *use)
 {
+    s_tex_src = 0;
     if (s_fb_t >= 0) return 0;          /* (the screen as a texture: apply_state set it) */
     const uint64_t page_tex0 = s_tex0_want;
     /* a sprite past the page's edge wraps around it (the sky's strips are
      * composed that way): only the page repeats */
     for (int i = 0; i < n; i++)
-        if (u[i] < 0 || u[i] > 256 || v[i] < 0 || v[i] > 256) { tex_page(); return 0; }
+        if (u[i] < 0 || u[i] > 256 || v[i] < 0 || v[i] > 256) { tex_page(); s_tex_src = 0; return 0; }
     if (texrep_poly(rs, p, u, v, n, page_tex0, use)) {
         tex_raw(use->tex0, GS_SET_CLAMP(1, 1, 0, 0, 0, 0));
+        s_tex_src = 1;
         return 1;
     }
     uint64_t clamp;
     if (imgc_poly(rs, p, u, v, n, page_tex0, use, &clamp)) {
         tex_raw(use->tex0, clamp);
+        s_tex_src = 2;
         return 1;
     }
     tex_page();
+    s_tex_src = 0;
     return 0;
 }

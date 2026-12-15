@@ -216,6 +216,21 @@ static uint64_t s_tex0 = ~0ull, s_clamp = ~0ull, s_test = ~0ull, s_alpha = ~0ull
  * from the "unknown" marker (TEX0 ~0 is texture block 16383, a format the GS
  * does not have: polygons drawn grey or with garbage). */
 static uint64_t s_tex0_want, s_test_want;
+/* DRAW PATH overlay (hidden setting `drawpath`, docs/PLATFORM.md): 1 tints
+ * each primitive by the path that drew it, 2 by where its texels came from */
+int g_gs_drawpath;
+enum { DP_WORLD, DP_ENTRY, DP_GPU, DP_SPRITE };
+static int s_tex_src;                         /* (tex_bind: 0 page, 1 replacement, 2 image) */
+static inline void dp_tint(uint32_t *r, uint32_t *g, uint32_t *b, int path, int tex)
+{
+    static const uint32_t k_path[4] = { 0x40FF40, 0x4080FF, 0xFF4040, 0xFFE040 };
+    static const uint32_t k_src[3] = { 0xFF5050, 0xFF40FF, 0x50FF50 };
+    if (!g_gs_drawpath || (g_gs_drawpath == 2 && !tex)) return;
+    const uint32_t t = g_gs_drawpath == 1 ? k_path[path] : k_src[s_tex_src];
+    *r = ((*r * (t & 255)) >> 8) + ((t & 255) >> 3);
+    *g = ((*g * ((t >> 8) & 255)) >> 8) + (((t >> 8) & 255) >> 3);
+    *b = ((*b * (t >> 16)) >> 8) + ((t >> 16) >> 3);
+}
 static int s_page_lazy;                       /* the state's page is not looked up yet (gs_imgcache.c, tex_page) */
 static int s_lazy_tpx, s_lazy_tpy, s_lazy_depth;
 static uint64_t s_page_clamp;                 /* the state's CLAMP (apply_state) */
@@ -333,6 +348,11 @@ static inline void set_reg(uint64_t reg, uint64_t val, uint64_t *shadow)
 {
     if (shadow == &s_tex0) s_tex0_want = val;
     else if (shadow == &s_test) s_test_want = val;
+#ifdef AC3_TEST_SCRIPT
+    /* the shadows use ~0 as "unknown": no register here can hold it (every
+     * one has reserved bits), which this checks */
+    if (val == ~0ull) { static int n; if (n++ < 4) rt_log("gs check: register %d written as ~0 (the shadows' unknown)\n", (int)reg); }
+#endif
     if (*shadow != val) {
         *shadow = val;
         if (reg == GS_REG_TEST_2) ad(reg, val | ztest_bits(s_zmode_cur > 0 ? s_zmode_cur : 0));

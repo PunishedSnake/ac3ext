@@ -63,6 +63,7 @@ const SettingInfo k_settings[SETTING_COUNT] = {
     [SET_AUTOLEVEL]     = { "AUTO-LEVEL", "autolevel",  PAGE_EXTRAS,  2, 1, k_off_on },   /* (logic/flight.c, player_controls) */
     [SET_TEXCACHE]      = { "TEXTURE CACHE", "texcache",      PAGE_DISPLAY, 2, 1, k_texcache },   /* (runtime/src/gs/gs_imgcache.c) */
     [SET_TERRAIN_VARIETY] = { "TERRAIN VARIETY", "terrain_variety", PAGE_DISPLAY, 3, 2, k_variety },   /* (logic/terrain_variety.c) */
+    [SET_DRAWPATH]      = { "DRAW PATH",     "drawpath",      PAGE_HIDDEN,  3, 0, NULL },   /* (debug overlay, runtime/src/gs/gs_core.c) */
 };
 
 int g_setting[SETTING_COUNT];

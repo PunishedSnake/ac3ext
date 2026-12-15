@@ -57,6 +57,7 @@ void gsb_rect(RasterState *rs, const uint32_t *cmd)
             v0 = (v0 - ru.v0) * ru.scale; v1 = (v1 - ru.v0) * ru.scale;
         }
     }
+    dp_tint(&r, &g, &b, DP_SPRITE, tex);
     ad(GS_REG_PRIM, prim_bits(6, &p));
     ad(GS_REG_RGBAQ, GS_SET_RGBAQ(r, g, b, tex ? 0x80 : 0, 0));
     if (tex) {                                       /* (UVs within the cached page, or the image) */
