@@ -30,6 +30,7 @@ vu1_terrain_start:
 	NOP					lq VF12, 2(VI00)
 	NOP					lq VF13, 3(VI00)
 	NOP					lq VF15, 4(VI00)
+	maxw.xyzw VF31, VF00, VF12w			NOP
 	NOP					ilw.w VI01, 1(VI00)
 	NOP					iaddiu VI02, VI00, 173
 	NOP					iaddiu VI03, VI00, 413
@@ -61,133 +62,107 @@ nochunk:
 	NOP					iadd VI04, VI03, VI00
 same:
 	NOP					lq VF14, 0(VI14)
+	; the four vertices interleaved: each chain of dependent operations
+	; runs beside the other vertices' (4-cycle FMAC latency hidden), and
+	; the colour work fills the DIV unit's 7 cycles per vertex
 	NOP					lq VF02, 0(VI11)
 	NOP					lq VF03, 1(VI11)
 	NOP					lq VF04, 2(VI11)
 	NOP					lq VF05, 3(VI11)
-	NOP					sq VF14, 0(VI03)
-	itof0 VF02, VF02			NOP
-	itof0 VF03, VF03			NOP
-	itof0 VF04, VF04			NOP
-	itof0 VF05, VF05			NOP
-	; the depth cue factors from vertex 0: VF16 = ir0/4096 (x), VF17 = ir0 fc
+	itof0 VF02, VF02			lq VF06, 0(VI02)
+	itof0 VF03, VF03			lq VF01, 1(VI02)
+	itof0 VF04, VF04			lq VF18, 2(VI02)
+	itof0 VF05, VF05			lq VF07, 3(VI02)
+	itof0 VF06, VF06			lq VF25, 4(VI02)
+	itof0 VF01, VF01			lq VF26, 5(VI02)
+	itof0 VF18, VF18			div Q, VF00w, VF02z
+	itof0 VF07, VF07			lq VF27, 6(VI02)
+	itof0 VF25, VF25			sq VF14, 0(VI03)
+	itof0 VF26, VF26			NOP
+	itof0 VF27, VF27			NOP
 	mulw.x VF16, VF15, VF02w		NOP
 	mulw.xyz VF17, VF12, VF02w		NOP
-	; vertex 0
-	NOP					lq VF06, 0(VI02)
-	NOP					lq VF07, 3(VI02)
-	itof0 VF06, VF06			div Q, VF00w, VF02z
-	itof0 VF07, VF07			NOP
 	mul.xyz VF20, VF02, VF10		NOP
-	mulw.xy VF06, VF06, VF10w		NOP
-	mulx.xyz VF08, VF07, VF16x		NOP
-	add.xyz VF20, VF20, VF11		NOP
-	sub.xyz VF07, VF07, VF08		NOP
-	max.z VF20, VF20, VF00			NOP
-	add.xyz VF07, VF07, VF17		NOP
-	NOP					waitq
-	mulq.w VF24, VF12, Q			NOP
-	miniw.z VF20, VF20, VF24w		NOP
-	miniw.z VF20, VF20, VF15w		NOP
-	ftoi0.xyz VF20, VF20			NOP
-	maxx.xyz VF07, VF07, VF00x		NOP
-	mulq.xy VF06, VF06, Q			NOP
-	addq.z VF06, VF00, Q			NOP
-	miniz.xyz VF07, VF07, VF15z		NOP
-	muly.w VF07, VF00, VF15y		NOP
-	NOP					sq.xyz VF06, 1(VI03)
-	ftoi0 VF07, VF07			NOP
-	NOP					sq VF20, 3(VI03)
-	NOP					NOP
-	NOP					NOP
-	NOP					sq VF07, 2(VI03)
-	; vertex 1
-	NOP					lq VF06, 1(VI02)
-	NOP					lq VF07, 4(VI02)
-	itof0 VF06, VF06			div Q, VF00w, VF03z
-	itof0 VF07, VF07			NOP
 	mul.xyz VF21, VF03, VF10		NOP
+	mul.xyz VF22, VF04, VF10		NOP
+	mul.xyz VF23, VF05, VF10		NOP
 	mulw.xy VF06, VF06, VF10w		NOP
-	mulx.xyz VF08, VF07, VF16x		NOP
+	mulw.xy VF01, VF01, VF10w		NOP
+	mulw.xy VF09, VF18, VF10w		NOP
+	mulw.zw VF18, VF18, VF10w		NOP
+	add.xyz VF20, VF20, VF11		NOP
 	add.xyz VF21, VF21, VF11		NOP
-	sub.xyz VF07, VF07, VF08		NOP
+	add.xyz VF22, VF22, VF11		NOP
+	add.xyz VF23, VF23, VF11		NOP
+	addz.x VF19, VF00, VF18z		NOP
+	addw.y VF19, VF00, VF18w		NOP
+	max.z VF20, VF20, VF00			NOP
 	max.z VF21, VF21, VF00			NOP
-	add.xyz VF07, VF07, VF17		NOP
+	max.z VF22, VF22, VF00			NOP
+	max.z VF23, VF23, VF00			NOP
 	NOP					waitq
-	mulq.w VF24, VF12, Q			NOP
-	miniw.z VF21, VF21, VF24w		NOP
-	miniw.z VF21, VF21, VF15w		NOP
-	ftoi0.xyz VF21, VF21			NOP
-	maxx.xyz VF07, VF07, VF00x		NOP
+	mulq.x VF24, VF31, Q			NOP
 	mulq.xy VF06, VF06, Q			NOP
 	addq.z VF06, VF00, Q			NOP
-	miniz.xyz VF07, VF07, VF15z		NOP
-	muly.w VF07, VF00, VF15y		NOP
-	NOP					sq.xyz VF06, 4(VI03)
-	ftoi0 VF07, VF07			NOP
-	NOP					sq VF21, 6(VI03)
-	NOP					NOP
-	NOP					NOP
-	NOP					sq VF07, 5(VI03)
-	; vertex 2: u2, v2 are the x, y of record word 3
-	NOP					lq VF06, 2(VI02)
-	NOP					lq VF07, 5(VI02)
-	itof0 VF06, VF06			div Q, VF00w, VF04z
-	itof0 VF07, VF07			NOP
-	mul.xyz VF22, VF04, VF10		NOP
-	mulw.xy VF09, VF06, VF10w		NOP
-	mulw.zw VF06, VF06, VF10w		NOP
-	mulx.xyz VF08, VF07, VF16x		NOP
-	add.xyz VF22, VF22, VF11		NOP
-	sub.xyz VF07, VF07, VF08		NOP
-	max.z VF22, VF22, VF00			NOP
-	add.xyz VF07, VF07, VF17		NOP
+	mulx.xyz VF08, VF07, VF16x		div Q, VF00w, VF03z
+	mulx.xyz VF28, VF25, VF16x		NOP
+	mulx.xyz VF29, VF26, VF16x		NOP
+	mulx.xyz VF30, VF27, VF16x		NOP
+	sub.xyz VF07, VF07, VF08		sq.xyz VF06, 1(VI03)
+	sub.xyz VF25, VF25, VF28		NOP
+	sub.xyz VF26, VF26, VF29		NOP
+	sub.xyz VF27, VF27, VF30		NOP
 	NOP					waitq
-	mulq.w VF24, VF12, Q			NOP
-	miniw.z VF22, VF22, VF24w		NOP
+	mulq.y VF24, VF31, Q			NOP
+	mulq.xy VF01, VF01, Q			NOP
+	addq.z VF01, VF00, Q			NOP
+	add.xyz VF07, VF07, VF17		div Q, VF00w, VF04z
+	add.xyz VF25, VF25, VF17		NOP
+	add.xyz VF26, VF26, VF17		NOP
+	add.xyz VF27, VF27, VF17		NOP
+	maxx.xyz VF07, VF07, VF00x		sq.xyz VF01, 4(VI03)
+	maxx.xyz VF25, VF25, VF00x		NOP
+	maxx.xyz VF26, VF26, VF00x		NOP
+	maxx.xyz VF27, VF27, VF00x		NOP
+	NOP					waitq
+	mulq.z VF24, VF31, Q			NOP
+	mulq.xy VF09, VF09, Q			NOP
+	addq.z VF09, VF00, Q			NOP
+	miniz.xyz VF07, VF07, VF15z		div Q, VF00w, VF05z
+	miniz.xyz VF25, VF25, VF15z		NOP
+	miniz.xyz VF26, VF26, VF15z		NOP
+	miniz.xyz VF27, VF27, VF15z		NOP
+	muly.w VF07, VF00, VF15y		sq.xyz VF09, 7(VI03)
+	muly.w VF25, VF00, VF15y		NOP
+	muly.w VF26, VF00, VF15y		NOP
+	muly.w VF27, VF00, VF15y		NOP
+	NOP					waitq
+	mulq.w VF24, VF31, Q			NOP
+	mulq.xy VF19, VF19, Q			NOP
+	addq.z VF19, VF00, Q			NOP
+	ftoi0 VF07, VF07			NOP
+	ftoi0 VF25, VF25			NOP
+	ftoi0 VF26, VF26			NOP
+	ftoi0 VF27, VF27			NOP
+	minix.z VF20, VF20, VF24x		sq.xyz VF19, 10(VI03)
+	miniy.z VF21, VF21, VF24y		sq VF07, 2(VI03)
+	miniz.z VF22, VF22, VF24z		sq VF25, 5(VI03)
+	miniw.z VF23, VF23, VF24w		sq VF26, 8(VI03)
+	miniw.z VF20, VF20, VF15w		sq VF27, 11(VI03)
+	miniw.z VF21, VF21, VF15w		NOP
 	miniw.z VF22, VF22, VF15w		NOP
-	ftoi0.xyz VF22, VF22			NOP
-	maxx.xyz VF07, VF07, VF00x		NOP
-	mulq.xy VF09, VF09, Q			NOP
-	addq.z VF09, VF00, Q			NOP
-	miniz.xyz VF07, VF07, VF15z		NOP
-	muly.w VF07, VF00, VF15y		NOP
-	NOP					sq.xyz VF09, 7(VI03)
-	ftoi0 VF07, VF07			NOP
-	NOP					sq VF22, 9(VI03)
-	NOP					NOP
-	NOP					NOP
-	NOP					sq VF07, 8(VI03)
-	; vertex 3: u3, v3 are the z, w of record word 3 (scaled above)
-	NOP					lq VF07, 6(VI02)
-	NOP					NOP
-	NOP					div Q, VF00w, VF05z
-	itof0 VF07, VF07			NOP
-	mul.xyz VF23, VF05, VF10		NOP
-	addz.x VF09, VF00, VF06z		NOP
-	addw.y VF09, VF00, VF06w		NOP
-	mulx.xyz VF08, VF07, VF16x		NOP
-	add.xyz VF23, VF23, VF11		NOP
-	sub.xyz VF07, VF07, VF08		NOP
-	max.z VF23, VF23, VF00			NOP
-	add.xyz VF07, VF07, VF17		NOP
-	NOP					waitq
-	mulq.w VF24, VF12, Q			NOP
-	miniw.z VF23, VF23, VF24w		NOP
 	miniw.z VF23, VF23, VF15w		NOP
+	ftoi0.xyz VF20, VF20			NOP
+	ftoi0.xyz VF21, VF21			NOP
+	ftoi0.xyz VF22, VF22			NOP
 	ftoi0.xyz VF23, VF23			NOP
-	maxx.xyz VF07, VF07, VF00x		NOP
-	mulq.xy VF09, VF09, Q			NOP
-	addq.z VF09, VF00, Q			NOP
-	miniz.xyz VF07, VF07, VF15z		NOP
-	muly.w VF07, VF00, VF15y		NOP
-	NOP					sq.xyz VF09, 10(VI03)
-	ftoi0 VF07, VF07			NOP
+	NOP					sq VF20, 3(VI03)
+	NOP					sq VF21, 6(VI03)
+	NOP					sq VF22, 9(VI03)
 	NOP					sq VF23, 12(VI03)
 	NOP					isubiu VI01, VI01, 1
 	NOP					iaddiu VI02, VI02, 8
 	NOP					iaddiu VI11, VI11, 4
-	NOP					sq VF07, 11(VI03)
 	NOP					iaddiu VI03, VI03, 13
 	NOP					ibne VI01, VI00, quad
 	NOP					NOP

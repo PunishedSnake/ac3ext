@@ -31,64 +31,76 @@ vu1_tris_start:
 	NOP					iaddiu VI02, VI00, 436
 	NOP					iaddiu VI03, VI00, 4
 	sub.w VF07, VF00, VF00			NOP
+	sub.w VF19, VF00, VF00			NOP
 loop:
+	; two vertices a pass, their chains interleaved (FMAC latency hidden);
+	; an odd count makes one spare vertex past the packet (NLOOP leaves it out)
 	NOP					lq VF01, 0(VI02)
 	NOP					lq VF02, 1(VI02)
 	NOP					lq VF03, 2(VI02)
 	NOP					lq VF04, 3(VI02)
+	NOP					lq VF13, 4(VI02)
+	NOP					lq VF14, 5(VI02)
+	NOP					lq VF15, 6(VI02)
+	NOP					lq VF16, 7(VI02)
 	itof0 VF01, VF01			NOP
 	itof0 VF02, VF02			NOP
 	itof0 VF03, VF03			NOP
 	itof0 VF04, VF04			NOP
-	NOP					NOP
-	NOP					NOP
-	NOP					NOP
+	itof0 VF13, VF13			NOP
+	itof0 VF14, VF14			NOP
+	itof0 VF15, VF15			NOP
+	itof0 VF16, VF16			NOP
 	mulz.w VF05, VF04, VF12z		div Q, VF00w, VF04x
+	mulz.w VF17, VF16, VF12z		NOP
 	mulx.xy VF06, VF02, VF12x		NOP
+	mulx.xy VF18, VF14, VF12x		NOP
 	mulw.xy VF08, VF03, VF10w		NOP
+	mulw.xy VF20, VF15, VF10w		NOP
 	mulz.w VF01, VF00, VF04z		NOP
+	mulz.w VF13, VF00, VF16z		NOP
 	ftoi0.w VF05, VF05			NOP
-	addy.xy VF06, VF06, VF12y		NOP
-	addy.z VF06, VF00, VF04y		NOP
-	NOP					NOP
-	itof0.w VF05, VF05			NOP
-	NOP					NOP
-	NOP					NOP
-	NOP					NOP
-	mulx.w VF09, VF05, VF12x		NOP
-	addw.y VF06, VF06, VF05w		NOP
-	NOP					NOP
-	NOP					NOP
-	sub.w VF09, VF04, VF09			NOP
-	NOP					NOP
-	NOP					NOP
-	NOP					NOP
-	addw.x VF06, VF06, VF09w		NOP
-	NOP					NOP
-	NOP					NOP
-	NOP					NOP
-	mul.xyz VF06, VF06, VF10		NOP
-	NOP					NOP
-	NOP					NOP
-	NOP					NOP
-	add.xyz VF06, VF06, VF11		NOP
-	ftoi0 VF01, VF01			NOP
-	NOP					NOP
-	NOP					NOP
-	max.z VF06, VF06, VF00			NOP
-	NOP					NOP
-	NOP					NOP
-	NOP					NOP
-	ftoi0.xyz VF07, VF06			waitq
+	ftoi0.w VF17, VF17			NOP
+	NOP					waitq
 	mulq.xy VF08, VF08, Q			NOP
 	addq.z VF08, VF00, Q			NOP
+	addy.xy VF06, VF06, VF12y		div Q, VF00w, VF16x
+	addy.xy VF18, VF18, VF12y		NOP
+	addy.z VF06, VF00, VF04y		NOP
+	addy.z VF18, VF00, VF16y		NOP
+	itof0.w VF05, VF05			NOP
+	itof0.w VF17, VF17			NOP
+	mulx.w VF09, VF05, VF12x		NOP
+	mulx.w VF21, VF17, VF12x		NOP
+	addw.y VF06, VF06, VF05w		NOP
+	addw.y VF18, VF18, VF17w		NOP
+	sub.w VF09, VF04, VF09			NOP
+	sub.w VF21, VF16, VF21			NOP
+	addw.x VF06, VF06, VF09w		NOP
+	addw.x VF18, VF18, VF21w		NOP
+	NOP					waitq
+	mulq.xy VF20, VF20, Q			NOP
+	addq.z VF20, VF00, Q			NOP
+	mul.xyz VF06, VF06, VF10		NOP
+	mul.xyz VF18, VF18, VF10		NOP
+	add.xyz VF06, VF06, VF11		NOP
+	add.xyz VF18, VF18, VF11		NOP
+	ftoi0 VF01, VF01			NOP
+	ftoi0 VF13, VF13			NOP
+	max.z VF06, VF06, VF00			NOP
+	max.z VF18, VF18, VF00			NOP
+	ftoi0.xyz VF07, VF06			NOP
+	ftoi0.xyz VF19, VF18			NOP
 	NOP					sq VF01, 1(VI03)
-	NOP					isubiu VI01, VI01, 1
 	NOP					sq VF07, 2(VI03)
 	NOP					sq.xyz VF08, 0(VI03)
-	NOP					iaddiu VI02, VI02, 4
-	NOP					iaddiu VI03, VI03, 3
-	NOP					ibne VI01, VI00, loop
+	NOP					sq VF13, 4(VI03)
+	NOP					sq VF19, 5(VI03)
+	NOP					sq.xyz VF20, 3(VI03)
+	NOP					isubiu VI01, VI01, 2
+	NOP					iaddiu VI02, VI02, 8
+	NOP					iaddiu VI03, VI03, 6
+	NOP					ibgtz VI01, loop
 	NOP					NOP
 	NOP					iaddiu VI04, VI00, 3
 	NOP					NOP
