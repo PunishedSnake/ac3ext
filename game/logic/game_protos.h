@@ -360,6 +360,8 @@ void scene_apply_phase_result(u32 r);
 u32 flow_scene_machine(void);
 void flow_shutdown(void);
 void fog_table(s32 near, s32 far, u32 out);
+void fog_table_refresh(void);                 /* (VIEW DISTANCE changed: the table again) */
+void fog_band_range(s32 *near, s32 *far);     /* the terrain fog bands' range now (far_mesh.c) */
 void formation_break(u32 k);
 u32 formation_depth(u32 n, u32 j, u32 out);
 void formation_hold(u32 e, u32 st, u32 surf, u32 tanker);

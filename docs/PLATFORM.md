@@ -196,7 +196,7 @@ game folder when the page closes; the file can still be edited by hand.
 | DISPLAY | FILTERING | `filter` | OFF, ON (bilinear on the ground; sprites and models stay sharp) |
 | DISPLAY | VIDEO OUTPUT | `output` | 480I, 480P (component / D-terminal) |
 | EXTRAS | TERRAIN EDGE | `terrain_fade` | FADE, POP IN |
-| EXTRAS | VIEW DISTANCE | `view_distance` | ORIGINAL, 4X, 8X, 16X |
+| EXTRAS | VIEW DISTANCE | `view_distance` | 4X, 8X, 16X (the far land baked per map out to that many times the game's cut, the fog bands moved out to end at its horizon), ORIGINAL |
 | EXTRAS | LANGUAGE MENU | `language_menu` | ON (ask at boot), OFF |
 | EXTRAS | BUG FIXES | `fixes` | FIXED, ORIGINAL (legacy bugs, docs/ENHANCEMENTS.md) |
 | EXTRAS | PRESSURE THROTTLE | `pressure` | ON (accelerate/brake follow how hard they are pressed), OFF |
@@ -294,19 +294,21 @@ switches: they are development tools, not settings.
   `2` (FULL) spreads it over the whole width. Markers projected from the
   world (lock boxes, arrows) are pre-squeezed by 3/4 over the HUD's own
   squeeze, so they stay on their targets.
-- **View distance** (default off, `view_distance=0`; 1 to 3: 4x, 8x, 16x the
+- **View distance** (default 4X, `view_distance=1`; 2 and 3: 8x, 16x the
   game's terrain cut; 0 off): the land past the cut, the way Ace Combat 5 and
   Zero draw theirs, in two layers:
-  - the **far mesh** (game/logic/ports/exe_a/far_mesh.c): a coarse height
-    field to the horizon, one vertex per tile corner with the mean height
-    and colour of the tiles there (every tile model summed up once per map:
-    corner heights, texels times quad colours by area), cells of 1, 2, 4
-    and 8 tiles with distance, coloured by the game's own depth cue, at
-    least 65% into the haze (the sky's ground band colour, which the game's
-    fog palettes are copied from; the GTE far colour is a plain grey), then
-    faded into the sky over the last stretch.
+  - the **far mesh** (game/logic/ports/exe_a/far_mesh.c): a height field to
+    the horizon baked per map (all of it within the first few frames), one
+    vertex per tile corner with the mean of the tiles meeting there: heights
+    halfway between each tile's nearest vertex and the highest point of that
+    quarter of the tile (ridges and peaks still lift it), colours from the
+    tiles' texels times their quads' colours by area, times TERRAIN
+    VARIETY's macro colour at the corner (as the tiles have it). Cells of 1,
+    2, 4 and 8 tiles with distance, going into the haze (the sky's ground
+    band colour, which the game's fog palettes are copied from) as the
+    terrain's fog bands do, then faded into the sky over the last 15%.
     VU0 projection, Gouraud strips drawn first in the world without the Z
-    buffer, far rows first. About 1.5 ms a frame in PCSX2.
+    buffer, far rows first. About 3.4 ms a frame at 8X in PCSX2.
   - the **detailed far tiles** (far_terrain.c; off, `g_far_tiles`): more
     of the game's own tiles out to 1.75x, 2x or 2.5x, VU0/VU1 projection,
     depth cue, the last quarter faded out into the mesh, within a 4 ms
@@ -314,15 +316,17 @@ switches: they are development tools, not settings.
     over the mesh, they shimmered in hatched patterns in the haze, and
     their colours (the game's farthest fog palette) never matched the
     mesh's: a patchwork of squares.
-  The game's haze is moved out to end where the mesh does
-  (`gte_fog_shift`; not the sky's, which came out dark), its terrain fades into the layers behind it, and the
-  sky's ground band (drawn with the mask bit set to hide the cut) no longer
-  masks the far land. Fading polygons blend at their vertex alpha whatever
-  their texels' STP bit (TEXA, gs_core.c: they used to brighten).
-  Off by default: the mesh is untextured and coarse, and it takes over
-  from where the game's textured tiles fade out (a little before the
-  original cut), so the ground in middle distance looked untextured and
-  blocky, and with the haze moved out the land was darker than the sky.
+  The fog moves out with it: the terrain's 16 fog bands (`fog_table`) start
+  a quarter farther and end 4x, 8x or 16x as far, at the mesh's horizon, so
+  the tiles near the cut are lightly hazed instead of fully, and the mesh
+  carries on from there; the GTE haze for models and effects moves out by
+  the same factor (`gte_fog_shift`; not the sky's, which came out dark). The
+  terrain fades into the mesh behind it, and the sky's ground band (drawn
+  with the mask bit set to hide the cut) no longer masks the far land.
+  Fading polygons blend at their vertex alpha whatever their texels' STP
+  bit (TEXA, gs_core.c: they used to brighten). Before December 2026 it was
+  off by default: with the fog bands where the game had them the mesh had
+  to start at least 65% into the haze, so the far land was a grey wash.
 - **Native terrain and model projection** (native build, with sub-pixel on):
   terrain and model vertex groups are projected on VU0 (`gte_project_stream_fast`,
   `gte_rtpt_group_fast`), and terrain polygons go to the GPU front end as

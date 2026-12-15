@@ -91,6 +91,7 @@ void world_pass(void)
         g_terrain_near_cut = 28673;
         if (rings) { ZONE(Z_FAR); far_terrain(pos, rings, cut); }
     }
+    fog_table_refresh();   /* (VIEW DISTANCE: the fog bands move out with it) */
     if (!(mem_r32(world()) & 0x100u)) terrain(view + 4, true);
     if (mem_r32(world()) & 8u) {
         mem_w32(from, mem_r32(view + 4) + 0x40000000u);

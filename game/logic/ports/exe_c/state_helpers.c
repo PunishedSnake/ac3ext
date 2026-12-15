@@ -25,9 +25,38 @@ void mission_status_clear(void)
 }
 
 /* 8005EAB8 */
+/* VIEW DISTANCE (option) moves the terrain's fog out with the far mesh: the
+ * fog bands start a quarter farther and end 4x, 8x or 16x as far (at the
+ * mesh's horizon; far_mesh.c fades it the same way), so the land past the
+ * cut shows instead of a wall of haze. The last table made is kept and made
+ * again when the setting changes (fog_table_refresh, every frame). */
+static s32 s_fog_near, s_fog_far, s_fog_scale;
+static u32 s_fog_out;
+static void fog_range(s32 near, s32 far, s32 scale, s32 *n, s32 *f)
+{
+    *n = near; *f = far;
+    if (scale > 1) {
+        *n = near + (near >> 2);
+        *f = far * scale;
+        if (*f <= *n) *f = *n + 1;
+    }
+}
+void fog_band_range(s32 *near, s32 *far)
+{
+    fog_range(s_fog_near, s_fog_far, g_view_distance ? 2 << g_view_distance : 1, near, far);
+}
+void fog_table_refresh(void)
+{
+    const s32 scale = g_view_distance ? 2 << g_view_distance : 1;
+    if (s_fog_out && scale != s_fog_scale) fog_table(s_fog_near, s_fog_far, s_fog_out);
+}
+
 void fog_table(s32 near, s32 far, u32 out)
 {
     
+    s_fog_near = near; s_fog_far = far; s_fog_out = out;
+    s_fog_scale = g_view_distance ? 2 << g_view_distance : 1;
+    fog_range(near, far, s_fog_scale, &near, &far);
     const s32 distance = wrap_sub(far, near);
     for (s32 step = 1; step <= 16; ++step, out += 2) {
         const s32 interpolated = wrap_add(wrap_mul(step, distance) / 16, near) >> 3;

@@ -13,13 +13,17 @@
  * 2x the game's terrain cut, 2 to 6x, 4 to 12x, 8 beyond; each ring starts
  * a cell and a half under the next one in, so the seams leave no gaps.
  *
- * Colours take the game's own depth cue towards the GTE far colour (the
- * haze is moved out to end where the mesh does: frame_draw.c), then go the
- * rest of the way into that colour over the last 30%, and the last 15%
- * fades out with alpha into the sky; both by view depth, from a table made
- * per frame. Projection runs on VU0 (macro mode). The mesh starts under the
- * detailed tiles (the game's, and far_terrain.c's out to 1.75x/2x/2.5x),
- * whose fades blend them into it.
+ * Baked per map, all of it within the first few frames: heights halfway
+ * between each tile corner's nearest vertex and the highest in that quarter
+ * of the tile (ridges and peaks still lift it), colours with TERRAIN
+ * VARIETY's macro colour at each corner (as the tiles have it). Colours go
+ * into the haze (the sky's ground band colour) as the terrain's fog bands
+ * do (fog_table: with the view distance they start a quarter farther and
+ * end at the mesh's horizon), linearly by view depth, and the last 15%
+ * fades out with alpha into the sky; from a table made per frame.
+ * Projection runs on VU0 (macro mode). The mesh starts under the detailed
+ * tiles (the game's, and far_terrain.c's out to 1.75x/2x/2.5x), whose fades
+ * blend them into it.
  *
  * It is drawn first in the world, behind everything, without the Z buffer:
  * rows are emitted far to near along the grid axis nearest the view
@@ -28,6 +32,7 @@
  */
 #include "logic/port.h"
 #include "ac3/far_mesh.h"
+#include "logic/terrain_variety.h"
 
 #include <math.h>
 
@@ -37,8 +42,7 @@
 #define FM_MAX_STRIPS 1536
 #define FM_SPAN       320            /* columns a row can span (the coarsest ring's reach) */
 #define FM_W          512
-#define FM_HAZE_FLOOR 0.65f         /* the least haze: the detailed tiles in front of it are
-                                     * drawn with the game's farthest fog palette */            /* (a power of two: column -> slot is a mask) */
+/* (a power of two: column -> slot is a mask) */
 
 /* the renderer's texel lookup (runtime/src/gpu.c): RGB, bit 24 transparent */
 u32 display_texel(u32 tpage, u32 clut, u32 u, u32 v);
@@ -68,17 +72,21 @@ static int summarize(FmModel *m, u32 addr)
         vx[3 * g + 1] = (s16)w1; vy[3 * g + 1] = (s16)(w1 >> 16); vz[3 * g + 1] = (s16)(w3 >> 16);
         vx[3 * g + 2] = (s16)w2; vy[3 * g + 2] = (s16)(w2 >> 16); vz[3 * g + 2] = (s16)w4;
     }
-    /* corners: the nearest vertex's height */
+    /* corners: halfway between the nearest vertex's height and the highest
+     * in the tile's quarter at that corner (y is down: the least y), so a
+     * ridge or peak inside the tile still lifts the coarse mesh (from the
+     * nearest vertex alone, mountains far off came out as low swells) */
     for (u32 c = 0; c < 4; ++c) {
         const s32 cx = (c & 1) ? FM_TILE / 2 : -FM_TILE / 2, cz = (c & 2) ? FM_TILE / 2 : -FM_TILE / 2;
         u32 best = 0xFFFFFFFFu;
-        s32 y = 0;
+        s32 y = 0, top = 0x7FFF;
         for (u32 i = 0; i < (u32)nv; ++i) {
             const s32 dx = vx[i] - cx, dz = vz[i] - cz;
             const u32 d = (u32)(dx * dx + dz * dz);
             if (d < best) { best = d; y = vy[i]; }
+            if ((vx[i] >= 0) == (cx > 0) && (vz[i] >= 0) == (cz > 0) && vy[i] < top) top = vy[i];
         }
-        m->corner[c] = (s16)y;
+        m->corner[c] = (s16)(top == 0x7FFF ? y : (y + top) / 2);
     }
     /* colour: texels sampled over each quad, times its colour, by area */
     float sum[3] = { 0, 0, 0 }, weight = 0;
@@ -203,7 +211,13 @@ static const FmCorner *corner(s32 gx, s32 gz)
     if (!ready) return c;   /* (a tile still to sum up: again later) */
     if (!n) { c->state = 2; return c; }
     c->y = (s16)(h / n);
-    c->rgb = (u32)(c0 / n) | (u32)(c1 / n) << 8 | (u32)(c2 / n) << 16;
+    c0 /= n; c1 /= n; c2 /= n;
+    if (tv_level()) {   /* TERRAIN VARIETY: the tiles' macro colour at this corner, as they have it */
+        s32 fv[3];
+        tv_factor(kx * 2048, kz * 2048, fv);
+        c0 = c0 * fv[0] >> 8; c1 = c1 * fv[1] >> 8; c2 = c2 * fv[2] >> 8;
+    }
+    c->rgb = clampu8(c0) | clampu8(c1) << 8 | clampu8(c2) << 16;
     c->state = 1;
     return c;
 }
@@ -221,6 +235,7 @@ typedef struct {
     float dqa, dqb, fog_k;
     s32 fc[3];                      /* the GTE far colour (x16) */
     float fog0, fog1, alpha0;       /* horizon fog from fog0 to fog1, alpha fade from alpha0 (view depth) */
+    float band0, band_inv;          /* the terrain's fog bands: from band0, 1 / their length */
     float fog_inv, alpha_inv, fc8[3];
     u32 fc8i[3];
 } FmFrame;
@@ -239,13 +254,12 @@ static void lut_build(const FmFrame *f, float z0, float z1)
         const float vz = z0 + (float)i / s_lut_k;
         float q = f->h * 65536.0f / vz;
         if (q > 131071.0f) q = 131071.0f;
-        float ir = (f->dqb + f->dqa * f->fog_k * q) * (1.0f / 4096.0f);
-        ir = ir < 0.0f ? 0.0f : ir > 4096.0f ? 4096.0f : ir;
-        float t = (vz - f->fog0) * f->fog_inv;
-        t = t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t;
-        t = t * t * (3.0f - 2.0f * t);
-        const float cue = ir * (1.0f / 4096.0f), mix0 = cue + (1.0f - cue) * t;
-        const float mix = FM_HAZE_FLOOR + (1.0f - FM_HAZE_FLOOR) * mix0;
+        (void)q;
+        /* the terrain's fog bands (fog_table, moved out with the view
+         * distance): linear from their start to their end, as the 16
+         * palettes step it on the tiles in front */
+        float mix = (vz - f->band0) * f->band_inv;
+        mix = mix < 0.0f ? 0.0f : mix > 1.0f ? 1.0f : mix;
         s_lut_mix[i] = (u16)(mix * 256.0f + 0.5f);
         float a = (vz - f->alpha0) * f->alpha_inv;
         a = a < 0.0f ? 0.0f : a > 1.0f ? 1.0f : a;
@@ -332,15 +346,17 @@ void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, 
     s_grid = mem_r32(map + 4); s_models = mem_r32(map + 8);
     if (!s_grid || !s_models || outer <= inner) { display_far_mesh(ot_entry, s_verts[buf], 0, s_strips[buf], 0); return; }
     const u32 table = mem_r32(world + 600);
-    if (s_fm_key[0] != s_grid || s_fm_key[1] != s_models || s_fm_key[2] != table) {
+    static int s_tv_baked = -1;
+    if (s_fm_key[0] != s_grid || s_fm_key[1] != s_models || s_fm_key[2] != table || s_tv_baked != tv_level()) {
         s_fm_key[0] = s_grid; s_fm_key[1] = s_models; s_fm_key[2] = table;
+        s_tv_baked = tv_level();
         for (u32 i = 0; i < 512; ++i) s_fm[i].state = 0, s_fm[i].addr = 0;
         for (u32 z = 0; z < FM_CG; ++z) for (u32 x = 0; x < FM_CG; ++x) s_corner[z][x].state = 0;
         for (u32 tz = 0; tz < 256; ++tz)
             for (u32 tx = 0; tx < 256; ++tx) s_index[tz][tx] = (u16)((u32)mem_r16s(s_grid + 512 * tz + 2 * tx) & 511u);
     }
-    s_new_left = 24;
-    s_corner_new = 2000;
+    s_new_left = 64;          /* (the whole map is baked within the first few frames) */
+    s_corner_new = 12000;
 
     FmFrame f;
     for (u32 i = 0; i < 3; ++i) for (u32 j = 0; j < 3; ++j) f.r[i][j] = r[i][j];
@@ -350,6 +366,13 @@ void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, 
     for (u32 c = 0; c < 3; ++c) f.fc[c] = fc[c];
     f.fog0 = outer * 0.7f; f.fog1 = outer; f.alpha0 = outer * 0.85f;
     f.fog_inv = 1.0f / (f.fog1 - f.fog0); f.alpha_inv = 1.0f / (f.fog1 - f.alpha0);
+    {
+        s32 bn, bf;
+        fog_band_range(&bn, &bf);
+        if ((float)bf > outer) bf = (s32)outer;   /* (all haze by the horizon) */
+        if (bf <= bn) bf = bn + 1;
+        f.band0 = (float)bn; f.band_inv = 1.0f / (float)(bf - bn);
+    }
     for (u32 c = 0; c < 3; ++c) { f.fc8[c] = (float)fc[c] / 16.0f; f.fc8i[c] = clampu8(fc[c] / 16); }
     {   /* the haze it goes into: the sky's ground band colour (horizon_colours,
          * what the game's fog palettes are copied from), not the GTE far colour */
