@@ -161,6 +161,7 @@ static void page_mask(int tpx, int tpy, int depth, TileMask *mask)
 }
 
 static int texture_slot_lookup(int tpx, int tpy, int depth);
+static void imgc_slot_drop(int slot);   /* gs_imgcache.c */
 static int texture_slot(int tpx, int tpy, int depth)
 {
     ZONE(Z_G_TEX);
@@ -226,6 +227,7 @@ static int texture_slot_lookup(int tpx, int tpy, int depth)
     for (int k = 0; k < span; k++) {                        /* (the pages the run overlaps go, whole) */
         const TexSlot *q = &s_slots[lru + k];
         if (!q->valid) continue;
+        if (q->tpx == -2) { imgc_slot_drop(lru + k); continue; }   /* (the image cache's: its images go) */
         const int h = q->tpx == -1 ? q->head : lru + k;
         const int n = slot_span(s_slots[h].depth);
         for (int d = h; d < h + n && d < TEXC_SLOTS; d++) {
@@ -503,8 +505,12 @@ static inline int sqx(int x16)
 
 
 /* The memory map changed (480 lines <-> 720p): nothing cached is where it was. */
+static void imgc_layout(void);
+static void imgc_reset(void);
 static void texcache_reset(void)
 {
+    imgc_layout();
+    imgc_reset();
     for (int i = 0; i < TEXC_SLOTS_MAX; i++) s_slots[i].valid = 0;
     for (int r = 0; r < CLUT_SLOTS; r++) s_clut[r].valid = 0;
     memset(s_chash, 0, sizeof s_chash);

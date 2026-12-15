@@ -45,12 +45,21 @@ void gsb_rect(RasterState *rs, const uint32_t *cmd)
     uint32_t c = cmd[0];
     uint32_t r = c & 0xFF, g = (c >> 8) & 0xFF, b = (c >> 16) & 0xFF;
     if (p.raw) r = g = b = 0x80;
-    ad(GS_REG_PRIM, prim_bits(6, &p));
-    ad(GS_REG_RGBAQ, GS_SET_RGBAQ(r, g, b, tex ? 0x80 : 0, 0));
-    if (tex) {                                       /* (UVs within the cached page) */
-        int u0 = u, u1 = u + w, v0 = v, v1 = v + h;
+    /* the texture first (an image may be loaded: not between PRIM and the vertices) */
+    int u0 = u, u1 = u + w, v0 = v, v1 = v + h;
+    if (tex) {
         if (rs->flip_x) { u0 = u + 1; u1 = u + 1 - w; }
         if (rs->flip_y) { v0 = v + 1; v1 = v + 1 - h; }
+        TexRepUse ru;
+        const int bu[2] = { u0, u1 }, bv[2] = { v0, v1 };
+        if (tex_bind(rs, &p, bu, bv, 2, &ru)) {
+            u0 = (u0 - ru.u0) * ru.scale; u1 = (u1 - ru.u0) * ru.scale;
+            v0 = (v0 - ru.v0) * ru.scale; v1 = (v1 - ru.v0) * ru.scale;
+        }
+    }
+    ad(GS_REG_PRIM, prim_bits(6, &p));
+    ad(GS_REG_RGBAQ, GS_SET_RGBAQ(r, g, b, tex ? 0x80 : 0, 0));
+    if (tex) {                                       /* (UVs within the cached page, or the image) */
         if (s_fb_t >= 0) { u0 = fb_u(u0 << 4); v0 = fb_v(v0 << 4); u1 = fb_u(u1 << 4); v1 = fb_v(v1 << 4); }
         else { u0 <<= 4; v0 <<= 4; u1 <<= 4; v1 <<= 4; }
         ad(GS_REG_UV, GS_SET_UV(u0, v0));

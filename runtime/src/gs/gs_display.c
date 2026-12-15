@@ -463,6 +463,7 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
     s_clut_frame = s_use_clock;
     texrep_frame();
     post_frame_start();
+    imgc_frame();
     static const int widths[4] = { 256, 320, 512, 640 };
     int w = (disp_mode & 0x40) ? 368 : widths[disp_mode & 3];
     int interlaced = (disp_mode & 0x24) == 0x24;

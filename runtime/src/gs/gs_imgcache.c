@@ -1,0 +1,509 @@
+/*
+ * gs/gs_imgcache.c - part of the GS backend (runtime/src/gs_backend.c):
+ * the image cache (TEXTURE CACHE setting: IMAGES, the default; PAGES keeps
+ * the page cache alone, as before).
+ *
+ * The page cache (gs_texcache.c) holds whole PS1 texture pages: a 4-bit page
+ * takes a 32 KB slot, an 8-bit one two, a 15-bit one four, however little of
+ * it a frame samples. At 720p only 11 slots are left, and a flight in
+ * Mission 1 reloaded about a page a field (587 pages, 19 MB in 600 fields).
+ * Here a polygon or sprite is drawn from just the part of its page it
+ * samples, kept in GS memory at its own size and reloaded alone when its
+ * VRAM changes.
+ *
+ * - The image: the smaller of (a) the aligned block of the page (64, 128 or
+ *   256 texels a side) holding the primitive's texels and (b) the largest
+ *   upload or VRAM copy holding them (the registry below), cut to the page.
+ *   The game loads most model and effect textures as whole-page atlases,
+ *   so (a) is what usually splits a page up. An image held inside a larger
+ *   one already cached is drawn from that one.
+ * - Memory: slots borrowed from the page cache, marked there (tpx -2) with
+ *   the newest use of their images: one LRU over pages and images, so the
+ *   older goes, whatever the memory map. Within a slot, power-of-two runs of
+ *   GS blocks (256 bytes): a run of 2^k blocks at a multiple of 2^k is a
+ *   whole texture of the shape the GS's block order gives it (PSMT4: 32x16,
+ *   32x32, 64x32 ... 128x128; PSMT8 and PSMCT16 likewise), so small images
+ *   share GS pages; up to 128 blocks (a slot).
+ * - Versions: the image's 64x64 VRAM tiles' versions, as for the pages;
+ *   GS-drawn tiles are read back first, as for the pages.
+ * - What stays on the pages: a texture window, the screen as a texture,
+ *   a primitive whose coordinates run past the page's edge (it wraps), an
+ *   image larger than a slot or as large as its page, the VU1 terrain (its
+ *   materials are whole pages), and anything that changes several times
+ *   within half a second (the sky's strips: the page cache writes those
+ *   through). A page the page cache already drew from this frame is used
+ *   from there.
+ *
+ * Images are sampled with their coordinates moved to their corner and
+ * clamped to them (REGION_CLAMP): with FILTERING on, their edges no longer
+ * blend in the neighbouring texels (about 0.01-0.08% of a frame's pixels).
+ */
+
+int g_gs_imgcache = 1;     /* TEXTURE CACHE setting: 1 images, 0 pages (settings_store.c) */
+static int s_img_on = -1;  /* the setting the layout was made for */
+static uint32_t s_img_frame;
+
+/* ---- the registry: images the game put into VRAM ---- */
+#define IREG_N 512
+#define IREG_TILE 8
+typedef struct { int16_t x, y, w, h; uint16_t gen; } IRect;
+static IRect s_ireg[IREG_N];
+static int s_ireg_next;
+static uint32_t s_ireg_epoch = 1;          /* bumped at every change (the polygon memo) */
+static struct { uint16_t id[IREG_TILE], gen[IREG_TILE]; uint8_t rr; } s_itile[128];
+
+static inline int irect_live(int t, int k) { const uint16_t id = s_itile[t].id[k]; return id < IREG_N && s_ireg[id].gen == s_itile[t].gen[k]; }
+static inline int irect_holds(const IRect *r, int x, int y, int w, int h)
+{
+    return x >= r->x && y >= r->y && x + w <= r->x + r->w && y + h <= r->y + r->h;
+}
+
+static void imgreg_reset(void)
+{
+    for (int t = 0; t < 128; t++) for (int k = 0; k < IREG_TILE; k++) s_itile[t].id[k] = 0xFFFF;
+    s_ireg_epoch++;
+}
+
+/* gpu.c (an upload) and gs_vram.c (a VRAM copy): an image at (x, y), w x h */
+static void imgreg_note(int x, int y, int w, int h)
+{
+    if (w < 4 || h < 2 || x < 0 || y < 0 || x + w > 1024 || y + h > 512) return;
+    const int tx0 = x >> 6, tx1 = (x + w - 1) >> 6, ty0 = y >> 6, ty1 = (y + h - 1) >> 6;
+    for (int ty = ty0; ty <= ty1; ty++)           /* inside an image: an update of it */
+        for (int tx = tx0; tx <= tx1; tx++)
+            for (int k = 0; k < IREG_TILE; k++)
+                if (irect_live(ty * 16 + tx, k) && irect_holds(&s_ireg[s_itile[ty * 16 + tx].id[k]], x, y, w, h)) return;
+    const IRect nr = { (int16_t)x, (int16_t)y, (int16_t)w, (int16_t)h, 0 };
+    for (int ty = ty0; ty <= ty1; ty++)           /* images inside it: it replaces them */
+        for (int tx = tx0; tx <= tx1; tx++)
+            for (int k = 0; k < IREG_TILE; k++) {
+                const int t = ty * 16 + tx;
+                if (!irect_live(t, k)) continue;
+                IRect *r = &s_ireg[s_itile[t].id[k]];
+                if (irect_holds(&nr, r->x, r->y, r->w, r->h)) { if (!++r->gen) r->gen = 1; }
+            }
+    const int id = s_ireg_next;
+    s_ireg_next = (s_ireg_next + 1) % IREG_N;
+    IRect *r = &s_ireg[id];
+    const uint16_t gen = (uint16_t)(r->gen + 1 ? r->gen + 1 : 1);
+    *r = nr;
+    r->gen = gen;
+    for (int ty = ty0; ty <= ty1; ty++)
+        for (int tx = tx0; tx <= tx1; tx++) {
+            const int t = ty * 16 + tx;
+            int k = 0;
+            while (k < IREG_TILE && irect_live(t, k)) k++;
+            if (k == IREG_TILE) { k = s_itile[t].rr; s_itile[t].rr = (uint8_t)((k + 1) % IREG_TILE); }
+            s_itile[t].id[k] = (uint16_t)id;
+            s_itile[t].gen[k] = gen;
+        }
+    s_ireg_epoch++;
+}
+
+void gsb_note_image(int x, int y, int w, int h) { imgreg_note(x, y, w, h); }
+
+/* the largest image holding VRAM (x0..x1, y0..y1); 0 if none */
+static int imgreg_find(int x0, int y0, int x1, int y1, IRect *out)
+{
+    const int t = (y0 >> 6) * 16 + (x0 >> 6);
+    int best = -1, area = 0;
+    for (int k = 0; k < IREG_TILE; k++) {
+        if (!irect_live(t, k)) continue;
+        const IRect *r = &s_ireg[s_itile[t].id[k]];
+        if (irect_holds(r, x0, y0, x1 - x0 + 1, y1 - y0 + 1) && r->w * r->h > area) { area = r->w * r->h; best = s_itile[t].id[k]; }
+    }
+    if (best < 0) return 0;
+    *out = s_ireg[best];
+    return 1;
+}
+
+/* ---- the arena: slots borrowed from the page cache ----
+ * A slot the image cache holds is marked in the page cache's table (tpx -2,
+ * its use the newest of its images'): one LRU over pages and images, so
+ * whichever is older goes, whatever the memory map. */
+#define IMGC_N 192
+typedef struct {
+    int16_t x, y, w, h;          /* the VRAM rectangle (cut to its page, widened to whole transfers) */
+    int8_t depth, valid;
+    uint8_t order, tbw, tw_log, th_log;
+    uint16_t gen;
+    int32_t off;                 /* its first block (from TEXC_BLOCK0) */
+    uint32_t ver, used, last_load;
+    uint8_t hot;                 /* reloads in quick succession */
+} ImgEnt;
+static ImgEnt s_imgc[IMGC_N];
+static uint8_t s_img_owner[TEXC_SLOTS_MAX * TEXC_SLOT_BLKS];   /* entry + 1 per block, 0 free */
+static uint32_t s_ic_new, s_ic_rel, s_ic_hit, s_ic_conv;   /* (test: per 300 frames) */
+
+/* rectangles that changed too often to keep (page path for a while) */
+#define IVOL_N 8
+static struct { int16_t x, y, w, h; int8_t depth; uint32_t until; } s_ivol[IVOL_N];
+static int s_ivol_next;
+
+/* polygons' texel boxes -> their image's rectangle (ok 0: none) and entry */
+#define IMEMO_N 512
+typedef struct {
+    int16_t x0, y0, x1, y1, rx, ry, rw, rh;
+    int8_t depth, ok;
+    int16_t ent;
+    uint16_t gen;
+    uint32_t epoch, page_frame;   /* (page_frame: the page cache held the page this frame) */
+} IMemo;
+static IMemo s_imemo[IMEMO_N];
+
+static void imgc_layout(void)
+{
+    s_img_slots = g_gs_imgcache ? 1 : 0;
+    s_img_on = g_gs_imgcache;
+}
+
+static void imgc_reset(void)
+{
+    for (int i = 0; i < IMGC_N; i++) { s_imgc[i].valid = 0; s_imgc[i].gen++; }
+    memset(s_img_owner, 0, sizeof s_img_owner);
+    for (int m = 0; m < IMEMO_N; m++) s_imemo[m].epoch = 0;
+}
+
+static inline void imgc_free(ImgEnt *g)
+{
+    memset(&s_img_owner[g->off], 0, (size_t)1 << g->order);
+    g->valid = 0;
+    g->gen++;
+}
+
+/* the page cache takes slot back: its images go */
+static void imgc_slot_drop(int slot)
+{
+    const int o = slot * TEXC_SLOT_BLKS;
+    for (int b = 0; b < TEXC_SLOT_BLKS; b++) {
+        const int e = s_img_owner[o + b];
+        if (e) imgc_free(&s_imgc[e - 1]);
+    }
+    s_slots[slot].valid = 0;
+}
+
+/* at a frame's start (gs_display.c) */
+static void imgc_frame(void)
+{
+    s_img_frame++;
+    if (s_img_on != g_gs_imgcache) texcache_reset();   /* (the setting changed) */
+#ifdef AC3_TEST_SCRIPT
+    if (!(s_img_frame % 300)) {
+        int n = 0, blks = 0, sl = 0;
+        for (int i = 0; i < IMGC_N; i++) if (s_imgc[i].valid) { n++; blks += 1 << s_imgc[i].order; }
+        for (int i = 0; i < TEXC_SLOTS; i++) sl += s_slots[i].valid && s_slots[i].tpx == -2;
+        rt_log("imgcache: %d of %d slots, %d images, %d blocks; new %u reloaded %u hits %u slots taken %u\n", sl, TEXC_SLOTS, n, blks,
+               s_ic_new, s_ic_rel, s_ic_hit, s_ic_conv);
+        s_ic_new = s_ic_rel = s_ic_hit = s_ic_conv = 0;
+    }
+#endif
+}
+
+static inline int imgc_per(int depth) { return depth == 0 ? 4 : depth == 1 ? 2 : 1; }   /* texels per VRAM pixel */
+
+/* the VRAM tiles' versions (GS-drawn ones read back first, as for pages) */
+static uint32_t rect_version(int x, int y, int w, int h)
+{
+    uint32_t v = 0;
+    int dirty = 0;
+    for (int ty = y >> 6; ty <= (y + h - 1) >> 6; ty++)
+        for (int tx = x >> 6; tx <= (x + w - 1) >> 6; tx++) {
+            const int t = (ty & 7) * 16 + (tx & 15);
+            v = v * 31 + s_tile_ver[t];
+            s_marked.word[t >> 5] &= ~(1u << (t & 31));
+            dirty |= s_tile_gs[t];
+        }
+    if (dirty) {
+#ifdef AC3_NATIVE_PS2
+        const uint32_t before = hw_stats.reads;
+#endif
+        target_readback(x, y, w, h);
+#ifdef AC3_NATIVE_PS2
+        hw_stats.read_page += hw_stats.reads - before;
+#endif
+    }
+    return v;
+}
+
+/* the run of 2^order blocks (order <= 7: within a slot) to load into: a
+ * free one in the slots held; else the older of (a) the held run whose
+ * newest use is oldest and (b) the page-cache slot used least recently,
+ * which is taken (its page goes); whatever the run overlaps goes */
+static int imgc_alloc(int order)
+{
+    const int size = 1 << order, per_slot = TEXC_SLOT_BLKS / size;
+    int best = -1;
+    uint32_t best_age = ~0u;
+    for (int sl = 0; sl < TEXC_SLOTS; sl++) {
+        if (!s_slots[sl].valid || s_slots[sl].tpx != -2) continue;
+        for (int r = 0; r < per_slot; r++) {
+            const int o = sl * TEXC_SLOT_BLKS + r * size;
+            uint32_t age = 0;
+            int last = 0;
+            for (int b = 0; b < size; b++) {
+                const int e = s_img_owner[o + b];
+                if (e && e != last) { last = e; if (s_imgc[e - 1].used > age) age = s_imgc[e - 1].used; }
+            }
+            if (!age) return o;
+            if (age < best_age) { best_age = age; best = o; }
+        }
+    }
+    /* a page-cache slot older than that (free: age 0) */
+    int conv = -1;
+    uint32_t conv_age = best_age;
+    for (int sl = 0; sl < TEXC_SLOTS; sl++) {
+        const TexSlot *q = &s_slots[sl];
+        if (q->valid && q->tpx == -2) continue;
+        if ((pinned_slots >> sl) & 1) continue;
+        const uint32_t age = !q->valid ? 0 : s_slots[q->tpx == -1 ? q->head : sl].used;
+        if (age < conv_age || (age == 0 && conv < 0)) { conv_age = age; conv = sl; if (!age) break; }
+    }
+    if (conv >= 0) {
+        const TexSlot *q = &s_slots[conv];
+        if (q->valid) {                             /* (its page goes, whole) */
+            const int h = q->tpx == -1 ? q->head : conv;
+            for (int d = h; d < h + slot_span(s_slots[h].depth) && d < TEXC_SLOTS; d++) {
+                s_slots[d].valid = 0;
+                for (int m = 0; m < TMEMO_N; m++)
+                    if (s_tmemos[m].valid && s_tmemos[m].slot == d) s_tmemos[m].valid = 0;
+            }
+        }
+        TexSlot *t = &s_slots[conv];
+        memset(t, 0, sizeof *t);
+        t->valid = 1; t->tpx = t->tpy = -2; t->head = conv; t->used = ++s_use_clock;
+        memset(&s_img_owner[conv * TEXC_SLOT_BLKS], 0, TEXC_SLOT_BLKS);
+        s_ic_conv++;
+        return conv * TEXC_SLOT_BLKS;
+    }
+    if (best < 0) return -1;
+    for (int b = 0; b < size; b++) {
+        const int e = s_img_owner[best + b];
+        if (e) imgc_free(&s_imgc[e - 1]);
+    }
+    return best;
+}
+
+/* the texture shape (log2 texels) of a run of 2^order blocks in psm: the
+ * GS's block order within a page (PSMT4 and PSMCT16 share one, PSMT8 has
+ * PSMCT32's) */
+static const uint8_t k_ishape[3][6][2] = {
+    { { 5, 4 }, { 5, 5 }, { 6, 5 }, { 6, 6 }, { 7, 6 }, { 7, 7 } },   /* PSMT4: 32x16 .. 128x128 */
+    { { 4, 4 }, { 5, 4 }, { 5, 5 }, { 6, 5 }, { 6, 6 }, { 7, 6 } },   /* PSMT8: 16x16 .. 128x64 */
+    { { 4, 3 }, { 4, 4 }, { 5, 4 }, { 5, 5 }, { 6, 5 }, { 6, 6 } },   /* PSMCT16: 16x8 .. 64x64 */
+};
+
+static void imgc_upload(const ImgEnt *g)
+{
+    const int psm = g->depth == 0 ? GS_PSM_4 : g->depth == 1 ? GS_PSM_8 : GS_PSM_16;
+    const int blk = TEXC_BLOCK0 + g->off, row_bytes = g->w * 2, tw = g->w * imgc_per(g->depth);
+    const int rows = 16384 / row_bytes < g->h ? 16384 / row_bytes & ~1 : g->h;
+    for (int y = 0; y < g->h; y += rows) {
+        const int n = y + rows <= g->h ? rows : g->h - y;
+        const int qw = (row_bytes * n + 15) / 16;
+        vram_prefetch(g->x, g->y + y, g->w, n);
+        image_begin(GS_SET_BITBLTBUF(0, 0, 0, blk, g->tbw, psm), 0, y, tw, n, qw);
+        vram_read(g->x, g->y + y, g->w, n, (uint16_t *)&s_pkt[s_cur][s_n], g->w);
+        s_n += qw;
+    }
+    ad(GS_REG_TEXFLUSH, 0);
+#ifdef AC3_NATIVE_PS2
+    hw_stats.tex_uploads[g->depth >= 2 ? 2 : g->depth]++;
+    hw_stats.tex_bytes += (uint32_t)(row_bytes * g->h);
+#endif
+}
+
+/* the entry for rectangle (x, y, w, h) at depth, loaded and current; -1: page path */
+static int imgc_entry(int x, int y, int w, int h, int depth)
+{
+    for (int i = 0; i < IMGC_N; i++) {              /* (one holding it already: the same texels) */
+        ImgEnt *g = &s_imgc[i];
+        if (g->valid && g->depth == depth && x >= g->x && y >= g->y && x + w <= g->x + g->w && y + h <= g->y + g->h) return i;
+    }
+    /* its shape: within a GS page, the run its size needs; larger, whole pages */
+    const int psm_i = depth == 0 ? 0 : depth == 1 ? 1 : 2;
+    const int tw = w * imgc_per(depth), th = h;
+    const int pw = psm_i == 2 ? 64 : 128, ph = psm_i == 0 ? 128 : 64;
+    int order = -1, tbw;
+    for (int k = 0; k < 6; k++)
+        if ((1 << k_ishape[psm_i][k][0]) >= tw && (1 << k_ishape[psm_i][k][1]) >= th) { order = k; break; }
+    if (order >= 0) tbw = pw / 64;
+    else {
+        const int pages = ((tw + pw - 1) / pw) * ((th + ph - 1) / ph);
+        order = 5;
+        while ((1 << order) < pages * 32) order++;
+        tbw = ((tw + pw - 1) / pw) * (pw / 64);
+        if (order > 7) return -1;                    /* (more than a slot: the page cache's) */
+    }
+    const int off = imgc_alloc(order);
+    if (off < 0) return -1;
+    int e = -1;
+    uint32_t age = ~0u;
+    for (int i = 0; i < IMGC_N; i++) {           /* (a free record, else the oldest: its blocks go) */
+        if (!s_imgc[i].valid) { e = i; break; }
+        if (s_imgc[i].used < age) { age = s_imgc[i].used; e = i; }
+    }
+    ImgEnt *g = &s_imgc[e];
+    if (g->valid) imgc_free(g);
+    g->x = (int16_t)x; g->y = (int16_t)y; g->w = (int16_t)w; g->h = (int16_t)h; g->depth = (int8_t)depth;
+    g->order = (uint8_t)order; g->tbw = (uint8_t)tbw; g->off = off; g->valid = 1; g->gen++;
+    int tl = 0, hl = 0;
+    while ((1 << tl) < tw) tl++;
+    while ((1 << hl) < th) hl++;
+    g->tw_log = (uint8_t)tl; g->th_log = (uint8_t)hl;
+    g->used = ++s_use_clock;
+    s_slots[off / TEXC_SLOT_BLKS].used = g->used;
+    g->hot = 0;
+    g->last_load = s_img_frame;
+    memset(&s_img_owner[off], e + 1, (size_t)1 << order);
+    g->ver = rect_version(x, y, w, h);
+    imgc_upload(g);
+    return e;
+}
+
+/* The image a textured polygon on page p samples, with texture coordinates
+ * u[], v[] (n): TEX0 (TFX and palette fields from the page's page_tex0),
+ * CLAMP and the coordinate shift (as gs_texrep.c's, scale 1). 0: page path. */
+static int imgc_poly(const RasterState *rs, const PrimState *p, const int *u, const int *v, int n, uint64_t page_tex0, TexRepUse *out, uint64_t *clamp)
+{
+    if (!s_img_slots || s_fb_t >= 0 || rs->tw_mask_x || rs->tw_mask_y) return 0;
+    int u0 = u[0], u1 = u[0], v0 = v[0], v1 = v[0];
+    for (int i = 1; i < n; i++) {
+        if (u[i] < u0) u0 = u[i]; if (u[i] > u1) u1 = u[i];
+        if (v[i] < v0) v0 = v[i]; if (v[i] > v1) v1 = v[i];
+    }
+    if (u1 > u0) u1--;   /* (the right and bottom edges' texels are not sampled) */
+    if (v1 > v0) v1--;
+    const int per = imgc_per(p->depth);
+    const int x0 = p->tpx + u0 / per, x1 = p->tpx + u1 / per, y0 = p->tpy + v0, y1 = p->tpy + v1;
+    const unsigned m = ((unsigned)(x0 * 31 + y0 * 17 + x1 * 7 + y1 * 3 + p->depth)) & (IMEMO_N - 1);
+    IMemo *mm = &s_imemo[m];
+    if (!(mm->epoch == s_ireg_epoch && mm->x0 == x0 && mm->y0 == y0 && mm->x1 == x1 && mm->y1 == y1 && mm->depth == p->depth)) {
+        /* the image: the smallest of (a) the aligned block of the page
+         * (64, 128 or 256 texels a side) holding the texels and (b) the
+         * largest image the game put there, cut to the page; widened to
+         * whole transfers (4 VRAM pixels, 16 bytes a row pair). The game
+         * loads most model and effect textures as whole-page atlases, so
+         * (a) is what usually splits a page up. */
+        IRect r;
+        const int pw = 64 << (p->depth > 2 ? 2 : p->depth);   /* (the page in VRAM pixels: 64, 128, 256) */
+        int ok = p->tpx + pw <= 1024, rx0 = 0, ry0 = 0, rx1 = 0, ry1 = 0, area = pw * 256;
+        if (ok) {
+            const int tu0 = u0 < 0 ? 0 : u0, tu1 = u1 > 255 ? 255 : u1;
+            for (int lw = 6; lw <= 8; lw++)
+                for (int lh = 6; lh <= 8; lh++) {
+                    if ((tu0 >> lw) != (tu1 >> lw) || (v0 >> lh) != (v1 >> lh)) continue;
+                    const int a = (1 << lw) / per * (1 << lh);
+                    if (a < area || (a == area && lw > lh)) {
+                        area = a;
+                        rx0 = p->tpx + ((tu0 >> lw) << lw) / per; rx1 = rx0 + (1 << lw) / per;
+                        ry0 = p->tpy + ((v0 >> lh) << lh); ry1 = ry0 + (1 << lh);
+                    }
+                }
+            if (imgreg_find(x0, y0, x1, y1, &r)) {
+                int ix0 = r.x > p->tpx ? r.x : p->tpx, iy0 = r.y > p->tpy ? r.y : p->tpy;
+                int ix1 = r.x + r.w < p->tpx + pw ? r.x + r.w : p->tpx + pw, iy1 = r.y + r.h < p->tpy + 256 ? r.y + r.h : p->tpy + 256;
+                ix0 &= ~3; ix1 = (ix1 + 3) & ~3;
+                if (((ix1 - ix0) & 7) && ((iy1 - iy0) & 1)) { if (iy1 < p->tpy + 256) iy1++; else iy0--; }
+                if ((ix1 - ix0) * (iy1 - iy0) < area) { area = (ix1 - ix0) * (iy1 - iy0); rx0 = ix0; ry0 = iy0; rx1 = ix1; ry1 = iy1; }
+            }
+            ok = area < pw * 256;    /* (the whole page: the page cache's) */
+        }
+        mm->x0 = (int16_t)x0; mm->y0 = (int16_t)y0; mm->x1 = (int16_t)x1; mm->y1 = (int16_t)y1; mm->depth = (int8_t)p->depth;
+        mm->epoch = s_ireg_epoch; mm->ok = (int8_t)ok; mm->ent = -1; mm->page_frame = 0;
+        mm->rx = (int16_t)rx0; mm->ry = (int16_t)ry0; mm->rw = (int16_t)(rx1 - rx0); mm->rh = (int16_t)(ry1 - ry0);
+    }
+    if (!mm->ok || mm->page_frame == s_img_frame) return 0;
+    ImgEnt *g;
+    int e = mm->ent;
+    if (e < 0 || !s_imgc[e].valid || s_imgc[e].gen != mm->gen) {
+        for (int i = 0; i < IVOL_N; i++)
+            if (s_ivol[i].until > s_img_frame && s_ivol[i].x == mm->rx && s_ivol[i].y == mm->ry && s_ivol[i].w == mm->rw &&
+                s_ivol[i].h == mm->rh && s_ivol[i].depth == p->depth) { mm->page_frame = s_img_frame; return 0; }
+        /* a page the page cache holds and drew from this frame: from there */
+        for (int i = 0; i < TEXC_SLOTS; i++)
+            if (s_slots[i].valid && s_slots[i].tpx == p->tpx && s_slots[i].tpy == p->tpy && s_slots[i].depth == p->depth &&
+                s_slots[i].used >= s_clut_frame) { mm->page_frame = s_img_frame; return 0; }
+        e = imgc_entry(mm->rx, mm->ry, mm->rw, mm->rh, p->depth);
+        s_ic_new++;
+        if (e < 0) { mm->ok = 0; return 0; }
+        mm->ent = (int16_t)e; mm->gen = s_imgc[e].gen;
+    }
+    g = &s_imgc[e];
+    {
+        const uint32_t ver = rect_version(g->x, g->y, g->w, g->h);
+        if (ver != g->ver) {
+            /* changed: loaded again; often, and it goes to the page path */
+            g->hot = (uint8_t)(s_img_frame - g->last_load < 30 ? g->hot + 1 : 0);
+            g->last_load = s_img_frame;
+            if (g->hot >= 3) {
+                s_ivol[s_ivol_next].x = g->x; s_ivol[s_ivol_next].y = g->y; s_ivol[s_ivol_next].w = g->w; s_ivol[s_ivol_next].h = g->h;
+                s_ivol[s_ivol_next].depth = g->depth; s_ivol[s_ivol_next].until = s_img_frame + 600;
+                s_ivol_next = (s_ivol_next + 1) % IVOL_N;
+                imgc_free(g);
+                return 0;
+            }
+            g->ver = ver;
+            s_ic_rel++;
+            imgc_upload(g);
+        }
+    }
+    g->used = ++s_use_clock;
+    s_slots[g->off / TEXC_SLOT_BLKS].used = g->used;
+    s_ic_hit++;
+    const int blk = TEXC_BLOCK0 + g->off;
+    const int psm = g->depth == 0 ? GS_PSM_4 : g->depth == 1 ? GS_PSM_8 : GS_PSM_16;
+    out->u0 = (g->x - p->tpx) * per;
+    out->v0 = g->y - p->tpy;
+    out->scale = 1;
+    out->tw_log = g->tw_log;
+    out->th_log = g->th_log;
+    out->tex0 = (page_tex0 & ~((1ull << 34) - 1)) |
+                (GS_SET_TEX0(blk, g->tbw, psm, g->tw_log, g->th_log, 0, 0, 0, 0, 0, 0, 0) & ((1ull << 34) - 1));
+    *clamp = GS_SET_CLAMP(2, 2, 0, g->w * per - 1, 0, g->h - 1);
+    return 1;
+}
+
+/* ---- binding: every textured primitive, just before it is sent ----
+ * With the image cache on, apply_state leaves the page unloaded (lazy):
+ * only a primitive the page path draws loads it. */
+
+static inline void tex_raw(uint64_t tex0, uint64_t clamp)
+{
+    if (s_tex0 != tex0) { s_tex0 = tex0; ad(GS_REG_TEX0_2, tex0); }
+    if (s_clamp != clamp) { s_clamp = clamp; ad(GS_REG_CLAMP_2, clamp); }
+}
+
+static inline void tex_page(void)
+{
+    if (s_page_lazy) {
+        const int blk = texture_slot(s_lazy_tpx, s_lazy_tpy, s_lazy_depth);
+        s_tex0_want = (s_tex0_want & ~0x3FFFull) | (uint64_t)blk;
+        s_page_lazy = 0;
+    }
+    if (s_tex0 != s_tex0_want) { s_tex0 = s_tex0_want; ad(GS_REG_TEX0_2, s_tex0_want); }
+    if (s_clamp != s_page_clamp) { s_clamp = s_page_clamp; ad(GS_REG_CLAMP_2, s_page_clamp); }
+}
+
+/* Texture for a primitive of page p with coordinates u[], v[] (n): a
+ * replacement (gs_texrep.c), an image, or the page. 1 when *use moves the
+ * coordinates (u' = (u - u0) * scale, sampled over 2^tw_log x 2^th_log). */
+static int tex_bind(const RasterState *rs, const PrimState *p, const int *u, const int *v, int n, TexRepUse *use)
+{
+    if (s_fb_t >= 0) return 0;          /* (the screen as a texture: apply_state set it) */
+    const uint64_t page_tex0 = s_tex0_want;
+    /* a sprite past the page's edge wraps around it (the sky's strips are
+     * composed that way): only the page repeats */
+    for (int i = 0; i < n; i++)
+        if (u[i] < 0 || u[i] > 256 || v[i] < 0 || v[i] > 256) { tex_page(); return 0; }
+    if (texrep_poly(rs, p, u, v, n, page_tex0, use)) {
+        tex_raw(use->tex0, GS_SET_CLAMP(1, 1, 0, 0, 0, 0));
+        return 1;
+    }
+    uint64_t clamp;
+    if (imgc_poly(rs, p, u, v, n, page_tex0, use, &clamp)) {
+        tex_raw(use->tex0, clamp);
+        return 1;
+    }
+    tex_page();
+    return 0;
+}

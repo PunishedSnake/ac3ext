@@ -344,6 +344,9 @@ static void exec_gp0_impl(void)
         if (s_xfer == 2) gsb_sync_ee((int)s_x0, (int)s_y0, (int)s_w, (int)s_h);   /* VRAM -> CPU */
 #endif
         if (s_xfer == 1) s_uploads++;
+#ifdef AC3_GS
+        if (s_xfer == 1) gsb_note_image((int)s_x0, (int)s_y0, (int)s_w, (int)s_h);   /* (an image: the image cache's registry) */
+#endif
     } else switch (op) {
         case 0xE1:
             s_texpage = s_cmd[0] & 0x3FFF;

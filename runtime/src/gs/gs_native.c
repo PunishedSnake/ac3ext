@@ -19,8 +19,8 @@ static void clut_switch(RasterState *rs, PrimState *p, uint32_t uv0)
     const int cbp = clut_ref(p->clutx, p->cluty, p->depth == 0 ? 16 : 256, &tc);
     const uint64_t tex0 = (s_tex0_want & ~(0x3FFFull << 37)) | (uint64_t)cbp << 37;   /* (CBP: the image or the palette cache) */
     set_reg(GS_REG_TEXCLUT, tc, &s_texclut);
-    s_tex0 = ~0ull;
-    set_reg(GS_REG_TEX0_2, tex0, &s_tex0);
+    s_tex0_want = tex0;
+    s_tex0 = ~0ull;                          /* (written by tex_bind: CLD=1 loads the palette) */
 }
 
 static inline uint32_t native_key(const NativePoly *np)
@@ -239,7 +239,6 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
         /* a palette or image upload since TEX0 was written (another list's
          * palette, a VRAM row synced into the image): the CLUT buffer and
          * TEX0 load again before this polygon samples them */
-        if (tex && s_tex0 == ~0ull) set_reg(GS_REG_TEX0_2, s_tex0_want, &s_tex0);
         const int zmode = s_world_z ? (p.semi ? 2 : 1) : 0;
         z_apply(zmode);
         /* perspective-correct texturing (TEXTURES setting): S, T and Q = 1/depth
@@ -248,6 +247,7 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
         for (int v = 0; persp && v < n; v++)
             persp = np->vz[v] > 0;
         if (g_gs_vu1) {
+            if (tex) tex_page();
             /* VU1: the vertices as the PS1's words, the program does the
              * rest; a quad is two triangles of the strip 0-1-2, 1-2-3 */
             const uint64_t prim = prim_bits(3, &p) & ~(1ull << 8);          /* triangles, ST and Q */
@@ -275,20 +275,16 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
             continue;
         }
         /* a replacement image from the texture pack (gs_texrep.c) */
+        /* the texture: a replacement, an image or the page (gs_imgcache.c) */
         TexRepUse ru;
         int ru_u[4] = { 0 }, ru_v[4] = { 0 }, rep = 0;
-        const uint64_t tex0_was = s_tex0_want;
-        if (tex && s_rep_slots) {
+        if (tex) {
             for (int v = 0; v < n; v++) {
                 const uint32_t uv = g ? cmd[3 * v + 2] : cmd[2 * v + 2];
                 ru_u[v] = (int)(uv & 0xFF); ru_v[v] = (int)((uv >> 8) & 0xFF);
             }
-            rep = texrep_poly(rs, &p, ru_u, ru_v, n, tex0_was, &ru);
-            if (rep) {
-                set_reg(GS_REG_TEX0_2, ru.tex0, &s_tex0);
-                set_reg(GS_REG_CLAMP_2, GS_SET_CLAMP(1, 1, 0, 0, 0, 0), &s_clamp);
-                for (int v = 0; v < n; v++) ru_u[v] = (ru_u[v] - ru.u0) * ru.scale, ru_v[v] = (ru_v[v] - ru.v0) * ru.scale;
-            }
+            rep = tex_bind(rs, &p, ru_u, ru_v, n, &ru);
+            if (rep) for (int v = 0; v < n; v++) ru_u[v] = (ru_u[v] - ru.u0) * ru.scale, ru_v[v] = (ru_v[v] - ru.v0) * ru.scale;
         }
         qword *qw = ad_reserve(1 + n * (tex ? 3 : 2));
         const uint64_t prim = prim_bits(quad ? 4 : 3, &p);
@@ -326,10 +322,6 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
              * projection of the same ground: it stays a little behind them */
             const uint32_t zv = zmode ? (np->band == 2 ? zval_far4(np->vz[v]) : zval_sz((float)np->vz[v])) : 0;
             AD_PUT(qw, GS_REG_XYZ2, GS_SET_XYZ(x16, y16, zv));
-        }
-        if (rep) {   /* (the page's texture again for the next polygon) */
-            set_reg(GS_REG_TEX0_2, tex0_was, &s_tex0);
-            set_reg(GS_REG_CLAMP_2, GS_SET_CLAMP(0, 0, 0, 0, 0, 0), &s_clamp);   /* (repeat: no texture window when replaced) */
         }
     }
     if (have_state) {                               /* for the next list */

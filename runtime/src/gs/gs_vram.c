@@ -378,6 +378,7 @@ static uint8_t s_tile_copied[128];
 void gsb_note_copy_dest(int x, int y, int w, int h)
 {
     if (w <= 0 || h <= 0) return;
+    imgreg_note(x, y, w, h);
     for (int ty = y >> 6; ty <= (y + h - 1) >> 6; ty++)
         for (int tx = x >> 6; tx <= (x + w - 1) >> 6; tx++) s_tile_copied[(ty & 7) * 16 + (tx & 15)] = 1;
 }

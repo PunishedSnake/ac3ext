@@ -54,6 +54,7 @@ static void vs_put(int x, int y, int w, int h, const uint16_t *src, int stride);
 #define TEXC_SLOTS_MAX 41
 static int s_rep_slots;           /* slots kept for replacement images (gs_texrep.c), after the page cache's */
 static int s_post_slots;          /* the top slots kept for MOTION BLUR's world history (gs_post.c) */
+static int s_img_slots;           /* 1: the image cache (gs_imgcache.c) borrows page-cache slots */
 #define TEXC_SLOTS     (s_map.slots - s_rep_slots - s_post_slots)
 
 /* ---- the GS stream: one VIF1 DMA stream ----
@@ -215,6 +216,9 @@ static uint64_t s_tex0 = ~0ull, s_clamp = ~0ull, s_test = ~0ull, s_alpha = ~0ull
  * from the "unknown" marker (TEX0 ~0 is texture block 16383, a format the GS
  * does not have: polygons drawn grey or with garbage). */
 static uint64_t s_tex0_want, s_test_want;
+static int s_page_lazy;                       /* the state's page is not looked up yet (gs_imgcache.c, tex_page) */
+static int s_lazy_tpx, s_lazy_tpy, s_lazy_depth;
+static uint64_t s_page_clamp;                 /* the state's CLAMP (apply_state) */
 static int s_fba = -1, s_dthe = -1, s_pabe = -1;
 
 /* ---- render targets (gs_targets.c) ----

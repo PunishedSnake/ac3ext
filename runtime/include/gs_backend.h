@@ -37,6 +37,7 @@ void gsb_line(RasterState *rs, uint32_t c0, uint32_t xy0, uint32_t c1, uint32_t 
  * them out of the EE copy of VRAM. */
 void gsb_fill(int x, int y, int w, int h, uint32_t rgb, uint16_t gs_only[8]);
 int  gsb_copy(int sx, int sy, int dx, int dy, int w, int h, int mask_set);   /* 1: the source was GS-drawn (EE copy stale) */
+void gsb_note_image(int x, int y, int w, int h);  /* an upload: an image the game put there (gs_imgcache.c) */
 void gsb_vram_written(int x, int y, int w, int h); /* the EE copy changed there (fills, software draws): PS1 VRAM in GS memory too */
 void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off);
 void gsb_display_start(uint32_t disp_start);         /* GP1 05h: show a drawn framebuffer now */

@@ -94,7 +94,11 @@ static void apply_state(const RasterState *rs, const PrimState *p, int sprite)
         int tfx = p->raw ? 1 : 0;                           /* 0 MODULATE, 1 DECAL */
         uint64_t tex0;
         s_fb_t = fbtex_of(p);
-        const int blk = s_fb_t >= 0 ? 0 : texture_slot(p->tpx, p->tpy, p->depth);
+        /* image cache on: the page is looked up when a primitive draws from it (tex_page) */
+        const int lazy = s_img_slots && s_fb_t < 0;
+        const int blk = s_fb_t >= 0 || lazy ? 0 : texture_slot(p->tpx, p->tpy, p->depth);
+        s_page_lazy = lazy;
+        s_lazy_tpx = p->tpx; s_lazy_tpy = p->tpy; s_lazy_depth = p->depth;
         if (s_fb_t >= 0) {
             const HiresTarget *h = &s_hr[s_fb_t];
             s_fb_ox = p->tpx - h->x; s_fb_oy = p->tpy - h->y;
@@ -114,15 +118,17 @@ static void apply_state(const RasterState *rs, const PrimState *p, int sprite)
             set_reg(GS_REG_TEXCLUT, tc, &s_texclut);
         }
         if (s_fb_t >= 0) {
-            set_reg(GS_REG_CLAMP_2, GS_SET_CLAMP(0, 0, 0, 0, 0, 0), &s_clamp);
+            s_page_clamp = GS_SET_CLAMP(0, 0, 0, 0, 0, 0);
         } else if (rs->tw_mask_x || rs->tw_mask_y) {        /* texture window */
             int minu = ~(rs->tw_mask_x * 8) & 0xFF, maxu = (rs->tw_off_x & rs->tw_mask_x) * 8;
             int minv = ~(rs->tw_mask_y * 8) & 0xFF, maxv = (rs->tw_off_y & rs->tw_mask_y) * 8;
-            set_reg(GS_REG_CLAMP_2, GS_SET_CLAMP(3, 3, minu, maxu, minv, maxv), &s_clamp);
+            s_page_clamp = GS_SET_CLAMP(3, 3, minu, maxu, minv, maxv);
         } else {
-            set_reg(GS_REG_CLAMP_2, GS_SET_CLAMP(0, 0, 0, 0, 0, 0), &s_clamp);  /* repeat within the page */
+            s_page_clamp = GS_SET_CLAMP(0, 0, 0, 0, 0, 0);  /* repeat within the page */
         }
-        set_reg(GS_REG_TEX0_2, tex0, &s_tex0);
+        set_reg(GS_REG_CLAMP_2, s_page_clamp, &s_clamp);
+        if (lazy) { s_tex0_want = tex0; s_tex0 = ~0ull; }   /* (written by tex_bind, with the page or an image) */
+        else set_reg(GS_REG_TEX0_2, tex0, &s_tex0);
         /* discard transparent texels (alpha 0) */
         set_reg(GS_REG_TEST_2, GS_SET_TEST(1, 6, 0, 0, rs->mask_check, 0, 1, 1), &s_test);   /* ATST GREATER 0 */
         set_flag(GS_REG_PABE, 1, &s_pabe);

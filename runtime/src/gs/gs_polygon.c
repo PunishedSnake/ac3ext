@@ -185,17 +185,12 @@ void gsb_polygon(RasterState *rs, const uint32_t *cmd)
             }
         }
     }
-    /* a replacement image from the texture pack (gs_texrep.c) */
+    /* the texture: a replacement, an image or the page (gs_imgcache.c) */
     TexRepUse ru;
-    const uint64_t tex0_was = s_tex0_want;   /* (the page's: s_tex0 may be forgotten) */
     int iu[4], iv[4];
     for (int i = 0; tex && i < n; i++) iu[i] = vu[i], iv[i] = vv[i];
-    const int rep = tex && texrep_poly(rs, &p, iu, iv, n, tex0_was, &ru);
-    if (rep) {
-        set_reg(GS_REG_TEX0_2, ru.tex0, &s_tex0);
-        set_reg(GS_REG_CLAMP_2, GS_SET_CLAMP(1, 1, 0, 0, 0, 0), &s_clamp);
-        for (int i = 0; i < n; i++) vu[i] = (vu[i] - ru.u0) * ru.scale, vv[i] = (vv[i] - ru.v0) * ru.scale;
-    }
+    const int rep = tex && tex_bind(rs, &p, iu, iv, n, &ru);
+    if (rep) for (int i = 0; i < n; i++) vu[i] = (vu[i] - ru.u0) * ru.scale, vv[i] = (vv[i] - ru.v0) * ru.scale;
     qword *q = ad_reserve(1 + n * (tex ? 3 : 2));
     const uint64_t prim = prim_bits(quad ? 4 : 3, &p);
     AD_PUT(q, GS_REG_PRIM, persp ? prim & ~(1ull << 8) : prim);   /* quad = strip 0-1-2, 1-2-3 */
@@ -218,9 +213,5 @@ void gsb_polygon(RasterState *rs, const uint32_t *cmd)
         const int x16 = txx(sqx(((vx[i] + 1024) << 4) + fx[i])), y16 = txy(((vy[i] + 1024) << 4) + fy[i]);
         const uint32_t zv = zentry ? entry_zval() : zmode ? zval_sz((float)vz[i]) : 0;
         AD_PUT(q, GS_REG_XYZ2, GS_SET_XYZ(x16, y16, zv));
-    }
-    if (rep) {   /* (the page's texture again for the next polygon) */
-        set_reg(GS_REG_TEX0_2, tex0_was, &s_tex0);
-        set_reg(GS_REG_CLAMP_2, GS_SET_CLAMP(0, 0, 0, 0, 0, 0), &s_clamp);   /* (repeat: no texture window here) */
     }
 }

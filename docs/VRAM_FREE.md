@@ -52,10 +52,39 @@ The image takes the top 88 pages in every map; the texture cache uses
 pages: 41 slots at 480 lines, 11 at 720p, 33 at 1080i. A VU1 batch whose
 pages do not fit replaces one in use (logged) instead of stopping.
 
+### The image cache (TEXTURE CACHE: IMAGES, the default)
+
+At 720p 11 slots were not enough for a flight's pages: Mission 1 reloaded
+about a page a field (587 page loads, 19 MB in 600 fields). The game loads
+most model and effect textures as whole-page atlases, and a frame samples
+only parts of them. `runtime/src/gs/gs_imgcache.c` draws a polygon or
+sprite from just its part of the page:
+
+- the part: the smaller of the aligned 64/128/256-texel block of the page
+  holding its texels and the largest upload or VRAM copy holding them (gpu.c
+  notes every upload); one already cached that holds it is used as it is;
+- kept in slots borrowed from the page cache (one LRU over pages and
+  images), packed in power-of-two runs of GS blocks, each run a texture of
+  the shape the GS's block order gives it (PSMT4: 32x16 up to 128x128);
+- reloaded when its 64x64 VRAM tiles change, as the pages are.
+
+The page cache keeps texture windows, the screen as a texture, sprites that
+wrap past the page's edge, the VU1 terrain's materials (whole pages), parts
+larger than a slot, and anything rewritten several times in half a second
+(the sky's strips, which the page cache writes through).
+
+Mission 1 at 720p, 600 fields of flight: 70 texture loads, 0.4 MB (was 587,
+19 MB). At 480 lines the cache never ran short; images change 0.01% of the
+pixels there (their edges are clamped, so with FILTERING on they no longer
+blend in the neighbouring texture's texels). The 720p golden runs land in one
+of two game states from run to run (an emulator timing race, the same with
+either setting); within one state IMAGES and PAGES differ by 0.08%.
+
 ## Left
 
 - 15-bit pages could be sampled in place from the image (TEX0 at its page,
-  TBW 11) instead of taking four slots.
+  TBW 11) instead of taking four slots (the image cache now keeps their used
+  parts only, which covers most of it).
 - The framebuffer area could keep a GS holding copy across scale changes,
   so a static screen survives one.
 - The far mesh's texel colours (`display_texel`) read through the tile
