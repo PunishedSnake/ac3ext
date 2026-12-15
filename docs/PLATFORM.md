@@ -202,6 +202,12 @@ game folder when the page closes; the file can still be edited by hand.
 | EXTRAS | PRESSURE THROTTLE | `pressure` | ON (accelerate/brake follow how hard they are pressed), OFF |
 | EXTRAS | HUD WIDTH | `hud_width` | WIDER, 4:3, FULL (16:9 only) |
 | EXTRAS | MENU MUSIC | `menu_music` | SKY MIX (Linkage (Sky mix), if the soundtrack has it), ORIGINAL |
+| DISPLAY | DEPTH MODE | `depth` | MODERN (linear near, reciprocal far), CLASSIC |
+| EXTRAS | CONTROLS | `controls` | ORIGINAL, MODERN (analog DualShock 2: R2/L2 pressure throttle/air brake, L1/R1 pressure rudder, Square light press radar zoom, full press map) |
+| EXTRAS | HIGH-G TURN | `high_g` | ON (Modern: L2+R2 past half and pull; strain fades the extra agility), OFF, NO FALLOFF |
+| EXTRAS | STICK RESPONSE | `stick` | ORIGINAL, LINEAR, SMOOTH, PRECISE (radial dead zone and curve; the page draws the curve) |
+| EXTRAS | VIBRATION | `rumble` | FULL, LOW, OFF |
+| EXTRAS | AUTO-LEVEL | `autolevel` | ON (both rudder buttons: L2+R2, or L1+R1 in Modern), OFF |
 | (boot menu) | language | `language` | 0 Japanese, 1.. LANG/LANGS.TXT |
 
 The table is `game/logic/settings.c` (one row per setting: label, key, page,

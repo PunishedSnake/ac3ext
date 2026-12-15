@@ -187,6 +187,12 @@ void flight_model(u32 e, u32 ctl, u32 fp, u32 st)
     const s32 cy = mem_r16s(ctl + 6);
     s32 cr = mem_r16s(ctl + 8);
     s32 pitchGain = cp < 0 ? mem_r32s(fp + 4) : mem_r32s(fp);
+    const bool player = e == slot(0);
+    s32 rollCap = mem_r32s(fp + 0xC);
+    if (player && g_highg_on) {                       /* (High-G turn: flight.c) */
+        pitchGain = q12(pitchGain * g_highg_gain_p);
+        rollCap = q12(rollCap * g_highg_gain_r);
+    }
     {
         s32 v = q13(mem_r16s(angleOfAttack) * (speed >> 1));
         v = absv(v);
@@ -206,14 +212,14 @@ void flight_model(u32 e, u32 ctl, u32 fp, u32 st)
     const s32 cyaw = q12(cy * (0x1000 - stalling));
     const s32 pitchTarget = q12(cp * pitchGain);
     const s32 yawTarget = q12(cyaw * mem_r32s(fp + 8));
-    const s32 rollTarget = q12(cr * mem_r32s(fp + 0xC));
+    const s32 rollTarget = q12(cr * rollCap);
     const s32 resp = mem_r32s(fp + 0x10);
     s32 rp = mem_r16s(st + 0x30) + q12(pitchTarget * resp);
     s32 ry = mem_r16s(st + 0x32) + q12(yawTarget * resp);
     s32 rr = mem_r16s(st + 0x34) + q12(rollTarget * resp);
     rp = clampv(rp, -pitchGain, pitchGain);
     ry = clampv(ry, -mem_r32s(fp + 8), mem_r32s(fp + 8));
-    rr = clampv(rr, -mem_r32s(fp + 0xC), mem_r32s(fp + 0xC));
+    rr = clampv(rr, -rollCap, rollCap);
     mem_w16(FRAME_AT(f, 0x20), ((u32)(rp)));
     mem_w16(FRAME_AT(f, 0x22), ((u32)(ry)));
     mem_w16(FRAME_AT(f, 0x24), ((u32)(rr)));
@@ -279,6 +285,13 @@ void flight_model(u32 e, u32 ctl, u32 fp, u32 st)
     if (cap < push) push = cap;
     if (push < -cap) push = -cap;
     push = q12(push * authority);
+    if (e == slot(0)) {   /* High-G: the stall guard, and the speed the pull bleeds off */
+        g_highg_stall = speed < mem_r32s(stallOut) + mem_r32s(stallOut) / 10;
+        if (g_highg_on) {
+            const s32 pull = mem_r16s(ctl + 4);
+            push -= q12(40 * (pull < 0 ? -pull : pull));   /* (cruise thrust is about 50 a field) */
+        }
+    }
     const u32 tv = FRAME_AT(f, 0xA8), m3 = FRAME_AT(f, 0xB8), tout = FRAME_AT(f, 0xD8);
     mem_w16(tv, 0);
     mem_w16(tv + 2, 0);

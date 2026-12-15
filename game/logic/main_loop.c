@@ -325,6 +325,43 @@ void stick_modern(s32 raw_a, s32 raw_b, s32* a, s32* b)
     (*b) = out(dy / edge * len);
 }
 
+/* Re-Sublimation: STICK RESPONSE. A radial dead zone (10%, full at 95%)
+ * instead of the game's per-axis one, then a response curve on the
+ * distance from the centre: linear, smooth (exponent 1.6) or precise (2.4,
+ * fine control near the centre, as in AC6-AC7's settings). */
+s32 stick_response(int k, s32 in)
+{
+    static const float k_exp[4] = { 1.0f, 1.0f, 1.6f, 2.4f };
+    static s32 table[4][65];
+    static bool built;
+    if (!built) {
+        for (int c = 0; c < 4; c++)
+            for (int i = 0; i <= 64; i++) table[c][i] = (s32)lroundf(powf((float)i / 64.0f, k_exp[c]) * 4096.0f);
+        built = true;
+    }
+    if (k < 0 || k > 3) k = 1;
+    if (in <= 0) return 0;
+    if (in >= 4096) return 4096;
+    const s32 i = in >> 6, f = in & 63;   /* (linear between 64 points) */
+    return table[k][i] + ((table[k][i + 1] - table[k][i]) * f >> 6);
+}
+
+static void stick_curve(s32 raw_a, s32 raw_b, int k, s32 *a, s32 *b)
+{
+    const float x = AC3_CLAMP(((float)raw_a - 128.0f) / 127.0f, -1.0f, 1.0f);
+    const float y = AC3_CLAMP(((float)raw_b - 128.0f) / 127.0f, -1.0f, 1.0f);
+    const float r = sqrtf(x * x + y * y);
+    *a = *b = 0;
+    if (r <= 0.10f) return;
+    const float len = AC3_MIN(1.0f, (r - 0.10f) / (0.95f - 0.10f));
+    const float out = (float)stick_response(k, (s32)(len * 4096.0f)) / 4096.0f;
+    const float dx = x / r, dy = y / r, edge = AC3_MAX(fabsf(dx), fabsf(dy));   /* (the square's corners reach full on both axes) */
+    *a = AC3_CLAMP((s32)lroundf(dx / edge * out * 4096.0f), -4096, 4095);
+    *b = AC3_CLAMP((s32)lroundf(dy / edge * out * 4096.0f), -4096, 4095);
+}
+
+int g_radar_zoom, g_highg_request;
+
 s32 axis_curve(s32 a, bool second)
 {
     
@@ -432,7 +469,8 @@ void input_map(u32 pad, u32 in, u32 cfg)
             s32 v = s16v(mem_r16(axes + 2 * idx));
             mem_w32(in + 24, mem_r32(in + 24) | (1u << k));
             const u32 fl = mem_r16(tbl + 80);
-            if (fl & 1u) v = axis_curve(v, false);
+            if (g_setting[SET_STICK] && type == 0x73) ;   /* (the response curve is already in: stick_curve) */
+            else if (fl & 1u) v = axis_curve(v, false);
             else if (fl & 2u) v = axis_curve(v, true);
             mem_w32(slot, ((u32)(v)));
         }
@@ -476,10 +514,10 @@ void input_map(u32 pad, u32 in, u32 cfg)
         }
         mem_w32(in + 4, kind);
         load_axes();
-        if (type == 0x73 && 0 /* PC setting */) {
+        if (type == 0x73 && g_setting[SET_STICK]) {
             for (u32 k = 0; k < 4; k += 2) {
                 s32 a = 0, b = 0;
-                stick_modern(s16v(mem_r16(axes + 2 * k)), s16v(mem_r16(axes + 2 * k + 2)), &(a), &(b));
+                stick_curve(s16v(mem_r16(axes + 2 * k)), s16v(mem_r16(axes + 2 * k + 2)), g_setting[SET_STICK], &(a), &(b));
                 mem_w16(axes + 2 * k, ((u32)(a)));
                 mem_w16(axes + 2 * k + 2, ((u32)(b)));
             }
@@ -538,6 +576,35 @@ void input_map(u32 pad, u32 in, u32 cfg)
             mem_w8(in + 58, 0);
         }
     }
+    /* Re-Sublimation: CONTROLS Modern (an analog DualShock 2). The
+     * shoulder buttons leave the game's table: R2 / L2 pressure is the
+     * throttle axis (accelerate / air brake; both released: cruise), L1 / R1
+     * pressure the rudder axis (their rudder bits stay set while held, for
+     * AUTO-LEVEL on L1 + R1); Square's pressure picks the radar: a light
+     * press zooms it in on the player, a full press opens the game's map
+     * (its Square-held bit); both triggers past half ask for a High-G turn
+     * (flight.c). The game's own tables and saves are not touched. */
+    g_radar_zoom = g_highg_request = 0;
+    if (g_setting[SET_CONTROLS] && type == 0x73) {
+        enum { L2 = 0x100, R2 = 0x200, L1 = 0x400, R1 = 0x800, SQ = 0x8000 };   /* (PS1 button bits) */
+        const u32 shoulders = L1 | R1 | L2 | R2 | SQ;
+        bits &= 0xFu;   /* (the stick directions) */
+        for (u32 i = 0; i < 32; ++i) {
+            const s32 mask = s16v(mem_r16(table + 2 * i));
+            if (mask && (((s32)(buttons & ~shoulders)) & mask)) bits |= 1u << i;
+        }
+        bits &= ~(0x18000000u | 0x60000000u | 0x8000u);
+        u32 pr(u32 b) { return (buttons & b) ? platform_button_pressure(b) : 0u; }
+        const s32 l1 = (s32)pr(L1), r1 = (s32)pr(R1), l2 = (s32)pr(L2), r2 = (s32)pr(R2), sq = (s32)pr(SQ);
+        mem_w32(in + 24, mem_r32(in + 24) | 8u | 4u);
+        mem_w32(in + 40, (u32)((r2 - l2) * 4096 / 255));
+        mem_w32(in + 36, (u32)((r1 - l1) * 4096 / 255));
+        if (l1) bits |= 0x20000000u;
+        if (r1) bits |= 0x40000000u;
+        if (sq >= 200) bits |= 0x8000u;
+        else if (sq) g_radar_zoom = 1;
+        g_highg_request = l2 >= 128 && r2 >= 128;
+    }
     /* Re-Sublimation: PRESSURE THROTTLE. With no analog throttle axis mapped,
      * the accelerate and brake buttons (logical bits 27, 28, whatever they
      * are mapped to) become an analog throttle from how hard they are
@@ -569,6 +636,13 @@ void input_map(u32 pad, u32 in, u32 cfg)
     if (fl & 8u) mem_w32(in + 40, 0u - mem_r32(in + 40));
     if (fl & 0x10u) mem_w32(in + 44, 0u - mem_r32(in + 44));
     rumble_update(in + 52);
+    if (g_highg_on && mem_r8(in + 52) < (u32)(g_highg_strain >> 4))   /* (High-G: the big motor follows the strain) */
+        mem_w8(in + 52, (u32)AC3_MIN(255, g_highg_strain >> 4));
+    if (g_setting[SET_RUMBLE] < 2) {                                    /* VIBRATION: off or half */
+        const u32 sh = g_setting[SET_RUMBLE] ? 1u : 8u;
+        mem_w8(in + 52, mem_r8(in + 52) >> sh);
+        mem_w8(in + 53, mem_r8(in + 53) >> sh);
+    }
     if ((mem_r32(in) & 1u) && !(mem_r32(mem_r32(G_SCENE)) & 0x20000000u)) {
         u32 big = mem_r8(in + 52), small = mem_r8(in + 53);
         const u32 caps = mem_r8(pad + 1);

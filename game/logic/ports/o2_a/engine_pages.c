@@ -224,6 +224,19 @@ void o2x_page_tick(void)
     o2x_text(left + 12, top + 6, k_page_title[page], C_ORANGE, FONT_SMALL, 2);
     o2x_text(left + width - 12 - o2x_text_width("X  BACK", FONT_SMALL), top + 11, "X  BACK", C_HINT, FONT_SMALL, 1);
 
+    if (rows[g_o2x_cursor] == SET_STICK) {   /* the response curve of the value shown, in the title bar */
+        const s32 gx = left + 140, gy = top + 4, gw = 80, gh = 26;
+        const int k = g_setting[SET_STICK];
+        for (s32 i = 0; i < gw - 4; i += 2) {
+            const s32 in = i * 4096 / (gw - 5);                      /* stick travel 0..100% */
+            const s32 past = in <= 410 ? 0 : (in - 410) * 4096 / (3891 - 410);   /* (dead zone 10%, full at 95%) */
+            const s32 out = k ? stick_response(k, past > 4096 ? 4096 : past) : (past > 4096 ? 4096 : past);
+            o2x_rect(gx + 2 + i, gy + gh - 3 - out * (gh - 5) / 4096, 2, 2, C_ORANGE);
+        }
+        o2x_rect(gx + 2, gy + gh - 3, gw - 4, 1, C_HINT);           /* (axes) */
+        o2x_rect(gx + 2, gy + 2, 1, gh - 4, C_HINT);
+        o2x_rect(gx, gy, gw, gh, C_DIM);
+    }
     const u32 shown = n < ROWS_SHOWN ? n : ROWS_SHOWN;
     if (g_o2x_cursor < g_o2x_scroll) g_o2x_scroll = g_o2x_cursor;
     if (g_o2x_cursor >= g_o2x_scroll + shown) g_o2x_scroll = g_o2x_cursor + 1 - shown;

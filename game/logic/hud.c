@@ -695,6 +695,7 @@ void radar_zoom(void)
             close = r < 12288;
         }
         want = close ? 0x4000 : r < 24576 ? 0x8000 : 0x10000;
+        if (g_radar_zoom) want = 0x2000;   /* (Modern controls: Square pressed lightly, main_loop.c) */
     }
     const s32 cur = mem_r32s(K_RADAR_RANGE);
     s32 v = (cur + want) >> 1;

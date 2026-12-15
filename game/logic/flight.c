@@ -261,6 +261,27 @@ void controls_launch(u32 e, u32 st, u32 stick, u32 ctl, u32 surf)
 }
 
 /* 80072938 */
+/* ---- High-G turn (CONTROLS Modern, HIGH-G TURN on) ----
+ * Both triggers past half pressure while pulling the stick, as in AC6-AC8:
+ * pitch authority up to 1.6x and roll 1.2x (flight_model.c scales the
+ * player's pitch gain and roll limit), extra deceleration with the pull,
+ * and a strain meter that fills in 3 s of High-G and drains in 2 s: the
+ * extra agility falls off as (1 - strain)^2. Near the stall speed (+10%)
+ * the turn ends. The big motor follows the strain (main_loop.c). */
+s32 g_highg_gain_p = 4096, g_highg_gain_r = 4096, g_highg_strain;
+int g_highg_on, g_highg_stall;
+
+static void highg_update(void)
+{
+    const int mode = g_setting[SET_CONTROLS] ? g_setting[SET_HIGH_G] : 0;
+    const s32 pull = mem_r16s(mem_r32(K_CTL) + 4);
+    g_highg_on = mode && g_highg_request && (pull < 0 ? -pull : pull) >= 1024 && !g_highg_stall;
+    g_highg_strain = clampv(g_highg_strain + (g_highg_on ? 23 : -34), 0, 4096);
+    const s32 t = 4096 - g_highg_strain, fall = mode == 2 ? 4096 : t * t >> 12;
+    g_highg_gain_p = g_highg_on ? 4096 + (0x999 * fall >> 12) : 4096;
+    g_highg_gain_r = g_highg_on ? 4096 + (0x333 * fall >> 12) : 4096;
+}
+
 void player_controls(u32 e, u32 fp)
 {
     
@@ -294,6 +315,7 @@ void player_controls(u32 e, u32 fp)
         return;
     }
     controls_standard(pad, mem_r32(K_CTL_STICK), mem_r32(K_CTL), mem_r32(K_CTL_SURF));
+    highg_update();
 }
 
 void scale_by_speed(s32 speed, u32 at, u32 fn)

@@ -37,7 +37,7 @@ void psx_pad_actuators(int port, u8 *small, u8 *big);   /* platform/machine.c */
 u32 platform_button_pressure(u32 ps1_bit)
 {
 #ifdef AC3_TEST_SCRIPT
-    return 255;   /* scripted buttons are fully pressed */
+    { extern u8 g_test_press; return g_test_press; }   /* (the script's pressure column) */
 #endif
     static const u16 bit[12] = { PAD_RIGHT, PAD_LEFT, PAD_UP, PAD_DOWN, PAD_TRIANGLE, PAD_CIRCLE,
                                  PAD_CROSS, PAD_SQUARE, PAD_L1, PAD_R1, PAD_L2, PAD_R2 };
@@ -164,27 +164,30 @@ static const struct { u32 field; u16 buttons; } test_script[] = {
  * 0008 Start, 2000 Circle, 4000 Cross, 0010 Up, 0040 Down, 0080 Left,
  * 0020 Right). Each step holds until the next. An optional third value
  * (hex) sets the left stick's vertical axis for the step (00 up .. FF down;
- * 80 centred), a fourth its horizontal axis (00 left .. FF right), for
- * flying in tests. */
+ * 80 centred), a fourth its horizontal axis (00 left .. FF right), a
+ * fifth the pressure of every held pressure button (00..FF, default FF),
+ * for flying in tests. */
 FILE *storage_open_mode(const char *name, const char *mode);
-static struct { u32 field; u16 buttons; u8 ly, lx; } file_script[512];
+static struct { u32 field; u16 buttons; u8 ly, lx, press; } file_script[512];
 static int file_steps = -1;
 
-static u8 s_test_ly = 0x80, s_test_lx = 0x80;
+static u8 s_test_ly = 0x80, s_test_lx = 0x80, s_test_press = 0xFF;
+u8 g_test_press = 0xFF;
 static u16 test_buttons(u32 field)
 {
     if (file_steps < 0) {
         file_steps = 0;
         FILE *f = storage_open_mode("TESTPAD.TXT", "r");
         if (f) {
-            unsigned fl, bt, ly, lx;
+            unsigned fl, bt, ly, lx, pr;
             char line[64];
             while (file_steps < 512 && fgets(line, sizeof line, f)) {
-                const int n = sscanf(line, "%u %x %x %x", &fl, &bt, &ly, &lx);
+                const int n = sscanf(line, "%u %x %x %x %x", &fl, &bt, &ly, &lx, &pr);
                 if (n < 2) continue;
                 file_script[file_steps].field = fl;
                 file_script[file_steps].buttons = (u16)bt;
                 file_script[file_steps].lx = n >= 4 ? (u8)lx : 0x80;
+                file_script[file_steps].press = n >= 5 ? (u8)pr : 0xFF;
                 file_script[file_steps++].ly = n >= 3 ? (u8)ly : 0x80;
             }
             fclose(f);
@@ -193,8 +196,9 @@ static u16 test_buttons(u32 field)
     if (file_steps > 0) {
         u16 held = 0;
         s_test_ly = s_test_lx = 0x80;
+        s_test_press = 0xFF;
         for (int i = 0; i < file_steps && file_script[i].field <= field; i++)
-            held = file_script[i].buttons, s_test_ly = file_script[i].ly, s_test_lx = file_script[i].lx;
+            held = file_script[i].buttons, s_test_ly = file_script[i].ly, s_test_lx = file_script[i].lx, s_test_press = file_script[i].press;
         return held;
     }
     u16 held = 0;
@@ -232,6 +236,7 @@ void ps2_pad_poll(u32 field, struct psx_pad pads[2])
     }
 #ifdef AC3_TEST_SCRIPT
     pads[0].buttons = test_buttons(field);
+    g_test_press = s_test_press;
     if (s_test_ly != 0x80 || s_test_lx != 0x80) { pads[0].ly = pads[0].ry = s_test_ly; pads[0].lx = s_test_lx; pads[0].type = 0x73; }
 #endif
 }
