@@ -9,7 +9,7 @@ behind the same calls, so the host hash check is unchanged.
 | Area | Where | Notes |
 |---|---|---|
 | texture area, x 320..1023 | a CT16 image in GS memory, pages 424..511 | the truth: uploads, fills and EE copies go into it in the GS stream |
-| framebuffer area, x 0..319 | the render targets (2x / 720p / 1080i scale) | uploads are scaled into them, as before |
+| framebuffer area, x 0..319 | the render targets (2x / 1080i scale) | uploads are scaled into them, as before |
 | 24-bit screens (movies) | two CT24 frames, pages 300 and 340 | written as the game uploads its MDEC columns; copied (1x) or scaled (HD) to the scanout slot at each present |
 | what the CPU side reads | an EE cache of 64x64 tiles (32 x 8 KB) | fetched from the image or the target on a miss, written through on stores |
 
@@ -43,13 +43,13 @@ Code: `runtime/src/gs/gs_vram.c` (the store), `runtime/include/gpu_internal.h`
   a second in flight; none lost.
 - Flight profile: idle 50.7% (palettes from the image, `g_vram` still
   there) -> 49.8% now at 480 lines; game time per 60 fields 583-600 ms at
-  480 lines, 720p and 1080i (all three checked).
+  480 lines and 1080i (720p, since dropped, was checked too).
 
 ## GS memory
 
 The image takes the top 88 pages in every map; the texture cache uses
 32 KB slots (one 4-bit page each) so the small maps still hold a frame's
-pages: 41 slots at 480 lines, 11 at 720p, 33 at 1080i. A VU1 batch whose
+pages: 41 slots at 480 lines, 33 at 1080i (11 at 720p, since dropped). A VU1 batch whose
 pages do not fit replaces one in use (logged) instead of stopping.
 
 ### The image cache (TEXTURE CACHE: IMAGES, the default)

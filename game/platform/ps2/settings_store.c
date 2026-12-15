@@ -88,7 +88,7 @@ void platform_settings_apply(void)
     { extern int g_gs_mipmaps; g_gs_mipmaps = g_setting[SET_MIPMAPS]; }   /* (gs_texrep.c) */
     { extern int g_gs_drawpath; g_gs_drawpath = g_setting[SET_DRAWPATH]; }   /* (debug overlay, gs_core.c) */
     g_gs_dither = g_setting[SET_DITHER];
-    g_gs_output = g_setting[SET_OUTPUT];
+    g_gs_output = g_setting[SET_OUTPUT] == 2 ? 3 : g_setting[SET_OUTPUT];   /* (runtime codes: 0 480i, 1 480p, 3 1080i) */
     g_gs_wide = g_setting[SET_WIDESCREEN];
     g_gs_filter = g_setting[SET_FILTER];
     rt_log("settings: widescreen %d, 480 lines %d, sub-pixel %d, Z buffer %d, terrain fade %d, view distance %d\n",

@@ -172,7 +172,7 @@ static void finish_frame(void)
 static int movie_page;
 /* Movies: the game's 24-bit screens are CT24 frames at pages 300 and 340
  * (gs_vram.c), written as the game uploads; at each present the one shown
- * is copied (1x) or scaled (720p / 1080i) into one of two scanout slots at
+ * is copied (1x) or scaled (1080i) into one of two scanout slots at
  * pages 0 and 150 (150 CT24 pages at most each). */
 static void fmv_scale(int src_page, int sx, int sy, int w, int h, int dw, int dh)
 {
@@ -475,8 +475,8 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
     /* 24-bit screens (movies) show their CT24 frames, which lie over the
      * targets' pages: the targets go and nothing is drawn until a 16-bit
      * screen again. */
-    const int hd = g_gs_output >= 2, hd_lines = g_gs_output == 3 ? 540 : 720;
-    const int movie_width = g_gs_output == 3 ? 480 : 320;
+    const int hd = g_gs_output == 3, hd_lines = 540;   /* (1080i; 720p was dropped) */
+    const int movie_width = hd ? 480 : 320;
     if (depth24) {
         if (!s_hr_off) {
             /* Both CT24 surfaces reuse target, depth and texture pages. Blank
@@ -489,10 +489,9 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
         }
         /* A timing change resets GIF. Do it before submitting the first
          * movie upload rather than resetting the path carrying that image. */
-        int mode = g_gs_output == 3 ? 5 : g_gs_output == 2 ? 4 : interlaced;
+        int mode = hd ? 5 : interlaced;
         if (mode != s_crt_mode) {
             if (mode == 5) gs_set_crt(1, 0x51, 1);
-            else if (mode == 4) gs_set_crt(0, 0x52, 0);
             else gs_set_crt(interlaced, 2, 0);
             s_crt_mode = mode;
         }
@@ -515,14 +514,14 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
             display_blank();
         }
         s_hr_off = 0;
-        /* scale: 720p: the buffer is 640 (16:9) or 480 (4:3) wide and 720
+        /* scale: 1080i: the buffer is 640 (16:9) or 480 (4:3) wide and 540
          * lines tall; otherwise 2x for the game's 320x240 screens with the
          * RESOLUTION setting on, 1x for the rest (640 wide is the most) */
         int32_t fx, fy;
         if (hd) { fx = (int32_t)(((g_gs_wide ? 640 : 480) << 16) / w); fy = (int32_t)((hd_lines << 16) / h); }
         else if (g_gs_hires && w <= 320 && h <= 240) fx = fy = 2 << 16;
         else fx = fy = 1 << 16;
-        const GsMap *map = !hd ? &k_map480 : g_gs_output == 3 ? &k_map1080 : &k_map720;
+        const GsMap *map = !hd ? &k_map480 : &k_map1080;
         if (fx != s_sfx || fy != s_sfy || map->fbp1 != s_map.fbp1) {
             targets_drop();
             if (map->fbp1 != s_map.fbp1) { s_map = *map; texcache_reset(); state_forget(); }
@@ -578,12 +577,10 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
 
     s_shown = hr;
     if (hd) {
-        /* 720p / 1080i: the target (or the movie frame) magnified by the
-         * CRTC; 4:3 pictures are pillarboxed. 1080i is interlaced in FRAME
-         * mode: every buffer line in both fields, 540 lines -> 1080 */
-        const int i1080 = g_gs_output == 3;
-        const int mode = i1080 ? 5 : 4;
-        if (s_crt_mode != mode) { s_crt_mode = mode; if (i1080) gs_set_crt(1, 0x51, 1); else gs_set_crt(0, 0x52, 0); }
+        /* 1080i: the target (or the movie frame) magnified by the CRTC;
+         * 4:3 pictures are pillarboxed. Interlaced in FRAME mode: every
+         * buffer line in both fields, 540 lines -> 1080 */
+        if (s_crt_mode != 5) { s_crt_mode = 5; gs_set_crt(1, 0x51, 1); }
         int bw, bh, magv;
         uint64_t dispfb;
         if (hr >= 0) {
@@ -593,14 +590,14 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
             bw = movie_width; bh = hd_lines; magv = 0;
             dispfb = GS_SET_DISPFB(movie_page, (bw + 63) / 64, GS_PSM_24, 0, 0);
         }
-        const int full = i1080 ? 1920 : 1280;
+        const int full = 1920;
         const int out_w = hr >= 0 && g_gs_wide ? full : full * 3 / 4;   /* (movies stay 4:3) */
         int magh = out_w / bw - 1;
         if (magh < 0) magh = 0;
         const int dw = bw * (magh + 1);
         const int dh = bh * (magv + 1);   /* (lines per field in FRAME mode) */
-        const int dx = i1080 ? 238 + (1920 - dw) / 2 : 302 + (1280 - dw) / 2;
-        const int dy = i1080 ? 40 + (540 - dh) / 2 : 24 + (720 - dh) / 2;
+        const int dx = 238 + (1920 - dw) / 2;
+        const int dy = 40 + (540 - dh) / 2;
         display_set(GS_SET_PMODE(disp_off || (!depth24 && hr < 0) ? 0 : 1, 0, 1, 0, 0, 0xFF), dispfb,
                     GS_SET_DISPLAY(dx, dy, magh, magv, dw - 1, dh - 1));
         *GS_REG_BGCOLOR = GS_SET_BGCOLOR(0, 0, 0);

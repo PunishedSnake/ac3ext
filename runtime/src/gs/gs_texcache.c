@@ -504,7 +504,7 @@ static inline int sqx(int x16)
 }
 
 
-/* The memory map changed (480 lines <-> 720p): nothing cached is where it was. */
+/* The memory map changed (480 lines <-> 1080i): nothing cached is where it was. */
 static void imgc_layout(void);
 static void imgc_reset(void);
 static void texcache_reset(void)

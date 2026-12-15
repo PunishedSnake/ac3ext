@@ -12,7 +12,7 @@ static const char *const k_off_on[] = { "OFF", "ON" };
 static const char *const k_screen[] = { "4:3", "16:9" };
 static const char *const k_lines[] = { "240 LINES", "480 LINES" };
 static const char *const k_vertices[] = { "PS1", "EXACT" };   /* (the small font has no hyphen) */
-static const char *const k_output[] = { "480I", "480P", "720P", "1080I" };
+static const char *const k_output[] = { "480I", "480P", "1080I" };
 static const char *const k_textures[] = { "PS1", "CORRECT" };
 static const char *const k_edge[] = { "POP IN", "FADE" };
 static const char *const k_distance[] = { "ORIGINAL", "4X", "8X", "16X" };   /* (the far mesh's reach) */
@@ -43,7 +43,7 @@ const SettingInfo k_settings[SETTING_COUNT] = {
     [SET_PERSPECTIVE]   = { "TEXTURES",      "perspective",   PAGE_DISPLAY, 2, 1, k_textures },
     [SET_DITHER]        = { "DITHER",        "dither",        PAGE_DISPLAY, 2, 1, k_off_on },
     [SET_FILTER]        = { "FILTERING",     "filter",        PAGE_DISPLAY, 2, 0, k_off_on },
-    [SET_OUTPUT]        = { "VIDEO OUTPUT",  "output",        PAGE_DISPLAY, 4, 0, k_output },
+    [SET_OUTPUT]        = { "VIDEO OUTPUT",  "video_output",  PAGE_DISPLAY, 3, 0, k_output },   /* (720p dropped: the old key "output" is read below) */
     [SET_TERRAIN_FADE]  = { "TERRAIN EDGE",  "terrain_fade",  PAGE_EXTRAS,  2, 1, k_edge },
     [SET_VIEW_DISTANCE] = { "VIEW DISTANCE", "view_distance", PAGE_EXTRAS,  4, 1, k_distance },   /* (off: the far land past the cut is untextured, coarse, and starts where the game's textured tiles would) */
     [SET_LANGUAGE]      = { "LANGUAGE",      "language",      PAGE_HIDDEN, 16, 0, NULL },
@@ -94,6 +94,18 @@ int settings_parse_line(const char *line)
 {
     while (*line == ' ' || *line == '\t') line++;
     if (*line == '#' || *line == 0) return 0;
+    /* the old VIDEO OUTPUT key (0 480i, 1 480p, 2 720p, 3 1080i): 720p,
+     * which no longer exists, becomes 480p */
+    if (strncmp(line, "output", 6) == 0) {
+        const char *p = line + 6;
+        while (*p == ' ' || *p == '\t') p++;
+        if (*p == '=') {
+            static const int k_old[4] = { 0, 1, 1, 2 };
+            const int v = atoi(p + 1);
+            g_setting[SET_OUTPUT] = k_old[v < 0 ? 0 : v > 3 ? 3 : v];
+            return 1;
+        }
+    }
     for (int i = 0; i < SETTING_COUNT; i++) {
         const size_t n = strlen(k_settings[i].key);
         if (strncmp(line, k_settings[i].key, n) != 0) continue;

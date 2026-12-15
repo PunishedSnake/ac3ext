@@ -16,19 +16,20 @@
  * texture area, gs_vram.c) at the top, the same in every map: the movie
  * frames (CT24) reuse everything below it while a 24-bit screen shows.
  *
- *              480 lines (2x)              720p (640x768)    1080i (640x576)
- *   target 0   0..79    640x512 CT16       0..119            0..89
- *   target 1   80..159                     120..239          90..179
- *   Z buffer   160..239 Z16                240..359          180..269
- *   staging    240..255 512x128 CT16       360..375          270..285
- *   palettes   256..259 CT16 256x32        376..379          286..289
- *   textures   260..423 41 slots           380..423 11       290..423 33 (32 KB slots)
+ *              480 lines (2x)              1080i (640x576)
+ *   target 0   0..79    640x512 CT16       0..89
+ *   target 1   80..159                     90..179
+ *   Z buffer   160..239 Z16                180..269
+ *   staging    240..255 512x128 CT16       270..285
+ *   palettes   256..259 CT16 256x32        286..289
+ *   textures   260..423 41 slots           290..423 33 (32 KB slots)
+ * (720p, 640x768 with 11 slots, was dropped in December 2026: too little
+ * room for the texture pack and anything after it.)
  *   VRAM image 424..511 704x512 CT16       (all maps)
  */
 #define IMG_PAGE 424
 typedef struct { int fbp1, zbuf, stage_blk, clut_blk, texc0, slots, hmax; } GsMap;
 static const GsMap k_map480 = { 80, 160, 240 * 32, 256 * 32, 260 * 32, 41, 512 };
-static const GsMap k_map720 = { 120, 240, 360 * 32, 376 * 32, 380 * 32, 11, 768 };
 static const GsMap k_map1080 = { 90, 180, 270 * 32, 286 * 32, 290 * 32, 33, 576 };
 static GsMap s_map = { 80, 160, 240 * 32, 256 * 32, 260 * 32, 41, 512 };
 static void vram_image_frame(void);    /* gs_vram.c: end of frame (test check) */
@@ -204,8 +205,8 @@ static inline qword *ad_reserve(int k)
 static inline uint32_t fbits(float f) { union { float f; uint32_t u; } c = { f }; return c.u; }
 
 int g_gs_perspective = 1;
-int g_gs_output;                     /* VIDEO OUTPUT setting: 0 480i, 1 480p, 2 720p, 3 1080i */
-int g_gs_wide;                       /* SCREEN setting: 16:9 (720p draws 640 wide, else 480) */
+int g_gs_output;                     /* VIDEO OUTPUT setting: 0 480i, 1 480p, 3 1080i (2 was 720p) */
+int g_gs_wide;                       /* SCREEN setting: 16:9 (1080i draws 640 wide, else 480) */
 
 /* ---- GS register state cache ---- */
 static uint64_t s_tex0 = ~0ull, s_clamp = ~0ull, s_test = ~0ull, s_alpha = ~0ull, s_texclut = ~0ull;
@@ -251,7 +252,7 @@ typedef struct { int valid, x, y, w, h, fbp; } HiresTarget;
 static HiresTarget s_hr[2] = { { 0, 0, 0, 0, 0, 0 }, { 0, 0, 0, 0, 0, 80 } };
 static uint8_t s_hr_drawn[2];   /* drawn into since its last scanlines (gs_post.c) */
 /* Target scale per axis, 16.16: 2x (480 lines), 1x (RESOLUTION 240 LINES),
- * or 720p: 640 / 480 across (16:9 / 4:3) by 720 lines down. */
+ * or 1080i: 640 / 480 across (16:9 / 4:3) by 540 lines down. */
 static int32_t s_sfx = 2 << 16, s_sfy = 2 << 16;
 static inline int sxp(int px) { return (int)(((int64_t)px * s_sfx) >> 16); }     /* PS1 pixels -> target pixels */
 static inline int syp(int px) { return (int)(((int64_t)px * s_sfy) >> 16); }

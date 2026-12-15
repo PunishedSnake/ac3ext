@@ -5,8 +5,9 @@
  *
  * The page cache (gs_texcache.c) holds whole PS1 texture pages: a 4-bit page
  * takes a 32 KB slot, an 8-bit one two, a 15-bit one four, however little of
- * it a frame samples. At 720p only 11 slots are left, and a flight in
- * Mission 1 reloaded about a page a field (587 pages, 19 MB in 600 fields).
+ * it a frame samples. At 720p (since dropped) only 11 slots were left, and a
+ * flight in Mission 1 reloaded about a page a field (587 pages, 19 MB in
+ * 600 fields).
  * Here a polygon or sprite is drawn from just the part of its page it
  * samples, kept in GS memory at its own size and reloaded alone when its
  * VRAM changes.

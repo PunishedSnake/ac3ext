@@ -194,7 +194,7 @@ game folder when the page closes; the file can still be edited by hand.
 | DISPLAY | TEXTURES | `perspective` | CORRECT (perspective-correct), PS1 (affine) |
 | DISPLAY | DITHER | `dither` | ON (as the game asks), OFF |
 | DISPLAY | FILTERING | `filter` | OFF, ON (bilinear on the ground; sprites and models stay sharp) |
-| DISPLAY | VIDEO OUTPUT | `output` | 480I, 480P (component / D-terminal) |
+| DISPLAY | VIDEO OUTPUT | `video_output` | 480I, 480P, 1080I (component / D-terminal). The old key `output` is still read; its 720P becomes 480P. |
 | EXTRAS | TERRAIN EDGE | `terrain_fade` | FADE, POP IN |
 | EXTRAS | VIEW DISTANCE | `view_distance` | 4X, 8X, 16X (the far land baked per map out to that many times the game's cut, the fog bands moved out to end at its horizon), ORIGINAL |
 | EXTRAS | LANGUAGE MENU | `language_menu` | ON (ask at boot), OFF |
@@ -236,11 +236,12 @@ switches: they are development tools, not settings.
   the EE copy (g_vram) is brought up to date from a target (every second
   pixel) only when the game reads that region (texture, copy, VRAM->CPU).
   With `hires=0` the same targets are drawn at 1x.
-- **720p** (VIDEO OUTPUT 720P, `output=2`): 640x768 targets (2x across, 3x
-  down) shown at 1280x720 by the CRTC with SCREEN 16:9; 480 wide (1.5x),
-  pillarboxed to 960, with 4:3. 16-bit with dithering always on; the
-  texture cache drops to 16 slots to fit. Movies are magnified 3x, 4:3.
-- **1080i** (VIDEO OUTPUT 1080I, `output=3`), the way Gran Turismo 4 did
+- **720p** was dropped in December 2026. Its 640x768 targets left 11
+  texture slots: not enough for the texture pack (20 slots of its own) or
+  for 32-bit colour or a 24-bit Z buffer, and the picture was the same
+  640-wide image stretched 3x down. A 480p signal through an external line
+  multiplier shows the same detail.
+- **1080i** (VIDEO OUTPUT 1080I, `video_output=2`), the way Gran Turismo 4 did
   it: a 640x540 picture (2x across, 2.25x down; 480 wide for 4:3) that the
   CRTC triples across and shows in both fields (FRAME mode), so 540 real
   lines in a 1080i signal. The Z buffer stays; 27 texture slots. 2D gets

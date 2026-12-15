@@ -46,12 +46,12 @@ variables used before they are set, and frame-count timing (needed for 60 fps).
 | Edge antialiasing, banding-free sky | planned |
 | Model and object draw distance / LOD | planned |
 | 480p progressive output (VIDEO OUTPUT) | **done** (2x screens; movies stay 480i) |
-| 720p output (VIDEO OUTPUT 720P), 16-bit dithered | **done**: 640x720 (16:9) / 480x720 (4:3) magnified by the CRTC, Z buffer kept |
+| 720p output | **dropped** (December 2026): its 11 texture slots blocked the texture pack, 32-bit colour and a 24-bit Z buffer |
 | 1080i output (VIDEO OUTPUT 1080I) | **done**, GT4's layout: 640x540 shown 3x across in FRAME mode, Z buffer kept |
 | Native draw path: models | **done** |
 | Native draw path: effects, sky, near-ground terrain, HUD | in progress (before the 60 fps work) |
 | 32-bit colour for the 3D world, 16-bit for 2D screens (480i/480p) | planned, after the native paths |
-| Image texture cache (TEXTURE CACHE): only the part of a page a primitive samples kept in GS memory | **done**: 720p flight texture loads 19 MB -> 0.4 MB per 10 s (docs/VRAM_FREE.md) |
+| Image texture cache (TEXTURE CACHE): only the part of a page a primitive samples kept in GS memory | **done**: flight texture loads at 720p (since dropped) 19 MB -> 0.4 MB per 10 s (docs/VRAM_FREE.md) |
 | Terrain variety (TERRAIN VARIETY): macro colour variation over the world, mirrored repeating textures | **done**: `game/logic/terrain_variety.c`; the ground's shape (collision) untouched |
 | Far land (VIEW DISTANCE, default 4X): a height field baked per map past the game's cut, fog moved out to its horizon | **done**: ridges kept (corner heights lean to the quarter-tile's highest point), the tiles' macro colour, fog bands from `fog_table` stretched to the mesh's end |
 

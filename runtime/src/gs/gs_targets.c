@@ -2,7 +2,7 @@
  * gs/gs_targets.c - part of the GS backend (runtime/src/gs_backend.c).
  *
  * Render targets: one per displayed PS1 framebuffer, scaled by s_sfx /
- * s_sfy (2x; 1x; 720p), drawn through context 2. There is no PS1 VRAM in GS memory, so:
+ * s_sfy (2x; 1x; 1080i), drawn through context 2. There is no PS1 VRAM in GS memory, so:
  *
  *   - a primitive is drawn into the target its draw area overlaps most
  *     (scissored to that target); one outside every target is dropped (the

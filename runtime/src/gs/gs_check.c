@@ -39,7 +39,6 @@ static void gs_map_check_one(const char *name, const GsMap *m)
 static void gs_map_check(void)
 {
     gs_map_check_one("480-line", &k_map480);
-    gs_map_check_one("720p", &k_map720);
     gs_map_check_one("1080i", &k_map1080);
 }
 

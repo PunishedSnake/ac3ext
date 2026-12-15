@@ -29,7 +29,7 @@ enum SettingId {
     SET_ZBUFFER,         /* 0 the PS1's ordering only, 1 Z buffer for the 3D world (needs SET_HIRES) */
     SET_PERSPECTIVE,     /* 0 affine textures (PS1), 1 perspective-correct where depths are known */
     SET_DITHER,          /* 0 no dithering, 1 the PS1's dither pattern where the game asks for it */
-    SET_OUTPUT,          /* 0 480i, 1 480p, 2 720p, 3 1080i (component / D-terminal) */
+    SET_OUTPUT,          /* 0 480i, 1 480p, 2 1080i (component / D-terminal); 720p was dropped */
     SET_FILTER,          /* 0 sharp texels, 1 bilinear filtering for the 3D world */
     SET_TERRAIN_FADE,    /* 0 tiles pop in, 1 tiles fade in at the draw distance */
     SET_VIEW_DISTANCE,   /* 0 original, 1..3: terrain to 2x, 4x, 8x the distance */
