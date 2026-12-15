@@ -66,6 +66,7 @@ const SettingInfo k_settings[SETTING_COUNT] = {
     [SET_TERRAIN_VARIETY] = { "TERRAIN VARIETY", "terrain_variety", PAGE_DISPLAY, 3, 2, k_variety },   /* (logic/terrain_variety.c) */
     [SET_TERRAIN_DRAW]  = { "TERRAIN DRAW",  "terrain_draw",  PAGE_DISPLAY, 2, 1, k_tdraw },     /* (logic/ports/exe_c/terrain_tiles.c) */
     [SET_MIPMAPS]       = { "MIPMAPS",       "mipmaps",       PAGE_DISPLAY, 2, 1, k_off_on },   /* (HD texture packs: runtime/src/gs/gs_texrep.c) */
+    [SET_FAR_DETAIL]    = { "FAR DETAIL",    "far_detail",    PAGE_DISPLAY, 2, 1, k_off_on },   /* (VIEW DISTANCE: logic/ports/exe_a/far_terrain.c) */
     [SET_DRAWPATH]      = { "DRAW PATH",     "drawpath",      PAGE_HIDDEN,  3, 0, NULL },   /* (debug overlay, runtime/src/gs/gs_core.c) */
 };
 

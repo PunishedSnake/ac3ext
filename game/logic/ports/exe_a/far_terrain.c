@@ -54,9 +54,10 @@ void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, 
 #define FT_FIELD       4915200u            /* EE cycles in a 60 Hz field */
 
 int g_view_distance;          /* 0 off, 1..3: 2x, 4x, 8x (AC3EXT.CFG) */
-int g_far_tiles = 0;              /* 1: the detailed far tiles (the earlier view distance) under the mesh.
-                                   * Off: textured at a quarter of a texel per pixel and fading over
-                                   * the mesh, they shimmered in hatched patterns in the haze. */
+int g_far_tiles = 0;              /* 1: the detailed far tiles drawn by the EE too (the earlier view distance).
+                                   * Unmipmapped they shimmered in hatched patterns in the haze (several
+                                   * texels a pixel), so FAR DETAIL takes them on VU1 alone, where
+                                   * the ground pages carry smaller levels (gs_vu1_far.c). */
 
 typedef struct { u32 w[13]; u16 depth; u8 n, fade; u16 frac[4]; u16 vz[4]; } FarPoly;
 
@@ -191,6 +192,7 @@ int near_vu_begin(void)
     fr->A = fr->h * 65536.0f; fr->qmax = 131071.0f; fr->K1 = dqa * (float)(1 << gte_fog_shift) / 4096.0f; fr->K0 = dqb / 4096.0f;
     for (u32 c = 0; c < 3; ++c) fr->fc[c] = (s32)gte_cfc2(21 + c);
     /* the terrain fade band, when the renderer has it on (gs_fade.c's numbers) */
+    fr->fog = 0;
     if (g_terrain_fade) { fr->farthest = (float)(g_terrain_near_cut - 1500); fr->fade_from = fr->farthest - 6000.0f; }
     else { fr->farthest = 1e9f; fr->fade_from = 1e9f; }
     /* The game swaps the terrain's palettes per depth band: band i's go in
@@ -485,10 +487,10 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
      * height field fading into the haze, out to 4x, 8x or 16x the cut, the
      * way Ace Combat 5 and Zero draw theirs. It starts under the game's own
      * tiles where the terrain fade (frame_draw.c) blends them into it. The
-     * detailed far tiles below (more of the game's tiles, ring by ring) stay
-     * for g_far_tiles = 1. */
+     * detailed far tiles below (more of the game's tiles, ring by ring) come
+     * first with FAR DETAIL (on VU1, mipmapped), the mesh past their fade. */
     static const float k_mesh[4] = { 1.0f, 4.0f, 8.0f, 16.0f };
-    if (!g_far_tiles) {
+    if (!g_far_tiles && !(g_setting[SET_FAR_DETAIL] && display_far_vu_ok())) {
         display_far_list(ot_entry, s_out[buf], 0);
         far_mesh(ot_entry, buf, r, camX, camY, camZ, lift, h, ofx, ofy, squeeze, dqa, dqb, (float)(1 << gte_fog_shift),
                  far_colour, (float)near_cut - 8192.0f, (float)FT_CUT * k_mesh[rings], tan_x);
@@ -676,13 +678,74 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
         fr->h = h; fr->squeeze = squeeze; fr->ofx = ofx; fr->ofy = ofy;
         fr->A = h * 65536.0f; fr->qmax = 131071.0f; fr->K1 = dqa * fog_k / 4096.0f; fr->K0 = dqb / 4096.0f;
         for (u32 c = 0; c < 3; ++c) fr->fc[c] = far_colour[c];
+        fr->fog = 0;
+        if (g_setting[SET_FAR_DETAIL]) {
+            /* One fog with the mesh and the tiles in front: the game's fog
+             * palettes lerp the texels towards the sky's ground band colour
+             * by depth band; these tiles get the palette of the farthest band
+             * (at the cut), so GS fog carries on from there to the mesh's
+             * haze (far_mesh.c: linear over the bands' range, out to its
+             * horizon) in the same colour. The PS1 colour cue (towards the
+             * GTE grey, on vertex colours: never the haze on texels) is off.
+             * F per quad from its cue vertex: F16 = K0 + K1 A / vz, fitted
+             * at the nearest and farthest tiles. */
+            s32 bn, bf;
+            fog_band_range(&bn, &bf);
+            const float outer = (float)FT_CUT * k_mesh[rings];
+            if ((float)bf > outer) bf = (s32)outer;
+            if (bf <= bn) bf = bn + 1;
+            const float b0 = (float)bn, binv = 1.0f / (float)(bf - bn);
+            #define FT_MIX(d) ((d) <= b0 ? 0.0f : ((d) - b0) * binv >= 1.0f ? 1.0f : ((d) - b0) * binv)
+            const float mc = FT_MIX((float)near_cut), keep = mc < 0.999f ? 1.0f / (1.0f - mc) : 0.0f;
+            const float d0 = nearest > 1024.0f ? nearest : 1024.0f, d1 = reach > d0 + 1.0f ? reach : d0 + 1.0f;
+            float f0 = 4080.0f * (1.0f - (FT_MIX(d0) - mc) * keep), f1 = 4080.0f * (1.0f - (FT_MIX(d1) - mc) * keep);
+            #undef FT_MIX
+            f0 = f0 > 4080.0f ? 4080.0f : f0 < 0.0f ? 0.0f : f0;
+            f1 = f1 > 4080.0f ? 4080.0f : f1 < 0.0f ? 0.0f : f1;
+            const float A = 65536.0f, q0 = A / d0, q1 = A / d1;
+            fr->A = A;
+            fr->K1 = (f0 - f1) / (q0 - q1);
+            fr->K0 = f0 - fr->K1 * q0;
+            fr->qmax = fr->K1 > 1e-6f ? (4080.0f - fr->K0) / fr->K1 : 131071.0f;   /* (F at most 255) */
+            if (fr->qmax < 0.0f) fr->qmax = 0.0f;
+            const u32 haze = mem_r32(mem_r32(mem_r32(G_WORLD) + 580) + 8);   /* (horizon_colours: as far_mesh.c) */
+            fr->fogcol = haze & 0xFFFFFFu;
+            fr->fog = 1;
+        }
         fr->fade_from = fade_from; fr->farthest = farthest;
         for (u32 i = 0; i < s_nmat; ++i) { fr->mat_key[i] = s_mat_key[i]; fr->mat_op[i] = s_mat_op[i]; }
         fr->nmat = s_nmat;
         for (s32 b = FT_VBANDS - 1; b >= 0; --b)
             for (u32 i = s_vband[b]; i != 0xFFFF; i = s_vnext[i]) s_vsorted[buf][n_out++] = s_vtile[buf][i];
-        display_far_list(ot_entry, s_out[buf], 0);
-        display_far_vu(ot_entry, fr, s_vsorted[buf], n_out);
+        display_far_list(ot_entry, s_out[buf], 0);   /* (the mesh's) */
+        u32 tile_entry = ot_entry;
+        if (fr->fog) {
+            /* The game loads each fog band's palettes at the band's entry
+             * (palette_depth.c): past the farthest band the palette slots
+             * hold whatever was loaded last (the land came out pale and
+             * hatched): the hook runs before its entry's own packets, so at
+             * 4093 they still held the 17th band's, all fog colour (loaded at
+             * 4094). The tiles go one entry after the band the game's own
+             * tiles use at the cut (depth slot = depth / 8: the nearest band
+             * entry at or past it, as band_entry), once its palettes are
+             * in, and after the mesh. */
+            const u32 buckets = mem_r32(world + 648);
+            const s32 cut_slot = (near_cut + 128) >> 3;
+            s32 far_b = 0, any_b = 0;
+            if (buckets)
+                for (u32 i = 0; i < 17; ++i) {
+                    const s32 b = mem_r16s(buckets + 2 * i);
+                    if (b <= 0 || b >= 4094) continue;
+                    if (b >= cut_slot && (!far_b || b < far_b)) far_b = b;
+                    if (b > any_b) any_b = b;
+                }
+            if (!far_b) far_b = any_b;
+            if (far_b) {
+                tile_entry = (mem_r32(world + 16) + 4 + 4 * (u32)(far_b - 1)) & 0x00FFFFFFu;
+                display_far_list(tile_entry, s_out[buf], 0);
+            }
+        }
+        display_far_vu(tile_entry, fr, s_vsorted[buf], n_out);
         count = n_out;
     } else {
     /* to the GPU front end: native polygons on the world's farthest entry,
@@ -700,6 +763,7 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
     (void)o;
     display_far_list(ot_entry, s_out[buf], 0);
     }
+    const u32 t_mesh = ft_cycles();   /* (the mesh is not the tiles' budget) */
     far_mesh(ot_entry, buf, r, camX, camY, camZ, lift, h, ofx, ofy, squeeze, dqa, dqb, fog_k, far_colour,
              fade_from - 2048.0f, (float)FT_CUT * k_mesh[rings], tan_x);
 #ifdef _EE
@@ -709,13 +773,16 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
          * frame was missed, which pulls the reach in, as does running over the
          * budget; otherwise it creeps back out */
         static u32 s_last, s_fields_min = 2, s_window;
-        const u32 now = ft_cycles(), spent = now - t_start, interval = t_start - s_last;
+        const u32 spent = t_mesh - t_start, interval = t_start - s_last;
         s_last = t_start;
         const u32 fields = (interval + FT_FIELD / 2) / FT_FIELD;
         static u32 s_fields_seen = 99;
         if (fields >= 1 && fields < s_fields_seen) s_fields_seen = fields;
         if (++s_window >= 120) { s_fields_min = s_fields_seen; s_fields_seen = 99; s_window = 0; }
-        const int missed = fields > s_fields_min && fields < 8;
+        /* (a missed frame pulls the reach in only while the tiles cost a
+         * real share of it: on VU1 they are a fraction of a millisecond, and
+         * shrinking them would not win the frame back) */
+        const int missed = fields > s_fields_min && fields < 8 && spent > FT_BUDGET / 4;
         s_last_interval = interval;
         if (missed || spent > FT_BUDGET) s_scale = s_scale * 0.9f < 0.25f ? 0.25f : s_scale * 0.9f;
         else if (spent < FT_BUDGET * 3 / 4) s_scale = s_scale * 1.01f > 1.0f ? 1.0f : s_scale * 1.01f;

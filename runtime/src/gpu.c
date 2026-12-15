@@ -575,14 +575,13 @@ static void gpu_dma_linked_list_impl(uint32_t addr)
     const uint32_t *ram = (const uint32_t *)g_ram;
     s_in_hud = 0;
     if (s_hud_lists) s_hud_lists--;
-    if (s_far[0].lists) s_far[0].lists--;
-    if (s_far[1].lists) s_far[1].lists--;
+    for (int k = 0; k < FAR_SLOTS; k++) if (s_far[k].lists) s_far[k].lists--;
     for (int k = 0; k < 2; k++) if (s_nears[k].lists) s_nears[k].lists--;
     for (int k = 0; k < 2; k++) if (s_np[k].lists && !--s_np[k].lists) { s_np[k].count = 0; vut_clear(&s_np[k]); }
     if (s_fade_lists && !--s_fade_lists) gsb_set_terrain_fade(0);
     gsb_set_world_z(0); gsb_set_entry(-1); s_world_on = 0; s_walk_pl = NULL;
     if (pool_busy(&s_np[0]) || pool_busy(&s_np[1])) gsb_z_frame();   /* a 3D world frame: a clear Z buffer */
-    if (s_hud_lists || s_far[0].lists || s_far[1].lists || pool_busy(&s_np[0]) || pool_busy(&s_np[1])) { s_hooks = 1; hooks_range(); }
+    if (s_hud_lists || s_far[0].lists || s_far[1].lists || s_far[2].lists || s_far[3].lists || pool_busy(&s_np[0]) || pool_busy(&s_np[1])) { s_hooks = 1; hooks_range(); }
     else s_hooks = 0;
     for (int guard = 0; guard < 0x40000; guard++) {
         uint32_t hdr = ram[(addr & 0x1FFFFC) >> 2];

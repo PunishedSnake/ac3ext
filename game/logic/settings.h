@@ -53,6 +53,7 @@ enum SettingId {
     SET_TERRAIN_VARIETY, /* 0 off, 1 colour (macro variation), 2 colour and texture turns (logic/terrain_variety.c) */
     SET_TERRAIN_DRAW,    /* 0 the game's per-polygon terrain, 1 VU1 draws every tile wholly in front of the camera (logic/ports/exe_c/terrain_tiles.c) */
     SET_MIPMAPS,         /* 0 off, 1 smaller levels of HD texture pack images (runtime/src/gs/gs_texrep.c) */
+    SET_FAR_DETAIL,      /* 0 the far mesh alone past the cut, 1 the game's tiles on VU1 (mipmapped) out to 1.75-2.5x the cut first (logic/ports/exe_a/far_terrain.c) */
     SET_DRAWPATH,        /* (debug, not on a page) 0 off, 1 tint by draw path, 2 by texture source (runtime/src/gs/gs_core.c) */
     SETTING_COUNT
 };

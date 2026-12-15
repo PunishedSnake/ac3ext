@@ -191,5 +191,12 @@ four, the index whose colour is nearest the mean. The levels go in whole GS
 pages after the image (four slots at most in all). Per polygon the level
 offset K comes from the polygon itself (half log2 of texels per pixel, less
 log2 of its mean depth for perspective-correct polygons); the GS adds
-log2(depth). The 2x terrain pages (HD ground) have none yet: the terrain
-takeover bakes its own mipmapped textures.
+log2(depth).
+
+The ground pages drawn by VU1 (gs_vu1_far.c: the tiles in front of the
+camera since the terrain takeover, and the far tiles) get theirs from
+`page_mips()` (gs_imgcache.c): three levels of the 4-bit page (128, 64 and
+32 texels a side) through the page's palette, kept in the image-cache arena
+and made again when the page's VRAM changes. Under a 2x page (HD ground) the
+original page is level 1. The level offset is fixed per frame (a tile has 64
+texels over 2048 units: K = -log2(32 h s), one more at 2x).

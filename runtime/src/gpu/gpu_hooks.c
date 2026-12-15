@@ -49,16 +49,20 @@ int gpu_hud_squeeze(const RasterState *rs, int *centre, int *part)
  * game/logic far_terrain.c builds PS1 polygon commands for the terrain past
  * the game's cut, outside guest RAM, sorted far to near, and names the
  * ordering-table entry before which they are drawn (the world's farthest:
- * after the sky, before the game's terrain). Two lists, one per frame
- * buffer; each lapses like the HUD hint. */
+ * after the sky, before the game's terrain). Up to two a frame buffer
+ * (FAR DETAIL hangs its tiles at the farthest fog band's entry, apart from
+ * the mesh); each lapses like the HUD hint. */
+#define FAR_SLOTS 4
 static struct { uint32_t node; const uint32_t *words; uint32_t count; int lists;
                 const FarVuFrame *vf; const FarVuTile *vt; uint32_t vn;
-                const FarMeshVert *mv; const uint16_t *ms; uint32_t mvn, msn; const FarMeshFrame *mf; } s_far[2];
+                const FarMeshVert *mv; const uint16_t *ms; uint32_t mvn, msn; const FarMeshFrame *mf; } s_far[FAR_SLOTS];
 static int s_hooks;            /* any of the hooks below may be active */
 
 void display_far_list(uint32_t ot_entry, const uint32_t *words, uint32_t count)
 {
-    int k = s_far[0].node == ot_entry ? 0 : s_far[1].node == ot_entry ? 1 : (s_far[0].lists <= s_far[1].lists ? 0 : 1);
+    int k = -1;
+    for (int i = 0; i < FAR_SLOTS && k < 0; i++) if (s_far[i].node == ot_entry) k = i;
+    if (k < 0) { k = 0; for (int i = 1; i < FAR_SLOTS; i++) if (s_far[i].lists < s_far[k].lists) k = i; }
     s_far[k].node = ot_entry; s_far[k].words = words; s_far[k].count = count; s_far[k].lists = 3;
     s_far[k].vn = 0; s_far[k].mvn = s_far[k].msn = 0; s_far[k].mf = NULL;
     s_hooks = 1;
@@ -68,14 +72,14 @@ void display_far_list(uint32_t ot_entry, const uint32_t *words, uint32_t count)
  * there, behind the far tiles; kept by the caller until the list is drawn. */
 void display_far_mesh(uint32_t ot_entry, const FarMeshVert *v, uint32_t nv, const uint16_t *strips, uint32_t nstrips)
 {
-    for (int k = 0; k < 2; k++)
+    for (int k = 0; k < FAR_SLOTS; k++)
         if (s_far[k].node == ot_entry && s_far[k].lists) { s_far[k].mv = v; s_far[k].mvn = nv; s_far[k].ms = strips; s_far[k].msn = nstrips; }
 }
 
 /* ...its vertices unprojected (FarMeshVertV), for VU1, with these numbers */
 void display_far_mesh_frame(uint32_t ot_entry, const FarMeshFrame *f)
 {
-    for (int k = 0; k < 2; k++)
+    for (int k = 0; k < FAR_SLOTS; k++)
         if (s_far[k].node == ot_entry && s_far[k].lists) s_far[k].mf = f;
 }
 int display_far_mesh_vu_ok(void)
@@ -159,7 +163,7 @@ int display_far_vu_ok(void)
 }
 void display_far_vu(uint32_t ot_entry, const FarVuFrame *frame, const FarVuTile *tiles, uint32_t n)
 {
-    for (int k = 0; k < 2; k++)
+    for (int k = 0; k < FAR_SLOTS; k++)
         if (s_far[k].node == ot_entry && s_far[k].lists) { s_far[k].vf = frame; s_far[k].vt = tiles; s_far[k].vn = n; }
 }
 
@@ -599,10 +603,10 @@ static void vut_finish(void)
 static uint32_t s_hook_lo, s_hook_span;   /* every hooked entry is in [lo, lo + span] */
 static void hooks_range(void)
 {
-    uint32_t a[8] = { s_hud_ot[0], s_hud_ot[1], s_far[0].node, s_far[1].node,
+    uint32_t a[10] = { s_hud_ot[0], s_hud_ot[1], s_far[0].node, s_far[1].node, s_far[2].node, s_far[3].node,
                       pool_busy(&s_np[0]) ? s_np[0].ot : 0, pool_busy(&s_np[0]) ? s_np[0].ot + 4 * 4095 : 0,
                       pool_busy(&s_np[1]) ? s_np[1].ot : 0, pool_busy(&s_np[1]) ? s_np[1].ot + 4 * 4095 : 0 }, lo = 0xFFFFFF, hi = 0;
-    for (int i = 0; i < 8; i++) if (a[i]) { if (a[i] < lo) lo = a[i]; if (a[i] > hi) hi = a[i]; }
+    for (int i = 0; i < 10; i++) if (a[i]) { if (a[i] < lo) lo = a[i]; if (a[i] > hi) hi = a[i]; }
     s_hook_lo = lo; s_hook_span = hi >= lo ? hi - lo : 0;
 }
 
@@ -626,7 +630,8 @@ static inline int hook_idle(uint32_t addr, uint32_t hdr)
     const uint32_t off = (addr & 0xFFFFFF) - pl->ot;
     if (off >= 4 * 4096 || pl->head[off >> 2]) return 0;
     addr &= 0xFFFFFF;
-    return addr != s_hud_ot[0] && addr != s_hud_ot[1] && addr != s_far[0].node && addr != s_far[1].node;
+    return addr != s_hud_ot[0] && addr != s_hud_ot[1] && addr != s_far[0].node && addr != s_far[1].node &&
+           addr != s_far[2].node && addr != s_far[3].node;
 }
 /* addr is an idle entry (hook_idle): the run of idle entries below it, in a
  * tight loop (an empty ordering table links each entry to the one before
@@ -640,8 +645,8 @@ static uint32_t idle_run(uint32_t addr, uint32_t *hdr, int *steps)
     int i = (int)(((addr & 0xFFFFFF) - base) >> 2);
     /* the special nodes bound the run from below */
     int floor = 0;
-    const uint32_t special[4] = { s_hud_ot[0], s_hud_ot[1], s_far[0].node, s_far[1].node };
-    for (int k = 0; k < 4; k++) {
+    const uint32_t special[6] = { s_hud_ot[0], s_hud_ot[1], s_far[0].node, s_far[1].node, s_far[2].node, s_far[3].node };
+    for (int k = 0; k < 6; k++) {
         const uint32_t off = special[k] - base;
         if (off < 4 * 4096 && (int)(off >> 2) < i && (int)(off >> 2) >= floor) floor = (int)(off >> 2) + 1;
     }
@@ -697,14 +702,14 @@ static inline void hud_node(uint32_t addr)
         { void gsb_post_world(void); if (!s_in_hud) gsb_post_world(); }   /* (bloom, motion blur: gs_post.c) */
 #endif
         s_in_hud = 1; s_world_on = 0; s_walk_pl = NULL; gsb_set_world_z(0); gsb_set_entry(-1); }
-    for (int k = 0; k < 2; k++)
+    for (int k = 0; k < FAR_SLOTS; k++)
         if (s_far[k].lists && addr == s_far[k].node && !s_cmd_len) {
             /* The sky's ground band (ground_horizon.c) is drawn with the mask
              * bit set and what follows checks it: the land past the game's cut
              * would end under that band. With the far mesh there is land all
              * the way to the horizon, so the far land ignores the mask. */
             const int keep_check = s_rs.mask_check;
-            if (s_far[k].msn) s_rs.mask_check = 0;
+            if (s_far[k].msn || s_far[k].vn) s_rs.mask_check = 0;
 #ifdef AC3_GS
             if (s_far[k].msn) gsb_far_mesh(&s_rs, s_far[k].mv, s_far[k].mvn, s_far[k].ms, s_far[k].msn, s_far[k].mf);
 #endif

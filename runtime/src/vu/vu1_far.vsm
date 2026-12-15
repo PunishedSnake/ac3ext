@@ -255,77 +255,77 @@ same:
 	mulw.xy VF06, VF06, VF02w		NOP
 	mulz.x VF26, VF26, VF18z		NOP
 	addx.w VF27, VF27, VF15x		NOP
-	ftoi0.xyz VF20, VF20			NOP
+	miniw.w VF30, VF30, VF24w		NOP
 	muly.xy VF06, VF06, VF15y		NOP
 	addw.x VF26, VF26, VF18w		NOP
 	addw.z VF06, VF00, VF02w		NOP
-	miniw.w VF30, VF30, VF24w		NOP
 	mulw.z VF29, VF15, VF03w		NOP
+	subx.w VF30, VF30, VF15x		NOP
 	maxx.x VF26, VF26, VF00x		NOP
 	mulw.z VF31, VF15, VF04w		sq.xyz VF06, 1(VI03)
-	subx.w VF30, VF30, VF15x		sq VF20, 3(VI03)
 	add.z VF23, VF23, VF29			NOP
-	miniz.x VF26, VF26, VF24z		NOP
-	add.xy VF20, VF04, VF00			NOP
 	muly.w VF30, VF30, VF19y		NOP
+	miniz.x VF26, VF26, VF24z		NOP
+	add.xy VF21, VF05, VF00			NOP
 	maxx.z VF23, VF23, VF00x		NOP
+	addx.w VF30, VF30, VF15x		NOP
 	mulw.x VF16, VF26, VF12w		NOP
 	mulx.xyz VF17, VF12, VF26x		NOP
-	addx.w VF30, VF30, VF15x		NOP
+	mulx.w VF20, VF00, VF26x		NOP
 	miniw.z VF23, VF23, VF15w		NOP
 	mulx.xyz VF08, VF07, VF16x		NOP
-	mulx.z VF20, VF04, VF24x		NOP
-	subz.w VF25, VF19, VF05z		NOP
-	ftoi0.xyz VF23, VF23			NOP
-	sub.xyz VF07, VF07, VF08		NOP
-	addy.z VF20, VF20, VF24y		NOP
-	mulx.w VF25, VF25, VF19x		NOP
-	add.xy VF21, VF05, VF00			NOP
-	add.xyz VF07, VF07, VF17		NOP
-	add.z VF20, VF20, VF31			NOP
-	maxx.w VF25, VF25, VF00x		NOP
+	mulx.w VF23, VF00, VF26x		NOP
+	ftoi0 VF20, VF20			NOP
 	mulx.z VF21, VF05, VF24x		NOP
-	maxx.xyz VF07, VF07, VF00x		NOP
-	maxx.z VF20, VF20, VF00x		NOP
-	miniw.w VF25, VF25, VF24w		NOP
+	sub.xyz VF07, VF07, VF08		NOP
+	ftoi0 VF23, VF23			NOP
+	mulw.z VF14, VF15, VF05w		sq VF20, 3(VI03)
+	add.xy VF20, VF04, VF00			NOP
+	add.xyz VF07, VF07, VF17		NOP
+	mulx.z VF20, VF04, VF24x		NOP
 	addy.z VF21, VF21, VF24y		NOP
+	subz.w VF25, VF19, VF05z		NOP
+	maxx.xyz VF07, VF07, VF00x		NOP
+	addy.z VF20, VF20, VF24y		NOP
+	add.z VF21, VF21, VF14			NOP
+	mulx.w VF25, VF25, VF19x		NOP
 	miniw.xyz VF07, VF07, VF24w		NOP
 	addx.w VF07, VF27, VF00x		NOP
 	subz.w VF27, VF19, VF04z		NOP
-	miniw.z VF20, VF20, VF15w		NOP
-	mulw.z VF14, VF15, VF05w		NOP
+	add.z VF20, VF20, VF31			NOP
+	maxx.z VF21, VF21, VF00x		NOP
 	ftoi0 VF07, VF07			NOP
 	mulx.w VF27, VF27, VF19x		NOP
-	ftoi0.xyz VF20, VF20			NOP
-	subx.w VF25, VF25, VF15x		NOP
-	add.z VF21, VF21, VF14			sq VF07, 2(VI03)
+	maxx.z VF20, VF20, VF00x		NOP
+	maxx.w VF25, VF25, VF00x		NOP
+	miniw.z VF21, VF21, VF15w		sq VF07, 2(VI03)
 	maxx.w VF27, VF27, VF00x		lq VF11, 5(VI02)
-	NOP					lq VF10, 2(VI02)
-	muly.w VF25, VF25, VF19y		NOP
-	maxx.z VF21, VF21, VF00x		NOP
+	miniw.z VF20, VF20, VF15w		lq VF10, 2(VI02)
+	mulx.w VF20, VF00, VF26x		NOP
+	mulx.w VF21, VF00, VF26x		NOP
 	itof0 VF11, VF11			NOP
 	itof0 VF10, VF10			NOP
 	miniw.w VF27, VF27, VF24w		NOP
-	addx.w VF25, VF25, VF15x		NOP
+	ftoi0 VF20, VF20			NOP
 	mulx.xyz VF28, VF11, VF16x		NOP
 	mulw.xy VF10, VF10, VF03w		NOP
 	subx.w VF27, VF27, VF15x		NOP
-	miniw.z VF21, VF21, VF15w		NOP
+	miniw.w VF25, VF25, VF24w		NOP
 	sub.xyz VF11, VF11, VF28		NOP
 	muly.xy VF10, VF10, VF15y		NOP
 	addw.z VF10, VF00, VF03w		NOP
 	muly.w VF27, VF27, VF19y		NOP
 	add.xyz VF11, VF11, VF17		NOP
-	ftoi0.xyz VF21, VF21			NOP
-	NOP					sq.xyz VF10, 4(VI03)
+	subx.w VF25, VF25, VF15x		NOP
+	ftoi0 VF21, VF21			sq.xyz VF10, 4(VI03)
 	addx.w VF27, VF27, VF15x		sq VF23, 6(VI03)
 	maxx.xyz VF11, VF11, VF00x		NOP
-	NOP					NOP
+	muly.w VF25, VF25, VF19y		NOP
 	NOP					NOP
 	NOP					NOP
 	miniw.xyz VF11, VF11, VF24w		NOP
 	addx.w VF11, VF30, VF00x		NOP
-	NOP					NOP
+	addx.w VF25, VF25, VF15x		NOP
 	NOP					NOP
 	NOP					NOP
 	ftoi0 VF11, VF11			NOP

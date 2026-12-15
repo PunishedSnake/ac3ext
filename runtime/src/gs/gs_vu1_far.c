@@ -123,6 +123,7 @@ void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, in
     }
     /* the frame's constants and materials (opaque m, fading nm + m) */
     pinned_slots = 0;
+    if (f->fog) ad(GS_REG_FOGCOL, f->fogcol);   /* (only these quads set FGE) */
     close_direct();
     const int head_qw = VUF_CONSTS + VUF_MATQ * 2 * nm;
     room(1 + head_qw);
@@ -138,15 +139,17 @@ void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, in
     c[5][0] = f->h * f->squeeze * 16.0f * sx; c[5][1] = f->h * 16.0f * sy;
     c[5][2] = (f->ofx + (float)rs->off_x) * 16.0f * sx + 16384.0f;
     c[5][3] = (f->ofy + (float)rs->off_y) * 16.0f * sy + 16384.0f;
-    for (int i = 0; i < 3; i++) c[6][i] = (float)f->fc[i] / 65536.0f;
-    c[6][3] = 1.0f / 4096.0f;
+    for (int i = 0; i < 3; i++) c[6][i] = f->fog ? 0.0f : (float)f->fc[i] / 65536.0f;
+    c[6][3] = f->fog ? 0.0f : 1.0f / 4096.0f;   /* (fog: the colours stay; ir0 is the vertices' F x 16) */
     c[7][0] = f->A; c[7][1] = f->qmax; c[7][2] = f->K1; c[7][3] = f->K0;
     c[8][0] = f->farthest > f->fade_from ? 256.0f / (f->farthest - f->fade_from) : 0.0f;
     c[8][1] = 0.0f; c[8][2] = 121.0f; c[8][3] = f->farthest;
     /* Z = vz c9.x + c9.y + c11.z / vz, min c11.w (gs_core.c, zval_sz / zval_far4) */
-    c[9][0] = g_gs_depth ? 0.0f : -0.25f; c[9][1] = g_gs_depth ? 0.0f : 65279.0f; c[9][2] = 4096.0f; c[9][3] = 255.0f;
+    /* (fog: XYZF2, whose Z sits 4 bits up: the Z constants x 16) */
+    const float zk = f->fog ? 16.0f : 1.0f;
+    c[9][0] = (g_gs_depth ? 0.0f : -0.25f) * zk; c[9][1] = (g_gs_depth ? 0.0f : 65279.0f) * zk; c[9][2] = 4096.0f; c[9][3] = 255.0f;
     c[10][0] = 65520.0f; c[10][1] = 65520.0f; c[10][2] = 0.0f; c[10][3] = -1.0f;
-    c[11][0] = 128.0f; c[11][1] = 1.0f / 256.0f; c[11][2] = g_gs_depth ? Z_C / Z_FAR_F : 0.0f; c[11][3] = 65535.0f;
+    c[11][0] = 128.0f; c[11][1] = 1.0f / 256.0f; c[11][2] = (g_gs_depth ? Z_C / Z_FAR_F : 0.0f) * zk; c[11][3] = 65535.0f * zk;
     b[1 + 12].lo = GIF_TAG(0, 1, 0, 0, 0, 0); b[1 + 12].hi = 0;   /* EOP */
     for (int v = 0; v < 2; v++)
         for (int m = 0; m < nm; m++) {
@@ -160,8 +163,8 @@ void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, in
             /* fading: Cs As + Cd (1 - As), As from the vertices */
             e[5].lo = v && !semi ? GS_SET_ALPHA(0, 1, 0, 1, 0) : alpha[m]; e[5].hi = GS_REG_ALPHA_2;
             e[6].lo = zbuf[m]; e[6].hi = GS_REG_ZBUF_2;
-            const uint64_t pr = v ? prim[m] | (1ull << 6) : prim[m];   /* fading: ABE */
-            e[7].lo = GIF_TAG(4, 0, 1, pr & 0x7FF, 0, 3); e[7].hi = 0x512;   /* ST, RGBAQ, XYZ2 */
+            const uint64_t pr = (v ? prim[m] | (1ull << 6) : prim[m]) | (f->fog ? 1ull << 5 : 0);   /* fading: ABE; fog: FGE */
+            e[7].lo = GIF_TAG(4, 0, 1, pr & 0x7FF, 0, 3); e[7].hi = f->fog ? 0x412 : 0x512;   /* ST, RGBAQ, XYZ2 (fog: XYZF2) */
         }
     s_n += 1 + head_qw;
     /* the tiles */

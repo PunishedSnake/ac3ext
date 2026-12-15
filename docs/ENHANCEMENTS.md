@@ -41,8 +41,8 @@ variables used before they are set, and frame-count timing (needed for 60 fps).
 | Perspective-correct texturing (no affine warping) | **done**: terrain, far terrain, and every model and effect polygon whose vertex depths come with it (TEXTURES) |
 | Dither off (DITHER setting) | **done** |
 | No PS1 VRAM copy in GS memory | **done**: the GS holds the two framebuffer targets, Z, a staging area, palettes and a 31-page texture cache; g_vram is the PS1 VRAM (see `runtime/src/gs_backend.c`) |
-| Texture filtering for the ground (FILTERING); sprites and models stay sharp (their transparent texels would fringe) | **done**; mipmaps planned |
-| GS per-vertex fog instead of the PS1 colour blend | planned |
+| Texture filtering for the ground (FILTERING); sprites and models stay sharp (their transparent texels would fringe) | **done**; mipmaps **done** (MIPMAPS: HD pack images and the VU1 ground pages) |
+| GS per-vertex fog instead of the PS1 colour blend | **partly done**: the far tiles (FAR DETAIL) fade into the far mesh's haze with GS fog; the near terrain keeps the game's fog palettes |
 | Edge antialiasing, banding-free sky | planned |
 | Model and object draw distance / LOD | planned |
 | 480p progressive output (VIDEO OUTPUT) | **done** (2x screens; movies stay 480i) |

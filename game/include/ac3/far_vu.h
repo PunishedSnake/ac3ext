@@ -23,6 +23,8 @@ typedef struct {
     uint32_t mat_key[FAR_VU_MATS]; /* the materials the quads name: texture page | palette << 16 */
     uint8_t mat_op[FAR_VU_MATS];   /* (op & 3: semi-transparent, raw) */
     uint32_t nmat;
+    uint32_t fog;                  /* 1: GS fog (XYZF2, F = the depth cue's ir0 / 16, colours left as they are) */
+    uint32_t fogcol;               /* its colour (FOGCOL: r | g << 8 | b << 16) */
 } FarVuFrame;
 
 /* A quad: indices (one byte each), uv0 (with the palette), uv1 (with the

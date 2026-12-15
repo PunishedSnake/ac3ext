@@ -209,7 +209,8 @@ game folder when the page closes; the file can still be edited by hand.
 | DISPLAY | MODEL DETAIL | `model_detail` | HIGH (simpler models from 2x the distance), MAXIMUM (4x), ORIGINAL |
 | DISPLAY | TERRAIN VARIETY | `terrain_variety` | TEXTURE TOO (slow light/dark and warm/cool patches over the world, and textures made to repeat mirrored by column and row), COLOUR (the patches only), OFF |
 | DISPLAY | TERRAIN DRAW | `terrain_draw` | VU1 (every tile wholly in front of the camera and inside the GS's range is drawn whole by VU1; only the tiles around the camera keep the game's subdivided polygons), GAME |
-| DISPLAY | MIPMAPS | `mipmaps` | ON (HD texture pack images get up to three smaller levels, the GS picks one by depth: less shimmer far off), OFF |
+| DISPLAY | MIPMAPS | `mipmaps` | ON (HD texture pack images and the ground pages VU1 draws get up to three smaller levels, the GS picks one by depth: less shimmer far off), OFF |
+| DISPLAY | FAR DETAIL | `far_detail` | ON (with VIEW DISTANCE: the game's own tiles past the cut, out to 1.75x, 2x or 2.5x it, drawn by VU1 mipmapped and in GS fog, before the far mesh takes over), OFF (the far mesh alone past the cut) |
 | DISPLAY | TEXTURE CACHE | `texcache` | IMAGES (only the part of a page a polygon samples is kept in GS memory; docs/VRAM_FREE.md), PAGES (whole pages, as before) |
 | EXTRAS | CONTROLS | `controls` | ORIGINAL, MODERN (analog DualShock 2: R2/L2 pressure throttle/air brake, L1/R1 pressure rudder, Square light press radar zoom, full press map) |
 | EXTRAS | HIGH-G TURN | `high_g` | ON (Modern: L2+R2 past half and pull; strain fades the extra agility), OFF, NO FALLOFF |
@@ -312,13 +313,23 @@ switches: they are development tools, not settings.
     terrain's fog bands do, then faded into the sky over the last 15%.
     VU0 projection, Gouraud strips drawn first in the world without the Z
     buffer, far rows first. About 3.4 ms a frame at 8X in PCSX2.
-  - the **detailed far tiles** (far_terrain.c; off, `g_far_tiles`): more
-    of the game's own tiles out to 1.75x, 2x or 2.5x, VU0/VU1 projection,
-    depth cue, the last quarter faded out into the mesh, within a 4 ms
-    budget. Off since, textured at about four texels a pixel and fading
-    over the mesh, they shimmered in hatched patterns in the haze, and
-    their colours (the game's farthest fog palette) never matched the
-    mesh's: a patchwork of squares.
+  - the **detailed far tiles** (far_terrain.c; FAR DETAIL, default on):
+    more of the game's own tiles out to 1.75x, 2x or 2.5x, drawn by VU1
+    (gs_vu1_far.c), the last quarter faded out into the mesh, within a 4 ms
+    EE budget (the mesh no longer counts against it, and a missed frame
+    pulls the reach in only while the tiles cost a real share of it). They
+    were off for a while once the mesh came in: they shimmered in hatched patterns (four
+    texels a pixel, no mipmaps) and came out pale, because their list hung
+    at entry 4093 before that entry's palette packets, so the 17th fog
+    band's palettes (all fog colour, loaded at 4094) were in, and the PS1
+    colour cue greyed their vertex colours. Now the ground pages carry
+    mipmaps (page_mips, gs_imgcache.c), the tiles hang one entry after the
+    fog band the game's own tiles use at the cut (with its palettes), and
+    they fade into the mesh's haze with GS fog (XYZF2, FOGCOL = the sky's
+    ground band colour, F from the cue vertex: linear over the bands' range,
+    as the mesh, fitted as K0 + K1 A / vz). They show what the mesh cannot,
+    such as the city skyline across the bay. `g_far_tiles` = 1 still draws
+    them on the EE when VU1 cannot.
   The fog moves out with it: the terrain's 16 fog bands (`fog_table`) start
   a quarter farther and end 4x, 8x or 16x as far, at the mesh's horizon, so
   the tiles near the cut are lightly hazed instead of fully, and the mesh
