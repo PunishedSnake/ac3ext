@@ -209,9 +209,21 @@ static u16 test_buttons(u32 field)
 
 void ps2_pad_poll(u32 field, struct psx_pad pads[2])
 {
-    (void)field;
     for (int port = 0; port < 2; port++)
         read_port(port, &pads[port]);
+    /* A pad that was there and has been gone for a second is reported
+     * missing, so the game shows its own controller warning and pauses.
+     * Until a pad has answered once (a USB adapter starting up, PCSX2 with
+     * none configured), port 1 reads as an idle DualShock as before. */
+    static int seen;
+    static u32 lost_at;
+    if (pads[0].connected) seen = 1, lost_at = 0;
+    else if (seen) {
+        if (!lost_at) lost_at = field ? field : 1;
+#ifndef AC3_TEST_SCRIPT
+        if (field - lost_at >= 60) return;
+#endif
+    }
     if (!pads[0].connected) {
         pads[0].connected = 1;
         pads[0].type = 0x73;

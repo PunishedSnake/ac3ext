@@ -61,11 +61,12 @@ void gsb_native_polys(RasterState *rs, const NativePoly *pool, uint16_t head, ui
 void gsb_native_world(RasterState *rs, const NativePoly *pool, int count, uint8_t *done)
 {
     ZONE(Z_G_NATIVE);
-    static const NativePoly *list[16384];
+    /* (as large as the pool can be: 65,535, with 0xFFFF the list's end) */
+    static const NativePoly *list[65535];
     static uint32_t keys[64];
-    static uint16_t nkey[64], first[64], next[16384];
+    static uint16_t nkey[64], first[64], next[65535];
     int nkeys = 0;
-    if (count > 16384) count = 16384;
+    if (count > 65535) count = 65535;
     for (int i = count - 1; i >= 0; i--) {          /* buckets by key (reverse: kept in pool order) */
         if ((int)pool[i].slot <= s_copy_thr) continue;   /* (at or nearer than a screen copy: in order) */
         const uint32_t k = native_key(&pool[i]);

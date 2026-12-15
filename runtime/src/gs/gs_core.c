@@ -127,12 +127,18 @@ static void close_direct(void)
     s_dir = -1;
 }
 
+#ifdef AC3_TEST_SCRIPT
+static void gs_packet_check(const qword *pkt, int n);   /* gs_check.c */
+#endif
 void gsb_flush(void)
 {
     ZONE(Z_G_FLUSH);
     gsb_vu_close();
     close_direct();
     if (!s_n) return;
+#ifdef AC3_TEST_SCRIPT
+    gs_packet_check(s_pkt[s_cur], s_n);
+#endif
     gs_dma_wait();
     /* libdma writes back exactly the submitted range. */
     dma_channel_send_normal(DMA_CHANNEL_VIF1, s_pkt[s_cur], s_n, 0, 0);
@@ -458,6 +464,10 @@ static void tile_gs_draw(int t, int full, void *a)
 /* ---- image transfers ---- */
 static void image_begin(uint64_t bitbltbuf, int x, int y, int w, int h, int qwords)
 {
+    /* the setup and the data go in one DIRECT segment of the packet buffer;
+     * a larger transfer must be split by the caller (none is: 2,048 qwords
+     * at most) */
+    if (qwords + 16 >= PKT_QW) rt_fatal("gs: image transfer of %d qwords is larger than the packet buffer", qwords);
     room(qwords + 12);                         /* the setup and the data in one DIRECT segment */
     ad(GS_REG_BITBLTBUF, bitbltbuf);
     ad(GS_REG_TRXPOS, GS_SET_TRXPOS(0, 0, x, y, 0));
