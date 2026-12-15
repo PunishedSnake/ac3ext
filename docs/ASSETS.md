@@ -39,7 +39,34 @@ recognised by its content, not by where it goes.
 - The runtime (`game/platform/ps2/texpack.c`) recognises 98% of the
   game's image loads in a mission and tracks where each one sits in VRAM.
   With the pack, the pictures are identical to the ones without it.
-- **Next (1b):** drawing a recognised image's replacement.
+- **Stage 1b, drawing replacements (in):** a textured polygon whose texture
+  coordinates all fall inside one recognised image is drawn from that
+  image's replacement, with its coordinates moved to the image's corner
+  and scaled. This works on both CPU drawing paths (the game's polygon
+  list and the batched native polygons). Formats, chosen by the builder:
+  - **PSMT4 or PSMT8 indices into the game's own palette** (formats 3 and
+    4): used when every texel keeps its original colour, such as a plain
+    upscale or a redraw in the original palette. These follow the game's
+    palette swaps.
+  - **PSMT4 or PSMT8 with a palette of their own** (median-cut quantised
+    when there are more than 256 colours), or PSMCT16: drawn only while the
+    polygon's palette in VRAM is the one the replacement was made with.
+
+  **Limits** (the PS2's memory, not the format):
+  - 12 texture slots (384 KB of GS memory) are taken from the page cache
+    for replacements and their palettes. One replacement is at most 128 KB:
+    512x512 PSMT4, 512x256 PSMT8 or 256x256 PSMCT16, so a 2x aircraft skin
+    fits.
+  - 2 MB of EE memory holds the replacements of the images in VRAM. The
+    release ELF leaves about 5 MB of the 32 for heap and stack.
+  - Terrain drawn by the VU1 terrain program keeps its originals; stage 3
+    replaces that path.
+
+  **Tests** (headless, the test flight):
+  - A pack of plain 2x upscales of every image replaces 97% of the textured
+    polygons. Only 0.017% of pixels differ, by at most 7 levels: texel-edge
+    sampling at the larger size.
+  - A red-tinted pack turns the aircraft, the radar and the haze red.
 
 **Finding:** the runtime already uploads texture pages as native PSMT4,
 PSMT8 and PSMCT16 (the GS swizzles on transfer). So the pack's value is

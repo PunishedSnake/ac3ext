@@ -53,6 +53,7 @@
 #include "gs/gs_state.c"
 #include "gs/gs_targets.c"
 #include "gs/gs_fade.c"
+#include "gs/gs_texrep.c"
 #include "gs/gs_polygon.c"
 #include "gs/gs_native.c"
 #include "gs/gs_vu1_terrain.c"

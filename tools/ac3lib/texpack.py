@@ -4,8 +4,11 @@ Every TIM in ACE.BPB becomes one record, keyed by a 64-bit hash of its pixel
 block: the same bytes the game hands LoadImage, so the runtime recognises an
 image wherever the game puts it (the same VRAM spots hold different images
 from mission to mission). A record can carry a replacement image, an integer
-2x or 4x upscale (or a recolour at 1x), stored as PSMCT16: the GS's own
-15-bit format, uploaded as is (the GS swizzles on transfer).
+2x or 4x upscale (or a recolour at 1x), stored in the GS's own formats:
+indexed PSMT4 (16 colours) or PSMT8 (256) with a 15-bit palette when the
+image has that few colours or is quantised to them, which takes a quarter
+or half of the memory of PSMCT16 (EE and GS memory are what limits a pack
+on a PS2: a 2x aircraft skin is 512x512).
 
 The pack is made from the user's own game files by the builder and never
 ships with the project.
@@ -15,11 +18,21 @@ File layout (little-endian):
     4   u32 record count N
     8   u32 offset of the replacement data
     12  u32 0
-    16  N records of 24 bytes, sorted by hash:
-        u64 hash, u16 w, u16 h (VRAM halfwords), u8 depth (4, 8, 16),
-        u8 scale (0: no replacement), u16 flags (0), u32 data offset
+    16  N records of 32 bytes, sorted by hash:
+        u64 hash, u64 palette hash (the image's first palette: its first
+        16 or 256 colours, fewer if its palette row is shorter, as they sit in
+        VRAM; 0 for 16-bit images), u16 w, u16 h (VRAM halfwords),
+        u8 depth (4, 8, 16), u8 scale (0: no replacement), u16 flags (low
+        byte the replacement's format: 0 PSMCT16, 1 PSMT8, 2 PSMT4, 3 and 4
+        below; high byte the palette hash's length in 16 colours), u32 data offset
         (from the replacement data's start), u32 data size
-    then the replacement data, each image 16-byte aligned.
+    then the replacement data, each image 16-byte aligned: PSMCT16 texels;
+    or a palette (256 or 16 15-bit colours, in order) and the indices
+    (PSMT8 a byte each; PSMT4 two a byte, the left one in the low half).
+
+A replacement is drawn only while the polygon's palette row holds the
+palette it was made with (the runtime hashes palette rows as they load), so
+palette swaps of the same pixels keep the original.
 
 Hash (runtime: runtime/src/texpack.c, which must match): FNV-1a style over
 little-endian 64-bit words of the pixel block, zero-padded to 8 bytes:
@@ -31,8 +44,8 @@ import zlib
 
 from . import packs
 
-MAGIC = b'TPK1'
-REC = struct.Struct('<QHHBBHII')
+MAGIC = b'TPK2'
+REC = struct.Struct('<QQHHBBHII')
 TIM_DEPTH = {0: 4, 1: 8, 2: 16, 8: 4, 9: 8}
 M64 = (1 << 64) - 1
 
@@ -56,9 +69,11 @@ def parse_tim(b):
         return None
     depth, at, pal = TIM_DEPTH[flags], 8, None
     try:
+        pal_row = b''
         if flags & 8:
             size, _, _, cw, ch = struct.unpack_from('<I4H', b, at)
             pal = list(struct.unpack_from('<%dH' % (cw * ch), b, at + 12))
+            pal_row = b[at + 12:at + 12 + min(cw, 16 if flags & 3 == 0 else 256) * 2]
             at += size
         size, _, _, w, h = struct.unpack_from('<I4H', b, at)
         px = b[at + 12:at + 12 + w * h * 2]
@@ -66,7 +81,8 @@ def parse_tim(b):
         return None
     if not w or not h or len(px) != w * h * 2:
         return None
-    return {'depth': depth, 'palette': pal, 'w': w, 'h': h, 'pixels': px}
+    return {'depth': depth, 'palette': pal, 'w': w, 'h': h, 'pixels': px,
+            'pal_hash': pixel_hash(pal_row) if pal_row and depth < 16 else 0, 'pal_n': len(pal_row) // 32}
 
 
 def texel_width(t):
@@ -179,16 +195,137 @@ def read_png(path):
     return w, h, bytes(out)
 
 
-def to_ct16(w, h, rgba):
-    """PSMCT16 texels: 5:5:5, bit 15 set on opaque texels (the PS1's STP bit,
-    which the runtime's texture alpha setup reads as 'drawn'); alpha under
-    128 becomes 0000, the PS1's transparent colour."""
+def stp_of(t):
+    """Each texel's STP bit (bit 15 of its colour), which the PS1 reads as
+    'blend' on a semi-transparent polygon: the replacement keeps them."""
+    w, h, px, d, pal = texel_width(t), t['h'], t['pixels'], t['depth'], t['palette']
+    out = bytearray(w * h)
+    for y in range(h):
+        for x in range(w):
+            if d == 4:
+                c = px[(y * t['w'] * 2) + x // 2] >> (4 * (x & 1)) & 15
+                v = pal[c] if pal and c < len(pal) else 0
+            elif d == 8:
+                c = px[y * t['w'] * 2 + x]
+                v = pal[c] if pal and c < len(pal) else 0
+            else:
+                v = struct.unpack_from('<H', px, (y * w + x) * 2)[0]
+            out[y * w + x] = v >> 15
+    return out
+
+
+def to_ct16(w, h, rgba, stp=None, scale=1, src_w=0):
+    """PSMCT16 texels: 5:5:5 with the original texel's STP bit (stp, one per
+    original texel, src_w wide, scale times smaller); alpha under 128
+    becomes 0000, the PS1's transparent colour (an opaque texel that would
+    come out 0000 becomes 0001)."""
     out = bytearray(w * h * 2)
     for i in range(w * h):
         r, g, b, a = rgba[i * 4:i * 4 + 4]
-        v = 0 if a < 128 else (r >> 3) | (g >> 3) << 5 | (b >> 3) << 10 | 0x8000
+        if a < 128:
+            v = 0
+        else:
+            bit = stp[(i // w // scale) * src_w + (i % w) // scale] if stp is not None else 1
+            v = (r >> 3) | (g >> 3) << 5 | (b >> 3) << 10 | bit << 15
+            v = v or 1
         struct.pack_into('<H', out, i * 2, v)
     return bytes(out)
+
+
+FMT_CT16, FMT_T8, FMT_T4, FMT_I4, FMT_I8 = 0, 1, 2, 3, 4
+
+
+def _median_cut(colors, n):
+    """colors: {ct16: count}; at most n representative colours (CT16) and a
+    map from each colour to its index."""
+    boxes = [list(colors)]
+    def rgb(v):
+        return (v & 31, v >> 5 & 31, v >> 10 & 31)
+    while len(boxes) < n:
+        best, axis, spread = -1, 0, -1
+        for i, b in enumerate(boxes):
+            if len(b) < 2:
+                continue
+            for a in range(3):
+                vals = [rgb(v)[a] for v in b]
+                sp = max(vals) - min(vals)
+                if sp > spread:
+                    best, axis, spread = i, a, sp
+        if best < 0:
+            break
+        b = sorted(boxes.pop(best), key=lambda v: rgb(v)[axis])
+        half = len(b) // 2
+        boxes += [b[:half], b[half:]]
+    pal, index = [], {}
+    for b in boxes:
+        w = sum(colors[v] for v in b)
+        avg = [sum(rgb(v)[a] * colors[v] for v in b) // w for a in range(3)]
+        stp = 1 if sum(colors[v] for v in b if v & 0x8000) * 2 >= w else 0
+        c = avg[0] | avg[1] << 5 | avg[2] << 10 | stp << 15
+        if b and all(v == 0 for v in b):
+            c = 0
+        for v in b:
+            index[v] = len(pal)
+        pal.append(c)
+    return pal, index
+
+
+def encode(ct16, w, h):
+    """The smallest native format for w x h PSMCT16 texels: (format, bytes)."""
+    texels = struct.unpack('<%dH' % (w * h), ct16)
+    colors = {}
+    for v in texels:
+        colors[v] = colors.get(v, 0) + 1
+    if len(colors) <= 16:
+        pal = sorted(colors)
+        index = {v: i for i, v in enumerate(pal)}
+        fmt = FMT_T4
+    else:
+        if len(colors) <= 256:
+            pal = sorted(colors)
+            index = {v: i for i, v in enumerate(pal)}
+        else:
+            if 0 in colors:   # (the transparent colour keeps an entry of its own)
+                rest = {v: c for v, c in colors.items() if v}
+                pal, index = _median_cut(rest, 255)
+                index[0] = len(pal)
+                pal.append(0)
+            else:
+                pal, index = _median_cut(colors, 256)
+        fmt = FMT_T8
+    n = 16 if fmt == FMT_T4 else 256
+    pal = pal + [0] * (n - len(pal))
+    out = bytearray(struct.pack('<%dH' % n, *pal))
+    if fmt == FMT_T8:
+        out += bytes(index[v] for v in texels)
+    else:
+        idx = [index[v] for v in texels]
+        out += bytes(idx[i] | (idx[i + 1] << 4 if i + 1 < len(idx) else 0) for i in range(0, len(idx), 2))
+    return fmt, bytes(out)
+
+
+def original_indices(t, ct16, w, h, scale):
+    """If every texel of the replacement has the colour of the original
+    texel it covers (through the image's own palette), the original indices
+    at the new size: (FMT_I4 or FMT_I8, bytes); else None."""
+    if t['depth'] == 16 or not t['palette']:
+        return None
+    px, pal, sw = t['pixels'], t['palette'], t['w'] * 2
+    texels = struct.unpack('<%dH' % (w * h), ct16)
+    out = []
+    for y in range(h):
+        for x in range(w):
+            ox, oy = x // scale, y // scale
+            if t['depth'] == 4:
+                c = px[oy * sw + ox // 2] >> (4 * (ox & 1)) & 15
+            else:
+                c = px[oy * sw + ox]
+            if texels[y * w + x] != (pal[c] if c < len(pal) else 0):
+                return None
+            out.append(c)
+    if t['depth'] == 8:
+        return FMT_I8, bytes(out)
+    return FMT_I4, bytes(out[i] | (out[i + 1] << 4 if i + 1 < len(out) else 0) for i in range(0, len(out), 2))
 
 
 def dump(found, folder, log=None):
@@ -228,8 +365,13 @@ def build(found, out_path, replace_dir=None, log=None):
                 if log:
                     log(f'texture pack: {name}: {w}x{h} is not 1, 2 or 4 times {tw}x{t["h"]}, skipped')
                 continue
-            px = to_ct16(w, h, rgba)
-            reps[k] = (scale, len(data), len(px))
+            ct = to_ct16(w, h, rgba, stp_of(t), scale, tw)
+            idx = original_indices(t, ct, w, h, scale)
+            if idx is not None:
+                fmt, px = idx
+            else:
+                fmt, px = encode(ct, w, h)
+            reps[k] = (scale, len(data), len(px), fmt)
             data += px + bytes(-len(px) % 16)
     keys = sorted(found)
     head = 16 + REC.size * len(keys)
@@ -238,8 +380,8 @@ def build(found, out_path, replace_dir=None, log=None):
         f.write(MAGIC + struct.pack('<III', len(keys), head, 0))
         for k in keys:
             t = found[k]
-            s, off, size = reps.get(k, (0, 0, 0))
-            f.write(REC.pack(k, t['w'], t['h'], t['depth'], s, 0, off, size))
+            s, off, size, fmt = reps.get(k, (0, 0, 0, 0))
+            f.write(REC.pack(k, t['pal_hash'], t['w'], t['h'], t['depth'], s, fmt | t['pal_n'] << 8, off, size))
         f.write(bytes(head - f.tell()))
         f.write(data)
     if log:

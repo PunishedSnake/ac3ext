@@ -274,10 +274,27 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
             }
             continue;
         }
+        /* a replacement image from the texture pack (gs_texrep.c) */
+        TexRepUse ru;
+        int ru_u[4] = { 0 }, ru_v[4] = { 0 }, rep = 0;
+        const uint64_t tex0_was = s_tex0_want;
+        if (tex && s_rep_slots) {
+            for (int v = 0; v < n; v++) {
+                const uint32_t uv = g ? cmd[3 * v + 2] : cmd[2 * v + 2];
+                ru_u[v] = (int)(uv & 0xFF); ru_v[v] = (int)((uv >> 8) & 0xFF);
+            }
+            rep = texrep_poly(rs, &p, ru_u, ru_v, n, tex0_was, &ru);
+            if (rep) {
+                set_reg(GS_REG_TEX0_2, ru.tex0, &s_tex0);
+                set_reg(GS_REG_CLAMP_2, GS_SET_CLAMP(1, 1, 0, 0, 0, 0), &s_clamp);
+                for (int v = 0; v < n; v++) ru_u[v] = (ru_u[v] - ru.u0) * ru.scale, ru_v[v] = (ru_v[v] - ru.v0) * ru.scale;
+            }
+        }
         qword *qw = ad_reserve(1 + n * (tex ? 3 : 2));
         const uint64_t prim = prim_bits(quad ? 4 : 3, &p);
         AD_PUT(qw, GS_REG_PRIM, persp ? prim & ~(1ull << 8) : prim);   /* FST off: ST and Q */
-        const float inv_w = 1.0f / 256.0f, inv_h = 1.0f / 256.0f;   /* (the cached 256x256 page) */
+        const float inv_w = rep ? 1.0f / (float)(1 << ru.tw_log) : 1.0f / 256.0f;   /* (the cached 256x256 page) */
+        const float inv_h = rep ? 1.0f / (float)(1 << ru.th_log) : 1.0f / 256.0f;
         const int base_u = 0, base_v = 0;
         for (int v = 0; v < n; v++) {
             /* vertex alpha: textured, As = texel alpha (40h) x A / 128, so A
@@ -290,15 +307,16 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
             if (persp) {
                 const uint32_t uv = g ? cmd[3 * v + 2] : cmd[2 * v + 2];
                 const float q = 1.0f / (float)np->vz[v];
-                const float sx = (float)(base_u + (int)(uv & 0xFF)) * inv_w * q;
-                const float ty = (float)(base_v + (int)((uv >> 8) & 0xFF)) * inv_h * q;
+                const float sx = (float)(base_u + (rep ? ru_u[v] : (int)(uv & 0xFF))) * inv_w * q;
+                const float ty = (float)(base_v + (rep ? ru_v[v] : (int)((uv >> 8) & 0xFF))) * inv_h * q;
                 AD_PUT(qw, GS_REG_RGBAQ, GS_SET_RGBAQ(r, gg, b, a, fbits(q)));
                 AD_PUT(qw, GS_REG_ST, GS_SET_ST(fbits(sx), fbits(ty)));
             } else {
                 AD_PUT(qw, GS_REG_RGBAQ, GS_SET_RGBAQ(r, gg, b, a, 0));
                 if (tex) {
                     const uint32_t uv = g ? cmd[3 * v + 2] : cmd[2 * v + 2];
-                    AD_PUT(qw, GS_REG_UV, GS_SET_UV((base_u + (int)(uv & 0xFF)) << 4, (base_v + (int)((uv >> 8) & 0xFF)) << 4));
+                    if (rep) AD_PUT(qw, GS_REG_UV, GS_SET_UV(ru_u[v] << 4, ru_v[v] << 4));
+                    else AD_PUT(qw, GS_REG_UV, GS_SET_UV((base_u + (int)(uv & 0xFF)) << 4, (base_v + (int)((uv >> 8) & 0xFF)) << 4));
                 }
             }
             int fx = 0, fy = 0;
@@ -308,6 +326,10 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
              * projection of the same ground: it stays a little behind them */
             const uint32_t zv = zmode ? (np->band == 2 ? zval_far4(np->vz[v]) : zval_sz((float)np->vz[v])) : 0;
             AD_PUT(qw, GS_REG_XYZ2, GS_SET_XYZ(x16, y16, zv));
+        }
+        if (rep) {   /* (the page's texture again for the next polygon) */
+            set_reg(GS_REG_TEX0_2, tex0_was, &s_tex0);
+            set_reg(GS_REG_CLAMP_2, GS_SET_CLAMP(0, 0, 0, 0, 0, 0), &s_clamp);   /* (repeat: no texture window when replaced) */
         }
     }
     if (have_state) {                               /* for the next list */

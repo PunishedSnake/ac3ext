@@ -52,7 +52,8 @@ static void vs_put(int x, int y, int w, int h, const uint16_t *src, int stride);
 #define TEXC_BLOCK0    (s_map.texc0)
 #define TEXC_SLOT_BLKS 128        /* 32 KB per slot: a 256x256 PSMT4 page; PSMT8 takes two, a 15-bit page four (aligned) */
 #define TEXC_SLOTS_MAX 41
-#define TEXC_SLOTS     (s_map.slots)
+static int s_rep_slots;           /* the top slots kept for replacement images (gs_texrep.c) */
+#define TEXC_SLOTS     (s_map.slots - s_rep_slots)
 
 /* ---- the GS stream: one VIF1 DMA stream ----
  * Everything for the GS goes through VIF1, in order: GIF packets (register

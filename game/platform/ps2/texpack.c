@@ -1,21 +1,28 @@
 /*
  * texpack.c - the texture pack: the game's images recognised by content
- * (docs/ASSETS.md, stage 1; the pack format: tools/ac3lib/texpack.py).
+ * (docs/ASSETS.md, stages 1 and 1b; the pack format: tools/ac3lib/texpack.py).
  *
  * The builder writes TEXPACK.BIN from the user's ACE.BPB: one record per
  * distinct TIM pixel block, keyed by a 64-bit hash of the bytes the game
- * hands LoadImage. Each LoadImage whose size is a pack size is hashed here;
- * a match is noted in the live table (where the image now sits in PS1
- * VRAM), and any other write over that spot retires it. That table is what
- * replacement drawing (stage 1b: the record's PSMCT16 image at 1, 2 or 4x,
- * sampled with scaled UVs) will look up; for now it is counted.
+ * hands LoadImage, with the hash of the image's first palette row and,
+ * if the user made one, a replacement image (PSMCT16 at 1, 2 or 4x).
  *
- * Only the index (24 bytes a record) is read at start; replacement images
- * stay in the file until a draw needs them.
+ * Each LoadImage whose size is a pack size is hashed here; a match is noted
+ * in the live table (where the image now sits in PS1 VRAM). Any other write
+ * over a spot retires what was there. The GS backend (runtime/src/gs/
+ * gs_texrep.c) asks texpack_lookup whether a polygon samples inside one
+ * live image that has a replacement; it checks the palette itself (a
+ * replacement with colours of its own is drawn only through the palette it
+ * was made with) and draws the replacement instead.
+ *
+ * Only the index (32 bytes a record) is read at start; a replacement is
+ * read from the file when its image loads (mission loading) and stays in
+ * EE memory, up to a budget.
  */
 #include "core/mem.h"
 #include "platform/machine.h"
 
+#include <malloc.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -25,7 +32,7 @@ FILE *storage_open_mode(const char *name, const char *mode);
 void rt_log(const char *fmt, ...);
 
 typedef struct {
-    uint64_t hash;
+    uint64_t hash, pal;
     uint16_t w, h;
     uint8_t depth, scale;
     uint16_t flags;
@@ -34,14 +41,29 @@ typedef struct {
 
 typedef struct { int16_t x, y, w, h; int32_t rec; } TexLive;
 
+/* what texpack_lookup tells the GS backend (runtime/src/gs/gs_texrep.c) */
+typedef struct {
+    int32_t rec;
+    int16_t x, y;              /* the image in PS1 VRAM (halfwords) */
+    int16_t tw, th;            /* the replacement in texels */
+    int16_t scale;             /* replacement texels per original texel */
+    int16_t fmt;               /* 0 PSMCT16, 1 PSMT8, 2 PSMT4 (indices after a 256 / 16 colour palette), 3 PSMT4, 4 PSMT8 (the game's palette) */
+    int16_t pal_n;             /* formats 0-2 of a 4- or 8-bit image: the palette it was made with, */
+    uint64_t pal_hash;         /* pal_n colours from the polygon's palette position (the GS side checks) */
+    const uint16_t *pixels;    /* the record's data: texels, or palette then indices */
+} TexRepInfo;
+
 #define LIVE_N 512
 #define DIMS_N 1024                        /* open-addressed set of w << 16 | h */
+#define REP_BUDGET (2u << 20)              /* EE bytes of replacement images (the release ELF leaves ~5 MB of the 32 for heap and stack) */
 static TexRec *s_rec;
-static uint32_t s_nrec, s_data_at;
+static uint16_t **s_rep_px;                /* per record: the replacement, once read */
+static uint32_t s_nrec, s_data_at, s_nrep, s_rep_bytes;
 static uint32_t s_dims[DIMS_N];
 static TexLive s_live[LIVE_N];
-static int s_nlive, s_state;               /* 0 not tried, 1 loaded, -1 none */
+static int s_nlive, s_state;       /* 0 not tried, 1 loaded, -1 none */
 static uint64_t s_live_tiles[2];           /* 64x64 VRAM tiles (row * 16 + column) the live images touch */
+static uint32_t s_ver;                     /* changes with the live images and palettes */
 uint32_t g_texpack_loads, g_texpack_hits;  /* LoadImages of pack sizes, matches */
 
 static inline uint32_t dims_slot(uint32_t k) { return (k * 2654435761u) >> 22; }
@@ -52,21 +74,31 @@ static void texpack_open(void)
     FILE *f = storage_open_mode("TEXPACK.BIN", "rb");
     if (!f) return;
     uint32_t head[4];
-    if (fread(head, 4, 4, f) != 4 || memcmp(head, "TPK1", 4) || !head[1] || head[1] > 65536) { fclose(f); return; }
+    if (fread(head, 4, 4, f) != 4 || memcmp(head, "TPK2", 4) || !head[1] || head[1] > 65536) { fclose(f); return; }
     s_rec = (TexRec *)malloc(head[1] * sizeof(TexRec));
     if (!s_rec || fread(s_rec, sizeof(TexRec), head[1], f) != head[1]) { free(s_rec); s_rec = NULL; fclose(f); return; }
     fclose(f);
     s_nrec = head[1];
     s_data_at = head[2];
     for (uint32_t i = 0; i < s_nrec; i++) {
+        if (s_rec[i].scale) s_nrep++;
         const uint32_t k = (uint32_t)s_rec[i].w << 16 | s_rec[i].h;
         for (uint32_t j = dims_slot(k); ; j = (j + 1) & (DIMS_N - 1)) {
             if (s_dims[j] == k) break;
             if (!s_dims[j]) { s_dims[j] = k; break; }
         }
     }
+    if (s_nrep) s_rep_px = (uint16_t **)calloc(s_nrec, sizeof *s_rep_px);
     s_state = 1;
-    rt_log("texpack: %u images\n", (unsigned)s_nrec);
+    rt_log("texpack: %u images, %u with replacements\n", (unsigned)s_nrec, (unsigned)s_nrep);
+}
+
+/* The GS backend reserves texture memory for replacements only if there
+ * are any (asked once, before the first texture is cached). */
+int texpack_has_replacements(void)
+{
+    if (!s_state) texpack_open();
+    return s_state > 0 && s_nrep && s_rep_px;
 }
 
 static int dims_known(uint32_t k)
@@ -117,9 +149,8 @@ static void tiles_of(int x, int y, int w, int h, uint64_t m[2])
         }
 }
 
-/* Any write over (x, y, w, h) of PS1 VRAM: images there are gone. Called
- * for every EE-side VRAM write (bands of a LoadImage, copies, rows), so
- * the tile mask turns almost all of them away at once. */
+/* Any write over (x, y, w, h) of PS1 VRAM: images there are gone. Called for every EE-side VRAM write (bands of a LoadImage, copies,
+ * rows), so the tile mask turns almost all of them away at once. */
 void texpack_forget(int x, int y, int w, int h)
 {
     if (!s_nlive) return;
@@ -133,6 +164,7 @@ void texpack_forget(int x, int y, int w, int h)
         else i++;
     }
     if (gone) {   /* (the mask again from what is left) */
+        s_ver++;
         s_live_tiles[0] = s_live_tiles[1] = 0;
         for (int i = 0; i < s_nlive; i++) {
             tiles_of(s_live[i].x, s_live[i].y, s_live[i].w, s_live[i].h, m);
@@ -141,12 +173,39 @@ void texpack_forget(int x, int y, int w, int h)
     }
 }
 
+/* the replacement of record r, read from the file the first time; when the
+ * budget is spent, the replacements of images no longer in VRAM go first */
+static void load_replacement(int32_t r)
+{
+    if (!s_rep_px || s_rep_px[r] || !s_rec[r].scale) return;
+    if (s_rep_bytes + s_rec[r].size > REP_BUDGET) {
+        static uint8_t *live;
+        if (!live && !(live = (uint8_t *)calloc(s_nrec, 1))) return;
+        for (int i = 0; i < s_nlive; i++) live[s_live[i].rec] = 1;
+        live[r] = 1;
+        for (uint32_t k = 0; k < s_nrec && s_rep_bytes + s_rec[r].size > REP_BUDGET; k++)
+            if (s_rep_px[k] && !live[k]) { free(s_rep_px[k]); s_rep_px[k] = NULL; s_rep_bytes -= s_rec[k].size; s_ver++; }
+        for (int i = 0; i < s_nlive; i++) live[s_live[i].rec] = 0;
+        live[r] = 0;
+        if (s_rep_bytes + s_rec[r].size > REP_BUDGET) return;
+    }
+    FILE *f = storage_open_mode("TEXPACK.BIN", "rb");
+    if (!f) return;
+    uint16_t *px = (uint16_t *)memalign(16, s_rec[r].size);
+    if (px && !fseek(f, (long)(s_data_at + s_rec[r].off), SEEK_SET) && fread(px, 1, s_rec[r].size, f) == s_rec[r].size) {
+        s_rep_px[r] = px;
+        s_rep_bytes += s_rec[r].size;
+    } else free(px);
+    fclose(f);
+}
+
 /* After a LoadImage of rect (x, y, w, h) from guest src. */
 void texpack_note(int x, int y, int w, int h, u32 src)
 {
     if (!s_state) texpack_open();
     texpack_forget(x, y, w, h);
-    if (s_state < 0 || !dims_known((uint32_t)w << 16 | (uint32_t)h)) return;
+    if (s_state < 0) return;
+    if (!dims_known((uint32_t)w << 16 | (uint32_t)h)) return;
     g_texpack_loads++;
     const int32_t r = find(pixel_hash(src, (u32)(w * h * 2)), w, h);
 #ifdef AC3_TEST_SCRIPT
@@ -156,9 +215,11 @@ void texpack_note(int x, int y, int w, int h, u32 src)
     g_texpack_hits++;
     if (s_nlive == LIVE_N) s_live[0] = s_live[--s_nlive];   /* (full: the oldest-ish goes) */
     s_live[s_nlive++] = (TexLive){ (int16_t)x, (int16_t)y, (int16_t)w, (int16_t)h, r };
+    s_ver++;
     uint64_t m[2];
     tiles_of(x, y, w, h, m);
     s_live_tiles[0] |= m[0]; s_live_tiles[1] |= m[1];
+    load_replacement(r);
 }
 
 /* The pack record whose image covers PS1 VRAM (x, y), or -1. */
@@ -169,4 +230,37 @@ int texpack_at(int x, int y)
         if (x >= l->x && x < l->x + l->w && y >= l->y && y < l->y + l->h) return l->rec;
     }
     return -1;
+}
+
+/* A polygon samples PS1 VRAM (x0, y0)..(x1, y1) inclusive, of the given
+ * depth (0 4-bit, 1 8-bit, 2 16-bit): is that inside one live image with a
+ * replacement? (The GS backend memoises the answer and checks the palette.) */
+int texpack_lookup(int x0, int y0, int x1, int y1, int depth, TexRepInfo *out)
+{
+    if (!s_rep_px || !s_nlive) return 0;
+    const int t = ((y0 >> 6) & 7) * 16 + ((x0 >> 6) & 15);
+    if (!((s_live_tiles[t >> 6] >> (t & 63)) & 1)) return 0;
+    static const uint8_t k_depth[3] = { 4, 8, 16 };
+    for (int i = 0; i < s_nlive; i++) {
+        const TexLive *l = &s_live[i];
+        if (x0 < l->x || y0 < l->y || x1 >= l->x + l->w || y1 >= l->y + l->h) continue;
+        const TexRec *r = &s_rec[l->rec];
+        if (r->depth != k_depth[depth] || !s_rep_px[l->rec]) return 0;
+        const int texels = r->w * (depth == 0 ? 4 : depth == 1 ? 2 : 1);
+        out->rec = l->rec; out->x = l->x; out->y = l->y;
+        out->scale = r->scale; out->tw = (int16_t)(texels * r->scale); out->th = (int16_t)(r->h * r->scale);
+        out->fmt = (int16_t)(r->flags & 0xFF);
+        out->pal_n = depth < 2 && out->fmt < 3 ? (int16_t)((r->flags >> 8) * 16) : 0;   /* (formats 3, 4: any palette) */
+        out->pal_hash = r->pal;
+        out->pixels = s_rep_px[l->rec];
+        return 1;
+    }
+    return 0;
+}
+
+/* a version that changes whenever the live set or palettes change (the GS
+ * backend's memo) */
+uint32_t texpack_version(void)
+{
+    return s_ver;
 }
