@@ -206,6 +206,7 @@ game folder when the page closes; the file can still be edited by hand.
 | DISPLAY | BLOOM | `bloom` | OFF, SOFT, STRONG (the brightest parts glow; GS-only, before the HUD) |
 | DISPLAY | MOTION BLUR | `motion_blur` | OFF, LOW, HIGH (a quarter-size history of the world, without the HUD, laid over it) |
 | DISPLAY | SCANLINES | `scanlines` | OFF, ON (every other line of the 480-line picture darkened, HUD included) |
+| DISPLAY | MODEL DETAIL | `model_detail` | HIGH (simpler models from 2x the distance), MAXIMUM (4x), ORIGINAL |
 | EXTRAS | CONTROLS | `controls` | ORIGINAL, MODERN (analog DualShock 2: R2/L2 pressure throttle/air brake, L1/R1 pressure rudder, Square light press radar zoom, full press map) |
 | EXTRAS | HIGH-G TURN | `high_g` | ON (Modern: L2+R2 past half and pull; strain fades the extra agility), OFF, NO FALLOFF |
 | EXTRAS | STICK RESPONSE | `stick` | ORIGINAL, LINEAR, SMOOTH, PRECISE (radial dead zone and curve; the page draws the curve) |

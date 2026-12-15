@@ -48,6 +48,7 @@ enum SettingId {
     SET_BLOOM,           /* 0 off, 1 soft, 2 strong (runtime/src/gs/gs_post.c) */
     SET_MOTION_BLUR,     /* 0 off, 1 low, 2 high */
     SET_SCANLINES,       /* 0 off, 1 on (480-line pictures) */
+    SET_MODEL_DETAIL,    /* models' detail-switch distances: 0 the game's, 1 2x, 2 4x (logic/ports/exe_c/model_prepare.c) */
     SETTING_COUNT
 };
 
