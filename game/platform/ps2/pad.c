@@ -16,6 +16,7 @@
  */
 #include "platform/machine.h"
 #include "core/mem.h"
+#include "logic/game_consts.h"
 
 #include <libpad.h>
 #include <stdio.h>
@@ -256,5 +257,17 @@ void debug_dump_ram(unsigned n)
     const u8 *p = mem_ptr(0x80000000u, 0x200000u);
     if (p) fwrite(p, 1, 0x200000u, f);
     fclose(f);
+}
+
+/* A dump waits for an even game frame (the scene's buffer 0): the game
+ * runs a frame per two fields, and a run that lost one field somewhere
+ * (host timing while loading) reached each dump field one frame behind,
+ * its flickering effects (the engine trails) in the other phase: two
+ * outcomes from one build. In step, every run dumps the same frame. */
+int debug_dump_ready(void)
+{
+    const u32 scene = mem_r32(G_SCENE);
+    if (!scene) return 1;
+    return !(mem_r32(scene + 4) & 1u);
 }
 #endif

@@ -552,7 +552,10 @@ static void debug_vram_dumps(void)
         FILE *f = storage_open_mode("VRAMDUMP.TXT", "r");
         if (f) { unsigned v; while (n < 16 && fscanf(f, "%u", &v) == 1) at[n++] = v; fclose(f); }
     }
-    if (next < n && psx_field_count() >= at[next]) {
+    extern int debug_dump_ready(void) __attribute__((weak));   /* (pad.c: an even game frame) */
+    static unsigned waited;
+    if (next < n && psx_field_count() >= at[next] && (!debug_dump_ready || debug_dump_ready() || ++waited > 4)) {
+        waited = 0;
         gsb_debug_dump_vram(at[next]);
         extern void debug_dump_ram(unsigned) __attribute__((weak));   /* (game/platform/ps2/pad.c: guest RAM, for asset work) */
         if (debug_dump_ram) debug_dump_ram(at[next]);

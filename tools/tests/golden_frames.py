@@ -17,6 +17,11 @@ memory card; AC3EXT.CFG, TESTPAD.TXT, VRAMDUMP.TXT and MEMCARD1.MCR are put
 back as they were afterwards. --set overrides AC3EXT.CFG keys for the run.
 Without a DISPLAY, Xvfb is started on :98.
 
+Dumps wait for an even game frame (game/platform/ps2/pad.c,
+debug_dump_ready): the game runs at a frame per two fields, and a run that
+lost a field while loading used to reach each dump field a frame behind,
+with its flickering effects in the other phase (two outcomes per build).
+
 compare: pairs the files of two runs by name. A pixel differs when a colour
 channel is more than --tolerance 5-bit steps apart; a frame fails when more
 than --threshold percent of its pixels differ. Writes <name>.diff.png
