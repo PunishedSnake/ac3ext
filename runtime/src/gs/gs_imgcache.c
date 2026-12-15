@@ -42,6 +42,7 @@
 int g_gs_imgcache = 1;     /* TEXTURE CACHE setting: 1 images, 0 pages (settings_store.c) */
 static int s_img_on = -1;  /* the setting the layout was made for */
 static uint32_t s_img_frame;
+static uint32_t s_imgc_epoch = 1;   /* bumped whenever an image goes (page_mips' frame memo) */
 
 /* ---- the registry: images the game put into VRAM ---- */
 #define IREG_N 512
@@ -160,12 +161,14 @@ static void imgc_layout(void)
 static void imgc_reset(void)
 {
     for (int i = 0; i < IMGC_N; i++) { s_imgc[i].valid = 0; s_imgc[i].gen++; }
+    s_imgc_epoch++;
     memset(s_img_owner, 0, sizeof s_img_owner);
     for (int m = 0; m < IMEMO_N; m++) s_imemo[m].epoch = 0;
 }
 
 static inline void imgc_free(ImgEnt *g)
 {
+    s_imgc_epoch++;
     memset(&s_img_owner[g->off], 0, (size_t)1 << g->order);
     g->valid = 0;
     g->gen++;
@@ -550,4 +553,109 @@ static int tex_bind(const RasterState *rs, const PrimState *p, const int *u, con
     tex_page();
     s_tex_src = 0;
     return 0;
+}
+
+/* ---- terrain page mipmaps (MIPMAPS, gs_vu1_far.c) ----
+ * The smaller levels of a 4-bit terrain page, 128, 64 and 32 texels a side,
+ * kept in the arena like images (records of depth 8, never a polygon's):
+ * each texel the index, of the 2 x 2 above it, whose colour in the page's
+ * palette is nearest their mean (gs_texrep.c, mip_down; the fog bands swap
+ * the palette's colours, not which index is which). Made again when the
+ * page's VRAM changes. Levels 1-3 of the page, or 2-3 under an HD page
+ * (whose level 1 is the page itself). */
+static int pmip_find(int tpx, int tpy, int ckey, uint32_t ver, int e[3])
+{
+    e[0] = e[1] = e[2] = -1;
+    int n = 0;
+    for (int i = 0; i < IMGC_N && n < 3; i++) {
+        ImgEnt *g = &s_imgc[i];
+        if (g->valid && g->depth == 8 && g->x == tpx && g->y == tpy && g->h == ckey && g->ver == ver && g->w >= 1 && g->w <= 3) {
+            g->used = ++s_use_clock;
+            s_slots[g->off / TEXC_SLOT_BLKS].used = g->used;
+            if (e[g->w - 1] < 0) n++;
+            e[g->w - 1] = i;
+        }
+    }
+    return n == 3;
+}
+
+/* the levels' MIPTBP1 for page (tpx, tpy) with the palette at (cx, cy):
+ * *blk3 gets the three levels' blocks; 0 if they cannot be made now */
+static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *slots_used)
+{
+    if (!s_img_slots || !g_gs_mipmaps) return 0;
+    const int ckey = cy * 64 + cx / 16;
+    /* a memo of the last levels found for a page and palette (searching the
+     * arena for every material of every batch cost 1.8 ms a field); within a
+     * frame, while no image went, its answer stands as it is */
+    static struct { int16_t x, y, k; int16_t e[3]; uint16_t gen[3]; uint32_t frame, epoch; int blk[3]; uint64_t used; } memo[256];
+    const uint32_t mk = (uint32_t)((tpx >> 6) | (tpy >> 8) << 4 | ckey << 5) * 2654435761u;
+    const int mh = (int)(mk >> 24);   /* (each page comes with a palette for every fog band) */
+    if (memo[mh].frame == s_img_frame && memo[mh].epoch == s_imgc_epoch && memo[mh].x == tpx && memo[mh].y == tpy && memo[mh].k == ckey) {
+        blk3[0] = memo[mh].blk[0]; blk3[1] = memo[mh].blk[1]; blk3[2] = memo[mh].blk[2];
+        *slots_used |= memo[mh].used;
+        return 1;
+    }
+    const uint32_t ver = page_version(tpx, tpy, 0);
+    int e[3], have = 1;
+    if (memo[mh].x == tpx && memo[mh].y == tpy && memo[mh].k == ckey) {
+        for (int l = 0; l < 3; l++) {
+            const ImgEnt *g = &s_imgc[memo[mh].e[l]];
+            if (!g->valid || g->gen != memo[mh].gen[l] || g->depth != 8 || g->ver != ver ||
+                g->x != tpx || g->y != tpy || g->h != ckey || g->w != l + 1) { have = 0; break; }
+        }
+        if (have)
+            for (int l = 0; l < 3; l++) {
+                ImgEnt *g = &s_imgc[e[l] = memo[mh].e[l]];
+                g->used = ++s_use_clock;
+                s_slots[g->off / TEXC_SLOT_BLKS].used = g->used;
+            }
+    } else have = 0;
+    if (!have) have = pmip_find(tpx, tpy, ckey, ver, e);
+    if (!have) {
+        static uint16_t page[64 * 256] __attribute__((aligned(16)));
+        static uint8_t lv[2][128 * 128 / 2] __attribute__((aligned(16)));
+        uint16_t pal[16];
+        vram_prefetch(tpx, tpy, 64, 256);
+        vram_read(tpx, tpy, 64, 256, page, 64);
+        vram_read(cx, cy, 16, 1, pal, 16);
+        const uint8_t *src = (const uint8_t *)page;
+        int w = 256;
+        for (int l = 0; l < 3; l++) {
+            if (e[l] >= 0) { imgc_free(&s_imgc[e[l]]); e[l] = -1; }
+            uint8_t *dst = lv[l & 1];
+            mip_down(2, src, w, w, dst, pal);
+            w /= 2;
+            const int order = l == 0 ? 5 : l == 1 ? 3 : 1;   /* (PSMT4 128x128, 64x64, 32x32: k_ishape) */
+            const int off = imgc_alloc(order);
+            if (off < 0) return 0;
+            int r = -1;
+            uint32_t age = ~0u;
+            for (int i = 0; i < IMGC_N; i++) {
+                if (!s_imgc[i].valid) { r = i; break; }
+                if (s_imgc[i].used < age) { age = s_imgc[i].used; r = i; }
+            }
+            ImgEnt *g = &s_imgc[r];
+            if (g->valid) imgc_free(g);
+            g->x = (int16_t)tpx; g->y = (int16_t)tpy; g->w = (int16_t)(l + 1); g->h = (int16_t)ckey; g->depth = 8;
+            g->order = (uint8_t)order; g->tbw = 2; g->off = off; g->valid = 1; g->gen++; g->ver = ver;
+            g->used = ++s_use_clock;
+            s_slots[off / TEXC_SLOT_BLKS].used = g->used;
+            memset(&s_img_owner[off], r + 1, (size_t)1 << order);
+            texrep_upload(TEXC_BLOCK0 + off, 2, GS_PSM_4, 0, w, w, dst, w / 2);
+            e[l] = r;
+            src = dst;
+        }
+        ad(GS_REG_TEXFLUSH, 0);
+    }
+    memo[mh].x = (int16_t)tpx; memo[mh].y = (int16_t)tpy; memo[mh].k = (int16_t)ckey;
+    for (int l = 0; l < 3; l++) { memo[mh].e[l] = (int16_t)e[l]; memo[mh].gen[l] = s_imgc[e[l]].gen; }
+    memo[mh].used = 0;
+    for (int l = 0; l < 3; l++) {
+        blk3[l] = memo[mh].blk[l] = TEXC_BLOCK0 + s_imgc[e[l]].off;
+        memo[mh].used |= 1ull << (s_imgc[e[l]].off / TEXC_SLOT_BLKS);
+    }
+    *slots_used |= memo[mh].used;
+    memo[mh].frame = s_img_frame; memo[mh].epoch = s_imgc_epoch;
+    return 1;
 }

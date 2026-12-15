@@ -310,9 +310,14 @@ static int texrep_page(int tpx, int tpy)
             }
             s_rep_page[i].run = -1;   /* (stale or evicted: built again) */
         }
+    /* pages with no replacement images, remembered (the pack's lookup ran
+     * for every ground material of every terrain batch) */
+    static uint32_t s_none_t[32], s_none_p[32];
+    const int pk = (tpx >> 6) & 15 | ((tpy >> 8) & 1) << 4;
+    if (s_none_t[pk] == tver + 1 && s_none_p[pk] == pver) return -1;
     static TexRepInfo imgs[64];
     const int n = texpack_page_images(tpx, tpy, tpx + 63, tpy + 255, imgs, 64);
-    if (n <= 0) return -1;
+    if (n <= 0) { s_none_t[pk] = tver + 1; s_none_p[pk] = pver; return -1; }
     /* a page record (a free one, else the least recently used), and the
      * run of four slots used least recently, not by this terrain batch */
     int pi = -1;

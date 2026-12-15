@@ -10,7 +10,10 @@
  * from the quad's cue vertex), the fade alpha, Z and perspective ST are
  * VU1's. The EE copies the tile's words into the stream and notes each
  * quad's material (texture page, palette, kind: at most 8 a frame, each in
- * an opaque and a fading version).
+ * an opaque and a fading version). A material carries HD ground (the page
+ * at 2x, gs_texrep.c) and the page's smaller levels (MIPMAPS, gs_imgcache.c):
+ * the GS picks the level from depth (a tile's texel density is the same
+ * everywhere: K once a frame).
  *
  * Compiled as part of gs_backend.c; not built on its own.
  */
@@ -21,9 +24,10 @@ int gsb_vu_far_ok(void) { return g_gs_perspective && g_gs_zbuffer; }
 #define VUF_CONSTS 13
 #define VUF_MAT0   13
 #define VUF_MATS   8                           /* (x 2: opaque, fading) */
-#define VUF_VTX    109
-#define VUF_QUADS  365
-#define VUF_CHUNK  24                          /* (output from 581: 13 qwords a quad, EOP tags) */
+#define VUF_MATQ   8                           /* qwords a material: A+D tag, 6 registers, the quad tag */
+#define VUF_VTX    141
+#define VUF_QUADS  397
+#define VUF_CHUNK  24                          /* (output from 613: 13 qwords a quad, EOP tags) */
 
 void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, int n)
 {
@@ -41,7 +45,7 @@ void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, in
     s_in_native = 1;
     gsb_set_filter(1);
     s_sq = 0;
-    uint64_t texclut[VUF_MATS], tex0[VUF_MATS], alpha[VUF_MATS], zbuf[VUF_MATS], prim[VUF_MATS];
+    uint64_t texclut[VUF_MATS], tex0[VUF_MATS], alpha[VUF_MATS], zbuf[VUF_MATS], prim[VUF_MATS], mip[VUF_MATS], tex1[VUF_MATS];
     {
         const int m = 0;
         RasterState r = *rs;
@@ -59,6 +63,14 @@ void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, in
         texa_fade(1);                        /* (STP texels too: gs_core.c) */
     }
     int blocks[VUF_MATS];
+    /* the mip level's K (1/16 units): see the materials below */
+    static float s_kb_h = -1.0f;
+    static int s_kb_sfy = -1, k_base;   /* (log2f is slow on the EE: worked out when h or the scale moves) */
+    if (f->h != s_kb_h || s_sfy != s_kb_sfy) {
+        s_kb_h = f->h; s_kb_sfy = s_sfy;
+        k_base = (int)(-log2f(32.0f * f->h * ((float)s_sfy / 65536.0f)) * 16.0f);
+    }
+    s_rep_batch = s_rep_clock + 1;   /* (gs_texrep.c: 2x pages used from here on stay) */
     /* Pin every page until the material table is complete, cache hits and
      * the slots of multi-slot pages included. */
     for (int size = 2; size >= 0; size--) {                /* (larger pages first: they need aligned runs) */
@@ -78,12 +90,32 @@ void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, in
         r.clut_x = (int)(clut & 0x3F) * 16; r.clut_y = (int)((clut >> 6) & 0x1FF);
         const int semi = (op[m] & 2) != 0, raw = op[m] & 1;
         const int blk = blocks[m];
+        mip[m] = 0;
+        tex1[m] = s_tex1_base == ~0ull ? GS_SET_TEX1(0, 0, 0, 0, 0, 0, 0) : s_tex1_base;
         if (r.tp_depth >= 2) {
             tex0[m] = GS_SET_TEX0(blk, 4, GS_PSM_16, 8, 8, 1, raw, 0, 0, 0, 0, 0);
             texclut[m] = s_texclut == ~0ull ? GS_SET_TEXCLUT(4, 0, 0) : s_texclut;
         } else {
             const int cbp = clut_ref(r.clut_x, r.clut_y, r.tp_depth == 0 ? 16 : 256, &texclut[m]);
             tex0[m] = GS_SET_TEX0(blk, 4, r.tp_depth == 0 ? GS_PSM_4 : GS_PSM_8, 8, 8, 1, raw, cbp, GS_PSM_16, 1, 0, 1);
+            if (r.tp_depth == 0) {
+                /* HD ground: the page at 2x (gs_texrep.c); mipmaps: its smaller
+                 * levels (gs_imgcache.c), the page itself level 1 under an HD one */
+                const int hd = texrep_page(r.tp_x, r.tp_y);
+                if (hd >= 0) tex0[m] = GS_SET_TEX0(hd, 8, GS_PSM_4, 9, 9, 1, raw, cbp, GS_PSM_16, 1, 0, 1);
+                int b3[3];
+                uint64_t used = 0;
+                if (page_mips(r.tp_x, r.tp_y, r.clut_x, r.clut_y, b3, &used)) {
+                    pinned_slots |= used;
+                    mip[m] = hd >= 0 ? GS_SET_MIPTBP1(blk, 4, b3[0], 2, b3[1], 2) : GS_SET_MIPTBP1(b3[0], 2, b3[1], 2, b3[2], 2);
+                    /* the level: log2(texels per pixel) = log2(vz) - log2(32 h s) (a tile: 64 texels over 2048
+                     * units; h: the projection, s: the target's scale), so K = -log2(32 h s), one more at 2x */
+                    int ki = k_base + (hd >= 0 ? 16 : 0);
+                    ki = ki < -2047 ? -2047 : ki > 2047 ? 2047 : ki;
+                    const int lin = (int)((tex1[m] >> 5) & 1);
+                    tex1[m] = GS_SET_TEX1(0, 3, lin, lin ? 5 : 2, 0, 0, (unsigned)ki & 0xFFF);
+                }
+            }
         }
         alpha[m] = semi ? modes[r.semi_mode & 3] : GS_SET_ALPHA(0, 1, 2, 1, 0x80);
         zbuf[m] = GS_SET_ZBUF(ZBUF_FBP, 2, semi);
@@ -92,7 +124,7 @@ void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, in
     /* the frame's constants and materials (opaque m, fading nm + m) */
     pinned_slots = 0;
     close_direct();
-    const int head_qw = VUF_CONSTS + 6 * 2 * nm;
+    const int head_qw = VUF_CONSTS + VUF_MATQ * 2 * nm;
     room(1 + head_qw);
     qword *b = &s_pkt[s_cur][s_n];
     vif_qword(&b[0], VIF_FLUSH, VIF_STCYCL11, VIF_NOP, VIF_UNPACK_V4_32(head_qw, 0));
@@ -118,16 +150,18 @@ void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, in
     b[1 + 12].lo = GIF_TAG(0, 1, 0, 0, 0, 0); b[1 + 12].hi = 0;   /* EOP */
     for (int v = 0; v < 2; v++)
         for (int m = 0; m < nm; m++) {
-            qword *e = &b[1 + VUF_MAT0 + 6 * (v * nm + m)];
+            qword *e = &b[1 + VUF_MAT0 + VUF_MATQ * (v * nm + m)];
             const int semi = (op[m] & 2) != 0;
-            e[0].lo = GIF_TAG(4, 1, 0, 0, 0, 1); e[0].hi = GIF_AD;
+            e[0].lo = GIF_TAG(6, 1, 0, 0, 0, 1); e[0].hi = GIF_AD;
             e[1].lo = texclut[m]; e[1].hi = GS_REG_TEXCLUT;
             e[2].lo = tex0[m]; e[2].hi = GS_REG_TEX0_2;
+            e[3].lo = mip[m]; e[3].hi = GS_REG_MIPTBP1_2;
+            e[4].lo = tex1[m]; e[4].hi = GS_REG_TEX1_2;
             /* fading: Cs As + Cd (1 - As), As from the vertices */
-            e[3].lo = v && !semi ? GS_SET_ALPHA(0, 1, 0, 1, 0) : alpha[m]; e[3].hi = GS_REG_ALPHA_2;
-            e[4].lo = zbuf[m]; e[4].hi = GS_REG_ZBUF_2;
+            e[5].lo = v && !semi ? GS_SET_ALPHA(0, 1, 0, 1, 0) : alpha[m]; e[5].hi = GS_REG_ALPHA_2;
+            e[6].lo = zbuf[m]; e[6].hi = GS_REG_ZBUF_2;
             const uint64_t pr = v ? prim[m] | (1ull << 6) : prim[m];   /* fading: ABE */
-            e[5].lo = GIF_TAG(4, 0, 1, pr & 0x7FF, 0, 3); e[5].hi = 0x512;   /* ST, RGBAQ, XYZ2 */
+            e[7].lo = GIF_TAG(4, 0, 1, pr & 0x7FF, 0, 3); e[7].hi = 0x512;   /* ST, RGBAQ, XYZ2 */
         }
     s_n += 1 + head_qw;
     /* the tiles */

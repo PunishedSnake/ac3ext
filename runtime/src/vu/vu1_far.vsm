@@ -16,12 +16,12 @@
 ;   10     (65520, 65520, 0, -1): the GS coordinate limit
 ;   11     (128, 1/256, C, 65535): Z += C Q (reciprocal: C / vz), at most 65535
 ;   12     EOP tag
-;   13+6m  material m: a GIF A+D packet (TEXCLUT, TEX0, ALPHA, ZBUF), the quad tag
-;   109+i  vertex i: (x, y, z, -) model space; transformed: (X, Y, vz, Q = 1/vz),
+;   13+8m  material m: a GIF A+D packet (TEXCLUT, TEX0, MIPTBP1, TEX1, ALPHA, ZBUF), the quad tag
+;   141+i  vertex i: (x, y, z, -) model space; transformed: (X, Y, vz, Q = 1/vz),
 ;          Q = -1 if it cannot be drawn (behind the near plane, off the GS range)
-;   365+9q quad q, V4-8 of its words: (i0, i1, i2, i3), (u0, v0, -, -),
+;   397+9q quad q, V4-8 of its words: (i0, i1, i2, i3), (u0, v0, -, -),
 ;          (u1, v1, -, -), (u2, v2, u3, v3), colours c0..c3, (material, cue vertex, -, -)
-;   OUT    the GS packets, from 581 on
+;   OUT    the GS packets, from 613 on
 		.vu
 		.align 4
 		.global	vu1_far_start
@@ -41,7 +41,7 @@ vu1_far_start:
 	NOP					lq VF05, 5(VI00)
 	NOP					lq VF19, 8(VI00)
 	NOP					lq VF14, 10(VI00)
-	NOP					iaddiu VI02, VI00, 109
+	NOP					iaddiu VI02, VI00, 141
 	NOP					iaddiu VI15, VI00, 0xE0
 	NOP					iaddiu VI14, VI00, 0xC0
 xloop:
@@ -124,11 +124,11 @@ quads:
 	NOP					lq VF24, 9(VI00)
 	NOP					lq VF04, 3(VI00)
 	NOP					iadd VI01, VI08, VI00
-	NOP					iaddiu VI02, VI00, 365
-	NOP					iaddiu VI03, VI00, 581
-	NOP					iaddiu VI04, VI00, 581
+	NOP					iaddiu VI02, VI00, 397
+	NOP					iaddiu VI03, VI00, 613
+	NOP					iaddiu VI04, VI00, 613
 	NOP					iaddiu VI05, VI00, 0x7fff
-	NOP					iaddiu VI11, VI00, 109
+	NOP					iaddiu VI11, VI00, 141
 	NOP					iaddiu VI15, VI00, 0xB9
 	sub.w VF20, VF00, VF00			NOP
 	sub.w VF21, VF00, VF00			NOP	; (and the scheduled vertices 1 and 3's: XYZ2 w, its ADC bit, stays 0)
@@ -152,10 +152,10 @@ qloop:
 nochunk:
 	NOP					iadd VI12, VI10, VI10
 	NOP					iadd VI13, VI12, VI12
-	NOP					iadd VI12, VI12, VI13
+	NOP					iadd VI12, VI13, VI13
 	NOP					iaddiu VI12, VI12, 13
 	NOP					xgkick VI12
-	NOP					iaddiu VI14, VI12, 5
+	NOP					iaddiu VI14, VI12, 7
 	NOP					iadd VI05, VI10, VI00
 	NOP					iadd VI04, VI03, VI00
 same:
