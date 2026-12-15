@@ -283,6 +283,8 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
                 const uint32_t uv = g ? cmd[3 * v + 2] : cmd[2 * v + 2];
                 ru_u[v] = (int)(uv & 0xFF); ru_v[v] = (int)((uv >> 8) & 0xFF);
             }
+            s_bind_n = n; s_bind_persp = persp;
+            for (int v = 0; v < n; v++) { s_bind_x[v] = (float)vx[v]; s_bind_y[v] = (float)vy[v]; s_bind_z[v] = (float)np->vz[v]; }
             rep = tex_bind(rs, &p, ru_u, ru_v, n, &ru);
             if (rep) for (int v = 0; v < n; v++) ru_u[v] = (ru_u[v] - ru.u0) * ru.scale, ru_v[v] = (ru_v[v] - ru.v0) * ru.scale;
         }

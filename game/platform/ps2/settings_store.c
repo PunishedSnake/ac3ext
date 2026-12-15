@@ -85,6 +85,7 @@ void platform_settings_apply(void)
     { extern int g_gs_bloom, g_gs_mblur, g_gs_scanlines;   /* (runtime/src/gs/gs_post.c) */
       g_gs_bloom = g_setting[SET_BLOOM]; g_gs_mblur = g_setting[SET_MOTION_BLUR]; g_gs_scanlines = g_setting[SET_SCANLINES]; }
     { extern int g_gs_imgcache; g_gs_imgcache = g_setting[SET_TEXCACHE]; }   /* (runtime/src/gs/gs_imgcache.c) */
+    { extern int g_gs_mipmaps; g_gs_mipmaps = g_setting[SET_MIPMAPS]; }   /* (gs_texrep.c) */
     { extern int g_gs_drawpath; g_gs_drawpath = g_setting[SET_DRAWPATH]; }   /* (debug overlay, gs_core.c) */
     g_gs_dither = g_setting[SET_DITHER];
     g_gs_output = g_setting[SET_OUTPUT];

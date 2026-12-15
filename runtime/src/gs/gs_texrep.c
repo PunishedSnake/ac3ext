@@ -25,6 +25,7 @@
  */
 
 #define REP_SLOTS 20
+int g_gs_mipmaps = 1;     /* (MIPMAPS: smaller levels of HD replacements) */
 #define REP_MEMO_N 64
 
 typedef struct {
@@ -40,13 +41,19 @@ extern uint32_t texpack_version(void) __attribute__((weak));
 extern int texpack_page_images(int, int, int, int, TexRepInfo *, int) __attribute__((weak));
 
 static int s_rep_asked;
-static struct { int32_t rec; uint32_t used; int8_t span, head; } s_rep[REP_SLOTS];
+static struct { int32_t rec; uint32_t used; int8_t span, head, levels; uint64_t miptbp; } s_rep[REP_SLOTS];
 static uint32_t s_rep_clock;
 static struct { int16_t x0, y0, x1, y1, cx, cy; int8_t depth, ok; uint32_t ver; TexRepInfo info; } s_rep_memo[REP_MEMO_N];
 
 /* at a frame's start: reserve the slots once, if the pack has replacements */
 static void texrep_frame(void)
 {
+    static int s_mip_was = -1;
+    if (s_mip_was != g_gs_mipmaps) {   /* (MIPMAPS changed: the replacements load again, with or without levels) */
+        s_mip_was = g_gs_mipmaps;
+        for (int i = 0; i < REP_SLOTS; i++) s_rep[i].rec = -1;
+        for (int m = 0; m < REP_MEMO_N; m++) s_rep_memo[m].ver = 0;
+    }
     if (s_rep_asked || !texpack_has_replacements) return;
     s_rep_asked = 1;
     if (!texpack_has_replacements()) return;
@@ -79,12 +86,78 @@ static inline int texrep_cbp(int i)
     return TEXC_BLOCK0 + TEXC_SLOTS * TEXC_SLOT_BLKS + (i >> 2) * 32 + k_blk[i & 3];
 }
 
-/* the replacement's GS block address (and palette's), uploaded if it is not there */
-static int texrep_resident(const TexRepInfo *t, int *cbp)
+/* ---- mipmaps (docs/ASSETS.md) ----
+ * Up to three smaller levels of each replacement, made as it is loaded:
+ * each texel of a level from the 2 x 2 above it, the mean colour of those
+ * that are not transparent (none: transparent when two or more are). An
+ * indexed image keeps its palette: of the four, the index whose colour is
+ * nearest that mean (no palette search, and the index is one the artist
+ * drew). The GS picks the level from the polygon's depth (texrep_lod). */
+static inline uint32_t mip_rgb(uint16_t c) { return (c & 31) | ((c >> 5) & 31) << 8 | ((c >> 10) & 31) << 16; }
+static uint8_t s_mip_buf[2][128 * 128 * 2] __attribute__((aligned(16)));   /* (level 1 of the largest: 256 x 256 CT16 -> 128 x 128) */
+
+/* one level down: src (w x h texels of fmt) -> dst (w/2 x h/2); pal: 16 or
+ * 256 colours for the indexed formats */
+static void mip_down(int fmt, const uint8_t *src, int w, int h, uint8_t *dst, const uint16_t *pal)
+{
+    const int dw = w / 2, dh = h / 2;
+    for (int y = 0; y < dh; y++)
+        for (int x = 0; x < dw; x++) {
+            uint32_t idx[4];
+            uint16_t col[4];
+            for (int k = 0; k < 4; k++) {
+                const int sx = 2 * x + (k & 1), sy = 2 * y + (k >> 1);
+                if (fmt == 0) { col[k] = ((const uint16_t *)src)[sy * w + sx]; idx[k] = 0; }
+                else if (fmt == 1 || fmt == 4) { idx[k] = src[sy * w + sx]; col[k] = pal[idx[k]]; }
+                else { idx[k] = (src[(sy * w + sx) >> 1] >> (4 * (sx & 1))) & 15; col[k] = pal[idx[k]]; }
+            }
+            int n = 0;
+            uint32_t r = 0, g = 0, b = 0, stp = 0;
+            for (int k = 0; k < 4; k++)
+                if (col[k]) { const uint32_t c = mip_rgb(col[k]); r += c & 255; g += (c >> 8) & 255; b += c >> 16; stp |= col[k] & 0x8000; n++; }
+            int pick = 0;
+            if (n < 3) { pick = -1; for (int k = 0; k < 4 && pick < 0; k++) if (!col[k]) pick = k; }   /* (mostly transparent) */
+            else {
+                r /= (uint32_t)n; g /= (uint32_t)n; b /= (uint32_t)n;
+                uint32_t best = ~0u;
+                for (int k = 0; k < 4; k++) {
+                    if (!col[k]) continue;
+                    const uint32_t c = mip_rgb(col[k]);
+                    const int dr = (int)(c & 255) - (int)r, dg = (int)((c >> 8) & 255) - (int)g, db = (int)(c >> 16) - (int)b;
+                    const uint32_t d = (uint32_t)(dr * dr + dg * dg + db * db);
+                    if (d < best) { best = d; pick = k; }
+                }
+            }
+            if (fmt == 0) ((uint16_t *)dst)[y * dw + x] = n < 3 ? col[pick] : (uint16_t)(r | g << 5 | b << 10 | stp);
+            else if (fmt == 1 || fmt == 4) dst[y * dw + x] = (uint8_t)idx[pick];
+            else {
+                uint8_t *d = &dst[(y * dw + x) >> 1];
+                if (x & 1) *d = (uint8_t)((*d & 15) | idx[pick] << 4); else *d = (uint8_t)idx[pick];
+            }
+        }
+}
+
+/* the replacement's GS block address (and palette's), uploaded if it is not
+ * there; *levels and *miptbp: its smaller levels (0: none). gp: the
+ * primitive whose palette (the game's) formats 3 and 4 are drawn with */
+static int texrep_resident(const TexRepInfo *t, int *cbp, int *levels, uint64_t *miptbp, const PrimState *gp)
 {
     const int psm = t->fmt == 1 || t->fmt == 4 ? GS_PSM_8 : t->fmt == 2 || t->fmt == 3 ? GS_PSM_4 : GS_PSM_16;
     const int pw = t->fmt == 0 ? 64 : 128, ph = psm == GS_PSM_4 ? 128 : 64;   /* (a GS page of the format) */
-    const int pages = ((t->tw + pw - 1) / pw) * ((t->th + ph - 1) / ph);
+    /* the levels and where they go: whole GS pages after the image */
+    int lv = 0, pg[4], tbw[4];
+    pg[0] = 0;
+    int pages = ((t->tw + pw - 1) / pw) * ((t->th + ph - 1) / ph);
+    tbw[0] = t->fmt == 0 ? (t->tw + 63) >> 6 : ((t->tw + 127) >> 7) * 2;
+    if (g_gs_mipmaps && t->scale > 1)                    /* (only HD replacements are drawn smaller than made) */
+        for (int l = 1; l <= 3; l++) {
+            const int w = t->tw >> l, h = t->th >> l;
+            if (w < 16 || h < 16) break;
+            const int p = ((w + pw - 1) / pw) * ((h + ph - 1) / ph);
+            if ((pages + p + 31) / 32 > 4) break;        /* (at most four slots in all) */
+            pg[l] = pages; pages += p; lv = l;
+            tbw[l] = t->fmt == 0 ? (w + 63) >> 6 : ((w + 127) >> 7) * 2;
+        }
     const int span = (pages + 3) >> 2;
     if (span > 4) return -1;
     const int first = TEXC_SLOTS + 1;   /* (the palette slot, then the images) */
@@ -93,6 +166,7 @@ static int texrep_resident(const TexRepInfo *t, int *cbp)
         if (s_rep[i].rec == t->rec && s_rep[i].head == i) {
             s_rep[i].used = ++s_rep_clock;
             *cbp = texrep_cbp(i);
+            *levels = s_rep[i].levels; *miptbp = s_rep[i].miptbp;
             return TEXC_BLOCK0 + (first + i) * TEXC_SLOT_BLKS;
         }
     int best = -1;
@@ -108,30 +182,56 @@ static int texrep_resident(const TexRepInfo *t, int *cbp)
     }
     for (int k = 0; k < span; k++) { s_rep[best + k].rec = t->rec; s_rep[best + k].head = (int8_t)best; s_rep[best + k].span = (int8_t)span; s_rep[best + k].used = ++s_rep_clock; }
     const int blk = TEXC_BLOCK0 + (first + best) * TEXC_SLOT_BLKS;
-    const int tbw = t->fmt == 0 ? (t->tw + 63) >> 6 : ((t->tw + 127) >> 7) * 2;
     const uint8_t *data = (const uint8_t *)t->pixels;
     *cbp = texrep_cbp(best);
+    uint16_t gpal[256] __attribute__((aligned(16)));
+    const uint16_t *pal = NULL;
+    if (gp && lv) {   /* (the game's palette it is drawn with: for the smaller levels) */
+        vram_read(gp->clutx, gp->cluty, t->fmt == 3 ? 16 : 256, 1, gpal, 256);
+        pal = gpal;
+    }
     if (t->fmt == 1 || t->fmt == 2) {   /* the palette, as CSM1 wants it: 256 colours in a 16x16 block, entries 8-15 and 16-23 of every 32 swapped; 16 as 8x2 */
-        static uint16_t pal[256] __attribute__((aligned(16)));
+        static uint16_t cpal[256] __attribute__((aligned(16)));
         const uint16_t *src = (const uint16_t *)data;
+        pal = src;
         if (t->fmt == 1) {
-            for (int e = 0; e < 256; e++) pal[(e & ~0x18) | ((e & 8) << 1) | ((e & 16) >> 1)] = src[e];
-            texrep_upload(TEXC_BLOCK0 + TEXC_SLOTS * TEXC_SLOT_BLKS, 1, GS_PSM_16, 16 * best, 16, 16, (const uint8_t *)pal, 32);
+            for (int e = 0; e < 256; e++) cpal[(e & ~0x18) | ((e & 8) << 1) | ((e & 16) >> 1)] = src[e];
+            texrep_upload(TEXC_BLOCK0 + TEXC_SLOTS * TEXC_SLOT_BLKS, 1, GS_PSM_16, 16 * best, 16, 16, (const uint8_t *)cpal, 32);
         } else {
-            memcpy(pal, src, 32);
-            texrep_upload(TEXC_BLOCK0 + TEXC_SLOTS * TEXC_SLOT_BLKS, 1, GS_PSM_16, 16 * best, 8, 2, (const uint8_t *)pal, 16);
+            memcpy(cpal, src, 32);
+            texrep_upload(TEXC_BLOCK0 + TEXC_SLOTS * TEXC_SLOT_BLKS, 1, GS_PSM_16, 16 * best, 8, 2, (const uint8_t *)cpal, 16);
         }
         data += t->fmt == 1 ? 512 : 32;
     }
-    texrep_upload(blk, tbw, psm, 0, t->tw, t->th, data, psm == GS_PSM_16 ? t->tw * 2 : psm == GS_PSM_8 ? t->tw : t->tw / 2);
+    const int bpp_row = psm == GS_PSM_16 ? 2 : 1;   /* (row bytes: w x 2, w, w / 2) */
+    texrep_upload(blk, tbw[0], psm, 0, t->tw, t->th, data, psm == GS_PSM_16 ? t->tw * 2 : psm == GS_PSM_8 ? t->tw : t->tw / 2);
+    (void)bpp_row;
+    /* the smaller levels */
+    if (lv && (t->fmt == 0 || pal)) {
+        const uint8_t *src = data;
+        int w = t->tw, h = t->th;
+        for (int l = 1; l <= lv; l++) {
+            uint8_t *dst = s_mip_buf[l & 1];
+            if ((size_t)(w / 2) * (size_t)(h / 2) * 2 > sizeof s_mip_buf[0]) { lv = l - 1; break; }
+            mip_down(t->fmt, src, w, h, dst, pal);
+            w /= 2; h /= 2;
+            texrep_upload(blk + pg[l] * 32, tbw[l], psm, 0, w, h, dst, psm == GS_PSM_16 ? w * 2 : psm == GS_PSM_8 ? w : w / 2);
+            src = dst;
+        }
+    } else lv = 0;
     ad(GS_REG_TEXFLUSH, 0);
+    uint64_t mt = 0;
+    if (lv) mt = GS_SET_MIPTBP1(blk + pg[1] * 32, tbw[1], lv >= 2 ? blk + pg[2] * 32 : 0, lv >= 2 ? tbw[2] : 1,
+                                lv >= 3 ? blk + pg[3] * 32 : 0, lv >= 3 ? tbw[3] : 1);
+    s_rep[best].levels = (int8_t)lv; s_rep[best].miptbp = mt;
+    *levels = lv; *miptbp = mt;
     return blk;
 }
 
 /* A textured polygon on page p with texture coordinates u[], v[] (n of
  * them): its replacement, if it has one. Gives TEX0 (TFX of tfx) and the
  * coordinate mapping: u' = (u - u0) * scale. */
-typedef struct { uint64_t tex0; int u0, v0, scale, tw_log, th_log; } TexRepUse;
+typedef struct { uint64_t tex0; int u0, v0, scale, tw_log, th_log, levels; uint64_t miptbp; } TexRepUse;
 
 static int texrep_poly(const RasterState *rs, const PrimState *p, const int *u, const int *v, int n, uint64_t page_tex0, TexRepUse *out)
 {
@@ -174,7 +274,7 @@ static int texrep_poly(const RasterState *rs, const PrimState *p, const int *u, 
     if (!s_rep_memo[m].ok) return 0;
     const TexRepInfo *t = &s_rep_memo[m].info;
     int cbp = 0;
-    const int blk = texrep_resident(t, &cbp);
+    const int blk = texrep_resident(t, &cbp, &out->levels, &out->miptbp, t->fmt == 3 || t->fmt == 4 ? p : NULL);
     if (blk < 0) return 0;
     out->u0 = (t->x - p->tpx) * per;
     out->v0 = t->y - p->tpy;

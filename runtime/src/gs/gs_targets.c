@@ -107,6 +107,7 @@ static void state_forget(void)
     s_tex0 = s_clamp = s_test = s_alpha = ~0ull;
     s_fba = s_dthe = s_pabe = -1;
     s_tex1_2 = ~0ull;
+    s_miptbp = ~0ull;
     s_zmode_cur = -1;
     s_hr_cur = -1;
 }
@@ -246,6 +247,7 @@ void gsb_set_filter(int on)
 {
     const int lin = on && g_gs_filter && !s_hr_off;
     const uint64_t v = GS_SET_TEX1(0, 0, lin, lin, 0, 0, 0);
+    s_tex1_base = v;
     if (v != s_tex1_2) s_state_epoch++;   /* (a state run's filtering changes) */
     set_reg(GS_REG_TEX1_2, v, &s_tex1_2);
 }

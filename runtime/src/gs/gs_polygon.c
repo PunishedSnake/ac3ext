@@ -189,6 +189,10 @@ void gsb_polygon(RasterState *rs, const uint32_t *cmd)
     TexRepUse ru;
     int iu[4], iv[4];
     for (int i = 0; tex && i < n; i++) iu[i] = vu[i], iv[i] = vv[i];
+    if (tex) {
+        s_bind_n = n; s_bind_persp = persp;
+        for (int i = 0; i < n; i++) { s_bind_x[i] = (float)vx[i]; s_bind_y[i] = (float)vy[i]; s_bind_z[i] = (float)vz[i]; }
+    }
     const int rep = tex && tex_bind(rs, &p, iu, iv, n, &ru);
     if (rep) for (int i = 0; i < n; i++) vu[i] = (vu[i] - ru.u0) * ru.scale, vv[i] = (vv[i] - ru.v0) * ru.scale;
     qword *q = ad_reserve(1 + n * (tex ? 3 : 2));

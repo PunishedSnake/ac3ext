@@ -231,6 +231,13 @@ static inline void dp_tint(uint32_t *r, uint32_t *g, uint32_t *b, int path, int 
     *g = ((*g * ((t >> 8) & 255)) >> 8) + (((t >> 8) & 255) >> 3);
     *b = ((*b * (t >> 16)) >> 8) + ((t >> 16) >> 3);
 }
+/* the primitive tex_bind is binding for (its screen corners in PS1 pixels,
+ * depths, whether ST and Q carry them): a mipmapped replacement's level
+ * comes from them (gs_imgcache.c, tex_mip) */
+static int s_bind_n, s_bind_persp;
+static float s_bind_x[4], s_bind_y[4], s_bind_z[4];
+static uint64_t s_tex1_base = ~0ull;          /* TEX1 as the filtering last set it (gsb_set_filter) */
+static uint64_t s_miptbp = ~0ull;             /* MIPTBP1_2 shadow */
 static int s_page_lazy;                       /* the state's page is not looked up yet (gs_imgcache.c, tex_page) */
 static int s_lazy_tpx, s_lazy_tpy, s_lazy_depth;
 static uint64_t s_page_clamp;                 /* the state's CLAMP (apply_state) */

@@ -180,3 +180,16 @@ How a map is built:
 
 This is the ground work for a baked far mesh: a pack of low-polygon,
 textured distant terrain per map, drawn in the fog behind the game's tiles.
+
+## Mipmaps (MIPMAPS, default on)
+
+Replacement images larger than the original (scale 2 or 4) get up to three
+smaller levels when they are loaded (`runtime/src/gs/gs_texrep.c`): each
+texel from the 2 x 2 above it, the mean colour of the opaque ones (two or
+more transparent: transparent). Indexed images keep their palette: of the
+four, the index whose colour is nearest the mean. The levels go in whole GS
+pages after the image (four slots at most in all). Per polygon the level
+offset K comes from the polygon itself (half log2 of texels per pixel, less
+log2 of its mean depth for perspective-correct polygons); the GS adds
+log2(depth). The 2x terrain pages (HD ground) have none yet: the terrain
+takeover bakes its own mipmapped textures.

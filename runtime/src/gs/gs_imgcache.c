@@ -455,6 +455,7 @@ static int imgc_poly(const RasterState *rs, const PrimState *p, const int *u, co
     out->u0 = (g->x - p->tpx) * per;
     out->v0 = g->y - p->tpy;
     out->scale = 1;
+    out->levels = 0;
     out->tw_log = g->tw_log;
     out->th_log = g->th_log;
     out->tex0 = (page_tex0 & ~((1ull << 34) - 1)) |
@@ -484,6 +485,40 @@ static inline void tex_page(void)
     if (s_clamp != s_page_clamp) { s_clamp = s_page_clamp; ad(GS_REG_CLAMP_2, s_page_clamp); }
 }
 
+/* TEX1 for a mipmapped replacement: the GS takes the level as log2(1 / Q)
+ * + K (Q = 1 / depth for ST primitives; a fixed K otherwise). K from the
+ * primitive itself: half log2 of its texels per pixel (texture area over
+ * screen area, at the image's scale), less log2 of its mean depth. */
+static void tex_mip(const TexRepUse *use, const int *u, const int *v, int n)
+{
+    const int lin = (int)((s_tex1_base >> 5) & 1);
+    float lod = 0.0f;
+    if (s_bind_n >= 3 && n >= 3) {
+        static const int k_ord[4] = { 0, 1, 3, 2 };   /* (a quad's corners as a strip: around it 0 1 3 2) */
+        float as = 0.0f, at = 0.0f;
+        const int m = n == 4 && s_bind_n == 4 ? 4 : 3;
+        for (int i = 0; i < m; i++) {
+            const int a = m == 4 ? k_ord[i] : i, b = m == 4 ? k_ord[(i + 1) % 4] : (i + 1) % 3;
+            as += s_bind_x[a] * s_bind_y[b] - s_bind_x[b] * s_bind_y[a];
+            at += (float)u[a] * (float)v[b] - (float)u[b] * (float)v[a];
+        }
+        as = fabsf(as) * ((float)s_sfx / 65536.0f) * ((float)s_sfy / 65536.0f);
+        at = fabsf(at) * (float)(use->scale * use->scale);
+        if (as > 0.5f && at > 0.0f) lod = 0.5f * log2f(at / as);
+        if (s_bind_persp) {
+            float z = 0.0f;
+            for (int i = 0; i < s_bind_n; i++) z += s_bind_z[i];
+            z /= (float)s_bind_n;
+            if (z > 1.0f) lod -= log2f(z);
+        }
+    }
+    int k = (int)(lod * 16.0f);
+    k = k < -2047 ? -2047 : k > 2047 ? 2047 : k;
+    if (s_miptbp != use->miptbp) { s_miptbp = use->miptbp; ad(GS_REG_MIPTBP1_2, use->miptbp); }
+    const uint64_t t1 = GS_SET_TEX1(s_bind_persp ? 0 : 1, use->levels, lin, lin ? 5 : 2, 0, 0, (unsigned)k & 0xFFF);
+    if (s_tex1_2 != t1) { s_tex1_2 = t1; ad(GS_REG_TEX1_2, t1); }
+}
+
 /* Texture for a primitive of page p with coordinates u[], v[] (n): a
  * replacement (gs_texrep.c), an image, or the page. 1 when *use moves the
  * coordinates (u' = (u - u0) * scale, sampled over 2^tw_log x 2^th_log). */
@@ -499,8 +534,13 @@ static int tex_bind(const RasterState *rs, const PrimState *p, const int *u, con
     if (texrep_poly(rs, p, u, v, n, page_tex0, use)) {
         tex_raw(use->tex0, GS_SET_CLAMP(1, 1, 0, 0, 0, 0));
         s_tex_src = 1;
+        if (use->levels) tex_mip(use, u, v, n);
+        else if (s_tex1_2 != s_tex1_base) { s_tex1_2 = s_tex1_base; ad(GS_REG_TEX1_2, s_tex1_base); }
+        s_bind_n = 0;
         return 1;
     }
+    if (s_tex1_2 != s_tex1_base && s_tex1_base != ~0ull) { s_tex1_2 = s_tex1_base; ad(GS_REG_TEX1_2, s_tex1_base); }
+    s_bind_n = 0;
     uint64_t clamp;
     if (imgc_poly(rs, p, u, v, n, page_tex0, use, &clamp)) {
         tex_raw(use->tex0, clamp);

@@ -33,6 +33,7 @@
  */
 #ifdef _EE
 #include <string.h>
+#include <math.h>
 #include <kernel.h>
 #include <dma.h>
 #include <gs_gp.h>
