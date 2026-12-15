@@ -32,6 +32,20 @@ recognised by its content, not by where it goes.
 
 ### 1. Texture pack (first)
 
+**Status (December 2026):** the builder half and recognition are in.
+- `resub_build.py` writes `TEXPACK.BIN`: 6,655 distinct images out of 17,484
+  TIMs. `--textures DIR` adds replacements, made from the `<hash>.png` files
+  that `tools/assets/texpack.py dump` writes.
+- The runtime (`game/platform/ps2/texpack.c`) recognises 98% of the
+  game's image loads in a mission and tracks where each one sits in VRAM.
+  With the pack, the pictures are identical to the ones without it.
+- **Next (1b):** drawing a recognised image's replacement.
+
+**Finding:** the runtime already uploads texture pages as native PSMT4,
+PSMT8 and PSMCT16 (the GS swizzles on transfer). So the pack's value is
+the replacement path, not a format conversion. Records hold replacements
+only; the original pixels are not copied into the pack.
+
 - **Builder:** every TIM becomes a record in `TEXPACK.BIN`, keyed by a 64-bit
   hash of its pixel block (and, separately, of its palette).
   - Pixels go in GS order: PSMT4, PSMT8 or PSMCT16.

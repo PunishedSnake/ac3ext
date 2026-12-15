@@ -7,6 +7,7 @@
         [--elf build/native/ac3native.elf]
         [--name KEY=NAME ...]         menu name for a patch set (KEY as printed)
         [--image OUT_BASE]            also a bootable disc image: OUT_BASE.iso
+        [--textures DIR]              replacement textures: <hash>.png, 1, 2 or 4 times the original
 
 DISC1/DISC2: your Japanese discs (.bin or .cue, single-track MODE2/2352), in
 either order. v1.1 is what the game code is; a v1.0 pair is converted when a
@@ -37,6 +38,10 @@ What it does:
   6. writes the memory card Browser title and icons (icon.sys; list, copy
      and delete icons of the game's MiG-33, RESUB*.ICN, and of its X-49,
      RAVEN*.ICN, from the joined disc);
+     writes the texture pack TEXPACK.BIN: every distinct image of the game,
+     recognised by content at run time, with --textures' replacements
+     (tools/ac3lib/texpack.py; tools/assets/texpack.py dump writes the
+     originals as <hash>.png to start from);
      with --elf, copies the game (ac3native.elf) into the folder;
   7. with --image (needs --elf): a bootable PS2 DVD image of the folder,
      OUT_BASE.iso (tools/ac3lib/iso.py): burn it to a DVD-R, install it for
@@ -342,6 +347,7 @@ def main():
     ap.add_argument('--elf')
     ap.add_argument('--name', action='append', default=[], help='KEY=NAME for a patch set')
     ap.add_argument('--image', help='OUT_BASE: also write OUT_BASE.iso, a bootable disc image')
+    ap.add_argument('--textures', help='folder of replacement textures, <hash>.png (tools/assets/texpack.py dump)')
     a = ap.parse_args()
     if a.image and not a.elf:
         die('--image needs --elf (the game goes on the disc)')
@@ -430,6 +436,10 @@ def main():
         game = Disc(base)
         write_assets(a.out, game.read('ACE.BPH'), game.read('ACE.BPB'), log=print)
         print('wrote icon.sys, RESUB*.ICN (MiG-33) and RAVEN*.ICN (X-49): memory card Browser icons')
+        # the texture pack (docs/ASSETS.md, stage 1)
+        from ac3lib import texpack
+        found = texpack.collect_packs(game.read('ACE.BPH'), game.read('ACE.BPB'), log=print)
+        texpack.build(found, os.path.join(a.out, 'TEXPACK.BIN'), a.textures, log=print)
         # the game
         if a.elf:
             shutil.copyfile(a.elf, os.path.join(a.out, 'ac3ext.elf'))

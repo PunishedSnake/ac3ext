@@ -105,6 +105,10 @@ void dev_gpu_load_image(u32 rect, u32 src)
     gp0(mem_r32(rect));
     gp0(mem_r32(rect + 4));
     gpu_dma_block(src, words, 1);
+    {   /* (texpack.c: is it one of the pack's images?) */
+        void texpack_note(int x, int y, int w, int h, u32 src);
+        texpack_note((s16)mem_r16(rect) & 1023, (s16)mem_r16(rect + 2) & 511, (s16)mem_r16(rect + 4), (s16)mem_r16(rect + 6), src);
+    }
 }
 
 void dev_gpu_store_image(u32 rect, u32 dst)

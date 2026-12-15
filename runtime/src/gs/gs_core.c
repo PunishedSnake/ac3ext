@@ -482,6 +482,11 @@ static void targets_load(int x, int y, int w, int h, const uint16_t *src, int st
 void vram_store(int x, int y, int w, int h, const uint16_t *src, int stride)
 {
     if (w <= 0 || h <= 0) return;
+    {   /* (game/platform/ps2/texpack.c: images there are gone; weak, so the
+         *  runtime's own tests link without it) */
+        extern void texpack_forget(int, int, int, int) __attribute__((weak));
+        if (texpack_forget) texpack_forget(x, y, w, h);
+    }
     vram_store_init();
     vs_put(x, y, w, h, src, stride);
     uint64_t through = 0;   /* cached pages that take these pixels directly (gs_texcache.c) */
