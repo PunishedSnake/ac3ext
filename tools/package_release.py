@@ -6,7 +6,8 @@
 writes into OUTDIR:
     ac3native.elf        the game
     ac3resub-tools.zip   ac3resub.py and the builder tools (resub_build,
-                         resub_gui, resub_image, ac3lib/, music/), the docs
+                         resub_gui, resub_image, ac3lib/, music/, the texture
+                         pack tool), the docs
                          they point to and the license
     SHA256SUMS           of both (ac3resub.py checks them)
 
@@ -22,7 +23,8 @@ import zipfile
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FILES = ['ac3resub.py', 'LICENSE', 'README.md', 'docs/BUILDING.md',
          'tools/resub_build.py', 'tools/resub_gui.py', 'tools/resub_image.py',
-         'tools/music/match_remaster.py', 'tools/music/xa_dump.c']
+         'tools/music/match_remaster.py', 'tools/music/xa_dump.c',
+         'tools/assets/texpack.py', 'docs/ASSETS.md']
 DIRS = ['tools/ac3lib']
 
 
