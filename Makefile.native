@@ -46,6 +46,15 @@ EE_CFLAGS  = -DAC3_NATIVE_PS2 -DAC3_HOST_BOOT -DAC3_SIO_LOG -std=gnu11 -O2 $(COD
 # at run time (game/logic/settings.c). Every user-facing enhancement is a
 # setting: the switches below are development tools only.
 EE_CFLAGS += -DAC3_GS_HIRES
+# DEBUG=1: the debug build (runtime/src/gs/gs_debug.c, DEBUG.CFG): test
+# scripts, zone counters, the GS packet checker, the frame log and buffer
+# dumps. Build it into its own folder (BUILD=...): never a release.
+DEBUG ?= 0
+ifeq ($(DEBUG),1)
+TEST_SCRIPT = 1
+PROF_NATIVE = 1
+EE_CFLAGS += -DAC3_DEBUG
+endif
 # TEST_SCRIPT=1: scripted pad input (game/platform/ps2/pad.c) for unattended runs.
 TEST_SCRIPT ?= 0
 ifeq ($(TEST_SCRIPT),1)

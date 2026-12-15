@@ -529,6 +529,7 @@ void gsb_debug_dump_vram(unsigned n)
         fclose(g);
     }
     state_forget();
+    dbg_dump(n);   /* (debug builds: Z buffer and the rest, gs_debug.c) */
 }
 #endif
 

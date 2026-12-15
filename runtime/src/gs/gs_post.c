@@ -156,5 +156,8 @@ static void gs_post_present(int t, int vis_h)
 /* the HUD point (gpu/gpu_hooks.c): the 3D world just finished */
 void gsb_post_world(void)
 {
+#ifdef AC3_DEBUG
+    dbg_world_end();   /* (gs_debug.c: Z dumps, before the HUD and the next list clear it) */
+#endif
     gs_post_world(s_hr_draw >= 0 ? s_hr_draw : s_hr_cur);
 }

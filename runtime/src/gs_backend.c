@@ -54,6 +54,7 @@
 #include "gs/gs_state.c"
 #include "gs/gs_targets.c"
 #include "gs/gs_fade.c"
+#include "gs/gs_debug.c"
 #include "gs/gs_texrep.c"
 #include "gs/gs_imgcache.c"
 #include "gs/gs_polygon.c"

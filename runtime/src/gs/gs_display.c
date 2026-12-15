@@ -211,9 +211,10 @@ static void wait_vif_idle(void)
 #define RB_H 192
 static qword s_rb[RB_W * RB_H * 2 / 16] __attribute__((aligned(64)));
 
-/* A CT16 rectangle of GS memory into s_rb (returned: its uncached view),
- * tw x th pixels at (ax, ly) of the buffer bitbltbuf names (source half). */
-static const uint16_t *gs_read_raw(uint64_t bitbltbuf, int ax, int ly, int tw, int th)
+/* A rectangle of GS memory into s_rb (returned: its uncached view), tw x th
+ * pixels of bpp bytes (2: CT16 / Z16, 4: CT32 / Z24 / Z32) at (ax, ly) of
+ * the buffer bitbltbuf names (source half); at most RB_W x RB_H x 2 bytes. */
+static const void *gs_read_raw_b(uint64_t bitbltbuf, int ax, int ly, int tw, int th, int bpp)
 {
     /* the stream so far, all the way to the GS (VIF1 idle, VU1 kicked) */
     gsb_drain();
@@ -238,7 +239,7 @@ static const uint16_t *gs_read_raw(uint64_t bitbltbuf, int ax, int ly, int tw, i
 #ifdef AC3_NATIVE_PS2
     uint32_t dma_started = prof_now();
 #endif
-    dma_channel_receive_normal(DMA_CHANNEL_VIF1, s_rb, tw * th * 2, 0, 0);   /* size in bytes here */
+    dma_channel_receive_normal(DMA_CHANNEL_VIF1, s_rb, tw * th * bpp, 0, 0);   /* size in bytes here */
     if (dma_channel_wait(DMA_CHANNEL_VIF1, 50000000) < 0)
         rt_fatal("GS: reverse DMA timed out");
     __asm__ volatile("sync.l");
@@ -248,7 +249,11 @@ static const uint16_t *gs_read_raw(uint64_t bitbltbuf, int ax, int ly, int tw, i
     *VIF1_STAT = 0;
     *GS_REG_BUSDIR = GS_SET_BUSDIR(0);
     *GS_REG_CSR = 2;
-    return (const uint16_t *)((uintptr_t)s_rb | 0x20000000u);   /* uncached view */
+    return (const void *)((uintptr_t)s_rb | 0x20000000u);   /* uncached view */
+}
+static const uint16_t *gs_read_raw(uint64_t bitbltbuf, int ax, int ly, int tw, int th)
+{
+    return (const uint16_t *)gs_read_raw_b(bitbltbuf, ax, ly, tw, th, 2);
 }
 
 static int s_rb_busy;                    /* readback_rect is storing what it read (gs_vram.c: no readback of targets then) */
@@ -579,6 +584,9 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
     }
     vram_image_frame();
     finish_frame();
+#ifdef AC3_DEBUG
+    dbg_present(hr);   /* (gs_debug.c: the frame log) */
+#endif
     prof_add(PROF_PRESENT, t0);
 
     uint32_t t1 = prof_now();

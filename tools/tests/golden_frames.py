@@ -43,7 +43,7 @@ import sys
 import time
 import zlib
 
-DUMP_FILES = ('AC3EXT.CFG', 'TESTPAD.TXT', 'VRAMDUMP.TXT', 'MEMCARD1.MCR')
+DUMP_FILES = ('AC3EXT.CFG', 'TESTPAD.TXT', 'VRAMDUMP.TXT', 'MEMCARD1.MCR', 'DEBUG.CFG')
 TEST_ELF = 'GOLDTEST.ELF'
 
 
@@ -150,6 +150,11 @@ def run(args, out, overrides):
         open(os.path.join(game, 'AC3EXT.CFG'), 'w').write(set_cfg(cfg, overrides))
         shutil.copy(args.script, os.path.join(game, 'TESTPAD.TXT'))
         open(os.path.join(game, 'VRAMDUMP.TXT'), 'w').write('\n'.join(map(str, fields)) + '\n')
+        if getattr(args, 'debug', False):   # (a debug build: the frame log and the buffer dumps, gs_debug.c)
+            open(os.path.join(game, 'DEBUG.CFG'), 'w').write('frames=1\nzdump=1\n')
+        for f in os.listdir(game):
+            if f in ('DBGFRAMES.CSV',) or (f.startswith(('ZBUF_', 'WORK_')) and f.endswith('.BIN')):
+                os.remove(os.path.join(game, f))
         if not env.get('DISPLAY'):
             xvfb = subprocess.Popen(['Xvfb', ':98', '-screen', '0', '1024x768x24'],
                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -185,6 +190,18 @@ def run(args, out, overrides):
             print('%s: %d GS packet check reports, first: %s' % (out, len(checks), checks[0].split('gs check: ')[-1]))
         got = []
         for f in sorted(os.listdir(game)):
+            if f == 'DBGFRAMES.CSV':
+                shutil.move(os.path.join(game, f), os.path.join(out, f))
+                continue
+            if f.startswith(('ZBUF_', 'WORK_')) and f.endswith('.BIN'):   # (debug builds: Z, the 32-bit work target)
+                shutil.move(os.path.join(game, f), os.path.join(out, f))
+                try:
+                    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+                    import dbg_view
+                    dbg_view.dump_png(os.path.join(out, f), os.path.join(out, f[:-4] + '.png'))
+                except Exception as e:
+                    print('%s: could not draw %s: %s' % (out, f, e))
+                continue
             if f.startswith('RAM_') and f.endswith('.BIN'):   # (guest RAM, test builds: for asset work)
                 shutil.move(os.path.join(game, f), os.path.join(out, f))
                 continue
@@ -210,7 +227,7 @@ def run(args, out, overrides):
 
 
 def compare(a_dir, b_dir, tolerance, threshold, fail):
-    names = sorted(f for f in os.listdir(a_dir) if f.endswith('.BIN'))
+    names = sorted(f for f in os.listdir(a_dir) if f.endswith('.BIN') and f.startswith(('VRAM_', 'TARGET_', 'RAM_')))
     bad = 0
     print('%-24s %8s %6s  %s' % ('frame', 'differ %', 'worst', ''))
     for f in names:
@@ -240,6 +257,7 @@ def main():
         p.add_argument('--script', required=True, help='TESTPAD.TXT to play')
         p.add_argument('--fields', required=True, help='fields to dump, comma separated')
         p.add_argument('--timeout', type=int, default=600)
+        p.add_argument('--debug', action='store_true', help='a debug build (make DEBUG=1): frame log and Z dumps')
         p.add_argument('--out', required=True)
         if name == 'run':
             p.add_argument('--set', action='append', default=[])
