@@ -149,7 +149,7 @@ int gsb_copy(int sx, int sy, int dx, int dy, int w, int h, int mask_set)
         const int ax = sxp(sx - a->x), ay = syp(sy - a->y);
         const int bx = sxp(dx - b->x), by = syp(dy - b->y);
         const int dir = (ts == td && (by > ay || (by == ay && bx > ax))) ? 3 : 0;   /* overlap: from the far corner */
-        ad(GS_REG_BITBLTBUF, GS_SET_BITBLTBUF(a->fbp * 32, target_fbw(), GS_PSM_16, b->fbp * 32, target_fbw(), GS_PSM_16));
+        ad(GS_REG_BITBLTBUF, GS_SET_BITBLTBUF(a->fbp * 32, target_fbw(), tpsm(), b->fbp * 32, target_fbw(), tpsm()));
         ad(GS_REG_TRXPOS, GS_SET_TRXPOS(ax, ay, bx, by, dir));
         ad(GS_REG_TRXREG, GS_SET_TRXREG(sxp(w), syp(h)));
         ad(GS_REG_TRXDIR, 2);

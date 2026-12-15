@@ -118,7 +118,7 @@ void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, in
             }
         }
         alpha[m] = semi ? modes[r.semi_mode & 3] : GS_SET_ALPHA(0, 1, 2, 1, 0x80);
-        zbuf[m] = GS_SET_ZBUF(ZBUF_FBP, 2, semi);
+        zbuf[m] = GS_SET_ZBUF(ZBUF_FBP, zpsm(), semi);
         prim[m] = GS_SET_PRIM(4, 1, 1, 0, semi, 0, 0, 1, 0);   /* strip, gouraud, ST and Q, context 2 */
     }
     /* the frame's constants and materials (opaque m, fading nm + m) */
@@ -146,7 +146,7 @@ void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, in
     c[8][1] = 0.0f; c[8][2] = 121.0f; c[8][3] = f->farthest;
     /* Z = vz c9.x + c9.y + c11.z / vz, min c11.w (gs_core.c, zval_sz / zval_far4) */
     /* (fog: XYZF2, whose Z sits 4 bits up: the Z constants x 16) */
-    const float zk = f->fog ? 16.0f : 1.0f;
+    const float zk = (f->fog ? 16.0f : 1.0f) * s_zk;   /* (and x 256 with a Z24 buffer: XYZF2's Z is 24 bits) */
     c[9][0] = (g_gs_depth ? 0.0f : -0.25f) * zk; c[9][1] = (g_gs_depth ? 0.0f : 65279.0f) * zk; c[9][2] = 4096.0f; c[9][3] = 255.0f;
     c[10][0] = 65520.0f; c[10][1] = 65520.0f; c[10][2] = 0.0f; c[10][3] = -1.0f;
     c[11][0] = 128.0f; c[11][1] = 1.0f / 256.0f; c[11][2] = (g_gs_depth ? Z_C / Z_FAR_F : 0.0f) * zk; c[11][3] = 65535.0f * zk;

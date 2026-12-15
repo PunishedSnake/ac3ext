@@ -263,7 +263,7 @@ static void readback_rect(int t, int x, int y, int w, int h)
     const int lx = sxp(x - r->x), ly = syp(y - r->y);
     const int ax = lx & ~7, tw = ((sxp_up(x + w - r->x) + 7) & ~7) - ax, th = syp_up(y + h - r->y) - ly;
     if (tw > RB_W || th > RB_H) rt_fatal("GS: readback exceeds staging buffer");                     /* (cannot happen with the scales in use) */
-    const uint16_t *src = gs_read_raw(GS_SET_BITBLTBUF(r->fbp * 32, target_fbw(), GS_PSM_16, 0, 0, 0), ax, ly, tw, th);
+    const uint16_t *src = gs_read_raw(GS_SET_BITBLTBUF(r->fbp * 32, target_fbw(), tpsm(), 0, 0, 0), ax, ly, tw, th);
     const int px0 = x - r->x, py0 = y - r->y;
     static uint16_t s_rbpix[128 * 64] __attribute__((aligned(16)));   /* (into the PS1 VRAM at the end) */
     for (int j = 0; j < h; j++) {
@@ -427,7 +427,7 @@ static void target_snapshot(int t)
 {
     const HiresTarget *r = &s_hr[t];
     const int dst = t ? TARGET_FBP0 : TARGET_FBP1;
-    ad(GS_REG_BITBLTBUF, GS_SET_BITBLTBUF(r->fbp * 32, target_fbw(), GS_PSM_16, dst * 32, target_fbw(), GS_PSM_16));
+    ad(GS_REG_BITBLTBUF, GS_SET_BITBLTBUF(r->fbp * 32, target_fbw(), tpsm(), dst * 32, target_fbw(), tpsm()));
     ad(GS_REG_TRXPOS, GS_SET_TRXPOS(0, 0, 0, 0, 0));
     ad(GS_REG_TRXREG, GS_SET_TRXREG(sxp(r->w), syp(r->h)));
     ad(GS_REG_TRXDIR, 2);
@@ -442,7 +442,7 @@ void gsb_display_start(uint32_t disp_start)
         const HiresTarget *r = &s_hr[t];
         if (t == s_shown || !r->valid || r->x != x0 || r->y != y0) continue;
         finish_frame();   /* the new picture is complete before it is shown */
-        display_fb(GS_SET_DISPFB(r->fbp, target_fbw(), GS_PSM_16, 0, 0));   /* (a swap: double-buffered) */
+        display_fb(GS_SET_DISPFB(r->fbp, target_fbw(), tpsm(), 0, 0));   /* (a swap: double-buffered) */
 #ifdef AC3_NATIVE_PS2
         hw_stats.display_flips++;
 #endif
@@ -521,10 +521,20 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
         if (hd) { fx = (int32_t)(((g_gs_wide ? 640 : 480) << 16) / w); fy = (int32_t)((hd_lines << 16) / h); }
         else if (g_gs_hires && w <= 320 && h <= 240) fx = fy = 2 << 16;
         else fx = fy = 1 << 16;
-        const GsMap *map = !hd ? &k_map480 : &k_map1080;
-        if (fx != s_sfx || fy != s_sfy || map->fbp1 != s_map.fbp1) {
+        /* (PRECISION 24-BIT Z: the 480-line map with a Z24 buffer) */
+        const GsMap *map = hd ? &k_map1080 : g_gs_z24 && s_sfy == 2 << 16 ? &k_map480z : &k_map480;
+        if (fx != s_sfx || fy != s_sfy || memcmp(map, &s_map, sizeof s_map)) {
             targets_drop();
-            if (map->fbp1 != s_map.fbp1) { s_map = *map; texcache_reset(); state_forget(); }
+            if (memcmp(map, &s_map, sizeof s_map)) {
+                s_map = *map;
+#ifdef Z24_AS_Z16
+                s_zk = 1.0f;
+#else
+                s_zk = s_map.z24 ? 256.0f : 1.0f;
+#endif
+                texrep_map_changed();
+                texcache_reset(); state_forget();
+            }
             s_sfx = fx; s_sfy = fy;
         }
         /* a target covers the framebuffer down to the next 256-line edge:
@@ -585,7 +595,7 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
         uint64_t dispfb;
         if (hr >= 0) {
             bw = sxp(w); bh = hd_lines; magv = 0;
-            dispfb = GS_SET_DISPFB(shown_fbp(hr), target_fbw(), GS_PSM_16, 0, 0);
+            dispfb = GS_SET_DISPFB(shown_fbp(hr), target_fbw(), tpsm(), 0, 0);
         } else {
             bw = movie_width; bh = hd_lines; magv = 0;
             dispfb = GS_SET_DISPFB(movie_page, (bw + 63) / 64, GS_PSM_24, 0, 0);
@@ -620,7 +630,7 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
             const int magh2 = (2560 + w) / (2 * w) - 1;
             display = GS_SET_DISPLAY(652, 50, magh2, 0, 2 * w * (magh2 + 1) - 1, 2 * h - 1);
         }
-        display_set(GS_SET_PMODE(1, 0, 1, 0, 0, 0xFF), GS_SET_DISPFB(shown_fbp(hr), target_fbw(), GS_PSM_16, 0, 0), display);
+        display_set(GS_SET_PMODE(1, 0, 1, 0, 0, 0xFF), GS_SET_DISPFB(shown_fbp(hr), target_fbw(), tpsm(), 0, 0), display);
         *GS_REG_BGCOLOR = GS_SET_BGCOLOR(0, 0, 0);
         return;
     }
@@ -631,7 +641,7 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
     }
     int magh = (2560 + w / 2) / w - 1;
     uint64_t dispfb = depth24 ? GS_SET_DISPFB(movie_page, 10, GS_PSM_24, 0, 0)
-                    : hr >= 0 ? GS_SET_DISPFB(shown_fbp(hr), target_fbw(), GS_PSM_16, 0, 0)
+                    : hr >= 0 ? GS_SET_DISPFB(shown_fbp(hr), target_fbw(), tpsm(), 0, 0)
                               : 0;
     display_set(GS_SET_PMODE(disp_off || (!depth24 && hr < 0) ? 0 : 1, 0, 1, 0, 0, 0xFF), dispfb,
                 GS_SET_DISPLAY(652, interlaced ? 50 : 25, magh, 0, w * (magh + 1) - 1, h - 1));
@@ -656,8 +666,8 @@ int gsb_init(void)
     s_tag = -1;
     gsb_vu_upload();                                             /* VU1: the triangle program */
     /* fixed state: everything draws through context 2 (gs_targets.c) */
-    ad(GS_REG_FRAME_2, GS_SET_FRAME(TARGET_FBP0, target_fbw(), GS_PSM_16, 0));
-    ad(GS_REG_ZBUF_2, GS_SET_ZBUF(ZBUF_FBP, 2, 1));
+    ad(GS_REG_FRAME_2, GS_SET_FRAME(TARGET_FBP0, target_fbw(), tpsm(), 0));
+    ad(GS_REG_ZBUF_2, GS_SET_ZBUF(ZBUF_FBP, zpsm(), 1));
     ad(GS_REG_TEX1_2, GS_SET_TEX1(0, 0, 0, 0, 0, 0, 0));        /* nearest */
     s_tex1_2 = GS_SET_TEX1(0, 0, 0, 0, 0, 0, 0);
     ad(GS_REG_PRMODECONT, 1);

@@ -36,7 +36,7 @@ static void post_frame_start(void)
 
 static void post_frame(int fbp, int fbw, int w, int h)
 {
-    ad(GS_REG_FRAME_2, GS_SET_FRAME(fbp, fbw, GS_PSM_16, 0));
+    ad(GS_REG_FRAME_2, GS_SET_FRAME(fbp, fbw, psm_at(fbp), 0));
     ad(GS_REG_XYOFFSET_2, GS_SET_XYOFFSET(0, 0));
     ad(GS_REG_SCISSOR_2, GS_SET_SCISSOR(0, w - 1, 0, h - 1));
 }
@@ -72,7 +72,7 @@ static void post_sprite(int tme, int abe, uint32_t c, int u0, int v0, int u1, in
 
 static inline uint64_t post_tex(int fbp, int fbw, int tw, int th)
 {
-    return GS_SET_TEX0(fbp * 32, fbw, GS_PSM_16, tw, th, 0, 1, 0, 0, 0, 0, 0);   /* (RGB only, DECAL) */
+    return GS_SET_TEX0(fbp * 32, fbw, psm_at(fbp), tw, th, 0, 1, 0, 0, 0, 0, 0);   /* (RGB only, DECAL) */
 }
 
 /* the 3D world of target t is finished */

@@ -45,6 +45,14 @@ static struct { int32_t rec; uint32_t used; int8_t span, head, levels; uint64_t 
 static uint32_t s_rep_clock;
 static struct { int16_t x0, y0, x1, y1, cx, cy; int8_t depth, ok; uint32_t ver; TexRepInfo info; } s_rep_memo[REP_MEMO_N];
 
+/* replacement slots for the map: up to REP_SLOTS, leaving the page cache
+ * 11 (480 lines and 1080i: 20; PRECISION 24-BIT Z's 21 slots: 10) */
+static int rep_slots_fit(void)
+{
+    const int n = s_map.slots - 11;
+    return n >= REP_SLOTS ? REP_SLOTS : n < 6 ? 6 : n;
+}
+
 /* at a frame's start: reserve the slots once, if the pack has replacements */
 static void texrep_frame(void)
 {
@@ -57,10 +65,20 @@ static void texrep_frame(void)
     if (s_rep_asked || !texpack_has_replacements) return;
     s_rep_asked = 1;
     if (!texpack_has_replacements()) return;
-    s_rep_slots = REP_SLOTS;
+    s_rep_slots = rep_slots_fit();
     for (int i = 0; i < REP_SLOTS; i++) s_rep[i].rec = -1;
     texcache_reset();
-    rt_log("gs: %d texture slots kept for replacement images\n", REP_SLOTS);
+    rt_log("gs: %d texture slots kept for replacement images\n", s_rep_slots);
+}
+
+/* the memory map changed (VIDEO OUTPUT, PRECISION): as many replacement
+ * slots as fit beside a page cache of 11, and nothing of theirs kept */
+static void texrep_map_changed(void)
+{
+    if (!s_rep_slots) return;
+    s_rep_slots = rep_slots_fit();
+    for (int i = 0; i < REP_SLOTS; i++) s_rep[i].rec = -1;
+    for (int m = 0; m < REP_MEMO_N; m++) s_rep_memo[m].ver = 0;
 }
 
 static inline int log2_ceil(int v) { int l = 0; while ((1 << l) < v) l++; return l; }
@@ -161,7 +179,7 @@ static int texrep_resident(const TexRepInfo *t, int *cbp, int *levels, uint64_t 
     const int span = (pages + 3) >> 2;
     if (span > 4) return -1;
     const int first = TEXC_SLOTS + 1;   /* (the palette slot, then the images) */
-    const int n = REP_SLOTS - 1;
+    const int n = s_rep_slots - 1;
     for (int i = 0; i < n; i++)
         if (s_rep[i].rec == t->rec && s_rep[i].head == i) {
             s_rep[i].used = ++s_rep_clock;
@@ -331,7 +349,7 @@ static int texrep_page(int tpx, int tpy)
     const int32_t key = -2 - pi;
     int best = -1;
     uint32_t age = ~0u;
-    for (int i = 0; i + span <= REP_SLOTS - 1; i++) {
+    for (int i = 0; i + span <= s_rep_slots - 1; i++) {
         uint32_t a = 0;
         for (int k = 0; k < span; k++) if (s_rep[i + k].rec != -1 && s_rep[i + k].used > a) a = s_rep[i + k].used;
         if (a < age && a < s_rep_batch) { age = a; best = i; }

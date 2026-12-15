@@ -86,6 +86,7 @@ void platform_settings_apply(void)
       g_gs_bloom = g_setting[SET_BLOOM]; g_gs_mblur = g_setting[SET_MOTION_BLUR]; g_gs_scanlines = g_setting[SET_SCANLINES]; }
     { extern int g_gs_imgcache; g_gs_imgcache = g_setting[SET_TEXCACHE]; }   /* (runtime/src/gs/gs_imgcache.c) */
     { extern int g_gs_mipmaps; g_gs_mipmaps = g_setting[SET_MIPMAPS]; }   /* (gs_texrep.c) */
+    { extern int g_gs_z24; g_gs_z24 = g_setting[SET_PRECISION] == 1; }   /* (gs_core.c: the 480-line Z24 map) */
     { extern int g_gs_drawpath; g_gs_drawpath = g_setting[SET_DRAWPATH]; }   /* (debug overlay, gs_core.c) */
     g_gs_dither = g_setting[SET_DITHER];
     g_gs_output = g_setting[SET_OUTPUT] == 2 ? 3 : g_setting[SET_OUTPUT];   /* (runtime codes: 0 480i, 1 480p, 3 1080i) */

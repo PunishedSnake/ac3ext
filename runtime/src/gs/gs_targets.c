@@ -26,7 +26,7 @@ static void hires_bind(int t, int cx0, int cy0, int cx1, int cy1)
     s_hr_drawn[t] = 1;
     if (s_hr_cur != t) {
         s_hr_cur = t;
-        ad(GS_REG_FRAME_2, GS_SET_FRAME(h->fbp, target_fbw(), GS_PSM_16, 0));
+        ad(GS_REG_FRAME_2, GS_SET_FRAME(h->fbp, target_fbw(), tpsm(), 0));
         ad(GS_REG_XYOFFSET_2, GS_SET_XYOFFSET(txx((1024 + h->x) << 4), txy((1024 + h->y) << 4)));
         s_scissor2 = ~0ull;
     }
@@ -225,9 +225,9 @@ void gsb_z_frame(void)
     if (t < 0 || s_hr_off) return;
     const HiresTarget *r = &s_hr[t];
     hires_bind(t, r->x, r->y, r->x + r->w - 1, r->y + r->h - 1);
-    ad(GS_REG_FRAME_2, GS_SET_FRAME(r->fbp, target_fbw(), GS_PSM_16, 0xFFFFFFFFu));
+    ad(GS_REG_FRAME_2, GS_SET_FRAME(r->fbp, target_fbw(), tpsm(), 0xFFFFFFFFu));
     ad(GS_REG_TEST_2, GS_SET_TEST(0, 0, 0, 0, 0, 0, 1, 1));
-    ad(GS_REG_ZBUF_2, GS_SET_ZBUF(ZBUF_FBP, 2, 0));
+    ad(GS_REG_ZBUF_2, GS_SET_ZBUF(ZBUF_FBP, zpsm(), 0));
     ad(GS_REG_PRIM, GS_SET_PRIM(6, 0, 0, 0, 0, 0, 1, 1, 0));
     ad(GS_REG_RGBAQ, GS_SET_RGBAQ(0, 0, 0, 0, 0));
     sprite_columns(t, r->x, r->y, r->x + r->w, r->y + r->h, 0);

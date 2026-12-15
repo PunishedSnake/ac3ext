@@ -49,7 +49,8 @@ Code: `runtime/src/gs/gs_vram.c` (the store), `runtime/include/gpu_internal.h`
 
 The image takes the top 88 pages in every map; the texture cache uses
 32 KB slots (one 4-bit page each) so the small maps still hold a frame's
-pages: 41 slots at 480 lines, 33 at 1080i (11 at 720p, since dropped). A VU1 batch whose
+pages: 41 slots at 480 lines, 21 with PRECISION 24-BIT Z (its Z buffer
+takes 160 pages), 33 at 1080i (11 at 720p, since dropped). A VU1 batch whose
 pages do not fit replaces one in use (logged) instead of stopping.
 
 ### The image cache (TEXTURE CACHE: IMAGES, the default)

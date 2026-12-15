@@ -246,7 +246,7 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
         int persp = tex && g_gs_perspective;
         for (int v = 0; persp && v < n; v++)
             persp = np->vz[v] > 0;
-        if (g_gs_vu1) {
+        if (g_gs_vu1 && !s_map.z24) {   /* (the VU1 triangle program takes 16-bit depths) */
             if (tex) tex_page();
             /* VU1: the vertices as the PS1's words, the program does the
              * rest; a quad is two triangles of the strip 0-1-2, 1-2-3 */

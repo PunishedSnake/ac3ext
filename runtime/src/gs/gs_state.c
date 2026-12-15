@@ -49,7 +49,7 @@ static inline uint32_t entry_zval(void)
 {
     if (!g_gs_depth) {
         const int z = s_entry * 2 - (s_entry >> 3) - 8;      /* (about 6 % nearer) */
-        return 65535u - (uint32_t)(z < 0 ? 0 : z);
+        return (65535u - (uint32_t)(z < 0 ? 0 : z)) * (uint32_t)s_zk;
     }
     return zval_sz((float)(s_entry * 8) * Z_ENTRY_F - Z_ENTRY_NEAR);   /* (the classic offset in SZ: slot x 7.5 - 32) */
 }
@@ -102,7 +102,7 @@ static void apply_state(const RasterState *rs, const PrimState *p, int sprite)
         if (s_fb_t >= 0) {
             const HiresTarget *h = &s_hr[s_fb_t];
             s_fb_ox = p->tpx - h->x; s_fb_oy = p->tpy - h->y;
-            tex0 = GS_SET_TEX0(h->fbp * 32, target_fbw(), GS_PSM_16, 10, 10, 1, tfx, 0, 0, 0, 0, 0);
+            tex0 = GS_SET_TEX0(h->fbp * 32, target_fbw(), tpsm(), 10, 10, 1, tfx, 0, 0, 0, 0, 0);
             ad(GS_REG_TEXFLUSH, 0);                          /* (drawn into since it was last read) */
 #ifdef AC3_TEST_SCRIPT
             { static int n; if (n++ < 12) { extern uint32_t psx_field_count(void); rt_log("gs: field %u texture from target %d: page %d,%d (%s, clip %d,%d-%d,%d)\n", (unsigned)psx_field_count(), s_fb_t, p->tpx, p->tpy,

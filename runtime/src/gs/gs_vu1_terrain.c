@@ -82,7 +82,7 @@ void gsb_vu_terrain(RasterState *rs, const VutQuad *const *quads, int n, const V
             if (hd >= 0) tex0[m] = GS_SET_TEX0(hd, 8, GS_PSM_4, 9, 9, 1, raw, cbp, GS_PSM_16, 1, 0, 1);
         }
         alpha[m] = semi ? modes[r.semi_mode & 3] : GS_SET_ALPHA(0, 1, 2, 1, 0x80);
-        zbuf[m] = GS_SET_ZBUF(ZBUF_FBP, 2, semi);
+        zbuf[m] = GS_SET_ZBUF(ZBUF_FBP, zpsm(), semi);
         prim[m] = GS_SET_PRIM(4, 1, 1, 0, semi, 0, 0, 1, 0);   /* strip, gouraud, ST and Q, context 2 */
     }
     /* the constants and materials */
@@ -97,14 +97,14 @@ void gsb_vu_terrain(RasterState *rs, const VutQuad *const *quads, int n, const V
     const float fx = (float)s_sfx / 65536.0f, fy = (float)s_sfy / 65536.0f;
     /* Z = sz sc.z + of.z + cu.w / sz, min 65535 (k4.w): classic -sz/4 + 65535,
      * reciprocal C / sz (gs_core.c, zval_sz) */
-    sc[0] = fx; sc[1] = fy; sc[2] = -0.25f; sc[3] = 1.0f / 256.0f;
+    sc[0] = fx; sc[1] = fy; sc[2] = -0.25f * s_zk; sc[3] = 1.0f / 256.0f;   /* (Z terms x 256 with a Z24 buffer) */
     of[0] = 16384.0f + 16.0f * (float)rs->off_x * fx; of[1] = 16384.0f + 16.0f * (float)rs->off_y * fy;
-    of[2] = 65535.0f; ((uint32_t *)of)[3] = 0;
+    of[2] = 65535.0f * s_zk; ((uint32_t *)of)[3] = 0;
     memcpy(off_saved, of, 16);
     for (int c = 0; c < 3; c++) cu[c] = (float)mats->fc[c] / 65536.0f;
-    cu[3] = g_gs_depth ? Z_C : 1.0e30f;
+    cu[3] = g_gs_depth ? Z_C * s_zk : 1.0e30f;
     b[4].lo = GIF_TAG(0, 1, 0, 0, 0, 0); b[4].hi = 0;                  /* EOP */
-    k4[0] = 1.0f / 4096.0f; k4[1] = 128.0f; k4[2] = 255.0f; k4[3] = 65535.0f;
+    k4[0] = 1.0f / 4096.0f; k4[1] = 128.0f; k4[2] = 255.0f; k4[3] = 65535.0f * s_zk;
     for (int m = 0; m < mats->n; m++) {
         qword *e = &b[1 + VUT_MAT0 + 6 * m];
         e[0].lo = GIF_TAG(4, 1, 0, 0, 0, 1); e[0].hi = GIF_AD;

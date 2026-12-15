@@ -23,11 +23,11 @@ static void gs_map_check_one(const char *name, const GsMap *m)
     const int target = (640 * m->hmax * 2 + 8191) / 8192;   /* pages of a 640-wide CT16 target (Z16 the same) */
     const int stage = STAGE_W * STAGE_H * 2 / 8192;
     struct { const char *what; int from, to; } r[] = {
-        { "target 0", 0, m->fbp1 }, { "target 1", m->fbp1, m->zbuf }, { "Z buffer", m->zbuf, m->stage_blk / 32 },
+        { "target 0", 0, m->fbp1 }, { "target 1", m->fbp1, m->zbuf }, { "Z buffer", m->zbuf, m->stage_blk / 32 },   /* (Z24: twice a CT16 target) */
         { "staging", m->stage_blk / 32, m->clut_blk / 32 }, { "palettes", m->clut_blk / 32, m->texc0 / 32 },
         { "textures", m->texc0 / 32, m->texc0 / 32 + m->slots * TEXC_SLOT_BLKS / 32 }, { "VRAM image", IMG_PAGE, 512 },
     };
-    const int need[] = { target, target, target, stage, CLUT_ROWS * 256 * 2 / 8192, m->slots * TEXC_SLOT_BLKS / 32, 88 };
+    const int need[] = { target, target, m->z24 ? 2 * target : target, stage, CLUT_ROWS * 256 * 2 / 8192, m->slots * TEXC_SLOT_BLKS / 32, 88 };
     for (unsigned i = 0; i < sizeof r / sizeof r[0]; i++) {
         if (r[i].to - r[i].from < need[i] || (i && r[i].from < r[i - 1].to) || r[i].to > 512)
             rt_fatal("gs: %s map: %s at pages %d..%d needs %d pages (after %d, within 512)",
@@ -39,17 +39,33 @@ static void gs_map_check_one(const char *name, const GsMap *m)
 static void gs_map_check(void)
 {
     gs_map_check_one("480-line", &k_map480);
+    gs_map_check_one("480-line Z24", &k_map480z);
     gs_map_check_one("1080i", &k_map1080);
 }
 
 #ifdef AC3_TEST_SCRIPT
 /* ---- the packets ---- */
 static uint32_t s_chk_reports, s_chk_fbw[2] = { 10, 10 };
+static uint32_t s_chk_fpsm[2] = { 2, 2 }, s_chk_zbuf[2] = { 2, 2 }, s_chk_ztest[2];   /* (FRAME PSM, ZBUF PSM | ZMSK << 8, TEST's Z bits) */
 
 static void chk_report(const char *what, uint64_t reg, uint64_t val)
 {
     if (s_chk_reports++ < 32)
         rt_log("gs check: %s (register %02x = %08x%08x)\n", what, (unsigned)reg, (unsigned)(val >> 32), (unsigned)val);
+}
+
+/* Frame and Z formats must come from the same group (GS User's Manual
+ * 2.5.4): PSMCT32/24/16S with PSMZ32/24/16S, PSMCT16 with PSMZ16. Only
+ * while Z is in use (tested other than ALWAYS, or written), and checked
+ * when a vertex kicks a draw (between register writes the pair may pass
+ * through any state). Context 2: everything draws through it. */
+static void chk_zpair(int c, uint64_t reg, uint64_t val)
+{
+    const unsigned fp = s_chk_fpsm[c], zp = s_chk_zbuf[c] & 0xFF, zmsk = s_chk_zbuf[c] >> 8;
+    const unsigned zte = s_chk_ztest[c] & 1, ztst = (s_chk_ztest[c] >> 1) & 3;
+    if (!zte || (ztst == 1 && zmsk)) return;
+    const int fg = fp == 2 ? 2 : 1, zg = zp == 2 ? 2 : 1;
+    if (fg != zg) chk_report("FRAME and ZBUF formats from different groups", reg, val);
 }
 
 static void chk_ad(uint64_t reg, uint64_t val)
@@ -70,6 +86,13 @@ static void chk_ad(uint64_t reg, uint64_t val)
     }
     case 0x4C: case 0x4D:     /* FRAME: its width bounds the scissor */
         s_chk_fbw[reg & 1] = (unsigned)(val >> 16) & 63;
+        s_chk_fpsm[reg & 1] = (unsigned)(val >> 24) & 63;
+        break;
+    case 0x4E: case 0x4F:     /* ZBUF */
+        s_chk_zbuf[reg & 1] = ((unsigned)(val >> 24) & 15) | (unsigned)((val >> 32) & 1) << 8;
+        break;
+    case 0x04: case 0x05:     /* XYZF2, XYZ2: a vertex that may kick a draw */
+        chk_zpair(1, 0x4D, ((uint64_t)s_chk_zbuf[1] << 32) | s_chk_fpsm[1]);
         break;
     case 0x40: case 0x41: {   /* SCISSOR */
         const unsigned x0 = val & 0x7FF, x1 = (val >> 16) & 0x7FF, y0 = (val >> 32) & 0x7FF, y1 = (val >> 48) & 0x7FF;
@@ -79,6 +102,7 @@ static void chk_ad(uint64_t reg, uint64_t val)
     }
     case 0x47: case 0x48:     /* TEST */
         if (!((val >> 16) & 1)) chk_report("TEST: Z test off (ZTE 0)", reg, val);
+        s_chk_ztest[reg == 0x48] = (unsigned)(val >> 16) & 7;
         break;
     }
 }
@@ -94,6 +118,7 @@ static void chk_gif(const qword *q, int n)
             for (unsigned l = 0; l < nloop && i < n; l++)
                 for (unsigned r = 0; r < nreg && i < n; r++, i++)
                     if (((regs >> (4 * r)) & 15) == 0x0E) chk_ad(q[i].hi & 0xFF, q[i].lo);
+                    else if (((regs >> (4 * r)) & 15) == 0x04 || ((regs >> (4 * r)) & 15) == 0x05) chk_ad((regs >> (4 * r)) & 15, 0);
         } else if (flg == 1) i += (int)((nloop * nreg + 1) / 2);   /* REGLIST */
         else i += (int)nloop;                                        /* IMAGE */
     }

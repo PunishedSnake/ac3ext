@@ -23,15 +23,38 @@
  *   staging    240..255 512x128 CT16       270..285
  *   palettes   256..259 CT16 256x32        286..289
  *   textures   260..423 41 slots           290..423 33 (32 KB slots)
+ *   VRAM image 424..511 704x512 CT16       (all maps)
  * (720p, 640x768 with 11 slots, was dropped in December 2026: too little
  * room for the texture pack and anything after it.)
- *   VRAM image 424..511 704x512 CT16       (all maps)
+ *
+ * PRECISION 24-BIT Z (480 lines only): the Z buffer is PSMZ24 (64x32
+ * pages, 160 of them), so staging, palettes and textures move up:
+ *   Z buffer   160..319 Z24
+ *   staging    320..335
+ *   palettes   336..339
+ *   textures   340..423 21 slots
+ * Every depth is then 256 times finer (s_zk: zval_sz, entry depths, the VU1
+ * terrain and far programs' constants); 0 stays the cleared far end.
  */
 #define IMG_PAGE 424
-typedef struct { int fbp1, zbuf, stage_blk, clut_blk, texc0, slots, hmax; } GsMap;
-static const GsMap k_map480 = { 80, 160, 240 * 32, 256 * 32, 260 * 32, 41, 512 };
-static const GsMap k_map1080 = { 90, 180, 270 * 32, 286 * 32, 290 * 32, 33, 576 };
-static GsMap s_map = { 80, 160, 240 * 32, 256 * 32, 260 * 32, 41, 512 };
+typedef struct { int fbp1, zbuf, stage_blk, clut_blk, texc0, slots, hmax, z24; } GsMap;
+static const GsMap k_map480 = { 80, 160, 240 * 32, 256 * 32, 260 * 32, 41, 512, 0 };
+static const GsMap k_map480z = { 80, 160, 320 * 32, 336 * 32, 340 * 32, 21, 512, 1 };
+static const GsMap k_map1080 = { 90, 180, 270 * 32, 286 * 32, 290 * 32, 33, 576, 0 };
+static GsMap s_map = { 80, 160, 240 * 32, 256 * 32, 260 * 32, 41, 512, 0 };
+int g_gs_z24;                                 /* PRECISION 24-BIT Z asked for (the 480-line map gives it) */
+static float s_zk = 1.0f;                     /* depths x this: 256 with a Z24 buffer */
+#ifdef Z24_AS_Z16
+static inline int zpsm(void) { return s_map.z24 ? 0x0A : 2; }   /* (test builds: the Z24 map with a 16-bit Z, Z16S beside CT16S) */
+#else
+static inline int zpsm(void) { return s_map.z24 ? 1 : 2; }   /* (ZBUF PSM: Z24, Z16) */
+#endif
+/* The targets' format. The GS pairs frame and Z formats in two groups
+ * (GS User's Manual 2.5.4): PSMCT16 only with PSMZ16; PSMCT16S, CT24, CT32
+ * with PSMZ16S, Z24, Z32. With the Z24 buffer the targets are PSMCT16S:
+ * the same 16-bit pixels and 80 pages, laid out the 32-bit way. */
+static inline int tpsm(void) { return s_map.z24 ? GS_PSM_16S : GS_PSM_16; }
+static inline int psm_at(int fbp) { return fbp == s_map.fbp1 || fbp == 0 ? tpsm() : GS_PSM_16; }   /* (a buffer at a target's page) */
 static void vram_image_frame(void);    /* gs_vram.c: end of frame (test check) */
 static int vram_image_clut(int x, int y, int n, uint64_t *texclut);  /* gs_vram.c: a palette from the image (CBP, 0: not there) */
 static void vram_store_init(void);
@@ -285,7 +308,7 @@ static void z_apply(int mode)
     if (mode == s_zmode_cur) return;
     s_zmode_cur = mode;
     ad(GS_REG_TEST_2, s_test_want | ztest_bits(mode));
-    ad(GS_REG_ZBUF_2, GS_SET_ZBUF(ZBUF_FBP, 2, mode != 1));
+    ad(GS_REG_ZBUF_2, GS_SET_ZBUF(ZBUF_FBP, zpsm(), mode != 1));
 }
 /* Primitives in the world without depths of their own (sprites, lines,
  * effect polygons: smoke, clouds, the engines' heat haze, flashes) are
@@ -336,17 +359,21 @@ int g_gs_depth = 1;
 static inline uint32_t zval_sz(float sz)
 {
     const float d = sz * 0.25f;
-    if (d <= 0.0f) return 65535u;
+    if (d <= 0.0f) return (uint32_t)(65535.0f * s_zk);
     const float l = 65535.0f - d;
-    if (!g_gs_depth) return l <= 1.0f ? 1u : (uint32_t)(65535.0f - (float)(uint32_t)d);
+    if (!g_gs_depth) {
+        if (!s_map.z24) return l <= 1.0f ? 1u : (uint32_t)(65535.0f - (float)(uint32_t)d);
+        return l <= 1.0f ? 1u : (uint32_t)(l * s_zk);
+    }
     const float r = Z_C / sz;
-    const float z = (l > 1.0f && l < r) ? l : r;
-    return z >= 65535.0f ? 65535u : z <= 1.0f ? 1u : (uint32_t)z;
+    const float z = ((l > 1.0f && l < r) ? l : r) * s_zk;
+    const float top = 65535.0f * s_zk;
+    return z >= top ? (uint32_t)top : z <= 1.0f ? 1u : (uint32_t)z;
 }
 /* the far land, its depth given as SZ / 4 (far_terrain.c's units) */
 static inline uint32_t zval_far4(uint32_t vz4)
 {
-    if (!g_gs_depth) { const uint32_t d = vz4 + 256u; return d >= 65535u ? 1u : 65535u - d; }   /* (classic: 1,024 SZ behind) */
+    if (!g_gs_depth) { const uint32_t d = vz4 + 256u; return d >= 65535u ? 1u : (65535u - d) * (uint32_t)s_zk; }   /* (classic: 1,024 SZ behind) */
     return zval_sz((float)vz4 * (4.0f * Z_FAR_F));
 }
 

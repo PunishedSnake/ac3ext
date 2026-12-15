@@ -469,7 +469,7 @@ static int img_from_target(int t, int sx, int sy, int dx, int dy, int w, int h, 
     ad(GS_REG_FBA_2, mask_set ? 1 : 0);
     ad(GS_REG_PABE, 0);
     ad(GS_REG_DTHE, 0);
-    ad(GS_REG_TEX0_2, GS_SET_TEX0(a->fbp * 32, target_fbw(), GS_PSM_16, 10, 10, 1, 1, 0, 0, 0, 0, 0));
+    ad(GS_REG_TEX0_2, GS_SET_TEX0(a->fbp * 32, target_fbw(), tpsm(), 10, 10, 1, 1, 0, 0, 0, 0, 0));
     ad(GS_REG_TEX1_2, GS_SET_TEX1(0, 0, 0, 0, 0, 0, 0));
     ad(GS_REG_CLAMP_2, GS_SET_CLAMP(0, 0, 0, 0, 0, 0));
     ad(GS_REG_PRIM, GS_SET_PRIM(6, 0, 1, 0, 0, 0, 1, 1, 0));  /* sprite, textured (UV), context 2, no blending */
@@ -521,7 +521,7 @@ void gsb_debug_dump_vram(unsigned n)
             const int bh = th - y < 32 ? th - y : 32;
             for (int x = 0; x < tw; x += 320) {
                 const int bw = tw - x < 320 ? tw - x : 320;
-                const uint16_t *src = gs_read_raw(GS_SET_BITBLTBUF(h->fbp * 32, target_fbw(), GS_PSM_16, 0, 0, 0), x, y, bw, bh);
+                const uint16_t *src = gs_read_raw(GS_SET_BITBLTBUF(h->fbp * 32, target_fbw(), tpsm(), 0, 0, 0), x, y, bw, bh);
                 for (int j = 0; j < bh; j++) memcpy(&band[j * 640 + x], src + j * bw, (size_t)bw * 2);
             }
             for (int j = 0; j < bh; j++) fwrite(&band[j * 640], 2, (size_t)tw, g);
