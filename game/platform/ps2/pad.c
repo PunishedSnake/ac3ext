@@ -15,6 +15,7 @@
  * values (its PS1 actuator buffer) go to the controller's motors.
  */
 #include "platform/machine.h"
+#include "core/mem.h"
 
 #include <libpad.h>
 #include <stdio.h>
@@ -240,3 +241,20 @@ void ps2_pad_poll(u32 field, struct psx_pad pads[2])
     if (s_test_ly != 0x80 || s_test_lx != 0x80) { pads[0].ly = pads[0].ry = s_test_ly; pads[0].lx = s_test_lx; pads[0].type = 0x73; }
 #endif
 }
+
+#ifdef AC3_TEST_SCRIPT
+/* Test builds, with each VRAM dump (VRAMDUMP.TXT): the guest's 2 MB of RAM
+ * as RAM_<field>.BIN, for working out the game's data formats offline
+ * (tools/assets/). Game data: stays on the user's side. */
+FILE *storage_open_mode(const char *name, const char *mode);
+void debug_dump_ram(unsigned n)
+{
+    char name[32];
+    snprintf(name, sizeof name, "RAM_%u.BIN", n);
+    FILE *f = storage_open_mode(name, "wb");
+    if (!f) return;
+    const u8 *p = mem_ptr(0x80000000u, 0x200000u);
+    if (p) fwrite(p, 1, 0x200000u, f);
+    fclose(f);
+}
+#endif

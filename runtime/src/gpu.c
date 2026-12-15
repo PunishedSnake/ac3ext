@@ -549,7 +549,12 @@ static void debug_vram_dumps(void)
         FILE *f = storage_open_mode("VRAMDUMP.TXT", "r");
         if (f) { unsigned v; while (n < 16 && fscanf(f, "%u", &v) == 1) at[n++] = v; fclose(f); }
     }
-    if (next < n && psx_field_count() >= at[next]) { gsb_debug_dump_vram(at[next]); next++; }
+    if (next < n && psx_field_count() >= at[next]) {
+        gsb_debug_dump_vram(at[next]);
+        extern void debug_dump_ram(unsigned) __attribute__((weak));   /* (game/platform/ps2/pad.c: guest RAM, for asset work) */
+        if (debug_dump_ram) debug_dump_ram(at[next]);
+        next++;
+    }
 }
 #endif
 void gpu_dma_linked_list(uint32_t addr) { ZONE(Z_GPU_LIST); PROF_D(uint32_t t0 = prof_now();) PROF_IN(4); gpu_dma_linked_list_impl(addr); gte_subpixel_frame();

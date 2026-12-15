@@ -159,3 +159,24 @@ mipmaps) is not pursued:
 - The PS1's 4-bit textures cannot be averaged into mipmaps without leaving
   the game's palettes.
 - The profile shows the terrain transform is not what limits the frame.
+
+## Maps (December 2026)
+
+`tools/assets/terrain_map.py` reads a mission map from the disc. Its
+docstring has the format. `list` names the map entries (57 of them, BPH 6
+to 63). For a map it writes a 16-bit height map and a colour map: the
+average of each quad's texture area through its palette, times its vertex
+colour.
+
+How a map is built:
+- **The grid:** 256 x 256 tiles, each 2048 units.
+- **The tile models:** a few hundred reusable ones (Mission 1: 432, 394 of
+  them used); the mountains are a handful of modules repeated.
+- **The images:** placed in PS1 VRAM by their headers, as the game loads
+  them.
+- **In RAM:** the whole map is resident during a mission, so the game does
+  not stream the map's geometry. The far terrain already draws any tile of
+  it.
+
+This is the ground work for a baked far mesh: a pack of low-polygon,
+textured distant terrain per map, drawn in the fog behind the game's tiles.

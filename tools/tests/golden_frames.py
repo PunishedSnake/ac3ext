@@ -136,7 +136,7 @@ def run(args, out, overrides):
         p = os.path.join(game, name)
         saved[name] = open(p, 'rb').read() if os.path.exists(p) else None
     for f in os.listdir(game):
-        if f.startswith(('VRAM_', 'TARGET_')) and f.endswith('.BIN'):
+        if f.startswith(('VRAM_', 'TARGET_', 'RAM_')) and f.endswith('.BIN'):
             os.remove(os.path.join(game, f))
     env = dict(os.environ)
     xvfb = None
@@ -180,6 +180,9 @@ def run(args, out, overrides):
             print('%s: %d GS packet check reports, first: %s' % (out, len(checks), checks[0].split('gs check: ')[-1]))
         got = []
         for f in sorted(os.listdir(game)):
+            if f.startswith('RAM_') and f.endswith('.BIN'):   # (guest RAM, test builds: for asset work)
+                shutil.move(os.path.join(game, f), os.path.join(out, f))
+                continue
             if f.startswith(('VRAM_', 'TARGET_')) and f.endswith('.BIN'):
                 shutil.move(os.path.join(game, f), os.path.join(out, f))
                 frame_png(os.path.join(out, f), os.path.join(out, f[:-4] + '.png'))
