@@ -40,6 +40,7 @@ enum SettingId {
     SET_HUD_WIDTH,       /* 16:9 only: the HUD at 4:3 (0), a little wider (1: the radar round), full width (2) */
     SET_MENU_MUSIC,      /* 0 Linkage in the menus, 1 Linkage (Sky mix) when the soundtrack has it */
     SET_DEPTH,           /* Z buffer values: 0 classic (linear in depth), 1 modern (reciprocal: exact across polygons) */
+    SET_AUTOLEVEL,       /* 0 off, 1 both rudder buttons (L2 + R2; L1 + R1 in a modern layout) level the aircraft, as in AC6-AC7 (flight.c) */
     SETTING_COUNT
 };
 

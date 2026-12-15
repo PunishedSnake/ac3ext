@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "logic/settings.h"
 
 #define K_CTL_STICK (0x800BD088u)
 
@@ -267,6 +268,25 @@ void player_controls(u32 e, u32 fp)
     const u32 pad = mem_r32(G_SCENE) + 288;
     if (mem_r32s(pad + 8) < 0) {
         controls_level(e, mem_r32(K_CTL_STICK), mem_r32(K_CTL), mem_r32(K_CTL_SURF), 0);
+        return;
+    }
+    /* AUTO-LEVEL: both rudder buttons together (L2 + R2 in the game's
+     * layout, L1 + R1 in a modern one; held together they would only cancel
+     * out) level the aircraft as in AC6-AC7:
+     * the game's own levelling autopilot rolls the wings level (through the
+     * shorter way, inverted included) and eases the nose to the horizon,
+     * while the throttle stays the player's */
+    if (g_setting[SET_AUTOLEVEL] && (mem_r32(pad + 8) & 0x60000000u) == 0x60000000u) {
+        const s32 bank = mem_r16s(e + 28), nose = mem_r16s(e + 24);
+        s32 pitch = 0, thr = 0;
+        if ((bank < 0 ? -bank : bank) < 2048) pitch = -16 * nose;
+        if ((nose < 0 ? -nose : nose) < 182) pitch >>= 1;
+        if (mem_r32(pad + 24) & 8u) thr = mem_r32s(pad + 40);
+        else {
+            if (mem_r32(pad + 8) & 0x8000000u) thr = 4096;
+            if (mem_r32(pad + 8) & 0x10000000u) thr -= 4096;
+        }
+        controls_level_tail(e, mem_r32(K_CTL_STICK), mem_r32(K_CTL), mem_r32(K_CTL_SURF), pitch, -4 * bank, thr);
         return;
     }
     if (mem_r32(pad) & 4u) {

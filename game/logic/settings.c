@@ -43,6 +43,7 @@ const SettingInfo k_settings[SETTING_COUNT] = {
     [SET_HUD_WIDTH]     = { "HUD WIDTH",     "hud_width",     PAGE_EXTRAS,  3, 1, k_hud_width },
     [SET_MENU_MUSIC]    = { "MENU MUSIC",    "menu_music",    PAGE_EXTRAS,  2, 1, k_menu_music },   /* (Linkage (Sky mix): from the 2024 soundtrack, new with Re-Sublimation) */
     [SET_DEPTH]         = { "DEPTH MODE",    "depth",         PAGE_DISPLAY, 2, 1, k_depth },   /* (runtime/src/gs/gs_core.c, zval_sz) */
+    [SET_AUTOLEVEL]     = { "AUTO-LEVEL", "autolevel",  PAGE_EXTRAS,  2, 1, k_off_on },   /* (logic/flight.c, player_controls) */
 };
 
 int g_setting[SETTING_COUNT];
