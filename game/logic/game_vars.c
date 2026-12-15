@@ -79,6 +79,8 @@ __attribute__((weak)) int display_far_vu_ok(void) { return 0; }
 __attribute__((weak)) void display_near_vu(u32 ot_entry, const FarVuFrame *frame, const FarVuTile *tiles, const u16 *slots, u32 n)
 { (void)ot_entry; (void)frame; (void)tiles; (void)slots; (void)n; }
 __attribute__((weak)) u32 display_texel(u32 tpage, u32 clut, u32 u, u32 v) { (void)tpage; (void)clut; (void)u; (void)v; return 0x808080u; }
+__attribute__((weak)) void display_far_mesh_frame(u32 ot_entry, const FarMeshFrame *f) { (void)ot_entry; (void)f; }
+__attribute__((weak)) int display_far_mesh_vu_ok(void) { return 0; }
 __attribute__((weak)) void display_far_mesh(u32 ot_entry, const FarMeshVert *vs, u32 nv, const u16 *strips, u32 nstrips)
 { (void)ot_entry; (void)vs; (void)nv; (void)strips; (void)nstrips; }
 __attribute__((weak)) void display_far_vu(u32 ot_entry, const FarVuFrame *frame, const FarVuTile *tiles, u32 n)

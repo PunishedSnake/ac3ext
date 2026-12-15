@@ -19,3 +19,9 @@ vu1_far_code:
 	.incbin VU1_FAR_BIN
 	.globl vu1_far_code_end
 vu1_far_code_end:
+	.align 4
+	.globl vu1_mesh_code
+vu1_mesh_code:
+	.incbin VU1_MESH_BIN
+	.globl vu1_mesh_code_end
+vu1_mesh_code_end:

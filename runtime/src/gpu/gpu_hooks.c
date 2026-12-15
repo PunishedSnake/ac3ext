@@ -53,14 +53,14 @@ int gpu_hud_squeeze(const RasterState *rs, int *centre, int *part)
  * buffer; each lapses like the HUD hint. */
 static struct { uint32_t node; const uint32_t *words; uint32_t count; int lists;
                 const FarVuFrame *vf; const FarVuTile *vt; uint32_t vn;
-                const FarMeshVert *mv; const uint16_t *ms; uint32_t mvn, msn; } s_far[2];
+                const FarMeshVert *mv; const uint16_t *ms; uint32_t mvn, msn; const FarMeshFrame *mf; } s_far[2];
 static int s_hooks;            /* any of the hooks below may be active */
 
 void display_far_list(uint32_t ot_entry, const uint32_t *words, uint32_t count)
 {
     int k = s_far[0].node == ot_entry ? 0 : s_far[1].node == ot_entry ? 1 : (s_far[0].lists <= s_far[1].lists ? 0 : 1);
     s_far[k].node = ot_entry; s_far[k].words = words; s_far[k].count = count; s_far[k].lists = 3;
-    s_far[k].vn = 0; s_far[k].mvn = s_far[k].msn = 0;
+    s_far[k].vn = 0; s_far[k].mvn = s_far[k].msn = 0; s_far[k].mf = NULL;
     s_hooks = 1;
 }
 
@@ -70,6 +70,22 @@ void display_far_mesh(uint32_t ot_entry, const FarMeshVert *v, uint32_t nv, cons
 {
     for (int k = 0; k < 2; k++)
         if (s_far[k].node == ot_entry && s_far[k].lists) { s_far[k].mv = v; s_far[k].mvn = nv; s_far[k].ms = strips; s_far[k].msn = nstrips; }
+}
+
+/* ...its vertices unprojected (FarMeshVertV), for VU1, with these numbers */
+void display_far_mesh_frame(uint32_t ot_entry, const FarMeshFrame *f)
+{
+    for (int k = 0; k < 2; k++)
+        if (s_far[k].node == ot_entry && s_far[k].lists) s_far[k].mf = f;
+}
+int display_far_mesh_vu_ok(void)
+{
+#ifdef AC3_GS
+    int gsb_far_mesh_vu_ok(void);
+    return gsb_far_mesh_vu_ok();
+#else
+    return 0;
+#endif
 }
 
 /* The game's own tiles that VU1 takes whole (far_terrain.c, near_vu_*).
@@ -690,7 +706,7 @@ static inline void hud_node(uint32_t addr)
             const int keep_check = s_rs.mask_check;
             if (s_far[k].msn) s_rs.mask_check = 0;
 #ifdef AC3_GS
-            if (s_far[k].msn) gsb_far_mesh(&s_rs, s_far[k].mv, s_far[k].mvn, s_far[k].ms, s_far[k].msn);
+            if (s_far[k].msn) gsb_far_mesh(&s_rs, s_far[k].mv, s_far[k].mvn, s_far[k].ms, s_far[k].msn, s_far[k].mf);
 #endif
             if (s_far[k].count) run_far(s_far[k].words, s_far[k].count);
 #ifdef AC3_GS

@@ -1,0 +1,95 @@
+; runtime/src/vu/vu1_mesh.vsm - VU1 microprogram: the far land's mesh (view
+; distance option), projected and hazed on VU1 (runtime/src/gs/gs_far_mesh.c).
+;
+; One call draws one triangle strip (or a piece of a long one). The EE sends
+; each vertex as its position relative to the camera (world axes) and its
+; colour; VU1 turns it, projects it, mixes the colour into the haze by view
+; depth (the terrain's fog bands, linear) and fades the far end out with
+; alpha, then kicks the strip.
+;
+; VU1 data memory:
+;   0..2   view rotation columns (r00 r10 r20 0), (r01 r11 r21 0), (r02 r12 r22 0)
+;   3      projection (AX, AY, BX, BY): GS X = vx / vz AX + BX (pixels), same in Y
+;   4      (-, -, band0, alpha0): where the haze and the fade start (view depth)
+;   5      (-, -, 1 / band length, 1 / fade length)
+;   6      the haze colour (r, g, b, -) 0..255
+;   7      (3, 128, 0, 2)
+;   8      (4095, 4095, 0, 0): the GS coordinate limit (pixels)
+;   9      integers: (vertices, -, -, -)
+;   10     the strip's GIF tag (PACKED, NREG 2: RGBAQ, XYZ2; EOP; PRIM)
+;   16+2v  vertex v: (x, y, z, -) floats, then (r, g, b, -) integers (V4-8)
+;   496    the packet: the tag, then RGBAQ, XYZ2 per vertex
+		.vu
+		.align 4
+		.global	vu1_mesh_start
+		.global	vu1_mesh_end
+vu1_mesh_start:
+	NOP					lq VF01, 0(VI00)
+	NOP					lq VF02, 1(VI00)
+	NOP					lq VF03, 2(VI00)
+	NOP					lq VF04, 3(VI00)
+	NOP					lq VF05, 4(VI00)
+	NOP					lq VF07, 5(VI00)
+	NOP					lq VF06, 6(VI00)
+	NOP					lq VF09, 7(VI00)
+	NOP					lq VF22, 8(VI00)
+	NOP					lq VF23, 10(VI00)
+	NOP					ilw.x VI01, 9(VI00)
+	NOP					iaddiu VI02, VI00, 16
+	NOP					iaddiu VI03, VI00, 497
+	sub VF08, VF00, VF00			sq VF23, 496(VI00)
+	NOP					NOP
+	addx.w VF18, VF08, VF09x		NOP	; (3 in w)
+	addy.w VF24, VF08, VF09y		NOP	; (128 in w)
+mloop:
+	NOP					lq.xyz VF10, 0(VI02)
+	NOP					lq VF11, 1(VI02)
+	mulax.xyz ACC, VF01, VF10x		NOP
+	madday.xyz ACC, VF02, VF10y		NOP
+	maddz.xyz VF12, VF03, VF10z		NOP
+	itof0 VF11, VF11			NOP
+	NOP					NOP
+	NOP					NOP
+	maxz.zw VF14, VF08, VF12z		div Q, VF00w, VF12z
+	; the haze (z) and the fade (w): (vz - start) / length, 0..1
+	sub.zw VF14, VF14, VF05			NOP
+	mul.zw VF14, VF14, VF07			NOP
+	max.zw VF14, VF14, VF08			NOP
+	miniw.zw VF14, VF14, VF00w		NOP
+	; alpha = 128 - 128 a a (3 - 2 a)
+	mulw.w VF16, VF14, VF14w		NOP
+	mulw.w VF17, VF14, VF09w		NOP
+	sub.w VF17, VF18, VF17			NOP
+	mul.w VF16, VF16, VF17			NOP
+	muly.w VF16, VF16, VF09y		NOP
+	sub.w VF19, VF24, VF16			NOP
+	; the colour into the haze
+	sub.xyz VF20, VF06, VF11		NOP
+	mulz.xyz VF20, VF20, VF14z		NOP
+	add.xyz VF20, VF11, VF20		NOP
+	add.w VF20, VF08, VF19			NOP
+	ftoi0 VF20, VF20			waitq
+	; the screen position
+	mulq.xy VF21, VF12, Q			NOP
+	mul.xy VF21, VF21, VF04			NOP
+	addz.x VF21, VF21, VF04z		NOP
+	addw.y VF21, VF21, VF04w		NOP
+	sub.zw VF21, VF21, VF21			NOP
+	max.xy VF21, VF21, VF08			NOP
+	mini.xy VF21, VF21, VF22		NOP
+	ftoi4 VF21, VF21			NOP
+	NOP					sq VF20, 0(VI03)
+	NOP					sq VF21, 1(VI03)
+	NOP					iaddiu VI02, VI02, 2
+	NOP					iaddiu VI03, VI03, 2
+	NOP					isubiu VI01, VI01, 1
+	NOP					NOP
+	NOP					ibgtz VI01, mloop
+	NOP					NOP
+	NOP					iaddiu VI04, VI00, 496
+	NOP					NOP
+	NOP					xgkick VI04
+	NOP[E]					NOP
+	NOP					NOP
+		.align 4
+vu1_mesh_end:

@@ -25,9 +25,10 @@ static float s_vb_zmul, s_vb_zadd;
 /* the open batch's vertices, one array per UNPACK (the PS1's words) */
 static uint32_t s_vc[VU_BATCH_MAX], s_vxy[VU_BATCH_MAX], s_vuv[VU_BATCH_MAX], s_vex[2 * VU_BATCH_MAX];
 extern const uint8_t vu1_tris_code[], vu1_tris_code_end[], vu1_terrain_code[], vu1_terrain_code_end[];
-extern const uint8_t vu1_far_code[], vu1_far_code_end[];
+extern const uint8_t vu1_far_code[], vu1_far_code_end[], vu1_mesh_code[], vu1_mesh_code_end[];
 #define VU_TERRAIN_PROG 256                   /* places in VU1 micro memory (instructions) */
 #define VU_FAR_PROG     512
+#define VU_MESH_PROG    1024
 int g_gs_vu1 = 0;                             /* (development switch: 0 = EE-built packets) */
 
 #define VIF_STCYCL(cl, wl) (0x01000000u | (wl) << 8 | (cl))
@@ -126,5 +127,6 @@ static void gsb_vu_upload(void)
     gsb_vu_upload_prog(vu1_tris_code, vu1_tris_code_end, 0);
     gsb_vu_upload_prog(vu1_terrain_code, vu1_terrain_code_end, VU_TERRAIN_PROG);
     gsb_vu_upload_prog(vu1_far_code, vu1_far_code_end, VU_FAR_PROG);
+    gsb_vu_upload_prog(vu1_mesh_code, vu1_mesh_code_end, VU_MESH_PROG);
 }
 

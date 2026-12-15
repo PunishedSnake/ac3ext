@@ -103,10 +103,10 @@ $(BUILD)/runtime/src/vu/%.bin: runtime/src/vu/%.vsm
 	$(DVP_AS) -o $(@:.bin=.o) $<
 	$(DVP_OBJCOPY) -O binary -j .vutext $(@:.bin=.o) $@
 
-$(BUILD)/runtime/src/vu_blobs.o: runtime/src/vu_blobs.S $(BUILD)/runtime/src/vu/vu1_tris.bin $(BUILD)/runtime/src/vu/vu1_terrain.bin $(BUILD)/runtime/src/vu/vu1_far.bin
+$(BUILD)/runtime/src/vu_blobs.o: runtime/src/vu_blobs.S $(BUILD)/runtime/src/vu/vu1_tris.bin $(BUILD)/runtime/src/vu/vu1_terrain.bin $(BUILD)/runtime/src/vu/vu1_far.bin $(BUILD)/runtime/src/vu/vu1_mesh.bin
 	@mkdir -p $(dir $@)
 	$(EE_CC) -DVU1_TRIS_BIN='"$(BUILD)/runtime/src/vu/vu1_tris.bin"' -DVU1_TERRAIN_BIN='"$(BUILD)/runtime/src/vu/vu1_terrain.bin"' \
-	    -DVU1_FAR_BIN='"$(BUILD)/runtime/src/vu/vu1_far.bin"' -c $< -o $@
+	    -DVU1_FAR_BIN='"$(BUILD)/runtime/src/vu/vu1_far.bin"' -DVU1_MESH_BIN='"$(BUILD)/runtime/src/vu/vu1_mesh.bin"' -c $< -o $@
 
 clean:
 	rm -rf $(BUILD)

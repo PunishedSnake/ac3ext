@@ -21,7 +21,9 @@
  * do (fog_table: with the view distance they start a quarter farther and
  * end at the mesh's horizon), linearly by view depth, and the last 15%
  * fades out with alpha into the sky; from a table made per frame.
- * Projection runs on VU0 (macro mode). The mesh starts under the detailed
+ * VU1 projects and hazes it (runtime/src/vu/vu1_mesh.vsm): the EE hands
+ * over the corners relative to the camera; without VU1 (a screen fade) the
+ * EE projects on VU0 (macro mode) and hazes from the table, as before. The mesh starts under the detailed
  * tiles (the game's, and far_terrain.c's out to 1.75x/2x/2.5x), whose fades
  * blend them into it.
  *
@@ -226,7 +228,18 @@ static FarMeshVert s_verts[2][FM_MAX_VERTS];
 static u16 s_strips[2][FM_MAX_STRIPS];
 
 /* a projected grid vertex of the current edge rows */
-typedef struct { s32 x16, y16; u32 rgba; u8 ok; } FmPoint;
+typedef struct { s32 x16, y16; u32 rgba; u8 ok; float rx, ry, rz; } FmPoint;   /* (VU1: rx, ry, rz and the colour in rgba) */
+
+/* VU1 projects and hazes the mesh (runtime/src/vu/vu1_mesh.vsm) when the
+ * renderer can: the EE only finds the land's corners. 0: the EE does it all,
+ * as before. */
+#ifndef FAR_MESH_VU
+#define FAR_MESH_VU 1
+#endif
+int g_far_mesh_vu = FAR_MESH_VU;
+static int s_vu;
+int display_far_mesh_vu_ok(void);
+void display_far_mesh_frame(u32 ot_entry, const FarMeshFrame *f);
 
 typedef struct {
     float r[3][3], h, ofx, ofy, squeeze;
@@ -284,20 +297,24 @@ static void vu0_frame(const FmFrame *f)
 }
 #endif
 
-static u32 s_st_corner, s_st_pcyc, s_st_ptime;
 static void project(const FmFrame *f, s32 gx, s32 gz, s32 step, FmPoint *out)
 {
     (void)step;
     ++s_st_proj;
     out->ok = 0;
-    const u32 tc0 = fm_cycles();
     const FmCorner *cr = corner(gx, gz);
-    s_st_corner += fm_cycles() - tc0;
     if (cr->state != 1) return;
     static float rel[4] __attribute__((aligned(16)));
     rel[0] = (float)((gx - 128) * FM_TILE - f->cam_x);
     rel[1] = f->ry + (float)cr->y;
     rel[2] = (float)((gz - 128) * FM_TILE - f->cam_z);
+    if (s_vu) {   /* (VU1 does the rest; only what is behind the eye is dropped here) */
+        if (f->r[2][0] * rel[0] + f->r[2][1] * rel[1] + f->r[2][2] * rel[2] < 256.0f) return;
+        out->rx = rel[0]; out->ry = rel[1]; out->rz = rel[2];
+        out->rgba = cr->rgb;
+        out->ok = 1;
+        return;
+    }
     float vz, sx, sy;
 #ifdef _EE
     static float o[8] __attribute__((aligned(16)));
@@ -382,7 +399,15 @@ void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, 
         const u32 haze = mem_r32(mem_r32(mem_r32(G_WORLD) + 580) + 8);
         for (u32 c = 0; c < 3; ++c) f.fc8i[c] = (haze >> (8 * c)) & 255u;
     }
-    { const u32 tl = fm_cycles(); lut_build(&f, inner, outer); s_st_pcyc += fm_cycles() - tl; }
+    s_vu = g_far_mesh_vu && display_far_mesh_vu_ok();
+    static FarMeshFrame s_mf[2];
+    if (s_vu) {
+        FarMeshFrame *m = &s_mf[buf];
+        for (u32 i = 0; i < 3; ++i) for (u32 j = 0; j < 3; ++j) m->r[i][j] = r[i][j];
+        m->h = h; m->ofx = ofx; m->ofy = ofy; m->squeeze = squeeze;
+        m->band0 = f.band0; m->band_inv = f.band_inv; m->alpha0 = f.alpha0; m->alpha_inv = f.alpha_inv;
+        m->haze = f.fc8i[0] | f.fc8i[1] << 8 | f.fc8i[2] << 16;
+    } else lut_build(&f, inner, outer);
 #ifdef _EE
     vu0_frame(&f);
 #endif
@@ -465,9 +490,7 @@ void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, 
                     if (stamp[slot][j] == key) continue;
                     stamp[slot][j] = key;
                     const s32 ga = rows[k] * step, gb = b * step;
-                    const u32 tp = fm_cycles();
                     project(&f, along_z ? gb : ga, along_z ? ga : gb, step, &edge[slot][j]);
-                    s_st_ptime += fm_cycles() - tp;
                 }
             }
             #define PT(k, b) (&e[k][(u32)((b) - (cb - n)) & (FM_W - 1)])
@@ -484,8 +507,13 @@ void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, 
                 for (s32 c = start; c <= b; ++c)
                     for (u32 k = 0; k < 2; ++k) {
                         const FmPoint *p = PT(k, c);
-                        FarMeshVert *o = &vo[nv++];
-                        o->x16 = p->x16; o->y16 = p->y16; o->rgba = p->rgba; o->pad = 0;
+                        if (s_vu) {
+                            FarMeshVertV *o = (FarMeshVertV *)&vo[nv++];
+                            o->x = p->rx; o->y = p->ry; o->z = p->rz; o->rgb = p->rgba;
+                        } else {
+                            FarMeshVert *o = &vo[nv++];
+                            o->x16 = p->x16; o->y16 = p->y16; o->rgba = p->rgba; o->pad = 0;
+                        }
                     }
                 so[ns++] = (u16)len;
             }
@@ -495,13 +523,14 @@ void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, 
     }
 full:
     display_far_mesh(ot_entry, vo, nv, so, ns);
+    display_far_mesh_frame(ot_entry, s_vu ? &s_mf[buf] : NULL);
 #ifdef AC3_TEST_SCRIPT
     {
         extern void rt_log(const char *fmt, ...);
         static u32 calls;
-        if (!(calls++ % 120)) rt_log("far mesh: %u vertices, %u strips, %d..%d, %u projected, %u us (corners %u us, lut %u us, project %u us)\n", nv, ns, (s32)inner, (s32)outer,
-                                 s_st_proj, (fm_cycles() - t0) / 295, s_st_corner / 295, s_st_pcyc / 295, s_st_ptime / 295);
-        s_st_proj = 0; s_st_corner = 0; s_st_pcyc = 0; s_st_ptime = 0;
+        if (!(calls++ % 120)) rt_log("far mesh: %u vertices, %u strips, %d..%d, %u projected, %u us%s\n", nv, ns, (s32)inner, (s32)outer,
+                                 s_st_proj, (fm_cycles() - t0) / 295, s_vu ? " (VU1)" : "");
+        s_st_proj = 0;
     }
 #endif
 }
