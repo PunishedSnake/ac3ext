@@ -258,6 +258,27 @@ int texpack_lookup(int x0, int y0, int x1, int y1, int depth, TexRepInfo *out)
     return 0;
 }
 
+/* The live images inside PS1 VRAM (x0, y0)..(x1, y1) inclusive (a texture
+ * page) whose replacements keep the game's palette (formats 3 and 4) at 2x:
+ * up to max of them into out; how many. (gs_texrep.c builds a 2x page of
+ * them for the VU1 terrain.) */
+int texpack_page_images(int x0, int y0, int x1, int y1, TexRepInfo *out, int max)
+{
+    int n = 0;
+    if (!s_rep_px) return 0;
+    for (int i = 0; i < s_nlive && n < max; i++) {
+        const TexLive *l = &s_live[i];
+        if (l->x < x0 || l->y < y0 || l->x + l->w - 1 > x1 || l->y + l->h - 1 > y1) continue;
+        const TexRec *r = &s_rec[l->rec];
+        if (!s_rep_px[l->rec] || r->scale != 2 || (r->flags & 0xFF) != 3) continue;
+        TexRepInfo *o = &out[n++];
+        o->rec = l->rec; o->x = l->x; o->y = l->y; o->scale = 2;
+        o->tw = (int16_t)(r->w * 4 * 2); o->th = (int16_t)(r->h * 2); o->fmt = 3; o->pal_n = 0; o->pal_hash = 0;
+        o->pixels = s_rep_px[l->rec];
+    }
+    return n;
+}
+
 /* a version that changes whenever the live set or palettes change (the GS
  * backend's memo) */
 uint32_t texpack_version(void)

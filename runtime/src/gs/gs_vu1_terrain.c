@@ -52,6 +52,7 @@ void gsb_vu_terrain(RasterState *rs, const VutQuad *const *quads, int n, const V
         z_apply(1);
     }
     int blocks[VUT_MATS];
+    s_rep_batch = s_rep_clock + 1;   /* (gs_texrep.c: 2x pages used from here on stay) */
     /* Pin every page until the material table is complete, cache hits and
      * the slots of multi-slot pages included. */
     for (int size = 2; size >= 0; size--) {                /* (larger pages first: they need aligned runs) */
@@ -77,6 +78,8 @@ void gsb_vu_terrain(RasterState *rs, const VutQuad *const *quads, int n, const V
         } else {
             const int cbp = clut_ref(r.clut_x, r.clut_y, r.tp_depth == 0 ? 16 : 256, &texclut[m]);
             tex0[m] = GS_SET_TEX0(blk, 4, r.tp_depth == 0 ? GS_PSM_4 : GS_PSM_8, 8, 8, 1, raw, cbp, GS_PSM_16, 1, 0, 1);
+            const int hd = r.tp_depth == 0 ? texrep_page(r.tp_x, r.tp_y) : -1;   /* HD ground: the page at 2x (gs_texrep.c) */
+            if (hd >= 0) tex0[m] = GS_SET_TEX0(hd, 8, GS_PSM_4, 9, 9, 1, raw, cbp, GS_PSM_16, 1, 0, 1);
         }
         alpha[m] = semi ? modes[r.semi_mode & 3] : GS_SET_ALPHA(0, 1, 2, 1, 0x80);
         zbuf[m] = GS_SET_ZBUF(ZBUF_FBP, 2, semi);

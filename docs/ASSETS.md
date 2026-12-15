@@ -59,8 +59,8 @@ recognised by its content, not by where it goes.
     fits.
   - 2 MB of EE memory holds the replacements of the images in VRAM. The
     release ELF leaves about 5 MB of the 32 for heap and stack.
-  - Terrain drawn by the VU1 terrain program keeps its originals; stage 3
-    replaces that path.
+  - Terrain drawn by the VU1 terrain program uses whole 2x pages instead
+    (below).
 
   **Tests** (headless, the test flight):
   - A pack of plain 2x upscales of every image replaces 97% of the textured
@@ -129,3 +129,33 @@ every frame, and are drawn as 2D sprites that the GS already takes cheaply.
 | 1. Texture pack | About 1 week | Golden-frame tests |
 | 2. VU1 meshes and LOD | 2 to 3 weeks | Stage 1 (textures by record) |
 | 3. Terrain takeover | About 3 weeks | Stage 1; reciprocal depth (done) |
+
+## HD ground (December 2026: what stage 3 became)
+
+The VU1 terrain program samples whole texture pages: its coordinates are
+fractions of the page. So for it, a 4-bit page that holds 2x replacements
+in the game's own palette (formats 3) becomes a 2x page
+(`runtime/src/gs/gs_texrep.c`, `texrep_page`):
+- the page's texels doubled, from the EE's VRAM copy;
+- the replacements laid over them;
+- uploaded as one 512x512 PSMT4 texture (four of the replacement slots)
+  and drawn with the page's own palette. The game's palette swaps per depth
+  band still apply.
+
+Up to four such pages are kept. They are rebuilt when the page's pixels or
+the set of loaded images change, and none used by the terrain batch being
+built is evicted. The replacement area is 20 slots (640 KB) when a pack has
+replacements.
+
+**Tests** (headless):
+- Plain 2x upscales: 0.022% of pixels differ, as for stage 1b.
+- A pack with every index scrambled changes 82% of the ground's pixels,
+  which shows the 2x pages are what is drawn.
+
+The original stage 3 plan (a heightfield mesh of our own, atlases with
+mipmaps) is not pursued:
+- AC3's terrain is not a heightfield in the files: it is the game's own
+  polygon tiles.
+- The PS1's 4-bit textures cannot be averaged into mipmaps without leaving
+  the game's palettes.
+- The profile shows the terrain transform is not what limits the frame.
