@@ -175,6 +175,9 @@ def run(args, out, overrides):
             proc.wait(10)
         except subprocess.TimeoutExpired:
             proc.kill()
+        checks = [l.rstrip() for l in open(log_path, errors='replace') if 'gs check:' in l]
+        if checks:   # (runtime/src/gs/gs_check.c: register writes the GS would misread)
+            print('%s: %d GS packet check reports, first: %s' % (out, len(checks), checks[0].split('gs check: ')[-1]))
         got = []
         for f in sorted(os.listdir(game)):
             if f.startswith(('VRAM_', 'TARGET_')) and f.endswith('.BIN'):

@@ -637,8 +637,10 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
     *GS_REG_BGCOLOR = GS_SET_BGCOLOR(0, 0, 0);
 }
 
+static void gs_map_check(void);   /* gs_check.c */
 int gsb_init(void)
 {
+    gs_map_check();
     if (AddIntcHandler(INTC_VBLANK_S, vsync_handler, 0) < 0)
         rt_fatal("GS: cannot install vertical blank handler");
     EnableIntc(INTC_VBLANK_S);
