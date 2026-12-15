@@ -45,6 +45,9 @@ enum SettingId {
     SET_HIGH_G,          /* Modern only: 0 off, 1 High-G turn (L2 + R2 and pull) with strain, 2 without the falloff (flight.c) */
     SET_STICK,           /* 0 the game's stick handling, 1 linear, 2 smooth, 3 precise: radial dead zone and response curve (main_loop.c) */
     SET_RUMBLE,          /* 0 off, 1 low, 2 the game's own strength */
+    SET_BLOOM,           /* 0 off, 1 soft, 2 strong (runtime/src/gs/gs_post.c) */
+    SET_MOTION_BLUR,     /* 0 off, 1 low, 2 high */
+    SET_SCANLINES,       /* 0 off, 1 on (480-line pictures) */
     SETTING_COUNT
 };
 

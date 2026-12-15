@@ -82,6 +82,8 @@ void platform_settings_apply(void)
     g_gs_zbuffer = g_setting[SET_ZBUFFER];
     g_gs_perspective = g_setting[SET_PERSPECTIVE];
     g_gs_depth = g_setting[SET_DEPTH];
+    { extern int g_gs_bloom, g_gs_mblur, g_gs_scanlines;   /* (runtime/src/gs/gs_post.c) */
+      g_gs_bloom = g_setting[SET_BLOOM]; g_gs_mblur = g_setting[SET_MOTION_BLUR]; g_gs_scanlines = g_setting[SET_SCANLINES]; }
     g_gs_dither = g_setting[SET_DITHER];
     g_gs_output = g_setting[SET_OUTPUT];
     g_gs_wide = g_setting[SET_WIDESCREEN];

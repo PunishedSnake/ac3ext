@@ -669,6 +669,9 @@ static inline void hud_node(uint32_t addr)
             if (s_nears[k].lists && s_nears[k].next < s_nears[k].n) near_flush(&s_nears[k], 0);
         if (!s_cmd_len) key_flush_all();
         vut_finish();
+#ifdef AC3_GS
+        { void gsb_post_world(void); if (!s_in_hud) gsb_post_world(); }   /* (bloom, motion blur: gs_post.c) */
+#endif
         s_in_hud = 1; s_world_on = 0; s_walk_pl = NULL; gsb_set_world_z(0); gsb_set_entry(-1); }
     for (int k = 0; k < 2; k++)
         if (s_far[k].lists && addr == s_far[k].node && !s_cmd_len) {

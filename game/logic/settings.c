@@ -24,6 +24,8 @@ static const char *const k_controls[] = { "ORIGINAL", "MODERN" };
 static const char *const k_high_g[] = { "OFF", "ON", "NO FALLOFF" };
 static const char *const k_stick[] = { "ORIGINAL", "LINEAR", "SMOOTH", "PRECISE" };
 static const char *const k_rumble[] = { "OFF", "LOW", "FULL" };
+static const char *const k_bloom[] = { "OFF", "SOFT", "STRONG" };
+static const char *const k_mblur[] = { "OFF", "LOW", "HIGH" };
 /* 4:3 keeps the HUD's shape on a 16:9 picture; the radar's art is a little
  * taller than wide (about 0.92), so 13/16 makes it round, the rest of the HUD
  * 8% wider; full: the HUD across the whole 16:9 width */
@@ -51,6 +53,9 @@ const SettingInfo k_settings[SETTING_COUNT] = {
     [SET_HIGH_G]        = { "HIGH-G TURN",   "high_g",        PAGE_EXTRAS,  3, 1, k_high_g },     /* (flight.c; Modern controls only) */
     [SET_STICK]         = { "STICK RESPONSE", "stick",        PAGE_EXTRAS,  4, 0, k_stick },      /* (main_loop.c; the menu draws the curve) */
     [SET_RUMBLE]        = { "VIBRATION",     "rumble",        PAGE_EXTRAS,  3, 2, k_rumble },
+    [SET_BLOOM]         = { "BLOOM",         "bloom",         PAGE_DISPLAY, 3, 0, k_bloom },     /* (runtime/src/gs/gs_post.c) */
+    [SET_MOTION_BLUR]   = { "MOTION BLUR",   "motion_blur",   PAGE_DISPLAY, 3, 0, k_mblur },
+    [SET_SCANLINES]     = { "SCANLINES",     "scanlines",     PAGE_DISPLAY, 2, 0, k_off_on },
     [SET_AUTOLEVEL]     = { "AUTO-LEVEL", "autolevel",  PAGE_EXTRAS,  2, 1, k_off_on },   /* (logic/flight.c, player_controls) */
 };
 

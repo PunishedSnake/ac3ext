@@ -52,8 +52,9 @@ static void vs_put(int x, int y, int w, int h, const uint16_t *src, int stride);
 #define TEXC_BLOCK0    (s_map.texc0)
 #define TEXC_SLOT_BLKS 128        /* 32 KB per slot: a 256x256 PSMT4 page; PSMT8 takes two, a 15-bit page four (aligned) */
 #define TEXC_SLOTS_MAX 41
-static int s_rep_slots;           /* the top slots kept for replacement images (gs_texrep.c) */
-#define TEXC_SLOTS     (s_map.slots - s_rep_slots)
+static int s_rep_slots;           /* slots kept for replacement images (gs_texrep.c), after the page cache's */
+static int s_post_slots;          /* the top slots kept for MOTION BLUR's world history (gs_post.c) */
+#define TEXC_SLOTS     (s_map.slots - s_rep_slots - s_post_slots)
 
 /* ---- the GS stream: one VIF1 DMA stream ----
  * Everything for the GS goes through VIF1, in order: GIF packets (register
@@ -222,6 +223,7 @@ static int s_fba = -1, s_dthe = -1, s_pabe = -1;
  * (context 1 is not used for drawing). */
 typedef struct { int valid, x, y, w, h, fbp; } HiresTarget;
 static HiresTarget s_hr[2] = { { 0, 0, 0, 0, 0, 0 }, { 0, 0, 0, 0, 0, 80 } };
+static uint8_t s_hr_drawn[2];   /* drawn into since its last scanlines (gs_post.c) */
 /* Target scale per axis, 16.16: 2x (480 lines), 1x (RESOLUTION 240 LINES),
  * or 720p: 640 / 480 across (16:9 / 4:3) by 720 lines down. */
 static int32_t s_sfx = 2 << 16, s_sfy = 2 << 16;

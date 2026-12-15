@@ -203,6 +203,9 @@ game folder when the page closes; the file can still be edited by hand.
 | EXTRAS | HUD WIDTH | `hud_width` | WIDER, 4:3, FULL (16:9 only) |
 | EXTRAS | MENU MUSIC | `menu_music` | SKY MIX (Linkage (Sky mix), if the soundtrack has it), ORIGINAL |
 | DISPLAY | DEPTH MODE | `depth` | MODERN (linear near, reciprocal far), CLASSIC |
+| DISPLAY | BLOOM | `bloom` | OFF, SOFT, STRONG (the brightest parts glow; GS-only, before the HUD) |
+| DISPLAY | MOTION BLUR | `motion_blur` | OFF, LOW, HIGH (a quarter-size history of the world, without the HUD, laid over it) |
+| DISPLAY | SCANLINES | `scanlines` | OFF, ON (every other line of the 480-line picture darkened, HUD included) |
 | EXTRAS | CONTROLS | `controls` | ORIGINAL, MODERN (analog DualShock 2: R2/L2 pressure throttle/air brake, L1/R1 pressure rudder, Square light press radar zoom, full press map) |
 | EXTRAS | HIGH-G TURN | `high_g` | ON (Modern: L2+R2 past half and pull; strain fades the extra agility), OFF, NO FALLOFF |
 | EXTRAS | STICK RESPONSE | `stick` | ORIGINAL, LINEAR, SMOOTH, PRECISE (radial dead zone and curve; the page draws the curve) |

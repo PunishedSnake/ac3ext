@@ -23,6 +23,7 @@ static uint64_t s_tex1_2 = ~0ull;                    /* TEX1_2 shadow (filtering
 static void hires_bind(int t, int cx0, int cy0, int cx1, int cy1)
 {
     const HiresTarget *h = &s_hr[t];
+    s_hr_drawn[t] = 1;
     if (s_hr_cur != t) {
         s_hr_cur = t;
         ad(GS_REG_FRAME_2, GS_SET_FRAME(h->fbp, target_fbw(), GS_PSM_16, 0));

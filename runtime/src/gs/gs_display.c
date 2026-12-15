@@ -462,6 +462,7 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
     s_state_epoch++;
     s_clut_frame = s_use_clock;
     texrep_frame();
+    post_frame_start();
     static const int widths[4] = { 256, 320, 512, 640 };
     int w = (disp_mode & 0x40) ? 368 : widths[disp_mode & 3];
     int interlaced = (disp_mode & 0x24) == 0x24;
@@ -564,6 +565,7 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
             { static int n; if (n++ < 40) rt_log("gs: target %d for framebuffer %d,%d %dx%d (%dx%d)\n", hr, x0, y0, w, th, sxp(w), syp(th)); }
 #endif
         }
+        gs_post_present(hr, h);   /* (SCANLINES: gs_post.c) */
     }
     vram_image_frame();
     finish_frame();
