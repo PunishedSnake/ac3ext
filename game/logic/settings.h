@@ -50,6 +50,7 @@ enum SettingId {
     SET_SCANLINES,       /* 0 off, 1 on (480-line pictures) */
     SET_MODEL_DETAIL,    /* models' detail-switch distances: 0 the game's, 1 2x, 2 4x (logic/ports/exe_c/model_prepare.c) */
     SET_TEXCACHE,        /* 0 pages (the page cache alone, as before), 1 images too (runtime/src/gs/gs_imgcache.c) */
+    SET_TERRAIN_VARIETY, /* 0 off, 1 colour (macro variation), 2 colour and texture turns (logic/terrain_variety.c) */
     SETTING_COUNT
 };
 

@@ -4,6 +4,7 @@
  */
 #include "logic/port.h"
 #include "ac3/zone.h"
+#include "logic/terrain_variety.h"
 
 #define K_SCRATCH (0x1F800000u)
 
@@ -15,6 +16,7 @@ int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz);
 void near_vu_end(int main);
 
 #define K_END_TILES (0x00200000u)
+int g_tv_tile;   /* the current tile has TERRAIN VARIETY changes (terrain_polygons.c) */
 #define K_FIRST_IN_ROW (0x00400000u)
 
 /* 8005E4CC */
@@ -29,6 +31,7 @@ u32 terrain_tile_list(u32 grid, u32 outline, u32 output)
     mem_w32(FRAME_AT(frame, 8), mem_r32(outline + 56));
     mem_w32(FRAME_AT(frame, 0), mem_r32(outline + 60));
     u32 previousMask = 0;
+    const u32 list0 = output;
     s16 border(u32 index) {
         if (((s16)(index)) < 0) index &= 7u;
         if (((s16)(index)) >= 256) index = (index & 7u) | 248u;
@@ -56,6 +59,7 @@ u32 terrain_tile_list(u32 grid, u32 outline, u32 output)
             mem_w16(output + 2, 0u - height);
             mem_w16(output + 4, (z << 11) - fractionZ);
             mem_w32(output + 8, tile | (((u32)(column)) << 16) | seams);
+            tv_note_entry((output - list0) / 12, tileX, tileZ);   /* (TERRAIN VARIETY: the grid cell) */
             output += 12;
         }
         previousMask = currentMask;
@@ -85,8 +89,13 @@ u32 terrain_draw_tiles(u32 tiles, u32 models, u32 work)
     const int near_vu = gte_terrain_tag && g_native_polys && gte_fast_on && near_vu_begin();
     for (u32 tile = tiles;; tile += 12) {
         const u32 flags = mem_r32(tile + 8);
-        if (flags & K_END_TILES) { near_vu_end(gte_terrain_tag); return 0; }
+        if (flags & K_END_TILES) { g_tv_tile = 0; near_vu_end(gte_terrain_tag); return 0; }
         const u32 model = mem_r32(models + 4 * (flags & 511u));
+        {   /* TERRAIN VARIETY: the tile's grid cell (terrain_variety.c) */
+            s32 gx, gz;
+            tv_entry((tile - tiles) / 12, &gx, &gz);
+            g_tv_tile = tv_tile(gx, gz, flags & 511u, model);
+        }
         const u32 translation[3] = {mem_r32(work + 20), mem_r32(work + 24), mem_r32(work + 28)};
         for (u32 axis = 0; axis < 3; ++axis) gte_ctc2(5 + axis, translation[axis]);
         gte_mtc2(0, mem_r32(tile)); gte_mtc2(1, mem_r32(tile + 4));

@@ -1,0 +1,355 @@
+/*
+ * logic/terrain_variety.c - TERRAIN VARIETY (DISPLAY page): the tiled ground
+ * broken up.
+ *
+ * A mission map is a 256 x 256 grid of tile models, and most of it is a few
+ * of them over and over (Mission 1: one forest tile on 35,499 cells, one sea
+ * tile on 26,236), each mapping the same 64 x 64 texels of a page: from the
+ * air the land is a visible grid. Two things change that, neither touching
+ * the ground's shape (the game's collision uses its heights as they are):
+ *
+ * - Macro variation (COLOUR and up): the tile quads' corner colours, which
+ *   the GS multiplies into the texture, are scaled by a slow two-octave
+ *   value noise over the world (patches 4 to 16 tiles across): lighter,
+ *   darker, a little warmer or cooler. Corners shared by neighbouring tiles
+ *   get the same factor (it depends on the world position only), so no seam
+ *   shows; flat quads become Gouraud ones for it.
+ * - Mirrors (TEXTURE TOO): a tile whose quads all map one 64 x 64 cell of a
+ *   texture made to repeat with itself (forest, sea, grass: its right edge
+ *   runs on into its left and its bottom into its top as smoothly as the
+ *   texels inside, and it has no large-scale shape: 16 x 16 block means
+ *   within 12 of 255) is mirrored left-right when a hash of its column says
+ *   so and up-down when one of its row does. Every edge between two such
+ *   tiles then either runs on as the game made it or meets its own mirror
+ *   image: no break in the texture, but no longer the same square over and
+ *   over. (Quarter turns would break it at every edge, so there are none.)
+ *   Roads, coasts, towns, and maps that piece one large picture together
+ *   from many cells keep their mapping. Decided once per map, from the
+ *   texels in VRAM.
+ *
+ * The far land (far_mesh.c) bakes the same colour factor in, so the
+ * distance matches the tiles.
+ */
+#include "logic/port.h"
+#include "logic/settings.h"
+#include "logic/terrain_variety.h"
+
+/* PS1 VRAM as the renderer keeps it (runtime: gpu_internal.h); weak so
+ * builds without it simply do no turns */
+extern void vram_read(int x, int y, int w, int h, uint16_t *dst, int stride) __attribute__((weak));
+
+int tv_level(void) { return g_setting[SET_TERRAIN_VARIETY]; }
+
+/* ---- the noise ---- */
+static u8 s_noise[64 * 64];
+static int s_noise_ready;
+static void noise_init(void)
+{
+    u32 h = 0x9E3779B9u;
+    for (u32 i = 0; i < 64 * 64; ++i) {
+        h ^= h << 13; h ^= h >> 17; h ^= h << 5;
+        s_noise[i] = (u8)(h >> 24);
+    }
+    s_noise_ready = 1;
+}
+
+/* value noise at (x, z) (>= 0), cells of 2^shift units: 0..255, smooth */
+static inline s32 noise_at(s32 x, s32 z, int shift)
+{
+    const s32 cx = x >> shift, cz = z >> shift;
+    s32 fx = (x >> (shift - 8)) & 255, fz = (z >> (shift - 8)) & 255;
+    fx = (fx * fx * (768 - 2 * fx)) >> 16;       /* (smoothstep: no creases along the cells) */
+    fz = (fz * fz * (768 - 2 * fz)) >> 16;
+    const s32 a = s_noise[(cz & 63) * 64 + (cx & 63)], b = s_noise[(cz & 63) * 64 + ((cx + 1) & 63)];
+    const s32 c = s_noise[((cz + 1) & 63) * 64 + (cx & 63)], d = s_noise[((cz + 1) & 63) * 64 + ((cx + 1) & 63)];
+    const s32 top = a * 256 + (b - a) * fx, bot = c * 256 + (d - c) * fx;
+    return (top * 256 + (bot - top) * fz) >> 16;
+}
+
+#define TV_BRIGHT 56   /* brightness: +-22% (of 256) */
+#define TV_TINT   24   /* warm / cool: +-9% on red and blue */
+
+/* The field, sampled every 4 tiles (8192 units) over the map and its
+ * surroundings and interpolated between: a vertex costs four lookups. */
+#define TV_LAT 72                                   /* (64 over the map, 4 around it) */
+static s16 s_lat[TV_LAT + 1][TV_LAT + 1][3];
+static int s_lat_ready;
+static void lat_init(void)
+{
+    noise_init();
+    for (int j = 0; j <= TV_LAT; ++j)
+        for (int i = 0; i <= TV_LAT; ++i) {
+            const s32 x = (i << 13) + (1 << 20), z = (j << 13) + (1 << 20);
+            const s32 m = (3 * noise_at(x, z, 15) + noise_at(x, z, 13)) / 4 - 128;
+            const s32 t = noise_at(x + 0x50000, z + 0x30000, 14) - 128;
+            const s32 b = 256 + m * TV_BRIGHT / 128, w = t * TV_TINT / 128;
+            s_lat[j][i][0] = (s16)(b + w); s_lat[j][i][1] = (s16)b; s_lat[j][i][2] = (s16)(b - w);
+        }
+    s_lat_ready = 1;
+}
+
+/* x, z: world units, from the map's corner (tile x * 2048 + -1024..1024 + 1024) */
+void tv_factor(s32 x, s32 z, s32 f[3])
+{
+    if (!s_lat_ready) lat_init();
+    x += 4 * 8192; z += 4 * 8192;                   /* (the margin) */
+    if (x < 0) x = 0; if (z < 0) z = 0;
+    s32 i = x >> 13, j = z >> 13;
+    if (i >= TV_LAT) { i = TV_LAT - 1; x = (TV_LAT << 13) - 1; }
+    if (j >= TV_LAT) { j = TV_LAT - 1; z = (TV_LAT << 13) - 1; }
+    const s32 fx = (x >> 5) & 255, fz = (z >> 5) & 255;
+    for (int c = 0; c < 3; ++c) {
+        const s32 top = s_lat[j][i][c] * 256 + (s_lat[j][i + 1][c] - s_lat[j][i][c]) * fx;
+        const s32 bot = s_lat[j + 1][i][c] * 256 + (s_lat[j + 1][i + 1][c] - s_lat[j + 1][i][c]) * fx;
+        f[c] = (top * 256 + (bot - top) * fz) >> 16;
+    }
+}
+
+static inline u32 scale_rgb(u32 c, const s32 f[3])
+{
+    u32 out = c & 0xFF000000u;
+    for (u32 k = 0; k < 3; ++k) {
+        s32 v = (s32)((c >> (8 * k)) & 255u) * f[k] >> 8;
+        out |= (u32)(v > 255 ? 255 : v) << (8 * k);
+    }
+    return out;
+}
+
+/* ---- natural cells ---- */
+typedef struct { u16 page, clut; u8 cu, cv, natural, valid; } TvCell;
+#define TV_CELLS 64
+static TvCell s_cell[TV_CELLS];
+static u32 s_cell_next;
+
+static int cell_natural(u32 page, u32 clut, u32 cu, u32 cv)
+{
+    for (u32 i = 0; i < TV_CELLS; ++i)
+        if (s_cell[i].valid && s_cell[i].page == page && s_cell[i].clut == clut && s_cell[i].cu == cu && s_cell[i].cv == cv)
+            return s_cell[i].natural;
+    const u32 depth = (page >> 7) & 3;
+    int natural = 0;
+    if (vram_read && depth < 2) {
+        const int tx = (int)(page & 15) * 64, ty = (int)((page >> 4) & 1) * 256;
+        const int w = depth == 0 ? 16 : 32;
+        static uint16_t raw[64 * 32], pal[256];
+        static u8 rgb[64][64][3];
+        vram_read(tx + (int)cu * w, ty + (int)cv * 64, w, 64, raw, w);
+        vram_read((int)(clut & 63) * 16, (int)(clut >> 6), depth == 0 ? 16 : 256, 1, pal, 256);
+        for (int y = 0; y < 64; ++y)
+            for (int x = 0; x < 64; ++x) {
+                const u32 i = depth == 0 ? (raw[y * w + x / 4] >> (4 * (x & 3))) & 15u : (raw[y * w + x / 2] >> (8 * (x & 1))) & 255u;
+                const u32 c = pal[i];
+                rgb[y][x][0] = (u8)((c & 31) << 3); rgb[y][x][1] = (u8)(((c >> 5) & 31) << 3); rgb[y][x][2] = (u8)(((c >> 10) & 31) << 3);
+            }
+        /* repeating: the right edge runs on into the left one (and the
+         * bottom into the top) about as smoothly as neighbouring texels
+         * inside do: the texture was made to repeat with itself */
+        s32 in_h = 0, in_v = 0, wr_h = 0, wr_v = 0;
+        for (int y = 0; y < 64; ++y)
+            for (int x = 0; x < 64; ++x) {
+                const s32 l = rgb[y][x][0] + rgb[y][x][1] + rgb[y][x][2];
+                const s32 r = rgb[y][(x + 1) & 63][0] + rgb[y][(x + 1) & 63][1] + rgb[y][(x + 1) & 63][2];
+                const s32 d = rgb[(y + 1) & 63][x][0] + rgb[(y + 1) & 63][x][1] + rgb[(y + 1) & 63][x][2];
+                const s32 dh = l > r ? l - r : r - l, dv = l > d ? l - d : d - l;
+                if (x == 63) wr_h += dh; else in_h += dh;
+                if (y == 63) wr_v += dv; else in_v += dv;
+            }
+        /* (per texel pair: wr / 64 against in / (64 x 63), within 15%) */
+        const int repeats = wr_h * 63 * 100 <= in_h * 115 && wr_v * 63 * 100 <= in_v * 115;
+        /* large-scale shape: the 16 x 16 blocks' means */
+        s32 lo = 1 << 30, hi = 0;
+        for (int by = 0; by < 4; ++by)
+            for (int bx = 0; bx < 4; ++bx) {
+                s32 s = 0;
+                for (int y = by * 16; y < by * 16 + 16; ++y)
+                    for (int x = bx * 16; x < bx * 16 + 16; ++x) s += rgb[y][x][0] + rgb[y][x][1] + rgb[y][x][2];
+                if (s < lo) lo = s;
+                if (s > hi) hi = s;
+            }
+        /* S: (hi - lo) / 768, within 12 of 255 */
+        natural = repeats && hi - lo < 12 * 768;
+    }
+    TvCell *c = &s_cell[s_cell_next++ % TV_CELLS];
+    c->page = (u16)page; c->clut = (u16)clut; c->cu = (u8)cu; c->cv = (u8)cv; c->natural = (u8)natural; c->valid = 1;
+    return natural;
+}
+
+/* ---- models ---- */
+typedef struct { u32 addr; u16 page, clut; u8 turnable, cu, cv; } TvModel;
+static TvModel s_model[512];
+
+static const TvModel *model_info(u32 index, u32 addr)
+{
+    TvModel *m = &s_model[index & 511];
+    if (m->addr == addr) return m;
+    m->addr = addr; m->turnable = 0;
+    int page = -1, clut = -1, cu = -1, cv = -1, ok = 1, n = 0;
+    for (u32 g = 0; g < 2 && ok; ++g) {
+        const u32 list = mem_r32(addr + (g ? 16 : 12)), stride = g ? 48u : 36u;
+        if (!list) continue;
+        s32 cnt = mem_r32s(list);
+        if (cnt > 256) cnt = 256;
+        for (s32 i = 0; i < cnt && ok; ++i) {
+            const u32 p = list + 4 + stride * (u32)i;
+            const u32 uv0 = mem_r32(p + 20), uv1 = mem_r32(p + 24), uv23 = mem_r32(p + 28);
+            const u32 u[4] = { uv0 & 255, uv1 & 255, uv23 & 255, (uv23 >> 16) & 255 };
+            const u32 v[4] = { (uv0 >> 8) & 255, (uv1 >> 8) & 255, (uv23 >> 8) & 255, uv23 >> 24 };
+            if (page < 0) { page = (int)(uv1 >> 16); clut = (int)(uv0 >> 16); cu = (int)(u[0] >> 6); cv = (int)(v[0] >> 6); }
+            if ((int)(uv1 >> 16) != page || (int)(uv0 >> 16) != clut) ok = 0;
+            for (u32 k = 0; k < 4; ++k) if ((int)(u[k] >> 6) != cu || (int)(v[k] >> 6) != cv) ok = 0;
+            ++n;
+        }
+    }
+    if (ok && n && cell_natural((u32)page, (u32)clut, (u32)cu, (u32)cv)) {
+        m->turnable = 1; m->cu = (u8)cu; m->cv = (u8)cv; m->page = (u16)page; m->clut = (u16)clut;
+    }
+    return m;
+}
+
+/* ---- the current tile ---- */
+static s32 s_ox, s_oz;            /* its world corner (x, z of its centre - 1024) */
+static s32 s_cf[4][3];            /* the colour factor at its corners (x-, z-; x+, z-; x-, z+; x+, z+) */
+static u32 s_gen = 1;             /* bumped per tile / object: the vertex factors below are its */
+static u32 s_vgen[256];
+static s16 s_vf[256][3];
+static u32 s_turn;                /* mirrored left-right (bit 0), up-down (bit 1); 0 none */
+static u8 s_cu, s_cv;
+
+int tv_tile(s32 tile_x, s32 tile_z, u32 index, u32 model)
+{
+    const int level = tv_level();
+    if (!level) return 0;
+    s_ox = tile_x * 2048; s_oz = tile_z * 2048;
+    ++s_gen;
+    for (int k = 0; k < 4; ++k) tv_factor(s_ox + (k & 1) * 2048, s_oz + (k >> 1) * 2048, s_cf[k]);
+    s_turn = 0;
+    if (level >= 2) {
+        const TvModel *m = model_info(index, model);
+        if (m->turnable) {
+            /* mirrored left-right by its column, up-down by its row: every
+             * edge between two such tiles either runs on as the game made it
+             * or meets its own mirror image (no break in the texture) */
+            u32 hx = (u32)tile_x * 0x9E3779B1u, hz = (u32)tile_z * 0x85EBCA77u + 0x5bd1e995u;
+            hx ^= hx >> 15; hx *= 0x2C1B3C6Du; hx ^= hx >> 12;
+            hz ^= hz >> 15; hz *= 0x2C1B3C6Du; hz ^= hz >> 12;
+            s_turn = ((hx >> 7) & 1u) | ((hz >> 9) & 1u) << 1;
+            s_cu = m->cu; s_cv = m->cv;
+        }
+    }
+    return 1;
+}
+
+static inline u32 turn_uv(u32 u, u32 v)   /* -> u | v << 8 */
+{
+    const u32 bu = (u32)s_cu << 6, bv = (u32)s_cv << 6;
+    u32 x = u - bu, y = v - bv;
+    if (x > 63) x = 63;
+    if (y > 63) y = 63;
+    if (s_turn & 1) x = 63 - x;
+    if (s_turn & 2) y = 63 - y;
+    return (bu + x) | (bv + y) << 8;
+}
+
+/* the factor at (cx, cz) in the current tile: its corners' interpolated
+ * (the same as tv_factor there) */
+static inline void tile_factor(s32 cx, s32 cz, s32 f[3])
+{
+    s32 fx = (cx + 1024) >> 3, fz = (cz + 1024) >> 3;
+    fx = fx < 0 ? 0 : fx > 256 ? 256 : fx; fz = fz < 0 ? 0 : fz > 256 ? 256 : fz;
+    for (int c = 0; c < 3; ++c) {
+        const s32 top = s_cf[0][c] * 256 + (s_cf[1][c] - s_cf[0][c]) * fx;
+        const s32 bot = s_cf[2][c] * 256 + (s_cf[3][c] - s_cf[2][c]) * fx;
+        f[c] = (top * 256 + (bot - top) * fz) >> 16;
+    }
+}
+
+static inline void turn_words(u32 *uv0, u32 *uv1, u32 *uv23)
+{
+    if (!s_turn) return;
+    *uv0 = (*uv0 & 0xFFFF0000u) | turn_uv(*uv0 & 255, (*uv0 >> 8) & 255);
+    *uv1 = (*uv1 & 0xFFFF0000u) | turn_uv(*uv1 & 255, (*uv1 >> 8) & 255);
+    *uv23 = turn_uv(*uv23 & 255, (*uv23 >> 8) & 255) | turn_uv((*uv23 >> 16) & 255, *uv23 >> 24) << 16;
+}
+
+void tv_quad(const s32 cx[4], const s32 cz[4], u32 *uv0, u32 *uv1, u32 *uv23, u32 col[4])
+{
+    for (u32 k = 0; k < 4; ++k) {
+        s32 f[3];
+        tile_factor(cx[k], cz[k], f);
+        col[k] = scale_rgb(col[k], f);
+    }
+    turn_words(uv0, uv1, uv23);
+}
+
+/* The same for a quad of the tile model's vertex stream (stream: its first
+ * group of three, 5 words each, host memory), each vertex's factor worked
+ * out once per tile. w: the quad as a Gouraud polygon's words (indices at
+ * 4, UVs at 5-7, colours at 8-11). */
+void tv_quad_stream(const u32 *stream, u32 *w)
+{
+    const u32 idx = w[4];
+    for (u32 k = 0; k < 4; ++k) {
+        const u32 vi = (idx >> (8 * k)) & 255u;
+        if (s_vgen[vi] != s_gen) {
+            const u32 *g = stream + 5 * (vi / 3), j = vi % 3;
+            const s32 x = (s16)g[j];
+            const s32 z = (s16)(j == 1 ? g[3] >> 16 : j == 2 ? g[4] : g[3]);
+            s32 f[3];
+            tile_factor(x, z, f);
+            s_vf[vi][0] = (s16)f[0]; s_vf[vi][1] = (s16)f[1]; s_vf[vi][2] = (s16)f[2];
+            s_vgen[vi] = s_gen;
+        }
+        const u32 c = w[8 + k];
+        u32 out = c & 0xFF000000u;
+        for (u32 ch = 0; ch < 3; ++ch) {
+            const s32 v = (s32)((c >> (8 * ch)) & 255u) * s_vf[vi][ch] >> 8;
+            out |= (u32)(v > 255 ? 255 : v) << (8 * ch);
+        }
+        w[8 + k] = out;
+    }
+    turn_words(&w[5], &w[6], &w[7]);
+}
+
+/* ---- ground objects ----
+ * A ground object (the game's statics, drawn through the terrain's polygon
+ * lists) takes the ground's colour factor at its position and a small tint
+ * of its own (+-6%, a little warmer or cooler; hashed from where it
+ * stands): a row of the same hangar
+ * is no longer six exact copies, and it sits in the ground's patches. */
+#define TV_STATICS 512
+static s32 s_static_xz[TV_STATICS][2];
+void tv_note_static(u32 entry, s32 world_x, s32 world_z)
+{
+    if (entry < TV_STATICS) { s_static_xz[entry][0] = world_x; s_static_xz[entry][1] = world_z; }
+}
+
+int tv_object(u32 entry)
+{
+    if (!tv_level() || entry >= TV_STATICS) return 0;
+    const s32 x = s_static_xz[entry][0] + 128 * 2048, z = s_static_xz[entry][1] + 128 * 2048;   /* (the grid's corner) */
+    s32 f[3];
+    tv_factor(x, z, f);
+    u32 h = (u32)(x >> 6) * 0x9E3779B1u ^ (u32)(z >> 6) * 0x85EBCA77u;
+    h ^= h >> 15; h *= 0x2C1B3C6Du; h ^= h >> 13;
+    const s32 own = 256 + (s32)(h & 31) - 16;          /* (+-6%) */
+    const s32 warm = (s32)((h >> 5) & 15) - 8;         /* (a little warmer or cooler: +-3%) */
+    ++s_gen;
+    for (int k = 0; k < 4; ++k) {
+        s_cf[k][0] = (f[0] * (own + warm)) >> 8; s_cf[k][1] = (f[1] * own) >> 8; s_cf[k][2] = (f[2] * (own - warm)) >> 8;
+    }
+    s_turn = 0;
+    return 1;
+}
+
+/* ---- the tile list's grid cells ---- */
+#define TV_ENTRIES 1100
+static s16 s_entry_xz[TV_ENTRIES][2];
+void tv_note_entry(u32 entry, s32 tile_x, s32 tile_z)
+{
+    if (entry < TV_ENTRIES) { s_entry_xz[entry][0] = (s16)tile_x; s_entry_xz[entry][1] = (s16)tile_z; }
+}
+void tv_entry(u32 entry, s32 *tile_x, s32 *tile_z)
+{
+    if (entry < TV_ENTRIES) { *tile_x = s_entry_xz[entry][0]; *tile_z = s_entry_xz[entry][1]; }
+    else *tile_x = *tile_z = 0;
+}

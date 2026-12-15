@@ -32,6 +32,8 @@
  * three colours at +36.
  */
 #include "logic/port.h"
+#include "logic/terrain_variety.h"
+extern int g_tv_tile;   /* (terrain_tiles.c) */
 
 #include <math.h>
 
@@ -250,6 +252,14 @@ int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz)
                 const u32 *src = s_vq[m->q0 + q];
                 u32 *dst = s_nquad[s_nbuf][s_nq++];
                 for (u32 w = 0; w < FAR_VU_QUAD_WORDS; ++w) dst[w] = src[w];
+                if (g_tv_tile) {   /* TERRAIN VARIETY (terrain_variety.c) */
+                    s32 cx[4], cz[4];
+                    for (u32 k = 0; k < 4; ++k) {
+                        const FtVertex *v = &s_vpool[m->v0 + ((dst[0] >> (8 * k)) & 255u)];
+                        cx[k] = (s32)v->x; cz[k] = (s32)v->z;
+                    }
+                    tv_quad(cx, cz, &dst[1], &dst[2], &dst[3], &dst[4]);
+                }
             }
         FarVuTile *t = &s_ntile[s_nbuf][s_nn];
         s_nslot[s_nbuf][s_nn++] = (u16)entries[k];

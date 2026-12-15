@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "logic/terrain_variety.h"
 
 #define K_DISPLAY_STRIDE (16)
 #define K_SUBMESH_STRIDE (56)
@@ -25,6 +26,7 @@ u32 prepare_model_entries(u32 models, u32 display, u32 submeshes, u32 selectedAi
      * 1x (the game's), 2x or 4x farther. The picture is 2x the PS1's, so the
      * simpler models showed at twice the size they were made for. */
     const s32 lod = 1 << g_setting[SET_MODEL_DETAIL];
+    const u32 statics0 = statics;
     const u32 objectMatrix = FRAME_AT(frame, 0x10), cockpitAngles = FRAME_AT(frame, 0x30);
     mem_w32(FRAME_AT(frame, 0x98), models);
     mem_w32(FRAME_AT(frame, 0x48), ((u32)(projection))); mem_w32(FRAME_AT(frame, 0x44), ((u32)(nearDistance)));
@@ -148,6 +150,7 @@ u32 prepare_model_entries(u32 models, u32 display, u32 submeshes, u32 selectedAi
                 mem_w8(statics, mem_r8(display + 1)); mem_w16(statics + 2, mem_r16(display + 2));
                 const u32 modelRef = mem_r32(models + 20) + 4 * mem_r8(display), model = mem_r32(modelRef);
                 mem_w32(statics + 4, modelRef); mem_w32(statics + 16, model);
+                tv_note_static((statics - statics0) / K_STATIC_STRIDE, mem_r32s(position) >> 12, mem_r32s(position + 8) >> 12);   /* (TERRAIN VARIETY) */
                 for (u32 axis = 0; axis < 3; ++axis) mem_w16(statics + 8 + 2 * axis, gte_mfc2(25 + axis));
                 if (screenVisible(((s32)(gte_mfc2(27))), mem_r16s(model + 2))) {
                     {

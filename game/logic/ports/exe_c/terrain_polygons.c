@@ -4,6 +4,9 @@
  */
 #include "logic/port.h"
 #include "ac3/zone.h"
+#include "logic/terrain_variety.h"
+extern int g_tv_tile;   /* (terrain_tiles.c) */
+int vu_terrain_quad_g(const u32 *polygon, const u32 *verts, u32 slot, int gouraud);
 
 #define K_PROJECTED_VERTICES (32)
 
@@ -199,10 +202,21 @@ u32 terrain_polygon_list(u32 work, bool gouraud)
      * read in place, through host pointers (the words are little-endian) */
     const u32 *pv = native ? (const u32 *)mem_ptr(work + K_PROJECTED_VERTICES, 16) : NULL;
     const u32 *pl = native && count > 0 ? (const u32 *)mem_ptr(list + 4, stride * (u32)count) : NULL;
+    /* TERRAIN VARIETY: the tile model's vertices and the scratch copy, as host pointers */
+    const u32 *tv_stream = NULL;
+    u32 *tv_scratch = NULL;
+    if (g_tv_tile && native && pl) {
+        const s32 nv = mem_r32s(mem_r32(work + K_SOURCE_VERTICES) - 4);
+        tv_stream = (const u32 *)mem_ptr(mem_r32(work + K_SOURCE_VERTICES), 20u * (u32)((nv > 0 ? nv + 2 : 3) / 3));
+        tv_scratch = (u32 *)mem_ptr(work + K_FLAT_AS_GOURAUD, 48);
+        if (!tv_scratch) tv_stream = NULL;
+    }
     for (s32 i = 0; i < count; ++i) {
-        const u32 polygon = list + 4 + stride * ((u32)(i));
-        if (pv && pl) {
-            const u32 *pw = pl + (stride / 4) * (u32)i;
+        u32 polygon = list + 4 + stride * ((u32)(i));
+        bool gq = gouraud;
+        const u32 *pw = pl ? pl + (stride / 4) * (u32)i : NULL;
+        u32 tvw[12];
+        if (pv && pw) {
             const u32 indices = pw[4];
             g_terrain_kind = g_terrain_tiles ? (pw[0] & 15u) : 0u;
             const u32 *v[4];
@@ -212,8 +226,24 @@ u32 terrain_polygon_list(u32 work, bool gouraud)
             if (nclip_c(v[0][0], v[1][0], v[2][0]) <= 0 && nclip_c(v[3][0], v[1][0], v[2][0]) >= 0) continue;
             if (((u32)(depth)) - 121u >= 0x777Fu) continue;
             const s32 nslot = depth >> 3;
-            if (nslot >= K_SUBDIVIDE_DEPTH && vu && vu_terrain_quad_p(pw, pv, (u32)nslot)) continue;
+            if (tv_stream) {   /* (native only: the GTE path below keeps the packet sizes it had) */
+                /* TERRAIN VARIETY (terrain_variety.c), for what is left after
+                 * the culling: a Gouraud copy with the corners' colours and
+                 * the texture mirrored; everything below reads it */
+                for (u32 k = 0; k < stride / 4; ++k) tvw[k] = pw[k];
+                if (!gouraud) {
+                    tvw[8] |= 0x10000000u;                       /* (Gouraud) */
+                    tvw[9] = tvw[10] = tvw[11] = tvw[8];
+                }
+                tv_quad_stream(tv_stream, tvw);
+                pw = tvw; gq = true;
+            }
+            if (nslot >= K_SUBDIVIDE_DEPTH && vu && vu_terrain_quad_g(pw, pv, (u32)nslot, gq)) continue;
             /* everything else: the general path below */
+        }
+        if (tv_stream) {   /* (the general path reads the guest copy) */
+            for (u32 k = 0; k < 12; ++k) tv_scratch[k] = tvw[k];
+            polygon = work + K_FLAT_AS_GOURAUD;
         }
         const u32 indices = mem_r32(polygon + 16);
         g_terrain_kind = g_terrain_tiles ? (mem_r32(polygon) & 15u) : 0u;
@@ -231,13 +261,13 @@ u32 terrain_polygon_list(u32 work, bool gouraud)
             if (((u32)(depth)) - 121u >= 0x777Fu) continue;
             const s32 nslot = depth >> 3;
             if (nslot >= K_SUBDIVIDE_DEPTH) {
-                if (vu && vu_terrain_quad(polygon, (u32)nslot)) continue;
+                if (vu && !tv_stream && vu_terrain_quad(polygon, (u32)nslot)) continue;
                 const s32 ir0 = mem_r32s(points[0] + 8);
                 const u32 rgbc = mem_r32(polygon + 32), code = rgbc & 0xFF000000u;
                 const u32 lastUv = mem_r32(polygon + 28), firstUv = mem_r32(polygon + 20), secondUv = mem_r32(polygon + 24);
                 u32 w[12];
                 w[0] = cue_c(rgbc, ir0, fc) | code;
-                if (gouraud) {
+                if (gq) {
                     w[3] = cue_c(mem_r32(polygon + 36), ir0, fc) | code;
                     w[6] = cue_c(mem_r32(polygon + 40), ir0, fc) | code;
                     w[9] = cue_c(mem_r32(polygon + 44), ir0, fc) | code;
@@ -251,7 +281,7 @@ u32 terrain_polygon_list(u32 work, bool gouraud)
                 for (u32 k = 0; k < 4; ++k) f[k] = g_proj_frac[(indices >> (8 * k)) & 255u];
                 u16 vz[4];
                 for (u32 k = 0; k < 4; ++k) vz[k] = (u16)mem_r32(points[k] + 4);
-                display_native_poly(ot, (u32)nslot, w, gouraud ? 12 : 9, f, depth, 0, vz, 1);
+                display_native_poly(ot, (u32)nslot, w, gq ? 12 : 9, f, depth, 0, vz, 1);
                 continue;
             }
             /* near polygons are subdivided: the original path below */
@@ -264,7 +294,7 @@ u32 terrain_polygon_list(u32 work, bool gouraud)
         if (slot < K_SUBDIVIDE_DEPTH) {
             mem_w32(work + K_ORDER_DEPTH, ((u32)(slot)));
             u32 source = polygon;
-            if (!gouraud) {
+            if (!gq) {
                 source = work + K_FLAT_AS_GOURAUD;
                 mem_w32(source, mem_r32(polygon));
                 const u32 xy = mem_r32(polygon + 8), z = mem_r32(polygon + 12);
@@ -280,14 +310,14 @@ u32 terrain_polygon_list(u32 work, bool gouraud)
         }
         gte_mtc2(8, mem_r32(points[0] + 8));
         gte_mtc2(6, mem_r32(polygon + 32));
-        if (gouraud) for (u32 k = 0; k < 3; ++k) gte_mtc2(20 + k, mem_r32(polygon + 36 + 4 * k));
+        if (gq) for (u32 k = 0; k < 3; ++k) gte_mtc2(20 + k, mem_r32(polygon + 36 + 4 * k));
         mem_w32(cursor + 8, screen0);
-        if (gouraud) gte_op(0xF8002A);
-        mem_w32(cursor, mem_r32(ot + 4 * ((u32)(slot))) | (gouraud ? 0x0C000000u : 0x09000000u));
+        if (gq) gte_op(0xF8002A);
+        mem_w32(cursor, mem_r32(ot + 4 * ((u32)(slot))) | (gq ? 0x0C000000u : 0x09000000u));
         mem_w32(ot + 4 * ((u32)(slot)), cursor & 0xFFFFFFu);
-        if (!gouraud) gte_op(0x780010);
+        if (!gq) gte_op(0x780010);
         const u32 lastUv = mem_r32(polygon + 28), firstUv = mem_r32(polygon + 20), secondUv = mem_r32(polygon + 24);
-        if (gouraud) {
+        if (gq) {
             for (u32 k = 0; k < 3; ++k) mem_w32(cursor + 16 + 12 * k, gte_mfc2(20 + k));
             mem_w32(cursor + 12, firstUv); mem_w32(cursor + 24, secondUv);
             gte_op(0x780010);
@@ -302,11 +332,11 @@ u32 terrain_polygon_list(u32 work, bool gouraud)
             gte_packet_note(cursor + 4, f, 4);
         }
         mem_w32(cursor + 4, gte_mfc2(22));
-        mem_w32(cursor + (gouraud ? 20u : 16u), gte_mfc2(13));
-        mem_w32(cursor + (gouraud ? 32u : 24u), gte_mfc2(14));
-        mem_w32(cursor + (gouraud ? 44u : 32u), gte_mfc2(12));
+        mem_w32(cursor + (gq ? 20u : 16u), gte_mfc2(13));
+        mem_w32(cursor + (gq ? 32u : 24u), gte_mfc2(14));
+        mem_w32(cursor + (gq ? 44u : 32u), gte_mfc2(12));
         
-        cursor += gouraud ? 52u : 40u;
+        cursor += gq ? 52u : 40u;
     }
     mem_w32(work + 4, cursor);
     return count > 0 ? 0u : list;

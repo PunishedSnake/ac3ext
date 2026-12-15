@@ -413,7 +413,15 @@ int vu_terrain_begin(uint32_t ot, uint32_t verts, uint32_t nverts, int gouraud, 
 /* one far quad of the current list: its words (host pointer) and the
  * list's projected vertices (16 bytes each: xy, sz, ir0); its entry. 0 if
  * VU1 cannot take it (the caller draws it the usual way) */
+int vu_terrain_quad_g(const uint32_t *w, const uint32_t *pv, uint32_t slot, int gouraud);
 int vu_terrain_quad_p(const uint32_t *w, const uint32_t *pv, uint32_t slot)
+{
+    return vu_terrain_quad_g(w, pv, slot, s_vut.gouraud);
+}
+
+/* the same, Gouraud or flat as given (TERRAIN VARIETY hands Gouraud copies
+ * of flat quads over) */
+int vu_terrain_quad_g(const uint32_t *w, const uint32_t *pv, uint32_t slot, int gouraud)
 {
     NativePool *pl = s_vut.pl;
     if (!pl || pl->nvq >= VUT_Q || slot >= 4096) return 0;
@@ -442,7 +450,7 @@ int vu_terrain_quad_p(const uint32_t *w, const uint32_t *pv, uint32_t slot)
     }
     q->r[0] = uv0; q->r[1] = uv1; q->r[2] = w[7];
     q->r[3] = rgbc;
-    if (s_vut.gouraud) { q->r[4] = w[9]; q->r[5] = w[10]; q->r[6] = w[11]; }
+    if (gouraud) { q->r[4] = w[9]; q->r[5] = w[10]; q->r[6] = w[11]; }
     else q->r[4] = q->r[5] = q->r[6] = rgbc;
     q->r[7] = (uint32_t)mi;
     pl->vnext[pl->nvq] = pl->vhead[slot];

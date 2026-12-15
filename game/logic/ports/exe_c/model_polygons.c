@@ -3,6 +3,8 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "logic/terrain_variety.h"
+extern int g_tv_tile;   /* (terrain_tiles.c) */
 
 #define K_SCREENS (16)
 
@@ -282,6 +284,7 @@ u32 terrain_models(u32 entries, u32 work)
     u32 result = entries;
     for (u32 entry = entries; mem_r32(entry + 16); entry += 20) {
         const u32 model = mem_r32(entry + 16);
+        g_tv_tile = tv_object((entry - entries) / 20);   /* TERRAIN VARIETY: the object's tint (terrain_variety.c) */
         for (u32 axis = 0; axis < 3; ++axis) gte_ctc2(5 + axis, ((u32)(mem_r16s(entry + 8 + 2 * axis))));
         terrain_project_vertices(mem_r32(model + 4), work);
         mem_w32(work + 560, mem_r32(model + 4) + 4);
@@ -290,6 +293,7 @@ u32 terrain_models(u32 entries, u32 work)
         mem_w32(work + 8, mem_r32(model + 12));
         result = terrain_flat_polygons(work);
     }
+    g_tv_tile = 0;
     return result;
 }
 
