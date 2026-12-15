@@ -11,6 +11,8 @@
 #define K_TILE_ORIGIN_X (0x800BD068u)
 #define K_TILE_ORIGIN_Z (0x800BD06Cu)
 #define K_NEAR_VU_DEPTH (7288 + 2400 + 512)   /* subdivision depth + a tile's reach + a margin */
+#define K_TILE_REACH 2400                      /* a tile's centre to its farthest corner, with height */
+#define K_GUARD 600                            /* (TERRAIN DRAW VU1) PS1 pixels from the centre a tile may reach */
 int near_vu_begin(void);
 int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz);
 void near_vu_end(int main);
@@ -87,6 +89,7 @@ u32 terrain_draw_tiles(u32 tiles, u32 models, u32 work)
     const bool exact = g_gte_precise && NULL;
     /* native: whole tiles past the subdivision depth go to VU1 (far_terrain.c) */
     const int near_vu = gte_terrain_tag && g_native_polys && gte_fast_on && near_vu_begin();
+    const s32 proj_h = (s32)read_geom_screen();
     for (u32 tile = tiles;; tile += 12) {
         const u32 flags = mem_r32(tile + 8);
         if (flags & K_END_TILES) { g_tv_tile = 0; near_vu_end(gte_terrain_tag); return 0; }
@@ -135,8 +138,20 @@ u32 terrain_draw_tiles(u32 tiles, u32 models, u32 work)
             continue;
         }
         /* every polygon of the tile past the subdivision depth (its centre
-         * that far plus its reach): VU1 draws it whole */
-        if (near_vu && (s32)originZ >= K_NEAR_VU_DEPTH &&
+         * that far plus its reach): VU1 draws it whole. TERRAIN DRAW VU1:
+         * every tile wholly in front of the camera whose corners stay well
+         * inside the GS's coordinate range (TV_GUARD PS1 pixels from the
+         * centre: 2x and 3x targets keep inside +-2047); only the tiles
+         * around the camera keep the game's subdivided polygons. */
+        int vu_ok = (s32)originZ >= K_NEAR_VU_DEPTH;
+        if (near_vu && !vu_ok && g_setting[SET_TERRAIN_DRAW]) {
+            const s32 z = (s32)originZ - K_TILE_REACH;
+            if (z > 256) {
+                const s32 ax = AC3_ABS((s32)originX) + K_TILE_REACH, ay = AC3_ABS((s32)originY) + K_TILE_REACH;
+                vu_ok = ax * proj_h < K_GUARD * z && ay * proj_h < K_GUARD * z;
+            }
+        }
+        if (near_vu && vu_ok &&
             near_vu_tile(flags & 511u, model, (s32)originX, (s32)originY, (s32)originZ)) {
             /* (no shared point: the neighbours do not take it from a VU1 tile) */
             s_row_frac[g_terrain_row][column] = s_shared_frac = 0;

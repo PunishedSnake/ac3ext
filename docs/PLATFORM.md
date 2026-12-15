@@ -208,6 +208,7 @@ game folder when the page closes; the file can still be edited by hand.
 | DISPLAY | SCANLINES | `scanlines` | OFF, ON (every other line of the 480-line picture darkened, HUD included) |
 | DISPLAY | MODEL DETAIL | `model_detail` | HIGH (simpler models from 2x the distance), MAXIMUM (4x), ORIGINAL |
 | DISPLAY | TERRAIN VARIETY | `terrain_variety` | TEXTURE TOO (slow light/dark and warm/cool patches over the world, and textures made to repeat mirrored by column and row), COLOUR (the patches only), OFF |
+| DISPLAY | TERRAIN DRAW | `terrain_draw` | VU1 (every tile wholly in front of the camera and inside the GS's range is drawn whole by VU1; only the tiles around the camera keep the game's subdivided polygons), GAME |
 | DISPLAY | MIPMAPS | `mipmaps` | ON (HD texture pack images get up to three smaller levels, the GS picks one by depth: less shimmer far off), OFF |
 | DISPLAY | TEXTURE CACHE | `texcache` | IMAGES (only the part of a page a polygon samples is kept in GS memory; docs/VRAM_FREE.md), PAGES (whole pages, as before) |
 | EXTRAS | CONTROLS | `controls` | ORIGINAL, MODERN (analog DualShock 2: R2/L2 pressure throttle/air brake, L1/R1 pressure rudder, Square light press radar zoom, full press map) |

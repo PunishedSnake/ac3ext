@@ -29,6 +29,7 @@ static const char *const k_mblur[] = { "OFF", "LOW", "HIGH" };
 static const char *const k_detail[] = { "ORIGINAL", "HIGH", "MAXIMUM" };
 static const char *const k_texcache[] = { "PAGES", "IMAGES" };
 static const char *const k_variety[] = { "OFF", "COLOUR", "TEXTURE TOO" };
+static const char *const k_tdraw[] = { "GAME", "VU1" };
 /* 4:3 keeps the HUD's shape on a 16:9 picture; the radar's art is a little
  * taller than wide (about 0.92), so 13/16 makes it round, the rest of the HUD
  * 8% wider; full: the HUD across the whole 16:9 width */
@@ -63,6 +64,7 @@ const SettingInfo k_settings[SETTING_COUNT] = {
     [SET_AUTOLEVEL]     = { "AUTO-LEVEL", "autolevel",  PAGE_EXTRAS,  2, 1, k_off_on },   /* (logic/flight.c, player_controls) */
     [SET_TEXCACHE]      = { "TEXTURE CACHE", "texcache",      PAGE_DISPLAY, 2, 1, k_texcache },   /* (runtime/src/gs/gs_imgcache.c) */
     [SET_TERRAIN_VARIETY] = { "TERRAIN VARIETY", "terrain_variety", PAGE_DISPLAY, 3, 2, k_variety },   /* (logic/terrain_variety.c) */
+    [SET_TERRAIN_DRAW]  = { "TERRAIN DRAW",  "terrain_draw",  PAGE_DISPLAY, 2, 1, k_tdraw },     /* (logic/ports/exe_c/terrain_tiles.c) */
     [SET_MIPMAPS]       = { "MIPMAPS",       "mipmaps",       PAGE_DISPLAY, 2, 1, k_off_on },   /* (HD texture packs: runtime/src/gs/gs_texrep.c) */
     [SET_DRAWPATH]      = { "DRAW PATH",     "drawpath",      PAGE_HIDDEN,  3, 0, NULL },   /* (debug overlay, runtime/src/gs/gs_core.c) */
 };

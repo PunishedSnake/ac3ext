@@ -174,7 +174,7 @@ static u32 s_nbands;
 int near_vu_begin(void)
 {
     s_nlive = 0; s_nn = 0; s_nq = 0;
-    if (!display_far_vu_ok() || !g_view_distance) return 0;
+    if (!display_far_vu_ok() || !(g_view_distance || g_setting[SET_TERRAIN_DRAW])) return 0;
     const u32 world = mem_r32(G_WORLD), map = world + 580;
     const u32 grid = mem_r32(map + 4), models = mem_r32(map + 8);
     if (!grid || !models) return 0;
