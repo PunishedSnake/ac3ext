@@ -217,7 +217,7 @@ void gsb_flush(void)
     cnt_close();
     s_pkt[s_cur][s_n].lo = DMA_TAG(DMA_END, 0, 0); s_pkt[s_cur][s_n].hi = 0;
     s_n++;
-#if defined(AC3_TEST_SCRIPT) && !defined(AC3_PROF_NATIVE)   /* (profile builds measure the renderer, not its checker) */
+#if defined(AC3_TEST_SCRIPT) && !defined(AC3_PROF_NATIVE) && !defined(AC3_NO_GS_CHECK)   /* (profiles measure the renderer, not its checker) */
     gs_packet_check(s_pkt[s_cur], s_n);
 #endif
     gs_dma_wait();

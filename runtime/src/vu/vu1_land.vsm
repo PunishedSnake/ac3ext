@@ -1,0 +1,135 @@
+; runtime/src/vu/vu1_land.vsm - VU1 microprogram: the far land from baked
+; grids (view distance option; game/logic/ports/exe_a/far_mesh.c bakes them,
+; runtime/src/gs/gs_far_mesh.c sends them).
+;
+; One call draws one triangle strip (or a piece of a long one): two rows of
+; one level's grid, read by DMA where they lie and interleaved here by the
+; VIF (write cycles). The EE sends no vertex at all: VU1 places each one
+; from the strip's first vertex and two steps (A to B, B to the next A),
+; morphs its height and colour toward the coarser level's surface by view
+; depth (the ring morph: 0 where it starts, 1 a cell before the ring's
+; edge), then turns, projects and hazes it as vu1_mesh.vsm does.
+;
+; VU1 data memory:
+;   0..8, 12, 13  the frame's numbers, as vu1_mesh.vsm
+;   9      integers: (vertices, the first one's address, -, -)
+;   10     the strip's GIF tag (PACKED, NREG 2: RGBAQ, XYZ2; EOP; PRIM)
+;   11     the first vertex at height 0: (x, y, z, -) relative to the camera
+;   14     from an A vertex to its B vertex (x, y, z, -)
+;   15     from a B vertex to the next A vertex (x, y, z, -)
+;   16     (-, -, morph start, 1 / morph length): view depth
+;   17+3v  vertex v (A, B, A, B, ...): integers (y, coarser y, -, -),
+;          (r, g, b, -), the coarser level's (r, g, b, -)
+;   524    the packet: the tag, then RGBAQ, XYZ2 per vertex
+		.vu
+		.align 4
+		.global	vu1_land_start
+		.global	vu1_land_end
+vu1_land_start:
+	NOP					lq VF01, 0(VI00)
+	NOP					lq VF02, 1(VI00)
+	NOP					lq VF03, 2(VI00)
+	NOP					lq VF04, 3(VI00)
+	NOP					lq VF05, 4(VI00)
+	NOP					lq VF07, 5(VI00)
+	NOP					lq VF06, 6(VI00)
+	NOP					lq VF09, 7(VI00)
+	NOP					lq VF22, 8(VI00)
+	NOP					lq VF23, 10(VI00)
+	NOP					lq VF26, 12(VI00)
+	NOP					lq VF28, 13(VI00)
+	NOP					lq VF29, 11(VI00)
+	NOP					lq VF30, 16(VI00)
+	NOP					ilw.x VI01, 9(VI00)
+	NOP					ilw.y VI02, 9(VI00)
+	NOP					iaddiu VI03, VI00, 525
+	NOP					iaddiu VI06, VI00, 14
+	NOP					iaddiu VI07, VI00, 29
+	sub VF08, VF00, VF00			sq VF23, 524(VI00)
+	NOP					NOP
+	addx.w VF18, VF08, VF09x		NOP	; (3 in w)
+	addy.w VF24, VF08, VF09y		NOP	; (128 in w)
+lloop:
+	NOP					lq.xy VF15, 0(VI02)
+	NOP					lq VF11, 1(VI02)
+	NOP					lq VF13, 2(VI02)
+	itof0.xy VF15, VF15			NOP
+	itof0 VF11, VF11			NOP
+	itof0 VF13, VF13			NOP
+	; the vertex: the strip's position, its height
+	add.xzw VF10, VF29, VF00		NOP
+	addx.y VF10, VF29, VF15x		NOP
+	mulax.xyz ACC, VF01, VF10x		NOP
+	madday.xyz ACC, VF02, VF10y		NOP
+	maddz.xyz VF12, VF03, VF10z		NOP
+	; t = (vz - start) / length, 0..1
+	sub.z VF16, VF12, VF30			NOP
+	mulw.z VF16, VF16, VF30w		NOP
+	max.z VF16, VF16, VF08			NOP
+	miniw.z VF16, VF16, VF00w		NOP
+	; toward the coarser surface: height (and so the view position), colour
+	subx.y VF17, VF15, VF15x		NOP
+	mulz.y VF17, VF17, VF16z		NOP
+	add.y VF10, VF10, VF17			NOP
+	muly.xyz VF20, VF02, VF17y		NOP
+	add.xyz VF12, VF12, VF20		NOP
+	sub.xyz VF25, VF13, VF11		NOP
+	mulz.xyz VF25, VF25, VF16z		NOP
+	add.xyz VF11, VF11, VF25		NOP
+	; from here as vu1_mesh.vsm
+	maxz.zw VF14, VF08, VF12z		div Q, VF00w, VF12z
+	; the haze (z) and the fade (w): (vz - start) / length, 0..1
+	sub.zw VF14, VF14, VF05			NOP
+	mul.zw VF14, VF14, VF07			NOP
+	max.zw VF14, VF14, VF08			NOP
+	miniw.zw VF14, VF14, VF00w		NOP
+	; alpha = 128 - 128 a a (3 - 2 a)
+	mulw.w VF16, VF14, VF14w		NOP
+	mulw.w VF17, VF14, VF09w		NOP
+	sub.w VF17, VF18, VF17			NOP
+	mul.w VF16, VF16, VF17			NOP
+	muly.w VF16, VF16, VF09y		NOP
+	sub.w VF19, VF24, VF16			NOP
+	; the colour into the haze
+	sub.xyz VF20, VF06, VF11		NOP
+	mulz.xyz VF20, VF20, VF14z		NOP
+	add.xyz VF20, VF11, VF20		NOP
+	; toward the sun: + tint x cos^2 x the haze amount
+	mul.xyz VF25, VF10, VF26		waitq
+	addy.x VF25, VF25, VF25y		NOP
+	addz.x VF25, VF25, VF25z		NOP
+	mulq.x VF25, VF25, Q			NOP
+	max.x VF25, VF25, VF08			NOP
+	mulx.x VF25, VF25, VF25x		NOP
+	mulz.x VF25, VF25, VF14z		NOP
+	mulx.xyz VF27, VF28, VF25x		NOP
+	add.xyz VF20, VF20, VF27		NOP
+	add.w VF20, VF08, VF19			NOP
+	ftoi0 VF20, VF20			NOP
+	; the screen position
+	mulq.xy VF21, VF12, Q			NOP
+	mul.xy VF21, VF21, VF04			NOP
+	addz.x VF21, VF21, VF04z		NOP
+	addw.y VF21, VF21, VF04w		NOP
+	sub.zw VF21, VF21, VF21			NOP
+	max.xy VF21, VF21, VF08			NOP
+	mini.xy VF21, VF21, VF22		NOP
+	ftoi4 VF21, VF21			NOP
+	NOP					sq VF20, 0(VI03)
+	NOP					sq VF21, 1(VI03)
+	; the next vertex: A to B, or B to the next column's A
+	NOP					lq.xyz VF27, 0(VI06)
+	NOP					iaddiu VI02, VI02, 3
+	NOP					iaddiu VI03, VI03, 2
+	NOP					isub VI06, VI07, VI06
+	add.xyz VF29, VF29, VF27		isubiu VI01, VI01, 1
+	NOP					NOP
+	NOP					ibgtz VI01, lloop
+	NOP					NOP
+	NOP					iaddiu VI04, VI00, 524
+	NOP					NOP
+	NOP					xgkick VI04
+	NOP[E]					NOP
+	NOP					NOP
+		.align 4
+vu1_land_end:

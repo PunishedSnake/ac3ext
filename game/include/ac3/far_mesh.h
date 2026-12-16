@@ -39,4 +39,20 @@ typedef struct {
     float sun[3], tint[3];
 } FarMeshFrame;
 
+/* The land from baked grids (runtime/src/vu/vu1_land.vsm): each strip is
+ * two rows of a level's grid, read by DMA where they lie (heights V2-16:
+ * y | coarser level's y << 16; colours V4-8 and the coarser level's colour
+ * at that vertex), VU1 placing, morphing, projecting and hazing every
+ * vertex. Row arrays start 16-byte aligned; vertex `skip` is the first
+ * drawn. Drawn with a FarMeshFrame (display_far_mesh_frame). */
+typedef struct {
+    const uint32_t *h[2], *c[2], *cc[2];   /* rows A and B (A first in the strip) */
+    uint16_t skip, cols;                   /* the first vertex drawn in the rows, columns drawn (>= 2) */
+    uint32_t pad[2];
+    float org[4];                          /* the first A vertex at height 0: relative to the camera (x, ground y, z), - */
+    float ab[4];                           /* from an A vertex to its B vertex (world axes), - */
+    float ba[4];                           /* from a B vertex to the next A vertex, - */
+    float morph[4];                        /* (-, -, view depth where the morph starts, 1 / its length): 0..1 toward the coarser level */
+} FarLandStrip;
+
 #endif

@@ -125,53 +125,66 @@ static void chk_gif(const qword *q, int n)
     }
 }
 
-/* the VIF1 stream of n qwords: VIF codes, UNPACK and MPG data skipped,
- * DIRECT segments checked */
-/* the chain (gs_core.c: CNT, REF, END tags) as the one stream the VIF sees:
- * each tag's two VIF codes as a qword (NOP, NOP, code, code), then its data */
-static qword s_chk_lin[1 << 17];
-static void gs_vif_check(const qword *pkt, int n);
+/* The chain (gs_core.c: CNT, REF, END tags) walked as the VIF sees it, in
+ * place: each tag's two VIF codes (a qword NOP, NOP, code, code), then its
+ * data. VIF codes are read and DIRECT segments checked; UNPACK and MPG data
+ * are skipped, across segments too (a REF segment must be all such data). */
+static int gs_vif_feed(const uint32_t *w, int nw, uint32_t *skip);
 static void gs_packet_check(const qword *pkt, int n)
 {
-    int o = 0;
+    uint32_t skip = 0;
     for (int i = 0; i < n; ) {
         const uint64_t tag = pkt[i].lo;
         const int qwc = (int)(tag & 0xFFFF), id = (int)((tag >> 28) & 7);
-        if (o + 1 + qwc > (int)(sizeof s_chk_lin / 16)) { chk_report("DMA: chain too long to check", 0, (uint32_t)tag); return; }
-        s_chk_lin[o].lo = 0; s_chk_lin[o].hi = pkt[i].hi; o++;
+        const uint32_t codes[4] = { 0, 0, (uint32_t)pkt[i].hi, (uint32_t)(pkt[i].hi >> 32) };
+        if (!gs_vif_feed(codes, 4, &skip)) return;
         if (id == 1) {                                      /* CNT: the data follows the tag */
             if (i + 1 + qwc > n) { chk_report("DMA: CNT past the buffer's end", 0, (uint32_t)tag); return; }
-            memcpy(&s_chk_lin[o], &pkt[i + 1], (size_t)qwc * 16); o += qwc; i += 1 + qwc;
-        } else if (id == 3) {                               /* REF: the data elsewhere */
-            memcpy(&s_chk_lin[o], (const void *)(uintptr_t)(uint32_t)(tag >> 32), (size_t)qwc * 16); o += qwc; i += 1;
+            if (!gs_vif_feed((const uint32_t *)&pkt[i + 1], 4 * qwc, &skip)) return;
+            i += 1 + qwc;
+        } else if (id == 3) {                               /* REF: data read in place */
+            if (skip < 4u * (uint32_t)qwc) { chk_report("DMA: REF data the VIF would read as codes", 0, (uint32_t)tag); return; }
+            skip -= 4u * (uint32_t)qwc;
+            i += 1;
         } else if (id == 7) { i += 1; if (i != n) chk_report("DMA: END before the buffer's end", 0, (uint32_t)i); break; }
         else { chk_report("DMA: unexpected tag", 0, (uint32_t)tag); return; }
     }
-    gs_vif_check(s_chk_lin, o);
+    if (skip) chk_report("VIF: UNPACK or MPG data past the stream's end", 0, skip);
 }
-static void gs_vif_check(const qword *pkt, int n)
+/* nw words of the stream (a whole number of qwords), *skip words still to
+ * pass over first; 0 after a report */
+static int gs_vif_feed(const uint32_t *w, int nw, uint32_t *skip)
 {
-    const uint32_t *w = (const uint32_t *)pkt;
-    const int nw = n * 4;
-    for (int i = 0; i < nw; ) {
+    int i = 0;
+    if (*skip) {
+        const uint32_t k = *skip < (uint32_t)nw ? *skip : (uint32_t)nw;
+        i = (int)k; *skip -= k;
+    }
+    while (i < nw) {
         const uint32_t code = w[i++];
         const unsigned cmd = (code >> 24) & 0x7F, num = (code >> 16) & 0xFF, imm = code & 0xFFFF;
+        uint32_t data = 0;
         if (cmd >= 0x60) {                                  /* UNPACK: num elements of vn, vl */
             const unsigned vl = cmd & 3, vn = (cmd >> 2) & 3;
             const unsigned bits = (32u >> vl) * (vn + 1) * (num ? num : 256);
-            i += (int)((bits + 31) / 32);
+            data = (bits + 31) / 32;
         } else if (cmd == 0x50 || cmd == 0x51) {            /* DIRECT: from the next qword */
             i = (i + 3) & ~3;
             const int q = imm ? (int)imm : 65536;
-            if (i + 4 * q > nw) { chk_report("VIF: DIRECT past the stream's end", 0, code); return; }
+            if (i + 4 * q > nw) { chk_report("VIF: DIRECT past its segment's end", 0, code); return 0; }
             chk_gif((const qword *)&w[i], q);
             i += 4 * q;
         } else if (cmd == 0x4A) {                           /* MPG: 64-bit instructions */
             i = (i + 1) & ~1;
-            i += 2 * (int)(num ? num : 256);
-        } else if (cmd == 0x20) i += 1;                     /* STMASK */
-        else if (cmd == 0x30 || cmd == 0x31) i += 4;        /* STROW, STCOL */
-        else if (cmd > 0x17) { chk_report("VIF: unknown code", 0, code); return; }
+            data = 2 * (num ? num : 256);
+        } else if (cmd == 0x20) data = 1;                   /* STMASK */
+        else if (cmd == 0x30 || cmd == 0x31) data = 4;      /* STROW, STCOL */
+        else if (cmd > 0x17) { chk_report("VIF: unknown code", 0, code); return 0; }
+        if (data) {
+            const uint32_t here = (uint32_t)(nw - i) < data ? (uint32_t)(nw - i) : data;
+            i += (int)here; *skip = data - here;
+        }
     }
+    return 1;
 }
 #endif

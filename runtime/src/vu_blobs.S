@@ -25,3 +25,9 @@ vu1_mesh_code:
 	.incbin VU1_MESH_BIN
 	.globl vu1_mesh_code_end
 vu1_mesh_code_end:
+	.align 4
+	.globl vu1_land_code
+vu1_land_code:
+	.incbin VU1_LAND_BIN
+	.globl vu1_land_code_end
+vu1_land_code_end:

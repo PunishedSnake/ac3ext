@@ -19,6 +19,23 @@ A frame rate that switches between 60 and 30 with the load would judder
 worse than a steady 30, so mid frames only "when there is room" is not
 recommended either.
 
+### Update: the VU work (December 2026)
+
+The figures below come from the release profile's zone counters. A PC
+sample (`PCPROF.CFG`, TEST_SCRIPT build without the SPU, VRAM and GS packet
+checkers, Mission 1 `fire` flight at VIEW DISTANCE 2, PCSX2) gives a
+different and better-founded split: the frame waits (`to_vblank`) were 33%
+of EE time in combat, and the far land's mesh was the largest single cost
+(far_mesh 13.7%, plus its corner lookups). With the far land on VU1 from
+baked grids (`docs/ENHANCEMENTS.md`, Speed) it is under 0.5%, and the waits
+are 51% of EE time. Profile builds had also been counting the GS packet
+checker (~0.7 ms a field); they no longer run it. The next largest EE costs
+in combat are now terrain variety's per-quad colours (`tv_quad`, `tv_factor`:
+~9%), the far tiles' VU1 batches (`gsb_vu_far`, `far_terrain`: ~6.5%) and the
+exact GTE for models (`gte_op_slow`: ~3%). Whether that is room enough for
+in-between frames has to be measured again on a console: PCSX2 does not model
+the EE's caches, memory bandwidth or the GS.
+
 ## The frame
 
 `flight_phase_frame` (game/logic/frame.c), once per game frame (two fields):

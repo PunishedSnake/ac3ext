@@ -71,6 +71,9 @@ variables used before they are set, and frame-count timing (needed for 60 fps).
 | Item | Status |
 |---|---|
 | Terrain projection on VU0 | **done** |
+| GS stream as a DMA chain | **done**: the VIF1 stream is a source chain (CNT runs, REF tags, END); data that already lies in EE memory (the far and near VU tiles' vertices and quads, the far land's grids) is read by the DMA in place instead of copied into the packet. The data cache is written back once after that data changes, not per send |
+| Far land (VIEW DISTANCE) on VU1 from baked grids | **done**: `far_mesh.c` bakes, per map and per ring cell size (1, 2, 4, 8 tiles), each vertex's height and colour and where the ring morph takes it (the coarser level's surface there), a few rows a frame after the map loads (~1 MB with a transposed copy of the coarser levels). Each strip is two grid rows sent by REF tags; the VIF's write cycle (one qword in six) interleaves them, and `vu1_land.vsm` places each vertex from the strip's first one, morphs height and colour by view depth, then projects and hazes it as before. The EE only finds each row's runs of land cells, from per-row bit masks. Combat in Mission 1 (PC-sampled, PCSX2): far mesh 13.7% of EE time -> under 0.5%; EE idle 33% -> 51%. The previous EE path stays (`g_far_land = 0`), and builds the mesh until the grids are baked |
+| Ring morph on VU0 | **done** (the EE path): the coarser cell's surface as one VU0 matrix-by-vector, then the lerp; `corner()` lookups no longer carry the bake's register saves (far mesh 4.8 -> 3.0 ms a call before the grids) |
 | Model transforms on VU1 | planned |
 | Preload map packs and streams into the 32 MB of RAM; FAST LOADING setting skipping emulated seek times | planned |
 | 60 fps (interpolated frames over the 30 Hz game logic) | planned, after the timing audit |

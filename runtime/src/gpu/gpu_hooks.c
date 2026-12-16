@@ -87,7 +87,8 @@ int gpu_hud_squeeze(const RasterState *rs, int *centre, int *part)
 #define FAR_SLOTS 4
 static struct { uint32_t node; const uint32_t *words; uint32_t count; int lists;
                 const FarVuFrame *vf; const FarVuTile *vt; uint32_t vn;
-                const FarMeshVert *mv; const uint16_t *ms; uint32_t mvn, msn; const FarMeshFrame *mf; } s_far[FAR_SLOTS];
+                const FarMeshVert *mv; const uint16_t *ms; uint32_t mvn, msn; const FarMeshFrame *mf;
+                const FarLandStrip *ls; uint32_t lsn; } s_far[FAR_SLOTS];
 static int s_hooks;            /* any of the hooks below may be active */
 
 void display_far_list(uint32_t ot_entry, const uint32_t *words, uint32_t count)
@@ -96,7 +97,7 @@ void display_far_list(uint32_t ot_entry, const uint32_t *words, uint32_t count)
     for (int i = 0; i < FAR_SLOTS && k < 0; i++) if (s_far[i].node == ot_entry) k = i;
     if (k < 0) { k = 0; for (int i = 1; i < FAR_SLOTS; i++) if (s_far[i].lists < s_far[k].lists) k = i; }
     s_far[k].node = ot_entry; s_far[k].words = words; s_far[k].count = count; s_far[k].lists = 3;
-    s_far[k].vn = 0; s_far[k].mvn = s_far[k].msn = 0; s_far[k].mf = NULL;
+    s_far[k].vn = 0; s_far[k].mvn = s_far[k].msn = 0; s_far[k].mf = NULL; s_far[k].lsn = 0;
     s_hooks = 1;
 }
 
@@ -106,6 +107,13 @@ void display_far_mesh(uint32_t ot_entry, const FarMeshVert *v, uint32_t nv, cons
 {
     for (int k = 0; k < FAR_SLOTS; k++)
         if (s_far[k].node == ot_entry && s_far[k].lists) { s_far[k].mv = v; s_far[k].mvn = nv; s_far[k].ms = strips; s_far[k].msn = nstrips; }
+}
+
+/* ...or the land from the baked grids (FarLandStrip, VU1: vu1_land.vsm) */
+void display_far_land(uint32_t ot_entry, const FarLandStrip *s, uint32_t n)
+{
+    for (int k = 0; k < FAR_SLOTS; k++)
+        if (s_far[k].node == ot_entry && s_far[k].lists) { s_far[k].ls = s; s_far[k].lsn = n; }
 }
 
 /* ...its vertices unprojected (FarMeshVertV), for VU1, with these numbers */
@@ -751,9 +759,10 @@ static inline void hud_node(uint32_t addr)
              * would end under that band. With the far mesh there is land all
              * the way to the horizon, so the far land ignores the mask. */
             const int keep_check = s_rs.mask_check;
-            if (s_far[k].msn || s_far[k].vn) s_rs.mask_check = 0;
+            if (s_far[k].msn || s_far[k].lsn || s_far[k].vn) s_rs.mask_check = 0;
 #ifdef AC3_GS
             if (s_far[k].msn) gsb_far_mesh(&s_rs, s_far[k].mv, s_far[k].mvn, s_far[k].ms, s_far[k].msn, s_far[k].mf);
+            if (s_far[k].lsn && s_far[k].mf) gsb_far_land(&s_rs, s_far[k].ls, s_far[k].lsn, s_far[k].mf);
 #endif
             if (s_far[k].count) run_far(s_far[k].words, s_far[k].count);
 #ifdef AC3_GS
