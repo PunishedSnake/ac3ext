@@ -211,8 +211,21 @@ static void xa_resample(const s16 *left, const s16 *right, int count, u32 rate)
     const u32 R = SPU_MIX_RATE, span = (u32)count * R, p0 = (u32)xa.phase;
     const u32 n = (span - p0 + rate - 1) / rate;
     dev_spu_cd_run(left, right, count, rate, p0, xa.last, xa.muted, n);
-    if (XA_OUTPUT_ALWAYS || !spu_cd_output_muted) { xa_resample_out(left, right, count, rate); return; }
-    xa.phase = (s32)(p0 + n * rate - span);
+    const s32 phase = (s32)(p0 + n * rate - span);   /* (where the frame-by-frame loop leaves it) */
+    if (XA_OUTPUT_ALWAYS || !spu_cd_output_muted) {
+        xa_resample_out(left, right, count, rate);
+#if XA_OUTPUT_ALWAYS
+        static u32 checked, differ;
+        checked++;
+        if ((xa.phase != phase || xa.last[0] != left[count - 1] || xa.last[1] != right[count - 1]) && differ++ < 10) {
+            extern void rt_log(const char *fmt, ...);
+            rt_log("XA resampler check: phase %ld, the loop's %ld\n", (long)phase, (long)xa.phase);
+        }
+        if (!(checked & 1023)) { extern void rt_log(const char *fmt, ...); rt_log("XA resampler check: %lu sectors, %lu differ\n", (unsigned long)checked, (unsigned long)differ); }
+#endif
+        return;
+    }
+    xa.phase = phase;
     xa.last[0] = left[count - 1];
     xa.last[1] = right[count - 1];
 }
