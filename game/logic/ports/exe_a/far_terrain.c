@@ -148,7 +148,8 @@ static const FtModel *model_of(u32 index, u32 addr)
     if (m->mat_over) {
         FarVuFrame local;
         for (u32 i = 0; i < m->nq;) {
-            u32 *q = s_vq[m->q0 + i];
+            /* EE u32 and newlib uint32_t use distinct 32-bit base types. */
+            uint32_t *q = (uint32_t *)s_vq[m->q0 + i];
             i += far_material_run(&local, q, q, m->nq - i);
         }
     }
