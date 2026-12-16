@@ -72,6 +72,7 @@ const SettingInfo k_settings[SETTING_COUNT] = {
     [SET_FAR_DETAIL]    = { "FAR DETAIL",    "far_detail",    PAGE_DISPLAY, 2, 1, k_off_on },   /* (VIEW DISTANCE: logic/ports/exe_a/far_terrain.c) */
     [SET_PRECISION]     = { "PRECISION",     "precision",     PAGE_DISPLAY, 3, 0, k_precision },   /* (480 lines: runtime/src/gs/gs_core.c) */
     [SET_DRAWPATH]      = { "DRAW PATH",     "drawpath",      PAGE_HIDDEN,  3, 0, NULL },   /* (debug overlay, runtime/src/gs/gs_core.c) */
+    [SET_RESEARCH_MISSION] = { "RESEARCH MISSION", "research_mission", PAGE_HIDDEN, 61, 0, NULL },   /* (test and debug builds: mission_load.c) */
 };
 
 int g_setting[SETTING_COUNT];

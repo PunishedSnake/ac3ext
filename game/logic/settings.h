@@ -58,6 +58,7 @@ enum SettingId {
     SET_FAR_DETAIL,      /* 0 the far mesh alone past the cut, 1 the game's tiles on VU1 (mipmapped) out to 1.75-2.5x the cut first (logic/ports/exe_a/far_terrain.c) */
     SET_PRECISION,       /* 0 16-bit colour and Z, 1 24-bit Z, 2 32-bit colour (480 lines: runtime/src/gs/gs_core.c) */
     SET_DRAWPATH,        /* (debug, not on a page) 0 off, 1 tint by draw path, 2 by texture source (runtime/src/gs/gs_core.c) */
+    SET_RESEARCH_MISSION,/* (test and debug builds, not on a page) 0 off, n: every mission load loads mission n - 1 (mission_load.c) */
     SETTING_COUNT
 };
 

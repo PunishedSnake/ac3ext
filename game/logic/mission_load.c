@@ -37,6 +37,12 @@ u32 request_mission(void)
     reverb_off();
     if (mem_r8(mem_r32(G_SCENE) + 0x3A5)) demo_next_mission();
     free_flight_before_mission();   /* Free Flight: its mission and aircraft (free_flight.h) */
+#if defined(AC3_TEST_SCRIPT) || defined(AC3_DEBUG)
+    /* (research: any mission from the scripted start of Mission 1; its
+     * records are logged at its start, docs/MISSION_BUILDER.md) */
+    if (g_setting[SET_RESEARCH_MISSION] && free_flight_mission_ok(g_setting[SET_RESEARCH_MISSION] - 1))
+        mem_w16(mem_r32(G_SCENE) + SC_MISSION, (u32)(g_setting[SET_RESEARCH_MISSION] - 1));
+#endif
     mem_w8(mem_r32(G_SCENE) + 0x957, 0);
     const u32 sc = mem_r32(G_SCENE);
     const s32 msn = mem_r16s(sc + SC_MISSION);

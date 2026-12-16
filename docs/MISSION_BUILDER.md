@@ -90,10 +90,15 @@ the sun angles and colours (+0x3C..+0x54). **known**
 
 ### AI
 
-- **Modes** (AI definition byte 0, `ai_goals`): default (patrol and engage),
-  escort (2, 4), follow a path (5), replay a recorded track (6), special (7),
-  wait for the end (8), chase (9, 10). **known** that these branch;
-  **likely** names
+- **Modes** (AI definition byte 0, `ai_goals`; byte 1 is the unit it
+  refers to): default (0, 1, 3: patrol around the goal point and engage;
+  **likely**), **attack unit** (2: pairs with that unit to fight it, else a
+  ground target, else keeps near it; byte 1 = 0 is the player: Mission 1's
+  enemies), **escort unit** (4: keeps an escort position on it and takes
+  ground targets; Mission 1's wingmen escort the player and each other),
+  follow a path (5), replay a recorded track (6), special (7), wait for the
+  end (8), chase (9, 10). **known** for 2 and 4 (`ai_goal_escort`);
+  **likely** for the others
 - **Reactions** the game adds by itself, whatever the mode: evade a missile
   aimed at it, turn back at the ceiling or the floor, return when out of its
   area, respond when attacked. **known**
@@ -119,14 +124,52 @@ per-unit triggers). Commands, by kind (**known**):
 
 So the objective templates below are scripts of these commands.
 
-### The research tool
+### The research tool and the run over every mission
 
 Test and debug builds log each mission's records at its start
 (`mission_records_dump`, `msn:` lines): every aircraft's definition decoded,
-its type, performance and AI bytes, every ground unit, area and link. The
-values are the game's data: the log stays on the user's machine. Next
-research step: run it over every mission (a pad script per mission, or Free
-Flight's mission choice) and fill in the **likely** and **open** entries.
+its type, performance and AI bytes, every ground unit, area and link, and
+hashes of the map grid and the tile models. The hidden setting
+`research_mission=N+1` (test and debug builds only) makes any mission load
+mission N, so the harness's scripted start of Mission 1 reaches every
+mission without a save (`--set research_mission=...`, stop at field 6000).
+`tools/research/msn_catalogue.py DIR [--fields]` groups the runs by map and
+prints each record field's values. The logs and the catalogue are the
+game's data: they stay on the user's machine.
+
+Run over all 60 mission numbers (December 2026):
+
+- every mission number 0-59 has records and loads (0 and 59 share a map
+  and carry no units: test or demo slots);
+- **42 distinct map layouts** (after each mission's own patches), with 88 to
+  495 tile models each; several missions share a map (one of them is used by
+  five missions); one map is a single tile everywhere (missions 42 and 58);
+- the busiest missions reach **29 aircraft** and **32 ground units**: the
+  slot limits are real limits;
+- every AI mode the code knows appears; 1 (default) and 2 (attack unit) are
+  the commonest, then 3, 4 (escort unit) and 5 (path).
+
+What the values settle (confidence raised to **known** where marked):
+
+- unit type: bytes 0-1 the hit points (u16; 140 the commonest, 10,000 for a
+  few allies the game protects) **known**; byte 3 the radio voice (255 none,
+  1-7 the named wingmen) **known**; bytes 5-10 flags (the bits
+  `air_activate` reads); bytes 12-15 two s16 values, -1 for none
+  (**likely** score and a range);
+- flight performance: byte 0 a class, u16 speeds at 4, 8 and 12, the turn
+  rate at 30 (8-27, as `st_climb_to` reads it) **known** for the turn rate,
+  **likely** for the speeds;
+- AI definition: byte 0 the mode, byte 1 the unit it refers to, byte 2 a
+  second unit (mostly 255), a u16 range at 4, the goal point as three
+  32-bit words from 8, two ranges at 24 and 28 **likely**;
+- ground definition (36 bytes): byte 0 the side, byte 1 the model, the
+  position as three words from 4, type and route indexes at 32-35
+  **likely**.
+
+The tile set identity: the tile models' contents hold load-relative
+addresses, so the same map shows different model hashes; maps are told
+apart by the grid. Which maps share one tile set (the same textures and
+models): **open**, to be read from the packs' model tables.
 
 ## The editor
 
