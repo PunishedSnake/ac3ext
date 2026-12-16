@@ -206,6 +206,10 @@ void display_far_band(s32 start, s32 end);   /* far terrain fade band, depth / 4
 #include "ac3/far_vu.h"
 #include "ac3/far_mesh.h"
 int display_far_vu_ok(void);                  /* the far rings can go to VU1 (ac3/far_vu.h) */
+/* Shared coverage for the CPU outline and VU detail picker. */
+#define TERRAIN_GUARD_SCALE 1.10f
+extern u32 g_map_generation;
+static inline u32 terrain_fade_band(int tile) { return tile ? 1u : 0u; }
 void display_far_vu(u32 ot_base, u32 ot_entry, const FarVuFrame *frame, const FarVuTile *tiles, u32 n);
 void model_native_flush(u32 ot, s32 slot, bool visible, u32 local_table);
 /* VU1 terrain (runtime/src/gpu/gpu_hooks.c): a tile's list for VU1, then its

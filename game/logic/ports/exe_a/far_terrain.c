@@ -73,6 +73,7 @@ static FtVertex s_vpool[FT_VPOOL];
 static FtQuad s_qpool[FT_QPOOL];
 static u32 s_vq[FT_QPOOL][FAR_VU_QUAD_WORDS] __attribute__((aligned(16)));   /* the same quads as words for VU1 (ac3/far_vu.h) */
 static float s_qc[FT_QPOOL][3];                 /* each quad's centre (model space) */
+u32 g_map_generation;
 static u32 s_vused, s_qused, s_key[3];
 static u32 s_mat_key[FAR_VU_MATS], s_nmat;   /* the map's quad materials (ids in s_vq) */
 static u8 s_mat_op[FAR_VU_MATS];
@@ -159,7 +160,9 @@ static const FtModel *model_of(u32 index, u32 addr)
 static u32 s_nvc_gen = 1;   /* near tiles' kept quads (NvCache): bumped when the models or the variety level change */
 static void models_sync(u32 grid, u32 models, u32 table)
 {
-    if (s_key[0] == grid && s_key[1] == models && s_key[2] == table) return;
+    static u32 generation;
+    if (generation == g_map_generation && s_key[0] == grid && s_key[1] == models && s_key[2] == table) return;
+    generation = g_map_generation;
     s_key[0] = grid; s_key[1] = models; s_key[2] = table;
     for (u32 i = 0; i < 512; ++i) s_model[i].addr = 0;
     s_vused = s_qused = 0;
@@ -296,7 +299,7 @@ int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz)
         if (s_level != tv_level()) { s_level = tv_level(); ++s_nvc_gen; }
         e = &s_nvc[((u32)tx * 0x9E3779B1u ^ (u32)tz * 0x85EBCA77u ^ addr * 0x2C1B3C6Du) >> 24];
         const int same = e->tx == tx && e->tz == tz && e->addr == addr && e->gen == s_nvc_gen;
-        if (!same && e->used + 2 > s_nvc_frame) e = NULL;   /* (another tile's, maybe still being read: not this frame) */
+        if (!same && s_nvc_frame - e->used < 2u) e = NULL;   /* (another tile's, maybe still being read: not this frame) */
     }
     if (e) {
         if (e->tx != tx || e->tz != tz || e->addr != addr || e->gen != s_nvc_gen) {
@@ -343,6 +346,7 @@ int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz)
     /* Reserve only the groups actually needed, including alignment.
      * Nothing has been submitted yet, so fallback cannot duplicate a quad. */
     if (s_nq + m->nq + 3 * ne > NQ_MAX || s_nn + ne > NT_MAX) return 0;
+    if (!s_nq) display_far_written();   /* first regrouped REF write this frame */
     for (u32 k = 0; k < ne; ++k) {
         s_nq = (s_nq + 3) & ~3u;   /* (a group starts on 16 bytes: read in place) */
         const u32 first = s_nq;
@@ -391,7 +395,8 @@ static FarPoly s_polys[FT_MAX_POLYS];
 static FarVuTile s_vtile[2][FT_VTILES], s_vsorted[2][FT_VTILES];
 static FarVuFrame s_vframe[2];
 static u16 s_vband[FT_VBANDS], s_vnext[FT_VTILES];
-static u32 s_out[2][FT_MAX_POLYS * 13 + 4];
+/* Empty lists use the address only to identify the owning frame. */
+static u32 s_owner[2];
 static u16 s_bucket_head[FT_BUCKETS], s_next[FT_MAX_POLYS];
 
 static s32 border(s32 index)
@@ -559,7 +564,7 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
     const u32 grid = mem_r32(map + 4), models = mem_r32(map + 8);
     const u32 buf = mem_r32(mem_r32(G_SCENE) + 4) & 1u;
     const u32 ot_entry = (mem_r32(world + 16) + 4 + 4 * 4093) & 0x00FFFFFFu;
-    if (!rings || !grid || !models) { display_far_list(ot_entry, s_out[buf], 0); display_far_mesh(ot_entry, NULL, 0, NULL, 0); return; }
+    if (!rings || !grid || !models) { display_far_list(ot_entry, &s_owner[buf], 0); display_far_mesh(ot_entry, NULL, 0, NULL, 0); return; }
     models_sync(grid, models, mem_r32(world + 600));
     /* the grid as far_mesh.c keeps it (native, read once per map), and each
      * model's address read once a frame, not once a tile */
@@ -581,7 +586,7 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
     s_h = h; s_ofx = ofx; s_ofy = ofy; s_squeeze = squeeze;
     float half_w = (float)(mem_r16s(view + 32) >> 1), half_h = (float)(mem_r16s(view + 34) >> 1);
     half_w /= squeeze;
-    const float tan_x = 1.1f * half_w / h, tan_y = 1.1f * half_h / h;
+    const float tan_x = TERRAIN_GUARD_SCALE * half_w / h, tan_y = TERRAIN_GUARD_SCALE * half_h / h;
     const float sec_x = sqrtf(1.0f + tan_x * tan_x), sec_y = sqrtf(1.0f + tan_y * tan_y);
     const float dqa = (float)(s16)gte_cfc2(27), dqb = (float)(s32)gte_cfc2(28);
     const s32 far_colour[3] = { (s32)gte_cfc2(21), (s32)gte_cfc2(22), (s32)gte_cfc2(23) };
@@ -594,7 +599,7 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
      * first with FAR DETAIL (on VU1, mipmapped), the mesh past their fade. */
     static const float k_mesh[4] = { 1.0f, 4.0f, 8.0f, 16.0f };
     if (!g_far_tiles && !(g_setting[SET_FAR_DETAIL] && display_far_vu_ok())) {
-        display_far_list(ot_entry, s_out[buf], 0);
+        display_far_list(ot_entry, &s_owner[buf], 0);
         far_mesh(ot_entry, buf, r, camX, camY, camZ, lift, h, ofx, ofy, squeeze, dqa, dqb, (float)(1 << gte_fog_shift),
                  far_colour, (float)near_cut - 8192.0f, (float)FT_CUT * k_mesh[rings], tan_x);
         return;
@@ -606,6 +611,9 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
     /* time budget: the reach shrinks while the last frames ran over it and
      * grows back while there is room (the fade always sits at the edge) */
     static float s_scale = 1.0f;
+    static u32 scale_generation;
+    const int reset_scale = scale_generation != g_map_generation;
+    if (reset_scale) { s_scale = 1.0f; scale_generation = g_map_generation; }
     /* the detailed tiles reach 1.75x, 2x or 2.5x the cut; the low-detail
      * mesh (far_mesh.c) takes the land on from their fade to 4x, 8x or 16x,
      * where the haze (moved out to match, frame_draw.c) ends */
@@ -634,7 +642,7 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
     const int vu = display_far_vu_ok();
     u32 nvt = 0;
     if (vu) for (u32 i = 0; i < FT_VBANDS; ++i) s_vband[i] = 0xFFFF;
-    for (u32 i = 0; i < FT_BUCKETS; ++i) s_bucket_head[i] = 0xFFFF;
+    if (!vu) for (u32 i = 0; i < FT_BUCKETS; ++i) s_bucket_head[i] = 0xFFFF;
     s_page_count = 0;
 
     const s32 cx = floor_div(camX, FT_TILE) + 128, cz = floor_div(camZ, FT_TILE) + 128;
@@ -824,12 +832,12 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
         fr->nmat = s_nmat;
         for (s32 b = FT_VBANDS - 1; b >= 0; --b)
             for (u32 i = s_vband[b]; i != 0xFFFF; i = s_vnext[i]) s_vsorted[buf][n_out++] = s_vtile[buf][i];
-        display_far_list(ot_entry, s_out[buf], 0);   /* (the mesh's) */
+        display_far_list(ot_entry, &s_owner[buf], 0);   /* (the mesh's) */
         const u32 base = (mem_r32(world + 16) + 4) & 0xFFFFFFu;
         const u32 slot = fr->fog && !(mem_r32(world) & 0x200u)
             ? detail_entry(mem_r32(world + 648), near_cut) : 4093;
         const u32 tile_entry = (base + 4 * slot) & 0xFFFFFFu;
-        if (tile_entry != ot_entry) display_far_list(tile_entry, s_out[buf], 0);
+        if (tile_entry != ot_entry) display_far_list(tile_entry, &s_owner[buf], 0);
         display_far_vu(base, tile_entry, fr, s_vsorted[buf], n_out);
         count = n_out;
     } else {
@@ -844,9 +852,7 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
             display_native_poly(world_ot, 4093, f->w, f->n, f->frac, 0x7FFFFFFF, f->fade, f->vz, 2);
             ++n_out;
         }
-    u32 *o = s_out[buf];
-    (void)o;
-    display_far_list(ot_entry, s_out[buf], 0);
+    display_far_list(ot_entry, &s_owner[buf], 0);
     }
     const u32 t_mesh = ft_cycles();   /* (the mesh is not the tiles' budget) */
     far_mesh(ot_entry, buf, r, camX, camY, camZ, lift, h, ofx, ofy, squeeze, dqa, dqb, fog_k, far_colour,
@@ -858,10 +864,11 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
          * frame was missed, which pulls the reach in, as does running over the
          * budget; otherwise it creeps back out */
         static u32 s_last, s_fields_min = 2, s_window;
+        static u32 s_fields_seen = 99;
+        if (reset_scale) { s_last = t_start; s_fields_min = 2; s_window = 0; s_fields_seen = 99; }
         const u32 spent = t_mesh - t_start, interval = t_start - s_last;
         s_last = t_start;
         const u32 fields = (interval + FT_FIELD / 2) / FT_FIELD;
-        static u32 s_fields_seen = 99;
         if (fields >= 1 && fields < s_fields_seen) s_fields_seen = fields;
         if (++s_window >= 120) { s_fields_min = s_fields_seen; s_fields_seen = 99; s_window = 0; }
         /* (a missed frame pulls the reach in only while the tiles cost a

@@ -480,12 +480,27 @@ static int open_delta(const char *path)
         return 0;
     }
     const u32 sectors = rd32(head + 8), count = rd32(head + 12);
+    if (!count || !sectors || fseek(f, 0, SEEK_END)) { fclose(f); return 0; }
+    const long end = ftell(f);
+    if (end < (long)DELTA_HEADER || count > ((u32)end - DELTA_HEADER) / sizeof(DeltaRun) ||
+        fseek(f, DELTA_HEADER, SEEK_SET)) { fclose(f); return 0; }
     DeltaRun *r = count ? malloc(count * sizeof *r) : NULL;
     if (!r || fread(r, sizeof *r, count, f) != count) {   /* (little endian, as the file) */
         free(r);
         fclose(f);
         return 0;
     }
+    const u32 literals = ((u32)end - DELTA_HEADER - count * sizeof *r) / RAW_SECTOR;
+    if (literals != rd32(head + 16)) { free(r); fclose(f); return 0; }
+    u32 next = 0;
+    for (u32 i = 0; i < count; ++i) {
+        const u32 src = r[i].source & ~DELTA_LITERAL;
+        const u32 limit = (r[i].source & DELTA_LITERAL) ? literals : image_sectors;
+        if (!r[i].count || r[i].lba != next || r[i].count > sectors - next ||
+            src > limit || r[i].count > limit - src) { free(r); fclose(f); return 0; }
+        next += r[i].count;
+    }
+    if (next != sectors) { free(r); fclose(f); return 0; }
     delta = f;
     runs = r;
     run_count = count;
@@ -512,8 +527,10 @@ int disc_open_language(const char *delta_path)
     image = storage_open_mode("DISC1.BIN", "rb");
     if (!image)
         return 0;
-    fseek(image, 0, SEEK_END);
-    image_sectors = (u32)(ftell(image) / (long)RAW_SECTOR);
+    if (fseek(image, 0, SEEK_END)) return 0;
+    const long bytes = ftell(image);
+    if (bytes < 17L * (long)RAW_SECTOR || bytes % (long)RAW_SECTOR) return 0;
+    image_sectors = (u32)(bytes / (long)RAW_SECTOR);
     if (delta_path && !open_delta(delta_path))
         return 0;
     if (image_sectors <= 16) return 0;

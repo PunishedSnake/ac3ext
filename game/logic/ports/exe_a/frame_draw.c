@@ -74,7 +74,7 @@ void world_pass(void)
     for (u32 k = 0; k < 3; ++k) mem_w16(half + 2 * k, ((u32)(mem_r16s(view + 20 + 2 * k) >> 2)));
     u32 world(void) { return mem_r32(G_WORLD); }
     void terrain(u32 pos, bool main) {
-        g_terrain_widen = main && 0 /* PC setting */ ? 1.1f : 1.0f;
+        g_terrain_widen = main && g_view_distance ? TERRAIN_GUARD_SCALE : 1.0f;
         terrain_outline(pos, half, view + 28, tiles);
         const u32 w = world();
         for (u32 k = 0; k < 8; ++k) gte_ctc2(k, mem_r32(w + 76 + 4 * k));

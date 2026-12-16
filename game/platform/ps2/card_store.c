@@ -159,6 +159,26 @@ static int exists(int port, const char *name)
     return 1;
 }
 
+/* Only the transient commit marker changes. Save payloads and legacy
+ * zero-length markers retain their previous on-card representation. */
+#define COMMIT_V1 0x31434D41u
+static u32 commit_words[4] __attribute__((aligned(64)));
+static u32 stage_hash(const u8 *p, u32 n)
+{
+    u32 h = 2166136261u;
+    while (n--) h = (h ^ *p++) * 16777619u;
+    return h;
+}
+
+static int stage_valid(int port, const char *marker, const u8 *data, int bytes)
+{
+    if (bytes <= 0) return 0;
+    int n = read_file(port, marker, (u8 *)commit_words, sizeof commit_words);
+    if (!n) return 1;   /* legacy, length checked by caller */
+    return n == 12 && commit_words[0] == COMMIT_V1 && commit_words[1] == (u32)bytes &&
+           commit_words[2] == stage_hash(data, (u32)bytes);
+}
+
 static int finish_replace(int port, const char *name, const char *tmp, const char *marker)
 {
     static sceMcTblGetDir entry __attribute__((aligned(64)));
@@ -167,9 +187,12 @@ static int finish_replace(int port, const char *name, const char *tmp, const cha
     if (mc_wait(mcGetDir(port, 0, path, 0, 1, &entry)) != 1 ||
         !entry.FileSizeByte || entry.FileSizeByte > sizeof verify) return 0;
     int bytes = read_file(port, tmp, verify, sizeof verify);
-    if (bytes != (int)entry.FileSizeByte) return 0;
+    if (bytes != (int)entry.FileSizeByte || !stage_valid(port, marker, verify, bytes)) return 0;
+    const u32 hash = stage_hash(verify, (u32)bytes);
     if (!remove_file(port, name)) return 0;
     if (!write_file(port, name, verify, (u32)bytes)) return 0;
+    if (read_file(port, name, verify, sizeof verify) != bytes ||
+        stage_hash(verify, (u32)bytes) != hash) return 0;
     /* Once the marker is gone, the base is authoritative again. */
     return remove_file(port, marker) && remove_file(port, tmp);
 }
@@ -184,7 +207,10 @@ static int replace_file(int port, const char *name, const void *data, u32 size)
     if (!remove_file(port, tmp) || !write_file(port, tmp, data, size)) return 0;
     if (read_file(port, tmp, verify, sizeof verify) != (int)size ||
         memcmp(verify, data, size) != 0) return 0;
-    if (!write_file(port, marker, data, 0)) return 0;
+    commit_words[0] = COMMIT_V1;
+    commit_words[1] = size;
+    commit_words[2] = stage_hash(data, size);
+    if (!write_file(port, marker, commit_words, 12)) return 0;
     return finish_replace(port, name, tmp, marker);
 }
 
@@ -263,6 +289,7 @@ int card_store_load(int slot, u8 *destination, u32 size)
         if (committed) {
             snprintf(base, sizeof base, "%.*s", (int)(len - 3), name);
             snprintf(tmp, sizeof tmp, "%s.TMP", base);
+            if (!is_game_file(base)) continue;
             source = tmp;
         } else {
             if (!is_game_file(name)) {
@@ -280,13 +307,13 @@ int card_store_load(int slot, u8 *destination, u32 size)
         }
         int got = read_file(slot, source, s_buffer, sizeof s_buffer);
         if (committed) {
-            /* The marker has no payload. Check the selected stage's length
+            /* Check the selected stage's length
              * against its own directory entry, including on a legacy IOP. */
             int expected = -1;
             for (int k = 0; k < n; k++)
                 if (strcmp((const char *)s_dir[k].EntryName, source) == 0)
                     expected = (int)s_dir[k].FileSizeByte;
-            if (got != expected) got = -1;
+            if (got != expected || !stage_valid(slot, name, s_buffer, got)) got = -1;
         }
         if (!committed && got != (int)s_dir[i].FileSizeByte) return CARD_STORE_ABSENT;
         if (got > 0 && card_image_add(image, base, s_buffer, (u32)got)) {
@@ -454,25 +481,29 @@ static void install_icon(int slot, const u8 *image, const u32 *on_card)
     if (f)
         fclose(f);
     const char *const *folder = s_folder_icon[want == ICON_X49];
-    int written = 0;
+    int written = 0, complete = 1;
     for (int i = 0; i < ICON_FILES; i++) {
         f = storage_open_mode(folder[i], "rb");
         if (!f && i > 1)
             f = storage_open_mode(folder[1], "rb");
         if (!f) {
+            complete = 0;
             rt_log("memcard %d: %s not in the game folder\n", slot + 1, folder[i]);
             continue;
         }
         const u32 n = (u32)fread(s_icon_new, 1, ICON_MAX, f);
+        const int valid = n && fgetc(f) == EOF && !ferror(f);
         fclose(f);
+        if (!valid) { complete = 0; continue; }
         if (on_card && on_card[i] == n &&
             read_file(slot, s_card_icon[i], s_icon_old, n) == (int)n && memcmp(s_icon_old, s_icon_new, n) == 0)
             continue;   /* already there */
+        if ((!on_card || on_card[i] > n) && !remove_file(slot, s_card_icon[i])) return;
         if (!write_file(slot, s_card_icon[i], s_icon_new, n))
             return;     /* tried again after the next save */
         written++;
     }
-    s_slot[slot].icon = want;
+    if (complete) s_slot[slot].icon = want;
     if (written)
         rt_log("memcard %d: Browser icons: %s\n", slot + 1, want == ICON_X49 ? "X-49 (every ending reached)" : "MiG-33");
 }
@@ -546,6 +577,8 @@ int card_store_read_settings(char *out, u32 max)
 {
     if (!mc_ready() || card_state(0) != 1 || max < 2)
         return -1;
+    if (exists(0, SETTINGS ".OK") > 0 &&
+        !finish_replace(0, SETTINGS, SETTINGS ".TMP", SETTINGS ".OK")) return -1;
     const int n = read_file(0, SETTINGS, s_buffer, max - 1 < sizeof s_buffer ? max - 1 : sizeof s_buffer);
     if (n < 0)
         return -1;

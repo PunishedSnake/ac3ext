@@ -454,6 +454,9 @@ static void stream_fill(int half)
     }
 #endif
     SyncDCache(half_buffer, half_buffer + sizeof half_buffer);
+    /* A partial half has already run dry even if samples arrive before
+     * the next service call. Rebuild the cushion once, after this fill. */
+    if (queued < STREAM_HALF / 4u) stream_primed = 0;
     sceSdTransToIOP(half_buffer, (u8 *)iop_stream + (u32)half * STREAM_HALF, STREAM_HALF, 1);
 }
 

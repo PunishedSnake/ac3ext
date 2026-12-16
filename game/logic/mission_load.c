@@ -71,6 +71,7 @@ u32 request_mission(void)
 /* 80035A38 */
 u32 unpack_mission(void)
 {
+    ++g_map_generation;   /* guest allocations can be reused at the same address */
     
     GUEST_FRAME(f, 0x28);
     const u32 x = mem_r32(G_EXIT);

@@ -187,6 +187,10 @@ u32 terrain_polygon_list(u32 work, bool gouraud)
 {
     const u32 list = mem_r32(work + 8), ot = mem_r32(work);
     const bool native = g_native_polys && gte_fast_on;
+    /* Animated scenery shares the polygon format, but the distant ground
+     * only replaces tiles. Keep scenery through the last world slot. */
+    const u32 depth_span = native && !g_terrain_tiles && g_view_distance
+        ? 4094u * 8u - 121u : 0x777Fu;
     s32 fc[3] = { 0, 0, 0 };
     if (native) for (u32 c = 0; c < 3; ++c) fc[c] = (s32)gte_cfc2(21 + c);
     const s32 count = mem_r32s(list);
@@ -205,7 +209,7 @@ u32 terrain_polygon_list(u32 work, bool gouraud)
     /* TERRAIN VARIETY: the tile model's vertices and the scratch copy, as host pointers */
     const u32 *tv_stream = NULL;
     u32 *tv_scratch = NULL;
-    if (g_tv_tile && native && pl) {
+    if (g_tv_tile && native && pv && pl) {
         const s32 nv = mem_r32s(mem_r32(work + K_SOURCE_VERTICES) - 4);
         tv_stream = (const u32 *)mem_ptr(mem_r32(work + K_SOURCE_VERTICES), 20u * (u32)((nv > 0 ? nv + 2 : 3) / 3));
         tv_scratch = (u32 *)mem_ptr(work + K_FLAT_AS_GOURAUD, 48);
@@ -224,7 +228,7 @@ u32 terrain_polygon_list(u32 work, bool gouraud)
             s32 depth = (s32)v[0][1];
             for (u32 k = 1; k < 4; ++k) depth = AC3_MAX(depth, (s32)v[k][1]);
             if (nclip_c(v[0][0], v[1][0], v[2][0]) <= 0 && nclip_c(v[3][0], v[1][0], v[2][0]) >= 0) continue;
-            if (((u32)(depth)) - 121u >= 0x777Fu) continue;
+            if (((u32)(depth)) - 121u >= depth_span) continue;
             const s32 nslot = depth >> 3;
             if (tv_stream) {   /* (native only: the GTE path below keeps the packet sizes it had) */
                 /* TERRAIN VARIETY (terrain_variety.c), for what is left after
@@ -258,7 +262,7 @@ u32 terrain_polygon_list(u32 work, bool gouraud)
         if (native) {
             /* native: the same tests in C, and the polygon handed over directly */
             if (!facing && nclip_c(screen0, screen1, screen2) <= 0 && nclip_c(screen3, screen1, screen2) >= 0) continue;
-            if (((u32)(depth)) - 121u >= 0x777Fu) continue;
+            if (((u32)(depth)) - 121u >= depth_span) continue;
             const s32 nslot = depth >> 3;
             if (nslot >= K_SUBDIVIDE_DEPTH) {
                 if (vu && !tv_stream && vu_terrain_quad(polygon, (u32)nslot)) continue;
@@ -281,7 +285,7 @@ u32 terrain_polygon_list(u32 work, bool gouraud)
                 for (u32 k = 0; k < 4; ++k) f[k] = g_proj_frac[(indices >> (8 * k)) & 255u];
                 u16 vz[4];
                 for (u32 k = 0; k < 4; ++k) vz[k] = (u16)mem_r32(points[k] + 4);
-                display_native_poly(ot, (u32)nslot, w, gq ? 12 : 9, f, depth, 0, vz, 1);
+                display_native_poly(ot, (u32)nslot, w, gq ? 12 : 9, f, depth, 0, vz, terrain_fade_band(g_terrain_tiles));
                 continue;
             }
             /* near polygons are subdivided: the original path below */
@@ -289,7 +293,7 @@ u32 terrain_polygon_list(u32 work, bool gouraud)
         const s32 area = gte_nclip3(screen0, screen1, screen2);
         gte_mtc2(12, screen3);
         if (!facing && area <= 0) { if (gte_nclip3(screen3, screen1, screen2) >= 0) continue; }
-        if (((u32)(depth)) - 121u >= 0x777Fu) continue;
+        if (((u32)(depth)) - 121u >= depth_span) continue;
         const s32 slot = depth >> 3;
         if (slot < K_SUBDIVIDE_DEPTH) {
             mem_w32(work + K_ORDER_DEPTH, ((u32)(slot)));

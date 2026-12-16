@@ -17,7 +17,8 @@ s32 gte_x_squeeze = 65536, gte_fog_shift;
 int tv_level(void) { return 0; }
 int tv_tile_pos(s32 *x, s32 *z) { return 0; }
 void tv_quad(const s32 x[4], const s32 z[4], u32 *a, u32 *b, u32 *c, u32 col[4]) { abort(); }
-void display_far_written(void) {}
+static int dirty;
+void display_far_written(void) { ++dirty; }
 u32 mem_slow_read(u32 a, u32 n) { abort(); }
 void mem_slow_write(u32 a, u32 v, u32 n) { abort(); }
 
@@ -53,7 +54,7 @@ static void bands(void)
             assert((e < s_band_slot[i]) == (s < s_band_slot[i]));
     }
     assert(near_vu_tile(0, 1, 0, 0, 8000 - 128));
-    assert(s_nn == 18);
+    assert(s_nn == 18 && dirty == 1);
     int seen[64] = {0};
     for (u32 i = 0; i < s_nn; ++i) {
         FarVuTile *t = &s_ntile[0][i];
@@ -216,7 +217,19 @@ static void colours(void)
 
 int main(void)
 {
+    mem_w32(0x10000, 166);
+    assert(!model_fits(0x10000));
+    mem_w32(0x10000, 0);
+    assert(!model_fits(0x10000));
     colours();
+    assert(terrain_fade_band(1) == 1 && terrain_fade_band(0) == 0);
+    models_sync(1,2,3);
+    s_model[1].addr = 42;
+    models_sync(1,2,3);
+    assert(s_model[1].addr == 42);
+    ++g_map_generation;
+    models_sync(1,2,3);
+    assert(!s_model[1].addr);
     bands();
     streams();
     thin_faces();

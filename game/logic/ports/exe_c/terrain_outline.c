@@ -67,9 +67,9 @@ static u32 outline_build(u32 viewport, u32 position, u32 angles, u32 outline)
      * screen 4/3 as wide; past a width the far distance is pulled in so the
      * frustum's far corners stay inside the terrain the game keeps loaded. */
     const s32 squeeze = s_outline_squeeze;
-    if (squeeze != 0x10000 && squeeze > 0 && projection > 0) {
+    if ((squeeze != 0x10000 || g_terrain_widen > 1.0f) && squeeze > 0 && projection > 0) {
         halfWidth = (s32)((s64)halfWidth * 65536 / squeeze);
-        const s32 wide = halfWidth * 32767 / projection;
+        const s32 wide = AC3_MAX(halfWidth, halfHeight) * 32767 / projection;
         if (wide > 29500) far = (s32)(32767LL * 29500 / wide);
     }
     g_terrain_far = far;

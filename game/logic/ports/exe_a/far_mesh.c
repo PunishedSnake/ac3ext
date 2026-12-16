@@ -683,8 +683,10 @@ static int fm_sync(void)
     if (!s_grid || !s_models) return 0;
     const u32 table = mem_r32(world + 600);
     static int s_tv_baked = -1;
-    if (s_fm_key[0] != s_grid || s_fm_key[1] != s_models || s_fm_key[2] != table || s_tv_baked != tv_level()) {
+    static u32 generation;
+    if (generation != g_map_generation || s_fm_key[0] != s_grid || s_fm_key[1] != s_models || s_fm_key[2] != table || s_tv_baked != tv_level()) {
         s_fm_key[0] = s_grid; s_fm_key[1] = s_models; s_fm_key[2] = table;
+        generation = g_map_generation;
         s_tv_baked = tv_level();
         for (u32 i = 0; i < 512; ++i) s_fm[i].state = 0, s_fm[i].addr = 0;
         memset(s_fl_h, 0, FM_CG * FM_CG * 4); memset(s_fl_c, 0, FM_CG * FM_CG * 4);   /* (level 1: the corners) */

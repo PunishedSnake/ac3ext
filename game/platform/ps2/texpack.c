@@ -68,6 +68,25 @@ uint32_t g_texpack_loads, g_texpack_hits;  /* LoadImages of pack sizes, matches 
 
 static inline uint32_t dims_slot(uint32_t k) { return (k * 2654435761u) >> 22; }
 
+static int dims_full;
+static int valid_pixels(const TexRec *r, uint32_t available)
+{
+    if (!r->scale) return 1;
+    if (!r->w || !r->h || r->w > 1024 || r->h > 512 ||
+        (r->depth != 4 && r->depth != 8 && r->depth != 16) ||
+        (r->scale != 1 && r->scale != 2 && r->scale != 4) ||
+        r->off > available || r->size > available - r->off || r->size > REP_BUDGET) return 0;
+    const uint32_t n = (uint32_t)r->w * (16 / r->depth) * r->h * r->scale * r->scale;
+    switch (r->flags & 255) {
+    case 0: return r->size == 2 * n;
+    case 1: return r->size == 512 + n;
+    case 2: return r->size == 32 + (n + 1) / 2;
+    case 3: return r->depth == 4 && r->size == (n + 1) / 2;
+    case 4: return r->depth == 8 && r->size == n;
+    default: return 0;
+    }
+}
+
 static void texpack_open(void)
 {
     s_state = -1;
@@ -75,15 +94,25 @@ static void texpack_open(void)
     if (!f) return;
     uint32_t head[4];
     if (fread(head, 4, 4, f) != 4 || memcmp(head, "TPK2", 4) || !head[1] || head[1] > 65536) { fclose(f); return; }
+    if (fseek(f, 0, SEEK_END)) { fclose(f); return; }
+    const long end = ftell(f);
+    if (end < 0 || head[2] < sizeof head + head[1] * sizeof(TexRec) ||
+        head[2] > (uint32_t)end || fseek(f, sizeof head, SEEK_SET)) { fclose(f); return; }
     s_rec = (TexRec *)malloc(head[1] * sizeof(TexRec));
     if (!s_rec || fread(s_rec, sizeof(TexRec), head[1], f) != head[1]) { free(s_rec); s_rec = NULL; fclose(f); return; }
     fclose(f);
     s_nrec = head[1];
     s_data_at = head[2];
     for (uint32_t i = 0; i < s_nrec; i++) {
+        if (i && s_rec[i].hash < s_rec[i-1].hash) {
+            free(s_rec); s_rec = NULL; s_nrec = 0; return;
+        }
+        if (!valid_pixels(&s_rec[i], (uint32_t)end - s_data_at)) s_rec[i].scale = 0;
         if (s_rec[i].scale) s_nrep++;
+        if (dims_full) continue;
         const uint32_t k = (uint32_t)s_rec[i].w << 16 | s_rec[i].h;
-        for (uint32_t j = dims_slot(k); ; j = (j + 1) & (DIMS_N - 1)) {
+        for (uint32_t j = dims_slot(k), probes = 0; ; j = (j + 1) & (DIMS_N - 1)) {
+            if (++probes > DIMS_N) { dims_full = 1; break; }
             if (s_dims[j] == k) break;
             if (!s_dims[j]) { s_dims[j] = k; break; }
         }
@@ -103,9 +132,12 @@ int texpack_has_replacements(void)
 
 static int dims_known(uint32_t k)
 {
-    for (uint32_t j = dims_slot(k); s_dims[j]; j = (j + 1) & (DIMS_N - 1))
+    if (dims_full) return 1;
+    for (uint32_t j = dims_slot(k), n = 0; n < DIMS_N; ++n, j = (j + 1) & (DIMS_N - 1)) {
+        if (!s_dims[j]) return 0;
         if (s_dims[j] == k) return 1;
-    return 0;
+    }
+    return 1;  /* saturated filter: let the exact search decide */
 }
 
 /* (the builder's pixel_hash: FNV-1a over little-endian 64-bit words) */
@@ -134,7 +166,9 @@ static int32_t find(uint64_t hash, int w, int h)
         const uint32_t m = (lo + hi) >> 1;
         if (s_rec[m].hash < hash) lo = m + 1; else hi = m;
     }
-    return lo < s_nrec && s_rec[lo].hash == hash && s_rec[lo].w == w && s_rec[lo].h == h ? (int32_t)lo : -1;
+    for (; lo < s_nrec && s_rec[lo].hash == hash; ++lo)
+        if (s_rec[lo].w == w && s_rec[lo].h == h) return (int32_t)lo;
+    return -1;
 }
 
 /* The 64x64 VRAM tiles a rectangle touches (row * 16 + column; wrapping). */
@@ -178,16 +212,16 @@ void texpack_forget(int x, int y, int w, int h)
 static void load_replacement(int32_t r)
 {
     if (!s_rep_px || s_rep_px[r] || !s_rec[r].scale) return;
-    if (s_rep_bytes + s_rec[r].size > REP_BUDGET) {
+    if (s_rec[r].size > REP_BUDGET - s_rep_bytes) {
         static uint8_t *live;
         if (!live && !(live = (uint8_t *)calloc(s_nrec, 1))) return;
         for (int i = 0; i < s_nlive; i++) live[s_live[i].rec] = 1;
         live[r] = 1;
-        for (uint32_t k = 0; k < s_nrec && s_rep_bytes + s_rec[r].size > REP_BUDGET; k++)
+        for (uint32_t k = 0; k < s_nrec && s_rec[r].size > REP_BUDGET - s_rep_bytes; k++)
             if (s_rep_px[k] && !live[k]) { free(s_rep_px[k]); s_rep_px[k] = NULL; s_rep_bytes -= s_rec[k].size; s_ver++; }
         for (int i = 0; i < s_nlive; i++) live[s_live[i].rec] = 0;
         live[r] = 0;
-        if (s_rep_bytes + s_rec[r].size > REP_BUDGET) return;
+        if (s_rec[r].size > REP_BUDGET - s_rep_bytes) return;
     }
     FILE *f = storage_open_mode("TEXPACK.BIN", "rb");
     if (!f) return;
@@ -237,7 +271,7 @@ int texpack_at(int x, int y)
  * replacement? (The GS backend memoises the answer and checks the palette.) */
 int texpack_lookup(int x0, int y0, int x1, int y1, int depth, TexRepInfo *out)
 {
-    if (!s_rep_px || !s_nlive) return 0;
+    if ((unsigned)depth > 2 || !s_rep_px || !s_nlive) return 0;
     const int t = ((y0 >> 6) & 7) * 16 + ((x0 >> 6) & 15);
     if (!((s_live_tiles[t >> 6] >> (t & 63)) & 1)) return 0;
     static const uint8_t k_depth[3] = { 4, 8, 16 };
