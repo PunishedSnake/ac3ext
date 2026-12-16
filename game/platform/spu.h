@@ -13,8 +13,14 @@
 
 #define SPU_MIX_RATE 44100
 
-/* Queues interleaved stereo frames of CD audio for mixing. */
-void dev_spu_cd_push(const s16 *frames, int count);
+/* Queues CD audio for mixing as a run: count input samples per channel at
+ * rate, resampled to SPU_MIX_RATE by linear interpolation from phase p0
+ * (output-rate units into the first input sample, < SPU_MIX_RATE), last the
+ * sample before the first; n frames. A frame's value is worked out only
+ * when the model reads it (most are overwritten unread). muted: zeros. */
+void dev_spu_cd_run(const s16 *left, const s16 *right, int count, u32 rate, u32 p0, const s16 last[2], int muted, u32 n);
+/* The same frames worked out, for the sound output (and test builds' check) */
+void dev_spu_cd_output(const s16 *frames, int count);
 
 /* Drops queued CD audio (the drive stopped or changed track). */
 void dev_spu_cd_flush(void);

@@ -222,8 +222,7 @@ static struct {
     s16 cd_vol_set[2];
     s32 cd_vol[2];
     u8  cd_reverb, cd_mix;
-    s16 cd_fifo[CD_FIFO_FRAMES * 2];
-    u32 cd_read, cd_write;
+    u32 cd_read, cd_write;   /* frames queued (dev_spu_cd_run), read; at most CD_FIFO_FRAMES apart */
 
     u32 reverb_voices;
     u32 decoded_pos;
@@ -670,15 +669,124 @@ static void decoded_put(int area, s16 v)
     ram16_put(off, v);
 }
 
+/* ---- CD audio input, as runs ----
+ * Each queued sector is a run: its input samples (kept in a ring) and the
+ * resampler's numbers. Frame g of a run starting at frame `first` lies at
+ * T = p0 + (g - first) rate output-rate units from its first input sample:
+ * input i = T / SPU_MIX_RATE, t = T mod SPU_MIX_RATE, the value
+ * (in[i-1] (R - t) + in[i] t) / R, as the resampler worked it out frame by
+ * frame (cd.c, before). Only frames the model reads are worked out. */
+#define CD_SRC 32768u          /* input frames kept (stereo): >= what CD_FIFO_FRAMES needs at 37.8 kHz, + a sector */
+#define CD_RUNS 32u
+typedef struct { u32 first, n, src, count, p0, rate; s16 last[2]; u8 muted; } CdRun;
+static s16 s_cd_src[CD_SRC * 2];
+static CdRun s_cd_run[CD_RUNS];
+static u32 s_cd_src_w, s_cd_runs, s_cd_cur;   /* (counts; s_cd_cur: the run the last frame was in) */
+#if defined(AC3_TEST_SCRIPT) && !defined(AC3_NO_SPU_CHECK)
+#define CD_SHADOW 1   /* test builds: the frames as the old FIFO held them, compared as they are read */
+static s16 s_cd_shadow[CD_FIFO_FRAMES * 2];
+static u32 s_cd_shadow_w, s_cd_checked, s_cd_differ;
+#endif
+
+static void cd_frame(u32 g, s32 *l, s32 *r)
+{
+    if (!s_cd_runs) { *l = *r = 0; return; }
+    u32 c = s_cd_cur;
+    if (c >= s_cd_runs || c + CD_RUNS < s_cd_runs) c = s_cd_runs - 1;
+    while (c + 1 < s_cd_runs && g >= s_cd_run[(c + 1) % CD_RUNS].first) c++;
+    while (c > 0 && c + CD_RUNS > s_cd_runs && g < s_cd_run[c % CD_RUNS].first) c--;
+    s_cd_cur = c;
+    const CdRun *run = &s_cd_run[c % CD_RUNS];
+    const u32 R = SPU_MIX_RATE, T = run->p0 + (g - run->first) * run->rate, i = T / R, t = T - i * R;
+    if (run->muted || g - run->first >= run->n) { *l = *r = 0; return; }
+    const s16 *b = &s_cd_src[((run->src + i) % CD_SRC) * 2];
+    const s16 *a = i ? &s_cd_src[((run->src + i - 1) % CD_SRC) * 2] : run->last;
+    *l = ((s32)a[0] * (s32)(R - t) + (s32)b[0] * (s32)t) / (s32)R;
+    *r = ((s32)a[1] * (s32)(R - t) + (s32)b[1] * (s32)t) / (s32)R;
+#ifdef CD_SHADOW
+    if (s_cd_shadow_w - g <= CD_FIFO_FRAMES && s_cd_shadow_w > g) {
+        s_cd_checked++;
+        const s16 *s = &s_cd_shadow[(g % CD_FIFO_FRAMES) * 2];
+        if (s[0] != *l || s[1] != *r) {
+            extern void rt_log(const char *fmt, ...);
+            if (s_cd_differ++ < 20) rt_log("CD input check: frame %lu is %d %d, the old FIFO's %d %d\n", (unsigned long)g, (int)*l, (int)*r, s[0], s[1]);
+        }
+        if (!(s_cd_checked & 0x3FFFF)) { extern void rt_log(const char *fmt, ...); rt_log("CD input check: %lu frames, %lu differ\n", (unsigned long)s_cd_checked, (unsigned long)s_cd_differ); }
+    }
+#endif
+}
+
+/* x / SPU_MIX_RATE, truncated (as C's division), for |x| < 2^31: the
+ * product by ceil(2^47 / 44100) = 3191326267, >> 47 (exact over that range: the error
+ * M R - 2^47 = 19372, and 2^47 / 19372 > 2^31); MULTU on the EE, which GCC
+ * would otherwise spell as a long run of 64-bit shifts and adds */
+static inline u32 divr_u(u32 x)
+{
+#ifdef _EE
+    u32 hi;
+    __asm__("multu %1, %2\n\tmfhi %0" : "=r"(hi) : "r"(x), "r"(3191326267u) : "lo", "hi");
+    return hi >> 15;
+#else
+    return (u32)(((u64)x * 3191326267u) >> 47);
+#endif
+}
+static inline s32 divr_s(s32 x) { return x < 0 ? -(s32)divr_u((u32)-x) : (s32)divr_u((u32)x); }
+
+/* frames g.. into the decoded areas from ring position pos, n of them
+ * (all queued): run by run, the phase stepped frame by frame */
+static void cd_frames(u32 g, u32 n, s16 *dl, s16 *dr, u32 pos)
+{
+#ifdef CD_SHADOW
+    const u32 g_at = g, n_at = n, pos_at = pos;
+#endif
+    const s32 R = SPU_MIX_RATE;
+    while (n) {
+        s32 l0, r0;
+        cd_frame(g, &l0, &r0);   /* (finds the run: s_cd_cur) */
+        const CdRun *run = &s_cd_run[s_cd_cur % CD_RUNS];
+        dl[pos] = (s16)l0; dr[pos] = (s16)r0; pos = (pos + 1) % DECODED_FRAMES;
+        g++; n--;
+        u32 k = g - run->first;
+        if (k >= run->n || !n) continue;
+        u32 m = run->n - k < n ? run->n - k : n;
+        n -= m; g += m;
+        if (run->muted) { for (; m; m--) { dl[pos] = dr[pos] = 0; pos = (pos + 1) % DECODED_FRAMES; } continue; }
+        const u32 T = run->p0 + k * run->rate;
+        u32 i = divr_u(T);
+        s32 t = (s32)(T - i * (u32)R);
+        const s32 step = (s32)run->rate;
+        const s16 *src = s_cd_src;
+        for (; m; m--) {
+            const s16 *b = &src[((run->src + i) % CD_SRC) * 2];
+            const s16 *a = i ? &src[((run->src + i - 1) % CD_SRC) * 2] : run->last;
+            dl[pos] = (s16)divr_s((s32)a[0] * (R - t) + (s32)b[0] * t);
+            dr[pos] = (s16)divr_s((s32)a[1] * (R - t) + (s32)b[1] * t);
+            pos = (pos + 1) % DECODED_FRAMES;
+            t += step;
+            if (t >= R) { t -= R; i++; }
+        }
+    }
+#ifdef CD_SHADOW
+    for (u32 k = 0; k < n_at; k++) {   /* (the batch against the old FIFO's frames) */
+        const u32 gk = g_at + k, pk = (pos_at + k) % DECODED_FRAMES;
+        if (!(s_cd_shadow_w - gk <= CD_FIFO_FRAMES && s_cd_shadow_w > gk)) continue;
+        s_cd_checked++;
+        const s16 *s = &s_cd_shadow[(gk % CD_FIFO_FRAMES) * 2];
+        if (s[0] != dl[pk] || s[1] != dr[pk]) {
+            extern void rt_log(const char *fmt, ...);
+            if (s_cd_differ++ < 20) rt_log("CD input check (batch): frame %lu is %d %d, the old FIFO's %d %d\n", (unsigned long)gk, dl[pk], dr[pk], s[0], s[1]);
+        }
+    }
+#endif
+}
+
 static void cd_take(s32 *l, s32 *r)
 {
     if (spu.cd_read == spu.cd_write) {
         *l = *r = 0;
         return;
     }
-    u32 s = (spu.cd_read % CD_FIFO_FRAMES) * 2u;
-    *l = spu.cd_fifo[s];
-    *r = spu.cd_fifo[s + 1];
+    cd_frame(spu.cd_read, l, r);
     spu.cd_read++;
 }
 
@@ -864,29 +972,25 @@ static void mix_state(int frames)
             }
         }
     }
-    /* the CD's frames into decoded areas 0 and 1, in runs (what cd_take and
-     * decoded_put do frame by frame) */
+    /* the CD's frames into decoded areas 0 and 1 (what cd_take and
+     * decoded_put do frame by frame). The areas hold the last 512 frames:
+     * of a longer stretch only those are worked out, the others passed over
+     * (read from the queue, overwritten before anyone could see them). */
     u32 pos = pos0;
     s16 *dl = (s16 *)(void *)spu.ram, *dr = (s16 *)(void *)(spu.ram + 0x400u);
-    for (u32 left = (u32)frames; left; ) {
-        u32 n = left < DECODED_FRAMES - pos ? left : DECODED_FRAMES - pos;
-        const u32 avail = spu.cd_write - spu.cd_read;
-        if (avail == 0) {
-            for (u32 k = 0; k < n; k++)
-                dl[pos + k] = dr[pos + k] = 0;
-        } else {
-            const u32 at = spu.cd_read % CD_FIFO_FRAMES;
-            if (n > avail) n = avail;
-            if (n > CD_FIFO_FRAMES - at) n = CD_FIFO_FRAMES - at;
-            const s16 *src = &spu.cd_fifo[at * 2u];
-            for (u32 k = 0; k < n; k++) {
-                dl[pos + k] = src[2 * k];
-                dr[pos + k] = src[2 * k + 1];
-            }
-            spu.cd_read += n;
-        }
+    u32 left = (u32)frames;
+    if (left > DECODED_FRAMES) {
+        const u32 skip = left - DECODED_FRAMES, avail = spu.cd_write - spu.cd_read;
+        spu.cd_read += skip < avail ? skip : avail;
+        pos = (pos + skip) % DECODED_FRAMES;
+        left = DECODED_FRAMES;
+    }
+    {
+        const u32 avail = spu.cd_write - spu.cd_read, n = left < avail ? left : avail;
+        cd_frames(spu.cd_read, n, dl, dr, pos);
+        spu.cd_read += n;
         pos = (pos + n) % DECODED_FRAMES;
-        left -= n;
+        for (left -= n; left; left--) { dl[pos] = dr[pos] = 0; pos = (pos + 1) % DECODED_FRAMES; }
     }
     spu.decoded_pos = pos;
     /* the master sweeps share nothing with the rest: the whole stretch at once */
@@ -1048,18 +1152,42 @@ static void cd_output(const s16 *frames, int count)
 }
 #endif
 
-void dev_spu_cd_push(const s16 *frames, int count)
+void dev_spu_cd_output(const s16 *frames, int count)
 {
 #ifdef SPU_HARDWARE
     cd_output(frames, count);
 #endif
-    for (int i = 0; i < count; i++) {
-        if (spu.cd_write - spu.cd_read >= CD_FIFO_FRAMES)   /* full: drop the oldest */
-            spu.cd_read = spu.cd_write - (CD_FIFO_FRAMES - 1u);
-        u32 s = (spu.cd_write % CD_FIFO_FRAMES) * 2u;
-        spu.cd_fifo[s] = frames[i * 2];
-        spu.cd_fifo[s + 1] = frames[i * 2 + 1];
-        spu.cd_write++;
+#ifdef CD_SHADOW
+    for (int i = 0; i < count; i++, s_cd_shadow_w++) {
+        s_cd_shadow[(s_cd_shadow_w % CD_FIFO_FRAMES) * 2] = frames[i * 2];
+        s_cd_shadow[(s_cd_shadow_w % CD_FIFO_FRAMES) * 2 + 1] = frames[i * 2 + 1];
+    }
+#else
+    (void)frames; (void)count;
+#endif
+}
+
+void dev_spu_cd_run(const s16 *left, const s16 *right, int count, u32 rate, u32 p0, const s16 last[2], int muted, u32 n)
+{
+    if (count <= 0 || !n) return;
+    CdRun *run = &s_cd_run[s_cd_runs % CD_RUNS];
+    run->first = spu.cd_write; run->n = n; run->src = s_cd_src_w; run->count = (u32)count;
+    run->p0 = p0; run->rate = rate; run->last[0] = last[0]; run->last[1] = last[1]; run->muted = (u8)(muted != 0);
+    for (int i = 0; i < count; i++, s_cd_src_w++) {
+        s_cd_src[(s_cd_src_w % CD_SRC) * 2] = left[i];
+        s_cd_src[(s_cd_src_w % CD_SRC) * 2 + 1] = right[i];
+    }
+    s_cd_runs++;
+    spu.cd_write += n;
+    /* full: drop the oldest (as the frame-by-frame queue did: at most
+     * CD_FIFO_FRAMES queued after a push); and never further back than the
+     * runs and inputs kept */
+    if (spu.cd_write - spu.cd_read > CD_FIFO_FRAMES) spu.cd_read = spu.cd_write - CD_FIFO_FRAMES;
+    const CdRun *oldest = &s_cd_run[(s_cd_runs - (s_cd_runs < CD_RUNS ? s_cd_runs : CD_RUNS)) % CD_RUNS];
+    if ((s32)(spu.cd_read - oldest->first) < 0) spu.cd_read = oldest->first;
+    for (u32 k = s_cd_runs - (s_cd_runs < CD_RUNS ? s_cd_runs : CD_RUNS); k < s_cd_runs; k++) {
+        const CdRun *o = &s_cd_run[k % CD_RUNS];
+        if (s_cd_src_w - o->src > CD_SRC && (s32)(spu.cd_read - (o->first + o->n)) < 0) spu.cd_read = o->first + o->n;
     }
 }
 
@@ -1200,6 +1328,10 @@ static void spu_reset(void)
     spu.cd_reverb = 0;
     spu.cd_mix = 1;
     spu.cd_read = spu.cd_write = 0;
+    s_cd_runs = s_cd_src_w = s_cd_cur = 0;
+#ifdef CD_SHADOW
+    s_cd_shadow_w = 0;
+#endif
     spu.reverb_voices = 0;
     reverb_unit_reset();
     memset(spu.ram, 0, 0x1000);   /* the decoded-data areas */
