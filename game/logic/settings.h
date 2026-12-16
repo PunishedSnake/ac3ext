@@ -46,6 +46,7 @@ enum SettingId {
     SET_STICK,           /* 0 the game's stick handling, 1 linear, 2 smooth, 3 precise: radial dead zone and response curve (main_loop.c) */
     SET_RUMBLE,          /* 0 off, 1 low, 2 the game's own strength */
     SET_BLOOM,           /* 0 off, 1 soft, 2 strong (runtime/src/gs/gs_post.c) */
+    SET_LIGHT_SHAFTS,    /* 0 off, 1 on: rays from the sun past what hides it (gs_post.c) */
     SET_MOTION_BLUR,     /* 0 off, 1 low, 2 high */
     SET_SCANLINES,       /* 0 off, 1 on (480-line pictures) */
     SET_MODEL_DETAIL,    /* models' detail-switch distances: 0 the game's, 1 2x, 2 4x (logic/ports/exe_c/model_prepare.c) */

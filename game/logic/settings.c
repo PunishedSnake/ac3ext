@@ -59,6 +59,7 @@ const SettingInfo k_settings[SETTING_COUNT] = {
     [SET_STICK]         = { "STICK RESPONSE", "stick",        PAGE_EXTRAS,  4, 0, k_stick },      /* (main_loop.c; the menu draws the curve) */
     [SET_RUMBLE]        = { "VIBRATION",     "rumble",        PAGE_EXTRAS,  3, 2, k_rumble },
     [SET_BLOOM]         = { "BLOOM",         "bloom",         PAGE_DISPLAY, 3, 0, k_bloom },     /* (runtime/src/gs/gs_post.c) */
+    [SET_LIGHT_SHAFTS]  = { "LIGHT SHAFTS",  "light_shafts",  PAGE_DISPLAY, 2, 0, k_off_on },    /* (runtime/src/gs/gs_post.c; off by default, as the other post effects) */
     [SET_MOTION_BLUR]   = { "MOTION BLUR",   "motion_blur",   PAGE_DISPLAY, 3, 0, k_mblur },
     [SET_SCANLINES]     = { "SCANLINES",     "scanlines",     PAGE_DISPLAY, 2, 0, k_off_on },
     [SET_MODEL_DETAIL]  = { "MODEL DETAIL",  "model_detail",  PAGE_DISPLAY, 3, 1, k_detail },   /* (logic/ports/exe_c/model_prepare.c) */

@@ -25,6 +25,17 @@ static int s_in_hud;
 #endif
 static int s_hud_x, s_hud_y, s_hud_w, s_hud_h, s_hud_squeeze, s_hud_lists;
 
+/* the sun's screen point (centred PS1 pixels), per frame: kept by the
+ * world's ordering table, as the HUD hint, so the frame drawn gets its own
+ * (LIGHT SHAFTS, gs_post.c) */
+static struct { uint32_t key; int32_t x, y; int on; } s_sun[2];
+void display_sun(uint32_t key, int32_t x, int32_t y, int on)
+{
+    int k = s_sun[0].key == key ? 0 : s_sun[1].key == key ? 1 : -1;
+    if (k < 0) { s_sun[1] = s_sun[0]; k = 0; s_sun[0].key = key; }
+    s_sun[k].x = x; s_sun[k].y = y; s_sun[k].on = on;
+}
+
 void display_hud_hint(uint32_t ot_entry, int32_t x, int32_t y, int32_t w, int32_t h, int32_t squeeze)
 {
     if (s_hud_ot[0] != ot_entry && s_hud_ot[1] != ot_entry) { s_hud_ot[1] = s_hud_ot[0]; s_hud_ot[0] = ot_entry; }
@@ -699,7 +710,12 @@ static inline void hud_node(uint32_t addr)
         if (!s_cmd_len) key_flush_all();
         vut_finish();
 #ifdef AC3_GS
-        { void gsb_post_world(void); if (!s_in_hud) gsb_post_world(); }   /* (bloom, motion blur: gs_post.c) */
+        if (!s_in_hud) {   /* (bloom, motion blur, light shafts: gs_post.c) */
+            void gsb_post_world(void), gsb_post_sun(int x, int y, int on);
+            const int k = s_sun[0].key == addr ? 0 : s_sun[1].key == addr ? 1 : -1;
+            gsb_post_sun(k >= 0 ? s_sun[k].x + s_rs.off_x : 0, k >= 0 ? s_sun[k].y + s_rs.off_y : 0, k >= 0 && s_sun[k].on);
+            gsb_post_world();
+        }
 #endif
         s_in_hud = 1; s_world_on = 0; s_walk_pl = NULL; gsb_set_world_z(0); gsb_set_entry(-1); }
     for (int k = 0; k < FAR_SLOTS; k++)

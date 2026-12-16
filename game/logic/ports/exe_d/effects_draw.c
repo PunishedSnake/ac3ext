@@ -165,6 +165,7 @@ u32 effects_draw(u32 ot, u32 packets)
     {   /* (Re-Sublimation: the far land's haze toward the sun, far_mesh.c) */
         const u32 rec = mem_r32(K_FX) + K_FX_FLAGS;
         far_mesh_sun(mem_r16s(rec + 8), mem_r16s(rec + 10), mem_r16s(rec + 12), mem_r32(mem_r32(mem_r32(G_WORLD) + 580) + 112), sun != 0);
+        display_sun(mem_r32(mem_r32(G_WORLD) + 16) & 0x00FFFFFFu, 0, 0, 0);   /* (LIGHT SHAFTS: none until sun_flare finds it) */
     }
     if (sun) {
         const u32 rec = mem_r32(K_FX) + K_FX_FLAGS;
@@ -678,6 +679,8 @@ u32 sun_flare_original(u32 rec, s32 kind, s32 floor)
     const s32 ay = iabs(mem_r16s(w + 0xA));
     if (ay >= 137) return ((u32)(kind)) & 0xFF00u;
     g_sun_on_screen = true;
+    /* (Re-Sublimation: LIGHT SHAFTS radiate from here, hidden or not) */
+    display_sun(mem_r32(mem_r32(G_WORLD) + 16) & 0x00FFFFFFu, mem_r16s(w + 8), mem_r16s(w + 0xA), 1);
     void brightness(void) { mem_w32(w + 0xC, ((u32)(((312 - (ax + ay)) << 12) / 312))); }
     u32 left;
     if (kind & 0xFF00) {
