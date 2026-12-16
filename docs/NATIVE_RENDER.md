@@ -108,3 +108,22 @@ are grouped by the depth band whose palettes the game swaps in as the list
 walk goes, and handed to VU1 when the walk reaches each band's entry. Tiles
 nearer than that (subdivided, clipped) stay on the game's path.
 
+
+## The far land and the ground tiles on VU1 (2026-12)
+
+- Far land (VIEW DISTANCE): far_mesh.c bakes, per map and per ring level
+  (1, 2, 4, 8 tiles a cell), each vertex's height, colour and the ring
+  morph's target (the coarser level's surface there), a few rows a frame
+  after the map loads (level 1 is where the corners are kept; levels 2-8
+  also transposed, so rows along z are read in place). A strip is two grid
+  rows: six DMA REF tags (V2-16 heights, V4-8 colours and coarser colours,
+  rows A and B) spread in VU memory by the VIF write cycle (STCYCL 6,1);
+  `vu1_land.vsm` places each vertex from the strip's first one and two
+  steps, morphs height and colour by view depth, projects and hazes it. The
+  EE finds each row's runs of land cells from per-row bit masks. Until the
+  grids are baked (and with `g_far_land = 0`) the previous path draws.
+- Ground tiles (far and near): each tile's vertices and quads are read in
+  place by REF tags (quads in whole qwords, the up to three words past the
+  last quad unpacked where nothing reads them) and drawn in one VU1 call
+  (`vu1_far.vsm` mode 2: transform, then the quads). Near tiles with terrain
+  variety use their kept quads (NvCache in far_terrain.c).

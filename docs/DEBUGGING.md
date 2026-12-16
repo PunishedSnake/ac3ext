@@ -52,3 +52,46 @@ sharing.
   Z24 buffer is read as PSMZ32 (same layout, whole words) and masked.
 - PCSX2 does not model the EE's caches or GS fill time: the frame log's
   times are for comparisons between builds, not absolute.
+
+## Checks in test builds (TEST_SCRIPT=1)
+
+Every faster path that has to give the same results as the one it replaced
+is checked against it while the game runs, and reports in the log:
+
+| Check | Compares | Log line | Leave out with |
+| --- | --- | --- | --- |
+| GS packet checker | every VIF1 chain, walked in place (REF data must be UNPACK/MPG data) | `DMA:`/`VIF:` reports | `AC3_NO_GS_CHECK` (profile builds never run it) |
+| GTE | each native command (`gte_k_*`) against the general path on a copy of the 64 registers | `GTE check: N commands, M differ` | `AC3_NO_GTE_CHECK` |
+| Sound model | `mix_state` against the frame-by-frame mixer every 16th field | `spu: state mixer checks` | `AC3_NO_SPU_CHECK` (all sound checks) |
+| CD input | frames worked out from runs against the old frame queue | `CD input check` | `AC3_NO_SPU_CHECK` |
+| XA decoders | each sector against the old decoders | `XA decode check` | `AC3_NO_SPU_CHECK` |
+| XA resampler | the phase the run path sets against the frame loop's | `XA resampler check` | `AC3_NO_SPU_CHECK` |
+| PCM stream | each half buffer against the old frame-by-frame fill | `stream check` | (always in test builds) |
+| VRAM image | the EE's image of PS1 VRAM against the GS | `vram store:` | `AC3_NO_VRAM_CHECK` |
+
+The checks cost EE time, which moves the frame pacing of a mode running
+near its field budget (legacy mode): compare runs of the same build
+configuration.
+
+## Profiling
+
+- Zone profile: `PROF_NATIVE=1` (`tools/tests/harness/gold.sh` with
+  `MODE=prof`; `zones.py` averages the `zones (ms/field)` lines). Its own
+  bookkeeping inflates the GPU list walk; use it for comparisons.
+- PC sampler: an empty `PCPROF.CFG` in the game folder, a TEST_SCRIPT build
+  with the checks left out (`tools/tests/harness/pcprof.sh` does it all);
+  `tools/prof/symbolize.py` sums the samples by function. `to_vblank` is the
+  frame wait, i.e. idle time. This is the measure the December 2026 work
+  used.
+- Test builds count GTE commands per calling function (`prof: GTE site`
+  lines in profile builds).
+- PCSX2 models neither the EE's caches and memory bandwidth nor GS time:
+  gains from reading data in place (REF) or fewer cache misses show on a
+  console only.
+
+## Builds
+
+- default: what the PCSX2 harness runs (log to serial and AC3LOG.TXT,
+  `host:` probe);
+- `CONSOLE=1`: for real hardware: no log (rt_fatal still reports), no
+  `host:`; it cannot read the game folder through PCSX2's host:.

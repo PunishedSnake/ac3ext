@@ -37,9 +37,10 @@ the game and are never committed or distributed.
 | `aot/` | psxrecomp overlay profiles (hashes and addresses only) for JP and LWT-English |
 | `runtime/` | PS2 runtime: guest memory, dispatch gate, CPU services, GTE, I/O |
 | `Makefile` | EE build: runtime + generated code → `build/ac3ext.elf` |
-| `docs/` | Goals, technical notes, build steps, bring-up log |
+| `docs/` | Goals, technical notes, build steps, bring-up log; [HANDOFF.md](docs/HANDOFF.md) for whoever takes the work over |
 | `game/` | The native C game (rewrite in progress, see [game/README.md](game/README.md)) |
 | `runtime/native/` | Native C game functions swapped in for recompiled ones, with an exact-check mode |
+| `tools/tests/harness/` | Scripted PCSX2 test runs and the PC-sampled profile (needs your own game folder) |
 | `tools/reference/` | Headless runner for upstream AC3-decomp: the behavioural reference for the C rewrite |
 | `third_party/psxrecomp` | Recompiler (submodule, PolyForm Noncommercial): only the recompiled build (`Makefile`) uses it; the native game does not |
 

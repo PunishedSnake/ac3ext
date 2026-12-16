@@ -3,7 +3,7 @@
 Every possibility the literature, the hardware documentation and the PS2
 developer forums suggest for this port, beyond what is already done
 ([PS2_HARDWARE_NOTES.md](PS2_HARDWARE_NOTES.md), [ENGINE.md](ENGINE.md)).
-Nothing here is implemented: it is the menu to pick from. Sources are at the
+Mostly a menu to pick from; the Status column says what is done (December 2026: 3.3 in part, 3.5; and see docs/ROADMAP.md, 'Speed work'). Sources are at the
 end, numbered.
 
 How to read the columns:
@@ -57,9 +57,9 @@ How to read the columns:
 |---|---|---|---|---|---|
 | 3.1 | **Texture uploads on PATH3** in parallel with VU1 drawing, ordered with MSKPATH3 instead of sharing the VIF1 stream | PCSX2 docs on PATH3 masking [14]; ps2tek VIF [15]; Bain [7] | rework | partly | uploads go in the one VIF1 stream (in order, serial) |
 | 3.2 | **VIF1 double buffering** (BASE/OFFSET, TOPS/ITOP, XTOP in the microprogram): the next batch unpacks while VU1 still works on the current one | Oka & Suzuoki 1999 / Kunimatsu 2000 (nonstop processing) [16]; ps2tek VIF [15] | rework (VU programs + packets) | partly | not used: each batch waits |
-| 3.3 | Compressed UNPACK formats (V4-16, V2-16, V4-5, V4-8) for vertex and colour data: fewer bytes per far quad / terrain record | ps2tek VIF UNPACK [15] | small/rework | yes (bus) | 32-bit words |
+| 3.3 | Compressed UNPACK formats (V4-16, V2-16, V4-5, V4-8) for vertex and colour data: fewer bytes per far quad / terrain record | ps2tek VIF UNPACK [15] | small/rework | yes (bus) | the far land's grids: V2-16 heights, V4-8 colours, spread by the VIF write cycle (2026-12); tile vertices still 32-bit |
 | 3.4 | **GIFtag REGLIST mode** for EE-built vertex streams: 64 bits per register instead of a 128-bit PACKED A+D qword | GIF data formats [17] | small | yes (bytes, DMA time) | PACKED/A+D |
-| 3.5 | DMA REF/REFE tags pointing at data already in RAM (CLUTs, fixed packets) instead of copying it into the packet | DMAC chain mode [8]; ps2sdk packet2 [9] | small | yes | copies |
+| 3.5 | DMA REF/REFE tags pointing at data already in RAM (CLUTs, fixed packets) instead of copying it into the packet | DMAC chain mode [8]; ps2sdk packet2 [9] | small | yes | **done** for the VU tiles' vertices and quads and the far land (2026-12); CLUTs and fixed packets still copied |
 | 3.6 | D_CTRL cycle stealing and channel priority: give GIF/VIF1 the bus when the EE stalls on it | Bain [7] (cycle stealing on/off) | small | partly | defaults |
 
 ## 4. VU1

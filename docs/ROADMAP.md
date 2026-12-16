@@ -8,10 +8,10 @@ Every device on PS2 hardware instead of a software model on the EE:
 
 | Device | Today on the PS2 | Target |
 | --- | --- | --- |
-| Sound | done: everything on SPU2 core 0 through libsd/sdrdrv (platform/ps2/spu2.c): the 24 voices, and the CD audio as a PCM stream into the sound data input, where the game's CD volume and reverb send apply; no audsrv | — |
+| Sound | done: everything on SPU2 core 0 through libsd/sdrdrv (platform/ps2/spu2.c): the 24 voices, and the CD audio as a PCM stream into the sound data input, where the game's CD volume and reverb send apply; no audsrv. Repacked XA plays from SPU2 voices. The PS1 sound model the game reads back (envelopes, positions, the decoded areas) stays exact; its CD input is worked out only where the game reads it (2026-12) | the remastered music as SPU ADPCM (measured under 1% of EE time as PCM: not worth its quality loss so far) |
 | Movies | done: IPU (platform/ps2/ipu.c, frames re-encoded as MPEG-2 intra) | — |
 | Graphics | the GS draws everything (runtime/src/gs_backend.c), but into a PS1-sized copy of PS1 VRAM in GS memory | resolution-independent rendering: the display buffers as 2x render targets (sharing the movie framebuffer's GS pages), uploads and copies into them resolved with scaled sprites; then sub-pixel vertices from the GTE for the 3D scene |
-| Geometry (GTE) | C model of the GTE | VU0 macro mode for transforms; VU1 microprograms for whole meshes |
+| Geometry (GTE) | the exact GTE as native C, one function per command word the game uses (2026-12, checked against the general path in test builds); VU0 macro mode for terrain, far land and terrain variety maths; VU1 for the far land, the far and near ground tiles | the drawing-only GTE users (clouds, model lighting, effects) on VU0/VU1 (~2% of EE time left); VU1 microprograms for whole model meshes (the game reads model GTE results back: an exact path has to stay) |
 | Timing | done: presented and paced on real vertical blanks | — |
 | Pads / cards / disc | libpad, game-folder card images, fileXio | done; PS2 memory card saves (libmc) after review |
 
@@ -23,6 +23,10 @@ identical to the reference; only the output path changes.
 - 60 frames per second: the game runs its logic at 30 Hz (two fields per
   frame in flight); render interpolated frames in between, or move the
   simulation to a fixed step with delta-time interpolation for drawing.
+  Status (docs/FPS60_AUDIT.md): after the December 2026 speed work the EE
+  is ~70% idle in combat (PCSX2, PC-sampled); an in-between frame would bring
+  it to ~55% busy. Next: console measurements of the CONSOLE=1 build, then
+  the in-between frame (upstream's smooth_capture design).
 - 16:9 widescreen: wider projection and HUD layout, GS display at 640x448
   anamorphic or 854-wide progressive where the TV allows.
 - Smooth rendering: no PS1 vertex snapping (sub-pixel GS coordinates from
@@ -98,3 +102,33 @@ PROF_NATIVE zones in flight (PCSX2, widescreen, 1.6x view distance): terrain
 3.5 ms, far terrain 1.5, GS state changes 1.6, effects 1.0. Next: cheaper
 texture/palette switches in the GS backend (most native terrain batches change
 palette every polygon) and native effects.
+
+December 2026, Mission 1 combat (`fire` flight, VIEW DISTANCE 2), zones per
+field: draw passes 3.85 ms (6.1 before the VU work: world 1.95, far land
+0.80, models 1.08, effects 0.60), GPU list walk 3.47 (4.0), tick 0.56, GTE
+0.68. PC-sampled (tools/tests/harness/pcprof.sh), the EE waits ~70% of the
+time (33% before). Largest EE costs left: the far tiles' VU1 packets
+(`gsb_vu_far` ~4.5%) and picking (`far_terrain` ~3%), texture binding
+(`tex_bind` ~3%), model lighting (`nc` ~2%), the native draw list (~2%).
+
+## Speed work, December 2026 (done)
+
+Each item kept the game-visible state exact (a check in test builds where
+one was possible) and the old path selectable. Measured as above.
+
+| Change | Where | Combat EE |
+| --- | --- | --- |
+| GS stream as a DMA source chain; data already in EE memory read in place by REF tags (VU tiles, far land grids, kept quads); the cache written back once after such data changes | runtime/src/gs/gs_core.c, gs_vu1_far.c | ~1.4 MB a frame less copying (console) |
+| Profile builds no longer run the GS packet checker (it was ~0.7 ms a field of every earlier profile); the checker walks the chain in place (2 MB less in test builds) | gs_core.c, gs_check.c | measurement fix |
+| Ring morph on VU0; corner lookups without the bake's register saves | game/logic/ports/exe_a/far_mesh.c | far mesh 4.8 -> 3.0 ms a call |
+| Far land on VU1 from baked grids (per ring level: height, colour, the morph's target; DMA REF + VIF write cycles; `vu1_land.vsm`) | far_mesh.c, gs_far_mesh.c, runtime/src/vu/vu1_land.vsm | 13.7% -> <0.5%; idle 33% -> 51% |
+| Terrain variety on VU0 and kept per tile (corner factors, a near tile's changed quads) | game/logic/terrain_variety.c, far_terrain.c | 9.6% -> 1.3%; idle -> 58% |
+| VU tiles' quads by REF whatever their count; single-band near tiles straight from the kept quads | gs_vu1_far.c, far_terrain.c | memcpy 3.6% gone; idle -> 60.5% |
+| VU1 tile vertices and quads in one call (mode 2 of `vu1_far.vsm`) | vu1_far.vsm, gs_vu1_far.c | idle -> 65.6% |
+| Far tiles read far_mesh's native grid | far_terrain.c | small |
+| Native GTE: one function per command word (`ac3/gte_ks.h`, `gte_k_*`) | game/platform/gte.c, game/logic/port.h | ~3% gone; idle -> 68% |
+| CD audio into the sound model by runs, worked out only where read; faster XA decoders; PCM stream filled in runs | game/platform/spu.c, cd.c, platform/ps2/spu2.c | ~4% gone; idle -> ~70% |
+| CONSOLE=1 build: no log, no host: probe | Makefile.native, platform/ps2/glue.c | console only |
+
+Not done, on purpose: the remastered music as SPU ADPCM (its PCM path is
+under 1%); the drawing-only GTE users on VU (~2% left).
