@@ -169,7 +169,7 @@ static void models_sync(u32 grid, u32 models, u32 table)
 #define NQ_MAX 16384
 static FarVuTile s_ntile[2][NT_MAX];
 static u16 s_nslot[2][NT_MAX];
-static u32 s_nquad[2][NQ_MAX][FAR_VU_QUAD_WORDS];   /* the tiles' quads, grouped by palette band */
+static u32 s_nquad[2][NQ_MAX][FAR_VU_QUAD_WORDS] __attribute__((aligned(16)));   /* the tiles' quads, grouped by palette band (each group from a group of four: 16 bytes) */
 static FarVuFrame s_nframe[2];
 static u32 s_nn, s_nq, s_nbuf, s_nlive;
 static s32 s_band_slot[17];                         /* the palette bands' entries, far to near */
@@ -180,13 +180,15 @@ static u32 s_nbands;
  * frames (most tiles have a few quads), not worked out again every frame */
 #define NVC 256
 #define NVC_Q 8
-typedef struct { s32 tx, tz; u32 addr, gen; u32 q[NVC_Q][FAR_VU_QUAD_WORDS]; } NvCache;
-static NvCache s_nvc[NVC];
+typedef struct { s32 tx, tz; u32 addr, gen; u32 q[NVC_Q][FAR_VU_QUAD_WORDS]; u32 used, pad[3]; } NvCache;   /* (q on 16 bytes) */
+static NvCache s_nvc[NVC] __attribute__((aligned(16)));
+static u32 s_nvc_frame = 16;   /* frames: an entry the renderer may still be reading (this or the last frame's) is not replaced */
 
 /* the frame's start (terrain_draw_tiles): 0 if VU1 cannot take tiles now */
 int near_vu_begin(void)
 {
     s_nlive = 0; s_nn = 0; s_nq = 0;
+    ++s_nvc_frame;
     if (!display_far_vu_ok() || !(g_view_distance || g_setting[SET_TERRAIN_DRAW])) return 0;
     const u32 world = mem_r32(G_WORLD), map = world + 580;
     const u32 grid = mem_r32(map + 4), models = mem_r32(map + 8);
@@ -244,17 +246,22 @@ int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz)
     if (!s_nlive) return 0;
     const FtModel *m = model_of(index & 511u, addr);
     if (!m || m->mat_over || m->nv > 256 || !m->nq) return 0;
-    if (s_nq + m->nq > NQ_MAX || s_nn + 17 > NT_MAX) return 0;
+    if (s_nq + m->nq + 3 * 17 > NQ_MAX || s_nn + 17 > NT_MAX) return 0;
     const FarVuFrame *fr = &s_nframe[s_nbuf];
     const float r20 = fr->r[2][0], r21 = fr->r[2][1], r22 = fr->r[2][2];
     /* the tile's quads as TERRAIN VARIETY changes them, kept (NvCache) */
     const u32 (*quads)[FAR_VU_QUAD_WORDS] = &s_vq[m->q0];
-    int tv = g_tv_tile;
+    int tv = g_tv_tile, kept = 0;
     s32 tx, tz;
+    NvCache *e = NULL;
     if (tv && m->nq <= NVC_Q && tv_tile_pos(&tx, &tz)) {
         static int s_level = -1;
         if (s_level != tv_level()) { s_level = tv_level(); ++s_nvc_gen; }
-        NvCache *e = &s_nvc[((u32)tx * 0x9E3779B1u ^ (u32)tz * 0x85EBCA77u ^ addr * 0x2C1B3C6Du) >> 24];
+        e = &s_nvc[((u32)tx * 0x9E3779B1u ^ (u32)tz * 0x85EBCA77u ^ addr * 0x2C1B3C6Du) >> 24];
+        const int same = e->tx == tx && e->tz == tz && e->addr == addr && e->gen == s_nvc_gen;
+        if (!same && e->used + 2 > s_nvc_frame) e = NULL;   /* (another tile's, maybe still being read: not this frame) */
+    }
+    if (e) {
         if (e->tx != tx || e->tz != tz || e->addr != addr || e->gen != s_nvc_gen) {
             for (u32 q = 0; q < m->nq; ++q) {
                 u32 *dst = e->q[q];
@@ -267,9 +274,11 @@ int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz)
                 tv_quad(cx, cz, &dst[1], &dst[2], &dst[3], &dst[4]);
             }
             e->tx = tx; e->tz = tz; e->addr = addr; e->gen = s_nvc_gen;
+            display_far_written();   /* (read by the renderer's DMA in place) */
         }
+        e->used = s_nvc_frame;
         quads = (const u32 (*)[FAR_VU_QUAD_WORDS])e->q;
-        tv = 0;   /* (done) */
+        tv = 0; kept = 1;   /* (done) */
     }
     /* each quad's band entry, then a counting pass per band */
     static u16 qe[4096];
@@ -283,7 +292,17 @@ int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz)
         while (k < ne && entries[k] != e) ++k;
         if (k == ne && ne < 17) entries[ne++] = e;
     }
+    if (kept && ne == 1) {   /* (all in one band: the kept quads as they are) */
+        FarVuTile *t = &s_ntile[s_nbuf][s_nn];
+        s_nslot[s_nbuf][s_nn++] = (u16)entries[0];
+        t->o[0] = (float)ox; t->o[1] = (float)oy; t->o[2] = (float)oz;
+        t->fade = (float)oz + FT_TILE_REACH > fr->fade_from;
+        t->verts = &s_vpool[m->v0].x; t->nv = m->nv;
+        t->quads = (const uint32_t *)quads[0]; t->nq = m->nq;
+        return 1;
+    }
     for (u32 k = 0; k < ne; ++k) {
+        s_nq = (s_nq + 3) & ~3u;   /* (a group starts on 16 bytes: read in place) */
         const u32 first = s_nq;
         for (u32 q = 0; q < m->nq; ++q)
             if (qe[q] == entries[k]) {

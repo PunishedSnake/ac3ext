@@ -204,19 +204,21 @@ void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, in
         s_n += 3;
         dma_ref(tl->verts, (int)tl->nv, VIF_NOP, VIF_UNPACK_V4_32(tl->nv, VUF_VTX));
         vif_qword(&s_pkt[s_cur][s_n++], VIF_NOP, VIF_NOP, VIF_NOP, VIF_MSCAL(VU_FAR_PROG));
-        /* the quads, in chunks: whole groups of four by reference (nine
-         * qwords each, aligned: far_terrain.c), the rest copied */
-        const int quads_ref = ((uintptr_t)tl->quads & 15) == 0;
+        /* the quads, in chunks, by reference where a chunk starts on 16
+         * bytes (far_terrain.c aligns each tile's): read in whole qwords,
+         * the up to three words past its last quad unpacked too, after it
+         * in VU memory, where nothing reads them; the rest copied */
         for (uint32_t q0 = 0; q0 < tl->nq; q0 += chunk) {
             const uint32_t k = tl->nq - q0 < chunk ? tl->nq - q0 : chunk;
-            if (quads_ref && !(k & 3)) {
+            if (((uintptr_t)&tl->quads[FAR_VU_QUAD_WORDS * q0] & 15) == 0) {
+                const uint32_t qwc = (FAR_VU_QUAD_WORDS * k + 3) / 4;
                 room(2 + 1 + 1);
                 qword *qh = &s_pkt[s_cur][s_n];
                 vif_qword(&qh[0], VIF_FLUSH, VIF_STCYCL11, VIF_NOP, VIF_UNPACK_V4_32(1, 4));
                 uint32_t *cq = (uint32_t *)&qh[1];
                 cq[0] = tl->nv; cq[1] = k; cq[2] = 1; cq[3] = matbase;
                 s_n += 2;
-                dma_ref(&tl->quads[FAR_VU_QUAD_WORDS * q0], (int)(9 * k / 4), VIF_NOP, VIF_UNPACK(0x6E, 9 * k, 1, VUF_QUADS));
+                dma_ref(&tl->quads[FAR_VU_QUAD_WORDS * q0], (int)qwc, VIF_NOP, VIF_UNPACK(0x6E, 4 * qwc, 1, VUF_QUADS));
                 vif_qword(&s_pkt[s_cur][s_n++], VIF_NOP, VIF_NOP, VIF_NOP, VIF_MSCAL(VU_FAR_PROG));
                 continue;
             }
