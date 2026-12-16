@@ -17,6 +17,7 @@ int gsb_far_mesh_vu_ok(void) { return !s_fade; }
 void gsb_far_mesh(RasterState *rs, const FarMeshVert *v, uint32_t nv, const uint16_t *strips, uint32_t nstrips, const FarMeshFrame *f)
 {
     if (!nv || !nstrips || s_fade) return;
+    DBG_TRACE("far mesh %u vertices, %u strips", (unsigned)nv, (unsigned)nstrips);
     ZONE(Z_G_VUF);
     gsb_vu_close();
     PrimState p = { 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0 };

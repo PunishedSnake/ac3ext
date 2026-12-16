@@ -39,6 +39,7 @@ static void native_draw_list(RasterState *rs, const NativePoly *pool, const Nati
 
 void gsb_native_polys(RasterState *rs, const NativePoly *pool, uint16_t head, uint8_t *done)
 {
+    DBG_TRACE("native polys (an entry)");
     ZONE(Z_G_NATIVE);
     /* Keep ordering-table order across material changes and packet boundaries. */
     static const NativePoly *list[512];
@@ -60,6 +61,7 @@ void gsb_native_polys(RasterState *rs, const NativePoly *pool, uint16_t head, ui
  * ordering-table entry. */
 void gsb_native_world(RasterState *rs, const NativePoly *pool, int count, uint8_t *done)
 {
+    DBG_TRACE("native world %d", count);
     ZONE(Z_G_NATIVE);
     /* (as large as the pool can be: 65,535, with 0xFFFF the list's end) */
     static const NativePoly *list[65535];

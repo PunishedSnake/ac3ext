@@ -25,6 +25,7 @@ int gsb_vu_terrain_ok(void) { return s_world_z && !s_fade && g_gs_perspective; }
 
 void gsb_vu_terrain(RasterState *rs, const VutQuad *const *quads, int n, const VutMaterials *mats)
 {
+    DBG_TRACE("terrain quads %d (VU1)", n);
     ZONE(Z_G_VUT);
     static const uint64_t modes[4] = {
         GS_SET_ALPHA(0, 1, 2, 1, 0x40), GS_SET_ALPHA(0, 2, 2, 1, 0x80),

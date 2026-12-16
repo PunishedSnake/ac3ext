@@ -32,6 +32,7 @@ int gsb_vu_far_ok(void) { return g_gs_perspective && g_gs_zbuffer; }
 void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, int n)
 {
     if (n <= 0 || !s_world_z || s_fade) return;
+    DBG_TRACE("far tiles %d (VU1)", n);
     ZONE(Z_G_VUF);
     /* the materials (the quads carry their ids) */
     const int nm = (int)(f->nmat < VUF_MATS ? f->nmat : VUF_MATS);
