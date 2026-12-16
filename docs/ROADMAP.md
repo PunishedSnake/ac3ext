@@ -80,6 +80,14 @@ exec_gp0; profile with PCPROF.CFG on a TEST_SCRIPT build without it.)
 Each conversion keeps the game-visible state identical (host check, or an
 in-build comparison like item 1's) and is made only from the user's files.
 
+## Mission Builder (design)
+
+An in-game mission editor (DualShock 2, digital buttons): a tile set and an
+empty sea or a game map, stamps of the set's maps, units with behaviour
+presets, objective templates, saved as AC3M files on the memory card (in
+the game's save folder), USB or the HDD. Design and the research so far:
+docs/MISSION_BUILDER.md. First: finishing Free Flight (docs/FREE_FLIGHT.md).
+
 ## Game fixes applied in every build
 
 - Mission music (script command 37h): the track fix the Load Word Team patch

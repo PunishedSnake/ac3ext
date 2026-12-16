@@ -134,7 +134,10 @@ decide the next step.
 4. Drawing-only GTE users (cloud layers `ports/exe_e/weather.c`, model
    lighting in `model_polygons.c`, effects, trails) on VU0/VU1: ~2% left.
    Logic users (raycast, flight model, player, replays) must stay exact.
-5. The remastered music as SPU ADPCM: the owner agreed to ADPCM quality,
+5. **Mission Builder** (docs/MISSION_BUILDER.md): an in-game editor the
+   owner asked for; the research tool is in test builds (`msn:` lines).
+   Order there: research, Free Flight finished, the loader, the editor.
+6. The remastered music as SPU ADPCM: the owner agreed to ADPCM quality,
    but its PCM path measured under 1% of EE time, so it was left as PCM;
    ask before doing it.
 

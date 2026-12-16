@@ -1,0 +1,297 @@
+# Mission Builder (design, December 2026)
+
+An in-game editor for new missions: pick a tile set and build the map from
+scratch, or start from one of the game's maps; place enemy and friendly
+units with a behaviour, position and height; choose an objective from ready
+templates; fly it; save it to the memory card (default), USB or the HDD.
+
+Status: design and research. Nothing of the editor is written yet; the
+research tool (the mission dump, below) is in the test and debug builds.
+
+## Principles
+
+- **In the game, with a DualShock 2**, digital buttons only (no pressure:
+  one press is one step, so the same input always does the same thing).
+- **Simple screens in the game's own look**: the Data Swallow menus' panels,
+  font, colours and sounds (`ports/o2_a`, `o2_menu.c`), drawn with the
+  game's own UI pieces. No new art in imitation of the HUD or the logo.
+- **Built on the game's own mission machinery**: a custom mission becomes
+  the same records and script the game's missions are made of, run by the
+  same code (units, AI, script interpreter, map patches). The editor writes
+  data; it does not add a second game engine.
+- **From scratch or from a template**: a new mission starts from a tile set
+  and an empty sea, or from a copy of a game mission's map (and optionally
+  its units).
+- **Nothing the game saves changes**: no scores, ranks or unlocks from
+  custom missions or Free Flight.
+
+## What the game gives us (research)
+
+From the C code (`game/logic/mission_init.c`, `mission.c`, `mission_flow.c`,
+`ai.c`, `ai_states.c`, `step2.c`) and the mission dump. Confidence:
+**known** (read in the code and seen in the dump), **likely** (consistent
+with both, not yet confirmed across missions), **open**.
+
+### The mission pack
+
+Each mission loads a pack (`unpack_mission`): a directory of 11 ULZ blocks
+(textures, sound bank, map, models, the mission file, ...) relocated in
+place. The map descriptor (world + 580, copied from the exit block) holds
+the grid (+4), the model table (+8), the fog and view numbers (+12, +14),
+the sun angles and colours (+0x3C..+0x54). **known**
+
+### The map
+
+- A 256 x 256 grid of tile numbers (16-bit, `& 511`): each a model from the
+  map's own set of up to 511 tile models, whose textures and palettes the
+  pack loads into VRAM. Outside the map the border tiles repeat. **known**
+- Collision, the radar map, the far land and the far tiles all read the same
+  grid and models, so a changed grid is flown, drawn and collided alike.
+  **known**
+- **Missions already patch the map**: `terrain_patches_all` applies up to 32
+  patch lists from the mission (8 bytes each: a flag, x, z, tile model:
+  `tile_set`). The builder's map changes use the same path. **known**
+- A tile set is a pack's set of tile models with its textures and palettes.
+  Tiles from different packs cannot be mixed in one map (VRAM pages, palette
+  bands per depth are the pack's). Which packs exist and which missions use
+  each: **open** (a catalogue from the dump, all missions).
+
+### Units
+
+- 64 slots: 0-1 the player (88 bytes each), 2-31 aircraft (92), 32-63
+  ground units (148). So a mission has at most **30 aircraft** (wingmen
+  included) and **32 ground units** at a time. **known**
+- The mission file (`K_MSN_FILE`) starts with a type (3: one of three
+  variants at random), the offset of the unit tables, of the behaviour
+  table, of the scripts. The unit tables' contents (`units_parse`): counts
+  (areas, links, aircraft, ground units), then word offsets of 13 tables.
+  **known**
+- **Aircraft definition**, 44 bytes (`aircraft_records`,
+  `air_units_setup`): side (0 allied, 1 enemy, 2 neutral: the 0x40/0x80/0x100
+  flags), a level byte (copied to the slot; **likely** skill or rank), the
+  model (in the pack's model set), the flight-performance record, position
+  (x, y, z, 20.12; y down, so altitude is negative), angles, a marker flag
+  byte (target / friendly marks), the unit type, and four more table indexes
+  (patrol area, formation, ... **likely**), two words of group links
+  (**likely**: formation leader and members). **known** except where marked
+- **Unit type**, 16 bytes: hit points first, the radio voice of a named
+  wingman (byte 3, 255 none), kill counting and marker flags. **known** for
+  HP and the voice, **likely** for the rest
+- **Flight performance**, 40 bytes (`limits`): speeds, turn and climb rates
+  (the AI states read e.g. the turn rate at +30). **likely**
+- **AI definition**, 32 bytes, copied to the 184-byte AI block: the mode
+  (byte 0), a slot it relates to (byte 1: whom it escorts or follows), a
+  goal point (x, z), ranges. **known** for the layout, **likely** for the
+  ranges
+- **Ground unit definition**, 36 bytes: type, a weapon or behaviour record,
+  a route (48-byte records), an area. At mission start a ground unit's
+  heights are made relative to the terrain under it. **known** layout,
+  **likely** meanings
+
+### AI
+
+- **Modes** (AI definition byte 0, `ai_goals`): default (patrol and engage),
+  escort (2, 4), follow a path (5), replay a recorded track (6), special (7),
+  wait for the end (8), chase (9, 10). **known** that these branch;
+  **likely** names
+- **Reactions** the game adds by itself, whatever the mode: evade a missile
+  aimed at it, turn back at the ceiling or the floor, return when out of its
+  area, respond when attacked. **known**
+- **Manoeuvres** (AI states, `ai_states`): level flight, fly to, track,
+  turn toward, approach, climb to, formation, scripted, attack turn, loop,
+  half loop, break, roll away, roll drop, split, circle, level band, turn
+  back, and the crash, park, taxi and take-off states. The mode picks them;
+  a mission author picks the mode. **known**
+
+### The script
+
+The mission script (`msn_vm_exec`, about 60 commands) runs at the mission's
+phases (intro, start, restart, end, ...) and on unit events (`scripts_parse`:
+per-unit triggers). Commands, by kind (**known**):
+
+- end the mission (success, failure, with a result code), set the mission's
+  result bytes;
+- conditions: score, a counter, kills, a unit's HP, flags, a random draw,
+  timers (`msn_if_*`: run a block if true);
+- units: show and activate, remove, set HP, set target / friendly marks,
+  set their flags, set behaviour and route, move to a point (or the player);
+- radio calls, sounds, messages, music (37h, 38h), a timer.
+
+So the objective templates below are scripts of these commands.
+
+### The research tool
+
+Test and debug builds log each mission's records at its start
+(`mission_records_dump`, `msn:` lines): every aircraft's definition decoded,
+its type, performance and AI bytes, every ground unit, area and link. The
+values are the game's data: the log stays on the user's machine. Next
+research step: run it over every mission (a pad script per mission, or Free
+Flight's mission choice) and fill in the **likely** and **open** entries.
+
+## The editor
+
+### Where it is
+
+The Data Swallow OPTIONS screen: **MISSION BUILDER**, next to FREE FLIGHT
+(`ports/o2_a/engine_pages.c`). Its first screen:
+
+- **NEW**: choose a tile set (by the game's map name, with a preview), then
+  **EMPTY** (all sea), **FROM MAP** (a game map as it is) or **FROM
+  MISSION** (its map and its units).
+- **OPEN**: the saved missions (on the card, USB, HDD; the device shown).
+- **FLY**: a saved mission, straight into the briefing-less start.
+
+### The map screen
+
+A top-down view of the grid in the radar's style: tiles as shaded cells
+(sea, plain, hills, mountains, city, runway, coloured by the tile model's
+height and kind), a cursor, the units as their radar symbols, routes as
+lines, areas as circles. A strip at the bottom names the tool and what is
+under the cursor. A 3D view of the cursor's surroundings (the game's own
+renderer, a slow orbit) on SELECT.
+
+### Controls (DualShock 2, digital)
+
+| Button | Map screen |
+| --- | --- |
+| Left stick / D-pad | move the cursor (held: faster) |
+| L1 / R1 | previous / next tool: TILES, STAMPS, UNITS, ROUTES, AREAS, START, OBJECTIVE |
+| L2 / R2 | zoom out / in (whole map, 64, 16 tiles across) |
+| Confirm (the game's own menu button) | place, paint, select |
+| Cancel (the game's own menu button) | back, undo the last placement |
+| △ | the tool's list: which tile, stamp, unit, behaviour |
+| □ | pick up what is under the cursor (tile, unit) to place more of it |
+| Right stick | rotate a stamp or a unit's heading (left/right, 8 steps); a unit's altitude (up/down, in 500 ft steps) |
+| SELECT | the 3D view |
+| START | the builder menu: SAVE, SAVE AS, TEST FLIGHT, SETTINGS, QUIT |
+
+The confirm and cancel buttons follow the game's own menus.
+
+### Tools
+
+- **TILES**: paint one tile from the set (the list shows each tile's kind
+  and a top-down thumbnail).
+- **STAMPS**: paint a piece of a game map: a canyon section, a city block,
+  an airfield, a coastline, a mountain ridge, as they are in the set's own
+  maps (whole tiles, so their edges match). This is what makes a canyon run
+  or a megacity quick: lay stamps along a line, then touch up with TILES.
+  Stamps are picked from the set's maps once (a list per set, made with the
+  research tool and kept as coordinates, not as game data). A FILL option
+  paints a rectangle with one tile or a repeating stamp.
+- **UNITS**: place an aircraft or a ground unit at the cursor: type (from
+  the models the tile set's pack carries), side, altitude, heading,
+  behaviour preset, skill. □ on a unit to change or copy it.
+- **ROUTES**: a chain of waypoints (with altitudes) a unit follows: patrols,
+  convoys, an escorted transport's path.
+- **AREAS**: circles that the objectives and behaviours refer to (a patrol
+  area, a target zone, the mission area's edge).
+- **START**: the player's start point, heading, altitude and speed.
+- **OBJECTIVE**: the template and its settings (below).
+
+### Behaviour presets
+
+Named presets over the AI modes, so nobody edits AI bytes:
+
+| Preset | Built from |
+| --- | --- |
+| PATROL (area) | default mode, home in the area |
+| INTERCEPT | chase the player |
+| ESCORT (unit) | escort mode, the unit as its lead |
+| FOLLOW ROUTE | path mode on a route |
+| FORMATION (lead) | formation with a leader's group links |
+| CIRCLE (point) | circling at the point and altitude |
+| ACE | default mode, the best flight performance and skill of the set's aircraft |
+| Ground: STATIC, AA GUN, SAM, CONVOY (route) | ground unit types and routes |
+
+Skill is one of three flight-performance records from the game's own
+missions (an easy, a standard and an ace aircraft of that type).
+
+### Objective templates
+
+Scripts generated from settings, like the objectives in Ace Combat 3 and
+Zero:
+
+| Template | Settings | Succeeds | Fails |
+| --- | --- | --- | --- |
+| DESTROY ALL | time limit (optional) | every enemy down | time out |
+| DESTROY TARGETS | the marked units, time limit | every target down | time out |
+| DEFEND | the units or area to protect, duration | the time passes | a protected unit lost |
+| ESCORT | the escorted unit, its route | it reaches the route's end | it is lost |
+| SURVIVE | duration, waves (units appearing at times) | the time passes | the player is down |
+| ACE DUEL | one ace (optionally with wingmen) | the ace down | |
+| RECON | areas to fly through, time limit | every area visited | time out |
+| FREE | (no end) | | |
+
+All of them: the player down fails; the pause menu's quit leaves. Waves
+(units held back and shown at a time or when the previous wave falls) work
+with any template. Results show time, kills and hits; nothing is recorded in
+the game's save.
+
+### Test flight
+
+TEST FLIGHT from the builder menu flies the mission at once; the pause
+menu's quit returns to the map screen where the cursor was.
+
+## The file
+
+One file per mission, **AC3M**, little-endian, versioned:
+
+| Part | Content |
+| --- | --- |
+| header | "AC3M", version, size, CRC-32, name (24 characters), author (16), the tile set, the base map, created/changed dates |
+| map | the grid changes against the base map: runs of (x, z, count, tile); or, for an EMPTY start, the whole grid run-length coded |
+| units | per unit: kind, type, side, position, heading, altitude, behaviour preset and its parameters (unit, route, area), skill, wave, target / protect marks |
+| routes | waypoints (x, z, altitude) |
+| areas | centre, radius |
+| start | the player's start |
+| objective | template, settings, music track, time of day / weather from the base map's choices |
+
+Typical size: a few KB (a map built from scratch with many stamps: up to
+~40 KB). Limit: 64 KB.
+
+### Where it is saved
+
+| Device | Folder | Notes |
+| --- | --- | --- |
+| Memory card (default) | `mc0:/BISLPS-02020RESUB/` (or `mc1:`), files `MBnn.AC3M` | inside the game's own PS2 save folder (`card_store.c`), so the Browser shows them as part of the game's save and copies them with it |
+| USB | `mass:/AC3EXT/MISSIONS/` | the folder the game already uses on USB |
+| HDD | `pfs0:` on the game's partition | needs HDD write support: the game reads the HDD only through OPL's disc image today (new: ps2hdd/ps2fs, the partition chosen in SETTINGS) |
+
+The OPEN list shows all three. Saving asks for the device the first time
+(default: memory card slot 1) and keeps the choice.
+
+## At run time
+
+1. Load the base mission's pack (the tile set's), as the game does.
+2. Before `units_parse`, build a mission file in memory from the AC3M file
+   (the same tables the game's mission files have) and point
+   `K_MSN_FILE` at it; the map changes go in as patch lists
+   (`terrain_patches_all`).
+3. The game sets up units, AI, scripts and the map from them, and runs the
+   mission with its own code.
+
+Limits that come with that: aircraft types are those the base pack carries
+(the research lists, per pack, which models and which missions; loading a
+second pack's aircraft models is **open**); no voiced radio (custom missions
+use the generic calls and on-screen messages); 30 aircraft and 32 ground
+units at a time (waves reuse slots).
+
+Performance: a map of city stamps draws many more ground objects than the
+game's maps: the editor shows a load meter (objects in view at the cursor)
+and warns past a budget measured on a console.
+
+## Order of work
+
+1. **Research**: the dump over every mission; the tile set catalogue (packs,
+   their maps, tile kinds); the aircraft and ground types per pack; the
+   field meanings marked likely and open above.
+2. **Free Flight finished** (docs/FREE_FLIGHT.md): the entry, a mission that
+   never ends, the pause menu's quit as the way out. It is the builder's
+   test flight without units.
+3. **The loader**: a hand-written AC3M file (a few units, DESTROY ALL) flown
+   from Free Flight's entry.
+4. **The map screen**: tiles, stamps, fill, the 3D view.
+5. **Units, routes, areas, start**; behaviour presets.
+6. **Objectives**; test flight.
+7. **Saving**: memory card, USB; then the HDD.
+8. Polish: the load meter, undo, copy and move selections.

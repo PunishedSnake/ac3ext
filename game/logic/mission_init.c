@@ -676,7 +676,51 @@ void world_setup(void)
     view_attach_player(mem_r32(mem_r32(G_WORLD) + 40));
     lock_target_reset();
     lock_reset();
+#if defined(AC3_TEST_SCRIPT) || defined(AC3_DEBUG)
+    mission_records_dump();
+#endif
 }
+
+#if defined(AC3_TEST_SCRIPT) || defined(AC3_DEBUG)
+/* (test and debug builds) the mission's unit records, decoded, to the log:
+ * the research for docs/MISSION_BUILDER.md. The values are the user's game
+ * data: the log stays on their machine. */
+void rt_log(const char *fmt, ...);
+static void dump_bytes(const char *what, u32 i, u32 at, u32 n)
+{
+    char line[400];
+    int k = snprintf(line, sizeof line, "msn: %s %u:", what, (unsigned)i);
+    for (u32 b = 0; b < n && k < (int)sizeof line - 4; ++b) k += snprintf(line + k, sizeof line - (size_t)k, "%s%02X", (b & 3) ? "" : " ", (unsigned)mem_r8(at + b));
+    rt_log("%s\n", line);
+}
+void mission_records_dump(void)
+{
+    const u32 na = mem_r8(K_MG + 0x50), ng = mem_r8(K_MG + 0x58);
+    rt_log("msn: mission %d: %u areas, %u links, %u aircraft, %u ground units, patch sets at %08X\n",
+           (int)mem_r16s(mem_r32(G_SCENE) + 908), (unsigned)mem_r8(K_MG + 0x46), (unsigned)mem_r8(K_MG + 0x59), (unsigned)na, (unsigned)ng,
+           (unsigned)mem_r32(K_MG + 0x84));
+    for (u32 i = 0; i < na; ++i) {
+        const u32 rec = mem_r32(K_MG + 0x60) + 64 * i, def = mem_r32(rec + 12);
+        rt_log("msn: air %u: side %u model %u hp? %u pos %d %d %d ang %d %d %d flags %02X type %u beh %u t33 %u t34 %u t35 %u w36 %08X w40 %08X\n",
+               (unsigned)i, (unsigned)mem_r8(def), (unsigned)mem_r8(def + 2), (unsigned)mem_r8(def + 1),
+               (int)(mem_r32s(def + 4) >> 12), (int)(mem_r32s(def + 8) >> 12), (int)(mem_r32s(def + 12) >> 12),
+               (int)mem_r16s(def + 16), (int)mem_r16s(def + 18), (int)mem_r16s(def + 20),
+               (unsigned)mem_r8(def + 28), (unsigned)mem_r8(def + 32), (unsigned)mem_r8(def + 3), (unsigned)mem_r8(def + 33),
+               (unsigned)mem_r8(def + 34), (unsigned)mem_r8(def + 35), (unsigned)mem_r32(def + 36), (unsigned)mem_r32(def + 40));
+        dump_bytes("air type", i, mem_r32(rec + 16), 16);
+        dump_bytes("air beh", i, mem_r32(rec + 20), 40);
+        dump_bytes("air ai", i, mem_r32(rec + 48), 32);
+    }
+    u32 d = mem_r32(K_MG + 0x6C);
+    for (u32 i = 0; i < ng; ++i, d += 36) {
+        dump_bytes("ground", i, d, 36);
+        dump_bytes("ground type", i, mem_r32(K_MG + 0x94) + 16 * mem_r8(d + 32), 16);
+        dump_bytes("ground route", i, mem_r32(K_MG + 0x98) + 48 * mem_r8(d + 34), 48);
+    }
+    for (u32 i = 0; i < mem_r8(K_MG + 0x46); ++i) dump_bytes("area", i, mem_r32(K_MG + 0x54) + 12 * i, 12);
+    for (u32 i = 0; i < mem_r8(K_MG + 0x59); ++i) dump_bytes("link", i, mem_r32(K_MG + 0x74) + 20 * i, 20);
+}
+#endif
 
 /* 8004D1AC */
 void units_parse(void)

@@ -1,5 +1,7 @@
 # Free Flight (planned)
 
+Also the Mission Builder's test flight without units (docs/MISSION_BUILDER.md).
+
 A mode for flying any mission's map in any aircraft to any music track, with
 nothing to shoot and no clock: just the world of Electrosphere to explore.
 
@@ -27,12 +29,12 @@ every file that reads them.
    DISPLAY and EXTRAS, `ports/o2_a/engine_pages.c`) with three rows: map,
    aircraft, music; names from the game's mission list and aircraft labels
    (`o2_aircraft_label`), track names from the remastered album's map.
-2. **A quiet mission.** The mission script must not end the flight: no
-   objectives, no time limit, no failure, no enemy spawns. Either run a tiny
-   replacement script (start music, idle forever) or gate the script
-   commands that spawn, time and end the mission while Free Flight is on.
-3. **Way out.** Pause menu entry that returns to the Data Swallow menu
-   without results or saving.
+2. **A quiet mission.** The flight never ends by itself: no objectives, no
+   time limit, no failure, no enemy spawns (a replacement script that starts
+   the music and does nothing else; decided December 2026).
+3. **Way out: the pause menu's quit**, the game's own (entry 4 of
+   `pause_menu`, mission_flow.c), and nothing else. While Free Flight is on
+   it returns to the Data Swallow menu without results or saving.
 4. **Spawn point.** The player's start from the mission's own records, or a
    chosen point on the map.
 5. **Records.** Make sure nothing in the save data changes (scores, unlocks).

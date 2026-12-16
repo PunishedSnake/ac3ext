@@ -362,6 +362,7 @@ void flow_shutdown(void);
 void fog_table(s32 near, s32 far, u32 out);
 void fog_table_refresh(void);                 /* (VIEW DISTANCE changed: the table again) */
 void display_far_written(void);   /* (the renderer: the far land's pools changed; its DMA reads them in place) */
+void mission_records_dump(void);   /* (test and debug builds: mission_init.c) */
 void display_view_h(s32 h);   /* (the renderer: the projection's H) */
 void display_sun(u32 key, s32 x, s32 y, int on);   /* (the renderer: LIGHT SHAFTS; key: the world's ordering table) */
 void far_mesh_sun(s32 dx, s32 dy, s32 dz, u32 rgb, int ok);   /* (far_mesh.c: aerial perspective) */
