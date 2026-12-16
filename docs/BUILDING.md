@@ -220,6 +220,13 @@ CD streaming.
 Build switches: `make HOST_BOOT=0` for a hardware-only build (no `host:` probe), `SIO_LOG=1` (default)
 mirrors logs to the EE serial port, `TRACE=1` adds dispatch-loop PC samples.
 
+For the native game, `make -f Makefile.native CONSOLE=1` is the build for a
+real console: no log at all (the default build sends every log line to the
+serial port and appends it to `AC3LOG.TXT` as it goes, which can hold the EE
+up) and no `host:` probe. A crash (`rt_fatal`) is still reported both ways.
+It cannot load the game's files through PCSX2's `host:`; test in PCSX2 with
+the default build.
+
 ## Host harness (development)
 
 The same runtime and generated sources build with the host GCC, which gives a fast loop for

@@ -111,6 +111,10 @@ static void log_line(const char *prefix, const char *fmt, va_list ap)
 
 void rt_log(const char *fmt, ...)
 {
+#ifdef AC3_NO_LOG
+    (void)fmt;   /* (CONSOLE=1 builds: no log line formatted, sent or written; rt_fatal still reports) */
+    return;
+#endif
     va_list ap;
     va_start(ap, fmt);
     log_line(NULL, fmt, ap);

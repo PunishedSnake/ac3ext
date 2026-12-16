@@ -40,7 +40,17 @@ EE_LIBS    = -lgskit -ldmakit -ldma -lsdr -lpad -lmc -lpatches -lfileXio -lcdvd 
 # after every divide: the R3000 the game was written for never trapped
 # either. -ffunction-sections + --gc-sections drop unused code.
 CODEGEN    = -mno-abicalls -G8 -mno-check-zero-division -ffunction-sections -fdata-sections
-EE_CFLAGS  = -DAC3_NATIVE_PS2 -DAC3_HOST_BOOT -DAC3_SIO_LOG -std=gnu11 -O2 $(CODEGEN) \
+# CONSOLE=1: for real hardware: no log (rt_log sends each line to the
+# serial port and appends it to AC3LOG.TXT as it goes, which can hold the
+# EE up for milliseconds; only rt_fatal still reports, both ways) and no
+# PCSX2 host: device.
+CONSOLE ?= 0
+ifeq ($(CONSOLE),1)
+HOST_FLAGS = -DAC3_SIO_LOG -DAC3_NO_LOG
+else
+HOST_FLAGS = -DAC3_HOST_BOOT -DAC3_SIO_LOG
+endif
+EE_CFLAGS  = -DAC3_NATIVE_PS2 $(HOST_FLAGS) -std=gnu11 -O2 $(CODEGEN) \
              -Werror=implicit-function-declaration -Werror=incompatible-pointer-types -Werror=int-conversion
 # 2x rendering is always built in; the RESOLUTION setting turns it on and off
 # at run time (game/logic/settings.c). Every user-facing enhancement is a
