@@ -33,6 +33,10 @@ typedef struct {
     float band0, band_inv;         /* the haze: (vz - band0) band_inv, 0..1 */
     float alpha0, alpha_inv;       /* the fade to the sky: (vz - alpha0) alpha_inv, 0..1 */
     uint32_t haze;                 /* its colour (r | g << 8 | b << 16) */
+    /* aerial perspective toward the sun: the haze moves toward a warmer,
+     * brighter colour by tint x (cos of the angle to the sun)^2 x the haze
+     * amount; sun: unit direction, world axes; tint 0 when off */
+    float sun[3], tint[3];
 } FarMeshFrame;
 
 #endif

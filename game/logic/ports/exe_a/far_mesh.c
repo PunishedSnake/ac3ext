@@ -251,7 +251,41 @@ typedef struct {
     float band0, band_inv;          /* the terrain's fog bands: from band0, 1 / their length */
     float fog_inv, alpha_inv, fc8[3];
     u32 fc8i[3];
+    float sun[3], tint[3];          /* aerial perspective toward the sun (FarMeshFrame) */
 } FmFrame;
+
+/* ---- aerial perspective toward the sun (Re-Sublimation) ----
+ * After Hoffman & Preetham (GDC 2002): in-scattering is strongest looking
+ * toward the sun, so the far land's haze turns warmer and brighter there:
+ * per vertex, haze += (warm - haze) x cos^2 (angle to the sun) x the haze
+ * amount, warm being the haze moved 80% of the way to the sun's colour.
+ * effects_draw.c hands over the sun each frame (sun_flare's record). */
+#ifdef NO_AERIAL_SUN
+int g_aerial_sun = 0;   /* (test builds: A/B) */
+#else
+int g_aerial_sun = 1;                 /* (0: one haze colour everywhere, as before) */
+#endif
+static s32 s_sun_dir[3], s_sun_rgb, s_sun_ok;
+void far_mesh_sun(s32 dx, s32 dy, s32 dz, u32 rgb, int ok)
+{
+    s_sun_dir[0] = dx; s_sun_dir[1] = dy; s_sun_dir[2] = dz;
+    s_sun_rgb = (s32)rgb;
+    s_sun_ok = ok;
+}
+static void sun_frame(FmFrame *f)
+{
+    for (u32 c = 0; c < 3; ++c) f->sun[c] = f->tint[c] = 0.0f;
+    if (!g_aerial_sun || !s_sun_ok) return;
+    const float x = (float)s_sun_dir[0], y = (float)s_sun_dir[1], z = (float)s_sun_dir[2];
+    const float len = sqrtf(x * x + y * y + z * z);
+    if (len <= 0.0f) return;
+    f->sun[0] = x / len; f->sun[1] = y / len; f->sun[2] = z / len;
+    const u32 sc = s_sun_rgb ? (u32)s_sun_rgb : 0xC8F0FFu;   /* (no colour: a warm white) */
+    for (u32 c = 0; c < 3; ++c) {
+        const float hz = (float)f->fc8i[c], sun = (float)((sc >> (8 * c)) & 255u);
+        f->tint[c] = (sun - hz) * 0.8f;
+    }
+}
 
 /* Colour mix (into the far colour, 0..256) and alpha by view depth, for
  * the frame: the game's depth cue and the horizon fog both depend on depth
@@ -347,9 +381,17 @@ static void project(const FmFrame *f, s32 gx, s32 gz, s32 step, FmPoint *out)
     li = li < 0 ? 0 : li >= FM_LUT ? FM_LUT - 1 : li;
     const u32 m = s_lut_mix[li], im = 256u - m;
     const u32 rgb = cr->rgb;
-    const u32 r = ((rgb & 255u) * im + f->fc8i[0] * m) >> 8;
-    const u32 g = (((rgb >> 8) & 255u) * im + f->fc8i[1] * m) >> 8;
-    const u32 b = (((rgb >> 16) & 255u) * im + f->fc8i[2] * m) >> 8;
+    s32 hz[3] = { (s32)f->fc8i[0], (s32)f->fc8i[1], (s32)f->fc8i[2] };
+    if (f->tint[0] != 0.0f || f->tint[1] != 0.0f || f->tint[2] != 0.0f) {   /* (toward the sun: aerial perspective) */
+        float cs = (f->sun[0] * rel[0] + f->sun[1] * rel[1] + f->sun[2] * rel[2]) / vz;
+        if (cs > 0.0f) {
+            cs *= cs;
+            for (u32 c = 0; c < 3; ++c) hz[c] += (s32)(f->tint[c] * cs);
+        }
+    }
+    const u32 r = ((rgb & 255u) * im + (u32)hz[0] * m) >> 8;
+    const u32 g = (((rgb >> 8) & 255u) * im + (u32)hz[1] * m) >> 8;
+    const u32 b = (((rgb >> 16) & 255u) * im + (u32)hz[2] * m) >> 8;
     out->rgba = r | g << 8 | b << 16 | (u32)s_lut_alpha[li] << 24;
     out->ok = 1;
 }
@@ -407,6 +449,7 @@ void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, 
         const u32 haze = mem_r32(mem_r32(mem_r32(G_WORLD) + 580) + 8);
         for (u32 c = 0; c < 3; ++c) f.fc8i[c] = (haze >> (8 * c)) & 255u;
     }
+    sun_frame(&f);
     s_vu = g_far_mesh_vu && display_far_mesh_vu_ok();
     static FarMeshFrame s_mf[2];
     if (s_vu) {
@@ -415,6 +458,7 @@ void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, 
         m->h = h; m->ofx = ofx; m->ofy = ofy; m->squeeze = squeeze;
         m->band0 = f.band0; m->band_inv = f.band_inv; m->alpha0 = f.alpha0; m->alpha_inv = f.alpha_inv;
         m->haze = f.fc8i[0] | f.fc8i[1] << 8 | f.fc8i[2] << 16;
+        for (u32 c = 0; c < 3; ++c) m->sun[c] = f.sun[c], m->tint[c] = f.tint[c];
     } else lut_build(&f, inner, outer);
 #ifdef _EE
     vu0_frame(&f);

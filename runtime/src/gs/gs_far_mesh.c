@@ -76,6 +76,14 @@ static void far_mesh_vu(const RasterState *rs, const FarMeshVertV *v, uint32_t n
     c[7][0] = 3.0f; c[7][1] = 128.0f; c[7][2] = 0.0f; c[7][3] = 2.0f;
     c[8][0] = 4095.0f; c[8][1] = 4095.0f; c[8][2] = 0.0f; c[8][3] = 0.0f;
     s_n += 10;
+    /* aerial perspective toward the sun: its direction and the tint (12, 13) */
+    room(1 + 2);
+    qword *b2 = &s_pkt[s_cur][s_n];
+    vif_qword(&b2[0], VIF_FLUSH, VIF_STCYCL11, VIF_NOP, VIF_UNPACK_V4_32(2, 12));
+    float (*c2)[4] = (float (*)[4])&b2[1];
+    for (int i = 0; i < 3; i++) { c2[0][i] = f->sun[i]; c2[1][i] = f->tint[i]; }
+    c2[0][3] = c2[1][3] = 0.0f;
+    s_n += 3;
     uint32_t at = 0;
     for (uint32_t s = 0; s < nstrips; s++) {
         const uint32_t len = strips[s];

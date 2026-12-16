@@ -162,6 +162,10 @@ u32 effects_draw(u32 ot, u32 packets)
         mem_w32(fx + K_FX_FLAGS, mem_r32(fx + K_FX_FLAGS) | 1u);
     }
     const s32 sun = mem_r16s(mem_r32(mem_r32(G_WORLD) + 580) + 108);
+    {   /* (Re-Sublimation: the far land's haze toward the sun, far_mesh.c) */
+        const u32 rec = mem_r32(K_FX) + K_FX_FLAGS;
+        far_mesh_sun(mem_r16s(rec + 8), mem_r16s(rec + 10), mem_r16s(rec + 12), mem_r32(mem_r32(mem_r32(G_WORLD) + 580) + 112), sun != 0);
+    }
     if (sun) {
         const u32 rec = mem_r32(K_FX) + K_FX_FLAGS;
         sun_flare(rec, sun, -mem_r32s(mem_r32(K_AREA) + 4));

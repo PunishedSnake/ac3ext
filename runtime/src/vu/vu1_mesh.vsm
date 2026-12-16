@@ -17,6 +17,11 @@
 ;   8      (4095, 4095, 0, 0): the GS coordinate limit (pixels)
 ;   9      integers: (vertices, -, -, -)
 ;   10     the strip's GIF tag (PACKED, NREG 2: RGBAQ, XYZ2; EOP; PRIM)
+;   12     the sun's direction (x, y, z, -), unit, world axes
+;   13     the tint toward the sun (r, g, b, -): the haze moves by it x
+;          cos^2 (angle to the sun) x the haze amount (aerial perspective;
+;          0: off). cos ~ (v . sun) / vz, vz standing in for |v| inside
+;          the view
 ;   16+2v  vertex v: (x, y, z, -) floats, then (r, g, b, -) integers (V4-8)
 ;   496    the packet: the tag, then RGBAQ, XYZ2 per vertex
 		.vu
@@ -34,6 +39,8 @@ vu1_mesh_start:
 	NOP					lq VF09, 7(VI00)
 	NOP					lq VF22, 8(VI00)
 	NOP					lq VF23, 10(VI00)
+	NOP					lq VF26, 12(VI00)
+	NOP					lq VF28, 13(VI00)
 	NOP					ilw.x VI01, 9(VI00)
 	NOP					iaddiu VI02, VI00, 16
 	NOP					iaddiu VI03, VI00, 497
@@ -67,8 +74,18 @@ mloop:
 	sub.xyz VF20, VF06, VF11		NOP
 	mulz.xyz VF20, VF20, VF14z		NOP
 	add.xyz VF20, VF11, VF20		NOP
+	; toward the sun: + tint x cos^2 x the haze amount
+	mul.xyz VF25, VF10, VF26		waitq
+	addy.x VF25, VF25, VF25y		NOP
+	addz.x VF25, VF25, VF25z		NOP
+	mulq.x VF25, VF25, Q			NOP
+	max.x VF25, VF25, VF08			NOP
+	mulx.x VF25, VF25, VF25x		NOP
+	mulz.x VF25, VF25, VF14z		NOP
+	mulx.xyz VF27, VF28, VF25x		NOP
+	add.xyz VF20, VF20, VF27		NOP
 	add.w VF20, VF08, VF19			NOP
-	ftoi0 VF20, VF20			waitq
+	ftoi0 VF20, VF20			NOP
 	; the screen position
 	mulq.xy VF21, VF12, Q			NOP
 	mul.xy VF21, VF21, VF04			NOP
