@@ -158,12 +158,25 @@ AC3_INLINE void gte_ctc2(u32 reg, u32 value)
     else g_gte_file[32 + reg] = value;
 }
 void gte_op_slow(u32 command);
+/* The command words the game uses, each with its own native function
+ * (platform/gte.c); gte_op calls it when its command is a constant. */
+#include "ac3/gte_ks.h"
+#define GTE_K_DECL(x) void gte_k_##x(void);
+GTE_KS(GTE_K_DECL)
 /* A GTE command. NCLIP (the commonest: ~830k in a minute of flight) inline,
  * exactly as the GTE: MAC0 from the three screen points, its overflow flags,
  * FLAG rebuilt for this command alone; everything else out of line. */
 AC3_INLINE void gte_op(u32 command)
 {
-    if ((command & 0x3F) != 0x06) { gte_op_slow(command); return; }
+    if ((command & 0x3F) != 0x06) {
+        if (__builtin_constant_p(command)) switch (command) {
+#define GTE_K_CASE(x) case 0x##x##u: gte_k_##x(); return;
+            GTE_KS(GTE_K_CASE)
+#undef GTE_K_CASE
+        }
+        gte_op_slow(command);
+        return;
+    }
     const s32 x0 = (s16)g_gte_file[12], y0 = (s16)(g_gte_file[12] >> 16);
     const s32 x1 = (s16)g_gte_file[13], y1 = (s16)(g_gte_file[13] >> 16);
     const s32 x2 = (s16)g_gte_file[14], y2 = (s16)(g_gte_file[14] >> 16);

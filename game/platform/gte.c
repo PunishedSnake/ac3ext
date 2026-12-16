@@ -15,6 +15,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "ac3/zone.h"
+#include "ac3/gte_ks.h"
 
 /* The register file (32 data + 32 control registers). Named CPUState so the
  * command code below keeps its original shape. */
@@ -256,7 +257,10 @@ static uint32_t g_gte_ops, g_gte_hist[64];
 static void gte_execute_impl(CPUState *cpu, uint32_t cmd);
 static void gte_execute(CPUState *cpu, uint32_t cmd) { gte_execute_impl(cpu, cmd); }
 
-static void gte_execute_impl(CPUState *cpu, uint32_t cmd)
+/* Every command, for a given command word: inlined into gte_execute_impl
+ * (any word) and into each gte_k_ function (one word, its fields constant:
+ * no decoding, the flag branches folded). */
+GTE_INLINE void gte_exec_k(CPUState *cpu, uint32_t cmd)
 {
     if (!s_unr_ready) unr_init();
     int sf = (cmd >> 19) & 1, lm = (cmd >> 10) & 1;
@@ -356,6 +360,7 @@ static void gte_execute_impl(CPUState *cpu, uint32_t cmd)
     if (flv & 0x7F87E000u) flv |= 0x80000000u;
     C(31) = flv;
 }
+static void gte_execute_impl(CPUState *cpu, uint32_t cmd) { gte_exec_k(cpu, cmd); }
 
 /* ---- RTPS/RTPT in their common form (sf=1, lm=0), called directly from
  * generated code (ac3_fast.h). Same results and flags as rtp(); written for
@@ -568,12 +573,20 @@ void     gte_mtc2_slow(uint32_t reg, uint32_t v) { gte_write_data(&g_gte_regs, (
 void     gte_ctc2_slow(uint32_t reg, uint32_t v) { gte_write_ctrl(&g_gte_regs, (uint8_t)reg, v); }
 #ifdef AC3_TEST_SCRIPT
 uint32_t g_gte_op_count[64];
+uint32_t g_gte_site[512][3];   /* (test builds) return address, command, count */
 #endif
 void gte_op_slow(uint32_t command)
 {
     ZONE(Z_GTE);
 #ifdef AC3_TEST_SCRIPT
     g_gte_op_count[command & 0x3F]++;
+    {   /* (who: by return address and command, for prof.c's dump) */
+        const uint32_t ra = (uint32_t)(uintptr_t)__builtin_return_address(0);
+        uint32_t h = ((ra >> 2) ^ (command & 0x3F) * 0x9E37u) & 511u;
+        for (int k = 0; k < 512; ++k, h = (h + 1) & 511u)
+            if (g_gte_site[h][0] == ra && g_gte_site[h][1] == (command & 0x3F)) { g_gte_site[h][2]++; break; }
+            else if (!g_gte_site[h][0]) { g_gte_site[h][0] = ra; g_gte_site[h][1] = command & 0x3F; g_gte_site[h][2] = 1; break; }
+    }
 #endif
     /* RTPS / RTPT with sf=1, lm=0 (all the game uses) take the direct paths */
     const uint32_t op = command & 0x3F, sf = (command >> 19) & 1, lm = (command >> 10) & 1;
@@ -581,3 +594,46 @@ void gte_op_slow(uint32_t command)
     else if (op == 0x30 && sf && !lm) gte_rtpt_s1(&g_gte_regs);
     else gte_execute(&g_gte_regs, command);
 }
+
+/* ---- the native GTE: one function per command word the game uses ----
+ * logic/port.h's gte_op calls these directly when its command is a
+ * constant (every call site): the command's fields are known, so nothing is
+ * decoded and only its own arithmetic and flags remain. Bit-exact: test
+ * builds run the general path on a copy of the registers after each one and
+ * compare all 64 (AC3_NO_GTE_CHECK to leave that out). */
+#if defined(AC3_TEST_SCRIPT) && !defined(AC3_PROF_NATIVE) && !defined(AC3_NO_GTE_CHECK)
+#define GTE_K_CHECK 1
+#undef rt_log
+void rt_log(const char *fmt, ...);   /* (the platform's log, not stderr) */
+uint32_t g_gte_k_checked, g_gte_k_mismatch;
+#endif
+GTE_INLINE void gte_k_run(uint32_t cmd)
+{
+    ZONE(Z_GTE);
+#ifdef AC3_TEST_SCRIPT
+    g_gte_op_count[cmd & 0x3F]++;
+#endif
+#ifdef GTE_K_CHECK
+    CPUState ref = g_gte_regs;
+#endif
+    if (cmd == 0x180001u) gte_rtps_s1(&g_gte_regs);
+    else if (cmd == 0x280030u) gte_rtpt_s1(&g_gte_regs);
+    else { if (!s_unr_ready) unr_init(); gte_exec_k(&g_gte_regs, cmd); }
+#ifdef GTE_K_CHECK
+    const int keep = gte_note_on;
+    gte_note_on = 0;
+    gte_execute_impl(&ref, cmd);
+    gte_note_on = keep;
+    g_gte_k_checked++;
+    for (int i = 0; i < 64; i++) {
+        const uint32_t a = i < 32 ? ref.gte_data[i] : ref.gte_ctrl[i - 32], b = g_gte_file[i];
+        if (a != b) {
+            if (g_gte_k_mismatch++ < 20) rt_log("GTE check: command %08" PRIX32 " register %d: %08" PRIX32 ", the general path %08" PRIX32 "\n", cmd, i, b, a);
+            break;
+        }
+    }
+    if (!(g_gte_k_checked & 0x3FFFF)) rt_log("GTE check: %" PRIu32 " commands, %" PRIu32 " differ\n", g_gte_k_checked, g_gte_k_mismatch);
+#endif
+}
+#define GTE_K_DEF(x) void gte_k_##x(void) { gte_k_run(0x##x##u); }
+GTE_KS(GTE_K_DEF)

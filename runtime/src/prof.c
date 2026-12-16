@@ -3,6 +3,7 @@
 #include "ac3rt.h"
 #include "devices.h"
 #include <stdlib.h>
+#include <string.h>
 
 #ifdef _EE
 uint32_t prof_now(void) { uint32_t c; __asm__ volatile("mfc0 %0, $9" : "=r"(c)); return c; }
@@ -93,6 +94,10 @@ void prof_frame(void)
                         if (g_gte_op_count[op] / 600) n += snprintf(line + n, sizeof line - n, " %02X:%lu", op, (unsigned long)(g_gte_op_count[op] / 600));
                     line[n] = 0;
                     rt_log("prof: GTE ops per frame:%s\n", line);
+                    extern uint32_t g_gte_site[512][3] __attribute__((weak));
+                    if (g_gte_site) for (int k = 0; k < 512; k++)
+                        if (g_gte_site[k][2] / 600) rt_log("prof: GTE site %08lX op %02lX %lu\n", (unsigned long)g_gte_site[k][0], (unsigned long)g_gte_site[k][1], (unsigned long)(g_gte_site[k][2] / 600));
+                    if (g_gte_site) memset(g_gte_site, 0, sizeof(uint32_t) * 512 * 3);
                     for (int op = 0; op < 64; op++) g_gte_op_count[op] = 0;
                 }
             }
