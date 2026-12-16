@@ -416,20 +416,43 @@ static void stream_fill(int half)
         stream_primed = 1;
     else if (stream_primed && queued == 0)
         stream_primed = 0;            /* ran dry (the CD stopped): build the cushion again */
-    for (u32 block = 0; block < STREAM_HALF / 1024u; block++, dst += 512) {
-        for (int i = 0; i < 256; i++) {
-            s16 l = 0, r = 0;
-            if (stream_primed && fifo_read != fifo_write) {
-                u32 at = (fifo_read % FIFO_FRAMES) * 2u;
-                l = fifo[at];
-                r = fifo[at + 1];
-                fifo_read++;
+#ifdef AC3_TEST_SCRIPT
+    /* test builds: the buffer as the frame-by-frame loop made it, to compare */
+    static s16 ref[STREAM_HALF / 2];
+    {
+        u32 rd = fifo_read;
+        s16 *o = ref;
+        for (u32 block = 0; block < STREAM_HALF / 1024u; block++, o += 512)
+            for (int i = 0; i < 256; i++) {
+                s16 l = 0, r = 0;
+                if (stream_primed && rd != fifo_write) { const u32 at = (rd % FIFO_FRAMES) * 2u; l = fifo[at]; r = fifo[at + 1]; rd++; }
+                o[i] = l; o[256 + i] = r;
             }
-            dst[i] = l;
-            dst[256 + i] = r;
-
-        }
     }
+#endif
+    /* blocks of 256 left then 256 right samples, from the queue in runs
+     * (what it holds, up to the ring's end), silence past it */
+    for (u32 block = 0; block < STREAM_HALF / 1024u; block++, dst += 512) {
+        int i = 0;
+        while (i < 256 && stream_primed && fifo_read != fifo_write) {
+            const u32 at = fifo_read % FIFO_FRAMES, avail = fifo_write - fifo_read;
+            u32 n = 256u - (u32)i;
+            if (n > avail) n = avail;
+            if (n > FIFO_FRAMES - at) n = FIFO_FRAMES - at;
+            const s16 *src = &fifo[at * 2u];
+            for (u32 k = 0; k < n; k++, i++) { dst[i] = src[2 * k]; dst[256 + i] = src[2 * k + 1]; }
+            fifo_read += n;
+        }
+        for (; i < 256; i++) dst[i] = dst[256 + i] = 0;
+    }
+#ifdef AC3_TEST_SCRIPT
+    {
+        static u32 fills, differ;
+        fills++;
+        if (memcmp(ref, half_buffer, STREAM_HALF) && differ++ < 10) rt_log("stream check: fill %lu differs from the frame-by-frame loop\n", (unsigned long)fills);
+        if (!(fills & 1023)) rt_log("stream check: %lu fills, %lu differ\n", (unsigned long)fills, (unsigned long)differ);
+    }
+#endif
     SyncDCache(half_buffer, half_buffer + sizeof half_buffer);
     sceSdTransToIOP(half_buffer, (u8 *)iop_stream + (u32)half * STREAM_HALF, STREAM_HALF, 1);
 }
