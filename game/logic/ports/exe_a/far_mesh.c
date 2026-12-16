@@ -695,6 +695,10 @@ static int fm_sync(void)
     return 1;
 }
 
+/* the map grid's tile models (index & 511, [z][x], 256 x 256) as kept here,
+ * for far_terrain.c's tile picking; NULL if no map */
+const u16 *far_grid_index(void) { return fm_sync() ? &s_index[0][0] : NULL; }
+
 /* Builds and hands over this frame's mesh. inner: where it starts (view
  * depth, under the detailed tiles' fade); outer: where it ends. */
 void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, s32 cam_z, s32 lift,

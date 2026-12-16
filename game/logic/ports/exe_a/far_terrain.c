@@ -519,6 +519,12 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
     const u32 ot_entry = (mem_r32(world + 16) + 4 + 4 * 4093) & 0x00FFFFFFu;
     if (!rings || !grid || !models) { display_far_list(ot_entry, s_out[buf], 0); display_far_mesh(ot_entry, NULL, 0, NULL, 0); return; }
     models_sync(grid, models, mem_r32(world + 600));
+    /* the grid as far_mesh.c keeps it (native, read once per map), and each
+     * model's address read once a frame, not once a tile */
+    extern const u16 *far_grid_index(void);
+    const u16 *gidx = far_grid_index();
+    static u32 s_maddr[512], s_mframe[512], s_frame;
+    ++s_frame;
 
     float r[3][3];
     for (u32 i = 0; i < 3; ++i)
@@ -620,9 +626,10 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
                 const float vy = r[1][0] * rx + r[1][1] * my + r[1][2] * rz;
                 const float vz = r[2][0] * rx + r[2][1] * my + r[2][2] * rz;
                 if (fabsf(vx) > vz * tan_x + FT_TILE_REACH * sec_x || fabsf(vy) > vz * tan_y + FT_TILE_REACH * sec_y) continue;
-                const u32 index = (u32)mem_r16s(grid + (u32)(512 * border(tz) + 2 * border(tx))) & 511u;
+                const u32 index = gidx ? gidx[256 * (u32)border(tz) + (u32)border(tx)] : (u32)mem_r16s(grid + (u32)(512 * border(tz) + 2 * border(tx))) & 511u;
                 if (!index) continue;
-                const FtModel *m = model_of(index, mem_r32(models + 4 * index));
+                if (s_mframe[index] != s_frame) { s_mframe[index] = s_frame; s_maddr[index] = mem_r32(models + 4 * index); }
+                const FtModel *m = model_of(index, s_maddr[index]);
                 if (!m) continue;
                 ++st_tiles;
                 const u32 t_tile = ft_cycles();
