@@ -10,10 +10,25 @@ void model_draw_callback(u32 callback, u32 work)
     else call_by_address(callback, "model draw callback (exe_e)", work, 0, 0, 0);
 }
 
+int g_model_stream = 1;
+
 void model_project_vertices(u32 stream, u32 work, bool prefetch)
 {
     s32 remaining = mem_r32s(stream);
     u32 source = stream + 4, screens = work + 16, depths = work + 676;
+    /* The scratch area has room for 165 screens before the first depth.
+     * Only batch independent ranges. The old loop handles aliases, guest
+     * I/O, unaligned data and unusual counts with its original read order. */
+    if (gte_fast_on && g_model_stream && remaining > 0 && remaining <= 165 && !((work | source) & 3)) {
+        const u32 groups = ((u32)remaining + 2) / 3;
+        const u8 *src = mem_ptr(source, 20 * groups);
+        u8 *dst = mem_ptr(screens, 660 + 6 * groups);
+        if (src && dst && ((uintptr_t)src + 20 * groups <= (uintptr_t)dst ||
+                           (uintptr_t)dst + 660 + 6 * groups <= (uintptr_t)src)) {
+            gte_project_model_fast((const uint32_t *)src, groups, (uint32_t *)dst, (u16 *)(dst + 660), g_model_frac);
+            return;
+        }
+    }
     u32 vertex = 0;
     u32 group[5];
     /* five words of packed coordinates: three SVECTORs for one RTPT */

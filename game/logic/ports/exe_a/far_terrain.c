@@ -227,15 +227,22 @@ int near_vu_begin(void)
     return 1;
 }
 
-/* the entry a polygon at depth slot s is drawn at: its palette band's */
+/* The hook at slot b runs BEFORE the packet that changes the palette
+ * there. A quad at b still uses the old palette. Group lower slots at
+ * b-1, after the upload, without crossing another palette change.
+ */
+#define NEAR_GROUPS 18u  /* 17 changes plus the initial palette */
+int g_near_bands = 1;
 static inline u32 band_entry(s32 s)
 {
+    if (s < 0 || s >= 4093) return 4093;
+    if (!g_near_bands) return (u32)s;
     u32 e = 4093;
     for (u32 i = 0; i < s_nbands; ++i) {
-        if (s_band_slot[i] < s) break;
-        e = (u32)s_band_slot[i];
+        if (s_band_slot[i] <= s) break;
+        e = (u32)s_band_slot[i] - 1;
     }
-    return s >= 0 && (u32)s < e ? (u32)s : e;
+    return e;
 }
 
 /* A tile (its model's grid index and address, its origin in view space):
@@ -246,12 +253,14 @@ int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz)
     if (!s_nlive) return 0;
     const FtModel *m = model_of(index & 511u, addr);
     if (!m || m->mat_over || m->nv > 256 || !m->nq) return 0;
-    if (s_nq + m->nq + 3 * 17 > NQ_MAX || s_nn + 17 > NT_MAX) return 0;
+    /* The two source lists can each have 4096 quads. Never overrun qe. */
+    static u16 qe[4096];
+    if (m->nq > sizeof qe / sizeof qe[0] || s_nn >= NT_MAX) return 0;
     const FarVuFrame *fr = &s_nframe[s_nbuf];
     const float r20 = fr->r[2][0], r21 = fr->r[2][1], r22 = fr->r[2][2];
     /* the tile's quads as TERRAIN VARIETY changes them, kept (NvCache) */
     const u32 (*quads)[FAR_VU_QUAD_WORDS] = &s_vq[m->q0];
-    int tv = g_tv_tile, kept = 0;
+    int tv = g_tv_tile;
     s32 tx, tz;
     NvCache *e = NULL;
     if (tv && m->nq <= NVC_Q && tv_tile_pos(&tx, &tz)) {
@@ -278,11 +287,10 @@ int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz)
         }
         e->used = s_nvc_frame;
         quads = (const u32 (*)[FAR_VU_QUAD_WORDS])e->q;
-        tv = 0; kept = 1;   /* (done) */
+        tv = 0;   /* (done) */
     }
     /* each quad's band entry, then a counting pass per band */
-    static u16 qe[4096];
-    u32 entries[17], ne = 0;
+    u32 entries[NEAR_GROUPS], ne = 0;
     for (u32 q = 0; q < m->nq; ++q) {
         const float *c = s_qc[m->q0 + q];
         const s32 d = (s32)((float)oz + r20 * c[0] + r21 * c[1] + r22 * c[2]) + 128;
@@ -290,9 +298,12 @@ int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz)
         qe[q] = (u16)e;
         u32 k = 0;
         while (k < ne && entries[k] != e) ++k;
-        if (k == ne && ne < 17) entries[ne++] = e;
+        if (k == ne) {
+            if (ne == NEAR_GROUPS) return 0;  /* retry the entire tile on the original path */
+            entries[ne++] = e;
+        }
     }
-    if (kept && ne == 1) {   /* (all in one band: the kept quads as they are) */
+    if (!tv && ne == 1) {   /* DMA from the aligned model or variety cache */
         FarVuTile *t = &s_ntile[s_nbuf][s_nn];
         s_nslot[s_nbuf][s_nn++] = (u16)entries[0];
         t->o[0] = (float)ox; t->o[1] = (float)oy; t->o[2] = (float)oz;
@@ -301,6 +312,9 @@ int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz)
         t->quads = (const uint32_t *)quads[0]; t->nq = m->nq;
         return 1;
     }
+    /* Reserve only the groups actually needed, including alignment.
+     * Nothing has been submitted yet, so fallback cannot duplicate a quad. */
+    if (s_nq + m->nq + 3 * ne > NQ_MAX || s_nn + ne > NT_MAX) return 0;
     for (u32 k = 0; k < ne; ++k) {
         s_nq = (s_nq + 3) & ~3u;   /* (a group starts on 16 bytes: read in place) */
         const u32 first = s_nq;

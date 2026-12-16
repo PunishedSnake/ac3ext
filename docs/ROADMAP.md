@@ -139,3 +139,43 @@ one was possible) and the old path selectable. Measured as above.
 
 Not done, on purpose: the remastered music as SPU ADPCM (its PCM path is
 under 1%); the drawing-only GTE users on VU (~2% left).
+
+### Dense maps and view changes (16 December 2026)
+
+The native model path now projects a part in one VU0 stream. A part of
+165 vertices needs one matrix load instead of 55. This is a count from
+the loop bounds. Test builds compare the two paths over screen positions,
+depths, fractions and the 64 GTE registers. The host test exercises the
+scalar version. The VU0 comparison still needs an EE run.
+
+The model face test uses the same sixteenths of a pixel as the GS. A thin
+face can have zero area at integer precision. The GTE keeps its integer
+NCLIP result. Whole VU tiles now register their own world table so a
+camera with no other geometry still starts Z drawing. The HUD drains
+only that table's near tiles.
+
+The near tile path used individual depth slots as palette groups and
+lost quads beyond the first 17 distinct slots. The hook precedes the
+palette upload at b, so the first slot using that palette is b-1.
+There are at most 18 regions. A tile that cannot fit goes back to the
+ordinary terrain path before any group is submitted.
+
+Synthetic host comparison against dab23dd7c, using the 64 quads in
+`tools/tests/render_dense.c` with 64 different depth slots:
+
+| Palette regions touched | Previous records / quads sent | New records / quads sent |
+| --- | --- | --- |
+| 1 | 17 / 17 | 1 / 64 |
+| 18 | 17 / 17 | 18 / 64 |
+
+The single-region case reads the aligned model directly. Record counts
+do not measure frame time. Build commands are at the top of
+`tools/tests/render_dense.c` and `tools/tests/render_walk.c`.
+
+For comparisons, set one of `g_model_stream`, `g_model_subpixel_cull` or
+`g_near_bands` to zero. The old grouping still falls back on overflow.
+Before enabling interpolated frames, compare the affected missions using
+`research_mission=N+1` in the harness, cycle the camera in steep banks
+and check terrain fog, decals and translucent geometry. Compare the
+model and list zones and missed fields on console. Keep the existing
+30 Hz simulation and presentation until those measurements are available.

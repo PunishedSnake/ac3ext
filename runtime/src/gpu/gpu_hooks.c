@@ -146,6 +146,7 @@ typedef struct {
     uint32_t n, next;
     int lists;
 } NearList;
+static void register_ground(uint32_t base);
 static NearList s_nears[2];             /* one per ordering-table buffer */
 
 void display_near_vu(uint32_t ot_entry, const FarVuFrame *frame, const FarVuTile *tiles, const uint16_t *slots, uint32_t n)
@@ -156,19 +157,28 @@ void display_near_vu(uint32_t ot_entry, const FarVuFrame *frame, const FarVuTile
     nl->base = base;
     nl->frame = frame; nl->n = 0; nl->next = 0; nl->lists = n ? 3 : 0;
     if (n > NEAR_MAX) n = NEAR_MAX;
-    /* by entry, far to near (counting sort over the 4096 entries' high bits) */
-    static uint16_t count[513];
-    memset(count, 0, sizeof count);
-    uint16_t slot_of[NEAR_MAX];
+    if (!n) return;
+    register_ground(base);
+    /* Stable descending radix sort. The previous high-nine-bit sort
+     * could strand an earlier palette behind a lower slot in the same bin. */
+    uint16_t order[NEAR_MAX], count[64] = {0};
     for (uint32_t i = 0; i < n; i++) {
         const uint32_t sl = slots[i] > 4093u ? 4093u : slots[i];
-        slot_of[i] = (uint16_t)sl;
-        count[511 - (sl >> 3)]++;
+        count[63 - (sl & 63)]++;
     }
-    for (int b = 1; b < 513; b++) count[b] += count[b - 1];
-    for (int32_t i = (int32_t)n - 1; i >= 0; i--) {
-        const uint32_t at = --count[511 - (slot_of[i] >> 3)];
-        nl->tiles[at] = tiles[i]; nl->slot[at] = slot_of[i];
+    for (int b = 1; b < 64; b++) count[b] += count[b - 1];
+    for (uint32_t i = n; i-- > 0;) {
+        const uint32_t sl = slots[i] > 4093u ? 4093u : slots[i];
+        order[--count[63 - (sl & 63)]] = (uint16_t)i;
+    }
+    memset(count, 0, sizeof count);
+    for (uint32_t i = 0; i < n; i++)
+        count[63 - ((slots[i] > 4093u ? 4093u : slots[i]) >> 6)]++;
+    for (int b = 1; b < 64; b++) count[b] += count[b - 1];
+    for (uint32_t j = n; j-- > 0;) {
+        const uint32_t i = order[j], sl = slots[i] > 4093u ? 4093u : slots[i];
+        const uint32_t at = --count[63 - (sl >> 6)];
+        nl->tiles[at] = tiles[i]; nl->slot[at] = (uint16_t)sl;
     }
     nl->n = n;
     if (n) s_hooks = 1;
@@ -209,7 +219,10 @@ int display_far_vu_ok(void)
 void display_far_vu(uint32_t ot_entry, const FarVuFrame *frame, const FarVuTile *tiles, uint32_t n)
 {
     for (int k = 0; k < FAR_SLOTS; k++)
-        if (s_far[k].node == ot_entry && s_far[k].lists) { s_far[k].vf = frame; s_far[k].vt = tiles; s_far[k].vn = n; }
+        if (s_far[k].node == ot_entry && s_far[k].lists) {
+            s_far[k].vf = frame; s_far[k].vt = tiles; s_far[k].vn = n;
+            if (n) register_ground((ot_entry - 4 * 4093) & 0xFFFFFF);
+        }
 }
 
 /* Far terrain's fade band (depth / 4) */
@@ -258,7 +271,7 @@ int g_gs_zsort;                 /* experimental: whole-frame texture sort with t
 #define VUT_Q 2048
 #define KEY_N 2048
 typedef struct {
-    uint32_t ot; int lists, count, drawn, world; uint16_t head[4096]; int capacity; uint8_t *done; NativePoly *p;
+    uint32_t ot; int lists, count, drawn, world, ground; uint16_t head[4096]; int capacity; uint8_t *done; NativePoly *p;
     /* the VU1 terrain's quads (gs_vu1_terrain.c), waiting per entry */
     int nvq, vu_done, vu_hi; VutMaterials mats; uint16_t vhead[4096], vnext[VUT_Q]; VutQuad vq[VUT_Q];
     uint32_t vused[4096 / 32]; /* occupied terrain ordering-table slots */
@@ -271,7 +284,7 @@ typedef struct {
     int nkey; uint32_t key_lo, key_hi; uint32_t kaddr[KEY_N]; uint16_t khead[KEY_N];
 } NativePool;
 static NativePool s_np[2];
-static inline int pool_busy(const NativePool *pl) { return pl->count || pl->nvq; }
+static inline int pool_busy(const NativePool *pl) { return pl->count || pl->nvq || (pl->lists && pl->ground); }
 
 static void vut_clear(NativePool *pl)
 {
@@ -287,8 +300,8 @@ static NativePool *pool_for(uint32_t ot)
 {
     int k = s_np[0].ot == ot ? 0 : s_np[1].ot == ot ? 1 : (s_np[0].lists <= s_np[1].lists ? 0 : 1);
     NativePool *pl = &s_np[k];
-    if (pl->ot != ot || pl->drawn) {
-        pl->ot = ot; pl->count = 0; pl->drawn = 0; pl->world = 0;
+    if (pl->ot != ot || pl->drawn || !pl->lists) {
+        pl->ot = ot; pl->count = 0; pl->drawn = 0; pl->world = 0; pl->ground = 0;
         vut_clear(pl);
         memset(pl->head, 0, sizeof pl->head);
         if (pl->nkey) memset(pl->kaddr, 0, sizeof pl->kaddr);
@@ -296,6 +309,13 @@ static NativePool *pool_for(uint32_t ot)
     }
     pl->lists = 3;
     return pl;
+}
+
+/* A view can consist entirely of whole VU tiles. It still needs a Z
+ * clear and a world walk even when there are no native model polygons. */
+static void register_ground(uint32_t base)
+{
+    pool_for(base)->ground = 1;
 }
 
 static void native_add(NativePool *pl, uint32_t slot, const uint32_t *words, uint32_t n, const uint16_t *frac, int32_t depth, uint32_t fade,
@@ -717,8 +737,12 @@ static inline void hud_node(uint32_t addr)
         /* the 3D world starts after the sky (entry 4094 of this table) */
         if (slot <= 4093 && !s_in_hud) {
             if (!s_world_on) { s_world_on = 1; s_walk_pl = pl; gsb_set_world_z(1); }
+            pl->drawn = 1;   /* also for tables containing only tiles or keyed models */
             gsb_set_entry(slot);
-            { NearList *nl = !s_cmd_len ? near_of(pl->ot) : NULL; if (nl) near_flush(nl, slot); }
+            if (slot < 4093 && !s_cmd_len) {
+                NearList *nl = near_of(pl->ot);
+                if (nl) near_flush(nl, slot);
+            }
 #ifdef AC3_GS
             if (pl->nvq && !s_cmd_len) {
                 if (!pl->vu_done) vut_prepare(pl);
@@ -739,8 +763,10 @@ static inline void hud_node(uint32_t addr)
         if (pl->head[slot] && !s_cmd_len) native_node(pl, addr);
     }
     if (s_hud_lists && (addr == s_hud_ot[0] || addr == s_hud_ot[1])) {
-        for (int k = 0; k < 2 && !s_cmd_len; k++)
-            if (s_nears[k].lists && s_nears[k].next < s_nears[k].n) near_flush(&s_nears[k], 0);
+        if (s_walk_pl && !s_cmd_len) {
+            NearList *nl = near_of(s_walk_pl->ot);
+            if (nl) near_flush(nl, 0);
+        }
         if (!s_cmd_len) key_flush_all();
         vut_finish();
 #ifdef AC3_GS
@@ -770,4 +796,9 @@ static inline void hud_node(uint32_t addr)
 #endif
             s_rs.mask_check = keep_check;
         }
+    /* Draw the first band after the distant backdrop, before slot 4093's packets. */
+    if (s_walk_pl && addr == s_walk_pl->ot + 4 * 4093 && !s_cmd_len) {
+        NearList *nl = near_of(s_walk_pl->ot);
+        if (nl) near_flush(nl, 4093);
+    }
 }

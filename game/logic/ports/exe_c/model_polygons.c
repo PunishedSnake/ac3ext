@@ -55,6 +55,27 @@ static void read_vertex_group(u32 address, u32 group[5])
     for (u32 k = 0; k < 5; ++k) group[k] = mem_r32(address + 4 * k);
 }
 
+/* Use the same signed 11-bit screens and paired 4-bit fractions as
+ * gs_native.c. Differences fit 15 magnitude bits, so both products and
+ * their difference fit s32. The GTE still sees the integer area. */
+int g_model_subpixel_cull = 1;
+static inline s32 model_integer_area(u32 a, u32 b, u32 c)
+{
+    const s32 x = (s16)a, y = (s16)(a >> 16);
+    return ((s16)b - x) * ((s16)(c >> 16) - y) - ((s16)(b >> 16) - y) * ((s16)c - x);
+}
+
+static inline s32 model_area(u32 a, u32 b, u32 c, u16 fa, u16 fb, u16 fc)
+{
+    if (!(fa & 256)) fa = 0;
+    if (!(fb & 256)) fb = 0;
+    if (!(fc & 256)) fc = 0;
+    const s32 x = (s16)a * 16 + (fa & 15), y = (s16)(a >> 16) * 16 + ((fa >> 4) & 15);
+    const s32 bx = (s16)b * 16 + (fb & 15), by = (s16)(b >> 16) * 16 + ((fb >> 4) & 15);
+    const s32 cx = (s16)c * 16 + (fc & 15), cy = (s16)(c >> 16) * 16 + ((fc >> 4) & 15);
+    return (bx - x) * (cy - y) - (by - y) * (cx - x);
+}
+
 u32 model_polygon_list(u32 work, bool quad, u32 colourPath)
 {
     const u32 list = mem_r32(work + 8);
@@ -74,7 +95,23 @@ u32 model_polygon_list(u32 work, bool quad, u32 colourPath)
         const u32 vertex[4] = {indices & 255u, (indices >> 8) & 255u,
             quad ? (indices >> 16) & 255u : indices >> 16, indices >> 24};
         u32 firstScreen = 0;
-        if (quad) {
+        u16 f[4];
+        const bool fine = native && g_model_subpixel_cull && vertex[2] < 256;
+        if (fine) {
+            for (u32 k = 0; k < 4; ++k) f[k] = g_model_frac[vertex[k]];
+            firstScreen = mem_r32(work + K_SCREENS + 4 * vertex[0]);
+            const u32 b = mem_r32(work + K_SCREENS + 4 * vertex[1]);
+            const u32 c = mem_r32(work + K_SCREENS + 4 * vertex[2]);
+            const u32 d = quad ? mem_r32(work + K_SCREENS + 4 * vertex[3]) : firstScreen;
+            gte_mtc2(12, d); gte_mtc2(13, b); gte_mtc2(14, c);
+            /* Match the last integer NCLIP, including the second half of a strip. */
+            s32 mac = model_integer_area(firstScreen, b, c);
+            if (quad && mac <= 0) mac = model_integer_area(d, b, c);
+            gte_mtc2(24, (u32)mac);
+            g_gte_file[63] = 0;  /* projected coordinates cannot overflow MAC0 */
+            if (model_area(firstScreen, b, c, f[0], f[1], f[2]) <= 0 &&
+                (!quad || model_area(d, b, c, f[3], f[1], f[2]) >= 0)) continue;
+        } else if (quad) {
             firstScreen = mem_r32(work + K_SCREENS + 4 * vertex[0]);
             gte_mtc2(13, mem_r32(work + K_SCREENS + 4 * vertex[1]));
             gte_mtc2(14, mem_r32(work + K_SCREENS + 4 * vertex[2]));
@@ -131,8 +168,8 @@ u32 model_polygon_list(u32 work, bool quad, u32 colourPath)
             }
             gte_op(0xD80420);
         }
-        u16 f[4];
-        for (u32 k = 0; k < 4; ++k) f[k] = vertex[k] < 256 ? g_model_frac[vertex[k]] : 0;
+        if (!fine)
+            for (u32 k = 0; k < 4; ++k) f[k] = vertex[k] < 256 ? g_model_frac[vertex[k]] : 0;
         if (!native) {
             const u32 entry = orderTable + 4u * ((u32)(slot));
             mem_w32(packet, mem_r32(entry) | (quad ? 0x0C000000u : 0x09000000u));

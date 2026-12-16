@@ -637,3 +637,50 @@ GTE_INLINE void gte_k_run(uint32_t cmd)
 }
 #define GTE_K_DEF(x) void gte_k_##x(void) { gte_k_run(0x##x##u); }
 GTE_KS(GTE_K_DEF)
+
+/* Model scratch layout differs from terrain: separate SXY and SZ arrays.
+ * Keep vf20..28 live only within this loop, as in gte_project_stream_fast. */
+void gte_project_model_fast(const uint32_t *src, uint32_t groups, uint32_t *xy, uint16_t *sz, uint16_t *frac)
+{
+#ifdef GTE_K_CHECK
+    static uint32_t checked, mismatches;
+    CPUState initial = g_gte_regs;
+#endif
+#ifdef _EE
+    CPUState *cpu = &g_gte_regs;
+    fast_setup(cpu);
+#endif
+    for (uint32_t i = 0; i < groups; ++i) {
+        uint32_t out[7];
+#ifdef _EE
+        fast_group(cpu, src + 5 * i, out, frac + 3 * i, i == 0);
+#else
+        gte_rtpt_group_fast(src + 5 * i, out, frac + 3 * i);
+#endif
+        for (int c = 0; c < 3; ++c) {
+            xy[3 * i + c] = out[c];
+            sz[3 * i + c] = (uint16_t)out[3 + c];
+        }
+    }
+#ifdef GTE_K_CHECK
+    CPUState result = g_gte_regs;
+    g_gte_regs = initial;
+    const int notes = gte_note_on;
+    gte_note_on = 0;
+    int bad = 0;
+    for (uint32_t i = 0; i < groups; ++i) {
+        uint32_t out[7];
+        uint16_t f[3];
+        gte_rtpt_group_fast(src + 5 * i, out, f);
+        for (int c = 0; c < 3; ++c)
+            bad |= xy[3 * i + c] != out[c] || sz[3 * i + c] != (uint16_t)out[3 + c] || frac[3 * i + c] != f[c];
+    }
+    bad |= memcmp(&result, &g_gte_regs, sizeof result) != 0;
+    g_gte_regs = result;
+    gte_note_on = notes;
+    if (bad) ++mismatches;
+    ++checked;
+    if ((bad && mismatches <= 10) || checked == 1 || !(checked & 4095))
+        rt_log("Model projection: %" PRIu32 " streams, %" PRIu32 " differ\n", checked, mismatches);
+#endif
+}

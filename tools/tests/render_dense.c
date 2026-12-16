@@ -1,0 +1,146 @@
+/* Host regression test. Synthetic data only. Build from the repository root:
+   gcc -std=gnu11 -O2 -ffunction-sections -fdata-sections -fno-strict-aliasing \
+       -Igame -Igame/include tools/tests/render_dense.c game/platform/gte.c \
+       game/core/mem.c -Wl,--gc-sections -lm -o /tmp/render_dense && /tmp/render_dense */
+#include <assert.h>
+#include "logic/ports/exe_a/far_terrain.c"
+#include "logic/ports/exe_c/model_draw.c"
+#include "logic/ports/exe_c/model_polygons.c"
+
+static u8 ram[MEM_RAM_SIZE], scratch[MEM_SCRATCH_SIZE];
+u8 *g_mem_ram = ram, *g_mem_scratch = scratch;
+u16 g_model_frac[256];
+int g_tv_tile;
+int gte_terrain_tag;
+s32 gte_x_squeeze = 65536, gte_fog_shift;
+int tv_level(void) { return 0; }
+int tv_tile_pos(s32 *x, s32 *z) { return 0; }
+void tv_quad(const s32 x[4], const s32 z[4], u32 *a, u32 *b, u32 *c, u32 col[4]) { abort(); }
+void display_far_written(void) {}
+u32 mem_slow_read(u32 a, u32 n) { abort(); }
+void mem_slow_write(u32 a, u32 v, u32 n) { abort(); }
+
+static void bands(void)
+{
+    s_nlive = 1;
+    s_nframe[0].r[2][2] = 1;
+    s_model[0] = (FtModel){ .addr = 1, .nv = 3, .nq = 64 };
+    for (int i = 0; i < 64; ++i) {
+        s_qc[i][2] = 8 * i;
+        s_vq[i][0] = i;
+    }
+    s_nbands = 17;
+    for (int i = 0; i < 17; ++i) s_band_slot[i] = 1051 - 3 * i;
+    for (int s = 0; s <= 4093; ++s) {
+        const int e = band_entry(s);
+        assert(e >= s && e <= 4093);
+        for (int i = 0; i < 17; ++i)
+            assert((e < s_band_slot[i]) == (s < s_band_slot[i]));
+    }
+    assert(near_vu_tile(0, 1, 0, 0, 8000 - 128));
+    assert(s_nn == 18);
+    int seen[64] = {0};
+    for (u32 i = 0; i < s_nn; ++i) {
+        FarVuTile *t = &s_ntile[0][i];
+        assert(!((uintptr_t)t->quads & 15));
+        for (u32 j = 0; j < t->nq; ++j) {
+            u32 id = t->quads[j * FAR_VU_QUAD_WORDS];
+            assert(id < 64 && s_nslot[0][i] == band_entry(1000 + id));
+            ++seen[id];
+        }
+    }
+    for (int i = 0; i < 64; ++i) assert(seen[i] == 1);
+    s_nn = s_nq = 0;
+    g_near_bands = 0;
+    assert(!near_vu_tile(0, 1, 0, 0, 7872) && !s_nn && !s_nq);
+    g_near_bands = 1;
+    assert(near_vu_tile(0, 1, 0, 0, 12000));
+    assert(s_nn == 1 && s_ntile[0][0].nq == 64 && !s_nq);
+    s_model[0].nq = 4097;
+    assert(!near_vu_tile(0, 1, 0, 0, 7872) && s_nn == 1);
+}
+
+static void streams(void)
+{
+    u32 start[64] = {0}, expected[64];
+    start[32] = start[34] = start[36] = 4096;
+    start[39] = 20000;
+    start[58] = 256;
+    gte_fast_on = 1;
+    for (int i = 4; i < 1200; ++i) ram[i] = (u8)(i * 37);
+    for (int n = 1; n <= 165; ++n) {
+        mem_w32(0x80000000u, n);
+        u8 buf[1024];
+        u16 frac[256];
+        for (g_model_stream = 0; g_model_stream <= 1; ++g_model_stream) {
+            memcpy(g_gte_file, start, sizeof start);
+            memset(scratch, 0x55, sizeof scratch);
+            memset(g_model_frac, 0x55, sizeof g_model_frac);
+            model_project_vertices(0x80000000u, MEM_SCRATCH_BASE, false);
+            if (!g_model_stream) {
+                memcpy(expected, g_gte_file, sizeof expected);
+                memcpy(buf, scratch, sizeof buf);
+                memcpy(frac, g_model_frac, sizeof frac);
+            } else {
+                assert(!memcmp(expected, g_gte_file, sizeof expected));
+                assert(!memcmp(buf, scratch, sizeof buf));
+                assert(!memcmp(frac, g_model_frac, sizeof frac));
+            }
+        }
+    }
+}
+
+static int submitted;
+int g_native_polys = 1;
+void display_native_poly(u32 ot, u32 slot, const u32 *words, u32 n, const u16 *frac, s32 depth,
+                         u32 fade, const u16 *vz, u32 band)
+{
+    assert(depth == 512 && (n == 9 || n == 12));
+    ++submitted;
+}
+
+static void thin_faces(void)
+{
+    const u32 work = MEM_SCRATCH_BASE, list = 0x80001000u;
+    memset(scratch, 0, sizeof scratch);
+    mem_w32(work + 8, list);
+    mem_w32(list, 1);
+    mem_w32(work + 16, 0);
+    mem_w32(work + 20, 10);
+    mem_w32(work + 24, 5);
+    mem_w32(work + 28, 8);
+    for (int i = 0; i < 4; ++i) {
+        mem_w16(work + 676 + 2 * i, 512);
+        g_model_frac[i] = 0x100;
+    }
+    gte_ctc2(29, 341);
+    mem_w32(list + 8, 0x00020100);
+    g_model_frac[2] = 0x180;
+    g_model_subpixel_cull = 0;
+    model_stored_triangles(work);
+    assert(submitted == 0);
+    g_model_subpixel_cull = 1;
+    model_stored_triangles(work);
+    assert(submitted == 1);
+    mem_w32(list + 8, 0x00010200);
+    model_stored_triangles(work);
+    assert(submitted == 1);
+    /* Only the second half of this strip faces the viewer. */
+    mem_w32(list + 8, 0x03020100);
+    g_model_frac[2] = 0x100;
+    g_model_frac[3] = 0x180;
+    model_stored_quads(work);
+    assert(submitted == 2);
+}
+
+int main(void)
+{
+    bands();
+    streams();
+    thin_faces();
+    assert(model_area(0, 10, 5, 0, 0, 0) == 0);
+    assert(model_area(0, 10, 5, 0x100, 0x100, 0x180) > 0);
+    assert(model_area(0, 5, 10, 0x100, 0x180, 0x100) < 0);
+    assert(model_area(0, 10, 5, 0, 0, 0x80) == 0);
+    puts("Dense terrain, model streams and subpixel winding passed");
+}
