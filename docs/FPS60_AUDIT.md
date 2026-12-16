@@ -36,6 +36,29 @@ exact GTE for models (`gte_op_slow`: ~3%). Whether that is room enough for
 in-between frames has to be measured again on a console: PCSX2 does not model
 the EE's caches, memory bandwidth or the GS.
 
+### Update: after the GTE and sound work (December 2026)
+
+Same method (PC-sampled, `fire` flight, VIEW DISTANCE 2), after the far
+land on VU1, terrain variety on VU0 and kept per tile, the VU tiles by
+reference in one call each, the native GTE (one function per command word)
+and the CD audio worked out only where the game reads it: the frame waits
+are **~70% of EE time in combat** (33% before the VU work). The release
+profile's zones, per field: draw passes 3.85 ms (6.1 before; world 1.95,
+far land 0.80, models 1.08, effects 0.60), the GPU list walk 3.47 ms (4.0),
+the tick 0.56 ms, the GTE 0.68 ms. The largest single EE costs left are the
+far tiles' VU1 packets (`gsb_vu_far`, ~4.5%) and picking (`far_terrain`,
+~3%), texture binding (~3%) and model lighting (`nc`, ~2%).
+
+What that means for in-between frames: an in-between frame re-runs the draw
+passes and the list walk, about 80% of the EE's busy time, so 60 frames a
+second would take roughly 0.3 x (1 + 0.8) = ~55% of the EE in combat by
+the PC sample, against ~100% when the verdict below was written. On the EE,
+interpolated 60 fps now fits in PCSX2's model. What PCSX2 cannot say: the
+EE's cache misses and memory bandwidth (which would raise all of these),
+and the GS and VU1, whose work would double. The next step is a console
+measurement of the current build; then the in-between frame itself
+(upstream's design, below).
+
 ## The frame
 
 `flight_phase_frame` (game/logic/frame.c), once per game frame (two fields):
