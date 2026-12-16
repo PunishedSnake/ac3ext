@@ -43,7 +43,7 @@ variables used before they are set, and frame-count timing (needed for 60 fps).
 | No PS1 VRAM copy in GS memory | **done**: the GS holds the two framebuffer targets, Z, a staging area, palettes and a 31-page texture cache; g_vram is the PS1 VRAM (see `runtime/src/gs_backend.c`) |
 | Texture filtering for the ground (FILTERING); sprites and models stay sharp (their transparent texels would fringe) | **done**; mipmaps **done** (MIPMAPS: HD pack images and the VU1 ground pages) |
 | GS per-vertex fog instead of the PS1 colour blend | **partly done**: the far tiles (FAR DETAIL) fade into the far mesh's haze with GS fog; the near terrain keeps the game's fog palettes |
-| Edge antialiasing, banding-free sky | planned |
+| Banding-free sky | planned |
 | Model and object draw distance / LOD | planned |
 | 480p progressive output (VIDEO OUTPUT) | **done** (2x screens; movies stay 480i) |
 | 720p output | **dropped** (December 2026): its 11 texture slots blocked the texture pack, 32-bit colour and a 24-bit Z buffer |
@@ -93,7 +93,8 @@ variables used before they are set, and frame-count timing (needed for 60 fps).
 
 | Item | Status |
 |---|---|
-| Restart mission from pause, skip cutscenes, faster text, FOV, invert pitch | planned |
+| Restart mission from pause | the game's own: its pause menu restarts the mission (the restart phase, `phase_enter_restart` in mission_flow.c) |
+| Skip cutscenes, faster text, FOV, invert pitch | planned |
 | Extras page: all aircraft, mission select, restored unused missions | planned |
 | Free Flight | groundwork **done** (docs/FREE_FLIGHT.md) |
 | Photo mode (pause, free camera, no HUD) | planned |

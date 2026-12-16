@@ -10,7 +10,7 @@ Every device on PS2 hardware instead of a software model on the EE:
 | --- | --- | --- |
 | Sound | done: everything on SPU2 core 0 through libsd/sdrdrv (platform/ps2/spu2.c): the 24 voices, and the CD audio as a PCM stream into the sound data input, where the game's CD volume and reverb send apply; no audsrv. Repacked XA plays from SPU2 voices. The PS1 sound model the game reads back (envelopes, positions, the decoded areas) stays exact; its CD input is worked out only where the game reads it (2026-12) | the remastered music as SPU ADPCM (measured under 1% of EE time as PCM: not worth its quality loss so far) |
 | Movies | done: IPU (platform/ps2/ipu.c, frames re-encoded as MPEG-2 intra) | — |
-| Graphics | the GS draws everything (runtime/src/gs_backend.c), but into a PS1-sized copy of PS1 VRAM in GS memory | resolution-independent rendering: the display buffers as 2x render targets (sharing the movie framebuffer's GS pages), uploads and copies into them resolved with scaled sprites; then sub-pixel vertices from the GTE for the 3D scene |
+| Graphics | done: the GS draws everything (runtime/src/gs_backend.c) into 2x render targets (RESOLUTION), uploads and copies resolved with scaled sprites; sub-pixel vertices from the GTE for terrain and models; VU1 for the far land and ground tiles | sub-pixel vertices for the remaining CPU-built effects (below); model meshes on VU1 |
 | Geometry (GTE) | the exact GTE as native C, one function per command word the game uses (2026-12, checked against the general path in test builds); VU0 macro mode for terrain, far land and terrain variety maths; VU1 for the far land, the far and near ground tiles | the drawing-only GTE users (clouds, model lighting, effects) on VU0/VU1 (~2% of EE time left); VU1 microprograms for whole model meshes (the game reads model GTE results back: an exact path has to stay) |
 | Timing | done: presented and paced on real vertical blanks | — |
 | Pads / cards / disc | libpad, game-folder card images, fileXio | done; PS2 memory card saves (libmc) after review |
@@ -27,13 +27,12 @@ identical to the reference; only the output path changes.
   is ~70% idle in combat (PCSX2, PC-sampled); an in-between frame would bring
   it to ~55% busy. Next: console measurements of the CONSOLE=1 build, then
   the in-between frame (upstream's smooth_capture design).
-- 16:9 widescreen: wider projection and HUD layout, GS display at 640x448
-  anamorphic or 854-wide progressive where the TV allows.
-- Smooth rendering: no PS1 vertex snapping (sub-pixel GS coordinates from
-  the GTE's full precision), perspective-correct texturing on the GS, no
-  affine wobble.
-- Longer view distance: draw terrain and objects beyond the PS1 far plane,
-  with fog to blend.
+- Done (docs/ENHANCEMENTS.md): 16:9 widescreen (anamorphic, HUD WIDTH),
+  2x resolution and 480p/1080i output, sub-pixel vertices, perspective-correct
+  textures, a Z buffer, VIEW DISTANCE (the far land on VU1, FAR DETAIL).
+  Edge antialiasing (GS AA1) was tested and dropped.
+- Left: exact sub-pixel vertices for effects, particles, trails, flames and
+  sky (below); model and object draw distance / LOD; a banding-free sky.
 
 ## 3. Game-file builder (tools/resub_build.py; in progress)
 
