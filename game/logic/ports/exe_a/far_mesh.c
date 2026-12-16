@@ -194,11 +194,18 @@ static FmCorner s_corner[FM_CG][FM_CG];
 static inline s32 corner_key(s32 g) { return (u32)g <= 256u ? g : g < 0 ? (g & 7) : 256 + (g & 7); }
 static u32 s_corner_new;
 
-static const FmCorner *corner(s32 gx, s32 gz)
+/* (the baking out of line: in corner() it made every lookup save and
+ * restore sixteen registers) */
+static __attribute__((noinline)) const FmCorner *corner_bake(FmCorner *c, s32 kx, s32 kz);
+static inline const FmCorner *corner(s32 gx, s32 gz)
 {
     const s32 kx = corner_key(gx), kz = corner_key(gz);
     FmCorner *c = &s_corner[kz][kx];
     if (__builtin_expect(c->state != 0, 1)) return c;
+    return corner_bake(c, kx, kz);
+}
+static const FmCorner *corner_bake(FmCorner *c, s32 kx, s32 kz)
+{
     if (!s_corner_new) return c;
     --s_corner_new;
     s32 h = 0, n = 0, c0 = 0, c1 = 0, c2 = 0;
@@ -344,8 +351,14 @@ int g_ring_morph = 0;   /* (test builds: A/B) */
 #else
 int g_ring_morph = 1;   /* (0: rings switch cell size outright, as before) */
 #endif
-static float s_morph0, s_morph_inv;
-static s32 s_morph_step2;
+static float s_morph0, s_morph_inv, s_morph_inv2;
+static s32 s_morph_step2;   /* (a power of two) */
+
+/* the coarser cell last met, its four corners as floats (y, r, g, b): a
+ * row's vertices come in runs that share one */
+static float s_cc[4][4] __attribute__((aligned(16)));
+static s32 s_cc_x = 0x7FFFFFFF, s_cc_z, s_cc_s2;
+static u32 s_st_morph, s_st_cc;
 
 /* the morphed height and colour of corner (gx, gz) at view depth vz */
 static void morph(s32 gx, s32 gz, float vz, const FmCorner *cr, float *y, u32 *rgb)
@@ -355,22 +368,55 @@ static void morph(s32 gx, s32 gz, float vz, const FmCorner *cr, float *y, u32 *r
     if (!s2 || vz <= s_morph0) return;
     float t = (vz - s_morph0) * s_morph_inv;
     if (t > 1.0f) t = 1.0f;
-    const s32 x0 = gx - ((gx % s2) + s2) % s2, z0 = gz - ((gz % s2) + s2) % s2;   /* (the coarser cell's corner; indices can be < 0) */
+    const s32 x0 = gx & -s2, z0 = gz & -s2;   /* (the coarser cell's corner; indices can be < 0) */
     if (x0 == gx && z0 == gz) return;   /* (a vertex of the coarser grid too) */
-    const FmCorner *c00 = corner(x0, z0), *c10 = corner(x0 + s2, z0), *c01 = corner(x0, z0 + s2), *c11 = corner(x0 + s2, z0 + s2);
-    if (c00->state != 1 || c10->state != 1 || c01->state != 1 || c11->state != 1) return;
-    const float fx = (float)(gx - x0) / (float)s2, fz = (float)(gz - z0) / (float)s2;
-    const float w00 = (1.0f - fx) * (1.0f - fz), w10 = fx * (1.0f - fz), w01 = (1.0f - fx) * fz, w11 = fx * fz;
-    const float yc = (float)c00->y * w00 + (float)c10->y * w10 + (float)c01->y * w01 + (float)c11->y * w11;
-    *y += (yc - *y) * t;
-    u32 out = 0;
-    for (u32 c = 0; c < 24; c += 8) {
-        const float vc = (float)((c00->rgb >> c) & 255u) * w00 + (float)((c10->rgb >> c) & 255u) * w10
-                       + (float)((c01->rgb >> c) & 255u) * w01 + (float)((c11->rgb >> c) & 255u) * w11;
-        const float v0 = (float)((cr->rgb >> c) & 255u);
-        out |= (u32)(s32)(v0 + (vc - v0) * t + 0.5f) << c;
+    if (x0 != s_cc_x || z0 != s_cc_z || s2 != s_cc_s2) {
+        const FmCorner *c[4] = { corner(x0, z0), corner(x0 + s2, z0), corner(x0, z0 + s2), corner(x0 + s2, z0 + s2) };
+        if (c[0]->state != 1 || c[1]->state != 1 || c[2]->state != 1 || c[3]->state != 1) return;   /* (not kept: may be ready later) */
+        for (u32 k = 0; k < 4; ++k) {
+            s_cc[k][0] = (float)c[k]->y;
+            for (u32 ch = 0; ch < 3; ++ch) s_cc[k][1 + ch] = (float)((c[k]->rgb >> (8 * ch)) & 255u);
+        }
+        s_cc_x = x0; s_cc_z = z0; s_cc_s2 = s2; ++s_st_cc;
     }
-    *rgb = out | (cr->rgb & 0xFF000000u);
+    ++s_st_morph;
+    const float fx = (float)(gx - x0) * s_morph_inv2, fz = (float)(gz - z0) * s_morph_inv2;
+    static float in[3][4] __attribute__((aligned(16)));
+    static s32 out[2][4] __attribute__((aligned(16)));
+    in[0][0] = (1.0f - fx) * (1.0f - fz); in[0][1] = fx * (1.0f - fz); in[0][2] = (1.0f - fx) * fz; in[0][3] = fx * fz;
+    in[1][0] = (float)cr->y;
+    for (u32 ch = 0; ch < 3; ++ch) in[1][1 + ch] = (float)((cr->rgb >> (8 * ch)) & 255u);
+    in[2][0] = t; in[2][1] = 0.5f;
+#ifdef _EE
+    /* VU0: the four corners weighted (one matrix by vector), then toward
+     * them from this vertex by t; the colour rounded */
+    __asm__ volatile(
+        "lqc2         $vf11, 0x00(%0)\n" "lqc2 $vf12, 0x10(%0)\n" "lqc2 $vf13, 0x20(%0)\n" "lqc2 $vf14, 0x30(%0)\n"
+        "lqc2         $vf15, 0x00(%1)\n" "lqc2 $vf16, 0x10(%1)\n" "lqc2 $vf17, 0x20(%1)\n"
+        "vmulax.xyzw  $ACC, $vf11, $vf15x\n"
+        "vmadday.xyzw $ACC, $vf12, $vf15y\n"
+        "vmaddaz.xyzw $ACC, $vf13, $vf15z\n"
+        "vmaddw.xyzw  $vf18, $vf14, $vf15w\n"    /* the coarser surface here */
+        "vsub.xyzw    $vf18, $vf18, $vf16\n"
+        "vmulx.xyzw   $vf18, $vf18, $vf17x\n"
+        "vadd.xyzw    $vf18, $vf18, $vf16\n"     /* morphed: y, r, g, b */
+        "vaddy.yzw    $vf19, $vf18, $vf17y\n"
+        "vftoi0.yzw   $vf19, $vf19\n"
+        "sqc2         $vf18, 0x00(%2)\n"
+        "sqc2         $vf19, 0x10(%2)\n"
+        : : "r"(s_cc), "r"(in), "r"(out) : "memory");
+    *y = ((const float *)out[0])[0];
+    *rgb = (u32)out[1][1] | (u32)out[1][2] << 8 | (u32)out[1][3] << 16 | (cr->rgb & 0xFF000000u);
+#else
+    float o[4];
+    for (u32 c = 0; c < 4; ++c) {
+        const float vc = s_cc[0][c] * in[0][0] + s_cc[1][c] * in[0][1] + s_cc[2][c] * in[0][2] + s_cc[3][c] * in[0][3];
+        o[c] = in[1][c] + (vc - in[1][c]) * t;
+    }
+    (void)out;
+    *y = o[0];
+    *rgb = (u32)(s32)(o[1] + 0.5f) | (u32)(s32)(o[2] + 0.5f) << 8 | (u32)(s32)(o[3] + 0.5f) << 16 | (cr->rgb & 0xFF000000u);
+#endif
 }
 
 static void project(const FmFrame *f, s32 gx, s32 gz, s32 step, FmPoint *out)
@@ -475,6 +521,7 @@ void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, 
     if (!fm_sync() || outer <= inner) { display_far_mesh(ot_entry, s_verts[buf], 0, s_strips[buf], 0); return; }
     s_new_left = 64;          /* (the whole map is baked within the first few frames) */
     s_corner_new = 12000;
+    s_cc_x = 0x7FFFFFFF;      /* (corners may have changed: a new map) */
 
     FmFrame f;
     for (u32 i = 0; i < 3; ++i) for (u32 j = 0; j < 3; ++j) f.r[i][j] = r[i][j];
@@ -545,6 +592,7 @@ void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, 
             const float end = hi_d - (float)(step * FM_TILE), len = 0.3f * (hi_d - ring_in[ring]);
             if (len > 0.0f && end > ring_in[ring]) {
                 s_morph0 = end - len; s_morph_inv = 1.0f / len; s_morph_step2 = ring_step[ring + 1];
+                s_morph_inv2 = 1.0f / (float)s_morph_step2;
             }
         }
         const s32 reach = (s32)(hi_d / FM_TILE) + 2 * step;
@@ -639,9 +687,9 @@ full:
     {
         extern void rt_log(const char *fmt, ...);
         static u32 calls;
-        if (!(calls++ % 120)) rt_log("far mesh: %u vertices, %u strips, %d..%d, %u projected, %u us%s\n", nv, ns, (s32)inner, (s32)outer,
-                                 s_st_proj, (fm_cycles() - t0) / 295, s_vu ? " (VU1)" : "");
-        s_st_proj = 0;
+        if (!(calls++ % 120)) rt_log("far mesh: %u vertices, %u strips, %d..%d, %u projected, %u slow corners, %u morphed, %u cells, %u us%s\n", nv, ns, (s32)inner, (s32)outer,
+                                 s_st_proj, 12000 - s_corner_new, s_st_morph, s_st_cc, (fm_cycles() - t0) / 295, s_vu ? " (VU1)" : "");
+        s_st_proj = 0; s_st_morph = 0; s_st_cc = 0;
     }
 #endif
 }
