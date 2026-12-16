@@ -48,7 +48,9 @@ static inline uint32_t vuf_first(const FarVuTile *tl, uint32_t chunk)
     return g_vu_far_first_chunk ? chunk : 0;
 }
 
-void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, int n)
+void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, int n);
+
+static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, int n)
 {
     if (n <= 0 || !s_world_z || s_fade) return;
     DBG_TRACE("far tiles %d (VU1)", n);
@@ -172,9 +174,13 @@ void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, in
     /* Z = vz c9.x + c9.y + c11.z / vz, min c11.w (gs_core.c, zval_sz / zval_far4) */
     /* (fog: XYZF2, whose Z sits 4 bits up: the Z constants x 16) */
     const float zk = (f->fog ? 16.0f : 1.0f) * s_zk;   /* (and x 256 with a Z24 buffer: XYZF2's Z is 24 bits) */
-    c[9][0] = (g_gs_depth ? 0.0f : -0.25f) * zk; c[9][1] = (g_gs_depth ? 0.0f : 65279.0f) * zk; c[9][2] = 4096.0f; c[9][3] = 255.0f;
+    /* Only bias the backdrop. Equal depths can reject near fragments
+     * where the fogged XYZF2 and ordinary XYZ2 paths round differently. */
+    const float linear_base = s_vuf_near ? 65535.0f : 65279.0f;
+    const float reciprocal = s_vuf_near ? Z_C : Z_C / Z_FAR_F;
+    c[9][0] = (g_gs_depth ? 0.0f : -0.25f) * zk; c[9][1] = (g_gs_depth ? 0.0f : linear_base) * zk; c[9][2] = 4096.0f; c[9][3] = 255.0f;
     c[10][0] = 65520.0f; c[10][1] = 65520.0f; c[10][2] = 0.0f; c[10][3] = -1.0f;
-    c[11][0] = 128.0f; c[11][1] = 1.0f / 256.0f; c[11][2] = (g_gs_depth ? Z_C / Z_FAR_F : 0.0f) * zk; c[11][3] = 65535.0f * zk;
+    c[11][0] = 128.0f; c[11][1] = 1.0f / 256.0f; c[11][2] = (g_gs_depth ? reciprocal : 0.0f) * zk; c[11][3] = 65535.0f * zk;
     b[1 + 12].lo = GIF_TAG(0, 1, 0, 0, 0, 0); b[1 + 12].hi = 0;   /* EOP */
     for (int v = 0; v < 2; v++)
         for (int m = 0; m < nm; m++) {
@@ -262,4 +268,25 @@ void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, in
     s_texclut = ~0ull;
     s_in_native = 0;
     texa_fade(0);
+}
+
+void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, int n)
+{
+    /* Near tiles that exceed the map table already take the game path. */
+    int start = 0;
+    if (!s_vuf_near) for (int i = 0; i < n; ++i) {
+        if (!tiles[i].local_mats) continue;
+        if (i > start) vuf_batch(rs, f, tiles + start, i - start);
+        FarVuFrame local = *f;
+        FarVuTile part = tiles[i];
+        uint32_t left = part.nq;
+        while (left) {
+            part.nq = far_material_run(&local, part.quads, NULL, left);
+            vuf_batch(rs, &local, &part, 1);
+            left -= part.nq;
+            part.quads += FAR_VU_QUAD_WORDS * part.nq;
+        }
+        start = i + 1;
+    }
+    if (n > start) vuf_batch(rs, f, tiles + start, n - start);
 }

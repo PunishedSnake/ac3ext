@@ -93,6 +93,11 @@ static int s_hooks;            /* any of the hooks below may be active */
 
 void display_far_list(uint32_t ot_entry, const uint32_t *words, uint32_t count)
 {
+    /* The same output buffer is reused when the camera or fog range
+     * moves the tile hook. Retire its old submission before reusing it. */
+    for (int i = 0; i < FAR_SLOTS; ++i)
+        if (words && s_far[i].words == words && s_far[i].vn && s_far[i].node != ot_entry)
+            s_far[i].vn = 0;
     int k = -1;
     for (int i = 0; i < FAR_SLOTS && k < 0; i++) if (s_far[i].node == ot_entry) k = i;
     if (k < 0) { k = 0; for (int i = 1; i < FAR_SLOTS; i++) if (s_far[i].lists < s_far[k].lists) k = i; }
@@ -216,12 +221,12 @@ int display_far_vu_ok(void)
     return 0;
 #endif
 }
-void display_far_vu(uint32_t ot_entry, const FarVuFrame *frame, const FarVuTile *tiles, uint32_t n)
+void display_far_vu(uint32_t ot_base, uint32_t ot_entry, const FarVuFrame *frame, const FarVuTile *tiles, uint32_t n)
 {
     for (int k = 0; k < FAR_SLOTS; k++)
         if (s_far[k].node == ot_entry && s_far[k].lists) {
             s_far[k].vf = frame; s_far[k].vt = tiles; s_far[k].vn = n;
-            if (n) register_ground((ot_entry - 4 * 4093) & 0xFFFFFF);
+            if (n) register_ground(ot_base & 0xFFFFFF);
         }
 }
 
@@ -724,11 +729,36 @@ static uint32_t idle_run(uint32_t addr, uint32_t *hdr, int *steps)
     return (base + 4u * (uint32_t)j) & 0xFFFFFF;
 }
 
+/* A palette upload can defer the distant tiles to any world entry.
+ * Composite the backdrop first even when a fading near batch shares it. */
+static inline void far_node(uint32_t addr)
+{
+    for (int k = 0; k < FAR_SLOTS; k++)
+        if (s_far[k].lists && addr == s_far[k].node && !s_cmd_len) {
+            /* The sky's ground band (ground_horizon.c) is drawn with the mask
+             * bit set and what follows checks it: the land past the game's cut
+             * would end under that band. With the far mesh there is land all
+             * the way to the horizon, so the far land ignores the mask. */
+            const int keep_check = s_rs.mask_check;
+            if (s_far[k].msn || s_far[k].lsn || s_far[k].vn) s_rs.mask_check = 0;
+#ifdef AC3_GS
+            if (s_far[k].msn) gsb_far_mesh(&s_rs, s_far[k].mv, s_far[k].mvn, s_far[k].ms, s_far[k].msn, s_far[k].mf);
+            if (s_far[k].lsn && s_far[k].mf) gsb_far_land(&s_rs, s_far[k].ls, s_far[k].lsn, s_far[k].mf);
+#endif
+            if (s_far[k].count) run_far(s_far[k].words, s_far[k].count);
+#ifdef AC3_GS
+            if (s_far[k].vn) gsb_vu_far(&s_rs, s_far[k].vf, s_far[k].vt, (int)s_far[k].vn);
+#endif
+            s_rs.mask_check = keep_check;
+        }
+}
+
 static inline void hud_node(uint32_t addr)
 {
     addr &= 0xFFFFFF;
     if (!s_cmd_len) key_node(addr);
     if (addr - s_hook_lo > s_hook_span) return;
+    int world_entry = 0;
     for (int k = 0; k < 2; k++) {
         NativePool *pl = &s_np[k];
         const uint32_t off = addr - pl->ot;
@@ -739,7 +769,9 @@ static inline void hud_node(uint32_t addr)
             if (!s_world_on) { s_world_on = 1; s_walk_pl = pl; gsb_set_world_z(1); }
             pl->drawn = 1;   /* also for tables containing only tiles or keyed models */
             gsb_set_entry(slot);
-            if (slot < 4093 && !s_cmd_len) {
+            world_entry = 1;
+            if (!s_cmd_len) {
+                far_node(addr);
                 NearList *nl = near_of(pl->ot);
                 if (nl) near_flush(nl, slot);
             }
@@ -778,27 +810,5 @@ static inline void hud_node(uint32_t addr)
         }
 #endif
         s_in_hud = 1; s_world_on = 0; s_walk_pl = NULL; gsb_set_world_z(0); gsb_set_entry(-1); }
-    for (int k = 0; k < FAR_SLOTS; k++)
-        if (s_far[k].lists && addr == s_far[k].node && !s_cmd_len) {
-            /* The sky's ground band (ground_horizon.c) is drawn with the mask
-             * bit set and what follows checks it: the land past the game's cut
-             * would end under that band. With the far mesh there is land all
-             * the way to the horizon, so the far land ignores the mask. */
-            const int keep_check = s_rs.mask_check;
-            if (s_far[k].msn || s_far[k].lsn || s_far[k].vn) s_rs.mask_check = 0;
-#ifdef AC3_GS
-            if (s_far[k].msn) gsb_far_mesh(&s_rs, s_far[k].mv, s_far[k].mvn, s_far[k].ms, s_far[k].msn, s_far[k].mf);
-            if (s_far[k].lsn && s_far[k].mf) gsb_far_land(&s_rs, s_far[k].ls, s_far[k].lsn, s_far[k].mf);
-#endif
-            if (s_far[k].count) run_far(s_far[k].words, s_far[k].count);
-#ifdef AC3_GS
-            if (s_far[k].vn) gsb_vu_far(&s_rs, s_far[k].vf, s_far[k].vt, (int)s_far[k].vn);
-#endif
-            s_rs.mask_check = keep_check;
-        }
-    /* Draw the first band after the distant backdrop, before slot 4093's packets. */
-    if (s_walk_pl && addr == s_walk_pl->ot + 4 * 4093 && !s_cmd_len) {
-        NearList *nl = near_of(s_walk_pl->ot);
-        if (nl) near_flush(nl, 4093);
-    }
+    if (!world_entry) far_node(addr);
 }

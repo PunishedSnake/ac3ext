@@ -12,7 +12,7 @@
 
 #include <stdint.h>
 
-#define FAR_VU_MATS 8              /* materials per map (each opaque and fading) */
+#define FAR_VU_MATS 8              /* materials per batch (each opaque and fading) */
 
 typedef struct {
     float r[3][3];                 /* view rotation (the GTE's, / 4096) */
@@ -34,11 +34,35 @@ typedef struct {
 
 typedef struct {
     float o[3];                    /* the tile's origin in view space */
-    uint32_t fade;                 /* 1: it reaches into the fading stretch */
+    uint16_t local_mats;           /* map overflow: use material ids local to each run */
+    uint16_t fade;                 /* 1: it reaches into the fading stretch */
     const float *verts;            /* nv x (x, y, z, 1), 16-byte aligned */
     uint32_t nv;
     const uint32_t *quads;         /* nq x FAR_VU_QUAD_WORDS */
     uint32_t nq;
 } FarVuTile;
+
+/* Build one contiguous run, preserving overlay order. The producer assigns
+ * ids once at decode. The GS side replays the same partition read-only,
+ * since the DMA chain can still reference the shared model. */
+static inline uint32_t far_material_run(FarVuFrame *f, const uint32_t *src,
+                                        uint32_t *out, uint32_t n)
+{
+    f->nmat = 0;
+    for (uint32_t i = 0; i < n; ++i, src += FAR_VU_QUAD_WORDS) {
+        const uint32_t key = (src[1] & 0xffff0000u) | (src[2] >> 16);
+        const uint32_t op = (src[4] >> 24) & 3u;
+        uint32_t m = 0;
+        while (m < f->nmat && (f->mat_key[m] != key || f->mat_op[m] != op)) ++m;
+        if (m == FAR_VU_MATS) return i;
+        if (m == f->nmat) {
+            f->mat_key[m] = key;
+            f->mat_op[m] = (uint8_t)op;
+            ++f->nmat;
+        }
+        if (out) out[i * FAR_VU_QUAD_WORDS + 8] = (src[8] & ~255u) | m;
+    }
+    return n;
+}
 
 #endif

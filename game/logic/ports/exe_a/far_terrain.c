@@ -138,11 +138,18 @@ static const FtModel *model_of(u32 index, u32 addr)
                 while (mat < s_nmat && (s_mat_key[mat] != key || s_mat_op[mat] != op)) ++mat;
                 if (mat == s_nmat) {
                     if (s_nmat < FAR_VU_MATS) { s_mat_key[mat] = key; s_mat_op[mat] = (u8)op; ++s_nmat; }
-                    else { mat = 0; m->mat_over = 1; }   /* (a ninth: drawn with the first) */
+                    else m->mat_over = 1;   /* assign local ids below */
                 }
             }
             vq[8] = AC3_MIN(3 * (q->idx[0] / 3u) + 2u, nverts - 1u) << 8 | mat;   /* the cue vertex, as below */
             ++s_qused; ++m->nq;
+        }
+    }
+    if (m->mat_over) {
+        FarVuFrame local;
+        for (u32 i = 0; i < m->nq;) {
+            u32 *q = s_vq[m->q0 + i];
+            i += far_material_run(&local, q, q, m->nq - i);
         }
     }
     return m;
@@ -184,6 +191,24 @@ typedef struct { s32 tx, tz; u32 addr, gen; u32 q[NVC_Q][FAR_VU_QUAD_WORDS]; u32
 static NvCache s_nvc[NVC] __attribute__((aligned(16)));
 static u32 s_nvc_frame = 16;   /* frames: an entry the renderer may still be reading (this or the last frame's) is not replaced */
 
+/* sky_copy_strips uploads sixteen textured palettes and then schedules
+ * a solid fog fill (index 16). The walk descends and hooks precede packets.
+ * The cut can fall beyond the last real upload, especially on short maps. */
+static u32 s_near_limit = 4093;
+static u32 detail_entry(u32 buckets, s32 cut)
+{
+    s32 next = 0, last = 0;
+    if (!buckets) return 4093;
+    const s32 slot = (cut + 128) >> 3;
+    for (u32 i = 0; i < 16; ++i) {
+        const s32 b = mem_r16s(buckets + 2 * i);
+        if (b <= 0 || b > 4094) continue;
+        if (b > slot && (!next || b < next)) next = b;
+        if (b > last) last = b;
+    }
+    return next ? next - 1 : last ? last - 1 : 4093;
+}
+
 /* the frame's start (terrain_draw_tiles): 0 if VU1 cannot take tiles now */
 int near_vu_begin(void)
 {
@@ -215,6 +240,8 @@ int near_vu_begin(void)
      * it. Here: those entries, far to near (without duplicates). */
     s_nbands = 0;
     const u32 buckets = mem_r32(world + 648);
+    s_near_limit = g_view_distance && g_setting[SET_FAR_DETAIL] && !(mem_r32(world) & 0x200u)
+        ? detail_entry(buckets, g_terrain_near_cut) : 4093;
     if (buckets) {
         s32 b[17];
         for (u32 i = 0; i < 17; ++i) b[i] = mem_r16s(buckets + 2 * i);
@@ -235,12 +262,12 @@ int near_vu_begin(void)
 int g_near_bands = 1;
 static inline u32 band_entry(s32 s)
 {
-    if (s < 0 || s >= 4093) return 4093;
+    if (s < 0 || s >= (s32)s_near_limit) return s_near_limit;
     if (!g_near_bands) return (u32)s;
-    u32 e = 4093;
+    u32 e = s_near_limit;
     for (u32 i = 0; i < s_nbands; ++i) {
         if (s_band_slot[i] <= s) break;
-        e = (u32)s_band_slot[i] - 1;
+        if ((u32)s_band_slot[i] <= s_near_limit) e = (u32)s_band_slot[i] - 1;
     }
     return e;
 }
@@ -593,10 +620,12 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
      * the edge still reaches into the fade with its near corners, so tiles
      * are taken out to a tile's reach past it (their vertices past the
      * edge fade to nothing): the land ends in a gradient, not in squares. */
+    /* The near fade is per vertex too. Include tiles straddling its start. */
+    const float pick_from = nearest - (g_terrain_fade ? FT_TILE_REACH : 0.0f);
     const float pick_to = farthest + FT_TILE_REACH;
     const float reach = pick_to + FT_TILE_REACH;
     const float fog_k = (float)(1 << gte_fog_shift);
-    const float bucket_k = FT_BUCKETS / (reach - nearest + 4096.0f);
+    const float bucket_k = FT_BUCKETS / (reach - pick_from + 4096.0f);
 
     u32 st_proj = 0;
     u32 count = 0, st_tiles = 0, st_verts = 0, st_quads = 0, st_bad = 0, st_back = 0;
@@ -622,7 +651,7 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
             /* depth: nearest - margin <= r20 rx + (r21 ry + r22 rz) < farthest */
             const float d0 = r[2][1] * ry + r[2][2] * rz;
             clip_run(&lo, &hi, r[2][0], d0, pick_to);
-            clip_run(&lo, &hi, -r[2][0], -d0, -nearest);
+            clip_run(&lo, &hi, -r[2][0], -d0, -pick_from);
             /* sides: |vx| <= vz tan_x + reach sec_x, vx and vz at the tile middle */
             const float x0 = r[0][1] * my + r[0][2] * rz, z0 = r[2][1] * my + r[2][2] * rz;
             const float m = FT_TILE_REACH * sec_x;
@@ -635,7 +664,7 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
                 const float rx = (float)((tx - 128) * FT_TILE + FT_TILE / 2 - camX);
                 if (rx * rx + rz * rz > reach * reach) continue;
                 const float depth = r[2][0] * rx + r[2][1] * ry + r[2][2] * rz;
-                if (depth < nearest || depth >= pick_to) continue;
+                if (depth < pick_from || depth >= pick_to) continue;
                 const float vx = r[0][0] * rx + r[0][1] * my + r[0][2] * rz;
                 const float vy = r[1][0] * rx + r[1][1] * my + r[1][2] * rz;
                 const float vz = r[2][0] * rx + r[2][1] * my + r[2][2] * rz;
@@ -654,10 +683,11 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
                     if (nvt >= FT_VTILES || m->nv > 256) continue;
                     FarVuTile *vt = &s_vtile[buf][nvt];
                     vt->o[0] = ox; vt->o[1] = oy; vt->o[2] = oz;
+                    vt->local_mats = m->mat_over;
                     vt->fade = depth + FT_TILE_REACH > fade_from;
                     vt->verts = &s_vpool[m->v0].x; vt->nv = m->nv;
                     vt->quads = (const uint32_t *)s_vq[m->q0]; vt->nq = m->nq;
-                    u32 band = (u32)(s32)((depth - nearest) * (FT_VBANDS / (farthest - nearest + 1.0f)));
+                    u32 band = (u32)(s32)((depth - pick_from) * (FT_VBANDS / (farthest - pick_from + 1.0f)));
                     if (band >= FT_VBANDS) band = FT_VBANDS - 1;
                     s_vnext[nvt] = s_vband[band];
                     s_vband[band] = (u16)nvt;
@@ -734,7 +764,7 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
                     /* 64 depth bands, and within a band 16 groups by texture
                      * page and palette: far tiles barely overlap, and the GS
                      * then changes texture far less often */
-                    u32 band = (u32)(s32)((zmax - nearest) * bucket_k) >> 4;
+                    u32 band = (u32)(s32)((zmax - pick_from) * bucket_k) >> 4;
                     if (band > 63) band = 63;
                     const u32 b = band * 16 + page_group(qd->uv1 >> 16);
                     f->depth = (u16)b;
@@ -794,34 +824,12 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
         for (s32 b = FT_VBANDS - 1; b >= 0; --b)
             for (u32 i = s_vband[b]; i != 0xFFFF; i = s_vnext[i]) s_vsorted[buf][n_out++] = s_vtile[buf][i];
         display_far_list(ot_entry, s_out[buf], 0);   /* (the mesh's) */
-        u32 tile_entry = ot_entry;
-        if (fr->fog) {
-            /* The game loads each fog band's palettes at the band's entry
-             * (palette_depth.c): past the farthest band the palette slots
-             * hold whatever was loaded last (the land came out pale and
-             * hatched): the hook runs before its entry's own packets, so at
-             * 4093 they still held the 17th band's, all fog colour (loaded at
-             * 4094). The tiles go one entry after the band the game's own
-             * tiles use at the cut (depth slot = depth / 8: the nearest band
-             * entry at or past it, as band_entry), once its palettes are
-             * in, and after the mesh. */
-            const u32 buckets = mem_r32(world + 648);
-            const s32 cut_slot = (near_cut + 128) >> 3;
-            s32 far_b = 0, any_b = 0;
-            if (buckets)
-                for (u32 i = 0; i < 17; ++i) {
-                    const s32 b = mem_r16s(buckets + 2 * i);
-                    if (b <= 0 || b >= 4094) continue;
-                    if (b >= cut_slot && (!far_b || b < far_b)) far_b = b;
-                    if (b > any_b) any_b = b;
-                }
-            if (!far_b) far_b = any_b;
-            if (far_b) {
-                tile_entry = (mem_r32(world + 16) + 4 + 4 * (u32)(far_b - 1)) & 0x00FFFFFFu;
-                display_far_list(tile_entry, s_out[buf], 0);
-            }
-        }
-        display_far_vu(tile_entry, fr, s_vsorted[buf], n_out);
+        const u32 base = (mem_r32(world + 16) + 4) & 0xFFFFFFu;
+        const u32 slot = fr->fog && !(mem_r32(world) & 0x200u)
+            ? detail_entry(mem_r32(world + 648), near_cut) : 4093;
+        const u32 tile_entry = (base + 4 * slot) & 0xFFFFFFu;
+        if (tile_entry != ot_entry) display_far_list(tile_entry, s_out[buf], 0);
+        display_far_vu(base, tile_entry, fr, s_vsorted[buf], n_out);
         count = n_out;
     } else {
     /* to the GPU front end: native polygons on the world's farthest entry,

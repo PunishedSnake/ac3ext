@@ -4,6 +4,7 @@
        game/core/mem.c -Wl,--gc-sections -lm -o /tmp/render_dense && /tmp/render_dense */
 #include <assert.h>
 #include "logic/ports/exe_a/far_terrain.c"
+#include "logic/ports/exe_e/horizon.c"
 #include "logic/ports/exe_c/model_draw.c"
 #include "logic/ports/exe_c/model_polygons.c"
 
@@ -22,6 +23,20 @@ void mem_slow_write(u32 a, u32 v, u32 n) { abort(); }
 
 static void bands(void)
 {
+    const u32 table = 0x10000;
+    mem_w16(table + 32, 4094); /* solid fog */
+    mem_w16(table, 3400);
+    mem_w16(table + 2, 3600);
+    assert(detail_entry(table, 28672) == 3599);
+    mem_w16(table + 4, 3800);
+    s_near_limit = detail_entry(table, 28672);
+    assert(s_near_limit == 3799); /* 3600 itself precedes the upload */
+    s_nbands = 4;
+    s_band_slot[0] = 4094; s_band_slot[1] = 3800;
+    s_band_slot[2] = 3600; s_band_slot[3] = 3400;
+    assert(band_entry(4093) == 3799 && band_entry(3600) == 3799);
+    assert(band_entry(3599) == 3599 && band_entry(3300) == 3399);
+    s_near_limit = 4093;
     s_nlive = 1;
     s_nframe[0].r[2][2] = 1;
     s_model[0] = (FtModel){ .addr = 1, .nv = 3, .nq = 64 };
@@ -158,8 +173,50 @@ static void lighting(void)
     }
 }
 
+static void colours(void)
+{
+    FarVuFrame f;
+    u32 q[18 * FAR_VU_QUAD_WORDS] = {0};
+    for (u32 i = 0; i < 18; ++i) {
+        u32 *at = q + i * FAR_VU_QUAD_WORDS;
+        at[1] = (i / 2) << 16;
+        at[2] = 9u << 16;
+        at[4] = i << 24;
+        at[8] = 0xab00;
+    }
+    for (u32 i = 0; i < 18;) {
+        u32 *at = q + i * FAR_VU_QUAD_WORDS;
+        const u32 n = far_material_run(&f, at, at, 18 - i);
+        assert(n == (i == 16 ? 2 : 8));
+        assert(far_material_run(&f, at, NULL, 18 - i) == n);
+        for (u32 j = 0; j < n; ++j) {
+            assert(at[j * FAR_VU_QUAD_WORDS + 8] == (0xab00 | j));
+            assert(f.mat_key[j] == (((i + j) / 2) << 16 | 9));
+            assert(f.mat_op[j] == ((i + j) & 3));
+        }
+        i += n;
+    }
+    const u32 w = 0x12000;
+    mem_w32(w + 248, 0x101010);
+    mem_w32(w + 252, 0x202020);
+    mem_w32(w + 256, 0x303030);
+    g_view_distance = 0;
+    dark_sky_ramp(w, 256, 2);
+    assert(!mem_r16(w + 46));
+    g_view_distance = 1;
+    dark_sky_ramp(w, 256, 2);
+    assert(mem_r16s(w + 54) == -1535 && mem_r16s(w + 46) == -3070);
+    assert(!mem_r16(w + 62));
+    mem_w32(w + 248, 0xff0000);
+    mem_w16(w + 46, 0);
+    dark_sky_ramp(w, 256, 2);
+    assert(!mem_r16(w + 46));
+    g_view_distance = 0;
+}
+
 int main(void)
 {
+    colours();
     bands();
     streams();
     thin_faces();

@@ -195,6 +195,28 @@ u32 horizon_colours(u32 context, u32 work)
     return 0;
 }
 
+/* Dark skies can spend the entire colour change in a few scanlines.
+ * Spread narrow ramps towards the zenith in camera-independent sky space.
+ * Keep the lower horizon, stars, mission colours and bright skies intact.
+ * The first two lines share a depth, the third is at 30720/32767 of it. */
+static void dark_sky_ramp(u32 work, s32 focal, u32 shift)
+{
+    if (focal <= 0 || !g_view_distance) return;
+    for (u32 i = 0; i < 3; ++i)
+        if (mem_r32(work + 248 + 4 * i) & 0x00c0c0c0u) return;
+    const s32 step = (24 * (32767 >> (shift - 1))) / focal;
+    s32 below = mem_r16s(work + 62) * 32767 / 30720;
+    for (s32 i = 1; i >= 0; --i) {
+        const u32 at = work + 46 + 8 * i;
+        s32 y = mem_r16s(at);
+        if ((mem_r32(work + 248 + 4 * i) ^ mem_r32(work + 252 + 4 * i)) & 0xffffffu) {
+            y = AC3_MAX(-32768, AC3_MIN(y, below - step));
+            mem_w16(at, (u16)y);
+        }
+        below = y;
+    }
+}
+
 /* 80094AC8 */
 u32 horizon_boundaries(u32 context, u32 work)
 {
@@ -211,6 +233,7 @@ u32 horizon_boundaries(u32 context, u32 work)
     mem_w16(work + 70, ((u32)(wrap_add(altitude, mem_r16s(environment() + 16) >> 1) >> shift)));
     const s32 h = mem_r16s(context + 26);
     if (!h) unported(0x80094BA8u, "horizon span divides by zero (original BREAK)");
+    dark_sky_ramp(work, h, shift);
     s32 span = ((s32)(wrap_div(3932040, h).lo));
     for (u32 i = 0; i < 5; ++i) {
         const u32 line = work + 44 + 8 * i;

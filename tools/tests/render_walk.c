@@ -48,7 +48,10 @@ int main(void)
     display_near_vu(a + top, &f, t, slots, 5);
     display_near_vu(b + top, &f, t, slots, 1);
     display_far_list(a + top, NULL, 0);
-    display_far_vu(a + top, &f, t + 4, 1);
+    display_far_vu(a, a + top, &f, t + 4, 1);
+    display_far_list(b + 400, NULL, 0);
+    display_far_vu(b, b + 400, &f, t + 2, 1);
+    assert(s_np[0].ot == a && s_np[1].ot == b);
     assert(pool_busy(&s_np[0]) && pool_busy(&s_np[1]));
     s_hud_lists = 3;
     s_hud_ot[0] = 0x30000;
@@ -63,8 +66,10 @@ int main(void)
     assert(!z && sent == 6 && ids[5] == 4 && near_of(b));
     s_in_hud = 0;
     hud_node(b + top);
+    hud_node(b + 400);
+    assert(sent == 8 && ids[6] == 2 && ids[7] == 0);
     hud_node(s_hud_ot[0]);
-    assert(!z && sent == 7 && ids[6] == 0);
+    assert(!z && sent == 8);
     s_np[0].lists = 0;
     assert(!pool_busy(&s_np[0]));
     return 0;
