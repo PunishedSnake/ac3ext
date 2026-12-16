@@ -151,7 +151,7 @@ def run(args, out, overrides):
         shutil.copy(args.script, os.path.join(game, 'TESTPAD.TXT'))
         open(os.path.join(game, 'VRAMDUMP.TXT'), 'w').write('\n'.join(map(str, fields)) + '\n')
         if getattr(args, 'debug', False):   # (a debug build: the frame log and the buffer dumps, gs_debug.c)
-            open(os.path.join(game, 'DEBUG.CFG'), 'w').write('frames=1\nzdump=1\n' + ('trace=%d\n' % args.trace if getattr(args, 'trace', 0) else ''))
+            open(os.path.join(game, 'DEBUG.CFG'), 'w').write('frames=1\nzdump=1\n' + ('trace=%d\n' % args.trace if getattr(args, 'trace', 0) else '') + ('audit=%d\n' % args.audit if getattr(args, 'audit', 0) else ''))
         for f in os.listdir(game):
             if f in ('DBGFRAMES.CSV', 'DBGTRACE.TXT') or (f.startswith(('ZBUF_', 'WORK_')) and f.endswith('.BIN')):
                 os.remove(os.path.join(game, f))
@@ -259,6 +259,7 @@ def main():
         p.add_argument('--timeout', type=int, default=600)
         p.add_argument('--debug', action='store_true', help='a debug build (make DEBUG=1): frame log and Z dumps')
         p.add_argument('--trace', type=int, default=0, help='with --debug: the draw trace of the frame from this field (DBGTRACE.TXT)')
+        p.add_argument('--audit', type=int, default=0, help='with --debug: the 60 fps audit of the flight frame from this field (RAM written by tick, view, draw; the log)')
         p.add_argument('--out', required=True)
         if name == 'run':
             p.add_argument('--set', action='append', default=[])

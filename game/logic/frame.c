@@ -152,14 +152,95 @@ void normal_flight_tail(void)
     g_ac3.phase_result = world_frame();
 }
 
+#ifdef AC3_DEBUG
+/* ---- the 60 fps audit (debug builds; DEBUG.CFG audit=<field>) ----
+ * Over one flight frame from the field: what in guest RAM the tick (the
+ * game's logic), the view (camera), the draw passes and the phase's tail
+ * change, as address ranges into the log (gaps under 64 bytes joined). An
+ * in-between frame re-runs the view, the draw passes and the tail: what
+ * they write that is not packets or the ordering table is state it must
+ * put back. */
+extern u32 psx_field_count(void);
+extern void rt_log(const char *fmt, ...);
+int g_dbg_audit_field;                 /* (gs_debug.c reads DEBUG.CFG) */
+int g_dbg_audit_frames = 300;          /* frames the union below runs over (audit_frames=) */
+static u8 s_audit_ram[MEM_RAM_SIZE];
+static int s_audit_done, s_union_left = -1;
+/* the union over many frames: 256-byte blocks that the view, the draw
+ * passes or the tail wrote (an in-between frame must put them back) */
+static u8 s_union[MEM_RAM_SIZE / 256];
+static void union_mark(void)
+{
+    for (u32 a = 0; a < MEM_RAM_SIZE; a += 256)
+        if (!s_union[a >> 8] && memcmp(g_mem_ram + a, s_audit_ram + a, 256)) s_union[a >> 8] = 1;
+}
+static void union_report(void)
+{
+    u32 total = 0;
+    for (u32 b = 0; b < MEM_RAM_SIZE / 256; ++b) {
+        if (!s_union[b]) continue;
+        u32 e = b;
+        while (e < MEM_RAM_SIZE / 256 && (s_union[e] || (e + 1 < MEM_RAM_SIZE / 256 && s_union[e + 1]))) ++e;
+        rt_log("audit union: %08X..%08X (%u bytes)\n", 0x80000000u + b * 256, 0x80000000u + e * 256 - 1, (e - b) * 256);
+        total += (e - b) * 256;
+        b = e;
+    }
+    rt_log("audit union: %u bytes over the frames\n", total);
+}
+extern u32 psx_field_count(void);
+extern void rt_log(const char *fmt, ...);
+static void audit_snap(void) { memcpy(s_audit_ram, g_mem_ram, MEM_RAM_SIZE); }
+static void audit_diff(const char *what)
+{
+    u32 runs = 0, bytes = 0;
+    for (u32 a = 0; a < MEM_RAM_SIZE; a += 4) {
+        if (*(const u32 *)(g_mem_ram + a) == *(const u32 *)(s_audit_ram + a)) continue;
+        u32 e = a;
+        while (e < MEM_RAM_SIZE && (*(const u32 *)(g_mem_ram + e) != *(const u32 *)(s_audit_ram + e) ||
+               (e + 64 <= MEM_RAM_SIZE && memcmp(g_mem_ram + e, s_audit_ram + e, 64)))) e += 4;
+        if (runs++ < 600) rt_log("audit %s: %08X..%08X (%u bytes)\n", what, 0x80000000u + a, 0x80000000u + e - 1, e - a);
+        bytes += e - a;
+        a = e;
+    }
+    rt_log("audit %s: %u runs, %u bytes\n", what, runs, bytes);
+}
+#define AUDIT(step) do { if (audit) { audit_diff(step); audit_snap(); } } while (0)
+#else
+#define AUDIT(step) do { } while (0)
+#endif
+
 u32 flight_phase_frame(u32 fn)
 {
     phase_enter(fn);
+#ifdef AC3_DEBUG
+    const int audit = g_dbg_audit_field && !s_audit_done && psx_field_count() >= (u32)g_dbg_audit_field;
+    if (audit) {
+        s_audit_done = 1;
+        const u32 w = mem_r32(G_WORLD);
+        rt_log("audit: field %u, phase %08X, world %08X, view %08X, packets %08X, ordering table %08X, scene %08X\n", psx_field_count(), fn,
+               w, mem_r32(w + 40), mem_r32(w + 20), mem_r32(w + 16), mem_r32(G_SCENE));
+        audit_snap();
+    }
+#endif
     { ZONE(Z_TICK); run_tick(flight_phase(fn)->tick); }
+    AUDIT("tick");
+#ifdef AC3_DEBUG
+    if (audit) s_union_left = g_dbg_audit_frames;
+    if (s_union_left > 0 && !audit) audit_snap();   /* (the union: from here to the tail's end) */
+#endif
     { ZONE(Z_VIEW); flight_frame_view(); }
+    AUDIT("view");
     smooth_capture(fn);
     { ZONE(Z_DRAW); draw_passes(); }
+#ifdef AC3_DEBUG
+    if (audit) rt_log("audit: packets end %08X\n", mem_r32(mem_r32(G_WORLD) + 20));
+#endif
+    AUDIT("draw");
     phase_leave(fn);
+    AUDIT("tail");
+#ifdef AC3_DEBUG
+    if (s_union_left > 0) { union_mark(); if (!--s_union_left) union_report(); }
+#endif
     g_ac3.sp += 24;
     return g_ac3.phase_result;
 }

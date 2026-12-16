@@ -15,6 +15,7 @@ A text file in the game folder, `key=value` per line:
 | `frames=1` | The frame log, `DBGFRAMES.CSV`: one line per present with EE time, zones, GS traffic, texture bytes, missed vertical blanks, native polygons, the memory map and texture slots |
 | `zdump=1` | At each `VRAMDUMP.TXT` field: the Z buffer as the 3D world finished (`ZBUF_<field>.BIN`) and the picture at the same moment, before the HUD (`WORK_<field>.BIN`, in the target's own format: modes compare frame for frame there, the targets' dumps are a moment later) |
 | `flush=256` | Frame-log lines held in memory between writes (the host file is slow) |
+| `audit=<field>`, `audit_frames=300` | The 60 fps audit (`docs/FPS60_AUDIT.md`) into the log: what one flight frame's tick, view, draw passes and tail write in guest RAM (address ranges), then the union of what the view, draw and tail write over the frames that follow (256-byte blocks) |
 | `trace=<field>` | The draw trace, `DBGTRACE.TXT`: everything the backend is asked to do over one frame (two fields) from the first present at or past the field: each primitive's target, its pages, texture page, blending and mask bits; copies, uploads, fills, readbacks, Z clears, display starts, and with PRECISION 32-BIT the takes, resolves and band swaps |
 
 ## Tools

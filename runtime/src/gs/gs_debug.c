@@ -56,6 +56,8 @@ static void dbg_cfg(void)
         if (sscanf(line, "frames=%d", &v) == 1) s_dbg.frames = v;
         else if (sscanf(line, "zdump=%d", &v) == 1) s_dbg.zdump = v;
         else if (sscanf(line, "trace=%d", &v) == 1) s_dbg.trace = v;
+        else if (sscanf(line, "audit=%d", &v) == 1) { extern int g_dbg_audit_field; g_dbg_audit_field = v; }   /* (game/logic/frame.c) */
+        else if (sscanf(line, "audit_frames=%d", &v) == 1) { extern int g_dbg_audit_frames; g_dbg_audit_frames = v; }
         else if (sscanf(line, "flush=%d", &v) == 1) s_dbg.flush = v < 16 ? 16 : v > 1024 ? 1024 : v;
     }
     fclose(f);
