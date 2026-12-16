@@ -151,9 +151,9 @@ def run(args, out, overrides):
         shutil.copy(args.script, os.path.join(game, 'TESTPAD.TXT'))
         open(os.path.join(game, 'VRAMDUMP.TXT'), 'w').write('\n'.join(map(str, fields)) + '\n')
         if getattr(args, 'debug', False):   # (a debug build: the frame log and the buffer dumps, gs_debug.c)
-            open(os.path.join(game, 'DEBUG.CFG'), 'w').write('frames=1\nzdump=1\n')
+            open(os.path.join(game, 'DEBUG.CFG'), 'w').write('frames=1\nzdump=1\n' + ('trace=%d\n' % args.trace if getattr(args, 'trace', 0) else ''))
         for f in os.listdir(game):
-            if f in ('DBGFRAMES.CSV',) or (f.startswith(('ZBUF_', 'WORK_')) and f.endswith('.BIN')):
+            if f in ('DBGFRAMES.CSV', 'DBGTRACE.TXT') or (f.startswith(('ZBUF_', 'WORK_')) and f.endswith('.BIN')):
                 os.remove(os.path.join(game, f))
         if not env.get('DISPLAY'):
             xvfb = subprocess.Popen(['Xvfb', ':98', '-screen', '0', '1024x768x24'],
@@ -190,7 +190,7 @@ def run(args, out, overrides):
             print('%s: %d GS packet check reports, first: %s' % (out, len(checks), checks[0].split('gs check: ')[-1]))
         got = []
         for f in sorted(os.listdir(game)):
-            if f == 'DBGFRAMES.CSV':
+            if f in ('DBGFRAMES.CSV', 'DBGTRACE.TXT'):
                 shutil.move(os.path.join(game, f), os.path.join(out, f))
                 continue
             if f.startswith(('ZBUF_', 'WORK_')) and f.endswith('.BIN'):   # (debug builds: Z, the 32-bit work target)
@@ -258,6 +258,7 @@ def main():
         p.add_argument('--fields', required=True, help='fields to dump, comma separated')
         p.add_argument('--timeout', type=int, default=600)
         p.add_argument('--debug', action='store_true', help='a debug build (make DEBUG=1): frame log and Z dumps')
+        p.add_argument('--trace', type=int, default=0, help='with --debug: the draw trace of the frame from this field (DBGTRACE.TXT)')
         p.add_argument('--out', required=True)
         if name == 'run':
             p.add_argument('--set', action='append', default=[])

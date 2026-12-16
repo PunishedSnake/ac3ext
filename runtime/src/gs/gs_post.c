@@ -142,12 +142,18 @@ static void gs_post_world(int t)
 static void gs_post_present(int t, int vis_h)
 {
     s_vis_h = vis_h;
-    if (!g_gs_scanlines || t < 0 || !s_hr[t].valid || !s_hr_drawn[t] || s_sfy < (2 << 16)) return;
-    s_hr_drawn[t] = 0;
+    if (!g_gs_scanlines || t < 0 || !s_hr[t].valid || s_sfy < (2 << 16)) return;
+    if (s_map.w32) {   /* (PRECISION 32-BIT: onto F, once a resolve) */
+        if (!s_w_fresh) return;
+        s_w_fresh = 0;
+    } else {
+        if (!s_hr_drawn[t]) return;
+        s_hr_drawn[t] = 0;
+    }
     const HiresTarget *h = &s_hr[t];
     const int W = sxp(h->w), H = syp(vis_h < h->h ? vis_h : h->h);
     post_begin();
-    post_frame(h->fbp, target_fbw(), W, H);
+    post_frame(s_map.w32 ? s_map.fbp1 : h->fbp, target_fbw(), W, H);
     ad(GS_REG_ALPHA_2, GS_SET_ALPHA(1, 2, 2, 2, 80));   /* Cd x 80/128 on the odd lines */
     for (int y = 1; y < H; y += 2) post_sprite(0, 1, 0, 0, 0, 0, 0, 0, y, W, y + 1);
     post_end();

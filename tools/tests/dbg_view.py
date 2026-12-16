@@ -9,7 +9,8 @@ then the pixels, read back linear by the GS in that format.
 - Z: a grey ramp over the values present (0, the cleared far end, black;
   nearer brighter), stretched between the 1st and 99.9th percentiles of
   the non-zero values so the ground's gradient shows.
-- Work target (PSMCT32): RGB as stored (alpha dropped).
+- Work target: RGB as stored (alpha dropped); a 16-bit one (2 bytes a
+  pixel) expanded from 5 bits a channel.
 Pure Python (zlib), no extra modules: dumps are made from the game's data,
 keep them and their PNGs on your own machine.
 """
@@ -53,6 +54,12 @@ def dump_png(src, dst):
                 v &= mask
                 g = 0 if not v else max(16, min(255, 16 + (v - lo) * 239 // span))
                 r += bytes((g, g, g))
+            rows.append(bytes(r))
+    elif bpp == 2:
+        for y in range(h):
+            r = bytearray()
+            for v in vals[y * w:(y + 1) * w]:
+                r += bytes(((v & 31) << 3, ((v >> 5) & 31) << 3, ((v >> 10) & 31) << 3))
             rows.append(bytes(r))
     else:
         for y in range(h):

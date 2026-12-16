@@ -35,26 +35,51 @@
  *   textures   340..423 21 slots
  * Every depth is then 256 times finer (s_zk: zval_sz, entry depths, the VU1
  * terrain and far programs' constants); 0 stays the cleared far end.
+ *
+ * PRECISION 32-BIT (480 lines only): one 32-bit work target W that the
+ * framebuffer being drawn into lives in (blending, fog, haze and the post
+ * effects at 8 bits a channel), and a 16-bit copy F of the last finished
+ * picture, which the TV shows and the framebuffer not being drawn into
+ * lives in (gs_targets.c: w_take, w_resolve):
+ *   W          0..159   PSMCT32
+ *   F        160..239   PSMCT16S (shown; dithered from W)
+ *   Z buffer 240..319   PSMZ16S (the 32-bit group, GS manual 2.5.4)
+ *   staging, palettes, textures as with Z24 (21 slots)
  */
 #define IMG_PAGE 424
-typedef struct { int fbp1, zbuf, stage_blk, clut_blk, texc0, slots, hmax, z24; } GsMap;
-static const GsMap k_map480 = { 80, 160, 240 * 32, 256 * 32, 260 * 32, 41, 512, 0 };
-static const GsMap k_map480z = { 80, 160, 320 * 32, 336 * 32, 340 * 32, 21, 512, 1 };
-static const GsMap k_map1080 = { 90, 180, 270 * 32, 286 * 32, 290 * 32, 33, 576, 0 };
-static GsMap s_map = { 80, 160, 240 * 32, 256 * 32, 260 * 32, 41, 512, 0 };
+typedef struct { int fbp1, zbuf, stage_blk, clut_blk, texc0, slots, hmax, z24, w32; } GsMap;
+static const GsMap k_map480 = { 80, 160, 240 * 32, 256 * 32, 260 * 32, 41, 512, 0, 0 };
+static const GsMap k_map480z = { 80, 160, 320 * 32, 336 * 32, 340 * 32, 21, 512, 1, 0 };
+static const GsMap k_map480w = { 160, 240, 320 * 32, 336 * 32, 340 * 32, 21, 512, 0, 1 };
+static const GsMap k_map1080 = { 90, 180, 270 * 32, 286 * 32, 290 * 32, 33, 576, 0, 0 };
+static GsMap s_map = { 80, 160, 240 * 32, 256 * 32, 260 * 32, 41, 512, 0, 0 };
 int g_gs_z24;                                 /* PRECISION 24-BIT Z asked for (the 480-line map gives it) */
+int g_gs_w32;                                 /* PRECISION 32-BIT asked for (likewise) */
 static float s_zk = 1.0f;                     /* depths x this: 256 with a Z24 buffer */
 #ifdef Z24_AS_Z16
-static inline int zpsm(void) { return s_map.z24 ? 0x0A : 2; }   /* (test builds: the Z24 map with a 16-bit Z, Z16S beside CT16S) */
+static inline int zpsm(void) { return s_map.z24 || s_map.w32 ? 0x0A : 2; }   /* (test builds: the Z24 map with a 16-bit Z, Z16S beside CT16S) */
 #else
-static inline int zpsm(void) { return s_map.z24 ? 1 : 2; }   /* (ZBUF PSM: Z24, Z16) */
+static inline int zpsm(void) { return s_map.z24 ? 1 : s_map.w32 ? 0x0A : 2; }   /* (ZBUF PSM: Z24, Z16S, Z16) */
 #endif
 /* The targets' format. The GS pairs frame and Z formats in two groups
  * (GS User's Manual 2.5.4): PSMCT16 only with PSMZ16; PSMCT16S, CT24, CT32
  * with PSMZ16S, Z24, Z32. With the Z24 buffer the targets are PSMCT16S:
  * the same 16-bit pixels and 80 pages, laid out the 32-bit way. */
-static inline int tpsm(void) { return s_map.z24 ? GS_PSM_16S : GS_PSM_16; }
-static inline int psm_at(int fbp) { return fbp == s_map.fbp1 || fbp == 0 ? tpsm() : GS_PSM_16; }   /* (a buffer at a target's page) */
+static inline int tpsm(void) { return s_map.z24 || s_map.w32 ? GS_PSM_16S : GS_PSM_16; }
+/* the format of a buffer at a target's page (PRECISION 32-BIT: W at 0 is
+ * PSMCT32, F CT16S); others are CT16 */
+static inline int psm_at(int fbp)
+{
+#ifdef W32_AS_16
+    if (fbp == 0) return tpsm();   /* (test builds: W 16-bit too, the rest the same: A/B against PRECISION 32-BIT) */
+#else
+    if (fbp == 0) return s_map.w32 ? GS_PSM_32 : tpsm();
+#endif
+    return fbp == s_map.fbp1 ? tpsm() : GS_PSM_16;
+}
+/* the same as a texture of the framebuffer (fbtex): W as PSMCT24, whose
+ * alpha comes from TEXA like a 16-bit one's (black: 0, else TA0) */
+static inline int tex_psm_at(int fbp) { const int p = psm_at(fbp); return p == GS_PSM_32 ? GS_PSM_24 : p; }
 static void vram_image_frame(void);    /* gs_vram.c: end of frame (test check) */
 static int vram_image_clut(int x, int y, int n, uint64_t *texclut);  /* gs_vram.c: a palette from the image (CBP, 0: not there) */
 static void vram_store_init(void);
@@ -65,6 +90,14 @@ static int8_t s_vt_of[128];                   /* gs_vram.c: tile -> EE cache slo
 static inline int img_tile(int t) { return (t & 15) >= 5; }   /* the texture area (x >= 320): the GS image holds it */
 static void vram_prefetch(int x, int y, int w, int h);   /* gs_vram.c: before an image transfer copies PS1 VRAM in */
 static void vs_put(int x, int y, int w, int h, const uint16_t *src, int stride);
+#ifdef AC3_DEBUG
+/* gs_debug.c: the draw trace (DEBUG.CFG trace=<field>) */
+static int g_dbg_tracing;
+static void dbg_trace(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+#define DBG_TRACE(...) do { if (g_dbg_tracing) dbg_trace(__VA_ARGS__); } while (0)
+#else
+#define DBG_TRACE(...) do { } while (0)
+#endif
 #define TARGET_FBP0    0
 #define TARGET_FBP1    (s_map.fbp1)
 #define ZBUF_FBP       (s_map.zbuf)

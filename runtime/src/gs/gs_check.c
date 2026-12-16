@@ -23,11 +23,11 @@ static void gs_map_check_one(const char *name, const GsMap *m)
     const int target = (640 * m->hmax * 2 + 8191) / 8192;   /* pages of a 640-wide CT16 target (Z16 the same) */
     const int stage = STAGE_W * STAGE_H * 2 / 8192;
     struct { const char *what; int from, to; } r[] = {
-        { "target 0", 0, m->fbp1 }, { "target 1", m->fbp1, m->zbuf }, { "Z buffer", m->zbuf, m->stage_blk / 32 },   /* (Z24: twice a CT16 target) */
+        { m->w32 ? "W" : "target 0", 0, m->fbp1 }, { m->w32 ? "F" : "target 1", m->fbp1, m->zbuf }, { "Z buffer", m->zbuf, m->stage_blk / 32 },   /* (Z24: twice a CT16 target) */
         { "staging", m->stage_blk / 32, m->clut_blk / 32 }, { "palettes", m->clut_blk / 32, m->texc0 / 32 },
         { "textures", m->texc0 / 32, m->texc0 / 32 + m->slots * TEXC_SLOT_BLKS / 32 }, { "VRAM image", IMG_PAGE, 512 },
     };
-    const int need[] = { target, target, m->z24 ? 2 * target : target, stage, CLUT_ROWS * 256 * 2 / 8192, m->slots * TEXC_SLOT_BLKS / 32, 88 };
+    const int need[] = { m->w32 ? 2 * target : target, target, m->z24 ? 2 * target : target, stage, CLUT_ROWS * 256 * 2 / 8192, m->slots * TEXC_SLOT_BLKS / 32, 88 };
     for (unsigned i = 0; i < sizeof r / sizeof r[0]; i++) {
         if (r[i].to - r[i].from < need[i] || (i && r[i].from < r[i - 1].to) || r[i].to > 512)
             rt_fatal("gs: %s map: %s at pages %d..%d needs %d pages (after %d, within 512)",
@@ -40,6 +40,7 @@ static void gs_map_check(void)
 {
     gs_map_check_one("480-line", &k_map480);
     gs_map_check_one("480-line Z24", &k_map480z);
+    gs_map_check_one("480-line 32-bit", &k_map480w);
     gs_map_check_one("1080i", &k_map1080);
 }
 

@@ -5,8 +5,15 @@
  * DEBUG.CFG in the game folder (key=value per line, all optional):
  *   frames=1      the frame log, DBGFRAMES.CSV: one line per shown frame
  *   zdump=1       with each VRAMDUMP.TXT dump: the Z buffer (ZBUF_<n>.BIN)
- *                 and, with a 32-bit world, the work target (WORK_<n>.BIN)
+ *                 and the target being drawn into (WORK_<n>.BIN), both as
+ *                 the 3D world ends (before the HUD)
  *   flush=256     frame-log lines held in memory between writes
+ *   trace=<field> the draw trace, DBGTRACE.TXT: everything the backend is
+ *                 asked to do over the two fields from the first present
+ *                 at or past <field> (a frame at 30 fps): each primitive's
+ *                 state (target, its pages, texture page or framebuffer
+ *                 texture, blending, mask bits), copies, uploads, fills,
+ *                 readbacks, Z clears, PRECISION 32-BIT takes and resolves
  *
  * DBGFRAMES.CSV, one line per present (a field shown: the game draws a
  * frame every other one at 30 fps; tools/tests/dbg_report.py adds each
@@ -14,7 +21,8 @@
  * since the last present, EE cycles since it (in 1/100 ms), then
  * per frame: the zones (1/100 ms: draw, world, terrain, models, gpu-list,
  * g-walk, g-vuf, present), GS packets and qwords sent, texture bytes
- * loaded, missed vertical blanks, native polygons drawn, the memory map
+ * loaded, missed vertical blanks, native polygons drawn, PRECISION 32-BIT
+ * copies, readbacks and their bytes, the memory map
  * (16, 24 for a Z24 buffer, 32 for a 32-bit world) and texture slots.
  * tools/tests/dbg_report.py summarises it (frame-time percentiles).
  *
@@ -27,12 +35,13 @@
  */
 #ifdef AC3_DEBUG
 #include "ac3/zone.h"
+#include <stdarg.h>
 
 static const void *gs_read_raw_b(uint64_t bitbltbuf, int ax, int ly, int tw, int th, int bpp);   /* gs_display.c */
 uint32_t psx_field_count(void);
 FILE *storage_open_mode(const char *name, const char *mode);
 
-static struct { int loaded, frames, zdump, flush; } s_dbg;
+static struct { int loaded, frames, zdump, flush, trace; } s_dbg;
 
 static void dbg_cfg(void)
 {
@@ -46,10 +55,47 @@ static void dbg_cfg(void)
         int v;
         if (sscanf(line, "frames=%d", &v) == 1) s_dbg.frames = v;
         else if (sscanf(line, "zdump=%d", &v) == 1) s_dbg.zdump = v;
+        else if (sscanf(line, "trace=%d", &v) == 1) s_dbg.trace = v;
         else if (sscanf(line, "flush=%d", &v) == 1) s_dbg.flush = v < 16 ? 16 : v > 1024 ? 1024 : v;
     }
     fclose(f);
-    rt_log("debug: frames %d, zdump %d, flush %d\n", s_dbg.frames, s_dbg.zdump, s_dbg.flush);
+    rt_log("debug: frames %d, zdump %d, flush %d, trace %d\n", s_dbg.frames, s_dbg.zdump, s_dbg.flush, s_dbg.trace);
+}
+
+/* ---- the draw trace ---- */
+static char s_tr_buf[384 * 1024];
+static int s_tr_len, s_tr_done, s_tr_end, s_tr_lines;
+
+static void dbg_trace(const char *fmt, ...)
+{
+    if (s_tr_len > (int)sizeof s_tr_buf - 256) return;
+    s_tr_lines++;
+    va_list ap;
+    va_start(ap, fmt);
+    s_tr_len += vsnprintf(s_tr_buf + s_tr_len, sizeof s_tr_buf - (size_t)s_tr_len, fmt, ap);
+    va_end(ap);
+    if (s_tr_len < (int)sizeof s_tr_buf - 1 && s_tr_buf[s_tr_len - 1] != '\n') s_tr_buf[s_tr_len++] = '\n';
+}
+
+/* at each present: the trace starts, or ends and is written */
+static void dbg_trace_present(void)
+{
+    if (!s_dbg.trace || s_tr_done) return;
+    const uint32_t field = psx_field_count();
+    if (!g_dbg_tracing) {
+        if (field < (uint32_t)s_dbg.trace) return;
+        g_dbg_tracing = 1;
+        s_tr_end = (int)field + 2;
+        dbg_trace("# present at field %u: the trace starts (map %d, owner %d)", (unsigned)field, s_map.w32 ? 32 : s_map.z24 ? 24 : 16, s_w_owner);
+        return;
+    }
+    dbg_trace("# present at field %u", (unsigned)field);
+    if ((int)field < s_tr_end) return;
+    g_dbg_tracing = 0;
+    s_tr_done = 1;
+    FILE *f = storage_open_mode("DBGTRACE.TXT", "w");
+    if (f) { fwrite(s_tr_buf, 1, (size_t)s_tr_len, f); fclose(f); }
+    rt_log("debug: trace written, %d lines\n", s_tr_lines);
 }
 
 /* ---- the frame log ---- */
@@ -71,17 +117,18 @@ static void dbg_present(int hr)
 {
     (void)hr;
     dbg_cfg();
+    dbg_trace_present();
     if (!s_dbg.frames) return;
     static const int k_z[] = { Z_DRAW, Z_WORLD, Z_TERRAIN, Z_MODELS, Z_GPU_LIST, Z_G_WALK, Z_G_VUF, Z_PRESENT };
     static uint64_t last_z[8];
-    static uint32_t last_field, last_count, last_packets, last_qw, last_tex, last_missed, last_native;
+    static uint32_t last_field, last_count, last_packets, last_qw, last_tex, last_missed, last_native, last_wb, last_rd, last_rdb;
     uint32_t count;
     __asm__ volatile("mfc0 %0, $9" : "=r"(count));
     const uint32_t field = psx_field_count();
     if (!s_dbg_started && !s_dbg_len)
         s_dbg_len = snprintf(s_dbg_buf, sizeof s_dbg_buf,
                              "field,fields,frame_cs,draw_cs,world_cs,terrain_cs,models_cs,gpulist_cs,gwalk_cs,gvuf_cs,present_cs,"
-                             "packets,qwords,tex_bytes,missed_vblanks,native_drawn,map,slots\n");
+                             "packets,qwords,tex_bytes,missed_vblanks,native_drawn,w_blits,reads,read_bytes,map,slots\n");
     int n = snprintf(s_dbg_buf + s_dbg_len, sizeof s_dbg_buf - (size_t)s_dbg_len, "%u,%u,%u",
                      (unsigned)field, (unsigned)(field - last_field), (unsigned)dbg_cs(count - last_count));
     for (unsigned i = 0; i < sizeof k_z / sizeof k_z[0]; i++) {
@@ -91,15 +138,17 @@ static void dbg_present(int hr)
         last_z[i] = z;
     }
 #define DBG_D(cur, last) (unsigned)((cur) >= (last) ? (cur) - (last) : (cur))   /* (the stats are cleared now and then) */
-    n += snprintf(s_dbg_buf + s_dbg_len + n, sizeof s_dbg_buf - (size_t)(s_dbg_len + n), ",%u,%u,%u,%u,%u,%d,%d\n",
+    n += snprintf(s_dbg_buf + s_dbg_len + n, sizeof s_dbg_buf - (size_t)(s_dbg_len + n), ",%u,%u,%u,%u,%u,%u,%u,%u,%d,%d\n",
                   DBG_D(hw_stats.packets, last_packets), DBG_D(hw_stats.send_qwords, last_qw),
                   DBG_D(hw_stats.tex_bytes, last_tex), DBG_D(hw_stats.missed_vblanks, last_missed),
-                  DBG_D(hw_stats.native_drawn, last_native), s_map.z24 ? 24 : 16, s_map.slots);
+                  DBG_D(hw_stats.native_drawn, last_native), DBG_D(hw_stats.w_blits, last_wb),
+                  DBG_D(hw_stats.reads, last_rd), DBG_D(hw_stats.read_bytes, last_rdb), s_map.w32 ? 32 : s_map.z24 ? 24 : 16, s_map.slots);
 #undef DBG_D
     s_dbg_len += n;
     last_field = field; last_count = count;
     last_packets = hw_stats.packets; last_qw = hw_stats.send_qwords; last_tex = hw_stats.tex_bytes;
     last_missed = hw_stats.missed_vblanks; last_native = hw_stats.native_drawn;
+    last_wb = hw_stats.w_blits; last_rd = hw_stats.reads; last_rdb = hw_stats.read_bytes;
     if (++s_dbg_lines >= s_dbg.flush || s_dbg_len > (int)sizeof s_dbg_buf - 512) dbg_flush();
 }
 
@@ -173,6 +222,15 @@ static void dbg_zdump(unsigned n)
     const int zfmt = zp == 1 ? 0x30 : zp == 0x0A ? 0x3A : 0x32, zbpp = zp == 1 ? 4 : 2;
     snprintf(name, sizeof name, "ZBUF_%u.BIN", n);
     dbg_dump_buffer(name, "AC3Z", ZBUF_FBP, target_fbw(), zfmt, zbpp, w, h);
+    /* the world as it ends, before the HUD: the target being drawn into, in
+     * its own format (W 32-bit; 16-bit ones as the GS stores them), so that
+     * modes compare frame for frame */
+    const int wt = s_hr_draw >= 0 ? s_hr_draw : s_hr_cur;
+    if (wt >= 0 && s_hr[wt].valid) {
+        const int fbp = s_hr[wt].fbp, psm = psm_at(fbp), wbpp = psm == GS_PSM_32 ? 4 : 2;
+        snprintf(name, sizeof name, "WORK_%u.BIN", n);
+        dbg_dump_buffer(name, "AC3W", fbp, target_fbw(), psm, wbpp, sxp(s_hr[wt].w), syp(s_hr[wt].h));
+    }
     state_forget();
 }
 #else

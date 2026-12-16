@@ -144,15 +144,21 @@ int gsb_copy(int sx, int sy, int dx, int dy, int w, int h, int mask_set)
 {
     if (w <= 0 || h <= 0) return 0;
     const int ts = target_holding(sx, sy, w, h), td = target_holding(dx, dy, w, h);
+    DBG_TRACE("copy %d,%d -> %d,%d %dx%d t%d -> t%d", sx, sy, dx, dy, w, h, ts, td);
     if (ts >= 0 && td >= 0 && scale_whole() && (sxp(w) & 3) == 0) {
+        w_take(td);                                          /* (PRECISION 32-BIT: written into) */
+        if (td == s_w_owner) s_w_dirty = 1;
         const HiresTarget *a = &s_hr[ts], *b = &s_hr[td];
         const int ax = sxp(sx - a->x), ay = syp(sy - a->y);
         const int bx = sxp(dx - b->x), by = syp(dy - b->y);
         const int dir = (ts == td && (by > ay || (by == ay && bx > ax))) ? 3 : 0;   /* overlap: from the far corner */
-        ad(GS_REG_BITBLTBUF, GS_SET_BITBLTBUF(a->fbp * 32, target_fbw(), tpsm(), b->fbp * 32, target_fbw(), tpsm()));
-        ad(GS_REG_TRXPOS, GS_SET_TRXPOS(ax, ay, bx, by, dir));
-        ad(GS_REG_TRXREG, GS_SET_TRXREG(sxp(w), syp(h)));
-        ad(GS_REG_TRXDIR, 2);
+        if (psm_at(a->fbp) != psm_at(b->fbp)) w_blit(a->fbp, b->fbp, ax, ay, bx, by, sxp(w), syp(h), 0);   /* (F <-> W: drawn) */
+        else {
+            ad(GS_REG_BITBLTBUF, GS_SET_BITBLTBUF(a->fbp * 32, target_fbw(), psm_at(a->fbp), b->fbp * 32, target_fbw(), psm_at(b->fbp)));
+            ad(GS_REG_TRXPOS, GS_SET_TRXPOS(ax, ay, bx, by, dir));
+            ad(GS_REG_TRXREG, GS_SET_TRXREG(sxp(w), syp(h)));
+            ad(GS_REG_TRXDIR, 2);
+        }
         tiles_rect(dx, dy, w, h, tile_gs_draw, NULL);
         strip_mark(dx, dy, dx + w - 1, dy + h - 1);
         return 1;
