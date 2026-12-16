@@ -149,6 +149,9 @@ static void apply_state(const RasterState *rs, const PrimState *p, int sprite)
         set_reg(GS_REG_ALPHA_2, GS_SET_ALPHA(0, 1, 2, 1, p->fade), &s_alpha);
         set_flag(GS_REG_PABE, 0, &s_pabe);
     }
+#ifdef AA1_TEST
+    else { set_reg(GS_REG_ALPHA_2, GS_SET_ALPHA(0, 1, 0, 1, 0), &s_alpha); set_flag(GS_REG_PABE, 0, &s_pabe); }   /* (AA1: Cs As + Cd (1 - As), As the coverage) */
+#endif
 }
 
 /* ---- state runs ----
@@ -193,6 +196,9 @@ static inline void state_note(const RasterState *rs, const PrimState *p, int spr
 
 static inline uint64_t prim_bits(int type, const PrimState *p)
 {
+#ifdef AA1_TEST   /* (test builds: the GS's edge antialiasing on every opaque polygon) */
+    if (!p->semi && !p->fade && type >= 3 && type <= 5) return GS_SET_PRIM(type, p->gouraud, p->textured, 0, 0, 1, 1, 1, 0);
+#endif
     return GS_SET_PRIM(type, p->gouraud, p->textured, 0, p->semi || p->fade, 0, 1, 1, 0);
 }
 
