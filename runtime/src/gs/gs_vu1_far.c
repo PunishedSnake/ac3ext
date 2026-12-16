@@ -50,9 +50,11 @@ static inline uint32_t vuf_first(const FarVuTile *tl, uint32_t chunk)
 
 void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, int n);
 
+int gsb_vu_far_ready(void) { return s_world_z && !s_fade; }
+
 static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, int n)
 {
-    if (n <= 0 || !s_world_z || s_fade) return;
+    if (n <= 0 || !gsb_vu_far_ready()) return;
     DBG_TRACE("far tiles %d (VU1)", n);
     ZONE(Z_G_VUF);
     /* the materials (the quads carry their ids) */
@@ -282,6 +284,17 @@ void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, in
         uint32_t left = part.nq;
         while (left) {
             part.nq = far_material_run(&local, part.quads, NULL, left);
+            /* Repeated instances of a single-run model share the exact
+             * material table. Preserve draw order and per-instance origins.
+             * Split models still need their own ordered sequence of runs. */
+            if (part.nq == tiles[i].nq) {
+                int end = i + 1;
+                while (end < n && tiles[end].local_mats && tiles[end].quads == part.quads &&
+                       tiles[end].nq == part.nq) ++end;
+                vuf_batch(rs, &local, tiles + i, end - i);
+                i = end - 1;
+                break;
+            }
             vuf_batch(rs, &local, &part, 1);
             left -= part.nq;
             part.quads += FAR_VU_QUAD_WORDS * part.nq;

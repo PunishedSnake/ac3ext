@@ -24,6 +24,30 @@ void display_far_written(void) { ++dirty; }
 u32 mem_slow_read(u32 a, u32 n) { abort(); }
 void mem_slow_write(u32 a, u32 v, u32 n) { abort(); }
 
+static void coverage(void)
+{
+    /* 32 tiles per band in either scan direction, plus one tile at the
+     * boundary. Never publish a partial band after exhausting the list. */
+    for (int reverse = 0; reverse < 2; ++reverse) {
+        memset(s_vband, 0xff, sizeof s_vband);
+        FtPick p = { 0, 0, FT_VBANDS };
+        for (u32 j = 0; j < 2048; ++j) {
+            u32 i = reverse ? 2047 - j : j;
+            int k = pick_slot(&p, i / 32);
+            if (k >= 0) s_vtile[k].nv = i;
+        }
+        assert(p.count == FT_VTILES && p.first_missing == 32);
+        u32 seen[FT_VTILES] = {0};
+        for (u32 b = 0; b < p.first_missing; ++b)
+            for (u32 k = s_vband[b]; k != 0xffff; k = s_vnext[k]) {
+                assert(k < FT_VTILES && s_vtile[k].nv / 32 == b);
+                assert(!seen[s_vtile[k].nv]++);
+            }
+        for (u32 i = 0; i < FT_VTILES; ++i) assert(seen[i] == 1);
+        assert(pick_slot(&p, 31) < 0 && p.first_missing == 31);
+    }
+}
+
 static void bands(void)
 {
     const u32 table = 0x10000;
@@ -253,6 +277,7 @@ int main(void)
     ++g_map_generation;
     models_sync(1,2,3);
     assert(!s_model[1].addr && retired == 1);
+    coverage();
     bands();
     streams();
     thin_faces();

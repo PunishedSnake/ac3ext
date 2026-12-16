@@ -52,6 +52,21 @@ int main(void){
  puts("pack checks passed");
 }
 """)
+        run(cc, tmp, "cold_images", include
+            + region(pack, "typedef struct {", "/* what texpack_lookup")
+            + region(pack, "#define LIVE_N", "static inline uint32_t dims_slot")
+            + region(pack, "int texpack_trim_cold(", "/* the replacement of record r,")
+            + r"""
+int main(void) {
+    TexRec rec[2] = {{.size=16}, {.size=32}};
+    uint16_t *px[] = {malloc(16),malloc(32)};
+    s_rec=rec; s_rep_px=px; s_nrec=2; s_rep_bytes=48;
+    s_nlive=1; s_live[0].rec=1;
+    assert(texpack_trim_cold() && !px[0] && px[1] && s_rep_bytes==32 && s_ver==1);
+    assert(!texpack_trim_cold() && s_ver==1);
+    free(px[1]);
+}
+""")
         run(cc, tmp, "poly_pool", include + r"""
 #define ZONE(x) ((void)0)
 #define DBG_TRACE(...) ((void)0)
@@ -99,12 +114,38 @@ int main(void)
     assert(k && *k && p->p[*k - 1].slot == 43);
     gsb_native_polys(0, p->p, *k, p->done);
     assert(emitted == 3);
+    s_walk_pl = &s_np[1];
+    key_node(0x5000);
+    key_flush_world();
+    assert(*k && emitted == 3);
+    s_walk_pl = p;
     key_node(0x5000);                     /* (the walk there: the list emptied) */
     assert(*k == 0);
 }
 """)
 
         far = source("runtime/src/gs/gs_vu1_far.c")
+        run(cc, tmp, "overflow_runs", include
+            + source("game/include/ac3/far_vu.h") + r"""
+typedef int RasterState;
+static int s_vuf_near, batches, total;
+static void vuf_batch(RasterState *r, const FarVuFrame *f, const FarVuTile *tiles, int n) {
+    assert(f->nmat && f->nmat<=8);
+    ++batches;
+    for(int i=0;i<n;++i) total+=tiles[i].nq;
+}
+""" + far[far.rindex("void gsb_vu_far("):] + r"""
+int main(void) {
+    FarVuFrame f={0};
+    uint32_t q[10*FAR_VU_QUAD_WORDS]={0};
+    for(int i=0;i<10;++i) q[i*FAR_VU_QUAD_WORDS+2]=i<<16;
+    FarVuTile t[4]={0};
+    for(int i=0;i<4;i++){ t[i].quads=q; t[i].nq=4; t[i].local_mats=1; }
+    t[2].nq=10;
+    gsb_vu_far(NULL,&f,t,4);
+    assert(batches==4 && total==22);
+}
+""")
         run(cc, tmp, "terrain_chunks", include + r"""
 #define FAR_VU_QUAD_WORDS 9
 typedef struct { const uint32_t *quads; uint32_t nq; } FarVuTile;
@@ -208,6 +249,19 @@ int main(void)
 """)
 
         spu = source("game/platform/ps2/spu2.c")
+        run(cc, tmp, "phase", include + "typedef uint32_t u32;\n"
+            + region(spu, "#define STREAM_HALF", "#define FIFO_FRAMES")
+            + region(spu, "static int stream_lost_phase", "/* Once per field:")
+            + r"""
+int main(void){
+    const u32 period=25165824u;
+    assert(!stream_lost_phase(period-1,1));
+    assert(stream_lost_phase(period,1));
+    assert(!stream_lost_phase(period,0));
+    assert(stream_lost_phase(2*period,0));
+    assert(!stream_lost_phase(22u-0xfffffff0u,1));
+}
+""")
         run(cc, tmp, "pcm_ring", include + r"""
 typedef uint32_t u32;
 typedef int16_t s16;

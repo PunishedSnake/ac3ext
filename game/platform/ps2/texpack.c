@@ -207,6 +207,24 @@ void texpack_forget(int x, int y, int w, int h)
     }
 }
 
+/* The renderer may need memory while building its ordering table.
+ * Do not allocate a bitmap on the failure path or touch live images. */
+int texpack_trim_cold(void)
+{
+    const uint32_t before = s_rep_bytes;
+    if (!s_rep_px || !before) return 0;
+    for (uint32_t k = 0; k < s_nrec; ++k) if (s_rep_px[k]) {
+        int i = 0;
+        while (i < s_nlive && (uint32_t)s_live[i].rec != k) ++i;
+        if (i < s_nlive) continue;
+        free(s_rep_px[k]); s_rep_px[k] = NULL;
+        s_rep_bytes -= s_rec[k].size;
+    }
+    if (before == s_rep_bytes) return 0;
+    ++s_ver;
+    return 1;
+}
+
 /* the replacement of record r, read from the file the first time; when the
  * budget is spent, the replacements of images no longer in VRAM go first */
 static void load_replacement(int32_t r)

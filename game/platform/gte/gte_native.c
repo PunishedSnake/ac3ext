@@ -164,7 +164,7 @@ static void fast_group(CPUState *cpu, const uint32_t g[5], uint32_t out[7], uint
         out[i] = ((uint32_t)y & 0xFFFF) << 16 | ((uint32_t)x & 0xFFFF);
         out[3 + i] = (uint32_t)sz;
         frac[i] = (uint16_t)(0x100 | (x16 & 15) | (y16 & 15) << 4);
-        if (gte_note_on) subpx_note(out[i], (int64_t)x16 << 12, (int64_t)y16 << 12, (uint32_t)sz);
+        if (gte_note_on) subpx_note(out[i], (int64_t)x16 * 4096, (int64_t)y16 * 4096, (uint32_t)sz);
     }
     /* depth cue from the last vertex, as RTPT */
     uint32_t q = (uint32_t)(qs[2][0] * 65536.0f);

@@ -574,11 +574,18 @@ static void gpu_dma_linked_list_impl(uint32_t addr)
     ZONE(Z_G_WALK);
     const uint32_t *ram = (const uint32_t *)g_ram;
     s_in_hud = 0;
-    if (s_hud_lists) s_hud_lists--;
-    for (int k = 0; k < FAR_SLOTS; k++) if (s_far[k].lists) s_far[k].lists--;
-    for (int k = 0; k < 2; k++) if (s_nears[k].lists) s_nears[k].lists--;
-    for (int k = 0; k < 2; k++) if (s_np[k].lists && !--s_np[k].lists) { s_np[k].count = 0; vut_clear(&s_np[k]); }
-    if (s_fade_lists && !--s_fade_lists) gsb_set_terrain_fade(0);
+    /* Draw environment packets can trigger extra DMA walks in one field.
+     * Age the double-buffer registrations once per observed field, never
+     * from the VBlank callback itself while a list may be under construction. */
+    static uint32_t last_field = ~0u;
+    if (last_field != s_frame) {
+        last_field = s_frame;
+        if (s_hud_lists) s_hud_lists--;
+        for (int k = 0; k < FAR_SLOTS; k++) if (s_far[k].lists) s_far[k].lists--;
+        for (int k = 0; k < 2; k++) if (s_nears[k].lists) s_nears[k].lists--;
+        for (int k = 0; k < 2; k++) if (s_np[k].lists && !--s_np[k].lists) { s_np[k].count = 0; vut_clear(&s_np[k]); }
+        if (s_fade_lists && !--s_fade_lists) gsb_set_terrain_fade(0);
+    }
     gsb_set_world_z(0); gsb_set_entry(-1); s_world_on = 0; s_walk_pl = NULL;
     if (pool_busy(&s_np[0]) || pool_busy(&s_np[1])) gsb_z_frame();   /* a 3D world frame: a clear Z buffer */
     if (s_hud_lists || s_far[0].lists || s_far[1].lists || s_far[2].lists || s_far[3].lists || pool_busy(&s_np[0]) || pool_busy(&s_np[1])) { s_hooks = 1; hooks_range(); }

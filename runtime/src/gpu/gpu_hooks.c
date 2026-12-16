@@ -18,7 +18,7 @@
  * and the screen rectangle; everything the GPU draws from that entry to the
  * end of the list is squeezed horizontally into the middle of the screen by
  * the GS backend, so the HUD keeps its 4:3 shape on a 16:9 picture. The hint
- * lapses after a few lists without it (menus reuse the same memory). */
+ * lapses after a few fields with DMA walks without it (menus reuse the same memory). */
 static uint32_t s_hud_ot[2];
 #ifndef AC3_HUD_SKIP
 static int s_in_hud;
@@ -200,6 +200,13 @@ void display_near_vu(uint32_t ot_entry, const FarVuFrame *frame, const FarVuTile
 /* the waiting tiles of list nl at entries >= slot */
 static void near_flush(NearList *nl, int slot)
 {
+#ifdef AC3_GS
+    /* Leave the cursor pending across temporary non-world/fade states.
+     * The next world entry (or the final pre-HUD flush) retries it. */
+    if (nl->next >= nl->n || (int)nl->slot[nl->next] < slot) return;
+    int gsb_vu_far_ready(void);
+    if (!gsb_vu_far_ready()) return;
+#endif
     const uint32_t first = nl->next;
     while (nl->next < nl->n && (int)nl->slot[nl->next] >= slot) nl->next++;
 #ifdef AC3_GS
@@ -284,7 +291,7 @@ int g_gs_zsort;                 /* experimental: whole-frame texture sort with t
 #define VUT_Q 2048
 #define KEY_N 2048
 typedef struct {
-    uint32_t ot; int lists, count, drawn, world, ground; uint16_t head[4096]; int capacity; uint8_t *done; NativePoly *p;
+    uint32_t ot; int lists, count, drawn, world, ground; uint16_t head[4096]; int capacity, blocked; uint8_t *done; NativePoly *p;
     /* the VU1 terrain's quads (gs_vu1_terrain.c), waiting per entry */
     int nvq, vu_done, vu_hi; VutMaterials mats; uint16_t vhead[4096], vnext[VUT_Q]; VutQuad vq[VUT_Q];
     uint32_t vused[4096 / 32]; /* occupied terrain ordering-table slots */
@@ -294,9 +301,12 @@ typedef struct {
      * was added later), or an aircraft table's entry. The game's packets in
      * an entry and these keep their order: the engines' heat haze copies
      * the screen between them. Open addressing on the address. */
-    int nkey; uint32_t key_lo, key_hi; uint32_t kaddr[KEY_N]; uint16_t khead[KEY_N];
+    uint32_t nkey, key_lo, key_hi, key_cap;
+    uint32_t *kaddr, base_addr[KEY_N];
+    uint16_t *khead, base_head[KEY_N];
 } NativePool;
 static NativePool s_np[2];
+static NativePool *s_walk_pl;   /* the pool whose world the walk is in */
 static inline int pool_busy(const NativePool *pl) { return pl->count || pl->nvq || (pl->lists && pl->ground); }
 
 static void vut_clear(NativePool *pl)
@@ -317,7 +327,8 @@ static NativePool *pool_for(uint32_t ot)
         pl->ot = ot; pl->count = 0; pl->drawn = 0; pl->world = 0; pl->ground = 0;
         vut_clear(pl);
         memset(pl->head, 0, sizeof pl->head);
-        if (pl->nkey) memset(pl->kaddr, 0, sizeof pl->kaddr);
+        pl->blocked = 0;
+        if (pl->nkey) memset(pl->kaddr, 0, pl->key_cap * sizeof *pl->kaddr);
         pl->nkey = 0; pl->key_lo = 0xFFFFFFFFu; pl->key_hi = 0;
     }
     pl->lists = 3;
@@ -351,15 +362,42 @@ void display_native_poly(uint32_t ot, uint32_t slot, const uint32_t *words, uint
     native_add(pl, slot, words, n, frac, depth, fade, vz, band, link);
 }
 
-/* the list of polygons that go before node addr (NULL: the table is full) */
+/* Mix the upper bits too. Aircraft tables are often separated by a
+ * power-of-two stride, the worst case for a low-bit-only hash. */
+static inline uint32_t key_hash(uint32_t addr, uint32_t mask)
+{
+    return ((addr >> 2) ^ (addr >> 13)) & mask;
+}
+
+static int key_grow(NativePool *pl)
+{
+    if (pl->key_cap >= 131072u) return 0;
+    const uint32_t cap = 2 * pl->key_cap;
+    uint32_t *a = calloc(cap, sizeof(uint32_t) + sizeof(uint16_t));
+    if (!a) return 0;
+    uint16_t *h = (uint16_t *)(a + cap);
+    for (uint32_t i = 0; i < pl->key_cap; ++i) if (pl->kaddr[i]) {
+        uint32_t j = key_hash(pl->kaddr[i] - 1, cap - 1);
+        while (a[j]) j = (j + 1) & (cap - 1);
+        a[j] = pl->kaddr[i]; h[j] = pl->khead[i];
+    }
+    if (pl->kaddr != pl->base_addr) free(pl->kaddr);
+    pl->kaddr = a; pl->khead = h; pl->key_cap = cap;
+    return 1;
+}
+
 static uint16_t *key_link(NativePool *pl, uint32_t addr)
 {
     addr &= 0xFFFFFF;
-    for (uint32_t i = (addr >> 2) & (KEY_N - 1), k = 0; k < KEY_N; k++, i = (i + 1) & (KEY_N - 1)) {
+    if (!pl->key_cap) {
+        pl->key_cap = KEY_N; pl->kaddr = pl->base_addr; pl->khead = pl->base_head;
+    }
+    const uint32_t mask = pl->key_cap - 1;
+    for (uint32_t i = key_hash(addr, mask), k = 0; k < pl->key_cap; ++k, i = (i + 1) & mask) {
         if (pl->kaddr[i] == addr + 1) return &pl->khead[i];
         if (!pl->kaddr[i]) {
-            if (pl->nkey >= KEY_N * 3 / 4) return NULL;
-            pl->kaddr[i] = addr + 1;              /* (+1: 0 marks a free place) */
+            if (pl->nkey == pl->key_cap * 3 / 4 && key_grow(pl)) return key_link(pl, addr);
+            pl->kaddr[i] = addr + 1;
             pl->khead[i] = 0;
             pl->nkey++;
             if (addr < pl->key_lo) pl->key_lo = addr;
@@ -385,12 +423,12 @@ void display_native_local(uint32_t ot, uint32_t slot, uint32_t node, const uint3
  * (a packet the game took out again, an aircraft table not linked in) are
  * drawn now rather than lost. The opaque batch covered most; half-transparent
  * ones (canopies, effects) went missing. */
-static void key_flush_all(void)
+static void key_flush_world(void)
 {
     for (int k = 0; k < 2; k++) {
         NativePool *pl = &s_np[k];
-        if (!pl->nkey) continue;
-        for (int i = 0; i < KEY_N; i++)
+        if (pl != s_walk_pl || !pl->nkey) continue;
+        for (uint32_t i = 0; i < pl->key_cap; i++)
             if (pl->kaddr[i] && pl->khead[i]) {
 #ifdef AC3_GS
                 gsb_native_polys(&s_rs, pl->p, pl->khead[i], pl->done);
@@ -405,8 +443,9 @@ static inline void key_node(uint32_t addr)
     addr &= 0xFFFFFF;
     for (int k = 0; k < 2; k++) {
         NativePool *pl = &s_np[k];
-        if (!pl->nkey || addr < pl->key_lo || addr > pl->key_hi) continue;
-        for (uint32_t i = (addr >> 2) & (KEY_N - 1), j = 0; j < KEY_N && pl->kaddr[i]; j++, i = (i + 1) & (KEY_N - 1))
+        if (pl != s_walk_pl || !pl->nkey || addr < pl->key_lo || addr > pl->key_hi) continue;
+        const uint32_t mask = pl->key_cap - 1;
+        for (uint32_t i = key_hash(addr, mask), j = 0; j < pl->key_cap && pl->kaddr[i]; j++, i = (i + 1) & mask)
             if (pl->kaddr[i] == addr + 1) {
                 if (pl->khead[i]) {
 #ifdef AC3_GS
@@ -419,6 +458,42 @@ static inline void key_node(uint32_t addr)
     }
 }
 
+/* One allocation keeps the records and their drawn flags atomic across
+ * realloc failure. The VU fallback can append during a walk, so move the
+ * flags already set by that walk before writing the first new record. */
+static int native_reserve(NativePool *pl)
+{
+    if (pl->blocked) return 0;
+    int cap = pl->capacity ? 2 * pl->capacity : NP_INITIAL;
+    if (cap > 65535) cap = 65535;
+    int trimmed = 0;
+    while (cap > pl->capacity) {
+        NativePoly *p = realloc(pl->p, (size_t)cap * (sizeof *p + 1));
+        if (p) {
+            uint8_t *done = (uint8_t *)(p + cap);
+            if (pl->count) memmove(done, p + pl->capacity, (size_t)pl->count);
+            pl->p = p; pl->done = done; pl->capacity = cap;
+            return 1;
+        }
+#ifdef AC3_NATIVE_PS2
+        if (!trimmed) {
+            int texpack_trim_cold(void);
+            trimmed = 1;
+            if (texpack_trim_cold()) continue;
+        }
+#else
+        (void)trimmed;
+#endif
+        cap = pl->capacity + (cap - pl->capacity) / 2;
+    }
+    /* Preserve submitted geometry. Retry on the next list, never spin
+     * on every remaining polygon of a frame under pressure. */
+    pl->blocked = 1;
+    static unsigned logged;
+    if (logged++ < 8) rt_log("GPU: native list full at %d polygons, skipping excess\n", pl->count);
+    return 0;
+}
+
 static void native_add(NativePool *pl, uint32_t slot, const uint32_t *words, uint32_t n, const uint16_t *frac, int32_t depth, uint32_t fade,
                        const uint16_t *vz, uint32_t band, uint16_t *link)
 {
@@ -428,17 +503,7 @@ static void native_add(NativePool *pl, uint32_t slot, const uint32_t *words, uin
         if (logged++ < 8) rt_log("GPU: native polygon dropped: slot %u, words %u\n", (unsigned)slot, (unsigned)n);
         return;
     }
-    if (pl->count == pl->capacity) {
-        int cap = pl->capacity ? 2 * pl->capacity : NP_INITIAL;
-        if (cap > 65535) cap = 65535;
-        if (cap == pl->capacity) rt_fatal("GPU: exhausted native polygon indices");
-        NativePoly *polys = realloc(pl->p, (size_t)cap * sizeof *polys);
-        uint8_t *done = realloc(pl->done, (size_t)cap);
-        if (!polys || !done) rt_fatal("GPU: cannot allocate %d native polygon records", cap);
-        pl->p = polys;
-        pl->done = done;
-        pl->capacity = cap;
-    }
+    if (pl->count == pl->capacity && !native_reserve(pl)) return;
 #ifdef AC3_NATIVE_PS2
     hw_stats.native_in++;
     hw_max(&hw_stats.native_peak, pl->count + 1);
@@ -675,7 +740,7 @@ static void native_node(NativePool *pl, uint32_t addr)
 static void vut_finish(void)
 {
     for (int k = 0; k < 2; k++)
-        if (s_np[k].nvq && s_np[k].vu_done && s_np[k].vu_hi >= 0 && !s_cmd_len) vut_flush(&s_np[k], 0);
+        if (&s_np[k] == s_walk_pl && s_np[k].nvq && s_np[k].vu_done && s_np[k].vu_hi >= 0 && !s_cmd_len) vut_flush(&s_np[k], 0);
 }
 
 static uint32_t s_hook_lo, s_hook_span;   /* every hooked entry is in [lo, lo + span] */
@@ -698,7 +763,7 @@ static int s_world_on;   /* the walk is in the 3D world (set once per list) */
  * as the 3D background turned, and the HUD's lock boxes came out uneven
  * (one corner off by a fraction). The HUD stays whole pixels, as on the PS1. */
 int display_subpixel_scope(void) { return s_in_hud ? 0 : s_world_on ? 2 : 1; }
-static NativePool *s_walk_pl;   /* the pool whose world the walk is in */
+
 /* An empty entry of the world's table with no native polygons there and
  * none of the special nodes: nothing to do (most of the 4096). */
 static inline int hook_idle(uint32_t addr, uint32_t hdr)
@@ -807,7 +872,7 @@ static inline void hud_node(uint32_t addr)
             NearList *nl = near_of(s_walk_pl->ot);
             if (nl) near_flush(nl, 0);
         }
-        if (!s_cmd_len) key_flush_all();
+        if (!s_cmd_len) key_flush_world();
         vut_finish();
 #ifdef AC3_GS
         if (!s_in_hud) {   /* (bloom, motion blur, light shafts: gs_post.c) */

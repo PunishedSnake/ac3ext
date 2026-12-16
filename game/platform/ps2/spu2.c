@@ -460,6 +460,16 @@ static void stream_fill(int half)
     sceSdTransToIOP(half_buffer, (u8 *)iop_stream + (u32)half * STREAM_HALF, STREAM_HALF, 1);
 }
 
+/* A 4096-frame half lasts 25,165,824 EE ticks at 48 kHz. A repeated
+ * half after that interval can hide an even number of changes. After two
+ * periods even a different half no longer establishes a recent boundary.
+ * Reacquire on a fresh transition instead of writing a possibly live half. */
+static int stream_lost_phase(u32 elapsed, int same)
+{
+    const u32 ticks = (STREAM_HALF / 4u) * 6144u;
+    return elapsed >= (same ? ticks : 2u * ticks);
+}
+
 /* Once per field: when the hardware moves to the other half, refill the one
  * it left. */
 void spu2_service_stream(void)
@@ -477,6 +487,16 @@ void spu2_service_stream(void)
     int status = sceSdRemote(1, rSdBlockTransStatus, STREAM_DMA, 0);
     if (status < 0) { hw_stats.audio_errors++; return; }
     int playing = ((u32)status >> 24) & 1;
+    static u32 last_status;
+    const u32 observed = ticks();
+    const u32 elapsed = observed - last_status;
+    last_status = observed;
+    if (stream_half >= 0 && stream_lost_phase(elapsed, playing == stream_half)) {
+        stream_half = playing;
+        stream_primed = 0;
+        hw_stats.audio_errors++;
+        return;
+    }
     if (playing != stream_half) {
         stream_half = playing;
         stream_flips++;

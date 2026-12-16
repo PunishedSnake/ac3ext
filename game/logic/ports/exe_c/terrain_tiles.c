@@ -86,7 +86,8 @@ u32 terrain_draw_tiles(u32 tiles, u32 models, u32 work)
     for (u32 channel = 21; channel <= 23; ++channel) gte_ctc2(channel, 2096);
     g_terrain_row = 0;
     memset(s_row_vu, 0, sizeof s_row_vu); s_shared_vu = 0;
-    const bool exact = g_gte_precise && NULL;
+    /* The upstream PC exact-coordinate FIFO is incomplete across the
+     * PS2 vertex paths. Use the fixed-point fractions on this port. */
     /* native: whole tiles past the subdivision depth go to VU1 (far_terrain.c) */
     const int near_vu = gte_terrain_tag && g_native_polys && gte_fast_on && near_vu_begin();
     const s32 proj_h = (s32)read_geom_screen();
@@ -108,18 +109,6 @@ u32 terrain_draw_tiles(u32 tiles, u32 models, u32 work)
             g_terrain_row ^= 1u;
         }
         gte_op(0x480012);
-        if (exact) {
-            const s64 v[3] = {mem_r16s(tile), mem_r16s(tile + 2), mem_r16s(tile + 4)};
-            const u32 r[5] = {gte_cfc2(0), gte_cfc2(1), gte_cfc2(2), gte_cfc2(3), gte_cfc2(4)};
-            const s64 rt[3][3] = {{((s16)(r[0])), ((s16)(r[0] >> 16)), ((s16)(r[1]))},
-                                  {((s16)(r[1] >> 16)), ((s16)(r[2])), ((s16)(r[2] >> 16))},
-                                  {((s16)(r[3])), ((s16)(r[3] >> 16)), ((s16)(r[4]))}};
-            for (u32 i = 0; i < 3; ++i) {
-                const s64 mac = ((s64)(((s32)(translation[i])))) * 4096 + rt[i][0] * v[0] +
-                                rt[i][1] * v[1] + rt[i][2] * v[2];
-                g_terrain_delta[i] = ((double)(mac)) / 4096.0 - ((double)(((s32)(gte_mfc2(25 + i)))));
-            }
-        }
         const u32 stream = mem_r32(model + 4), column = (flags >> 16) & 31u;
         const u32 sharedScreen = mem_r32(work + 80);
         const u32 originX = gte_mfc2(25), originY = gte_mfc2(26), originZ = gte_mfc2(27);
@@ -131,10 +120,6 @@ u32 terrain_draw_tiles(u32 tiles, u32 models, u32 work)
             mem_w32(mem_r32(work + 16) + 4 * column, mem_r32(work + 80));
             s_row_frac[g_terrain_row][column] = s_shared_frac = 0;
             s_row_vu[g_terrain_row][column] = s_shared_vu = 0;
-            if (exact) {
-                g_terrain_shared_exact = terrain_exact(&(g_gte_exact_fifo[2]));
-                g_terrain_rows_exact[g_terrain_row][column] = g_terrain_shared_exact;
-            }
             continue;
         }
         /* every polygon of the tile past the subdivision depth (its centre
@@ -169,14 +154,6 @@ u32 terrain_draw_tiles(u32 tiles, u32 models, u32 work)
         s_row_vu[g_terrain_row][column] = s_shared_vu = 0;
         mem_w32(mem_r32(work + 16) + 4 * column, mem_r32(work + 80));
         s_row_frac[g_terrain_row][column] = s_shared_frac = g_proj_frac[3];
-        if (exact) {
-            const Exact* previous = g_terrain_rows_exact[g_terrain_row ^ 1u];
-            if (seams & 0x08000000u) g_terrain_exact[2] = g_terrain_shared_exact;
-            if ((seams & 0x02000000u) && column) g_terrain_exact[0] = previous[column - 1];
-            if (seams & 0x04000000u) g_terrain_exact[1] = previous[column];
-            g_terrain_rows_exact[g_terrain_row][column] = g_terrain_exact[3];
-            g_terrain_shared_exact = g_terrain_exact[3];
-        }
         mem_w32(work + 560, mem_r32(model + 4) + 4);
         g_terrain_tiles = true;
         { ZONE(Z_T_POLYS);

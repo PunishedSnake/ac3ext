@@ -15,10 +15,19 @@ static int s_cmd_len, s_cmd_need, s_in_hud;
 static uint32_t s_cmd[16];
 static void exec_gp0(void) { abort(); }
 void rt_fatal(const char *fmt, ...) { abort(); }
-void rt_log(const char *fmt, ...) { abort(); }
+void rt_log(const char *fmt, ...) { (void)fmt; }
+static int fail_alloc;
+static void *test_resize(void *p, size_t n)
+{
+    if (fail_alloc) return NULL;
+    return realloc(p, n);
+}
+#define realloc test_resize
 #include "../../runtime/src/gpu/gpu_hooks.c"
+#undef realloc
 
-static int z, sent, ids[2048];
+static int z, sent, ids[2048], fading;
+int gsb_vu_far_ready(void) { return z && !fading; }
 void gsb_set_world_z(int on) { z = on; }
 int gsb_world_z(void) { return z; }
 void gsb_set_entry(int slot) {}
@@ -58,6 +67,11 @@ int main(void)
     hooks_range();
     hud_node(a + top);
     assert(sent == 2 && ids[0] == 4 && ids[1] == 3);
+    fading = 1;
+    hud_node(a + 4 * 104);
+    hud_node(a + 4 * 103);
+    assert(sent == 2 && near_of(a)->next == 1);
+    fading = 0;
     hud_node(a + 4 * 103);
     assert(sent == 4 && ids[2] == 1 && ids[3] == 2);
     hud_node(a + 4 * 100);
@@ -72,7 +86,28 @@ int main(void)
     assert(!z && sent == 8);
     s_np[0].lists = 0;
     assert(!pool_busy(&s_np[0]));
-    for (unsigned i = 0; i < 32; ++i)
-        assert(key_link(&s_np[0], 4 + i * KEY_N * 4));
+    NativePool *pl = &s_np[0];
+    for (unsigned i = 0; i < 3000; ++i) {
+        uint16_t *h = key_link(pl, 4 + i * 4096);
+        assert(h && !*h);
+        *h = i + 1;
+    }
+    for (unsigned i = 0; i < 3000; ++i)
+        assert(*key_link(pl, 4 + i * 4096) == i + 1);
+    assert(pl->key_cap == 4096 && pl->nkey == 3000);
+    uint32_t words[12] = {0};
+    uint16_t frac[4] = {0};
+    for (int i = 0; i < NP_INITIAL; ++i)
+        native_add(pl, 5, words, 12, frac, i, 0, NULL, 0, &pl->head[5]);
+    pl->done[42] = 1;
+    fail_alloc = 1;
+    native_add(pl, 5, words, 12, frac, 0, 0, NULL, 0, &pl->head[5]);
+    assert(pl->blocked && pl->head[5] == NP_INITIAL && pl->count == NP_INITIAL);
+    assert(pl->done[42] && pl->p[42].depth == 42);
+    fail_alloc = 0;
+    pl->blocked = 0;
+    native_add(pl, 5, words, 12, frac, 7, 0, NULL, 0, &pl->head[5]);
+    assert(pl->count == NP_INITIAL + 1 && pl->done[42] && !pl->done[NP_INITIAL]);
+    assert(pl->p[NP_INITIAL].next == NP_INITIAL && pl->p[42].depth == 42);
     return 0;
 }

@@ -184,7 +184,7 @@ GTE_INLINE void rtp(uint32_t *fl, CPUState *cpu, int v, int sf, int lm, int last
     int32_t vx = lo16(D(v * 2)), vy = hi16(D(v * 2)), vz = lo16(D(v * 2 + 1));
     int64_t m[3];
     _Pragma("GCC unroll 3") for (int i = 0; i < 3; i++)                 /* 16x16 products fit 32 bits; the sum needs 44 */
-        m[i] = ((int64_t)vec_t(cpu, 0, i) << 12) + (int64_t)(mat(cpu, 0, i, 0) * vx)
+        m[i] = ((int64_t)vec_t(cpu, 0, i) * 4096) + (int64_t)(mat(cpu, 0, i, 0) * vx)
              + (int64_t)(mat(cpu, 0, i, 1) * vy) + (int64_t)(mat(cpu, 0, i, 2) * vz);
     set_mac_ir(fl, cpu, m, sf, lm);
     int64_t z12 = mac_check(fl, 3, m[2]) >> 12;
@@ -213,7 +213,7 @@ GTE_INLINE void mat_vec(uint32_t *fl, CPUState *cpu, int mx, int32_t vx, int32_t
 {
     int64_t m[3];
     _Pragma("GCC unroll 3") for (int i = 0; i < 3; i++) {
-        int64_t t = cv < 3 ? ((int64_t)vec_t(cpu, cv, i) << 12) : 0;
+        int64_t t = cv < 3 ? ((int64_t)vec_t(cpu, cv, i) * 4096) : 0;
         if (mx == 3) { m[i] = t; continue; }   /* "garbage" matrix select: unused by games */
         m[i] = t + (int64_t)(mat(cpu, mx, i, 0) * vx) + (int64_t)(mat(cpu, mx, i, 1) * vy) + (int64_t)(mat(cpu, mx, i, 2) * vz);
     }
@@ -226,7 +226,7 @@ GTE_INLINE void interpolate(uint32_t *fl, CPUState *cpu, int64_t m1, int64_t m2,
     int64_t m[3] = { m1, m2, m3 }, t[3];
     int sh = sf ? 12 : 0;
     _Pragma("GCC unroll 3") for (int i = 0; i < 3; i++) {
-        int64_t v = mac_check(fl, i + 1, ((int64_t)vec_t(cpu, 2, i) << 12) - m[i]) >> sh;
+        int64_t v = mac_check(fl, i + 1, ((int64_t)vec_t(cpu, 2, i) * 4096) - m[i]) >> sh;
         int32_t ir = ir_sat(fl, i + 1, (int32_t)v, 0);
         t[i] = mul32(ir, IR(cpu, 0)) + m[i];
     }
@@ -237,7 +237,7 @@ GTE_INLINE void interpolate(uint32_t *fl, CPUState *cpu, int64_t m1, int64_t m2,
 GTE_INLINE void color_ir(CPUState *cpu, int64_t out[3])        /* [R*IR1, G*IR2, B*IR3] << 4 */
 {
     uint32_t rgb = D(6);
-    _Pragma("GCC unroll 3") for (int i = 0; i < 3; i++) out[i] = (int64_t)((int32_t)((rgb >> (8 * i)) & 0xFF) * IR(cpu, i + 1)) << 4;
+    _Pragma("GCC unroll 3") for (int i = 0; i < 3; i++) out[i] = (int64_t)((int32_t)((rgb >> (8 * i)) & 0xFF) * IR(cpu, i + 1)) * 16;
 }
 
 static void nc(uint32_t *fl, CPUState *cpu, int v, int sf, int lm, int mode)   /* mode 0 NCS, 1 NCCS, 2 NCDS */
@@ -297,7 +297,7 @@ GTE_INLINE void gte_exec_k(CPUState *cpu, uint32_t cmd)
         }
         break;
     case 0x11:                                                                    /* INTPL */
-        interpolate(fl, cpu, (int64_t)IR(cpu, 1) << 12, (int64_t)IR(cpu, 2) << 12, (int64_t)IR(cpu, 3) << 12, sf, lm);
+        interpolate(fl, cpu, (int64_t)IR(cpu, 1) * 4096, (int64_t)IR(cpu, 2) * 4096, (int64_t)IR(cpu, 3) * 4096, sf, lm);
         break;
     case 0x29: { int64_t m[3]; color_ir(cpu, m); interpolate(fl, cpu, m[0], m[1], m[2], sf, lm); break; }   /* DCPL */
     case 0x12: {                                                                  /* MVMVA */
@@ -348,7 +348,7 @@ GTE_INLINE void gte_exec_k(CPUState *cpu, uint32_t cmd)
     case 0x3E: {                                                                  /* GPL */
         int sh = sf ? 12 : 0;
         int64_t m[3];
-        _Pragma("GCC unroll 3") for (int i = 0; i < 3; i++) m[i] = ((int64_t)(int32_t)D(25 + i) << sh) + mul32(IR(cpu, 0), IR(cpu, i + 1));
+        _Pragma("GCC unroll 3") for (int i = 0; i < 3; i++) m[i] = ((int64_t)(int32_t)D(25 + i) * (1 << sh)) + mul32(IR(cpu, 0), IR(cpu, i + 1));
         set_mac_ir(fl, cpu, m, sf, lm); push_color(fl, cpu);
         break;
     }
@@ -405,7 +405,7 @@ GTE_INLINE void rtp_ctx(CPUState *cpu, RtpCtx *k)
     uint32_t c0 = C(0), c1 = C(1), c2 = C(2), c3 = C(3), c4 = C(4);      /* rotation, 16-bit pairs */
     k->r[0] = lo16(c0); k->r[1] = hi16(c0); k->r[2] = lo16(c1); k->r[3] = hi16(c1); k->r[4] = lo16(c2);
     k->r[5] = hi16(c2); k->r[6] = lo16(c3); k->r[7] = hi16(c3); k->r[8] = lo16(c4);
-    k->t[0] = (int64_t)(int32_t)C(5) << 12; k->t[1] = (int64_t)(int32_t)C(6) << 12; k->t[2] = (int64_t)(int32_t)C(7) << 12;
+    k->t[0] = (int64_t)(int32_t)C(5) * 4096; k->t[1] = (int64_t)(int32_t)C(6) * 4096; k->t[2] = (int64_t)(int32_t)C(7) * 4096;
     k->h = (uint16_t)C(26); k->ofx = (int32_t)C(24); k->ofy = (int32_t)C(25);
     k->dqa = (int16_t)C(27); k->dqb = (int32_t)C(28);
 }
