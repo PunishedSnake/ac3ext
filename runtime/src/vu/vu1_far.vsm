@@ -1,8 +1,9 @@
 ; runtime/src/vu/vu1_far.vsm - VU1 microprogram: the far terrain rings (view
 ; distance option), projected on VU1 (runtime/src/gs/gs_vu1_far.c).
 ;
-; Two modes (word 4.z): 0 transforms a tile's vertices in place, 1 draws a
-; chunk of its quads from them.
+; Three modes (word 4.z): 0 transforms a tile's vertices in place, 1 draws a
+; chunk of its quads from them, 2 does both in one call (a tile whose quads
+; fit one chunk, sent with its vertices).
 ;
 ; VU1 data memory:
 ;   0..2   view rotation columns (r00 r10 r20 0), (r01 r11 r21 0), (r02 r12 r22 0)
@@ -35,7 +36,9 @@ vu1_far_start:
 	NOP					ilw.x VI07, 4(VI00)
 	NOP					ilw.y VI08, 4(VI00)
 	NOP					ilw.w VI09, 4(VI00)
-	NOP					ibne VI01, VI00, quads
+	NOP					isubiu VI05, VI01, 1
+	NOP					NOP
+	NOP					ibeq VI05, VI00, quads
 	NOP					NOP
 ; ---- mode 0: the tile's vertices ----
 	NOP					lq VF01, 0(VI00)
@@ -115,6 +118,8 @@ xstore:
 	NOP					isubiu VI07, VI07, 1
 	NOP					NOP
 	NOP					ibne VI07, VI00, xloop
+	NOP					NOP
+	NOP					ibne VI01, VI00, quads	; (mode 2: its quads now)
 	NOP					NOP
 	NOP[E]					NOP
 	NOP					NOP

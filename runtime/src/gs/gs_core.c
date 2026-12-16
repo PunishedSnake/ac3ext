@@ -240,7 +240,7 @@ void gsb_flush(void)
  * stream has been sent: gs_dma_wait), read by the DMA controller in place,
  * after the two VIF codes v0, v1 (an UNPACK for them, say). The codes must
  * leave the VIF expecting no more data than qwc qwords hold. */
-static void dma_ref(const void *data, int qwc, uint32_t v0, uint32_t v1)
+static inline __attribute__((always_inline)) void dma_ref(const void *data, int qwc, uint32_t v0, uint32_t v1)
 {
     if (s_n + 4 >= PKT_QW) gsb_flush();
     cnt_close();
