@@ -308,11 +308,11 @@ static void exec_gp0_impl(void)
          * each of which read the GS-drawn tile back first. */
         if (sx == dx && sy == dy) return;
 #ifdef AC3_TEST_SCRIPT
-        {   static uint32_t key[64]; static int nk;   /* (each distinct copy once) */
-            const uint32_t k = sx | sy << 10 | (uint32_t)w << 19 ^ (uint32_t)h << 26 ^ dx * 31u ^ dy * 977u;
+        {   static uint32_t key[64][6]; static int nk;
+            const uint32_t k[6] = { sx, sy, w, h, dx, dy };
             int seen = 0;
-            for (int i = 0; i < nk; i++) if (key[i] == k) seen = 1;
-            if (!seen && nk < 64) { key[nk++] = k; rt_log("vram read: copy %u,%u %ux%u -> %u,%u\n", (unsigned)sx, (unsigned)sy, (unsigned)w, (unsigned)h, (unsigned)dx, (unsigned)dy); }
+            for (int i = 0; i < nk; i++) if (!memcmp(key[i], k, sizeof k)) { seen = 1; break; }
+            if (!seen && nk < 64) { memcpy(key[nk++], k, sizeof k); rt_log("vram read: copy %u,%u %ux%u -> %u,%u\n", (unsigned)sx, (unsigned)sy, (unsigned)w, (unsigned)h, (unsigned)dx, (unsigned)dy); }
         }
 #endif
         int ee = 1;

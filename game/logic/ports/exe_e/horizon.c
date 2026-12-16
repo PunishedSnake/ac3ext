@@ -202,15 +202,24 @@ u32 horizon_colours(u32 context, u32 work)
 static void dark_sky_ramp(u32 work, s32 focal, u32 shift)
 {
     if (focal <= 0 || !g_view_distance) return;
+    /* Fade the correction out over 32 colour levels so crossing 63/64
+     * during a flash cannot switch the entire sky geometry in one field. */
+    s32 peak = 0;
     for (u32 i = 0; i < 3; ++i)
-        if (mem_r32(work + 248 + 4 * i) & 0x00c0c0c0u) return;
+        for (u32 ch = 0; ch < 3; ++ch) {
+            const s32 v = mem_r8(work + 248 + 4 * i + ch);
+            if (v > peak) peak = v;
+        }
+    if (peak >= 80) return;
+    const s32 weight = AC3_MIN(32, 80 - peak);
     const s32 step = (24 * (32767 >> (shift - 1))) / focal;
     s32 below = mem_r16s(work + 62) * 32767 / 30720;
     for (s32 i = 1; i >= 0; --i) {
         const u32 at = work + 46 + 8 * i;
         s32 y = mem_r16s(at);
         if ((mem_r32(work + 248 + 4 * i) ^ mem_r32(work + 252 + 4 * i)) & 0xffffffu) {
-            y = AC3_MAX(-32768, AC3_MIN(y, below - step));
+            const s32 target = AC3_MAX(-32768, AC3_MIN(y, below - step));
+            y += (target - y) * weight / 32;
             mem_w16(at, (u16)y);
         }
         below = y;

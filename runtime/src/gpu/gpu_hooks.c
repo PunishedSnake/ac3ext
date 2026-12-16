@@ -347,7 +347,7 @@ void display_native_poly(uint32_t ot, uint32_t slot, const uint32_t *words, uint
 static uint16_t *key_link(NativePool *pl, uint32_t addr)
 {
     addr &= 0xFFFFFF;
-    for (uint32_t i = (addr >> 2) & (KEY_N - 1), k = 0; k < 16; k++, i = (i + 1) & (KEY_N - 1)) {
+    for (uint32_t i = (addr >> 2) & (KEY_N - 1), k = 0; k < KEY_N; k++, i = (i + 1) & (KEY_N - 1)) {
         if (pl->kaddr[i] == addr + 1) return &pl->khead[i];
         if (!pl->kaddr[i]) {
             if (pl->nkey >= KEY_N * 3 / 4) return NULL;
@@ -398,7 +398,7 @@ static inline void key_node(uint32_t addr)
     for (int k = 0; k < 2; k++) {
         NativePool *pl = &s_np[k];
         if (!pl->nkey || addr < pl->key_lo || addr > pl->key_hi) continue;
-        for (uint32_t i = (addr >> 2) & (KEY_N - 1), j = 0; j < 16 && pl->kaddr[i]; j++, i = (i + 1) & (KEY_N - 1))
+        for (uint32_t i = (addr >> 2) & (KEY_N - 1), j = 0; j < KEY_N && pl->kaddr[i]; j++, i = (i + 1) & (KEY_N - 1))
             if (pl->kaddr[i] == addr + 1) {
                 if (pl->khead[i]) {
 #ifdef AC3_GS

@@ -21,7 +21,7 @@ def run(cc, directory, name, body):
     exe = Path(directory) / name
     c.write_text(body, encoding="utf-8")
     subprocess.run(cc + ["-std=c11", "-O2", str(c), "-o", str(exe)], check=True)
-    subprocess.run([str(exe)], check=True)
+    subprocess.run([str(exe)], check=True, timeout=30)
 
 
 def main():
@@ -32,6 +32,26 @@ def main():
     expire = next(line for line in gpu.splitlines() if "!--s_np[k].lists" in line)
     include = "#include <stdint.h>\n#include <assert.h>\n#include <stdlib.h>\n#include <string.h>\n"
     with tempfile.TemporaryDirectory() as tmp:
+        pack = source("game/platform/ps2/texpack.c")
+        run(cc, tmp, "pack", include + "#include <stdio.h>\n"
+            + region(pack, "typedef struct {", "typedef struct { int16_t x")
+            + region(pack, "#define DIMS_N", "static TexLive")
+            + region(pack, "static inline uint32_t dims_slot", "static void texpack_open")
+            + region(pack, "static int dims_known", "/* (the builder")
+            + region(pack, "static int32_t find(", "\n}") + "\n}\n"
+            + r"""
+int main(void){
+ for(unsigned i=0;i<DIMS_N;i++)s_dims[i]=i+1;
+ assert(dims_known(123456));
+ TexRec a[2]={{.hash=77,.w=16,.h=32},{.hash=77,.w=32,.h=16}};
+ s_rec=a;s_nrec=2;
+ assert(find(77,32,16)==1&&find(77,16,32)==0&&find(77,1,1)==-1);
+ TexRec r={.w=16,.h=32,.depth=4,.scale=2,.flags=3,.size=4096};
+ assert(valid_pixels(&r,4096)&&!valid_pixels(&r,4095));
+ r.off=~0u;assert(!valid_pixels(&r,4096));
+ puts("pack checks passed");
+}
+""")
         run(cc, tmp, "poly_pool", include + r"""
 #define ZONE(x) ((void)0)
 #define DBG_TRACE(...) ((void)0)

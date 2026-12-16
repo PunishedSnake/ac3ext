@@ -62,6 +62,7 @@ static void bands(void)
         for (u32 j = 0; j < t->nq; ++j) {
             u32 id = t->quads[j * FAR_VU_QUAD_WORDS];
             assert(id < 64 && s_nslot[0][i] == band_entry(1000 + id));
+            if (j) assert(t->quads[(j-1) * FAR_VU_QUAD_WORDS] < id);
             ++seen[id];
         }
     }
@@ -208,6 +209,16 @@ static void colours(void)
     dark_sky_ramp(w, 256, 2);
     assert(mem_r16s(w + 54) == -1535 && mem_r16s(w + 46) == -3070);
     assert(!mem_r16(w + 62));
+    s32 prev = -1535;
+    for (int level = 48; level <= 80; ++level) {
+        mem_w32(w + 248, level);
+        mem_w16(w + 46, 0);
+        mem_w16(w + 54, 0);
+        dark_sky_ramp(w, 256, 2);
+        s32 y = mem_r16s(w + 54);
+        assert(y >= prev && y - prev <= 48);
+        prev = y;
+    }
     mem_w32(w + 248, 0xff0000);
     mem_w16(w + 46, 0);
     dark_sky_ramp(w, 256, 2);

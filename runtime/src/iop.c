@@ -60,15 +60,23 @@ static int load(const char *name, unsigned char *buf, unsigned int size)
 
 int iop_load_usb(void)
 {
-    static int done;
-    if (done) return done > 0 ? 0 : -1;
-    done = -1;
-    if (load("iomanX", irx_iomanX, irx_iomanX_size) || load("fileXio", irx_fileXio, irx_fileXio_size)) return -1;
-    if (fileXioInit() < 0) { rt_log("iop: fileXioInit failed\n"); return -1; }
-    if (load("bdm", irx_bdm, irx_bdm_size) || load("bdmfs_fatfs", irx_bdmfs_fatfs, irx_bdmfs_fatfs_size) ||
-        load("usbd", irx_usbd, irx_usbd_size) || load("usbmass_bd", irx_usbmass_bd, irx_usbmass_bd_size)) return -1;
-    rt_log("iop: USB mass storage stack loaded\n");
-    done = 1;
+    /* Resume at the failed step. Already resident drivers must not be
+     * loaded a second time on a retry. */
+    static unsigned step;
+    while (step < 7) {
+        int result = -1;
+        switch (step) {
+        case 0: result = load("iomanX", irx_iomanX, irx_iomanX_size); break;
+        case 1: result = load("fileXio", irx_fileXio, irx_fileXio_size); break;
+        case 2: result = fileXioInit(); break;
+        case 3: result = load("bdm", irx_bdm, irx_bdm_size); break;
+        case 4: result = load("bdmfs_fatfs", irx_bdmfs_fatfs, irx_bdmfs_fatfs_size); break;
+        case 5: result = load("usbd", irx_usbd, irx_usbd_size); break;
+        case 6: result = load("usbmass_bd", irx_usbmass_bd, irx_usbmass_bd_size); break;
+        }
+        if (result < 0) { rt_log("iop: USB stage %u failed\n", step); return -1; }
+        if (++step == 7) rt_log("iop: USB mass storage stack loaded\n");
+    }
     return 0;
 }
 

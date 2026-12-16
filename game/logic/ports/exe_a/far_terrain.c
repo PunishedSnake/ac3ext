@@ -321,18 +321,20 @@ int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz)
         tv = 0;   /* (done) */
     }
     /* each quad's band entry, then a counting pass per band */
-    u32 entries[NEAR_GROUPS], ne = 0;
+    u32 entries[NEAR_GROUPS], size[NEAR_GROUPS], cursor[NEAR_GROUPS], ne = 0;
     for (u32 q = 0; q < m->nq; ++q) {
         const float *c = s_qc[m->q0 + q];
         const s32 d = (s32)((float)oz + r20 * c[0] + r21 * c[1] + r22 * c[2]) + 128;
         const u32 e = band_entry(d >> 3);
-        qe[q] = (u16)e;
         u32 k = 0;
         while (k < ne && entries[k] != e) ++k;
         if (k == ne) {
             if (ne == NEAR_GROUPS) return 0;  /* retry the entire tile on the original path */
+            size[ne] = 0;
             entries[ne++] = e;
         }
+        qe[q] = (u16)k;
+        ++size[k];
     }
     if (!tv && ne == 1) {   /* DMA from the aligned model or variety cache */
         FarVuTile *t = &s_ntile[s_nbuf][s_nn];
@@ -343,33 +345,37 @@ int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz)
         t->quads = (const uint32_t *)quads[0]; t->nq = m->nq;
         return 1;
     }
-    /* Reserve only the groups actually needed, including alignment.
-     * Nothing has been submitted yet, so fallback cannot duplicate a quad. */
-    if (s_nq + m->nq + 3 * ne > NQ_MAX || s_nn + ne > NT_MAX) return 0;
-    if (!s_nq) display_far_written();   /* first regrouped REF write this frame */
+    /* Stable scatter into aligned ranges. Validate the entire reservation
+     * before publishing any tile, so fallback cannot duplicate a group. */
+    if (s_nn + ne > NT_MAX) return 0;
+    u32 end = s_nq;
     for (u32 k = 0; k < ne; ++k) {
-        s_nq = (s_nq + 3) & ~3u;   /* (a group starts on 16 bytes: read in place) */
-        const u32 first = s_nq;
-        for (u32 q = 0; q < m->nq; ++q)
-            if (qe[q] == entries[k]) {
-                const u32 *src = quads[q];
-                u32 *dst = s_nquad[s_nbuf][s_nq++];
-                for (u32 w = 0; w < FAR_VU_QUAD_WORDS; ++w) dst[w] = src[w];
-                if (tv) {   /* TERRAIN VARIETY (terrain_variety.c) */
-                    s32 cx[4], cz[4];
-                    for (u32 k = 0; k < 4; ++k) {
-                        const FtVertex *v = &s_vpool[m->v0 + ((dst[0] >> (8 * k)) & 255u)];
-                        cx[k] = (s32)v->x; cz[k] = (s32)v->z;
-                    }
-                    tv_quad(cx, cz, &dst[1], &dst[2], &dst[3], &dst[4]);
-                }
-            }
+        cursor[k] = (end + 3) & ~3u;
+        end = cursor[k] + size[k];
+    }
+    if (end > NQ_MAX) return 0;
+    if (!s_nq) display_far_written();
+    s_nq = end;
+    for (u32 k = 0; k < ne; ++k) {
         FarVuTile *t = &s_ntile[s_nbuf][s_nn];
         s_nslot[s_nbuf][s_nn++] = (u16)entries[k];
         t->o[0] = (float)ox; t->o[1] = (float)oy; t->o[2] = (float)oz;
         t->fade = (float)oz + FT_TILE_REACH > fr->fade_from;
         t->verts = &s_vpool[m->v0].x; t->nv = m->nv;
-        t->quads = (const uint32_t *)s_nquad[s_nbuf][first]; t->nq = s_nq - first;
+        t->quads = (const uint32_t *)s_nquad[s_nbuf][cursor[k]]; t->nq = size[k];
+    }
+    for (u32 q = 0; q < m->nq; ++q) {
+        const u32 *src = quads[q];
+        u32 *dst = s_nquad[s_nbuf][cursor[qe[q]]++];
+        for (u32 w = 0; w < FAR_VU_QUAD_WORDS; ++w) dst[w] = src[w];
+        if (tv) {   /* TERRAIN VARIETY (terrain_variety.c) */
+            s32 cx[4], cz[4];
+            for (u32 k = 0; k < 4; ++k) {
+                const FtVertex *v = &s_vpool[m->v0 + ((dst[0] >> (8 * k)) & 255u)];
+                cx[k] = (s32)v->x; cz[k] = (s32)v->z;
+            }
+            tv_quad(cx, cz, &dst[1], &dst[2], &dst[3], &dst[4]);
+        }
     }
     return 1;
 }

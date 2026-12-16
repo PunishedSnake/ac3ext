@@ -162,8 +162,8 @@ u32 terrain_draw_tiles(u32 tiles, u32 models, u32 work)
         const u32 seams = flags ^ (flags & (flags << 16));
         /* seams take the neighbours' screen points (and, native, their fractions) */
         if ((seams & 0x08000000u) && !(near_vu && s_shared_vu)) { mem_w32(work + 64, sharedScreen); g_proj_frac[2] = s_shared_frac; }
-        if ((seams & 0x02000000u) && !(near_vu && column && s_row_vu[g_terrain_row ^ 1u][column - 1]))
-            { mem_w32(work + 32, mem_r32(mem_r32(work + 12) + 4 * column - 4)); g_proj_frac[0] = column ? s_row_frac[g_terrain_row ^ 1u][column - 1] : 0; }
+        if ((seams & 0x02000000u) && column && !(near_vu && s_row_vu[g_terrain_row ^ 1u][column - 1]))
+            { mem_w32(work + 32, mem_r32(mem_r32(work + 12) + 4 * column - 4)); g_proj_frac[0] = s_row_frac[g_terrain_row ^ 1u][column - 1]; }
         if ((seams & 0x04000000u) && !(near_vu && s_row_vu[g_terrain_row ^ 1u][column]))
             { mem_w32(work + 48, mem_r32(mem_r32(work + 12) + 4 * column)); g_proj_frac[1] = s_row_frac[g_terrain_row ^ 1u][column]; }
         s_row_vu[g_terrain_row][column] = s_shared_vu = 0;

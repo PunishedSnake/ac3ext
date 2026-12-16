@@ -72,5 +72,7 @@ int main(void)
     assert(!z && sent == 8);
     s_np[0].lists = 0;
     assert(!pool_busy(&s_np[0]));
+    for (unsigned i = 0; i < 32; ++i)
+        assert(key_link(&s_np[0], 4 + i * KEY_N * 4));
     return 0;
 }
