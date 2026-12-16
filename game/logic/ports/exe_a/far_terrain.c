@@ -148,6 +148,7 @@ static const FtModel *model_of(u32 index, u32 addr)
     return m;
 }
 
+static u32 s_nvc_gen = 1;   /* near tiles' kept quads (NvCache): bumped when the models or the variety level change */
 static void models_sync(u32 grid, u32 models, u32 table)
 {
     if (s_key[0] == grid && s_key[1] == models && s_key[2] == table) return;
@@ -155,6 +156,7 @@ static void models_sync(u32 grid, u32 models, u32 table)
     for (u32 i = 0; i < 512; ++i) s_model[i].addr = 0;
     s_vused = s_qused = 0;
     s_nmat = 0;
+    ++s_nvc_gen;
 }
 
 /* ---- the game's own tiles on VU1 (terrain_tiles.c) ----
@@ -172,6 +174,14 @@ static FarVuFrame s_nframe[2];
 static u32 s_nn, s_nq, s_nbuf, s_nlive;
 static s32 s_band_slot[17];                         /* the palette bands' entries, far to near */
 static u32 s_nbands;
+
+/* TERRAIN VARIETY changes a tile's quads (colours, mirrored UVs) by where
+ * it lies only: each tile's changed quads are kept by position across
+ * frames (most tiles have a few quads), not worked out again every frame */
+#define NVC 256
+#define NVC_Q 8
+typedef struct { s32 tx, tz; u32 addr, gen; u32 q[NVC_Q][FAR_VU_QUAD_WORDS]; } NvCache;
+static NvCache s_nvc[NVC];
 
 /* the frame's start (terrain_draw_tiles): 0 if VU1 cannot take tiles now */
 int near_vu_begin(void)
@@ -237,6 +247,30 @@ int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz)
     if (s_nq + m->nq > NQ_MAX || s_nn + 17 > NT_MAX) return 0;
     const FarVuFrame *fr = &s_nframe[s_nbuf];
     const float r20 = fr->r[2][0], r21 = fr->r[2][1], r22 = fr->r[2][2];
+    /* the tile's quads as TERRAIN VARIETY changes them, kept (NvCache) */
+    const u32 (*quads)[FAR_VU_QUAD_WORDS] = &s_vq[m->q0];
+    int tv = g_tv_tile;
+    s32 tx, tz;
+    if (tv && m->nq <= NVC_Q && tv_tile_pos(&tx, &tz)) {
+        static int s_level = -1;
+        if (s_level != tv_level()) { s_level = tv_level(); ++s_nvc_gen; }
+        NvCache *e = &s_nvc[((u32)tx * 0x9E3779B1u ^ (u32)tz * 0x85EBCA77u ^ addr * 0x2C1B3C6Du) >> 24];
+        if (e->tx != tx || e->tz != tz || e->addr != addr || e->gen != s_nvc_gen) {
+            for (u32 q = 0; q < m->nq; ++q) {
+                u32 *dst = e->q[q];
+                for (u32 w = 0; w < FAR_VU_QUAD_WORDS; ++w) dst[w] = s_vq[m->q0 + q][w];
+                s32 cx[4], cz[4];
+                for (u32 k = 0; k < 4; ++k) {
+                    const FtVertex *v = &s_vpool[m->v0 + ((dst[0] >> (8 * k)) & 255u)];
+                    cx[k] = (s32)v->x; cz[k] = (s32)v->z;
+                }
+                tv_quad(cx, cz, &dst[1], &dst[2], &dst[3], &dst[4]);
+            }
+            e->tx = tx; e->tz = tz; e->addr = addr; e->gen = s_nvc_gen;
+        }
+        quads = (const u32 (*)[FAR_VU_QUAD_WORDS])e->q;
+        tv = 0;   /* (done) */
+    }
     /* each quad's band entry, then a counting pass per band */
     static u16 qe[4096];
     u32 entries[17], ne = 0;
@@ -253,10 +287,10 @@ int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz)
         const u32 first = s_nq;
         for (u32 q = 0; q < m->nq; ++q)
             if (qe[q] == entries[k]) {
-                const u32 *src = s_vq[m->q0 + q];
+                const u32 *src = quads[q];
                 u32 *dst = s_nquad[s_nbuf][s_nq++];
                 for (u32 w = 0; w < FAR_VU_QUAD_WORDS; ++w) dst[w] = src[w];
-                if (g_tv_tile) {   /* TERRAIN VARIETY (terrain_variety.c) */
+                if (tv) {   /* TERRAIN VARIETY (terrain_variety.c) */
                     s32 cx[4], cz[4];
                     for (u32 k = 0; k < 4; ++k) {
                         const FtVertex *v = &s_vpool[m->v0 + ((dst[0] >> (8 * k)) & 255u)];

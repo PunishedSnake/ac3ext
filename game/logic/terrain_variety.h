@@ -9,6 +9,8 @@ int tv_level(void);
 /* the next tile: its grid cell (0..255) and model (index, address); 1 if
  * anything changes on it (tv_quad then) */
 int tv_tile(s32 tile_x, s32 tile_z, u32 index, u32 model);
+/* the current tile's position (tv_tile's tile_x, tile_z) */
+int tv_tile_pos(s32 *tx, s32 *tz);
 /* one of the current tile's quads: its corners' positions in the tile
  * (x, z: -1024..1024), its UV words (uv0, uv1 with the page, uv2 | uv3 << 16)
  * and colours (corner 0..3, the code byte in col[0] kept) */

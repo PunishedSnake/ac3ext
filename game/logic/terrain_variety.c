@@ -98,11 +98,35 @@ void tv_factor(s32 x, s32 z, s32 f[3])
     if (i >= TV_LAT) { i = TV_LAT - 1; x = (TV_LAT << 13) - 1; }
     if (j >= TV_LAT) { j = TV_LAT - 1; z = (TV_LAT << 13) - 1; }
     const s32 fx = (x >> 5) & 255, fz = (z >> 5) & 255;
+#ifdef _EE
+    /* VU0: the four lattice points as columns, their bilinear weights as the
+     * vector (one matrix by vector) */
+    static s32 lat[4][4] __attribute__((aligned(16)));
+    static float w[4] __attribute__((aligned(16)));
+    static s32 out[4] __attribute__((aligned(16)));
+    const s16 *p[4] = { s_lat[j][i], s_lat[j][i + 1], s_lat[j + 1][i], s_lat[j + 1][i + 1] };
+    for (int k = 0; k < 4; ++k) { lat[k][0] = p[k][0]; lat[k][1] = p[k][1]; lat[k][2] = p[k][2]; lat[k][3] = 0; }
+    const float ax = (float)fx * (1.0f / 256.0f), az = (float)fz * (1.0f / 256.0f);
+    w[0] = (1.0f - ax) * (1.0f - az); w[1] = ax * (1.0f - az); w[2] = (1.0f - ax) * az; w[3] = ax * az;
+    __asm__ volatile(
+        "lqc2         $vf11, 0x00(%0)\n" "lqc2 $vf12, 0x10(%0)\n" "lqc2 $vf13, 0x20(%0)\n" "lqc2 $vf14, 0x30(%0)\n"
+        "lqc2         $vf15, 0x00(%1)\n"
+        "vitof0.xyz   $vf11, $vf11\n" "vitof0.xyz $vf12, $vf12\n" "vitof0.xyz $vf13, $vf13\n" "vitof0.xyz $vf14, $vf14\n"
+        "vmulax.xyz   $ACC, $vf11, $vf15x\n"
+        "vmadday.xyz  $ACC, $vf12, $vf15y\n"
+        "vmaddaz.xyz  $ACC, $vf13, $vf15z\n"
+        "vmaddw.xyz   $vf16, $vf14, $vf15w\n"
+        "vftoi0.xyz   $vf16, $vf16\n"
+        "sqc2         $vf16, 0(%2)\n"
+        : : "r"(lat), "r"(w), "r"(out) : "memory");
+    f[0] = out[0]; f[1] = out[1]; f[2] = out[2];
+#else
     for (int c = 0; c < 3; ++c) {
         const s32 top = s_lat[j][i][c] * 256 + (s_lat[j][i + 1][c] - s_lat[j][i][c]) * fx;
         const s32 bot = s_lat[j + 1][i][c] * 256 + (s_lat[j + 1][i + 1][c] - s_lat[j + 1][i][c]) * fx;
         f[c] = (top * 256 + (bot - top) * fz) >> 16;
     }
+#endif
 }
 
 static inline u32 scale_rgb(u32 c, const s32 f[3])
@@ -209,6 +233,37 @@ static const TvModel *model_info(u32 index, u32 addr)
 /* ---- the current tile ---- */
 static s32 s_ox, s_oz;            /* its world corner (x, z of its centre - 1024) */
 static s32 s_cf[4][3];            /* the colour factor at its corners (x-, z-; x+, z-; x-, z+; x+, z+) */
+static float s_cff[4][4] __attribute__((aligned(16)));   /* the same / 256, for VU0 */
+static s32 s_tx, s_tz;            /* the current tile (tv_tile) */
+static int s_cf_ok, s_cff_ok;     /* s_cf, s_cff worked out for it (lazily: most tiles never need them) */
+
+/* The corner factors of tile (tx, tz): the same every frame, so kept in a
+ * small cache by position (tiles stay in view for many frames). */
+typedef struct { s32 tx, tz; s32 cf[4][3]; } TvCorners;
+#define TV_CCACHE 256
+static TvCorners s_cc[TV_CCACHE];
+static int s_cc_ready;
+static void need_cf(void)
+{
+    if (!s_cf_ok) {
+        if (!s_cc_ready) { for (u32 i = 0; i < TV_CCACHE; ++i) s_cc[i].tx = 0x7FFFFFFF; s_cc_ready = 1; }
+        TvCorners *e = &s_cc[((u32)s_tx * 0x9E3779B1u ^ (u32)s_tz * 0x85EBCA77u) >> 24];
+        if (e->tx != s_tx || e->tz != s_tz) {
+            for (int k = 0; k < 4; ++k) tv_factor(s_ox + (k & 1) * 2048, s_oz + (k >> 1) * 2048, e->cf[k]);
+            e->tx = s_tx; e->tz = s_tz;
+        }
+        memcpy(s_cf, e->cf, sizeof s_cf);
+        s_cf_ok = 1; s_cff_ok = 0;
+    }
+    if (!s_cff_ok) {
+        for (int k = 0; k < 4; ++k) {
+            for (int c = 0; c < 3; ++c) s_cff[k][c] = (float)s_cf[k][c] * (1.0f / 256.0f);
+            s_cff[k][3] = 0.0f;
+        }
+        s_cff_ok = 1;
+    }
+}
+int tv_tile_pos(s32 *tx, s32 *tz) { *tx = s_tx; *tz = s_tz; return 1; }
 static u32 s_gen = 1;             /* bumped per tile / object: the vertex factors below are its */
 static u32 s_vgen[256];
 static s16 s_vf[256][3];
@@ -220,8 +275,9 @@ int tv_tile(s32 tile_x, s32 tile_z, u32 index, u32 model)
     const int level = tv_level();
     if (!level) return 0;
     s_ox = tile_x * 2048; s_oz = tile_z * 2048;
+    s_tx = tile_x; s_tz = tile_z;
     ++s_gen;
-    for (int k = 0; k < 4; ++k) tv_factor(s_ox + (k & 1) * 2048, s_oz + (k >> 1) * 2048, s_cf[k]);
+    s_cf_ok = 0;   /* (worked out when a polygon needs them: need_cf) */
     s_turn = 0;
     if (level >= 2) {
         const TvModel *m = model_info(index, model);
@@ -273,11 +329,43 @@ static inline void turn_words(u32 *uv0, u32 *uv1, u32 *uv23)
 
 void tv_quad(const s32 cx[4], const s32 cz[4], u32 *uv0, u32 *uv1, u32 *uv23, u32 col[4])
 {
+    need_cf();
+#ifdef _EE
+    /* VU0: per vertex, the tile's corner factors (columns) by its bilinear
+     * weights, then its colour by that, at most 255 */
+    static float w[4][4] __attribute__((aligned(16)));
+    static s32 c[4][4] __attribute__((aligned(16)));
+    static const float k255[4] __attribute__((aligned(16))) = { 255.0f, 255.0f, 255.0f, 255.0f };
+    for (u32 k = 0; k < 4; ++k) {
+        s32 fx = (cx[k] + 1024) >> 3, fz = (cz[k] + 1024) >> 3;
+        fx = fx < 0 ? 0 : fx > 256 ? 256 : fx; fz = fz < 0 ? 0 : fz > 256 ? 256 : fz;
+        const float ax = (float)fx * (1.0f / 256.0f), az = (float)fz * (1.0f / 256.0f);
+        w[k][0] = (1.0f - ax) * (1.0f - az); w[k][1] = ax * (1.0f - az); w[k][2] = (1.0f - ax) * az; w[k][3] = ax * az;
+        c[k][0] = (s32)(col[k] & 255u); c[k][1] = (s32)((col[k] >> 8) & 255u); c[k][2] = (s32)((col[k] >> 16) & 255u); c[k][3] = 0;
+    }
+    __asm__ volatile(
+        "lqc2         $vf11, 0x00(%0)\n" "lqc2 $vf12, 0x10(%0)\n" "lqc2 $vf13, 0x20(%0)\n" "lqc2 $vf14, 0x30(%0)\n"
+        "lqc2         $vf19, 0(%3)\n"
+        "lqc2         $vf15, 0x00(%1)\n" "lqc2 $vf16, 0x10(%1)\n" "lqc2 $vf17, 0x20(%1)\n" "lqc2 $vf18, 0x30(%1)\n"
+        "lqc2         $vf20, 0x00(%2)\n" "lqc2 $vf21, 0x10(%2)\n" "lqc2 $vf22, 0x20(%2)\n" "lqc2 $vf23, 0x30(%2)\n"
+        "vitof0.xyz   $vf20, $vf20\n" "vitof0.xyz $vf21, $vf21\n" "vitof0.xyz $vf22, $vf22\n" "vitof0.xyz $vf23, $vf23\n"
+        "vmulax.xyz   $ACC, $vf11, $vf15x\n" "vmadday.xyz $ACC, $vf12, $vf15y\n" "vmaddaz.xyz $ACC, $vf13, $vf15z\n" "vmaddw.xyz $vf15, $vf14, $vf15w\n"
+        "vmulax.xyz   $ACC, $vf11, $vf16x\n" "vmadday.xyz $ACC, $vf12, $vf16y\n" "vmaddaz.xyz $ACC, $vf13, $vf16z\n" "vmaddw.xyz $vf16, $vf14, $vf16w\n"
+        "vmulax.xyz   $ACC, $vf11, $vf17x\n" "vmadday.xyz $ACC, $vf12, $vf17y\n" "vmaddaz.xyz $ACC, $vf13, $vf17z\n" "vmaddw.xyz $vf17, $vf14, $vf17w\n"
+        "vmulax.xyz   $ACC, $vf11, $vf18x\n" "vmadday.xyz $ACC, $vf12, $vf18y\n" "vmaddaz.xyz $ACC, $vf13, $vf18z\n" "vmaddw.xyz $vf18, $vf14, $vf18w\n"
+        "vmul.xyz     $vf20, $vf20, $vf15\n" "vmul.xyz $vf21, $vf21, $vf16\n" "vmul.xyz $vf22, $vf22, $vf17\n" "vmul.xyz $vf23, $vf23, $vf18\n"
+        "vmini.xyz    $vf20, $vf20, $vf19\n" "vmini.xyz $vf21, $vf21, $vf19\n" "vmini.xyz $vf22, $vf22, $vf19\n" "vmini.xyz $vf23, $vf23, $vf19\n"
+        "vftoi0.xyz   $vf20, $vf20\n" "vftoi0.xyz $vf21, $vf21\n" "vftoi0.xyz $vf22, $vf22\n" "vftoi0.xyz $vf23, $vf23\n"
+        "sqc2         $vf20, 0x00(%2)\n" "sqc2 $vf21, 0x10(%2)\n" "sqc2 $vf22, 0x20(%2)\n" "sqc2 $vf23, 0x30(%2)\n"
+        : : "r"(s_cff), "r"(w), "r"(c), "r"(k255) : "memory");
+    for (u32 k = 0; k < 4; ++k) col[k] = (col[k] & 0xFF000000u) | (u32)c[k][0] | (u32)c[k][1] << 8 | (u32)c[k][2] << 16;
+#else
     for (u32 k = 0; k < 4; ++k) {
         s32 f[3];
         tile_factor(cx[k], cz[k], f);
         col[k] = scale_rgb(col[k], f);
     }
+#endif
     turn_words(uv0, uv1, uv23);
 }
 
@@ -287,6 +375,7 @@ void tv_quad(const s32 cx[4], const s32 cz[4], u32 *uv0, u32 *uv1, u32 *uv23, u3
  * 4, UVs at 5-7, colours at 8-11). */
 void tv_quad_stream(const u32 *stream, u32 *w)
 {
+    need_cf();
     const u32 idx = w[4];
     for (u32 k = 0; k < 4; ++k) {
         const u32 vi = (idx >> (8 * k)) & 255u;
@@ -337,6 +426,7 @@ int tv_object(u32 entry)
     for (int k = 0; k < 4; ++k) {
         s_cf[k][0] = (f[0] * (own + warm)) >> 8; s_cf[k][1] = (f[1] * own) >> 8; s_cf[k][2] = (f[2] * (own - warm)) >> 8;
     }
+    s_cf_ok = 1; s_cff_ok = 0;
     s_turn = 0;
     return 1;
 }
