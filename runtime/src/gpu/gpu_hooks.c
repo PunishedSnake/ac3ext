@@ -25,6 +25,17 @@ static int s_in_hud;
 #endif
 static int s_hud_x, s_hud_y, s_hud_w, s_hud_h, s_hud_squeeze, s_hud_lists;
 
+/* the projection's H, per frame (GROUND DETAIL's mip levels: gs_detail.c) */
+void display_view_h(int32_t h)
+{
+#ifdef AC3_GS
+    void gsb_set_view_h(int h);
+    gsb_set_view_h(h);
+#else
+    (void)h;
+#endif
+}
+
 /* the sun's screen point (centred PS1 pixels), per frame: kept by the
  * world's ordering table, as the HUD hint, so the frame drawn gets its own
  * (LIGHT SHAFTS, gs_post.c) */
@@ -151,7 +162,12 @@ static void near_flush(NearList *nl, int slot)
     const uint32_t first = nl->next;
     while (nl->next < nl->n && (int)nl->slot[nl->next] >= slot) nl->next++;
 #ifdef AC3_GS
-    if (nl->next > first) gsb_vu_far(&s_rs, nl->frame, &nl->tiles[first], (int)(nl->next - first));
+    if (nl->next > first) {
+        void gsb_vu_far_near(int near);
+        gsb_vu_far_near(1);   /* (the near ground: GROUND DETAIL, gs_detail.c) */
+        gsb_vu_far(&s_rs, nl->frame, &nl->tiles[first], (int)(nl->next - first));
+        gsb_vu_far_near(0);
+    }
 #endif
 }
 static inline NearList *near_of(uint32_t base)

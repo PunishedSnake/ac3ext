@@ -22,6 +22,10 @@
 ;   397+9q quad q, V4-8 of its words: (i0, i1, i2, i3), (u0, v0, -, -),
 ;          (u1, v1, -, -), (u2, v2, u3, v3), colours c0..c3, (material, cue vertex, -, -)
 ;   OUT    the GS packets, from 613 on
+;   8.y    (an integer) GROUND DETAIL: 0 none; else after each quad's strip
+;          the same strip again with S, T times k, under the tag at 600
+;          ((k, k, 1, 0) at 601: runtime/src/gs/gs_detail.c); the EE then
+;          sends 14 quads a chunk (26 qwords of output each), not 24
 		.vu
 		.align 4
 		.global	vu1_far_start
@@ -402,6 +406,45 @@ same:
 	NOP					NOP
 	NOP					sq VF22, 11(VI03)
 	; [sched end]
+	; GROUND DETAIL: the strip again, S and T times k, through context 1
+	NOP					ilw.y VI06, 8(VI00)
+	NOP					NOP
+	NOP					ibeq VI06, VI00, nodetail
+	NOP					NOP
+	NOP					lq VF26, 600(VI00)
+	NOP					lq VF27, 601(VI00)
+	NOP					lq VF28, 1(VI03)
+	NOP					lq VF29, 4(VI03)
+	NOP					sq VF26, 13(VI03)
+	mul.xy VF28, VF28, VF27			lq VF26, 7(VI03)
+	mul.xy VF29, VF29, VF27			NOP
+	NOP					NOP
+	NOP					NOP
+	mul.xy VF26, VF26, VF27			sq.xyz VF28, 14(VI03)
+	NOP					sq.xyz VF29, 17(VI03)
+	NOP					lq VF28, 10(VI03)
+	NOP					NOP
+	NOP					NOP
+	NOP					sq.xyz VF26, 20(VI03)
+	mul.xy VF28, VF28, VF27			lq VF29, 2(VI03)
+	NOP					lq VF26, 3(VI03)
+	NOP					sq VF29, 15(VI03)
+	NOP					sq VF26, 16(VI03)
+	NOP					sq.xyz VF28, 23(VI03)
+	NOP					lq VF29, 5(VI03)
+	NOP					lq VF26, 6(VI03)
+	NOP					lq VF28, 8(VI03)
+	NOP					sq VF29, 18(VI03)
+	NOP					sq VF26, 19(VI03)
+	NOP					sq VF28, 21(VI03)
+	NOP					lq VF29, 9(VI03)
+	NOP					lq VF26, 11(VI03)
+	NOP					lq VF28, 12(VI03)
+	NOP					sq VF29, 22(VI03)
+	NOP					sq VF26, 24(VI03)
+	NOP					sq VF28, 25(VI03)
+	NOP					iaddiu VI03, VI03, 13
+nodetail:
 	NOP					iaddiu VI03, VI03, 13
 next:
 	NOP					iaddiu VI02, VI02, 9

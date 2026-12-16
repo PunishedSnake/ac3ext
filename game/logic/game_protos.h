@@ -361,6 +361,7 @@ u32 flow_scene_machine(void);
 void flow_shutdown(void);
 void fog_table(s32 near, s32 far, u32 out);
 void fog_table_refresh(void);                 /* (VIEW DISTANCE changed: the table again) */
+void display_view_h(s32 h);   /* (the renderer: the projection's H) */
 void display_sun(u32 key, s32 x, s32 y, int on);   /* (the renderer: LIGHT SHAFTS; key: the world's ordering table) */
 void far_mesh_sun(s32 dx, s32 dy, s32 dz, u32 rgb, int ok);   /* (far_mesh.c: aerial perspective) */
 int far_land_hides_sun(s32 eye_x, s32 eye_y, s32 eye_z, s32 dir_x, s32 dir_y, s32 dir_z);   /* (far_mesh.c) */

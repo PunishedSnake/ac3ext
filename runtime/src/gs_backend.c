@@ -59,6 +59,7 @@
 #include "gs/gs_imgcache.c"
 #include "gs/gs_polygon.c"
 #include "gs/gs_native.c"
+#include "gs/gs_detail.c"
 #include "gs/gs_vu1_terrain.c"
 #include "gs/gs_vu1_far.c"
 #include "gs/gs_far_mesh.c"

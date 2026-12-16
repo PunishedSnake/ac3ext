@@ -20,6 +20,9 @@
 #include "ac3/far_vu.h"
 
 int gsb_vu_far_ok(void) { return g_gs_perspective && g_gs_zbuffer; }
+static int s_vuf_near;                   /* these are the near ground's tiles (TERRAIN DRAW VU1) */
+static int s_vuf_dblk = -1;               /* GROUND DETAIL's texture for this batch, -1: none */
+void gsb_vu_far_near(int near) { s_vuf_near = near; }
 
 #define VUF_CONSTS 13
 #define VUF_MAT0   13
@@ -28,6 +31,7 @@ int gsb_vu_far_ok(void) { return g_gs_perspective && g_gs_zbuffer; }
 #define VUF_VTX    141
 #define VUF_QUADS  397
 #define VUF_CHUNK  24                          /* (output from 613: 13 qwords a quad, EOP tags) */
+#define VUF_CHUNK_D 14                         /* with GROUND DETAIL: 26 qwords a quad; its tag and k at 600 */
 
 void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, int n)
 {
@@ -122,6 +126,10 @@ void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, in
         zbuf[m] = GS_SET_ZBUF(ZBUF_FBP, zpsm(), semi);
         prim[m] = GS_SET_PRIM(4, 1, 1, 0, semi, 0, 0, 1, 0);   /* strip, gouraud, ST and Q, context 2 */
     }
+    /* GROUND DETAIL on the near ground (gs_detail.c): context 1, and the
+     * detail strip's tag and k for vu1_far.vsm (600, 601) */
+    s_vuf_dblk = s_vuf_near ? detail_block() : -1;
+    if (s_vuf_dblk >= 0) detail_context(s_vuf_dblk);
     /* the frame's constants and materials (opaque m, fading nm + m) */
     pinned_slots = 0;
     if (f->fog) ad(GS_REG_FOGCOL, f->fogcol);   /* (only these quads set FGE) */
@@ -145,6 +153,7 @@ void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, in
     c[7][0] = f->A; c[7][1] = f->qmax; c[7][2] = f->K1; c[7][3] = f->K0;
     c[8][0] = f->farthest > f->fade_from ? 256.0f / (f->farthest - f->fade_from) : 0.0f;
     c[8][1] = 0.0f; c[8][2] = 121.0f; c[8][3] = f->farthest;
+    ((uint32_t *)c[8])[1] = s_vuf_dblk >= 0;   /* (GROUND DETAIL: a second strip a quad, gs_detail.c) */
     /* Z = vz c9.x + c9.y + c11.z / vz, min c11.w (gs_core.c, zval_sz / zval_far4) */
     /* (fog: XYZF2, whose Z sits 4 bits up: the Z constants x 16) */
     const float zk = (f->fog ? 16.0f : 1.0f) * s_zk;   /* (and x 256 with a Z24 buffer: XYZF2's Z is 24 bits) */
@@ -168,6 +177,16 @@ void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, in
             e[7].lo = GIF_TAG(4, 0, 1, pr & 0x7FF, 0, 3); e[7].hi = f->fog ? 0x412 : 0x512;   /* ST, RGBAQ, XYZ2 (fog: XYZF2) */
         }
     s_n += 1 + head_qw;
+    if (s_vuf_dblk >= 0) {
+        room(1 + 2);
+        qword *dq = &s_pkt[s_cur][s_n];
+        vif_qword(&dq[0], VIF_FLUSH, VIF_STCYCL11, VIF_NOP, VIF_UNPACK_V4_32(2, 600));
+        dq[1].lo = GIF_TAG(4, 0, 1, GS_SET_PRIM(4, 0, 1, 0, 1, 0, 0, 0, 0) & 0x7FF, 0, 3); dq[1].hi = f->fog ? 0x412 : 0x512;   /* strip, ST, blended, context 1 (the ground's XYZ register: XYZF2 with fog, F unused) */
+        float *kq = (float *)&dq[2];
+        kq[0] = kq[1] = DETAIL_K; kq[2] = 1.0f; kq[3] = 0.0f;
+        s_n += 3;
+    }
+    const uint32_t chunk = s_vuf_dblk >= 0 ? VUF_CHUNK_D : VUF_CHUNK;
     /* the tiles */
     for (int t = 0; t < n; t++) {
         const FarVuTile *tl = &tiles[t];
@@ -191,8 +210,8 @@ void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, in
         vif_qword(&h[4 + tl->nv], VIF_NOP, VIF_NOP, VIF_NOP, VIF_MSCAL(VU_FAR_PROG));
         s_n += 5 + (int)tl->nv;
         /* the quads, in chunks */
-        for (uint32_t q0 = 0; q0 < tl->nq; q0 += VUF_CHUNK) {
-            const uint32_t k = tl->nq - q0 < VUF_CHUNK ? tl->nq - q0 : VUF_CHUNK;
+        for (uint32_t q0 = 0; q0 < tl->nq; q0 += chunk) {
+            const uint32_t k = tl->nq - q0 < chunk ? tl->nq - q0 : chunk;
             room(2 + (int)(9 * k + 8) / 4 + 2);
             qword *qh = &s_pkt[s_cur][s_n];
             vif_qword(&qh[0], VIF_FLUSH, VIF_STCYCL11, VIF_NOP, VIF_UNPACK_V4_32(1, 4));

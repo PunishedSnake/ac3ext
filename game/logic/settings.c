@@ -68,6 +68,7 @@ const SettingInfo k_settings[SETTING_COUNT] = {
     [SET_TERRAIN_VARIETY] = { "TERRAIN VARIETY", "terrain_variety", PAGE_DISPLAY, 3, 2, k_variety },   /* (logic/terrain_variety.c) */
     [SET_TERRAIN_DRAW]  = { "TERRAIN DRAW",  "terrain_draw",  PAGE_DISPLAY, 2, 1, k_tdraw },     /* (logic/ports/exe_c/terrain_tiles.c) */
     [SET_MIPMAPS]       = { "MIPMAPS",       "mipmaps",       PAGE_DISPLAY, 2, 1, k_off_on },   /* (HD texture packs: runtime/src/gs/gs_texrep.c) */
+    [SET_GROUND_DETAIL] = { "GROUND DETAIL", "ground_detail", PAGE_DISPLAY, 2, 0, k_off_on },   /* (runtime/src/gs/gs_detail.c; off by default: see there) */
     [SET_FAR_DETAIL]    = { "FAR DETAIL",    "far_detail",    PAGE_DISPLAY, 2, 1, k_off_on },   /* (VIEW DISTANCE: logic/ports/exe_a/far_terrain.c) */
     [SET_PRECISION]     = { "PRECISION",     "precision",     PAGE_DISPLAY, 3, 0, k_precision },   /* (480 lines: runtime/src/gs/gs_core.c) */
     [SET_DRAWPATH]      = { "DRAW PATH",     "drawpath",      PAGE_HIDDEN,  3, 0, NULL },   /* (debug overlay, runtime/src/gs/gs_core.c) */

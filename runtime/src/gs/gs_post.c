@@ -34,10 +34,12 @@ void gsb_post_sun(int x, int y, int on) { s_sun_x = x; s_sun_y = y; s_sun_on = o
 static int s_post_fresh = 1;                  /* the history holds nothing yet */
 static int s_vis_h = 240;                     /* the lines last shown (PS1): the rows below are the game's scratch */
 
-/* at a frame's start: MOTION BLUR's two slots, kept or given back */
+/* at a frame's start: MOTION BLUR's two slots and GROUND DETAIL's one,
+ * kept or given back */
 static void post_frame_start(void)
 {
-    const int want = g_gs_mblur ? 2 : 0;
+    extern int g_gs_detail;
+    const int want = (g_gs_mblur ? 2 : 0) + (g_gs_detail ? 1 : 0);   /* (MOTION BLUR's two, GROUND DETAIL's on top: gs_detail.c) */
     if (want == s_post_slots) return;
     s_post_slots = want;
     s_post_fresh = 1;

@@ -197,6 +197,7 @@ void draw_passes(void)
      * than the world, so the 4:3 art is drawn a little wider (the radar round) */
     const s32 hud_sq = gte_widescreen_on ? k_hud_squeeze[g_setting[SET_HUD_WIDTH]] : 0x10000;
     display_hud_hint(mem_r32(mem_r32(G_WORLD) + 16) & 0x00FFFFFFu, x, y, width, height, hud_sq);
+    display_view_h(mem_r16s(mem_r32(mem_r32(G_WORLD) + 40) + 36));   /* (the projection: GROUND DETAIL's mip levels) */
 
     const bool clear = false /* PC setting */;
     const u32 cueSlope = gte_cfc2(27), cueOffset = gte_cfc2(28);

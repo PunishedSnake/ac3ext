@@ -84,6 +84,7 @@ void platform_settings_apply(void)
     g_gs_depth = g_setting[SET_DEPTH];
     { extern int g_gs_bloom, g_gs_mblur, g_gs_scanlines, g_gs_shafts;   /* (runtime/src/gs/gs_post.c) */
       g_gs_shafts = g_setting[SET_LIGHT_SHAFTS];
+      { extern int g_gs_detail; g_gs_detail = g_setting[SET_GROUND_DETAIL]; }
       g_gs_bloom = g_setting[SET_BLOOM]; g_gs_mblur = g_setting[SET_MOTION_BLUR]; g_gs_scanlines = g_setting[SET_SCANLINES]; }
     { extern int g_gs_imgcache; g_gs_imgcache = g_setting[SET_TEXCACHE]; }   /* (runtime/src/gs/gs_imgcache.c) */
     { extern int g_gs_mipmaps; g_gs_mipmaps = g_setting[SET_MIPMAPS]; }   /* (gs_texrep.c) */
