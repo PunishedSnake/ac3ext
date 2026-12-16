@@ -208,7 +208,14 @@ void display_far_band(s32 start, s32 end);   /* far terrain fade band, depth / 4
 int display_far_vu_ok(void);                  /* the far rings can go to VU1 (ac3/far_vu.h) */
 /* Shared coverage for the CPU outline and VU detail picker. */
 #define TERRAIN_GUARD_SCALE 1.10f
-extern u32 g_map_generation;
+extern u32 g_map_generation, g_grid_revision;
+void display_retire_geometry(void);
+
+/* Scenery has 16-bit vertex depths but only 4094 world buckets. Retain
+ * the real depth for GS Z and perspective even in the last bucket. */
+#define SCENERY_LIMIT 57344
+static inline u32 scenery_slot(u32 depth) { return AC3_MIN(depth >> 3, 4093u); }
+
 static inline u32 terrain_fade_band(int tile) { return tile ? 1u : 0u; }
 void display_far_vu(u32 ot_base, u32 ot_entry, const FarVuFrame *frame, const FarVuTile *tiles, u32 n);
 void model_native_flush(u32 ot, s32 slot, bool visible, u32 local_table);

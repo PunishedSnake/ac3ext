@@ -683,8 +683,10 @@ static int fm_sync(void)
     if (!s_grid || !s_models) return 0;
     const u32 table = mem_r32(world + 600);
     static int s_tv_baked = -1;
-    static u32 generation;
-    if (generation != g_map_generation || s_fm_key[0] != s_grid || s_fm_key[1] != s_models || s_fm_key[2] != table || s_tv_baked != tv_level()) {
+    static u32 generation, revision;
+    if (revision != g_grid_revision || generation != g_map_generation || s_fm_key[0] != s_grid || s_fm_key[1] != s_models || s_fm_key[2] != table || s_tv_baked != tv_level()) {
+        if (s_fm_key[0]) display_retire_geometry();
+        revision = g_grid_revision;
         s_fm_key[0] = s_grid; s_fm_key[1] = s_models; s_fm_key[2] = table;
         generation = g_map_generation;
         s_tv_baked = tv_level();

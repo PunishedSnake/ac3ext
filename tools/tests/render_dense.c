@@ -17,7 +17,9 @@ s32 gte_x_squeeze = 65536, gte_fog_shift;
 int tv_level(void) { return 0; }
 int tv_tile_pos(s32 *x, s32 *z) { return 0; }
 void tv_quad(const s32 x[4], const s32 z[4], u32 *a, u32 *b, u32 *c, u32 col[4]) { abort(); }
-static int dirty;
+#include "logic/ports/exe_c/model_prepare.c"
+static int dirty, retired;
+void display_retire_geometry(void) { ++retired; }
 void display_far_written(void) { ++dirty; }
 u32 mem_slow_read(u32 a, u32 n) { abort(); }
 void mem_slow_write(u32 a, u32 v, u32 n) { abort(); }
@@ -235,12 +237,22 @@ int main(void)
     colours();
     assert(terrain_fade_band(1) == 1 && terrain_fade_band(0) == 0);
     models_sync(1,2,3);
+    const s16 rot[9] = {2896,0,-2896, -1672,3344,-1672, 2365,2365,2365};
+    s32 origin[3];
+    /* L1 = 42000, but the centre is visible at about 24250 SZ. */
+    assert(scenery_origin((s32[]){14000,14000,14000}, rot, origin, 4096, 256, 160, 120));
+    assert(origin[2] == 24250 && scenery_slot(origin[2]) == 3031);
+    assert(scenery_origin((s32[]){24000,24000,24000}, rot, origin, 4096, 256, 160, 120));
+    assert(origin[2] > 32767 && scenery_slot(origin[2]) == 4093);
+    assert(!scenery_origin((s32[]){-14000,-14000,-14000}, rot, origin, 4096, 256, 160, 120));
+    assert(!scenery_origin((s32[]){60000,0,-30000}, rot, origin, 4096, 256, 160, 120));
+    s_vused = 3;
     s_model[1].addr = 42;
     models_sync(1,2,3);
-    assert(s_model[1].addr == 42);
+    assert(s_model[1].addr == 42 && !retired);
     ++g_map_generation;
     models_sync(1,2,3);
-    assert(!s_model[1].addr);
+    assert(!s_model[1].addr && retired == 1);
     bands();
     streams();
     thin_faces();

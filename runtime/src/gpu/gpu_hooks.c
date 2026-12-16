@@ -25,6 +25,14 @@ static int s_in_hud;
 #endif
 static int s_hud_x, s_hud_y, s_hud_w, s_hud_h, s_hud_squeeze, s_hud_lists;
 
+void display_retire_geometry(void)
+{
+#ifdef AC3_GS
+    void gsb_retire_geometry(void);
+    gsb_retire_geometry();
+#endif
+}
+
 /* far_terrain.c wrote into its vertex and quad pools, which the GS stream's
  * DMA reads in place (REF tags): the data cache goes back to memory first */
 void display_far_written(void)

@@ -322,7 +322,8 @@ u32 terrain_models(u32 entries, u32 work)
     for (u32 entry = entries; mem_r32(entry + 16); entry += 20) {
         const u32 model = mem_r32(entry + 16);
         g_tv_tile = tv_object((entry - entries) / 20);   /* TERRAIN VARIETY: the object's tint (terrain_variety.c) */
-        for (u32 axis = 0; axis < 3; ++axis) gte_ctc2(5 + axis, ((u32)(mem_r16s(entry + 8 + 2 * axis))));
+        for (u32 axis = 0; axis < 2; ++axis) gte_ctc2(5 + axis, (u32)mem_r16s(entry + 8 + 2 * axis));
+        gte_ctc2(7, mem_r32(entry + 12));
         terrain_project_vertices(mem_r32(model + 4), work);
         mem_w32(work + 560, mem_r32(model + 4) + 4);
         mem_w32(work + 8, mem_r32(model + 16));

@@ -273,6 +273,14 @@ static void gsb_drain(void)
     gs_dma_wait();
 }
 
+/* REF reads EE memory asynchronously. Retire both the pending chain and
+ * the previous submission before a map or replay patch recycles its data. */
+void gsb_retire_geometry(void)
+{
+    if (s_ref_qw) gsb_drain();
+    else gs_dma_wait();
+}
+
 static inline void ad(uint64_t reg, uint64_t val)
 {
     if (__builtin_expect(s_n + 5 >= PKT_QW, 0)) gsb_flush();      /* closes the tag */

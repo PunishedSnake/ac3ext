@@ -13,6 +13,24 @@
 #define K_SUBMESH_CALLBACKS (0x800B2C48u)
 #define K_AIRCRAFT_CALLBACKS (0x800B2C60u)
 
+/* The original Manhattan gate cuts through large, multipart scenery
+ * on diagonal approaches. Beyond it, project the origin without packing
+ * the world delta into signed GTE halfwords. The static entry has a spare
+ * halfword at +14, so its Z translation can use the full word at +12. */
+static int scenery_origin(const s32 v[3], const s16 r[9], s32 out[3],
+                          s32 radius, s32 h, s32 hw, s32 hh)
+{
+    for (int i = 0; i < 3; ++i)
+        out[i] = (s32)(((s64)r[3*i] * v[0] + (s64)r[3*i+1] * v[1] + (s64)r[3*i+2] * v[2]) >> 12);
+    if (out[2] <= 0 || out[2] >= SCENERY_LIMIT || h <= 0) return 0;
+    for (int i = 0; i < 2; ++i) {
+        if (out[i] < -32768 || out[i] > 32767) return 0;
+        const s32 half = i ? hh : hw;
+        if ((s64)AC3_ABS(out[i]) * h > (s64)half * out[2] + (s64)(h + half) * radius) return 0;
+    }
+    return 1;
+}
+
 /* 80067494 */
 u32 prepare_model_entries(u32 models, u32 display, u32 submeshes, u32 selectedAircraft, u32 otherAircraft, u32 statics, u32 hitList)
 {
@@ -73,8 +91,9 @@ u32 prepare_model_entries(u32 models, u32 display, u32 submeshes, u32 selectedAi
         const s32 dy = wrap_sub(mem_r32s(position + 4), mem_r32s(view + 8));
         const s32 dz = wrap_sub(mem_r32s(position + 8), mem_r32s(view + 12));
         const s32 distance = AC3_ABS(dx >> 10) + AC3_ABS(dy >> 10) + AC3_ABS(dz >> 10);
-        if (distance <= 139288) {
-            const u32 kind = mem_r8(display + 4);
+        const u32 kind = mem_r8(display + 4);
+        const int extra = distance > 139288;
+        if (!extra || (!(kind & 15) && g_native_polys && gte_fast_on && g_view_distance)) {
             if (kind & 15) {
                 const u32 thrust = mem_r32(0x800BD090u);
                 mem_w32(FRAME_AT(frame, 0x6C), thrust);
@@ -146,18 +165,32 @@ u32 prepare_model_entries(u32 models, u32 display, u32 submeshes, u32 selectedAi
                     }
                 }
             } else {
-                projectOrigin(dx >> 12, dy >> 12, dz >> 12);
+                const int wide = extra || (g_native_polys && gte_fast_on && g_view_distance &&
+                    (AC3_ABS(dx >> 12) >= 32768 || AC3_ABS(dy >> 12) >= 32768 || AC3_ABS(dz >> 12) >= 32768));
+                if (!extra) projectOrigin(dx >> 12, dy >> 12, dz >> 12);
                 mem_w8(statics, mem_r8(display + 1)); mem_w16(statics + 2, mem_r16(display + 2));
                 const u32 modelRef = mem_r32(models + 20) + 4 * mem_r8(display), model = mem_r32(modelRef);
                 mem_w32(statics + 4, modelRef); mem_w32(statics + 16, model);
                 tv_note_static((statics - statics0) / K_STATIC_STRIDE, mem_r32s(position) >> 12, mem_r32s(position + 8) >> 12);   /* (TERRAIN VARIETY) */
-                for (u32 axis = 0; axis < 3; ++axis) mem_w16(statics + 8 + 2 * axis, gte_mfc2(25 + axis));
-                if (screenVisible(((s32)(gte_mfc2(27))), mem_r16s(model + 2))) {
-                    {
-                        statics += K_STATIC_STRIDE;
-                        mem_w32(FRAME_AT(frame, 0xAC), statics);
-                    }
-                    appendHit();
+                s32 origin[3];
+                int visible;
+                if (wide) {
+                    if (!extra && screenVisible((s32)gte_mfc2(27), mem_r16s(model + 2))) appendHit();
+                    const s32 v[3] = { dx >> 12, dy >> 12, dz >> 12 };
+                    s16 r[9];
+                    for (int j = 0; j < 9; ++j) r[j] = mem_r16s(world + 76 + 2*j);
+                    visible = scenery_origin(v, r, origin, mem_r16(model + 2), projection, halfWidth, halfHeight);
+                } else {
+                    for (int j = 0; j < 3; ++j) origin[j] = (s32)gte_mfc2(25 + j);
+                    visible = screenVisible(origin[2], mem_r16s(model + 2));
+                }
+                if (visible) {
+                    mem_w16(statics + 8, (u32)origin[0]);
+                    mem_w16(statics + 10, (u32)origin[1]);
+                    mem_w32(statics + 12, (u32)origin[2]);
+                    statics += K_STATIC_STRIDE;
+                    mem_w32(FRAME_AT(frame, 0xAC), statics);
+                    if (!wide) appendHit();
                 }
             }
         }

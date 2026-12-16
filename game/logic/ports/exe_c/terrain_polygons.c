@@ -190,7 +190,7 @@ u32 terrain_polygon_list(u32 work, bool gouraud)
     /* Animated scenery shares the polygon format, but the distant ground
      * only replaces tiles. Keep scenery through the last world slot. */
     const u32 depth_span = native && !g_terrain_tiles && g_view_distance
-        ? 4094u * 8u - 121u : 0x777Fu;
+        ? 65535u - 121u : 0x777Fu;
     s32 fc[3] = { 0, 0, 0 };
     if (native) for (u32 c = 0; c < 3; ++c) fc[c] = (s32)gte_cfc2(21 + c);
     const s32 count = mem_r32s(list);
@@ -285,7 +285,7 @@ u32 terrain_polygon_list(u32 work, bool gouraud)
                 for (u32 k = 0; k < 4; ++k) f[k] = g_proj_frac[(indices >> (8 * k)) & 255u];
                 u16 vz[4];
                 for (u32 k = 0; k < 4; ++k) vz[k] = (u16)mem_r32(points[k] + 4);
-                display_native_poly(ot, (u32)nslot, w, gq ? 12 : 9, f, depth, 0, vz, terrain_fade_band(g_terrain_tiles));
+                display_native_poly(ot, scenery_slot((u32)depth), w, gq ? 12 : 9, f, depth, 0, vz, terrain_fade_band(g_terrain_tiles));
                 continue;
             }
             /* near polygons are subdivided: the original path below */

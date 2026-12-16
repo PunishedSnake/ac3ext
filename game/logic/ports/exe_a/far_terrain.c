@@ -73,7 +73,7 @@ static FtVertex s_vpool[FT_VPOOL];
 static FtQuad s_qpool[FT_QPOOL];
 static u32 s_vq[FT_QPOOL][FAR_VU_QUAD_WORDS] __attribute__((aligned(16)));   /* the same quads as words for VU1 (ac3/far_vu.h) */
 static float s_qc[FT_QPOOL][3];                 /* each quad's centre (model space) */
-u32 g_map_generation;
+u32 g_map_generation, g_grid_revision;
 static u32 s_vused, s_qused, s_key[3];
 static u32 s_mat_key[FAR_VU_MATS], s_nmat;   /* the map's quad materials (ids in s_vq) */
 static u8 s_mat_op[FAR_VU_MATS];
@@ -162,6 +162,7 @@ static void models_sync(u32 grid, u32 models, u32 table)
 {
     static u32 generation;
     if (generation == g_map_generation && s_key[0] == grid && s_key[1] == models && s_key[2] == table) return;
+    if (s_vused || s_qused) display_retire_geometry();
     generation = g_map_generation;
     s_key[0] = grid; s_key[1] = models; s_key[2] = table;
     for (u32 i = 0; i < 512; ++i) s_model[i].addr = 0;
