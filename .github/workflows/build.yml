@@ -60,6 +60,14 @@ jobs:
         with:
           path: .ac3resub/ps2dev
           key: ps2dev-${{ runner.os }}-${{ runner.arch }}-${{ steps.week.outputs.week }}
+      - name: Check terrain, list order and model projection on the host
+        if: runner.os == 'Linux'
+        run: |
+          flags=(-std=gnu11 -O2 -ffunction-sections -fdata-sections -fno-strict-aliasing -Igame -Igame/include -Iruntime/include -Wl,--gc-sections)
+          gcc "${flags[@]}" tools/tests/render_dense.c game/platform/gte.c game/core/mem.c -lm -o /tmp/render_dense
+          gcc "${flags[@]}" tools/tests/render_walk.c -o /tmp/render_walk
+          /tmp/render_dense
+          /tmp/render_walk
       - name: Compile the game through the launcher
         run: python3 ac3resub.py --source . fetch
       - name: Package
@@ -68,6 +76,26 @@ jobs:
         with:
           name: ac3native-${{ matrix.os }}
           path: dist/
+
+      # Keep the no-log hardware build separate from the launcher package.
+      - name: Build for a real PS2
+        if: runner.os == 'Linux' && !startsWith(github.ref, 'refs/tags/')
+        run: |
+          sdk=$(find "$AC3RESUB_HOME/ps2dev" -type d -name ps2sdk -print -quit)
+          test -f "$sdk/samples/Makefile.pref"
+          export PS2SDK="$sdk" PS2DEV="${sdk%/*}"
+          export PATH="$PS2DEV/bin:$PS2DEV/ee/bin:$PS2DEV/iop/bin:$PS2DEV/dvp/bin:$PATH"
+          make -f Makefile.native CONSOLE=1 BUILD=build/console -j4
+          cd build/console
+          sha256sum ac3native.elf > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux' && !startsWith(github.ref, 'refs/tags/')
+        with:
+          name: ac3native-console
+          if-no-files-found: error
+          path: |
+            build/console/ac3native.elf
+            build/console/SHA256SUMS
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
