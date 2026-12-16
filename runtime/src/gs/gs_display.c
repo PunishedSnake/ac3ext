@@ -147,7 +147,7 @@ static void finish_frame(void)
 {
     gsb_vu_close();
     close_direct();
-    if (s_stream_finished && !s_n && !s_after_vu) {
+    if (s_stream_finished && s_n <= 1 && !s_cnt && !s_after_vu) {
 #ifdef AC3_NATIVE_PS2
         hw_stats.reused_fences++;
 #endif

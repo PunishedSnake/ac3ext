@@ -31,7 +31,7 @@ void gsb_vu_far_near(int near) { s_vuf_near = near; }
 #define VUF_VTX    141
 #define VUF_QUADS  397
 #define VUF_CHUNK  24                          /* (output from 613: 13 qwords a quad, EOP tags) */
-#define VUF_CHUNK_D 14                         /* with GROUND DETAIL: 26 qwords a quad; its tag and k at 600 */
+#define VUF_CHUNK_D 12                         /* with GROUND DETAIL: 26 qwords a quad; its tag and k at 600 */
 
 void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, int n)
 {
@@ -192,26 +192,34 @@ void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, in
         const FarVuTile *tl = &tiles[t];
         if (!tl->nq || !tl->nv || tl->nv > 256) continue;
         const uint32_t matbase = tl->fade ? (uint32_t)nm : 0u;
-        /* the vertices, transformed in place */
-        room(3 + (int)tl->nv + 2);
+        /* the vertices, transformed in place: read where they lie by the DMA
+         * (a REF tag, gs_core.c), not copied */
+        room(3 + 2 + 1);
         qword *h = &s_pkt[s_cur][s_n];
         vif_qword(&h[0], VIF_FLUSH, VIF_STCYCL11, VIF_NOP, VIF_UNPACK_V4_32(2, 3));
         float *o = (float *)&h[1];
         o[0] = tl->o[0]; o[1] = tl->o[1]; o[2] = tl->o[2]; o[3] = tl->fade ? 1.0f : 0.0f;
         uint32_t *cnt = (uint32_t *)&h[2];
         cnt[0] = tl->nv; cnt[1] = 0; cnt[2] = 0; cnt[3] = matbase;
-        vif_qword(&h[3], VIF_NOP, VIF_NOP, VIF_NOP, VIF_UNPACK_V4_32(tl->nv, VUF_VTX));
-        {   /* (both 16-byte aligned: lq / sq) */
-            typedef unsigned int u128v __attribute__((mode(TI)));
-            const u128v *src = (const u128v *)tl->verts;
-            u128v *dst = (u128v *)&h[4];
-            for (uint32_t i = 0; i < tl->nv; i++) dst[i] = src[i];
-        }
-        vif_qword(&h[4 + tl->nv], VIF_NOP, VIF_NOP, VIF_NOP, VIF_MSCAL(VU_FAR_PROG));
-        s_n += 5 + (int)tl->nv;
-        /* the quads, in chunks */
+        s_n += 3;
+        dma_ref(tl->verts, (int)tl->nv, VIF_NOP, VIF_UNPACK_V4_32(tl->nv, VUF_VTX));
+        vif_qword(&s_pkt[s_cur][s_n++], VIF_NOP, VIF_NOP, VIF_NOP, VIF_MSCAL(VU_FAR_PROG));
+        /* the quads, in chunks: whole groups of four by reference (nine
+         * qwords each, aligned: far_terrain.c), the rest copied */
+        const int quads_ref = ((uintptr_t)tl->quads & 15) == 0;
         for (uint32_t q0 = 0; q0 < tl->nq; q0 += chunk) {
             const uint32_t k = tl->nq - q0 < chunk ? tl->nq - q0 : chunk;
+            if (quads_ref && !(k & 3)) {
+                room(2 + 1 + 1);
+                qword *qh = &s_pkt[s_cur][s_n];
+                vif_qword(&qh[0], VIF_FLUSH, VIF_STCYCL11, VIF_NOP, VIF_UNPACK_V4_32(1, 4));
+                uint32_t *cq = (uint32_t *)&qh[1];
+                cq[0] = tl->nv; cq[1] = k; cq[2] = 1; cq[3] = matbase;
+                s_n += 2;
+                dma_ref(&tl->quads[FAR_VU_QUAD_WORDS * q0], (int)(9 * k / 4), VIF_NOP, VIF_UNPACK(0x6E, 9 * k, 1, VUF_QUADS));
+                vif_qword(&s_pkt[s_cur][s_n++], VIF_NOP, VIF_NOP, VIF_NOP, VIF_MSCAL(VU_FAR_PROG));
+                continue;
+            }
             room(2 + (int)(9 * k + 8) / 4 + 2);
             qword *qh = &s_pkt[s_cur][s_n];
             vif_qword(&qh[0], VIF_FLUSH, VIF_STCYCL11, VIF_NOP, VIF_UNPACK_V4_32(1, 4));

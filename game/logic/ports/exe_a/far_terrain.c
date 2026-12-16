@@ -71,7 +71,7 @@ typedef struct { u32 addr, v0, q0; u16 nv, nq; u8 mat_over; } FtModel;   /* mat_
 static FtModel s_model[512];
 static FtVertex s_vpool[FT_VPOOL];
 static FtQuad s_qpool[FT_QPOOL];
-static u32 s_vq[FT_QPOOL][FAR_VU_QUAD_WORDS];   /* the same quads as words for VU1 (ac3/far_vu.h) */
+static u32 s_vq[FT_QPOOL][FAR_VU_QUAD_WORDS] __attribute__((aligned(16)));   /* the same quads as words for VU1 (ac3/far_vu.h) */
 static float s_qc[FT_QPOOL][3];                 /* each quad's centre (model space) */
 static u32 s_vused, s_qused, s_key[3];
 static u32 s_mat_key[FAR_VU_MATS], s_nmat;   /* the map's quad materials (ids in s_vq) */
@@ -91,6 +91,8 @@ static const FtModel *model_of(u32 index, u32 addr)
         s32 n = mem_r32s(mem_r32(addr + (gouraud ? 16 : 12)));
         nq += (u32)(n < 0 ? 0 : n > 4096 ? 4096 : n);
     }
+    s_qused = (s_qused + 3) & ~3u;   /* (a model's quads start on 16 bytes: the renderer's DMA reads them in place) */
+    display_far_written();           /* (and the cache is written back before it does: gs_core.c) */
     if (s_vused + nverts > FT_VPOOL || s_qused + nq > FT_QPOOL) return NULL;
     m->addr = addr; m->v0 = s_vused; m->q0 = s_qused; m->nv = (u16)nverts; m->nq = 0; m->mat_over = 0;
     for (u32 g = 0; 3 * g < nverts; ++g) {

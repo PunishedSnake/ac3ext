@@ -123,7 +123,18 @@ static int s_img_slots;           /* 1: the image cache (gs_imgcache.c) borrows 
 #define PKT_QW 16384
 typedef struct { uint64_t lo, hi; } __attribute__((aligned(16))) qword;
 static qword s_pkt[2][PKT_QW] __attribute__((aligned(64)));
-static int s_cur, s_n;                    /* current buffer, qwords used */
+/* The stream goes to VIF1 as a DMA chain (source chain mode, tags sent:
+ * TTE), so that bulk data already in EE memory (the far land's vertices and
+ * quads) is read by the DMA controller where it lies (REF tags) instead of
+ * being copied into the stream by the EE. What the EE writes sits under CNT
+ * tags: s_pkt[s_cnt] is the open one (a placeholder until it is closed with
+ * its count); a tag's upper 64 bits go to the VIF as two VIF codes (NOPs,
+ * or a REF's UNPACK). An END tag closes the chain at each send. */
+static int s_cur, s_n = 1;                /* current buffer, qwords used (s_pkt[s_cur][0]: the first CNT tag) */
+static int s_cnt;                         /* index of the open CNT tag */
+static uint32_t s_ref_qw;                 /* qwords the open chain reads by reference (hw_stats) */
+static int s_ref_dirty;                   /* referenced data was written since the last cache write-back */
+void gsb_ref_written(void) { s_ref_dirty = 1; }
 static int s_tag;                         /* index of the open A+D tag, -1 = none */
 static int s_dir = -1;                    /* index of the open DIRECT segment's VIF header, -1 = none */
 static int s_after_vu;                    /* the last thing in the stream was a VU1 batch */
@@ -145,6 +156,13 @@ static inline void vif_qword(qword *q, uint32_t w0, uint32_t w1, uint32_t w2, ui
 {
     q->lo = (uint64_t)w0 | (uint64_t)w1 << 32;
     q->hi = (uint64_t)w2 | (uint64_t)w3 << 32;
+}
+#define DMA_TAG(id, qwc, addr) ((uint64_t)(qwc) | (uint64_t)(id) << 28 | (uint64_t)(uint32_t)(addr) << 32)
+enum { DMA_REFE = 0, DMA_CNT = 1, DMA_REF = 3, DMA_END = 7 };
+static inline void cnt_close(void)
+{
+    s_pkt[s_cur][s_cnt].lo = DMA_TAG(DMA_CNT, s_n - s_cnt - 1, 0);
+    s_pkt[s_cur][s_cnt].hi = 0;                                  /* (VIF NOP, NOP) */
 }
 
 static void gsb_vu_close(void);            /* gs_vu1.c: end the open VU1 batch */
@@ -195,21 +213,42 @@ void gsb_flush(void)
     ZONE(Z_G_FLUSH);
     gsb_vu_close();
     close_direct();
-    if (!s_n) return;
-#ifdef AC3_TEST_SCRIPT
+    if (s_n <= 1 && s_cnt == 0) return;
+    cnt_close();
+    s_pkt[s_cur][s_n].lo = DMA_TAG(DMA_END, 0, 0); s_pkt[s_cur][s_n].hi = 0;
+    s_n++;
+#if defined(AC3_TEST_SCRIPT) && !defined(AC3_PROF_NATIVE)   /* (profile builds measure the renderer, not its checker) */
     gs_packet_check(s_pkt[s_cur], s_n);
 #endif
     gs_dma_wait();
-    /* libdma writes back exactly the submitted range. */
-    dma_channel_send_normal(DMA_CHANNEL_VIF1, s_pkt[s_cur], s_n, 0, 0);
+    /* the referenced data too must be in memory, not in the data cache:
+     * written back once after it changes (gsb_ref_written), not per send */
+    if (s_ref_qw && s_ref_dirty) { FlushCache(0); s_ref_dirty = 0; }
+    dma_channel_send_chain(DMA_CHANNEL_VIF1, s_pkt[s_cur], s_n, DMA_FLAG_TRANSFERTAG, 0);
 #ifdef AC3_NATIVE_PS2
     hw_stats.packets++;
     hw_stats.send_qwords += s_n;
+    hw_stats.ref_qwords += s_ref_qw;
 #endif
     s_stream_finished = 0;
     s_dma_busy = 1;
     s_cur ^= 1;
-    s_n = 0;
+    s_n = 1; s_cnt = 0; s_ref_qw = 0;
+}
+
+/* qwc qwords at data (16-byte aligned, in EE memory, unchanged until the
+ * stream has been sent: gs_dma_wait), read by the DMA controller in place,
+ * after the two VIF codes v0, v1 (an UNPACK for them, say). The codes must
+ * leave the VIF expecting no more data than qwc qwords hold. */
+static void dma_ref(const void *data, int qwc, uint32_t v0, uint32_t v1)
+{
+    if (s_n + 4 >= PKT_QW) gsb_flush();
+    cnt_close();
+    s_pkt[s_cur][s_n].lo = DMA_TAG(DMA_REF, qwc, (uint32_t)(uintptr_t)data & 0x7FFFFFF0u);
+    s_pkt[s_cur][s_n].hi = (uint64_t)v0 | (uint64_t)v1 << 32;
+    s_n++;
+    s_cnt = s_n++;                                               /* the next CNT, open */
+    s_ref_qw += (uint32_t)qwc;
 }
 
 static inline void room(int qw)

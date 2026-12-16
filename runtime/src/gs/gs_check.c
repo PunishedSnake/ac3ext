@@ -127,7 +127,29 @@ static void chk_gif(const qword *q, int n)
 
 /* the VIF1 stream of n qwords: VIF codes, UNPACK and MPG data skipped,
  * DIRECT segments checked */
+/* the chain (gs_core.c: CNT, REF, END tags) as the one stream the VIF sees:
+ * each tag's two VIF codes as a qword (NOP, NOP, code, code), then its data */
+static qword s_chk_lin[1 << 17];
+static void gs_vif_check(const qword *pkt, int n);
 static void gs_packet_check(const qword *pkt, int n)
+{
+    int o = 0;
+    for (int i = 0; i < n; ) {
+        const uint64_t tag = pkt[i].lo;
+        const int qwc = (int)(tag & 0xFFFF), id = (int)((tag >> 28) & 7);
+        if (o + 1 + qwc > (int)(sizeof s_chk_lin / 16)) { chk_report("DMA: chain too long to check", 0, (uint32_t)tag); return; }
+        s_chk_lin[o].lo = 0; s_chk_lin[o].hi = pkt[i].hi; o++;
+        if (id == 1) {                                      /* CNT: the data follows the tag */
+            if (i + 1 + qwc > n) { chk_report("DMA: CNT past the buffer's end", 0, (uint32_t)tag); return; }
+            memcpy(&s_chk_lin[o], &pkt[i + 1], (size_t)qwc * 16); o += qwc; i += 1 + qwc;
+        } else if (id == 3) {                               /* REF: the data elsewhere */
+            memcpy(&s_chk_lin[o], (const void *)(uintptr_t)(uint32_t)(tag >> 32), (size_t)qwc * 16); o += qwc; i += 1;
+        } else if (id == 7) { i += 1; if (i != n) chk_report("DMA: END before the buffer's end", 0, (uint32_t)i); break; }
+        else { chk_report("DMA: unexpected tag", 0, (uint32_t)tag); return; }
+    }
+    gs_vif_check(s_chk_lin, o);
+}
+static void gs_vif_check(const qword *pkt, int n)
 {
     const uint32_t *w = (const uint32_t *)pkt;
     const int nw = n * 4;

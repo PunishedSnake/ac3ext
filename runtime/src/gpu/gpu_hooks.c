@@ -25,6 +25,16 @@ static int s_in_hud;
 #endif
 static int s_hud_x, s_hud_y, s_hud_w, s_hud_h, s_hud_squeeze, s_hud_lists;
 
+/* far_terrain.c wrote into its vertex and quad pools, which the GS stream's
+ * DMA reads in place (REF tags): the data cache goes back to memory first */
+void display_far_written(void)
+{
+#ifdef AC3_GS
+    void gsb_ref_written(void);
+    gsb_ref_written();
+#endif
+}
+
 /* the projection's H, per frame (GROUND DETAIL's mip levels: gs_detail.c) */
 void display_view_h(int32_t h)
 {
