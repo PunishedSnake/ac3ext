@@ -8,8 +8,14 @@ logs at each mission's start (mission_records_dump in
 game/logic/mission_init.c; run each mission with the hidden setting
 research_mission=N+1, see docs/MISSION_BUILDER.md). Prints:
 
-  - the tile sets (by the hash of their tile models), each with its maps
-    (by the hash of the grid) and the missions on them;
+  - the tile sets, each with its maps (by the hash of the grid) and the
+    missions on them. A tile set is a group of missions whose tile models
+    mostly have the same geometry (the "tile geo" lines: one hash per model,
+    of its counts and vertices; the GPU packets are left out, as the game
+    sets their texture placement and colours per mission). Two missions
+    share a set when at least SAME (80%) of the models present in both
+    agree; each set lists, per mission, the models that differ from the
+    set's first mission (mission-specific variants);
   - per mission: aircraft and ground unit counts, the AI modes used, the
     aircraft models and their sides;
   - with --fields: for each byte of the aircraft, AI, type and performance
@@ -27,6 +33,9 @@ AI_MODES = {0: 'default', 1: 'default (1)', 2: 'attack unit', 3: 'default (3)', 
             7: 'special', 8: 'wait end', 9: 'chase', 10: 'chase'}
 
 
+SAME = 0.8
+
+
 def parse(path):
     m = {'air': [], 'ground': [], 'bytes': collections.defaultdict(list)}
     for line in open(path, errors='replace'):
@@ -37,10 +46,21 @@ def parse(path):
         if g:
             m['mission'], m['areas'], m['links'], m['na'], m['ng'] = map(int, g.groups())
             continue
-        g = re.match(r'msn: map grid (\w+) \((\d+) tiles used\), tile set (\w+) \((\d+) models\), air models (-?\d+), ground models (-?\d+), records (-?\d+)', line)
+        g = re.match(r'msn: map grid (\w+) \((\d+) tiles used\), (\d+) tile models, air models (-?\d+), ground models (-?\d+), records (-?\d+)', line)
+        if g and 'grid' not in m:
+            m['grid'], m['tiles_used'], m['set_models'], m['air_models'], m['ground_models'], m['records'] = (
+                g.group(1), int(g.group(2)), int(g.group(3)), int(g.group(4)), int(g.group(5)), int(g.group(6)))
+            continue
+        g = re.match(r'msn: tile geo +(\d+):((?: [0-9A-F]{8}){16})', line)
         if g:
-            m['grid'], m['tiles_used'], m['set'], m['set_models'], m['air_models'], m['ground_models'], m['records'] = (
-                g.group(1), int(g.group(2)), g.group(3), int(g.group(4)), int(g.group(5)), int(g.group(6)), int(g.group(7)))
+            geo = m.setdefault('geo', {})
+            base = int(g.group(1))
+            if base in geo.get('_bases', ()):   # (a mission that logs twice: keep the first)
+                continue
+            geo.setdefault('_bases', set()).add(base)
+            for j, h in enumerate(g.group(2).split()):
+                if h != '00000000':
+                    geo[base + j] = h
             continue
         g = re.match(r'msn: air (\d+): side (\d+) model (\d+) hp\? (\d+) pos (-?\d+) (-?\d+) (-?\d+) .* flags (\w+) type (\d+) beh (\d+)', line)
         if g:
@@ -72,15 +92,33 @@ def main():
             continue
         missions.setdefault(m['mission'], m)   # (a mission without records falls back to Mission 1: keep the first)
 
+    for m in missions.values():
+        m['geo'] = {k: v for k, v in m.get('geo', {}).items() if k != '_bases'}
+    order = sorted(missions)
+    leader = {}                       # mission -> the first mission of its set
+    for k in order:
+        g = missions[k]['geo']
+        for first in dict.fromkeys(leader.values()):
+            f = missions[first]['geo']
+            both = set(g) & set(f)
+            if g and both and sum(g[i] == f[i] for i in both) >= SAME * len(both):
+                leader[k] = first
+                break
+        else:
+            leader[k] = k
     sets = collections.defaultdict(lambda: collections.defaultdict(list))
-    for k, m in sorted(missions.items()):
-        sets[m.get('set', '?')][m.get('grid', '?')].append(k)
-    print(f'{len(missions)} missions, {len(sets)} tile sets\n')
-    for s, maps in sets.items():
-        any_m = missions[next(iter(maps.values()))[0]]
-        print(f'tile set {s} ({any_m.get("set_models", "?")} models): {len(maps)} map(s)')
+    for k in order:
+        sets[leader[k]][missions[k].get('grid', '?')].append(k)
+    print(f'{len(missions)} missions, {len(sets)} tile sets, {len({m.get("grid") for m in missions.values()})} maps\n')
+    for first, maps in sets.items():
+        f = missions[first]['geo']
+        print(f'tile set {len([s for s in sets if s <= first])} (first mission {first}, {len(f)} models): {len(maps)} map(s)')
         for g, ks in maps.items():
             print(f'  map {g} ({missions[ks[0]].get("tiles_used", "?")} tiles used): missions {", ".join(map(str, ks))}')
+        for k in (k for ks in maps.values() for k in ks if k != first):
+            gk = missions[k]['geo']
+            diff = sorted(i for i in set(gk) | set(f) if gk.get(i) != f.get(i))
+            print(f'    mission {k}: {len(diff)} model(s) differ' + (f' ({", ".join(map(str, diff[:12]))}{" ..." if len(diff) > 12 else ""})' if diff else ''))
     print()
     print('mission  air  gnd  areas links  air models  ground models  AI modes (aircraft)          sides (allied/enemy/neutral)')
     for k, m in sorted(missions.items()):

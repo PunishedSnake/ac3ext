@@ -717,22 +717,37 @@ void mission_records_dump(void)
         dump_bytes("ground type", i, mem_r32(K_MG + 0x94) + 16 * mem_r8(d + 32), 16);
         dump_bytes("ground route", i, mem_r32(K_MG + 0x98) + 48 * mem_r8(d + 34), 48);
     }
-    {   /* which map and tile set: hashes of the grid and of the tile models' first bytes; the packs' model counts */
+    {   /* which map and tile set. The grid hash names the map. A tile model is a header (word 0 the counts;
+           words 1-4 pointers: vertices, self, GPU packets, end), the vertices (s16, position-independent) and
+           the GPU packets, whose texture page, CLUT, UVs and colours the game sets per mission (VRAM placement,
+           time-of-day tint): so a model's identity is the hash of word 0 and its vertices, and two missions share
+           a tile set when most of their models' hashes agree. One line per 16 models; 0 = no model. */
         const u32 wo = mem_r32(G_WORLD), grid = mem_r32(wo + 584), models = mem_r32(wo + 588), sc = mem_r32(G_SCENE);
-        u32 gh = 2166136261u, th = 2166136261u, used[16] = { 0 }, nused = 0, nmodels = 0;
+        u32 gh = 2166136261u, used[16] = { 0 }, nused = 0, nmodels = 0, geo[16];
         if (grid) for (u32 k = 0; k < 256 * 256; ++k) {
             const u32 v = mem_r16(grid + 2 * k) & 511u;
             gh = (gh ^ v) * 16777619u;
             if (!(used[v >> 5] & (1u << (v & 31)))) { used[v >> 5] |= 1u << (v & 31); ++nused; }
         }
-        if (models) for (u32 k = 1; k < 512; ++k) {
-            const u32 m = mem_r32(models + 4 * k);
-            if (m < 0x80000000u || m >= 0x80200000u) continue;
-            ++nmodels;
-            for (u32 b = 0; b < 32; ++b) th = (th ^ mem_r8(m + b)) * 16777619u;
+        for (u32 k = 0; k < 512; ++k) {
+            const u32 m = (models && k) ? mem_r32(models + 4 * k) : 0;
+            u32 h = 0;
+            if (m >= 0x80000000u && m < 0x80200000u) {
+                const u32 v0 = mem_r32(m + 4), v1 = mem_r32(m + 12);
+                h = (2166136261u ^ mem_r32(m)) * 16777619u;
+                if (v0 >= m && v1 >= v0 && v1 < m + 0x10000u)
+                    for (u32 a = v0; a < v1; a += 4) h = (h ^ mem_r32(a)) * 16777619u;
+                if (!h) h = 1;
+                ++nmodels;
+            }
+            geo[k & 15] = h;
+            if ((k & 15) == 15)
+                rt_log("msn: tile geo %3u: %08X %08X %08X %08X %08X %08X %08X %08X %08X %08X %08X %08X %08X %08X %08X %08X\n",
+                       (unsigned)(k - 15), geo[0], geo[1], geo[2], geo[3], geo[4], geo[5], geo[6], geo[7],
+                       geo[8], geo[9], geo[10], geo[11], geo[12], geo[13], geo[14], geo[15]);
         }
-        rt_log("msn: map grid %08X (%u tiles used), tile set %08X (%u models), air models %d, ground models %d, records %d\n",
-               (unsigned)gh, (unsigned)nused, (unsigned)th, (unsigned)nmodels, (int)(mem_r32s(sc + 0x103C) / 4), (int)mem_r32s(sc + 0x1044),
+        rt_log("msn: map grid %08X (%u tiles used), %u tile models, air models %d, ground models %d, records %d\n",
+               (unsigned)gh, (unsigned)nused, (unsigned)nmodels, (int)(mem_r32s(sc + 0x103C) / 4), (int)mem_r32s(sc + 0x1044),
                (int)mem_r16s(0x800B0B08u + 2u * (u32)mem_r16s(sc + 908)));
     }
     for (u32 i = 0; i < mem_r8(K_MG + 0x46); ++i) dump_bytes("area", i, mem_r32(K_MG + 0x54) + 12 * i, 12);

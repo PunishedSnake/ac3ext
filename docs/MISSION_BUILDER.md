@@ -166,10 +166,28 @@ What the values settle (confidence raised to **known** where marked):
   position as three words from 4, type and route indexes at 32-35
   **likely**.
 
-The tile set identity: the tile models' contents hold load-relative
-addresses, so the same map shows different model hashes; maps are told
-apart by the grid. Which maps share one tile set (the same textures and
-models): **open**, to be read from the packs' model tables.
+Tile sets (**known**, from the same run): a tile model is a header (word 0
+the counts; words 1-4 pointers to the vertices, itself, the GPU packets and
+the end), the vertices (s16) and the GPU packets. The game writes each
+packet's texture page, CLUT, UVs and colours per mission (where the
+textures landed in VRAM, and a time-of-day tint), so the same tile looks
+different in memory from mission to mission; its geometry does not. The
+dump logs one geometry hash per model ("tile geo" lines: the counts and
+the vertices) and the catalogue groups missions whose models mostly agree:
+
+- **36 tile sets** behind the 42 maps; a set is used by up to six missions
+  (the Mission 7 set by five, all with identical geometry);
+- seven sets carry two or three maps: the same tiles laid out differently
+  (for example the Mission 10 set, on missions 10, 25 and 40);
+- missions on a shared set swap a few models of their own (0 to 31, often
+  a handful: damaged or added buildings); two missions on the Mission 15
+  map replace 64, a larger variant of the same place;
+- the single-tile map of missions 42 and 58 comes with two different model
+  packs.
+
+For the Mission Builder this means a "tileset" choice is one of the 36
+sets (its first mission's pack provides the models), and a mission's own
+variant models come with its pack when a map is picked.
 
 ## The editor
 
