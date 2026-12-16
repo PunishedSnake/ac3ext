@@ -75,6 +75,18 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 # Japanese v1.1 (SLPS-02020 / SLPS-02021): the discs the game code is.
 V11_MD5 = {1: '30f7dce98b6901290cb26c9baf27268f', 2: '50760963ae8a26ea0188b165f05b33a1'}
+# The same discs checked 64 MB at a time (MD5, first 8 bytes), so a piece that
+# reads wrong can be read again on its own (see check_v11).
+CHUNK = 64 << 20
+V11_SIZE = {1: 716287488, 2: 723813888}
+V11_CHUNKS = {
+    1: ['9de27392c1ec9217', 'ff38f17f57eab5a7', '71e30e0e2555da2a', '0dd4582632ff49a0', '4b0af00bd578e294', '8dee7d479541a763',
+        'c4035000c7d5e869', '9d41ece9d9cc7820', '3f91e2cfe41b33a7', 'b4391850cefab6f0', '11669f96098e69c7'],
+    2: ['cb8cc2ecb27f262b', '4622f16d48fbcbbe', '052bd8b46f706d60', '54f46082684b1b8f', 'abf0cd6355e88178', '29a3b88556cd3f46',
+        'eb34b74e81173aa1', '974273e5f75d0bb8', '4d2899d183464ce4', '141e779aeed1add2', 'fad0dc387f1593ef'],
+}
+# Reads that came back wrong and right on a second try, this run (see misread).
+MISREADS = []
 
 # Names for patch sets the tool recognises (by the patch's key, see key_of).
 KNOWN = [
@@ -117,6 +129,47 @@ def die(msg):
     sys.exit(1)
 
 
+def misread(what):
+    """A read that gave different bytes from the same unchanged file: the file
+    is fine, the computer returned wrong data (most often unstable memory, e.g.
+    an XMP / EXPO profile, or a failing drive or USB link)."""
+    MISREADS.append(what)
+    print(f'  warning: {what} read wrong and right on a second try: this computer returned wrong data '
+          '(see the note at the end)')
+
+
+def _chunk_md5(f, i):
+    f.seek(i * CHUNK)
+    return hashlib.md5(f.read(CHUNK)).hexdigest()[:16]
+
+
+def check_v11(path, n, quiet=False):
+    """True if path is the Japanese v1.1 image of disc n. Checked 64 MB at a
+    time; a piece that does not match is read again (three more times): if it
+    matches then, the image is v1.1 and the first read was wrong. A piece that
+    never matches is a real difference, reported unless quiet."""
+    if os.path.getsize(path) != V11_SIZE[n]:
+        return False
+    ref = V11_CHUNKS[n]
+    with open(path, 'rb') as f:
+        bad = [i for i in range(len(ref)) if _chunk_md5(f, i) != ref[i]]
+        if not bad:
+            return True
+        if len(bad) > 2:    # (another edition or a changed image: no point reading it again)
+            return False
+        still = []
+        for i in bad:
+            if any(_chunk_md5(f, i) == ref[i] for _ in range(3)):
+                misread(f'disc {n}, bytes {i * CHUNK:,} to {min((i + 1) * CHUNK, V11_SIZE[n]):,},')
+            else:
+                still.append(i)
+    if still and not quiet:
+        print(f'  {len(still)} piece(s) of 64 MB differ from v1.1 on every read (from byte ' +
+              ', '.join(f'{i * CHUNK:,}' for i in still) + '): if this file was not changed, '
+              'this computer is reading it wrong (run the build again to see if it moves)')
+    return not still
+
+
 def md5_of(path, progress=None):
     h = hashlib.md5()
     with open(path, 'rb') as f:
@@ -143,39 +196,58 @@ def xdelta_apply(patch, source, out):
     return True
 
 
+def _other_disc(err, windows):
+    """A patch for another disc (or edition) fails at once: on its first
+    window's checksum, or the source is too short. A checksum failure later
+    on means the patch fit until then: the data read wrong."""
+    return 'too short' in err or ('checksum mismatch' in err and windows == 0)
+
+
 def which_disc(patch, d1, d2, out):
     """(disc number or 0, whether it converts to v1.1) for a patch. A patch
-    for the other disc fails on its first window's checksum; any other
-    failure is reported and tried once more (one translation of three or
-    four was turned down at random on Windows, a different one each run)."""
-    for attempt in (1, 2):
-        why = []
+    for the other disc fails on its first window's checksum. Any other
+    failure (a checksum that fails further in, a file held by another
+    program) is reported and tried again, up to three times: one translation
+    of three or four was turned down at random on Windows, a different one
+    each run, by data that read wrong."""
+    for attempt in (1, 2, 3):
+        why, other = [], []
         for n, src in ((1, d1), (2, d2)):
+            windows = 0
             try:
                 ok = xdelta_apply(patch, src, out)
+                windows = vcdiff.last_window
             except OSError as e:          # (a file held by another program, out of space, ...)
                 ok, vcdiff.last_error = False, f'{type(e).__name__}: {e}'
             if ok:
-                conv = md5_of(out) == V11_MD5[n]   # (a v1.0 / Asian edition -> v1.1 patch: it applies to v1.1 too)
+                if attempt > 1 and any('checksum mismatch' in w for w in why_before):
+                    misread(f'patch {os.path.basename(patch)}')
+                conv = check_v11(out, n, quiet=True)   # (a v1.0 / Asian edition -> v1.1 patch: it applies to v1.1 too)
                 os.remove(out)
                 return n, conv
-            why.append(f'disc {n}: {vcdiff.last_error or "xdelta3 failed"}')
-        if all('checksum mismatch' in w or 'too short' in w for w in why):
+            err = vcdiff.last_error or 'xdelta3 failed'
+            why.append(f'disc {n}: {err}')
+            other.append(_other_disc(err, windows))
+        if all(other):
             return 0, False
+        why_before = why
         print(f'patch {os.path.basename(patch)}: did not apply ({"; ".join(why)})' +
-              (', trying again' if attempt == 1 else ''))
+              (', trying again' if attempt < 3 else ''))
     return 0, False
 
 
 def xdelta_apply_twice(patch, source, out):
-    """xdelta_apply, once more if it failed (see which_disc)."""
-    for attempt in (1, 2):
+    """xdelta_apply, up to three times (see which_disc): the patch was
+    already found to fit this disc, so a failure is a read gone wrong."""
+    for attempt in (1, 2, 3):
         try:
             if xdelta_apply(patch, source, out):
+                if attempt > 1:
+                    misread(f'patch {os.path.basename(patch)}')
                 return True
         except OSError as e:
             vcdiff.last_error = f'{type(e).__name__}: {e}'
-        if attempt == 1:
+        if attempt < 3:
             print(f'  {os.path.basename(patch)} did not apply ({vcdiff.last_error}), trying again')
     return False
 
@@ -326,12 +398,17 @@ def open_pair(a, b):
 def to_v11(disc, n, patches, tmp):
     """The v1.1 image of disc n: as given, or converted with a patch."""
     print(f'disc {n}: {disc}')
-    if md5_of(disc) == V11_MD5[n]:
+    if check_v11(disc, n):
         print('  Japanese v1.1')
         return disc
     for p in patches:
         out = os.path.join(tmp, f'conv{n}.bin')
-        if xdelta_apply(p, disc, out) and md5_of(out) == V11_MD5[n]:
+        try:
+            applied = xdelta_apply(p, disc, out)
+        except OSError as e:          # (a file held by another program: the next patch, or the error below)
+            print(f'  {os.path.basename(p)}: {type(e).__name__}: {e}')
+            continue
+        if applied and check_v11(out, n, quiet=True):
             print(f'  converted to v1.1 with {os.path.basename(p)}')
             return out
     die(f'disc {n} is not Japanese v1.1 and no conversion patch for it was found')
@@ -403,7 +480,11 @@ def main():
             dlt = os.path.join(a.out, 'LANG', lid + '.DLT')
             nr, nlit = write_delta(base, merged, dlt)
             if not check_delta(base, merged, dlt):
-                die(f'{dlt}: the delta does not rebuild the translated disc')
+                # (the delta is made and checked from the same files: a second
+                # check that passes means the first one read wrong)
+                if not any(check_delta(base, merged, dlt) for _ in range(2)):
+                    die(f'{dlt}: the delta does not rebuild the translated disc (checked three times)')
+                misread(f'the check of LANG/{lid}.DLT')
             os.remove(merged)
             if nlit == 0:   # e.g. a conversion patch: the same game as the base
                 print('  identical to the Japanese game: not a translation, skipped')
@@ -459,6 +540,12 @@ def main():
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print(f'\ndone: {a.out} is ready (USB: copy it as mass:/AC3EXT/).')
+    if MISREADS:
+        print(f'\nwarning: {len(MISREADS)} read(s) came back wrong during this build and right when read again '
+              f'({"; ".join(MISREADS)}). Your files are fine; this computer returned wrong data. The checks '
+              'caught these, but other reads may have gone wrong unseen: build again before using this copy, '
+              'and test the memory (Windows Memory Diagnostic or MemTest86; try without an XMP / EXPO '
+              'profile) and the drive.')
     if a.image:
         print(f'disc image: {a.image}.iso (DVD-R, OPL: HDD via hdl_dump or USB/SMB in DVD/, PCSX2)')
 

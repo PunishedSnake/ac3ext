@@ -34,6 +34,7 @@ class PatchError(Exception):
 
 
 last_error = ''   # why the last apply() returned False
+last_window = 0   # windows decoded before that (0: the first window failed, as for the other disc's patch)
 
 
 def _code_table():
@@ -240,6 +241,8 @@ def apply(patch, source, out, progress=None):
     streams = [lzma.LZMADecompressor(lzma.FORMAT_XZ) for _ in range(3)]
     tmp = out + '.part'
     ok = False
+    global last_error, last_window
+    last_window = 0
     with open(source, 'rb') as sf:
         size = os.fstat(sf.fileno()).st_size
         mm = mmap.mmap(sf.fileno(), 0, access=mmap.ACCESS_READ) if size else None
@@ -254,11 +257,11 @@ def apply(patch, source, out, progress=None):
                     except PatchError as e:
                         if 'not supported' in str(e) or 'not a VCDIFF' in str(e):
                             raise
-                        global last_error
-                        last_error = f'{e} (window at patch byte {r.p})'
+                        last_error = f'{e} (window {last_window + 1}, patch byte {r.p})'
                         return False
                     of.write(w)
                     written += len(w)
+                    last_window += 1
                     if progress:
                         progress(r.p * 100 // len(pdata))
             ok = True

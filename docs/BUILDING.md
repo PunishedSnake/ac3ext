@@ -146,6 +146,18 @@ python3 tools/resub_build.py "Disc 1.cue" "Disc 2.cue" -o gamefiles \
   gamefiles --elf build/native/ac3native.elf -o AC3_RESUB` makes one from a
   finished folder. Like the folder, the image is yours alone.
 
+### When the builder says a disc or patch is wrong, then accepts it
+
+The builder checks each disc 64 MB at a time against the v1.1 discs and
+reads a piece that does not match again; a translation patch for the other
+disc fails on its first window, so a patch that fails further in is tried
+again. A second read that gives other bytes from the same unchanged file
+means the computer returned wrong data: the build says so ("read wrong and
+right on a second try") and ends with a warning. Most often that is
+unstable memory (an XMP / EXPO profile; test with Windows Memory Diagnostic
+or MemTest86), else the drive or its cable / USB link. Other reads in that
+build may have gone wrong unseen: build again once the cause is fixed.
+
 ### The disc image
 
 - ISO9660 + UDF 1.02 bridge, 2048-byte sectors, a plain `.iso`. No `.cue`:
