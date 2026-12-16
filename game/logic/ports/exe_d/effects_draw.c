@@ -740,6 +740,16 @@ u32 sun_flare_original(u32 rec, s32 kind, s32 floor)
     }
     const u32 flare = ((u32)(kind)) & 0xFFu;
     if (!flare) return left;
+    /* (Re-Sublimation) no flare while the land hides the sun (far_mesh.c);
+     * the disc itself is drawn behind everything and covered anyway */
+    if (far_land_hides_sun(mem_r32s(K_EYE) >> 12, mem_r32s(K_EYE + 4) >> 12, mem_r32s(K_EYE + 8) >> 12,
+                           mem_r16s(rec + 8), mem_r16s(rec + 10), mem_r16s(rec + 12))) {
+#ifdef AC3_TEST_SCRIPT
+        { extern void rt_log(const char *fmt, ...); static int n; if (n++ < 20) rt_log("sun: hidden by the land (dir %d,%d,%d)\n", mem_r16s(rec + 8), mem_r16s(rec + 10), mem_r16s(rec + 12)); }
+#endif
+        g_sun_on_screen = false;
+        return left;
+    }
     if (mem_r32s(w + 0xC) >= 2049) {
         if (flare == 1) {
             mem_w32(rec, mem_r32(rec) | 1u);

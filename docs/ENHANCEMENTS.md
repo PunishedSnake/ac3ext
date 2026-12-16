@@ -51,6 +51,8 @@ variables used before they are set, and frame-count timing (needed for 60 fps).
 | Native draw path: models | **done** |
 | Native draw path: effects, sky, near-ground terrain, HUD | in progress (before the 60 fps work) |
 | 32-bit colour (PRECISION 32-BIT, the 2x screens at 480 lines) | **done** (off by default): one PSMCT32 work target W for the framebuffer being drawn, resolved dithered into a PSMCT16S copy F that the TV shows and the other framebuffer lives in; PSMZ16S; the lines below the shown ones swapped W <-> F at each switch (the game keeps the far ground's palettes there); 21 texture slots |
+| Sun flare hidden by the land | **done**: `far_land_hides_sun` (far_mesh.c) marches from the eye toward the sun over the far land's baked corner heights (baked on demand when VIEW DISTANCE is off); `sun_flare` leaves the flare out when the land is in the way |
+| Contribution culling (ground objects under a pixel) | **dropped after measuring**: in the test flights no ground object came within 2 pixels of that size (the game's own draw distance keeps them larger), so there was nothing to cull |
 | 24-bit Z buffer (PRECISION 24-BIT Z, 480 lines) | **done** (off by default): PSMZ24 beside PSMCT16S targets, depths 256 times finer; 21 texture slots |
 | Image texture cache (TEXTURE CACHE): only the part of a page a primitive samples kept in GS memory | **done**: flight texture loads at 720p (since dropped) 19 MB -> 0.4 MB per 10 s (docs/VRAM_FREE.md) |
 | Terrain variety (TERRAIN VARIETY): macro colour variation over the world, mirrored repeating textures | **done**: `game/logic/terrain_variety.c`; the ground's shape (collision) untouched |

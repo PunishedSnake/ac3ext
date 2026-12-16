@@ -354,17 +354,13 @@ static void project(const FmFrame *f, s32 gx, s32 gz, s32 step, FmPoint *out)
     out->ok = 1;
 }
 
-/* Builds and hands over this frame's mesh. inner: where it starts (view
- * depth, under the detailed tiles' fade); outer: where it ends. */
-void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, s32 cam_z, s32 lift,
-              float h, float ofx, float ofy, float squeeze, float dqa, float dqb, float fog_k, const s32 fc[3],
-              float inner, float outer, float tan_x)
+/* The map now: its grid and models; the baked tiles and corners start over
+ * on a new map (or TERRAIN VARIETY level). 0: no map. */
+static int fm_sync(void)
 {
-    const u32 t0 = fm_cycles();
-    (void)t0;
     const u32 world = mem_r32(G_WORLD), map = world + 580;
     s_grid = mem_r32(map + 4); s_models = mem_r32(map + 8);
-    if (!s_grid || !s_models || outer <= inner) { display_far_mesh(ot_entry, s_verts[buf], 0, s_strips[buf], 0); return; }
+    if (!s_grid || !s_models) return 0;
     const u32 table = mem_r32(world + 600);
     static int s_tv_baked = -1;
     if (s_fm_key[0] != s_grid || s_fm_key[1] != s_models || s_fm_key[2] != table || s_tv_baked != tv_level()) {
@@ -375,6 +371,18 @@ void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, 
         for (u32 tz = 0; tz < 256; ++tz)
             for (u32 tx = 0; tx < 256; ++tx) s_index[tz][tx] = (u16)((u32)mem_r16s(s_grid + 512 * tz + 2 * tx) & 511u);
     }
+    return 1;
+}
+
+/* Builds and hands over this frame's mesh. inner: where it starts (view
+ * depth, under the detailed tiles' fade); outer: where it ends. */
+void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, s32 cam_z, s32 lift,
+              float h, float ofx, float ofy, float squeeze, float dqa, float dqb, float fog_k, const s32 fc[3],
+              float inner, float outer, float tan_x)
+{
+    const u32 t0 = fm_cycles();
+    (void)t0;
+    if (!fm_sync() || outer <= inner) { display_far_mesh(ot_entry, s_verts[buf], 0, s_strips[buf], 0); return; }
     s_new_left = 64;          /* (the whole map is baked within the first few frames) */
     s_corner_new = 12000;
 
@@ -533,4 +541,41 @@ full:
         s_st_proj = 0;
     }
 #endif
+}
+
+/* ---- the sun behind the land (Re-Sublimation) ----
+ * Whether the land hides the sun from the eye: a march from the eye along
+ * the sun's direction over the baked corner heights (the same ones the far
+ * mesh is made of, baked as the march meets them), half a tile a step out
+ * to 64 tiles. Corners not baked yet, and the sea, hide nothing. eye: the
+ * world position >> 12; dir: the sun's direction in world axes (y down). sun_flare (effects_draw.c) leaves the flare out when it
+ * is hidden: it no longer shines through mountains. */
+int g_sun_occlusion = 1;   /* (setting-free; 0: the flare whenever the sun is on screen, as before) */
+
+int far_land_hides_sun(s32 eye_x, s32 eye_y, s32 eye_z, s32 dir_x, s32 dir_y, s32 dir_z)
+{
+    if (!g_sun_occlusion || !fm_sync()) return 0;
+    /* (corners the march meets baked as it goes, as the far mesh does; with
+     * VIEW DISTANCE off nothing else bakes them) */
+    if (s_new_left < 16) s_new_left = 16;
+    if (s_corner_new < 256) s_corner_new = 256;
+    float dx = (float)dir_x, dy = (float)dir_y, dz = (float)dir_z;
+    const float len = sqrtf(dx * dx + dy * dy + dz * dz);
+    if (len <= 0.0f) return 0;
+    const float step = (float)(FM_TILE / 2) / len;
+    dx *= step; dy *= step; dz *= step;
+    const s32 lift = mem_r32s(mem_r32(G_WORLD) + 100);
+    float px = (float)eye_x, py = (float)eye_y, pz = (float)eye_z;
+    for (int i = 0; i < 128; ++i) {
+        px += dx; py += dy; pz += dz;
+        const float gxf = px / (float)FM_TILE + 128.0f, gzf = pz / (float)FM_TILE + 128.0f;
+        const s32 gx = (s32)floorf(gxf), gz = (s32)floorf(gzf);
+        const FmCorner *c00 = corner(gx, gz), *c10 = corner(gx + 1, gz), *c01 = corner(gx, gz + 1), *c11 = corner(gx + 1, gz + 1);
+        if (c00->state != 1 || c10->state != 1 || c01->state != 1 || c11->state != 1) continue;
+        const float fx = gxf - (float)gx, fz = gzf - (float)gz;
+        const float top = (float)c00->y * (1.0f - fx) * (1.0f - fz) + (float)c10->y * fx * (1.0f - fz)
+                        + (float)c01->y * (1.0f - fx) * fz + (float)c11->y * fx * fz;
+        if (py > top + (float)lift) return 1;   /* (y down: under the ground) */
+    }
+    return 0;
 }
