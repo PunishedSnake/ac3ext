@@ -2,8 +2,8 @@
 ; distance option), projected on VU1 (runtime/src/gs/gs_vu1_far.c).
 ;
 ; Three modes (word 4.z): 0 transforms a tile's vertices in place, 1 draws a
-; chunk of its quads from them, 2 does both in one call (a tile whose quads
-; fit one chunk, sent with its vertices).
+; chunk of its quads from them, 2 transforms and draws the first chunk.
+; Further mode 1 calls use the same transformed vertices.
 ;
 ; VU1 data memory:
 ;   0..2   view rotation columns (r00 r10 r20 0), (r01 r11 r21 0), (r02 r12 r22 0)
@@ -26,7 +26,7 @@
 ;   8.y    (an integer) GROUND DETAIL: 0 none; else after each quad's strip
 ;          the same strip again with S, T times k, under the tag at 600
 ;          ((k, k, 1, 0) at 601: runtime/src/gs/gs_detail.c); the EE then
-;          sends 14 quads a chunk (26 qwords of output each), not 24
+;          sends 12 quads a chunk (26 qwords of output each), not 24
 		.vu
 		.align 4
 		.global	vu1_far_start

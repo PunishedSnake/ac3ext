@@ -179,3 +179,24 @@ Before enabling interpolated frames, compare the affected missions using
 and check terrain fog, decals and translucent geometry. Compare the
 model and list zones and missed fields on console. Keep the existing
 30 Hz simulation and presentation until those measurements are available.
+
+### EE and graphics follow-up (16 December 2026)
+
+- The two model lighting commands keep the first matrix result in local
+  values. A signed 16-bit dot product of three terms fits the 44-bit MAC.
+  The colour matrix still checks overflow. Set `g_gte_model_light=0` for
+  the general implementation. The host test compared all 64 registers for
+  50,000 inputs per command, including extreme signed values.
+- VU0 starts the perspective division before the independent XY clamps.
+  Its setup cache now compares each projection input separately.
+- Aligned tiles larger than one chunk send the first chunk with the
+  vertices. For 64 quads this changes four VU1 calls to three, or seven
+  to six with detail. Set `g_vu_far_first_chunk=0` for the previous split.
+  The host test checks the split for 1 to 8192 quads at both chunk sizes.
+- The image cache protects mip blocks and records while preparing VU
+  materials. Wrapped pages restore the base texture filter. Test with
+  MIPMAPS, HD ground and GROUND DETAIL together and check the sky edges.
+- Linux Actions runs the synthetic renderer checks and builds a separate
+  `ac3native-console` artifact on non-tag runs. Verify its SHA256SUMS
+  before deploying. Calls and register comparisons above are host checks.
+  Frame timing, VU execution and picture comparisons still need a run.

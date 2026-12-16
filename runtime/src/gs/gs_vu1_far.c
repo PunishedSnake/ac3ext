@@ -33,6 +33,21 @@ void gsb_vu_far_near(int near) { s_vuf_near = near; }
 #define VUF_CHUNK  24                          /* (output from 613: 13 qwords a quad, EOP tags) */
 #define VUF_CHUNK_D 12                         /* with GROUND DETAIL: 26 qwords a quad; its tag and k at 600 */
 
+/* Mode 2 leaves the transformed vertices in place for mode 1. Both
+ * chunk sizes keep the next REF aligned. V4-8 expands one word per
+ * vector, including up to three words of tail padding. */
+_Static_assert(VUF_VTX + 256 <= VUF_QUADS, "vertex overlap");
+_Static_assert(VUF_QUADS + ((VUF_CHUNK * FAR_VU_QUAD_WORDS + 3) & ~3) <= 613, "quad overlap");
+_Static_assert(VUF_QUADS + ((VUF_CHUNK_D * FAR_VU_QUAD_WORDS + 3) & ~3) <= 600, "detail overlap");
+_Static_assert(613 + VUF_CHUNK * 14 <= 1024 && 613 + VUF_CHUNK_D * 27 <= 1024, "strip overflow");
+int g_vu_far_first_chunk = 1;
+static inline uint32_t vuf_first(const FarVuTile *tl, uint32_t chunk)
+{
+    if ((uintptr_t)tl->quads & 15) return 0;
+    if (tl->nq <= chunk) return tl->nq;
+    return g_vu_far_first_chunk ? chunk : 0;
+}
+
 void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, int n)
 {
     if (n <= 0 || !s_world_z || s_fade) return;
@@ -194,30 +209,26 @@ void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, in
         const uint32_t matbase = tl->fade ? (uint32_t)nm : 0u;
         /* the vertices, transformed in place: read where they lie by the DMA
          * (a REF tag, gs_core.c), not copied */
-        /* (a tile whose quads fit one chunk and lie on 16 bytes, most of
-         * them: vertices and quads in one call, mode 2) */
-        const int one = tl->nq <= chunk && ((uintptr_t)tl->quads & 15) == 0;
+        const uint32_t first = vuf_first(tl, chunk);
         room(3 + 2 + 2 + 1);
         qword *h = &s_pkt[s_cur][s_n];
         vif_qword(&h[0], VIF_FLUSH, VIF_STCYCL11, VIF_NOP, VIF_UNPACK_V4_32(2, 3));
         float *o = (float *)&h[1];
         o[0] = tl->o[0]; o[1] = tl->o[1]; o[2] = tl->o[2]; o[3] = tl->fade ? 1.0f : 0.0f;
         uint32_t *cnt = (uint32_t *)&h[2];
-        cnt[0] = tl->nv; cnt[1] = one ? tl->nq : 0; cnt[2] = one ? 2 : 0; cnt[3] = matbase;
+        cnt[0] = tl->nv; cnt[1] = first; cnt[2] = first ? 2 : 0; cnt[3] = matbase;
         s_n += 3;
         dma_ref(tl->verts, (int)tl->nv, VIF_NOP, VIF_UNPACK_V4_32(tl->nv, VUF_VTX));
-        if (one) {
-            const uint32_t qwc = (FAR_VU_QUAD_WORDS * tl->nq + 3) / 4;
+        if (first) {
+            const uint32_t qwc = (FAR_VU_QUAD_WORDS * first + 3) / 4;
             dma_ref(tl->quads, (int)qwc, VIF_NOP, VIF_UNPACK(0x6E, 4 * qwc, 1, VUF_QUADS));
-            vif_qword(&s_pkt[s_cur][s_n++], VIF_NOP, VIF_NOP, VIF_NOP, VIF_MSCAL(VU_FAR_PROG));
-            continue;
         }
         vif_qword(&s_pkt[s_cur][s_n++], VIF_NOP, VIF_NOP, VIF_NOP, VIF_MSCAL(VU_FAR_PROG));
         /* the quads, in chunks, by reference where a chunk starts on 16
          * bytes (far_terrain.c aligns each tile's): read in whole qwords,
          * the up to three words past its last quad unpacked too, after it
          * in VU memory, where nothing reads them; the rest copied */
-        for (uint32_t q0 = 0; q0 < tl->nq; q0 += chunk) {
+        for (uint32_t q0 = first; q0 < tl->nq; q0 += chunk) {
             const uint32_t k = tl->nq - q0 < chunk ? tl->nq - q0 : chunk;
             if (((uintptr_t)&tl->quads[FAR_VU_QUAD_WORDS * q0] & 15) == 0) {
                 const uint32_t qwc = (FAR_VU_QUAD_WORDS * k + 3) / 4;

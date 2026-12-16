@@ -229,6 +229,26 @@ static uint32_t rect_version(int x, int y, int w, int h)
     return v;
 }
 
+/* A VU material may already name this mip level. Protect both its
+ * blocks and its image record until the whole batch has been resolved.
+ * Free space in the same slot is still usable. */
+static inline int imgc_pinned(const ImgEnt *g)
+{
+    return g->depth == 8 && ((pinned_slots >> (g->off / TEXC_SLOT_BLKS)) & 1);
+}
+
+static int imgc_record(void)
+{
+    int best = -1;
+    uint32_t age = ~0u;
+    for (int i = 0; i < IMGC_N; ++i) {
+        const ImgEnt *g = &s_imgc[i];
+        if (!g->valid) return i;
+        if (g->used < age && !imgc_pinned(g)) { age = g->used; best = i; }
+    }
+    return best;
+}
+
 /* the run of 2^order blocks (order <= 7: within a slot) to load into: a
  * free one in the slots held; else the older of (a) the held run whose
  * newest use is oldest and (b) the page-cache slot used least recently,
@@ -246,7 +266,12 @@ static int imgc_alloc(int order)
             int last = 0;
             for (int b = 0; b < size; b++) {
                 const int e = s_img_owner[o + b];
-                if (e && e != last) { last = e; if (s_imgc[e - 1].used > age) age = s_imgc[e - 1].used; }
+                if (e && e != last) {
+                    const ImgEnt *g = &s_imgc[e - 1];
+                    if (imgc_pinned(g)) { age = ~0u; break; }
+                    last = e;
+                    if (g->used > age) age = g->used;
+                }
             }
             if (!age) return o;
             if (age < best_age) { best_age = age; best = o; }
@@ -340,12 +365,8 @@ static int imgc_entry(int x, int y, int w, int h, int depth)
     }
     const int off = imgc_alloc(order);
     if (off < 0) return -1;
-    int e = -1;
-    uint32_t age = ~0u;
-    for (int i = 0; i < IMGC_N; i++) {           /* (a free record, else the oldest: its blocks go) */
-        if (!s_imgc[i].valid) { e = i; break; }
-        if (s_imgc[i].used < age) { age = s_imgc[i].used; e = i; }
-    }
+    const int e = imgc_record();
+    if (e < 0) return -1;
     ImgEnt *g = &s_imgc[e];
     if (g->valid) imgc_free(g);
     g->x = (int16_t)x; g->y = (int16_t)y; g->w = (int16_t)w; g->h = (int16_t)h; g->depth = (int8_t)depth;
@@ -529,12 +550,22 @@ static void tex_mip(const TexRepUse *use, const int *u, const int *v, int n)
 static int tex_bind(const RasterState *rs, const PrimState *p, const int *u, const int *v, int n, TexRepUse *use)
 {
     s_tex_src = 0;
-    if (s_fb_t >= 0) return 0;          /* (the screen as a texture: apply_state set it) */
+    if (s_fb_t >= 0) { s_bind_n = 0; return 0; }   /* screen as a texture */
     const uint64_t page_tex0 = s_tex0_want;
     /* a sprite past the page's edge wraps around it (the sky's strips are
      * composed that way): only the page repeats */
     for (int i = 0; i < n; i++)
-        if (u[i] < 0 || u[i] > 256 || v[i] < 0 || v[i] > 256) { tex_page(); s_tex_src = 0; return 0; }
+        if ((unsigned)u[i] > 256 || (unsigned)v[i] > 256) {
+            /* The previous primitive may have selected mipmapped TEX1.
+             * A wrapping page has no replacement levels. */
+            if (s_tex1_2 != s_tex1_base && s_tex1_base != ~0ull) {
+                s_tex1_2 = s_tex1_base;
+                ad(GS_REG_TEX1_2, s_tex1_base);
+            }
+            s_bind_n = 0;
+            tex_page();
+            return 0;
+        }
     if (texrep_poly(rs, p, u, v, n, page_tex0, use)) {
         tex_raw(use->tex0, GS_SET_CLAMP(1, 1, 0, 0, 0, 0));
         s_tex_src = 1;
@@ -621,20 +652,26 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
         vram_read(tpx, tpy, 64, 256, page, 64);
         vram_read(cx, cy, 16, 1, pal, 16);
         const uint8_t *src = (const uint8_t *)page;
+        /* Remove incomplete levels before allocating any replacements.
+         * Otherwise a later stale e[l] can free a newly reused record. */
+        for (int l = 0; l < 3; ++l)
+            if (e[l] >= 0 && imgc_pinned(&s_imgc[e[l]])) return 0;
+        for (int l = 0; l < 3; ++l)
+            if (e[l] >= 0) imgc_free(&s_imgc[e[l]]);
+        const uint64_t saved_pins = pinned_slots;
         int w = 256;
         for (int l = 0; l < 3; l++) {
-            if (e[l] >= 0) { imgc_free(&s_imgc[e[l]]); e[l] = -1; }
             uint8_t *dst = lv[l & 1];
             mip_down(2, src, w, w, dst, pal);
             w /= 2;
             const int order = l == 0 ? 5 : l == 1 ? 3 : 1;   /* (PSMT4 128x128, 64x64, 32x32: k_ishape) */
             const int off = imgc_alloc(order);
-            if (off < 0) return 0;
-            int r = -1;
-            uint32_t age = ~0u;
-            for (int i = 0; i < IMGC_N; i++) {
-                if (!s_imgc[i].valid) { r = i; break; }
-                if (s_imgc[i].used < age) { age = s_imgc[i].used; r = i; }
+            const int r = off < 0 ? -1 : imgc_record();
+            if (r < 0) {
+                pinned_slots = saved_pins;
+                for (int j = 0; j < l; ++j) imgc_free(&s_imgc[e[j]]);
+                if (l) ad(GS_REG_TEXFLUSH, 0);
+                return 0;
             }
             ImgEnt *g = &s_imgc[r];
             if (g->valid) imgc_free(g);
@@ -645,8 +682,10 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
             memset(&s_img_owner[off], r + 1, (size_t)1 << order);
             texrep_upload(TEXC_BLOCK0 + off, 2, GS_PSM_4, 0, w, w, dst, w / 2);
             e[l] = r;
+            pinned_slots |= 1ull << (off / TEXC_SLOT_BLKS);
             src = dst;
         }
+        pinned_slots = saved_pins;
         ad(GS_REG_TEXFLUSH, 0);
     }
     memo[mh].x = (int16_t)tpx; memo[mh].y = (int16_t)tpy; memo[mh].k = (int16_t)ckey;

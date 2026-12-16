@@ -48,12 +48,17 @@ int gte_packet_frac(uint32_t cmd_addr, int i, int *fx, int *fy)
 
 #ifdef _EE
 static float s_fast[8][4] __attribute__((aligned(16)));
-static uint32_t s_fast_key[10];
+static uint32_t s_fast_key[12];
+static int s_fast_ready;
 
 static void fast_setup(CPUState *cpu)
 {
-    const uint32_t key[10] = { C(0), C(1), C(2), C(3), C(4), C(5), C(6), C(7), C(24) ^ (C(26) << 7), C(25) ^ (uint32_t)gte_x_squeeze };
-    if (!memcmp(key, s_fast_key, sizeof key)) return;
+    /* Offset, projection distance and aspect can change together on a
+     * view switch. Folding them with XOR can reuse the previous view. */
+    const uint32_t key[12] = { C(0), C(1), C(2), C(3), C(4), C(5), C(6), C(7),
+                               C(24), C(25), C(26), (uint32_t)gte_x_squeeze };
+    if (s_fast_ready && !memcmp(key, s_fast_key, sizeof key)) return;
+    s_fast_ready = 1;
     memcpy(s_fast_key, key, sizeof key);
     const float k = 1.0f / 4096.0f;
     const int32_t r[9] = { lo16(C(0)), hi16(C(0)), lo16(C(1)), hi16(C(1)), lo16(C(2)), hi16(C(2)), lo16(C(3)), hi16(C(3)), lo16(C(4)) };
@@ -123,9 +128,9 @@ static void fast_group(CPUState *cpu, const uint32_t g[5], uint32_t out[7], uint
             "vmadday.xyz $ACC, $vf21, $vf11\n"
             "vmaddaz.xyz $ACC, $vf22, $vf11\n"
             "vmaddw.xyz  $vf12, $vf23, $vf0\n"     /* view = R v + T */
+            "vdiv        $Q, $vf24x, $vf12z\n"     /* overlap division with the independent XY clamps */
             "vmini.xy    $vf13, $vf12, $vf27\n"    /* IR1, IR2 saturate */
             "vmax.xy     $vf13, $vf13, $vf28\n"
-            "vdiv        $Q, $vf24x, $vf12z\n"     /* h / z */
             "vwaitq\n"
             "vaddq.x     $vf14, $vf0, $Q\n"
             "vminiw.x    $vf14, $vf14, $vf27\n"   /* GTE divide limit (0x1FFFF/65536) */

@@ -607,6 +607,35 @@ void gte_op_slow(uint32_t command)
 void rt_log(const char *fmt, ...);   /* (the platform's log, not stderr) */
 uint32_t g_gte_k_checked, g_gte_k_mismatch;
 #endif
+/* NCS and NCT as used by model lighting (sf=1, lm=1). The first
+ * matrix has no translation. Three signed 16-bit products cannot overflow
+ * a 44-bit MAC, but can exceed 32 bits before the shift. Only the clamped
+ * IRs and flags survive into the colour stage. Keep the general arithmetic
+ * and its overflow handling for the translated colour matrix. */
+int g_gte_model_light = 1;
+GTE_INLINE void model_light_vertex(CPUState *cpu, uint32_t *flags, int vertex)
+{
+    const int32_t x = lo16(D(2 * vertex)), y = hi16(D(2 * vertex)), z = lo16(D(2 * vertex + 1));
+    int32_t light[3];
+    _Pragma("GCC unroll 3") for (int i = 0; i < 3; ++i) {
+        const int64_t dot = (int64_t)(mat(cpu, 1, i, 0) * x) + (mat(cpu, 1, i, 1) * y) + (mat(cpu, 1, i, 2) * z);
+        light[i] = ir_sat(flags, i + 1, (int32_t)(dot >> 12), 1);
+    }
+    mat_vec(flags, cpu, 2, light[0], light[1], light[2], 1, 1, 1);
+    push_color(flags, cpu);
+}
+
+static void model_light(CPUState *cpu, int count)
+{
+    uint32_t flags = 0;
+    ++g_gte_ops;
+#ifndef _EE
+    ++g_gte_hist[count == 3 ? 0x20 : 0x1E];
+#endif
+    for (int v = 0; v < count; ++v) model_light_vertex(cpu, &flags, v);
+    C(31) = flags | ((flags & 0x7F87E000u) ? 0x80000000u : 0);
+}
+
 GTE_INLINE void gte_k_run(uint32_t cmd)
 {
     ZONE(Z_GTE);
@@ -618,6 +647,8 @@ GTE_INLINE void gte_k_run(uint32_t cmd)
 #endif
     if (cmd == 0x180001u) gte_rtps_s1(&g_gte_regs);
     else if (cmd == 0x280030u) gte_rtpt_s1(&g_gte_regs);
+    else if ((cmd == 0xC8041Eu || cmd == 0xD80420u) && g_gte_model_light)
+        model_light(&g_gte_regs, cmd == 0xD80420u ? 3 : 1);
     else { if (!s_unr_ready) unr_init(); gte_exec_k(&g_gte_regs, cmd); }
 #ifdef GTE_K_CHECK
     const int keep = gte_note_on;

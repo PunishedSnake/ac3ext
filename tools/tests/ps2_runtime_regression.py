@@ -84,6 +84,73 @@ int main(void)
 }
 """)
 
+        far = source("runtime/src/gs/gs_vu1_far.c")
+        run(cc, tmp, "terrain_chunks", include + r"""
+#define FAR_VU_QUAD_WORDS 9
+typedef struct { const uint32_t *quads; uint32_t nq; } FarVuTile;
+""" + region(far, "#define VUF_CONSTS", "void gsb_vu_far(") + r"""
+int main(void)
+{
+    _Alignas(16) uint32_t words[8];
+    for (int detail = 0; detail <= 1; ++detail) {
+        uint32_t chunk = detail ? VUF_CHUNK_D : VUF_CHUNK;
+        for (uint32_t n = 1; n <= 8192; ++n) {
+            FarVuTile tile = { words, n };
+            g_vu_far_first_chunk = 1;
+            uint32_t first = vuf_first(&tile, chunk);
+            assert(first == (n < chunk ? n : chunk));
+            assert(first == n || (first * FAR_VU_QUAD_WORDS) % 4 == 0);
+            assert(1 + (n - first + chunk - 1) / chunk == (n + chunk - 1) / chunk);
+            g_vu_far_first_chunk = 0;
+            assert(vuf_first(&tile, chunk) == (n <= chunk ? n : 0));
+            tile.quads++;
+            g_vu_far_first_chunk = 1;
+            assert(!vuf_first(&tile, chunk));
+        }
+    }
+}
+""")
+
+        image = source("runtime/src/gs/gs_imgcache.c")
+        run(cc, tmp, "mip_pins", include + r"""
+#define TEXC_SLOTS_MAX 2
+#define TEXC_SLOTS 2
+#define TEXC_SLOT_BLKS 128
+#define TMEMO_N 1
+typedef struct { int valid, tpx, tpy, head, depth; uint32_t used; } TexSlot;
+static TexSlot s_slots[2];
+static struct { int valid, slot; } s_tmemos[1];
+static int slot_span(int d) { return 1; }
+static uint32_t s_use_clock, s_imgc_epoch;
+static uint64_t pinned_slots;
+""" + region(image, "#define IMGC_N", "/* rectangles that changed")
+        + region(image, "static inline void imgc_free(", "/* the page cache takes")
+        + region(image, "static inline int imgc_pinned(", "/* the texture shape") + r"""
+int main(void)
+{
+    for (int i = 0; i < IMGC_N; ++i) {
+        s_imgc[i].valid = 1;
+        s_imgc[i].depth = 8;
+        s_imgc[i].used = i + 1;
+        s_imgc[i].off = i < 128 ? i : 128 + (i - 128) * 2;
+        s_imgc[i].order = i >= 128;
+        memset(s_img_owner + s_imgc[i].off, i + 1, 1u << s_imgc[i].order);
+    }
+    for (int i = 0; i < 2; ++i) {
+        s_slots[i].valid = 1;
+        s_slots[i].tpx = -2;
+    }
+    pinned_slots = 3;
+    assert(imgc_alloc(5) == -1 && imgc_record() == -1);
+    pinned_slots = 1;
+    assert(imgc_record() == 128);
+    assert(imgc_alloc(5) == 128 && !s_imgc[128].valid);
+    for (int i = 0; i < 128; ++i) assert(s_imgc[i].valid && s_img_owner[i] == i + 1);
+    imgc_free(&s_imgc[0]);
+    assert(imgc_alloc(0) == 0 && imgc_record() == 0);
+}
+""")
+
         display = source("runtime/src/gs/gs_display.c")
         run(cc, tmp, "readback", include + r"""
 typedef struct { int x,y,w,h,valid; } HiresTarget;

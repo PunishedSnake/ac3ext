@@ -133,14 +133,40 @@ static void thin_faces(void)
     assert(submitted == 2);
 }
 
+/* Compare all registers, including the colour FIFO, saturation and
+ * overflow flags, for full-range inputs and normal gameplay ranges. */
+static void lighting(void)
+{
+    u32 seed = 0xc300u, input[64], ref[64];
+    for (int i = 0; i < 50000; ++i) {
+        for (int j = 0; j < 64; ++j) {
+            seed = seed * 1664525u + 1013904223u;
+            input[j] = seed;
+            if (i & 1) input[j] &= 0x0fff0fffu;
+            if (i == 0) input[j] = 0x80008000u;
+            if (i == 1) input[j] = 0x7fff7fffu;
+        }
+        for (int triple = 0; triple < 2; ++triple) {
+            memcpy(g_gte_file, input, sizeof input);
+            gte_op_slow(triple ? 0xD80420u : 0xC8041Eu);
+            memcpy(ref, g_gte_file, sizeof ref);
+            memcpy(g_gte_file, input, sizeof input);
+            if (triple) gte_k_D80420();
+            else gte_k_C8041E();
+            assert(!memcmp(ref, g_gte_file, sizeof ref));
+        }
+    }
+}
+
 int main(void)
 {
     bands();
     streams();
     thin_faces();
+    lighting();
     assert(model_area(0, 10, 5, 0, 0, 0) == 0);
     assert(model_area(0, 10, 5, 0x100, 0x100, 0x180) > 0);
     assert(model_area(0, 5, 10, 0x100, 0x180, 0x100) < 0);
     assert(model_area(0, 10, 5, 0, 0, 0x80) == 0);
-    puts("Dense terrain, model streams and subpixel winding passed");
+    puts("Dense terrain, streams, winding and 100000 lighting comparisons passed");
 }
