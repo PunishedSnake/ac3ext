@@ -331,6 +331,48 @@ static void vu0_frame(const FmFrame *f)
 }
 #endif
 
+/* ---- the rings morph into the next one out (Re-Sublimation) ----
+ * After CDLOD (Strugar 2009): toward a ring's outer edge each vertex moves,
+ * height and colour, onto the surface of the next ring's coarser cells
+ * (bilinear between that grid's corners), reaching it a cell before the
+ * edge; so where the coarser ring takes over, the shape is already its own
+ * and the change of cell size no longer pops. Per ring: where the morph
+ * starts and its inverse length (view depth), and the coarser step (0: the
+ * outermost ring, no morph). */
+#ifdef NO_RING_MORPH
+int g_ring_morph = 0;   /* (test builds: A/B) */
+#else
+int g_ring_morph = 1;   /* (0: rings switch cell size outright, as before) */
+#endif
+static float s_morph0, s_morph_inv;
+static s32 s_morph_step2;
+
+/* the morphed height and colour of corner (gx, gz) at view depth vz */
+static void morph(s32 gx, s32 gz, float vz, const FmCorner *cr, float *y, u32 *rgb)
+{
+    *y = (float)cr->y; *rgb = cr->rgb;
+    const s32 s2 = s_morph_step2;
+    if (!s2 || vz <= s_morph0) return;
+    float t = (vz - s_morph0) * s_morph_inv;
+    if (t > 1.0f) t = 1.0f;
+    const s32 x0 = gx - ((gx % s2) + s2) % s2, z0 = gz - ((gz % s2) + s2) % s2;   /* (the coarser cell's corner; indices can be < 0) */
+    if (x0 == gx && z0 == gz) return;   /* (a vertex of the coarser grid too) */
+    const FmCorner *c00 = corner(x0, z0), *c10 = corner(x0 + s2, z0), *c01 = corner(x0, z0 + s2), *c11 = corner(x0 + s2, z0 + s2);
+    if (c00->state != 1 || c10->state != 1 || c01->state != 1 || c11->state != 1) return;
+    const float fx = (float)(gx - x0) / (float)s2, fz = (float)(gz - z0) / (float)s2;
+    const float w00 = (1.0f - fx) * (1.0f - fz), w10 = fx * (1.0f - fz), w01 = (1.0f - fx) * fz, w11 = fx * fz;
+    const float yc = (float)c00->y * w00 + (float)c10->y * w10 + (float)c01->y * w01 + (float)c11->y * w11;
+    *y += (yc - *y) * t;
+    u32 out = 0;
+    for (u32 c = 0; c < 24; c += 8) {
+        const float vc = (float)((c00->rgb >> c) & 255u) * w00 + (float)((c10->rgb >> c) & 255u) * w10
+                       + (float)((c01->rgb >> c) & 255u) * w01 + (float)((c11->rgb >> c) & 255u) * w11;
+        const float v0 = (float)((cr->rgb >> c) & 255u);
+        out |= (u32)(s32)(v0 + (vc - v0) * t + 0.5f) << c;
+    }
+    *rgb = out | (cr->rgb & 0xFF000000u);
+}
+
 static void project(const FmFrame *f, s32 gx, s32 gz, s32 step, FmPoint *out)
 {
     (void)step;
@@ -342,10 +384,16 @@ static void project(const FmFrame *f, s32 gx, s32 gz, s32 step, FmPoint *out)
     rel[0] = (float)((gx - 128) * FM_TILE - f->cam_x);
     rel[1] = f->ry + (float)cr->y;
     rel[2] = (float)((gz - 128) * FM_TILE - f->cam_z);
+    u32 mrgb = cr->rgb;
+    if (s_morph_step2) {   /* (the ring's outer part: toward the next ring's surface) */
+        float my;
+        morph(gx, gz, f->r[2][0] * rel[0] + f->r[2][1] * rel[1] + f->r[2][2] * rel[2], cr, &my, &mrgb);
+        rel[1] = f->ry + my;
+    }
     if (s_vu) {   /* (VU1 does the rest; only what is behind the eye is dropped here) */
         if (f->r[2][0] * rel[0] + f->r[2][1] * rel[1] + f->r[2][2] * rel[2] < 256.0f) return;
         out->rx = rel[0]; out->ry = rel[1]; out->rz = rel[2];
-        out->rgba = cr->rgb;
+        out->rgba = mrgb;
         out->ok = 1;
         return;
     }
@@ -380,7 +428,7 @@ static void project(const FmFrame *f, s32 gx, s32 gz, s32 step, FmPoint *out)
     s32 li = (s32)((vz - s_lut_z0) * s_lut_k);
     li = li < 0 ? 0 : li >= FM_LUT ? FM_LUT - 1 : li;
     const u32 m = s_lut_mix[li], im = 256u - m;
-    const u32 rgb = cr->rgb;
+    const u32 rgb = mrgb;
     s32 hz[3] = { (s32)f->fc8i[0], (s32)f->fc8i[1], (s32)f->fc8i[2] };
     if (f->tint[0] != 0.0f || f->tint[1] != 0.0f || f->tint[2] != 0.0f) {   /* (toward the sun: aerial perspective) */
         float cs = (f->sun[0] * rel[0] + f->sun[1] * rel[1] + f->sun[2] * rel[2]) / vz;
@@ -489,6 +537,16 @@ void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, 
         if (ring == 0) lo_d = inner;
         if (hi_d > outer) hi_d = outer;
         if (hi_d <= lo_d) continue;
+        /* the morph into the next ring: over the outer 30%, complete a cell
+         * before the edge (none for the outermost ring, or if hi_d is the
+         * horizon) */
+        s_morph_step2 = 0;
+        if (g_ring_morph && ring < 3 && hi_d == ring_in[ring + 1]) {
+            const float end = hi_d - (float)(step * FM_TILE), len = 0.3f * (hi_d - ring_in[ring]);
+            if (len > 0.0f && end > ring_in[ring]) {
+                s_morph0 = end - len; s_morph_inv = 1.0f / len; s_morph_step2 = ring_step[ring + 1];
+            }
+        }
         const s32 reach = (s32)(hi_d / FM_TILE) + 2 * step;
         /* cells in units of step tiles, on a grid aligned to step */
         const s32 ca = (along_z ? cgz : cgx) / step, cb = (along_z ? cgx : cgz) / step;
@@ -574,6 +632,7 @@ void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, 
         }
     }
 full:
+    s_morph_step2 = 0;
     display_far_mesh(ot_entry, vo, nv, so, ns);
     display_far_mesh_frame(ot_entry, s_vu ? &s_mf[buf] : NULL);
 #ifdef AC3_TEST_SCRIPT
