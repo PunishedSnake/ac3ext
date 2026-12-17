@@ -200,12 +200,6 @@ void draw_passes(void)
     display_hud_hint(mem_r32(mem_r32(G_WORLD) + 16) & 0x00FFFFFFu, x, y, width, height, hud_sq);
     display_view_h(mem_r16s(mem_r32(mem_r32(G_WORLD) + 40) + 36));   /* (the projection: GROUND DETAIL's mip levels) */
 
-    const bool clear = false /* PC setting */;
-    const u32 cueSlope = gte_cfc2(27), cueOffset = gte_cfc2(28);
-    if (clear) {
-        gte_ctc2(27, 0);
-        gte_ctc2(28, 0);
-    }
     /* view distance (option): the haze moves out with the drawn distance */
     gte_fog_shift = g_view_distance ? g_view_distance + 1 : 0;   /* (the haze ends where the far mesh does: 4x, 8x, 16x) */
     { ZONE(Z_EFFECTS); const u32 pk0 = mem_r32(mem_r32(G_WORLD) + 20); effects_pass(); ZONE_PACKETS(Z_EFFECTS, pk0, mem_r32(mem_r32(G_WORLD) + 20)); }
