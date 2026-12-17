@@ -16,6 +16,7 @@
 ;   5      projection (PX, PY, XO, YO): GS X = vx / vz PX + XO (12.4), same in Y
 ;   6      depth cue (fc_r, fc_g, fc_b in 1/65536 units, 1/4096)
 ;   7      depth cue factor (A, QMAX, K1, K0): ir0 = K0 + K1 min(A / vz, QMAX), 0..4096
+;          XYZF2 uses K0 + K1 * vertex depth, clamped to 0..4080.
 ;   8      fade (kf, -, 121, farthest): alpha = (farthest - vz) kf, 0..255
 ;   9      (-1/4, 65279, 4096, 255): Z = 65279 - vz / 4 classic; (0, 0, ...) reciprocal
 ;   10     (65520, 65520, 0, -1): the GS coordinate limit
@@ -234,8 +235,9 @@ same:
 	sub.xy VF28, VF04, VF02			NOP
 	mini.z VF26, VF26, VF04			NOP
 	miniw.z VF22, VF22, VF03w		NOP
-	NOP					NOP
-	NOP					NOP
+; Pack independent corner fog in idle upper slots. VF00.w is one.
+addz.x VF01, VF00, VF02z		NOP
+addz.y VF01, VF00, VF03z		NOP
 	muly.x VF29, VF27, VF28y		NOP
 	mulx.y VF29, VF27, VF28x		NOP
 	mini.z VF26, VF26, VF05			NOP
@@ -244,24 +246,24 @@ same:
 	sub.xy VF28, VF04, VF05			NOP
 	miniw.z VF22, VF22, VF05w		NOP
 	suby.x VF29, VF29, VF29y		NOP
-	NOP					NOP
-	NOP					NOP
+addz.z VF01, VF00, VF04z		NOP
+mulz.w VF01, VF00, VF05z		NOP
 	muly.x VF30, VF27, VF28y		NOP
 	mulx.y VF30, VF27, VF28x		NOP
 	subz.w VF22, VF19, VF26z		NOP
-	NOP					NOP
+mulz VF01, VF01, VF18z		NOP
 	NOP					NOP
 	NOP					NOP
 	suby.x VF30, VF30, VF30y		NOP
-	NOP					NOP
+addw VF01, VF01, VF18w		NOP
 	NOP					NOP
 	NOP					NOP
 	subx.y VF29, VF00, VF30x		NOP
-	NOP					NOP
+maxx VF01, VF01, VF00x		NOP
 	NOP					NOP
 	NOP					NOP
 	maxy.x VF22, VF29, VF29y		NOP
-	NOP					NOP
+miniz VF01, VF01, VF24z		NOP
 	NOP					NOP
 	NOP					NOP
 	addx.xzw VF22, VF22, VF00x		NOP
@@ -317,10 +319,10 @@ same:
 	addx.w VF30, VF30, VF15x		NOP
 	mulw.x VF16, VF26, VF12w		NOP
 	mulx.xyz VF17, VF12, VF26x		NOP
-	mulx.w VF20, VF00, VF26x		NOP
+mulx.w VF20, VF00, VF01x		NOP
 	miniw.z VF23, VF23, VF15w		NOP
 	mulx.xyz VF08, VF07, VF16x		NOP
-	mulx.w VF23, VF00, VF26x		NOP
+muly.w VF23, VF00, VF01y		NOP
 	ftoi0 VF20, VF20			NOP
 	mulx.z VF21, VF05, VF24x		NOP
 	sub.xyz VF07, VF07, VF08		NOP
@@ -347,8 +349,8 @@ same:
 	miniw.z VF21, VF21, VF15w		sq VF07, 2(VI03)
 	maxx.w VF27, VF27, VF00x		lq VF11, 5(VI02)
 	miniw.z VF20, VF20, VF15w		lq VF10, 2(VI02)
-	mulx.w VF20, VF00, VF26x		NOP
-	mulx.w VF21, VF00, VF26x		NOP
+mulz.w VF20, VF00, VF01z		NOP
+mulw.w VF21, VF00, VF01w		NOP
 	itof0 VF11, VF11			NOP
 	itof0 VF10, VF10			NOP
 	miniw.w VF27, VF27, VF24w		NOP

@@ -42,7 +42,7 @@ void display_near_vu(u32 ot_entry, const FarVuFrame *frame, const FarVuTile *til
 extern int g_terrain_fade;
 void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, s32 cam_z, s32 lift,
               float h, float ofx, float ofy, float squeeze, float dqa, float dqb, float fog_k, const s32 fc[3],
-              float inner, float outer, float tan_x);
+              float inner, float outer, float tan_x, float tan_y);
 
 #define FT_TILE        2048
 #define FT_TILE_REACH  2200.0f   /* centre to farthest corner, with height */
@@ -65,7 +65,7 @@ typedef struct { u32 w[13]; u16 depth; u8 n, fade; u16 frac[4]; u16 vz[4]; } Far
  * costs more to unpack than to project). */
 typedef struct { float x, y, z, w; } __attribute__((aligned(16))) FtVertex;   /* (a VU0 vector) */
 typedef struct { u8 idx[4]; u32 uv0, uv1, uv23, rgbc, col[3]; } FtQuad;
-typedef struct { u32 addr, v0, q0; u16 nv, nq, flat_count; u8 mat_over; } FtModel;
+typedef struct { u32 addr, v0, q0; u16 nv, nq, flat_count; u8 mat_over, material_mask; } FtModel;
 #define FT_VPOOL 24576
 #define FT_QPOOL 16384
 static FtModel s_model[512];
@@ -95,7 +95,7 @@ static const FtModel *model_of(u32 index, u32 addr)
     s_qused = (s_qused + 3) & ~3u;   /* (a model's quads start on 16 bytes: the renderer's DMA reads them in place) */
     display_far_written();           /* (and the cache is written back before it does: gs_core.c) */
     if (s_vused + nverts > FT_VPOOL || s_qused + nq > FT_QPOOL) return NULL;
-    m->addr = addr; m->v0 = s_vused; m->q0 = s_qused; m->nv = (u16)nverts; m->nq = 0; m->mat_over = 0; m->flat_count = 0;
+    m->addr = addr; m->v0 = s_vused; m->q0 = s_qused; m->nv = (u16)nverts; m->nq = 0; m->mat_over = m->material_mask = 0; m->flat_count = 0;
     for (u32 g = 0; 3 * g < nverts; ++g) {
         const u32 at = stream + 4 + 20 * g;
         const u32 w0 = mem_r32(at), w1 = mem_r32(at + 4), w2 = mem_r32(at + 8);
@@ -142,6 +142,7 @@ static const FtModel *model_of(u32 index, u32 addr)
                     else m->mat_over = 1;   /* assign local ids below */
                 }
             }
+            if (mat < FAR_VU_MATS) m->material_mask |= 1u << mat;
             vq[8] = AC3_MIN(3 * (q->idx[0] / 3u) + 2u, nverts - 1u) << 8 | mat;   /* the cue vertex, as below */
             ++s_qused; ++m->nq;
         }
@@ -356,7 +357,7 @@ int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz)
     }
     /* each quad's band entry, then a counting pass per band */
     u32 first[NEAR_GROUPS], direct[NEAR_GROUPS];
-    u32 entries[NEAR_GROUPS], size[NEAR_GROUPS], cursor[NEAR_GROUPS], ne = 0;
+    u32 masks[NEAR_GROUPS], entries[NEAR_GROUPS], size[NEAR_GROUPS], cursor[NEAR_GROUPS], ne = 0;
     for (u32 q = 0; q < m->nq; ++q) {
         const float *c = s_qc[m->q0 + q];
         const s32 d = (s32)((float)oz + r20 * c[0] + r21 * c[1] + r22 * c[2]) + 128;
@@ -366,16 +367,18 @@ int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz)
         while (k < ne && entries[k] != e) ++k;
         if (k == ne) {
             if (ne == NEAR_GROUPS) return 0;  /* retry the entire tile on the original path */
-            size[ne] = 0;
+            masks[ne] = size[ne] = 0;
             first[k] = q;
             direct[k] = !tv && !(q & 3u);
             entries[ne++] = e;
         } else if (qe[q - 1] != k) direct[k] = 0;
         qe[q] = (u16)k;
+        masks[k] |= 1u << (quads[q][8] & 7u);
         ++size[k];
     }
     if (!tv && ne == 1) {   /* DMA from the aligned model or variety cache */
         FarVuTile *t = &s_ntile[s_nbuf][s_nn];
+        t->material_mask = masks[0];
         s_nslot[s_nbuf][s_nn++] = (u16)entries[0];
         t->o[0] = (float)ox; t->o[1] = (float)oy; t->o[2] = (float)oz;
         t->fade = (float)oz + FT_TILE_REACH > fr->fade_from;
@@ -402,6 +405,7 @@ int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz)
     s_nq = end;
     for (u32 k = 0; k < ne; ++k) {
         FarVuTile *t = &s_ntile[s_nbuf][s_nn];
+        t->material_mask = masks[k];
         s_nslot[s_nbuf][s_nn++] = (u16)entries[k];
         t->o[0] = (float)ox; t->o[1] = (float)oy; t->o[2] = (float)oz;
         t->fade = (float)oz + FT_TILE_REACH > fr->fade_from;
@@ -727,7 +731,7 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
     if ((!g_far_tiles && !(g_setting[SET_FAR_DETAIL] && vu)) || (!vu && !s_ee)) {
         display_far_list(ot_entry, &s_owner[buf], 0);
         far_mesh(ot_entry, buf, r, camX, camY, camZ, lift, h, ofx, ofy, squeeze, dqa, dqb, (float)(1 << gte_fog_shift),
-                 far_colour, (float)near_cut - 8192.0f, (float)FT_CUT * k_mesh[rings], tan_x);
+                 far_colour, (float)near_cut - 8192.0f, (float)FT_CUT * k_mesh[rings], tan_x, tan_y);
         return;
     }
     /* With the terrain fade the game's last tiles blend out over these: the
@@ -835,12 +839,14 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
                     continue;
                 }
                 ++st_tiles;
-                const u32 t_tile = ft_cycles();
                 const float ox = r[0][0] * rx + r[0][1] * ry + r[0][2] * rz;
                 const float oy = r[1][0] * rx + r[1][1] * ry + r[1][2] * rz;
                 const float oz = depth;
                 if (vu) {
-                    if (m->nv > 256 || !m->nq) continue;
+                    if (m->nv > 256 || !m->nq) {
+                        if (depth < first_gap) first_gap = depth;
+                        continue;
+                    }
                     const u32 band = AC3_MIN((u32)((depth - pick_from) * band_scale), FT_VBANDS - 1u);
                     const int slot = pick_slot(&pick, band);
                     if (slot < 0) continue;
@@ -850,6 +856,7 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
                     FarVuTile *vt = &s_vtile[slot];
                     vt->o[0] = ox; vt->o[1] = oy; vt->o[2] = oz;
                     vt->local_mats = m->mat_over;
+                    vt->material_mask = m->mat_over ? 0 : m->material_mask;
                     vt->fade = 0;   /* finalised once coverage is known */
                     vt->verts = &s_vpool[m->v0].x; vt->nv = m->nv;
                     vt->quads = (const uint32_t *)s_vq[m->q0]; vt->nq = m->nq;
@@ -857,7 +864,8 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
                     continue;
                 }
 
-                /* project the tile's vertices */
+                /* Only the EE projection needs a timer per tile. */
+                const u32 t_tile = ft_cycles();
                 static u32 word[258];
                 static float vzs[258];
                 static u8 ok[258];
@@ -962,8 +970,8 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
              * haze (far_mesh.c: linear over the bands' range, out to its
              * horizon) in the same colour. The PS1 colour cue (towards the
              * GTE grey, on vertex colours: never the haze on texels) is off.
-             * F per quad from its cue vertex: F16 = K0 + K1 A / vz, fitted
-             * at the nearest and farthest tiles. */
+             * Each shared corner must have the same F, independent of the
+             * quad's cue index or the current adaptive detail radius. */
             s32 bn, bf;
             fog_band_range(&bn, &bf);
             const float outer = (float)FT_CUT * k_mesh[rings];
@@ -972,17 +980,10 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
             const float b0 = (float)bn, binv = 1.0f / (float)(bf - bn);
             #define FT_MIX(d) ((d) <= b0 ? 0.0f : ((d) - b0) * binv >= 1.0f ? 1.0f : ((d) - b0) * binv)
             const float mc = FT_MIX((float)near_cut), keep = mc < 0.999f ? 1.0f / (1.0f - mc) : 0.0f;
-            const float d0 = nearest > 1024.0f ? nearest : 1024.0f, d1 = reach > d0 + 1.0f ? reach : d0 + 1.0f;
-            float f0 = 4080.0f * (1.0f - (FT_MIX(d0) - mc) * keep), f1 = 4080.0f * (1.0f - (FT_MIX(d1) - mc) * keep);
             #undef FT_MIX
-            f0 = f0 > 4080.0f ? 4080.0f : f0 < 0.0f ? 0.0f : f0;
-            f1 = f1 > 4080.0f ? 4080.0f : f1 < 0.0f ? 0.0f : f1;
-            const float A = 65536.0f, q0 = A / d0, q1 = A / d1;
-            fr->A = A;
-            fr->K1 = (f0 - f1) / (q0 - q1);
-            fr->K0 = f0 - fr->K1 * q0;
-            fr->qmax = fr->K1 > 1e-6f ? (4080.0f - fr->K0) / fr->K1 : 131071.0f;   /* (F at most 255) */
-            if (fr->qmax < 0.0f) fr->qmax = 0.0f;
+            fr->A = fr->qmax = 0.0f;
+            fr->K1 = -4080.0f * binv * keep;
+            fr->K0 = 4080.0f - fr->K1 * AC3_MAX(b0, (float)near_cut);
             const u32 haze = mem_r32(mem_r32(mem_r32(G_WORLD) + 580) + 8);   /* (horizon_colours: as far_mesh.c) */
             fr->fogcol = haze & 0xFFFFFFu;
             fr->fog = 1;
@@ -1045,10 +1046,14 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
     /* Missing decoded models and a full legacy EE polygon list also
      * need coarse ground behind the uncovered area. */
     if (!vu && count == FT_MAX_POLYS) first_gap = nearest;
-    const float cover = AC3_MIN(fade_from, first_gap - FT_TILE_REACH);
+    /* A circular tile search ends sooner in view depth at the screen
+     * corners. Keep the coarse mesh underneath that boundary at any roll. */
+    const float safe_depth = (reach - FT_TILE_REACH) /
+        sqrtf(1.0f + tan_x * tan_x + tan_y * tan_y);
+    const float cover = AC3_MIN(safe_depth, AC3_MIN(fade_from, first_gap - FT_TILE_REACH));
     const u32 t_mesh = ft_cycles();   /* (the mesh is not the tiles' budget) */
     far_mesh(ot_entry, buf, r, camX, camY, camZ, lift, h, ofx, ofy, squeeze, dqa, dqb, fog_k, far_colour,
-             cover - 2048.0f, (float)FT_CUT * k_mesh[rings], tan_x);
+             cover - 2048.0f, (float)FT_CUT * k_mesh[rings], tan_x, tan_y);
 #ifdef _EE
     if (new_tick) {
         /* the game's own frame rate (flight runs at 30 per second: two fields)
@@ -1069,8 +1074,21 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
          * shrinking them would not win the frame back) */
         const int missed = fields > s_fields_min && fields < 8 && spent > FT_BUDGET / 4;
         s_last_interval = interval;
-        if (missed || spent > FT_BUDGET) s_scale = s_scale * 0.9f < 0.25f ? 0.25f : s_scale * 0.9f;
-        else if (spent < FT_BUDGET * 3 / 4) s_scale = s_scale * 1.01f > 1.0f ? 1.0f : s_scale * 1.01f;
+        /* Ignore isolated stalls. Recover only after sustained headroom. */
+        static u32 pressure, smooth;
+        if (reset_scale || fields >= 8) pressure = smooth = 0;
+        if (missed || spent > FT_BUDGET) {
+            smooth = 0;
+            if (++pressure >= 3 || spent > 2 * FT_BUDGET) {
+                s_scale = AC3_MAX(0.25f, s_scale * 0.9f);
+                pressure = 0;
+            }
+        } else {
+            pressure = 0;
+            if (spent >= FT_BUDGET * 3 / 4) smooth = 0;
+            else if (smooth < 30) ++smooth;
+            else s_scale = AC3_MIN(1.0f, s_scale * 1.005f);
+        }
     }
 #endif
 #ifdef AC3_TEST_SCRIPT

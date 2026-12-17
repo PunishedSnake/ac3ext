@@ -336,13 +336,19 @@ int main(void) {
 """)
         run(cc, tmp, "terrain_chunks", include + r"""
 #define FAR_VU_QUAD_WORDS 9
-typedef struct { const uint32_t *quads; uint32_t nq, nv, fade; } FarVuTile;
+typedef struct { const uint32_t *quads; uint32_t nq, nv, fade, material_mask; } FarVuTile;
 """ + region(far, "#define VUF_CONSTS", "void gsb_vu_far(") + r"""
 int main(void)
 {
     uint32_t src[9]={0x03020100,0,0,0,0,0,0,0,0x205}, dst[24*9], total;
     FarVuTile tiles[25];
-    for(int i=0;i<25;i++) tiles[i]=(FarVuTile){src,1,6,0};
+    for(int i=0;i<25;i++) tiles[i]=(FarVuTile){src,1,6,0,0};
+    assert(vuf_used(tiles,25,8)==255);
+    tiles[0].material_mask=4;
+    tiles[1].material_mask=128;
+    assert(vuf_used(tiles,2,8)==132);
+    assert(vuf_used(tiles,3,8)==255);
+    assert(vuf_used(tiles,2,4)==15);
     assert(vuf_group(tiles,25,24,&total)==24 && total==24);
     assert(vuf_rebase(dst,tiles,24)==dst+216);
     for(int i=0;i<24;i++) {

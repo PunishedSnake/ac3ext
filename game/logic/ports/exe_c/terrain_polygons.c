@@ -227,7 +227,12 @@ u32 terrain_polygon_list(u32 work, bool gouraud)
             for (u32 k = 0; k < 4; ++k) v[k] = pv + 4 * ((indices >> (8 * k)) & 255u);
             s32 depth = (s32)v[0][1];
             for (u32 k = 1; k < 4; ++k) depth = AC3_MAX(depth, (s32)v[k][1]);
-            if (nclip_c(v[0][0], v[1][0], v[2][0]) <= 0 && nclip_c(v[3][0], v[1][0], v[2][0]) >= 0) continue;
+            /* Saturated projection can reverse both triangles at touchdown.
+             * Let subdivision test the child patches in that case. */
+            if (nclip_c(v[0][0], v[1][0], v[2][0]) <= 0 && nclip_c(v[3][0], v[1][0], v[2][0]) >= 0 &&
+                !(g_terrain_tiles && depth < 8 * K_SUBDIVIDE_DEPTH &&
+                  ((s32)v[0][1] < 121 || (s32)v[1][1] < 121 ||
+                   (s32)v[2][1] < 121 || (s32)v[3][1] < 121))) continue;
             if (((u32)(depth)) - 121u >= depth_span) continue;
             const s32 nslot = depth >> 3;
             if (tv_stream) {   /* (native only: the GTE path below keeps the packet sizes it had) */
@@ -253,12 +258,14 @@ u32 terrain_polygon_list(u32 work, bool gouraud)
         g_terrain_kind = g_terrain_tiles ? (mem_r32(polygon) & 15u) : 0u;
         u32 points[4];
         for (u32 k = 0; k < 4; ++k) points[k] = work + K_PROJECTED_VERTICES + 16 * ((indices >> (8 * k)) & 255u);
-        bool facing = false;
+        bool facing = pv && pw;  /* already tested above, including near-plane crossings */
         
         const u32 screen0 = mem_r32(points[0]), screen3 = mem_r32(points[3]);
         const u32 screen1 = mem_r32(points[1]), screen2 = mem_r32(points[2]);
         s32 depth = mem_r32s(points[0] + 4);
         for (u32 k = 1; k < 4; ++k) depth = AC3_MAX(depth, mem_r32s(points[k] + 4));
+        if (!facing && native && g_terrain_tiles && depth < 8 * K_SUBDIVIDE_DEPTH)
+            for (u32 k = 0; k < 4; ++k) facing |= mem_r32s(points[k] + 4) < 121;
         if (native) {
             /* native: the same tests in C, and the polygon handed over directly */
             if (!facing && nclip_c(screen0, screen1, screen2) <= 0 && nclip_c(screen3, screen1, screen2) >= 0) continue;
@@ -305,7 +312,7 @@ u32 terrain_polygon_list(u32 work, bool gouraud)
                 mem_w32(source + 8, xy); mem_w32(source + 12, z);
                 const u32 uv0 = mem_r32(polygon + 20), uv1 = mem_r32(polygon + 24), uv2 = mem_r32(polygon + 28);
                 mem_w32(source + 28, uv2); mem_w32(source + 20, uv0); mem_w32(source + 24, uv1);
-                const u32 colour = (mem_r32(polygon + 32) & 0xFFFFFFu) | 0x3C000000u;
+                const u32 colour = (mem_r32(polygon + 32) & 0x03FFFFFFu) | 0x3C000000u;
                 for (u32 k = 0; k < 4; ++k) mem_w32(source + 32 + 4 * k, colour);
             }
             mem_w32(work + 4, cursor);

@@ -23,7 +23,7 @@ typedef struct {
     uint32_t mat_key[FAR_VU_MATS]; /* the materials the quads name: texture page | palette << 16 */
     uint8_t mat_op[FAR_VU_MATS];   /* (op & 3: semi-transparent, raw) */
     uint32_t nmat;
-    uint32_t fog;                  /* 1: GS fog (XYZF2, F = the depth cue's ir0 / 16, colours left as they are) */
+    uint32_t fog;                  /* 1: GS fog (XYZF2, F = clamp((K0 + K1 * vz) / 16, 0, 255), colours left as they are) */
     uint32_t fogcol;               /* its colour (FOGCOL: r | g << 8 | b << 16) */
     uint32_t arena_bit;            /* EE source arena, bit 0 or bit 1 */
 } FarVuFrame;
@@ -35,7 +35,8 @@ typedef struct {
 
 typedef struct {
     float o[3];                    /* the tile's origin in view space */
-    uint16_t local_mats;           /* map overflow: use material ids local to each run */
+    uint8_t local_mats;           /* map overflow: use material ids local to each run */
+    uint8_t material_mask;         /* live global IDs, zero for local/unspecified */
     uint16_t fade;                 /* 1: it reaches into the fading stretch */
     const float *verts;            /* nv x (x, y, z, 1), 16-byte aligned */
     uint32_t nv;

@@ -52,6 +52,7 @@ void display_far_mesh(u32 ot_entry, const FarMeshVert *v, u32 nv, const u16 *str
 
 typedef struct { u32 addr; s16 corner[4]; u32 rgb; u8 state; } FmModel;   /* corners: (-x,-z) (+x,-z) (-x,+z) (+x,+z) */
 static FmModel s_fm[512];
+static float s_height_bound;
 static u32 s_fm_key[3];
 
 static inline u32 clampu8(s32 v) { return (u32)(v < 0 ? 0 : v > 255 ? 255 : v); }
@@ -89,6 +90,8 @@ static int summarize(FmModel *m, u32 addr)
             if ((vx[i] >= 0) == (cx > 0) && (vz[i] >= 0) == (cz > 0) && vy[i] < top) top = vy[i];
         }
         m->corner[c] = (s16)(top == 0x7FFF ? y : (y + top) / 2);
+        const float height = fabsf((float)m->corner[c]);
+        if (height > s_height_bound) s_height_bound = height;
     }
     /* colour: texels sampled over each quad, times its colour, by area */
     float sum[3] = { 0, 0, 0 }, weight = 0;
@@ -688,6 +691,7 @@ static int fm_sync(void)
     if (revision != g_grid_revision || generation != g_map_generation || s_fm_key[0] != s_grid || s_fm_key[1] != s_models || s_fm_key[2] != table || s_tv_baked != tv_level()) {
         if (s_fm_key[0]) display_retire_geometry();
         revision = g_grid_revision;
+        s_height_bound = 0.0f;
         s_fm_key[0] = s_grid; s_fm_key[1] = s_models; s_fm_key[2] = table;
         generation = g_map_generation;
         s_tv_baked = tv_level();
@@ -708,7 +712,7 @@ const u16 *far_grid_index(void) { return fm_sync() ? &s_index[0][0] : NULL; }
  * depth, under the detailed tiles' fade); outer: where it ends. */
 void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, s32 cam_z, s32 lift,
               float h, float ofx, float ofy, float squeeze, float dqa, float dqb, float fog_k, const s32 fc[3],
-              float inner, float outer, float tan_x)
+              float inner, float outer, float tan_x, float tan_y)
 {
     const u32 t0 = fm_cycles();
     (void)t0;
@@ -801,6 +805,10 @@ void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, 
                 s_morph_inv2 = 1.0f / (float)s_morph_step2;
             }
         }
+        /* A baked corner and its morph are convex combinations of model
+         * heights. Include the whole cell plus rounding at either end. */
+        const float y_pad = (1.0f + tan_y) * (float)(step * FM_TILE)
+            + (fabsf(r[1][1]) + tan_y * fabsf(r[2][1])) * (s_height_bound + 8.0f);
         const s32 reach = (s32)(hi_d / FM_TILE) + 2 * step;
         /* cells in units of step tiles, on a grid aligned to step */
         const s32 ca = (along_z ? cgz : cgx) / step, cb = (along_z ? cgx : cgz) / step;
@@ -828,7 +836,13 @@ void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, 
             /* sides: |x| <= depth tan_x + margin */
             CLIP(kb_x - tan_x * kb_d, c_x - tan_x * c_d, margin);
             CLIP(-kb_x - tan_x * kb_d, -c_x - tan_x * c_d, margin);
-            #undef CLIP
+                        if (land) {
+                const float kb_y = along_z ? r[1][0] : r[1][2];
+                const float c_y = r[1][0] * rax + r[1][2] * raz + r[1][1] * f.ry;
+                CLIP(kb_y - tan_y * kb_d, c_y - tan_y * c_d, y_pad);
+                CLIP(-kb_y - tan_y * kb_d, -c_y - tan_y * c_d, y_pad);
+            }
+#undef CLIP
             if (blo > bhi) continue;
             const s32 cam_b = along_z ? cam_x : cam_z;
             s32 b0 = (s32)floorf((blo + (float)cam_b + 128.0f * FM_TILE) / (float)(step * FM_TILE) - 0.5f);
