@@ -758,7 +758,7 @@ void radar_missile_marks(void)
     if (!mask || !range) return;
     const s32 cs = mem_r32s(c + 12), sn = mem_r32s(c + 8);
     for (u32 live = mask; live; live &= live - 1) {
-        const u32 k = __builtin_ctz(live);
+        const u32 k = ac3_low_bit(live);
         const u32 mk = K_MISSILE_MARKS + 12 * k;
         const u32 wp = weapons + 200 + 164 * k;
         const s32 dz = mem_r32s(c + 4) - (mem_r32s(wp + 36) >> 12);

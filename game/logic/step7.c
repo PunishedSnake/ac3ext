@@ -25,7 +25,7 @@
 static s32 lowest_free(u32 mask)
 {
     /* Both allocators reject a full pool before calling. */
-    return (s32)__builtin_ctz(~mask);
+    return (s32)ac3_low_bit(~mask);
 }
 
 /* 8007BC88 */
@@ -186,7 +186,7 @@ void trails_age(u32 mask_at, u32 ring_bytes)
 {
     u32 mask = mem_r32(mask_at);
     for (u32 bits = mask; bits; bits &= bits - 1) {
-        const u32 k = __builtin_ctz(bits);
+        const u32 k = ac3_low_bit(bits);
         const u32 head = mask_at + 4 + ring_bytes * k;
         const u32 tail = head + 4;
         const s32 end = mem_r32s(head);

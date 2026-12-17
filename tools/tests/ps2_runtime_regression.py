@@ -52,7 +52,7 @@ int main(void){
  puts("pack checks passed");
 }
 """)
-        run(cc, tmp, "cold_images", include
+        run(cc, tmp, "cold_images", include + source("game/include/ac3/bit_scan.h") + "\n"
             + region(pack, "typedef struct {", "/* what texpack_lookup")
             + region(pack, "#define LIVE_N", "static inline uint32_t dims_slot")
             + region(pack, "static uint32_t s_resident", "/* Several LoadImages")

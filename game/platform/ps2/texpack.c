@@ -20,6 +20,7 @@
  * EE memory, up to a budget.
  */
 #include "core/mem.h"
+#include "ac3/bit_scan.h"
 #include "platform/machine.h"
 
 #include <malloc.h>
@@ -231,7 +232,7 @@ static void trim_to(uint32_t limit)
     for (uint32_t w = 0; w < (s_nrec + 31) / 32 && s_rep_bytes > limit; ++w) {
         uint32_t bits = s_resident[w] & ~s_protected[w];
         for (; bits && s_rep_bytes > limit; bits &= bits - 1) {
-            uint32_t k = 32 * w + __builtin_ctz(bits);
+            uint32_t k = 32 * w + ac3_low_bit(bits);
             free(s_rep_px[k]); s_rep_px[k] = NULL;
             s_rep_bytes -= s_rec[k].size;
             s_resident[w] &= ~(1u << (k & 31));

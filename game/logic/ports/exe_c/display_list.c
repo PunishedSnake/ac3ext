@@ -50,7 +50,7 @@ u32 display_aircraft_list(u32 out)
     const u32 weapons = mem_r32(G_WEAPONS);
     {
         for (u32 live = mem_r32(weapons + 5448); live; live &= live - 1) {
-            const u32 i = __builtin_ctz(live);
+            const u32 i = ac3_low_bit(live);
             const u32 weapon = weapons + 200 + 164 * i;
             mem_w8(out + 4, 1);
             const u32 model = mem_r8(weapon + 52);

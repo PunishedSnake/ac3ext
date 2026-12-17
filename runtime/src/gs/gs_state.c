@@ -7,6 +7,7 @@
  * Compiled as part of gs_backend.c (one translation unit: the parts share
  * the backend's private state); not built on its own.
  */
+#include "ac3/bit_scan.h"
 /* ---- primitive state ---- */
 typedef struct { int textured, raw, semi, gouraud, dither_ok; int tpx, tpy, depth, clutx, cluty, fade; } PrimState;
 
@@ -235,7 +236,7 @@ static void mark_drawn(const RasterState *rs)
     for (int w = 0; w < 4; w++) {
         uint32_t bits = mask.word[w] & ~s_marked.word[w];
         while (bits) {
-            int bit = __builtin_ctz(bits);
+            int bit = ac3_low_bit(bits);
             tile_gs_draw(32 * w + bit, 0, NULL);
             bits &= bits - 1;
         }

@@ -208,7 +208,7 @@ u32 lights_draw(u32 bank, u32 v0)
     for (u32 k = 0; k < 5; ++k) mem_w32(K_WORK + wViewRotation + 4 * k, gte_cfc2(k));
     u32 result = 0;
     for (; live; live &= live - 1) {
-        const u32 light = bank + 4 + 24u * __builtin_ctz(live);
+        const u32 light = bank + 4 + 24u * ac3_low_bit(live);
         const u32 type = ((u32)(((s32)(mem_r16s(light + lType)))));
         if (type >= 3) {
             result = type << 2;

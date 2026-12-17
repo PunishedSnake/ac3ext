@@ -284,6 +284,14 @@ static void colours(void)
 
 int main(void)
 {
+    assert(AC3_CTZ32(0)==32 && AC3_CLZ32(0)==32 && AC3_CTO32(~0u)==32);
+    for (unsigned i=0; i<64; ++i) {
+        assert(ac3_low_bit64(1ull << i)==i);
+        if (i<32) {
+            assert(AC3_CTZ32(1u << i)==i && AC3_CLZ32(1u << i)==31-i);
+            assert(AC3_CTO32((1u << i)-1)==i);
+        }
+    }
     assert(rudder_autopilot(0x60000001u, 1) == 0x80000001u);
     assert(rudder_autopilot(0x20000000u, 1) == 0x20000000u);
     assert(rudder_autopilot(0x60000000u, 0) == 0x60000000u);

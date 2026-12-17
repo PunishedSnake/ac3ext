@@ -856,7 +856,7 @@ void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, 
                         while (pos < n) {
                             const u64 m = (run < 0 ? cells : ~cells & ((1ull << n) - 1)) >> pos;
                             if (!m) break;
-                            pos += (u32)__builtin_ctzll(m);
+                            pos += (u32)ac3_low_bit64(m);
                             if (run < 0) run = c0 + (s32)pos;
                             else { if (!fl_strip(&w, run, (u32)(c0 + (s32)pos - run + 1))) goto full; run = -1; }
                         }

@@ -9,6 +9,7 @@
 #define AC3_LOGIC_PORT_H
 
 #include "ac3/types.h"
+#include "ac3/bit_scan.h"
 #include "core/guest.h"
 #include "core/mem.h"
 #include "core/stack.h"
@@ -39,8 +40,8 @@
 #define K_ENGINE_PAGE 0x20u   /* options dialog: first Re-Sublimation settings page (logic/settings.h) */
 #define AC3_SWAP(a, b) do { __auto_type t_ = (a); (a) = (b); (b) = t_; } while (0)
 
-AC3_INLINE u32 AC3_CLZ32(u32 v) { return v ? (u32)__builtin_clz(v) : 32u; }
-AC3_INLINE u32 AC3_CTZ32(u32 v) { return v ? (u32)__builtin_ctz(v) : 32u; }
+AC3_INLINE u32 AC3_CLZ32(u32 v) { return v ? ac3_clz_nonzero(v) : 32u; }
+AC3_INLINE u32 AC3_CTZ32(u32 v) { return v ? ac3_low_bit(v) : 32u; }
 AC3_INLINE u32 AC3_CTO32(u32 v) { return AC3_CTZ32(~v); }   /* std::countr_one */
 
 /* ---- operands that translation patches change ----------------------------

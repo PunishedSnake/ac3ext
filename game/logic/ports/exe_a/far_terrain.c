@@ -984,9 +984,9 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
                 u32 bits = s_detail_dirty[w];
                 s_detail_dirty[w] = 0;
                 while (bits) {
-                    const unsigned first = __builtin_ctz(bits);
+                    const unsigned first = ac3_low_bit(bits);
                     const u32 rest = ~(bits >> first);
-                    const unsigned run = rest ? (unsigned)__builtin_ctz(rest) : 32u;
+                    const unsigned run = rest ? (unsigned)ac3_low_bit(rest) : 32u;
                     DetailCell *e = &s_detail_cells[buf][32 * w + first];
                     display_far_range(e, run * sizeof *e);
                     bits = first + run == 32 ? 0 : bits & (~0u << (first + run));
