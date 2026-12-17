@@ -318,18 +318,27 @@ int main(void)
     b0.identity = 1; b0.xyz[2] = 769 << 12;
     assert(!pose_midpoint(&mid, &a0, &b0));
     unsigned ticks = 0;
+    assert(highg_pitch_rate(80, 9216) == 180);
+    assert(highg_pitch_rate(80, 4096) == 80);
+    assert(highg_pitch_rate(-80, 9216) == -80);
+    assert(highg_pitch_rate(0, 9216) == 0);
+    assert(highg_pitch_rate(20000, 9216) == 32767);
+    assert(!highg_step(&ticks, 0, 1, 4096, 0));
+    assert(!highg_step(&ticks, 1, 1, 1023, 0));
     assert(!highg_step(&ticks, 1, 1, -4096, 0));
     assert(!highg_step(&ticks, 1, 1, 4096, 1));
-    for (int j = 0; j < 45; ++j) assert(highg_step(&ticks, 1, 1, 4096, 0) == 5939);
-    int prior_gain = 5939;
+    for (int j = 0; j < 45; ++j) assert(highg_step(&ticks, 1, 1, 4096, 0) == 9216);
+    int prior_gain = 9216;
     for (int j = 0; j < 15; ++j) {
         int gain = highg_step(&ticks, 1, 1, 4096, 0);
+        assert(gain == 9216 - (j + 1) * 320);
+        assert(highg_pitch_rate(256, gain) == 576 - (j + 1) * 20);
         assert(gain < prior_gain && gain > 4096);
         prior_gain = gain;
     }
     assert(ticks == 60 && !highg_step(&ticks, 1, 1, 4096, 0));
     assert(!highg_step(&ticks, 1, 0, 4096, 0) && !ticks);
-    for (int j = 0; j < 180; ++j) assert(highg_step(&ticks, 2, 1, 4096, 0) == 5939);
+    for (int j = 0; j < 180; ++j) assert(highg_step(&ticks, 2, 1, 4096, 0) == 9216);
     mem_w32(0x10000, 166);
     assert(!model_fits(0x10000));
     mem_w32(0x10000, 0);

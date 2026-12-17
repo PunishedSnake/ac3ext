@@ -569,12 +569,14 @@ remain pressure sensitive. Select keeps its short/long press distinction.
 
 With standard flight controls and Modern mapping, pull at least 25% on
 the processed pitch axis with both triggers at 128/255 or higher. The
-player gets full brake input and 5939/4096 pitch gain for 45 ticks,
+player gets full brake input and 2.25× positive pitch rate after the normal aircraft response for 45 ticks,
 then a linear taper over 15 ticks. Relax the pull or release a trigger
 to rearm. NO FALLOFF holds the gain. Low speed and stall suppress it.
 
 The [AC7 aircraft comparison](https://gamerch.com/acecombat-7/948361)
-measured turns at 550 knots and 1900 m. The 1.45 Rafale M result is a
-reference for AC3 pitch authority, not a measured AC3 turn rate.
+measured turns at 550 knots and 1900 m. The earlier gain used the Rafale M result of 1.45.
+The stronger 2.25× setting is specific to the port. It scales the pitch step
+passed to attitude integration and leaves the stored response unchanged.
+Speed, lift and stick position still affect the resulting turn.
 The [Type A timing report](https://steamcommunity.com/sharedfiles/filedetails/?id=3661417427)
 motivates the two-second window at 30 simulation ticks/s. The taper is AC3 tuning.

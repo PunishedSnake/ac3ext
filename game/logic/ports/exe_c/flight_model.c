@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "logic/flight_assist.h"
 
 static s32 q12(s32 x)
 { return x / 4096; }
@@ -192,7 +193,6 @@ void flight_model(u32 e, u32 ctl, u32 fp, u32 st)
     const s32 stallSpeed = mem_r32s(stallOut);
     const bool highg = player && g_highg_on && cp > 0 && !stalling &&
         speed > stallSpeed + stallSpeed / 10;
-    if (highg) pitchGain = q12(pitchGain * g_highg_gain_p);
     {
         s32 v = q13(mem_r16s(angleOfAttack) * (speed >> 1));
         v = absv(v);
@@ -220,7 +220,8 @@ void flight_model(u32 e, u32 ctl, u32 fp, u32 st)
     rp = clampv(rp, -pitchGain, pitchGain);
     ry = clampv(ry, -mem_r32s(fp + 8), mem_r32s(fp + 8));
     rr = clampv(rr, -rollCap, rollCap);
-    mem_w16(FRAME_AT(f, 0x20), ((u32)(rp)));
+    const s32 pitchStep = highg ? highg_pitch_rate(rp, g_highg_gain_p) : rp;
+    mem_w16(FRAME_AT(f, 0x20), (u32)pitchStep);
     mem_w16(FRAME_AT(f, 0x22), ((u32)(ry)));
     mem_w16(FRAME_AT(f, 0x24), ((u32)(rr)));
     s32 damp;

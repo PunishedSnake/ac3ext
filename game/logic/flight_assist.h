@@ -9,7 +9,7 @@ static inline unsigned rudder_autopilot(unsigned bits, int enabled)
 }
 
 /* Return zero outside a burst, otherwise pitch authority in Q12. */
-enum { HG_FULL = 45, HG_TAPER = 15, HG_TOTAL = HG_FULL + HG_TAPER };
+enum { HG_PEAK = 9216, HG_FULL = 45, HG_TAPER = 15, HG_TOTAL = HG_FULL + HG_TAPER };
 static inline int highg_step(unsigned *ticks, int mode, int chord, int pull, int stall)
 {
     if (!mode || !chord || pull < 1024) { *ticks = 0; return 0; }
@@ -17,6 +17,15 @@ static inline int highg_step(unsigned *ticks, int mode, int chord, int pull, int
     /* Exactly 45 ticks at peak and 15 strictly lower positive samples. */
     const unsigned left = mode == 2 || *ticks < HG_FULL ? HG_TAPER + 1 : HG_TOTAL - *ticks;
     if (*ticks < HG_TOTAL) ++*ticks;
-    return 4096 + (1843 * left + 8) / (HG_TAPER + 1);
+    return 4096 + ((HG_PEAK - 4096) * left + 8) / (HG_TAPER + 1);
+}
+/* Boost only the delivered nose-up rate. The response accumulator keeps
+ * the ordinary rate so release and the timed taper have no stored boost. */
+static inline int highg_pitch_rate(int rate, int gain)
+{
+    if (rate <= 0) return rate;
+    if (rate >= 32767) return 32767;
+    const int boosted = (rate * gain + 2048) >> 12;
+    return boosted > 32767 ? 32767 : boosted;
 }
 #endif

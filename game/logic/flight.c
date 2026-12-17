@@ -261,8 +261,8 @@ void controls_launch(u32 e, u32 st, u32 stick, u32 ctl, u32 surf)
 }
 
 /* 80072938 */
-/* Modern Type A. Use the upper measured AC7 turn-rate gain (1.45)
- * as a common AC3 target. The last half-second taper is port tuning.
+/* Modern Type A. The 2.25x delivered pitch rate and half-second
+ * taper are tuning choices for this port.
  * Release the chord or relax the pull to arm another burst. */
 s32 g_highg_gain_p = 4096, g_highg_strain;
 int g_highg_on, g_highg_stall;
