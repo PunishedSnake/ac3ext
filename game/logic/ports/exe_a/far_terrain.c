@@ -345,7 +345,8 @@ int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz)
         const float *c = s_qc[m->q0 + q];
         const s32 d = (s32)((float)oz + r20 * c[0] + r21 * c[1] + r22 * c[2]) + 128;
         const u32 e = band_entry(d >> 3);
-        u32 k = 0;
+        u32 k = q ? qe[q - 1] : 0;
+        if (k && entries[k] != e) k = 0;
         while (k < ne && entries[k] != e) ++k;
         if (k == ne) {
             if (ne == NEAR_GROUPS) return 0;  /* retry the entire tile on the original path */
@@ -731,7 +732,17 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
      * where the haze (moved out to match, frame_draw.c) ends */
     static const float k_detail[4] = { 1.0f, 1.75f, 2.0f, 2.5f };
     const float full = (float)FT_CUT * k_detail[rings] - 128.0f;
-    float farthest = nearest + (full - nearest) * s_scale;
+    /* Freeze reach for both pictures, even when the first changes s_scale. */
+    static u32 scale_tick, scale_world, scale_grid;
+    static float tick_scale;
+    const u32 tick = mem_r32(world + 12);
+    const int new_tick = reset_scale || scale_world != world || scale_tick != tick ||
+                         scale_grid != g_grid_revision;
+    if (new_tick) {
+        scale_tick = tick; scale_world = world; scale_grid = g_grid_revision;
+        tick_scale = s_scale;
+    }
+    float farthest = nearest + (full - nearest) * tick_scale;
     /* the last quarter fades out, at least 6000 units of it (the game's
      * own terrain fade length): a short reach no longer cuts off in steps */
     float fade_from = farthest - (farthest - nearest) * 0.25f;
@@ -972,9 +983,13 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
             for (u32 w = 0; w < 16; ++w) {
                 u32 bits = s_detail_dirty[w];
                 s_detail_dirty[w] = 0;
-                for (; bits; bits &= bits - 1) {
-                    DetailCell *e = &s_detail_cells[buf][32 * w + __builtin_ctz(bits)];
-                    display_far_range(e->q, sizeof e->q);
+                while (bits) {
+                    const unsigned first = __builtin_ctz(bits);
+                    const u32 rest = ~(bits >> first);
+                    const unsigned run = rest ? (unsigned)__builtin_ctz(rest) : 32u;
+                    DetailCell *e = &s_detail_cells[buf][32 * w + first];
+                    display_far_range(e, run * sizeof *e);
+                    bits = first + run == 32 ? 0 : bits & (~0u << (first + run));
                 }
             }
             const u32 detail = NQ_MAX - end, total = detail + (buf == s_nbuf ? s_nq : 0);
@@ -1018,7 +1033,7 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
     far_mesh(ot_entry, buf, r, camX, camY, camZ, lift, h, ofx, ofy, squeeze, dqa, dqb, fog_k, far_colour,
              cover - 2048.0f, (float)FT_CUT * k_mesh[rings], tan_x);
 #ifdef _EE
-    {
+    if (new_tick) {
         /* the game's own frame rate (flight runs at 30 per second: two fields)
          * is the shortest interval between calls lately; a longer one means a
          * frame was missed, which pulls the reach in, as does running over the

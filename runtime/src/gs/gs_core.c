@@ -140,7 +140,10 @@ int g_ref_ranges = 1;
 uint32_t g_ref_full_flushes, g_ref_range_syncs, g_ref_fragmented, g_ref_large;
 static struct { uintptr_t lo, hi; } s_ranges[8];
 static unsigned s_nranges;
-void gsb_ref_written(void) { s_ref_dirty = 1; s_nranges = 0; }
+static uintptr_t s_dirty_bytes;
+/* Only the terrain program leaves the material region at 13..140 intact. */
+static int s_far_material_qw;
+void gsb_ref_written(void) { s_ref_dirty = 1; s_nranges = 0; s_dirty_bytes = 0; }
 
 void gsb_ref_range(const void *p, uint32_t bytes)
 {
@@ -151,24 +154,31 @@ void gsb_ref_range(const void *p, uint32_t bytes)
     }
     uintptr_t lo = (uintptr_t)p & ~(uintptr_t)63;
     uintptr_t hi = ((uintptr_t)p + bytes + 63) & ~(uintptr_t)63;
-    uintptr_t total = 0;
-    for (unsigned i = 0; i < s_nranges; ) {
-        if (hi < s_ranges[i].lo || lo > s_ranges[i].hi) {
-            total += s_ranges[i].hi - s_ranges[i].lo;
-            ++i;
-        } else {
-            if (s_ranges[i].lo < lo) lo = s_ranges[i].lo;
-            if (s_ranges[i].hi > hi) hi = s_ranges[i].hi;
-            s_ranges[i] = s_ranges[--s_nranges];
-        }
+    /* Sorted, disjoint lines. Sequential terrain writes normally extend
+     * only the last range. A bridge may absorb several old ranges. */
+    unsigned first = s_nranges;
+    while (first && s_ranges[first - 1].hi >= lo) --first;
+    unsigned end = first;
+    while (end < s_nranges && s_ranges[end].lo <= hi) {
+        if (s_ranges[end].lo < lo) lo = s_ranges[end].lo;
+        if (s_ranges[end].hi > hi) hi = s_ranges[end].hi;
+        s_dirty_bytes -= s_ranges[end].hi - s_ranges[end].lo;
+        ++end;
     }
-    if (s_nranges == 8 || total + hi - lo >= 8192) {
-        if (s_nranges == 8) ++g_ref_fragmented;
+    s_dirty_bytes += hi - lo;
+    if ((first == end && s_nranges == 8) || s_dirty_bytes >= 8192) {
+        if (first == end && s_nranges == 8) ++g_ref_fragmented;
         else ++g_ref_large;
         gsb_ref_written(); return;
     }
-    s_ranges[s_nranges].lo = lo;
-    s_ranges[s_nranges++].hi = hi;
+    if (first == end) {
+        for (unsigned j = s_nranges; j > first; --j) s_ranges[j] = s_ranges[j - 1];
+    } else if (end > first + 1) {
+        for (unsigned j = end; j < s_nranges; ++j) s_ranges[first + 1 + j - end] = s_ranges[j];
+    }
+    s_nranges = first + 1 + (s_nranges - end);
+    s_ranges[first].lo = lo;
+    s_ranges[first].hi = hi;
 }
 
 static void ref_writeback(void)
@@ -182,6 +192,7 @@ static void ref_writeback(void)
     }
 
     s_nranges = 0;
+    s_dirty_bytes = 0;
     s_ref_dirty = 0;
 }
 static int s_tag;                         /* index of the open A+D tag, -1 = none */

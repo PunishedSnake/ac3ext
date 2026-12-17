@@ -43,6 +43,7 @@ static void gsb_vu_close(void)
     if (!n) return;
     room(6 + (6 + 6 * n + 3) / 4);
     qword *b = &s_pkt[s_cur][s_n];
+    s_far_material_qw = 0;
     vif_qword(&b[0], VIF_FLUSH, VIF_STCYCL11, VIF_NOP, VIF_UNPACK_V4_32(4, 0));
     float *sc = (float *)&b[1], *of = (float *)&b[2], *k = (float *)&b[3];
     const float fx = (float)s_sfx / 65536.0f, fy = (float)s_sfy / 65536.0f;

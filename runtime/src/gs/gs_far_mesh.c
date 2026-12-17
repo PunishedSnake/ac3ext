@@ -72,6 +72,7 @@ static void far_mesh_consts(const RasterState *rs, const FarMeshFrame *f)
     close_direct();
     room(1 + 9);
     qword *b = &s_pkt[s_cur][s_n];
+    s_far_material_qw = 0;
     vif_qword(&b[0], VIF_FLUSH, VIF_STCYCL11, VIF_NOP, VIF_UNPACK_V4_32(9, 0));
     float (*c)[4] = (float (*)[4])&b[1];
     for (int i = 0; i < 3; i++) { c[i][0] = f->r[0][i]; c[i][1] = f->r[1][i]; c[i][2] = f->r[2][i]; c[i][3] = 0.0f; }

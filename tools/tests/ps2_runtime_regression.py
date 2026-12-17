@@ -169,6 +169,25 @@ int main(void){
 }
 """)
         far = source("runtime/src/gs/gs_vu1_far.c")
+        run(cc, tmp, "material_reuse", include + r"""
+#define VUF_MATS 8
+#define VUF_MATQ 8
+static int s_far_material_qw;
+""" + region(far, "static int vuf_material_upload", "static void vuf_batch") + r"""
+int main(void) {
+    unsigned char table[2048]={0};
+    assert(vuf_material_upload(table,128)==128);
+    assert(vuf_material_upload(table,64)==0);
+    for(int i=0;i<2048;i++) {
+        table[i]^=1;
+        assert(vuf_material_upload(table,128)==128);
+        assert(!vuf_material_upload(table,128));
+    }
+    s_far_material_qw=0;
+    assert(vuf_material_upload(table,8)==8);
+    assert(vuf_material_upload(table,16)==16);
+}
+""")
         # Replay the VU1 XY conversion using the actual packet constants.
         # Hold the view-space input fixed to isolate rounding from GTE division.
         run(cc, tmp, "near_grid", include + source("game/include/ac3/far_vu.h") + r"""
@@ -561,6 +580,11 @@ int main(void) {
     for(int i=1;i<=9;i++) gsb_ref_range((void*)(uintptr_t)(128*i),8);
     ref_writeback(); assert(full==1 && ranges==1);
     gsb_ref_range((void*)64,8192); ref_writeback(); assert(full==2);
+    for (int i=7;i>=0;--i) gsb_ref_range((void*)(uintptr_t)(64+128*i),12);
+    assert(s_nranges==8 && s_dirty_bytes==512);
+    gsb_ref_range((void*)128,832);
+    assert(s_nranges==1 && s_dirty_bytes==960);
+    assert(s_ranges[0].lo==64 && s_ranges[0].hi==1024);
     assert(g_ref_fragmented==1 && g_ref_large==1 && g_ref_range_syncs==1 && g_ref_full_flushes==2);
 }
 """)

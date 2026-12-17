@@ -92,6 +92,7 @@ void gsb_vu_terrain(RasterState *rs, const VutQuad *const *quads, int n, const V
     const int head_qw = VUT_CONSTS + 6 * mats->n;
     room(1 + head_qw);
     qword *b = &s_pkt[s_cur][s_n];
+    s_far_material_qw = 0;
     vif_qword(&b[0], VIF_FLUSH, VIF_STCYCL11, VIF_NOP, VIF_UNPACK_V4_32(head_qw, 0));
     float *sc = (float *)&b[1], *of = (float *)&b[2], *cu = (float *)&b[3], *k4 = (float *)&b[5];
     float off_saved[4];

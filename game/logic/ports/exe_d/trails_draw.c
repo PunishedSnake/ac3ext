@@ -87,7 +87,10 @@ u32 trails_draw_weapons(u32 ot, u32 packets)
     const s32 range = ((s32)(gte_cfc2(26) << 2));
     const s32 detailedRange = range * 3, nearRange = range * 4;
     gte_mtc2(6, 0);
-    for (u32 ringIndex = 0; ringIndex < 32; ++ringIndex) {
+    /* The last iteration restores the environment colour even if slot
+     * 31 is empty. Preserve that observable GTE state. */
+    for (u32 bits = mask | 0x80000000u; bits; bits &= bits - 1) {
+        const u32 ringIndex = __builtin_ctz(bits);
         const u32 environment = mem_r32(mem_r32(G_WORLD) + 616);
         for (u32 axis = 0; axis < 3; ++axis) gte_ctc2(21 + axis, mem_r8(environment + 32 + axis) << 4);
         if (!(mask & (1u << ringIndex))) continue;
@@ -202,8 +205,8 @@ u32 trails_draw_aircraft(u32 ot, u32 packets)
     const s32 width = mem_r16s(view + 32) >> 1, height = mem_r16s(view + 34) >> 1;
     const s32 detailedRange = mem_r16s(view + 36) * 12, nearRange = mem_r16s(view + 36) * 8;
     const TrailView projection = { mem_r32(view + 4), mem_r32(view + 8), mem_r32(view + 12) };
-    for (u32 ringIndex = 0; ringIndex < 32; ++ringIndex) {
-        if (!(mask & (1u << ringIndex))) continue;
+    for (u32 bits = mask; bits; bits &= bits - 1) {
+        const u32 ringIndex = __builtin_ctz(bits);
         const u32 ring = pool + K_POOL_B + 4 + ringIndex * 1288;
         u32 count = 0, visible = 0xFFFFFFFFu, near = 0xFFFFFFFFu;
         for (s32 sampleIndex = mem_r32s(ring + 4); sampleIndex < mem_r32s(ring); ++sampleIndex) {

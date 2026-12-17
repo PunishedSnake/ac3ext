@@ -99,6 +99,19 @@ void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, in
 
 int gsb_vu_far_ready(void) { return s_world_z && !s_fade; }
 
+/* Compare final GS words after page pinning, mip selection and CLUT
+ * resolution. Identical addresses still execute TEX0 and reload the CLUT.
+ * Never retain pointers into the DMA packet ring. */
+static int vuf_material_upload(const void *src, int count)
+{
+    static unsigned char last[2 * VUF_MATS * VUF_MATQ * 16] __attribute__((aligned(64)));
+    const unsigned bytes = (unsigned)count * 16;
+    if (s_far_material_qw >= count && !memcmp(last, src, bytes)) return 0;
+    memcpy(last, src, bytes);
+    s_far_material_qw = count;
+    return count;
+}
+
 static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, int n)
 {
     if (n <= 0 || !gsb_vu_far_ready()) return;
@@ -269,11 +282,18 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
             const uint64_t pr = (v ? prim[m] | (1ull << 6) : prim[m]) | (f->fog ? 1ull << 5 : 0);   /* fading: ABE; fog: FGE */
             e[7].lo = GIF_TAG(4, 0, 1, pr & 0x7FF, 0, 3); e[7].hi = f->fog ? 0x412 : 0x512;   /* ST, RGBAQ, XYZ2 (fog: XYZF2) */
         }
-    s_n += 1 + head_qw;
+    const int materials = head_qw - VUF_CONSTS;
+    const int sent = vuf_material_upload(&b[1 + VUF_MAT0], materials);
+    if (!sent) vif_qword(&b[0], VIF_FLUSH, VIF_STCYCL11, VIF_NOP, VIF_UNPACK_V4_32(VUF_CONSTS, 0));
+#ifdef AC3_NATIVE_PS2
+    hw_stats.material_sent += sent;
+    hw_stats.material_saved += materials - sent;
+#endif
+    s_n += 1 + VUF_CONSTS + sent;
     if (s_vuf_dblk >= 0) {
         room(1 + 2);
         qword *dq = &s_pkt[s_cur][s_n];
-        vif_qword(&dq[0], VIF_FLUSH, VIF_STCYCL11, VIF_NOP, VIF_UNPACK_V4_32(2, 600));
+        vif_qword(&dq[0], VIF_NOP, VIF_NOP, VIF_NOP, VIF_UNPACK_V4_32(2, 600));
         dq[1].lo = GIF_TAG(4, 0, 1, GS_SET_PRIM(4, 0, 1, 0, 1, 0, 0, 0, 0) & 0x7FF, 0, 3); dq[1].hi = f->fog ? 0x412 : 0x512;   /* strip, ST, blended, context 1 (the ground's XYZ register: XYZF2 with fog, F unused) */
         float *kq = (float *)&dq[2];
         kq[0] = kq[1] = DETAIL_K; kq[2] = 1.0f; kq[3] = 0.0f;
@@ -289,12 +309,16 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
          * (a REF tag, gs_core.c), not copied */
         uint32_t total;
         const int group = vuf_group(tl, n - t, chunk, &total);
+#ifdef AC3_NATIVE_PS2
+        hw_stats.far_groups++;
+        hw_stats.far_tiles += group;
+#endif
         const uint32_t first = group > 1 ? total : vuf_first(tl, chunk);
         const int inline_first = group > 1 || (first && ((uintptr_t)tl->quads & 15));
         const uint32_t words = first * FAR_VU_QUAD_WORDS;
         room(3 + 2 * group + group + 2 + 1 + (inline_first ? (int)((words + 4) / 4) : 0));
         qword *h = &s_pkt[s_cur][s_n];
-        vif_qword(&h[0], VIF_FLUSH, VIF_STCYCL11, VIF_NOP, VIF_UNPACK_V4_32(2, 3));
+        vif_qword(&h[0], t ? VIF_FLUSH : VIF_NOP, VIF_STCYCL11, VIF_NOP, VIF_UNPACK_V4_32(2, 3));
         float *o = (float *)&h[1];
         o[0] = tl->o[0]; o[1] = tl->o[1]; o[2] = tl->o[2]; o[3] = tl->fade ? 1.0f : 0.0f;
         uint32_t *cnt = (uint32_t *)&h[2];

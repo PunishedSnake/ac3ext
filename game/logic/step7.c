@@ -24,10 +24,8 @@
 
 static s32 lowest_free(u32 mask)
 {
-    if (!(mask & 1u)) return 0;
-    s32 k = 1;
-    while (mask & (1u << k)) ++k;
-    return k;
+    /* Both allocators reject a full pool before calling. */
+    return (s32)__builtin_ctz(~mask);
 }
 
 /* 8007BC88 */
@@ -187,19 +185,19 @@ void trails_sample_aircraft(void)
 void trails_age(u32 mask_at, u32 ring_bytes)
 {
     u32 mask = mem_r32(mask_at);
-    for (u32 k = 0; k < 32; ++k) {
+    for (u32 bits = mask; bits; bits &= bits - 1) {
+        const u32 k = __builtin_ctz(bits);
         const u32 head = mask_at + 4 + ring_bytes * k;
         const u32 tail = head + 4;
-        if (mask & (1u << k)) {
-            for (s32 n = mem_r32s(tail); n < mem_r32s(head); ++n) {
-                const u32 i = ((u32)(n)) & 0x1Fu;
-                const s32 life = mem_r32s(head + 136 + 4 * i) - 1;
-                mem_w32(head + 8 + 4 * i, mem_r32(head + 8 + 4 * i) + 1);
-                mem_w32(head + 136 + 4 * i, ((u32)(life)));
-            }
-            if (mem_r32s(head + 136 + 4 * (mem_r32(tail) & 0x1Fu)) < 0) mem_w32(tail, mem_r32(tail) + 1);
-            if (mem_r32s(tail) >= mem_r32s(head)) mask &= ~(1u << k);
+        const s32 end = mem_r32s(head);
+        for (s32 n = mem_r32s(tail); n < end; ++n) {
+            const u32 i = (u32)n & 31u;
+            const u32 life = mem_r32(head + 136 + 4 * i) - 1u;
+            mem_w32(head + 8 + 4 * i, mem_r32(head + 8 + 4 * i) + 1);
+            mem_w32(head + 136 + 4 * i, life);
         }
+        if (mem_r32s(head + 136 + 4 * (mem_r32(tail) & 31u)) < 0) mem_w32(tail, mem_r32(tail) + 1);
+        if (mem_r32s(tail) >= end) mask &= ~(1u << k);
     }
     mem_w32(mask_at, mask);
 }

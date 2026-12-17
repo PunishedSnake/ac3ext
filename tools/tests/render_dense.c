@@ -292,6 +292,9 @@ int main(void)
     assert(pose_midpoint(&mid, &a0, &b0));
     assert(mid.xyz[0] == 2147483646 && mid.xyz[1] == -2147483646 && mid.xyz[2] == 3);
     assert(!mid.rot[0] && !mid.rot[1] && mid.rot[2] == -8192);
+    b0.model = 42;
+    assert(!pose_midpoint(&mid, &a0, &b0));
+    b0.model = 0;
     b0.identity = 2;
     assert(!pose_midpoint(&mid, &a0, &b0));
     b0.identity = 1; b0.xyz[2] = 769 << 12;

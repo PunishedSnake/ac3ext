@@ -253,6 +253,7 @@ int texpack_trim_cold(void)
  * one stream for that burst only. Discard failed seeks and short reads. */
 static FILE *s_pack_stream;
 int g_pack_burst = 1;
+uint32_t g_pack_bytes, g_pack_sequential;
 uint32_t g_pack_opens, g_pack_reads, g_pack_seeks, g_pack_slowest_ticks, g_pack_slowest_record;
 static uint32_t s_pack_pos;
 static inline uint32_t pack_ticks(void)
@@ -302,6 +303,8 @@ static void load_replacement(int32_t r)
     const uint32_t pos = s_data_at + s_rec[r].off;
     if (px && (pos == s_pack_pos || (++g_pack_seeks, !fseek(f, (long)pos, SEEK_SET))) &&
         fread(px, 1, s_rec[r].size, f) == s_rec[r].size) {
+        g_pack_bytes += s_rec[r].size;
+        g_pack_sequential += pos == s_pack_pos;
         s_pack_pos = pos + s_rec[r].size;
         s_resident[(uint32_t)r >> 5] |= 1u << (r & 31);
         const uint32_t elapsed = pack_ticks() - start;

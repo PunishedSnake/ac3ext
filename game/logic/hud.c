@@ -752,12 +752,15 @@ void radar_missile_marks(void)
     
     const s32 range = mem_r32s(K_RADAR_RANGE);
     const u32 c = mem_r32(0x800BCFB0u);
-    for (u32 k = 0; k < 32; ++k) {
+    const u32 weapons = mem_r32(G_WEAPONS), mask = mem_r32(weapons + 5448);
+    /* Clear expired marks as well. Only active slots need projection. */
+    for (u32 k = 0; k < 32; ++k) mem_w8(K_MISSILE_MARKS + 12 * k, 0);
+    if (!mask || !range) return;
+    const s32 cs = mem_r32s(c + 12), sn = mem_r32s(c + 8);
+    for (u32 live = mask; live; live &= live - 1) {
+        const u32 k = __builtin_ctz(live);
         const u32 mk = K_MISSILE_MARKS + 12 * k;
-        mem_w8(mk, 0);
-        if (!(mem_r32(mem_r32(G_WEAPONS) + 5448) & (1u << k))) continue;
-        const u32 wp = mem_r32(G_WEAPONS) + 200 + 164 * k;
-        const s32 cs = mem_r32s(c + 12), sn = mem_r32s(c + 8);
+        const u32 wp = weapons + 200 + 164 * k;
         const s32 dz = mem_r32s(c + 4) - (mem_r32s(wp + 36) >> 12);
         const s32 x = 32 * ((((mem_r32s(wp + 28) >> 12) - mem_r32s(c)) * cs + dz * sn) >> 12) / range;
         const s32 y = 32 * (((mem_r32s(c) - (mem_r32s(wp + 28) >> 12)) * sn + dz * cs) >> 12) / range;

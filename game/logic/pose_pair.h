@@ -6,7 +6,7 @@
 typedef struct {
     s32 xyz[3];
     s16 rot[3];
-    u32 identity;
+    u32 identity, model;
 } RenderPose;
 
 static inline s16 pose_half_angle(s32 a, s32 b)
@@ -17,12 +17,13 @@ static inline s16 pose_half_angle(s32 a, s32 b)
 
 static inline int pose_midpoint(RenderPose *out, const RenderPose *a, const RenderPose *b)
 {
-    if (!a->identity || a->identity != b->identity) return 0;
+    if (!a->identity || a->identity != b->identity || a->model != b->model) return 0;
     for (int i = 0; i < 3; ++i) {
         const s64 d = (s64)b->xyz[i] - a->xyz[i];
         if (d < -(768 << 12) || d > (768 << 12)) return 0;
     }
     out->identity = a->identity;
+    out->model = a->model;
     for (int i = 0; i < 3; ++i) {
         out->xyz[i] = (s32)(((s64)a->xyz[i] + b->xyz[i]) / 2);
         out->rot[i] = pose_half_angle(a->rot[i], b->rot[i]);

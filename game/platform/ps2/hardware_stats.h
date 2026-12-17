@@ -16,6 +16,7 @@ static inline void flight_sample(FlightCost *cost, uint32_t elapsed)
 }
 struct hardware_stats {
     FlightCost sim, build, submit;
+    uint32_t material_sent, material_saved, far_groups, far_tiles, snapshots;
     uint32_t debt_fields, vblank_waits, display_flips, flips_in_blank, fences, reused_fences, fence_ticks;
     uint32_t w_blits;                 /* PRECISION 32-BIT: W/F copies (gs_targets.c) */
     uint32_t missed_vblanks, vsync_ticks, read_dma_ticks, read_guest, read_page, read_clut;

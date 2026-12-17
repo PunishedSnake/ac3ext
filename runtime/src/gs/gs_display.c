@@ -462,6 +462,9 @@ static inline int shown_fbp(int t)
 static void target_snapshot(int t)
 {
     if (s_map.w32) { w_resolve(); return; }   /* (F is the copy) */
+#ifdef AC3_NATIVE_PS2
+    ++hw_stats.snapshots;
+#endif
     const HiresTarget *r = &s_hr[t];
     const int dst = t ? TARGET_FBP0 : TARGET_FBP1;
     ad(GS_REG_BITBLTBUF, GS_SET_BITBLTBUF(r->fbp * 32, target_fbw(), tpsm(), dst * 32, target_fbw(), tpsm()));

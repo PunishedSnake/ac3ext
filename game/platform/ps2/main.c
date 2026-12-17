@@ -128,12 +128,17 @@ static void on_field(void)
             rt_log("disc prefetch queued/hit/late/errors %u/%u/%u/%u, worst %u us\n",
                    hw_stats.prefetch_queued, hw_stats.prefetch_hits, hw_stats.prefetch_late,
                    hw_stats.prefetch_errors, hw_stats.prefetch_max / 295);
+        rt_log("VU terrain tiles/groups %u/%u material qwords sent/reused %u/%u REF qwords %u snapshots %u W blits %u\n",
+               hw_stats.far_tiles, hw_stats.far_groups, hw_stats.material_sent, hw_stats.material_saved,
+               hw_stats.ref_qwords, hw_stats.snapshots, hw_stats.w_blits);
         report_flight("tick", &hw_stats.sim);
         report_flight("view+draw", &hw_stats.build);
         report_flight("submit", &hw_stats.submit);
         /* Cumulative maxima and totals, independent of the window above. */
         extern u32 g_near_quad_peak, g_detail_quad_peak, g_quad_peak, g_quad_spills;
         extern uint32_t g_ref_full_flushes, g_ref_range_syncs, g_ref_fragmented, g_ref_large;
+        extern uint32_t g_pack_bytes, g_pack_sequential, g_pack_opens;
+        rt_log("pack opens/sequential/bytes %u/%u/%u\n", g_pack_opens, g_pack_sequential, g_pack_bytes);
         extern uint32_t g_pack_reads, g_pack_seeks, g_pack_slowest_ticks, g_pack_slowest_record;
         rt_log("terrain peak near/detail/total %u/%u/%u spills %u; REF full/range/fragmented/large %u/%u/%u/%u\n",
                g_near_quad_peak, g_detail_quad_peak, g_quad_peak, g_quad_spills,
@@ -141,8 +146,8 @@ static void on_field(void)
         rt_log("pack reads/seeks %u/%u slowest record %u ticks %u\n",
                g_pack_reads, g_pack_seeks, g_pack_slowest_record, g_pack_slowest_ticks);
 #ifdef AC3_TEST_SCRIPT
-        extern u32 g_pose_pairs, g_pose_cuts, g_pose_objects;
-        rt_log("pose pairs/resets/objects %u/%u/%u\n", g_pose_pairs, g_pose_cuts, g_pose_objects);
+        extern u32 g_pose_pairs, g_pose_cuts, g_pose_objects, g_pose_trails;
+        rt_log("pose pairs/resets/objects/trails %u/%u/%u/%u\n", g_pose_pairs, g_pose_cuts, g_pose_objects, g_pose_trails);
 #endif
         memset(&hw_stats, 0, sizeof hw_stats);
         pcprof_dump();

@@ -39,7 +39,7 @@ u32 display_aircraft_list(u32 out)
         if ((mem_r32(entity) & K_VISIBLE_FLAGS) != K_VISIBLE_FLAGS || hidden == i) continue;
         u32 kind = 1;
         if (mem_r8(entity + 5) & 1u) {
-            kind = selected == i && (mem_r32(mem_r32(mem_r32(G_WORLD) + 40) + 80) & 6u) ? 2u : 4u;
+            kind = selected == i && (mem_r32(view + 80) & 6u) ? 2u : 4u;
         }
         mem_w8(out + 4, kind);
         display_entity(out, entity);
@@ -47,11 +47,11 @@ u32 display_aircraft_list(u32 out)
         mem_w8(out + 5, selected == i);
         out += K_DISPLAY_ENTRY_BYTES;
     }
-    const u32 live = mem_r32(mem_r32(G_WEAPONS) + 5448);
-    if (live) {
-        for (u32 i = 0; i < 32; ++i) {
-            if (!(live & (1u << i))) continue;
-            const u32 weapon = mem_r32(G_WEAPONS) + 200 + 164 * i;
+    const u32 weapons = mem_r32(G_WEAPONS);
+    {
+        for (u32 live = mem_r32(weapons + 5448); live; live &= live - 1) {
+            const u32 i = __builtin_ctz(live);
+            const u32 weapon = weapons + 200 + 164 * i;
             mem_w8(out + 4, 1);
             const u32 model = mem_r8(weapon + 52);
             if (!model) continue;
@@ -77,8 +77,9 @@ u32 display_ground_list(u32 out)
     
     const u32 view = mem_r32(mem_r32(G_WORLD) + 40);
     const u32 hidden = mem_r32(view + 196) - 32, selected = mem_r32(view + 200);
+    const u32 ground = mem_r32(K_GROUND_SLOTS);
     for (u32 i = 0; i < 32; ++i) {
-        const u32 entity = mem_r32(mem_r32(K_GROUND_SLOTS) + 4 * i);
+        const u32 entity = mem_r32(ground + 4 * i);
         if ((mem_r32(entity) & K_VISIBLE_FLAGS) != K_VISIBLE_FLAGS || hidden == i) continue;
         mem_w8(out + 4, (mem_r8(entity + 5) & 2u) ? 8u : 16u);
         display_entity(out, entity);

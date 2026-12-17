@@ -532,7 +532,8 @@ static u32 s_fl_stage;      /* corner rows baked, then grid rows filled: FL_DONE
  * z: a row's runs of land cells come from a few word operations */
 static const u32 k_fl_row0[4] = { 0, 264, 396, 464 };
 static u64 s_fl_bx[500][6], s_fl_bz[500][6];
-static void fl_reset(void) { s_fl_stage = 0; memset(s_fl_bx, 0, sizeof s_fl_bx); memset(s_fl_bz, 0, sizeof s_fl_bz); }
+static u32 s_budget_tick, s_budget_world;
+static void fl_reset(void) { s_budget_world = 0; s_fl_stage = 0; memset(s_fl_bx, 0, sizeof s_fl_bx); memset(s_fl_bz, 0, sizeof s_fl_bz); }
 
 /* vertex (gx, gz) of level L (multiples of L, any position: the border
  * repeats) as the grids keep it; 0 if no land there */
@@ -712,8 +713,15 @@ void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, 
     const u32 t0 = fm_cycles();
     (void)t0;
     if (!fm_sync() || outer <= inner) { display_far_mesh(ot_entry, s_verts[buf], 0, s_strips[buf], 0); return; }
-    s_new_left = 64;          /* (the whole map is baked within the first few frames) */
-    s_corner_new = 12000;
+    /* A second view of a simulation tick shares its cold-work allowance.
+     * fm_sync invalidates the stamp even when a map reuses the same address. */
+    const u32 world = mem_r32(G_WORLD), tick = mem_r32(world + 12);
+    const int advance = s_budget_world != world || s_budget_tick != tick;
+    if (advance) {
+        s_budget_world = world; s_budget_tick = tick;
+        s_new_left = 64;
+        s_corner_new = 12000;
+    }
     s_cc_x = 0x7FFFFFFF;      /* (corners may have changed: a new map) */
 
     FmFrame f;
@@ -749,7 +757,7 @@ void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, 
         for (u32 c = 0; c < 3; ++c) m->sun[c] = f.sun[c], m->tint[c] = f.tint[c];
     } else lut_build(&f, inner, outer);
     /* the land from the baked grids, once they are (until then, as before) */
-    if (s_vu && g_far_land && s_fl_stage < FL_DONE) fl_build_step();
+    if (advance && s_vu && g_far_land && s_fl_stage < FL_DONE) fl_build_step();
     const int land = s_vu && g_far_land && s_fl_stage == FL_DONE;
     s_fl_ns = 0; s_fl_scr_used = 0; s_fl_copied = 0;
 #ifdef _EE

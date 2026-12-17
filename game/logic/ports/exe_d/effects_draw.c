@@ -207,8 +207,8 @@ u32 lights_draw(u32 bank, u32 v0)
     mem_w32(K_WORK + wMaskOff, (mem_r32(mem_r32(K_FX) + K_FX_FLAGS) & 4u) ? 0xE6000001u : 0xE6000000u);
     for (u32 k = 0; k < 5; ++k) mem_w32(K_WORK + wViewRotation + 4 * k, gte_cfc2(k));
     u32 result = 0;
-    for (u32 light = bank + 4; live; live >>= 1, light += 24) {
-        if (!(live & 1u)) continue;
+    for (; live; live &= live - 1) {
+        const u32 light = bank + 4 + 24u * __builtin_ctz(live);
         const u32 type = ((u32)(((s32)(mem_r16s(light + lType)))));
         if (type >= 3) {
             result = type << 2;
