@@ -8,6 +8,7 @@
 #include "platform/machine.h"
 #include "platform/ps2/hardware_stats.h"
 struct hardware_stats hw_stats;
+PictureBudget flight_budget = {.eligible=1};
 u32 g_map_generation;
 static u8 ram[MEM_RAM_SIZE], expected[MEM_RAM_SIZE],scratch[MEM_SCRATCH_SIZE];
 u8 *g_mem_ram=ram,*g_mem_scratch=scratch;
@@ -21,6 +22,7 @@ void blank(u32 f){assert(f==blanks);blanks++;}
 void psx_cd_catch_up(int);
 int main(void){
  const u32 w=0x80010000,v=w+2048,sc=w+8192;
+ mem_w16(G_SIN_COS+8192,16384);
  psx_machine_init();g_psx.on_vblank=blank;
  mem_w32(G_WORLD,w);mem_w32(G_SCENE,sc);mem_w32(w+40,v);
  for(u32 i=0;i<1800;i++){
@@ -47,5 +49,12 @@ int main(void){
  assert(smooth_ready());psx_vsync(0);
  smooth_reset();psx_vsync(0);
  assert(g_shadow_mid==1800 && g_shadow_real==1801);
+ /* Under pressure consume only the endpoint, once. */
+ mem_w32(w+12,1);smooth_capture(0x80033EF0u);psx_vsync(2);
+ flight_budget.eligible=0;
+ mem_w32(w+12,2);smooth_capture(0x80033EF0u);assert(smooth_ready());
+ const u32 lost=g_shadow_dropped;
+ psx_vsync(2);
+ assert(g_shadow_mid==1800 && g_shadow_real==1803 && g_shadow_dropped==lost+1);
  printf("total midpoints %u real %u debt %u extra %u\n",g_shadow_mid,g_shadow_real,hw_stats.debt_fields,hw_stats.extra_cd_ticks);
 }

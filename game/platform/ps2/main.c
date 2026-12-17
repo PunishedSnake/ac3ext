@@ -67,6 +67,7 @@ extern u8 g_ram[];                 /* guest RAM, shared with the runtime GPU */
 /* Once per field: deferred memory card writes, and a heartbeat in the log
  * every ten seconds of game time (field count and the running phase). */
 struct hardware_stats hw_stats;
+PictureBudget flight_budget;
 static u32 current_phase;
 /* End of a field: show it and wait for the TV's vertical blank, which paces
  * the game at the PS1's 60 fields per second. */
@@ -136,6 +137,9 @@ static void on_field(void)
         rt_log("paced fields %u, extra CD ticks %u, flight pairs regular/short/late %u/%u/%u\n",
                hw_stats.paced_fields, hw_stats.extra_cd_ticks, hw_stats.regular_pairs,
                hw_stats.short_pairs, hw_stats.late_pairs);
+        rt_log("flight budget ready/skip/held %u/%u/%u, DISPFB writes/same blank %u/%u\n",
+               hw_stats.budget_ok, hw_stats.budget_skip, hw_stats.budget_hold,
+               hw_stats.fb_changes, hw_stats.fb_same_blank);
         report_flight("tick", &hw_stats.sim);
         report_flight("view+draw", &hw_stats.build);
         report_flight("submit", &hw_stats.submit);
@@ -151,8 +155,8 @@ static void on_field(void)
         rt_log("pack reads/seeks %u/%u slowest record %u ticks %u\n",
                g_pack_reads, g_pack_seeks, g_pack_slowest_record, g_pack_slowest_ticks);
 #ifdef AC3_TEST_SCRIPT
-        extern u32 g_shadow_mid, g_shadow_real, g_shadow_dropped;
-        rt_log("shadow midpoints/endpoints/drops %u/%u/%u\n", g_shadow_mid, g_shadow_real, g_shadow_dropped);
+        extern u32 g_shadow_mid, g_shadow_real, g_shadow_dropped, g_shadow_forward;
+        rt_log("shadow midpoints/endpoints/drops/forward points %u/%u/%u/%u\n", g_shadow_mid, g_shadow_real, g_shadow_dropped, g_shadow_forward);
         extern u32 g_pose_pairs, g_pose_cuts, g_pose_objects, g_pose_trails;
         rt_log("pose pairs/resets/objects/trails %u/%u/%u/%u\n", g_pose_pairs, g_pose_cuts, g_pose_objects, g_pose_trails);
 #endif

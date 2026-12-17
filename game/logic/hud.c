@@ -666,8 +666,8 @@ void radar_mark_ranges(void)
         }
         const s32 dx = (mem_r32s(e + 8) >> 12) - mem_r32s(c);
         const s32 dz = mem_r32s(c + 4) - (mem_r32s(e + 16) >> 12);
-        const s32 ax = dx < 0 ? mem_r32s(c) - (mem_r32s(e + 8) >> 12) : dx;
-        const s32 az = dz < 0 ? (mem_r32s(e + 16) >> 12) - mem_r32s(c + 4) : dz;
+        const s32 ax = dx < 0 ? -dx : dx;
+        const s32 az = dz < 0 ? -dz : dz;
         if (ax >= 0x4000 || az >= 0x4000)
             mem_w32(mk + 8, ((u32)(16 * square_root0((dx >> 4) * (dx >> 4) + (dz >> 4) * (dz >> 4)))));
         else
@@ -712,6 +712,29 @@ void radar_zoom(void)
     mem_w32(K_RADAR_RANGE, ((u32)(v)));
 }
 
+/* Both marker types share the same rotating 63x63 window. Reject in
+ * world units before either division. The Q12 shift precedes scaling,
+ * and division of negative values must truncate toward zero. */
+typedef struct { s32 x, z, cs, sn, range; } RadarView;
+
+static inline RadarView radar_view(u32 c, s32 range)
+{
+    return (RadarView){mem_r32s(c), mem_r32s(c + 4), mem_r32s(c + 12), mem_r32s(c + 8), range};
+}
+
+static inline int radar_project(const RadarView *v, s32 wx, s32 wz, s32 *x, s32 *y)
+{
+    const s32 dx = (wx >> 12) - v->x, dz = v->z - (wz >> 12);
+    /* Match the low 32 bits of the original fixed-point products. */
+    const s32 rx = (s32)((u32)dx * v->cs + (u32)dz * v->sn) >> 12;
+    const s32 ry = (s32)((u32)dz * v->cs - (u32)dx * v->sn) >> 12;
+    const s32 r = v->range;
+    if (r <= 0 || rx <= -r || rx >= r || ry <= -r || ry >= r) return 0;
+    *x = 32 * rx / r;
+    *y = 32 * ry / r;
+    return 1;
+}
+
 /* 8003DA08 */
 void radar_marks(void)
 {
@@ -719,28 +742,23 @@ void radar_marks(void)
     const s32 range = mem_r32s(K_RADAR_RANGE);
     const bool wide = range > 0x7FFF;
     const u32 p0 = slot(0);
-    const u32 c = mem_r32(0x800BCFB0u);
+    const RadarView view = radar_view(mem_r32(0x800BCFB0u), range);
+    const u32 target = mem_r8(G_CURRENT_TARGET);
     for (u32 k = 2; k < 64; ++k) {
-        const u32 e = slot(k);
         const u32 mk = K_MARKS + 12 * k;
-        const u32 fl = mem_r32(flags_of(k));
-        mem_w8(mk, mem_r8(mk) & 0xF0u);
-        if (!(mem_r32(e) & 0x4000u) || !(fl & 1u) || !(fl & 0x2000u) || range < mem_r32s(mk + 8)) continue;
-        const s32 cs = mem_r32s(c + 12), sn = mem_r32s(c + 8);
-        const s32 dz = mem_r32s(c + 4) - (mem_r32s(e + 16) >> 12);
-        const s32 x = 32 * ((((mem_r32s(e + 8) >> 12) - mem_r32s(c)) * cs + dz * sn) >> 12) / range;
-        const s32 y = 32 * (((mem_r32s(c) - (mem_r32s(e + 8) >> 12)) * sn + dz * cs) >> 12) / range;
-        if (((u32)(x + 31)) >= 0x3Fu || ((u32)(y + 31)) >= 0x3Fu) continue;
-        const u32 b = mem_r8(mk);
+        const u32 b = mem_r8(mk) & 0xF0u;
+        mem_w8(mk, b);
+        if ((mem_r32(flags_of(k)) & 0x2001u) != 0x2001u || range < mem_r32s(mk + 8)) continue;
+        const u32 e = slot(k);
+        s32 x, y;
+        if (!(mem_r32(e) & 0x4000u) || !radar_project(&view, mem_r32s(e + 8), mem_r32s(e + 16), &x, &y)) continue;
         mem_w8(mk + 6, ((u32)(x + 44)));
         mem_w8(mk + 7, ((u32)(y + 46)));
-        mem_w8(mk, b | 1u);
-        if (wide) mem_w8(mk, b | 9u);
-        if (mem_r8(G_CURRENT_TARGET) == k) mem_w8(mk, mem_r8(mk) | 4u);
+        mem_w8(mk, b | (wide ? 9u : 1u) | (target == k ? 4u : 0u));
         const s32 dh = (mem_r32s(p0 + 12) - mem_r32s(e + 12)) >> 12;
         mem_w8(mk + 5, dh < 4097 ? (dh < -4096 ? 0u : 1u) : 2u);
         mem_w8(mk + 4, ((mem_r16(e + 26) - mem_r16(p0 + 26) + 512u) & 0x3FFFu) >> 10);
-        if (!(mem_r8(mk) & 0x10u)) continue;
+        if (!(b & 0x10u)) continue;
         const u32 rel = rel_of(k);
         if (!rel) continue;
         u32 col = 0x83;
@@ -763,20 +781,18 @@ void radar_missile_marks(void)
     /* Clear expired marks as well. Only active slots need projection. */
     for (u32 k = 0; k < 32; ++k) mem_w8(K_MISSILE_MARKS + 12 * k, 0);
     if (!mask || !range) return;
-    const s32 cs = mem_r32s(c + 12), sn = mem_r32s(c + 8);
+    const RadarView view = radar_view(c, range);
     for (u32 live = mask; live; live &= live - 1) {
         const u32 k = ac3_low_bit(live);
         const u32 mk = K_MISSILE_MARKS + 12 * k;
         const u32 wp = weapons + 200 + 164 * k;
-        const s32 dz = mem_r32s(c + 4) - (mem_r32s(wp + 36) >> 12);
-        const s32 x = 32 * ((((mem_r32s(wp + 28) >> 12) - mem_r32s(c)) * cs + dz * sn) >> 12) / range;
-        const s32 y = 32 * (((mem_r32s(c) - (mem_r32s(wp + 28) >> 12)) * sn + dz * cs) >> 12) / range;
-        if (((u32)(x + 31)) >= 0x3Fu || ((u32)(y + 31)) >= 0x3Fu) continue;
+        s32 x, y;
+        if (!radar_project(&view, mem_r32s(wp + 28), mem_r32s(wp + 36), &x, &y)) continue;
         mem_w8(mk + 7, ((u32)(y + 46)));
         mem_w8(mk + 6, ((u32)(x + 44)));
         mem_w8(mk + 1, 2);
         mem_w8(mk + 2, 0);
-        mem_w8(mk, mem_r8(mk) | 1u);
+        mem_w8(mk, 1u);
     }
 }
 

@@ -12,6 +12,7 @@ u32 mem_slow_read(u32 a,u32 n){abort();}
 void mem_slow_write(u32 a,u32 v,u32 n){abort();}
 int main(void){
  const u32 w=0x80010000,v=w+2048,e=w+4096,sc=w+8192,t=w+12288,we=w+16384;
+ mem_w16(G_SIN_COS+8192,16384);
  mem_w32(G_WORLD,w);mem_w32(G_SCENE,sc);mem_w32(G_SLOTS,t);mem_w32(t,e);mem_w16(e,0x4000);
  mem_w32(w+40,v);mem_w32(v+80,1);mem_w32(v+52,e+8);mem_w32(G_WEAPONS,we);mem_w32(we+5448,1);
  const u32 pool=0x80040000; mem_w32(G_TRAILS,pool);mem_w32(pool,1);mem_w32(pool+4,1);mem_w32(pool+74020,1);mem_w32(pool+74024,1);
@@ -23,6 +24,12 @@ int main(void){
    if(i) {
      assert(shadow_next(clock_field)==&midpoint);
      assert(midpoint.tick==i && midpoint.world==w);
+     assert(midpoint.view_basis.m[0][0]==1 && midpoint.player_valid);
+     assert(midpoint.player_basis.m[2][2]==1);
+     transform_points(&visual_points,&midpoint);
+     assert(visual_points.active[0]==1 && visual_points.active[1]==0 && visual_points.active[2]==1);
+     assert(visual_points.xyz[0][0]*4096==80*i-40);
+     assert(visual_points.xyz[64][0]*4096==5-(int)i*10);
    }
    assert(!shadow_next(clock_field));
    assert(shadow_next(clock_field+1)==&history[newest]);
@@ -50,5 +57,15 @@ int main(void){
  clock_field+=2;mem_w32(w+12,1003);smooth_capture(0x80033EF0u);
  assert(smooth_ready());smooth_shadow_field(clock_field);assert(g_shadow_mid==1);
  mem_w32(sc,0x20000000);smooth_capture(0x80033EF0u);assert(!smooth_ready());
+ Basis b;
+ /* A half turn about Y. Antipodal quaternions represent one orientation. */
+ assert(visual_basis(&b,(Orientation){0,0,0,1},(Orientation){0,1,0,0}));
+ assert(b.m[0][2]==1 && b.m[2][0]==-1);
+ assert(visual_basis(&b,(Orientation){0,1,0,0},(Orientation){0,-1,0,0}));
+ assert(b.m[0][0]==-1 && b.m[2][2]==-1);
+ mem_w16(G_SIN_COS+4096,11585);mem_w16(G_SIN_COS+12288,11585);
+ RenderPose up={.rot={4096,0,0}};
+ Orientation q=orientation(&up);
+ assert(visual_basis(&b,q,q) && b.m[1][2]<-0.999f && b.m[2][1]>0.999f);
  puts("1000 RAM checks, trail discontinuities and model changes passed");
 }

@@ -448,12 +448,15 @@ u32 entity_changes(u32 old, u32 now)
 {
     
     u32 v = ((mem_r32(now) ^ mem_r32(old)) & 0x14000u) ? 1u : 0u;
-    if (mem_r16s(old + 4) != mem_r16s(now + 4)) v |= 4u;
-    if ((mem_r8(now + 5) & 4u) && mem_r16s(old + 6) != mem_r16s(now + 6)) v |= 8u;
+    const u32 model = mem_r32(now + 4), changed = model ^ mem_r32(old + 4);
+    if (changed & 0xFFFFu) v |= 4u;
+    if ((model & 0x400u) && (changed >> 16)) v |= 8u;
+    /* Replay quantises translation and rotation. Once movement is
+     * known, the packet includes every component. */
     for (u32 k = 8; k <= 16; k += 4)
-        if (mem_r32s(old + k) >> 12 != mem_r32s(now + k) >> 12) v |= 0x10u;
-    for (u32 k = 24; k <= 28; k += 2)
-        if (mem_r16s(old + k) >> 2 != mem_r16s(now + k) >> 2) v |= 0x10u;
+        if ((mem_r32(old + k) ^ mem_r32(now + k)) >> 12) return v | 0x10u;
+    if (((mem_r32(old + 24) ^ mem_r32(now + 24)) & 0xFFFCFFFCu) ||
+        ((mem_r16(old + 28) ^ mem_r16(now + 28)) >> 2)) v |= 0x10u;
     return v;
 }
 
@@ -465,12 +468,12 @@ void record_move(u32 kind, u32 i, u32 pos)
     const u32 r = recorder_alloc(4);
     if (kind) return;
     mem_w32(r, (mem_r32(r) & 0xFFFF8000u) | 0x14u | ((i & 0x3Fu) << 9));
-    const u32 y = ((((u32)(mem_r16(pos + 18))) >> 2) & 0xFFFu) | ((u32)((mem_r32s(pos + 4) >> 12) << 12));
+    const u32 y = ((((u32)(mem_r16(pos + 18))) >> 2) & 0xFFFu) | (mem_r32(pos + 4) & ~0xFFFu);
     const s32 z = mem_r32s(pos + 8);
     const u32 az = (((u32)(mem_r16(pos + 20))) >> 2) & 0xFFFu;
-    mem_w32(r + 4, ((((u32)(mem_r16(pos + 16))) >> 2) & 0xFFFu) | ((u32)((mem_r32s(pos) >> 12) << 12)));
+    mem_w32(r + 4, ((((u32)(mem_r16(pos + 16))) >> 2) & 0xFFFu) | (mem_r32(pos) & ~0xFFFu));
     mem_w32(r + 8, y);
-    mem_w32(r + 12, az | ((u32)((z >> 12) << 12)));
+    mem_w32(r + 12, az | ((u32)z & ~0xFFFu));
 }
 
 /* 8007E6D8 */
@@ -478,11 +481,8 @@ void record_remember(u32 e, u32 to)
 {
     
     const u32 f0 = mem_r32(e);
-    if (!(mem_r16(e) & 0x4000u)) {
-        mem_w32(to, f0);
-        return;
-    }
     mem_w32(to, f0);
+    if (!(f0 & 0x4000u)) return;
     for (u32 k = 4; k < 20; k += 4) mem_w32(to + k, mem_r32(e + k));
 }
 
@@ -491,10 +491,11 @@ void record_entities(void)
 {
     
     GUEST_FRAME(f, 48);
+    const u32 base = mem_r32(K_RECORDER);
+    const s32 subject = mem_r32s(base + 6220);
     for (u32 i = 0; i < 64; ++i) {
         const u32 e = slot(i);
-        const u32 last = mem_r32(K_RECORDER) + 2072 + 32 * i;
-        const s32 subject = mem_r32s(mem_r32(K_RECORDER) + 6220);
+        const u32 last = base + 2072 + 32 * i;
         const bool is_subject = i == (((u32)(subject)) & 0x3Fu) && subject >= 0;
         if ((mem_r32(last) & 0x14000u) != 0x14000u && (mem_r32(e) & 0x14000u) != 0x14000u && !is_subject) {
             record_remember(e, last);
@@ -522,8 +523,11 @@ void record_tick(void)
         mem_w32(r + 12, start);
         for (u32 i = 0; i < 64; ++i) {
             const u32 e = slot(i);
-            for (u32 k = 0; k < 32; k += 4) mem_w32(mem_r32(K_RECORDER) + 24 + 32 * i + k, mem_r32(e + k));
-            for (u32 k = 0; k < 32; k += 4) mem_w32(mem_r32(K_RECORDER) + 2072 + 32 * i + k, mem_r32(e + k));
+            for (u32 k = 0; k < 32; k += 4) {
+                const u32 value = mem_r32(e + k);
+                mem_w32(r + 24 + 32 * i + k, value);
+                mem_w32(r + 2072 + 32 * i + k, value);
+            }
         }
     }
     record_entities();

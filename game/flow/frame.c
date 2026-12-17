@@ -112,7 +112,10 @@ void frame_present(void)
 #endif
     submit_picture();
 #ifdef AC3_NATIVE_PS2
-    if (g_ac3.phase_fn == 0x80033EF0u) flight_sample(&hw_stats.submit, prof_now() - start);
+    if (g_ac3.phase_fn == 0x80033EF0u) {
+        flight_budget.submit = prof_now() - start;
+        flight_sample(&hw_stats.submit, flight_budget.submit);
+    } else flight_budget = (PictureBudget){0};
 #endif
     const u32 sc = scene();
     {

@@ -233,7 +233,8 @@ u32 flight_phase_frame(u32 fn)
 #endif
     { ZONE(Z_TICK); run_tick(flight_phase(fn)->tick); }
 #ifdef AC3_NATIVE_PS2
-    if (fn == 0x80033EF0u) flight_sample(&hw_stats.sim, prof_now() - sim_start);
+    const u32 sim_ticks = prof_now() - sim_start;
+    if (fn == 0x80033EF0u) flight_sample(&hw_stats.sim, sim_ticks);
 #endif
     AUDIT("tick");
 #ifdef AC3_DEBUG
@@ -249,12 +250,13 @@ u32 flight_phase_frame(u32 fn)
     /* Observe logical picture spacing without waiting or paying CD debt. */
     extern u32 psx_field_count(void);
     static u32 last_field, last_tick, last_map, last_world;
+    int continuous = 0;
     const u32 world = mem_r32(G_WORLD);
     if (fn == 0x80033EF0u && world && !(mem_r32(mem_r32(G_SCENE)) & 0x20000000u)) {
         const u32 field = psx_field_count(), tick = mem_r32(world + 12);
         if (world == last_world && last_map == g_map_generation && tick == last_tick + 1) {
             const u32 gap = field - last_field;
-            if (gap == 2) ++hw_stats.regular_pairs;
+            if (gap == 2) { ++hw_stats.regular_pairs; continuous = 1; }
             else if (gap < 2) ++hw_stats.short_pairs;
             else ++hw_stats.late_pairs;
         }
@@ -270,7 +272,15 @@ u32 flight_phase_frame(u32 fn)
     if (audit) rt_log("audit: packets end %08X\n", mem_r32(mem_r32(G_WORLD) + 20));
 #endif
 #ifdef AC3_NATIVE_PS2
-    if (fn == 0x80033EF0u) flight_sample(&hw_stats.build, prof_now() - draw_start);
+    if (fn == 0x80033EF0u) {
+        extern int g_behind;
+        const u32 draw_ticks = prof_now() - draw_start;
+        flight_sample(&hw_stats.build, draw_ticks);
+        picture_budget_sample(&flight_budget, continuous, sim_ticks, draw_ticks, g_behind);
+        if (flight_budget.eligible) ++hw_stats.budget_ok;
+        else if (flight_budget.blocked) ++hw_stats.budget_hold;
+        else ++hw_stats.budget_skip;
+    } else flight_budget = (PictureBudget){0};
 #endif
     AUDIT("draw");
     phase_leave(fn);

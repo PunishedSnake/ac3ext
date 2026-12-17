@@ -65,12 +65,25 @@ static void to_vblank(void)
 /* The display registers as last written (all ones: unknown, as after a mode change). */
 static uint64_t s_pmode = ~0ull, s_dispfb = ~0ull, s_display = ~0ull;
 static void display_forget(void) { s_pmode = s_dispfb = s_display = ~0ull; }
+static void display_write_fb(uint64_t dispfb)
+{
+    *GS_REG_DISPFB1 = s_dispfb = dispfb;
+#ifdef AC3_NATIVE_PS2
+    static uint32_t last, valid;
+    const uint32_t now = s_vsyncs;
+    ++hw_stats.fb_changes;
+    if (valid && now == last) ++hw_stats.fb_same_blank;
+    valid = 1;
+    last = now;
+#endif
+}
+
 static void display_set(uint64_t pmode, uint64_t dispfb, uint64_t display)
 {
     if (pmode == s_pmode && dispfb == s_dispfb && display == s_display) return;
     to_vblank();
     if (pmode != s_pmode) *GS_REG_PMODE = s_pmode = pmode;
-    if (dispfb != s_dispfb) *GS_REG_DISPFB1 = s_dispfb = dispfb;
+    if (dispfb != s_dispfb) display_write_fb(dispfb);
     if (display != s_display) *GS_REG_DISPLAY1 = s_display = display;
 }
 
@@ -78,7 +91,7 @@ static void display_fb(uint64_t dispfb)
 {
     if (dispfb == s_dispfb) return;
     to_vblank();
-    *GS_REG_DISPFB1 = s_dispfb = dispfb;
+    display_write_fb(dispfb);
 }
 
 /* Blank the picture (PMODE: no circuit) at the next vertical blank. */

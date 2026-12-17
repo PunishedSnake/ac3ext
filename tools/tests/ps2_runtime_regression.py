@@ -562,6 +562,57 @@ int main(void)
     }
 }
 """)
+        hud = source("game/logic/hud.c")
+        targeting = source("game/logic/targeting.c")
+        budget = source("game/include/ac3/picture_budget.h")
+        run(cc, tmp, "flight_budget", include + budget + r"""
+int main(void){
+    PictureBudget p = {0};
+    picture_budget_sample(&p,1,2000000,2423679,0); assert(p.eligible);
+    p.submit=1;
+    picture_budget_sample(&p,1,2000000,2423679,0); assert(!p.eligible);
+    picture_budget_sample(&p,1,0,0,1);
+    picture_budget_sample(&p,1,UINT32_MAX,10,0);assert(p.blocked);
+    picture_budget_sample(&p,0,0,0,0);assert(!p.eligible && p.blocked);
+    for(int i=1;i<30;i++){picture_budget_sample(&p,1,1,1,0);assert(!p.eligible);}
+    picture_budget_sample(&p,1,1,1,0);assert(p.eligible && !p.blocked);
+}
+""")
+        run(cc, tmp, "radar_replay", include + r"""
+typedef int32_t s32;
+typedef uint32_t u32;
+static u32 ram[16],seed=1;
+static u32 next(void){return seed=1664525u*seed+1013904223u;}
+static u32 mem_r32(u32 a){return ram[a/4];}
+static s32 mem_r32s(u32 a){return (s32)mem_r32(a);}
+static u32 mem_r16(u32 a){return (mem_r32(a)>>(8*(a&2)))&65535;}
+""" + region(hud, "typedef struct { s32 x, z, cs, sn, range;", "/* 8003DA08 */")
+    + region(targeting,"u32 entity_changes(","/* 8007E1CC */") + r"""
+int main(void){
+    s32 x,y;
+    RadarView v={0,0,4096,0,8192};
+    assert(!radar_project(&v,-8192*4096,0,&x,&y));
+    assert(radar_project(&v,-8191*4096,0,&x,&y) && x==-31);
+    v.range=0;assert(!radar_project(&v,0,0,&x,&y));
+    for(unsigned i=0;i<100000;i++){
+        v=(RadarView){0,0,(s32)(next()%8193)-4096,(s32)(next()%8193)-4096,8192+(s32)(next()%253953)};
+        const s32 dx=(s32)(next()%400001)-200000,dz=(s32)(next()%400001)-200000;
+        const s32 a=32*((dx*v.cs+dz*v.sn)>>12)/v.range;
+        const s32 b=32*((dz*v.cs-dx*v.sn)>>12)/v.range;
+        int seen=radar_project(&v,dx*4096,-dz*4096,&x,&y);
+        assert(seen==(abs(a)<=31 && abs(b)<=31));
+        if(seen)assert(x==a && y==b);
+        for(unsigned j=0;j<8;j++)ram[j]=ram[j+8]=next();
+        ram[8+(i%8)]^=next();
+        u32 f=((ram[0]^ram[8])&0x14000)?1:0;
+        if(mem_r16(4)!=mem_r16(36))f|=4;
+        if((ram[9]&1024) && mem_r16(6)!=mem_r16(38))f|=8;
+        for(u32 j=2;j<=4;j++)if(((s32)ram[j]>>12)!=((s32)ram[j+8]>>12))f|=16;
+        for(u32 j=24;j<=28;j+=2)if(((int16_t)mem_r16(j)>>2)!=((int16_t)mem_r16(j+32)>>2))f|=16;
+        assert(entity_changes(0,32)==f);
+    }
+}
+""")
         step5 = source("game/logic/step5.c")
         run(cc, tmp, "relation_flags", include + r"""
 typedef uint32_t u32;
