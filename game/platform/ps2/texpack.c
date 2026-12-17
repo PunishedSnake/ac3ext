@@ -221,17 +221,29 @@ void texpack_forget(int x, int y, int w, int h)
 
 /* The renderer may need memory while building its ordering table.
  * Do not allocate a bitmap on the failure path or touch live images. */
+static uint32_t s_resident[2048], s_protected[2048];
+static void trim_to(uint32_t limit)
+{
+    for (int i = 0; i < s_nlive; ++i) {
+        uint32_t k = s_live[i].rec;
+        s_protected[k >> 5] |= 1u << (k & 31);
+    }
+    for (uint32_t w = 0; w < (s_nrec + 31) / 32 && s_rep_bytes > limit; ++w) {
+        uint32_t bits = s_resident[w] & ~s_protected[w];
+        for (; bits && s_rep_bytes > limit; bits &= bits - 1) {
+            uint32_t k = 32 * w + __builtin_ctz(bits);
+            free(s_rep_px[k]); s_rep_px[k] = NULL;
+            s_rep_bytes -= s_rec[k].size;
+            s_resident[w] &= ~(1u << (k & 31));
+        }
+    }
+    for (int i = 0; i < s_nlive; ++i) s_protected[(uint32_t)s_live[i].rec >> 5] = 0;
+}
 int texpack_trim_cold(void)
 {
     const uint32_t before = s_rep_bytes;
     if (!s_rep_px || !before) return 0;
-    for (uint32_t k = 0; k < s_nrec; ++k) if (s_rep_px[k]) {
-        int i = 0;
-        while (i < s_nlive && (uint32_t)s_live[i].rec != k) ++i;
-        if (i < s_nlive) continue;
-        free(s_rep_px[k]); s_rep_px[k] = NULL;
-        s_rep_bytes -= s_rec[k].size;
-    }
+    trim_to(0);
     if (before == s_rep_bytes) return 0;
     ++s_ver;
     return 1;
@@ -241,7 +253,18 @@ int texpack_trim_cold(void)
  * one stream for that burst only. Discard failed seeks and short reads. */
 static FILE *s_pack_stream;
 int g_pack_burst = 1;
-uint32_t g_pack_opens, g_pack_reads;
+uint32_t g_pack_opens, g_pack_reads, g_pack_seeks, g_pack_slowest_ticks, g_pack_slowest_record;
+static uint32_t s_pack_pos;
+static inline uint32_t pack_ticks(void)
+{
+#if defined(__mips__)
+    uint32_t t;
+    __asm__ volatile ("mfc0 %0, $9" : "=r"(t) :: "memory");
+    return t;
+#else
+    return 0;
+#endif
+}
 void texpack_end_burst(void)
 {
     if (s_pack_stream) fclose(s_pack_stream);
@@ -253,26 +276,33 @@ void texpack_end_burst(void)
 static void load_replacement(int32_t r)
 {
     if (!s_rep_px || s_rep_px[r] || !s_rec[r].scale) return;
+    if (s_rec[r].size > REP_BUDGET) return;
+    const uint32_t start = pack_ticks();
     if (s_rec[r].size > REP_BUDGET - s_rep_bytes) {
-        static uint8_t *live;
-        if (!live && !(live = (uint8_t *)calloc(s_nrec, 1))) return;
-        for (int i = 0; i < s_nlive; i++) live[s_live[i].rec] = 1;
-        live[r] = 1;
-        for (uint32_t k = 0; k < s_nrec && s_rec[r].size > REP_BUDGET - s_rep_bytes; k++)
-            if (s_rep_px[k] && !live[k]) { free(s_rep_px[k]); s_rep_px[k] = NULL; s_rep_bytes -= s_rec[k].size; s_ver++; }
-        for (int i = 0; i < s_nlive; i++) live[s_live[i].rec] = 0;
-        live[r] = 0;
+        const uint32_t before = s_rep_bytes;
+        trim_to(REP_BUDGET - s_rec[r].size);
+        if (before != s_rep_bytes) ++s_ver;
         if (s_rec[r].size > REP_BUDGET - s_rep_bytes) return;
     }
     if (!s_pack_stream) {
         ++g_pack_opens;
+        s_pack_pos = 0;
         s_pack_stream = storage_open_mode("TEXPACK.BIN", "rb");
     }
     FILE *f = s_pack_stream;
     if (!f) return;
     ++g_pack_reads;
     uint16_t *px = (uint16_t *)memalign(16, s_rec[r].size);
-    if (px && !fseek(f, (long)(s_data_at + s_rec[r].off), SEEK_SET) && fread(px, 1, s_rec[r].size, f) == s_rec[r].size) {
+    const uint32_t pos = s_data_at + s_rec[r].off;
+    if (px && (pos == s_pack_pos || (++g_pack_seeks, !fseek(f, (long)pos, SEEK_SET))) &&
+        fread(px, 1, s_rec[r].size, f) == s_rec[r].size) {
+        s_pack_pos = pos + s_rec[r].size;
+        s_resident[(uint32_t)r >> 5] |= 1u << (r & 31);
+        const uint32_t elapsed = pack_ticks() - start;
+        if (elapsed > g_pack_slowest_ticks) {
+            g_pack_slowest_ticks = elapsed;
+            g_pack_slowest_record = (uint32_t)r;
+        }
         s_rep_px[r] = px;
         s_rep_bytes += s_rec[r].size;
         if (!g_pack_burst) texpack_end_burst();

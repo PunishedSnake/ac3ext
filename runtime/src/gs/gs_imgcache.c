@@ -134,6 +134,19 @@ typedef struct {
     uint8_t hot;                 /* reloads in quick succession */
 } ImgEnt;
 static ImgEnt s_imgc[IMGC_N];
+/* One-based links. A bucket contains all levels for a page and palette. */
+static uint8_t s_mip_head[128], s_mip_next[IMGC_N];
+static inline unsigned mip_bucket(int x, int y, int k)
+{
+    return ((uint32_t)((x >> 6) | (y >> 8) << 4 | k << 5) * 2654435761u) >> 25;
+}
+static inline void mip_link(int i)
+{
+    ImgEnt *g = &s_imgc[i];
+    unsigned b = mip_bucket(g->x, g->y, g->h);
+    s_mip_next[i] = s_mip_head[b];
+    s_mip_head[b] = (uint8_t)(i + 1);
+}
 static uint8_t s_img_owner[TEXC_SLOTS_MAX * TEXC_SLOT_BLKS];   /* entry + 1 per block, 0 free */
 static uint32_t s_ic_new, s_ic_rel, s_ic_hit, s_ic_conv;   /* (test: per 300 frames) */
 
@@ -161,6 +174,7 @@ static void imgc_layout(void)
 
 static void imgc_reset(void)
 {
+    memset(s_mip_head, 0, sizeof s_mip_head);
     for (int i = 0; i < IMGC_N; i++) { s_imgc[i].valid = 0; s_imgc[i].gen++; }
     s_imgc_epoch++;
     memset(s_img_owner, 0, sizeof s_img_owner);
@@ -169,6 +183,12 @@ static void imgc_reset(void)
 
 static inline void imgc_free(ImgEnt *g)
 {
+    if (g->valid && g->depth == 8) {
+        const int i = (int)(g - s_imgc);
+        uint8_t *link = &s_mip_head[mip_bucket(g->x, g->y, g->h)];
+        while (*link && *link != i + 1) link = &s_mip_next[*link - 1];
+        if (*link) *link = s_mip_next[i];
+    }
     s_imgc_epoch++;
     memset(&s_img_owner[g->off], 0, (size_t)1 << g->order);
     g->valid = 0;
@@ -622,7 +642,8 @@ static int pmip_find(int tpx, int tpy, int ckey, uint32_t ver, int e[3])
 {
     e[0] = e[1] = e[2] = -1;
     int n = 0;
-    for (int i = 0; i < IMGC_N && n < 3; i++) {
+    for (int id = s_mip_head[mip_bucket(tpx, tpy, ckey)]; id && n < 3; id = s_mip_next[id - 1]) {
+        const int i = id - 1;
         ImgEnt *g = &s_imgc[i];
         if (g->valid && g->depth == 8 && g->x == tpx && g->y == tpy && g->h == ckey && g->ver == ver && g->w >= 1 && g->w <= 3) {
             g->used = ++s_use_clock;
@@ -701,6 +722,7 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
             if (g->valid) imgc_free(g);
             g->x = (int16_t)tpx; g->y = (int16_t)tpy; g->w = (int16_t)(l + 1); g->h = (int16_t)ckey; g->depth = 8;
             g->order = (uint8_t)order; g->tbw = 2; g->off = off; g->valid = 1; g->gen++; g->ver = ver;
+            mip_link(r);
             g->used = ++s_use_clock;
             s_slots[off / TEXC_SLOT_BLKS].used = g->used;
             memset(&s_img_owner[off], r + 1, (size_t)1 << order);

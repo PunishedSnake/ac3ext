@@ -5,6 +5,9 @@
 #include "logic/port.h"
 
 /* 8008D9F4 */
+#ifdef AC3_TEST_SCRIPT
+u32 g_cloud_samples, g_cloud_clipped;
+#endif
 u32 draw_cloud_layers(void)
 {
     
@@ -50,28 +53,37 @@ u32 draw_cloud_layers(void)
         for (u32 n = count, sample = samples; n; --n, sample += 4) {
     void cloud(void) {
                 const u32 noise = mem_r32(sample);
-                mem_w16(kWork + 2, height);
-                mem_w16(kWork, ((noise - ((u32)(camera_x))) & 0x7FFFu) - 0x4000u);
-                mem_w16(kWork + 4, (((noise >> 16) - ((u32)(camera_z))) & 0x7FFFu) - 0x4000u);
-                gte_mtc2(0, mem_r32(kWork));
-                gte_mtc2(1, mem_r32(kWork + 4));
+                const u32 xy0 = (height << 16) | (u16)(((noise - (u32)camera_x) & 0x7fffu) - 0x4000u);
+                const u32 z0 = (mem_r32(kWork + 4) & 0xffff0000u) |
+                    (u16)((((noise >> 16) - (u32)camera_z) & 0x7fffu) - 0x4000u);
+                gte_mtc2(0, xy0);
+                gte_mtc2(1, z0);
+
                 s32 depth_width = 618 + 16 * (n & 7u);
                 gte_op(0x180001u);
                 if (n & 1u) depth_width = -depth_width;
-                const u32 z0 = mem_r32(kWork + 4), z1 = z0 + ((u32)(depth_width));
-                const u32 xy0 = mem_r32(kWork), xy1 = xy0 + 1365 + 16 * (n & 15u);
+                const u32 z1 = z0 + (u32)depth_width;
+                const u32 xy1 = xy0 + 1365 + 16 * (n & 15u);
                 const u32 centre = gte_mfc2(14);
                 const int clipped = (s32)gte_cfc2(31) < 0 ||
                     AC3_ABS((s16)centre) >= 241 || AC3_ABS((s32)centre >> 16) >= 201;
-                /* The next sample overwrites the six scratch words before
-                 * any reader. Preserve the final sample even when clipped. */
-                if (clipped && n > 1) return;
-                mem_w32(kWork + 28, z1);
-                mem_w32(kWork + 20, z1);
-                mem_w32(kWork + 12, z0);
-                mem_w32(kWork + 16, xy0);
-                mem_w32(kWork + 24, xy1);
-                mem_w32(kWork + 8, xy1);
+#ifdef AC3_TEST_SCRIPT
+                ++g_cloud_samples;
+                g_cloud_clipped += clipped;
+#endif
+                /* Preserve final scratch state and run every GTE operation
+                 * in order, including clipped centre projections. */
+                if (n == 1) {
+                    mem_w32(kWork, xy0);
+                    mem_w32(kWork + 4, z0);
+
+                    mem_w32(kWork + 28, z1);
+                    mem_w32(kWork + 20, z1);
+                    mem_w32(kWork + 12, z0);
+                    mem_w32(kWork + 16, xy0);
+                    mem_w32(kWork + 24, xy1);
+                    mem_w32(kWork + 8, xy1);
+                }
                 if (clipped) return;
                 /* Use the same packed words as scratch, including any X
                  * carry into Y. Leave both scratch and GTE FIFOs observable. */

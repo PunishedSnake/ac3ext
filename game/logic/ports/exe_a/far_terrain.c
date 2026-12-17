@@ -64,13 +64,13 @@ typedef struct { u32 w[13]; u16 depth; u8 n, fade; u16 frac[4]; u16 vz[4]; } Far
 /* Tile models decoded once per map into native arrays (the guest layout
  * costs more to unpack than to project). */
 typedef struct { float x, y, z, w; } __attribute__((aligned(16))) FtVertex;   /* (a VU0 vector) */
-typedef struct { u8 idx[4]; u32 gouraud, uv0, uv1, uv23, rgbc, col[3]; } FtQuad;
-typedef struct { u32 addr, v0, q0; u16 nv, nq; u8 mat_over; } FtModel;   /* mat_over: a quad's material did not fit */
+typedef struct { u8 idx[4]; u32 uv0, uv1, uv23, rgbc, col[3]; } FtQuad;
+typedef struct { u32 addr, v0, q0; u16 nv, nq, flat_count; u8 mat_over; } FtModel;
 #define FT_VPOOL 24576
 #define FT_QPOOL 16384
 static FtModel s_model[512];
 static FtVertex s_vpool[FT_VPOOL];
-static FtQuad s_qpool[FT_QPOOL];
+/* EE reads the same packed words as VU1. Flat quads decode first. */
 static u32 s_vq[FT_QPOOL][FAR_VU_QUAD_WORDS] __attribute__((aligned(16)));   /* the same quads as words for VU1 (ac3/far_vu.h) */
 static float s_qc[FT_QPOOL][3];                 /* each quad's centre (model space) */
 u32 g_map_generation, g_grid_revision;
@@ -95,7 +95,7 @@ static const FtModel *model_of(u32 index, u32 addr)
     s_qused = (s_qused + 3) & ~3u;   /* (a model's quads start on 16 bytes: the renderer's DMA reads them in place) */
     display_far_written();           /* (and the cache is written back before it does: gs_core.c) */
     if (s_vused + nverts > FT_VPOOL || s_qused + nq > FT_QPOOL) return NULL;
-    m->addr = addr; m->v0 = s_vused; m->q0 = s_qused; m->nv = (u16)nverts; m->nq = 0; m->mat_over = 0;
+    m->addr = addr; m->v0 = s_vused; m->q0 = s_qused; m->nv = (u16)nverts; m->nq = 0; m->mat_over = 0; m->flat_count = 0;
     for (u32 g = 0; 3 * g < nverts; ++g) {
         const u32 at = stream + 4 + 20 * g;
         const u32 w0 = mem_r32(at), w1 = mem_r32(at + 4), w2 = mem_r32(at + 8);
@@ -114,14 +114,14 @@ static const FtModel *model_of(u32 index, u32 addr)
         for (s32 i = 0; i < n; ++i) {
             const u32 p = list + 4 + stride * (u32)i;
             const u32 indices = mem_r32(p + 16);
-            FtQuad *q = &s_qpool[s_qused];
+            FtQuad scratch, *q = &scratch;
             int good = 1;
             for (u32 j = 0; j < 4; ++j) {
                 q->idx[j] = (u8)(indices >> (8 * j));
                 if (q->idx[j] >= nverts) good = 0;
             }
             if (!good) continue;
-            q->gouraud = gouraud;
+            if (!gouraud) ++m->flat_count;
             q->uv0 = mem_r32(p + 20); q->uv1 = mem_r32(p + 24); q->uv23 = mem_r32(p + 28);
             q->rgbc = mem_r32(p + 32);
             if (gouraud) for (u32 k = 0; k < 3; ++k) q->col[k] = mem_r32(p + 36 + 4 * k);
@@ -181,6 +181,7 @@ static void models_sync(u32 grid, u32 models, u32 table)
 #define NQ_MAX 16384
 static FarVuTile s_ntile[2][NT_MAX];
 static u16 s_nslot[2][NT_MAX];
+u32 g_near_quad_peak, g_detail_quad_peak, g_quad_peak, g_quad_spills;
 static u32 s_nquad[2][NQ_MAX][FAR_VU_QUAD_WORDS] __attribute__((aligned(16)));   /* the tiles' quads, grouped by palette band (each group from a group of four: 16 bytes) */
 static FarVuFrame s_nframe[2];
 static u32 s_nn, s_nq, s_nbuf, s_nlive;
@@ -359,7 +360,9 @@ int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz)
         cursor[k] = (end + 3) & ~3u;
         end = cursor[k] + size[k];
     }
-    if (end > NQ_MAX) return 0;
+    if (end > NQ_MAX) { ++g_quad_spills; return 0; }
+    if (end > g_near_quad_peak) g_near_quad_peak = end;
+    if (end > g_quad_peak) g_quad_peak = end;
     display_far_range(&s_nquad[s_nbuf][s_nq], (end - s_nq) * sizeof s_nquad[0][0]);
     s_nq = end;
     for (u32 k = 0; k < ne; ++k) {
@@ -417,7 +420,7 @@ typedef struct {
 } DetailCell;
 _Static_assert(sizeof(DetailCell) == 64, "detail cache line");
 static DetailCell s_detail_cells[2][512] __attribute__((aligned(64)));
-static u32 s_detail_frame;
+static u32 s_detail_frame, s_detail_dirty[16];
 
 static void vary_detail(FarVuTile *tile, u32 slot, u32 buf, u32 *end)
 {
@@ -433,16 +436,17 @@ static void vary_detail(FarVuTile *tile, u32 slot, u32 buf, u32 *end)
                 memcpy(e->q, tile->quads, sizeof e->q);
                 vary_quad(m, e->q);
                 e->x = x; e->z = z; e->addr = m->addr; e->gen = s_nvc_gen; e->level = level;
-                display_far_range(e->q, sizeof e->q);
+                const u32 id = (u32)(e - s_detail_cells[buf]);
+                s_detail_dirty[id >> 5] |= 1u << (id & 31);
             }
             e->frame = s_detail_frame;
             tile->quads = (const uint32_t *)e->q;
             return;
         }
     }
-    if (n > *end) return;
+    if (n > *end) { ++g_quad_spills; return; }
     const u32 start = (*end - n) & ~3u;
-    if (buf == s_nbuf && start < s_nq) return;
+    if (buf == s_nbuf && start < s_nq) { ++g_quad_spills; return; }
     if (!tv_tile(x, z, index, m->addr)) return;
     u32 (*out)[FAR_VU_QUAD_WORDS] = &s_nquad[buf][start];
     memcpy(out, tile->quads, n * sizeof *out);
@@ -807,11 +811,12 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
                 st_verts += m->nv;
                 st_proj += ft_cycles() - t_tile;
 
-                const FtQuad *qs = &s_qpool[m->q0];
+
                 for (u32 i = 0; i < m->nq && count < FT_MAX_POLYS; ++i) {
-                    const FtQuad *qd = &qs[i];
+                    const u32 *qd = s_vq[m->q0 + i];
                     ++st_quads;
-                    const u32 k0 = qd->idx[0], k1 = qd->idx[1], k2 = qd->idx[2], k3 = qd->idx[3];
+                    const u32 k0 = qd[0] & 255, k1 = (qd[0] >> 8) & 255;
+                    const u32 k2 = (qd[0] >> 16) & 255, k3 = qd[0] >> 24;
                     if (!(ok[k0] & ok[k1] & ok[k2] & ok[k3])) { ++st_bad; continue; }
                     /* back faces (either triangle of the quad facing us keeps it) */
                     const s32 x0 = (s16)word[k0], y0 = (s16)(word[k0] >> 16);
@@ -834,30 +839,30 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
                     if (zmin >= farthest) continue;
                     const u32 fade = 0;
                     /* depth cue from the quad's last-group vertex, as upstream */
-                    const u32 last = AC3_MIN(3 * (k0 / 3) + 2, (u32)m->nv - 1);
+                    const u32 last = qd[8] >> 8;
                     float q = h * 65536.0f / (vzs[last] > 1.0f ? vzs[last] : 1.0f);
                     if (q > 131071.0f) q = 131071.0f;
                     q *= fog_k;                                   /* (view-distance haze) */
                     const float ir = (dqb + dqa * q) * (1.0f / 4096.0f);
                     const s32 ir0 = ir < 0.0f ? 0 : ir > 4096.0f ? 4096 : (s32)ir;
-                    const u32 code = qd->rgbc & 0xFF000000u;
+                    const u32 code = qd[4] & 0xFF000000u;
                     FarPoly *f = &s_ee->polys[count];
-                    if (qd->gouraud) {
-                        f->w[0] = cue(qd->rgbc, ir0, far_colour);
-                        f->w[1] = word[k0]; f->w[2] = qd->uv0;
-                        f->w[3] = (cue(qd->col[0], ir0, far_colour) & 0xFFFFFFu) | code;
-                        f->w[4] = word[k1]; f->w[5] = qd->uv1;
-                        f->w[6] = (cue(qd->col[1], ir0, far_colour) & 0xFFFFFFu) | code;
-                        f->w[7] = word[k2]; f->w[8] = qd->uv23;
-                        f->w[9] = (cue(qd->col[2], ir0, far_colour) & 0xFFFFFFu) | code;
-                        f->w[10] = word[k3]; f->w[11] = qd->uv23 >> 16;
+                    if (i >= m->flat_count) {
+                        f->w[0] = cue(qd[4], ir0, far_colour);
+                        f->w[1] = word[k0]; f->w[2] = qd[1];
+                        f->w[3] = (cue(qd[5], ir0, far_colour) & 0xFFFFFFu) | code;
+                        f->w[4] = word[k1]; f->w[5] = qd[2];
+                        f->w[6] = (cue(qd[6], ir0, far_colour) & 0xFFFFFFu) | code;
+                        f->w[7] = word[k2]; f->w[8] = qd[3];
+                        f->w[9] = (cue(qd[7], ir0, far_colour) & 0xFFFFFFu) | code;
+                        f->w[10] = word[k3]; f->w[11] = qd[3] >> 16;
                         f->n = 12;
                     } else {
-                        f->w[0] = cue(qd->rgbc, ir0, far_colour);
-                        f->w[1] = word[k0]; f->w[2] = qd->uv0;
-                        f->w[3] = word[k1]; f->w[4] = qd->uv1;
-                        f->w[5] = word[k2]; f->w[6] = qd->uv23;
-                        f->w[7] = word[k3]; f->w[8] = qd->uv23 >> 16;
+                        f->w[0] = cue(qd[4], ir0, far_colour);
+                        f->w[1] = word[k0]; f->w[2] = qd[1];
+                        f->w[3] = word[k1]; f->w[4] = qd[2];
+                        f->w[5] = word[k2]; f->w[6] = qd[3];
+                        f->w[7] = word[k3]; f->w[8] = qd[3] >> 16;
                         f->n = 9;
                     }
                     f->fade = (u8)fade;
@@ -868,7 +873,7 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
                      * then changes texture far less often */
                     u32 band = (u32)(s32)((zmax - pick_from) * bucket_k) >> 4;
                     if (band > 63) band = 63;
-                    const u32 b = band * 16 + page_group(qd->uv1 >> 16);
+                    const u32 b = band * 16 + page_group(qd[2] >> 16);
                     f->depth = (u16)b;
                     s_ee->next[count] = s_bucket_head[b];
                     s_bucket_head[b] = (u16)count;
@@ -935,7 +940,19 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
             for (u32 b = 0; b < pick.first_missing; ++b)
                 for (u32 i = s_vband[b]; i != 0xFFFF; i = s_vnext[i])
                     vary_detail(&s_vtile[i], i, buf, &end);
-            if (end != NQ_MAX) display_far_range(&s_nquad[buf][end], (NQ_MAX - end) * sizeof s_nquad[0][0]);
+            /* Submit adjacent cache lines in order before testing the range limit. */
+            for (u32 w = 0; w < 16; ++w) {
+                u32 bits = s_detail_dirty[w];
+                s_detail_dirty[w] = 0;
+                for (; bits; bits &= bits - 1) {
+                    DetailCell *e = &s_detail_cells[buf][32 * w + __builtin_ctz(bits)];
+                    display_far_range(e->q, sizeof e->q);
+                }
+            }
+            const u32 detail = NQ_MAX - end, total = detail + (buf == s_nbuf ? s_nq : 0);
+            if (detail > g_detail_quad_peak) g_detail_quad_peak = detail;
+            if (total > g_quad_peak) g_quad_peak = total;
+            if (detail) display_far_range(&s_nquad[buf][end], detail * sizeof s_nquad[0][0]);
         }
         for (s32 b = (s32)pick.first_missing - 1; b >= 0; --b)
             for (u32 i = s_vband[b]; i != 0xFFFF; i = s_vnext[i]) {

@@ -137,6 +137,7 @@ static int s_ref_dirty;                   /* referenced data was written since t
 /* Short writes into persistent tile arrays. Large writes, fragmented
  * updates and producers without bounds still take the full write-back. */
 int g_ref_ranges = 1;
+uint32_t g_ref_full_flushes, g_ref_range_syncs, g_ref_fragmented, g_ref_large;
 static struct { uintptr_t lo, hi; } s_ranges[8];
 static unsigned s_nranges;
 void gsb_ref_written(void) { s_ref_dirty = 1; s_nranges = 0; }
@@ -144,7 +145,10 @@ void gsb_ref_written(void) { s_ref_dirty = 1; s_nranges = 0; }
 void gsb_ref_range(const void *p, uint32_t bytes)
 {
     if (!bytes || s_ref_dirty) return;
-    if (!g_ref_ranges || bytes >= 8192) { gsb_ref_written(); return; }
+    if (!g_ref_ranges || bytes >= 8192) {
+        if (bytes >= 8192) ++g_ref_large;
+        gsb_ref_written(); return;
+    }
     uintptr_t lo = (uintptr_t)p & ~(uintptr_t)63;
     uintptr_t hi = ((uintptr_t)p + bytes + 63) & ~(uintptr_t)63;
     uintptr_t total = 0;
@@ -158,7 +162,11 @@ void gsb_ref_range(const void *p, uint32_t bytes)
             s_ranges[i] = s_ranges[--s_nranges];
         }
     }
-    if (s_nranges == 8 || total + hi - lo >= 8192) { gsb_ref_written(); return; }
+    if (s_nranges == 8 || total + hi - lo >= 8192) {
+        if (s_nranges == 8) ++g_ref_fragmented;
+        else ++g_ref_large;
+        gsb_ref_written(); return;
+    }
     s_ranges[s_nranges].lo = lo;
     s_ranges[s_nranges++].hi = hi;
 }
@@ -166,9 +174,13 @@ void gsb_ref_range(const void *p, uint32_t bytes)
 static void ref_writeback(void)
 {
     if (!s_ref_qw) return;
-    if (s_ref_dirty) FlushCache(0);
-    else for (unsigned i = 0; i < s_nranges; ++i)
-        SyncDCache((void *)s_ranges[i].lo, (void *)s_ranges[i].hi);
+    if (s_ref_dirty) { ++g_ref_full_flushes; FlushCache(0); }
+    else {
+        g_ref_range_syncs += s_nranges;
+        for (unsigned i = 0; i < s_nranges; ++i)
+            SyncDCache((void *)s_ranges[i].lo, (void *)s_ranges[i].hi);
+    }
+
     s_nranges = 0;
     s_ref_dirty = 0;
 }

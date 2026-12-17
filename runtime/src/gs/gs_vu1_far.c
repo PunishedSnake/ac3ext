@@ -110,12 +110,16 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
     gsb_set_filter(1);
     s_sq = 0;
     uint64_t texclut[VUF_MATS], tex0[VUF_MATS], alpha[VUF_MATS], zbuf[VUF_MATS], prim[VUF_MATS], mip[VUF_MATS], tex1[VUF_MATS];
+    RasterState pages[VUF_MATS];
+    for (int m = 0; m < nm; ++m) {
+        pages[m] = *rs;
+        gpu_set_texpage(&pages[m], key[m] & 0xffff);
+        pages[m].clut_x = (int)((key[m] >> 16) & 63) * 16;
+        pages[m].clut_y = (int)((key[m] >> 22) & 511);
+    }
     {
         const int m = 0;
-        RasterState r = *rs;
-        const uint32_t tpage = key[m] & 0xFFFF, clut = key[m] >> 16;
-        gpu_set_texpage(&r, tpage);
-        r.clut_x = (int)(clut & 0x3F) * 16; r.clut_y = (int)((clut >> 6) & 0x1FF);
+        const RasterState r = pages[m];
         const int semi = (op[m] & 2) != 0, raw = op[m] & 1;
         PrimState q = { 1, raw, semi, 1, 0, r.tp_x, r.tp_y, r.tp_depth, r.clut_x, r.clut_y, 0 };
         q.dither_ok = dither_now();
@@ -139,8 +143,7 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
      * the slots of multi-slot pages included. */
     for (int size = 2; size >= 0; size--) {                /* (larger pages first: they need aligned runs) */
         for (int m = 0; m < nm; m++) {
-            RasterState r = *rs;
-            gpu_set_texpage(&r, key[m] & 0xffff);
+            const RasterState r = pages[m];
             if ((r.tp_depth >= 2 ? 2 : r.tp_depth) != size) continue;
             blocks[m] = texture_slot(r.tp_x, r.tp_y, r.tp_depth);
             int slot = (blocks[m] - TEXC_BLOCK0) / TEXC_SLOT_BLKS;
@@ -148,10 +151,7 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
         }
     }
     for (int m = 0; m < nm; m++) {
-        RasterState r = *rs;
-        const uint32_t tpage = key[m] & 0xFFFF, clut = key[m] >> 16;
-        gpu_set_texpage(&r, tpage);
-        r.clut_x = (int)(clut & 0x3F) * 16; r.clut_y = (int)((clut >> 6) & 0x1FF);
+        const RasterState r = pages[m];
         const int semi = (op[m] & 2) != 0, raw = op[m] & 1;
         const int blk = blocks[m];
         mip[m] = 0;
@@ -193,7 +193,9 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
     pinned_slots = 0;
     if (f->fog) ad(GS_REG_FOGCOL, f->fogcol);   /* (only these quads set FGE) */
     close_direct();
-    const int head_qw = VUF_CONSTS + VUF_MATQ * 2 * nm;
+    int variants = 1;
+    for (int i = 0; i < n; ++i) if (tiles[i].fade) { variants = 2; break; }
+    const int head_qw = VUF_CONSTS + VUF_MATQ * variants * nm;
     room(1 + head_qw);
     qword *b = &s_pkt[s_cur][s_n];
     vif_qword(&b[0], VIF_FLUSH, VIF_STCYCL11, VIF_NOP, VIF_UNPACK_V4_32(head_qw, 0));
@@ -239,7 +241,7 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
     if (near_grid) c[10][2] = 16384.0f + ((float)rs->off_y - 2048.0f) * 16.0f * sy;
     c[11][0] = 128.0f; c[11][1] = 1.0f / 256.0f; c[11][2] = (g_gs_depth ? reciprocal : 0.0f) * zk; c[11][3] = 65535.0f * zk;
     b[1 + 12].lo = GIF_TAG(0, 1, 0, 0, 0, 0); b[1 + 12].hi = 0;   /* EOP */
-    for (int v = 0; v < 2; v++)
+    for (int v = 0; v < variants; v++)
         for (int m = 0; m < nm; m++) {
             qword *e = &b[1 + VUF_MAT0 + VUF_MATQ * (v * nm + m)];
             const int semi = (op[m] & 2) != 0;

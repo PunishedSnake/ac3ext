@@ -55,16 +55,16 @@ int main(void){
         run(cc, tmp, "cold_images", include
             + region(pack, "typedef struct {", "/* what texpack_lookup")
             + region(pack, "#define LIVE_N", "static inline uint32_t dims_slot")
-            + region(pack, "int texpack_trim_cold(", "/* Several LoadImages")
+            + region(pack, "static uint32_t s_resident", "/* Several LoadImages")
             + r"""
 int main(void) {
     TexRec rec[2] = {{.size=16}, {.size=32}};
     uint16_t *px[] = {malloc(16),malloc(32)};
     s_rec=rec; s_rep_px=px; s_nrec=2; s_rep_bytes=48;
-    s_nlive=1; s_live[0].rec=1;
+    s_resident[0]=3; s_nlive=2; s_live[0].rec=s_live[1].rec=1;
     assert(texpack_trim_cold() && !px[0] && px[1] && s_rep_bytes==32 && s_ver==1);
     assert(!texpack_trim_cold() && s_ver==1);
-    free(px[1]);
+    s_nlive=0; assert(texpack_trim_cold() && !px[1] && !s_resident[0] && !s_rep_bytes);
 }
 """)
         run(cc, tmp, "poly_pool", include + r"""
@@ -251,6 +251,13 @@ static uint64_t pinned_slots;
         + region(image, "static inline int imgc_pinned(", "/* the texture shape") + r"""
 int main(void)
 {
+    for (int i=0; i<3; ++i) {
+        s_imgc[i].valid=1; s_imgc[i].depth=8; mip_link(i);
+    }
+    imgc_free(&s_imgc[1]);
+    assert(s_mip_head[0]==3 && s_mip_next[2]==1);
+    imgc_free(&s_imgc[0]); imgc_free(&s_imgc[2]);
+    assert(!s_mip_head[0]);
     for (int i = 0; i < IMGC_N; ++i) {
         s_imgc[i].valid = 1;
         s_imgc[i].depth = 8;
@@ -508,6 +515,7 @@ int main(void) {
     for(int i=1;i<=9;i++) gsb_ref_range((void*)(uintptr_t)(128*i),8);
     ref_writeback(); assert(full==1 && ranges==1);
     gsb_ref_range((void*)64,8192); ref_writeback(); assert(full==2);
+    assert(g_ref_fragmented==1 && g_ref_large==1 && g_ref_range_syncs==1 && g_ref_full_flushes==2);
 }
 """)
         run(cc, tmp, "card_endings", include + r"""

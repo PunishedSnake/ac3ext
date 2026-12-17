@@ -364,10 +364,18 @@ static int texrep_page(int tpx, int tpy)
      * byte, the left one low) */
     static uint8_t buf[256 * 512] __attribute__((aligned(16)));
     static uint16_t src[64 * 256] __attribute__((aligned(16)));
+    /* buf survives between builds. Restore rows covered by the last
+     * overlay even when the underlying PS1 pixels have not changed. */
+    static uint16_t previous[256][64];
+    static uint8_t covered[256];
+    static int initialized;
     vram_prefetch(tpx, tpy, 64, 256);
     vram_read(tpx, tpy, 64, 256, src, 64);
     for (int y = 0; y < 256; y++) {
         const uint16_t *s = src + y * 64;
+        if (initialized && !covered[y] && !memcmp(previous[y], s, sizeof previous[y])) continue;
+        memcpy(previous[y], s, sizeof previous[y]);
+        covered[y] = 0;
         uint8_t *d0 = buf + (size_t)(2 * y) * 256;
         for (int x = 0; x < 64; x++) {   /* four texels a halfword: each twice across */
             const uint32_t h = s[x];
@@ -377,10 +385,12 @@ static int texrep_page(int tpx, int tpy)
         }
         memcpy(d0 + 256, d0, 256);   /* (and twice down) */
     }
+    initialized = 1;
     for (int i = 0; i < n; i++) {
         const TexRepInfo *t = &imgs[i];
         const int ox = (t->x - tpx) * 8, oy = (t->y - tpy) * 2;   /* (texels of the 2x page) */
         if (ox < 0 || oy < 0 || ox + t->tw > 512 || oy + t->th > 512) continue;
+        memset(covered + oy / 2, 1, (t->th + 1) / 2);
         const uint8_t *p = (const uint8_t *)t->pixels;
         for (int y = 0; y < t->th; y++) memcpy(buf + (size_t)(oy + y) * 256 + ox / 2, p + (size_t)y * (t->tw / 2), (size_t)t->tw / 2);
     }
