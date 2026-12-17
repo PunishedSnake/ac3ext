@@ -124,6 +124,19 @@ int main(void)
     native_add(pl, 5, words, 12, frac, 7, 0, NULL, 0, &pl->head[5]);
     assert(pl->count == NP_INITIAL + 1 && pl->done[42] && !pl->done[NP_INITIAL]);
     assert(pl->p[NP_INITIAL].next == NP_INITIAL && pl->p[42].depth == 42);
+    /* Dense reset and fixed-size copies, including the last slot. */
+    pl->drawn = 1;
+    pl = pool_for(a);
+    for (unsigned j=0;j<12;++j) words[j]=0x12340000u+j;
+    for (unsigned slot=0;slot<4096;slot+=32) {
+        const unsigned n=slot&32 ? 12 : 9;
+        native_add(pl,slot,words,n,frac,0,0,NULL,0,&pl->head[slot]);
+        assert(pl->head[slot] && !memcmp(pl->p[pl->head[slot]-1].w,words,4*n));
+    }
+    for (unsigned w=0;w<4;++w) assert(pl->touched[w]==0xffffffffu);
+    pl->drawn=1;
+    pl=pool_for(a);
+    for (unsigned slot=0;slot<4096;++slot) assert(!pl->head[slot]);
     /* Mixed palette bands, ties and the slot clamp. */
     static FarVuTile many[NEAR_MAX];
     static uint16_t depths[NEAR_MAX];

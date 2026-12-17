@@ -351,6 +351,11 @@ static NativePool *pool_for(uint32_t ot)
         pl->ot = ot; pl->count = 0; pl->drawn = 0; pl->world = 0; pl->ground = 0;
         vut_clear(pl);
         for (unsigned w = 0; w < 4; ++w) {
+            if (pl->touched[w] == 0xffffffffu) {
+                memset(pl->head + 1024*w, 0, 1024 * sizeof *pl->head);
+                pl->touched[w] = 0;
+                continue;
+            }
             for (uint32_t bits = pl->touched[w]; bits; bits &= bits - 1) {
                 unsigned group = 32*w + ac3_low_bit(bits);
                 memset(pl->head + 32*group, 0, 32 * sizeof *pl->head);
@@ -551,7 +556,9 @@ static void native_add(NativePool *pl, uint32_t slot, const uint32_t *words, uin
     pl->done[pl->count] = 0;
     NativePoly *q = &pl->p[pl->count];
     q->n = (uint8_t)n;
-    for (uint32_t i = 0; i < n; i++) q->w[i] = words[i];
+    if (n == 12) memcpy(q->w, words, 12 * sizeof *words);
+    else if (n == 9) memcpy(q->w, words, 9 * sizeof *words);
+    else for (uint32_t i = 0; i < n; i++) q->w[i] = words[i];
     for (int i = 0; i < 4; i++) q->frac[i] = (uint8_t)frac[i];
     /* which corners have their sub-pixel fraction (bit v): each corner on
      * its own. All or none per polygon put a shared vertex at its fraction
