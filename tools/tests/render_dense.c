@@ -11,7 +11,9 @@
 static u8 ram[MEM_RAM_SIZE], scratch[MEM_SCRATCH_SIZE];
 u8 *g_mem_ram = ram, *g_mem_scratch = scratch;
 u16 g_model_frac[256];
-int g_tv_tile;
+#include "logic/ports/exe_c/terrain_tiles.c"
+struct ac3_state g_ac3;
+void tv_note_entry(u32 entry, s32 x, s32 z) {}
 int gte_terrain_tag;
 s32 gte_x_squeeze = 65536, gte_fog_shift;
 int tv_level(void) { return 0; }
@@ -23,6 +25,28 @@ void display_retire_geometry(void) { ++retired; }
 void display_far_written(void) { ++dirty; }
 u32 mem_slow_read(u32 a, u32 n) { abort(); }
 void mem_slow_write(u32 a, u32 v, u32 n) { abort(); }
+
+static void sparse_rows(void)
+{
+    const u32 grid = 0x40000, outline = 0x30000, out = 0x31000;
+    g_ac3.sp = 0x801f0000;
+    mem_w32(outline + 88, 4);
+    mem_w32(outline + 92, 2);
+    mem_w32(outline + 96, 15);
+    mem_w32(outline + 100, 13);
+    for (u32 j = 0; j < 2; ++j)
+        for (u32 i = 0; i < 4; ++i) mem_w16(grid + j*512 + i*2, 1);
+    mem_w16(grid, 0x8001);
+    mem_w16(grid + 2, 0);
+    assert(terrain_tile_list(grid, outline, out) == out + 7*12);
+    assert(mem_r32(out + 8) == (K_FIRST_IN_ROW | 0x8001));
+    assert(mem_r32(out + 12 + 8) == 0x00020001);
+    assert(mem_r32(out + 24 + 8) == 0x08030001);
+    assert(mem_r32(out + 36 + 8) == (K_FIRST_IN_ROW | 1));
+    assert(mem_r32(out + 48 + 8) == 0x00020001);
+    assert(mem_r32(out + 60 + 8) == 0x0e030001);
+    assert(mem_r32(out + 72 + 8) == K_END_TILES);
+}
 
 static void coverage(void)
 {
@@ -277,6 +301,7 @@ int main(void)
     ++g_map_generation;
     models_sync(1,2,3);
     assert(!s_model[1].addr && retired == 1);
+    sparse_rows();
     coverage();
     bands();
     streams();

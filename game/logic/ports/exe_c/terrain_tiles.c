@@ -48,13 +48,19 @@ u32 terrain_tile_list(u32 grid, u32 outline, u32 output)
             if (!(mem_r32(outline + 96 + 4u * ((u32)(row))) & bit)) continue;
             const s32 tileX = border(mem_r32(FRAME_AT(frame, 8)) + x), tileZ = border(gridZ);
             const u32 address = mem_r32(FRAME_AT(frame, 0x38)) + ((u32)(512 * tileZ + 2 * tileX));
-            const u32 tile = ((u32)(mem_r16s(address)));
+            /* Grid flags occupy only the low half. Sign extension would
+             * set K_END_TILES and the seam bits in the list header. */
+            const u32 tile = mem_r16(address);
             if (!(tile & 511u)) continue;
             currentMask |= bit;
             u32 seams = K_FIRST_IN_ROW;
             if (!first) {
-                const u32 pair = previousMask >> ((((u32)(column)) - 1u) & 31u);
-                seams = (pair & 3u) == 3u ? 0x0E000000u : 0x08000000u;
+                /* A hole does not start a new row, but the last emitted
+                 * tile may now be several columns away. */
+                const u32 left = bit >> 1;
+                seams = (currentMask & left) ? 0x08000000u : 0u;
+                if (left && (previousMask & (bit | left)) == (bit | left))
+                    seams |= 0x06000000u;
             }
             first = false;
             mem_w16(output, (x << 11) - fractionX);
@@ -73,10 +79,14 @@ u32 terrain_tile_list(u32 grid, u32 outline, u32 output)
 /* Native build: sub-pixel fractions of the seam points, kept beside the
  * screen points the rows share (g_proj_frac slot 3 of each tile). */
 static u16 s_row_frac[2][32], s_shared_frac;
-/* ... and whether that neighbour went to VU1 whole (its corners are then not
- * shared: VU1 projects them in floating point, the GTE here in fixed point,
- * so each side keeps its own, both to 1/16 pixel) */
-static u8 s_row_vu[2][32], s_shared_vu;
+/* A VU1 tile has no EE corner. A culled tile only has an integer
+ * projection. Neither should replace a native neighbour's own fraction. */
+static u8 s_row_unshared[2][32], s_shared_unavailable;
+
+static inline void skip_corner(u32 column)
+{
+    s_row_unshared[g_terrain_row][column] = s_shared_unavailable = 1;
+}
 
 /* 80061768 */
 u32 terrain_draw_tiles(u32 tiles, u32 models, u32 work)
@@ -85,7 +95,7 @@ u32 terrain_draw_tiles(u32 tiles, u32 models, u32 work)
     GUEST_FRAME(frame, 0x28);
     for (u32 channel = 21; channel <= 23; ++channel) gte_ctc2(channel, 2096);
     g_terrain_row = 0;
-    memset(s_row_vu, 0, sizeof s_row_vu); s_shared_vu = 0;
+    memset(s_row_unshared, 0, sizeof s_row_unshared); s_shared_unavailable = 0;
     /* The upstream PC exact-coordinate FIFO is incomplete across the
      * PS2 vertex paths. Use the fixed-point fractions on this port. */
     /* native: whole tiles past the subdivision depth go to VU1 (far_terrain.c) */
@@ -114,12 +124,16 @@ u32 terrain_draw_tiles(u32 tiles, u32 models, u32 work)
         const u32 originX = gte_mfc2(25), originY = gte_mfc2(26), originZ = gte_mfc2(27);
         gte_ctc2(5, originX); gte_ctc2(6, originY); gte_ctc2(7, originZ);
         if (((s32)(originZ)) >= g_terrain_near_cut) {
+            if (g_native_polys && gte_fast_on) {
+                skip_corner(column);
+                continue;
+            }
             gte_mtc2(0, mem_r32(stream + 24)); gte_mtc2(1, mem_r32(stream + 36));
             gte_op(0x180001);
             mem_w32(work + 80, gte_mfc2(14));
             mem_w32(mem_r32(work + 16) + 4 * column, mem_r32(work + 80));
             s_row_frac[g_terrain_row][column] = s_shared_frac = 0;
-            s_row_vu[g_terrain_row][column] = s_shared_vu = 0;
+            s_row_unshared[g_terrain_row][column] = s_shared_unavailable = 0;
             continue;
         }
         /* every polygon of the tile past the subdivision depth (its centre
@@ -138,20 +152,18 @@ u32 terrain_draw_tiles(u32 tiles, u32 models, u32 work)
         }
         if (near_vu && vu_ok &&
             near_vu_tile(flags & 511u, model, (s32)originX, (s32)originY, (s32)originZ)) {
-            /* (no shared point: the neighbours do not take it from a VU1 tile) */
-            s_row_frac[g_terrain_row][column] = s_shared_frac = 0;
-            s_row_vu[g_terrain_row][column] = s_shared_vu = 1;
+            skip_corner(column);
             continue;
         }
         { ZONE(Z_T_PROJECT); terrain_project_vertices(stream, work); }
         const u32 seams = flags ^ (flags & (flags << 16));
         /* seams take the neighbours' screen points (and, native, their fractions) */
-        if ((seams & 0x08000000u) && !(near_vu && s_shared_vu)) { mem_w32(work + 64, sharedScreen); g_proj_frac[2] = s_shared_frac; }
-        if ((seams & 0x02000000u) && column && !(near_vu && s_row_vu[g_terrain_row ^ 1u][column - 1]))
+        if ((seams & 0x08000000u) && !s_shared_unavailable) { mem_w32(work + 64, sharedScreen); g_proj_frac[2] = s_shared_frac; }
+        if ((seams & 0x02000000u) && column && !s_row_unshared[g_terrain_row ^ 1u][column - 1])
             { mem_w32(work + 32, mem_r32(mem_r32(work + 12) + 4 * column - 4)); g_proj_frac[0] = s_row_frac[g_terrain_row ^ 1u][column - 1]; }
-        if ((seams & 0x04000000u) && !(near_vu && s_row_vu[g_terrain_row ^ 1u][column]))
+        if ((seams & 0x04000000u) && !s_row_unshared[g_terrain_row ^ 1u][column])
             { mem_w32(work + 48, mem_r32(mem_r32(work + 12) + 4 * column)); g_proj_frac[1] = s_row_frac[g_terrain_row ^ 1u][column]; }
-        s_row_vu[g_terrain_row][column] = s_shared_vu = 0;
+        s_row_unshared[g_terrain_row][column] = s_shared_unavailable = 0;
         mem_w32(mem_r32(work + 16) + 4 * column, mem_r32(work + 80));
         s_row_frac[g_terrain_row][column] = s_shared_frac = g_proj_frac[3];
         mem_w32(work + 560, mem_r32(model + 4) + 4);
