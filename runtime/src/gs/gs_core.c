@@ -131,6 +131,7 @@ static qword s_pkt[2][PKT_QW] __attribute__((aligned(64)));
  * its count); a tag's upper 64 bits go to the VIF as two VIF codes (NOPs,
  * or a REF's UNPACK). An END tag closes the chain at each send. */
 static int s_cur, s_n = 1;                /* current buffer, qwords used (s_pkt[s_cur][0]: the first CNT tag) */
+static int s_pair_tail;                 /* pending VRAM row pair, invalid after DMA submission */
 static int s_cnt;                         /* index of the open CNT tag */
 static uint32_t s_ref_qw;                 /* qwords the open chain reads by reference (hw_stats) */
 static int s_ref_dirty;                   /* referenced data was written since the last cache write-back */
@@ -304,6 +305,7 @@ void gsb_flush(void)
     s_stream_finished = 0;
     ref_submit();
     s_dma_busy = 1;
+    s_pair_tail = 0;
     s_cur ^= 1;
     s_n = 1; s_cnt = 0; s_ref_qw = 0;
 }

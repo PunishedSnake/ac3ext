@@ -42,7 +42,7 @@ enum SettingId {
     SET_DEPTH,           /* Z buffer values: 0 classic (linear in depth), 1 modern (reciprocal: exact across polygons) */
     SET_AUTOLEVEL,       /* 0 off, 1 both rudder buttons (L2 + R2; L1 + R1 in a modern layout) invoke Select autopilot (flight.c) */
     SET_CONTROLS,        /* 0 the game's layout, 1 Modern: L2/R2 analog brake/throttle, L1/R1 analog rudder, Square pressure map (main_loop.c) */
-    SET_HIGH_G,          /* Modern only: 0 off, 1 High-G turn (L2 + R2 and pull) with timed taper, 2 without the falloff (flight.c) */
+    SET_HIGH_G,          /* 0 off, 1 High-G turn (accelerate + brake and pull) with timed taper, 2 without the falloff (flight.c) */
     SET_STICK,           /* 0 the game's stick handling, 1 linear, 2 smooth, 3 precise: radial dead zone and response curve (main_loop.c) */
     SET_RUMBLE,          /* 0 off, 1 low, 2 the game's own strength */
     SET_BLOOM,           /* 0 off, 1 soft, 2 strong (runtime/src/gs/gs_post.c) */
@@ -108,8 +108,8 @@ u32 platform_button_pressure(u32 ps1_bit);
 /* the stick response curve of SET_STICK k (1..3): output 0..4096 for an
  * input 0..4096 past the dead zone (main_loop.c; the menu draws it) */
 s32 stick_response(int k, s32 in);
-/* Modern controls, set by input_map each game tick (main_loop.c): Square held
- * lightly (radar zoomed on the player), both triggers past half (High-G) */
+/* input_map updates radar zoom (Modern) and the accelerate + brake
+ * chord (both layouts) each game tick. */
 extern int g_radar_zoom, g_highg_request;
 /* High-G turn (flight.c): gains in 1/4096 for the player's pitch
  * authority this tick, and the strain meter 0..4096 */

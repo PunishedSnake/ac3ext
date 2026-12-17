@@ -363,6 +363,42 @@ int main(void) {
     assert(!cell_covered(256,-1,1));
 }
 """)
+        core = source("runtime/src/gs/gs_core.c")
+        vram = source("runtime/src/gs/gs_vram.c")
+        run(cc, tmp, "palette_pairs", include + r"""
+#define PKT_QW 256
+#define IMG_X0 320
+#define GS_SET_BITBLTBUF(...) 0
+#define GS_REG_TEXFLUSH 1
+""" + region(core, "typedef struct { uint64_t lo, hi; }", "static int s_ref_dirty;") + r"""
+static uint64_t s_tex0;
+static unsigned s_img_writes, s_img_bytes;
+static int flush_on_ad;
+static void image_begin(int a,int x,int y,int w,int h,int q) { ++s_n; }
+static void ad(int a,int v) {
+    if (flush_on_ad) { s_cur^=1; s_n=1; s_pair_tail=0; }
+    ++s_n;
+}
+""" + region(vram, "static inline void cp16(", "static inline int img_put_ok") + r"""
+int main(void) {
+    uint16_t rows[128]={0};
+    for(int i=0;i<32;i++) {
+        rows[127]=i;
+        img_put(320,260,64,2,rows,64);
+    }
+    assert(s_img_writes==1 && s_img_bytes==256);
+    assert(!memcmp(&s_pkt[0][2],rows,sizeof rows));
+    ++s_n;
+    img_put(320,260,64,2,rows,64);
+    img_put(320,262,64,2,rows,64);
+    img_put(384,262,64,2,rows,64);
+    img_put(384,262,64,2,rows,0);
+    assert(s_img_writes==5);
+    flush_on_ad=1;
+    img_put(320,260,64,2,rows,64);
+    assert(!s_pair_tail);
+}
+""")
         run(cc, tmp, "terrain_chunks", include + r"""
 #define FAR_VU_QUAD_WORDS 9
 typedef struct { const uint32_t *quads; uint32_t nq, nv, fade, material_mask; } FarVuTile;
@@ -815,7 +851,6 @@ int main(void) {
     assert(mip_palette_y(320,256)==256);
 }
 """)
-        core = source("runtime/src/gs/gs_core.c")
         run(cc, tmp, "picture_dma", include + r"""
 #define PKT_QW 32
 #define ZONE(z) ((void)0)
@@ -861,7 +896,9 @@ int main(void){
     ++s_n;
     gsb_acquire_picture(2);
     assert(!sends && !waits);
+    s_pair_tail=s_n;
     gsb_flush();
+    assert(!s_pair_tail);
     assert(last_n==18 && s_ref_reading==1 && !s_ref_pending);
     emit(2);
     gsb_acquire_picture(1);

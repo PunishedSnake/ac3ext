@@ -54,21 +54,42 @@ static inline void cp16(uint16_t *d, const uint16_t *s, int n)
     } else memcpy(d, s, (size_t)n * 2);
 }
 
+/* Small unaligned palette writes expand to a complete pair of cached
+ * rows. Replace the payload only while its TEXFLUSH is still the last
+ * command in this unsent chain. Any intervening draw, REF or transfer
+ * advances s_n. gsb_flush invalidates the offset before buffer reuse. */
+static int s_pair_x, s_pair_y, s_pair_data;
+static int img_replace_pair(int x, int y, const uint16_t *src)
+{
+    if (!s_pair_tail || s_pair_tail != s_n || x != s_pair_x || y != s_pair_y) return 0;
+    cp16((uint16_t *)&s_pkt[s_cur][s_pair_data], src, 128);
+    return 1;
+}
+
 /* (x, y, w, h) of the image from src rows (stride in pixels; 0: one row
  * repeated). x and w multiples of 4, the whole qword-aligned in size. */
 static void img_put(int x, int y, int w, int h, const uint16_t *src, int stride)
 {
+    const int pair = w == 64 && h == 2 && stride == 64;
+    if (pair && img_replace_pair(x, y, src)) return;
     const int max_rows = 4096 / w > 0 ? 4096 / w : 1;     /* 8 KB a packet piece */
     for (int y0 = 0; y0 < h; ) {
         const int rows = h - y0 < max_rows ? h - y0 : max_rows;
         const int qw = (w * rows * 2 + 15) / 16;
         image_begin(GS_SET_BITBLTBUF(0, 0, 0, IMG_BLK, IMG_FBW, GS_PSM_16), x - IMG_X0, y + y0, w, rows, qw);
+        if (pair) s_pair_data = s_n;
         uint16_t *d = (uint16_t *)&s_pkt[s_cur][s_n];
         for (int j = 0; j < rows; j++, d += w) cp16(d, src + (size_t)(y0 + j) * stride, w);
         s_n += qw;
         y0 += rows;
     }
+    const int buffer = s_cur;
     ad(GS_REG_TEXFLUSH, 0);
+    if (pair && buffer == s_cur) {
+        s_pair_x = x;
+        s_pair_y = y;
+        s_pair_tail = s_n;
+    }
     s_tex0 = ~0ull;                                       /* (CLD=1: palettes reload at the next TEX0) */
     s_img_writes++;
     s_img_bytes += (uint32_t)(w * h * 2);

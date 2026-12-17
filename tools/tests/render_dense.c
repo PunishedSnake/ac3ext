@@ -302,6 +302,13 @@ int main(void)
             assert(AC3_CTO32((1u << i)-1)==i);
         }
     }
+    for (unsigned held = 0; held < 16; ++held) {
+        const unsigned actions = held << 27;
+        assert(mapped_throttle_chord(actions) == ((held & 3) == 3));
+        assert((rudder_autopilot(actions, 1) >> 31) == ((held & 12) == 12));
+    }
+    assert(throttle_chord(128, 128));
+    assert(!throttle_chord(255, 127) && !throttle_chord(127, 255));
     assert(rudder_autopilot(0x60000001u, 1) == 0x80000001u);
     assert(rudder_autopilot(0x20000000u, 1) == 0x20000000u);
     assert(rudder_autopilot(0x60000000u, 0) == 0x60000000u);

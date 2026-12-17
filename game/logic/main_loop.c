@@ -556,7 +556,8 @@ void input_map(u32 pad, u32 in, u32 cfg)
      * press zooms it in on the player, a full press opens the game's map
      * (its Square-held bit); both triggers past half ask for a High-G turn
      * (flight.c). The game's own tables and saves are not touched. */
-    g_radar_zoom = g_highg_request = 0;
+    g_radar_zoom = 0;
+    g_highg_request = mapped_throttle_chord(bits);
     if (g_setting[SET_CONTROLS] && type == 0x73) {
         enum { L2 = 0x100, R2 = 0x200, L1 = 0x400, R1 = 0x800, SQ = 0x8000 };   /* (PS1 button bits) */
         const u32 shoulders = L1 | R1 | L2 | R2 | SQ;
@@ -575,7 +576,7 @@ void input_map(u32 pad, u32 in, u32 cfg)
         if (r1) bits |= 0x40000000u;
         if (sq >= 200) bits |= 0x8000u;
         else if (sq) g_radar_zoom = 1;
-        g_highg_request = l2 >= 128 && r2 >= 128;
+        g_highg_request = throttle_chord(r2, l2);
     }
     const u32 opts = mem_r32(table + 88);
     if (opts & 0x10u) {
@@ -620,9 +621,11 @@ void input_map(u32 pad, u32 in, u32 cfg)
                 if ((mask & buttons & (1u << b)) && platform_button_pressure(1u << b) > press[j])
                     press[j] = platform_button_pressure(1u << b);
         }
+        g_highg_request = throttle_chord(press[0], press[1]);
         mem_w32(in + 24, mem_r32(in + 24) | 8u);
         mem_w32(in + 40, (u32)(((s32)press[0] - (s32)press[1]) * 4096 / 255));
     }
+    if (bits & 0x80000000u) g_highg_request = 0;
     const u32 prev = mem_r32(in + 8);
     const u32 dir = bits & 0xFu;
     mem_w32(in + 8, bits);

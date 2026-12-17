@@ -216,7 +216,7 @@ game folder when the page closes; the file can still be edited by hand.
 | DISPLAY | FAR DETAIL | `far_detail` | ON (with VIEW DISTANCE: the game's own tiles past the cut, out to 1.75x, 2x or 2.5x it, drawn by VU1 mipmapped and in GS fog, before the far mesh takes over), OFF (the far mesh alone past the cut) |
 | DISPLAY | TEXTURE CACHE | `texcache` | IMAGES (only the part of a page a polygon samples is kept in GS memory; docs/VRAM_FREE.md), PAGES (whole pages, as before) |
 | EXTRAS | CONTROLS | `controls` | ORIGINAL, MODERN (analog DualShock 2: R2/L2 pressure throttle/air brake, L1/R1 pressure rudder, Square light press radar zoom, full press map) |
-| EXTRAS | HIGH-G TURN | `high_g` | ON (Modern: L2+R2 past half and pull; pitch burst and air brake for up to 60 simulation ticks), OFF, NO FALLOFF |
+| EXTRAS | HIGH-G TURN | `high_g` | ON (accelerate + brake and pull; pitch burst and air brake for up to 60 simulation ticks), OFF, NO FALLOFF |
 | EXTRAS | STICK RESPONSE | `stick` | ORIGINAL, LINEAR, SMOOTH, PRECISE (radial dead zone and curve; the page draws the curve) |
 | EXTRAS | VIBRATION | `rumble` | FULL, LOW, OFF |
 | EXTRAS | AUTOPILOT | `autolevel` | ON (both rudder buttons invoke Select autopilot, L1+R1 in Modern), OFF |
@@ -561,14 +561,16 @@ prefetch hits/late, worst disc/PCM time, SPU2 service gaps and missed physical
 vblanks for the same mission/cutscene and USB hardware. Do not enable by
 default until real-hardware results demonstrate an improvement.
 
-### Modern flight controls
+### Flight controls
 
-L1 + R1 sets the native held-Select action immediately. The autolevel
+Both mapped rudders together invoke held Select (L1 + R1 in Modern). The autolevel
 configuration key is retained for existing saves. Single rudder inputs
 remain pressure sensitive. Select keeps its short/long press distinction.
 
-With standard flight controls and Modern mapping, pull at least 25% on
-the processed pitch axis with both triggers at 128/255 or higher. The
+With standard flight controls, pull at least 25% on the processed pitch
+axis while holding accelerate and brake together. Original follows the
+button assignments. Modern uses R2 and L2. Pressure inputs must both
+reach 128/255. Autopilot takes priority. The
 player gets full brake input and 2.25× positive pitch rate after the normal aircraft response for 45 ticks,
 then a linear taper over 15 ticks. Relax the pull or release a trigger
 to rearm. NO FALLOFF holds the gain. Low speed and stall suppress it.

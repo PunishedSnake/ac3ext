@@ -261,7 +261,7 @@ void controls_launch(u32 e, u32 st, u32 stick, u32 ctl, u32 surf)
 }
 
 /* 80072938 */
-/* Modern Type A. The 2.25x delivered pitch rate and half-second
+/* Throttle and brake together. The 2.25x delivered pitch rate and half-second
  * taper are tuning choices for this port.
  * Release the chord or relax the pull to arm another burst. */
 s32 g_highg_gain_p = 4096, g_highg_strain;
@@ -278,7 +278,7 @@ void highg_reset(void)
 
 static void highg_update(s32 pull)
 {
-    const int mode = g_setting[SET_CONTROLS] ? g_setting[SET_HIGH_G] : 0;
+    const int mode = g_setting[SET_HIGH_G];
     const int gain = highg_step(&s_highg_ticks, mode, g_highg_request, pull, g_highg_stall);
     g_highg_on = gain != 0;
     g_highg_gain_p = gain ? gain : 4096;

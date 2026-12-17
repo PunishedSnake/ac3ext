@@ -8,6 +8,18 @@ static inline unsigned rudder_autopilot(unsigned bits, int enabled)
     return bits;
 }
 
+/* Original layouts map physical buttons to actions 27/28. Modern
+ * supplies pressure directly because it bypasses the button table. */
+static inline int throttle_chord(unsigned accel, unsigned brake)
+{
+    return accel >= 128 && brake >= 128;
+}
+
+static inline int mapped_throttle_chord(unsigned bits)
+{
+    return (bits & 0x18000000u) == 0x18000000u;
+}
+
 /* Return zero outside a burst, otherwise pitch authority in Q12. */
 enum { HG_PEAK = 9216, HG_FULL = 45, HG_TAPER = 15, HG_TOTAL = HG_FULL + HG_TAPER };
 static inline int highg_step(unsigned *ticks, int mode, int chord, int pull, int stall)
