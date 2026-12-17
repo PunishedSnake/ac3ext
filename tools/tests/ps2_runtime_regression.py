@@ -125,6 +125,33 @@ int main(void)
 """)
 
         far = source("runtime/src/gs/gs_vu1_far.c")
+        # Replay the VU1 XY conversion using the actual packet constants.
+        # Hold the view-space input fixed to isolate rounding from GTE division.
+        run(cc, tmp, "near_grid", include + source("game/include/ac3/far_vu.h") + r"""
+static int s_vuf_near=1, g_vu_near_grid=1, s_vuf_dblk=-1, g_gs_depth;
+static float s_zk=1;
+#define Z_C 1
+#define Z_FAR_F 1
+int main(void) {
+    FarVuFrame frame={.h=256,.ofx=160,.ofy=120}, *f=&frame;
+    struct { int off_x, off_y; } state={-16,240}, *rs=&state;
+    float c[13][4]={0};
+    for(int wide=0;wide<2;wide++) for(int scale=1;scale<=3;scale++) {
+        f->squeeze=wide ? 0.75f : 1.0f;
+        int s_sfx=scale<<16, s_sfy=2<<16;
+""" + region(far, "    const float sx = (float)s_sfx", "    c[11][0]") + r"""
+        for(int i=-65536;i<65536;i++) {
+            float v=(float)i/131072.0f;
+            int x=(int)(v*c[5][0]+c[5][2]), y=(int)(v*c[5][1]+c[5][3]);
+            int vu_x=(int)(x*c[0][3]+c[2][3]), vu_y=(int)(y*c[1][3]+c[10][2]);
+            int ee_x=(int)((v*256*f->squeeze+160+2048)*16)-32768;
+            int ee_y=(int)((v*256+120+2048)*16)-32768;
+            assert(vu_x==16384+(ee_x+16*rs->off_x)*scale);
+            assert(vu_y==16384+(ee_y+16*rs->off_y)*2);
+        }
+    }
+}
+""")
         run(cc, tmp, "overflow_runs", include
             + source("game/include/ac3/far_vu.h") + r"""
 typedef int RasterState;

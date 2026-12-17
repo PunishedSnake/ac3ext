@@ -1,8 +1,10 @@
 ; runtime/src/vu/vu1_far.vsm - VU1 microprogram: the far terrain rings (view
 ; distance option), projected on VU1 (runtime/src/gs/gs_vu1_far.c).
 ;
-; Three modes (word 4.z): 0 transforms a tile's vertices in place, 1 draws a
+; Four modes (word 4.z): 0 transforms a tile's vertices in place, 1 draws a
 ; chunk of its quads from them, 2 transforms and draws the first chunk.
+; 3 transforms on the native screen grid and draws if 4.y is nonzero.
+; Mode 3 uses 0.w and 1.w for scale, 2.w and 10.z for output bias.
 ; Further mode 1 calls use the same transformed vertices.
 ;
 ; VU1 data memory:
@@ -37,7 +39,7 @@ vu1_far_start:
 	NOP					ilw.y VI08, 4(VI00)
 	NOP					ilw.w VI09, 4(VI00)
 	NOP					isubiu VI05, VI01, 1
-	NOP					NOP
+	NOP					isubiu VI12, VI01, 3
 	NOP					ibeq VI05, VI00, quads
 	NOP					NOP
 ; ---- mode 0: the tile's vertices ----
@@ -78,9 +80,29 @@ xloop:
 	NOP					NOP
 	addz.x VF08, VF08, VF05z		NOP
 	addw.y VF08, VF08, VF05w		NOP
-	NOP					NOP
-	NOP					NOP
-	NOP					NOP
+; Other modes branch in the existing projection delay slots. Keep Q
+; and depth in WZ. Quantise only XY, before scaling to GS units.
+	NOP			NOP
+	NOP			ibne VI12, VI00, xcheck
+	NOP			NOP
+	ftoi0.xy VF08, VF08			NOP
+	NOP			NOP
+	NOP			NOP
+	NOP			NOP
+	itof0.xy VF08, VF08			NOP
+	NOP			NOP
+	NOP			NOP
+	NOP			NOP
+	mulw.x VF08, VF08, VF01w			NOP
+	mulw.y VF08, VF08, VF02w			NOP
+	NOP			NOP
+	NOP			NOP
+	addw.x VF08, VF08, VF03w			NOP
+	addz.y VF08, VF08, VF14z			NOP
+	NOP			NOP
+	NOP			NOP
+	NOP			NOP
+xcheck:
 	add.xy VF09, VF08, VF00			NOP
 	NOP					NOP
 	NOP					NOP
@@ -119,7 +141,7 @@ xstore:
 	NOP					NOP
 	NOP					ibne VI07, VI00, xloop
 	NOP					NOP
-	NOP					ibne VI01, VI00, quads	; (mode 2: its quads now)
+	NOP					ibne VI08, VI00, quads	; (first chunk present)
 	NOP					NOP
 	NOP[E]					NOP
 	NOP					NOP

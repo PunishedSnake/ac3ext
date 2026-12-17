@@ -40,6 +40,7 @@ _Static_assert(VUF_VTX + 256 <= VUF_QUADS, "vertex overlap");
 _Static_assert(VUF_QUADS + ((VUF_CHUNK * FAR_VU_QUAD_WORDS + 3) & ~3) <= 613, "quad overlap");
 _Static_assert(VUF_QUADS + ((VUF_CHUNK_D * FAR_VU_QUAD_WORDS + 3) & ~3) <= 600, "detail overlap");
 _Static_assert(613 + VUF_CHUNK * 14 <= 1024 && 613 + VUF_CHUNK_D * 27 <= 1024, "strip overflow");
+int g_vu_near_grid = 1;
 int g_vu_far_first_chunk = 1;
 static inline uint32_t vuf_first(const FarVuTile *tl, uint32_t chunk)
 {
@@ -170,6 +171,20 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
     c[5][0] = f->h * f->squeeze * 16.0f * sx; c[5][1] = f->h * 16.0f * sy;
     c[5][2] = (f->ofx + (float)rs->off_x) * 16.0f * sx + 16384.0f;
     c[5][3] = (f->ofy + (float)rs->off_y) * 16.0f * sy + 16384.0f;
+    /* VU0 fast_group truncates biased screen coordinates to sixteenths
+     * before the GS path applies the draw offset and output scale.
+     * Use the same grid at the subdivision boundary. Rotation only
+     * consumes XYZ, leaving the W lanes free for the final conversion. */
+    const int near_grid = s_vuf_near && g_vu_near_grid;
+    if (near_grid) {
+        c[5][0] = f->h * f->squeeze * 16.0f;
+        c[5][1] = f->h * 16.0f;
+        c[5][2] = (f->ofx + 2048.0f) * 16.0f;
+        c[5][3] = (f->ofy + 2048.0f) * 16.0f;
+        c[0][3] = sx;
+        c[1][3] = sy;
+        c[2][3] = 16384.0f + ((float)rs->off_x - 2048.0f) * 16.0f * sx;
+    }
     for (int i = 0; i < 3; i++) c[6][i] = f->fog ? 0.0f : (float)f->fc[i] / 65536.0f;
     c[6][3] = f->fog ? 0.0f : 1.0f / 4096.0f;   /* (fog: the colours stay; ir0 is the vertices' F x 16) */
     c[7][0] = f->A; c[7][1] = f->qmax; c[7][2] = f->K1; c[7][3] = f->K0;
@@ -185,6 +200,7 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
     const float reciprocal = s_vuf_near ? Z_C : Z_C / Z_FAR_F;
     c[9][0] = (g_gs_depth ? 0.0f : -0.25f) * zk; c[9][1] = (g_gs_depth ? 0.0f : linear_base) * zk; c[9][2] = 4096.0f; c[9][3] = 255.0f;
     c[10][0] = 65520.0f; c[10][1] = 65520.0f; c[10][2] = 0.0f; c[10][3] = -1.0f;
+    if (near_grid) c[10][2] = 16384.0f + ((float)rs->off_y - 2048.0f) * 16.0f * sy;
     c[11][0] = 128.0f; c[11][1] = 1.0f / 256.0f; c[11][2] = (g_gs_depth ? reciprocal : 0.0f) * zk; c[11][3] = 65535.0f * zk;
     b[1 + 12].lo = GIF_TAG(0, 1, 0, 0, 0, 0); b[1 + 12].hi = 0;   /* EOP */
     for (int v = 0; v < 2; v++)
@@ -229,7 +245,7 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
         float *o = (float *)&h[1];
         o[0] = tl->o[0]; o[1] = tl->o[1]; o[2] = tl->o[2]; o[3] = tl->fade ? 1.0f : 0.0f;
         uint32_t *cnt = (uint32_t *)&h[2];
-        cnt[0] = tl->nv; cnt[1] = first; cnt[2] = first ? 2 : 0; cnt[3] = matbase;
+        cnt[0] = tl->nv; cnt[1] = first; cnt[2] = near_grid ? 3 : first ? 2 : 0; cnt[3] = matbase;
         s_n += 3;
         dma_ref(tl->verts, (int)tl->nv, VIF_NOP, VIF_UNPACK_V4_32(tl->nv, VUF_VTX));
         if (inline_first) {
