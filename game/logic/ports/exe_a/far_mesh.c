@@ -750,6 +750,7 @@ void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, 
     static FarMeshFrame s_mf[2];
     if (s_vu) {
         FarMeshFrame *m = &s_mf[buf];
+        m->arena_bit = 1u << buf;
         for (u32 i = 0; i < 3; ++i) for (u32 j = 0; j < 3; ++j) m->r[i][j] = r[i][j];
         m->h = h; m->ofx = ofx; m->ofy = ofy; m->squeeze = squeeze;
         m->band0 = f.band0; m->band_inv = f.band_inv; m->alpha0 = f.alpha0; m->alpha_inv = f.alpha_inv;

@@ -24,6 +24,7 @@ void tv_quad(const s32 x[4], const s32 z[4], u32 *a, u32 *b, u32 *c, u32 col[4])
 #include "logic/ports/exe_c/model_prepare.c"
 static int dirty, retired;
 void display_retire_geometry(void) { ++retired; }
+void display_begin_world(u32 ot, u32 buf) { assert(buf < 2 && ot == 0x1000 + buf * 0x4000); }
 void display_far_written(void) { ++dirty; }
 void display_far_range(const void *p, u32 bytes) { assert(p && bytes); ++dirty; }
 u32 mem_slow_read(u32 a, u32 n) { abort(); }
@@ -284,6 +285,15 @@ static void colours(void)
 
 int main(void)
 {
+    s_nvc_pins[0][7] = 0x80000001u;
+    s_nvc_pins[1][7] = 0x80000000u;
+    terrain_begin_picture(0x1000,0);
+    assert(!cache_pinned(224) && cache_pinned(255));
+    terrain_begin_picture(0x1000,0);
+    assert(cache_pinned(255));
+    terrain_begin_picture(0x5000,1);
+    assert(!cache_pinned(255));
+    terrain_begin_picture(0x1000,0);
     assert(AC3_CTZ32(0)==32 && AC3_CLZ32(0)==32 && AC3_CTO32(~0u)==32);
     for (unsigned i=0; i<64; ++i) {
         assert(ac3_low_bit64(1ull << i)==i);

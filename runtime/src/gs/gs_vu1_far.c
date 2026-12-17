@@ -334,7 +334,7 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
             }
         }
         for (int i = 0; i < group; ++i)
-            dma_ref(tl[i].verts, (int)tl->nv, VIF_NOP, VIF_UNPACK_V4_32(tl->nv, (VUF_VTX + i * tl->nv)));
+            dma_ref(f->arena_bit, tl[i].verts, (int)tl->nv, VIF_NOP, VIF_UNPACK_V4_32(tl->nv, (VUF_VTX + i * tl->nv)));
         if (inline_first) {
             uint32_t *x = (uint32_t *)&s_pkt[s_cur][s_n];
             *x++ = VIF_UNPACK(0x6E, words, 1, VUF_QUADS);
@@ -344,7 +344,7 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
             s_n = (int)((qword *)x - s_pkt[s_cur]);
         } else if (first) {
             const uint32_t qwc = (FAR_VU_QUAD_WORDS * first + 3) / 4;
-            dma_ref(tl->quads, (int)qwc, VIF_NOP, VIF_UNPACK(0x6E, 4 * qwc, 1, VUF_QUADS));
+            dma_ref(f->arena_bit, tl->quads, (int)qwc, VIF_NOP, VIF_UNPACK(0x6E, 4 * qwc, 1, VUF_QUADS));
         }
         vif_qword(&s_pkt[s_cur][s_n++], VIF_NOP, VIF_NOP, VIF_NOP, VIF_MSCAL(VU_FAR_PROG));
         if (group > 1) { t += group - 1; continue; }
@@ -362,7 +362,7 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
                 uint32_t *cq = (uint32_t *)&qh[1];
                 cq[0] = tl->nv; cq[1] = k; cq[2] = 1; cq[3] = matbase;
                 s_n += 2;
-                dma_ref(&tl->quads[FAR_VU_QUAD_WORDS * q0], (int)qwc, VIF_NOP, VIF_UNPACK(0x6E, 4 * qwc, 1, VUF_QUADS));
+                dma_ref(f->arena_bit, &tl->quads[FAR_VU_QUAD_WORDS * q0], (int)qwc, VIF_NOP, VIF_UNPACK(0x6E, 4 * qwc, 1, VUF_QUADS));
                 vif_qword(&s_pkt[s_cur][s_n++], VIF_NOP, VIF_NOP, VIF_NOP, VIF_MSCAL(VU_FAR_PROG));
                 continue;
             }

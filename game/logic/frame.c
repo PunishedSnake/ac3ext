@@ -54,6 +54,7 @@ void flight_frame_head(u32 ret)
     const u32 ot = mem_r32(sel + 24);
     mem_w32(world + 16, ot);
     mem_w32(world + 20, mem_r32(sel + 32));
+    terrain_begin_picture(ot & 0xFFFFFFu, mem_r32(scene + 4) & 1u);
     gpu_clear_otag_r(ot, 4096);
     const u32 w = mem_r32(G_WORLD), link = mem_r32(scene + 8);
     const u32 first = mem_r32(w + 16);

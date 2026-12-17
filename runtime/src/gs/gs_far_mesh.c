@@ -88,7 +88,7 @@ static void far_mesh_consts(const RasterState *rs, const FarMeshFrame *f)
     /* aerial perspective toward the sun: its direction and the tint (12, 13) */
     room(1 + 2);
     qword *b2 = &s_pkt[s_cur][s_n];
-    vif_qword(&b2[0], VIF_FLUSH, VIF_STCYCL11, VIF_NOP, VIF_UNPACK_V4_32(2, 12));
+    vif_qword(&b2[0], VIF_NOP, VIF_NOP, VIF_NOP, VIF_UNPACK_V4_32(2, 12));
     float (*c2)[4] = (float (*)[4])&b2[1];
     for (int i = 0; i < 3; i++) { c2[0][i] = f->sun[i]; c2[1][i] = f->tint[i]; }
     c2[0][3] = c2[1][3] = 0.0f;
@@ -163,9 +163,10 @@ void gsb_far_land(RasterState *rs, const FarLandStrip *st, uint32_t n, const Far
             uint32_t k = (uint32_t)s->cols - j;
             if (k > VUL_COLS) k = VUL_COLS;
             const uint32_t idx = s->skip + j, a = idx & ~3u, sk = idx & 3u, n4 = (sk + k + 3) & ~3u;
-            room(4 + 4 + 6 * 2 + 2);
+            /* Eight setup qwords, six contiguous REFs, a CNT and MSCAL. */
+            room(8 + 6 + 2);
             qword *h = &s_pkt[s_cur][s_n];
-            vif_qword(&h[0], VIF_FLUSH, VIF_STCYCL11, VIF_NOP, VIF_UNPACK_V4_32(3, 9));
+            vif_qword(&h[0], (i || j) ? VIF_FLUSH : VIF_NOP, VIF_STCYCL11, VIF_NOP, VIF_UNPACK_V4_32(3, 9));
             uint32_t *ci = (uint32_t *)&h[1];
             ci[0] = 2 * k; ci[1] = 17 + 6 * sk; ci[2] = ci[3] = 0;
             h[2].lo = GIF_TAG(2 * k, 1, 1, FAR_MESH_PRIM & 0x7FF, 0, 2); h[2].hi = 0x51;   /* RGBAQ, XYZ2 */
@@ -176,9 +177,9 @@ void gsb_far_land(RasterState *rs, const FarLandStrip *st, uint32_t n, const Far
             memcpy(&h[5], s->ab, 16); memcpy(&h[6], s->ba, 16); memcpy(&h[7], s->morph, 16);
             s_n += 8;
             for (uint32_t r = 0; r < 2; r++) {
-                dma_ref(s->h[r] + a, (int)(n4 / 4), VIF_STCYCL(6, 1), VIF_UNPACK(0x65, n4, 0, 17 + 3 * r));        /* V2-16: y, coarser y */
-                dma_ref(s->c[r] + a, (int)(n4 / 4), VIF_STCYCL(6, 1), VIF_UNPACK(0x6E, n4, 1, 18 + 3 * r));       /* V4-8 */
-                dma_ref(s->cc[r] + a, (int)(n4 / 4), VIF_STCYCL(6, 1), VIF_UNPACK(0x6E, n4, 1, 19 + 3 * r));
+                dma_ref(f->arena_bit, s->h[r] + a, (int)(n4 / 4), VIF_STCYCL(6, 1), VIF_UNPACK(0x65, n4, 0, 17 + 3 * r));        /* V2-16: y, coarser y */
+                dma_ref(f->arena_bit, s->c[r] + a, (int)(n4 / 4), VIF_STCYCL(6, 1), VIF_UNPACK(0x6E, n4, 1, 18 + 3 * r));       /* V4-8 */
+                dma_ref(f->arena_bit, s->cc[r] + a, (int)(n4 / 4), VIF_STCYCL(6, 1), VIF_UNPACK(0x6E, n4, 1, 19 + 3 * r));
             }
             vif_qword(&s_pkt[s_cur][s_n++], VIF_NOP, VIF_NOP, VIF_NOP, VIF_MSCAL(VU_LAND_PROG));
             if (j + k >= s->cols) break;

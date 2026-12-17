@@ -76,6 +76,7 @@ __attribute__((weak)) int vu_terrain_quad_g(const u32 *polygon, const u32 *verts
 __attribute__((weak)) u32 gte_value_frac(u32 xy) { (void)xy; return 0; }
 __attribute__((weak)) void display_far_band(s32 start, s32 end) { (void)start; (void)end; }
 __attribute__((weak)) void display_retire_geometry(void) {}
+__attribute__((weak)) void display_begin_world(u32 ot, u32 buf) { (void)ot; (void)buf; }
 __attribute__((weak)) void display_far_written(void) {}
 __attribute__((weak)) void display_far_range(const void *p, u32 bytes) { (void)p; (void)bytes; display_far_written(); }
 __attribute__((weak)) void display_view_h(s32 h) { (void)h; }

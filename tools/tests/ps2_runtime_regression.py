@@ -647,6 +647,69 @@ int main(void) {
 }
 """)
         core = source("runtime/src/gs/gs_core.c")
+        run(cc, tmp, "picture_dma", include + r"""
+#define PKT_QW 32
+#define ZONE(z) ((void)0)
+#define DMA_CHANNEL_VIF1 1
+#define DMA_FLAG_TRANSFERTAG 1
+#define VIF_FLUSH 0x11000000u
+#define VIF_NOP 0
+#define rt_fatal(s) abort()
+static int waits, sends, refs, last_n;
+static void ref_writeback(void){}
+static void gsb_vu_close(void){}
+static void close_direct(void){}
+static int dma_channel_wait(int ch,int timeout){++waits; return 0;}
+""" + region(core, "typedef struct { uint64_t lo, hi; }", "static int s_ref_dirty;")
+    + region(core, "static int s_after_vu;", "static int s_stream_finished;") + r"""
+static int s_stream_finished;
+""" + region(core, "static inline void vif_qword(", "static void gsb_vu_close(void);")
+    + region(core, "static void gs_dma_wait(void)", "static void close_tag(") + r"""
+static void dma_channel_send_chain(int ch, qword *p, int n, int flags, int x) {
+    ++sends;
+    last_n = n;
+    assert(n<=PKT_QW && !s_dma_busy);
+    for(int i=0;i<n;){
+        uint64_t lo=p[i].lo;
+        int id=(lo>>28)&7, qwc=lo&65535;
+        if(id==DMA_END){assert(i==n-1 && !qwc);return;}
+        if(id==DMA_CNT){assert(qwc>0);i+=1+qwc;continue;}
+        assert(id==DMA_REF && qwc==2 && (lo>>32)==0x1000u+32u*refs);
+        assert(p[i].hi==((uint64_t)refs<<32|123u));
+        ++refs;++i;
+    }
+    abort();
+}
+""" + region(core, "void gsb_flush(void)\n{", "static inline void ad(") + r"""
+static unsigned made;
+static void emit(unsigned bit){
+    dma_ref(bit,(void*)(uintptr_t)(0x1000u+32u*made),2,123,made);
+    ++made;
+}
+int main(void){
+    s_n+=8;
+    for(int i=0;i<6;i++)emit(1);
+    ++s_n;
+    gsb_acquire_picture(2);
+    assert(!sends && !waits);
+    gsb_flush();
+    assert(last_n==18 && s_ref_reading==1 && !s_ref_pending);
+    emit(2);
+    gsb_acquire_picture(1);
+    assert(waits==1 && sends==1 && s_ref_pending==2);
+    gsb_acquire_picture(2);
+    assert(waits==2 && sends==2 && last_n==2 && !s_ref_reading);
+    emit(1);emit(2);
+    gsb_acquire_picture(1);
+    assert(waits==3 && refs==9 && !s_ref_pending && !s_ref_reading);
+    for(int j=0;j<8000;j++){
+        emit(1u<<(j&1));
+        if(j%7==0){room(1);++s_n;}
+    }
+    gsb_retire_geometry();
+    assert(refs==made && sends==waits && !s_ref_pending && !s_ref_reading);
+}
+""")
         run(cc, tmp, "ref_flush", include + r"""
 static int full, ranges;
 static void FlushCache(int x) { ++full; }

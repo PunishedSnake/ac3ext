@@ -211,6 +211,8 @@ int display_far_vu_ok(void);                  /* the far rings can go to VU1 (ac
 #define TERRAIN_GUARD_SCALE 1.10f
 extern u32 g_map_generation, g_grid_revision;
 void display_retire_geometry(void);
+void display_begin_world(u32 ot, u32 buf);
+void terrain_begin_picture(u32 ot, u32 buf);
 
 /* Scenery has 16-bit vertex depths but only 4094 world buckets. Retain
  * the real depth for GS Z and perspective even in the last bucket. */

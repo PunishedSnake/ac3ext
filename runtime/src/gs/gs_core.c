@@ -199,6 +199,15 @@ static int s_tag;                         /* index of the open A+D tag, -1 = non
 static int s_dir = -1;                    /* index of the open DIRECT segment's VIF header, -1 = none */
 static int s_after_vu;                    /* the last thing in the stream was a VU1 batch */
 static int s_dma_busy;
+/* REF ownership follows the chain, including automatic packet splits.
+ * A VIF1 DMA completion releases EE source bytes. GS scanout and FINISH
+ * are separate and unchanged. */
+static uint32_t s_ref_pending, s_ref_reading;
+static inline void ref_submit(void)
+{
+    s_ref_reading = s_ref_pending;
+    s_ref_pending = 0;
+}
 static int s_stream_finished; /* acknowledged FINISH since last VIF submission */
 
 #define GIF_TAG(nloop, eop, pre, prim, flg, nreg) \
@@ -233,6 +242,7 @@ static void gs_dma_wait(void)
     if (dma_channel_wait(DMA_CHANNEL_VIF1, 50000000) < 0)
         rt_fatal("GS: VIF1 packet DMA timed out");
     s_dma_busy = 0;
+    s_ref_reading = 0;
 }
 
 static void close_tag(void)
@@ -274,7 +284,8 @@ void gsb_flush(void)
     gsb_vu_close();
     close_direct();
     if (s_n <= 1 && s_cnt == 0) return;
-    cnt_close();
+    if (s_n == s_cnt + 1) --s_n;  /* trailing empty CNT becomes END */
+    else cnt_close();
     s_pkt[s_cur][s_n].lo = DMA_TAG(DMA_END, 0, 0); s_pkt[s_cur][s_n].hi = 0;
     s_n++;
 #if defined(AC3_TEST_SCRIPT) && !defined(AC3_PROF_NATIVE) && !defined(AC3_NO_GS_CHECK)   /* (profiles measure the renderer, not its checker) */
@@ -291,6 +302,7 @@ void gsb_flush(void)
     hw_stats.ref_qwords += s_ref_qw;
 #endif
     s_stream_finished = 0;
+    ref_submit();
     s_dma_busy = 1;
     s_cur ^= 1;
     s_n = 1; s_cnt = 0; s_ref_qw = 0;
@@ -300,14 +312,18 @@ void gsb_flush(void)
  * stream has been sent: gs_dma_wait), read by the DMA controller in place,
  * after the two VIF codes v0, v1 (an UNPACK for them, say). The codes must
  * leave the VIF expecting no more data than qwc qwords hold. */
-static inline __attribute__((always_inline)) void dma_ref(const void *data, int qwc, uint32_t v0, uint32_t v1)
+static inline __attribute__((always_inline)) void dma_ref(uint32_t arena_bit, const void *data, int qwc, uint32_t v0, uint32_t v1)
 {
     if (s_n + 4 >= PKT_QW) gsb_flush();
-    cnt_close();
+    /* Adjacent REFs need no zero-length CNT or its two NOPs.
+     * Reserve a fresh placeholder only after writing this tag. */
+    if (s_n == s_cnt + 1) --s_n;
+    else cnt_close();
     s_pkt[s_cur][s_n].lo = DMA_TAG(DMA_REF, qwc, (uint32_t)(uintptr_t)data & 0x7FFFFFF0u);
     s_pkt[s_cur][s_n].hi = (uint64_t)v0 | (uint64_t)v1 << 32;
     s_n++;
     s_cnt = s_n++;                                               /* the next CNT, open */
+    s_ref_pending |= arena_bit;
     s_ref_qw += (uint32_t)qwc;
 }
 
@@ -339,6 +355,25 @@ void gsb_retire_geometry(void)
 {
     if (s_ref_qw) gsb_drain();
     else gs_dma_wait();
+}
+
+/* Reclaim only a picture that the new build will overwrite. Pending
+ * chains can contain both pictures. A disjoint open chain stays open. */
+void gsb_acquire_picture(uint32_t bit)
+{
+    if (!((s_ref_pending | s_ref_reading) & bit)) return;
+#ifdef AC3_NATIVE_PS2
+    const uint32_t start = prof_now();
+    ++hw_stats.arena_conflicts;
+    if (s_ref_pending & bit) ++hw_stats.arena_drains;
+#endif
+    if (s_ref_pending & bit) gsb_drain();
+    else gs_dma_wait();
+#ifdef AC3_NATIVE_PS2
+    const uint32_t dt = prof_now() - start;
+    hw_stats.arena_ticks += dt;
+    hw_max(&hw_stats.arena_max, dt);
+#endif
 }
 
 static inline void ad(uint64_t reg, uint64_t val)

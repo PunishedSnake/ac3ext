@@ -193,9 +193,23 @@ static u32 s_nbands;
  * frames (most tiles have a few quads), not worked out again every frame */
 #define NVC 256
 #define NVC_Q 8
-typedef struct { s32 tx, tz; u32 addr, gen; u32 q[NVC_Q][FAR_VU_QUAD_WORDS]; u32 used, pad[3]; } NvCache;   /* (q on 16 bytes) */
+typedef struct { s32 tx, tz; u32 addr, gen; u32 q[NVC_Q][FAR_VU_QUAD_WORDS]; } NvCache;   /* (q on 16 bytes) */
 static NvCache s_nvc[NVC] __attribute__((aligned(16)));
-static u32 s_nvc_frame = 16;   /* frames: an entry the renderer may still be reading (this or the last frame's) is not replaced */
+/* A cached model can be referenced by either or both picture lists.
+ * Clear just the reclaimed arena's pins after the GPU releases its REFs. */
+static u32 s_nvc_pins[2][NVC / 32];
+void terrain_begin_picture(u32 ot, u32 buf)
+{
+    display_begin_world(ot, buf);
+    memset(s_nvc_pins[buf], 0, sizeof s_nvc_pins[buf]);
+    s_nq = 0;
+    s_nbuf = buf;
+}
+
+static inline int cache_pinned(u32 cell)
+{
+    return ((s_nvc_pins[0][cell >> 5] | s_nvc_pins[1][cell >> 5]) >> (cell & 31)) & 1u;
+}
 
 /* sky_copy_strips uploads sixteen textured palettes and then schedules
  * a solid fog fill (index 16). The walk descends and hooks precede packets.
@@ -231,7 +245,6 @@ static void index_bands(void)
 int near_vu_begin(void)
 {
     s_nlive = 0; s_nn = 0; s_nq = 0;
-    ++s_nvc_frame;
     if (!display_far_vu_ok() || !(g_view_distance || g_setting[SET_TERRAIN_DRAW])) return 0;
     const u32 world = mem_r32(G_WORLD), map = world + 580;
     const u32 grid = mem_r32(map + 4), models = mem_r32(map + 8);
@@ -239,6 +252,7 @@ int near_vu_begin(void)
     models_sync(grid, models, mem_r32(world + 600));
     s_nbuf = mem_r32(mem_r32(G_SCENE) + 4) & 1u;
     FarVuFrame *fr = &s_nframe[s_nbuf];
+    fr->arena_bit = 1u << s_nbuf;
     for (u32 i = 0; i < 3; ++i)
         for (u32 j = 0; j < 3; ++j) fr->r[i][j] = (float)mem_r16s(world + 76 + 2 * (3 * i + j)) / 4096.0f;
     float h = (float)(s32)read_geom_screen();
@@ -317,12 +331,14 @@ int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz)
     int tv = g_tv_tile;
     s32 tx, tz;
     NvCache *e = NULL;
+    u32 cell = 0;
     if (tv && m->nq <= NVC_Q && tv_tile_pos(&tx, &tz)) {
         static int s_level = -1;
         if (s_level != tv_level()) { s_level = tv_level(); ++s_nvc_gen; }
-        e = &s_nvc[((u32)tx * 0x9E3779B1u ^ (u32)tz * 0x85EBCA77u ^ addr * 0x2C1B3C6Du) >> 24];
+        cell = ((u32)tx * 0x9E3779B1u ^ (u32)tz * 0x85EBCA77u ^ addr * 0x2C1B3C6Du) >> 24;
+        e = &s_nvc[cell];
         const int same = e->tx == tx && e->tz == tz && e->addr == addr && e->gen == s_nvc_gen;
-        if (!same && s_nvc_frame - e->used < 2u) e = NULL;   /* (another tile's, maybe still being read: not this frame) */
+        if (!same && cache_pinned(cell)) e = NULL;
     }
     if (e) {
         if (e->tx != tx || e->tz != tz || e->addr != addr || e->gen != s_nvc_gen) {
@@ -334,7 +350,7 @@ int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz)
             e->tx = tx; e->tz = tz; e->addr = addr; e->gen = s_nvc_gen;
             display_far_range(e->q, m->nq * sizeof e->q[0]);
         }
-        e->used = s_nvc_frame;
+        s_nvc_pins[s_nbuf][cell >> 5] |= 1u << (cell & 31);
         quads = (const u32 (*)[FAR_VU_QUAD_WORDS])e->q;
         tv = 0;   /* (done) */
     }
@@ -932,6 +948,7 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
             fade_from = AC3_MAX(nearest, farthest - 6000.0f);
         }
         FarVuFrame *fr = &s_vframe[buf];
+        fr->arena_bit = 1u << buf;
         for (u32 i = 0; i < 3; ++i) for (u32 j = 0; j < 3; ++j) fr->r[i][j] = r[i][j];
         fr->h = h; fr->squeeze = squeeze; fr->ofx = ofx; fr->ofy = ofy;
         fr->A = h * 65536.0f; fr->qmax = 131071.0f; fr->K1 = dqa * fog_k / 4096.0f; fr->K0 = dqb / 4096.0f;

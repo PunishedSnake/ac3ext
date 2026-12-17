@@ -27,6 +27,8 @@ static void *test_resize(void *p, size_t n)
 #undef realloc
 
 static int z, sent, ids[2048], fading;
+static uint32_t acquired;
+void gsb_acquire_picture(uint32_t bit) { acquired = bit; }
 int gsb_vu_far_ready(void) { return z && !fading; }
 void gsb_set_world_z(int on) { z = on; }
 int gsb_world_z(void) { return z; }
@@ -155,5 +157,19 @@ int main(void)
         if (i) assert(nl->slot[i-1]>nl->slot[i] ||
                      (nl->slot[i-1]==nl->slot[i] && nl->tiles[i-1].nv<id));
     }
+    /* Reuse one skipped picture without ageing the other by a field. */
+    display_near_vu(b+top,&f,t,slots,1);
+    display_far_list(a+400,NULL,0);
+    display_far_list(b+400,NULL,0);
+    display_begin_world(a-4,0);
+    assert(acquired==1 && !near_of(a) && near_of(b));
+    for (int j=0;j<FAR_SLOTS;j++)
+        if (s_far[j].node==a+400) assert(!s_far[j].lists);
+    assert(!pool_busy(&s_np[0]) && pool_busy(&s_np[1]));
+    display_begin_world(b-4,1);
+    assert(acquired==2 && !near_of(b));
+    display_near_vu(b+top,&f,t,slots,1);
+    display_begin_world(0x40000,1);
+    assert(!near_of(b));
     return 0;
 }

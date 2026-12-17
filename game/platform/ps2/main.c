@@ -131,6 +131,8 @@ static void on_field(void)
         rt_log("VU terrain tiles/groups %u/%u material qwords sent/reused %u/%u REF qwords %u snapshots %u W blits %u\n",
                hw_stats.far_tiles, hw_stats.far_groups, hw_stats.material_sent, hw_stats.material_saved,
                hw_stats.ref_qwords, hw_stats.snapshots, hw_stats.w_blits);
+        rt_log("terrain arena conflicts/drains %u/%u total/peak us %u/%u\n",
+               hw_stats.arena_conflicts, hw_stats.arena_drains, hw_stats.arena_ticks / 295, hw_stats.arena_max / 295);
         report_flight("tick", &hw_stats.sim);
         report_flight("view+draw", &hw_stats.build);
         report_flight("submit", &hw_stats.submit);

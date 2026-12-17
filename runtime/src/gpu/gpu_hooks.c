@@ -943,3 +943,40 @@ static inline void hud_node(uint32_t addr)
         s_in_hud = 1; s_world_on = 0; s_walk_pl = NULL; gsb_set_world_z(0); gsb_set_entry(-1); }
     if (!world_entry) far_node(addr);
 }
+
+/* Called before the game clears its 4096-word world table. Its first
+ * word is the HUD marker, and native slot zero lives one word later.
+ * Retire skipped or interrupted lists here, even without a new field.
+ * Keep field ageing for callers outside the flight path. */
+static void forget_world(uint32_t ot)
+{
+    const uint32_t base = (ot + 4) & 0xFFFFFFu;
+    for (int k = 0; k < 2; ++k) {
+        if (s_nears[k].base == base) s_nears[k].lists = 0;
+        if (s_sun[k].key == ot) s_sun[k].on = 0;
+        NativePool *pl = &s_np[k];
+        if (pl->ot == base) {
+            pl->lists = pl->count = pl->ground = 0;
+            vut_clear(pl);
+        }
+    }
+    for (int k = 0; k < FAR_SLOTS; ++k)
+        if (((s_far[k].node - ot) & 0xFFFFFFu) < 4096u * 4u)
+            s_far[k].lists = 0;
+}
+
+void display_begin_world(uint32_t ot, uint32_t buf)
+{
+    static uint32_t previous[2], valid;
+    const uint32_t bit = 1u << buf;
+#ifdef AC3_GS
+    void gsb_acquire_picture(uint32_t);
+    gsb_acquire_picture(bit);
+#endif
+    if ((valid & bit) && previous[buf] != ot) forget_world(previous[buf]);
+    forget_world(ot);
+    /* A reused guest address may move to the other arena after a restart. */
+    if (previous[buf ^ 1] == ot) valid &= ~(1u << (buf ^ 1));
+    previous[buf] = ot;
+    valid |= bit;
+}

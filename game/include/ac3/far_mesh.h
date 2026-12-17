@@ -37,6 +37,7 @@ typedef struct {
      * brighter colour by tint x (cos of the angle to the sun)^2 x the haze
      * amount; sun: unit direction, world axes; tint 0 when off */
     float sun[3], tint[3];
+    uint32_t arena_bit;            /* EE source arena, bit 0 or bit 1 */
 } FarMeshFrame;
 
 /* The land from baked grids (runtime/src/vu/vu1_land.vsm): each strip is
