@@ -5,6 +5,7 @@
  * Original functions (ACE3.BIN, JP v1.1) are named at each definition.
  */
 #include "flow/display.h"
+#include <string.h>
 
 #include "core/guest.h"
 #include "core/mem.h"
@@ -252,8 +253,23 @@ void gpu_clear_otag_r(u32 ot, u32 entries)
         u32 *e = (u32 *)(void *)(g_mem_ram + (ot - 0x80000000u));
         u32 link = ot & LINK_MASK;
         e[0] = OT_TERMINATOR;
-        for (u32 i = 1; i < entries; i++, link += 4)
-            e[i] = link;
+        u32 i = 1;
+#if defined(_EE) || (defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
+        /* Pack two guest links per aligned EE store. KSEG0 RAM is 2 MiB,
+         * so advancing the low link cannot carry into the upper word. */
+        if (entries >= 16) {
+            if ((uintptr_t)(e + i) & 7) { e[i++] = link; link += 4; }
+            u64 pair = (u64)(link + 4) << 32 | link;
+            const u64 step = ((u64)8 << 32) | 8;
+            u32 *dst = __builtin_assume_aligned(e + i, 8);
+            for (; i + 1 < entries; i += 2, dst += 2) {
+                memcpy(dst, &pair, sizeof pair);
+                pair += step;
+            }
+            link = (u32)pair;
+        }
+#endif
+        for (; i < entries; ++i, link += 4) e[i] = link;
     } else {
         for (u32 i = 0; i < entries; i++)
             mem_w32(ot + 4 * i, i ? ((ot + 4 * (i - 1)) & LINK_MASK) : OT_TERMINATOR);

@@ -9,6 +9,7 @@
  *
  * Compiled as part of gpu.c (shares its private state); not built on its own.
  */
+#include "ac3/bit_scan.h"
 #ifdef AC3_NATIVE_PS2
 #include "platform/ps2/hardware_stats.h"
 #endif
@@ -194,23 +195,21 @@ void display_near_vu(uint32_t ot_entry, const FarVuFrame *frame, const FarVuTile
     }
     /* Stable descending radix sort. The previous high-nine-bit sort
      * could strand an earlier palette behind a lower slot in the same bin. */
-    uint16_t order[NEAR_MAX], count[64] = {0};
+    uint16_t order[NEAR_MAX], count[64] = {0}, high[64] = {0};
     for (uint32_t i = 0; i < n; i++) {
         const uint32_t sl = slots[i] > 4093u ? 4093u : slots[i];
         count[63 - (sl & 63)]++;
+        high[63 - (sl >> 6)]++;
     }
     for (int b = 1; b < 64; b++) count[b] += count[b - 1];
     for (uint32_t i = n; i-- > 0;) {
         const uint32_t sl = slots[i] > 4093u ? 4093u : slots[i];
         order[--count[63 - (sl & 63)]] = (uint16_t)i;
     }
-    memset(count, 0, sizeof count);
-    for (uint32_t i = 0; i < n; i++)
-        count[63 - ((slots[i] > 4093u ? 4093u : slots[i]) >> 6)]++;
-    for (int b = 1; b < 64; b++) count[b] += count[b - 1];
+    for (int b = 1; b < 64; b++) high[b] += high[b - 1];
     for (uint32_t j = n; j-- > 0;) {
         const uint32_t i = order[j], sl = slots[i] > 4093u ? 4093u : slots[i];
-        const uint32_t at = --count[63 - (sl >> 6)];
+        const uint32_t at = --high[63 - (sl >> 6)];
         nl->tiles[at] = tiles[i]; nl->slot[at] = (uint16_t)sl;
     }
     nl->n = n;
@@ -321,7 +320,9 @@ typedef struct {
      * was added later), or an aircraft table's entry. The game's packets in
      * an entry and these keep their order: the engines' heat haze copies
      * the screen between them. Open addressing on the address. */
-    uint32_t nkey, key_lo, key_hi, key_cap;
+    /* The high byte tags 24-bit guest keys with this pool's lifetime. */
+    uint32_t nkey, key_lo, key_hi, key_cap, tag, pending;
+    uint32_t touched[4];   /* one bit per 32 native head slots */
     uint32_t *kaddr, base_addr[KEY_N];
     uint16_t *khead, base_head[KEY_N];
 } NativePool;
@@ -332,8 +333,11 @@ static inline int pool_busy(const NativePool *pl) { return pl->count || pl->nvq 
 static void vut_clear(NativePool *pl)
 {
     if (pl->nvq || pl->vu_hi >= 0) {
-        memset(pl->vhead, 0, sizeof pl->vhead);
-        memset(pl->vused, 0, sizeof pl->vused);
+        /* Ordinary flushes already zero consumed heads. Handle aborted lists. */
+        for (int w = 0; w < 128; ++w) if (pl->vused[w]) {
+            memset(pl->vhead + 32*w, 0, 32 * sizeof *pl->vhead);
+            pl->vused[w] = 0;
+        }
     }
     pl->nvq = 0; pl->vu_done = 0; pl->vu_hi = -1; pl->mats.n = 0;
 }
@@ -346,9 +350,20 @@ static NativePool *pool_for(uint32_t ot)
     if (pl->ot != ot || pl->drawn || !pl->lists) {
         pl->ot = ot; pl->count = 0; pl->drawn = 0; pl->world = 0; pl->ground = 0;
         vut_clear(pl);
-        memset(pl->head, 0, sizeof pl->head);
+        for (unsigned w = 0; w < 4; ++w) {
+            for (uint32_t bits = pl->touched[w]; bits; bits &= bits - 1) {
+                unsigned group = 32*w + ac3_low_bit(bits);
+                memset(pl->head + 32*group, 0, 32 * sizeof *pl->head);
+            }
+            pl->touched[w] = 0;
+        }
         pl->blocked = 0;
-        if (pl->nkey) memset(pl->kaddr, 0, pl->key_cap * sizeof *pl->kaddr);
+        pl->pending = 0;
+        pl->tag += 0x01000000u;
+        if (!pl->tag) {
+            if (pl->key_cap) memset(pl->kaddr, 0, pl->key_cap * sizeof *pl->kaddr);
+            pl->tag = 0x01000000u;
+        }
         pl->nkey = 0; pl->key_lo = 0xFFFFFFFFu; pl->key_hi = 0;
     }
     pl->lists = 3;
@@ -396,8 +411,8 @@ static int key_grow(NativePool *pl)
     uint32_t *a = calloc(cap, sizeof(uint32_t) + sizeof(uint16_t));
     if (!a) return 0;
     uint16_t *h = (uint16_t *)(a + cap);
-    for (uint32_t i = 0; i < pl->key_cap; ++i) if (pl->kaddr[i]) {
-        uint32_t j = key_hash(pl->kaddr[i] - 1, cap - 1);
+    for (uint32_t i = 0; i < pl->key_cap; ++i) if ((pl->kaddr[i] & 0xFF000000u) == pl->tag) {
+        uint32_t j = key_hash(pl->kaddr[i] & 0xFFFFFFu, cap - 1);
         while (a[j]) j = (j + 1) & (cap - 1);
         a[j] = pl->kaddr[i]; h[j] = pl->khead[i];
     }
@@ -409,15 +424,16 @@ static int key_grow(NativePool *pl)
 static uint16_t *key_link(NativePool *pl, uint32_t addr)
 {
     addr &= 0xFFFFFF;
+    if (!pl->tag) pl->tag = 0x01000000u;
     if (!pl->key_cap) {
         pl->key_cap = KEY_N; pl->kaddr = pl->base_addr; pl->khead = pl->base_head;
     }
     const uint32_t mask = pl->key_cap - 1;
     for (uint32_t i = key_hash(addr, mask), k = 0; k < pl->key_cap; ++k, i = (i + 1) & mask) {
-        if (pl->kaddr[i] == addr + 1) return &pl->khead[i];
-        if (!pl->kaddr[i]) {
+        if (pl->kaddr[i] == (pl->tag | addr)) return &pl->khead[i];
+        if ((pl->kaddr[i] & 0xFF000000u) != pl->tag) {
             if (pl->nkey == pl->key_cap * 3 / 4 && key_grow(pl)) return key_link(pl, addr);
-            pl->kaddr[i] = addr + 1;
+            pl->kaddr[i] = pl->tag | addr;
             pl->khead[i] = 0;
             pl->nkey++;
             if (addr < pl->key_lo) pl->key_lo = addr;
@@ -447,13 +463,14 @@ static void key_flush_world(void)
 {
     for (int k = 0; k < 2; k++) {
         NativePool *pl = &s_np[k];
-        if (pl != s_walk_pl || !pl->nkey) continue;
+        if (pl != s_walk_pl || !pl->pending) continue;
         for (uint32_t i = 0; i < pl->key_cap; i++)
-            if (pl->kaddr[i] && pl->khead[i]) {
+            if ((pl->kaddr[i] & 0xFF000000u) == pl->tag && pl->khead[i]) {
 #ifdef AC3_GS
                 gsb_native_polys(&s_rs, pl->p, pl->khead[i], pl->done);
 #endif
                 pl->khead[i] = 0;
+                if (!--pl->pending) break;
             }
     }
 }
@@ -463,15 +480,16 @@ static inline void key_node(uint32_t addr)
     addr &= 0xFFFFFF;
     for (int k = 0; k < 2; k++) {
         NativePool *pl = &s_np[k];
-        if (pl != s_walk_pl || !pl->nkey || addr < pl->key_lo || addr > pl->key_hi) continue;
+        if (pl != s_walk_pl || !pl->pending || addr < pl->key_lo || addr > pl->key_hi) continue;
         const uint32_t mask = pl->key_cap - 1;
-        for (uint32_t i = key_hash(addr, mask), j = 0; j < pl->key_cap && pl->kaddr[i]; j++, i = (i + 1) & mask)
-            if (pl->kaddr[i] == addr + 1) {
+        for (uint32_t i = key_hash(addr, mask), j = 0; j < pl->key_cap && (pl->kaddr[i] & 0xFF000000u) == pl->tag; j++, i = (i + 1) & mask)
+            if (pl->kaddr[i] == (pl->tag | addr)) {
                 if (pl->khead[i]) {
 #ifdef AC3_GS
                     gsb_native_polys(&s_rs, pl->p, pl->khead[i], pl->done);
 #endif
                     pl->khead[i] = 0;
+                    --pl->pending;
                 }
                 break;
             }
@@ -550,6 +568,10 @@ static void native_add(NativePool *pl, uint32_t slot, const uint32_t *words, uin
     q->band = (uint8_t)band;
     for (int i = 0; i < 4; i++) q->vz[i] = vz ? vz[i] : 0;
     q->slot = (uint16_t)slot;
+    if (!*link) {
+        if (link == &pl->head[slot]) pl->touched[slot >> 10] |= 1u << ((slot >> 5) & 31);
+        else ++pl->pending;
+    }
     q->next = *link;
     *link = (uint16_t)(++pl->count);
     s_hooks = 1;
@@ -711,7 +733,7 @@ static int vut_prev(const NativePool *pl, int slot)
     int word = slot >> 5;
     uint32_t bits = pl->vused[word] & (~0u >> (31 - (slot & 31)));
     while (!bits && word > 0) bits = pl->vused[--word];
-    return bits ? word * 32 + 31 - __builtin_clz(bits) : -1;
+    return bits ? word * 32 + 31 - (int)ac3_clz_nonzero(bits) : -1;
 }
 
 /* the world's first entry: VU1 now, or the waiting quads as native polygons */

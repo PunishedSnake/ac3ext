@@ -124,5 +124,23 @@ int main(void)
     native_add(pl, 5, words, 12, frac, 7, 0, NULL, 0, &pl->head[5]);
     assert(pl->count == NP_INITIAL + 1 && pl->done[42] && !pl->done[NP_INITIAL]);
     assert(pl->p[NP_INITIAL].next == NP_INITIAL && pl->p[42].depth == 42);
+    /* Mixed palette bands, ties and the slot clamp. */
+    static FarVuTile many[NEAR_MAX];
+    static uint16_t depths[NEAR_MAX];
+    for (unsigned i=0;i<NEAR_MAX;++i) {
+        many[i].nv=i;
+        depths[i]=(uint16_t)((i*1171u)%5000u);
+    }
+    display_near_vu(a+top,&f,many,depths,NEAR_MAX);
+    NearList *nl=near_of(a);
+    assert(nl && nl->n==NEAR_MAX);
+    unsigned char seen[NEAR_MAX]={0};
+    for (unsigned i=0;i<NEAR_MAX;++i) {
+        unsigned id=nl->tiles[i].nv;
+        assert(id<NEAR_MAX && !seen[id]++);
+        assert(nl->slot[i]==(depths[id]>4093?4093:depths[id]));
+        if (i) assert(nl->slot[i-1]>nl->slot[i] ||
+                     (nl->slot[i-1]==nl->slot[i] && nl->tiles[i-1].nv<id));
+    }
     return 0;
 }

@@ -59,15 +59,17 @@ void gsb_native_polys(RasterState *rs, const NativePoly *pool, uint16_t head, ui
  * once, at the start of the 3D world, sorted by texture page and kind (the Z
  * test keeps them correct whatever the order). The rest stays with its
  * ordering-table entry. */
+/* Thread the existing bucket links together. The draw loop consumes
+ * these indices directly, so no 65,535-pointer staging array is needed. */
+static uint16_t world_next[65535], world_first;
 void gsb_native_world(RasterState *rs, const NativePoly *pool, int count, uint8_t *done)
 {
     DBG_TRACE("native world %d", count);
     ZONE(Z_G_NATIVE);
     /* (as large as the pool can be: 65,535, with 0xFFFF the list's end) */
-    static const NativePoly *list[65535];
     static uint32_t keys[64];
-    static uint16_t nkey[64], first[64], next[65535];
-    int nkeys = 0;
+    static uint16_t first[64], tail[64];
+    int nkeys = 0, n = 0;
     if (count > 65535) count = 65535;
     for (int i = count - 1; i >= 0; i--) {          /* buckets by key (reverse: kept in pool order) */
         if ((int)pool[i].slot <= s_copy_thr) continue;   /* (at or nearer than a screen copy: in order) */
@@ -76,16 +78,15 @@ void gsb_native_world(RasterState *rs, const NativePoly *pool, int count, uint8_
         while (b < nkeys && keys[b] != k) b++;
         if (b == nkeys) {
             if (nkeys == 64) b = 63;
-            else { keys[nkeys] = k; first[nkeys] = 0xFFFF; nkey[nkeys] = 0; nkeys++; }
+            else { keys[nkeys] = k; first[nkeys] = 0xFFFF; tail[nkeys] = (uint16_t)i; nkeys++; }
         }
-        next[i] = first[b];
+        world_next[i] = first[b];
         first[b] = (uint16_t)i;
-        nkey[b]++;
+        ++n;
     }
-    int n = 0;
-    for (int b = 0; b < nkeys; b++)
-        for (uint16_t i = first[b]; i != 0xFFFF; i = next[i]) list[n++] = &pool[i];
-    native_draw_list(rs, pool, list, n, 1, done);
+    world_first = nkeys ? first[0] : 0xFFFF;
+    for (int b = 1; b < nkeys; ++b) world_next[tail[b - 1]] = first[b];
+    native_draw_list(rs, pool, NULL, n, 1, done);
 }
 
 static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const NativePoly **list, int count, int mode, uint8_t *done);
@@ -121,8 +122,13 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
     int have_state = 0, fade_prev = -2;
     PrimState p;
     s_sq = 0;
+    uint16_t index = world_first;
     for (int li = 0; li < count; li++) {
-        const NativePoly *np = list[li];
+        const NativePoly *np;
+        if (mode == 1) {
+            np = &pool[index];
+            index = world_next[index];   /* advance before any clip or fade rejection */
+        } else np = list[li];
         const uint32_t *cmd = np->w;
         uint32_t zt0 = 0;
 #ifdef AC3_PROF_NATIVE

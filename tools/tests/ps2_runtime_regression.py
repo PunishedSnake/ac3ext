@@ -67,7 +67,7 @@ int main(void) {
     s_nlive=0; assert(texpack_trim_cold() && !px[1] && !s_resident[0] && !s_rep_bytes);
 }
 """)
-        run(cc, tmp, "poly_pool", include + r"""
+        run(cc, tmp, "poly_pool", include + source("game/include/ac3/bit_scan.h") + "\n" + r"""
 #define ZONE(x) ((void)0)
 #define DBG_TRACE(...) ((void)0)
 #define rt_fatal(...) abort()
@@ -120,7 +120,90 @@ int main(void)
     assert(*k && emitted == 3);
     s_walk_pl = p;
     key_node(0x5000);                     /* (the walk there: the list emptied) */
-    assert(*k == 0);
+    assert(*k == 0 && !p->pending);
+    /* Include zero, the largest guest key, duplicate nodes, and tag wrap. */
+    for (unsigned j=0;j<520;j++) {
+        p->drawn=1;
+        p=pool_for(0x3000);
+        assert(!p->pending && !p->head[42] && !p->head[4095]);
+        display_native_local(0x3000,42,0,w,12,frac,0,0);
+        display_native_local(0x3000,42,0,w,12,frac,0,0);
+        display_native_local(0x3000,42,0xffffff,w,12,frac,0,0);
+        assert(p->pending==2 && p->nkey==2);
+        key_node(0);
+        assert(p->pending==1 && !*key_link(p,0));
+        if (j&1) key_flush_world();
+        assert(p->pending==(!(j&1)));
+        native_add(p,4095,w,12,frac,0,0,0,0,&p->head[4095]);
+        assert(p->head[4095]);
+    }
+}
+""")
+
+        display = source("game/flow/display.c")
+        run(cc, tmp, "reverse_links", include + r"""
+typedef uint32_t u32;
+typedef uint64_t u64;
+#define OT_TERMINATOR 0xFFFFFFu
+#define LINK_MASK 0xFFFFFFu
+#define LIBGPU_OT_TAIL 0x80000010u
+#define LIBGPU_OT_TAIL_NEXT 0x80000020u
+static _Alignas(16) uint8_t g_mem_ram[32768];
+static int mem_in_kseg0_ram(u32 a,u32 n){return (a-0x80000000u)+n<=sizeof g_mem_ram;}
+static void mem_w32(u32 a,u32 x){memcpy(g_mem_ram+(a&0x7fff),&x,4);}
+""" + display[display.index("void gpu_clear_otag_r("):] + r"""
+int main(void){
+    for(int align=0;align<4;align++){
+        for(unsigned n=0;n<=4096;n+=n<64?1:63){
+            u32 base=256+4*align, *p=(u32*)(g_mem_ram+base);
+            memset(g_mem_ram,0x55,sizeof g_mem_ram);
+            gpu_clear_otag_r(0x80000000u+base,n);
+            assert(p[-1]==0x55555555 && p[n]==0x55555555);
+            if(n)assert(*p==16);
+            for(unsigned i=1;i<n;i++)assert(p[i]==base+4*(i-1));
+        }
+    }
+}
+""")
+        run(cc, tmp, "world_order", include + r"""
+#define DBG_TRACE(...) ((void)0)
+#define ZONE(x) ((void)0)
+typedef struct { uint32_t w[12]; uint16_t slot; } NativePoly;
+typedef int RasterState;
+static int s_copy_thr;
+static uint16_t expected[65535];
+static int total;
+""" + region(native, "static inline uint32_t native_key(", "/* A list of native polygons")
+    + region(native, "static void native_draw_list(", "void gsb_native_polys(")
+    + region(native, "/* With the Z buffer on:", "static void native_draw_list_body(") + r"""
+static void native_draw_list(RasterState *r,const NativePoly *p,const NativePoly **list,int n,int mode,uint8_t *d){
+    assert(n==total && mode==1);
+    uint16_t k=world_first;
+    for(int j=0;j<n;j++){assert(k==expected[j]);k=world_next[k];}
+    assert(k==65535);
+}
+int main(void){
+    static NativePoly p[65535];
+    static unsigned bin[65535];
+    const int sizes[]={0,1,63,512,1025,65535};
+    for(unsigned t=0;t<6;t++){
+        int n=sizes[t], nb=0;
+        unsigned keys[64];
+        for(int i=n-1;i>=0;i--){
+            p[i].slot=i%13; p[i].w[0]=0x24000000; p[i].w[4]=(i%127)<<16;
+            if(!p[i].slot) continue;
+            unsigned key=native_key(p+i);
+            int b=0;
+            while(b<nb && keys[b]!=key) ++b;
+            if(b==64)b=63;
+            else if(b==nb)keys[nb++]=key;
+            bin[i]=b;
+        }
+        total=0;
+        for(int b=0;b<nb;b++)for(int i=0;i<n;i++)
+            if(p[i].slot && bin[i]==(unsigned)b) expected[total++]=i;
+        gsb_native_world(NULL,p,n,NULL);
+    }
 }
 """)
 
@@ -429,7 +512,7 @@ int main(void)
 """)
 
 
-        run(cc, tmp, "sparse_terrain", include + r"""
+        run(cc, tmp, "sparse_terrain", include + source("game/include/ac3/bit_scan.h") + "\n" + r"""
 #define VUT_Q 2048
 typedef struct { int nvq, vu_hi; uint16_t vhead[4096], vnext[VUT_Q]; uint32_t vused[128]; int vq[VUT_Q]; } NativePool;
 typedef int VutQuad;
