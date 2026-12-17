@@ -1,3 +1,4 @@
+#include "logic/flight_assist.h"
 /*
  * main_loop.c - translated from upstream AC3-decomp engine/sim/game/main_loop.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
@@ -547,6 +548,35 @@ void input_map(u32 pad, u32 in, u32 cfg)
         const s32 mask = s16v(mem_r16(table + 2 * i));
         if (mask && (((s32)(buttons)) & mask)) bits |= 1u << i;
     }
+    /* Re-Sublimation: CONTROLS Modern (an analog DualShock 2). The
+     * shoulder buttons leave the game's table: R2 / L2 pressure is the
+     * throttle axis (accelerate / air brake; both released: cruise), L1 / R1
+     * pressure the rudder axis (their rudder bits stay set while held, for
+     * AUTOPILOT on L1 + R1); Square's pressure picks the radar: a light
+     * press zooms it in on the player, a full press opens the game's map
+     * (its Square-held bit); both triggers past half ask for a High-G turn
+     * (flight.c). The game's own tables and saves are not touched. */
+    g_radar_zoom = g_highg_request = 0;
+    if (g_setting[SET_CONTROLS] && type == 0x73) {
+        enum { L2 = 0x100, R2 = 0x200, L1 = 0x400, R1 = 0x800, SQ = 0x8000 };   /* (PS1 button bits) */
+        const u32 shoulders = L1 | R1 | L2 | R2 | SQ;
+        bits &= 0xFu;   /* (the stick directions) */
+        for (u32 i = 0; i < 32; ++i) {
+            const s32 mask = s16v(mem_r16(table + 2 * i));
+            if (mask && (((s32)(buttons & ~shoulders)) & mask)) bits |= 1u << i;
+        }
+        bits &= ~(0x18000000u | 0x60000000u | 0x8000u);
+        u32 pr(u32 b) { return (buttons & b) ? platform_button_pressure(b) : 0u; }
+        const s32 l1 = (s32)pr(L1), r1 = (s32)pr(R1), l2 = (s32)pr(L2), r2 = (s32)pr(R2), sq = (s32)pr(SQ);
+        mem_w32(in + 24, mem_r32(in + 24) | 8u | 4u);
+        mem_w32(in + 40, (u32)((r2 - l2) * 4096 / 255));
+        mem_w32(in + 36, (u32)((r1 - l1) * 4096 / 255));
+        if (l1) bits |= 0x20000000u;
+        if (r1) bits |= 0x40000000u;
+        if (sq >= 200) bits |= 0x8000u;
+        else if (sq) g_radar_zoom = 1;
+        g_highg_request = l2 >= 128 && r2 >= 128;
+    }
     const u32 opts = mem_r32(table + 88);
     if (opts & 0x10u) {
         if (bits & 0x200000u) {
@@ -576,35 +606,8 @@ void input_map(u32 pad, u32 in, u32 cfg)
             mem_w8(in + 58, 0);
         }
     }
-    /* Re-Sublimation: CONTROLS Modern (an analog DualShock 2). The
-     * shoulder buttons leave the game's table: R2 / L2 pressure is the
-     * throttle axis (accelerate / air brake; both released: cruise), L1 / R1
-     * pressure the rudder axis (their rudder bits stay set while held, for
-     * AUTO-LEVEL on L1 + R1); Square's pressure picks the radar: a light
-     * press zooms it in on the player, a full press opens the game's map
-     * (its Square-held bit); both triggers past half ask for a High-G turn
-     * (flight.c). The game's own tables and saves are not touched. */
-    g_radar_zoom = g_highg_request = 0;
-    if (g_setting[SET_CONTROLS] && type == 0x73) {
-        enum { L2 = 0x100, R2 = 0x200, L1 = 0x400, R1 = 0x800, SQ = 0x8000 };   /* (PS1 button bits) */
-        const u32 shoulders = L1 | R1 | L2 | R2 | SQ;
-        bits &= 0xFu;   /* (the stick directions) */
-        for (u32 i = 0; i < 32; ++i) {
-            const s32 mask = s16v(mem_r16(table + 2 * i));
-            if (mask && (((s32)(buttons & ~shoulders)) & mask)) bits |= 1u << i;
-        }
-        bits &= ~(0x18000000u | 0x60000000u | 0x8000u);
-        u32 pr(u32 b) { return (buttons & b) ? platform_button_pressure(b) : 0u; }
-        const s32 l1 = (s32)pr(L1), r1 = (s32)pr(R1), l2 = (s32)pr(L2), r2 = (s32)pr(R2), sq = (s32)pr(SQ);
-        mem_w32(in + 24, mem_r32(in + 24) | 8u | 4u);
-        mem_w32(in + 40, (u32)((r2 - l2) * 4096 / 255));
-        mem_w32(in + 36, (u32)((r1 - l1) * 4096 / 255));
-        if (l1) bits |= 0x20000000u;
-        if (r1) bits |= 0x40000000u;
-        if (sq >= 200) bits |= 0x8000u;
-        else if (sq) g_radar_zoom = 1;
-        g_highg_request = l2 >= 128 && r2 >= 128;
-    }
+    /* Both yaw buttons feed the same held action as Select. */
+    bits = rudder_autopilot(bits, g_setting[SET_AUTOLEVEL]);
     /* Re-Sublimation: PRESSURE THROTTLE. With no analog throttle axis mapped,
      * the accelerate and brake buttons (logical bits 27, 28, whatever they
      * are mapped to) become an analog throttle from how hard they are

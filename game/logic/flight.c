@@ -4,7 +4,7 @@
  */
 #include "logic/port.h"
 #include "logic/settings.h"
-
+#include "logic/flight_assist.h"
 #define K_CTL_STICK (0x800BD088u)
 
 #define K_CTL (0x800BD08Cu)
@@ -261,25 +261,20 @@ void controls_launch(u32 e, u32 st, u32 stick, u32 ctl, u32 surf)
 }
 
 /* 80072938 */
-/* ---- High-G turn (CONTROLS Modern, HIGH-G TURN on) ----
- * Both triggers past half pressure while pulling the stick, as in AC6-AC8:
- * pitch authority up to 1.6x and roll 1.2x (flight_model.c scales the
- * player's pitch gain and roll limit), extra deceleration with the pull,
- * and a strain meter that fills in 3 s of High-G and drains in 2 s: the
- * extra agility falls off as (1 - strain)^2. Near the stall speed (+10%)
- * the turn ends. The big motor follows the strain (main_loop.c). */
-s32 g_highg_gain_p = 4096, g_highg_gain_r = 4096, g_highg_strain;
+/* Modern Type A. Use the upper measured AC7 turn-rate gain (1.45)
+ * as a common AC3 target. The last half-second taper is port tuning.
+ * Release the chord or relax the pull to arm another burst. */
+s32 g_highg_gain_p = 4096, g_highg_strain;
 int g_highg_on, g_highg_stall;
 
-static void highg_update(void)
+static void highg_update(s32 pull)
 {
+    static unsigned fields;
     const int mode = g_setting[SET_CONTROLS] ? g_setting[SET_HIGH_G] : 0;
-    const s32 pull = mem_r16s(mem_r32(K_CTL) + 4);
-    g_highg_on = mode && g_highg_request && (pull < 0 ? -pull : pull) >= 1024 && !g_highg_stall;
-    g_highg_strain = clampv(g_highg_strain + (g_highg_on ? 23 : -34), 0, 4096);
-    const s32 t = 4096 - g_highg_strain, fall = mode == 2 ? 4096 : t * t >> 12;
-    g_highg_gain_p = g_highg_on ? 4096 + (0x999 * fall >> 12) : 4096;
-    g_highg_gain_r = g_highg_on ? 4096 + (0x333 * fall >> 12) : 4096;
+    const int gain = highg_step(&fields, mode, g_highg_request, pull, g_highg_stall);
+    g_highg_on = gain != 0;
+    g_highg_gain_p = gain ? gain : 4096;
+    g_highg_strain = g_highg_on ? (s32)(fields * 4096 / 120) : 0;
 }
 
 void player_controls(u32 e, u32 fp)
@@ -288,34 +283,17 @@ void player_controls(u32 e, u32 fp)
     GUEST_FRAME(f, 40);
     const u32 pad = mem_r32(G_SCENE) + 288;
     if (mem_r32s(pad + 8) < 0) {
+        highg_update(0);
         controls_level(e, mem_r32(K_CTL_STICK), mem_r32(K_CTL), mem_r32(K_CTL_SURF), 0);
         return;
     }
-    /* AUTO-LEVEL: both rudder buttons together (L2 + R2 in the game's
-     * layout, L1 + R1 in a modern one; held together they would only cancel
-     * out) level the aircraft as in AC6-AC7:
-     * the game's own levelling autopilot rolls the wings level (through the
-     * shorter way, inverted included) and eases the nose to the horizon,
-     * while the throttle stays the player's */
-    if (g_setting[SET_AUTOLEVEL] && (mem_r32(pad + 8) & 0x60000000u) == 0x60000000u) {
-        const s32 bank = mem_r16s(e + 28), nose = mem_r16s(e + 24);
-        s32 pitch = 0, thr = 0;
-        if ((bank < 0 ? -bank : bank) < 2048) pitch = -16 * nose;
-        if ((nose < 0 ? -nose : nose) < 182) pitch >>= 1;
-        if (mem_r32(pad + 24) & 8u) thr = mem_r32s(pad + 40);
-        else {
-            if (mem_r32(pad + 8) & 0x8000000u) thr = 4096;
-            if (mem_r32(pad + 8) & 0x10000000u) thr -= 4096;
-        }
-        controls_level_tail(e, mem_r32(K_CTL_STICK), mem_r32(K_CTL), mem_r32(K_CTL_SURF), pitch, -4 * bank, thr);
-        return;
-    }
     if (mem_r32(pad) & 4u) {
+        highg_update(0);
         controls_novice(pad, mem_r32(K_CTL_STICK), mem_r32(K_CTL), mem_r32(K_CTL_SURF), e, fp, mem_r32(G_PLAYER));
         return;
     }
     controls_standard(pad, mem_r32(K_CTL_STICK), mem_r32(K_CTL), mem_r32(K_CTL_SURF));
-    highg_update();
+    highg_update(mem_r16s(mem_r32(K_CTL) + 4));
 }
 
 void scale_by_speed(s32 speed, u32 at, u32 fn)

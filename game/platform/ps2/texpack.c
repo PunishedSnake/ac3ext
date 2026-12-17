@@ -288,6 +288,12 @@ static void load_replacement(int32_t r)
         ++g_pack_opens;
         s_pack_pos = 0;
         s_pack_stream = storage_open_mode("TEXPACK.BIN", "rb");
+        /* Bounded stdio read-ahead for neighbouring small records. The
+         * buffer belongs only to this stream until texpack_end_burst. */
+        if (s_pack_stream && g_pack_burst) {
+            static char ahead[16384] __attribute__((aligned(64)));
+            (void)setvbuf(s_pack_stream, ahead, _IOFBF, sizeof ahead);
+        }
     }
     FILE *f = s_pack_stream;
     if (!f) return;

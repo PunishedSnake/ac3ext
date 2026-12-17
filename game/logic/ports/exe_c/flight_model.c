@@ -189,10 +189,10 @@ void flight_model(u32 e, u32 ctl, u32 fp, u32 st)
     s32 pitchGain = cp < 0 ? mem_r32s(fp + 4) : mem_r32s(fp);
     const bool player = e == slot(0);
     s32 rollCap = mem_r32s(fp + 0xC);
-    if (player && g_highg_on) {                       /* (High-G turn: flight.c) */
-        pitchGain = q12(pitchGain * g_highg_gain_p);
-        rollCap = q12(rollCap * g_highg_gain_r);
-    }
+    const s32 stallSpeed = mem_r32s(stallOut);
+    const bool highg = player && g_highg_on && cp > 0 && !stalling &&
+        speed > stallSpeed + stallSpeed / 10;
+    if (highg) pitchGain = q12(pitchGain * g_highg_gain_p);
     {
         s32 v = q13(mem_r16s(angleOfAttack) * (speed >> 1));
         v = absv(v);
@@ -267,12 +267,12 @@ void flight_model(u32 e, u32 ctl, u32 fp, u32 st)
         mem_w32(topOut, 0x3C000);
     }
     if (mem_r32s(stallOut) < 0) mem_w32(stallOut, 0);
-    s32 thr = mem_r16s(ctl + 0xE);
+    /* Equal trigger pressures normally cancel. Feed the actual air brake
+     * through the aircraft's own thrust, authority and altitude caps. */
+    s32 thr = highg ? -4096 : mem_r16s(ctl + 0xE);
     if (thr >= 0 && authority >= 0x1000) {
         thr += absv(mem_r16s(angleOfAttack)) << 2;
         thr = clampv(thr, -0x1000, 0x1000);
-    } else {
-        thr = mem_r16s(ctl + 0xE);
     }
     mem_w32(FRAME_AT(f, 0x10), mem_r32(e + 0xC));
     mem_w32(FRAME_AT(f, 0x14), ((u32)(accel)));
@@ -285,13 +285,7 @@ void flight_model(u32 e, u32 ctl, u32 fp, u32 st)
     if (cap < push) push = cap;
     if (push < -cap) push = -cap;
     push = q12(push * authority);
-    if (e == slot(0)) {   /* High-G: the stall guard, and the speed the pull bleeds off */
-        g_highg_stall = speed < mem_r32s(stallOut) + mem_r32s(stallOut) / 10;
-        if (g_highg_on) {
-            const s32 pull = mem_r16s(ctl + 4);
-            push -= q12(40 * (pull < 0 ? -pull : pull));   /* (cruise thrust is about 50 a field) */
-        }
-    }
+    if (player) g_highg_stall = speed <= mem_r32s(stallOut) + mem_r32s(stallOut) / 10;
     const u32 tv = FRAME_AT(f, 0xA8), m3 = FRAME_AT(f, 0xB8), tout = FRAME_AT(f, 0xD8);
     mem_w16(tv, 0);
     mem_w16(tv + 2, 0);

@@ -328,6 +328,7 @@ int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz)
         tv = 0;   /* (done) */
     }
     /* each quad's band entry, then a counting pass per band */
+    u32 first[NEAR_GROUPS], direct[NEAR_GROUPS];
     u32 entries[NEAR_GROUPS], size[NEAR_GROUPS], cursor[NEAR_GROUPS], ne = 0;
     for (u32 q = 0; q < m->nq; ++q) {
         const float *c = s_qc[m->q0 + q];
@@ -338,8 +339,10 @@ int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz)
         if (k == ne) {
             if (ne == NEAR_GROUPS) return 0;  /* retry the entire tile on the original path */
             size[ne] = 0;
+            first[k] = q;
+            direct[k] = !tv && !(q & 3u);
             entries[ne++] = e;
-        }
+        } else if (qe[q - 1] != k) direct[k] = 0;
         qe[q] = (u16)k;
         ++size[k];
     }
@@ -355,15 +358,19 @@ int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz)
     /* Stable scatter into aligned ranges. Validate the entire reservation
      * before publishing any tile, so fallback cannot duplicate a group. */
     if (s_nn + ne > NT_MAX) return 0;
+    /* A palette band already contiguous and DMA aligned needs no
+     * reservation. Track the first source quad and reject split runs. */
     u32 end = s_nq;
     for (u32 k = 0; k < ne; ++k) {
+        if (direct[k]) continue;
         cursor[k] = (end + 3) & ~3u;
         end = cursor[k] + size[k];
     }
     if (end > NQ_MAX) { ++g_quad_spills; return 0; }
     if (end > g_near_quad_peak) g_near_quad_peak = end;
     if (end > g_quad_peak) g_quad_peak = end;
-    display_far_range(&s_nquad[s_nbuf][s_nq], (end - s_nq) * sizeof s_nquad[0][0]);
+    if (end != s_nq)
+        display_far_range(&s_nquad[s_nbuf][s_nq], (end - s_nq) * sizeof s_nquad[0][0]);
     s_nq = end;
     for (u32 k = 0; k < ne; ++k) {
         FarVuTile *t = &s_ntile[s_nbuf][s_nn];
@@ -371,9 +378,12 @@ int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz)
         t->o[0] = (float)ox; t->o[1] = (float)oy; t->o[2] = (float)oz;
         t->fade = (float)oz + FT_TILE_REACH > fr->fade_from;
         t->verts = &s_vpool[m->v0].x; t->nv = m->nv;
-        t->quads = (const uint32_t *)s_nquad[s_nbuf][cursor[k]]; t->nq = size[k];
+        t->quads = direct[k] ? (const uint32_t *)quads[first[k]]
+                              : (const uint32_t *)s_nquad[s_nbuf][cursor[k]];
+        t->nq = size[k];
     }
     for (u32 q = 0; q < m->nq; ++q) {
+        if (direct[qe[q]]) continue;
         const u32 *src = quads[q];
         u32 *dst = s_nquad[s_nbuf][cursor[qe[q]]++];
         for (u32 w = 0; w < FAR_VU_QUAD_WORDS; ++w) dst[w] = src[w];

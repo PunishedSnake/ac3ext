@@ -318,6 +318,10 @@ static uint32_t s_rep_batch;   /* s_rep_clock when the current terrain batch beg
 static int texrep_page(int tpx, int tpy)
 {
     if (!s_rep_slots || !texpack_page_images) return -1;
+    /* buf mirrors only the last built run. Reuse it only while the same
+     * live owner still occupies that exact span and is not pinned. */
+    static int last_run = -1, last_key;
+    unsigned dirty = 0;
     const uint32_t tver = texpack_version(), pver = page_version(tpx, tpy, 0);
     for (int i = 0; i < REP_PAGES; i++)
         if (s_rep_page[i].run >= 0 && s_rep_page[i].tpx == tpx && s_rep_page[i].tpy == tpy) {
@@ -354,6 +358,15 @@ static int texrep_page(int tpx, int tpy)
         for (int k = 0; k < span; k++) if (s_rep[i + k].rec != -1 && s_rep[i + k].used > a) a = s_rep[i + k].used;
         if (a < age && a < s_rep_batch) { age = a; best = i; }
     }
+    if (last_run >= 0 && last_run + span <= s_rep_slots - 1 &&
+        s_rep[last_run].rec == last_key && s_rep[last_run].head == last_run &&
+        s_rep[last_run].span == span) {
+        int available = 1;
+        for (int k = 0; k < span; ++k)
+            if (s_rep[last_run + k].used >= s_rep_batch) available = 0;
+        if (available && last_key == key) best = last_run;
+        if (!available || best != last_run) dirty = 255;
+    } else dirty = 255;
     if (best < 0) return -1;
     for (int k = 0; k < span; k++) {
         const int h = s_rep[best + k].rec != -1 ? s_rep[best + k].head : -1;
@@ -370,10 +383,12 @@ static int texrep_page(int tpx, int tpy)
     static uint8_t covered[256];
     static int initialized;
     vram_prefetch(tpx, tpy, 64, 256);
+
     vram_read(tpx, tpy, 64, 256, src, 64);
     for (int y = 0; y < 256; y++) {
         const uint16_t *s = src + y * 64;
         if (initialized && !covered[y] && !memcmp(previous[y], s, sizeof previous[y])) continue;
+        dirty |= 1u << (y >> 5);
         memcpy(previous[y], s, sizeof previous[y]);
         covered[y] = 0;
         uint8_t *d0 = buf + (size_t)(2 * y) * 256;
@@ -390,12 +405,19 @@ static int texrep_page(int tpx, int tpy)
         const TexRepInfo *t = &imgs[i];
         const int ox = (t->x - tpx) * 8, oy = (t->y - tpy) * 2;   /* (texels of the 2x page) */
         if (ox < 0 || oy < 0 || ox + t->tw > 512 || oy + t->th > 512) continue;
+        for (int b = oy / 64; b <= (oy + t->th - 1) / 64; ++b) dirty |= 1u << b;
         memset(covered + oy / 2, 1, (t->th + 1) / 2);
         const uint8_t *p = (const uint8_t *)t->pixels;
         for (int y = 0; y < t->th; y++) memcpy(buf + (size_t)(oy + y) * 256 + ox / 2, p + (size_t)y * (t->tw / 2), (size_t)t->tw / 2);
     }
     const int blk = TEXC_BLOCK0 + (first + best) * TEXC_SLOT_BLKS;
-    texrep_upload(blk, 8, GS_PSM_4, 0, 512, 512, buf, 256);
+    /* One bit per 16 KiB transfer. Both removed and new overlays dirty
+     * their bands. Any change of physical ownership forces a full copy. */
+    for (unsigned band = 0; band < 8; ++band)
+        if (dirty & (1u << band))
+            texrep_upload(blk, 8, GS_PSM_4, 64 * band, 512, 64, buf + band * 16384, 256);
+    last_run = best;
+    last_key = key;
     ad(GS_REG_TEXFLUSH, 0);
     s_rep_page[pi].tpx = (int16_t)tpx; s_rep_page[pi].tpy = (int16_t)tpy; s_rep_page[pi].pver = pver; s_rep_page[pi].tver = tver;
     s_rep_page[pi].run = (int8_t)best;

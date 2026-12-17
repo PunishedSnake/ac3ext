@@ -216,10 +216,10 @@ game folder when the page closes; the file can still be edited by hand.
 | DISPLAY | FAR DETAIL | `far_detail` | ON (with VIEW DISTANCE: the game's own tiles past the cut, out to 1.75x, 2x or 2.5x it, drawn by VU1 mipmapped and in GS fog, before the far mesh takes over), OFF (the far mesh alone past the cut) |
 | DISPLAY | TEXTURE CACHE | `texcache` | IMAGES (only the part of a page a polygon samples is kept in GS memory; docs/VRAM_FREE.md), PAGES (whole pages, as before) |
 | EXTRAS | CONTROLS | `controls` | ORIGINAL, MODERN (analog DualShock 2: R2/L2 pressure throttle/air brake, L1/R1 pressure rudder, Square light press radar zoom, full press map) |
-| EXTRAS | HIGH-G TURN | `high_g` | ON (Modern: L2+R2 past half and pull; strain fades the extra agility), OFF, NO FALLOFF |
+| EXTRAS | HIGH-G TURN | `high_g` | ON (Modern: L2+R2 past half and pull; pitch burst and air brake for up to 120 control updates), OFF, NO FALLOFF |
 | EXTRAS | STICK RESPONSE | `stick` | ORIGINAL, LINEAR, SMOOTH, PRECISE (radial dead zone and curve; the page draws the curve) |
 | EXTRAS | VIBRATION | `rumble` | FULL, LOW, OFF |
-| EXTRAS | AUTO-LEVEL | `autolevel` | ON (both rudder buttons: L2+R2, or L1+R1 in Modern), OFF |
+| EXTRAS | AUTOPILOT | `autolevel` | ON (both rudder buttons invoke Select autopilot, L1+R1 in Modern), OFF |
 | (file only) | DRAW PATH | `drawpath` | 0 off; 1 tints each primitive by the path that drew it (green world batch, blue entry lists, red GPU polygons, yellow sprites; untinted: VU1 terrain); 2 by where its texels came from (red page cache, green image cache, magenta texture pack) |
 | (boot menu) | language | `language` | 0 Japanese, 1.. LANG/LANGS.TXT |
 
@@ -560,3 +560,21 @@ not guarantee lower latency when another storage request arrives. Compare
 prefetch hits/late, worst disc/PCM time, SPU2 service gaps and missed physical
 vblanks for the same mission/cutscene and USB hardware. Do not enable by
 default until real-hardware results demonstrate an improvement.
+
+### Modern flight controls
+
+L1 + R1 sets the native held-Select action immediately. The autolevel
+configuration key is retained for existing saves. Single rudder inputs
+remain pressure sensitive. Select keeps its short/long press distinction.
+
+With standard flight controls and Modern mapping, pull at least 25% on
+the processed pitch axis with both triggers at 128/255 or higher. The
+player gets full brake input and 5939/4096 pitch gain for 90 updates,
+then a linear taper over 30 updates. Relax the pull or release a trigger
+to rearm. NO FALLOFF holds the gain. Low speed and stall suppress it.
+
+The [AC7 aircraft comparison](https://gamerch.com/acecombat-7/948361)
+measured turns at 550 knots and 1900 m. The 1.45 Rafale M result is a
+reference for AC3 pitch authority, not a measured AC3 turn rate.
+The [Type A timing report](https://steamcommunity.com/sharedfiles/filedetails/?id=3661417427)
+motivates the two-second window at 60 updates/s. The taper is AC3 tuning.

@@ -3,6 +3,7 @@
        -Igame -Igame/include tools/tests/render_dense.c game/platform/gte.c \
        game/core/mem.c -Wl,--gc-sections -lm -o /tmp/render_dense && /tmp/render_dense */
 #include <assert.h>
+#include "logic/flight_assist.h"
 #include "logic/ports/exe_a/far_terrain.c"
 #include "logic/ports/exe_e/horizon.c"
 #include "logic/ports/exe_c/model_draw.c"
@@ -118,6 +119,7 @@ static void bands(void)
         }
     }
     for (int i = 0; i < 64; ++i) assert(seen[i] == 1);
+    assert(s_nq < 80 && s_ntile[0][0].quads == (const uint32_t *)s_vq[0]);
     s_nn = s_nq = 0;
     g_near_bands = 0;
     assert(!near_vu_tile(0, 1, 0, 0, 7872) && !s_nn && !s_nq);
@@ -279,6 +281,22 @@ static void colours(void)
 
 int main(void)
 {
+    assert(rudder_autopilot(0x60000001u, 1) == 0x80000001u);
+    assert(rudder_autopilot(0x20000000u, 1) == 0x20000000u);
+    assert(rudder_autopilot(0x60000000u, 0) == 0x60000000u);
+    unsigned ticks = 0;
+    assert(!highg_step(&ticks, 1, 1, -4096, 0));
+    assert(!highg_step(&ticks, 1, 1, 4096, 1));
+    for (int j = 0; j < 90; ++j) assert(highg_step(&ticks, 1, 1, 4096, 0) == 5939);
+    int prior_gain = 5940;
+    for (int j = 0; j < 30; ++j) {
+        int gain = highg_step(&ticks, 1, 1, 4096, 0);
+        assert(gain < prior_gain && gain > 4096);
+        prior_gain = gain;
+    }
+    assert(!highg_step(&ticks, 1, 1, 4096, 0));
+    assert(!highg_step(&ticks, 1, 0, 4096, 0) && !ticks);
+    for (int j = 0; j < 180; ++j) assert(highg_step(&ticks, 2, 1, 4096, 0) == 5939);
     mem_w32(0x10000, 166);
     assert(!model_fits(0x10000));
     mem_w32(0x10000, 0);
