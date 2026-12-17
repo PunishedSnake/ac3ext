@@ -186,10 +186,33 @@ static void imgc_slot_drop(int slot)
     s_slots[slot].valid = 0;
 }
 
+/* sky_copy_strips switches the live CLUT at (320,256) between
+ * sixteen bands. Only use the nearest source after observing the map's
+ * strip copies this field. Other palettes retain their own coordinates. */
+static int s_fog_strips;
+int g_stable_mip_palette = 1;
+void gsb_note_fog_copy(int sx, int sy, int dx, int dy, int w, int h)
+{
+    if (dx != 320 || dy != 256 || w != 16) return;
+    s_fog_strips = (h == 64 && (sy == 384 || sy == 448) && sx >= 320 && sx <= 368 && !(sx & 15))
+                || (h == 16 && (sy == 240 || sy == 496) && sx < 256 && !(sx & 63));
+}
+
+static int mip_palette_y(int cx, int cy)
+{
+    return g_stable_mip_palette && s_fog_strips && cx == 320 && cy >= 256 && cy < 320
+        ? cy + 128 : cy;
+}
+
 /* at a frame's start (gs_display.c) */
 static void imgc_frame(void)
 {
     s_img_frame++;
+    s_fog_strips = 0;
+#ifdef AC3_NATIVE_PS2
+    void texpack_end_burst(void);
+    texpack_end_burst();
+#endif
     if (s_img_on != g_gs_imgcache) texcache_reset();   /* (the setting changed) */
 #ifdef AC3_TEST_SCRIPT
     if (!(s_img_frame % 300)) {
@@ -616,6 +639,7 @@ static int pmip_find(int tpx, int tpy, int ckey, uint32_t ver, int e[3])
 static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *slots_used)
 {
     if (!s_img_slots || !g_gs_mipmaps) return 0;
+    cy = mip_palette_y(cx, cy);
     const int ckey = cy * 64 + cx / 16;
     /* a memo of the last levels found for a page and palette (searching the
      * arena for every material of every batch cost 1.8 ms a field); within a

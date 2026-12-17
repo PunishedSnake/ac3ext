@@ -23,6 +23,7 @@ void tv_quad(const s32 x[4], const s32 z[4], u32 *a, u32 *b, u32 *c, u32 col[4])
 static int dirty, retired;
 void display_retire_geometry(void) { ++retired; }
 void display_far_written(void) { ++dirty; }
+void display_far_range(const void *p, u32 bytes) { assert(p && bytes); ++dirty; }
 u32 mem_slow_read(u32 a, u32 n) { abort(); }
 void mem_slow_write(u32 a, u32 v, u32 n) { abort(); }
 

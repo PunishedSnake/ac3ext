@@ -225,6 +225,17 @@ int texpack_trim_cold(void)
     return 1;
 }
 
+/* Several LoadImages can request different records in one field. Keep
+ * one stream for that burst only. Discard failed seeks and short reads. */
+static FILE *s_pack_stream;
+int g_pack_burst = 1;
+uint32_t g_pack_opens, g_pack_reads;
+void texpack_end_burst(void)
+{
+    if (s_pack_stream) fclose(s_pack_stream);
+    s_pack_stream = NULL;
+}
+
 /* the replacement of record r, read from the file the first time; when the
  * budget is spent, the replacements of images no longer in VRAM go first */
 static void load_replacement(int32_t r)
@@ -241,14 +252,22 @@ static void load_replacement(int32_t r)
         live[r] = 0;
         if (s_rec[r].size > REP_BUDGET - s_rep_bytes) return;
     }
-    FILE *f = storage_open_mode("TEXPACK.BIN", "rb");
+    if (!s_pack_stream) {
+        ++g_pack_opens;
+        s_pack_stream = storage_open_mode("TEXPACK.BIN", "rb");
+    }
+    FILE *f = s_pack_stream;
     if (!f) return;
+    ++g_pack_reads;
     uint16_t *px = (uint16_t *)memalign(16, s_rec[r].size);
     if (px && !fseek(f, (long)(s_data_at + s_rec[r].off), SEEK_SET) && fread(px, 1, s_rec[r].size, f) == s_rec[r].size) {
         s_rep_px[r] = px;
         s_rep_bytes += s_rec[r].size;
-    } else free(px);
-    fclose(f);
+        if (!g_pack_burst) texpack_end_burst();
+    } else {
+        free(px);
+        texpack_end_burst();
+    }
 }
 
 /* After a LoadImage of rect (x, y, w, h) from guest src. */

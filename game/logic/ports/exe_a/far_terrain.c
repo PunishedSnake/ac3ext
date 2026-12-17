@@ -259,6 +259,16 @@ int near_vu_begin(void)
     return 1;
 }
 
+static void vary_quad(const FtModel *m, u32 *dst)
+{
+    s32 cx[4], cz[4];
+    for (u32 k = 0; k < 4; ++k) {
+        const FtVertex *v = &s_vpool[m->v0 + ((dst[0] >> (8 * k)) & 255u)];
+        cx[k] = (s32)v->x; cz[k] = (s32)v->z;
+    }
+    tv_quad(cx, cz, &dst[1], &dst[2], &dst[3], &dst[4]);
+}
+
 /* The hook at slot b runs BEFORE the packet that changes the palette
  * there. A quad at b still uses the old palette. Group lower slots at
  * b-1, after the upload, without crossing another palette change.
@@ -307,15 +317,10 @@ int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz)
             for (u32 q = 0; q < m->nq; ++q) {
                 u32 *dst = e->q[q];
                 for (u32 w = 0; w < FAR_VU_QUAD_WORDS; ++w) dst[w] = s_vq[m->q0 + q][w];
-                s32 cx[4], cz[4];
-                for (u32 k = 0; k < 4; ++k) {
-                    const FtVertex *v = &s_vpool[m->v0 + ((dst[0] >> (8 * k)) & 255u)];
-                    cx[k] = (s32)v->x; cz[k] = (s32)v->z;
-                }
-                tv_quad(cx, cz, &dst[1], &dst[2], &dst[3], &dst[4]);
+                vary_quad(m, dst);
             }
             e->tx = tx; e->tz = tz; e->addr = addr; e->gen = s_nvc_gen;
-            display_far_written();   /* (read by the renderer's DMA in place) */
+            display_far_range(e->q, m->nq * sizeof e->q[0]);
         }
         e->used = s_nvc_frame;
         quads = (const u32 (*)[FAR_VU_QUAD_WORDS])e->q;
@@ -355,7 +360,7 @@ int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz)
         end = cursor[k] + size[k];
     }
     if (end > NQ_MAX) return 0;
-    if (!s_nq) display_far_written();
+    display_far_range(&s_nquad[s_nbuf][s_nq], (end - s_nq) * sizeof s_nquad[0][0]);
     s_nq = end;
     for (u32 k = 0; k < ne; ++k) {
         FarVuTile *t = &s_ntile[s_nbuf][s_nn];
@@ -369,14 +374,7 @@ int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz)
         const u32 *src = quads[q];
         u32 *dst = s_nquad[s_nbuf][cursor[qe[q]]++];
         for (u32 w = 0; w < FAR_VU_QUAD_WORDS; ++w) dst[w] = src[w];
-        if (tv) {   /* TERRAIN VARIETY (terrain_variety.c) */
-            s32 cx[4], cz[4];
-            for (u32 k = 0; k < 4; ++k) {
-                const FtVertex *v = &s_vpool[m->v0 + ((dst[0] >> (8 * k)) & 255u)];
-                cx[k] = (s32)v->x; cz[k] = (s32)v->z;
-            }
-            tv_quad(cx, cz, &dst[1], &dst[2], &dst[3], &dst[4]);
-        }
+        if (tv) vary_quad(m, dst);
     }
     return 1;
 }
@@ -402,6 +400,27 @@ typedef struct { FarPoly polys[FT_MAX_POLYS]; u16 next[FT_MAX_POLYS]; } FtScratc
 static FtScratch *s_ee;
 #define FT_VTILES 1024
 #define FT_VBANDS 64
+/* Only vary retained tiles. The near list is complete by now, so use
+ * the spare tail of its frame buffer, nearest first. Keep DMA sources
+ * immutable and fall back to the original model for a whole tile on overflow. */
+int g_far_variety = 1;
+static struct { s16 x, z; u16 index; } s_cell[FT_VTILES];
+
+static void vary_detail(FarVuTile *tile, u32 slot, u32 buf, u32 *end)
+{
+    const u32 n = tile->nq, index = s_cell[slot].index;
+    if (n > *end) return;
+    const u32 start = (*end - n) & ~3u;
+    if (buf == s_nbuf && start < s_nq) return;
+    const FtModel *m = &s_model[index];
+    if (!tv_tile(s_cell[slot].x, s_cell[slot].z, index, m->addr)) return;
+    u32 (*out)[FAR_VU_QUAD_WORDS] = &s_nquad[buf][start];
+    memcpy(out, tile->quads, n * sizeof *out);
+    for (u32 q = 0; q < n; ++q) vary_quad(m, out[q]);
+    tile->quads = (const uint32_t *)out;
+    *end = start;
+}
+
 static FarVuTile s_vtile[FT_VTILES], s_vsorted[2][FT_VTILES];
 static FarVuFrame s_vframe[2];
 static u16 s_vband[FT_VBANDS], s_vnext[FT_VTILES];
@@ -736,6 +755,9 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
                     const u32 band = AC3_MIN((u32)((depth - pick_from) * band_scale), FT_VBANDS - 1u);
                     const int slot = pick_slot(&pick, band);
                     if (slot < 0) continue;
+                    s_cell[slot].x = (s16)tx;
+                    s_cell[slot].z = (s16)tz;
+                    s_cell[slot].index = (u16)index;
                     FarVuTile *vt = &s_vtile[slot];
                     vt->o[0] = ox; vt->o[1] = oy; vt->o[2] = oz;
                     vt->local_mats = m->mat_over;
@@ -877,6 +899,13 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
         fr->fade_from = fade_from; fr->farthest = farthest;
         for (u32 i = 0; i < s_nmat; ++i) { fr->mat_key[i] = s_mat_key[i]; fr->mat_op[i] = s_mat_op[i]; }
         fr->nmat = s_nmat;
+        if (g_far_variety && tv_level()) {
+            u32 end = NQ_MAX;
+            for (u32 b = 0; b < pick.first_missing; ++b)
+                for (u32 i = s_vband[b]; i != 0xFFFF; i = s_vnext[i])
+                    vary_detail(&s_vtile[i], i, buf, &end);
+            if (end != NQ_MAX) display_far_range(&s_nquad[buf][end], (NQ_MAX - end) * sizeof s_nquad[0][0]);
+        }
         for (s32 b = (s32)pick.first_missing - 1; b >= 0; --b)
             for (u32 i = s_vband[b]; i != 0xFFFF; i = s_vnext[i]) {
                 FarVuTile *dst = &s_vsorted[buf][n_out++];

@@ -43,7 +43,10 @@ _Static_assert(613 + VUF_CHUNK * 14 <= 1024 && 613 + VUF_CHUNK_D * 27 <= 1024, "
 int g_vu_far_first_chunk = 1;
 static inline uint32_t vuf_first(const FarVuTile *tl, uint32_t chunk)
 {
-    if ((uintptr_t)tl->quads & 15) return 0;
+    /* A split run can start between qwords. Inline the first chunk
+     * with mode 2, ending on a REF boundary for the rest (9 words/quad). */
+    const uint32_t skew = ((uintptr_t)tl->quads & 15) >> 2;
+    if (skew) return !g_vu_far_first_chunk ? 0 : tl->nq <= chunk ? tl->nq : chunk - skew;
     if (tl->nq <= chunk) return tl->nq;
     return g_vu_far_first_chunk ? chunk : 0;
 }
@@ -218,7 +221,9 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
         /* the vertices, transformed in place: read where they lie by the DMA
          * (a REF tag, gs_core.c), not copied */
         const uint32_t first = vuf_first(tl, chunk);
-        room(3 + 2 + 2 + 1);
+        const int inline_first = first && ((uintptr_t)tl->quads & 15);
+        const uint32_t words = first * FAR_VU_QUAD_WORDS;
+        room(3 + 2 + 2 + 1 + (inline_first ? (int)((words + 4) / 4) : 0));
         qword *h = &s_pkt[s_cur][s_n];
         vif_qword(&h[0], VIF_FLUSH, VIF_STCYCL11, VIF_NOP, VIF_UNPACK_V4_32(2, 3));
         float *o = (float *)&h[1];
@@ -227,7 +232,14 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
         cnt[0] = tl->nv; cnt[1] = first; cnt[2] = first ? 2 : 0; cnt[3] = matbase;
         s_n += 3;
         dma_ref(tl->verts, (int)tl->nv, VIF_NOP, VIF_UNPACK_V4_32(tl->nv, VUF_VTX));
-        if (first) {
+        if (inline_first) {
+            uint32_t *x = (uint32_t *)&s_pkt[s_cur][s_n];
+            *x++ = VIF_UNPACK(0x6E, words, 1, VUF_QUADS);
+            memcpy(x, tl->quads, words * 4);
+            x += words;
+            while ((uintptr_t)x & 15) *x++ = VIF_NOP;
+            s_n = (int)((qword *)x - s_pkt[s_cur]);
+        } else if (first) {
             const uint32_t qwc = (FAR_VU_QUAD_WORDS * first + 3) / 4;
             dma_ref(tl->quads, (int)qwc, VIF_NOP, VIF_UNPACK(0x6E, 4 * qwc, 1, VUF_QUADS));
         }
@@ -279,26 +291,38 @@ void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, in
     if (!s_vuf_near) for (int i = 0; i < n; ++i) {
         if (!tiles[i].local_mats) continue;
         if (i > start) vuf_batch(rs, f, tiles + start, i - start);
-        FarVuFrame local = *f;
-        FarVuTile part = tiles[i];
-        uint32_t left = part.nq;
-        while (left) {
-            part.nq = far_material_run(&local, part.quads, NULL, left);
-            /* Repeated instances of a single-run model share the exact
-             * material table. Preserve draw order and per-instance origins.
-             * Split models still need their own ordered sequence of runs. */
-            if (part.nq == tiles[i].nq) {
-                int end = i + 1;
-                while (end < n && tiles[end].local_mats && tiles[end].quads == part.quads &&
-                       tiles[end].nq == part.nq) ++end;
-                vuf_batch(rs, &local, tiles + i, end - i);
-                i = end - 1;
-                break;
+        /* One vertex slice identifies a decoded model for this list.
+         * Per-cell colour and UV copies keep its material sequence intact.
+         * Replay the plan in tile order, including translucent overlays. */
+        int end = i + 1;
+        while (end < n && tiles[end].local_mats && tiles[end].verts == tiles[i].verts &&
+               tiles[end].nq == tiles[i].nq) ++end;
+        enum { PLAN = 8 };
+        static FarVuFrame plan[PLAN];
+        uint32_t lengths[PLAN], made = 0;
+        for (int j = i; j < end; ++j) {
+            FarVuTile part = tiles[j];
+            uint32_t left = part.nq;
+            for (uint32_t run = 0; left; ++run) {
+                FarVuFrame extra;
+                FarVuFrame *local = run < PLAN ? &plan[run] : &extra;
+                if (run < made) part.nq = lengths[run];
+                else {
+                    *local = *f;
+                    part.nq = far_material_run(local, part.quads, NULL, left);
+                    if (run < PLAN) lengths[made++] = part.nq;
+                }
+                if (!run && part.nq == left) {
+                    vuf_batch(rs, local, tiles + i, end - i);
+                    j = end;
+                    break;
+                }
+                vuf_batch(rs, local, &part, 1);
+                left -= part.nq;
+                part.quads += FAR_VU_QUAD_WORDS * part.nq;
             }
-            vuf_batch(rs, &local, &part, 1);
-            left -= part.nq;
-            part.quads += FAR_VU_QUAD_WORDS * part.nq;
         }
+        i = end - 1;
         start = i + 1;
     }
     if (n > start) vuf_batch(rs, f, tiles + start, n - start);

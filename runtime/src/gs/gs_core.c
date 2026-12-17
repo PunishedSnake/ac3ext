@@ -134,7 +134,44 @@ static int s_cur, s_n = 1;                /* current buffer, qwords used (s_pkt[
 static int s_cnt;                         /* index of the open CNT tag */
 static uint32_t s_ref_qw;                 /* qwords the open chain reads by reference (hw_stats) */
 static int s_ref_dirty;                   /* referenced data was written since the last cache write-back */
-void gsb_ref_written(void) { s_ref_dirty = 1; }
+/* Short writes into persistent tile arrays. Large writes, fragmented
+ * updates and producers without bounds still take the full write-back. */
+int g_ref_ranges = 1;
+static struct { uintptr_t lo, hi; } s_ranges[8];
+static unsigned s_nranges;
+void gsb_ref_written(void) { s_ref_dirty = 1; s_nranges = 0; }
+
+void gsb_ref_range(const void *p, uint32_t bytes)
+{
+    if (!bytes || s_ref_dirty) return;
+    if (!g_ref_ranges || bytes >= 8192) { gsb_ref_written(); return; }
+    uintptr_t lo = (uintptr_t)p & ~(uintptr_t)63;
+    uintptr_t hi = ((uintptr_t)p + bytes + 63) & ~(uintptr_t)63;
+    uintptr_t total = 0;
+    for (unsigned i = 0; i < s_nranges; ) {
+        if (hi < s_ranges[i].lo || lo > s_ranges[i].hi) {
+            total += s_ranges[i].hi - s_ranges[i].lo;
+            ++i;
+        } else {
+            if (s_ranges[i].lo < lo) lo = s_ranges[i].lo;
+            if (s_ranges[i].hi > hi) hi = s_ranges[i].hi;
+            s_ranges[i] = s_ranges[--s_nranges];
+        }
+    }
+    if (s_nranges == 8 || total + hi - lo >= 8192) { gsb_ref_written(); return; }
+    s_ranges[s_nranges].lo = lo;
+    s_ranges[s_nranges++].hi = hi;
+}
+
+static void ref_writeback(void)
+{
+    if (!s_ref_qw) return;
+    if (s_ref_dirty) FlushCache(0);
+    else for (unsigned i = 0; i < s_nranges; ++i)
+        SyncDCache((void *)s_ranges[i].lo, (void *)s_ranges[i].hi);
+    s_nranges = 0;
+    s_ref_dirty = 0;
+}
 static int s_tag;                         /* index of the open A+D tag, -1 = none */
 static int s_dir = -1;                    /* index of the open DIRECT segment's VIF header, -1 = none */
 static int s_after_vu;                    /* the last thing in the stream was a VU1 batch */
@@ -223,7 +260,7 @@ void gsb_flush(void)
     gs_dma_wait();
     /* the referenced data too must be in memory, not in the data cache:
      * written back once after it changes (gsb_ref_written), not per send */
-    if (s_ref_qw && s_ref_dirty) { FlushCache(0); s_ref_dirty = 0; }
+    ref_writeback();
     dma_channel_send_chain(DMA_CHANNEL_VIF1, s_pkt[s_cur], s_n, DMA_FLAG_TRANSFERTAG, 0);
 #ifdef AC3_NATIVE_PS2
     hw_stats.packets++;

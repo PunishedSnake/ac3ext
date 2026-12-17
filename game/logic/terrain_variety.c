@@ -72,7 +72,14 @@ static inline s32 noise_at(s32 x, s32 z, int shift)
 /* The field, sampled every 4 tiles (8192 units) over the map and its
  * surroundings and interpolated between: a vertex costs four lookups. */
 #define TV_LAT 72                                   /* (64 over the map, 4 around it) */
+#if defined(_EE) && !defined(AC3_TV_SCALAR)
+/* One aligned VU0 load per point. Factors are small exact integers.
+ * The fourth lane is padding and the two rows have independent bases. */
+#define TV_DIRECT_LAT
+static float s_lat[TV_LAT + 1][TV_LAT + 1][4] __attribute__((aligned(16)));
+#else
 static s16 s_lat[TV_LAT + 1][TV_LAT + 1][3];
+#endif
 static int s_lat_ready;
 static void lat_init(void)
 {
@@ -98,27 +105,21 @@ void tv_factor(s32 x, s32 z, s32 f[3])
     if (i >= TV_LAT) { i = TV_LAT - 1; x = (TV_LAT << 13) - 1; }
     if (j >= TV_LAT) { j = TV_LAT - 1; z = (TV_LAT << 13) - 1; }
     const s32 fx = (x >> 5) & 255, fz = (z >> 5) & 255;
-#ifdef _EE
-    /* VU0: the four lattice points as columns, their bilinear weights as the
-     * vector (one matrix by vector) */
-    static s32 lat[4][4] __attribute__((aligned(16)));
+#ifdef TV_DIRECT_LAT
     static float w[4] __attribute__((aligned(16)));
     static s32 out[4] __attribute__((aligned(16)));
-    const s16 *p[4] = { s_lat[j][i], s_lat[j][i + 1], s_lat[j + 1][i], s_lat[j + 1][i + 1] };
-    for (int k = 0; k < 4; ++k) { lat[k][0] = p[k][0]; lat[k][1] = p[k][1]; lat[k][2] = p[k][2]; lat[k][3] = 0; }
     const float ax = (float)fx * (1.0f / 256.0f), az = (float)fz * (1.0f / 256.0f);
     w[0] = (1.0f - ax) * (1.0f - az); w[1] = ax * (1.0f - az); w[2] = (1.0f - ax) * az; w[3] = ax * az;
     __asm__ volatile(
-        "lqc2         $vf11, 0x00(%0)\n" "lqc2 $vf12, 0x10(%0)\n" "lqc2 $vf13, 0x20(%0)\n" "lqc2 $vf14, 0x30(%0)\n"
+        "lqc2         $vf11, 0x00(%0)\n" "lqc2 $vf12, 0x10(%0)\n" "lqc2 $vf13, 0x00(%3)\n" "lqc2 $vf14, 0x10(%3)\n"
         "lqc2         $vf15, 0x00(%1)\n"
-        "vitof0.xyz   $vf11, $vf11\n" "vitof0.xyz $vf12, $vf12\n" "vitof0.xyz $vf13, $vf13\n" "vitof0.xyz $vf14, $vf14\n"
         "vmulax.xyz   $ACC, $vf11, $vf15x\n"
         "vmadday.xyz  $ACC, $vf12, $vf15y\n"
         "vmaddaz.xyz  $ACC, $vf13, $vf15z\n"
         "vmaddw.xyz   $vf16, $vf14, $vf15w\n"
         "vftoi0.xyz   $vf16, $vf16\n"
         "sqc2         $vf16, 0(%2)\n"
-        : : "r"(lat), "r"(w), "r"(out) : "memory");
+        : : "r"(s_lat[j][i]), "r"(w), "r"(out), "r"(s_lat[j + 1][i]) : "memory");
     f[0] = out[0]; f[1] = out[1]; f[2] = out[2];
 #else
     for (int c = 0; c < 3; ++c) {
@@ -204,6 +205,14 @@ static TvModel s_model[512];
 
 static const TvModel *model_info(u32 index, u32 addr)
 {
+    /* Maps can reload different textures at identical guest addresses. */
+    static u32 generation;
+    if (generation != g_map_generation) {
+        generation = g_map_generation;
+        memset(s_model, 0, sizeof s_model);
+        memset(s_cell, 0, sizeof s_cell);
+        s_cell_next = 0;
+    }
     TvModel *m = &s_model[index & 511];
     if (m->addr == addr) return m;
     m->addr = addr; m->turnable = 0;

@@ -361,6 +361,7 @@ u32 flow_scene_machine(void);
 void flow_shutdown(void);
 void fog_table(s32 near, s32 far, u32 out);
 void fog_table_refresh(void);                 /* (VIEW DISTANCE changed: the table again) */
+void display_far_range(const void *p, u32 bytes);
 void display_far_written(void);   /* (the renderer: the far land's pools changed; its DMA reads them in place) */
 void mission_records_dump(void);   /* (test and debug builds: mission_init.c) */
 void display_view_h(s32 h);   /* (the renderer: the projection's H) */

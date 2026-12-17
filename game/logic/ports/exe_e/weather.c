@@ -70,7 +70,11 @@ u32 draw_cloud_layers(void)
                 const u32 centre = gte_mfc2(14);
                 if (AC3_ABS(((s16)(centre))) >= 241 ||
                     AC3_ABS(((s32)(centre)) >> 16) >= 201) return;
-                for (u32 i = 0; i < 6; ++i) gte_mtc2(i, mem_r32(kWork + 8 + 4 * i));
+                /* Use the same packed words as scratch, including any X
+                 * carry into Y. Leave both scratch and GTE FIFOs observable. */
+                gte_mtc2(0, xy1); gte_mtc2(1, z0);
+                gte_mtc2(2, xy0); gte_mtc2(3, z1);
+                gte_mtc2(4, xy1); gte_mtc2(5, z1);
                 mem_w32(packet + 8, centre);
                 gte_op(0x280030u);
                 const u32 clut = 0x4DD6u + (layer << 6) + (((s32)(height)) > 0 ? 128u : 0u);

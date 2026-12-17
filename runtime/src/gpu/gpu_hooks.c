@@ -43,6 +43,16 @@ void display_far_written(void)
 #endif
 }
 
+void display_far_range(const void *p, uint32_t bytes)
+{
+#ifdef AC3_GS
+    void gsb_ref_range(const void *, uint32_t);
+    gsb_ref_range(p, bytes);
+#else
+    (void)p; (void)bytes;
+#endif
+}
+
 /* the projection's H, per frame (GROUND DETAIL's mip levels: gs_detail.c) */
 void display_view_h(int32_t h)
 {

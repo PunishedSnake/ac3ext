@@ -55,7 +55,7 @@ int main(void){
         run(cc, tmp, "cold_images", include
             + region(pack, "typedef struct {", "/* what texpack_lookup")
             + region(pack, "#define LIVE_N", "static inline uint32_t dims_slot")
-            + region(pack, "int texpack_trim_cold(", "/* the replacement of record r,")
+            + region(pack, "int texpack_trim_cold(", "/* Several LoadImages")
             + r"""
 int main(void) {
     TexRec rec[2] = {{.size=16}, {.size=32}};
@@ -144,6 +144,10 @@ int main(void) {
     t[2].nq=10;
     gsb_vu_far(NULL,&f,t,4);
     assert(batches==4 && total==22);
+    batches=total=0;
+    for(int i=0;i<4;i++) t[i].nq=10;
+    gsb_vu_far(NULL,&f,t,4);
+    assert(batches==8 && total==40);
 }
 """)
         run(cc, tmp, "terrain_chunks", include + r"""
@@ -164,9 +168,16 @@ int main(void)
             assert(1 + (n - first + chunk - 1) / chunk == (n + chunk - 1) / chunk);
             g_vu_far_first_chunk = 0;
             assert(vuf_first(&tile, chunk) == (n <= chunk ? n : 0));
-            tile.quads++;
-            g_vu_far_first_chunk = 1;
-            assert(!vuf_first(&tile, chunk));
+            for (unsigned skew = 1; skew < 4; ++skew) {
+                tile.quads = words + skew;
+                g_vu_far_first_chunk = 0;
+                assert(!vuf_first(&tile, chunk));
+                g_vu_far_first_chunk = 1;
+                first = vuf_first(&tile, chunk);
+                assert(first && first <= chunk && first <= n);
+                assert(first == n || (skew + 9 * first) % 4 == 0);
+                assert(n > chunk || first == n);
+            }
         }
     }
 }
@@ -377,6 +388,77 @@ int main(void)
 }
 """)
         card = source("game/platform/ps2/card_store.c")
+        run(cc, tmp, "icon_commit", include + r"""
+#include <stdio.h>
+typedef uint8_t u8; typedef uint32_t u32;
+#define CARD_IMAGE_SIZE 131072u
+#define ICON_FILES 1
+static const char *s_card_icon[] = {"TEST.ICN"};
+static unsigned char store[3][200000], input[160000];
+static int sizes[3], fault;
+static int id(const char *n) { return strstr(n,".TMP") ? 1 : strstr(n,".OK") ? 2 : 0; }
+static int exists(int p,const char *n) { return sizes[id(n)] != 0; }
+static int read_file(int p,const char *n,u8 *out,u32 cap) {
+    int k=id(n), len=sizes[k]; if(len>cap) len=cap; memcpy(out,store[k],len); return len;
+}
+static int write_file(int p,const char *n,const void *src,u32 size) {
+    int k=id(n); if(fault && !k) return 0;
+    memcpy(store[k],src,size); sizes[k]=size; return 1;
+}
+static int remove_file(int p,const char *n) { sizes[id(n)]=0; return 1; }
+typedef struct { u32 FileSizeByte; } sceMcTblGetDir;
+#define mc_wait(x) (x)
+#define mcGetDir(a,b,c,d,e,t) ((t)->FileSizeByte=sizes[1],1)
+#define path_of(a,b,c) ((void)0)
+""" + region(card, "#define ICON_MAX", "static int remove_file")
+    + region(card, "#define COMMIT_V1", "static int is_game_file") + r"""
+int main(void) {
+    memset(input,0x55,sizeof input);
+    fault=1;
+    assert(!replace_file(0,"TEST.ICN",input,sizeof input));
+    assert(sizes[1]==sizeof input && sizes[2]==12 && !sizes[0]);
+    fault=0;
+    store[1][33]^=1;
+    assert(!finish_replace(0,"TEST.ICN","TEST.ICN.TMP","TEST.ICN.OK"));
+    store[1][33]^=1;
+    assert(finish_replace(0,"TEST.ICN","TEST.ICN.TMP","TEST.ICN.OK"));
+    assert(!sizes[1] && !sizes[2] && sizes[0]==sizeof input && !memcmp(input,store[0],sizeof input));
+    assert(replace_file(0,"TEST.ICN",input,17) && sizes[0]==17);
+}
+""")
+        run(cc, tmp, "fog_source", include
+            + region(image, "static int s_fog_strips", "/* at a frame's start") + r"""
+int main(void) {
+    assert(mip_palette_y(320,270)==270);
+    for(int i=0;i<16;i++){
+        if(i&1) gsb_note_fog_copy(32*(i&6),32*(i&8)+240,320,256,16,16);
+        else gsb_note_fog_copy(8*(i&6)+320,8*(i&8)+384,320,256,16,64);
+        for(int y=256;y<320;y++) assert(mip_palette_y(320,y)==y+128);
+        assert(mip_palette_y(336,256)==256 && mip_palette_y(320,320)==320);
+    }
+    gsb_note_fog_copy(10,11,320,256,16,64);
+    assert(mip_palette_y(320,256)==256);
+}
+""")
+        core = source("runtime/src/gs/gs_core.c")
+        run(cc, tmp, "ref_flush", include + r"""
+static int full, ranges;
+static void FlushCache(int x) { ++full; }
+static void SyncDCache(void *lo,void *hi) { ++ranges; assert((uintptr_t)lo==64 && (uintptr_t)hi==256); }
+""" + region(core, "static uint32_t s_ref_qw;", "static void ref_writeback(void)")
+    + region(core, "static void ref_writeback(void)", "\n}") + r"""
+}
+int main(void) {
+    gsb_ref_range((void*)65,13); gsb_ref_range((void*)211,10);
+    gsb_ref_range((void*)128,64); ref_writeback();
+    assert(!full && !ranges);
+    s_ref_qw=1; ref_writeback(); ref_writeback();
+    assert(!full && ranges==1);
+    for(int i=1;i<=9;i++) gsb_ref_range((void*)(uintptr_t)(128*i),8);
+    ref_writeback(); assert(full==1 && ranges==1);
+    gsb_ref_range((void*)64,8192); ref_writeback(); assert(full==2);
+}
+""")
         run(cc, tmp, "card_endings", include + r"""
 typedef uint8_t u8; typedef uint32_t u32;
 typedef void (*card_file_cb)(const char *name, int first, u32 size, void *ctx);
@@ -386,7 +468,7 @@ static void card_image_files(const u8 *image, card_file_cb cb, void *ctx)
 { (void)image; cb("BISLPSP02020AC3ES-00", 1, sizeof file, ctx); }
 static u32 card_image_read(const u8 *image, int first, u32 offset, u8 *out, u32 n)
 { (void)image; (void)first; memcpy(out, file + offset, n); return n; }
-""" + region(card, "#define SAVE_NAME", "#define ICON_MAX") + r"""
+""" + region(card, "#define SAVE_NAME", "static u8 s_icon_new") + r"""
 static void put32(u8 *p, u32 v) { p[0]=v; p[1]=v>>8; p[2]=v>>16; p[3]=v>>24; }
 static void seal(u8 *p, u32 size) { u32 s = RECORD_SEED; for (u32 i = 4; i < size; i += 4) s ^= le32(p + i); put32(p, s); }
 static void rank(u8 *pilot, int difficulty, int mission, int r)

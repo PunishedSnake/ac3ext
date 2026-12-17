@@ -317,6 +317,8 @@ static void exec_gp0_impl(void)
 #endif
         int ee = 1;
 #ifdef AC3_GS
+        { void gsb_note_fog_copy(int, int, int, int, int, int);
+          gsb_note_fog_copy((int)sx, (int)sy, (int)dx, (int)dy, (int)w, (int)h); }
         { void gsb_note_copy_dest(int x, int y, int w, int h); gsb_note_copy_dest((int)dx, (int)dy, (int)w, (int)h); }
         ee = !gsb_copy((int)sx, (int)sy, (int)dx, (int)dy, (int)w, (int)h, (int)(s_mask_bits & 1));   /* GS-drawn source: EE copy stays stale */
 #endif

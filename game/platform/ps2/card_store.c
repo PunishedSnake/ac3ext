@@ -139,7 +139,10 @@ static int write_file(int port, const char *name, const void *data, u32 size)
 
 /* The .OK marker commits the verified .TMP file. Original MCMAN
  * lacks rename, so leave both in place until the base is complete. */
-static u8 verify[CARD_IMAGE_SIZE] __attribute__((aligned(64)));
+/* Icon writes and save verification are serial. Share the larger scratch
+ * buffer while keeping the original size limit for save payloads. */
+#define ICON_MAX (192u * 1024u)
+static u8 verify[ICON_MAX + 64] __attribute__((aligned(64)));
 
 static int remove_file(int port, const char *name)
 {
@@ -183,9 +186,12 @@ static int finish_replace(int port, const char *name, const char *tmp, const cha
 {
     static sceMcTblGetDir entry __attribute__((aligned(64)));
     char path[64];
+    u32 limit = CARD_IMAGE_SIZE;
+    for (int i = 0; i < ICON_FILES; ++i)
+        if (!strcmp(name, s_card_icon[i])) limit = ICON_MAX;
     path_of(path, sizeof path, tmp);
     if (mc_wait(mcGetDir(port, 0, path, 0, 1, &entry)) != 1 ||
-        !entry.FileSizeByte || entry.FileSizeByte > sizeof verify) return 0;
+        !entry.FileSizeByte || entry.FileSizeByte > limit) return 0;
     int bytes = read_file(port, tmp, verify, sizeof verify);
     if (bytes != (int)entry.FileSizeByte || !stage_valid(port, marker, verify, bytes)) return 0;
     const u32 hash = stage_hash(verify, (u32)bytes);
@@ -461,9 +467,8 @@ static int card_has_every_ending(const u8 *image)
  * each aircraft's list, copy and delete icons (an animated barrel roll for
  * copying, a stalling spin for deleting). On the card they always have the
  * names icon.sys gives them, whichever aircraft the card has earned. */
-#define ICON_MAX (192u * 1024u)
+
 static u8 s_icon_new[ICON_MAX] __attribute__((aligned(64)));
-static u8 s_icon_old[ICON_MAX] __attribute__((aligned(64)));
 
 /* Puts the icons this card has earned on it, writing only files that differ
  * (on_card: the sizes of the card's files, s_card_icon order, 0 = missing
@@ -472,6 +477,18 @@ static u8 s_icon_old[ICON_MAX] __attribute__((aligned(64)));
  * stands in for them. */
 static void install_icon(int slot, const u8 *image, const u32 *on_card)
 {
+    /* Replay a verified icon even if the source medium is now absent.
+     * Directory sizes predate replay. Do not trust them afterwards. */
+    for (int i = 0; i < ICON_FILES; ++i) {
+        char tmp[40], marker[40];
+        snprintf(marker, sizeof marker, "%s.OK", s_card_icon[i]);
+        int pending = exists(slot, marker);
+        if (pending < 0) return;
+        if (!pending) continue;
+        snprintf(tmp, sizeof tmp, "%s.TMP", s_card_icon[i]);
+        if (!finish_replace(slot, s_card_icon[i], tmp, marker)) return;
+        on_card = NULL;
+    }
     int want = card_has_every_ending(image) ? ICON_X49 : ICON_MIG;
     if (s_slot[slot].icon == want)
         return;
@@ -495,11 +512,10 @@ static void install_icon(int slot, const u8 *image, const u32 *on_card)
         const int valid = n && fgetc(f) == EOF && !ferror(f);
         fclose(f);
         if (!valid) { complete = 0; continue; }
-        if (on_card && on_card[i] == n &&
-            read_file(slot, s_card_icon[i], s_icon_old, n) == (int)n && memcmp(s_icon_old, s_icon_new, n) == 0)
+        if ((!on_card || on_card[i] == n) &&
+            read_file(slot, s_card_icon[i], verify, sizeof verify) == (int)n && memcmp(verify, s_icon_new, n) == 0)
             continue;   /* already there */
-        if ((!on_card || on_card[i] > n) && !remove_file(slot, s_card_icon[i])) return;
-        if (!write_file(slot, s_card_icon[i], s_icon_new, n))
+        if (!replace_file(slot, s_card_icon[i], s_icon_new, n))
             return;     /* tried again after the next save */
         written++;
     }
