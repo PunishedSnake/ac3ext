@@ -1,10 +1,12 @@
 ; runtime/src/vu/vu1_far.vsm - VU1 microprogram: the far terrain rings (view
 ; distance option), projected on VU1 (runtime/src/gs/gs_vu1_far.c).
 ;
-; Four modes (word 4.z): 0 transforms a tile's vertices in place, 1 draws a
+; Base modes (word 4.z): 0 transforms a tile's vertices in place, 1 draws a
 ; chunk of its quads from them, 2 transforms and draws the first chunk.
 ; 3 transforms on the native screen grid and draws if 4.y is nonzero.
 ; Mode 3 uses 0.w and 1.w for scale, 2.w and 10.z for output bias.
+; Add 2 per extra tile to mode 2 or 3. Each has the same vertex
+; count, with origins at 350 onwards. Quad indices span the group.
 ; Further mode 1 calls use the same transformed vertices.
 ;
 ; VU1 data memory:
@@ -39,7 +41,7 @@ vu1_far_start:
 	NOP					ilw.y VI08, 4(VI00)
 	NOP					ilw.w VI09, 4(VI00)
 	NOP					isubiu VI05, VI01, 1
-	NOP					isubiu VI12, VI01, 3
+	NOP					iaddiu VI10, VI00, 1
 	NOP					ibeq VI05, VI00, quads
 	NOP					NOP
 ; ---- mode 0: the tile's vertices ----
@@ -53,6 +55,13 @@ vu1_far_start:
 	NOP					iaddiu VI02, VI00, 141
 	NOP					iaddiu VI15, VI00, 0xE0
 	NOP					iaddiu VI14, VI00, 0xC0
+; VI06 counts remaining tiles in steps of two, including the first.
+; VI12 is zero for native grid projection.
+	NOP                     iand VI12, VI01, VI10
+	NOP                     iadd VI11, VI07, VI00
+	NOP                     isub VI06, VI01, VI12
+	NOP                     isubiu VI12, VI12, 1
+	NOP                     iaddiu VI10, VI00, 350
 xloop:
 	NOP					lq VF06, 0(VI02)
 	NOP					NOP
@@ -72,8 +81,6 @@ xloop:
 	mulq.w VF08, VF00, Q			NOP
 	addz.z VF08, VF00, VF07z		NOP
 	subz.z VF09, VF07, VF19z		NOP
-	NOP					NOP
-	NOP					NOP
 	mul.xy VF08, VF08, VF05			NOP
 	NOP					NOP
 	NOP					NOP
@@ -141,10 +148,18 @@ xstore:
 	NOP					NOP
 	NOP					ibne VI07, VI00, xloop
 	NOP					NOP
-	NOP					ibne VI08, VI00, quads	; (first chunk present)
+	NOP					isubiu VI06, VI06, 2
+	NOP                     iadd VI07, VI11, VI00
+	NOP                     ibgtz VI06, xmore
+	NOP                     NOP
+	NOP                     ibne VI08, VI00, quads	; (first chunk present)
 	NOP					NOP
 	NOP[E]					NOP
 	NOP					NOP
+xmore:
+	NOP                     lq VF04, 0(VI10)
+	NOP                     b xloop
+	NOP                     iaddiu VI10, VI10, 1
 ; ---- mode 1: a chunk of the tile's quads ----
 quads:
 	NOP					lq VF12, 6(VI00)

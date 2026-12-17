@@ -147,7 +147,19 @@ static uint64_t pixel_hash(u32 src, u32 bytes)
     const u8 *p = mem_ptr(src, bytes);
     if (p) {
         u32 i = 0;
-        for (; i + 8 <= bytes; i += 8) { uint64_t w; memcpy(&w, p + i, 8); h = (h ^ w) * 0x100000001b3ull; }
+        /* The EE has LD but no unaligned 64-bit load. Expose alignment
+         * to GCC for TIM payloads and keep memcpy for arbitrary guest data. */
+        if (!((uintptr_t)p & 7)) {
+            const u8 *aligned = __builtin_assume_aligned(p, 8);
+            for (; bytes - i >= 16; i += 16) {
+                uint64_t a, b;
+                memcpy(&a, aligned + i, 8);
+                memcpy(&b, aligned + i + 8, 8);
+                h = (h ^ a) * 0x100000001b3ull;
+                h = (h ^ b) * 0x100000001b3ull;
+            }
+        }
+        for (; bytes - i >= 8; i += 8) { uint64_t w; memcpy(&w, p + i, 8); h = (h ^ w) * 0x100000001b3ull; }
         if (i < bytes) { uint64_t w = 0; memcpy(&w, p + i, bytes - i); h = (h ^ w) * 0x100000001b3ull; }
     } else {
         for (u32 i = 0; i < bytes; i += 8) {

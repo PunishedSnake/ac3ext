@@ -175,14 +175,38 @@ int main(void) {
     for(int i=0;i<4;i++) t[i].nq=10;
     gsb_vu_far(NULL,&f,t,4);
     assert(batches==8 && total==40);
+    float model[2];
+    uint32_t second[9]={0};
+    t[0].verts=model; t[0].nq=1;
+    t[1].verts=model+1; t[1].nq=1; t[1].quads=second;
+    batches=total=0;
+    gsb_vu_far(NULL,&f,t,2);
+    assert(batches==1 && total==2);
+    second[4]=0x02000000;
+    batches=total=0;
+    gsb_vu_far(NULL,&f,t,2);
+    assert(batches==2 && total==2);
 }
 """)
         run(cc, tmp, "terrain_chunks", include + r"""
 #define FAR_VU_QUAD_WORDS 9
-typedef struct { const uint32_t *quads; uint32_t nq; } FarVuTile;
+typedef struct { const uint32_t *quads; uint32_t nq, nv, fade; } FarVuTile;
 """ + region(far, "#define VUF_CONSTS", "void gsb_vu_far(") + r"""
 int main(void)
 {
+    uint32_t src[9]={0x03020100,0,0,0,0,0,0,0,0x205}, dst[24*9], total;
+    FarVuTile tiles[25];
+    for(int i=0;i<25;i++) tiles[i]=(FarVuTile){src,1,6,0};
+    assert(vuf_group(tiles,25,24,&total)==24 && total==24);
+    assert(vuf_rebase(dst,tiles,24)==dst+216);
+    for(int i=0;i<24;i++) {
+        assert(dst[9*i]==src[0]+i*6*0x01010101u);
+        assert(dst[9*i+8]==0x205+i*6*256);
+    }
+    tiles[3].fade=1;
+    assert(vuf_group(tiles,25,12,&total)==3 && total==3);
+    tiles[1].nv=9;
+    assert(vuf_group(tiles,25,12,&total)==1);
     _Alignas(16) uint32_t words[8];
     for (int detail = 0; detail <= 1; ++detail) {
         uint32_t chunk = detail ? VUF_CHUNK_D : VUF_CHUNK;

@@ -918,7 +918,9 @@ void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, 
 full:
     s_morph_step2 = 0;
     if (land) {
-        if (s_fl_copied) display_far_written();   /* (the copied rows: from memory too) */
+        if (s_fl_copied)
+            for (int plane = 0; plane < 3; ++plane)
+                display_far_range(s_fl_scr[buf][plane], s_fl_scr_used * sizeof(uint32_t));
         display_far_land(ot_entry, s_fl_strip[buf], s_fl_ns);
     }
     display_far_mesh(ot_entry, vo, nv, so, ns);

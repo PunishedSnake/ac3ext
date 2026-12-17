@@ -406,14 +406,44 @@ static FtScratch *s_ee;
 int g_far_variety = 1;
 static struct { s16 x, z; u16 index; } s_cell[FT_VTILES];
 
+/* A one-quad cell would otherwise occupy four quad slots for alignment.
+ * Retain its complete DMA line until the same scene buffer comes back.
+ * A collision this frame spills into the normal tail without eviction. */
+typedef struct {
+    u32 q[FAR_VU_QUAD_WORDS];
+    u32 addr, gen, frame;
+    s16 x, z;
+    u32 level, pad[2];
+} DetailCell;
+_Static_assert(sizeof(DetailCell) == 64, "detail cache line");
+static DetailCell s_detail_cells[2][512] __attribute__((aligned(64)));
+static u32 s_detail_frame;
+
 static void vary_detail(FarVuTile *tile, u32 slot, u32 buf, u32 *end)
 {
     const u32 n = tile->nq, index = s_cell[slot].index;
+    const FtModel *m = &s_model[index];
+    const s32 x = s_cell[slot].x, z = s_cell[slot].z;
+    if (n == 1 && s_detail_frame) {
+        DetailCell *e = &s_detail_cells[buf][((u32)x & 31u) | (((u32)z & 15u) << 5)];
+        if (e->frame != s_detail_frame) {
+            const u32 level = tv_level();
+            if (e->gen != s_nvc_gen || e->addr != m->addr || e->x != x || e->z != z || e->level != level) {
+                if (!tv_tile(x, z, index, m->addr)) return;
+                memcpy(e->q, tile->quads, sizeof e->q);
+                vary_quad(m, e->q);
+                e->x = x; e->z = z; e->addr = m->addr; e->gen = s_nvc_gen; e->level = level;
+                display_far_range(e->q, sizeof e->q);
+            }
+            e->frame = s_detail_frame;
+            tile->quads = (const uint32_t *)e->q;
+            return;
+        }
+    }
     if (n > *end) return;
     const u32 start = (*end - n) & ~3u;
     if (buf == s_nbuf && start < s_nq) return;
-    const FtModel *m = &s_model[index];
-    if (!tv_tile(s_cell[slot].x, s_cell[slot].z, index, m->addr)) return;
+    if (!tv_tile(x, z, index, m->addr)) return;
     u32 (*out)[FAR_VU_QUAD_WORDS] = &s_nquad[buf][start];
     memcpy(out, tile->quads, n * sizeof *out);
     for (u32 q = 0; q < n; ++q) vary_quad(m, out[q]);
@@ -900,6 +930,7 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
         for (u32 i = 0; i < s_nmat; ++i) { fr->mat_key[i] = s_mat_key[i]; fr->mat_op[i] = s_mat_op[i]; }
         fr->nmat = s_nmat;
         if (g_far_variety && tv_level()) {
+            ++s_detail_frame;
             u32 end = NQ_MAX;
             for (u32 b = 0; b < pick.first_missing; ++b)
                 for (u32 i = s_vband[b]; i != 0xFFFF; i = s_vnext[i])

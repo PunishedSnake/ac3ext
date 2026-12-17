@@ -60,16 +60,19 @@ u32 draw_cloud_layers(void)
                 if (n & 1u) depth_width = -depth_width;
                 const u32 z0 = mem_r32(kWork + 4), z1 = z0 + ((u32)(depth_width));
                 const u32 xy0 = mem_r32(kWork), xy1 = xy0 + 1365 + 16 * (n & 15u);
+                const u32 centre = gte_mfc2(14);
+                const int clipped = (s32)gte_cfc2(31) < 0 ||
+                    AC3_ABS((s16)centre) >= 241 || AC3_ABS((s32)centre >> 16) >= 201;
+                /* The next sample overwrites the six scratch words before
+                 * any reader. Preserve the final sample even when clipped. */
+                if (clipped && n > 1) return;
                 mem_w32(kWork + 28, z1);
                 mem_w32(kWork + 20, z1);
                 mem_w32(kWork + 12, z0);
                 mem_w32(kWork + 16, xy0);
                 mem_w32(kWork + 24, xy1);
                 mem_w32(kWork + 8, xy1);
-                if (((s32)(gte_cfc2(31))) < 0) return;
-                const u32 centre = gte_mfc2(14);
-                if (AC3_ABS(((s16)(centre))) >= 241 ||
-                    AC3_ABS(((s32)(centre)) >> 16) >= 201) return;
+                if (clipped) return;
                 /* Use the same packed words as scratch, including any X
                  * carry into Y. Leave both scratch and GTE FIFOs observable. */
                 gte_mtc2(0, xy1); gte_mtc2(1, z0);
