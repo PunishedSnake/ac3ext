@@ -108,12 +108,13 @@ u32 platform_button_pressure(u32 ps1_bit);
 /* the stick response curve of SET_STICK k (1..3): output 0..4096 for an
  * input 0..4096 past the dead zone (main_loop.c; the menu draws it) */
 s32 stick_response(int k, s32 in);
-/* Modern controls, set by input_map each field (main_loop.c): Square held
+/* Modern controls, set by input_map each game tick (main_loop.c): Square held
  * lightly (radar zoomed on the player), both triggers past half (High-G) */
 extern int g_radar_zoom, g_highg_request;
 /* High-G turn (flight.c): gains in 1/4096 for the player's pitch
- * authority this field, and the strain meter 0..4096 */
+ * authority this tick, and the strain meter 0..4096 */
 extern s32 g_highg_gain_p, g_highg_strain;
+void highg_reset(void);
 extern int g_highg_on, g_highg_stall;
 
 /* the HUD's X squeeze (16.16) for 16:9, by SET_HUD_WIDTH */

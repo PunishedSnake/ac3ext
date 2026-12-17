@@ -384,7 +384,10 @@ int texpack_lookup(int x0, int y0, int x1, int y1, int depth, TexRepInfo *out)
 int texpack_page_images(int x0, int y0, int x1, int y1, TexRepInfo *out, int max)
 {
     int n = 0;
-    if (!s_rep_px) return 0;
+    if (!s_rep_px || !s_nlive) return 0;
+    uint64_t mask[2];
+    tiles_of(x0, y0, x1 - x0 + 1, y1 - y0 + 1, mask);
+    if (!(mask[0] & s_live_tiles[0]) && !(mask[1] & s_live_tiles[1])) return 0;
     for (int i = 0; i < s_nlive && n < max; i++) {
         const TexLive *l = &s_live[i];
         if (l->x < x0 || l->y < y0 || l->x + l->w - 1 > x1 || l->y + l->h - 1 > y1) continue;

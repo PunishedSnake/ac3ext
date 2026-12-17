@@ -215,6 +215,18 @@ static u32 detail_entry(u32 buckets, s32 cut)
     return next ? next - 1 : last ? last - 1 : 4093;
 }
 
+/* Index the 17 sorted upload depths by blocks of 32 OT entries.
+ * Each hint skips exactly the boundaries strictly above its block. */
+static u8 s_band_hint[128];
+static void index_bands(void)
+{
+    u32 k = 0;
+    for (int b = 127; b >= 0; --b) {
+        while (k < s_nbands && s_band_slot[k] > 32 * b + 31) ++k;
+        s_band_hint[b] = (u8)k;
+    }
+}
+
 /* the frame's start (terrain_draw_tiles): 0 if VU1 cannot take tiles now */
 int near_vu_begin(void)
 {
@@ -256,6 +268,7 @@ int near_vu_begin(void)
         for (u32 i = 0; i < 17; ++i)
             if (b[i] > 0 && b[i] < 4096 && (!s_nbands || b[i] != s_band_slot[s_nbands - 1])) s_band_slot[s_nbands++] = b[i];
     }
+    index_bands();
     s_nlive = 1;
     return 1;
 }
@@ -280,12 +293,10 @@ static inline u32 band_entry(s32 s)
 {
     if (s < 0 || s >= (s32)s_near_limit) return s_near_limit;
     if (!g_near_bands) return (u32)s;
-    u32 e = s_near_limit;
-    for (u32 i = 0; i < s_nbands; ++i) {
-        if (s_band_slot[i] <= s) break;
-        if ((u32)s_band_slot[i] <= s_near_limit) e = (u32)s_band_slot[i] - 1;
-    }
-    return e;
+    u32 k = s_band_hint[(u32)s >> 5];
+    while (k < s_nbands && s_band_slot[k] > s) ++k;
+    return k && (u32)s_band_slot[k - 1] <= s_near_limit ?
+        (u32)s_band_slot[k - 1] - 1 : s_near_limit;
 }
 
 /* A tile (its model's grid index and address, its origin in view space):
@@ -769,6 +780,13 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
             const float m = FT_TILE_REACH * sec_x;
             clip_run(&lo, &hi, r[0][0] - tan_x * r[2][0], x0 - tan_x * z0, m);
             clip_run(&lo, &hi, -r[0][0] - tan_x * r[2][0], -x0 - tan_x * z0, m);
+            /* Reject whole offscreen spans in steep banks too. Retain the
+             * padded endpoint tiles and exact per-tile tests below. */
+            if (lo > hi) continue;
+            const float y0 = r[1][1] * my + r[1][2] * rz;
+            const float margin = FT_TILE_REACH * sec_y + 4.0f;
+            clip_run(&lo, &hi, r[1][0] - tan_y * r[2][0], y0 - tan_y * z0, margin);
+            clip_run(&lo, &hi, -r[1][0] - tan_y * r[2][0], -y0 - tan_y * z0, margin);
             if (lo > hi) continue;
             const s32 tx0 = AC3_MAX(cx - span, floor_div((s32)lo + camX - FT_TILE / 2, FT_TILE) + 128 - 1);
             const s32 tx1 = AC3_MIN(cx + span, floor_div((s32)hi + camX - FT_TILE / 2, FT_TILE) + 128 + 1);

@@ -4,6 +4,7 @@
        game/core/mem.c -Wl,--gc-sections -lm -o /tmp/render_dense && /tmp/render_dense */
 #include <assert.h>
 #include "logic/flight_assist.h"
+#include "logic/pose_pair.h"
 #include "logic/ports/exe_a/far_terrain.c"
 #include "logic/ports/exe_e/horizon.c"
 #include "logic/ports/exe_c/model_draw.c"
@@ -87,6 +88,7 @@ static void bands(void)
     s_nbands = 4;
     s_band_slot[0] = 4094; s_band_slot[1] = 3800;
     s_band_slot[2] = 3600; s_band_slot[3] = 3400;
+    index_bands();
     assert(band_entry(4093) == 3799 && band_entry(3600) == 3799);
     assert(band_entry(3599) == 3599 && band_entry(3300) == 3399);
     s_near_limit = 4093;
@@ -99,6 +101,7 @@ static void bands(void)
     }
     s_nbands = 17;
     for (int i = 0; i < 17; ++i) s_band_slot[i] = 1051 - 3 * i;
+    index_bands();
     for (int s = 0; s <= 4093; ++s) {
         const int e = band_entry(s);
         assert(e >= s && e <= 4093);
@@ -284,17 +287,26 @@ int main(void)
     assert(rudder_autopilot(0x60000001u, 1) == 0x80000001u);
     assert(rudder_autopilot(0x20000000u, 1) == 0x20000000u);
     assert(rudder_autopilot(0x60000000u, 0) == 0x60000000u);
+    RenderPose a0 = { .identity = 1, .xyz = {2147483647,-2147483647,0}, .rot = {16380,4,8190} };
+    RenderPose b0 = { .identity = 1, .xyz = {2147483645,-2147483645,6}, .rot = {4,16380,-8190} }, mid;
+    assert(pose_midpoint(&mid, &a0, &b0));
+    assert(mid.xyz[0] == 2147483646 && mid.xyz[1] == -2147483646 && mid.xyz[2] == 3);
+    assert(!mid.rot[0] && !mid.rot[1] && mid.rot[2] == -8192);
+    b0.identity = 2;
+    assert(!pose_midpoint(&mid, &a0, &b0));
+    b0.identity = 1; b0.xyz[2] = 769 << 12;
+    assert(!pose_midpoint(&mid, &a0, &b0));
     unsigned ticks = 0;
     assert(!highg_step(&ticks, 1, 1, -4096, 0));
     assert(!highg_step(&ticks, 1, 1, 4096, 1));
-    for (int j = 0; j < 90; ++j) assert(highg_step(&ticks, 1, 1, 4096, 0) == 5939);
-    int prior_gain = 5940;
-    for (int j = 0; j < 30; ++j) {
+    for (int j = 0; j < 45; ++j) assert(highg_step(&ticks, 1, 1, 4096, 0) == 5939);
+    int prior_gain = 5939;
+    for (int j = 0; j < 15; ++j) {
         int gain = highg_step(&ticks, 1, 1, 4096, 0);
         assert(gain < prior_gain && gain > 4096);
         prior_gain = gain;
     }
-    assert(!highg_step(&ticks, 1, 1, 4096, 0));
+    assert(ticks == 60 && !highg_step(&ticks, 1, 1, 4096, 0));
     assert(!highg_step(&ticks, 1, 0, 4096, 0) && !ticks);
     for (int j = 0; j < 180; ++j) assert(highg_step(&ticks, 2, 1, 4096, 0) == 5939);
     mem_w32(0x10000, 166);

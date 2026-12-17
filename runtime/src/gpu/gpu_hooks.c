@@ -182,6 +182,16 @@ void display_near_vu(uint32_t ot_entry, const FarVuFrame *frame, const FarVuTile
     if (n > NEAR_MAX) n = NEAR_MAX;
     if (!n) return;
     register_ground(base);
+    /* Already ordered lists (including a single palette) need no scatter. */
+    uint32_t prefix = 1;
+    while (prefix < n && slots[prefix] <= slots[prefix - 1]) ++prefix;
+    if (prefix == n) {
+        memcpy(nl->tiles, tiles, n * sizeof *tiles);
+        for (uint32_t i = 0; i < n; ++i) nl->slot[i] = slots[i] > 4093 ? 4093 : slots[i];
+        nl->n = n;
+        s_hooks = 1;
+        return;
+    }
     /* Stable descending radix sort. The previous high-nine-bit sort
      * could strand an earlier palette behind a lower slot in the same bin. */
     uint16_t order[NEAR_MAX], count[64] = {0};
@@ -805,6 +815,15 @@ static uint32_t idle_run(uint32_t addr, uint32_t *hdr, int *steps)
     }
     const uint32_t *ot = (const uint32_t *)g_ram + ((base & 0x1FFFFC) >> 2);
     int j = i;
+    /* Four consecutive links, all empty and below no special node.
+     * Fall through to the scalar loop at the first discrepancy. */
+    if (floor < 1) floor = 1;
+    while (j >= floor + 4) {
+        const uint32_t a = base + 4u * (uint32_t)(j - 2);
+        if ((pl->head[j-1] | pl->head[j-2] | pl->head[j-3] | pl->head[j-4]) ||
+            ot[j-1] != a || ot[j-2] != a-4 || ot[j-3] != a-8 || ot[j-4] != a-12) break;
+        j -= 4;
+    }
     while (j - 1 >= floor && j - 1 >= 1 && ot[j - 1] == ((base + 4u * (uint32_t)(j - 2)) & 0xFFFFFF) && !pl->head[j - 1])
         j--;
     *steps = i - j;

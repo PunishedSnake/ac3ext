@@ -3,6 +3,10 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "logic/settings.h"
+#ifdef AC3_NATIVE_PS2
+#include "platform/ps2/hardware_stats.h"
+#endif
 #include "ac3/zone.h"
 
 #define K_LIBGPU_TAIL (0x800BBA24u)
@@ -212,6 +216,7 @@ static void audit_diff(const char *what)
 u32 flight_phase_frame(u32 fn)
 {
     phase_enter(fn);
+    if (fn != 0x80033EF0u || !mem_r32(mem_r32(G_WORLD) + 12)) highg_reset();
 #ifdef AC3_DEBUG
     const int audit = g_dbg_audit_field && !s_audit_done && psx_field_count() >= (u32)g_dbg_audit_field;
     if (audit) {
@@ -222,11 +227,20 @@ u32 flight_phase_frame(u32 fn)
         audit_snap();
     }
 #endif
+#ifdef AC3_NATIVE_PS2
+    const u32 sim_start = prof_now();
+#endif
     { ZONE(Z_TICK); run_tick(flight_phase(fn)->tick); }
+#ifdef AC3_NATIVE_PS2
+    if (fn == 0x80033EF0u) flight_sample(&hw_stats.sim, prof_now() - sim_start);
+#endif
     AUDIT("tick");
 #ifdef AC3_DEBUG
     if (audit) s_union_left = g_dbg_audit_frames;
     if (s_union_left > 0 && !audit) audit_snap();   /* (the union: from here to the tail's end) */
+#endif
+#ifdef AC3_NATIVE_PS2
+    const u32 draw_start = prof_now();
 #endif
     { ZONE(Z_VIEW); flight_frame_view(); }
     AUDIT("view");
@@ -234,6 +248,9 @@ u32 flight_phase_frame(u32 fn)
     { ZONE(Z_DRAW); draw_passes(); }
 #ifdef AC3_DEBUG
     if (audit) rt_log("audit: packets end %08X\n", mem_r32(mem_r32(G_WORLD) + 20));
+#endif
+#ifdef AC3_NATIVE_PS2
+    if (fn == 0x80033EF0u) flight_sample(&hw_stats.build, prof_now() - draw_start);
 #endif
     AUDIT("draw");
     phase_leave(fn);

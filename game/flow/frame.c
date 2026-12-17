@@ -12,6 +12,9 @@
  * Ported from upstream AC3-decomp (sim/game/main_loop.cpp, loader.cpp).
  */
 #include "flow/frame.h"
+#ifdef AC3_NATIVE_PS2
+#include "platform/ps2/hardware_stats.h"
+#endif
 
 #include "core/hw.h"
 #include "core/mem.h"
@@ -84,9 +87,8 @@ u32 scene_next_phase(void)
 
 /* 800260C0: show the buffer just built: its display and drawing
  * environments, then its primitive list. */
-void frame_present(void)
+static inline void submit_picture(void)
 {
-    GUEST_FRAME(frame, 0x18);
     const u32 sc = scene();
     const u32 buffer = mem_r32(G_DISPLAY_BUFFERS) + DISPLAY_BUFFER_SIZE * mem_r32(sc + SCENE_BUFFER_INDEX);
     psx_put_disp_env(mem_r32(buffer + DISPLAY_BUFFER_DISPENV));
@@ -98,6 +100,21 @@ void frame_present(void)
     }
     if (!(mem_r32(sc + SCENE_FLAGS) & SCENE_FLAG_NO_DRAW))
         psx_draw_otag(buffer + DISPLAY_BUFFER_OT + 8);
+}
+
+/* Game accounting belongs to the endpoint even if a future renderer
+ * submits a second picture. Keep the guest frame across both operations. */
+void frame_present(void)
+{
+    GUEST_FRAME(frame, 0x18);
+#ifdef AC3_NATIVE_PS2
+    const u32 start = prof_now();
+#endif
+    submit_picture();
+#ifdef AC3_NATIVE_PS2
+    if (g_ac3.phase_fn == 0x80033EF0u) flight_sample(&hw_stats.submit, prof_now() - start);
+#endif
+    const u32 sc = scene();
     {
         const u32 flags = mem_r32(sc + SCENE_FLAGS);
         if (!(flags & SCENE_FLAG_PAUSED)) {

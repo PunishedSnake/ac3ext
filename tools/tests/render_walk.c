@@ -87,6 +87,21 @@ int main(void)
     s_np[0].lists = 0;
     assert(!pool_busy(&s_np[0]));
     NativePool *pl = &s_np[0];
+    s_walk_pl = pl;
+    uint32_t *ot = (uint32_t *)g_ram + a/4;
+    for (int i = 1; i < 4096; ++i) ot[i] = a + 4*(i-1);
+    for (int i = 1; i < 4092; i+=13) {
+        uint32_t hdr;
+        int steps;
+        pl->head[i] = 1;
+        assert(idle_run(a+4092*4, &hdr, &steps) == a+4*(i+1));
+        assert(hdr == a+4*i && steps == 4091-i);
+        pl->head[i] = 0;
+        ot[i] |= 0x01000000u;
+        assert(idle_run(a+4092*4, &hdr, &steps) == a+4*(i+1));
+        ot[i] &= 0xffffffu;
+    }
+    s_walk_pl = NULL;
     for (unsigned i = 0; i < 3000; ++i) {
         uint16_t *h = key_link(pl, 4 + i * 4096);
         assert(h && !*h);

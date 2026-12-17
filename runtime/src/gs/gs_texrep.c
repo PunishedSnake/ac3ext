@@ -313,6 +313,21 @@ static int texrep_poly(const RasterState *rs, const PrimState *p, const int *u, 
 static struct { int16_t tpx, tpy; uint32_t pver, tver; int8_t run; } s_rep_page[REP_PAGES] = { { 0, 0, 0, 0, -1 }, { 0, 0, 0, 0, -1 }, { 0, 0, 0, 0, -1 }, { 0, 0, 0, 0, -1 } };
 static uint32_t s_rep_batch;   /* s_rep_clock when the current terrain batch began: runs used since are in use */
 
+/* The pack is immutable. Record and origin in paint order identify
+ * an overlay without retaining pointers to evictable image memory. */
+typedef struct { int32_t rec; int16_t x, y; } PageOverlay;
+static PageOverlay s_overlay[REP_PAGES][64];
+static int s_overlay_n[REP_PAGES];
+static int same_overlays(int page, const TexRepInfo *images, int n)
+{
+    if (s_overlay_n[page] != n) return 0;
+    for (int i = 0; i < n; ++i) {
+        const PageOverlay *o = &s_overlay[page][i];
+        if (o->rec != images[i].rec || o->x != images[i].x || o->y != images[i].y) return 0;
+    }
+    return 1;
+}
+
 /* the GS block of 4-bit page (tpx, tpy) at 2x, built if it has 2x
  * replacements; -1 if not (the page as it is, then) */
 static int texrep_page(int tpx, int tpy)
@@ -322,15 +337,18 @@ static int texrep_page(int tpx, int tpy)
      * live owner still occupies that exact span and is not pinned. */
     static int last_run = -1, last_key;
     unsigned dirty = 0;
+    int candidate = -1;
     const uint32_t tver = texpack_version(), pver = page_version(tpx, tpy, 0);
     for (int i = 0; i < REP_PAGES; i++)
         if (s_rep_page[i].run >= 0 && s_rep_page[i].tpx == tpx && s_rep_page[i].tpy == tpy) {
             const int run = s_rep_page[i].run;
             if (s_rep[run].rec == -2 - i && s_rep[run].head == run && s_rep_page[i].pver == pver && s_rep_page[i].tver == tver) {
-                s_rep[run].used = ++s_rep_clock;
+                for (int k = 0; k < 4; ++k) s_rep[run + k].used = ++s_rep_clock;
                 return TEXC_BLOCK0 + (TEXC_SLOTS + 1 + run) * TEXC_SLOT_BLKS;
             }
-            s_rep_page[i].run = -1;   /* (stale or evicted: built again) */
+            if (s_rep[run].rec == -2 - i && s_rep[run].head == run && s_rep_page[i].pver == pver)
+                candidate = i;
+            else s_rep_page[i].run = -1;
         }
     /* pages with no replacement images, remembered (the pack's lookup ran
      * for every ground material of every terrain batch) */
@@ -339,6 +357,15 @@ static int texrep_page(int tpx, int tpy)
     if (s_none_t[pk] == tver + 1 && s_none_p[pk] == pver) return -1;
     static TexRepInfo imgs[64];
     const int n = texpack_page_images(tpx, tpy, tpx + 63, tpy + 255, imgs, 64);
+    if (candidate >= 0) {
+        if (n > 0 && same_overlays(candidate, imgs, n)) {
+            const int run = s_rep_page[candidate].run;
+            s_rep_page[candidate].tver = tver;
+            for (int k = 0; k < 4; ++k) s_rep[run + k].used = ++s_rep_clock;
+            return TEXC_BLOCK0 + (TEXC_SLOTS + 1 + run) * TEXC_SLOT_BLKS;
+        }
+        s_rep_page[candidate].run = -1;
+    }
     if (n <= 0) { s_none_t[pk] = tver + 1; s_none_p[pk] = pver; return -1; }
     /* a page record (a free one, else the least recently used), and the
      * run of four slots used least recently, not by this terrain batch */
@@ -420,6 +447,9 @@ static int texrep_page(int tpx, int tpy)
     last_key = key;
     ad(GS_REG_TEXFLUSH, 0);
     s_rep_page[pi].tpx = (int16_t)tpx; s_rep_page[pi].tpy = (int16_t)tpy; s_rep_page[pi].pver = pver; s_rep_page[pi].tver = tver;
+    s_overlay_n[pi] = n;
+    for (int i = 0; i < n; ++i)
+        s_overlay[pi][i] = (PageOverlay){imgs[i].rec, imgs[i].x, imgs[i].y};
     s_rep_page[pi].run = (int8_t)best;
     return blk;
 }

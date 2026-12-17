@@ -83,6 +83,24 @@ static void on_vblank(u32 field)
 void pcprof_init(void);
 void pcprof_dump(void);
 
+static unsigned flight_bin(const FlightCost *cost, unsigned percent)
+{
+    uint32_t sum = 0;
+    for (unsigned i = 0; i <= 32; ++i) {
+        sum += cost->bins[i];
+        if (sum * 100 >= cost->count * percent) return i;
+    }
+    return 32;
+}
+
+static void report_flight(const char *name, const FlightCost *cost)
+{
+    if (cost->count)
+        rt_log("flight %s n=%u p50/95/99 floor ms (32+) %u/%u/%u peak us %u\n",
+               name, cost->count, flight_bin(cost, 50), flight_bin(cost, 95),
+               flight_bin(cost, 99), cost->peak / 295);
+}
+
 static void on_field(void)
 {
     spu2_flush();   /* the field's sound register changes, in one RPC */
@@ -110,6 +128,22 @@ static void on_field(void)
             rt_log("disc prefetch queued/hit/late/errors %u/%u/%u/%u, worst %u us\n",
                    hw_stats.prefetch_queued, hw_stats.prefetch_hits, hw_stats.prefetch_late,
                    hw_stats.prefetch_errors, hw_stats.prefetch_max / 295);
+        report_flight("tick", &hw_stats.sim);
+        report_flight("view+draw", &hw_stats.build);
+        report_flight("submit", &hw_stats.submit);
+        /* Cumulative maxima and totals, independent of the window above. */
+        extern u32 g_near_quad_peak, g_detail_quad_peak, g_quad_peak, g_quad_spills;
+        extern uint32_t g_ref_full_flushes, g_ref_range_syncs, g_ref_fragmented, g_ref_large;
+        extern uint32_t g_pack_reads, g_pack_seeks, g_pack_slowest_ticks, g_pack_slowest_record;
+        rt_log("terrain peak near/detail/total %u/%u/%u spills %u; REF full/range/fragmented/large %u/%u/%u/%u\n",
+               g_near_quad_peak, g_detail_quad_peak, g_quad_peak, g_quad_spills,
+               g_ref_full_flushes, g_ref_range_syncs, g_ref_fragmented, g_ref_large);
+        rt_log("pack reads/seeks %u/%u slowest record %u ticks %u\n",
+               g_pack_reads, g_pack_seeks, g_pack_slowest_record, g_pack_slowest_ticks);
+#ifdef AC3_TEST_SCRIPT
+        extern u32 g_pose_pairs, g_pose_cuts, g_pose_objects;
+        rt_log("pose pairs/resets/objects %u/%u/%u\n", g_pose_pairs, g_pose_cuts, g_pose_objects);
+#endif
         memset(&hw_stats, 0, sizeof hw_stats);
         pcprof_dump();
 #ifdef AC3_TEST_SCRIPT

@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "logic/settings.h"
 
 #define K_CTL_STICK (0x800BD088u)
 
@@ -1591,6 +1592,9 @@ void sim_step1(void)
     const u32 carrier_flag = mem_r32(K_CARRIER_KIND);
     u32 kind_ne2(void) { return mem_r32(K_CARRIER_KIND) == 2 ? 0u : 1u; }
     u32 approach(void) { return mem_r32(K_APPROACH); }
+    /* Scripted flight can enter flight_model without player_controls. */
+    if (mode != 1 && mode != 4 && mode != 8 && mode != 0x100 && mode != 0x4000 && mode != 0x8000)
+        highg_reset();
     switch (mode) {
     case 1:
     case 4:
@@ -1714,6 +1718,7 @@ void sim_step1(void)
         mem_w32(FRAME_AT(frame, 0x10), mem_r32(K_CARRIER));
         mem_w32(FRAME_AT(frame, 0x14), strong);
         if (!catapult(e, st, ctl(), surf(), mem_r32(K_CARRIER), strong)) {
+            highg_reset();
             engine_sound_update();
             break;
         }

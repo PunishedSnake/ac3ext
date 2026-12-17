@@ -267,14 +267,22 @@ void controls_launch(u32 e, u32 st, u32 stick, u32 ctl, u32 surf)
 s32 g_highg_gain_p = 4096, g_highg_strain;
 int g_highg_on, g_highg_stall;
 
+static unsigned s_highg_ticks;
+
+void highg_reset(void)
+{
+    s_highg_ticks = 0;
+    g_highg_on = g_highg_stall = g_highg_strain = 0;
+    g_highg_gain_p = 4096;
+}
+
 static void highg_update(s32 pull)
 {
-    static unsigned fields;
     const int mode = g_setting[SET_CONTROLS] ? g_setting[SET_HIGH_G] : 0;
-    const int gain = highg_step(&fields, mode, g_highg_request, pull, g_highg_stall);
+    const int gain = highg_step(&s_highg_ticks, mode, g_highg_request, pull, g_highg_stall);
     g_highg_on = gain != 0;
     g_highg_gain_p = gain ? gain : 4096;
-    g_highg_strain = g_highg_on ? (s32)(fields * 4096 / 120) : 0;
+    g_highg_strain = g_highg_on ? (s32)(s_highg_ticks * 4096 / HG_TOTAL) : 0;
 }
 
 void player_controls(u32 e, u32 fp)

@@ -5,7 +5,17 @@
 
 /* Each measurement has one EE-thread writer. No RPC, serial or file I/O in
  * the sampling path. Reset the window after the existing field heartbeat. */
+/* Millisecond buckets, last bin includes everything at or above 32 ms. */
+typedef struct { uint32_t bins[33], peak, count; } FlightCost;
+static inline void flight_sample(FlightCost *cost, uint32_t elapsed)
+{
+    const unsigned bin = elapsed / 295000u;
+    ++cost->bins[bin < 32 ? bin : 32];
+    ++cost->count;
+    if (elapsed > cost->peak) cost->peak = elapsed;
+}
 struct hardware_stats {
+    FlightCost sim, build, submit;
     uint32_t debt_fields, vblank_waits, display_flips, flips_in_blank, fences, reused_fences, fence_ticks;
     uint32_t w_blits;                 /* PRECISION 32-BIT: W/F copies (gs_targets.c) */
     uint32_t missed_vblanks, vsync_ticks, read_dma_ticks, read_guest, read_page, read_clut;

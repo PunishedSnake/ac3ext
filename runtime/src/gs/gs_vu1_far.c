@@ -43,6 +43,13 @@ _Static_assert(613 + VUF_CHUNK * 14 <= 1024 && 613 + VUF_CHUNK_D * 27 <= 1024, "
 int g_vu_small_groups = 1;
 int g_vu_near_grid = 1;
 int g_vu_far_first_chunk = 1;
+/* For a fade-only batch the fading table lives at offset zero. */
+static inline unsigned vuf_tables(const FarVuTile *tiles, int n)
+{
+    unsigned mask = 0;
+    for (int i = 0; i < n && mask != 3; ++i) mask |= tiles[i].fade ? 2u : 1u;
+    return mask;
+}
 static inline uint32_t vuf_first(const FarVuTile *tl, uint32_t chunk)
 {
     /* A split run can start between qwords. Inline the first chunk
@@ -145,6 +152,11 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
         for (int m = 0; m < nm; m++) {
             const RasterState r = pages[m];
             if ((r.tp_depth >= 2 ? 2 : r.tp_depth) != size) continue;
+            /* Palette variants share the already pinned page. */
+            int prior = 0;
+            while (prior < m && (pages[prior].tp_x != r.tp_x ||
+                   pages[prior].tp_y != r.tp_y || pages[prior].tp_depth != r.tp_depth)) ++prior;
+            if (prior < m) { blocks[m] = blocks[prior]; continue; }
             blocks[m] = texture_slot(r.tp_x, r.tp_y, r.tp_depth);
             int slot = (blocks[m] - TEXC_BLOCK0) / TEXC_SLOT_BLKS;
             pinned_slots |= span_mask(r.tp_depth) << slot;
@@ -193,8 +205,8 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
     pinned_slots = 0;
     if (f->fog) ad(GS_REG_FOGCOL, f->fogcol);   /* (only these quads set FGE) */
     close_direct();
-    int variants = 1;
-    for (int i = 0; i < n; ++i) if (tiles[i].fade) { variants = 2; break; }
+    const unsigned tables = vuf_tables(tiles, n);
+    const int variants = tables == 3 ? 2 : 1;
     const int head_qw = VUF_CONSTS + VUF_MATQ * variants * nm;
     room(1 + head_qw);
     qword *b = &s_pkt[s_cur][s_n];
@@ -241,9 +253,10 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
     if (near_grid) c[10][2] = 16384.0f + ((float)rs->off_y - 2048.0f) * 16.0f * sy;
     c[11][0] = 128.0f; c[11][1] = 1.0f / 256.0f; c[11][2] = (g_gs_depth ? reciprocal : 0.0f) * zk; c[11][3] = 65535.0f * zk;
     b[1 + 12].lo = GIF_TAG(0, 1, 0, 0, 0, 0); b[1 + 12].hi = 0;   /* EOP */
-    for (int v = 0; v < variants; v++)
+    for (int table = 0; table < variants; table++)
         for (int m = 0; m < nm; m++) {
-            qword *e = &b[1 + VUF_MAT0 + VUF_MATQ * (v * nm + m)];
+            qword *e = &b[1 + VUF_MAT0 + VUF_MATQ * (table * nm + m)];
+            const int v = table || tables == 2;
             const int semi = (op[m] & 2) != 0;
             e[0].lo = GIF_TAG(6, 1, 0, 0, 0, 1); e[0].hi = GIF_AD;
             e[1].lo = texclut[m]; e[1].hi = GS_REG_TEXCLUT;
@@ -271,7 +284,7 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
     for (int t = 0; t < n; t++) {
         const FarVuTile *tl = &tiles[t];
         if (!tl->nq || !tl->nv || tl->nv > 256) continue;
-        const uint32_t matbase = tl->fade ? (uint32_t)nm : 0u;
+        const uint32_t matbase = tables == 3 && tl->fade ? (uint32_t)nm : 0u;
         /* the vertices, transformed in place: read where they lie by the DMA
          * (a REF tag, gs_core.c), not copied */
         uint32_t total;

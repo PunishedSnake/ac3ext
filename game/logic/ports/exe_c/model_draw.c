@@ -12,16 +12,16 @@ void model_draw_callback(u32 callback, u32 work)
 
 int g_model_stream = 1;
 
-static int model_fits(u32 stream)
+static int model_count(u32 stream)
 {
     const s32 count = mem_r32s(stream);
-    return count > 0 && count <= (676 - 16) / 4;
+    return count > 0 && count <= (676 - 16) / 4 ? count : 0;
 }
 
-void model_project_vertices(u32 stream, u32 work, bool prefetch)
+static inline int model_fits(u32 stream) { return model_count(stream) != 0; }
+
+static void project_checked(u32 stream, u32 work, bool prefetch, s32 remaining)
 {
-    if (!model_fits(stream)) return;
-    s32 remaining = mem_r32s(stream);
     u32 source = stream + 4, screens = work + 16, depths = work + 676;
     /* The scratch area has room for 165 screens before the first depth.
      * Only batch independent ranges. The old loop handles aliases, guest
@@ -48,7 +48,7 @@ void model_project_vertices(u32 stream, u32 work, bool prefetch)
             else gte_rtpt_group(group, out);
             source += 20;
             remaining = wrap_sub(remaining, 3);
-            read_group(source);
+            if (remaining > 0) read_group(source);
             for (u32 corner = 0; corner < 3; ++corner) mem_w32(screens + 4 * corner, out[corner]);
             for (u32 corner = 0; corner < 3; ++corner) mem_w16(depths + 2 * corner, out[3 + corner]);
             screens += 12; depths += 6; vertex += 3;
@@ -66,13 +66,19 @@ void model_project_vertices(u32 stream, u32 work, bool prefetch)
         gte_op(0x280030);
         source += 20;
         remaining = wrap_sub(remaining, 3);
-        if (prefetch) read_group(source);
+        if (prefetch && remaining > 0) read_group(source);
         for (u32 corner = 0; corner < 3; ++corner) mem_w32(screens + 4 * corner, gte_mfc2(12 + corner));
         for (u32 corner = 0; corner < 3; ++corner) mem_w16(depths + 2 * corner, gte_mfc2(17 + corner));
         
         screens += 12; depths += 6; vertex += 3;
         if (!prefetch && remaining > 0) read_group(source);
     } while (remaining > 0);
+}
+
+void model_project_vertices(u32 stream, u32 work, bool prefetch)
+{
+    const int count = model_count(stream);
+    if (count) project_checked(stream, work, prefetch, count);
 }
 
 /* 80062BD4 */
@@ -87,8 +93,10 @@ u32 draw_submeshes(u32 entries, u32 work)
         for (u32 control = 0; control < 8; ++control) gte_ctc2(control, mem_r32(entry + 20 + 4 * control));
         const u32 callback = mem_r32(entry + 52);
         if (callback) model_draw_callback(callback, work);
-        if (!model_fits(mem_r32(entry + 12))) continue;
-        model_project_vertices(mem_r32(entry + 12), work, true);
+        const u32 stream = mem_r32(entry + 12);
+        const int count = model_count(stream);
+        if (!count) continue;
+        project_checked(stream, work, true, count);
         mem_w32(work + 8, mem_r32(mem_r32(entry + 16) + 20)); model_stored_triangles(work);
         mem_w32(work + 8, mem_r32(mem_r32(entry + 16) + 24)); model_stored_quads(work);
     }
@@ -125,8 +133,10 @@ u32 draw_aircraft_models(u32 entries, u32 work)
         g_model_depth = true;
         for (u32 part = 0; part < 5; ++part) {
             const u32 model = mem_r32(entry + 24 + 4 * part);
-            if (!model_fits(mem_r32(entry + 4 + 4 * part))) continue;
-            model_project_vertices(mem_r32(entry + 4 + 4 * part), work, false);
+            const u32 stream = mem_r32(entry + 4 + 4 * part);
+            const int count = model_count(stream);
+            if (!count) continue;
+            project_checked(stream, work, false, count);
             if (part) {
                 mem_w32(work + 1008, mem_r32(model + 16));
                 mem_w32(work + 8, mem_r32(model + 20)); model_lit_triangles(work);

@@ -124,6 +124,50 @@ int main(void)
 }
 """)
 
+        rep = source("runtime/src/gs/gs_texrep.c")
+        run(cc, tmp, "hd_refresh", include
+            + region(rep, "typedef struct {", "extern int texpack_has_replacements")
+            + r"""
+#define TEXC_BLOCK0 1
+#define TEXC_SLOTS 10
+#define TEXC_SLOT_BLKS 128
+#define GS_PSM_4 0
+#define ad(a,b) ((void)0)
+#define vram_prefetch(...) ((void)0)
+#define vram_read(x,y,w,h,p,s) memset(p,0,32768)
+static unsigned uploads, ver=1, base=1, ox;
+static int s_rep_slots=9;
+static uint32_t s_rep_clock;
+static struct { int rec,head,span; unsigned used; } s_rep[9];
+static unsigned texpack_version(void){ return ver; }
+static unsigned page_version(int x,int y,int z){ return base; }
+static int texpack_page_images(int x,int y,int x1,int y1,TexRepInfo *out,int n){
+    static uint16_t pixels[16];
+    *out=(TexRepInfo){.rec=7,.x=ox,.tw=8,.th=2,.pixels=pixels};
+    return 1;
+}
+static void texrep_upload(int a,int b,int c,int y,int w,int h,const uint8_t *p,int bytes){
+    assert(w==512 && h==64 && bytes==256);
+    ++uploads;
+}
+""" + rep[rep.index("#define REP_PAGES"):] + r"""
+int main(void){
+    for(int i=0;i<9;i++) s_rep[i].rec=-1;
+    s_rep_batch=1;
+    int first=texrep_page(0,0);
+    assert(first>0 && uploads==8);
+    s_rep_batch=s_rep_clock+1;
+    ++ver;
+    assert(texrep_page(0,0)==first && uploads==8);
+    for(int i=0;i<4;i++) assert(s_rep[i].used>=s_rep_batch);
+    s_rep_batch=s_rep_clock+1;
+    ++ver; ox=1;
+    assert(texrep_page(0,0)==first && uploads==9);
+    s_rep_batch=s_rep_clock+1;
+    ++base; s_rep[0].rec=-1;
+    assert(texrep_page(0,0)>0 && uploads==17);
+}
+""")
         far = source("runtime/src/gs/gs_vu1_far.c")
         # Replay the VU1 XY conversion using the actual packet constants.
         # Hold the view-space input fixed to isolate rounding from GTE division.
@@ -203,7 +247,9 @@ int main(void)
         assert(dst[9*i]==src[0]+i*6*0x01010101u);
         assert(dst[9*i+8]==0x205+i*6*256);
     }
+    assert(vuf_tables(tiles,25)==1);
     tiles[3].fade=1;
+    assert(vuf_tables(tiles,25)==3 && vuf_tables(tiles+3,1)==2);
     assert(vuf_group(tiles,25,12,&total)==3 && total==3);
     tiles[1].nv=9;
     assert(vuf_group(tiles,25,12,&total)==1);

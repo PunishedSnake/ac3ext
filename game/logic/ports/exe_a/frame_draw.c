@@ -241,6 +241,7 @@ void flight_frame(u32 tick, u32 ra, u32 s4)
     g_ac3.saved_s0 = tick;
     g_ac3.saved_ra = 0x80033A8Cu;
     g_ac3.saved_s4 = s4;
+    smooth_reset();   /* alternate entry does not capture an endpoint */
     { ZONE(Z_TICK); run_tick(tick); }
     { ZONE(Z_VIEW); flight_frame_view(); }
     { ZONE(Z_DRAW); draw_passes(); }

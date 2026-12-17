@@ -617,7 +617,15 @@ static void gpu_dma_linked_list_impl(uint32_t addr)
                 uint32_t op = w >> 24;
                 int need = gp0_length(w);
                 if ((op < 0x40 || op >= 0x60) && (op < 0xA0 || op >= 0xE0) && i + (uint32_t)need - 1 <= n) {
-                    for (int k = 0; k < need; k++) s_cmd[k] = ram[((addr + 4 * (i + (uint32_t)k)) & 0x1FFFFC) >> 2];
+                    /* The command word is already live. Only wrap the tail
+                     * when this command actually straddles guest RAM. */
+                    s_cmd[0] = w;
+                    const uint32_t first = ((addr >> 2) + i) & 0x7FFFF;
+                    if (first + (uint32_t)need <= 0x80000) {
+                        for (int k = 1; k < need; ++k) s_cmd[k] = ram[first + k];
+                    } else {
+                        for (int k = 1; k < need; ++k) s_cmd[k] = ram[(first + k) & 0x7FFFF];
+                    }
                     s_cmd_need = need; s_cmd_len = need;
                     g_prof_gp0 += (uint32_t)need;
                     g_gpu_cmd_addr = (addr + 4 * i) & 0xFFFFFF;   /* (packet side channel) */
