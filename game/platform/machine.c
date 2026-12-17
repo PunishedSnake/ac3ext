@@ -161,6 +161,10 @@ u32 psx_field_count(void) { return g_psx.field; }
 
 void psx_field_advance(void)
 {
+#ifdef AC3_TEST_SCRIPT
+    extern void smooth_shadow_field(u32);
+    smooth_shadow_field(g_psx.field);
+#endif
     if (g_psx.on_vblank)
         g_psx.on_vblank(g_psx.field);
     g_psx.field++;
@@ -180,8 +184,12 @@ void psx_field_advance(void)
 __attribute__((weak)) int xa_voice_room(void) { return 1; }
 void psx_cd_catch_up(int fields)
 {
-    for (int i = 0; i < fields && xa_voice_room(); i++)
+    for (int i = 0; i < fields && xa_voice_room(); i++) {
+#ifdef AC3_NATIVE_PS2
+        hw_stats.extra_cd_ticks++;
+#endif
         dev_cd_tick();
+    }
 }
 
 /* VSync(mode): -1 returns the field counter; 0 waits one field; n > 1 waits
@@ -193,12 +201,18 @@ u32 psx_vsync(s32 mode)
 {
     if (mode < 0)
         return g_psx.field;
+#ifdef AC3_NATIVE_PS2
+    const u32 before_wait = g_psx.field;
+#endif
     if (mode > 1) {
         for (int guard = 0; (s32)(g_psx.field - g_psx.vsync_ref) < mode && guard < VSYNC_GUARD_FIELDS; guard++)
             psx_field_advance();
     } else if (mode == 0) {
         psx_field_advance();
     }
+#ifdef AC3_NATIVE_PS2
+    hw_stats.paced_fields += g_psx.field - before_wait;
+#endif
     for (int guard = 0; guard < VSYNC_GUARD_FIELDS && dev_cd_debt_frames() > 0; guard++) {
 #ifdef AC3_NATIVE_PS2
         hw_stats.debt_fields++;

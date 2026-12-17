@@ -470,6 +470,18 @@ void hud_name_tag(void)
     }
 }
 
+/* Keep the tone, lifetime and blink phase on the authoritative HUD tick.
+ * Presentation can read the resulting phase without replaying the tone. */
+static void alert_advance(u32 a, u32 t)
+{
+    if (!paused()) {
+        if (mem_r16s(a + 2) == mem_r16s(t + 14) && message_shown() == 255) sound_play(((u32)(mem_r16s(t + 12))));
+        const s16 n = ((s16)(mem_r16(a + 2) + 1u));
+        mem_w16(a + 2, ((u32)(n)));
+        if (n >= mem_r16s(t + 2)) mem_w8(a, 0);
+    }
+}
+
 /* 80041F88 */
 u32 alert_blink(u32 a)
 {
@@ -480,12 +492,7 @@ u32 alert_blink(u32 a)
     const u32 ot = mem_r32(world_of() + 16);
     if (!mem_r8(a) || mem_r8(a + 1) == 255) return 0;
     const u32 t = kKinds + 16 * mem_r8(a + 1);
-    if (!paused()) {
-        if (mem_r16s(a + 2) == mem_r16s(t + 14) && message_shown() == 255) sound_play(((u32)(mem_r16s(t + 12))));
-        const s16 n = ((s16)(mem_r16(a + 2) + 1u));
-        mem_w16(a + 2, ((u32)(n)));
-        if (n >= mem_r16s(t + 2)) mem_w8(a, 0);
-    }
+    alert_advance(a, t);
     const u32 caption = mem_r8(t) & 0xF0u, blink = mem_r8(t) & 0xFu;
     if (blink == 1) {
         if (!(mem_r16(a + 2) & 6u)) return mem_r8(a);

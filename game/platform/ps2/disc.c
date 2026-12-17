@@ -309,6 +309,9 @@ static int cd_prepare(int i, u32 lba, CdJob *j)
     long offset; u32 n; s32 msf;
     FILE *f = source_of(lba, &offset, &n, &msf);
     if (!f || !n) return 0;
+    /* raw_read also has a fast alias into the last demand window. */
+    if (cd_slot[i].valid && cache == cd_bounce[i] + cd_slot[i].offset % 2048)
+        cache_count = 0;
     cd_slot[i].valid = 0;
     cd_slot[i].lba = lba;
     cd_slot[i].count = n < CD_WINDOW ? n : CD_WINDOW;
@@ -337,7 +340,7 @@ static void cd_ahead(int from)
     const u32 next = cd_slot[from].lba + cd_slot[from].count;
     if (cda[p].job.state || next >= image_sectors) return;
     for (int i = 0; i < CD_SLOTS; i++)
-        if (cd_slot[i].valid && next - cd_slot[i].lba < cd_slot[i].count) return;   /* (already here) */
+        if ((cd_slot[i].valid || cd_busy(i)) && next - cd_slot[i].lba < cd_slot[i].count) return;   /* (already here) */
     if (!cd_prepare(v, next, &cda[p].job)) return;
     cda[p].slot = v;
     cdr_submit(&cda[p].job);
@@ -350,7 +353,10 @@ static void cd_collect(void)
     cdr_poll();
     for (int p = 0; p < CD_STREAMS; p++) {
         if (cda[p].job.state == 3) { cd_settle(cda[p].slot); cda[p].job.state = 0; hw_stats.prefetch_hits++; }
-        else if (cda[p].job.state == 4) cda[p].job.state = 0;
+        else if (cda[p].job.state == 4) {
+            cda[p].job.state = 0;
+            hw_stats.prefetch_errors++;
+        }
     }
 }
 
@@ -366,7 +372,7 @@ static int cd_fetch(u32 lba)
             hw_stats.prefetch_late++;
             const int ok = cdr_wait(&cda[p].job);
             cda[p].job.state = 0;
-            if (!ok) return 0;
+            if (!ok) { hw_stats.prefetch_errors++; return 0; }
             s = cda[p].slot;
             cd_settle(s);
         }
@@ -374,7 +380,12 @@ static int cd_fetch(u32 lba)
         int p = -1;                                   /* the stream it continues, or the oldest */
         for (int q = 0; q < CD_STREAMS && p < 0; q++) if (cd_stream_end[q] == lba) p = q;
         if (p < 0) { p = 0; for (int q = 1; q < CD_STREAMS; q++) if (cd_stream_used[q] < cd_stream_used[p]) p = q; }
-        if (cda[p].job.state) { cdr_wait(&cda[p].job); cda[p].job.state = 0; cd_settle(cda[p].slot); }
+        if (cda[p].job.state) {
+            const int ok = cdr_wait(&cda[p].job);
+            cda[p].job.state = 0;
+            if (ok) cd_settle(cda[p].slot);
+            else hw_stats.prefetch_errors++;
+        }
         s = 2 * p + (cd_slot[2 * p].used > cd_slot[2 * p + 1].used);   /* (its older slot) */
         CdJob j;
         if (s < 0 || !cd_prepare(s, lba, &j)) return 0;

@@ -86,38 +86,39 @@ void relations_to_player(void)
     const u32 tick = mem_r32(mem_r32(G_WORLD) + 12);
     for (u32 i = 2; i < 64; ++i) {
         const u32 e = slot(i);
-        const u32 rel = mem_r32(G_RELATION + 4 * i);
-        const u32 ef = mem_r32(e) & 0xFFFFDFFFu;
-        mem_w32(e, ef);
+        const u32 original = mem_r32(e);
+        const u32 ef = original & ~0x2000u;
+        if (original != ef) mem_w32(e, ef);
         if (!(ef & 0x4000u) || (mem_r32(G_SLOT_FLAGS + 4 * i) & 0x400000u)) continue;
+        const u32 rel = mem_r32(G_RELATION + 4 * i);
         const s32 prev = mem_r32s(rel + 4);
-        mem_w32(rel, 0);
-        if (prev == 0x100000) {
-            if (i != (tick & 0x3Fu)) continue;
-        } else if (prev > 34000 && (i & 0xFu) != (tick & 0xFu)) {
+        /* Retain the original stagger and clear stale flags on skipped ticks. */
+        if (prev == 0x100000 ? i != (tick & 63u) : prev > 34000 && (i & 15u) != (tick & 15u)) {
+            mem_w32(rel, 0);
             continue;
         }
         const s32 d = vec_distance(e + 8, player + 8);
-        mem_w32(rel + 4, ((u32)(d)));
-        if (i < 32 ? d <= 33999 : d < 12288) mem_w32(rel, mem_r32(rel) | 0x80u);
-        if (mem_r32s(rel + 4) > 0x7FFF) continue;
-        mem_w32(rel, mem_r32(rel) | 1u);
-        mem_w32(e, mem_r32(e) | 0x2000u);
-        mem_w32(rel, mem_r32(rel) | 0x1000000u);
-        to_frame(player + 8, G_PLAYER_INV_ROT, e + 8, rel + 8);
-        const s32 ang = off_axis_angle(rel + 8);
-        mem_w16(rel + 24, ((u32)(ang)));
-        const s32 a = mem_r16s(rel + 24), dist = mem_r32s(rel + 4);
-        if (((s16)(ang)) < 1536) mem_w32(rel, mem_r32(rel) | 2u);
-        if (dist < 12288 && a < 1536) mem_w32(rel, mem_r32(rel) | 0x40u);
-        if (dist < 0x2000 && a < 1536) mem_w32(rel, mem_r32(rel) | 4u);
-        if (dist < mem_r32s(G_NEAR_DIST)) {
-            const u32 f = mem_r32(rel);
-            mem_w32(rel, f | 0x100u);
-            if (a < mem_r32s(G_NEAR_ANGLE)) mem_w32(rel, f | 0x108u);
-            if (a < 1536) mem_w32(rel, mem_r32(rel) | 0x10u);
+        mem_w32(rel + 4, (u32)d);
+        u32 flags = (i < 32 ? d <= 33999 : d < 12288) ? 0x80u : 0;
+        if (d <= 0x7FFF) {
+            mem_w32(e, ef | 0x2000u);
+            to_frame(player + 8, G_PLAYER_INV_ROT, e + 8, rel + 8);
+            const s16 a = (s16)off_axis_angle(rel + 8);
+            mem_w16(rel + 24, (u16)a);
+            flags |= 0x1000001u;
+            if (a < 1536) {
+                flags |= 2u;
+                if (d < 12288) flags |= 0x40u;
+                if (d < 8192) flags |= 4u;
+                if (d < mem_r32s(G_FAR_DIST)) flags |= 0x20u;
+            }
+            if (d < mem_r32s(G_NEAR_DIST)) {
+                flags |= 0x100u;
+                if (a < mem_r32s(G_NEAR_ANGLE)) flags |= 8u;
+                if (a < 1536) flags |= 0x10u;
+            }
         }
-        if (dist < mem_r32s(G_FAR_DIST) && (mem_r32(rel) & 2u)) mem_w32(rel, mem_r32(rel) | 0x20u);
+        mem_w32(rel, flags);
     }
 }
 

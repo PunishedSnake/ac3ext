@@ -55,6 +55,31 @@ struct SmoothPose {
 
 static SmoothPose history[2], midpoint;
 static unsigned newest, captured;
+extern u32 psx_field_count(void);
+static u32 first_field, remaining;
+u32 g_shadow_mid, g_shadow_real, g_shadow_dropped;
+
+/* Consume each scheduled sample at most once. Never schedule a late
+ * midpoint after its endpoint. The callback has no device side effects. */
+static const SmoothPose *shadow_next(u32 field)
+{
+    if (!remaining) return NULL;
+    if (field == first_field) {
+        if (remaining != 2) return NULL;
+        remaining = 1;
+        return &midpoint;
+    }
+    if (remaining == 2) ++g_shadow_dropped;
+    remaining = 0;
+    return &history[newest];
+}
+
+void smooth_shadow_field(u32 field)
+{
+    const SmoothPose *sample = shadow_next(field);
+    if (sample == &midpoint) ++g_shadow_mid;
+    else if (sample) ++g_shadow_real;
+}
 u32 g_pose_pairs, g_pose_cuts, g_pose_objects, g_pose_trails;
 
 static void read_pose(RenderPose *p, u32 id, u32 pos, u32 rot)
@@ -97,13 +122,21 @@ void smooth_read(SmoothPose *p)
     }
 }
 
-void smooth_reset(void) { captured = 0; }
+void smooth_reset(void) { captured = remaining = 0; }
 bool smooth_ready(void) { return captured == 2; }
 
 void smooth_blend(double t)
 {
     if (!smooth_ready() || t != 0.5) return;
     const SmoothPose *a = &history[newest ^ 1], *b = &history[newest];
+    /* Copy metadata only. Invalid records keep zero identity/ring. */
+    midpoint.world = b->world;
+    midpoint.generation = b->generation;
+    midpoint.tick = b->tick;
+    midpoint.mode = b->mode;
+    midpoint.subject = b->subject;
+    midpoint.target = b->target;
+    midpoint.hidden = b->hidden;
     unsigned count = 0, trails = 0;
     midpoint.projection = (a->projection + b->projection) / 2;
     for (int i = 0; i < 64; ++i) {
@@ -135,7 +168,12 @@ void smooth_capture(u32 fn)
     newest ^= 1;
     SmoothPose *b = &history[newest];
     smooth_read(b);
-    if (!captured || a->world != b->world || a->generation != b->generation ||
+    const u32 field = psx_field_count();
+    const int on_time = field - first_field == 2 && !remaining;
+    g_shadow_dropped += remaining;
+    first_field = field;
+    remaining = 1;
+    if (!captured || !on_time || a->world != b->world || a->generation != b->generation ||
         a->tick + 1 != b->tick || a->mode != b->mode || a->subject != b->subject ||
         a->target != b->target || a->hidden != b->hidden ||
         !pose_midpoint(&midpoint.camera, &a->camera, &b->camera)) {
@@ -143,6 +181,7 @@ void smooth_capture(u32 fn)
         ++g_pose_cuts;
         return;
     }
+    remaining = 2;
     captured = 2;
     ++g_pose_pairs;
     smooth_blend(0.5);

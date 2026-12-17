@@ -133,6 +133,9 @@ static void on_field(void)
                hw_stats.ref_qwords, hw_stats.snapshots, hw_stats.w_blits);
         rt_log("terrain arena conflicts/drains %u/%u total/peak us %u/%u\n",
                hw_stats.arena_conflicts, hw_stats.arena_drains, hw_stats.arena_ticks / 295, hw_stats.arena_max / 295);
+        rt_log("paced fields %u, extra CD ticks %u, flight pairs regular/short/late %u/%u/%u\n",
+               hw_stats.paced_fields, hw_stats.extra_cd_ticks, hw_stats.regular_pairs,
+               hw_stats.short_pairs, hw_stats.late_pairs);
         report_flight("tick", &hw_stats.sim);
         report_flight("view+draw", &hw_stats.build);
         report_flight("submit", &hw_stats.submit);
@@ -148,6 +151,8 @@ static void on_field(void)
         rt_log("pack reads/seeks %u/%u slowest record %u ticks %u\n",
                g_pack_reads, g_pack_seeks, g_pack_slowest_record, g_pack_slowest_ticks);
 #ifdef AC3_TEST_SCRIPT
+        extern u32 g_shadow_mid, g_shadow_real, g_shadow_dropped;
+        rt_log("shadow midpoints/endpoints/drops %u/%u/%u\n", g_shadow_mid, g_shadow_real, g_shadow_dropped);
         extern u32 g_pose_pairs, g_pose_cuts, g_pose_objects, g_pose_trails;
         rt_log("pose pairs/resets/objects/trails %u/%u/%u/%u\n", g_pose_pairs, g_pose_cuts, g_pose_objects, g_pose_trails);
 #endif

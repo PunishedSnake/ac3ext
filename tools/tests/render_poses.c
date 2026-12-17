@@ -4,7 +4,8 @@
  */
 #include <assert.h>
 #include "logic/smooth.c"
-u32 g_map_generation;
+u32 g_map_generation, clock_field;
+u32 psx_field_count(void){return clock_field;}
 static u8 ram[MEM_RAM_SIZE], expected[MEM_RAM_SIZE],scratch[MEM_SCRATCH_SIZE];
 u8 *g_mem_ram=ram,*g_mem_scratch=scratch;
 u32 mem_slow_read(u32 a,u32 n){abort();}
@@ -19,6 +20,14 @@ int main(void){
    mem_w32(pool+268,12*i);mem_w32(pool+74020+268,24*i);
    memcpy(expected,ram,sizeof ram);
    smooth_capture(0x80033EF0u);
+   if(i) {
+     assert(shadow_next(clock_field)==&midpoint);
+     assert(midpoint.tick==i && midpoint.world==w);
+   }
+   assert(!shadow_next(clock_field));
+   assert(shadow_next(clock_field+1)==&history[newest]);
+   assert(!shadow_next(clock_field+1));
+   clock_field+=2;
    assert(!memcmp(expected,ram,sizeof ram));
    if(i){assert(smooth_ready()&&midpoint.bodies[0].xyz[0]==i*100-50);
    assert(midpoint.weapons[0].xyz[0]==i*10-5&&midpoint.camera.xyz[0]==i*20-10);}
@@ -31,7 +40,15 @@ int main(void){
  smooth_capture(0x80033EF0u);
  assert(smooth_ready() && !midpoint.bodies[0].identity);
  assert(!midpoint.trails[0].ring && !midpoint.trails[32].ring);
+ assert(shadow_next(clock_field+1)==&history[newest] && g_shadow_dropped==1);
+ clock_field+=2;
  mem_w32(w+12,1001);mem_w32(v+80,2);smooth_capture(0x80033EF0u);assert(!smooth_ready());
+ assert(!shadow_next(clock_field));smooth_shadow_field(clock_field+1);
+ assert(g_shadow_real==1);
+ clock_field+=3;mem_w32(w+12,1002);smooth_capture(0x80033EF0u);
+ assert(!smooth_ready());smooth_shadow_field(clock_field+1);
+ clock_field+=2;mem_w32(w+12,1003);smooth_capture(0x80033EF0u);
+ assert(smooth_ready());smooth_shadow_field(clock_field);assert(g_shadow_mid==1);
  mem_w32(sc,0x20000000);smooth_capture(0x80033EF0u);assert(!smooth_ready());
  puts("1000 RAM checks, trail discontinuities and model changes passed");
 }

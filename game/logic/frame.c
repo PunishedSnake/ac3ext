@@ -245,6 +245,25 @@ u32 flight_phase_frame(u32 fn)
 #endif
     { ZONE(Z_VIEW); flight_frame_view(); }
     AUDIT("view");
+#ifdef AC3_NATIVE_PS2
+    /* Observe logical picture spacing without waiting or paying CD debt. */
+    extern u32 psx_field_count(void);
+    static u32 last_field, last_tick, last_map, last_world;
+    const u32 world = mem_r32(G_WORLD);
+    if (fn == 0x80033EF0u && world && !(mem_r32(mem_r32(G_SCENE)) & 0x20000000u)) {
+        const u32 field = psx_field_count(), tick = mem_r32(world + 12);
+        if (world == last_world && last_map == g_map_generation && tick == last_tick + 1) {
+            const u32 gap = field - last_field;
+            if (gap == 2) ++hw_stats.regular_pairs;
+            else if (gap < 2) ++hw_stats.short_pairs;
+            else ++hw_stats.late_pairs;
+        }
+        last_world = world;
+        last_map = g_map_generation;
+        last_field = field;
+        last_tick = tick;
+    } else last_world = 0;
+#endif
     smooth_capture(fn);
     { ZONE(Z_DRAW); draw_passes(); }
 #ifdef AC3_DEBUG

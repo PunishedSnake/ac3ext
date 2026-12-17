@@ -191,7 +191,8 @@ void draw_passes(void)
      * around the screen centre (16:9 field of view in the 4:3 picture); the
      * HUD after it is projected normally and the renderer squeezes it into
      * the middle of the screen, keeping its 4:3 shape. */
-    if (gte_widescreen_on) g_gte_x_squeeze = 0xC000;
+    const s32 saved_squeeze = g_gte_x_squeeze, saved_fog = gte_fog_shift;
+    g_gte_x_squeeze = gte_widescreen_on ? 0xC000 : 0x10000;
     /* where the HUD starts (the renderer squeezes it in widescreen and ends
      * the 3D world's Z buffer use there); HUD WIDTH (option) squeezes it less
      * than the world, so the 4:3 art is drawn a little wider (the radar round) */
@@ -211,10 +212,6 @@ void draw_passes(void)
     { ZONE(Z_SEGMENTS); const u32 pk0 = mem_r32(mem_r32(G_WORLD) + 20); segments_pass(); ZONE_PACKETS(Z_SEGMENTS, pk0, mem_r32(mem_r32(G_WORLD) + 20)); }
     { ZONE(Z_MODELS); const u32 pk0 = mem_r32(mem_r32(G_WORLD) + 20); model_pass(); ZONE_PACKETS(Z_MODELS, pk0, mem_r32(mem_r32(G_WORLD) + 20)); }
     { ZONE(Z_WORLD); const u32 pk0 = mem_r32(mem_r32(G_WORLD) + 20); world_pass(); ZONE_PACKETS(Z_WORLD, pk0, mem_r32(mem_r32(G_WORLD) + 20)); }
-    if (clear) {
-        gte_ctc2(27, cueSlope);
-        gte_ctc2(28, cueOffset);
-    }
     g_gte_x_squeeze = 0x10000;
     gte_fog_shift = 0;
     v = mem_r32(G_WORLD);
@@ -225,12 +222,14 @@ void draw_passes(void)
     /* the HUD's markers (lock boxes, arrows) are projected from the world: the
      * renderer squeezes the HUD by hud_sq, so they're pre-squeezed by the rest
      * of the world's 3/4 to land on their targets */
-    g_gte_x_squeeze = gte_widescreen_on ? (s32)(((s64)0xC000 << 16) / hud_sq) : 0x10000;
+    g_gte_x_squeeze = !gte_widescreen_on || hud_sq == 0xC000 ? 0x10000 :
+                      hud_sq == 0x10000 ? 0xC000 : (s32)(0xC0000000u / (u32)hud_sq);
     { ZONE(Z_HUD); const u32 pk0 = mem_r32(mem_r32(G_WORLD) + 20); hud_update(); ZONE_PACKETS(Z_HUD, pk0, mem_r32(mem_r32(G_WORLD) + 20)); }
     { ZONE(Z_MESSAGES); const u32 pk0 = mem_r32(mem_r32(G_WORLD) + 20); messages_pass(); ZONE_PACKETS(Z_MESSAGES, pk0, mem_r32(mem_r32(G_WORLD) + 20)); }
     { ZONE(Z_FACE); const u32 pk0 = mem_r32(mem_r32(G_WORLD) + 20); face_pass(); ZONE_PACKETS(Z_FACE, pk0, mem_r32(mem_r32(G_WORLD) + 20)); }
     if (!(mem_r32(mem_r32(G_WORLD)) & 1u)) { ZONE(Z_COCKPIT); const u32 pk0 = mem_r32(mem_r32(G_WORLD) + 20); hud_cockpit(); ZONE_PACKETS(Z_COCKPIT, pk0, mem_r32(mem_r32(G_WORLD) + 20)); }
-    g_gte_x_squeeze = 0x10000;
+    g_gte_x_squeeze = saved_squeeze;
+    gte_fog_shift = saved_fog;
 }
 
 /* 800339E0 */

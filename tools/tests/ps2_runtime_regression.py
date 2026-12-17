@@ -562,7 +562,90 @@ int main(void)
     }
 }
 """)
+        step5 = source("game/logic/step5.c")
+        run(cc, tmp, "relation_flags", include + r"""
+typedef uint32_t u32;
+typedef int32_t s32;
+typedef uint16_t u16;
+typedef int16_t s16;
+enum {G_WORLD=8,G_NEAR_DIST=12,G_FAR_DIST=16,G_NEAR_ANGLE=20,G_PLAYER_INV_ROT=24,
+      G_SLOT_FLAGS=256,G_RELATION=512};
+static u32 ram[4096];
+static u32 mem_r32(u32 a){return ram[a/4];}
+static s32 mem_r32s(u32 a){return (s32)mem_r32(a);}
+static void mem_w32(u32 a,u32 v){ram[a/4]=v;}
+static void mem_w16(u32 a,u16 v){mem_w32(a,(ram[a/4]&0xffff0000u)|v);}
+static u32 slot(u32 i){return 1024+64*i;}
+static void rot_matrix_yxz_t(u32 a,u32 b){}
+static void to_frame(u32 o,u32 m,u32 t,u32 r){mem_w32(r,mem_r32(t+4));}
+static s32 off_axis_angle(u32 r){return mem_r32s(r);}
+static s32 vec_distance(u32 a,u32 b){return mem_r32s(a);}
+""" + region(step5,"void relations_to_player(", "/* 8004C5B8 */") + r"""
+int main(void){
+ static const u32 ds[]={0,8191,8192,12287,12288,32767,32768,33999,34000,34001,0x100000};
+ static const u32 as[]={0,1535,1536,2560,65535};
+ ram[G_WORLD/4]=64;ram[G_NEAR_DIST/4]=12288;ram[G_FAR_DIST/4]=32767;ram[G_NEAR_ANGLE/4]=2560;
+ u32 hash=0;
+ for(unsigned tick=0;tick<2048;tick++){
+   ram[76/4]=tick;
+   for(unsigned i=2;i<64;i++){
+      u32 r=6144+i*64, e=slot(i);
+      ram[(G_RELATION+4*i)/4]=r;ram[r/4]=~0u;
+      ram[(r+4)/4]=ds[(tick/64+i)%11];
+      ram[(G_SLOT_FLAGS+4*i)/4]=(i+tick)%17?0:0x400000;
+      ram[e/4]=(i+tick)%7?0x6000:0x2000;
+      ram[(e+8)/4]=ds[(i+tick)%11];ram[(e+12)/4]=as[(i+tick)%5];
+   }
+   relations_to_player();
+   for(unsigned k=0;k<4096;k++)hash=hash*31+ram[k];
+ }
+ /* Golden RAM trace from the original relation loop at b3605e9. */
+ assert(hash==787072191u);
+}
+""")
         disc = source("game/platform/ps2/disc.c")
+        run(cc, tmp, "disc_windows", include + r"""
+#include <stdio.h>
+typedef uint32_t u32;
+typedef int32_t s32;
+typedef unsigned char u8;
+typedef struct {u32 lbn,sectors;void *buf;int state;} CdJob;
+#define RAW_SECTOR 2352
+static u32 image_sectors=10000,cache_lba,cache_count;
+static FILE *image;
+static u8 *cache;
+static struct {unsigned prefetch_hits,prefetch_errors,prefetch_queued,prefetch_late;} hw_stats;
+static FILE *source_of(u32 l,long *o,u32 *n,s32 *m){
+    *o=l*RAW_SECTOR; *n=image_sectors-l; *m=0; return image;
+}
+static void move_header(u8 *p,s32 m){abort();}
+static void cdr_poll(void){}
+static void cdr_submit(CdJob *j){j->state=1;}
+static int cdr_wait(CdJob *j){return j->state!=2;}
+""" + region(disc,"static int cd_mode;", "void disc_service(") + r"""
+int main(void){
+    image=stdin;cd_mode=1;
+    assert(cd_fetch(20) && cache_count==96 && cda[0].job.state==1);
+    /* A different stream already requested the successor window. */
+    cd_slot[2].lba=20;cd_slot[2].count=96;
+    cd_ahead(2);assert(!cda[1].job.state && hw_stats.prefetch_queued==1);
+    assert(!disc_sector_ready(116));
+    cda[0].job.state=2;
+    cd_slot[1].used=2;image_sectors=896;
+    cd_stream_used[1]=cd_stream_used[2]=30;
+    assert(cd_fetch(800));
+    assert(hw_stats.prefetch_errors==1 && !cd_slot[1].valid);
+    image_sectors=10000;
+    assert(!disc_sector_ready(896));
+    cda[0].job.state=4;cd_collect();
+    assert(hw_stats.prefetch_errors==2 && !cda[0].job.state);
+    CdJob j;
+    assert(cd_prepare(0,1111,&j) && !cache_count);
+    assert(cd_fetch(1200));
+    cda[0].job.state=3; cd_collect();
+    assert(disc_sector_ready(1296) && hw_stats.prefetch_hits==1);
+}
+""")
         run(cc, tmp, "disc_prefetch", include + r"""
 typedef uint32_t u32;
 typedef uint8_t u8;
