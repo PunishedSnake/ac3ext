@@ -116,11 +116,20 @@ int gsb_vu_far_ready(void) { return s_world_z && !s_fade; }
 static int vuf_material_upload(const void *src, int count)
 {
     static unsigned char last[2 * VUF_MATS * VUF_MATQ * 16] __attribute__((aligned(64)));
-    const unsigned bytes = (unsigned)count * 16;
-    if (s_far_material_qw >= count && !memcmp(last, src, bytes)) return 0;
-    memcpy(last, src, bytes);
-    s_far_material_qw = count;
-    return count;
+    /* Constants and materials share a contiguous UNPACK. Leave an
+     * identical tail resident, including when a shorter table follows. */
+    int sent = count;
+    if (s_far_material_qw >= count) {
+        while (sent > 0) {
+            unsigned off = (sent - VUF_MATQ) * 16;
+            if (memcmp(last + off, (const unsigned char *)src + off, VUF_MATQ * 16)) break;
+            sent -= VUF_MATQ;
+        }
+    } else {
+        s_far_material_qw = count;
+    }
+    if (sent) memcpy(last, src, sent * 16);
+    return sent;
 }
 
 static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, int n)
@@ -240,7 +249,6 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
     const int head_qw = VUF_CONSTS + VUF_MATQ * variants * nm;
     room(1 + head_qw);
     qword *b = &s_pkt[s_cur][s_n];
-    vif_qword(&b[0], VIF_FLUSH, VIF_STCYCL11, VIF_NOP, VIF_UNPACK_V4_32(head_qw, 0));
     float (*c)[4] = (float (*)[4])&b[1];
     for (int i = 0; i < 3; i++) {   /* columns */
         c[i][0] = f->r[0][i]; c[i][1] = f->r[1][i]; c[i][2] = f->r[2][i]; c[i][3] = 0.0f;
@@ -302,7 +310,7 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
         }
     const int materials = head_qw - VUF_CONSTS;
     const int sent = vuf_material_upload(&b[1 + VUF_MAT0], materials);
-    if (!sent) vif_qword(&b[0], VIF_FLUSH, VIF_STCYCL11, VIF_NOP, VIF_UNPACK_V4_32(VUF_CONSTS, 0));
+    vif_qword(&b[0], VIF_FLUSH, VIF_STCYCL11, VIF_NOP, VIF_UNPACK_V4_32(VUF_CONSTS + sent, 0));
 #ifdef AC3_NATIVE_PS2
     hw_stats.material_sent += sent;
     hw_stats.material_saved += materials - sent;

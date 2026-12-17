@@ -55,7 +55,6 @@ vu1_far_start:
 	NOP					lq VF14, 10(VI00)
 	NOP					iaddiu VI02, VI00, 141
 	NOP					iaddiu VI15, VI00, 0xE0
-	NOP					iaddiu VI14, VI00, 0xC0
 ; VI06 counts remaining tiles in steps of two, including the first.
 ; VI12 is zero for native grid projection.
 	NOP                     iand VI12, VI01, VI10
@@ -111,7 +110,13 @@ xloop:
 	NOP			NOP
 	NOP			NOP
 xcheck:
-	add.xy VF09, VF08, VF00			NOP
+; Both bounds pass iff min(coord, limit - coord) is nonnegative.
+; Preserve the near-plane difference in Z for the same MAC sign test.
+	sub.xy VF09, VF14, VF08			NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	mini.xy VF09, VF09, VF08		NOP
 	NOP					NOP
 	NOP					NOP
 	NOP					NOP
@@ -122,19 +127,6 @@ xcheck:
 	NOP					NOP
 	NOP					fmand VI13, VI15
 	NOP					NOP
-	NOP					ibne VI13, VI00, xbad
-	NOP					NOP
-	sub.xy VF09, VF14, VF08			NOP
-	NOP					NOP
-	NOP					NOP
-	NOP					NOP
-	addx.xy VF09, VF09, VF00x		NOP
-	NOP					NOP
-	NOP					NOP
-	NOP					NOP
-	NOP					NOP
-	NOP					fmand VI13, VI14
-	NOP					NOP
 	NOP					ibeq VI13, VI00, xstore
 	NOP					NOP
 xbad:
@@ -143,12 +135,10 @@ xbad:
 	NOP					NOP
 	NOP					NOP
 xstore:
-	NOP					sq VF08, 0(VI02)
-	NOP					iaddiu VI02, VI02, 1
 	NOP					isubiu VI07, VI07, 1
-	NOP					NOP
+	NOP					sq VF08, 0(VI02)
 	NOP					ibne VI07, VI00, xloop
-	NOP					NOP
+	NOP					iaddiu VI02, VI02, 1
 	NOP					isubiu VI06, VI06, 2
 	NOP                     iadd VI07, VI11, VI00
 	NOP                     ibgtz VI06, xmore
@@ -207,23 +197,15 @@ nochunk:
 	NOP					iadd VI04, VI03, VI00
 same:
 	NOP					lq VF14, 0(VI14)
-	NOP					lq VF01, 0(VI02)
-	NOP					NOP
-	NOP					NOP
-	NOP					NOP
-	NOP					NOP
-	NOP					mtir VI06, VF01x
-	NOP					mtir VI07, VF01y
-	NOP					mtir VI12, VF01z
-	NOP					mtir VI13, VF01w
-	NOP					iadd VI06, VI06, VI11
-	NOP					iadd VI07, VI07, VI11
-	NOP					iadd VI12, VI12, VI11
-	NOP					iadd VI13, VI13, VI11
-	NOP					lq VF02, 0(VI06)
-	NOP					lq VF03, 0(VI07)
-	NOP					lq VF04, 0(VI12)
-	NOP					lq VF05, 0(VI13)
+; Load indices directly and fold the vertex base into the LQ offsets.
+	NOP					ilw.x VI06, 0(VI02)
+	NOP					ilw.y VI07, 0(VI02)
+	NOP					ilw.z VI12, 0(VI02)
+	NOP					ilw.w VI13, 0(VI02)
+	NOP					lq VF02, 141(VI06)
+	NOP					lq VF03, 141(VI07)
+	NOP					lq VF04, 141(VI12)
+	NOP					lq VF05, 141(VI13)
 	NOP					NOP
 	NOP					NOP
 	NOP					NOP

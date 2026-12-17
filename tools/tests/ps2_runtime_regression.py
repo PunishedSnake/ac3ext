@@ -263,7 +263,7 @@ int main(void) {
     assert(vuf_material_upload(table,64)==0);
     for(int i=0;i<2048;i++) {
         table[i]^=1;
-        assert(vuf_material_upload(table,128)==128);
+        assert(vuf_material_upload(table,128)==8*(1+i/128));
         assert(!vuf_material_upload(table,128));
     }
     s_far_material_qw=0;
