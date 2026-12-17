@@ -334,6 +334,35 @@ int main(void) {
     assert(batches==2 && total==2);
 }
 """)
+        mesh = source("game/logic/ports/exe_a/far_mesh.c")
+        run(cc, tmp, "terrain_channels", include + r"""
+typedef int32_t s32;
+typedef uint32_t u32;
+typedef uint16_t u16;
+typedef uint64_t u64;
+static u16 s_index[256][256];
+""" + region(mesh, "static inline s32 border(", "static s32 floor_div")
+    + region(mesh, "static inline int cell_covered", "/* a few rows of the bake")
+    + region(mesh, "static inline u64 fl_bits", "/* one strip:") + r"""
+int main(void) {
+    u64 flags[6]={0};
+    flags[0]=1ull<<63;
+    flags[1]=5;
+    assert(fl_bits(flags,63,4)==11);
+    memset(s_index,1,sizeof s_index);
+    for(int step=1;step<=8;step*=2) {
+        assert(cell_covered(32,32,step));
+        for(int i=0;i<step;i++) s_index[32+i][32]=0;
+        assert(!cell_covered(32,32,step));
+        for(int i=0;i<step;i++) s_index[32+i][32]=1;
+        for(int i=0;i<step;i++) s_index[32][32+i]=0;
+        assert(!cell_covered(32,32,step));
+        for(int i=0;i<step;i++) s_index[32][32+i]=1;
+    }
+    s_index[7][248]=0;
+    assert(!cell_covered(256,-1,1));
+}
+""")
         run(cc, tmp, "terrain_chunks", include + r"""
 #define FAR_VU_QUAD_WORDS 9
 typedef struct { const uint32_t *quads; uint32_t nq, nv, fade, material_mask; } FarVuTile;

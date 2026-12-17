@@ -570,6 +570,23 @@ static int fl_record(s32 gx, s32 gz, s32 L, uint32_t *h, uint32_t *c, uint32_t *
     return 1;
 }
 
+/* Four valid corners can belong to opposite banks. Never bridge a
+ * completely empty row or column of source tiles, even on coarse rings. */
+static inline int cell_covered(s32 x, s32 z, s32 step)
+{
+    if (step == 1) return s_index[border(z)][border(x)] != 0;
+    u32 columns = 0;
+    for (s32 j = 0; j < step; ++j) {
+        const u16 *row = s_index[border(z + j)];
+        u32 bits = 0;
+        for (s32 i = 0; i < step; ++i)
+            if (row[border(x + i)]) bits |= 1u << i;
+        if (!bits) return 0;
+        columns |= bits;
+    }
+    return columns == (1u << step) - 1u;
+}
+
 /* a few rows of the bake: the corners first, then the levels' grids */
 static void fl_build_step(void)
 {
@@ -589,7 +606,15 @@ static void fl_build_step(void)
             if (gx >= FM_CG || gz >= FM_CG) { s_fl_h[at + ix] = s_fl_cc[at + ix] = 0; s_fl_c[at + ix] = 2u << 24; continue; }
             const int ok = fl_record(gx, gz, (s32)L, &h, &c, &cc);
             s_fl_cc[at + ix] = cc;
-            if (ok) { s_fl_bx[k_fl_row0[li] + row][ix >> 6] |= 1ull << (ix & 63); s_fl_bz[k_fl_row0[li] + ix][row >> 6] |= 1ull << (row & 63); }
+            /* Store finished cell masks, with the current corner at bottom
+             * right. Both traversal directions then need one bit fetch. */
+            if (ok && row && ix && (s_fl_c[at + ix - 1] >> 24) == 1 &&
+                (s_fl_c[at + ix - D] >> 24) == 1 && (s_fl_c[at + ix - D - 1] >> 24) == 1 &&
+                cell_covered(gx - (s32)L, gz - (s32)L, (s32)L)) {
+                const u32 x = ix - 1, z = row - 1;
+                s_fl_bx[k_fl_row0[li] + z][x >> 6] |= 1ull << (x & 63);
+                s_fl_bz[k_fl_row0[li] + x][z >> 6] |= 1ull << (z & 63);
+            }
             if (li == 0) { s_fl_h[at + ix] = h | (s_fl_h[at + ix] & 0xFFFFu); continue; }   /* (level 1: the corner stays as baked) */
             s_fl_h[at + ix] = h; s_fl_c[at + ix] = c | (ok ? 1u : 2u) << 24;
             const u32 t = k_flt_off[li] + ix * D + row;
@@ -779,7 +804,7 @@ void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, 
     FarMeshVert *vo = s_verts[buf];
     u16 *so = s_strips[buf];
     static FmPoint edge[2][FM_W];
-    static s32 stamp[2][FM_W], edge_row[2];
+    s32 edge_row[2], edge_lo[2] = {0, 0}, edge_hi[2] = {-1, -1};
 
     /* rings, farthest first: (inner edge, step in tiles) */
     const float ring_in[4] = { inner, (float)FM_CUT * 2.0f, (float)FM_CUT * 6.0f, (float)FM_CUT * 12.0f };
@@ -862,11 +887,10 @@ void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, 
                 if ((u32)gA < (u32)FM_CG && (u32)gB < (u32)FM_CG && b0 >= 0 && (b1 + 1) * step < FM_CG) {
                     /* inside the grid: the rows' bits, 56 cells at a time */
                     const u64 (*bits)[6] = along_z ? s_fl_bx : s_fl_bz;
-                    const u64 *wa = bits[k_fl_row0[ring] + (u32)w.rA], *wb = bits[k_fl_row0[ring] + (u32)w.rB];
+                    const u64 *cells_row = bits[k_fl_row0[ring] + (u32)ra];
                     for (s32 c0 = b0; c0 <= b1; c0 += 56) {
                         const u32 n = b1 - c0 + 1 < 56 ? (u32)(b1 - c0 + 1) : 56u;
-                        const u64 va = fl_bits(wa, (u32)c0, n + 1), vb = fl_bits(wb, (u32)c0, n + 1);
-                        const u64 cells = va & vb & (va >> 1) & (vb >> 1) & ((1ull << n) - 1);
+                        const u64 cells = fl_bits(cells_row, (u32)c0, n);
                         u32 pos = 0;
                         while (pos < n) {
                             const u64 m = (run < 0 ? cells : ~cells & ((1ull << n) - 1)) >> pos;
@@ -881,7 +905,8 @@ void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, 
                     for (s32 b = b0; b <= b1; ++b) {
                         const s32 gb = (b + 1) * step;
                         const int next = fl_ok(along_z ? gb : gA, along_z ? gA : gb, (u32)ring) & fl_ok(along_z ? gb : gB, along_z ? gB : gb, (u32)ring);
-                        const int cell = prev & next;
+                        const int cell = (prev & next) && cell_covered((along_z ? b : ra) * step,
+                            (along_z ? ra : b) * step, step);
                         prev = next;
                         if (cell && run < 0) run = b;
                         else if (!cell && run >= 0) { if (!fl_strip(&w, run, (u32)(b - run + 1))) goto full; run = -1; }
@@ -899,20 +924,24 @@ void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, 
                 if (slot < 0) {
                     slot = edge_row[0] == rows[k ^ 1] ? 1 : 0;
                     edge_row[slot] = rows[k];
+                    edge_lo[slot] = 0;
+                    edge_hi[slot] = -1;
                 }
                 e[k] = edge[slot];
                 for (s32 b = b0; b <= b1 + 1; ++b) {
                     const u32 j = (u32)(b - (cb - n)) & (FM_W - 1);
-                    const s32 key = (rows[k] << 12) ^ b ^ (step << 24);   /* (row, column, ring: no clearing needed) */
-                    if (stamp[slot][j] == key) continue;
-                    stamp[slot][j] = key;
+                    /* Reuse only the shared span of this frame and ring. */
+                    if (b >= edge_lo[slot] && b <= edge_hi[slot]) continue;
                     const s32 ga = rows[k] * step, gb = b * step;
                     project(&f, along_z ? gb : ga, along_z ? ga : gb, step, &edge[slot][j]);
                 }
+                edge_lo[slot] = b0;
+                edge_hi[slot] = b1 + 1;
             }
             #define PT(k, b) (&e[k][(u32)((b) - (cb - n)) & (FM_W - 1)])
             /* strips over runs of cells with all four corners in view */
-            #define CELL_OK(b) (PT(0, b)->ok & PT(1, b)->ok & PT(0, (b) + 1)->ok & PT(1, (b) + 1)->ok)
+#define CELL_OK(b) ((PT(0, b)->ok & PT(1, b)->ok & PT(0, (b) + 1)->ok & PT(1, (b) + 1)->ok) && \
+                    cell_covered((along_z ? (b) : ra) * step, (along_z ? ra : (b)) * step, step))
             s32 b = b0;
             while (b <= b1) {
                 while (b <= b1 && !CELL_OK(b)) ++b;
