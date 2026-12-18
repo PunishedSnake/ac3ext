@@ -63,29 +63,44 @@ vu1_far_start:
 	NOP                     isub VI06, VI01, VI12
 	NOP                     isubiu VI12, VI12, 1
 	NOP                     iaddiu VI10, VI00, 350
+	NOP                     iaddiu VI14, VI00, 16
+	NOP                     iand VI14, VI14, VI09
+xprime:
+	NOP                     lq VF06, 0(VI02)
+	NOP                     NOP
+	NOP                     NOP
+	NOP                     ibeq VI14, VI00, xfloat
+	NOP                     NOP
+	itof0.xyz VF06, VF06    NOP
+	NOP                     NOP
+	NOP                     NOP
+	NOP                     NOP
+xfloat:
+	mulax.xyz ACC, VF01, VF06x      NOP
+	madday.xyz ACC, VF02, VF06y     NOP
+	maddaz.xyz ACC, VF03, VF06z     NOP
+	maddw.xyz VF07, VF04, VF00w     lq VF06, 1(VI02)
+	NOP                     NOP
+	NOP                     NOP
+	NOP                     NOP
 xloop:
-	NOP					lq VF06, 0(VI02)
-	NOP					NOP
-	NOP					NOP
-	NOP					NOP
-	NOP					NOP
-	mulax.xyz ACC, VF01, VF06x		NOP
-	madday.xyz ACC, VF02, VF06y		NOP
-	maddaz.xyz ACC, VF03, VF06z		NOP
-	maddw.xyz VF07, VF04, VF00w		NOP
-	NOP					NOP
-	NOP					NOP
-	NOP					NOP
-	NOP					div Q, VF00w, VF07z
-	NOP					waitq
-	mulq.xy VF08, VF07, Q			NOP
-	mulq.w VF08, VF00, Q			NOP
-	addz.z VF08, VF00, VF07z		NOP
-	subz.z VF09, VF07, VF19z		NOP
-	mul.xy VF08, VF08, VF05			NOP
-	NOP					NOP
-	NOP					NOP
-	NOP					NOP
+; Bit 4 selects signed V4-16. Preload one vertex beyond the next
+; transform (maximum address 398, still inside VU RAM). A new origin
+; always re-primes. No speculative result is stored or divided.
+	NOP                     div Q, VF00w, VF07z
+	addz.z VF08, VF00, VF07z        ibeq VI14, VI00, xready
+	subz.z VF09, VF07, VF19z        NOP
+	itof0.xyz VF06, VF06            NOP
+xready:
+	NOP                     waitq
+	mulq.xy VF08, VF07, Q           NOP
+	mulq.w VF08, VF00, Q            NOP
+	mulax.xyz ACC, VF01, VF06x      NOP
+	madday.xyz ACC, VF02, VF06y     NOP
+	mul.xy VF08, VF08, VF05         NOP
+	maddaz.xyz ACC, VF03, VF06z     NOP
+	maddw.xyz VF07, VF04, VF00w     lq VF06, 2(VI02)
+	NOP                     NOP
 	addz.x VF08, VF08, VF05z		NOP
 	addw.y VF08, VF08, VF05w		NOP
 ; Other modes branch in the existing projection delay slots. Keep Q
@@ -150,7 +165,7 @@ xstore:
 	NOP					NOP
 xmore:
 	NOP                     lq VF04, 0(VI10)
-	NOP                     b xloop
+	NOP                     b xprime
 	NOP                     iaddiu VI10, VI10, 1
 ; ---- mode 1: a chunk of the tile's quads ----
 quads:

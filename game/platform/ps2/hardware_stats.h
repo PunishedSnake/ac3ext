@@ -19,6 +19,7 @@ static inline void flight_sample(FlightCost *cost, uint32_t elapsed)
 struct hardware_stats {
     FlightCost sim, build, submit, setup, ot, vuf, vif, send, active, idle;
     uint32_t deferred_flips, overlapped_flips;
+    uint32_t far_vertices, far_quads, ref_ticks, packed_saved;
     uint32_t vuf_ticks, vif_ticks, send_ticks;
     uint32_t arena_conflicts, arena_drains, arena_ticks, arena_max;
     uint32_t material_sent, material_saved, far_groups, far_tiles, snapshots;

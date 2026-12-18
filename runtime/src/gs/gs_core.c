@@ -316,20 +316,27 @@ void gsb_flush(void)
 #if defined(AC3_TEST_SCRIPT) && !defined(AC3_PROF_NATIVE) && !defined(AC3_NO_GS_CHECK)   /* (profiles measure the renderer, not its checker) */
     gs_packet_check(s_pkt[s_cur], s_n);
 #endif
+    /* Write back the new list while VIF1 consumes the immutable old
+     * list. Arena ownership is still retired only by gs_dma_wait. */
+#ifdef AC3_NATIVE_PS2
+    const uint32_t ref_start = prof_now();
+#endif
+    ref_writeback();
+#ifdef AC3_NATIVE_PS2
+    const uint32_t ref_elapsed = prof_now() - ref_start;
+    hw_stats.ref_ticks += ref_elapsed;
+#endif
     gs_dma_wait();
 #ifdef AC3_NATIVE_PS2
     /* No chain may start writing to the old front buffer before the flip. */
     if (s_flip_pending) flight_flip_commit(1);
 #endif
-    /* the referenced data too must be in memory, not in the data cache:
-     * written back once after it changes (gsb_ref_written), not per send */
 #ifdef AC3_NATIVE_PS2
     const uint32_t send_start = prof_now();
 #endif
-    ref_writeback();
     dma_channel_send_chain(DMA_CHANNEL_VIF1, s_pkt[s_cur], s_n, DMA_FLAG_TRANSFERTAG, 0);
 #ifdef AC3_NATIVE_PS2
-    hw_stats.send_ticks += prof_now() - send_start;
+    hw_stats.send_ticks += ref_elapsed + (prof_now() - send_start);
     hw_stats.packets++;
     hw_stats.send_qwords += s_n;
     hw_stats.ref_qwords += s_ref_qw;
@@ -784,4 +791,3 @@ void vram_store(int x, int y, int w, int h, const uint16_t *src, int stride)
 }
 
 extern uint32_t g_gs_readbacks;
-

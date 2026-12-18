@@ -52,11 +52,39 @@ static void sparse_rows(void)
     assert(mem_r32(out + 72 + 8) == K_END_TILES);
 }
 
+static void packed_refs(void)
+{
+    FtModel model = {.nv = 6};
+    for (int i = 0; i < 6; ++i)
+        s_vpool[i] = (FtVertex){-32768 + i, 32767 - i, -i, 1};
+    pack_model(&model);
+    FarVertexRef *ref = &s_packed[model.packed];
+    assert(model.packed == 1 && ref->tag == 0x30000003 && ref->nop == 0);
+    assert(ref->unpack == 0x6d060000 && !((uintptr_t)(ref+1) & 15));
+    assert(ref->address == ((uintptr_t)(ref+1) & 0x7ffffff0u));
+    s16 lanes[24];
+    memcpy(lanes, ref + 1, sizeof lanes);
+    for (int i = 0; i < 6; ++i) {
+        assert(lanes[4*i] == -32768+i && lanes[4*i+1] == 32767-i);
+        assert(lanes[4*i+2] == -i && lanes[4*i+3] == 1);
+    }
+    model.nv = 3;
+    pack_model(&model);
+    assert(!model.packed && s_pused == 5);
+    model.nv = 6;
+    s_pused = 4093;
+    pack_model(&model);
+    assert(!model.packed && s_pused == 4093);
+    s_pused = 1;
+    memset(s_vpool, 0, 6*sizeof *s_vpool);
+}
+
 static void coverage(void)
 {
     /* 32 tiles per band in either scan direction, plus one tile at the
      * boundary. Never publish a partial band after exhausting the list. */
     for (int reverse = 0; reverse < 2; ++reverse) {
+        memset(s_sizes, 0, sizeof s_sizes);
         memset(s_vband, 0xff, sizeof s_vband);
         FtPick p = { 0, 0, FT_VBANDS };
         for (u32 j = 0; j < 2048; ++j) {
@@ -65,6 +93,8 @@ static void coverage(void)
             if (k >= 0) s_vtile[k].nv = i;
         }
         assert(p.count == FT_VTILES && p.first_missing == 32);
+        for (u32 b = 0; b < FT_VBANDS; ++b)
+            assert(s_sizes[b] == (b < 32 ? 32 : 0));
         u32 seen[FT_VTILES] = {0};
         for (u32 b = 0; b < p.first_missing; ++b)
             for (u32 k = s_vband[b]; k != 0xffff; k = s_vnext[k]) {
@@ -370,6 +400,7 @@ int main(void)
     models_sync(1,2,3);
     assert(!s_model[1].addr && retired == 1);
     sparse_rows();
+    packed_refs();
     coverage();
     bands();
     streams();

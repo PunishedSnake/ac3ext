@@ -44,6 +44,8 @@ int g_vu_small_groups = 1;
 int g_vu_near_grid = 1;
 int g_vu_far_first_chunk = 1;
 int g_vu_far_banks = 1;
+int g_far_mmi_tags = 1;
+int g_far_tight_bounds = 1;
 /* Keep VU IDs stable while skipping unused page, palette and mip work. */
 static inline unsigned vuf_used(const FarVuTile *tiles, int n, unsigned nm)
 {
@@ -107,7 +109,7 @@ static int vuf_group(const FarVuTile *t, int n, uint32_t chunk, uint32_t *count)
     uint32_t total = t->nq;
     int k = 1;
     if (g_vu_small_groups && t->nv && t->nv <= 24 && total && total <= 8 && total < chunk) {
-        while (k < n && t[k].nv == t->nv && t[k].fade == t->fade &&
+        while (k < n && t[k].nv == t->nv && t[k].packed == t->packed && t[k].fade == t->fade &&
                t[k].nq && t[k].nq <= chunk - total &&
                VUF_VTX + (k + 1) * t->nv <= VUF_ORIGINS) {
             total += t[k++].nq;
@@ -359,7 +361,8 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
     hw_stats.material_saved += materials - sent;
 #endif
     s_n += 1 + VUF_CONSTS + sent;
-    /* Absolute GS 12.4 coordinates, one extra pixel on every side.
+    /* Absolute GS 12.4 coordinates. Keep the near grid's full pixel
+     * margin and one subpixel beyond the far scissor's exclusive edge.
      * Output ends before 1022 even at the largest chunk size. */
     _Static_assert(613 + VUF_CHUNK * 14 < 1022 && 613 + VUF_CHUNK_D * 27 < 1022, "clip bounds");
     room(3);
@@ -368,10 +371,11 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
     const HiresTarget *target = &s_hr[s_hr_draw];
     const int bx = txx((1024 + target->x) << 4), by = txy((1024 + target->y) << 4);
     float *limits = (float *)&bounds[1];
-    limits[0] = bx + 16 * (int)(s_scissor2 & 2047) - 16;
-    limits[1] = by + 16 * (int)((s_scissor2 >> 32) & 2047) - 16;
-    limits[4] = bx + 16 * (int)((s_scissor2 >> 16) & 2047) + 32;
-    limits[5] = by + 16 * (int)((s_scissor2 >> 48) & 2047) + 32;
+    const int pad = g_far_tight_bounds && !s_vuf_near && s_scissor2 != ~0ull ? 1 : 16;
+    limits[0] = bx + 16 * (int)(s_scissor2 & 2047) - pad;
+    limits[1] = by + 16 * (int)((s_scissor2 >> 32) & 2047) - pad;
+    limits[4] = bx + 16 * (int)((s_scissor2 >> 16) & 2047) + 16 + pad;
+    limits[5] = by + 16 * (int)((s_scissor2 >> 48) & 2047) + 16 + pad;
     limits[2] = limits[3] = limits[6] = limits[7] = 0;
     s_n += 3;
     if (s_vuf_dblk >= 0) {
@@ -397,6 +401,8 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
 #ifdef AC3_NATIVE_PS2
         hw_stats.far_groups++;
         hw_stats.far_tiles += group;
+        hw_stats.far_vertices += group * tl->nv;
+        hw_stats.far_quads += total;
 #endif
         const uint32_t first = group > 1 ? total : vuf_first(tl, chunk);
         const int inline_first = group > 1 || (first && ((uintptr_t)tl->quads & 15));
@@ -409,7 +415,7 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
         float *o = (float *)&h[1];
         o[0] = tl->o[0]; o[1] = tl->o[1]; o[2] = tl->o[2]; o[3] = tl->fade ? 1.0f : 0.0f;
         uint32_t *cnt = (uint32_t *)&h[2];
-        cnt[0] = tl->nv; cnt[1] = first; cnt[2] = first ? 2u * group + near_grid : near_grid ? 3 : 0; cnt[3] = matbase | bank;
+        cnt[0] = tl->nv; cnt[1] = first; cnt[2] = first ? 2u * group + near_grid : near_grid ? 3 : 0; cnt[3] = matbase | bank | (tl->packed ? 16u : 0u);
         s_n += 3;
         if (group > 1) {
             vif_qword(&s_pkt[s_cur][s_n++], VIF_NOP, VIF_NOP, VIF_NOP,
@@ -420,8 +426,41 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
                 v[3] = o[3];
             }
         }
-        for (int i = 0; i < group; ++i)
-            dma_ref(f->arena_bit, tl[i].verts, (int)tl->nv, VIF_NOP, VIF_UNPACK_V4_32(tl->nv, (VUF_VTX + i * tl->nv)));
+        if (tl->packed) {
+            /* room() reserved the entire group, including CNT and REF tags.
+             * Close the origin block once, then emit adjacent REF templates. */
+            cnt_close();
+            for (int i = 0; i < group; ++i) {
+                const uint32_t dest = VUF_VTX + i * tl->nv;
+                qword *tag = &s_pkt[s_cur][s_n++];
+#ifdef _EE
+                if (g_far_mmi_tags) {
+                    /* PCPYLD puts the destination in bits 96..105. Both
+                     * operands of the 128-bit copy are qword aligned. */
+                    __asm__ volatile(
+                        "lq $8, 0(%0)\n"
+                        "pcpyld $9, %2, $0\n"
+                        "por $8, $8, $9\n"
+                        "sq $8, 0(%1)\n"
+                        : : "r"(tl[i].verts), "r"(tag), "r"((uint64_t)dest << 32)
+                        : "$8", "$9", "memory");
+                    continue;
+                }
+#endif
+                FarVertexRef ref = *(const FarVertexRef *)tl[i].verts;
+                ref.unpack |= dest;
+                memcpy(tag, &ref, sizeof ref);
+            }
+            s_cnt = s_n++;
+            s_ref_pending |= f->arena_bit;
+            s_ref_qw += group * (tl->nv / 2);
+#ifdef AC3_NATIVE_PS2
+            hw_stats.packed_saved += group * (tl->nv / 2);
+#endif
+        } else {
+            for (int i = 0; i < group; ++i)
+                dma_ref(f->arena_bit, tl[i].verts, (int)tl->nv, VIF_NOP, VIF_UNPACK_V4_32(tl->nv, (VUF_VTX + i * tl->nv)));
+        }
         if (inline_first) {
             uint32_t *x = (uint32_t *)&s_pkt[s_cur][s_n];
             *x++ = VIF_UNPACK(0x6E, words, 1, VUF_QUADS);

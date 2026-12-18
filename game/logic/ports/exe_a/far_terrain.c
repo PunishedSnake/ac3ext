@@ -65,11 +65,32 @@ typedef struct { u32 w[13]; u16 depth; u8 n, fade; u16 frac[4]; u16 vz[4]; } Far
  * costs more to unpack than to project). */
 typedef struct { float x, y, z, w; } __attribute__((aligned(16))) FtVertex;   /* (a VU0 vector) */
 typedef struct { u8 idx[4]; u32 uv0, uv1, uv23, rgbc, col[3]; } FtQuad;
-typedef struct { u32 addr, v0, q0; u16 nv, nq, flat_count; u8 mat_over, material_mask; } FtModel;
+typedef struct { u32 addr, v0, q0; u16 nv, nq, flat_count, packed; u8 mat_over, material_mask; } FtModel;
 #define FT_VPOOL 24576
 #define FT_QPOOL 16384
 static FtModel s_model[512];
 static FtVertex s_vpool[FT_VPOOL];
+/* A bounded secondary pool. Keep floats for the EE and odd-length runs.
+ * Index zero means fallback. Both pools retire under models_sync. */
+static FarVertexRef s_packed[4096] __attribute__((aligned(64)));
+static u32 s_pused = 1;
+int g_far_packed = 1;
+static void pack_model(FtModel *m)
+{
+    const u32 n = m->nv;
+    m->packed = 0;
+    if (!g_far_packed || (n & 1) || !n || s_pused + 1 + n/2 > 4096) return;
+    m->packed = (u16)s_pused;
+    FarVertexRef *ref = &s_packed[s_pused];
+    *ref = far_vertex_ref((uintptr_t)(ref + 1), n);
+    for (u32 i = 0; i < n; i += 2) {
+        const FtVertex *v = &s_vpool[m->v0 + i];
+        const s16 pair[8] = {(s16)v[0].x,(s16)v[0].y,(s16)v[0].z,1,
+                             (s16)v[1].x,(s16)v[1].y,(s16)v[1].z,1};
+        memcpy(&ref[1+i/2], pair, sizeof pair);
+    }
+    s_pused += 1 + n/2;
+}
 /* EE reads the same packed words as VU1. Flat quads decode first. */
 static u32 s_vq[FT_QPOOL][FAR_VU_QUAD_WORDS] __attribute__((aligned(16)));   /* the same quads as words for VU1 (ac3/far_vu.h) */
 static float s_qc[FT_QPOOL][3];                 /* each quad's centre (model space) */
@@ -106,6 +127,7 @@ static const FtModel *model_of(u32 index, u32 addr)
         v[2].x = (s16)w2; v[2].y = (s16)(w2 >> 16); v[2].z = (s16)w4;
         v[0].w = v[1].w = v[2].w = 1.0f;
     }
+    pack_model(m);
     s_vused += nverts;
     for (u32 gouraud = 0; gouraud < 2; ++gouraud) {
         const u32 list = mem_r32(addr + (gouraud ? 16 : 12)), stride = gouraud ? 48u : 36u;
@@ -168,6 +190,7 @@ static void models_sync(u32 grid, u32 models, u32 table)
     s_key[0] = grid; s_key[1] = models; s_key[2] = table;
     for (u32 i = 0; i < 512; ++i) s_model[i].addr = 0;
     s_vused = s_qused = 0;
+    s_pused = 1;
     s_nmat = 0;
     ++s_nvc_gen;
 }
@@ -382,6 +405,7 @@ int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz)
         s_nslot[s_nbuf][s_nn++] = (u16)entries[0];
         t->o[0] = (float)ox; t->o[1] = (float)oy; t->o[2] = (float)oz;
         t->fade = (float)oz + FT_TILE_REACH > fr->fade_from;
+        t->packed = 0;
         t->verts = &s_vpool[m->v0].x; t->nv = m->nv;
         t->quads = (const uint32_t *)quads[0]; t->nq = m->nq;
         return 1;
@@ -409,6 +433,7 @@ int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz)
         s_nslot[s_nbuf][s_nn++] = (u16)entries[k];
         t->o[0] = (float)ox; t->o[1] = (float)oy; t->o[2] = (float)oz;
         t->fade = (float)oz + FT_TILE_REACH > fr->fade_from;
+        t->packed = 0;
         t->verts = &s_vpool[m->v0].x; t->nv = m->nv;
         t->quads = direct[k] ? (const uint32_t *)quads[first[k]]
                               : (const uint32_t *)s_nquad[s_nbuf][cursor[k]];
@@ -450,7 +475,25 @@ static FtScratch *s_ee;
  * immutable and fall back to the original model for a whole tile on overflow. */
 int g_far_variety = 1;
 int g_far_detail_cache = 1;
-static struct { s16 x, z; u16 index; } s_cell[FT_VTILES];
+/* Only transient CPU lists live here. The guest owns the first KiB.
+ * No pointer to this workspace may survive the terrain walk. */
+typedef struct {
+    struct { s16 x, z; u16 index; } cells[FT_VTILES];
+    u16 sizes[FT_VBANDS], heads[FT_VBANDS], next[FT_VTILES];
+} FtWork;
+_Static_assert(sizeof(FtWork) <= 15*1024, "terrain scratch overflow");
+static FtWork s_regular;
+#ifdef _EE
+int g_far_scratch = 1;
+int g_far_row_vu0 = 1;
+#define FT_WORK (g_far_scratch ? (FtWork *)0x70000400u : &s_regular)
+#else
+#define FT_WORK (&s_regular)
+#endif
+#define s_cell (FT_WORK->cells)
+#define s_sizes (FT_WORK->sizes)
+#define s_vband (FT_WORK->heads)
+#define s_vnext (FT_WORK->next)
 
 /* A one-quad cell would otherwise occupy four quad slots for alignment.
  * Retain its complete DMA line until the same scene buffer comes back.
@@ -525,7 +568,7 @@ static void vary_detail(FarVuTile *tile, u32 slot, u32 buf, u32 *end)
 
 static FarVuTile s_vtile[FT_VTILES], s_vsorted[2][FT_VTILES];
 static FarVuFrame s_vframe[2];
-static u16 s_vband[FT_VBANDS], s_vnext[FT_VTILES];
+
 /* Empty lists use the address only to identify the owning frame. */
 static u32 s_owner[2];
 static u16 s_bucket_head[FT_BUCKETS];
@@ -543,10 +586,12 @@ static inline int pick_slot(FtPick *p, u32 band)
         const u32 lost = AC3_MAX(band, p->deepest);
         if (lost < p->first_missing) p->first_missing = lost;
         if (band >= p->deepest) return -1;
+        --s_sizes[p->deepest];
         slot = s_vband[p->deepest];
         s_vband[p->deepest] = s_vnext[slot];
     }
     if (band > p->deepest) p->deepest = band;
+    ++s_sizes[band];
     s_vnext[slot] = s_vband[band];
     s_vband[band] = (u16)slot;
     return (int)slot;
@@ -812,13 +857,17 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
     FtPick pick = { 0, 0, FT_VBANDS };
     const float band_width = (farthest - pick_from + 1.0f) / FT_VBANDS;
     const float band_scale = 1.0f / band_width;
-    if (vu) for (u32 i = 0; i < FT_VBANDS; ++i) s_vband[i] = 0xFFFF;
+    if (vu) for (u32 i = 0; i < FT_VBANDS; ++i) { s_vband[i] = 0xFFFF; s_sizes[i] = 0; }
     if (!vu) for (u32 i = 0; i < FT_BUCKETS; ++i) s_bucket_head[i] = 0xFFFF;
     s_page_count = 0;
 
     const s32 cx = floor_div(camX, FT_TILE) + 128, cz = floor_div(camZ, FT_TILE) + 128;
     const s32 span = (s32)reach / FT_TILE + 2;
     const float ry = (float)(lift - camY), my = ry - FT_TILE_MIDDLE;
+    /* X, Y, Z of the tile middle and depth of the origin. Keep
+     * per-tile edge tests and the projection on the original scalar path. */
+    const FtVertex bias = {r[0][1]*my, r[1][1]*my, r[2][1]*my, r[2][1]*ry};
+    const FtVertex slope = {r[0][2], r[1][2], r[2][2], r[2][2]};
     /* Row by row: each test below is linear in the tile's X offset, so the
      * tiles that can pass them form one run per row; only that run is
      * visited (the square around the camera is mostly behind or beside it). */
@@ -829,18 +878,34 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
             if (half <= 0.0f) continue;
             float lo = -sqrtf(half), hi = -lo;
             /* depth: nearest - margin <= r20 rx + (r21 ry + r22 rz) < farthest */
-            const float d0 = r[2][1] * ry + r[2][2] * rz;
+            FtVertex row;
+#ifdef _EE
+            if (g_far_row_vu0) {
+                union { float f; u32 u; } z = {rz};
+                __asm__ volatile(
+                    "lqc2 $vf1, 0(%1)\n"
+                    "lqc2 $vf2, 0(%2)\n"
+                    "qmtc2 %3, $vf3\n"
+                    "vmulx.xyzw $vf4, $vf2, $vf3x\n"
+                    "vadd.xyzw $vf4, $vf4, $vf1\n"
+                    "sqc2 $vf4, 0(%0)\n"
+                    : : "r"(&row), "r"(&bias), "r"(&slope), "r"(z.u) : "memory");
+            } else
+#endif
+            row = (FtVertex){bias.x + slope.x*rz, bias.y + slope.y*rz,
+                             bias.z + slope.z*rz, bias.w + slope.w*rz};
+            const float d0 = row.w;
             clip_run(&lo, &hi, r[2][0], d0, pick_to);
             clip_run(&lo, &hi, -r[2][0], -d0, -pick_from);
             /* sides: |vx| <= vz tan_x + reach sec_x, vx and vz at the tile middle */
-            const float x0 = r[0][1] * my + r[0][2] * rz, z0 = r[2][1] * my + r[2][2] * rz;
+            const float x0 = row.x, z0 = row.z;
             const float m = FT_TILE_REACH * sec_x;
             clip_run(&lo, &hi, r[0][0] - tan_x * r[2][0], x0 - tan_x * z0, m);
             clip_run(&lo, &hi, -r[0][0] - tan_x * r[2][0], -x0 - tan_x * z0, m);
             /* Reject whole offscreen spans in steep banks too. Retain the
              * padded endpoint tiles and exact per-tile tests below. */
             if (lo > hi) continue;
-            const float y0 = r[1][1] * my + r[1][2] * rz;
+            const float y0 = row.y;
             const float margin = FT_TILE_REACH * sec_y + 4.0f;
             clip_run(&lo, &hi, r[1][0] - tan_y * r[2][0], y0 - tan_y * z0, margin);
             clip_run(&lo, &hi, -r[1][0] - tan_y * r[2][0], -y0 - tan_y * z0, margin);
@@ -884,7 +949,9 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
                     vt->local_mats = m->mat_over;
                     vt->material_mask = m->mat_over ? 0 : m->material_mask;
                     vt->fade = 0;   /* finalised once coverage is known */
-                    vt->verts = &s_vpool[m->v0].x; vt->nv = m->nv;
+                    vt->packed = g_far_packed && m->packed;
+                    vt->verts = vt->packed ? (const void *)&s_packed[m->packed] : (const void *)&s_vpool[m->v0];
+                    vt->nv = m->nv;
                     vt->quads = (const uint32_t *)s_vq[m->q0]; vt->nq = m->nq;
                     st_verts += m->nv; st_quads += m->nq;
                     continue;
@@ -1017,12 +1084,23 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
         fr->fade_from = fade_from; fr->farthest = farthest;
         for (u32 i = 0; i < s_nmat; ++i) { fr->mat_key[i] = s_mat_key[i]; fr->mat_op[i] = s_mat_op[i]; }
         fr->nmat = s_nmat;
-        if (g_far_variety && tv_level()) {
-            ++s_detail_frame;
-            u32 end = NQ_MAX;
-            for (u32 b = 0; b < pick.first_missing; ++b)
-                for (u32 i = s_vband[b]; i != 0xFFFF; i = s_vnext[i])
-                    vary_detail(&s_vtile[i], i, buf, &end);
+        /* Reserve bands backwards, fill each forwards. Variation still
+         * favours the nearest cells and ties retain their original order. */
+        const int varied = g_far_variety && tv_level();
+        if (varied) ++s_detail_frame;
+        u32 end = NQ_MAX;
+        for (u32 b = 0; b < pick.first_missing; ++b) n_out += s_sizes[b];
+        u32 cursor = n_out;
+        for (u32 b = 0; b < pick.first_missing; ++b) {
+            cursor -= s_sizes[b];
+            FarVuTile *dst = &s_vsorted[buf][cursor];
+            for (u32 i = s_vband[b]; i != 0xFFFF; i = s_vnext[i], ++dst) {
+                *dst = s_vtile[i];
+                if (varied) vary_detail(dst, i, buf, &end);
+                dst->fade = dst->o[2] + FT_TILE_REACH > fade_from;
+            }
+        }
+        if (varied) {
             /* Submit adjacent cache lines in order before testing the range limit. */
             for (u32 w = 0; w < 16; ++w) {
                 u32 bits = s_detail_dirty[w];
@@ -1041,12 +1119,6 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
             if (total > g_quad_peak) g_quad_peak = total;
             if (detail) display_far_range(&s_nquad[buf][end], detail * sizeof s_nquad[0][0]);
         }
-        for (s32 b = (s32)pick.first_missing - 1; b >= 0; --b)
-            for (u32 i = s_vband[b]; i != 0xFFFF; i = s_vnext[i]) {
-                FarVuTile *dst = &s_vsorted[buf][n_out++];
-                *dst = s_vtile[i];
-                dst->fade = dst->o[2] + FT_TILE_REACH > fade_from;
-            }
         display_far_list(ot_entry, &s_owner[buf], 0);   /* (the mesh's) */
         const u32 base = (mem_r32(world + 16) + 4) & 0xFFFFFFu;
         const u32 slot = fr->fog && !(mem_r32(world) & 0x200u)

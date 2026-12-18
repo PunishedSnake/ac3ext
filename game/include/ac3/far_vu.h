@@ -2,7 +2,7 @@
  * ac3/far_vu.h - the far terrain rings (view distance option) for VU1.
  *
  * game/logic/ports/exe_a/far_terrain.c picks the tiles past the game's
- * terrain cut and hands them over as they are: each tile's model (float
+ * terrain cut and hands them over as they are: each tile's model (float or signed 16-bit
  * vertices, quads as words) and its origin in view space. The renderer
  * (runtime/src/gs/gs_vu1_far.c, runtime/src/vu/vu1_far.vsm) projects,
  * culls, depth-cues and fades them on VU1. Shared by both sides.
@@ -33,12 +33,23 @@ typedef struct {
  * the vertex whose depth sets the cue << 8 | its material (FarVuFrame). */
 #define FAR_VU_QUAD_WORDS 9
 
+/* Immutable REF + signed UNPACK for an even vertex count. Only the VU
+ * destination changes in grouped submissions. No live DMA links here. */
+typedef struct { uint32_t tag, address, nop, unpack; } FarVertexRef;
+static inline FarVertexRef far_vertex_ref(uintptr_t data, uint32_t nv)
+{
+    FarVertexRef ref = {0x30000000u | (nv / 2), (uint32_t)data & 0x7ffffff0u,
+                        0, 0x6d000000u | ((nv & 255u) << 16)};
+    return ref;
+}
+
 typedef struct {
     float o[3];                    /* the tile's origin in view space */
     uint8_t local_mats;           /* map overflow: use material ids local to each run */
     uint8_t material_mask;         /* live global IDs, zero for local/unspecified */
-    uint16_t fade;                 /* 1: it reaches into the fading stretch */
-    const float *verts;            /* nv x (x, y, z, 1), 16-byte aligned */
+    uint8_t packed;               /* verts points at a FarVertexRef followed by signed V4-16 */
+    uint8_t fade;                 /* 1: it reaches into the fading stretch */
+    const void *verts;            /* nv x (x, y, z, 1), 16-byte aligned */
     uint32_t nv;
     const uint32_t *quads;         /* nq x FAR_VU_QUAD_WORDS */
     uint32_t nq;

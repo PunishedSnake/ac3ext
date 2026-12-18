@@ -61,7 +61,7 @@ void spu2_report(void);
 extern u8 g_ram[];                 /* guest RAM, shared with the runtime GPU */
 /* The PS1 scratchpad (1 KB of fast RAM at 0x1F800000) lives in the EE's own
  * 16 KB scratchpad RAM (0x70000000, one-cycle access, never in the data
- * cache's way). Nothing else here uses it. */
+ * cache's way). Far terrain uses the next 8448 bytes for CPU lists. */
 #define EE_SCRATCHPAD ((u8 *)0x70000000u)
 
 /* Once per field: deferred memory card writes, and a heartbeat in the log
@@ -142,6 +142,8 @@ static void on_field(void)
                hw_stats.fb_changes, hw_stats.fb_same_blank);
         report_flight("tick", &hw_stats.sim);
         report_flight("view+draw", &hw_stats.build);
+        rt_log("terrain input vertices/quads %u/%u packed qwords saved %u REF writeback ticks %u\n",
+               hw_stats.far_vertices, hw_stats.far_quads, hw_stats.packed_saved, hw_stats.ref_ticks);
         report_flight("submit", &hw_stats.submit);
         report_flight("active submit", &hw_stats.active);
         report_flight("submit blank wait", &hw_stats.idle);
