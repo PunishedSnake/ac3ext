@@ -35,6 +35,7 @@ struct hardware_stats {
     uint32_t prefetch_queued, prefetch_hits, prefetch_late, prefetch_errors, prefetch_max;
     uint32_t model_ee, strip_quads, palette_moves, page_hits, page_misses;
     uint32_t model_vu, native_peak, native_in, native_drawn, terrain_converted;
+    uint32_t mip_asks, mip_builds[3];   /* terrain page mip levels asked for; built: new, page changed, evicted (gs_imgcache.c) */
 };
 extern struct hardware_stats hw_stats;
 uint32_t prof_now(void);

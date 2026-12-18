@@ -166,8 +166,14 @@ static void pace_field(void)
          * sound and the voices ran dry every couple of seconds. Not past a
          * second (a load: nothing streams through it), and only while the
          * voices' ring has room (machine.c, spu2.c). */
+        /* (Not in test-script builds: there the drive follows the game's
+         * field clock only, so the game state at a field does not depend on
+         * how fast the build ran: A/B comparisons and goldens stay exact.
+         * AC3_REALTIME_CD keeps it.) */
+#if !defined(AC3_TEST_SCRIPT) || defined(AC3_REALTIME_CD)
         extern void psx_cd_catch_up(int fields);
         if (-ahead <= 60) psx_cd_catch_up(-ahead);
+#endif
         s_due = s_vsyncs;
     }
     const uint32_t start = prof_now();

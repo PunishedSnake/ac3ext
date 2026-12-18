@@ -638,6 +638,11 @@ static int tex_bind(const RasterState *rs, const PrimState *p, const int *u, con
  * the palette's colours, not which index is which). Made again when the
  * page's VRAM changes. Levels 1-3 of the page, or 2-3 under an HD page
  * (whose level 1 is the page itself). */
+/* 1: the levels' texels by table (mip_down4); 0: mip_down (the old path) */
+#ifndef AC3_MIP_TABLE
+#define AC3_MIP_TABLE 1
+#endif
+int g_mip_table = AC3_MIP_TABLE;
 static int pmip_find(int tpx, int tpy, int ckey, uint32_t ver, int e[3])
 {
     e[0] = e[1] = e[2] = -1;
@@ -674,12 +679,14 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
         return 1;
     }
     const uint32_t ver = page_version(tpx, tpy, 0);
-    int e[3], have = 1;
+    int e[3], have = 1, why = 0;   /* (why rebuilt: 1 the page changed, 2 a level was evicted, 0 new) */
     if (memo[mh].x == tpx && memo[mh].y == tpy && memo[mh].k == ckey) {
         for (int l = 0; l < 3; l++) {
             const ImgEnt *g = &s_imgc[memo[mh].e[l]];
             if (!g->valid || g->gen != memo[mh].gen[l] || g->depth != 8 || g->ver != ver ||
-                g->x != tpx || g->y != tpy || g->h != ckey || g->w != l + 1) { have = 0; break; }
+                g->x != tpx || g->y != tpy || g->h != ckey || g->w != l + 1) {
+                have = 0; why = g->valid && g->gen == memo[mh].gen[l] && g->ver != ver ? 1 : 2; break;
+            }
         }
         if (have)
             for (int l = 0; l < 3; l++) {
@@ -689,6 +696,10 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
             }
     } else have = 0;
     if (!have) have = pmip_find(tpx, tpy, ckey, ver, e);
+#ifdef AC3_NATIVE_PS2
+    ++hw_stats.mip_asks;
+    if (!have) ++hw_stats.mip_builds[why];
+#endif
     if (!have) {
         static uint16_t page[64 * 256] __attribute__((aligned(16)));
         static uint8_t lv[2][128 * 128 / 2] __attribute__((aligned(16)));
@@ -707,7 +718,20 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
         int w = 256;
         for (int l = 0; l < 3; l++) {
             uint8_t *dst = lv[l & 1];
-            mip_down(2, src, w, w, dst, pal);
+            if (g_mip_table) mip_down4(src, w, w, dst, pal);   /* (mip_down's bytes by table, gs_mip.h) */
+            else mip_down(2, src, w, w, dst, pal);
+#if defined(AC3_TEST_SCRIPT) && !defined(AC3_NO_MIP_CHECK)
+            {   /* the check: the rule itself on the same page, compared */
+                static uint8_t ref[128 * 128 / 2];
+                static uint32_t checked, differ;
+                mip_down(2, src, w, w, ref, pal);
+                ++checked;
+                if (memcmp(ref, dst, (size_t)(w / 2) * (size_t)(w / 2) / 2)) {
+                    if (differ++ < 8) rt_log("mip check: page %d,%d palette %d level %d differs\n", tpx, tpy, ckey, l + 1);
+                }
+                if (!(checked & 255)) rt_log("mip check: %u levels, %u differ, %u keys worked out\n", checked, differ, s_mip4_misses);
+            }
+#endif
             w /= 2;
             const int order = l == 0 ? 5 : l == 1 ? 3 : 1;   /* (PSMT4 128x128, 64x64, 32x32: k_ishape) */
             const int off = imgc_alloc(order);

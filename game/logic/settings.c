@@ -128,7 +128,8 @@ int settings_format(char *buf, int size)
     int n = snprintf(buf, (size_t)size, "# Ace Combat 3: Electrosphere Re-Sublimation settings\n"
                                         "# (also changed in game: OPTIONS, DISPLAY and EXTRAS)\n");
     for (int i = 0; i < SETTING_COUNT && n < size; i++)
-        n += snprintf(buf + n, (size_t)(size - n), "%s=%d\n", k_settings[i].key, g_setting[i]);
+        if (i != SET_RESEARCH_MISSION)   /* (a test-only redirect: for the run it was set for, never saved) */
+            n += snprintf(buf + n, (size_t)(size - n), "%s=%d\n", k_settings[i].key, g_setting[i]);
     return n < size ? n : size - 1;
 }
 

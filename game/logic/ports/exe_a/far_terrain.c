@@ -1152,7 +1152,11 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
     const u32 t_mesh = ft_cycles();   /* (the mesh is not the tiles' budget) */
     far_mesh(ot_entry, buf, r, camX, camY, camZ, lift, h, ofx, ofy, squeeze, dqa, dqb, fog_k, far_colour,
              cover - 2048.0f, (float)FT_CUT * k_mesh[rings], tan_x, tan_y);
-#ifdef _EE
+/* Test-script builds keep the full reach: the reach follows the EE time a
+ * frame took, so a faster build would draw a different picture and A/B
+ * comparisons could not tell a real change from a speed change (and the
+ * checks there slow the EE down). AC3_ADAPTIVE_REACH turns it back on. */
+#if defined(_EE) && (!defined(AC3_TEST_SCRIPT) || defined(AC3_ADAPTIVE_REACH))
     if (new_tick) {
         /* Flight always targets two fields. Never learn sustained overload
          * as the new cadence. Only apply pressure if tiles cost >= 1 ms. */

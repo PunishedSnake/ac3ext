@@ -134,6 +134,8 @@ static void on_field(void)
                hw_stats.ref_qwords, hw_stats.snapshots, hw_stats.w_blits);
         rt_log("terrain arena conflicts/drains %u/%u total/peak us %u/%u\n",
                hw_stats.arena_conflicts, hw_stats.arena_drains, hw_stats.arena_ticks / 295, hw_stats.arena_max / 295);
+        rt_log("terrain mips asked %u, built new/page changed/evicted %u/%u/%u\n", hw_stats.mip_asks,
+               hw_stats.mip_builds[0], hw_stats.mip_builds[1], hw_stats.mip_builds[2]);
         rt_log("paced fields %u, extra CD ticks %u, flight pairs regular/short/late %u/%u/%u\n",
                hw_stats.paced_fields, hw_stats.extra_cd_ticks, hw_stats.regular_pairs,
                hw_stats.short_pairs, hw_stats.late_pairs);

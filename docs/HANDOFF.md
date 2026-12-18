@@ -61,6 +61,7 @@ gcc $flags tools/tests/render_walk.c -o /tmp/render_walk
 python3 tools/tests/ps2_runtime_regression.py
 python3 tools/tests/vu_strip.py
 python3 tools/tests/harness/test_render_routes.py
+gcc -O2 -Iruntime/src/gs tools/tests/mip_lut.c -o /tmp/mip_lut && /tmp/mip_lut
 ```
 
 [Build 166](https://github.com/PunishedSnake/ac3ext/actions/runs/50287176200)

@@ -68,10 +68,22 @@ is checked against it while the game runs, and reports in the log:
 | XA resampler | the phase the run path sets against the frame loop's | `XA resampler check` | `AC3_NO_SPU_CHECK` |
 | PCM stream | each half buffer against the old frame-by-frame fill | `stream check` | (always in test builds) |
 | VRAM image | the EE's image of PS1 VRAM against the GS | `vram store:` | `AC3_NO_VRAM_CHECK` |
+| Terrain page mip levels | each level made by table (`mip_down4`) against `mip_down` (gs_mip.h) | `mip check: N levels, M differ` | `AC3_NO_MIP_CHECK` |
 
 The checks cost EE time, which moves the frame pacing of a mode running
 near its field budget (legacy mode): compare runs of the same build
 configuration.
+
+Test-script builds also take the game off real time, so the game state and
+the picture at a field do not depend on how fast the build runs (the full
+list: docs/RENDER_CONTRACT.md, "Time"): the far terrain keeps its full
+reach (`AC3_ADAPTIVE_REACH` brings back the reach that shrinks when frames
+run long) and the CD does not stream on for fields the game fell behind
+(`AC3_REALTIME_CD` brings that back). Normal and console builds keep both.
+
+Host tests (no PS2): `tools/tests/mip_lut.c` (the mip table against the
+rule over 1,800 random levels; build line at its top), and the ones in
+docs/HANDOFF.md.
 
 ## Profiling
 

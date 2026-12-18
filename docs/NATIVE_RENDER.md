@@ -127,3 +127,71 @@ nearer than that (subdivided, clipped) stay on the game's path.
   last quad unpacked where nothing reads them) and drawn in one VU1 call
   (`vu1_far.vsm` mode 2: transform, then the quads). Near tiles with terrain
   variety use their kept quads (NvCache in far_terrain.c).
+
+## Removing the PS1 layer (plan, December 2026)
+
+Rules for every stage: docs/RENDER_CONTRACT.md (one renderer: name what a
+change touches, one source for shared rules, loud limits, old paths
+selectable, exact A/B, combinations of switches).
+
+**Qualification of the native renderer** (`d1ac352` reference against
+`a6c7180`, `render_ab.py`, turn/dive/fire at 4x and 8x plus legacy): with
+the game taken off real time in test builds (far reach and CD catch-up,
+see the contract), turn, dive and fire match exactly in RAM, VRAM and both
+targets at 4x and 8x. Legacy matches in RAM and differs in two pixels by
+one step: the VU1 model path (`g_native_vu_models`) against EE emission, a
+thin textured object (stage 3). With the texture cache on (the normal
+settings) the VU1 model path never runs: every model polygon goes the EE
+way (stage 3).
+
+**Where the EE time goes** in combat (Mission 1 `fire`, VIEW DISTANCE 2 at
+full reach, test build with the checks off, PCSX2, PC-sampled, before
+stage 1): waiting for the vertical blank 36% (`wait_vsync` 22% and the
+pacing loop inlined in `gsb_present` 13%); terrain page mip levels 15%
+(`mip_down`) plus 3.5% reading their pages back (`vram_read`); CD audio
+about 9% (`xa_resample_out` 3.4, `dev_audio_submit` 2.9, `read_next` 1.6,
+`dev_spu_pump` 0.7, `stream_fill` 0.5); the view distance's own work about
+16% (`tv_quad` 7.7, `far_terrain` 4.5, `vuf_batch` 2, `haze_slot_of` 1.8);
+EE polygon emission about 4% (`native_draw_list_body`, `tex_bind`).
+Earlier figures (70% idle) came from test builds whose far reach had
+shrunk to about half: this is the first measurement at full reach.
+
+Stages, largest measured first:
+
+1. **Terrain page mip levels.** The levels of a 4-bit terrain page are
+   made per page and palette position; per 300 frames ~400 are new and
+   250-580 rebuilt after eviction (the `terrain mips` heartbeat line), each
+   three reductions of a 256x256 page read back from PS1 VRAM.
+   - 1a, done: `mip_down4` (gs_mip.h) gives `mip_down`'s bytes from a table
+     per palette (a 2x2 block's result depends only on its four indices);
+     16x faster on the host, exact (host test, and the `mip check` in test
+     builds). In PCSX2 the frame is then limited by VU1/VIF at full reach,
+     so the time moves to waiting (`vuf_batch`); the tail shortens: OT
+     p99 25 to 19 ms, worst frame 25.4 to 19.5 ms. `g_mip_table` /
+     `AC3_MIP_TABLE=0` is the old path.
+   - 1b: fewer rebuilds: levels keyed by page and base palette (fog-band
+     copies of one palette share levels, extending `g_stable_mip_palette`)
+     and the arena's eviction kept off levels in use. Changes distant
+     texels slightly: pictures reviewed, not exact.
+   - 1c: terrain textures as native GS assets: pages and their levels made
+     once at mission load into GS memory, palettes per band as CLUTs; no
+     page read back per build.
+2. **CD audio** (~9%): XA voices and CD music as SPU2 ADPCM streams the IOP
+   reads from the disc (the builder transcodes; ADPCM quality agreed), the
+   EE only keeping the sector accounting the game observes (voice ends that
+   scripts wait for) on the logical clock.
+3. **Models on VU1 with the texture cache on**: image-cache textures in
+   `vu1_tris` (remapped UVs, separate width and height scales), and one
+   division rule for the EE and VU1 perspective (the legacy two pixels).
+4. **The remaining packet producers**: sky and horizon (fixed meshes),
+   effects (a native pool carrying any GP0 command), the HUD
+   (retained-mode packets, measured ceiling 1.8%).
+5. **The GTE's general handler** for the remaining dynamic operations
+   (~33,000 per 300 frames): drawing users to VU0/VU1; logic users keep
+   exact native functions.
+6. **PS1 VRAM as the store**: once 1c and 4 are done, the VRAM image only
+   for what the game reads back (menus, captures, the radar).
+
+Not in this plan: the guest RAM model (the game's data in a 2 MB PS1
+address space, `mem_r32`). That is the game's data layout, not a device:
+replacing it means rewriting the game's structures, a separate project.

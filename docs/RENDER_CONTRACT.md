@@ -1,0 +1,127 @@
+# The renderer contract
+
+One renderer, many parts. The native PS2 renderer grew as separate projects
+(far land, VU1 tiles, native GTE, direct packets, strips, the texture page
+directory ...). Each part was tested against the old path on its own, and the
+bugs that followed came from parts meeting: a material limit one part
+assumed and another exceeded, a depth bias meant for far geometry reaching
+near geometry, a cache keyed by an address another part reused, fog
+palettes changed by an extended draw distance. This document is the shared
+ground. Read it before changing any part of the frame, and update it in the
+same commit when a rule changes.
+
+## Rules for every change
+
+1. **Name what you touch.** A commit that changes drawing lists the shared
+   resources below that it reads or writes (`touches: depth, fog, order`).
+   A change that touches two of them is reviewed against every other part
+   that uses them, not only against its own old path.
+2. **One source for each shared rule.** Where two paths must agree
+   (projection and rounding, depth mapping, material limits, fog), both use
+   the same function, table or constant. A second copy of a rule is a bug
+   waiting for the copies to drift.
+3. **Limits are loud.** Every cap, fallback and skipped item counts itself in
+   a named counter that test builds log (the heartbeat in `main.c`). Nothing
+   gives up silently.
+4. **Old paths stay selectable** (a variable or a setting), and a new fast
+   path that must match an old one gets a check of the GTE-check kind in
+   test builds: run both, compare, log the count.
+5. **Pictures are compared exact.** `render_ab.py` against the reference
+   must match in RAM, VRAM and every target. A difference is a finding,
+   never "probably rounding": find its cause before accepting it.
+6. **Combinations, not only switches one at a time.** Before a stage is
+   called done, the hard scenes (turn, dive, fire; city, coast, night,
+   weather when the harness has them) run with the stage's switch off and
+   on in combination with the other stages' switches (`variant.sh`-style
+   builds, see below).
+
+## Time: the game sees only its own clock
+
+The game runs on a logical field clock (`game/platform/machine.c`): its
+VSync calls advance it, root counters derive from it, and game state at a
+field depends only on inputs. Anything that follows real EE time breaks
+that, so it is listed here and pinned in test-script builds:
+
+| Follows EE time | Why it exists | Test-script builds |
+|---|---|---|
+| Far reach (`far_terrain.c`, the scale) | keeps two fields a frame when tiles cost too much | full reach (`AC3_ADAPTIVE_REACH` restores) |
+| CD catch-up (`gs_display.c` → `psx_cd_catch_up`) | voices and movie sound keep real time when the game falls more than six fields behind | off (`AC3_REALTIME_CD` restores) |
+| SPU interpolation (`g_behind`) | linear instead of Gaussian when behind | unchanged: sound only, no game state |
+
+A new time-adaptive feature gets a row here and the same treatment. Found in
+December 2026: with both of the first two live, a faster build drew a
+different distant city (a different reach) and, at full reach, reached a
+different game state (different CD positions moved scripted events), so
+A/B comparisons could not tell a real change from a speed change. With
+them pinned, the whole native migration (`d1ac352` to `a6c7180`) matched
+the reference exactly in the turn scene at 4x.
+
+## Shared resources and their owners
+
+**Order.** The game's ordering tables decide painter's order, copy and blend
+boundaries. Native producers hand their polygons over per ordering-table
+entry (`display_native_poly`, indexed world buckets); the palette pass may
+move a polygon across at most three disjoint neighbours inside one entry,
+both ends fixed (`g_native_palette_pairs`). Nothing else reorders.
+
+**Depth.** Z24 transport (`ec924e1`). One mapping from the game's Z to GS Z
+per path family, in `gs_core.c` (`zval_sz`, `zval_far4`) and the matching
+constants in `gs_vu1_far.c` (c9-c11). The backdrop bias applies to the far
+backdrop only (`gs_vu1_far.c`): near geometry never gets a bias. A path that
+needs its own Z rule documents it here first.
+
+**Projection and rounding.** The GTE's RTPS/RTPT results (SXY with the
+sub-pixel fractions, SZ) are the reference. EE and VU1 tiles that share an
+edge must round it the same way (audit item 09 is open: VU1 and EE tiles
+project shared endpoints separately).
+
+**Fog and palettes.** The game uploads each depth band's fog palettes and
+sets the far colour (FC) per frame. The extended distance moves the haze
+out (`frame_draw.c`) and fades far tiles over the last quarter of their
+reach. Caches built from palettes key on a palette generation, not on the
+first palette seen (audit item 16).
+
+**Textures and VRAM.** PS1 VRAM is the game's texture and palette store and
+lives in GS memory (docs/VRAM_FREE.md); the game reads it back (palette
+fades, menu palette save and restore, briefing and hangar captures, the
+radar it composes in VRAM). The page directory (`g_page_directory`) indexes
+canonical pages; replacements (`texpack.c`) share the heap. Terrain page
+mip levels (`page_mips`, gs_imgcache.c) are made by one rule, `mip_down` in
+`gs_mip.h`; `mip_down4` is the same rule by table and is checked against it.
+
+**VU memory and microprograms.** Micro memory: tris 0, terrain 256, far 512,
+mesh 1024, land 1152 (`gs_vu1.c`). Data memory is 1024 qwords; each `.vsm`
+header lists its layout. The material limit per tile call is one constant
+shared by the producer (`far_terrain.c`) and the VU code; a tile over it
+takes the overflow path and counts itself.
+
+**DMA lifetimes.** REF data starts on 16 bytes, is read in whole qwords and
+is written back from the data cache before the send
+(`display_far_written`, `gsb_ref_written`). Data a chain may still read is
+not overwritten (double buffers, the `used` stamp in far_terrain.c). A map
+change bumps `g_map_generation`; every cache keyed by guest addresses
+checks it (decoded tiles, baked mesh, terrain variety).
+
+**The GTE's registers.** Game logic (flight model, raycasts, replays,
+player) reads GTE results and must stay bit-exact: those users keep exact
+semantics whatever implements them. Drawing users may move to VU0/VU1.
+vf20-vf28 hold the GTE matrices within one stream call only.
+
+**Types.** Shared code uses `u8/u16/u32/s32` (`uint32_t` is `unsigned long`
+on the EE: pointers to it and to `u32` do not mix). Host tests build the
+same files; type sizes are asserted where host and EE could differ.
+
+## Testing
+
+- `tools/tests/harness/render_ab.py BASE CAND OUT` (both TEST_SCRIPT builds)
+  for 4x and `--distance 8x`; exact match expected.
+- A switch matrix: build the candidate with chosen switches changed (a
+  throwaway worktree, `sed` on the initialisers) and run one scene against
+  the A/B baseline. Off/on per stage and pairs of stages.
+- Frame time: normal builds and the console only (test builds carry checks
+  and run at about two thirds of the speed).
+
+## Removing the PS1 layer
+
+The plan, its stages and their measured costs: docs/NATIVE_RENDER.md,
+"Removing the PS1 layer".
