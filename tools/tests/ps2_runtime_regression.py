@@ -436,6 +436,51 @@ int main(void) {
     assert(!s_pair_tail);
 }
 """)
+        terrain = source("game/logic/ports/exe_a/far_terrain.c")
+        run(cc, tmp, "detail_cache", include + r"""
+typedef uint32_t u32;
+typedef int32_t s32;
+typedef int16_t s16;
+#define FAR_VU_QUAD_WORDS 9
+#define NVC_Q 8
+typedef struct { u32 addr; } FtModel;
+static FtModel s_model[2];
+typedef struct { u32 nq; const u32 *quads; } FarVuTile;
+static struct { s32 x,z; u32 index; } s_cell[4];
+static u32 s_nquad[2][100][9], s_nvc_gen=1, s_nbuf, s_nq, g_quad_spills, builds, writes;
+static int g_far_detail_cache=1;
+static int tv_level(void) { return 1; }
+static int tv_tile(int x,int z,u32 i,u32 addr) { ++builds; return 1; }
+static void vary_quad(const FtModel *m,u32 *d) { d[0] += builds; }
+static void display_far_range(void *p,u32 b) { ++writes; }
+""" + region(terrain, "/* A one-quad cell would", "static FarVuTile s_vtile") + r"""
+int main(void) {
+    u32 in[18]={0}, end=100;
+    FarVuTile t={2,in};
+    s_detail_frame=1;
+    vary_detail(&t,0,0,&end);
+    const u32 *first=t.quads;
+    assert(first[0]==1);
+    s_cell[1].x=256;
+    t.quads=in;
+    vary_detail(&t,1,0,&end);
+    assert(t.quads!=first && first[0]==1 && builds==2);
+    ++s_detail_frame;
+    t.quads=in;
+    vary_detail(&t,0,0,&end);
+    assert(t.quads==first && builds==2 && writes==1);
+    ++s_nvc_gen;
+    ++s_detail_frame;
+    t.quads=in;
+    vary_detail(&t,0,0,&end);
+    assert(builds==3 && first[0]==3 && writes==2);
+    g_far_detail_cache=0;
+    ++s_detail_frame;
+    t.quads=in;
+    vary_detail(&t,0,0,&end);
+    assert(t.quads!=first && builds==4 && writes==2);
+}
+""")
         run(cc, tmp, "terrain_chunks", include + r"""
 #define FAR_VU_QUAD_WORDS 9
 typedef struct { const uint32_t *quads; uint32_t nq, nv, fade, material_mask; } FarVuTile;

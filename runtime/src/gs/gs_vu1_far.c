@@ -43,6 +43,7 @@ _Static_assert(613 + VUF_CHUNK * 14 <= 1024 && 613 + VUF_CHUNK_D * 27 <= 1024, "
 int g_vu_small_groups = 1;
 int g_vu_near_grid = 1;
 int g_vu_far_first_chunk = 1;
+int g_vu_far_banks = 1;
 /* Keep VU IDs stable while skipping unused page, palette and mip work. */
 static inline unsigned vuf_used(const FarVuTile *tiles, int n, unsigned nm)
 {
@@ -81,7 +82,7 @@ static inline int vuf_shared(unsigned live, unsigned tables, const uint8_t *op,
 _Static_assert(613 + 2 * VUF_BANK <= 1022, "VU output banks overlap clip constants");
 static inline unsigned vuf_bank(int *pending, uint32_t first, uint32_t total, int detail)
 {
-    const int small = first && first == total && first <= VUF_BANK / (detail ? 27u : 14u);
+    const int small = g_vu_far_banks && first && first == total && first <= VUF_BANK / (detail ? 27u : 14u);
     const int second = small && *pending;
     *pending = small && !second;
     return second ? VUF_BANK : 0;

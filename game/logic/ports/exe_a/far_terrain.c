@@ -449,6 +449,7 @@ static FtScratch *s_ee;
  * the spare tail of its frame buffer, nearest first. Keep DMA sources
  * immutable and fall back to the original model for a whole tile on overflow. */
 int g_far_variety = 1;
+int g_far_detail_cache = 1;
 static struct { s16 x, z; u16 index; } s_cell[FT_VTILES];
 
 /* A one-quad cell would otherwise occupy four quad slots for alignment.
@@ -489,7 +490,7 @@ static void vary_detail(FarVuTile *tile, u32 slot, u32 buf, u32 *end)
     /* Each list owns its cache until terrain_begin_picture retires that
      * arena's DMA. Never evict a line already referenced in this picture.
      * Keep CPU tags separate from the DMA payload so a hit dirties no REF. */
-    if (n >= 2 && n <= NVC_Q && s_detail_frame) {
+    if (g_far_detail_cache && n >= 2 && n <= NVC_Q && s_detail_frame) {
         typedef struct { u32 gen, frame, addr, level, index, count; s32 x, z; } Tag;
         static Tag tags[2][256];
         static u32 payload[2][256][NVC_Q][FAR_VU_QUAD_WORDS] __attribute__((aligned(64)));

@@ -37,6 +37,8 @@ static inline uint32_t native_key(const NativePoly *np)
  * and depth come with the polygon. */
 static void native_draw_list(RasterState *rs, const NativePoly *pool, const NativePoly **list, int count, int mode, uint8_t *done);
 
+int g_native_palette_pairs = 1;
+
 /* Within one OT slot, turn alternating opaque palettes ABAB into AABB.
  * Only swap the middle primitives when they have disjoint screen bounds.
  * Keep the same page, first/last palette and all decal overlaps in order. */
@@ -61,6 +63,7 @@ static inline int native_separate(const NativePoly *a, const NativePoly *b, unsi
 
 static void native_pair_palettes(const NativePoly **list, int count)
 {
+    if (!g_native_palette_pairs) return;
     for (int i = 3; i < count; ++i) {
         const NativePoly *a=list[i-3], *b=list[i-2], *c=list[i-1], *d=list[i];
         const unsigned op = a->w[0] >> 24;

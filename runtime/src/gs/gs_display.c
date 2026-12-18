@@ -89,6 +89,7 @@ static void display_set(uint64_t pmode, uint64_t dispfb, uint64_t display)
 
 #ifdef AC3_NATIVE_PS2
 static int s_flight_window;
+int g_flight_overlap = 1;
 static uint64_t s_pending_fb;
 
 static void flight_flip_commit(int block)
@@ -107,7 +108,7 @@ static void flight_flip_commit(int block)
 void gsb_flight_window(int open)
 {
     if (s_flip_pending) flight_flip_commit(1);
-    s_flight_window = open;
+    s_flight_window = open && g_flight_overlap;
 }
 #endif
 
