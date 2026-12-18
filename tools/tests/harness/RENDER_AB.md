@@ -19,6 +19,8 @@ python3 tools/tests/harness/render_ab.py baseline.elf candidate.elf results
 AC3_PCSX2 can also point to an extracted AppImage directory with AppRun.
 Use a fresh output directory each time. Use --scene turn for a short check.
 The default runs turn, dive and fire at 4x and a legacy control at 1x.
+Use --distance 8x to reproduce the handoff stress setting (view_distance=2)
+or --distance 16x for maximum distance. The legacy run always uses 0.
 Each process gets its own game copy. Inspect pcsx2.log and PNG previews for
 each scene. Each pair must match exactly in RAM, VRAM and all saved targets.
 A difference needs review and may reflect intended changes. A pass cannot

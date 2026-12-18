@@ -16,10 +16,10 @@ SCENES = {"turn": 7300, "dive": 7100, "fire": 7900, "legacy": 6860}
 LEGACY = "texcache terrain_variety mipmaps terrain_draw far_detail".split()
 
 
-def settings(scene):
+def settings(scene, distance):
     cfg = dict(line.split("=", 1) for line in (HERE/"user.cfg").read_text().splitlines()
                if "=" in line and not line.startswith("#"))
-    cfg.update(language="0", language_menu="0", view_distance="2")
+    cfg.update(language="0", language_menu="0", view_distance={"4x":"1", "8x":"2", "16x":"3"}[distance])
     if scene == "legacy":
         cfg.update({k: "0" for k in LEGACY}, view_distance="0")
     return [arg for k, v in cfg.items() for arg in ("--set", k+"="+v)]
@@ -36,6 +36,8 @@ def validate(out, field):
     if not targets:
         raise ValueError(f"missing targets in {out}")
     for file in targets:
+        if file.stat().st_size < 8:
+            raise ValueError(f"short target header {file}")
         with file.open("rb") as f:
             magic,w,h = struct.unpack("<4sHH", f.read(8))
         if magic != b"AC3T" or not w*h or file.stat().st_size != 16+2*w*h:
@@ -65,12 +67,13 @@ def run_pair(args):
             out = root/scene/label
             out.mkdir(parents=True)
             (out/"elf.sha256").write_text(hashlib.sha256(elf.read_bytes()).hexdigest()+"\n")
+            (out/"overrides.txt").write_text("\n".join(settings(scene, args.distance)[1::2])+"\n")
             with tempfile.TemporaryDirectory(dir=root) as tmp:
                 work = Path(tmp)/"game"
                 shutil.copytree(game, work)
                 subprocess.run([sys.executable,GOLD,"run","--game",work,"--pcsx2",emulator,
                                 "--script",script,"--fields",str(field),"--elf",elf.resolve(),
-                                "--out",out,"--timeout",str(args.timeout),*settings(scene)], check=True)
+                                "--out",out,"--timeout",str(args.timeout),*settings(scene, args.distance)], check=True)
             targets.append(validate(out, field))
         result = subprocess.run([sys.executable,GOLD,"compare",root/scene/"base",root/scene/"candidate",
                                  "--tolerance","0","--threshold","0"])
@@ -90,6 +93,8 @@ if __name__ == "__main__":
     for name in ("base","candidate","out"):
         p.add_argument(name, type=Path)
     p.add_argument("--scene", action="append", choices=SCENES)
+    p.add_argument("--distance", choices=("4x","8x","16x"), default="4x",
+                   help="enhanced scenes only. Use 8x for the handoff stress test")
     p.add_argument("--timeout", type=int, default=600)
     try:
         run_pair(p.parse_args())

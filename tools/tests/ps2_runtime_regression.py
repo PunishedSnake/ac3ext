@@ -32,6 +32,48 @@ def main():
     expire = next(line for line in gpu.splitlines() if "!--s_np[k].lists" in line)
     include = "#include <stdint.h>\n#include <assert.h>\n#include <stdlib.h>\n#include <string.h>\n"
     with tempfile.TemporaryDirectory() as tmp:
+        # Exercise the actual inner DMA loop across the 2 MiB wrap point.
+        run(cc, tmp, "borrow", include + r"""
+#define AC3_GS 1
+#define AC3_NATIVE_PS2 1
+static uint32_t ram[0x80000], s_cmd[16], seen[16], g_render_route[6];
+static uint32_t g_gpu_cmd_addr, g_prof_gp0, packet;
+static int s_cmd_len,s_cmd_need,s_polyline,s_xfer,g_direct_packets,words;
+""" + region(gpu, "static int gp0_length(", "\n}") + r"""
+}
+static void exec_gp0_impl(const uint32_t *p){
+    assert(g_gpu_cmd_addr==packet);
+    assert(!words);
+    words=gp0_length(*p);
+    memcpy(seen,p,words*sizeof *p);
+}
+static void exec_gp0(void){exec_gp0_impl(s_cmd);}
+static void gp0(uint32_t w){assert(words<16);s_cmd_len++;seen[words++]=w;}
+static void dispatch(uint32_t addr,uint32_t n){
+""" + region(gpu, "        for (uint32_t i = 1; i <= n; )", "        if (hdr & 0x800000u)") + r"""
+}
+int main(void){
+    for(unsigned op=32;op<128;++op){
+        if(op>=64 && op<96)continue;
+        int len=gp0_length(op<<24);
+        for(unsigned start=0x7fff4;start<=0x80000;++start){
+            for(int n=1;n<=len;n++)for(int direct=0;direct<=1;direct++){
+                uint32_t expected[16]={op<<24};
+                for(int i=1;i<n;i++)expected[i]=i*1234567;
+                for(int i=0;i<n;i++)ram[(start+i)&0x7ffff]=expected[i];
+                packet=start*4;
+                s_cmd_len=words=g_prof_gp0=g_render_route[0]=g_render_route[5]=0;
+                g_direct_packets=direct;
+                dispatch(packet-4,n);
+                assert(!g_gpu_cmd_addr && words==n && !memcmp(seen,expected,n*4));
+                int borrowed=direct && n==len && (start&0x7ffff)+n<=0x80000;
+                assert(g_render_route[0]==borrowed && g_render_route[5]==borrowed*n);
+                assert(g_prof_gp0==(n==len?n:0));
+            }
+        }
+    }
+}
+""")
         pack = source("game/platform/ps2/texpack.c")
         run(cc, tmp, "pack", include + "#include <stdio.h>\n"
             + region(pack, "typedef struct {", "typedef struct { int16_t x")
