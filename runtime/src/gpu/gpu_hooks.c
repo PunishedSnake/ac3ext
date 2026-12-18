@@ -319,7 +319,7 @@ static void run_far(const uint32_t *w, uint32_t n)
  * (gpu_clear_otag_r -> display_links_clear). A node that is neither in a
  * cleared table nor a natively linked packet is left to guest linking
  * (display_link returns 0): converted and unconverted producers mix. */
-int g_native_links = 0;   /* (off until the HUD order is right: docs/NATIVE_RENDER.md, stage 4) */
+int g_native_links = 1;
 #define NL_N 16384                       /* records (a ring) */
 #define NL_HASH 32768                    /* node -> newest record, packet -> its record */
 #define NL_RANGES 64                    /* (the world's and HUD's tables, and each aircraft's small local ones) */
@@ -1043,28 +1043,10 @@ static inline void far_node(uint32_t addr)
         }
 }
 
-static inline void hud_node(uint32_t addr)
+static inline void hud_node_hooks(uint32_t addr)
 {
     addr &= 0xFFFFFF;
     if (!s_cmd_len) key_node(addr);
-    if (s_nl_live && !s_cmd_len && nl_bit(addr)) {
-#ifdef AC3_TEST_SCRIPT
-        {   /* a node with native links and guest-linked packets too: their order is lost (a producer to convert) */
-            const uint32_t next = ((const uint32_t *)g_ram)[(addr & 0x1FFFFC) >> 2] & 0xFFFFFF;
-            static int told;
-            int in_table = 0;
-            for (int i = 0; i < NL_RANGES; i++) if (s_nlr[i].hi && next >= s_nlr[i].lo && next < s_nlr[i].hi) in_table = 1;
-            if (!in_table && next != 0xFFFFFF && told < 24) {
-                told++;
-                const int32_t r = nl_find(addr, 0);
-                rt_log("native links mixed: node %06X guest packet %06X (tag %08X, first word %08X), native %06X\n", addr, next,
-                       ((const uint32_t *)g_ram)[(next & 0x1FFFFC) >> 2], ((const uint32_t *)g_ram)[((next + 4) & 0x1FFFFC) >> 2],
-                       r >= 0 ? s_nl[r].packet : 0);
-            }
-        }
-#endif
-        nl_node(addr, 0);
-    }
     if (addr - s_hook_lo > s_hook_span) return;
     int world_entry = 0;
     for (int k = 0; k < 2; k++) {
@@ -1119,6 +1101,32 @@ static inline void hud_node(uint32_t addr)
 #endif
         s_in_hud = 1; s_world_on = 0; s_walk_pl = NULL; gsb_set_world_z(0); gsb_set_entry(-1); }
     if (!world_entry) far_node(addr);
+}
+/* A node's native links run after its hooks, where its guest packets
+ * would: after the native polygons of a world entry, and after the HUD
+ * marker has switched the walk out of the world (Z, post effects). */
+static inline void hud_node(uint32_t addr)
+{
+    hud_node_hooks(addr);
+    addr &= 0xFFFFFF;
+    if (s_nl_live && !s_cmd_len && nl_bit(addr)) {
+#ifdef AC3_TEST_SCRIPT
+        {   /* a node with native links and guest-linked packets too: their order is lost (a producer to convert) */
+            const uint32_t next = ((const uint32_t *)g_ram)[(addr & 0x1FFFFC) >> 2] & 0xFFFFFF;
+            static int told;
+            int in_table = 0;
+            for (int i = 0; i < NL_RANGES; i++) if (s_nlr[i].hi && next >= s_nlr[i].lo && next < s_nlr[i].hi) in_table = 1;
+            if (!in_table && next != 0xFFFFFF && told < 24) {
+                told++;
+                const int32_t r = nl_find(addr, 0);
+                rt_log("native links mixed: node %06X guest packet %06X (tag %08X, first word %08X), native %06X\n", addr, next,
+                       ((const uint32_t *)g_ram)[(next & 0x1FFFFC) >> 2], ((const uint32_t *)g_ram)[((next + 4) & 0x1FFFFC) >> 2],
+                       r >= 0 ? s_nl[r].packet : 0);
+            }
+        }
+#endif
+        nl_node(addr, 0);
+    }
 }
 
 /* Called before the game clears its 4096-word world table. Its first

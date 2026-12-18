@@ -212,13 +212,17 @@ Stages, largest measured first:
    that join ordering tables stay in guest RAM; anything else falls back
    to guest linking. 79 hand-written links in 50 files now go through
    them (the AddPrim, AddPrim-with-length and chain idioms). With
-   `g_native_links` 0 (the default for now) the build matches the
-   reference (the rewrites are sound); with 1, every link in flight goes
-   native (~6,000 per 600 fields, 0 left to guest RAM) and the HUD's
-   panels come out darker (a 13% picture difference in fire): their
-   order against what is still linked by hand is not right yet. Next: the
-   HUD order, then switch it on, then step 2: producers emit GS records
-   instead of PS1 words, family by family:
+   `g_native_links` 0 the build matches the reference (the rewrites are
+   sound). On (the default): every link in flight goes native (~6,000 per
+   600 fields, 0 left to guest RAM). A node's links run after its hooks
+   (after a world entry's native polygons, after the HUD marker leaves the
+   world): with that the HUD is right. Known, open: fire differs in 0.73%
+   of the picture, all effects: the sun's glow is missing, a missile trail
+   and a lens ring differ, some sky sprites. Those producers (flashes.c and
+   others) also overwrite an entry (`mem_w32(ot, packet & 0xFFFFFF)`),
+   which on the PS1 drops what was linked there before; native links do not
+   model that yet. Then step 2: producers emit GS records instead of PS1
+   words, family by family:
    sky and horizon (fixed meshes),
    effects (a native pool carrying any GP0 command), the HUD
    (retained-mode packets, measured ceiling 1.8%).
