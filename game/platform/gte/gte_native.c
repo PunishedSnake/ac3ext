@@ -13,6 +13,7 @@
  * only draws them, so this is used for terrain when the platform turns it on
  * (gte_fast_on) and never in the reference build. */
 int gte_fast_on;
+int g_mmi_vertices = 1;
 void gte_rtpt_group(const uint32_t g[5], uint32_t out[7]);
 
 /* Packet side channel: the sub-pixel fractions of a polygon's vertices,
@@ -106,9 +107,23 @@ static void fast_group(CPUState *cpu, const uint32_t g[5], uint32_t out[7], uint
     static float view[3][4] __attribute__((aligned(16)));
     static int32_t fix[3][4] __attribute__((aligned(16)));
     static float qs[3][4] __attribute__((aligned(16)));
+    if (g_mmi_vertices) {
+        /* Expand three signed XYZ triples without unaligned loads.
+         * PCGTH supplies the upper sign halves for PEXTLH. */
+        for (int j = 0; j < 3; ++j) {
+            uint32_t z = j == 2 ? g[4] : g[3] >> (16*j);
+            uint64_t xyz = g[j] | (uint64_t)(uint16_t)z << 32;
+            __asm__ volatile(
+                "pcgth $8, $0, %1\n"
+                "pextlh $9, $8, %1\n"
+                "sq $9, 0(%0)\n"
+                : : "r"(vin[j]), "r"(xyz) : "$8","$9","memory");
+        }
+    } else {
     vin[0][0] = (int16_t)g[0]; vin[0][1] = (int16_t)(g[0] >> 16); vin[0][2] = (int16_t)g[3];
     vin[1][0] = (int16_t)g[1]; vin[1][1] = (int16_t)(g[1] >> 16); vin[1][2] = (int16_t)(g[3] >> 16);
     vin[2][0] = (int16_t)g[2]; vin[2][1] = (int16_t)(g[2] >> 16); vin[2][2] = (int16_t)g[4];
+    }
     if (load) __asm__ volatile(
         "lqc2 $vf20, 0x00(%0)\n"
         "lqc2 $vf21, 0x10(%0)\n"

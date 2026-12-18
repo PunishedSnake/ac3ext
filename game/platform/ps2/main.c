@@ -144,6 +144,12 @@ static void on_field(void)
         report_flight("view+draw", &hw_stats.build);
         rt_log("terrain input vertices/quads %u/%u packed qwords saved %u REF writeback ticks %u\n",
                hw_stats.far_vertices, hw_stats.far_quads, hw_stats.packed_saved, hw_stats.ref_ticks);
+        rt_log("native VU1 polygons %u\n", hw_stats.model_vu);
+        extern uint32_t g_render_route[6], g_geometry_route[5];
+        rt_log("render cumulative direct/buffered/borrowed words %u/%u/%u software polygon/rect/line %u/%u/%u\n",
+               g_render_route[0], g_render_route[1], g_render_route[5], g_render_route[2], g_render_route[3], g_render_route[4]);
+        rt_log("geometry cumulative slow ops/model groups/light vertices/reused/terrain origins %u/%u/%u/%u/%u\n",
+               g_geometry_route[0], g_geometry_route[1], g_geometry_route[2], g_geometry_route[3], g_geometry_route[4]);
         report_flight("submit", &hw_stats.submit);
         report_flight("active submit", &hw_stats.active);
         report_flight("submit blank wait", &hw_stats.idle);

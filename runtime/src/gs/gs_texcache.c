@@ -165,11 +165,17 @@ static void imgc_slot_drop(int slot);   /* gs_imgcache.c */
 static int texture_slot(int tpx, int tpy, int depth)
 {
     ZONE(Z_G_TEX);
-    for (int m = 0; m < TMEMO_N; m++)
+    /* Hint only. Eviction and VRAM invalidation remain authoritative. */
+    static unsigned char hint[128];
+    const unsigned key = ((unsigned)tpx >> 6 ^ (unsigned)tpy >> 2 ^ (unsigned)depth*37) & 127;
+    for (int probe = -1; probe < TMEMO_N; ++probe) {
+        const int m = probe < 0 ? hint[key] : probe;
         if (s_tmemos[m].valid && s_tmemos[m].tpx == tpx && s_tmemos[m].tpy == tpy && s_tmemos[m].depth == depth) {
             s_slots[s_tmemos[m].slot].used = ++s_use_clock;
+            hint[key] = m;
             return s_tmemos[m].blk;
         }
+    }
     int blk = texture_slot_lookup(tpx, tpy, depth);
     const int slot = (blk - TEXC_BLOCK0) / TEXC_SLOT_BLKS;
     for (int m = 0; m < TMEMO_N; m++)          /* a reloaded slot no longer holds what others noted */
@@ -179,6 +185,7 @@ static int texture_slot(int tpx, int tpy, int depth)
     s_tmemos[m].tpx = tpx; s_tmemos[m].tpy = tpy; s_tmemos[m].depth = depth; s_tmemos[m].blk = blk;
     s_tmemos[m].slot = slot;
     page_mask(tpx, tpy, depth, &s_tmemos[m].mask);
+    hint[key] = m;
     s_tmemos[m].valid = 1;
     return blk;
 }

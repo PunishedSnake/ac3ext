@@ -93,6 +93,8 @@ static RasterState s_rs = { .clip_x1 = 1023, .clip_y1 = 511 };
 static int s_pl_gouraud, s_pl_semi, s_pl_have_color;
 static uint32_t s_pl_c, s_pl_xy, s_pl_next_c;
 static uint32_t s_cmd[16];
+int g_direct_packets = 1;
+uint32_t g_render_route[6]; /* direct, buffered, polygon, rect, line, words */
 
 static int      s_cmd_len, s_cmd_need;
 static uint32_t s_texpage, s_draw_area_tl, s_draw_area_br, s_draw_offset, s_mask_bits, s_tex_window;
@@ -192,7 +194,7 @@ static void gs_line(RasterState *rs, uint32_t c0, uint32_t xy0, uint32_t c1, uin
     gsb_set_mirrored((s_disp_mode & 0x10) != 0);
     gsb_line(rs, c0, xy0, c1, xy1, gouraud, semi);
     gsb_set_mirrored(0);
-    if (g_gs_dropped) { raster_line(&keep, c0, xy0, c1, xy1, gouraud, semi);
+    if (g_gs_dropped) { ++g_render_route[4]; raster_line(&keep, c0, xy0, c1, xy1, gouraud, semi);
         gsb_vram_written(keep.clip_x0, keep.clip_y0, keep.clip_x1 - keep.clip_x0 + 1, keep.clip_y1 - keep.clip_y0 + 1); }
 }
 #define LINE gs_line
@@ -201,7 +203,7 @@ static void gs_line(RasterState *rs, uint32_t c0, uint32_t xy0, uint32_t c1, uin
 #endif
 
 uint32_t g_gp0_cyc[8], g_gp0_cnt[8], g_ll_cyc;
-static void exec_gp0_impl(void);
+static void exec_gp0_impl(const uint32_t *cmd);
 #if defined(_EE) && defined(AC3_PROF_NATIVE)
 extern uint32_t g_gpu_cmd_addr;
 uint32_t g_exec_by_pass[Z_COUNT + 1][2];   /* emulated primitives per pass that made them: cycles, count */
@@ -227,16 +229,17 @@ static void exec_gp0(void)
     struct ExecTail et __attribute__((cleanup(exec_tail))) = { ec0, s_cmd[0] >> 24 };
 #endif
     PROF_D(uint32_t t0 = prof_now(); uint32_t op = s_cmd[0] >> 24;)
-    exec_gp0_impl();
+    ++g_render_route[1];
+    exec_gp0_impl(s_cmd);
     PROF_D(int c = op < 0x20 ? 0 : op < 0x40 ? 1 : op < 0x60 ? 2 : op < 0x80 ? 3 : op < 0xE0 ? 4 : 5;
            g_gp0_cyc[c] += prof_now() - t0; g_gp0_cnt[c]++;)
 }
 #ifdef AC3_HUD_SKIP
 static int s_in_hud;
 #endif
-static void exec_gp0_impl(void)
+static void exec_gp0_impl(const uint32_t *cmd)
 {
-    uint32_t op = s_cmd[0] >> 24;
+    uint32_t op = cmd[0] >> 24;
     trace_cmd();
 #ifdef AC3_HUD_SKIP
     if (s_in_hud && op >= 0x20 && op < 0x80) return;
@@ -247,10 +250,10 @@ static void exec_gp0_impl(void)
         return;
     }
     if (op == 0x02) {                                  /* fill */
-        uint32_t c = s_cmd[0];
+        uint32_t c = cmd[0];
         uint16_t px = (uint16_t)(((c >> 3) & 0x1F) | (((c >> 11) & 0x1F) << 5) | (((c >> 19) & 0x1F) << 10));
-        uint32_t x = s_cmd[1] & 0x3F0, y = (s_cmd[1] >> 16) & 0x1FF;
-        uint32_t w = ((s_cmd[2] & 0x3FF) + 15) & ~15u, h = (s_cmd[2] >> 16) & 0x1FF;
+        uint32_t x = cmd[1] & 0x3F0, y = (cmd[1] >> 16) & 0x1FF;
+        uint32_t w = ((cmd[2] & 0x3FF) + 15) & ~15u, h = (cmd[2] >> 16) & 0x1FF;
         /* Whole 64x64 tiles inside a render target are filled on the GS only (gsb_fill):
          * clearing the frame no longer rewrites the EE copy of it (1.5 ms a clear). */
         uint16_t gs_only[8] = { 0 };
@@ -265,13 +268,13 @@ static void exec_gp0_impl(void)
             RasterState keep = s_rs;
             g_gs_dropped = 0;
             gsb_set_mirrored((s_disp_mode & 0x10) != 0);
-            uint32_t tg = prof_now(); PROF_IN(3); gsb_polygon(&s_rs, s_cmd); PROF_OUT(); prof_add(PROF_GSB, tg);
+            uint32_t tg = prof_now(); PROF_IN(3); gsb_polygon(&s_rs, cmd); PROF_OUT(); prof_add(PROF_GSB, tg);
             gsb_set_mirrored(0);
-            if (g_gs_dropped) { uint32_t t0 = prof_now(); raster_polygon(&keep, s_cmd); prof_add(PROF_RASTER, t0);
+            if (g_gs_dropped) { ++g_render_route[2]; uint32_t t0 = prof_now(); raster_polygon(&keep, cmd); prof_add(PROF_RASTER, t0);
                 gsb_vram_written(keep.clip_x0, keep.clip_y0, keep.clip_x1 - keep.clip_x0 + 1, keep.clip_y1 - keep.clip_y0 + 1); }
         }
 #else
-        { uint32_t t0 = prof_now(); raster_polygon(&s_rs, s_cmd); prof_add(PROF_RASTER, t0); }
+        { uint32_t t0 = prof_now(); raster_polygon(&s_rs, cmd); prof_add(PROF_RASTER, t0); }
 #endif
         s_prims++;
     } else if (op >= 0x60 && op < 0x80) {
@@ -280,29 +283,29 @@ static void exec_gp0_impl(void)
             RasterState keep = s_rs;
             g_gs_dropped = 0;
             gsb_set_mirrored((s_disp_mode & 0x10) != 0);
-            uint32_t tg = prof_now(); PROF_IN(3); gsb_rect(&s_rs, s_cmd); PROF_OUT(); prof_add(PROF_GSB, tg);
+            uint32_t tg = prof_now(); PROF_IN(3); gsb_rect(&s_rs, cmd); PROF_OUT(); prof_add(PROF_GSB, tg);
             gsb_set_mirrored(0);
-            if (g_gs_dropped) { uint32_t t0 = prof_now(); raster_rect(&keep, s_cmd); prof_add(PROF_RASTER, t0);
+            if (g_gs_dropped) { ++g_render_route[3]; uint32_t t0 = prof_now(); raster_rect(&keep, cmd); prof_add(PROF_RASTER, t0);
                 gsb_vram_written(keep.clip_x0, keep.clip_y0, keep.clip_x1 - keep.clip_x0 + 1, keep.clip_y1 - keep.clip_y0 + 1); }
         }
 #else
-        { uint32_t t0 = prof_now(); raster_rect(&s_rs, s_cmd); prof_add(PROF_RASTER, t0); }
+        { uint32_t t0 = prof_now(); raster_rect(&s_rs, cmd); prof_add(PROF_RASTER, t0); }
 #endif
         s_prims++;
     } else if (op >= 0x40 && op < 0x60) {
         int g = (op & 0x10) != 0, semi = (op & 0x02) != 0;
-        if (g) LINE(&s_rs, s_cmd[0], s_cmd[1], s_cmd[2], s_cmd[3], 1, semi);
-        else LINE(&s_rs, s_cmd[0], s_cmd[1], s_cmd[0], s_cmd[2], 0, semi);
+        if (g) LINE(&s_rs, cmd[0], cmd[1], cmd[2], cmd[3], 1, semi);
+        else LINE(&s_rs, cmd[0], cmd[1], cmd[0], cmd[2], 0, semi);
         if (op & 0x08) {                                   /* polyline: keep the last vertex */
             s_pl_gouraud = g; s_pl_semi = semi; s_pl_have_color = 0;
-            s_pl_c = g ? s_cmd[2] : s_cmd[0];
-            s_pl_xy = g ? s_cmd[3] : s_cmd[2];
+            s_pl_c = g ? cmd[2] : cmd[0];
+            s_pl_xy = g ? cmd[3] : cmd[2];
         }
         s_prims++;
     } else if (op >= 0x80 && op < 0xA0) {              /* VRAM -> VRAM copy */
-        uint32_t sx = s_cmd[1] & 0x3FF, sy = (s_cmd[1] >> 16) & 0x1FF;
-        uint32_t dx = s_cmd[2] & 0x3FF, dy = (s_cmd[2] >> 16) & 0x1FF;
-        uint32_t w = ((s_cmd[3] - 1) & 0x3FF) + 1, h = (((s_cmd[3] >> 16) - 1) & 0x1FF) + 1;
+        uint32_t sx = cmd[1] & 0x3FF, sy = (cmd[1] >> 16) & 0x1FF;
+        uint32_t dx = cmd[2] & 0x3FF, dy = (cmd[2] >> 16) & 0x1FF;
+        uint32_t w = ((cmd[3] - 1) & 0x3FF) + 1, h = (((cmd[3] >> 16) - 1) & 0x1FF) + 1;
         /* A copy onto itself changes nothing (this copy ignores the mask bits);
          * the game issues 2x1 ones at 0,0 as a GPU sync, ~1900 in a flight,
          * each of which read the GS-drawn tile back first. */
@@ -338,8 +341,8 @@ static void exec_gp0_impl(void)
                 }
         }
     } else if (op >= 0xA0 && op < 0xE0) {
-        s_x0 = s_cmd[1] & 0x3FF; s_y0 = (s_cmd[1] >> 16) & 0x1FF;
-        s_w = ((s_cmd[2] - 1) & 0x3FF) + 1; s_h = (((s_cmd[2] >> 16) - 1) & 0x1FF) + 1;
+        s_x0 = cmd[1] & 0x3FF; s_y0 = (cmd[1] >> 16) & 0x1FF;
+        s_w = ((cmd[2] - 1) & 0x3FF) + 1; s_h = (((cmd[2] >> 16) - 1) & 0x1FF) + 1;
         s_px = 0; s_ux = 0; s_uy = 0; s_ld_row0 = 0;
         s_xfer = (op < 0xC0) ? 1 : 2;
 #ifdef AC3_GS
@@ -351,25 +354,25 @@ static void exec_gp0_impl(void)
 #endif
     } else switch (op) {
         case 0xE1:
-            s_texpage = s_cmd[0] & 0x3FFF;
+            s_texpage = cmd[0] & 0x3FFF;
             gpu_set_texpage(&s_rs, s_texpage);
-            s_rs.flip_x = (s_cmd[0] >> 12) & 1; s_rs.flip_y = (s_cmd[0] >> 13) & 1;
+            s_rs.flip_x = (cmd[0] >> 12) & 1; s_rs.flip_y = (cmd[0] >> 13) & 1;
 #ifdef AC3_GS
-            gsb_set_dither((int)((s_cmd[0] >> 9) & 1));
+            gsb_set_dither((int)((cmd[0] >> 9) & 1));
 #endif
             break;
         case 0xE2:
-            s_tex_window = s_cmd[0] & 0xFFFFF;
+            s_tex_window = cmd[0] & 0xFFFFF;
             s_rs.tw_mask_x = (int)(s_tex_window & 31); s_rs.tw_mask_y = (int)((s_tex_window >> 5) & 31);
             s_rs.tw_off_x = (int)((s_tex_window >> 10) & 31); s_rs.tw_off_y = (int)((s_tex_window >> 15) & 31);
             break;
-        case 0xE3: s_draw_area_tl = s_cmd[0] & 0xFFFFF;
+        case 0xE3: s_draw_area_tl = cmd[0] & 0xFFFFF;
             s_rs.clip_x0 = (int)(s_draw_area_tl & 0x3FF); s_rs.clip_y0 = (int)((s_draw_area_tl >> 10) & 0x1FF); break;
-        case 0xE4: s_draw_area_br = s_cmd[0] & 0xFFFFF;
+        case 0xE4: s_draw_area_br = cmd[0] & 0xFFFFF;
             s_rs.clip_x1 = (int)(s_draw_area_br & 0x3FF); s_rs.clip_y1 = (int)((s_draw_area_br >> 10) & 0x1FF); break;
-        case 0xE5: s_draw_offset = s_cmd[0] & 0x3FFFFF;
+        case 0xE5: s_draw_offset = cmd[0] & 0x3FFFFF;
             s_rs.off_x = (int32_t)(s_draw_offset << 21) >> 21; s_rs.off_y = (int32_t)(s_draw_offset << 10) >> 21; break;
-        case 0xE6: s_mask_bits = s_cmd[0] & 3; s_rs.mask_set = s_mask_bits & 1; s_rs.mask_check = (s_mask_bits >> 1) & 1; break;
+        case 0xE6: s_mask_bits = cmd[0] & 3; s_rs.mask_set = s_mask_bits & 1; s_rs.mask_check = (s_mask_bits >> 1) & 1; break;
         case 0x1F: s_irq = 1; irq_raise(RT_IRQ_GPU); break;
         default: break;                                /* 00 nop, 01 clear cache */
     }
@@ -619,8 +622,23 @@ static void gpu_dma_linked_list_impl(uint32_t addr)
                 if ((op < 0x40 || op >= 0x60) && (op < 0xA0 || op >= 0xE0) && i + (uint32_t)need - 1 <= n) {
                     /* The command word is already live. Only wrap the tail
                      * when this command actually straddles guest RAM. */
-                    s_cmd[0] = w;
                     const uint32_t first = ((addr >> 2) + i) & 0x7FFFF;
+#if defined(AC3_NATIVE_PS2) && defined(AC3_GS) && !defined(AC3_PROF_NATIVE)
+                    /* Borrow only complete immutable draw commands during
+                     * synchronous dispatch. Wrapped and split packets, state,
+                     * transfers and polyline continuations keep the parser. */
+                    if (g_direct_packets && op >= 0x20 && op < 0x80 && first + (uint32_t)need <= 0x80000) {
+                        ++g_render_route[0];
+                        g_render_route[5] += need;
+                        g_prof_gp0 += need;
+                        g_gpu_cmd_addr = (addr + 4*i) & 0xFFFFFF;
+                        exec_gp0_impl(ram + first);
+                        g_gpu_cmd_addr = 0;
+                        i += need;
+                        continue;
+                    }
+#endif
+                    s_cmd[0] = w;
                     if (first + (uint32_t)need <= 0x80000) {
                         for (int k = 1; k < need; ++k) s_cmd[k] = ram[first + k];
                     } else {

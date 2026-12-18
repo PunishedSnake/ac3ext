@@ -250,6 +250,15 @@ static void lighting(void)
             if (i == 0) input[j] = 0x80008000u;
             if (i == 1) input[j] = 0x7fff7fffu;
         }
+        gte_fast_on = 1;
+        memcpy(g_gte_file, input, sizeof input);
+        gte_op_slow(0x480012u);
+        memcpy(ref, g_gte_file, sizeof ref);
+        memcpy(g_gte_file, input, sizeof input);
+        gte_k_480012();
+        assert(!memcmp(ref, g_gte_file, sizeof ref));
+        if (i % 5 == 0) { input[2] = input[0]; input[3] = input[1] ^ 0xffff0000u; }
+        if (i % 7 == 0) { input[4] = input[2]; input[5] = input[3]; }
         for (int triple = 0; triple < 2; ++triple) {
             memcpy(g_gte_file, input, sizeof input);
             gte_op_slow(triple ? 0xD80420u : 0xC8041Eu);

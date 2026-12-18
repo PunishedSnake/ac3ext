@@ -105,6 +105,14 @@ int main(void)
     ab[2].band=0;
     native_pair_palettes(pairs,4);
     assert(pairs[1]==ab+2 && pairs[2]==ab+1);
+    pairs[1]=ab+1; pairs[2]=ab+2;
+    ab[3].w[2]=2u<<16;
+    native_pair_palettes(pairs,4);
+    assert(pairs[1]==ab+2);
+    pairs[1]=ab+1; pairs[2]=ab+2;
+    ab[3].w[2]=0;
+    native_pair_palettes(pairs,4);
+    assert(pairs[1]==ab+1);
     uint32_t w[12] = {0};
     uint16_t frac[4] = {0};
     NativePool *p = &s_np[0];

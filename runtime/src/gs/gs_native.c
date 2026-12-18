@@ -38,6 +38,7 @@ static inline uint32_t native_key(const NativePoly *np)
 static void native_draw_list(RasterState *rs, const NativePoly *pool, const NativePoly **list, int count, int mode, uint8_t *done);
 
 int g_native_palette_pairs = 1;
+int g_native_vu_models = 1;
 
 /* Within one OT slot, turn alternating opaque palettes ABAB into AABB.
  * Only swap the middle primitives when they have disjoint screen bounds.
@@ -72,7 +73,9 @@ static void native_pair_palettes(const NativePoly **list, int count)
         if (a->fade || b->fade || c->fade || d->fade || a->band || b->band || c->band || d->band) continue;
         const unsigned page = (op & 16) ? 5 : 4;
         if ((a->w[2] >> 16) == (b->w[2] >> 16) ||
-            ((a->w[2] ^ c->w[2]) | (b->w[2] ^ d->w[2])) >> 16 ||
+            ((a->w[2] ^ c->w[2]) >> 16) ||
+            /* ABAC -> AABC also saves a bind. ABAA would add one. */
+            !((a->w[2] ^ d->w[2]) >> 16) ||
             ((a->w[page] ^ b->w[page]) | (a->w[page] ^ c->w[page]) |
              (a->w[page] ^ d->w[page])) >> 16) continue;
         if (native_separate(b,c,op)) {
@@ -302,8 +305,28 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
         int persp = tex && g_gs_perspective;
         for (int v = 0; persp && v < n; v++)
             persp = np->vz[v] > 0;
-        if (g_gs_vu1 && !s_map.z24) {   /* (the VU1 triangle program takes 16-bit depths) */
-            if (tex) tex_page();
+        /* a replacement image from the texture pack (gs_texrep.c) */
+        /* the texture: a replacement, an image or the page (gs_imgcache.c) */
+        TexRepUse ru;
+        int ru_u[4] = { 0 }, ru_v[4] = { 0 }, rep = 0;
+        if (tex) {
+            for (int v = 0; v < n; v++) {
+                const uint32_t uv = g ? cmd[3 * v + 2] : cmd[2 * v + 2];
+                ru_u[v] = (int)(uv & 0xFF); ru_v[v] = (int)((uv >> 8) & 0xFF);
+            }
+            s_bind_n = n; s_bind_persp = persp;
+            for (int v = 0; v < n; v++) { s_bind_x[v] = (float)vx[v]; s_bind_y[v] = (float)vy[v]; s_bind_z[v] = (float)np->vz[v]; }
+            rep = tex_bind(rs, &p, ru_u, ru_v, n, &ru);
+            if (rep) for (int v = 0; v < n; v++) ru_u[v] = (ru_u[v] - ru.u0) * ru.scale, ru_v[v] = (ru_v[v] - ru.v0) * ru.scale;
+        }
+        /* Resolve the actual texture before choosing VU1. Replacement images
+         * use different UV scales. Keep framebuffers and decals on the EE. */
+        const int stream = g_native_vu_models && tex && persp && !quad &&
+                           !fade && !p.semi && !np->band && zmode == 1;
+        if ((g_gs_vu1 || stream) && !rep && s_fb_t < 0 && !s_map.z24) {   /* (the VU1 triangle program takes 16-bit depths) */
+#ifdef AC3_NATIVE_PS2
+            ++hw_stats.model_vu;
+#endif
             /* VU1: the vertices as the PS1's words, the program does the
              * rest; a quad is two triangles of the strip 0-1-2, 1-2-3 */
             const uint64_t prim = prim_bits(3, &p) & ~(1ull << 8);          /* triangles, ST and Q */
@@ -329,20 +352,6 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
                 }
             }
             continue;
-        }
-        /* a replacement image from the texture pack (gs_texrep.c) */
-        /* the texture: a replacement, an image or the page (gs_imgcache.c) */
-        TexRepUse ru;
-        int ru_u[4] = { 0 }, ru_v[4] = { 0 }, rep = 0;
-        if (tex) {
-            for (int v = 0; v < n; v++) {
-                const uint32_t uv = g ? cmd[3 * v + 2] : cmd[2 * v + 2];
-                ru_u[v] = (int)(uv & 0xFF); ru_v[v] = (int)((uv >> 8) & 0xFF);
-            }
-            s_bind_n = n; s_bind_persp = persp;
-            for (int v = 0; v < n; v++) { s_bind_x[v] = (float)vx[v]; s_bind_y[v] = (float)vy[v]; s_bind_z[v] = (float)np->vz[v]; }
-            rep = tex_bind(rs, &p, ru_u, ru_v, n, &ru);
-            if (rep) for (int v = 0; v < n; v++) ru_u[v] = (ru_u[v] - ru.u0) * ru.scale, ru_v[v] = (ru_v[v] - ru.v0) * ru.scale;
         }
         qword *qw = ad_reserve(1 + n * (tex ? 3 : 2));
         const uint64_t prim = prim_bits(quad ? 4 : 3, &p);

@@ -575,8 +575,10 @@ void     gte_ctc2_slow(uint32_t reg, uint32_t v) { gte_write_ctrl(&g_gte_regs, (
 uint32_t g_gte_op_count[64];
 uint32_t g_gte_site[512][3];   /* (test builds) return address, command, count */
 #endif
+uint32_t g_geometry_route[5];
 void gte_op_slow(uint32_t command)
 {
+    ++g_geometry_route[0];
     ZONE(Z_GTE);
 #ifdef AC3_TEST_SCRIPT
     g_gte_op_count[command & 0x3F]++;
@@ -613,6 +615,27 @@ uint32_t g_gte_k_checked, g_gte_k_mismatch;
  * IRs and flags survive into the colour stage. Keep the general arithmetic
  * and its overflow handling for the translated colour matrix. */
 int g_gte_model_light = 1;
+int g_light_reuse = 1;
+int g_native_origins = 1;
+/* Terrain uses the rotation matrix, V0 and translation with a 12-bit
+ * shift. Keep the MAC overflow and IR saturation visible to the caller. */
+static inline void terrain_origin(CPUState *cpu)
+{
+    const int32_t x = lo16(D(0)), y = hi16(D(0)), z = lo16(D(1));
+    uint32_t flags = 0;
+    ++g_geometry_route[4];
+    ++g_gte_ops;
+#ifndef _EE
+    ++g_gte_hist[0x12];
+#endif
+    _Pragma("GCC unroll 3") for (int i = 0; i < 3; ++i) {
+        const int64_t dot = (int64_t)(mat(cpu,0,i,0)*x) + mat(cpu,0,i,1)*y + mat(cpu,0,i,2)*z;
+        const int64_t v = mac_check(&flags, i+1, (int64_t)(int32_t)C(5+i)*4096 + dot) >> 12;
+        D(25+i) = (uint32_t)v;
+        D(9+i) = (uint32_t)ir_sat(&flags, i+1, (int32_t)v, 0);
+    }
+    C(31) = flags | ((flags & 0x7F87E000u) ? 0x80000000u : 0);
+}
 GTE_INLINE void model_light_vertex(CPUState *cpu, uint32_t *flags, int vertex)
 {
     const int32_t x = lo16(D(2 * vertex)), y = hi16(D(2 * vertex)), z = lo16(D(2 * vertex + 1));
@@ -632,7 +655,16 @@ static void model_light(CPUState *cpu, int count)
 #ifndef _EE
     ++g_gte_hist[count == 3 ? 0x20 : 0x1E];
 #endif
-    for (int v = 0; v < count; ++v) model_light_vertex(cpu, &flags, v);
+    g_geometry_route[2] += count;
+    model_light_vertex(cpu, &flags, 0);
+    for (int v = 1; v < count; ++v) {
+        /* Adjacent identical normals have identical MAC, IR and flags.
+         * Advance the RGB FIFO even when both matrix products are reused. */
+        if (g_light_reuse && D(2*v) == D(2*v-2) && lo16(D(2*v+1)) == lo16(D(2*v-1))) {
+            D(20) = D(21); D(21) = D(22);
+            ++g_geometry_route[3];
+        } else model_light_vertex(cpu, &flags, v);
+    }
     C(31) = flags | ((flags & 0x7F87E000u) ? 0x80000000u : 0);
 }
 
@@ -647,6 +679,7 @@ GTE_INLINE void gte_k_run(uint32_t cmd)
 #endif
     if (cmd == 0x180001u) gte_rtps_s1(&g_gte_regs);
     else if (cmd == 0x280030u) gte_rtpt_s1(&g_gte_regs);
+    else if (cmd == 0x480012u && g_native_origins && gte_fast_on) terrain_origin(&g_gte_regs);
     else if ((cmd == 0xC8041Eu || cmd == 0xD80420u) && g_gte_model_light)
         model_light(&g_gte_regs, cmd == 0xD80420u ? 3 : 1);
     else { if (!s_unr_ready) unr_init(); gte_exec_k(&g_gte_regs, cmd); }
@@ -677,6 +710,7 @@ void gte_project_model_fast(const uint32_t *src, uint32_t groups, uint32_t *xy, 
     static uint32_t checked, mismatches;
     CPUState initial = g_gte_regs;
 #endif
+    g_geometry_route[1] += groups;
 #ifdef _EE
     CPUState *cpu = &g_gte_regs;
     fast_setup(cpu);

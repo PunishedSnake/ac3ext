@@ -96,6 +96,24 @@ jobs:
           path: |
             build/console/ac3native.elf
             build/console/SHA256SUMS
+      - name: Build scripted renderer checks
+        if: runner.os == 'Linux' && !startsWith(github.ref, 'refs/tags/')
+        run: |
+          sdk=$(find "$AC3RESUB_HOME/ps2dev" -type d -name ps2sdk -print -quit)
+          test -f "$sdk/samples/Makefile.pref"
+          export PS2SDK="$sdk" PS2DEV="${sdk%/*}"
+          export PATH="$PS2DEV/bin:$PS2DEV/ee/bin:$PS2DEV/iop/bin:$PS2DEV/dvp/bin:$PATH"
+          make -f Makefile.native TEST_SCRIPT=1 BUILD=build/scripted -j4
+          cd build/scripted
+          sha256sum ac3native.elf > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux' && !startsWith(github.ref, 'refs/tags/')
+        with:
+          name: ac3native-scripted
+          if-no-files-found: error
+          path: |
+            build/scripted/ac3native.elf
+            build/scripted/SHA256SUMS
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
