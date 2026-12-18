@@ -426,6 +426,18 @@ int main(void)
     assert(vuf_group(tiles,25,12,&total)==3 && total==3);
     tiles[1].nv=9;
     assert(vuf_group(tiles,25,12,&total)==1);
+    for(int i=0;i<25;i++) tiles[i]=(FarVuTile){src,8,24,0,0};
+    assert(vuf_group(tiles,25,24,&total)==3 && total==24);
+    assert(vuf_group(tiles,25,12,&total)==1 && total==8);
+    for(int i=0;i<25;i++) tiles[i].nq=1;
+    assert(vuf_group(tiles,25,24,&total)==8 && total==8);
+    for(int i=1;i<=7;i++) src[i]=0x12340000u+i;
+    vuf_rebase(dst,tiles,8);
+    for(int i=0;i<8;i++) {
+        assert(!memcmp(dst+9*i+1,src+1,7*sizeof(uint32_t)));
+        assert(dst[9*i]==src[0]+i*24*0x01010101u);
+        assert(dst[9*i+8]==0x205+i*24*256);
+    }
     _Alignas(16) uint32_t words[8];
     for (int detail = 0; detail <= 1; ++detail) {
         uint32_t chunk = detail ? VUF_CHUNK_D : VUF_CHUNK;

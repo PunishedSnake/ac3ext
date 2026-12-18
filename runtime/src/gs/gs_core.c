@@ -239,9 +239,15 @@ static void gsb_vu_close(void);            /* gs_vu1.c: end the open VU1 batch *
 static void gs_dma_wait(void)
 {
     if (!s_dma_busy) return;
+#ifdef AC3_NATIVE_PS2
+    const uint32_t wait_start = prof_now();
+#endif
     /* A timed-out channel still owns its source buffer. Stop before reuse. */
     if (dma_channel_wait(DMA_CHANNEL_VIF1, 50000000) < 0)
         rt_fatal("GS: VIF1 packet DMA timed out");
+#ifdef AC3_NATIVE_PS2
+    hw_stats.vif_ticks += prof_now() - wait_start;
+#endif
     s_dma_busy = 0;
     s_ref_reading = 0;
 }
@@ -295,9 +301,13 @@ void gsb_flush(void)
     gs_dma_wait();
     /* the referenced data too must be in memory, not in the data cache:
      * written back once after it changes (gsb_ref_written), not per send */
+#ifdef AC3_NATIVE_PS2
+    const uint32_t send_start = prof_now();
+#endif
     ref_writeback();
     dma_channel_send_chain(DMA_CHANNEL_VIF1, s_pkt[s_cur], s_n, DMA_FLAG_TRANSFERTAG, 0);
 #ifdef AC3_NATIVE_PS2
+    hw_stats.send_ticks += prof_now() - send_start;
     hw_stats.packets++;
     hw_stats.send_qwords += s_n;
     hw_stats.ref_qwords += s_ref_qw;

@@ -79,7 +79,7 @@ static int vuf_group(const FarVuTile *t, int n, uint32_t chunk, uint32_t *count)
 {
     uint32_t total = t->nq;
     int k = 1;
-    if (g_vu_small_groups && t->nv && t->nv <= 12 && total && total <= 4) {
+    if (g_vu_small_groups && t->nv && t->nv <= 24 && total && total <= 8 && total < chunk) {
         while (k < n && t[k].nv == t->nv && t[k].fade == t->fade &&
                t[k].nq && t[k].nq <= chunk - total &&
                VUF_VTX + (k + 1) * t->nv <= VUF_ORIGINS) {
@@ -96,10 +96,13 @@ static uint32_t *vuf_rebase(uint32_t *out, const FarVuTile *tiles, int n)
         const uint32_t base = i * tiles->nv;
         const uint32_t *q = tiles[i].quads;
         for (uint32_t j = 0; j < tiles[i].nq; ++j, q += FAR_VU_QUAD_WORDS) {
-            memcpy(out, q, FAR_VU_QUAD_WORDS * 4);
-            /* All four indices and the cue vertex stay below 256. */
-            out[0] += base * 0x01010101u;
-            out[8] += base << 8;
+            /* The nine-word stride only guarantees word alignment. Fuse
+             * the two adjustments into the copy to avoid packet reads. */
+            _Static_assert(FAR_VU_QUAD_WORDS == 9, "terrain quad layout");
+            out[0] = q[0] + base * 0x01010101u;
+            out[1] = q[1]; out[2] = q[2]; out[3] = q[3];
+            out[4] = q[4]; out[5] = q[5]; out[6] = q[6];
+            out[7] = q[7]; out[8] = q[8] + (base << 8);
             out += FAR_VU_QUAD_WORDS;
         }
     }
@@ -416,6 +419,9 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
 
 void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, int n)
 {
+#ifdef AC3_NATIVE_PS2
+    const uint32_t began = prof_now();
+#endif
     /* Near tiles that exceed the map table already take the game path. */
     int start = 0;
     if (!s_vuf_near) for (int i = 0; i < n; ++i) {
@@ -472,4 +478,7 @@ void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, in
         start = i + 1;
     }
     if (n > start) vuf_batch(rs, f, tiles + start, n - start);
+#ifdef AC3_NATIVE_PS2
+    hw_stats.vuf_ticks += prof_now() - began;
+#endif
 }

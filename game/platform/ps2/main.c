@@ -143,6 +143,11 @@ static void on_field(void)
         report_flight("tick", &hw_stats.sim);
         report_flight("view+draw", &hw_stats.build);
         report_flight("submit", &hw_stats.submit);
+        report_flight("setup", &hw_stats.setup);
+        report_flight("OT", &hw_stats.ot);
+        report_flight("submit terrain incl DMA", &hw_stats.vuf);
+        report_flight("submit VIF1 wait", &hw_stats.vif);
+        report_flight("submit writeback+send", &hw_stats.send);
         /* Cumulative maxima and totals, independent of the window above. */
         extern u32 g_near_quad_peak, g_detail_quad_peak, g_quad_peak, g_quad_spills;
         extern uint32_t g_ref_full_flushes, g_ref_range_syncs, g_ref_fragmented, g_ref_large;

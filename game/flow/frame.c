@@ -87,7 +87,7 @@ u32 scene_next_phase(void)
 
 /* 800260C0: show the buffer just built: its display and drawing
  * environments, then its primitive list. */
-static inline void submit_picture(void)
+static inline uint32_t submit_picture(void)
 {
     const u32 sc = scene();
     const u32 buffer = mem_r32(G_DISPLAY_BUFFERS) + DISPLAY_BUFFER_SIZE * mem_r32(sc + SCENE_BUFFER_INDEX);
@@ -98,8 +98,14 @@ static inline void submit_picture(void)
         mem_w32(drawenv + 28, mem_r32(drawenv + 28) | 0x00FFFFFFu);  /* DR_ENV tag: end of list */
         psx_put_draw_env(drawenv);
     }
+#ifdef AC3_NATIVE_PS2
+    const uint32_t boundary = prof_now();
+#else
+    const uint32_t boundary = 0;
+#endif
     if (!(mem_r32(sc + SCENE_FLAGS) & SCENE_FLAG_NO_DRAW))
         psx_draw_otag(buffer + DISPLAY_BUFFER_OT + 8);
+    return boundary;
 }
 
 /* Game accounting belongs to the endpoint even if a future renderer
@@ -108,13 +114,22 @@ void frame_present(void)
 {
     GUEST_FRAME(frame, 0x18);
 #ifdef AC3_NATIVE_PS2
+    const u32 vuf = hw_stats.vuf_ticks, vif = hw_stats.vif_ticks, send = hw_stats.send_ticks;
     const u32 start = prof_now();
-#endif
+    const u32 boundary = submit_picture();
+#else
     submit_picture();
+#endif
 #ifdef AC3_NATIVE_PS2
     if (g_ac3.phase_fn == 0x80033EF0u) {
         flight_budget.submit = prof_now() - start;
         flight_sample(&hw_stats.submit, flight_budget.submit);
+        flight_sample(&hw_stats.setup, boundary - start);
+        flight_sample(&hw_stats.ot, flight_budget.submit - (boundary - start));
+        /* Inclusive subsets of submission. Terrain can itself wait or send. */
+        flight_sample(&hw_stats.vuf, hw_stats.vuf_ticks - vuf);
+        flight_sample(&hw_stats.vif, hw_stats.vif_ticks - vif);
+        flight_sample(&hw_stats.send, hw_stats.send_ticks - send);
     } else flight_budget = (PictureBudget){0};
 #endif
     const u32 sc = scene();
