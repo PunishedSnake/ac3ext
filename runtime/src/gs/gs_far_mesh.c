@@ -135,7 +135,7 @@ static void far_mesh_vu(const RasterState *rs, const FarMeshVertV *v, uint32_t n
         at += len;
     }
     s_after_vu = 1;
-    state_forget();
+    ++s_state_epoch;  /* VU emits only PRIM, RGBAQ and XYZ2. */
 }
 
 /* ---- the land from baked grids, on VU1 (runtime/src/vu/vu1_land.vsm) ----
@@ -187,5 +187,5 @@ void gsb_far_land(RasterState *rs, const FarLandStrip *st, uint32_t n, const Far
         }
     }
     s_after_vu = 1;
-    state_forget();
+    ++s_state_epoch;  /* VU emits only PRIM, RGBAQ and XYZ2. */
 }

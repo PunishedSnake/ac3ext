@@ -335,6 +335,28 @@ int main(void) {
 }
 """)
         mesh = source("game/logic/ports/exe_a/far_mesh.c")
+        run(cc, tmp, "terrain_planes", include + r"""
+#include <math.h>
+""" + region(mesh, "typedef struct { float k, inv, span, vertical;", "/* Builds and hands over") + r"""
+int main(void) {
+    for (int k=-16;k<=16;k++) for (int a=-12;a<=12;a++)
+    for (int v=-8;v<=8;v++) for (int size=2048;size<=16384;size*=2) {
+        FmPlane p=fm_plane(k/13.f,a/11.f,v/7.f);
+        float pad=fm_pad(p,size,3000);
+        for (int i=0;i<8;i++) {
+            float corner=((i&1)?1:-1)*size*0.5f*p.k
+                +((i&2)?1:-1)*size*0.5f*a/11.f+((i&4)?3000:-3000)*v/7.f;
+            assert(corner<=pad);
+        }
+        float lo=-100000,hi=100000;
+        fm_clip(p,p.k*30000+16,&lo,&hi);
+        assert(lo<=30000 && hi>=30000);
+    }
+    float lo=-100,hi=100;
+    fm_clip(fm_plane(0,0,0),-10,&lo,&hi);
+    assert(lo>hi);
+}
+""")
         run(cc, tmp, "terrain_channels", include + r"""
 typedef int32_t s32;
 typedef uint32_t u32;
@@ -408,6 +430,16 @@ int main(void)
     uint32_t src[9]={0x03020100,0,0,0,0,0,0,0,0x205}, dst[24*9], total;
     FarVuTile tiles[25];
     for(int i=0;i<25;i++) tiles[i]=(FarVuTile){src,1,6,0,0};
+    uint8_t ops[8]={2};
+    uint64_t mip[8]={0}, tex1[8]={0};
+    assert(vuf_shared(132,1,ops,mip,tex1)==2);
+    assert(vuf_shared(132,2,ops,mip,tex1)==2);
+    assert(vuf_shared(132,3,ops,mip,tex1)<0);
+    assert(vuf_shared(133,1,ops,mip,tex1)<0);
+    mip[7]=1;
+    assert(vuf_shared(132,1,ops,mip,tex1)<0);
+    mip[2]=1; tex1[2]=16;
+    assert(vuf_shared(132,2,ops,mip,tex1)<0);
     assert(vuf_used(tiles,25,8)==255);
     tiles[0].material_mask=4;
     tiles[1].material_mask=128;

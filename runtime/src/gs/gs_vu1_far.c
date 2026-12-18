@@ -27,7 +27,7 @@ void gsb_vu_far_near(int near) { s_vuf_near = near; }
 #define VUF_CONSTS 13
 #define VUF_MAT0   13
 #define VUF_MATS   8                           /* (x 2: opaque, fading) */
-#define VUF_MATQ   8                           /* qwords a material: A+D tag, 6 registers, the quad tag */
+#define VUF_MATQ   8                           /* qwords a material: A+D tag, 2 or 6 registers, the quad tag */
 #define VUF_VTX    141
 #define VUF_QUADS  397
 #define VUF_CHUNK  24                          /* (output from 613: 13 qwords a quad, EOP tags) */
@@ -61,6 +61,19 @@ static inline unsigned vuf_tables(const FarVuTile *tiles, int n)
     for (int i = 0; i < n && mask != 3; ++i) mask |= tiles[i].fade ? 2u : 1u;
     return mask;
 }
+static inline int vuf_shared(unsigned live, unsigned tables, const uint8_t *op,
+                             const uint64_t *mip, const uint64_t *tex1)
+{
+    if (!live || tables == 3) return -1;
+    int lead = -1;
+    for (int m = 0; live; ++m, live >>= 1) {
+        if (!(live & 1)) continue;
+        if (lead < 0) lead = m;
+        if ((op[m] & 2) || mip[m] != mip[lead] || tex1[m] != tex1[lead]) return -1;
+    }
+    return lead;
+}
+
 static inline uint32_t vuf_first(const FarVuTile *tl, uint32_t chunk)
 {
     /* A split run can start between qwords. Inline the first chunk
@@ -246,8 +259,18 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
     /* the frame's constants and materials (opaque m, fading nm + m) */
     pinned_slots = 0;
     if (f->fog) ad(GS_REG_FOGCOL, f->fogcol);   /* (only these quads set FGE) */
-    close_direct();
     const unsigned tables = vuf_tables(tiles, n);
+    /* A single opaque family can share the depth, blend and mip state.
+     * Keep TEXCLUT + TEX0 paired even when their addresses repeat (CLD). */
+    const int lead = vuf_shared(live, tables, op, mip, tex1);
+    const int compact = lead >= 0;
+    if (compact) {
+        set_reg(GS_REG_MIPTBP1_2, mip[lead], &s_miptbp);
+        set_reg(GS_REG_TEX1_2, tex1[lead], &s_tex1_2);
+        set_reg(GS_REG_ALPHA_2, tables == 2 ? GS_SET_ALPHA(0, 1, 0, 1, 0) : alpha[lead], &s_alpha);
+        /* z_apply(1) already enabled writes for every opaque material. */
+    }
+    close_direct();
     const int variants = tables == 3 ? 2 : 1;
     const int head_qw = VUF_CONSTS + VUF_MATQ * variants * nm;
     room(1 + head_qw);
@@ -300,14 +323,17 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
             if (!(live & (1u << m))) { memset(e, 0, VUF_MATQ * sizeof *e); continue; }
             const int v = table || tables == 2;
             const int semi = (op[m] & 2) != 0;
-            e[0].lo = GIF_TAG(6, 1, 0, 0, 0, 1); e[0].hi = GIF_AD;
+            e[0].lo = GIF_TAG((compact ? 2 : 6), 1, 0, 0, 0, 1); e[0].hi = GIF_AD;
             e[1].lo = texclut[m]; e[1].hi = GS_REG_TEXCLUT;
             e[2].lo = tex0[m]; e[2].hi = GS_REG_TEX0_2;
-            e[3].lo = mip[m]; e[3].hi = GS_REG_MIPTBP1_2;
-            e[4].lo = tex1[m]; e[4].hi = GS_REG_TEX1_2;
-            /* fading: Cs As + Cd (1 - As), As from the vertices */
-            e[5].lo = v && !semi ? GS_SET_ALPHA(0, 1, 0, 1, 0) : alpha[m]; e[5].hi = GS_REG_ALPHA_2;
-            e[6].lo = zbuf[m]; e[6].hi = GS_REG_ZBUF_2;
+            if (compact) memset(e + 3, 0, 4 * sizeof *e);
+            else {
+                e[3].lo = mip[m]; e[3].hi = GS_REG_MIPTBP1_2;
+                e[4].lo = tex1[m]; e[4].hi = GS_REG_TEX1_2;
+                /* fading: Cs As + Cd (1 - As), As from the vertices */
+                e[5].lo = v && !semi ? GS_SET_ALPHA(0, 1, 0, 1, 0) : alpha[m]; e[5].hi = GS_REG_ALPHA_2;
+                e[6].lo = zbuf[m]; e[6].hi = GS_REG_ZBUF_2;
+            }
             const uint64_t pr = (v ? prim[m] | (1ull << 6) : prim[m]) | (f->fog ? 1ull << 5 : 0);   /* fading: ABE; fog: FGE */
             e[7].lo = GIF_TAG(4, 0, 1, pr & 0x7FF, 0, 3); e[7].hi = f->fog ? 0x412 : 0x512;   /* ST, RGBAQ, XYZ2 (fog: XYZF2) */
         }
@@ -319,6 +345,21 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
     hw_stats.material_saved += materials - sent;
 #endif
     s_n += 1 + VUF_CONSTS + sent;
+    /* Absolute GS 12.4 coordinates, one extra pixel on every side.
+     * Output ends before 1022 even at the largest chunk size. */
+    _Static_assert(613 + VUF_CHUNK * 14 < 1022 && 613 + VUF_CHUNK_D * 27 < 1022, "clip bounds");
+    room(3);
+    qword *bounds = &s_pkt[s_cur][s_n];
+    vif_qword(bounds, VIF_NOP, VIF_NOP, VIF_NOP, VIF_UNPACK_V4_32(2, 1022));
+    const HiresTarget *target = &s_hr[s_hr_draw];
+    const int bx = txx((1024 + target->x) << 4), by = txy((1024 + target->y) << 4);
+    float *limits = (float *)&bounds[1];
+    limits[0] = bx + 16 * (int)(s_scissor2 & 2047) - 16;
+    limits[1] = by + 16 * (int)((s_scissor2 >> 32) & 2047) - 16;
+    limits[4] = bx + 16 * (int)((s_scissor2 >> 16) & 2047) + 32;
+    limits[5] = by + 16 * (int)((s_scissor2 >> 48) & 2047) + 32;
+    limits[2] = limits[3] = limits[6] = limits[7] = 0;
+    s_n += 3;
     if (s_vuf_dblk >= 0) {
         room(1 + 2);
         qword *dq = &s_pkt[s_cur][s_n];
@@ -410,9 +451,13 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
         }
     }
     s_after_vu = 1;
-    /* the GS registers now hold the last material: the shadows forget */
-    state_forget();
-    s_texclut = ~0ull;
+    /* VU strips never change the target, scissor, TEST or CLAMP. */
+    ++s_state_epoch;
+    s_tex0 = s_texclut = ~0ull;
+    if (!compact) {
+        s_miptbp = s_tex1_2 = s_alpha = ~0ull;
+        s_zmode_cur = -1;
+    }
     s_in_native = 0;
     texa_fade(0);
 }

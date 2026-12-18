@@ -733,6 +733,33 @@ static int fm_sync(void)
  * for far_terrain.c's tile picking; NULL if no map */
 const u16 *far_grid_index(void) { return fm_sync() ? &s_index[0][0] : NULL; }
 
+/* A frustum plane along the row. A nearly parallel row has no crossing. */
+typedef struct { float k, inv, span, vertical; } FmPlane;
+
+static inline FmPlane fm_plane(float k, float across, float vertical)
+{
+    return (FmPlane){ k, fabsf(k) > 1e-6f ? 1.0f / k : 0.0f,
+                      0.5f * (fabsf(k) + fabsf(across)), fabsf(vertical) };
+}
+
+static inline float fm_pad(FmPlane p, float cell, float height)
+{
+    /* The entire footprint and both baked height extremes, including
+     * morphs between them. Keep extra room for fixed point rounding. */
+    return cell * p.span + (height + 8.0f) * p.vertical + 16.0f;
+}
+
+static inline void fm_clip(FmPlane p, float limit, float *lo, float *hi)
+{
+    if (!p.inv) {
+        if (limit < -1.0f) { *lo = 1; *hi = 0; }
+        return;
+    }
+    const float crossing = limit * p.inv;
+    if (p.k > 0) { if (crossing < *hi) *hi = crossing; }
+    else if (crossing > *lo) *lo = crossing;
+}
+
 /* Builds and hands over this frame's mesh. inner: where it starts (view
  * depth, under the detailed tiles' fade); outer: where it ends. */
 void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, s32 cam_z, s32 lift,
@@ -806,6 +833,19 @@ void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, 
     static FmPoint edge[2][FM_W];
     s32 edge_row[2], edge_lo[2] = {0, 0}, edge_hi[2] = {-1, -1};
 
+    /* Reuse plane slopes and reciprocals for every row and ring. */
+    const int baxis = along_z ? 0 : 2, aaxis = 2 - baxis;
+    const float kd = r[2][baxis];
+    const FmPlane front = fm_plane(kd, 0, 0), back = fm_plane(-kd, 0, 0);
+    FmPlane side[4];
+    for (int j = 0; j < 4; ++j) {
+        const int axis = j >> 1;
+        const float sign = (j & 1) ? -1.0f : 1.0f, slope = axis ? tan_y : tan_x;
+        side[j] = fm_plane(sign * r[axis][baxis] - slope * kd,
+                           sign * r[axis][aaxis] - slope * r[2][aaxis],
+                           sign * r[axis][1] - slope * r[2][1]);
+    }
+
     /* rings, farthest first: (inner edge, step in tiles) */
     const float ring_in[4] = { inner, (float)FM_CUT * 2.0f, (float)FM_CUT * 6.0f, (float)FM_CUT * 12.0f };
     const s32 ring_step[4] = { 1, 2, 4, 8 };
@@ -830,10 +870,11 @@ void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, 
                 s_morph_inv2 = 1.0f / (float)s_morph_step2;
             }
         }
-        /* A baked corner and its morph are convex combinations of model
-         * heights. Include the whole cell plus rounding at either end. */
-        const float y_pad = (1.0f + tan_y) * (float)(step * FM_TILE)
-            + (fabsf(r[1][1]) + tan_y * fabsf(r[2][1])) * (s_height_bound + 8.0f);
+        const float cell = (float)(step * FM_TILE);
+        const float inv_cell = 1.0f / cell;
+        float pad[4];
+        for (int j = 0; j < 4; ++j)
+            pad[j] = land ? fm_pad(side[j], cell, s_height_bound) : cell * 1.5f;
         const s32 reach = (s32)(hi_d / FM_TILE) + 2 * step;
         /* cells in units of step tiles, on a grid aligned to step */
         const s32 ca = (along_z ? cgz : cgx) / step, cb = (along_z ? cgx : cgz) / step;
@@ -845,33 +886,27 @@ void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, 
              * view's sides are linear along the row (as far_terrain.c's runs) */
             const float a_mid = ((float)ra + 0.5f) * step * FM_TILE - 128.0f * FM_TILE - (float)(along_z ? cam_z : cam_x);
             const float rax = along_z ? 0.0f : a_mid, raz = along_z ? a_mid : 0.0f;
-            const float kb_d = along_z ? r[2][0] : r[2][2];   /* depth per unit along the row */
             const float c_d = r[2][0] * rax + r[2][2] * raz + r[2][1] * f.ry;
-            const float kb_x = along_z ? r[0][0] : r[0][2];
             const float c_x = r[0][0] * rax + r[0][2] * raz + r[0][1] * f.ry;
-            const float margin = (float)(step * FM_TILE) * 1.5f;
             float blo = -(float)(n * step * FM_TILE), bhi = -blo;
-            /* lo_d <= kb_d b + c_d < hi_d */
-            #define CLIP(k, c, bound) do { const float k_ = (k), c_ = (c), b_ = (bound); \
-                if (k_ > 1e-6f) { const float x_ = (b_ - c_) / k_; if (x_ < bhi) bhi = x_; } \
-                else if (k_ < -1e-6f) { const float x_ = (b_ - c_) / k_; if (x_ > blo) blo = x_; } \
-                else if (c_ > b_) { blo = 1; bhi = 0; } } while (0)
-            CLIP(kb_d, c_d, hi_d);
-            CLIP(-kb_d, -c_d, -lo_d);
-            /* sides: |x| <= depth tan_x + margin */
-            CLIP(kb_x - tan_x * kb_d, c_x - tan_x * c_d, margin);
-            CLIP(-kb_x - tan_x * kb_d, -c_x - tan_x * c_d, margin);
-                        if (land) {
-                const float kb_y = along_z ? r[1][0] : r[1][2];
+            fm_clip(front, hi_d - c_d, &blo, &bhi);
+            fm_clip(back, c_d - lo_d, &blo, &bhi);
+            if (blo > bhi) continue;
+            /* Keep the original depth overlap. Only trim the extra end
+             * column when a padded side plane actually limits the row. */
+            const float depth_hi = bhi;
+            fm_clip(side[0], pad[0] - (c_x - tan_x * c_d), &blo, &bhi);
+            fm_clip(side[1], pad[1] - (-c_x - tan_x * c_d), &blo, &bhi);
+            if (land) {
                 const float c_y = r[1][0] * rax + r[1][2] * raz + r[1][1] * f.ry;
-                CLIP(kb_y - tan_y * kb_d, c_y - tan_y * c_d, y_pad);
-                CLIP(-kb_y - tan_y * kb_d, -c_y - tan_y * c_d, y_pad);
+                fm_clip(side[2], pad[2] - (c_y - tan_y * c_d), &blo, &bhi);
+                fm_clip(side[3], pad[3] - (-c_y - tan_y * c_d), &blo, &bhi);
             }
-#undef CLIP
             if (blo > bhi) continue;
             const s32 cam_b = along_z ? cam_x : cam_z;
-            s32 b0 = (s32)floorf((blo + (float)cam_b + 128.0f * FM_TILE) / (float)(step * FM_TILE) - 0.5f);
-            s32 b1 = (s32)floorf((bhi + (float)cam_b + 128.0f * FM_TILE) / (float)(step * FM_TILE) - 0.5f) + 1;
+            s32 b0 = (s32)floorf((blo + (float)cam_b + 128.0f * FM_TILE) * inv_cell - 0.5f);
+            s32 b1 = (s32)floorf((bhi + (float)cam_b + 128.0f * FM_TILE) * inv_cell - 0.5f)
+                     + (!land || bhi == depth_hi);
             if (b0 < cb - n) b0 = cb - n;
             if (b1 > cb + n) b1 = cb + n;
             if (b1 - b0 + 1 > FM_SPAN) b1 = b0 + FM_SPAN - 1;

@@ -27,6 +27,7 @@
 ;          Q = -1 if it cannot be drawn (behind the near plane, off the GS range)
 ;   397+9q quad q, V4-8 of its words: (i0, i1, i2, i3), (u0, v0, -, -),
 ;          (u1, v1, -, -), (u2, v2, u3, v3), colours c0..c3, (material, cue vertex, -, -)
+;   1022..1023 padded GS min and max XY
 ;   OUT    the GS packets, from 613 on
 ;   8.y    (an integer) GROUND DETAIL: 0 none; else after each quad's strip
 ;          the same strip again with S, T times k, under the tag at 600
@@ -175,6 +176,75 @@ quads:
 	NOP					NOP
 	addw.y VF19, VF00, VF04w		NOP
 qloop:
+; Load indices directly and fold the vertex base into the LQ offsets.
+	NOP					ilw.x VI06, 0(VI02)
+	NOP					ilw.y VI07, 0(VI02)
+	NOP					ilw.z VI12, 0(VI02)
+	NOP					ilw.w VI13, 0(VI02)
+	NOP					lq VF02, 141(VI06)
+	NOP					lq VF03, 141(VI07)
+	NOP					lq VF04, 141(VI12)
+	NOP					lq VF05, 141(VI13)
+	NOP					lq VF06, 1022(VI00)
+	NOP					lq VF07, 1023(VI00)
+	max.xy VF08, VF02, VF03		iaddiu VI07, VI00, 0xC0
+	NOP					NOP
+; Test the entire quad against padded GS bounds before selecting its material.
+	max.xy VF09, VF04, VF05		NOP
+	mini.xyz VF26, VF02, VF03			NOP
+	addw.z VF22, VF00, VF02w		NOP
+	sub.xy VF27, VF03, VF02			NOP
+	sub.xy VF28, VF04, VF02			NOP
+	mini.xyz VF26, VF26, VF04			NOP
+	miniw.z VF22, VF22, VF03w		NOP
+; Pack independent corner fog in idle upper slots. VF00.w is one.
+addz.x VF01, VF00, VF02z		NOP
+addz.y VF01, VF00, VF03z		NOP
+	muly.x VF29, VF27, VF28y		NOP
+	mulx.y VF29, VF27, VF28x		NOP
+	mini.xyz VF26, VF26, VF05			NOP
+	miniw.z VF22, VF22, VF04w		NOP
+	sub.xy VF27, VF03, VF05			NOP
+	sub.xy VF28, VF04, VF05			NOP
+	miniw.z VF22, VF22, VF05w		NOP
+	suby.x VF29, VF29, VF29y		NOP
+addz.z VF01, VF00, VF04z		NOP
+mulz.w VF01, VF00, VF05z		NOP
+	muly.x VF30, VF27, VF28y		NOP
+	mulx.y VF30, VF27, VF28x		NOP
+	subz.w VF22, VF19, VF26z		NOP
+mulz VF01, VF01, VF18z		NOP
+	max.xy VF08, VF08, VF09		NOP
+	sub.xy VF10, VF07, VF26		NOP
+	suby.x VF30, VF30, VF30y		NOP
+addw VF01, VF01, VF18w		NOP
+	sub.xy VF09, VF08, VF06		NOP
+	NOP					NOP
+	subx.y VF29, VF00, VF30x		NOP
+maxx VF01, VF01, VF00x		NOP
+	mini.xy VF10, VF10, VF09		NOP
+	NOP					NOP
+	maxy.x VF22, VF29, VF29y		NOP
+miniz VF01, VF01, VF24z		NOP
+	addx.xy VF10, VF10, VF00x		NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					fmand VI06, VI07
+	NOP					NOP
+	addx.xzw VF22, VF22, VF00x		NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					fmand VI13, VI15
+	NOP					NOP
+	NOP					ior VI13, VI13, VI06
+	NOP					NOP
+	NOP					ibne VI13, VI00, next
+	NOP					NOP
+; Only accepted quads can flush a strip or load a palette.
 	NOP					ilw.x VI10, 8(VI02)
 	NOP					NOP
 	NOP					iadd VI10, VI10, VI09
@@ -197,66 +267,6 @@ nochunk:
 	NOP					iadd VI04, VI03, VI00
 same:
 	NOP					lq VF14, 0(VI14)
-; Load indices directly and fold the vertex base into the LQ offsets.
-	NOP					ilw.x VI06, 0(VI02)
-	NOP					ilw.y VI07, 0(VI02)
-	NOP					ilw.z VI12, 0(VI02)
-	NOP					ilw.w VI13, 0(VI02)
-	NOP					lq VF02, 141(VI06)
-	NOP					lq VF03, 141(VI07)
-	NOP					lq VF04, 141(VI12)
-	NOP					lq VF05, 141(VI13)
-	NOP					NOP
-	NOP					NOP
-	NOP					NOP
-	NOP					NOP
-	; tests: VF22 = (max(t0, -t1), -, min Q, farthest - min vz)
-	mini.z VF26, VF02, VF03			NOP
-	addw.z VF22, VF00, VF02w		NOP
-	sub.xy VF27, VF03, VF02			NOP
-	sub.xy VF28, VF04, VF02			NOP
-	mini.z VF26, VF26, VF04			NOP
-	miniw.z VF22, VF22, VF03w		NOP
-; Pack independent corner fog in idle upper slots. VF00.w is one.
-addz.x VF01, VF00, VF02z		NOP
-addz.y VF01, VF00, VF03z		NOP
-	muly.x VF29, VF27, VF28y		NOP
-	mulx.y VF29, VF27, VF28x		NOP
-	mini.z VF26, VF26, VF05			NOP
-	miniw.z VF22, VF22, VF04w		NOP
-	sub.xy VF27, VF03, VF05			NOP
-	sub.xy VF28, VF04, VF05			NOP
-	miniw.z VF22, VF22, VF05w		NOP
-	suby.x VF29, VF29, VF29y		NOP
-addz.z VF01, VF00, VF04z		NOP
-mulz.w VF01, VF00, VF05z		NOP
-	muly.x VF30, VF27, VF28y		NOP
-	mulx.y VF30, VF27, VF28x		NOP
-	subz.w VF22, VF19, VF26z		NOP
-mulz VF01, VF01, VF18z		NOP
-	NOP					NOP
-	NOP					NOP
-	suby.x VF30, VF30, VF30y		NOP
-addw VF01, VF01, VF18w		NOP
-	NOP					NOP
-	NOP					NOP
-	subx.y VF29, VF00, VF30x		NOP
-maxx VF01, VF01, VF00x		NOP
-	NOP					NOP
-	NOP					NOP
-	maxy.x VF22, VF29, VF29y		NOP
-miniz VF01, VF01, VF24z		NOP
-	NOP					NOP
-	NOP					NOP
-	addx.xzw VF22, VF22, VF00x		NOP
-	NOP					NOP
-	NOP					NOP
-	NOP					NOP
-	NOP					NOP
-	NOP					fmand VI13, VI15
-	NOP					NOP
-	NOP					ibne VI13, VI00, next
-	NOP					NOP
 	; [sched begin]
 	; (scheduled by tools/vu_sched.py)
 	subz.w VF27, VF19, VF02z		lq VF08, 8(VI02)
