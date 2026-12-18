@@ -287,6 +287,17 @@ static void run_far(const uint32_t *w, uint32_t n)
     for (uint32_t i = 0; i < n; ) {
         uint32_t len = w[i] & 0xFF, fade = w[i] >> 24;
         if (len == 0 || len > 16 || i + 1 + len > n) break;
+#if defined(AC3_NATIVE_PS2) && defined(AC3_GS) && !defined(AC3_PROF_NATIVE)
+        const uint32_t op = w[i+1] >> 24;
+        if (g_direct_packets && op >= 0x20 && op < 0x40 && len == (uint32_t)gp0_length(w[i+1])) {
+            gsb_set_fade((int)fade);
+            ++g_render_route[0];
+            g_render_route[5] += len;
+            submit_draw(w+i+1,op);
+            i += 1+len;
+            continue;
+        }
+#endif
         for (uint32_t k = 0; k < len; k++) s_cmd[k] = w[i + 1 + k];
         s_cmd_need = (int)len; s_cmd_len = (int)len;
         gsb_set_fade((int)fade);

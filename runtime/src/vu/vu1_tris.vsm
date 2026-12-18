@@ -1,14 +1,14 @@
 ; runtime/src/vu/vu1_tris.vsm - VU1 microprogram: a batch of triangles into
 ; a GS packet (the GS backend's polygon path, runtime/src/gs/gs_vu1.c).
 ;
-; The EE sends each vertex as the PS1's own words, which VIF UNPACK expands
+; The EE sends each vertex as five packed words, which VIF UNPACK expands
 ; into one input record of four qwords (integers):
 ;   C  (r, g, b, -)             V4-8  of the colour word
 ;   XY (x, y, -, -)             V2-16 of the screen position word (signed)
-;   UV (u, v, -, -)             V4-8  of the texture coordinate word
-;   EX (d, zin, a, f)           V4-16 of two words: d = the depth for the
-;                               perspective divide (1: affine), zin = the Z
-;                               input, a = alpha, f = sub-pixel fx | fy << 4
+;   UV (u, v, Zlo, fx)             V4-8  of the texture coordinate word
+;   EX (d, Zhi, a, fy)           V4-16 of two words: d = the depth for the
+;                               perspective divide (1: affine), Zhi = Z >> 8,
+;                               a = alpha, fx and fy are sub-pixel nibbles
 ; VU1 data memory:
 ;   0      scale   (sx, sy, zmul, 1/256)
 ;   1      offset  (ox, oy, zadd, count as an integer)
@@ -16,8 +16,8 @@
 ;   3      GIF tag (PACKED, NREG 3: ST, RGBAQ, XYZ2; NLOOP = count, EOP, PRIM)
 ;   4 + 3v output vertex v: ST (S, T, Q), RGBAQ, XYZ2
 ;   436 + 4v input record v
-; Per vertex: X = ((x 16 + 16384 + fx) sx + ox), Y likewise, Z = max(zin
-; zmul + zadd, 0), Q = 1/d, S = u/256 Q, T = v/256 Q. Then the packet is
+; Per vertex: X = ((x 16 + 16384 + fx) sx + ox), Y likewise, Z = Zhi * 256
+; + Zlo, Q = 1/d, S = u/256 Q, T = v/256 Q. Then the packet is
 ; kicked from address 3.
 		.vu
 		.align 4
@@ -51,54 +51,44 @@ loop:
 	itof0 VF14, VF14			NOP
 	itof0 VF15, VF15			NOP
 	itof0 VF16, VF16			NOP
-	mulz.w VF05, VF04, VF12z		div Q, VF00w, VF04x
-	mulz.w VF17, VF16, VF12z		NOP
-	mulx.xy VF06, VF02, VF12x		NOP
+	mulx.xy VF06, VF02, VF12x		div Q, VF00w, VF04x
 	mulx.xy VF18, VF14, VF12x		NOP
 	mulw.xy VF08, VF03, VF10w		NOP
 	mulw.xy VF20, VF15, VF10w		NOP
 	mulz.w VF01, VF00, VF04z		NOP
 	mulz.w VF13, VF00, VF16z		NOP
-	ftoi0.w VF05, VF05			NOP
-	ftoi0.w VF17, VF17			NOP
+	addy.xy VF06, VF06, VF12y		NOP
+	addy.xy VF18, VF18, VF12y		NOP
 	NOP					waitq
 	mulq.xy VF08, VF08, Q			NOP
 	addq.z VF08, VF00, Q			NOP
-	addy.xy VF06, VF06, VF12y		div Q, VF00w, VF16x
-	addy.xy VF18, VF18, VF12y		NOP
+	addw.x VF06, VF06, VF03w		div Q, VF00w, VF16x
+	addw.x VF18, VF18, VF15w		NOP
+	addw.y VF06, VF06, VF04w		NOP
+	addw.y VF18, VF18, VF16w		NOP
 	addy.z VF06, VF00, VF04y		NOP
 	addy.z VF18, VF00, VF16y		NOP
-	itof0.w VF05, VF05			NOP
-	itof0.w VF17, VF17			NOP
-	mulx.w VF09, VF05, VF12x		NOP
-	mulx.w VF21, VF17, VF12x		NOP
-	addw.y VF06, VF06, VF05w		NOP
-	addw.y VF18, VF18, VF17w		NOP
-	sub.w VF09, VF04, VF09			NOP
-	sub.w VF21, VF16, VF21			NOP
-	addw.x VF06, VF06, VF09w		NOP
-	addw.x VF18, VF18, VF21w		NOP
+	ftoi0 VF01, VF01			NOP
+	ftoi0 VF13, VF13			NOP
 	NOP					waitq
 	mulq.xy VF20, VF20, Q			NOP
 	addq.z VF20, VF00, Q			NOP
 	mul.xyz VF06, VF06, VF10		NOP
 	mul.xyz VF18, VF18, VF10		NOP
-	add.xyz VF06, VF06, VF11		NOP
-	add.xyz VF18, VF18, VF11		NOP
-	ftoi0 VF01, VF01			NOP
-	ftoi0 VF13, VF13			NOP
-	max.z VF06, VF06, VF00			NOP
-	max.z VF18, VF18, VF00			NOP
+	NOP					iaddiu VI02, VI02, 8
+	NOP					isubiu VI01, VI01, 2
+	add.xy VF06, VF06, VF11			NOP
+	add.xy VF18, VF18, VF11			NOP
+	add.z VF06, VF06, VF03			NOP
+	add.z VF18, VF18, VF15			NOP
+	NOP					sq VF01, 1(VI03)
+	NOP					sq VF13, 4(VI03)
 	ftoi0.xyz VF07, VF06			NOP
 	ftoi0.xyz VF19, VF18			NOP
-	NOP					sq VF01, 1(VI03)
-	NOP					sq VF07, 2(VI03)
 	NOP					sq.xyz VF08, 0(VI03)
-	NOP					sq VF13, 4(VI03)
-	NOP					sq VF19, 5(VI03)
 	NOP					sq.xyz VF20, 3(VI03)
-	NOP					isubiu VI01, VI01, 2
-	NOP					iaddiu VI02, VI02, 8
+	NOP					sq VF07, 2(VI03)
+	NOP					sq VF19, 5(VI03)
 	NOP					iaddiu VI03, VI03, 6
 	NOP					ibgtz VI01, loop
 	NOP					NOP

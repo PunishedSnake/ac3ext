@@ -118,6 +118,9 @@ void gsb_native_world(RasterState *rs, const NativePoly *pool, int count, uint8_
     DBG_TRACE("native world %d", count);
     ZONE(Z_G_NATIVE);
     /* (as large as the pool can be: 65,535, with 0xFFFF the list's end) */
+    /* Retain first-seen bucket order, including overflow into bucket 63.
+     * At most 64 occupied entries, so linear probing always terminates. */
+    uint8_t table[128] = {0};
     static uint32_t keys[64];
     static uint16_t first[64], tail[64];
     int nkeys = 0, n = 0;
@@ -125,11 +128,16 @@ void gsb_native_world(RasterState *rs, const NativePoly *pool, int count, uint8_
     for (int i = count - 1; i >= 0; i--) {          /* buckets by key (reverse: kept in pool order) */
         if ((int)pool[i].slot <= s_copy_thr) continue;   /* (at or nearer than a screen copy: in order) */
         const uint32_t k = native_key(&pool[i]);
-        int b = 0;
-        while (b < nkeys && keys[b] != k) b++;
-        if (b == nkeys) {
+        unsigned h = ((k ^ (k >> 12)) * 2654435761u) >> 25;
+        while (table[h] && keys[table[h]-1] != k) h = (h+1) & 127;
+        int b = (int)table[h]-1;
+        if (b < 0) {
             if (nkeys == 64) b = 63;
-            else { keys[nkeys] = k; first[nkeys] = 0xFFFF; tail[nkeys] = (uint16_t)i; nkeys++; }
+            else {
+                b = nkeys++;
+                table[h] = (uint8_t)(b+1);
+                keys[b] = k; first[b] = 0xFFFF; tail[b] = (uint16_t)i;
+            }
         }
         world_next[i] = first[b];
         first[b] = (uint16_t)i;
@@ -321,35 +329,27 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
         }
         /* Resolve the actual texture before choosing VU1. Replacement images
          * use different UV scales. Keep framebuffers and decals on the EE. */
-        const int stream = g_native_vu_models && tex && persp && !quad &&
+        const int stream = g_native_vu_models && tex && persp &&
                            !fade && !p.semi && !np->band && zmode == 1;
-        if ((g_gs_vu1 || stream) && !rep && s_fb_t < 0 && !s_map.z24) {   /* (the VU1 triangle program takes 16-bit depths) */
+        if ((g_gs_vu1 || stream) && !rep && s_fb_t < 0 && !g_gs_drawpath) {
 #ifdef AC3_NATIVE_PS2
             ++hw_stats.model_vu;
 #endif
-            /* VU1: the vertices as the PS1's words, the program does the
-             * rest; a quad is two triangles of the strip 0-1-2, 1-2-3 */
-            const uint64_t prim = prim_bits(3, &p) & ~(1ull << 8);          /* triangles, ST and Q */
-            const float zmul = zmode ? -1.0f : 0.0f, zadd = zmode ? 65535.0f : 0.0f;
-            if (!gsb_vu_same(prim, zmul)) gsb_vu_open(prim, zmul, zadd);
-            uint32_t vc[4], vxy[4], vuv[4], vd[4], vzin[4], va[4], vf[4];
-            for (int v = 0; v < n; v++) {
-                vc[v] = p.raw ? 0x808080u : (g ? cmd[stride * v] : cmd[0]);
-                va[v] = fade == FADE_VERTEX ? (tex ? (uint32_t)(av[v] > 255 ? 255 : av[v]) : (uint32_t)av[v] >> 1)
-                                            : (tex ? 0x80u : 0u);
-                vuv[v] = tex ? (g ? cmd[3 * v + 2] : cmd[2 * v + 2]) : 0;
-                vxy[v] = ((uint32_t)vx[v] & 0xFFFF) | (uint32_t)vy[v] << 16;
-                vf[v] = (np->fvalid >> v) & 1 ? np->frac[v] : 0;
-                /* (VU1: Z = 65535 - vzin) */
-                vzin[v] = zmode ? 65535u - (np->band == 2 ? zval_far4(np->vz[v]) : zval_sz((float)np->vz[v])) : 0;
-                vd[v] = persp ? np->vz[v] : 1;
+            const uint64_t prim = prim_bits(3, &p) & ~(1ull << 8);
+            if (!gsb_vu_same(prim, 256.0f)) gsb_vu_open(prim, 256.0f, 0.0f);
+            const int first = gsb_vu_reserve(quad ? 6 : 3);
+            for (int v = 0; v < n; ++v) {
+                const uint32_t c = p.raw ? 0x808080u : (g ? cmd[stride*v] : cmd[0]);
+                const uint32_t a = fade == FADE_VERTEX ? (tex ? (uint32_t)(av[v] > 255 ? 255 : av[v]) : (uint32_t)av[v] >> 1)
+                                                       : (tex ? 0x80u : 0u);
+                const uint32_t xy = ((uint32_t)vx[v] & 65535u) | (uint32_t)vy[v] << 16;
+                const uint32_t z = zmode ? (np->band == 2 ? zval_far4(np->vz[v]) : zval_sz((float)np->vz[v])) : 0;
+                gsb_vu_vertex(first + (v == 3 ? 5 : v), c, xy, tex ? cmd[stride*v+2] : 0,
+                              persp ? np->vz[v] : 1, z, a, (np->fvalid >> v)&1 ? np->frac[v] : 0);
             }
-            for (int t = 0; t < n - 2; t++) {
-                const int i = gsb_vu_tri();
-                for (int k = 0; k < 3; k++) {
-                    const int v = t + k;
-                    gsb_vu_vertex(i + k, vc[v], vxy[v], vuv[v], vd[v], vzin[v], va[v], vf[v]);
-                }
+            if (quad) {
+                gsb_vu_repeat(first+3,first+1);
+                gsb_vu_repeat(first+4,first+2);
             }
             continue;
         }

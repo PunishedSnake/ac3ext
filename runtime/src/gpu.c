@@ -237,6 +237,46 @@ static void exec_gp0(void)
 #ifdef AC3_HUD_SKIP
 static int s_in_hud;
 #endif
+/* Shared GS submission for the DMA walker, far lists and the packet
+ * decoder. Only complete polygons and rectangles reach this entry. */
+static inline void submit_draw(const uint32_t *cmd, uint32_t op)
+{
+#ifdef AC3_HUD_SKIP
+    if (s_in_hud) return;
+#endif
+    if (op < 0x40) {
+#ifdef AC3_GS
+        {   /* outside the targets (or a 24-bit screen): drawn on g_vram */
+            RasterState keep = s_rs;
+            g_gs_dropped = 0;
+            gsb_set_mirrored((s_disp_mode & 0x10) != 0);
+            uint32_t tg = prof_now(); PROF_IN(3); gsb_polygon(&s_rs, cmd); PROF_OUT(); prof_add(PROF_GSB, tg);
+            gsb_set_mirrored(0);
+            if (g_gs_dropped) { ++g_render_route[2]; uint32_t t0 = prof_now(); raster_polygon(&keep, cmd); prof_add(PROF_RASTER, t0);
+                gsb_vram_written(keep.clip_x0, keep.clip_y0, keep.clip_x1 - keep.clip_x0 + 1, keep.clip_y1 - keep.clip_y0 + 1); }
+        }
+#else
+        { uint32_t t0 = prof_now(); raster_polygon(&s_rs, cmd); prof_add(PROF_RASTER, t0); }
+#endif
+        s_prims++;
+    } else {
+#ifdef AC3_GS
+        {
+            RasterState keep = s_rs;
+            g_gs_dropped = 0;
+            gsb_set_mirrored((s_disp_mode & 0x10) != 0);
+            uint32_t tg = prof_now(); PROF_IN(3); gsb_rect(&s_rs, cmd); PROF_OUT(); prof_add(PROF_GSB, tg);
+            gsb_set_mirrored(0);
+            if (g_gs_dropped) { ++g_render_route[3]; uint32_t t0 = prof_now(); raster_rect(&keep, cmd); prof_add(PROF_RASTER, t0);
+                gsb_vram_written(keep.clip_x0, keep.clip_y0, keep.clip_x1 - keep.clip_x0 + 1, keep.clip_y1 - keep.clip_y0 + 1); }
+        }
+#else
+        { uint32_t t0 = prof_now(); raster_rect(&s_rs, cmd); prof_add(PROF_RASTER, t0); }
+#endif
+        s_prims++;
+    }
+}
+
 static void exec_gp0_impl(const uint32_t *cmd)
 {
     uint32_t op = cmd[0] >> 24;
@@ -262,36 +302,8 @@ static void exec_gp0_impl(const uint32_t *cmd)
 #endif
         vram_fill((int)x, (int)y, (int)w, (int)h, px, gs_only);
         s_fills++;
-    } else if (op >= 0x20 && op < 0x40) {
-#ifdef AC3_GS
-        {   /* outside the targets (or a 24-bit screen): drawn on g_vram */
-            RasterState keep = s_rs;
-            g_gs_dropped = 0;
-            gsb_set_mirrored((s_disp_mode & 0x10) != 0);
-            uint32_t tg = prof_now(); PROF_IN(3); gsb_polygon(&s_rs, cmd); PROF_OUT(); prof_add(PROF_GSB, tg);
-            gsb_set_mirrored(0);
-            if (g_gs_dropped) { ++g_render_route[2]; uint32_t t0 = prof_now(); raster_polygon(&keep, cmd); prof_add(PROF_RASTER, t0);
-                gsb_vram_written(keep.clip_x0, keep.clip_y0, keep.clip_x1 - keep.clip_x0 + 1, keep.clip_y1 - keep.clip_y0 + 1); }
-        }
-#else
-        { uint32_t t0 = prof_now(); raster_polygon(&s_rs, cmd); prof_add(PROF_RASTER, t0); }
-#endif
-        s_prims++;
-    } else if (op >= 0x60 && op < 0x80) {
-#ifdef AC3_GS
-        {
-            RasterState keep = s_rs;
-            g_gs_dropped = 0;
-            gsb_set_mirrored((s_disp_mode & 0x10) != 0);
-            uint32_t tg = prof_now(); PROF_IN(3); gsb_rect(&s_rs, cmd); PROF_OUT(); prof_add(PROF_GSB, tg);
-            gsb_set_mirrored(0);
-            if (g_gs_dropped) { ++g_render_route[3]; uint32_t t0 = prof_now(); raster_rect(&keep, cmd); prof_add(PROF_RASTER, t0);
-                gsb_vram_written(keep.clip_x0, keep.clip_y0, keep.clip_x1 - keep.clip_x0 + 1, keep.clip_y1 - keep.clip_y0 + 1); }
-        }
-#else
-        { uint32_t t0 = prof_now(); raster_rect(&s_rs, cmd); prof_add(PROF_RASTER, t0); }
-#endif
-        s_prims++;
+    } else if ((op >= 0x20 && op < 0x40) || (op >= 0x60 && op < 0x80)) {
+        submit_draw(cmd,op);
     } else if (op >= 0x40 && op < 0x60) {
         int g = (op & 0x10) != 0, semi = (op & 0x02) != 0;
         if (g) LINE(&s_rs, cmd[0], cmd[1], cmd[2], cmd[3], 1, semi);
@@ -632,7 +644,7 @@ static void gpu_dma_linked_list_impl(uint32_t addr)
                         g_render_route[5] += need;
                         g_prof_gp0 += need;
                         g_gpu_cmd_addr = (addr + 4*i) & 0xFFFFFF;
-                        exec_gp0_impl(ram + first);
+                        submit_draw(ram + first, op);
                         g_gpu_cmd_addr = 0;
                         i += need;
                         continue;

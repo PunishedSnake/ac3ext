@@ -85,6 +85,11 @@ u32 model_polygon_list(u32 work, bool quad, u32 colourPath)
     if (colourPath == Lit) gte_mtc2(6, quad ? 0x3C808080u : 0x34808080u);
     const u32 normals = colourPath == Lit ? mem_r32(work + K_NORMALS) : 0u;
     const bool native = g_native_polys && gte_fast_on;
+    /* Resolve the scratch buffers once for native streams. An unusually
+     * large index or a split page still uses the original memory accessor. */
+    const u8 *scratch = native && !(work & 3) ? mem_ptr(work, 1008) : NULL;
+    const u32 *xy = scratch ? (const u32 *)(scratch + K_SCREENS) : NULL;
+    const u16 *sz = scratch ? (const u16 *)(scratch + K_DEPTHS) : NULL;
     u32 pk[12];
     /* a command word at packet offset off (4..48): the guest packet, or pk */
     void pw(u32 off, u32 v) { if (native) pk[(off - 4) >> 2] = v; else mem_w32(packet + off, v); }
@@ -97,12 +102,15 @@ u32 model_polygon_list(u32 work, bool quad, u32 colourPath)
         u32 firstScreen = 0;
         u16 f[4];
         const bool fine = native && g_model_subpixel_cull && vertex[2] < 256;
+        const bool direct = scratch && vertex[0] < 165 && vertex[1] < 165 &&
+                            vertex[2] < 165 && (!quad || vertex[3] < 165);
         if (fine) {
             for (u32 k = 0; k < 4; ++k) f[k] = g_model_frac[vertex[k]];
-            firstScreen = mem_r32(work + K_SCREENS + 4 * vertex[0]);
-            const u32 b = mem_r32(work + K_SCREENS + 4 * vertex[1]);
-            const u32 c = mem_r32(work + K_SCREENS + 4 * vertex[2]);
-            const u32 d = quad ? mem_r32(work + K_SCREENS + 4 * vertex[3]) : firstScreen;
+            u32 screens[4];
+            for (u32 k = 0; k < (quad ? 4u : 3u); ++k)
+                screens[k] = direct ? xy[vertex[k]] : mem_r32(work + K_SCREENS + 4*vertex[k]);
+            firstScreen = screens[0];
+            const u32 b = screens[1], c = screens[2], d = quad ? screens[3] : firstScreen;
             gte_mtc2(12, d); gte_mtc2(13, b); gte_mtc2(14, c);
             /* Match the last integer NCLIP, including the second half of a strip. */
             s32 mac = model_integer_area(firstScreen, b, c);
@@ -130,16 +138,21 @@ u32 model_polygon_list(u32 work, bool quad, u32 colourPath)
             gte_op(0x1400006);
             if (((s32)(gte_mfc2(24))) <= 0) continue;
         }
+        /* Keep unsigned SZ for GS depth and signed SZ for the game's
+         * ordering rules. Both uses share a single gather. */
+        u16 raw_z[4];
+        for (u32 k = 0; k < (quad ? 4u : 3u); ++k)
+            raw_z[k] = direct ? sz[vertex[k]] : mem_r16(work + K_DEPTHS + 2*vertex[k]);
+        const u32 shift = mem_r32(work + 12);
         s32 depth;
         if (quad) {
-            s32 total = 0;
-            for (u32 corner = 0; corner < 4; ++corner) total += mem_r16s(work + K_DEPTHS + 2 * vertex[corner]);
-            depth = (total >> 2) >> (mem_r32(work + 12) & 31u);
+            const s32 total = (s16)raw_z[0]+(s16)raw_z[1]+(s16)raw_z[2]+(s16)raw_z[3];
+            depth = (total >> 2) >> (shift & 31u);
         } else {
             for (u32 corner = 0; corner < 3; ++corner)
-                gte_mtc2(17 + corner, ((u32)(mem_r16s(work + K_DEPTHS + 2 * vertex[corner]))));
+                gte_mtc2(17 + corner, (u32)(s32)(s16)raw_z[corner]);
             gte_op(0x158002D);
-            depth = ((s32)(gte_mfc2(24))) >> ((mem_r32(work + 12) + 10u) & 31u);
+            depth = ((s32)(gte_mfc2(24))) >> ((shift + 10u) & 31u);
         }
         s32 slot;
         if (colourPath == Stored) {
@@ -244,9 +257,9 @@ u32 model_polygon_list(u32 work, bool quad, u32 colourPath)
              * unsigned: 32768 and beyond are not near. */
             u16 vz[4] = { 0, 0, 0, 0 };
             s32 deepest = 0;
-            const u32 zshift = mem_r32(work + 12) & 31u;
+            const u32 zshift = shift & 31u;
             for (u32 k = 0; k < (quad ? 4u : 3u); ++k) {
-                const u32 raw = mem_r16(work + K_DEPTHS + 2 * vertex[k]);
+                const u32 raw = raw_z[k];
                 s32 z = (s32)(raw >> zshift);
                 if (raw && !z) z = 1;            /* (a depth, however near: 0 reads as no depth) */
                 vz[k] = (u16)z;

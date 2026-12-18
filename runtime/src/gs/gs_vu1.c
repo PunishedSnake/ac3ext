@@ -4,11 +4,11 @@
  * VU1 batches: triangles handed to the VU1 microprogram vu1_tris
  * (runtime/src/vu/vu1_tris.vsm), which scales the vertices into the bound
  * target, computes Z and the perspective-correct S, T, Q, and kicks the GS
- * packet itself (PATH1). The EE only writes three qwords per vertex.
+ * packet itself (PATH1). VIF expands five packed words per vertex.
  *
  * A batch is one segment of the VIF1 stream (gs_core.c):
  *   FLUSH, STCYCL 1 1, UNPACK V4-32 to VU1 address 0
- *   scale, offset, GIF tag, vertices (3 qwords each)
+ *   scale, offset, constants, GIF tag, four UNPACK streams
  *   MSCAL 0
  * Batches use one VU1 buffer: the FLUSH waits for the previous batch's
  * program and kick. Any register write (A+D) ends the open batch, so the
@@ -81,30 +81,33 @@ static void gsb_vu_open(uint64_t prim, float zmul, float zadd)
 }
 static inline int gsb_vu_same(uint64_t prim, float zmul) { return s_vb >= 0 && s_vb_prim == prim && s_vb_zmul == zmul; }
 
-/* the index of the first of three more vertices in the open batch (a new
- * batch with the same setup when it is full) */
-static inline int gsb_vu_tri(void)
+/* Keep both triangles of a quad together so shared corners can reuse
+ * their packed depth, fractions and colour even at batch boundaries. */
+static inline int gsb_vu_reserve(int count)
 {
-    if (__builtin_expect(s_vb_n + 3 > VU_BATCH_MAX, 0)) {
-        const uint64_t prim = s_vb_prim;
-        const float zmul = s_vb_zmul, zadd = s_vb_zadd;
-        gsb_vu_open(prim, zmul, zadd);
-    }
-    const int i = s_vb_n;
-    s_vb_n += 3;
-    return i;
+    if (__builtin_expect(s_vb_n + count > VU_BATCH_MAX, 0))
+        gsb_vu_open(s_vb_prim, s_vb_zmul, s_vb_zadd);
+    const int first = s_vb_n;
+    s_vb_n += count;
+    return first;
 }
 
-/* one vertex: the PS1 colour word (r, g, b in the low bytes), the screen
- * position (x, y: 16 bits each, the draw offset applied), the texture word
- * (u, v in the low bytes), d (perspective depth, 1 = affine), zin, alpha
- * and the sub-pixel fraction byte (fx | fy << 4) */
+/* The packed UV word has two spare bytes after texture selection.
+ * Split the final GS Z between UV.z and EX.y, independent of Z format. */
 static inline void gsb_vu_vertex(int i, uint32_t colour, uint32_t xy, uint32_t uv,
-                                 uint32_t d, uint32_t zin, uint32_t a, uint32_t frac)
+                                 uint32_t d, uint32_t z, uint32_t a, uint32_t frac)
 {
-    s_vc[i] = colour; s_vxy[i] = xy; s_vuv[i] = uv;
-    s_vex[2 * i] = d | zin << 16;
-    s_vex[2 * i + 1] = a | frac << 16;
+    s_vc[i] = colour;
+    s_vxy[i] = xy;
+    s_vuv[i] = (uv & 65535u) | ((z & 255u) << 16) | ((frac & 15u) << 24);
+    s_vex[2*i] = d | ((z >> 8) << 16);
+    s_vex[2*i+1] = a | ((frac >> 4) << 16);
+}
+
+static inline void gsb_vu_repeat(int dst, int src)
+{
+    s_vc[dst] = s_vc[src]; s_vxy[dst] = s_vxy[src]; s_vuv[dst] = s_vuv[src];
+    s_vex[2*dst] = s_vex[2*src]; s_vex[2*dst+1] = s_vex[2*src+1];
 }
 
 /* a microprogram into VU1 micro memory at `at` (instructions; at boot) */
@@ -132,4 +135,3 @@ static void gsb_vu_upload(void)
     gsb_vu_upload_prog(vu1_mesh_code, vu1_mesh_code_end, VU_MESH_PROG);
     gsb_vu_upload_prog(vu1_land_code, vu1_land_code_end, VU_LAND_PROG);
 }
-

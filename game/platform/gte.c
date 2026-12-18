@@ -575,7 +575,7 @@ void     gte_ctc2_slow(uint32_t reg, uint32_t v) { gte_write_ctrl(&g_gte_regs, (
 uint32_t g_gte_op_count[64];
 uint32_t g_gte_site[512][3];   /* (test builds) return address, command, count */
 #endif
-uint32_t g_geometry_route[5];
+uint32_t g_geometry_route[9];
 void gte_op_slow(uint32_t command)
 {
     ++g_geometry_route[0];
@@ -668,6 +668,67 @@ static void model_light(CPUState *cpu, int count)
     C(31) = flags | ((flags & 0x7F87E000u) ? 0x80000000u : 0);
 }
 
+/* Fixed-format render operations. The translated callers can observe the
+ * last MAC, IR, flags and FIFO even when all draw output is native. */
+int g_native_fixed = 1;
+GTE_INLINE void native_fixed(CPUState *cpu, uint32_t cmd)
+{
+    uint32_t flags = 0;
+    ++g_gte_ops;
+#ifndef _EE
+    ++g_gte_hist[cmd & 63];
+#endif
+    if ((cmd & 63) == 0x12) {
+        /* No translation. A signed halfword dot product fits 33 bits,
+         * so MAC1..3 cannot overflow the 44-bit accumulator. */
+        const unsigned v = (cmd >> 15) & 3, m = (cmd >> 17) & 3;
+        const int x = v == 3 ? IR(cpu,1) : lo16(D(2*v));
+        const int y = v == 3 ? IR(cpu,2) : hi16(D(2*v));
+        const int z = v == 3 ? IR(cpu,3) : lo16(D(2*v+1));
+        _Pragma("GCC unroll 3") for (int i=0; i<3; ++i) {
+            const int64_t dot = (int64_t)(mat(cpu,m,i,0)*x) +
+                                mat(cpu,m,i,1)*y + mat(cpu,m,i,2)*z;
+            const int32_t a = (int32_t)(dot >> ((cmd & 0x80000) ? 12 : 0));
+            D(25+i) = (uint32_t)a;
+            D(9+i) = (uint32_t)ir_sat(&flags,i+1,a,(cmd>>10)&1);
+        }
+        ++g_geometry_route[5];
+    } else if (cmd == 0x158002Du || cmd == 0x168002Eu) {
+        const int four = cmd == 0x168002Eu;
+        const int32_t total = (int32_t)(D(17)+D(18)+D(19)+(four ? D(16) : 0u));
+        const int64_t a = mul32(lo16(C(29+four)),total);
+        D(24) = (uint32_t)mac0_check(&flags,a);
+        const int64_t z = a >> 12;
+        if ((uint64_t)z > 65535) flags |= 1u << 18;
+        D(7) = z < 0 ? 0 : z > 65535 ? 65535 : (uint32_t)z;
+        ++g_geometry_route[6];
+    } else {
+        /* DPCS/DPCT. RGB bytes are already in 16.16. Subtract the
+         * 12.4 value before scaling. Only the FC subtraction can wrap.
+         * The final signed halfword product plus RGB fits 32 bits. */
+        const int n = cmd == 0xF8002Au ? 3 : 1;
+        const int fog = IR(cpu,0);
+        const uint32_t code = D(6) & 0xff000000u;
+        for (int k=0; k<n; ++k) {
+            const uint32_t rgb = n == 1 ? D(6) : D(20+k);
+            uint32_t out = code;
+            _Pragma("GCC unroll 3") for (int i=0; i<3; ++i) {
+                const int c = (rgb >> (8*i)) & 255;
+                const int64_t delta = (int64_t)(int32_t)C(21+i) - 16*c;
+                const int32_t diff = (int32_t)(mac_check(&flags,i+1,delta*4096) >> 12);
+                const int a = (ir_sat(&flags,i+1,diff,0)*fog + (c<<16)) >> 12;
+                const int ir = ir_sat(&flags,i+1,a,0);
+                if (k == n-1) { D(25+i) = (uint32_t)a; D(9+i) = (uint32_t)ir; }
+                out |= (uint32_t)col_sat(&flags,i,a>>4) << (8*i);
+            }
+            if (n == 1) { D(20) = D(21); D(21) = D(22); D(22) = out; }
+            else D(20+k) = out;
+        }
+        g_geometry_route[7] += n;
+    }
+    C(31) = flags | ((flags & 0x7F87E000u) ? 0x80000000u : 0);
+}
+
 GTE_INLINE void gte_k_run(uint32_t cmd)
 {
     ZONE(Z_GTE);
@@ -682,7 +743,11 @@ GTE_INLINE void gte_k_run(uint32_t cmd)
     else if (cmd == 0x480012u && g_native_origins && gte_fast_on) terrain_origin(&g_gte_regs);
     else if ((cmd == 0xC8041Eu || cmd == 0xD80420u) && g_gte_model_light)
         model_light(&g_gte_regs, cmd == 0xD80420u ? 3 : 1);
-    else { if (!s_unr_ready) unr_init(); gte_exec_k(&g_gte_regs, cmd); }
+    else if ((((cmd & 63) == 0x12 && ((cmd >> 13)&3) == 3 && ((cmd >> 17)&3) < 3) ||
+              cmd == 0x158002Du || cmd == 0x168002Eu || cmd == 0x780010u || cmd == 0xF8002Au)
+             && g_native_fixed && gte_fast_on)
+        native_fixed(&g_gte_regs, cmd);
+    else { ++g_geometry_route[8]; gte_exec_k(&g_gte_regs, cmd); }
 #ifdef GTE_K_CHECK
     const int keep = gte_note_on;
     gte_note_on = 0;

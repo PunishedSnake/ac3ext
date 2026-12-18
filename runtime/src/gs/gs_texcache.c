@@ -167,12 +167,13 @@ static int texture_slot(int tpx, int tpy, int depth)
     ZONE(Z_G_TEX);
     /* Hint only. Eviction and VRAM invalidation remain authoritative. */
     static unsigned char hint[128];
-    const unsigned key = ((unsigned)tpx >> 6 ^ (unsigned)tpy >> 2 ^ (unsigned)depth*37) & 127;
-    for (int probe = -1; probe < TMEMO_N; ++probe) {
-        const int m = probe < 0 ? hint[key] : probe;
+    const unsigned key = (((unsigned)tpx >> 6) & 15) | (((unsigned)tpy >> 4) & 16) | (((unsigned)depth & 3) << 5);
+    /* 16 page columns x two rows x four depths. A stale directory
+     * entry can only cause a miss. Slot/version checks below own reloads. */
+    {
+        const int m = hint[key];
         if (s_tmemos[m].valid && s_tmemos[m].tpx == tpx && s_tmemos[m].tpy == tpy && s_tmemos[m].depth == depth) {
             s_slots[s_tmemos[m].slot].used = ++s_use_clock;
-            hint[key] = m;
             return s_tmemos[m].blk;
         }
     }
@@ -195,9 +196,16 @@ static int texture_slot_lookup(int tpx, int tpy, int depth)
     uint32_t ver = page_version(tpx, tpy, depth);
     const int span = slot_span(depth);
     int lru = -1;
-    for (int i = 0; i < TEXC_SLOTS; i++) {
+    /* The directory survives invalidations. Verify the complete identity
+     * before trusting it, including after arena resize or image eviction. */
+    static unsigned char page_slot[128];
+    const unsigned key = (((unsigned)tpx >> 6) & 15) | (((unsigned)tpy >> 4) & 16) | (((unsigned)depth & 3) << 5);
+    for (int probe = -1; probe < TEXC_SLOTS; ++probe) {
+        const int i = probe < 0 ? page_slot[key] : probe;
+        if (i >= TEXC_SLOTS || (probe >= 0 && i == page_slot[key])) continue;
         TexSlot *s = &s_slots[i];
         if (s->valid && s->tpx == tpx && s->tpy == tpy && s->depth == depth) {
+            page_slot[key] = i;
             if (s->ver == ver) { s->used = ++s_use_clock; return TEXC_BLOCK0 + i * TEXC_SLOT_BLKS; }
             /* stale: reload the tiles that changed, in place */
             uint32_t now[16], changed = 0;
@@ -243,6 +251,7 @@ static int texture_slot_lookup(int tpx, int tpy, int depth)
                 if (s_tmemos[m].valid && s_tmemos[m].slot == d) s_tmemos[m].valid = 0;
         }
     }
+    page_slot[key] = lru;
     TexSlot *s = &s_slots[lru];
     s->tpx = tpx; s->tpy = tpy; s->depth = depth; s->ver = ver; s->valid = 1; s->used = ++s_use_clock; s->head = lru;
     page_tile_versions(tpx, tpy, depth, s->tver);

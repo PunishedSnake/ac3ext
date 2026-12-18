@@ -47,6 +47,10 @@ static void exec_gp0_impl(const uint32_t *p){
     words=gp0_length(*p);
     memcpy(seen,p,words*sizeof *p);
 }
+static void submit_draw(const uint32_t *p,uint32_t op){
+    assert(op==(*p>>24) && ((op>=32 && op<64) || (op>=96 && op<128)));
+    exec_gp0_impl(p);
+}
 static void exec_gp0(void){exec_gp0_impl(s_cmd);}
 static void gp0(uint32_t w){assert(words<16);s_cmd_len++;seen[words++]=w;}
 static void dispatch(uint32_t addr,uint32_t n){
@@ -71,6 +75,32 @@ int main(void){
                 assert(g_prof_gp0==(n==len?n:0));
             }
         }
+    }
+}
+""")
+        tris = source("runtime/src/gs/gs_vu1.c")
+        run(cc, tmp, "vu_model", include + r"""
+#define VU_BATCH_MAX 144
+static int s_vb_n, flush;
+static uint64_t s_vb_prim;
+static float s_vb_zmul,s_vb_zadd;
+static uint32_t s_vc[144],s_vxy[144],s_vuv[144],s_vex[288];
+static void gsb_vu_open(uint64_t p,float m,float a){++flush;s_vb_n=0;}
+""" + region(tris,"static inline int gsb_vu_reserve","/* a microprogram into") + r"""
+int main(void){
+    for(int count=0;count<=144;count+=3)for(int n=3;n<=6;n+=3){
+        s_vb_n=count;flush=0;
+        int first=gsb_vu_reserve(n);
+        assert(flush==(count+n>144) && first==(flush?0:count) && s_vb_n==first+n);
+    }
+    for(unsigned z=0;z<0x1000000;z+=251){
+        unsigned f=z&255,d=(z^177)&65535;
+        gsb_vu_vertex(143,123,456,0xabcd8123,d,z,128,f);
+        gsb_vu_repeat(7,143);
+        unsigned uv=s_vuv[7],ex=s_vex[14];
+        assert((uv&65535)==0x8123 && (ex&65535)==d && s_vc[7]==123 && s_vxy[7]==456);
+        assert(((ex>>16)*256+((uv>>16)&255))==z);
+        assert((uv>>24)==(f&15) && s_vex[15]==(128|((f>>4)<<16)));
     }
 }
 """)

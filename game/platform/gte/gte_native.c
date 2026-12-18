@@ -107,19 +107,7 @@ static void fast_group(CPUState *cpu, const uint32_t g[5], uint32_t out[7], uint
     static float view[3][4] __attribute__((aligned(16)));
     static int32_t fix[3][4] __attribute__((aligned(16)));
     static float qs[3][4] __attribute__((aligned(16)));
-    if (g_mmi_vertices) {
-        /* Expand three signed XYZ triples without unaligned loads.
-         * PCGTH supplies the upper sign halves for PEXTLH. */
-        for (int j = 0; j < 3; ++j) {
-            uint32_t z = j == 2 ? g[4] : g[3] >> (16*j);
-            uint64_t xyz = g[j] | (uint64_t)(uint16_t)z << 32;
-            __asm__ volatile(
-                "pcgth $8, $0, %1\n"
-                "pextlh $9, $8, %1\n"
-                "sq $9, 0(%0)\n"
-                : : "r"(vin[j]), "r"(xyz) : "$8","$9","memory");
-        }
-    } else {
+    if (!g_mmi_vertices) {
     vin[0][0] = (int16_t)g[0]; vin[0][1] = (int16_t)(g[0] >> 16); vin[0][2] = (int16_t)g[3];
     vin[1][0] = (int16_t)g[1]; vin[1][1] = (int16_t)(g[1] >> 16); vin[1][2] = (int16_t)(g[3] >> 16);
     vin[2][0] = (int16_t)g[2]; vin[2][1] = (int16_t)(g[2] >> 16); vin[2][2] = (int16_t)g[4];
@@ -136,8 +124,18 @@ static void fast_group(CPUState *cpu, const uint32_t g[5], uint32_t out[7], uint
         "vsub.xyzw $vf28, $vf0, $vf27\n"          /* -limits */
         : : "r"(s_fast) : "memory");
     for (int i = 0; i < 3; i++) {
+        if (g_mmi_vertices) {
+            /* Expand packed signed XYZ directly into the VU0 input.
+             * PEXTLH interleaves each low halfword with its sign mask. */
+            const uint32_t z = i == 2 ? g[4] : g[3] >> (16*i);
+            const uint64_t xyz = g[i] | (uint64_t)(uint16_t)z << 32;
+            __asm__ volatile(
+                "pcgth $8, $0, %0\n"
+                "pextlh $9, $8, %0\n"
+                "qmtc2 $9, $vf11\n"
+                : : "r"(xyz) : "$8","$9","memory");
+        } else __asm__ volatile("lqc2 $vf11, 0(%0)" : : "r"(vin[i]) : "memory");
         __asm__ volatile(
-            "lqc2        $vf11, 0(%0)\n"
             "vitof0.xyz  $vf11, $vf11\n"
             "vmulax.xyz  $ACC, $vf20, $vf11\n"
             "vmadday.xyz $ACC, $vf21, $vf11\n"
@@ -153,10 +151,10 @@ static void fast_group(CPUState *cpu, const uint32_t g[5], uint32_t out[7], uint
             "vmul.xy     $vf15, $vf15, $vf25\n"    /* widescreen squeeze */
             "vadd.xy     $vf15, $vf15, $vf26\n"    /* + offset + 2048 */
             "vftoi4.xy   $vf15, $vf15\n"
-            "sqc2        $vf12, 0(%1)\n"
-            "sqc2        $vf15, 0(%2)\n"
-            "sqc2        $vf14, 0(%3)\n"
-            : : "r"(vin[i]), "r"(view[i]), "r"(fix[i]), "r"(qs[i]) : "memory");
+            "sqc2        $vf12, 0(%0)\n"
+            "sqc2        $vf15, 0(%1)\n"
+            "sqc2        $vf14, 0(%2)\n"
+            : : "r"(view[i]), "r"(fix[i]), "r"(qs[i]) : "memory");
     }
     for (int i = 0; i < 3; i++) {
         const float z = view[i][2];

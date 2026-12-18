@@ -257,6 +257,21 @@ static void lighting(void)
         memcpy(g_gte_file, input, sizeof input);
         gte_k_480012();
         assert(!memcmp(ref, g_gte_file, sizeof ref));
+        static const struct { u32 op; void (*run)(void); } cases[] = {
+#define CHECK_OP(x) {0x##x##u, gte_k_##x}
+            CHECK_OP(486012), CHECK_OP(49E012), CHECK_OP(4A6412), CHECK_OP(496012),
+            CHECK_OP(48E012), CHECK_OP(41E012), CHECK_OP(158002D), CHECK_OP(168002E),
+            CHECK_OP(780010), CHECK_OP(F8002A)
+#undef CHECK_OP
+        };
+        for (unsigned j=0; j<sizeof cases/sizeof cases[0]; ++j) {
+            memcpy(g_gte_file,input,sizeof input);
+            gte_op_slow(cases[j].op);
+            memcpy(ref,g_gte_file,sizeof ref);
+            memcpy(g_gte_file,input,sizeof input);
+            cases[j].run();
+            assert(!memcmp(ref,g_gte_file,sizeof ref));
+        }
         if (i % 5 == 0) { input[2] = input[0]; input[3] = input[1] ^ 0xffff0000u; }
         if (i % 7 == 0) { input[4] = input[2]; input[5] = input[3]; }
         for (int triple = 0; triple < 2; ++triple) {
