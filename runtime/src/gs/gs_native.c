@@ -37,21 +37,66 @@ static inline uint32_t native_key(const NativePoly *np)
  * and depth come with the polygon. */
 static void native_draw_list(RasterState *rs, const NativePoly *pool, const NativePoly **list, int count, int mode, uint8_t *done);
 
+/* Within one OT slot, turn alternating opaque palettes ABAB into AABB.
+ * Only swap the middle primitives when they have disjoint screen bounds.
+ * Keep the same page, first/last palette and all decal overlaps in order. */
+static inline int native_separate(const NativePoly *a, const NativePoly *b, unsigned op)
+{
+    const int stride = (op & 16) ? 3 : 2;
+    const int count = (op & 8) ? 4 : 3;
+    for (int shift = 0; shift <= 16; shift += 16) {
+        int lo[2] = {1024,1024}, hi[2] = {-1024,-1024};
+        for (int j = 0; j < 2; ++j) {
+            const uint32_t *p = (j ? b : a)->w + 1;
+            for (int i = 0; i < count; ++i) {
+                int x = (int)(((p[i*stride] >> shift) & 2047u) ^ 1024u) - 1024;
+                if (x < lo[j]) lo[j] = x;
+                if (x > hi[j]) hi[j] = x;
+            }
+        }
+        if (hi[0] + 2 < lo[1] || hi[1] + 2 < lo[0]) return 1;
+    }
+    return 0;
+}
+
+static void native_pair_palettes(const NativePoly **list, int count)
+{
+    for (int i = 3; i < count; ++i) {
+        const NativePoly *a=list[i-3], *b=list[i-2], *c=list[i-1], *d=list[i];
+        const unsigned op = a->w[0] >> 24;
+        if ((op & 0xE6) != 0x24 || (b->w[0] >> 24) != op ||
+            (c->w[0] >> 24) != op || (d->w[0] >> 24) != op) continue;
+        if (a->fade || b->fade || c->fade || d->fade || a->band || b->band || c->band || d->band) continue;
+        const unsigned page = (op & 16) ? 5 : 4;
+        if ((a->w[2] >> 16) == (b->w[2] >> 16) ||
+            ((a->w[2] ^ c->w[2]) | (b->w[2] ^ d->w[2])) >> 16 ||
+            ((a->w[page] ^ b->w[page]) | (a->w[page] ^ c->w[page]) |
+             (a->w[page] ^ d->w[page])) >> 16) continue;
+        if (native_separate(b,c,op)) {
+            list[i-2] = c;
+            list[i-1] = b;
+            i += 2;
+        }
+    }
+}
+
 void gsb_native_polys(RasterState *rs, const NativePoly *pool, uint16_t head, uint8_t *done)
 {
     DBG_TRACE("native polys (an entry)");
     ZONE(Z_G_NATIVE);
-    /* Keep ordering-table order across material changes and packet boundaries. */
+    /* Preserve boundaries between ordering-table entries. */
     static const NativePoly *list[512];
     int count = 0;
     for (uint16_t i = head; i; i = pool[i - 1].next) {
         if (done[i - 1]) continue;
         if (count == 512) {
+            if (s_world_z && !s_fade) native_pair_palettes(list, count);
             native_draw_list(rs, pool, list, count, 0, done);
             count = 0;
         }
         list[count++] = &pool[i - 1];
     }
+    if (count >= 4 && s_world_z && !s_fade) native_pair_palettes(list, count);
     native_draw_list(rs, pool, list, count, 0, done);
 }
 

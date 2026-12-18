@@ -276,10 +276,12 @@ u32 flight_phase_frame(u32 fn)
         extern int g_behind;
         const u32 draw_ticks = prof_now() - draw_start;
         flight_sample(&hw_stats.build, draw_ticks);
-        picture_budget_sample(&flight_budget, continuous, sim_ticks, draw_ticks, g_behind);
-        if (flight_budget.eligible) ++hw_stats.budget_ok;
-        else if (flight_budget.blocked) ++hw_stats.budget_hold;
-        else ++hw_stats.budget_skip;
+        /* Submission completes this same picture in frame_present. */
+        flight_budget.tick = sim_ticks;
+        flight_budget.draw = draw_ticks;
+        flight_budget.continuous = continuous;
+        flight_budget.late = g_behind;
+        flight_budget.pending = 1;
     } else flight_budget = (PictureBudget){0};
 #endif
     AUDIT("draw");

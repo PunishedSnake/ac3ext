@@ -486,6 +486,31 @@ static void vary_detail(FarVuTile *tile, u32 slot, u32 buf, u32 *end)
             return;
         }
     }
+    /* Each list owns its cache until terrain_begin_picture retires that
+     * arena's DMA. Never evict a line already referenced in this picture.
+     * Keep CPU tags separate from the DMA payload so a hit dirties no REF. */
+    if (n >= 2 && n <= NVC_Q && s_detail_frame) {
+        typedef struct { u32 gen, frame, addr, level, index, count; s32 x, z; } Tag;
+        static Tag tags[2][256];
+        static u32 payload[2][256][NVC_Q][FAR_VU_QUAD_WORDS] __attribute__((aligned(64)));
+        const u32 id = ((u32)x * 17u + (u32)z * 61u) & 255u;
+        Tag *tag = &tags[buf][id];
+        u32 (*data)[FAR_VU_QUAD_WORDS] = payload[buf][id];
+        const u32 level = tv_level();
+        if (tag->frame != s_detail_frame) {
+            if (tag->gen != s_nvc_gen || tag->addr != m->addr || tag->index != index ||
+                tag->count != n || tag->level != level || tag->x != x || tag->z != z) {
+                if (!tv_tile(x, z, index, m->addr)) return;
+                memcpy(data, tile->quads, n * sizeof *data);
+                for (u32 q = 0; q < n; ++q) vary_quad(m, data[q]);
+                display_far_range(data, n * sizeof *data);
+                *tag = (Tag){s_nvc_gen, s_detail_frame, m->addr, level, index, n, x, z};
+            }
+            tag->frame = s_detail_frame;
+            tile->quads = (const uint32_t *)data;
+            return;
+        }
+    }
     if (n > *end) { ++g_quad_spills; return; }
     const u32 start = (*end - n) & ~3u;
     if (buf == s_nbuf && start < s_nq) { ++g_quad_spills; return; }
@@ -1056,23 +1081,13 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
              cover - 2048.0f, (float)FT_CUT * k_mesh[rings], tan_x, tan_y);
 #ifdef _EE
     if (new_tick) {
-        /* the game's own frame rate (flight runs at 30 per second: two fields)
-         * is the shortest interval between calls lately; a longer one means a
-         * frame was missed, which pulls the reach in, as does running over the
-         * budget; otherwise it creeps back out */
-        static u32 s_last, s_fields_min = 2, s_window;
-        static u32 s_fields_seen = 99;
-        if (reset_scale) { s_last = t_start; s_fields_min = 2; s_window = 0; s_fields_seen = 99; }
-        const u32 spent = t_mesh - t_start, interval = t_start - s_last;
+        /* Flight always targets two fields. Never learn sustained overload
+         * as the new cadence. Only apply pressure if tiles cost >= 1 ms. */
+        static u32 s_last;
+        const u32 spent = t_mesh - t_start, interval = reset_scale ? 0 : t_start - s_last;
         s_last = t_start;
-        const u32 fields = (interval + FT_FIELD / 2) / FT_FIELD;
-        if (fields >= 8) { s_window = 0; s_fields_min = 2; s_fields_seen = 99; }
-        if (fields >= 1 && fields < 8 && fields < s_fields_seen) s_fields_seen = fields;
-        if (++s_window >= 120) { s_fields_min = s_fields_seen; s_fields_seen = 99; s_window = 0; }
-        /* (a missed frame pulls the reach in only while the tiles cost a
-         * real share of it: on VU1 they are a fraction of a millisecond, and
-         * shrinking them would not win the frame back) */
-        const int missed = fields > s_fields_min && fields < 8 && spent > FT_BUDGET / 4;
+        const u32 fields = interval / FT_FIELD + (interval % FT_FIELD >= FT_FIELD / 2);
+        const int missed = fields > 2 && fields < 8 && spent >= FT_BUDGET / 4;
         s_last_interval = interval;
         /* Ignore isolated stalls. Recover only after sustained headroom. */
         static u32 pressure, smooth;

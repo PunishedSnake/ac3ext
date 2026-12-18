@@ -166,6 +166,18 @@ void gsb_ref_range(const void *p, uint32_t bytes)
         s_dirty_bytes -= s_ranges[end].hi - s_ranges[end].lo;
         ++end;
     }
+    /* At capacity bridge at most one clean cache line instead of forcing
+     * a full writeback for a ninth small region. Charge the gap too. */
+    if (first == end && s_nranges == 8) {
+        if (first && lo - s_ranges[first - 1].hi <= 64) {
+            --first;
+            s_dirty_bytes -= s_ranges[first].hi - s_ranges[first].lo;
+            lo = s_ranges[first].lo;
+        } else if (end < s_nranges && s_ranges[end].lo - hi <= 64) {
+            s_dirty_bytes -= s_ranges[end].hi - s_ranges[end].lo;
+            hi = s_ranges[end++].hi;
+        }
+    }
     s_dirty_bytes += hi - lo;
     if ((first == end && s_nranges == 8) || s_dirty_bytes >= 8192) {
         if (first == end && s_nranges == 8) ++g_ref_fragmented;
@@ -285,6 +297,11 @@ static void close_direct(void)
 #ifdef AC3_TEST_SCRIPT
 static void gs_packet_check(const qword *pkt, int n);   /* gs_check.c */
 #endif
+#ifdef AC3_NATIVE_PS2
+static int s_flip_pending;
+static void flight_flip_commit(int block);
+#endif
+
 void gsb_flush(void)
 {
     ZONE(Z_G_FLUSH);
@@ -299,6 +316,10 @@ void gsb_flush(void)
     gs_packet_check(s_pkt[s_cur], s_n);
 #endif
     gs_dma_wait();
+#ifdef AC3_NATIVE_PS2
+    /* No chain may start writing to the old front buffer before the flip. */
+    if (s_flip_pending) flight_flip_commit(1);
+#endif
     /* the referenced data too must be in memory, not in the data cache:
      * written back once after it changes (gsb_ref_written), not per send */
 #ifdef AC3_NATIVE_PS2
@@ -341,6 +362,9 @@ static inline __attribute__((always_inline)) void dma_ref(uint32_t arena_bit, co
 
 static inline void room(int qw)
 {
+#ifdef AC3_NATIVE_PS2
+    if (s_flip_pending) flight_flip_commit(0);
+#endif
     if (s_n + qw + 4 >= PKT_QW) gsb_flush();
 }
 

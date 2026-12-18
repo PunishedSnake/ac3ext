@@ -79,7 +79,7 @@ typedef struct { int n; } VutMaterials;
 typedef int VutQuad;
 typedef int RasterState;
 static RasterState s_rs;
-static int s_hooks;
+static int s_hooks, s_world_z, s_fade;
 """ + region(hooks, "#define NP_INITIAL", "/* ---- VU1 terrain ----")
         + region(native, "static void native_draw_list(", "/* With the Z buffer on:")
         + "static void tick(void) { " + expire + " }\n" + r"""
@@ -90,6 +90,21 @@ static void native_draw_list(RasterState *rs, const NativePoly *pool, const Nati
 }
 int main(void)
 {
+    NativePoly ab[4]={0};
+    const NativePoly *pairs[]={ab,ab+1,ab+2,ab+3};
+    for (int i=0;i<4;i++) {
+        ab[i].w[0]=0x2c000000;
+        ab[i].w[2]=(i&1)<<16;
+    }
+    native_pair_palettes(pairs,4);
+    assert(pairs[1]==ab+1);
+    for(int k=1;k<8;k+=2) ab[2].w[k]=24;
+    ab[2].band=1;
+    native_pair_palettes(pairs,4);
+    assert(pairs[1]==ab+1);
+    ab[2].band=0;
+    native_pair_palettes(pairs,4);
+    assert(pairs[1]==ab+2 && pairs[2]==ab+1);
     uint32_t w[12] = {0};
     uint16_t frac[4] = {0};
     NativePool *p = &s_np[0];
@@ -168,7 +183,7 @@ int main(void){
         run(cc, tmp, "world_order", include + r"""
 #define DBG_TRACE(...) ((void)0)
 #define ZONE(x) ((void)0)
-typedef struct { uint32_t w[12]; uint16_t slot; } NativePoly;
+typedef struct { uint32_t w[12]; uint16_t slot; uint8_t fade, band; } NativePoly;
 typedef int RasterState;
 static int s_copy_thr;
 static uint16_t expected[65535];
@@ -430,6 +445,13 @@ int main(void)
     uint32_t src[9]={0x03020100,0,0,0,0,0,0,0,0x205}, dst[24*9], total;
     FarVuTile tiles[25];
     for(int i=0;i<25;i++) tiles[i]=(FarVuTile){src,1,6,0,0};
+    int pending=0;
+    assert(!vuf_bank(&pending,13,13,0));
+    assert(vuf_bank(&pending,13,13,0)==192);
+    assert(!vuf_bank(&pending,7,7,1));
+    assert(!vuf_bank(&pending,8,8,1) && !pending);
+    assert(!vuf_bank(&pending,1,1,0));
+    assert(!vuf_bank(&pending,12,24,0) && !pending);
     uint8_t ops[8]={2};
     uint64_t mip[8]={0}, tex1[8]={0};
     assert(vuf_shared(132,1,ops,mip,tex1)==2);
@@ -679,10 +701,36 @@ int main(void)
 """)
         hud = source("game/logic/hud.c")
         targeting = source("game/logic/targeting.c")
+        display = source("runtime/src/gs/gs_display.c")
+        run(cc, tmp, "flight_flip", include + r"""
+#define AC3_NATIVE_PS2
+static int s_flip_pending, blank, waits, writes;
+static struct { int w32; } s_map;
+static struct { int overlapped_flips, flips_in_blank, deferred_flips; } hw_stats;
+static uint64_t s_dispfb;
+static int in_vblank(void){return blank;}
+static void wait_vsync(void){waits++;blank=1;}
+static void to_vblank(void){if(!blank) wait_vsync();}
+static void display_write_fb(uint64_t f){assert(blank);writes++;s_dispfb=f;}
+""" + region(display,"#ifdef AC3_NATIVE_PS2\nstatic int s_flight_window;", "/* Blank the picture") + r"""
+int main(void){
+    gsb_flight_window(1);display_fb(1);
+    flight_flip_commit(0);assert(!writes && !waits && s_flip_pending);
+    blank=1;flight_flip_commit(0);gsb_flight_window(0);
+    assert(writes==1 && !waits && !s_flip_pending);
+    blank=0;gsb_flight_window(1);display_fb(2);gsb_flight_window(0);
+    assert(writes==2 && waits==1 && s_dispfb==2);
+    blank=0;display_fb(3);assert(writes==3 && waits==2);
+    blank=0;s_map.w32=1;gsb_flight_window(1);display_fb(4);
+    assert(writes==4 && waits==3 && !s_flip_pending);
+}
+""")
         budget = source("game/include/ac3/picture_budget.h")
         run(cc, tmp, "flight_budget", include + budget + r"""
 int main(void){
     PictureBudget p = {0};
+    assert(picture_active_ticks(700,300)==400);
+    assert(picture_active_ticks(100,300)==100);
     picture_budget_sample(&p,1,2000000,2423679,0); assert(p.eligible);
     p.submit=1;
     picture_budget_sample(&p,1,2000000,2423679,0); assert(!p.eligible);
@@ -973,14 +1021,16 @@ int main(void) {
     assert(!full && !ranges);
     s_ref_qw=1; ref_writeback(); ref_writeback();
     assert(!full && ranges==1);
-    for(int i=1;i<=9;i++) gsb_ref_range((void*)(uintptr_t)(128*i),8);
+    for(int i=1;i<=9;i++) gsb_ref_range((void*)(uintptr_t)(256*i),8);
     ref_writeback(); assert(full==1 && ranges==1);
     gsb_ref_range((void*)64,8192); ref_writeback(); assert(full==2);
     for (int i=7;i>=0;--i) gsb_ref_range((void*)(uintptr_t)(64+128*i),12);
     assert(s_nranges==8 && s_dirty_bytes==512);
+    gsb_ref_range((void*)1088,8);
+    assert(s_nranges==8 && s_dirty_bytes==640 && !s_ref_dirty);
     gsb_ref_range((void*)128,832);
-    assert(s_nranges==1 && s_dirty_bytes==960);
-    assert(s_ranges[0].lo==64 && s_ranges[0].hi==1024);
+    assert(s_nranges==1 && s_dirty_bytes==1088);
+    assert(s_ranges[0].lo==64 && s_ranges[0].hi==1152);
     assert(g_ref_fragmented==1 && g_ref_large==1 && g_ref_range_syncs==1 && g_ref_full_flushes==2);
 }
 """)

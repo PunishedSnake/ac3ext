@@ -87,9 +87,46 @@ static void display_set(uint64_t pmode, uint64_t dispfb, uint64_t display)
     if (display != s_display) *GS_REG_DISPLAY1 = s_display = display;
 }
 
+#ifdef AC3_NATIVE_PS2
+static int s_flight_window;
+static uint64_t s_pending_fb;
+
+static void flight_flip_commit(int block)
+{
+    if (!in_vblank()) {
+        if (!block) return;
+        wait_vsync();
+    } else {
+        ++hw_stats.overlapped_flips;
+        ++hw_stats.flips_in_blank;
+    }
+    display_write_fb(s_pending_fb);
+    s_flip_pending = 0;
+}
+
+void gsb_flight_window(int open)
+{
+    if (s_flip_pending) flight_flip_commit(1);
+    s_flight_window = open;
+}
+#endif
+
 static void display_fb(uint64_t dispfb)
 {
+#ifdef AC3_NATIVE_PS2
+    if (s_flip_pending) flight_flip_commit(1);
+#endif
     if (dispfb == s_dispfb) return;
+#ifdef AC3_NATIVE_PS2
+    /* Only the completed, double-buffered flight swap can overlap EE
+     * packet preparation. The first send or end of the walk commits it. */
+    if (s_flight_window && !s_map.w32 && !in_vblank()) {
+        s_pending_fb = dispfb;
+        s_flip_pending = 1;
+        ++hw_stats.deferred_flips;
+        return;
+    }
+#endif
     to_vblank();
     display_write_fb(dispfb);
 }

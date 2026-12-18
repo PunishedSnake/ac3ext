@@ -143,6 +143,9 @@ static void on_field(void)
         report_flight("tick", &hw_stats.sim);
         report_flight("view+draw", &hw_stats.build);
         report_flight("submit", &hw_stats.submit);
+        report_flight("active submit", &hw_stats.active);
+        report_flight("submit blank wait", &hw_stats.idle);
+        rt_log("flight deferred flips %u completed without waiting %u\n", hw_stats.deferred_flips, hw_stats.overlapped_flips);
         report_flight("setup", &hw_stats.setup);
         report_flight("OT", &hw_stats.ot);
         report_flight("submit terrain incl DMA", &hw_stats.vuf);

@@ -74,6 +74,19 @@ static inline int vuf_shared(unsigned live, unsigned tables, const uint8_t *op,
     return lead;
 }
 
+/* A short pair shares input memory but uses separate PATH1 outputs.
+ * Every pair starts behind FLUSH. The second launch needs only FLUSHE
+ * because it cannot overwrite the first kick or change its materials. */
+#define VUF_BANK 192u
+_Static_assert(613 + 2 * VUF_BANK <= 1022, "VU output banks overlap clip constants");
+static inline unsigned vuf_bank(int *pending, uint32_t first, uint32_t total, int detail)
+{
+    const int small = first && first == total && first <= VUF_BANK / (detail ? 27u : 14u);
+    const int second = small && *pending;
+    *pending = small && !second;
+    return second ? VUF_BANK : 0;
+}
+
 static inline uint32_t vuf_first(const FarVuTile *tl, uint32_t chunk)
 {
     /* A split run can start between qwords. Inline the first chunk
@@ -370,6 +383,7 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
         s_n += 3;
     }
     const uint32_t chunk = s_vuf_dblk >= 0 ? VUF_CHUNK_D : VUF_CHUNK;
+    int pending = 0;
     /* the tiles */
     for (int t = 0; t < n; t++) {
         const FarVuTile *tl = &tiles[t];
@@ -388,11 +402,13 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
         const uint32_t words = first * FAR_VU_QUAD_WORDS;
         room(3 + 2 * group + group + 2 + 1 + (inline_first ? (int)((words + 4) / 4) : 0));
         qword *h = &s_pkt[s_cur][s_n];
-        vif_qword(&h[0], t ? VIF_FLUSH : VIF_NOP, VIF_STCYCL11, VIF_NOP, VIF_UNPACK_V4_32(2, 3));
+        const unsigned bank = vuf_bank(&pending, first, total, s_vuf_dblk >= 0);
+        const uint32_t sync = bank ? 0x10000000u /* FLUSHE */ : t ? VIF_FLUSH : VIF_NOP;
+        vif_qword(&h[0], sync, VIF_STCYCL11, VIF_NOP, VIF_UNPACK_V4_32(2, 3));
         float *o = (float *)&h[1];
         o[0] = tl->o[0]; o[1] = tl->o[1]; o[2] = tl->o[2]; o[3] = tl->fade ? 1.0f : 0.0f;
         uint32_t *cnt = (uint32_t *)&h[2];
-        cnt[0] = tl->nv; cnt[1] = first; cnt[2] = first ? 2u * group + near_grid : near_grid ? 3 : 0; cnt[3] = matbase;
+        cnt[0] = tl->nv; cnt[1] = first; cnt[2] = first ? 2u * group + near_grid : near_grid ? 3 : 0; cnt[3] = matbase | bank;
         s_n += 3;
         if (group > 1) {
             vif_qword(&s_pkt[s_cur][s_n++], VIF_NOP, VIF_NOP, VIF_NOP,

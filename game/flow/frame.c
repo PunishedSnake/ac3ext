@@ -115,17 +115,33 @@ void frame_present(void)
     GUEST_FRAME(frame, 0x18);
 #ifdef AC3_NATIVE_PS2
     const u32 vuf = hw_stats.vuf_ticks, vif = hw_stats.vif_ticks, send = hw_stats.send_ticks;
+    extern void gsb_flight_window(int open);
+    const u32 idle_start = hw_stats.vsync_ticks;
     const u32 start = prof_now();
+    if (flight_budget.pending) gsb_flight_window(1);
     const u32 boundary = submit_picture();
+    if (flight_budget.pending) gsb_flight_window(0);
 #else
     submit_picture();
 #endif
 #ifdef AC3_NATIVE_PS2
     if (g_ac3.phase_fn == 0x80033EF0u) {
-        flight_budget.submit = prof_now() - start;
-        flight_sample(&hw_stats.submit, flight_budget.submit);
+        const u32 elapsed = prof_now() - start;
+        const u32 idle = hw_stats.vsync_ticks - idle_start;
+        flight_budget.submit = picture_active_ticks(elapsed, idle);
+        flight_sample(&hw_stats.submit, elapsed);
+        flight_sample(&hw_stats.active, flight_budget.submit);
+        flight_sample(&hw_stats.idle, idle);
+        if (flight_budget.pending) {
+            flight_budget.pending = 0;
+            picture_budget_sample(&flight_budget, flight_budget.continuous,
+                                  flight_budget.tick, flight_budget.draw, flight_budget.late);
+            if (flight_budget.eligible) ++hw_stats.budget_ok;
+            else if (flight_budget.blocked) ++hw_stats.budget_hold;
+            else ++hw_stats.budget_skip;
+        }
         flight_sample(&hw_stats.setup, boundary - start);
-        flight_sample(&hw_stats.ot, flight_budget.submit - (boundary - start));
+        flight_sample(&hw_stats.ot, elapsed - (boundary - start));
         /* Inclusive subsets of submission. Terrain can itself wait or send. */
         flight_sample(&hw_stats.vuf, hw_stats.vuf_ticks - vuf);
         flight_sample(&hw_stats.vif, hw_stats.vif_ticks - vif);

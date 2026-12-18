@@ -7,7 +7,13 @@
  * repeated misses. The estimate excludes deliberate VSync idle. */
 typedef struct {
     uint32_t submit, misses, clean, blocked, eligible;
+    uint32_t tick, draw, continuous, late, pending;
 } PictureBudget;
+
+static inline uint32_t picture_active_ticks(uint32_t elapsed, uint32_t idle)
+{
+    return idle <= elapsed ? elapsed - idle : elapsed;
+}
 
 static inline void picture_budget_sample(PictureBudget *p, int continuous,
                                          uint32_t tick, uint32_t draw, int late)
