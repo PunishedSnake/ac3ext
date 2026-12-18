@@ -294,6 +294,9 @@ def test_patch_language(tmp):
 
 
 def main():
+    for script in ('vu_strip.py', 'harness/test_render_routes.py'):
+        proc = subprocess.run([sys.executable, os.path.join(HERE, script)])
+        check(script, proc.returncode == 0)
     if sys.platform != 'win32':
         proc = subprocess.run([sys.executable, os.path.join(HERE, 'ps2_runtime_regression.py')])
         check('PS2 runtime regressions (host)', proc.returncode == 0)

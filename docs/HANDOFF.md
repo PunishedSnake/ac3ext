@@ -1,5 +1,104 @@
 # Handoff: taking over AC3ext development
 
+## Renderer handoff for Claude Opus 5.5 · 18 December 2026
+
+Start at `7375d50` on `PunishedSnake/ac3ext`. The user wants one native PS2
+renderer, stable 30 FPS in dense cities at 4× view distance and unchanged
+gameplay timing. Keep the existing fallback switches. Treat the older
+performance figures below as history. This revision has no new mission
+captures or frame-time measurements.
+
+### What changed
+
+The reference for the migration is `d1ac352`. The first pass was `beb966d`.
+The harness landed in `9afbc50` and `1c3c15e`. Commit `ec924e1` added full
+Z24 transport, indexed world buckets and direct draw dispatch. Compare
+against that commit to isolate the latest changes. The standard A/B pair
+compares the whole migration against `d1ac352`.
+
+| Stage | Current path | What to check first |
+|---|---|---|
+| D | `runtime/src/gpu.c` borrows contiguous polygon, rectangle and fixed line commands. The far list shares draw submission. | `g_direct_packets=0` restores the buffered path. Split commands, RAM wrap, polyline continuations and transfers retain parser state. Profiling builds disable borrowing. |
+| E | `game/platform/gte/gte_native.c` expands signed XYZ with R5900 MMI and sends it to VU0. Only the last quotient is stored for fog. | Compare `g_mmi_vertices=0`. Preserve the near-eye correction and the live matrix registers vf20 through vf28. |
+| F | Terrain and models consume the same SXY and SZ result registers. The terrain stream writes 16-byte vertex records. `terrain_origin` retains 44-bit overflow behaviour. | Check SZ0 across groups, IR0, near-plane clipping, and far terrain seams. `g_native_origins` controls the origin calculation. |
+| G | `game/platform/gte.c` now specialises the remaining fixed arithmetic, colour and clipping cases. NCCS reuses the light stage and advances the colour FIFO once. | Compare `g_native_fixed`, `g_gte_model_light` and `g_light_reuse` independently. Subpixel mode enables `gte_fast_on`. Dynamic words still use the general handler. |
+| H | `runtime/src/gs/gs_texcache.c` indexes canonical texture pages by column, row and depth. It checks the full slot identity and tile versions. | Set `g_page_directory=0` to restore the scan on a miss. Check image eviction, palette animation, screen copies and target changes. |
+| I | `gs_native.c` and `gs_vu1.c` send independent strips to `vu1_tris.vsm`. The first two vertices carry ADC to prevent a triangle bridging adjacent polygons. | Set `g_native_strips=0` for six-vertex quads. Set `g_native_vu_models=0` with `g_gs_vu1=0` for EE emission. Keep C and VSM together. |
+| J | Within one OT entry the palette pass may move a polygon across up to three disjoint neighbours. It keeps both ends fixed. | Set `g_native_palette_pairs=0` for original order. Check overlapping decals, fades, fog bands and semitransparency. |
+| K | The PS2 heartbeat reports native routes, page memo hits, palette moves, GTE traffic and VIF savings. | Use the CSV tool below. A buffered command can be a state change. A native EE polygon still goes to the GS. Neither count measures software rasterisation. |
+
+These switches are C globals. Change their initialisers
+in a local comparison build or use the debugger. Keep all other settings equal.
+
+### Packet contract and evidence
+
+A VIF vertex uses five 32-bit words. The four UNPACK streams carry RGBA,
+signed XY, UV with low Z and X fraction, and two words carrying depth, high Z,
+Y fraction and ADC. ADC is bit 15 of the fourth expanded EX lane. VU1 copies
+it into the W lane of packed XYZ2. Quad payload falls from 30 to 20 words.
+That saves 40 bytes per eligible quad before headers and alignment.
+There is no measured FPS gain yet. Triangles still use 15 words.
+
+The host suite compared 24 operations over 50,000 inputs each, including
+full register state, flags and FIFO contents. It also checked mixed triangles
+and quads, Z24 packing, fixed-line packet boundaries, palette ordering and
+world list traversal. ASan and UBSan passed with leak detection disabled.
+A separate source-level check evaluated 8,192 VU1 vertices against the
+projection formula. It checks operands and masks, without modelling timing
+or machine rounding. The host cannot execute EE assembly, VU microcode,
+VIF or GS draws.
+The page test covers the index domain. It does not simulate GS eviction.
+
+### Reproduce and qualify
+
+Run from the repository root on Linux. Use the same toolchain for both ELFs.
+
+```sh
+flags="-std=gnu11 -O2 -ffunction-sections -fdata-sections -fno-strict-aliasing -Igame -Igame/include -Iruntime/include -Wl,--gc-sections"
+gcc $flags tools/tests/render_dense.c game/platform/gte.c game/core/mem.c -lm -o /tmp/render_dense
+gcc $flags tools/tests/render_walk.c -o /tmp/render_walk
+/tmp/render_dense && /tmp/render_walk
+python3 tools/tests/ps2_runtime_regression.py
+python3 tools/tests/vu_strip.py
+python3 tools/tests/harness/test_render_routes.py
+```
+
+[Build 166](https://github.com/PunishedSnake/ac3ext/actions/runs/50287176200)
+produced both normal and console ELFs. The normal ELF contains the 512-byte
+triangle microprogram. Both ELFs passed their SHA-256 checks. Use `ac3native-scripted` as candidate and
+`ac3native-reference` as baseline. Follow
+[RENDER_AB.md](../tools/tests/harness/RENDER_AB.md) from the repository root
+for a configured PCSX2 installation, the owner's BIOS and prepared game files.
+
+```sh
+python3 tools/tests/harness/render_ab.py baseline.elf candidate.elf results-4x
+python3 tools/tests/harness/render_ab.py baseline.elf candidate.elf results-8x --distance 8x
+python3 tools/tests/harness/render_routes.py pcsx2.log > routes.csv
+```
+
+Inspect turn, dive, fire and legacy captures. Compare RAM, VRAM and all
+saved targets. Look for long connecting triangles, incorrect fog, missing
+models, Z fighting and texture changes on approach. If strips fail, compare
+six-vertex mode first, then the EE route. Both VU modes use the revised
+colour and ADC layout. Use `ec924e1` to test the previous microprogram.
+
+Use a normal logging build for performance. The scripted build duplicates
+geometry work for checking. The console build suppresses logging. The CSV
+reports complete 600-field windows, converts cumulative counters to deltas
+and leaves unavailable deltas blank. A p95 of 32 means 32 ms or higher.
+Compare matched paths and include missed vblanks and submission waits.
+Verify on a real console before claiming stable pacing.
+
+### Remaining work
+
+The HUD and effects still consume guest packets. Ordering tables still
+govern copy and blend boundaries. VRAM remains the authoritative source for
+some uploads and readbacks. Some draws fall back to software. Preserve these
+semantics when moving further producers to native submission. Investigate
+the largest measured route first. Keep 30 Hz physics independent of rendering.
+
+## Earlier project notes
+
 Written December 16, 2026 for the next assistant working on this repository
 (it was last worked on with Claude). Read this first, then
 [ROADMAP.md](ROADMAP.md) and the document for whatever area you touch.
