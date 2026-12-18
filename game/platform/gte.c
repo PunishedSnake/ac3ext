@@ -552,7 +552,8 @@ int32_t gte_nclip3(uint32_t s0, uint32_t s1, uint32_t s2)
 {
     CPUState *cpu = &g_gte_regs;
     D(12) = s0; D(13) = s1; D(14) = s2;
-    gte_execute(cpu, 0x1400006);
+    extern void gte_k_1400006(void);
+    gte_k_1400006();
     return (int32_t)D(24);
 }
 
@@ -575,7 +576,7 @@ void     gte_ctc2_slow(uint32_t reg, uint32_t v) { gte_write_ctrl(&g_gte_regs, (
 uint32_t g_gte_op_count[64];
 uint32_t g_gte_site[512][3];   /* (test builds) return address, command, count */
 #endif
-uint32_t g_geometry_route[9];
+uint32_t g_geometry_route[10];
 void gte_op_slow(uint32_t command)
 {
     ++g_geometry_route[0];
@@ -636,7 +637,7 @@ static inline void terrain_origin(CPUState *cpu)
     }
     C(31) = flags | ((flags & 0x7F87E000u) ? 0x80000000u : 0);
 }
-GTE_INLINE void model_light_vertex(CPUState *cpu, uint32_t *flags, int vertex)
+GTE_INLINE void model_light_stage(CPUState *cpu, uint32_t *flags, int vertex)
 {
     const int32_t x = lo16(D(2 * vertex)), y = hi16(D(2 * vertex)), z = lo16(D(2 * vertex + 1));
     int32_t light[3];
@@ -645,7 +646,12 @@ GTE_INLINE void model_light_vertex(CPUState *cpu, uint32_t *flags, int vertex)
         light[i] = ir_sat(flags, i + 1, (int32_t)(dot >> 12), 1);
     }
     mat_vec(flags, cpu, 2, light[0], light[1], light[2], 1, 1, 1);
-    push_color(flags, cpu);
+}
+
+GTE_INLINE void model_light_vertex(CPUState *cpu, uint32_t *flags, int vertex)
+{
+    model_light_stage(cpu,flags,vertex);
+    push_color(flags,cpu);
 }
 
 static void model_light(CPUState *cpu, int count)
@@ -678,7 +684,59 @@ GTE_INLINE void native_fixed(CPUState *cpu, uint32_t cmd)
 #ifndef _EE
     ++g_gte_hist[cmd & 63];
 #endif
-    if ((cmd & 63) == 0x12) {
+    const int op = cmd & 63, shift = (cmd & 0x80000) ? 12 : 0;
+    if (op == 6) {
+        /* Projected coordinates normally fit eleven bits. Keep the wide
+         * determinant for callers which write full halfwords to SXY. */
+        const int x0=lo16(D(12)), y0=hi16(D(12)), x1=lo16(D(13)), y1=hi16(D(13));
+        const int x2=lo16(D(14)), y2=hi16(D(14));
+        const int64_t area = mul32(x1-x0,y2-y0) - mul32(x2-x0,y1-y0);
+        D(24) = (uint32_t)mac0_check(&flags,area);
+        ++g_geometry_route[9];
+    } else if (op == 0x12 && cmd == 0x4DA412u) {
+        /* Colour matrix, IR vector and background. Snapshot IR before
+         * writing any row. Translation can overflow the 44-bit MAC. */
+        mat_vec(&flags,cpu,2,IR(cpu,1),IR(cpu,2),IR(cpu,3),1,1,1);
+        ++g_geometry_route[5];
+    } else if (op == 0x1b) {
+        model_light_stage(cpu,&flags,0);
+        /* NCCS has one FIFO shift after modulation. Undoing a push would
+         * lose RGB0, so this path uses the no-push light stage. */
+        _Pragma("GCC unroll 3") for (int i=0;i<3;i++) {
+            const int a = (IR(cpu,i+1) * (int)((D(6) >> (8*i)) & 255)) >> 8;
+            D(25+i) = (uint32_t)a;
+            D(9+i) = (uint32_t)ir_sat(&flags,i+1,a,1);
+        }
+        push_color(&flags,cpu);
+        ++g_geometry_route[2];
+    } else if (op == 0x11 || op == 0x29) {
+        /* INTPL and DCPL share the signed far-colour interpolation. */
+        int64_t base[3];
+        _Pragma("GCC unroll 3") for (int i=0;i<3;i++) {
+            const int scale = op == 0x11 ? 4096 : (int)((D(6) >> (8*i)) & 255)*16;
+            base[i] = IR(cpu,i+1)*scale;
+        }
+        interpolate(&flags,cpu,base[0],base[1],base[2],1,0);
+        ++g_geometry_route[7];
+    } else if (op == 0x28 || op == 0x3d || op == 0x3e || op == 0x0c) {
+        const int ir[3] = {IR(cpu,1),IR(cpu,2),IR(cpu,3)};
+        _Pragma("GCC unroll 3") for (int i=0;i<3;i++) {
+            int64_t a;
+            if (op == 0x0c) {
+                const int j=(i+1)%3, k=(i+2)%3;
+                a = (int64_t)(ir[k]*mat(cpu,0,j,j)) - ir[j]*mat(cpu,0,k,k);
+            } else {
+                a = ir[i]*(op == 0x28 ? ir[i] : IR(cpu,0));
+                if (op == 0x3e)
+                    a = mac_check(&flags,i+1,a+(int64_t)(int32_t)D(25+i)*4096);
+            }
+            const int v = (int)(a >> shift);
+            D(25+i) = (uint32_t)v;
+            D(9+i) = (uint32_t)ir_sat(&flags,i+1,v,(cmd>>10)&1);
+        }
+        if (op == 0x3d || op == 0x3e) push_color(&flags,cpu);
+        ++g_geometry_route[9];
+    } else if ((cmd & 63) == 0x12) {
         /* No translation. A signed halfword dot product fits 33 bits,
          * so MAC1..3 cannot overflow the 44-bit accumulator. */
         const unsigned v = (cmd >> 15) & 3, m = (cmd >> 17) & 3;
@@ -702,7 +760,7 @@ GTE_INLINE void native_fixed(CPUState *cpu, uint32_t cmd)
         if ((uint64_t)z > 65535) flags |= 1u << 18;
         D(7) = z < 0 ? 0 : z > 65535 ? 65535 : (uint32_t)z;
         ++g_geometry_route[6];
-    } else {
+    } else if (cmd == 0x780010u || cmd == 0xF8002Au) {
         /* DPCS/DPCT. RGB bytes are already in 16.16. Subtract the
          * 12.4 value before scaling. Only the FC subtraction can wrap.
          * The final signed halfword product plus RGB fits 32 bits. */
@@ -743,9 +801,14 @@ GTE_INLINE void gte_k_run(uint32_t cmd)
     else if (cmd == 0x480012u && g_native_origins && gte_fast_on) terrain_origin(&g_gte_regs);
     else if ((cmd == 0xC8041Eu || cmd == 0xD80420u) && g_gte_model_light)
         model_light(&g_gte_regs, cmd == 0xD80420u ? 3 : 1);
-    else if ((((cmd & 63) == 0x12 && ((cmd >> 13)&3) == 3 && ((cmd >> 17)&3) < 3) ||
-              cmd == 0x158002Du || cmd == 0x168002Eu || cmd == 0x780010u || cmd == 0xF8002Au)
-             && g_native_fixed && gte_fast_on)
+    /* The fixed catalogue is closed. Unknown runtime commands still
+     * enter gte_op_slow. Keep each disabled route on its reference path. */
+    else if (g_native_fixed && gte_fast_on &&
+             ((((cmd & 63) == 0x12 && ((cmd >> 13)&3) == 3 && ((cmd >> 17)&3) < 3) || cmd == 0x4DA412u) || cmd == 0x1400006u ||
+              cmd == 0x780010u || cmd == 0xF8002Au || cmd == 0x158002Du || cmd == 0x168002Eu ||
+              cmd == 0x190003Du || cmd == 0x198003Du || cmd == 0x980011u || cmd == 0x680029u ||
+              cmd == 0xA00428u || cmd == 0xA80428u || cmd == 0x1A8003Eu || cmd == 0x108041Bu ||
+              cmd == 0x178000Cu))
         native_fixed(&g_gte_regs, cmd);
     else { ++g_geometry_route[8]; gte_exec_k(&g_gte_regs, cmd); }
 #ifdef GTE_K_CHECK
@@ -781,16 +844,20 @@ void gte_project_model_fast(const uint32_t *src, uint32_t groups, uint32_t *xy, 
     fast_setup(cpu);
 #endif
     for (uint32_t i = 0; i < groups; ++i) {
-        uint32_t out[7];
 #ifdef _EE
-        fast_group(cpu, src + 5 * i, out, frac + 3 * i, i == 0);
+        fast_group(cpu, src + 5 * i, frac + 3 * i, i == 0);
+        for (int c = 0; c < 3; ++c) {
+            xy[3 * i + c] = D(12+c);
+            sz[3 * i + c] = (uint16_t)D(17+c);
+        }
 #else
+        uint32_t out[7];
         gte_rtpt_group_fast(src + 5 * i, out, frac + 3 * i);
-#endif
         for (int c = 0; c < 3; ++c) {
             xy[3 * i + c] = out[c];
             sz[3 * i + c] = (uint16_t)out[3 + c];
         }
+#endif
     }
 #ifdef GTE_K_CHECK
     CPUState result = g_gte_regs;

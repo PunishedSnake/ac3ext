@@ -173,10 +173,16 @@ static int texture_slot(int tpx, int tpy, int depth)
     {
         const int m = hint[key];
         if (s_tmemos[m].valid && s_tmemos[m].tpx == tpx && s_tmemos[m].tpy == tpy && s_tmemos[m].depth == depth) {
+#ifdef AC3_NATIVE_PS2
+            ++hw_stats.page_hits;
+#endif
             s_slots[s_tmemos[m].slot].used = ++s_use_clock;
             return s_tmemos[m].blk;
         }
     }
+#ifdef AC3_NATIVE_PS2
+    ++hw_stats.page_misses;
+#endif
     int blk = texture_slot_lookup(tpx, tpy, depth);
     const int slot = (blk - TEXC_BLOCK0) / TEXC_SLOT_BLKS;
     for (int m = 0; m < TMEMO_N; m++)          /* a reloaded slot no longer holds what others noted */
@@ -191,6 +197,15 @@ static int texture_slot(int tpx, int tpy, int depth)
     return blk;
 }
 
+int g_page_directory = 1;
+
+/* Canonical pages have unique keys. Irregular origins may alias one,
+ * so they scan the slots and never replace a canonical directory entry. */
+static inline int page_indexable(int x, int y, int depth)
+{
+    return !((unsigned)x & ~960u) && !((unsigned)y & ~256u) && (unsigned)depth < 4;
+}
+
 static int texture_slot_lookup(int tpx, int tpy, int depth)
 {
     uint32_t ver = page_version(tpx, tpy, depth);
@@ -200,12 +215,14 @@ static int texture_slot_lookup(int tpx, int tpy, int depth)
      * before trusting it, including after arena resize or image eviction. */
     static unsigned char page_slot[128];
     const unsigned key = (((unsigned)tpx >> 6) & 15) | (((unsigned)tpy >> 4) & 16) | (((unsigned)depth & 3) << 5);
-    for (int probe = -1; probe < TEXC_SLOTS; ++probe) {
+    const int indexed = page_indexable(tpx,tpy,depth);
+    const int limit = indexed && g_page_directory ? 0 : TEXC_SLOTS;
+    for (int probe = -1; probe < limit; ++probe) {
         const int i = probe < 0 ? page_slot[key] : probe;
         if (i >= TEXC_SLOTS || (probe >= 0 && i == page_slot[key])) continue;
         TexSlot *s = &s_slots[i];
         if (s->valid && s->tpx == tpx && s->tpy == tpy && s->depth == depth) {
-            page_slot[key] = i;
+            if (indexed) page_slot[key] = i;
             if (s->ver == ver) { s->used = ++s_use_clock; return TEXC_BLOCK0 + i * TEXC_SLOT_BLKS; }
             /* stale: reload the tiles that changed, in place */
             uint32_t now[16], changed = 0;
@@ -251,7 +268,7 @@ static int texture_slot_lookup(int tpx, int tpy, int depth)
                 if (s_tmemos[m].valid && s_tmemos[m].slot == d) s_tmemos[m].valid = 0;
         }
     }
-    page_slot[key] = lru;
+    if (indexed) page_slot[key] = lru;
     TexSlot *s = &s_slots[lru];
     s->tpx = tpx; s->tpy = tpy; s->depth = depth; s->ver = ver; s->valid = 1; s->used = ++s_use_clock; s->head = lru;
     page_tile_versions(tpx, tpy, depth, s->tver);

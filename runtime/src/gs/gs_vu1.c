@@ -41,7 +41,7 @@ static void gsb_vu_close(void)
     s_vb = -1;
     const int n = s_vb_n;
     if (!n) return;
-    room(6 + (6 + 6 * n + 3) / 4);
+    room(5 + (6 + 5 * n + 3) / 4);
     qword *b = &s_pkt[s_cur][s_n];
     s_far_material_qw = 0;
     vif_qword(&b[0], VIF_FLUSH, VIF_STCYCL11, VIF_NOP, VIF_UNPACK_V4_32(4, 0));
@@ -61,7 +61,7 @@ static void gsb_vu_close(void)
     memcpy(w, s_vxy, 4u * n); w += n;
     *w++ = VIF_UNPACK(0x6E, n, 1, VU_INPUT + 2);          /* V4-8: texture coordinates */
     memcpy(w, s_vuv, 4u * n); w += n;
-    *w++ = VIF_UNPACK(0x6D, n, 1, VU_INPUT + 3);          /* V4-16: depth, Z, alpha, fraction */
+    *w++ = VIF_UNPACK(0x6D, n, 1, VU_INPUT + 3);          /* V4-16: depth, Z, fraction, ADC */
     memcpy(w, s_vex, 8u * n); w += 2 * n;
     *w++ = VIF_MSCAL(0);
     while (((uintptr_t)w & 15) != 0) *w++ = VIF_NOP;
@@ -95,19 +95,41 @@ static inline int gsb_vu_reserve(int count)
 /* The packed UV word has two spare bytes after texture selection.
  * Split the final GS Z between UV.z and EX.y, independent of Z format. */
 static inline void gsb_vu_vertex(int i, uint32_t colour, uint32_t xy, uint32_t uv,
-                                 uint32_t d, uint32_t z, uint32_t a, uint32_t frac)
+                                 uint32_t d, uint32_t z, uint32_t a, uint32_t frac, int suppress)
 {
-    s_vc[i] = colour;
+    s_vc[i] = (colour & 0xffffffu) | (a << 24);
     s_vxy[i] = xy;
     s_vuv[i] = (uv & 65535u) | ((z & 255u) << 16) | ((frac & 15u) << 24);
     s_vex[2*i] = d | ((z >> 8) << 16);
-    s_vex[2*i+1] = a | ((frac >> 4) << 16);
+    s_vex[2*i+1] = (suppress ? 0x80000000u : 0u) | ((frac >> 4) & 15u);
 }
 
 static inline void gsb_vu_repeat(int dst, int src)
 {
     s_vc[dst] = s_vc[src]; s_vxy[dst] = s_vxy[src]; s_vuv[dst] = s_vuv[src];
     s_vex[2*dst] = s_vex[2*src]; s_vex[2*dst+1] = s_vex[2*src+1];
+}
+
+/* The first two XYZ writes seed the strip without drawing. In triangle
+ * mode the second triangle reuses the already packed middle corners. */
+static inline __attribute__((always_inline)) void gsb_vu_polygon(int n, int strip, const uint32_t *cmd, int stride,
+                                  int raw, int gouraud, int tex, const int *vx, const int *vy,
+                                  const NativePoly *np, int zmode, int persp, int vertex_fade, const int *av)
+{
+    const int first = gsb_vu_reserve(strip ? n : (n == 4 ? 6 : 3));
+    for (int v = 0; v < n; ++v) {
+        const uint32_t c = raw ? 0x808080u : (gouraud ? cmd[stride*v] : cmd[0]);
+        const uint32_t a = vertex_fade ? (tex ? (uint32_t)(av[v] > 255 ? 255 : av[v]) : (uint32_t)av[v] >> 1)
+                                               : (tex ? 0x80u : 0u);
+        const uint32_t xy = ((uint32_t)vx[v] & 65535u) | (uint32_t)vy[v] << 16;
+        const uint32_t z = zmode ? (np->band == 2 ? zval_far4(np->vz[v]) : zval_sz((float)np->vz[v])) : 0;
+        gsb_vu_vertex(first + (!strip && v == 3 ? 5 : v), c, xy, tex ? cmd[stride*v+2] : 0,
+                      persp ? np->vz[v] : 1, z, a, (np->fvalid >> v)&1 ? np->frac[v] : 0, strip && v < 2);
+    }
+    if (n == 4 && !strip) {
+        gsb_vu_repeat(first+3,first+1);
+        gsb_vu_repeat(first+4,first+2);
+    }
 }
 
 /* a microprogram into VU1 micro memory at `at` (instructions; at boot) */

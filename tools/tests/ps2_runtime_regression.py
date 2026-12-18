@@ -48,7 +48,7 @@ static void exec_gp0_impl(const uint32_t *p){
     memcpy(seen,p,words*sizeof *p);
 }
 static void submit_draw(const uint32_t *p,uint32_t op){
-    assert(op==(*p>>24) && ((op>=32 && op<64) || (op>=96 && op<128)));
+    assert(op==(*p>>24) && (op>=32 && op<128 && (op&0xe8)!=0x48));
     exec_gp0_impl(p);
 }
 static void exec_gp0(void){exec_gp0_impl(s_cmd);}
@@ -58,7 +58,7 @@ static void dispatch(uint32_t addr,uint32_t n){
 }
 int main(void){
     for(unsigned op=32;op<128;++op){
-        if(op>=64 && op<96)continue;
+        if((op&0xe8)==0x48)continue;
         int len=gp0_length(op<<24);
         for(unsigned start=0x7fff4;start<=0x80000;++start){
             for(int n=1;n<=len;n++)for(int direct=0;direct<=1;direct++){
@@ -81,6 +81,9 @@ int main(void){
         tris = source("runtime/src/gs/gs_vu1.c")
         run(cc, tmp, "vu_model", include + r"""
 #define VU_BATCH_MAX 144
+typedef struct { uint8_t band,fvalid,frac[4]; uint16_t vz[4]; } NativePoly;
+static unsigned zval_sz(float z) { return (unsigned)z*251; }
+static unsigned zval_far4(unsigned z) { return z*4; }
 static int s_vb_n, flush;
 static uint64_t s_vb_prim;
 static float s_vb_zmul,s_vb_zadd;
@@ -88,20 +91,54 @@ static uint32_t s_vc[144],s_vxy[144],s_vuv[144],s_vex[288];
 static void gsb_vu_open(uint64_t p,float m,float a){++flush;s_vb_n=0;}
 """ + region(tris,"static inline int gsb_vu_reserve","/* a microprogram into") + r"""
 int main(void){
-    for(int count=0;count<=144;count+=3)for(int n=3;n<=6;n+=3){
+    for(int count=0;count<=144;count++)for(int n=3;n<=6;n++){
         s_vb_n=count;flush=0;
         int first=gsb_vu_reserve(n);
         assert(flush==(count+n>144) && first==(flush?0:count) && s_vb_n==first+n);
     }
+    for(int strip=0;strip<2;strip++){
+        NativePoly np={0,15,{17,34,51,68},{1,200,600,65535}};
+        int x[]={1,2,3,4},y[]={-4,-3,-2,-1},a[]={0,100,255,256};
+        uint32_t cmd[]={0x3c000010,0,1,17,0,2,18,0,3,19,0,4};
+        s_vb_n=0;
+        for(int p=0;p<1000;p++){
+            int n=3+(p%3!=0), len=strip?n:(n==4?6:3);
+            int start=s_vb_n+len>144?0:s_vb_n;
+            gsb_vu_polygon(n,strip,cmd,3,0,1,1,x,y,&np,1,1,1,a);
+            assert(s_vb_n==start+len);
+            int triangles=0;
+            for(int i=start;i<s_vb_n;i++){
+                int adc=s_vex[2*i+1]>>31;
+                if(strip?adc:(i-start)%3!=2)continue;
+                assert(i>=start+2 && triangles<n-2);
+                for(int k=0;k<3;k++){
+                    int v=k+triangles,j=i-2+k;
+                    assert((s_vxy[j]&65535)==x[v] && (int16_t)(s_vxy[j]>>16)==y[v]);
+                    assert((s_vuv[j]&65535)==v+1 && (s_vex[2*j]&65535)==np.vz[v]);
+                    assert((s_vc[j]&0xffffff)==16+v && s_vc[j]>>24==(v==3?255:a[v]));
+                }
+                triangles++;
+            }
+            assert(triangles==n-2);
+        }
+    }
     for(unsigned z=0;z<0x1000000;z+=251){
         unsigned f=z&255,d=(z^177)&65535;
-        gsb_vu_vertex(143,123,456,0xabcd8123,d,z,128,f);
+        gsb_vu_vertex(143,123,456,0xabcd8123,d,z,128,f,z&1);
         gsb_vu_repeat(7,143);
         unsigned uv=s_vuv[7],ex=s_vex[14];
-        assert((uv&65535)==0x8123 && (ex&65535)==d && s_vc[7]==123 && s_vxy[7]==456);
+        assert((uv&65535)==0x8123 && (ex&65535)==d && s_vc[7]==0x8000007bu && s_vxy[7]==456);
         assert(((ex>>16)*256+((uv>>16)&255))==z);
-        assert((uv>>24)==(f&15) && s_vex[15]==(128|((f>>4)<<16)));
+        assert((uv>>24)==(f&15) && s_vex[15]==(((z&1)<<31)|(f>>4)));
     }
+}
+""")
+        cache = source("runtime/src/gs/gs_texcache.c")
+        run(cc, tmp, "pages", include + region(cache, "static inline int page_indexable", "static int texture_slot_lookup(") + r"""
+int main(void){
+    for(int y=-1;y<513;++y)for(int x=-1;x<1025;++x)
+        assert(page_indexable(x,y,0)==(x>=0 && x<1024 && x%64==0 && (y==0 || y==256)));
+    assert(!page_indexable(0,0,-1) && !page_indexable(0,0,4));
 }
 """)
         pack = source("game/platform/ps2/texpack.c")
@@ -185,6 +222,20 @@ int main(void)
     ab[3].w[2]=0;
     native_pair_palettes(pairs,4);
     assert(pairs[1]==ab+1);
+    NativePoly run[5]={0};
+    const NativePoly *order[5];
+    for(int i=0;i<5;i++){
+        order[i]=run+i;
+        run[i].w[0]=0x34000000;
+        run[i].w[2]=(i==3?0:i)<<16;
+        for(int k=1;k<=7;k+=3)run[i].w[k]=i*12;
+    }
+    run[1].w[1]=36;
+    native_pair_palettes(order,5);
+    assert(order[1]==run+1);
+    run[1].w[1]=12;
+    native_pair_palettes(order,5);
+    assert(order[1]==run+3 && order[2]==run+1 && order[3]==run+2);
     uint32_t w[12] = {0};
     uint16_t frac[4] = {0};
     NativePool *p = &s_np[0];

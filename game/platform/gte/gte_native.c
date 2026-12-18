@@ -74,13 +74,18 @@ static void fast_setup(CPUState *cpu)
     s_fast[7][0] = 32767.0f; s_fast[7][1] = 32767.0f; s_fast[7][2] = 1e9f; s_fast[7][3] = 131071.0f / 65536.0f;   /* limits */
 }
 
-static void fast_group(CPUState *cpu, const uint32_t g[5], uint32_t out[7], uint16_t frac[3], int load);
+static void fast_group(CPUState *cpu, const uint32_t g[5], uint16_t frac[3], int load);
 
 void gte_rtpt_group_fast(const uint32_t g[5], uint32_t out[7], uint16_t frac[3])
 {
     CPUState *cpu = &g_gte_regs;
     fast_setup(cpu);
-    fast_group(cpu, g, out, frac, 1);
+    fast_group(cpu, g, frac, 1);
+    for (int c = 0; c < 3; ++c) {
+        out[c] = D(12+c);
+        out[3+c] = D(17+c);
+    }
+    out[6] = D(8);
 }
 
 /* A whole vertex stream (count vertices in 5-word groups of three) projected
@@ -92,21 +97,20 @@ void gte_project_stream_fast(const uint32_t *src, int32_t count, uint32_t *dst, 
     fast_setup(cpu);
     int load = 1, slot = 0;
     do {
-        uint32_t out[7];
         if (slot + 3 > max_slots) break;
-        fast_group(cpu, src, out, &frac[slot], load);
+        fast_group(cpu, src, &frac[slot], load);
         load = 0;
-        for (int c = 0; c < 3; c++) { dst[4 * c] = out[c]; dst[4 * c + 1] = out[3 + c]; dst[4 * c + 2] = out[6]; }
+        for (int c = 0; c < 3; c++) { dst[4 * c] = D(12+c); dst[4 * c + 1] = D(17+c); dst[4 * c + 2] = D(8); }
         src += 5; dst += 12; slot += 3; count -= 3;
     } while (count > 0);
 }
 
-static void fast_group(CPUState *cpu, const uint32_t g[5], uint32_t out[7], uint16_t frac[3], int load)
+static void fast_group(CPUState *cpu, const uint32_t g[5], uint16_t frac[3], int load)
 {
     static int32_t vin[3][4] __attribute__((aligned(16)));
     static float view[3][4] __attribute__((aligned(16)));
     static int32_t fix[3][4] __attribute__((aligned(16)));
-    static float qs[3][4] __attribute__((aligned(16)));
+    static float qs[4] __attribute__((aligned(16)));
     if (!g_mmi_vertices) {
     vin[0][0] = (int16_t)g[0]; vin[0][1] = (int16_t)(g[0] >> 16); vin[0][2] = (int16_t)g[3];
     vin[1][0] = (int16_t)g[1]; vin[1][1] = (int16_t)(g[1] >> 16); vin[1][2] = (int16_t)(g[3] >> 16);
@@ -153,9 +157,13 @@ static void fast_group(CPUState *cpu, const uint32_t g[5], uint32_t out[7], uint
             "vftoi4.xy   $vf15, $vf15\n"
             "sqc2        $vf12, 0(%0)\n"
             "sqc2        $vf15, 0(%1)\n"
-            "sqc2        $vf14, 0(%2)\n"
-            : : "r"(view[i]), "r"(fix[i]), "r"(qs[i]) : "memory");
+            : : "r"(view[i]), "r"(fix[i]) : "memory");
     }
+    /* RTPT exposes only the last quotient for depth cueing. */
+    __asm__ volatile("sqc2 $vf14, 0(%0)" : : "r"(qs) : "memory");
+    /* The register file is also the shared projection result. Preserve
+     * the previous SZ3 before writing this group's depth FIFO. */
+    D(16) = D(19);
     for (int i = 0; i < 3; i++) {
         const float z = view[i][2];
         int32_t sz = z <= 0.0f ? 0 : z >= 65535.0f ? 0xFFFF : (int32_t)z;
@@ -169,26 +177,22 @@ static void fast_group(CPUState *cpu, const uint32_t g[5], uint32_t out[7], uint
             if (iy > 32767.0f) iy = 32767.0f; else if (iy < -32768.0f) iy = -32768.0f;
             x16 = (int32_t)((ix * q * s_fast[5][0] + s_fast[6][0]) * 16.0f);
             y16 = (int32_t)((iy * q + s_fast[6][1]) * 16.0f);
-            if (i == 2) qs[2][0] = q;
+            if (i == 2) qs[0] = q;
         }
         int32_t x = (x16 >> 4) - 2048, y = (y16 >> 4) - 2048;
         if (x < -0x400) x = -0x400; else if (x > 0x3FF) x = 0x3FF;
         if (y < -0x400) y = -0x400; else if (y > 0x3FF) y = 0x3FF;
-        out[i] = ((uint32_t)y & 0xFFFF) << 16 | ((uint32_t)x & 0xFFFF);
-        out[3 + i] = (uint32_t)sz;
+        D(12+i) = ((uint32_t)y & 0xFFFF) << 16 | ((uint32_t)x & 0xFFFF);
+        D(17+i) = (uint32_t)sz;
         frac[i] = (uint16_t)(0x100 | (x16 & 15) | (y16 & 15) << 4);
-        if (gte_note_on) subpx_note(out[i], (int64_t)x16 * 4096, (int64_t)y16 * 4096, (uint32_t)sz);
+        if (gte_note_on) subpx_note(D(12+i), (int64_t)x16 * 4096, (int64_t)y16 * 4096, (uint32_t)sz);
     }
     /* depth cue from the last vertex, as RTPT */
-    uint32_t q = (uint32_t)(qs[2][0] * 65536.0f);
+    uint32_t q = (uint32_t)(qs[0] * 65536.0f);
     if (q > 0x1FFFF) q = 0x1FFFF;
     int64_t m0 = mul32((int16_t)C(27), fog_q(q)) + (int32_t)C(28);
     int64_t ir0 = m0 >> 12;
     if (ir0 < 0) ir0 = 0; else if (ir0 > 0x1000) ir0 = 0x1000;
-    out[6] = (uint32_t)ir0;
-    /* the GTE registers the game may look at afterwards */
-    D(12) = out[0]; D(13) = out[1]; D(14) = out[2];
-    D(16) = D(19); D(17) = out[3]; D(18) = out[4]; D(19) = out[5];
     D(8) = (uint32_t)ir0; D(24) = (uint32_t)(int32_t)m0;
 }
 #else

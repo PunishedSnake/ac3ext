@@ -261,7 +261,9 @@ static void lighting(void)
 #define CHECK_OP(x) {0x##x##u, gte_k_##x}
             CHECK_OP(486012), CHECK_OP(49E012), CHECK_OP(4A6412), CHECK_OP(496012),
             CHECK_OP(48E012), CHECK_OP(41E012), CHECK_OP(158002D), CHECK_OP(168002E),
-            CHECK_OP(780010), CHECK_OP(F8002A)
+            CHECK_OP(780010), CHECK_OP(F8002A), CHECK_OP(4DA412), CHECK_OP(1400006),
+            CHECK_OP(190003D), CHECK_OP(198003D), CHECK_OP(980011), CHECK_OP(A00428),
+            CHECK_OP(A80428), CHECK_OP(1A8003E), CHECK_OP(108041B), CHECK_OP(680029), CHECK_OP(178000C)
 #undef CHECK_OP
         };
         for (unsigned j=0; j<sizeof cases/sizeof cases[0]; ++j) {
@@ -270,7 +272,7 @@ static void lighting(void)
             memcpy(ref,g_gte_file,sizeof ref);
             memcpy(g_gte_file,input,sizeof input);
             cases[j].run();
-            assert(!memcmp(ref,g_gte_file,sizeof ref));
+            if (memcmp(ref,g_gte_file,sizeof ref)) { fprintf(stderr,"op %x case %d\n",cases[j].op,i); abort(); }
         }
         if (i % 5 == 0) { input[2] = input[0]; input[3] = input[1] ^ 0xffff0000u; }
         if (i % 7 == 0) { input[4] = input[2]; input[5] = input[3]; }

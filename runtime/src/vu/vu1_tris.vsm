@@ -3,12 +3,13 @@
 ;
 ; The EE sends each vertex as five packed words, which VIF UNPACK expands
 ; into one input record of four qwords (integers):
-;   C  (r, g, b, -)             V4-8  of the colour word
+;   C  (r, g, b, a)             V4-8  of the colour word
 ;   XY (x, y, -, -)             V2-16 of the screen position word (signed)
 ;   UV (u, v, Zlo, fx)             V4-8  of the texture coordinate word
-;   EX (d, Zhi, a, fy)           V4-16 of two words: d = the depth for the
+;   EX (d, Zhi, fy, ADC)           V4-16 of two words: d = the depth for the
 ;                               perspective divide (1: affine), Zhi = Z >> 8,
-;                               a = alpha, fx and fy are sub-pixel nibbles
+;                               ADC suppresses the kick on the first two strip vertices.
+;                               fx and fy are sub-pixel nibbles
 ; VU1 data memory:
 ;   0      scale   (sx, sy, zmul, 1/256)
 ;   1      offset  (ox, oy, zadd, count as an integer)
@@ -43,20 +44,16 @@ loop:
 	NOP					lq VF14, 5(VI02)
 	NOP					lq VF15, 6(VI02)
 	NOP					lq VF16, 7(VI02)
-	itof0 VF01, VF01			NOP
-	itof0 VF02, VF02			NOP
+	itof0 VF02, VF02			move.w VF07, VF04
 	itof0 VF03, VF03			NOP
-	itof0 VF04, VF04			NOP
-	itof0 VF13, VF13			NOP
-	itof0 VF14, VF14			NOP
+	itof0.xyz VF04, VF04			NOP
+	itof0 VF14, VF14			move.w VF19, VF16
 	itof0 VF15, VF15			NOP
-	itof0 VF16, VF16			NOP
+	itof0.xyz VF16, VF16			NOP
 	mulx.xy VF06, VF02, VF12x		div Q, VF00w, VF04x
 	mulx.xy VF18, VF14, VF12x		NOP
 	mulw.xy VF08, VF03, VF10w		NOP
 	mulw.xy VF20, VF15, VF10w		NOP
-	mulz.w VF01, VF00, VF04z		NOP
-	mulz.w VF13, VF00, VF16z		NOP
 	addy.xy VF06, VF06, VF12y		NOP
 	addy.xy VF18, VF18, VF12y		NOP
 	NOP					waitq
@@ -64,12 +61,10 @@ loop:
 	addq.z VF08, VF00, Q			NOP
 	addw.x VF06, VF06, VF03w		div Q, VF00w, VF16x
 	addw.x VF18, VF18, VF15w		NOP
-	addw.y VF06, VF06, VF04w		NOP
-	addw.y VF18, VF18, VF16w		NOP
+	addz.y VF06, VF06, VF04z		NOP
+	addz.y VF18, VF18, VF16z		NOP
 	addy.z VF06, VF00, VF04y		NOP
 	addy.z VF18, VF00, VF16y		NOP
-	ftoi0 VF01, VF01			NOP
-	ftoi0 VF13, VF13			NOP
 	NOP					waitq
 	mulq.xy VF20, VF20, Q			NOP
 	addq.z VF20, VF00, Q			NOP

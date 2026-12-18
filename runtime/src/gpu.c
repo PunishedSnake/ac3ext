@@ -238,7 +238,7 @@ static void exec_gp0(void)
 static int s_in_hud;
 #endif
 /* Shared GS submission for the DMA walker, far lists and the packet
- * decoder. Only complete polygons and rectangles reach this entry. */
+ * decoder. Complete polygons, lines and rectangles share this entry. */
 static inline void submit_draw(const uint32_t *cmd, uint32_t op)
 {
 #ifdef AC3_HUD_SKIP
@@ -258,6 +258,16 @@ static inline void submit_draw(const uint32_t *cmd, uint32_t op)
 #else
         { uint32_t t0 = prof_now(); raster_polygon(&s_rs, cmd); prof_add(PROF_RASTER, t0); }
 #endif
+        s_prims++;
+    } else if (op < 0x60) {
+        int g = (op & 0x10) != 0, semi = (op & 0x02) != 0;
+        if (g) LINE(&s_rs, cmd[0], cmd[1], cmd[2], cmd[3], 1, semi);
+        else LINE(&s_rs, cmd[0], cmd[1], cmd[0], cmd[2], 0, semi);
+        if (op & 0x08) {                                   /* polyline: keep the last vertex */
+            s_pl_gouraud = g; s_pl_semi = semi; s_pl_have_color = 0;
+            s_pl_c = g ? cmd[2] : cmd[0];
+            s_pl_xy = g ? cmd[3] : cmd[2];
+        }
         s_prims++;
     } else {
 #ifdef AC3_GS
@@ -302,18 +312,8 @@ static void exec_gp0_impl(const uint32_t *cmd)
 #endif
         vram_fill((int)x, (int)y, (int)w, (int)h, px, gs_only);
         s_fills++;
-    } else if ((op >= 0x20 && op < 0x40) || (op >= 0x60 && op < 0x80)) {
+    } else if (op >= 0x20 && op < 0x80) {
         submit_draw(cmd,op);
-    } else if (op >= 0x40 && op < 0x60) {
-        int g = (op & 0x10) != 0, semi = (op & 0x02) != 0;
-        if (g) LINE(&s_rs, cmd[0], cmd[1], cmd[2], cmd[3], 1, semi);
-        else LINE(&s_rs, cmd[0], cmd[1], cmd[0], cmd[2], 0, semi);
-        if (op & 0x08) {                                   /* polyline: keep the last vertex */
-            s_pl_gouraud = g; s_pl_semi = semi; s_pl_have_color = 0;
-            s_pl_c = g ? cmd[2] : cmd[0];
-            s_pl_xy = g ? cmd[3] : cmd[2];
-        }
-        s_prims++;
     } else if (op >= 0x80 && op < 0xA0) {              /* VRAM -> VRAM copy */
         uint32_t sx = cmd[1] & 0x3FF, sy = (cmd[1] >> 16) & 0x1FF;
         uint32_t dx = cmd[2] & 0x3FF, dy = (cmd[2] >> 16) & 0x1FF;
@@ -631,7 +631,7 @@ static void gpu_dma_linked_list_impl(uint32_t addr)
             if (s_cmd_len == 0 && !s_xfer && !s_polyline) {
                 uint32_t op = w >> 24;
                 int need = gp0_length(w);
-                if ((op < 0x40 || op >= 0x60) && (op < 0xA0 || op >= 0xE0) && i + (uint32_t)need - 1 <= n) {
+                if (!s_polyline && (op < 0xA0 || op >= 0xE0) && i + (uint32_t)need - 1 <= n) {
                     /* The command word is already live. Only wrap the tail
                      * when this command actually straddles guest RAM. */
                     const uint32_t first = ((addr >> 2) + i) & 0x7FFFF;

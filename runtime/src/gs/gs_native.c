@@ -39,6 +39,7 @@ static void native_draw_list(RasterState *rs, const NativePoly *pool, const Nati
 
 int g_native_palette_pairs = 1;
 int g_native_vu_models = 1;
+int g_native_strips = 1;
 
 /* Within one OT slot, turn alternating opaque palettes ABAB into AABB.
  * Only swap the middle primitives when they have disjoint screen bounds.
@@ -65,23 +66,30 @@ static inline int native_separate(const NativePoly *a, const NativePoly *b, unsi
 static void native_pair_palettes(const NativePoly **list, int count)
 {
     if (!g_native_palette_pairs) return;
-    for (int i = 3; i < count; ++i) {
-        const NativePoly *a=list[i-3], *b=list[i-2], *c=list[i-1], *d=list[i];
-        const unsigned op = a->w[0] >> 24;
-        if ((op & 0xE6) != 0x24 || (b->w[0] >> 24) != op ||
-            (c->w[0] >> 24) != op || (d->w[0] >> 24) != op) continue;
-        if (a->fade || b->fade || c->fade || d->fade || a->band || b->band || c->band || d->band) continue;
-        const unsigned page = (op & 16) ? 5 : 4;
-        if ((a->w[2] >> 16) == (b->w[2] >> 16) ||
-            ((a->w[2] ^ c->w[2]) >> 16) ||
-            /* ABAC -> AABC also saves a bind. ABAA would add one. */
-            !((a->w[2] ^ d->w[2]) >> 16) ||
-            ((a->w[page] ^ b->w[page]) | (a->w[page] ^ c->w[page]) |
-             (a->w[page] ^ d->w[page])) >> 16) continue;
-        if (native_separate(b,c,op)) {
-            list[i-2] = c;
-            list[i-1] = b;
-            i += 2;
+    for (int i = 0; i + 3 < count; ++i) {
+        const NativePoly *a = list[i];
+        const unsigned op = a->w[0] >> 24, page = (op & 16) ? 5 : 4;
+        if ((op & 0xe6) != 0x24 || a->fade || a->band ||
+            !((a->w[2] ^ list[i+1]->w[2]) >> 16)) continue;
+        /* A B [C D] A E -> A A B [C D] E. Leave both boundaries
+         * fixed. Never move a polygon past an overlapping neighbour. */
+        for (int j = i+1; j <= i+4 && j+1 < count; ++j) {
+            const NativePoly *b = list[j], *next = list[j+1];
+            if (b->w[0] >> 24 != op || b->fade || b->band ||
+                ((a->w[page] ^ b->w[page]) >> 16)) break;
+            if ((a->w[2] ^ b->w[2]) >> 16) continue;
+            if (next->w[0] >> 24 != op || next->fade || next->band ||
+                ((a->w[page] ^ next->w[page]) >> 16) ||
+                !((a->w[2] ^ next->w[2]) >> 16)) break;
+            int k = j-1;
+            while (k > i && native_separate(list[k],b,op)) --k;
+            if (k != i) break;
+            for (k = j; k > i+1; --k) list[k] = list[k-1];
+            list[i+1] = b;
+#ifdef AC3_NATIVE_PS2
+            ++hw_stats.palette_moves;
+#endif
+            break;
         }
     }
 }
@@ -334,25 +342,19 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
         if ((g_gs_vu1 || stream) && !rep && s_fb_t < 0 && !g_gs_drawpath) {
 #ifdef AC3_NATIVE_PS2
             ++hw_stats.model_vu;
+            hw_stats.strip_quads += quad && g_native_strips;
 #endif
-            const uint64_t prim = prim_bits(3, &p) & ~(1ull << 8);
+            /* ADC on the first two vertices isolates each strip even
+             * when a triangle and a quad share the same GIF tag. */
+            const int strip = g_native_strips;
+            const uint64_t prim = prim_bits(strip ? 4 : 3, &p) & ~(1ull << 8);
             if (!gsb_vu_same(prim, 256.0f)) gsb_vu_open(prim, 256.0f, 0.0f);
-            const int first = gsb_vu_reserve(quad ? 6 : 3);
-            for (int v = 0; v < n; ++v) {
-                const uint32_t c = p.raw ? 0x808080u : (g ? cmd[stride*v] : cmd[0]);
-                const uint32_t a = fade == FADE_VERTEX ? (tex ? (uint32_t)(av[v] > 255 ? 255 : av[v]) : (uint32_t)av[v] >> 1)
-                                                       : (tex ? 0x80u : 0u);
-                const uint32_t xy = ((uint32_t)vx[v] & 65535u) | (uint32_t)vy[v] << 16;
-                const uint32_t z = zmode ? (np->band == 2 ? zval_far4(np->vz[v]) : zval_sz((float)np->vz[v])) : 0;
-                gsb_vu_vertex(first + (v == 3 ? 5 : v), c, xy, tex ? cmd[stride*v+2] : 0,
-                              persp ? np->vz[v] : 1, z, a, (np->fvalid >> v)&1 ? np->frac[v] : 0);
-            }
-            if (quad) {
-                gsb_vu_repeat(first+3,first+1);
-                gsb_vu_repeat(first+4,first+2);
-            }
+            gsb_vu_polygon(n, strip, cmd, stride, p.raw, g, tex, vx, vy, np, zmode, persp, fade == FADE_VERTEX, av);
             continue;
         }
+#ifdef AC3_NATIVE_PS2
+        ++hw_stats.model_ee;
+#endif
         qword *qw = ad_reserve(1 + n * (tex ? 3 : 2));
         const uint64_t prim = prim_bits(quad ? 4 : 3, &p);
         AD_PUT(qw, GS_REG_PRIM, persp ? prim & ~(1ull << 8) : prim);   /* FST off: ST and Q */

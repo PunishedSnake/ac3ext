@@ -144,14 +144,16 @@ static void on_field(void)
         report_flight("view+draw", &hw_stats.build);
         rt_log("terrain input vertices/quads %u/%u packed qwords saved %u REF writeback ticks %u\n",
                hw_stats.far_vertices, hw_stats.far_quads, hw_stats.packed_saved, hw_stats.ref_ticks);
-        rt_log("native VU1 polygons %u\n", hw_stats.model_vu);
-        extern uint32_t g_render_route[6], g_geometry_route[9];
+        rt_log("native VU1/EE polygons %u/%u strip quads %u payload words saved %u palette moves %u page memo hit/miss %u/%u\n",
+               hw_stats.model_vu, hw_stats.model_ee, hw_stats.strip_quads, hw_stats.strip_quads*10,
+               hw_stats.palette_moves, hw_stats.page_hits, hw_stats.page_misses);
+        extern uint32_t g_render_route[6], g_geometry_route[10];
         rt_log("render cumulative direct/buffered/borrowed words %u/%u/%u software polygon/rect/line %u/%u/%u\n",
                g_render_route[0], g_render_route[1], g_render_route[5], g_render_route[2], g_render_route[3], g_render_route[4]);
         rt_log("geometry cumulative slow ops/model groups/light vertices/reused/terrain origins %u/%u/%u/%u/%u\n",
                g_geometry_route[0], g_geometry_route[1], g_geometry_route[2], g_geometry_route[3], g_geometry_route[4]);
-        rt_log("geometry cumulative vectors/depths/cued vertices/general constants %u/%u/%u/%u\n",
-               g_geometry_route[5], g_geometry_route[6], g_geometry_route[7], g_geometry_route[8]);
+        rt_log("geometry cumulative vectors/depths/cued vertices/general constants/vector arithmetic %u/%u/%u/%u/%u\n",
+               g_geometry_route[5], g_geometry_route[6], g_geometry_route[7], g_geometry_route[8], g_geometry_route[9]);
         report_flight("submit", &hw_stats.submit);
         report_flight("active submit", &hw_stats.active);
         report_flight("submit blank wait", &hw_stats.idle);
