@@ -12,8 +12,7 @@ u32 o2_aircraft_terrain(u32 packet)
     const u32 kMenu = 0x80112DC4u, kPanel = 0x80112DACu, kTile = 0x1F800000u;
     void link(u32 primitive) {
         const u32 ot = mem_r32(mem_r32(kMenu) + 20) + 0x3FC;
-        mem_w32(primitive, (mem_r32(primitive) & 0xFF000000u) | (mem_r32(ot) & 0xFFFFFFu));
-        mem_w32(ot, (mem_r32(ot) & 0xFF000000u) | (primitive & 0xFFFFFFu));
+        ot_link_chain(ot, primitive, primitive);
     }
     set_draw_area(packet, 0x800CD774u); link(packet); packet += 12;
     psx_vsync(1);

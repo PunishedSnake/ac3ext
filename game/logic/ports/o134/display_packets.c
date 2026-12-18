@@ -19,8 +19,7 @@ u32 o1_gouraud_packet(u32 description, u32 packet, u32 table, u32 vertices)
         mem_w16(packet + 8 + 8 * vertex, mem_r16(description + 4 * vertex));
         mem_w16(packet + 10 + 8 * vertex, mem_r16(description + 4 * vertex + 2));
     }
-    mem_w32(packet, (mem_r32(packet) & 0xFF000000u) | (mem_r32(table) & 0xFFFFFFu));
-    mem_w32(table, (mem_r32(table) & 0xFF000000u) | (packet & 0xFFFFFFu));
+    ot_link_chain(table, packet, packet);
     return packet + 4 + 8 * vertices;
 }
 
@@ -61,8 +60,7 @@ u32 o1_textured_quad(u32 description, u32 packet, u32 table)
     mem_w16(packet + 22, page);
     const u32 paletteY = mem_r16(description + 42), paletteX = mem_r16(description + 40);
     mem_w16(packet + 14, (paletteY << 6) | ((paletteX >> 4) & 63u));
-    mem_w32(packet, (mem_r32(packet) & 0xFF000000u) | (mem_r32(table) & 0xFFFFFFu));
-    mem_w32(table, (mem_r32(table) & 0xFF000000u) | (packet & 0xFFFFFFu));
+    ot_link_chain(table, packet, packet);
     return packet + 40;
 }
 

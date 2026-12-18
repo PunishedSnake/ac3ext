@@ -546,8 +546,7 @@ void t1_screens_frame(u32 ot)
     mem_w32(t + 4, mem_r32(t + 4 * b + 8));
     gpu_clear_otag_r(mem_r32(t + 0x10), 16);
     const u32 o = mem_r32(mem_r32(K_SCREENS) + 0x10);
-    mem_w32(o, (mem_r32(o) & 0xFF000000u) | (mem_r32(ot) & 0x00FFFFFFu));
-    mem_w32(ot, (mem_r32(ot) & 0xFF000000u) | ((o + 0x3C) & 0x00FFFFFFu));
+    ot_link_chain(ot, o + 0x3C, o);
 }
 
 /* 800DCAA4 */

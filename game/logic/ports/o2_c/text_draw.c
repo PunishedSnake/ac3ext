@@ -176,7 +176,7 @@ u32 o2_text_sprite_glyph(u32 character)
     mem_w8(packet + 7, mem_r8(mem_r32(K_TEXT) + K_BLEND) ? command | 2u : command & ~2u);
     current = mem_r32(K_TEXT);
     mem_w32(packet, mem_r32(mem_r32(current + K_ORDERING_TABLE)) | 0x04000000u);
-    mem_w32(mem_r32(current + K_ORDERING_TABLE), packet & 0xFFFFFFu);
+    ot_link(mem_r32(current + K_ORDERING_TABLE), packet);
     current = mem_r32(K_TEXT);
     const u32 advance = mem_r8(current + K_VARIABLE_WIDTH)
         ? mem_r8(mem_r32(current + K_WIDTHS) + glyph) : mem_r8(current + K_WIDTH) + 1u;

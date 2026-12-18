@@ -43,7 +43,7 @@ static u32 link_sprite(u32 context, u32 sample, u32 packet, u32 words)
 {
     const u32 head = mem_r32(context + K_ORDER_TABLE) + 4u * signed_word(mem_r16s(sample + 4));
     mem_w32(packet, mem_r32(head) | (words << 24));
-    mem_w32(head, packet & 0xFFFFFFu);
+    ot_link(head, packet);
     const u32 next = packet + 4 * (words + 1);
     mem_w32(context + K_PACKETS, next);
     return next;

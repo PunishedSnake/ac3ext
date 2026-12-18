@@ -1136,7 +1136,6 @@ u32 fade_overlay(u32 ot, u32 packet, s32 level)
     mem_w32(t0, ((t0 + 0xC) & 0xFFFFFFu) | 0x2000000u);
     mem_w32(t0 + 4, 0xE6000000u);
     mem_w32(t0 + 8, 0xE1000220u);
-    mem_w32(t0, (mem_r32(t0) & 0xFF000000u) | (mem_r32(ot) & 0xFFFFFFu));
-    mem_w32(ot, (mem_r32(ot) & 0xFF000000u) | (packet & 0xFFFFFFu));
+    ot_link_chain(ot, packet, t0);
     return t0 + 0xC;
 }

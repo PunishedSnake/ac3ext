@@ -45,8 +45,7 @@ u32 o2_phase8(void)
     {
         const u32 o = O(), top = mem_r32(sc() + 8);
         const u32 ot = mem_r32(o + 8);
-        mem_w32(ot, (mem_r32(ot) & 0xFF000000u) | (mem_r32(top) & 0x00FFFFFFu));
-        mem_w32(top, (mem_r32(top) & 0xFF000000u) | ((ot + 0x3C) & 0x00FFFFFFu));
+        ot_link_chain(top, ot + 0x3C, ot);
         o2_text_frame(ot);
     }
     o2_hangar_frame(mem_r32(O() + 8) + 0x3C);
@@ -57,8 +56,7 @@ u32 o2_phase8(void)
         gpu_clear_otag_r(t, 256);
         const u32 o2 = O();
         const u32 t2 = mem_r32(o2 + 0x14), ot = mem_r32(o2 + 8);
-        mem_w32(t2, (mem_r32(t2) & 0xFF000000u) | (mem_r32(ot + 4) & 0x00FFFFFFu));
-        mem_w32(ot + 4, (mem_r32(ot + 4) & 0xFF000000u) | ((t2 + 0x3FC) & 0x00FFFFFFu));
+        ot_link_chain(ot + 4, t2 + 0x3FC, t2);
     }
     {
         const u32 w = mem_r32(G_WORLD), kk = mem_r32(sc() + 4);

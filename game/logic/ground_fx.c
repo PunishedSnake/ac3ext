@@ -984,7 +984,7 @@ u32 flash_red(u32 ot, u32 packet, s32 level)
     gte_mtc2(8, ((u32)(0x1000 - level)));
     gte_op(0x780010);
     mem_w32(packet, mem_r32(ot) | 0x3000000u);
-    mem_w32(ot, packet & 0xFFFFFFu);
+    ot_link(ot, packet);
     mem_w32(packet + 8, 0xFF88FF60u);
     mem_w32(packet + 12, 0xF00140u);
     mem_w32(packet + 4, gte_mfc2(22));

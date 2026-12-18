@@ -246,8 +246,10 @@ void display_build_draw_env_packet(u32 env)
 
 /* libgpu ClearOTagR(ot, n): link the n entries backwards (entry i -> i-1),
  * entry 0 to libgpu's terminator node. */
+void display_links_clear(u32 ot, u32 n);   /* (runtime/src/gpu/gpu_hooks.c: native links) */
 void gpu_clear_otag_r(u32 ot, u32 entries)
 {
+    display_links_clear(ot, entries);
     if (entries && mem_in_kseg0_ram(ot, 4 * entries) && !(ot & 3)) {
         /* the usual case, a table in main RAM: straight stores (4096 entries a frame) */
         u32 *e = (u32 *)(void *)(g_mem_ram + (ot - 0x80000000u));

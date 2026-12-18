@@ -58,8 +58,7 @@ void flight_frame_head(u32 ret)
     gpu_clear_otag_r(ot, 4096);
     const u32 w = mem_r32(G_WORLD), link = mem_r32(scene + 8);
     const u32 first = mem_r32(w + 16);
-    mem_w32(first, (mem_r32(first) & 0xFF000000u) | (mem_r32(link) & 0x00FFFFFFu));
-    mem_w32(link, (mem_r32(link) & 0xFF000000u) | ((mem_r32(w + 16) + 16380) & 0x00FFFFFFu));
+    ot_link_chain(link, mem_r32(w + 16) + 16380, first);
     mem_w16(w + 652, 0);
     mem_w16(w + 654, 0);
     mem_w16(w + 656, 0);

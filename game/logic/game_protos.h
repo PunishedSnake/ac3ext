@@ -1824,6 +1824,7 @@ bool on_deck(u32 pos);
 u32 open_tim(u32 tim);
 void orbit_offset(u32 v, u32 frame_sp, u32 shift);
 void ot_link(u32 ot, u32 p);
+void ot_link_chain(u32 ot, u32 first, u32 last);
 u32 ot_skip_empty(u32 ot, s32 n);
 void outer_product(u32 a, u32 b, u32 out, u32 command);
 void outer_product0(u32 a, u32 b, u32 out);

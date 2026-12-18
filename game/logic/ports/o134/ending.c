@@ -34,8 +34,7 @@ static void link_mode(u32 ot, u32 p, u32 mode)
 {
     mem_w8(p + 3, 1);
     mem_w32(p + 4, mode);
-    mem_w32(p, (mem_r32(p) & 0xFF000000u) | (mem_r32(ot) & 0xFFFFFFu));
-    mem_w32(ot, (mem_r32(ot) & 0xFF000000u) | (p & 0xFFFFFFu));
+    ot_link_chain(ot, p, p);
 }
 
 static u32 pair(u32 high, u32 low)
@@ -386,7 +385,7 @@ u32 o3_movie_tiles(u32 p, u32 pk, u32 ot)
         mem_w8(pk + 6, 0);
         const u32 entry = ot + (mem_r16s(p + 8) == 0x17 ? 8u : 0x10u);
         mem_w32(pk, mem_r32(entry) | 0x5000000u);
-        mem_w32(entry, pk & 0xFFFFFFu);
+        ot_link(entry, pk);
     }
     return pk;
 }

@@ -105,8 +105,7 @@ u32 o2_selector_tick(void)
         gpu_clear_otag_r(mem_r32(world + 16), 64);
         const u32 activeWorld = mem_r32(G_WORLD), menu = mem_r32(K_MENU);
         const u32 table = mem_r32(activeWorld + 16), parent = mem_r32(menu + 8) + 12;
-        mem_w32(table, (mem_r32(table) & 0xFF000000u) | (mem_r32(parent) & 0xFFFFFFu));
-        mem_w32(parent, (mem_r32(parent) & 0xFF000000u) | ((table + 252) & 0xFFFFFFu));
+        ot_link_chain(parent, table + 252, table);
         o2_selector_model_tick();
     }
     const u32 state = mem_r16(mem_r32(K_SELECTOR));

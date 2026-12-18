@@ -126,8 +126,7 @@ u32 o1_draw_mode_packet(u32 description, u32 packet, u32 orderingTable)
                    | ((y & 0x100) >> 4) | ((x & 0x3FF) >> 6) | ((y & 0x200) << 2);
     mem_w32(FRAME_AT(frame, 16), 0);
     set_draw_mode(packet, drawField, dither, page, 0);
-    mem_w32(packet, (mem_r32(packet) & 0xFF000000u) | (mem_r32(orderingTable) & 0xFFFFFFu));
-    mem_w32(orderingTable, (mem_r32(orderingTable) & 0xFF000000u) | (packet & 0xFFFFFFu));
+    ot_link_chain(orderingTable, packet, packet);
     return packet + 12;
 }
 

@@ -27,8 +27,7 @@ u32 o2_selector_cards(u32 packet, u32 ot)
     const u32 panelState = o2_fade_state(8);
     mem_w32(FRAME_AT(frame, 24), mem_r32(0x800CD398u)); mem_w32(FRAME_AT(frame, 28), mem_r32(0x800CD39Cu));
     void link(u32 primitive) {
-        mem_w32(primitive, (mem_r32(primitive) & 0xFF000000u) | (mem_r32(ot + 4) & 0xFFFFFFu));
-        mem_w32(ot + 4, (mem_r32(ot + 4) & 0xFF000000u) | (primitive & 0xFFFFFFu));
+        ot_link_chain(ot + 4, primitive, primitive);
     }
     set_draw_area(packet, FRAME_AT(frame, 24)); link(packet); packet += 12;
     const s32 remaining = wrap_sub(25, panelFade);

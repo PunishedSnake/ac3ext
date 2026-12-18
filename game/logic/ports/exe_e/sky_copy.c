@@ -40,7 +40,7 @@ u32 sky_copy_strips(u32 ot, u32 packet, u32 area, u32 offset)
             packet += 104;
         } else {
             mem_w32(packet, mem_r32(bucket) | 0x07000000u);
-            mem_w32(bucket, packet & 0xFFFFFFu);
+            ot_link(bucket, packet);
             mem_w32(packet + 4, 0xE6000000u);
             mem_w32(packet + 28, restore_mask);
             const u32 xy = (8 * (i & 6u) + 320) | ((8 * (i & 8u) + 384) << 16);
@@ -71,7 +71,6 @@ u32 sky_copy_strips(u32 ot, u32 packet, u32 area, u32 offset)
     mem_w32(restore + 16, 0);
     mem_w32(restore + 12, 0xE5000000u | (draw_offset & 0x7FFu) | ((draw_offset >> 5) & 0x3FF800u));
     const u32 bucket = ot + 4u * ((u32)(mem_r16s(buckets + 32)));
-    mem_w32(restore, (mem_r32(restore) & 0xFF000000u) | (mem_r32(bucket) & 0xFFFFFFu));
-    mem_w32(bucket, (mem_r32(bucket) & 0xFF000000u) | (packet & 0xFFFFFFu));
+    ot_link_chain(bucket, packet, restore);
     return packet + 64;
 }

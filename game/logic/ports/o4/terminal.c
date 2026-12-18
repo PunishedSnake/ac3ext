@@ -241,7 +241,7 @@ u32 o4_draw_text(u32 ot, u32 p, s32 x0, s32 y0, u32 color)
         mem_w16(p + 8, ((u32)(x)));
         mem_w16(p + 10, ((u32)(y)));
         mem_w32(p, mem_r32(ot) | 0x04000000u);
-        mem_w32(ot, p & 0x00FFFFFFu);
+        ot_link(ot, p);
         p += 20;
     }
     u32 text = mem_r32(K_STATE) + K_TEXT;
@@ -270,8 +270,7 @@ u32 o4_draw_text(u32 ot, u32 p, s32 x0, s32 y0, u32 color)
     }
     mem_w8(p + 3, 1);
     mem_w32(p + 4, 0xE1000006u);
-    mem_w32(p, (mem_r32(p) & 0xFF000000u) | (mem_r32(ot) & 0x00FFFFFFu));
-    mem_w32(ot, (mem_r32(ot) & 0xFF000000u) | (p & 0x00FFFFFFu));
+    ot_link_chain(ot, p, p);
     return p + 8;
 }
 

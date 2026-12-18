@@ -34,8 +34,7 @@ static u32 panel(void)
 static void add_prim(u32 prim)
 {
     const u32 entry = mem_r32(mem_r32(K_MENU) + 8) + 4;
-    mem_w32(prim, (mem_r32(prim) & 0xFF000000u) | (mem_r32(entry) & 0xFFFFFFu));
-    mem_w32(entry, (mem_r32(entry) & 0xFF000000u) | (prim & 0xFFFFFFu));
+    ot_link_chain(entry, prim, prim);
 }
 
 static s32 magnitude(s32 v)

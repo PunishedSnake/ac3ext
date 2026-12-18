@@ -19,8 +19,7 @@ static u32 brief(void)
 
 static void link(u32 packet, u32 ot)
 {
-    mem_w32(packet, (mem_r32(packet) & 0xFF000000u) | (mem_r32(ot) & 0xFFFFFFu));
-    mem_w32(ot, (mem_r32(ot) & 0xFF000000u) | (packet & 0xFFFFFFu));
+    ot_link_chain(ot, packet, packet);
 }
 
 static u32 choice_field(u32 side)

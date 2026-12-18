@@ -374,7 +374,6 @@ u32 o2_panel_movie_quad(u32 packet, u32 ot, u32 bounds, u32 texture)
         if (vertex == 3) mem_w16(packet + 0x16, kTexturePage);
         mem_w8(uv + 1, v);
     }
-    mem_w32(packet, (mem_r32(packet) & 0xFF000000u) | (mem_r32(ot) & 0xFFFFFFu));
-    mem_w32(ot, (mem_r32(ot) & 0xFF000000u) | (packet & 0xFFFFFFu));
+    ot_link_chain(ot, packet, packet);
     return packet + 40;
 }

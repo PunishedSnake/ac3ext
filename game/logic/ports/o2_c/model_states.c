@@ -26,8 +26,7 @@ static void resetView(void)
 static void linkWorldOt(void)
 {
     const u32 worldOt = mem_r32(mem_r32(G_WORLD) + 16), menuOt = mem_r32(mem_r32(K_MENU) + 8) + 12;
-    mem_w32(worldOt, (mem_r32(worldOt) & 0xFF000000u) | (mem_r32(menuOt) & 0xFFFFFFu));
-    mem_w32(menuOt, (mem_r32(menuOt) & 0xFF000000u) | ((worldOt + 252) & 0xFFFFFFu));
+    ot_link_chain(menuOt, worldOt + 252, worldOt);
 }
 
 /* 80108334 */

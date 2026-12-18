@@ -117,7 +117,7 @@ u32 draw_cloud_layers(void)
                 }
                 const u32 bucket = mem_r32(G_SCRATCH) + 4 * depth;
                 mem_w32(packet, mem_r32(bucket) | (page == 89 ? 0x0A000000u : 0x09000000u));
-                mem_w32(bucket, packet & 0xFFFFFFu);
+                ot_link(bucket, packet);
                 if (depth < 1536) {
                     mem_w32(packet + 12, mem_r32(kWork + 100));
                     mem_w32(packet + 20, mem_r32(kWork + 108));

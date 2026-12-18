@@ -620,8 +620,7 @@ u32 noise_close(u32 ot, u32 packet, u32 end)
     mem_w32(end, 0x03000000u);
     mem_w32(end + 8, 0xE2000000u);
     mem_w32(end + 12, 0);
-    mem_w32(end, (mem_r32(end) & 0xFF000000u) | (mem_r32(ot) & 0x00FFFFFFu));
-    mem_w32(ot, (mem_r32(ot) & 0xFF000000u) | (packet & 0x00FFFFFFu));
+    ot_link_chain(ot, packet, end);
     return end + 0x10;
 }
 

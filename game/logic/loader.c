@@ -92,8 +92,7 @@ u32 vram_copy_packet(u32 ot, u32 p, u32 sx, u32 sy, u32 dx, u32 dy, u32 w, u32 h
     mem_w32(p + 8, 0x80000000u);
     mem_w32(p + 16, (dx & 0xFFFFu) | (dy << 16));
     mem_w32(p + 20, (w & 0xFFFFu) | (h << 16));
-    mem_w32(p, (mem_r32(p) & 0xFF000000u) | (mem_r32(ot) & 0x00FFFFFFu));
-    mem_w32(ot, (mem_r32(ot) & 0xFF000000u) | (p & 0x00FFFFFFu));
+    ot_link_chain(ot, p, p);
     return p + 24;
 }
 

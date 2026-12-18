@@ -722,7 +722,7 @@ u32 text_line(u32 ot, u32 p, u32 x, u32 y, u32 color, u32 str)
             mem_w16(p + 8, x);
             mem_w16(p + 10, y);
             mem_w32(p, mem_r32(ot) | 0x03000000u);
-            mem_w32(ot, p & 0x00FFFFFFu);
+            ot_link(ot, p);
             p += 16;
             if (t == 0x2D || t == 0x37) x += 1;
             if (t == 0x3B || t == 0x3D) x -= 4;
@@ -774,7 +774,7 @@ u32 replay_banner(u32 ot, u32 p, s32 level)
     mem_w16(p + 8, 0);
     mem_w16(p + 14, 2);
     mem_w32(p, mem_r32(ot) | 0x03000000u);
-    mem_w32(ot, p & 0x00FFFFFFu);
+    ot_link(ot, p);
     p += 16;
     const u32 color = ((u32)(level >> 7)) << 8;
     mem_w32(FRAME_AT(f, 0x10), color);

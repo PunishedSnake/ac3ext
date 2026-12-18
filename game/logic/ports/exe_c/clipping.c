@@ -106,7 +106,7 @@ u32 terrain_triangle(u32 a, u32 b, u32 c, u32 work)
     if (((s32)(flags)) < 0) return flags;
     mem_w32(work + 4, mem_r32(work + 4) + 40);
     mem_w32(packet, mem_r32(mem_r32(work) + 4 * depth) | 0x09000000u);
-    mem_w32(mem_r32(work) + 4 * depth, packet & 0xFFFFFFu);
+    ot_link(mem_r32(work) + 4 * depth, packet);
     for (u32 i = 0; i < 3; ++i) mem_w32(packet + 8 + 12 * i, gte_mfc2(12 + i));
     
     return packet & 0xFFFFFFu;

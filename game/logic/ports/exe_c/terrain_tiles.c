@@ -193,7 +193,7 @@ u32 terrain_draw(u32 map, u32 outline, u32 orderTable, u32 packets)
     mem_w8(mem_r32(K_SCRATCH + 4) + 3, 1);
     mem_w32(mem_r32(K_SCRATCH + 4) + 4, 0xE1000228u);
     mem_w32(mem_r32(K_SCRATCH + 4), mem_r32(orderTable + 16376) | 0x01000000u);
-    mem_w32(orderTable + 16376, mem_r32(K_SCRATCH + 4) & 0xFFFFFFu);
+    ot_link(orderTable + 16376, mem_r32(K_SCRATCH + 4));
     const u32 end = mem_r32(K_SCRATCH + 4) + 8;
     mem_w32(K_SCRATCH + 4, end);
     return end;

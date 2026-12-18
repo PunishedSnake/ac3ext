@@ -106,14 +106,13 @@ static u32 depth_entry(s32 sz)
 
 static void splice(u32 entry, u32 first, u32 last)
 {
-    mem_w32(last, (mem_r32(last) & 0xFF000000u) | (mem_r32(entry) & 0xFFFFFFu));
-    mem_w32(entry, (mem_r32(entry) & 0xFF000000u) | (first & 0xFFFFFFu));
+    ot_link_chain(entry, first, last);
 }
 
 static void link(u32 entry, u32 packet, u32 words)
 {
     mem_w32(packet, mem_r32(entry) | (words << 24));
-    mem_w32(entry, packet & 0xFFFFFFu);
+    ot_link(entry, packet);
 }
 
 static bool relative_position(u32 light, u32 work)

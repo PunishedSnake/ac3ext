@@ -43,7 +43,7 @@ u32 draw_beam_segments(u32 segments, u32 ot, u32 packet, s32 width_scale, s32 li
             (ay - size0 < -120 && by - size1 < -120)) continue;
         const u32 bucket = ot + 4u * ((u32)((depth0 + depth1) >> 4));
         mem_w32(packet, mem_r32(bucket) | 0x09000000u);
-        mem_w32(bucket, packet & 0xFFFFFFu);
+        ot_link(bucket, packet);
         mem_w16(packet + 28, uv2);
         mem_w32(packet + 20, uv1);
         mem_w32(packet + 12, uv0);
@@ -96,7 +96,7 @@ u32 draw_beam_squares(u32 segments, u32 ot, u32 packet)
         gte_mtc2(8, age < 28 ? ((u32)(28 - age)) << 7 : 0);
         const u32 bucket = ot + 4u * ((u32)(depth >> 3));
         mem_w32(packet, mem_r32(bucket) | 0x09000000u);
-        mem_w32(bucket, packet & 0xFFFFFFu);
+        ot_link(bucket, packet);
         gte_op(0x780010);
         s32 size;
         if (depth) size = 20 * h / depth;

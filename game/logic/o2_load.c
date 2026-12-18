@@ -523,8 +523,7 @@ u32 o2_phase1(void)
     {
         const u32 o2 = O(), s2 = sc();
         const u32 ot = mem_r32(o2 + 8), top = mem_r32(s2 + 8);
-        mem_w32(ot, (mem_r32(ot) & 0xFF000000u) | (mem_r32(top) & 0x00FFFFFFu));
-        mem_w32(top, (mem_r32(top) & 0xFF000000u) | ((ot + 60) & 0x00FFFFFFu));
+        ot_link_chain(top, ot + 60, ot);
         mem_w32(o2 + 0x274, mem_r32(o2 + 4 * mem_r32(s2 + 4) + 0x278));
     }
     const u32 v = mem_r32(sc() + 0x96C);
@@ -592,8 +591,7 @@ u32 o2_phase4(void)
     {
         const u32 o = O(), s = sc();
         const u32 t = mem_r32(o + 8), top = mem_r32(s + 8);
-        mem_w32(t, (mem_r32(t) & 0xFF000000u) | (mem_r32(top) & 0x00FFFFFFu));
-        mem_w32(top, (mem_r32(top) & 0xFF000000u) | ((t + 60) & 0x00FFFFFFu));
+        ot_link_chain(top, t + 60, t);
         const u32 p = o2_load_bar(mem_r32(o + 0x274));
         mem_w32(O() + 0x274, p);
         mem_w32(O() + 0x274, o2_screens_frame(p));

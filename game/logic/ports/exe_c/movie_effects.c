@@ -32,8 +32,7 @@ static u32 gray(s32 value)
 
 static void link(u32 packet, u32 head)
 {
-    mem_w32(packet, (mem_r32(packet) & 0xFF000000u) | (mem_r32(head) & 0xFFFFFFu));
-    mem_w32(head, (mem_r32(head) & 0xFF000000u) | (packet & 0xFFFFFFu));
+    ot_link_chain(head, packet, packet);
 }
 
 typedef struct Strip {
@@ -97,7 +96,7 @@ u32 movie_draw_bank(u32 player, u32 packet, u32 ot)
         mem_w8(packet + 7, 0xE1);
         mem_w8(packet + 6, 0);
         mem_w32(packet, mem_r32(ot + 12) | 0x05000000u);
-        mem_w32(ot + 12, packet & 0xFFFFFFu);
+        ot_link(ot + 12, packet);
     }
     return packet;
 }
@@ -126,7 +125,7 @@ u32 movie_draw_crossfade(u32 player, u32 packet, u32 ot)
         mem_w32(packet + 16, (band.width << 16) | 64u);
         mem_w8(packet + 7, mem_r8(packet + 7) | 2u);
         mem_w32(packet, mem_r32(ot + 8) | 0x04000000u);
-        mem_w32(ot + 8, packet & 0xFFFFFFu);
+        ot_link(ot + 8, packet);
         mem_w8(packet + 23, 1);
         mem_w32(packet + 24, page | 0xE1000200u);
         link(packet + 20, ot + 8);
@@ -158,7 +157,7 @@ u32 movie_draw_fade(u32 player, u32 packet, u32 ot)
     mem_w32(packet + 8, 0x00640020u);
     mem_w32(packet + 12, 0x01180100u);
     mem_w32(packet, mem_r32(ot + 4) | 0x03000000u);
-    mem_w32(ot + 4, packet & 0xFFFFFFu);
+    ot_link(ot + 4, packet);
     const u32 blend = effect >= 2 && effect < 4 ? 32u : effect >= 4 && effect < 6 ? 64u : 0u;
     mem_w8(packet + 19, 1);
     mem_w32(packet + 20, blend | 0xE1000200u);

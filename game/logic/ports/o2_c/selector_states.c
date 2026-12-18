@@ -21,8 +21,7 @@ u32 o2_selector_description(void)
     mem_w8(packet + 7, 0x60); mem_w16(packet + 8, 0);
     menu = mem_r32(K_MENU);
     const u32 ot = mem_r32(menu + 8);
-    mem_w32(packet, (mem_r32(packet) & 0xFF000000u) | (mem_r32(ot) & 0xFFFFFFu));
-    mem_w32(ot, (mem_r32(ot) & 0xFF000000u) | (packet & 0xFFFFFFu));
+    ot_link_chain(ot, packet, packet);
     mem_w32(menu + 0x274, packet + 16);
     s32 aircraft = mem_r16s(menu + 0x1E0 + 2 * mem_r32(menu + 0xC0));
     if (aircraft <= 0) aircraft = 1;

@@ -117,8 +117,7 @@ u32 draw_aircraft_models(u32 entries, u32 work)
         mem_w16(work + 1014, depth);
         if (depth - 31u < 0x77D9u) {
             const u32 worldEntry = mem_r32(work) + 4 * (depth >> 3);
-            mem_w32(localTable, (mem_r32(localTable) & 0xFF000000u) | (mem_r32(worldEntry) & 0xFFFFFFu));
-            mem_w32(worldEntry, (mem_r32(worldEntry) & 0xFF000000u) | ((localTable + 152) & 0xFFFFFFu));
+            ot_link_chain(worldEntry, localTable + 152, localTable);
         }
         mem_w32(work + 1016, localTable + 76);
         mem_w32(work + 12, mem_r32(entry));

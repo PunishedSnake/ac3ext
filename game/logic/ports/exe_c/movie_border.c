@@ -52,7 +52,7 @@ u32 movie_draw_border(u32 packet, u32 head)
         mem_w32(packet + 16, innerTop);
         mem_w32(packet + 32, innerBottom);
         mem_w32(packet, mem_r32(head) | 0x08000000u);
-        mem_w32(head, packet & 0xFFFFFFu);
+        ot_link(head, packet);
         packet += 36;
     }
     for (u32 edge = 0; edge < 4; ++edge) {
@@ -88,7 +88,6 @@ u32 movie_draw_border(u32 packet, u32 head)
     }
     mem_w8(packet + 3, 1);
     mem_w32(packet + 4, 0xE1000240u);
-    mem_w32(packet, (mem_r32(packet) & 0xFF000000u) | (mem_r32(head) & 0xFFFFFFu));
-    mem_w32(head, (mem_r32(head) & 0xFF000000u) | (packet & 0xFFFFFFu));
+    ot_link_chain(head, packet, packet);
     return packet + 8;
 }

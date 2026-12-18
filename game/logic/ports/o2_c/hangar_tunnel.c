@@ -192,7 +192,7 @@ u32 o2_hangar_tunnel_draw(u32 hangar, u32 view, u32 packet)
                 if (depth >= 256) depth = 255;
                 const u32 bucket = ot + ((u32)(depth)) * 4;
                 mem_w32(packet, mem_r32(bucket) | 0x09000000u);
-                mem_w32(bucket, packet & 0x00FFFFFFu);
+                ot_link(bucket, packet);
                 packet += 40;
             }
             const u32 upload = packet;
@@ -211,8 +211,7 @@ u32 o2_hangar_tunnel_draw(u32 hangar, u32 view, u32 packet)
             s32 depth = (mem_r32s(view + 0xC4) >> 8) + 5;
             if (depth >= 256) depth = 255;
             const u32 bucket = ot + ((u32)(depth)) * 4;
-            mem_w32(upload, (mem_r32(upload) & 0xFF000000u) | (mem_r32(bucket) & 0x00FFFFFFu));
-            mem_w32(bucket, (mem_r32(bucket) & 0xFF000000u) | (upload & 0x00FFFFFFu));
+            ot_link_chain(bucket, upload, upload);
         }
         for (u32 vertex = 0; vertex < 16; ++vertex) {
             const u32 point = view + 4 * vertex;

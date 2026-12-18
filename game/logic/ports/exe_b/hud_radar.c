@@ -26,14 +26,14 @@
 
 static void link_area(u32 ot, u32 p)
 {
-    mem_w32(p, mem_r32(ot) | 0x02000000u);
-    mem_w32(ot, p & 0x00FFFFFFu);
+    /* (AddPrim of a two-word packet into an entry the radar keeps empty) */
+    mem_w32(p, (mem_r32(p) & 0x00FFFFFFu) | 0x02000000u);
+    ot_link(ot, p);
 }
 
 static void link_chain(u32 ot, u32 first, u32 last)
 {
-    mem_w32(last, (mem_r32(last) & 0xFF000000u) | (mem_r32(ot) & 0x00FFFFFFu));
-    mem_w32(ot, (mem_r32(ot) & 0xFF000000u) | (first & 0x00FFFFFFu));
+    ot_link_chain(ot, first, last);
 }
 
 /* 8003C650 */

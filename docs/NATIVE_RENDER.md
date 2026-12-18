@@ -204,7 +204,22 @@ Stages, largest measured first:
    `g_vu_images` 0 puts images back on the EE. Open: one projection and
    division rule for the EE and VU1 (a few pixels a scene differ by a step:
    3 in dive, 1 in fire, the legacy two), next.
-4. **The remaining packet producers**: sky and horizon (fixed meshes),
+4. **No guest ordering tables, then no PS1 packets.** Step 1, in progress:
+   native links (`display_link_chain`, gpu_hooks.c). `ot_link` and a new
+   `ot_link_chain` (a chain linked through its packets' tags) keep the
+   link outside guest RAM, per node, newest first, retired when the game
+   clears the table (`gpu_clear_otag_r`) or relinks the packet; chains
+   that join ordering tables stay in guest RAM; anything else falls back
+   to guest linking. 79 hand-written links in 50 files now go through
+   them (the AddPrim, AddPrim-with-length and chain idioms). With
+   `g_native_links` 0 (the default for now) the build matches the
+   reference (the rewrites are sound); with 1, every link in flight goes
+   native (~6,000 per 600 fields, 0 left to guest RAM) and the HUD's
+   panels come out darker (a 13% picture difference in fire): their
+   order against what is still linked by hand is not right yet. Next: the
+   HUD order, then switch it on, then step 2: producers emit GS records
+   instead of PS1 words, family by family:
+   sky and horizon (fixed meshes),
    effects (a native pool carrying any GP0 command), the HUD
    (retained-mode packets, measured ceiling 1.8%).
 5. **The GTE's general handler** for the remaining dynamic operations

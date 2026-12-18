@@ -38,7 +38,7 @@ u32 direct_model_quads(u32 list, u32 vertices, u32 packet, u32 orderTable, u32 d
         if (((u32)(depth)) - minimum >= 30712u - minimum) continue;
         const u32 bucket = orderTable + 4u * ((u32)(depth >> 3));
         mem_w32(packet, mem_r32(bucket) | (gouraud ? 0x0C000000u : 0x09000000u));
-        mem_w32(bucket, packet & 0xFFFFFFu);
+        ot_link(bucket, packet);
         mem_w32(packet + 8, firstScreen);
         mem_w32(packet + 4, mem_r32(face + K_COLOURS));
         if (gouraud) {

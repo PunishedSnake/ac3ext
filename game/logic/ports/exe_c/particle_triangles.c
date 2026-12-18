@@ -37,7 +37,7 @@ static void link(u32 view, u32 packet, u32 bucket, u32 words)
 {
     const u32 head = mem_r32(view) + 4 * bucket;
     mem_w32(packet, mem_r32(head) | (words << 24));
-    mem_w32(head, packet & 0xFFFFFFu);
+    ot_link(head, packet);
 }
 
 static s32 low_component(u32 v)

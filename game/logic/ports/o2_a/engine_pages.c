@@ -81,8 +81,7 @@ void o2x_rect(s32 x, s32 y, s32 w, s32 h, u32 rgb)
     mem_w16(packet + 10, (u32)y);
     mem_w16(packet + 12, (u32)w);
     mem_w16(packet + 14, (u32)h);
-    mem_w32(packet, (mem_r32(packet) & 0xFF000000u) | (mem_r32(ot) & 0x00FFFFFFu));
-    mem_w32(ot, (mem_r32(ot) & 0xFF000000u) | (packet & 0x00FFFFFFu));
+    ot_link_chain(ot, packet, packet);
     mem_w32(d + 8, packet + 16);
 }
 

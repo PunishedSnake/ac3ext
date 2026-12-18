@@ -586,6 +586,57 @@ void gpu_dma_linked_list(uint32_t addr) { ZONE(Z_GPU_LIST); PROF_D(uint32_t t0 =
 #endif
  PROF_OUT(); PROF_D(g_ll_cyc += prof_now() - t0;) }
 
+/* the n words of the packet at addr (after its tag), as the GPU takes them
+ * (the walk, and the native links: gpu_hooks.c) */
+static void walk_packet(uint32_t addr, uint32_t n)
+{
+    const uint32_t *ram = (const uint32_t *)g_ram;
+    for (uint32_t i = 1; i <= n; ) {
+        uint32_t w = ram[((addr + 4 * i) & 0x1FFFFC) >> 2];
+        /* whole command inside the packet: hand it over at once (same as word by word) */
+        if (s_cmd_len == 0 && !s_xfer && !s_polyline) {
+            uint32_t op = w >> 24;
+            int need = gp0_length(w);
+            if (!s_polyline && (op < 0xA0 || op >= 0xE0) && i + (uint32_t)need - 1 <= n) {
+                /* The command word is already live. Only wrap the tail
+                 * when this command actually straddles guest RAM. */
+                const uint32_t first = ((addr >> 2) + i) & 0x7FFFF;
+    #if defined(AC3_NATIVE_PS2) && defined(AC3_GS) && !defined(AC3_PROF_NATIVE)
+                /* Borrow only complete immutable draw commands during
+                 * synchronous dispatch. Wrapped and split packets, state,
+                 * transfers and polyline continuations keep the parser. */
+                if (g_direct_packets && op >= 0x20 && op < 0x80 && first + (uint32_t)need <= 0x80000) {
+                    ++g_render_route[0];
+                    g_render_route[5] += need;
+                    g_prof_gp0 += need;
+                    g_gpu_cmd_addr = (addr + 4*i) & 0xFFFFFF;
+                    submit_draw(ram + first, op);
+                    g_gpu_cmd_addr = 0;
+                    i += need;
+                    continue;
+                }
+    #endif
+                s_cmd[0] = w;
+                if (first + (uint32_t)need <= 0x80000) {
+                    for (int k = 1; k < need; ++k) s_cmd[k] = ram[first + k];
+                } else {
+                    for (int k = 1; k < need; ++k) s_cmd[k] = ram[(first + k) & 0x7FFFF];
+                }
+                s_cmd_need = need; s_cmd_len = need;
+                g_prof_gp0 += (uint32_t)need;
+                g_gpu_cmd_addr = (addr + 4 * i) & 0xFFFFFF;   /* (packet side channel) */
+                exec_gp0();
+                g_gpu_cmd_addr = 0;
+                if (!s_polyline) s_cmd_len = 0;
+                i += (uint32_t)need;
+                continue;
+            }
+        }
+        gp0(w);
+        i++;
+    }
+}
+
 static void gpu_dma_linked_list_impl(uint32_t addr)
 {
     ZONE(Z_G_WALK);
@@ -605,7 +656,7 @@ static void gpu_dma_linked_list_impl(uint32_t addr)
     }
     gsb_set_world_z(0); gsb_set_entry(-1); s_world_on = 0; s_walk_pl = NULL;
     if (pool_busy(&s_np[0]) || pool_busy(&s_np[1])) gsb_z_frame();   /* a 3D world frame: a clear Z buffer */
-    if (s_hud_lists || s_far[0].lists || s_far[1].lists || s_far[2].lists || s_far[3].lists || pool_busy(&s_np[0]) || pool_busy(&s_np[1])) { s_hooks = 1; hooks_range(); }
+    if (s_nl_live || s_hud_lists || s_far[0].lists || s_far[1].lists || s_far[2].lists || s_far[3].lists || pool_busy(&s_np[0]) || pool_busy(&s_np[1])) { s_hooks = 1; hooks_range(); }
     else s_hooks = 0;
     for (int guard = 0; guard < 0x40000; guard++) {
         uint32_t hdr = ram[(addr & 0x1FFFFC) >> 2];
@@ -624,51 +675,7 @@ static void gpu_dma_linked_list_impl(uint32_t addr)
         }
         /* empty ordering-table entries: follow them in a tight loop */
         while (!(hdr & 0xFF800000u) && ++guard < 0x40000) { addr = hdr; hdr = ram[(addr & 0x1FFFFC) >> 2]; }
-        uint32_t n = hdr >> 24;
-        for (uint32_t i = 1; i <= n; ) {
-            uint32_t w = ram[((addr + 4 * i) & 0x1FFFFC) >> 2];
-            /* whole command inside the packet: hand it over at once (same as word by word) */
-            if (s_cmd_len == 0 && !s_xfer && !s_polyline) {
-                uint32_t op = w >> 24;
-                int need = gp0_length(w);
-                if (!s_polyline && (op < 0xA0 || op >= 0xE0) && i + (uint32_t)need - 1 <= n) {
-                    /* The command word is already live. Only wrap the tail
-                     * when this command actually straddles guest RAM. */
-                    const uint32_t first = ((addr >> 2) + i) & 0x7FFFF;
-#if defined(AC3_NATIVE_PS2) && defined(AC3_GS) && !defined(AC3_PROF_NATIVE)
-                    /* Borrow only complete immutable draw commands during
-                     * synchronous dispatch. Wrapped and split packets, state,
-                     * transfers and polyline continuations keep the parser. */
-                    if (g_direct_packets && op >= 0x20 && op < 0x80 && first + (uint32_t)need <= 0x80000) {
-                        ++g_render_route[0];
-                        g_render_route[5] += need;
-                        g_prof_gp0 += need;
-                        g_gpu_cmd_addr = (addr + 4*i) & 0xFFFFFF;
-                        submit_draw(ram + first, op);
-                        g_gpu_cmd_addr = 0;
-                        i += need;
-                        continue;
-                    }
-#endif
-                    s_cmd[0] = w;
-                    if (first + (uint32_t)need <= 0x80000) {
-                        for (int k = 1; k < need; ++k) s_cmd[k] = ram[first + k];
-                    } else {
-                        for (int k = 1; k < need; ++k) s_cmd[k] = ram[(first + k) & 0x7FFFF];
-                    }
-                    s_cmd_need = need; s_cmd_len = need;
-                    g_prof_gp0 += (uint32_t)need;
-                    g_gpu_cmd_addr = (addr + 4 * i) & 0xFFFFFF;   /* (packet side channel) */
-                    exec_gp0();
-                    g_gpu_cmd_addr = 0;
-                    if (!s_polyline) s_cmd_len = 0;
-                    i += (uint32_t)need;
-                    continue;
-                }
-            }
-            gp0(w);
-            i++;
-        }
+        walk_packet(addr, hdr >> 24);
         if (hdr & 0x800000u) { if (s_hooks) vut_finish(); return; }   /* end marker 0xFFFFFF */
         addr = hdr & 0xFFFFFF;
     }

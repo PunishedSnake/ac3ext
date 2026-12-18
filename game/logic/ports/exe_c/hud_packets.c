@@ -110,10 +110,9 @@ u32 hud_view_brackets(u32 hud)
     mem_w16(brackets + 104, ((u32)(wrap_sub(bottomRight, 19)))); mem_w16(brackets + 112, ((u32)(bottomRight)));
     mem_w16(brackets + 120, ((u32)(bottomRight))); mem_w16(brackets + 122, ((u32)(wrap_sub(bottom, 20))));
     const u32 world = mem_r32(G_WORLD);
-    mem_w32(buffer + 2484, (mem_r32(buffer + 2484) & 0xFF000000u) | (mem_r32(mem_r32(world + 16)) & 0xFFFFFFu));
     const u32 ot = mem_r32(world + 16);
     const u32 result = (mem_r32(ot) & 0xFF000000u) | (brackets & 0xFFFFFFu);
-    mem_w32(ot, result);
+    ot_link_chain(ot, brackets, buffer + 2484);   /* (the brackets' chain after the world's top entry) */
     return result;
 }
 

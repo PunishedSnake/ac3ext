@@ -140,7 +140,7 @@ u32 draw_fading_lines(u32 segments, u32 ot, u32 packet)
         mem_w32(packet + 16, b);
         const u32 bucket = ot + 4u * ((u32)((depth + mem_r16s(segment + 10)) >> 4));
         mem_w32(packet, mem_r32(bucket) | 0x04000000u);
-        mem_w32(bucket, packet & 0xFFFFFFu);
+        ot_link(bucket, packet);
         mem_w32(packet + 4, gte_mfc2(20));
         mem_w32(packet + 12, gte_mfc2(21));
         packet += 20;

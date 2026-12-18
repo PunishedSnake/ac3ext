@@ -70,7 +70,7 @@ static TrailVector trail_interpolate(TrailVector from, TrailVector to, u32 t)
 static void trail_link(u32 ot, u32 packet, u32 words)
 {
     mem_w32(packet, mem_r32(ot) | (words << 24));
-    mem_w32(ot, packet & 0xFFFFFFu);
+    ot_link(ot, packet);
 }
 
 /* 8007C00C */

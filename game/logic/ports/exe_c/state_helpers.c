@@ -75,8 +75,7 @@ u32 terrain_draw_modes(u32 orderTable, u32 packets)
     for (u32 i = 0; i < 16; ++i, packets += 24, indices += 2) {
         const u32 bucket = orderTable + 4u * ((u32)(mem_r16s(indices)));
         for (size_t _i1 = 0; _i1 < 6; ++_i1) { const u32 word = ((const u32[]){0u, 1u, 3u, 4u, 5u, 2u})[_i1]; mem_w32(packets + 4 * word, mem_r32(FRAME_AT(frame, 4 * word))); }
-        mem_w32(packets, (mem_r32(packets) & 0xFF000000u) | (mem_r32(bucket) & 0xFFFFFFu));
-        mem_w32(bucket, (mem_r32(bucket) & 0xFF000000u) | (packets & 0xFFFFFFu));
+        ot_link_chain(bucket, packets, packets);
     }
     return packets;
 }

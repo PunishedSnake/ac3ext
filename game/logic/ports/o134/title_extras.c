@@ -18,8 +18,7 @@ static u32 scene(void)
 
 static void link(u32 ot, u32 p)
 {
-    mem_w32(p, (mem_r32(p) & 0xFF000000u) | (mem_r32(ot) & 0xFFFFFFu));
-    mem_w32(ot, (mem_r32(ot) & 0xFF000000u) | (p & 0xFFFFFFu));
+    ot_link_chain(ot, p, p);
 }
 
 /* 800CD2F0 */

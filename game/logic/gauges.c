@@ -8,8 +8,23 @@
 
 #define K_GAUGE_FLASH (0x800C6D6Fu)
 
+int display_link(u32 node, u32 packet);   /* (runtime/src/gpu/gpu_hooks.c) */
+int display_link_chain(u32 node, u32 first, u32 last);
+/* A chain the caller linked through its packets' tags (first ... last)
+ * goes after the node: natively when it can, else in guest RAM (last
+ * takes the node's link, the node points at first). */
+void ot_link_chain(u32 ot, u32 first, u32 last)
+{
+    if (display_link_chain(ot, first, last)) return;
+    mem_w32(last, (mem_r32(last) & 0xFF000000u) | (mem_r32(ot) & 0x00FFFFFFu));
+    mem_w32(ot, (mem_r32(ot) & 0xFF000000u) | (first & 0x00FFFFFFu));
+}
+/* libgpu AddPrim: the packet goes after the node. Natively (kept outside
+ * guest RAM, drawn when the walk reaches the node) when the node is in a
+ * cleared ordering table or a natively linked packet; else in guest RAM. */
 void ot_link(u32 ot, u32 p)
 {
+    if (display_link(ot, p)) return;
     mem_w32(p, (mem_r32(p) & 0xFF000000u) | (mem_r32(ot) & 0x00FFFFFFu));
     mem_w32(ot, (mem_r32(ot) & 0xFF000000u) | (p & 0x00FFFFFFu));
 }
@@ -140,8 +155,7 @@ void gauge_speed_fill(u32 st, u32 ot, u32 a)
     t = nscale(cs(a2));
     mem_w16(q0 + 22, ((u32)(t + 0x89)));
     mem_w16(q1 + 22, ((u32)(0x89 - t)));
-    mem_w32(a, (mem_r32(a) & 0xFF000000u) | (mem_r32(ot) & 0x00FFFFFFu));
-    mem_w32(ot, (mem_r32(ot) & 0xFF000000u) | (q0 & 0x00FFFFFFu));
+    ot_link_chain(ot, q0, a);
 }
 
 /* 8005CB48 */
@@ -196,8 +210,7 @@ void gauge_altitude_fill(u32 st, u32 ot, u32 a)
     cat_prim(a + 0x14, a + 0x104);
     cat_prim(a + 0x104, a + 0x28);
     cat_prim(a + 0x78, a + 0x110);
-    mem_w32(a + 0x110, (mem_r32(a + 0x110) & 0xFF000000u) | (mem_r32(ot) & 0x00FFFFFFu));
-    mem_w32(ot, (mem_r32(ot) & 0xFF000000u) | (a & 0x00FFFFFFu));
+    ot_link_chain(ot, a, a + 0x110);
 }
 
 /* 8005D000 */
@@ -238,8 +251,7 @@ void gauge_heading_fill(u32 st, u32 ot, u32 a)
         if (!dark) pkt_rgb(s, mem_r8(st + 32), mem_r8(st + 33), mem_r8(st + 34));
     }
     if (dark) pkt_rgb(s, 0, 0, 0);
-    mem_w32(a + 0x78, (mem_r32(a + 0x78) & 0xFF000000u) | (mem_r32(ot) & 0x00FFFFFFu));
-    mem_w32(ot, (mem_r32(ot) & 0xFF000000u) | (a & 0x00FFFFFFu));
+    ot_link_chain(ot, a, a + 0x78);
 }
 
 /* 8005D468 */
@@ -268,8 +280,7 @@ void gauge_throttle_fill(u32 st, u32 ot, u32 a)
     s32 c = 15 - (v >> 8);
     if (c < 0) c = 0;
     mem_w16(bar + 14, ((u32)((c & 3) + ((c & 0xC) << 4) + 0x7E18)));
-    mem_w32(bar, (mem_r32(bar) & 0xFF000000u) | (mem_r32(ot) & 0x00FFFFFFu));
-    mem_w32(ot, (mem_r32(ot) & 0xFF000000u) | (a & 0x00FFFFFFu));
+    ot_link_chain(ot, a, bar);
     if (mem_r32(st) & 0x20u) {
         const u32 s = a + 0x28;
         if (mem_r8(K_GAUGE_FLASH)) {
@@ -335,8 +346,7 @@ void gauge_damage_fill(u32 st, u32 ot, u32 a)
     
     for (u32 i = 0; i < 2; ++i) pkt_rgb(a + 20 * i, mem_r8(st + 32), mem_r8(st + 33), mem_r8(st + 34));
     for (u32 i = 0; i < 3; ++i) pkt_rgb(a + 0x28 + 16 * i, mem_r8(st + 28) >> 1, mem_r8(st + 29) >> 1, mem_r8(st + 30) >> 1);
-    mem_w32(a + 0x48, (mem_r32(a + 0x48) & 0xFF000000u) | (mem_r32(ot) & 0x00FFFFFFu));
-    mem_w32(ot, (mem_r32(ot) & 0xFF000000u) | (a & 0x00FFFFFFu));
+    ot_link_chain(ot, a, a + 0x48);
 }
 
 /* 8005E018 */
@@ -347,6 +357,5 @@ void gauge_timer_fill(u32 st, u32 ot, u32 a)
     pkt_rgb(a + 0x38, mem_r8(st + 28) >> 1, mem_r8(st + 29) >> 1, mem_r8(st + 30) >> 1);
     pkt_rgb(a, mem_r8(st + 32) >> 1, mem_r8(st + 33) >> 1, mem_r8(st + 34) >> 1);
     pkt_rgb(a + 0x14, mem_r8(st + 32) >> 1, mem_r8(st + 33) >> 1, mem_r8(st + 34) >> 1);
-    mem_w32(a + 0x14, (mem_r32(a + 0x14) & 0xFF000000u) | (mem_r32(ot) & 0x00FFFFFFu));
-    mem_w32(ot, (mem_r32(ot) & 0xFF000000u) | ((a + 0x28) & 0x00FFFFFFu));
+    ot_link_chain(ot, a + 0x28, a + 0x14);
 }

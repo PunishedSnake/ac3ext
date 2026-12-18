@@ -29,7 +29,7 @@ void draw_muzzle(u32 record)
     const u32 bucket = mem_r32(G_SCRATCH) + 8;
     void append_quad(u32 at) {
         mem_w32(at, mem_r32(bucket) | 0x09000000u);
-        mem_w32(bucket, at & 0xFFFFFFu);
+        ot_link(bucket, at);
     }
     if (!age && kind != 3) {
         append_quad(packet);

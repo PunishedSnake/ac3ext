@@ -191,6 +191,5 @@ void o2_text_frame(u32 ot)
     gpu_clear_otag_r(t, 1);
     const u32 e2 = E();
     const u32 tt = mem_r32(e2 + 0xA8DC);
-    mem_w32(tt, (mem_r32(tt) & 0xFF000000u) | (mem_r32(ot) & 0x00FFFFFFu));
-    mem_w32(ot, (mem_r32(ot) & 0xFF000000u) | (mem_r32(e2 + 0xA8DC) & 0x00FFFFFFu));
+    ot_link_chain(ot, mem_r32(e2 + 0xA8DC), tt);
 }

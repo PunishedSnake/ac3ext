@@ -55,8 +55,7 @@ u32 o2_result_screen(void)
     mem_w32(menu + 8, ot);
     gpu_clear_otag_r(ot, 16);
     const u32 parent = mem_r32(scene + 8);
-    mem_w32(ot, (mem_r32(ot) & 0xFF000000u) | (mem_r32(parent) & 0x00FFFFFFu));
-    mem_w32(parent, (mem_r32(parent) & 0xFF000000u) | ((ot + 60) & 0x00FFFFFFu));
+    ot_link_chain(parent, ot + 60, ot);
     mem_w32(menu + 0x274, mem_r32(menu + 0x278 + 4 * mem_r32(scene + 4)));
     o2_text_frame(ot);
     o2_text_font(7);

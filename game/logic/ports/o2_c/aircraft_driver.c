@@ -31,8 +31,7 @@ u32 o2_aircraft_preview_driver(void)
     u32 menu = mem_r32(kMenu);
     mem_w32(mem_r32(kMenu) + 0x274, o2_aircraft_timer_draw(mem_r32(menu + 0x274), 0));
     void prepend(u32 packet, u32 ot) {
-        mem_w32(packet, (mem_r32(packet) & 0xFF000000u) | (mem_r32(ot) & 0xFFFFFFu));
-        mem_w32(ot, (mem_r32(ot) & 0xFF000000u) | (packet & 0xFFFFFFu));
+        ot_link_chain(ot, packet, packet);
     }
     void drawArea(u32 source, u32 local) {
         mem_w32(local, mem_r32(source)); mem_w32(local + 4, mem_r32(source + 4));

@@ -71,7 +71,7 @@ static void scene_or(u32 v)
 static void link_prim(u32 ot, u32 p, u32 len)
 {
     mem_w32(p, mem_r32(ot) | (len << 24));
-    mem_w32(ot, p & 0x00FFFFFFu);
+    ot_link(ot, p);
 }
 
 /* 8002C6F4 */
@@ -149,8 +149,7 @@ u32 pause_mode(u32 ot, u32 p, u32 mode)
     
     mem_w8(p + 3, 1);
     mem_w32(p + 4, (mode & 0x9FFu) | 0xE1000000u);
-    mem_w32(p, (mem_r32(p) & 0xFF000000u) | (mem_r32(ot) & 0x00FFFFFFu));
-    mem_w32(ot, (mem_r32(ot) & 0xFF000000u) | (p & 0x00FFFFFFu));
+    ot_link_chain(ot, p, p);
     return p + 8;
 }
 
@@ -968,8 +967,7 @@ u32 noise_fade(u32 ot, u32 p, s32 level)
     mem_w32(end, 0x03000000u);
     mem_w32(end + 8, 0xE2000000u);
     mem_w32(end + 12, 0);
-    mem_w32(end, (mem_r32(end) & 0xFF000000u) | (mem_r32(ot) & 0x00FFFFFFu));
-    mem_w32(ot, (mem_r32(ot) & 0xFF000000u) | (p & 0x00FFFFFFu));
+    ot_link_chain(ot, p, end);
     return end + 0x10;
 }
 

@@ -90,7 +90,7 @@ u32 terrain_patch_0(u32 patch, u32 work, s32 levels, u32 orientation)
         for (u32 i = 0; i < 4; ++i) mem_w16(packet + 12 + 12 * i, uv[i]);
         for (u32 i = 0; i < 4; ++i) mem_w32(packet + 8 + 12 * i, screens[i]);
         mem_w32(packet, mem_r32(mem_r32(work) + 4 * depthSlot) | 0x0C000000u);
-        mem_w32(mem_r32(work) + 4 * depthSlot, packet & 0xFFFFFFu);
+        ot_link(mem_r32(work) + 4 * depthSlot, packet);
         mem_w32(work + 4, mem_r32(work + 4) + 52);
         
         return 1;
@@ -325,7 +325,7 @@ u32 terrain_polygon_list(u32 work, bool gouraud)
         mem_w32(cursor + 8, screen0);
         if (gq) gte_op(0xF8002A);
         mem_w32(cursor, mem_r32(ot + 4 * ((u32)(slot))) | (gq ? 0x0C000000u : 0x09000000u));
-        mem_w32(ot + 4 * ((u32)(slot)), cursor & 0xFFFFFFu);
+        ot_link(ot + 4 * ((u32)(slot)), cursor);
         if (!gq) gte_op(0x780010);
         const u32 lastUv = mem_r32(polygon + 28), firstUv = mem_r32(polygon + 20), secondUv = mem_r32(polygon + 24);
         if (gq) {

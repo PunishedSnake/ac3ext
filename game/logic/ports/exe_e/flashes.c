@@ -16,7 +16,7 @@ u32 effect_letterbox(u32 ot, u32 packet, s32 level)
     mem_w32(packet + 4, 0xE3000000u | (((page_y + top) & 1023) << 10));
     mem_w32(packet + 8, 0xE400013Fu | (((page_y + 239 - bottom) & 1023) << 10));
     mem_w32(packet, mem_r32(ot + 16380) | 0x02000000u);
-    mem_w32(ot + 16380, packet & 0x00FFFFFFu);
+    ot_link(ot + 16380, packet);
     mem_w32(packet + 12, ((packet + 24) & 0x00FFFFFFu) | 0x02000000u);
     mem_w32(packet + 16, 0xE3000000u | (page_y << 10));
     mem_w32(packet + 20, 0xE400013Fu | ((page_y + 239) << 10));
@@ -43,7 +43,7 @@ u32 effect_flash_tile(u32 ot, u32 packet, u32 rect, s32 level)
     gte_mtc2(6, 0x62FFFFFFu);
     gte_mtc2(8, 4096u - ((u32)(level)));
     mem_w32(packet, mem_r32(ot) | 0x04000000u);
-    mem_w32(ot, packet & 0x00FFFFFFu);
+    ot_link(ot, packet);
     gte_op(0x780010u);
     mem_w32(packet + 4, 0xE1000200u | (mode << 5));
     const u32 xy = mem_r32(rect), wh = mem_r32(rect + 4);
@@ -80,7 +80,7 @@ u32 effect_red_flash(u32 ot, u32 packet, s32 level)
     gte_mtc2(8, 4096u - ((u32)(level)));
     gte_op(0x780010u);
     mem_w32(packet, mem_r32(ot) | 0x03000000u);
-    mem_w32(ot, packet & 0x00FFFFFFu);
+    ot_link(ot, packet);
     mem_w32(packet + 8, 0xFF88FF60u); mem_w32(packet + 12, 0x00F00140u);
     mem_w32(packet + 4, gte_mfc2(22));
     return packet + 16;

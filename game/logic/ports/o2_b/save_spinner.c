@@ -30,8 +30,7 @@ u32 o2_save_spinner(u32 x, u32 y, u32 ot, u32 angle, u32 packet)
             mem_w16(quad + 8 + 8 * vertex, x + ((u32)(coordinates[vertex][0])));
             mem_w16(quad + 10 + 8 * vertex, y + ((u32)(coordinates[vertex][1])));
         }
-        mem_w32(quad, (mem_r32(quad) & 0xFF000000u) | (mem_r32(ot) & 0xFFFFFFu));
-        mem_w32(ot, (mem_r32(ot) & 0xFF000000u) | (quad & 0xFFFFFFu));
+        ot_link_chain(ot, quad, quad);
     }
     return packet + 80;
 }
