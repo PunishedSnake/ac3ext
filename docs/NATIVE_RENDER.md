@@ -169,10 +169,26 @@ Stages, largest measured first:
      so the time moves to waiting (`vuf_batch`); the tail shortens: OT
      p99 25 to 19 ms, worst frame 25.4 to 19.5 ms. `g_mip_table` /
      `AC3_MIP_TABLE=0` is the old path.
-   - 1b: fewer rebuilds: levels keyed by page and base palette (fog-band
-     copies of one palette share levels, extending `g_stable_mip_palette`)
-     and the arena's eviction kept off levels in use. Changes distant
-     texels slightly: pictures reviewed, not exact.
+   - 1b, done: the levels stay. Per window the terrain asks for only 34-40
+     page and palette pairs, but the one LRU over pages, images and levels
+     (41 slots, 192 records, a little over capacity at 8x) evicted exactly
+     the levels the next frame needed. Levels drawn with in the last two
+     frames are now kept while anything else can go (`g_mip_keep`), the
+     record table holds 512 (`IMGC_N`, record numbers in 16 bits), and the
+     levels' version includes a hash of the palette's colours (they stand
+     for the colours, not the palette's position). Builds per window: 650-
+     1,000 down to 0-18; `vram_read` left the profile. The A/B differs in
+     ~0.2% of pixels at 8x, by up to 4 steps: the old thrash drew 21% of
+     terrain material requests without their levels (5,567 of 26,303 in a
+     heavy window, the `drawn without levels` counter; a build with the old
+     policy matches the reference exactly and shows them). The levels
+     themselves are proven unchanged: a check in test builds remakes kept
+     levels from the current page and palette (2,560 checked, 0 stale).
+     Intended: the MIPMAPS setting now applies everywhere it asks to. A/B
+     at 8x: turn 0.18% of pixels (up to 4 steps), dive 0.07% (a distant
+     band and one tile edge, up to 40 steps), fire and legacy a pixel or
+     two; with the old policy turn matches exactly and dive to 3 pixels
+     (stage 3's).
    - 1c: terrain textures as native GS assets: pages and their levels made
      once at mission load into GS memory, palettes per band as CLUTs; no
      page read back per build.
@@ -180,9 +196,14 @@ Stages, largest measured first:
    reads from the disc (the builder transcodes; ADPCM quality agreed), the
    EE only keeping the sector accounting the game observes (voice ends that
    scripts wait for) on the logical clock.
-3. **Models on VU1 with the texture cache on**: image-cache textures in
-   `vu1_tris` (remapped UVs, separate width and height scales), and one
-   division rule for the EE and VU1 perspective (the legacy two pixels).
+3. **Models on VU1 with the texture cache on**, done: `vu1_tris` takes S
+   and T per texel from its constant row (su, sv), and a cached image's
+   coordinates go moved to its corner (scale 1, so still bytes); HD
+   replacements stay on the EE. With the normal settings, model polygons
+   on VU1 went from 0 to all (90,148 of 90,148 in a turn window).
+   `g_vu_images` 0 puts images back on the EE. Open: one projection and
+   division rule for the EE and VU1 (a few pixels a scene differ by a step:
+   3 in dive, 1 in fire, the legacy two), next.
 4. **The remaining packet producers**: sky and horizon (fixed meshes),
    effects (a native pool carrying any GP0 command), the HUD
    (retained-mode packets, measured ceiling 1.8%).

@@ -21,7 +21,7 @@
 static int s_vb = -1;                         /* 1: a batch is open */
 static int s_vb_n;                            /* vertices in it */
 static uint64_t s_vb_prim;
-static float s_vb_zmul, s_vb_zadd;
+static float s_vb_zmul, s_vb_zadd, s_vb_su, s_vb_sv;   /* (su, sv: S and T per texel, vu1_tris row 2) */
 /* the open batch's vertices, one array per UNPACK (the PS1's words) */
 static uint32_t s_vc[VU_BATCH_MAX], s_vxy[VU_BATCH_MAX], s_vuv[VU_BATCH_MAX], s_vex[2 * VU_BATCH_MAX];
 extern const uint8_t vu1_tris_code[], vu1_tris_code_end[], vu1_terrain_code[], vu1_terrain_code_end[];
@@ -47,10 +47,10 @@ static void gsb_vu_close(void)
     vif_qword(&b[0], VIF_FLUSH, VIF_STCYCL11, VIF_NOP, VIF_UNPACK_V4_32(4, 0));
     float *sc = (float *)&b[1], *of = (float *)&b[2], *k = (float *)&b[3];
     const float fx = (float)s_sfx / 65536.0f, fy = (float)s_sfy / 65536.0f;
-    sc[0] = fx; sc[1] = fy; sc[2] = s_vb_zmul; sc[3] = 1.0f / 256.0f;
+    sc[0] = fx; sc[1] = fy; sc[2] = s_vb_zmul; sc[3] = 0.0f;
     of[0] = 16384.0f * (1.0f - fx); of[1] = 16384.0f * (1.0f - fy); of[2] = s_vb_zadd;
     ((uint32_t *)of)[3] = (uint32_t)n;
-    k[0] = 16.0f; k[1] = 16384.0f; k[2] = 1.0f / 16.0f; k[3] = 0.0f;
+    k[0] = s_vb_su; k[1] = s_vb_sv; k[2] = 16.0f; k[3] = 16384.0f;
     b[4].lo = GIF_TAG(n, 1, 1, s_vb_prim & 0x7FF, 0, 3);
     b[4].hi = 0x512;                                      /* ST, RGBAQ, XYZ2 */
     uint32_t *w = (uint32_t *)&b[5];
@@ -71,22 +71,25 @@ static void gsb_vu_close(void)
 
 /* A batch of triangles with this PRIM (FST must be 0: ST and Q) and Z
  * handling (zmul, zadd: z = max(zin zmul + zadd, 0)). */
-static void gsb_vu_open(uint64_t prim, float zmul, float zadd)
+static void gsb_vu_open(uint64_t prim, float zmul, float zadd, float su, float sv)
 {
     gsb_vu_close();
     close_direct();
     s_vb = 1;
     s_vb_n = 0;
-    s_vb_prim = prim; s_vb_zmul = zmul; s_vb_zadd = zadd;
+    s_vb_prim = prim; s_vb_zmul = zmul; s_vb_zadd = zadd; s_vb_su = su; s_vb_sv = sv;
 }
-static inline int gsb_vu_same(uint64_t prim, float zmul) { return s_vb >= 0 && s_vb_prim == prim && s_vb_zmul == zmul; }
+static inline int gsb_vu_same(uint64_t prim, float zmul, float su, float sv)
+{
+    return s_vb >= 0 && s_vb_prim == prim && s_vb_zmul == zmul && s_vb_su == su && s_vb_sv == sv;
+}
 
 /* Keep both triangles of a quad together so shared corners can reuse
  * their packed depth, fractions and colour even at batch boundaries. */
 static inline int gsb_vu_reserve(int count)
 {
     if (__builtin_expect(s_vb_n + count > VU_BATCH_MAX, 0))
-        gsb_vu_open(s_vb_prim, s_vb_zmul, s_vb_zadd);
+        gsb_vu_open(s_vb_prim, s_vb_zmul, s_vb_zadd, s_vb_su, s_vb_sv);
     const int first = s_vb_n;
     s_vb_n += count;
     return first;
@@ -114,7 +117,8 @@ static inline void gsb_vu_repeat(int dst, int src)
  * mode the second triangle reuses the already packed middle corners. */
 static inline __attribute__((always_inline)) void gsb_vu_polygon(int n, int strip, const uint32_t *cmd, int stride,
                                   int raw, int gouraud, int tex, const int *vx, const int *vy,
-                                  const NativePoly *np, int zmode, int persp, int vertex_fade, const int *av)
+                                  const NativePoly *np, int zmode, int persp, int vertex_fade, const int *av,
+                                  const uint32_t *uv_over)
 {
     const int first = gsb_vu_reserve(strip ? n : (n == 4 ? 6 : 3));
     for (int v = 0; v < n; ++v) {
@@ -123,7 +127,7 @@ static inline __attribute__((always_inline)) void gsb_vu_polygon(int n, int stri
                                                : (tex ? 0x80u : 0u);
         const uint32_t xy = ((uint32_t)vx[v] & 65535u) | (uint32_t)vy[v] << 16;
         const uint32_t z = zmode ? (np->band == 2 ? zval_far4(np->vz[v]) : zval_sz((float)np->vz[v])) : 0;
-        gsb_vu_vertex(first + (!strip && v == 3 ? 5 : v), c, xy, tex ? cmd[stride*v+2] : 0,
+        gsb_vu_vertex(first + (!strip && v == 3 ? 5 : v), c, xy, !tex ? 0 : uv_over ? uv_over[v] : cmd[stride*v+2],
                       persp ? np->vz[v] : 1, z, a, (np->fvalid >> v)&1 ? np->frac[v] : 0, strip && v < 2);
     }
     if (n == 4 && !strip) {

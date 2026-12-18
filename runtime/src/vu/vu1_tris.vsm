@@ -11,14 +11,15 @@
 ;                               ADC suppresses the kick on the first two strip vertices.
 ;                               fx and fy are sub-pixel nibbles
 ; VU1 data memory:
-;   0      scale   (sx, sy, zmul, 1/256)
+;   0      scale   (sx, sy, zmul, -)
 ;   1      offset  (ox, oy, zadd, count as an integer)
-;   2      const   (16, 16384, 1/16, 0)
+;   2      const   (su, sv, 16, 16384): su, sv the texture's 1/width, 1/height
+;                                (1/256 for a PS1 page, the image's size for a cached image)
 ;   3      GIF tag (PACKED, NREG 3: ST, RGBAQ, XYZ2; NLOOP = count, EOP, PRIM)
 ;   4 + 3v output vertex v: ST (S, T, Q), RGBAQ, XYZ2
 ;   436 + 4v input record v
 ; Per vertex: X = ((x 16 + 16384 + fx) sx + ox), Y likewise, Z = Zhi * 256
-; + Zlo, Q = 1/d, S = u/256 Q, T = v/256 Q. Then the packet is
+; + Zlo, Q = 1/d, S = u su Q, T = v sv Q. Then the packet is
 ; kicked from address 3.
 		.vu
 		.align 4
@@ -50,12 +51,12 @@ loop:
 	itof0 VF14, VF14			move.w VF19, VF16
 	itof0 VF15, VF15			NOP
 	itof0.xyz VF16, VF16			NOP
-	mulx.xy VF06, VF02, VF12x		div Q, VF00w, VF04x
-	mulx.xy VF18, VF14, VF12x		NOP
-	mulw.xy VF08, VF03, VF10w		NOP
-	mulw.xy VF20, VF15, VF10w		NOP
-	addy.xy VF06, VF06, VF12y		NOP
-	addy.xy VF18, VF18, VF12y		NOP
+	mulz.xy VF06, VF02, VF12z		div Q, VF00w, VF04x
+	mulz.xy VF18, VF14, VF12z		NOP
+	mul.xy VF08, VF03, VF12			NOP
+	mul.xy VF20, VF15, VF12			NOP
+	addw.xy VF06, VF06, VF12w		NOP
+	addw.xy VF18, VF18, VF12w		NOP
 	NOP					waitq
 	mulq.xy VF08, VF08, Q			NOP
 	addq.z VF08, VF00, Q			NOP

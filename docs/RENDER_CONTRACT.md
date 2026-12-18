@@ -88,8 +88,15 @@ radar it composes in VRAM). The page directory (`g_page_directory`) indexes
 canonical pages; replacements (`texpack.c`) share the heap. Terrain page
 mip levels (`page_mips`, gs_imgcache.c) are made by one rule, `mip_down` in
 `gs_mip.h`; `mip_down4` is the same rule by table and is checked against it.
+Cached results are keyed by everything they are made from: levels carry the
+page's version and a hash of the palette's colours (not the palette's
+position: the fog bands copy other colours into the same place). A cache
+that cannot make or keep what it is asked for counts it (`drawn without
+levels`): a full cache must never quietly change what is drawn.
 
-**VU memory and microprograms.** Micro memory: tris 0, terrain 256, far 512,
+**VU memory and microprograms.** `vu1_tris` row 2 is (su, sv, 16, 16384):
+S and T per texel are per batch (`gsb_vu_open`), a PS1 page 1/256, a cached
+image its own size. Micro memory: tris 0, terrain 256, far 512,
 mesh 1024, land 1152 (`gs_vu1.c`). Data memory is 1024 qwords; each `.vsm`
 header lists its layout. The material limit per tile call is one constant
 shared by the producer (`far_terrain.c`) and the VU code; a tile over it

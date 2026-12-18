@@ -69,6 +69,7 @@ is checked against it while the game runs, and reports in the log:
 | PCM stream | each half buffer against the old frame-by-frame fill | `stream check` | (always in test builds) |
 | VRAM image | the EE's image of PS1 VRAM against the GS | `vram store:` | `AC3_NO_VRAM_CHECK` |
 | Terrain page mip levels | each level made by table (`mip_down4`) against `mip_down` (gs_mip.h) | `mip check: N levels, M differ` | `AC3_NO_MIP_CHECK` |
+| Kept mip levels | every 16th reuse: level 1 remade from the page and palette as they are now, against what was made | `mip reuse check: N checked, M stale` | `AC3_NO_MIP_CHECK` |
 
 The checks cost EE time, which moves the frame pacing of a mode running
 near its field budget (legacy mode): compare runs of the same build

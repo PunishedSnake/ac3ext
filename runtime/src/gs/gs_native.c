@@ -40,6 +40,7 @@ static void native_draw_list(RasterState *rs, const NativePoly *pool, const Nati
 int g_native_palette_pairs = 1;
 int g_native_vu_models = 1;
 int g_native_strips = 1;
+int g_vu_images = 1;   /* cached images through the VU1 model path too (0: on the EE, as before) */
 
 /* Within one OT slot, turn alternating opaque palettes ABAB into AABB.
  * Only swap the middle primitives when they have disjoint screen bounds.
@@ -335,11 +336,23 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
             rep = tex_bind(rs, &p, ru_u, ru_v, n, &ru);
             if (rep) for (int v = 0; v < n; v++) ru_u[v] = (ru_u[v] - ru.u0) * ru.scale, ru_v[v] = (ru_v[v] - ru.v0) * ru.scale;
         }
-        /* Resolve the actual texture before choosing VU1. Replacement images
-         * use different UV scales. Keep framebuffers and decals on the EE. */
+        /* Resolve the actual texture before choosing VU1. A cached image
+         * (texture cache on) goes too: its coordinates moved to its corner
+         * (scale 1, so they stay bytes) and its own S and T per texel; HD
+         * replacements (coordinates scaled past a byte) stay on the EE, as
+         * do framebuffers and decals. g_vu_images 0: images on the EE. */
+        uint32_t vu_uv[4];
+        int vu_image = 0;
+        if (rep && s_tex_src == 2 && ru.scale == 1 && g_vu_images) {
+            vu_image = 1;
+            for (int v = 0; v < n; v++) {
+                if ((unsigned)ru_u[v] > 255u || (unsigned)ru_v[v] > 255u) { vu_image = 0; break; }
+                vu_uv[v] = (uint32_t)ru_u[v] | (uint32_t)ru_v[v] << 8;
+            }
+        }
         const int stream = g_native_vu_models && tex && persp &&
                            !fade && !p.semi && !np->band && zmode == 1;
-        if ((g_gs_vu1 || stream) && !rep && s_fb_t < 0 && !g_gs_drawpath) {
+        if ((g_gs_vu1 || stream) && (!rep || vu_image) && s_fb_t < 0 && !g_gs_drawpath) {
 #ifdef AC3_NATIVE_PS2
             ++hw_stats.model_vu;
             hw_stats.strip_quads += quad && g_native_strips;
@@ -348,8 +361,12 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
              * when a triangle and a quad share the same GIF tag. */
             const int strip = g_native_strips;
             const uint64_t prim = prim_bits(strip ? 4 : 3, &p) & ~(1ull << 8);
-            if (!gsb_vu_same(prim, 256.0f)) gsb_vu_open(prim, 256.0f, 0.0f);
-            gsb_vu_polygon(n, strip, cmd, stride, p.raw, g, tex, vx, vy, np, zmode, persp, fade == FADE_VERTEX, av);
+            /* S and T per texel: the EE path's inv_w and inv_h below */
+            const float su = vu_image ? 1.0f / (float)(1 << ru.tw_log) : 1.0f / 256.0f;
+            const float sv = vu_image ? 1.0f / (float)(1 << ru.th_log) : 1.0f / 256.0f;
+            if (!gsb_vu_same(prim, 256.0f, su, sv)) gsb_vu_open(prim, 256.0f, 0.0f, su, sv);
+            gsb_vu_polygon(n, strip, cmd, stride, p.raw, g, tex, vx, vy, np, zmode, persp, fade == FADE_VERTEX, av,
+                           vu_image ? vu_uv : NULL);
             continue;
         }
 #ifdef AC3_NATIVE_PS2

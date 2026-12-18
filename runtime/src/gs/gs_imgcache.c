@@ -123,7 +123,7 @@ static int imgreg_find(int x0, int y0, int x1, int y1, IRect *out)
  * A slot the image cache holds is marked in the page cache's table (tpx -2,
  * its use the newest of its images'): one LRU over pages and images, so
  * whichever is older goes, whatever the memory map. */
-#define IMGC_N 192
+#define IMGC_N 512   /* (record numbers + 1 in 16 bits: the owner map, the mip chains) */
 typedef struct {
     int16_t x, y, w, h;          /* the VRAM rectangle (cut to its page, widened to whole transfers) */
     int8_t depth, valid;
@@ -132,10 +132,12 @@ typedef struct {
     int32_t off;                 /* its first block (from TEXC_BLOCK0) */
     uint32_t ver, used, last_load;
     uint8_t hot;                 /* reloads in quick succession */
+    uint32_t frame;              /* mip levels: the frame they were last drawn with (imgc_kept) */
+    uint32_t made_page, made_pal, made_lv;   /* (test builds: hashes of the page, palette and level made from) */
 } ImgEnt;
 static ImgEnt s_imgc[IMGC_N];
 /* One-based links. A bucket contains all levels for a page and palette. */
-static uint8_t s_mip_head[128], s_mip_next[IMGC_N];
+static uint16_t s_mip_head[128], s_mip_next[IMGC_N];
 static inline unsigned mip_bucket(int x, int y, int k)
 {
     return ((uint32_t)((x >> 6) | (y >> 8) << 4 | k << 5) * 2654435761u) >> 25;
@@ -145,9 +147,13 @@ static inline void mip_link(int i)
     ImgEnt *g = &s_imgc[i];
     unsigned b = mip_bucket(g->x, g->y, g->h);
     s_mip_next[i] = s_mip_head[b];
-    s_mip_head[b] = (uint8_t)(i + 1);
+    s_mip_head[b] = (uint16_t)(i + 1);
 }
-static uint8_t s_img_owner[TEXC_SLOTS_MAX * TEXC_SLOT_BLKS];   /* entry + 1 per block, 0 free */
+static uint16_t s_img_owner[TEXC_SLOTS_MAX * TEXC_SLOT_BLKS];   /* entry + 1 per block, 0 free */
+static inline void owner_fill(int off, int n, int value)
+{
+    for (int b = 0; b < n; b++) s_img_owner[off + b] = (uint16_t)value;
+}
 static uint32_t s_ic_new, s_ic_rel, s_ic_hit, s_ic_conv;   /* (test: per 300 frames) */
 
 /* rectangles that changed too often to keep (page path for a while) */
@@ -185,12 +191,12 @@ static inline void imgc_free(ImgEnt *g)
 {
     if (g->valid && g->depth == 8) {
         const int i = (int)(g - s_imgc);
-        uint8_t *link = &s_mip_head[mip_bucket(g->x, g->y, g->h)];
+        uint16_t *link = &s_mip_head[mip_bucket(g->x, g->y, g->h)];
         while (*link && *link != i + 1) link = &s_mip_next[*link - 1];
         if (*link) *link = s_mip_next[i];
     }
     s_imgc_epoch++;
-    memset(&s_img_owner[g->off], 0, (size_t)1 << g->order);
+    owner_fill(g->off, 1 << g->order, 0);
     g->valid = 0;
     g->gen++;
 }
@@ -279,24 +285,46 @@ static inline int imgc_pinned(const ImgEnt *g)
 {
     return g->depth == 8 && ((pinned_slots >> (g->off / TEXC_SLOT_BLKS)) & 1);
 }
+/* Terrain page mip levels drawn with in this or the last two frames stay
+ * while anything else can go: the terrain asks for the same few dozen
+ * page and palette pairs every frame, and the one LRU over pages, images
+ * and levels, a little over capacity at the longer view distances, evicted
+ * exactly the levels the next frame needed (built again ~3 times a frame).
+ * Which records stay changes nothing drawn. g_mip_keep 0: the old LRU. */
+int g_mip_keep = 1;
+static int s_keep_pass;          /* (1 while choosing with the levels kept) */
+static inline int imgc_kept(const ImgEnt *g)
+{
+    return s_keep_pass && g->depth == 8 && g->frame + 2 >= s_img_frame;
+}
 
 static int imgc_record(void)
 {
-    int best = -1;
-    uint32_t age = ~0u;
-    for (int i = 0; i < IMGC_N; ++i) {
-        const ImgEnt *g = &s_imgc[i];
-        if (!g->valid) return i;
-        if (g->used < age && !imgc_pinned(g)) { age = g->used; best = i; }
+    for (s_keep_pass = g_mip_keep; s_keep_pass >= 0; --s_keep_pass) {
+        int best = -1;
+        uint32_t age = ~0u;
+        for (int i = 0; i < IMGC_N; ++i) {
+            const ImgEnt *g = &s_imgc[i];
+            if (!g->valid) { s_keep_pass = 0; return i; }
+            if (g->used < age && !imgc_pinned(g) && !imgc_kept(g)) { age = g->used; best = i; }
+        }
+        if (best >= 0) {
+#ifdef AC3_NATIVE_PS2
+            if (!s_keep_pass && g_mip_keep) ++hw_stats.mip_kept_lost;
+#endif
+            s_keep_pass = 0;
+            return best;
+        }
     }
-    return best;
+    s_keep_pass = 0;
+    return -1;
 }
 
 /* the run of 2^order blocks (order <= 7: within a slot) to load into: a
  * free one in the slots held; else the older of (a) the held run whose
  * newest use is oldest and (b) the page-cache slot used least recently,
  * which is taken (its page goes); whatever the run overlaps goes */
-static int imgc_alloc(int order)
+static int imgc_alloc_pass(int order)
 {
     const int size = 1 << order, per_slot = TEXC_SLOT_BLKS / size;
     int best = -1;
@@ -311,7 +339,7 @@ static int imgc_alloc(int order)
                 const int e = s_img_owner[o + b];
                 if (e && e != last) {
                     const ImgEnt *g = &s_imgc[e - 1];
-                    if (imgc_pinned(g)) { age = ~0u; break; }
+                    if (imgc_pinned(g) || imgc_kept(g)) { age = ~0u; break; }
                     last = e;
                     if (g->used > age) age = g->used;
                 }
@@ -343,7 +371,7 @@ static int imgc_alloc(int order)
         TexSlot *t = &s_slots[conv];
         memset(t, 0, sizeof *t);
         t->valid = 1; t->tpx = t->tpy = -2; t->head = conv; t->used = ++s_use_clock;
-        memset(&s_img_owner[conv * TEXC_SLOT_BLKS], 0, TEXC_SLOT_BLKS);
+        owner_fill(conv * TEXC_SLOT_BLKS, TEXC_SLOT_BLKS, 0);
         s_ic_conv++;
         return conv * TEXC_SLOT_BLKS;
     }
@@ -353,6 +381,19 @@ static int imgc_alloc(int order)
         if (e) imgc_free(&s_imgc[e - 1]);
     }
     return best;
+}
+/* first with the recent mip levels kept (imgc_kept), then without */
+static int imgc_alloc(int order)
+{
+    int off = -1;
+    for (s_keep_pass = g_mip_keep; s_keep_pass >= 0 && off < 0; --s_keep_pass) {
+        off = imgc_alloc_pass(order);
+#ifdef AC3_NATIVE_PS2
+        if (off >= 0 && !s_keep_pass && g_mip_keep) ++hw_stats.mip_kept_lost;
+#endif
+    }
+    s_keep_pass = 0;
+    return off;
 }
 
 /* the texture shape (log2 texels) of a run of 2^order blocks in psm: the
@@ -422,7 +463,7 @@ static int imgc_entry(int x, int y, int w, int h, int depth)
     s_slots[off / TEXC_SLOT_BLKS].used = g->used;
     g->hot = 0;
     g->last_load = s_img_frame;
-    memset(&s_img_owner[off], e + 1, (size_t)1 << order);
+    owner_fill(off, 1 << order, e + 1);
     g->ver = rect_version(x, y, w, h);
     imgc_upload(g);
     return e;
@@ -676,9 +717,20 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
     if (memo[mh].frame == s_img_frame && memo[mh].epoch == s_imgc_epoch && memo[mh].x == tpx && memo[mh].y == tpy && memo[mh].k == ckey) {
         blk3[0] = memo[mh].blk[0]; blk3[1] = memo[mh].blk[1]; blk3[2] = memo[mh].blk[2];
         *slots_used |= memo[mh].used;
-        return 1;
+        return 1;   /* (frame already stamped: the memo is from this frame) */
     }
-    const uint32_t ver = page_version(tpx, tpy, 0);
+    /* The levels hold index choices made from the palette's colours (the
+     * nearest to each block's mean): they stand for the page's texels and
+     * the palette's colours as they are now, not for its position, which
+     * the fog bands copy different colours into. Both go into the version. */
+    uint32_t ver;
+    {
+        uint16_t pv[16];
+        vram_read(cx, cy, 16, 1, pv, 16);
+        uint32_t ph = 2166136261u;
+        for (int i = 0; i < 16; i++) ph = (ph ^ pv[i]) * 16777619u;
+        ver = page_version(tpx, tpy, 0) ^ ph;
+    }
     int e[3], have = 1, why = 0;   /* (why rebuilt: 1 the page changed, 2 a level was evicted, 0 new) */
     if (memo[mh].x == tpx && memo[mh].y == tpy && memo[mh].k == ckey) {
         for (int l = 0; l < 3; l++) {
@@ -697,6 +749,14 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
     } else have = 0;
     if (!have) have = pmip_find(tpx, tpy, ckey, ver, e);
 #ifdef AC3_NATIVE_PS2
+    {   /* distinct pages and page+palette pairs asked for in this window (the heartbeat clears mip_asks) */
+        static uint32_t pairs[2048], pages[64];
+        if (!hw_stats.mip_asks) { memset(pairs, 0, sizeof pairs); memset(pages, 0, sizeof pages); }
+        const uint32_t pg = (uint32_t)((tpx >> 6) | (tpy >> 8) << 4);   /* (32 pages) */
+        const uint32_t pk = (pg * 4093u + (uint32_t)ckey * 2654435761u) >> 16;
+        if (!(pairs[pk >> 5] & (1u << (pk & 31)))) { pairs[pk >> 5] |= 1u << (pk & 31); ++hw_stats.mip_pairs; }
+        if (!(pages[pg >> 5] & (1u << (pg & 31)))) { pages[pg >> 5] |= 1u << (pg & 31); ++hw_stats.mip_pages; }
+    }
     ++hw_stats.mip_asks;
     if (!have) ++hw_stats.mip_builds[why];
 #endif
@@ -711,7 +771,12 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
         /* Remove incomplete levels before allocating any replacements.
          * Otherwise a later stale e[l] can free a newly reused record. */
         for (int l = 0; l < 3; ++l)
-            if (e[l] >= 0 && imgc_pinned(&s_imgc[e[l]])) return 0;
+            if (e[l] >= 0 && imgc_pinned(&s_imgc[e[l]])) {
+#ifdef AC3_NATIVE_PS2
+                ++hw_stats.mip_missing;   /* (drawn without its levels this time) */
+#endif
+                return 0;
+            }
         for (int l = 0; l < 3; ++l)
             if (e[l] >= 0) imgc_free(&s_imgc[e[l]]);
         const uint64_t saved_pins = pinned_slots;
@@ -740,6 +805,9 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
                 pinned_slots = saved_pins;
                 for (int j = 0; j < l; ++j) imgc_free(&s_imgc[e[j]]);
                 if (l) ad(GS_REG_TEXFLUSH, 0);
+#ifdef AC3_NATIVE_PS2
+                ++hw_stats.mip_missing;   /* (no room: drawn without its levels this time) */
+#endif
                 return 0;
             }
             ImgEnt *g = &s_imgc[r];
@@ -749,7 +817,7 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
             mip_link(r);
             g->used = ++s_use_clock;
             s_slots[off / TEXC_SLOT_BLKS].used = g->used;
-            memset(&s_img_owner[off], r + 1, (size_t)1 << order);
+            owner_fill(off, 1 << order, r + 1);
             texrep_upload(TEXC_BLOCK0 + off, 2, GS_PSM_4, 0, w, w, dst, w / 2);
             e[l] = r;
             pinned_slots |= 1ull << (off / TEXC_SLOT_BLKS);
@@ -757,9 +825,45 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
         }
         pinned_slots = saved_pins;
         ad(GS_REG_TEXFLUSH, 0);
+#if defined(AC3_TEST_SCRIPT) && !defined(AC3_NO_MIP_CHECK)
+        {   /* what the levels were made from, for the reuse check below */
+            uint32_t hp = 2166136261u, hq = 2166136261u, hl = 2166136261u;
+            for (int i = 0; i < 64 * 256; i++) hp = (hp ^ page[i]) * 16777619u;
+            for (int i = 0; i < 16; i++) hq = (hq ^ pal[i]) * 16777619u;
+            static uint8_t l1[128 * 128 / 2];
+            mip_down(2, (const uint8_t *)page, 256, 256, l1, pal);
+            for (int i = 0; i < (int)sizeof l1; i++) hl = (hl ^ l1[i]) * 16777619u;
+            s_imgc[e[0]].made_page = hp; s_imgc[e[0]].made_pal = hq; s_imgc[e[0]].made_lv = hl;
+        }
+#endif
     }
+#if defined(AC3_TEST_SCRIPT) && !defined(AC3_NO_MIP_CHECK)
+    else {   /* kept levels: made now from the page and palette as they are, would they be the same? */
+        static uint32_t reuse, stale_page, stale_pal, stale_lv;
+        if (!(++reuse & 15)) {
+            static uint16_t page2[64 * 256] __attribute__((aligned(16)));
+            uint16_t pal2[16];
+            vram_prefetch(tpx, tpy, 64, 256);
+            vram_read(tpx, tpy, 64, 256, page2, 64);
+            vram_read(cx, cy, 16, 1, pal2, 16);
+            uint32_t hp = 2166136261u, hq = 2166136261u, hl = 2166136261u;
+            for (int i = 0; i < 64 * 256; i++) hp = (hp ^ page2[i]) * 16777619u;
+            for (int i = 0; i < 16; i++) hq = (hq ^ pal2[i]) * 16777619u;
+            static uint8_t l1[128 * 128 / 2];
+            mip_down(2, (const uint8_t *)page2, 256, 256, l1, pal2);
+            for (int i = 0; i < (int)sizeof l1; i++) hl = (hl ^ l1[i]) * 16777619u;
+            const ImgEnt *g = &s_imgc[e[0]];
+            if (hl != g->made_lv) {
+                stale_lv++; stale_page += hp != g->made_page; stale_pal += hq != g->made_pal;
+                if (stale_lv < 12) rt_log("mip reuse check: page %d,%d palette %d,%d: level differs (page %s, palette %s, version %08X)\n",
+                                          tpx, tpy, cx, cy, hp != g->made_page ? "changed" : "same", hq != g->made_pal ? "changed" : "same", (unsigned)ver);
+            }
+            if (!(reuse & 4095)) rt_log("mip reuse check: %u checked, %u stale (page changed %u, palette changed %u)\n", reuse / 16, stale_lv, stale_page, stale_pal);
+        }
+    }
+#endif
     memo[mh].x = (int16_t)tpx; memo[mh].y = (int16_t)tpy; memo[mh].k = (int16_t)ckey;
-    for (int l = 0; l < 3; l++) { memo[mh].e[l] = (int16_t)e[l]; memo[mh].gen[l] = s_imgc[e[l]].gen; }
+    for (int l = 0; l < 3; l++) { memo[mh].e[l] = (int16_t)e[l]; memo[mh].gen[l] = s_imgc[e[l]].gen; s_imgc[e[l]].frame = s_img_frame; }
     memo[mh].used = 0;
     for (int l = 0; l < 3; l++) {
         blk3[l] = memo[mh].blk[l] = TEXC_BLOCK0 + s_imgc[e[l]].off;
