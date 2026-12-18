@@ -1,0 +1,97 @@
+"""Run prebuilt TEST_SCRIPT ELFs in separate temporary copies of the game."""
+import argparse
+import hashlib
+import os
+from pathlib import Path
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+GOLD = HERE.parent / "golden_frames.py"
+SCENES = {"turn": 7300, "dive": 7100, "fire": 7900, "legacy": 6860}
+LEGACY = "texcache terrain_variety mipmaps terrain_draw far_detail".split()
+
+
+def settings(scene):
+    cfg = dict(line.split("=", 1) for line in (HERE/"user.cfg").read_text().splitlines()
+               if "=" in line and not line.startswith("#"))
+    cfg.update(language="0", language_menu="0", view_distance="2")
+    if scene == "legacy":
+        cfg.update({k: "0" for k in LEGACY}, view_distance="0")
+    return [arg for k, v in cfg.items() for arg in ("--set", k+"="+v)]
+
+
+def validate(out, field):
+    log = (out/"pcsx2.log").read_text(errors="replace")
+    if re.search(r"FATAL|gs check:|GTE check: command|\b[1-9]\d* differ\b", log):
+        raise ValueError(f"runtime check failed in {out}")
+    for name, size in (("RAM", 2097152), ("VRAM", 1048576)):
+        if (out/f"{name}_{field}.BIN").stat().st_size != size:
+            raise ValueError(f"short {name} dump in {out}")
+    targets = sorted(out.glob(f"TARGET_{field}_*.BIN"))
+    if not targets:
+        raise ValueError(f"missing targets in {out}")
+    for file in targets:
+        with file.open("rb") as f:
+            magic,w,h = struct.unpack("<4sHH", f.read(8))
+        if magic != b"AC3T" or not w*h or file.stat().st_size != 16+2*w*h:
+            raise ValueError(f"invalid target {file}")
+    return [f.name for f in targets]
+
+
+def run_pair(args):
+    game = Path(os.environ["AC3_GAME"]).resolve(strict=True)
+    emulator = Path(os.environ["AC3_PCSX2"]).resolve(strict=True)
+    if not os.access(emulator/"AppRun" if emulator.is_dir() else emulator, os.X_OK):
+        raise ValueError("PCSX2 executable missing")
+    if not os.environ.get("DISPLAY") and not shutil.which("Xvfb"):
+        raise ValueError("install Xvfb or provide DISPLAY")
+    if not (game/"DISC1.BIN").is_file() or not (game/"ACE3.BIN").is_file():
+        raise ValueError("AC3_GAME must point to a prepared game folder")
+    root = args.out.resolve()
+    if root == game or game in root.parents:
+        raise ValueError("output must be outside AC3_GAME")
+    root.mkdir(parents=True, exist_ok=False)
+    bad = []
+    for scene in args.scene or SCENES:
+        field = SCENES[scene]
+        script = HERE/"scripts"/("TESTPAD_" + ("thr2" if scene=="legacy" else scene) + ".txt")
+        targets = []
+        for label, elf in (("base",args.base), ("candidate",args.candidate)):
+            out = root/scene/label
+            out.mkdir(parents=True)
+            (out/"elf.sha256").write_text(hashlib.sha256(elf.read_bytes()).hexdigest()+"\n")
+            with tempfile.TemporaryDirectory(dir=root) as tmp:
+                work = Path(tmp)/"game"
+                shutil.copytree(game, work)
+                subprocess.run([sys.executable,GOLD,"run","--game",work,"--pcsx2",emulator,
+                                "--script",script,"--fields",str(field),"--elf",elf.resolve(),
+                                "--out",out,"--timeout",str(args.timeout),*settings(scene)], check=True)
+            targets.append(validate(out, field))
+        result = subprocess.run([sys.executable,GOLD,"compare",root/scene/"base",root/scene/"candidate",
+                                 "--tolerance","0","--threshold","0"])
+        # The image comparator discards bit 15, which matters in RAM and
+        # mask planes. Compare complete binary records as a second check.
+        files = [f"RAM_{field}.BIN", f"VRAM_{field}.BIN", *targets[0]]
+        if result.returncode or targets[0]!=targets[1] or any(
+                (root/scene/"base"/f).read_bytes() != (root/scene/"candidate"/f).read_bytes()
+                for f in files):
+            bad.append(scene)
+    if bad:
+        raise ValueError("review differences in "+", ".join(bad))
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__)
+    for name in ("base","candidate","out"):
+        p.add_argument(name, type=Path)
+    p.add_argument("--scene", action="append", choices=SCENES)
+    p.add_argument("--timeout", type=int, default=600)
+    try:
+        run_pair(p.parse_args())
+    except (OSError, KeyError, ValueError, subprocess.CalledProcessError) as e:
+        sys.exit(str(e))

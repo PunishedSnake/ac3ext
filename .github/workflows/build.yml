@@ -114,6 +114,31 @@ jobs:
           path: |
             build/scripted/ac3native.elf
             build/scripted/SHA256SUMS
+      - uses: actions/checkout@v4
+        if: runner.os == 'Linux' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[render-ab]'))
+        with:
+          ref: d1ac3525551b68288b2fb88fc756e8c2f9b6774f
+          path: render-reference
+          persist-credentials: false
+      - name: Build pre-migration comparison ELF
+        if: runner.os == 'Linux' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[render-ab]'))
+        run: |
+          sdk=$(find "$AC3RESUB_HOME/ps2dev" -type d -name ps2sdk -print -quit)
+          test -f "$sdk/samples/Makefile.pref"
+          export PS2SDK="$sdk" PS2DEV="${sdk%/*}"
+          export PATH="$PS2DEV/bin:$PS2DEV/ee/bin:$PS2DEV/iop/bin:$PS2DEV/dvp/bin:$PATH"
+          cd render-reference
+          make -f Makefile.native TEST_SCRIPT=1 BUILD=build/scripted -j4
+          cd build/scripted
+          sha256sum ac3native.elf > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[render-ab]'))
+        with:
+          name: ac3native-reference
+          if-no-files-found: error
+          path: |
+            render-reference/build/scripted/ac3native.elf
+            render-reference/build/scripted/SHA256SUMS
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
