@@ -844,6 +844,12 @@ static uint64_t pinned_slots;
         + region(image, "static inline int imgc_pinned(", "/* the texture shape") + r"""
 int main(void)
 {
+    assert(pmip_admit());
+    for (int i=0; i<26239; ++i) assert(!pmip_admit());
+    s_img_frame = UINT32_MAX;
+    assert(pmip_admit() && !pmip_admit());
+    ++s_img_frame;
+    assert(pmip_admit() && !pmip_admit());
     for (int i=0; i<3; ++i) {
         s_imgc[i].valid=1; s_imgc[i].depth=8; mip_link(i);
     }

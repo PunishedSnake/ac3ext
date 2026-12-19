@@ -94,6 +94,7 @@ void platform_settings_apply(void)
     g_gs_output = g_setting[SET_OUTPUT] == 2 ? 3 : g_setting[SET_OUTPUT];   /* (runtime codes: 0 480i, 1 480p, 3 1080i) */
     g_gs_wide = g_setting[SET_WIDESCREEN];
     g_gs_filter = g_setting[SET_FILTER];
+    rt_log("settings: texcache %d mipmaps %d\n", g_setting[SET_TEXCACHE], g_setting[SET_MIPMAPS]);
     rt_log("settings: widescreen %d, 480 lines %d, sub-pixel %d, Z buffer %d, terrain fade %d, view distance %d\n",
            g_setting[SET_WIDESCREEN], g_setting[SET_HIRES], g_setting[SET_SUBPIXEL], g_setting[SET_ZBUFFER],
            g_setting[SET_TERRAIN_FADE], g_setting[SET_VIEW_DISTANCE]);

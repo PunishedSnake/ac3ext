@@ -40,7 +40,7 @@
  * blend in the neighbouring texels (about 0.01-0.08% of a frame's pixels).
  */
 
-int g_gs_imgcache = 1;     /* TEXTURE CACHE setting: 1 images, 0 pages (settings_store.c) */
+int g_gs_imgcache = 0;     /* TEXTURE CACHE setting: 1 images, 0 pages (settings_store.c) */
 static int s_img_on = -1;  /* the setting the layout was made for */
 static uint32_t s_img_frame;
 static uint32_t s_imgc_epoch = 1;   /* bumped whenever an image goes (page_mips' frame memo) */
@@ -394,6 +394,19 @@ static int imgc_alloc(int order)
     }
     s_keep_pass = 0;
     return off;
+}
+
+/* A busy city can request more palette variants than fit in GS memory.
+ * Charge even failed reservations. Hits stay available after the budget
+ * runs out and the VU material already has a valid base texture on miss. */
+static int pmip_admit(void)
+{
+    static uint32_t last;
+    static int started;
+    if (started && last == s_img_frame) return 0;
+    started = 1;
+    last = s_img_frame;
+    return 1;
 }
 
 /* the texture shape (log2 texels) of a run of 2^order blocks in psm: the
@@ -758,16 +771,19 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
         if (!(pages[pg >> 5] & (1u << (pg & 31)))) { pages[pg >> 5] |= 1u << (pg & 31); ++hw_stats.mip_pages; }
     }
     ++hw_stats.mip_asks;
-    if (!have) ++hw_stats.mip_builds[why];
+
 #endif
     if (!have) {
         static uint16_t page[64 * 256] __attribute__((aligned(16)));
         static uint8_t lv[2][128 * 128 / 2] __attribute__((aligned(16)));
         uint16_t pal[16];
-        vram_prefetch(tpx, tpy, 64, 256);
-        vram_read(tpx, tpy, 64, 256, page, 64);
-        vram_read(cx, cy, 16, 1, pal, 16);
-        const uint8_t *src = (const uint8_t *)page;
+        if (!pmip_admit()) {
+#ifdef AC3_NATIVE_PS2
+            ++hw_stats.mip_deferred;
+            ++hw_stats.mip_missing;
+#endif
+            return 0;
+        }
         /* Remove incomplete levels before allocating any replacements.
          * Otherwise a later stale e[l] can free a newly reused record. */
         for (int l = 0; l < 3; ++l)
@@ -780,6 +796,34 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
         for (int l = 0; l < 3; ++l)
             if (e[l] >= 0) imgc_free(&s_imgc[e[l]]);
         const uint64_t saved_pins = pinned_slots;
+        /* Reserve the entire chain before reading or filtering any pixels. */
+        for (int l = 0; l < 3; l++) {
+            const int order = l == 0 ? 5 : l == 1 ? 3 : 1;   /* (PSMT4 128x128, 64x64, 32x32: k_ishape) */
+            const int off = imgc_alloc(order);
+            const int r = off < 0 ? -1 : imgc_record();
+            if (r < 0) {
+                pinned_slots = saved_pins;
+                for (int j = 0; j < l; ++j) imgc_free(&s_imgc[e[j]]);
+#ifdef AC3_NATIVE_PS2
+                ++hw_stats.mip_missing;   /* (no room: drawn without its levels this time) */
+#endif
+                return 0;
+            }
+            ImgEnt *g = &s_imgc[r];
+            if (g->valid) imgc_free(g);
+            g->x = (int16_t)tpx; g->y = (int16_t)tpy; g->w = (int16_t)(l + 1); g->h = (int16_t)ckey; g->depth = 8;
+            g->order = (uint8_t)order; g->tbw = 2; g->off = off; g->valid = 1; g->gen++; g->ver = ver;
+            mip_link(r);
+            g->used = ++s_use_clock;
+            s_slots[off / TEXC_SLOT_BLKS].used = g->used;
+            owner_fill(off, 1 << order, r + 1);
+            e[l] = r;
+            pinned_slots |= 1ull << (off / TEXC_SLOT_BLKS);
+        }
+        vram_prefetch(tpx, tpy, 64, 256);
+        vram_read(tpx, tpy, 64, 256, page, 64);
+        vram_read(cx, cy, 16, 1, pal, 16);
+        const uint8_t *src = (const uint8_t *)page;
         int w = 256;
         for (int l = 0; l < 3; l++) {
             uint8_t *dst = lv[l & 1];
@@ -798,32 +842,13 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
             }
 #endif
             w /= 2;
-            const int order = l == 0 ? 5 : l == 1 ? 3 : 1;   /* (PSMT4 128x128, 64x64, 32x32: k_ishape) */
-            const int off = imgc_alloc(order);
-            const int r = off < 0 ? -1 : imgc_record();
-            if (r < 0) {
-                pinned_slots = saved_pins;
-                for (int j = 0; j < l; ++j) imgc_free(&s_imgc[e[j]]);
-                if (l) ad(GS_REG_TEXFLUSH, 0);
-#ifdef AC3_NATIVE_PS2
-                ++hw_stats.mip_missing;   /* (no room: drawn without its levels this time) */
-#endif
-                return 0;
-            }
-            ImgEnt *g = &s_imgc[r];
-            if (g->valid) imgc_free(g);
-            g->x = (int16_t)tpx; g->y = (int16_t)tpy; g->w = (int16_t)(l + 1); g->h = (int16_t)ckey; g->depth = 8;
-            g->order = (uint8_t)order; g->tbw = 2; g->off = off; g->valid = 1; g->gen++; g->ver = ver;
-            mip_link(r);
-            g->used = ++s_use_clock;
-            s_slots[off / TEXC_SLOT_BLKS].used = g->used;
-            owner_fill(off, 1 << order, r + 1);
-            texrep_upload(TEXC_BLOCK0 + off, 2, GS_PSM_4, 0, w, w, dst, w / 2);
-            e[l] = r;
-            pinned_slots |= 1ull << (off / TEXC_SLOT_BLKS);
+            texrep_upload(TEXC_BLOCK0 + s_imgc[e[l]].off, 2, GS_PSM_4, 0, w, w, dst, w / 2);
             src = dst;
         }
         pinned_slots = saved_pins;
+#ifdef AC3_NATIVE_PS2
+        ++hw_stats.mip_builds[why];
+#endif
         ad(GS_REG_TEXFLUSH, 0);
 #if defined(AC3_TEST_SCRIPT) && !defined(AC3_NO_MIP_CHECK)
         {   /* what the levels were made from, for the reuse check below */

@@ -1,5 +1,23 @@
 # Handoff: taking over AC3ext development
 
+## Texture cache recovery after fe784e4
+
+Keep Pages (texcache=0) as the baseline. Existing saved choices still win.
+AC3LOG(4) spans five boots. Only the first has the old 115 DMA warnings.
+Boot three reached 51,411 ms per 60 frames. Boots three and four used
+terrain mips. The old build counters included failed attempts. Boot four
+logged 11,204 eviction misses and 8,316 requests without levels. The five
+GS dumps capture transfers, not EE time. Avoid inferring FPS from them.
+
+Images with mipmaps now admits one terrain chain attempt per imgc_frame,
+including failed reservations. Hits remain usable. Other misses draw the
+base texture, which may shimmer during warmup or sustained pressure.
+Build counts now track completed chains. Deferred requests are included
+in missing. Compare identical city passes with texcache/mipmaps 0/1,
+1/0 and 1/1 across cold and warm runs. Capture the settings line, timing,
+mips, audio gaps and HUD. If 1/0 stalls, profile image allocation and
+tile reads separately. No in-game speedup has been verified here.
+
 ## Flight recovery after 6bf0225
 
 AC3LOG(3) contains 115 unterminated DMA2 walks. The timing window before
