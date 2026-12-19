@@ -444,7 +444,11 @@ int main(void){
 #define VUF_MATS 8
 #define VUF_MATQ 8
 static int s_far_material_qw;
-""" + region(far, "static int vuf_material_upload", "static void vuf_batch") + r"""
+#define VUF_CONSTS 13
+#define VUF_MAT0 13
+typedef struct { uint64_t lo, hi; } qword;
+""" + region(source("runtime/src/gs/gs_core.c"), "#define VIF_NOP", "#define DMA_TAG")
+        + region(far, "static int vuf_material_upload", "static void vuf_batch") + r"""
 int main(void) {
     unsigned char table[2048]={0};
     assert(vuf_material_upload(table,128)==128);
@@ -457,6 +461,28 @@ int main(void) {
     s_far_material_qw=0;
     assert(vuf_material_upload(table,8)==8);
     assert(vuf_material_upload(table,16)==16);
+    /* Replay every mask in the two eight-slot tables. Include runs
+       longer than the hole before them to exercise overlapping moves. */
+    qword original[142], packet[142], vu[141];
+    for (int i=0;i<142;++i) original[i]=(qword){i+11,i+21};
+    for (unsigned mask=0;mask<65536;++mask) {
+        memcpy(packet,original,sizeof packet);
+        memset(vu,0,sizeof vu);
+        int n=vuf_pack(packet,128,mask);
+        assert(n>=14 && n<=142);
+        for (int i=0;i<n;) {
+            uint32_t cmd=packet[i++].hi>>32;
+            unsigned dest=cmd&1023, count=(cmd>>16)&255;
+            assert((cmd>>24)==0x6c && dest+count<=141 && i+count<=n);
+            memcpy(vu+dest,packet+i,count*sizeof(qword));
+            i+=count;
+        }
+        for (int i=0;i<141;++i) {
+            if (i<13 || (mask & (1u<<((i-13)/8))))
+                assert(!memcmp(vu+i,original+1+i,sizeof(qword)));
+            else assert(!vu[i].lo && !vu[i].hi);
+        }
+    }
 }
 """)
         # Replay the VU1 XY conversion using the actual packet constants.
@@ -613,6 +639,31 @@ int main(void) {
 }
 """)
         terrain = source("game/logic/ports/exe_a/far_terrain.c")
+        run(cc, tmp, "cell_scan", include + r"""
+typedef uint8_t u8;
+typedef uint16_t u16;
+typedef uint32_t u32;
+typedef int32_t s32;
+#define AC3_ABS(x) abs(x)
+""" + region(source("game/logic/terrain_variety.c"), "static int cell_rgb", "static int cell_natural") + r"""
+int main(void) {
+    u16 raw[2048], pal[256];
+    u32 seed=1;
+    for (int depth=0;depth<2;++depth) {
+        int yes=0;
+        for (int trial=0;trial<1024;++trial) {
+            for (int i=0;i<256;++i) pal[i]=(seed=seed*1664525u+1013904223u)>>16;
+            for (int i=0;i<2048;++i) raw[i]=(seed=seed*1664525u+1013904223u)>>16;
+            if (!(trial%8)) memset(raw,0,sizeof raw);
+            if (trial%8==1) memset(raw,0,256);
+            int ref=cell_rgb(raw,pal,depth);
+            assert(cell_scan(raw,pal,depth)==ref);
+            yes+=ref;
+        }
+        assert(yes && yes<1024);
+    }
+}
+""")
         run(cc, tmp, "detail_cache", include + r"""
 typedef uint32_t u32;
 typedef int32_t s32;

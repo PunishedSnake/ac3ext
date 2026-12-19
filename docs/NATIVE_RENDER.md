@@ -284,13 +284,15 @@ Stages, largest measured first:
        chains that go on outside the stage, unknown commands, staged
        packets linked raw into guest RAM, an overflowing stage: logged.
        Stage use in fire: under 10 KB of 256 KB.
-     - The walk still parses: the HUD (~45 packets a frame in fire). Its
-       packets are retained: `hud_buffers_begin`'s cursor is a template
-       block built at mission start (`target_box_templates`: headers and
-       static chains), the HUD only rewrites fields. Next: the block copied
-       into the stage each frame (its internal links moved) and back at the
-       close, so what it retains carries over. Then the front end and the
-       movies (their own loops, outside draw_passes).
+     - Retained flight markers and brackets now snapshot into ordered
+       runs at the two original link sites (g_hud_records). Their source
+       blocks stay double buffered. Scale and attitude patches still use
+       the original addresses. A failed preflight falls back as a unit.
+       Front end and movies still have separate loops.
+     - Complete staged fills, copies and uploads are typed records
+       (g_transfer_records). The parser and records share GS ownership
+       functions. Split transfers still need a stream and the original
+       VRAM model remains. See the latest entry in HANDOFF.md for tests.
 5. **The GTE's general handler** for the remaining dynamic operations
    (~33,000 per 300 frames): drawing users to VU0/VU1; logic users keep
    exact native functions.

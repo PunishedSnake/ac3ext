@@ -146,6 +146,83 @@ typedef struct { u16 page, clut; u8 cu, cv, natural, valid; } TvCell;
 static TvCell s_cell[TV_CELLS];
 static u32 s_cell_next;
 
+int g_tv_scan = 1;
+u32 g_tv_scans, g_tv_bad;
+static int cell_rgb(const u16 *raw, const u16 *pal, u32 depth)
+{
+    const int w = depth ? 32 : 16;
+    static u8 rgb[64][64][3];
+    for (int y = 0; y < 64; ++y)
+        for (int x = 0; x < 64; ++x) {
+            const u32 i = depth == 0 ? (raw[y * w + x / 4] >> (4 * (x & 3))) & 15u : (raw[y * w + x / 2] >> (8 * (x & 1))) & 255u;
+            const u32 c = pal[i];
+            rgb[y][x][0] = (u8)((c & 31) << 3); rgb[y][x][1] = (u8)(((c >> 5) & 31) << 3); rgb[y][x][2] = (u8)(((c >> 10) & 31) << 3);
+        }
+    /* repeating: the right edge runs on into the left one (and the
+     * bottom into the top) about as smoothly as neighbouring texels
+     * inside do: the texture was made to repeat with itself */
+    s32 in_h = 0, in_v = 0, wr_h = 0, wr_v = 0;
+    for (int y = 0; y < 64; ++y)
+        for (int x = 0; x < 64; ++x) {
+            const s32 l = rgb[y][x][0] + rgb[y][x][1] + rgb[y][x][2];
+            const s32 r = rgb[y][(x + 1) & 63][0] + rgb[y][(x + 1) & 63][1] + rgb[y][(x + 1) & 63][2];
+            const s32 d = rgb[(y + 1) & 63][x][0] + rgb[(y + 1) & 63][x][1] + rgb[(y + 1) & 63][x][2];
+            const s32 dh = l > r ? l - r : r - l, dv = l > d ? l - d : d - l;
+            if (x == 63) wr_h += dh; else in_h += dh;
+            if (y == 63) wr_v += dv; else in_v += dv;
+        }
+    /* (per texel pair: wr / 64 against in / (64 x 63), within 15%) */
+    const int repeats = wr_h * 63 * 100 <= in_h * 115 && wr_v * 63 * 100 <= in_v * 115;
+    /* large-scale shape: the 16 x 16 blocks' means */
+    s32 lo = 1 << 30, hi = 0;
+    for (int by = 0; by < 4; ++by)
+        for (int bx = 0; bx < 4; ++bx) {
+            s32 s = 0;
+            for (int y = by * 16; y < by * 16 + 16; ++y)
+                for (int x = bx * 16; x < bx * 16 + 16; ++x) s += rgb[y][x][0] + rgb[y][x][1] + rgb[y][x][2];
+            if (s < lo) lo = s;
+            if (s > hi) hi = s;
+        }
+    /* S: (hi - lo) / 768, within 12 of 255 */
+    return repeats && hi - lo < 12 * 768;
+}
+
+/* The classifier only uses sums of the three channels. Precompute them
+ * once per CLUT and compare adjacent rows as we unpack, retaining the
+ * first row for the wrap test. Preserve the integer thresholds exactly. */
+static int cell_scan(const u16 *raw, const u16 *pal, u32 depth)
+{
+    u16 light[256], first[64], prev[64];
+    s32 blocks[16] = {0}, in_h = 0, in_v = 0, wr_h = 0, wr_v = 0;
+    for (int i = 0; i < (depth ? 256 : 16); ++i) {
+        const u32 c = pal[i];
+        light[i] = ((c & 31) + ((c >> 5) & 31) + ((c >> 10) & 31)) * 8;
+    }
+    const u32 bits = depth ? 8 : 4, mask = (1u << bits) - 1;
+    for (int y = 0; y < 64; ++y) {
+        int left = 0;
+        for (int x = 0; x < 64; ) {
+            u32 word = *raw++;
+            for (u32 shift = 0; shift < 16; shift += bits, ++x) {
+                const int v = light[(word >> shift) & mask];
+                blocks[(y >> 4) * 4 + (x >> 4)] += v;
+                if (x) in_h += AC3_ABS(v - left);
+                if (y) in_v += AC3_ABS(v - prev[x]);
+                else first[x] = v;
+                prev[x] = left = v;
+            }
+        }
+        wr_h += AC3_ABS(left - prev[0]);
+    }
+    for (int x = 0; x < 64; ++x) wr_v += AC3_ABS(prev[x] - first[x]);
+    s32 lo = blocks[0], hi = lo;
+    for (int i = 1; i < 16; ++i) {
+        if (blocks[i] < lo) lo = blocks[i];
+        if (blocks[i] > hi) hi = blocks[i];
+    }
+    return wr_h * 6300 <= in_h * 115 && wr_v * 6300 <= in_v * 115 && hi - lo < 12 * 768;
+}
+
 static int cell_natural(u32 page, u32 clut, u32 cu, u32 cv)
 {
     for (u32 i = 0; i < TV_CELLS; ++i)
@@ -157,42 +234,13 @@ static int cell_natural(u32 page, u32 clut, u32 cu, u32 cv)
         const int tx = (int)(page & 15) * 64, ty = (int)((page >> 4) & 1) * 256;
         const int w = depth == 0 ? 16 : 32;
         static uint16_t raw[64 * 32], pal[256];
-        static u8 rgb[64][64][3];
         vram_read(tx + (int)cu * w, ty + (int)cv * 64, w, 64, raw, w);
         vram_read((int)(clut & 63) * 16, (int)(clut >> 6), depth == 0 ? 16 : 256, 1, pal, 256);
-        for (int y = 0; y < 64; ++y)
-            for (int x = 0; x < 64; ++x) {
-                const u32 i = depth == 0 ? (raw[y * w + x / 4] >> (4 * (x & 3))) & 15u : (raw[y * w + x / 2] >> (8 * (x & 1))) & 255u;
-                const u32 c = pal[i];
-                rgb[y][x][0] = (u8)((c & 31) << 3); rgb[y][x][1] = (u8)(((c >> 5) & 31) << 3); rgb[y][x][2] = (u8)(((c >> 10) & 31) << 3);
-            }
-        /* repeating: the right edge runs on into the left one (and the
-         * bottom into the top) about as smoothly as neighbouring texels
-         * inside do: the texture was made to repeat with itself */
-        s32 in_h = 0, in_v = 0, wr_h = 0, wr_v = 0;
-        for (int y = 0; y < 64; ++y)
-            for (int x = 0; x < 64; ++x) {
-                const s32 l = rgb[y][x][0] + rgb[y][x][1] + rgb[y][x][2];
-                const s32 r = rgb[y][(x + 1) & 63][0] + rgb[y][(x + 1) & 63][1] + rgb[y][(x + 1) & 63][2];
-                const s32 d = rgb[(y + 1) & 63][x][0] + rgb[(y + 1) & 63][x][1] + rgb[(y + 1) & 63][x][2];
-                const s32 dh = l > r ? l - r : r - l, dv = l > d ? l - d : d - l;
-                if (x == 63) wr_h += dh; else in_h += dh;
-                if (y == 63) wr_v += dv; else in_v += dv;
-            }
-        /* (per texel pair: wr / 64 against in / (64 x 63), within 15%) */
-        const int repeats = wr_h * 63 * 100 <= in_h * 115 && wr_v * 63 * 100 <= in_v * 115;
-        /* large-scale shape: the 16 x 16 blocks' means */
-        s32 lo = 1 << 30, hi = 0;
-        for (int by = 0; by < 4; ++by)
-            for (int bx = 0; bx < 4; ++bx) {
-                s32 s = 0;
-                for (int y = by * 16; y < by * 16 + 16; ++y)
-                    for (int x = bx * 16; x < bx * 16 + 16; ++x) s += rgb[y][x][0] + rgb[y][x][1] + rgb[y][x][2];
-                if (s < lo) lo = s;
-                if (s > hi) hi = s;
-            }
-        /* S: (hi - lo) / 768, within 12 of 255 */
-        natural = repeats && hi - lo < 12 * 768;
+        ++g_tv_scans;
+        natural = g_tv_scan ? cell_scan(raw, pal, depth) : cell_rgb(raw, pal, depth);
+#ifdef AC3_TEST_SCRIPT
+        if (g_tv_scan && natural != cell_rgb(raw, pal, depth)) ++g_tv_bad;
+#endif
     }
     TvCell *c = &s_cell[s_cell_next++ % TV_CELLS];
     c->page = (u16)page; c->clut = (u16)clut; c->cu = (u8)cu; c->cv = (u8)cv; c->natural = (u8)natural; c->valid = 1;

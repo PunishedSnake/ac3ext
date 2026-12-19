@@ -26,7 +26,7 @@ void gsb_vu_far_near(int near) { s_vuf_near = near; }
 
 #define VUF_CONSTS 13
 #define VUF_MAT0   13
-#define VUF_MATS   8                           /* (x 2: opaque, fading) */
+#define VUF_MATS   FAR_VU_MATS                           /* (x 2: opaque, fading) */
 #define VUF_MATQ   8                           /* qwords a material: A+D tag, 2 or 6 registers, the quad tag */
 #define VUF_VTX    141
 #define VUF_QUADS  397
@@ -162,6 +162,33 @@ static int vuf_material_upload(const void *src, int count)
     }
     if (sent) memcpy(last, src, sent * 16);
     return sent;
+}
+
+/* Keep each material at its original VU address. Prefix reuse above
+ * records zeroes for holes. An active slot always begins with a nonzero
+ * GIF tag, so reactivating a hole forces it back into the upload prefix.
+ * Each skipped slot frees eight qwords and a new UNPACK costs one. */
+int g_vu_sparse_materials = 1;
+static int vuf_pack(qword *b, int prefix, unsigned live)
+{
+    const int slots = prefix / VUF_MATQ;
+    int first = 0;
+    while (first < slots && (live & (1u << first))) ++first;
+    int out = 1 + VUF_CONSTS + first * VUF_MATQ;
+    vif_qword(b, VIF_FLUSH, VIF_STCYCL11, VIF_NOP, VIF_UNPACK_V4_32(out - 1, 0));
+    while (first < slots) {
+        while (first < slots && !(live & (1u << first))) ++first;
+        if (first == slots) break;
+        int end = first + 1;
+        while (end < slots && (live & (1u << end))) ++end;
+        const int addr = VUF_MAT0 + first * VUF_MATQ;
+        const int n = (end - first) * VUF_MATQ;
+        vif_qword(b + out++, VIF_NOP, VIF_NOP, VIF_NOP, VIF_UNPACK_V4_32(n, addr));
+        memmove(b + out, b + 1 + addr, n * sizeof *b);
+        out += n;
+        first = end;
+    }
+    return out;
 }
 
 static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, int n)
@@ -354,13 +381,16 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
             e[7].lo = GIF_TAG(4, 0, 1, pr & 0x7FF, 0, 3); e[7].hi = f->fog ? 0x412 : 0x512;   /* ST, RGBAQ, XYZ2 (fog: XYZF2) */
         }
     const int materials = head_qw - VUF_CONSTS;
-    const int sent = vuf_material_upload(&b[1 + VUF_MAT0], materials);
-    vif_qword(&b[0], VIF_FLUSH, VIF_STCYCL11, VIF_NOP, VIF_UNPACK_V4_32(VUF_CONSTS + sent, 0));
+    const int prefix = vuf_material_upload(&b[1 + VUF_MAT0], materials);
+    const unsigned active = variants == 2 ? live | (live << nm) : live;
+    const int packet = vuf_pack(b, prefix, g_vu_sparse_materials ? active : ~0u);
 #ifdef AC3_NATIVE_PS2
+    /* Include additional UNPACK headers in the cost. */
+    const int sent = packet - 1 - VUF_CONSTS;
     hw_stats.material_sent += sent;
     hw_stats.material_saved += materials - sent;
 #endif
-    s_n += 1 + VUF_CONSTS + sent;
+    s_n += packet;
     /* Absolute GS 12.4 coordinates. Keep the near grid's full pixel
      * margin and one subpixel beyond the far scissor's exclusive edge.
      * Output ends before 1022 even at the largest chunk size. */

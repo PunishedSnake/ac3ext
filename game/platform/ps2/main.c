@@ -145,6 +145,8 @@ static void on_field(void)
         report_flight("tick", &hw_stats.sim);
         report_flight("view+draw", &hw_stats.build);
         if (hw_stats.build.count) {
+            extern u32 g_tv_scans, g_tv_bad;
+            rt_log("terrain texture scans cumulative %u bad %u\n", g_tv_scans, g_tv_bad);
             extern u32 g_near_hit, g_near_miss, g_near_busy, g_near_local_tiles, g_near_retry, g_near_bad;
             rt_log("near cumulative hits %u fills %u pinned %u local materials %u model rejects %u bad %u\n",
                    g_near_hit, g_near_miss, g_near_busy, g_near_local_tiles, g_near_retry, g_near_bad);

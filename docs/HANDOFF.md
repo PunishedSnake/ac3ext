@@ -1,5 +1,60 @@
 # Handoff: taking over AC3ext development
 
+## Native renderer handoff for Claude Opus 5.5 · 19 December 2026
+
+Use the main revision containing this entry. The incoming baseline was
+`a788476`. The previous handoff below predates the staged renderer. No new
+city capture has been run. A successful build alone cannot qualify this
+change or establish stable 30 FPS.
+
+| Commit or area | Implementation | Isolation switch |
+|---|---|---|
+| `179575c` | Far detail caches contiguous spans of up to 64 quads per tile. The stage clears touched loop guards, bounds payloads and expires stale fractions on stamp wrap. Frame bars link through the common path. | g_dense_cache, g_fx_records |
+| `5a32c41` plus EE type fix in `586af2f` | Retained marker runs preserve prepended order and static bracket links. Typed fills, copies and complete uploads share the GS handlers. Only upload pixels need the word ring. | g_hud_records, g_transfer_records |
+| `586af2f` | Near variation respects both lists’ outstanding DMA references. Eligible near terrain can exceed the map’s eight materials by splitting into local VU1 runs after palette grouping. | g_near_dense, g_near_local |
+| Material submission | VIF UNPACK ranges skip unused slots without renumbering. This saves traffic when only a high ID is live. | g_vu_sparse_materials |
+| Terrain classification | Calculate brightness once per palette entry. Accumulate wrap deltas and block sums during a single scan. The two source VRAM reads remain. | g_tv_scan |
+
+Set the corresponding C global initializer to zero and rebuild for isolation.
+Keep both native links and FX records on for retained HUD tests. No settings
+file keys were added. Never overwrite an in-flight REF, even part of one.
+
+### Performance and acceptance
+
+The Dec 17 city window at 4× covered 300 flight frames. The view and draw
+build peaked at 95,143 µs with a 20 ms median bucket. Submission peaked at
+38,736 µs with a 26 ms median bucket. These are separate maxima from an
+older build. The new `build peak us` line captures six adjacent intervals
+on the single frame that set the build peak. World includes terrain, palette
+animation and sky. HUD includes cockpit. Close includes stage conversion.
+Cumulative cache counters span windows. Compare deltas between heartbeats.
+
+1. Run `python3 tools/tests/selftest.py` and the Linux host checks from the
+   workflow. The tests replay all 65,536 material masks, classify 2,048
+   synthetic cells against the original algorithm, check two-picture pins,
+   18 bands, HUD order, radar strip, uploads, loops and truncated packets.
+2. Build scripted versions of the baseline and candidate. Follow
+   `tools/tests/harness/RENDER_AB.md` for turn, dive, fire and legacy.
+   Compare RAM, VRAM and every target exactly. The existing fire difference
+   reported against the older packet path does not excuse a new mismatch.
+   Compare trace primitives through field 7903 if fire differs. Run serially.
+3. Capture the same dense city route at 4× with matching settings and
+   camera. The repository has no dedicated city input script. Record active
+   frame p50, p95, p99 and peak, the six build slices, VIF wait and REF
+   flush counts. Inspect terrain seams, fog, radar, brackets and palette
+   changes. Check for zero bad comparisons, truncated chains, lost payloads,
+   unexpected fallbacks and ring overwrites. Check the debug ELF memory
+   footprint before boot. Keep game inputs and captures outside Git.
+
+### Remaining compatibility
+
+Flight producers still stage many command words. The ordering-table walk,
+front end, movies, dynamic GTE dispatch, VRAM readbacks and software raster
+fallbacks remain. Replace individual hot producers with direct records next,
+using the trace and the peak breakdown to decide priority. Preserve guest
+data layouts for saves and streaming. Keep switches until image comparisons
+and timing on the console justify removal.
+
 ## Renderer handoff for Claude Opus 5.5 · 18 December 2026
 
 Start at `7375d50` on `PunishedSnake/ac3ext`. The user wants one native PS2

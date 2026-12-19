@@ -102,6 +102,14 @@ header lists its layout. The material limit per tile call is one constant
 shared by the producer (`far_terrain.c`) and the VU code; a tile over it
 takes the overflow path and counts itself.
 
+Near terrain may use the same local material runs as far terrain. A
+palette split requires new local IDs in owned storage. Two near slices
+sharing a vertex pointer and length can use different material tables.
+Batch them only after comparing every referenced key and opcode. Sparse
+VIF uploads preserve the VU addresses of active materials. An absent slot
+is never read. Its zero placeholder in the EE shadow cannot match an active
+GIF tag, so reactivation forces an upload.
+
 **DMA lifetimes.** REF data starts on 16 bytes, is read in whole qwords and
 is written back from the data cache before the send
 (`display_far_written`, `gsb_ref_written`). Data a chain may still read is

@@ -363,6 +363,19 @@ static void colours(void)
 
 static void detail_lifetime(void)
 {
+    const NvCache tile = {-3, 7, 42, 1};
+    int cached;
+    int slot = near_cache_slot(tile, 8, &cached);
+    assert(slot >= 0 && !(slot & 7) && !cached);
+    for (int j = slot; j < slot+8; ++j) s_nvc[j] = tile;
+    s_nvc_pins[1][slot >> 5] |= 1u << ((slot+4) & 31);
+    assert(near_cache_slot(tile, 8, &cached) == slot && cached);
+    ++s_nvc[slot+5].gen;
+    assert(near_cache_slot(tile, 8, &cached) != slot && !cached);
+    memset(s_nvc_pins, 0xff, sizeof s_nvc_pins);
+    assert(near_cache_slot(tile, 8, &cached) < 0 && !cached);
+    memset(s_nvc_pins, 0, sizeof s_nvc_pins);
+
     DetailTag tags[256] = {0}, key = {1, 1, 42, 2, 3, 37, -5, 6};
     int hit;
     int id = detail_slot(tags, key, 8, &hit);
