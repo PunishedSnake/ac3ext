@@ -178,6 +178,10 @@ static void gr_decode_packet(u32 p, u32 words)
     }
     for (u32 i = 1; i <= words; ) {
         const u32 at = p + 4 * i, w0 = mem_r32(at), op = w0 >> 24;
+        const u32 left = words - i + 1;
+        const u32 need = op >= 0x40 && op < 0x60 ? 3 + !!(op & 0x10) :
+                         op == 0x80 ? 4 : op == 0x02 || op == 0xA0 ? 3 : (u32)gr_command_words(w0);
+        if (need > left) { rec_cmd(p, at, left); break; }
         if (op >= 0x40 && op < 0x60) {   /* lines; a polyline to its end word */
             const int g = (op & 0x10) != 0;
             u32 c = w0, xy = mem_r32(at + 4), k = 2;
@@ -187,7 +191,12 @@ static void gr_decode_packet(u32 p, u32 words)
                 i += g ? 4 : 3;
                 continue;
             }
-            for (int guard = 0; guard < 256 && i + k <= words; guard++) {
+            /* A split polyline must stay together in the streaming parser. */
+            while (k < left && (mem_r32(at + 4*k) & 0xF000F000u) != 0x50005000u)
+                k += 1 + g;
+            if (k >= left) { rec_cmd(p, at, left); break; }
+            k = 2;
+            while (k < left) {
                 const u32 v = mem_r32(at + 4 * k);
                 if ((v & 0xF000F000u) == 0x50005000u) { k++; break; }
                 u32 c1 = c, xy1;
@@ -200,9 +209,11 @@ static void gr_decode_packet(u32 p, u32 words)
             continue;
         }
         if ((op >= 0x20 && op < 0x40) || (op >= 0x60 && op < 0x80) || (op >= 0xE1 && op <= 0xE6)) {
-            const int k = gr_command_words(w0);
+            const u32 k = need;
             uint32_t w[16];
-            for (int j = 0; j < k; j++) w[j] = mem_r32(at + 4 * (u32)j);
+            const u8 *bytes = mem_ptr(at, 4*k);
+            if (!bytes) { rec_cmd(p, at, left); break; }
+            memcpy(w, bytes, 4*k);
             GsRec *r = gr_add();
             gs_rec_from_words(r, w);
             r->src = p & 0xFFFFFF;
@@ -222,7 +233,8 @@ static void gr_decode_packet(u32 p, u32 words)
         if (op == 0x80) { rec_cmd(p, at, 4); i += 4; continue; }                    /* VRAM to VRAM */
         if (op == 0x02) { rec_cmd(p, at, 3); i += 3; continue; }                    /* fill */
         if (op == 0xA0) {                                                           /* an upload, its data after it */
-            const u32 wh = mem_r32(at + 8), n = ((wh & 0xFFFF) * (wh >> 16) + 1) / 2;
+            const u32 wh = mem_r32(at + 8), n = (gs_upload_pixels(wh) + 1) / 2;
+            if (n > left - 3) { rec_cmd(p, at, left); break; }
             rec_cmd(p, at, 3 + n); i += 3 + n; continue;
         }
         if (op == 0x01 || op == 0x00 || op == 0xE0 || op == 0xE7) { rec_cmd(p, at, 1); i++; continue; }   /* (a cache clear, a NOP) */
@@ -239,30 +251,35 @@ static u32 s_seen[GR_STAGE_SIZE / 4 / 32];
 static void gr_decode_chain(u32 first)
 {
     u32 p = first, prev = 0;
-    memset(s_seen, 0, sizeof s_seen);
+    /* Most chains touch only one or two words. Clear just those at exit. */
+    u16 touched[32];
+    unsigned used = 0;
     for (int guard = 0; guard < 65536; guard++) {
         const u32 o = (p - GR_STAGE_BASE) >> 2;
         if (s_seen[o >> 5] & (1u << (o & 31))) {
 #ifdef AC3_TEST_SCRIPT
             { static int told; if (told++ < 8) rt_log("draw records: a staged chain from %06X loops at %06X (after %06X, tag %08X, words %08X %08X)\n", first & 0xFFFFFF, p & 0xFFFFFF, prev & 0xFFFFFF, prev ? mem_r32(prev) : 0, prev ? mem_r32(prev + 4) : 0, prev ? mem_r32(prev + 8) : 0); }
 #endif
-            return;
+            break;
         }
+        if (!s_seen[o >> 5] && used < AC3_COUNT(touched)) touched[used++] = (u16)(o >> 5);
         s_seen[o >> 5] |= 1u << (o & 31);
         const u32 tag = mem_r32(p);
         gr_decode_packet(p, tag >> 24);
         const u32 link = tag & 0xFFFFFF;
-        if (link == 0xFFFFFF) return;
+        if (link == 0xFFFFFF) break;
         u32 next;
         if (!gr_staged(link, &next)) {
 #ifdef AC3_TEST_SCRIPT
             { static int told; if (told++ < 8) rt_log("draw records: a staged chain goes on to %06X (outside the stage): cut there\n", link); }
 #endif
-            return;
+            break;
         }
         prev = p;
         p = next;
     }
+    if (used == AC3_COUNT(touched)) memset(s_seen, 0, sizeof s_seen);
+    else while (used) s_seen[touched[--used]] = 0;
 }
 void gr_stage_close(u32 cursor)
 {

@@ -31,7 +31,13 @@ static struct { uint32_t addr; uint8_t gen, n; uint8_t f[4]; } s_pkt_frac[1 << P
 #include "ac3/gs_rec.h"
 static struct { uint8_t stamp, n; uint8_t f[4]; } s_stage_frac[GR_STAGE_SIZE / 16];
 static uint8_t s_stage_stamp = 1;
-void gte_stage_begin(void) { if (!++s_stage_stamp) s_stage_stamp = 1; }
+void gte_stage_begin(void)
+{
+    if (!++s_stage_stamp) {
+        memset(s_stage_frac, 0, sizeof s_stage_frac);
+        s_stage_stamp = 1;
+    }
+}
 static inline int stage_slot(uint32_t a) { return (a >> 24) == (GR_STAGE_BASE >> 24) && (a & 0xFFFFFF) < GR_STAGE_SIZE ? (int)((a & 0xFFFFFF) >> 4) : -1; }
 void gte_packet_note(uint32_t cmd_addr, const uint16_t *frac, int n)
 {

@@ -274,6 +274,14 @@ u32 flight_phase_frame(u32 fn)
     if (fn == 0x80033EF0u) {
         extern int g_behind;
         const u32 draw_ticks = prof_now() - draw_start;
+        if (draw_ticks > hw_stats.build.peak) {
+            u32 prev = draw_start;
+            for (unsigned i = 0; i < 5; ++i) {
+                hw_stats.build_peak_parts[i] = hw_stats.mark[i] - prev;
+                prev = hw_stats.mark[i];
+            }
+            hw_stats.build_peak_parts[5] = draw_start + draw_ticks - prev;
+        }
         flight_sample(&hw_stats.build, draw_ticks);
         /* Submission completes this same picture in frame_present. */
         flight_budget.tick = sim_ticks;

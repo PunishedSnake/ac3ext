@@ -508,6 +508,37 @@ _Static_assert(sizeof(DetailCell) == 64, "detail cache line");
 static DetailCell s_detail_cells[2][512] __attribute__((aligned(64)));
 static u32 s_detail_frame, s_detail_dirty[16];
 
+/* One tag per eight quads. A large tile owns a contiguous span so the
+ * VIF REF remains a single transfer. Smaller fills may have replaced any
+ * part of an old span, so validate every tag before using the payload. */
+typedef struct { u32 gen, frame, addr, level, index, count; s32 x, z; } DetailTag;
+int g_dense_cache = 1;
+u32 g_detail_hits, g_detail_fills, g_detail_tail, g_detail_checks, g_detail_bad;
+
+static int detail_slot(DetailTag *tags, DetailTag key, u32 span, int *hit)
+{
+    const u32 hash = (u32)key.x * 17u + (u32)key.z * 61u;
+    int victim = -1;
+    u32 oldest = 0;
+    *hit = 0;
+    for (u32 probe = 0; probe < (g_dense_cache ? 4u : 1u); ++probe) {
+        const u32 id = (hash + probe * 67u * span) & 255u & ~(span - 1);
+        u32 age = ~0u;
+        int same = 1;
+        for (u32 q = 0; q < span; ++q) {
+            const DetailTag *t = &tags[id + q];
+            if (t->frame == key.frame) { age = 0; same = 0; break; }
+            if (key.frame - t->frame < age) age = key.frame - t->frame;
+            if (t->gen != key.gen || t->addr != key.addr || t->index != key.index ||
+                t->count != key.count || t->level != key.level || t->x != key.x || t->z != key.z)
+                same = 0;
+        }
+        if (same) { *hit = 1; return (int)id; }
+        if (age > oldest) { oldest = age; victim = (int)id; }
+    }
+    return victim;
+}
+
 static void vary_detail(FarVuTile *tile, u32 slot, u32 buf, u32 *end)
 {
     const u32 n = tile->nq, index = s_cell[slot].index;
@@ -533,28 +564,45 @@ static void vary_detail(FarVuTile *tile, u32 slot, u32 buf, u32 *end)
     /* Each list owns its cache until terrain_begin_picture retires that
      * arena's DMA. Never evict a line already referenced in this picture.
      * Keep CPU tags separate from the DMA payload so a hit dirties no REF. */
-    if (g_far_detail_cache && n >= 2 && n <= NVC_Q && s_detail_frame) {
-        typedef struct { u32 gen, frame, addr, level, index, count; s32 x, z; } Tag;
-        static Tag tags[2][256];
-        static u32 payload[2][256][NVC_Q][FAR_VU_QUAD_WORDS] __attribute__((aligned(64)));
-        const u32 id = ((u32)x * 17u + (u32)z * 61u) & 255u;
-        Tag *tag = &tags[buf][id];
-        u32 (*data)[FAR_VU_QUAD_WORDS] = payload[buf][id];
-        const u32 level = tv_level();
-        if (tag->frame != s_detail_frame) {
-            if (tag->gen != s_nvc_gen || tag->addr != m->addr || tag->index != index ||
-                tag->count != n || tag->level != level || tag->x != x || tag->z != z) {
+    if (g_far_detail_cache && n >= 2 && n <= (g_dense_cache ? 64 : NVC_Q) && s_detail_frame) {
+        static DetailTag tags[2][256];
+        static u32 payload[2][256 * NVC_Q][FAR_VU_QUAD_WORDS] __attribute__((aligned(64)));
+        const DetailTag key = {s_nvc_gen, s_detail_frame, m->addr, tv_level(), index, n, x, z};
+        u32 span = 1;
+        while (span * NVC_Q < n) span *= 2;
+        int hit;
+        const int id = detail_slot(tags[buf], key, span, &hit);
+        if (id >= 0) {
+            u32 (*data)[FAR_VU_QUAD_WORDS] = payload[buf] + id * NVC_Q;
+            if (!hit) {
                 if (!tv_tile(x, z, index, m->addr)) return;
                 memcpy(data, tile->quads, n * sizeof *data);
                 for (u32 q = 0; q < n; ++q) vary_quad(m, data[q]);
                 display_far_range(data, n * sizeof *data);
-                *tag = (Tag){s_nvc_gen, s_detail_frame, m->addr, level, index, n, x, z};
+                ++g_detail_fills;
+            } else {
+                ++g_detail_hits;
+#ifdef AC3_TEST_SCRIPT
+                if ((g_detail_hits & 63) == 1 && tv_tile(x, z, index, m->addr)) {
+                    ++g_detail_checks;
+                    for (u32 q = 0; q < n; ++q) {
+                        u32 ref[FAR_VU_QUAD_WORDS];
+                        memcpy(ref, tile->quads + q * FAR_VU_QUAD_WORDS, sizeof ref);
+                        vary_quad(m, ref);
+                        if (memcmp(ref, data[q], sizeof ref)) { ++g_detail_bad; break; }
+                    }
+                }
+#endif
             }
-            tag->frame = s_detail_frame;
+            for (u32 q = 0; q < span; ++q) {
+                if (!hit) tags[buf][id + q] = key;
+                else tags[buf][id + q].frame = s_detail_frame;
+            }
             tile->quads = (const uint32_t *)data;
             return;
         }
     }
+    ++g_detail_tail;
     if (n > *end) { ++g_quad_spills; return; }
     const u32 start = (*end - n) & ~3u;
     if (buf == s_nbuf && start < s_nq) { ++g_quad_spills; return; }

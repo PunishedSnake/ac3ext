@@ -144,6 +144,14 @@ static void on_field(void)
                hw_stats.fb_changes, hw_stats.fb_same_blank);
         report_flight("tick", &hw_stats.sim);
         report_flight("view+draw", &hw_stats.build);
+        if (hw_stats.build.count) {
+            extern uint32_t g_detail_hits, g_detail_fills, g_detail_tail, g_detail_checks, g_detail_bad;
+            rt_log("terrain detail cumulative hits %u fills %u tail %u checks %u bad %u\n",
+                   g_detail_hits, g_detail_fills, g_detail_tail, g_detail_checks, g_detail_bad);
+            const uint32_t *p = hw_stats.build_peak_parts;
+            rt_log("build peak us view %u effects+setup %u models %u world %u HUD %u close %u\n",
+                   p[0]/295, p[1]/295, p[2]/295, p[3]/295, p[4]/295, p[5]/295);
+        }
         rt_log("terrain input vertices/quads %u/%u packed qwords saved %u REF writeback ticks %u\n",
                hw_stats.far_vertices, hw_stats.far_quads, hw_stats.packed_saved, hw_stats.ref_ticks);
         rt_log("native VU1/EE polygons %u/%u strip quads %u payload words saved %u palette moves %u page memo hit/miss %u/%u\n",

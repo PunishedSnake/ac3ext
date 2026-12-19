@@ -48,7 +48,7 @@ AC3_INLINE bool mem_in_ram(u32 addr, u32 size)
 {
     const u32 top = addr >> 24;
     return (top == 0x80u || top == 0x00u || top == 0xA0u) && (addr & 0x00E00000u) == 0 &&
-           (addr & 0x1FFFFFu) + size <= MEM_RAM_SIZE;
+           size <= MEM_RAM_SIZE - (addr & 0x1FFFFFu);
 }
 
 /* Fast case for the inline accessors: KSEG0 RAM (0x80000000..), where the

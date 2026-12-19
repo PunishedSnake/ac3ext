@@ -47,6 +47,11 @@ typedef struct {
     uint32_t rgb[2], xy[2];
 } GsLine;
 
+static inline uint32_t gs_upload_pixels(uint32_t wh)
+{
+    return (((wh - 1) & 1023u) + 1) * ((((wh >> 16) - 1) & 511u) + 1);
+}
+
 /* A VRAM command (a copy, an upload with its data, a fill, a cache clear):
  * its words in the records' word ring, fed to the GPU as the PS1 takes them.
  * Those belong to the PS1 VRAM model (stage 6), not to the drawing. */

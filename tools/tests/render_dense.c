@@ -196,6 +196,7 @@ static void streams(void)
 
 static int submitted;
 int g_native_polys = 1;
+void ot_link(u32 ot, u32 packet) { abort(); } /* native cases must never fall back */
 void display_native_poly(u32 ot, u32 slot, const u32 *words, u32 n, const u16 *frac, s32 depth,
                          u32 fade, const u16 *vz, u32 band)
 {
@@ -339,8 +340,26 @@ static void colours(void)
     g_view_distance = 0;
 }
 
+static void detail_lifetime(void)
+{
+    DetailTag tags[256] = {0}, key = {1, 1, 42, 2, 3, 37, -5, 6};
+    int hit;
+    int id = detail_slot(tags, key, 8, &hit);
+    assert(id >= 0 && !(id & 7) && !hit);
+    for (int i = 0; i < 8; ++i) tags[id+i] = key;
+    assert(detail_slot(tags, key, 8, &hit) != id && !hit);
+    ++key.frame;
+    assert(detail_slot(tags, key, 8, &hit) == id && hit);
+    ++tags[id+6].gen;
+    detail_slot(tags, key, 8, &hit);
+    assert(!hit);
+    for (int i = 0; i < 256; ++i) tags[i].frame = key.frame;
+    assert(detail_slot(tags, key, 8, &hit) == -1 && !hit);
+}
+
 int main(void)
 {
+    detail_lifetime();
     s_nvc_pins[0][7] = 0x80000001u;
     s_nvc_pins[1][7] = 0x80000000u;
     terrain_begin_picture(0x1000,0);

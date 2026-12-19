@@ -8,7 +8,12 @@ extern int g_far_tiles;
 
 #define K_PRIMS_PTR (0x800BCE58u)
 
-#define K_TAG (0x00FFFFFFu)
+#ifdef AC3_NATIVE_PS2
+#include "platform/ps2/hardware_stats.h"
+#define BUILD_MARK(i) (hw_stats.mark[i] = prof_now())
+#else
+#define BUILD_MARK(i) ((void)0)
+#endif
 
 #define K_OFFSET_CODE (0xE5000000u)
 
@@ -156,6 +161,7 @@ void face_pass(void)
 /* 80033AB8 */
 void draw_passes(void)
 {
+    BUILD_MARK(0);
     
     const u32 w = mem_r32(G_WORLD);
     const u32 env = draw_env();
@@ -184,8 +190,7 @@ void draw_passes(void)
         mem_w16(p + 12, bw);
         mem_w16(p + 14, bh);
         const u32 ot = mem_r32(mem_r32(G_WORLD) + 16);
-        mem_w32(p, (mem_r32(p) & ~K_TAG) | (mem_r32(ot) & K_TAG));
-        mem_w32(ot, (mem_r32(ot) & ~K_TAG) | (p & K_TAG));
+        ot_link(ot, p);
         p += 16;
     }
     if (mem_r16s(w + 656)) bar(mem_r16(mem_r32(G_WORLD) + 656), 240);
@@ -215,8 +220,11 @@ void draw_passes(void)
     gte_fog_shift = g_view_distance ? g_view_distance + 1 : 0;   /* (the haze ends where the far mesh does: 4x, 8x, 16x) */
     { ZONE(Z_EFFECTS); const u32 pk0 = mem_r32(mem_r32(G_WORLD) + 20); effects_pass(); ZONE_PACKETS(Z_EFFECTS, pk0, mem_r32(mem_r32(G_WORLD) + 20)); }
     { ZONE(Z_SEGMENTS); const u32 pk0 = mem_r32(mem_r32(G_WORLD) + 20); segments_pass(); ZONE_PACKETS(Z_SEGMENTS, pk0, mem_r32(mem_r32(G_WORLD) + 20)); }
+    BUILD_MARK(1);
     { ZONE(Z_MODELS); const u32 pk0 = mem_r32(mem_r32(G_WORLD) + 20); model_pass(); ZONE_PACKETS(Z_MODELS, pk0, mem_r32(mem_r32(G_WORLD) + 20)); }
+    BUILD_MARK(2);
     { ZONE(Z_WORLD); const u32 pk0 = mem_r32(mem_r32(G_WORLD) + 20); world_pass(); ZONE_PACKETS(Z_WORLD, pk0, mem_r32(mem_r32(G_WORLD) + 20)); }
+    BUILD_MARK(3);
     g_gte_x_squeeze = 0x10000;
     gte_fog_shift = 0;
     v = mem_r32(G_WORLD);
@@ -235,6 +243,7 @@ void draw_passes(void)
     if (!(mem_r32(mem_r32(G_WORLD)) & 1u)) { ZONE(Z_COCKPIT); const u32 pk0 = mem_r32(mem_r32(G_WORLD) + 20); hud_cockpit(); ZONE_PACKETS(Z_COCKPIT, pk0, mem_r32(mem_r32(G_WORLD) + 20)); }
     g_gte_x_squeeze = saved_squeeze;
     gte_fog_shift = saved_fog;
+    BUILD_MARK(4);
     if (staged) {
         gr_stage_close(mem_r32(mem_r32(G_WORLD) + 20));
         mem_w32(mem_r32(G_WORLD) + 20, guest_cursor);

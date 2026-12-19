@@ -54,7 +54,7 @@ static void submit_draw(const uint32_t *p,uint32_t op){
 static void exec_gp0(void){exec_gp0_impl(s_cmd);}
 static void gp0(uint32_t w){assert(words<16);s_cmd_len++;seen[words++]=w;}
 static void dispatch(uint32_t addr,uint32_t n){
-""" + region(gpu, "        for (uint32_t i = 1; i <= n; )", "        if (hdr & 0x800000u)") + r"""
+""" + region(gpu[gpu.index("static void walk_packet("):], "    for (uint32_t i = 1; i <= n; )", "\n}") + r"""
 }
 int main(void){
     for(unsigned op=32;op<128;++op){
@@ -86,9 +86,9 @@ static unsigned zval_sz(float z) { return (unsigned)z*251; }
 static unsigned zval_far4(unsigned z) { return z*4; }
 static int s_vb_n, flush;
 static uint64_t s_vb_prim;
-static float s_vb_zmul,s_vb_zadd;
+static float s_vb_zmul,s_vb_zadd,s_vb_su,s_vb_sv;
 static uint32_t s_vc[144],s_vxy[144],s_vuv[144],s_vex[288];
-static void gsb_vu_open(uint64_t p,float m,float a){++flush;s_vb_n=0;}
+static void gsb_vu_open(uint64_t p,float m,float a,float su,float sv){++flush;s_vb_n=0;}
 """ + region(tris,"static inline int gsb_vu_reserve","/* a microprogram into") + r"""
 int main(void){
     for(int count=0;count<=144;count++)for(int n=3;n<=6;n++){
@@ -104,7 +104,7 @@ int main(void){
         for(int p=0;p<1000;p++){
             int n=3+(p%3!=0), len=strip?n:(n==4?6:3);
             int start=s_vb_n+len>144?0:s_vb_n;
-            gsb_vu_polygon(n,strip,cmd,3,0,1,1,x,y,&np,1,1,1,a);
+            gsb_vu_polygon(n,strip,cmd,3,0,1,1,x,y,&np,1,1,1,a,NULL);
             assert(s_vb_n==start+len);
             int triangles=0;
             for(int i=start;i<s_vb_n;i++){
@@ -189,7 +189,9 @@ typedef int VutQuad;
 typedef int RasterState;
 static RasterState s_rs;
 static int s_hooks, s_world_z, s_fade;
-""" + region(hooks, "#define NP_INITIAL", "/* ---- VU1 terrain ----")
+#define WALK_TRACE(...) ((void)0)
+""" + region(hooks, "int g_native_links = 1;", "/* ---- draw records")
+        + region(hooks, "#define NP_INITIAL", "/* ---- VU1 terrain ----")
         + region(native, "static void native_draw_list(", "/* With the Z buffer on:")
         + "static void tick(void) { " + expire + " }\n" + r"""
 static int emitted;
@@ -288,6 +290,7 @@ int main(void)
 
         display = source("game/flow/display.c")
         run(cc, tmp, "reverse_links", include + r"""
+static void display_links_clear(uint32_t node, int entries) {}
 typedef uint32_t u32;
 typedef uint64_t u64;
 #define OT_TERMINATOR 0xFFFFFFu
@@ -700,12 +703,13 @@ int main(void)
 
         image = source("runtime/src/gs/gs_imgcache.c")
         run(cc, tmp, "mip_pins", include + r"""
-#define TEXC_SLOTS_MAX 2
-#define TEXC_SLOTS 2
+static uint32_t s_img_frame;
+#define TEXC_SLOTS_MAX 4
+#define TEXC_SLOTS 4
 #define TEXC_SLOT_BLKS 128
 #define TMEMO_N 1
 typedef struct { int valid, tpx, tpy, head, depth; uint32_t used; } TexSlot;
-static TexSlot s_slots[2];
+static TexSlot s_slots[4];
 static struct { int valid, slot; } s_tmemos[1];
 static int slot_span(int d) { return 1; }
 static uint32_t s_use_clock, s_imgc_epoch;
@@ -726,15 +730,15 @@ int main(void)
         s_imgc[i].valid = 1;
         s_imgc[i].depth = 8;
         s_imgc[i].used = i + 1;
-        s_imgc[i].off = i < 128 ? i : 128 + (i - 128) * 2;
-        s_imgc[i].order = i >= 128;
-        memset(s_img_owner + s_imgc[i].off, i + 1, 1u << s_imgc[i].order);
+        s_imgc[i].off = i;
+        s_imgc[i].order = 0;
+        owner_fill(i, 1, i + 1);
     }
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 4; ++i) {
         s_slots[i].valid = 1;
         s_slots[i].tpx = -2;
     }
-    pinned_slots = 3;
+    pinned_slots = 15;
     assert(imgc_alloc(5) == -1 && imgc_record() == -1);
     pinned_slots = 1;
     assert(imgc_record() == 128);
@@ -829,6 +833,7 @@ int main(void)
 
 
         run(cc, tmp, "sparse_terrain", include + source("game/include/ac3/bit_scan.h") + "\n" + r"""
+#define WALK_TRACE(...) ((void)0)
 #define VUT_Q 2048
 typedef struct { int nvq, vu_hi; uint16_t vhead[4096], vnext[VUT_Q]; uint32_t vused[128]; int vq[VUT_Q]; } NativePool;
 typedef int VutQuad;

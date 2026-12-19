@@ -21,10 +21,10 @@ def instructions():
             yield op, mask or "xyzw", args.split(", ")
 
 
-def pair(program, data, scale, offset):
+def pair(program, data, scale, offset, su, sv):
     regs = {"VF%02d" % i: dict.fromkeys("xyzw", None) for i in range(32)}
     for reg, values in (("VF00", (0, 0, 0, 1)), ("VF10", scale),
-                        ("VF11", offset), ("VF12", (16, 16384, 1/16, 0))):
+                        ("VF11", offset), ("VF12", (su, sv, 16, 16384))):
         regs[reg].update(zip("xyzw", values))
     output = [[None]*4 for _ in range(6)]
     q = None
@@ -68,7 +68,8 @@ def main():
     rng = random.Random(0xac3)
     for i in range(4096):
         sx, sy = rng.choice((1, 1.5, 2)), rng.choice((1, 2, 2.5))
-        scale = (sx, sy, 256, 1/256)
+        scale = (sx, sy, 256, 0)
+        su, sv = 1/(8 << (i%6)), 1/(8 << ((i//6)%6))
         offset = (16384*(1-sx), 16384*(1-sy), 0, 2)
         data, expected = [], []
         for j in range(2):
@@ -80,9 +81,9 @@ def main():
             fx, fy = rng.randrange(16), rng.randrange(16)
             adc = 32768 if i & (1 << j) else 0
             data.extend([rgba, [x, y, 0, 0], [u, v, z & 255, fx], [d, z >> 8, fy, adc]])
-            expected.extend([[u/(256*d), v/(256*d), 1/d], rgba,
+            expected.extend([[u*su/d, v*sv/d, 1/d], rgba,
                              [int(16384+(16*x+fx)*sx), int(16384+(16*y+fy)*sy), z, adc]])
-        for n, (got, want) in enumerate(zip(pair(program, data, scale, offset), expected)):
+        for n, (got, want) in enumerate(zip(pair(program, data, scale, offset, su, sv), expected)):
             if n % 3:
                 assert got == want, (i, n, got, want)
             else:

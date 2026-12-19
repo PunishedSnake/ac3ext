@@ -17,6 +17,7 @@ static inline void flight_sample(FlightCost *cost, uint32_t elapsed)
     if (elapsed > cost->peak) cost->peak = elapsed;
 }
 struct hardware_stats {
+    uint32_t mark[5], build_peak_parts[6];
     FlightCost sim, build, submit, setup, ot, vuf, vif, send, active, idle;
     uint32_t deferred_flips, overlapped_flips;
     uint32_t far_vertices, far_quads, ref_ticks, packed_saved;
