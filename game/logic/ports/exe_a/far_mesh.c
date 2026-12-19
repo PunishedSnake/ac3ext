@@ -587,6 +587,36 @@ static inline int cell_covered(s32 x, s32 z, s32 step)
     return columns == (1u << step) - 1u;
 }
 
+static inline void fl_fill(u32 li, u32 row, u32 begin, u32 end, int repair)
+{
+    const u32 D = k_fl_dim[li], L = 1u << li, at = k_fl_off[li] + row * D;
+    for (u32 ix = begin; ix < end; ++ix) {
+        const s32 gx = (s32)(ix * L), gz = (s32)(row * L);
+        uint32_t h, c, cc;
+        if (gx >= FM_CG || gz >= FM_CG) { s_fl_h[at + ix] = s_fl_cc[at + ix] = 0; s_fl_c[at + ix] = 2u << 24; continue; }
+        const int ok = fl_record(gx, gz, (s32)L, &h, &c, &cc);
+        s_fl_cc[at + ix] = cc;
+        /* Store finished cell masks, with the current corner at bottom
+         * right. Both traversal directions then need one bit fetch. */
+        if (repair && row && ix) {
+            const u32 x = ix - 1, z = row - 1;
+            s_fl_bx[k_fl_row0[li] + z][x >> 6] &= ~(1ull << (x & 63));
+            s_fl_bz[k_fl_row0[li] + x][z >> 6] &= ~(1ull << (z & 63));
+        }
+        if (ok && row && ix && (s_fl_c[at + ix - 1] >> 24) == 1 &&
+            (s_fl_c[at + ix - D] >> 24) == 1 && (s_fl_c[at + ix - D - 1] >> 24) == 1 &&
+            cell_covered(gx - (s32)L, gz - (s32)L, (s32)L)) {
+            const u32 x = ix - 1, z = row - 1;
+            s_fl_bx[k_fl_row0[li] + z][x >> 6] |= 1ull << (x & 63);
+            s_fl_bz[k_fl_row0[li] + x][z >> 6] |= 1ull << (z & 63);
+        }
+        if (li == 0) { s_fl_h[at + ix] = h | (s_fl_h[at + ix] & 0xFFFFu); continue; }   /* (level 1: the corner stays as baked) */
+        s_fl_h[at + ix] = h; s_fl_c[at + ix] = c | (ok ? 1u : 2u) << 24;
+        const u32 t = k_flt_off[li] + ix * D + row;
+        s_flt_h[t] = h; s_flt_c[t] = s_fl_c[at + ix]; s_flt_cc[t] = cc;
+    }
+}
+
 /* a few rows of the bake: the corners first, then the levels' grids */
 static void fl_build_step(void)
 {
@@ -599,27 +629,7 @@ static void fl_build_step(void)
         }
         u32 row = s_fl_stage - FM_CG, li = 0;
         while (row >= k_fl_dim[li]) row -= k_fl_dim[li++];
-        const u32 D = k_fl_dim[li], L = 1u << li, at = k_fl_off[li] + row * D;
-        for (u32 ix = 0; ix < D; ++ix) {
-            const s32 gx = (s32)(ix * L), gz = (s32)(row * L);
-            uint32_t h, c, cc;
-            if (gx >= FM_CG || gz >= FM_CG) { s_fl_h[at + ix] = s_fl_cc[at + ix] = 0; s_fl_c[at + ix] = 2u << 24; continue; }
-            const int ok = fl_record(gx, gz, (s32)L, &h, &c, &cc);
-            s_fl_cc[at + ix] = cc;
-            /* Store finished cell masks, with the current corner at bottom
-             * right. Both traversal directions then need one bit fetch. */
-            if (ok && row && ix && (s_fl_c[at + ix - 1] >> 24) == 1 &&
-                (s_fl_c[at + ix - D] >> 24) == 1 && (s_fl_c[at + ix - D - 1] >> 24) == 1 &&
-                cell_covered(gx - (s32)L, gz - (s32)L, (s32)L)) {
-                const u32 x = ix - 1, z = row - 1;
-                s_fl_bx[k_fl_row0[li] + z][x >> 6] |= 1ull << (x & 63);
-                s_fl_bz[k_fl_row0[li] + x][z >> 6] |= 1ull << (z & 63);
-            }
-            if (li == 0) { s_fl_h[at + ix] = h | (s_fl_h[at + ix] & 0xFFFFu); continue; }   /* (level 1: the corner stays as baked) */
-            s_fl_h[at + ix] = h; s_fl_c[at + ix] = c | (ok ? 1u : 2u) << 24;
-            const u32 t = k_flt_off[li] + ix * D + row;
-            s_flt_h[t] = h; s_flt_c[t] = s_fl_c[at + ix]; s_flt_cc[t] = cc;
-        }
+        fl_fill(li, row, 0, k_fl_dim[li], 0);
         if (s_fl_stage + 1 == FL_DONE) display_far_written();   /* (the renderer's DMA reads them from memory) */
     }
     s_new_left = keep_new; s_corner_new = keep_corner;
@@ -703,6 +713,60 @@ static int fl_strip(const FlRows *w, s32 start, u32 ncol)
     return 1;
 }
 
+/* Keep edits until the renderer has retired both DMA lists. Read final
+ * values from the grid so replay undo and repeated edits coalesce. */
+enum { FL_EDITS = 32 };
+static u16 s_edits[FL_EDITS];
+static u32 s_edit_count;
+u32 g_land_repairs, g_land_resets, g_land_edits, g_land_repair_peak;
+
+void far_grid_changed(u32 x, u32 z)
+{
+    ++g_grid_revision;
+    /* The outer eight rows/columns also supply repeated border corners. */
+    if (x < 8 || z < 8 || x >= 248 || z >= 248 || s_edit_count >= FL_EDITS) {
+        s_edit_count = FL_EDITS + 1;
+        return;
+    }
+    s_edits[s_edit_count++] = (u16)(z * 256 + x);
+}
+
+static void fl_repair(void)
+{
+    const u32 keep_new = s_new_left, keep_corner = s_corner_new;
+    s_new_left = 512;
+    s_corner_new = 4 * FL_EDITS;
+    u32 count = 0;
+    for (u32 i = 0; i < s_edit_count; ++i) {
+        const u32 pos = s_edits[i], x = pos & 255, z = pos >> 8;
+        const u32 id = mem_r16(s_grid + 2 * pos) & 511u;
+        if (s_index[z][x] == id) continue;
+        s_index[z][x] = id;
+        s_edits[count++] = (u16)pos;
+        for (u32 j = 0; j < 2; ++j)
+            for (u32 k = 0; k < 2; ++k) {
+                const u32 at = (z + j) * FM_CG + x + k;
+                s_fl_h[at] = s_fl_c[at] = 0;
+            }
+    }
+    /* Every corner must see all changed neighbours. A morph samples
+     * the enclosing 2L grid. Include the next cell for coverage masks,
+     * which are written at the bottom right and read in either direction. */
+    for (u32 i = 0; i < count; ++i) {
+        const u32 x = s_edits[i] & 255, z = s_edits[i] >> 8;
+        for (u32 li = 0; li < 4; ++li) {
+            const u32 left = x >> li, top = z >> li;
+            const u32 right = ((x + 1) >> li) + 3, bottom = ((z + 1) >> li) + 3;
+            for (u32 row = top > 2 ? top - 2 : 0; row <= bottom; ++row)
+                fl_fill(li, row, left > 2 ? left - 2 : 0, right + 1, 1);
+        }
+    }
+    s_new_left = keep_new;
+    s_corner_new = keep_corner;
+    g_land_edits += count;
+    if (count) display_far_written();
+}
+
 /* The map now: its grid and models; the baked tiles and corners start over
  * on a new map (or TERRAIN VARIETY level). 0: no map. */
 static int fm_sync(void)
@@ -713,9 +777,22 @@ static int fm_sync(void)
     const u32 table = mem_r32(world + 600);
     static int s_tv_baked = -1;
     static u32 generation, revision;
-    if (revision != g_grid_revision || generation != g_map_generation || s_fm_key[0] != s_grid || s_fm_key[1] != s_models || s_fm_key[2] != table || s_tv_baked != tv_level()) {
+    const int reset = generation != g_map_generation || s_fm_key[0] != s_grid ||
+        s_fm_key[1] != s_models || s_fm_key[2] != table || s_tv_baked != tv_level();
+    if (reset || revision != g_grid_revision) {
         if (s_fm_key[0]) display_retire_geometry();
+        const int local = !reset && s_fl_stage == FL_DONE && s_edit_count <= FL_EDITS &&
+            g_grid_revision - revision == s_edit_count;
         revision = g_grid_revision;
+        if (local) {
+            const u32 start = fm_cycles();
+            fl_repair();
+            const u32 elapsed = fm_cycles() - start;
+            if (elapsed > g_land_repair_peak) g_land_repair_peak = elapsed;
+            ++g_land_repairs;
+        } else ++g_land_resets;
+        s_edit_count = 0;
+        if (local) return 1;
         s_height_bound = 0.0f;
         s_fm_key[0] = s_grid; s_fm_key[1] = s_models; s_fm_key[2] = table;
         generation = g_map_generation;

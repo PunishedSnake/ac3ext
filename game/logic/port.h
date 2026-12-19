@@ -210,6 +210,7 @@ int display_far_vu_ok(void);                  /* the far rings can go to VU1 (ac
 /* Shared coverage for the CPU outline and VU detail picker. */
 #define TERRAIN_GUARD_SCALE 1.10f
 extern u32 g_map_generation, g_grid_revision;
+void far_grid_changed(u32 x, u32 z);
 void display_retire_geometry(void);
 void display_begin_world(u32 ot, u32 buf);
 void terrain_begin_picture(u32 ot, u32 buf);

@@ -159,6 +159,9 @@ static void on_field(void)
             extern u32 g_detail_hits, g_detail_fills, g_detail_tail, g_detail_checks, g_detail_bad;
             rt_log("terrain detail cumulative hits %u fills %u tail %u checks %u bad %u\n",
                    g_detail_hits, g_detail_fills, g_detail_tail, g_detail_checks, g_detail_bad);
+            extern u32 g_land_repairs, g_land_resets, g_land_edits, g_land_repair_peak;
+            rt_log("land cumulative repairs %u tiles %u resets %u peak repair us %u\n",
+                   g_land_repairs, g_land_edits, g_land_resets, g_land_repair_peak / 295);
             const uint32_t *p = hw_stats.build_peak_parts;
             const uint32_t *wp = hw_stats.world_peak;
             rt_log("world at build peak us setup+near %u far %u secondary+palette %u sky %u\n",

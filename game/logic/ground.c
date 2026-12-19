@@ -821,7 +821,7 @@ u32 tile_set(u32 x, u32 z, s32 tile)
     if (tile) {
         mem_w16(p, ((u32)(tile)) | (old & 0xFE00u));
         /* Includes replay undo. Coalesce a whole patch before the next bake. */
-        if ((old ^ (u32)tile) & 511u) ++g_grid_revision;
+        if ((old ^ (u32)tile) & 511u) far_grid_changed(x, z);
         if (mem_r32(w) & 2u) record_tile(x & 0xFFu, z & 0xFFu, ((u32)(tile)), ((u32)(((s16)(old)))) & 0x1FFu);
     }
     return old & 0x1FFu;

@@ -1,5 +1,17 @@
 # Handoff: taking over AC3ext development
 
+## City destruction after d2fc7fd
+
+Red outlines confirmed fixed. Keep the half-texel correction. AC3LOG(5)
+reports 68,128 us in far terrain, 286 us in sky on the 79,892 us build.
+Grid revisions formerly discarded the full bake. After DMA retirement,
+small interior edits to completed maps now update corner neighbours,
+morph targets, transposed grids and cell masks. Border edits, unfinished
+grids, over 32 writes and map changes retain full invalidation. Check
+land cumulative counts against build peaks during a chimney hit and
+replay undo. Peak repair excludes DMA retirement. Verify the effect in
+game before attributing the full spike to grid edits. Sky unchanged.
+
 ## Night city captures after a59be3a
 
 The three logs confirm Pages 0/1, Images 1/0 and Images 1/1 respectively.

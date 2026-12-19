@@ -567,6 +567,60 @@ int main(void) {
 }
 """)
         mesh = source("game/logic/ports/exe_a/far_mesh.c")
+        run(cc, tmp, "land_edits", include + r"""
+#include <math.h>
+typedef uint8_t u8;
+typedef uint16_t u16;
+typedef int16_t s16;
+typedef uint32_t u32;
+typedef int32_t s32;
+typedef uint64_t u64;
+static u16 grid[65536];
+static u32 g_grid_revision;
+static u16 mem_r16(u32 p) { return grid[p/2]; }
+static u32 mem_r32(u32 p) { abort(); }
+static int summarize(void *m, u32 p) { abort(); }
+static int tv_level(void) { return 0; }
+static void tv_factor(s32 x, s32 z, s32 *f) { abort(); }
+static void display_far_written(void) {}
+""" + region(mesh, "typedef struct { u32 addr; s16 corner", "/* A tile model's corners")
+    + region(mesh, "static inline s32 border(", "static s32 floor_div")
+    + region(mesh, "static u32 s_grid,", "static FarMeshVert s_verts")
+    + region(mesh, "static u32 s_fl_stage;", "static inline int fl_ok")
+    + region(mesh, "/* Keep edits until", "/* The map now:") + r"""
+static void bake(void) {
+    fl_reset();
+    memset(s_fl_h,0,sizeof s_fl_h);
+    memset(s_fl_c,0,sizeof s_fl_c);
+    memcpy(s_index,grid,sizeof grid);
+    while (s_fl_stage<FL_DONE) fl_build_step();
+}
+int main(void) {
+    s_fm[1]=(FmModel){0,{7,-8,4,0},0x804020,1};
+    s_fm[2]=(FmModel){0,{13,25,-20,16},0x032599,1};
+    for (int i=0;i<65536;i++) grid[i]=1;
+    bake();
+    for (int undo=0;undo<2;undo++) {
+        for (u32 j=0;j<16;j++) {
+            u32 x=j==0?8:j==15?247:48+j, z=j==0?8:j==15?247:64;
+            grid[256*z+x]=undo?1:j%2?2:0;
+            far_grid_changed(x,z);
+            far_grid_changed(x,z);
+        }
+        fl_repair();
+        s_edit_count=0;
+#define SAVE(a) static unsigned char copy_##a[sizeof a]; memcpy(copy_##a,a,sizeof a)
+#define CHECK(a) assert(!memcmp(copy_##a,a,sizeof a))
+        SAVE(s_fl_h); SAVE(s_fl_c); SAVE(s_fl_cc); SAVE(s_fl_bx); SAVE(s_fl_bz);
+        SAVE(s_flt_h); SAVE(s_flt_c); SAVE(s_flt_cc);
+        bake();
+        CHECK(s_fl_h); CHECK(s_fl_c); CHECK(s_fl_cc); CHECK(s_fl_bx); CHECK(s_fl_bz);
+        CHECK(s_flt_h); CHECK(s_flt_c); CHECK(s_flt_cc);
+    }
+    far_grid_changed(248,128);
+    assert(s_edit_count>FL_EDITS);
+}
+""")
         run(cc, tmp, "terrain_planes", include + r"""
 #include <math.h>
 """ + region(mesh, "typedef struct { float k, inv, span, vertical;", "/* Builds and hands over") + r"""
@@ -596,7 +650,7 @@ typedef uint16_t u16;
 typedef uint64_t u64;
 static u16 s_index[256][256];
 """ + region(mesh, "static inline s32 border(", "static s32 floor_div")
-    + region(mesh, "static inline int cell_covered", "/* a few rows of the bake")
+    + region(mesh, "static inline int cell_covered", "static inline void fl_fill")
     + region(mesh, "static inline u64 fl_bits", "/* one strip:") + r"""
 int main(void) {
     u64 flags[6]={0};
