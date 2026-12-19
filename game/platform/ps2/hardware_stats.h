@@ -24,6 +24,8 @@ struct hardware_stats {
     uint32_t far_vertices, far_quads, ref_ticks, packed_saved;
     uint32_t vuf_ticks, vif_ticks, send_ticks;
     uint32_t arena_conflicts, arena_drains, arena_ticks, arena_max;
+    uint32_t detail_setups, detail_reuse, detail_neutral;
+    uint32_t wide_joins, local_joins, material_unchanged;
     uint32_t material_sent, material_saved, far_groups, far_tiles, snapshots;
     uint32_t budget_ok, budget_skip, budget_hold, fb_changes, fb_same_blank;
     uint32_t paced_fields, extra_cd_ticks, regular_pairs, short_pairs, late_pairs;

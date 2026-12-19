@@ -105,10 +105,27 @@ takes the overflow path and counts itself.
 Near terrain may use the same local material runs as far terrain. A
 palette split requires new local IDs in owned storage. Two near slices
 sharing a vertex pointer and length can use different material tables.
-Batch them only after comparing every referenced key and opcode. Sparse
-VIF uploads preserve the VU addresses of active materials. An absent slot
-is never read. Its zero placeholder in the EE shadow cannot match an active
-GIF tag, so reactivation forces an upload.
+Batch them only after comparing every referenced key and opcode. Local
+IDs may extend the table in order, never renumber an earlier entry. A
+group needs the same vertex count, packing and fade state. Rebase the
+four vertex indices and the cue index together. Grouped vertices occupy
+[141,350) and each group emits at most 24 quads, or 12 with detail.
+
+Sparse VIF uploads preserve the VU addresses of active materials. With
+delta uploads, compare all eight final qwords of each active physical
+slot after page pinning and palette resolution. Holes retain their prior
+contents. CLUT loads still execute on the GS. Invalidate the slot shadow
+when another program owns VU data. `s_far_material_qw` is zero on reset,
+positive for the prefix path and -1 for the delta path.
+
+**Ground detail.** Only reuse the twelve context 1 writes for an identical
+framebuffer, offset, scissor, Z buffer, texture block and LOD bias. A W
+blit, new picture or texture heap reset invalidates that state. Heap
+resets also invalidate the uploaded texture. Any future context 1 writer
+must invalidate the state. Skip a multiply strip only when the rounded
+trailing mips have A=128, every vertex clears the conservative depth
+threshold and a dithered 16-bit write cannot change the result. Always
+draw the base geometry.
 
 **DMA lifetimes.** REF data starts on 16 bytes, is read in whole qwords and
 is written back from the data cache before the send
@@ -117,16 +134,35 @@ not overwritten (double buffers, the `used` stamp in far_terrain.c). A map
 change bumps `g_map_generation`; every cache keyed by guest addresses
 checks it (decoded tiles, baked mesh, terrain variety).
 
+Each near or far multi-quad payload holds 2,048 quads in four-quad
+cells. Spans are aligned powers of two up to 16 cells, so the pin mask
+fits one word. Check every tag in a span after smaller replacements.
+Only immutable matches may share near data pinned by either list. Far
+payloads, including single-quad lines, belong to their arena. A conflict
+takes the existing copy path. Record tail attempts and copied quads
+separately.
+
 **The GTE's registers.** Game logic (flight model, raycasts, replays,
 player) reads GTE results and must stay bit-exact: those users keep exact
 semantics whatever implements them. Drawing users may move to VU0/VU1.
 vf20-vf28 hold the GTE matrices within one stream call only.
+
+A lighting cache epoch covers one native Lit list with constant C8..C20.
+Match full normal values, union per-vertex flags, restore IR and MAC and
+push the RGB FIFO using the current D6 code byte. End the epoch before
+leaving the list. Invalidate it before any future in-list matrix edit.
 
 **Types.** Shared code uses `u8/u16/u32/s32` (`uint32_t` is `unsigned long`
 on the EE: pointers to it and to `u32` do not mix). Host tests build the
 same files; type sizes are asserted where host and EE could differ.
 
 ## Testing
+
+`AC3EXT.CFG` accepts a decimal `render_batch` mask from 0 to 127. Use 0
+for reference policies and 127 for all seven optimizations. See
+[HANDOFF.md](HANDOFF.md) for bit values. Keep `smooth_sky=0` for exact
+comparisons. The [comparison harness](../tools/tests/harness/RENDER_AB.md)
+accepts `--batch 0 127` with the same scripted ELF on both sides.
 
 - `tools/tests/harness/render_ab.py BASE CAND OUT` (both TEST_SCRIPT builds)
   for 4x and `--distance 8x`; exact match expected.

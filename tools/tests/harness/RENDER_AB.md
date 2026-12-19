@@ -26,3 +26,20 @@ each scene. Each pair must match exactly in RAM, VRAM and all saved targets.
 A difference needs review and may reflect intended changes. A pass cannot
 establish frame pacing or catch everything in the final GS output. Measure
 frame times separately with the regular build on the same flight path.
+
+## Comparing renderer settings with one build
+
+Pass the same new scripted ELF twice. This works independently of the
+pre-migration reference, which predates the switches.
+
+```sh
+python3 tools/tests/harness/render_ab.py ac3native.elf ac3native.elf results4 --batch 0 127
+python3 tools/tests/harness/render_ab.py ac3native.elf ac3native.elf results8 --batch 0 127 --distance 8x
+```
+
+The pair uses Pages and disables the optional sky change. Enhanced scenes
+enable mipmaps, VU terrain, terrain variety, far and ground detail. Each
+side must log the requested mask and zero sky switch. A missing settings
+line or a nonzero sampled terrain mismatch fails the run. See
+[HANDOFF.md](../../../docs/HANDOFF.md) for individual masks. To isolate
+material reuse with the rest enabled, use `--batch 95 127`.

@@ -90,6 +90,20 @@ void platform_settings_apply(void)
     { extern int g_gs_mipmaps; g_gs_mipmaps = g_setting[SET_MIPMAPS]; }   /* (gs_texrep.c) */
     { extern int g_gs_z24, g_gs_w32; g_gs_z24 = g_setting[SET_PRECISION] == 1; g_gs_w32 = g_setting[SET_PRECISION] == 2; }   /* (gs_core.c: the 480-line Z24 or W/F map) */
     { extern int g_gs_drawpath; g_gs_drawpath = g_setting[SET_DRAWPATH]; }   /* (debug overlay, gs_core.c) */
+    /* A/B the same ELF, without changing user-facing quality settings. */
+    extern int g_detail_context_cache, g_vu_wide_groups, g_vu_join_local;
+    extern int g_near_wide, g_detail_wide, g_detail_neutral, g_vu_material_delta, g_light_list_cache;
+    const int batch = g_setting[SET_RENDER_BATCH];
+    g_detail_context_cache = !!(batch & 1);
+    g_vu_wide_groups = g_vu_join_local = !!(batch & 2);
+    g_near_wide = !!(batch & 4);
+    g_detail_wide = !!(batch & 8);
+    g_detail_neutral = !!(batch & 16);
+    g_vu_material_delta = !!(batch & 32);
+    g_light_list_cache = !!(batch & 64);
+    rt_log("settings: render_batch %d smooth_sky %d ground_detail %d precision %d dither %d\n",
+           batch, g_setting[SET_SMOOTH_SKY], g_setting[SET_GROUND_DETAIL],
+           g_setting[SET_PRECISION], g_setting[SET_DITHER]);
     g_gs_dither = g_setting[SET_DITHER];
     g_gs_output = g_setting[SET_OUTPUT] == 2 ? 3 : g_setting[SET_OUTPUT];   /* (runtime codes: 0 480i, 1 480p, 3 1080i) */
     g_gs_wide = g_setting[SET_WIDESCREEN];

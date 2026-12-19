@@ -145,6 +145,9 @@ static unsigned s_nranges;
 static uintptr_t s_dirty_bytes;
 /* Only the terrain program leaves the material region at 13..140 intact. */
 static int s_far_material_qw;
+/* Context 1 is shared by W blits and the ground detail pass. The texture
+ * itself lives longer than the registers, until its slot is repurposed. */
+static int s_detail_valid, s_detail_at = -1;
 void gsb_ref_written(void) { s_ref_dirty = 1; s_nranges = 0; s_dirty_bytes = 0; }
 
 void gsb_ref_range(const void *p, uint32_t bytes)

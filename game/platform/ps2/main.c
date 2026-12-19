@@ -132,6 +132,9 @@ static void on_field(void)
         rt_log("VU terrain tiles/groups %u/%u material qwords sent/reused %u/%u REF qwords %u snapshots %u W blits %u\n",
                hw_stats.far_tiles, hw_stats.far_groups, hw_stats.material_sent, hw_stats.material_saved,
                hw_stats.ref_qwords, hw_stats.snapshots, hw_stats.w_blits);
+        rt_log("VU wide/local joins %u/%u unchanged tables %u detail setups/reused/neutral batches %u/%u/%u\n",
+               hw_stats.wide_joins, hw_stats.local_joins, hw_stats.material_unchanged,
+               hw_stats.detail_setups, hw_stats.detail_reuse, hw_stats.detail_neutral);
         rt_log("terrain arena conflicts/drains %u/%u total/peak us %u/%u\n",
                hw_stats.arena_conflicts, hw_stats.arena_drains, hw_stats.arena_ticks / 295, hw_stats.arena_max / 295);
         rt_log("terrain mips asked %u, built new/page or palette changed/evicted %u/%u/%u, pages %u, page+palette pairs %u, kept levels given up %u, drawn without levels %u\n", hw_stats.mip_asks,
@@ -159,6 +162,9 @@ static void on_field(void)
             extern u32 g_detail_hits, g_detail_fills, g_detail_tail, g_detail_checks, g_detail_bad;
             rt_log("terrain detail cumulative hits %u fills %u tail %u checks %u bad %u\n",
                    g_detail_hits, g_detail_fills, g_detail_tail, g_detail_checks, g_detail_bad);
+            extern u32 g_near_extra, g_detail_alt, g_tail_single, g_tail_multi, g_tail_large, g_tail_quads;
+            rt_log("terrain cumulative secondary near hits %u alternate single slots %u tail single/multi/large %u/%u/%u quads copied %u\n",
+                   g_near_extra, g_detail_alt, g_tail_single, g_tail_multi, g_tail_large, g_tail_quads);
             extern u32 g_land_repairs, g_land_resets, g_land_edits, g_land_repair_peak;
             rt_log("land cumulative repairs %u tiles %u resets %u peak repair us %u\n",
                    g_land_repairs, g_land_edits, g_land_resets, g_land_repair_peak / 295);
@@ -174,6 +180,8 @@ static void on_field(void)
         rt_log("native VU1/EE polygons %u/%u strip quads %u payload words saved %u palette moves %u page memo hit/miss %u/%u\n",
                hw_stats.model_vu, hw_stats.model_ee, hw_stats.strip_quads, hw_stats.strip_quads*10,
                hw_stats.palette_moves, hw_stats.page_hits, hw_stats.page_misses);
+        extern uint32_t g_light_list_hits, g_light_list_misses;
+        rt_log("model normal cache cumulative hits/misses %u/%u\n", g_light_list_hits, g_light_list_misses);
         extern uint32_t g_render_route[6], g_geometry_route[10];
         rt_log("render cumulative direct/buffered/borrowed words %u/%u/%u software polygon/rect/line %u/%u/%u\n",
                g_render_route[0], g_render_route[1], g_render_route[5], g_render_route[2], g_render_route[3], g_render_route[4]);

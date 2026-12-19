@@ -248,6 +248,7 @@ static void dark_sky_ramp(u32 work, s32 focal, u32 shift)
     const s32 weight = AC3_MIN(32, 80 - peak);
     const s32 step = (24 * (32767 >> (shift - 1))) / focal;
     s32 below = mem_r16s(work + 62) * 32767 / 30720;
+    const s32 horizon = below;
     for (s32 i = 1; i >= 0; --i) {
         const u32 at = work + 46 + 8 * i;
         s32 y = mem_r16s(at);
@@ -257,6 +258,28 @@ static void dark_sky_ramp(u32 work, s32 focal, u32 shift)
             mem_w16(at, (u16)y);
         }
         below = y;
+    }
+    if (g_setting[SET_SMOOTH_SKY]) {
+        /* One dark ramp can span most of the picture while the next
+         * changes by as much in 24 lines. Move only their shared edge.
+         * Use sky coordinates to avoid following screen clipping on rolls.
+         * Fade the adjustment away for nearly flat colours and flashes. */
+        const s32 top = mem_r16s(work + 46), mid = mem_r16s(work + 54);
+        if (top >= mid || mid >= horizon) return;
+        s32 amount = weight;
+        for (u32 band = 0; band < 2; ++band) {
+            s32 delta = 0;
+            for (u32 ch = 0; ch < 3; ++ch) {
+                const u32 at = work + K_BAND_COLOURS + 4 * band + ch;
+                delta += AC3_ABS((s32)mem_r8(at) - (s32)mem_r8(at + 4));
+            }
+            amount = AC3_MIN(amount, delta * 2);
+        }
+        /* Only lengthen the lower ramp. Keep at least the previous
+         * minimum width above it and limit the shift to 75% of the gap. */
+        const s32 target = AC3_MAX(top + step, top + (horizon - top) / 2);
+        if (target < mid)
+            mem_w16(work + 54, (u16)(mid - (mid - target) * (3 * amount) / 128));
     }
 }
 

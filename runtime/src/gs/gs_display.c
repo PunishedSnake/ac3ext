@@ -562,6 +562,7 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
     s_clut_frame = s_use_clock;
     texrep_frame();
     post_frame_start();
+    s_detail_valid = 0;
     imgc_frame();
     static const int widths[4] = { 256, 320, 512, 640 };
     int w = (disp_mode & 0x40) ? 368 : widths[disp_mode & 3];
@@ -759,6 +760,8 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
 static void gs_map_check(void);   /* gs_check.c */
 int gsb_init(void)
 {
+    s_detail_valid = s_far_material_qw = 0;
+    s_detail_at = -1;
     gs_map_check();
     if (AddIntcHandler(INTC_VBLANK_S, vsync_handler, 0) < 0)
         rt_fatal("GS: cannot install vertical blank handler");

@@ -71,6 +71,8 @@ const SettingInfo k_settings[SETTING_COUNT] = {
     [SET_GROUND_DETAIL] = { "GROUND DETAIL", "ground_detail", PAGE_DISPLAY, 2, 0, k_off_on },   /* (runtime/src/gs/gs_detail.c; off by default: see there) */
     [SET_FAR_DETAIL]    = { "FAR DETAIL",    "far_detail",    PAGE_DISPLAY, 2, 1, k_off_on },   /* (VIEW DISTANCE: logic/ports/exe_a/far_terrain.c) */
     [SET_PRECISION]     = { "PRECISION",     "precision",     PAGE_DISPLAY, 3, 0, k_precision },   /* (480 lines: runtime/src/gs/gs_core.c) */
+    [SET_SMOOTH_SKY]    = { "SMOOTH SKY",    "smooth_sky",    PAGE_DISPLAY, 2, 0, k_off_on },
+    [SET_RENDER_BATCH]  = { "RENDER BATCH",  "render_batch",  PAGE_HIDDEN, 128, 127, NULL },
     [SET_DRAWPATH]      = { "DRAW PATH",     "drawpath",      PAGE_HIDDEN,  3, 0, NULL },   /* (debug overlay, runtime/src/gs/gs_core.c) */
     [SET_RESEARCH_MISSION] = { "RESEARCH MISSION", "research_mission", PAGE_HIDDEN, 61, 0, NULL },   /* (test and debug builds: mission_load.c) */
 };

@@ -648,10 +648,67 @@ GTE_INLINE void model_light_stage(CPUState *cpu, uint32_t *flags, int vertex)
     mat_vec(flags, cpu, 2, light[0], light[1], light[2], 1, 1, 1);
 }
 
-GTE_INLINE void model_light_vertex(CPUState *cpu, uint32_t *flags, int vertex)
+/* NCS and NCT depend on C8..C20, constant for one native Lit list.
+ * Tag actual normal values, not guest addresses or normal indices. */
+int g_light_list_cache = 1;
+uint32_t g_light_list_hits, g_light_list_misses;
+typedef struct {
+    uint32_t epoch, xy, z, flags, rgb, mac[3], ir[3];
+} LightResult;
+static LightResult s_lights[64];
+static uint32_t s_light_list;
+
+void gte_light_list(int begin)
 {
-    model_light_stage(cpu,flags,vertex);
-    push_color(flags,cpu);
+    static uint32_t epoch;
+    if (!begin || !g_light_list_cache || !g_light_reuse) {
+        s_light_list = 0;
+        return;
+    }
+    if (!++epoch) {
+        memset(s_lights, 0, sizeof s_lights);
+        epoch = 1;
+    }
+    s_light_list = epoch;
+}
+
+static void model_light_vertex(CPUState *cpu, uint32_t *flags, int vertex)
+{
+    if (!s_light_list) {
+        model_light_stage(cpu, flags, vertex);
+        push_color(flags, cpu);
+        return;
+    }
+    const uint32_t xy = D(2 * vertex), z = D(2 * vertex + 1) & 65535u;
+    LightResult *e = &s_lights[((xy ^ (z * 65537u)) * 0x9E3779B1u) >> 26];
+    if (e->epoch == s_light_list && e->xy == xy && e->z == z) {
+        D(20) = D(21);
+        D(21) = D(22);
+        D(22) = (D(6) & 0xFF000000u) | e->rgb;
+        for (int i = 0; i < 3; ++i) {
+            D(25 + i) = e->mac[i];
+            D(9 + i) = e->ir[i];
+        }
+        ++g_light_list_hits;
+        ++g_geometry_route[3];
+    } else {
+        /* Cache only this normal's saturation flags, never the running
+         * union from the first two vertices of a triple. */
+        uint32_t own = 0;
+        model_light_stage(cpu, &own, vertex);
+        push_color(&own, cpu);
+        e->epoch = s_light_list;
+        e->xy = xy;
+        e->z = z;
+        e->flags = own;
+        e->rgb = D(22) & 0xFFFFFFu;
+        for (int i = 0; i < 3; ++i) {
+            e->mac[i] = D(25 + i);
+            e->ir[i] = D(9 + i);
+        }
+        ++g_light_list_misses;
+    }
+    *flags |= e->flags;
 }
 
 static void model_light(CPUState *cpu, int count)

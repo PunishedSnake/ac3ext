@@ -34,7 +34,9 @@ void gsb_set_view_h(int h) { if (h > 0) s_view_h = (float)h; }
 
 static uint32_t s_detail_px[64 * 64 + 32 * 32 + 16 * 16 + 8 * 8 + 4 * 4 + 2 * 2 + 1];
 static int s_detail_made;
-static int s_detail_at = -1;            /* the block it was loaded at, -1: not loaded */
+static int s_neutral_level = DETAIL_LEVELS;
+int g_detail_context_cache = 1;
+int g_detail_neutral = 1;
 static int s_detail_map;                /* (the map it was loaded under: slot positions move) */
 
 static inline uint32_t detail_hash(int x, int y, int seed)
@@ -77,6 +79,9 @@ static void detail_make(void)
             a = a < 0.0f ? 0.0f : a > 255.0f ? 255.0f : a;
             o[i] = 0x808080u | (uint32_t)(int)(a + 0.5f) << 24;
         }
+        /* Sub-block levels are uploaded as 64 copies of texel zero.
+         * Derive the trailing neutral run from the exact rounded bytes. */
+        if (w >= 8 || (o[0] >> 24) != 128) s_neutral_level = l + 1;
         o += w * w;
         if (w == 1) break;
         const int n = w / 2;
@@ -120,22 +125,9 @@ static int detail_block(void)
     return blk;
 }
 
-/* context 1 for the detail pass over the target being drawn: the detail
- * texture and its levels, Cd x As / 128, the Z test as the ground's
- * without writing Z, alpha kept (FBMSK: the PS1 mask bits stay) */
-static void detail_context(int blk)
+static float s_detail_cut;
+static int detail_lod(void)
 {
-    const HiresTarget *h = &s_hr[s_hr_draw];
-    ad(GS_REG_FRAME_1, GS_SET_FRAME(h->fbp, target_fbw(), psm_at(h->fbp), 0xFF000000u));
-    ad(GS_REG_XYOFFSET_1, GS_SET_XYOFFSET(txx((1024 + h->x) << 4), txy((1024 + h->y) << 4)));
-    ad(GS_REG_SCISSOR_1, s_scissor2 != ~0ull ? s_scissor2 : GS_SET_SCISSOR(0, sxp(h->w) - 1, 0, syp(h->h) - 1));
-    ad(GS_REG_ZBUF_1, GS_SET_ZBUF(ZBUF_FBP, zpsm(), 1));
-    ad(GS_REG_TEST_1, GS_SET_TEST(0, 0, 0, 0, 0, 0, 1, 2));             /* Z: greater or equal */
-    ad(GS_REG_FBA_1, 0);
-    ad(GS_REG_ALPHA_1, GS_SET_ALPHA(1, 2, 0, 2, 0));                    /* (Cd - 0) As + 0 */
-    ad(GS_REG_TEX0_1, GS_SET_TEX0(blk, 1, GS_PSM_32, 6, 6, 1, 1, 0, 0, 0, 0, 0));   /* RGBA, DECAL */
-    ad(GS_REG_MIPTBP1_1, GS_SET_MIPTBP1(blk + k_detail_off[1], 1, blk + k_detail_off[2], 1, blk + k_detail_off[3], 1));
-    ad(GS_REG_MIPTBP2_1, GS_SET_MIPTBP2(blk + k_detail_off[4], 1, blk + k_detail_off[5], 1, blk + k_detail_off[6], 1));
     /* the level: log2(detail texels per pixel) = log2(sz) + log2(k / (128 h s))
      * (the ground page: 64 texels over 2048 units; the detail k/4 of those) */
     static float s_kh = -1.0f;
@@ -144,7 +136,61 @@ static void detail_context(int blk)
         s_kh = s_view_h; s_ks = s_sfy;
         s_k = (int)(log2f(DETAIL_K / (128.0f * s_view_h * ((float)s_sfy / 65536.0f))) * 16.0f);
         s_k = s_k < -2047 ? -2047 : s_k > 2047 ? 2047 : s_k;
+        /* Require one full extra level beyond the first flat mip. This
+         * keeps both trilinear taps neutral despite Q and LOD rounding. */
+        s_detail_cut = exp2f((float)(s_neutral_level + 1) - (float)s_k / 16.0f);
     }
-    ad(GS_REG_TEX1_1, GS_SET_TEX1(0, DETAIL_LEVELS - 1, 1, 5, 0, 0, (unsigned)s_k & 0xFFF));   /* trilinear */
-    ad(GS_REG_CLAMP_1, GS_SET_CLAMP(0, 0, 0, 0, 0, 0));                 /* repeat */
+    return s_k;
+}
+
+typedef struct {
+    uint64_t frame, offset, scissor, zbuf;
+    int block, k;
+} DetailState;
+
+static int detail_changed(DetailState now)
+{
+    static DetailState prev;
+    if (g_detail_context_cache && s_detail_valid &&
+        prev.block == now.block && prev.k == now.k && prev.frame == now.frame &&
+        prev.offset == now.offset && prev.scissor == now.scissor && prev.zbuf == now.zbuf)
+        return 0;
+    prev = now;
+    s_detail_valid = 1;
+    return 1;
+}
+
+/* Context 1 uses CT32 without CLUT reloads. Every varying register is
+ * in the key. A W blit, map change or new picture invalidates it. */
+static void detail_context(int blk, int k)
+{
+    const HiresTarget *h = &s_hr[s_hr_draw];
+    const DetailState now = {
+        GS_SET_FRAME(h->fbp, target_fbw(), psm_at(h->fbp), 0xFF000000u),
+        GS_SET_XYOFFSET(txx((1024 + h->x) << 4), txy((1024 + h->y) << 4)),
+        s_scissor2 != ~0ull ? s_scissor2 : GS_SET_SCISSOR(0, sxp(h->w) - 1, 0, syp(h->h) - 1),
+        GS_SET_ZBUF(ZBUF_FBP, zpsm(), 1), blk, k
+    };
+    if (!detail_changed(now)) {
+#ifdef AC3_NATIVE_PS2
+        ++hw_stats.detail_reuse;
+#endif
+        return;
+    }
+#ifdef AC3_NATIVE_PS2
+    ++hw_stats.detail_setups;
+#endif
+    qword *q = ad_reserve(12);
+    AD_PUT(q, GS_REG_FRAME_1, now.frame);
+    AD_PUT(q, GS_REG_XYOFFSET_1, now.offset);
+    AD_PUT(q, GS_REG_SCISSOR_1, now.scissor);
+    AD_PUT(q, GS_REG_ZBUF_1, now.zbuf);
+    AD_PUT(q, GS_REG_TEST_1, GS_SET_TEST(0, 0, 0, 0, 0, 0, 1, 2));             /* Z: greater or equal */
+    AD_PUT(q, GS_REG_FBA_1, 0);
+    AD_PUT(q, GS_REG_ALPHA_1, GS_SET_ALPHA(1, 2, 0, 2, 0));                    /* (Cd - 0) As + 0 */
+    AD_PUT(q, GS_REG_TEX0_1, GS_SET_TEX0(blk, 1, GS_PSM_32, 6, 6, 1, 1, 0, 0, 0, 0, 0));   /* RGBA, DECAL */
+    AD_PUT(q, GS_REG_MIPTBP1_1, GS_SET_MIPTBP1(blk + k_detail_off[1], 1, blk + k_detail_off[2], 1, blk + k_detail_off[3], 1));
+    AD_PUT(q, GS_REG_MIPTBP2_1, GS_SET_MIPTBP2(blk + k_detail_off[4], 1, blk + k_detail_off[5], 1, blk + k_detail_off[6], 1));
+    AD_PUT(q, GS_REG_TEX1_1, GS_SET_TEX1(0, DETAIL_LEVELS - 1, 1, 5, 0, 0, (unsigned)k & 0xFFF));   /* trilinear */
+    AD_PUT(q, GS_REG_CLAMP_1, GS_SET_CLAMP(0, 0, 0, 0, 0, 0));                 /* repeat */
 }

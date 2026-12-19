@@ -192,6 +192,7 @@ s32  gte_nclip3(u32 s0, u32 s1, u32 s2);            /* SXY0..2 set, NCLIP, MAC0 
 /* Native enhancements (game/platform/gte.c): fast projection with sub-pixel
  * fractions, and the packet side channel that carries them to the GS. */
 extern int gte_fast_on;
+void gte_light_list(int begin);
 void gte_rtpt_group_fast(const u32 g[5], u32 out[7], u16 frac[3]);
 void gte_project_model_fast(const uint32_t *src, uint32_t groups, uint32_t *xy, uint16_t *sz, uint16_t *frac);
 void gte_project_stream_fast(const u32 *src, s32 count, u32 *dst, u16 *frac, int max_slots);

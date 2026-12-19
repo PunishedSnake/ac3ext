@@ -50,6 +50,7 @@ static void w_blit_fmt(int src, int sfbw, int spsm, int dst, int dfbw, int dpsm,
 {
     if (w <= 0 || h <= 0) return;
     ad(GS_REG_TEXFLUSH, 0);
+    s_detail_valid = 0;
     ad(GS_REG_FRAME_1, GS_SET_FRAME(dst, dfbw, dpsm, 0));
     ad(GS_REG_ZBUF_1, GS_SET_ZBUF(ZBUF_FBP, zpsm(), 1));               /* (never written; the pair's group) */
     ad(GS_REG_TEST_1, GS_SET_TEST(0, 0, 0, 0, 0, 0, 1, 1));

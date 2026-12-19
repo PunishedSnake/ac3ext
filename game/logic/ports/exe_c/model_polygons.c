@@ -93,6 +93,10 @@ u32 model_polygon_list(u32 work, bool quad, u32 colourPath)
     u32 pk[12];
     /* a command word at packet offset off (4..48): the guest packet, or pk */
     void pw(u32 off, u32 v) { if (native) pk[(off - 4) >> 2] = v; else mem_w32(packet + off, v); }
+    /* Lit lists never modify the light or colour matrices or background.
+     * Scope reuse to this loop, including culled faces and local flushes. */
+    const bool light_list = native && colourPath == Lit && count > 1;
+    if (light_list) gte_light_list(1);
     const u32 stride = colourPath == Lit ? 24u : quad ? 36u : 32u;
     for (s32 i = 0; i < count; ++i) {
         const u32 polygon = list + 4 + ((u32)(i)) * stride;
@@ -277,6 +281,7 @@ u32 model_polygon_list(u32 work, bool quad, u32 colourPath)
         }
         packet += quad ? 52u : 40u;
     }
+    if (light_list) gte_light_list(0);
     mem_w32(work + 4, packet);
     return count > 0 ? 0u : list;
 }

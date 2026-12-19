@@ -542,6 +542,8 @@ static void imgc_layout(void);
 static void imgc_reset(void);
 static void texcache_reset(void)
 {
+    s_detail_at = -1;
+    s_detail_valid = 0;
     imgc_layout();
     imgc_reset();
     for (int i = 0; i < TEXC_SLOTS_MAX; i++) s_slots[i].valid = 0;

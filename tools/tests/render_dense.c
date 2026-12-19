@@ -15,6 +15,7 @@ u8 *g_mem_ram = ram, *g_mem_scratch = scratch;
 u16 g_model_frac[256];
 #include "logic/ports/exe_c/terrain_tiles.c"
 struct ac3_state g_ac3;
+#include "logic/settings.c"
 void tv_note_entry(u32 entry, s32 x, s32 z) {}
 int gte_terrain_tag;
 s32 gte_x_squeeze = 65536, gte_fog_shift;
@@ -298,7 +299,22 @@ static void lighting(void)
         }
         if (i % 5 == 0) { input[2] = input[0]; input[3] = input[1] ^ 0xffff0000u; }
         if (i % 7 == 0) { input[4] = input[2]; input[5] = input[3]; }
-        for (int triple = 0; triple < 2; ++triple) {
+        if (i % 11 == 0) { input[4] = input[0]; input[5] = input[1] ^ 0xAAAA0000u; }
+        /* Carry the normal across a lighting change at a list boundary. */
+        if (i % 13 < 2) input[0] = input[1] = 0;
+        gte_light_list(1);
+        for (int pass = 0; pass < 4; ++pass) {
+            const int triple = pass == 1 || pass == 2;
+            if (pass == 2) {
+                input[6] ^= 0xA5000000u;
+                input[20] ^= 0x5555u;
+                input[21] ^= 0xAAAAu;
+                input[22] ^= 0xFFFFFFFFu;
+            }
+            if (pass == 3) {
+                input[0] = input[4];
+                input[1] = input[5];
+            }
             memcpy(g_gte_file, input, sizeof input);
             gte_op_slow(triple ? 0xD80420u : 0xC8041Eu);
             memcpy(ref, g_gte_file, sizeof ref);
@@ -307,7 +323,13 @@ static void lighting(void)
             else gte_k_C8041E();
             assert(!memcmp(ref, g_gte_file, sizeof ref));
         }
+        gte_light_list(0);
+        memcpy(g_gte_file, input, sizeof input);
+        gte_k_C8041E();
+        assert(!memcmp(ref, g_gte_file, sizeof ref));
     }
+    extern uint32_t g_light_list_hits, g_light_list_misses;
+    assert(g_light_list_hits >= 50000 && g_light_list_misses >= 50000);
 }
 
 static void colours(void)
@@ -344,6 +366,17 @@ static void colours(void)
     dark_sky_ramp(w, 256, 2);
     assert(mem_r16s(w + 54) == -1535 && mem_r16s(w + 46) == -3070);
     assert(!mem_r16(w + 62));
+    g_setting[SET_SMOOTH_SKY] = 1;
+    mem_w16(w + 46, (u16)-8192);
+    dark_sky_ramp(w, 256, 2);
+    assert(mem_r16s(w + 46)==-8192 && mem_r16s(w + 54)==-3455 && !mem_r16(w + 62));
+    assert(mem_r32(w + 252)==0x202020);
+    mem_w32(w + 252, 0x303030);
+    mem_w16(w + 54, (u16)-1535);
+    dark_sky_ramp(w, 256, 2);
+    assert(mem_r16s(w + 54)==-1535);
+    mem_w32(w + 252, 0x202020);
+    g_setting[SET_SMOOTH_SKY] = 0;
     s32 prev = -1535;
     for (int level = 48; level <= 80; ++level) {
         mem_w32(w + 248, level);
@@ -361,10 +394,65 @@ static void colours(void)
     g_view_distance = 0;
 }
 
+/* A 24 by 16 patch with four quads per tile. The first list stays
+ * live while the second replays every key. No victim may touch it. */
+static int dense_patch(int wide)
+{
+    int slots[384], held = 0;
+    g_near_wide = wide;
+    memset(s_nvc, 0, sizeof s_nvc);
+    memset(s_nvc_pins, 0, sizeof s_nvc_pins);
+    for (int list = 0; list < 2; ++list) {
+        for (int i = 0; i < 384; ++i) {
+            const NvCache tile = {i % 24 - 12, i / 24 - 8, 0x123400 + (i % 7) * 64, 42};
+            int hit;
+            const int id = near_cache_slot(tile, cache_span(4), &hit);
+            if (!list) {
+                slots[i] = id;
+                assert(!hit);
+                if (id < 0) continue;
+                assert(!cache_pinned(id));
+                s_nvc[id] = tile;
+                ++held;
+            } else {
+                assert(id == slots[i] && hit == (id >= 0));
+                if (id < 0) continue;
+                assert(!memcmp(&s_nvc[id], &tile, sizeof tile));
+            }
+            s_nvc_pins[list][id >> 5] |= near_pin_mask(id, 1);
+        }
+    }
+    memset(s_nvc_pins, 0, sizeof s_nvc_pins);
+    memset(s_nvc, 0, sizeof s_nvc);
+    return held;
+}
+
 static void detail_lifetime(void)
 {
     const NvCache tile = {-3, 7, 42, 1};
     int cached;
+    for (u32 n = 1; n <= 64; ++n) {
+        const u32 span = cache_span(n);
+        assert(span * NVC_Q >= n && span <= 16 && !(span & (span - 1)));
+    }
+    for (u32 span = 1; span <= 16; span *= 2) {
+        memset(s_nvc, 0, sizeof s_nvc);
+        memset(s_nvc_pins, 0, sizeof s_nvc_pins);
+        g_near_wide = 0;
+        for (int i = 0; i < 4; ++i) {
+            int id = near_cache_slot(tile, span, &cached);
+            assert(id >= 0 && !cached && !(id & (span - 1)));
+            s_nvc_pins[i & 1][id >> 5] |= 1u << ((id + span - 1) & 31);
+        }
+        assert(near_cache_slot(tile, span, &cached) < 0);
+        g_near_wide = 1;
+        int id = near_cache_slot(tile, span, &cached);
+        assert(id >= 0 && !cached);
+        for (u32 j = 0; j < span; ++j) s_nvc[id + j] = tile;
+        memset(s_nvc_pins, 0, sizeof s_nvc_pins);
+        assert(near_cache_slot(tile, span, &cached) == id && cached);
+    }
+    memset(s_nvc, 0, sizeof s_nvc);
     int slot = near_cache_slot(tile, 8, &cached);
     assert(slot >= 0 && !(slot & 7) && !cached);
     for (int j = slot; j < slot+8; ++j) s_nvc[j] = tile;
@@ -376,24 +464,60 @@ static void detail_lifetime(void)
     assert(near_cache_slot(tile, 8, &cached) < 0 && !cached);
     memset(s_nvc_pins, 0, sizeof s_nvc_pins);
 
-    DetailTag tags[256] = {0}, key = {1, 1, 42, 2, 3, 37, -5, 6};
+    /* Competing one-quad tiles. A tag hit in a later probe beats a
+     * reusable but stale primary once this arena has retired. */
+    s_detail_frame = 1;
+    g_detail_wide = 0;
+    DetailCell *first = detail_single(0, -32, 16, 42, 3, 2);
+    assert(first);
+    first->frame = 1;
+    assert(!detail_single(0, -32, 16, 42, 3, 2));
+    g_detail_wide = 1;
+    DetailCell *alt = detail_single(0, -32, 16, 42, 3, 2);
+    assert(alt && alt != first);
+    *alt = (DetailCell){.x=-32, .z=16, .addr=42, .gen=s_nvc_gen, .frame=1, .index=3, .level=2};
+    for (int i = 0; i < 2; ++i) {
+        DetailCell *other = detail_single(0, -32, 16, 42, 3, 2);
+        assert(other && other != first && other != alt);
+        other->frame = 1;
+    }
+    assert(!detail_single(0, -32, 16, 42, 3, 2));
+    assert(detail_single(1, -32, 16, 42, 3, 2));
+    ++s_detail_frame;
+    assert(detail_single(0, -32, 16, 42, 3, 2) == alt);
+    assert(detail_single(0, -32, 16, 42, 4, 2) == first);
+
+    DetailTag tags[NVC] = {0}, key = {1, 1, 42, 3, 2, 37, -5, 6};
     int hit;
-    int id = detail_slot(tags, key, 8, &hit);
-    assert(id >= 0 && !(id & 7) && !hit);
-    for (int i = 0; i < 8; ++i) tags[id+i] = key;
-    assert(detail_slot(tags, key, 8, &hit) != id && !hit);
+    int id = detail_slot(tags, key, 16, &hit);
+    assert(id >= 0 && !(id & 15) && !hit);
+    for (int i = 0; i < 16; ++i) tags[id+i] = key;
+    assert(detail_slot(tags, key, 16, &hit) != id && !hit);
     ++key.frame;
-    assert(detail_slot(tags, key, 8, &hit) == id && hit);
+    assert(detail_slot(tags, key, 16, &hit) == id && hit);
     ++tags[id+6].gen;
-    detail_slot(tags, key, 8, &hit);
+    detail_slot(tags, key, 16, &hit);
     assert(!hit);
-    for (int i = 0; i < 256; ++i) tags[i].frame = key.frame;
-    assert(detail_slot(tags, key, 8, &hit) == -1 && !hit);
+    for (int i = 0; i < NVC; ++i) tags[i].frame = key.frame;
+    assert(detail_slot(tags, key, 16, &hit) == -1 && !hit);
 }
 
 #include "render_records.h"
 int main(void)
 {
+    settings_defaults();
+    assert(g_setting[SET_RENDER_BATCH] == 127 && !g_setting[SET_SMOOTH_SKY]);
+    assert(!g_setting[SET_TEXCACHE]);
+    assert(settings_parse_line("render_batch=0") && !g_setting[SET_RENDER_BATCH]);
+    assert(settings_parse_line("smooth_sky=1") && g_setting[SET_SMOOTH_SKY]);
+    char cfg[1024];
+    assert(settings_format(cfg, sizeof cfg) < sizeof cfg - 1);
+    assert(strstr(cfg, "render_batch=0\n") && strstr(cfg, "smooth_sky=1\n"));
+    settings_defaults();
+    const int base = dense_patch(0);
+    const int wide = dense_patch(1);
+    assert(base <= 256 && wide > base);
+    printf("4-quad patch, pinned on replay out of 384: baseline %d, wide %d\n", base, wide);
     detail_lifetime();
     record_tests();
     s_nvc_pins[0][7] = 0x80000001u;
@@ -491,5 +615,5 @@ int main(void)
     assert(model_area(0, 10, 5, 0x100, 0x100, 0x180) > 0);
     assert(model_area(0, 5, 10, 0x100, 0x180, 0x100) < 0);
     assert(model_area(0, 10, 5, 0, 0, 0x80) == 0);
-    puts("Dense terrain, streams, winding and 100000 lighting comparisons passed");
+    puts("Dense terrain, streams, winding and 250000 lighting comparisons passed");
 }

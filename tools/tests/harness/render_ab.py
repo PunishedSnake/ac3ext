@@ -16,17 +16,29 @@ SCENES = {"turn": 7300, "dive": 7100, "fire": 7900, "legacy": 6860}
 LEGACY = "texcache terrain_variety mipmaps terrain_draw far_detail".split()
 
 
-def settings(scene, distance):
+def settings(scene, distance, batch=None):
     cfg = dict(line.split("=", 1) for line in (HERE/"user.cfg").read_text().splitlines()
                if "=" in line and not line.startswith("#"))
     cfg.update(language="0", language_menu="0", view_distance={"4x":"1", "8x":"2", "16x":"3"}[distance])
+    if batch is not None:
+        cfg.update(render_batch=str(batch), smooth_sky="0", texcache="0", mipmaps="1",
+                   terrain_draw="1", terrain_variety="2", far_detail="1",
+                   ground_detail="0" if scene == "legacy" else "1")
     if scene == "legacy":
         cfg.update({k: "0" for k in LEGACY}, view_distance="0")
     return [arg for k, v in cfg.items() for arg in ("--set", k+"="+v)]
 
 
-def validate(out, field):
+def validate(out, field, batch=None):
     log = (out/"pcsx2.log").read_text(errors="replace")
+    if batch is not None:
+        if (out/"AC3LOG.TXT").exists():
+            log += "\n" + (out/"AC3LOG.TXT").read_text(errors="replace")
+        applied = re.findall(r"settings: render_batch (\d+) smooth_sky (\d+)", log)
+        if not applied or any(pair != (str(batch), "0") for pair in applied):
+            raise ValueError(f"unconfirmed batch {batch} in {out}")
+    if re.search(r"(?:near|terrain detail) cumulative .*? bad [1-9]", log):
+        raise ValueError(f"terrain cache mismatch in {out}")
     if re.search(r"FATAL|gs check:|GTE check: command|\b[1-9]\d* differ\b", log):
         raise ValueError(f"runtime check failed in {out}")
     for name, size in (("RAM", 2097152), ("VRAM", 1048576)):
@@ -63,18 +75,25 @@ def run_pair(args):
         field = SCENES[scene]
         script = HERE/"scripts"/("TESTPAD_" + ("thr2" if scene=="legacy" else scene) + ".txt")
         targets = []
-        for label, elf in (("base",args.base), ("candidate",args.candidate)):
+        masks = args.batch or (None, None)
+        for label, elf, mask in (("base",args.base,masks[0]), ("candidate",args.candidate,masks[1])):
+            overrides = settings(scene, args.distance, mask)
             out = root/scene/label
             out.mkdir(parents=True)
             (out/"elf.sha256").write_text(hashlib.sha256(elf.read_bytes()).hexdigest()+"\n")
-            (out/"overrides.txt").write_text("\n".join(settings(scene, args.distance)[1::2])+"\n")
+            (out/"overrides.txt").write_text("\n".join(overrides[1::2])+"\n")
             with tempfile.TemporaryDirectory(dir=root) as tmp:
                 work = Path(tmp)/"game"
                 shutil.copytree(game, work)
+                # Isolate this run from previous boots in the supplied copy.
+                if mask is not None:
+                    (work/"AC3LOG.TXT").unlink(missing_ok=True)
                 subprocess.run([sys.executable,GOLD,"run","--game",work,"--pcsx2",emulator,
                                 "--script",script,"--fields",str(field),"--elf",elf.resolve(),
-                                "--out",out,"--timeout",str(args.timeout),*settings(scene, args.distance)], check=True)
-            targets.append(validate(out, field))
+                                "--out",out,"--timeout",str(args.timeout),*overrides], check=True)
+                if mask is not None and (work/"AC3LOG.TXT").is_file():
+                    shutil.copyfile(work/"AC3LOG.TXT", out/"AC3LOG.TXT")
+            targets.append(validate(out, field, mask))
         result = subprocess.run([sys.executable,GOLD,"compare",root/scene/"base",root/scene/"candidate",
                                  "--tolerance","0","--threshold","0"])
         # The image comparator discards bit 15, which matters in RAM and
@@ -95,8 +114,13 @@ if __name__ == "__main__":
     p.add_argument("--scene", action="append", choices=SCENES)
     p.add_argument("--distance", choices=("4x","8x","16x"), default="4x",
                    help="enhanced scenes only. Use 8x for the handoff stress test")
+    p.add_argument("--batch", type=int, nargs=2, metavar=("BASE", "CANDIDATE"),
+                   help="compare two render_batch masks (0..127) with Pages and smooth sky off")
     p.add_argument("--timeout", type=int, default=600)
     try:
-        run_pair(p.parse_args())
+        args = p.parse_args()
+        if args.batch and any(mask < 0 or mask > 127 for mask in args.batch):
+            p.error("each batch mask must be in 0..127")
+        run_pair(args)
     except (OSError, KeyError, ValueError, subprocess.CalledProcessError) as e:
         sys.exit(str(e))

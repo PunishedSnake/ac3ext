@@ -1,5 +1,68 @@
 # Handoff: taking over AC3ext development
 
+## Renderer batch on top of 48486df
+
+For Claude Opus 5.5 and the next hardware pass. Use the existing renderer
+and [its contract](RENDER_CONTRACT.md). Keep Pages, the half-texel seam
+fix, the single flight list and the local grid repair. The last supplied
+night log predates the grid repair. It ended with 24,298 near pin
+conflicts and 51,142 far tail attempts. Neither number counts dropped
+draws. The 22:20:12 GS capture showed 125 repeated detail setups out of
+126. A GS dump cannot establish EE frame time.
+
+The new ELF defaults to `render_batch=127` in AC3EXT.CFG. To isolate
+one optimization, use the value in the last column and reboot. Zero
+selects all reference policies in the same build. The shared storage
+layout, invalidation fixes and instrumentation remain in both modes.
+
+| Bit value | Change | All except this bit |
+| ---: | --- | ---: |
+| 1 | Reuse unchanged GS ground detail context 1 state | 126 |
+| 2 | Join compatible consecutive VU1 launches and extend local material runs | 125 |
+| 4 | Use four-quad near allocations and eight probes across pinned lists | 123 |
+| 8 | Probe alternate single and multi-quad far detail slots before copying | 119 |
+| 16 | Skip fully neutral detail multiplies when safe | 111 |
+| 32 | Upload only changed live VU1 material slots | 95 |
+| 64 | Reuse identical transformed normals within a native Lit list | 63 |
+
+The default ground detail setting stays off. With it on, H=256 and 2x
+scale, the neutral cutoff is 262,144 units, beyond the usual near pass.
+Zero neutral batches are expected there. A shorter threshold would remove
+visible detail. The optional **Display > Smooth Sky** (`smooth_sky=1`)
+redistributes the two upper dark gradients at enhanced view distances.
+It keeps the horizon and colours fixed, fades out on bright skies and
+adds no strips. It cannot remove all quantization. Compare separately
+during rolls, flashes and transitions.
+
+### Verification and next measurements
+
+1. Run `python3 tools/tests/selftest.py` and the two host render checks
+   in the build workflow. On Linux the synthetic 384-tile replay retained
+   249 tiles with reference allocation and 369 with the wider policy.
+   The tests cover all 65,536 material masks with fresh and persistent VU
+   memory, 250,000 lighting comparisons, pinning and partial replacement.
+2. Run the [scripted comparison](../tools/tests/harness/RENDER_AB.md)
+   with `--batch 0 127` at 4x and 8x. Review RAM, VRAM and all targets.
+   This environment lacked a prepared game and PCSX2. Game parity, HUD
+   stability and frame-time changes still need measurement.
+3. For timing use the regular logging ELF. Fly the same night approach,
+   destroy the chimney and replay the undo. Start with `view_distance=1`,
+   `texcache=0`, `mipmaps=1`, `smooth_sky=0` and identical precision and
+   dither. Test ground detail off and on with both masks. Check for the
+   complete HUD, aircraft, red seams and menu tint after returning.
+4. Compare equal-length warm windows. Read active, build and submit times
+   alongside VU tiles/groups, wide/local joins, material qwords sent/reused,
+   unchanged tables and detail setups/reused/neutral batches. Subtract
+   consecutive cumulative lines for near pins, secondary hits, alternate
+   single slots, tail single/multi/large, copied quads, model normal
+   hits/misses and land repairs. Inspect the same-frame world breakdown
+   for peaks. Treat any nonzero cache mismatch or DMA warning as a failure.
+   Time on real PS2 with the console build. It disables logging.
+
+Compatibility remains for game-visible GTE registers, ordering, VRAM and
+software fallbacks. This batch keeps the established distance and draw
+order and does not change the Images cache policy.
+
 ## City destruction after d2fc7fd
 
 Red outlines confirmed fixed. Keep the half-texel correction. AC3LOG(5)

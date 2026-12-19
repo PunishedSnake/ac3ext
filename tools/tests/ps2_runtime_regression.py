@@ -16,15 +16,47 @@ def region(text, start, end):
     return text[text.index(start):text.index(end, text.index(start))]
 
 
-def run(cc, directory, name, body):
+def run(cc, directory, name, body, libs=()):
     c = Path(directory) / (name + ".c")
     exe = Path(directory) / name
     c.write_text(body, encoding="utf-8")
-    subprocess.run(cc + ["-std=c11", "-O2", str(c), "-o", str(exe)], check=True)
+    subprocess.run(cc + ["-std=c11", "-O2", str(c), "-o", str(exe)] + list(libs), check=True)
     subprocess.run([str(exe)], check=True, timeout=30)
 
 
+def check_batch_harness():
+    import struct
+    from harness.render_ab import settings, validate
+    for scene in ("turn", "legacy"):
+        for mask in (0, 95, 127):
+            options = settings(scene, "8x", mask)
+            cfg = dict(s.split("=") for s in options[1::2])
+            assert cfg["smooth_sky"] == cfg["texcache"] == "0"
+            assert cfg["render_batch"] == str(mask)
+            assert cfg["ground_detail"] == cfg["mipmaps"] == ("0" if scene == "legacy" else "1")
+            assert cfg["view_distance"] == ("0" if scene == "legacy" else "2")
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp)
+        (out/"pcsx2.log").write_text("")
+        (out/"RAM_1.BIN").write_bytes(bytes(2097152))
+        (out/"VRAM_1.BIN").write_bytes(bytes(1048576))
+        (out/"TARGET_1_0.BIN").write_bytes(struct.pack("<4sHH8xH", b"AC3T", 1, 1, 0))
+        log = out/"AC3LOG.TXT"
+        applied = "settings: render_batch 127 smooth_sky 0\n"
+        log.write_text(applied)
+        assert validate(out, 1, 127) == ["TARGET_1_0.BIN"]
+        for body in ("", applied.replace("127", "0"), applied.replace("sky 0", "sky 1"),
+                     applied + "terrain detail cumulative hits 5 checks 1 bad 1"):
+            log.write_text(body)
+            try:
+                validate(out, 1, 127)
+            except ValueError:
+                continue
+            raise AssertionError("accepted invalid batch log")
+
+
 def main():
+    check_batch_harness()
     cc = shlex.split(os.environ.get("CC", "cc"))
     hooks = source("runtime/src/gpu/gpu_hooks.c")
     native = source("runtime/src/gs/gs_native.c")
@@ -455,6 +487,41 @@ int main(void){
 }
 """)
         far = source("runtime/src/gs/gs_vu1_far.c")
+        detail = source("runtime/src/gs/gs_detail.c")
+        run(cc, tmp, "detail_state", include + source("game/include/ac3/far_vu.h") + r"""
+#include <math.h>
+static int s_detail_valid, s_sfy=131072;
+""" + region(detail, "static float s_view_h", "/* the level's block")
+        + region(detail, "static float s_detail_cut", "/* Context 1 uses")
+        + region(far, "static int vuf_neutral", "static void vuf_batch") + r"""
+int main(void) {
+    detail_make();
+    assert(s_neutral_level==4);
+    assert(detail_lod()==-208 && s_detail_cut==262144.0f);
+    gsb_set_view_h(128);
+    assert(detail_lod()==-192 && s_detail_cut==131072.0f);
+    s_sfy=65536;
+    assert(detail_lod()==-176 && s_detail_cut==65536.0f);
+    DetailState a={1,2,3,4,5,6};
+    assert(detail_changed(a) && !detail_changed(a));
+#define CHANGE(member) do { ++a.member; assert(detail_changed(a) && !detail_changed(a)); } while(0)
+    CHANGE(offset); CHANGE(frame); CHANGE(scissor); CHANGE(zbuf); CHANGE(block); CHANGE(k);
+    s_detail_valid=0;
+    assert(detail_changed(a));
+    g_detail_context_cache=0;
+    assert(detail_changed(a) && detail_changed(a));
+    FarVuFrame f={0};
+    f.r[2][0]=1;
+    float v[8]={0,0,0,1, -3,1,2,1};
+    FarVuTile t[2]={{.nv=2,.verts=v,.o={0,0,66000}}, {.nv=2,.verts=v,.o={0,0,65540}}};
+    assert(vuf_neutral(&f,t,2,s_detail_cut,0));
+    assert(!vuf_neutral(&f,t,2,s_detail_cut,1));
+    t[1].packed=1;
+    assert(!vuf_neutral(&f,t,2,s_detail_cut,0));
+    t[1].packed=0; v[4]=-4;
+    assert(!vuf_neutral(&f,t,2,s_detail_cut,0));
+}
+""", libs=("-lm",))
         run(cc, tmp, "material_reuse", include + r"""
 #define VUF_MATS 8
 #define VUF_MATQ 8
@@ -463,7 +530,7 @@ static int s_far_material_qw;
 #define VUF_MAT0 13
 typedef struct { uint64_t lo, hi; } qword;
 """ + region(source("runtime/src/gs/gs_core.c"), "#define VIF_NOP", "#define DMA_TAG")
-        + region(far, "static int vuf_material_upload", "static void vuf_batch") + r"""
+        + region(far, "static unsigned char s_vuf_last", "static int vuf_neutral") + r"""
 int main(void) {
     unsigned char table[2048]={0};
     assert(vuf_material_upload(table,128)==128);
@@ -476,26 +543,47 @@ int main(void) {
     s_far_material_qw=0;
     assert(vuf_material_upload(table,8)==8);
     assert(vuf_material_upload(table,16)==16);
+    assert(vuf_material_delta(table,0x8005)==0x8005);
+    assert(vuf_material_delta(table,0x8005)==0);
+    table[128]^=1;
+    assert(vuf_material_delta(table,2)==2);
+    assert(vuf_material_delta(table,7)==0);
+    table[2047]^=1;
+    assert(vuf_material_delta(table,0x8007)==0x8000);
+    s_far_material_qw=0;
+    assert(vuf_material_delta(table,7)==7);
+    assert(vuf_material_upload(table,16)==16);
+    assert(vuf_material_delta(table,3)==3);
     /* Replay every mask in the two eight-slot tables. Include runs
        longer than the hole before them to exercise overlapping moves. */
     qword original[142], packet[142], vu[141];
     for (int i=0;i<142;++i) original[i]=(qword){i+11,i+21};
-    for (unsigned mask=0;mask<65536;++mask) {
-        memcpy(packet,original,sizeof packet);
-        memset(vu,0,sizeof vu);
-        int n=vuf_pack(packet,128,mask);
-        assert(n>=14 && n<=142);
-        for (int i=0;i<n;) {
-            uint32_t cmd=packet[i++].hi>>32;
-            unsigned dest=cmd&1023, count=(cmd>>16)&255;
-            assert((cmd>>24)==0x6c && dest+count<=141 && i+count<=n);
-            memcpy(vu+dest,packet+i,count*sizeof(qword));
-            i+=count;
-        }
-        for (int i=0;i<141;++i) {
-            if (i<13 || (mask & (1u<<((i-13)/8))))
-                assert(!memcmp(vu+i,original+1+i,sizeof(qword)));
-            else assert(!vu[i].lo && !vu[i].hi);
+    for (int sparse=0;sparse<=1;++sparse) {
+        for (unsigned mask=0;mask<65536;++mask) {
+            /* Vary one physical qword even while its slot is inactive.
+             * Simulate clobbering VU memory between terrain runs. */
+            if (sparse) original[14 + mask%128].hi ^= mask;
+            if (!sparse || !(mask%257)) {
+                s_far_material_qw=0;
+                memset(vu,0,sizeof vu);
+            }
+            memcpy(packet,original,sizeof packet);
+            unsigned writes = sparse ? vuf_material_delta(packet+14,mask) : mask;
+            assert(!(writes & ~mask));
+            int n=vuf_pack(packet,128,writes);
+            assert(n>=14 && n<=142);
+            for (int i=0;i<n;) {
+                uint32_t cmd=packet[i++].hi>>32;
+                unsigned dest=cmd&1023, count=(cmd>>16)&255;
+                assert((cmd>>24)==0x6c && dest+count<=141 && i+count<=n);
+                memcpy(vu+dest,packet+i,count*sizeof(qword));
+                i+=count;
+            }
+            for (int i=0;i<141;++i) {
+                if (i<13 || (mask & (1u<<((i-13)/8))))
+                    assert(!memcmp(vu+i,original+1+i,sizeof(qword)));
+                else if (!sparse) assert(!vu[i].lo && !vu[i].hi);
+            }
         }
     }
 }
@@ -534,13 +622,24 @@ static int s_vuf_near, batches, total;
 static void vuf_batch(RasterState *r, const FarVuFrame *f, const FarVuTile *tiles, int n) {
     assert(f->nmat && f->nmat<=8);
     ++batches;
-    for(int i=0;i<n;++i) total+=tiles[i].nq;
+    for(int i=0;i<n;++i) {
+        total+=tiles[i].nq;
+        const uint32_t *q=tiles[i].quads;
+        for(uint32_t k=0;k<tiles[i].nq;++k,q+=FAR_VU_QUAD_WORDS) {
+            unsigned id=q[8]&255;
+            assert(id<f->nmat && f->mat_key[id]==((q[1]&0xffff0000u)|(q[2]>>16)));
+            assert(f->mat_op[id]==((q[4]>>24)&3));
+        }
+    }
 }
-""" + far[far.rindex("void gsb_vu_far("):] + r"""
+#define VUF_CHUNK 24
+""" + far[far.rindex("int g_vu_join_local"):] + r"""
 int main(void) {
     FarVuFrame f={0};
     uint32_t q[10*FAR_VU_QUAD_WORDS]={0};
     for(int i=0;i<10;++i) q[i*FAR_VU_QUAD_WORDS+2]=i<<16;
+    assert(far_material_run(&f,q,q,10)==8);
+    assert(far_material_run(&f,q+72,q+72,2)==2);
     FarVuTile t[4]={0};
     for(int i=0;i<4;i++){ t[i].quads=q; t[i].nq=4; t[i].local_mats=1; }
     t[2].nq=10;
@@ -564,6 +663,23 @@ int main(void) {
     batches=total=0;
     gsb_vu_far(NULL,&f,t,2);
     assert(batches==2 && total==2);
+    t[1].quads=q;
+    t[1].nq=4;
+    batches=total=0;
+    gsb_vu_far(NULL,&f,t,2);
+    assert(batches==1 && total==5);
+    /* Append an ID without modifying the input, then reject a conflicting
+       ID after a tentative append. */
+    FarVuTile next={.quads=q,.nq=3};
+    far_material_run(&f,q,q,4);
+    f.nmat=1;
+    assert(vuf_join(&f,&next) && f.nmat==3 && f.mat_key[2]==2);
+    f.nmat=1;
+    q[2*9+8]=0;
+    assert(!vuf_join(&f,&next) && f.nmat==1);
+    q[2*9+8]=2;
+    g_vu_join_local=0;
+    assert(!vuf_join(&f,&next) && f.nmat==1);
 }
 """)
         mesh = source("game/logic/ports/exe_a/far_mesh.c")
@@ -738,7 +854,9 @@ typedef uint32_t u32;
 typedef int32_t s32;
 typedef int16_t s16;
 #define FAR_VU_QUAD_WORDS 9
-#define NVC_Q 8
+typedef uint8_t u8;
+typedef uint16_t u16;
+""" + region(terrain, "#define NVC 512", "typedef struct { s32 tx, tz;") + r"""
 typedef struct { u32 addr; } FtModel;
 static FtModel s_model[2];
 typedef struct { u32 nq; const u32 *quads; } FarVuTile;
@@ -751,7 +869,7 @@ static void vary_quad(const FtModel *m,u32 *d) { d[0] += builds; }
 static void display_far_range(void *p,u32 b) { ++writes; }
 """ + region(terrain, "/* A one-quad cell would", "static FarVuTile s_vtile") + r"""
 int main(void) {
-    g_dense_cache=0;
+    g_detail_wide=g_dense_cache=0;
     u32 in[64*9]={0}, end=100;
     FarVuTile t={2,in};
     s_detail_frame=1;
@@ -776,7 +894,7 @@ int main(void) {
     t.quads=in;
     vary_detail(&t,0,0,&end);
     assert(t.quads!=first && builds==4 && writes==2);
-    g_far_detail_cache=g_dense_cache=1;
+    g_detail_wide=g_far_detail_cache=g_dense_cache=1;
     t.nq=37;
     ++s_detail_frame;
     for (int i=0;i<2;++i) {
@@ -792,6 +910,28 @@ int main(void) {
         vary_detail(&t,i,1,&end);
         assert(t.quads[0]==5+i && builds==6 && writes==4);
     }
+    /* Force primary line collisions, then hit both lines after retirement. */
+    t.nq=1;
+    s_cell[1].x=32;
+    ++s_detail_frame;
+    const u32 *held[2];
+    for(int i=0;i<2;++i) {
+        t.quads=in;
+        vary_detail(&t,i,1,&end);
+        held[i]=t.quads;
+    }
+    assert(held[0]!=held[1] && *held[0]==7 && *held[1]==8 && g_detail_alt==1);
+    assert(s_detail_dirty[0]&1);
+    ++s_detail_frame;
+    for(int i=1;i>=0;--i) {
+        t.quads=in;
+        vary_detail(&t,i,1,&end);
+        assert(t.quads==held[i] && builds==8);
+    }
+    g_detail_wide=0;
+    t.quads=in;
+    vary_detail(&t,1,1,&end);
+    assert(g_tail_single==1 && *held[0]==7 && *held[1]==8);
 }
 """)
         run(cc, tmp, "terrain_chunks", include + r"""
@@ -853,6 +993,14 @@ int main(void)
         assert(dst[9*i]==src[0]+i*24*0x01010101u);
         assert(dst[9*i+8]==0x205+i*24*256);
     }
+    for(int i=0;i<3;i++) tiles[i]=(FarVuTile){src,11,104,0,0};
+    assert(vuf_group(tiles,3,24,&total)==2 && total==22);
+    assert(vuf_group(tiles,3,12,&total)==1);
+    g_vu_wide_groups=0;
+    assert(vuf_group(tiles,3,24,&total)==1);
+    g_vu_wide_groups=1;
+    tiles[0].nv=tiles[1].nv=105;
+    assert(vuf_group(tiles,3,24,&total)==1);
     _Alignas(16) uint32_t words[8];
     for (int detail = 0; detail <= 1; ++detail) {
         uint32_t chunk = detail ? VUF_CHUNK_D : VUF_CHUNK;

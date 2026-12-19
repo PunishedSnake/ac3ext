@@ -59,6 +59,8 @@ enum SettingId {
     SET_PRECISION,       /* 0 16-bit colour and Z, 1 24-bit Z, 2 32-bit colour (480 lines: runtime/src/gs/gs_core.c) */
     SET_DRAWPATH,        /* (debug, not on a page) 0 off, 1 tint by draw path, 2 by texture source (runtime/src/gs/gs_core.c) */
     SET_RESEARCH_MISSION,/* (test and debug builds, not on a page) 0 off, n: every mission load loads mission n - 1 (mission_load.c) */
+    SET_SMOOTH_SKY,      /* rebalance the two upper dark-sky gradients */
+    SET_RENDER_BATCH,    /* diagnostic bit mask, see docs/RENDER_CONTRACT.md */
     SETTING_COUNT
 };
 
