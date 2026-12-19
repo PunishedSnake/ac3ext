@@ -220,9 +220,8 @@ static u32 s_nbands;
 typedef struct { s32 tx, tz; u32 addr, gen; } NvCache;
 static NvCache s_nvc[NVC];
 static u32 s_near_data[NVC * NVC_Q][FAR_VU_QUAD_WORDS] __attribute__((aligned(64)));
-/* Keep overflow opt-in until city captures qualify the extra batches.
- * Ordinary near terrain and the entire far list still use VU1. */
-int g_near_dense = 1, g_near_local = 0;
+/* Avoid rejecting dense city models solely on map material count. */
+int g_near_dense = 1, g_near_local = 1;
 u32 g_near_hit, g_near_miss, g_near_busy, g_near_local_tiles, g_near_retry, g_near_bad;
 /* A cached model can be referenced by either or both picture lists.
  * Clear just the reclaimed arena's pins after the GPU releases its REFs. */

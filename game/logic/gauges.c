@@ -27,9 +27,15 @@ static int staged_link(u32 *ot, u32 *first, u32 *last)
     *first = f; *last = l;
     if (gr_staged(*ot, &o)) { *ot = o; return 2; }   /* (a staged table's entry, or a staged packet) */
     if (gr_stage_link(*ot, f, l)) return 1;
-#ifdef AC3_TEST_SCRIPT
-    if ((*ot >> 24) == 0x80) { static int told; if (told++ < 8) rt_log("draw records: staged packets linked raw into guest RAM at %08X\n", *ot); }
-#endif
+    /* Scratch buckets are temporary chains consumed at stage close.
+     * A guest OT, however, cannot dereference a low-24-bit EE address.
+     * Keep its existing chain intact if native insertion failed. */
+    if (mem_in_ram(*ot, 4)) {
+        static u32 rejected;
+        if (++rejected <= 4 || !(rejected & 255))
+            rt_log("stage refused guest splice %08X -> %08X count %u\n", *ot, f, rejected);
+        return 1;
+    }
     return 2;
 }
 void ot_link_chain(u32 ot, u32 first, u32 last)

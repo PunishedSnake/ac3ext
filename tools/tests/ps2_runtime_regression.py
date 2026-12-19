@@ -32,6 +32,21 @@ def main():
     expire = next(line for line in gpu.splitlines() if "!--s_np[k].lists" in line)
     include = "#include <stdint.h>\n#include <assert.h>\n#include <stdlib.h>\n#include <string.h>\n"
     with tempfile.TemporaryDirectory() as tmp:
+        run(cc, tmp, "dma_cycle", include
+            + region(gpu, "/* Brent cycle detection", "static void gpu_dma_linked_list_impl") + r"""
+int main(void) {
+    WalkGuard g={0x10000,1,0};
+    for (unsigned i=1;i<=4096;i++) assert(!walk_repeat(&g,0x10000-4*i));
+    for (unsigned period=1;period<=512;period++) {
+        WalkGuard cycle={0x100,1,0};
+        unsigned n=0;
+        while (!walk_repeat(&cycle,0x1000+4*(n%period))) {
+            ++n;
+            assert(n<=4*period);
+        }
+    }
+}
+""")
         run(cc, tmp, "transfer", include + source("game/include/ac3/gs_rec.h") + r"""
 #define GRW_N 256
 #define LD_PIX 16384
@@ -229,7 +244,7 @@ typedef int RasterState;
 static RasterState s_rs;
 static int s_hooks, s_world_z, s_fade;
 #define WALK_TRACE(...) ((void)0)
-""" + region(hooks, "int g_native_links = 1;", "/* ---- draw records")
+""" + region(hooks, "int g_native_links = 0;", "/* ---- draw records")
         + region(hooks, "#define NP_INITIAL", "/* ---- VU1 terrain ----")
         + region(native, "static void native_draw_list(", "/* With the Z buffer on:")
         + "static void tick(void) { " + expire + " }\n" + r"""

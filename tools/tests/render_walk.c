@@ -59,6 +59,13 @@ int main(void)
      * jump ahead of the last raw prepend or lose the older head. */
     uint32_t *ram = (uint32_t *)g_ram;
     const uint32_t menu_ot = 0x44000, p = 0x50000;
+    g_native_links = 1;
+    display_links_clear(menu_ot, 4);
+    /* Wrap over 300 live records and stop at the first free one. */
+    s_nl_pos = NL_N - 100;
+    for (int i = 0; i < 300; ++i)
+        s_nl[(s_nl_pos+i)%NL_N].gen = s_nlr[0].gen;
+    assert(nl_reserve() && s_nl_pos == 200);
     display_links_clear(menu_ot, 4);
     ram[menu_ot/4] = p;
     ram[p/4] = 0x01ffffff;

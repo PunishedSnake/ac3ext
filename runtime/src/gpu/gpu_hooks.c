@@ -319,7 +319,9 @@ static void run_far(const uint32_t *w, uint32_t n)
  * (gpu_clear_otag_r -> display_links_clear). A node that is neither in a
  * cleared table nor a natively linked packet is left to guest linking
  * (display_link returns 0): converted and unconverted producers mix. */
-int g_native_links = 1;
+/* Recovery default: one linked list until long flight captures qualify
+ * the staged path. This leaves native geometry and VU1 enabled. */
+int g_native_links = 0;
 /* Only the flight producers have migrated together. Front-end scripts
  * such as t1_op interleave raw head writes with AddPrim on the SAME
  * node. Splitting those into two lists changes texture and mask order.
@@ -347,6 +349,17 @@ static inline int nl_bit(uint32_t addr) { addr &= 0x1FFFFC; return (s_nl_bits[ad
 static inline int nl_rec_live(int32_t r)   /* (its table not cleared since: it holds its place in its node's chain) */
 {
     return r >= 0 && s_nl[r].gen == s_nlr[s_nl[r].range].gen && s_nlr[s_nl[r].range].hi;
+}
+/* A live picture can occupy far more than 256 consecutive records.
+ * A short probe falsely reported exhaustion when the ring wrapped. */
+static int nl_reserve(void)
+{
+    const int first = s_nl_pos;
+    while (nl_rec_live(s_nl_pos)) {
+        s_nl_pos = (s_nl_pos + 1) % NL_N;
+        if (s_nl_pos == first) return 0;
+    }
+    return 1;
 }
 static inline uint32_t nl_hash(uint32_t a) { return ((a >> 2) * 2654435761u) >> 17; }
 static int32_t nl_find(uint32_t addr, int pkt)
@@ -457,8 +470,7 @@ int display_link_chain(uint32_t node, uint32_t packet, uint32_t last)
         }
     /* the next free record: links of a table that is not cleared again
      * (a menu's, before the mission) stay live, so step over them */
-    for (int k = 0; k < 256 && nl_rec_live(s_nl_pos); ++k) s_nl_pos = (s_nl_pos + 1) % NL_N;
-    if (nl_rec_live(s_nl_pos)) {   /* (the ring full) */
+    if (!nl_reserve()) {   /* (the ring full) */
 #ifdef AC3_TEST_SCRIPT
         static int told;
         if (!told++) {
@@ -523,8 +535,7 @@ int display_link_records(uint32_t node, uint32_t start)
 #endif
         return 0;
     }
-    for (int k = 0; k < 256 && nl_rec_live(s_nl_pos); ++k) s_nl_pos = (s_nl_pos + 1) % NL_N;
-    if (nl_rec_live(s_nl_pos)) return 0;
+    if (!nl_reserve()) return 0;
     const int32_t r = s_nl_pos;
     NLRec *e = &s_nl[r];
     e->node = node; e->packet = 0; e->last = count; e->range = (uint8_t)range; e->gen = s_nlr[range].gen; e->dead = 0;
@@ -548,8 +559,7 @@ int32_t display_link_staged(uint32_t node, uint32_t first, uint32_t last)
     int range = -1;
     for (int i = 0; i < NL_RANGES; i++) if (s_nlr[i].hi && node >= s_nlr[i].lo && node < s_nlr[i].hi) { range = i; break; }
     if (range < 0) return -1;
-    for (int k = 0; k < 256 && nl_rec_live(s_nl_pos); ++k) s_nl_pos = (s_nl_pos + 1) % NL_N;
-    if (nl_rec_live(s_nl_pos)) {
+    if (!nl_reserve()) {
 #ifdef AC3_TEST_SCRIPT
         static int told; if (!told++) rt_log("draw records: no room for a staged link (node %06X)\n", node);
 #endif

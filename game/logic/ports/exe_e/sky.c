@@ -22,7 +22,7 @@
  * g_sky_emit is how the functions below emit on this call: the one
  * geometry, two ways out (records, or the packets the test builds compare
  * them with: gr_check_packets). horizon.c's bands follow it too. */
-int g_sky_records = 1;
+int g_sky_records = 0;
 int g_sky_emit;
 static GsRec *rec_state(u32 word) { GsRec *r = gr_add(); r->kind = GR_STATE; r->state = word; return r; }
 u32 gr_link(u32 ot, u32 start, u32 cursor);

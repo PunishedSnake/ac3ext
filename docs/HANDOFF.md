@@ -1,5 +1,21 @@
 # Handoff: taking over AC3ext development
 
+## Flight recovery after 6bf0225
+
+AC3LOG(3) contains 115 unterminated DMA2 walks. The timing window before
+the failures already had 29,637 near model rejects. Keep near local VU1
+materials on. The recovery defaults disable native packet links and sky
+records, so the flight HUD, effects and transfers use the original list.
+The VU1 and GS geometry paths remain active. The earlier switches below
+describe the development builds.
+
+Test the same city flight well beyond the first 175 frames. Look for
+"DMA2 linked list did not terminate" with start, repeated address, tag and
+field. Check the radar, gauges, aircraft and near ground throughout. The
+staged path remains experimental. Its allocator now searches beyond 256
+busy slots and refuses a failed splice into guest RAM. Re-enable only for
+comparison. The idle menu tint remains unconfirmed.
+
 ## Native renderer handoff for Claude Opus 5.5 · 19 December 2026
 
 Use the main revision containing this entry. The incoming baseline was

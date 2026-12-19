@@ -664,9 +664,26 @@ static void walk_packet(uint32_t addr, uint32_t n)
     }
 }
 
+/* Brent cycle detection over visited tags. Consecutive empty table
+ * entries skipped by idle_run strictly descend, so test the exit only. */
+typedef struct { uint32_t anchor, span, steps; } WalkGuard;
+static inline int walk_repeat(WalkGuard *g, uint32_t next)
+{
+    next &= 0x1ffffc;
+    if (next == g->anchor) return 1;
+    if (++g->steps == g->span) {
+        g->anchor = next;
+        g->steps = 0;
+        g->span *= 2;
+    }
+    return 0;
+}
+
 static void gpu_dma_linked_list_impl(uint32_t addr)
 {
     ZONE(Z_G_WALK);
+    const uint32_t start = addr;
+    WalkGuard cycle = {addr & 0x1ffffc, 1, 0};
     const uint32_t *ram = (const uint32_t *)g_ram;
     s_in_hud = 0;
     /* Draw environment packets can trigger extra DMA walks in one field.
@@ -691,7 +708,7 @@ static void gpu_dma_linked_list_impl(uint32_t addr)
             ZONE(Z_G_HOOK);
             if (hdr >> 24) hud_node_hooks(addr); else hud_node(addr);   /* (a packet: its links after it, below) */
             while (!(hdr & 0xFF800000u) && ++guard < 0x40000) {
-                addr = hdr; hdr = ram[(addr & 0x1FFFFC) >> 2];
+                addr = hdr; if (walk_repeat(&cycle, addr)) goto broken; hdr = ram[(addr & 0x1FFFFC) >> 2];
                 if (!hook_idle(addr, hdr)) { if (hdr >> 24) hud_node_hooks(addr); else hud_node(addr); }
                 else if ((addr & 0x1FFFFC) == (addr & 0xFFFFFF)) {   /* (main RAM, as the table always is) */
                     int steps;
@@ -701,13 +718,21 @@ static void gpu_dma_linked_list_impl(uint32_t addr)
             }
         }
         /* empty ordering-table entries: follow them in a tight loop */
-        while (!(hdr & 0xFF800000u) && ++guard < 0x40000) { addr = hdr; hdr = ram[(addr & 0x1FFFFC) >> 2]; }
+        while (!(hdr & 0xFF800000u) && ++guard < 0x40000) { addr = hdr; if (walk_repeat(&cycle, addr)) goto broken; hdr = ram[(addr & 0x1FFFFC) >> 2]; }
         walk_packet(addr, hdr >> 24);
         if (s_nl_live && (hdr >> 24)) hud_node_links(addr);
         if (hdr & 0x800000u) { if (s_hooks) vut_finish(); return; }   /* end marker 0xFFFFFF */
         addr = hdr & 0xFFFFFF;
+        if (walk_repeat(&cycle, addr)) goto broken;
     }
-    rt_log("gpu: DMA2 linked list did not terminate\n");
+broken:
+    if (s_hooks) vut_finish();
+    {
+        static uint32_t faults;
+        if (++faults <= 8 || !(faults & 63))
+            rt_log("gpu: DMA2 linked list did not terminate start %06X at %06X tag %08X field %u count %u\n",
+                   start, addr, ram[(addr & 0x1ffffc) >> 2], s_frame, faults);
+    }
 }
 
 
