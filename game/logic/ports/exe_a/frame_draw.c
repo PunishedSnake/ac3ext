@@ -10,9 +10,11 @@ extern int g_far_tiles;
 
 #ifdef AC3_NATIVE_PS2
 #include "platform/ps2/hardware_stats.h"
+#define WORLD_MARK(i) (hw_stats.world_mark[i] = prof_now())
 #define BUILD_MARK(i) (hw_stats.mark[i] = prof_now())
 #else
 #define BUILD_MARK(i) ((void)0)
+#define WORLD_MARK(i) ((void)0)
 #endif
 
 #define K_OFFSET_CODE (0xE5000000u)
@@ -94,10 +96,13 @@ void world_pass(void)
         { ZONE(Z_TERRAIN); mem_w32(w + 20, terrain_draw(w + 580, tiles, mem_r32(w + 16) + 4, mem_r32(w + 20))); }
         gte_terrain_tag = 0;
         g_terrain_near_cut = 28673;
+        if (main) WORLD_MARK(0);
         if (rings) { ZONE(Z_FAR); far_terrain(pos, rings, cut); }
     }
     fog_table_refresh();   /* (VIEW DISTANCE: the fog bands move out with it) */
     if (!(mem_r32(world()) & 0x100u)) terrain(view + 4, true);
+    else WORLD_MARK(0);
+    WORLD_MARK(1);
     if (mem_r32(world()) & 8u) {
         mem_w32(from, mem_r32(view + 4) + 0x40000000u);
         mem_w32(from + 4, mem_r32(view + 8) - 0xC00000u);
@@ -119,6 +124,7 @@ void world_pass(void)
         mem_w32(w + 20, sky_copy_strips(mem_r32(w + 16) + 4, mem_r32(w + 20), draw_env(), w + 664));
     w = world();
     const u32 sky = mem_r32(w + 16) + K_SKY_SLOT, p = mem_r32(w + 20);
+    WORLD_MARK(2);
     ZONE(Z_SKY);
     const s32 fog_shift = gte_fog_shift;
     gte_fog_shift = 0;      /* (the sky keeps the PS1's haze: moved out, it came out dark) */

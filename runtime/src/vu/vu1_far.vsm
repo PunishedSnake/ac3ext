@@ -190,7 +190,7 @@ quads:
 	sub.w VF20, VF00, VF00			NOP
 	sub.w VF21, VF00, VF00			NOP	; (and the scheduled vertices 1 and 3's: XYZ2 w, its ADC bit, stays 0)
 	sub.w VF23, VF00, VF00			NOP
-	NOP					NOP
+	mulx.y VF16, VF15, VF15x		NOP	; 128 / 256 = half a source texel
 	NOP					NOP
 	NOP					NOP
 	addw.y VF19, VF00, VF04w		NOP
@@ -287,12 +287,13 @@ nochunk:
 same:
 	NOP					lq VF14, 0(VI14)
 	; [sched begin]
-	; (scheduled by tools/vu_sched.py)
+	; Hand scheduled. Overlap vertex 3 colour with vertex 2 and centre atlas UVs before Q.
 	subz.w VF27, VF19, VF02z		lq VF08, 8(VI02)
-	add.xy VF20, VF02, VF00			NOP
+	add.xy VF20, VF02, VF00			lq VF06, 1(VI02)
 	mulx.z VF20, VF02, VF24x		NOP
 	mulw.z VF31, VF15, VF02w		NOP
 	mulx.w VF27, VF27, VF19x		mtir VI13, VF08y
+	itof0 VF06, VF06			NOP
 	subz.w VF30, VF19, VF03z		NOP
 	addy.z VF20, VF20, VF24y		NOP
 	add.xy VF23, VF03, VF00			NOP
@@ -303,11 +304,11 @@ same:
 	miniw.w VF27, VF27, VF24w		lq VF25, 0(VI13)
 	maxx.w VF30, VF30, VF00x		sq VF14, 0(VI03)
 	maxx.z VF20, VF20, VF00x		lq VF07, 4(VI02)
-	addy.z VF23, VF23, VF24y		lq VF06, 1(VI02)
+	addy.z VF23, VF23, VF24y		NOP
 	mulw.x VF26, VF18, VF25w		NOP
 	subx.w VF27, VF27, VF15x		NOP
 	itof0 VF07, VF07			NOP
-	itof0 VF06, VF06			NOP
+	addy.xy VF06, VF06, VF16y		NOP
 	miniy.x VF26, VF26, VF18y		NOP
 	muly.w VF27, VF27, VF19y		NOP
 	miniw.z VF20, VF20, VF15w		NOP
@@ -347,10 +348,11 @@ muly.w VF23, VF00, VF01y		NOP
 	maxx.xyz VF07, VF07, VF00x		NOP
 	addy.z VF20, VF20, VF24y		NOP
 	add.z VF21, VF21, VF14			NOP
-	mulx.w VF25, VF25, VF19x		NOP
+	mulx.w VF25, VF25, VF19x		lq VF10, 2(VI02)
 	miniw.xyz VF07, VF07, VF24w		NOP
 	addx.w VF07, VF27, VF00x		NOP
 	subz.w VF27, VF19, VF04z		NOP
+	itof0 VF10, VF10			NOP
 	add.z VF20, VF20, VF31			NOP
 	maxx.z VF21, VF21, VF00x		NOP
 	ftoi0 VF07, VF07			NOP
@@ -359,11 +361,11 @@ muly.w VF23, VF00, VF01y		NOP
 	maxx.w VF25, VF25, VF00x		NOP
 	miniw.z VF21, VF21, VF15w		sq VF07, 2(VI03)
 	maxx.w VF27, VF27, VF00x		lq VF11, 5(VI02)
-	miniw.z VF20, VF20, VF15w		lq VF10, 2(VI02)
+	miniw.z VF20, VF20, VF15w		NOP
 mulz.w VF20, VF00, VF01z		NOP
 mulw.w VF21, VF00, VF01w		NOP
 	itof0 VF11, VF11			NOP
-	itof0 VF10, VF10			NOP
+	addy.xy VF10, VF10, VF16y		NOP
 	miniw.w VF27, VF27, VF24w		NOP
 	ftoi0 VF20, VF20			NOP
 	mulx.xyz VF28, VF11, VF16x		NOP
@@ -380,82 +382,56 @@ mulw.w VF21, VF00, VF01w		NOP
 	addx.w VF27, VF27, VF15x		sq VF23, 6(VI03)
 	maxx.xyz VF11, VF11, VF00x		NOP
 	muly.w VF25, VF25, VF19y		NOP
-	NOP					NOP
+	NOP					lq VF06, 3(VI02)
 	NOP					NOP
 	miniw.xyz VF11, VF11, VF24w		NOP
 	addx.w VF11, VF30, VF00x		NOP
 	addx.w VF25, VF25, VF15x		NOP
 	NOP					NOP
-	NOP					NOP
+	itof0 VF06, VF06			NOP
 	ftoi0 VF11, VF11			NOP
 	NOP					NOP
 	NOP					NOP
 	NOP					NOP
 	NOP					sq VF11, 5(VI03)
 	NOP					lq VF07, 6(VI02)
-	NOP					lq VF06, 3(VI02)
 	NOP					NOP
+	; Independent final colour. VF26 is free after the fog factor.
+	NOP					lq VF22, 7(VI02)
 	NOP					NOP
 	itof0 VF07, VF07			NOP
-	itof0 VF06, VF06			NOP
-	NOP					NOP
+	addy VF06, VF06, VF16y		NOP
+	itof0 VF22, VF22					NOP
 	NOP					NOP
 	mulx.xyz VF08, VF07, VF16x		NOP
 	mulw.xy VF09, VF06, VF04w		NOP
 	mulw.zw VF06, VF06, VF05w		NOP
-	NOP					NOP
+	mulx.xyz VF26, VF22, VF16x					NOP
 	sub.xyz VF07, VF07, VF08		NOP
 	muly.xy VF09, VF09, VF15y		NOP
 	addw.z VF09, VF00, VF04w		NOP
 	muly.zw VF06, VF06, VF15y		NOP
 	add.xyz VF07, VF07, VF17		NOP
-	NOP					NOP
+	sub.xyz VF22, VF22, VF26					NOP
 	NOP					sq.xyz VF09, 7(VI03)
 	addz.x VF01, VF00, VF06z		sq VF20, 9(VI03)
 	maxx.xyz VF07, VF07, VF00x		NOP
 	addw.y VF01, VF00, VF06w		NOP
 	addw.z VF01, VF00, VF05w		NOP
-	NOP					NOP
+	add.xyz VF22, VF22, VF17					NOP
 	miniw.xyz VF07, VF07, VF24w		NOP
 	addx.w VF07, VF27, VF00x		NOP
 	NOP					NOP
-	NOP					NOP
+	maxx.xyz VF22, VF22, VF00x					NOP
 	NOP					NOP
 	ftoi0 VF07, VF07			NOP
 	NOP					NOP
-	NOP					NOP
-	NOP					NOP
+	miniw.xyz VF22, VF22, VF24w					NOP
+	addx.w VF22, VF25, VF00x					NOP
 	NOP					sq VF07, 8(VI03)
-	NOP					lq VF22, 7(VI02)
+	NOP					NOP
 	NOP					sq.xyz VF01, 10(VI03)
-	NOP					sq VF21, 12(VI03)
-	NOP					NOP
-	itof0 VF22, VF22			NOP
-	NOP					NOP
-	NOP					NOP
-	NOP					NOP
-	mulx.xyz VF26, VF22, VF16x		NOP
-	NOP					NOP
-	NOP					NOP
-	NOP					NOP
-	sub.xyz VF22, VF22, VF26		NOP
-	NOP					NOP
-	NOP					NOP
-	NOP					NOP
-	add.xyz VF22, VF22, VF17		NOP
-	NOP					NOP
-	NOP					NOP
-	NOP					NOP
-	maxx.xyz VF22, VF22, VF00x		NOP
-	NOP					NOP
-	NOP					NOP
-	NOP					NOP
-	miniw.xyz VF22, VF22, VF24w		NOP
-	addx.w VF22, VF25, VF00x		NOP
-	NOP					NOP
-	NOP					NOP
-	NOP					NOP
-	ftoi0 VF22, VF22			NOP
+	ftoi0 VF22, VF22					sq VF21, 12(VI03)
 	NOP					NOP
 	NOP					NOP
 	NOP					NOP

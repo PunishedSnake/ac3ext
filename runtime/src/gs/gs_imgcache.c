@@ -732,6 +732,19 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
         *slots_used |= memo[mh].used;
         return 1;   /* (frame already stamped: the memo is from this frame) */
     }
+    /* Once admission is spent, a deferred chain cannot become resident
+     * this frame. Use the same invalidation boundary as positive hits.
+     * Keep the previous successful record hints intact for next frame. */
+    static struct { uint32_t frame, epoch, key; } deferred[256];
+    if (deferred[mh].epoch == s_imgc_epoch && deferred[mh].frame == s_img_frame &&
+        deferred[mh].key == mk) {
+#ifdef AC3_NATIVE_PS2
+        ++hw_stats.mip_asks;
+        ++hw_stats.mip_deferred;
+        ++hw_stats.mip_missing;
+#endif
+        return 0;
+    }
     /* The levels hold index choices made from the palette's colours (the
      * nearest to each block's mean): they stand for the page's texels and
      * the palette's colours as they are now, not for its position, which
@@ -778,6 +791,9 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
         static uint8_t lv[2][128 * 128 / 2] __attribute__((aligned(16)));
         uint16_t pal[16];
         if (!pmip_admit()) {
+            deferred[mh].frame = s_img_frame;
+            deferred[mh].epoch = s_imgc_epoch;
+            deferred[mh].key = mk;
 #ifdef AC3_NATIVE_PS2
             ++hw_stats.mip_deferred;
             ++hw_stats.mip_missing;

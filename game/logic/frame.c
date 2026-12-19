@@ -280,6 +280,12 @@ u32 flight_phase_frame(u32 fn)
                 hw_stats.build_peak_parts[i] = hw_stats.mark[i] - prev;
                 prev = hw_stats.mark[i];
             }
+            u32 before = hw_stats.mark[2];
+            for (unsigned i = 0; i < 4; ++i) {
+                const u32 after = i < 3 ? hw_stats.world_mark[i] : hw_stats.mark[3];
+                hw_stats.world_peak[i] = after - before;
+                before = after;
+            }
             hw_stats.build_peak_parts[5] = draw_start + draw_ticks - prev;
         }
         flight_sample(&hw_stats.build, draw_ticks);

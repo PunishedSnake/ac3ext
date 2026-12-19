@@ -214,7 +214,7 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
     RasterState pages[VUF_MATS];
     for (int m = 0; m < nm; ++m) {
         if (!(live & (1u << m))) continue;
-        pages[m] = *rs;
+        /* Only the four page fields and two CLUT coordinates are consumed. */
         gpu_set_texpage(&pages[m], key[m] & 0xffff);
         pages[m].clut_x = (int)((key[m] >> 16) & 63) * 16;
         pages[m].clut_y = (int)((key[m] >> 22) & 511);
@@ -222,9 +222,9 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
     {
         int m = 0;
         while (!(live & (1u << m))) ++m;
-        const RasterState r = pages[m];
+        const RasterState *r = &pages[m];
         const int semi = (op[m] & 2) != 0, raw = op[m] & 1;
-        PrimState q = { 1, raw, semi, 1, 0, r.tp_x, r.tp_y, r.tp_depth, r.clut_x, r.clut_y, 0 };
+        PrimState q = { 1, raw, semi, 1, 0, r->tp_x, r->tp_y, r->tp_depth, r->clut_x, r->clut_y, 0 };
         q.dither_ok = dither_now();
         apply_state(rs, &q, 0);
         if (s_hr_draw < 0) { s_in_native = 0; return; }
@@ -247,39 +247,39 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
     for (int size = 2; size >= 0; size--) {                /* (larger pages first: they need aligned runs) */
         for (int m = 0; m < nm; m++) {
             if (!(live & (1u << m))) continue;
-            const RasterState r = pages[m];
-            if ((r.tp_depth >= 2 ? 2 : r.tp_depth) != size) continue;
+            const RasterState *r = &pages[m];
+            if ((r->tp_depth >= 2 ? 2 : r->tp_depth) != size) continue;
             /* Palette variants share the already pinned page. */
             int prior = 0;
-            while (prior < m && (!(live & (1u << prior)) || pages[prior].tp_x != r.tp_x ||
-                   pages[prior].tp_y != r.tp_y || pages[prior].tp_depth != r.tp_depth)) ++prior;
+            while (prior < m && (!(live & (1u << prior)) || pages[prior].tp_x != r->tp_x ||
+                   pages[prior].tp_y != r->tp_y || pages[prior].tp_depth != r->tp_depth)) ++prior;
             if (prior < m) { blocks[m] = blocks[prior]; continue; }
-            blocks[m] = texture_slot(r.tp_x, r.tp_y, r.tp_depth);
+            blocks[m] = texture_slot(r->tp_x, r->tp_y, r->tp_depth);
             int slot = (blocks[m] - TEXC_BLOCK0) / TEXC_SLOT_BLKS;
-            pinned_slots |= span_mask(r.tp_depth) << slot;
+            pinned_slots |= span_mask(r->tp_depth) << slot;
         }
     }
     for (int m = 0; m < nm; m++) {
         if (!(live & (1u << m))) continue;
-        const RasterState r = pages[m];
+        const RasterState *r = &pages[m];
         const int semi = (op[m] & 2) != 0, raw = op[m] & 1;
         const int blk = blocks[m];
         mip[m] = 0;
         tex1[m] = s_tex1_base == ~0ull ? GS_SET_TEX1(0, 0, 0, 0, 0, 0, 0) : s_tex1_base;
-        if (r.tp_depth >= 2) {
+        if (r->tp_depth >= 2) {
             tex0[m] = GS_SET_TEX0(blk, 4, GS_PSM_16, 8, 8, 1, raw, 0, 0, 0, 0, 0);
             texclut[m] = s_texclut == ~0ull ? GS_SET_TEXCLUT(4, 0, 0) : s_texclut;
         } else {
-            const int cbp = clut_ref(r.clut_x, r.clut_y, r.tp_depth == 0 ? 16 : 256, &texclut[m]);
-            tex0[m] = GS_SET_TEX0(blk, 4, r.tp_depth == 0 ? GS_PSM_4 : GS_PSM_8, 8, 8, 1, raw, cbp, GS_PSM_16, 1, 0, 1);
-            if (r.tp_depth == 0) {
+            const int cbp = clut_ref(r->clut_x, r->clut_y, r->tp_depth == 0 ? 16 : 256, &texclut[m]);
+            tex0[m] = GS_SET_TEX0(blk, 4, r->tp_depth == 0 ? GS_PSM_4 : GS_PSM_8, 8, 8, 1, raw, cbp, GS_PSM_16, 1, 0, 1);
+            if (r->tp_depth == 0) {
                 /* HD ground: the page at 2x (gs_texrep.c); mipmaps: its smaller
                  * levels (gs_imgcache.c), the page itself level 1 under an HD one */
-                const int hd = texrep_page(r.tp_x, r.tp_y);
+                const int hd = texrep_page(r->tp_x, r->tp_y);
                 if (hd >= 0) tex0[m] = GS_SET_TEX0(hd, 8, GS_PSM_4, 9, 9, 1, raw, cbp, GS_PSM_16, 1, 0, 1);
                 int b3[3];
                 uint64_t used = 0;
-                if (page_mips(r.tp_x, r.tp_y, r.clut_x, r.clut_y, b3, &used)) {
+                if (page_mips(r->tp_x, r->tp_y, r->clut_x, r->clut_y, b3, &used)) {
                     pinned_slots |= used;
                     mip[m] = hd >= 0 ? GS_SET_MIPTBP1(blk, 4, b3[0], 2, b3[1], 2) : GS_SET_MIPTBP1(b3[0], 2, b3[1], 2, b3[2], 2);
                     /* the level: log2(texels per pixel) = log2(vz) - log2(32 h s) (a tile: 64 texels over 2048
@@ -291,7 +291,7 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
                 }
             }
         }
-        alpha[m] = semi ? modes[r.semi_mode & 3] : GS_SET_ALPHA(0, 1, 2, 1, 0x80);
+        alpha[m] = semi ? modes[r->semi_mode & 3] : GS_SET_ALPHA(0, 1, 2, 1, 0x80);
         zbuf[m] = GS_SET_ZBUF(ZBUF_FBP, zpsm(), semi);
         prim[m] = GS_SET_PRIM(4, 1, 1, 0, semi, 0, 0, 1, 0);   /* strip, gouraud, ST and Q, context 2 */
     }

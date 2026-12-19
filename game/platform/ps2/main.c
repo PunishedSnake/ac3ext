@@ -160,6 +160,9 @@ static void on_field(void)
             rt_log("terrain detail cumulative hits %u fills %u tail %u checks %u bad %u\n",
                    g_detail_hits, g_detail_fills, g_detail_tail, g_detail_checks, g_detail_bad);
             const uint32_t *p = hw_stats.build_peak_parts;
+            const uint32_t *wp = hw_stats.world_peak;
+            rt_log("world at build peak us setup+near %u far %u secondary+palette %u sky %u\n",
+                   wp[0]/295, wp[1]/295, wp[2]/295, wp[3]/295);
             rt_log("build peak us view %u effects+setup %u models %u world %u HUD %u close %u\n",
                    p[0]/295, p[1]/295, p[2]/295, p[3]/295, p[4]/295, p[5]/295);
         }

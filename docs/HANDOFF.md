@@ -1,5 +1,21 @@
 # Handoff: taking over AC3ext development
 
+## Night city captures after a59be3a
+
+The three logs confirm Pages 0/1, Images 1/0 and Images 1/1 respectively.
+All reached 68-70 ms in world_pass on the worst build. Read the new
+"world at build peak" line alongside "build peak" for the same frame.
+Do not sum independent peaks or infer game FPS from field counts.
+Keep Pages as default. Repeated deferred mip requests now skip palette
+reads and record scans within the same frame and cache epoch.
+
+Check the 21:56:42 city approach for red seams on circular lots. All five
+GS dumps showed integer terrain endpoints. VU1 now adds half a source
+texel before Q. The scheduled quad section shrank from 172 to 147 bundles.
+Verify on hardware with filtering on/off and ground detail enabled. If red
+persists, inspect the source palette and atlas borders before changing Z.
+Night sky rings are unchanged. No post-patch captures yet.
+
 ## Texture cache recovery after fe784e4
 
 Keep Pages (texcache=0) as the baseline. Existing saved choices still win.
