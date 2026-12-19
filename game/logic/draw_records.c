@@ -152,6 +152,24 @@ int gr_stage_link(u32 node, u32 first, u32 last)
     return 1;
 }
 
+int g_transfer_records = 1;
+
+static void rec_transfer(u32 p, u32 at, u32 op, u32 n)
+{
+    GsRec *r = gr_add();
+    r->src = p & 0xFFFFFF;
+    r->kind = op == 2 ? GR_FILL : op == 0x80 ? GR_COPY : GR_UPLOAD;
+    GsTransfer *t = &r->transfer;
+    if (op == 2) t->color = mem_r32(at) & 0xFFFFFF;
+    if (op == 0x80) t->source = mem_r32(at + 4);
+    t->dest = mem_r32(at + (op == 0x80 ? 8 : 4));
+    t->size = mem_r32(at + (op == 0x80 ? 12 : 8));
+    if (n) {
+        uint32_t *dst = gr_words(n, &t->at);
+        memcpy(dst, mem_ptr(at + 12, 4*n), 4*n);
+    }
+}
+
 static void rec_cmd(u32 p, u32 at, u32 k)
 {
     GsRec *r = gr_add();
@@ -230,12 +248,13 @@ static void gr_decode_packet(u32 p, u32 words)
             i += (u32)k;
             continue;
         }
-        if (op == 0x80) { rec_cmd(p, at, 4); i += 4; continue; }                    /* VRAM to VRAM */
-        if (op == 0x02) { rec_cmd(p, at, 3); i += 3; continue; }                    /* fill */
-        if (op == 0xA0) {                                                           /* an upload, its data after it */
-            const u32 wh = mem_r32(at + 8), n = (gs_upload_pixels(wh) + 1) / 2;
-            if (n > left - 3) { rec_cmd(p, at, left); break; }
-            rec_cmd(p, at, 3 + n); i += 3 + n; continue;
+        if (op == 0x80 || op == 0x02 || op == 0xA0) {
+            const u32 n = op == 0xA0 ? (gs_upload_pixels(mem_r32(at + 8)) + 1) / 2 : 0;
+            if (n > left - need) { rec_cmd(p, at, left); break; }
+            if (g_transfer_records) rec_transfer(p, at, op, n);
+            else rec_cmd(p, at, need + n);
+            i += need + n;
+            continue;
         }
         if (op == 0x01 || op == 0x00 || op == 0xE0 || op == 0xE7) { rec_cmd(p, at, 1); i++; continue; }   /* (a cache clear, a NOP) */
 #ifdef AC3_TEST_SCRIPT
@@ -247,6 +266,7 @@ static void gr_decode_packet(u32 p, u32 words)
 }
 /* the chain from first, through its tags, to the end of the list (a packet
  * met again ends it: a loop, which the PS1's GPU would follow forever) */
+u32 g_stage_truncated;
 static u32 s_seen[GR_STAGE_SIZE / 4 / 32];
 static void gr_decode_chain(u32 first)
 {
@@ -265,6 +285,7 @@ static void gr_decode_chain(u32 first)
         if (!s_seen[o >> 5] && used < AC3_COUNT(touched)) touched[used++] = (u16)(o >> 5);
         s_seen[o >> 5] |= 1u << (o & 31);
         const u32 tag = mem_r32(p);
+        if (!mem_ptr(p, 4 + 4 * (tag >> 24))) { ++g_stage_truncated; break; }
         gr_decode_packet(p, tag >> 24);
         const u32 link = tag & 0xFFFFFF;
         if (link == 0xFFFFFF) break;

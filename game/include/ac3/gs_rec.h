@@ -52,16 +52,16 @@ static inline uint32_t gs_upload_pixels(uint32_t wh)
     return (((wh - 1) & 1023u) + 1) * ((((wh >> 16) - 1) & 511u) + 1);
 }
 
-/* A VRAM command (a copy, an upload with its data, a fill, a cache clear):
- * its words in the records' word ring, fed to the GPU as the PS1 takes them.
- * Those belong to the PS1 VRAM model (stage 6), not to the drawing. */
+/* A complete transfer owns its parameters. Only image pixels occupy
+ * the word ring. GR_CMD retains incomplete streams and unknown commands. */
+typedef struct { uint32_t color, source, dest, size, at; } GsTransfer;
 typedef struct { uint32_t at, n; } GsCmd;
 
-enum { GR_POLY = 1, GR_RECT, GR_STATE, GR_LINE, GR_CMD };
+enum { GR_POLY = 1, GR_RECT, GR_STATE, GR_LINE, GR_CMD, GR_FILL, GR_COPY, GR_UPLOAD };
 typedef struct {
     uint8_t kind;
     uint32_t src;           /* the packet it came from (staged producers), the walk's hooks keyed to it run first; 0 none */
-    union { GsPoly poly; GsRect rect; GsLine line; GsCmd cmd; uint32_t state; /* a drawing-state word (0xE1-0xE6), as the GPU takes it */ };
+    union { GsPoly poly; GsRect rect; GsLine line; GsCmd cmd; GsTransfer transfer; uint32_t state; /* a drawing-state word (0xE1-0xE6), as the GPU takes it */ };
 } GsRec;
 
 /* the PS1 command words of a primitive, as packets carry them (the

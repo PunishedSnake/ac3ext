@@ -295,6 +295,80 @@ static inline void submit_draw(const uint32_t *cmd, uint32_t op)
     }
 }
 
+/* Both the compatibility parser and native records use the same GS
+ * ownership, fog, overlap, mask and image-cache rules. */
+static void fill_region(uint32_t color, uint32_t dst, uint32_t size)
+{
+    uint32_t c = color;
+    uint16_t px = (uint16_t)(((c >> 3) & 0x1F) | (((c >> 11) & 0x1F) << 5) | (((c >> 19) & 0x1F) << 10));
+    uint32_t x = dst & 0x3F0, y = (dst >> 16) & 0x1FF;
+    uint32_t w = ((size & 0x3FF) + 15) & ~15u, h = (size >> 16) & 0x1FF;
+    /* Whole 64x64 tiles inside a render target are filled on the GS only (gsb_fill):
+     * clearing the frame no longer rewrites the EE copy of it (1.5 ms a clear). */
+    uint16_t gs_only[8] = { 0 };
+#ifdef AC3_GS
+    gsb_fill((int)x, (int)y, (int)w, (int)h, c & 0xFFFFFF, gs_only);
+#endif
+    vram_fill((int)x, (int)y, (int)w, (int)h, px, gs_only);
+    s_fills++;
+}
+
+static void copy_region(uint32_t src, uint32_t dst, uint32_t size)
+{
+    uint32_t sx = src & 0x3FF, sy = (src >> 16) & 0x1FF;
+    uint32_t dx = dst & 0x3FF, dy = (dst >> 16) & 0x1FF;
+    uint32_t w = ((size - 1) & 0x3FF) + 1, h = (((size >> 16) - 1) & 0x1FF) + 1;
+    /* A copy onto itself changes nothing (this copy ignores the mask bits);
+     * the game issues 2x1 ones at 0,0 as a GPU sync, ~1900 in a flight,
+     * each of which read the GS-drawn tile back first. */
+    if (sx == dx && sy == dy) return;
+#ifdef AC3_TEST_SCRIPT
+    {   static uint32_t key[64][6]; static int nk;
+        const uint32_t k[6] = { sx, sy, w, h, dx, dy };
+        int seen = 0;
+        for (int i = 0; i < nk; i++) if (!memcmp(key[i], k, sizeof k)) { seen = 1; break; }
+        if (!seen && nk < 64) { memcpy(key[nk++], k, sizeof k); rt_log("vram read: copy %u,%u %ux%u -> %u,%u\n", (unsigned)sx, (unsigned)sy, (unsigned)w, (unsigned)h, (unsigned)dx, (unsigned)dy); }
+    }
+#endif
+    int ee = 1;
+#ifdef AC3_GS
+    { void gsb_note_fog_copy(int, int, int, int, int, int);
+      gsb_note_fog_copy((int)sx, (int)sy, (int)dx, (int)dy, (int)w, (int)h); }
+    { void gsb_note_copy_dest(int x, int y, int w, int h); gsb_note_copy_dest((int)dx, (int)dy, (int)w, (int)h); }
+    ee = !gsb_copy((int)sx, (int)sy, (int)dx, (int)dy, (int)w, (int)h, (int)(s_mask_bits & 1));   /* GS-drawn source: EE copy stays stale */
+#endif
+    if (ee) {
+        /* through a buffer, in bands of rows (whole bands when the
+         * rectangles do not overlap; a row at a time when they do) */
+        static uint16_t buf[LD_PIX] __attribute__((aligned(16)));
+        const int overlap = sx < dx + w && dx < sx + w && sy < dy + h && dy < sy + h;
+        const uint32_t band = overlap ? 1 : LD_PIX / w;
+        if (overlap && dy > sy)                         /* (downwards: from the bottom row up) */
+            for (uint32_t j = h; j-- > 0; ) { vram_read((int)sx, (int)(sy + j), (int)w, 1, buf, (int)w); vram_store((int)dx, (int)(dy + j), (int)w, 1, buf, (int)w); }
+        else
+            for (uint32_t j = 0; j < h; j += band) {
+                const uint32_t n = h - j < band ? h - j : band;
+                vram_read((int)sx, (int)(sy + j), (int)w, (int)n, buf, (int)w);
+                vram_store((int)dx, (int)(dy + j), (int)w, (int)n, buf, (int)w);
+            }
+    }
+}
+
+static void begin_image(uint32_t op, uint32_t dest, uint32_t size)
+{
+    s_x0 = dest & 0x3FF; s_y0 = (dest >> 16) & 0x1FF;
+    s_w = ((size - 1) & 0x3FF) + 1; s_h = (((size >> 16) - 1) & 0x1FF) + 1;
+    s_px = 0; s_ux = 0; s_uy = 0; s_ld_row0 = 0;
+    s_xfer = (op < 0xC0) ? 1 : 2;
+#ifdef AC3_GS
+    if (s_xfer == 2) gsb_sync_ee((int)s_x0, (int)s_y0, (int)s_w, (int)s_h);   /* VRAM -> CPU */
+#endif
+    if (s_xfer == 1) s_uploads++;
+#ifdef AC3_GS
+    if (s_xfer == 1) gsb_note_image((int)s_x0, (int)s_y0, (int)s_w, (int)s_h);   /* (an image: the image cache's registry) */
+#endif
+}
+
 static void exec_gp0_impl(const uint32_t *cmd)
 {
     uint32_t op = cmd[0] >> 24;
@@ -307,71 +381,14 @@ static void exec_gp0_impl(const uint32_t *cmd)
         s_prims++;
         return;
     }
-    if (op == 0x02) {                                  /* fill */
-        uint32_t c = cmd[0];
-        uint16_t px = (uint16_t)(((c >> 3) & 0x1F) | (((c >> 11) & 0x1F) << 5) | (((c >> 19) & 0x1F) << 10));
-        uint32_t x = cmd[1] & 0x3F0, y = (cmd[1] >> 16) & 0x1FF;
-        uint32_t w = ((cmd[2] & 0x3FF) + 15) & ~15u, h = (cmd[2] >> 16) & 0x1FF;
-        /* Whole 64x64 tiles inside a render target are filled on the GS only (gsb_fill):
-         * clearing the frame no longer rewrites the EE copy of it (1.5 ms a clear). */
-        uint16_t gs_only[8] = { 0 };
-#ifdef AC3_GS
-        gsb_fill((int)x, (int)y, (int)w, (int)h, c & 0xFFFFFF, gs_only);
-#endif
-        vram_fill((int)x, (int)y, (int)w, (int)h, px, gs_only);
-        s_fills++;
+    if (op == 0x02) {
+        fill_region(cmd[0], cmd[1], cmd[2]);
     } else if (op >= 0x20 && op < 0x80) {
         submit_draw(cmd,op);
     } else if (op >= 0x80 && op < 0xA0) {              /* VRAM -> VRAM copy */
-        uint32_t sx = cmd[1] & 0x3FF, sy = (cmd[1] >> 16) & 0x1FF;
-        uint32_t dx = cmd[2] & 0x3FF, dy = (cmd[2] >> 16) & 0x1FF;
-        uint32_t w = ((cmd[3] - 1) & 0x3FF) + 1, h = (((cmd[3] >> 16) - 1) & 0x1FF) + 1;
-        /* A copy onto itself changes nothing (this copy ignores the mask bits);
-         * the game issues 2x1 ones at 0,0 as a GPU sync, ~1900 in a flight,
-         * each of which read the GS-drawn tile back first. */
-        if (sx == dx && sy == dy) return;
-#ifdef AC3_TEST_SCRIPT
-        {   static uint32_t key[64][6]; static int nk;
-            const uint32_t k[6] = { sx, sy, w, h, dx, dy };
-            int seen = 0;
-            for (int i = 0; i < nk; i++) if (!memcmp(key[i], k, sizeof k)) { seen = 1; break; }
-            if (!seen && nk < 64) { memcpy(key[nk++], k, sizeof k); rt_log("vram read: copy %u,%u %ux%u -> %u,%u\n", (unsigned)sx, (unsigned)sy, (unsigned)w, (unsigned)h, (unsigned)dx, (unsigned)dy); }
-        }
-#endif
-        int ee = 1;
-#ifdef AC3_GS
-        { void gsb_note_fog_copy(int, int, int, int, int, int);
-          gsb_note_fog_copy((int)sx, (int)sy, (int)dx, (int)dy, (int)w, (int)h); }
-        { void gsb_note_copy_dest(int x, int y, int w, int h); gsb_note_copy_dest((int)dx, (int)dy, (int)w, (int)h); }
-        ee = !gsb_copy((int)sx, (int)sy, (int)dx, (int)dy, (int)w, (int)h, (int)(s_mask_bits & 1));   /* GS-drawn source: EE copy stays stale */
-#endif
-        if (ee) {
-            /* through a buffer, in bands of rows (whole bands when the
-             * rectangles do not overlap; a row at a time when they do) */
-            static uint16_t buf[LD_PIX] __attribute__((aligned(16)));
-            const int overlap = sx < dx + w && dx < sx + w && sy < dy + h && dy < sy + h;
-            const uint32_t band = overlap ? 1 : LD_PIX / w;
-            if (overlap && dy > sy)                         /* (downwards: from the bottom row up) */
-                for (uint32_t j = h; j-- > 0; ) { vram_read((int)sx, (int)(sy + j), (int)w, 1, buf, (int)w); vram_store((int)dx, (int)(dy + j), (int)w, 1, buf, (int)w); }
-            else
-                for (uint32_t j = 0; j < h; j += band) {
-                    const uint32_t n = h - j < band ? h - j : band;
-                    vram_read((int)sx, (int)(sy + j), (int)w, (int)n, buf, (int)w);
-                    vram_store((int)dx, (int)(dy + j), (int)w, (int)n, buf, (int)w);
-                }
-        }
+        copy_region(cmd[1], cmd[2], cmd[3]);
     } else if (op >= 0xA0 && op < 0xE0) {
-        s_x0 = cmd[1] & 0x3FF; s_y0 = (cmd[1] >> 16) & 0x1FF;
-        s_w = ((cmd[2] - 1) & 0x3FF) + 1; s_h = (((cmd[2] >> 16) - 1) & 0x1FF) + 1;
-        s_px = 0; s_ux = 0; s_uy = 0; s_ld_row0 = 0;
-        s_xfer = (op < 0xC0) ? 1 : 2;
-#ifdef AC3_GS
-        if (s_xfer == 2) gsb_sync_ee((int)s_x0, (int)s_y0, (int)s_w, (int)s_h);   /* VRAM -> CPU */
-#endif
-        if (s_xfer == 1) s_uploads++;
-#ifdef AC3_GS
-        if (s_xfer == 1) gsb_note_image((int)s_x0, (int)s_y0, (int)s_w, (int)s_h);   /* (an image: the image cache's registry) */
-#endif
+        begin_image(op, cmd[1], cmd[2]);
     } else switch (op) {
         case 0xE1:
             s_texpage = cmd[0] & 0x3FFF;
@@ -785,6 +802,49 @@ void gpu_vblank(void)
  * same emission as parsed commands (submit_draw's way: the software
  * rasteriser when drawn outside the targets, the fast-forward skip), drawing
  * state words through the GPU's own handling of them. */
+uint32_t g_transfer_direct, g_transfer_stream, g_transfer_lost;
+
+static int words_live(uint32_t at, uint32_t n)
+{
+    const uint32_t age = s_grw_pos - at;
+    if (age >= n && age <= GRW_N && n <= GRW_N - at % GRW_N) return 1;
+    ++g_transfer_lost;
+    return 0;
+}
+
+static void draw_transfer(const GsRec *r)
+{
+    const GsTransfer *t = &r->transfer;
+    const uint32_t pixels = r->kind == GR_UPLOAD ? gs_upload_pixels(t->size) : 0;
+    const uint32_t n = (pixels + 1) / 2;
+    if (n && !words_live(t->at, n)) return;
+    const uint32_t *data = s_grw + t->at % GRW_N;
+    g_gpu_cmd_addr = 0;
+    if (s_cmd_len || s_polyline || s_xfer || pixels > LD_PIX) {
+        ++g_transfer_stream;
+        if (r->kind == GR_COPY) { gp0(0x80000000u); gp0(t->source); }
+        else gp0(r->kind == GR_UPLOAD ? 0xA0000000u : (0x02000000u | t->color));
+        gp0(t->dest);
+        gp0(t->size);
+        for (uint32_t i = 0; i < n; ++i) gp0(data[i]);
+        return;
+    }
+    ++g_transfer_direct;
+    g_prof_gp0 += (r->kind == GR_COPY ? 4 : 3) + n;
+    if (r->kind == GR_FILL) fill_region(t->color, t->dest, t->size);
+    else if (r->kind == GR_COPY) copy_region(t->source, t->dest, t->size);
+    else {
+        begin_image(0xA0, t->dest, t->size);
+        /* Staged packets contain at most 252 payload words. Ignore the
+         * high half of the last word when the pixel count is odd. */
+        memcpy(s_ld, data, pixels * sizeof *s_ld);
+        s_px = pixels;
+        s_uy = s_h;
+        s_xfer = 0;
+        ld_flush();
+    }
+}
+
 static void draw_records(uint32_t start, uint32_t count)
 {
     uint32_t src = 0;
@@ -795,7 +855,13 @@ static void draw_records(uint32_t start, uint32_t count)
             hud_node_hooks(src);
         }
         if (r->kind == GR_STATE) { exec_gp0_impl(&r->state); continue; }
-        if (r->kind == GR_CMD) {   /* a VRAM command: its words to the GPU */
+        if (r->kind == GR_FILL || r->kind == GR_COPY || r->kind == GR_UPLOAD) {
+            draw_transfer(r);
+            continue;
+        }
+        if (r->kind == GR_CMD) {
+            if (!r->cmd.n || !words_live(r->cmd.at, r->cmd.n)) continue;
+            ++g_transfer_stream;
             g_gpu_cmd_addr = 0;
             for (uint32_t k = 0; k < r->cmd.n; k++) gp0(s_grw[(r->cmd.at + k) % GRW_N]);
             continue;

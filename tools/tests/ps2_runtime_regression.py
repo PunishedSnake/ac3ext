@@ -32,6 +32,45 @@ def main():
     expire = next(line for line in gpu.splitlines() if "!--s_np[k].lists" in line)
     include = "#include <stdint.h>\n#include <assert.h>\n#include <stdlib.h>\n#include <string.h>\n"
     with tempfile.TemporaryDirectory() as tmp:
+        run(cc, tmp, "transfer", include + source("game/include/ac3/gs_rec.h") + r"""
+#define GRW_N 256
+#define LD_PIX 16384
+static uint32_t s_grw[GRW_N], s_grw_pos, g_gpu_cmd_addr, g_prof_gp0;
+static uint32_t s_cmd_len, s_polyline, s_xfer, s_px, s_uy, s_h;
+static uint16_t s_ld[LD_PIX];
+static uint32_t received[256], words, flushes, copies, fills;
+static void gp0(uint32_t w) { received[words++]=w; }
+static void begin_image(uint32_t op,uint32_t dst,uint32_t size) {
+    assert(op==0xa0 && dst==42);
+    s_h=size>>16; s_xfer=1;
+}
+static void ld_flush(void) { assert(s_uy==s_h && !s_xfer); ++flushes; }
+static void copy_region(uint32_t src,uint32_t dst,uint32_t size) {
+    assert(src==31 && dst==42 && size==0x10003); ++copies;
+}
+static void fill_region(uint32_t rgb,uint32_t dst,uint32_t size) {
+    assert(rgb==123 && dst==42 && size==0x10003); ++fills;
+}
+"""
+        + region(gpu, "uint32_t g_transfer_direct", "static void draw_records(") + r"""
+int main(void) {
+    GsRec r={.kind=GR_UPLOAD,.transfer={123,31,42,0x10003,254}};
+    s_grw[254]=0x12345678; s_grw[255]=0xdeadbeef; s_grw_pos=256;
+    draw_transfer(&r);
+    assert(flushes==1 && s_px==3 && !s_ld[3] && s_ld[2]==0xbeef);
+    s_cmd_len=1;
+    draw_transfer(&r);
+    assert(words==5 && received[0]==0xa0000000 && received[1]==42 &&
+           received[2]==0x10003 && received[4]==0xdeadbeef);
+    s_cmd_len=0; s_grw_pos+=255;
+    draw_transfer(&r);
+    assert(g_transfer_lost==1 && flushes==1);
+    r.kind=GR_COPY; draw_transfer(&r);
+    r.kind=GR_FILL; draw_transfer(&r);
+    assert(fills==1 && copies==1 && g_transfer_direct==3 && g_prof_gp0==12);
+}
+""")
+
         # Exercise the actual inner DMA loop across the 2 MiB wrap point.
         run(cc, tmp, "borrow", include + r"""
 #define AC3_GS 1
@@ -589,7 +628,8 @@ static void vary_quad(const FtModel *m,u32 *d) { d[0] += builds; }
 static void display_far_range(void *p,u32 b) { ++writes; }
 """ + region(terrain, "/* A one-quad cell would", "static FarVuTile s_vtile") + r"""
 int main(void) {
-    u32 in[18]={0}, end=100;
+    g_dense_cache=0;
+    u32 in[64*9]={0}, end=100;
     FarVuTile t={2,in};
     s_detail_frame=1;
     vary_detail(&t,0,0,&end);
@@ -613,6 +653,22 @@ int main(void) {
     t.quads=in;
     vary_detail(&t,0,0,&end);
     assert(t.quads!=first && builds==4 && writes==2);
+    g_far_detail_cache=g_dense_cache=1;
+    t.nq=37;
+    ++s_detail_frame;
+    for (int i=0;i<2;++i) {
+        t.quads=in;
+        vary_detail(&t,i,1,&end);
+        if (!i) first=t.quads;
+        else assert(first!=t.quads && first[0]==5 && t.quads[36*9]==6);
+    }
+    assert(writes==4);
+    ++s_detail_frame;
+    for (int i=0;i<2;++i) {
+        t.quads=in;
+        vary_detail(&t,i,1,&end);
+        assert(t.quads[0]==5+i && builds==6 && writes==4);
+    }
 }
 """)
         run(cc, tmp, "terrain_chunks", include + r"""

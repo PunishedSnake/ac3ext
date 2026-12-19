@@ -357,9 +357,11 @@ static void detail_lifetime(void)
     assert(detail_slot(tags, key, 8, &hit) == -1 && !hit);
 }
 
+#include "render_records.h"
 int main(void)
 {
     detail_lifetime();
+    record_tests();
     s_nvc_pins[0][7] = 0x80000001u;
     s_nvc_pins[1][7] = 0x80000000u;
     terrain_begin_picture(0x1000,0);

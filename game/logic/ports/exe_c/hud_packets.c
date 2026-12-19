@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "ac3/gs_rec.h"
 
 #define K_COUNTS (0x800BD074u)
 #define K_PACKETS (0x800BD078u)
@@ -12,28 +13,126 @@
 #define K_VIEW_SCREEN (0x800C6D74u)
 #define K_VIEW_DEPTH (0x800C6D78u)
 
+/* Keep the double-buffered templates where the attitude and scale writers
+ * patch them. Snapshot one ordered run after the last patch. The four
+ * brackets have a separate insertion point and their internal links stay
+ * intact. No template pointer survives into the display list. */
+int g_hud_records = 1;
+u32 g_hud_runs, g_hud_fallback, g_hud_bad;
+extern int g_native_links, g_fx_records;
+
+typedef struct { u16 offset; u8 stride, capacity; } HudGroup;
+static const HudGroup groups[] = {
+    {8,24,16}, {392,28,4}, {504,40,12}, {984,16,64},
+    {2008,20,8}, {2168,40,1}, {2208,20,8}, {2368,20,1}
+};
+
+static int hud_shape(u32 p, u32 bytes)
+{
+    const u32 n = mem_r8(p + 3), op = mem_r8(p + 7);
+    if (4 * (n + 1) != bytes) return 0;
+    if (op == 0x5E) {
+        if (n != 9 || mem_r32(p + 36) != 0x55555555u) return 0;
+        for (u32 j = 3; j < 9; ++j)
+            if ((mem_r32(p + 4*j) & 0xF000F000u) == 0x50005000u) return 0;
+        return 1;
+    }
+    if (op == 0x42 || op == 0x52) return n == (op == 0x42 ? 3 : 4);
+    if (op == 0xE1) return n == 1;
+    if (op == 0x66) return n == 4;
+    return (op == 0x26 && n == 7) || (op == 0x2A && n == 5) ||
+           (op == 0x32 && n == 6) || (op == 0x2E && n == 9);
+}
+
+static void hud_emit(u32 p)
+{
+    const u32 op = mem_r8(p + 7);
+    if (op >= 0x40 && op < 0x60) {
+        const u32 step = op == 0x42 ? 4 : 8;
+        for (u32 j = 0; j < (op == 0x5E ? 3u : 1u); ++j) {
+            const u32 a = p + j * step;
+            GsRec *r = gr_add();
+            r->kind = GR_LINE;
+            r->src = p & 0xFFFFFF;
+            r->line.op = op & ~8u;
+            r->line.rgb[0] = mem_r32(a + 4) & 0xFFFFFF;
+            r->line.rgb[1] = step == 4 ? r->line.rgb[0] : mem_r32(a + 12) & 0xFFFFFF;
+            r->line.xy[0] = mem_r32(a + 8);
+            r->line.xy[1] = mem_r32(a + 8 + step);
+        }
+    } else {
+        GsRec *r = gr_add();
+        const u32 *words = (const u32 *)(g_mem_ram + (p & 0x1FFFFF) + 4);
+        gs_rec_from_words(r, words);
+        r->src = p & 0xFFFFFF;
+#ifdef AC3_TEST_SCRIPT
+        u32 w[16];
+        const int n = r->kind == GR_POLY ? gs_poly_words(&r->poly, w) :
+                      r->kind == GR_RECT ? gs_rect_words(&r->rect, w) : (w[0] = r->state, 1);
+        GsRec check = {0};
+        if (n != mem_r8(p+3) || !gs_rec_from_words(&check, w) || !gs_rec_same(r, &check)) ++g_hud_bad;
+#endif
+    }
+}
+
+static int hud_run(u32 ot, u32 buffer, u32 counts, int brackets)
+{
+    if (!g_hud_records || !g_native_links || !g_fx_records) return 0;
+    if ((buffer & 3) || !mem_in_ram(buffer, 0x9D4)) goto fallback;
+    u32 order[116], n = 0;
+    if (brackets) {
+        for (u32 i = 0; i < 4; ++i) {
+            const u32 p = buffer + 2388 + 32*i;
+            if (!hud_shape(p, 32) || (i < 3 && (mem_r32(p) & 0xFFFFFF) != ((p+32) & 0xFFFFFF))) goto fallback;
+            order[n++] = p;
+        }
+    } else {
+        if (!hud_shape(buffer, 8)) goto fallback;
+        order[n++] = buffer;
+        /* AddPrim prepends. Reverse both the groups and their members. */
+        for (int i = AC3_COUNT(groups) - 1; i >= 0; --i) {
+            const HudGroup g = groups[i];
+            u32 count = mem_r32(counts + 8 + 4*i);
+            if ((!i && count >= 16) || (i == 7 && count != 1)) continue;
+            if (count > g.capacity) goto fallback;
+            while (count) {
+                const u32 p = buffer + g.offset + --count * g.stride;
+                if (!hud_shape(p, g.stride)) goto fallback;
+                order[n++] = p;
+            }
+        }
+    }
+    /* Reserve the node before writing any records so fallback is atomic. */
+    const int32_t link = display_link_staged(ot, order[0], order[n-1]);
+    if (link < 0) goto fallback;
+    const u32 start = gr_pos();
+    for (u32 i = 0; i < n; ++i) {
+        hud_emit(order[i]);
+        if (!brackets || i + 1 == n) mem_w32(order[i], mem_r32(order[i]) | 0xFFFFFFu);
+    }
+    display_staged_done(link, start);
+    ++g_hud_runs;
+    return 1;
+fallback:
+    ++g_hud_fallback;
+    return 0;
+}
+
 /* 80063FCC */
 u32 hud_packets_link(void)
 {
-    
     GUEST_FRAME(frame, 0x18);
     const u32 ot = mem_r32(mem_r32(G_WORLD) + 16);
-    typedef struct Group {
-    u32 countOffset, packetOffset, stride;
-} Group;
-    const Group groups[7] = { {8, 8, 24}, {12, 392, 28}, {16, 504, 40},
-        {20, 984, 16}, {24, 2008, 20}, {28, 2168, 40}, {32, 2208, 20} };
-    for (size_t _i1 = 0; _i1 < AC3_COUNT(groups); ++_i1) { __auto_type group = (groups)[_i1]; 
-        const u32 counts = mem_r32(K_COUNTS);
-        if (group.countOffset == 8 && mem_r32(counts + 8) >= 16) {
-            continue;
+    const u32 counts = mem_r32(K_COUNTS), buffer = mem_r32(K_PACKETS);
+    if (!hud_run(ot, buffer, counts, 0)) {
+        for (u32 i = 0; i < AC3_COUNT(groups); ++i) {
+            const u32 count = mem_r32(counts + 8 + 4*i);
+            if ((!i && count >= 16) || (i == 7 && count != 1)) continue;
+            for (s32 j = 0; j < (s32)count; ++j)
+                ot_link(ot, buffer + groups[i].offset + (u32)j * groups[i].stride);
         }
-        const u32 buffer = mem_r32(K_PACKETS);
-        for (s32 i = 0; i < mem_r32s(counts + group.countOffset); ++i)
-            ot_link(ot, buffer + group.packetOffset + ((u32)(i)) * group.stride);
-     }
-    if (mem_r32(mem_r32(K_COUNTS) + 36) == 1) ot_link(ot, mem_r32(K_PACKETS) + 2368);
-    ot_link(ot, mem_r32(K_PACKETS));
+        ot_link(ot, buffer);
+    }
     return mem_r32(ot);
 }
 
@@ -112,7 +211,7 @@ u32 hud_view_brackets(u32 hud)
     const u32 world = mem_r32(G_WORLD);
     const u32 ot = mem_r32(world + 16);
     const u32 result = (mem_r32(ot) & 0xFF000000u) | (brackets & 0xFFFFFFu);
-    ot_link_chain(ot, brackets, buffer + 2484);   /* (the brackets' chain after the world's top entry) */
+    if (!hud_run(ot, buffer, 0, 1)) ot_link_chain(ot, brackets, buffer + 2484);   /* (the brackets' chain after the world's top entry) */
     return result;
 }
 
