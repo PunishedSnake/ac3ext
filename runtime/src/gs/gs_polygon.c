@@ -55,6 +55,7 @@ void gsb_polygon(RasterState *rs, const uint32_t *cmd)
          * the PS1; meshes are opaque and keep theirs, their shared corners
          * must meet) */
         const int partial = !(found & 0x100) && (found & 0xF) != n;
+        DBG_TRACE("notes %06X found %X scope %d", g_gpu_cmd_addr, (unsigned)found, scope);
         if (scope == 0 || (scope == 1 && partial)) {
             for (int i = 0; i < n; i++) fx[i] = fy[i] = 0;
             found &= 0x200;

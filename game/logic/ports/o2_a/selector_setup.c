@@ -23,9 +23,7 @@ void o2_selector_strips(void)
     GUEST_FRAME(frame, 40);
     void link(u32 packet) {
         const u32 menu = mem_r32(K_MENU), table = mem_r32(menu + 8);
-        mem_w32(packet, (mem_r32(packet) & 0xFF000000u) | (mem_r32(table) & 0x00FFFFFFu));
-        const u32 currentTable = mem_r32(menu + 8);
-        mem_w32(currentTable, (mem_r32(currentTable) & 0xFF000000u) | (packet & 0x00FFFFFFu));
+        ot_link(table, packet);
     }
     for (u32 row = 0; row < 11; ++row) {
         const u32 packet = mem_r32(mem_r32(K_SELECTOR) + 512) + 20 * row;

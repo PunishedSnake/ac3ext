@@ -413,9 +413,17 @@ int display_link_chain(uint32_t node, uint32_t packet, uint32_t last)
     /* A chain that starts or ends inside an ordering table links tables
      * together (the world's into the frame's): structure the walk itself
      * follows, with its hooks at every entry. It stays in guest RAM. */
+    /* An entry's tag has no length; a packet's has one (the commands). A
+     * range of a table cleared once inside what is now packet memory (a
+     * small table built in the packet buffer) does not make the packets
+     * later built there tables: they were left to guest RAM and walked after
+     * the entry's native links (five trail quads, out of order). */
     for (int i = 0; i < NL_RANGES; i++)
         if (s_nlr[i].hi && (((packet & 0xFFFFFF) >= s_nlr[i].lo && (packet & 0xFFFFFF) < s_nlr[i].hi) ||
-                            ((last & 0xFFFFFF) >= s_nlr[i].lo && (last & 0xFFFFFF) < s_nlr[i].hi))) { ++g_nl_tables; return 0; }
+                            ((last & 0xFFFFFF) >= s_nlr[i].lo && (last & 0xFFFFFF) < s_nlr[i].hi))) {
+            const uint32_t *ram = (const uint32_t *)g_ram;
+            if (!(ram[(packet & 0x1FFFFC) >> 2] >> 24) || !(ram[(last & 0x1FFFFC) >> 2] >> 24)) { ++g_nl_tables; return 0; }
+        }
     /* the next free record: links of a table that is not cleared again
      * (a menu's, before the mission) stay live, so step over them */
     for (int k = 0; k < 256 && nl_rec_live(s_nl_pos); ++k) s_nl_pos = (s_nl_pos + 1) % NL_N;
@@ -488,15 +496,18 @@ __attribute__((noinline)) void nl_watch_write(uint32_t addr, uint32_t value)
 }
 void nl_watch_report(void)
 {
+
     for (int i = 0; i < 64 && s_nlw[i].ra; i++) rt_log("native links raw writer: ra %08X count %u (node %06X)\n", s_nlw[i].ra, s_nlw[i].n, s_nlw[i].node);
 }
 #endif
 static void walk_packet(uint32_t addr, uint32_t n);
 static inline void hud_node_hooks(uint32_t addr);
+static int s_walk_native;   /* (debug trace: the packet came from a native link) */
 /* the packets linked after node, newest first, each followed by its own */
 static void nl_node(uint32_t node, int depth)
 {
     int guard_r = 0;
+    if (nl_find(node, 0) >= 0) WALK_TRACE("links at %06X", node & 0xFFFFFF);
     for (int32_t r = nl_find(node, 0); r >= 0 && s_nl[r].node == node && guard_r < 4096; r = s_nl[r].next, ++guard_r) {
         if (!nl_rec_live(r)) break;
         if (s_nl[r].dead) continue;   /* (a relinked packet's old link) */
@@ -505,7 +516,9 @@ static void nl_node(uint32_t node, int depth)
         for (int guard = 0; guard < 4096; ++guard) {
             const uint32_t tag = ((const uint32_t *)g_ram)[(p & 0x1FFFFC) >> 2];
             hud_node_hooks(p);   /* (as the walk's own packets: polygons keyed to it, the far land at its node) */
+            s_walk_native++;
             walk_packet(p, tag >> 24);
+            s_walk_native--;
             if (depth < 8) nl_node(p, depth + 1);
             /* to the end of the list, past the chain's last packet: the
              * game's raw links after it (len|old; last = new) are its own */
@@ -717,6 +730,7 @@ static inline void key_node(uint32_t addr)
         for (uint32_t i = key_hash(addr, mask), j = 0; j < pl->key_cap && (pl->kaddr[i] & 0xFF000000u) == pl->tag; j++, i = (i + 1) & mask)
             if (pl->kaddr[i] == (pl->tag | addr)) {
                 if (pl->khead[i]) {
+                    WALK_TRACE("native keyed before %06X", addr);
 #ifdef AC3_GS
                     gsb_native_polys(&s_rs, pl->p, pl->khead[i], pl->done);
 #endif
@@ -986,6 +1000,7 @@ static void vut_prepare(NativePool *pl)
 /* draws the quads waiting at entries >= slot */
 static void vut_flush(NativePool *pl, int slot)
 {
+    WALK_TRACE("vu terrain to %d", slot);
     static const VutQuad *list[VUT_Q];
     int n = 0, s = pl->vu_hi;
     for (; s >= slot && s >= 0; s = vut_prev(pl, s - 1)) {
@@ -1002,6 +1017,7 @@ static void vut_flush(NativePool *pl, int slot)
 
 static void native_node(NativePool *pl, uint32_t addr)
 {
+    WALK_TRACE("native at %06X", addr & 0xFFFFFF);
     const uint32_t slot = (addr - pl->ot) >> 2;
     if (slot >= 4096 || !pl->head[slot]) return;
 
@@ -1140,7 +1156,7 @@ static inline void hud_node_hooks(uint32_t addr)
                 if (!pl->vu_done) vut_prepare(pl);
                 if (pl->vu_hi >= slot) {   /* anything else at this entry: what waits beyond it first */
                     const uint32_t hdr = ((const uint32_t *)g_ram)[(addr & 0x1FFFFC) >> 2];
-                    if (pl->head[slot] || (hdr >> 24) || (hdr & 0xFFFFFF) != addr - 4) vut_flush(pl, slot);
+                    if (pl->head[slot] || (hdr >> 24) || (hdr & 0xFFFFFF) != addr - 4 || (s_nl_live && nl_bit(addr))) vut_flush(pl, slot);
                 }
             }
             /* (off: the city's ground decals lie on their base polygons and

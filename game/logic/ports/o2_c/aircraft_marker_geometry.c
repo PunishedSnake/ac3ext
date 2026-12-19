@@ -71,9 +71,7 @@ u32 o2_aircraft_marker_geometry(void)
             mem_w16(packet + 10 + 8 * corner, mem_r16(projected + 8 * corner + 2));
         }
         const u32 menu = mem_r32(kMenu), ot = mem_r32(menu + 0x14);
-        mem_w32(packet, (mem_r32(packet) & 0xFF000000u) | (mem_r32(ot) & 0x00FFFFFFu));
-        const u32 currentOt = mem_r32(menu + 0x14);
-        mem_w32(currentOt, (mem_r32(currentOt) & 0xFF000000u) | (packet & 0x00FFFFFFu));
+        ot_link(ot, packet);
     }
     return 0;
 }

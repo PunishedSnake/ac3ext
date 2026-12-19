@@ -20,8 +20,8 @@ static u32 polyline(u32 points, u32 packet, u32 ot, u32 vertices)
         mem_w8(packet + 4 + channel, mem_r8(points + colour + channel));
     for (u32 coordinate = 0; coordinate < 2 * vertices; ++coordinate)
         mem_w16(packet + 8 + 2 * coordinate, mem_r16(points + 2 * coordinate));
-    mem_w32(packet, (tag & K_LENGTH_MASK) | (mem_r32(ot) & K_ADDRESS_MASK));
-    mem_w32(ot, (mem_r32(ot) & K_LENGTH_MASK) | (packet & K_ADDRESS_MASK));
+    mem_w32(packet, tag & K_LENGTH_MASK);
+    ot_link(ot, packet);
     return packet + 4 * (vertices + 3);
 }
 
@@ -66,7 +66,6 @@ u32 o2_hangar_draw_mode(u32 blend, u32 ot, u32 packet)
     GUEST_FRAME(frame, 40);
     mem_w32(FRAME_AT(frame, 16), 0);
     set_draw_mode(packet, 0, 0, (blend & 3u) << 5, 0);
-    mem_w32(packet, (mem_r32(packet) & K_LENGTH_MASK) | (mem_r32(ot) & K_ADDRESS_MASK));
-    mem_w32(ot, (mem_r32(ot) & K_LENGTH_MASK) | (packet & K_ADDRESS_MASK));
+    ot_link(ot, packet);
     return packet + 12;
 }

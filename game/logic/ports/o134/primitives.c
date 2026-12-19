@@ -16,8 +16,8 @@ u32 o1_polyline_packet(u32 description, u32 packet, u32 orderingTable, u32 verti
     mem_w8(packet + 5, mem_r8(description + rgb + 1));
     mem_w8(packet + 6, mem_r8(description + rgb + 2));
     for (u32 i = 0; i < 2 * vertices; ++i) mem_w16(packet + 8 + 2 * i, mem_r16(description + 2 * i));
-    mem_w32(packet, (header & 0xFF000000u) | (mem_r32(orderingTable) & 0x00FFFFFFu));
-    mem_w32(orderingTable, (mem_r32(orderingTable) & 0xFF000000u) | (packet & 0x00FFFFFFu));
+    mem_w32(packet, header & 0xFF000000u);
+    ot_link(orderingTable, packet);
     return terminator + 4;
 }
 
@@ -82,8 +82,8 @@ u32 o1_tile_packet(u32 description, u32 packet, u32 orderingTable)
     for (u32 i = 0; i < 3; ++i) mem_w16(packet + 8 + 2 * i, mem_r16(description + 2 * i));
     const u32 height = mem_r16(description + 6), header = mem_r32(packet);
     mem_w16(packet + 14, height);
-    mem_w32(packet, (header & 0xFF000000u) | (mem_r32(orderingTable) & 0x00FFFFFFu));
-    mem_w32(orderingTable, (mem_r32(orderingTable) & 0xFF000000u) | (packet & 0x00FFFFFFu));
+    mem_w32(packet, header & 0xFF000000u);
+    ot_link(orderingTable, packet);
     return packet + 16;
 }
 

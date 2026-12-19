@@ -25,8 +25,7 @@ u32 o2_line_flat(u32 line, u32 packet, u32 ot)
         mem_w8(packet + 4 + component, mem_r8(line + K_LINE_COLOUR + component));
     for (u32 coordinate = 0; coordinate < 4; ++coordinate)
         mem_w16(packet + 8 + 2 * coordinate, mem_r16(line + 2 * coordinate));
-    mem_w32(packet, (mem_r32(packet) & K_PACKET_LENGTH) | (mem_r32(ot) & K_PACKET_ADDRESS));
-    mem_w32(ot, (mem_r32(ot) & K_PACKET_LENGTH) | (packet & K_PACKET_ADDRESS));
+    ot_link(ot, packet);
     return packet + K_LINE_BYTES;
 }
 
@@ -53,8 +52,7 @@ u32 o2_draw_mode_packet(u32 mode, u32 packet, u32 ot)
         | ((y & 0x100) >> 4) | ((x & 0x3FF) >> 6) | ((y & 0x200) << 2);
     mem_w32(FRAME_AT(frame, 16), 0);
     set_draw_mode(packet, dither, display, page, 0);
-    mem_w32(packet, (mem_r32(packet) & K_PACKET_LENGTH) | (mem_r32(ot) & K_PACKET_ADDRESS));
-    mem_w32(ot, (mem_r32(ot) & K_PACKET_LENGTH) | (packet & K_PACKET_ADDRESS));
+    ot_link(ot, packet);
     return packet + 12;
 }
 
@@ -69,8 +67,7 @@ u32 o2_rectangle_flat(u32 rectangle, u32 packet, u32 ot)
         mem_w8(packet + 4 + component, mem_r8(rectangle + K_LINE_COLOUR + component));
     for (u32 coordinate = 0; coordinate < 4; ++coordinate)
         mem_w16(packet + 8 + 2 * coordinate, mem_r16(rectangle + 2 * coordinate));
-    mem_w32(packet, (mem_r32(packet) & K_PACKET_LENGTH) | (mem_r32(ot) & K_PACKET_ADDRESS));
-    mem_w32(ot, (mem_r32(ot) & K_PACKET_LENGTH) | (packet & K_PACKET_ADDRESS));
+    ot_link(ot, packet);
     return packet + 16;
 }
 
@@ -88,8 +85,7 @@ u32 o2_triangle_gouraud(u32 triangle, u32 packet, u32 ot)
         mem_w16(packet + 8 + 8 * vertex, mem_r16(triangle + 4 * vertex));
         mem_w16(packet + 10 + 8 * vertex, mem_r16(triangle + 2 + 4 * vertex));
     }
-    mem_w32(packet, (mem_r32(packet) & K_PACKET_LENGTH) | (mem_r32(ot) & K_PACKET_ADDRESS));
-    mem_w32(ot, (mem_r32(ot) & K_PACKET_LENGTH) | (packet & K_PACKET_ADDRESS));
+    ot_link(ot, packet);
     return packet + 28;
 }
 
@@ -109,8 +105,6 @@ u32 o2_menu_draw_area(u32 packet, u32 viewport)
     set_draw_area(packet, rectangle);
     const u32 menu = mem_r32(0x80112DC4u);
     const u32 table = mem_r32(menu + 8);
-    mem_w32(packet, (mem_r32(packet) & K_PACKET_LENGTH) | (mem_r32(table) & K_PACKET_ADDRESS));
-    const u32 currentTable = mem_r32(menu + 8);
-    mem_w32(currentTable, (mem_r32(currentTable) & K_PACKET_LENGTH) | (packet & K_PACKET_ADDRESS));
+    ot_link(table, packet);
     return packet + 12;
 }

@@ -48,9 +48,7 @@ u32 o2_metadata_quad(u32 x, u32 y, u32 rectangle, u32 blend, u32 packet)
     mem_w16(packet + 22, ((blend & 3) << 5) | ((textureY & 0x100) >> 4)
         | ((textureX & 0x3FF) >> 6) | ((textureY & 0x200) << 2));
     const u32 menu = mem_r32(K_MENU), table = mem_r32(menu + 8);
-    mem_w32(packet, (mem_r32(packet) & 0xFF000000u) | (mem_r32(table + 4) & 0x00FFFFFFu));
-    const u32 slot = mem_r32(menu + 8) + 4;
-    mem_w32(slot, (mem_r32(slot) & 0xFF000000u) | (packet & 0x00FFFFFFu));
+    ot_link(table + 4, packet);
     return packet + 40;
 }
 

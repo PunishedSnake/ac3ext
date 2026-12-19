@@ -65,9 +65,21 @@ static void dbg_cfg(void)
 }
 
 /* ---- the draw trace ---- */
-static char s_tr_buf[384 * 1024];
+static char s_tr_buf[1024 * 1024];
 static int s_tr_len, s_tr_done, s_tr_end, s_tr_lines;
 
+/* (the walk's own lines: gpu.c, gpu_hooks.c, as the trace draws) */
+int dbg_walk_tracing(void) { return g_dbg_tracing; }
+void dbg_walk_trace(const char *fmt, ...)
+{
+    if (!g_dbg_tracing || s_tr_len > (int)sizeof s_tr_buf - 256) return;
+    s_tr_lines++;
+    va_list ap;
+    va_start(ap, fmt);
+    s_tr_len += vsnprintf(s_tr_buf + s_tr_len, sizeof s_tr_buf - (size_t)s_tr_len, fmt, ap);
+    va_end(ap);
+    if (s_tr_len < (int)sizeof s_tr_buf - 1 && s_tr_buf[s_tr_len - 1] != '\n') s_tr_buf[s_tr_len++] = '\n';
+}
 static void dbg_trace(const char *fmt, ...)
 {
     if (s_tr_len > (int)sizeof s_tr_buf - 256) return;
@@ -80,6 +92,7 @@ static void dbg_trace(const char *fmt, ...)
 }
 
 /* at each present: the trace starts, or ends and is written */
+static int getenv_trace_span(void) { return 14; }   /* (fields the trace covers: several frames, the dump among them) */
 static void dbg_trace_present(void)
 {
     if (!s_dbg.trace || s_tr_done) return;
@@ -87,7 +100,7 @@ static void dbg_trace_present(void)
     if (!g_dbg_tracing) {
         if (field < (uint32_t)s_dbg.trace) return;
         g_dbg_tracing = 1;
-        s_tr_end = (int)field + 2;
+        s_tr_end = (int)field + (getenv_trace_span() > 0 ? getenv_trace_span() : 2);
         dbg_trace("# present at field %u: the trace starts (map %d, owner %d)", (unsigned)field, s_map.w32 ? 32 : s_map.z24 ? 24 : 16, s_w_owner);
         return;
     }

@@ -43,13 +43,17 @@ static u16 corner_frac(u32 xy)
     return (u16)(0x100 | fx | fy << 4);
 }
 
-/* Notes every polygon command in the packets from `from` up to `to` (the
- * packets are chained by their tags). */
+/* Notes every polygon command in the packets from `from` up to `to`: the
+ * callers build them one after another in the packet buffer, so each packet
+ * starts after the last (its tag's length). (Was: following the tags. A
+ * packet linked natively (ot_link) leaves its tag's link alone, and the
+ * walk stopped at the first one: the missile trails and the particles drew
+ * at whole pixels with native links on.) */
 void fx_record(u32 from, u32 to)
 {
     if (!s_fx.on) return;
     u32 packet = from;
-    for (int guard = 0; guard < 256 && packet != to; ++guard) {
+    for (int guard = 0; guard < 256 && (packet & 0x1FFFFC) < (to & 0x1FFFFC); ++guard) {
         const u32 tag = mem_r32(packet);
         const u32 words = tag >> 24;
         for (u32 i = 1; i <= words; ) {
@@ -67,9 +71,7 @@ void fx_record(u32 from, u32 to)
                 ++i;
             }
         }
-        const u32 next = 0x80000000u | (tag & 0x00FFFFFFu);
-        if ((tag & 0x00FFFFFFu) == 0x00FFFFFFu) break;
-        packet = next;
+        packet += 4 * (words + 1);
     }
 }
 

@@ -20,9 +20,8 @@ u32 o2_aircraft_captions_draw(void)
     u32 label = panel + 0x96C + buffer * 40;
     const u32 ot = mem_r32(mem_r32(kMenu) + 8) + 4;
     u32 prepend(u32 packet) {
-        mem_w32(packet, (mem_r32(packet) & 0xFF000000u) | (mem_r32(ot) & 0x00FFFFFFu));
         const u32 tag = (mem_r32(ot) & 0xFF000000u) | (packet & 0x00FFFFFFu);
-        mem_w32(ot, tag);
+        ot_link(ot, packet);
         return tag;
     }
     prepend(modes); modes += 12;

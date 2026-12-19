@@ -545,6 +545,12 @@ void gpu_dma_block(uint32_t addr, uint32_t words, int to_gpu)
     prof_add(PROF_UPLOAD, t0);
 }
 
+#ifdef AC3_DEBUG
+void dbg_walk_trace(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+#define WALK_TRACE(...) dbg_walk_trace(__VA_ARGS__)
+#else
+#define WALK_TRACE(...) do { } while (0)
+#endif
 #include "gpu/gpu_hooks.c"
 
 /* Guest address of the command being executed from a DMA list (0: none);
@@ -573,6 +579,7 @@ static void debug_vram_dumps(void)
     static unsigned waited;
     if (next < n && psx_field_count() >= at[next] && (!debug_dump_ready || debug_dump_ready() || ++waited > 4)) {
         waited = 0;
+        WALK_TRACE("# the dump (field %u)", (unsigned)psx_field_count());
         gsb_debug_dump_vram(at[next]);
         extern void debug_dump_ram(unsigned) __attribute__((weak));   /* (game/platform/ps2/pad.c: guest RAM, for asset work) */
         if (debug_dump_ram) debug_dump_ram(at[next]);
@@ -591,6 +598,7 @@ void gpu_dma_linked_list(uint32_t addr) { ZONE(Z_GPU_LIST); PROF_D(uint32_t t0 =
 static void walk_packet(uint32_t addr, uint32_t n)
 {
     const uint32_t *ram = (const uint32_t *)g_ram;
+    WALK_TRACE("pkt %06X n%u %08X%s", addr & 0xFFFFFF, n, n ? ram[((addr + 4) & 0x1FFFFC) >> 2] : 0, s_walk_native ? " (link)" : "");
     for (uint32_t i = 1; i <= n; ) {
         uint32_t w = ram[((addr + 4 * i) & 0x1FFFFC) >> 2];
         /* whole command inside the packet: hand it over at once (same as word by word) */
