@@ -62,9 +62,7 @@ u32 draw_horizon_fan(u32 context)
         previous = next; previous_code = next_code;
     }
     mem_w32(packet, 0x01000000u); mem_w32(packet + 4, 0xE6000000u);
-    for (u32 byte = 0; byte < 3; ++byte) {
-        mem_w8(packet + byte, mem_r8(anchor - 76 + byte)); mem_w8(anchor - 76 + byte, first >> (8 * byte));
-    }
+    ot_link_chain(anchor - 76, first, packet);   /* (the fan, then the mask reset: was linked byte by byte) */
     mem_w32(context + 4, packet + 8);
     return packet + 8;
 }

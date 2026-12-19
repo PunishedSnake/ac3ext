@@ -14,6 +14,7 @@
 #include "devices.h"
 #include "gpu_internal.h"
 #include "ac3/zone.h"
+#include "ac3/gs_rec.h"
 #include "ac3/far_vu.h"
 #include "ac3/far_mesh.h"
 
@@ -776,4 +777,39 @@ void gpu_vblank(void)
     display_present(s_disp_start, s_disp_mode, s_disp_off);
     prof_frame();
     s_prims = s_uploads = s_fills = 0;
+}
+
+/* ---- draw records (ac3/gs_rec.h, gpu_hooks.c's ring) ----
+ * A run of records where the walk reached its link: primitives through the
+ * same emission as parsed commands (submit_draw's way: the software
+ * rasteriser when drawn outside the targets, the fast-forward skip), drawing
+ * state words through the GPU's own handling of them. */
+static void draw_records(uint32_t start, uint32_t count)
+{
+    for (uint32_t i = 0; i < count; i++) {
+        const GsRec *r = &s_gr[(start + i) % GR_N];
+        if (r->kind == GR_STATE) { exec_gp0_impl(&r->state); continue; }
+#ifdef AC3_HUD_SKIP
+        if (s_in_hud) continue;
+#endif
+        if (fast_forward()) { s_prims++; continue; }
+        uint32_t w[16];
+        g_gpu_cmd_addr = 0;   /* (no packet: sub-pixel notes by position only) */
+#ifdef AC3_GS
+        RasterState keep = s_rs;
+        g_gs_dropped = 0;
+        gsb_set_mirrored((s_disp_mode & 0x10) != 0);
+        if (r->kind == GR_POLY) gsb_poly(&s_rs, &r->poly); else gsb_rect_rec(&s_rs, &r->rect);
+        gsb_set_mirrored(0);
+        if (g_gs_dropped) {
+            if (r->kind == GR_POLY) { gs_poly_words(&r->poly, w); raster_polygon(&keep, w); }
+            else { gs_rect_words(&r->rect, w); raster_rect(&keep, w); }
+            gsb_vram_written(keep.clip_x0, keep.clip_y0, keep.clip_x1 - keep.clip_x0 + 1, keep.clip_y1 - keep.clip_y0 + 1);
+        }
+#else
+        if (r->kind == GR_POLY) { gs_poly_words(&r->poly, w); raster_polygon(&s_rs, w); }
+        else { gs_rect_words(&r->rect, w); raster_rect(&s_rs, w); }
+#endif
+        s_prims++;
+    }
 }

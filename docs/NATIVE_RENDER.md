@@ -221,11 +221,34 @@ Stages, largest measured first:
    and a lens ring differ, some sky sprites. Those producers (flashes.c and
    others) also overwrite an entry (`mem_w32(ot, packet & 0xFFFFFF)`),
    which on the PS1 drops what was linked there before; native links do not
-   model that yet. Then step 2: producers emit GS records instead of PS1
-   words, family by family:
-   sky and horizon (fixed meshes),
-   effects (a native pool carrying any GP0 command), the HUD
-   (retained-mode packets, measured ceiling 1.8%).
+   model that yet. (Since then: every in-mission producer converted, the
+   walk's hooks see natively linked packets, `fx_record` steps by packet
+   length, the table guard needs a zero-length tag; fire with links off
+   against on: 0.002%, four pixels of the altitude gauge. The debug trace
+   lists the walk: two builds' traces diffed find the first difference.)
+
+   Step 2, started: **draw records** (`ac3/gs_rec.h`). A record is a
+   primitive's own values (corners, colours, UVs, CLUT, page; or a drawing
+   state word), filled by the producer in EE memory, in a ring
+   (gpu_hooks.c, 8,192, a run found overwritten when drawn is skipped and
+   counted). `display_link_records` links a run to a node like a packet
+   chain; the walk draws it there (`draw_records`, gpu.c) through the same
+   emission as parsed packets: the backend's `gsb_polygon` and `gsb_rect`
+   are now decode plus `gsb_poly` / `gsb_rect_rec` (proven an identity:
+   fire matches exactly, RAM included). Where the node is in no known table
+   or native links are off, `gr_link` (logic/draw_records.c) writes the run
+   out as packets and links them as before.
+   - The sky, done (`g_sky_records`, 0 the packets): `draw_sky`,
+     `horizon_draw`'s bands and fill, the stars, the cloud cylinder. The
+     functions keep one geometry and branch only where they emit
+     (`g_sky_emit`). Test builds run the packet way too, every frame, into
+     the packet area the records leave unused (not linked), read the
+     packets back as records and compare (`gr_check_packets`): 600 of 600
+     frames the same; fire A/B against the packet build: both targets and
+     VRAM exact (RAM differs only where later packets now start: the sky no
+     longer takes room).
+   - Next: the effects (glows, flashes, trails, particles: the fx_record
+     notes become the records' own sub-pixel fields), then the HUD.
 5. **The GTE's general handler** for the remaining dynamic operations
    (~33,000 per 300 frames): drawing users to VU0/VU1; logic users keep
    exact native functions.

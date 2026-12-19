@@ -16,30 +16,38 @@ void gsb_set_dither(int on) { s_dither = on && g_gs_dither; }
 static inline int dither_now(void) { return s_dither || g_gs_output == 3; }
 
 int display_subpixel_scope(void);
+/* A PS1 polygon command: its record, drawn (packets the walk parses) */
 void gsb_polygon(RasterState *rs, const uint32_t *cmd)
 {
+    GsRec r;
+    gs_rec_from_words(&r, cmd);
+    gsb_poly(rs, &r.poly);
+}
+/* a polygon record (ac3/gs_rec.h): the one emission for parsed packets and
+ * records alike */
+void gsb_poly(RasterState *rs, const GsPoly *pr)
+{
     ZONE(Z_G_POLY);
-    uint32_t op = cmd[0] >> 24;
+    uint32_t op = pr->op;
     int quad = (op & 0x08) != 0, tex = (op & 0x04) != 0, g = (op & 0x10) != 0;
     int n = quad ? 4 : 3;
     PrimState p = { tex, tex && (op & 0x01), (op & 0x02) != 0, g, 0, 0, 0, 0, 0, 0 };
     int vx[4], vy[4], vu[4] = { 0 }, vv[4] = { 0 }, fx[4] = { 0 }, fy[4] = { 0 };
     uint32_t col[4], xys[4];
-    int k = 1, found, tz = -1, vz[4] = { -1, -1, -1, -1 };
+    int found, tz = -1, vz[4] = { -1, -1, -1, -1 };
 #ifdef AC3_TEST_SCRIPT
     int sp_hits = 0, sp_exact = 0;
 #endif
     { ZONE(Z_G_LOOK);
     for (int i = 0; i < n; i++) {
-        col[i] = (i == 0) ? cmd[0] : (g ? cmd[k++] : cmd[0]);
-        uint32_t xy = cmd[k++];
+        col[i] = pr->rgb[g ? i : 0] | (i == 0 ? (uint32_t)op << 24 : 0);
+        uint32_t xy = pr->xy[i];
         xys[i] = xy;
         vx[i] = sx11(xy) + rs->off_x; vy[i] = sx11(xy >> 16) + rs->off_y;
         if (tex) {
-            uint32_t uv = cmd[k++];
-            vu[i] = (int)(uv & 0xFF); vv[i] = (int)((uv >> 8) & 0xFF);
-            if (i == 0) { rs->clut_x = (int)((uv >> 16) & 0x3F) * 16; rs->clut_y = (int)((uv >> 22) & 0x1FF); }
-            if (i == 1) gpu_set_texpage(rs, (uv >> 16) & 0xFFFF);
+            vu[i] = pr->uv[i] & 0xFF; vv[i] = pr->uv[i] >> 8;
+            if (i == 0) { rs->clut_x = (int)(pr->clut & 0x3F) * 16; rs->clut_y = (int)((pr->clut >> 6) & 0x1FF); }
+            if (i == 1) gpu_set_texpage(rs, pr->tpage);
         }
     }
     found = gte_poly_notes(g_gpu_cmd_addr, xys, n, fx, fy, &tz, vz);

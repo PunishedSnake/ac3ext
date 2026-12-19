@@ -14,6 +14,23 @@
 #define K_POLYGON_COLOURS (308)
 #define K_SKY_STATE (0x800BCF90u)
 
+#include "ac3/gs_rec.h"
+extern int g_sky_emit;   /* (sky.c: records instead of packets on this call) */
+/* a band polygon's record: corners a, b, c (and d) of the polygon points,
+ * with their colours (Gouraud) or the first's; op from the first word as
+ * the packet would carry it */
+static void band_rec(u32 work, u32 first_word, int n, const u32 *corner, int shaded)
+{
+    GsRec *r = gr_add();
+    GsPoly *q = &r->poly;
+    r->kind = GR_POLY; q->op = (u8)(first_word >> 24); q->n = (u8)n; q->clut = q->tpage = 0;
+    for (int i = 0; i < 4; i++) { q->uv[i] = 0; q->rgb[i] = q->xy[i] = 0; }
+    for (int i = 0; i < n; i++) {
+        q->xy[i] = mem_r32(work + K_POLYGON_POINTS + 4 * corner[i]);
+        q->rgb[i] = (i == 0 ? first_word : shaded ? mem_r32(work + K_POLYGON_COLOURS + 4 * corner[i]) : first_word) & 0xFFFFFFu;
+    }
+}
+
 /* 80095298 */
 u32 horizon_flat_band(u32 context, u32 work, u32 band)
 {
@@ -33,6 +50,11 @@ u32 horizon_flat_band(u32 context, u32 work, u32 band)
     }
     if (count < 3) return 4 * band;
     const u32 colour = mem_r32(work + K_BAND_COLOURS + 4 * band);
+    if (g_sky_emit) {
+        for (; count >= 4; count -= 2) { const u32 c[4] = { 0, count - 3, count - 1, count - 2 }; band_rec(work, colour | 0x28000000u, 4, c, 0); }
+        if (count == 3) { const u32 c[3] = { 0, 1, 2 }; band_rec(work, colour | 0x20000000u, 3, c, 0); return mem_r32(work + K_POLYGON_POINTS + 8); }
+        return 1;
+    }
     while (count >= 4) {
         const u32 packet = mem_r32(context + 4);
         mem_w32(context + 4, packet + 24);
@@ -98,6 +120,18 @@ u32 horizon_shaded_band(u32 context, u32 work, u32 band)
         if ((upper & 15) == 9) append(work + K_INTERSECTIONS + 8 * band + 12, upper_colour);
         if ((upper & 15) == 6) append(work + K_INTERSECTIONS + 8 * band + 8, upper_colour);
         if ((lower & 15) == 6) append(work + K_INTERSECTIONS + 8 * band, lower_colour);
+    }
+    if (g_sky_emit) {
+        for (; count >= 4; count -= 2) {
+            const u32 c[4] = { 0, count - 3, count - 1, count - 2 };
+            band_rec(work, mem_r32(work + K_POLYGON_COLOURS) | 0x38000000u, 4, c, 1);
+        }
+        if (count == 3) {
+            const u32 c[3] = { 0, 1, 2 };
+            band_rec(work, mem_r32(work + K_POLYGON_COLOURS) | 0x30000000u, 3, c, 1);
+            return mem_r32(work + K_POLYGON_POINTS + 8);
+        }
+        return 1;
     }
     while (count >= 4) {
         const u32 packet = mem_r32(context + 4);

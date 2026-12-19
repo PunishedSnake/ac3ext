@@ -6,23 +6,29 @@
  * Compiled as part of gs_backend.c (one translation unit: the parts share
  * the backend's private state); not built on its own.
  */
+/* a PS1 rectangle command: its record, drawn */
 void gsb_rect(RasterState *rs, const uint32_t *cmd)
 {
+    GsRec r;
+    gs_rec_from_words(&r, cmd);
+    gsb_rect_rec(rs, &r.rect);
+}
+/* a rectangle record (ac3/gs_rec.h) */
+void gsb_rect_rec(RasterState *rs, const GsRect *t)
+{
     ZONE(Z_G_RECT);
-    uint32_t op = cmd[0] >> 24;
+    uint32_t op = t->op;
     int tex = (op & 0x04) != 0, size = (op >> 3) & 3;
-    int k = 1;
-    uint32_t xy = cmd[k++];
+    uint32_t xy = t->xy;
     int x = sx11(xy) + rs->off_x, y = sx11(xy >> 16) + rs->off_y;
     int u = 0, v = 0;
     if (tex) {
-        uint32_t uv = cmd[k++];
-        u = (int)(uv & 0xFF); v = (int)((uv >> 8) & 0xFF);
-        rs->clut_x = (int)((uv >> 16) & 0x3F) * 16; rs->clut_y = (int)((uv >> 22) & 0x1FF);
+        u = t->uv & 0xFF; v = t->uv >> 8;
+        rs->clut_x = (int)(t->clut & 0x3F) * 16; rs->clut_y = (int)((t->clut >> 6) & 0x1FF);
     }
     int w, h;
     switch (size) {
-    case 0: w = (int)(cmd[k] & 0x3FF); h = (int)((cmd[k] >> 16) & 0x1FF); break;
+    case 0: w = t->w; h = t->h; break;
     case 1: w = h = 1; break;
     case 2: w = h = 8; break;
     default: w = h = 16; break;
@@ -42,7 +48,7 @@ void gsb_rect(RasterState *rs, const uint32_t *cmd)
     const int zm = entry_zmode();
     const uint32_t zv = zm ? entry_zval() : 0;
     z_apply(zm);
-    uint32_t c = cmd[0];
+    uint32_t c = t->rgb;
     uint32_t r = c & 0xFF, g = (c >> 8) & 0xFF, b = (c >> 16) & 0xFF;
     if (p.raw) r = g = b = 0x80;
     /* the texture first (an image may be loaded: not between PRIM and the vertices) */
