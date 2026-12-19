@@ -58,7 +58,7 @@ u32 projected_glow(u32 context)
     const u32 word = gte_mfc2(14);
     const u32 bucket = mem_r32(context) + 4u * ((u32)(depth >> 3));
     mem_w32(packet, mem_r32(bucket) | 0x09000000u);
-    mem_w32(mem_r32(context) + 4u * ((u32)(depth >> 3)), packet & 0xFFFFFFu);
+    ot_link(bucket, packet);
     mem_w32(context + K_PACKET_CURSOR, packet + 40);
     mem_w16(context + K_PROJECTED_POINT, mem_r16(context + K_PROJECTED_POINT) - ((u32)(size >> 1)));
     mem_w16(context + K_PROJECTED_POINT + 2, mem_r16(context + K_PROJECTED_POINT + 2) - ((u32)(size >> 1)));

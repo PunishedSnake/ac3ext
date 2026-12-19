@@ -255,9 +255,7 @@ u32 draw_sky(u32 ot, u32 packet)
         mem_w32(tail, 0x01000000u);
         mem_w32(tail + 4, mask);
     }
-    for (u32 i = 0; i < 3; ++i) mem_w8(tail + i, mem_r8(ot + i));
-    mem_w16(ot, packet);
-    mem_w8(ot + 2, packet >> 16);
+    ot_link_chain(ot, packet, tail);
     mem_w32(K_SCRATCH + 4, tail + 8);
     mem_w32(mem_r32(K_SKY_STATE) + 1480, 0);
     return mem_r32(K_SCRATCH + 4);

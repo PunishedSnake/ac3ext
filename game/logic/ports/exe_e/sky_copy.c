@@ -25,9 +25,7 @@ u32 sky_copy_strips(u32 ot, u32 packet, u32 area, u32 offset)
         if (i & 1u) {
             mem_w32(packet, ((packet + 52) & 0xFFFFFFu) | 0x0C000000u);
             mem_w32(packet + 52, 0x0C000000u);
-            for (u32 b = 0; b < 3; ++b) mem_w8(packet + 52 + b, mem_r8(bucket + b));
-            mem_w16(bucket, packet);
-            mem_w8(bucket + 2, packet >> 16);
+            ot_link_chain(bucket, packet, packet + 52);
             const u32 x = 32 * (i & 6u), y = (32 * (i & 8u) + 240) << 16;
             mem_w32(packet + 4, 0xE6000000u);
             mem_w32(packet + 48, restore_mask);

@@ -29,9 +29,7 @@ u32 draw_night_sky(u32 ot, u32 packet)
         last = mem_r32(context + 4);
         mem_w32(last, 0x01000000u); mem_w32(last + 4, 0xE6000000u | restore);
     }
-    for (u32 byte = 0; byte < 3; ++byte) {
-        mem_w8(last + byte, mem_r8(ot + byte)); mem_w8(ot + byte, packet >> (8 * byte));
-    }
+    ot_link_chain(ot, packet, last);
     mem_w32(mem_r32(0x800BCF90u) + 1480, 0);
     return last + 8;
 }
@@ -67,9 +65,7 @@ u32 draw_warp_sky(u32 ot, u32 packet)
         mem_w32(mode, 0x01000000u | ((mode + 8) & 0xFFFFFFu)); mem_w32(mode + 4, 0xE1000220u);
         last = mode + 8; mem_w32(last, 0x01000000u); mem_w32(last + 4, 0xE6000000u | restore);
     }
-    for (u32 byte = 0; byte < 3; ++byte) {
-        mem_w8(last + byte, mem_r8(ot + byte)); mem_w8(ot + byte, base >> (8 * byte));
-    }
+    ot_link_chain(ot, base, last);
     mem_w32(mem_r32(0x800BCF90u) + 1480, 0);
     ot_skip_empty(ot - 16376, 4095);
     return last + 8;

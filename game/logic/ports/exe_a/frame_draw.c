@@ -23,8 +23,8 @@ static void offset_packet(u32 p, u32 at, s32 x, s32 y)
 {
     mem_w32(p + 4, (((u32)(y)) << 11) | ((u32)(x)) | K_OFFSET_CODE);
     mem_w32(p + 8, 0);
-    mem_w32(p, mem_r32(at) | 0x02000000u);
-    mem_w32(at, p & K_TAG);
+    mem_w32(p, 0x02000000u);
+    ot_link(at, p);
 }
 
 /* 80033324 */

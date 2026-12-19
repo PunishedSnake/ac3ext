@@ -98,10 +98,7 @@ u32 annular_glow_draw(u32 context, u32 work, s32 segments, s32 offset, u32 uncha
     }
     mem_w32(packet, 0x01000000u); mem_w32(packet + 4, 0xE1000220u);
     const u32 bucket = mem_r32(context) + 4 * mem_r32(work + 80);
-    const u32 link = ((u32)(mem_r8(bucket))) | (((u32)(mem_r8(bucket + 1))) << 8) | (((u32)(mem_r8(bucket + 2))) << 16);
-    for (u32 byte = 0; byte < 3; ++byte) mem_w8(packet + byte, link >> (8 * byte));
-    const u32 head = mem_r32(context + 4);
-    for (u32 byte = 0; byte < 3; ++byte) mem_w8(bucket + byte, head >> (8 * byte));
+    ot_link_chain(bucket, mem_r32(context + 4), packet);
     mem_w32(context + 4, packet + 8);
     return packet + 8;
 }

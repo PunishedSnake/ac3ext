@@ -662,10 +662,10 @@ static void gpu_dma_linked_list_impl(uint32_t addr)
         uint32_t hdr = ram[(addr & 0x1FFFFC) >> 2];
         if (s_hooks) {      /* (slow path only while an enhancement hook is on) */
             ZONE(Z_G_HOOK);
-            hud_node(addr);
+            if (hdr >> 24) hud_node_hooks(addr); else hud_node(addr);   /* (a packet: its links after it, below) */
             while (!(hdr & 0xFF800000u) && ++guard < 0x40000) {
                 addr = hdr; hdr = ram[(addr & 0x1FFFFC) >> 2];
-                if (!hook_idle(addr, hdr)) hud_node(addr);
+                if (!hook_idle(addr, hdr)) { if (hdr >> 24) hud_node_hooks(addr); else hud_node(addr); }
                 else if ((addr & 0x1FFFFC) == (addr & 0xFFFFFF)) {   /* (main RAM, as the table always is) */
                     int steps;
                     addr = idle_run(addr, &hdr, &steps);
@@ -676,6 +676,7 @@ static void gpu_dma_linked_list_impl(uint32_t addr)
         /* empty ordering-table entries: follow them in a tight loop */
         while (!(hdr & 0xFF800000u) && ++guard < 0x40000) { addr = hdr; hdr = ram[(addr & 0x1FFFFC) >> 2]; }
         walk_packet(addr, hdr >> 24);
+        if (s_nl_live && (hdr >> 24)) hud_node_links(addr);
         if (hdr & 0x800000u) { if (s_hooks) vut_finish(); return; }   /* end marker 0xFFFFFF */
         addr = hdr & 0xFFFFFF;
     }

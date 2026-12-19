@@ -569,7 +569,7 @@ u32 flash_tile(u32 ot, u32 packet, u32 rect, s32 level)
     gte_mtc2(6, 0x62FFFFFFu);
     gte_mtc2(8, ((u32)(0x1000 - level)));
     mem_w32(packet, mem_r32(ot) | 0x04000000u);
-    mem_w32(ot, (packet << 8) >> 8);
+    ot_link(ot, packet);
     gte_op(0x780010);
     mem_w32(packet + 4, 0xE1000200u | ((mode & 3u) << 5));
     mem_w32(packet + 12, mem_r32(rect));

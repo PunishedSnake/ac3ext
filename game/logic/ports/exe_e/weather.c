@@ -215,10 +215,7 @@ u32 draw_speed_streaks(void)
         const u32 bucket = mem_r32(G_SCRATCH) + 112;
         result = bucket;
         const u32 original_start = mem_r32(G_SCRATCH + 4);
-        for (u32 i = 0; i < 3; ++i) {
-            mem_w8(packet - 40 + i, mem_r8(bucket + i));
-            mem_w8(bucket + i, original_start >> (8 * i));
-        }
+        ot_link_chain(bucket, original_start, packet - 40);
         mem_w32(G_SCRATCH + 4, packet);
     }
     gte_ctc2(26, mem_r16(G_SCRATCH + 26));

@@ -110,10 +110,7 @@ void draw_muzzle(u32 record)
             mem_w16(packet + 34, y);
             mem_w16(packet + 26, y);
         }
-        for (u32 i = 0; i < 3; ++i) {
-            mem_w8(packet - 40 + i, mem_r8(bucket + i));
-            mem_w8(bucket + i, start >> (8 * i));
-        }
+        ot_link_chain(bucket, start, packet - 40);
     }
     mem_w32(G_SCRATCH + 4, packet);
 }

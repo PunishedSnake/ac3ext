@@ -86,9 +86,7 @@ u32 draw_ground_horizon(u32 ot, u32 packet)
         tail = mem_r32(context + 4);
         mem_w32(tail, 0x01000000u); mem_w32(tail + 4, 0xE6000000u | mask);
     }
-    const u32 link = ((u32)(mem_r8(ot))) | (((u32)(mem_r8(ot + 1))) << 8) | (((u32)(mem_r8(ot + 2))) << 16);
-    for (u32 byte = 0; byte < 3; ++byte) mem_w8(tail + byte, link >> (8 * byte));
-    for (u32 byte = 0; byte < 3; ++byte) mem_w8(ot + byte, packet >> (8 * byte));
+    ot_link_chain(ot, packet, tail);
     mem_w32(context + 4, tail + 8);
     mem_w32(mem_r32(0x800BCF90u) + 1480, 0);
     return mem_r32(context + 4);

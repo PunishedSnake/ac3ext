@@ -26,9 +26,7 @@ u32 effect_letterbox(u32 ot, u32 packet, s32 level)
     mem_w16(packet + 46, 240 - bottom);
     mem_w32(packet + 36, (((u32)(top)) << 16) | 320);
     mem_w32(packet + 48, (((u32)(bottom)) << 16) | 320);
-    const u32 link = ((u32)(mem_r8(ot + 4))) | (((u32)(mem_r8(ot + 5))) << 8) | (((u32)(mem_r8(ot + 6))) << 16);
-    for (u32 byte = 0; byte < 3; ++byte) mem_w8(packet + 24 + byte, link >> (8 * byte));
-    for (u32 byte = 0; byte < 3; ++byte) mem_w8(ot + 4 + byte, (packet + 12) >> (8 * byte));
+    ot_link_chain(ot + 4, packet + 12, packet + 24);   /* (the two-packet chain after entry 1: was linked byte by byte) */
     return packet + 52;
 }
 
@@ -66,7 +64,7 @@ u32 effect_masked_flash(u32 ot, u32 packet, u32 additive, s32 fade)
     const u32 tail = effect_flash_tile(ot, packet, G_SCRATCH, level);
     mem_w32(tail, 0x01000000u); mem_w32(tail + 4, 0xE6000001u);
     mem_w32(tail, (mem_r32(ot) & 0x00FFFFFFu) | 0x01000000u);
-    mem_w32(ot, (mem_r32(ot) & 0xFF000000u) | (tail & 0x00FFFFFFu));
+    ot_link(ot, tail);
     return tail + 8;
 }
 

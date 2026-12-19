@@ -155,9 +155,7 @@ u32 draw_terrain_mesh(u32 terrain, u32 ot, u32 first)
     }
     const u32 end = mem_r32(kWork);
     if (end != first) {
-        for (u32 byte = 0; byte < 3; ++byte) {
-            mem_w8(end - 52 + byte, mem_r8(ot + byte)); mem_w8(ot + byte, first >> (8 * byte));
-        }
+        ot_link_chain(ot, first, end - 52);
     }
     return end;
 }

@@ -108,9 +108,18 @@ AC3_INLINE s32 mem_r32s(u32 addr) { return (s32)mem_r32(addr); }
 AC3_INLINE s32 mem_r16s(u32 addr) { return sext16(mem_r16(addr)); }
 AC3_INLINE s32 mem_r8s(u32 addr)  { return sext8(mem_r8(addr)); }
 
+#ifdef AC3_TEST_SCRIPT
+/* (test builds: raw links into ordering tables that also have native links:
+ * the writer's address is kept, gpu_hooks.c) */
+extern int g_nl_watch;
+void nl_watch_write(u32 addr, u32 value);
+#endif
 AC3_INLINE void mem_w32(u32 addr, u32 value)
 {
     u8 *q;
+#ifdef AC3_TEST_SCRIPT
+    if (g_nl_watch && !(value & 0xFF000000u)) nl_watch_write(addr, value);
+#endif
     if (mem_in_kseg0_ram(addr, 4)) memcpy(g_mem_ram + (addr - 0x80000000u), &value, 4);
     else if ((q = mem_scratch_ptr(addr, 4)) != 0) memcpy(q, &value, 4);
     else mem_write_other(addr, value, 4);

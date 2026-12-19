@@ -138,9 +138,8 @@ u32 loading_clear(u32 ot, u32 p, s32 level)
     mem_w16(t + 0xA, 0);
     mem_w32(t + 0x14, 0xE6000000u);
     mem_w32(t + 0x18, 0);
-    ot_link(ot, t + 0x10);
-    ot_link(ot, t);
-    mem_w32(ot, (mem_r32(ot) & 0xFF000000u) | (p & 0x00FFFFFFu));
+    mem_w32(t, ((t + 0x10) & 0x00FFFFFFu) | 0x03000000u);   /* (the tile, then its mask reset: was two AddPrims) */
+    ot_link_chain(ot, p, t + 0x10);
     return t + 0x1C;
 }
 
@@ -258,8 +257,7 @@ u32 starfield(u32 ot, u32 p)
         q = p + 0x14;
         if (q + 8 != end) q = end - 0x3C;
     }
-    ot_link(ot, q);
-    mem_w32(ot, (mem_r32(ot) & 0xFF000000u) | (p & 0x00FFFFFFu));
+    ot_link_chain(ot, p, q);
     lib_srand(mem_r32(s + 0x28));
     return end;
 }
@@ -433,7 +431,6 @@ u32 noise_rect_0(u32 ot, u32 p, u32 rect, s32 level)
     mem_w32(q, 0x03000000u);
     mem_w32(q + 8, 0xE2000000u);
     mem_w32(q + 0xC, 0);
-    ot_link(ot, q);
-    mem_w32(ot, (mem_r32(ot) & 0xFF000000u) | (p & 0x00FFFFFFu));
+    ot_link_chain(ot, p, q);
     return q + 0x10;
 }

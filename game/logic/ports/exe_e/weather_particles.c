@@ -54,9 +54,7 @@ static void load_vertex(u32 out, u32 slot)
 static void splice_weather(u32 first, u32 end, u32 last_size, u32 ot_offset)
 {
     const u32 ot = mem_r32(G_SCRATCH) + ot_offset;
-    for (u32 byte = 0; byte < 3; ++byte) {
-        mem_w8(end - last_size + byte, mem_r8(ot + byte)); mem_w8(ot + byte, first >> (8 * byte));
-    }
+    ot_link_chain(ot, first, end - last_size);
     mem_w32(G_SCRATCH + 4, end);
 }
 
@@ -117,7 +115,7 @@ void draw_high_cloud_streaks(void)
         gte_mtc2(8, AC3_MAX(0, 4224 - 2 * blend));
         const u32 packet = mem_r32(G_SCRATCH + 4); mem_w32(G_SCRATCH + 4, packet + 16); gte_op(0x780010u);
         const u32 ot = mem_r32(G_SCRATCH) + 4;
-        mem_w32(packet, mem_r32(ot) | 0x03000000u); mem_w32(ot, packet & 0xFFFFFFu);
+        mem_w32(packet, mem_r32(ot) | 0x03000000u); ot_link(ot, packet);
         mem_w32(packet + 8, 0xFF88FF60u); mem_w32(packet + 12, 0x00F00140u); mem_w32(packet + 4, gte_mfc2(22));
     }
     gte_mtc2(6, 0x52534333u); gte_ctc2(21, 3120); gte_ctc2(22, 2864); gte_ctc2(23, 496);
@@ -243,7 +241,7 @@ void draw_large_flecks(void)
         mem_w16(packet + 14, 0x4ED6); mem_w16(packet + 22, 57);
         const u32 ot = mem_r32(G_SCRATCH) + 4 * AC3_MIN(depth >> 2, 4094);
         if (((s32)(gte_mfc2(19))) <= 0) continue;
-        mem_w32(packet, mem_r32(ot) | 0x09000000u); mem_w32(ot, packet & 0xFFFFFFu);
+        mem_w32(packet, mem_r32(ot) | 0x09000000u); ot_link(ot, packet);
         mem_w32(packet + 24, gte_mfc2(12)); mem_w32(packet + 16, gte_mfc2(13)); mem_w32(packet + 32, gte_mfc2(14));
         if (fade > 0) { gte_mtc2(8, fade); gte_op(0x780010u); mem_w32(packet + 4, gte_mfc2(22)); }
         packet += 40;

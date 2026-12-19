@@ -11,6 +11,7 @@
 #include "core/mem.h"
 #include "core/stack.h"
 #include "flow/scene.h"
+void ot_link(u32 ot, u32 p);   /* (game/logic/gauges.c) */
 
 #define OT_TERMINATOR  0x00FFFFFFu   /* end-of-list link */
 #define LINK_MASK      0x00FFFFFFu   /* primitive tag: low 24 bits link to the next */
@@ -174,15 +175,14 @@ u32 display_add_overlay_sprites(u32 ot, u32 packet)
         mem_w32(packet + 8, mem_r32(entry));
         mem_w32(packet + 16, 0x00060006u);          /* 6 x 6 pixels */
         mem_w32(packet + 12, mem_r32(entry + 4));
-        mem_w32(packet, mem_r32(ot) | 0x04000000u); /* 4 words, linked to what ot held */
-        mem_w32(ot, packet & LINK_MASK);
+        mem_w32(packet, 0x04000000u);               /* 4 words, linked after ot */
+        ot_link(ot, packet);
     }
     /* DR_TPAGE: draw mode with texture page 0x15 */
     mem_w8(packet + 3, 1);
     mem_w32(packet + 4, 0xE1000015u);
     mem_w32(G_TEXPAGE_SCRATCH, 0x00100010u);
-    mem_w32(packet, (mem_r32(packet) & 0xFF000000u) | (mem_r32(ot) & LINK_MASK));
-    mem_w32(ot, (mem_r32(ot) & 0xFF000000u) | (packet & LINK_MASK));
+    ot_link(ot, packet);
     mem_w32(queue, 0);
     return packet + 8;
 }

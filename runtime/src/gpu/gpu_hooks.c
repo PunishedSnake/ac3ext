@@ -331,6 +331,9 @@ static uint32_t s_nl_clock;
 static struct { uint32_t addr; int32_t rec; } s_nl_node[NL_HASH], s_nl_pkt[NL_HASH];
 static uint32_t s_nl_bits[0x200000 / 4 / 32];   /* nodes in tables that have links (the walk's idle skip) */
 static uint32_t g_nl_fallback, g_nl_links, g_nl_tables;
+#ifdef AC3_TEST_SCRIPT
+extern int g_nl_watch;
+#endif
 static inline int nl_bit(uint32_t addr) { addr &= 0x1FFFFC; return (s_nl_bits[addr >> 7] >> ((addr >> 2) & 31)) & 1; }
 static inline int nl_rec_live(int32_t r)   /* (its table not cleared since: it holds its place in its node's chain) */
 {
@@ -365,6 +368,17 @@ void display_links_clear(uint32_t ot, uint32_t n)
 {
     ot &= 0xFFFFFF;
     const uint32_t hi = ot + 4 * n;
+    /* A clear of some entries inside a larger live table (the game resets
+     * single entries of the world's): only those entries' links go. */
+    for (int i = 0; i < NL_RANGES; i++)
+        if (s_nlr[i].hi && ot >= s_nlr[i].lo && hi <= s_nlr[i].hi && (ot != s_nlr[i].lo || hi != s_nlr[i].hi)) {
+            for (uint32_t a = ot; a < hi; a += 4) {
+                for (int32_t r = nl_find(a, 0), g = 0; r >= 0 && s_nl[r].node == a && g < 4096; r = s_nl[r].next, ++g)
+                    s_nl[r].dead = 1;
+                s_nl_bits[(a & 0x1FFFFC) >> 7] &= ~(1u << ((a >> 2) & 31));
+            }
+            return;
+        }
     int k = -1;
     for (int i = 0; i < NL_RANGES && k < 0; i++) if (s_nlr[i].hi && s_nlr[i].lo == ot) k = i;
     if (k < 0) for (int i = 0; i < NL_RANGES && k < 0; i++) if (!s_nlr[i].hi) k = i;
@@ -374,7 +388,11 @@ void display_links_clear(uint32_t ot, uint32_t n)
         if (i != k && s_nlr[i].hi && s_nlr[i].lo < hi && ot < s_nlr[i].hi) { s_nlr[i].hi = 0; s_nlr[i].gen++; }
     s_nlr[k].lo = ot; s_nlr[k].hi = hi; s_nlr[k].gen++; s_nlr[k].when = ++s_nl_clock;
 #ifdef AC3_TEST_SCRIPT
-    { static uint32_t clears; if (!(++clears & 1023)) rt_log("native links: %u linked, %u left to guest RAM, %u table links\n", g_nl_links, g_nl_fallback, g_nl_tables); }
+    { static uint32_t clears; if (!(++clears & 1023)) rt_log("native links: %u linked, %u left to guest RAM, %u table links\n", g_nl_links, g_nl_fallback, g_nl_tables);
+#ifdef AC3_TEST_SCRIPT
+        if (!(clears & 4095)) { void nl_watch_report(void); nl_watch_report(); }
+#endif
+        }
 #endif
     if (n <= 0x80000) {   /* (the idle bits of the table's entries) */
         for (uint32_t a = ot & 0x1FFFFC; a < (hi & 0x1FFFFC) && a < 0x200000; a += 4)
@@ -417,6 +435,14 @@ int display_link_chain(uint32_t node, uint32_t packet, uint32_t last)
      * reset some other way than ClearOTagR (on the PS1 a second link of a
      * live packet would loop): the old link goes. */
     { const int32_t old = nl_find(last, 1); if (old >= 0) s_nl[old].dead = 1; }
+#ifdef AC3_TEST_SCRIPT
+    {   /* the chain's tags must lead from its first packet to its last */
+        uint32_t q = packet; int k = 0;
+        for (; k < 4096 && q != (last & 0xFFFFFF) && !(q & 0x800000u); ++k) q = ((const uint32_t *)g_ram)[(q & 0x1FFFFC) >> 2] & 0xFFFFFF;
+        static int told;
+        if (q != (last & 0xFFFFFF) && told < 8) { ++told; rt_log("native links broken chain at link: node %06X first %06X last %06X steps %d ended %06X\n", node, packet, last & 0xFFFFFF, k, q); }
+    }
+#endif
     const int32_t r = s_nl_pos;
     NLRec *e = &s_nl[r];
     e->node = node; e->packet = packet; e->last = last & 0xFFFFFF; e->range = (uint8_t)range; e->gen = s_nlr[range].gen; e->dead = 0;
@@ -431,10 +457,42 @@ int display_link_chain(uint32_t node, uint32_t packet, uint32_t last)
     if (node >= s_nlr[range].lo && node < s_nlr[range].hi) s_nl_bits[(node & 0x1FFFFC) >> 7] |= 1u << ((node >> 2) & 31);
     s_nl_live = 1; s_hooks = 1;
     ++g_nl_links;
+#ifdef AC3_TEST_SCRIPT
+    g_nl_watch = 1;
+#endif
+    /* The chain's end in guest RAM: the end-of-list link, as a fresh table
+     * entry holds. A walk of guest RAM that reaches it (the game's own list
+     * reads, a raw link appended after it) stops there instead of following
+     * whatever the packet held (often 0: into low RAM). */
+    { uint32_t *t = &((uint32_t *)g_ram)[(last & 0x1FFFFC) >> 2]; *t = (*t & 0xFF000000u) | 0xFFFFFFu; }
     return 1;
 }
 int display_link(uint32_t node, uint32_t packet) { return display_link_chain(node, packet, packet); }
+#ifdef AC3_TEST_SCRIPT
+/* Raw links: a write of a bare pointer (length byte 0) into a live table
+ * range is a producer still linking in guest RAM. Its callers, counted. */
+int g_nl_watch;
+static struct { uint32_t ra, n, node; } s_nlw[64];
+__attribute__((noinline)) void nl_watch_write(uint32_t addr, uint32_t value)
+{
+    addr &= 0xFFFFFF;
+    if (value >= 0x200000u || !value || value == ((addr - 4) & 0xFFFFFF)) return;   /* (zeros, a table's own clear) */
+    int in = 0;
+    for (int i = 0; i < NL_RANGES && !in; i++) if (s_nlr[i].hi && addr >= s_nlr[i].lo && addr < s_nlr[i].hi) in = 1;
+    if (!in) return;
+    const uint32_t ra = (uint32_t)(uintptr_t)__builtin_return_address(0);
+    for (int i = 0; i < 64; i++) {
+        if (s_nlw[i].ra == ra) { s_nlw[i].n++; return; }
+        if (!s_nlw[i].ra) { s_nlw[i].ra = ra; s_nlw[i].n = 1; s_nlw[i].node = addr; return; }
+    }
+}
+void nl_watch_report(void)
+{
+    for (int i = 0; i < 64 && s_nlw[i].ra; i++) rt_log("native links raw writer: ra %08X count %u (node %06X)\n", s_nlw[i].ra, s_nlw[i].n, s_nlw[i].node);
+}
+#endif
 static void walk_packet(uint32_t addr, uint32_t n);
+static inline void hud_node_hooks(uint32_t addr);
 /* the packets linked after node, newest first, each followed by its own */
 static void nl_node(uint32_t node, int depth)
 {
@@ -446,11 +504,17 @@ static void nl_node(uint32_t node, int depth)
         uint32_t p = s_nl[r].packet;
         for (int guard = 0; guard < 4096; ++guard) {
             const uint32_t tag = ((const uint32_t *)g_ram)[(p & 0x1FFFFC) >> 2];
+            hud_node_hooks(p);   /* (as the walk's own packets: polygons keyed to it, the far land at its node) */
             walk_packet(p, tag >> 24);
             if (depth < 8) nl_node(p, depth + 1);
-            if (p == s_nl[r].last || (tag & 0x800000u)) break;
+            /* to the end of the list, past the chain's last packet: the
+             * game's raw links after it (len|old; last = new) are its own */
+            if (tag & 0x800000u) break;
             p = tag & 0xFFFFFF;
         }
+#ifdef AC3_TEST_SCRIPT
+        if (0) { static int told; if (told < 8) { ++told; rt_log("native links broken chain at walk: node %06X first %06X last %06X ended %06X\n", node, s_nl[r].packet, s_nl[r].last, p); } }
+#endif
     }
 }
 
@@ -548,7 +612,13 @@ void display_native_poly(uint32_t ot, uint32_t slot, const uint32_t *words, uint
     NativePool *pl = pool_for(ot & 0xFFFFFF);
     uint16_t *link = slot < 4096 ? &pl->head[slot] : NULL;
     if (link) {          /* the entry already has the game's packets: before the newest of them */
-        const uint32_t e = (pl->ot + 4u * slot) & 0x1FFFFC, first = ((const uint32_t *)g_ram)[e >> 2] & 0xFFFFFF;
+        const uint32_t e = (pl->ot + 4u * slot) & 0x1FFFFC;
+        uint32_t first = ((const uint32_t *)g_ram)[e >> 2] & 0xFFFFFF;
+        /* natively linked packets come first at the node (the newest of
+         * them): that one heads the entry now (the engines' heat haze) */
+        if (s_nl_live && nl_bit(e))
+            for (int32_t r = nl_find(e, 0); r >= 0 && s_nl[r].node == e && nl_rec_live(r); r = s_nl[r].next)
+                if (!s_nl[r].dead) { first = s_nl[r].packet; break; }
         if (first != ((pl->ot + 4u * slot - 4u) & 0xFFFFFF) && first != 0xFFFFFF) {
             /* (the table full: drawn at the entry, as before. A NULL here
              * stopped the game: the Electrosphere's dense frames filled it) */
@@ -1105,9 +1175,15 @@ static inline void hud_node_hooks(uint32_t addr)
 /* A node's native links run after its hooks, where its guest packets
  * would: after the native polygons of a world entry, and after the HUD
  * marker has switched the walk out of the world (Z, post effects). */
+static inline void hud_node_links(uint32_t addr);
 static inline void hud_node(uint32_t addr)
 {
     hud_node_hooks(addr);
+    hud_node_links(addr);
+}
+/* (a packet's own links: after its commands, hud_node_hooks before them) */
+static inline void hud_node_links(uint32_t addr)
+{
     addr &= 0xFFFFFF;
     if (s_nl_live && !s_cmd_len && nl_bit(addr)) {
 #ifdef AC3_TEST_SCRIPT
@@ -1116,8 +1192,11 @@ static inline void hud_node(uint32_t addr)
             static int told;
             int in_table = 0;
             for (int i = 0; i < NL_RANGES; i++) if (s_nlr[i].hi && next >= s_nlr[i].lo && next < s_nlr[i].hi) in_table = 1;
-            if (!in_table && next != 0xFFFFFF && told < 24) {
-                told++;
+            static uint32_t seen[64];
+            int dup = 0;
+            for (int i = 0; i < told && i < 64; i++) if (seen[i] == addr) dup = 1;
+            if (!in_table && next != 0xFFFFFF && !dup && told < 64) {
+                seen[told++] = addr;
                 const int32_t r = nl_find(addr, 0);
                 rt_log("native links mixed: node %06X guest packet %06X (tag %08X, first word %08X), native %06X\n", addr, next,
                        ((const uint32_t *)g_ram)[(next & 0x1FFFFC) >> 2], ((const uint32_t *)g_ram)[((next + 4) & 0x1FFFFC) >> 2],

@@ -56,10 +56,7 @@ u32 effect_rounded_segment(u32 ot, u32 a, u32 b, u32 work)
     if (result != packet) {
         const u32 first = result;
         result <<= 8;
-        for (u32 byte = 0; byte < 3; ++byte) {
-            mem_w8(packet - 36 + byte, mem_r8(ot + byte));
-            mem_w8(ot + byte, first >> (8 * byte));
-        }
+        ot_link_chain(ot, first, packet - 36);
         mem_w32(G_SCRATCH + 4, packet);
     }
     for (u32 i = 0; i < 5; ++i) gte_ctc2(i, mem_r32(work + 4 * i));

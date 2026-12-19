@@ -29,10 +29,7 @@ u32 draw_sun_cross(u32 context)
     if (((u32)(depth)) - 31u >= 0x77D9u) return focal << 4;
     mem_w32(context + 40, wrap_div(((s32)(focal * 30u)), depth).lo);
     const u32 ot = mem_r32(context) + 4u * ((u32)(depth >> 3));
-    for (u32 byte = 0; byte < 3; ++byte) {
-        mem_w8(packet + 136 + byte, mem_r8(ot + byte));
-        mem_w8(ot + byte, packet >> (8 * byte));
-    }
+    ot_link_chain(ot, packet, packet + 136);
     mem_w32(context + 4, packet + 204);
     if (mem_r32s(context + 40) < 8) mem_w32(context + 40, 8);
     u32 colour = mem_r32(context + 48);

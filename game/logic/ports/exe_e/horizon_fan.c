@@ -32,7 +32,7 @@ u32 draw_horizon_fan(u32 context)
     gte_mtc2(0, mem_r32(context + kCentre)); gte_mtc2(1, mem_r32(context + kCentre + 4));
     const u32 mask = mem_r32(context + 4), anchor = mem_r32(context + 1016);
     mem_w32(mask + 4, 0xE6000000u); gte_op(0x180001u);
-    mem_w32(mask, mem_r32(anchor + 76) | 0x01000000u); mem_w32(anchor + 76, mask & 0xFFFFFFu);
+    mem_w32(mask, mem_r32(anchor + 76) | 0x01000000u); ot_link(anchor + 76, mask);
     const u32 first = mask + 8;
     mem_w32(first, 0x01000000u | ((first + 8) & 0xFFFFFFu)); mem_w32(first + 4, 0xE6000002u);
     const u32 centre = gte_mfc2(14);
