@@ -249,7 +249,9 @@ void display_build_draw_env_packet(u32 env)
 void display_links_clear(u32 ot, u32 n);   /* (runtime/src/gpu/gpu_hooks.c: native links) */
 void gpu_clear_otag_r(u32 ot, u32 entries)
 {
-    display_links_clear(ot, entries);
+    /* (a table in the stage, logic/draw_records.c: linked in its memory, read
+     * as records with the chain that joins it; not a range for native links) */
+    if ((ot >> 24) != 0x81) display_links_clear(ot, entries);
     if (entries && mem_in_kseg0_ram(ot, 4 * entries) && !(ot & 3)) {
         /* the usual case, a table in main RAM: straight stores (4096 entries a frame) */
         u32 *e = (u32 *)(void *)(g_mem_ram + (ot - 0x80000000u));

@@ -24,7 +24,6 @@
  * them with: gr_check_packets). horizon.c's bands follow it too. */
 int g_sky_records = 1;
 int g_sky_emit;
-GsRec *gr_at(u32 n);
 static GsRec *rec_state(u32 word) { GsRec *r = gr_add(); r->kind = GR_STATE; r->state = word; return r; }
 u32 gr_link(u32 ot, u32 start, u32 cursor);
 int gr_check_packets(const char *who, u32 first, u32 last, u32 start);

@@ -2,10 +2,17 @@
  * core/mem.c - guest memory accesses outside main RAM.
  */
 #include "core/mem.h"
+#include "ac3/gs_rec.h"
 
+/* Staged packets (ac3/gs_rec.h, logic/draw_records.c): producers build
+ * their packets at GR_STAGE_BASE, EE memory outside the PS1's address
+ * space; read as draw records when their stage closes, never linked in
+ * guest RAM. */
+u8 g_gr_stage[GR_STAGE_SIZE] __attribute__((aligned(64)));
 u8 *mem_ptr(u32 addr, u32 size)
 {
     if (mem_in_ram(addr, size)) return g_mem_ram + (addr & 0x1FFFFFu);
+    if (addr - GR_STAGE_BASE <= GR_STAGE_SIZE - size) return g_gr_stage + (addr - GR_STAGE_BASE);
     if ((addr & ~(MEM_SCRATCH_SIZE - 1u)) == MEM_SCRATCH_BASE && (addr - MEM_SCRATCH_BASE) + size <= MEM_SCRATCH_SIZE)
         return g_mem_scratch + (addr - MEM_SCRATCH_BASE);
     return NULL;

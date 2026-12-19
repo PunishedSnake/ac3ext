@@ -18,6 +18,7 @@ void gsb_rect_rec(RasterState *rs, const GsRect *t)
 {
     ZONE(Z_G_RECT);
     uint32_t op = t->op;
+    DBG_TRACE("rect %02X %08X %06X %04X %04X %ux%u", (unsigned)op, (unsigned)t->xy, (unsigned)(t->rgb & 0xFFFFFF), (unsigned)((op & 4) ? t->uv : 0), (unsigned)((op & 4) ? t->clut : 0), (unsigned)t->w, (unsigned)t->h);
     int tex = (op & 0x04) != 0, size = (op >> 3) & 3;
     uint32_t xy = t->xy;
     int x = sx11(xy) + rs->off_x, y = sx11(xy >> 16) + rs->off_y;

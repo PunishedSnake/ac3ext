@@ -16,6 +16,7 @@ void gsb_set_dither(int on) { s_dither = on && g_gs_dither; }
 static inline int dither_now(void) { return s_dither || g_gs_output == 3; }
 
 int display_subpixel_scope(void);
+int gte_poly_notes_given(const uint16_t *given, const uint32_t *xy, int n, int *fx, int *fy, int *zmax, int *z);
 /* A PS1 polygon command: its record, drawn (packets the walk parses) */
 void gsb_polygon(RasterState *rs, const uint32_t *cmd)
 {
@@ -50,7 +51,8 @@ void gsb_poly(RasterState *rs, const GsPoly *pr)
             if (i == 1) gpu_set_texpage(rs, pr->tpage);
         }
     }
-    found = gte_poly_notes(g_gpu_cmd_addr, xys, n, fx, fy, &tz, vz);
+    found = (pr->frac[0] & 0x100) ? gte_poly_notes_given(pr->frac, xys, n, fx, fy, &tz, vz)
+                                  : gte_poly_notes(g_gpu_cmd_addr, xys, n, fx, fy, &tz, vz);
     {   /* (gpu_hooks.c: none in the HUD, by packet only outside the 3D world) */
         const int scope = display_subpixel_scope();
         /* outside the 3D world: by packet, or every corner found by its
@@ -63,7 +65,7 @@ void gsb_poly(RasterState *rs, const GsPoly *pr)
          * the PS1; meshes are opaque and keep theirs, their shared corners
          * must meet) */
         const int partial = !(found & 0x100) && (found & 0xF) != n;
-        DBG_TRACE("notes %06X found %X scope %d", g_gpu_cmd_addr, (unsigned)found, scope);
+
         if (scope == 0 || (scope == 1 && partial)) {
             for (int i = 0; i < n; i++) fx[i] = fy[i] = 0;
             found &= 0x200;
@@ -91,6 +93,14 @@ void gsb_poly(RasterState *rs, const GsPoly *pr)
         for (int i = 0; i < n; i++) fx[i] = fy[i] = 0;
         found &= 0x200;
     }
+#ifdef AC3_DEBUG
+    {   /* the draw trace: what this polygon is, whatever it came from (packets, records) */
+        char t[200]; int m = snprintf(t, sizeof t, "poly %02X", (unsigned)op);
+        for (int i = 0; i < n && m < (int)sizeof t - 40; i++)
+            m += snprintf(t + m, sizeof t - (size_t)m, " %08X %06X %04X %X%X", (unsigned)xys[i], (unsigned)(col[i] & 0xFFFFFF), (unsigned)(tex ? pr->uv[i] : 0), fx[i] & 15, fy[i] & 15);
+        DBG_TRACE("%s", t);
+    }
+#endif
 #ifdef AC3_TEST_SCRIPT
     sp_hits = found & 0xF;
     sp_exact = found & 0x100 ? n : 0;

@@ -140,6 +140,10 @@ u32 messages_pass(void)
     return 0;
 }
 
+extern int g_fx_records, g_native_links;
+u32 gr_stage_open(void);
+void gr_stage_close(u32 cursor);
+
 /* 800337DC */
 void face_pass(void)
 {
@@ -155,6 +159,13 @@ void draw_passes(void)
     
     const u32 w = mem_r32(G_WORLD);
     const u32 env = draw_env();
+    /* The whole frame's drawing as draw records (g_fx_records): every packet
+     * of it is built in the stage (EE memory, logic/draw_records.c) and read
+     * as records when it closes, at the end; the frame's packet cursor then
+     * goes on where it was. 0: packets in guest RAM, linked as before. */
+    const int staged = g_fx_records && g_native_links;
+    const u32 guest_cursor = mem_r32(w + 20);
+    if (staged) mem_w32(w + 20, gr_stage_open());
     u32 p = mem_r32(w + 20);
     const s32 x = mem_r16s(env + 8), y = mem_r16s(env + 10);
     const s32 width = mem_r16s(env + 4), height = mem_r16s(env + 6);
@@ -224,6 +235,10 @@ void draw_passes(void)
     if (!(mem_r32(mem_r32(G_WORLD)) & 1u)) { ZONE(Z_COCKPIT); const u32 pk0 = mem_r32(mem_r32(G_WORLD) + 20); hud_cockpit(); ZONE_PACKETS(Z_COCKPIT, pk0, mem_r32(mem_r32(G_WORLD) + 20)); }
     g_gte_x_squeeze = saved_squeeze;
     gte_fog_shift = saved_fog;
+    if (staged) {
+        gr_stage_close(mem_r32(mem_r32(G_WORLD) + 20));
+        mem_w32(mem_r32(G_WORLD) + 20, guest_cursor);
+    }
 }
 
 /* 800339E0 */

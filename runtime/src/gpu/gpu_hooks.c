@@ -323,9 +323,11 @@ int g_native_links = 1;
 #define NL_N 16384                       /* records (a ring) */
 #define NL_HASH 32768                    /* node -> newest record, packet -> its record */
 #define NL_RANGES 64                    /* (the world's and HUD's tables, and each aircraft's small local ones) */
-typedef struct { uint32_t node, packet, last, gen; int32_t next; uint8_t range, dead; } NLRec;   /* (packet ... last: a chain through the packets' tags;
+typedef struct { uint32_t node, packet, last, gen; int32_t next; uint8_t range, dead, kind; } NLRec;   /* (packet ... last: a chain through the packets' tags;
                                                                                                     a run of draw records: packet NL_RECS | start, last its count) */
 #define NL_RECS 0x80000000u
+enum { NLK_PACKETS, NLK_RECORDS, NLK_STAGED };   /* (kind: guest packets; a record run: packet its source, last count, rstart below; staged packets not yet records) */
+static uint32_t s_nl_rstart[NL_N];
 static NLRec s_nl[NL_N];
 static int s_nl_pos, s_nl_live;
 static struct { uint32_t lo, hi, gen, when; } s_nlr[NL_RANGES];
@@ -371,10 +373,19 @@ static int nl_put(uint32_t addr, int32_t rec, int pkt)
  * holds several frames (the one being built and the one being drawn): a run
  * found overwritten when drawn is skipped and counted (loud). */
 #define GR_N 8192
+#define GRW_N 16384
 static GsRec s_gr[GR_N];
 static uint32_t s_gr_pos;   /* records written ever (the ring's position) */
-static uint32_t g_gr_overrun, g_gr_links, g_gr_recs;
-GsRec *gr_add(void) { ++g_gr_recs; return &s_gr[s_gr_pos++ % GR_N]; }
+static uint32_t s_grw[GRW_N], s_grw_pos;   /* VRAM commands' words */
+static uint32_t g_gr_overrun, g_gr_links, g_gr_recs, g_gr_staged, g_gr_unstaged;
+GsRec *gr_add(void) { ++g_gr_recs; GsRec *r = &s_gr[s_gr_pos++ % GR_N]; memset(r, 0, sizeof *r); return r; }
+uint32_t *gr_words(uint32_t n, uint32_t *at)
+{
+    if (s_grw_pos % GRW_N + n > GRW_N) s_grw_pos += GRW_N - s_grw_pos % GRW_N;   /* (whole: wrap first) */
+    *at = s_grw_pos;
+    s_grw_pos += n;
+    return &s_grw[*at % GRW_N];
+}
 uint32_t gr_pos(void) { return s_gr_pos; }
 GsRec *gr_at(uint32_t n) { return &s_gr[n % GR_N]; }
 static void draw_records(uint32_t start, uint32_t count);
@@ -403,7 +414,7 @@ void display_links_clear(uint32_t ot, uint32_t n)
         if (i != k && s_nlr[i].hi && s_nlr[i].lo < hi && ot < s_nlr[i].hi) { s_nlr[i].hi = 0; s_nlr[i].gen++; }
     s_nlr[k].lo = ot; s_nlr[k].hi = hi; s_nlr[k].gen++; s_nlr[k].when = ++s_nl_clock;
 #ifdef AC3_TEST_SCRIPT
-    { static uint32_t clears; if (!(++clears & 1023)) rt_log("native links: %u linked, %u left to guest RAM, %u table links; draw records %u in %u runs, %u runs overwritten\n", g_nl_links, g_nl_fallback, g_nl_tables, g_gr_recs, g_gr_links, g_gr_overrun);
+    { static uint32_t clears; if (!(++clears & 1023)) rt_log("native links: %u linked, %u left to guest RAM, %u table links; draw records %u in %u runs (%u staged links), %u runs overwritten, %u staged links never closed\n", g_nl_links, g_nl_fallback, g_nl_tables, g_gr_recs, g_gr_links, g_gr_staged, g_gr_overrun, g_gr_unstaged);
 #ifdef AC3_TEST_SCRIPT
         if (!(clears & 4095)) { void nl_watch_report(void); nl_watch_report(); }
 #endif
@@ -469,6 +480,7 @@ int display_link_chain(uint32_t node, uint32_t packet, uint32_t last)
     const int32_t r = s_nl_pos;
     NLRec *e = &s_nl[r];
     e->node = node; e->packet = packet; e->last = last & 0xFFFFFF; e->range = (uint8_t)range; e->gen = s_nlr[range].gen; e->dead = 0;
+    e->kind = NLK_PACKETS;
     e->next = nl_find(node, 0);
     if (!nl_put(node, r, 0) || !nl_put(e->last, r, 1)) {   /* (links after the chain hang off its last packet) */
 #ifdef AC3_TEST_SCRIPT
@@ -510,7 +522,8 @@ int display_link_records(uint32_t node, uint32_t start)
     if (nl_rec_live(s_nl_pos)) return 0;
     const int32_t r = s_nl_pos;
     NLRec *e = &s_nl[r];
-    e->node = node; e->packet = NL_RECS | start; e->last = count; e->range = (uint8_t)range; e->gen = s_nlr[range].gen; e->dead = 0;
+    e->node = node; e->packet = 0; e->last = count; e->range = (uint8_t)range; e->gen = s_nlr[range].gen; e->dead = 0;
+    e->kind = NLK_RECORDS; s_nl_rstart[r] = start;
     e->next = nl_find(node, 0);
     if (!nl_put(node, r, 0)) { e->gen--; return 0; }
     s_nl_pos = (s_nl_pos + 1) % NL_N;
@@ -518,6 +531,43 @@ int display_link_records(uint32_t node, uint32_t start)
     s_nl_live = 1; s_hooks = 1;
     ++g_gr_links;
     return 1;
+}
+/* Staged packets (ac3/gs_rec.h) linked after a table's node: a link of its
+ * own kind now, so the node's order and the native polygons' keys see it
+ * at once; records when the stage closes (display_staged_done). -1: the
+ * node is in no table (the caller links in the stage's memory). */
+int32_t display_link_staged(uint32_t node, uint32_t first, uint32_t last)
+{
+    if (!g_native_links) return -1;
+    node &= 0xFFFFFF;
+    int range = -1;
+    for (int i = 0; i < NL_RANGES; i++) if (s_nlr[i].hi && node >= s_nlr[i].lo && node < s_nlr[i].hi) { range = i; break; }
+    if (range < 0) return -1;
+    for (int k = 0; k < 256 && nl_rec_live(s_nl_pos); ++k) s_nl_pos = (s_nl_pos + 1) % NL_N;
+    if (nl_rec_live(s_nl_pos)) {
+#ifdef AC3_TEST_SCRIPT
+        static int told; if (!told++) rt_log("draw records: no room for a staged link (node %06X)\n", node);
+#endif
+        return -1;
+    }
+    const int32_t r = s_nl_pos;
+    NLRec *e = &s_nl[r];
+    e->node = node; e->packet = first & 0xFFFFFF; e->last = last & 0xFFFFFF; e->range = (uint8_t)range; e->gen = s_nlr[range].gen; e->dead = 0;
+    e->kind = NLK_STAGED; s_nl_rstart[r] = 0;
+    e->next = nl_find(node, 0);
+    if (!nl_put(node, r, 0)) { e->gen--; return -1; }
+    s_nl_pos = (s_nl_pos + 1) % NL_N;
+    s_nl_bits[(node & 0x1FFFFC) >> 7] |= 1u << ((node >> 2) & 31);
+    s_nl_live = 1; s_hooks = 1;
+    ++g_gr_staged;
+    return r;
+}
+uint32_t display_staged_first(int32_t r) { return GR_STAGE_BASE | (s_nl[r].packet & (GR_STAGE_SIZE - 1)); }
+void display_staged_done(int32_t r, uint32_t start)
+{
+    s_nl[r].kind = NLK_RECORDS;
+    s_nl_rstart[r] = start;
+    s_nl[r].last = s_gr_pos - start;
 }
 int display_link(uint32_t node, uint32_t packet) { return display_link_chain(node, packet, packet); }
 #ifdef AC3_TEST_SCRIPT
@@ -555,8 +605,9 @@ static void nl_node(uint32_t node, int depth)
     for (int32_t r = nl_find(node, 0); r >= 0 && s_nl[r].node == node && guard_r < 4096; r = s_nl[r].next, ++guard_r) {
         if (!nl_rec_live(r)) break;
         if (s_nl[r].dead) continue;   /* (a relinked packet's old link) */
-        if (s_nl[r].packet & NL_RECS) {   /* a run of draw records */
-            const uint32_t start = s_nl[r].packet & ~NL_RECS, count = s_nl[r].last;
+        if (s_nl[r].kind == NLK_STAGED) { ++g_gr_unstaged; continue; }   /* (its stage never closed: lost, counted) */
+        if (s_nl[r].kind == NLK_RECORDS) {   /* a run of draw records */
+            const uint32_t start = s_nl_rstart[r], count = s_nl[r].last;
             if (s_gr_pos - start > GR_N) { ++g_gr_overrun; continue; }   /* (overwritten: the ring too small) */
             WALK_TRACE("records %u x%u", start, count);
             draw_records(start, count);
@@ -682,7 +733,7 @@ void display_native_poly(uint32_t ot, uint32_t slot, const uint32_t *words, uint
          * them): that one heads the entry now (the engines' heat haze) */
         if (s_nl_live && nl_bit(e))
             for (int32_t r = nl_find(e, 0); r >= 0 && s_nl[r].node == e && nl_rec_live(r); r = s_nl[r].next)
-                if (!s_nl[r].dead) { if (!(s_nl[r].packet & NL_RECS)) first = s_nl[r].packet; break; }
+                if (!s_nl[r].dead) { if (s_nl[r].packet) first = s_nl[r].packet; break; }   /* (a record run's source packet; the sky's have none) */
         if (first != ((pl->ot + 4u * slot - 4u) & 0xFFFFFF) && first != 0xFFFFFF) {
             /* (the table full: drawn at the entry, as before. A NULL here
              * stopped the game: the Electrosphere's dense frames filled it) */

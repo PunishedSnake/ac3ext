@@ -29,6 +29,8 @@ typedef struct {
     uint32_t rgb[4];        /* per corner (one for all unless Gouraud) */
     uint32_t xy[4];         /* y << 16 | x, 11-bit signed, before the drawing offset */
     uint16_t uv[4];         /* (textured) v << 8 | u */
+    uint16_t frac[4];       /* sub-pixel offsets, 0x100 | fx | fy << 4 (1/16 px) per corner, all or none (0: none:
+                               found by position, as for any projected vertex) */
 } GsPoly;
 
 typedef struct {
@@ -39,10 +41,22 @@ typedef struct {
     uint16_t uv, w, h;      /* (free size) */
 } GsRect;
 
-enum { GR_POLY = 1, GR_RECT, GR_STATE };
+typedef struct {
+    uint8_t op;             /* 0x40 flat, 0x50 Gouraud; 0x02 semi-transparent (one segment: a polyline is several) */
+    uint8_t pad[3];
+    uint32_t rgb[2], xy[2];
+} GsLine;
+
+/* A VRAM command (a copy, an upload with its data, a fill, a cache clear):
+ * its words in the records' word ring, fed to the GPU as the PS1 takes them.
+ * Those belong to the PS1 VRAM model (stage 6), not to the drawing. */
+typedef struct { uint32_t at, n; } GsCmd;
+
+enum { GR_POLY = 1, GR_RECT, GR_STATE, GR_LINE, GR_CMD };
 typedef struct {
     uint8_t kind;
-    union { GsPoly poly; GsRect rect; uint32_t state; /* a drawing-state word (0xE1-0xE6), as the GPU takes it */ };
+    uint32_t src;           /* the packet it came from (staged producers), the walk's hooks keyed to it run first; 0 none */
+    union { GsPoly poly; GsRect rect; GsLine line; GsCmd cmd; uint32_t state; /* a drawing-state word (0xE1-0xE6), as the GPU takes it */ };
 } GsRec;
 
 /* the PS1 command words of a primitive, as packets carry them (the
@@ -76,9 +90,9 @@ static inline int gs_rec_from_words(GsRec *r, const uint32_t *w)
     if (op >= 0x20 && op < 0x40) {
         GsPoly *q = &r->poly;
         const int g = (op & 0x10) != 0, tex = (op & 0x04) != 0;
-        r->kind = GR_POLY; q->op = (uint8_t)op; q->n = (op & 0x08) ? 4 : 3; q->clut = q->tpage = 0;
+        r->kind = GR_POLY; r->src = 0; q->op = (uint8_t)op; q->n = (op & 0x08) ? 4 : 3; q->clut = q->tpage = 0;
         int k = 0;
-        for (int i = 0; i < 4; i++) { q->rgb[i] = 0; q->xy[i] = 0; q->uv[i] = 0; }
+        for (int i = 0; i < 4; i++) { q->rgb[i] = 0; q->xy[i] = 0; q->uv[i] = 0; q->frac[i] = 0; }
         for (int i = 0; i < q->n; i++) {
             q->rgb[i] = (i == 0 || !g ? w[0] : w[k++]) & 0xFFFFFF;
             if (i == 0) k = 1;
@@ -95,7 +109,7 @@ static inline int gs_rec_from_words(GsRec *r, const uint32_t *w)
     }
     if (op >= 0x60 && op < 0x80) {
         GsRect *t = &r->rect;
-        r->kind = GR_RECT; t->op = (uint8_t)op; t->pad = 0; t->rgb = w[0] & 0xFFFFFF; t->xy = w[1];
+        r->kind = GR_RECT; r->src = 0; t->op = (uint8_t)op; t->pad = 0; t->rgb = w[0] & 0xFFFFFF; t->xy = w[1];
         int k = 2;
         t->uv = t->clut = 0;
         if (op & 0x04) { t->uv = (uint16_t)w[k]; t->clut = (uint16_t)(w[k] >> 16); k++; }
@@ -103,7 +117,7 @@ static inline int gs_rec_from_words(GsRec *r, const uint32_t *w)
         if (!(op & 0x18)) { t->w = (uint16_t)(w[k] & 0x3FF); t->h = (uint16_t)((w[k] >> 16) & 0x1FF); }
         return 1;
     }
-    if (op >= 0xE1 && op <= 0xE6) { r->kind = GR_STATE; r->state = w[0]; return 1; }
+    if (op >= 0xE1 && op <= 0xE6) { r->kind = GR_STATE; r->src = 0; r->state = w[0]; return 1; }
     return 0;
 }
 /* equal as drawn (the fields a primitive of this kind uses) */
@@ -119,10 +133,22 @@ static inline int gs_rec_same(const GsRec *a, const GsRec *b)
     return 1;
 }
 
-/* Game side (runtime/src/gpu/gpu_records.c): records go into a ring that
+/* Game side (runtime/src/gpu/gpu_hooks.c): records go into a ring that
  * outlives the frame being built and the one being drawn. */
 GsRec *gr_add(void);                         /* the next record (never NULL; the ring wraps, loudly) */
 uint32_t gr_pos(void);                       /* the next record's number (a run's start) */
+GsRec *gr_at(uint32_t n);
+uint32_t *gr_words(uint32_t n, uint32_t *at); /* room for n words of a VRAM command (GsCmd.at) */
+
+/* Staged packets: a producer's packets built in EE memory at these
+ * addresses (game/core/mem.c maps them), never in guest RAM; its links to
+ * ordering-table nodes are native links of their own kind until the stage
+ * closes, when each chain becomes records (logic/draw_records.c). */
+#define GR_STAGE_BASE 0x81000000u
+#define GR_STAGE_SIZE 0x40000u
+int32_t display_link_staged(uint32_t node, uint32_t first, uint32_t last);   /* its link's number, or -1 */
+uint32_t display_staged_first(int32_t link);
+void display_staged_done(int32_t link, uint32_t start);   /* the chain is now the records start.. (to the ring's position) */
 /* the records from start up to gr_pos() after node, as one link (1), or 0:
  * the node is in no ordering table the walk knows */
 int display_link_records(uint32_t node, uint32_t start);

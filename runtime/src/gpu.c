@@ -15,6 +15,12 @@
 #include "gpu_internal.h"
 #include "ac3/zone.h"
 #include "ac3/gs_rec.h"
+#ifdef AC3_DEBUG
+void dbg_walk_trace(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+#define WALK_TRACE(...) dbg_walk_trace(__VA_ARGS__)
+#else
+#define WALK_TRACE(...) do { } while (0)
+#endif
 #include "ac3/far_vu.h"
 #include "ac3/far_mesh.h"
 
@@ -191,6 +197,7 @@ static void trace_cmd(void) {}
 static void gs_line(RasterState *rs, uint32_t c0, uint32_t xy0, uint32_t c1, uint32_t xy1, int gouraud, int semi)
 {
     RasterState keep = *rs;                             /* outside the targets (or 24-bit): on g_vram */
+    WALK_TRACE("line %06X %08X %06X %08X g%d s%d", (unsigned)(c0 & 0xFFFFFF), (unsigned)xy0, (unsigned)(gouraud ? c1 & 0xFFFFFF : c0 & 0xFFFFFF), (unsigned)xy1, gouraud, semi);
     g_gs_dropped = 0;
     gsb_set_mirrored((s_disp_mode & 0x10) != 0);
     gsb_line(rs, c0, xy0, c1, xy1, gouraud, semi);
@@ -546,12 +553,6 @@ void gpu_dma_block(uint32_t addr, uint32_t words, int to_gpu)
     prof_add(PROF_UPLOAD, t0);
 }
 
-#ifdef AC3_DEBUG
-void dbg_walk_trace(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
-#define WALK_TRACE(...) dbg_walk_trace(__VA_ARGS__)
-#else
-#define WALK_TRACE(...) do { } while (0)
-#endif
 #include "gpu/gpu_hooks.c"
 
 /* Guest address of the command being executed from a DMA list (0: none);
@@ -786,12 +787,30 @@ void gpu_vblank(void)
  * state words through the GPU's own handling of them. */
 static void draw_records(uint32_t start, uint32_t count)
 {
+    uint32_t src = 0;
     for (uint32_t i = 0; i < count; i++) {
         const GsRec *r = &s_gr[(start + i) % GR_N];
+        if (r->src && r->src != src) {   /* (a staged packet's: the hooks keyed to it, as the walk ran them for packets) */
+            src = r->src;
+            hud_node_hooks(src);
+        }
         if (r->kind == GR_STATE) { exec_gp0_impl(&r->state); continue; }
+        if (r->kind == GR_CMD) {   /* a VRAM command: its words to the GPU */
+            g_gpu_cmd_addr = 0;
+            for (uint32_t k = 0; k < r->cmd.n; k++) gp0(s_grw[(r->cmd.at + k) % GRW_N]);
+            continue;
+        }
 #ifdef AC3_HUD_SKIP
         if (s_in_hud) continue;
 #endif
+        if (r->kind == GR_LINE) {
+            if (fast_forward()) { s_prims++; continue; }
+            const int g = (r->line.op & 0x10) != 0, semi = (r->line.op & 0x02) != 0;
+            const uint32_t c0 = r->line.rgb[0] | (uint32_t)r->line.op << 24;
+            LINE(&s_rs, c0, r->line.xy[0], g ? r->line.rgb[1] : c0, r->line.xy[1], g, semi);
+            s_prims++;
+            continue;
+        }
         if (fast_forward()) { s_prims++; continue; }
         uint32_t w[16];
         g_gpu_cmd_addr = 0;   /* (no packet: sub-pixel notes by position only) */

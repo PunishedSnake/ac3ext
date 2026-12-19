@@ -13,9 +13,30 @@ int display_link_chain(u32 node, u32 first, u32 last);
 /* A chain the caller linked through its packets' tags (first ... last)
  * goes after the node: natively when it can, else in guest RAM (last
  * takes the node's link, the node points at first). */
+int gr_staged(u32 a, u32 *at);
+int gr_stage_link(u32 node, u32 first, u32 last);
+void rt_log(const char *fmt, ...);
+/* staged packets (logic/draw_records.c): a staged link to a table's node,
+ * or linked in the stage's (or the scratchpad's) memory as the PS1 links */
+/* 1: done; 2: link in memory (the stage's or the scratchpad's), never
+ * natively; 0: not staged packets */
+static int staged_link(u32 *ot, u32 *first, u32 *last)
+{
+    u32 f, l, o;
+    if (!gr_staged(*first, &f) || !gr_staged(*last, &l)) return 0;
+    *first = f; *last = l;
+    if (gr_staged(*ot, &o)) { *ot = o; return 2; }   /* (a staged table's entry, or a staged packet) */
+    if (gr_stage_link(*ot, f, l)) return 1;
+#ifdef AC3_TEST_SCRIPT
+    if ((*ot >> 24) == 0x80) { static int told; if (told++ < 8) rt_log("draw records: staged packets linked raw into guest RAM at %08X\n", *ot); }
+#endif
+    return 2;
+}
 void ot_link_chain(u32 ot, u32 first, u32 last)
 {
-    if (display_link_chain(ot, first, last)) return;
+    const int st = staged_link(&ot, &first, &last);
+    if (st == 1) return;
+    if (!st && display_link_chain(ot, first, last)) return;
     mem_w32(last, (mem_r32(last) & 0xFF000000u) | (mem_r32(ot) & 0x00FFFFFFu));
     mem_w32(ot, (mem_r32(ot) & 0xFF000000u) | (first & 0x00FFFFFFu));
 }
@@ -24,7 +45,10 @@ void ot_link_chain(u32 ot, u32 first, u32 last)
  * cleared ordering table or a natively linked packet; else in guest RAM. */
 void ot_link(u32 ot, u32 p)
 {
-    if (display_link(ot, p)) return;
+    u32 l = p;
+    const int st = staged_link(&ot, &p, &l);
+    if (st == 1) return;
+    if (!st && display_link(ot, p)) return;
     mem_w32(p, (mem_r32(p) & 0xFF000000u) | (mem_r32(ot) & 0x00FFFFFFu));
     mem_w32(ot, (mem_r32(ot) & 0xFF000000u) | (p & 0x00FFFFFFu));
 }
