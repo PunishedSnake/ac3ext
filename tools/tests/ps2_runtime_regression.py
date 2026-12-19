@@ -516,6 +516,9 @@ int main(void) {
     batches=total=0;
     gsb_vu_far(NULL,&f,t,2);
     assert(batches==1 && total==2);
+    /* Equal-length near slices of one model can have different materials. */
+    s_vuf_near=1;
+    t[1].verts=model;
     second[4]=0x02000000;
     batches=total=0;
     gsb_vu_far(NULL,&f,t,2);

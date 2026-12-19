@@ -145,12 +145,15 @@ static void on_field(void)
         report_flight("tick", &hw_stats.sim);
         report_flight("view+draw", &hw_stats.build);
         if (hw_stats.build.count) {
-            extern uint32_t g_hud_runs, g_hud_fallback, g_hud_bad, g_stage_truncated;
+            extern u32 g_near_hit, g_near_miss, g_near_busy, g_near_local_tiles, g_near_retry, g_near_bad;
+            rt_log("near cumulative hits %u fills %u pinned %u local materials %u model rejects %u bad %u\n",
+                   g_near_hit, g_near_miss, g_near_busy, g_near_local_tiles, g_near_retry, g_near_bad);
+            extern u32 g_hud_runs, g_hud_fallback, g_hud_bad, g_stage_truncated;
             extern uint32_t g_transfer_direct, g_transfer_stream, g_transfer_lost;
             rt_log("HUD cumulative runs %u fallback %u bad %u stage truncated %u transfers native %u streamed %u lost %u\n",
                    g_hud_runs, g_hud_fallback, g_hud_bad, g_stage_truncated,
                    g_transfer_direct, g_transfer_stream, g_transfer_lost);
-            extern uint32_t g_detail_hits, g_detail_fills, g_detail_tail, g_detail_checks, g_detail_bad;
+            extern u32 g_detail_hits, g_detail_fills, g_detail_tail, g_detail_checks, g_detail_bad;
             rt_log("terrain detail cumulative hits %u fills %u tail %u checks %u bad %u\n",
                    g_detail_hits, g_detail_fills, g_detail_tail, g_detail_checks, g_detail_bad);
             const uint32_t *p = hw_stats.build_peak_parts;

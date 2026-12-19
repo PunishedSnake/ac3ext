@@ -523,16 +523,18 @@ void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, in
 #ifdef AC3_NATIVE_PS2
     const uint32_t began = prof_now();
 #endif
-    /* Near tiles that exceed the map table already take the game path. */
+    /* Near and far share the local-table path. A near tile may hold
+     * just one palette band of a model, so vertex identity and count
+     * alone cannot prove it has the same material sequence. */
     int start = 0;
-    if (!s_vuf_near) for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i) {
         if (!tiles[i].local_mats) continue;
         if (i > start) vuf_batch(rs, f, tiles + start, i - start);
         /* One vertex slice identifies a decoded model for this list.
          * Per-cell colour and UV copies keep its material sequence intact.
          * Replay the plan in tile order, including translucent overlays. */
         int end = i + 1;
-        while (end < n && tiles[end].local_mats && tiles[end].verts == tiles[i].verts &&
+        while (!s_vuf_near && end < n && tiles[end].local_mats && tiles[end].verts == tiles[i].verts &&
                tiles[end].nq == tiles[i].nq) ++end;
         enum { PLAN = 8 };
         static FarVuFrame plan[PLAN];

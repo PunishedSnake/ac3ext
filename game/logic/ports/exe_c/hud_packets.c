@@ -62,11 +62,11 @@ static void hud_emit(u32 p)
         }
     } else {
         GsRec *r = gr_add();
-        const u32 *words = (const u32 *)(g_mem_ram + (p & 0x1FFFFF) + 4);
+        const uint32_t *words = (const uint32_t *)(g_mem_ram + (p & 0x1FFFFF) + 4);
         gs_rec_from_words(r, words);
         r->src = p & 0xFFFFFF;
 #ifdef AC3_TEST_SCRIPT
-        u32 w[16];
+        uint32_t w[16];
         const int n = r->kind == GR_POLY ? gs_poly_words(&r->poly, w) :
                       r->kind == GR_RECT ? gs_rect_words(&r->rect, w) : (w[0] = r->state, 1);
         GsRec check = {0};

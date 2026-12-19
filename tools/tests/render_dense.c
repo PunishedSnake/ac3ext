@@ -160,6 +160,27 @@ static void bands(void)
     g_near_bands = 1;
     assert(near_vu_tile(0, 1, 0, 0, 12000));
     assert(s_nn == 1 && s_ntile[0][0].nq == 64 && !s_nq);
+    s_model[0].mat_over = 1;
+    g_near_local = 0;
+    assert(!near_vu_tile(0, 1, 0, 0, 7872) && s_nn == 1);
+    g_near_local = 1;
+    s_nn = 0;
+    for (u32 i = 0; i < 64; ++i) {
+        s_vq[i][2] = i << 16;
+        s_vq[i][8] = 0x100 | (i & 7);
+    }
+    assert(near_vu_tile(0, 1, 0, 0, 7872) && s_nn == 18);
+    for (u32 i = 0; i < s_nn; ++i) {
+        FarVuTile *t = &s_ntile[0][i];
+        assert(t->local_mats && !t->material_mask);
+        for (u32 j = 0; j < t->nq; ++j) {
+            const uint32_t *q = t->quads + j * FAR_VU_QUAD_WORDS;
+            assert(q[8] == (0x100 | (j & 7)));
+            assert(s_vq[q[0]][8] == (0x100 | (q[0] & 7)));
+        }
+    }
+    s_nn = s_nq = 0;
+    assert(near_vu_tile(0, 1, 0, 0, 12000) && s_ntile[0][0].local_mats);
     s_model[0].nq = 4097;
     assert(!near_vu_tile(0, 1, 0, 0, 7872) && s_nn == 1);
 }

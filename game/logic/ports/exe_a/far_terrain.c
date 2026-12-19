@@ -217,8 +217,11 @@ static u32 s_nbands;
  * frames (most tiles have a few quads), not worked out again every frame */
 #define NVC 256
 #define NVC_Q 8
-typedef struct { s32 tx, tz; u32 addr, gen; u32 q[NVC_Q][FAR_VU_QUAD_WORDS]; } NvCache;   /* (q on 16 bytes) */
-static NvCache s_nvc[NVC] __attribute__((aligned(16)));
+typedef struct { s32 tx, tz; u32 addr, gen; } NvCache;
+static NvCache s_nvc[NVC];
+static u32 s_near_data[NVC * NVC_Q][FAR_VU_QUAD_WORDS] __attribute__((aligned(64)));
+int g_near_dense = 1, g_near_local = 1;
+u32 g_near_hit, g_near_miss, g_near_busy, g_near_local_tiles, g_near_retry, g_near_bad;
 /* A cached model can be referenced by either or both picture lists.
  * Clear just the reclaimed arena's pins after the GPU releases its REFs. */
 static u32 s_nvc_pins[2][NVC / 32];
@@ -233,6 +236,30 @@ void terrain_begin_picture(u32 ot, u32 buf)
 static inline int cache_pinned(u32 cell)
 {
     return ((s_nvc_pins[0][cell >> 5] | s_nvc_pins[1][cell >> 5]) >> (cell & 31)) & 1u;
+}
+
+/* A model address names an immutable quad array for this map generation.
+ * A hit can share a live REF. Replacement must own every line in both
+ * picture lists. No payload or metadata growth for larger models. */
+static int near_cache_slot(NvCache key, u32 span, int *hit)
+{
+    const u32 hash = ((u32)key.tx * 0x9E3779B1u ^ (u32)key.tz * 0x85EBCA77u ^
+                      key.addr * 0x2C1B3C6Du) >> 24;
+    int free_slot = -1;
+    *hit = 0;
+    for (u32 probe = 0; probe < (g_near_dense ? 4u : 1u); ++probe) {
+        const u32 id = (hash + probe * 67u * span) & (NVC - 1) & ~(span - 1);
+        int same = 1, busy = 0;
+        for (u32 i = id; i < id + span; ++i) {
+            const NvCache *t = &s_nvc[i];
+            if (t->tx != key.tx || t->tz != key.tz || t->addr != key.addr || t->gen != key.gen)
+                same = 0;
+            busy |= cache_pinned(i);
+        }
+        if (same) { *hit = 1; return id; }
+        if (!busy && free_slot < 0) free_slot = id;
+    }
+    return free_slot;
 }
 
 /* sky_copy_strips uploads sixteen textured palettes and then schedules
@@ -344,7 +371,10 @@ int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz)
 {
     if (!s_nlive) return 0;
     const FtModel *m = model_of(index & 511u, addr);
-    if (!m || m->mat_over || m->nv > 256 || !m->nq) return 0;
+    if (!m || (m->mat_over && !g_near_local) || m->nv > 256 || !m->nq) {
+        ++g_near_retry;
+        return 0;
+    }
     /* The two source lists can each have 4096 quads. Never overrun qe. */
     static u16 qe[4096];
     if (m->nq > sizeof qe / sizeof qe[0] || s_nn >= NT_MAX) return 0;
@@ -354,29 +384,41 @@ int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz)
     const u32 (*quads)[FAR_VU_QUAD_WORDS] = &s_vq[m->q0];
     int tv = g_tv_tile;
     s32 tx, tz;
-    NvCache *e = NULL;
-    u32 cell = 0;
-    if (tv && m->nq <= NVC_Q && tv_tile_pos(&tx, &tz)) {
+    if (tv && m->nq <= (g_near_dense ? 64 : NVC_Q) && tv_tile_pos(&tx, &tz)) {
         static int s_level = -1;
         if (s_level != tv_level()) { s_level = tv_level(); ++s_nvc_gen; }
-        cell = ((u32)tx * 0x9E3779B1u ^ (u32)tz * 0x85EBCA77u ^ addr * 0x2C1B3C6Du) >> 24;
-        e = &s_nvc[cell];
-        const int same = e->tx == tx && e->tz == tz && e->addr == addr && e->gen == s_nvc_gen;
-        if (!same && cache_pinned(cell)) e = NULL;
-    }
-    if (e) {
-        if (e->tx != tx || e->tz != tz || e->addr != addr || e->gen != s_nvc_gen) {
-            for (u32 q = 0; q < m->nq; ++q) {
-                u32 *dst = e->q[q];
-                for (u32 w = 0; w < FAR_VU_QUAD_WORDS; ++w) dst[w] = s_vq[m->q0 + q][w];
-                vary_quad(m, dst);
+        u32 span = 1;
+        while (span * NVC_Q < m->nq) span *= 2;
+        const NvCache key = {tx, tz, addr, s_nvc_gen};
+        int hit;
+        const int cell = near_cache_slot(key, span, &hit);
+        if (cell >= 0) {
+            u32 (*data)[FAR_VU_QUAD_WORDS] = s_near_data + cell * NVC_Q;
+            if (!hit) {
+                ++g_near_miss;
+                memcpy(data, quads, m->nq * sizeof *data);
+                for (u32 q = 0; q < m->nq; ++q) vary_quad(m, data[q]);
+                display_far_range(data, m->nq * sizeof *data);
+            } else {
+                ++g_near_hit;
+#ifdef AC3_TEST_SCRIPT
+                if ((g_near_hit & 63) == 1) {
+                    for (u32 q = 0; q < m->nq; ++q) {
+                        u32 ref[FAR_VU_QUAD_WORDS];
+                        memcpy(ref, quads[q], sizeof ref);
+                        vary_quad(m, ref);
+                        if (memcmp(ref, data[q], sizeof ref)) { ++g_near_bad; break; }
+                    }
+                }
+#endif
             }
-            e->tx = tx; e->tz = tz; e->addr = addr; e->gen = s_nvc_gen;
-            display_far_range(e->q, m->nq * sizeof e->q[0]);
-        }
-        s_nvc_pins[s_nbuf][cell >> 5] |= 1u << (cell & 31);
-        quads = (const u32 (*)[FAR_VU_QUAD_WORDS])e->q;
-        tv = 0;   /* (done) */
+            for (u32 i = cell; i < cell + span; ++i) {
+                if (!hit) s_nvc[i] = key;
+                s_nvc_pins[s_nbuf][i >> 5] |= 1u << (i & 31);
+            }
+            quads = (const u32 (*)[FAR_VU_QUAD_WORDS])data;
+            tv = 0;
+        } else ++g_near_busy;
     }
     /* each quad's band entry, then a counting pass per band */
     u32 first[NEAR_GROUPS], direct[NEAR_GROUPS];
@@ -401,7 +443,9 @@ int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz)
     }
     if (!tv && ne == 1) {   /* DMA from the aligned model or variety cache */
         FarVuTile *t = &s_ntile[s_nbuf][s_nn];
-        t->material_mask = masks[0];
+        t->local_mats = m->mat_over;
+        t->material_mask = m->mat_over ? 0 : masks[0];
+        g_near_local_tiles += m->mat_over;
         s_nslot[s_nbuf][s_nn++] = (u16)entries[0];
         t->o[0] = (float)ox; t->o[1] = (float)oy; t->o[2] = (float)oz;
         t->fade = (float)oz + FT_TILE_REACH > fr->fade_from;
@@ -415,6 +459,9 @@ int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz)
     if (s_nn + ne > NT_MAX) return 0;
     /* A palette band already contiguous and DMA aligned needs no
      * reservation. Track the first source quad and reject split runs. */
+    /* A palette split can reorder or remove local materials. Rebuild
+     * those IDs in owned storage only, never in the shared model. */
+    if (m->mat_over) memset(direct, 0, ne * sizeof *direct);
     u32 end = s_nq;
     for (u32 k = 0; k < ne; ++k) {
         if (direct[k]) continue;
@@ -429,7 +476,8 @@ int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz)
     s_nq = end;
     for (u32 k = 0; k < ne; ++k) {
         FarVuTile *t = &s_ntile[s_nbuf][s_nn];
-        t->material_mask = masks[k];
+        t->local_mats = m->mat_over;
+        t->material_mask = m->mat_over ? 0 : masks[k];
         s_nslot[s_nbuf][s_nn++] = (u16)entries[k];
         t->o[0] = (float)ox; t->o[1] = (float)oy; t->o[2] = (float)oz;
         t->fade = (float)oz + FT_TILE_REACH > fr->fade_from;
@@ -445,6 +493,17 @@ int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz)
         u32 *dst = s_nquad[s_nbuf][cursor[qe[q]]++];
         for (u32 w = 0; w < FAR_VU_QUAD_WORDS; ++w) dst[w] = src[w];
         if (tv) vary_quad(m, dst);
+    }
+    if (m->mat_over) {
+        ++g_near_local_tiles;
+        for (u32 k = 0; k < ne; ++k) {
+            FarVuFrame local;
+            uint32_t *data = (uint32_t *)s_nquad[s_nbuf][cursor[k] - size[k]];
+            for (u32 q = 0; q < size[k]; ) {
+                uint32_t *part = data + q * FAR_VU_QUAD_WORDS;
+                q += far_material_run(&local, part, part, size[k] - q);
+            }
+        }
     }
     return 1;
 }
