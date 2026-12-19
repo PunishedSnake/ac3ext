@@ -145,7 +145,7 @@ u32 messages_pass(void)
     return 0;
 }
 
-extern int g_fx_records, g_native_links;
+extern int g_fx_records, g_native_links, g_flight_links;
 u32 gr_stage_open(void);
 void gr_stage_close(u32 cursor);
 
@@ -162,6 +162,8 @@ void face_pass(void)
 void draw_passes(void)
 {
     BUILD_MARK(0);
+    const int previous_links = g_flight_links;
+    g_flight_links = 1;
     
     const u32 w = mem_r32(G_WORLD);
     const u32 env = draw_env();
@@ -248,6 +250,7 @@ void draw_passes(void)
         gr_stage_close(mem_r32(mem_r32(G_WORLD) + 20));
         mem_w32(mem_r32(G_WORLD) + 20, guest_cursor);
     }
+    g_flight_links = previous_links;
 }
 
 /* 800339E0 */

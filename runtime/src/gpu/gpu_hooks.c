@@ -320,6 +320,11 @@ static void run_far(const uint32_t *w, uint32_t n)
  * cleared table nor a natively linked packet is left to guest linking
  * (display_link returns 0): converted and unconverted producers mix. */
 int g_native_links = 1;
+/* Only the flight producers have migrated together. Front-end scripts
+ * such as t1_op interleave raw head writes with AddPrim on the SAME
+ * node. Splitting those into two lists changes texture and mask order.
+ * Gate insertion only. The previous flight list may still be in use. */
+int g_flight_links, g_menu_native_links;
 #define NL_N 16384                       /* records (a ring) */
 #define NL_HASH 32768                    /* node -> newest record, packet -> its record */
 #define NL_RANGES 64                    /* (the world's and HUD's tables, and each aircraft's small local ones) */
@@ -430,7 +435,7 @@ void display_links_clear(uint32_t ot, uint32_t n)
  * after node natively: 1, or 0 when the caller must link it in guest RAM */
 int display_link_chain(uint32_t node, uint32_t packet, uint32_t last)
 {
-    if (!g_native_links) return 0;
+    if (!g_native_links || (!g_flight_links && !g_menu_native_links)) return 0;
     node &= 0xFFFFFF; packet &= 0xFFFFFF;
     int range = -1;
     for (int i = 0; i < NL_RANGES; i++) if (s_nlr[i].hi && node >= s_nlr[i].lo && node < s_nlr[i].hi) { range = i; break; }

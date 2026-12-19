@@ -55,6 +55,25 @@ void gsb_native_world(RasterState *r, const NativePoly *p, int n, uint8_t *d) { 
 int main(void)
 {
     const uint32_t a = 0x10000, b = 0x20000, top = 4093 * 4;
+    /* Model t1_op: raw head, AddPrim, raw head. No command may
+     * jump ahead of the last raw prepend or lose the older head. */
+    uint32_t *ram = (uint32_t *)g_ram;
+    const uint32_t menu_ot = 0x44000, p = 0x50000;
+    display_links_clear(menu_ot, 4);
+    ram[menu_ot/4] = p;
+    ram[p/4] = 0x01ffffff;
+    ram[p/4+2] = 0x01000000;
+    assert(!display_link(menu_ot,p+8));
+    ram[p/4+2] |= ram[menu_ot/4];
+    ram[menu_ot/4] = p+8;
+    ram[p/4+4] = 0x01000000 | ram[menu_ot/4];
+    ram[menu_ot/4] = p+16;
+    assert(!nl_bit(menu_ot) && (ram[p/4+4]&0xffffff)==p+8 && (ram[p/4+2]&0xffffff)==p);
+    g_flight_links = 1;
+    assert(display_link(menu_ot,p+24));
+    g_flight_links = 0;
+    assert(nl_bit(menu_ot));
+    display_links_clear(menu_ot,4);
     FarVuFrame f = {0};
     FarVuTile t[5] = {0};
     uint16_t slots[5] = { 100, 103, 103, 4093, 0 };
