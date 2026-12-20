@@ -1258,11 +1258,35 @@ static uint64_t pinned_slots;
 static uint32_t s_frame_clock[8], s_frame_no;
 static inline uint32_t clock_frames_ago(unsigned n) { return s_frame_clock[(s_frame_no - n + 1) & 7]; }
 """ + region(image, "#define IMGC_N", "/* rectangles that changed")
+        + region(image, "/* A miss is only valid", "static void imgc_reset(")
         + region(image, "/* why the next mip records go", "/* the page cache takes")
         + region(image, "static inline int imgc_pinned(", "/* the texture shape") + r"""
 int main(void)
 {
     int pos[3];
+    {
+        MipWait first={0}, frequent={0};
+        uint32_t versions[5]={1,2,3,4,5};
+        mip_wait(&first, 7, versions, 1);
+        for (int i=0;i<32;++i) mip_wait(&frequent, 0, versions, 1);
+        assert(mip_waiting(&frequent,0,versions) && !mip_waiting(&frequent,7,versions));
+        for (int i=0;i<5;++i) {
+            versions[i]++;
+            assert(!mip_waiting(&frequent,0,versions));
+            versions[i]--;
+        }
+        ++s_imgc_epoch;
+        assert(!mip_waiting(&frequent,0,versions));
+        mip_demand_frame();
+        assert(s_preferred && !s_prefer && !s_votes);
+        mip_demand_frame();
+        assert(!s_preferred);
+        for (int i=0;i<12;++i) assert(image_attempt(1));
+        assert(!image_attempt(1) && image_attempt(0));
+        s_img_frame++;
+        assert(image_attempt(1));
+        s_img_frame=0;
+    }
     {   /* stable lanes: a base page drawn last frame is not taken for mip
          * lanes (it would come back later in the frame and push the lanes
          * out again); idle for MIP_IDLE_FRAMES it is; the old rule took it */

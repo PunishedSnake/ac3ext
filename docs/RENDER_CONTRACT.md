@@ -272,3 +272,12 @@ and budget failures still take the counted fallback. Each is a visual
 experiment for Ghosts of the Past in Mission Simulator. Compare 0, 1, 2
 and 3 with native_batch=30, mipmaps=0 first. All modes allow negative
 border strip starts, even -1. No distance or near-pass change.
+
+Recovery bit 4 ranks repeated deferred Pages requests for the next frame's
+one chain attempt. Only the current stable lane policy uses the hint.
+All resident lookups still run. The hint expires after one frame, may
+miss after a hash collision and never permits eviction. The same bit
+also bounds cold Images searches to 12 when mip lanes are disabled.
+All miss records now match four page generations and the palette tile,
+including a palette returning to a resident chain within a frame.
+Scripted mip verification reuses page scratch only after the upload copy.

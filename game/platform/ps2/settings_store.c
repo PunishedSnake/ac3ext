@@ -95,7 +95,8 @@ void platform_settings_apply(void)
     extern int g_near_wide, g_detail_wide, g_detail_neutral, g_vu_material_delta, g_light_list_cache;
     extern int g_ordered_queue, g_land_topology, g_mip_lanes, g_compact_spans, g_land_rules, g_mip_stable;
     const int recovery = g_setting[SET_RENDER_RECOVERY];
-    extern int g_land_recovery;
+    extern int g_land_recovery, g_texture_recovery;
+    g_texture_recovery = recovery & 4;
     g_land_recovery = recovery & 3;
     rt_log("settings: render_recovery %d\n", recovery);
     const int native = g_setting[SET_NATIVE_BATCH];

@@ -133,7 +133,9 @@ typedef struct {
     uint32_t ver, used, last_load;
     uint8_t hot;                 /* reloads in quick succession */
     uint32_t frame;              /* mip levels: the frame they were last drawn with (imgc_kept) */
+#if defined(AC3_TEST_SCRIPT) && !defined(AC3_NO_MIP_CHECK)
     uint32_t made_page, made_pal, made_lv;   /* (test builds: hashes of the page, palette and level made from) */
+#endif
 } ImgEnt;
 static ImgEnt s_imgc[IMGC_N];
 /* One-based links. A bucket contains all levels for a page and palette. */
@@ -178,8 +180,53 @@ static void imgc_layout(void)
     s_img_on = g_gs_imgcache;
 }
 
+/* A miss is only valid for the exact page and palette generations.
+ * An animated CLUT can change back to a resident chain within a frame.
+ * Demand is a hint only, never a texture handle or a grant to evict. */
+int g_texture_recovery;
+typedef struct { uint32_t frame, epoch, key, votes, versions[5]; } MipWait;
+static uint32_t s_popular, s_prefer, s_votes;
+static int s_preferred;
+
+static void mip_demand_frame(void)
+{
+    s_preferred = s_votes > 1;
+    s_prefer = s_popular;
+    s_votes = 0;
+}
+
+static int mip_waiting(const MipWait *w, uint32_t key, const uint32_t *versions)
+{
+    return w->votes && w->frame == s_img_frame && w->epoch == s_imgc_epoch &&
+           w->key == key && !memcmp(w->versions, versions, sizeof w->versions);
+}
+
+static void mip_wait(MipWait *w, uint32_t key, const uint32_t *versions, int rank)
+{
+    if (!mip_waiting(w, key, versions)) {
+        w->frame = s_img_frame;
+        w->epoch = s_imgc_epoch;
+        w->key = key;
+        memcpy(w->versions, versions, sizeof w->versions);
+        w->votes = 0;
+    }
+    ++w->votes;
+    if (rank && w->votes > s_votes) {
+        s_votes = w->votes;
+        s_popular = key;
+    }
+}
+
+static int image_attempt(int limited)
+{
+    static uint32_t frame, attempts;
+    if (frame != s_img_frame) { frame = s_img_frame; attempts = 0; }
+    return !limited || ++attempts <= 12;
+}
+
 static void imgc_reset(void)
 {
+    s_votes = s_preferred = 0;
     memset(s_mip_head, 0, sizeof s_mip_head);
     for (int i = 0; i < IMGC_N; i++) { s_imgc[i].valid = 0; s_imgc[i].gen++; }
     s_imgc_epoch++;
@@ -243,6 +290,7 @@ static int mip_palette_y(int cx, int cy)
 static void imgc_frame(void)
 {
     s_img_frame++;
+    mip_demand_frame();
     s_fog_strips = 0;
 #ifdef AC3_NATIVE_PS2
     void texpack_end_burst(void);
@@ -640,9 +688,7 @@ static int imgc_poly(const RasterState *rs, const PrimState *p, const int *u, co
                 s_slots[i].used >= s_clut_frame) { mm->page_frame = s_img_frame; return 0; }
         /* Bound cold rectangle searches and uploads. Hits remain eligible
          * and the lazy page path always has the complete source. */
-        static uint32_t budget_frame, attempts;
-        if (budget_frame != s_img_frame) { budget_frame = s_img_frame; attempts = 0; }
-        if (g_mip_lanes && ++attempts > 12) {
+        if (!image_attempt(g_mip_lanes || g_texture_recovery)) {
 #ifdef AC3_NATIVE_PS2
             ++hw_stats.image_pressure;
 #endif
@@ -844,9 +890,11 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
     /* Once admission is spent, a deferred chain cannot become resident
      * this frame. Use the same invalidation boundary as positive hits.
      * Keep the previous successful record hints intact for next frame. */
-    static struct { uint32_t frame, epoch, key; } deferred[256];
-    if (deferred[mh].epoch == s_imgc_epoch && deferred[mh].frame == s_img_frame &&
-        deferred[mh].key == mk) {
+    static MipWait deferred[128];
+    MipWait *wait = &deferred[mh & 127];
+    const int rank = g_texture_recovery && g_mip_stable && g_mip_lanes && !g_gs_imgcache;
+    if (mip_waiting(wait, mk, versions)) {
+        mip_wait(wait, mk, versions, rank);
 #ifdef AC3_NATIVE_PS2
         ++hw_stats.mip_asks;
         ++hw_stats.mip_deferred;
@@ -901,15 +949,20 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
     ++hw_stats.mip_asks;
 
 #endif
+    /* texrep_upload copies to the packet. Scripted checks can share
+     * scratch with the mutually exclusive build branch, never with DMA. */
+    static uint16_t page[64 * 256] __attribute__((aligned(16)));
+    static uint8_t lv[2][128 * 128 / 2] __attribute__((aligned(16)));
+#if defined(AC3_TEST_SCRIPT) && !defined(AC3_NO_MIP_CHECK)
+    static uint8_t l1[128 * 128 / 2];
+#endif
     if (!have) {
-        static uint16_t page[64 * 256] __attribute__((aligned(16)));
-        static uint8_t lv[2][128 * 128 / 2] __attribute__((aligned(16)));
         uint16_t pal[16];
-        if (!pmip_admit()) {
-            deferred[mh].frame = s_img_frame;
-            deferred[mh].epoch = s_imgc_epoch;
-            deferred[mh].key = mk;
+        const int postpone = rank && s_preferred && s_prefer != mk;
+        if (postpone || !pmip_admit()) {
+            mip_wait(wait, mk, versions, rank);
 #ifdef AC3_NATIVE_PS2
+            hw_stats.mip_priority_wait += postpone;
             ++hw_stats.mip_deferred;
             ++hw_stats.mip_missing;
 #endif
@@ -931,6 +984,7 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
         const uint64_t saved_pins = pinned_slots;
         int lane[3];
         if (g_mip_lanes && !mip_lane(lane)) {
+            mip_wait(wait, mk, versions, rank);
 #ifdef AC3_NATIVE_PS2
             ++hw_stats.mip_missing;
             ++hw_stats.mip_pressure;
@@ -978,11 +1032,10 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
             else mip_down(2, src, w, w, dst, pal);
 #if defined(AC3_TEST_SCRIPT) && !defined(AC3_NO_MIP_CHECK)
             {   /* the check: the rule itself on the same page, compared */
-                static uint8_t ref[128 * 128 / 2];
                 static uint32_t checked, differ;
-                mip_down(2, src, w, w, ref, pal);
+                mip_down(2, src, w, w, l1, pal);
                 ++checked;
-                if (memcmp(ref, dst, (size_t)(w / 2) * (size_t)(w / 2) / 2)) {
+                if (memcmp(l1, dst, (size_t)(w / 2) * (size_t)(w / 2) / 2)) {
                     if (differ++ < 8) rt_log("mip check: page %d,%d palette %d level %d differs\n", tpx, tpy, ckey, l + 1);
                 }
                 if (!(checked & 255)) rt_log("mip check: %u levels, %u differ, %u keys worked out\n", checked, differ, s_mip4_misses);
@@ -1002,7 +1055,6 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
             uint32_t hp = 2166136261u, hq = 2166136261u, hl = 2166136261u;
             for (int i = 0; i < 64 * 256; i++) hp = (hp ^ page[i]) * 16777619u;
             for (int i = 0; i < 16; i++) hq = (hq ^ pal[i]) * 16777619u;
-            static uint8_t l1[128 * 128 / 2];
             mip_down(2, (const uint8_t *)page, 256, 256, l1, pal);
             for (int i = 0; i < (int)sizeof l1; i++) hl = (hl ^ l1[i]) * 16777619u;
             s_imgc[e[0]].made_page = hp; s_imgc[e[0]].made_pal = hq; s_imgc[e[0]].made_lv = hl;
@@ -1013,16 +1065,14 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
     else {   /* kept levels: made now from the page and palette as they are, would they be the same? */
         static uint32_t reuse, stale_page, stale_pal, stale_lv;
         if (!(++reuse & 15)) {
-            static uint16_t page2[64 * 256] __attribute__((aligned(16)));
             uint16_t pal2[16];
             vram_prefetch(tpx, tpy, 64, 256);
-            vram_read(tpx, tpy, 64, 256, page2, 64);
+            vram_read(tpx, tpy, 64, 256, page, 64);
             vram_read(cx, cy, 16, 1, pal2, 16);
             uint32_t hp = 2166136261u, hq = 2166136261u, hl = 2166136261u;
-            for (int i = 0; i < 64 * 256; i++) hp = (hp ^ page2[i]) * 16777619u;
+            for (int i = 0; i < 64 * 256; i++) hp = (hp ^ page[i]) * 16777619u;
             for (int i = 0; i < 16; i++) hq = (hq ^ pal2[i]) * 16777619u;
-            static uint8_t l1[128 * 128 / 2];
-            mip_down(2, (const uint8_t *)page2, 256, 256, l1, pal2);
+            mip_down(2, (const uint8_t *)page, 256, 256, l1, pal2);
             for (int i = 0; i < (int)sizeof l1; i++) hl = (hl ^ l1[i]) * 16777619u;
             const ImgEnt *g = &s_imgc[e[0]];
             if (hl != g->made_lv) {
