@@ -56,6 +56,8 @@ static FmModel s_fm[512];
 int g_land_topology = 1;
 int g_land_recovery;
 u32 g_land_lower, g_land_hidden;
+s32 g_land_view[6];
+u32 g_land_tick;
 u32 g_land_special, g_land_fallback, g_land_full;
 /* (topology telemetry, cumulative: whole land passes redone without
  * patches, cells left coarse by the patch budget, back faces of cliff
@@ -1176,6 +1178,9 @@ void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, 
     /* A second view of a simulation tick shares its cold-work allowance.
      * fm_sync invalidates the stamp even when a map reuses the same address. */
     const u32 world = mem_r32(G_WORLD), tick = mem_r32(world + 12);
+    g_land_tick = tick;
+    g_land_view[0] = cam_x; g_land_view[1] = cam_y; g_land_view[2] = cam_z;
+    for (int i = 0; i < 3; ++i) g_land_view[3+i] = (s32)(r[2][i] * 4096.0f);
     const int advance = s_budget_world != world || s_budget_tick != tick;
     if (advance) {
         s_budget_world = world; s_budget_tick = tick;

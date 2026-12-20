@@ -189,6 +189,10 @@ static void on_field(void)
                 extern uint64_t g_land_cycles;
                 static u32 pr, pb, pc, pq, pn, pp, pf; static uint64_t py;
                 const u32 calls = g_land_calls - pn;
+                extern s32 g_land_view[6];
+                extern u32 g_land_tick;
+                if (calls) rt_log("land last tick %u camera %d %d %d forward Q12 %d %d %d\n", g_land_tick,
+                    g_land_view[0],g_land_view[1],g_land_view[2],g_land_view[3],g_land_view[4],g_land_view[5]);
                 rt_log("land patches %u quads %u back faces left out %u budget cells %u fallbacks %u passes redone %u; far land %u us a frame (%u frames)\n",
                        g_land_special - pp, g_land_patch_quads - pq, g_land_culled - pc, g_land_budget - pb, g_land_fallback - pf,
                        g_land_restarts - pr, calls ? (u32)((g_land_cycles - py) / 295 / calls) : 0, calls);

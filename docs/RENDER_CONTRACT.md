@@ -304,3 +304,9 @@ command boundary after hooks, including at the guest RAM wrap. Keep all
 24 payload bits for packet replay. Only compatibility and diagnostics
 re-encode the state word. native_batch bit 8 still selects the ordered
 reader. The native link and sky record switches stay off.
+
+Recovery bit 32 requires smooth_sky=1. Weight absolute R/G/B changes
+3/6/1 and attenuate on combined contrast so a flat band can give space
+to its neighbour. No palette, fog or primitive changes. For geometry
+comparisons use the mission id, last far camera, Q12 direction and tick.
+The camera is a view sample, not the player spawn.

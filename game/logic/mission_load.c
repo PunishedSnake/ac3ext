@@ -46,6 +46,10 @@ u32 request_mission(void)
     mem_w8(mem_r32(G_SCENE) + 0x957, 0);
     const u32 sc = mem_r32(G_SCENE);
     const s32 msn = mem_r16s(sc + SC_MISSION);
+#ifdef AC3_NATIVE_PS2
+    extern void rt_log(const char *fmt, ...);
+    rt_log("renderer mission id %d\n", (int)msn);
+#endif
     mem_w16(sc + 0x958, 0);
     mem_w16(sc + 0x3AC, 0);
     const u32 x = mem_r32(G_EXIT);

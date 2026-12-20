@@ -266,16 +266,23 @@ static void dark_sky_ramp(u32 work, s32 focal, u32 shift)
          * Fade the adjustment away for nearly flat colours and flashes. */
         const s32 top = mem_r16s(work + 46), mid = mem_r16s(work + 54);
         if (top >= mid || mid >= horizon) return;
+        const int perceptual = g_setting[SET_RENDER_RECOVERY] & 32;
         s32 amount = weight, span[2];
         for (u32 band = 0; band < 2; ++band) {
             s32 delta = 0;
             for (u32 ch = 0; ch < 3; ++ch) {
                 const u32 at = work + K_BAND_COLOURS + 4 * band + ch;
-                delta += AC3_ABS((s32)mem_r8(at) - (s32)mem_r8(at + 4));
+                const s32 d = AC3_ABS((s32)mem_r8(at) - (s32)mem_r8(at + 4));
+                /* Approximate relative luma weights, retaining chromatic
+                 * differences even when they cancel in signed luma. */
+                delta += perceptual ? d * (ch == 1 ? 6 : ch == 0 ? 3 : 1) : d;
             }
             span[band] = delta;
-            amount = AC3_MIN(amount, delta * 2);
+            if (!perceptual) amount = AC3_MIN(amount, delta * 2);
         }
+        /* With one nearly flat band, the other can still have a large
+         * visible step. Fade the correction on total contrast instead. */
+        if (perceptual) amount = AC3_MIN(amount, (span[0] + span[1]) / 5);
         /* Give steeper RGB changes more room. Leave at least a quarter
          * of the sky and the minimum angular width for each ramp. */
         if (!amount) return;

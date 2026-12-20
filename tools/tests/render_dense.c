@@ -382,6 +382,20 @@ static void colours(void)
     mem_w16(w + 54, (u16)-1535);
     dark_sky_ramp(w, 256, 2);
     assert(mem_r16s(w + 54)==-1535);
+    g_setting[SET_RENDER_RECOVERY]=32;
+    mem_w16(w + 54,(u16)-4096);
+    dark_sky_ramp(w,256,2);
+    assert(mem_r16s(w+54)==-2560 && mem_r16s(w+46)==-8192 && !mem_r16(w+62));
+    mem_w32(w+248,0x303030);
+    dark_sky_ramp(w,256,2);
+    assert(mem_r16s(w+54)==-2560);
+    /* Equal RGB distance. Green below deserves more height than blue above. */
+    mem_w32(w+248,0); mem_w32(w+252,0x200000); mem_w32(w+256,0x202000);
+    mem_w16(w+54,(u16)-4096);
+    dark_sky_ramp(w,256,2);
+    assert(mem_r16s(w+54)==-5632 && mem_r32(w+252)==0x200000);
+    mem_w32(w+256,0x303030);
+    g_setting[SET_RENDER_RECOVERY]=0;
     mem_w32(w + 252, 0x202020);
     g_setting[SET_SMOOTH_SKY] = 0;
     s32 prev = -1535;
