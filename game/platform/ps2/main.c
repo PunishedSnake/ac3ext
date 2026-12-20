@@ -142,6 +142,8 @@ static void on_field(void)
                hw_stats.mip_builds[0], hw_stats.mip_builds[1], hw_stats.mip_builds[2], hw_stats.mip_pages, hw_stats.mip_pairs, hw_stats.mip_kept_lost, hw_stats.mip_missing);
         rt_log("VU tail remaps joined/split %u/%u\n", hw_stats.remap_joins, hw_stats.remap_splits);
         rt_log("mip priority postponements %u\n", hw_stats.mip_priority_wait);
+        rt_log("image resident hits/edge redirects/no room %u/%u/%u\n",
+               hw_stats.image_resident, hw_stats.image_edges, hw_stats.image_no_room);
         rt_log("terrain chain pressure %u image page redirects %u\n", hw_stats.mip_pressure, hw_stats.image_pressure);
         rt_log("terrain mip levels freed cold lane/page LRU/image/other/stale %u/%u/%u/%u/%u, base pages made lanes %u; while building: target readbacks palette/page %u/%u, image tile reads palette/page %u/%u; image tile reads %u framebuffer tile reads %u\n",
                hw_stats.mip_free[0], hw_stats.mip_free[1], hw_stats.mip_free[2], hw_stats.mip_free[3], hw_stats.mip_free[4], hw_stats.mip_conv_pages,

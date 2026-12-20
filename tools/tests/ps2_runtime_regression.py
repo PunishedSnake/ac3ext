@@ -1317,6 +1317,78 @@ int main(void)
 """)
 
         image = source("runtime/src/gs/gs_imgcache.c")
+        run(cc, tmp, "images", include + r"""
+#define AC3_NATIVE_PS2 1
+#define TEXC_SLOTS_MAX 4
+#define TEXC_SLOTS 4
+#define TEXC_SLOT_BLKS 128
+#define TEXC_BLOCK0 0
+#define GS_PSM_4 0
+#define GS_PSM_8 1
+#define GS_PSM_16 2
+#define GS_SET_TEX0(...) 0ull
+#define GS_SET_CLAMP(...) 0ull
+typedef struct { int tw_mask_x, tw_mask_y; } RasterState;
+typedef struct { int tpx, tpy, depth; } PrimState;
+typedef struct { int u0,v0,scale,levels,tw_log,th_log; uint64_t tex0; } TexRepUse;
+static struct { int valid, tpx, tpy, depth; uint32_t used; } s_slots[4];
+static struct { unsigned image_edges, image_resident, image_no_room, image_pressure; } hw_stats;
+static uint32_t s_img_frame=1, s_use_clock, s_clut_frame;
+static int s_img_slots=1, s_fb_t=-1, g_mip_lanes, g_texture_recovery=1;
+""" + region(image, "#define IREG_N", "/* ---- the arena:")
+        + region(image, "#define IMGC_N", "static void imgc_layout(")
+        + region(image, "static int image_attempt(", "static void imgc_reset(")
+        + region(image, "static inline int imgc_per(", "/* the VRAM tiles") + r"""
+static int fail, calls, uploads;
+static uint32_t version;
+static int imgc_entry(int x,int y,int w,int h,int d) {
+    ++calls;
+    if(fail)return -1;
+    s_imgc[calls]=(ImgEnt){.valid=1,.x=x,.y=y,.w=w,.h=h,.depth=d,.ver=version};
+    return calls;
+}
+static uint32_t rect_version(int x,int y,int w,int h){return version;}
+static void imgc_upload(ImgEnt *g){++uploads;}
+static void imgc_free(ImgEnt *g){g->valid=0;}
+""" + region(image,"static int imgc_poly(", "/* ---- binding:") + r"""
+static TexRepUse out;
+static int use(int x,int y,int u0,int u1,int v0,int v1) {
+    uint64_t clamp;
+    const int u[]={u0,u1}, v[]={v0,v1};
+    return imgc_poly(&(RasterState){0},&(PrimState){x,y,2},u,v,2,0,&out,&clamp);
+}
+int main(void) {
+    _Static_assert(sizeof(IMemo)==32, "page identity fits unused padding");
+    imgreg_reset();
+    assert(!use(768,256,256,256,0,1));
+    assert(!use(768,256,0,1,256,256));
+    assert(hw_stats.image_edges==2 && !calls);
+    assert(use(768,256,240,256,240,256));
+    for (int i=0;i<16;++i) {
+        if(i==8) ++version;
+        assert(use(0,0,i,i+4,0,4));
+    }
+    assert(calls==2 && hw_stats.image_resident==15 && uploads==1);
+    /* A recycled entry with the same index must miss the hint. */
+    s_imgc[2].x=8;
+    ++s_imgc[2].gen;
+    assert(use(0,0,17,21,0,4) && calls==3 && out.u0==0);
+    /* Identical absolute bounds, overlapping pages, distinct cuts. */
+    imgreg_note(60,0,40,8);
+    assert(use(0,0,70,90,0,5) && out.u0==60);
+    assert(use(64,0,6,26,0,5) && out.u0==0);
+    fail=1;
+    assert(!use(128,0,0,1,0,2) && hw_stats.image_no_room==1);
+    fail=0;
+    assert(!use(128,0,0,1,0,2) && hw_stats.image_no_room==1);
+    ++s_img_frame;
+    assert(use(128,0,0,1,0,2));
+    while(image_attempt(1)) {}
+    assert(use(128,0,2,4,0,2));
+    assert(!use(128,0,64,68,0,4) && hw_stats.image_pressure==1);
+}
+""")
+
         run(cc, tmp, "mip_pins", include + r"""
 static uint32_t s_img_frame;
 #define TEXC_SLOTS_MAX 4

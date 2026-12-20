@@ -339,3 +339,11 @@ A transfer must fit one link, one contiguous guest range and one upload
 band. Keep the following command and the order of every palette write.
 Wrapped, split and incomplete packets use the stream. The inline log
 counts direct uploads, their one-pixel subset and rejected headers.
+
+Images uses page identity as well as absolute texel bounds for a polygon
+memo. A minimum U or V of 256 requires wrapping and therefore the page.
+An exclusive end of 256 is valid. Under recovery bit 4, a 64-entry index
+table may bypass a cold search only for an exact, live rectangle and
+depth. Validate the tile versions as usual. This table owns no GS memory.
+A failed allocation uses the page and may retry next frame. The new
+per-window counts are resident hits, edge redirects and no room.

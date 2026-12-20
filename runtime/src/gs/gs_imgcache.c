@@ -87,7 +87,7 @@ static void imgreg_note(int x, int y, int w, int h)
     const int id = s_ireg_next;
     s_ireg_next = (s_ireg_next + 1) % IREG_N;
     IRect *r = &s_ireg[id];
-    const uint16_t gen = (uint16_t)(r->gen + 1 ? r->gen + 1 : 1);
+    const uint16_t gen = r->gen == 0xffffu ? 1 : (uint16_t)(r->gen + 1);
     *r = nr;
     r->gen = gen;
     for (int ty = ty0; ty <= ty1; ty++)
@@ -169,10 +169,30 @@ typedef struct {
     int16_t x0, y0, x1, y1, rx, ry, rw, rh;
     int8_t depth, ok;
     int16_t ent;
-    uint16_t gen;
+    uint16_t gen, page;
     uint32_t epoch, page_frame;   /* (page_frame: the page cache held the page this frame) */
 } IMemo;
 static IMemo s_imemo[IMEMO_N];
+
+/* Many polygon bounds select one 64x64 image. A hit can bypass the
+ * 512-entry search and the cold admission quota, never rect_version.
+ * Only accept the exact rectangle. A recycled index is merely a hint. */
+static uint16_t s_img_hint[64];
+static inline unsigned img_hint_slot(const IMemo *m)
+{
+    const unsigned key = ((unsigned)m->rx >> 2) | ((unsigned)m->ry << 8) |
+                         ((unsigned)m->depth << 17);
+    return ((key ^ ((unsigned)m->rw << 19) ^ ((unsigned)m->rh << 23)) * 2654435761u) >> 26;
+}
+
+static int img_hint_lookup(const IMemo *m)
+{
+    const int i = (int)s_img_hint[img_hint_slot(m)] - 1;
+    if (i < 0) return -1;
+    const ImgEnt *g = &s_imgc[i];
+    return g->valid && g->depth == m->depth && g->x == m->rx && g->y == m->ry &&
+           g->w == m->rw && g->h == m->rh ? i : -1;
+}
 
 static void imgc_layout(void)
 {
@@ -227,6 +247,7 @@ static int image_attempt(int limited)
 static void imgc_reset(void)
 {
     s_votes = s_preferred = 0;
+    memset(s_img_hint, 0, sizeof s_img_hint);
     memset(s_mip_head, 0, sizeof s_mip_head);
     for (int i = 0; i < IMGC_N; i++) { s_imgc[i].valid = 0; s_imgc[i].gen++; }
     s_imgc_epoch++;
@@ -636,11 +657,22 @@ static int imgc_poly(const RasterState *rs, const PrimState *p, const int *u, co
     }
     if (u1 > u0) u1--;   /* (the right and bottom edges' texels are not sampled) */
     if (v1 > v0) v1--;
+    /* 256 can be an exclusive end, never the first pixel. A constant
+     * V of 256 on the lower page would address registry row eight. */
+    if ((unsigned)u0 > 255 || (unsigned)v0 > 255) {
+#ifdef AC3_NATIVE_PS2
+        ++hw_stats.image_edges;
+#endif
+        return 0;
+    }
     const int per = imgc_per(p->depth);
     const int x0 = p->tpx + u0 / per, x1 = p->tpx + u1 / per, y0 = p->tpy + v0, y1 = p->tpy + v1;
-    const unsigned m = ((unsigned)(x0 * 31 + y0 * 17 + x1 * 7 + y1 * 3 + p->depth)) & (IMEMO_N - 1);
+    /* 8/16-bit pages overlap in VRAM. A different page can require
+     * a different cut even when the absolute texel bounds coincide. */
+    const unsigned page = (p->tpx >> 6) | ((p->tpy >> 8) << 4);
+    const unsigned m = ((unsigned)(x0 * 31 + y0 * 17 + x1 * 7 + y1 * 3 + p->depth) + page) & (IMEMO_N - 1);
     IMemo *mm = &s_imemo[m];
-    if (!(mm->epoch == s_ireg_epoch && mm->x0 == x0 && mm->y0 == y0 && mm->x1 == x1 && mm->y1 == y1 && mm->depth == p->depth)) {
+    if (!(mm->epoch == s_ireg_epoch && mm->page == page && mm->x0 == x0 && mm->y0 == y0 && mm->x1 == x1 && mm->y1 == y1 && mm->depth == p->depth)) {
         /* the image: the smallest of (a) the aligned block of the page
          * (64, 128 or 256 texels a side) holding the texels and (b) the
          * largest image the game put there, cut to the page; widened to
@@ -672,7 +704,7 @@ static int imgc_poly(const RasterState *rs, const PrimState *p, const int *u, co
             ok = area < pw * 256;    /* (the whole page: the page cache's) */
         }
         mm->x0 = (int16_t)x0; mm->y0 = (int16_t)y0; mm->x1 = (int16_t)x1; mm->y1 = (int16_t)y1; mm->depth = (int8_t)p->depth;
-        mm->epoch = s_ireg_epoch; mm->ok = (int8_t)ok; mm->ent = -1; mm->page_frame = 0;
+        mm->epoch = s_ireg_epoch; mm->page = (uint16_t)page; mm->ok = (int8_t)ok; mm->ent = -1; mm->page_frame = 0;
         mm->rx = (int16_t)rx0; mm->ry = (int16_t)ry0; mm->rw = (int16_t)(rx1 - rx0); mm->rh = (int16_t)(ry1 - ry0);
     }
     if (!mm->ok || mm->page_frame == s_img_frame) return 0;
@@ -686,18 +718,32 @@ static int imgc_poly(const RasterState *rs, const PrimState *p, const int *u, co
         for (int i = 0; i < TEXC_SLOTS; i++)
             if (s_slots[i].valid && s_slots[i].tpx == p->tpx && s_slots[i].tpy == p->tpy && s_slots[i].depth == p->depth &&
                 s_slots[i].used >= s_clut_frame) { mm->page_frame = s_img_frame; return 0; }
-        /* Bound cold rectangle searches and uploads. Hits remain eligible
-         * and the lazy page path always has the complete source. */
-        if (!image_attempt(g_mip_lanes || g_texture_recovery)) {
+        e = g_texture_recovery ? img_hint_lookup(mm) : -1;
+        if (e >= 0) {
 #ifdef AC3_NATIVE_PS2
-            ++hw_stats.image_pressure;
+            ++hw_stats.image_resident;
 #endif
-            mm->page_frame = s_img_frame;
-            return 0;
+        } else {
+            if (!image_attempt(g_mip_lanes || g_texture_recovery)) {
+#ifdef AC3_NATIVE_PS2
+                ++hw_stats.image_pressure;
+#endif
+                mm->page_frame = s_img_frame;
+                return 0;
+            }
+            e = imgc_entry(mm->rx, mm->ry, mm->rw, mm->rh, p->depth);
+            s_ic_new++;
+            if (e < 0) {
+#ifdef AC3_NATIVE_PS2
+                ++hw_stats.image_no_room;
+#endif
+                /* Pins and arena pressure can change on the next frame. */
+                if (g_texture_recovery) mm->page_frame = s_img_frame;
+                else mm->ok = 0;
+                return 0;
+            }
+            if (g_texture_recovery) s_img_hint[img_hint_slot(mm)] = (uint16_t)(e + 1);
         }
-        e = imgc_entry(mm->rx, mm->ry, mm->rw, mm->rh, p->depth);
-        s_ic_new++;
-        if (e < 0) { mm->ok = 0; return 0; }
         mm->ent = (int16_t)e; mm->gen = s_imgc[e].gen;
     }
     g = &s_imgc[e];
