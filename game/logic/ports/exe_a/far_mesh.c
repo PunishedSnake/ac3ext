@@ -50,8 +50,10 @@
 u32 display_texel(u32 tpage, u32 clut, u32 u, u32 v);
 void display_far_mesh(u32 ot_entry, const FarMeshVert *v, u32 nv, const u16 *strips, u32 nstrips);
 
-typedef struct { u32 addr; s16 corner[4]; u32 rgb; u8 state; } FmModel;   /* corners: (-x,-z) (+x,-z) (-x,+z) (+x,+z) */
+typedef struct { u32 addr; s16 corner[4]; u32 rgb; u8 state, cliff; } FmModel;   /* corners: (-x,-z) (+x,-z) (-x,+z) (+x,+z) */
 static FmModel s_fm[512];
+int g_land_topology = 1;
+u32 g_land_special, g_land_fallback, g_land_full;
 static float s_height_bound;
 static u32 s_fm_key[3];
 
@@ -75,6 +77,18 @@ static int summarize(FmModel *m, u32 addr)
         vx[3 * g + 1] = (s16)w1; vy[3 * g + 1] = (s16)(w1 >> 16); vz[3 * g + 1] = (s16)(w3 >> 16);
         vx[3 * g + 2] = (s16)w2; vy[3 * g + 2] = (s16)(w2 >> 16); vz[3 * g + 2] = (s16)w4;
     }
+    m->cliff = 0;
+    /* A tall face with two depths at one planar point cannot be
+     * expressed by the shared height field. Look only at real vertices. */
+    if (g_land_topology) {
+        for (s32 i = 0; i < nv && !m->cliff; ++i)
+            for (s32 j = 0; j < i; ++j)
+                if (vx[i] == vx[j] && vz[i] == vz[j] &&
+                    (vy[i] - vy[j] > 512 || vy[j] - vy[i] > 512)) {
+                    m->cliff = 1;
+                    break;
+                }
+    }
     /* corners: halfway between the nearest vertex's height and the highest
      * in the tile's quarter at that corner (y is down: the least y), so a
      * ridge or peak inside the tile still lifts the coarse mesh (from the
@@ -85,13 +99,17 @@ static int summarize(FmModel *m, u32 addr)
         s32 y = 0, top = 0x7FFF;
         for (u32 i = 0; i < (u32)nv; ++i) {
             const s32 dx = vx[i] - cx, dz = vz[i] - cz;
-            const u32 d = (u32)(dx * dx + dz * dz);
-            if (d < best) { best = d; y = vy[i]; }
+            const u32 d = (u32)dx * dx + (u32)dz * dz;
+            if (d < best || (m->cliff && d == best && vy[i] > y)) { best = d; y = vy[i]; }
             if ((vx[i] >= 0) == (cx > 0) && (vz[i] >= 0) == (cz > 0) && vy[i] < top) top = vy[i];
         }
-        m->corner[c] = (s16)(top == 0x7FFF ? y : (y + top) / 2);
+        m->corner[c] = (s16)(m->cliff || top == 0x7FFF ? y : (y + top) / 2);
         const float height = fabsf((float)m->corner[c]);
         if (height > s_height_bound) s_height_bound = height;
+    }
+    if (m->cliff) for (s32 i = 0; i < nv; ++i) {
+        const float h = fabsf((float)vy[i]);
+        if (h > s_height_bound) s_height_bound = h;
     }
     /* colour: texels sampled over each quad, times its colour, by area */
     float sum[3] = { 0, 0, 0 }, weight = 0;
@@ -386,6 +404,8 @@ static float s_cc[4][4] __attribute__((aligned(16)));
 static s32 s_cc_x = 0x7FFFFFFF, s_cc_z, s_cc_s2;
 static u32 s_st_morph, s_st_cc;
 
+static inline int fl_mixed(s32 x, s32 z, s32 step);
+
 /* the morphed height and colour of corner (gx, gz) at view depth vz */
 static void morph(s32 gx, s32 gz, float vz, const FmCorner *cr, float *y, u32 *rgb)
 {
@@ -396,6 +416,7 @@ static void morph(s32 gx, s32 gz, float vz, const FmCorner *cr, float *y, u32 *r
     if (t > 1.0f) t = 1.0f;
     const s32 x0 = gx & -s2, z0 = gz & -s2;   /* (the coarser cell's corner; indices can be < 0) */
     if (x0 == gx && z0 == gz) return;   /* (a vertex of the coarser grid too) */
+    if (g_land_topology && fl_mixed(x0,z0,s2)) return;
     if (x0 != s_cc_x || z0 != s_cc_z || s2 != s_cc_s2) {
         const FmCorner c[4] = { corner(x0, z0), corner(x0 + s2, z0), corner(x0, z0 + s2), corner(x0 + s2, z0 + s2) };
         if (c[0].state != 1 || c[1].state != 1 || c[2].state != 1 || c[3].state != 1) return;   /* (not kept: may be ready later) */
@@ -536,8 +557,26 @@ static u32 s_fl_stage;      /* corner rows baked, then grid rows filled: FL_DONE
  * z: a row's runs of land cells come from a few word operations */
 static const u32 k_fl_row0[4] = { 0, 264, 396, 464 };
 static u64 s_fl_bx[500][6], s_fl_bz[500][6];
+/* Parallel masks identify runs that must retain source connectivity.
+ * Layout matches both orientations of the coverage grid. */
+static u64 s_mix_x[500][6], s_mix_z[500][6];
+static inline int fl_mixed(s32 x, s32 z, s32 step)
+{
+    int have = 0, gap = 0;
+    for (s32 j = 0; j < step; ++j) {
+        const u16 *row = s_index[border(z+j)];
+        for (s32 i = 0; i < step; ++i) {
+            const u32 id = row[border(x+i)];
+            if (!id || s_fm[id].state == 2) gap = 1;
+            else if (s_fm[id].cliff) return 1;
+            else have = 1;
+            if (have && gap) return 1;
+        }
+    }
+    return 0;
+}
 static u32 s_budget_tick, s_budget_world;
-static void fl_reset(void) { s_budget_world = 0; s_fl_stage = 0; memset(s_fl_bx, 0, sizeof s_fl_bx); memset(s_fl_bz, 0, sizeof s_fl_bz); }
+static void fl_reset(void) { s_budget_world = 0; s_fl_stage = 0; memset(s_mix_x,0,sizeof s_mix_x); memset(s_mix_z,0,sizeof s_mix_z); memset(s_fl_bx, 0, sizeof s_fl_bx); memset(s_fl_bz, 0, sizeof s_fl_bz); }
 
 /* vertex (gx, gz) of level L (multiples of L, any position: the border
  * repeats) as the grids keep it; 0 if no land there */
@@ -549,7 +588,7 @@ static int fl_record(s32 gx, s32 gz, s32 L, uint32_t *h, uint32_t *c, uint32_t *
     u32 crgb = cr->rgb & 0xFFFFFFu;
     if (L < 8) {   /* (the outermost ring does not morph) */
         const s32 s2 = 2 * L, x0 = gx & -s2, z0 = gz & -s2;
-        if (x0 != gx || z0 != gz) {
+        if ((x0 != gx || z0 != gz) && (!g_land_topology || !fl_mixed(x0,z0,s2))) {
             const FmCorner k[4] = { corner(x0, z0), corner(x0 + s2, z0), corner(x0, z0 + s2), corner(x0 + s2, z0 + s2) };
             if (k[0].state == 1 && k[1].state == 1 && k[2].state == 1 && k[3].state == 1) {
                 const float fx = (float)(gx - x0) / (float)s2, fz = (float)(gz - z0) / (float)s2;
@@ -603,6 +642,13 @@ static inline void fl_fill(u32 li, u32 row, u32 begin, u32 end, int repair)
             const u32 x = ix - 1, z = row - 1;
             s_fl_bx[k_fl_row0[li] + z][x >> 6] &= ~(1ull << (x & 63));
             s_fl_bz[k_fl_row0[li] + x][z >> 6] &= ~(1ull << (z & 63));
+        }
+        if (g_land_topology && row && ix) {
+            const u32 x = ix-1, z = row-1;
+            u64 *a = &s_mix_x[k_fl_row0[li]+z][x>>6], *b = &s_mix_z[k_fl_row0[li]+x][z>>6];
+            const u64 mx = 1ull<<(x&63), mz = 1ull<<(z&63);
+            if (fl_mixed(gx-(s32)L, gz-(s32)L, (s32)L)) { *a |= mx; *b |= mz; }
+            else { *a &= ~mx; *b &= ~mz; }
         }
         if (ok && row && ix && (s_fl_c[at + ix - 1] >> 24) == 1 &&
             (s_fl_c[at + ix - D] >> 24) == 1 && (s_fl_c[at + ix - D - 1] >> 24) == 1 &&
@@ -714,6 +760,73 @@ static int fl_strip(const FlRows *w, s32 start, u32 ncol)
     return 1;
 }
 
+/* During baked land rendering the ordinary mesh arena is idle. Use it
+ * for exceptional strips, in place in the row order. Degenerate pairs
+ * separate quads so no triangle ever crosses an empty source tile. */
+static u32 s_patch_used;
+static int fl_patch(const FlRows *w, s32 b, int dir)
+{
+    const s32 step = w->step, a = (w->rA < w->rB ? w->rA : w->rB) * step;
+    const u32 start = s_patch_used;
+    FarLandStrip *last = s_fl_ns ? &s_fl_strip[w->buf][s_fl_ns-1] : NULL;
+    const int merge = last && !last->cols;
+    FarMeshVertV *v = (FarMeshVertV *)s_verts[w->buf];
+    u32 end = start;
+    if (!merge && s_fl_ns >= FL_MAX_STRIPS) return 0;
+    for (s32 row = 0; row < step; ++row) for (s32 col = 0; col < step; ++col) {
+        const s32 i = a + (dir < 0 ? step-1-row : row), j = b*step + col;
+        const s32 x = w->along_z ? j : i, z = w->along_z ? i : j;
+        const u32 id = s_index[border(z)][border(x)];
+        const FmModel *m = &s_fm[id];
+        if (!id || m->state != 1) continue;
+        const float ox = (float)((x-128)*FM_TILE + FM_TILE/2 - w->cam_x);
+        const float oz = (float)((z-128)*FM_TILE + FM_TILE/2 - w->cam_z);
+        /* Split mixed coast cells into individual bank tiles. For a
+         * vertical model retain the indexed positions of both layers. */
+        const u32 stream = m->cliff ? mem_r32(m->addr+4) : 0;
+        const u32 count = stream ? mem_r32(stream) : 0;
+        if (stream && (!count || count > 255)) return 0;
+        for (int kind = 0; kind <= (int)m->cliff; ++kind) {
+            const u32 list = stream ? mem_r32(m->addr+12+4*kind) : 0;
+            const u32 nq = stream ? mem_r32(list) : 1;
+            if (nq > 4096) return 0;
+            for (u32 q = 0; q < nq; ++q) {
+                if (end + 6 > FM_MAX_VERTS) return 0;
+                const u32 idx = stream ? mem_r32(list+20+q*(kind ? 48 : 36)) : 0;
+                const int join = merge || end != start;
+                if (join) { v[end] = v[end-1]; end += 2; }
+                for (u32 k = 0; k < 4; ++k) {
+                    if (stream) {
+                        const u32 vi = (idx >> (8*k)) & 255;
+                        if (vi >= 3*((count+2)/3)) return 0;
+                        const u32 p = stream+4+20*(vi/3), xy = mem_r32(p+4*(vi%3));
+                        v[end++] = (FarMeshVertV){ox+(s16)xy, w->ry+(s16)(xy>>16),
+                            oz+mem_r16s(p+12+2*(vi%3)), m->rgb};
+                    } else {
+                        const s32 gx = x+(k&1), gz = z+(k>>1);
+                        const FmCorner c = corner(gx,gz);
+                        if (c.state != 1) return 0;
+                        v[end++] = (FarMeshVertV){(float)((gx-128)*FM_TILE-w->cam_x),
+                            w->ry+c.y,(float)((gz-128)*FM_TILE-w->cam_z),c.rgb};
+                    }
+                }
+                if (join) v[end-5] = v[end-4];
+            }
+        }
+    }
+    if (end == start) return 0;
+    if (merge) last->skip += (u16)(end-start);
+    else {
+        FarLandStrip *s = &s_fl_strip[w->buf][s_fl_ns++];
+        s->cols = 0;
+        s->skip = (u16)(end-start);
+        s->patch = v+start;
+    }
+    s_patch_used = end;
+    ++g_land_special;
+    return 1;
+}
+
 /* Keep edits until the renderer has retired both DMA lists. Read final
  * values from the grid so replay undo and repeated edits coalesce. */
 enum { FL_EDITS = 32 };
@@ -744,6 +857,9 @@ static void fl_repair(void)
         if (s_index[z][x] == id) continue;
         s_index[z][x] = id;
         s_map_used[id] = 1;
+        /* Classify all changed cells before any level samples a neighbour. */
+        int ready = 1;
+        if (g_land_topology) (void)tile(x,z,&ready);
         s_edits[count++] = (u16)pos;
         for (u32 j = 0; j < 2; ++j)
             for (u32 k = 0; k < 2; ++k) {
@@ -777,9 +893,9 @@ static int fm_sync(void)
     s_grid = mem_r32(map + 4); s_models = mem_r32(map + 8);
     if (!s_grid || !s_models) return 0;
     const u32 table = mem_r32(world + 600);
-    static int s_tv_baked = -1;
+    static int s_tv_baked = -1, topology = -1;
     static u32 generation, revision;
-    const int reset = generation != g_map_generation || s_fm_key[0] != s_grid ||
+    const int reset = topology != g_land_topology || generation != g_map_generation || s_fm_key[0] != s_grid ||
         s_fm_key[1] != s_models || s_fm_key[2] != table || s_tv_baked != tv_level();
     if (reset || revision != g_grid_revision) {
         if (s_fm_key[0]) display_retire_geometry();
@@ -798,8 +914,8 @@ static int fm_sync(void)
         s_height_bound = 0.0f;
         s_fm_key[0] = s_grid; s_fm_key[1] = s_models; s_fm_key[2] = table;
         generation = g_map_generation;
-        s_tv_baked = tv_level();
-        for (u32 i = 0; i < 512; ++i) s_fm[i].state = 0, s_fm[i].addr = 0;
+        s_tv_baked = tv_level(); topology = g_land_topology;
+        for (u32 i = 0; i < 512; ++i) s_fm[i].state = s_fm[i].cliff = 0, s_fm[i].addr = 0;
         memset(s_fl_h, 0, FM_CG * FM_CG * 4); memset(s_fl_c, 0, FM_CG * FM_CG * 4);   /* (level 1: the corners) */
         fl_reset();
         memset(s_map_used, 0, sizeof s_map_used);
@@ -904,6 +1020,9 @@ void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, 
     /* the land from the baked grids, once they are (until then, as before) */
     if (advance && s_vu && g_far_land && s_fl_stage < FL_DONE) fl_build_step();
     const int land = s_vu && g_far_land && s_fl_stage == FL_DONE;
+    int patches = g_land_topology && land;
+restart_land:
+    s_patch_used = 0;
     s_fl_ns = 0; s_fl_scr_used = 0; s_fl_copied = 0;
 #ifdef _EE
     vu0_frame(&f);
@@ -911,7 +1030,14 @@ void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, 
 
     /* rows run along the grid axis nearest the view direction, far side first */
     const float dx = r[2][0], dz = r[2][2];
-    const int along_z = fabsf(dz) >= fabsf(dx);
+    /* Keep a stable dominant axis through small yaw changes. Only the
+     * traversal direction depends on the sign, never the diagonal. */
+    static int axis;
+    static u32 axis_generation;
+    if (!g_land_topology || axis_generation != g_map_generation ||
+        fabsf(fabsf(dz)-fabsf(dx)) > 0.045f) axis = fabsf(dz) >= fabsf(dx);
+    axis_generation = g_map_generation;
+    const int along_z = axis;
     const int dir = along_z ? (dz > 0 ? -1 : 1) : (dx > 0 ? -1 : 1);   /* row step: towards the camera */
     const s32 cgx = floor_div(cam_x, FM_TILE) + 128, cgz = floor_div(cam_z, FM_TILE) + 128;
 
@@ -1002,7 +1128,7 @@ void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, 
             if (land) {   /* (VU1 does the vertices: here only the runs of cells with land at all four corners) */
                 FlRows w;
                 w.buf = buf; w.li = (u32)ring; w.along_z = along_z; w.step = step;
-                w.rA = dir < 0 ? ra + 1 : ra; w.rB = dir < 0 ? ra : ra + 1;   /* (as rows[] below) */
+                w.rA = !g_land_topology && dir < 0 ? ra + 1 : ra; w.rB = !g_land_topology && dir < 0 ? ra : ra + 1;   /* (as rows[] below) */
                 const s32 gA = w.rA * step, gB = w.rB * step;
                 w.in_place = (along_z || ring > 0) && (u32)gA < (u32)FM_CG && (u32)gB < (u32)FM_CG;
                 w.ab = (float)((gB - gA) * FM_TILE); w.col = (float)(step * FM_TILE); w.ry = f.ry; w.cam_x = cam_x; w.cam_z = cam_z;
@@ -1011,9 +1137,28 @@ void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, 
                     /* inside the grid: the rows' bits, 56 cells at a time */
                     const u64 (*bits)[6] = along_z ? s_fl_bx : s_fl_bz;
                     const u64 *cells_row = bits[k_fl_row0[ring] + (u32)ra];
+                    const u64 *mixed = (along_z ? s_mix_x : s_mix_z)[k_fl_row0[ring]+(u32)ra];
                     for (s32 c0 = b0; c0 <= b1; c0 += 56) {
                         const u32 n = b1 - c0 + 1 < 56 ? (u32)(b1 - c0 + 1) : 56u;
                         const u64 cells = fl_bits(cells_row, (u32)c0, n);
+                        const u64 special = patches ? fl_bits(mixed,(u32)c0,n) : 0;
+                        if (special) {
+                            for (u32 p = 0; p < n; ++p) {
+                                const s32 b = c0 + (s32)p;
+                                const int patch = (special >> p) & 1;
+                                const int covered = (cells >> p) & 1;
+                                if ((patch || !covered) && run >= 0) {
+                                    if (!fl_strip(&w,run,(u32)(b-run+1))) goto full;
+                                    run = -1;
+                                }
+                                if (patch) {
+                                    if (fl_patch(&w,b,dir)) continue;
+                                    ++g_land_fallback;
+                                }
+                                if (covered && run < 0) run = b;
+                            }
+                            continue;
+                        }
                         u32 pos = 0;
                         while (pos < n) {
                             const u64 m = (run < 0 ? cells : ~cells & ((1ull << n) - 1)) >> pos;
@@ -1028,6 +1173,13 @@ void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, 
                     for (s32 b = b0; b <= b1; ++b) {
                         const s32 gb = (b + 1) * step;
                         const int next = fl_ok(along_z ? gb : gA, along_z ? gA : gb, (u32)ring) & fl_ok(along_z ? gb : gB, along_z ? gB : gb, (u32)ring);
+                        const s32 gx = (along_z ? b : ra)*step, gz = (along_z ? ra : b)*step;
+                        if (patches && fl_mixed(gx,gz,step)) {
+                            if (run >= 0 && !fl_strip(&w,run,(u32)(b-run+1))) goto full;
+                            run = -1;
+                            if (fl_patch(&w,b,dir)) { prev = next; continue; }
+                            ++g_land_fallback;
+                        }
                         const int cell = (prev & next) && cell_covered((along_z ? b : ra) * step,
                             (along_z ? ra : b) * step, step);
                         prev = next;
@@ -1040,7 +1192,7 @@ void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, 
             }
             /* the row's two edges, far and near; an edge row's points are kept
              * (by column, mod FM_W) for the next row, which shares it */
-            const s32 rows[2] = { dir < 0 ? ra + 1 : ra, dir < 0 ? ra : ra + 1 };
+            const s32 rows[2] = { !g_land_topology && dir < 0 ? ra + 1 : ra, !g_land_topology && dir < 0 ? ra : ra + 1 };
             FmPoint *e[2];
             for (u32 k = 0; k < 2; ++k) {
                 int slot = edge_row[0] == rows[k] ? 0 : edge_row[1] == rows[k] ? 1 : -1;
@@ -1090,7 +1242,13 @@ void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, 
             #undef PT
         }
     }
+    goto finished;
 full:
+    /* Nothing has been submitted. Fragmented banks must never cause
+     * unrelated rows at the end of the picture to disappear. */
+    if (patches) { ++g_land_fallback; patches = 0; goto restart_land; }
+    ++g_land_full;
+finished:
     s_morph_step2 = 0;
     if (land) {
         if (s_fl_copied)

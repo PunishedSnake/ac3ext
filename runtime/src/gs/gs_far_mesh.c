@@ -97,7 +97,7 @@ static void far_mesh_consts(const RasterState *rs, const FarMeshFrame *f)
 static void far_mesh_vu(const RasterState *rs, const FarMeshVertV *v, uint32_t nv, const uint16_t *strips, uint32_t nstrips,
                         const FarMeshFrame *f, uint64_t prim)
 {
-    far_mesh_consts(rs, f);
+    if (f) far_mesh_consts(rs, f);
     uint32_t at = 0;
     for (uint32_t s = 0; s < nstrips; s++) {
         const uint32_t len = strips[s];
@@ -157,6 +157,12 @@ void gsb_far_land(RasterState *rs, const FarLandStrip *st, uint32_t n, const Far
     far_mesh_consts(rs, f);
     for (uint32_t i = 0; i < n; i++) {
         const FarLandStrip *s = &st[i];
+        if (!s->cols) {
+            /* The two programs share projection and haze constants.
+             * The next land strip restores all of its per-strip data. */
+            far_mesh_vu(rs, s->patch, s->skip, &s->skip, 1, NULL, FAR_MESH_PRIM);
+            continue;
+        }
         float col[3];
         for (int c = 0; c < 3; c++) col[c] = s->ab[c] + s->ba[c];
         for (uint32_t j = 0;;) {

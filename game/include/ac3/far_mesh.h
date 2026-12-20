@@ -49,7 +49,8 @@ typedef struct {
 typedef struct {
     const uint32_t *h[2], *c[2], *cc[2];   /* rows A and B (A first in the strip) */
     uint16_t skip, cols;                   /* the first vertex drawn in the rows, columns drawn (>= 2) */
-    uint32_t pad[2];
+    const FarMeshVertV *patch;            /* cols == 0: inline mesh strip, skip is vertex count */
+    uint32_t pad;
     float org[4];                          /* the first A vertex at height 0: relative to the camera (x, ground y, z), - */
     float ab[4];                           /* from an A vertex to its B vertex (world axes), - */
     float ba[4];                           /* from a B vertex to the next A vertex, - */

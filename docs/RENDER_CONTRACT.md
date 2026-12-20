@@ -197,3 +197,15 @@ Bit 16 moves the map grid scan into mission setup. Bit 2 expands the
 near clipping guard and far side planes for models exceeding the old
 sphere. The bounds depend on geometry only. Defer all texture reads
 to the world pass. Both lists retire before a grid reset as before.
+
+Bit 2 also preserves mixed far cells on the baked VU1 path. Classify
+empty tiles and multi-height footprints in both grid orientations. Omit
+morph across mixed cells. A zero-column strip uses the same arena's idle
+mesh buffer and carries a vertex count in skip. Emit it in row order
+between LAND strips using the shared projection and haze constants. Join
+adjacent strips only with degenerate vertices. A failed patch commits no
+vertices. On strip exhaustion retry the whole unsubmitted grid without
+patches. The topology counters distinguish patch, fallback and full.
+Keep traversal axis through a 0.045 direction deadband and keep the
+diagonal independent of camera sign. The cold and fade paths still use
+the height field.

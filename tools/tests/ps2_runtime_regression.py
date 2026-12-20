@@ -691,10 +691,16 @@ typedef int16_t s16;
 typedef uint32_t u32;
 typedef int32_t s32;
 typedef uint64_t u64;
+#include <""" + (ROOT / "game/include/ac3/far_mesh.h").as_posix() + r""">
+#define FM_MAX_VERTS 32
+#define FM_TILE 2048
+static FarMeshVert s_verts[2][FM_MAX_VERTS];
 static u16 grid[65536];
+static u32 data[256];
+static s16 mem_r16s(u32 p){ return (s16)(data[p/4] >> (16*((p/2)&1))); }
 static u32 g_grid_revision;
 static u16 mem_r16(u32 p) { return grid[p/2]; }
-static u32 mem_r32(u32 p) { abort(); }
+static u32 mem_r32(u32 p) { assert(p<1024); return data[p/4]; }
 static int summarize(void *m, u32 p) { abort(); }
 static int tv_level(void) { return 0; }
 static void tv_factor(s32 x, s32 z, s32 *f) { abort(); }
@@ -703,6 +709,9 @@ static void display_far_written(void) {}
     + region(mesh, "static inline s32 border(", "static s32 floor_div")
     + region(mesh, "static u32 s_grid,", "static FarMeshVert s_verts")
     + region(mesh, "static u32 s_fl_stage;", "static inline int fl_ok")
+    + region(mesh, "#define FL_MAX_STRIPS", "/* row data for columns")
+    + region(mesh, "typedef struct { u32 buf, li;", "static int fl_strip(")
+    + region(mesh, "static u32 s_patch_used;", "/* Keep edits until")
     + region(mesh, "/* Keep edits until", "/* The map now:") + r"""
 static void bake(void) {
     fl_reset();
@@ -727,12 +736,39 @@ int main(void) {
         s_edit_count=0;
 #define SAVE(a) static unsigned char copy_##a[sizeof a]; memcpy(copy_##a,a,sizeof a)
 #define CHECK(a) assert(!memcmp(copy_##a,a,sizeof a))
+        SAVE(s_mix_x); SAVE(s_mix_z);
         SAVE(s_fl_h); SAVE(s_fl_c); SAVE(s_fl_cc); SAVE(s_fl_bx); SAVE(s_fl_bz);
         SAVE(s_flt_h); SAVE(s_flt_c); SAVE(s_flt_cc);
         bake();
+        CHECK(s_mix_x); CHECK(s_mix_z);
         CHECK(s_fl_h); CHECK(s_fl_c); CHECK(s_fl_cc); CHECK(s_fl_bx); CHECK(s_fl_bz);
         CHECK(s_flt_h); CHECK(s_flt_c); CHECK(s_flt_cc);
     }
+    grid[32*256+32]=grid[33*256+33]=0;
+    bake();
+    assert(fl_mixed(32,32,2));
+    assert(s_mix_x[k_fl_row0[1]+16][0] & (1ull<<16));
+    assert(s_mix_z[k_fl_row0[1]+16][0] & (1ull<<16));
+    assert(!fl_mixed(36,36,2));
+    FlRows w={.along_z=1,.step=2,.rA=16,.rB=17};
+    assert(fl_patch(&w,16,1));
+    const FarMeshVertV *v=s_fl_strip[0][0].patch;
+    assert(s_fl_ns==1 && s_patch_used==10 && !s_fl_strip[0][0].cols);
+    assert(!memcmp(v+3,v+4,16) && !memcmp(v+5,v+6,16));
+    assert(v[0].x==v[6].x+2048 && v[0].z==v[6].z-2048);
+    s_fm[1].cliff=1;
+    data[1]=64; data[3]=256; data[4]=512;
+    data[16]=4; data[64]=1; data[69]=0x03020100;
+    data[17]=10; data[18]=(1500u<<16)|10; data[19]=20;
+    data[22]=(1500u<<16)|20; data[20]=11|(11<<16); data[21]=12; data[25]=12;
+    w.step=1;w.rA=36;w.rB=37;
+    assert(fl_patch(&w,36,-1));
+    assert(s_patch_used==16 && s_fl_ns==1 && s_fl_strip[0][0].skip==16);
+    assert(v[12].x==v[13].x && v[12].z==v[13].z && v[13].y-v[12].y==1500);
+    data[64]=4;
+    assert(!fl_patch(&w,36,-1));
+    assert(s_patch_used==16 && s_fl_ns==1 && s_fl_strip[0][0].skip==16);
+    assert(fl_mixed(36,36,1));
     far_grid_changed(248,128);
     assert(s_edit_count>FL_EDITS);
 }

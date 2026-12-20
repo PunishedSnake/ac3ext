@@ -171,6 +171,9 @@ static void on_field(void)
             extern u32 g_near_extra, g_detail_alt, g_tail_single, g_tail_multi, g_tail_large, g_tail_quads;
             rt_log("terrain cumulative secondary near hits %u alternate single slots %u tail single/multi/large %u/%u/%u quads copied %u\n",
                    g_near_extra, g_detail_alt, g_tail_single, g_tail_multi, g_tail_large, g_tail_quads);
+            extern u32 g_land_special, g_land_full, g_land_fallback;
+            rt_log("land cumulative patches %u coarse fallbacks %u capacity exits %u\n",
+                   g_land_special,g_land_fallback,g_land_full);
             extern u32 g_land_repairs, g_land_resets, g_land_edits, g_land_repair_peak;
             rt_log("land cumulative repairs %u tiles %u resets %u peak repair us %u\n",
                    g_land_repairs, g_land_edits, g_land_resets, g_land_repair_peak / 295);
