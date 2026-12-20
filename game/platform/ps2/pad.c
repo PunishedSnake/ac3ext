@@ -213,6 +213,27 @@ static u16 test_buttons(u32 field)
 }
 #endif
 
+#ifdef AC3_TEST_SCRIPT
+/* STARTPOS.TXT in the game folder: "x y z" in world units (a tile is
+ * 2048, the map's centre 0; y down) where missions start the player, so a
+ * scripted flight can reach any part of a map (mission_init.c). Returns
+ * how many values it read (0: no file, the mission's own start). */
+int test_start_pos(s32 out[3])
+{
+    FILE *f = storage_open_mode("STARTPOS.TXT", "r");
+    if (!f) return 0;
+    char line[64];
+    int n = 0;
+    if (fgets(line, sizeof line, f)) {
+        long v[3];
+        n = sscanf(line, "%ld %ld %ld", &v[0], &v[1], &v[2]);
+        for (int i = 0; i < n && i < 3; ++i) out[i] = (s32)v[i];
+    }
+    fclose(f);
+    return n < 0 ? 0 : n;
+}
+#endif
+
 void ps2_pad_poll(u32 field, struct psx_pad pads[2])
 {
     for (int port = 0; port < 2; port++)

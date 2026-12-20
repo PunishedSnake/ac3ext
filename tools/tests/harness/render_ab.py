@@ -122,14 +122,14 @@ if __name__ == "__main__":
     p.add_argument("--distance", choices=("4x","8x","16x"), default="4x",
                    help="enhanced scenes only. Use 8x for the handoff stress test")
     p.add_argument("--native", type=int, nargs=2, metavar=("BASE", "CANDIDATE"),
-                   help="compare native_batch masks (0..31), default render_batch 127")
+                   help="compare native_batch masks (0..127; 32, 64 the older land and mip rules), default render_batch 127")
     p.add_argument("--batch", type=int, nargs=2, metavar=("BASE", "CANDIDATE"),
                    help="compare two render_batch masks (0..127) with Pages and smooth sky off")
     p.add_argument("--timeout", type=int, default=600)
     try:
         args = p.parse_args()
-        if args.native and any(mask < 0 or mask > 31 for mask in args.native):
-            p.error("each native mask must be in 0..31")
+        if args.native and any(mask < 0 or mask > 127 for mask in args.native):
+            p.error("each native mask must be in 0..127")
         if args.batch and any(mask < 0 or mask > 127 for mask in args.batch):
             p.error("each batch mask must be in 0..127")
         run_pair(args)

@@ -655,6 +655,14 @@ void player_start(void)
     const u32 src = mem_r32(mem_r32(G_SLOT_RECORDS) + 12);
     const u32 a = FRAME_AT(f, 0x10);
     for (u32 k = 0; k < 24; k += 4) mem_w32(a + k, mem_r32(src + 4 + k));
+#ifdef AC3_TEST_SCRIPT
+    {   /* (test builds: STARTPOS.TXT, pad.c) */
+        int test_start_pos(s32 out[3]);
+        s32 p[3];
+        if (test_start_pos(p) == 3)
+            for (u32 k = 0; k < 3; ++k) mem_w32(a + 4 * k, (u32)p[k] << 12);
+    }
+#endif
     player_place(a);
 }
 

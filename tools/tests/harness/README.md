@@ -14,7 +14,15 @@ paths in the environment (see `env.sh`). Nothing here contains game data.
 - `scripts/TESTPAD_*.txt`: pad scripts (field, buttons hex) from the title
   screen into Mission 1: `thr2` calm flight (the default; fields 6500-7100),
   `dive`, `turn` (sun on screen at 7300), `turn2`, `fire` (firing from 6450,
-  combat at 7900).
+  combat at 7900; with `research_mission=9` the night city of Mission 8,
+  its CHIMNEY targets in view from 6300), `mesa` (`research_mission=29`:
+  Mission 28's mesas, unpaused at 6050, a dive into them 6100-6230,
+  level until a crash at ~6900), `start` (Mission 1's start, then level
+  flight: with STARTPOS.TXT anywhere on any map).
+- `STARTPOS.TXT` in the game folder (test builds): `x y z` in world units
+  where a mission starts the player (a tile is 2048, the map's centre 0,
+  y down: `-8192 -4000 45056` is Mission 1's southern valleys at ~1,900
+  ft), so a scripted route reaches any part of a map. Take it out after.
 - `user.cfg`: the settings every run starts from (view distance off).
 
 The legacy check (the old paths, every enhancement that has a legacy path
