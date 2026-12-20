@@ -207,6 +207,7 @@ static FarVuTile s_ntile[2][NT_MAX];
 static u16 s_nslot[2][NT_MAX];
 u32 g_near_quad_peak, g_detail_quad_peak, g_quad_peak, g_quad_spills;
 static u32 s_nquad[2][NQ_MAX][FAR_VU_QUAD_WORDS] __attribute__((aligned(16)));   /* the tiles' quads, grouped by palette band (each group from a group of four: 16 bytes) */
+static u32 s_near_written[2]; /* high water since each arena's preceding far pass */
 static FarVuFrame s_nframe[2];
 static u32 s_nn, s_nq, s_nbuf, s_nlive;
 static s32 s_band_slot[17];                         /* the palette bands' entries, far to near */
@@ -511,6 +512,7 @@ int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz)
     if (end > g_quad_peak) g_quad_peak = end;
     if (end != s_nq)
         display_far_range(&s_nquad[s_nbuf][s_nq], (end - s_nq) * sizeof s_nquad[0][0]);
+    if (end > s_near_written[s_nbuf]) s_near_written[s_nbuf] = end;
     s_nq = end;
     for (u32 k = 0; k < ne; ++k) {
         FarVuTile *t = &s_ntile[s_nbuf][s_nn];
@@ -668,6 +670,35 @@ static int detail_slot(DetailTag *tags, DetailTag key, u32 span, int *hit)
     return victim;
 }
 
+/* The tail is filled downwards. Identical ranges from the last pass
+ * in THIS arena can remain read-only. Track near writes even on frames
+ * that never reach the far pass. No older allocation may be reused. */
+typedef struct { DetailTag key; u32 start; } TailRange;
+static TailRange s_tail[2][256];
+static u32 s_tail_pass[2], s_tail_dirty;
+u32 g_tail_reused, g_tail_saved;
+
+static void tail_begin(u32 buf)
+{
+    if (!++s_tail_pass[buf]) {
+        memset(s_tail[buf],0,sizeof s_tail[buf]);
+        s_tail_pass[buf] = 1;
+    }
+    s_tail_dirty = NQ_MAX;
+}
+
+static int tail_match(u32 buf, u32 start, DetailTag key)
+{
+    TailRange *r = &s_tail[buf][((start >> 2) * 2654435761u) >> 24];
+    const DetailTag *p = &r->key;
+    const int hit = start >= s_near_written[buf] && r->start == start &&
+        p->frame && p->frame + 1 == key.frame && p->gen == key.gen &&
+        p->addr == key.addr && p->index == key.index && p->count == key.count &&
+        p->level == key.level && p->x == key.x && p->z == key.z;
+    *r = (TailRange){key,start};
+    return hit;
+}
+
 static void vary_detail(FarVuTile *tile, u32 slot, u32 buf, u32 *end)
 {
     const u32 n = tile->nq, index = s_cell[slot].index;
@@ -747,8 +778,28 @@ static void vary_detail(FarVuTile *tile, u32 slot, u32 buf, u32 *end)
     if (n > *end) { ++g_quad_spills; return; }
     const u32 start = (*end - n) & ~3u;
     if (buf == s_nbuf && start < s_nq) { ++g_quad_spills; return; }
-    if (!tv_tile(x, z, index, m->addr)) return;
     u32 (*out)[FAR_VU_QUAD_WORDS] = &s_nquad[buf][start];
+    if (!tv_tile(x, z, index, m->addr)) return;
+    if (g_compact_spans && n <= 255) {
+        const DetailTag key = {s_nvc_gen,s_tail_pass[buf],m->addr,index,tv_level(),n,x,z};
+        if (tail_match(buf,start,key)) {
+#ifdef AC3_TEST_SCRIPT
+            ++g_detail_checks;
+            for (u32 q=0; q<n; ++q) {
+                u32 ref[FAR_VU_QUAD_WORDS];
+                memcpy(ref,tile->quads+q*FAR_VU_QUAD_WORDS,sizeof ref);
+                vary_quad(m,ref);
+                if (memcmp(ref,out[q],sizeof ref)) { ++g_detail_bad; break; }
+            }
+#endif
+            ++g_tail_reused;
+            g_tail_saved += n;
+            tile->quads = (const uint32_t *)out;
+            *end = start;
+            return;
+        }
+    }
+    s_tail_dirty = start;
     memcpy(out, tile->quads, n * sizeof *out);
     for (u32 q = 0; q < n; ++q) vary_quad(m, out[q]);
     tile->quads = (const uint32_t *)out;
@@ -1330,7 +1381,7 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
         /* Reserve bands backwards, fill each forwards. Variation still
          * favours the nearest cells and ties retain their original order. */
         const int varied = g_far_variety && tv_level();
-        if (varied) ++s_detail_frame;
+        if (varied) { ++s_detail_frame; tail_begin(buf); }
         u32 end = NQ_MAX;
         for (u32 b = 0; b < pick.first_missing; ++b) n_out += s_sizes[b];
         u32 cursor = n_out;
@@ -1360,7 +1411,9 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
             const u32 detail = NQ_MAX - end, total = detail + (buf == s_nbuf ? s_nq : 0);
             if (detail > g_detail_quad_peak) g_detail_quad_peak = detail;
             if (total > g_quad_peak) g_quad_peak = total;
-            if (detail) display_far_range(&s_nquad[buf][end], detail * sizeof s_nquad[0][0]);
+            if (s_tail_dirty < NQ_MAX)
+                display_far_range(&s_nquad[buf][s_tail_dirty], (NQ_MAX-s_tail_dirty) * sizeof s_nquad[0][0]);
+            s_near_written[buf] = 0;
         }
         display_far_list(ot_entry, &s_owner[buf], 0);   /* (the mesh's) */
         const u32 base = (mem_r32(world + 16) + 4) & 0xFFFFFFu;

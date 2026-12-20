@@ -220,3 +220,10 @@ Complete polylines, state, fills and copies may bypass command assembly.
 Split, wrapped or malformed commands still stream. Both sources use
 submit_shape and typed GS polygon/rectangle entry points. Synthesize
 software words only when the original words are absent and needed.
+
+Bit 4 also retains exact overflow ranges in the tail of each arena.
+Compare full model, level, generation, coordinates, count and start
+against the immediately preceding far pass on the same buffer. Keep
+the maximum extent of near writes across intervening pictures. A hit
+saves the variation loop, copy and any otherwise clean writeback.
+Script builds compare every retained quad with freshly varied words.

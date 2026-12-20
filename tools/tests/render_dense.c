@@ -514,6 +514,27 @@ static void detail_lifetime(void)
     assert(!hit);
     for (int i = 0; i < NVC; ++i) tags[i].frame = key.frame;
     assert(detail_slot(tags, key, 16, &hit) == -1 && !hit);
+    for (u32 pass=1;pass<=6;pass++) {
+        tail_begin(0);
+        key.frame=s_tail_pass[0];
+        if (pass==3) s_near_written[0]=1001;
+        if (pass==4) s_near_written[0]=1000;
+        if (pass==5) key.gen++;
+        if (pass==6) key.x++;
+        assert(tail_match(0,1000,key)==(pass==2 || pass==4));
+    }
+    tail_begin(1);
+    key.frame=s_tail_pass[1];
+    assert(!tail_match(1,1000,key));
+    tail_begin(1);
+    tail_begin(1);
+    key.frame=s_tail_pass[1];
+    assert(!tail_match(1,1000,key));
+    s_tail_pass[1]=~0u;
+    tail_begin(1);
+    key.frame=s_tail_pass[1];
+    assert(!tail_match(1,1000,key));
+    memset(s_near_written,0,sizeof s_near_written);
 }
 
 #include "render_records.h"

@@ -166,6 +166,8 @@ static void on_field(void)
                    g_detail_hits, g_detail_fills, g_detail_tail, g_detail_checks, g_detail_bad);
             extern u32 g_prewarm_models, g_pre_ticks;
             rt_log("terrain cumulative bounds models %u loading us %u\n", g_prewarm_models, g_pre_ticks/295);
+            extern u32 g_tail_reused, g_tail_saved;
+            rt_log("terrain cumulative tail ranges reused %u quads saved %u\n",g_tail_reused,g_tail_saved);
             extern u32 g_compact_saved;
             rt_log("terrain cumulative four-quad cells avoided %u\n", g_compact_saved);
             extern u32 g_near_extra, g_detail_alt, g_tail_single, g_tail_multi, g_tail_large, g_tail_quads;
