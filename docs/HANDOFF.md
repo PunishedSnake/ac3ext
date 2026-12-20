@@ -52,8 +52,12 @@ checked on screen. *Rollback:* +64.
 | city 31/1, seconds | 20.84/19.47 | 16.45/16.99 | 15.18/16.62 |
 
 *Not reproduced:* the wedges across canyon water (28/0) and the detached
-walls (30/0, 31/1). None of the maps surveyed (missions 1, 2, 7-14, 26,
-28) has a river canyon. Mission 28 is the mesa map (5,019 cliff tiles),
+walls (30/0, 31/1). Of the maps surveyed (missions 0-16, 26 and 28, by
+RAM dump: per-tile colour as the far land sums it, heights and cliff
+tiles), only Mission 3 has rivers: five channels running north to south,
+with no cliffs. I flew it at 870 ft and at 2,260 ft (the `river` script
+with STARTPOS.TXT, see the harness README). In both, the far land shows
+only as a hazed strip at the horizon, and no wedges were visible at 4x. Mission 28 is the mesa map (5,019 cliff tiles),
 and its fog hides the far land: 30 and 28 differ by under 40 pixels
 there. Missions 1 and 7 share the southern valleys, but they are forested
 with no water.
@@ -64,7 +68,18 @@ corners (averaged from four tiles) show as angular shapes. Over flat
 water any such difference stands out. On Mission 1 the difference between
 30 and 28 is exactly such angular regions across faded near terrain. The
 next step is a capture on the actual canyon route: mission, position (use
-STARTPOS.TXT) and heading, or a GS dump and savestate. *Risk:* culling
+STARTPOS.TXT) and heading, or a GS dump and savestate.
+
+A test build with every far land corner forced to magenta
+(`FM_DEBUG_MAGENTA`, not committed) showed the far land only past the
+detailed tiles at that spot (Mission 1 at 1,900 ft). The angular band where
+28 and 30 differ inside the near terrain is therefore not the far land
+showing through. That band appears with terrain_fade, ground_detail and
+far_detail each off, and the RAM of the two runs differs only in packet
+pointers (the double-buffered lists). It is most likely frame phase: 30
+costs more EE time, so a different game frame is on screen at the same
+field. Compare masks with different costs by scene content, not pixel by
+pixel. *Risk:* culling
 assumes consistent winding, and 10 of the 1,519 level faces on the mesa
 map face the other way. In dense cliff maps the budget leaves about 250
 cells a frame coarse, which is by design. *Rollback:* +32.

@@ -18,7 +18,11 @@ paths in the environment (see `env.sh`). Nothing here contains game data.
   its CHIMNEY targets in view from 6300), `mesa` (`research_mission=29`:
   Mission 28's mesas, unpaused at 6050, a dive into them 6100-6230,
   level until a crash at ~6900), `start` (Mission 1's start, then level
-  flight: with STARTPOS.TXT anywhere on any map).
+  flight: with STARTPOS.TXT anywhere on any map), `river` (missions that
+  load before 5900, e.g. 3, `research_mission=4`: unpaused at 6050, then
+  straight on; Mission 3's rivers run north-south near tile x 70-75,
+  84-88, 119-124, 155-160 and 180-190, so `-13312 -1400 -57344` follows
+  one at ~870 ft).
 - `STARTPOS.TXT` in the game folder (test builds): `x y z` in world units
   where a mission starts the player (a tile is 2048, the map's centre 0,
   y down: `-8192 -4000 45056` is Mission 1's southern valleys at ~1,900
