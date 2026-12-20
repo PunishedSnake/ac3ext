@@ -62,6 +62,7 @@ enum SettingId {
     SET_SMOOTH_SKY,      /* rebalance the two upper dark-sky gradients */
     SET_NATIVE_BATCH,    /* Pages mips, topology, span packing, ordered draws, loading */
     SET_RENDER_BATCH,    /* diagnostic bit mask, see docs/RENDER_CONTRACT.md */
+    SET_RENDER_RECOVERY, /* independently qualified renderer changes */
     SETTING_COUNT
 };
 

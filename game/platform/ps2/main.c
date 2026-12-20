@@ -190,6 +190,8 @@ static void on_field(void)
                 extern u32 g_land_ring_patches[4], g_land_ring_quads[4];
                 extern uint64_t g_land_patch_cycles;
                 static u32 rp[4], rq[4]; static uint64_t pz;
+                extern u32 g_land_lower, g_land_hidden;
+                rt_log("land cumulative lower corners %u hidden cells %u\n", g_land_lower, g_land_hidden);
                 extern u32 g_land_bake_full, g_land_faces_baked;
                 rt_log("land cliff faces baked %u of 4096, bake full or no memory %u\n", g_land_faces_baked, g_land_bake_full);
                 rt_log("land patches by ring 0/1/2/3 %u/%u/%u/%u quads %u/%u/%u/%u; patching %u us a frame\n",

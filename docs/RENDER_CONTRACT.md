@@ -261,3 +261,14 @@ RGB changes in sky space. Preserve both endpoints, the minimum width,
 flash attenuation and the original draw sequence. Keep smooth_sky=0 as
 the reference. The scripted --native comparison must confirm both masks
 from the game log before comparing RAM, VRAM and targets.
+
+## Recovery comparisons against 504c686
+
+`render_recovery` defaults to 0 and is independent of `native_batch`.
+For topology with the current land rules, bit 1 preserves supported low
+flat land at a steep shared corner. Bit 2 treats a completely back-facing
+baked patch as consumed without drawing a substitute quad. Invalid faces
+and budget failures still take the counted fallback. Each is a visual
+experiment for Ghosts of the Past in Mission Simulator. Compare 0, 1, 2
+and 3 with native_batch=30, mipmaps=0 first. All modes allow negative
+border strip starts, even -1. No distance or near-pass change.

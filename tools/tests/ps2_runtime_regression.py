@@ -55,6 +55,17 @@ def check_batch_harness():
             pass
         else:
             raise AssertionError("accepted wrong native mask")
+        options = settings("fire", "4x", 127, 28, mips=0, sky=1, recovery=3)
+        assert {"mipmaps=0", "smooth_sky=1", "render_recovery=3"} <= set(options)
+        assert "mipmaps=0" in settings("legacy", "4x", 127, 31, mips=1)
+        log.write_text(applied.replace("sky 0", "sky 1") + "settings: texcache 0 mipmaps 0\nsettings: render_recovery 3\n")
+        assert validate(out, 1, 127, mips=0, sky=1, recovery=3)
+        for kwargs in (dict(mips=1, sky=1), dict(recovery=4, sky=1)):
+            try:
+                validate(out, 1, 127, **kwargs)
+            except ValueError:
+                continue
+            raise AssertionError("accepted wrong recovery settings")
         for body in ("", applied.replace("127", "0"), applied.replace("sky 0", "sky 1"),
                      applied + "terrain detail cumulative hits 5 checks 1 bad 1"):
             log.write_text(body)
@@ -765,9 +776,27 @@ static u32 fm_cycles(void) { return 0; }
     + region(mesh, "static u32 s_grid,", "static FarMeshVert s_verts")
     + region(mesh, "static u32 s_fl_stage;", "static inline int fl_ok")
     + region(mesh, "#define FL_MAX_STRIPS", "/* row data for columns")
-    + region(mesh, "typedef struct { u32 buf, li;", "static int fl_strip(")
+    + region(mesh, "static inline u64 fl_bits(", "static int fl_strip(")
     + region(mesh, "static u32 s_patch_used;", "/* Keep edits until")
     + region(mesh, "/* Keep edits until", "/* The map now:") + r"""
+static int last_start, last_cols;
+static int fl_strip(const FlRows *w, s32 start, u32 cols) {
+    assert(!last_cols); last_start=start; last_cols=cols; return 1;
+}
+static int fl_ok(s32 x, s32 z, u32 l) { return 1; }
+#define ac3_low_bit64 __builtin_ctzll
+static void border_run(int b0, int b1, int along_z) {
+    const int patches=0, dir=1, step=1, ring=0, ra=8, gA=8, gB=9;
+    const FlPatchWhere pw={0};
+    FlRows w={0};
+    last_cols=0;
+    do {
+""" + region(mesh, "const s32 closed = b0 - 1;", "            /* the row's two edges") + r"""
+    while (0);
+    assert(last_cols==b1-b0+2 && last_start==b0);
+    return;
+full: abort();
+}
 static void bake(void) {
     fl_reset();
     memset(s_fl_h,0,sizeof s_fl_h);
@@ -780,6 +809,7 @@ int main(void) {
     s_fm[2]=(FmModel){0,{13,25,-20,16},0x032599,1};
     for (int i=0;i<65536;i++) grid[i]=1;
     bake();
+    for (int b=-10;b<0;b++) { border_run(b,3,1); border_run(b,-1,0); }
     for (int undo=0;undo<2;undo++) {
         for (u32 j=0;j<16;j++) {
             u32 x=j==0?8:j==15?247:48+j, z=j==0?8:j==15?247:64;
@@ -799,6 +829,19 @@ int main(void) {
         CHECK(s_fl_h); CHECK(s_fl_c); CHECK(s_fl_cc); CHECK(s_fl_bx); CHECK(s_fl_bz);
         CHECK(s_flt_h); CHECK(s_flt_c); CHECK(s_flt_cc);
     }
+    /* A flat channel meeting a higher bank. Diagonal low corners
+     * have no common edge and must retain the ordinary average. */
+    s_fm[3]=(FmModel){0,{800,800,800,800},0,1};
+    s_fm[4]=(FmModel){0,{-800,-800,-800,-800},0,1};
+    grid[30*256+30]=grid[31*256+30]=3;
+    grid[30*256+31]=grid[31*256+31]=4;
+    bake(); assert(corner(31,31).y==0);
+    g_land_recovery=1;
+    bake(); assert(corner(31,31).y==800 && g_land_lower);
+    grid[31*256+30]=4; grid[31*256+31]=3;
+    bake(); assert(corner(31,31).y==0);
+    g_land_recovery=0;
+    grid[30*256+30]=grid[31*256+30]=grid[30*256+31]=grid[31*256+31]=1;
     grid[32*256+32]=grid[33*256+33]=0;
     bake();
     assert(fl_mixed(32,32,2));
@@ -827,6 +870,9 @@ int main(void) {
         const FarLandStrip keep=s_fl_strip[0][0];
         s_patch_used=0; s_fl_ns=0;
         assert(!fl_patch(&back,36,-1)); assert(g_land_culled==culled+1); assert(!s_patch_used && !s_fl_ns);
+        g_land_recovery=2;
+        assert(fl_patch(&back,36,-1)==2 && g_land_hidden==1 && !s_patch_used && !s_fl_ns);
+        g_land_recovery=0;
         g_land_rules=0;
         assert(fl_patch(&back,36,-1) && s_patch_used==4 && s_fl_ns==1);
         g_land_rules=1;

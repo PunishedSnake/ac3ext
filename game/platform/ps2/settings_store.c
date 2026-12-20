@@ -94,6 +94,10 @@ void platform_settings_apply(void)
     extern int g_detail_context_cache, g_vu_wide_groups, g_vu_join_local;
     extern int g_near_wide, g_detail_wide, g_detail_neutral, g_vu_material_delta, g_light_list_cache;
     extern int g_ordered_queue, g_land_topology, g_mip_lanes, g_compact_spans, g_land_rules, g_mip_stable;
+    const int recovery = g_setting[SET_RENDER_RECOVERY];
+    extern int g_land_recovery;
+    g_land_recovery = recovery & 3;
+    rt_log("settings: render_recovery %d\n", recovery);
     const int native = g_setting[SET_NATIVE_BATCH];
     g_mip_lanes = native & 1;
     /* (32, 64: older rules back, for comparisons: 32 the far land's cells
