@@ -17,13 +17,6 @@ static inline int dither_now(void) { return s_dither || g_gs_output == 3; }
 
 int display_subpixel_scope(void);
 int gte_poly_notes_given(const uint16_t *given, const uint32_t *xy, int n, int *fx, int *fy, int *zmax, int *z);
-/* A PS1 polygon command: its record, drawn (packets the walk parses) */
-void gsb_polygon(RasterState *rs, const uint32_t *cmd)
-{
-    GsRec r;
-    gs_rec_from_words(&r, cmd);
-    gsb_poly(rs, &r.poly);
-}
 /* a polygon record (ac3/gs_rec.h): the one emission for parsed packets and
  * records alike */
 void gsb_poly(RasterState *rs, const GsPoly *pr)

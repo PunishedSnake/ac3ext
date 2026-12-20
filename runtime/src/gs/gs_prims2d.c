@@ -6,13 +6,6 @@
  * Compiled as part of gs_backend.c (one translation unit: the parts share
  * the backend's private state); not built on its own.
  */
-/* a PS1 rectangle command: its record, drawn */
-void gsb_rect(RasterState *rs, const uint32_t *cmd)
-{
-    GsRec r;
-    gs_rec_from_words(&r, cmd);
-    gsb_rect_rec(rs, &r.rect);
-}
 /* a rectangle record (ac3/gs_rec.h) */
 void gsb_rect_rec(RasterState *rs, const GsRect *t)
 {

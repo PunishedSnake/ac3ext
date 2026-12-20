@@ -42,7 +42,7 @@ uint32_t display_texel(uint32_t tpage, uint32_t clut, uint32_t u, uint32_t v)
     if (!p) return 1u << 24;
     return ((p & 31u) << 3) | (((p >> 5) & 31u) << 11) | (((p >> 10) & 31u) << 19);
 }
-#if defined(_EE) && !defined(AC3_SWRAST)
+#if (defined(_EE) || defined(AC3_GS)) && !defined(AC3_SWRAST)
 #define AC3_GS 1
 #include "gs_backend.h"
 #else
@@ -54,6 +54,8 @@ static inline int gsb_world_z(void) { return 0; }
 static inline void gsb_z_frame(void) {}
 typedef struct { uint32_t w[12]; uint16_t next, slot; uint8_t n, fvalid, fade, band; uint8_t frac[4]; int32_t depth; uint16_t vz[4]; } NativePoly;
 typedef struct { uint32_t v[8], r[8]; } __attribute__((aligned(16))) VutQuad;
+#define VUT_MATS 8
+static inline int gsb_vu_terrain_ok(void) { return 0; }
 typedef struct { uint32_t key[8]; uint8_t op[8]; int n; int32_t fc[3]; } VutMaterials;
 static inline int gsb_terrain_band_start(void) { return 0; }
 #endif
@@ -101,6 +103,8 @@ static int s_pl_gouraud, s_pl_semi, s_pl_have_color;
 static uint32_t s_pl_c, s_pl_xy, s_pl_next_c;
 static uint32_t s_cmd[16];
 int g_direct_packets = 1;
+int g_ordered_queue = 1;
+uint32_t g_ordered_state, g_ordered_lines, g_ordered_runs, g_ordered_changed;
 uint32_t g_render_route[6]; /* direct, buffered, polygon, rect, line, words */
 
 static int      s_cmd_len, s_cmd_need;
@@ -245,54 +249,66 @@ static void exec_gp0(void)
 #ifdef AC3_HUD_SKIP
 static int s_in_hud;
 #endif
-/* Shared GS submission for the DMA walker, far lists and the packet
- * decoder. Complete polygons, lines and rectangles share this entry. */
+/* Ordered command sink. Both native producers and still-mutable templates
+ * reach GS as typed draws. Preserve original words for a software target
+ * if supplied, synthesizing them only for a native record on that target. */
+static inline void submit_shape(const GsRec *r, const uint32_t *raw)
+{
+    const int poly = r->kind == GR_POLY;
+#ifdef AC3_GS
+    RasterState keep = s_rs;
+    g_gs_dropped = 0;
+    gsb_set_mirrored((s_disp_mode & 0x10) != 0);
+    uint32_t tg = prof_now();
+    PROF_IN(3);
+    if (poly) gsb_poly(&s_rs, &r->poly);
+    else gsb_rect_rec(&s_rs, &r->rect);
+    PROF_OUT();
+    prof_add(PROF_GSB, tg);
+    gsb_set_mirrored(0);
+    if (g_gs_dropped) {
+        ++g_render_route[poly ? 2 : 3];
+        RasterState *rs = &keep;
+#else
+    {
+        RasterState *rs = &s_rs;
+#endif
+        uint32_t w[16];
+        if (!raw) {
+            if (poly) gs_poly_words(&r->poly,w);
+            else gs_rect_words(&r->rect,w);
+            raw = w;
+        }
+        uint32_t t0 = prof_now();
+        if (poly) raster_polygon(rs, raw);
+        else raster_rect(rs, raw);
+        prof_add(PROF_RASTER,t0);
+#ifdef AC3_GS
+        gsb_vram_written(keep.clip_x0, keep.clip_y0, keep.clip_x1 - keep.clip_x0 + 1, keep.clip_y1 - keep.clip_y0 + 1);
+#endif
+    }
+    ++s_prims;
+}
+
 static inline void submit_draw(const uint32_t *cmd, uint32_t op)
 {
 #ifdef AC3_HUD_SKIP
     if (s_in_hud) return;
 #endif
-    if (op < 0x40) {
-#ifdef AC3_GS
-        {   /* outside the targets (or a 24-bit screen): drawn on g_vram */
-            RasterState keep = s_rs;
-            g_gs_dropped = 0;
-            gsb_set_mirrored((s_disp_mode & 0x10) != 0);
-            uint32_t tg = prof_now(); PROF_IN(3); gsb_polygon(&s_rs, cmd); PROF_OUT(); prof_add(PROF_GSB, tg);
-            gsb_set_mirrored(0);
-            if (g_gs_dropped) { ++g_render_route[2]; uint32_t t0 = prof_now(); raster_polygon(&keep, cmd); prof_add(PROF_RASTER, t0);
-                gsb_vram_written(keep.clip_x0, keep.clip_y0, keep.clip_x1 - keep.clip_x0 + 1, keep.clip_y1 - keep.clip_y0 + 1); }
-        }
-#else
-        { uint32_t t0 = prof_now(); raster_polygon(&s_rs, cmd); prof_add(PROF_RASTER, t0); }
-#endif
-        s_prims++;
-    } else if (op < 0x60) {
-        int g = (op & 0x10) != 0, semi = (op & 0x02) != 0;
-        if (g) LINE(&s_rs, cmd[0], cmd[1], cmd[2], cmd[3], 1, semi);
-        else LINE(&s_rs, cmd[0], cmd[1], cmd[0], cmd[2], 0, semi);
-        if (op & 0x08) {                                   /* polyline: keep the last vertex */
-            s_pl_gouraud = g; s_pl_semi = semi; s_pl_have_color = 0;
-            s_pl_c = g ? cmd[2] : cmd[0];
-            s_pl_xy = g ? cmd[3] : cmd[2];
-        }
-        s_prims++;
-    } else {
-#ifdef AC3_GS
-        {
-            RasterState keep = s_rs;
-            g_gs_dropped = 0;
-            gsb_set_mirrored((s_disp_mode & 0x10) != 0);
-            uint32_t tg = prof_now(); PROF_IN(3); gsb_rect(&s_rs, cmd); PROF_OUT(); prof_add(PROF_GSB, tg);
-            gsb_set_mirrored(0);
-            if (g_gs_dropped) { ++g_render_route[3]; uint32_t t0 = prof_now(); raster_rect(&keep, cmd); prof_add(PROF_RASTER, t0);
-                gsb_vram_written(keep.clip_x0, keep.clip_y0, keep.clip_x1 - keep.clip_x0 + 1, keep.clip_y1 - keep.clip_y0 + 1); }
-        }
-#else
-        { uint32_t t0 = prof_now(); raster_rect(&s_rs, cmd); prof_add(PROF_RASTER, t0); }
-#endif
-        s_prims++;
+    if (op < 0x40 || op >= 0x60) {
+        GsRec r;
+        if (gs_rec_from_words(&r,cmd)) submit_shape(&r,cmd);
+        return;
     }
+    const int g = (op & 0x10) != 0, semi = (op & 0x02) != 0;
+    if (g) LINE(&s_rs, cmd[0], cmd[1], cmd[2], cmd[3], 1, semi);
+    else LINE(&s_rs, cmd[0], cmd[1], cmd[0], cmd[2], 0, semi);
+    if (op & 0x08) {
+        s_pl_gouraud = g; s_pl_semi = semi; s_pl_have_color = 0;
+        s_pl_c = g ? cmd[2] : cmd[0];
+        s_pl_xy = g ? cmd[3] : cmd[2];
+    }
+    ++s_prims;
 }
 
 /* Both the compatibility parser and native records use the same GS
@@ -614,6 +630,26 @@ void gpu_dma_linked_list(uint32_t addr) { ZONE(Z_GPU_LIST); PROF_D(uint32_t t0 =
 
 /* the n words of the packet at addr (after its tag), as the GPU takes them
  * (the walk, and the native links: gpu_hooks.c) */
+/* Only terminated, complete polylines. A terminator in the middle of
+ * a Gouraud colour/position pair stays with the streaming parser. */
+static inline uint32_t ordered_line(const uint32_t *p, uint32_t available, uint32_t op)
+{
+    const int g = !!(op & 16);
+    const uint32_t first = g ? 4 : 3;
+    uint32_t end = first;
+    while (end < available && (p[end] & 0xf000f000u) != 0x50005000u) ++end;
+    if (end >= available || (g && (end & 1))) return 0;
+    submit_draw(p,op);
+    for (uint32_t j=first; j<end; j+=1+g) {
+        const uint32_t color = g ? p[j] : p[0], xy = p[j+g];
+        LINE(&s_rs,s_pl_c,s_pl_xy,color,xy,g,s_pl_semi);
+        s_pl_c = color;
+        s_pl_xy = xy;
+    }
+    ++g_ordered_lines;
+    return end + 1;
+}
+
 static void walk_packet(uint32_t addr, uint32_t n)
 {
     const uint32_t *ram = (const uint32_t *)g_ram;
@@ -623,21 +659,37 @@ static void walk_packet(uint32_t addr, uint32_t n)
         /* whole command inside the packet: hand it over at once (same as word by word) */
         if (s_cmd_len == 0 && !s_xfer && !s_polyline) {
             uint32_t op = w >> 24;
+#if defined(AC3_NATIVE_PS2) && defined(AC3_GS) && !defined(AC3_PROF_NATIVE) && !defined(AC3_HUD_SKIP)
+            if (g_ordered_queue && g_direct_packets && (op & 0xe8) == 0x48) {
+                const uint32_t first = ((addr >> 2) + i) & 0x7ffff;
+                const uint32_t left = n-i+1, room = 0x80000-first;
+                const uint32_t len = ordered_line(ram+first, left < room ? left : room, op);
+                if (len) {
+                    ++g_render_route[0];
+                    g_render_route[5] += len;
+                    g_prof_gp0 += len;
+                    i += len;
+                    continue;
+                }
+            }
+#endif
             int need = gp0_length(w);
             if (!s_polyline && (op < 0xA0 || op >= 0xE0) && i + (uint32_t)need - 1 <= n) {
                 /* The command word is already live. Only wrap the tail
                  * when this command actually straddles guest RAM. */
                 const uint32_t first = ((addr >> 2) + i) & 0x7FFFF;
     #if defined(AC3_NATIVE_PS2) && defined(AC3_GS) && !defined(AC3_PROF_NATIVE)
-                /* Borrow only complete immutable draw commands during
-                 * synchronous dispatch. Wrapped and split packets, state,
-                 * transfers and polyline continuations keep the parser. */
-                if (g_direct_packets && op >= 0x20 && op < 0x80 && first + (uint32_t)need <= 0x80000) {
+                /* Read at consumption time, after every late edit. IRQ
+                 * and image streams retain their parser and ownership. */
+                const int draw = op >= 0x20 && op < 0x80;
+                const int state = op <= 2 || (op >= 0x80 && op < 0xA0) || (op >= 0xE1 && op <= 0xE6);
+                if (g_direct_packets && (draw || (g_ordered_queue && state)) && first + (uint32_t)need <= 0x80000) {
                     ++g_render_route[0];
                     g_render_route[5] += need;
                     g_prof_gp0 += need;
                     g_gpu_cmd_addr = (addr + 4*i) & 0xFFFFFF;
-                    submit_draw(ram + first, op);
+                    if (draw) submit_draw(ram + first, op);
+                    else { ++g_ordered_state; exec_gp0_impl(ram + first); }
                     g_gpu_cmd_addr = 0;
                     i += need;
                     continue;
@@ -662,6 +714,38 @@ static void walk_packet(uint32_t addr, uint32_t n)
         gp0(w);
         i++;
     }
+}
+
+/* The guest holds a replayable mirror. A span is authoritative only
+ * while its links still match. No shape, tail or payload is cached.
+ * Replacement in this directory costs a miss and cannot discard a draw. */
+typedef struct { uint32_t count, at[GS_ORDER_MAX]; } OrderedRun;
+static OrderedRun s_runs[8];
+static inline OrderedRun *order_slot(uint32_t first)
+{
+    return &s_runs[((first >> 4) ^ (first >> 9) ^ (first >> 12)) & 7];
+}
+void display_ordered_run(const uint32_t *order, uint32_t count)
+{
+    if (count < 2 || count > GS_ORDER_MAX) return;
+    OrderedRun *r = order_slot(order[0]);
+    for (uint32_t i=0; i<count; ++i) r->at[i] = order[i] & 0xffffff;
+    r->count = count;
+}
+
+static inline const OrderedRun *ordered_match(const uint32_t *ram, uint32_t addr)
+{
+    OrderedRun *r = order_slot(addr);
+    if (!r->count || r->at[0] != (addr & 0xffffff)) return NULL;
+    for (uint32_t i=0; i<r->count; ++i) {
+        const uint32_t tag = ram[(r->at[i] & 0x1ffffc) >> 2];
+        if (!(tag >> 24) || (i+1 < r->count && (tag & 0xffffff) != r->at[i+1])) {
+            ++g_ordered_changed;
+            r->count = 0;
+            return NULL;
+        }
+    }
+    return r;
 }
 
 /* Brent cycle detection over visited tags. Consecutive empty table
@@ -719,6 +803,18 @@ static void gpu_dma_linked_list_impl(uint32_t addr)
         }
         /* empty ordering-table entries: follow them in a tight loop */
         while (!(hdr & 0xFF800000u) && ++guard < 0x40000) { addr = hdr; if (walk_repeat(&cycle, addr)) goto broken; hdr = ram[(addr & 0x1FFFFC) >> 2]; }
+        const OrderedRun *run = g_ordered_queue && !s_nl_live && (hdr >> 24)
+            ? ordered_match(ram,addr) : NULL;
+        if (run) {
+            ++g_ordered_runs;
+            for (uint32_t i=1; i<run->count; ++i) {
+                walk_packet(addr,hdr >> 24);
+                addr = run->at[i];
+                if (++guard >= 0x40000 || walk_repeat(&cycle,addr)) goto broken;
+                hdr = ram[(addr & 0x1ffffc) >> 2];
+                if (s_hooks) hud_node_hooks(addr);
+            }
+        }
         walk_packet(addr, hdr >> 24);
         if (s_nl_live && (hdr >> 24)) hud_node_links(addr);
         if (hdr & 0x800000u) { if (s_hooks) vut_finish(); return; }   /* end marker 0xFFFFFF */
@@ -903,23 +999,7 @@ static void draw_records(uint32_t start, uint32_t count)
             continue;
         }
         if (fast_forward()) { s_prims++; continue; }
-        uint32_t w[16];
-        g_gpu_cmd_addr = 0;   /* (no packet: sub-pixel notes by position only) */
-#ifdef AC3_GS
-        RasterState keep = s_rs;
-        g_gs_dropped = 0;
-        gsb_set_mirrored((s_disp_mode & 0x10) != 0);
-        if (r->kind == GR_POLY) gsb_poly(&s_rs, &r->poly); else gsb_rect_rec(&s_rs, &r->rect);
-        gsb_set_mirrored(0);
-        if (g_gs_dropped) {
-            if (r->kind == GR_POLY) { gs_poly_words(&r->poly, w); raster_polygon(&keep, w); }
-            else { gs_rect_words(&r->rect, w); raster_rect(&keep, w); }
-            gsb_vram_written(keep.clip_x0, keep.clip_y0, keep.clip_x1 - keep.clip_x0 + 1, keep.clip_y1 - keep.clip_y0 + 1);
-        }
-#else
-        if (r->kind == GR_POLY) { gs_poly_words(&r->poly, w); raster_polygon(&s_rs, w); }
-        else { gs_rect_words(&r->rect, w); raster_rect(&s_rs, w); }
-#endif
-        s_prims++;
+        g_gpu_cmd_addr = 0;   /* native records carry their own fractions */
+        submit_shape(r,NULL);
     }
 }

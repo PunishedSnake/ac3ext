@@ -77,17 +77,20 @@ static void hud_emit(u32 p)
 
 static int hud_run(u32 ot, u32 buffer, u32 counts, int brackets)
 {
-    if (!g_hud_records || !g_native_links || !g_fx_records) return 0;
+    const int ordered = g_ordered_queue && !g_native_links;
+    if (!ordered && (!g_hud_records || !g_native_links || !g_fx_records)) return 0;
+    if (ordered && (!mem_in_ram(ot,4) || ((ot&0x1fffff)-(buffer&0x1fffff))<0x9d4)) goto fallback;
     if ((buffer & 3) || !mem_in_ram(buffer, 0x9D4)) goto fallback;
-    u32 order[116], n = 0;
+    uint32_t order[GS_ORDER_MAX];
+    u32 n = 0;
     if (brackets) {
         for (u32 i = 0; i < 4; ++i) {
             const u32 p = buffer + 2388 + 32*i;
-            if (!hud_shape(p, 32) || (i < 3 && (mem_r32(p) & 0xFFFFFF) != ((p+32) & 0xFFFFFF))) goto fallback;
+            if ((!ordered && !hud_shape(p, 32)) || (i < 3 && (mem_r32(p) & 0xFFFFFF) != ((p+32) & 0xFFFFFF))) goto fallback;
             order[n++] = p;
         }
     } else {
-        if (!hud_shape(buffer, 8)) goto fallback;
+        if (!ordered && !hud_shape(buffer, 8)) goto fallback;
         order[n++] = buffer;
         /* AddPrim prepends. Reverse both the groups and their members. */
         for (int i = AC3_COUNT(groups) - 1; i >= 0; --i) {
@@ -97,10 +100,21 @@ static int hud_run(u32 ot, u32 buffer, u32 counts, int brackets)
             if (count > g.capacity) goto fallback;
             while (count) {
                 const u32 p = buffer + g.offset + --count * g.stride;
-                if (!hud_shape(p, g.stride)) goto fallback;
+                if (!ordered && !hud_shape(p, g.stride)) goto fallback;
                 order[n++] = p;
             }
         }
+    }
+    if (ordered) {
+        /* Publish once, after all counts are validated. Mirror the exact
+         * prepends for replay and for edits that splice into a run. */
+        if (!brackets)
+            for (u32 i=1; i<n; ++i)
+                mem_w32(order[i-1], (mem_r32(order[i-1]) & 0xff000000u) | (order[i] & 0xffffffu));
+        ot_link_chain(ot,order[0],order[n-1]);
+        display_ordered_run(order,n);
+        ++g_hud_runs;
+        return 1;
     }
     /* Reserve the node before writing any records so fallback is atomic. */
     const int32_t link = display_link_staged(ot, order[0], order[n-1]);

@@ -3,7 +3,17 @@
 #include "logic/draw_records.c"
 #include "logic/ports/exe_c/hud_packets.c"
 
-int g_native_links = 1;
+int g_native_links = 1, g_ordered_queue = 1;
+static uint32_t queued[GS_ORDER_MAX], count_queued;
+void display_ordered_run(const uint32_t *order, uint32_t count) {
+    assert(count <= GS_ORDER_MAX);
+    memcpy(queued,order,count*sizeof *order);
+    count_queued = count;
+}
+void ot_link_chain(u32 ot,u32 first,u32 last) {
+    mem_w32(last,(mem_r32(last)&0xff000000u)|(mem_r32(ot)&0xffffff));
+    mem_w32(ot,(mem_r32(ot)&0xff000000u)|(first&0xffffff));
+}
 static GsRec records[256];
 static u32 nr, payload_words[255];
 GsRec *gr_add(void)
@@ -49,6 +59,20 @@ static void record_tests(void)
     assert((mem_r32(t+2388)&0xffffff) == ((t+2420)&0xffffff));
     mem_w32(strip+36, 0);
     assert(!hud_run(1,t,c,0) && nr == 15);
+    const u32 ot=c+128;
+    g_native_links=0;
+    mem_w32(ot,0x33abcde);
+    assert(hud_run(ot,t,c,0) && count_queued==9 && nr==15);
+    assert(mem_r32(ot)==((3u<<24)|(t&0xffffff)));
+    for(unsigned i=1;i<9;i++){
+        assert(queued[i]==t+groups[8-i].offset);
+        assert((mem_r32(queued[i-1])&0xffffff)==(queued[i]&0xffffff));
+    }
+    assert((mem_r32(queued[8])&0xffffff)==0x3abcde);
+    assert(hud_run(ot,t,0,1) && count_queued==4 && nr==15);
+    assert((mem_r32(t+2484)&0xffffff)==(t&0xffffff));
+    assert((mem_r32(t+2388)&0xffffff)==((t+2420)&0xffffff));
+    g_native_links=1;
     const u32 p = gr_stage_open();
     mem_w32(p, (5u<<24) | (p&0xffffff)); /* self-loop */
     mem_w32(p+4, 0xa0000000);

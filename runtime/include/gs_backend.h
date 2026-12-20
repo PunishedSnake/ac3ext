@@ -28,12 +28,10 @@ void gsb_set_fade_band(int band, int start, int end);
 void gsb_z_frame(void);
 void gsb_set_world_z(int on);
 void gsb_set_entry(int slot);       /* world ordering-table entry being walked, -1 none */
-void gsb_polygon(RasterState *rs, const uint32_t *cmd);
-/* the same, from draw records (ac3/gs_rec.h): one emission for both */
+/* Typed primitives for both records and legacy templates. */
 #include "ac3/gs_rec.h"
 void gsb_poly(RasterState *rs, const GsPoly *q);
 void gsb_rect_rec(RasterState *rs, const GsRect *t);
-void gsb_rect(RasterState *rs, const uint32_t *cmd);
 void gsb_line(RasterState *rs, uint32_t c0, uint32_t xy0, uint32_t c1, uint32_t xy1, int gouraud, int semi);
 /* GP0 02h fill. Tiles (64x64) the fill covers whole and that lie inside a
  * render target are filled on the GS only and marked GS-drawn: their bits

@@ -158,4 +158,10 @@ void display_staged_done(int32_t link, uint32_t start);   /* the chain is now th
  * the node is in no ordering table the walk knows */
 int display_link_records(uint32_t node, uint32_t start);
 
+/* Ordered template spans. Only addresses survive to the walk. Colours,
+ * positions and any late changes to the chain are read there. */
+extern int g_ordered_queue;
+enum { GS_ORDER_MAX = 116 };
+void display_ordered_run(const uint32_t *order, uint32_t count);
+
 #endif

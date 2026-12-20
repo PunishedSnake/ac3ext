@@ -209,3 +209,14 @@ patches. The topology counters distinguish patch, fallback and full.
 Keep traversal axis through a 0.045 direction deadband and keep the
 diagonal independent of camera sign. The cold and fade paths still use
 the height field.
+
+Bit 8 publishes the retained HUD and bracket order once per span.
+The guest chain remains byte-compatible for replay. Read all payloads
+at consumption, validate every inner link and length before starting,
+and follow the live tail. Directory collisions are misses. A changed
+link or zero length returns the whole span to the ordinary walk before
+drawing. Keep hooks, list guard, late insertions and subpixel addresses.
+Complete polylines, state, fills and copies may bypass command assembly.
+Split, wrapped or malformed commands still stream. Both sources use
+submit_shape and typed GS polygon/rectangle entry points. Synthesize
+software words only when the original words are absent and needed.

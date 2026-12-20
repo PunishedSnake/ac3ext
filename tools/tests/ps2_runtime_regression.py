@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 import shlex
+import sys
 import subprocess
 import tempfile
 
@@ -64,6 +65,32 @@ def main():
     expire = next(line for line in gpu.splitlines() if "!--s_np[k].lists" in line)
     include = "#include <stdint.h>\n#include <assert.h>\n#include <stdlib.h>\n#include <string.h>\n"
     with tempfile.TemporaryDirectory() as tmp:
+        if sys.platform.startswith("linux"):
+            exe = Path(tmp) / "render_commands"
+            subprocess.run(cc + ["-std=gnu11", "-O2", "-fno-strict-aliasing", "-ffunction-sections",
+                "-fdata-sections", "-DAC3_NATIVE_PS2", "-Igame", "-Igame/include", "-Iruntime/include",
+                "tools/tests/render_commands.c", "runtime/src/gpu_raster.c", "-Wl,--gc-sections",
+                "-o", str(exe)],cwd=ROOT,check=True)
+            subprocess.run([str(exe)],check=True,timeout=30)
+        run(cc,tmp,"order",include + source("game/include/ac3/gs_rec.h") + r"""
+static uint32_t g_ordered_changed;
+""" + region(gpu,"/* The guest holds a replayable mirror", "/* Brent cycle detection") + r"""
+int main(void){
+    uint32_t ram[4096]={0}, order[GS_ORDER_MAX];
+    for(uint32_t n=2;n<=GS_ORDER_MAX;n++){
+        for(unsigned j=0;j<n;j++)order[j]=0x80000100+20*(n-j);
+        for(unsigned j=0;j<n;j++)ram[(order[j]&0xffff)/4]=0x03000000|(j+1<n?order[j+1]&0xffffff:0xffffff);
+        display_ordered_run(order,n);
+        ram[(order[0]&0xffff)/4+1]=99;
+        assert(ordered_match(ram,order[0])->count==n);
+        ram[(order[n-1]&0xffff)/4]^=4;
+        assert(ordered_match(ram,order[0])->at[n-1]==(order[n-1]&0xffffff));
+        ram[(order[n-2]&0xffff)/4]^=4;
+        assert(!ordered_match(ram,order[0]));
+    }
+    assert(g_ordered_changed==GS_ORDER_MAX-1);
+}
+""")
         run(cc, tmp, "dma_cycle", include
             + region(gpu, "/* Brent cycle detection", "static void gpu_dma_linked_list_impl") + r"""
 int main(void) {
@@ -123,7 +150,10 @@ int main(void) {
 #define AC3_GS 1
 #define AC3_NATIVE_PS2 1
 static uint32_t ram[0x80000], s_cmd[16], seen[16], g_render_route[6];
-static uint32_t g_gpu_cmd_addr, g_prof_gp0, packet;
+static uint32_t g_gpu_cmd_addr, g_prof_gp0, packet, g_ordered_state;
+static int g_ordered_queue=1;
+static uint32_t s_pl_c,s_pl_xy,s_pl_semi,g_ordered_lines,segments;
+#define LINE(r,a,b,c,d,e,f) do { assert((b)==(d)-1-(e)); ++segments; } while(0)
 static int s_cmd_len,s_cmd_need,s_polyline,s_xfer,g_direct_packets,words;
 """ + region(gpu, "static int gp0_length(", "\n}") + r"""
 }
@@ -134,16 +164,31 @@ static void exec_gp0_impl(const uint32_t *p){
     memcpy(seen,p,words*sizeof *p);
 }
 static void submit_draw(const uint32_t *p,uint32_t op){
-    assert(op==(*p>>24) && (op>=32 && op<128 && (op&0xe8)!=0x48));
+    if ((op&0xe8)==0x48){s_pl_xy=p[(op&16)?3:2]; ++segments;return;}
+    assert(op==(*p>>24) && (op>=32 && op<128));
     exec_gp0_impl(p);
 }
+""" + region(gpu, "static inline uint32_t ordered_line(", "static void walk_packet(") + r"""
 static void exec_gp0(void){exec_gp0_impl(s_cmd);}
 static void gp0(uint32_t w){assert(words<16);s_cmd_len++;seen[words++]=w;}
 static void dispatch(uint32_t addr,uint32_t n){
 """ + region(gpu[gpu.index("static void walk_packet("):], "    for (uint32_t i = 1; i <= n; )", "\n}") + r"""
 }
 int main(void){
-    for(unsigned op=32;op<128;++op){
+    for(unsigned g=0;g<2;g++){
+        unsigned op=g?0x5e:0x4a, n=g?9:6;
+        ram[0]=op<<24;
+        for(unsigned i=1;i<n;i++)ram[i]=i;
+        ram[n-1]=0x55555555;
+        segments=0;
+        assert(!ordered_line(ram,n-1,op) && !segments);
+        g_direct_packets=1;
+        dispatch(0x1ffffc,n);
+        assert(segments==3 && !s_polyline && !s_cmd_len);
+        if(g){ram[5]=0x55555555; assert(!ordered_line(ram,n,op));}
+    }
+    for(unsigned op=0;op<=0xe6;++op){
+        if((op>2 && op<32) || (op>=0xa0 && op<=0xe0))continue;
         if((op&0xe8)==0x48)continue;
         int len=gp0_length(op<<24);
         for(unsigned start=0x7fff4;start<=0x80000;++start){

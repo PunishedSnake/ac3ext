@@ -191,6 +191,9 @@ static void on_field(void)
                hw_stats.palette_moves, hw_stats.page_hits, hw_stats.page_misses);
         extern uint32_t g_light_list_hits, g_light_list_misses;
         rt_log("model normal cache cumulative hits/misses %u/%u\n", g_light_list_hits, g_light_list_misses);
+        extern uint32_t g_ordered_state, g_ordered_lines, g_ordered_runs, g_ordered_changed;
+        rt_log("ordered state %u lines %u runs %u changed %u\n",
+               g_ordered_state,g_ordered_lines,g_ordered_runs,g_ordered_changed);
         extern uint32_t g_render_route[6], g_geometry_route[10];
         rt_log("render cumulative direct/buffered/borrowed words %u/%u/%u software polygon/rect/line %u/%u/%u\n",
                g_render_route[0], g_render_route[1], g_render_route[5], g_render_route[2], g_render_route[3], g_render_route[4]);
