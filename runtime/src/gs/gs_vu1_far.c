@@ -107,15 +107,16 @@ static inline uint32_t vuf_first(const FarVuTile *tl, uint32_t chunk)
 _Static_assert(VUF_ORIGINS + VUF_CHUNK - 1 <= VUF_QUADS, "origin overlap");
 static int vuf_group(const FarVuTile *t, int n, uint32_t chunk, uint32_t *count)
 {
-    uint32_t total = t->nq;
+    uint32_t total = t->nq, vertices = t->nv;
     int k = 1;
     /* Rebases fit in one byte because the whole group ends before 350.
      * Each tile retains its own origin, fade mode and vertex format. */
     if (g_vu_small_groups && t->nv && total && total < chunk &&
         (g_vu_wide_groups || (t->nv <= 24 && total <= 8))) {
-        while (k < n && t[k].nv == t->nv && t[k].packed == t->packed && t[k].fade == t->fade &&
+        while (k < n && t[k].nv && (g_vu_wide_groups || t[k].nv == t->nv) && t[k].packed == t->packed && t[k].fade == t->fade &&
                t[k].nq && t[k].nq <= chunk - total &&
-               VUF_VTX + (k + 1) * t->nv <= VUF_ORIGINS) {
+               vertices <= VUF_ORIGINS - VUF_VTX && t[k].nv <= VUF_ORIGINS - VUF_VTX - vertices) {
+            vertices += t[k].nv;
             total += t[k++].nq;
         }
     }
@@ -125,8 +126,8 @@ static int vuf_group(const FarVuTile *t, int n, uint32_t chunk, uint32_t *count)
 
 static uint32_t *vuf_rebase(uint32_t *out, const FarVuTile *tiles, int n)
 {
-    for (int i = 0; i < n; ++i) {
-        const uint32_t base = i * tiles->nv;
+    uint32_t base = 0;
+    for (int i = 0; i < n; base += tiles[i++].nv) {
         const uint32_t *q = tiles[i].quads;
         for (uint32_t j = 0; j < tiles[i].nq; ++j, q += FAR_VU_QUAD_WORDS) {
             /* The nine-word stride only guarantees word alignment. Fuse
@@ -491,7 +492,7 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
         hw_stats.far_groups++;
         hw_stats.wide_joins += group > 1 && (tl->nv > 24 || tl->nq > 8) ? group - 1 : 0;
         hw_stats.far_tiles += group;
-        hw_stats.far_vertices += group * tl->nv;
+        hw_stats.far_vertices += tl->nv;
         hw_stats.far_quads += total;
 #endif
         const uint32_t first = group > 1 ? total : vuf_first(tl, chunk);
@@ -513,15 +514,20 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
             for (int i = 1; i < group; ++i) {
                 float *v = (float *)&s_pkt[s_cur][s_n++];
                 memcpy(v, tl[i].o, 3 * sizeof(float));
-                v[3] = o[3];
+                /* Only the primary W is fade. xmore loads the next count as an integer. */
+                ((uint32_t *)v)[3] = tl[i].nv;
+#ifdef AC3_NATIVE_PS2
+                hw_stats.far_vertices += tl[i].nv;
+                hw_stats.mixed_joins += tl[i].nv != tl->nv;
+#endif
             }
         }
+        uint32_t dest = VUF_VTX;
         if (tl->packed) {
             /* room() reserved the entire group, including CNT and REF tags.
              * Close the origin block once, then emit adjacent REF templates. */
             cnt_close();
-            for (int i = 0; i < group; ++i) {
-                const uint32_t dest = VUF_VTX + i * tl->nv;
+            for (int i = 0; i < group; dest += tl[i++].nv) {
                 qword *tag = &s_pkt[s_cur][s_n++];
 #ifdef _EE
                 if (g_far_mmi_tags) {
@@ -543,13 +549,13 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
             }
             s_cnt = s_n++;
             s_ref_pending |= f->arena_bit;
-            s_ref_qw += group * (tl->nv / 2);
+            s_ref_qw += ((dest - VUF_VTX) / 2);
 #ifdef AC3_NATIVE_PS2
-            hw_stats.packed_saved += group * (tl->nv / 2);
+            hw_stats.packed_saved += ((dest - VUF_VTX) / 2);
 #endif
         } else {
-            for (int i = 0; i < group; ++i)
-                dma_ref(f->arena_bit, tl[i].verts, (int)tl->nv, VIF_NOP, VIF_UNPACK_V4_32(tl->nv, (VUF_VTX + i * tl->nv)));
+            for (int i = 0; i < group; dest += tl[i++].nv)
+                dma_ref(f->arena_bit, tl[i].verts, (int)tl[i].nv, VIF_NOP, VIF_UNPACK_V4_32(tl[i].nv, dest));
         }
         if (inline_first) {
             uint32_t *x = (uint32_t *)&s_pkt[s_cur][s_n];

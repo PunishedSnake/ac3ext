@@ -107,7 +107,9 @@ palette split requires new local IDs in owned storage. Two near slices
 sharing a vertex pointer and length can use different material tables.
 Batch them only after comparing every referenced key and opcode. Local
 IDs may extend the table in order, never renumber an earlier entry. A
-group needs the same vertex count, packing and fade state. Rebase the
+group needs the same packing and fade state. With wide groups, extra
+origins carry their own integer vertex count in W. Only the first W
+is fade. REF destinations and quad bases use prefix sums. Rebase the
 four vertex indices and the cue index together. Grouped vertices occupy
 [141,350) and each group emits at most 24 quads, or 12 with detail.
 

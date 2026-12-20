@@ -980,6 +980,18 @@ int main(void)
     assert(vuf_tables(tiles,25)==3 && vuf_tables(tiles+3,1)==2);
     assert(vuf_group(tiles,25,12,&total)==3 && total==3);
     tiles[1].nv=9;
+    assert(vuf_group(tiles,25,12,&total)==3 && total==3);
+    vuf_rebase(dst,tiles,3);
+    assert(dst[18]==src[0]+15*0x01010101u && dst[26]==0x205+15*256);
+    tiles[1].nv=203;
+    assert(vuf_group(tiles,25,12,&total)==2);
+    tiles[1].nv=204;
+    assert(vuf_group(tiles,25,12,&total)==1);
+    tiles[1].nv=9;
+    g_vu_wide_groups=0;
+    assert(vuf_group(tiles,25,12,&total)==1);
+    g_vu_wide_groups=1;
+    tiles[1].nv=0;
     assert(vuf_group(tiles,25,12,&total)==1);
     for(int i=0;i<25;i++) tiles[i]=(FarVuTile){src,8,24,0,0};
     assert(vuf_group(tiles,25,24,&total)==3 && total==24);

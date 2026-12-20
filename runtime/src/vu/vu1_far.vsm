@@ -5,8 +5,8 @@
 ; chunk of its quads from them, 2 transforms and draws the first chunk.
 ; 3 transforms on the native screen grid and draws if 4.y is nonzero.
 ; Mode 3 uses 0.w and 1.w for scale, 2.w and 10.z for output bias.
-; Add 2 per extra tile to mode 2 or 3. Each has the same vertex
-; count, with origins at 350 onwards. Quad indices span the group.
+; Add 2 per extra tile to mode 2 or 3. Extra origins at 350 onwards
+; carry XYZ and an integer vertex count in W. Quad indices span the group.
 ; Further mode 1 calls use the same transformed vertices.
 ;
 ; VU1 data memory:
@@ -164,6 +164,7 @@ xstore:
 	NOP[E]					NOP
 	NOP					NOP
 xmore:
+	NOP                     ilw.w VI07, 0(VI10)
 	NOP                     lq VF04, 0(VI10)
 	NOP                     b xprime
 	NOP                     iaddiu VI10, VI10, 1
