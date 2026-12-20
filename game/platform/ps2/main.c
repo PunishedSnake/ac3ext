@@ -236,6 +236,9 @@ static void on_field(void)
         extern uint32_t g_render_route[6], g_geometry_route[10];
         rt_log("render cumulative direct/buffered/borrowed words %u/%u/%u software polygon/rect/line %u/%u/%u\n",
                g_render_route[0], g_render_route[1], g_render_route[5], g_render_route[2], g_render_route[3], g_render_route[4]);
+        extern uint32_t g_live_upload, g_live_single, g_live_stream;
+        rt_log("inline cumulative uploads/single/stream %u/%u/%u\n",
+               g_live_upload, g_live_single, g_live_stream);
         extern uint32_t g_image_calls[5];
         rt_log("image cumulative load/store/move/clear/busy %u/%u/%u/%u/%u\n",
                g_image_calls[0], g_image_calls[1], g_image_calls[2], g_image_calls[3], g_image_calls[4]);

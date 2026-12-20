@@ -332,3 +332,10 @@ memory. Test strip triangles 012 and 213 separately. A hidden half
 duplicates the adjacent endpoint before stitching. Keep the four-vertex
 stride, shared diagonal and original model intact. Fold tests and partial
 results count decisions, including attempts later lost to the budget.
+
+Recovery bit 64 also accepts complete inline uploads in the ordered
+reader (native_batch bit 8, direct packets). Read after the node hooks.
+A transfer must fit one link, one contiguous guest range and one upload
+band. Keep the following command and the order of every palette write.
+Wrapped, split and incomplete packets use the stream. The inline log
+counts direct uploads, their one-pixel subset and rejected headers.

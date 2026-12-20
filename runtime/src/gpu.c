@@ -724,6 +724,22 @@ void gpu_dma_linked_list(uint32_t addr) { ZONE(Z_GPU_LIST); PROF_D(uint32_t t0 =
 
 /* the n words of the packet at addr (after its tag), as the GPU takes them
  * (the walk, and the native links: gpu_hooks.c) */
+/* Staged uploads and single-link inline images share a synchronous
+ * commit. The caller has proved that the payload fits the band. The
+ * upper half of the last word of an odd transfer is padding. */
+static void upload_inline(uint32_t xy, uint32_t wh, const uint32_t *data, uint32_t pixels)
+{
+    begin_image(0xa0, xy, wh);
+    if (pixels == 1) s_ld[0] = (uint16_t)*data;
+    else memcpy(s_ld, data, pixels * sizeof *s_ld);
+    s_px = pixels;
+    s_uy = s_h;
+    s_xfer = 0;
+    ld_flush();
+}
+
+uint32_t g_live_upload, g_live_single, g_live_stream;
+
 /* Only terminated, complete polylines. A terminator in the middle of
  * a Gouraud colour/position pair stays with the streaming parser. */
 static inline uint32_t ordered_line(const uint32_t *p, uint32_t available, uint32_t op)
@@ -756,6 +772,30 @@ static void walk_packet(uint32_t addr, uint32_t n)
 #if defined(AC3_NATIVE_PS2) && defined(AC3_GS) && !defined(AC3_PROF_NATIVE) && !defined(AC3_HUD_SKIP)
             /* Consume the live register after hooks and late edits. An
              * in-progress upload, polyline or partial command owns its data. */
+            if ((op & 0xe0) == 0xa0 && g_native_images && g_ordered_queue && g_direct_packets) {
+                /* A link holds at most 255 words. An inline transfer
+                 * can never exceed 504 pixels. Respect the live header,
+                 * order and any command after it (notably cache clear).
+                 * Leave split, wrapped and partial images to gp0. */
+                const uint32_t first = ((addr >> 2) + i) & 0x7ffff;
+                const uint32_t left = n-i+1, room = 0x80000-first;
+                if (left >= 4 && room >= 4) {
+                    const uint32_t *p = ram + first;
+                    const uint32_t pixels = gs_upload_pixels(p[2]);
+                    const uint32_t len = 3 + (pixels + 1) / 2;
+                    if (len <= left && len <= room && pixels <= LD_PIX) {
+                        upload_inline(p[1], p[2], p+3, pixels);
+                        ++g_live_upload;
+                        g_live_single += pixels == 1;
+                        ++g_render_route[0];
+                        g_render_route[5] += len;
+                        g_prof_gp0 += len;
+                        i += len;
+                        continue;
+                    }
+                }
+                ++g_live_stream;
+            }
             if (g_ordered_queue && g_direct_packets && op >= 0xe1 && op <= 0xe6) {
                 ++g_render_route[0];
                 ++g_render_route[5];
@@ -1060,16 +1100,7 @@ static void draw_transfer(const GsRec *r)
     g_prof_gp0 += (r->kind == GR_COPY ? 4 : 3) + n;
     if (r->kind == GR_FILL) fill_region(t->color, t->dest, t->size);
     else if (r->kind == GR_COPY) copy_region(t->source, t->dest, t->size);
-    else {
-        begin_image(0xA0, t->dest, t->size);
-        /* Staged packets contain at most 252 payload words. Ignore the
-         * high half of the last word when the pixel count is odd. */
-        memcpy(s_ld, data, pixels * sizeof *s_ld);
-        s_px = pixels;
-        s_uy = s_h;
-        s_xfer = 0;
-        ld_flush();
-    }
+    else upload_inline(t->dest, t->size, data, pixels);
 }
 
 static void draw_records(uint32_t start, uint32_t count)

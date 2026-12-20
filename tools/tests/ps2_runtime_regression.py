@@ -146,6 +146,7 @@ static void fill_region(uint32_t rgb,uint32_t dst,uint32_t size) {
     assert(rgb==123 && dst==42 && size==0x10003); ++fills;
 }
 """
+        + region(gpu, "static void upload_inline(", "uint32_t g_live_upload")
         + region(gpu, "uint32_t g_transfer_direct", "static void draw_records(") + r"""
 int main(void) {
     GsRec r={.kind=GR_UPLOAD,.transfer={123,31,42,0x10003,254}};
@@ -171,7 +172,10 @@ int main(void) {
 #define AC3_NATIVE_PS2 1
 static uint32_t ram[0x80000], s_cmd[16], seen[16], g_render_route[6];
 static uint32_t g_gpu_cmd_addr, g_prof_gp0, packet, g_ordered_state;
-int g_ordered_queue=1;
+int g_ordered_queue=1, g_native_images;
+#define LD_PIX 16384
+static uint32_t g_live_upload, g_live_single, g_live_stream;
+static void upload_inline(uint32_t xy,uint32_t wh,const uint32_t *p,uint32_t pixels){abort();}
 static int words;
 static void trace_cmd(void) {}
 static void apply_draw_state(GsDrawState s) {

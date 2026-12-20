@@ -165,6 +165,59 @@ static void compare_images(void)
     puts("Seven image sequences matched full RAM, VRAM and counts, including odd bands and wrap");
 }
 
+/* Palette shades are independent ordered writes. Include the following
+ * command, guest wrap, a transfer spanning nodes and a late pixel edit. */
+static void compare_inline(void)
+{
+    static uint16_t expected[VRAM_W*VRAM_H];
+    uint32_t reference_words=0;
+    for (int fast=0;fast<2;++fast) {
+        memset(g_vram,0x55,sizeof g_vram);
+        g_native_images=fast;
+        g_ordered_queue=g_direct_packets=1;
+        g_prof_gp0=0;
+        const uint32_t n0=g_render_route[1];
+        for (unsigned j=0;j<256;++j) {
+            uint32_t p=0x1000+24*j;
+            psx_write_word(p+4,0xa0000000u);
+            psx_write_word(p+8,0x1000140u+(j&15));
+            psx_write_word(p+12,0x10001u);
+            psx_write_word(p+16,0xeeee0000u | j);
+            psx_write_word(p+20,0x01000000u);
+            psx_write_word(p+16,0xffff0000u | (j+1));
+            walk_packet(p,5);
+            assert(g_vram[256*1024+320+(j&15)]==j+1);
+        }
+        assert(g_render_route[1]-n0==(fast?0:256));
+        const uint32_t sizes[]={3,4,503,504};
+        for (unsigned j=0;j<4;++j) {
+            uint32_t p=0x3000, pixels=sizes[j], words=(pixels+1)/2;
+            psx_write_word(p+4,0xa0000000u);
+            psx_write_word(p+8,(j<<16)|1023);
+            psx_write_word(p+12,0x10000u|pixels);
+            for(unsigned k=0;k<words;++k) psx_write_word(p+16+4*k,0x12345678+k);
+            walk_packet(p,3+words);
+            assert(!s_xfer && s_px==pixels);
+        }
+        for(unsigned j=0;j<2;++j) {
+            uint32_t p=j?0x5000:0x1ffff4;
+            const uint32_t w[]={0xa0000000u,0x1ff03ffu,0x10003u,0xe101abcd,0x5555ffff,0xe6000002};
+            for (unsigned k=0;k<6;++k) psx_write_word(p+4+4*k,w[k]);
+            if (j) {
+                walk_packet(p,4);
+                assert(s_xfer==1 && s_px==2);
+                psx_write_word(0x6004,w[4]); psx_write_word(0x6008,w[5]);
+                walk_packet(0x6000,2);
+            } else walk_packet(p,6);
+            assert(!s_xfer && !s_cmd_len && s_mask_bits==2 && s_px==3);
+        }
+        if (!fast) { memcpy(expected,g_vram,sizeof expected); reference_words=g_prof_gp0; }
+        else { assert(!memcmp(expected,g_vram,sizeof expected)); assert(reference_words==g_prof_gp0); }
+    }
+    assert(g_live_upload==260 && g_live_single==256 && g_live_stream==2);
+    puts("Inline palette fixture buffered 256 -> 0, equal VRAM and word count, two stream fallbacks");
+}
+
 int main(void){
     state_records();
     compare(0);
@@ -173,6 +226,7 @@ int main(void){
     assert(g_buffered_kind[1]==2 && g_buffered_kind[2]==4 && g_buffered_kind[3]==2);
     assert(g_buffered_kind[7]==7 && g_render_route[1]==15);
     compare_images();
+    compare_inline();
     puts("Ordered HUD and late splice matched both 1 MiB VRAM references");
 }
 uint32_t prof_now(void){return 0;}
