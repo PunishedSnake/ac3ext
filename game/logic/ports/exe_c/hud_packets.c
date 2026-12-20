@@ -68,7 +68,7 @@ static void hud_emit(u32 p)
 #ifdef AC3_TEST_SCRIPT
         uint32_t w[16];
         const int n = r->kind == GR_POLY ? gs_poly_words(&r->poly, w) :
-                      r->kind == GR_RECT ? gs_rect_words(&r->rect, w) : (w[0] = r->state, 1);
+                      r->kind == GR_RECT ? gs_rect_words(&r->rect, w) : (w[0] = gs_state_word(r->state), 1);
         GsRec check = {0};
         if (n != mem_r8(p+3) || !gs_rec_from_words(&check, w) || !gs_rec_same(r, &check)) ++g_hud_bad;
 #endif

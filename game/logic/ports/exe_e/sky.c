@@ -24,7 +24,12 @@
  * them with: gr_check_packets). horizon.c's bands follow it too. */
 int g_sky_records = 0;
 int g_sky_emit;
-static GsRec *rec_state(u32 word) { GsRec *r = gr_add(); r->kind = GR_STATE; r->state = word; return r; }
+static void rec_state(GsDrawRegister reg, u32 value)
+{
+    GsRec *r = gr_add();
+    r->kind = GR_STATE;
+    r->state = (GsDrawState){reg, value};
+}
 u32 gr_link(u32 ot, u32 start, u32 cursor);
 int gr_check_packets(const char *who, u32 first, u32 last, u32 start);
 
@@ -42,7 +47,7 @@ u32 sky_points(u32 context, u32 work, s32 count)
     const u32 start = mem_r32(context + 4);
     u32 packet = start + 8;
     gte_op(0x486012);
-    if (g_sky_emit) rec_state(K_DRAW_MODE);
+    if (g_sky_emit) rec_state(GS_DRAW_PAGE, K_DRAW_MODE & 0x3fffu);
     else {
         mem_w32(start, (packet & 0xFFFFFFu) | 0x01000000u);
         mem_w32(start + 4, K_DRAW_MODE);
@@ -214,7 +219,7 @@ u32 sky_cylinder(u32 context, u32 work)
         packet += 40;
     }
     if (g_sky_emit) {
-        if (drawn && page == 89) rec_state(K_DRAW_MODE);
+        if (drawn && page == 89) rec_state(GS_DRAW_PAGE, K_DRAW_MODE & 0x3fffu);
         return drawn;   /* (draw_sky does not read it) */
     }
     u32 result = 89;
@@ -326,12 +331,12 @@ u32 draw_sky(u32 ot, u32 packet)
          * sky asks (only the mask word when nothing is drawn) */
         const u32 start = gr_pos();
         g_sky_emit = 1;
-        const u32 mask = (mem_r32(K_SKY_WORK + 360) & 4u) ? K_MASK_ON : K_MASK_OFF;
+        const u32 mask = !!(mem_r32(K_SKY_WORK + 360) & 4u);
         const u32 first = gr_pos();
-        rec_state(K_MASK_ON);
+        rec_state(GS_DRAW_MASK, 1);
         sky_shapes();
-        if (gr_pos() == first + 1) { GsRec *r = gr_at(first); r->state = mask; }
-        else rec_state(mask);
+        if (gr_pos() == first + 1) { GsRec *r = gr_at(first); r->state.value = mask; }
+        else rec_state(GS_DRAW_MASK, mask);
         g_sky_emit = 0;
 #ifdef AC3_TEST_SCRIPT
         /* the packets' way from the same geometry, built where the records

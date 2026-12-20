@@ -57,11 +57,30 @@ static inline uint32_t gs_upload_pixels(uint32_t wh)
 typedef struct { uint32_t color, source, dest, size, at; } GsTransfer;
 typedef struct { uint32_t at, n; } GsCmd;
 
+/* State records have a register identity independent of packet opcodes.
+ * Preserve unused low bits for the diagnostic packet round trip. */
+typedef enum {
+    GS_DRAW_PAGE, GS_DRAW_WINDOW, GS_DRAW_MIN, GS_DRAW_MAX,
+    GS_DRAW_OFFSET, GS_DRAW_MASK
+} GsDrawRegister;
+typedef struct { GsDrawRegister reg; uint32_t value; } GsDrawState;
+
+static inline GsDrawState gs_state_decode(uint32_t word)
+{
+    GsDrawState s = { (GsDrawRegister)((word >> 24) - 0xe1u), word & 0xffffffu };
+    return s;
+}
+
+static inline uint32_t gs_state_word(GsDrawState s)
+{
+    return ((0xe1u + (uint32_t)s.reg) << 24) | (s.value & 0xffffffu);
+}
+
 enum { GR_POLY = 1, GR_RECT, GR_STATE, GR_LINE, GR_CMD, GR_FILL, GR_COPY, GR_UPLOAD };
 typedef struct {
     uint8_t kind;
     uint32_t src;           /* the packet it came from (staged producers), the walk's hooks keyed to it run first; 0 none */
-    union { GsPoly poly; GsRect rect; GsLine line; GsCmd cmd; GsTransfer transfer; uint32_t state; /* a drawing-state word (0xE1-0xE6), as the GPU takes it */ };
+    union { GsPoly poly; GsRect rect; GsLine line; GsCmd cmd; GsTransfer transfer; GsDrawState state; };
 } GsRec;
 
 /* the PS1 command words of a primitive, as packets carry them (the
@@ -122,7 +141,7 @@ static inline int gs_rec_from_words(GsRec *r, const uint32_t *w)
         if (!(op & 0x18)) { t->w = (uint16_t)(w[k] & 0x3FF); t->h = (uint16_t)((w[k] >> 16) & 0x1FF); }
         return 1;
     }
-    if (op >= 0xE1 && op <= 0xE6) { r->kind = GR_STATE; r->src = 0; r->state = w[0]; return 1; }
+    if (op >= 0xE1 && op <= 0xE6) { r->kind = GR_STATE; r->src = 0; r->state = gs_state_decode(w[0]); return 1; }
     return 0;
 }
 /* equal as drawn (the fields a primitive of this kind uses) */
@@ -130,7 +149,7 @@ static inline int gs_rec_same(const GsRec *a, const GsRec *b)
 {
     uint32_t wa[16], wb[16];
     if (a->kind != b->kind) return 0;
-    if (a->kind == GR_STATE) return a->state == b->state;
+    if (a->kind == GR_STATE) return a->state.reg == b->state.reg && a->state.value == b->state.value;
     const int na = a->kind == GR_POLY ? gs_poly_words(&a->poly, wa) : gs_rect_words(&a->rect, wa);
     const int nb = b->kind == GR_POLY ? gs_poly_words(&b->poly, wb) : gs_rect_words(&b->rect, wb);
     if (na != nb) return 0;

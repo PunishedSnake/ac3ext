@@ -31,7 +31,7 @@ static u32 gr_to_packets(u32 ot, u32 start, u32 cursor)
     for (u32 n = start; n < end; n++) {
         const GsRec *r = gr_at(n);
         uint32_t w[16];
-        int k = r->kind == GR_POLY ? gs_poly_words(&r->poly, w) : r->kind == GR_RECT ? gs_rect_words(&r->rect, w) : (w[0] = r->state, 1);
+        int k = r->kind == GR_POLY ? gs_poly_words(&r->poly, w) : r->kind == GR_RECT ? gs_rect_words(&r->rect, w) : (w[0] = gs_state_word(r->state), 1);
         last = cursor;
         mem_w32(cursor, ((u32)k << 24) | ((cursor + 4 + 4 * (u32)k) & 0x00FFFFFFu));
         for (int i = 0; i < k; i++) mem_w32(cursor + 4 + 4 * (u32)i, w[i]);
@@ -86,8 +86,8 @@ int gr_check_packets(const char *who, u32 first, u32 last, u32 start)
             if (!gs_rec_same(&old, gr_at(n))) {
                 uint32_t a[16], b[16];
                 const GsRec *r = gr_at(n);
-                const int na = old.kind == GR_POLY ? gs_poly_words(&old.poly, a) : old.kind == GR_RECT ? gs_rect_words(&old.rect, a) : (a[0] = old.state, 1);
-                const int nb = r->kind == GR_POLY ? gs_poly_words(&r->poly, b) : r->kind == GR_RECT ? gs_rect_words(&r->rect, b) : (b[0] = r->state, 1);
+                const int na = old.kind == GR_POLY ? gs_poly_words(&old.poly, a) : old.kind == GR_RECT ? gs_rect_words(&old.rect, a) : (a[0] = gs_state_word(old.state), 1);
+                const int nb = r->kind == GR_POLY ? gs_poly_words(&r->poly, b) : r->kind == GR_RECT ? gs_rect_words(&r->rect, b) : (b[0] = gs_state_word(r->state), 1);
                 int d = 0;
                 while (d < na && d < nb && a[d] == b[d]) d++;
                 snprintf(why, sizeof why, "record %u: packet %06X word %d %08X, record %08X", n - start, p & 0xFFFFFF, d, d < na ? a[d] : 0, d < nb ? b[d] : 0);

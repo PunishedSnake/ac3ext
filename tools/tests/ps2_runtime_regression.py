@@ -166,15 +166,21 @@ int main(void) {
 """)
 
         # Exercise the actual inner DMA loop across the 2 MiB wrap point.
-        run(cc, tmp, "borrow", include + r"""
+        run(cc, tmp, "borrow", include + source("game/include/ac3/gs_rec.h") + r"""
 #define AC3_GS 1
 #define AC3_NATIVE_PS2 1
 static uint32_t ram[0x80000], s_cmd[16], seen[16], g_render_route[6];
 static uint32_t g_gpu_cmd_addr, g_prof_gp0, packet, g_ordered_state;
-static int g_ordered_queue=1;
+int g_ordered_queue=1;
+static int words;
+static void trace_cmd(void) {}
+static void apply_draw_state(GsDrawState s) {
+    assert(!words);
+    seen[words++]=gs_state_word(s);
+}
 static uint32_t s_pl_c,s_pl_xy,s_pl_semi,g_ordered_lines,segments;
 #define LINE(r,a,b,c,d,e,f) do { assert((b)==(d)-1-(e)); ++segments; } while(0)
-static int s_cmd_len,s_cmd_need,s_polyline,s_xfer,g_direct_packets,words;
+static int s_cmd_len,s_cmd_need,s_polyline,s_xfer,g_direct_packets;
 """ + region(gpu, "static int gp0_length(", "\n}") + r"""
 }
 static void exec_gp0_impl(const uint32_t *p){

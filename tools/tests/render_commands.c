@@ -73,7 +73,29 @@ static void compare(int changed)
         else assert(!memcmp(expected,g_vram,sizeof expected));
     }
 }
+static void state_records(void)
+{
+    uint32_t random = 0x23671234;
+    for (unsigned j=0; j<256; ++j) {
+        uint32_t start=gr_pos(), words[6];
+        for (unsigned i=0; i<6; ++i) {
+            random=random*1664525u+1013904223u;
+            words[i]=((0xe1u+i)<<24) | (random & 0xffffffu);
+            GsRec *r=gr_add();
+            assert(gs_rec_from_words(r,words+i) && r->kind==GR_STATE);
+            assert(gs_state_word(r->state)==words[i]);
+        }
+        draw_records(start,6);
+        assert(s_texpage==(words[0]&0x3fff) && s_rs.flip_x==((words[0]>>12)&1));
+        assert(s_rs.tw_off_y==((words[1]>>15)&31));
+        assert(s_rs.clip_x0==(words[2]&1023) && s_rs.clip_y1==((words[3]>>10)&511));
+        assert(s_rs.off_x==(int)((words[4]+1024)&2047)-1024);
+        assert(s_rs.off_y==(int)(((words[4]>>11)+1024)&2047)-1024);
+        assert(s_rs.mask_set==(words[5]&1) && s_rs.mask_check==((words[5]>>1)&1));
+    }
+}
 int main(void){
+    state_records();
     compare(0);
     compare(1);
     assert(g_ordered_lines==4 && g_ordered_runs==1 && g_ordered_changed==1);

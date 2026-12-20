@@ -385,6 +385,32 @@ static void begin_image(uint32_t op, uint32_t dest, uint32_t size)
 #endif
 }
 
+static inline void apply_draw_state(GsDrawState state)
+{
+    switch (state.reg) {
+        case GS_DRAW_PAGE:
+            s_texpage = state.value & 0x3FFF;
+            gpu_set_texpage(&s_rs, s_texpage);
+            s_rs.flip_x = (state.value >> 12) & 1; s_rs.flip_y = (state.value >> 13) & 1;
+#ifdef AC3_GS
+            gsb_set_dither((int)((state.value >> 9) & 1));
+#endif
+            break;
+        case GS_DRAW_WINDOW:
+            s_tex_window = state.value & 0xFFFFF;
+            s_rs.tw_mask_x = (int)(s_tex_window & 31); s_rs.tw_mask_y = (int)((s_tex_window >> 5) & 31);
+            s_rs.tw_off_x = (int)((s_tex_window >> 10) & 31); s_rs.tw_off_y = (int)((s_tex_window >> 15) & 31);
+            break;
+        case GS_DRAW_MIN: s_draw_area_tl = state.value & 0xFFFFF;
+            s_rs.clip_x0 = (int)(s_draw_area_tl & 0x3FF); s_rs.clip_y0 = (int)((s_draw_area_tl >> 10) & 0x1FF); break;
+        case GS_DRAW_MAX: s_draw_area_br = state.value & 0xFFFFF;
+            s_rs.clip_x1 = (int)(s_draw_area_br & 0x3FF); s_rs.clip_y1 = (int)((s_draw_area_br >> 10) & 0x1FF); break;
+        case GS_DRAW_OFFSET: s_draw_offset = state.value & 0x3FFFFF;
+            s_rs.off_x = (int32_t)(s_draw_offset << 21) >> 21; s_rs.off_y = (int32_t)(s_draw_offset << 10) >> 21; break;
+        case GS_DRAW_MASK: s_mask_bits = state.value & 3; s_rs.mask_set = s_mask_bits & 1; s_rs.mask_check = (s_mask_bits >> 1) & 1; break;
+    }
+}
+
 static void exec_gp0_impl(const uint32_t *cmd)
 {
     uint32_t op = cmd[0] >> 24;
@@ -405,27 +431,9 @@ static void exec_gp0_impl(const uint32_t *cmd)
         copy_region(cmd[1], cmd[2], cmd[3]);
     } else if (op >= 0xA0 && op < 0xE0) {
         begin_image(op, cmd[1], cmd[2]);
+    } else if (op >= 0xe1 && op <= 0xe6) {
+        apply_draw_state(gs_state_decode(cmd[0]));
     } else switch (op) {
-        case 0xE1:
-            s_texpage = cmd[0] & 0x3FFF;
-            gpu_set_texpage(&s_rs, s_texpage);
-            s_rs.flip_x = (cmd[0] >> 12) & 1; s_rs.flip_y = (cmd[0] >> 13) & 1;
-#ifdef AC3_GS
-            gsb_set_dither((int)((cmd[0] >> 9) & 1));
-#endif
-            break;
-        case 0xE2:
-            s_tex_window = cmd[0] & 0xFFFFF;
-            s_rs.tw_mask_x = (int)(s_tex_window & 31); s_rs.tw_mask_y = (int)((s_tex_window >> 5) & 31);
-            s_rs.tw_off_x = (int)((s_tex_window >> 10) & 31); s_rs.tw_off_y = (int)((s_tex_window >> 15) & 31);
-            break;
-        case 0xE3: s_draw_area_tl = cmd[0] & 0xFFFFF;
-            s_rs.clip_x0 = (int)(s_draw_area_tl & 0x3FF); s_rs.clip_y0 = (int)((s_draw_area_tl >> 10) & 0x1FF); break;
-        case 0xE4: s_draw_area_br = cmd[0] & 0xFFFFF;
-            s_rs.clip_x1 = (int)(s_draw_area_br & 0x3FF); s_rs.clip_y1 = (int)((s_draw_area_br >> 10) & 0x1FF); break;
-        case 0xE5: s_draw_offset = cmd[0] & 0x3FFFFF;
-            s_rs.off_x = (int32_t)(s_draw_offset << 21) >> 21; s_rs.off_y = (int32_t)(s_draw_offset << 10) >> 21; break;
-        case 0xE6: s_mask_bits = cmd[0] & 3; s_rs.mask_set = s_mask_bits & 1; s_rs.mask_check = (s_mask_bits >> 1) & 1; break;
         case 0x1F: s_irq = 1; irq_raise(RT_IRQ_GPU); break;
         default: break;                                /* 00 nop, 01 clear cache */
     }
@@ -660,6 +668,18 @@ static void walk_packet(uint32_t addr, uint32_t n)
         if (s_cmd_len == 0 && !s_xfer && !s_polyline) {
             uint32_t op = w >> 24;
 #if defined(AC3_NATIVE_PS2) && defined(AC3_GS) && !defined(AC3_PROF_NATIVE) && !defined(AC3_HUD_SKIP)
+            /* Consume the live register after hooks and late edits. An
+             * in-progress upload, polyline or partial command owns its data. */
+            if (g_ordered_queue && g_direct_packets && op >= 0xe1 && op <= 0xe6) {
+                ++g_render_route[0];
+                ++g_render_route[5];
+                ++g_prof_gp0;
+                ++g_ordered_state;
+                trace_cmd();
+                apply_draw_state(gs_state_decode(w));
+                ++i;
+                continue;
+            }
             if (g_ordered_queue && g_direct_packets && (op & 0xe8) == 0x48) {
                 const uint32_t first = ((addr >> 2) + i) & 0x7ffff;
                 const uint32_t left = n-i+1, room = 0x80000-first;
@@ -975,7 +995,11 @@ static void draw_records(uint32_t start, uint32_t count)
             src = r->src;
             hud_node_hooks(src);
         }
-        if (r->kind == GR_STATE) { exec_gp0_impl(&r->state); continue; }
+        if (r->kind == GR_STATE) {
+            trace_cmd();
+            apply_draw_state(r->state);
+            continue;
+        }
         if (r->kind == GR_FILL || r->kind == GR_COPY || r->kind == GR_UPLOAD) {
             draw_transfer(r);
             continue;

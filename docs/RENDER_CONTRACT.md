@@ -296,3 +296,11 @@ known to exceed the current ring budget before closing an open strip,
 including its pending descriptor. Empty cells still terminate the strip.
 The counters distinguish recovered near and detail addresses, exhausted
 searches and bypassed patch attempts.
+
+Drawing state in GR_STATE is a register selector and payload. The six
+registers use one application function for typed records and compatibility
+commands. The ordered reader consumes a complete state word only at a
+command boundary after hooks, including at the guest RAM wrap. Keep all
+24 payload bits for packet replay. Only compatibility and diagnostics
+re-encode the state word. native_batch bit 8 still selects the ordered
+reader. The native link and sky record switches stay off.
