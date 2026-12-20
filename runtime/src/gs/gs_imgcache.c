@@ -396,6 +396,67 @@ static int imgc_alloc(int order)
     return off;
 }
 
+/* Three complete PSMT4 chains in one 128-block slot. Group by size
+ * for alignment. All three regions are claimed as one transaction.
+ * Never displace a live base page or recently sampled chain to add
+ * optional levels. Whole-slot page reclamation still uses imgc_slot_drop. */
+int g_mip_lanes = 1;
+static int mip_lane(int off[3])
+{
+    int vacant = -1, cold = -1, stale = -1;
+    uint32_t oldest = 0;
+    for (int sl = TEXC_SLOTS - 1; sl >= 0; --sl) {
+        if ((pinned_slots >> sl) & 1) continue;
+        const TexSlot *s = &s_slots[sl];
+        if (!s->valid) { if (vacant < 0) vacant = sl; continue; }
+        /* A full menu cache may leave no empty slot at mission entry.
+         * Reclaim only a single page idle since before this frame. */
+        if (s->tpx >= 0 && !s->depth && s->used < s_clut_frame &&
+            (stale < 0 || s->used < s_slots[stale].used)) stale = sl;
+        if (s->tpx != -2) continue;
+        for (int j = 0; j < 3; ++j) {
+            const int base = sl * TEXC_SLOT_BLKS;
+            const int pos[] = { base + j*32, base + 96 + j*8, base + 120 + j*2 };
+            uint32_t age = ~0u;
+            for (int k = 0; k < 3 && age; ++k) {
+                for (int b = 0; b < (32 >> (2*k)); ++b) {
+                    const int id = s_img_owner[pos[k]+b];
+                    if (!id) continue;
+                    const ImgEnt *g = &s_imgc[id-1];
+                    if (g->depth != 8) { age = 0; break; }
+                    const uint32_t a = s_img_frame - g->frame;
+                    if (a < age) age = a;
+                }
+            }
+            if (age > 2 && age > oldest) {
+                cold = sl * 3 + j; oldest = age;
+                if (age == ~0u) goto found;
+            }
+        }
+    }
+found:
+    if (vacant < 0 && cold < 0) vacant = stale;
+    if (vacant >= 0 && oldest != ~0u) {
+        TexSlot *s = &s_slots[vacant];
+        for (int m = 0; m < TMEMO_N; ++m)
+            if (s_tmemos[m].slot == vacant) s_tmemos[m].valid = 0;
+        memset(s, 0, sizeof *s);
+        s->valid = 1; s->tpx = s->tpy = -2; s->head = vacant;
+        owner_fill(vacant * TEXC_SLOT_BLKS, TEXC_SLOT_BLKS, 0);
+        ++s_ic_conv;
+        cold = vacant * 3;
+    }
+    if (cold < 0) return 0;
+    const int base = (cold / 3) * TEXC_SLOT_BLKS, j = cold % 3;
+    off[0] = base + j*32; off[1] = base + 96 + j*8; off[2] = base + 120 + j*2;
+    for (int k = 0; k < 3; ++k)
+        for (int b = 0; b < (32 >> (2*k)); ++b) {
+            const int id = s_img_owner[off[k]+b];
+            if (id) imgc_free(&s_imgc[id-1]);
+        }
+    return 1;
+}
+
 /* A busy city can request more palette variants than fit in GS memory.
  * Charge even failed reservations. Hits stay available after the budget
  * runs out and the VU material already has a valid base texture on miss. */
@@ -545,6 +606,17 @@ static int imgc_poly(const RasterState *rs, const PrimState *p, const int *u, co
         for (int i = 0; i < TEXC_SLOTS; i++)
             if (s_slots[i].valid && s_slots[i].tpx == p->tpx && s_slots[i].tpy == p->tpy && s_slots[i].depth == p->depth &&
                 s_slots[i].used >= s_clut_frame) { mm->page_frame = s_img_frame; return 0; }
+        /* Bound cold rectangle searches and uploads. Hits remain eligible
+         * and the lazy page path always has the complete source. */
+        static uint32_t budget_frame, attempts;
+        if (budget_frame != s_img_frame) { budget_frame = s_img_frame; attempts = 0; }
+        if (g_mip_lanes && ++attempts > 12) {
+#ifdef AC3_NATIVE_PS2
+            ++hw_stats.image_pressure;
+#endif
+            mm->page_frame = s_img_frame;
+            return 0;
+        }
         e = imgc_entry(mm->rx, mm->ry, mm->rw, mm->rh, p->depth);
         s_ic_new++;
         if (e < 0) { mm->ok = 0; return 0; }
@@ -718,16 +790,21 @@ static int pmip_find(int tpx, int tpy, int ckey, uint32_t ver, int e[3])
  * *blk3 gets the three levels' blocks; 0 if they cannot be made now */
 static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *slots_used)
 {
-    if (!s_img_slots || !g_gs_mipmaps) return 0;
+    if ((!s_img_slots && !g_mip_lanes) || !g_gs_mipmaps) return 0;
     cy = mip_palette_y(cx, cy);
     const int ckey = cy * 64 + cx / 16;
     /* a memo of the last levels found for a page and palette (searching the
      * arena for every material of every batch cost 1.8 ms a field); within a
      * frame, while no image went, its answer stands as it is */
-    static struct { int16_t x, y, k; int16_t e[3]; uint16_t gen[3]; uint32_t frame, epoch; int blk[3]; uint64_t used; } memo[256];
+    static struct { int16_t x, y, k; int16_t e[3]; uint16_t gen[3]; uint32_t frame, epoch, versions[5]; int blk[3]; uint64_t used; } memo[256];
     const uint32_t mk = (uint32_t)((tpx >> 6) | (tpy >> 8) << 4 | ckey << 5) * 2654435761u;
     const int mh = (int)(mk >> 24);   /* (each page comes with a palette for every fog band) */
-    if (memo[mh].frame == s_img_frame && memo[mh].epoch == s_imgc_epoch && memo[mh].x == tpx && memo[mh].y == tpy && memo[mh].k == ckey) {
+    /* A palette copy can follow another draw within the same field. */
+    const int top = (tpy >> 6) * 16 + (tpx >> 6);
+    const uint32_t versions[5] = { s_tile_ver[top], s_tile_ver[top+16],
+        s_tile_ver[top+32], s_tile_ver[top+48], s_tile_ver[(cy >> 6)*16 + (cx >> 6)] };
+    if (memo[mh].frame == s_img_frame && memo[mh].epoch == s_imgc_epoch && memo[mh].x == tpx && memo[mh].y == tpy && memo[mh].k == ckey &&
+        !memcmp(memo[mh].versions, versions, sizeof versions)) {
         blk3[0] = memo[mh].blk[0]; blk3[1] = memo[mh].blk[1]; blk3[2] = memo[mh].blk[2];
         *slots_used |= memo[mh].used;
         return 1;   /* (frame already stamped: the memo is from this frame) */
@@ -812,10 +889,18 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
         for (int l = 0; l < 3; ++l)
             if (e[l] >= 0) imgc_free(&s_imgc[e[l]]);
         const uint64_t saved_pins = pinned_slots;
+        int lane[3];
+        if (g_mip_lanes && !mip_lane(lane)) {
+#ifdef AC3_NATIVE_PS2
+            ++hw_stats.mip_missing;
+            ++hw_stats.mip_pressure;
+#endif
+            return 0;
+        }
         /* Reserve the entire chain before reading or filtering any pixels. */
         for (int l = 0; l < 3; l++) {
             const int order = l == 0 ? 5 : l == 1 ? 3 : 1;   /* (PSMT4 128x128, 64x64, 32x32: k_ishape) */
-            const int off = imgc_alloc(order);
+            const int off = g_mip_lanes ? lane[l] : imgc_alloc(order);
             const int r = off < 0 ? -1 : imgc_record();
             if (r < 0) {
                 pinned_slots = saved_pins;
@@ -911,6 +996,7 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
         memo[mh].used |= 1ull << (s_imgc[e[l]].off / TEXC_SLOT_BLKS);
     }
     *slots_used |= memo[mh].used;
+    memcpy(memo[mh].versions, versions, sizeof versions);
     memo[mh].frame = s_img_frame; memo[mh].epoch = s_imgc_epoch;
     return 1;
 }

@@ -60,6 +60,7 @@ enum SettingId {
     SET_DRAWPATH,        /* (debug, not on a page) 0 off, 1 tint by draw path, 2 by texture source (runtime/src/gs/gs_core.c) */
     SET_RESEARCH_MISSION,/* (test and debug builds, not on a page) 0 off, n: every mission load loads mission n - 1 (mission_load.c) */
     SET_SMOOTH_SKY,      /* rebalance the two upper dark-sky gradients */
+    SET_NATIVE_BATCH,    /* Pages mips, topology, span packing, ordered draws, loading */
     SET_RENDER_BATCH,    /* diagnostic bit mask, see docs/RENDER_CONTRACT.md */
     SETTING_COUNT
 };

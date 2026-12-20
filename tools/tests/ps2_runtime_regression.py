@@ -1051,13 +1051,30 @@ typedef struct { int valid, tpx, tpy, head, depth; uint32_t used; } TexSlot;
 static TexSlot s_slots[4];
 static struct { int valid, slot; } s_tmemos[1];
 static int slot_span(int d) { return 1; }
-static uint32_t s_use_clock, s_imgc_epoch;
+static uint32_t s_use_clock, s_imgc_epoch, s_clut_frame;
 static uint64_t pinned_slots;
 """ + region(image, "#define IMGC_N", "/* rectangles that changed")
         + region(image, "static inline void imgc_free(", "/* the page cache takes")
         + region(image, "static inline int imgc_pinned(", "/* the texture shape") + r"""
 int main(void)
 {
+    int pos[3];
+    for(int lane=0;lane<12;lane++) {
+        assert(mip_lane(pos));
+        for(int k=0;k<3;k++) {
+            int id=3*lane+k, size=32>>(2*k);
+            assert(!(pos[k]&(size-1)) && pos[k]+size<=512);
+            for(int b=0;b<size;b++) assert(!s_img_owner[pos[k]+b]);
+            s_imgc[id]=(ImgEnt){.valid=1,.depth=8,.off=pos[k],.order=5-2*k};
+            owner_fill(pos[k],size,id+1); mip_link(id);
+        }
+    }
+    assert(!mip_lane(pos));
+    s_img_frame=3; pinned_slots=15;
+    assert(!mip_lane(pos));
+    pinned_slots=14; assert(mip_lane(pos) && pos[0]<128);
+    for(int i=0;i<36;i++) if(s_imgc[i].valid) imgc_free(&s_imgc[i]);
+    memset(s_slots,0,sizeof s_slots); pinned_slots=0;
     assert(pmip_admit());
     for (int i=0; i<26239; ++i) assert(!pmip_admit());
     s_img_frame = UINT32_MAX;

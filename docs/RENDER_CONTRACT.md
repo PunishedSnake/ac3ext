@@ -178,3 +178,15 @@ accepts `--batch 0 127` with the same scripted ELF on both sides.
 
 The plan, its stages and their measured costs: docs/NATIVE_RENDER.md,
 "Removing the PS1 layer".
+
+## Native batch
+
+AC3EXT.CFG uses a separate decimal native_batch mask. Bit 1 enables
+terrain mip lanes in both cache modes when mipmaps is on. The base page
+is pinned first. Each 128-block slot fits three chains at offsets
+(32j, 96+8j, 120+2j) for j=0..2. Never claim a pinned slot, a current
+base page or a chain used in the last two frames. Base textures can
+reclaim the slot. The memo checks the four source tile versions and
+the palette tile even within a field. In Images mode only the first
+12 cold rectangle requests per field search for new storage. Later
+requests use the full page. Zero restores the previous admission policy.
