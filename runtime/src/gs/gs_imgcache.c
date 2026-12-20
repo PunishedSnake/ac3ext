@@ -1,7 +1,7 @@
 /*
  * gs/gs_imgcache.c - part of the GS backend (runtime/src/gs_backend.c):
- * the image cache (TEXTURE CACHE setting: IMAGES, the default; PAGES keeps
- * the page cache alone, as before).
+ * the optional Images cache. Pages is the default and shares this arena
+ * for terrain mip chains when enabled.
  *
  * The page cache (gs_texcache.c) holds whole PS1 texture pages: a 4-bit page
  * takes a 32 KB slot, an 8-bit one two, a 15-bit one four, however little of

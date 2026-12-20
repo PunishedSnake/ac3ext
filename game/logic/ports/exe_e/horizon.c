@@ -266,20 +266,25 @@ static void dark_sky_ramp(u32 work, s32 focal, u32 shift)
          * Fade the adjustment away for nearly flat colours and flashes. */
         const s32 top = mem_r16s(work + 46), mid = mem_r16s(work + 54);
         if (top >= mid || mid >= horizon) return;
-        s32 amount = weight;
+        s32 amount = weight, span[2];
         for (u32 band = 0; band < 2; ++band) {
             s32 delta = 0;
             for (u32 ch = 0; ch < 3; ++ch) {
                 const u32 at = work + K_BAND_COLOURS + 4 * band + ch;
                 delta += AC3_ABS((s32)mem_r8(at) - (s32)mem_r8(at + 4));
             }
+            span[band] = delta;
             amount = AC3_MIN(amount, delta * 2);
         }
-        /* Only lengthen the lower ramp. Keep at least the previous
-         * minimum width above it and limit the shift to 75% of the gap. */
-        const s32 target = AC3_MAX(top + step, top + (horizon - top) / 2);
-        if (target < mid)
-            mem_w16(work + 54, (u16)(mid - (mid - target) * (3 * amount) / 128));
+        /* Give steeper RGB changes more room. Leave at least a quarter
+         * of the sky and the minimum angular width for each ramp. */
+        if (!amount) return;
+        const s32 height = horizon - top;
+        const s32 guard = AC3_MAX(step, height / 4);
+        if (height < 2 * guard) return;
+        const s32 split = height * span[0] / (span[0] + span[1]);
+        const s32 target = top + AC3_MAX(guard, AC3_MIN(height - guard, split));
+        mem_w16(work + 54, (u16)(mid + (target - mid) * (3 * amount) / 128));
     }
 }
 

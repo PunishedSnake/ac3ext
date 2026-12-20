@@ -227,3 +227,9 @@ against the immediately preceding far pass on the same buffer. Keep
 the maximum extent of near writes across intervening pictures. A hit
 saves the variation loop, copy and any otherwise clean writeback.
 Script builds compare every retained quad with freshly varied words.
+
+With smooth_sky=1, split the two dark gradients in proportion to their
+RGB changes in sky space. Preserve both endpoints, the minimum width,
+flash attenuation and the original draw sequence. Keep smooth_sky=0 as
+the reference. The scripted --native comparison must confirm both masks
+from the game log before comparing RAM, VRAM and targets.

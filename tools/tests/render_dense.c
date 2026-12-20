@@ -371,6 +371,13 @@ static void colours(void)
     dark_sky_ramp(w, 256, 2);
     assert(mem_r16s(w + 46)==-8192 && mem_r16s(w + 54)==-3455 && !mem_r16(w + 62));
     assert(mem_r32(w + 252)==0x202020);
+    for (int i = 0; i < 2; ++i) {
+        mem_w32(w + 252, i ? 0x282828 : 0x181818);
+        mem_w16(w + 54, (u16)-4096);
+        dark_sky_ramp(w, 256, 2);
+        assert(mem_r16s(w + 54) == (i ? -2560 : -5632));
+        assert(mem_r16s(w + 46) == -8192 && !mem_r16(w + 62));
+    }
     mem_w32(w + 252, 0x303030);
     mem_w16(w + 54, (u16)-1535);
     dark_sky_ramp(w, 256, 2);

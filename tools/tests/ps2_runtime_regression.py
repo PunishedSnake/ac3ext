@@ -46,6 +46,15 @@ def check_batch_harness():
         applied = "settings: render_batch 127 smooth_sky 0\n"
         log.write_text(applied)
         assert validate(out, 1, 127) == ["TARGET_1_0.BIN"]
+        assert "native_batch=0" in settings("turn", "4x", 127, 0)
+        log.write_text(applied + "settings: native_batch 28\n")
+        assert validate(out, 1, 127, 28) == ["TARGET_1_0.BIN"]
+        try:
+            validate(out, 1, 127, 0)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("accepted wrong native mask")
         for body in ("", applied.replace("127", "0"), applied.replace("sky 0", "sky 1"),
                      applied + "terrain detail cumulative hits 5 checks 1 bad 1"):
             log.write_text(body)
@@ -942,7 +951,9 @@ typedef struct { u32 addr; } FtModel;
 static FtModel s_model[2];
 typedef struct { u32 nq; const u32 *quads; } FarVuTile;
 static struct { s32 x,z; u32 index; } s_cell[4];
-static u32 s_nquad[2][100][9], s_nvc_gen=1, s_nbuf, s_nq, g_quad_spills, builds, writes;
+#define NQ_MAX 100
+static u32 s_near_written[2];
+static u32 s_nquad[2][NQ_MAX][9], s_nvc_gen=1, s_nbuf, s_nq, g_quad_spills, builds, writes;
 static int g_far_detail_cache=1;
 static int tv_level(void) { return 1; }
 static int tv_tile(int x,int z,u32 i,u32 addr) { ++builds; return 1; }
@@ -1013,6 +1024,19 @@ int main(void) {
     t.quads=in;
     vary_detail(&t,1,1,&end);
     assert(g_tail_single==1 && *held[0]==7 && *held[1]==8);
+    g_far_detail_cache=0;
+    g_compact_spans=1;
+    t.nq=4;
+    for (int i=0;i<4;i++) {
+        tail_begin(0);
+        end=NQ_MAX;
+        t.quads=in;
+        s_near_written[0]=i==2 ? 97 : 0;
+        if (i==3) ++s_nvc_gen;
+        vary_detail(&t,0,0,&end);
+        assert(end==96 && s_tail_dirty==(i==1 ? NQ_MAX : 96));
+        assert(g_tail_saved==(i ? 4 : 0));
+    }
 }
 """)
         run(cc, tmp, "terrain_chunks", include + r"""
