@@ -96,6 +96,8 @@ void platform_settings_apply(void)
     extern int g_ordered_queue, g_land_topology, g_mip_lanes, g_compact_spans, g_land_rules, g_mip_stable;
     const int recovery = g_setting[SET_RENDER_RECOVERY];
     extern int g_land_recovery, g_texture_recovery;
+    extern int g_vu_remap;
+    g_vu_remap = recovery & 8;
     g_texture_recovery = recovery & 4;
     g_land_recovery = recovery & 3;
     rt_log("settings: render_recovery %d\n", recovery);

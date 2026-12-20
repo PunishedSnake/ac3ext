@@ -281,3 +281,10 @@ also bounds cold Images searches to 12 when mip lanes are disabled.
 All miss records now match four page generations and the palette tile,
 including a palette returning to a resident chain within a frame.
 Scripted mip verification reuses page scratch only after the upload copy.
+
+Recovery bit 8 permits resolving a last local tile's conflicting material
+IDs against the combined table. It needs render_batch bit 2 and a single
+group at the conservative chunk bound, including 12 for near detail.
+Fade, format, origin space and eight material slots stay hard boundaries.
+The CPU edits only the inline VIF copy, preserving cue indices and order.
+No REF can point to the temporary map. Monitor VU tail remaps joined/split.

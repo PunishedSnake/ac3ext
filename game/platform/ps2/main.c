@@ -140,6 +140,7 @@ static void on_field(void)
                hw_stats.arena_conflicts, hw_stats.arena_drains, hw_stats.arena_ticks / 295, hw_stats.arena_max / 295);
         rt_log("terrain mips asked %u, built new/page or palette changed/evicted %u/%u/%u, pages %u, page+palette pairs %u, kept levels given up %u, drawn without levels %u\n", hw_stats.mip_asks,
                hw_stats.mip_builds[0], hw_stats.mip_builds[1], hw_stats.mip_builds[2], hw_stats.mip_pages, hw_stats.mip_pairs, hw_stats.mip_kept_lost, hw_stats.mip_missing);
+        rt_log("VU tail remaps joined/split %u/%u\n", hw_stats.remap_joins, hw_stats.remap_splits);
         rt_log("mip priority postponements %u\n", hw_stats.mip_priority_wait);
         rt_log("terrain chain pressure %u image page redirects %u\n", hw_stats.mip_pressure, hw_stats.image_pressure);
         rt_log("terrain mip levels freed cold lane/page LRU/image/other/stale %u/%u/%u/%u/%u, base pages made lanes %u; while building: target readbacks palette/page %u/%u, image tile reads palette/page %u/%u; image tile reads %u framebuffer tile reads %u\n",

@@ -684,14 +684,27 @@ int main(void) {
             + source("game/include/ac3/far_vu.h") + r"""
 typedef int RasterState;
 static int s_vuf_near, batches, total;
-static void vuf_batch(RasterState *r, const FarVuFrame *f, const FarVuTile *tiles, int n) {
+""" + region(far, "#define VUF_CONSTS", "void gsb_vu_far(") + r"""
+static void vuf_batch(RasterState *r, const FarVuFrame *f, const FarVuTile *tiles, int n, const uint8_t *tail) {
     assert(f->nmat && f->nmat<=8);
     ++batches;
+    if (tail) {
+        uint32_t dst[VUF_CHUNK*9], nq;
+        assert(vuf_group(tiles,n,s_vuf_near ? VUF_CHUNK_D : VUF_CHUNK,&nq)==n && n>1);
+        uint32_t *end=vuf_rebase(dst,tiles,n);
+        assert(end==dst+9*nq);
+        vuf_apply_ids(end,tail,tiles[n-1].nq);
+        const uint32_t *q=end-tiles[n-1].nq*9;
+        for(uint32_t j=0;j<tiles[n-1].nq;++j,q+=9) {
+            assert((q[8]&255)==tail[j]);
+            assert((q[8]>>8)==(tiles[n-1].quads[j*9+8]>>8)+tiles[0].nv);
+        }
+    }
     for(int i=0;i<n;++i) {
         total+=tiles[i].nq;
         const uint32_t *q=tiles[i].quads;
         for(uint32_t k=0;k<tiles[i].nq;++k,q+=FAR_VU_QUAD_WORDS) {
-            unsigned id=q[8]&255;
+            unsigned id=tail && i==n-1 ? tail[k] : q[8]&255;
             assert(id<f->nmat && f->mat_key[id]==((q[1]&0xffff0000u)|(q[2]>>16)));
             assert(f->mat_op[id]==((q[4]>>24)&3));
         }
@@ -728,6 +741,20 @@ int main(void) {
     batches=total=0;
     gsb_vu_far(NULL,&f,t,2);
     assert(batches==2 && total==2);
+    t[0].nv=4; t[1].nv=8; second[8]=0x300;
+    g_vu_remap=1;
+    batches=total=0;
+    gsb_vu_far(NULL,&f,t,2);
+    assert(batches==1 && total==2 && second[8]==0x300);
+    t[1].fade=1;
+    batches=total=0;
+    gsb_vu_far(NULL,&f,t,2);
+    assert(batches==2 && total==2);
+    t[1].fade=0;
+    g_vu_remap=0;
+    uint8_t ids[VUF_CHUNK];
+    assert(far_material_run(&f,q,q,8)==8);
+    assert(!vuf_remap(&f,t+1,ids) && f.nmat==8);
     t[1].quads=q;
     t[1].nq=4;
     batches=total=0;
