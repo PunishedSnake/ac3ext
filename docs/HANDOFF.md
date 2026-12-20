@@ -52,7 +52,7 @@ checked on screen. *Rollback:* +64.
 | city 31/1, seconds | 20.84/19.47 | 16.45/16.99 | 15.18/16.62 |
 
 *Not reproduced:* the wedges across canyon water (28/0) and the detached
-walls (30/0, 31/1). Of the maps surveyed (missions 0-16, 26 and 28, by
+walls (30/0, 31/1). Of the maps surveyed (missions 1-15, 26 and 28, by
 RAM dump: per-tile colour as the far land sums it, heights and cliff
 tiles), only Mission 3 has rivers: five channels running north to south,
 with no cliffs. I flew it at 870 ft and at 2,260 ft (the `river` script
