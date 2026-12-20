@@ -1,5 +1,74 @@
 # Handoff: taking over AC3ext development
 
+## Stages L and M after cd731a4 (Claude Opus 5.5, 20 Dec 2026)
+
+Commits 10e4ca0 (M), 1f686dd (L), 7fa0aba (test routes). Both stages are
+switchable on their own. native_batch now takes 0..127: +32 brings back
+cd731a4's far land rules, and +64 brings back its mip lane rule. So 28,
+29, 30 and 31 carry the corrections, and 127 reproduces cd731a4's 31.
+render_ab (turn, dive and fire scenes, 4x) gives an exact match in RAM,
+VRAM and both targets for 28 against cd731a4's 28, and for 127 against
+cd731a4's 31. The host regression passes with ASan and UBSan, and so does
+selftest. All timings are PCSX2 on one host. They are not retail
+measurements.
+
+The city route is Mission 8 (research_mission=9) with the `fire` script,
+in fields 6000-7200 with the city in view. Each pair of figures below is
+seconds per 600 fields for the two windows. The mesa route is Mission 28
+with the `mesa` script.
+
+**M (mip lanes).** *Implemented:* a base page becomes mip lanes only
+after 8 idle frames, and a lane changes pair only after 8 idle frames.
+With no room, a pair is drawn without levels, the same way every frame.
+The heartbeat now logs why levels are freed, which pages were made lanes,
+and the readbacks and tile reads made while building levels. *Validated:*
+
+| 29/1 | rebuilds | pages made lanes | readbacks | seconds |
+|---|---|---|---|---|
+| before | 292/260 | 285/223 | 2,277/264 | 19.37/18.37 |
+| now | 3/9 | 0/2 | 48/0 (as 28/0) | 15.79/16.90 |
+| 28/0, for reference | – | – | 48/0 | 15.06/16.60 |
+
+*Risk:* the city has 36 page+palette pairs but lanes for about 12 chains.
+Most pairs now stay without levels instead of churning, which may soften
+distant terrain. The shimmer should go with the churn, but that is not
+checked on screen. *Rollback:* +64.
+
+**L (far land).** *Implemented:*
+- Telemetry first: the `land patches` heartbeat lines.
+- Cliff faces come from a per-map bake, with back faces left out.
+- Patches work to a budget: half the strips and half the arena, of which
+  ring 1 may use three quarters.
+- Only rings 0 and 1 patch. Ring 1 does not patch the band that ring 0
+  redraws.
+- A coarse cell needs every tile under it to have land to show.
+
+*Validated:*
+
+| | before | now | 28 |
+|---|---|---|---|
+| mesa far land, per frame | 4.9 ms | 1.4 ms | 0.1 ms |
+| city view+draw p50 over 28 | +3 ms | +1 ms | – |
+| city 31/1, seconds | 20.84/19.47 | 16.45/16.99 | 15.18/16.62 |
+
+*Not reproduced:* the wedges across canyon water (28/0) and the detached
+walls (30/0, 31/1). None of the maps surveyed (missions 1, 2, 7-14, 26,
+28) has a river canyon. Mission 28 is the mesa map (5,019 cliff tiles),
+and its fog hides the far land: 30 and 28 differ by under 40 pixels
+there. Missions 1 and 7 share the southern valleys, but they are forested
+with no water.
+
+The likeliest wedge mechanism, not confirmed: the far land is drawn under
+the detailed tiles' fade (terrain_fade). Through that fade, its shared
+corners (averaged from four tiles) show as angular shapes. Over flat
+water any such difference stands out. On Mission 1 the difference between
+30 and 28 is exactly such angular regions across faded near terrain. The
+next step is a capture on the actual canyon route: mission, position (use
+STARTPOS.TXT) and heading, or a GS dump and savestate. *Risk:* culling
+assumes consistent winding, and 10 of the 1,519 level faces on the mesa
+map face the other way. In dense cliff maps the budget leaves about 250
+cells a frame coarse, which is by design. *Rollback:* +32.
+
 ## Native renderer follow-up to 5be3d9d
 
 For Claude Opus 5.5. This is a test candidate. The earlier sections below
