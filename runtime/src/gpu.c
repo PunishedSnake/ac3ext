@@ -576,6 +576,88 @@ static uint32_t xfer_bulk(uint32_t addr, uint32_t words)
     return used;
 }
 
+#ifdef AC3_NATIVE_PS2
+int g_native_images;
+uint32_t g_image_calls[5]; /* load, store, move, clear, busy */
+
+/* The upload path retains the usual band boundaries, hence the same
+ * cache invalidations. Use the existing aligned scratch as the only
+ * staging buffer. Guest DMA wraps on a word boundary, but a band may
+ * have an odd pixel count. Split the byte range, never round a band. */
+static void image_bands(uint32_t addr, int upload)
+{
+    uint32_t at = addr & (PSX_RAM_SIZE - 4u);
+    const uint32_t rows = ld_rows();
+    while (s_uy < s_h) {
+        const uint32_t h = s_h - s_uy < rows ? s_h - s_uy : rows;
+        const uint32_t pixels = h * s_w, bytes = 2 * pixels;
+        const uint32_t first = bytes < PSX_RAM_SIZE - at ? bytes : PSX_RAM_SIZE - at;
+        uint8_t *band = (uint8_t *)s_ld;
+        if (upload) {
+            memcpy(band, g_ram + at, first);
+            if (first < bytes) memcpy(band + first, g_ram, bytes - first);
+        } else {
+            vram_read(s_x0, s_y0 + s_uy, s_w, h, s_ld, s_w);
+            memcpy(g_ram + at, band, first);
+            if (first < bytes) memcpy(g_ram, band + first, bytes - first);
+        }
+        at = (at + bytes) & (PSX_RAM_SIZE - 1u);
+        s_px += pixels;
+        s_uy += h;
+        if (upload) ld_flush();
+    }
+    if (!upload && (s_px & 1u)) memset(g_ram + at, 0, 2);
+    s_xfer = 0;
+}
+
+static void clear_image(uint32_t xy, uint32_t wh, uint32_t rgb)
+{
+    const int aligned = !((xy | wh) & 63u);
+    const uint32_t tl = s_draw_area_tl, br = s_draw_area_br, off = s_draw_offset;
+    if (!aligned) {
+        apply_draw_state((GsDrawState){GS_DRAW_MIN, 0});
+        apply_draw_state((GsDrawState){GS_DRAW_MAX, 0xffffff});
+        apply_draw_state((GsDrawState){GS_DRAW_OFFSET, 0});
+    }
+    apply_draw_state((GsDrawState){GS_DRAW_MASK, 0});
+    apply_draw_state((GsDrawState){GS_DRAW_PAGE, s_texpage & 0x7ff});
+    if (aligned) {
+        fill_region(rgb, xy, wh);
+        g_prof_gp0 += 5;
+    } else {
+        const GsRec r = { .kind = GR_RECT, .rect = { .op = 0x60, .rgb = rgb, .xy = xy,
+            .w = wh & 1023u, .h = (wh >> 16) & 511u } };
+        if (fast_forward()) ++s_prims;
+        else submit_shape(&r, NULL);
+        apply_draw_state((GsDrawState){GS_DRAW_MIN, tl});
+        apply_draw_state((GsDrawState){GS_DRAW_MAX, br});
+        apply_draw_state((GsDrawState){GS_DRAW_OFFSET, off});
+        g_prof_gp0 += 11;
+    }
+}
+
+int gpu_immediate_image(GsImageOp op, uint32_t xy, uint32_t wh, uint32_t argument)
+{
+    if (!g_native_images || (unsigned)op > GI_CLEAR) return 0;
+    if (s_cmd_len || s_polyline || s_xfer) { ++g_image_calls[4]; return 0; }
+    ++g_image_calls[op];
+    if (op == GI_MOVE) {
+        copy_region(xy, argument, wh);
+        g_prof_gp0 += 4;
+    } else if (op == GI_CLEAR) {
+        clear_image(xy, wh, argument);
+    } else {
+        const int upload = op == GI_LOAD;
+        begin_image(upload ? 0xa0 : 0xc0, xy, wh);
+        const uint32_t t0 = prof_now();
+        image_bands(argument, upload);
+        g_prof_gp0 += 3 + (upload ? (s_px + 1) / 2 : 0);
+        prof_add(PROF_UPLOAD, t0);
+    }
+    return 1;
+}
+#endif
+
 /* Drawing state the libgpu layer of the native game needs to restore after
  * an unaligned ClearImage (platform/ps2/gpu.c). */
 void gpu_draw_state(uint32_t *texpage, uint32_t *area_tl, uint32_t *area_br, uint32_t *offset)

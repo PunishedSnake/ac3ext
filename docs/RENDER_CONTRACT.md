@@ -317,3 +317,11 @@ in logging builds. Continuation and pixel words are data. The CSV reader
 resets across boot separators and leaves missing historical classes blank.
 A scripted mission override must log the requested internal mission ID.
 A missing or mismatched load invalidates the run before image comparison.
+
+Recovery bit 64 selects synchronous typed image calls. Load, store, move
+and clear may bypass the command parser only when idle. A partial packet,
+polyline or image transfer retains the stream. Preserve the 2 MiB word
+wrap, odd final pixel padding on reads, exact band boundaries on writes,
+texture replacement notifications, GS ownership and drawing registers.
+The aligned clear and unaligned rectangle have different state effects.
+Compare the cumulative image counts and the buffered classes independently.

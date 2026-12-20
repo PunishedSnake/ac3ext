@@ -1,18 +1,16 @@
 /*
- * platform/ps2/gpu.c - libgpu on the PS2: the game's drawing calls become
- * PS1 GPU commands for the runtime's GPU front end (runtime/src/gpu.c),
- * which draws them with the GS (runtime/src/gs_backend.c).
+ * platform/ps2/gpu.c - libgpu entry points for the native renderer.
  *
  *   DrawOTag(ot)        walk the ordering table (linked list of packets)
  *   PutDrawEnv(env)     the DRAWENV's prebuilt E1..E6 packet (dr_env at +28)
  *   PutDispEnv(env)     GP1 display start and mode from the DISPENV
  *   Load/Store/MoveImage, ClearImage   VRAM transfers, copies and fills
  *
- * This is the interim renderer: the PS1 command stream is kept so the GS
- * backend's VRAM emulation stays exact. Native VU1/GS rendering of the
- * game's own scene data replaces it later (docs/NATIVE.md).
+ * Image calls can submit directly at command boundaries. The streaming
+ * parser still owns incomplete transfers and mutable packet lists.
  */
 #include "core/mem.h"
+#include "ac3/gs_rec.h"
 #include "platform/machine.h"
 
 #include <stdint.h>
@@ -101,10 +99,13 @@ void dev_gpu_load_image(u32 rect, u32 src)
     u32 words = clamp_rect(rect, 1024, 512);
     if (!words)
         return;
-    gp0(0xA0000000u);
-    gp0(mem_r32(rect));
-    gp0(mem_r32(rect + 4));
-    gpu_dma_block(src, words, 1);
+    const u32 xy = mem_r32(rect), wh = mem_r32(rect + 4);
+    if (!gpu_immediate_image(GI_LOAD, xy, wh, src)) {
+        gp0(0xA0000000u);
+        gp0(xy);
+        gp0(wh);
+        gpu_dma_block(src, words, 1);
+    }
     {   /* (texpack.c: is it one of the pack's images?) */
         void texpack_note(int x, int y, int w, int h, u32 src);
         texpack_note((s16)mem_r16(rect) & 1023, (s16)mem_r16(rect + 2) & 511, (s16)mem_r16(rect + 4), (s16)mem_r16(rect + 6), src);
@@ -122,9 +123,11 @@ void dev_gpu_store_image(u32 rect, u32 dst)
         rt_log("vram read: StoreImage %d,%d %dx%d\n", (s16)mem_r16(rect), (s16)mem_r16(rect + 2), (s16)mem_r16(rect + 4), (s16)mem_r16(rect + 6));
     }
 #endif
+    const u32 xy = mem_r32(rect), wh = mem_r32(rect + 4);
+    if (gpu_immediate_image(GI_STORE, xy, wh, dst)) return;
     gp0(0xC0000000u);
-    gp0(mem_r32(rect));
-    gp0(mem_r32(rect + 4));
+    gp0(xy);
+    gp0(wh);
     gpu_dma_block(dst, words, 0);
 }
 
@@ -138,10 +141,12 @@ void dev_gpu_move_image(u32 rect, u32 x, u32 y)
         rt_log("vram read: MoveImage %d,%d %dx%d -> %u,%u\n", (s16)mem_r16(rect), (s16)mem_r16(rect + 2), (s16)mem_r16(rect + 4), (s16)mem_r16(rect + 6), x, y);
     }
 #endif
+    const u32 xy = mem_r32(rect), wh = mem_r32(rect + 4);
+    if (gpu_immediate_image(GI_MOVE, xy, wh, y << 16 | (x & 0xFFFF))) return;
     gp0(0x80000000u);
-    gp0(mem_r32(rect));
+    gp0(xy);
     gp0(y << 16 | (x & 0xFFFF));
-    gp0(mem_r32(rect + 4));
+    gp0(wh);
 }
 
 /* ClearImage: the GPU's fill command needs a 16-pixel aligned rectangle
@@ -152,6 +157,7 @@ void dev_gpu_clear_image(u32 rect, u32 r, u32 g, u32 b)
     clamp_rect(rect, 1023, 511);
     u32 rgb = (r & 0xFF) | (g & 0xFF) << 8 | (b & 0xFF) << 16;
     u32 xy = mem_r32(rect), wh = mem_r32(rect + 4);
+    if (gpu_immediate_image(GI_CLEAR, xy, wh, rgb)) return;
     uint32_t texpage, area_tl, area_br, offset;
     gpu_draw_state(&texpage, &area_tl, &area_br, &offset);
     if (!(xy & 0x3F) && !(wh & 0x3F)) {

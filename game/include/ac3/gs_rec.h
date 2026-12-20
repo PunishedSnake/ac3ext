@@ -57,6 +57,11 @@ static inline uint32_t gs_upload_pixels(uint32_t wh)
 typedef struct { uint32_t color, source, dest, size, at; } GsTransfer;
 typedef struct { uint32_t at, n; } GsCmd;
 
+/* Synchronous image calls. A false return leaves the command untouched
+ * for the streaming path. No payload address survives the call. */
+typedef enum { GI_LOAD, GI_STORE, GI_MOVE, GI_CLEAR } GsImageOp;
+int gpu_immediate_image(GsImageOp op, uint32_t xy, uint32_t wh, uint32_t argument);
+
 /* State records have a register identity independent of packet opcodes.
  * Preserve unused low bits for the diagnostic packet round trip. */
 typedef enum {

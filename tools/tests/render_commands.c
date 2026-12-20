@@ -1,6 +1,6 @@
 /* Exercise the complete command walker with a synthetic HUD and a late
  * splice. Use the real raster fallback to check pixel and mask equality.
- * Build with runtime/src/gpu_raster.c and the render_walk host flags. */
+ * Build with runtime/src/gpu_raster.c, game/platform/ps2/gpu.c and the render_walk host flags. */
 #include <assert.h>
 #define AC3_GS 1
 #define AC3_NATIVE_PS2 1
@@ -94,6 +94,77 @@ static void state_records(void)
         assert(s_rs.mask_set==(words[5]&1) && s_rs.mask_check==((words[5]>>1)&1));
     }
 }
+/* Use the real platform callers. Stub only the host memory, texture pack
+ * and GS boundaries. The slow side still parses every GP0 command. */
+uint8_t *g_mem_ram = g_ram, *g_mem_scratch;
+uint32_t mem_read_other(uint32_t addr, uint32_t size) { abort(); }
+void mem_write_other(uint32_t addr, uint32_t value, uint32_t size) { abort(); }
+uint32_t psx_read_word(uint32_t addr) {
+    uint32_t w;
+    memcpy(&w,g_ram + (addr & 0x1ffffcu),4);
+    return w;
+}
+void psx_write_word(uint32_t addr, uint32_t w) { memcpy(g_ram + (addr & 0x1ffffcu),&w,4); }
+void ram_read_block(uint32_t addr, uint32_t *dst, uint32_t words) {
+    for (uint32_t i=0;i<words;++i) dst[i]=psx_read_word(addr+4*i);
+}
+static unsigned packs, syncs;
+void texpack_note(int x,int y,int w,int h,uint32_t addr) { ++packs; }
+void dev_gpu_load_image(uint32_t rect, uint32_t src);
+void dev_gpu_store_image(uint32_t rect, uint32_t dst);
+void dev_gpu_move_image(uint32_t rect, uint32_t x, uint32_t y);
+void dev_gpu_clear_image(uint32_t rect, uint32_t r, uint32_t g, uint32_t b);
+static void compare_images(void)
+{
+    static uint16_t expected[VRAM_W*VRAM_H];
+    static uint8_t expected_ram[PSX_RAM_SIZE];
+    const uint32_t rect=0x80140000, src=0x801ffffd, dst=0x801ffecc;
+    static const unsigned sizes[][2]={{1,1},{3,7},{64,37},{65,17},{257,143},{993,51},{1024,512}};
+    for (unsigned i=0;i<sizeof sizes/sizeof sizes[0];++i) {
+        const uint32_t w=sizes[i][0],h=sizes[i][1];
+        uint32_t reference_words=0;
+        for(int fast=0;fast<2;++fast) {
+            for (unsigned j=0;j<sizeof g_ram;++j) g_ram[j]=(uint8_t)(j*131u+(j>>8));
+            memset(g_vram,0x55,sizeof g_vram);
+            g_native_images=fast;
+            packs=syncs=g_prof_gp0=0;
+            gp0(0xe100320fu); gp0(0xe3000001u); gp0(0xe407eda0u); gp0(0xe5000003u); gp0(0xe6000003u);
+            psx_write_word(rect, (510u<<16)|1019);
+            psx_write_word(rect+4, (h<<16)|w);
+            dev_gpu_load_image(rect,src);
+            assert(!s_xfer && s_px==w*h && packs==1);
+            dev_gpu_store_image(rect,dst);
+            assert(!s_xfer && s_px==w*h && syncs==1);
+            if ((w*h)&1) assert(!(psx_read_word(dst+2*(w*h-1))>>16));
+            dev_gpu_move_image(rect,1020,511);
+            psx_write_word(rect, (10u<<16)|64u);
+            psx_write_word(rect+4, (5u<<16)|64u);
+            dev_gpu_clear_image(rect,0xff,0x60,0x40);
+            psx_write_word(rect, (10u<<16)|73u);
+            dev_gpu_clear_image(rect,0x08,0xff,0x40);
+            assert(s_texpage==0x20f && !s_mask_bits && s_draw_area_tl==1 &&
+                   s_draw_area_br==0x7eda0 && s_draw_offset==3 && !s_cmd_len && !s_xfer);
+            if(!fast) {
+                memcpy(expected,g_vram,sizeof expected);
+                memcpy(expected_ram,g_ram,sizeof expected_ram);
+                reference_words=g_prof_gp0;
+            } else {
+                assert(!memcmp(expected,g_vram,sizeof expected));
+                assert(!memcmp(expected_ram,g_ram,sizeof expected_ram));
+                assert(g_prof_gp0==reference_words);
+            }
+        }
+    }
+    assert(g_image_calls[0]==7 && g_image_calls[1]==7 && g_image_calls[2]==7 && g_image_calls[3]==14);
+    gp0(0xa0000000);
+    assert(!gpu_immediate_image(GI_MOVE,0,1,1) && s_cmd_len==1);
+    gp0(0); gp0(0x10001);
+    assert(!gpu_immediate_image(GI_CLEAR,0,1,1) && s_xfer==1);
+    gp0(0x2468);
+    assert(g_vram[0]==0x2468 && !s_xfer && g_image_calls[4]==2);
+    puts("Seven image sequences matched full RAM, VRAM and counts, including odd bands and wrap");
+}
+
 int main(void){
     state_records();
     compare(0);
@@ -101,10 +172,13 @@ int main(void){
     assert(g_ordered_lines==4 && g_ordered_runs==1 && g_ordered_changed==1);
     assert(g_buffered_kind[1]==2 && g_buffered_kind[2]==4 && g_buffered_kind[3]==2);
     assert(g_buffered_kind[7]==7 && g_render_route[1]==15);
+    compare_images();
     puts("Ordered HUD and late splice matched both 1 MiB VRAM references");
 }
 uint32_t prof_now(void){return 0;}
 void prof_add(int b,uint32_t t){}
-int gsb_sync_ee(int a,int b,int w,int h){abort();}
+int gsb_sync_ee(int a,int b,int w,int h){++syncs; return 0;}
 void gsb_note_fog_copy(int a,int b,int c,int d,int w,int h){}
 void gsb_note_copy_dest(int x,int y,int w,int h){}
+void gsb_display_start(uint32_t start) { abort(); }
+void gsb_set_depth24(int on) { abort(); }

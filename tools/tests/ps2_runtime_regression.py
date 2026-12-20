@@ -89,7 +89,7 @@ def main():
             exe = Path(tmp) / "render_commands"
             subprocess.run(cc + ["-std=gnu11", "-O2", "-fno-strict-aliasing", "-ffunction-sections",
                 "-fdata-sections", "-DAC3_NATIVE_PS2", "-Igame", "-Igame/include", "-Iruntime/include",
-                "tools/tests/render_commands.c", "runtime/src/gpu_raster.c", "-Wl,--gc-sections",
+                "tools/tests/render_commands.c", "runtime/src/gpu_raster.c", "game/platform/ps2/gpu.c", "-Wl,--gc-sections",
                 "-o", str(exe)],cwd=ROOT,check=True)
             subprocess.run([str(exe)],check=True,timeout=30)
         run(cc,tmp,"order",include + source("game/include/ac3/gs_rec.h") + r"""

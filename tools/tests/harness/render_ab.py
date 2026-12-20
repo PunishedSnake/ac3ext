@@ -167,8 +167,8 @@ if __name__ == "__main__":
             p.error("each native mask must be in 0..127")
         if args.batch and any(mask < 0 or mask > 127 for mask in args.batch):
             p.error("each batch mask must be in 0..127")
-        if args.recovery and any(mask < 0 or mask > 63 for mask in args.recovery):
-            p.error("each recovery mask must be in 0..63")
+        if args.recovery and any(mask < 0 or mask > 127 for mask in args.recovery):
+            p.error("each recovery mask must be in 0..127")
         run_pair(args)
     except (OSError, KeyError, ValueError, subprocess.CalledProcessError) as e:
         sys.exit(str(e))
