@@ -37,6 +37,7 @@
 #include "logic/terrain_variety.h"
 
 #include <math.h>
+#include <stdlib.h>
 
 #define FM_TILE       2048
 #define FM_CUT        28673
@@ -813,18 +814,32 @@ static u32 s_patch_used;
  * for a tile at o (relative to the camera) and adds o to four vertices:
  * no guest reads, no divisions. */
 typedef struct { float n[3], d; u16 k[4]; } FlFace;
+typedef struct { s16 x, y, z, pad; } FlVert;
 #define FL_FACES 4096
 #define FL_FVERTS 4096
-static FlFace s_fl_face[FL_FACES];
-static float s_fl_fv[FL_FVERTS][4] __attribute__((aligned(16)));
+/* (allocated on the first patch, 130 KB: the debug build sits at the EE's
+ * memory limit, and only LAND TOPOLOGY needs them; without the memory
+ * patches give their cells up to the coarse land, counted) */
+static FlFace *s_fl_face;
+static FlVert *s_fl_fv;
+static int s_fl_nomem;
 static u32 s_fl_nface, s_fl_nfv;
 static u16 s_fl_model[512][3];   /* first face, faces, 1 baked / 2 cannot (0: not yet) */
-u32 g_land_bake_full;
-static void fl_faces_reset(void) { s_fl_nface = s_fl_nfv = 0; memset(s_fl_model, 0, sizeof s_fl_model); }
+u32 g_land_bake_full, g_land_faces_baked;
+static void fl_faces_reset(void) { s_fl_nface = s_fl_nfv = 0; g_land_faces_baked = 0; memset(s_fl_model, 0, sizeof s_fl_model); }
 static int fl_faces(const FmModel *m, u32 id)
 {
     u16 *e = s_fl_model[id];
     if (e[2]) return e[2] == 1;
+    if (!s_fl_face) {
+        if (s_fl_nomem) { ++g_land_bake_full; return 0; }
+        s_fl_face = malloc(FL_FACES * sizeof *s_fl_face);
+        s_fl_fv = malloc(FL_FVERTS * sizeof *s_fl_fv);
+        if (!s_fl_face || !s_fl_fv) {
+            free(s_fl_face); free(s_fl_fv); s_fl_face = NULL; s_fl_fv = NULL;
+            s_fl_nomem = 1; ++g_land_bake_full; return 0;
+        }
+    }
     e[2] = 2;
     const u32 stream = mem_r32(m->addr + 4), count = mem_r32(stream);
     if (!count || count > 255) return 0;
@@ -834,8 +849,7 @@ static int fl_faces(const FmModel *m, u32 id)
         const u32 p = stream + 4 + 20 * g;
         for (u32 k = 0; k < 3; ++k) {
             const u32 xy = mem_r32(p + 4 * k);
-            float *o = s_fl_fv[v0 + 3 * g + k];
-            o[0] = (float)(s16)xy; o[1] = (float)(s16)(xy >> 16); o[2] = (float)mem_r16s(p + 12 + 2 * k); o[3] = 0.0f;
+            s_fl_fv[v0 + 3 * g + k] = (FlVert){ (s16)xy, (s16)(xy >> 16), (s16)mem_r16s(p + 12 + 2 * k), 0 };
         }
     }
     u32 nf = 0;
@@ -851,15 +865,15 @@ static int fl_faces(const FmModel *m, u32 id)
                 if (vi >= nverts) return 0;   /* (as the guest walk: a bad index gives the cell up) */
                 f->k[k] = (u16)(v0 + vi);
             }
-            const float *p0 = s_fl_fv[f->k[0]], *p1 = s_fl_fv[f->k[1]], *p2 = s_fl_fv[f->k[2]], *p3 = s_fl_fv[f->k[3]];
-            const float d0[3] = { p3[0] - p0[0], p3[1] - p0[1], p3[2] - p0[2] };
-            const float d1[3] = { p2[0] - p1[0], p2[1] - p1[1], p2[2] - p1[2] };
+            const FlVert *p0 = &s_fl_fv[f->k[0]], *p1 = &s_fl_fv[f->k[1]], *p2 = &s_fl_fv[f->k[2]], *p3 = &s_fl_fv[f->k[3]];
+            const float d0[3] = { (float)(p3->x - p0->x), (float)(p3->y - p0->y), (float)(p3->z - p0->z) };
+            const float d1[3] = { (float)(p2->x - p1->x), (float)(p2->y - p1->y), (float)(p2->z - p1->z) };
             f->n[0] = d0[1] * d1[2] - d0[2] * d1[1]; f->n[1] = d0[2] * d1[0] - d0[0] * d1[2]; f->n[2] = d0[0] * d1[1] - d0[1] * d1[0];
-            f->d = f->n[0] * p0[0] + f->n[1] * p0[1] + f->n[2] * p0[2];
+            f->d = f->n[0] * (float)p0->x + f->n[1] * (float)p0->y + f->n[2] * (float)p0->z;
             ++nf;
         }
     }
-    s_fl_nfv += nverts; s_fl_nface += nf;
+    s_fl_nfv += nverts; s_fl_nface += nf; g_land_faces_baked = s_fl_nface;
     e[0] = (u16)f0; e[1] = (u16)nf; e[2] = 1;
     return 1;
 }
@@ -911,8 +925,8 @@ static int fl_patch_(const FlRows *w, s32 b, int dir)
                 const int join = merge || end != start;
                 if (join) { v[end] = v[end-1]; end += 2; }
                 for (u32 k = 0; k < 4; ++k) {
-                    const float *p = s_fl_fv[f->k[k]];
-                    v[end++] = (FarMeshVertV){ ox + p[0], w->ry + p[1], oz + p[2], m->rgb };
+                    const FlVert *p = &s_fl_fv[f->k[k]];
+                    v[end++] = (FarMeshVertV){ ox + (float)p->x, w->ry + (float)p->y, oz + (float)p->z, m->rgb };
                 }
                 if (join) v[end-5] = v[end-4];
             }
