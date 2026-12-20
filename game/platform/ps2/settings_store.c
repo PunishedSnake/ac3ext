@@ -99,7 +99,9 @@ void platform_settings_apply(void)
     extern int g_vu_remap;
     g_vu_remap = recovery & 8;
     g_texture_recovery = recovery & 4;
-    g_land_recovery = recovery & 3;
+    extern int g_cache_rescue;
+    g_cache_rescue = recovery & 16;
+    g_land_recovery = recovery & 19;
     rt_log("settings: render_recovery %d\n", recovery);
     const int native = g_setting[SET_NATIVE_BATCH];
     g_mip_lanes = native & 1;

@@ -175,6 +175,9 @@ static void on_field(void)
             rt_log("terrain cumulative tail ranges reused %u quads saved %u\n",g_tail_reused,g_tail_saved);
             extern u32 g_compact_saved;
             rt_log("terrain cumulative four-quad cells avoided %u\n", g_compact_saved);
+            extern u32 g_rescue_near, g_rescue_detail, g_rescue_busy, g_land_presplit;
+            rt_log("terrain rescue cumulative near/detail/busy/patch bypass %u/%u/%u/%u\n",
+                   g_rescue_near, g_rescue_detail, g_rescue_busy, g_land_presplit);
             extern u32 g_near_extra, g_detail_alt, g_tail_single, g_tail_multi, g_tail_large, g_tail_quads;
             rt_log("terrain cumulative secondary near hits %u alternate single slots %u tail single/multi/large %u/%u/%u quads copied %u\n",
                    g_near_extra, g_detail_alt, g_tail_single, g_tail_multi, g_tail_large, g_tail_quads);

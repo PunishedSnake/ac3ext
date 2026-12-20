@@ -288,3 +288,11 @@ group at the conservative chunk bound, including 12 for near detail.
 Fade, format, origin space and eight material slots stay hard boundaries.
 The CPU edits only the inline VIF copy, preserving cue indices and order.
 No REF can point to the temporary map. Monitor VU tail remaps joined/split.
+
+Recovery bit 16 doubles wide probes only when all normal candidates are
+occupied by live picture lists. Additional lanes use the same pin words,
+alignment and span validation. No cache grows. Far land counts patches
+known to exceed the current ring budget before closing an open strip,
+including its pending descriptor. Empty cells still terminate the strip.
+The counters distinguish recovered near and detail addresses, exhausted
+searches and bypassed patch attempts.

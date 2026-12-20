@@ -902,6 +902,25 @@ static inline int fl_patch_here(const FlPatchWhere *pw, s32 b)
     if (pw->from < -1e29f) return 1;
     return pw->row_depth + pw->slope * (((float)b + 0.5f) * pw->cell - pw->origin) >= pw->from;
 }
+static inline u32 fl_cap(u32 li) { return li ? FL_PATCH_VERTS * 3 / 4 : FL_PATCH_VERTS; }
+static inline int fl_over(u32 li, u32 pending)
+{
+    const u32 strips = li ? FL_PATCH_STRIPS * 3 / 4 : FL_PATCH_STRIPS;
+    return s_fl_ns + pending + 3 > strips || s_patch_used + 6 > fl_cap(li);
+}
+
+/* Avoid cutting an open strip at each special cell once its replacement
+ * is guaranteed to fail. Account for the pending strip before the check. */
+u32 g_land_presplit;
+static inline int fl_attempt(u32 li, int pending)
+{
+    if (!(g_land_recovery & 16) || !g_land_rules || !fl_over(li, pending)) return 1;
+    ++g_land_presplit;
+    ++g_land_budget;
+    ++g_land_fallback;
+    return 0;
+}
+
 static int fl_patch_(const FlRows *w, s32 b, int dir);
 static int fl_patch(const FlRows *w, s32 b, int dir)
 {
@@ -921,10 +940,9 @@ static int fl_patch_(const FlRows *w, s32 b, int dir)
     u32 end = start;
     int back_only = 0;
     const int rules = g_land_rules;
-    const u32 cap = rules ? (w->li ? FL_PATCH_VERTS * 3 / 4 : FL_PATCH_VERTS) : FM_MAX_VERTS;
-    const u32 strips = w->li ? FL_PATCH_STRIPS * 3 / 4 : FL_PATCH_STRIPS;
+    const u32 cap = rules ? fl_cap(w->li) : FM_MAX_VERTS;
     if (!merge && s_fl_ns >= FL_MAX_STRIPS) return 0;
-    if (rules && (s_fl_ns + 3 > strips || start + 6 > cap)) { ++g_land_budget; return 0; }
+    if (rules && fl_over(w->li, 0)) { ++g_land_budget; return 0; }
     for (s32 row = 0; row < step; ++row) for (s32 col = 0; col < step; ++col) {
         const s32 i = a + (dir < 0 ? step-1-row : row), j = b*step + col;
         const s32 x = w->along_z ? j : i, z = w->along_z ? i : j;
@@ -1335,7 +1353,7 @@ restart_land:
                         if (special) {
                             for (u32 p = 0; p < n; ++p) {
                                 const s32 b = c0 + (s32)p;
-                                const int patch = (special >> p) & 1 && fl_patch_here(&pw, b);
+                                const int patch = (special >> p) & 1 && fl_patch_here(&pw, b) && fl_attempt(w.li, run != closed);
                                 const int covered = (cells >> p) & 1;
                                 if ((patch || !covered) && run != closed) {
                                     if (!fl_strip(&w,run,(u32)(b-run+1))) goto full;
@@ -1364,7 +1382,7 @@ restart_land:
                         const s32 gb = (b + 1) * step;
                         const int next = fl_ok(along_z ? gb : gA, along_z ? gA : gb, (u32)ring) & fl_ok(along_z ? gb : gB, along_z ? gB : gb, (u32)ring);
                         const s32 gx = (along_z ? b : ra)*step, gz = (along_z ? ra : b)*step;
-                        if (patches && (ring <= 1 || !g_land_rules) && fl_mixed(gx,gz,step) && fl_patch_here(&pw, b)) {
+                        if (patches && (ring <= 1 || !g_land_rules) && fl_mixed(gx,gz,step) && fl_patch_here(&pw, b) && fl_attempt(w.li, run != closed)) {
                             if (run != closed && !fl_strip(&w,run,(u32)(b-run+1))) goto full;
                             run = closed;
                             if (fl_patch(&w,b,dir)) { prev = next; continue; }

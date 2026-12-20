@@ -222,6 +222,8 @@ static u32 s_nbands;
 #define NVC 512
 #define NVC_Q 4
 _Static_assert((NVC_Q * FAR_VU_QUAD_WORDS) % 4 == 0, "unaligned terrain REF");
+int g_cache_rescue;
+u32 g_rescue_near, g_rescue_detail, g_rescue_busy;
 int g_compact_spans = 1;
 u32 g_compact_saved;
 /* Exact spans use fixed non-overlapping lanes within each pin word.
@@ -279,7 +281,7 @@ static int near_cache_slot(NvCache key, u32 span, int *hit)
                       key.addr * 0x2C1B3C6Du) >> 23;
     const u32 hash = g_near_wide ? bits : bits & ~1u;
     const u32 stride = !g_near_wide && span == 1 ? 2 : span;
-    const u32 probes = !g_near_dense ? 1u : g_near_wide ? 8u : 4u;
+    u32 probes = !g_near_dense ? 1u : g_near_wide ? 8u : 4u;
     int free_slot = -1;
     *hit = 0;
     for (u32 probe = 0; probe < probes; ++probe) {
@@ -292,12 +294,18 @@ static int near_cache_slot(NvCache key, u32 span, int *hit)
         } while (++i < id + span);
         if (i == id + span) {
             g_near_extra += probe >= 4;
+            g_rescue_near += probe >= 8;
             *hit = 1;
             return id;
         }
         if (free_slot >= 0) continue;
         const u32 pins = s_nvc_pins[0][id >> 5] | s_nvc_pins[1][id >> 5];
         if (!(pins & near_pin_mask(id, span))) free_slot = id;
+        else if (probe == 7 && g_cache_rescue) probes = 16;
+    }
+    if (probes == 16) {
+        if (free_slot < 0) ++g_rescue_busy;
+        else ++g_rescue_near;
     }
     return free_slot;
 }
@@ -628,16 +636,24 @@ static DetailCell *detail_single(u32 buf, s32 x, s32 z, u32 addr, u32 index, u32
     const u32 step = (((u32)x >> 5) * 173u + ((u32)z >> 4) * 67u + 97u) | 1u;
     DetailCell *victim = NULL;
     u32 oldest = 0;
-    for (u32 p = 0; p < (g_detail_wide ? 4u : 1u); ++p) {
+    u32 probes = g_detail_wide ? 4u : 1u;
+    for (u32 p = 0; p < probes; ++p) {
         DetailCell *e = &s_detail_cells[buf][(base + p * step) & 511u];
         const u32 age = s_detail_frame - e->frame;
-        if (!age) continue;
+        if (!age) {
+            if (p == 3 && !victim && g_cache_rescue) probes = 8;
+            continue;
+        }
         if (e->gen == s_nvc_gen && e->addr == addr && e->index == index &&
             e->x == x && e->z == z && e->level == level) {
             victim = e;
             break;
         }
         if (age > oldest) { oldest = age; victim = e; }
+    }
+    if (probes == 8) {
+        if (!victim) ++g_rescue_busy;
+        else ++g_rescue_detail;
     }
     if (victim && victim != &s_detail_cells[buf][base]) ++g_detail_alt;
     return victim;
@@ -651,7 +667,8 @@ static int detail_slot(DetailTag *tags, DetailTag key, u32 span, int *hit)
     int victim = -1;
     u32 oldest = 0;
     *hit = 0;
-    for (u32 probe = 0; probe < (!g_dense_cache ? 1u : g_detail_wide ? 8u : 4u); ++probe) {
+    u32 probes = !g_dense_cache ? 1u : g_detail_wide ? 8u : 4u;
+    for (u32 probe = 0; probe < probes; ++probe) {
         const u32 id = cache_probe(hash, probe, stride, span);
         u32 age = ~0u;
         int same = 1;
@@ -664,8 +681,13 @@ static int detail_slot(DetailTag *tags, DetailTag key, u32 span, int *hit)
                 same = 0;
             if (!same && age <= oldest) break;
         }
-        if (same) { *hit = 1; return (int)id; }
+        if (same) { if (probe >= 8) ++g_rescue_detail; *hit = 1; return (int)id; }
         if (age > oldest) { oldest = age; victim = (int)id; }
+        if (probe == 7 && victim < 0 && g_cache_rescue) probes = 16;
+    }
+    if (probes == 16) {
+        if (victim < 0) ++g_rescue_busy;
+        else ++g_rescue_detail;
     }
     return victim;
 }

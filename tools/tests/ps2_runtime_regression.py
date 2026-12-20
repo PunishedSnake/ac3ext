@@ -914,6 +914,14 @@ int main(void) {
     assert(!fl_patch(&w,36,-1));
     assert(s_patch_used==16 && s_fl_ns==1 && s_fl_strip[0][0].skip==16);
     assert(fl_mixed(36,36,1));
+    g_land_recovery=16;
+    s_fl_ns=FL_PATCH_STRIPS-3; s_patch_used=0;
+    assert(fl_attempt(0,0) && !fl_attempt(0,1) && !fl_attempt(1,0));
+    assert(g_land_presplit==2);
+    s_fl_ns=0; s_patch_used=FL_PATCH_VERTS-5;
+    assert(!fl_attempt(0,0));
+    g_land_recovery=0;
+    assert(fl_attempt(0,0));
     far_grid_changed(248,128);
     assert(s_edit_count>FL_EDITS);
 }

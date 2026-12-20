@@ -503,6 +503,9 @@ static void detail_lifetime(void)
         other->frame = 1;
     }
     assert(!detail_single(0, -32, 16, 42, 3, 2));
+    g_cache_rescue = 1;
+    assert(detail_single(0,-32,16,42,3,2) && g_rescue_detail);
+    g_cache_rescue = 0;
     assert(detail_single(1, -32, 16, 42, 3, 2));
     ++s_detail_frame;
     assert(detail_single(0, -32, 16, 42, 3, 2) == alt);
@@ -521,6 +524,12 @@ static void detail_lifetime(void)
     assert(!hit);
     for (int i = 0; i < NVC; ++i) tags[i].frame = key.frame;
     assert(detail_slot(tags, key, 16, &hit) == -1 && !hit);
+    g_cache_rescue=1;
+    assert(detail_slot(tags,key,16,&hit)==-1 && !hit);
+    u32 free_id=cache_probe((u32)key.x*17u+(u32)key.z*61u,8,16,16);
+    for (u32 j=0;j<16;++j) tags[free_id+j]=(DetailTag){0};
+    assert(detail_slot(tags,key,16,&hit)==(int)free_id && !hit);
+    g_cache_rescue=0;
     for (u32 pass=1;pass<=6;pass++) {
         tail_begin(0);
         key.frame=s_tail_pass[0];
@@ -558,6 +567,11 @@ int main(void)
     settings_defaults();
     const int base = dense_patch(0);
     const int wide = dense_patch(1);
+    g_cache_rescue = 1;
+    const int rescue = dense_patch(1);
+    printf("4-quad patch, pressure probes %d -> %d of 384\n",wide,rescue);
+    assert(rescue >= wide && g_rescue_near);
+    g_cache_rescue = 0;
     assert(base <= 256 && wide > base);
     printf("4-quad patch, pinned on replay out of 384: baseline %d, wide %d\n", base, wide);
     detail_lifetime();
