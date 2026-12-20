@@ -190,3 +190,10 @@ reclaim the slot. The memo checks the four source tile versions and
 the palette tile even within a field. In Images mode only the first
 12 cold rectangle requests per field search for new storage. Later
 requests use the full page. Zero restores the previous admission policy.
+
+Bit 4 uses the exact number of four-quad cells. Each size partitions
+a pin word into fixed disjoint lanes. A match still checks all tags.
+Bit 16 moves the map grid scan into mission setup. Bit 2 expands the
+near clipping guard and far side planes for models exceeding the old
+sphere. The bounds depend on geometry only. Defer all texture reads
+to the world pass. Both lists retire before a grid reset as before.

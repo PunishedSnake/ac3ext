@@ -167,6 +167,7 @@ static inline u32 fm_cycles(void)
 }
 
 static u32 s_grid, s_models, s_new_left, s_st_proj;
+static u8 s_map_used[512];
 static u16 s_index[256][256];          /* the map grid's tile models (read once per map) */
 
 /* the tile at map position (tx, tz) (0..255 inside the map, the border's
@@ -742,6 +743,7 @@ static void fl_repair(void)
         const u32 id = mem_r16(s_grid + 2 * pos) & 511u;
         if (s_index[z][x] == id) continue;
         s_index[z][x] = id;
+        s_map_used[id] = 1;
         s_edits[count++] = (u16)pos;
         for (u32 j = 0; j < 2; ++j)
             for (u32 k = 0; k < 2; ++k) {
@@ -800,14 +802,23 @@ static int fm_sync(void)
         for (u32 i = 0; i < 512; ++i) s_fm[i].state = 0, s_fm[i].addr = 0;
         memset(s_fl_h, 0, FM_CG * FM_CG * 4); memset(s_fl_c, 0, FM_CG * FM_CG * 4);   /* (level 1: the corners) */
         fl_reset();
-        for (u32 tz = 0; tz < 256; ++tz)
-            for (u32 tx = 0; tx < 256; ++tx) s_index[tz][tx] = (u16)((u32)mem_r16s(s_grid + 512 * tz + 2 * tx) & 511u);
+        memset(s_map_used, 0, sizeof s_map_used);
+        for (u32 tz = 0; tz < 256; ++tz) {
+            for (u32 tx = 0; tx < 256; tx += 2) {
+                const u32 at = s_grid + 512 * tz + 2 * tx;
+                const u32 pair = (s_grid & 3) ? mem_r16(at) | ((u32)mem_r16(at+2)<<16) : mem_r32(at);
+                s_index[tz][tx] = pair & 511u;
+                s_index[tz][tx+1] = (pair >> 16) & 511u;
+                s_map_used[pair & 511u] = s_map_used[(pair >> 16) & 511u] = 1;
+            }
+        }
     }
     return 1;
 }
 
 /* the map grid's tile models (index & 511, [z][x], 256 x 256) as kept here,
  * for far_terrain.c's tile picking; NULL if no map */
+const u8 *far_grid_models(void) { return s_map_used; }
 const u16 *far_grid_index(void) { return fm_sync() ? &s_index[0][0] : NULL; }
 
 /* A frustum plane along the row. A nearly parallel row has no crossing. */

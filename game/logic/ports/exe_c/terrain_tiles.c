@@ -142,11 +142,17 @@ u32 terrain_draw_tiles(u32 tiles, u32 models, u32 work)
          * inside the GS's coordinate range (TV_GUARD PS1 pixels from the
          * centre: 2x and 3x targets keep inside +-2047); only the tiles
          * around the camera keep the game's subdivided polygons. */
-        int vu_ok = (s32)originZ >= K_NEAR_VU_DEPTH;
+        extern s32 terrain_bound(u32 index, u32 addr);
+        s32 radius = K_TILE_REACH;
+        if (near_vu && (g_setting[SET_NATIVE_BATCH] & 2)) {
+            const s32 measured = terrain_bound(flags & 511u, model);
+            if (measured > radius) radius = measured;
+        }
+        int vu_ok = (s32)originZ >= K_NEAR_VU_DEPTH + radius - K_TILE_REACH;
         if (near_vu && !vu_ok && g_setting[SET_TERRAIN_DRAW]) {
-            const s32 z = (s32)originZ - K_TILE_REACH;
+            const s32 z = (s32)originZ - radius;
             if (z > 256) {
-                const s32 ax = AC3_ABS((s32)originX) + K_TILE_REACH, ay = AC3_ABS((s32)originY) + K_TILE_REACH;
+                const s32 ax = AC3_ABS((s32)originX) + radius, ay = AC3_ABS((s32)originY) + radius;
                 vu_ok = ax * proj_h < K_GUARD * z && ay * proj_h < K_GUARD * z;
             }
         }

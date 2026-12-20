@@ -431,10 +431,24 @@ static void detail_lifetime(void)
 {
     const NvCache tile = {-3, 7, 42, 1};
     int cached;
+    u32 rounded = 0, packed = 0;
     for (u32 n = 1; n <= 64; ++n) {
+        g_compact_spans = 0;
+        rounded += cache_span(n);
+        g_compact_spans = 1;
         const u32 span = cache_span(n);
-        assert(span * NVC_Q >= n && span <= 16 && !(span & (span - 1)));
+        packed += span;
+        for (u32 h = 0; h < NVC; ++h)
+            for (u32 p = 0; p < 8; ++p) {
+                u32 id = cache_probe(h, p, span, span);
+                assert(id+span <= NVC && (id&31)+span <= 32);
+                assert((id&31)%span == 0);
+                assert(__builtin_popcount(near_pin_mask(id,span)) == span);
+            }
+        assert(span * NVC_Q >= n && span <= 16 && span * NVC_Q - n < 4);
     }
+    printf("1..64 quad requests in four-quad cells %u -> %u\n",rounded,packed);
+    assert(packed == 544 && packed < rounded);
     for (u32 span = 1; span <= 16; span *= 2) {
         memset(s_nvc, 0, sizeof s_nvc);
         memset(s_nvc_pins, 0, sizeof s_nvc_pins);
@@ -605,6 +619,13 @@ int main(void)
     models_sync(1,2,3);
     assert(!s_model[1].addr && retired == 1);
     sparse_rows();
+    mem_w32(0x70004,0x70100);
+    mem_w32(0x70100,2);
+    mem_w32(0x70104,3000u | (4000u<<16));
+    mem_w32(0x70108,0); mem_w32(0x70110,0);
+    assert(terrain_bound(11,0x70000)==5004);
+    mem_w32(0x70104,0); ++g_map_generation;
+    assert(terrain_bound(11,0x70000)==4);
     packed_refs();
     coverage();
     bands();

@@ -204,6 +204,14 @@ u32 mission_init(void)
     }
     hud_marks_templates();
     world_setup();
+#ifdef AC3_NATIVE_PS2
+    /* The grid and model pointers are relocated now. Defer palette
+     * sampling until the first world pass has installed the flight CLUT. */
+    if (g_setting[SET_VIEW_DISTANCE] && (g_setting[SET_NATIVE_BATCH] & 16)) {
+        extern void terrain_prepare_grid(void);
+        terrain_prepare_grid();
+    }
+#endif
     {
         const u32 tbl = FRAME_AT(f, 0x48);
         for (u32 k = 0; k < 32; k += 4) mem_w32(tbl + k, mem_r32(0x800234F8u + k));

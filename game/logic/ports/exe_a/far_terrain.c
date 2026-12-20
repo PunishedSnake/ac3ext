@@ -221,9 +221,22 @@ static u32 s_nbands;
 #define NVC 512
 #define NVC_Q 4
 _Static_assert((NVC_Q * FAR_VU_QUAD_WORDS) % 4 == 0, "unaligned terrain REF");
+int g_compact_spans = 1;
+u32 g_compact_saved;
+/* Exact spans use fixed non-overlapping lanes within each pin word.
+ * Never match a suffix of a previous allocation as if it were its head. */
+static inline u32 cache_probe(u32 hash, u32 probe, u32 stride, u32 span)
+{
+    const u32 mix = hash + probe * 67u * stride;
+    if (!(span & (span - 1))) return mix & (NVC - 1) & ~(span - 1);
+    static const unsigned char lanes[17] = {0,32,16,10,8,6,5,4,4,3,3,2,2,2,2,2,2};
+    const u32 word = ((hash >> 5) + probe * 7) & 15;
+    return word * 32 + (((mix & 31) * lanes[span]) >> 5) * span;
+}
 static inline u32 cache_span(u32 count)
 {
     u32 span = 1;
+    if (g_compact_spans) return (count + NVC_Q - 1) / NVC_Q;
     while (span * NVC_Q < count) span *= 2;
     return span;
 }
@@ -249,7 +262,7 @@ static inline int cache_pinned(u32 cell)
     return ((s_nvc_pins[0][cell >> 5] | s_nvc_pins[1][cell >> 5]) >> (cell & 31)) & 1u;
 }
 
-/* Aligned power-of-two spans of 1..16 cells always fit one pin word. */
+/* cache_probe puts the complete span in one pin word. */
 static inline u32 near_pin_mask(u32 id, u32 span)
 {
     return ((1u << span) - 1u) << (id & 31);
@@ -269,7 +282,7 @@ static int near_cache_slot(NvCache key, u32 span, int *hit)
     int free_slot = -1;
     *hit = 0;
     for (u32 probe = 0; probe < probes; ++probe) {
-        const u32 id = (hash + probe * 67u * stride) & (NVC - 1) & ~(span - 1);
+        const u32 id = cache_probe(hash, probe, stride, span);
         u32 i = id;
         do {
             const NvCache *t = &s_nvc[i];
@@ -418,6 +431,7 @@ int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz)
         int hit;
         const int cell = near_cache_slot(key, span, &hit);
         if (cell >= 0) {
+            if (span & (span-1)) g_compact_saved += (span < 4 ? 4 : span < 8 ? 8 : 16) - span;
             u32 (*data)[FAR_VU_QUAD_WORDS] = s_near_data + cell * NVC_Q;
             if (!hit) {
                 ++g_near_miss;
@@ -636,7 +650,7 @@ static int detail_slot(DetailTag *tags, DetailTag key, u32 span, int *hit)
     u32 oldest = 0;
     *hit = 0;
     for (u32 probe = 0; probe < (!g_dense_cache ? 1u : g_detail_wide ? 8u : 4u); ++probe) {
-        const u32 id = (hash + probe * 67u * stride) & (NVC - 1) & ~(span - 1);
+        const u32 id = cache_probe(hash, probe, stride, span);
         u32 age = ~0u;
         int same = 1;
         for (u32 q = 0; q < span; ++q) {
@@ -696,6 +710,7 @@ static void vary_detail(FarVuTile *tile, u32 slot, u32 buf, u32 *end)
         int hit;
         const int id = detail_slot(tags[buf], key, span, &hit);
         if (id >= 0) {
+            if (span & (span-1)) g_compact_saved += (span < 4 ? 4 : span < 8 ? 8 : 16) - span;
             u32 (*data)[FAR_VU_QUAD_WORDS] = payload[buf] + id * NVC_Q;
             if (!hit) {
                 if (!tv_tile(x, z, index, m->addr)) return;
@@ -929,6 +944,55 @@ static inline u32 ft_cycles(void)
 #endif
 }
 
+/* Shared with the close pass. Vertical walls can be taller than the
+ * nominal sphere. Only inspect models actually referenced by this map. */
+typedef struct { u32 addr, generation; s32 radius; float side; } TerrainBound;
+static TerrainBound s_bounds[512];
+static float s_side_max = FT_TILE_REACH;
+u32 g_prewarm_models, g_pre_ticks;
+s32 terrain_bound(u32 index, u32 addr)
+{
+    TerrainBound *b = &s_bounds[index];
+    if (b->addr == addr && b->generation == g_map_generation && b->radius) return b->radius;
+    const u32 stream = mem_r32(addr + 4);
+    s32 n = mem_r32s(stream);
+    if (n > 255) n = 255;
+    float radial = 0, side = 0;
+    for (s32 i = 0; i < n; ++i) {
+        const u32 p = stream + 4 + 20u * (i / 3), xy = mem_r32(p + 4 * (i % 3));
+        const float x = (s16)xy, y = (s16)(xy >> 16), z = mem_r16s(p + 12 + 2 * (i % 3));
+        const float xz = x*x + z*z, dy = y + FT_TILE_MIDDLE;
+        if (xz + y*y > radial) radial = xz + y*y;
+        if (xz + dy*dy > side) side = xz + dy*dy;
+    }
+    *b = (TerrainBound){addr, g_map_generation, (s32)sqrtf(radial)+4, sqrtf(side)+4.0f};
+    return b->radius;
+}
+
+static void prepare_bounds(const u16 *grid, u32 models)
+{
+    static u32 generation, revision, table;
+    if (!grid || (generation == g_map_generation && revision == g_grid_revision && table == models)) return;
+    generation = g_map_generation; revision = g_grid_revision; table = models;
+    s_side_max = FT_TILE_REACH;
+    extern const u8 *far_grid_models(void);
+    const u8 *used = far_grid_models();
+    for (u32 i = 1; i < 512; ++i) if (used[i]) {
+        terrain_bound(i,mem_r32(models + 4*i));
+        if (s_bounds[i].side > s_side_max) s_side_max = s_bounds[i].side;
+        ++g_prewarm_models;
+    }
+}
+
+void terrain_prepare_grid(void)
+{
+    extern const u16 *far_grid_index(void);
+    const u32 t = ft_cycles();
+    const u16 *grid = far_grid_index();
+    if (g_setting[SET_NATIVE_BATCH] & 2) prepare_bounds(grid, mem_r32(mem_r32(G_WORLD)+588));
+    g_pre_ticks += ft_cycles() - t;
+}
+
 void far_terrain(u32 position, u32 rings, s32 near_cut)
 {
     const u32 t_start = ft_cycles();
@@ -943,6 +1007,9 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
      * model's address read once a frame, not once a tile */
     extern const u16 *far_grid_index(void);
     const u16 *gidx = far_grid_index();
+    const int bounded = (g_setting[SET_NATIVE_BATCH] & 2) != 0;
+    if (bounded) prepare_bounds(gidx, models);
+    const float row_bound = bounded ? s_side_max : FT_TILE_REACH;
     static u32 s_maddr[512], s_mframe[512], s_frame;
     ++s_frame;
 
@@ -1074,14 +1141,14 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
             clip_run(&lo, &hi, -r[2][0], -d0, -pick_from);
             /* sides: |vx| <= vz tan_x + reach sec_x, vx and vz at the tile middle */
             const float x0 = row.x, z0 = row.z;
-            const float m = FT_TILE_REACH * sec_x;
+            const float m = row_bound * sec_x;
             clip_run(&lo, &hi, r[0][0] - tan_x * r[2][0], x0 - tan_x * z0, m);
             clip_run(&lo, &hi, -r[0][0] - tan_x * r[2][0], -x0 - tan_x * z0, m);
             /* Reject whole offscreen spans in steep banks too. Retain the
              * padded endpoint tiles and exact per-tile tests below. */
             if (lo > hi) continue;
             const float y0 = row.y;
-            const float margin = FT_TILE_REACH * sec_y + 4.0f;
+            const float margin = row_bound * sec_y + 4.0f;
             clip_run(&lo, &hi, r[1][0] - tan_y * r[2][0], y0 - tan_y * z0, margin);
             clip_run(&lo, &hi, -r[1][0] - tan_y * r[2][0], -y0 - tan_y * z0, margin);
             if (lo > hi) continue;
@@ -1095,9 +1162,10 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
                 const float vx = r[0][0] * rx + r[0][1] * my + r[0][2] * rz;
                 const float vy = r[1][0] * rx + r[1][1] * my + r[1][2] * rz;
                 const float vz = r[2][0] * rx + r[2][1] * my + r[2][2] * rz;
-                if (fabsf(vx) > vz * tan_x + FT_TILE_REACH * sec_x || fabsf(vy) > vz * tan_y + FT_TILE_REACH * sec_y) continue;
                 const u32 index = gidx ? gidx[256 * (u32)border(tz) + (u32)border(tx)] : (u32)mem_r16s(grid + (u32)(512 * border(tz) + 2 * border(tx))) & 511u;
                 if (!index) continue;
+                const float extent = bounded && s_bounds[index].side > FT_TILE_REACH ? s_bounds[index].side : FT_TILE_REACH;
+                if (fabsf(vx) > vz * tan_x + extent * sec_x || fabsf(vy) > vz * tan_y + extent * sec_y) continue;
                 if (s_mframe[index] != s_frame) { s_mframe[index] = s_frame; s_maddr[index] = mem_r32(models + 4 * index); }
                 const FtModel *m = model_of(index, s_maddr[index]);
                 if (!m) {
