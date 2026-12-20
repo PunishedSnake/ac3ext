@@ -1,5 +1,102 @@
 # Handoff: taking over AC3ext development
 
+## Native renderer follow-up to 5be3d9d
+
+For Claude Opus 5.5. This is a test candidate. The earlier sections below
+describe earlier builds. The [renderer contract](RENDER_CONTRACT.md) applies.
+Use the same flight list, two terrain arenas, native GS backend and 30 Hz
+simulation. Never enable g_native_links or g_sky_records globally to remove
+a fallback. Both switches remain off.
+
+### What drove the changes
+
+The supplied AC3LOG(6).TXT contains more than one session. In the 5be3d9d
+Pages / 4x session a city window of 158 flight samples had view+draw
+p50/95/99 floors of 15/17/18 ms and a 21,133 us peak. That window sent
+114,828 tiles in 103,247 groups, with zero GS readbacks and zero terrain
+mip requests. The later 84-sample window peaked at 51,899 us. The build
+peak included 40,996 us in far terrain, 3,228 us setup+near and 2,624 us
+secondary+palette. Cumulative tail traffic reached 45,566 attempts and
+700,689 copied quads. Counts are cumulative unless the log says otherwise.
+These are baseline readings from the emulator. They cannot establish
+PS2 speed or an improvement from these commits.
+
+In the 00:36:46 GS capture an angular wedge around (281,274) followed the
+sky with untextured alpha 128 strips, always-pass Z, writes masked, like
+FAR_MESH_PRIM. This implicates distant coverage. A GS dump cannot identify
+the original CPU tile, test camera motion or run new EE code. Check both
+the bake and the finished grid on the same canyon route. The companion
+00:35:45 night capture is a city/HUD reference.
+
+### How to isolate changes
+
+Use decimal AC3EXT.CFG settings. Keep render_batch=127 and native_batch=31
+for the candidate. Pages is texcache=0. Keep the seam correction and
+existing view distance. Reboot after changing settings. native_batch=0
+disables the following five policies while keeping the shared code,
+instrumentation and VU packet format. Use 5be3d9d for the original binary.
+
+| Stage | Disable only this feature | Changes and outstanding work |
+| --- | --- | --- |
+| L | native_batch=29 | far_mesh.c tracks mixed coverage in both directions. Split baked runs for independent banks and indexed multi-height faces, suppress coarse morph there, keep diagonals stable through direction reversal and use a 0.045 axis deadband. Guard near/side rejection with model bounds. Check topology patch/fallback/full counters, bends, LOD seams, edited maps, border repeats, low passes, cold bake and fades. Towering duplicate XZ points over 512 units apart are a heuristic. Nonvertical banks still use sampled corners. Overflow can fall back to coarse cells. |
+| M | native_batch=30 | mipmaps=1 can build three PSMT4 chains per free slot in Pages. Protect pending pages and source versions. One new chain attempt per field. After 12 cold Images attempts per field, use full pages for later misses. Check pressure, deferred/missing levels, churn, palette animation, screen copies and HUD. Images performance remains unmeasured. |
+| N | render_batch=125 | Different vertex counts can share one VU1 transform when payload format, fade and VU limits match. Additional origins carry integer W, with prefix offsets for REF destinations and quad indices. Rebuild vu1_far.vsm and gs_vu1_far.c together. Compare mixed joins and fence waits. Preserve arena ownership, format and fade barriers. More overlap requires execution traces. |
+| O | native_batch=27 for compact allocation or 15 for preload | Allocate exact spans, retain matching untouched overflow on the same retired buffer, compare fresh varied words in scripted builds. Check tail saved, bad, spills, setup, far and first-flight cost. Mission setup warms the grid and optional bounds. Palette-dependent work waits for world setup. Revisit secondary and cold passes if spikes persist. |
+| P | native_batch=23 | HUD and bracket spans publish address order once. Check every link before submission, resolve late payloads at consumption and follow the live tail. A splice falls back before drawing. Direct state and terminated polylines avoid assembly. submit_shape is shared. Check changed runs, late edits, DMA hooks, replay and menus. The span directory is a verified acceleration of the live list. The legacy list still has final authority. |
+| Q | smooth_sky=0 | Opt in with smooth_sky=1 to redistribute dark ramp width by RGB change in sky space. Endpoints, original colours, draw order and flash attenuation stay intact. Check horizon rolls, fog, sun, alpha transitions and flashes. This cannot recover precision lost to framebuffer quantization. |
+
+### D through K and compatibility boundary
+
+D and P now share typed dispatch for polygons and rectangles. Streaming,
+wraps, image payloads, transfer effects and variable commands still require
+the decoder. E and F retain packed MMI and native terrain transforms.
+G retains the fixed arithmetic, model lighting cache and general GTE for
+dynamic commands and observable game results. H and M share the page and
+image owner tables. I and N share VIF capacity and retirement rules.
+J retains disjoint-only palette motion within one entry. K adds mixed
+joins, cache pressure, tail reuse, topology and ordered submission counts.
+Buffered commands include state. Check actual software counts separately.
+
+Continue producer conversion in retained templates, menus, effects, sky
+and replay only after tracing writers and last edits. Preserve guest RAM
+identity for hooks and captures. Keep the software draws, VRAM and readback
+paths that service masks, transfers, framebuffer reads and unsupported
+targets until exact comparisons cover them. A zero-readback flight window
+does not cover transitions. Do not fork another renderer.
+
+### Verification and next run
+
+Linux selftest.py and six standalone host tests passed. ASan and UBSan
+also passed on the six tests and ps2_runtime_regression.py. The allocation
+fixture for requests of 1..64 quads used 544 four-quad cells versus 684
+with rounded spans. HUD fast/ordinary walks matched all 1 MiB of software
+VRAM for the intact and late-insertion cases. Synthetic fixtures exercise
+vertical faces, empty cells, lane eviction and pinning, variable counts,
+tail overwrite, timing and ramp boundaries. No new console, live PCSX2 or
+retail A/B measurement was available when writing this section.
+
+With a prepared game, configured PCSX2 with BIOS and a display or Xvfb,
+source tools/tests/harness/env.sh and set SCRIPT to the scripted ELF.
+Use new output directories for each invocation.
+
+```sh
+python3 tools/tests/selftest.py
+python3 tools/tests/harness/render_ab.py "$SCRIPT" "$SCRIPT" ab4 --native 0 28
+python3 tools/tests/harness/render_ab.py "$SCRIPT" "$SCRIPT" ab8 --native 0 28 --distance 8x
+python3 tools/tests/harness/render_ab.py "$SCRIPT" "$SCRIPT" abvu --batch 125 127 --native 28 28
+```
+
+These comparisons require matching RAM, VRAM and targets. Isolate
+intentional topology and mip differences separately with masks 28/30 and
+28/29. Inspect differing targets, then test 31 on hardware and PCSX2.
+Run the city, canyon and open water with repeated turns, dives and fire.
+Check menu idle colours, load, aircraft selection, HUD, cockpit, radar,
+afterburner, replay, transitions, waterline, clipping and fades. Compare
+like scenes/settings and separate loading from steady samples. Use normal
+builds for timings, scripted for checks. Report missed blanks, total frame
+time, view+draw percentiles, spills and peak allocation. Target 33.33 ms
+for the whole 4x frame. Keep physics at 30 Hz.
+
 ## Renderer batch on top of 48486df
 
 For Claude Opus 5.5 and the next hardware pass. Use the existing renderer
