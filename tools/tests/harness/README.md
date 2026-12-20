@@ -63,3 +63,12 @@ counter does not exercise the proposed path.
 
     python3 -m unittest discover -s tools/tests/harness
     python3 tools/tests/harness/render_routes.py AC3LOG.TXT > routes.csv
+
+Use `--cache 0 1 --mips 0 0` for Pages versus Images without mip levels.
+Use `--cache 1 1 --mips 1 1 --recovery 0 4` to isolate the Images budget
+on the same flight. Select an enhanced scene. The legacy control always
+uses Pages without levels. The log must confirm the cache on each side.
+For live palette traffic, compare recovery 0 and 64 with native_batch=30.
+Check inline_single against the change in buf_upload. The first is a
+subset of inline_upload. The image counts are separate platform calls.
+Missing counters from older builds remain blank.

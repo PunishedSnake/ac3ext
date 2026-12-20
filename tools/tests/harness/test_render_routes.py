@@ -29,6 +29,9 @@ class Routes(unittest.TestCase):
         self.assertEqual(len(rows), 3)
         self.assertNotIn("direct", rows[0])
         self.assertEqual(rows[1]["arithmetic"], 5)
+        for key in ("inline_upload", "inline_single", "inline_stream", "image_load", "image_busy",
+                    "rescue_near", "rescue_detail", "bypass"):
+            self.assertEqual(rows[1][key], 5)
         self.assertEqual(rows[1]["words_saved"], 120)
         self.assertEqual(rows[1]["active_p95_ms"], 5)
         self.assertNotIn("direct", rows[2])

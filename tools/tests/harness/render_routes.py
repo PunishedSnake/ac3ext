@@ -27,7 +27,14 @@ for _, _, names in CUMULATIVE:
 
 
 REQUIRED = set(COLUMNS[12:])
-COLUMNS.extend(KINDS[2].split())
+OPTIONAL = (
+    KINDS,
+    ("inline cumulative uploads/single/stream ", "", "inline_upload inline_single inline_stream"),
+    ("image cumulative load/store/move/clear/busy ", "", "image_load image_store image_move image_clear image_busy"),
+    ("terrain rescue cumulative near/detail/busy/patch bypass ", "", "rescue_near rescue_detail rescue_busy bypass"),
+)
+for _, _, names in OPTIONAL:
+    COLUMNS.extend(names.split())
 
 
 def windows(lines):
@@ -54,7 +61,7 @@ def windows(lines):
         if match:
             key = {"view+draw":"build", "active submit":"active", "OT":"ot"}[match[1]]
             row[key + "_p95_ms"] = int(match[4])
-        for prefix, separator, names in (*CUMULATIVE, KINDS):
+        for prefix, separator, names in (*CUMULATIVE, *OPTIONAL):
             if prefix in line:
                 data = line.split(prefix, 1)[1].strip()
                 if separator:

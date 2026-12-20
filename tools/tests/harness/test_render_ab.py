@@ -20,6 +20,11 @@ class Comparison(unittest.TestCase):
         self.assertEqual(config("legacy", 8)["mipmaps"], "0")
         self.assertEqual(config("fire", 8)["research_mission"], "9")
 
+    def test_image_selection(self):
+        for scene, pair in [("fire", ("1", "1")), ("legacy", ("0", "0"))]:
+            cfg = dict(arg.split("=", 1) for arg in settings(scene, "4x", 127, 31, cache=1)[1::2])
+            self.assertEqual((cfg["texcache"], cfg["mipmaps"]), pair)
+
     def test_actual_load(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp)
@@ -35,6 +40,10 @@ class Comparison(unittest.TestCase):
                 (out/"AC3LOG.TXT").write_text(text)
                 return validate(out, 6500, 127, 30, mips=0, recovery=2, mission=28)
             self.assertEqual(check(msg), [target])
+            (out/"AC3LOG.TXT").write_text(msg.replace("texcache 0", "texcache 1"))
+            self.assertEqual(validate(out, 6500, 127, 30, cache=1, mips=0, mission=28), [target])
+            with self.assertRaisesRegex(ValueError, "texcache"):
+                validate(out, 6500, 127, 30, cache=1)
             for bad in (msg.replace("mipmaps 0", "mipmaps 1"), msg.replace("texcache 0", "texcache 1"),
                         msg.replace("recovery 2", "recovery 0"), msg.replace("sky 0", "sky 1"),
                         msg.replace("id 28", "id 3"), msg + "renderer mission id 3\n",

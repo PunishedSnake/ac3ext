@@ -18,7 +18,7 @@ SCENES.update(start=6800, river=6700, mesa=6500)
 LEGACY = "texcache terrain_variety mipmaps terrain_draw far_detail".split()
 
 
-def settings(scene, distance, batch=None, native=None, *, mips=None, sky=0, recovery=None, mission=None):
+def settings(scene, distance, batch=None, native=None, *, mips=None, sky=0, recovery=None, mission=None, cache=None):
     cfg = dict(line.split("=", 1) for line in (HERE/"user.cfg").read_text().splitlines()
                if "=" in line and not line.startswith("#"))
     cfg.update(language="0", language_menu="0", view_distance={"4x":"1", "8x":"2", "16x":"3"}[distance])
@@ -26,6 +26,8 @@ def settings(scene, distance, batch=None, native=None, *, mips=None, sky=0, reco
         cfg.update(render_batch=str(batch), smooth_sky="0", texcache="0", mipmaps="1",
                    terrain_draw="1", terrain_variety="2", far_detail="1",
                    ground_detail="0" if scene == "legacy" else "1")
+    if cache is not None:
+        cfg["texcache"] = str(cache)
     if mission is not None:
         cfg["research_mission"] = str(mission + 1)
     if native is not None:
@@ -41,7 +43,7 @@ def settings(scene, distance, batch=None, native=None, *, mips=None, sky=0, reco
     return [arg for k, v in cfg.items() for arg in ("--set", k+"="+v)]
 
 
-def validate(out, field, batch=None, native=None, *, mips=None, sky=0, recovery=None, mission=None):
+def validate(out, field, batch=None, native=None, *, mips=None, sky=0, recovery=None, mission=None, cache=None):
     log = (out/"pcsx2.log").read_text(errors="replace")
     if batch is not None:
         if (out/"AC3LOG.TXT").exists():
@@ -57,10 +59,11 @@ def validate(out, field, batch=None, native=None, *, mips=None, sky=0, recovery=
         applied = re.findall(r"settings: native_batch (\d+)", log)
         if not applied or any(mask != str(native) for mask in applied):
             raise ValueError(f"unconfirmed native_batch {native} in {out}")
-    if mips is not None:
+    if mips is not None or cache is not None:
         applied = re.findall(r"settings: texcache (\d+) mipmaps (\d+)", log)
-        if not applied or any(pair != ("0", str(mips)) for pair in applied):
-            raise ValueError(f"unconfirmed Pages/mipmaps {mips} in {out}")
+        expected = (str(0 if cache is None else cache), str(1 if mips is None else mips))
+        if not applied or any(pair != expected for pair in applied):
+            raise ValueError(f"unconfirmed texcache/mipmaps {expected} in {out}")
     if recovery is not None:
         applied = re.findall(r"settings: render_recovery (\d+)", log)
         if not applied or any(value != str(recovery) for value in applied):
@@ -103,15 +106,17 @@ def run_pair(args):
         field = SCENES[scene]
         script = HERE/"scripts"/("TESTPAD_" + ("thr2" if scene=="legacy" else scene) + ".txt")
         targets = []
-        masks = args.batch or ((127, 127) if args.native or args.mips or args.sky or args.recovery or args.mission_id is not None else (None, None))
+        overridden = args.native or args.mips or args.sky or args.cache or args.recovery or args.mission_id is not None
+        masks = args.batch or ((127, 127) if overridden else (None, None))
         for label, elf, mask in (("base",args.base,masks[0]), ("candidate",args.candidate,masks[1])):
             side = int(label == "candidate")
             native = (args.native or (None, None))[side]
             extra = dict(mission=args.mission_id, mips=(args.mips or (None, None))[side],
+                         cache=(args.cache or (None, None))[side],
                          sky=(args.sky or (0, 0))[side],
                          recovery=(args.recovery or (None, None))[side])
-            if scene == "legacy" and args.mips:
-                extra["mips"] = 0
+            if scene == "legacy" and (args.mips or args.cache):
+                extra.update(mips=0, cache=0)
             overrides = settings(scene, args.distance, mask, native, **extra)
             out = root/scene/label
             out.mkdir(parents=True)
@@ -154,9 +159,9 @@ if __name__ == "__main__":
                    help="compare native_batch masks (0..127; 32, 64 the older land and mip rules), default render_batch 127")
     p.add_argument("--batch", type=int, nargs=2, metavar=("BASE", "CANDIDATE"),
                    help="compare two render_batch masks (0..127) with Pages and smooth sky off")
-    for name in ("mips", "sky"):
+    for name in ("mips", "sky", "cache"):
         p.add_argument("--" + name, type=int, nargs=2, choices=(0, 1),
-                       metavar=("BASE", "CANDIDATE"), help="override each side in Pages mode")
+                       metavar=("BASE", "CANDIDATE"), help="override each side. Cache 0 selects Pages, 1 selects Images. Legacy always uses Pages without levels")
     p.add_argument("--recovery", type=int, nargs=2, metavar=("BASE", "CANDIDATE"))
     p.add_argument("--timeout", type=int, default=600)
     try:
