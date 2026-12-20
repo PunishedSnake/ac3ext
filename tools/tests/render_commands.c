@@ -99,6 +99,8 @@ int main(void){
     compare(0);
     compare(1);
     assert(g_ordered_lines==4 && g_ordered_runs==1 && g_ordered_changed==1);
+    assert(g_buffered_kind[1]==2 && g_buffered_kind[2]==4 && g_buffered_kind[3]==2);
+    assert(g_buffered_kind[7]==7 && g_render_route[1]==15);
     puts("Ordered HUD and late splice matched both 1 MiB VRAM references");
 }
 uint32_t prof_now(void){return 0;}

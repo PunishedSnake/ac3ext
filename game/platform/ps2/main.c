@@ -235,6 +235,10 @@ static void on_field(void)
         extern uint32_t g_render_route[6], g_geometry_route[10];
         rt_log("render cumulative direct/buffered/borrowed words %u/%u/%u software polygon/rect/line %u/%u/%u\n",
                g_render_route[0], g_render_route[1], g_render_route[5], g_render_route[2], g_render_route[3], g_render_route[4]);
+        extern uint32_t g_buffered_kind[8];
+        rt_log("buffered cumulative control/poly/line/rect/copy/upload/read/state %u/%u/%u/%u/%u/%u/%u/%u\n",
+               g_buffered_kind[0], g_buffered_kind[1], g_buffered_kind[2], g_buffered_kind[3],
+               g_buffered_kind[4], g_buffered_kind[5], g_buffered_kind[6], g_buffered_kind[7]);
         rt_log("geometry cumulative slow ops/model groups/light vertices/reused/terrain origins %u/%u/%u/%u/%u\n",
                g_geometry_route[0], g_geometry_route[1], g_geometry_route[2], g_geometry_route[3], g_geometry_route[4]);
         rt_log("geometry cumulative vectors/depths/cued vertices/general constants/vector arithmetic %u/%u/%u/%u/%u\n",

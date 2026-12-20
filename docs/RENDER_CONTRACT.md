@@ -310,3 +310,10 @@ Recovery bit 32 requires smooth_sky=1. Weight absolute R/G/B changes
 to its neighbour. No palette, fog or primitive changes. For geometry
 comparisons use the mission id, last far camera, Q12 direction and tick.
 The camera is a view sample, not the player spawn.
+
+The buffered command counters classify completed parser commands by
+bits 31..29 of the first word. Their sum modulo 2^32 must equal buffered
+in logging builds. Continuation and pixel words are data. The CSV reader
+resets across boot separators and leaves missing historical classes blank.
+A scripted mission override must log the requested internal mission ID.
+A missing or mismatched load invalidates the run before image comparison.

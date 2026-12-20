@@ -13,10 +13,12 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 GOLD = HERE.parent / "golden_frames.py"
 SCENES = {"turn": 7300, "dive": 7100, "fire": 7900, "legacy": 6860}
+DEFAULT_SCENES = tuple(SCENES)
+SCENES.update(start=6800, river=6700, mesa=6500)
 LEGACY = "texcache terrain_variety mipmaps terrain_draw far_detail".split()
 
 
-def settings(scene, distance, batch=None, native=None, *, mips=None, sky=0, recovery=None):
+def settings(scene, distance, batch=None, native=None, *, mips=None, sky=0, recovery=None, mission=None):
     cfg = dict(line.split("=", 1) for line in (HERE/"user.cfg").read_text().splitlines()
                if "=" in line and not line.startswith("#"))
     cfg.update(language="0", language_menu="0", view_distance={"4x":"1", "8x":"2", "16x":"3"}[distance])
@@ -24,6 +26,8 @@ def settings(scene, distance, batch=None, native=None, *, mips=None, sky=0, reco
         cfg.update(render_batch=str(batch), smooth_sky="0", texcache="0", mipmaps="1",
                    terrain_draw="1", terrain_variety="2", far_detail="1",
                    ground_detail="0" if scene == "legacy" else "1")
+    if mission is not None:
+        cfg["research_mission"] = str(mission + 1)
     if native is not None:
         cfg["native_batch"] = str(native)
     if recovery is not None:
@@ -37,7 +41,7 @@ def settings(scene, distance, batch=None, native=None, *, mips=None, sky=0, reco
     return [arg for k, v in cfg.items() for arg in ("--set", k+"="+v)]
 
 
-def validate(out, field, batch=None, native=None, *, mips=None, sky=0, recovery=None):
+def validate(out, field, batch=None, native=None, *, mips=None, sky=0, recovery=None, mission=None):
     log = (out/"pcsx2.log").read_text(errors="replace")
     if batch is not None:
         if (out/"AC3LOG.TXT").exists():
@@ -45,6 +49,10 @@ def validate(out, field, batch=None, native=None, *, mips=None, sky=0, recovery=
         applied = re.findall(r"settings: render_batch (\d+) smooth_sky (\d+)", log)
         if not applied or any(pair != (str(batch), str(sky)) for pair in applied):
             raise ValueError(f"unconfirmed batch {batch} in {out}")
+    if mission is not None:
+        loaded = re.findall(r"renderer mission id (-?\d+)", log)
+        if not loaded or any(int(msn) != mission for msn in loaded):
+            raise ValueError(f"unconfirmed mission {mission} in {out}")
     if native is not None:
         applied = re.findall(r"settings: native_batch (\d+)", log)
         if not applied or any(mask != str(native) for mask in applied):
@@ -91,15 +99,15 @@ def run_pair(args):
         raise ValueError("output must be outside AC3_GAME")
     root.mkdir(parents=True, exist_ok=False)
     bad = []
-    for scene in args.scene or SCENES:
+    for scene in args.scene or DEFAULT_SCENES:
         field = SCENES[scene]
         script = HERE/"scripts"/("TESTPAD_" + ("thr2" if scene=="legacy" else scene) + ".txt")
         targets = []
-        masks = args.batch or ((127, 127) if args.native or args.mips or args.sky or args.recovery else (None, None))
+        masks = args.batch or ((127, 127) if args.native or args.mips or args.sky or args.recovery or args.mission_id is not None else (None, None))
         for label, elf, mask in (("base",args.base,masks[0]), ("candidate",args.candidate,masks[1])):
             side = int(label == "candidate")
             native = (args.native or (None, None))[side]
-            extra = dict(mips=(args.mips or (None, None))[side],
+            extra = dict(mission=args.mission_id, mips=(args.mips or (None, None))[side],
                          sky=(args.sky or (0, 0))[side],
                          recovery=(args.recovery or (None, None))[side])
             if scene == "legacy" and args.mips:
@@ -139,6 +147,7 @@ if __name__ == "__main__":
     for name in ("base","candidate","out"):
         p.add_argument(name, type=Path)
     p.add_argument("--scene", action="append", choices=SCENES)
+    p.add_argument("--mission-id", type=int, help="internal renderer mission id from AC3LOG, both scripted builds must confirm the load")
     p.add_argument("--distance", choices=("4x","8x","16x"), default="4x",
                    help="enhanced scenes only. Use 8x for the handoff stress test")
     p.add_argument("--native", type=int, nargs=2, metavar=("BASE", "CANDIDATE"),
@@ -152,6 +161,8 @@ if __name__ == "__main__":
     p.add_argument("--timeout", type=int, default=600)
     try:
         args = p.parse_args()
+        if args.mission_id is not None and not 0 <= args.mission_id < 60:
+            p.error("mission id must be in 0..59")
         if args.native and any(mask < 0 or mask > 127 for mask in args.native):
             p.error("each native mask must be in 0..127")
         if args.batch and any(mask < 0 or mask > 127 for mask in args.batch):

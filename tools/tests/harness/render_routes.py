@@ -16,6 +16,8 @@ CUMULATIVE = (
     ("geometry cumulative vectors/depths/cued vertices/general constants/vector arithmetic ", "",
      "vectors depths cued general arithmetic"),
 )
+KINDS = ("buffered cumulative control/poly/line/rect/copy/upload/read/state ", "",
+         "buf_control buf_poly buf_line buf_rect buf_copy buf_upload buf_read buf_state")
 COST = re.compile(r"flight (view\+draw|active submit|OT) n=(\d+) p50/95/99 floor ms "
                   r"\(32\+\) (\d+)/(\d+)/(\d+) peak us (\d+)")
 COLUMNS = ("field phase vu ee strip_quads words_saved palette_moves memo_hits memo_misses "
@@ -24,10 +26,17 @@ for _, _, names in CUMULATIVE:
     COLUMNS.extend(names.split())
 
 
+REQUIRED = set(COLUMNS[12:])
+COLUMNS.extend(KINDS[2].split())
+
+
 def windows(lines):
     last = None
     row = None
     for line in lines:
+        if "==== AC3ext boot ====" in line:
+            last = row = None
+            continue
         match = FIELD.search(line)
         if match:
             field = int(match[1])
@@ -45,7 +54,7 @@ def windows(lines):
         if match:
             key = {"view+draw":"build", "active submit":"active", "OT":"ot"}[match[1]]
             row[key + "_p95_ms"] = int(match[4])
-        for prefix, separator, names in CUMULATIVE:
+        for prefix, separator, names in (*CUMULATIVE, KINDS):
             if prefix in line:
                 data = line.split(prefix, 1)[1].strip()
                 if separator:
@@ -55,14 +64,18 @@ def windows(lines):
                     raise ValueError(f"short counter record at field {field}")
                 totals.update(zip(names.split(), map(int, values)))
         if "pack reads/seeks " in line:
-            if "vu" not in row or not set(COLUMNS[12:]).issubset(totals):
+            if "vu" not in row or not REQUIRED.issubset(totals):
                 last = row = None
                 continue
+            if "buf_control" in totals:
+                classified = sum(totals[k] for k in KINDS[2].split()) & 0xffffffff
+                if classified != totals["buffered"]:
+                    raise ValueError(f"inconsistent buffered counts at field {field}")
             # A partial log may start mid-flight. Leave unknown deltas blank.
             if field in (0, 600) and last is None:
                 row.update(totals)
             elif last and field == last[0] + 600:
-                row.update({k: (v - last[1][k]) & 0xffffffff for k, v in totals.items()})
+                row.update({k: (v - last[1][k]) & 0xffffffff for k, v in totals.items() if k in last[1]})
             last = (field, totals)
             yield row
             row = None

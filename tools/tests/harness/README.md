@@ -39,3 +39,27 @@ compared with a reference run of the same build config. Legacy mode keeps
 the EE near its field budget, so a speed-up in code it shares (sound, the
 GTE) moves its frames by a field or so: record the reference again after
 such a change, from a build checked by other means.
+
+## Recovery comparisons
+
+Use the log from **Ghosts of the Past** in Mission Simulator to identify
+the internal number printed as `renderer mission id`. Set MSN to that
+number. The harness adds one for research_mission. An alternative mission
+is only a control. A scripted load still needs the matching route and
+a check of the camera at the radio cue. Ensure the private game folder
+has no stale STARTPOS.TXT when comparing the normal start.
+
+    python3 tools/tests/harness/render_ab.py "$ELF" "$ELF" /tmp/ac3-bank \
+        --scene start --mission-id "$MSN" --native 30 30 --mips 0 0 --recovery 0 1
+
+Use fresh output directories for each experiment. The additional scenes
+start, river and mesa sample fields 6800, 6700 and 6500 respectively.
+The four original scenes remain the default. The new mission and recovery
+options require both builds to print the new log lines. Use the same
+scripted ELF for the two settings. Leave the options out for older ELFs.
+The comparison fails on any changed target, including an intended visual
+change. Inspect the affected coordinates. A match with a zero activity
+counter does not exercise the proposed path.
+
+    python3 -m unittest discover -s tools/tests/harness
+    python3 tools/tests/harness/render_routes.py AC3LOG.TXT > routes.csv

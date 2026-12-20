@@ -105,6 +105,7 @@ static uint32_t s_cmd[16];
 int g_direct_packets = 1;
 int g_ordered_queue = 1;
 uint32_t g_ordered_state, g_ordered_lines, g_ordered_runs, g_ordered_changed;
+uint32_t g_buffered_kind[8];  /* high three opcode bits, completed commands only */
 uint32_t g_render_route[6]; /* direct, buffered, polygon, rect, line, words */
 
 static int      s_cmd_len, s_cmd_need;
@@ -242,6 +243,9 @@ static void exec_gp0(void)
 #endif
     PROF_D(uint32_t t0 = prof_now(); uint32_t op = s_cmd[0] >> 24;)
     ++g_render_route[1];
+#ifndef AC3_NO_LOG
+    ++g_buffered_kind[s_cmd[0] >> 29];
+#endif
     exec_gp0_impl(s_cmd);
     PROF_D(int c = op < 0x20 ? 0 : op < 0x40 ? 1 : op < 0x60 ? 2 : op < 0x80 ? 3 : op < 0xE0 ? 4 : 5;
            g_gp0_cyc[c] += prof_now() - t0; g_gp0_cnt[c]++;)
