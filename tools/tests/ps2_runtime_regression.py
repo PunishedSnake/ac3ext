@@ -1158,12 +1158,32 @@ static struct { int valid, slot; } s_tmemos[1];
 static int slot_span(int d) { return 1; }
 static uint32_t s_use_clock, s_imgc_epoch, s_clut_frame;
 static uint64_t pinned_slots;
+static uint32_t s_frame_clock[8], s_frame_no;
+static inline uint32_t clock_frames_ago(unsigned n) { return s_frame_clock[(s_frame_no - n + 1) & 7]; }
 """ + region(image, "#define IMGC_N", "/* rectangles that changed")
-        + region(image, "static inline void imgc_free(", "/* the page cache takes")
+        + region(image, "/* why the next mip records go", "/* the page cache takes")
         + region(image, "static inline int imgc_pinned(", "/* the texture shape") + r"""
 int main(void)
 {
     int pos[3];
+    {   /* stable lanes: a base page drawn last frame is not taken for mip
+         * lanes (it would come back later in the frame and push the lanes
+         * out again); idle for MIP_IDLE_FRAMES it is; the old rule took it */
+        for (int i = 0; i < 4; ++i) s_slots[i] = (TexSlot){ .valid = 1, .tpx = 64 * i, .tpy = 0, .head = i, .depth = 0, .used = 100 + i };
+        for (unsigned f = 0; f < 8; ++f) s_frame_clock[f] = 50 + 10 * f;   /* (frame starts: 50 .. 120) */
+        s_frame_no = 7; s_clut_frame = 120; s_use_clock = 130;               /* (all four drawn within the last frames) */
+        g_mip_stable = 1;
+        assert(!mip_lane(pos));
+        g_mip_stable = 0;
+        assert(mip_lane(pos) && s_slots[pos[0] / 128].tpx == -2);
+        g_mip_stable = 1;
+        for (int i = 0; i < 4; ++i) s_slots[i] = (TexSlot){ .valid = 1, .tpx = 64 * i, .tpy = 0, .head = i, .depth = 0, .used = 100 + i };
+        s_slots[2].used = 40;                                                /* (idle since before the oldest frame kept) */
+        assert(mip_lane(pos) && pos[0] / 128 == 2);
+        for (int i = 0; i < 512; ++i) if (s_img_owner[i]) imgc_free(&s_imgc[s_img_owner[i] - 1]);
+        memset(s_slots, 0, sizeof s_slots); memset(s_frame_clock, 0, sizeof s_frame_clock);
+        s_frame_no = 0; s_clut_frame = s_use_clock = 0;
+    }
     for(int lane=0;lane<12;lane++) {
         assert(mip_lane(pos));
         for(int k=0;k<3;k++) {
@@ -1176,6 +1196,19 @@ int main(void)
     }
     assert(!mip_lane(pos));
     s_img_frame=3; pinned_slots=15;
+    assert(!mip_lane(pos));
+    /* a lane idle 3 frames: the old rule hands it on, the stable one keeps
+     * it until MIP_IDLE_FRAMES have passed */
+    pinned_slots=14; assert(!mip_lane(pos));
+    g_mip_stable=0; pinned_slots=15; assert(!mip_lane(pos));
+    pinned_slots=14; assert(mip_lane(pos) && pos[0]<128);
+    g_mip_stable=1;
+    for(int k=0;k<3;k++) {
+        int id=36+k, size=32>>(2*k);
+        s_imgc[id]=(ImgEnt){.valid=1,.depth=8,.off=pos[k],.order=5-2*k};
+        owner_fill(pos[k],size,id+1); mip_link(id);
+    }
+    s_img_frame=MIP_IDLE_FRAMES+1; pinned_slots=15;
     assert(!mip_lane(pos));
     pinned_slots=14; assert(mip_lane(pos) && pos[0]<128);
     for(int i=0;i<36;i++) if(s_imgc[i].valid) imgc_free(&s_imgc[i]);

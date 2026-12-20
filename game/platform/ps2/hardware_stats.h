@@ -39,7 +39,12 @@ struct hardware_stats {
     uint32_t prefetch_queued, prefetch_hits, prefetch_late, prefetch_errors, prefetch_max;
     uint32_t model_ee, strip_quads, palette_moves, page_hits, page_misses;
     uint32_t model_vu, native_peak, native_in, native_drawn, terrain_converted;
-    uint32_t mip_asks, mip_builds[3], mip_pairs, mip_pages, mip_kept_lost, mip_missing, mip_deferred;   /* terrain page mip levels asked for; built: new, page or palette changed, evicted (gs_imgcache.c) */
+    uint32_t mip_asks, mip_builds[3], mip_pairs, mip_pages, mip_kept_lost, mip_missing, mip_deferred;
+    /* (Stage M attribution, gs_imgcache.c: why mip levels went; readbacks and
+     * raw image tile reads made while building levels, by the read that made
+     * them; base pages turned into mip slots) */
+    uint32_t mip_free[5];             /* cold lane taken, slot dropped for a base page, image allocation, reset/other, invalidated */
+    uint32_t mip_conv_pages, mip_rb_palette, mip_rb_page, mip_vt_palette, mip_vt_page, vt_reads, vt_fb_reads;   /* terrain page mip levels asked for; built: new, page or palette changed, evicted (gs_imgcache.c) */
 };
 extern struct hardware_stats hw_stats;
 uint32_t prof_now(void);

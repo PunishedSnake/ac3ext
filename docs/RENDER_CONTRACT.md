@@ -181,12 +181,23 @@ The plan, its stages and their measured costs: docs/NATIVE_RENDER.md,
 
 ## Native batch
 
-AC3EXT.CFG uses a separate decimal native_batch mask. Bit 1 enables
+AC3EXT.CFG uses a separate decimal native_batch mask (0..127). Values
+32 and 64 restore an older rule for comparisons, so the default and the
+values in use (28, 31) carry the corrections: 32 the coarse far land
+cell rule (see bit 2 below), 64 the mip lane rule (below). Bit 1 enables
 terrain mip lanes in both cache modes when mipmaps is on. The base page
 is pinned first. Each 128-block slot fits three chains at offsets
-(32j, 96+8j, 120+2j) for j=0..2. Never claim a pinned slot, a current
-base page or a chain used in the last two frames. Base textures can
-reclaim the slot. The memo checks the four source tile versions and
+(32j, 96+8j, 120+2j) for j=0..2. Never claim a pinned slot, a base page
+drawn in the last eight frames or a chain drawn in the last eight frames
+(`MIP_IDLE_FRAMES`, gs_imgcache.c; the frame starts are kept in
+`s_frame_clock`, gs_texcache.c). Mips are optional, base pages are not:
+with no such room the pair is drawn without levels, the same way each
+frame, until a lane goes idle. The older rule (a page not drawn yet this
+frame, a chain idle two frames) converted pages the frame still needed:
+the page came back through the page cache (GS-resident tiles, so target
+readbacks), whose LRU dropped a mip slot, and the next frame built a
+chain again (the city: ~290 rebuilds and up to 2,277 readbacks per 600
+fields). Value 64 restores that rule. Base textures can reclaim the slot. The memo checks the four source tile versions and
 the palette tile even within a field. In Images mode only the first
 12 cold rectangle requests per field search for new storage. Later
 requests use the full page. Zero restores the previous admission policy.

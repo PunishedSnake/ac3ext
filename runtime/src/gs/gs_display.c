@@ -560,6 +560,7 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
     ZONE(Z_PRESENT);
     s_state_epoch++;
     s_clut_frame = s_use_clock;
+    s_frame_clock[++s_frame_no & 7] = s_use_clock;
     texrep_frame();
     post_frame_start();
     s_detail_valid = 0;

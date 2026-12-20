@@ -146,6 +146,9 @@ static uint16_t *vt_tile(int t)
         const uint16_t *src = gs_read_raw(GS_SET_BITBLTBUF(IMG_BLK, IMG_FBW, GS_PSM_16, 0, 0, 0), (t & 15) * 64 - IMG_X0, (t >> 4) * 64, 64, 64);
         memcpy(s_vt[s], src, sizeof s_vt[s]);
         s_vt_reads++;
+#ifdef AC3_NATIVE_PS2
+        hw_stats.vt_reads++;
+#endif
         s_vt_read_bytes += sizeof s_vt[s];
         return s_vt[s];
     }
@@ -154,6 +157,9 @@ static uint16_t *vt_tile(int t)
         memset(s_vt[s], 0, sizeof s_vt[s]);
         target_tile_read(t);
         s_vt_fb_reads++;
+#ifdef AC3_NATIVE_PS2
+        hw_stats.vt_fb_reads++;
+#endif
     } else {
         memset(s_vt[s], 0, sizeof s_vt[s]);
         s_vt_pin[s] = !s_rb_busy;                        /* (written next: only here) */

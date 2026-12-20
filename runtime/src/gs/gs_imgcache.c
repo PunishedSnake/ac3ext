@@ -187,8 +187,15 @@ static void imgc_reset(void)
     for (int m = 0; m < IMEMO_N; m++) s_imemo[m].epoch = 0;
 }
 
+/* why the next mip records go (hw_stats.mip_free): set around each freeing
+ * path, MF_OTHER otherwise */
+enum { MF_LANE, MF_PAGE, MF_IMAGE, MF_OTHER, MF_STALE };
+static int s_mip_free_why = MF_OTHER;
 static inline void imgc_free(ImgEnt *g)
 {
+#ifdef AC3_NATIVE_PS2
+    if (g->valid && g->depth == 8) ++hw_stats.mip_free[s_mip_free_why];
+#endif
     if (g->valid && g->depth == 8) {
         const int i = (int)(g - s_imgc);
         uint16_t *link = &s_mip_head[mip_bucket(g->x, g->y, g->h)];
@@ -205,10 +212,12 @@ static inline void imgc_free(ImgEnt *g)
 static void imgc_slot_drop(int slot)
 {
     const int o = slot * TEXC_SLOT_BLKS;
+    s_mip_free_why = MF_PAGE;   /* (the page cache's LRU wants the slot) */
     for (int b = 0; b < TEXC_SLOT_BLKS; b++) {
         const int e = s_img_owner[o + b];
         if (e) imgc_free(&s_imgc[e - 1]);
     }
+    s_mip_free_why = MF_OTHER;
     s_slots[slot].valid = 0;
 }
 
@@ -376,10 +385,12 @@ static int imgc_alloc_pass(int order)
         return conv * TEXC_SLOT_BLKS;
     }
     if (best < 0) return -1;
+    s_mip_free_why = MF_IMAGE;
     for (int b = 0; b < size; b++) {
         const int e = s_img_owner[best + b];
         if (e) imgc_free(&s_imgc[e - 1]);
     }
+    s_mip_free_why = MF_OTHER;
     return best;
 }
 /* first with the recent mip levels kept (imgc_kept), then without */
@@ -401,17 +412,31 @@ static int imgc_alloc(int order)
  * Never displace a live base page or recently sampled chain to add
  * optional levels. Whole-slot page reclamation still uses imgc_slot_drop. */
 int g_mip_lanes = 1;
+/* Stable lanes (native_batch +64 off): mips are optional, base pages are
+ * not. Converting a page merely not drawn *yet* this frame (a model page
+ * drawn after the terrain) made the page cache reload it later in the
+ * frame (GS-resident tiles: target readbacks), its LRU then dropped a mip
+ * slot, the next frame built a chain again: one build every frame. And a
+ * lane idle for 3 frames went to the next pair: a pair seen every few
+ * frames (a turn, a palette flash) lost its levels and built them again.
+ * Only a page idle for MIP_IDLE_FRAMES whole frames becomes lanes now, and
+ * only a lane idle that long changes pair; with no room the pair stays
+ * without levels, the same way each frame, until one is. */
+int g_mip_stable = 1;
+#define MIP_IDLE_FRAMES 8
 static int mip_lane(int off[3])
 {
     int vacant = -1, cold = -1, stale = -1;
     uint32_t oldest = 0;
+    const uint32_t idle_before = g_mip_stable ? clock_frames_ago(MIP_IDLE_FRAMES) : s_clut_frame;
+    const uint32_t cold_after = g_mip_stable ? MIP_IDLE_FRAMES : 2;
     for (int sl = TEXC_SLOTS - 1; sl >= 0; --sl) {
         if ((pinned_slots >> sl) & 1) continue;
         const TexSlot *s = &s_slots[sl];
         if (!s->valid) { if (vacant < 0) vacant = sl; continue; }
         /* A full menu cache may leave no empty slot at mission entry.
          * Reclaim only a single page idle since before this frame. */
-        if (s->tpx >= 0 && !s->depth && s->used < s_clut_frame &&
+        if (s->tpx >= 0 && !s->depth && s->used < idle_before &&
             (stale < 0 || s->used < s_slots[stale].used)) stale = sl;
         if (s->tpx != -2) continue;
         for (int j = 0; j < 3; ++j) {
@@ -428,14 +453,19 @@ static int mip_lane(int off[3])
                     if (a < age) age = a;
                 }
             }
-            if (age > 2 && age > oldest) {
+            if (age > cold_after && age > oldest) {
                 cold = sl * 3 + j; oldest = age;
                 if (age == ~0u) goto found;
             }
         }
     }
 found:
-    if (vacant < 0 && cold < 0) vacant = stale;
+    if (vacant < 0 && cold < 0) {
+        vacant = stale;
+#ifdef AC3_NATIVE_PS2
+        if (stale >= 0) ++hw_stats.mip_conv_pages;   /* (a base page idle this frame becomes three lanes) */
+#endif
+    }
     if (vacant >= 0 && oldest != ~0u) {
         TexSlot *s = &s_slots[vacant];
         for (int m = 0; m < TMEMO_N; ++m)
@@ -449,11 +479,13 @@ found:
     if (cold < 0) return 0;
     const int base = (cold / 3) * TEXC_SLOT_BLKS, j = cold % 3;
     off[0] = base + j*32; off[1] = base + 96 + j*8; off[2] = base + 120 + j*2;
+    s_mip_free_why = MF_LANE;
     for (int k = 0; k < 3; ++k)
         for (int b = 0; b < (32 >> (2*k)); ++b) {
             const int id = s_img_owner[off[k]+b];
             if (id) imgc_free(&s_imgc[id-1]);
         }
+    s_mip_free_why = MF_OTHER;
     return 1;
 }
 
@@ -829,7 +861,13 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
     uint32_t ver;
     {
         uint16_t pv[16];
+#ifdef AC3_NATIVE_PS2
+        const uint32_t rb0 = hw_stats.reads, vt0 = hw_stats.vt_reads;
+#endif
         vram_read(cx, cy, 16, 1, pv, 16);
+#ifdef AC3_NATIVE_PS2
+        hw_stats.mip_rb_palette += hw_stats.reads - rb0; hw_stats.mip_vt_palette += hw_stats.vt_reads - vt0;
+#endif
         uint32_t ph = 2166136261u;
         for (int i = 0; i < 16; i++) ph = (ph ^ pv[i]) * 16777619u;
         ver = page_version(tpx, tpy, 0) ^ ph;
@@ -886,8 +924,10 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
 #endif
                 return 0;
             }
+        s_mip_free_why = MF_STALE;
         for (int l = 0; l < 3; ++l)
             if (e[l] >= 0) imgc_free(&s_imgc[e[l]]);
+        s_mip_free_why = MF_OTHER;
         const uint64_t saved_pins = pinned_slots;
         int lane[3];
         if (g_mip_lanes && !mip_lane(lane)) {
@@ -921,9 +961,15 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
             e[l] = r;
             pinned_slots |= 1ull << (off / TEXC_SLOT_BLKS);
         }
+#ifdef AC3_NATIVE_PS2
+        const uint32_t rb0 = hw_stats.reads, vt0 = hw_stats.vt_reads;
+#endif
         vram_prefetch(tpx, tpy, 64, 256);
         vram_read(tpx, tpy, 64, 256, page, 64);
         vram_read(cx, cy, 16, 1, pal, 16);
+#ifdef AC3_NATIVE_PS2
+        hw_stats.mip_rb_page += hw_stats.reads - rb0; hw_stats.mip_vt_page += hw_stats.vt_reads - vt0;
+#endif
         const uint8_t *src = (const uint8_t *)page;
         int w = 256;
         for (int l = 0; l < 3; l++) {

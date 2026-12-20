@@ -351,6 +351,10 @@ static uint32_t clut_version(int x, int y, int n, TileMask *mask)
 static int16_t s_chash[CHASH_N];
 static int s_clut_cursor;
 static uint32_t s_clut_frame;            /* s_use_clock when the frame began (gs_display.c) */
+/* s_use_clock at the start of each of the last 8 frames (gs_display.c):
+ * "idle for n frames" is used < s_frame_clock[(s_frame_no - n + 1) & 7] */
+static uint32_t s_frame_clock[8], s_frame_no;
+static inline uint32_t clock_frames_ago(unsigned n) { return s_frame_clock[(s_frame_no - n + 1) & 7]; }
 static inline unsigned chash_of(uint32_t sum) { return (sum ^ (sum >> 10) ^ (sum >> 20)) & (CHASH_N - 1); }
 
 /* the slot (or, wide, the row's first slot) to load into: one not used this
