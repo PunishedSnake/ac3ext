@@ -93,10 +93,12 @@ void platform_settings_apply(void)
     /* A/B the same ELF, without changing user-facing quality settings. */
     extern int g_detail_context_cache, g_vu_wide_groups, g_vu_join_local;
     extern int g_near_wide, g_detail_wide, g_detail_neutral, g_vu_material_delta, g_light_list_cache;
-    extern int g_ordered_queue, g_land_topology, g_mip_lanes, g_compact_spans, g_mip_stable;
+    extern int g_ordered_queue, g_land_topology, g_mip_lanes, g_compact_spans, g_land_rules, g_mip_stable;
     const int native = g_setting[SET_NATIVE_BATCH];
     g_mip_lanes = native & 1;
-    /* (64: the mip lanes' old rule back, for comparisons, as at cd731a4) */
+    /* (32, 64: older rules back, for comparisons: 32 the far land's cells
+     * and patches, 64 the mip lanes, both as at cd731a4) */
+    g_land_rules = !(native & 32);
     g_mip_stable = !(native & 64);
     g_land_topology = !!(native & 2);
     g_ordered_queue = !!(native & 8);

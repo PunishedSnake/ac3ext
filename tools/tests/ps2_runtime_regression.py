@@ -759,6 +759,7 @@ static int summarize(void *m, u32 p) { abort(); }
 static int tv_level(void) { return 0; }
 static void tv_factor(s32 x, s32 z, s32 *f) { abort(); }
 static void display_far_written(void) {}
+static u32 fm_cycles(void) { return 0; }
 """ + region(mesh, "typedef struct { u32 addr; s16 corner", "/* A tile model's corners")
     + region(mesh, "static inline s32 border(", "static s32 floor_div")
     + region(mesh, "static u32 s_grid,", "static FarMeshVert s_verts")
@@ -819,7 +820,24 @@ int main(void) {
     assert(fl_patch(&w,36,-1));
     assert(s_patch_used==16 && s_fl_ns==1 && s_fl_strip[0][0].skip==16);
     assert(v[12].x==v[13].x && v[12].z==v[13].z && v[13].y-v[12].y==1500);
+    {   /* the wall seen from behind: left out (its face only: no patch);
+         * the old rules (native_batch +32) draw it from either side */
+        FlRows back=w; back.cam_x=back.cam_z=2*((36-128)*2048+1024);
+        const u32 culled=g_land_culled, used=s_patch_used, ns=s_fl_ns;
+        const FarLandStrip keep=s_fl_strip[0][0];
+        s_patch_used=0; s_fl_ns=0;
+        assert(!fl_patch(&back,36,-1)); assert(g_land_culled==culled+1); assert(!s_patch_used && !s_fl_ns);
+        g_land_rules=0;
+        assert(fl_patch(&back,36,-1) && s_patch_used==4 && s_fl_ns==1);
+        g_land_rules=1;
+        /* a full patch budget: the cell is left coarse, counted */
+        const u32 budget=g_land_budget;
+        s_patch_used=FM_MAX_VERTS/2-5; s_fl_ns=0;
+        assert(!fl_patch(&w,36,-1) && g_land_budget==budget+1 && s_patch_used==FM_MAX_VERTS/2-5);
+        s_patch_used=used; s_fl_ns=ns; s_fl_strip[0][0]=keep;
+    }
     data[64]=4;
+    fl_faces_reset();   /* (the model changed: baked again, and its bad index gives the cell up) */
     assert(!fl_patch(&w,36,-1));
     assert(s_patch_used==16 && s_fl_ns==1 && s_fl_strip[0][0].skip==16);
     assert(fl_mixed(36,36,1));
@@ -855,8 +873,9 @@ typedef uint32_t u32;
 typedef uint16_t u16;
 typedef uint64_t u64;
 static u16 s_index[256][256];
+static struct { unsigned char state; } s_fm[512];
 """ + region(mesh, "static inline s32 border(", "static s32 floor_div")
-    + region(mesh, "static inline int cell_covered", "static inline void fl_fill")
+    + region(mesh, "int g_land_rules", "static inline void fl_fill")
     + region(mesh, "static inline u64 fl_bits", "/* one strip:") + r"""
 int main(void) {
     u64 flags[6]={0};
@@ -875,6 +894,38 @@ int main(void) {
     }
     s_index[7][248]=0;
     assert(!cell_covered(256,-1,1));
+    /* a river crossing the cell diagonally: land in every row and column,
+     * two banks (the wedges across canyon water) */
+    for(int step=2;step<=8;step*=2) {
+        memset(s_index,1,sizeof s_index);
+        for(int i=0;i<step;i++) s_index[64+i][64+i]=0;
+        assert(!cell_covered(64,64,step));
+        memset(s_index,1,sizeof s_index);
+        for(int i=0;i<step;i++) s_index[64+i][64+step-1-i]=0;   /* (the mirror) */
+        assert(!cell_covered(64,64,step));
+    }
+    /* two corners only, sharing a point: not one bank */
+    memset(s_index,0,sizeof s_index);
+    s_index[96][96]=s_index[97][97]=1;
+    assert(!cell_covered(96,96,2));
+    /* a bay from one side: the quad would lie over its water */
+    memset(s_index,1,sizeof s_index);
+    s_index[128][130]=s_index[129][130]=0;
+    assert(!cell_covered(128,128,4));
+    /* all land: covered, at every ring */
+    memset(s_index,1,sizeof s_index);
+    for(int step=1;step<=8;step*=2) assert(cell_covered(160,160,step));
+    /* a tile whose model has nothing to show (summed up: state 2) is no land */
+    s_index[161][162]=7; s_fm[7].state=2;
+    assert(!cell_covered(160,160,4) && cell_covered(164,160,4));
+    s_fm[7].state=1; assert(cell_covered(160,160,4));
+    memset(s_index,1,sizeof s_index);
+    /* the old rule (native_batch +32) still selectable: it took the diagonal */
+    g_land_rules = 0;
+    for(int i=0;i<4;i++) s_index[64+i][64+i]=0;
+    assert(cell_covered(64,64,4));
+    g_land_rules = 1;
+    assert(!cell_covered(64,64,4));
 }
 """)
         core = source("runtime/src/gs/gs_core.c")

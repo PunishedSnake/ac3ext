@@ -54,6 +54,12 @@ typedef struct { u32 addr; s16 corner[4]; u32 rgb; u8 state, cliff; } FmModel;  
 static FmModel s_fm[512];
 int g_land_topology = 1;
 u32 g_land_special, g_land_fallback, g_land_full;
+/* (topology telemetry, cumulative: whole land passes redone without
+ * patches, cells left coarse by the patch budget, back faces of cliff
+ * models left out, quads patched; EE cycles in far_mesh and its calls) */
+u32 g_land_restarts, g_land_budget, g_land_culled, g_land_patch_quads, g_land_calls;
+u32 g_land_ring_patches[4], g_land_ring_quads[4];
+u64 g_land_cycles, g_land_patch_cycles;
 static float s_height_bound;
 static u32 s_fm_key[3];
 
@@ -610,21 +616,39 @@ static int fl_record(s32 gx, s32 gz, s32 L, uint32_t *h, uint32_t *c, uint32_t *
     return 1;
 }
 
-/* Four valid corners can belong to opposite banks. Never bridge a
- * completely empty row or column of source tiles, even on coarse rings. */
+/* A coarse cell is one quad from its four corners: it can only stand for
+ * land where every source tile under it has land to show (a model with
+ * vertices; fl_mixed's rule). The old test, land in every row and every
+ * column, passed a channel of empty tiles crossing the cell diagonally (and
+ * a bay entering from one side), and the quad bridged it with land. Empty
+ * tiles are rare in the game's maps (a few cells on missions 13 and 14;
+ * none in 1, 8, 9-12, 28), but the Mission Builder paints EMPTY (all sea)
+ * maps and shores. Such a cell is mixed: no quad; with LAND TOPOLOGY
+ * fl_patch draws its tiles instead, and without it the sky's ground band
+ * (the sea's colour) shows through. */
+int g_land_rules = 1;   /* (0: the land as at cd731a4, native_batch +32: this cell rule and fl_patch's) */
 static inline int cell_covered(s32 x, s32 z, s32 step)
 {
-    if (step == 1) return s_index[border(z)][border(x)] != 0;
-    u32 columns = 0;
+    if (!g_land_rules && step > 1) {
+        u32 columns = 0;
+        for (s32 j = 0; j < step; ++j) {
+            const u16 *row = s_index[border(z + j)];
+            u32 bits = 0;
+            for (s32 i = 0; i < step; ++i)
+                if (row[border(x + i)]) bits |= 1u << i;
+            if (!bits) return 0;
+            columns |= bits;
+        }
+        return columns == (1u << step) - 1u;
+    }
     for (s32 j = 0; j < step; ++j) {
         const u16 *row = s_index[border(z + j)];
-        u32 bits = 0;
-        for (s32 i = 0; i < step; ++i)
-            if (row[border(x + i)]) bits |= 1u << i;
-        if (!bits) return 0;
-        columns |= bits;
+        for (s32 i = 0; i < step; ++i) {
+            const u32 id = row[border(x + i)];
+            if (!id || s_fm[id].state == 2) return 0;
+        }
     }
-    return columns == (1u << step) - 1u;
+    return 1;
 }
 
 static inline void fl_fill(u32 li, u32 row, u32 begin, u32 end, int repair)
@@ -762,9 +786,101 @@ static int fl_strip(const FlRows *w, s32 start, u32 ncol)
 
 /* During baked land rendering the ordinary mesh arena is idle. Use it
  * for exceptional strips, in place in the row order. Degenerate pairs
- * separate quads so no triangle ever crosses an empty source tile. */
+ * separate quads so no triangle ever crosses an empty source tile.
+ *
+ * The patch rules (g_land_rules; native_batch +32 restores the old ones):
+ * - patches are a budget, not a right: at most half the strips and half the
+ *   arena (ring 1, built first, three quarters of that, so ring 0 has
+ *   room), so the ordinary runs always fit; a cell over budget stays coarse,
+ *   counted;
+ * - patching stops at ring 1 (cells of two tiles, out to 6x the cut; the
+ *   caller): past it a cliff tile is a few pixels in the haze and a 4 or 8
+ *   tile cell would be 16 or 64 tiles of faces; nor does ring 1 patch the
+ *   cell and a half that lies under ring 0 (fl_patch_here), which draws the
+ *   same tiles again later: a wall patched there stood out of its ground;
+ * - a cliff model's faces facing away are left out. They are drawn without
+ *   depth in the model's own order, so a mesa's far wall came over its near
+ *   one. Tile models wind front faces one way ((v1-v0) x (v2-v0) points into
+ *   the model, y down: 1,509 of 1,519 level faces in the mesa map face up
+ *   that way);
+ * - the faces come from a bake (fl_faces), not from the guest model each
+ *   frame, which cost about 1,800 EE cycles a face: 4.3 ms a frame over the
+ *   mesa map (mission 28) for a picture all but equal to the coarse one. */
 static u32 s_patch_used;
+/* (the patch rules) a cliff model's faces, baked on first use per map:
+ * model-space vertices and, per face, its four vertex numbers and plane
+ * (n from the diagonals, d = n.v0), so a frame's patch tests n.o + d > 0
+ * for a tile at o (relative to the camera) and adds o to four vertices:
+ * no guest reads, no divisions. */
+typedef struct { float n[3], d; u16 k[4]; } FlFace;
+#define FL_FACES 4096
+#define FL_FVERTS 4096
+static FlFace s_fl_face[FL_FACES];
+static float s_fl_fv[FL_FVERTS][4] __attribute__((aligned(16)));
+static u32 s_fl_nface, s_fl_nfv;
+static u16 s_fl_model[512][3];   /* first face, faces, 1 baked / 2 cannot (0: not yet) */
+u32 g_land_bake_full;
+static void fl_faces_reset(void) { s_fl_nface = s_fl_nfv = 0; memset(s_fl_model, 0, sizeof s_fl_model); }
+static int fl_faces(const FmModel *m, u32 id)
+{
+    u16 *e = s_fl_model[id];
+    if (e[2]) return e[2] == 1;
+    e[2] = 2;
+    const u32 stream = mem_r32(m->addr + 4), count = mem_r32(stream);
+    if (!count || count > 255) return 0;
+    const u32 nverts = 3 * ((count + 2) / 3), v0 = s_fl_nfv, f0 = s_fl_nface;
+    if (v0 + nverts > FL_FVERTS) { ++g_land_bake_full; return 0; }
+    for (u32 g = 0; 3 * g < nverts; ++g) {
+        const u32 p = stream + 4 + 20 * g;
+        for (u32 k = 0; k < 3; ++k) {
+            const u32 xy = mem_r32(p + 4 * k);
+            float *o = s_fl_fv[v0 + 3 * g + k];
+            o[0] = (float)(s16)xy; o[1] = (float)(s16)(xy >> 16); o[2] = (float)mem_r16s(p + 12 + 2 * k); o[3] = 0.0f;
+        }
+    }
+    u32 nf = 0;
+    for (u32 kind = 0; kind < 2; ++kind) {
+        const u32 list = mem_r32(m->addr + 12 + 4 * kind), nq = mem_r32(list);
+        if (nq > 4096) return 0;
+        for (u32 q = 0; q < nq; ++q) {
+            if (f0 + nf >= FL_FACES) { ++g_land_bake_full; return 0; }
+            const u32 idx = mem_r32(list + 20 + q * (kind ? 48 : 36));
+            FlFace *f = &s_fl_face[f0 + nf];
+            for (u32 k = 0; k < 4; ++k) {
+                const u32 vi = (idx >> (8 * k)) & 255;
+                if (vi >= nverts) return 0;   /* (as the guest walk: a bad index gives the cell up) */
+                f->k[k] = (u16)(v0 + vi);
+            }
+            const float *p0 = s_fl_fv[f->k[0]], *p1 = s_fl_fv[f->k[1]], *p2 = s_fl_fv[f->k[2]], *p3 = s_fl_fv[f->k[3]];
+            const float d0[3] = { p3[0] - p0[0], p3[1] - p0[1], p3[2] - p0[2] };
+            const float d1[3] = { p2[0] - p1[0], p2[1] - p1[1], p2[2] - p1[2] };
+            f->n[0] = d0[1] * d1[2] - d0[2] * d1[1]; f->n[1] = d0[2] * d1[0] - d0[0] * d1[2]; f->n[2] = d0[0] * d1[1] - d0[1] * d1[0];
+            f->d = f->n[0] * p0[0] + f->n[1] * p0[1] + f->n[2] * p0[2];
+            ++nf;
+        }
+    }
+    s_fl_nfv += nverts; s_fl_nface += nf;
+    e[0] = (u16)f0; e[1] = (u16)nf; e[2] = 1;
+    return 1;
+}
+#define FL_PATCH_STRIPS (FL_MAX_STRIPS / 2)
+#define FL_PATCH_VERTS (FM_MAX_VERTS / 2)
+typedef struct { float from, row_depth, slope, cell, origin; } FlPatchWhere;
+static inline int fl_patch_here(const FlPatchWhere *pw, s32 b)
+{
+    if (pw->from < -1e29f) return 1;
+    return pw->row_depth + pw->slope * (((float)b + 0.5f) * pw->cell - pw->origin) >= pw->from;
+}
+static int fl_patch_(const FlRows *w, s32 b, int dir);
 static int fl_patch(const FlRows *w, s32 b, int dir)
+{
+    const u32 t = fm_cycles(), q0 = g_land_patch_quads;
+    const int ok = fl_patch_(w, b, dir);
+    g_land_patch_cycles += fm_cycles() - t;
+    if (ok) { ++g_land_ring_patches[w->li & 3]; g_land_ring_quads[w->li & 3] += g_land_patch_quads - q0; }
+    return ok;
+}
+static int fl_patch_(const FlRows *w, s32 b, int dir)
 {
     const s32 step = w->step, a = (w->rA < w->rB ? w->rA : w->rB) * step;
     const u32 start = s_patch_used;
@@ -772,7 +888,11 @@ static int fl_patch(const FlRows *w, s32 b, int dir)
     const int merge = last && !last->cols;
     FarMeshVertV *v = (FarMeshVertV *)s_verts[w->buf];
     u32 end = start;
+    const int rules = g_land_rules;
+    const u32 cap = rules ? (w->li ? FL_PATCH_VERTS * 3 / 4 : FL_PATCH_VERTS) : FM_MAX_VERTS;
+    const u32 strips = w->li ? FL_PATCH_STRIPS * 3 / 4 : FL_PATCH_STRIPS;
     if (!merge && s_fl_ns >= FL_MAX_STRIPS) return 0;
+    if (rules && (s_fl_ns + 3 > strips || start + 6 > cap)) { ++g_land_budget; return 0; }
     for (s32 row = 0; row < step; ++row) for (s32 col = 0; col < step; ++col) {
         const s32 i = a + (dir < 0 ? step-1-row : row), j = b*step + col;
         const s32 x = w->along_z ? j : i, z = w->along_z ? i : j;
@@ -781,6 +901,23 @@ static int fl_patch(const FlRows *w, s32 b, int dir)
         if (!id || m->state != 1) continue;
         const float ox = (float)((x-128)*FM_TILE + FM_TILE/2 - w->cam_x);
         const float oz = (float)((z-128)*FM_TILE + FM_TILE/2 - w->cam_z);
+        if (rules && m->cliff) {   /* (the baked faces, those facing the camera) */
+            if (!fl_faces(m, id)) return 0;
+            const u16 *e = s_fl_model[id];
+            const FlFace *f = &s_fl_face[e[0]];
+            for (u32 q = 0; q < e[1]; ++q, ++f) {
+                if (f->n[0] * ox + f->n[1] * w->ry + f->n[2] * oz + f->d <= 0.0f) { ++g_land_culled; continue; }
+                if (end + 6 > cap) { ++g_land_budget; return 0; }
+                const int join = merge || end != start;
+                if (join) { v[end] = v[end-1]; end += 2; }
+                for (u32 k = 0; k < 4; ++k) {
+                    const float *p = s_fl_fv[f->k[k]];
+                    v[end++] = (FarMeshVertV){ ox + p[0], w->ry + p[1], oz + p[2], m->rgb };
+                }
+                if (join) v[end-5] = v[end-4];
+            }
+            continue;
+        }
         /* Split mixed coast cells into individual bank tiles. For a
          * vertical model retain the indexed positions of both layers. */
         const u32 stream = m->cliff ? mem_r32(m->addr+4) : 0;
@@ -791,7 +928,7 @@ static int fl_patch(const FlRows *w, s32 b, int dir)
             const u32 nq = stream ? mem_r32(list) : 1;
             if (nq > 4096) return 0;
             for (u32 q = 0; q < nq; ++q) {
-                if (end + 6 > FM_MAX_VERTS) return 0;
+                if (end + 6 > cap) { if (rules) ++g_land_budget; return 0; }
                 const u32 idx = stream ? mem_r32(list+20+q*(kind ? 48 : 36)) : 0;
                 const int join = merge || end != start;
                 if (join) { v[end] = v[end-1]; end += 2; }
@@ -815,6 +952,7 @@ static int fl_patch(const FlRows *w, s32 b, int dir)
         }
     }
     if (end == start) return 0;
+    g_land_patch_quads += (end - start) / 6;
     if (merge) last->skip += (u16)(end-start);
     else {
         FarLandStrip *s = &s_fl_strip[w->buf][s_fl_ns++];
@@ -916,6 +1054,7 @@ static int fm_sync(void)
         generation = g_map_generation;
         s_tv_baked = tv_level(); topology = g_land_topology;
         for (u32 i = 0; i < 512; ++i) s_fm[i].state = s_fm[i].cliff = 0, s_fm[i].addr = 0;
+        fl_faces_reset();
         memset(s_fl_h, 0, FM_CG * FM_CG * 4); memset(s_fl_c, 0, FM_CG * FM_CG * 4);   /* (level 1: the corners) */
         fl_reset();
         memset(s_map_used, 0, sizeof s_map_used);
@@ -1118,6 +1257,12 @@ restart_land:
             }
             if (blo > bhi) continue;
             const s32 cam_b = along_z ? cam_x : cam_z;
+            /* (the patch rules) where this row's cells may be patched: a
+             * ring's first cell and a half lies under the next ring in,
+             * which draws the same tiles after it (nearer, later): a wall
+             * patched there stood up out of the nearer ring's ground. */
+            const FlPatchWhere pw = { g_land_rules && ring > 0 ? ring_in[ring] : -1e30f, c_d,
+                                      along_z ? r[2][0] : r[2][2], (float)(step * FM_TILE), 128.0f * FM_TILE + (float)cam_b };
             s32 b0 = (s32)floorf((blo + (float)cam_b + 128.0f * FM_TILE) * inv_cell - 0.5f);
             s32 b1 = (s32)floorf((bhi + (float)cam_b + 128.0f * FM_TILE) * inv_cell - 0.5f)
                      + (!land || bhi == depth_hi);
@@ -1141,11 +1286,11 @@ restart_land:
                     for (s32 c0 = b0; c0 <= b1; c0 += 56) {
                         const u32 n = b1 - c0 + 1 < 56 ? (u32)(b1 - c0 + 1) : 56u;
                         const u64 cells = fl_bits(cells_row, (u32)c0, n);
-                        const u64 special = patches ? fl_bits(mixed,(u32)c0,n) : 0;
+                        const u64 special = patches && (ring <= 1 || !g_land_rules) ? fl_bits(mixed,(u32)c0,n) : 0;
                         if (special) {
                             for (u32 p = 0; p < n; ++p) {
                                 const s32 b = c0 + (s32)p;
-                                const int patch = (special >> p) & 1;
+                                const int patch = (special >> p) & 1 && fl_patch_here(&pw, b);
                                 const int covered = (cells >> p) & 1;
                                 if ((patch || !covered) && run >= 0) {
                                     if (!fl_strip(&w,run,(u32)(b-run+1))) goto full;
@@ -1174,7 +1319,7 @@ restart_land:
                         const s32 gb = (b + 1) * step;
                         const int next = fl_ok(along_z ? gb : gA, along_z ? gA : gb, (u32)ring) & fl_ok(along_z ? gb : gB, along_z ? gB : gb, (u32)ring);
                         const s32 gx = (along_z ? b : ra)*step, gz = (along_z ? ra : b)*step;
-                        if (patches && fl_mixed(gx,gz,step)) {
+                        if (patches && (ring <= 1 || !g_land_rules) && fl_mixed(gx,gz,step) && fl_patch_here(&pw, b)) {
                             if (run >= 0 && !fl_strip(&w,run,(u32)(b-run+1))) goto full;
                             run = -1;
                             if (fl_patch(&w,b,dir)) { prev = next; continue; }
@@ -1246,9 +1391,10 @@ restart_land:
 full:
     /* Nothing has been submitted. Fragmented banks must never cause
      * unrelated rows at the end of the picture to disappear. */
-    if (patches) { ++g_land_fallback; patches = 0; goto restart_land; }
+    if (patches) { ++g_land_fallback; ++g_land_restarts; patches = 0; goto restart_land; }
     ++g_land_full;
 finished:
+    g_land_cycles += fm_cycles() - t0; ++g_land_calls;
     s_morph_step2 = 0;
     if (land) {
         if (s_fl_copied)

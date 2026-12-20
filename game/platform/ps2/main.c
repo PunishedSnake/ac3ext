@@ -179,6 +179,26 @@ static void on_field(void)
             extern u32 g_land_special, g_land_full, g_land_fallback;
             rt_log("land cumulative patches %u coarse fallbacks %u capacity exits %u\n",
                    g_land_special,g_land_fallback,g_land_full);
+            {   /* (this window's: the topology's work and the far land's EE time) */
+                extern u32 g_land_restarts, g_land_budget, g_land_culled, g_land_patch_quads, g_land_calls;
+                extern uint64_t g_land_cycles;
+                static u32 pr, pb, pc, pq, pn, pp, pf; static uint64_t py;
+                const u32 calls = g_land_calls - pn;
+                rt_log("land patches %u quads %u back faces left out %u budget cells %u fallbacks %u passes redone %u; far land %u us a frame (%u frames)\n",
+                       g_land_special - pp, g_land_patch_quads - pq, g_land_culled - pc, g_land_budget - pb, g_land_fallback - pf,
+                       g_land_restarts - pr, calls ? (u32)((g_land_cycles - py) / 295 / calls) : 0, calls);
+                extern u32 g_land_ring_patches[4], g_land_ring_quads[4];
+                extern uint64_t g_land_patch_cycles;
+                static u32 rp[4], rq[4]; static uint64_t pz;
+                rt_log("land patches by ring 0/1/2/3 %u/%u/%u/%u quads %u/%u/%u/%u; patching %u us a frame\n",
+                       g_land_ring_patches[0] - rp[0], g_land_ring_patches[1] - rp[1], g_land_ring_patches[2] - rp[2], g_land_ring_patches[3] - rp[3],
+                       g_land_ring_quads[0] - rq[0], g_land_ring_quads[1] - rq[1], g_land_ring_quads[2] - rq[2], g_land_ring_quads[3] - rq[3],
+                       calls ? (u32)((g_land_patch_cycles - pz) / 295 / calls) : 0);
+                for (int k = 0; k < 4; ++k) { rp[k] = g_land_ring_patches[k]; rq[k] = g_land_ring_quads[k]; }
+                pz = g_land_patch_cycles;
+                pr = g_land_restarts; pb = g_land_budget; pc = g_land_culled; pq = g_land_patch_quads; pn = g_land_calls;
+                pp = g_land_special; pf = g_land_fallback; py = g_land_cycles;
+            }
             extern u32 g_land_repairs, g_land_resets, g_land_edits, g_land_repair_peak;
             rt_log("land cumulative repairs %u tiles %u resets %u peak repair us %u\n",
                    g_land_repairs, g_land_edits, g_land_resets, g_land_repair_peak / 295);

@@ -221,6 +221,23 @@ Keep traversal axis through a 0.045 direction deadband and keep the
 diagonal independent of camera sign. The cold and fade paths still use
 the height field.
 
+Patch rules (far_mesh.c, `g_land_rules`; value 32 restores the rules of
+cd731a4). A coarse cell stands for land only where every tile under it
+has land to show (`cell_covered`; land in every row and column bridged
+diagonal channels). Patches are a budget: half the land strips and half
+the mesh arena, ring 1 (built first) three quarters of that; a cell over
+budget stays coarse and is counted. Only rings 0 and 1 patch, and ring 1
+not in the cell and a half that ring 0 draws again on top
+(`fl_patch_here`). A cliff model's faces come from a per-map bake
+(`fl_faces`: vertices and face planes) and faces turned away from the
+camera are left out, since patches have no depth: tile models wind front
+faces consistently. The heartbeat's `land patches` lines give this
+window's patches, quads, faces left out, budget cells, passes redone,
+patches and quads by ring, and the EE time of the far land and of the
+patching. Measured (PCSX2, 4x, Pages): mesa map (mission 28) far land
+4.9 ms a frame before, 1.4 ms now (28: 0.1 ms); city (mission 8) view
+and draw p50 +1 ms over 28, was +3 ms.
+
 Bit 8 publishes the retained HUD and bracket order once per span.
 The guest chain remains byte-compatible for replay. Read all payloads
 at consumption, validate every inner link and length before starting,
