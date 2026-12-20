@@ -140,6 +140,9 @@ static void on_field(void)
                hw_stats.arena_conflicts, hw_stats.arena_drains, hw_stats.arena_ticks / 295, hw_stats.arena_max / 295);
         rt_log("terrain mips asked %u, built new/page or palette changed/evicted %u/%u/%u, pages %u, page+palette pairs %u, kept levels given up %u, drawn without levels %u\n", hw_stats.mip_asks,
                hw_stats.mip_builds[0], hw_stats.mip_builds[1], hw_stats.mip_builds[2], hw_stats.mip_pages, hw_stats.mip_pairs, hw_stats.mip_kept_lost, hw_stats.mip_missing);
+#ifdef AC3_TEST_SCRIPT
+        rt_log("VU remap checked %u bad %u\n", hw_stats.remap_checked, hw_stats.remap_bad);
+#endif
         rt_log("VU tail remaps joined/split %u/%u\n", hw_stats.remap_joins, hw_stats.remap_splits);
         rt_log("mip priority postponements %u\n", hw_stats.mip_priority_wait);
         rt_log("image resident hits/edge redirects/no room %u/%u/%u\n",

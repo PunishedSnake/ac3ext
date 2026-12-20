@@ -347,3 +347,9 @@ table may bypass a cold search only for an exact, live rectangle and
 depth. Validate the tile versions as usual. This table owns no GS memory.
 A failed allocation uses the page and may retry next frame. The new
 per-window counts are resident hits, edge redirects and no room.
+
+In scripted builds every joined group with a remapped tail checks the
+finished inline packet. Recompute indices byte by byte, compare UV and
+colour words unchanged, then resolve each emitted ID against the source
+page, palette and operation. Check the depth cue and final length too.
+Compare the check count with remap joins and reject any nonzero bad count.

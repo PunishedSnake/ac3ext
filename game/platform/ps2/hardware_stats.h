@@ -26,6 +26,9 @@ struct hardware_stats {
     uint32_t arena_conflicts, arena_drains, arena_ticks, arena_max;
     uint32_t detail_setups, detail_reuse, detail_neutral;
     uint32_t remap_joins, remap_splits;
+#ifdef AC3_TEST_SCRIPT
+    uint32_t remap_checked, remap_bad;
+#endif
     uint32_t image_resident, image_edges, image_no_room;
     uint32_t mip_priority_wait, mip_pressure, image_pressure, mixed_joins, wide_joins, local_joins, material_unchanged;
     uint32_t material_sent, material_saved, far_groups, far_tiles, snapshots;

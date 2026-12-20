@@ -693,6 +693,7 @@ int main(void) {
         run(cc, tmp, "overflow_runs", include
             + source("game/include/ac3/far_vu.h") + r"""
 typedef int RasterState;
+#define AC3_TEST_SCRIPT 1
 static int s_vuf_near, batches, total;
 """ + region(far, "#define VUF_CONSTS", "void gsb_vu_far(") + r"""
 static void vuf_batch(RasterState *r, const FarVuFrame *f, const FarVuTile *tiles, int n, const uint8_t *tail) {
@@ -704,6 +705,13 @@ static void vuf_batch(RasterState *r, const FarVuFrame *f, const FarVuTile *tile
         uint32_t *end=vuf_rebase(dst,tiles,n);
         assert(end==dst+9*nq);
         vuf_apply_ids(end,tail,tiles[n-1].nq);
+        assert(vuf_check_remap(f,tiles,n,dst,9*nq));
+        assert(!vuf_check_remap(f,tiles,n,dst,9*nq-1));
+        for(unsigned j=0;j<9*nq;++j) {
+            dst[j]^=1;
+            assert(!vuf_check_remap(f,tiles,n,dst,9*nq));
+            dst[j]^=1;
+        }
         const uint32_t *q=end-tiles[n-1].nq*9;
         for(uint32_t j=0;j<tiles[n-1].nq;++j,q+=9) {
             assert((q[8]&255)==tail[j]);

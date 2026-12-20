@@ -152,6 +152,32 @@ static uint32_t *vuf_rebase(uint32_t *out, const FarVuTile *tiles, int n)
     return out;
 }
 
+#ifdef AC3_TEST_SCRIPT
+/* Validate the finished packet against the original quads, independently
+ * of the ID plan. Inspect individual byte indices to detect any carry. */
+static int vuf_check_remap(const FarVuFrame *f, const FarVuTile *tiles, int n,
+                           const uint32_t *packet, uint32_t words)
+{
+    uint32_t base = 0;
+    for (int i = 0; i < n; base += tiles[i++].nv) {
+        const uint32_t *src = tiles[i].quads;
+        for (uint32_t j = 0; j < tiles[i].nq; ++j, src += 9, packet += 9) {
+            if (words < 9) return 0;
+            words -= 9;
+            for (int k = 0; k < 32; k += 8)
+                if (((packet[0] >> k) & 255) != ((src[0] >> k) & 255) + base) return 0;
+            if (memcmp(packet+1, src+1, 7 * sizeof *src)) return 0;
+            const uint32_t id = packet[8] & 255;
+            if ((packet[8] >> 8) != (src[8] >> 8) + base ||
+                id >= f->nmat || id >= FAR_VU_MATS ||
+                f->mat_key[id] != ((src[1] & 0xffff0000u) | (src[2] >> 16)) ||
+                f->mat_op[id] != ((src[4] >> 24) & 3)) return 0;
+        }
+    }
+    return words == 0;
+}
+#endif
+
 void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, int n);
 
 int gsb_vu_far_ready(void) { return s_world_z && !s_fade; }
@@ -575,7 +601,13 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
             *x++ = VIF_UNPACK(0x6E, words, 1, VUF_QUADS);
             if (group > 1) x = vuf_rebase(x, tl, group);
             else { memcpy(x, tl->quads, words * 4); x += words; }
-            if (adjust) vuf_apply_ids(x, tail_ids, tl[group - 1].nq);
+            if (adjust) {
+                vuf_apply_ids(x, tail_ids, tl[group - 1].nq);
+#if defined(AC3_TEST_SCRIPT) && defined(AC3_NATIVE_PS2)
+                ++hw_stats.remap_checked;
+                if (!vuf_check_remap(f, tl, group, x-words, words)) ++hw_stats.remap_bad;
+#endif
+            }
             while ((uintptr_t)x & 15) *x++ = VIF_NOP;
             s_n = (int)((qword *)x - s_pkt[s_cur]);
         } else if (first) {
