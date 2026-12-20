@@ -238,6 +238,24 @@ patching. Measured (PCSX2, 4x, Pages): mesa map (mission 28) far land
 4.9 ms a frame before, 1.4 ms now (28: 0.1 ms); city (mission 8) view
 and draw p50 +1 ms over 28, was +3 ms.
 
+Nothing of the far land lies below the ground level (`FM_UNDER`, 32, y
+down). Banks may carry skirts far under the waterline (Ghosts of the
+Past: canyon walls from -2944 to +4096, water at +16). Drawn without
+depth after the sky, corners halfway down such a skirt hung below the
+horizon over the water as grey wedges (28/0 and 30/0 alike). `summarize`
+raises those vertices before corners and cliffs are worked out, and the
+face bake raises them too and drops faces wholly under. With topology a
+model whose vertices stand more than `FM_STEEP` (1024) off the quad its
+corners make is patched like a cliff (a wall face inside one tile has no
+vertical pair). The bake runs in `FL_STEP_US` (3 ms) a tick, checked
+every 16 corners, instead of forty rows; while it runs the old path may
+sum up 4 models and bake 3000 corners a tick (it took 64 and 12000).
+After it, a millisecond a tick sums up the table's other models, so a
+grid edit does not. All of this is `g_land_rules` (32 restores). Counters:
+`underground vertices raised`, `steep models`, `bake ticks`, `peak bake
+us`, `other models summed up after`; test builds log `far land pending`
+per bake tick and `far slow frame` for any far_terrain over 8 ms.
+
 Bit 8 publishes the retained HUD and bracket order once per span.
 The guest chain remains byte-compatible for replay. Read all payloads
 at consumption, validate every inner link and length before starting,

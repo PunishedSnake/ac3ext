@@ -205,8 +205,11 @@ static void on_field(void)
                 extern uint64_t g_land_patch_cycles;
                 static u32 rp[4], rq[4]; static uint64_t pz;
                 extern u32 g_land_lower, g_land_hidden, g_land_fold_tests, g_land_fold_partial;
-                rt_log("land cumulative lower corners %u hidden cells %u folded tests/partial %u/%u\n",
-                       g_land_lower, g_land_hidden, g_land_fold_tests, g_land_fold_partial);
+                extern u32 g_land_skirt, g_land_steep;
+                rt_log("land cumulative lower corners %u hidden cells %u folded tests/partial %u/%u underground vertices raised %u steep models %u\n",
+                       g_land_lower, g_land_hidden, g_land_fold_tests, g_land_fold_partial, g_land_skirt, g_land_steep);
+                extern u32 g_land_bake_ticks, g_land_bake_peak, g_land_warmed;
+                rt_log("land cumulative bake ticks %u peak bake us %u, other models summed up after %u\n", g_land_bake_ticks, g_land_bake_peak / 295, g_land_warmed);
                 extern u32 g_land_bake_full, g_land_faces_baked;
                 rt_log("land cliff faces baked %u of 4096, bake full or no memory %u\n", g_land_faces_baked, g_land_bake_full);
                 rt_log("land patches by ring 0/1/2/3 %u/%u/%u/%u quads %u/%u/%u/%u; patching %u us a frame\n",

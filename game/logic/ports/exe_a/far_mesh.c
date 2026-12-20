@@ -67,6 +67,13 @@ u32 g_land_ring_patches[4], g_land_ring_quads[4];
 u64 g_land_cycles, g_land_patch_cycles;
 static float s_height_bound;
 static u32 s_fm_key[3];
+/* the deepest the far land goes, y down from the map's ground level (the
+ * waterline vertices sit at +16/+17); g_land_skirt: model vertices raised
+ * to it, cumulative */
+#define FM_UNDER 32
+#define FM_STEEP 1024    /* a vertex this far off its tile's corner quad: faces instead */
+u32 g_land_skirt, g_land_steep;
+extern int g_land_rules;
 
 static inline u32 clampu8(s32 v) { return (u32)(v < 0 ? 0 : v > 255 ? 255 : v); }
 
@@ -88,6 +95,16 @@ static int summarize(FmModel *m, u32 addr)
         vx[3 * g + 1] = (s16)w1; vy[3 * g + 1] = (s16)(w1 >> 16); vz[3 * g + 1] = (s16)(w3 >> 16);
         vx[3 * g + 2] = (s16)w2; vy[3 * g + 2] = (s16)(w2 >> 16); vz[3 * g + 2] = (s16)w4;
     }
+    /* (g_land_rules) Nothing of the far land below the ground level. Some
+     * maps' banks carry skirts far under the waterline (Ghosts of the Past:
+     * canyon walls from y -2944 down to +4096, the water at +16). Drawn
+     * without depth after the sky, the far land's corners there (halfway
+     * between such a skirt and the rim: +576..+2056) hung below the
+     * horizon over the water as grey wedges, and its patches as walls
+     * standing in it. The sea's surface hides them: clamp to it. */
+    if (g_land_rules)
+        for (s32 i = 0; i < nv; ++i)
+            if (vy[i] > FM_UNDER) { vy[i] = FM_UNDER; ++g_land_skirt; }
     m->cliff = 0;
     /* A tall face with two depths at one planar point cannot be
      * expressed by the shared height field. Look only at real vertices. */
@@ -117,6 +134,20 @@ static int summarize(FmModel *m, u32 addr)
         m->corner[c] = (s16)(m->cliff || top == 0x7FFF ? y : (y + top) / 2);
         const float height = fabsf((float)m->corner[c]);
         if (height > s_height_bound) s_height_bound = height;
+    }
+    /* (g_land_rules, with topology) A bank too steep for the corners: no
+     * vertical pair, but its vertices stand far off the quad the corners
+     * make (the canyon walls of Ghosts of the Past: a face from the rim to
+     * the waterline inside one tile). Its faces, not a slope across it. */
+    if (g_land_topology && g_land_rules && !m->cliff) {
+        s32 worst = 0;
+        for (s32 i = 0; i < nv; ++i) {
+            const float fx = ((float)vx[i] + FM_TILE / 2) / FM_TILE, fz = ((float)vz[i] + FM_TILE / 2) / FM_TILE;
+            const float y = (1 - fz) * ((1 - fx) * m->corner[0] + fx * m->corner[1]) + fz * ((1 - fx) * m->corner[2] + fx * m->corner[3]);
+            const s32 off = (s32)fabsf((float)vy[i] - y);
+            if (off > worst) worst = off;
+        }
+        if (worst > FM_STEEP) { m->cliff = 1; ++g_land_steep; }
     }
     if (m->cliff) for (s32 i = 0; i < nv; ++i) {
         const float h = fabsf((float)vy[i]);
@@ -202,6 +233,9 @@ static u16 s_index[256][256];          /* the map grid's tile models (read once 
 /* the tile at map position (tx, tz) (0..255 inside the map, the border's
  * tiles repeat outside), summed up on first use (a few a frame: the first
  * frames on a map show what is ready). *ready: 0 if not summed up yet. */
+/* (test builds: where a frame's far land time goes while the bake is
+ * pending: models summed up, corners baked, bake steps) */
+static u32 s_ph_sum, s_ph_nsum, s_ph_corner, s_ph_ncorner, s_ph_step;
 static inline const FmModel *tile(s32 tx, s32 tz, int *ready)
 {
     tx = border(tx); tz = border(tz);
@@ -212,7 +246,9 @@ static inline const FmModel *tile(s32 tx, s32 tz, int *ready)
         if (!s_new_left) { *ready = 0; return NULL; }
         --s_new_left;
         m->addr = mem_r32(s_models + 4 * index);
+        const u32 t = fm_cycles();
         m->state = summarize(m, m->addr) ? 1 : 2;
+        s_ph_sum += fm_cycles() - t; ++s_ph_nsum;
     }
     return m->state == 1 ? m : NULL;
 }
@@ -255,7 +291,15 @@ static inline FmCorner corner(s32 gx, s32 gz)
     if (__builtin_expect(w >> 24 != 0, 1)) return (FmCorner){ (s16)s_fl_h[at], (u8)(w >> 24), 0, w & 0xFFFFFFu };
     return corner_bake(at, corner_key(gx), corner_key(gz));
 }
+static FmCorner corner_bake_(u32 at, s32 kx, s32 kz);
 static FmCorner corner_bake(u32 at, s32 kx, s32 kz)
+{
+    const u32 t = fm_cycles(), sum = s_ph_sum;
+    const FmCorner c = corner_bake_(at, kx, kz);
+    s_ph_corner += fm_cycles() - t - (s_ph_sum - sum); ++s_ph_ncorner;
+    return c;
+}
+static FmCorner corner_bake_(u32 at, s32 kx, s32 kz)
 {
     FmCorner cv = { 0, 0, 0, 0 }, *c = &cv;
     if (!s_corner_new) return cv;
@@ -578,6 +622,7 @@ static void project(const FmFrame *f, s32 gx, s32 gz, s32 step, FmPoint *out)
 #endif
 int g_far_land = FAR_LAND;   /* (0: the EE builds every vertex, as before) */
 static u32 s_fl_stage;      /* corner rows baked, then grid rows filled: FL_DONE when ready */
+static u32 s_fl_col;        /* (the corner row in progress: its next column) */
 #define FL_DONE (FM_CG + 264 + 132 + 68 + 36)
 /* each level's land flags as bits, by rows along x and (transposed) along
  * z: a row's runs of land cells come from a few word operations */
@@ -602,7 +647,7 @@ static inline int fl_mixed(s32 x, s32 z, s32 step)
     return 0;
 }
 static u32 s_budget_tick, s_budget_world;
-static void fl_reset(void) { s_budget_world = 0; s_fl_stage = 0; memset(s_mix_x,0,sizeof s_mix_x); memset(s_mix_z,0,sizeof s_mix_z); memset(s_fl_bx, 0, sizeof s_fl_bx); memset(s_fl_bz, 0, sizeof s_fl_bz); }
+static void fl_reset(void) { s_budget_world = 0; s_fl_stage = 0; s_fl_col = 0; memset(s_mix_x,0,sizeof s_mix_x); memset(s_mix_z,0,sizeof s_mix_z); memset(s_fl_bx, 0, sizeof s_fl_bx); memset(s_fl_bz, 0, sizeof s_fl_bz); }
 
 /* vertex (gx, gz) of level L (multiples of L, any position: the border
  * repeats) as the grids keep it; 0 if no land there */
@@ -708,22 +753,41 @@ static inline void fl_fill(u32 li, u32 row, u32 begin, u32 end, int repair)
     }
 }
 
-/* a few rows of the bake: the corners first, then the levels' grids */
+/* A part of the bake each tick: the corners first, then the levels'
+ * grids. The bake of a map costs ~250 ms of EE time (Ghosts of the Past:
+ * 278 models summed up at ~240 us, 69,696 corners, 500 grid rows), most of
+ * it before the flight's first CLUT is in place, so it cannot move to the
+ * load. Forty rows a tick made the first flight frame 32 ms (85 models in
+ * the first rows) and the next twenty 6-27 ms more. Now (g_land_rules) it
+ * stops after FL_STEP_US, checked every 16 corners; the old path draws the
+ * far land until it is done (~3 s). native_batch +32: forty rows again. */
+#define FL_STEP_US 3000
+u32 g_land_bake_ticks, g_land_bake_peak, g_land_warmed;
 static void fl_build_step(void)
 {
-    const u32 keep_new = s_new_left, keep_corner = s_corner_new;
+    const u32 keep_new = s_new_left, keep_corner = s_corner_new, t0 = fm_cycles(), budget = FL_STEP_US * 295;
     s_new_left = 512; s_corner_new = 0x7FFFFFFF;   /* (every tile summed up on the way) */
-    for (u32 n = 0; n < 40 && s_fl_stage < FL_DONE; ++n, ++s_fl_stage) {
+    for (u32 n = 0; s_fl_stage < FL_DONE; ++n) {
+        if (g_land_rules ? n && fm_cycles() - t0 > budget : n >= 40) break;
         if (s_fl_stage < FM_CG) {
-            for (s32 kx = 0; kx < FM_CG; ++kx) (void)corner(kx, (s32)s_fl_stage);
+            while (s_fl_col < FM_CG) {
+                (void)corner((s32)s_fl_col++, (s32)s_fl_stage);
+                if (g_land_rules && !(s_fl_col & 15) && fm_cycles() - t0 > budget) goto out;
+            }
+            s_fl_col = 0; ++s_fl_stage;
             continue;
         }
         u32 row = s_fl_stage - FM_CG, li = 0;
         while (row >= k_fl_dim[li]) row -= k_fl_dim[li++];
         fl_fill(li, row, 0, k_fl_dim[li], 0);
         if (s_fl_stage + 1 == FL_DONE) display_far_written();   /* (the renderer's DMA reads them from memory) */
+        ++s_fl_stage;
     }
+out:
     s_new_left = keep_new; s_corner_new = keep_corner;
+    const u32 spent = fm_cycles() - t0;
+    if (spent > g_land_bake_peak) g_land_bake_peak = spent;
+    ++g_land_bake_ticks;
 }
 
 /* a vertex's land flag (any position) */
@@ -908,6 +972,8 @@ static int fl_faces(const FmModel *m, u32 id)
                 f->k[k] = (u16)(v0 + vi);
             }
             const FlVert *p0 = &s_fl_fv[f->k[0]], *p1 = &s_fl_fv[f->k[1]], *p2 = &s_fl_fv[f->k[2]], *p3 = &s_fl_fv[f->k[3]];
+            if (g_land_rules && p0->y > FM_UNDER && p1->y > FM_UNDER && p2->y > FM_UNDER && p3->y > FM_UNDER)
+                continue;   /* (a skirt face wholly under the ground level: summarize) */
             if ((g_land_recovery & 2) && fl_folded(p0,p1,p2,p3))
                 f->k[0] |= FL_FOLDED;
             const float d0[3] = { (float)(p3->x - p0->x), (float)(p3->y - p0->y), (float)(p3->z - p0->z) };
@@ -917,6 +983,8 @@ static int fl_faces(const FmModel *m, u32 id)
             ++nf;
         }
     }
+    if (g_land_rules)   /* (planes above from the model as it is; positions clamped as summarize's) */
+        for (u32 i = 0; i < nverts; ++i) if (s_fl_fv[v0 + i].y > FM_UNDER) s_fl_fv[v0 + i].y = FM_UNDER;
     s_fl_nfv += nverts; s_fl_nface += nf; g_land_faces_baked = s_fl_nface;
     e[0] = (u16)f0; e[1] = (u16)nf; e[2] = 1;
     return 1;
@@ -1130,6 +1198,26 @@ static void fl_repair(void)
     if (count) display_far_written();
 }
 
+/* (g_land_rules) After the bake, a millisecond a tick: sum up the map's
+ * other tile models too, the ones edits put down (a destroyed building,
+ * a bridge), so a repair does not (Ghosts of the Past: 10 tiles, 7.4 ms
+ * in one frame, mostly new models summed up there). */
+static u32 s_warm;
+static void fl_warm_step(void)
+{
+    const u32 t0 = fm_cycles();
+    while (s_warm < 512 && fm_cycles() - t0 < 1000 * 295) {
+        const u32 i = s_warm++;
+        FmModel *m = &s_fm[i];
+        if (!i || m->state) continue;
+        const u32 addr = mem_r32(s_models + 4 * i);
+        if (addr < 0x80000000u || addr >= 0x80200000u) continue;
+        m->addr = addr;
+        m->state = summarize(m, addr) ? 1 : 2;
+        ++g_land_warmed;
+    }
+}
+
 /* The map now: its grid and models; the baked tiles and corners start over
  * on a new map (or TERRAIN VARIETY level). 0: no map. */
 static int fm_sync(void)
@@ -1163,6 +1251,7 @@ static int fm_sync(void)
         s_tv_baked = tv_level(); topology = policy;
         for (u32 i = 0; i < 512; ++i) s_fm[i].state = s_fm[i].cliff = 0, s_fm[i].addr = 0;
         fl_faces_reset();
+        s_warm = 0;
         memset(s_fl_h, 0, FM_CG * FM_CG * 4); memset(s_fl_c, 0, FM_CG * FM_CG * 4);   /* (level 1: the corners) */
         fl_reset();
         memset(s_map_used, 0, sizeof s_map_used);
@@ -1231,6 +1320,10 @@ void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, 
         s_budget_world = world; s_budget_tick = tick;
         s_new_left = 64;
         s_corner_new = 12000;
+        /* (g_land_rules) While the bake runs it does that work in its own
+         * budget; the path drawing in the meantime summed up 64 more models
+         * (15 ms on the first flight frame of Ghosts of the Past). */
+        if (g_land_rules && g_far_land && s_fl_stage < FL_DONE) { s_new_left = 4; s_corner_new = 3000; }
     }
     s_cc_x = 0x7FFFFFFF;      /* (corners may have changed: a new map) */
 
@@ -1268,8 +1361,12 @@ void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, 
         for (u32 c = 0; c < 3; ++c) m->sun[c] = f.sun[c], m->tint[c] = f.tint[c];
     } else lut_build(&f, inner, outer);
     /* the land from the baked grids, once they are (until then, as before) */
+    const u32 pending = s_fl_stage < FL_DONE, ph0 = fm_cycles(), ps0 = s_ph_sum, pc0 = s_ph_corner;
+    s_ph_sum = s_ph_corner = s_ph_nsum = s_ph_ncorner = 0; (void)ps0; (void)pc0;
     if (advance && s_vu && g_far_land && s_fl_stage < FL_DONE) fl_build_step();
+    s_ph_step = fm_cycles() - ph0;
     const int land = s_vu && g_far_land && s_fl_stage == FL_DONE;
+    if (advance && land && g_land_rules && s_warm < 512) fl_warm_step();
     int patches = g_land_topology && land;
 restart_land:
     s_patch_used = 0;
@@ -1521,6 +1618,10 @@ finished:
     {
         extern void rt_log(const char *fmt, ...);
         static u32 calls;
+#ifdef AC3_TEST_SCRIPT
+        if (pending) rt_log("far land pending: stage %u, step %u us (models %u in %u us, corners %u in %u us), total %u us\n",
+                            s_fl_stage, s_ph_step / 295, s_ph_nsum, s_ph_sum / 295, s_ph_ncorner, s_ph_corner / 295, (fm_cycles() - t0) / 295);
+#endif
         if (!(calls++ % 120)) rt_log("far mesh: %u vertices, %u strips, %u land strips, %d..%d, %u projected, %u morphed, %u cells, %u us%s\n", nv, ns, s_fl_ns,
                                  (s32)inner, (s32)outer, s_st_proj, s_st_morph, s_st_cc, (fm_cycles() - t0) / 295, land ? " (VU1, grids)" : s_vu ? " (VU1)" : "");
         s_st_proj = 0; s_st_morph = 0; s_st_cc = 0;

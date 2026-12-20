@@ -1076,12 +1076,16 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
     const u32 ot_entry = (mem_r32(world + 16) + 4 + 4 * 4093) & 0x00FFFFFFu;
     if (!rings || !grid || !models) { display_far_list(ot_entry, &s_owner[buf], 0); display_far_mesh(ot_entry, NULL, 0, NULL, 0); return; }
     models_sync(grid, models, mem_r32(world + 600));
+    const u32 t_models = ft_cycles();
     /* the grid as far_mesh.c keeps it (native, read once per map), and each
      * model's address read once a frame, not once a tile */
     extern const u16 *far_grid_index(void);
     const u16 *gidx = far_grid_index();
+    const u32 t_grid = ft_cycles();
     const int bounded = (g_setting[SET_NATIVE_BATCH] & 2) != 0;
     if (bounded) prepare_bounds(gidx, models);
+    const u32 t_bounds = ft_cycles();
+    (void)t_models; (void)t_grid; (void)t_bounds;
     const float row_bound = bounded ? s_side_max : FT_TILE_REACH;
     static u32 s_maddr[512], s_mframe[512], s_frame;
     ++s_frame;
@@ -1502,6 +1506,14 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
     }
 #endif
 #ifdef AC3_TEST_SCRIPT
+    {
+        extern void rt_log(const char *fmt, ...);
+        const u32 t_end = ft_cycles();
+        if (t_end - t_start > 8000 * 295)   /* (a slow frame: where it went) */
+            rt_log("far slow frame: %u us: models %u grid %u bounds %u tiles %u output %u mesh %u\n", (t_end - t_start) / 295,
+                   (t_models - t_start) / 295, (t_grid - t_models) / 295, (t_bounds - t_grid) / 295,
+                   (t_out - t_bounds) / 295, (t_mesh - t_out) / 295, (t_end - t_mesh) / 295);
+    }
     {
         extern void rt_log(const char *fmt, ...);
         static u32 calls;

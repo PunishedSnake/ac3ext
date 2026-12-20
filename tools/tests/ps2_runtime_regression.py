@@ -902,12 +902,12 @@ int main(void) {
     s_fm[1].cliff=1;
     data[1]=64; data[3]=256; data[4]=512;
     data[16]=4; data[64]=1; data[69]=0x03020100;
-    data[17]=10; data[18]=(1500u<<16)|10; data[19]=20;
-    data[22]=(1500u<<16)|20; data[20]=11|(11<<16); data[21]=12; data[25]=12;
+    data[17]=20; data[18]=((u32)(u16)-1500<<16)|20; data[19]=10;
+    data[22]=((u32)(u16)-1500<<16)|10; data[20]=11|(11<<16); data[21]=12; data[25]=12;
     w.step=1;w.rA=36;w.rB=37;
     assert(fl_patch(&w,36,-1));
     assert(s_patch_used==16 && s_fl_ns==1 && s_fl_strip[0][0].skip==16);
-    assert(v[12].x==v[13].x && v[12].z==v[13].z && v[13].y-v[12].y==1500);
+    assert(v[12].x==v[13].x && v[12].z==v[13].z && v[12].y-v[13].y==1500);
     {   /* the wall seen from behind: left out (its face only: no patch);
          * the old rules (native_batch +32) draw it from either side */
         FlRows back=w; back.cam_x=back.cam_z=2*((36-128)*2048+1024);
@@ -954,6 +954,27 @@ int main(void) {
         assert(fl_patch(&fold,36,1)==1 && s_patch_used==16 && !s_fl_face[0].k[0]);
         assert(g_land_fold_tests==3 && g_land_fold_partial==2);
         g_land_recovery=0;
+        s_patch_used=used; s_fl_ns=ns; s_fl_strip[0][0]=keep;
+    }
+    {   /* a skirt under the ground level: its positions raised to FM_UNDER,
+         * a face wholly under it not baked; the old rules keep both */
+        const FarLandStrip keep=s_fl_strip[0][0];
+        const u32 used=s_patch_used, ns=s_fl_ns;
+        s_patch_used=s_fl_ns=0;
+        data[17]=20; data[18]=(4096u<<16)|20; data[19]=10;
+        data[22]=(4096u<<16)|10; data[20]=11|(11<<16); data[21]=12; data[25]=12;
+        fl_faces_reset();
+        FlRows sk=w; sk.cam_x=sk.cam_z=2*((36-128)*2048+1024);
+        assert(fl_patch(&sk,36,-1)==1 && s_patch_used==4);
+        assert(v[1].y==sk.ry+FM_UNDER && v[0].y==sk.ry);   /* (0 stays, 4096 raised) */
+        data[17]=(100u<<16)|20; data[19]=(100u<<16)|10;    /* (all four under) */
+        fl_faces_reset(); s_patch_used=s_fl_ns=0;
+        assert(!fl_patch(&sk,36,-1) && !s_fl_model[1][1]);
+        g_land_rules=0; fl_faces_reset(); s_patch_used=s_fl_ns=0;
+        assert(fl_patch(&sk,36,-1) && s_patch_used==4 && v[1].y==sk.ry+4096);
+        g_land_rules=1; fl_faces_reset();
+        data[17]=20; data[18]=((u32)(u16)-1500<<16)|20; data[19]=10;
+        data[22]=((u32)(u16)-1500<<16)|10; data[25]=12;
         s_patch_used=used; s_fl_ns=ns; s_fl_strip[0][0]=keep;
     }
     data[64]=4;
@@ -1003,7 +1024,7 @@ typedef uint64_t u64;
 static u16 s_index[256][256];
 static struct { unsigned char state; } s_fm[512];
 """ + region(mesh, "static inline s32 border(", "static s32 floor_div")
-    + region(mesh, "int g_land_rules", "static inline void fl_fill")
+    + region(mesh, "int g_land_rules = 1;", "static inline void fl_fill")
     + region(mesh, "static inline u64 fl_bits", "/* one strip:") + r"""
 int main(void) {
     u64 flags[6]={0};
