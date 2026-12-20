@@ -1,5 +1,129 @@
 # Handoff: taking over AC3ext development
 
+## Recovery build after 504c686, 20 December 2026
+
+For Claude Opus 5.5. Start with this section and the
+[renderer contract](RENDER_CONTRACT.md). Earlier sections use different
+masks and describe older binaries. Keep 5be3d9d for the owner's last
+tested performance comparison, cd731a4 for the isolation archives and
+504c686 for the closest source control. The first seven commits through
+4579db5 include the new settings, L through Q changes and route accounting.
+The follow-up adds direct transfers, split-face tests, live palette
+uploads, Images residency and a scripted VIF checker.
+
+**Status.** This is an instrumented candidate. No new game replay,
+console timing or full-frame comparison was available on the build host.
+A passing host test or CI build does not qualify the corresponding switch.
+Keep the 30 Hz clock, reach, object counts, detail, red-edge sampling fix,
+two picture lists, DMA retirement and existing simulation arithmetic.
+The 30 FPS goal at 4x is open.
+
+### Reproduce the owner's failure
+
+The owner identified **Ghosts of the Past in Mission Simulator**. Look
+for the radio cue "Beginning low altitude pursuit" with the canyon straight
+ahead at about 789 ft. The exact starting tick, internal mission number
+and player position are unconfirmed. Mission 3's river and Mission 28's
+mesas remain useful controls. Neither reproduces this specific route.
+
+1. Cold boot the logging ELF. Record the selected build and AC3EXT.CFG.
+   Use Pages (texcache=0), view_distance=1, render_batch=127, native_batch=30,
+   mipmaps=0, smooth_sky=0 and render_recovery=0. Check the settings echoed
+   in AC3LOG.TXT. Remove any stale STARTPOS.TXT from the test copy.
+2. Enter that simulator mission. Capture the radio cue, a few seconds
+   before and after it and a bank through the same view. Keep the mission
+   ID, tick, camera XYZ and Q12 forward vector with the GS dumps. The
+   heartbeat samples the latest camera. It is not a player STARTPOS.
+   Compare the same game state. Equal emulated field numbers alone may
+   show different flight frames.
+3. Repeat with recovery 1, 2 and 3. Use 28/0 (native_batch/mipmaps) as
+   the control without topology. Wedges occurred even there. If a wedge
+   is unchanged, identify the first covering strip, its vertices, fade
+   and ring before attributing it to a missing texture. Compare the cold
+   height field with the settled bake. Watch land lower corners, hidden
+   cells, folded tests/partial, budget cells, passes redone and capacity.
+   Test 19 only after the individual land changes.
+4. For scripted work see [harness instructions](../tools/tests/harness/README.md).
+   Use --mission-id with the logged internal number. The harness writes
+   research_mission one higher and rejects mismatched or absent load
+   confirmation. Verify the camera and script reach the radio scene. Run
+   one PCSX2 at a time in private game copies. No data or dumps in Git.
+
+### What changed and what to measure
+
+The hidden key render_recovery defaults to zero. The values below add.
+Zero leaves shared fixes and instrumentation in place. Use the actual
+older binary for an exact rollback. Existing native_batch values 32 and
+64 still mean the older land and mip policies respectively. Keep the
+two masks distinct.
+
+| Stage and bit | Implementation and evidence needed |
+|---|---|
+| L, 1 | In far_mesh.c a flat lower tile with support can keep a shared corner below a steep bank. Check dry ledges as well as shorelines. |
+| L, 2 | A back-facing patch can consume its cell without inserting coarse land. A non-planar cliff quad tests 012 and 213 separately. A hidden half collapses at its outside endpoint before stitching. Check for holes in reverse-wound models. |
+| M, 4 | Rank deferred Pages mip requests for the next frame under stable lanes. A deferral requires matching tile and palette versions. In Images mode reuse exact resident rectangles after validating their versions. Limit cold searches even without native_batch bit 1. Monitor image resident hits, edge redirects, no room, page redirects, stale levels, eviction rebuilds, priority waits, TEX1 and readbacks. |
+| N, 8 | With render_batch bit 2 allow conflicting local IDs only on a final tile within one legal VU group. Remap in inline VIF memory. The scripted build checks indices, attributes, cue, material key, operation and length. Require joined and checked counts to agree with zero bad. Compare total groups, sent words, REF traffic and submit time. |
+| O, 16 | Extra probes run after the wide sets are pinned. A patch known to exceed the budget leaves the coarse run intact. Compare rescue near/detail/busy, patch bypass, copied tails, build peaks and p95. No larger geometry cache. |
+| P, 64 | Synchronous typed loads, stores, moves and clears use the existing band buffer. Complete ordered inline uploads (native_batch bit 8) share the record writer. Check inline_single against buf_upload and verify late changes, masks, framebuffer feedback, menus, cockpit, effects and replay. Partial streams retain the parser. |
+| Q, 32 | With smooth_sky=1, weight the split of adjacent dark ramps by colour contrast. Check dawn and night, horizon fog, clouds, sun and transitions. This leaves texture precision and fog colour alone. |
+
+Shared changes include a negative border strip fix, map reset after a
+failed cliff allocation, corrected quad accounting, the Images page key
+and UV endpoint guard, smaller scripted mip scratch, typed state at live
+command boundaries and log counters. The existing LOD morph and traversal
+deadband remain. Cold and fade coverage, steep near-plane intersections,
+pop at ring overlap and patch budget fallbacks still need motion tests.
+No change to the clip planes was justified by these captures.
+
+Use Mission 8, fire, fields 6000 to 7200 for the city control. Alternate
+28/0, 29/1, 30/0 and 31/1. Compare recovery 0 and 4 with the same mips.
+Compare --cache 0 1 with mips off before enabling Images mips. With
+native_batch=30 the new Images quota is isolated from the mip switch.
+Check recovery 8, 16 and 64 singly, then combined, including 127 only
+after the individual tests. Run turn, dive, fire, legacy, open water,
+weather, pilot view, replay, loading and mission changes. Preserve exact
+RAM, VRAM and all targets for equivalent paths. Review intended visual
+differences separately. A silent or idle path gives no evidence.
+
+### D through K follow-up and limits
+
+D and J now cover ordered one-pixel uploads without batching across a
+bucket. K classifies buffered commands by the upper three opcode bits
+and reconciles their total. Use render_routes.py on each boot. Older
+records have blank optional columns. In the four cd731a4 logs, the final
+boot, fields 2400 to 3000, had 76,800 buffered commands in every run.
+This does not prove that they were palette writes. In 30/0 there were
+261,437 direct commands, 300 software rectangles, no software polygons
+or lines, 56 slow geometry operations, 61,706 lighting reuses, 296,066
+page memo hits and 4,505 misses, 69,067 VU and zero EE model polygons,
+and 1,121 palette moves. These are historical counts.
+
+E and F retain packed MMI and terrain transforms. G and H retain lighting
+and page caches. I retains eligible VU models. Check them against the
+same scene before widening eligibility. The command reader and records
+share six typed drawing registers. The mutable guest list still orders
+many producers. Guest edits, splices and hooks must remain visible.
+Native links and sky records stay disabled. Convert the remaining menu,
+HUD, effect, model and replay producers only with a trace of their last
+writers. Software masks, off-target draws, shared VRAM and readbacks are
+still required. Dynamic GTE uses include gameplay-visible results. Do
+not delete those dependencies on the strength of one flight window.
+
+### Checks run on this source
+
+Linux selftest, six harness unit tests, VU strip arithmetic (8,192
+vertices), ps2_runtime_regression.py and six standalone C tests passed.
+The native C fixtures also passed ASan and UBSan with leak detection off.
+The dense test retained 374 of 384 four-quad requests versus 369 with
+wide probes, replaying with the first list pinned. The ordered HUD and
+late splice matched full software VRAM. Seven transfer sequences matched
+RAM, VRAM and word counts. A synthetic 256-shade list used zero buffered
+uploads with the switch on and 256 with it off. A 16-box Images test
+used one search, 15 resident hits and a reload after a write. The VIF
+check rejects truncation and a changed bit in every word of a joined pair.
+These fixtures do not measure EE frame time. No path is retired on these
+results alone.
+
 ## Stages L and M after cd731a4 (Claude Opus 5.5, 20 Dec 2026)
 
 Commits 10e4ca0 (M), 1f686dd (L), 7fa0aba (test routes). Both stages are
