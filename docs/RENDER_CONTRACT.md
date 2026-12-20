@@ -325,3 +325,10 @@ wrap, odd final pixel padding on reads, exact band boundaries on writes,
 texture replacement notifications, GS ownership and drawing registers.
 The aligned clear and unaligned rectangle have different state effects.
 Compare the cumulative image counts and the buffered classes independently.
+
+Under recovery bit 2 the baked cliff table tags a non-planar face in
+the high bit of its first index. Clear the tag before addressing vertex
+memory. Test strip triangles 012 and 213 separately. A hidden half
+duplicates the adjacent endpoint before stitching. Keep the four-vertex
+stride, shared diagonal and original model intact. Fold tests and partial
+results count decisions, including attempts later lost to the budget.

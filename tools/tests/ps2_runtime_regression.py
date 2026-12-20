@@ -915,6 +915,35 @@ int main(void) {
         assert(!fl_patch(&w,36,-1) && g_land_budget==budget+1 && s_patch_used==FM_MAX_VERTS/2-5);
         s_patch_used=used; s_fl_ns=ns; s_fl_strip[0][0]=keep;
     }
+    {   /* non-planar 012/213 strip, two opposed camera positions */
+        const FarLandStrip keep=s_fl_strip[0][0];
+        const u32 used=s_patch_used, ns=s_fl_ns;
+        const int centre=(36-128)*2048+1024;
+        FlRows fold=w;
+        s_patch_used=s_fl_ns=0;
+        g_land_recovery=2;
+        data[17]=0; data[18]=10; data[19]=10<<16; data[22]=(10<<16)|10;
+        data[20]=data[21]=0; data[25]=10;
+        fl_faces_reset();
+        fold.cam_x=centre-20; fold.ry=20; fold.cam_z=centre-10;
+        assert(fl_patch(&fold,36,1)==1 && s_patch_used==4);
+        assert(s_fl_face[0].k[0]==FL_FOLDED && v[0].x==20 && v[1].x==30);
+        assert(!memcmp(v+2,v+3,16));
+        fold.cam_x=centre+20; fold.ry=-20; fold.cam_z=centre+10;
+        assert(fl_patch(&fold,36,1)==1 && s_patch_used==10 && s_fl_ns==1);
+        assert(!memcmp(v+3,v+4,16) && !memcmp(v+5,v+6,16) && !memcmp(v+6,v+7,16));
+        assert(v[8].z==-10 && v[9].z==0 && s_fl_face[0].k[0]==FL_FOLDED);
+        assert(g_land_fold_tests==2 && g_land_fold_partial==2);
+        fold.cam_x=centre-20; fold.ry=20;
+        assert(fl_patch(&fold,36,1)==2 && s_patch_used==10);
+        data[25]=0;
+        fl_faces_reset();
+        fold.cam_z=centre-10;
+        assert(fl_patch(&fold,36,1)==1 && s_patch_used==16 && !s_fl_face[0].k[0]);
+        assert(g_land_fold_tests==3 && g_land_fold_partial==2);
+        g_land_recovery=0;
+        s_patch_used=used; s_fl_ns=ns; s_fl_strip[0][0]=keep;
+    }
     data[64]=4;
     fl_faces_reset();   /* (the model changed: baked again, and its bad index gives the cell up) */
     assert(!fl_patch(&w,36,-1));

@@ -836,6 +836,29 @@ typedef struct { float n[3], d; u16 k[4]; } FlFace;
 typedef struct { s16 x, y, z, pad; } FlVert;
 #define FL_FACES 4096
 #define FL_FVERTS 4096
+#define FL_FOLDED 0x8000u
+_Static_assert(FL_FVERTS <= FL_FOLDED, "reserve the high bit of the first vertex number");
+u32 g_land_fold_tests, g_land_fold_partial;
+
+/* Mark a non-coplanar strip once at bake time. Even with signed 16-bit
+ * vertices the triple product can exceed 32 bits. No larger face table. */
+static int fl_folded(const FlVert *a, const FlVert *b, const FlVert *c, const FlVert *d)
+{
+    const int64_t x = b->x - a->x, y = b->y - a->y, z = b->z - a->z;
+    const int64_t u = c->x - a->x, v = c->y - a->y, w = c->z - a->z;
+    return (y*w - z*v) * (d->x - a->x) + (z*u - x*w) * (d->y - a->y)
+         + (x*v - y*u) * (d->z - a->z) != 0;
+}
+
+static float fl_triangle(const FlVert *a, const FlVert *b, const FlVert *c,
+                         float ox, float oy, float oz)
+{
+    const float x = b->x - a->x, y = b->y - a->y, z = b->z - a->z;
+    const float u = c->x - a->x, v = c->y - a->y, w = c->z - a->z;
+    return (y*w - z*v) * (ox + a->x) + (z*u - x*w) * (oy + a->y)
+         + (x*v - y*u) * (oz + a->z);
+}
+
 /* (allocated on the first patch, 130 KB: the debug build sits at the EE's
  * memory limit, and only LAND TOPOLOGY needs them; without the memory
  * patches give their cells up to the coarse land, counted) */
@@ -885,6 +908,8 @@ static int fl_faces(const FmModel *m, u32 id)
                 f->k[k] = (u16)(v0 + vi);
             }
             const FlVert *p0 = &s_fl_fv[f->k[0]], *p1 = &s_fl_fv[f->k[1]], *p2 = &s_fl_fv[f->k[2]], *p3 = &s_fl_fv[f->k[3]];
+            if ((g_land_recovery & 2) && fl_folded(p0,p1,p2,p3))
+                f->k[0] |= FL_FOLDED;
             const float d0[3] = { (float)(p3->x - p0->x), (float)(p3->y - p0->y), (float)(p3->z - p0->z) };
             const float d1[3] = { (float)(p2->x - p1->x), (float)(p2->y - p1->y), (float)(p2->z - p1->z) };
             f->n[0] = d0[1] * d1[2] - d0[2] * d1[1]; f->n[1] = d0[2] * d1[0] - d0[0] * d1[2]; f->n[2] = d0[0] * d1[1] - d0[1] * d1[0];
@@ -958,7 +983,27 @@ static int fl_patch_(const FlRows *w, s32 b, int dir)
             const u16 *e = s_fl_model[id];
             const FlFace *f = &s_fl_face[e[0]];
             for (u32 q = 0; q < e[1]; ++q, ++f) {
-                const float facing = f->n[0] * ox + f->n[1] * w->ry + f->n[2] * oz + f->d;
+                const u16 *indices = f->k;
+                u16 split[4];
+                float facing;
+                if (f->k[0] & FL_FOLDED) {
+                    /* The two strip triangles wind 012 and 213. Collapse
+                     * only the outside endpoint of a hidden triangle,
+                     * before stitching. Never edit a shared model. */
+                    const u16 k0 = f->k[0] & ~FL_FOLDED;
+                    const FlVert *p1 = s_fl_fv + f->k[1], *p2 = s_fl_fv + f->k[2];
+                    const float t0 = fl_triangle(s_fl_fv+k0, p1, p2, ox, w->ry, oz);
+                    const float t1 = fl_triangle(p2, p1, s_fl_fv+f->k[3], ox, w->ry, oz);
+                    ++g_land_fold_tests;
+                    if ((t0 > 0) != (t1 > 0)) ++g_land_fold_partial;
+                    split[0] = t0 > 0 ? k0 : f->k[1];
+                    split[1] = f->k[1]; split[2] = f->k[2];
+                    split[3] = t1 > 0 ? f->k[3] : f->k[2];
+                    indices = split;
+                    facing = t0 > 0 ? t0 : t1 > 0 ? t1 : t0 + t1;
+                } else {
+                    facing = f->n[0] * ox + f->n[1] * w->ry + f->n[2] * oz + f->d;
+                }
                 if (facing <= 0.0f) {
                     if (facing < 0.0f) back_only = 1;
                     ++g_land_culled;
@@ -968,7 +1013,7 @@ static int fl_patch_(const FlRows *w, s32 b, int dir)
                 const int join = merge || end != start;
                 if (join) { v[end] = v[end-1]; end += 2; }
                 for (u32 k = 0; k < 4; ++k) {
-                    const FlVert *p = &s_fl_fv[f->k[k]];
+                    const FlVert *p = &s_fl_fv[indices[k]];
                     v[end++] = (FarMeshVertV){ ox + (float)p->x, w->ry + (float)p->y, oz + (float)p->z, m->rgb };
                 }
                 if (join) v[end-5] = v[end-4];
