@@ -1,5 +1,62 @@
 # Handoff: taking over AC3ext development
 
+## Canyon, terrain spike and recovery switches (Claude Opus 5.5, 21 Dec 2026)
+
+Commit 8f9e011 on top of 4d0acd0. PCSX2 with scripted builds only; no
+console measurement.
+
+**Ghosts of the Past reproduced.** research_mission=7 with the `start`
+script (no STARTPOS.TXT) flies the owner's canyon at 789 ft: camera
+(-128000,-1270,-137906) at tick 123, forward (0,0,4096). Grey wedges hung
+below the horizon over the water at 28/0 and 30/1, recovery 0. A test
+build painting far land corners magenta and patch faces green showed
+them as far land. The canyon walls' models run from the rim (y -2944) to
+skirts at +4096, under the water (+16); corners halfway down those skirts
+put coarse quads below the waterline, drawn without depth after the sky.
+
+**Fix (g_land_rules; native_batch +32 restores).** Vertices below the
+ground level are raised to FM_UNDER (32) in `summarize` and in the face
+bake, which also drops faces wholly under. With topology, models whose
+vertices stand more than FM_STEEP (1024) off their corner quad are
+patched like cliffs (171 here). Wedges gone at 28 and 30, and at
+recovery 1 and 3. Missions 1 and 8 have no such vertices: render_ab turn,
+dive and fire at 28 and 30 are exact against 4d0acd0.
+
+**The 32 ms spike** was the far land bake on the first flight frame:
+85 models summed up at ~240 us each (colour sampling through the VRAM
+tile cache) plus 64 more by the interim path; then 6-27 ms for twenty
+frames. The flight CLUT the colours need is installed by the first world
+pass, so the bake cannot move to loading. It now runs 3 ms a tick, the
+interim path takes 4 models and 3000 corners a tick, and after the bake
+1 ms a tick sums up the table's other models (grid repairs 7.4 -> 3.6 ms).
+Mission 6 first window: view+draw peak 55 -> 31 ms, far land 35 -> 11 ms;
+the city's first window p50 rises 21 -> 25 ms while the bake runs (~70
+ticks), later windows are unchanged. Test builds log `far land pending`
+per bake tick and `far slow frame` over 8 ms.
+
+**Recovery bits, each against 0 on one scripted ELF (render_ab, 30/0):**
+
+| Bit | Scenes | Result | Counters |
+|---|---|---|---|
+| 64 P | turn, fire | exact; submit p50 equal | inline uploads 15,290, image loads 3,280 |
+| 16 O | turn, fire | exact | rescue near/detail/busy 399/5,165/4,522 |
+| 8 N | turn, fire, canyon | exact | remap joins and splits 0: idle, no evidence |
+| 32 Q | turn (smooth sky) | exact | no counter; night city: sky rows up to 8 levels, intended |
+| 4 M | turn, fire (Images) | 5 pixels differ | 7,198 resident hits |
+
+The bit-4 pixels are in the HUD altitude scale (541,268-271) and at
+(294,433) in both scenes, worst 19: a resident image reused where the
+base path loads afresh. Find why before enabling it. N needs a scene
+where local-material tails reach `vuf_remap`; none of these did. P and O
+look ready for the remaining checks (menus, cockpit, replays,
+transitions, hardware) before becoming defaults.
+
+**Still open.** `summarize` costs ~240 us a model, mostly VRAM tile cache
+misses; a cheaper colour pass would shorten the bake. At the canyon bend
+a thin dark band remains at the horizon at 28 (corner quads of wall
+tiles); 30 shows the walls. The recovery 0-2 archives were over the Drive
+connector's 10 MB limit, so their GS dumps were not re-audited here.
+
 ## Recovery build after 504c686, 20 December 2026
 
 For Claude Opus 5.5. Start with this section and the
