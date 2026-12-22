@@ -204,18 +204,6 @@ u32 mission_init(void)
     }
     hud_marks_templates();
     world_setup();
-#ifdef AC3_NATIVE_PS2
-    /* The grid and model pointers are relocated now. Defer palette
-     * sampling until the first world pass has installed the flight CLUT. */
-    if (g_setting[SET_VIEW_DISTANCE] && (g_setting[SET_NATIVE_BATCH] & 16)) {
-        extern void terrain_prepare_grid(void);
-        terrain_prepare_grid();
-    }
-    {
-        extern void terrain_prepare_levels(void);
-        terrain_prepare_levels();
-    }
-#endif
     {
         const u32 tbl = FRAME_AT(f, 0x48);
         for (u32 k = 0; k < 32; k += 4) mem_w32(tbl + k, mem_r32(0x800234F8u + k));
@@ -261,6 +249,19 @@ u32 mission_init(void)
     }
     view_flag(1);
     mission_view_limits(((u32)(mem_r16s(mem_r32(G_SCENE) + 908))));
+#ifdef AC3_NATIVE_PS2
+    /* The grid and model pointers are relocated and the world's flags set
+     * (mission_view_limits: a split map is read as one). Defer palette
+     * sampling until the first world pass has installed the flight CLUT. */
+    if (g_setting[SET_VIEW_DISTANCE] && (g_setting[SET_NATIVE_BATCH] & 16)) {
+        extern void terrain_prepare_grid(void);
+        terrain_prepare_grid();
+    }
+    {
+        extern void terrain_prepare_levels(void);
+        terrain_prepare_levels();
+    }
+#endif
     const u32 free_at = mem_peek(0);
     mem_w32(mem_r32(G_WORLD) + 696, free_at);
     if (mem_r8(mem_r32(G_SCENE) + 933)) {
