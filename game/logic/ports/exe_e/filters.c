@@ -2,12 +2,7 @@
  * ports/exe_e/filters.c - translated from upstream AC3-decomp engine/sim/game/ports/exe_e/filters.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
-#include "logic/port.h"
-
-static void filter_link(u32 at, u32 next)
-{
-    for (u32 i = 0; i < 3; ++i) mem_w8(at + i, next >> (8 * i));
-}
+#include "logic/draw.h"
 
 static u32 filter_offset(u32 xy)
 {
@@ -19,34 +14,15 @@ u32 framebuffer_filter(u32 ot, u32 packet, u32 offset)
 {
     
     const u32 page_y = mem_r32(mem_r32(G_SCENE) + 4) == 0 ? 256u : 0u;
-    mem_w32(packet, ((packet + 8) & 0xFFFFFFu) | 0x01000000u);
-    mem_w32(packet + 4, 0xE6000001u);
-    u32 cursor = packet + 8;
-    if (offset) {
-        mem_w32(cursor, ((packet + 20) & 0xFFFFFFu) | 0x02000000u);
-        mem_w32(cursor + 4, 0xE5000000u | (((page_y + 256) & 256u) << 11));
-        mem_w32(cursor + 8, 0);
-        cursor += 12;
+    const u32 run = gr_pos();
+    dr_state(0xE6000001u);
+    if (offset) dr_state(0xE5000000u | (((page_y + 256) & 256u) << 11));
+    for (u32 x = 0; x < 320; x += 256) {
+        dr_state(0xE1000300u | (page_y >> 4) | (x >> 6));
+        dr_rect(0x66838383u, x, 0x00F00100u);
     }
-    for (u32 x = 0; x < 320; x += 256, cursor += 24) {
-        mem_w32(cursor, ((cursor + 24) & 0xFFFFFFu) | 0x05000000u);
-        mem_w32(cursor + 4, 0xE1000300u | (page_y >> 4) | (x >> 6));
-        mem_w32(cursor + 8, 0x66838383u);
-        mem_w32(cursor + 12, x);
-        mem_w16(cursor + 16, 0);
-        mem_w32(cursor + 20, 0x00F00100u);
-    }
-    u32 tail = cursor - 24;
-    if (offset) {
-        tail = cursor;
-        mem_w32(cursor, 0x02000000u);
-        mem_w32(cursor + 8, 0);
-        mem_w32(cursor + 4, filter_offset(mem_r32(offset)));
-        cursor += 12;
-    }
-    filter_link(tail, mem_r32(ot));
-    filter_link(ot, packet);
-    return cursor;
+    if (offset) dr_state(filter_offset(mem_r32(offset)));
+    return dr_link(ot, run, packet);
 }
 
 /* 8008FAA8 */
@@ -60,41 +36,19 @@ u32 framebuffer_blend(u32 ot, u32 packet, u32 offset, s32 level)
     gte_mtc2(8, fade < 0 ? 0u : ((u32)(fade)));
     const u32 page_y = mem_r32(mem_r32(G_SCENE) + 4) == 0 ? 256u : 0u;
     gte_op(0x780010u);
-    mem_w32(packet, ((packet + 8) & 0xFFFFFFu) | 0x01000000u);
-    mem_w32(packet + 4, 0xE6000001u);
-    u32 cursor = packet + 8;
-    if (offset) {
-        mem_w32(cursor, ((packet + 20) & 0xFFFFFFu) | 0x02000000u);
-        mem_w32(cursor + 4, 0xE5000000u | (((page_y + 256) & 256u) << 11));
-        mem_w32(cursor + 8, 0);
-        cursor += 12;
-    }
+    const u32 run = gr_pos();
+    dr_state(0xE6000001u);
+    if (offset) dr_state(0xE5000000u | (((page_y + 256) & 256u) << 11));
     const u32 colour = gte_mfc2(22);
-    for (u32 x = 0; x < 320; x += 256, cursor += 40) {
-        mem_w32(cursor, ((cursor + 40) & 0xFFFFFFu) | 0x09000000u);
-        const u32 page = (page_y >> 4) | (x >> 6);
-        mem_w32(cursor + 4, 0xE1000340u | page);
-        mem_w32(cursor + 20, 0xE1000320u | page);
-        mem_w32(cursor + 8, colour | 0x62000000u);
-        mem_w32(cursor + 24, colour | 0x66000000u);
-        mem_w32(cursor + 28, x);
-        mem_w32(cursor + 12, x);
-        mem_w16(cursor + 32, 0);
-        const u32 size = 0x00F00000u | (x ? 64u : 256u);
-        mem_w32(cursor + 36, size);
-        mem_w32(cursor + 16, size);
+    for (u32 x = 0; x < 320; x += 256) {
+        const u32 page = (page_y >> 4) | (x >> 6), size = 0x00F00000u | (x ? 64u : 256u);
+        dr_state(0xE1000340u | page);
+        dr_rect(colour | 0x62000000u, x, size);
+        dr_state(0xE1000320u | page);
+        dr_rect(colour | 0x66000000u, x, size);
     }
-    u32 tail = cursor - 40;
-    if (offset) {
-        tail = cursor;
-        mem_w32(cursor, 0x02000000u);
-        mem_w32(cursor + 8, 0);
-        mem_w32(cursor + 4, filter_offset(mem_r32(offset)));
-        cursor += 12;
-    }
-    filter_link(tail, mem_r32(ot));
-    filter_link(ot, packet);
-    return cursor;
+    if (offset) dr_state(filter_offset(mem_r32(offset)));
+    return dr_link(ot, run, packet);
 }
 
 /* 8008FFAC */

@@ -2,7 +2,7 @@
  * ports/exe_c/direct_quads.c - translated from upstream AC3-decomp engine/sim/game/ports/exe_c/direct_quads.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
-#include "logic/port.h"
+#include "logic/draw.h"
 
 #define K_DEPTHS (0x294)
 
@@ -36,35 +36,12 @@ u32 direct_model_quads(u32 list, u32 vertices, u32 packet, u32 orderTable, u32 d
         const s32 depth = (sum >> 2) >> (depthShift & 31u);
         const u32 minimum = gouraud ? 31u : 16u;
         if (((u32)(depth)) - minimum >= 30712u - minimum) continue;
-        const u32 bucket = orderTable + 4u * ((u32)(depth >> 3));
-        mem_w32(packet, mem_r32(bucket) | (gouraud ? 0x0C000000u : 0x09000000u));
-        ot_link(bucket, packet);
-        mem_w32(packet + 8, firstScreen);
-        mem_w32(packet + 4, mem_r32(face + K_COLOURS));
-        if (gouraud) {
-            mem_w32(packet + 12, mem_r32(face + 24));
-            mem_w32(packet + 16, mem_r32(face + 12));
-            mem_w32(packet + 20, gte_mfc2(13));
-            mem_w32(packet + 24, mem_r32(face + 28));
-            mem_w32(packet + 28, mem_r32(face + 16));
-            mem_w32(packet + 32, gte_mfc2(14));
-            const u32 lastTextures = mem_r32(face + 32);
-            mem_w32(packet + 36, lastTextures);
-            mem_w32(packet + 40, mem_r32(face + 20));
-            mem_w32(packet + 44, gte_mfc2(12));
-            mem_w32(packet + 48, lastTextures >> 16);
-            packet += 52;
-        } else {
-            mem_w32(packet + 12, mem_r32(face + 12));
-            mem_w32(packet + 16, gte_mfc2(13));
-            mem_w32(packet + 20, mem_r32(face + 16));
-            mem_w32(packet + 24, gte_mfc2(14));
-            const u32 lastTextures = mem_r32(face + 20);
-            mem_w32(packet + 28, lastTextures);
-            mem_w32(packet + 32, gte_mfc2(12));
-            mem_w32(packet + 36, lastTextures >> 16);
-            packet += 40;
-        }
+        const u32 run = gr_pos(), uv = face + (gouraud ? 24 : 12), last = mem_r32(uv + 8);
+        GsPoly *q = dr_poly(mem_r32(face + K_COLOURS));
+        dr_xy4(q, firstScreen, gte_mfc2(13), gte_mfc2(14), gte_mfc2(12));
+        if (gouraud) dr_rgb4(q, mem_r32(face + 12), mem_r32(face + 16), mem_r32(face + 20));
+        dr_tex(q, mem_r32(uv), mem_r32(uv + 4), last, last >> 16);
+        packet = dr_link(orderTable + 4u * ((u32)(depth >> 3)), run, packet);
     }
     return packet;
 }

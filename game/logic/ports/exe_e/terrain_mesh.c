@@ -2,7 +2,7 @@
  * ports/exe_e/terrain_mesh.c - translated from upstream AC3-decomp engine/sim/game/ports/exe_e/terrain_mesh.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
-#include "logic/port.h"
+#include "logic/draw.h"
 
 /* 80096A48 */
 u32 draw_terrain_mesh(u32 terrain, u32 ot, u32 first)
@@ -13,7 +13,8 @@ u32 draw_terrain_mesh(u32 terrain, u32 ot, u32 first)
     const u32 kVertices = kWork + 252, kCorners = kWork + 156;
     const u32 kPalettes = 0x800B45F4u, kColours = kWork + 76;
     mem_w32(FRAME_AT(frame, 56), terrain); mem_w32(FRAME_AT(frame, 60), ot); mem_w32(FRAME_AT(frame, 64), first);
-    mem_w16(kWork + 40, 0x4ED6); mem_w32(kWork, first); mem_w16(kWork + 42, 57);
+    mem_w16(kWork + 40, 0x4ED6); mem_w16(kWork + 42, 57);
+    const u32 polygons = gr_pos();
     const u32 world = mem_r32(G_WORLD);
     for (u32 reg = 0; reg < 8; ++reg) gte_ctc2(reg, mem_r32(world + 76 + 4 * reg));
     mem_w16(kWork + 36, mem_r32(terrain + 72) + mem_r32(terrain + 56));
@@ -137,15 +138,12 @@ u32 draw_terrain_mesh(u32 terrain, u32 ot, u32 first)
                         }
                         subdivide_terrain_quad(kCorners, kWork + 332, kWork, 4);
                     } else {
-                        const u32 packet = mem_r32(kWork), end = packet + 52;
-                        mem_w32(packet, 0x0C000000u | (end & 0xFFFFFFu));
-                        mem_w16(packet + 36, 0xBF00); mem_w32(packet + 12, 0x4ED68000u);
-                        mem_w32(packet + 24, 0x0039803Fu); mem_w16(packet + 48, 0xBF3F);
+                        GsPoly *q = dr_poly(mem_r32(points[0] + 12));
                         for (u32 corner = 0; corner < 4; ++corner) {
-                            mem_w32(packet + 4 + 12 * corner, mem_r32(points[corner] + 12));
-                            mem_w32(packet + 8 + 12 * corner, mem_r32(points[corner] + 8));
+                            q->xy[corner] = mem_r32(points[corner] + 8);
+                            q->rgb[corner] = mem_r32(points[corner] + 12) & 0xFFFFFFu;
                         }
-                        mem_w32(kWork, end);
+                        dr_tex(q, 0x4ED68000u, 0x0039803Fu, 0xBF00u, 0xBF3Fu);
                     }
                 }
             }
@@ -153,9 +151,5 @@ u32 draw_terrain_mesh(u32 terrain, u32 ot, u32 first)
         }
         mem_w32(kWork + 28, row_index + 1);
     }
-    const u32 end = mem_r32(kWork);
-    if (end != first) {
-        ot_link_chain(ot, first, end - 52);
-    }
-    return end;
+    return dr_link(ot, polygons, first);
 }

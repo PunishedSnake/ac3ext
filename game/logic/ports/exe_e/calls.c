@@ -37,8 +37,6 @@ bool port_call_exe_e(u32 fn, const u32* r, u32* out)
     case 0x8009423Cu: scenery_fires(a0); (*out) = 0; return true;
     case 0x8009B6B8u: (*out) = overlay_load_begin(a0, a1); return true;
     case 0x8009B7CCu: (*out) = overlay_load_poll(); return true;
-    case 0x800916A8u: (*out) = effect_round_end(a0, a1, a2); return true;
-    case 0x80091A70u: (*out) = effect_round_disc(a0, a1, a2); return true;
     case 0x80091CE8u: (*out) = effect_rounded_segment(a0, a1, a2, a3); return true;
     case 0x80092014u: (*out) = ((u32)(effect_plane_distance(a0, a1))); return true;
     case 0x80092168u: (*out) = clip_effect_segment(a0, a1, ((s32)(a2)), a3); return true;
@@ -94,7 +92,6 @@ bool port_call_exe_e(u32 fn, const u32* r, u32* out)
     case 0x80090210u: muzzle_light(((s32)(a0)), a1, a2); (*out) = 0; return true;
     case 0x8009044Cu: draw_muzzle(a0); (*out) = 0; return true;
     case 0x8008D4E8u: (*out) = projected_glow(a0); return true;
-    case 0x8008DE18u: (*out) = beam_quad_corners(a0, a1); return true;
     case 0x8008D9F4u: (*out) = draw_cloud_layers(); return true;
     case 0x8008E038u: (*out) = draw_speed_streaks(); return true;
     case 0x80090A74u: (*out) = draw_fading_lines(a0, a1, a2); return true;

@@ -95,6 +95,17 @@ pages, palettes and levels handed out over random uploads and copies, and
 Minutes of PCSX2 become seconds. The dumps hold game data: keep them out of
 the repository.
 
+`tools/tests/flight_compare.py REVISION RAM_<field>.BIN...` answers "does
+the flight still draw what it drew?" for any change to the game's code: it
+builds a git revision and the working tree as host libraries, flies both on
+from the same RAM dumps with the same buttons, and compares every primitive
+of every picture (words, drawing state, fractions, depths), then with random
+weather and effects, then each effect's producer on its own. Three minutes,
+no PCSX2. It names the first primitive that differs. It covers what the
+game asks to be drawn, not the renderer behind it: `tools/tests/render_list.c`
+(the draw list's order against the ordering table's), `host_gs` and one
+PCSX2 run at the end cover that.
+
 ## Profiling
 
 - Zone profile: `PROF_NATIVE=1` (`tools/tests/harness/gold.sh` with
@@ -102,8 +113,10 @@ the repository.
   bookkeeping inflates the GPU list walk; use it for comparisons.
 - PC sampler: an empty `PCPROF.CFG` in the game folder, a TEST_SCRIPT build
   with the checks left out (`tools/tests/harness/pcprof.sh` does it all);
-  `tools/prof/symbolize.py` sums the samples by function. `to_vblank` is the
-  frame wait, i.e. idle time. This is the measure the December 2026 work
+  `tools/prof/symbolize.py ELF PCPROF_nn.BIN...` sums the samples of one or
+  more windows (600 fields each, written to the game folder) by function,
+  with `--files --objects BUILD` by source file. `wait_vsync` and
+  `gsb_present` are the frame wait, i.e. idle time. This is the measure the December 2026 work
   used.
 - Test builds count GTE commands per calling function (`prof: GTE site`
   lines in profile builds).

@@ -206,94 +206,30 @@ Stages, largest measured first:
    `g_vu_images` 0 puts images back on the EE. Open: one projection and
    division rule for the EE and VU1 (a few pixels a scene differ by a step:
    3 in dive, 1 in fire, the legacy two), next.
-4. **No guest ordering tables, then no PS1 packets.** Step 1, in progress:
-   native links (`display_link_chain`, gpu_hooks.c). `ot_link` and a new
-   `ot_link_chain` (a chain linked through its packets' tags) keep the
-   link outside guest RAM, per node, newest first, retired when the game
-   clears the table (`gpu_clear_otag_r`) or relinks the packet; chains
-   that join ordering tables stay in guest RAM; anything else falls back
-   to guest linking. 79 hand-written links in 50 files now go through
-   them (the AddPrim, AddPrim-with-length and chain idioms). With
-   `g_native_links` 0 the build matches the reference (the rewrites are
-   sound). On (the default): every link in flight goes native (~6,000 per
-   600 fields, 0 left to guest RAM). A node's links run after its hooks
-   (after a world entry's native polygons, after the HUD marker leaves the
-   world): with that the HUD is right. Known, open: fire differs in 0.73%
-   of the picture, all effects: the sun's glow is missing, a missile trail
-   and a lens ring differ, some sky sprites. Those producers (flashes.c and
-   others) also overwrite an entry (`mem_w32(ot, packet & 0xFFFFFF)`),
-   which on the PS1 drops what was linked there before; native links do not
-   model that yet. (Since then: every in-mission producer converted, the
-   walk's hooks see natively linked packets, `fx_record` steps by packet
-   length, the table guard needs a zero-length tag; fire with links off
-   against on: 0.002%, four pixels of the altitude gauge. The debug trace
-   lists the walk: two builds' traces diffed find the first difference.)
+4. **No guest ordering tables, then no PS1 packets.** Done for the flight
+   (Stage P, 22 December 2026): `draw_passes` and everything it calls make
+   draw records in a draw list (docs/RENDER_CONTRACT.md, "The draw list").
+   No table is cleared, linked, walked or parsed for them. 48 producers were
+   rewritten on one small set of calls (`game/logic/draw.h`), each with one
+   body. native_batch +16384 lets the same calls write packets into guest
+   RAM.
 
-   Step 2, started: **draw records** (`ac3/gs_rec.h`). A record is a
-   primitive's own values (corners, colours, UVs, CLUT, page; or a drawing
-   state word), filled by the producer in EE memory, in a ring
-   (gpu_hooks.c, 8,192, a run found overwritten when drawn is skipped and
-   counted). `display_link_records` links a run to a node like a packet
-   chain; the walk draws it there (`draw_records`, gpu.c) through the same
-   emission as parsed packets: the backend's `gsb_polygon` and `gsb_rect`
-   are now decode plus `gsb_poly` / `gsb_rect_rec` (proven an identity:
-   fire matches exactly, RAM included). Where the node is in no known table
-   or native links are off, `gr_link` (logic/draw_records.c) writes the run
-   out as packets and links them as before.
-   - The sky, done (`g_sky_records`, 0 the packets): `draw_sky`,
-     `horizon_draw`'s bands and fill, the stars, the cloud cylinder. The
-     functions keep one geometry and branch only where they emit
-     (`g_sky_emit`). Test builds run the packet way too, every frame, into
-     the packet area the records leave unused (not linked), read the
-     packets back as records and compare (`gr_check_packets`): 600 of 600
-     frames the same; fire A/B against the packet build: both targets and
-     VRAM exact (RAM differs only where later packets now start: the sky no
-     longer takes room).
-   - **The flight frame, staged** (`g_fx_records`, 0: packets in guest RAM
-     as before). Rewriting ~45 producers' write sites one by one was not the
-     way: their packet code stays, but `draw_passes` opens a *stage* for the
-     whole frame. The frame's packet cursor (`G_WORLD + 20`) starts at
-     `GR_STAGE_BASE` (0x80200000), EE memory right behind the guest's 2 MB (the
-     inline accessors of game/core/mem.h reach both with one compare). Every packet the effects, segments, models,
-     world, sky, offsets and bars build lands there, never in guest RAM.
-     `ot_link` / `ot_link_chain` of staged packets: to a table's node, a
-     native link of its own kind (`display_link_staged`: the node's order
-     and the native polygons' keys see it at once); to anything else (a
-     scratch bucket, a staged packet, a staged table's entry) linked in that
-     memory as the PS1 links. When the stage closes (`gr_stage_close`) each
-     staged link's chain is read once into records (lines and polylines as
-     segments, VRAM copies, uploads and fills as their words for the GPU:
-     stage 6's, an entry of a staged table as a marker for the hooks keyed
-     to it), each record keeping its packet's address for the walk's hooks
-     (far land, keyed polygons). The PS1 command layout survives only as the
-     producers' scratch format, read once; no guest packets, no links in
-     guest RAM, no parsing in the walk for those passes.
-     - Sub-pixel notes: a record's own `frac` (gte_poly_notes_given); staged
-       packets' notes in their own table, one slot per 16 bytes of the stage
-       and stamped per stage (the 64 KB-periodic table let packets 64 KB
-       apart take each other's notes).
-     - Checked with the draw trace: the debug trace now logs every polygon,
-       rectangle and line fully decoded with its fractions (`poly`, `rect`,
-       `line`), whatever it came from. Fire, fields 7896-7903, packets
-       against records: 1,389 draws, identical but one quad's fractions. That
-       one is the old path's fault: its notes table accepts a note two lists
-       old, so a packet at a reused address took a stale note (one quad of a
-       glow group with fractions where fx_record noted none of the group).
-       A/B against the packet build: one target differs in 6 pixels (that
-       quad), the rest exact.
-     - Loud: a staged chain met again ends (the PS1 would loop), counted;
-       chains that go on outside the stage, unknown commands, staged
-       packets linked raw into guest RAM, an overflowing stage: logged.
-       Stage use in fire: under 10 KB of 256 KB.
-     - Retained flight markers and brackets now snapshot into ordered
-       runs at the two original link sites (g_hud_records). Their source
-       blocks stay double buffered. Scale and attitude patches still use
-       the original addresses. A failed preflight falls back as a unit.
-       Front end and movies still have separate loops.
-     - Complete staged fills, copies and uploads are typed records
-       (g_transfer_records). The parser and records share GS ownership
-       functions. Split transfers still need a stream and the original
-       VRAM model remains. See the latest entry in HANDOFF.md for tests.
+   Three earlier steps led here and are gone: links kept beside guest RAM,
+   records beside packets for the sky, and a stage behind guest RAM whose
+   packets were read into records. Each kept the packet as the producer's
+   format, so each moved work and removed none. The stage cost 2 ms and
+   saved 2 ms.
+
+   Checked against a8a6d0c on the host, every primitive with its state,
+   fractions and depths: whole pictures from nine places in seven missions,
+   four kinds of sky, random weather and effects, and each producer on its
+   own with random arguments (`tools/tests/flight_compare.py`). The only
+   differences were the old build's: its notes were found by packet address
+   and could be another packet's. Records carry their own.
+
+   Still packets in guest RAM: the HUD's retained templates (linked as
+   chains, patched in place by the game), and the front end, films, loading
+   and result screens with their own small tables.
 5. **The GTE's general handler** for the remaining dynamic operations
    (~33,000 per 300 frames): drawing users to VU0/VU1; logic users keep
    exact native functions.

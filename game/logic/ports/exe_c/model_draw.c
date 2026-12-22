@@ -112,12 +112,14 @@ u32 draw_aircraft_models(u32 entries, u32 work)
         if (((s32)(scale)) < 0) return scale;
         const u32 localTable = mem_r32(work + 4);
         mem_w32(work + 4, localTable + 156);
-        gpu_clear_otag_r(localTable, 39);
+        const int listed = display_table_open(localTable);   /* (gpu/draw_list.c) */
+        if (!listed) gpu_clear_otag_r(localTable, 39);
         const u32 depth = mem_r32(entry + 84);
         mem_w16(work + 1014, depth);
         if (depth - 31u < 0x77D9u) {
             const u32 worldEntry = mem_r32(work) + 4 * (depth >> 3);
-            ot_link_chain(worldEntry, localTable + 152, localTable);
+            if (!listed) ot_link_chain(worldEntry, localTable + 152, localTable);
+            else display_table_link(worldEntry, localTable);
         }
         mem_w32(work + 1016, localTable + 76);
         mem_w32(work + 12, mem_r32(entry));

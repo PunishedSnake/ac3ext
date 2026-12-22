@@ -13,10 +13,4 @@ rm -rf "$O"
 python3 tools/tests/golden_frames.py run --elf "$B/ac3native.elf" --pcsx2 "$AC3_PCSX2" --game "$AC3_GAME" \
   --script "${SCRIPT:-$AC3_SCRIPTS/TESTPAD_fire.txt}" --fields 7900 $(ac3_sets) --set view_distance=2 $SETS --out "$O" >/dev/null 2>&1
 rm -f "$AC3_GAME/PCPROF.CFG"
-grep pcprof "$O/pcsx2.log" > "$B.pcprof"
-python3 - "$B.pcprof" <<'PY'
-import sys
-s = open(sys.argv[1]).read().split('pcprof:')
-open(sys.argv[1] + '.last', 'w').write(s[-2].split('\n', 1)[1] + 'pcprof:' + s[-1])
-PY
-python3 tools/prof/symbolize.py "$B/ac3native.elf" "$B.pcprof.last" 2>/dev/null | head -"${N:-20}"
+python3 tools/prof/symbolize.py "$B/ac3native.elf" "$(ls "$O"/PCPROF_*.BIN | tail -1)" -n "${N:-20}"

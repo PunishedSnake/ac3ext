@@ -13,8 +13,8 @@ u32 g_map_generation;
 static u8 ram[MEM_RAM_SIZE], expected[MEM_RAM_SIZE],scratch[MEM_SCRATCH_SIZE];
 u8 *g_mem_ram=ram,*g_mem_scratch=scratch;
 /* No native link table in this isolated clock/pose fixture. */
-int g_nl_watch;
-void nl_watch_write(u32 a,u32 v){abort();}
+int g_ot_watch;
+void ot_watch_write(u32 a,u32 v){abort();}
 u32 mem_slow_read(u32 a,u32 n){abort();}
 void mem_slow_write(u32 a,u32 v,u32 n){abort();}
 unsigned cd,spu,blanks,debt;

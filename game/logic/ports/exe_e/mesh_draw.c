@@ -2,7 +2,7 @@
  * ports/exe_e/mesh_draw.c - translated from upstream AC3-decomp engine/sim/game/ports/exe_e/mesh_draw.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
-#include "logic/port.h"
+#include "logic/draw.h"
 
 /* 80098414 */
 u32 draw_ring_mesh(u32 context, u32 phase)
@@ -27,7 +27,6 @@ u32 draw_ring_mesh(u32 context, u32 phase)
     gte_mtc2(6, 0x3C878787u);
     for (u32 channel = 21; channel < 24; ++channel) gte_ctc2(channel, 0);
     s32 depth = 12288 - ((s32)((phase << 7) & 1023u));
-    u32 packet = mem_r32(context + 4);
     mesh_ring_project(mesh, mesh + kProjected, ((u32)(depth)));
     for (u32 band = 0; band < 24; ++band) {
         const u32 a = mesh + kProjected + kRingBytes * (band & 1u);
@@ -42,18 +41,12 @@ u32 draw_ring_mesh(u32 context, u32 phase)
                 next_a != 0xFFFFFFFFu && next_b != 0xFFFFFFFFu && !(previous_a & previous_b & next_a & next_b);
             previous_a = next_a; previous_b = next_b;
             if (!visible) continue;
-            mem_w32(packet, 0x0C000000u | ((packet + 52) & 0xFFFFFFu));
-            mem_w32(packet + 4, mem_r32(p + 8)); mem_w32(packet + 16, mem_r32(p + 20));
-            mem_w32(packet + 8, mem_r32(p + 4)); mem_w32(packet + 20, mem_r32(p + 16));
-            mem_w32(packet + 28, mem_r32(q + 8)); mem_w32(packet + 40, mem_r32(q + 20));
-            const u32 screen_a = mem_r32(q + 4), screen_b = mem_r32(q + 16);
-            mem_w16(packet + 36, 0xBF00u); mem_w32(packet + 12, 0x4ED68000u);
-            mem_w32(packet + 24, 0x0019803Fu); mem_w16(packet + 48, 0xBF3Fu);
-            mem_w32(packet + 32, screen_a); mem_w32(packet + 44, screen_b);
-            packet += 52;
+            GsPoly *poly = dr_poly(mem_r32(p + 8));
+            dr_rgb4(poly, mem_r32(p + 20), mem_r32(q + 8), mem_r32(q + 20));
+            dr_xy4(poly, mem_r32(p + 4), mem_r32(p + 16), mem_r32(q + 4), mem_r32(q + 16));
+            dr_tex(poly, 0x4ED68000u, 0x0019803Fu, 0xBF00u, 0xBF3Fu);
         }
     }
-    mem_w32(context + 4, packet);
     for (u32 reg = 0; reg < 5; ++reg) gte_ctc2(reg, mem_r32(mesh + 4 * reg));
     for (u32 reg = 5; reg < 8; ++reg) gte_ctc2(reg, 0);
     gte_ctc2(26, mem_r16(context + 26));
@@ -80,9 +73,7 @@ u32 draw_slice_mesh(u32 context)
     mem_w32(mesh + 48, gte_mfc2(11));
     for (u32 reg = 0; reg < 5; ++reg) gte_ctc2(reg, mem_r32(mesh + 4 * reg));
     gte_mtc2(6, 0x00C05020u);
-    u32 packet = mem_r32(context + 4);
-    mem_w32(packet, 0x01000000u | ((packet + 8) & 0xFFFFFFu)); mem_w32(packet + 4, 0xE1000220u);
-    packet += 8;
+    dr_state(0xE1000220u);
     for (u32 sheet = 0; sheet < 4; ++sheet) {
         mem_w32(FRAME_AT(frame, 16), sheet);
         const s32 axis_depth = mem_r32s(mesh + 48) >> 10;
@@ -104,26 +95,16 @@ u32 draw_slice_mesh(u32 context)
                 if (!visible) continue;
                 const bool clipped = ((s32)(next | across)) < 0;
                 if (clipped) {
-                    const u32 end = packet + 20;
-                    const u32 colour = mem_r32(p + 8), screen = mem_r32(p + 4);
-                    mem_w32(packet, 0x04000000u | (end & 0xFFFFFFu));
-                    mem_w32(packet + 4, colour | 0x52000000u); mem_w32(packet + 8, screen);
                     const u32 endpoint = ((s32)(next)) >= 0 ? p + 12 : q;
-                    mem_w32(packet + 12, mem_r32(endpoint + 8)); mem_w32(packet + 16, mem_r32(endpoint + 4));
-                    packet = end;
-                } else {
-                    const u32 end = packet + 32;
-                    const u32 colour = mem_r32(p + 20), screen = mem_r32(p + 16);
-                    mem_w32(packet, 0x07000000u | (end & 0xFFFFFFu));
-                    mem_w32(packet + 4, colour | 0x5A000000u); mem_w32(packet + 8, screen);
-                    mem_w32(packet + 12, mem_r32(p + 8)); mem_w32(packet + 16, mem_r32(p + 4));
-                    mem_w32(packet + 20, mem_r32(q + 8)); mem_w32(packet + 24, mem_r32(q + 4));
-                    lib_rand(); lib_rand(); mem_w32(packet + 28, 0x55555555u); packet = end;
+                    dr_line(mem_r32(p + 8) | 0x52000000u, mem_r32(p + 4), mem_r32(endpoint + 8), mem_r32(endpoint + 4));
+                } else {   /* (a polyline of two) */
+                    dr_line(mem_r32(p + 20) | 0x52000000u, mem_r32(p + 16), mem_r32(p + 8), mem_r32(p + 4));
+                    dr_line(mem_r32(p + 8) | 0x52000000u, mem_r32(p + 4), mem_r32(q + 8), mem_r32(q + 4));
+                    lib_rand(); lib_rand();
                 }
             }
         }
         mem_w32(mesh + 36, mem_r32(mesh + 36) + 2048u);
     }
-    mem_w32(context + 4, packet);
     return 0;
 }

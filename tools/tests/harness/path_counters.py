@@ -18,12 +18,17 @@ WRONG = [
     ("terrain textures", rf"terrain texture scans cumulative {N} bad {N}", 2),
     ("near tile cache", rf"near cumulative hits {N} fills {N} pinned {N} local materials {N} model rejects {N} bad {N}", 6),
     ("detail tile cache", rf"terrain detail cumulative hits {N} fills {N} tail {N} checks {N} bad {N}", 5),
-    ("HUD runs", rf"HUD cumulative runs {N} fallback {N} bad {N} stage truncated {N}", 3),
-    ("HUD stage truncated", rf"HUD cumulative runs {N} fallback {N} bad {N} stage truncated {N}", 4),
-    ("stage notes full", rf"notes full {N}", 1),
+    ("HUD runs", rf"HUD cumulative runs {N} fallback {N}", 2),
+    ("HUD transfers lost", rf"transfers native {N} streamed {N} lost {N}", 3),
+    ("draw list items lost", rf"draw list cumulative .*? lost {N} raw links", 1),
+    ("links written past the draw list", rf"raw links {N};", 1),
+    ("draw records lost", rf"records lost {N}", 1),
+    ("polygon depths full", rf"notes full {N}", 1),
 ]
 # what must run: name, pattern, group, the native_batch bit that turns it off (0: none), the bit that turns it on
 PATHS = [
+    ("draw list: records", rf"draw list cumulative pictures {N} items records {N}", 2, 16384, 0),
+    ("draw list: aircraft tables", rf"draw list cumulative .*? aircraft {N}", 1, 16384, 0),
     ("material tables", rf"alone; calls {N} for {N} tiles", 2, 4096, 0),
     ("shared mip layers", rf"terrain mip layers of the map {N} for {N}", 1, 2048, 0),
     ("mip levels made", rf"built new/page or palette changed/evicted {N}/", 1, 0, 1),

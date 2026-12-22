@@ -2,7 +2,7 @@
  * ports/exe_e/horizon.c - translated from upstream AC3-decomp engine/sim/game/ports/exe_e/horizon.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
-#include "logic/port.h"
+#include "logic/draw.h"
 
 #define K_CLIP_CODES (124)
 #define K_INTERSECTIONS (76)
@@ -14,20 +14,18 @@
 #define K_POLYGON_COLOURS (308)
 #define K_SKY_STATE (0x800BCF90u)
 
-#include "ac3/gs_rec.h"
-extern int g_sky_emit;   /* (sky.c: records instead of packets on this call) */
-/* a band polygon's record: corners a, b, c (and d) of the polygon points,
- * with their colours (Gouraud) or the first's; op from the first word as
- * the packet would carry it */
-static void band_rec(u32 work, u32 first_word, int n, const u32 *corner, int shaded)
+/* The band's polygon (count points, their colours when shaded) as quads
+ * around its first corner, and a triangle when it is odd */
+static void band_draw(u32 work, u32 count, u32 colour, int shaded)
 {
-    GsRec *r = gr_add();
-    GsPoly *q = &r->poly;
-    r->kind = GR_POLY; q->op = (u8)(first_word >> 24); q->n = (u8)n; q->clut = q->tpage = 0;
-    for (int i = 0; i < 4; i++) { q->uv[i] = 0; q->rgb[i] = q->xy[i] = 0; }
-    for (int i = 0; i < n; i++) {
-        q->xy[i] = mem_r32(work + K_POLYGON_POINTS + 4 * corner[i]);
-        q->rgb[i] = (i == 0 ? first_word : shaded ? mem_r32(work + K_POLYGON_COLOURS + 4 * corner[i]) : first_word) & 0xFFFFFFu;
+    const u32 points = work + K_POLYGON_POINTS, colours = work + K_POLYGON_COLOURS;
+    const u32 op = shaded ? 0x10000000u : 0;
+    for (; count >= 3; count -= 2) {
+        GsPoly *q = dr_poly(colour | op | (count > 3 ? 0x28000000u : 0x20000000u));
+        const u32 a = count > 3 ? count - 3 : 1, b = count - 1, c = count > 3 ? count - 2 : 0;
+        q->xy[0] = mem_r32(points); q->xy[1] = mem_r32(points + 4 * a);
+        q->xy[2] = mem_r32(points + 4 * b); q->xy[3] = mem_r32(points + 4 * c);
+        if (shaded) dr_rgb4(q, mem_r32(colours + 4 * a), mem_r32(colours + 4 * b), mem_r32(colours + 4 * c));
     }
 }
 
@@ -49,35 +47,8 @@ u32 horizon_flat_band(u32 context, u32 work, u32 band)
         if ((lower & 15) == 6) append(work + K_INTERSECTIONS + 8 * band);
     }
     if (count < 3) return 4 * band;
-    const u32 colour = mem_r32(work + K_BAND_COLOURS + 4 * band);
-    if (g_sky_emit) {
-        for (; count >= 4; count -= 2) { const u32 c[4] = { 0, count - 3, count - 1, count - 2 }; band_rec(work, colour | 0x28000000u, 4, c, 0); }
-        if (count == 3) { const u32 c[3] = { 0, 1, 2 }; band_rec(work, colour | 0x20000000u, 3, c, 0); return mem_r32(work + K_POLYGON_POINTS + 8); }
-        return 1;
-    }
-    while (count >= 4) {
-        const u32 packet = mem_r32(context + 4);
-        mem_w32(context + 4, packet + 24);
-        mem_w32(packet, ((packet + 24) & 0xFFFFFFu) | 0x05000000u);
-        mem_w32(packet + 4, colour | 0x28000000u);
-        mem_w32(packet + 8, mem_r32(work + K_POLYGON_POINTS));
-        mem_w32(packet + 12, mem_r32(work + K_POLYGON_POINTS + 4 * (count - 3)));
-        mem_w32(packet + 16, mem_r32(work + K_POLYGON_POINTS + 4 * (count - 1)));
-        mem_w32(packet + 20, mem_r32(work + K_POLYGON_POINTS + 4 * (count - 2)));
-        count -= 2;
-    }
-    if (count == 3) {
-        const u32 packet = mem_r32(context + 4);
-        mem_w32(context + 4, packet + 20);
-        mem_w32(packet, ((packet + 20) & 0xFFFFFFu) | 0x04000000u);
-        mem_w32(packet + 4, colour | 0x20000000u);
-        mem_w32(packet + 8, mem_r32(work + K_POLYGON_POINTS));
-        mem_w32(packet + 12, mem_r32(work + K_POLYGON_POINTS + 4));
-        const u32 last = mem_r32(work + K_POLYGON_POINTS + 8);
-        mem_w32(packet + 16, last);
-        return last;
-    }
-    return 1;
+    band_draw(work, count, mem_r32(work + K_BAND_COLOURS + 4 * band), 0);
+    return count & 1 ? mem_r32(work + K_POLYGON_POINTS + 8) : 1;
 }
 
 /* 8009546C */
@@ -121,46 +92,8 @@ u32 horizon_shaded_band(u32 context, u32 work, u32 band)
         if ((upper & 15) == 6) append(work + K_INTERSECTIONS + 8 * band + 8, upper_colour);
         if ((lower & 15) == 6) append(work + K_INTERSECTIONS + 8 * band, lower_colour);
     }
-    if (g_sky_emit) {
-        for (; count >= 4; count -= 2) {
-            const u32 c[4] = { 0, count - 3, count - 1, count - 2 };
-            band_rec(work, mem_r32(work + K_POLYGON_COLOURS) | 0x38000000u, 4, c, 1);
-        }
-        if (count == 3) {
-            const u32 c[3] = { 0, 1, 2 };
-            band_rec(work, mem_r32(work + K_POLYGON_COLOURS) | 0x30000000u, 3, c, 1);
-            return mem_r32(work + K_POLYGON_POINTS + 8);
-        }
-        return 1;
-    }
-    while (count >= 4) {
-        const u32 packet = mem_r32(context + 4);
-        mem_w32(context + 4, packet + 36);
-        mem_w32(packet, ((packet + 36) & 0xFFFFFFu) | 0x08000000u);
-        mem_w32(packet + 4, mem_r32(work + K_POLYGON_COLOURS) | 0x38000000u);
-        mem_w32(packet + 8, mem_r32(work + K_POLYGON_POINTS));
-        mem_w32(packet + 12, mem_r32(work + K_POLYGON_COLOURS + 4 * (count - 3)));
-        mem_w32(packet + 16, mem_r32(work + K_POLYGON_POINTS + 4 * (count - 3)));
-        mem_w32(packet + 20, mem_r32(work + K_POLYGON_COLOURS + 4 * (count - 1)));
-        mem_w32(packet + 24, mem_r32(work + K_POLYGON_POINTS + 4 * (count - 1)));
-        mem_w32(packet + 28, mem_r32(work + K_POLYGON_COLOURS + 4 * (count - 2)));
-        mem_w32(packet + 32, mem_r32(work + K_POLYGON_POINTS + 4 * (count - 2)));
-        count -= 2;
-    }
-    if (count == 3) {
-        const u32 packet = mem_r32(context + 4);
-        mem_w32(context + 4, packet + 28);
-        mem_w32(packet, ((packet + 28) & 0xFFFFFFu) | 0x06000000u);
-        mem_w32(packet + 4, mem_r32(work + K_POLYGON_COLOURS) | 0x30000000u);
-        mem_w32(packet + 8, mem_r32(work + K_POLYGON_POINTS));
-        mem_w32(packet + 12, mem_r32(work + K_POLYGON_COLOURS + 4));
-        mem_w32(packet + 16, mem_r32(work + K_POLYGON_POINTS + 4));
-        mem_w32(packet + 20, mem_r32(work + K_POLYGON_COLOURS + 8));
-        const u32 last = mem_r32(work + K_POLYGON_POINTS + 8);
-        mem_w32(packet + 24, last);
-        return last;
-    }
-    return 1;
+    band_draw(work, count, mem_r32(work + K_POLYGON_COLOURS), 1);
+    return count & 1 ? mem_r32(work + K_POLYGON_POINTS + 8) : 1;
 }
 
 /* 80094F50 */

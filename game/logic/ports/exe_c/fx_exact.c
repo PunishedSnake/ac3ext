@@ -5,17 +5,17 @@
  * game projects the centre with the GTE and places every corner at whole-pixel
  * offsets from its integer position, scaled by a radius it also rounds. Its
  * code hands us the centre's exact projection and the ratio of the exact
- * radius to the rounded one around the packets it built (fx_begin, fx_record,
+ * radius to the rounded one around what it draws (fx_begin, fx_records,
  * fx_end). Here each corner's exact position is
  *
  *     centre_exact + (corner - centre_integer) * ratio
  *
  * and its 1/16 pixel fraction over the integer corner goes to the GS backend
- * through the packet side channel (gte_packet_note), so the effect moves and
- * grows smoothly instead of in whole pixels. Nothing in guest memory changes.
+ * with the record, so the effect moves and grows smoothly instead of in whole
+ * pixels.
  * Only active in the native build (gte_fast_on).
  */
-#include "logic/port.h"
+#include "logic/draw.h"
 
 static struct { bool on; s32 cx, cy; float ex, ey, ratio; } s_fx;
 
@@ -43,35 +43,17 @@ static u16 corner_frac(u32 xy)
     return (u16)(0x100 | fx | fy << 4);
 }
 
-/* Notes every polygon command in the packets from `from` up to `to`: the
- * callers build them one after another in the packet buffer, so each packet
- * starts after the last (its tag's length). (Was: following the tags. A
- * packet linked natively (ot_link) leaves its tag's link alone, and the
- * walk stopped at the first one: the missile trails and the particles drew
- * at whole pixels with native links on.) */
-void fx_record(u32 from, u32 to)
+/* the polygons of the records from run to the newest (before they are
+ * linked) */
+void fx_records(u32 run)
 {
     if (!s_fx.on) return;
-    u32 packet = from;
-    for (int guard = 0; guard < 256 && (packet & 0x1FFFFC) < (to & 0x1FFFFC); ++guard) {
-        const u32 tag = mem_r32(packet);
-        const u32 words = tag >> 24;
-        for (u32 i = 1; i <= words; ) {
-            const u32 cmd = packet + 4 * i;
-            const u32 op = mem_r32(cmd) >> 24;
-            if (op >= 0x20 && op < 0x40) {
-                const u32 n = (op & 0x08) ? 4 : 3, tex = (op & 0x04) != 0, g = (op & 0x10) != 0;
-                const u32 stride = 1 + (tex ? 1 : 0) + (g ? 1 : 0);
-                /* words: c v (uv) v (uv)... or, Gouraud, c v (uv) c v (uv)...: vertex v at 1 + v * stride */
-                u16 f[4];
-                for (u32 v = 0; v < n; ++v) f[v] = corner_frac(mem_r32(cmd + 4 * (1 + v * stride)));
-                gte_packet_note_depth(cmd, f, NULL, (int)n, NOTE_DEPTH_ENTRY);   /* (placed corners: no depth of their own) */
-                i += g ? n * stride : 1 + n * stride;
-            } else {
-                ++i;
-            }
-        }
-        packet += 4 * (words + 1);
+    for (const u32 end = gr_pos(); run < end; ++run) {
+        GsRec *r = gr_at(run);
+        if (r->kind != GR_POLY) continue;
+        u16 f[4];
+        for (int i = 0; i < r->poly.n; ++i) f[i] = corner_frac(r->poly.xy[i]);
+        dr_notes(&r->poly, f, NULL, NOTE_DEPTH_ENTRY);   /* (placed corners: no depth of their own) */
     }
 }
 

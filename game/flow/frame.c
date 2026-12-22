@@ -119,9 +119,11 @@ void frame_present(void)
     const u32 idle_start = hw_stats.vsync_ticks;
     const u32 start = prof_now();
     if (flight_budget.pending) gsb_flight_window(1);
+    display_list_close();
     const u32 boundary = submit_picture();
     if (flight_budget.pending) gsb_flight_window(0);
 #else
+    display_list_close();
     submit_picture();
 #endif
 #ifdef AC3_NATIVE_PS2

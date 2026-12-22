@@ -2,7 +2,7 @@
  * ports/exe_e/engine_flames.c - translated from upstream AC3-decomp engine/sim/game/ports/exe_e/engine_flames.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
-#include "logic/port.h"
+#include "logic/draw.h"
 
 #define K_CURSOR (4)
 #define K_DEPTH_SHIFT (12)
@@ -12,20 +12,13 @@
 #define K_SUBJECT_OT (1016)
 #define K_FLAME_STATE (1020)
 
-static void flame_link(u32 at, u32 next)
-{
-    for (u32 byte = 0; byte < 3; ++byte) mem_w8(at + byte, next >> (8 * byte));
-}
-
 /* 8008C644 */
 u32 draw_exhaust_particles(u32 context, u32 work)
 {
     
-    const u32 start = mem_r32(context + K_CURSOR), noise = mem_r32(0x800BCF90u);
-    u32 packet = start + 12;
-    mem_w32(start, (packet & 0xFFFFFFu) | 0x02000000u);
-    mem_w32(start + 4, 0xE6000001u);
-    mem_w32(start + 8, 0xE1000217u);
+    const u32 noise = mem_r32(0x800BCF90u), run = gr_pos();
+    dr_state(0xE6000001u);
+    dr_state(0xE1000217u);
     u32 sample = (((u32)(mem_r32s(context + K_FLAME_STATE) >> 3)) -
                   2u * mem_r32(work + 4)) & 255u;
     for (u32 i = 0; i < 3; ++i) gte_ctc2(21 + i, ((u32)(mem_r16s(work + 28 + 2 * i))));
@@ -57,37 +50,25 @@ u32 draw_exhaust_particles(u32 context, u32 work)
         mem_w16(work + 86, mem_r16(work + 86) + gte_mfc2(26));
         gte_mtc2(0, mem_r32(work + 84));
         gte_mtc2(1, gte_mfc2(27));
-        mem_w32(packet, ((packet + 40) & 0xFFFFFFu) | 0x09000000u);
-        mem_w32(packet + 4, 0x01000000u);
-        mem_w32(packet + 8, 0x80000000u);
         gte_op(0x180001u);
-        mem_w32(packet + 20, 0x00010010u);
-        mem_w32(packet + 24, 0x67000000u);
-        mem_w32(packet + 16, 0x012B0160u);
-        mem_w16(packet + 34, 0x4AD6);
-        mem_w32(packet + 36, 0x00050010u);
         mem_w32(work + 92, gte_mfc2(14));
         if (AC3_ABS(mem_r16s(work + 92)) >= 153 || AC3_ABS(mem_r16s(work + 94)) >= 119) continue;
         const u32 screen_x = mem_r16(work + 92);
         mem_w16(work + 92, screen_x - 8);
-        mem_w16(packet + 12, (screen_x + 152) & 0x3FFu);
-        mem_w16(packet + 14, (mem_r16(work + 94) + buffer_y + 120) & 0x1FFu);
+        /* what is behind the particle, bent: a strip of the picture so far,
+         * drawn back through a palette of its own */
+        dr_copy(((screen_x + 152) & 0x3FFu) | ((mem_r16(work + 94) + buffer_y + 120) & 0x1FFu) << 16, 0x012B0160u, 0x00010010u);
         mem_w16(work + 94, mem_r16(work + 94) - 2);
-        mem_w8(packet + 32, 0);
-        mem_w8(packet + 33, (sample >> 1) & 15u);
-        mem_w32(packet + 28, mem_r32(work + 92));
-        packet += 40;
+        GsRect *r = dr_rect(0x67000000u, mem_r32(work + 92), 0x00050010u);
+        r->uv = (u16)(((sample >> 1) & 15u) << 8);
+        r->clut = 0x4AD6;
     }
-    if (packet == start + 12) return start + 12;
-    mem_w32(packet, 0x02000000u);
-    mem_w32(packet + 4, 0xE6000000u);
-    mem_w32(packet + 8, 0xE1000220u);
+    if (gr_pos() == run + 2) { gr_drop(run); return mem_r32(context + K_CURSOR); }
+    dr_state(0xE6000000u);
+    dr_state(0xE1000220u);
     const s32 depth = AC3_MAX(-19, wrap_sub(mem_r32s(work + 68), 2));
-    const u32 bucket = mem_r32(context + K_SUBJECT_OT) + 4u * ((u32)(depth));
-    flame_link(packet, mem_r32(bucket));
-    flame_link(bucket, mem_r32(context + K_CURSOR));
-    mem_w32(context + K_CURSOR, packet + 12);
-    return packet + 12;
+    mem_w32(context + K_CURSOR, dr_link(mem_r32(context + K_SUBJECT_OT) + 4u * ((u32)(depth)), run, mem_r32(context + K_CURSOR)));
+    return mem_r32(context + K_CURSOR);
 }
 
 /* 8008C0A0 */
@@ -155,22 +136,17 @@ u32 draw_engine_flames(u32 context)
         gte_mtc2(3, mem_r32(work + 56));
         gte_mtc2(4, mem_r32(geometry + 40));
         gte_mtc2(5, mem_r32(geometry + 44));
-        const u32 packet = mem_r32(context + K_CURSOR), second = packet + 36;
-        mem_w32(packet + 20, colour);
+        const u32 run = gr_pos();
+        GsPoly *q0 = dr_poly(0x3A030303u), *q1 = dr_poly(0x3A030303u);
+        dr_rgb4(q0, 0x00010101u, colour, 0x00030303u);
+        dr_rgb4(q1, 0x00010101u, colour, 0x00030303u);
         gte_op(0x280030u);
-        mem_w32(packet, (second & 0xFFFFFFu) | 0x08000000u);
-        mem_w32(packet + 56, colour);
-        mem_w32(packet + 4, 0x3A030303u);
-        mem_w32(second, ((packet + 72) & 0xFFFFFFu) | 0x08000000u);
-        mem_w32(second + 4, 0x3A030303u);
         if (!mem_r32(work + 80) && (lib_rand() & 0xFFF) >= 2 * (3966 - thrust))
             mem_w32(work + 12, mem_r32(work + 12) | (1u << engine));
         mem_w32(work + 16, (mem_r32(work + 12) >> engine) & 0x55555555u);
-        mem_w32(second + 8, gte_mfc2(12));
-        mem_w32(second + 32, gte_mfc2(13));
-        mem_w32(packet + 8, gte_mfc2(14));
-        mem_w32(packet + 12, 0x00010101u);
-        mem_w32(second + 12, 0x00010101u);
+        q1->xy[0] = gte_mfc2(12);
+        q1->xy[3] = gte_mfc2(13);
+        q0->xy[0] = gte_mfc2(14);
         gte_op(0x158002Du);
         mem_w16(work + 72, mem_r16(work + 20) - mem_r16(work + 52));
         mem_w16(work + 74, mem_r16(work + 22) - mem_r16(work + 46));
@@ -181,21 +157,14 @@ u32 draw_engine_flames(u32 context)
         gte_mtc2(3, mem_r32(work + 40));
         gte_mtc2(4, mem_r32(geometry + 48));
         gte_mtc2(5, mem_r32(geometry + 52));
-        mem_w32(packet + 28, 0x00030303u);
-        mem_w32(second + 28, 0x00030303u);
         gte_op(0x280030u);
         const s32 relative_depth = wrap_sub(wrap_add(wrap_sar(depth, mem_r32(context + K_DEPTH_SHIFT) + 10), 4), mem_r16s(context + K_SUBJECT_DEPTH));
         const s32 bucket_index = AC3_CLAMP(relative_depth, -75, 76) >> 2;
         mem_w32(work + 68, ((u32)(bucket_index)));
-        mem_w32(packet + 24, gte_mfc2(12));
-        mem_w32(second + 24, gte_mfc2(12));
-        mem_w32(packet + 16, gte_mfc2(13));
-        mem_w32(second + 16, gte_mfc2(13));
-        mem_w32(packet + 32, gte_mfc2(14));
-        const u32 bucket = mem_r32(context + K_SUBJECT_OT) + 4u * ((u32)(bucket_index));
-        flame_link(second, mem_r32(bucket));
-        flame_link(bucket, mem_r32(context + K_CURSOR));
-        mem_w32(context + K_CURSOR, packet + 72);
+        q0->xy[2] = q1->xy[2] = gte_mfc2(12);
+        q0->xy[1] = q1->xy[1] = gte_mfc2(13);
+        q0->xy[3] = gte_mfc2(14);
+        mem_w32(context + K_CURSOR, dr_link(mem_r32(context + K_SUBJECT_OT) + 4u * ((u32)(bucket_index)), run, mem_r32(context + K_CURSOR)));
         if (mem_r32(work + 16)) draw_exhaust_particles(context, work);
         mem_w32(work + 4, mem_r32(work + 4) + 32);
     }

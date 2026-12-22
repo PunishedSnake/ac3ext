@@ -2,7 +2,7 @@
  * ports/exe_c/palette_depth.c - translated from upstream AC3-decomp engine/sim/game/ports/exe_c/palette_depth.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
-#include "logic/port.h"
+#include "logic/draw.h"
 
 #define K_SINE_SAMPLES (0x800104ACu)
 
@@ -64,17 +64,13 @@ u32 palette_animate(u32 orderTable, u32 packet, u32 list, s32 count)
         const u32 source = gte_mfc2(22);
         gte_ctc2(21, red); gte_ctc2(22, green); gte_ctc2(23, blue);
         gte_mtc2(6, source);
-        for (u32 shade = 0; shade < 16; ++shade, depths += 2, packet += 24) {
+        for (u32 shade = 0; shade < 16; ++shade, depths += 2) {
             gte_mtc2(8, false /* PC setting */ ? 0u : 256 * shade);
             gte_op(0x780010u);
-            const u32 bucket = orderTable + 4u * ((u32)(mem_r16s(depths)));
-            mem_w32(packet, 0x05000000u);
-            mem_w32(packet + 16, gte_mfc2(29));
-            mem_w32(packet + 4, 0xA0000000u);
-            mem_w32(packet + 8, destination);
-            mem_w32(packet + 12, 0x00010001u);
-            mem_w32(packet + 20, 0x01000000u);
-            ot_link(bucket, packet);
+            const u32 run = gr_pos();
+            uint32_t *texel = dr_upload(destination, 0x00010001u);
+            if (texel) *texel = gte_mfc2(29);
+            packet = dr_link(orderTable + 4u * ((u32)(mem_r16s(depths))), run, packet);
         }
     }
     return packet;

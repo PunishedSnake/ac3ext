@@ -23,7 +23,6 @@ extern u32 g_o2x_cursor;
 extern u32 g_o2x_scroll;
 extern Exact g_patch_exact[8][4];
 /* SmoothState* smooth_: C++ container, see port.h */
-extern bool g_sun_on_screen;
 extern double g_terrain_delta[3];
 extern Exact g_terrain_exact[64];
 extern bool g_terrain_exact_on;

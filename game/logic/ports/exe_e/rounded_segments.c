@@ -2,7 +2,7 @@
  * ports/exe_e/rounded_segments.c - translated from upstream AC3-decomp engine/sim/game/ports/exe_e/rounded_segments.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
-#include "logic/port.h"
+#include "logic/draw.h"
 
 /* 80091CE8 */
 u32 effect_rounded_segment(u32 ot, u32 a, u32 b, u32 work)
@@ -19,12 +19,11 @@ u32 effect_rounded_segment(u32 ot, u32 a, u32 b, u32 work)
     gte_mtc2(3, h);
     gte_mtc2(5, h);
     gte_ctc2(7, 0);
-    const u32 start = mem_r32(G_SCRATCH + 4);
-    u32 packet = start;
+    const u32 run = gr_pos();
     const s32 width_difference = wrap_sub(mem_r32s(a), mem_r32s(b));
     const s32 magnitude = width_difference < 0 ? wrap_neg(width_difference) : width_difference;
     if (magnitude >= length) {
-        packet = effect_round_disc(packet, work, width_difference < 0 ? b : a);
+        effect_round_disc(work, width_difference < 0 ? b : a);
     } else {
         const s32 numerator = ((s32)(((u32)(width_difference)) << 14));
         if (!length) unported(0x80091E18u, "rounded segment divide by zero");
@@ -32,37 +31,25 @@ u32 effect_rounded_segment(u32 ot, u32 a, u32 b, u32 work)
             unported(0x80091E30u, "rounded segment divide overflow");
         const s32 tangent_angle = asin_table(((s32)(wrap_div(numerator, length).lo))) >> 2;
         mem_w32(work + 36, ((u32)(1024 + tangent_angle)));
-        packet = effect_round_end(packet, work, a);
+        effect_round_end(work, a);
         mem_w32(work + 36, ((u32)(1024 - tangent_angle)));
         mem_w32(work + 32, mem_r32(work + 32) + 2048);
-        packet = effect_round_end(packet, work, b);
+        effect_round_end(work, b);
         const u32 shared = mem_r32(a + 8) & mem_r32(b + 8);
         for (u32 side = 0; side < 2; ++side) {
             const u32 a_code = side ? 24 : 16, b_code = side ? 16 : 24;
             if (shared & mem_r32(a + a_code) & mem_r32(b + b_code)) continue;
-            mem_w32(packet, ((packet + 36) & 0xFFFFFFu) | 0x08000000u);
-            mem_w32(packet + 8, mem_r32(a + 12));
-            mem_w32(packet + 16, mem_r32(b + 12));
-            mem_w32(packet + 24, mem_r32(a + a_code + 4));
-            mem_w32(packet + 32, mem_r32(b + b_code + 4));
-            mem_w32(packet + 28, 0x00020202u);
-            mem_w32(packet + 20, 0x00020202u);
-            mem_w32(packet + 4, (mem_r32(a + 4) & 0xFFFFFFu) | 0x3A000000u);
-            mem_w32(packet + 12, mem_r32(b + 4));
-            packet += 36;
+            GsPoly *q = dr_poly((mem_r32(a + 4) & 0xFFFFFFu) | 0x3A000000u);
+            dr_rgb4(q, mem_r32(b + 4), 0x00020202u, 0x00020202u);
+            dr_xy4(q, mem_r32(a + 12), mem_r32(b + 12), mem_r32(a + a_code + 4), mem_r32(b + b_code + 4));
         }
     }
-    u32 result = mem_r32(G_SCRATCH + 4);
-    if (result != packet) {
-        const u32 first = result;
-        result <<= 8;
-        ot_link_chain(ot, first, packet - 36);
-        mem_w32(G_SCRATCH + 4, packet);
-    }
+    const u32 packet = dr_link(ot, run, mem_r32(G_SCRATCH + 4));
+    mem_w32(G_SCRATCH + 4, packet);
     for (u32 i = 0; i < 5; ++i) gte_ctc2(i, mem_r32(work + 4 * i));
     gte_ctc2(5, 0);
     gte_ctc2(6, 0);
-    return result;
+    return packet;
 }
 
 /* 8009236C */

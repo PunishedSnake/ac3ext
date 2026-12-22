@@ -696,6 +696,7 @@ void gpu_dma_block(uint32_t addr, uint32_t words, int to_gpu)
 }
 
 #include "gpu/gpu_hooks.c"
+#include "gpu/draw_list.c"
 
 /* Guest address of the command being executed from a DMA list (0: none);
  * the GS backend finds the packet's sub-pixel fractions by it. */
@@ -738,7 +739,7 @@ void gpu_dma_linked_list(uint32_t addr) { ZONE(Z_GPU_LIST); PROF_D(uint32_t t0 =
  PROF_OUT(); PROF_D(g_ll_cyc += prof_now() - t0;) }
 
 /* the n words of the packet at addr (after its tag), as the GPU takes them
- * (the walk, and the native links: gpu_hooks.c) */
+ * (the walk of a guest table, and the draw list's packet items) */
 /* Staged uploads and single-link inline images share a synchronous
  * commit. The caller has proved that the payload fits the band. The
  * upper half of the last word of an odd transfer is padding. */
@@ -778,7 +779,7 @@ static inline uint32_t ordered_line(const uint32_t *p, uint32_t available, uint3
 static void walk_packet(uint32_t addr, uint32_t n)
 {
     const uint32_t *ram = (const uint32_t *)g_ram;
-    WALK_TRACE("pkt %06X n%u %08X%s", addr & 0xFFFFFF, n, n ? ram[((addr + 4) & 0x1FFFFC) >> 2] : 0, s_walk_native ? " (link)" : "");
+    WALK_TRACE("pkt %06X n%u %08X", addr & 0xFFFFFF, n, n ? ram[((addr + 4) & 0x1FFFFC) >> 2] : 0);
     for (uint32_t i = 1; i <= n; ) {
         uint32_t w = ram[((addr + 4 * i) & 0x1FFFFC) >> 2];
         /* whole command inside the packet: hand it over at once (same as word by word) */
@@ -945,16 +946,21 @@ static void gpu_dma_linked_list_impl(uint32_t addr)
     }
     gsb_set_world_z(0); gsb_set_entry(-1); s_world_on = 0; s_walk_pl = NULL;
     if (pool_busy(&s_np[0]) || pool_busy(&s_np[1])) gsb_z_frame();   /* a 3D world frame: a clear Z buffer */
-    if (s_nl_live || s_hud_lists || s_far[0].lists || s_far[1].lists || s_far[2].lists || s_far[3].lists || pool_busy(&s_np[0]) || pool_busy(&s_np[1])) { s_hooks = 1; hooks_range(); }
+    if (s_hud_lists || s_far[0].lists || s_far[1].lists || s_far[2].lists || s_far[3].lists || pool_busy(&s_np[0]) || pool_busy(&s_np[1])) { s_hooks = 1; hooks_range(); }
     else s_hooks = 0;
     for (int guard = 0; guard < 0x40000; guard++) {
+        if (list_top(addr)) {   /* the flight's world: its own list; its first entry's word leads on */
+            draw_list_run();
+            addr = ram[(s_dl.ot & 0x1FFFFC) >> 2] & 0xFFFFFF;
+            if (addr & 0x800000u) return;
+        }
         uint32_t hdr = ram[(addr & 0x1FFFFC) >> 2];
         if (s_hooks) {      /* (slow path only while an enhancement hook is on) */
             ZONE(Z_G_HOOK);
-            if (hdr >> 24) hud_node_hooks(addr); else hud_node(addr);   /* (a packet: its links after it, below) */
-            while (!(hdr & 0xFF800000u) && ++guard < 0x40000) {
+            hud_node(addr);
+            while (!(hdr & 0xFF800000u) && !list_top(hdr) && ++guard < 0x40000) {
                 addr = hdr; if (walk_repeat(&cycle, addr)) goto broken; hdr = ram[(addr & 0x1FFFFC) >> 2];
-                if (!hook_idle(addr, hdr)) { if (hdr >> 24) hud_node_hooks(addr); else hud_node(addr); }
+                if (!hook_idle(addr, hdr)) hud_node(addr);
                 else if ((addr & 0x1FFFFC) == (addr & 0xFFFFFF)) {   /* (main RAM, as the table always is) */
                     int steps;
                     addr = idle_run(addr, &hdr, &steps);
@@ -963,8 +969,8 @@ static void gpu_dma_linked_list_impl(uint32_t addr)
             }
         }
         /* empty ordering-table entries: follow them in a tight loop */
-        while (!(hdr & 0xFF800000u) && ++guard < 0x40000) { addr = hdr; if (walk_repeat(&cycle, addr)) goto broken; hdr = ram[(addr & 0x1FFFFC) >> 2]; }
-        const OrderedRun *run = g_ordered_queue && !s_nl_live && (hdr >> 24)
+        while (!(hdr & 0xFF800000u) && !list_top(hdr) && ++guard < 0x40000) { addr = hdr; if (walk_repeat(&cycle, addr)) goto broken; hdr = ram[(addr & 0x1FFFFC) >> 2]; }
+        const OrderedRun *run = g_ordered_queue && (hdr >> 24)
             ? ordered_match(ram,addr) : NULL;
         if (run) {
             ++g_ordered_runs;
@@ -973,11 +979,10 @@ static void gpu_dma_linked_list_impl(uint32_t addr)
                 addr = run->at[i];
                 if (++guard >= 0x40000 || walk_repeat(&cycle,addr)) goto broken;
                 hdr = ram[(addr & 0x1ffffc) >> 2];
-                if (s_hooks) hud_node_hooks(addr);
+                if (s_hooks) hud_node(addr);
             }
         }
         walk_packet(addr, hdr >> 24);
-        if (s_nl_live && (hdr >> 24)) hud_node_links(addr);
         if (hdr & 0x800000u) { if (s_hooks) vut_finish(); return; }   /* end marker 0xFFFFFF */
         addr = hdr & 0xFFFFFF;
         if (walk_repeat(&cycle, addr)) goto broken;
@@ -1079,28 +1084,20 @@ void gpu_vblank(void)
     s_prims = s_uploads = s_fills = 0;
 }
 
-/* ---- draw records (ac3/gs_rec.h, gpu_hooks.c's ring) ----
- * A run of records where the walk reached its link: primitives through the
- * same emission as parsed commands (submit_draw's way: the software
- * rasteriser when drawn outside the targets, the fast-forward skip), drawing
- * state words through the GPU's own handling of them. */
+/* ---- draw records (ac3/gs_rec.h) ----
+ * A run of records at its place in the list: primitives through the same
+ * emission as parsed commands (submit_draw's way: the software rasteriser
+ * when drawn outside the targets, the fast-forward skip), drawing state and
+ * transfers through the GPU's own handling of them. */
 uint32_t g_transfer_direct, g_transfer_stream, g_transfer_lost;
-
-static int words_live(uint32_t at, uint32_t n)
-{
-    const uint32_t age = s_grw_pos - at;
-    if (age >= n && age <= GRW_N && n <= GRW_N - at % GRW_N) return 1;
-    ++g_transfer_lost;
-    return 0;
-}
 
 static void draw_transfer(const GsRec *r)
 {
     const GsTransfer *t = &r->transfer;
     const uint32_t pixels = r->kind == GR_UPLOAD ? gs_upload_pixels(t->size) : 0;
     const uint32_t n = (pixels + 1) / 2;
-    if (n && !words_live(t->at, n)) return;
-    const uint32_t *data = s_grw + t->at % GRW_N;
+    const uint32_t *data = n ? gr_words_at(t->at, n) : NULL;
+    if (n && !data) { ++g_transfer_lost; return; }
     g_gpu_cmd_addr = 0;
     if (s_cmd_len || s_polyline || s_xfer || pixels > LD_PIX) {
         ++g_transfer_stream;
@@ -1118,44 +1115,42 @@ static void draw_transfer(const GsRec *r)
     else upload_inline(t->dest, t->size, data, pixels);
 }
 
+/* one-texel rectangles, each as its own */
+static void draw_dots(const GsDots *d)
+{
+    const uint32_t *w = gr_words_at(d->at, 2 * d->n);
+    GsRec dot = { .kind = GR_RECT };
+    for (uint32_t i = 0; w && i < d->n; ++i, w += 2) {
+        dot.rect.op = (uint8_t)(w[0] >> 24); dot.rect.rgb = w[0] & 0xFFFFFF; dot.rect.xy = w[1];
+        submit_shape(&dot, NULL);
+    }
+}
+
 static void draw_records(uint32_t start, uint32_t count)
 {
-    uint32_t src = 0;
-    for (uint32_t i = 0; i < count; i++) {
-        const GsRec *r = &s_gr[(start + i) % GR_N];
-        if (r->src && r->src != src) {   /* (a staged packet's: the hooks keyed to it, as the walk ran them for packets) */
-            src = r->src;
-            hud_node_hooks(src);
-        }
-        if (r->kind == GR_STATE) {
+    g_gpu_cmd_addr = 0;   /* native records carry their own fractions */
+    for (const GsRec *r = &s_gr[start], *end = r + count; r < end; ++r) {
+        switch (r->kind) {
+        case GR_STATE:
             trace_cmd();
             apply_draw_state(r->state);
             continue;
-        }
-        if (r->kind == GR_FILL || r->kind == GR_COPY || r->kind == GR_UPLOAD) {
+        case GR_FILL: case GR_COPY: case GR_UPLOAD:
             draw_transfer(r);
-            continue;
-        }
-        if (r->kind == GR_CMD) {
-            if (!r->cmd.n || !words_live(r->cmd.at, r->cmd.n)) continue;
-            ++g_transfer_stream;
-            g_gpu_cmd_addr = 0;
-            for (uint32_t k = 0; k < r->cmd.n; k++) gp0(s_grw[(r->cmd.at + k) % GRW_N]);
             continue;
         }
 #ifdef AC3_HUD_SKIP
         if (s_in_hud) continue;
 #endif
+        if (fast_forward()) { s_prims++; continue; }
+        if (r->kind == GR_DOTS) { draw_dots(&r->dots); continue; }
         if (r->kind == GR_LINE) {
-            if (fast_forward()) { s_prims++; continue; }
             const int g = (r->line.op & 0x10) != 0, semi = (r->line.op & 0x02) != 0;
             const uint32_t c0 = r->line.rgb[0] | (uint32_t)r->line.op << 24;
             LINE(&s_rs, c0, r->line.xy[0], g ? r->line.rgb[1] : c0, r->line.xy[1], g, semi);
             s_prims++;
             continue;
         }
-        if (fast_forward()) { s_prims++; continue; }
-        g_gpu_cmd_addr = 0;   /* native records carry their own fractions */
         submit_shape(r,NULL);
     }
 }

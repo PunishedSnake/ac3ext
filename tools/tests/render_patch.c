@@ -17,8 +17,8 @@ s32 gte_x_squeeze = 65536, gte_fog_shift;
 int g_native_polys = 1;
 u16 g_proj_frac[256];
 extern int gte_note_on, gte_subpixel_on;
-void gte_stage_begin(void);
-int gte_packet_take(uint32_t cmd_addr, int n, uint8_t f[4], uint16_t z[4]);
+int gte_poly_notes(uint32_t cmd_addr, const uint32_t *xy, int n, int *fx, int *fy, int *zmax, int *z);
+#define PACKETS 0x80020000u
 u32 mem_slow_read(u32 a, u32 n) { abort(); }
 void mem_slow_write(u32 a, u32 v, u32 n) { abort(); }
 
@@ -26,7 +26,7 @@ typedef struct { u32 slot, n, w[12]; u8 f[4], z_known; u16 z[4]; int frac; } See
 static Seen seen[2][4096];
 static int count[2], way;
 
-/* a packet as the stage's decode reads it */
+/* a packet, with its notes as the renderer finds them */
 void ot_link(u32 ot, u32 packet)
 {
     assert(way == 0 && ot >= 0x80004000u && !((ot - 0x80004000u) & 3));
@@ -44,9 +44,11 @@ static void read_packets(void)
         for (u32 k = 0; k < s->n; ++k) s->w[k] = mem_r32(packet + 4 + 4 * k);
         GsRec r;
         assert(gs_rec_from_words(&r, s->w) && r.kind == GR_POLY && r.poly.n == (s->n == 12 ? 4 : 3));
-        const int notes = gte_packet_take(packet + 4, r.poly.n, s->f, s->z);
-        assert((notes & NOTE_DEPTH) == NOTE_DEPTH_OWN);
-        s->frac = (notes & NOTE_FRACTIONS) != 0;
+        int fx[4], fy[4], z[4], zmax;
+        const int notes = gte_poly_notes((packet + 4) & 0xFFFFFFu, r.poly.xy, r.poly.n, fx, fy, &zmax, z);
+        assert(notes & 0x400);                 /* (the packet's own depths) */
+        s->frac = (notes & 0x100) != 0;
+        for (int k = 0; k < r.poly.n; ++k) { s->f[k] = s->frac ? (u8)(fx[k] | fy[k] << 4) : 0; s->z[k] = (u16)z[k]; }
     }
 }
 void display_native_poly(u32 ot, u32 slot, const u32 *words, u32 n, const u16 *frac, s32 depth, u32 fade, const u16 *vz, u32 band)
@@ -95,8 +97,7 @@ int main(void)
             memcpy(g_gte_file, start, sizeof start);
             memset(scratch, 0, sizeof scratch);
             g_ac3.sp = 0x801f0000u;
-            gte_stage_begin();
-            mem_w32(work, 0x80004000u); mem_w32(work + 4, GR_STAGE_BASE + 16);
+            mem_w32(work, 0x80004000u); mem_w32(work + 4, PACKETS);
             mem_w32(work + K_SOURCE_VERTICES, verts); mem_w32(work + K_ORDER_DEPTH, slot);
             count[way] = 0;
             terrain_polygon_patch(polygon, work);
@@ -104,7 +105,7 @@ int main(void)
             stack[way] = mem_r32(work + 4);
             if (!way) read_packets();
         }
-        assert(stack[1] == GR_STAGE_BASE + 16);   /* (no packets) */
+        assert(stack[1] == PACKETS);   /* (no packets) */
         assert(count[0] == count[1]);
         for (int i = 0; i < count[0]; ++i) {
             GsRec a, b;

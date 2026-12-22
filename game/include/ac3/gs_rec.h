@@ -4,16 +4,17 @@
  *
  * The renderer's input used to be the PS1 GPU's command words only: game
  * code wrote packets into guest RAM, linked them into ordering tables, and
- * the list walk parsed them again (gpu.c, gp0). A producer that writes
- * records instead fills these structures in EE memory and links the run of
- * them to an ordering-table node (display_link_records): the walk draws them
- * at that node, in their order, through the same emission as parsed packets
- * (gsb_poly, gsb_rect_rec: one source for every drawing rule).
+ * the list walk parsed them again (gpu.c, gp0). A flight's producers fill
+ * these structures in EE memory instead (logic/draw.h) and put the run of
+ * them at an entry of the picture's draw list (display_link_records,
+ * gpu/draw_list.c). They are drawn there, in their order, through the same
+ * emission as parsed packets (gsb_poly, gsb_rect_rec: one source for every
+ * drawing rule).
  *
  * The fields are the primitive's own values, as the PS1 commands carry them
  * (so both ways meet in the one emission): positions before the drawing
  * offset, 24-bit colours, texel coordinates in the page. See
- * docs/NATIVE_RENDER.md, step 2.
+ * docs/NATIVE_RENDER.md.
  */
 #ifndef AC3_GS_REC_H
 #define AC3_GS_REC_H
@@ -67,10 +68,9 @@ static inline uint32_t gs_upload_pixels(uint32_t wh)
     return (((wh - 1) & 1023u) + 1) * ((((wh >> 16) - 1) & 511u) + 1);
 }
 
-/* A complete transfer owns its parameters. Only image pixels occupy
- * the word ring. GR_CMD retains incomplete streams and unknown commands. */
+/* A complete transfer: source (a copy's), dest, size as the PS1 commands
+ * give them. An upload's pixels are at gr_words_at(at). */
 typedef struct { uint32_t color, source, dest, size, at; } GsTransfer;
-typedef struct { uint32_t at, n; } GsCmd;
 
 /* Synchronous image calls. A false return leaves the command untouched
  * for the streaming path. No payload address survives the call. */
@@ -96,11 +96,15 @@ static inline uint32_t gs_state_word(GsDrawState s)
     return ((0xe1u + (uint32_t)s.reg) << 24) | (s.value & 0xffffffu);
 }
 
-enum { GR_POLY = 1, GR_RECT, GR_STATE, GR_LINE, GR_CMD, GR_FILL, GR_COPY, GR_UPLOAD };
+/* Rectangles of one texel (stars, debris): n pairs of words, colour (its top
+ * byte the command, 0x68 or 0x6A half transparent) and position, at
+ * gr_words_at(at). */
+typedef struct { uint32_t n, at; } GsDots;
+
+enum { GR_POLY = 1, GR_RECT, GR_STATE, GR_LINE, GR_FILL, GR_COPY, GR_UPLOAD, GR_DOTS };
 typedef struct {
     uint8_t kind;
-    uint32_t src;           /* the packet it came from (staged producers), the walk's hooks keyed to it run first; 0 none */
-    union { GsPoly poly; GsRect rect; GsLine line; GsCmd cmd; GsTransfer transfer; GsDrawState state; };
+    union { GsPoly poly; GsRect rect; GsLine line; GsTransfer transfer; GsDrawState state; GsDots dots; };
 } GsRec;
 
 /* the PS1 command words of a primitive, as packets carry them (the
@@ -134,7 +138,7 @@ static inline int gs_rec_from_words(GsRec *r, const uint32_t *w)
     if (op >= 0x20 && op < 0x40) {
         GsPoly *q = &r->poly;
         const int g = (op & 0x10) != 0, tex = (op & 0x04) != 0;
-        r->kind = GR_POLY; r->src = 0; q->op = (uint8_t)op; q->n = (op & 0x08) ? 4 : 3; q->clut = q->tpage = 0; q->notes = q->pad = 0;
+        r->kind = GR_POLY; q->op = (uint8_t)op; q->n = (op & 0x08) ? 4 : 3; q->clut = q->tpage = 0; q->notes = q->pad = 0;
         int k = 0;
         for (int i = 0; i < 4; i++) { q->rgb[i] = 0; q->xy[i] = 0; q->uv[i] = 0; q->frac[i] = 0; q->z[i] = 0; }
         for (int i = 0; i < q->n; i++) {
@@ -153,7 +157,7 @@ static inline int gs_rec_from_words(GsRec *r, const uint32_t *w)
     }
     if (op >= 0x60 && op < 0x80) {
         GsRect *t = &r->rect;
-        r->kind = GR_RECT; r->src = 0; t->op = (uint8_t)op; t->pad = 0; t->rgb = w[0] & 0xFFFFFF; t->xy = w[1];
+        r->kind = GR_RECT; t->op = (uint8_t)op; t->pad = 0; t->rgb = w[0] & 0xFFFFFF; t->xy = w[1];
         int k = 2;
         t->uv = t->clut = 0;
         if (op & 0x04) { t->uv = (uint16_t)w[k]; t->clut = (uint16_t)(w[k] >> 16); k++; }
@@ -161,7 +165,7 @@ static inline int gs_rec_from_words(GsRec *r, const uint32_t *w)
         if (!(op & 0x18)) { t->w = (uint16_t)(w[k] & 0x3FF); t->h = (uint16_t)((w[k] >> 16) & 0x1FF); }
         return 1;
     }
-    if (op >= 0xE1 && op <= 0xE6) { r->kind = GR_STATE; r->src = 0; r->state = gs_state_decode(w[0]); return 1; }
+    if (op >= 0xE1 && op <= 0xE6) { r->kind = GR_STATE; r->state = gs_state_decode(w[0]); return 1; }
     return 0;
 }
 /* equal as drawn (the fields a primitive of this kind uses) */
@@ -177,27 +181,27 @@ static inline int gs_rec_same(const GsRec *a, const GsRec *b)
     return 1;
 }
 
-/* Game side (runtime/src/gpu/gpu_hooks.c): records go into a ring that
- * outlives the frame being built and the one being drawn. */
-GsRec *gr_add(void);                         /* the next record (never NULL; the ring wraps, loudly) */
+/* One picture's records (runtime/src/gpu/gpu_hooks.c), written while the
+ * picture is built. */
+GsRec *gr_add(void);                         /* the next record, not cleared (never NULL; full: a spare one, loudly) */
 uint32_t gr_pos(void);                       /* the next record's number (a run's start) */
 GsRec *gr_at(uint32_t n);
-uint32_t *gr_words(uint32_t n, uint32_t *at); /* room for n words of a VRAM command (GsCmd.at) */
+void gr_drop(uint32_t n);                    /* take back the records from n on */
+uint32_t *gr_words(uint32_t n, uint32_t *at);          /* room for n words of an upload's pixels or dots (at: their place) */
+const uint32_t *gr_words_at(uint32_t at, uint32_t n);
 
-/* Staged packets: a producer's packets built in EE memory at these
- * addresses, right behind the guest's RAM (on the PS2 also in memory: the
- * inline accessors of core/mem.h reach both with one compare), never in
- * guest RAM; its links to
- * ordering-table nodes are native links of their own kind until the stage
- * closes, when each chain becomes records (logic/draw_records.c). */
-#define GR_STAGE_BASE 0x80200000u
-#define GR_STAGE_SIZE 0x40000u
-int32_t display_link_staged(uint32_t node, uint32_t first, uint32_t last);   /* its link's number, or -1 */
-uint32_t display_staged_first(int32_t link);
-void display_staged_done(int32_t link, uint32_t start);   /* the chain is now the records start.. (to the ring's position) */
-/* the records from start up to gr_pos() after node, as one link (1), or 0:
- * the node is in no ordering table the walk knows */
-int display_link_records(uint32_t node, uint32_t start);
+/* The picture's draw list (runtime/src/gpu/draw_list.c): a node is an entry
+ * of the flight's ordering table, or of an aircraft's own, by the guest
+ * address the game computes for it. Each returns 1 when the list has taken
+ * the link, 0 when it must be made in guest RAM: a node of another table,
+ * no picture open, or g_draw_list 0. */
+extern int g_draw_list;
+int display_list_open(uint32_t ot);          /* (1: the game's own table must be cleared) */
+void display_list_close(void);
+int display_link_records(uint32_t node, uint32_t start);              /* the records from start on */
+int display_link_chain(uint32_t node, uint32_t first, uint32_t last); /* packets linked through their tags */
+int display_table_open(uint32_t addr);                                /* an aircraft's table of 39 entries */
+int display_table_link(uint32_t node, uint32_t addr);
 
 /* Ordered template spans. Only addresses survive to the walk. Colours,
  * positions and any late changes to the chain are read there. */

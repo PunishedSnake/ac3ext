@@ -2,7 +2,7 @@
  * ports/exe_c/terrain_tiles.c - translated from upstream AC3-decomp engine/sim/game/ports/exe_c/terrain_tiles.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
-#include "logic/port.h"
+#include "logic/draw.h"
 #include "ac3/zone.h"
 #include "logic/terrain_variety.h"
 
@@ -197,11 +197,9 @@ u32 terrain_draw(u32 map, u32 outline, u32 orderTable, u32 packets)
     mem_w32(K_SCRATCH + 24, mem_r32(mem_r32(G_WORLD) + 100));
     apply_rot_matrix_lv(K_SCRATCH + 20, K_SCRATCH + 20);
     terrain_draw_tiles(packets, mem_r32(map + 8), K_SCRATCH);
-    mem_w8(mem_r32(K_SCRATCH + 4) + 3, 1);
-    mem_w32(mem_r32(K_SCRATCH + 4) + 4, 0xE1000228u);
-    mem_w32(mem_r32(K_SCRATCH + 4), mem_r32(orderTable + 16376) | 0x01000000u);
-    ot_link(orderTable + 16376, mem_r32(K_SCRATCH + 4));
-    const u32 end = mem_r32(K_SCRATCH + 4) + 8;
+    const u32 run = gr_pos();
+    dr_state(0xE1000228u);
+    const u32 end = dr_link(orderTable + 16376, run, mem_r32(K_SCRATCH + 4));
     mem_w32(K_SCRATCH + 4, end);
     return end;
 }

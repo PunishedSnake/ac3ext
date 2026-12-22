@@ -102,8 +102,6 @@ u32 terrain_triangle(u32 a, u32 b, u32 c, u32 work)
         terrain_patch_poly(work, w, 9, fr, z);
         return 0;
     }
-    Exact exact[3];
-    
     const u32 colourB = mem_r32(b + 8);
     mem_w32(packet + 4, colourA);
     mem_w32(packet + 16, colourB);
@@ -121,7 +119,7 @@ u32 terrain_triangle(u32 a, u32 b, u32 c, u32 work)
     const u32 flags = gte_cfc2(31);
     if (((s32)(flags)) < 0) return flags;
     mem_w32(work + 4, mem_r32(work + 4) + 40);
-    mem_w32(packet, mem_r32(mem_r32(work) + 4 * depth) | 0x09000000u);
+    mem_w32(packet, 0x09000000u);
     ot_link(mem_r32(work) + 4 * depth, packet);
     for (u32 i = 0; i < 3; ++i) mem_w32(packet + 8 + 12 * i, gte_mfc2(12 + i));
     if (gte_fast_on) {   /* its corners' own fractions and depths (terrain_polygons.c) */

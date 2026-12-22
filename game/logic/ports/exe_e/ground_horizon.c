@@ -2,7 +2,10 @@
  * ports/exe_e/ground_horizon.c - translated from upstream AC3-decomp engine/sim/game/ports/exe_e/ground_horizon.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
-#include "logic/port.h"
+#include "logic/draw.h"
+
+u32 sky_mask_open(void);
+void sky_mask_close(u32 run, u32 set);   /* (sky.c) */
 
 /* 80095FA0 */
 u32 ground_horizon_setup(u32 context, u32 work)
@@ -54,13 +57,8 @@ u32 ground_horizon_draw(u32 context, u32 work)
         return bands & 6 ? horizon_flat_band(context, work, 2) : 0;
     }
     if (!hidden) return 0;
-    const u32 packet = mem_r32(context + 4);
-    mem_w32(packet, ((packet + 16) & 0x00FFFFFFu) | 0x03000000u);
-    mem_w32(packet + 4, mem_r32(work + 252) | 0x60000000u);
-    const u32 origin = mem_r32(work + 232);
-    mem_w32(packet + 12, 0x00F00140u); mem_w32(packet + 8, origin);
-    mem_w32(context + 4, packet + 16);
-    return origin;
+    dr_rect(mem_r32(work + 252) | 0x60000000u, mem_r32(work + 232), 0x00F00140u);
+    return mem_r32(work + 232);
 }
 
 /* 800962B8 */
@@ -69,27 +67,16 @@ u32 draw_ground_horizon(u32 ot, u32 packet)
     
     GUEST_FRAME(frame, 40);
     const u32 context = G_SCRATCH, work = context + 28;
-    mem_w32(context, ot); mem_w32(context + 4, packet + 8);
+    mem_w32(context, ot);
     horizon_view_setup(context, work);
     ground_horizon_setup(context, work);
     horizon_project(work, 4);
     horizon_clip_codes(work);
+    const u32 run = sky_mask_open();
     ground_horizon_draw(context, work);
-    const u32 mask = (mem_r32(context + 388) & 4) ? 1 : 0;
-    u32 tail = packet;
-    if (mem_r32(context + 4) == packet + 8) {
-        mem_w32(packet, 0x01000000u);
-        mem_w32(packet + 4, 0xE6000000u | mask);
-    } else {
-        mem_w32(packet, ((packet + 8) & 0x00FFFFFFu) | 0x01000000u);
-        mem_w32(packet + 4, 0xE6000001u);
-        tail = mem_r32(context + 4);
-        mem_w32(tail, 0x01000000u); mem_w32(tail + 4, 0xE6000000u | mask);
-    }
-    ot_link_chain(ot, packet, tail);
-    mem_w32(context + 4, tail + 8);
+    sky_mask_close(run, mem_r32(context + 388) & 4);
     mem_w32(mem_r32(0x800BCF90u) + 1480, 0);
-    return mem_r32(context + 4);
+    return dr_link(ot, run, packet);
 }
 
 /* 8009754C */

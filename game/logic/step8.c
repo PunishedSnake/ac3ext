@@ -2,7 +2,7 @@
  * step8.c - translated from upstream AC3-decomp engine/sim/game/step8.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
-#include "logic/port.h"
+#include "logic/draw.h"
 
 #define K_FX (0x800BCF90u)
 
@@ -568,18 +568,15 @@ u32 flash_tile(u32 ot, u32 packet, u32 rect, s32 level)
     gte_ctc2(23, 0);
     gte_mtc2(6, 0x62FFFFFFu);
     gte_mtc2(8, ((u32)(0x1000 - level)));
-    mem_w32(packet, mem_r32(ot) | 0x04000000u);
-    ot_link(ot, packet);
     gte_op(0x780010);
-    mem_w32(packet + 4, 0xE1000200u | ((mode & 3u) << 5));
-    mem_w32(packet + 12, mem_r32(rect));
-    mem_w32(packet + 16, mem_r32(rect + 4));
-    mem_w32(packet + 8, gte_mfc2(22));
-    return packet + 0x14;
+    const u32 run = gr_pos();
+    dr_state(0xE1000200u | ((mode & 3u) << 5));
+    dr_rect(gte_mfc2(22), mem_r32(rect), mem_r32(rect + 4));
+    return dr_link(ot, run, packet);
 }
 
-/* 80084318 */
-u32 noise_sprites(u32 packet, u32 clut_word, u32 xy, u32 wh)
+/* 80084318: a rectangle of noise, from random places of the noise picture */
+void noise_sprites(u32 clut_word, u32 xy, u32 wh)
 {
     
     GUEST_FRAME(f, 64);
@@ -598,30 +595,26 @@ u32 noise_sprites(u32 packet, u32 clut_word, u32 xy, u32 wh)
         s32 w = mem_r32s(FRAME_AT(f, 0x14));
         s32 x = mem_r32s(FRAME_AT(f, 0x10));
         for (; w > 0; w -= 0x20, x += 0x20) {
-            mem_w32(packet, ((packet + 0x14) & 0xFFFFFFu) | 0x04000000u);
-            mem_w32(packet + 4, color);
-            mem_w16(packet + 8, ((u32)(x)));
-            mem_w16(packet + 10, ((u32)(y)));
-            u32 uv = ((u32)(lib_rand()));
-            uv &= clut_word == 0x4696 ? 0x7C7Eu : 0x7E7Fu;
-            mem_w16(packet + 12, uv);
-            mem_w16(packet + 14, clut_word);
-            mem_w16(packet + 16, ((u32)(w < 0x20 ? w : 0x20)));
-            mem_w16(packet + 18, ((u32)(h < 0x30 ? h : 0x30)));
-            packet += 0x14;
+            GsRect *r = dr_rect(color, dr_pt(x, y), (w < 0x20 ? w : 0x20) | (u32)(h < 0x30 ? h : 0x30) << 16);
+            r->uv = (u16)((u32)lib_rand() & (clut_word == 0x4696 ? 0x7C7Eu : 0x7E7Fu));
+            r->clut = (u16)clut_word;
         }
     }
-    return packet;
 }
 
-u32 noise_close(u32 ot, u32 packet, u32 end)
+/* the noise picture's page and window, and back */
+static u32 noise_open(u32 page, u32 window)
 {
-    mem_w32(end + 4, 0xE1000220u);
-    mem_w32(end, 0x03000000u);
-    mem_w32(end + 8, 0xE2000000u);
-    mem_w32(end + 12, 0);
-    ot_link_chain(ot, packet, end);
-    return end + 0x10;
+    const u32 run = gr_pos();
+    dr_state(page);
+    dr_state(window);
+    return run;
+}
+static u32 noise_close(u32 ot, u32 packet, u32 run)
+{
+    dr_state(0xE1000220u);
+    dr_state(0xE2000000u);
+    return dr_link(ot, run, packet);
 }
 
 u32 noise_screen(u32 ot, u32 packet, s32 level, u32 rgb)
@@ -632,13 +625,11 @@ u32 noise_screen(u32 ot, u32 packet, s32 level, u32 rgb)
         mode = 2;
         level = -level;
     }
-    mem_w32(packet, (((packet + 0x10) << 8) >> 8) | 0x03000000u);
-    mem_w32(packet + 4, (mode << 5) | 0xE1000218u);
-    mem_w32(packet + 8, 0xE20C4318u);
-    mem_w32(packet + 12, 0);
+    const u32 run = noise_open((mode << 5) | 0xE1000218u, 0xE20C4318u);
     gte_mtc2(6, rgb);
     gte_mtc2(8, ((u32)(0x1000 - level)));
-    return noise_close(ot, packet, noise_sprites(packet + 0x10, 0x46D6, 0xFF88FF60u, 0xF00140u));
+    noise_sprites(0x46D6, 0xFF88FF60u, 0xF00140u);
+    return noise_close(ot, packet, run);
 }
 
 /* 80084474 */
@@ -663,13 +654,42 @@ u32 noise_rect_1(u32 ot, u32 packet, u32 rect, u32 level)
     
     GUEST_FRAME(f, 32);
     if (mem_r16s(rect + 4) <= 0 || mem_r16s(rect + 6) <= 0) return packet;
-    mem_w32(packet, (((packet + 0x10) << 8) >> 8) | 0x03000000u);
-    mem_w32(packet + 4, 0xE1000218u);
-    mem_w32(packet + 8, 0xE20C6318u);
-    mem_w32(packet + 12, 0);
+    const u32 run = noise_open(0xE1000218u, 0xE20C6318u);
     gte_mtc2(6, 0x64838383u);
     gte_mtc2(8, level);
-    return noise_close(ot, packet, noise_sprites(packet + 0x10, 0x4696, mem_r32(rect), mem_r32(rect + 4)));
+    noise_sprites(0x4696, mem_r32(rect), mem_r32(rect + 4));
+    return noise_close(ot, packet, run);
+}
+
+/* 800847A8 (the loading screens') */
+u32 noise_rect_0(u32 ot, u32 packet, u32 rect, s32 level)
+{
+    GUEST_FRAME(f, 0x20);
+    if (mem_r16s(rect + 4) <= 0 || mem_r16s(rect + 6) <= 0) return packet;
+    const u32 run = noise_open(0xE1000218u, 0xE20C4318u);
+    gte_mtc2(6, 0x64838383u);
+    gte_mtc2(8, ((u32)(0x1000 - level)));
+    noise_sprites(0x46D6, mem_r32(rect), mem_r32(rect + 4));
+    return noise_close(ot, packet, run);
+}
+
+/* 80084560: noise coming in from black: its palette written first, the
+ * brightest n of 16 colours in it */
+u32 noise_fade(u32 ot, u32 packet, s32 level)
+{
+    GUEST_FRAME(f, 32);
+    const s32 n = level >> 8;
+    if (n <= 0) return packet;
+    const u32 run = gr_pos();
+    dr_state(0xE6000000u);
+    uint32_t *palette = dr_upload(0x010001D0u, 0x00010010u);
+    for (s32 i = 0; palette && i < 16; i += 2) palette[i / 2] = (i < 16 - n ? 0u : 0x8000u) | (i + 1 < 16 - n ? 0u : 0x80000000u);
+    dr_state(0xE1000238u);
+    dr_state(0xE20C4318u);
+    gte_mtc2(6, 0x64838383u);
+    gte_mtc2(8, 0);
+    noise_sprites(0x401D, 0xFF88FF60u, 0xF00140u);
+    return noise_close(ot, packet, run);
 }
 
 /* 80084978 */

@@ -2,7 +2,7 @@
  * ports/exe_d/trails_draw.c - translated from upstream AC3-decomp engine/sim/game/ports/exe_d/trails_draw.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
-#include "logic/port.h"
+#include "logic/draw.h"
 
 #define K_TRAILS (0x800BD0B0u)
 
@@ -64,13 +64,6 @@ static TrailVector trail_interpolate(TrailVector from, TrailVector to, u32 t)
     gte_ctc2(23, (u32)to.z);
     gte_op(0x980011u);
     return (TrailVector){ (s32)gte_mfc2(9), (s32)gte_mfc2(10), (s32)gte_mfc2(11) };
-}
-
-/* Link a primitive of `words` words into ordering table entry `ot`. */
-static void trail_link(u32 ot, u32 packet, u32 words)
-{
-    mem_w32(packet, mem_r32(ot) | (words << 24));
-    ot_link(ot, packet);
 }
 
 /* 8007C00C */
@@ -167,28 +160,17 @@ u32 trails_draw_weapons(u32 ot, u32 packets)
             const u32 pair = 3u << (i - 1);
             const s32 depth = mem_r16s(previous + 24);
             if ((visible & pair) != pair || depth >= K_LAST_BUCKET) continue;
-            const u32 bucket = ot + ((u32)(depth >> 3)) * 4;
+            const u32 run = gr_pos();
             if ((near & pair) != pair) {
-                mem_w32(packets + 4, mem_r32(previous + 4) | 0x52000000u);
-                mem_w32(packets + 8, mem_r32(previous + 8));
-                mem_w32(packets + 12, mem_r32(next + 4));
-                mem_w32(packets + 16, mem_r32(next + 8));
-                trail_link(bucket, packets, 4);
-                packets += 20;
-            } else {
-                for (u32 side = 0; side < 3; ++side) {
-                    mem_w32(packets + 4, mem_r32(previous + 4) | 0x3A000000u);
-                    mem_w32(packets + 8, mem_r32(previous + 8));
-                    mem_w32(packets + 12, 0);
-                    mem_w32(packets + 16, mem_r32(previous + 12 + side * 4));
-                    mem_w32(packets + 20, mem_r32(next + 4));
-                    mem_w32(packets + 24, mem_r32(next + 8));
-                    mem_w32(packets + 28, 0);
-                    mem_w32(packets + 32, mem_r32(next + 12 + side * 4));
-                    trail_link(bucket, packets, 8);
-                    packets += 36;
+                dr_line(mem_r32(previous + 4) | 0x52000000u, mem_r32(previous + 8), mem_r32(next + 4), mem_r32(next + 8));
+            } else {   /* three sheets around the middle line (the last first, as the PS1's links drew them) */
+                for (s32 side = 2; side >= 0; --side) {
+                    GsPoly *q = dr_poly(mem_r32(previous + 4) | 0x3A000000u);
+                    dr_rgb4(q, 0, mem_r32(next + 4), 0);
+                    dr_xy4(q, mem_r32(previous + 8), mem_r32(previous + 12 + side * 4), mem_r32(next + 8), mem_r32(next + 12 + side * 4));
                 }
             }
+            packets = dr_link(ot + ((u32)(depth >> 3)) * 4, run, packets);
         }
     }
     return packets;
@@ -256,59 +238,43 @@ u32 trails_draw_aircraft(u32 ot, u32 packets)
             const u32 pair = 3u << (i - 1);
             const s32 depth = mem_r32s(previous + 12);
             if ((visible & pair) != pair || depth >= K_LAST_BUCKET) continue;
-            const u32 bucket = ot + ((u32)(depth >> 3)) * 4;
+            const u32 bucket = ot + ((u32)(depth >> 3)) * 4, run = gr_pos();
             const u32 previousColor = mem_r32(previous + 16), nextColor = mem_r32(next + 16);
             if ((near & pair) != pair) {
-                for (u32 side = 0; side < 2; ++side) {
-                    mem_w32(packets + 4, previousColor | 0x52000000u);
-                    mem_w32(packets + 8, mem_r32(previous + 4 + side * 4));
-                    mem_w32(packets + 12, nextColor);
-                    mem_w32(packets + 16, mem_r32(next + 4 + side * 4));
-                    trail_link(bucket, packets, 4);
-                    packets += 20;
-                }
+                for (s32 side = 1; side >= 0; --side)
+                    dr_line(previousColor | 0x52000000u, mem_r32(previous + 4 + side * 4), nextColor, mem_r32(next + 4 + side * 4));
+                packets = dr_link(bucket, run, packets);
                 continue;
             }
-            const TrailVector previousLeft = {mem_r16s(previous + 4), mem_r16s(previous + 6), 0};
-            const TrailVector previousRight = {mem_r16s(previous + 8), mem_r16s(previous + 10), 0};
-            const TrailVector nextLeft = {mem_r16s(next + 4), mem_r16s(next + 6), 0};
-            const TrailVector nextRight = {mem_r16s(next + 8), mem_r16s(next + 10), 0};
-    void feather(TrailVector left, u32 t, u32 output) {
-                gte_mtc2(8, t);
-                gte_mtc2(9, ((u32)(left.x)));
-                gte_mtc2(10, ((u32)(left.y)));
-                gte_op(0x980011u);
-                mem_w16(output, gte_mfc2(9));
-                mem_w16(output + 2, gte_mfc2(10));
+            /* The trail's two edges, each a ribbon with feathered sides:
+             * across a sample from its left point to its right one, six
+             * points, the second and the fifth the points themselves. */
+            typedef struct { u32 at[6]; } Across;
+            Across across(u32 sample) {
+                static const s32 t[6] = { -192, 0, 192, 3904, 0, 4288 };
+                Across a;
+                a.at[1] = mem_r32(sample + 4); a.at[4] = mem_r32(sample + 8);
+                gte_ctc2(21, (u32)(s16)a.at[4]);
+                gte_ctc2(22, (u32)((s32)a.at[4] >> 16));
+                for (u32 k = 0; k < 6; ++k) {
+                    if (k == 1 || k == 4) continue;
+                    gte_mtc2(8, (u32)t[k]);
+                    gte_mtc2(9, (u32)(s16)a.at[1]);
+                    gte_mtc2(10, (u32)((s32)a.at[1] >> 16));
+                    gte_op(0x980011u);
+                    a.at[k] = dr_pt(gte_mfc2(9), gte_mfc2(10));
+                }
+                return a;
             }
-    void edge(TrailVector left, TrailVector right, u32 offset) {
-                gte_ctc2(21, ((u32)(right.x)));
-                gte_ctc2(22, ((u32)(right.y)));
-                feather(left, ((u32)(-192)), packets + offset);
-                mem_w16(packets + offset + 8, ((u32)(left.x)));
-                mem_w16(packets + offset + 10, ((u32)(left.y)));
-                mem_w16(packets + offset + 36, ((u32)(left.x)));
-                mem_w16(packets + offset + 38, ((u32)(left.y)));
-                feather(left, 192, packets + offset + 44);
-                feather(left, 3904, packets + offset + 72);
-                mem_w16(packets + offset + 80, ((u32)(right.x)));
-                mem_w16(packets + offset + 82, ((u32)(right.y)));
-                mem_w16(packets + offset + 108, ((u32)(right.x)));
-                mem_w16(packets + offset + 110, ((u32)(right.y)));
-                feather(left, 4288, packets + offset + 116);
+            const Across a = across(previous), b = across(next);
+            static const u8 from[4] = { 0, 1, 3, 4 };
+            for (s32 ribbon = 3; ribbon >= 0; --ribbon) {
+                const u32 k = from[ribbon], outer = !(ribbon & 1);
+                GsPoly *q = dr_poly(0x3A000000u | (outer ? 0 : previousColor));
+                dr_rgb4(q, outer ? previousColor : 0, outer ? 0 : nextColor, outer ? nextColor : 0);
+                dr_xy4(q, a.at[k], a.at[k + 1], b.at[k], b.at[k + 1]);
             }
-            edge(previousLeft, previousRight, 8);
-            edge(nextLeft, nextRight, 24);
-            for (u32 ribbon = 0; ribbon < 4; ++ribbon) {
-                const u32 packet = packets + 36 * ribbon;
-                const bool outerFirst = !(ribbon & 1u);
-                mem_w32(packet + 4, 0x3A000000u | (outerFirst ? 0 : previousColor));
-                mem_w32(packet + 12, outerFirst ? previousColor : 0);
-                mem_w32(packet + 20, outerFirst ? 0 : nextColor);
-                mem_w32(packet + 28, outerFirst ? nextColor : 0);
-                trail_link(bucket, packet, 8);
-            }
-            packets += 144;
+            packets = dr_link(bucket, run, packets);
         }
     }
     return packets;

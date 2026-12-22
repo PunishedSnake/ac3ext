@@ -2,7 +2,7 @@
  * ports/exe_e/subdivide.c - translated from upstream AC3-decomp engine/sim/game/ports/exe_e/subdivide.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
-#include "logic/port.h"
+#include "logic/draw.h"
 
 /* 80096630 */
 u32 subdivide_terrain_quad(u32 corners, u32 work, u32 draw, s32 levels)
@@ -58,16 +58,15 @@ u32 subdivide_terrain_quad(u32 corners, u32 work, u32 draw, s32 levels)
             subdivide_terrain_quad(corners + 16, work + 100, draw, next_level);
             continue;
         }
-        const u32 packet = mem_r32(draw), end = packet + 52;
-        mem_w32(packet, 0x0C000000u | (end & 0xFFFFFFu)); mem_w32(draw, end);
+        u32 at[4];
+        for (u32 vertex = 0; vertex < 4; ++vertex) at[vertex] = mem_r32(corners + 16 + 4 * vertex);
+        GsPoly *q = dr_poly(mem_r32(at[0] + 12));
         for (u32 vertex = 0; vertex < 4; ++vertex) {
-            const u32 point = mem_r32(corners + 16 + 4 * vertex), offset = 4 + 12 * vertex;
-            const u32 colour = mem_r32(point + 12), screen = mem_r32(point + 8);
-            mem_w32(packet + offset, colour); mem_w32(packet + offset + 4, screen);
+            q->xy[vertex] = mem_r32(at[vertex] + 8);
+            q->rgb[vertex] = mem_r32(at[vertex] + 12) & 0xFFFFFFu;
+            q->uv[vertex] = mem_r16(at[vertex] + 18);
         }
-        mem_w16(packet + 14, mem_r16(draw + 40)); mem_w16(packet + 26, mem_r16(draw + 42));
-        for (u32 vertex = 0; vertex < 4; ++vertex)
-            mem_w16(packet + 12 + 12 * vertex, mem_r16(mem_r32(corners + 16 + 4 * vertex) + 18));
+        q->clut = mem_r16(draw + 40); q->tpage = mem_r16(draw + 42);
     }
     return 0;
 }

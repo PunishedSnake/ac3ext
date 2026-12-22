@@ -13,13 +13,13 @@
 #define K_VIEW_SCREEN (0x800C6D74u)
 #define K_VIEW_DEPTH (0x800C6D78u)
 
-/* Keep the double-buffered templates where the attitude and scale writers
- * patch them. Snapshot one ordered run after the last patch. The four
- * brackets have a separate insertion point and their internal links stay
- * intact. No template pointer survives into the display list. */
-int g_hud_records = 1;
-u32 g_hud_runs, g_hud_fallback, g_hud_bad;
-extern int g_native_links, g_fx_records;
+/* The HUD's double-buffered templates stay where the attitude and scale
+ * writers patch them: one chain through their tags, linked at the HUD's
+ * entry when the last patch is made. In the draw list that is one item;
+ * with the table in guest RAM (native_batch +16384) the ordered queue (+8)
+ * hands the walk its packets' addresses. The four brackets have a separate
+ * insertion point and their own links. */
+u32 g_hud_runs, g_hud_fallback;
 
 typedef struct { u16 offset; u8 stride, capacity; } HudGroup;
 static const HudGroup groups[] = {
@@ -27,70 +27,20 @@ static const HudGroup groups[] = {
     {2008,20,8}, {2168,40,1}, {2208,20,8}, {2368,20,1}
 };
 
-static int hud_shape(u32 p, u32 bytes)
-{
-    const u32 n = mem_r8(p + 3), op = mem_r8(p + 7);
-    if (4 * (n + 1) != bytes) return 0;
-    if (op == 0x5E) {
-        if (n != 9 || mem_r32(p + 36) != 0x55555555u) return 0;
-        for (u32 j = 3; j < 9; ++j)
-            if ((mem_r32(p + 4*j) & 0xF000F000u) == 0x50005000u) return 0;
-        return 1;
-    }
-    if (op == 0x42 || op == 0x52) return n == (op == 0x42 ? 3 : 4);
-    if (op == 0xE1) return n == 1;
-    if (op == 0x66) return n == 4;
-    return (op == 0x26 && n == 7) || (op == 0x2A && n == 5) ||
-           (op == 0x32 && n == 6) || (op == 0x2E && n == 9);
-}
-
-static void hud_emit(u32 p)
-{
-    const u32 op = mem_r8(p + 7);
-    if (op >= 0x40 && op < 0x60) {
-        const u32 step = op == 0x42 ? 4 : 8;
-        for (u32 j = 0; j < (op == 0x5E ? 3u : 1u); ++j) {
-            const u32 a = p + j * step;
-            GsRec *r = gr_add();
-            r->kind = GR_LINE;
-            r->src = p & 0xFFFFFF;
-            r->line.op = op & ~8u;
-            r->line.rgb[0] = mem_r32(a + 4) & 0xFFFFFF;
-            r->line.rgb[1] = step == 4 ? r->line.rgb[0] : mem_r32(a + 12) & 0xFFFFFF;
-            r->line.xy[0] = mem_r32(a + 8);
-            r->line.xy[1] = mem_r32(a + 8 + step);
-        }
-    } else {
-        GsRec *r = gr_add();
-        const uint32_t *words = (const uint32_t *)(g_mem_ram + (p & 0x1FFFFF) + 4);
-        gs_rec_from_words(r, words);
-        r->src = p & 0xFFFFFF;
-#ifdef AC3_TEST_SCRIPT
-        uint32_t w[16];
-        const int n = r->kind == GR_POLY ? gs_poly_words(&r->poly, w) :
-                      r->kind == GR_RECT ? gs_rect_words(&r->rect, w) : (w[0] = gs_state_word(r->state), 1);
-        GsRec check = {0};
-        if (n != mem_r8(p+3) || !gs_rec_from_words(&check, w) || !gs_rec_same(r, &check)) ++g_hud_bad;
-#endif
-    }
-}
-
 static int hud_run(u32 ot, u32 buffer, u32 counts, int brackets)
 {
-    const int ordered = g_ordered_queue && !g_native_links;
-    if (!ordered && (!g_hud_records || !g_native_links || !g_fx_records)) return 0;
-    if (ordered && (!mem_in_ram(ot,4) || ((ot&0x1fffff)-(buffer&0x1fffff))<0x9d4)) goto fallback;
+    if (!g_draw_list && !g_ordered_queue) return 0;
+    if (!mem_in_ram(ot, 4) || ((ot & 0x1fffff) - (buffer & 0x1fffff)) < 0x9d4) goto fallback;
     if ((buffer & 3) || !mem_in_ram(buffer, 0x9D4)) goto fallback;
     uint32_t order[GS_ORDER_MAX];
     u32 n = 0;
     if (brackets) {
         for (u32 i = 0; i < 4; ++i) {
             const u32 p = buffer + 2388 + 32*i;
-            if ((!ordered && !hud_shape(p, 32)) || (i < 3 && (mem_r32(p) & 0xFFFFFF) != ((p+32) & 0xFFFFFF))) goto fallback;
+            if (i < 3 && (mem_r32(p) & 0xFFFFFF) != ((p+32) & 0xFFFFFF)) goto fallback;
             order[n++] = p;
         }
     } else {
-        if (!ordered && !hud_shape(buffer, 8)) goto fallback;
         order[n++] = buffer;
         /* AddPrim prepends. Reverse both the groups and their members. */
         for (int i = AC3_COUNT(groups) - 1; i >= 0; --i) {
@@ -98,33 +48,14 @@ static int hud_run(u32 ot, u32 buffer, u32 counts, int brackets)
             u32 count = mem_r32(counts + 8 + 4*i);
             if ((!i && count >= 16) || (i == 7 && count != 1)) continue;
             if (count > g.capacity) goto fallback;
-            while (count) {
-                const u32 p = buffer + g.offset + --count * g.stride;
-                if (!ordered && !hud_shape(p, g.stride)) goto fallback;
-                order[n++] = p;
-            }
+            while (count) order[n++] = buffer + g.offset + --count * g.stride;
         }
+        /* linked once, after all counts are validated */
+        for (u32 i=1; i<n; ++i)
+            mem_w32(order[i-1], (mem_r32(order[i-1]) & 0xff000000u) | (order[i] & 0xffffffu));
     }
-    if (ordered) {
-        /* Publish once, after all counts are validated. Mirror the exact
-         * prepends for replay and for edits that splice into a run. */
-        if (!brackets)
-            for (u32 i=1; i<n; ++i)
-                mem_w32(order[i-1], (mem_r32(order[i-1]) & 0xff000000u) | (order[i] & 0xffffffu));
-        ot_link_chain(ot,order[0],order[n-1]);
-        display_ordered_run(order,n);
-        ++g_hud_runs;
-        return 1;
-    }
-    /* Reserve the node before writing any records so fallback is atomic. */
-    const int32_t link = display_link_staged(ot, order[0], order[n-1]);
-    if (link < 0) goto fallback;
-    const u32 start = gr_pos();
-    for (u32 i = 0; i < n; ++i) {
-        hud_emit(order[i]);
-        if (!brackets || i + 1 == n) mem_w32(order[i], mem_r32(order[i]) | 0xFFFFFFu);
-    }
-    display_staged_done(link, start);
+    ot_link_chain(ot,order[0],order[n-1]);
+    if (!g_draw_list) display_ordered_run(order,n);
     ++g_hud_runs;
     return 1;
 fallback:

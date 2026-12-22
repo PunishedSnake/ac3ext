@@ -189,7 +189,7 @@ u32 model_polygon_list(u32 work, bool quad, u32 colourPath)
             for (u32 k = 0; k < 4; ++k) f[k] = vertex[k] < 256 ? g_model_frac[vertex[k]] : 0;
         if (!native) {
             const u32 entry = orderTable + 4u * ((u32)(slot));
-            mem_w32(packet, mem_r32(entry) | (quad ? 0x0C000000u : 0x09000000u));
+            mem_w32(packet, quad ? 0x0C000000u : 0x09000000u);
             ot_link(entry, packet);
             if (gte_fast_on) gte_packet_note(packet + 4, f, quad ? 4 : 3);   /* the fractions travel with the packet */
         }

@@ -2,7 +2,7 @@
  * ports/exe_c/particle_triangles.c - translated from upstream AC3-decomp engine/sim/game/ports/exe_c/particle_triangles.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
-#include "logic/port.h"
+#include "logic/draw.h"
 
 #define K_SCRATCH (0x1F800000u)
 #define K_TRIG (0x800B7104u)
@@ -33,12 +33,8 @@ static bool relative_position(u32 particle, u32 view, u32 rotation)
 static u32 layer(s32 depth)
 { return ((u32)(AC3_CLAMP(depth >> 3, 0, 4094))); }
 
-static void link(u32 view, u32 packet, u32 bucket, u32 words)
-{
-    const u32 head = mem_r32(view) + 4 * bucket;
-    mem_w32(packet, mem_r32(head) | (words << 24));
-    ot_link(head, packet);
-}
+static void link_run(u32 view, u32 run, u32 bucket)
+{ mem_w32(view + 4, dr_link(mem_r32(view) + 4 * bucket, run, mem_r32(view + 4))); }
 
 static s32 low_component(u32 v)
 { return ((s32)(v << 21)) >> 21; }
@@ -90,15 +86,13 @@ u32 particle_debris(u32 particle, u32 view, u32 context)
     const u32 screen = gte_mfc2(14);
     if (absolute(((s32)(screen)) >> 16) > wrap_add(radius, 120)) return 1;
     if (absolute(((s16)(screen))) > wrap_add(radius, 160)) return 1;
-    const u32 packet = mem_r32(view + 4);
+    const u32 run = gr_pos();
     if (radius < 3) {
-        link(view, packet, layer(depth), 2);
         const u32 phase = seed + ((u32)(((s32)(seed)) >> 16))
             + ((u32)(mem_r16s(context + K_ORIENTATION + 4)));
-        mem_w32(packet + 4, (phase & 2048u) ? 0x68636363u : 0x68181818u);
-        mem_w32(packet + 8, screen);
-        mem_w32(view + 4, packet + 12);
-        return packet + 12;
+        dr_rect((phase & 2048u) ? 0x68636363u : 0x68181818u, screen, 0);
+        link_run(view, run, layer(depth));
+        return mem_r32(view + 4);
     }
     mem_w32(context + 0x74, radius); mem_w32(context + K_DEPTH, depth);
     const u32 enlargement = front < nearPlane ? 4u : 0u;
@@ -113,20 +107,13 @@ u32 particle_debris(u32 particle, u32 view, u32 context)
     gte_mtc2(4, 0xFD000000); gte_mtc2(5, (mem_r16(context + K_ORIENTATION) & 7u) << 9);
     gte_op(0x280030u);
     const bool textured = ((s32)(mem_r32(context + 0x74))) >= 7;
-    link(view, packet, layer(((s32)(mem_r32(context + K_DEPTH)))), textured ? 7 : 4);
-    if (textured) {
-        mem_w32(packet + 12, (mem_r16(context + K_ORIENTATION) & 1u) ? 0x45D610E0u : 0x45D61FEFu);
-        mem_w32(packet + 20, 0x003810EFu); mem_w16(packet + 28, 0x1FE0);
-        mem_w32(packet + 8, gte_mfc2(12)); mem_w32(packet + 16, gte_mfc2(13)); mem_w32(packet + 24, gte_mfc2(14));
-    } else {
-        mem_w32(packet + 8, gte_mfc2(12)); mem_w32(packet + 12, gte_mfc2(13)); mem_w32(packet + 16, gte_mfc2(14));
-    }
+    const u32 a = gte_mfc2(12), b = gte_mfc2(13), c = gte_mfc2(14);
     gte_op(0x1400006u);
-    mem_w32(packet + 4, (textured ? 0x24000000u : 0x20000000u)
-        | (((s32)(gte_mfc2(24))) < 0 ? 0x636363u : 0x181818u));
-    const u32 end = packet + (textured ? 32 : 20);
-    mem_w32(view + 4, end);
-    return end;
+    GsPoly *q = dr_poly((textured ? 0x24000000u : 0x20000000u) | (((s32)(gte_mfc2(24))) < 0 ? 0x636363u : 0x181818u));
+    dr_xy3(q, a, b, c);
+    if (textured) dr_tex(q, (mem_r16(context + K_ORIENTATION) & 1u) ? 0x45D610E0u : 0x45D61FEFu, 0x003810EFu, 0x1FE0, 0);
+    link_run(view, run, layer(((s32)(mem_r32(context + K_DEPTH)))));
+    return mem_r32(view + 4);
 }
 
 /* 80086A0C */
@@ -182,33 +169,26 @@ u32 particle_smoke(u32 particle, u32 view, u32 context)
     gte_ctc2(5, tx); gte_ctc2(6, mem_r32(context + 0x5C) << enlargement); gte_ctc2(7, mem_r32(context + 0x60) << enlargement);
     noise += 4;
     const u32 baseFade = mem_r32(context + 0x90) - 512;
-    u32 currentFade = baseFade + (tx & 1023u), packet = mem_r32(view + 4);
+    u32 currentFade = baseFade + (tx & 1023u);
+    const u32 run = gr_pos();
+    GsRec *dots = dr_dots();
     for (u32 n = 0; n < triangles; ++n) {
         gte_mtc2(8, currentFade);
         for (u32 i = 0; i < 3; ++i) gte_mtc2(20 + i, mem_r32(context + 0x94 + 4 * i));
         gte_op(0xF8002Au);
         mesh_half(mesh, context, false); mesh += 12;
-        for (u32 i = 0; i < 3; ++i) {
-            const u32 color = gte_mfc2(20 + i);
-            mem_w32(packet + 4 + 16 * i, color); mem_w32(packet + 12 + 16 * i, color);
-        }
+        u32 colour[3];
+        for (u32 i = 0; i < 3; ++i) colour[i] = gte_mfc2(20 + i);
         mesh_vectors(context); gte_op(0x280030u);
         mesh_half(mesh, context, true); mesh += 12;
-        mem_w32(packet + 8, gte_mfc2(12)); mem_w32(packet + 16, gte_mfc2(13)); mem_w32(packet + 24, gte_mfc2(14));
+        dr_dot(dots, colour[0], gte_mfc2(12)); dr_dot(dots, colour[0], gte_mfc2(13)); dr_dot(dots, colour[1], gte_mfc2(14));
         mesh_vectors(context);
-        mem_w32(packet, ((packet + 52) & 0xFFFFFFu) | 0x0C000000u);
         gte_op(0x280030u);
         currentFade = baseFade + (mem_r32(noise) & 1023u); noise += 4;
-        mem_w32(packet + 32, gte_mfc2(12)); mem_w32(packet + 40, gte_mfc2(13)); mem_w32(packet + 48, gte_mfc2(14));
-        packet += 52;
+        dr_dot(dots, colour[1], gte_mfc2(12)); dr_dot(dots, colour[2], gte_mfc2(13)); dr_dot(dots, colour[2], gte_mfc2(14));
     }
-    const u32 head = mem_r32(view) + 4 * mem_r32(context + K_DEPTH);
-    const u32 tail = packet - 52;
-    mem_w32(tail, (mem_r32(tail) & 0xFF000000u) | (mem_r32(head) & 0xFFFFFFu));
-    const u32 start = mem_r32(view + 4);
-    mem_w32(head, (mem_r32(head) & 0xFF000000u) | (start & 0xFFFFFFu));
-    mem_w32(view + 4, packet);
-    return start << 8;
+    link_run(view, run, mem_r32(context + K_DEPTH));
+    return mem_r32(view + 4);
 }
 
 /* 8008700C */

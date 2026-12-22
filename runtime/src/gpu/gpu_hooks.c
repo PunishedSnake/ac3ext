@@ -327,345 +327,45 @@ static void run_far(const uint32_t *w, uint32_t n)
     gsb_set_fade(0);
 }
 
-/* ---- native links (display_link) ----
- * The game links a packet after a node (an ordering-table entry, or a
- * packet it linked before) with ot_link; here that link is kept outside
- * guest RAM: the guest tables stay as ClearOTagR left them and the walk
- * runs a node's packets when it reaches the node, newest first, as the
- * PS1 would (each packet followed by what was linked after it). The words
- * are read when drawn, so a packet patched after linking (the HUD) draws
- * as it is then. Links live until their table is cleared again
- * (gpu_clear_otag_r -> display_links_clear). A node that is neither in a
- * cleared table nor a natively linked packet is left to guest linking
- * (display_link returns 0): converted and unconverted producers mix. */
-/* Recovery default: one linked list until long flight captures qualify
- * the staged path. This leaves native geometry and VU1 enabled. */
-int g_native_links = 0;
-/* Only the flight producers have migrated together. Front-end scripts
- * such as t1_op interleave raw head writes with AddPrim on the SAME
- * node. Splitting those into two lists changes texture and mask order.
- * Gate insertion only. The previous flight list may still be in use. */
-int g_flight_links, g_menu_native_links;
-#define NL_N 16384                       /* records (a ring) */
-#define NL_HASH 32768                    /* node -> newest record, packet -> its record */
-#define NL_RANGES 64                    /* (the world's and HUD's tables, and each aircraft's small local ones) */
-typedef struct { uint32_t node, packet, last, gen; int32_t next; uint8_t range, dead, kind; } NLRec;   /* (packet ... last: a chain through the packets' tags;
-                                                                                                    a run of draw records: packet NL_RECS | start, last its count) */
-#define NL_RECS 0x80000000u
-enum { NLK_PACKETS, NLK_RECORDS, NLK_STAGED };   /* (kind: guest packets; a record run: packet its source, last count, rstart below; staged packets not yet records) */
-static uint32_t s_nl_rstart[NL_N];
-static NLRec s_nl[NL_N];
-static int s_nl_pos, s_nl_live;
-static struct { uint32_t lo, hi, gen, when; } s_nlr[NL_RANGES];
-static uint32_t s_nl_clock;
-static struct { uint32_t addr; int32_t rec; } s_nl_node[NL_HASH], s_nl_pkt[NL_HASH];
-static uint32_t s_nl_bits[0x200000 / 4 / 32];   /* nodes in tables that have links (the walk's idle skip) */
-static uint32_t g_nl_fallback, g_nl_links, g_nl_tables;
-#ifdef AC3_TEST_SCRIPT
-extern int g_nl_watch;
-#endif
-static inline int nl_bit(uint32_t addr) { addr &= 0x1FFFFC; return (s_nl_bits[addr >> 7] >> ((addr >> 2) & 31)) & 1; }
-static inline int nl_rec_live(int32_t r)   /* (its table not cleared since: it holds its place in its node's chain) */
-{
-    return r >= 0 && s_nl[r].gen == s_nlr[s_nl[r].range].gen && s_nlr[s_nl[r].range].hi;
-}
-/* A live picture can occupy far more than 256 consecutive records.
- * A short probe falsely reported exhaustion when the ring wrapped. */
-static int nl_reserve(void)
-{
-    const int first = s_nl_pos;
-    while (nl_rec_live(s_nl_pos)) {
-        s_nl_pos = (s_nl_pos + 1) % NL_N;
-        if (s_nl_pos == first) return 0;
-    }
-    return 1;
-}
-static inline uint32_t nl_hash(uint32_t a) { return ((a >> 2) * 2654435761u) >> 17; }
-static int32_t nl_find(uint32_t addr, int pkt)
-{
-    addr &= 0xFFFFFF;
-    __typeof__(s_nl_node[0]) *t = pkt ? s_nl_pkt : s_nl_node;
-    for (uint32_t i = nl_hash(addr), k = 0; k < 16; ++k, i = (i + 1) & (NL_HASH - 1)) {
-        if (t[i].addr == addr && nl_rec_live(t[i].rec) && (pkt ? s_nl[t[i].rec].last : s_nl[t[i].rec].node) == addr) return t[i].rec;
-        if (!t[i].addr) return -1;
-    }
-    return -1;
-}
-static int nl_put(uint32_t addr, int32_t rec, int pkt)
-{
-    addr &= 0xFFFFFF;
-    __typeof__(s_nl_node[0]) *t = pkt ? s_nl_pkt : s_nl_node;
-    for (uint32_t i = nl_hash(addr), k = 0; k < 16; ++k, i = (i + 1) & (NL_HASH - 1)) {
-        /* free: empty, this address, or its record dead or since reused for another address */
-        const int32_t r = t[i].rec;
-        if (!t[i].addr || t[i].addr == addr || !nl_rec_live(r) || (pkt ? s_nl[r].last : s_nl[r].node) != t[i].addr) {
-            t[i].addr = addr; t[i].rec = rec; return 1;
-        }
-    }
-    return 0;
-}
 /* ---- draw records (ac3/gs_rec.h): primitives without PS1 words ----
- * A ring in EE memory; a run of records is linked to a node like a packet
- * chain and drawn where the walk reaches it (draw_records, gpu.c). The ring
- * holds several frames (the one being built and the one being drawn): a run
- * found overwritten when drawn is skipped and counted (loud). */
-#define GR_N 8192
-#define GRW_N 16384
-static GsRec s_gr[GR_N];
-static uint32_t s_gr_pos;   /* records written ever (the ring's position) */
-static uint32_t s_grw[GRW_N], s_grw_pos;   /* VRAM commands' words */
-static uint32_t g_gr_overrun, g_gr_links, g_gr_recs, g_gr_staged, g_gr_unstaged;
-GsRec *gr_add(void) { ++g_gr_recs; GsRec *r = &s_gr[s_gr_pos++ % GR_N]; memset(r, 0, sizeof *r); return r; }
-uint32_t *gr_words(uint32_t n, uint32_t *at)
+ * One picture's, in EE memory: written while it is built, drawn when its
+ * list is (draw_list.c), begun again with the next. Full, a producer writes
+ * into a spare record that is not drawn: loud. */
+#define GR_N 3072
+#define GRW_N 8192
+static GsRec s_gr[GR_N + 1];
+static uint32_t s_gr_pos;
+static uint32_t s_grw[GRW_N], s_grw_pos;   /* the pixels of image uploads, dots */
+uint32_t g_gr_peak, g_gr_lost;
+GsRec *gr_add(void)
 {
-    if (s_grw_pos % GRW_N + n > GRW_N) s_grw_pos += GRW_N - s_grw_pos % GRW_N;   /* (whole: wrap first) */
-    *at = s_grw_pos;
-    s_grw_pos += n;
-    return &s_grw[*at % GRW_N];
+    if (s_gr_pos == GR_N) {
+        static int told;
+        if (!g_gr_lost++ && told++ < 8) rt_log("draw records: full at %d\n", GR_N);
+        return &s_gr[GR_N];
+    }
+    return &s_gr[s_gr_pos++];
 }
 uint32_t gr_pos(void) { return s_gr_pos; }
-GsRec *gr_at(uint32_t n) { return &s_gr[n % GR_N]; }
+GsRec *gr_at(uint32_t n) { return &s_gr[n < GR_N ? n : GR_N]; }
+/* back to position n: what came after is gone (written out as packets) */
+void gr_drop(uint32_t n) { s_gr_pos = n; if (!n) s_grw_pos = 0; }
+/* room for n words; at: their place (GsTransfer.at, GsDots.at) */
+uint32_t *gr_words(uint32_t n, uint32_t *at)
+{
+    static uint32_t none[GRW_N / 8];
+    if (n > GRW_N - s_grw_pos) { ++g_gr_lost; *at = ~0u; return n <= GRW_N / 8 ? none : NULL; }
+    *at = s_grw_pos;
+    s_grw_pos += n;
+    return &s_grw[*at];
+}
+const uint32_t *gr_words_at(uint32_t at, uint32_t n) { return at <= GRW_N && n <= GRW_N - at ? &s_grw[at] : NULL; }
 static void draw_records(uint32_t start, uint32_t count);
-/* the game cleared n entries at ot: their links go */
-void display_links_clear(uint32_t ot, uint32_t n)
-{
-    ot &= 0xFFFFFF;
-    const uint32_t hi = ot + 4 * n;
-    /* A clear of some entries inside a larger live table (the game resets
-     * single entries of the world's): only those entries' links go. */
-    for (int i = 0; i < NL_RANGES; i++)
-        if (s_nlr[i].hi && ot >= s_nlr[i].lo && hi <= s_nlr[i].hi && (ot != s_nlr[i].lo || hi != s_nlr[i].hi)) {
-            for (uint32_t a = ot; a < hi; a += 4) {
-                for (int32_t r = nl_find(a, 0), g = 0; r >= 0 && s_nl[r].node == a && g < 4096; r = s_nl[r].next, ++g)
-                    s_nl[r].dead = 1;
-                s_nl_bits[(a & 0x1FFFFC) >> 7] &= ~(1u << ((a >> 2) & 31));
-            }
-            return;
-        }
-    int k = -1;
-    for (int i = 0; i < NL_RANGES && k < 0; i++) if (s_nlr[i].hi && s_nlr[i].lo == ot) k = i;
-    if (k < 0) for (int i = 0; i < NL_RANGES && k < 0; i++) if (!s_nlr[i].hi) k = i;
-    if (k < 0) { k = 0; for (int i = 1; i < NL_RANGES; i++) if (s_nlr[i].when < s_nlr[k].when) k = i; }   /* (the least recently cleared) */
-    /* an older range overlapping this one goes too */
-    for (int i = 0; i < NL_RANGES; i++)
-        if (i != k && s_nlr[i].hi && s_nlr[i].lo < hi && ot < s_nlr[i].hi) { s_nlr[i].hi = 0; s_nlr[i].gen++; }
-    s_nlr[k].lo = ot; s_nlr[k].hi = hi; s_nlr[k].gen++; s_nlr[k].when = ++s_nl_clock;
-#ifdef AC3_TEST_SCRIPT
-    { static uint32_t clears; if (!(++clears & 1023)) rt_log("native links: %u linked, %u left to guest RAM, %u table links; draw records %u in %u runs (%u staged links), %u runs overwritten, %u staged links never closed\n", g_nl_links, g_nl_fallback, g_nl_tables, g_gr_recs, g_gr_links, g_gr_staged, g_gr_overrun, g_gr_unstaged);
-#ifdef AC3_TEST_SCRIPT
-        if (!(clears & 4095)) { void nl_watch_report(void); nl_watch_report(); }
-#endif
-        }
-#endif
-    if (n <= 0x80000) {   /* (the idle bits of the table's entries) */
-        for (uint32_t a = ot & 0x1FFFFC; a < (hi & 0x1FFFFC) && a < 0x200000; a += 4)
-            if (!(a & 127) && a + 128 <= (hi & 0x1FFFFC)) { s_nl_bits[a >> 7] = 0; a += 124; }
-            else s_nl_bits[a >> 7] &= ~(1u << ((a >> 2) & 31));
-    }
-}
-/* link packet (or the chain packet ... last, linked through their tags)
- * after node natively: 1, or 0 when the caller must link it in guest RAM */
-int display_link_chain(uint32_t node, uint32_t packet, uint32_t last)
-{
-    if (!g_native_links || (!g_flight_links && !g_menu_native_links)) return 0;
-    node &= 0xFFFFFF; packet &= 0xFFFFFF;
-    int range = -1;
-    for (int i = 0; i < NL_RANGES; i++) if (s_nlr[i].hi && node >= s_nlr[i].lo && node < s_nlr[i].hi) { range = i; break; }
-    if (range < 0) { const int32_t pr = nl_find(node, 1); if (pr >= 0) range = s_nl[pr].range; }
-    if (range < 0) { ++g_nl_fallback; return 0; }   /* (not in a table: guest RAM) */
-    /* A chain that starts or ends inside an ordering table links tables
-     * together (the world's into the frame's): structure the walk itself
-     * follows, with its hooks at every entry. It stays in guest RAM. */
-    /* An entry's tag has no length; a packet's has one (the commands). A
-     * range of a table cleared once inside what is now packet memory (a
-     * small table built in the packet buffer) does not make the packets
-     * later built there tables: they were left to guest RAM and walked after
-     * the entry's native links (five trail quads, out of order). */
-    for (int i = 0; i < NL_RANGES; i++)
-        if (s_nlr[i].hi && (((packet & 0xFFFFFF) >= s_nlr[i].lo && (packet & 0xFFFFFF) < s_nlr[i].hi) ||
-                            ((last & 0xFFFFFF) >= s_nlr[i].lo && (last & 0xFFFFFF) < s_nlr[i].hi))) {
-            const uint32_t *ram = (const uint32_t *)g_ram;
-            if (!(ram[(packet & 0x1FFFFC) >> 2] >> 24) || !(ram[(last & 0x1FFFFC) >> 2] >> 24)) { ++g_nl_tables; return 0; }
-        }
-    /* the next free record: links of a table that is not cleared again
-     * (a menu's, before the mission) stay live, so step over them */
-    if (!nl_reserve()) {   /* (the ring full) */
-#ifdef AC3_TEST_SCRIPT
-        static int told;
-        if (!told++) {
-            int live[NL_RANGES] = { 0 };
-            for (int i = 0; i < NL_N; i++) if (nl_rec_live(i)) live[s_nl[i].range]++;
-            for (int i = 0; i < NL_RANGES; i++) if (s_nlr[i].hi || live[i])
-                rt_log("native links full: range %d %06X-%06X gen %u live %d\n", i, s_nlr[i].lo, s_nlr[i].hi, s_nlr[i].gen, live[i]);
-        }
-#endif
-        ++g_nl_fallback; return 0;
-    }
-    /* The same packet linked again while its old link stands: its table was
-     * reset some other way than ClearOTagR (on the PS1 a second link of a
-     * live packet would loop): the old link goes. */
-    { const int32_t old = nl_find(last, 1); if (old >= 0) s_nl[old].dead = 1; }
-#ifdef AC3_TEST_SCRIPT
-    {   /* the chain's tags must lead from its first packet to its last */
-        uint32_t q = packet; int k = 0;
-        for (; k < 4096 && q != (last & 0xFFFFFF) && !(q & 0x800000u); ++k) q = ((const uint32_t *)g_ram)[(q & 0x1FFFFC) >> 2] & 0xFFFFFF;
-        static int told;
-        if (q != (last & 0xFFFFFF) && told < 8) { ++told; rt_log("native links broken chain at link: node %06X first %06X last %06X steps %d ended %06X\n", node, packet, last & 0xFFFFFF, k, q); }
-    }
-#endif
-    const int32_t r = s_nl_pos;
-    NLRec *e = &s_nl[r];
-    e->node = node; e->packet = packet; e->last = last & 0xFFFFFF; e->range = (uint8_t)range; e->gen = s_nlr[range].gen; e->dead = 0;
-    e->kind = NLK_PACKETS;
-    e->next = nl_find(node, 0);
-    if (!nl_put(node, r, 0) || !nl_put(e->last, r, 1)) {   /* (links after the chain hang off its last packet) */
-#ifdef AC3_TEST_SCRIPT
-        static int told; if (!told++) rt_log("native links: no hash room for %06X\n", node);
-#endif
-        e->gen--; ++g_nl_fallback; return 0;
-    }
-    s_nl_pos = (s_nl_pos + 1) % NL_N;
-    if (node >= s_nlr[range].lo && node < s_nlr[range].hi) s_nl_bits[(node & 0x1FFFFC) >> 7] |= 1u << ((node >> 2) & 31);
-    s_nl_live = 1; s_hooks = 1;
-    ++g_nl_links;
-#ifdef AC3_TEST_SCRIPT
-    g_nl_watch = 1;
-#endif
-    /* The chain's end in guest RAM: the end-of-list link, as a fresh table
-     * entry holds. A walk of guest RAM that reaches it (the game's own list
-     * reads, a raw link appended after it) stops there instead of following
-     * whatever the packet held (often 0: into low RAM). */
-    { uint32_t *t = &((uint32_t *)g_ram)[(last & 0x1FFFFC) >> 2]; *t = (*t & 0xFF000000u) | 0xFFFFFFu; }
-    return 1;
-}
-/* the records from start to the ring's position after node (newest first
- * at the node, as a packet chain linked there now) */
-int display_link_records(uint32_t node, uint32_t start)
-{
-    if (!g_native_links) return 0;
-    node &= 0xFFFFFF;
-    const uint32_t count = s_gr_pos - start;
-    if (!count) return 1;
-    int range = -1;
-    for (int i = 0; i < NL_RANGES; i++) if (s_nlr[i].hi && node >= s_nlr[i].lo && node < s_nlr[i].hi) { range = i; break; }
-    if (range < 0) {
-#ifdef AC3_TEST_SCRIPT
-        static int told; if (told++ < 4) rt_log("draw records: node %06X in no table (%u records dropped)\n", node, count);
-#endif
-        return 0;
-    }
-    if (!nl_reserve()) return 0;
-    const int32_t r = s_nl_pos;
-    NLRec *e = &s_nl[r];
-    e->node = node; e->packet = 0; e->last = count; e->range = (uint8_t)range; e->gen = s_nlr[range].gen; e->dead = 0;
-    e->kind = NLK_RECORDS; s_nl_rstart[r] = start;
-    e->next = nl_find(node, 0);
-    if (!nl_put(node, r, 0)) { e->gen--; return 0; }
-    s_nl_pos = (s_nl_pos + 1) % NL_N;
-    s_nl_bits[(node & 0x1FFFFC) >> 7] |= 1u << ((node >> 2) & 31);
-    s_nl_live = 1; s_hooks = 1;
-    ++g_gr_links;
-    return 1;
-}
-/* Staged packets (ac3/gs_rec.h) linked after a table's node: a link of its
- * own kind now, so the node's order and the native polygons' keys see it
- * at once; records when the stage closes (display_staged_done). -1: the
- * node is in no table (the caller links in the stage's memory). */
-int32_t display_link_staged(uint32_t node, uint32_t first, uint32_t last)
-{
-    if (!g_native_links) return -1;
-    node &= 0xFFFFFF;
-    int range = -1;
-    for (int i = 0; i < NL_RANGES; i++) if (s_nlr[i].hi && node >= s_nlr[i].lo && node < s_nlr[i].hi) { range = i; break; }
-    if (range < 0) return -1;
-    if (!nl_reserve()) {
-#ifdef AC3_TEST_SCRIPT
-        static int told; if (!told++) rt_log("draw records: no room for a staged link (node %06X)\n", node);
-#endif
-        return -1;
-    }
-    const int32_t r = s_nl_pos;
-    NLRec *e = &s_nl[r];
-    e->node = node; e->packet = first & 0xFFFFFF; e->last = last & 0xFFFFFF; e->range = (uint8_t)range; e->gen = s_nlr[range].gen; e->dead = 0;
-    e->kind = NLK_STAGED; s_nl_rstart[r] = 0;
-    e->next = nl_find(node, 0);
-    if (!nl_put(node, r, 0)) { e->gen--; return -1; }
-    s_nl_pos = (s_nl_pos + 1) % NL_N;
-    s_nl_bits[(node & 0x1FFFFC) >> 7] |= 1u << ((node >> 2) & 31);
-    s_nl_live = 1; s_hooks = 1;
-    ++g_gr_staged;
-    return r;
-}
-uint32_t display_staged_first(int32_t r) { return GR_STAGE_BASE | (s_nl[r].packet & (GR_STAGE_SIZE - 1)); }
-void display_staged_done(int32_t r, uint32_t start)
-{
-    s_nl[r].kind = NLK_RECORDS;
-    s_nl_rstart[r] = start;
-    s_nl[r].last = s_gr_pos - start;
-}
-int display_link(uint32_t node, uint32_t packet) { return display_link_chain(node, packet, packet); }
-#ifdef AC3_TEST_SCRIPT
-/* Raw links: a write of a bare pointer (length byte 0) into a live table
- * range is a producer still linking in guest RAM. Its callers, counted. */
-int g_nl_watch;
-static struct { uint32_t ra, n, node; } s_nlw[64];
-__attribute__((noinline)) void nl_watch_write(uint32_t addr, uint32_t value)
-{
-    addr &= 0xFFFFFF;
-    if (value >= 0x200000u || !value || value == ((addr - 4) & 0xFFFFFF)) return;   /* (zeros, a table's own clear) */
-    int in = 0;
-    for (int i = 0; i < NL_RANGES && !in; i++) if (s_nlr[i].hi && addr >= s_nlr[i].lo && addr < s_nlr[i].hi) in = 1;
-    if (!in) return;
-    const uint32_t ra = (uint32_t)(uintptr_t)__builtin_return_address(0);
-    for (int i = 0; i < 64; i++) {
-        if (s_nlw[i].ra == ra) { s_nlw[i].n++; return; }
-        if (!s_nlw[i].ra) { s_nlw[i].ra = ra; s_nlw[i].n = 1; s_nlw[i].node = addr; return; }
-    }
-}
-void nl_watch_report(void)
-{
-
-    for (int i = 0; i < 64 && s_nlw[i].ra; i++) rt_log("native links raw writer: ra %08X count %u (node %06X)\n", s_nlw[i].ra, s_nlw[i].n, s_nlw[i].node);
-}
-#endif
 static void walk_packet(uint32_t addr, uint32_t n);
-static inline void hud_node_hooks(uint32_t addr);
-static int s_walk_native;   /* (debug trace: the packet came from a native link) */
-/* the packets linked after node, newest first, each followed by its own */
-static void nl_node(uint32_t node, int depth)
-{
-    int guard_r = 0;
-    if (nl_find(node, 0) >= 0) WALK_TRACE("links at %06X", node & 0xFFFFFF);
-    for (int32_t r = nl_find(node, 0); r >= 0 && s_nl[r].node == node && guard_r < 4096; r = s_nl[r].next, ++guard_r) {
-        if (!nl_rec_live(r)) break;
-        if (s_nl[r].dead) continue;   /* (a relinked packet's old link) */
-        if (s_nl[r].kind == NLK_STAGED) { ++g_gr_unstaged; continue; }   /* (its stage never closed: lost, counted) */
-        if (s_nl[r].kind == NLK_RECORDS) {   /* a run of draw records */
-            const uint32_t start = s_nl_rstart[r], count = s_nl[r].last;
-            if (s_gr_pos - start > GR_N) { ++g_gr_overrun; continue; }   /* (overwritten: the ring too small) */
-            WALK_TRACE("records %u x%u", start, count);
-            draw_records(start, count);
-            continue;
-        }
-        /* the chain's packets in their tags' order, each followed by its own links */
-        uint32_t p = s_nl[r].packet;
-        for (int guard = 0; guard < 4096; ++guard) {
-            const uint32_t tag = ((const uint32_t *)g_ram)[(p & 0x1FFFFC) >> 2];
-            hud_node_hooks(p);   /* (as the walk's own packets: polygons keyed to it, the far land at its node) */
-            s_walk_native++;
-            walk_packet(p, tag >> 24);
-            s_walk_native--;
-            if (depth < 8) nl_node(p, depth + 1);
-            /* to the end of the list, past the chain's last packet: the
-             * game's raw links after it (len|old; last = new) are its own */
-            if (tag & 0x800000u) break;
-            p = tag & 0xFFFFFF;
-        }
-#ifdef AC3_TEST_SCRIPT
-        if (0) { static int told; if (told < 8) { ++told; rt_log("native links broken chain at walk: node %06X first %06X last %06X ended %06X\n", node, s_nl[r].packet, s_nl[r].last, p); } }
-#endif
-    }
-}
+/* (draw_list.c) */
+static uint16_t *dl_polys(uint32_t ot, uint32_t slot);
+static uint16_t *dl_table_polys(uint32_t node);
+static void dl_slot_used(uint32_t ot, uint32_t slot);
 
 /* ---- native polygons ----
  * Terrain polygons in the native build arrive here as command words for an
@@ -752,7 +452,7 @@ static void register_ground(uint32_t base)
     pool_for(base)->ground = 1;
 }
 
-static void native_add(NativePool *pl, uint32_t slot, const uint32_t *words, uint32_t n, const uint16_t *frac, int32_t depth, uint32_t fade,
+static int native_add(NativePool *pl, uint32_t slot, const uint32_t *words, uint32_t n, const uint16_t *frac, int32_t depth, uint32_t fade,
                        const uint16_t *vz, uint32_t band, uint16_t *link);
 static uint16_t *key_link(NativePool *pl, uint32_t addr);
 void display_native_poly(uint32_t ot, uint32_t slot, const uint32_t *words, uint32_t n, const uint16_t *frac, int32_t depth, uint32_t fade,
@@ -760,22 +460,20 @@ void display_native_poly(uint32_t ot, uint32_t slot, const uint32_t *words, uint
 {
     NativePool *pl = pool_for(ot & 0xFFFFFF);
     uint16_t *link = slot < 4096 ? &pl->head[slot] : NULL;
-    if (link) {          /* the entry already has the game's packets: before the newest of them */
+    int keyed = 0;
+    uint16_t *item = link ? dl_polys(pl->ot, slot) : NULL;
+    if (item) link = item;       /* before the newest item of the entry (draw_list.c) */
+    else if (link) {             /* the same in guest RAM: before the newest packet */
         const uint32_t e = (pl->ot + 4u * slot) & 0x1FFFFC;
-        uint32_t first = ((const uint32_t *)g_ram)[e >> 2] & 0xFFFFFF;
-        /* natively linked packets come first at the node (the newest of
-         * them): that one heads the entry now (the engines' heat haze) */
-        if (s_nl_live && nl_bit(e))
-            for (int32_t r = nl_find(e, 0); r >= 0 && s_nl[r].node == e && nl_rec_live(r); r = s_nl[r].next)
-                if (!s_nl[r].dead) { if (s_nl[r].packet) first = s_nl[r].packet; break; }   /* (a record run's source packet; the sky's have none) */
+        const uint32_t first = ((const uint32_t *)g_ram)[e >> 2] & 0xFFFFFF;
         if (first != ((pl->ot + 4u * slot - 4u) & 0xFFFFFF) && first != 0xFFFFFF) {
             /* (the table full: drawn at the entry, as before. A NULL here
              * stopped the game: the Electrosphere's dense frames filled it) */
             uint16_t *k = key_link(pl, first);
-            if (k) link = k;
+            if (k) { link = k; keyed = !*k; }
         }
     }
-    native_add(pl, slot, words, n, frac, depth, fade, vz, band, link);
+    if (native_add(pl, slot, words, n, frac, depth, fade, vz, band, link)) pl->pending += keyed;
 }
 
 /* Mix the upper bits too. Aircraft tables are often separated by a
@@ -832,9 +530,11 @@ void display_native_local(uint32_t ot, uint32_t slot, uint32_t node, const uint3
                           int32_t depth, const uint16_t *vz)
 {
     NativePool *pl = pool_for(ot & 0xFFFFFF);
-    uint16_t *link = key_link(pl, node);
+    uint16_t *link = dl_table_polys(node);
+    int keyed = 0;
+    if (!link && (link = key_link(pl, node))) keyed = !*link;
     if (!link) link = slot < 4096 ? &pl->head[slot] : NULL;
-    native_add(pl, slot, words, n, frac, depth, 0, vz, 0, link);
+    if (native_add(pl, slot, words, n, frac, depth, 0, vz, 0, link)) pl->pending += keyed;
 }
 /* The world's walk is over: polygons waiting for a node it never reached
  * (a packet the game took out again, an aircraft table not linked in) are
@@ -914,16 +614,16 @@ static int native_reserve(NativePool *pl)
     return 0;
 }
 
-static void native_add(NativePool *pl, uint32_t slot, const uint32_t *words, uint32_t n, const uint16_t *frac, int32_t depth, uint32_t fade,
+static int native_add(NativePool *pl, uint32_t slot, const uint32_t *words, uint32_t n, const uint16_t *frac, int32_t depth, uint32_t fade,
                        const uint16_t *vz, uint32_t band, uint16_t *link)
 {
     if (slot >= 4096 || !link || !n || n > 12) {
         /* (a bad slot or size from a caller: dropped and logged, not a stop) */
         static unsigned logged;
         if (logged++ < 8) rt_log("GPU: native polygon dropped: slot %u, words %u\n", (unsigned)slot, (unsigned)n);
-        return;
+        return 0;
     }
-    if (pl->count == pl->capacity && !native_reserve(pl)) return;
+    if (pl->count == pl->capacity && !native_reserve(pl)) return 0;
 #ifdef AC3_NATIVE_PS2
     hw_stats.native_in++;
     hw_max(&hw_stats.native_peak, pl->count + 1);
@@ -952,13 +652,11 @@ static void native_add(NativePool *pl, uint32_t slot, const uint32_t *words, uin
     q->band = (uint8_t)band;
     for (int i = 0; i < 4; i++) q->vz[i] = vz ? vz[i] : 0;
     q->slot = (uint16_t)slot;
-    if (!*link) {
-        if (link == &pl->head[slot]) pl->touched[slot >> 10] |= 1u << ((slot >> 5) & 31);
-        else ++pl->pending;
-    }
+    if (link == &pl->head[slot]) pl->touched[slot >> 10] |= 1u << ((slot >> 5) & 31);
     q->next = *link;
     *link = (uint16_t)(++pl->count);
     s_hooks = 1;
+    return 1;
 }
 
 /* ---- VU1 terrain ----
@@ -1107,6 +805,7 @@ static void vut_quad_native(NativePool *pl, const VutQuad *q, uint32_t slot)
     hw_stats.terrain_converted++;
 #endif
     native_add(pl, slot, words, n, frac, depth, 0, vz, 1, &pl->head[slot]);   /* not via pool_for: the pool may be marked drawn already */
+    dl_slot_used(pl->ot, slot);
 }
 
 /* Find the highest occupied entry at or below 'slot', skipping empty
@@ -1197,7 +896,7 @@ int display_subpixel_scope(void) { return s_in_hud ? 0 : s_world_on ? 2 : 1; }
 static inline int hook_idle(uint32_t addr, uint32_t hdr)
 {
     const NativePool *pl = s_walk_pl;
-    if (!pl || (hdr >> 24) || (hdr & 0xFFFFFF) != ((addr - 4) & 0xFFFFFF) || (s_nl_live && nl_bit(addr))) return 0;
+    if (!pl || (hdr >> 24) || (hdr & 0xFFFFFF) != ((addr - 4) & 0xFFFFFF)) return 0;
     const uint32_t off = (addr & 0xFFFFFF) - pl->ot;
     if (off >= 4 * 4096 || pl->head[off >> 2]) return 0;
     addr &= 0xFFFFFF;
@@ -1229,12 +928,10 @@ static uint32_t idle_run(uint32_t addr, uint32_t *hdr, int *steps)
     while (j >= floor + 4) {
         const uint32_t a = base + 4u * (uint32_t)(j - 2);
         if ((pl->head[j-1] | pl->head[j-2] | pl->head[j-3] | pl->head[j-4]) ||
-            (s_nl_live && (nl_bit(base + 4u*(j-1)) | nl_bit(base + 4u*(j-2)) | nl_bit(base + 4u*(j-3)) | nl_bit(base + 4u*(j-4)))) ||
             ot[j-1] != a || ot[j-2] != a-4 || ot[j-3] != a-8 || ot[j-4] != a-12) break;
         j -= 4;
     }
-    while (j - 1 >= floor && j - 1 >= 1 && ot[j - 1] == ((base + 4u * (uint32_t)(j - 2)) & 0xFFFFFF) && !pl->head[j - 1] &&
-           !(s_nl_live && nl_bit(base + 4u * (uint32_t)(j - 1))))
+    while (j - 1 >= floor && j - 1 >= 1 && ot[j - 1] == ((base + 4u * (uint32_t)(j - 2)) & 0xFFFFFF) && !pl->head[j - 1])
         j--;
     *steps = i - j;
     *hdr = ot[j];
@@ -1265,7 +962,62 @@ static inline void far_node(uint32_t addr)
         }
 }
 
-static inline void hud_node_hooks(uint32_t addr)
+/* The world's table at entry slot (addr its guest name): what is drawn there
+ * before the entry's own packets or items. more: it has some. Returns 1 for
+ * an entry of the 3D world (which starts after the sky, entry 4094). */
+static inline int world_hooks(NativePool *pl, int slot, uint32_t addr, int more)
+{
+    int world_entry = 0;
+    if (slot <= 4093 && !s_in_hud) {
+        if (!s_world_on) { s_world_on = 1; s_walk_pl = pl; gsb_set_world_z(1); }
+        pl->drawn = 1;   /* also for tables containing only tiles or keyed models */
+        gsb_set_entry(slot);
+        world_entry = 1;
+        if (!s_cmd_len) {
+            far_node(addr);
+            NearList *nl = near_of(pl->ot);
+            if (nl) near_flush(nl, slot);
+        }
+#ifdef AC3_GS
+        if (pl->nvq && !s_cmd_len) {
+            if (!pl->vu_done) vut_prepare(pl);
+            /* anything else at this entry: what waits beyond it first */
+            if (pl->vu_hi >= slot && (more || pl->head[slot])) vut_flush(pl, slot);
+        }
+        /* (off: the city's ground decals lie on their base polygons and
+         * rely on being drawn after them; sorting the whole frame by
+         * texture puts some first. Needs per-layer depth bias first.) */
+        if (g_gs_zsort && !pl->world && gsb_world_z() && !s_cmd_len) {   /* the opaque batch, sorted by texture */
+            pl->world = 1;
+            gsb_native_world(&s_rs, pl->p, pl->count, pl->done);
+        }
+#endif
+    }
+    if (pl->head[slot] && !s_cmd_len) native_node(pl, addr);
+    return world_entry;
+}
+/* the HUD's entry: the 3D world ends, what still waits first */
+static void leave_world(uint32_t addr)
+{
+    if (s_walk_pl && !s_cmd_len) {
+        NearList *nl = near_of(s_walk_pl->ot);
+        if (nl) near_flush(nl, 0);
+    }
+    if (!s_cmd_len) key_flush_world();
+    vut_finish();
+#ifdef AC3_GS
+    if (!s_in_hud) {   /* (bloom, motion blur, light shafts: gs_post.c) */
+        void gsb_post_world(void), gsb_post_sun(int x, int y, int on);
+        const int k = s_sun[0].key == addr ? 0 : s_sun[1].key == addr ? 1 : -1;
+        gsb_post_sun(k >= 0 ? s_sun[k].x + s_rs.off_x : 0, k >= 0 ? s_sun[k].y + s_rs.off_y : 0, k >= 0 && s_sun[k].on);
+        gsb_post_world();
+    }
+#endif
+    s_in_hud = 1; s_world_on = 0; s_walk_pl = NULL; gsb_set_world_z(0); gsb_set_entry(-1);
+}
+
+/* The walk of a guest table (g_draw_list 0; the menus): its node at addr */
+static inline void hud_node(uint32_t addr)
 {
     addr &= 0xFFFFFF;
     if (!s_cmd_len) key_node(addr);
@@ -1275,89 +1027,11 @@ static inline void hud_node_hooks(uint32_t addr)
         NativePool *pl = &s_np[k];
         const uint32_t off = addr - pl->ot;
         if (off >= 4 * 4096 || !pool_busy(pl)) continue;
-        const int slot = (int)(off >> 2);
-        /* the 3D world starts after the sky (entry 4094 of this table) */
-        if (slot <= 4093 && !s_in_hud) {
-            if (!s_world_on) { s_world_on = 1; s_walk_pl = pl; gsb_set_world_z(1); }
-            pl->drawn = 1;   /* also for tables containing only tiles or keyed models */
-            gsb_set_entry(slot);
-            world_entry = 1;
-            if (!s_cmd_len) {
-                far_node(addr);
-                NearList *nl = near_of(pl->ot);
-                if (nl) near_flush(nl, slot);
-            }
-#ifdef AC3_GS
-            if (pl->nvq && !s_cmd_len) {
-                if (!pl->vu_done) vut_prepare(pl);
-                if (pl->vu_hi >= slot) {   /* anything else at this entry: what waits beyond it first */
-                    const uint32_t hdr = ((const uint32_t *)g_ram)[(addr & 0x1FFFFC) >> 2];
-                    if (pl->head[slot] || (hdr >> 24) || (hdr & 0xFFFFFF) != addr - 4 || (s_nl_live && nl_bit(addr))) vut_flush(pl, slot);
-                }
-            }
-            /* (off: the city's ground decals lie on their base polygons and
-             * rely on being drawn after them; sorting the whole frame by
-             * texture puts some first. Needs per-layer depth bias first.) */
-            if (g_gs_zsort && !pl->world && gsb_world_z() && !s_cmd_len) {   /* the opaque batch, sorted by texture */
-                pl->world = 1;
-                gsb_native_world(&s_rs, pl->p, pl->count, pl->done);
-            }
-#endif
-        }
-        if (pl->head[slot] && !s_cmd_len) native_node(pl, addr);
+        const uint32_t hdr = ((const uint32_t *)g_ram)[(addr & 0x1FFFFC) >> 2];
+        world_entry |= world_hooks(pl, (int)(off >> 2), addr, (hdr >> 24) || (hdr & 0xFFFFFF) != addr - 4);
     }
-    if (s_hud_lists && (addr == s_hud_ot[0] || addr == s_hud_ot[1])) {
-        if (s_walk_pl && !s_cmd_len) {
-            NearList *nl = near_of(s_walk_pl->ot);
-            if (nl) near_flush(nl, 0);
-        }
-        if (!s_cmd_len) key_flush_world();
-        vut_finish();
-#ifdef AC3_GS
-        if (!s_in_hud) {   /* (bloom, motion blur, light shafts: gs_post.c) */
-            void gsb_post_world(void), gsb_post_sun(int x, int y, int on);
-            const int k = s_sun[0].key == addr ? 0 : s_sun[1].key == addr ? 1 : -1;
-            gsb_post_sun(k >= 0 ? s_sun[k].x + s_rs.off_x : 0, k >= 0 ? s_sun[k].y + s_rs.off_y : 0, k >= 0 && s_sun[k].on);
-            gsb_post_world();
-        }
-#endif
-        s_in_hud = 1; s_world_on = 0; s_walk_pl = NULL; gsb_set_world_z(0); gsb_set_entry(-1); }
+    if (s_hud_lists && (addr == s_hud_ot[0] || addr == s_hud_ot[1])) leave_world(addr);
     if (!world_entry) far_node(addr);
-}
-/* A node's native links run after its hooks, where its guest packets
- * would: after the native polygons of a world entry, and after the HUD
- * marker has switched the walk out of the world (Z, post effects). */
-static inline void hud_node_links(uint32_t addr);
-static inline void hud_node(uint32_t addr)
-{
-    hud_node_hooks(addr);
-    hud_node_links(addr);
-}
-/* (a packet's own links: after its commands, hud_node_hooks before them) */
-static inline void hud_node_links(uint32_t addr)
-{
-    addr &= 0xFFFFFF;
-    if (s_nl_live && !s_cmd_len && nl_bit(addr)) {
-#ifdef AC3_TEST_SCRIPT
-        {   /* a node with native links and guest-linked packets too: their order is lost (a producer to convert) */
-            const uint32_t next = ((const uint32_t *)g_ram)[(addr & 0x1FFFFC) >> 2] & 0xFFFFFF;
-            static int told;
-            int in_table = 0;
-            for (int i = 0; i < NL_RANGES; i++) if (s_nlr[i].hi && next >= s_nlr[i].lo && next < s_nlr[i].hi) in_table = 1;
-            static uint32_t seen[64];
-            int dup = 0;
-            for (int i = 0; i < told && i < 64; i++) if (seen[i] == addr) dup = 1;
-            if (!in_table && next != 0xFFFFFF && !dup && told < 64) {
-                seen[told++] = addr;
-                const int32_t r = nl_find(addr, 0);
-                rt_log("native links mixed: node %06X guest packet %06X (tag %08X, first word %08X), native %06X\n", addr, next,
-                       ((const uint32_t *)g_ram)[(next & 0x1FFFFC) >> 2], ((const uint32_t *)g_ram)[((next + 4) & 0x1FFFFC) >> 2],
-                       r >= 0 ? s_nl[r].packet : 0);
-            }
-        }
-#endif
-        nl_node(addr, 0);
-    }
 }
 
 /* Called before the game clears its 4096-word world table. Its first

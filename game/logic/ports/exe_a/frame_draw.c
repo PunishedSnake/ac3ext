@@ -2,7 +2,7 @@
  * ports/exe_a/frame_draw.c - translated from upstream AC3-decomp engine/sim/game/ports/exe_a/frame_draw.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
-#include "logic/port.h"
+#include "logic/draw.h"
 extern int g_far_tiles;
 #include "ac3/zone.h"
 
@@ -26,12 +26,13 @@ extern int g_far_tiles;
 static u32 draw_env(void)
 { return mem_r32(mem_r32(K_PRIMS_PTR) + 4116 * mem_r32(mem_r32(G_SCENE) + 4)); }
 
-static void offset_packet(u32 p, u32 at, s32 x, s32 y)
+/* the drawing offset from the entry at on (and a word the PS1's packet
+ * carried after it: a no-op) */
+static u32 draw_offset(u32 at, s32 x, s32 y, u32 packet)
 {
-    mem_w32(p + 4, (((u32)(y)) << 11) | ((u32)(x)) | K_OFFSET_CODE);
-    mem_w32(p + 8, 0);
-    mem_w32(p, 0x02000000u);
-    ot_link(at, p);
+    const u32 run = gr_pos();
+    dr_state(((u32)y << 11) | (u32)x | K_OFFSET_CODE);
+    return dr_link(at, run, packet);
 }
 
 /* 80033324 */
@@ -154,10 +155,6 @@ u32 messages_pass(void)
     return 0;
 }
 
-extern int g_fx_records, g_native_links, g_flight_links;
-u32 gr_stage_open(void);
-void gr_stage_close(u32 cursor);
-
 /* 800337DC */
 void face_pass(void)
 {
@@ -167,28 +164,12 @@ void face_pass(void)
     mem_w32(w + 20, face_draw(mem_r32(w + 16), mem_r32(w + 20)));
 }
 
-/* 1 (native_batch +16384): the flight frame alone built in the stage and
- * drawn from records, native links on while it is built (they are off
- * everywhere else: gpu_hooks.c) */
-int g_flight_records;
-
 /* 80033AB8 */
 void draw_passes(void)
 {
     BUILD_MARK(0);
-    const int previous_links = g_flight_links, previous_native = g_native_links;
-    g_flight_links = 1;
-    if (g_flight_records) g_native_links = 1;
-    
     const u32 w = mem_r32(G_WORLD);
     const u32 env = draw_env();
-    /* The whole frame's drawing as draw records (g_fx_records): every packet
-     * of it is built in the stage (EE memory, logic/draw_records.c) and read
-     * as records when it closes, at the end; the frame's packet cursor then
-     * goes on where it was. 0: packets in guest RAM, linked as before. */
-    const int staged = g_fx_records && g_native_links;
-    const u32 guest_cursor = mem_r32(w + 20);
-    if (staged) mem_w32(w + 20, gr_stage_open());
     u32 p = mem_r32(w + 20);
     const s32 x = mem_r16s(env + 8), y = mem_r16s(env + 10);
     const s32 width = mem_r16s(env + 4), height = mem_r16s(env + 6);
@@ -197,28 +178,16 @@ void draw_passes(void)
     mem_w16(w + 666, mem_r16(w + 658) + ((u32)(y + (height >> 1))));
     mem_w16(w + 664, mem_r16(w + 656) + ((u32)(x + (width >> 1))));
     void bar(u32 bw, u32 bh) {
-        mem_w8(p + 3, 3);
-        mem_w8(p + 7, 0x60);
-        mem_w8(p + 4, 0);
-        mem_w8(p + 5, 0);
-        mem_w8(p + 6, 0);
-        mem_w16(p + 8, 0);
-        mem_w16(p + 10, 0);
-        mem_w16(p + 12, bw);
-        mem_w16(p + 14, bh);
-        const u32 ot = mem_r32(mem_r32(G_WORLD) + 16);
-        ot_link(ot, p);
-        p += 16;
+        const u32 run = gr_pos();
+        dr_rect(0x60000000u, 0, (bw & 0xFFFFu) | (bh << 16));
+        p = dr_link(mem_r32(mem_r32(G_WORLD) + 16), run, p);
     }
     if (mem_r16s(w + 656)) bar(mem_r16(mem_r32(G_WORLD) + 656), 240);
     if (mem_r16s(mem_r32(G_WORLD) + 658)) bar(((u32)(width)), mem_r16(mem_r32(G_WORLD) + 658));
     u32 v = mem_r32(G_WORLD);
+    p = draw_offset(mem_r32(v + 16), x, y, p);
+    p = draw_offset(mem_r32(v + 16) + 4, mem_r16s(v + 660), mem_r16s(v + 662), p);
     mem_w32(v + 20, p);
-    offset_packet(p, mem_r32(v + 16), x, y);
-    v = mem_r32(G_WORLD);
-    mem_w32(v + 20, p + 12);
-    offset_packet(p + 12, mem_r32(v + 16) + 4, mem_r16s(v + 660), mem_r16s(v + 662));
-    mem_w32(v + 20, p + 24);
     set_geom_offset(0, 0);
     /* Widescreen (option): the 3D world is projected with X squeezed to 3/4
      * around the screen centre (16:9 field of view in the 4:3 picture); the
@@ -245,9 +214,7 @@ void draw_passes(void)
     g_gte_x_squeeze = 0x10000;
     gte_fog_shift = 0;
     v = mem_r32(G_WORLD);
-    const u32 q = mem_r32(v + 20);
-    offset_packet(q, mem_r32(v + 16) + K_SKY_SLOT, mem_r16s(v + 664), mem_r16s(v + 666));
-    mem_w32(v + 20, q + 12);
+    mem_w32(v + 20, draw_offset(mem_r32(v + 16) + K_SKY_SLOT, mem_r16s(v + 664), mem_r16s(v + 666), mem_r32(v + 20)));
     set_geom_offset(160, 120);
     /* the HUD's markers (lock boxes, arrows) are projected from the world: the
      * renderer squeezes the HUD by hud_sq, so they're pre-squeezed by the rest
@@ -261,12 +228,6 @@ void draw_passes(void)
     g_gte_x_squeeze = saved_squeeze;
     gte_fog_shift = saved_fog;
     BUILD_MARK(4);
-    if (staged) {
-        gr_stage_close(mem_r32(mem_r32(G_WORLD) + 20));
-        mem_w32(mem_r32(G_WORLD) + 20, guest_cursor);
-    }
-    g_flight_links = previous_links;
-    g_native_links = previous_native;
 }
 
 /* 800339E0 */

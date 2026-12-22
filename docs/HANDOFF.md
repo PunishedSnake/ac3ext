@@ -1,5 +1,40 @@
 # Handoff: taking over AC3ext development
 
+## Stage P: the flight without PS1 packets (Claude Opus 5.6, 22 Dec 2026)
+
+**What changed.** A flight's picture is no longer built as PS1 packets in an
+ordering table in guest RAM. Its producers fill typed draw records in EE
+memory, and a draw list keeps their order (docs/RENDER_CONTRACT.md, "The
+draw list"; `runtime/src/gpu/draw_list.c`, `game/logic/draw.h`). For those
+passes nothing clears, links, walks or parses a table any more. 48 producers
+in 35 files were rewritten: sky, stars, clouds, horizon, sun, weather,
+terrain meshes and decals, trails, glows, flames, beams, particles, flashes,
+noise, filters, letterbox, pause and replay text, palette copies.
+
+**Removed:** native links, the staged packets behind guest RAM, `fx_record`,
+the sky's packet twin and their six switches; some 1,900 lines and 2.1 MB of
+EE memory (0.33 MB code, 1.76 MB tables).
+
+**Still packets:** the HUD's retained templates (the game patches them in
+place; the list draws them as chains) and everything outside a flight: front
+end, films, loading, results.
+
+**Way back:** native_batch +16384 makes the same producers write packets into
+guest RAM and the old walk draw them.
+
+**Checked on the host** (`tools/tests/flight_compare.py a8a6d0c RAM...`):
+whole pictures from nine places in seven missions with random buttons, sky,
+weather and effects, and each producer alone with random arguments: every
+primitive, its drawing state, fractions and depths are the same through the
+list and through guest RAM. The real list against the ordering table's order:
+`tools/tests/render_list.c`, 1,200 random pictures. Both also with
+AddressSanitizer and UBSan.
+
+**Found on the way, in the old build:** a packet's notes (fractions, depths)
+were looked up by its address in small tables. Two packets could take each
+other's, and one of an older picture could be found again. Records carry
+their own, so such polygons now sit where they were projected.
+
 ## Stages D to Q, second pass (Claude Opus 5.6, 22 Dec 2026)
 
 Answers "Revised handoff, stages D-Q" (Drive, 22 December). Written and
@@ -53,8 +88,9 @@ City: 156,607 requests for mip levels in the 6600 window, 151,539 without →
 2,650 and 0; coarse land fallbacks 8,079 → 0; canyon bends 10,964 → 0. The
 first picture of a mission still costs about 60 ms (its other textures) and
 the first tick's far land 8 ms, both behind the fade-in. In
-the city's heaviest window the EE waits for the vertical blank or the GS in
-69 % of the samples, 50 % before.
+the city's heaviest window (6600) the EE waits for the vertical blank or the
+GS in 18 % of the samples, on the canyon route in 28 %. (An earlier version
+of this text said 69 %: the script had mixed two windows.)
 
 **Pictures.** Canyon bends, 15 fields: the walls keep their outline, no
 bridges, no missing banks; bright single pixels are fewer (field 8600:
@@ -79,7 +115,7 @@ image already loaded served a smaller request, and its neighbour texels
 showed or not with the cache's history. The clamp is now the rectangle
 asked for. The bits stay off: menus, cockpit and replays are not compared.
 
-**native_batch 16384, on trial.** The flight frame built in a stage behind
+**native_batch 16384, on trial.** (Gone since: Stage P above.) The flight frame built in a stage behind
 guest RAM and drawn from records: exact on the canyon route and in turn,
 dive, fire and legacy. It moves 2 ms from the submission to the producers
 and gains nothing (city, view and draw 14/19/19 → 16/21/21, OT 13/13/13 →
@@ -91,8 +127,9 @@ when producers write records themselves. Off by default.
 1. A PS2. No frame time above is a console's. Report p50/p95/p99, blanks
    missed and the worst frame from the console build at 4x.
 2. P: producers of HUD, effects, models and menus writing records. View and
-   draw, 10 to 14 ms, is now the largest cost of a frame.
-3. `g_native_links` and `g_sky_records` stay off.
+   draw, 10 to 14 ms, is now the largest cost of a frame. (Done for the
+   flight: above.)
+3. (`g_native_links` and `g_sky_records`: removed with stage P.)
 4. The far land bakes for 3 to 5 s after a mission starts (3 ms a tick, 1 ms
    once the view's part is there); until then the coarse land shows.
 5. Cockpit view, replays, Bug Hunt and mission changes were not compared in
@@ -379,8 +416,8 @@ cells a frame coarse, which is by design. *Rollback:* +32.
 For Claude Opus 5.5. This is a test candidate. The earlier sections below
 describe earlier builds. The [renderer contract](RENDER_CONTRACT.md) applies.
 Use the same flight list, two terrain arenas, native GS backend and 30 Hz
-simulation. Never enable g_native_links or g_sky_records globally to remove
-a fallback. Both switches remain off.
+simulation. (g_native_links and g_sky_records, off here, are gone since
+stage P.)
 
 ### What drove the changes
 

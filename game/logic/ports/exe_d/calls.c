@@ -241,7 +241,6 @@ bool port_call_exe_d(u32 fn, const u32* r, u32* out)
     case 0x80083DFCu: (*out) = ((u32)(vec_distance(a0, a1))); return true;
     case 0x80083F40u: (*out) = ((u32)(length3(s(a0), s(a1), s(a2)))); return true;
     case 0x80083FE0u: (*out) = starfield(a0, a1); return true;
-    case 0x80084318u: (*out) = noise_sprites(a0, a1, a2, a3); return true;
     case 0x800846CCu: (*out) = noise_rect_1(a0, a1, a2, a3); return true;
     case 0x8008488Cu: (*out) = noise_overlay_green(a0, a1, s(a2)); return true;
     case 0x80084978u: (*out) = ot_skip_empty(a0, s(a1)); return true;

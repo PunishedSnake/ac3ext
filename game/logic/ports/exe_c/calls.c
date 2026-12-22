@@ -16,7 +16,6 @@ bool port_call_exe_c(u32 fn, const u32* r, u32* out)
     case 0x800867E4u: (*out) = particle_rotation(a0, a1, a2); return true;
     case 0x80086948u: (*out) = particle_compose_rotation(a0); return true;
     case 0x800854B8u: (*out) = particle_spray_draw(a0); return true;
-    case 0x8008591Cu: (*out) = particle_quad(a0, a1); return true;
     case 0x80085A94u: (*out) = particle_puff(a0, a1, a2); return true;
     case 0x80085C8Cu: (*out) = particle_growing_puff(a0, a1, a2); return true;
     case 0x80085EACu: (*out) = particle_splash(a0, a1, a2); return true;

@@ -23,57 +23,16 @@ void gte_rtpt_group(const uint32_t g[5], uint32_t out[7]);
 #define PKT_BITS 14
 static struct { uint32_t addr; uint8_t gen, n; uint8_t f[4]; } s_pkt_frac[1 << PKT_BITS];
 
-/* Staged packets' notes (ac3/gs_rec.h): one slot per 16 bytes of the stage
- * (a polygon command is at least that long, so no two share one). A slot
- * holds the number of its note in this stage's list, and the note its slot:
- * no collisions, nothing from an older stage. The table above keys by the
- * address modulo 64 KB, and the stage's packets 64 KB apart took each
- * other's notes.
- *
- * A note also says where the corners' depth comes from (NOTE_DEPTH_*).
+#include "ac3/gs_rec.h"
+void gte_packet_note(uint32_t cmd_addr, const uint16_t *frac, int n);
+/* A packet's note also says where the corners' depth comes from
+ * (NOTE_DEPTH_*, ac3/gs_rec.h; a draw record carries the same itself).
  * Found by screen position alone, a corner got the depth of whatever was
  * projected last to the same whole pixel: in Ghosts of the Past one to four
  * corners a picture of the water's glints took the player's own aircraft's
  * or a wall's depth, and the glint sank behind a bank or came out in front
- * of it for that one picture. */
-#include "ac3/gs_rec.h"
-#define STAGE_NOTES 3072
-typedef struct { uint16_t slot; uint8_t n, kind; uint8_t f[4]; uint16_t z[4]; } StageNote;
-static uint16_t s_stage_at[GR_STAGE_SIZE / 16];
-static StageNote s_stage_note[STAGE_NOTES];
-static uint32_t s_stage_notes;
-uint32_t g_stage_notes_full;    /* polygons not noted: no room (by position, as before) */
-void gte_stage_begin(void) { s_stage_notes = 0; }
-void gte_packet_note(uint32_t cmd_addr, const uint16_t *frac, int n);
-static inline int stage_slot(uint32_t a) { return a - GR_STAGE_BASE < GR_STAGE_SIZE ? (int)((a - GR_STAGE_BASE) >> 4) : -1; }
-static inline StageNote *stage_find(int k)
-{
-    const uint32_t i = s_stage_at[k];
-    return i < s_stage_notes && s_stage_note[i].slot == k ? &s_stage_note[i] : 0;
-}
-/* a staged polygon's notes: its fractions (NULL or incomplete: found by
- * position) and its depths (kind, ac3/gs_rec.h) */
-static void stage_note(int k, const uint16_t *frac, const uint16_t *z, int n, int kind)
-{
-    int have = frac != 0;
-    for (int i = 0; have && i < n; i++) if (!(frac[i] & 0x100)) have = 0;
-    StageNote *e = stage_find(k);
-    if (!have && kind == NOTE_DEPTH_BY_POSITION) { if (e) e->n = 0; return; }
-    if (!e) {
-        if (s_stage_notes >= STAGE_NOTES) { ++g_stage_notes_full; return; }
-        s_stage_at[k] = (uint16_t)s_stage_notes;
-        e = &s_stage_note[s_stage_notes++];
-        e->slot = (uint16_t)k;
-    }
-    e->n = (uint8_t)n;
-    e->kind = (uint8_t)(kind | (have ? NOTE_FRACTIONS : 0) | (gte_terrain_tag ? NOTE_TERRAIN : 0));
-    for (int i = 0; i < n; i++) {
-        e->f[i] = have ? (uint8_t)frac[i] : 0;
-        e->z[i] = kind == NOTE_DEPTH_OWN ? z[i] : 0;
-    }
-}
-/* The same for a packet in guest RAM (the flight's, while native links are
- * off), by its address: a slot per 16 bytes of a 32 KB window. A note is
+ * of it for that one picture.
+ * By the packet's address: a slot per 16 bytes of a 32 KB window. A note is
  * taken when its packet is drawn, so an address used again two pictures
  * later never finds the old one. */
 #define GUEST_NOTES 2048
@@ -84,8 +43,6 @@ uint32_t g_guest_own_polys, g_guest_entry_polys, g_guest_notes_lost;   /* (cumul
  * (NOTE_DEPTH_ENTRY: corners placed around a projected point) */
 void gte_packet_note_depth(uint32_t cmd_addr, const uint16_t *frac, const uint16_t *z, int n, int kind)
 {
-    const int k = stage_slot(cmd_addr);
-    if (k >= 0) { stage_note(k, frac, z, n, kind); return; }
     if (frac) gte_packet_note(cmd_addr, frac, n);
     else {
         const uint32_t p = (cmd_addr & 0x00FFFFFFu) >> 2 & ((1u << PKT_BITS) - 1);
@@ -98,22 +55,8 @@ void gte_packet_note_depth(uint32_t cmd_addr, const uint16_t *frac, const uint16
     s_guest_note[h].kind = (uint8_t)(kind | (gte_terrain_tag ? NOTE_TERRAIN : 0));
     for (int i = 0; i < n; i++) s_guest_note[h].z[i] = kind == NOTE_DEPTH_OWN ? z[i] : 0;
 }
-/* a staged polygon's notes, taken (its address is used again next stage):
- * NOTE_* bits, 0 none */
-int gte_packet_take(uint32_t cmd_addr, int n, uint8_t f[4], uint16_t z[4])
-{
-    const int k = stage_slot(cmd_addr);
-    StageNote *e = k >= 0 ? stage_find(k) : 0;
-    if (!e || e->n < n) return 0;
-    for (int i = 0; i < n; i++) { f[i] = e->f[i]; z[i] = e->z[i]; }
-    e->n = 0;
-    return e->kind;
-}
 void gte_packet_note(uint32_t cmd_addr, const uint16_t *frac, int n)
 {
-    {   const int k = stage_slot(cmd_addr);
-        if (k >= 0) { stage_note(k, frac, 0, n, NOTE_DEPTH_BY_POSITION); return; }
-    }
     cmd_addr &= 0x00FFFFFFu;
     const uint32_t h = (cmd_addr >> 2) & ((1u << PKT_BITS) - 1);
     for (int i = 0; i < n; i++) if (!(frac[i] & 0x100)) { s_pkt_frac[h].addr = 0; return; }

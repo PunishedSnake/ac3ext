@@ -2,7 +2,7 @@
  * ports/exe_e/annular_glows.c - translated from upstream AC3-decomp engine/sim/game/ports/exe_e/annular_glows.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
-#include "logic/port.h"
+#include "logic/draw.h"
 
 #define K_CIRCLE (0x800B7104u)
 
@@ -66,10 +66,8 @@ u32 annular_glow_draw(u32 context, u32 work, s32 segments, s32 offset, u32 uncha
     
     GUEST_FRAME(frame, 24);
     if (segments <= 0) return unchanged_result;
-    const u32 start = mem_r32(context + 4);
-    u32 packet = start + 8;
-    mem_w32(start + 4, 0xE1000240u);
-    mem_w32(start, (packet & 0x00FFFFFFu) | 0x01000000u);
+    const u32 run = gr_pos();
+    dr_state(0xE1000240u);
     const u32 centre = mem_r32(work + 84);
     mem_w32(work + 88, 0); mem_w16(work + 92, 4096);
     const u32 half_circle = mem_r32(K_CIRCLE + ((((u32)(offset)) << 1) & 0x3FFCu));
@@ -84,23 +82,17 @@ u32 annular_glow_draw(u32 context, u32 work, s32 segments, s32 offset, u32 uncha
             gte_mtc2(2 * vertex + 1, mem_r32(work + 92 + 8 * vertex));
         }
         phase += step;
-        mem_w32(packet + 24, centre);
         gte_op(0x280030u);
         circle_vertex(work + 88, phase);
         circle_vertex(work + 96, phase + ((u32)(offset >> 1)));
         circle_vertex(work + 104, phase + ((u32)(offset)));
-        mem_w32(packet, ((packet + 36) & 0x00FFFFFFu) | 0x08000000u);
-        mem_w32(packet + 4, 0x3A242828u); mem_w32(packet + 12, 0x001C1F1Fu);
-        mem_w32(packet + 20, 0x00050707u); mem_w32(packet + 28, 0x00010303u);
-        mem_w32(packet + 8, gte_mfc2(12)); mem_w32(packet + 16, gte_mfc2(13));
-        mem_w32(packet + 32, gte_mfc2(14));
-        packet += 36;
+        GsPoly *q = dr_poly(0x3A242828u);
+        dr_rgb4(q, 0x001C1F1Fu, 0x00050707u, 0x00010303u);
+        dr_xy4(q, gte_mfc2(12), gte_mfc2(13), centre, gte_mfc2(14));
     }
-    mem_w32(packet, 0x01000000u); mem_w32(packet + 4, 0xE1000220u);
-    const u32 bucket = mem_r32(context) + 4 * mem_r32(work + 80);
-    ot_link_chain(bucket, mem_r32(context + 4), packet);
-    mem_w32(context + 4, packet + 8);
-    return packet + 8;
+    dr_state(0xE1000220u);
+    mem_w32(context + 4, dr_link(mem_r32(context) + 4 * mem_r32(work + 80), run, mem_r32(context + 4)));
+    return mem_r32(context + 4);
 }
 
 /* 8008D140 */

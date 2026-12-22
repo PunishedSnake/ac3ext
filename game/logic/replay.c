@@ -2,7 +2,7 @@
  * replay.c - translated from upstream AC3-decomp engine/sim/game/replay.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
-#include "logic/port.h"
+#include "logic/draw.h"
 
 #define K_RECORDER (0x800BD0B8u)
 
@@ -717,13 +717,10 @@ u32 text_line(u32 ot, u32 p, u32 x, u32 y, u32 color, u32 str)
         if (t) {
             const u32 uv = ((((u32)(t & 0xF)) << 3) + 0x80) | ((((u32)(t >> 4)) << 11) + 0x4700) |
                            0x7F980000u;
-            mem_w32(p + 4, tag);
-            mem_w32(p + 12, uv);
-            mem_w16(p + 8, x);
-            mem_w16(p + 10, y);
-            mem_w32(p, mem_r32(ot) | 0x03000000u);
-            ot_link(ot, p);
-            p += 16;
+            const u32 run = gr_pos();
+            GsRect *r = dr_rect(tag, dr_pt(x, y), 0);
+            r->uv = (u16)uv; r->clut = (u16)(uv >> 16);
+            p = dr_link(ot, run, p);
             if (t == 0x2D || t == 0x37) x += 1;
             if (t == 0x3B || t == 0x3D) x -= 4;
             if (((u32)(t - 0x1A)) < 2u) x -= 5;
@@ -768,14 +765,9 @@ u32 replay_banner(u32 ot, u32 p, s32 level)
     if (level >= 4097) level = 4096;
     if (level < 0) level = 0;
     const s32 g2 = (level * 31 * 4) >> 13;
-    mem_w32(p + 4, (((u32)(g2)) << 8) | 0x62000000u);
-    mem_w16(p + 10, 0xD8);
-    mem_w16(p + 12, 0x140);
-    mem_w16(p + 8, 0);
-    mem_w16(p + 14, 2);
-    mem_w32(p, mem_r32(ot) | 0x03000000u);
-    ot_link(ot, p);
-    p += 16;
+    const u32 run = gr_pos();
+    dr_rect((((u32)(g2)) << 8) | 0x62000000u, dr_pt(0, 0xD8), 0x00020140u);
+    p = dr_link(ot, run, p);
     const u32 color = ((u32)(level >> 7)) << 8;
     mem_w32(FRAME_AT(f, 0x10), color);
     mem_w32(FRAME_AT(f, 0x14), K_TEXT_ACE_COMBAT3);

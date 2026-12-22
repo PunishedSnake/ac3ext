@@ -2,7 +2,7 @@
  * ports/exe_e/rounded_caps.c - translated from upstream AC3-decomp engine/sim/game/ports/exe_e/rounded_caps.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
-#include "logic/port.h"
+#include "logic/draw.h"
 
 #define K_CIRCLE (0x800B7104u)
 
@@ -23,26 +23,20 @@ static void cap_rotation(void)
     gte_ctc2(4, 4096);
 }
 
-static void cap_quad(u32 packet, u32 colour, u32 centre, u32 a, u32 b, u32 c)
+static void cap_quad(u32 word, u32 colour, u32 centre, u32 a, u32 b, u32 c)
 {
-    mem_w32(packet, ((packet + 36) & 0xFFFFFFu) | 0x08000000u);
-    mem_w32(packet + 8, a);
-    mem_w32(packet + 16, centre);
-    mem_w32(packet + 12, colour);
-    mem_w32(packet + 4, 0x3A020202u);
-    mem_w32(packet + 20, 0x3A020202u);
-    mem_w32(packet + 28, 0x3A020202u);
-    mem_w32(packet + 24, b);
-    mem_w32(packet + 32, c);
+    GsPoly *q = dr_poly(word);
+    dr_rgb4(q, colour, word, word);
+    dr_xy4(q, a, centre, b, c);
 }
 
 /* 80091A70 */
-u32 effect_round_disc(u32 packet, u32 work, u32 endpoint)
+void effect_round_disc(u32 work, u32 endpoint)
 {
     
     GUEST_FRAME(frame, 56);
     const u32 width = mem_r32(endpoint + K_WIDTH), centre = mem_r32(endpoint + K_CENTRE);
-    if (!width) return packet;
+    if (!width) return;
     gte_ctc2(5, ((u32)(((s16)(centre)))));
     gte_ctc2(6, ((u32)(((s32)(centre)) >> 16)));
     const u32 angle = mem_r32(K_CIRCLE + 4 * (mem_r32(work + 32) & 0xFFFu));
@@ -61,11 +55,6 @@ u32 effect_round_disc(u32 packet, u32 work, u32 endpoint)
         gte_mtc2(4, mem_r32(work + 48));
         const u32 colour = mem_r32(endpoint + K_COLOUR), origin = mem_r32(endpoint + K_CENTRE);
         gte_op(0x280030u);
-        mem_w32(packet + 20, 0x00030303u);
-        mem_w32(packet + 28, 0x00030303u);
-        mem_w32(packet + 4, 0x3A030303u);
-        mem_w32(packet + 12, colour);
-        mem_w32(packet + 16, origin);
         if (wedge & 1u) {
             const u32 angle_bytes = 1024 * (wedge + 1);
             mem_w32(work + 40, mem_r32(K_CIRCLE + angle_bytes));
@@ -74,26 +63,19 @@ u32 effect_round_disc(u32 packet, u32 work, u32 endpoint)
         } else {
             for (u32 i = 0; i < 3; ++i) mem_w16(work + 40 + 4 * i, 0u - mem_r16(work + 40 + 4 * i));
         }
-        bool visible = true;
+        const u32 xy[3] = { gte_mfc2(12), gte_mfc2(13), gte_mfc2(14) };
         if (outside) {
-            for (u32 i = 0; i < 3; ++i) mem_w32(work + 52 + 4 * i, gte_mfc2(12 + i));
             u32 shared_edge = outside;
+            for (u32 i = 0; i < 3; ++i) mem_w32(work + 52 + 4 * i, xy[i]);
             for (u32 i = 0; i < 3 && shared_edge; ++i) shared_edge &= screen_outcode(work + 52 + 4 * i);
-            visible = !shared_edge;
-            if (visible) for (u32 i = 0; i < 3; ++i) mem_w32(packet + (i ? 16 + 8 * i : 8), mem_r32(work + 52 + 4 * i));
-        } else {
-            for (u32 i = 0; i < 3; ++i) mem_w32(packet + (i ? 16 + 8 * i : 8), gte_mfc2(12 + i));
+            if (shared_edge) continue;
         }
-        if (visible) {
-            mem_w32(packet, ((packet + 36) & 0xFFFFFFu) | 0x08000000u);
-            packet += 36;
-        }
+        cap_quad(0x3A030303u, colour, origin, xy[0], xy[1], xy[2]);
     }
-    return packet;
 }
 
 /* 800916A8 */
-u32 effect_round_end(u32 packet, u32 work, u32 endpoint)
+void effect_round_end(u32 work, u32 endpoint)
 {
     
     GUEST_FRAME(frame, 48);
@@ -104,7 +86,7 @@ u32 effect_round_end(u32 packet, u32 work, u32 endpoint)
         mem_w32(endpoint + 28, mem_r32(endpoint + K_CENTRE));
         mem_w32(endpoint + 16, mem_r32(endpoint + 24));
         mem_w32(endpoint + 20, mem_r32(endpoint + 28));
-        return packet;
+        return;
     }
     gte_ctc2(5, ((u32)(((s16)(centre)))));
     gte_ctc2(6, ((u32)(((s32)(centre)) >> 16)));
@@ -147,8 +129,7 @@ u32 effect_round_end(u32 packet, u32 work, u32 endpoint)
         if (clip_mask) clip_mask &= screen_outcode(work + 60);
     }
     void emit(u32 first, u32 second, u32 third_point) {
-        cap_quad(packet, mem_r32(endpoint + K_COLOUR), mem_r32(endpoint + K_CENTRE), first, second, third_point);
-        packet += 36;
+        cap_quad(0x3A020202u, mem_r32(endpoint + K_COLOUR), mem_r32(endpoint + K_CENTRE), first, second, third_point);
     }
     if (!(outside & clip_mask)) {
         emit(mem_r32(endpoint + K_TANGENT0), mem_r32(work + 60), mem_r32(work + 56));
@@ -173,5 +154,4 @@ u32 effect_round_end(u32 packet, u32 work, u32 endpoint)
     mem_w32(endpoint + 24, last_code);
     if (!outside || !(outside & screen_outcode(work + 56)))
         emit(mem_r32(endpoint + K_TANGENT1), mem_r32(work + 56), mem_r32(work + 60));
-    return packet;
 }

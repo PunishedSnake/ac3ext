@@ -413,24 +413,3 @@ u32 loading_bars(u32 ot, u32 p, s32 level, u32 c0, u32 c1)
     }
     return p + 0x90;
 }
-
-/* 800847A8 */
-u32 noise_rect_0(u32 ot, u32 p, u32 rect, s32 level)
-{
-    
-    GUEST_FRAME(f, 0x20);
-    if (mem_r16s(rect + 4) <= 0 || mem_r16s(rect + 6) <= 0) return p;
-    mem_w32(p, (((p + 0x10) << 8) >> 8) | 0x03000000u);
-    mem_w32(p + 4, 0xE1000218u);
-    mem_w32(p + 8, 0xE20C4318u);
-    mem_w32(p + 0xC, 0);
-    gte_mtc2(6, 0x64838383u);
-    gte_mtc2(8, ((u32)(0x1000 - level)));
-    const u32 q = noise_sprites(p + 0x10, 0x46D6, mem_r32(rect), mem_r32(rect + 4));
-    mem_w32(q + 4, 0xE1000220u);
-    mem_w32(q, 0x03000000u);
-    mem_w32(q + 8, 0xE2000000u);
-    mem_w32(q + 0xC, 0);
-    ot_link_chain(ot, p, q);
-    return q + 0x10;
-}

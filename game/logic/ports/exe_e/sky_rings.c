@@ -2,7 +2,7 @@
  * ports/exe_e/sky_rings.c - translated from upstream AC3-decomp engine/sim/game/ports/exe_e/sky_rings.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
-#include "logic/port.h"
+#include "logic/draw.h"
 
 /* 800976F8 */
 u32 draw_sky_rings(void)
@@ -46,34 +46,26 @@ u32 draw_sky_rings(void)
         else tile.v = 255;
         return tile;
     }
-    void uv(u32 packet, u32 vertex, TextureTile tile) {
-        mem_w8(packet, mem_r8(vertex + kUv) + tile.u);
-        mem_w8(packet + 1, mem_r8(vertex + kUv + 2) + tile.v);
+    u32 uv(u32 vertex, TextureTile tile) {
+        return (u8)(mem_r8(vertex + kUv) + tile.u) | (u32)(u8)(mem_r8(vertex + kUv + 2) + tile.v) << 8;
     }
     bool visible_quad(u32 a, u32 b) {
         const u32 a0 = mem_r32(a), a1 = mem_r32(a + kStride), b0 = mem_r32(b), b1 = mem_r32(b + kStride);
         return a0 != 0xFFFFFFFFu && a1 != 0xFFFFFFFFu && b0 != 0xFFFFFFFFu && b1 != 0xFFFFFFFFu &&
             !(a0 & a1 & b0 & b1);
     }
-    u32 packet = mem_r32(G_SCRATCH + 4);
     const u32 centre_code = mem_r32(kCentre);
     if (centre_code != 0xFFFFFFFFu) {
         for (u32 vertex = 0; vertex < 24; ++vertex) {
             const u32 a = kRingA + kStride * vertex, b = a + kStride;
             const u32 ca = mem_r32(a), cb = mem_r32(b);
             if (ca == 0xFFFFFFFFu || cb == 0xFFFFFFFFu || (centre_code & ca & cb)) continue;
-            mem_w32(packet, 0x09000000u | ((packet + 40) & 0xFFFFFFu));
-            mem_w32(packet + 4, mem_r32(kCentre + 8));
-            mem_w32(packet + 16, mem_r32(a + kColour)); mem_w32(packet + 28, mem_r32(b + kColour));
-            mem_w32(packet + 8, mem_r32(kCentre + kScreen));
-            mem_w32(packet + 20, mem_r32(a + kScreen)); mem_w32(packet + 32, mem_r32(b + kScreen));
             const TextureTile tile = tile_for(a, b);
-            mem_w16(packet + 26, tile.clut);
-            mem_w32(packet + 12, 0x3FF00000u | (tile.v << 8) | tile.u);
-            uv(packet + 24, a, tile); uv(packet + 36, b, tile);
-            packet += 40;
+            GsPoly *q = dr_poly(mem_r32(kCentre + 8));
+            dr_rgb3(q, mem_r32(a + kColour), mem_r32(b + kColour));
+            dr_xy3(q, mem_r32(kCentre + kScreen), mem_r32(a + kScreen), mem_r32(b + kScreen));
+            dr_tex(q, 0x3FF00000u | (tile.v << 8) | tile.u, uv(a, tile) | (u32)tile.clut << 16, uv(b, tile), 0);
         }
-        mem_w32(G_SCRATCH + 4, packet);
     }
     for (s32 band = 1; band < 8; ++band) {
         const u32 old_ring = kRingA + 400 * ((band + 1) & 1), new_ring = kRingA + 400 * (band & 1);
@@ -86,47 +78,33 @@ u32 draw_sky_rings(void)
         for (u32 vertex = 0; vertex < 24; ++vertex) {
             const u32 a = old_ring + kStride * vertex, b = new_ring + kStride * vertex;
             if (!visible_quad(a, b)) continue;
-            mem_w32(packet, 0x0C000000u | ((packet + 52) & 0xFFFFFFu));
-            mem_w32(packet + 4, mem_r32(a + kColour)); mem_w32(packet + 16, mem_r32(a + kStride + kColour));
-            mem_w32(packet + 28, band < 7 ? mem_r32(b + kColour) : 0);
-            mem_w32(packet + 40, band < 7 ? mem_r32(b + kStride + kColour) : 0);
-            mem_w32(packet + 8, mem_r32(a + kScreen)); mem_w32(packet + 20, mem_r32(a + kStride + kScreen));
-            mem_w32(packet + 32, mem_r32(b + kScreen)); mem_w32(packet + 44, mem_r32(b + kStride + kScreen));
-            const TextureTile tile = tile_for(b, b + kStride);
-            mem_w16(packet + 14, 0x3FF0); mem_w16(packet + 26, tile.clut);
-            uv(packet + 12, a, tile); uv(packet + 24, a + kStride, tile);
-            uv(packet + 36, b, tile); uv(packet + 48, b + kStride, tile);
-            packet += 52;
+            const u32 a1 = a + kStride, b1 = b + kStride;
+            const TextureTile tile = tile_for(b, b1);
+            GsPoly *q = dr_poly(mem_r32(a + kColour));
+            dr_rgb4(q, mem_r32(a1 + kColour), band < 7 ? mem_r32(b + kColour) : 0, band < 7 ? mem_r32(b1 + kColour) : 0);
+            dr_xy4(q, mem_r32(a + kScreen), mem_r32(a1 + kScreen), mem_r32(b + kScreen), mem_r32(b1 + kScreen));
+            dr_tex(q, uv(a, tile) | 0x3FF00000u, uv(a1, tile) | (u32)tile.clut << 16, uv(b, tile), uv(b1, tile));
         }
     }
-    mem_w32(packet, 0x01000000u | ((packet + 8) & 0xFFFFFFu)); mem_w32(packet + 4, 0xE1000220u);
-    packet += 8; mem_w32(G_SCRATCH + 4, packet);
+    dr_state(0xE1000220u);
     for (u32 vertex = 0; vertex < 24; ++vertex) {
         const u32 a = kRingA + kStride * vertex, b = kRingB + kStride * vertex;
         if (!visible_quad(a, b)) continue;
-        mem_w32(packet, 0x08000000u | ((packet + 36) & 0xFFFFFFu));
-        mem_w32(packet + 4, 0x3A000000u); mem_w32(packet + 12, 0);
-        mem_w32(packet + 20, mem_r32(b + kColour)); mem_w32(packet + 28, mem_r32(b + kStride + kColour));
-        mem_w32(packet + 8, mem_r32(a + kScreen)); mem_w32(packet + 16, mem_r32(a + kStride + kScreen));
-        mem_w32(packet + 24, mem_r32(b + kScreen)); mem_w32(packet + 32, mem_r32(b + kStride + kScreen));
-        packet += 36;
+        GsPoly *q = dr_poly(0x3A000000u);
+        dr_rgb4(q, 0, mem_r32(b + kColour), mem_r32(b + kStride + kColour));
+        dr_xy4(q, mem_r32(a + kScreen), mem_r32(a + kStride + kScreen), mem_r32(b + kScreen), mem_r32(b + kStride + kScreen));
     }
-    mem_w32(G_SCRATCH + 4, packet);
     sky_ring_project(kRingA, kPoints, 9);
     for (u32 vertex = 0; vertex < 24; ++vertex) {
         const u32 a = kRingA + kStride * vertex, b = kRingB + kStride * vertex;
         if (!visible_quad(a, b)) continue;
         for (u32 pass = 0; pass < 2; ++pass) {
-            mem_w32(packet, 0x09000000u | ((packet + 40) & 0xFFFFFFu));
-            mem_w32(packet + 4, pass == 0 ? 0xE1000240u : 0xE1000220u);
-            mem_w32(packet + 8, 0x3A010101u); mem_w32(packet + 16, 0x00010101u);
-            mem_w32(packet + 24, pass == 0 ? 0x00939393u : mem_r32(b + kColour));
-            mem_w32(packet + 32, pass == 0 ? 0x00939393u : mem_r32(b + kStride + kColour));
-            mem_w32(packet + 12, mem_r32(a + kScreen)); mem_w32(packet + 20, mem_r32(a + kStride + kScreen));
-            mem_w32(packet + 28, mem_r32(b + kScreen)); mem_w32(packet + 36, mem_r32(b + kStride + kScreen));
-            packet += 40;
+            dr_state(pass == 0 ? 0xE1000240u : 0xE1000220u);
+            GsPoly *q = dr_poly(0x3A010101u);
+            dr_rgb4(q, 0x00010101u, pass == 0 ? 0x00939393u : mem_r32(b + kColour),
+                    pass == 0 ? 0x00939393u : mem_r32(b + kStride + kColour));
+            dr_xy4(q, mem_r32(a + kScreen), mem_r32(a + kStride + kScreen), mem_r32(b + kScreen), mem_r32(b + kStride + kScreen));
         }
     }
-    mem_w32(G_SCRATCH + 4, packet);
     return 0;
 }

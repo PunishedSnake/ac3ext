@@ -141,7 +141,7 @@ def run(args, out, overrides):
         p = os.path.join(game, name)
         saved[name] = open(p, 'rb').read() if os.path.exists(p) else None
     for f in os.listdir(game):
-        if f.startswith(('VRAM_', 'TARGET_', 'RAM_')) and f.endswith('.BIN'):
+        if f.startswith(('VRAM_', 'TARGET_', 'RAM_', 'PCPROF_')) and f.endswith('.BIN'):
             os.remove(os.path.join(game, f))
     env = dict(os.environ)
     xvfb = None
@@ -202,7 +202,7 @@ def run(args, out, overrides):
                 except Exception as e:
                     print('%s: could not draw %s: %s' % (out, f, e))
                 continue
-            if f.startswith('RAM_') and f.endswith('.BIN'):   # (guest RAM, test builds: for asset work)
+            if f.startswith(('RAM_', 'PCPROF_')) and f.endswith('.BIN'):   # (guest RAM, for asset work; the PC sampler's windows)
                 shutil.move(os.path.join(game, f), os.path.join(out, f))
                 continue
             if f.startswith(('VRAM_', 'TARGET_')) and f.endswith('.BIN'):

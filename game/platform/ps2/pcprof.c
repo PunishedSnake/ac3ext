@@ -216,6 +216,20 @@ void pcprof_dump(void)
     DisableIntc(INTC_TIM0);
     if (!s_samples) { EnableIntc(INTC_TIM0); return; }
     rt_log("pcprof: %u samples, %u outside the program (last %08X)\n", (unsigned)s_samples, (unsigned)s_outside, (unsigned)s_last_out);
+    /* Every bucket, for tools/prof/symbolize.py: a flat program's 60
+     * fullest hold about a third of its samples. */
+    {
+        static unsigned window;
+        char name[32];
+        snprintf(name, sizeof name, "PCPROF_%02u.BIN", ++window);
+        FILE *f = storage_open_mode(name, "wb");
+        if (f) {
+            const u32 head[4] = { s_base, s_buckets, s_samples, s_outside };
+            fwrite(head, 1, sizeof head, f);
+            fwrite((const void *)s_hist, sizeof *s_hist, s_buckets, f);
+            fclose(f);
+        }
+    }
     u32 bucket[60], hits[60];
     int used = 0;
     for (u32 i = 0; i < s_buckets; i++) {

@@ -184,25 +184,57 @@ The plan, its stages and their measured costs: docs/NATIVE_RENDER.md,
 ## Native batch
 
 AC3EXT.CFG uses a separate decimal native_batch mask (0..32767). Values
-from 32 to 8192 each bring an older rule back for comparisons, so the default
+from 32 up each bring an older rule back for comparisons, so the default
 and the values in use (28, 31) carry the corrections:
 
 | Value | Brings back | Now | Files |
 |---|---|---|---|
 | 32 | the coarse far land's cell rule | bit 2 below | far_mesh.c |
 | 64 | mip lanes taken from pages still in use | below | gs_imgcache.c |
-| 128 | staged polygons' depths found by screen position | their corners' own depths | gte_native.c, draw_records.c |
+| 128 | producers' polygons' depths found by screen position | their corners' own depths | gte_native.c, draw_records.c |
 | 256 | the far land of 214310b | banks from the tiles' faces, rings owned tile by tile, the view's window baked first | far_mesh.c |
 | 512 | the second terrain view projected on the EE | its tiles on VU1 | far_terrain.c, terrain_tiles.c |
 | 1024 | the subdivided ground as PS1 packets | polygons straight to the renderer | terrain_polygons.c, clipping.c |
 | 2048 | a set of mip levels for each page and palette | one for each layer of a page | gs_mip_cells.c |
 | 4096 | each terrain model's materials numbered on its own | the map's tables of eight | far_terrain.c, gs_vu1_far.c |
 | 8192 | image transfers and inline uploads word by word | direct (what recovery 64 did) | gpu.c |
+| 16384 | the flight's packets and its ordering table in guest RAM | draw records in the picture's draw list, below | draw_list.c, draw_records.c |
 
-16384 is the other way round, a path on trial: the flight frame's packets
-are built in the stage behind guest RAM and drawn from records
-(`g_flight_records`, frame_draw.c; docs/NATIVE_RENDER.md, "The flight
-frame, staged").
+(Until 22 December 2026 16384 meant the opposite, a path on trial that
+staged packets behind guest RAM. That path is gone.)
+
+### The draw list
+
+`runtime/src/gpu/draw_list.c`, the producers' side `game/logic/draw.h`. A
+flight's picture is a list of items for each of the ordering table's 4,096
+entries, the newest drawn first as in the table:
+
+- **Records** (`ac3/gs_rec.h`): the primitives of one link, typed values in
+  EE memory. A producer opens a run (`dr_link`), adds to it and never sees a
+  packet, a tag or guest RAM.
+- **Packets**: a chain that stays in guest RAM, the HUD's retained
+  templates. The game patches them in place, so they are read at draw time.
+- **An aircraft's table** (39 entries): its own small list, linked as one.
+
+Rules:
+
+- Order is where a run is linked, not where it is built. Two runs on one
+  entry: the later is drawn first. Within a run, in the order added.
+- Native polygons, terrain and far land belong to the entry's newest item
+  at the time they are queued, as they did to the entry's newest packet.
+- A record carries its corners' fractions and depths (`dr_notes`). Nothing
+  finds them by address, so nothing can find another packet's.
+- With 16384, in menus and in films the same producers write packets into
+  guest RAM (`dr_link` decides). A producer has one body and no second path.
+- What does not fit (2,048 items, 3,072 records, 8,192 words, 64 aircraft)
+  is counted. `raw links` counts words written into the guest table while
+  the list stands for it: such a producer has not been converted and its
+  primitives are drawn at the wrong place. Both must be 0
+  (`path_counters.py`).
+
+A change to a producer is checked with `tools/tests/flight_compare.py`,
+which runs it on the host against any older revision, and a change to the
+list with `tools/tests/render_list.c`.
 
 Bit 1 enables
 terrain mip lanes in both cache modes when mipmaps is on. The base page
@@ -302,7 +334,7 @@ from the game log before comparing RAM, VRAM and targets.
 
 ### Depth a polygon knows (value 128)
 
-A staged packet's note carries its corners' fractions and what it knows of
+A polygon's note carries its corners' fractions and what it knows of
 their depth (`ac3/gs_rec.h`): `NOTE_DEPTH_OWN`, each corner's; `ENTRY`, only
 its ordering-table entry's; `BY_POSITION`, nothing, so another object
 projected to the same pixel may answer. A new producer notes OWN when it
@@ -381,7 +413,7 @@ commands. The ordered reader consumes a complete state word only at a
 command boundary after hooks, including at the guest RAM wrap. Keep all
 24 payload bits for packet replay. Only compatibility and diagnostics
 re-encode the state word. native_batch bit 8 still selects the ordered
-reader. The native link and sky record switches stay off.
+reader.
 
 Recovery bit 32 requires smooth_sky=1. Weight absolute R/G/B changes
 3/6/1 and attenuate on combined contrast so a flat band can give space

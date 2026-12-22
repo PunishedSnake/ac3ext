@@ -52,17 +52,10 @@ AC3_INLINE bool mem_in_ram(u32 addr, u32 size)
 }
 
 /* Fast case for the inline accessors: KSEG0 RAM (0x80000000..), where the
- * game keeps all its data, and on the PS2 the stage behind it (ac3/gs_rec.h:
- * the packets of the frame being built; platform/ps2/glue.c). One compare;
- * everything else goes out of line. */
-#if defined(AC3_NATIVE_PS2) && defined(_EE)
-#define MEM_FAST_SIZE     (MEM_RAM_SIZE + 0x40000u)
-#else
-#define MEM_FAST_SIZE     MEM_RAM_SIZE
-#endif
+ * game keeps all its data. One compare; everything else goes out of line. */
 AC3_INLINE bool mem_in_kseg0_ram(u32 addr, u32 size)
 {
-    return addr - 0x80000000u <= MEM_FAST_SIZE - size;
+    return addr - 0x80000000u <= MEM_RAM_SIZE - size;
 }
 
 /* Second fast case: the scratchpad (0x1F800000, 1 KB), the game's hot work
@@ -116,16 +109,16 @@ AC3_INLINE s32 mem_r16s(u32 addr) { return sext16(mem_r16(addr)); }
 AC3_INLINE s32 mem_r8s(u32 addr)  { return sext8(mem_r8(addr)); }
 
 #if defined(AC3_TEST_SCRIPT) && !defined(AC3_NO_GS_CHECK)
-/* (test builds: raw links into ordering tables that also have native links:
- * the writer's address is kept, gpu_hooks.c) */
-extern int g_nl_watch;
-void nl_watch_write(u32 addr, u32 value);
+/* (test builds: writes into the ordering table a draw list stands for are
+ * lost; the writer's address is kept, gpu/draw_list.c) */
+extern int g_ot_watch;
+void ot_watch_write(u32 addr, u32 value);
 #endif
 AC3_INLINE void mem_w32(u32 addr, u32 value)
 {
     u8 *q;
 #if defined(AC3_TEST_SCRIPT) && !defined(AC3_NO_GS_CHECK)
-    if (g_nl_watch && !(value & 0xFF000000u)) nl_watch_write(addr, value);
+    if (g_ot_watch) ot_watch_write(addr, value);
 #endif
     if (mem_in_kseg0_ram(addr, 4)) memcpy(g_mem_ram + (addr - 0x80000000u), &value, 4);
     else if ((q = mem_scratch_ptr(addr, 4)) != 0) memcpy(q, &value, 4);

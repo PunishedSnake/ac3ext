@@ -88,10 +88,6 @@ u32 particle_spray_draw(u32 bank)
     
     GUEST_FRAME(frame, 0x40);
     u32 count = 0;
-    typedef struct Exact {
-    Exact centre;
-    double radius;
-} Exact;
     for (u32 group = 0; group < 3; ++group) {
         u32 mask = mem_r32(bank + 4 * group);
         mem_w32(K_CONTEXT + 40 + 4 * group, 0);
@@ -154,20 +150,15 @@ u32 particle_spray_draw(u32 bank)
             mem_w32(K_CONTEXT + 16, 0u - ((u32)(mem_r16s(K_SCRATCH + 24))));
             const u32 kind = mem_r16(particle + 24);
             const u32 type = ((kind >> 4) & 15u) < 4 ? (kind >> 4) & 15u : 3u;
-            const u32 index = sampleIndex;
             const u32 sample = K_CONTEXT + 100 + 8 * sampleIndex++;
             mem_w32(K_CONTEXT + 8, (kind >> 8) & 3u); mem_w32(K_CONTEXT + 12, kind & 15u);
             mem_w32(FRAME_AT(frame, 0x10), bank);
-            const u32 first = mem_r32(K_CONTEXT + 4);
-            
             switch (type) {
             case 0: particle_puff(K_CONTEXT, sample, particle); break;
             case 1: particle_growing_puff(K_CONTEXT, sample, particle); break;
             case 2: particle_splash(K_CONTEXT, sample, particle); break;
             case 3: particle_pulse(K_CONTEXT, sample, particle); break;
             }
-            fx_record(first, mem_r32(K_CONTEXT + 4));
-            fx_end();
         }
     }
     mem_w32(K_SCRATCH + 4, mem_r32(K_CONTEXT + 4));

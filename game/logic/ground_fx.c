@@ -2,7 +2,7 @@
  * ground_fx.c - translated from upstream AC3-decomp engine/sim/game/ground_fx.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
-#include "logic/port.h"
+#include "logic/draw.h"
 
 #define K_FX (0x800BCF90u)
 
@@ -983,12 +983,9 @@ u32 flash_red(u32 ot, u32 packet, s32 level)
     gte_mtc2(6, 0x6203135Fu);
     gte_mtc2(8, ((u32)(0x1000 - level)));
     gte_op(0x780010);
-    mem_w32(packet, mem_r32(ot) | 0x3000000u);
-    ot_link(ot, packet);
-    mem_w32(packet + 8, 0xFF88FF60u);
-    mem_w32(packet + 12, 0xF00140u);
-    mem_w32(packet + 4, gte_mfc2(22));
-    return packet + 0x10;
+    const u32 run = gr_pos();
+    dr_rect(gte_mfc2(22), 0xFF88FF60u, 0x00F00140u);
+    return dr_link(ot, run, packet);
 }
 
 /* 8008812C */

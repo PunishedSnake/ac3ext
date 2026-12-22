@@ -139,7 +139,9 @@ def run_pair(args):
         # The image comparator discards bit 15, which matters in RAM and
         # mask planes. Compare complete binary records as a second check.
         files = [f"RAM_{field}.BIN", f"VRAM_{field}.BIN", *targets[0]]
-        if result.returncode or targets[0]!=targets[1] or any(
+        if args.pictures:
+            files.pop(0)
+        if (result.returncode and not args.pictures) or targets[0]!=targets[1] or any(
                 (root/scene/"base"/f).read_bytes() != (root/scene/"candidate"/f).read_bytes()
                 for f in files):
             bad.append(scene)
@@ -155,8 +157,10 @@ if __name__ == "__main__":
     p.add_argument("--mission-id", type=int, help="internal renderer mission id from AC3LOG, both scripted builds must confirm the load")
     p.add_argument("--distance", choices=("4x","8x","16x"), default="4x",
                    help="enhanced scenes only. Use 8x for the handoff stress test")
+    p.add_argument("--pictures", action="store_true",
+                   help="targets and VRAM only: RAM differs where one side writes packets and the other records")
     p.add_argument("--native", type=int, nargs=2, metavar=("BASE", "CANDIDATE"),
-                   help="compare native_batch masks (0..32767; 32 to 8192 each bring an older rule back, docs/RENDER_CONTRACT.md), default render_batch 127")
+                   help="compare native_batch masks (0..32767; 32 to 16384 each bring an older rule back, docs/RENDER_CONTRACT.md), default render_batch 127")
     p.add_argument("--batch", type=int, nargs=2, metavar=("BASE", "CANDIDATE"),
                    help="compare two render_batch masks (0..127) with Pages and smooth sky off")
     for name in ("mips", "sky", "cache"):

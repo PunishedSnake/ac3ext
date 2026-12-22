@@ -3,61 +3,24 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "ac3/gs_rec.h"
 
 #define K_DIGIT_KINDS (0x800B1074u)
 
 #define K_GAUGE_FLASH (0x800C6D6Fu)
 
-int display_link(u32 node, u32 packet);   /* (runtime/src/gpu/gpu_hooks.c) */
-int display_link_chain(u32 node, u32 first, u32 last);
-/* A chain the caller linked through its packets' tags (first ... last)
- * goes after the node: natively when it can, else in guest RAM (last
- * takes the node's link, the node points at first). */
-int gr_staged(u32 a, u32 *at);
-int gr_stage_link(u32 node, u32 first, u32 last);
-void rt_log(const char *fmt, ...);
-/* staged packets (logic/draw_records.c): a staged link to a table's node,
- * or linked in the stage's (or the scratchpad's) memory as the PS1 links */
-/* 1: done; 2: link in memory (the stage's or the scratchpad's), never
- * natively; 0: not staged packets */
-static int staged_link(u32 *ot, u32 *first, u32 *last)
-{
-    u32 f, l, o;
-    if (!gr_staged(*first, &f) || !gr_staged(*last, &l)) return 0;
-    *first = f; *last = l;
-    if (gr_staged(*ot, &o)) { *ot = o; return 2; }   /* (a staged table's entry, or a staged packet) */
-    if (gr_stage_link(*ot, f, l)) return 1;
-    /* Scratch buckets are temporary chains consumed at stage close.
-     * A guest OT, however, cannot dereference a low-24-bit EE address.
-     * Keep its existing chain intact if native insertion failed. */
-    if (mem_in_ram(*ot, 4)) {
-        static u32 rejected;
-        if (++rejected <= 4 || !(rejected & 255))
-            rt_log("stage refused guest splice %08X -> %08X count %u\n", *ot, f, rejected);
-        return 1;
-    }
-    return 2;
-}
+/* libgpu AddPrim, and the same for a chain the caller linked through its
+ * packets' tags (first ... last): after the node, in the flight's draw list
+ * when the node is in it (gpu/draw_list.c), else in guest RAM (last takes the
+ * node's link, the node points at first). The flight's packets that still
+ * come this way are the HUD's retained templates, patched in place. */
 void ot_link_chain(u32 ot, u32 first, u32 last)
 {
-    const int st = staged_link(&ot, &first, &last);
-    if (st == 1) return;
-    if (!st && display_link_chain(ot, first, last)) return;
+    if (display_link_chain(ot, first, last)) return;
     mem_w32(last, (mem_r32(last) & 0xFF000000u) | (mem_r32(ot) & 0x00FFFFFFu));
     mem_w32(ot, (mem_r32(ot) & 0xFF000000u) | (first & 0x00FFFFFFu));
 }
-/* libgpu AddPrim: the packet goes after the node. Natively (kept outside
- * guest RAM, drawn when the walk reaches the node) when the node is in a
- * cleared ordering table or a natively linked packet; else in guest RAM. */
-void ot_link(u32 ot, u32 p)
-{
-    u32 l = p;
-    const int st = staged_link(&ot, &p, &l);
-    if (st == 1) return;
-    if (!st && display_link(ot, p)) return;
-    mem_w32(p, (mem_r32(p) & 0xFF000000u) | (mem_r32(ot) & 0x00FFFFFFu));
-    mem_w32(ot, (mem_r32(ot) & 0xFF000000u) | (p & 0x00FFFFFFu));
-}
+void ot_link(u32 ot, u32 p) { ot_link_chain(ot, p, p); }
 
 /* 8003B7B0 */
 void hud_digit(s32 n, u32 x, u32 y, u32 kind, u32 p, u32 mode)

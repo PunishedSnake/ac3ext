@@ -2,7 +2,7 @@
  * ports/exe_e/weather_particles.c - translated from upstream AC3-decomp engine/sim/game/ports/exe_e/weather_particles.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
-#include "logic/port.h"
+#include "logic/draw.h"
 #include "logic/settings.h"
 
 #define K_VIEW (G_SCRATCH + 28)
@@ -52,26 +52,27 @@ static void load_vertex(u32 out, u32 slot)
     gte_mtc2(2 * slot, mem_r32(out)); gte_mtc2(2 * slot + 1, mem_r32(out + 4));
 }
 
-static void splice_weather(u32 first, u32 end, u32 last_size, u32 ot_offset)
+/* the records from run on at an entry of the picture */
+static void link_weather(u32 run, u32 ot_offset)
 {
-    const u32 ot = mem_r32(G_SCRATCH) + ot_offset;
-    ot_link_chain(ot, first, end - last_size);
-    mem_w32(G_SCRATCH + 4, end);
+    mem_w32(G_SCRATCH + 4, dr_link(mem_r32(G_SCRATCH) + ot_offset, run, mem_r32(G_SCRATCH + 4)));
 }
 
+/* count streaks of three lines each: every vertex where it is, then where it
+ * was a moment ago */
 void weather_streak_mesh(u32 x, u32 y, u32 z, s32 count, u32 velocity_shift, s32 fall)
 {
     const WeatherPosition position = {x, y, z};
-    const u32 first = mem_r32(G_SCRATCH + 4), noise = mem_r32(K_EFFECTS);
+    const u32 first = gr_pos(), noise = mem_r32(K_EFFECTS);
     weather_vertex(K_VERTEX, position, 0, 8, 8191);
     for (s32 streak = 0; streak < count; ++streak) {
         for (u32 vertex = 0; vertex < 3; ++vertex) {
             load_vertex(K_VERTEX, 0); const u32 random = mem_r32(noise + 4 * (3 * streak + vertex));
             gte_op(0x180001u); weather_vertex(K_VERTEX, position, random, 8, 8191);
             const s32 depth = ((s32)(gte_mfc2(19))), fade = AC3_MIN(4096, AC3_ABS(depth - 8192));
-            const u32 packet = first + 52 * streak + 16 * vertex;
-            mem_w32(packet + 8, gte_mfc2(14)); gte_mtc2(8, fade); gte_op(0x780010u);
-            mem_w32(packet + 12, 0x00030303u); mem_w32(packet + 4, gte_mfc2(22));
+            const u32 screen = gte_mfc2(14);
+            gte_mtc2(8, fade); gte_op(0x780010u);
+            dr_line(gte_mfc2(22), screen, 0x00030303u, 0);
         }
     }
     const u32 params = mem_r32(mem_r32(G_WORLD) + 40);
@@ -97,9 +98,7 @@ void weather_streak_mesh(u32 x, u32 y, u32 z, s32 count, u32 velocity_shift, s32
         weather_vertex(K_VERTEX, position, next_noise, 8, 8191);
         weather_vertex(K_VERTEX + 8, position, mem_r32(noise + 4 * (3 + 3 * streak)), 8, 8191);
         weather_vertex(K_VERTEX + 16, position, mem_r32(noise + 4 * (4 + 3 * streak)), 8, 8191);
-        const u32 packet = first + 52 * streak;
-        mem_w32(packet, 0x0C000000u | ((packet + 52) & 0xFFFFFFu));
-        for (u32 vertex = 0; vertex < 3; ++vertex) mem_w32(packet + 16 + 16 * vertex, gte_mfc2(12 + vertex));
+        for (u32 vertex = 0; vertex < 3; ++vertex) gr_at(first + 3 * streak + vertex)->line.xy[1] = gte_mfc2(12 + vertex);
     }
 }
 
@@ -114,18 +113,18 @@ void draw_high_cloud_streaks(void)
     if (blend > 0) {
         gte_ctc2(21, 48); gte_ctc2(22, 0); gte_ctc2(23, 0); gte_mtc2(6, 0x6203135Fu);
         gte_mtc2(8, AC3_MAX(0, 4224 - 2 * blend));
-        const u32 packet = mem_r32(G_SCRATCH + 4); mem_w32(G_SCRATCH + 4, packet + 16); gte_op(0x780010u);
-        const u32 ot = mem_r32(G_SCRATCH) + 4;
-        mem_w32(packet, mem_r32(ot) | 0x03000000u); ot_link(ot, packet);
-        mem_w32(packet + 8, 0xFF88FF60u); mem_w32(packet + 12, 0x00F00140u); mem_w32(packet + 4, gte_mfc2(22));
+        gte_op(0x780010u);
+        const u32 run = gr_pos();
+        dr_rect(gte_mfc2(22), 0xFF88FF60u, 0x00F00140u);
+        link_weather(run, 4);
     }
     gte_mtc2(6, 0x52534333u); gte_ctc2(21, 3120); gte_ctc2(22, 2864); gte_ctc2(23, 496);
     gte_mtc2(8, blend); gte_op(0x780010u);
     const u32 colour = gte_mfc2(22);
     gte_ctc2(21, 48); gte_ctc2(22, 48); gte_ctc2(23, 48); gte_mtc2(6, colour);
-    const u32 first = mem_r32(G_SCRATCH + 4);
+    const u32 run = gr_pos();
     weather_streak_mesh(position.x, position.y, position.z, 64, 9, 0);
-    splice_weather(first, first + 64 * 52, 52, 16376);
+    link_weather(run, 16376);
     restore_view(); gte_ctc2(5, 0); gte_ctc2(6, 0); gte_ctc2(7, 0);
 }
 
@@ -155,9 +154,9 @@ void draw_rain_streaks(void)
     }
     mem_w32(G_SCRATCH + 144, count);
     const WeatherPosition position = weather_space(8192, 8, true);
-    const u32 first = mem_r32(G_SCRATCH + 4);
+    const u32 run = gr_pos();
     weather_streak_mesh(position.x, position.y, position.z, count, 8, -128);
-    splice_weather(first, first + 52 * count, 52, 112);
+    link_weather(run, 112);
     restore_view(); gte_ctc2(5, 0); gte_ctc2(6, 0); gte_ctc2(7, 0);
 }
 
@@ -181,28 +180,22 @@ void draw_snow_flakes(void)
     }
     gte_ctc2(21, 256); gte_ctc2(22, 256); gte_ctc2(23, 256);
     const WeatherPosition position = weather_space(14336, 8, true);
-    const u32 noise = mem_r32(K_EFFECTS), first = mem_r32(G_SCRATCH + 4);
-    u32 packet = first;
+    const u32 noise = mem_r32(K_EFFECTS), run = gr_pos();
     weather_vertex(K_VERTEX, position, 0, 9, 16383);
     for (s32 flake = 0; flake < count; ++flake) {
         load_vertex(K_VERTEX, 0); const u32 random = mem_r32(noise + 4 * flake); gte_op(0x180001u);
         weather_vertex(K_VERTEX, position, random, 9, 16383);
-        mem_w16(packet + 28, 0x1FF0); mem_w32(packet + 12, 0x461610F0u);
-        mem_w32(packet + 20, 0x003810FFu); mem_w16(packet + 36, 0x1FFF);
         const s32 depth = ((s32)(gte_mfc2(19))); mem_w32(K_SCREEN, gte_mfc2(14));
         gte_mtc2(8, AC3_MIN(4096, AC3_ABS(depth - 7168) >> 2));
         const s32 size = AC3_MAX(2, (23686 - depth) >> 12); gte_op(0x780010u);
         const s32 x = mem_r16s(K_SCREEN), y = mem_r16s(K_SCREEN + 2);
         if (AC3_ABS(x) - size >= 161 || AC3_ABS(y) - size >= 121) continue;
-        mem_w32(packet, 0x09000000u | ((packet + 40) & 0xFFFFFFu));
         const s32 left = x - (size >> 1), top = y - (size >> 1);
-        mem_w16(packet + 8, left); mem_w16(packet + 24, left);
-        mem_w16(packet + 16, left + size); mem_w16(packet + 32, left + size);
-        mem_w16(packet + 10, top); mem_w16(packet + 18, top);
-        mem_w16(packet + 26, top + size); mem_w16(packet + 34, top + size);
-        mem_w32(packet + 4, gte_mfc2(22)); packet += 40;
+        GsPoly *q = dr_poly(gte_mfc2(22));
+        dr_xy4(q, dr_pt(left, top), dr_pt(left + size, top), dr_pt(left, top + size), dr_pt(left + size, top + size));
+        dr_tex(q, 0x461610F0u, 0x003810FFu, 0x1FF0, 0x1FFF);
     }
-    if (packet != first) splice_weather(first, packet, 40, 112);
+    link_weather(run, 112);
     restore_view(); gte_ctc2(7, 0);
 }
 
@@ -259,13 +252,9 @@ void draw_large_flecks(void)
         const u32 corner_frac = own ? gte_value_frac(mem_r32(K_SCREEN)) : 0;
         gte_mtc2(1, mem_r32(K_VERTEX + 20)); gte_mtc2(2, mem_r32(K_VERTEX + 16));
         gte_mtc2(3, mem_r32(K_VERTEX + 12)); gte_mtc2(4, mem_r32(K_VERTEX + 16)); gte_mtc2(5, mem_r32(K_VERTEX + 20));
-        mem_w32(packet + 8, mem_r32(K_SCREEN)); gte_op(0x280030u);
-        if (fade <= 0) mem_w32(packet + 4, 0x2E838383u);
+        gte_op(0x280030u);
         const u32 left = (shifted & 1) ? 0 : 63, right = 63 - left;
         const u32 top = (shifted & 2) ? 128 : 191, bottom = 319 - top;
-        mem_w8(packet + 12, left); mem_w8(packet + 28, left); mem_w8(packet + 20, right); mem_w8(packet + 36, right);
-        mem_w8(packet + 13, top); mem_w8(packet + 21, top); mem_w8(packet + 29, bottom); mem_w8(packet + 37, bottom);
-        mem_w16(packet + 14, 0x4ED6); mem_w16(packet + 22, 57);
         /* The game's entry is twice the patch's depth: whatever lies within
          * twice its distance is drawn over it. On the river that is the
          * walls' reflection, quad by quad: a patch came out from under one as
@@ -281,17 +270,19 @@ void draw_large_flecks(void)
         }
         const u32 ot = mem_r32(G_SCRATCH) + 4 * effect_slot(slot);
         if (((s32)(gte_mfc2(19))) <= 0) continue;
+        /* (a corner behind the eye lands anywhere: such a patch flashed across the picture) */
+        if (own && (!gte_mfc2(17) || !gte_mfc2(18))) continue;
+        const u32 run = gr_pos();
+        GsPoly *q = dr_poly(0x2E838383u);
+        dr_xy4(q, mem_r32(K_SCREEN), gte_mfc2(13), gte_mfc2(12), gte_mfc2(14));
+        dr_tex(q, 0x4ED60000u | top << 8 | left, 57u << 16 | top << 8 | right, bottom << 8 | left, bottom << 8 | right);
         if (own) {
-            /* (a corner behind the eye lands anywhere: such a patch flashed across the picture) */
-            if (!gte_mfc2(17) || !gte_mfc2(18)) continue;
             const u16 fr[4] = { (u16)corner_frac, (u16)gte_value_frac(gte_mfc2(13)), (u16)gte_value_frac(gte_mfc2(12)), (u16)gte_value_frac(gte_mfc2(14)) };
             const u16 vz[4] = { fleck_z((u32)depth), fleck_z(gte_mfc2(18)), fleck_z(gte_mfc2(17)), fleck_z(gte_mfc2(19)) };
-            gte_packet_note_depth(packet + 4, fr, vz, 4, NOTE_DEPTH_OWN);
+            dr_notes(q, fr, vz, NOTE_DEPTH_OWN);
         }
-        mem_w32(packet, mem_r32(ot) | 0x09000000u); ot_link(ot, packet);
-        mem_w32(packet + 24, gte_mfc2(12)); mem_w32(packet + 16, gte_mfc2(13)); mem_w32(packet + 32, gte_mfc2(14));
-        if (fade > 0) { gte_mtc2(8, fade); gte_op(0x780010u); mem_w32(packet + 4, gte_mfc2(22)); }
-        packet += 40;
+        if (fade > 0) { gte_mtc2(8, fade); gte_op(0x780010u); dr_tint(q, gte_mfc2(22)); }
+        packet = dr_link(ot, run, packet);
     }
     mem_w32(G_SCRATCH + 4, packet); restore_view(); gte_ctc2(7, 0);
 }

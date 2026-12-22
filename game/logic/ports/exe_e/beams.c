@@ -2,7 +2,7 @@
  * ports/exe_e/beams.c - translated from upstream AC3-decomp engine/sim/game/ports/exe_e/beams.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
-#include "logic/port.h"
+#include "logic/draw.h"
 
 #define K_BEAM_WORK (0x1F800000u)
 
@@ -34,22 +34,18 @@ u32 draw_beam_segments(u32 segments, u32 ot, u32 packet, s32 width_scale, s32 li
         const s32 size1 = AC3_MAX(1, divide(depth1, divide_break1));
         mem_w32(K_BEAM_WORK + 16, ((u32)(size1)));
         mem_w32(K_BEAM_WORK + 20, ((u32)(size0)));
-        mem_w32(packet + 4, gte_mfc2(22));
+        const u32 colour = gte_mfc2(22);
         const s32 ax = mem_r16s(K_BEAM_WORK + 8), ay = mem_r16s(K_BEAM_WORK + 10);
         const s32 bx = mem_r16s(K_BEAM_WORK + 12), by = mem_r16s(K_BEAM_WORK + 14);
         if ((ax + size0 > 160 && bx + size1 > 160) ||
             (ax - size0 < -160 && bx - size1 < -160) ||
             (ay + size0 > 120 && by + size1 > 120) ||
             (ay - size0 < -120 && by - size1 < -120)) continue;
-        const u32 bucket = ot + 4u * ((u32)((depth0 + depth1) >> 4));
-        mem_w32(packet, mem_r32(bucket) | 0x09000000u);
-        ot_link(bucket, packet);
-        mem_w16(packet + 28, uv2);
-        mem_w32(packet + 20, uv1);
-        mem_w32(packet + 12, uv0);
-        mem_w16(packet + 36, uv3);
-        beam_quad_corners(packet, K_BEAM_WORK);
-        packet += 40;
+        const u32 run = gr_pos();
+        GsPoly *q = dr_poly(colour);
+        beam_corners(q->xy, K_BEAM_WORK);
+        dr_tex(q, uv0, uv1, uv2, uv3);
+        packet = dr_link(ot + 4u * ((u32)((depth0 + depth1) >> 4)), run, packet);
     }
     return packet;
 }
@@ -94,9 +90,6 @@ u32 draw_beam_squares(u32 segments, u32 ot, u32 packet)
         const s32 x = ((s16)(point)), y = ((s32)(point)) >> 16;
         if (depth <= (h >> 1) || AC3_ABS(x) >= 171 || AC3_ABS(y) >= 131) continue;
         gte_mtc2(8, age < 28 ? ((u32)(28 - age)) << 7 : 0);
-        const u32 bucket = ot + 4u * ((u32)(depth >> 3));
-        mem_w32(packet, mem_r32(bucket) | 0x09000000u);
-        ot_link(bucket, packet);
         gte_op(0x780010);
         s32 size;
         if (depth) size = 20 * h / depth;
@@ -106,20 +99,11 @@ u32 draw_beam_squares(u32 segments, u32 ot, u32 packet)
         }
         size = AC3_MAX(2, size);
         const s32 left = x - (size >> 1), top = y - (size >> 1);
-        mem_w16(packet + 32, ((u32)(left + size)));
-        mem_w16(packet + 16, ((u32)(left + size)));
-        mem_w16(packet + 34, ((u32)(top + size)));
-        mem_w16(packet + 26, ((u32)(top + size)));
-        mem_w16(packet + 28, 0x7FE0);
-        mem_w16(packet + 24, ((u32)(left)));
-        mem_w16(packet + 8, ((u32)(left)));
-        mem_w16(packet + 18, ((u32)(top)));
-        mem_w16(packet + 10, ((u32)(top)));
-        mem_w32(packet + 12, 0x451660E0u);
-        mem_w32(packet + 20, 0x003860FFu);
-        mem_w16(packet + 36, 0x7FFF);
-        mem_w32(packet + 4, gte_mfc2(22));
-        packet += 40;
+        const u32 run = gr_pos();
+        GsPoly *q = dr_poly(gte_mfc2(22));
+        dr_xy4(q, dr_pt(left, top), dr_pt(left + size, top), dr_pt(left, top + size), dr_pt(left + size, top + size));
+        dr_tex(q, 0x451660E0u, 0x003860FFu, 0x7FE0, 0x7FFF);
+        packet = dr_link(ot + 4u * ((u32)(depth >> 3)), run, packet);
     }
     return packet;
 }

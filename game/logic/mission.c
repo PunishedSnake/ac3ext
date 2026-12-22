@@ -2,7 +2,7 @@
  * mission.c - translated from upstream AC3-decomp engine/sim/game/mission.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
-#include "logic/port.h"
+#include "logic/draw.h"
 
 #define K_SAVED_HP (0x800BD018u)
 
@@ -1076,66 +1076,26 @@ u32 fade_overlay(u32 ot, u32 packet, s32 level)
     gte_mtc2(8, ((u32)(ir0)));
     const u32 semi = mem_r32(mem_r32(G_SCENE) + 4) == 0 ? 0x100u : 0u;
     gte_op(0x780010);
-    const u32 s2 = packet + 0xC;
-    u32 s0 = packet + 0x1C;
-    mem_w32(packet, (s2 & 0xFFFFFFu) | 0x2000000u);
-    mem_w32(packet + 0xC, (s0 & 0xFFFFFFu) | 0x3000000u);
-    mem_w32(packet + 4, 0xE6000001u);
-    mem_w32(packet + 8, 0xE1000340u);
-    mem_w32(s2 + 8, 0);
-    mem_w32(s2 + 0xC, 0xF00140u);
-    if (level < 0x1000) mem_w32(s2 + 4, gte_mfc2(22));
-    else mem_w32(s2 + 4, 0x60000000u);
-    u32 t0 = s0;
-    if (level & 0xFFF) {
+    const u32 run = gr_pos();
+    dr_state(0xE6000001u);
+    dr_state(0xE1000340u);
+    dr_rect(level < 0x1000 ? gte_mfc2(22) : 0x60000000u, 0, 0x00F00140u);
+    if (level & 0xFFF) {   /* the last picture, a little larger, in four pieces */
+        static const u16 kUv[4][4] = {
+            {0x203, 0x3A1, 0x7905, 0x79A1}, {0x7705, 0x77A1, 0xEE03, 0xEDA1},
+            {0x31F, 0x2BD, 0x791F, 0x79BB}, {0x771F, 0x77BB, 0xED1F, 0xEEBD},
+        };
         gte_mtc2(8, ((u32)(0x1000 - rsin(level >> 1))));
         gte_mtc2(6, 0x2E7C7F7Du);
-        t0 = s0 + 0xA0;
         gte_op(0x780010);
-        const u32 tp = semi >> 4;
-        for (u32 k = 0; k < 4; ++k, s0 += 0x28) {
-            const u32 v1 = s0 + 0x1A;
-            mem_w32(s0, (((s0 & 0xFFFFFFu) + 0x28) & 0xFFFFFFu) | 0x9000000u);
-            mem_w16(v1 - 4, (k & 2u) | 0x120u | tp);
-            if (k & 2u) {
-                mem_w16(v1 - 2, 0xA0);
-                mem_w16(v1 - 0x12, 0xA0);
-                mem_w16(v1 + 6, 0x140);
-                mem_w16(v1 - 0xA, 0x140);
-            } else {
-                mem_w16(v1 - 2, 0);
-                mem_w16(v1 - 0x12, 0);
-                mem_w16(v1 + 6, 0xA0);
-                mem_w16(v1 - 0xA, 0xA0);
-            }
-            if (k & 1u) {
-                mem_w16(v1 - 8, 0x78);
-                mem_w16(v1 - 0x10, 0x78);
-                mem_w16(v1 + 8, 0xF0);
-                mem_w16(v1, 0xF0);
-            } else {
-                mem_w16(v1 - 8, 0);
-                mem_w16(v1 - 0x10, 0);
-                mem_w16(v1 + 8, 0x78);
-                mem_w16(v1, 0x78);
-            }
+        for (u32 k = 0; k < 4; ++k) {
+            const u32 x = (k & 2u) ? 0xA0 : 0, y = (k & 1u) ? 0x78 : 0;
+            GsPoly *q = dr_poly(gte_mfc2(22));
+            dr_xy4(q, dr_pt(x, y), dr_pt(x + 0xA0, y), dr_pt(x, y + 0x78), dr_pt(x + 0xA0, y + 0x78));
+            dr_tex(q, kUv[k][0], kUv[k][1] | ((k & 2u) | 0x120u | (semi >> 4)) << 16, kUv[k][2], kUv[k][3]);
         }
-        const u32 rgb = gte_mfc2(22);
-        const u32 q = s2 + 0x10;
-        mem_w32(q + 0x7C, rgb);
-        mem_w32(q + 0x54, rgb);
-        mem_w32(q + 0x2C, rgb);
-        mem_w32(q + 4, rgb);
-        static const u16 kUv[16][2] = {
-            {0x0C, 0x203}, {0x14, 0x3A1}, {0x1C, 0x7905}, {0x24, 0x79A1}, {0x34, 0x7705}, {0x3C, 0x77A1},
-            {0x44, 0xEE03}, {0x4C, 0xEDA1}, {0x5C, 0x31F}, {0x64, 0x2BD}, {0x6C, 0x791F}, {0x74, 0x79BB},
-            {0x84, 0x771F}, {0x8C, 0x77BB}, {0x94, 0xED1F}, {0x9C, 0xEEBD},
-        };
-        for (size_t k_ = 0; k_ < AC3_COUNT(kUv); ++k_) { const __auto_type o = kUv[k_][0]; const __auto_type v = kUv[k_][1]; mem_w16(q + o, v); }
     }
-    mem_w32(t0, ((t0 + 0xC) & 0xFFFFFFu) | 0x2000000u);
-    mem_w32(t0 + 4, 0xE6000000u);
-    mem_w32(t0 + 8, 0xE1000220u);
-    ot_link_chain(ot, packet, t0);
-    return t0 + 0xC;
+    dr_state(0xE6000000u);
+    dr_state(0xE1000220u);
+    return dr_link(ot, run, packet);
 }

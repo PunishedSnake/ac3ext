@@ -2,7 +2,7 @@
  * mission_flow.c - translated from upstream AC3-decomp engine/sim/game/mission_flow.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
-#include "logic/port.h"
+#include "logic/draw.h"
 
 #define K_CD_RING (0x800BCBBCu)
 
@@ -68,12 +68,6 @@ static bool paused(void)
 static void scene_or(u32 v)
 { mem_w32(mem_r32(G_SCENE), mem_r32(mem_r32(G_SCENE)) | v); }
 
-static void link_prim(u32 ot, u32 p, u32 len)
-{
-    mem_w32(p, mem_r32(ot) | (len << 24));
-    ot_link(ot, p);
-}
-
 /* 8002C6F4 */
 void cd_pause(u32 on)
 {
@@ -134,23 +128,19 @@ void pause_menu(void)
 u32 pause_text(u32 x, u32 y, u32 ot, u32 p, u32 uv, u32 level)
 {
     
-    mem_w16(p + 8, x);
-    mem_w16(p + 10, y);
-    mem_w32(p + 4, level | (level << 8) | (level << 16) | 0x66000000u);
-    mem_w32(p + 12, mem_r32(uv));
-    mem_w32(p + 16, mem_r32(uv + 4));
-    link_prim(ot, p, 4);
-    return p + 20;
+    const u32 run = gr_pos(), tex = mem_r32(uv);
+    GsRect *r = dr_rect(level | (level << 8) | (level << 16) | 0x66000000u, dr_pt(x, y), mem_r32(uv + 4));
+    r->uv = (u16)tex; r->clut = (u16)(tex >> 16);
+    return dr_link(ot, run, p);
 }
 
 /* 800346C0 */
 u32 pause_mode(u32 ot, u32 p, u32 mode)
 {
     
-    mem_w8(p + 3, 1);
-    mem_w32(p + 4, (mode & 0x9FFu) | 0xE1000000u);
-    ot_link_chain(ot, p, p);
-    return p + 8;
+    const u32 run = gr_pos();
+    dr_state((mode & 0x9FFu) | 0xE1000000u);
+    return dr_link(ot, run, p);
 }
 
 /* 800343C8 */
@@ -176,34 +166,24 @@ u32 pause_box(u32 ot, u32 p, u32 rect, u32 kind)
         edge = 0x60000098u;
         fill = 0x600030F8u;
     }
-    const u32 cw = clut << 16;
-    void sprite(u32 q, u32 sx, u32 sy, u32 uv) {
-        mem_w32(q + 4, corner);
-        mem_w16(q + 8, sx);
-        mem_w16(q + 10, sy);
-        mem_w32(q + 12, cw | uv);
-        link_prim(ot, q, 3);
+    const u32 run = gr_pos();
+    void corner_at(u32 sx, u32 sy, u32 uv) {
+        GsRect *r = dr_rect(corner, dr_pt(sx, sy), 0);
+        r->uv = (u16)uv; r->clut = (u16)clut;
     }
-    void rectangle(u32 q, u32 col, u32 rx, u32 ry, u32 rw, u32 rh) {
-        mem_w32(q + 4, col);
-        mem_w16(q + 8, rx);
-        mem_w16(q + 10, ry);
-        mem_w16(q + 12, rw);
-        mem_w16(q + 14, rh);
-        link_prim(ot, q, 3);
-    }
-    sprite(p, x, y, 0x40E8);
-    sprite(p + 16, x + w - 8, y, 0x40F8);
-    sprite(p + 32, x, y + h - 8, 0x50E8);
-    sprite(p + 48, x + w - 8, y + h - 8, 0x50F8);
-    rectangle(p + 64, edge, x, y + 8, 2, h - 16);
-    rectangle(p + 80, edge, x + w - 2, y + 8, 2, h - 16);
-    rectangle(p + 96, edge, x + 8, y, w - 16, 2);
-    rectangle(p + 112, edge, x + 8, y + h - 2, w - 16, 2);
-    rectangle(p + 128, fill, x + 8, y + 2, w - 16, 6);
-    rectangle(p + 144, fill, x + 2, y + 8, w - 4, h - 16);
-    rectangle(p + 160, fill, x + 8, y + h - 8, w - 16, 6);
-    return p + 176;
+    void rectangle(u32 col, u32 rx, u32 ry, u32 rw, u32 rh) { dr_rect(col, dr_pt(rx, ry), dr_pt(rw, rh)); }
+    rectangle(fill, x + 8, y + h - 8, w - 16, 6);
+    rectangle(fill, x + 2, y + 8, w - 4, h - 16);
+    rectangle(fill, x + 8, y + 2, w - 16, 6);
+    rectangle(edge, x + 8, y + h - 2, w - 16, 2);
+    rectangle(edge, x + 8, y, w - 16, 2);
+    rectangle(edge, x + w - 2, y + 8, 2, h - 16);
+    rectangle(edge, x, y + 8, 2, h - 16);
+    corner_at(x + w - 8, y + h - 8, 0x50F8);
+    corner_at(x, y + h - 8, 0x50E8);
+    corner_at(x + w - 8, y, 0x40F8);
+    corner_at(x, y, 0x40E8);
+    return dr_link(ot, run, p);
 }
 
 /* 80034930 */
@@ -937,38 +917,6 @@ void wrecks_clear(void)
         mem_w32(fl, mem_r32(fl) & ~4u);
         mem_w32(e, mem_r32(e) & ~0x4000u);
     }
-}
-
-/* 80084560 */
-u32 noise_fade(u32 ot, u32 p, s32 level)
-{
-    
-    GUEST_FRAME(f, 32);
-    const s32 n = level >> 8;
-    if (n <= 0) return p;
-    const u32 t = p + 0x3C;
-    const u32 q = p + 8;
-    mem_w32(p, (q & 0x00FFFFFFu) | 0x01000000u);
-    mem_w32(p + 4, 0xE6000000u);
-    mem_w32(p + 8, (t & 0x00FFFFFFu) | 0x0C000000u);
-    mem_w32(q + 4, 0xA0000000u);
-    mem_w32(q + 8, 0x010001D0u);
-    mem_w32(q + 12, 0x00010010u);
-    mem_w32(q + 0x30, 0x01000000u);
-    for (s32 i = 0; i < 16; ++i) mem_w16(q + 0x10 + 2 * ((u32)(i)), i < 16 - n ? 0u : 0x8000u);
-    mem_w32(t, ((t + 0x10) & 0x00FFFFFFu) | 0x03000000u);
-    mem_w32(t + 4, 0xE1000238u);
-    mem_w32(t + 8, 0xE20C4318u);
-    mem_w32(t + 12, 0);
-    gte_mtc2(6, 0x64838383u);
-    gte_mtc2(8, 0);
-    const u32 end = noise_sprites(t + 0x10, 0x401D, 0xFF88FF60u, 0xF00140u);
-    mem_w32(end + 4, 0xE1000220u);
-    mem_w32(end, 0x03000000u);
-    mem_w32(end + 8, 0xE2000000u);
-    mem_w32(end + 12, 0);
-    ot_link_chain(ot, p, end);
-    return end + 0x10;
 }
 
 /* 8009423C */

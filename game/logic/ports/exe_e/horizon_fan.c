@@ -2,7 +2,7 @@
  * ports/exe_e/horizon_fan.c - translated from upstream AC3-decomp engine/sim/game/ports/exe_e/horizon_fan.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
-#include "logic/port.h"
+#include "logic/draw.h"
 
 /* 8008C9D4 */
 u32 draw_horizon_fan(u32 context)
@@ -30,11 +30,13 @@ u32 draw_horizon_fan(u32 context)
     }
     for (u32 reg = 0; reg < 5; ++reg) gte_ctc2(reg, mem_r32(context + kSavedView + 4 * reg));
     gte_mtc2(0, mem_r32(context + kCentre)); gte_mtc2(1, mem_r32(context + kCentre + 4));
-    const u32 mask = mem_r32(context + 4), anchor = mem_r32(context + 1016);
-    mem_w32(mask + 4, 0xE6000000u); gte_op(0x180001u);
-    mem_w32(mask, mem_r32(anchor + 76) | 0x01000000u); ot_link(anchor + 76, mask);
-    const u32 first = mask + 8;
-    mem_w32(first, 0x01000000u | ((first + 8) & 0xFFFFFFu)); mem_w32(first + 4, 0xE6000002u);
+    const u32 anchor = mem_r32(context + 1016);
+    u32 run = gr_pos();
+    dr_state(0xE6000000u);
+    gte_op(0x180001u);
+    const u32 packet = dr_link(anchor + 76, run, mem_r32(context + 4));
+    run = gr_pos();
+    dr_state(0xE6000002u);
     const u32 centre = gte_mfc2(14);
     mem_w32(context + kCentre, centre);
     for (u32 vertex = 0; vertex < 16; ++vertex) {
@@ -45,24 +47,22 @@ u32 draw_horizon_fan(u32 context)
     mem_w32(context + 260, screen_outcode(context + 256));
     mem_w32(context + 264, mem_r32(context + kRim)); mem_w32(context + 268, mem_r32(context + kRim + 4));
     gte_mtc2(12, centre);
-    u32 packet = first + 8, previous = mem_r32(context + kRim), previous_code = mem_r32(context + kRim + 4);
+    u32 previous = mem_r32(context + kRim), previous_code = mem_r32(context + kRim + 4);
     const u32 centre_code = mem_r32(context + kCentre + 4);
     for (u32 vertex = 0; vertex < 16; ++vertex) {
         const u32 point = context + kRim + 8 * (vertex + 1), next = mem_r32(point), next_code = mem_r32(point + 4);
         if (!(centre_code & previous_code & next_code)) {
             gte_mtc2(13, previous); gte_mtc2(14, next);
-            mem_w32(packet + 8, previous); gte_op(0x1400006u);
-            mem_w32(packet + 16, next); mem_w32(packet + 24, centre);
-            mem_w32(packet + 12, 0x00030303u); mem_w32(packet + 20, colour);
+            gte_op(0x1400006u);
             if (((s32)(gte_mfc2(24))) > 0) {
-                mem_w32(packet, 0x06000000u | ((packet + 28) & 0xFFFFFFu));
-                mem_w32(packet + 4, 0x32030303u); packet += 28;
+                GsPoly *q = dr_poly(0x32030303u);
+                dr_xy3(q, previous, next, centre);
+                dr_rgb3(q, 0x00030303u, colour);
             }
         }
         previous = next; previous_code = next_code;
     }
-    mem_w32(packet, 0x01000000u); mem_w32(packet + 4, 0xE6000000u);
-    ot_link_chain(anchor - 76, first, packet);   /* (the fan, then the mask reset: was linked byte by byte) */
-    mem_w32(context + 4, packet + 8);
-    return packet + 8;
+    dr_state(0xE6000000u);
+    mem_w32(context + 4, dr_link(anchor - 76, run, packet));   /* (the fan, then the mask reset) */
+    return mem_r32(context + 4);
 }

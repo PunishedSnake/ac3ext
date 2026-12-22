@@ -92,6 +92,12 @@ def main():
                 "tools/tests/render_commands.c", "runtime/src/gpu_raster.c", "game/platform/ps2/gpu.c", "-Wl,--gc-sections",
                 "-o", str(exe)],cwd=ROOT,check=True)
             subprocess.run([str(exe)],check=True,timeout=30)
+            exe = Path(tmp) / "render_list"
+            subprocess.run(cc + ["-std=gnu11", "-O2", "-fno-strict-aliasing", "-ffunction-sections",
+                "-fdata-sections", "-DAC3_NATIVE_PS2", "-Igame", "-Igame/include", "-Iruntime/include",
+                "tools/tests/render_list.c", "runtime/src/gpu_raster.c", "game/logic/draw_records.c", "game/core/mem.c",
+                "-Wl,--gc-sections", "-lm", "-o", str(exe)],cwd=ROOT,check=True)
+            subprocess.run([str(exe)],check=True,timeout=120)
         run(cc,tmp,"order",include + source("game/include/ac3/gs_rec.h") + r"""
 static uint32_t g_ordered_changed;
 """ + region(gpu,"/* The guest holds a replayable mirror", "/* Brent cycle detection") + r"""
@@ -129,7 +135,7 @@ int main(void) {
         run(cc, tmp, "transfer", include + source("game/include/ac3/gs_rec.h") + r"""
 #define GRW_N 256
 #define LD_PIX 16384
-static uint32_t s_grw[GRW_N], s_grw_pos, g_gpu_cmd_addr, g_prof_gp0;
+static uint32_t s_grw[GRW_N], g_gpu_cmd_addr, g_prof_gp0;
 static uint32_t s_cmd_len, s_polyline, s_xfer, s_px, s_uy, s_h;
 static uint16_t s_ld[LD_PIX];
 static uint32_t received[256], words, flushes, copies, fills;
@@ -146,18 +152,19 @@ static void fill_region(uint32_t rgb,uint32_t dst,uint32_t size) {
     assert(rgb==123 && dst==42 && size==0x10003); ++fills;
 }
 """
+        + region(hooks, "const uint32_t *gr_words_at(", "static void draw_records(")
         + region(gpu, "static void upload_inline(", "uint32_t g_live_upload")
-        + region(gpu, "uint32_t g_transfer_direct", "static void draw_records(") + r"""
+        + region(gpu, "uint32_t g_transfer_direct", "/* one-texel rectangles") + r"""
 int main(void) {
     GsRec r={.kind=GR_UPLOAD,.transfer={123,31,42,0x10003,254}};
-    s_grw[254]=0x12345678; s_grw[255]=0xdeadbeef; s_grw_pos=256;
+    s_grw[254]=0x12345678; s_grw[255]=0xdeadbeef;
     draw_transfer(&r);
     assert(flushes==1 && s_px==3 && !s_ld[3] && s_ld[2]==0xbeef);
     s_cmd_len=1;
     draw_transfer(&r);
     assert(words==5 && received[0]==0xa0000000 && received[1]==42 &&
            received[2]==0x10003 && received[4]==0xdeadbeef);
-    s_cmd_len=0; s_grw_pos+=255;
+    s_cmd_len=0; r.transfer.at=255;
     draw_transfer(&r);
     assert(g_transfer_lost==1 && flushes==1);
     r.kind=GR_COPY; draw_transfer(&r);
@@ -351,7 +358,11 @@ typedef int RasterState;
 static RasterState s_rs;
 static int s_hooks, s_world_z, s_fade;
 #define WALK_TRACE(...) ((void)0)
-""" + region(hooks, "int g_native_links = 0;", "/* ---- draw records")
+/* (no draw list: the guest table's way, gpu/draw_list.c) */
+static uint16_t *dl_polys(uint32_t ot, uint32_t slot) { return 0; }
+static uint16_t *dl_table_polys(uint32_t node) { return 0; }
+static void dl_slot_used(uint32_t ot, uint32_t slot) {}
+"""
         + region(hooks, "#define NP_INITIAL", "/* ---- VU1 terrain ----")
         + region(native, "static void native_draw_list(", "/* With the Z buffer on:")
         + "static void tick(void) { " + expire + " }\n" + r"""
@@ -451,7 +462,6 @@ int main(void)
 
         display = source("game/flow/display.c")
         run(cc, tmp, "reverse_links", include + r"""
-static void display_links_clear(uint32_t node, int entries) {}
 typedef uint32_t u32;
 typedef uint64_t u64;
 #define OT_TERMINATOR 0xFFFFFFu

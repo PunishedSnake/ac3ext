@@ -2,7 +2,7 @@
  * ports/exe_c/particle_sprites.c - translated from upstream AC3-decomp engine/sim/game/ports/exe_c/particle_sprites.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
-#include "logic/port.h"
+#include "logic/draw.h"
 
 #define K_ANGLES (0x800B7104u)
 
@@ -26,31 +26,25 @@ static u32 signed_word(s32 value)
 static u32 packed(s32 x, s32 y)
 { return (signed_word(x) & 0xFFFFu) | (signed_word(y) << 16); }
 
-static void atlas_frame(u32 packet, s32 index, s32 size)
+static void atlas_frame(GsPoly *q, s32 index, s32 size)
 {
     const u32 shift = size < 17 ? 1u : 0u;
-    const s32 left = ((s32)((signed_word(index) & 3u) << 6)) >> shift;
-    const s32 right = (((s32)(((signed_word(index) & 3u) << 6) + 64)) >> shift) - 1;
-    const s32 top = ((s32)(signed_word(index >> 2) << 6)) >> shift;
-    const s32 bottom = (((s32)((signed_word(index >> 2) << 6) + 64)) >> shift) - 1;
-    mem_w8(packet + 21, top); mem_w8(packet + 13, top);
-    mem_w8(packet + 37, bottom); mem_w8(packet + 29, bottom);
-    mem_w8(packet + 28, left); mem_w8(packet + 12, left);
-    mem_w8(packet + 36, right); mem_w8(packet + 20, right);
+    const u32 column = (signed_word(index) & 3u) << 6;
+    const s32 row = ((s32)(signed_word(index >> 2) << 6));
+    const u32 left = (u8)(column >> shift), right = (u8)(((column + 64) >> shift) - 1);
+    const u32 top = (u32)(u8)(row >> shift) << 8, bottom = (u32)(u8)(((row + 64) >> shift) - 1) << 8;
+    q->uv[0] = top | left; q->uv[1] = top | right; q->uv[2] = bottom | left; q->uv[3] = bottom | right;
 }
 
-static u32 link_sprite(u32 context, u32 sample, u32 packet, u32 words)
+/* the records from run on, at the sample's place in the picture */
+static u32 link_sprite(u32 context, u32 sample, u32 run)
 {
-    const u32 head = mem_r32(context + K_ORDER_TABLE) + 4u * signed_word(mem_r16s(sample + 4));
-    mem_w32(packet, mem_r32(head) | (words << 24));
-    ot_link(head, packet);
-    const u32 next = packet + 4 * (words + 1);
-    mem_w32(context + K_PACKETS, next);
-    return next;
+    mem_w32(context + K_PACKETS, dr_link(mem_r32(context + K_ORDER_TABLE) + 4u * signed_word(mem_r16s(sample + 4)), run, mem_r32(context + K_PACKETS)));
+    return mem_r32(context + K_PACKETS);
 }
 
 /* 8008591C */
-u32 particle_quad(u32 context, u32 packet)
+static void particle_quad(u32 context, GsPoly *q)
 {
     
     s32 centerX = mem_r16s(context + K_CENTER), centerY = mem_r16s(context + K_CENTER + 2);
@@ -83,16 +77,12 @@ u32 particle_quad(u32 context, u32 packet)
         const s32 height = mem_r16s(context + K_HEIGHT);
         upperY = height >> 1; lowerY = (1 - height) >> 1;
     }
-    mem_w16(packet + 8, wrap_sub(centerX, upperX)); mem_w16(packet + 10, wrap_sub(centerY, upperY));
-    mem_w16(packet + 16, wrap_add(centerX, lowerX)); mem_w16(packet + 18, wrap_add(centerY, lowerY));
-    mem_w16(packet + 24, wrap_sub(centerX, lowerX)); mem_w16(packet + 26, wrap_sub(centerY, lowerY));
-    mem_w16(packet + 32, wrap_add(centerX, upperX));
-    const u32 bottom = signed_word(wrap_add(centerY, upperY)); mem_w16(packet + 34, bottom);
+    dr_xy4(q, dr_pt(wrap_sub(centerX, upperX), wrap_sub(centerY, upperY)), dr_pt(wrap_add(centerX, lowerX), wrap_add(centerY, lowerY)),
+           dr_pt(wrap_sub(centerX, lowerX), wrap_sub(centerY, lowerY)), dr_pt(wrap_add(centerX, upperX), wrap_add(centerY, upperY)));
     if (gte_fast_on) {   /* native: whole-pixel offsets from the projected centre share its fraction */
         const u16 f = (u16)gte_value_frac(mem_r32(context + K_CENTER));
-        if (f) { const u16 fr[4] = { f, f, f, f }; gte_packet_note_depth(packet + 4, fr, NULL, 4, NOTE_DEPTH_ENTRY); }
+        if (f) { const u16 fr[4] = { f, f, f, f }; dr_notes(q, fr, NULL, NOTE_DEPTH_ENTRY); }
     }
-    return bottom;
 }
 
 /* 80085A94 */
@@ -102,18 +92,17 @@ u32 particle_puff(u32 context, u32 sample, u32 particle)
     GUEST_FRAME(frame, 0x28);
     const s32 age = mem_r16s(particle), lifetime = mem_r16s(particle + 2);
     const s32 index = 10 * age / (lifetime ? lifetime : 1) + 6;
-    const u32 packet = mem_r32(context + K_PACKETS);
     const s32 size = mem_r16s(sample + 6);
     mem_w32(context + K_OFFSET, 0); mem_w32(context + K_CENTER, mem_r32(sample));
     mem_w16(context + K_HEIGHT, size); mem_w16(context + K_WIDTH, size);
     if (size < 8) mem_w32(context + K_ANGLE, 0);
-    particle_quad(context, packet); atlas_frame(packet, index, size);
-    mem_w32(packet + 4, 0x2E838383u);
-    const u32 blend = mem_r32(context + K_BLEND);
-    mem_w16(packet + 14, blend ? 0x4016 : 0x4056);
-    mem_w16(packet + 22, blend ? 0x17u | ((blend & 3u) << 5) : 0x17u);
-    if (!(blend & 1u)) mem_w32(packet + 40, 0xE1000220u);
-    return link_sprite(context, sample, packet, (blend & 1u) ? 9 : 10);
+    const u32 blend = mem_r32(context + K_BLEND), run = gr_pos();
+    GsPoly *q = dr_poly(0x2E838383u);
+    particle_quad(context, q); atlas_frame(q, index, size);
+    q->clut = blend ? 0x4016 : 0x4056;
+    q->tpage = blend ? 0x17u | ((blend & 3u) << 5) : 0x17u;
+    if (!(blend & 1u)) dr_state(0xE1000220u);
+    return link_sprite(context, sample, run);
 }
 
 /* 80085C8C */
@@ -123,7 +112,7 @@ u32 particle_growing_puff(u32 context, u32 sample, u32 particle)
     GUEST_FRAME(frame, 0x18);
     const s32 age = mem_r16s(particle), lifetime = mem_r16s(particle + 2);
     const s32 progress = age * 4096 / (lifetime ? lifetime : 1);
-    const u32 packet = mem_r32(context + K_PACKETS), variant = mem_r32(context + K_VARIANT);
+    const u32 variant = mem_r32(context + K_VARIANT);
     const s32 size = mem_r16s(sample + 6);
     gte_mtc2(25, 6); gte_mtc2(9, 10); gte_mtc2(8, signed_word(progress)); gte_mtc2(26, signed_word(size));
     gte_mtc2(10, signed_word(variant ? 2 * size : size));
@@ -133,15 +122,16 @@ u32 particle_growing_puff(u32 context, u32 sample, u32 particle)
     const s32 grownSize = ((s32)(gte_mfc2(26))), index = ((s32)(gte_mfc2(25)));
     mem_w16(context + K_HEIGHT, grownSize); mem_w16(context + K_WIDTH, grownSize);
     gte_op(0x780010u);
-    const u32 blend = mem_r32(context + K_BLEND);
-    mem_w16(packet + 22, (blend & 1u) ? 0x37u : 0x17u | ((blend & 3u) << 5));
-    if (!(blend & 1u)) mem_w32(packet + 40, 0xE1000220u);
-    link_sprite(context, sample, packet, (blend & 1u) ? 9 : 10);
+    const u32 blend = mem_r32(context + K_BLEND), run = gr_pos();
     if (grownSize < 8) mem_w32(context + K_ANGLE, 0);
-    atlas_frame(packet, index, grownSize); mem_w16(packet + 14, 0x40D6u);
-    mem_w32(packet + 4, gte_mfc2(22));
+    GsPoly *q = dr_poly(gte_mfc2(22));
+    atlas_frame(q, index, grownSize);
+    q->clut = 0x40D6u;
+    q->tpage = (blend & 1u) ? 0x37u : 0x17u | ((blend & 3u) << 5);
     mem_w32(context + K_OFFSET, 0); mem_w32(context + K_CENTER, mem_r32(sample));
-    return particle_quad(context, packet);
+    particle_quad(context, q);
+    if (!(blend & 1u)) dr_state(0xE1000220u);
+    return link_sprite(context, sample, run);
 }
 
 /* 80085EAC */
@@ -150,25 +140,22 @@ u32 particle_splash(u32 context, u32 sample, u32 particle)
     
     GUEST_FRAME(frame, 0x18);
     const s32 age = mem_r16s(particle), lifetime = mem_r16s(particle + 2);
-    const u32 variant = mem_r32(context + K_VARIANT), packet = mem_r32(context + K_PACKETS);
-    mem_w16(packet + 14, ((variant + 260) << 6) | 0x16u);
+    const u32 variant = mem_r32(context + K_VARIANT);
     const s32 index = age * (variant == 3 ? 8 : 6) / (lifetime ? lifetime : 1);
     const u32 textureX = signed_word(index) << 5;
     const u32 textureY = ((s32)(variant)) < 2 ? 0u : variant == 3 ? 64u : 32u;
-    mem_w16(packet + 20, (textureY << 8) | (textureX + 31));
-    mem_w16(packet + 12, (textureY << 8) | textureX);
-    mem_w16(packet + 28, ((textureY + 31) << 8) | textureX);
-    mem_w16(packet + 36, ((textureY + 31) << 8) | (textureX + 31));
-    const u32 blend = mem_r32(context + K_BLEND);
-    mem_w32(packet + 4, mem_r32(context + K_COLOR));
-    mem_w16(packet + 22, (blend & 1u) ? 0x38u : 0x18u | ((blend & 3u) << 5));
-    if (!(blend & 1u)) mem_w32(packet + 40, 0xE1000220u);
-    link_sprite(context, sample, packet, (blend & 1u) ? 9 : 10);
+    const u32 blend = mem_r32(context + K_BLEND), run = gr_pos();
+    GsPoly *q = dr_poly(mem_r32(context + K_COLOR));
+    dr_tex(q, (((variant + 260) << 6) | 0x16u) << 16 | (textureY << 8) | textureX,
+           ((blend & 1u) ? 0x38u : 0x18u | ((blend & 3u) << 5)) << 16 | (textureY << 8) | (textureX + 31),
+           ((textureY + 31) << 8) | textureX, ((textureY + 31) << 8) | (textureX + 31));
     const s32 width = mem_r16s(sample + 6), height = textureY < 64 ? width + (width >> 1) : width;
     mem_w16(context + K_WIDTH, width); mem_w16(context + K_HEIGHT, height);
     mem_w16(context + K_OFFSET, 0); mem_w16(context + K_OFFSET + 2, ((height >> 3) - height) >> 1);
     mem_w32(context + K_CENTER, mem_r32(sample));
-    return particle_quad(context, packet);
+    particle_quad(context, q);
+    if (!(blend & 1u)) dr_state(0xE1000220u);
+    return link_sprite(context, sample, run);
 }
 
 /* 800860A4 */
@@ -177,7 +164,6 @@ u32 particle_pulse(u32 context, u32 sample, u32 particle)
     
     GUEST_FRAME(frame, 0x20);
     const s32 age = mem_r16s(particle), originalLifetime = mem_r16s(particle + 2);
-    const u32 packet = mem_r32(context + K_PACKETS);
     mem_w16(context + 32, (age + originalLifetime) & 2);
     mem_w16(context + 34, ((originalLifetime & 1) << 6) + 128);
     const s32 progress = age * 4096 / (originalLifetime ? originalLifetime : 1);
@@ -197,16 +183,14 @@ u32 particle_pulse(u32 context, u32 sample, u32 particle)
     mem_w16(context + K_WIDTH, width); mem_w16(context + K_HEIGHT, height);
     mem_w16(context + K_OFFSET + 2, ((scaledHeight >> 15) - height) >> 1);
     mem_w16(context + K_OFFSET, 0); mem_w32(context + K_CENTER, mem_r32(sample));
-    mem_w16(packet + 14, 0x40D6u); mem_w16(packet + 22, 0x37u);
     const u32 shift = height < 17 ? 1u : 0u;
     const s32 textureX = mem_r16s(context + 34);
     const s32 left = textureX >> shift, right = ((textureX + 64) >> shift) - 1;
-    mem_w8(packet + 21, 0); mem_w8(packet + 13, 0);
-    mem_w8(packet + 37, (64 >> shift) - 1); mem_w8(packet + 29, (64 >> shift) - 1);
     const bool mirrored = mem_r16s(context + 32) == 0;
-    mem_w8(packet + 28, mirrored ? right : left); mem_w8(packet + 12, mirrored ? right : left);
-    mem_w8(packet + 36, mirrored ? left : right); mem_w8(packet + 20, mirrored ? left : right);
-    mem_w32(packet + 4, gte_mfc2(22));
-    particle_quad(context, packet);
-    return link_sprite(context, sample, packet, 9);
+    const u32 from = (u8)(mirrored ? right : left), to = (u8)(mirrored ? left : right), bottom = ((64u >> shift) - 1) << 8;
+    const u32 run = gr_pos();
+    GsPoly *q = dr_poly(gte_mfc2(22));
+    dr_tex(q, 0x40D60000u | from, 0x00370000u | to, bottom | from, bottom | to);
+    particle_quad(context, q);
+    return link_sprite(context, sample, run);
 }

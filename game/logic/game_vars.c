@@ -20,7 +20,6 @@ bool g_model_fx;
 u32 g_o2x_cursor;
 u32 g_o2x_scroll;
 Exact g_patch_exact[8][4];
-bool g_sun_on_screen;
 double g_terrain_delta[3];
 Exact g_terrain_exact[64];
 bool g_terrain_exact_on;

@@ -2,7 +2,7 @@
  * ports/exe_e/render_helpers.c - translated from upstream AC3-decomp engine/sim/game/ports/exe_e/render_helpers.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
-#include "logic/port.h"
+#include "logic/draw.h"
 
 #define K_SKY_STATE (0x800BCF90u)
 
@@ -42,13 +42,7 @@ u32 projected_glow(u32 context)
     
     gte_mtc2(0, 0);
     gte_mtc2(1, ((u32)(-30)));
-    const u32 packet = mem_r32(context + K_PACKET_CURSOR);
     gte_op(0x180001);
-    mem_w32(packet + 20, 0x0037203Fu);
-    mem_w16(packet + 28, 0x3F20);
-    mem_w32(packet + 12, 0x46562020u);
-    mem_w16(packet + 36, 0x3F3F);
-    mem_w32(packet + 4, 0x2E838383u);
     mem_w32(context + K_PROJECTED_POINT, gte_mfc2(14));
     const s32 depth = wrap_sar(((s32)(gte_mfc2(19))), mem_r32(context + K_DEPTH_SHIFT));
     const u32 scale = gte_cfc2(26) << 3;
@@ -57,27 +51,26 @@ u32 projected_glow(u32 context)
     const Exact centre = g_gte_exact_fifo[2];
     const u32 word = gte_mfc2(14);
     const u32 bucket = mem_r32(context) + 4u * ((u32)(depth >> 3));
-    mem_w32(packet, mem_r32(bucket) | 0x09000000u);
-    ot_link(bucket, packet);
-    mem_w32(context + K_PACKET_CURSOR, packet + 40);
     mem_w16(context + K_PROJECTED_POINT, mem_r16(context + K_PROJECTED_POINT) - ((u32)(size >> 1)));
     mem_w16(context + K_PROJECTED_POINT + 2, mem_r16(context + K_PROJECTED_POINT + 2) - ((u32)(size >> 1)));
-    for (u32 corner = 0; corner < 4; ++corner) {
-        mem_w16(packet + 8 + 8 * corner, mem_r16(context + K_PROJECTED_POINT) + ((corner & 1u) ? size : 0));
-        mem_w16(packet + 10 + 8 * corner, mem_r16(context + K_PROJECTED_POINT + 2) + ((corner & 2u) ? size : 0));
-    }
+    const u32 x = mem_r16(context + K_PROJECTED_POINT), y = mem_r16(context + K_PROJECTED_POINT + 2), run = gr_pos();
+    GsPoly *q = dr_poly(0x2E838383u);
+    dr_xy4(q, dr_pt(x, y), dr_pt(x + size, y), dr_pt(x, y + size), dr_pt(x + size, y + size));
+    dr_tex(q, 0x46562020u, 0x0037203Fu, 0x3F20, 0x3F3F);
     if (centre.ok && centre.vz > 0) {
         const float exact = AC3_MAX(3.0f, ((float)(scale)) /
                                               (((float)(centre.vz)) / ((float)(1u << (mem_r32(context + K_DEPTH_SHIFT) & 31u)))));
         fx_begin(word, &(centre), exact / size);
-        fx_record(packet, packet + 40);
+        fx_records(run);
         fx_end();
     }
+    mem_w32(context + K_PACKET_CURSOR, dr_link(bucket, run, mem_r32(context + K_PACKET_CURSOR)));
     return mem_r16(context + K_PROJECTED_POINT + 2) + ((u32)(size));
 }
 
-/* 8008DE18 */
-u32 beam_quad_corners(u32 packet, u32 work)
+/* 8008DE18: a quad's corners around the two ends of a beam (work + 8, + 12),
+ * each its own half width across it (work + 16, + 20) */
+void beam_corners(uint32_t *xy, u32 work)
 {
     
     GUEST_FRAME(frame, 32);
@@ -87,15 +80,11 @@ u32 beam_quad_corners(u32 packet, u32 work)
     mem_w16(work + 4, 0);
     if (coincident) mem_w16(work, 4096);
     else vector_normal_ss(work, work);
-    u32 result = 0;
     for (u32 end = 0; end < 2; ++end) {
         const u32 point = work + 8 + 4 * end;
         const u32 width = mem_r32(work + 16 + 4 * end);
-        const u32 first = packet + 8 + 16 * end;
         if (!width) {
-            result = mem_r32(point);
-            mem_w32(first + 8, result);
-            mem_w32(first, result);
+            xy[2 * end] = xy[2 * end + 1] = mem_r32(point);
             continue;
         }
         gte_mtc2(8, width);
@@ -108,12 +97,9 @@ u32 beam_quad_corners(u32 packet, u32 work)
             gte_mtc2(9, ((u32)(x)));
             gte_mtc2(10, ((u32)(y)));
             gte_op(0x1A8003E);
-            mem_w16(first + 8 * side, gte_mfc2(25));
-            result = gte_mfc2(26);
-            mem_w16(first + 8 * side + 2, result);
+            xy[2 * end + side] = dr_pt(gte_mfc2(25), gte_mfc2(26));
         }
     }
-    return result;
 }
 
 /* 80090A74 */
@@ -136,14 +122,9 @@ u32 draw_fading_lines(u32 segments, u32 ot, u32 packet)
         const s32 ay = ((s32)(a)) >> 16, by = ((s32)(b)) >> 16;
         if ((ay > 120 && by > 120) || (ay < -120 && by < -120) ||
             (ax > 160 && bx > 160) || (ax < -160 && bx < -160)) continue;
-        mem_w32(packet + 8, a);
-        mem_w32(packet + 16, b);
-        const u32 bucket = ot + 4u * ((u32)((depth + mem_r16s(segment + 10)) >> 4));
-        mem_w32(packet, mem_r32(bucket) | 0x04000000u);
-        ot_link(bucket, packet);
-        mem_w32(packet + 4, gte_mfc2(20));
-        mem_w32(packet + 12, gte_mfc2(21));
-        packet += 20;
+        const u32 run = gr_pos();
+        dr_line(gte_mfc2(20), a, gte_mfc2(21), b);
+        packet = dr_link(ot + 4u * ((u32)((depth + mem_r16s(segment + 10)) >> 4)), run, packet);
     }
     return packet;
 }

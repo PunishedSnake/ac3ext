@@ -2,7 +2,7 @@
  * ports/exe_c/state_helpers.c - translated from upstream AC3-decomp engine/sim/game/ports/exe_c/state_helpers.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
-#include "logic/port.h"
+#include "logic/draw.h"
 
 #define K_WORLD (0x800BCE54u)
 #define K_ENTITIES (0x800BCE5Cu)
@@ -70,12 +70,14 @@ u32 terrain_draw_modes(u32 orderTable, u32 packets)
 {
     
     GUEST_FRAME(frame, 0x18);
-    for (u32 i = 0; i < 6; ++i) mem_w32(FRAME_AT(frame, 4 * i), mem_r32(0x80024580u + 4 * i));
-    u32 indices = mem_r32(mem_r32(K_WORLD) + 0x288);
-    for (u32 i = 0; i < 16; ++i, packets += 24, indices += 2) {
-        const u32 bucket = orderTable + 4u * ((u32)(mem_r16s(indices)));
-        for (size_t _i1 = 0; _i1 < 6; ++_i1) { const u32 word = ((const u32[]){0u, 1u, 3u, 4u, 5u, 2u})[_i1]; mem_w32(packets + 4 * word, mem_r32(FRAME_AT(frame, 4 * word))); }
-        ot_link_chain(bucket, packets, packets);
+    /* each fog band starts with its palettes as loaded: a VRAM copy (its
+     * packet, a constant of the game's) */
+    const u32 source = mem_r32(0x80024580u + 12), dest = mem_r32(0x80024580u + 16), size = mem_r32(0x80024580u + 20);
+    const u32 indices = mem_r32(mem_r32(K_WORLD) + 0x288);
+    for (u32 i = 0; i < 16; ++i) {
+        const u32 run = gr_pos();
+        dr_copy(source, dest, size);
+        packets = dr_link(orderTable + 4u * ((u32)(mem_r16s(indices + 2 * i))), run, packets);
     }
     return packets;
 }

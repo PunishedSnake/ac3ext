@@ -176,11 +176,13 @@ static void on_field(void)
             extern u32 g_near_hit, g_near_miss, g_near_busy, g_near_local_tiles, g_near_retry, g_near_bad;
             rt_log("near cumulative hits %u fills %u pinned %u local materials %u model rejects %u bad %u\n",
                    g_near_hit, g_near_miss, g_near_busy, g_near_local_tiles, g_near_retry, g_near_bad);
-            extern u32 g_hud_runs, g_hud_fallback, g_hud_bad, g_stage_truncated;
+            extern u32 g_hud_runs, g_hud_fallback;
             extern uint32_t g_transfer_direct, g_transfer_stream, g_transfer_lost;
-            rt_log("HUD cumulative runs %u fallback %u bad %u stage truncated %u transfers native %u streamed %u lost %u\n",
-                   g_hud_runs, g_hud_fallback, g_hud_bad, g_stage_truncated,
-                   g_transfer_direct, g_transfer_stream, g_transfer_lost);
+            rt_log("HUD cumulative runs %u fallback %u transfers native %u streamed %u lost %u\n",
+                   g_hud_runs, g_hud_fallback, g_transfer_direct, g_transfer_stream, g_transfer_lost);
+            extern uint32_t g_dl_items[3], g_dl_lost, g_dl_raw, g_dl_pictures, g_dl_peak, g_gr_peak, g_gr_lost;
+            rt_log("draw list cumulative pictures %u items records %u packets %u aircraft %u lost %u raw links %u; most in one: items %u records %u, records lost %u\n",
+                   g_dl_pictures, g_dl_items[0], g_dl_items[1], g_dl_items[2], g_dl_lost, g_dl_raw, g_dl_peak, g_gr_peak, g_gr_lost);
             extern u32 g_detail_hits, g_detail_fills, g_detail_tail, g_detail_checks, g_detail_bad;
             rt_log("terrain detail cumulative hits %u fills %u tail %u checks %u bad %u\n",
                    g_detail_hits, g_detail_fills, g_detail_tail, g_detail_checks, g_detail_bad);
@@ -224,10 +226,10 @@ static void on_field(void)
                 rt_log("land banks: view baked in ticks %u; cumulative limit cuts %u cells past it %u tiles out of view %u unseen faces %u cells without faces %u\n",
                        g_land_window_ticks, g_land_limit_cuts, g_land_limited, g_land_outside, g_land_unseen, g_land_nodata);
                 extern u32 g_own_depth_polys, g_entry_depth_polys, g_patch_polys;
-                extern uint32_t g_notes_refused, g_stage_notes_full, g_guest_own_polys, g_guest_entry_polys, g_guest_notes_lost;
+                extern uint32_t g_notes_refused, g_guest_own_polys, g_guest_entry_polys, g_guest_notes_lost;
                 rt_log("polygon depths cumulative own %u entry %u refused by position %u notes full %u; subdivided ground without packets %u\n",
                        g_own_depth_polys + g_guest_own_polys, g_entry_depth_polys + g_guest_entry_polys, g_notes_refused,
-                       g_stage_notes_full + g_guest_notes_lost, g_patch_polys);
+                       g_guest_notes_lost, g_patch_polys);
                 extern u32 g_land_bake_full, g_land_faces_baked;
                 rt_log("land cliff faces baked %u of 4096, bake full or no memory %u\n", g_land_faces_baked, g_land_bake_full);
                 rt_log("land patches by ring 0/1/2/3 %u/%u/%u/%u quads %u/%u/%u/%u; patching %u us a frame\n",

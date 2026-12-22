@@ -327,27 +327,16 @@ static void second_view(void)
 }
 
 int gte_poly_notes_given(int notes, const uint8_t *frac, const uint16_t *own, const uint32_t *xy, int n, int *fx, int *fy, int *zmax, int *z);
-int gte_packet_take(uint32_t cmd_addr, int n, uint8_t f[4], uint16_t z[4]);
-void gte_stage_begin(void);
-extern uint32_t g_stage_notes_full;
+void dr_notes(GsPoly *q, const u16 *frac, const u16 *z, int kind);   /* (logic/draw_records.c) */
 extern int gte_note_on, gte_subpixel_on;
-/* What a staged polygon knows of its corners against what their whole
+/* What a polygon's producer knows of its corners against what their whole
  * pixels say: another object projected to the same pixel changes nothing */
 static void corner_notes(void)
 {
-    const u32 at = GR_STAGE_BASE + 0x40 + 4;
     const u16 fr[4] = { 0x100 | 0x21, 0x100 | 0x43, 0x100 | 0x65, 0x100 | 0x87 }, z[4] = { 4000, 4100, 4200, 4300 };
-    uint8_t f[4]; uint16_t own[4]; int fx[4], fy[4], tz, vz[4];
-    gte_note_on = gte_subpixel_on = 1;
-    gte_stage_begin();
-    assert(!gte_packet_take(at, 4, f, own));
-    gte_packet_note_depth(at, fr, z, 4, NOTE_DEPTH_OWN);
-    gte_packet_note_depth(at + 0x30, fr, NULL, 4, NOTE_DEPTH_ENTRY);
-    gte_packet_note(at + 0x60, fr, 4);
-    gte_packet_note_depth(at + 0x90, NULL, z, 3, NOTE_DEPTH_OWN);
     const u16 part[4] = { 0x121, 0, 0x165, 0x187 };
-    gte_packet_note(at + 0xC0, part, 4);                                      /* (incomplete: as if none) */
-    gte_packet_note_depth(at + 0xF0, part, z, 4, NOTE_DEPTH_OWN);
+    int fx[4], fy[4], tz, vz[4];
+    gte_note_on = gte_subpixel_on = 1;
     /* corners on pixels where the player's aircraft was projected last, SZ 240 */
     u32 xy[4];
     for (int i = 0; i < 4; ++i) {
@@ -356,38 +345,33 @@ static void corner_notes(void)
         extern void gte_note_vertex(uint32_t key, int fx, int fy);
         gte_note_vertex(xy[i], 9, 9);
     }
-    int k = gte_packet_take(at, 4, f, own);
-    assert(k == (NOTE_FRACTIONS | NOTE_DEPTH_OWN) && !gte_packet_take(at, 4, f, own));
-    for (int i = 0; i < 4; ++i) { f[i] = (u8)fr[i]; own[i] = z[i]; }
-    int r = gte_poly_notes_given(k, f, own, xy, 4, fx, fy, &tz, vz);
-    assert(r == (4 | 0xF0 | 0x100) && tz == -1);
+    GsPoly q = { .n = 4 };
+    #define FOUND(q) gte_poly_notes_given((q).notes, (q).frac, (q).z, xy, (q).n, fx, fy, &tz, vz)
+    dr_notes(&q, fr, z, NOTE_DEPTH_OWN);
+    assert(q.notes == (NOTE_FRACTIONS | NOTE_DEPTH_OWN) && FOUND(q) == (4 | 0xF0 | 0x100) && tz == -1);
     for (int i = 0; i < 4; ++i) assert(vz[i] == z[i] && fx[i] == (fr[i] & 15) && fy[i] == ((fr[i] >> 4) & 15));
-    r = gte_poly_notes_given(k | NOTE_TERRAIN, f, own, xy, 4, fx, fy, &tz, vz);
-    assert((r & 0x200) && tz == 4300);
-    k = gte_packet_take(at + 0x30, 4, f, own);
-    assert(k == (NOTE_FRACTIONS | NOTE_DEPTH_ENTRY));
-    gte_poly_notes_given(k, f, own, xy, 4, fx, fy, &tz, vz);
+    gte_terrain_tag = 1;
+    dr_notes(&q, fr, z, NOTE_DEPTH_OWN);
+    gte_terrain_tag = 0;
+    assert((q.notes & NOTE_TERRAIN) && (FOUND(q) & 0x200) && tz == 4300);
+    dr_notes(&q, fr, NULL, NOTE_DEPTH_ENTRY);
+    assert(q.notes == (NOTE_FRACTIONS | NOTE_DEPTH_ENTRY));
+    FOUND(q);
     for (int i = 0; i < 4; ++i) assert(vz[i] == -1 && fx[i] == (fr[i] & 15));
-    k = gte_packet_take(at + 0x60, 4, f, own);
-    assert(k == NOTE_FRACTIONS);
-    gte_poly_notes_given(k, f, own, xy, 4, fx, fy, &tz, vz);
+    dr_notes(&q, fr, NULL, NOTE_DEPTH_BY_POSITION);
+    assert(q.notes == NOTE_FRACTIONS);
+    FOUND(q);
     for (int i = 0; i < 4; ++i) assert(vz[i] == 0);                            /* (by position: whatever is there) */
-    k = gte_packet_take(at + 0x90, 3, f, own);
-    assert(k == NOTE_DEPTH_OWN);
-    r = gte_poly_notes_given(k, f, own, xy, 3, fx, fy, &tz, vz);
-    assert((r & 15) == 3 && !(r & 0x100));
+    q.n = 3;
+    dr_notes(&q, NULL, z, NOTE_DEPTH_OWN);
+    int r = FOUND(q);
+    assert(q.notes == NOTE_DEPTH_OWN && (r & 15) == 3 && !(r & 0x100));
     for (int i = 0; i < 3; ++i) assert(vz[i] == z[i] && fx[i] == 9);           /* (fractions by position) */
-    assert(!gte_packet_take(at + 0xC0, 4, f, own));
-    assert(gte_packet_take(at + 0xF0, 4, f, own) == NOTE_DEPTH_OWN);
-    /* the next stage starts clean; more polygons than notes: the rest by position, counted */
-    gte_packet_note_depth(at, fr, z, 4, NOTE_DEPTH_OWN);
-    gte_stage_begin();
-    assert(!gte_packet_take(at, 4, f, own));
-    const u32 before = g_stage_notes_full;
-    for (u32 i = 0; i < 3072 + 5; ++i) gte_packet_note_depth(GR_STAGE_BASE + 16 * i + 4, fr, z, 4, NOTE_DEPTH_OWN);
-    assert(g_stage_notes_full == before + 5 && !gte_packet_take(GR_STAGE_BASE + 16 * 3073 + 4, 4, f, own));
-    assert(gte_packet_take(GR_STAGE_BASE + 16 * 3071 + 4, 4, f, own) == (NOTE_FRACTIONS | NOTE_DEPTH_OWN));
-    gte_stage_begin();
+    q.n = 4;
+    dr_notes(&q, part, NULL, NOTE_DEPTH_BY_POSITION);
+    assert(!q.notes);                                                          /* (incomplete: as if none) */
+    dr_notes(&q, part, z, NOTE_DEPTH_OWN);
+    assert(q.notes == NOTE_DEPTH_OWN);
     /* a packet in guest RAM: the same by its address, once, never from a
      * picture more than two lists old, never another packet's */
     extern int gte_poly_notes(uint32_t cmd_addr, const uint32_t *xy, int n, int *fx, int *fy, int *zmax, int *z);
