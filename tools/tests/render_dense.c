@@ -277,6 +277,25 @@ static void tables(void)
     ++g_map_generation;
 }
 
+/* Every setting takes each of its values from AC3EXT.CFG and holds the
+ * others to its range (a mask past 255 values once wrapped to -1) */
+static void setting_values(void)
+{
+    for (int i = 0; i < SETTING_COUNT; ++i) {
+        const int n = k_settings[i].count, def = k_settings[i].def;
+        assert(n > 0 && def < n);
+        const int tries[] = { 0, 1, def, n / 2, n - 1, n, n + 100, -1, -5000, 1 << 20 };
+        for (unsigned t = 0; t < sizeof tries / sizeof tries[0]; ++t) {
+            char line[96];
+            snprintf(line, sizeof line, "%s=%d", k_settings[i].key, tries[t]);
+            assert(settings_parse_line(line));
+            assert(g_setting[i] == AC3_CLAMP(tries[t], 0, n - 1));
+        }
+        g_setting[i] = def;
+    }
+    assert(k_settings[SET_NATIVE_BATCH].count == 16384);
+}
+
 /* The second terrain view (g_second_view): on in the first one's list and
  * arena, up to where the far tiles' tail starts; refused in another picture */
 static void second_view(void)
@@ -756,6 +775,7 @@ static void detail_lifetime(void)
 #include "render_records.h"
 int main(void)
 {
+    setting_values();
     settings_defaults();
     assert(g_setting[SET_RENDER_BATCH] == 127 && !g_setting[SET_SMOOTH_SKY]);
     assert(!g_setting[SET_TEXCACHE]);
