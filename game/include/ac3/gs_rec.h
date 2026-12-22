@@ -20,17 +20,32 @@
 
 #include <stdint.h>
 
+/* What a polygon's producer knew about its corners. What it does not say is
+ * found by the corner's whole-pixel screen position (gte_notes.c), which
+ * gives whatever was projected there last: right for nearly every vertex,
+ * another object's now and then. A producer that has the projection in hand
+ * says so. */
+enum {
+    NOTE_DEPTH_BY_POSITION = 0,
+    NOTE_DEPTH_OWN = 1,         /* z[]: the corners' own depths */
+    NOTE_DEPTH_ENTRY = 2,       /* corners placed around a projected point: its ordering-table entry's depth */
+    NOTE_DEPTH = 3,
+    NOTE_FRACTIONS = 4,         /* frac[] */
+    NOTE_TERRAIN = 8            /* the game's own terrain (the fade at its cut) */
+};
+
 /* op: the primitive's kind and flags (the PS1 command's code: polygons
  * 0x20-0x3F, rectangles 0x60-0x7F). Bits for polygons: 0x10 Gouraud, 0x08
  * quad, 0x04 textured, 0x02 semi-transparent, 0x01 raw texture. */
 typedef struct {
     uint8_t op, n;          /* n: 3 or 4 corners */
     uint16_t clut, tpage;   /* (textured) the CLUT's position (x/16 | y << 6) and the page's bits */
+    uint8_t notes, pad;     /* NOTE_*: which of frac and z are the producer's own */
     uint32_t rgb[4];        /* per corner (one for all unless Gouraud) */
     uint32_t xy[4];         /* y << 16 | x, 11-bit signed, before the drawing offset */
     uint16_t uv[4];         /* (textured) v << 8 | u */
-    uint16_t frac[4];       /* sub-pixel offsets, 0x100 | fx | fy << 4 (1/16 px) per corner, all or none (0: none:
-                               found by position, as for any projected vertex) */
+    uint8_t frac[4];        /* (NOTE_FRACTIONS) sub-pixel offsets, fx | fy << 4 (1/16 px) per corner */
+    uint16_t z[4];          /* (NOTE_DEPTH_OWN) SZ per corner, in the terrain's scale */
 } GsPoly;
 
 typedef struct {
@@ -119,9 +134,9 @@ static inline int gs_rec_from_words(GsRec *r, const uint32_t *w)
     if (op >= 0x20 && op < 0x40) {
         GsPoly *q = &r->poly;
         const int g = (op & 0x10) != 0, tex = (op & 0x04) != 0;
-        r->kind = GR_POLY; r->src = 0; q->op = (uint8_t)op; q->n = (op & 0x08) ? 4 : 3; q->clut = q->tpage = 0;
+        r->kind = GR_POLY; r->src = 0; q->op = (uint8_t)op; q->n = (op & 0x08) ? 4 : 3; q->clut = q->tpage = 0; q->notes = q->pad = 0;
         int k = 0;
-        for (int i = 0; i < 4; i++) { q->rgb[i] = 0; q->xy[i] = 0; q->uv[i] = 0; q->frac[i] = 0; }
+        for (int i = 0; i < 4; i++) { q->rgb[i] = 0; q->xy[i] = 0; q->uv[i] = 0; q->frac[i] = 0; q->z[i] = 0; }
         for (int i = 0; i < q->n; i++) {
             q->rgb[i] = (i == 0 || !g ? w[0] : w[k++]) & 0xFFFFFF;
             if (i == 0) k = 1;

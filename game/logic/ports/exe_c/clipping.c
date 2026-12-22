@@ -108,6 +108,10 @@ u32 terrain_triangle(u32 a, u32 b, u32 c, u32 work)
     mem_w32(packet, mem_r32(mem_r32(work) + 4 * depth) | 0x09000000u);
     ot_link(mem_r32(work) + 4 * depth, packet);
     for (u32 i = 0; i < 3; ++i) mem_w32(packet + 8 + 12 * i, gte_mfc2(12 + i));
-    
+    if (gte_fast_on) {   /* its corners' own fractions and depths (terrain_polygons.c) */
+        u16 fr[3], z[3];
+        for (u32 i = 0; i < 3; ++i) { fr[i] = (u16)gte_value_frac(gte_mfc2(12 + i)); z[i] = (u16)gte_mfc2(17 + i); }
+        gte_packet_note_depth(packet + 4, fr, z, 3, NOTE_DEPTH_OWN);
+    }
     return packet & 0xFFFFFFu;
 }

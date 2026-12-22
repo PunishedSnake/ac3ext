@@ -138,6 +138,30 @@ static void far_mesh_vu(const RasterState *rs, const FarMeshVertV *v, uint32_t n
     ++s_state_epoch;  /* VU emits only PRIM, RGBAQ and XYZ2. */
 }
 
+/* A strip of tile faces read where it lies. Copied (far_mesh_vu) the 8,000
+ * vertices of a canyon were 10,000 qwords, two thirds of the stream buffer,
+ * written by the EE. A piece ends between two quads (every 240th vertex, a
+ * multiple of six and four), so none is repeated and every piece starts on
+ * 16 bytes in both arrays. The colour in a place's fourth word goes to a
+ * component the program does not read. */
+static void far_patch_ref(const FarMeshFrame *f, const FarLandStrip *s)
+{
+    _Static_assert(VUM_MAX % 12 == 0, "a piece of whole quads, 16-byte steps in both arrays");
+    for (uint32_t i = 0; i + 4 <= s->skip; i += VUM_MAX) {
+        const uint32_t left = (uint32_t)s->skip - i, k = left < VUM_MAX ? left : VUM_MAX, n4 = (k + 3) & ~3u;
+        room(3 + 4 + 2);
+        qword *h = &s_pkt[s_cur][s_n];
+        vif_qword(&h[0], VIF_FLUSH, VIF_STCYCL11, VIF_NOP, VIF_UNPACK_V4_32(2, 9));
+        uint32_t *cnt = (uint32_t *)&h[1];
+        cnt[0] = k; cnt[1] = cnt[2] = cnt[3] = 0;
+        h[2].lo = GIF_TAG(k, 1, 1, FAR_MESH_PRIM & 0x7FF, 0, 2); h[2].hi = 0x51;   /* RGBAQ, XYZ2 */
+        s_n += 3;
+        dma_ref(f->arena_bit, s->patch + i, (int)k, VIF_STCYCL(2, 1), VIF_UNPACK(0x6C, k, 0, 16));
+        dma_ref(f->arena_bit, s->c[0] + i, (int)(n4 / 4), VIF_NOP, VIF_UNPACK(0x6E, n4, 1, 17));
+        vif_qword(&s_pkt[s_cur][s_n++], VIF_NOP, VIF_NOP, VIF_NOP, VIF_MSCAL(VU_MESH_PROG));
+    }
+}
+
 /* ---- the land from baked grids, on VU1 (runtime/src/vu/vu1_land.vsm) ----
  * Per strip piece: its numbers (count, the first vertex's place, the GIF
  * tag, where it starts, the steps, the morph), then six REF tags: rows A
@@ -160,7 +184,8 @@ void gsb_far_land(RasterState *rs, const FarLandStrip *st, uint32_t n, const Far
         if (!s->cols) {
             /* The two programs share projection and haze constants.
              * The next land strip restores all of its per-strip data. */
-            far_mesh_vu(rs, s->patch, s->skip, &s->skip, 1, NULL, FAR_MESH_PRIM);
+            if (s->c[0]) far_patch_ref(f, s);
+            else far_mesh_vu(rs, s->patch, s->skip, &s->skip, 1, NULL, FAR_MESH_PRIM);
             continue;
         }
         float col[3];

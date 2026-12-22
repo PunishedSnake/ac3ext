@@ -99,7 +99,8 @@ u32 terrain_draw_tiles(u32 tiles, u32 models, u32 work)
     /* The upstream PC exact-coordinate FIFO is incomplete across the
      * PS2 vertex paths. Use the fixed-point fractions on this port. */
     /* native: whole tiles past the subdivision depth go to VU1 (far_terrain.c) */
-    const int near_vu = gte_terrain_tag && g_native_polys && gte_fast_on && near_vu_begin();
+    extern int g_second_view;
+    const int near_vu = (gte_terrain_tag || g_second_view) && g_native_polys && gte_fast_on && near_vu_begin();
     const s32 proj_h = (s32)read_geom_screen();
     for (u32 tile = tiles;; tile += 12) {
         const u32 flags = mem_r32(tile + 8);

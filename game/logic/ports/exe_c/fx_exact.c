@@ -65,7 +65,7 @@ void fx_record(u32 from, u32 to)
                 /* words: c v (uv) v (uv)... or, Gouraud, c v (uv) c v (uv)...: vertex v at 1 + v * stride */
                 u16 f[4];
                 for (u32 v = 0; v < n; ++v) f[v] = corner_frac(mem_r32(cmd + 4 * (1 + v * stride)));
-                gte_packet_note(cmd, f, (int)n);
+                gte_packet_note_depth(cmd, f, NULL, (int)n, NOTE_DEPTH_ENTRY);   /* (placed corners: no depth of their own) */
                 i += g ? n * stride : 1 + n * stride;
             } else {
                 ++i;

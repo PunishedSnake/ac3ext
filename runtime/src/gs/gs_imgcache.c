@@ -778,7 +778,13 @@ static int imgc_poly(const RasterState *rs, const PrimState *p, const int *u, co
     out->th_log = g->th_log;
     out->tex0 = (page_tex0 & ~((1ull << 34) - 1)) |
                 (GS_SET_TEX0(blk, g->tbw, psm, g->tw_log, g->th_log, 0, 0, 0, 0, 0, 0, 0) & ((1ull << 34) - 1));
-    *clamp = GS_SET_CLAMP(2, 2, 0, g->w * per - 1, 0, g->h - 1);
+    /* clamped to the rectangle asked for, not to the image that happens to
+     * hold it (imgc_entry takes any larger one already loaded, img_hint_lookup
+     * only the exact one): the filter at the rectangle's edge read the
+     * neighbour in the one and not in the other, and five pixels of the
+     * altitude scale followed the cache's history (render_recovery 4). */
+    const int cu = (mm->rx - g->x) * per, cv = mm->ry - g->y;
+    *clamp = GS_SET_CLAMP(2, 2, cu, cu + mm->rw * per - 1, cv, cv + mm->rh - 1);
     return 1;
 }
 

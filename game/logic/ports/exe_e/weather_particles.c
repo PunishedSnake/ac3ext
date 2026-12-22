@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "logic/settings.h"
 
 #define K_VIEW (G_SCRATCH + 28)
 #define K_VERTEX (G_SCRATCH + 60)
@@ -205,6 +206,29 @@ void draw_snow_flakes(void)
     restore_view(); gte_ctc2(7, 0);
 }
 
+/* The farthest entry an effect with its own depth may take. On the PS1 what
+ * is past the table's end goes into the last entry, the sky's, before all
+ * terrain (which ends at 16384). With depth tested that entry is a backdrop:
+ * a patch of the water's shine hid behind every bank there and came out in
+ * front of them one entry nearer, one picture this, the next that. The last
+ * entry of the world keeps the depth test. */
+u32 effect_slot(u32 slot) { return AC3_MIN(slot, g_own_depth && g_setting[SET_ZBUFFER] && gte_fast_on ? 4093u : 4094u); }
+
+/* The patches lie on the ground plane: level land at that height is drawn
+ * over them (on the PS1 always: their entry is twice their depth). A little
+ * farther than they are: no contest of equal depths. */
+static u16 fleck_z(u32 sz) { return (u16)AC3_MIN(sz + (sz >> 5) + 8, 65535u); }
+
+/* A patch leaves the 16384-unit box on one side and comes back on the other;
+ * only ahead does its depth fade it. At the box's sides it faded nothing: on
+ * a wide picture it vanished in view. The last 1024 units of the box fade. */
+static s32 fleck_edge_fade(u32 x, u32 z)
+{
+    const s32 ax = AC3_ABS((s16)x), az = AC3_ABS((s16)z);
+    const s32 in = 8192 - AC3_MAX(ax, az);
+    return in >= 1024 ? 0 : 4096 - 4 * in;
+}
+
 /* 8008F580 */
 void draw_large_flecks(void)
 {
@@ -228,8 +252,11 @@ void draw_large_flecks(void)
         mem_w16(K_VERTEX + 4, ((position.z + ((u32)(shifted))) & 16383) - 8192);
         const s32 depth = ((s32)(gte_mfc2(19))); mem_w32(K_SCREEN, gte_mfc2(14));
         if (depth <= 0 || AC3_ABS(mem_r16s(K_SCREEN + 2)) >= 161 || AC3_ABS(mem_r16s(K_SCREEN)) >= 251) continue;
-        const s32 fade = depth < 2192 ? 2 * (2192 - depth) : (depth - 4415) >> 2;
+        s32 fade = depth < 2192 ? 2 * (2192 - depth) : (depth - 4415) >> 2;
+        const bool own = g_own_depth && gte_fast_on;
+        if (own) fade = AC3_MAX(fade, fleck_edge_fade(old_x, old_z));
         if (fade >= 4097) continue;
+        const u32 corner_frac = own ? gte_value_frac(mem_r32(K_SCREEN)) : 0;
         gte_mtc2(1, mem_r32(K_VERTEX + 20)); gte_mtc2(2, mem_r32(K_VERTEX + 16));
         gte_mtc2(3, mem_r32(K_VERTEX + 12)); gte_mtc2(4, mem_r32(K_VERTEX + 16)); gte_mtc2(5, mem_r32(K_VERTEX + 20));
         mem_w32(packet + 8, mem_r32(K_SCREEN)); gte_op(0x280030u);
@@ -239,8 +266,28 @@ void draw_large_flecks(void)
         mem_w8(packet + 12, left); mem_w8(packet + 28, left); mem_w8(packet + 20, right); mem_w8(packet + 36, right);
         mem_w8(packet + 13, top); mem_w8(packet + 21, top); mem_w8(packet + 29, bottom); mem_w8(packet + 37, bottom);
         mem_w16(packet + 14, 0x4ED6); mem_w16(packet + 22, 57);
-        const u32 ot = mem_r32(G_SCRATCH) + 4 * AC3_MIN(depth >> 2, 4094);
+        /* The game's entry is twice the patch's depth: whatever lies within
+         * twice its distance is drawn over it. On the river that is the
+         * walls' reflection, quad by quad: a patch came out from under one as
+         * the camera closed in, or as the reflection's palette band moved,
+         * and went under the next. With its own depth tested it is filed at
+         * its nearest corner, less the entries a ground quad's own depth may
+         * lie before its far side: after everything behind it, always. */
+        u32 slot = (u32)depth >> 2;
+        if (own && g_setting[SET_ZBUFFER]) {
+            u32 nearest = (u32)depth;
+            for (u32 k = 17; k < 20; ++k) nearest = AC3_MIN(nearest, gte_mfc2(k));
+            slot = AC3_MAX((s32)(nearest >> 3) - 200, 64);
+        }
+        const u32 ot = mem_r32(G_SCRATCH) + 4 * effect_slot(slot);
         if (((s32)(gte_mfc2(19))) <= 0) continue;
+        if (own) {
+            /* (a corner behind the eye lands anywhere: such a patch flashed across the picture) */
+            if (!gte_mfc2(17) || !gte_mfc2(18)) continue;
+            const u16 fr[4] = { (u16)corner_frac, (u16)gte_value_frac(gte_mfc2(13)), (u16)gte_value_frac(gte_mfc2(12)), (u16)gte_value_frac(gte_mfc2(14)) };
+            const u16 vz[4] = { fleck_z((u32)depth), fleck_z(gte_mfc2(18)), fleck_z(gte_mfc2(17)), fleck_z(gte_mfc2(19)) };
+            gte_packet_note_depth(packet + 4, fr, vz, 4, NOTE_DEPTH_OWN);
+        }
         mem_w32(packet, mem_r32(ot) | 0x09000000u); ot_link(ot, packet);
         mem_w32(packet + 24, gte_mfc2(12)); mem_w32(packet + 16, gte_mfc2(13)); mem_w32(packet + 32, gte_mfc2(14));
         if (fade > 0) { gte_mtc2(8, fade); gte_op(0x780010u); mem_w32(packet + 4, gte_mfc2(22)); }

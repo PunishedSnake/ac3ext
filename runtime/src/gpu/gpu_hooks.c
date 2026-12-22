@@ -172,6 +172,10 @@ typedef struct {
 } NearList;
 static void register_ground(uint32_t base);
 static NearList s_nears[2];             /* one per ordering-table buffer */
+/* a slot's top bit: a tile without GROUND DETAIL (the terrain's second view) */
+#define NEAR_SLOT 0x7FFFu
+#define NEAR_PLAIN 0x8000u
+static inline uint32_t near_slot(uint32_t s) { return (s & NEAR_SLOT) > 4093u ? 4093u : s & NEAR_SLOT; }
 
 void display_near_vu(uint32_t ot_entry, const FarVuFrame *frame, const FarVuTile *tiles, const uint16_t *slots, uint32_t n)
 {
@@ -185,10 +189,10 @@ void display_near_vu(uint32_t ot_entry, const FarVuFrame *frame, const FarVuTile
     register_ground(base);
     /* Already ordered lists (including a single palette) need no scatter. */
     uint32_t prefix = 1;
-    while (prefix < n && slots[prefix] <= slots[prefix - 1]) ++prefix;
+    while (prefix < n && near_slot(slots[prefix]) <= near_slot(slots[prefix - 1])) ++prefix;
     if (prefix == n) {
         memcpy(nl->tiles, tiles, n * sizeof *tiles);
-        for (uint32_t i = 0; i < n; ++i) nl->slot[i] = slots[i] > 4093 ? 4093 : slots[i];
+        for (uint32_t i = 0; i < n; ++i) nl->slot[i] = (uint16_t)(near_slot(slots[i]) | (slots[i] & NEAR_PLAIN));
         nl->n = n;
         s_hooks = 1;
         return;
@@ -197,20 +201,20 @@ void display_near_vu(uint32_t ot_entry, const FarVuFrame *frame, const FarVuTile
      * could strand an earlier palette behind a lower slot in the same bin. */
     uint16_t order[NEAR_MAX], count[64] = {0}, high[64] = {0};
     for (uint32_t i = 0; i < n; i++) {
-        const uint32_t sl = slots[i] > 4093u ? 4093u : slots[i];
+        const uint32_t sl = near_slot(slots[i]);
         count[63 - (sl & 63)]++;
         high[63 - (sl >> 6)]++;
     }
     for (int b = 1; b < 64; b++) count[b] += count[b - 1];
     for (uint32_t i = n; i-- > 0;) {
-        const uint32_t sl = slots[i] > 4093u ? 4093u : slots[i];
+        const uint32_t sl = near_slot(slots[i]);
         order[--count[63 - (sl & 63)]] = (uint16_t)i;
     }
     for (int b = 1; b < 64; b++) high[b] += high[b - 1];
     for (uint32_t j = n; j-- > 0;) {
-        const uint32_t i = order[j], sl = slots[i] > 4093u ? 4093u : slots[i];
+        const uint32_t i = order[j], sl = near_slot(slots[i]);
         const uint32_t at = --high[63 - (sl >> 6)];
-        nl->tiles[at] = tiles[i]; nl->slot[at] = (uint16_t)sl;
+        nl->tiles[at] = tiles[i]; nl->slot[at] = (uint16_t)(sl | (slots[i] & NEAR_PLAIN));
     }
     nl->n = n;
     if (n) s_hooks = 1;
@@ -222,17 +226,21 @@ static void near_flush(NearList *nl, int slot)
 #ifdef AC3_GS
     /* Leave the cursor pending across temporary non-world/fade states.
      * The next world entry (or the final pre-HUD flush) retries it. */
-    if (nl->next >= nl->n || (int)nl->slot[nl->next] < slot) return;
+    if (nl->next >= nl->n || (int)near_slot(nl->slot[nl->next]) < slot) return;
     int gsb_vu_far_ready(void);
     if (!gsb_vu_far_ready()) return;
 #endif
     const uint32_t first = nl->next;
-    while (nl->next < nl->n && (int)nl->slot[nl->next] >= slot) nl->next++;
+    while (nl->next < nl->n && (int)near_slot(nl->slot[nl->next]) >= slot) nl->next++;
 #ifdef AC3_GS
     if (nl->next > first) {
         void gsb_vu_far_near(int near);
-        gsb_vu_far_near(1);   /* (the near ground: GROUND DETAIL, gs_detail.c) */
-        gsb_vu_far(&s_rs, nl->frame, &nl->tiles[first], (int)(nl->next - first));
+        for (uint32_t at = first; at < nl->next; ) {
+            const uint32_t plain = nl->slot[at] & NEAR_PLAIN, from = at;
+            while (at < nl->next && (nl->slot[at] & NEAR_PLAIN) == plain) ++at;
+            gsb_vu_far_near(plain ? 2 : 1);   /* (1, the near ground: GROUND DETAIL, gs_detail.c) */
+            gsb_vu_far(&s_rs, nl->frame, &nl->tiles[from], (int)(at - from));
+        }
         gsb_vu_far_near(0);
     }
 #endif

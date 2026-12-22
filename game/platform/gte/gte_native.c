@@ -24,31 +24,78 @@ void gte_rtpt_group(const uint32_t g[5], uint32_t out[7]);
 static struct { uint32_t addr; uint8_t gen, n; uint8_t f[4]; } s_pkt_frac[1 << PKT_BITS];
 
 /* Staged packets' notes (ac3/gs_rec.h): one slot per 16 bytes of the stage
- * (a polygon command is at least that long, so no two share one), stamped
- * with the stage (gte_stage_begin): no collisions, nothing from an older
- * stage. The table above keys by the address modulo 64 KB, and the stage's
- * packets 64 KB apart took each other's notes. */
+ * (a polygon command is at least that long, so no two share one). A slot
+ * holds the number of its note in this stage's list, and the note its slot:
+ * no collisions, nothing from an older stage. The table above keys by the
+ * address modulo 64 KB, and the stage's packets 64 KB apart took each
+ * other's notes.
+ *
+ * A note also says where the corners' depth comes from (NOTE_DEPTH_*).
+ * Found by screen position alone, a corner got the depth of whatever was
+ * projected last to the same whole pixel: in Ghosts of the Past one to four
+ * corners a picture of the water's glints took the player's own aircraft's
+ * or a wall's depth, and the glint sank behind a bank or came out in front
+ * of it for that one picture. */
 #include "ac3/gs_rec.h"
-static struct { uint8_t stamp, n; uint8_t f[4]; } s_stage_frac[GR_STAGE_SIZE / 16];
-static uint8_t s_stage_stamp = 1;
-void gte_stage_begin(void)
+#define STAGE_NOTES 3072
+typedef struct { uint16_t slot; uint8_t n, kind; uint8_t f[4]; uint16_t z[4]; } StageNote;
+static uint16_t s_stage_at[GR_STAGE_SIZE / 16];
+static StageNote s_stage_note[STAGE_NOTES];
+static uint32_t s_stage_notes;
+uint32_t g_stage_notes_full;    /* polygons not noted: no room (by position, as before) */
+void gte_stage_begin(void) { s_stage_notes = 0; }
+void gte_packet_note(uint32_t cmd_addr, const uint16_t *frac, int n);
+static inline int stage_slot(uint32_t a) { return (a >> 24) == (GR_STAGE_BASE >> 24) && (a & 0xFFFFFF) < GR_STAGE_SIZE ? (int)((a & 0xFFFFFF) >> 4) : -1; }
+static inline StageNote *stage_find(int k)
 {
-    if (!++s_stage_stamp) {
-        memset(s_stage_frac, 0, sizeof s_stage_frac);
-        s_stage_stamp = 1;
+    const uint32_t i = s_stage_at[k];
+    return i < s_stage_notes && s_stage_note[i].slot == k ? &s_stage_note[i] : 0;
+}
+/* a staged polygon's notes: its fractions (NULL or incomplete: found by
+ * position) and its depths (kind, ac3/gs_rec.h) */
+static void stage_note(int k, const uint16_t *frac, const uint16_t *z, int n, int kind)
+{
+    int have = frac != 0;
+    for (int i = 0; have && i < n; i++) if (!(frac[i] & 0x100)) have = 0;
+    StageNote *e = stage_find(k);
+    if (!have && kind == NOTE_DEPTH_BY_POSITION) { if (e) e->n = 0; return; }
+    if (!e) {
+        if (s_stage_notes >= STAGE_NOTES) { ++g_stage_notes_full; return; }
+        s_stage_at[k] = (uint16_t)s_stage_notes;
+        e = &s_stage_note[s_stage_notes++];
+        e->slot = (uint16_t)k;
+    }
+    e->n = (uint8_t)n;
+    e->kind = (uint8_t)(kind | (have ? NOTE_FRACTIONS : 0) | (gte_terrain_tag ? NOTE_TERRAIN : 0));
+    for (int i = 0; i < n; i++) {
+        e->f[i] = have ? (uint8_t)frac[i] : 0;
+        e->z[i] = kind == NOTE_DEPTH_OWN ? z[i] : 0;
     }
 }
-static inline int stage_slot(uint32_t a) { return (a >> 24) == (GR_STAGE_BASE >> 24) && (a & 0xFFFFFF) < GR_STAGE_SIZE ? (int)((a & 0xFFFFFF) >> 4) : -1; }
+/* The polygon's own depths (SZ, terrain's scale), or none to be had
+ * (NOTE_DEPTH_ENTRY: corners placed around a projected point): staged
+ * packets only, others keep the lookup by position. */
+void gte_packet_note_depth(uint32_t cmd_addr, const uint16_t *frac, const uint16_t *z, int n, int kind)
+{
+    const int k = stage_slot(cmd_addr);
+    if (k >= 0) stage_note(k, frac, z, n, kind);
+    else if (frac) gte_packet_note(cmd_addr, frac, n);
+}
+/* a staged polygon's notes, taken (its address is used again next stage):
+ * NOTE_* bits, 0 none */
+int gte_packet_take(uint32_t cmd_addr, int n, uint8_t f[4], uint16_t z[4])
+{
+    const int k = stage_slot(cmd_addr);
+    StageNote *e = k >= 0 ? stage_find(k) : 0;
+    if (!e || e->n < n) return 0;
+    for (int i = 0; i < n; i++) { f[i] = e->f[i]; z[i] = e->z[i]; }
+    e->n = 0;
+    return e->kind;
+}
 void gte_packet_note(uint32_t cmd_addr, const uint16_t *frac, int n)
 {
     {   const int k = stage_slot(cmd_addr);
-        if (k >= 0) {
-            s_stage_frac[k].stamp = 0;
-            for (int i = 0; i < n; i++) if (!(frac[i] & 0x100)) return;
-            s_stage_frac[k].stamp = s_stage_stamp; s_stage_frac[k].n = (uint8_t)n;
-            for (int i = 0; i < n; i++) s_stage_frac[k].f[i] = (uint8_t)frac[i];
-            return;
-        }
+        if (k >= 0) { stage_note(k, frac, 0, n, NOTE_DEPTH_BY_POSITION); return; }
     }
     cmd_addr &= 0x00FFFFFFu;
     const uint32_t h = (cmd_addr >> 2) & ((1u << PKT_BITS) - 1);
@@ -57,26 +104,6 @@ void gte_packet_note(uint32_t cmd_addr, const uint16_t *frac, int n)
     s_pkt_frac[h].gen = subpx_gen;
     s_pkt_frac[h].n = (uint8_t)n;
     for (int i = 0; i < n; i++) s_pkt_frac[h].f[i] = (uint8_t)frac[i];
-}
-
-/* 1 and the fractions (1/16 px) for vertex i of the polygon whose first
- * command word is at cmd_addr, if noted for the list being drawn. */
-int gte_packet_frac(uint32_t cmd_addr, int i, int *fx, int *fy)
-{
-    {   const int k = stage_slot(cmd_addr);
-        if (k >= 0) {
-            if (!gte_subpixel_on || s_stage_frac[k].stamp != s_stage_stamp || i >= s_stage_frac[k].n) return 0;
-            *fx = s_stage_frac[k].f[i] & 15; *fy = s_stage_frac[k].f[i] >> 4;
-            return 1;
-        }
-    }
-    cmd_addr &= 0x00FFFFFFu;
-    const uint32_t h = (cmd_addr >> 2) & ((1u << PKT_BITS) - 1);
-    if (!gte_subpixel_on || s_pkt_frac[h].addr != cmd_addr || (uint8_t)(subpx_gen - s_pkt_frac[h].gen) > 2 || i >= s_pkt_frac[h].n)
-        return 0;
-    *fx = s_pkt_frac[h].f[i] & 15;
-    *fy = s_pkt_frac[h].f[i] >> 4;
-    return 1;
 }
 
 #ifdef _EE
@@ -263,15 +290,26 @@ uint32_t gte_value_frac(uint32_t xy)
  * Returns how many vertices have fractions, with a mask of which (bits 4-7),
  * 0x100 when they came from the packet side channel and 0x200 when one is a
  * terrain vertex. */
-/* the same with the fractions given (a draw record's own: 0x100 | fx | fy << 4
- * per corner, all or none), as the packet side channel gives them */
-int gte_poly_notes_given(const uint16_t *given, const uint32_t *xy, int n, int *fx, int *fy, int *zmax, int *z)
+/* the same for a draw record (ac3/gs_rec.h), which carries what its producer
+ * knew: fractions (1/16 px, fx | fy << 4), depths, or that it has no depth of
+ * its own (its entry's is used). Only what it does not say is found by
+ * position. */
+int gte_poly_notes_given(int notes, const uint8_t *frac, const uint16_t *own, const uint32_t *xy, int n, int *fx, int *fy, int *zmax, int *z)
 {
     int found = 0, zm = 0, all_terrain = 1, any_terrain = 0, mask = 0;
-    int by_packet = gte_subpixel_on;
-    for (int i = 0; i < n; i++) if (!(given[i] & 0x100)) by_packet = 0;
+    const int by_packet = gte_subpixel_on && (notes & NOTE_FRACTIONS);
+    const int depth = notes & NOTE_DEPTH;
     if (by_packet)
-        for (int i = 0; i < n; i++) { fx[i] = given[i] & 15; fy[i] = (given[i] >> 4) & 15; }
+        for (int i = 0; i < n; i++) { fx[i] = frac[i] & 15; fy[i] = frac[i] >> 4; }
+    if (by_packet && depth) {
+        for (int i = 0; i < n; i++) {
+            z[i] = depth == NOTE_DEPTH_OWN ? own[i] : -1;
+            if (z[i] > zm) zm = z[i];
+        }
+        const int land = depth == NOTE_DEPTH_OWN && (notes & NOTE_TERRAIN);
+        *zmax = land ? zm : -1;
+        return n | 0xF0 | 0x100 | (land ? 0x200 : 0);
+    }
     for (int i = 0; i < n; i++) {
         const SubpxNote *e = subpx_find(xy[i]);
         const int hit = e != 0;
@@ -280,17 +318,13 @@ int gte_poly_notes_given(const uint16_t *given, const uint32_t *xy, int n, int *
         if (hit && e->terrain) { any_terrain = 1; if (e->z > zm) zm = e->z; }
         else all_terrain = 0;
     }
+    if (depth) {
+        all_terrain = depth == NOTE_DEPTH_OWN && (notes & NOTE_TERRAIN);
+        any_terrain = all_terrain; zm = 0;
+        for (int i = 0; i < n; i++) { z[i] = depth == NOTE_DEPTH_OWN ? own[i] : -1; if (z[i] > zm) zm = z[i]; }
+    }
     *zmax = all_terrain ? zm : -1;
     return (by_packet ? n | 0xF0 | 0x100 : found | mask << 4) | any_terrain << 9;
-}
-/* the note of the polygon at cmd_addr is taken (a staged packet's, read
- * into its record: the address is used again next stage) */
-void gte_packet_forget(uint32_t cmd_addr)
-{
-    { const int k = stage_slot(cmd_addr); if (k >= 0) { s_stage_frac[k].stamp = 0; return; } }
-    cmd_addr &= 0x00FFFFFFu;
-    const uint32_t h = (cmd_addr >> 2) & ((1u << PKT_BITS) - 1);
-    if (s_pkt_frac[h].addr == cmd_addr) s_pkt_frac[h].addr = 0;
 }
 int gte_poly_notes(uint32_t cmd_addr, const uint32_t *xy, int n, int *fx, int *fy, int *zmax, int *z)
 {

@@ -93,8 +93,11 @@ void world_pass(void)
         /* terrain fade (option): the renderer fades tiles in near the cut */
         if (main) display_terrain_fade(g_terrain_fade ? cut : 0);   /* (into the far tiles or mesh behind) */
         gte_terrain_tag = main;
+        extern int g_second_view;
+        g_second_view = !main;
         { ZONE(Z_TERRAIN); mem_w32(w + 20, terrain_draw(w + 580, tiles, mem_r32(w + 16) + 4, mem_r32(w + 20))); }
         gte_terrain_tag = 0;
+        g_second_view = 0;
         g_terrain_near_cut = 28673;
         if (main) WORLD_MARK(0);
         if (rings) { ZONE(Z_FAR); far_terrain(pos, rings, cut); }

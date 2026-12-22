@@ -93,7 +93,7 @@ void platform_settings_apply(void)
     /* A/B the same ELF, without changing user-facing quality settings. */
     extern int g_detail_context_cache, g_vu_wide_groups, g_vu_join_local;
     extern int g_near_wide, g_detail_wide, g_detail_neutral, g_vu_material_delta, g_light_list_cache;
-    extern int g_ordered_queue, g_land_topology, g_mip_lanes, g_compact_spans, g_land_rules, g_mip_stable;
+    extern int g_ordered_queue, g_land_topology, g_mip_lanes, g_compact_spans, g_land_rules, g_mip_stable, g_own_depth, g_land_banks, g_second_vu;
     const int recovery = g_setting[SET_RENDER_RECOVERY];
     extern int g_land_recovery, g_texture_recovery;
     extern int g_vu_remap, g_native_images;
@@ -110,6 +110,12 @@ void platform_settings_apply(void)
      * and patches, 64 the mip lanes, both as at cd731a4) */
     g_land_rules = !(native & 32);
     g_mip_stable = !(native & 64);
+    /* (128, 256: as at 214310b: 128 depths of staged polygons by screen
+     * position and the water's far patches behind the land, 256 the far
+     * land's banks; 512 the terrain's second view on the EE) */
+    g_own_depth = !(native & 128);
+    g_land_banks = !(native & 256);
+    g_second_vu = !(native & 512);
     g_land_topology = !!(native & 2);
     g_ordered_queue = !!(native & 8);
     g_compact_spans = !!(native & 4);

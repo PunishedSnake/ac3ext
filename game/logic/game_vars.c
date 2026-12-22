@@ -85,6 +85,8 @@ __attribute__((weak)) int display_far_vu_ok(void) { return 0; }
 __attribute__((weak)) void display_near_vu(u32 ot_entry, const FarVuFrame *frame, const FarVuTile *tiles, const u16 *slots, u32 n)
 { (void)ot_entry; (void)frame; (void)tiles; (void)slots; (void)n; }
 __attribute__((weak)) u32 display_texel(u32 tpage, u32 clut, u32 u, u32 v) { (void)tpage; (void)clut; (void)u; (void)v; return 0x808080u; }
+__attribute__((weak)) void display_palette(u32 clut, u32 out[16]) { (void)clut; for (int i = 0; i < 16; ++i) out[i] = 0x808080u; }
+__attribute__((weak)) u32 display_index4(u32 tpage, u32 u, u32 v) { (void)tpage; (void)u; (void)v; return 1; }
 __attribute__((weak)) void display_far_mesh_frame(u32 ot_entry, const FarMeshFrame *f) { (void)ot_entry; (void)f; }
 __attribute__((weak)) int display_far_mesh_vu_ok(void) { return 0; }
 __attribute__((weak)) void display_far_mesh(u32 ot_entry, const FarMeshVert *vs, u32 nv, const u16 *strips, u32 nstrips)
@@ -92,6 +94,8 @@ __attribute__((weak)) void display_far_mesh(u32 ot_entry, const FarMeshVert *vs,
 __attribute__((weak)) void display_far_vu(u32 ot_base, u32 ot_entry, const FarVuFrame *frame, const FarVuTile *tiles, u32 n)
 { (void)ot_base; (void)ot_entry; (void)frame; (void)tiles; (void)n; }
 __attribute__((weak)) void gte_packet_note(u32 cmd_addr, const u16 *frac, int n) { (void)cmd_addr; (void)frac; (void)n; }
+__attribute__((weak)) void gte_packet_note_depth(u32 cmd_addr, const u16 *frac, const u16 *z, int n, int kind)
+{ (void)z; (void)kind; if (frac) gte_packet_note(cmd_addr, frac, n); }
 __attribute__((weak)) void display_hud_hint(u32 ot_entry, s32 x, s32 y, s32 w, s32 h, s32 squeeze)
 {
     (void)ot_entry; (void)x; (void)y; (void)w; (void)h; (void)squeeze;

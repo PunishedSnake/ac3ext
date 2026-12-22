@@ -90,7 +90,7 @@ u32 particle_quad(u32 context, u32 packet)
     const u32 bottom = signed_word(wrap_add(centerY, upperY)); mem_w16(packet + 34, bottom);
     if (gte_fast_on) {   /* native: whole-pixel offsets from the projected centre share its fraction */
         const u16 f = (u16)gte_value_frac(mem_r32(context + K_CENTER));
-        if (f) { const u16 fr[4] = { f, f, f, f }; gte_packet_note(packet + 4, fr, 4); }
+        if (f) { const u16 fr[4] = { f, f, f, f }; gte_packet_note_depth(packet + 4, fr, NULL, 4, NOTE_DEPTH_ENTRY); }
     }
     return bottom;
 }

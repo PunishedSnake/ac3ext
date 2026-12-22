@@ -210,6 +210,13 @@ static void on_field(void)
                        g_land_lower, g_land_hidden, g_land_fold_tests, g_land_fold_partial, g_land_skirt, g_land_steep);
                 extern u32 g_land_bake_ticks, g_land_bake_peak, g_land_warmed;
                 rt_log("land cumulative bake ticks %u peak bake us %u, other models summed up after %u\n", g_land_bake_ticks, g_land_bake_peak / 295, g_land_warmed);
+                extern u32 g_land_window_ticks, g_land_limit_cuts, g_land_limited, g_land_outside, g_land_unseen, g_land_nodata;
+                rt_log("land banks: view baked in ticks %u; cumulative limit cuts %u cells past it %u tiles out of view %u unseen faces %u cells without faces %u\n",
+                       g_land_window_ticks, g_land_limit_cuts, g_land_limited, g_land_outside, g_land_unseen, g_land_nodata);
+                extern u32 g_own_depth_polys, g_entry_depth_polys;
+                extern uint32_t g_notes_refused, g_stage_notes_full;
+                rt_log("polygon depths cumulative own %u entry %u refused by position %u notes full %u\n",
+                       g_own_depth_polys, g_entry_depth_polys, g_notes_refused, g_stage_notes_full);
                 extern u32 g_land_bake_full, g_land_faces_baked;
                 rt_log("land cliff faces baked %u of 4096, bake full or no memory %u\n", g_land_faces_baked, g_land_bake_full);
                 rt_log("land patches by ring 0/1/2/3 %u/%u/%u/%u quads %u/%u/%u/%u; patching %u us a frame\n",

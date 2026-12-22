@@ -22,7 +22,8 @@
 int gsb_vu_far_ok(void) { return g_gs_perspective && g_gs_zbuffer; }
 static int s_vuf_near;                   /* these are the near ground's tiles (TERRAIN DRAW VU1) */
 static int s_vuf_dblk = -1;               /* GROUND DETAIL's texture for this batch, -1: none */
-void gsb_vu_far_near(int near) { s_vuf_near = near; }
+static int s_vuf_plain;                  /* (of the second terrain view: no ground detail) */
+void gsb_vu_far_near(int near) { s_vuf_near = near != 0; s_vuf_plain = near == 2; }
 
 #define VUF_CONSTS 13
 #define VUF_MAT0   13
@@ -377,7 +378,7 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
     }
     /* GROUND DETAIL on the near ground (gs_detail.c): context 1, and the
      * detail strip's tag and k for vu1_far.vsm (600, 601) */
-    s_vuf_dblk = s_vuf_near ? detail_block() : -1;
+    s_vuf_dblk = s_vuf_near && !s_vuf_plain ? detail_block() : -1;
     if (s_vuf_dblk >= 0) {
         const int k = detail_lod();
         if (g_detail_neutral && s_neutral_level < DETAIL_LEVELS &&

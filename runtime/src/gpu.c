@@ -42,6 +42,21 @@ uint32_t display_texel(uint32_t tpage, uint32_t clut, uint32_t u, uint32_t v)
     if (!p) return 1u << 24;
     return ((p & 31u) << 3) | (((p >> 5) & 31u) << 11) | (((p >> 10) & 31u) << 19);
 }
+/* the sixteen colours at clut as display_texel gives them, and one texel's
+ * index in a 4-bit page: what a caller that samples many texels of a quad
+ * needs once and every time */
+void display_palette(uint32_t clut, uint32_t out[16])
+{
+    const int cx = (int)(clut & 63) * 16, cy = (int)((clut >> 6) & 511);
+    for (int i = 0; i < 16; i++) {
+        const uint16_t p = vram_px(cx + i, cy);
+        out[i] = !p ? 1u << 24 : ((p & 31u) << 3) | (((p >> 5) & 31u) << 11) | (((p >> 10) & 31u) << 19);
+    }
+}
+uint32_t display_index4(uint32_t tpage, uint32_t u, uint32_t v)
+{
+    return (uint32_t)(vram_px((int)((tpage & 15) * 64 + (u >> 2)), (int)(((tpage >> 4) & 1) * 256 + v)) >> ((u & 3) * 4)) & 15u;
+}
 #if (defined(_EE) || defined(AC3_GS)) && !defined(AC3_SWRAST)
 #define AC3_GS 1
 #include "gs_backend.h"

@@ -39,11 +39,12 @@ void gsb_set_entry(int slot) {}
 void gsb_set_fade(int alpha) {}
 void gsb_post_sun(int x, int y, int on) {}
 void gsb_post_world(void) {}
-void gsb_vu_far_near(int near) {}
+static int nearness, kinds[2048];
+void gsb_vu_far_near(int near) { nearness = near; }
 void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, int n)
 {
     assert(z && f);
-    for (int i = 0; i < n; ++i) ids[sent++] = tiles[i].nv;
+    for (int i = 0; i < n; ++i) { kinds[sent] = nearness; ids[sent++] = tiles[i].nv; }
 }
 int gsb_vu_terrain_ok(void) { return 1; }
 void gsb_vu_terrain(RasterState *r, const VutQuad *const *q, int n, const VutMaterials *m) { abort(); }
@@ -186,6 +187,27 @@ int main(void)
         if (i) assert(nl->slot[i-1]>nl->slot[i] ||
                      (nl->slot[i-1]==nl->slot[i] && nl->tiles[i-1].nv<id));
     }
+    /* The second terrain view's tiles (top bit): in the same order by slot,
+     * after the first view's in each, drawn without the ground detail. */
+    for (unsigned i=0;i<NEAR_MAX;++i) depths[i]=(uint16_t)(((i*37u)%5u)*300u+200u) | (i>=600?NEAR_PLAIN:0u);
+    display_near_vu(a+top,&f,many,depths,NEAR_MAX);
+    nl=near_of(a);
+    assert(nl && nl->n==NEAR_MAX);
+    for (unsigned i=1;i<NEAR_MAX;++i) {
+        const unsigned p=nl->slot[i-1], q=nl->slot[i];
+        assert((p&NEAR_SLOT)>=(q&NEAR_SLOT));
+        if ((p&NEAR_SLOT)==(q&NEAR_SLOT)) assert(!(p&NEAR_PLAIN) || (q&NEAR_PLAIN));
+        assert(q==depths[nl->tiles[i].nv]);
+    }
+    z=1; sent=0;
+    near_flush(nl,801);
+    for (int i=0;i<sent;++i) assert(kinds[i]==(ids[i]>=600?2:1) && (depths[ids[i]]&NEAR_SLOT)>=801);
+    const int first=sent;
+    near_flush(nl,0);
+    assert(first && first<NEAR_MAX && sent==NEAR_MAX && nearness==0 && !near_of(a));
+    memset(seen,0,sizeof seen);
+    for (int i=0;i<sent;++i) assert(!seen[ids[i]]++);
+    display_near_vu(a+top,&f,t,slots,5);
     /* Reuse one skipped picture without ageing the other by a field. */
     display_near_vu(b+top,&f,t,slots,1);
     display_far_list(a+400,NULL,0);

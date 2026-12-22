@@ -120,8 +120,10 @@ int g_fx_records = 1;
 static int s_stage_on;
 static int32_t s_staged[4096];
 static int s_nstaged;
-int gte_packet_frac(uint32_t cmd_addr, int i, int *fx, int *fy);
-void gte_packet_forget(uint32_t cmd_addr);
+int gte_packet_take(uint32_t cmd_addr, int n, uint8_t f[4], uint16_t z[4]);
+/* 0: the staged polygons' depths by position, as before (native_batch +128) */
+int g_own_depth = 1;
+u32 g_own_depth_polys, g_entry_depth_polys;   /* (per heartbeat window) */
 
 /* a in the stage (by its 24-bit link as tags hold it, too): its stage address */
 int gr_staged(u32 a, u32 *at)
@@ -236,14 +238,10 @@ static void gr_decode_packet(u32 p, u32 words)
             gs_rec_from_words(r, w);
             r->src = p & 0xFFFFFF;
             if (r->kind == GR_POLY) {   /* its notes (fx_record, the GTE's own by packet) */
-                int fx, fy, all = 1;
-                uint16_t f[4];
-                for (int j = 0; j < r->poly.n; j++) {
-                    if (!gte_packet_frac(at, j, &fx, &fy)) { all = 0; break; }
-                    f[j] = (uint16_t)(0x100 | fx | fy << 4);
-                }
-                if (all) for (int j = 0; j < r->poly.n; j++) r->poly.frac[j] = f[j];
-                gte_packet_forget(at);
+                r->poly.notes = (u8)gte_packet_take(at, r->poly.n, r->poly.frac, r->poly.z);
+                if (!g_own_depth) r->poly.notes &= NOTE_FRACTIONS;
+                else if ((r->poly.notes & NOTE_DEPTH) == NOTE_DEPTH_OWN) ++g_own_depth_polys;
+                else if ((r->poly.notes & NOTE_DEPTH) == NOTE_DEPTH_ENTRY) ++g_entry_depth_polys;
             }
             i += (u32)k;
             continue;

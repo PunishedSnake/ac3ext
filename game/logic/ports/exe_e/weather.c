@@ -8,6 +8,7 @@
 #ifdef AC3_TEST_SCRIPT
 u32 g_cloud_samples, g_cloud_clipped;
 #endif
+static inline u16 cloud_z(u32 sz) { return (u16)AC3_MIN(2 * sz, 65535u); }
 u32 draw_cloud_layers(void)
 {
     
@@ -91,6 +92,7 @@ u32 draw_cloud_layers(void)
                 gte_mtc2(2, xy0); gte_mtc2(3, z1);
                 gte_mtc2(4, xy1); gte_mtc2(5, z1);
                 mem_w32(packet + 8, centre);
+                const u32 centre_z = gte_mfc2(19), centre_frac = gte_fast_on ? gte_value_frac(centre) : 0;
                 gte_op(0x280030u);
                 const u32 clut = 0x4DD6u + (layer << 6) + (((s32)(height)) > 0 ? 128u : 0u);
                 const u32 narrow_u = (n & 3u) << 5, wide_u = (n & 3u) << 6;
@@ -108,7 +110,7 @@ u32 draw_cloud_layers(void)
                 u32 depth = gte_mfc2(7);
                 if (depth >= 557) {
                     mem_w32(packet + 4, mem_r32(kWork + 40));
-                    depth = AC3_MIN(depth, 4094u);
+                    depth = effect_slot(depth);
                 } else {
                     if (depth < 300) return;
                     gte_mtc2(8, (556 - depth) << 4);
@@ -126,9 +128,13 @@ u32 draw_cloud_layers(void)
                 }
                 for (u32 i = 0; i < 3; ++i) mem_w32(packet + 16 + 8 * i, gte_mfc2(12 + i));
                 if (gte_fast_on) {   /* native: all four corners were projected: note their fractions now */
-                    const u16 f[4] = { (u16)gte_value_frac(centre), (u16)gte_value_frac(gte_mfc2(12)),
+                    const u16 f[4] = { (u16)centre_frac, (u16)gte_value_frac(gte_mfc2(12)),
                                        (u16)gte_value_frac(gte_mfc2(13)), (u16)gte_value_frac(gte_mfc2(14)) };
-                    gte_packet_note(packet + 4, f, 4);
+                    /* the layers are projected at half the terrain's scale (camera >> 13):
+                     * the entry says so (an average depth of four times the slot, where a
+                     * tile's is eight), and so must the depths */
+                    const u16 vz[4] = { cloud_z(centre_z), cloud_z(gte_mfc2(17)), cloud_z(gte_mfc2(18)), cloud_z(gte_mfc2(19)) };
+                    gte_packet_note_depth(packet + 4, f, vz, 4, NOTE_DEPTH_OWN);
                 }
                 packet += page == 89 ? 44 : 40;
             }

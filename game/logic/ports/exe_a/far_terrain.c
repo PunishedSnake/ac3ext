@@ -210,6 +210,19 @@ static u32 s_nquad[2][NQ_MAX][FAR_VU_QUAD_WORDS] __attribute__((aligned(16)));  
 static u32 s_near_written[2]; /* high water since each arena's preceding far pass */
 static FarVuFrame s_nframe[2];
 static u32 s_nn, s_nq, s_nbuf, s_nlive;
+/* The second terrain view (world flag 8: the other half of the map drawn
+ * 3072 lower, Ghosts of the Past's walls mirrored in the river) goes the
+ * same way: the same rotation, projection, palettes and fade, its tiles
+ * after the first view's in the same list. It was projected and handed over
+ * quad by quad on the EE, about 3 ms a frame. Its quads may use what the far
+ * tiles left of the arena (s_nq_end, their tail). Drawn as before without
+ * GROUND DETAIL (NEAR_PLAIN). g_second_vu 0 (native_batch +512): the EE. */
+int g_second_vu = 1;
+int g_second_view;            /* (frame_draw.c) the tiles being drawn are that view's */
+static u32 s_nq_end = NQ_MAX;
+static u32 s_nview_ot, s_nview_tick;   /* the frame the list belongs to */
+u32 g_second_tiles;           /* (cumulative) */
+#define NEAR_PLAIN 0x8000u    /* in a tile's slot (runtime/src/gpu/gpu_hooks.c) */
 static s32 s_band_slot[17];                         /* the palette bands' entries, far to near */
 static u32 s_nbands;
 
@@ -343,7 +356,13 @@ static void index_bands(void)
 /* the frame's start (terrain_draw_tiles): 0 if VU1 cannot take tiles now */
 int near_vu_begin(void)
 {
-    s_nlive = 0; s_nn = 0; s_nq = 0;
+    if (g_second_view) {   /* on after the first view's, if this frame has one */
+        if (!g_second_vu || !display_far_vu_ok() || !s_nview_ot || s_nview_ot != mem_r32(mem_r32(G_WORLD) + 16) ||
+            s_nview_tick != mem_r32(mem_r32(G_WORLD) + 12)) return 0;
+        s_nlive = 1;
+        return 1;
+    }
+    s_nlive = 0; s_nn = 0; s_nq = 0; s_nq_end = NQ_MAX; s_nview_ot = 0;
     if (!display_far_vu_ok() || !(g_view_distance || g_setting[SET_TERRAIN_DRAW])) return 0;
     const u32 world = mem_r32(G_WORLD), map = world + 580;
     const u32 grid = mem_r32(map + 4), models = mem_r32(map + 8);
@@ -383,6 +402,7 @@ int near_vu_begin(void)
     }
     index_bands();
     s_nlive = 1;
+    s_nview_ot = mem_r32(world + 16); s_nview_tick = mem_r32(world + 12);
     return 1;
 }
 
@@ -426,6 +446,8 @@ int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz)
     /* The two source lists can each have 4096 quads. Never overrun qe. */
     static u16 qe[4096];
     if (m->nq > sizeof qe / sizeof qe[0] || s_nn >= NT_MAX) return 0;
+    const u32 plain = g_second_view ? NEAR_PLAIN : 0u;
+    g_second_tiles += plain != 0;
     const FarVuFrame *fr = &s_nframe[s_nbuf];
     const float r20 = fr->r[2][0], r21 = fr->r[2][1], r22 = fr->r[2][2];
     /* the tile's quads as TERRAIN VARIETY changes them, kept (NvCache) */
@@ -493,7 +515,7 @@ int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz)
         t->local_mats = m->mat_over;
         t->material_mask = m->mat_over ? 0 : masks[0];
         g_near_local_tiles += m->mat_over;
-        s_nslot[s_nbuf][s_nn++] = (u16)entries[0];
+        s_nslot[s_nbuf][s_nn++] = (u16)(entries[0] | plain);
         t->o[0] = (float)ox; t->o[1] = (float)oy; t->o[2] = (float)oz;
         t->fade = (float)oz + FT_TILE_REACH > fr->fade_from;
         t->packed = 0;
@@ -515,7 +537,7 @@ int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz)
         cursor[k] = (end + 3) & ~3u;
         end = cursor[k] + size[k];
     }
-    if (end > NQ_MAX) { ++g_quad_spills; return 0; }
+    if (end > s_nq_end) { ++g_quad_spills; return 0; }
     if (end > g_near_quad_peak) g_near_quad_peak = end;
     if (end > g_quad_peak) g_quad_peak = end;
     if (end != s_nq)
@@ -526,7 +548,7 @@ int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz)
         FarVuTile *t = &s_ntile[s_nbuf][s_nn];
         t->local_mats = m->mat_over;
         t->material_mask = m->mat_over ? 0 : masks[k];
-        s_nslot[s_nbuf][s_nn++] = (u16)entries[k];
+        s_nslot[s_nbuf][s_nn++] = (u16)(entries[k] | plain);
         t->o[0] = (float)ox; t->o[1] = (float)oy; t->o[2] = (float)oz;
         t->fade = (float)oz + FT_TILE_REACH > fr->fade_from;
         t->packed = 0;
@@ -1434,6 +1456,7 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
                     bits = first + run == 32 ? 0 : bits & (~0u << (first + run));
                 }
             }
+            if (buf == s_nbuf) s_nq_end = end & ~3u;
             const u32 detail = NQ_MAX - end, total = detail + (buf == s_nbuf ? s_nq : 0);
             if (detail > g_detail_quad_peak) g_detail_quad_peak = detail;
             if (total > g_quad_peak) g_quad_peak = total;

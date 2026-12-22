@@ -16,7 +16,22 @@ void gsb_set_dither(int on) { s_dither = on && g_gs_dither; }
 static inline int dither_now(void) { return s_dither || g_gs_output == 3; }
 
 int display_subpixel_scope(void);
-int gte_poly_notes_given(const uint16_t *given, const uint32_t *xy, int n, int *fx, int *fy, int *zmax, int *z);
+int gte_poly_notes_given(int notes, const uint8_t *frac, const uint16_t *own, const uint32_t *xy, int n, int *fx, int *fy, int *zmax, int *z);
+/* Corner depths found by screen position (a polygon whose producer gave
+ * none) belong to whatever was projected there last. One far from what the
+ * polygon's own entry stands for (a slot is a depth of eight) is another
+ * object's: then none counts and the entry's depth is used, as for any
+ * polygon without. Wide enough for a surface running away from the eye. */
+extern int g_own_depth;
+__attribute__((weak)) int g_own_depth = 1;
+uint32_t g_notes_refused;
+static inline int notes_plausible(const int *z, int n, int entry)
+{
+    if (entry < 0) return 1;
+    const int lo = entry * 8 / 3 - 512, hi = entry * 24 + 1024;
+    for (int i = 0; i < n; i++) if (z[i] < lo || z[i] > hi) return 0;
+    return 1;
+}
 /* a polygon record (ac3/gs_rec.h): the one emission for parsed packets and
  * records alike */
 void gsb_poly(RasterState *rs, const GsPoly *pr)
@@ -44,7 +59,7 @@ void gsb_poly(RasterState *rs, const GsPoly *pr)
             if (i == 1) gpu_set_texpage(rs, pr->tpage);
         }
     }
-    found = (pr->frac[0] & 0x100) ? gte_poly_notes_given(pr->frac, xys, n, fx, fy, &tz, vz)
+    found = pr->notes ? gte_poly_notes_given(pr->notes, pr->frac, pr->z, xys, n, fx, fy, &tz, vz)
                                   : gte_poly_notes(g_gpu_cmd_addr, xys, n, fx, fy, &tz, vz);
     {   /* (gpu_hooks.c: none in the HUD, by packet only outside the 3D world) */
         const int scope = display_subpixel_scope();
@@ -161,6 +176,11 @@ void gsb_poly(RasterState *rs, const GsPoly *pr)
     if (s_world_z) {                       /* the 3D world with every vertex's depth known */
         zmode = p.semi ? 2 : 1;
         for (int i = 0; i < n; i++) if (vz[i] < 0) zmode = 0;
+        if (zmode && g_own_depth && !(pr->notes & NOTE_DEPTH) && !notes_plausible(vz, n, s_entry)) {
+            ++g_notes_refused;
+            zmode = 0;
+            for (int i = 0; i < n; i++) vz[i] = -1;
+        }
     }
     int zentry = 0;                        /* no depths: its entry's (entry_zval) */
     if (!zmode && (zmode = entry_zmode()) != 0) zentry = 1;

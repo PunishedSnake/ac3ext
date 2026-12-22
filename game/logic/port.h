@@ -197,6 +197,11 @@ void gte_rtpt_group_fast(const u32 g[5], u32 out[7], u16 frac[3]);
 void gte_project_model_fast(const uint32_t *src, uint32_t groups, uint32_t *xy, uint16_t *sz, uint16_t *frac);
 void gte_project_stream_fast(const u32 *src, s32 count, u32 *dst, u16 *frac, int max_slots);
 void gte_packet_note(u32 cmd_addr, const u16 *frac, int n);
+/* the same with the corners' own depths (SZ in the terrain's scale; kind:
+ * NOTE_DEPTH_*, ac3/gs_rec.h), for packets of the frame's stage */
+void gte_packet_note_depth(u32 cmd_addr, const u16 *frac, const u16 *z, int n, int kind);
+extern int g_own_depth;        /* (draw_records.c) */
+u32 effect_slot(u32 slot);     /* (ports/exe_e/weather_particles.c) */
 u32  gte_value_frac(u32 xy);   /* fraction of a projected value, 0 if unknown */
 extern u16 g_proj_frac[256];   /* terrain/model projected vertex slots (work + 32 + 16 i) */
 extern u16 g_model_frac[256];  /* model screens (work + 16 + 4 i) */
@@ -206,6 +211,7 @@ extern u16 g_model_frac[256];  /* model screens (work + 16 + 4 i) */
 extern int g_native_polys;
 void display_far_band(s32 start, s32 end);   /* far terrain fade band, depth / 4 */
 #include "ac3/far_vu.h"
+#include "ac3/gs_rec.h"
 #include "ac3/far_mesh.h"
 int display_far_vu_ok(void);                  /* the far rings can go to VU1 (ac3/far_vu.h) */
 /* Shared coverage for the CPU outline and VU detail picker. */

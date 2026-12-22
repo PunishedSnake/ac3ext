@@ -31,6 +31,18 @@ int vu_terrain_quad_g(const u32 *polygon, const u32 *verts, u32 slot, int gourau
 #define K_DEPTHS (64)
 
 #define K_SUBDIVIDE_DEPTH (911)
+/* The subdivided corners' own sub-pixel fractions, beside the patch stack
+ * (its records have no room): with the depths the stack keeps, they go with
+ * the packet. By position a corner on the same whole pixel as another
+ * object's vertex took that object's depth: a hole in the ground beside the
+ * camera, or a wall drawn through the player's aircraft, for one picture. */
+static u16 s_patch_frac[8][4];
+static void patch_note(u32 packet, u32 patch, const u32 *order, u32 level)
+{
+    u16 f[4], z[4];
+    for (u32 i = 0; i < 4; ++i) { f[i] = s_patch_frac[level][order[i]]; z[i] = mem_r16(patch + K_DEPTHS + 2 * order[i]); }
+    gte_packet_note_depth(packet + 4, f, z, 4, NOTE_DEPTH_OWN);
+}
 /* 80061FA8 */
 u32 terrain_patch_0(u32 patch, u32 work, s32 levels, u32 orientation)
 {
@@ -47,6 +59,7 @@ u32 terrain_patch_0(u32 patch, u32 work, s32 levels, u32 orientation)
     mem_w16(packet + 26, mem_r16(work + K_TEXTURE_PAGE));
     mem_w16(packet + 14, mem_r16(work + K_PALETTE));
     for (u32 i = 0; i < 3; ++i) mem_w32(patch + K_SCREENS + 4 * i, gte_mfc2(12 + i));
+    if (gte_fast_on) for (u32 i = 0; i < 3; ++i) s_patch_frac[level][i] = (u16)gte_value_frac(gte_mfc2(12 + i));
 
     u32 outside = 0;
     bool inside = false;
@@ -91,6 +104,7 @@ u32 terrain_patch_0(u32 patch, u32 work, s32 levels, u32 orientation)
         for (u32 i = 0; i < 4; ++i) mem_w32(packet + 8 + 12 * i, screens[i]);
         mem_w32(packet, mem_r32(mem_r32(work) + 4 * depthSlot) | 0x0C000000u);
         ot_link(mem_r32(work) + 4 * depthSlot, packet);
+        if (gte_fast_on) patch_note(packet, patch, order, level);
         mem_w32(work + 4, mem_r32(work + 4) + 52);
         
         return 1;
@@ -113,6 +127,7 @@ u32 terrain_patch_0(u32 patch, u32 work, s32 levels, u32 orientation)
         for (size_t _i2 = 0; _i2 < 3; ++_i2) { const u32 offset = ((const u32[]){0u, 4u, 8u})[_i2]; mem_w32(child + 36 + offset, mem_r32(patch + K_VERTEX_BYTES * corner + offset)); }
         mem_w32(child + 60, mem_r32(patch + K_SCREENS + 4 * corner));
         mem_w16(child + 70, mem_r16(patch + K_DEPTHS + 2 * corner));
+        s_patch_frac[AC3_MIN(level + 1, 7u)][3] = s_patch_frac[level][corner];
         
         if (terrain_patch_0(child, work, nextLevel, orientation + turns[i])) {
             const u32 a = patch + K_VERTEX_BYTES * corners[i], b = patch + K_VERTEX_BYTES * corners[(i + 1) & 3u];
@@ -159,6 +174,7 @@ u32 terrain_polygon_patch(u32 polygon, u32 work)
     mem_w32(patch + 8, gte_mfc2(22));
     mem_w32(patch + 60, gte_mfc2(14));
     mem_w16(patch + 70, gte_mfc2(19));
+    if (gte_fast_on) s_patch_frac[0][3] = (u16)gte_value_frac(gte_mfc2(14));
     { ZONE(Z_T_PATCH); terrain_patch_0(patch, work, 4, 0); }
     return mem_r32(work + 4);
 }
@@ -339,8 +355,9 @@ u32 terrain_polygon_list(u32 work, bool gouraud)
         }
         if (gte_fast_on) {   /* the vertices' sub-pixel fractions travel with the packet */
             u16 f[4];
-            for (u32 k = 0; k < 4; ++k) f[k] = g_proj_frac[(indices >> (8 * k)) & 255u];
-            gte_packet_note(cursor + 4, f, 4);
+            u16 z[4];
+            for (u32 k = 0; k < 4; ++k) { f[k] = g_proj_frac[(indices >> (8 * k)) & 255u]; z[k] = (u16)mem_r32(points[k] + 4); }
+            gte_packet_note_depth(cursor + 4, f, z, 4, NOTE_DEPTH_OWN);
         }
         mem_w32(cursor + 4, gte_mfc2(22));
         mem_w32(cursor + (gq ? 20u : 16u), gte_mfc2(13));

@@ -24,6 +24,9 @@ int tv_tile_pos(s32 *x, s32 *z) { return 0; }
 void tv_quad(const s32 x[4], const s32 z[4], u32 *a, u32 *b, u32 *c, u32 col[4]) { abort(); }
 #include "logic/ports/exe_c/model_prepare.c"
 static int dirty, retired;
+int display_far_vu_ok(void) { return 1; }
+u32 read_geom_screen(void) { return 256; }
+int g_terrain_fade; s32 g_terrain_near_cut = 28673;
 void display_retire_geometry(void) { ++retired; }
 void display_begin_world(u32 ot, u32 buf) { assert(buf < 2 && ot == 0x1000 + buf * 0x4000); }
 void display_far_written(void) { ++dirty; }
@@ -184,6 +187,101 @@ static void bands(void)
     assert(near_vu_tile(0, 1, 0, 0, 12000) && s_ntile[0][0].local_mats);
     s_model[0].nq = 4097;
     assert(!near_vu_tile(0, 1, 0, 0, 7872) && s_nn == 1);
+}
+
+/* The second terrain view (g_second_view): on in the first one's list and
+ * arena, up to where the far tiles' tail starts; refused in another picture */
+static void second_view(void)
+{
+    const u32 world = 0x80020000u;
+    mem_w32(G_WORLD, world);
+    mem_w32(world + 16, 0x80030000u); mem_w32(world + 12, 77);
+    s_model[0].nq = 64; s_model[0].mat_over = 0;
+    s_nbuf = 0; s_nn = s_nq = 0; s_nq_end = NQ_MAX; s_nlive = 1;
+    s_nview_ot = 0x80030000u; s_nview_tick = 77;
+    assert(near_vu_tile(0, 1, 0, 0, 7872));
+    const u32 n = s_nn, q = s_nq;
+    s_nlive = 0;
+    s_nq_end = (q + 80) & ~3u;                       /* (the tail) */
+    g_second_view = 1;
+    g_second_vu = 0; assert(!near_vu_begin() && !s_nlive); g_second_vu = 1;
+    mem_w32(world + 12, 78); assert(!near_vu_begin()); mem_w32(world + 12, 77);
+    mem_w32(world + 16, 0x80034000u); assert(!near_vu_begin()); mem_w32(world + 16, 0x80030000u);
+    assert(near_vu_begin() && s_nlive && s_nn == n && s_nq == q);
+    assert(near_vu_tile(0, 1, 0, 0, 7872) && s_nn == 2 * n && s_nq <= s_nq_end);
+    for (u32 i = 0; i < n; ++i) {
+        assert(s_nslot[0][n + i] == (s_nslot[0][i] | NEAR_PLAIN));
+        assert(s_ntile[0][n + i].nq == s_ntile[0][i].nq);
+        assert(!memcmp(s_ntile[0][n + i].quads, s_ntile[0][i].quads, 4u * FAR_VU_QUAD_WORDS * s_ntile[0][i].nq));
+    }
+    const u32 spills = g_quad_spills, full = s_nq;
+    assert(!near_vu_tile(0, 1, 0, 0, 7872) && g_quad_spills == spills + 1 && s_nq == full && s_nn == 2 * n);
+    g_second_view = 0; s_nq_end = NQ_MAX; s_nlive = 0; s_nn = s_nq = 0;
+}
+
+int gte_poly_notes_given(int notes, const uint8_t *frac, const uint16_t *own, const uint32_t *xy, int n, int *fx, int *fy, int *zmax, int *z);
+int gte_packet_take(uint32_t cmd_addr, int n, uint8_t f[4], uint16_t z[4]);
+void gte_stage_begin(void);
+extern uint32_t g_stage_notes_full;
+extern int gte_note_on, gte_subpixel_on;
+/* What a staged polygon knows of its corners against what their whole
+ * pixels say: another object projected to the same pixel changes nothing */
+static void corner_notes(void)
+{
+    const u32 at = GR_STAGE_BASE + 0x40 + 4;
+    const u16 fr[4] = { 0x100 | 0x21, 0x100 | 0x43, 0x100 | 0x65, 0x100 | 0x87 }, z[4] = { 4000, 4100, 4200, 4300 };
+    uint8_t f[4]; uint16_t own[4]; int fx[4], fy[4], tz, vz[4];
+    gte_note_on = gte_subpixel_on = 1;
+    gte_stage_begin();
+    assert(!gte_packet_take(at, 4, f, own));
+    gte_packet_note_depth(at, fr, z, 4, NOTE_DEPTH_OWN);
+    gte_packet_note_depth(at + 0x30, fr, NULL, 4, NOTE_DEPTH_ENTRY);
+    gte_packet_note(at + 0x60, fr, 4);
+    gte_packet_note_depth(at + 0x90, NULL, z, 3, NOTE_DEPTH_OWN);
+    const u16 part[4] = { 0x121, 0, 0x165, 0x187 };
+    gte_packet_note(at + 0xC0, part, 4);                                      /* (incomplete: as if none) */
+    gte_packet_note_depth(at + 0xF0, part, z, 4, NOTE_DEPTH_OWN);
+    /* corners on pixels where the player's aircraft was projected last, SZ 240 */
+    u32 xy[4];
+    for (int i = 0; i < 4; ++i) {
+        xy[i] = (u32)(10 + i) << 16 | (u32)(20 + i);
+        g_gte_file[14] = 0;
+        extern void gte_note_vertex(uint32_t key, int fx, int fy);
+        gte_note_vertex(xy[i], 9, 9);
+    }
+    int k = gte_packet_take(at, 4, f, own);
+    assert(k == (NOTE_FRACTIONS | NOTE_DEPTH_OWN) && !gte_packet_take(at, 4, f, own));
+    for (int i = 0; i < 4; ++i) { f[i] = (u8)fr[i]; own[i] = z[i]; }
+    int r = gte_poly_notes_given(k, f, own, xy, 4, fx, fy, &tz, vz);
+    assert(r == (4 | 0xF0 | 0x100) && tz == -1);
+    for (int i = 0; i < 4; ++i) assert(vz[i] == z[i] && fx[i] == (fr[i] & 15) && fy[i] == ((fr[i] >> 4) & 15));
+    r = gte_poly_notes_given(k | NOTE_TERRAIN, f, own, xy, 4, fx, fy, &tz, vz);
+    assert((r & 0x200) && tz == 4300);
+    k = gte_packet_take(at + 0x30, 4, f, own);
+    assert(k == (NOTE_FRACTIONS | NOTE_DEPTH_ENTRY));
+    gte_poly_notes_given(k, f, own, xy, 4, fx, fy, &tz, vz);
+    for (int i = 0; i < 4; ++i) assert(vz[i] == -1 && fx[i] == (fr[i] & 15));
+    k = gte_packet_take(at + 0x60, 4, f, own);
+    assert(k == NOTE_FRACTIONS);
+    gte_poly_notes_given(k, f, own, xy, 4, fx, fy, &tz, vz);
+    for (int i = 0; i < 4; ++i) assert(vz[i] == 0);                            /* (by position: whatever is there) */
+    k = gte_packet_take(at + 0x90, 3, f, own);
+    assert(k == NOTE_DEPTH_OWN);
+    r = gte_poly_notes_given(k, f, own, xy, 3, fx, fy, &tz, vz);
+    assert((r & 15) == 3 && !(r & 0x100));
+    for (int i = 0; i < 3; ++i) assert(vz[i] == z[i] && fx[i] == 9);           /* (fractions by position) */
+    assert(!gte_packet_take(at + 0xC0, 4, f, own));
+    assert(gte_packet_take(at + 0xF0, 4, f, own) == NOTE_DEPTH_OWN);
+    /* the next stage starts clean; more polygons than notes: the rest by position, counted */
+    gte_packet_note_depth(at, fr, z, 4, NOTE_DEPTH_OWN);
+    gte_stage_begin();
+    assert(!gte_packet_take(at, 4, f, own));
+    const u32 before = g_stage_notes_full;
+    for (u32 i = 0; i < 3072 + 5; ++i) gte_packet_note_depth(GR_STAGE_BASE + 16 * i + 4, fr, z, 4, NOTE_DEPTH_OWN);
+    assert(g_stage_notes_full == before + 5 && !gte_packet_take(GR_STAGE_BASE + 16 * 3073 + 4, 4, f, own));
+    assert(gte_packet_take(GR_STAGE_BASE + 16 * 3071 + 4, 4, f, own) == (NOTE_FRACTIONS | NOTE_DEPTH_OWN));
+    gte_stage_begin();
+    gte_note_on = gte_subpixel_on = 0;
 }
 
 static void streams(void)
@@ -685,6 +783,8 @@ int main(void)
     packed_refs();
     coverage();
     bands();
+    second_view();
+    corner_notes();
     streams();
     thin_faces();
     lighting();
