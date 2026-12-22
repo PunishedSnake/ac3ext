@@ -1684,9 +1684,9 @@ static void vram_read(int x, int y, int w, int h, uint16_t *d, int stride)
     ++reads;
     for (int j = 0; j < h; ++j) memcpy(d + j * stride, &vram[y + j][x], 2u * (unsigned)w);
 }
-static int s_fog_recent;
+static void vram_prefetch(int x, int y, int w, int h) { }
 #include <stdlib.h>
-""" + source("runtime/src/gs/gs_mip_cells.c").replace("static int s_fog_recent;", "") + r"""
+""" + source("runtime/src/gs/gs_mip.h") + source("runtime/src/gs/gs_mip_cells.c") + r"""
 static uint32_t rng = 99;
 static uint32_t rnd(uint32_t n) { rng = rng * 1664525u + 1013904223u; return (rng >> 8) % n; }
 typedef struct { uint32_t uv0, uv1, uv2; } Quad;
@@ -1768,6 +1768,39 @@ int main(void)
     vram[384][321] = 40; ++s_tile_ver[101]; ++s_img_frame;       /* (back before it settled) */
     assert(mpl_version(l) == then);
     for (int f = 0; f < 20; ++f) { ++s_img_frame; assert(mpl_version(l) == then); }
+    /* the work: waits for a map's first fog copy, a slice a frame, the same
+     * as at once, gives way to another layer when its page keeps changing */
+    s_fog_recent = 0;
+    s_mpl_waits = 2;
+    ++s_img_frame;
+    assert(mpl_early(l) && mpl_early(l));
+    ++s_img_frame;
+    assert(mpl_early(l) && mpl_early(l));
+    ++s_img_frame;
+    assert(!mpl_early(l));                                       /* (two frames without: this map has no such copies) */
+    s_mpl_waits = 2; s_fog_recent = 3;
+    assert(!mpl_early(l));
+    for (int y = 0; y < 256; ++y) for (int x = 0; x < 64; ++x) vram[y][384 + x] = (uint16_t)rnd(65536);
+    for (int k = 0; k < 16; ++k) for (int i = 0; i < 16; ++i) vram[384 + k][320 + i] = (uint16_t)rnd(65536);
+    int frames = 0;
+    while (!mpl_work(l, 0, 384, 0, 9)) { assert(!mpl_work(l, 0, 384, 0, 9)); assert(!mpl_work(l, 1, 448, 0, 4)); ++s_img_frame; assert(++frames < 60); }
+    assert(frames >= 3 && mpl_work(l, 0, 384, 0, 9));
+    {
+        static uint8_t a[3][8192];
+        for (int k = 0; k < 16; ++k) {
+            mip_down(2, (const uint8_t *)s_mp_page, 256, 256, a[0], &vram[384 + k][320]);
+            mip_down(2, a[0], 128, 128, a[1], &vram[384 + k][320]);
+            mip_down(2, a[1], 64, 64, a[2], &vram[384 + k][320]);
+            for (int y = 0; y < 32; ++y) assert(!memcmp(&a[0][((k >> 2) * 32 + y) * 64 + (k & 3) * 16], &s_mp_lv[0][((k >> 2) * 32 + y) * 64 + (k & 3) * 16], 16));
+            for (int y = 0; y < 16; ++y) assert(!memcmp(&a[1][((k >> 2) * 16 + y) * 32 + (k & 3) * 8], &s_mp_lv[1][((k >> 2) * 16 + y) * 32 + (k & 3) * 8], 8));
+            for (int y = 0; y < 8; ++y) assert(!memcmp(&a[2][((k >> 2) * 8 + y) * 16 + (k & 3) * 4], &s_mp_lv[1][2048 + ((k >> 2) * 8 + y) * 16 + (k & 3) * 4], 4));
+        }
+    }
+    ++s_img_frame;
+    assert(!mpl_work(l, 0, 384, 0, 10) && !s_mpj.layer);          /* (changed) */
+    assert(!mpl_work(l, 1, 448, 0, 4) && s_mpj.layer == 2);
+    s_img_frame += 2;
+    assert(!mpl_work(l, 0, 384, 0, 11) && s_mpj.layer == 1);      /* (nobody asked for the other) */
     return 0;
 }
 """)

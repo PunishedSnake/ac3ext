@@ -1211,6 +1211,7 @@ static void prepare_bounds(const u16 *grid, u32 models)
 void gsb_mip_map_begin(void) __attribute__((weak));
 void gsb_mip_map_quad(u32 uv0, u32 uv1, u32 uv2) __attribute__((weak));
 void gsb_mip_map_end(void) __attribute__((weak));
+void gsb_terrain_pages(void) __attribute__((weak));
 static void prepare_levels(const u16 *grid, u32 models)
 {
     static u32 generation, revision, table;
@@ -1229,6 +1230,7 @@ static void prepare_levels(const u16 *grid, u32 models)
         }
     }
     gsb_mip_map_end();
+    if (gsb_terrain_pages) gsb_terrain_pages();
 }
 /* at a mission's start (mission_init.c), whatever the view distance */
 void terrain_prepare_levels(void)

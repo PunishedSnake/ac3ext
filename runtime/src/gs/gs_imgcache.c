@@ -920,6 +920,23 @@ static int pmip_find(int tpx, int tpy, int ckey, uint32_t ver, int e[3])
     return n == 3;
 }
 
+/* The terrain's pages into their slots while the map loads. The first picture
+ * of a mission read their tiles back from the GS one by one, the stream
+ * drained for each (54 of them, AC3LOG 22 Dec 2026: a 22 ms submission). */
+uint32_t g_terrain_pages;     /* (of the map) */
+void gsb_terrain_pages(void)
+{
+    uint32_t done = 0;
+    g_terrain_pages = 0;
+    for (int i = 0; i < s_nmpl && (int)g_terrain_pages < TEXC_SLOTS / 2; i++) {
+        const int page = s_mpl[i].page;
+        if (done >> page & 1) continue;
+        done |= 1u << page;
+        texture_slot((page & 15) * 64, (page >> 4) * 256, 0);
+        ++g_terrain_pages;
+    }
+}
+
 /* the levels' MIPTBP1 for page (tpx, tpy) with the palette at (cx, cy):
  * *blk3 gets the three levels' blocks; 0 if they cannot be made now */
 static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *slots_used)
@@ -928,6 +945,13 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
     /* the page's set for this palette's layer (gs_mip_cells.c), or its own */
     const int li = g_mip_shared ? mpl_find((uint32_t)((tpx >> 6) | (tpy >> 8) << 4), (uint32_t)(cy << 6 | cx >> 4)) : -1;
     MipLayer *const layer = li >= 0 ? &s_mpl[li] : NULL;
+    if (layer && mpl_early(layer)) {
+#ifdef AC3_NATIVE_PS2
+        ++hw_stats.mip_asks;
+        ++hw_stats.mip_missing;
+#endif
+        return 0;
+    }
     cy = mip_palette_y(cx, cy);
     const int ckey = layer ? -1 - li : cy * 64 + cx / 16;
     /* a memo of the last levels found for a page and palette (searching the
@@ -1011,16 +1035,15 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
 #endif
     /* texrep_upload copies to the packet. Scripted checks can share
      * scratch with the mutually exclusive build branch, never with DMA. */
-    static uint16_t page[64 * 256] __attribute__((aligned(16)));
-    static uint8_t lv[2][128 * 128 / 2] __attribute__((aligned(16)));
-    static uint16_t pals[MPL_PALS][16];
+    uint16_t *const page = s_mp_page;            /* (gs_mip_cells.c: not while a layer's are worked out in them) */
+    uint8_t (*const lv)[128 * 128 / 2] = s_mp_lv;
 #if defined(AC3_TEST_SCRIPT) && !defined(AC3_NO_MIP_CHECK)
     static uint8_t l1[128 * 128 / 2];
 #endif
     if (!have) {
         uint16_t pal[16];
         const int postpone = rank && s_preferred && s_prefer != mk;
-        if (postpone || !pmip_admit()) {
+        if (postpone || (layer ? !mpl_work(layer, li, tpx, tpy, ver) : s_mpj.layer != 0) || !pmip_admit()) {
             mip_wait(wait, mk, versions, rank);
 #ifdef AC3_NATIVE_PS2
             hw_stats.mip_priority_wait += postpone;
@@ -1079,12 +1102,12 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
 #ifdef AC3_NATIVE_PS2
         const uint32_t rb0 = hw_stats.reads, vt0 = hw_stats.vt_reads;
 #endif
-        vram_prefetch(tpx, tpy, 64, 256);
-        vram_read(tpx, tpy, 64, 256, page, 64);
-        if (layer) {
-            mpl_colours(layer, pals);
-            mip_cells((const uint8_t *)page, layer->cell, (const uint16_t (*)[16])pals, layer->npal, lv[0], lv[1], lv[1] + 2048);
-        } else vram_read(cx, cy, 16, 1, pal, 16);
+        if (layer) s_mpj.layer = 0;              /* (worked out: mpl_work above) */
+        else {
+            vram_prefetch(tpx, tpy, 64, 256);
+            vram_read(tpx, tpy, 64, 256, page, 64);
+            vram_read(cx, cy, 16, 1, pal, 16);
+        }
 #ifdef AC3_NATIVE_PS2
         hw_stats.mip_rb_page += hw_stats.reads - rb0; hw_stats.mip_vt_page += hw_stats.vt_reads - vt0;
 #endif

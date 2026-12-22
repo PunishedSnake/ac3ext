@@ -142,33 +142,41 @@ static __attribute__((unused)) void mip_down4(const uint8_t *src, int w, int h, 
 }
 
 /* Three levels down of a 256 x 256 4-bit page whose parts are shown with
- * different palettes: cell[32 y + x] is the palette (below npal) of its
- * 8 x 8 texels at (8 x, 8 y), one texel of the last level. Each cell comes
- * out as mip_down gives it with its own palette. l1 128 x 128, l2 64 x 64,
- * l3 32 x 32 texels. */
-static __attribute__((unused)) void mip_cells(const uint8_t *src, const uint8_t *cell, const uint16_t (*pals)[16], int npal,
-                                              uint8_t *l1, uint8_t *l2, uint8_t *l3)
+ * different palettes: cell[32 y + x] is the palette of its 8 x 8 texels at
+ * (8 x, 8 y), one texel of the last level. Each cell comes out as mip_down
+ * gives it with its own palette. l1 128 x 128, l2 64 x 64, l3 32 x 32 texels.
+ * mip_cells_order: the cells palette by palette (each starts the table again);
+ * mip_cells_run: the cells from order[at] on, until they have cost budget
+ * (a new key 8, a cell 21: about 20 EE cycles each) or none is left (1024).
+ * Returns where it stopped: a page's levels take several frames. */
+static __attribute__((unused)) void mip_cells_order(const uint8_t *cell, uint16_t *order)
 {
-    static uint16_t head[256], next[1024];
-    memset(head, 0, sizeof head);
-    for (int k = 1023; k >= 0; k--) { next[k] = head[cell[k]]; head[cell[k]] = (uint16_t)(k + 1); }
-    for (int p = 0; p < npal; p++) {
-        if (!head[p]) continue;
-        mip4_palette(pals[p]);
-        for (int id = head[p]; id; id = next[id - 1]) {
-            const int cx = (id - 1) & 31, cy = (id - 1) >> 5;
-            uint8_t *a = l1 + cy * 256 + cx * 2, *b = l2 + cy * 64 + cx, *c = l3 + cy * 16 + (cx >> 1);
-            const uint8_t *s = src + cy * 1024 + cx * 4;
-            for (int y = 0; y < 4; y++, s += 256)
-                for (int x = 0; x < 2; x++)
-                    a[64 * y + x] = (uint8_t)(mip4_index((uint32_t)s[2 * x] | (uint32_t)s[2 * x + 128] << 8) |
-                                              mip4_index((uint32_t)s[2 * x + 1] | (uint32_t)s[2 * x + 129] << 8) << 4);
-            for (int y = 0; y < 2; y++)
-                b[32 * y] = (uint8_t)(mip4_index((uint32_t)a[128 * y] | (uint32_t)a[128 * y + 64] << 8) |
-                                      mip4_index((uint32_t)a[128 * y + 1] | (uint32_t)a[128 * y + 65] << 8) << 4);
-            const uint32_t last = mip4_index((uint32_t)b[0] | (uint32_t)b[32] << 8);
-            *c = (uint8_t)(cx & 1 ? (*c & 0x0F) | last << 4 : (*c & 0xF0) | last);
-        }
+    uint16_t start[257] = {0};
+    for (int k = 0; k < 1024; k++) start[cell[k] + 1]++;
+    for (int p = 0; p < 256; p++) start[p + 1] = (uint16_t)(start[p + 1] + start[p]);
+    for (int k = 0; k < 1024; k++) order[start[cell[k]]++] = (uint16_t)k;
+}
+static __attribute__((unused)) int mip_cells_run(const uint8_t *src, const uint8_t *cell, const uint16_t (*pals)[16], const uint16_t *order,
+                                                 int at, int budget, uint8_t *l1, uint8_t *l2, uint8_t *l3)
+{
+    int last = -1;
+    while (at < 1024 && budget > 0) {
+        const int k = order[at++], cx = k & 31, cy = k >> 5;
+        const uint32_t before = s_mip4_misses;
+        if (cell[k] != last) mip4_palette(pals[last = cell[k]]);
+        uint8_t *a = l1 + cy * 256 + cx * 2, *b = l2 + cy * 64 + cx, *c = l3 + cy * 16 + (cx >> 1);
+        const uint8_t *s = src + cy * 1024 + cx * 4;
+        for (int y = 0; y < 4; y++, s += 256)
+            for (int x = 0; x < 2; x++)
+                a[64 * y + x] = (uint8_t)(mip4_index((uint32_t)s[2 * x] | (uint32_t)s[2 * x + 128] << 8) |
+                                          mip4_index((uint32_t)s[2 * x + 1] | (uint32_t)s[2 * x + 129] << 8) << 4);
+        for (int y = 0; y < 2; y++)
+            b[32 * y] = (uint8_t)(mip4_index((uint32_t)a[128 * y] | (uint32_t)a[128 * y + 64] << 8) |
+                                  mip4_index((uint32_t)a[128 * y + 1] | (uint32_t)a[128 * y + 65] << 8) << 4);
+        const uint32_t v = mip4_index((uint32_t)b[0] | (uint32_t)b[32] << 8);
+        *c = (uint8_t)(cx & 1 ? (*c & 0x0F) | v << 4 : (*c & 0xF0) | v);
+        budget -= 21 + 8 * (int)(s_mip4_misses - before);
     }
+    return at;
 }
 #endif

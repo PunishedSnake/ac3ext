@@ -47,10 +47,19 @@ int main(void)
         static uint16_t pals[N][16];
         static uint8_t cell[1024], l1[8192], l2[2048], l3[512], r1[8192], r2[2048], r3[512];
         for (int i = 0; i < N * 16; i++) { const uint32_t r = rnd(); pals[i >> 4][i & 15] = r % 6 == 0 ? 0 : (uint16_t)r; }
-        for (int i = 0; i < 1024; i++) cell[i] = (uint8_t)(t & 1 ? rnd() % N : (i / 8 + i / 256) % N);
+        for (int i = 0; i < 1024; i++) cell[i] = (uint8_t)((t & 1 ? rnd() : (uint32_t)(i / 8 + i / 256)) % N);
         for (int i = 0; i < (int)sizeof page; i++) page[i] = (uint8_t)(t % 3 ? rnd() : (rnd() % 3) * 0x11);
         memset(l3, 0x55 * (t & 3), sizeof l3);
-        mip_cells(page, cell, (const uint16_t (*)[16])pals, N, l1, l2, l3);
+        uint16_t order[1024];
+        mip_cells_order(cell, order);
+        for (int i = 1; i < 1024; i++) if (cell[order[i]] < cell[order[i - 1]] || (cell[order[i]] == cell[order[i - 1]] && order[i] <= order[i - 1])) bad++;
+        /* in slices, another palette's table between them (every third page) */
+        for (int at = 0, runs = 0; at < 1024; runs++) {
+            const int now = mip_cells_run(page, cell, (const uint16_t (*)[16])pals, order, at, t & 1 ? 1 << 30 : 1 + (int)(rnd() % 9000), l1, l2, l3);
+            if (now <= at || runs > 1024) { bad++; break; }
+            at = now;
+            if (t % 3 == 0) mip_down4(page, 256, 8, r1, pals[rnd() % N]);
+        }
         for (int p = 0; p < N; p++) {
             mip_down(2, page, 256, 256, r1, pals[p]); mip_down(2, r1, 128, 128, r2, pals[p]); mip_down(2, r2, 64, 64, r3, pals[p]);
             for (int k = 0; k < 1024; k++) {
