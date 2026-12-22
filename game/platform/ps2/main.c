@@ -152,6 +152,10 @@ static void on_field(void)
                hw_stats.mip_free[0], hw_stats.mip_free[1], hw_stats.mip_free[2], hw_stats.mip_free[3], hw_stats.mip_free[4], hw_stats.mip_conv_pages,
                hw_stats.mip_rb_palette, hw_stats.mip_rb_page, hw_stats.mip_vt_palette, hw_stats.mip_vt_page, hw_stats.vt_reads, hw_stats.vt_fb_reads);
         rt_log("terrain mip requests deferred by frame budget %u\n", hw_stats.mip_deferred);
+        {   /* (gs_mip_cells.c) */
+            extern uint32_t g_mip_layers, g_mip_layer_pairs, g_mip_pairs_alone;
+            rt_log("terrain mip layers of the map %u for %u page and palette pairs, %u pairs without one\n", g_mip_layers, g_mip_layer_pairs, g_mip_pairs_alone);
+        }
         rt_log("paced fields %u, extra CD ticks %u, flight pairs regular/short/late %u/%u/%u\n",
                hw_stats.paced_fields, hw_stats.extra_cd_ticks, hw_stats.regular_pairs,
                hw_stats.short_pairs, hw_stats.late_pairs);

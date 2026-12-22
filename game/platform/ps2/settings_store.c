@@ -93,7 +93,7 @@ void platform_settings_apply(void)
     /* A/B the same ELF, without changing user-facing quality settings. */
     extern int g_detail_context_cache, g_vu_wide_groups, g_vu_join_local;
     extern int g_near_wide, g_detail_wide, g_detail_neutral, g_vu_material_delta, g_light_list_cache;
-    extern int g_ordered_queue, g_land_topology, g_mip_lanes, g_compact_spans, g_land_rules, g_mip_stable, g_own_depth, g_land_banks, g_second_vu, g_native_patches;
+    extern int g_ordered_queue, g_land_topology, g_mip_lanes, g_compact_spans, g_land_rules, g_mip_stable, g_own_depth, g_land_banks, g_second_vu, g_native_patches, g_mip_shared;
     const int recovery = g_setting[SET_RENDER_RECOVERY];
     extern int g_land_recovery, g_texture_recovery;
     extern int g_vu_remap, g_native_images;
@@ -113,11 +113,13 @@ void platform_settings_apply(void)
     /* (128, 256: as at 214310b: 128 depths of staged polygons by screen
      * position and the water's far patches behind the land, 256 the far
      * land's banks; 512 the terrain's second view on the EE; 1024 the
-     * subdivided ground as packets) */
+     * subdivided ground as packets; 2048 a set of mip levels for each page
+     * and palette) */
     g_own_depth = !(native & 128);
     g_land_banks = !(native & 256);
     g_second_vu = !(native & 512);
     g_native_patches = !(native & 1024);
+    g_mip_shared = !(native & 2048);
     g_land_topology = !!(native & 2);
     g_ordered_queue = !!(native & 8);
     g_compact_spans = !!(native & 4);

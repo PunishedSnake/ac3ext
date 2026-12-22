@@ -1079,6 +1079,38 @@ static void prepare_bounds(const u16 *grid, u32 models)
     }
 }
 
+/* Which palette shows each part of each terrain page, for the pages' smaller
+ * levels (runtime/src/gs/gs_mip_cells.c): every quad of the models the map
+ * uses. Weak: host tests and the reference build have no such renderer. */
+void gsb_mip_map_begin(void) __attribute__((weak));
+void gsb_mip_map_quad(u32 uv0, u32 uv1, u32 uv2) __attribute__((weak));
+void gsb_mip_map_end(void) __attribute__((weak));
+static void prepare_levels(const u16 *grid, u32 models)
+{
+    static u32 generation, revision, table;
+    if (!gsb_mip_map_begin || !grid || (generation == g_map_generation && revision == g_grid_revision && table == models)) return;
+    generation = g_map_generation; revision = g_grid_revision; table = models;
+    extern const u8 *far_grid_models(void);
+    const u8 *used = far_grid_models();
+    gsb_mip_map_begin();
+    for (u32 i = 1; i < 512; ++i) {
+        const u32 addr = used[i] ? mem_r32(models + 4 * i) : 0;
+        if (!addr) continue;
+        for (u32 k = 0; k < 2; ++k) {
+            const u32 list = mem_r32(addr + 12 + 4 * k), count = mem_r32(list), stride = k ? 48 : 36;
+            if (count > 4096) continue;
+            for (u32 q = 0, p = list + 4; q < count; ++q, p += stride) gsb_mip_map_quad(mem_r32(p + 20), mem_r32(p + 24), mem_r32(p + 28));
+        }
+    }
+    gsb_mip_map_end();
+}
+/* at a mission's start (mission_init.c), whatever the view distance */
+void terrain_prepare_levels(void)
+{
+    extern const u16 *far_grid_index(void);
+    prepare_levels(far_grid_index(), mem_r32(mem_r32(G_WORLD) + 588));
+}
+
 void terrain_prepare_grid(void)
 {
     extern const u16 *far_grid_index(void);

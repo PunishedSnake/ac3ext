@@ -211,6 +211,10 @@ u32 mission_init(void)
         extern void terrain_prepare_grid(void);
         terrain_prepare_grid();
     }
+    {
+        extern void terrain_prepare_levels(void);
+        terrain_prepare_levels();
+    }
 #endif
     {
         const u32 tbl = FRAME_AT(f, 0x48);

@@ -142,7 +142,7 @@ static ImgEnt s_imgc[IMGC_N];
 static uint16_t s_mip_head[128], s_mip_next[IMGC_N];
 static inline unsigned mip_bucket(int x, int y, int k)
 {
-    return ((uint32_t)((x >> 6) | (y >> 8) << 4 | k << 5) * 2654435761u) >> 25;
+    return ((uint32_t)((x >> 6) | (y >> 8) << 4 | (uint32_t)k << 5) * 2654435761u) >> 25;   /* (k below 0: a layer) */
 }
 static inline void mip_link(int i)
 {
@@ -293,12 +293,14 @@ static void imgc_slot_drop(int slot)
  * sixteen bands. Only use the nearest source after observing the map's
  * strip copies this field. Other palettes retain their own coordinates. */
 static int s_fog_strips;
+static int s_fog_recent;   /* (frames since one: gs_mip_cells.c) */
 int g_stable_mip_palette = 1;
 void gsb_note_fog_copy(int sx, int sy, int dx, int dy, int w, int h)
 {
     if (dx != 320 || dy != 256 || w != 16) return;
     s_fog_strips = (h == 64 && (sy == 384 || sy == 448) && sx >= 320 && sx <= 368 && !(sx & 15))
                 || (h == 16 && (sy == 240 || sy == 496) && sx < 256 && !(sx & 63));
+    if (s_fog_strips) s_fog_recent = 3;
 }
 
 static int mip_palette_y(int cx, int cy)
@@ -313,6 +315,7 @@ static void imgc_frame(void)
     s_img_frame++;
     mip_demand_frame();
     s_fog_strips = 0;
+    if (s_fog_recent) --s_fog_recent;
 #ifdef AC3_NATIVE_PS2
     void texpack_end_burst(void);
     texpack_end_burst();
@@ -899,6 +902,7 @@ static int tex_bind(const RasterState *rs, const PrimState *p, const int *u, con
 #define AC3_MIP_TABLE 1
 #endif
 int g_mip_table = AC3_MIP_TABLE;
+#include "gs_mip_cells.c"
 static int pmip_find(int tpx, int tpy, int ckey, uint32_t ver, int e[3])
 {
     e[0] = e[1] = e[2] = -1;
@@ -921,18 +925,21 @@ static int pmip_find(int tpx, int tpy, int ckey, uint32_t ver, int e[3])
 static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *slots_used)
 {
     if ((!s_img_slots && !g_mip_lanes) || !g_gs_mipmaps) return 0;
+    /* the page's set for this palette's layer (gs_mip_cells.c), or its own */
+    const int li = g_mip_shared ? mpl_find((uint32_t)((tpx >> 6) | (tpy >> 8) << 4), (uint32_t)(cy << 6 | cx >> 4)) : -1;
+    MipLayer *const layer = li >= 0 ? &s_mpl[li] : NULL;
     cy = mip_palette_y(cx, cy);
-    const int ckey = cy * 64 + cx / 16;
+    const int ckey = layer ? -1 - li : cy * 64 + cx / 16;
     /* a memo of the last levels found for a page and palette (searching the
      * arena for every material of every batch cost 1.8 ms a field); within a
      * frame, while no image went, its answer stands as it is */
     static struct { int16_t x, y, k; int16_t e[3]; uint16_t gen[3]; uint32_t frame, epoch, versions[5]; int blk[3]; uint64_t used; } memo[256];
-    const uint32_t mk = (uint32_t)((tpx >> 6) | (tpy >> 8) << 4 | ckey << 5) * 2654435761u;
+    const uint32_t mk = (uint32_t)((tpx >> 6) | (tpy >> 8) << 4 | (uint32_t)ckey << 5) * 2654435761u;
     const int mh = (int)(mk >> 24);   /* (each page comes with a palette for every fog band) */
     /* A palette copy can follow another draw within the same field. */
     const int top = (tpy >> 6) * 16 + (tpx >> 6);
     const uint32_t versions[5] = { s_tile_ver[top], s_tile_ver[top+16],
-        s_tile_ver[top+32], s_tile_ver[top+48], s_tile_ver[(cy >> 6)*16 + (cx >> 6)] };
+        s_tile_ver[top+32], s_tile_ver[top+48], layer ? mpl_version(layer) : s_tile_ver[(cy >> 6)*16 + (cx >> 6)] };
     if (memo[mh].frame == s_img_frame && memo[mh].epoch == s_imgc_epoch && memo[mh].x == tpx && memo[mh].y == tpy && memo[mh].k == ckey &&
         !memcmp(memo[mh].versions, versions, sizeof versions)) {
         blk3[0] = memo[mh].blk[0]; blk3[1] = memo[mh].blk[1]; blk3[2] = memo[mh].blk[2];
@@ -959,7 +966,8 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
      * the palette's colours as they are now, not for its position, which
      * the fog bands copy different colours into. Both go into the version. */
     uint32_t ver;
-    {
+    if (layer) ver = page_version(tpx, tpy, 0) ^ versions[4];
+    else {
         uint16_t pv[16];
 #ifdef AC3_NATIVE_PS2
         const uint32_t rb0 = hw_stats.reads, vt0 = hw_stats.vt_reads;
@@ -1005,6 +1013,7 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
      * scratch with the mutually exclusive build branch, never with DMA. */
     static uint16_t page[64 * 256] __attribute__((aligned(16)));
     static uint8_t lv[2][128 * 128 / 2] __attribute__((aligned(16)));
+    static uint16_t pals[MPL_PALS][16];
 #if defined(AC3_TEST_SCRIPT) && !defined(AC3_NO_MIP_CHECK)
     static uint8_t l1[128 * 128 / 2];
 #endif
@@ -1072,18 +1081,22 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
 #endif
         vram_prefetch(tpx, tpy, 64, 256);
         vram_read(tpx, tpy, 64, 256, page, 64);
-        vram_read(cx, cy, 16, 1, pal, 16);
+        if (layer) {
+            mpl_colours(layer, pals);
+            mip_cells((const uint8_t *)page, layer->cell, (const uint16_t (*)[16])pals, layer->npal, lv[0], lv[1], lv[1] + 2048);
+        } else vram_read(cx, cy, 16, 1, pal, 16);
 #ifdef AC3_NATIVE_PS2
         hw_stats.mip_rb_page += hw_stats.reads - rb0; hw_stats.mip_vt_page += hw_stats.vt_reads - vt0;
 #endif
         const uint8_t *src = (const uint8_t *)page;
         int w = 256;
         for (int l = 0; l < 3; l++) {
-            uint8_t *dst = lv[l & 1];
-            if (g_mip_table) mip_down4(src, w, w, dst, pal);   /* (mip_down's bytes by table, gs_mip.h) */
+            uint8_t *dst = layer ? (l ? lv[1] + 2048 * (l - 1) : lv[0]) : lv[l & 1];
+            if (layer) { }   /* (above, all three) */
+            else if (g_mip_table) mip_down4(src, w, w, dst, pal);   /* (mip_down's bytes by table, gs_mip.h) */
             else mip_down(2, src, w, w, dst, pal);
 #if defined(AC3_TEST_SCRIPT) && !defined(AC3_NO_MIP_CHECK)
-            {   /* the check: the rule itself on the same page, compared */
+            if (!layer) {   /* the check: the rule itself on the same page, compared */
                 static uint32_t checked, differ;
                 mip_down(2, src, w, w, l1, pal);
                 ++checked;
@@ -1103,7 +1116,7 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
 #endif
         ad(GS_REG_TEXFLUSH, 0);
 #if defined(AC3_TEST_SCRIPT) && !defined(AC3_NO_MIP_CHECK)
-        {   /* what the levels were made from, for the reuse check below */
+        if (!layer) {   /* what the levels were made from, for the reuse check below */
             uint32_t hp = 2166136261u, hq = 2166136261u, hl = 2166136261u;
             for (int i = 0; i < 64 * 256; i++) hp = (hp ^ page[i]) * 16777619u;
             for (int i = 0; i < 16; i++) hq = (hq ^ pal[i]) * 16777619u;
@@ -1114,7 +1127,7 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
 #endif
     }
 #if defined(AC3_TEST_SCRIPT) && !defined(AC3_NO_MIP_CHECK)
-    else {   /* kept levels: made now from the page and palette as they are, would they be the same? */
+    else if (!layer) {   /* kept levels: made now from the page and palette as they are, would they be the same? */
         static uint32_t reuse, stale_page, stale_pal, stale_lv;
         if (!(++reuse & 15)) {
             uint16_t pal2[16];

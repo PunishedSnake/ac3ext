@@ -39,6 +39,32 @@ int main(void)
             sa = a[l & 1]; sb = b[l & 1]; w /= 2;
         }
     }
+    /* mip_cells: each cell as mip_down gives it with the cell's palette, the
+     * whole page at once with every palette (the levels nest within cells) */
+    long cells = 0;
+    for (int t = 0; t < 40; t++) {
+        enum { N = 37 };
+        static uint16_t pals[N][16];
+        static uint8_t cell[1024], l1[8192], l2[2048], l3[512], r1[8192], r2[2048], r3[512];
+        for (int i = 0; i < N * 16; i++) { const uint32_t r = rnd(); pals[i >> 4][i & 15] = r % 6 == 0 ? 0 : (uint16_t)r; }
+        for (int i = 0; i < 1024; i++) cell[i] = (uint8_t)(t & 1 ? rnd() % N : (i / 8 + i / 256) % N);
+        for (int i = 0; i < (int)sizeof page; i++) page[i] = (uint8_t)(t % 3 ? rnd() : (rnd() % 3) * 0x11);
+        memset(l3, 0x55 * (t & 3), sizeof l3);
+        mip_cells(page, cell, (const uint16_t (*)[16])pals, N, l1, l2, l3);
+        for (int p = 0; p < N; p++) {
+            mip_down(2, page, 256, 256, r1, pals[p]); mip_down(2, r1, 128, 128, r2, pals[p]); mip_down(2, r2, 64, 64, r3, pals[p]);
+            for (int k = 0; k < 1024; k++) {
+                if (cell[k] != p) continue;
+                const int x = k & 31, y = k >> 5;
+                int same = ((l3[y * 16 + x / 2] ^ r3[y * 16 + x / 2]) >> (4 * (x & 1)) & 15) == 0;
+                for (int j = 0; j < 2; j++) same &= l2[(2 * y + j) * 32 + x] == r2[(2 * y + j) * 32 + x];
+                for (int j = 0; j < 4; j++) same &= !memcmp(&l1[(4 * y + j) * 64 + 2 * x], &r1[(4 * y + j) * 64 + 2 * x], 2);
+                cells++;
+                if (!same && bad++ < 5) printf("page %d cell %d differs\n", t, k);
+            }
+        }
+    }
+    printf("%ld cells by their own palettes; ", cells);
     printf("%ld levels, %ld differ, %u keys worked out\n", levels, bad, s_mip4_misses);
     return bad != 0;
 }

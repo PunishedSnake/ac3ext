@@ -1650,6 +1650,105 @@ int main(void) {
 }
 """)
 
+        run(cc, tmp, "mip_lut", source("tools/tests/mip_lut.c").replace('#include "gs_mip.h"', source("runtime/src/gs/gs_mip.h")))
+        run(cc, tmp, "mip_layers", include + r"""
+#include <stdio.h>
+static uint32_t s_img_frame = 1, s_tile_ver[128];
+static int g_stable_mip_palette = 1;
+static uint16_t vram[512][1024];
+static unsigned reads;
+static void vram_read(int x, int y, int w, int h, uint16_t *d, int stride)
+{
+    ++reads;
+    for (int j = 0; j < h; ++j) memcpy(d + j * stride, &vram[y + j][x], 2u * (unsigned)w);
+}
+static int s_fog_recent;
+#include <stdlib.h>
+""" + source("runtime/src/gs/gs_mip_cells.c").replace("static int s_fog_recent;", "") + r"""
+static uint32_t rng = 99;
+static uint32_t rnd(uint32_t n) { rng = rng * 1664525u + 1013904223u; return (rng >> 8) % n; }
+typedef struct { uint32_t uv0, uv1, uv2; } Quad;
+/* a map: every quad's cells show its own palette in the layer its pair has */
+static int whole(const Quad *q, int n)
+{
+    int alone = 0;
+    for (int i = 0; i < n; ++i) {
+        const int li = mpl_find(q[i].uv1 >> 16 & 31, q[i].uv0 >> 16);
+        if (li < 0) { ++alone; continue; }
+        const MipLayer *l = &s_mpl[li];
+        assert(li < s_nmpl && l->page == (q[i].uv1 >> 16 & 31) && l->npal <= MPL_PALS && l->ntile <= MPL_TILES);
+        const uint32_t uv[4] = { q[i].uv0 & 0xFFFF, q[i].uv1 & 0xFFFF, q[i].uv2 & 0xFFFF, q[i].uv2 >> 16 };
+        uint32_t lo[2] = { 255, 255 }, hi[2] = { 0, 0 };
+        for (int k = 0; k < 4; ++k) for (int a = 0; a < 2; ++a) {
+            const uint32_t c = uv[k] >> (8 * a) & 255;
+            if (c < lo[a]) lo[a] = c;
+            if (c > hi[a]) hi[a] = c;
+        }
+        for (uint32_t v = lo[1]; v <= hi[1]; ++v) for (uint32_t u = lo[0]; u <= hi[0]; ++u)
+            assert(l->clut[l->cell[(v >> 3) * 32 + (u >> 3)]] == (q[i].uv0 >> 16));
+    }
+    return alone;
+}
+static void map(const Quad *q, int n)
+{
+    gsb_mip_map_begin();
+    for (int i = 0; i < n; ++i) gsb_mip_map_quad(q[i].uv0, q[i].uv1, q[i].uv2);
+    gsb_mip_map_end();
+}
+static Quad quad(uint32_t page, uint32_t clut, uint32_t u, uint32_t v, uint32_t w, uint32_t h)
+{
+    return (Quad){ clut << 16 | v << 8 | u, page << 16 | v << 8 | (u + w), (uint32_t)((v + h) << 8 | u) | (uint32_t)((v + h) << 8 | (u + w)) << 16 };
+}
+int main(void)
+{
+    static Quad q[4096];
+    int n = 0;
+    assert(mpl_find(6, 20) < 0);
+    /* a tile page: 16 cells of 64 texels, each its own palette: one layer */
+    for (uint32_t k = 0; k < 16; ++k) q[n++] = quad(6, (256 + k) << 6 | 20, (k & 3) * 64, (k >> 2) * 64, 63, 63);
+    map(q, n);
+    assert(g_mip_layers == 1 && g_mip_layer_pairs == 16 && !g_mip_pairs_alone && !whole(q, n));
+    assert(mpl_find(6, 0x1234) < 0 && mpl_find(7, 256u << 6 | 20) < 0);
+    /* the same cell under two palettes: two layers; an 8-bit page: none */
+    q[n++] = quad(6, 300u << 6 | 20, 60, 60, 8, 8);
+    q[n++] = quad(6 | 0x80, 301u << 6 | 20, 0, 0, 63, 63);
+    map(q, n);
+    assert(g_mip_layers == 2 && whole(q, n) == 1);
+    /* random maps, past every limit too */
+    for (int t = 0; t < 60; ++t) {
+        n = 1 + (int)rnd(4000);
+        const uint32_t pages = 1 + rnd(12), pals = 1 + rnd(t % 5 == 4 ? 500 : 60);
+        for (int i = 0; i < n; ++i) {
+            const uint32_t w = rnd(64), h = rnd(64);
+            q[i] = quad(5 + rnd(pages), (rnd(pals) << 6) | (t & 1 ? 20 : rnd(64)), rnd(256 - w), rnd(256 - h), w, h);
+        }
+        map(q, n);
+        const int alone = whole(q, n);
+        assert(g_mip_layers <= MPL_MAX && (!g_mip_pairs_alone) == !alone);
+    }
+    /* the colours' version: the fog bands' rows from the nearest band's, a
+     * blinking entry never followed, colours that stay after MPL_SETTLE */
+    n = 0;
+    for (uint32_t k = 0; k < 16; ++k) q[n++] = quad(6, (256 + k) << 6 | 20, (k & 3) * 64, (k >> 2) * 64, 63, 63);
+    map(q, n);
+    MipLayer *l = &s_mpl[0];
+    for (int k = 0; k < 16; ++k) { vram[256 + k][320] = 7; vram[384 + k][320] = (uint16_t)(100 + k); }
+    s_fog_recent = 3;
+    const uint32_t first = mpl_version(l);
+    for (int f = 0; f < 40; ++f) { ++s_img_frame; vram[256][320] = (uint16_t)f; ++s_tile_ver[69]; reads = 0; assert(mpl_version(l) == first && !reads); }
+    for (int f = 0; f < 40; ++f) { ++s_img_frame; vram[384][321] = (uint16_t)(f + 1); ++s_tile_ver[101]; assert(mpl_version(l) == first && mpl_version(l) == first); }
+    for (int f = 1; f < MPL_SETTLE; ++f) { ++s_img_frame; assert(mpl_version(l) == first); }
+    ++s_img_frame;
+    const uint32_t then = mpl_version(l);
+    assert(then != first);
+    vram[384][321] = 0; ++s_tile_ver[101]; ++s_img_frame;
+    assert(mpl_version(l) == then);
+    vram[384][321] = 40; ++s_tile_ver[101]; ++s_img_frame;       /* (back before it settled) */
+    assert(mpl_version(l) == then);
+    for (int f = 0; f < 20; ++f) { ++s_img_frame; assert(mpl_version(l) == then); }
+    return 0;
+}
+""")
         run(cc, tmp, "mip_pins", include + r"""
 static uint32_t s_img_frame;
 #define TEXC_SLOTS_MAX 4

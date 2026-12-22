@@ -1,0 +1,188 @@
+/*
+ * gs/gs_mip_cells.c - part of the GS backend (included by gs_imgcache.c).
+ *
+ * One set of smaller levels for all of a terrain page's palettes.
+ *
+ * A level holds palette indices, chosen from the colours of the palette it
+ * will be shown with, so each page and palette pair had a set of its own. A
+ * city shows its 8 pages with 125 palettes, 36 of them in one view: at 10.5
+ * KB a set they never fitted the 21 texture slots of the 24-bit Z buffer
+ * (AC3LOG 22 Dec 2026, mission 8: 122,364 of 126,774 materials drawn without
+ * their levels, a build refused every frame).
+ *
+ * But each part of a page is only ever shown with one palette or two. The
+ * map's tile models say which (terrain_prepare_grid, far_terrain.c): the page
+ * is divided into cells of 8 x 8 texels, one texel of the last level, and
+ * pairs that share no cell go into one layer, each cell worked out with its
+ * own palette (mip_cells, gs_mip.h). The city's 125 pairs are 9 layers, the
+ * canyon's 53 are 5: three slots, resident for good.
+ */
+#include <stdlib.h>
+int g_mip_shared = 1;                 /* 0 (native_batch +2048): a set for each pair */
+#define MPL_MAX 24                    /* layers of a map */
+#define MPL_PALS 64                   /* palettes of a layer */
+#define MPL_PAIRS 384                 /* page and palette pairs of a map */
+#define MPL_TILES 4                   /* VRAM tiles a layer's palettes lie in */
+#define MPL_SETTLE 8                  /* frames new colours stand before the levels follow */
+typedef struct {
+    uint8_t page, npal, ntile, tile[MPL_TILES], made, pending;
+    uint16_t clut[MPL_PALS];          /* the PS1's palette words (x / 16 | y << 6) */
+    uint8_t cell[1024];               /* each cell's palette */
+    uint32_t seen, hash, next, since, frame;
+} MipLayer;
+static MipLayer *s_mpl;
+static int s_nmpl;
+typedef struct { uint16_t page, clut; uint32_t bits[32]; } MipPair;
+static MipPair *s_mpp;                /* while a map is read */
+static int s_nmpp;
+static struct { uint32_t key; uint8_t layer; } s_mpk[1024];   /* page and palette -> layer (key + 1, 0: empty) */
+uint32_t g_mip_layers, g_mip_layer_pairs, g_mip_pairs_alone;   /* (of the map; the last: pairs without a layer) */
+
+static inline unsigned mpk_slot(uint32_t key) { return (key * 2654435761u) >> 22; }
+static int mpl_find(uint32_t page, uint32_t clut)
+{
+    if (!s_nmpl) return -1;
+    const uint32_t key = (page << 16 | clut) + 1;
+    for (unsigned h = mpk_slot(key); s_mpk[h].key; h = (h + 1) & 1023)
+        if (s_mpk[h].key == key) return s_mpk[h].layer;
+    return -1;
+}
+
+/* a map's terrain: begin, every quad of its tile models, end */
+void gsb_mip_map_begin(void)
+{
+    s_nmpl = 0; s_nmpp = 0;
+    free(s_mpl);
+    s_mpl = NULL;
+    memset(s_mpk, 0, sizeof s_mpk);
+    g_mip_layers = g_mip_layer_pairs = g_mip_pairs_alone = 0;
+    if (!s_mpp) s_mpp = malloc(MPL_PAIRS * sizeof *s_mpp);
+}
+/* uv0, uv1: the words with the palette and the page over them; uv2: two corners */
+void gsb_mip_map_quad(uint32_t uv0, uint32_t uv1, uint32_t uv2)
+{
+    if (!s_mpp || (uv1 & 0x01800000u)) return;      /* (4-bit pages) */
+    const uint16_t page = (uint16_t)((uv1 >> 16) & 31), clut = (uint16_t)((uv0 >> 16) & 0x7FFF);
+    static int last;
+    int i = last;
+    if (i >= s_nmpp || s_mpp[i].page != page || s_mpp[i].clut != clut) {
+        for (i = 0; i < s_nmpp && (s_mpp[i].page != page || s_mpp[i].clut != clut); i++) { }
+        if (i == MPL_PAIRS) { ++g_mip_pairs_alone; return; }
+        if (i == s_nmpp) {
+            memset(&s_mpp[s_nmpp++], 0, sizeof *s_mpp);
+            s_mpp[i].page = page; s_mpp[i].clut = clut;
+        }
+        last = i;
+    }
+    const uint32_t uv[4] = { uv0 & 0xFFFF, uv1 & 0xFFFF, uv2 & 0xFFFF, uv2 >> 16 };
+    uint32_t u0 = 255, u1 = 0, v0 = 255, v1 = 0;
+    for (int k = 0; k < 4; k++) {
+        const uint32_t u = uv[k] & 255, v = uv[k] >> 8;
+        if (u < u0) u0 = u;
+        if (u > u1) u1 = u;
+        if (v < v0) v0 = v;
+        if (v > v1) v1 = v;
+    }
+    const uint32_t row = (u1 >> 3 == 31 ? ~0u : (1u << ((u1 >> 3) + 1)) - 1u) & ~((1u << (u0 >> 3)) - 1u);
+    for (uint32_t y = v0 >> 3; y <= v1 >> 3; y++) s_mpp[i].bits[y] |= row;
+}
+static int mpl_takes(const MipLayer *l, const uint32_t (*held)[32], int li, const MipPair *p, int tile)
+{
+    if (l->page != p->page || l->npal == MPL_PALS) return 0;
+    for (int y = 0; y < 32; y++) if (held[li][y] & p->bits[y]) return 0;
+    for (int t = 0; t < l->ntile; t++) if (l->tile[t] == tile) return 1;
+    return l->ntile < MPL_TILES;
+}
+void gsb_mip_map_end(void)
+{
+    if (!s_mpp) return;
+    s_mpl = malloc(MPL_MAX * sizeof *s_mpl);
+    uint32_t (*held)[32] = malloc(MPL_MAX * sizeof *held);
+    if (s_mpl && held) {
+        /* the pairs with most cells first: the small ones fill in after */
+        static uint16_t order[MPL_PAIRS], cells[MPL_PAIRS];
+        for (int i = 0; i < s_nmpp; i++) {
+            int n = 0;
+            for (int y = 0; y < 32; y++) n += __builtin_popcount(s_mpp[i].bits[y]);
+            int j = i;
+            for (; j > 0 && cells[j - 1] < n; j--) { cells[j] = cells[j - 1]; order[j] = order[j - 1]; }
+            cells[j] = (uint16_t)n; order[j] = (uint16_t)i;
+        }
+        for (int o = 0; o < s_nmpp; o++) {
+            const MipPair *p = &s_mpp[order[o]];
+            const int tile = (p->clut >> 12 & 7) * 16 + ((p->clut & 63) >> 2);
+            int li = 0;
+            while (li < s_nmpl && !mpl_takes(&s_mpl[li], (const uint32_t (*)[32])held, li, p, tile)) li++;
+            if (li == MPL_MAX) { ++g_mip_pairs_alone; continue; }
+            MipLayer *l = &s_mpl[li];
+            if (li == s_nmpl) {
+                ++s_nmpl;
+                memset(l, 0, sizeof *l);      /* (cells nothing shows: the first palette) */
+                memset(held[li], 0, sizeof held[li]);
+                l->page = (uint8_t)p->page;
+                l->frame = ~0u;
+            }
+            int t = 0;
+            while (t < l->ntile && l->tile[t] != tile) t++;
+            if (t == l->ntile) l->tile[l->ntile++] = (uint8_t)tile;
+            for (int k = 0; k < 1024; k++)
+                if (p->bits[k >> 5] >> (k & 31) & 1) l->cell[k] = l->npal;
+            for (int y = 0; y < 32; y++) held[li][y] |= p->bits[y];
+            l->clut[l->npal++] = p->clut;
+            const uint32_t key = ((uint32_t)p->page << 16 | p->clut) + 1;
+            unsigned h = mpk_slot(key);
+            while (s_mpk[h].key) h = (h + 1) & 1023;
+            s_mpk[h].key = key; s_mpk[h].layer = (uint8_t)li;
+            ++g_mip_layer_pairs;
+        }
+        g_mip_layers = (uint32_t)s_nmpl;
+        if (s_nmpl) {
+            MipLayer *fit = realloc(s_mpl, (size_t)s_nmpl * sizeof *s_mpl);
+            if (fit) s_mpl = fit;
+        }
+    }
+    free(held);
+    free(s_mpp);
+    s_mpp = NULL;
+}
+
+/* where a palette's own colours are: the fog bands are copied over rows
+ * 256..319 from the nearest band's (mip_palette_y), before and after the
+ * first copy of a frame alike */
+static int s_fog_recent;
+static inline int mpl_row(int cx, int cy)
+{
+    return g_stable_mip_palette && s_fog_recent && cx == 320 && cy >= 256 && cy < 320 ? cy + 128 : cy;
+}
+static void mpl_colours(const MipLayer *l, uint16_t (*pals)[16])
+{
+    for (int p = 0; p < l->npal; p++) {
+        const int cx = (l->clut[p] & 63) * 16;
+        vram_read(cx, mpl_row(cx, l->clut[p] >> 6), 16, 1, pals[p], 16);
+    }
+}
+/* the version of the layer's colours, looked at once a frame. Lights that
+ * blink change a palette at every frame (palette_animate): the levels
+ * follow only new colours that stay */
+static uint32_t mpl_version(MipLayer *l)
+{
+    if (l->frame == s_img_frame) return l->hash;
+    l->frame = s_img_frame;
+    uint32_t v = s_fog_recent ? 0x80000000u : 0;
+    for (int t = 0; t < l->ntile; t++) {
+        const int tile = l->tile[t];
+        v += s_tile_ver[tile == 69 && g_stable_mip_palette && s_fog_recent ? 101 : tile];
+    }
+    if (!l->made || v != l->seen) {
+        static uint16_t pals[MPL_PALS][16];
+        mpl_colours(l, pals);
+        uint32_t h = 2166136261u;
+        for (int p = 0; p < l->npal; p++) for (int i = 0; i < 16; i++) h = (h ^ pals[p][i]) * 16777619u;
+        l->seen = v;
+        if (!l->made) { l->made = 1; l->hash = h; }
+        else if (h == l->hash) l->pending = 0;
+        else if (!l->pending || h != l->next) { l->pending = 1; l->next = h; l->since = s_img_frame; }
+    }
+    if (l->pending && s_img_frame - l->since >= MPL_SETTLE) { l->pending = 0; l->hash = l->next; }
+    return l->hash;
+}

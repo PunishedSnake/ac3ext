@@ -86,31 +86,88 @@ static inline uint8_t mip_pick4(uint32_t key, const uint16_t *pal)
 static uint8_t s_mip4_lut[65536];
 static uint32_t s_mip4_known[65536 / 32];
 static uint16_t s_mip4_pal[16];
+static uint8_t s_mip4_rgb[16][4];   /* (its colours; [3]: 1 not transparent) */
 static int s_mip4_valid;
 static uint32_t s_mip4_misses;   /* (keys worked out: a test-build statistic) */
+static inline void mip4_palette(const uint16_t *pal)
+{
+    if (s_mip4_valid && !memcmp(s_mip4_pal, pal, sizeof s_mip4_pal)) return;
+    memcpy(s_mip4_pal, pal, sizeof s_mip4_pal);
+    memset(s_mip4_known, 0, sizeof s_mip4_known);
+    for (int i = 0; i < 16; i++) {
+        s_mip4_rgb[i][0] = pal[i] & 31; s_mip4_rgb[i][1] = (pal[i] >> 5) & 31; s_mip4_rgb[i][2] = (pal[i] >> 10) & 31;
+        s_mip4_rgb[i][3] = pal[i] != 0;
+    }
+    s_mip4_valid = 1;
+}
+/* mip_pick4 of a new key without its divisions (a page works out 4,000 to
+ * 10,000 of them): a sum of three 5-bit channels x 171 >> 9 is its third */
+static uint8_t mip4_work_out(uint32_t key)
+{
+    const uint8_t *c[4] = { s_mip4_rgb[key & 15], s_mip4_rgb[(key >> 4) & 15], s_mip4_rgb[(key >> 8) & 15], s_mip4_rgb[(key >> 12) & 15] };
+    const int n = c[0][3] + c[1][3] + c[2][3] + c[3][3];
+    int pick = 0;
+    if (n < 3) while (c[pick][3]) pick++;
+    else {
+        int r = 0, g = 0, b = 0;   /* (a transparent entry is colour 0: nothing to the sums) */
+        for (int k = 0; k < 4; k++) { r += c[k][0]; g += c[k][1]; b += c[k][2]; }
+        if (n == 4) { r >>= 2; g >>= 2; b >>= 2; }
+        else { r = r * 171 >> 9; g = g * 171 >> 9; b = b * 171 >> 9; }
+        int best = 1 << 30;
+        for (int k = 0; k < 4; k++) {
+            if (!c[k][3]) continue;
+            const int dr = c[k][0] - r, dg = c[k][1] - g, db = c[k][2] - b, d = dr * dr + dg * dg + db * db;
+            if (d < best) { best = d; pick = k; }
+        }
+    }
+    s_mip4_known[key >> 5] |= 1u << (key & 31);
+    ++s_mip4_misses;
+    return s_mip4_lut[key] = (uint8_t)((key >> (4 * pick)) & 15);
+}
+static inline uint32_t mip4_index(uint32_t key)
+{
+    return s_mip4_known[key >> 5] & (1u << (key & 31)) ? s_mip4_lut[key] : mip4_work_out(key);
+}
 static __attribute__((unused)) void mip_down4(const uint8_t *src, int w, int h, uint8_t *dst, const uint16_t *pal)
 {
-    if (!s_mip4_valid || memcmp(s_mip4_pal, pal, sizeof s_mip4_pal)) {
-        memcpy(s_mip4_pal, pal, sizeof s_mip4_pal);
-        memset(s_mip4_known, 0, sizeof s_mip4_known);
-        s_mip4_valid = 1;
-    }
+    mip4_palette(pal);
     const int dw = w / 2, dh = h / 2, row = w / 2;    /* (bytes per source row) */
     for (int y = 0; y < dh; y++) {
         const uint8_t *r0 = src + (2 * y) * row, *r1 = r0 + row;
         uint8_t *d = dst + y * (dw / 2);
-        for (int x = 0; x < dw; x += 2) {
-            uint8_t out[2];
-            for (int j = 0; j < 2; j++) {
-                const uint32_t key = (uint32_t)r0[x + j] | (uint32_t)r1[x + j] << 8;
-                if (!(s_mip4_known[key >> 5] & (1u << (key & 31)))) {
-                    s_mip4_lut[key] = mip_pick4(key, pal);
-                    s_mip4_known[key >> 5] |= 1u << (key & 31);
-                    ++s_mip4_misses;
-                }
-                out[j] = s_mip4_lut[key];
-            }
-            d[x >> 1] = (uint8_t)(out[0] | out[1] << 4);
+        for (int x = 0; x < dw; x += 2)
+            d[x >> 1] = (uint8_t)(mip4_index((uint32_t)r0[x] | (uint32_t)r1[x] << 8) |
+                                  mip4_index((uint32_t)r0[x + 1] | (uint32_t)r1[x + 1] << 8) << 4);
+    }
+}
+
+/* Three levels down of a 256 x 256 4-bit page whose parts are shown with
+ * different palettes: cell[32 y + x] is the palette (below npal) of its
+ * 8 x 8 texels at (8 x, 8 y), one texel of the last level. Each cell comes
+ * out as mip_down gives it with its own palette. l1 128 x 128, l2 64 x 64,
+ * l3 32 x 32 texels. */
+static __attribute__((unused)) void mip_cells(const uint8_t *src, const uint8_t *cell, const uint16_t (*pals)[16], int npal,
+                                              uint8_t *l1, uint8_t *l2, uint8_t *l3)
+{
+    static uint16_t head[256], next[1024];
+    memset(head, 0, sizeof head);
+    for (int k = 1023; k >= 0; k--) { next[k] = head[cell[k]]; head[cell[k]] = (uint16_t)(k + 1); }
+    for (int p = 0; p < npal; p++) {
+        if (!head[p]) continue;
+        mip4_palette(pals[p]);
+        for (int id = head[p]; id; id = next[id - 1]) {
+            const int cx = (id - 1) & 31, cy = (id - 1) >> 5;
+            uint8_t *a = l1 + cy * 256 + cx * 2, *b = l2 + cy * 64 + cx, *c = l3 + cy * 16 + (cx >> 1);
+            const uint8_t *s = src + cy * 1024 + cx * 4;
+            for (int y = 0; y < 4; y++, s += 256)
+                for (int x = 0; x < 2; x++)
+                    a[64 * y + x] = (uint8_t)(mip4_index((uint32_t)s[2 * x] | (uint32_t)s[2 * x + 128] << 8) |
+                                              mip4_index((uint32_t)s[2 * x + 1] | (uint32_t)s[2 * x + 129] << 8) << 4);
+            for (int y = 0; y < 2; y++)
+                b[32 * y] = (uint8_t)(mip4_index((uint32_t)a[128 * y] | (uint32_t)a[128 * y + 64] << 8) |
+                                      mip4_index((uint32_t)a[128 * y + 1] | (uint32_t)a[128 * y + 65] << 8) << 4);
+            const uint32_t last = mip4_index((uint32_t)b[0] | (uint32_t)b[32] << 8);
+            *c = (uint8_t)(cx & 1 ? (*c & 0x0F) | last << 4 : (*c & 0xF0) | last);
         }
     }
 }
