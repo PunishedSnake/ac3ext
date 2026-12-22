@@ -1672,6 +1672,34 @@ int main(void) {
 }
 """)
 
+        # The packed vertex input (gte_native.c): the two MMI instructions, lane by
+        # lane, against the scalar sign extension for every halfword.
+        native = source("game/platform/gte/gte_native.c")
+        assert '"pcgth $8, $0, %0\\n"\n                "pextlh $9, $8, %0\\n"\n                "qmtc2 $9, $vf11\\n"' in native
+        assert "const uint32_t z = i == 2 ? g[4] : g[3] >> (16*i);" in native
+        assert "const uint64_t xyz = g[i] | (uint64_t)(uint16_t)z << 32;" in native
+        run(cc, tmp, "mmi_vertices", include + r"""
+typedef union { uint16_t h[8]; int32_t w[4]; uint64_t d[2]; } Reg;
+static Reg pcgth(Reg s, Reg t) { Reg r; for (int i=0;i<8;++i) r.h[i] = (int16_t)s.h[i] > (int16_t)t.h[i] ? 0xFFFF : 0; return r; }
+static Reg pextlh(Reg s, Reg t) { Reg r; for (int i=0;i<4;++i) { r.h[2*i] = t.h[i]; r.h[2*i+1] = s.h[i]; } return r; }
+int main(void)
+{
+    for (uint32_t v = 0; v < 65536; ++v)
+        for (int k = 0; k < 6; ++k) {
+            static const uint32_t other[6] = { 0, 1, 0x7FFF, 0x8000, 0xFFFF, 0x1234 };
+            const uint32_t o = other[k], g[5] = { v | o << 16, o | v << 16, v | (v ^ o) << 16, o | v << 16, v | o << 16 };
+            for (int i = 0; i < 3; ++i) {
+                const uint32_t z = i == 2 ? g[4] : g[3] >> (16*i);
+                const uint64_t xyz = g[i] | (uint64_t)(uint16_t)z << 32;
+                Reg in = { .d = { xyz, 0x5555AAAA5555AAAAull } }, zero = { .d = { 0, 0 } };   /* (the upper half is not ours) */
+                const Reg out = pextlh(pcgth(zero, in), in);
+                const int16_t zs[3] = { (int16_t)g[3], (int16_t)(g[3] >> 16), (int16_t)g[4] };
+                assert(out.w[0] == (int16_t)g[i] && out.w[1] == (int16_t)(g[i] >> 16) && out.w[2] == zs[i] && out.w[3] == 0);
+            }
+        }
+    return 0;
+}
+""")
         run(cc, tmp, "mip_lut", source("tools/tests/mip_lut.c").replace('#include "gs_mip.h"', source("runtime/src/gs/gs_mip.h")))
         run(cc, tmp, "mip_layers", include + r"""
 #include <stdio.h>

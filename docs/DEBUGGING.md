@@ -86,6 +86,15 @@ Host tests (no PS2): `tools/tests/mip_lut.c` (the mip table against the
 rule over 1,800 random levels; build line at its top), and the ones in
 docs/HANDOFF.md.
 
+`tools/tests/host_gs/run.py RAM.BIN VRAM.BIN` runs the GS backend itself on
+the host with a map's terrain from a scripted build's dumps: `--compare
+tables` decodes the VIF1 stream both ways and compares every quad with its
+origin, corners, words and material registers, `--textures 1500` checks the
+pages, palettes and levels handed out over random uploads and copies, and
+`--profile` counts the EE's instructions by function without its caches.
+Minutes of PCSX2 become seconds. The dumps hold game data: keep them out of
+the repository.
+
 ## Profiling
 
 - Zone profile: `PROF_NATIVE=1` (`tools/tests/harness/gold.sh` with
