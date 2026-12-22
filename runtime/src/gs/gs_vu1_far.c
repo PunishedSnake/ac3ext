@@ -153,7 +153,7 @@ static uint32_t *vuf_rebase(uint32_t *out, const FarVuTile *tiles, int n)
     return out;
 }
 
-#ifdef AC3_TEST_SCRIPT
+#if defined(AC3_TEST_SCRIPT) && !defined(AC3_NO_GS_CHECK)
 /* Validate the finished packet against the original quads, independently
  * of the ID plan. Inspect individual byte indices to detect any carry. */
 static int vuf_check_remap(const FarVuFrame *f, const FarVuTile *tiles, int n,
@@ -604,7 +604,7 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
             else { memcpy(x, tl->quads, words * 4); x += words; }
             if (adjust) {
                 vuf_apply_ids(x, tail_ids, tl[group - 1].nq);
-#if defined(AC3_TEST_SCRIPT) && defined(AC3_NATIVE_PS2)
+#if defined(AC3_TEST_SCRIPT) && defined(AC3_NATIVE_PS2) && !defined(AC3_NO_GS_CHECK)
                 ++hw_stats.remap_checked;
                 if (!vuf_check_remap(f, tl, group, x-words, words)) ++hw_stats.remap_bad;
 #endif

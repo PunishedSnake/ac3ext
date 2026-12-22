@@ -44,6 +44,10 @@ void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, 
               float h, float ofx, float ofy, float squeeze, float dqa, float dqb, float fog_k, const s32 fc[3],
               float inner, float outer, float tan_x, float tan_y);
 
+/* Test builds rework a share of the kept quads. Not in timing builds. */
+#if defined(AC3_TEST_SCRIPT) && !defined(AC3_NO_GS_CHECK)
+#define FT_CHECK
+#endif
 #define FT_TILE        2048
 #define FT_TILE_REACH  2200.0f   /* centre to farthest corner, with height */
 #define FT_TILE_MIDDLE 1500      /* typical height of the tile's middle */
@@ -594,7 +598,7 @@ int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz)
                 display_far_range(data, m->nq * sizeof *data);
             } else {
                 ++g_near_hit;
-#ifdef AC3_TEST_SCRIPT
+#ifdef FT_CHECK
                 if ((g_near_hit & 63) == 1) {
                     for (u32 q = 0; q < m->nq; ++q) {
                         u32 ref[FAR_VU_QUAD_WORDS];
@@ -886,7 +890,7 @@ static void vary_detail(FarVuTile *tile, u32 slot, u32 buf, u32 *end)
                 e->x = x; e->z = z; e->addr = m->addr; e->index = index; e->gen = s_nvc_gen; e->level = level;
                 const u32 id = (u32)(e - s_detail_cells[buf]);
                 s_detail_dirty[id >> 5] |= 1u << (id & 31);
-#ifdef AC3_TEST_SCRIPT
+#ifdef FT_CHECK
             } else if (((slot + s_detail_frame) & 63) == 1 && tv_tile(x, z, index, m->addr)) {
                 u32 ref[FAR_VU_QUAD_WORDS];
                 ++g_detail_checks;
@@ -921,7 +925,7 @@ static void vary_detail(FarVuTile *tile, u32 slot, u32 buf, u32 *end)
                 ++g_detail_fills;
             } else {
                 ++g_detail_hits;
-#ifdef AC3_TEST_SCRIPT
+#ifdef FT_CHECK
                 if ((g_detail_hits & 63) == 1 && tv_tile(x, z, index, m->addr)) {
                     ++g_detail_checks;
                     for (u32 q = 0; q < n; ++q) {
@@ -953,7 +957,7 @@ static void vary_detail(FarVuTile *tile, u32 slot, u32 buf, u32 *end)
     if (g_compact_spans && n <= 255) {
         const DetailTag key = {s_nvc_gen,s_tail_pass[buf],m->addr,index,tv_level(),n,x,z};
         if (tail_match(buf,start,key)) {
-#ifdef AC3_TEST_SCRIPT
+#ifdef FT_CHECK
             ++g_detail_checks;
             for (u32 q=0; q<n; ++q) {
                 u32 ref[FAR_VU_QUAD_WORDS];

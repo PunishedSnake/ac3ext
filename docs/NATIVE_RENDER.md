@@ -189,9 +189,11 @@ Stages, largest measured first:
      band and one tile edge, up to 40 steps), fire and legacy a pixel or
      two; with the old policy turn matches exactly and dive to 3 pixels
      (stage 3's).
-   - 1c: terrain textures as native GS assets: pages and their levels made
-     once at mission load into GS memory, palettes per band as CLUTs; no
-     page read back per build.
+   - 1c, done in part (22 December 2026): the pages go to their slots while
+     the map loads, and each page has one set of levels for all palettes
+     that show different parts of it (gs_mip_cells.c): 9 sets for a city's
+     125 page and palette pairs, resident for good. The pages are still
+     copies of the PS1 VRAM image.
 2. **CD audio** (~9%): XA voices and CD music as SPU2 ADPCM streams the IOP
    reads from the disc (the builder transcodes; ADPCM quality agreed), the
    EE only keeping the sector accounting the game observes (voice ends that
@@ -251,9 +253,8 @@ Stages, largest measured first:
      as before). Rewriting ~45 producers' write sites one by one was not the
      way: their packet code stays, but `draw_passes` opens a *stage* for the
      whole frame. The frame's packet cursor (`G_WORLD + 20`) starts at
-     `GR_STAGE_BASE` (0x81000000), EE memory outside the PS1's address space
-     (game/core/mem.c maps it in the out-of-line access path: nothing extra
-     on ordinary accesses). Every packet the effects, segments, models,
+     `GR_STAGE_BASE` (0x80200000), EE memory right behind the guest's 2 MB (the
+     inline accessors of game/core/mem.h reach both with one compare). Every packet the effects, segments, models,
      world, sky, offsets and bars build lands there, never in guest RAM.
      `ot_link` / `ot_link_chain` of staged packets: to a table's node, a
      native link of its own kind (`display_link_staged`: the node's order

@@ -183,8 +183,8 @@ The plan, its stages and their measured costs: docs/NATIVE_RENDER.md,
 
 ## Native batch
 
-AC3EXT.CFG uses a separate decimal native_batch mask (0..16383). Values
-from 32 up each bring an older rule back for comparisons, so the default
+AC3EXT.CFG uses a separate decimal native_batch mask (0..32767). Values
+from 32 to 8192 each bring an older rule back for comparisons, so the default
 and the values in use (28, 31) carry the corrections:
 
 | Value | Brings back | Now | Files |
@@ -198,6 +198,11 @@ and the values in use (28, 31) carry the corrections:
 | 2048 | a set of mip levels for each page and palette | one for each layer of a page | gs_mip_cells.c |
 | 4096 | each terrain model's materials numbered on its own | the map's tables of eight | far_terrain.c, gs_vu1_far.c |
 | 8192 | image transfers and inline uploads word by word | direct (what recovery 64 did) | gpu.c |
+
+16384 is the other way round, a path on trial: the flight frame's packets
+are built in the stage behind guest RAM and drawn from records
+(`g_flight_records`, frame_draw.c; docs/NATIVE_RENDER.md, "The flight
+frame, staged").
 
 Bit 1 enables
 terrain mip lanes in both cache modes when mipmaps is on. The base page

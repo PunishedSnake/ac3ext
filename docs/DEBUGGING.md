@@ -60,7 +60,7 @@ is checked against it while the game runs, and reports in the log:
 
 | Check | Compares | Log line | Leave out with |
 | --- | --- | --- | --- |
-| GS packet checker | every VIF1 chain, walked in place (REF data must be UNPACK/MPG data) | `DMA:`/`VIF:` reports | `AC3_NO_GS_CHECK` (profile builds never run it) |
+| GS packet checker, kept terrain quads, shared material ids | every VIF1 chain, walked in place (REF data must be UNPACK/MPG data); a share of the kept quads made again; every joined batch's ids | `DMA:`/`VIF:` reports | `AC3_NO_GS_CHECK` (profile builds never run it) |
 | GTE | each native command (`gte_k_*`) against the general path on a copy of the 64 registers | `GTE check: N commands, M differ` | `AC3_NO_GTE_CHECK` |
 | Sound model | `mix_state` against the frame-by-frame mixer every 16th field | `spu: state mixer checks` | `AC3_NO_SPU_CHECK` (all sound checks) |
 | CD input | frames worked out from runs against the old frame queue | `CD input check` | `AC3_NO_SPU_CHECK` |

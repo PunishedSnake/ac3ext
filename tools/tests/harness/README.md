@@ -22,7 +22,12 @@ paths in the environment (see `env.sh`). Nothing here contains game data.
   load before 5900, e.g. 3, `research_mission=4`: unpaused at 6050, then
   straight on; Mission 3's rivers run north-south near tile x 70-75,
   84-88, 119-124, 155-160 and 180-190, so `-13312 -1400 -57344` follows
-  one at ~870 ft).
+  one at ~870 ft), `canyon` (`research_mission=7`, no
+  STARTPOS.TXT: Ghosts of the Past through the river's bends, some 1,490
+  ticks from field 6050, down to the water and up again).
+- `path_counters.py LOG [--native N]`: fails a run in which a promoted path
+  never ran or an error counter moved. Run it on every log: a picture that
+  matches because the new path never ran proves nothing.
 - `STARTPOS.TXT` in the game folder (test builds): `x y z` in world units
   where a mission starts the player (a tile is 2048, the map's centre 0,
   y down: `-8192 -4000 45056` is Mission 1's southern valleys at ~1,900

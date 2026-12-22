@@ -1,5 +1,66 @@
 # Handoff: taking over AC3ext development
 
+## Stages D to Q, second pass (Claude Opus 5.6, 22 Dec 2026)
+
+Answers "Revised handoff, stages D-Q" (Drive, 22 December). Written and
+checked on the host first, PCSX2 last. No console measurement: every time
+below is PCSX2's EE clock, which has neither caches nor bus contention.
+
+**What was wrong, by stage**
+
+- **L, walls deeper in the canyon.** The far land's cells took a tile's
+  shape from corners halfway down the walls' skirts, a patch budget cut
+  others, and faces of the split map's reflection half were mixed in. On
+  the logged route the old bake left 37 coarse cells a frame and up to
+  5,444 missing pixels. Banks now come from the tiles' own faces, cut at
+  the waterline, each ring owns whole tiles, and the view's window is baked
+  before the rest of the map (native_batch 256 restores).
+- **M, Q, flickering water.** Three causes: a glint's corners took the depth
+  of whatever was projected to the same pixel last (the player's aircraft, a
+  wall); its entry was a slot at twice the terrain's scale; and glints popped
+  at the edge of their box. A polygon now carries its own depths (128
+  restores), also as a packet in guest RAM, where a flight's still are.
+- **N, O, the city's 19 ms submission.** Each tile model numbered its own
+  materials, so a view took some 400 VU1 calls that each set everything up
+  again. The map's materials are now packed into tables when it loads, and
+  the tiles of an entry are drawn table by table (4096 restores).
+- **M, 97% of the city without mip levels.** 36 page and palette pairs in
+  view, 10.5 KB each, never fitted 21 slots. Pairs that show different
+  parts of a page share one set (2048 restores): 125 pairs become 9 sets.
+- **O, the first pictures of a mission.** The terrain's pages go to the GS
+  while the map loads; levels are worked out a millisecond a frame; a split
+  map's grid is no longer read a second time (7 ms).
+- **O, canyon.** The mirrored second view of the river goes to VU1 (512).
+- **P.** The subdivided ground near the camera goes straight to the renderer
+  (1024); image transfers and palette uploads skip the GP0 word parser
+  (8192). The HUD, effects and menus still build PS1 packets in guest RAM.
+
+**Measured** (scripted builds without checkers, 31/1, recovery 0, 4x,
+precision 1; 214310b on the left; ms, p50/p95/p99 and the worst; windows of
+300 pictures):
+
+| Route, field | View and draw | Terrain submission | Whole active submission | Blanks missed |
+|---|---|---|---|---|
+| City 6600 | 14/17/18, 19.2 → 16/17/18, 20.0 | 10/18/19, 25.2 → 4/8/8, 10.3 | 17/20/24, 25.6 → 10/12/13, 13.4 | 356 → 274 |
+| City 7200 | 12/14/15, 16.4 → 13/15/15, 17.2 | 9/17/21, 29.5 → 2/5/7, 8.5 | 17/21/27, 29.8 → 10/12/12, 12.6 | 295 → 108 |
+| City 7800 | 10/11/12, 14.1 → 10/12/12, 14.3 | 2/4/9, 11.2 → 1/1/1, 1.5 | 10/11/12, 12.3 → 8/9/9, 9.4 | 12 → 7 |
+| Canyon 7800 | 12/12/12, 14.7 → 11/12/12, 13.7 | below 1 in both | 10/10/10, 11.0 → 7/8/8, 9.0 | 11 → 6 |
+| Canyon bends 8400 | 13/14/15, 17.4 → 13/14/14, 17.3 | below 1 in both | 10/11/11, 11.3 → 8/8/8, 9.1 | 244 → 7 |
+
+City: 156,607 requests for mip levels in the 6600 window, 151,539 without →
+2,650 and 0; coarse land fallbacks 8,079 → 0; canyon bends 10,964 → 0. The
+first picture of a mission still costs about 60 ms (its other textures) and
+the first tick's far land up to 18 ms, behind the fade-in.
+
+**Tests added.** `tools/tests/host_gs/run.py` runs the GS backend itself on
+the host with a real map's terrain and decodes the VIF1 stream quad by
+quad: 0 differences between tables on and off over ten views, 0 wrong of
+2,116 pages, 608 palettes and 938 level sets under random uploads.
+`path_counters.py` fails a run in which a promoted path never ran; it found
+the depth notes idle and, before that, native_batch reading as -1 (a
+setting's number of values was kept in a byte). Both had passed every host
+test. `TESTPAD_canyon` flies the owner's route through the bends.
+
 ## Canyon, terrain spike and recovery switches (Claude Opus 5.5, 21 Dec 2026)
 
 Commit 8f9e011 on top of 4d0acd0. PCSX2 with scripted builds only; no
