@@ -6,13 +6,18 @@
 #include <sys/mman.h>
 #include "runtime/include/gpu_internal.h"
 #include "game/platform/ps2/hardware_stats.h"
+#ifndef HOST_FLIGHT                                /* (flight.c has the game and its GPU front end) */
 struct hardware_stats hw_stats;
+void display_subpixel_scope(void) {}
+uint32_t g_gpu_cmd_addr;
+int gpu_hud_squeeze(const RasterState *rs, int *a, int *b) { return 0; }
+void psx_cd_catch_up(void) {}
+#endif
 uint16_t g_dump[512][1024];                    /* PS1 VRAM as it should be */
 int AddIntcHandler(int a, void *b, int c) { return 0; }
 void EnableIntc(int a) {}
 void ExitHandler(void) {}
 void SetGsCrt(int a, int b, int c) {}
-void display_subpixel_scope(void) {}
 int dma_channel_fast_waits(int c) { return 0; }
 int dma_channel_initialize(int c, void *h, int f) { return 0; }
 unsigned long long sent_qw, sent_ref; unsigned sends;
@@ -30,21 +35,21 @@ int dma_channel_receive_normal(int c, void *to, int bytes, int f, int s)
 void (*g_on_chain)(const uint64_t *, int);
 int dma_channel_send_chain(int c, void *d, int n, int f, int s) { sent_qw += n; ++sends; if (g_on_chain) g_on_chain(d, n); return 0; }
 int dma_channel_wait(int c, int t) { return 0; }
-int g_behind, g_gs_readbacks; uint32_t g_gpu_cmd_addr;
-int gpu_hud_squeeze(const RasterState *rs, int *a, int *b) { return 0; }
+int g_behind, g_gs_readbacks;
 void prof_add(int k, uint32_t t) {} 
 uint32_t prof_now(void) { return 0; }
-void psx_cd_catch_up(void) {}
 void rt_fatal(const char *f, ...) { va_list a; va_start(a, f); vprintf(f, a); puts(""); abort(); }
 int g_quiet;
 void rt_log(const char *f, ...) { if (g_quiet) return; va_list a; va_start(a, f); vprintf(f, a); }
 void texpack_end_burst(void) {}
 uint8_t vu1_far_code[8192], vu1_far_code_end[1], vu1_land_code[4096], vu1_land_code_end[1], vu1_mesh_code[4096], vu1_mesh_code_end[1], vu1_terrain_code[4096], vu1_terrain_code_end[1], vu1_tris_code[4096], vu1_tris_code_end[1];
+#ifndef HOST_FLIGHT
 void gpu_set_texpage(RasterState *r, uint32_t tp)   /* (runtime/src/gpu_raster.c) */
 {
     r->tp_x = (int)(tp & 0xF) * 64; r->tp_y = (int)((tp >> 4) & 1) * 256; r->semi_mode = (int)((tp >> 5) & 3); r->tp_depth = (int)((tp >> 7) & 3);
     r->flip_x = (tp >> 12) & 1; r->flip_y = (tp >> 13) & 1;
 }
+#endif
 void host_maps(void)
 {
     const uintptr_t at[] = { 0x10000000, 0x12000000, 0x12001000 };
@@ -54,7 +59,24 @@ void host_maps(void)
     const uintptr_t lo = ((uintptr_t)&__executable_start | 0x20000000u) & ~4095ul, n = ((uintptr_t)&_end - (uintptr_t)&__executable_start + 8191) & ~4095ul;
     if (mmap((void *)lo, n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) == MAP_FAILED) abort();
 }
+#ifdef HOST_FLIGHT
+/* the devices a flight calls: none */
+extern uint8_t g_ram[];
+uint32_t g_mdec_decodes, g_prof_gp0;
+void prof_frame(void) {}
+void irq_raise(int n) {}
+uint32_t psx_read_word(uint32_t a) { uint32_t v; memcpy(&v, g_ram + (a & 0x1FFFFC), 4); return v; }
+void psx_write_word(uint32_t a, uint32_t v) { memcpy(g_ram + (a & 0x1FFFFC), &v, 4); }
+void ram_read_block(uint32_t a, void *d, uint32_t n) { memcpy(d, g_ram + (a & 0x1FFFFC), 4 * n); }
+uint32_t mem_slow_read(uint32_t a, uint32_t n) { return 0; }
+void mem_slow_write(uint32_t a, uint32_t v, uint32_t n) {}
+#define NOTHING(n) long n(void) { return 0; }
+NOTHING(texpack_note) NOTHING(texpack_trim_cold) NOTHING(dev_audio_submit) NOTHING(disc_both) NOTHING(disc_find) NOTHING(disc_follow)
+NOTHING(disc_note_read) NOTHING(disc_present) NOTHING(disc_read) NOTHING(disc_sector_count)
+NOTHING(storage_read_only) NOTHING(card_store_read_settings) NOTHING(card_store_write_settings)
+#else
 /* what far_terrain.c calls and this run does not need */
 #define NOTHING(n) int n(void) { return 0; }
 NOTHING(display_begin_world) NOTHING(display_far_list) NOTHING(display_far_mesh) NOTHING(display_far_range) NOTHING(display_far_written)
 NOTHING(display_retire_geometry) NOTHING(far_mesh) NOTHING(tv_level) NOTHING(tv_quad) NOTHING(tv_tile) NOTHING(tv_tile_pos)
+#endif

@@ -1,5 +1,8 @@
 # Where else speed could come from: a reference list
 
+(What to do next, measured and in order: [SPEED_AUDIT.md](SPEED_AUDIT.md),
+December 2026. This list stays as the reference for techniques.)
+
 Every possibility the literature, the hardware documentation and the PS2
 developer forums suggest for this port, beyond what is already done
 ([PS2_HARDWARE_NOTES.md](PS2_HARDWARE_NOTES.md), [ENGINE.md](ENGINE.md)).

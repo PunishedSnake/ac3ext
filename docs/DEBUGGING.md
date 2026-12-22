@@ -108,6 +108,11 @@ PCSX2 run at the end cover that.
 
 ## Profiling
 
+- What a console pays that PCSX2 does not show: `tools/tests/flight_cost.py
+  RAM.BIN VRAM.BIN`. The whole flight on the host under valgrind with caches
+  of the EE's size, a table by function (instructions, code and data
+  misses, ms). `--revision REV` for before and after. An estimate, for
+  ranking: its header says what it leaves out.
 - Zone profile: `PROF_NATIVE=1` (`tools/tests/harness/gold.sh` with
   `MODE=prof`; `zones.py` averages the `zones (ms/field)` lines). Its own
   bookkeeping inflates the GPU list walk; use it for comparisons.

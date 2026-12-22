@@ -1,0 +1,85 @@
+/*
+ * host_gs/flight.c - a whole flight on the host: the game's tick, camera and
+ * draw passes, the GPU front end and the GS backend, on from a RAM and a VRAM
+ * dump, with random buttons. flight_cost.py builds it and runs it with
+ * caches the size of the EE's.
+ *
+ *   flight RAM.BIN VRAM.BIN WARM COUNT     (CFG: the settings' file)
+ */
+#include "logic/port.h"
+#include "logic/settings.h"
+#include "core/state.h"
+#include "platform/machine.h"
+#include "platform/ps2/hardware_stats.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <sys/mman.h>
+#include <valgrind/callgrind.h>
+
+struct hardware_stats hw_stats;
+PictureBudget flight_budget;
+u8 g_ram[0x200000 + 64] __attribute__((aligned(64)));
+extern uint16_t g_dump[512][1024];
+extern int g_quiet;
+int host_gs_start(void);
+void host_vram(const uint16_t *vram), host_maps(void), gpu_vblank(void), gpu_write(uint32_t port, uint32_t value), settings_load(void);
+bool phase_run(u32 phase);
+u32 frame_begin(void), main_loop_step(u32 result);
+
+FILE *storage_open_mode(const char *name, const char *mode)
+{
+    return strcmp(name, "AC3EXT.CFG") ? NULL : fopen(getenv("CFG"), "r");
+}
+
+static struct psx_pad s_pad;
+static void poll_pad(u32 field, struct psx_pad pads[2]) { (void)field; pads[0] = s_pad; }
+static void press(int picture)
+{
+    static const u8 stick[4] = { 0x00, 0x80, 0x80, 0xFF };
+    u32 r = (3 * 7919u + (u32)picture / 12) * 2654435761u;
+    r ^= r >> 15; r *= 2246822519u; r ^= r >> 13;
+    s_pad = (struct psx_pad){ .connected = 1, .type = 0x73, .lx = stick[r & 3], .ly = stick[(r >> 2) & 3], .rx = 0x80, .ry = 0x80 };
+    if (r & 0x10) s_pad.buttons |= PAD_CROSS;
+    if (r & 0x20) s_pad.buttons |= PAD_CIRCLE;
+    if (picture % 2 && (r & 0x1000000)) s_pad.buttons &= (u16)~(PAD_CIRCLE | PAD_CROSS);
+}
+
+static void load(const char *name, void *to, size_t size)
+{
+    FILE *f = fopen(name, "rb");
+    if (!f || fread(to, 1, size, f) != size) { printf("%s: not a dump of %zu bytes\n", name, size); exit(2); }
+    fclose(f);
+}
+
+int main(int argc, char **argv)
+{
+    if (argc != 5) return 2;
+    load(argv[1], g_ram, 0x200000);
+    load(argv[2], g_dump, 0x100000);
+    g_quiet = !getenv("LOG");
+    const int warm = atoi(argv[3]), count = atoi(argv[4]);
+    host_maps();
+    if (mmap((void *)0x70000000, 0x4000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) == MAP_FAILED) return 3;
+    g_mem_ram = g_ram;
+    g_mem_scratch = (u8 *)0x70000000;                   /* (platform/ps2/main.c) */
+    settings_load();
+    host_gs_start();
+    psx_machine_init();
+    g_psx.poll_input = poll_pad;
+    gpu_write(4, 0x03000000u); gpu_write(4, 0x08000001u);   /* the display on, 320 across */
+    host_vram(&g_dump[0][0]);
+    g_ac3.sp = 0x801FFFF0u - 0x18;                      /* (boot.c) */
+    press(0);
+    u32 phase = frame_begin();
+    for (int p = 0; p < warm + count; ++p) {
+        press(p);
+        if (p == warm) { memset(&hw_stats, 0, sizeof hw_stats); CALLGRIND_ZERO_STATS; }
+        if (!phase_run(phase)) { printf("phase %08X is not in the build\n", phase); return 1; }
+        phase = main_loop_step(g_ac3.phase_result);
+        gpu_vblank(); gpu_vblank();
+    }
+    CALLGRIND_TOGGLE_COLLECT;
+    printf("a picture: %u terrain tiles, %u quads, %u VU1 calls; %u native polygons, %u of them on the EE; %u qwords read in place\n",
+           hw_stats.far_tiles / count, hw_stats.far_quads / count, hw_stats.table_calls / count, hw_stats.native_drawn / count, hw_stats.model_ee / count, hw_stats.ref_qwords / count);
+    return 0;
+}

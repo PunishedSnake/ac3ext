@@ -30,6 +30,29 @@ list and through guest RAM. The real list against the ordering table's order:
 `tools/tests/render_list.c`, 1,200 random pictures. Both also with
 AddressSanitizer and UBSan.
 
+**Measured** (PCSX2, scripted builds without checkers, 31/1, 4x; a8a6d0c on
+the left; submission p50/p95/worst):
+
+| Route, field | Active submission | Blanks missed |
+|---|---|---|
+| City 6600 | 11/12/13.8 ms → 9/11/12.8 | 162 → 93 |
+| City 7200 | 11/12/13.0 ms → 10/11/11.9 | 71 → 52 |
+| Canyon 7200 | 7/8/8.8 ms → 6/7/7.7 | 7 → 7 |
+| Canyon bends 8400 | 8/8/9.2 ms → 7/7/8.3 | 7 → 7 |
+
+A console should gain more: by the estimate of `tools/tests/flight_cost.py`
+(caches included) 2.2 ms a picture in the city, 3.3 in the canyon, 1 in
+Mission 1's combat.
+
+**Then the audit** ([SPEED_AUDIT.md](SPEED_AUDIT.md)): where the time goes
+now, twelve things to do about it in order, and one of them done at once.
+Access to guest memory was compiled byte by byte; view and draw lost 2 ms
+and the program a third of its code.
+
+**PCSX2 checks:** targets and VRAM the same as a8a6d0c in fire, turn, dive,
+legacy, at seven fields of the canyon route and five of the city's, with 31
+and with 16415; with the new memory access RAM too.
+
 **Found on the way, in the old build:** a packet's notes (fractions, depths)
 were looked up by its address in small tables. Two packets could take each
 other's, and one of an older picture could be found again. Records carry
