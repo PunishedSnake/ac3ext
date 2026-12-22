@@ -28,9 +28,11 @@ below is PCSX2's EE clock, which has neither caches nor bus contention.
   view, 10.5 KB each, never fitted 21 slots. Pairs that show different
   parts of a page share one set (2048 restores): 125 pairs become 9 sets.
 - **O, the first pictures of a mission.** The terrain's pages go to the GS
-  while the map loads; levels are worked out a millisecond a frame; a split
-  map's grid is no longer read a second time (7 ms).
+  while the map loads; levels are worked out a millisecond a frame.
 - **O, canyon.** The mirrored second view of the river goes to VU1 (512).
+- **O, the terrain's varied quads.** A city's view found the lines of some
+  45 tiles a picture all in use and made their quads again. The two caches
+  have 1,024 lines (512 in a debug build, which has no room).
 - **P.** The subdivided ground near the camera goes straight to the renderer
   (1024); image transfers and palette uploads skip the GP0 word parser
   (8192). The HUD, effects and menus still build PS1 packets in guest RAM.
@@ -41,16 +43,60 @@ precision 1; 214310b on the left; ms, p50/p95/p99 and the worst; windows of
 
 | Route, field | View and draw | Terrain submission | Whole active submission | Blanks missed |
 |---|---|---|---|---|
-| City 6600 | 12/16/17, 18.5 → 14/16/16, 19.7 | 11/18/20, 25.6 → 6/10/11, 11.8 | 17/20/24, 25.6 → 10/12/13, 13.4 | 331 → 215 |
-| City 7200 | 12/14/14, 15.7 → 12/14/14, 16.8 | 9/18/19, 27.3 → 2/6/8, 9.2 | 17/21/27, 29.7 → 10/12/12, 12.6 | 295 → 79 |
-| City 7800 | 10/11/11, 14.1 → 10/11/12, 14.3 | 2/4/9, 11.3 → 1/1/1, 1.5 | 10/11/12, 12.3 → 8/9/9, 9.4 | 10 → 7 |
+| City 6600 | 12/16/17, 18.5 → 12/14/14, 16.6 | 11/18/20, 25.6 → 5/11/11, 11.8 | 17/20/24, 25.6 → 10/12/13, 13.4 | 331 → 133 |
+| City 7200 | 12/14/14, 15.7 → 12/13/13, 15.5 | 9/18/19, 27.3 → 2/7/10, 10.8 | 17/21/27, 29.7 → 10/12/12, 12.6 | 295 → 73 |
+| City 7800 | 10/11/11, 14.1 → 10/11/12, 13.9 | 2/4/9, 11.3 → 1/1/1, 1.5 | 10/11/12, 12.3 → 8/9/9, 9.4 | 10 → 7 |
 | Canyon 7800 | 12/12/12, 14.5 → 11/11/12, 13.5 | below 1 in both | 10/10/10, 11.0 → 7/8/8, 9.0 | 11 → 7 |
 | Canyon bends 8400 | 13/14/15, 17.4 → 13/14/14, 17.1 | below 1 in both | 10/11/11, 11.3 → 8/8/8, 9.1 | 244 → 7 |
 
 City: 156,607 requests for mip levels in the 6600 window, 151,539 without →
 2,650 and 0; coarse land fallbacks 8,079 → 0; canyon bends 10,964 → 0. The
 first picture of a mission still costs about 60 ms (its other textures) and
-the first tick's far land up to 18 ms, behind the fade-in.
+the first tick's far land 8 ms, both behind the fade-in. In
+the city's heaviest window the EE waits for the vertical blank or the GS in
+69 % of the samples, 50 % before.
+
+**Pictures.** Canyon bends, 15 fields: the walls keep their outline, no
+bridges, no missing banks; bright single pixels are fewer (field 8600:
+63 → 34); ground near the camera is now filtered as the rest, 214310b drew
+it blocky (the packet path never asked for the filter). Over the water, the
+blinking pixels between consecutive frames are about as many as in 214310b
+or fewer (field groups: 134/220/246/200/327 → 132/208/247/186/306). Eight front-end screens of a boot into Mission 3 are exact
+against 214310b in both targets and VRAM; its rivers and sea differ in at
+most 112 pixels, by 1 or 2 steps of 31.
+
+**Recovery bits, each against 0, native_batch 31, both targets and VRAM:**
+
+| Bit | Scenes | Result |
+|---|---|---|
+| 4 | Images: turn at 30/0, fire at 31/1 | exact, 3,031 and 2,003 resident hits |
+| 8 | turn, fire | exact, but still no tail to remap: no evidence |
+| 16 | turn, five fields of the city | exact; with the larger caches nothing left to gain |
+| 32 | dive, turn, smooth sky | exact |
+
+The five HUD pixels of bit 4 were the filter at an image's edge: a larger
+image already loaded served a smaller request, and its neighbour texels
+showed or not with the cache's history. The clamp is now the rectangle
+asked for. The bits stay off: menus, cockpit and replays are not compared.
+
+**native_batch 16384, on trial.** The flight frame built in a stage behind
+guest RAM and drawn from records: exact on the canyon route and in turn,
+dive, fire and legacy. It moves 2 ms from the submission to the producers
+and gains nothing (city, view and draw 14/19/19 → 16/21/21, OT 13/13/13 →
+10/11/11), because the packets are still made and then read once. It pays
+when producers write records themselves. Off by default.
+
+**Still open**
+
+1. A PS2. No frame time above is a console's. Report p50/p95/p99, blanks
+   missed and the worst frame from the console build at 4x.
+2. P: producers of HUD, effects, models and menus writing records. View and
+   draw, 10 to 14 ms, is now the largest cost of a frame.
+3. `g_native_links` and `g_sky_records` stay off.
+4. The far land bakes for 3 to 5 s after a mission starts (3 ms a tick, 1 ms
+   once the view's part is there); until then the coarse land shows.
+5. Cockpit view, replays, Bug Hunt and mission changes were not compared in
+   this pass.
 
 **Tests added.** `tools/tests/host_gs/run.py` runs the GS backend itself on
 the host with a real map's terrain and decodes the VIF1 stream quad by
@@ -59,7 +105,9 @@ quad: 0 differences between tables on and off over ten views, 0 wrong of
 `path_counters.py` fails a run in which a promoted path never ran; it found
 the depth notes idle and, before that, native_batch reading as -1 (a
 setting's number of values was kept in a byte). Both had passed every host
-test. `TESTPAD_canyon` flies the owner's route through the bends.
+test. `TESTPAD_canyon` flies the owner's route through the bends. When you
+copy a build folder, keep its times (`cp -rp`): otherwise make takes every
+object for a new one and rebuilds nothing.
 
 ## Canyon, terrain spike and recovery switches (Claude Opus 5.5, 21 Dec 2026)
 
