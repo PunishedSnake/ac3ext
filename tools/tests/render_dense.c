@@ -293,7 +293,7 @@ static void setting_values(void)
         }
         g_setting[i] = def;
     }
-    assert(k_settings[SET_NATIVE_BATCH].count == 16384);
+    assert(k_settings[SET_NATIVE_BATCH].count == 32768);
 }
 
 /* The second terrain view (g_second_view): on in the first one's list and

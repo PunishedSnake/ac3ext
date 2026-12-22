@@ -167,12 +167,18 @@ void face_pass(void)
     mem_w32(w + 20, face_draw(mem_r32(w + 16), mem_r32(w + 20)));
 }
 
+/* 1 (native_batch +16384): the flight frame alone built in the stage and
+ * drawn from records, native links on while it is built (they are off
+ * everywhere else: gpu_hooks.c) */
+int g_flight_records;
+
 /* 80033AB8 */
 void draw_passes(void)
 {
     BUILD_MARK(0);
-    const int previous_links = g_flight_links;
+    const int previous_links = g_flight_links, previous_native = g_native_links;
     g_flight_links = 1;
+    if (g_flight_records) g_native_links = 1;
     
     const u32 w = mem_r32(G_WORLD);
     const u32 env = draw_env();
@@ -260,6 +266,7 @@ void draw_passes(void)
         mem_w32(mem_r32(G_WORLD) + 20, guest_cursor);
     }
     g_flight_links = previous_links;
+    g_native_links = previous_native;
 }
 
 /* 800339E0 */
