@@ -65,7 +65,7 @@ static void dbg_cfg(void)
 }
 
 /* ---- the draw trace ---- */
-static char s_tr_buf[256 * 1024];   /* (a debug build is near the 32 MB: 14 fields take ~150 KB) */
+static char s_tr_buf[224 * 1024];   /* (a debug build is near the 32 MB: 14 fields take ~150 KB) */
 static int s_tr_len, s_tr_done, s_tr_end, s_tr_lines;
 
 /* (the walk's own lines: gpu.c, gpu_hooks.c, as the trace draws) */
