@@ -116,7 +116,7 @@ void platform_settings_apply(void)
      * and palette; 4096 each terrain model's materials numbered on its own;
      * 8192 image transfers and palette uploads word by word through the
      * GP0 parser unless render_recovery has 64) */
-    g_own_depth = !(native & 128);
+    { extern int gte_own_depth; g_own_depth = gte_own_depth = !(native & 128); }
     g_land_banks = !(native & 256);
     g_second_vu = !(native & 512);
     g_native_patches = !(native & 1024);

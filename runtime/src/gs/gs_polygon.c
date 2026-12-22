@@ -43,7 +43,7 @@ void gsb_poly(RasterState *rs, const GsPoly *pr)
     PrimState p = { tex, tex && (op & 0x01), (op & 0x02) != 0, g, 0, 0, 0, 0, 0, 0 };
     int vx[4], vy[4], vu[4] = { 0 }, vv[4] = { 0 }, fx[4] = { 0 }, fy[4] = { 0 };
     uint32_t col[4], xys[4];
-    int found, tz = -1, vz[4] = { -1, -1, -1, -1 };
+    int found, depth_given, tz = -1, vz[4] = { -1, -1, -1, -1 };
 #ifdef AC3_TEST_SCRIPT
     int sp_hits = 0, sp_exact = 0;
 #endif
@@ -61,6 +61,7 @@ void gsb_poly(RasterState *rs, const GsPoly *pr)
     }
     found = pr->notes ? gte_poly_notes_given(pr->notes, pr->frac, pr->z, xys, n, fx, fy, &tz, vz)
                                   : gte_poly_notes(g_gpu_cmd_addr, xys, n, fx, fy, &tz, vz);
+    depth_given = (pr->notes & NOTE_DEPTH) || (found & 0x400);
     {   /* (gpu_hooks.c: none in the HUD, by packet only outside the 3D world) */
         const int scope = display_subpixel_scope();
         /* outside the 3D world: by packet, or every corner found by its
@@ -176,7 +177,7 @@ void gsb_poly(RasterState *rs, const GsPoly *pr)
     if (s_world_z) {                       /* the 3D world with every vertex's depth known */
         zmode = p.semi ? 2 : 1;
         for (int i = 0; i < n; i++) if (vz[i] < 0) zmode = 0;
-        if (zmode && g_own_depth && !(pr->notes & NOTE_DEPTH) && !notes_plausible(vz, n, s_entry)) {
+        if (zmode && g_own_depth && !depth_given && !notes_plausible(vz, n, s_entry)) {
             ++g_notes_refused;
             zmode = 0;
             for (int i = 0; i < n; i++) vz[i] = -1;

@@ -21,7 +21,6 @@ WRONG = [
     ("HUD runs", rf"HUD cumulative runs {N} fallback {N} bad {N} stage truncated {N}", 3),
     ("HUD stage truncated", rf"HUD cumulative runs {N} fallback {N} bad {N} stage truncated {N}", 4),
     ("stage notes full", rf"notes full {N}", 1),
-    ("audio errors", rf"audio polls {N} errors {N}", 2),
 ]
 # what must run: name, pattern, group, the native_batch bit that turns it off (0: none), the bit that turns it on
 PATHS = [

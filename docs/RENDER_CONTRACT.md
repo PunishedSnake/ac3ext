@@ -62,7 +62,9 @@ the reference exactly in the turn scene at 4x.
 boundaries. Native producers hand their polygons over per ordering-table
 entry (`display_native_poly`, indexed world buckets); the palette pass may
 move a polygon across at most three disjoint neighbours inside one entry,
-both ends fixed (`g_native_palette_pairs`). Nothing else reorders.
+both ends fixed (`g_native_palette_pairs`). The tiles VU1 takes are drawn by
+material table within their entry (native_batch 4096, below). Nothing else
+reorders.
 
 **Depth.** Z24 transport (`ec924e1`). One mapping from the game's Z to GS Z
 per path family, in `gs_core.c` (`zval_sz`, `zval_far4`) and the matching
@@ -181,10 +183,23 @@ The plan, its stages and their measured costs: docs/NATIVE_RENDER.md,
 
 ## Native batch
 
-AC3EXT.CFG uses a separate decimal native_batch mask (0..127). Values
-32 and 64 restore an older rule for comparisons, so the default and the
-values in use (28, 31) carry the corrections: 32 the coarse far land
-cell rule (see bit 2 below), 64 the mip lane rule (below). Bit 1 enables
+AC3EXT.CFG uses a separate decimal native_batch mask (0..16383). Values
+from 32 up each bring an older rule back for comparisons, so the default
+and the values in use (28, 31) carry the corrections:
+
+| Value | Brings back | Now | Files |
+|---|---|---|---|
+| 32 | the coarse far land's cell rule | bit 2 below | far_mesh.c |
+| 64 | mip lanes taken from pages still in use | below | gs_imgcache.c |
+| 128 | staged polygons' depths found by screen position | their corners' own depths | gte_native.c, draw_records.c |
+| 256 | the far land of 214310b | banks from the tiles' faces, rings owned tile by tile, the view's window baked first | far_mesh.c |
+| 512 | the second terrain view projected on the EE | its tiles on VU1 | far_terrain.c, terrain_tiles.c |
+| 1024 | the subdivided ground as PS1 packets | polygons straight to the renderer | terrain_polygons.c, clipping.c |
+| 2048 | a set of mip levels for each page and palette | one for each layer of a page | gs_mip_cells.c |
+| 4096 | each terrain model's materials numbered on its own | the map's tables of eight | far_terrain.c, gs_vu1_far.c |
+| 8192 | image transfers and inline uploads word by word | direct (what recovery 64 did) | gpu.c |
+
+Bit 1 enables
 terrain mip lanes in both cache modes when mipmaps is on. The base page
 is pinned first. Each 128-block slot fits three chains at offsets
 (32j, 96+8j, 120+2j) for j=0..2. Never claim a pinned slot, a base page
@@ -280,6 +295,46 @@ flash attenuation and the original draw sequence. Keep smooth_sky=0 as
 the reference. The scripted --native comparison must confirm both masks
 from the game log before comparing RAM, VRAM and targets.
 
+### Depth a polygon knows (value 128)
+
+A staged packet's note carries its corners' fractions and what it knows of
+their depth (`ac3/gs_rec.h`): `NOTE_DEPTH_OWN`, each corner's; `ENTRY`, only
+its ordering-table entry's; `BY_POSITION`, nothing, so another object
+projected to the same pixel may answer. A new producer notes OWN when it
+has projected the corners and ENTRY when it has not. Depths found by
+position are refused when they lie far from the entry's
+(`refused by position`). Producers file at their own scale: terrain at
+SZ / 8, the weather's flecks at SZ / 4, clouds at half the terrain's scale.
+
+### Mip levels of terrain pages (value 2048)
+
+A level holds palette indices chosen from the colours of the palette it is
+shown with. `terrain_prepare_levels` tells the renderer every quad of the
+map's tile models when the map loads. Page and palette pairs that share no
+cell of 8 x 8 texels go into one layer (`MipLayer`), each cell worked out
+with its own palette. A pair the map did not show then has a set of its
+own as before. A layer's version is its page's tiles and its palettes'
+colours, read where the fog bands' copies come from; a colour that changes
+every frame does not count, new ones do after `MPL_SETTLE` frames. The work
+is one slice a frame (`MPL_SLICE`), one layer at a time, and nothing else
+may use `s_mp_page` and `s_mp_lv` meanwhile (`s_mpj.layer`).
+
+### Material tables of the map (value 4096)
+
+`plan_tables` packs each model's own materials into one of up to 62 tables
+of eight when the map loads. A quad's id is its place in the model's table;
+`FarVuTile.table` names it, the renderer reads `FarVuFrame.tables`. A model
+with more than eight materials or a translucent one has no table and keeps
+its place in the order. A map of eight materials or fewer has none: all its
+tiles share the frame's.
+
+This is the second thing that reorders (see Order above): with the Z buffer
+on, the tiles waiting at one entry are drawn in `far_vu_order`: those that
+fade out first, a tile's size of depth at a time from the far end, table by
+table in each; then the opaque ones by table; then the tiles without one.
+The second view's tiles follow the first's. Nothing crosses an entry, so
+the palette copies keep their place.
+
 ## Recovery comparisons against 504c686
 
 `render_recovery` defaults to 0 and is independent of `native_batch`.
@@ -336,7 +391,8 @@ resets across boot separators and leaves missing historical classes blank.
 A scripted mission override must log the requested internal mission ID.
 A missing or mismatched load invalidates the run before image comparison.
 
-Recovery bit 64 selects synchronous typed image calls. Load, store, move
+Recovery bit 64 is the default since 22 December 2026 (native_batch 8192
+turns it off unless the bit is set). It selects synchronous typed image calls. Load, store, move
 and clear may bypass the command parser only when idle. A partial packet,
 polyline or image transfer retains the stream. Preserve the 2 MiB word
 wrap, odd final pixel padding on reads, exact band boundaries on writes,

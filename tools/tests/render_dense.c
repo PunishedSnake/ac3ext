@@ -388,6 +388,31 @@ static void corner_notes(void)
     assert(g_stage_notes_full == before + 5 && !gte_packet_take(GR_STAGE_BASE + 16 * 3073 + 4, 4, f, own));
     assert(gte_packet_take(GR_STAGE_BASE + 16 * 3071 + 4, 4, f, own) == (NOTE_FRACTIONS | NOTE_DEPTH_OWN));
     gte_stage_begin();
+    /* a packet in guest RAM: the same by its address, once, never from a
+     * picture more than two lists old, never another packet's */
+    extern int gte_poly_notes(uint32_t cmd_addr, const uint32_t *xy, int n, int *fx, int *fy, int *zmax, int *z);
+    extern void gte_subpixel_frame(void);
+    extern uint32_t g_guest_own_polys, g_guest_entry_polys, g_guest_notes_lost;
+    const u32 guest = 0x80123404u;
+    gte_packet_note_depth(guest, fr, z, 4, NOTE_DEPTH_OWN);
+    r = gte_poly_notes(guest & 0xFFFFFF, xy, 4, fx, fy, &tz, vz);
+    assert(r == (4 | 0xF0 | 0x100 | 0x400) && tz == -1 && g_guest_own_polys == 1);
+    for (int i = 0; i < 4; ++i) assert(vz[i] == z[i] && fx[i] == (fr[i] & 15) && fy[i] == ((fr[i] >> 4) & 15));
+    r = gte_poly_notes(guest & 0xFFFFFF, xy, 4, fx, fy, &tz, vz);           /* (taken: by position now) */
+    assert(!(r & 0x400) && vz[0] != z[0]);
+    gte_packet_note_depth(guest, fr, NULL, 4, NOTE_DEPTH_ENTRY);
+    r = gte_poly_notes(guest & 0xFFFFFF, xy, 4, fx, fy, &tz, vz);
+    assert((r & 0x400) && g_guest_entry_polys == 1);
+    for (int i = 0; i < 4; ++i) assert(vz[i] == -1);
+    gte_packet_note_depth(guest, NULL, z, 3, NOTE_DEPTH_OWN);                   /* (no fractions: by position, the depths its own) */
+    r = gte_poly_notes(guest & 0xFFFFFF, xy, 3, fx, fy, &tz, vz);
+    assert((r & 0x400) && !(r & 0x100) && vz[2] == z[2]);
+    gte_packet_note_depth(guest, fr, z, 4, NOTE_DEPTH_OWN);
+    assert(!(gte_poly_notes((guest + 0x8000) & 0xFFFFFF, xy, 4, fx, fy, &tz, vz) & 0x400));
+    gte_packet_note_depth(guest + 0x8000, fr, z, 4, NOTE_DEPTH_OWN);
+    assert(g_guest_notes_lost == 1 && !(gte_poly_notes(guest & 0xFFFFFF, xy, 4, fx, fy, &tz, vz) & 0x400));
+    for (int k = 0; k < 3; ++k) gte_subpixel_frame();
+    assert(!(gte_poly_notes((guest + 0x8000) & 0xFFFFFF, xy, 4, fx, fy, &tz, vz) & 0x400));
     gte_note_on = gte_subpixel_on = 0;
 }
 
