@@ -770,6 +770,28 @@ int main(void) {
     assert(batches==2 && total==2);
     t[1].fade=0;
     g_vu_remap=0;
+    {   /* tiles with the map's tables: a call for each run of one table */
+        static FarVuTable tables[3];
+        static uint32_t tq[12*FAR_VU_QUAD_WORDS];
+        FarVuTile run[7]={0};
+        for(int k=0;k<3;++k) for(int m=0;m<FAR_VU_MATS;++m) { tables[k].key[m]=(uint32_t)(100*k+m)<<16|7; tables[k].op[m]=0; }
+        for(int k=0;k<3;++k) for(int j=0;j<4;++j) {
+            uint32_t *w=&tq[(4*k+j)*FAR_VU_QUAD_WORDS];
+            w[1]=tables[k].key[2*j]; w[2]=7u<<16; w[8]=(uint32_t)(2*j);
+        }
+        const int order[7]={0,0,1,1,1,3,2};
+        for(int i=0;i<7;++i) {
+            run[i].nv=4; run[i].nq=4; run[i].material_mask=0x55;
+            run[i].table=order[i]==3 ? 0 : 1+order[i];
+            run[i].local_mats=order[i]==3;
+            run[i].quads=order[i]==3 ? q : &tq[4*order[i]*FAR_VU_QUAD_WORDS];
+        }
+        f.tables=tables;
+        batches=total=0;
+        gsb_vu_far(NULL,&f,run,7);
+        assert(batches==4 && total==28);
+        f.tables=NULL;
+    }
     uint8_t ids[VUF_CHUNK];
     assert(far_material_run(&f,q,q,8)==8);
     assert(!vuf_remap(&f,t+1,ids) && f.nmat==8);

@@ -207,6 +207,23 @@ int main(void)
     assert(first && first<NEAR_MAX && sent==NEAR_MAX && nearness==0 && !near_of(a));
     memset(seen,0,sizeof seen);
     for (int i=0;i<sent;++i) assert(!seen[ids[i]]++);
+    /* Within an entry and a view: the order of the map's material tables */
+    for (unsigned i=0;i<NEAR_MAX;++i) {
+        many[i].table=(uint16_t)((i*29u)%(FAR_VU_TABLES+1u));
+        many[i].fade=(uint8_t)((i*7u)%11u<5u ? (i*7u)%11u : 0u);
+    }
+    display_near_vu(a+top,&f,many,depths,NEAR_MAX);
+    nl=near_of(a);
+    assert(nl && nl->n==NEAR_MAX);
+    for (unsigned i=1;i<NEAR_MAX;++i) {
+        const unsigned p=nl->slot[i-1], q=nl->slot[i];
+        const FarVuTile *g=&nl->tiles[i-1], *h=&nl->tiles[i];
+        assert((p&NEAR_SLOT)>=(q&NEAR_SLOT) && q==depths[h->nv]);
+        if ((p&NEAR_SLOT)!=(q&NEAR_SLOT)) continue;
+        assert(!(p&NEAR_PLAIN) || (q&NEAR_PLAIN));
+        if (p!=q) continue;
+        assert(far_vu_order(g)<far_vu_order(h) || (far_vu_order(g)==far_vu_order(h) && g->nv<h->nv));
+    }
     display_near_vu(a+top,&f,t,slots,5);
     /* Reuse one skipped picture without ageing the other by a field. */
     display_near_vu(b+top,&f,t,slots,1);

@@ -23,6 +23,9 @@ int tv_level(void) { return 0; }
 int tv_tile_pos(s32 *x, s32 *z) { return 0; }
 void tv_quad(const s32 x[4], const s32 z[4], u32 *a, u32 *b, u32 *c, u32 col[4]) { abort(); }
 #include "logic/ports/exe_c/model_prepare.c"
+static u8 map_models[512];
+const u16 *far_grid_index(void) { return NULL; }
+const u8 *far_grid_models(void) { return map_models; }
 static int dirty, retired;
 int display_far_vu_ok(void) { return 1; }
 u32 read_geom_screen(void) { return 256; }
@@ -187,6 +190,91 @@ static void bands(void)
     assert(near_vu_tile(0, 1, 0, 0, 12000) && s_ntile[0][0].local_mats);
     s_model[0].nq = 4097;
     assert(!near_vu_tile(0, 1, 0, 0, 7872) && s_nn == 1);
+}
+
+/* The map's material tables: over random maps every model with no more than
+ * FAR_VU_MATS opaque materials finds them all in its table and is decoded
+ * with its numbers, the others keep their own, and a map of one table's
+ * worth has none; then the order a list of tiles is drawn in */
+static void tables(void)
+{
+    u32 r = 77;
+    #define RND(n) ((r = r * 1664525u + 1013904223u), (u32)((r >> 8) % (n)))
+    const u32 pointers = 0x80040000u;
+    u32 most = 0, alone = 0, shared = 0;
+    for (int map = 0; map < 40; ++map) {
+        const u32 materials = map < 4 ? 8 : 9 + RND(150), nmodels = 1 + RND(120);
+        u32 at = 0x80050000u;
+        memset(map_models, 0, sizeof map_models);
+        for (u32 i = 1; i <= nmodels; ++i) {
+            const u32 addr = at, stream = addr + 20;
+            mem_w32(pointers + 4 * i, addr);
+            map_models[i] = 1;
+            mem_w32(addr + 4, stream);
+            mem_w32(stream, 6);
+            for (u32 k = 0; k < 10; ++k) mem_w32(stream + 4 + 4 * k, RND(0x1000000));
+            u32 list = stream + 44;
+            const u32 base = RND(materials), span = 1 + RND(map & 1 ? 5 : 11), glass = map > 30 && !RND(20);
+            for (u32 k = 0; k < 2; ++k) {
+                const u32 n = RND(9), stride = k ? 48 : 36;
+                mem_w32(addr + 12 + 4 * k, list);
+                mem_w32(list, n);
+                for (u32 q = 0, p = list + 4; q < n; ++q, p += stride) {
+                    const u32 m = (base + RND(span)) % materials;
+                    mem_w32(p + 16, 0x05030201u); mem_w32(p + 20, (256 + m / 3) << 22 | 20u << 16); mem_w32(p + 24, (6 + m % 3) << 16); mem_w32(p + 28, 0);
+                    mem_w32(p + 32, 0x2C000000u | (glass ? 0x02000000u : 0));
+                    for (u32 c = 0; k && c < 3; ++c) mem_w32(p + 36 + 4 * c, 0);
+                }
+                list += 4 + n * stride;
+            }
+            at = (list + 3) & ~3u;
+        }
+        assert(at < 0x80100000u);
+        ++g_map_generation;
+        models_sync(1, pointers, map);
+        assert(map >= 4 || (!g_tables && !g_table_alone));
+        assert(g_tables <= FT_TABLES);
+        most = AC3_MAX(most, g_tables);
+        for (u32 i = 1; i <= nmodels; ++i) {
+            const FtModel *m = model_of(i, mem_r32(pointers + 4 * i));
+            assert(m && (!m->table || !m->mat_over) && (!g_tables || m->table || !m->nq || m->mat_over || m->material_mask));
+            u32 key[24], op[24], n = 0;
+            int glass = 0;
+            for (u32 q = 0; q < m->nq; ++q) {
+                const u32 *w = s_vq[m->q0 + q], k = (w[2] >> 16) | (w[1] & 0xFFFF0000u), o = (w[4] >> 24) & 3, id = w[8] & 255;
+                glass |= o & 2;
+                u32 j = 0;
+                while (j < n && (key[j] != k || op[j] != o)) ++j;
+                if (j == n) { key[n] = k; op[n++] = o; }
+                if (!m->table) continue;
+                assert(id < s_table_n[m->table - 1] && s_table[m->table - 1].key[id] == k && s_table[m->table - 1].op[id] == o && (m->material_mask >> id & 1));
+            }
+            assert(!m->table || (n <= FAR_VU_MATS && !glass && g_tables));
+            if (g_tables && n && n <= FAR_VU_MATS && !glass && g_tables < FT_TABLES) assert(m->table);
+            if (m->table) ++shared; else if (g_tables) ++alone;
+        }
+    }
+    assert(most > 10 && shared > 1000 && alone > 20);
+    /* the order: those that fade by their depth, then by table, equal ones as they came */
+    static FarVuTile from[600], to[600];
+    for (int t = 0; t < 50; ++t) {
+        const u32 n = 1 + RND(600);
+        for (u32 i = 0; i < n; ++i) {
+            from[i] = (FarVuTile){ .o = { (float)i, 0, (float)RND(20000) }, .table = (uint16_t)(RND(4) ? 1 + RND(FT_TABLES) : 0) };
+            from[i].fade = from[i].o[2] > 12000 ? far_vu_fade(from[i].o[2], 18000) : 0;
+        }
+        assert(order_by_table(from, to, n) || n < 3);
+        for (u32 i = 1; i < n && n >= 3; ++i) {
+            const u32 a = far_vu_order(&to[i - 1]), b = far_vu_order(&to[i]);
+            assert(a < b || (a == b && to[i - 1].o[0] < to[i].o[0]));
+            assert(b < FAR_VU_ORDERS);
+            if (to[i].fade && to[i - 1].fade) assert(to[i].o[2] < to[i - 1].o[2] + 2048 || (to[i].fade == 4 && to[i - 1].fade == 4) || (to[i].fade == 1 && to[i - 1].fade == 1));
+        }
+        if (n >= 3) assert(!order_by_table(to, from, n));
+    }
+    #undef RND
+    memset(map_models, 0, sizeof map_models);
+    ++g_map_generation;
 }
 
 /* The second terrain view (g_second_view): on in the first one's list and
@@ -787,6 +875,7 @@ int main(void)
     corner_notes();
     streams();
     thin_faces();
+    tables();
     lighting();
     assert(model_area(0, 10, 5, 0, 0, 0) == 0);
     assert(model_area(0, 10, 5, 0x100, 0x100, 0x180) > 0);

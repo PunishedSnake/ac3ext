@@ -722,6 +722,25 @@ void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, in
      * alone cannot prove it has the same material sequence. */
     int start = 0;
     for (int i = 0; i < n; ++i) {
+        if (tiles[i].table && f->tables) {   /* a run of tiles with one of the map's tables */
+            if (i > start) vuf_batch(rs, f, tiles + start, i - start, NULL);
+            static FarVuFrame shared;
+            const FarVuTable *t = &f->tables[tiles[i].table - 1];
+            int end = i + 1;
+            while (end < n && tiles[end].table == tiles[i].table) ++end;
+            shared = *f;
+            memcpy(shared.mat_key, t->key, sizeof shared.mat_key);
+            memcpy(shared.mat_op, t->op, sizeof shared.mat_op);
+            shared.nmat = FAR_VU_MATS;           /* (those no tile here names are left out: vuf_used) */
+            vuf_batch(rs, &shared, tiles + i, end - i, NULL);
+#ifdef AC3_NATIVE_PS2
+            ++hw_stats.table_calls;
+            hw_stats.table_tiles += end - i;
+#endif
+            i = end - 1;
+            start = end;
+            continue;
+        }
         if (!tiles[i].local_mats) continue;
         if (i > start) vuf_batch(rs, f, tiles + start, i - start, NULL);
         /* One vertex slice identifies a decoded model for this list.

@@ -438,18 +438,20 @@ static int vram_image_clut(int x, int y, int n, uint64_t *texclut)
  * The EE's VRAM never holds those colours: nothing reads them back. */
 static struct { int16_t x, y; uint8_t valid; uint32_t used; } s_haze[HAZE_SLOTS];
 static uint32_t s_haze_clock;
+static uint32_t s_haze_live;     /* a bit for each valid one: most of the time none, and every palette asks */
+_Static_assert(HAZE_SLOTS <= 32, "a bit a slot");
 
 static uint32_t s_haze_forgot, s_haze_hits;
 static void haze_forget(int x, int y, int w, int h)
 {
-    for (int i = 0; i < HAZE_SLOTS; i++)
+    for (int i = 0; s_haze_live >> i; i++)
         if (s_haze[i].valid && s_haze[i].y >= y && s_haze[i].y < y + h && s_haze[i].x + 16 > x && s_haze[i].x < x + w)
-            s_haze[i].valid = 0, s_haze_forgot++;
+            s_haze[i].valid = 0, s_haze_live &= ~(1u << i), s_haze_forgot++;
 }
 
 static int haze_slot_of(int x, int y)
 {
-    for (int i = 0; i < HAZE_SLOTS; i++)
+    for (int i = 0; s_haze_live >> i; i++)
         if (s_haze[i].valid && s_haze[i].x == x && s_haze[i].y == y) { s_haze[i].used = ++s_haze_clock; s_haze_hits++; return i; }
     return -1;
 }
@@ -469,11 +471,11 @@ static int img_from_target(int t, int sx, int sy, int dx, int dy, int w, int h, 
      * every puff after the first was drawn with the first one's colours:
      * the flame's white in blocks far below it. */
     const int old = haze_slot_of(dx, dy);
-    if (old >= 0) s_haze[old].valid = 0;
+    if (old >= 0) { s_haze[old].valid = 0; s_haze_live &= ~(1u << old); }
     int k = old == 0 ? 1 : 0;
     for (int i = 0; i < HAZE_SLOTS; i++)
         if (i != old && (!s_haze[i].valid || (s_haze[k].valid && s_haze[i].used < s_haze[k].used))) k = i;
-    s_haze[k].x = (int16_t)dx; s_haze[k].y = (int16_t)dy; s_haze[k].valid = 1; s_haze[k].used = ++s_haze_clock;
+    s_haze[k].x = (int16_t)dx; s_haze[k].y = (int16_t)dy; s_haze[k].valid = 1; s_haze_live |= 1u << k; s_haze[k].used = ++s_haze_clock;
     const int slot = HAZE_SLOT0 + k;
     if (s_world_z && s_entry > s_copy_slot) s_copy_slot = s_entry;   /* (the opaque batch keeps beyond it) */
     const HiresTarget *a = &s_hr[t];

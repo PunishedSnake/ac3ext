@@ -189,7 +189,12 @@ void display_near_vu(uint32_t ot_entry, const FarVuFrame *frame, const FarVuTile
     register_ground(base);
     /* Already ordered lists (including a single palette) need no scatter. */
     uint32_t prefix = 1;
-    while (prefix < n && near_slot(slots[prefix]) <= near_slot(slots[prefix - 1])) ++prefix;
+    /* In an entry: the first view's tiles by table (far_vu.h), then the
+     * second's. The higher key first. */
+    #define NEAR_ORDER(i) (((slots[i] & NEAR_PLAIN) ? FAR_VU_ORDERS : 0u) + far_vu_order(&tiles[i]))
+    #define NEAR_KEY(i) (near_slot(slots[i]) << 10 | (1023u - NEAR_ORDER(i)))
+    _Static_assert(2 * FAR_VU_ORDERS <= 1024, "a tile's order in its key");
+    while (prefix < n && NEAR_KEY(prefix) <= NEAR_KEY(prefix - 1)) ++prefix;
     if (prefix == n) {
         memcpy(nl->tiles, tiles, n * sizeof *tiles);
         for (uint32_t i = 0; i < n; ++i) nl->slot[i] = (uint16_t)(near_slot(slots[i]) | (slots[i] & NEAR_PLAIN));
@@ -199,17 +204,23 @@ void display_near_vu(uint32_t ot_entry, const FarVuFrame *frame, const FarVuTile
     }
     /* Stable descending radix sort. The previous high-nine-bit sort
      * could strand an earlier palette behind a lower slot in the same bin. */
-    uint16_t order[NEAR_MAX], count[64] = {0}, high[64] = {0};
+    static uint16_t first[NEAR_MAX], order[NEAR_MAX];
+    uint16_t place[2 * FAR_VU_ORDERS] = {0}, count[64] = {0}, high[64] = {0};
     for (uint32_t i = 0; i < n; i++) {
         const uint32_t sl = near_slot(slots[i]);
+        place[NEAR_ORDER(i)]++;
         count[63 - (sl & 63)]++;
         high[63 - (sl >> 6)]++;
     }
+    for (uint32_t b = 0, at = 0; b < 2 * FAR_VU_ORDERS; b++) { const uint32_t c = place[b]; place[b] = (uint16_t)at; at += c; }
+    for (uint32_t i = 0; i < n; i++) first[place[NEAR_ORDER(i)]++] = (uint16_t)i;
     for (int b = 1; b < 64; b++) count[b] += count[b - 1];
-    for (uint32_t i = n; i-- > 0;) {
-        const uint32_t sl = near_slot(slots[i]);
+    for (uint32_t j = n; j-- > 0;) {
+        const uint32_t i = first[j], sl = near_slot(slots[i]);
         order[--count[63 - (sl & 63)]] = (uint16_t)i;
     }
+    #undef NEAR_KEY
+    #undef NEAR_ORDER
     for (int b = 1; b < 64; b++) high[b] += high[b - 1];
     for (uint32_t j = n; j-- > 0;) {
         const uint32_t i = order[j], sl = near_slot(slots[i]);

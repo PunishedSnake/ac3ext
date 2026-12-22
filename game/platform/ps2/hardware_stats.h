@@ -21,6 +21,7 @@ struct hardware_stats {
     uint32_t mark[5], build_peak_parts[6];
     FlightCost sim, build, submit, setup, ot, vuf, vif, send, active, idle;
     uint32_t deferred_flips, overlapped_flips;
+    uint32_t table_calls, table_tiles;   /* (far_vu.h: the map's material tables) */
     uint32_t far_vertices, far_quads, ref_ticks, packed_saved;
     uint32_t vuf_ticks, vif_ticks, send_ticks;
     uint32_t arena_conflicts, arena_drains, arena_ticks, arena_max;

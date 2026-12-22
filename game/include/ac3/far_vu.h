@@ -14,6 +14,10 @@
 
 #define FAR_VU_MATS 8              /* materials per batch (each opaque and fading) */
 
+/* The map's materials in tables of FAR_VU_MATS: each tile model that has no
+ * more of them names those of one table (far_terrain.c, plan_tables) */
+typedef struct { uint32_t key[FAR_VU_MATS]; uint8_t op[FAR_VU_MATS]; } FarVuTable;
+
 typedef struct {
     float r[3][3];                 /* view rotation (the GTE's, / 4096) */
     float h, squeeze, ofx, ofy;    /* projection plane distance, widescreen X squeeze, screen offset */
@@ -26,6 +30,7 @@ typedef struct {
     uint32_t fog;                  /* 1: GS fog (XYZF2, F = clamp((K0 + K1 * vz) / 16, 0, 255), colours left as they are) */
     uint32_t fogcol;               /* its colour (FOGCOL: r | g << 8 | b << 16) */
     uint32_t arena_bit;            /* EE source arena, bit 0 or bit 1 */
+    const FarVuTable *tables;      /* the map's, by FarVuTile.table - 1 */
 } FarVuFrame;
 
 /* A quad: indices (one byte each), uv0 (with the palette), uv1 (with the
@@ -48,12 +53,32 @@ typedef struct {
     uint8_t local_mats;           /* map overflow: use material ids local to each run */
     uint8_t material_mask;         /* live global IDs, zero for local/unspecified */
     uint8_t packed;               /* verts points at a FarVertexRef followed by signed V4-16 */
-    uint8_t fade;                 /* 1: it reaches into the fading stretch */
+    uint8_t fade;                 /* it reaches into the fading stretch (far_vu_fade), 0: not */
     const void *verts;            /* nv x (x, y, z, 1), 16-byte aligned */
-    uint32_t nv;
+    uint16_t nv, table;            /* table: its quads' ids are of FarVuFrame.tables[table - 1] (0: of the frame's materials) */
     const uint32_t *quads;         /* nq x FAR_VU_QUAD_WORDS */
     uint32_t nq;
 } FarVuTile;
+
+/* Where a tile lies in the stretch it fades out over: 1 (the farthest) to 4,
+ * a tile's size each. z: its centre's view depth */
+static inline uint8_t far_vu_fade(float z, float farthest)
+{
+    const float d = (farthest - z) * (1.0f / 2048.0f);
+    return d < 1.0f ? 1 : d < 2.0f ? 2 : d < 3.0f ? 3 : 4;
+}
+
+/* The order tiles of one place in the walk are drawn in, the Z buffer on:
+ * first those that fade out, blended over what lies behind, a tile's size of
+ * depth at a time, then the rest; in each, table by table, and last the
+ * tiles with materials of their own (or all of them, on a map of one table)
+ * in the order they came. */
+#define FAR_VU_TABLES 62
+#define FAR_VU_ORDERS (5 * (FAR_VU_TABLES + 1))
+static inline uint32_t far_vu_order(const FarVuTile *t)
+{
+    return (t->fade ? t->fade - 1u : 4u) * (FAR_VU_TABLES + 1u) + (t->table ? t->table - 1u : (uint32_t)FAR_VU_TABLES);
+}
 
 /* Build one contiguous run, preserving overlay order. The producer assigns
  * ids once at decode. The GS side replays the same partition read-only,

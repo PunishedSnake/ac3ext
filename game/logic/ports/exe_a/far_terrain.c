@@ -65,7 +65,7 @@ typedef struct { u32 w[13]; u16 depth; u8 n, fade; u16 frac[4]; u16 vz[4]; } Far
  * costs more to unpack than to project). */
 typedef struct { float x, y, z, w; } __attribute__((aligned(16))) FtVertex;   /* (a VU0 vector) */
 typedef struct { u8 idx[4]; u32 uv0, uv1, uv23, rgbc, col[3]; } FtQuad;
-typedef struct { u32 addr, v0, q0; u16 nv, nq, flat_count, packed; u8 mat_over, material_mask; } FtModel;
+typedef struct { u32 addr, v0, q0; u16 nv, nq, flat_count, packed; u8 mat_over, material_mask, table; } FtModel;
 #define FT_VPOOL 24576
 #define FT_QPOOL 16384
 static FtModel s_model[512];
@@ -99,6 +99,120 @@ static u32 s_vused, s_qused, s_key[3];
 static u32 s_mat_key[FAR_VU_MATS], s_nmat;   /* the map's quad materials (ids in s_vq) */
 static u8 s_mat_op[FAR_VU_MATS];
 
+/* ---- the map's material tables ----
+ * VU1 holds FAR_VU_MATS materials. Each model of a map with more numbered its
+ * own from 0, so two tiles with other models could rarely share a call: a
+ * city's view made some 400 of them, each setting up its constants, texture
+ * pages, palettes and levels again, 10 ms of EE time (AC3LOG 22 Dec 2026,
+ * mission 8). Here the models share tables: a model's materials all lie in
+ * one table, chosen when the map loads for the fewest tables. The city's 125
+ * materials make 22, the canyon's 39 make 8; a view's opaque tiles, drawn by
+ * table (the Z buffer sorts them), need one call for each table in it.
+ * A model with more than FAR_VU_MATS materials or a translucent one keeps
+ * its own numbers and its place in the order. g_material_tables 0
+ * (native_batch +4096): all of them do. */
+#define FT_TABLES FAR_VU_TABLES
+int g_material_tables = 1;
+u32 g_tables, g_table_materials, g_table_models, g_table_alone;   /* (of the map; the last: models without one) */
+static FarVuTable s_table[FT_TABLES];
+static u8 s_table_n[FT_TABLES], s_table_of[512];
+static u32 s_table_generation = ~0u, s_table_models;
+extern const u8 *far_grid_models(void);
+extern const u16 *far_grid_index(void);
+
+static inline u32 table_slot(u32 t, u32 key, u32 op)
+{
+    u32 i = 0;
+    while (i < s_table_n[t] && (s_table[t].key[i] != key || s_table[t].op[i] != op)) ++i;
+    return i;
+}
+
+static void plan_tables(u32 models)
+{
+    if (s_table_generation == g_map_generation && s_table_models == models) return;
+    s_table_generation = g_map_generation; s_table_models = models;
+    memset(s_table_of, 0, sizeof s_table_of);
+    memset(s_table_n, 0, sizeof s_table_n);
+    g_tables = g_table_materials = g_table_models = g_table_alone = 0;
+    if (!g_material_tables) return;
+    typedef struct { u32 key[FAR_VU_MATS]; u8 op[FAR_VU_MATS], n; } Set;   /* a model's materials */
+    Set *sets = calloc(512, sizeof *sets);
+    if (!sets) return;
+    far_grid_index();                          /* (reads the map if nothing has) */
+    const u8 *used = far_grid_models();
+    static struct { u32 key[FAR_VU_MATS + 1]; u8 op[FAR_VU_MATS + 1]; } all;   /* (the map's first nine) */
+    u32 nall = 0;
+    for (u32 i = 1; used && i < 512; ++i) {
+        const u32 addr = used[i] ? mem_r32(models + 4 * i) : 0;
+        if (!addr) continue;
+        Set *s = &sets[i];
+        int fits = 1;
+        for (u32 k = 0; k < 2; ++k) {
+            const u32 list = mem_r32(addr + 12 + 4 * k), stride = k ? 48u : 36u;
+            const s32 count = mem_r32s(list);
+            for (u32 q = 0, p = list + 4; q < (u32)AC3_CLAMP(count, 0, 4096); ++q, p += stride) {
+                const u32 key = (mem_r32(p + 24) >> 16) | (mem_r32(p + 20) >> 16) << 16, op = (mem_r32(p + 32) >> 24) & 3u;
+                u32 j = 0;
+                while (j < s->n && (s->key[j] != key || s->op[j] != op)) ++j;
+                if (j < s->n) continue;
+                if (nall <= FAR_VU_MATS) {
+                    u32 a = 0;
+                    while (a < nall && (all.key[a] != key || all.op[a] != op)) ++a;
+                    if (a == nall) { all.key[a] = key; all.op[a] = (u8)op; ++nall; }
+                }
+                if (j == FAR_VU_MATS || (op & 2u)) { fits = 0; continue; }
+                s->key[j] = key; s->op[j] = (u8)op; ++s->n;
+            }
+        }
+        if (!fits) { s->n = 0; ++g_table_alone; }
+    }
+    /* few enough for one table: the frame's materials do (model_of) */
+    if (nall > FAR_VU_MATS)
+        for (u32 n = FAR_VU_MATS; n; --n)          /* the models with most materials first */
+            for (u32 i = 1; i < 512; ++i) {
+                const Set *s = &sets[i];
+                if (s->n != n) continue;
+                u32 best = FT_TABLES, least = FAR_VU_MATS + 1;
+                for (u32 t = 0; t < g_tables && least; ++t) {
+                    u32 more = 0;
+                    for (u32 j = 0; j < n; ++j) more += table_slot(t, s->key[j], s->op[j]) == s_table_n[t];
+                    if (s_table_n[t] + more <= FAR_VU_MATS &&
+                        (more < least || (more == least && s_table_n[t] > s_table_n[best]))) { best = t; least = more; }
+                }
+                if (best == FT_TABLES) {
+                    if (g_tables == FT_TABLES) { ++g_table_alone; continue; }
+                    best = g_tables++;
+                }
+                for (u32 j = 0; j < n; ++j) {
+                    const u32 at = table_slot(best, s->key[j], s->op[j]);
+                    if (at < s_table_n[best]) continue;
+                    s_table[best].key[at] = s->key[j]; s_table[best].op[at] = s->op[j];
+                    ++s_table_n[best]; ++g_table_materials;
+                }
+                s_table_of[i] = (u8)(best + 1);
+                ++g_table_models;
+            }
+    free(sets);
+}
+
+/* The tiles from[0..n-1] into to[] by table (far_vu_order), in their order
+ * within each. 0: nothing to change, to[] not written */
+static int order_by_table(const FarVuTile *from, FarVuTile *to, u32 n)
+{
+    u16 count[FAR_VU_ORDERS] = {0};
+    u32 last = 0, sorted = 1;
+    for (u32 i = 0; i < n; ++i) {
+        const u32 k = far_vu_order(&from[i]);
+        ++count[k];
+        sorted &= k >= last;
+        last = k;
+    }
+    if (sorted) return 0;
+    for (u32 k = 0, at = 0; k < FAR_VU_ORDERS; ++k) { const u32 c = count[k]; count[k] = (u16)at; at += c; }
+    for (u32 i = 0; i < n; ++i) to[count[far_vu_order(&from[i])]++] = from[i];
+    return 1;
+}
+
 static const FtModel *model_of(u32 index, u32 addr)
 {
     FtModel *m = &s_model[index];
@@ -117,6 +231,7 @@ static const FtModel *model_of(u32 index, u32 addr)
     display_far_written();           /* (and the cache is written back before it does: gs_core.c) */
     if (s_vused + nverts > FT_VPOOL || s_qused + nq > FT_QPOOL) return NULL;
     m->addr = addr; m->v0 = s_vused; m->q0 = s_qused; m->nv = (u16)nverts; m->nq = 0; m->mat_over = m->material_mask = 0; m->flat_count = 0;
+    m->table = s_table_of[index];
     for (u32 g = 0; 3 * g < nverts; ++g) {
         const u32 at = stream + 4 + 20 * g;
         const u32 w0 = mem_r32(at), w1 = mem_r32(at + 4), w2 = mem_r32(at + 8);
@@ -158,8 +273,15 @@ static const FtModel *model_of(u32 index, u32 addr)
             u32 mat = 0;
             {
                 const u32 key = (q->uv1 >> 16) | (q->uv0 >> 16) << 16, op = (q->rgbc >> 24) & 3u;
-                while (mat < s_nmat && (s_mat_key[mat] != key || s_mat_op[mat] != op)) ++mat;
-                if (mat == s_nmat) {
+                if (m->table) {
+                    mat = table_slot(m->table - 1u, key, op);
+                    if (mat == s_table_n[m->table - 1u]) {   /* (not the model the map loaded with: numbers of its own) */
+                        s_table_of[index] = 0;
+                        s_vused = m->v0; s_qused = m->q0; m->addr = 0;
+                        return model_of(index, addr);
+                    }
+                } else while (mat < s_nmat && (s_mat_key[mat] != key || s_mat_op[mat] != op)) ++mat;
+                if (!m->table && mat == s_nmat) {
                     if (s_nmat < FAR_VU_MATS) { s_mat_key[mat] = key; s_mat_op[mat] = (u8)op; ++s_nmat; }
                     else m->mat_over = 1;   /* assign local ids below */
                 }
@@ -193,6 +315,7 @@ static void models_sync(u32 grid, u32 models, u32 table)
     s_pused = 1;
     s_nmat = 0;
     ++s_nvc_gen;
+    plan_tables(models);
 }
 
 /* ---- the game's own tiles on VU1 (terrain_tiles.c) ----
@@ -513,11 +636,12 @@ int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz)
     if (!tv && ne == 1) {   /* DMA from the aligned model or variety cache */
         FarVuTile *t = &s_ntile[s_nbuf][s_nn];
         t->local_mats = m->mat_over;
+        t->table = m->table;
         t->material_mask = m->mat_over ? 0 : masks[0];
         g_near_local_tiles += m->mat_over;
         s_nslot[s_nbuf][s_nn++] = (u16)(entries[0] | plain);
         t->o[0] = (float)ox; t->o[1] = (float)oy; t->o[2] = (float)oz;
-        t->fade = (float)oz + FT_TILE_REACH > fr->fade_from;
+        t->fade = (float)oz + FT_TILE_REACH > fr->fade_from ? far_vu_fade((float)oz, fr->farthest) : 0;
         t->packed = 0;
         t->verts = &s_vpool[m->v0].x; t->nv = m->nv;
         t->quads = (const uint32_t *)quads[0]; t->nq = m->nq;
@@ -547,10 +671,11 @@ int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz)
     for (u32 k = 0; k < ne; ++k) {
         FarVuTile *t = &s_ntile[s_nbuf][s_nn];
         t->local_mats = m->mat_over;
+        t->table = m->table;
         t->material_mask = m->mat_over ? 0 : masks[k];
         s_nslot[s_nbuf][s_nn++] = (u16)(entries[k] | plain);
         t->o[0] = (float)ox; t->o[1] = (float)oy; t->o[2] = (float)oz;
-        t->fade = (float)oz + FT_TILE_REACH > fr->fade_from;
+        t->fade = (float)oz + FT_TILE_REACH > fr->fade_from ? far_vu_fade((float)oz, fr->farthest) : 0;
         t->packed = 0;
         t->verts = &s_vpool[m->v0].x; t->nv = m->nv;
         t->quads = direct[k] ? (const uint32_t *)quads[first[k]]
@@ -588,6 +713,7 @@ void near_vu_end(int main)
     FarVuFrame *fr = &s_nframe[s_nbuf];
     for (u32 i = 0; i < s_nmat; ++i) { fr->mat_key[i] = s_mat_key[i]; fr->mat_op[i] = s_mat_op[i]; }
     fr->nmat = s_nmat;
+    fr->tables = s_table;
     const u32 world = mem_r32(G_WORLD);
     display_near_vu((mem_r32(world + 16) + 4 + 4 * 4093) & 0x00FFFFFFu, fr, s_ntile[s_nbuf], s_nslot[s_nbuf], s_nn);
     s_nlive = 0;
@@ -1107,8 +1233,9 @@ static void prepare_levels(const u16 *grid, u32 models)
 /* at a mission's start (mission_init.c), whatever the view distance */
 void terrain_prepare_levels(void)
 {
-    extern const u16 *far_grid_index(void);
-    prepare_levels(far_grid_index(), mem_r32(mem_r32(G_WORLD) + 588));
+    const u32 models = mem_r32(mem_r32(G_WORLD) + 588);
+    prepare_levels(far_grid_index(), models);
+    if (models) plan_tables(models);
 }
 
 void terrain_prepare_grid(void)
@@ -1321,6 +1448,7 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
                     FarVuTile *vt = &s_vtile[slot];
                     vt->o[0] = ox; vt->o[1] = oy; vt->o[2] = oz;
                     vt->local_mats = m->mat_over;
+                    vt->table = m->table;
                     vt->material_mask = m->mat_over ? 0 : m->material_mask;
                     vt->fade = 0;   /* finalised once coverage is known */
                     vt->packed = g_far_packed && m->packed;
@@ -1458,6 +1586,7 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
         fr->fade_from = fade_from; fr->farthest = farthest;
         for (u32 i = 0; i < s_nmat; ++i) { fr->mat_key[i] = s_mat_key[i]; fr->mat_op[i] = s_mat_op[i]; }
         fr->nmat = s_nmat;
+        fr->tables = s_table;
         /* Reserve bands backwards, fill each forwards. Variation still
          * favours the nearest cells and ties retain their original order. */
         const int varied = g_far_variety && tv_level();
@@ -1471,9 +1600,10 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
             for (u32 i = s_vband[b]; i != 0xFFFF; i = s_vnext[i], ++dst) {
                 *dst = s_vtile[i];
                 if (varied) vary_detail(dst, i, buf, &end);
-                dst->fade = dst->o[2] + FT_TILE_REACH > fade_from;
+                dst->fade = dst->o[2] + FT_TILE_REACH > fade_from ? far_vu_fade(dst->o[2], farthest) : 0;
             }
         }
+        if (order_by_table(s_vsorted[buf], s_vtile, n_out)) memcpy(s_vsorted[buf], s_vtile, n_out * sizeof s_vtile[0]);
         if (varied) {
             /* Submit adjacent cache lines in order before testing the range limit. */
             for (u32 w = 0; w < 16; ++w) {

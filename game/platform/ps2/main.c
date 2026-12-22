@@ -136,6 +136,11 @@ static void on_field(void)
         rt_log("VU wide/local joins %u/%u unchanged tables %u detail setups/reused/neutral batches %u/%u/%u\n",
                hw_stats.wide_joins, hw_stats.local_joins, hw_stats.material_unchanged,
                hw_stats.detail_setups, hw_stats.detail_reuse, hw_stats.detail_neutral);
+        {
+            extern u32 g_tables, g_table_materials, g_table_models, g_table_alone;   /* (far_terrain.c) */
+            rt_log("VU terrain tables of the map %u for %u materials, %u models, %u models alone; calls %u for %u tiles\n", (unsigned)g_tables, (unsigned)g_table_materials,
+                   (unsigned)g_table_models, (unsigned)g_table_alone, hw_stats.table_calls, hw_stats.table_tiles);
+        }
         rt_log("terrain arena conflicts/drains %u/%u total/peak us %u/%u\n",
                hw_stats.arena_conflicts, hw_stats.arena_drains, hw_stats.arena_ticks / 295, hw_stats.arena_max / 295);
         rt_log("terrain mips asked %u, built new/page or palette changed/evicted %u/%u/%u, pages %u, page+palette pairs %u, kept levels given up %u, drawn without levels %u\n", hw_stats.mip_asks,
