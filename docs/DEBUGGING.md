@@ -111,8 +111,9 @@ PCSX2 run at the end cover that.
 - What a console pays that PCSX2 does not show: `tools/tests/flight_cost.py
   RAM.BIN VRAM.BIN`. The whole flight on the host under valgrind with caches
   of the EE's size, a table by function (instructions, code and data
-  misses, ms). `--revision REV` for before and after. An estimate, for
-  ranking: its header says what it leaves out.
+  misses, ms). `--revision REV` for before and after, `--flags="-Os"` to try
+  compiler flags. An estimate, for ranking: its header says what it leaves
+  out.
 - Zone profile: `PROF_NATIVE=1` (`tools/tests/harness/gold.sh` with
   `MODE=prof`; `zones.py` averages the `zones (ms/field)` lines). Its own
   bookkeeping inflates the GPU list walk; use it for comparisons.
@@ -125,6 +126,12 @@ PCSX2 run at the end cover that.
   used.
 - Test builds count GTE commands per calling function (`prof: GTE site`
   lines in profile builds).
+- **VU1's time in PCSX2:** by default a VU1 program takes none, so the wait
+  for VU1 does not show at all. For any timing of the frame's end set
+  `vu1Instant = false` under `[EmuCore/Speedhacks]` in PCSX2.ini and put it
+  back afterwards. What to read in the log: `fence time` (the EE waiting for
+  VU1 and the GS, total of 600 fields), `VIF1 wait`, `submit blank wait`,
+  `missed physical vblanks`, `vblank wait` (free time).
 - PCSX2 models neither the EE's caches and memory bandwidth nor GS time:
   gains from reading data in place (REF) or fewer cache misses show on a
   console only.

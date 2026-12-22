@@ -37,7 +37,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 HOST = Path(__file__).resolve().parent / "host_gs"
 CLOCK = 294912.0        # cycles a millisecond
-FLAGS = ["-std=gnu11", "-O2", "-g", "-w", "-fno-pie", "-fno-strict-aliasing", "-ffunction-sections", "-fdata-sections",
+# (no vectors: the EE's compiler makes none)
+FLAGS = ["-std=gnu11", "-O2", "-fno-tree-vectorize", "-g", "-w", "-fno-pie", "-fno-strict-aliasing", "-ffunction-sections", "-fdata-sections",
          "-DAC3_NATIVE_PS2", "-DAC3_NO_LOG", "-DAC3_FIXED_RAM", "-DHOST_FLIGHT"]
 # what the owner plays with (docs/HANDOFF.md)
 SETTINGS = dict(widescreen=1, hires=1, subpixel=1, zbuffer=1, perspective=1, dither=1, filter=1, terrain_fade=1, view_distance=1, fixes=0,
@@ -128,8 +129,10 @@ if __name__ == "__main__":
     p.add_argument("--warm", type=int, default=200, help="pictures flown before the count (the caches and pages of a flight fill; default 200)")
     p.add_argument("--miss", type=float, default=40)
     p.add_argument("--top", type=int, default=45)
+    p.add_argument("--flags", default="", help='extra compiler flags, to try them: --flags="-Os"')
     p.add_argument("--set", action="append", default=[], metavar="KEY=VALUE", help="a setting (AC3EXT.CFG)")
     a = p.parse_args()
+    FLAGS += a.flags.split()
     if len(a.dumps) % 2:
         p.error("pairs of a RAM and a VRAM dump")
     with tempfile.TemporaryDirectory() as tmp:

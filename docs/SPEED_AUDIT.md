@@ -1,87 +1,137 @@
 # Where a picture's time goes, and what would take it away
 
-Audit of the flight renderer after stage P (22 December 2026). It replaces
-the order given in [SPEED_IDEAS.md](SPEED_IDEAS.md), whose list of
-techniques stays a reference.
+Full audit of the flight, 22 December 2026, on c8eefdd. It takes the place
+of the renderer-only audit of the same day and corrects it (last section).
+[SPEED_IDEAS.md](SPEED_IDEAS.md) stays a reference for techniques.
 
-The budget: 33.3 ms a picture at 30 a second, 16.7 ms at 60. The EE's work,
-VU1 and the GS overlap, so each has the whole budget to itself.
+**The short version.** The largest loss is not in the renderer's code: the
+EE stands still while VU1 and the GS draw, and again while it waits for a
+vertical blank or for the sound chip. That is 4 to 6 ms a picture before the
+GS is counted, and up to 10 more in a picture that just misses a blank. It
+needs no change to what is drawn, and a prototype already removes most of it
+(A and B). After that the old list holds: fog palettes, VU1 calls, near
+ground, the exact GTE.
+
+## What a picture costs on a console (estimate, ms)
+
+| | City, dense | City, later | Canyon, rain | Combat, Mission 1 |
+|---|---|---|---|---|
+| EE: game and renderer | 28.8 | 19.4 | 23.8 | 15.1 |
+| EE: sound, its waits not counted | 0.7 | 0.7 | 0.7 | 0.7 |
+| EE waiting for sound round trips | 2.4 | 2.4 | 2.4 | 2.4 |
+| EE waiting for VU1 | 1.8 | 3.3 | 3.0 | 2.3 |
+| ... worst picture | 5.7 | 4.0 | 3.7 | 2.8 |
+| EE waiting for the GS and for blanks | ? | ? | ? | ? |
+| Sum, without the last | 34 | 26 | 30 | 21 |
+| VU1's own work, for comparison | 6.3 | 3.3 | 3.0 | 2.3 |
+
+A picture has 33.3 ms at 30 a second. The dense city is already over it with
+no effect on screen. A full-screen explosion costs the EE next to nothing,
+but the EE waits until the GS has painted it: this is the likely cause of the
+slowdowns when a target blows up.
 
 ## How it was measured
 
-Two measures, because neither is enough alone.
-
-- **PCSX2**: the PC sampler on timing builds (docs/DEBUGGING.md), Fragile
-  Cargo's city (fields 6600 to 7800) and the canyon of Ghosts of the Past
-  (8400), 4x, 31/1, recovery 0. Real EE code, but no caches: a miss costs
-  nothing there.
-- **Console estimate**: `tools/tests/flight_cost.py`, new. The whole flight
-  on the host under valgrind with caches of the EE's size and shape (16 KB
-  code, 8 KB data, 2 ways), 40 cycles a miss. x86 instructions, no sound, no
-  kernel. For ranking and for before and after, not for a frame rate.
-
-**Half of the bill is cache misses.** The estimate for the EE, sound and
-kernel (about 2.5 ms) not included:
-
-| Scene | Before stage P | Now | of it waiting for memory |
-|---|---|---|---|
-| City, dense view | 29.1 ms | 26.9 ms | 13.9 ms |
-| City, later | 19.2 ms | 17.5 ms | 8.2 ms |
-| Canyon, rain | 22.6 ms | 19.3 ms | 9.1 ms |
-| Combat, Mission 1 | 14.0 ms | 13.0 ms | 6.3 ms |
-
-This is why PCSX2 shows idle time where a console drops pictures.
-
-## Done with this audit: guest memory access
-
-Every read or write of the game's RAM (`mem_r32` and its kin, 28,000 places)
-copied four bytes one by one through the stack: the compiler could not
-assume an aligned address, so `memcpy` of a word became four byte loads,
-four byte stores and a word load. Now one test and one aligned access, with
-the RAM image's address a constant (`game/core/mem.h`). An unaligned address
-still takes the slow way, so nothing can crash; in flight there is none.
-
-| | Before | Now |
-|---|---|---|
-| Program code | 8.0 MB | 5.5 MB |
-| View and draw, city 7200 (p50/p95/worst) | 12/13/15.8 ms | 10/11/13.6 ms |
-| View and draw, canyon 8400 | 13/14/17.4 ms | 11/12/15.0 ms |
-| Blanks missed, city 6600 and 7200 | 93, 52 | 67, 7 |
-
-RAM, VRAM and both targets are the same byte for byte in the four scenes and
-on both routes. The estimate above cannot show this gain (x86 never had the
-problem). A console should gain more than PCSX2: a third less code for a
-16 KB code cache, and no bytes stored just before a word is loaded over
-them.
+- **P, PCSX2**: PC sampler and counters on timing builds, Fragile Cargo's
+  city (fields 6600 to 7800) and the canyon of Ghosts of the Past (8100 to
+  8700), 4x, 31/1. Real EE code, but no caches, and VU1 takes no time
+  unless `vu1Instant = false` is set (docs/DEBUGGING.md).
+- **C, console estimate**: `tools/tests/flight_cost.py`. The flight on the
+  host under valgrind with caches of the EE's size, 40 cycles a miss. For
+  ranking and for before and after.
+- **VU1**: the five microprograms run cycle by cycle on the flight's real
+  stream, with the units' latencies, and the pixels counted. A scratch tool,
+  not in the repository.
+- **Data cache**: the flight's loads and stores through a model of the
+  cache, by variable. Also a scratch tool.
 
 ## The list
 
-ms a picture. **P**: PCSX2, city / canyon. **C**: console estimate, city /
-canyon. "Saves" is an estimate from C. Effort: S an evening, M a session,
-L several.
+ms a picture, city / canyon. Effort: S an evening, M a session, L several.
+"Saves" is an estimate from C unless it says measured.
 
 | # | What | P | C | Saves | Effort | Same picture? |
 |---|---|---|---|---|---|---|
-| 1 | Fog palettes copied for every depth band | 3.3 / 1.4 | 4.4 / 1.8 | 3.8 / 1.6 | M | yes |
-| 2 | VU1 calls set up again for every band | 3.2 / 1.1 | 5.9 / 1.1 | 4.5 / 0.7 | M, after 1 | yes |
-| 3 | Near ground cut up on the EE | 0.4 / 1.9 | 2.8 / 1.4 | 2.3 / 1.1 | M | better |
-| 4 | Projection by the exact GTE in C | 1.3 / 2.4 | 1.7 / 1.8 | 1.3 / 1.5 | S | to a pixel |
-| 5 | Rain, flecks, dots one polygon at a time | - / 2.5 | - / 4.5 | - / 3.5 | S | with 4 |
-| 6 | Terrain tiles picked and filed one by one | 3.6 / 1.9 | 3.6 / 1.1 | 1.7 / 0.4 | M | yes |
-| 7 | Models lit and packed on the EE | 2.9 / 4.7 | 2.0 / 1.8 | 1.4 / 1.4 | L | to a pixel |
-| 8 | Cliff faces projected every picture | 0.5 / 1.1 | 1.3 / 1.8 | 1.0 / 1.4 | M | to a pixel |
-| 9 | Sound: resampling and mixing in C | 1.6 / 2.0 | not in it | 1.0 / 1.2 | S | yes |
-| 10 | Code laid out by chance | none | 6.1 / 4.9 | 1.0 / 2.3 | S | yes |
-| 11 | Sky bands under a band that hides them | GS | GS | GS: about 1, looking down | S | yes |
-| 12 | Small things, below | 1 | 1.2 | 1 | S each | yes |
+| A | EE waits for VU1, the GS and the blank | up to 2.2 / 2.2 | 1.8 / 3.0 + GS | nearly all | S, prototype runs | yes, checked |
+| B | EE waits for the sound chip | 2.4 / 2.4 | not in it | 1.6 measured, 0.8 more | S, prototype runs | sound: to be heard |
+| 1 | Fog palettes copied for every depth band | 3.3 / 1.4 | 4.4 / 2.0 | 3.8 / 1.7 | M | yes |
+| 2 | VU1 calls set up again for every band | 3.2 / 1.1 | 5.9 / 1.8 | 4.5 / 1.3 | M, after 1 | yes |
+| 3 | Near ground cut up on the EE | 0.4 / 1.9 | 2.7 / 4.4 | 2.3 / 3.5 | M | better |
+| 4 | Projection by the exact GTE in C | 1.3 / 2.4 | 1.7 / 2.1 | 1.3 / 1.7 | S | to a pixel |
+| 5 | Rain, flecks, dots one polygon at a time | - / 2.5 | - / 2.6 | - / 2.0 | S | with 4 |
+| 6 | Terrain tiles picked and filed one by one | 3.6 / 1.9 | 3.7 / 1.7 | 1.7 / 0.7 | M | yes |
+| 7 | Models lit and packed on the EE | 2.9 / 4.7 | 2.0 / 2.1 | 1.4 / 1.5 | L | to a pixel |
+| 8 | Cliff faces built every picture | 0.5 / 1.1 | 1.3 / 1.0 | 1.0 / 0.8 | M | to a pixel |
+| 9 | 15 KB of scratchpad nearly unused | none | data misses 8.6 / 5.5 | up to 2.3 / 0.9, more with the stack | M | yes |
+| 10 | Code laid out by chance | none | code misses 6.4 / 6.4 | up to 1.0 / 1.5 | S | yes |
+| 11 | Two VU1 loops never scheduled | VU1 | VU1 3.3 / 1.5 | VU1: 2.2 / 1.0 | S | yes |
+| 12 | Small things, below | 1.5 | 1.5 | 1 | S each | yes |
 
-(4 and 5 share the flecks' projection, so their savings overlap. The canyon's
-P of 7 holds the near ground's polygons too.)
+3, 4 and 5 overlap in the canyon (the same projections), and 9 overlaps
+with 1 and 2 (they remove much of what misses).
 
-Taken together, with sound and kernel counted, the dense city view goes from
-about 29 ms to 12-14 on paper and the canyon from 22 to 9-11. That puts
-16.7 ms within reach for the EE. VU1 and the GS are not measured yet
-(below).
+### A. The EE stands still while the picture is drawn
+
+What happens today, in order: the EE walks the picture's draw list and
+builds the packet. The packet then **lies there** through the whole next
+tick and the next draw passes. Only at the next vertical blank it is sent,
+and the EE spins until VU1 and the GS are done. All three could work at
+once; they work in turns. If the packet is larger than 16,384 quadwords
+(the dense city, most of the time), its first part goes out early and the EE
+waits only for the last: from 0.1 to 5.7 ms, by where the cut falls.
+
+Then the flip: if the blank has just passed, the walk stops at its first
+send until the next one, up to 10.7 ms (p95: 4 to 7 ms in both scenes).
+
+The prototype (about 120 lines in `gs_core.c` and `gs_display.c`, not in
+the repository yet):
+
+1. The packet is sent when the walk ends.
+2. Packets queue. The end of one starts the next from the DMA interrupt,
+   with three buffers instead of two (256 KB more).
+3. The vertical blank's interrupt changes the displayed buffer and releases
+   the queue, so nothing draws into a buffer that is still on screen.
+
+Measured in PCSX2 with VU1 timed, against c8eefdd:
+
+| | c8eefdd | Prototype |
+|---|---|---|
+| Wait for VU1 at the end, city 7800 | 2.2 ms | 0.03 ms |
+| Wait for VU1 at the end, canyon 8400 | 2.2 ms | 0.01 ms |
+| Longest stop for a blank inside a submission | 8.8 / 10.7 ms | 0 |
+| Blanks missed, city, first ten seconds | 63 | 6 |
+| EE time free, more a picture (city, by window) | | 0.3, 0.9, 2.1 ms |
+| EE time free, more a picture (canyon) | | 1.2, 1.5, 1.7, 2.2 ms |
+
+RAM, VRAM and both targets are the same byte for byte on both routes, and on a
+third with A and B together (Mission 3 from the front end, cockpit view). Step 1
+alone is not enough: in the dense city it was slower than today, because the
+EE then waited for the first part instead. With all three, a few pictures a
+minute still wait for a free buffer (6 ms at worst). PCSX2 does not time the
+GS, and its VU1 comes out shorter than the cycle count above, so a console
+should gain more.
+
+This also decides what the rest is worth. Once the three overlap, VU1 has 27
+of its 33 ms free, and work moved from the EE to VU1 (3, 7, 8) is won in
+full.
+
+### B. The EE waits for the sound chip
+
+On a repacked disc (what the builder makes) CD audio goes to SPU2 voices, a
+few sectors at a time. Every upload is followed by the question "finished
+yet?", asked over and over: 10,500 round trips to the IOP in ten seconds,
+50 us each: 1.8 ms a picture on average, 3 ms in one piece for every sector. Nobody needs the answer. In PCSX2, ten seconds of city:
+
+| | Round trips | Time a picture |
+|---|---|---|
+| Now | 14,900 | 2.4 ms |
+| Prototype: sector and guard in one upload, no waiting | 4,800 | 0.8 ms |
+
+The rest (status of the stream, position of the voice, the batch of
+registers) can move to a thread of its own that sleeps through the round
+trips: another 0.8 ms at most. On such a disc the resamplers do not run;
+what is left of the sound code is 0.7 ms (the model of the PS1's voices 0.4,
+decoding the sector for the model 0.2).
 
 ### 1. Fog palettes
 
@@ -106,44 +156,43 @@ place per band and one upload a picture. Any other reader of the destination
 levels for eight materials and writing their registers. It runs again for
 every band only because the palettes change under it. With 1, a material's
 registers are the same all mission: build them once per band and table, and
-a call is two DMA references. `page_mips` (1.1 ms), `clut_ref` (0.8) and half
-of `apply_state` (1.2) go with it.
+a call is two DMA references. `page_mips` (1.1 ms), `clut_ref` (1.0) and half
+of `apply_state` (1.3) go with it.
 
 ### 3. Near ground
 
 Tiles that touch the near plane or leave the GS's coordinate range still
 take the PS1's way: subdivided into small polygons on the EE, because the
 PS1 had neither perspective nor clipping. A handful of tiles a picture cost
-as much as the other 500. A clipping microprogram on VU1 (or a near-plane cut
-per quad on the EE, whole quads to VU1) draws them as they are, perspective
-correct.
+as much as the other 500, and in the canyon, with a wall on either side, this
+is now the largest single item. A clipping microprogram on VU1 (or a
+near-plane cut per quad on the EE, whole quads to VU1) draws them as they
+are, perspective correct.
 
 ### 4. The exact GTE
 
 `RTPT` in C costs some 1,600 cycles for three vertices, many times what VU0
 needs. The canyon still asks for 330 of them a picture and 220 single
 vertices, the city for 160 and 420, nearly all for drawing: clouds, rain and
-flecks, the near ground, trails, glows. Each producer can take a group at a time from `gte_rtpt_group_fast`, which also
-gives the true sub-pixel position. Game logic keeps the exact one. A cheaper
-exact version (no 64-bit call for the widescreen squeeze, the note table
-skipped where records carry notes) helps what is left.
+flecks, the near ground, trails, glows. Each producer can take a group at a
+time from `gte_rtpt_group_fast`, which also gives the true sub-pixel
+position. Game logic keeps the exact one.
 
 ### 5. Runs of sprites
 
 A fleck, a rain streak or a star is a full polygon to the renderer: notes,
-clipping, state compared, texture bound, 1,400 instructions each. In the rain
-175 of them have the same state. One record kind "n quads, one state" (as
-`GR_DOTS` already is for the producers) and one loop that writes vertices.
+clipping, state compared, texture bound. In the rain 175 of them have the
+same state. One record kind "n quads, one state" (as `GR_DOTS` already is
+for the producers) and one loop that writes vertices.
 
 ### 6. Terrain tiles
 
 500 to 600 tiles a picture: model looked up, variety cache probed, bands of
 each quad computed, record filled, then sorted. Nearly nothing of it changes
 from one picture to the next except the tile's place. Keep the tile's record
-between pictures (vertices, quads, table, mask, centre), 64 bytes each and
-aligned, and compute only origin and band, in one VU0 loop.
-`terrain_outline_grid` can add a constant per column instead of asking the
-GTE for each area (0.2 to 0.4 ms, exact).
+between pictures (64 bytes each, aligned) and compute only origin and band,
+in one VU0 loop. `terrain_outline_grid` can add a constant per column instead
+of asking the GTE for each area (0.2 to 0.4 ms, exact).
 
 ### 7. Models
 
@@ -156,63 +205,142 @@ instead of command words.
 
 ### 8. Cliffs
 
-`fl_patch` projects baked faces on the EE each picture. They are static:
-the same bake can leave them as tiles for the terrain's VU1 program.
+`fl_patch` builds the visible cliff faces from the baked ones each picture:
+six vertices for four corners, because every face is stitched to the last
+with two repeats. In the city 3,750 of the 5,100 triangles VU1 gets for them
+have no area or lie off the screen. The faces are static: the bake can leave them as
+tiles for the terrain's program. A smaller first step: the GS's "no kick"
+bit instead of the repeats, a third less to write, send and transform.
 
-### 9. Sound
+### 9. The scratchpad
 
-`xa_resample_out`, `dev_audio_submit`, `dev_spu_pump` and the reader: 5 to
-6 % of the EE in every scene. The resampler works a sample at a time; the
-EE's 128-bit integer instructions do eight. Same output, checked sample by
-sample on the host.
+The EE has 16 KB of memory as fast as a cache hit. The game's own scratchpad
+takes 1 KB of it and the far terrain's work area 8 KB for part of the
+picture. Meanwhile the data cache misses 61,000 times a picture in the
+city. By variable, the small tables that everything asks (texture slots, tile
+versions, the state last sent, palette memos, stream cursors: 11 KB together)
+are a fifth of all misses in the city and a seventh in the canyon. In the
+scratchpad they never miss, and leave the cache to the rest.
+
+The stack is the other candidate: 10,000 to 16,000 misses in this model. But
+the model is an x86, which keeps far less in registers. Measure on a console
+before moving it.
 
 ### 10. Code layout
 
-45,000 code lines are loaded a picture in the city; with a cache of the same
-size and no conflicts 37,000, with one of twice the size 20,000. In the
-canyon conflicts alone are half: 36,000 against 18,700. The linker places
-functions in the order of the files. An order from the profile (hot
-functions next to each other, `.text.<name>` sections already exist) costs
-nothing at run time. PCSX2 cannot show it; the console estimate can, roughly.
+47,000 code lines are loaded a picture in both scenes. Without conflicts
+between functions 40,000 in the city and 36,000 in the canyon, with a cache
+twice the size 20,000 and 22,000. The linker places functions in the order of the
+files. An order from the profile (hot functions next to each other,
+`.text.<name>` sections already exist) costs nothing at run time. The large
+functions themselves are the bigger half: `far_mesh` is 19 KB, `far_terrain`
+18.8, `vuf_batch` 13, `native_draw_list_body` 11, all against a cache of 16.
+1, 2 and 6 shrink the first three.
 
-### 11. Hidden sky
+### 11. VU1's loops
 
-Looking down into the canyon the sky is six bands, each a full-screen
-polygon, each covering the last: 1.5 million pixels drawn for nothing, about
-a millisecond of the GS. Start with the last band that covers the screen.
+| Program | City | Canyon | Stalled |
+|---|---|---|---|
+| Terrain tiles | 2.6 ms | 1.1 ms | 4 % |
+| Cliffs (`vu1_mesh`) | 2.2 ms | 1.5 ms | 61 % |
+| Far land (`vu1_land`) | 1.0 ms | none | 61 % |
+| Models | 0.1 ms | 0.1 ms | 4 % |
+
+`vu1_mesh` and `vu1_land` were written one step after the other: each waits
+for the one before, 127 and 170 cycles a vertex where about 45 would do.
+Interleaving two or three vertices is an evening's work. Until A is in, this
+is EE time too.
 
 ### 12. Small things
 
+- `memcpy`, `memset` and `memcmp` of the toolchain move four bytes at a time
+  (one at a time when unaligned): 0.6 ms a picture in PCSX2. The EE moves
+  sixteen. (0.4)
 - The table of notes by screen position (786 KB, four ways) is written for
-  every vertex projected on the EE: two misses each. Records carry their own
-  notes, so in a flight only the few that ask by position need it. (0.3)
+  every vertex projected on the EE. Records carry their own notes, so in a
+  flight only the few that ask by position need it. (0.3)
 - The HUD's templates are the last packets: parsed word by word. (0.4)
-- Packets are written through the cache and flushed: the EE's uncached
-  accelerated segment writes them without either. (0.5)
-- `fl_faces` rounds through 64-bit integers, which the EE does in software
-  doubles. Only while the land bakes, in a mission's first seconds. (S)
+- **A mission's first seconds:** the far land is baked while flying, 3 ms a
+  tick and then 1 ms, for 13 s in the city and 7 s in the canyon, on top of
+  the coarse land drawn meanwhile. The builder could bake each map once and
+  put the grids on the disc.
+- `fl_faces` rounds through 64-bit integers, which the EE does in software.
+  Only while the land bakes. (S)
+- A build guided by a profile (`-fprofile-use`) saves about 3 % of the
+  estimate. Worth it last, when the code stands still. (0.7)
 - Records are made, then read once. When 5 and 7 are done, producers could
-  write the GS's packets themselves, linked by DMA tags in the draw list's
-  order, and the second pass disappears.
+  write the GS's packets themselves and the second pass disappears.
+
+## Tried, and not worth it
+
+| Idea | Result (city / canyon, console estimate) |
+|---|---|
+| `-Os` for everything | 1.0 / 0.3 ms slower |
+| `-O3` | 1.2 / 0.3 ms slower: 5 % fewer instructions, more code misses |
+| Less inlining | 1.4 ms slower / the same |
+| Packets written past the cache | 0.3 faster / 0.2 slower |
+| Two buffers in VU1's memory (load one, draw the other) | At most 0.2 ms: loading is 0.1 to 0.2 ms, the rest is computing |
+| The game's simulation | 1.0 to 1.3 ms a tick in all four scenes, no hot spot |
 
 ## What is not known
 
-**VU1 and the GS.** PCSX2's timing for both is a guess, and no tool here
-replaces it. What the stream holds (city / canyon): 383 / 87 VU1 starts,
-31,000 / 20,000 quadwords, 70 / 43 texture transfers. Pixels outside the
-terrain: 1.1 / 2.9 million, of which screen effects and HUD blended 0.26 /
-0.41. Terrain, its detail pass and big explosions come on top; those are
-what fills a screen when a target blows up. Two numbers from a console would
-settle it: the time from the last packet sent to the GS's FINISH, in a calm
-picture and in one full of explosions. FINISH already ends every picture;
-only the log line is missing.
+**The GS.** Calm scenes draw 1.4 to 1.6 million pixels a picture, 0.8 to
+0.9 ms at the GS's peak rate; a real GS reaches a half to a third of that.
+Explosions come on top and are not in any scene here.
+
+A console can answer it today: the debug build's log has a line every ten
+seconds, `FINISH sent/reused 300/600, fence time N us`. N / 300 is what the
+EE waited for VU1 and the GS per picture. `missed physical vblanks` is next
+to it. One log of Fragile Cargo with targets blowing up settles how much A
+is worth.
 
 **The estimate itself.** A miss may cost 30 cycles or 50, and DMA takes the
-bus. The order of the list does not depend on it: 1 to 5 lead either way.
+bus: with A, the EE's misses and VU1's stream compete for it. The order of
+the list does not depend on it.
 
 ## Suggested order
 
-1 and 2 together (one change: the palette's address), then 4 and 5 (small,
-the canyon's worst), 3, 9, 10. Then 6, 8, 7. After each:
-`flight_compare.py` for what is drawn, `flight_cost.py` for what it costs,
-one PCSX2 run at the end.
+A and B first: small, and they change what everything else is worth. Then 1
+and 2 together (one change: the palette's address), then 4 and 5, 3, 11, 9,
+10. Then 6, 8, 7. After each: `flight_compare.py` for what is drawn,
+`flight_cost.py` for what it costs, one PCSX2 run with VU1 timed at the end.
+
+On paper the dense city goes from 34 ms to about 30 with A and B and to
+about 22 with 1 and 2. The canyon goes from 30 to 25, to 22 with 1 and 2 and
+to about 16 with 3, 4 and 5. 16.7 ms stays the goal for the EE in calm scenes; the
+dense city needs the whole list.
+
+## Already done: guest memory access (c8eefdd)
+
+Every read or write of the game's RAM (`mem_r32` and its kin, 28,000 places)
+copied four bytes one by one through the stack: the compiler could not
+assume an aligned address, so `memcpy` of a word became four byte loads,
+four byte stores and a word load. Now one test and one aligned access, with
+the RAM image's address a constant (`game/core/mem.h`). An unaligned address
+still takes the slow way, so nothing can crash; in flight there is none.
+
+| | Before | Now |
+|---|---|---|
+| Program code | 8.0 MB | 5.5 MB |
+| View and draw, city 7200 (p50/p95/worst) | 12/13/15.8 ms | 10/11/13.6 ms |
+| View and draw, canyon 8400 | 13/14/17.4 ms | 11/12/15.0 ms |
+| Blanks missed, city 6600 and 7200 | 93, 52 | 67, 7 |
+
+RAM, VRAM and both targets are the same byte for byte in the four scenes and
+on both routes.
+
+## Corrections to the first audit
+
+- **"VU1 and the GS overlap" the EE: wrong.** They take turns (A).
+- **The focal length was missing** in both host tools: the PS1's projection
+  registers are not in a RAM dump, so parts of each flight, and all of the
+  canyon, collapsed into one point. Fixed. The canyon's figures changed most
+  (near ground 1.4 to 4.4 ms, rain 4.5 to 2.6, total 19.3 to 23.8).
+  `flight_compare.py` had the same hole: stage P has been compared again
+  with it closed, 6,000 pictures against a8a6d0c, no difference.
+- **"Six hidden sky bands" in the canyon:** the same mistake. There are none.
+- **Sound** was measured with a disc that had not been repacked. The
+  resamplers it named do not run on the builder's discs; waiting does (B).
+- **Packets past the cache (0.5 ms):** measured, nothing.
+- Stage P is worth 3.4 ms a picture in the dense city by the estimate, 2.6
+  in the canyon and 1.4 in combat (it said 2.2, 3.3 and 1).

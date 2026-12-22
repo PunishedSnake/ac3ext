@@ -75,6 +75,21 @@ static int ram_differs(const char *name, int picture)
     return ranges;
 }
 
+/* The projection is in GTE control registers, set when the mission begins and
+ * when the view changes: a RAM image does not hold it. Without this the
+ * focal length was 0 and all geometry one point, until (in missions whose
+ * HUD has the compass) hud_compass had set it again (mission_init). */
+static void projection(Game *g)
+{
+    u32 *gte = sym(g, "g_gte_file");
+    memset(gte, 0, 64 * sizeof(u32));
+    gte[32 + 29] = 0x155; gte[32 + 30] = 0x100;             /* (init_geom) */
+    const u32 view = rd(g, rd(g, 0x800BCE54u) + 40), w = rd(g, view + 40);
+    const s16 h = (s16)rd(g, view + 36);
+    ((void (*)(s32))sym(g, "set_geom_screen"))(h);
+    ((void (*)(s32, s32, s32))sym(g, "depth_cue"))((s16)w, (s16)(w >> 16), h);
+}
+
 static int pictures(int count, u32 seed, int images, char **image)
 {
     long total = 0, kinds[P_FILL + 1] = { 0 }, done = 0;
@@ -95,6 +110,7 @@ static int pictures(int count, u32 seed, int images, char **image)
             memset(cur->ac3, 0, sizeof *cur->ac3);
             cur->ac3->sp = 0x801FFFF0u - 0x18;          /* (boot.c) */
             g_draw_list = cur->list;
+            projection(cur);
             press(0, seed);
             phase[k] = cur->frame_begin();
         }

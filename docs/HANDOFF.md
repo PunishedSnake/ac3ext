@@ -41,13 +41,17 @@ the left; submission p50/p95/worst):
 | Canyon bends 8400 | 8/8/9.2 ms → 7/7/8.3 | 7 → 7 |
 
 A console should gain more: by the estimate of `tools/tests/flight_cost.py`
-(caches included) 2.2 ms a picture in the city, 3.3 in the canyon, 1 in
-Mission 1's combat.
+(caches included) 3.4 ms a picture in the dense city, 2.6 in the canyon, 1.4
+in Mission 1's combat.
 
 **Then the audit** ([SPEED_AUDIT.md](SPEED_AUDIT.md)): where the time goes
-now, twelve things to do about it in order, and one of them done at once.
-Access to guest memory was compiled byte by byte; view and draw lost 2 ms
-and the program a third of its code.
+now and what to do about it, in order. One thing was done at once: access to
+guest memory was compiled byte by byte; view and draw lost 2 ms and the
+program a third of its code. The full audit after it found the largest loss
+outside the renderer: a finished packet is sent a whole tick late and the EE
+then waits for VU1 and the GS (A), and the sound code waits for every upload
+(B). Both have a prototype, measured and not in the repository yet. Start
+there.
 
 **PCSX2 checks:** targets and VRAM the same as a8a6d0c in fire, turn, dive,
 legacy, at seven fields of the canyon route and five of the city's, with 31

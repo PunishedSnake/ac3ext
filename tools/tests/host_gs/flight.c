@@ -69,6 +69,11 @@ int main(int argc, char **argv)
     gpu_write(4, 0x03000000u); gpu_write(4, 0x08000001u);   /* the display on, 320 across */
     host_vram(&g_dump[0][0]);
     g_ac3.sp = 0x801FFFF0u - 0x18;                      /* (boot.c) */
+    /* the projection, in GTE control registers: not in a RAM image (mission_init) */
+    init_geom(0);
+    const u32 view = mem_r32(mem_r32(G_WORLD) + 40);
+    set_geom_screen(mem_r16s(view + 36));
+    depth_cue(mem_r16s(view + 40), mem_r16s(view + 42), mem_r16s(view + 36));
     press(0);
     u32 phase = frame_begin();
     for (int p = 0; p < warm + count; ++p) {
