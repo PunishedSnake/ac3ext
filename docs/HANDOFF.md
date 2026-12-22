@@ -151,7 +151,7 @@ per bake tick and `far slow frame` over 8 ms.
 | 16 O | turn, fire | exact | rescue near/detail/busy 399/5,165/4,522 |
 | 8 N | turn, fire, canyon | exact | remap joins and splits 0: idle, no evidence |
 | 32 Q | turn (smooth sky) | exact | no counter; night city: sky rows up to 8 levels, intended |
-| 4 M | turn, fire (Images) | 5 pixels differ | 7,198 resident hits |
+| 4 M | turn, fire (Images) | 5 pixels differ (since fixed, above) | 7,198 resident hits |
 
 The bit-4 pixels are in the HUD altitude scale (541,268-271) and at
 (294,433) in both scenes, worst 19: a resident image reused where the

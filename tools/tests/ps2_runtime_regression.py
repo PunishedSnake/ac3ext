@@ -824,7 +824,7 @@ typedef uint32_t u32;
 typedef int32_t s32;
 typedef uint64_t u64;
 #include <""" + (ROOT / "game/include/ac3/far_mesh.h").as_posix() + r""">
-#include <malloc.h>
+#define memalign(align, size) malloc(size)   /* (no malloc.h on macOS; 16 bytes are malloc's own) */
 #define FM_MAX_VERTS 12288
 #define FM_TILE 2048
 #define FM_SPAN 320
@@ -1167,7 +1167,7 @@ static void cells(void) {
     s_patch_limit=1e30f;
 }
 int main(void) { g_land_banks=0; rules(); banks(); cuts(); cells(); return 0; }
-""")
+""", ["-lm"])
         farmesh = source("runtime/src/gs/gs_far_mesh.c")
         gsvu = source("runtime/src/gs/gs_vu1.c")
         gscore = source("runtime/src/gs/gs_core.c")
