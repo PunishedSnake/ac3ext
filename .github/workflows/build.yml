@@ -66,8 +66,10 @@ jobs:
           flags=(-std=gnu11 -O2 -ffunction-sections -fdata-sections -fno-strict-aliasing -Igame -Igame/include -Iruntime/include -Wl,--gc-sections)
           gcc "${flags[@]}" tools/tests/render_dense.c game/platform/gte.c game/core/mem.c -lm -o /tmp/render_dense
           gcc "${flags[@]}" tools/tests/render_walk.c -o /tmp/render_walk
+          gcc "${flags[@]}" tools/tests/render_patch.c game/platform/gte.c game/core/mem.c -lm -o /tmp/render_patch
           /tmp/render_dense
           /tmp/render_walk
+          /tmp/render_patch
       - name: Compile the game through the launcher
         run: python3 ac3resub.py --source . fetch
       - name: Package

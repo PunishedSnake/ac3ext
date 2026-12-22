@@ -86,6 +86,22 @@ u32 terrain_triangle(u32 a, u32 b, u32 c, u32 work)
     const u32 colourA = mem_r32(a + 8);
     const u32 packet = mem_r32(work + 4);
     gte_op(0x280030);
+    extern int g_native_patches;
+    void terrain_patch_poly(u32 work, const u32 *w, u32 n, const u16 *f, const u16 *z);   /* (terrain_polygons.c) */
+    if (g_native_patches && g_native_polys && gte_fast_on) {
+        const u32 bad = gte_cfc2(31);
+        if (((s32)(bad)) < 0) return bad;
+        const u32 from[3] = {a, b, c}, where[3] = { (u32)mem_r16(work + 618) << 16, (u32)mem_r16(work + 616) << 16, 0 };
+        u32 w[9];
+        u16 fr[4] = {0}, z[4] = {0};
+        for (u32 i = 0; i < 3; ++i) {
+            w[3 * i] = mem_r32(from[i] + 8); w[3 * i + 1] = gte_mfc2(12 + i); w[3 * i + 2] = mem_r16(from[i] + 6) | where[i];
+            fr[i] = (u16)gte_value_frac(gte_mfc2(12 + i)); z[i] = (u16)gte_mfc2(17 + i);
+        }
+        w[0] = (w[0] & 0x00FFFFFFu) | 0x34000000u;
+        terrain_patch_poly(work, w, 9, fr, z);
+        return 0;
+    }
     Exact exact[3];
     
     const u32 colourB = mem_r32(b + 8);

@@ -37,6 +37,24 @@ int vu_terrain_quad_g(const u32 *polygon, const u32 *verts, u32 slot, int gourau
  * object's vertex took that object's depth: a hole in the ground beside the
  * camera, or a wall drawn through the player's aircraft, for one picture. */
 static u16 s_patch_frac[8][4];
+/* The subdivided ground near the camera straight to the renderer, as the
+ * rest of the terrain (display_native_poly): it was the last of it still
+ * built as PS1 packets, in the stage's memory (every word through the
+ * out-of-line access path), linked, walked and read back into a record.
+ * g_native_patches 0 (native_batch +1024): that way. */
+int g_native_patches = 1;
+u32 g_patch_polys;            /* (cumulative) */
+static inline bool patch_native(void) { return g_native_patches && g_native_polys && gte_fast_on; }
+/* a textured Gouraud quad (n 12) or triangle (n 9) of it: words as a PS1
+ * command, with its corners' own fractions and depths. Too near for the
+ * fade at the terrain's cut: band 0 */
+void terrain_patch_poly(u32 work, const u32 *w, u32 n, const u16 *f, const u16 *z)
+{
+    s32 depth = 0;
+    for (u32 i = 0; i < n / 3; ++i) depth = AC3_MAX(depth, (s32)z[i]);
+    ++g_patch_polys;
+    display_native_poly(mem_r32(work), mem_r32(work + K_ORDER_DEPTH), w, n, f, depth, 0, z, 0);
+}
 static void patch_note(u32 packet, u32 patch, const u32 *order, u32 level)
 {
     u16 f[4], z[4];
@@ -56,8 +74,11 @@ u32 terrain_patch_0(u32 patch, u32 work, s32 levels, u32 orientation)
     const u32 level = AC3_MIN(((u32)((patch - (work + K_PATCH)) / K_PATCH_BYTES)), ((u32)(7u)));
     
     const u32 packet = mem_r32(work + 4), depthSlot = mem_r32(work + K_ORDER_DEPTH);
-    mem_w16(packet + 26, mem_r16(work + K_TEXTURE_PAGE));
-    mem_w16(packet + 14, mem_r16(work + K_PALETTE));
+    const bool native = patch_native();
+    if (!native) {
+        mem_w16(packet + 26, mem_r16(work + K_TEXTURE_PAGE));
+        mem_w16(packet + 14, mem_r16(work + K_PALETTE));
+    }
     for (u32 i = 0; i < 3; ++i) mem_w32(patch + K_SCREENS + 4 * i, gte_mfc2(12 + i));
     if (gte_fast_on) for (u32 i = 0; i < 3; ++i) s_patch_frac[level][i] = (u16)gte_value_frac(gte_mfc2(12 + i));
 
@@ -98,6 +119,17 @@ u32 terrain_patch_0(u32 patch, u32 work, s32 levels, u32 orientation)
             colours[i] = mem_r32(patch + K_VERTEX_BYTES * order[i] + 8);
             uv[i] = mem_r16(patch + K_VERTEX_BYTES * order[i] + 6);
             screens[i] = mem_r32(patch + K_SCREENS + 4 * order[i]);
+        }
+        if (native) {
+            const u32 where[4] = { (u32)mem_r16(work + K_PALETTE) << 16, (u32)mem_r16(work + K_TEXTURE_PAGE) << 16, 0, 0 };
+            u32 w[12];
+            u16 f[4], z[4];
+            for (u32 i = 0; i < 4; ++i) {
+                w[3 * i] = colours[i]; w[3 * i + 1] = screens[i]; w[3 * i + 2] = uv[i] | where[i];
+                f[i] = s_patch_frac[level][order[i]]; z[i] = mem_r16(patch + K_DEPTHS + 2 * order[i]);
+            }
+            terrain_patch_poly(work, w, 12, f, z);
+            return 1;
         }
         for (u32 i = 0; i < 4; ++i) mem_w32(packet + 4 + 12 * i, colours[i]);
         for (u32 i = 0; i < 4; ++i) mem_w16(packet + 12 + 12 * i, uv[i]);
