@@ -45,7 +45,7 @@ static uint32_t s_stage_notes;
 uint32_t g_stage_notes_full;    /* polygons not noted: no room (by position, as before) */
 void gte_stage_begin(void) { s_stage_notes = 0; }
 void gte_packet_note(uint32_t cmd_addr, const uint16_t *frac, int n);
-static inline int stage_slot(uint32_t a) { return (a >> 24) == (GR_STAGE_BASE >> 24) && (a & 0xFFFFFF) < GR_STAGE_SIZE ? (int)((a & 0xFFFFFF) >> 4) : -1; }
+static inline int stage_slot(uint32_t a) { return a - GR_STAGE_BASE < GR_STAGE_SIZE ? (int)((a - GR_STAGE_BASE) >> 4) : -1; }
 static inline StageNote *stage_find(int k)
 {
     const uint32_t i = s_stage_at[k];

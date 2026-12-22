@@ -129,9 +129,10 @@ u32 g_own_depth_polys, g_entry_depth_polys;   /* (per heartbeat window) */
 int gr_staged(u32 a, u32 *at)
 {
     if (!s_stage_on) return 0;
-    if ((a >> 24) == (GR_STAGE_BASE >> 24) && (a & 0xFFFFFF) < GR_STAGE_SIZE) { *at = a; return 1; }
-    if (((a >> 24) == 0x80 || (a >> 24) == 0) && (a & 0xFFFFFF) < GR_STAGE_SIZE) { *at = GR_STAGE_BASE | (a & 0xFFFFFF); return 1; }
-    return 0;
+    const u32 o = (a & 0x00FFFFFFu) - (GR_STAGE_BASE & 0x00FFFFFFu);
+    if (((a >> 24) != 0x80 && (a >> 24) != 0) || o >= GR_STAGE_SIZE) return 0;
+    *at = GR_STAGE_BASE + o;
+    return 1;
 }
 void gte_stage_begin(void);
 __attribute__((weak)) void gte_stage_begin(void) {}

@@ -20,7 +20,11 @@
 
 #define PSX_RAM_SIZE 0x200000u
 
-uint8_t g_ram[PSX_RAM_SIZE] __attribute__((aligned(64)));
+/* the guest's 2 MB and, behind them, the stage a frame's packets are built
+ * in (ac3/gs_rec.h, core/mem.h) */
+#include "ac3/gs_rec.h"
+static uint8_t s_guest_memory[PSX_RAM_SIZE + GR_STAGE_SIZE] __attribute__((aligned(64), used));
+extern uint8_t g_ram[PSX_RAM_SIZE] __attribute__((alias("s_guest_memory")));
 
 /* Guest accesses from the runtime's GPU (DMA linked lists, image
  * transfers): main RAM only, as on the PS1's DMA. */

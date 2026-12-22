@@ -185,10 +185,12 @@ GsRec *gr_at(uint32_t n);
 uint32_t *gr_words(uint32_t n, uint32_t *at); /* room for n words of a VRAM command (GsCmd.at) */
 
 /* Staged packets: a producer's packets built in EE memory at these
- * addresses (game/core/mem.c maps them), never in guest RAM; its links to
+ * addresses, right behind the guest's RAM (on the PS2 also in memory: the
+ * inline accessors of core/mem.h reach both with one compare), never in
+ * guest RAM; its links to
  * ordering-table nodes are native links of their own kind until the stage
  * closes, when each chain becomes records (logic/draw_records.c). */
-#define GR_STAGE_BASE 0x81000000u
+#define GR_STAGE_BASE 0x80200000u
 #define GR_STAGE_SIZE 0x40000u
 int32_t display_link_staged(uint32_t node, uint32_t first, uint32_t last);   /* its link's number, or -1 */
 uint32_t display_staged_first(int32_t link);
