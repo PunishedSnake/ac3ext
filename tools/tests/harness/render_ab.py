@@ -156,7 +156,7 @@ if __name__ == "__main__":
     p.add_argument("--distance", choices=("4x","8x","16x"), default="4x",
                    help="enhanced scenes only. Use 8x for the handoff stress test")
     p.add_argument("--native", type=int, nargs=2, metavar=("BASE", "CANDIDATE"),
-                   help="compare native_batch masks (0..127; 32, 64 the older land and mip rules), default render_batch 127")
+                   help="compare native_batch masks (0..16383; 32 to 8192 each bring an older rule back, docs/RENDER_CONTRACT.md), default render_batch 127")
     p.add_argument("--batch", type=int, nargs=2, metavar=("BASE", "CANDIDATE"),
                    help="compare two render_batch masks (0..127) with Pages and smooth sky off")
     for name in ("mips", "sky", "cache"):
@@ -168,8 +168,8 @@ if __name__ == "__main__":
         args = p.parse_args()
         if args.mission_id is not None and not 0 <= args.mission_id < 60:
             p.error("mission id must be in 0..59")
-        if args.native and any(mask < 0 or mask > 127 for mask in args.native):
-            p.error("each native mask must be in 0..127")
+        if args.native and any(mask < 0 or mask > 16383 for mask in args.native):
+            p.error("each native mask must be in 0..16383")
         if args.batch and any(mask < 0 or mask > 127 for mask in args.batch):
             p.error("each batch mask must be in 0..127")
         if args.recovery and any(mask < 0 or mask > 127 for mask in args.recovery):

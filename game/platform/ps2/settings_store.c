@@ -97,7 +97,6 @@ void platform_settings_apply(void)
     const int recovery = g_setting[SET_RENDER_RECOVERY];
     extern int g_land_recovery, g_texture_recovery;
     extern int g_vu_remap, g_native_images;
-    g_native_images = recovery & 64;
     g_vu_remap = recovery & 8;
     g_texture_recovery = recovery & 4;
     extern int g_cache_rescue;
@@ -114,13 +113,16 @@ void platform_settings_apply(void)
      * position and the water's far patches behind the land, 256 the far
      * land's banks; 512 the terrain's second view on the EE; 1024 the
      * subdivided ground as packets; 2048 a set of mip levels for each page
-     * and palette; 4096 each terrain model's materials numbered on its own) */
+     * and palette; 4096 each terrain model's materials numbered on its own;
+     * 8192 image transfers and palette uploads word by word through the
+     * GP0 parser unless render_recovery has 64) */
     g_own_depth = !(native & 128);
     g_land_banks = !(native & 256);
     g_second_vu = !(native & 512);
     g_native_patches = !(native & 1024);
     g_mip_shared = !(native & 2048);
     g_material_tables = !(native & 4096);
+    g_native_images = (recovery & 64) || !(native & 8192);
     g_land_topology = !!(native & 2);
     g_ordered_queue = !!(native & 8);
     g_compact_spans = !!(native & 4);
