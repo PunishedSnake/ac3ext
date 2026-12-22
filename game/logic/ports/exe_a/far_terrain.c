@@ -357,9 +357,16 @@ static u32 s_nbands;
  * it lies only: each tile's changed quads are kept by position across
  * frames (most tiles have a few quads), not worked out again every frame */
 /* Four nine-word quads are the smallest group with a whole-qword
- * stride. The 2048-quad payload budget is unchanged. Baseline probes
- * start every eight quads, the wider policy can fill both halves. */
-#define NVC 512
+ * stride. Baseline probes start every eight quads, the wider policy can
+ * fill both halves. A city's view needs more than 512 lines: 45 tiles a
+ * picture found all their lines in use and were made again. (A debug build
+ * has no room for more.) */
+#ifdef AC3_DEBUG
+#define NVC_LOG2 9
+#else
+#define NVC_LOG2 10
+#endif
+#define NVC (1 << NVC_LOG2)
 #define NVC_Q 4
 _Static_assert((NVC_Q * FAR_VU_QUAD_WORDS) % 4 == 0, "unaligned terrain REF");
 int g_cache_rescue;
@@ -373,7 +380,7 @@ static inline u32 cache_probe(u32 hash, u32 probe, u32 stride, u32 span)
     const u32 mix = hash + probe * 67u * stride;
     if (!(span & (span - 1))) return mix & (NVC - 1) & ~(span - 1);
     static const unsigned char lanes[17] = {0,32,16,10,8,6,5,4,4,3,3,2,2,2,2,2,2};
-    const u32 word = ((hash >> 5) + probe * 7) & 15;
+    const u32 word = ((hash >> 5) + probe * 7) & (NVC / 32 - 1);
     return word * 32 + (((mix & 31) * lanes[span]) >> 5) * span;
 }
 static inline u32 cache_span(u32 count)
@@ -418,7 +425,7 @@ u32 g_near_extra;
 static int near_cache_slot(NvCache key, u32 span, int *hit)
 {
     const u32 bits = ((u32)key.tx * 0x9E3779B1u ^ (u32)key.tz * 0x85EBCA77u ^
-                      key.addr * 0x2C1B3C6Du) >> 23;
+                      key.addr * 0x2C1B3C6Du) >> (32 - NVC_LOG2);
     const u32 hash = g_near_wide ? bits : bits & ~1u;
     const u32 stride = !g_near_wide && span == 1 ? 2 : span;
     u32 probes = !g_near_dense ? 1u : g_near_wide ? 8u : 4u;

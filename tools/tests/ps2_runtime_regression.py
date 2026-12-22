@@ -1400,7 +1400,7 @@ typedef int16_t s16;
 #define FAR_VU_QUAD_WORDS 9
 typedef uint8_t u8;
 typedef uint16_t u16;
-""" + region(terrain, "#define NVC 512", "typedef struct { s32 tx, tz;") + r"""
+""" + region(terrain, "#ifdef AC3_DEBUG\n#define NVC_LOG2 9", "typedef struct { s32 tx, tz;") + r"""
 typedef struct { u32 addr; } FtModel;
 static FtModel s_model[2];
 typedef struct { u32 nq; const u32 *quads; } FarVuTile;
@@ -1422,7 +1422,7 @@ int main(void) {
     vary_detail(&t,0,0,&end);
     const u32 *first=t.quads;
     assert(first[0]==1);
-    s_cell[1].x=256;
+    s_cell[1].x=NVC/2;   /* the same line at one probe */
     t.quads=in;
     vary_detail(&t,1,0,&end);
     assert(t.quads!=first && first[0]==1 && builds==2);

@@ -645,17 +645,18 @@ static void colours(void)
     g_view_distance = 0;
 }
 
-/* A 24 by 16 patch with four quads per tile. The first list stays
+/* A patch of three quarters of the lines, 24 tiles wide, four quads per tile. The first list stays
  * live while the second replays every key. No victim may touch it. */
+#define PATCH (NVC * 3 / 4)
 static int dense_patch(int wide)
 {
-    int slots[384], held = 0;
+    int slots[PATCH], held = 0;
     g_near_wide = wide;
     memset(s_nvc, 0, sizeof s_nvc);
     memset(s_nvc_pins, 0, sizeof s_nvc_pins);
     for (int list = 0; list < 2; ++list) {
-        for (int i = 0; i < 384; ++i) {
-            const NvCache tile = {i % 24 - 12, i / 24 - 8, 0x123400 + (i % 7) * 64, 42};
+        for (int i = 0; i < PATCH; ++i) {
+            const NvCache tile = {i % 24 - 12, i / 24 - PATCH / 48, 0x123400 + (i % 7) * 64, 42};
             int hit;
             const int id = near_cache_slot(tile, cache_span(4), &hit);
             if (!list) {
@@ -814,11 +815,11 @@ int main(void)
     const int wide = dense_patch(1);
     g_cache_rescue = 1;
     const int rescue = dense_patch(1);
-    printf("4-quad patch, pressure probes %d -> %d of 384\n",wide,rescue);
+    printf("4-quad patch, pressure probes %d -> %d of %d\n",wide,rescue,PATCH);
     assert(rescue >= wide && g_rescue_near);
     g_cache_rescue = 0;
-    assert(base <= 256 && wide > base);
-    printf("4-quad patch, pinned on replay out of 384: baseline %d, wide %d\n", base, wide);
+    assert(base <= NVC / 2 && wide > base);
+    printf("4-quad patch, pinned on replay out of %d: baseline %d, wide %d\n", PATCH, base, wide);
     detail_lifetime();
     record_tests();
     s_nvc_pins[0][7] = 0x80000001u;
