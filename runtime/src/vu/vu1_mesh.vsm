@@ -22,8 +22,9 @@
 ;          cos^2 (angle to the sun) x the haze amount (aerial perspective;
 ;          0: off). cos ~ (v . sun) / vz, vz standing in for |v| inside
 ;          the view
-;   16+2v  vertex v: (x, y, z, -) floats, then (r, g, b, -) integers (V4-8)
-;   496    the packet: the tag, then RGBAQ, XYZ2 per vertex
+;   16+2v  vertex v: (x, y, z, w) floats, then (r, g, b, -) integers (V4-8);
+;          w 2048: no triangle ends here (the GS's ADC bit), else 0
+;   504    the packet: the tag, then RGBAQ, XYZ2 per vertex
 		.vu
 		.align 4
 		.global	vu1_mesh_start
@@ -38,72 +39,106 @@ vu1_mesh_start:
 	NOP					lq VF06, 6(VI00)
 	NOP					lq VF09, 7(VI00)
 	NOP					lq VF22, 8(VI00)
-	NOP					lq VF23, 10(VI00)
 	NOP					lq VF26, 12(VI00)
 	NOP					lq VF28, 13(VI00)
 	NOP					ilw.x VI01, 9(VI00)
 	NOP					iaddiu VI02, VI00, 16
-	NOP					iaddiu VI03, VI00, 497
-	sub VF08, VF00, VF00			sq VF23, 496(VI00)
+	NOP					iaddiu VI03, VI00, 505
+	NOP					iaddiu VI01, VI01, 1	; (the loop's stages - 1)
+	sub VF08, VF00, VF00			NOP
 	NOP					NOP
 	addx.w VF18, VF08, VF09x		NOP	; (3 in w)
 	addy.w VF24, VF08, VF09y		NOP	; (128 in w)
+; [loop mloop count=VI01 in=VI02:2 out=VI03:2 free=VF10-VF17,VF19-VF21,VF23,VF25,VF27,VF29-VF31]
+;	lq %p1, 0(in)
+;	lq %c1, 1(in)
+;	mulax.xyz ACC, VF01, %p1x
+;	madday.xyz ACC, VF02, %p1y
+;	maddz.xyz %v1, VF03, %p1z
+;	itof0 %c2, %c1
+; the haze (z) and the fade (w): (vz - start) / length, 0..1
+;	maxz.zw %d1, VF08, %v1z
+;	div Q, VF00w, %v1z
+;	sub.zw %d2, %d1, VF05
+;	mul.zw %d3, %d2, VF07
+;	max.zw %d4, %d3, VF08
+;	miniw.zw %h1, %d4, VF00w
+; alpha = 128 - 128 a a (3 - 2 a)
+;	mulw.w %a1, %h1, %h1w
+;	mulw.w %a2, %h1, VF09w
+;	sub.w %a3, VF18, %a2
+;	mul.w %a4, %a1, %a3
+;	muly.w %a5, %a4, VF09y
+;	sub.w %k4, VF24, %a5
+; the colour into the haze
+;	sub.xyz %k1, VF06, %c2
+;	mulz.xyz %k2, %k1, %h1z
+;	add.xyz %k3, %c2, %k2
+; toward the sun: + tint x cos^2 x the haze amount
+;	mul.xyz %s1, %p1, VF26
+;	addy.x %s2, %s1, %s1y
+;	addz.x %s3, %s2, %s1z
+;	mulq.x %s4, %s3, Q
+;	max.x %s5, %s4, VF08
+;	mulx.x %s6, %s5, %s5x
+;	mulz.x %s7, %s6, %h1z
+;	mulx.xyz %s8, VF28, %s7x
+;	add.xyz %k4, %k3, %s8
+;	ftoi0 %k5, %k4
+; the screen position (z 0: the least of something not under 0 and the limit's 0)
+;	mulq.xy %x1, %v1, Q
+;	mul.xy %x2, %x1, VF04
+;	addz.x %x3, %x2, VF04z
+;	addw.y %x3, %x2, VF04w
+;	max.xyz %x4, %x3, VF08
+;	mini.xyz %x5, %x4, VF22
+; (2048 in the place's w: 8000h there, the ADC bit: no triangle ends here)
+;	move.w %x5, %p1
+;	ftoi4 %x6, %x5
+;	sq %k5, 0(out)
+;	sq %x6, 1(out)
+; [code] stages=2: 36 cycles an iteration (tools/vu_loop.py)
 mloop:
-	NOP					lq.xyz VF10, 0(VI02)
-	NOP					lq VF11, 1(VI02)
-	mulax.xyz ACC, VF01, VF10x		NOP
-	madday.xyz ACC, VF02, VF10y		NOP
-	maddz.xyz VF12, VF03, VF10z		NOP
+	sub.w VF16, VF18, VF17			lq VF17, 0(VI02)
+	add.xyz VF13, VF11, VF19		lq VF11, 1(VI02)
+	mulz.x VF15, VF15, VF14z		NOP
+	NOP					move.xyzw VF19, VF10
+	mulax.xyz ACC, VF01, VF17x		move.w VF10, VF17
+	madday.xyz ACC, VF02, VF17y		NOP
+	maddz.xyz VF14, VF03, VF17z		NOP
+	mul.xyz VF17, VF17, VF26		move.xyzw VF20, VF19
 	itof0 VF11, VF11			NOP
-	NOP					NOP
-	NOP					NOP
-	maxz.zw VF14, VF08, VF12z		div Q, VF00w, VF12z
-	; the haze (z) and the fade (w): (vz - start) / length, 0..1
-	sub.zw VF14, VF14, VF05			NOP
-	mul.zw VF14, VF14, VF07			NOP
+	mul.w VF16, VF12, VF16			NOP
+	maxz.zw VF19, VF08, VF14z		div Q, VF00w, VF14z
+	addy.x VF20, VF17, VF17y		move.xyzw VF23, VF20
+	sub.xyz VF12, VF06, VF11		NOP
+	mulx.xyz VF21, VF28, VF15x		NOP
+	sub.zw VF19, VF19, VF05			NOP
+	addz.x VF20, VF20, VF17z		move.xyzw VF17, VF23
+	muly.w VF15, VF16, VF09y		NOP
+	add.xyz VF13, VF13, VF21		NOP
+	mulq.xy VF16, VF14, Q			NOP
+	mul.zw VF14, VF19, VF07			NOP
+	mulq.x VF19, VF20, Q			NOP
+	ftoi4 VF20, VF17			NOP
+	mul.xy VF16, VF16, VF04			NOP
 	max.zw VF14, VF14, VF08			NOP
+	max.x VF17, VF19, VF08			NOP
+	sub.w VF13, VF24, VF15			sq VF20, -1(VI03)
+	addw.y VF19, VF16, VF04w		NOP
+	addz.x VF19, VF16, VF04z		NOP
 	miniw.zw VF14, VF14, VF00w		NOP
-	; alpha = 128 - 128 a a (3 - 2 a)
-	mulw.w VF16, VF14, VF14w		NOP
+	mulx.x VF15, VF17, VF17x		isubiu VI01, VI01, 1
+	ftoi0 VF13, VF13			iaddiu VI03, VI03, 2
+	max.xyz VF16, VF19, VF08		iaddiu VI02, VI02, 2
 	mulw.w VF17, VF14, VF09w		NOP
-	sub.w VF17, VF18, VF17			NOP
-	mul.w VF16, VF16, VF17			NOP
-	muly.w VF16, VF16, VF09y		NOP
-	sub.w VF19, VF24, VF16			NOP
-	; the colour into the haze
-	sub.xyz VF20, VF06, VF11		NOP
-	mulz.xyz VF20, VF20, VF14z		NOP
-	add.xyz VF20, VF11, VF20		NOP
-	; toward the sun: + tint x cos^2 x the haze amount
-	mul.xyz VF25, VF10, VF26		waitq
-	addy.x VF25, VF25, VF25y		NOP
-	addz.x VF25, VF25, VF25z		NOP
-	mulq.x VF25, VF25, Q			NOP
-	max.x VF25, VF25, VF08			NOP
-	mulx.x VF25, VF25, VF25x		NOP
-	mulz.x VF25, VF25, VF14z		NOP
-	mulx.xyz VF27, VF28, VF25x		NOP
-	add.xyz VF20, VF20, VF27		NOP
-	add.w VF20, VF08, VF19			NOP
-	ftoi0 VF20, VF20			NOP
-	; the screen position
-	mulq.xy VF21, VF12, Q			NOP
-	mul.xy VF21, VF21, VF04			NOP
-	addz.x VF21, VF21, VF04z		NOP
-	addw.y VF21, VF21, VF04w		NOP
-	sub.zw VF21, VF21, VF21			NOP
-	max.xy VF21, VF21, VF08			NOP
-	mini.xy VF21, VF21, VF22		NOP
-	ftoi4 VF21, VF21			NOP
-	NOP					sq VF20, 0(VI03)
-	NOP					sq VF21, 1(VI03)
-	NOP					iaddiu VI02, VI02, 2
-	NOP					iaddiu VI03, VI03, 2
-	NOP					isubiu VI01, VI01, 1
-	NOP					NOP
-	NOP					ibgtz VI01, mloop
-	NOP					NOP
-	NOP					iaddiu VI04, VI00, 496
+	mulz.xyz VF19, VF12, VF14z		NOP
+	mulw.w VF12, VF14, VF14w		ibgtz VI01, mloop
+	mini.xyz VF10, VF16, VF22		sq VF13, -4(VI03)
+; [loop end]
+	NOP					lq VF23, 10(VI00)	; (the tag last: the first pass stores one vertex of rubbish over it)
+	NOP					iaddiu VI04, VI00, 504
+	NOP					sq VF23, 504(VI00)
 	NOP					NOP
 	NOP					xgkick VI04
 	NOP[E]					NOP

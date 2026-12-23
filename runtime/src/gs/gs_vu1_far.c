@@ -305,6 +305,7 @@ static struct {
     uint64_t tex0, mip, tex1, pins;     /* TEX0 without the palette's buffer; the slots they lie in */
 } s_vuf_kept[128];
 static uint32_t s_vuf_stamp;
+static struct { uint32_t epoch; int dither, hr; RasterState rs; } s_vuf_state;   /* (of the last batch; epoch: s_state_epoch at its end) */
 static int vuf_keep_at(uint32_t key)
 {
     const int h = (int)((key >> 22) + (key & 31) * 37) & 127;   /* (the palette's row; up to a dozen pages) */
@@ -331,6 +332,7 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
         GS_SET_ALPHA(1, 0, 2, 2, 0x80), GS_SET_ALPHA(0, 2, 2, 1, 0x20) };
     gsb_vu_close();
     s_in_native = 1;
+    const int follows = s_vuf_state.epoch == s_state_epoch;
     gsb_set_filter(1);
     s_sq = 0;
     uint64_t texclut[VUF_MATS], tex0[VUF_MATS], alpha[VUF_MATS], zbuf[VUF_MATS], prim[VUF_MATS], mip[VUF_MATS], tex1[VUF_MATS];
@@ -349,9 +351,15 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
         const int semi = (op[m] & 2) != 0, raw = op[m] & 1;
         PrimState q = { 1, raw, semi, 1, 0, r->tp_x, r->tp_y, r->tp_depth, r->clut_x, r->clut_y, 0 };
         q.dither_ok = dither_now();
-        apply_state(rs, &q, 0);
-        if (s_hr_draw < 0) { s_in_native = 0; return; }
-        mark_drawn(rs);
+        /* (a batch right after another: the target, scissor, TEST and dither
+         * are the last one's, the rest comes with the materials) */
+        if (!follows || s_vuf_state.dither != q.dither_ok || s_vuf_state.hr != s_hr_draw ||
+            words_differ(&s_vuf_state.rs, rs, sizeof *rs)) {
+            apply_state(rs, &q, 0);
+            if (s_hr_draw < 0) { s_in_native = 0; return; }
+            mark_drawn(rs);
+            s_vuf_state.rs = *rs; s_vuf_state.dither = q.dither_ok; s_vuf_state.hr = s_hr_draw;
+        }
         z_apply(1);
         set_flag(GS_REG_PABE, 0, &s_pabe);   /* (fading texels are under 80h alpha) */
         texa_fade(1);                        /* (STP texels too: gs_core.c) */
@@ -753,6 +761,7 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
     }
     s_in_native = 0;
     texa_fade(0);
+    s_vuf_state.epoch = s_state_epoch;
 }
 
 int g_vu_join_local = 1;

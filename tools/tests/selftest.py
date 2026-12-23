@@ -23,6 +23,7 @@ import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(HERE))
 TOOLS = os.path.dirname(HERE)
 REPO = os.path.dirname(TOOLS)
 sys.path.insert(0, TOOLS)
@@ -297,6 +298,10 @@ def main():
     for script in ('vu_strip.py', 'harness/test_render_routes.py'):
         proc = subprocess.run([sys.executable, os.path.join(HERE, script)])
         check(script, proc.returncode == 0)
+    for name in ('mesh', 'land'):
+        proc = subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'vu_loop.py'), '--check',
+                               os.path.join(ROOT, 'runtime', 'src', 'vu', f'vu1_{name}.vsm')], stdout=subprocess.DEVNULL)
+        check(f'vu1_{name}.vsm: the loop its comments give', proc.returncode == 0)
     if sys.platform != 'win32':
         proc = subprocess.run([sys.executable, os.path.join(HERE, 'ps2_runtime_regression.py')])
         check('PS2 runtime regressions (host)', proc.returncode == 0)

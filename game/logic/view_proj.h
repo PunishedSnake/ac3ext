@@ -61,4 +61,16 @@ AC3_INLINE u32 depth_colour(u32 rgb, s32 fr, s32 fg, s32 fb, s32 part)
     }
     return out;
 }
+/* ... as a VRAM pixel: DPCS, then ORGB of what it leaves in IR1..3 */
+AC3_INLINE u32 depth_colour15(u32 rgb, s32 fr, s32 fg, s32 fb, s32 part)
+{
+    const s32 far[3] = { fr, fg, fb };
+    u32 out = 0;
+    for (int i = 0; i < 3; ++i) {
+        const s32 c = (s32)((rgb >> (8 * i)) & 255u) << 4;
+        const s32 q = (c + (((far[i] - c) * part) >> 12)) >> 7;
+        out |= (u32)(q < 0 ? 0 : q > 31 ? 31 : q) << (5 * i);
+    }
+    return out;
+}
 #endif

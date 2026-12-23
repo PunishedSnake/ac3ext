@@ -1018,7 +1018,12 @@ static inline int fl_ok(s32 gx, s32 gz, u32 li)
 #define FL_MAX_STRIPS 512
 #define FL_SCR 8192
 static FarLandStrip s_fl_strip[2][FL_MAX_STRIPS];
-static uint32_t s_fl_scr[2][3][FL_SCR] __attribute__((aligned(16)));
+/* (Three rows written side by side: 32 KB apart they shared one set of the
+ * EE's two-way cache, and every write went out to memory. A third of a way
+ * between them.) */
+#define FL_SKEW 336
+_Static_assert(((FL_SCR + FL_SKEW) * 4) % 4096 == 1344 && FL_SKEW % 16 == 0, "three rows, three places in the data cache");
+static uint32_t s_fl_scr[2][3][FL_SCR + FL_SKEW] __attribute__((aligned(64)));
 static u32 s_fl_ns, s_fl_scr_used, s_fl_copied;
 
 /* row data for columns b0..b0+n-1 (cell units of the level) of grid row a:
@@ -1328,13 +1333,39 @@ static inline int fl_attempt(u32 li, int pending)
 
 /* a face's four corners at the tile's origin (VU0's vf11 / fl_at: fl_origin)
  * after the strip so far, joined to it by two repeats; the new length */
+#define FL_NO_KICK 0x45000000u                       /* 2048.0f: 8000h in 12.4 */
 static float s_fl_at[4] __attribute__((aligned(16)));
 static inline void fl_origin(float x, float y, float z)
 {
-    s_fl_at[0] = x; s_fl_at[1] = y; s_fl_at[2] = z;
+    s_fl_at[0] = x; s_fl_at[1] = y; s_fl_at[2] = z; s_fl_at[3] = 2048.0f;
 #ifdef _EE
     __asm__ volatile("lqc2 $vf11, 0(%0)\n" : : "r"(s_fl_at) : "memory");
 #endif
+}
+/* Without a join: the quad's first two corners say "no triangle here" (w:
+ * vu1_mesh.vsm makes it the GS's ADC bit), so four vertices a quad, not six,
+ * and none of the four empty triangles between two quads. */
+static inline u32 fl_quad4(FarMeshVertV *o, uint32_t *c, const u16 k[4], u32 rgb)
+{
+    const FlVert *a = &s_fl_fv[k[0]], *b = &s_fl_fv[k[1]], *d = &s_fl_fv[k[2]], *e = &s_fl_fv[k[3]];
+#ifdef _EE
+    __asm__ volatile(                       /* (vf11.w: FL_NO_KICK, a model's vertices have w 0) */
+        "lqc2      $vf1, 0(%1)\n" "lqc2 $vf2, 0(%2)\n"
+        "vadd.xyzw $vf1, $vf1, $vf11\n"
+        "lqc2      $vf3, 0(%3)\n"
+        "vadd.xyzw $vf2, $vf2, $vf11\n"
+        "lqc2      $vf12, 0(%4)\n"
+        "vadd.xyz  $vf3, $vf3, $vf11\n"
+        "vadd.xyz  $vf12, $vf12, $vf11\n"
+        "sqc2      $vf1, 0x00(%0)\n" "sqc2 $vf2, 0x10(%0)\n" "sqc2 $vf3, 0x20(%0)\n" "sqc2 $vf12, 0x30(%0)\n"
+        : : "r"(o), "r"(a), "r"(b), "r"(d), "r"(e) : "memory");
+#else
+    const FlVert *p[4] = { a, b, d, e };
+    for (u32 i = 0; i < 4; ++i)
+        o[i] = (FarMeshVertV){ s_fl_at[0] + p[i]->x, s_fl_at[1] + p[i]->y, s_fl_at[2] + p[i]->z, i < 2 ? FL_NO_KICK : 0u };
+#endif
+    c[0] = c[1] = c[2] = c[3] = rgb;
+    return 4;
 }
 static inline u32 fl_quad(FarMeshVertV *v, u32 end, int join, const u16 k[4], u32 rgb)
 {
@@ -1431,7 +1462,8 @@ static int fl_patch_(const FlRows *w, s32 b, int dir)
                     continue;
                 }
                 if (end + 6 > cap) { ++g_land_budget; return 0; }
-                end = fl_quad(v, end, merge || end != start, indices, f->rgb);
+                if (vc) end += fl_quad4(v + end, vc + end, indices, f->rgb);
+                else end = fl_quad(v, end, merge || end != start, indices, f->rgb);
             }
             continue;
         }
@@ -1447,7 +1479,7 @@ static int fl_patch_(const FlRows *w, s32 b, int dir)
             for (u32 q = 0; q < nq; ++q) {
                 if (end + 6 > cap) { if (rules) ++g_land_budget; return 0; }
                 const u32 idx = stream ? mem_r32(list+20+q*(kind ? 48 : 36)) : 0;
-                const int join = merge || end != start;
+                const int join = !vc && (merge || end != start);
                 if (join) { v[end] = v[end-1]; end += 2; }
                 for (u32 k = 0; k < 4; ++k) {
                     if (stream) {
@@ -1465,6 +1497,7 @@ static int fl_patch_(const FlRows *w, s32 b, int dir)
                     }
                 }
                 if (join) v[end-5] = v[end-4];
+                if (vc) for (u32 k = 0; k < 4; ++k) { vc[end-4+k] = v[end-4+k].rgb; v[end-4+k].rgb = k < 2 ? FL_NO_KICK : 0u; }
             }
         }
     }
@@ -1475,8 +1508,7 @@ static int fl_patch_(const FlRows *w, s32 b, int dir)
         if (back_only && (g_land_recovery & 2)) { ++g_land_hidden; return 2; }
         return 0;
     }
-    if (vc) for (u32 i = start; i < end; ++i) vc[i] = v[i].rgb;
-    g_land_patch_quads += (end - start + (merge ? 0 : 2)) / 6;
+    g_land_patch_quads += vc ? (end - start) / 4 : (end - start + (merge ? 0 : 2)) / 6;
     if (merge) last->skip += (u16)(end-start);
     else {
         FarLandStrip *s = &s_fl_strip[w->buf][s_fl_ns++];

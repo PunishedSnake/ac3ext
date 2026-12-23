@@ -578,7 +578,7 @@ int main(void){
 static int s_detail_valid, s_sfy=131072;
 """ + region(detail, "static float s_view_h", "/* the level's block")
         + region(detail, "static float s_detail_cut", "/* Context 1 uses")
-        + region(far, "static int vuf_neutral", "static void vuf_batch") + r"""
+        + region(far, "static int vuf_neutral", "/* A material's page, levels and level rule") + r"""
 int main(void) {
     detail_make();
     assert(s_neutral_level==4);
@@ -1146,14 +1146,15 @@ static void cells(void) {
     w.cam_x=w.cam_z=0;
     s_patch_used=s_fl_ns=0; s_patch_limit=1e30f;
     assert(fl_patch(&w,36,1)==1 && s_patch_used==4 && s_fl_ns==1 && s_fl_strip[0][0].skip==4);
-    assert(fl_patch(&w,37,1)==1 && s_patch_used==10 && s_fl_ns==1);
+    assert(fl_patch(&w,37,1)==1 && s_patch_used==8 && s_fl_ns==1);
     const FarMeshVertV *v=s_fl_strip[0][0].patch; const uint32_t *c=s_fl_strip[0][0].c[0];
     assert(!((uintptr_t)v&15) && !((uintptr_t)c&15));
-    for (int i=0;i<10;i++) assert(c[i]==v[i].rgb && c[i]==0x1E140A);
-    assert(!memcmp(v+3,v+4,16) && !memcmp(v+5,v+6,16) && v[6].x==v[0].x+2048);
+    /* four a quad, no join: the first two end no triangle (w -> the ADC bit) */
+    for (int i=0;i<8;i++) assert(c[i]==0x1E140A && v[i].rgb==(i%4<2 ? FL_NO_KICK : 0u));
+    assert(v[4].x==v[0].x+2048 && v[4].y==v[0].y);
     /* a strip after a land run starts on 16 bytes in both arrays */
     s_fl_strip[0][s_fl_ns++].cols=2;
-    assert(fl_patch(&w,36,1)==1 && s_fl_ns==3 && s_fl_strip[0][2].patch==v+12 && !((uintptr_t)s_fl_strip[0][2].c[0]&15) && s_patch_used==16);
+    assert(fl_patch(&w,36,1)==1 && s_fl_ns==3 && s_fl_strip[0][2].patch==v+8 && !((uintptr_t)s_fl_strip[0][2].c[0]&15) && s_patch_used==12);
     const u32 used=s_patch_used, out=g_land_outside, hidden=g_land_hidden;
     w.sides=&shut; assert(fl_patch(&w,36,1)==2 && s_patch_used==used && g_land_outside==out+1 && g_land_hidden==hidden+1);
     w.sides=&open; w.from=1e9f; assert(fl_patch(&w,36,1)==2 && s_patch_used==used);
@@ -1168,9 +1169,9 @@ static void cells(void) {
     fl_reset(); s_fl_stage=FL_DONE;
     for (int x=30;x<44;x++) s_mix_x[36][0]|=1ull<<x;
     s_patch_used=s_fl_ns=0;
-    assert(fl_cells(&w,&pw,36,30,43,37,1,1,1)==FL_ROW_OK && s_fl_ns==1 && s_patch_used==14*6-2);
+    assert(fl_cells(&w,&pw,36,30,43,37,1,1,1)==FL_ROW_OK && s_fl_ns==1 && s_patch_used==14*4);
     v=s_fl_strip[0][0].patch;
-    for (int i=0;i<14;i++) { const int x=i<7?30+i:43-(i-7); assert(v[6*i].x==(x-128)*2048+1024+20); }
+    for (int i=0;i<14;i++) { const int x=i<7?30+i:43-(i-7); assert(v[4*i].x==(x-128)*2048+1024+20); }
     /* past the limit: not from its tiles, counted; with no land to stand for it, nothing */
     s_patch_limit=-1; s_patch_used=s_fl_ns=0; const u32 l=g_land_limited;
     assert(fl_cells(&w,&pw,36,30,43,37,1,1,1)==FL_ROW_OK && !s_fl_ns && g_land_limited==l+14);
@@ -2394,7 +2395,7 @@ static qword pkt[4096]; static qword *s_pkt[1] = { pkt }; static int s_cur, s_n;
 static uint32_t s_state_epoch, s_use_clock, s_clut_gen;
 static uint64_t s_tex0;
 static uint8_t s_tile_gs[128];
-static int s_fr_any, drawn_strip, uploads, sets_loaded;
+static int s_fr_any, drawn_strip, uploads, sets_loaded, used;
 #define IMG_FBW 11
 #define IMG_BLK 1000
 #define CLUT_BLK 2000
@@ -2460,13 +2461,27 @@ int main(void){
             case 6: fogpal_reset(); memset(area,0,sizeof area); for(int k=0;k<512;k++)s_clut[k].valid=0; break;
             }
         }
+        if(!(n%5)){                                        /* another band's turn (gpu_hooks.c), and back */
+            uint16_t keep[64][16]; for(int r=0;r<64;r++)memcpy(keep[r],&want[256+r][320],32);
+            gsb_fog_keep();
+            for(int b=0;b<16;b++){
+                uint32_t light[3]; for(int k=0;k<3;k++)light[k]=(rnd()&1023)<<16|(rnd()&0xffff);
+                if(!gsb_fog_use(b,light,3)) continue;
+                for(int r=0;r<64;r++) memcpy(&want[256+r][320], b&1 ? &want[32*(b&8)+240+(r&15)][32*(b&6)+(r&48)] : &want[384+8*(b&8)+r][320+8*(b&6)], 32);
+                for(int k=0;k<3;k++) want[256+(light[k]>>20)][320+(light[k]>>16&15)]=(uint16_t)light[k];
+                check(0); ++used;
+            }
+            gsb_fog_back();
+            for(int r=0;r<64;r++)memcpy(&want[256+r][320],keep[r],32);
+            check(0);
+        }
         const uint16_t px=(uint16_t)(rnd()%3*77+0x8000);
         for(int y=256;y<320;y++)for(int x=320;x<336;x++)want[y][x]=px;
         if(!gsb_fog_flat(320,256,16,64,px)) assert(0);
         check(0);
     }
     check(1);
-    assert(sets_loaded < 6000 && s_fp_copies > 100000);   /* (6000 pictures of 8 odd sets) */
+    assert(sets_loaded < 6000 && s_fp_copies > 100000 && used > 5000);   /* (6000 pictures of 8 odd sets) */
 }
 """)
         run(cc, tmp, "picture_dma", include + r"""

@@ -218,6 +218,34 @@ static int fogpal_clut(int y, uint64_t *texclut)
     return CLUT_BLK;
 }
 
+/* The rows as they stand at another band's turn (gpu_hooks.c, near_all): set
+ * n's and the lights of its shade, each place << 16 | colour, place = row << 4
+ * | x. 0: that set has not been seen yet. fogpal_keep/back: as they were. */
+static uint16_t s_fr_kept[64], s_fr_own_kept[64][16] __attribute__((aligned(16)));
+static int s_fr_own_any;
+void gsb_fog_keep(void)
+{
+    memcpy(s_fr_kept, s_fr, sizeof s_fr);
+    s_fr_own_any = 0;
+    for (int r = 0; r < 64; r++) s_fr_own_any |= s_fr[r] == FR_OWN + r;
+    if (s_fr_own_any) memcpy(s_fr_own_kept, s_fr_own, sizeof s_fr_own);
+}
+void gsb_fog_back(void)
+{
+    for (int r = 0; r < 64; r++) {
+        fr_put(r, s_fr_kept[r]);
+        if (s_fr_kept[r] == FR_OWN + r) { memcpy(s_fr_own[r], s_fr_own_kept[r], 32); s_fr_slot[r].gen = 0; }
+    }
+    s_state_epoch++;
+}
+int gsb_fog_use(int set, const uint32_t *lights, int n)
+{
+    if (!g_fog_palettes || !((s_fp_known >> set) & 1) || !s_fr_any) return 0;
+    for (int r = 0; r < 64; r++) fr_put(r, (uint16_t)(FR_SET + set * 64 + r));
+    for (int i = 0; i < n; i++) fogpal_pixel(FP_X + (int)(lights[i] >> 16 & 15), FP_Y + (int)(lights[i] >> 20 & 63), (uint16_t)lights[i]);
+    return 1;
+}
+
 /* the memory map changed: the palette area is somebody else's until now */
 static void fogpal_reset(void) { s_fp_loaded = 0; }
 

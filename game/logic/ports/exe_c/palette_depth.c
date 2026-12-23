@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/draw.h"
+#include "logic/view_proj.h"
 
 #define K_SINE_SAMPLES (0x800104ACu)
 
@@ -63,13 +64,14 @@ u32 palette_animate(u32 orderTable, u32 packet, u32 list, s32 count)
             | ((paletteIndex & 15u) + 320u);
         const u32 source = gte_mfc2(22);
         gte_ctc2(21, red); gte_ctc2(22, green); gte_ctc2(23, blue);
-        gte_mtc2(6, source);
+        void display_fog_light(uint32_t base, uint32_t band, uint32_t place, uint32_t px);
+        const u32 place = ((u32)((((s16)(paletteIndex)) >> 4)) & 63u) << 4 | (paletteIndex & 15u);
         for (u32 shade = 0; shade < 16; ++shade, depths += 2) {
-            gte_mtc2(8, false /* PC setting */ ? 0u : 256 * shade);
-            gte_op(0x780010u);
+            const u32 px = depth_colour15(source, (s32)red, (s32)green, (s32)blue, 256 * (s32)shade);
+            display_fog_light(orderTable, shade, place, px);
             const u32 run = gr_pos();
             uint32_t *texel = dr_upload(destination, 0x00010001u);
-            if (texel) *texel = gte_mfc2(29);
+            if (texel) *texel = px;
             packet = dr_link(orderTable + 4u * ((u32)(mem_r16s(depths))), run, packet);
         }
     }

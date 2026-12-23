@@ -12,6 +12,12 @@ u32 sky_copy_strips(u32 ot, u32 packet, u32 area, u32 offset)
     GUEST_FRAME(frame, 16);
     const u32 world = mem_r32(G_WORLD);
     const u32 buckets = mem_r32(world + 648);
+    {   /* (the renderer takes the near ground's palettes of all bands at once: gpu_hooks.c) */
+        void display_fog_bands(uint32_t base, const int16_t *slots);
+        int16_t slots[16];
+        for (u32 i = 0; i < 16; ++i) slots[i] = (int16_t)mem_r16s(buckets + 2 * i);
+        display_fog_bands(ot, slots);
+    }
     const u32 restore_mask = 0xE6000000u | ((mem_r32(mem_r32(0x800BCF90u) + 1480) & 4u) ? 1u : 0u);
     for (u32 i = 0; i < 16; ++i) {
         const u32 bucket = ot + 4u * ((u32)(mem_r16s(buckets + 2 * i)));

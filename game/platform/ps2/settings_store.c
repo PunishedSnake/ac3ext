@@ -132,6 +132,7 @@ void platform_settings_apply(void)
     { extern int g_sound_queue; g_sound_queue = !(native & 131072); }
     { extern int g_fog_palettes; g_fog_palettes = !(native & 262144); }
     { extern int g_world_quads_on; g_world_quads_on = !(native & 524288); }
+    { extern int g_near_at_once; g_near_at_once = !(native & 1048576); }
     g_native_images = (recovery & 64) || !(native & 8192);
     g_land_topology = !!(native & 2);
     g_ordered_queue = !!(native & 8);

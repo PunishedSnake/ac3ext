@@ -140,10 +140,9 @@ static void far_mesh_vu(const RasterState *rs, const FarMeshVertV *v, uint32_t n
 
 /* A strip of tile faces read where it lies. Copied (far_mesh_vu) the 8,000
  * vertices of a canyon were 10,000 qwords, two thirds of the stream buffer,
- * written by the EE. A piece ends between two quads (every 240th vertex, a
- * multiple of six and four), so none is repeated and every piece starts on
- * 16 bytes in both arrays. The colour in a place's fourth word goes to a
- * component the program does not read. */
+ * written by the EE. A piece ends between two quads (four vertices each, the
+ * first two without a triangle: the place's fourth number), so none is
+ * repeated and every piece starts on 16 bytes in both arrays. */
 static void far_patch_ref(const FarMeshFrame *f, const FarLandStrip *s)
 {
     _Static_assert(VUM_MAX % 12 == 0, "a piece of whole quads, 16-byte steps in both arrays");

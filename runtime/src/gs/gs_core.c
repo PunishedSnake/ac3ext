@@ -623,6 +623,7 @@ static int s_entry = -1;
  * nearest copy of the frame before (with a margin: things move); the rest
  * draws in its own entries, in order. -1: no copy, everything batched. */
 static int s_copy_slot = -1, s_copy_thr = -1, s_copy_age;
+int gsb_copy_threshold(void) { return s_copy_thr; }
 void gsb_set_entry(int slot) { s_entry = slot; }
 /* ---- depth: what goes into the Z buffer for a view depth SZ (the GTE's
  * unit; models are scaled into it, the far land too) ----
