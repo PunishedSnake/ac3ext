@@ -301,7 +301,9 @@ and the values in use (28, 31) carry the corrections:
 | 2048 | a set of mip levels for each page and palette | one for each layer of a page | gs_mip_cells.c |
 | 4096 | each terrain model's materials numbered on its own | the map's tables of eight | far_terrain.c, gs_vu1_far.c |
 | 8, 8192, 16384 | (free: the PS1 GPU's command parser and its walk of ordering tables, gone) | | |
-| 128, 512, 32768, 524288 | (free: what the EE projected and cut up as the PS1 did, gone) | | |
+| 128, 32768, 524288 | (free: what the EE projected and cut up as the PS1 did, gone) | | |
+| 512 | EDGE SMOOTHING's passes all in one place: the picture must be the one of a single pass | a part of a pixel apart | gs_samples.c |
+| 1024 | EDGE SMOOTHING's memory map, but one pass | two or four | gs_samples.c |
 | 65536 | a packet waits for the one before it and for the blank | packets queue | gs_core.c, gs_display.c |
 | 131072 | (free: sound uploads waited for, gone with the sound module of our own) | | |
 | 262144 | the fog's palettes copied for every band | noted | gs_fogpal.c |

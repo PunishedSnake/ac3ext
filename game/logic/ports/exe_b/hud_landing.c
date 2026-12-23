@@ -99,7 +99,7 @@ static void landing_prompts_runway(u32 hud)
     const u32 vector = FRAME_AT(frame, 0x48), local = FRAME_AT(frame, 0x58), matrix = FRAME_AT(frame, 0x10);
     const u32 view = mem_r32(mem_r32(G_WORLD) + 40);
     for (u32 axis = 0; axis < 3; ++axis)
-        mem_w32(vector + 4 * axis, ((u32)((mem_r32s(guidance + 4 * axis) - mem_r32s(view + 4 + 4 * axis)) >> 12)));
+        mem_w32(vector + 4 * axis, ((u32)((s32)(mem_r32(guidance + 4 * axis) - mem_r32(view + 4 + 4 * axis)) >> 12)));
     const u32 shift = mem_r16s(mem_r32(G_SCENE) + 908) == 25 ? 3u : 8u;
     mem_w32(vector, mem_r32(vector) + ((u32)(rsin(mem_r16s(guidance + 18)) >> shift)));
     mem_w32(vector + 8, mem_r32(vector + 8) + ((u32)(rcos(mem_r16s(guidance + 18)) >> shift)));
