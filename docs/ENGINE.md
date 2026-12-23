@@ -62,7 +62,9 @@ these add up to about 27 ms of it.
    the previous list's state; the last state is now kept while nothing else
    touched the GS state (an epoch bumped by every other setup, texture or
    palette change). 170 -> 119 setups per field.
-3. **Terrain on VU1, with materials** *(done, far quads)*:
+3. **Terrain on VU1, with materials** *(done, far quads; replaced on 23
+   December 2026: whole tiles go to VU1 from the map, `gs/gs_vu1_far.c`,
+   and the program and files named here are gone)*:
    `runtime/src/vu/vu1_terrain.vsm`, `gs/gs_vu1_terrain.c`, the hooks in
    `gpu/gpu_hooks.c`. The terrain pass hands every far quad outside the
    fade band to `vu_terrain_quad`, which stores a 16-word record (its four

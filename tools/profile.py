@@ -7,21 +7,22 @@
 
 Adds the streams of several flights up and puts one .gcda file a source into
 game/platform/ps2/profile, which every build uses from then on. Counts only:
-nothing of the game's data is in them. GCC takes a function's counts as long
-as its flow is the one they were made with, and warns nobody when it is not
-(-w): make new ones before a release that is about speed.
+nothing of the game's data is in them. A function whose flow is no longer the
+one they were made with is built as if it had none, and nobody is told (-w):
+make new ones before a release that is about speed.
 Needs ps2dev's EE tools."""
 import argparse
-import os
+import re
 import shutil
+import struct
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "game/platform/ps2/profile"
 TOOL = "mips64r5900el-ps2-elf-gcov-tool"
+SUMMARY = 0xA1000000            # GCOV_TAG_OBJECT_SUMMARY, behind the file's four words
 
 
 def main():
@@ -34,12 +35,21 @@ def main():
         old.unlink()
     for stream in args.streams:              # (each is added to what is there)
         subprocess.run([TOOL, "merge-stream", str(stream.resolve())], cwd=ROOT, check=True)
+    # What the program cannot know: GCC calls a block hot that runs at least a
+    # ten-thousandth as often as the hottest. That would be a wait of the idle
+    # loop: say instead what makes it "once in 16 fields" (8 pictures).
+    fields = sum(int(re.search(r"(\d+)\.BIN$", s.name)[1]) for s in args.streams)
+    summary = struct.pack("<II", len(args.streams), fields // 16 * 10000)
     shutil.rmtree(OUT, ignore_errors=True)
     made = 0
     for counts in sorted(build.rglob("*.gcda")):
         to = OUT / counts.relative_to(build)
         to.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(counts, to)
+        data = bytearray(counts.read_bytes())
+        if struct.unpack_from("<II", data, 16) != (SUMMARY, 8):
+            sys.exit(f"{counts}: not the form of file expected")
+        data[24:32] = summary
+        to.write_bytes(data)
         made += 1
     if not made:
         sys.exit("no counts in " + " ".join(map(str, args.streams)))

@@ -74,7 +74,8 @@ class Program:
     """The EE's program: functions by number, and where a line's code is in each."""
     def __init__(self, elf):
         self.all = functions(EE + "nm", elf)
-        self.text = next((a for a, _, name in self.all if name == "ac3_start"), 0x300000) & ~0xFFFFF   # (ac3.ld: .text)
+        symbols = subprocess.run([EE + "nm", elf], capture_output=True, text=True, check=True).stdout
+        self.text = int(re.search(r"^(\w+) \w _ftext$", symbols, re.M)[1], 16)          # (ac3.ld)
         code = [f for f in self.all if self.text <= f[0] < 0x2000000]
         self.at, self.line = line_table(EE + "objdump", elf, self.text, code[-1][0] + code[-1][1])
         self.named = collections.defaultdict(list)
@@ -87,7 +88,7 @@ class Program:
         # own (a library's have none); one line of it moves all of that name
         self.sections = set()
         for obj in Path(elf).parent.rglob("*.o"):
-            self.sections.update(re.findall(r" \.text\.(\S+) ", subprocess.run([EE + "objdump", "-h", str(obj)], capture_output=True, text=True).stdout))
+            self.sections.update(re.findall(r" \.text\.(?:hot\.)?(\S+) ", subprocess.run([EE + "objdump", "-h", str(obj)], capture_output=True, text=True).stdout))
         self.same = collections.defaultdict(list)
         for a, size, name in code:
             self.same[name].append((a, (size + 7) & ~7))
@@ -122,28 +123,34 @@ def translate(trace, host, program):
     start = np.array([f[0] for f in code], dtype=np.int64)
     at, line = line_table("objdump", host, code[0][0], code[-1][0] + code[-1][1])
     places, which = np.unique(trace, return_inverse=True)
-    f, lo, hi = (np.full(len(places), v, np.int32) for v in (-1, 0, 0))
-    for q, pc in enumerate(places):
+    # a place: the function, its candidates (the line's code, all copies of an
+    # unrolled loop among them), or where it would be if the code were as dense
+    where = []
+    for pc in places:
         k = bisect.bisect_right(start, pc) - 1
-        if k < 0 or pc >= code[k][0] + max(code[k][1], 1):
-            continue
-        found = program.find(code[k][2])
+        found = program.find(code[k][2]) if k >= 0 and pc < code[k][0] + max(code[k][1], 1) else None
         if not found:
+            where.append(None)
             continue
-        f[q], size, runs = found
-        about = (pc - code[k][0]) * size / code[k][1]        # (where it would be if the code were as dense)
+        f, size, runs = found
         i = bisect.bisect_right(at, pc) - 1
         rows = runs.get(line[i]) if i >= 0 else None
-        if rows:
-            a, b = min(rows, key=lambda r: abs((r[0] + r[1]) / 2 - about))
-            lo[q], hi[q] = a, max(a, b - 1)
-        else:
-            lo[q] = min(int(about), size - 1)
-            hi[q] = max(lo[q], min(int(about + 16 * size / code[k][1]), size) - 1)
-    f, lo, hi = f[which], lo[which], hi[which]
-    known = f >= 0
-    print(f"  {known.mean():.1%} of the code found in the EE's program")
-    f, lo, hi = f[known], lo[known], hi[known]
+        if not rows:
+            about = min(int((pc - code[k][0]) * size / code[k][1]), size - 1)
+            rows = [(about, max(about, min(int(about + 16 * size / code[k][1]), size) - 1) + 1)]
+        where.append((f, rows))
+    # code runs on: of several, the next one after where the function was
+    last, out = {}, []
+    for w in which.tolist():
+        if where[w] is None:
+            continue
+        f, rows = where[w]
+        was = last.get(f, 0)
+        a, b = rows[0] if len(rows) == 1 else min(rows, key=lambda r: r[0] - was if r[1] > was else was - r[0] + 128)
+        last[f] = a
+        out.append((f, a, max(a, b - 1)))
+    print(f"  {len(out) / len(which):.1%} of the code found in the EE's program")
+    f, lo, hi = np.array(out, np.int32).T
     new = np.ones(len(f), bool)
     new[1:] = (f[1:] != f[:-1]) | (lo[1:] >> 6 != lo[:-1] >> 6) | (hi[1:] >> 6 != hi[:-1] >> 6)
     return [np.ascontiguousarray(x[new]) for x in (f, lo, hi)]
@@ -241,7 +248,7 @@ def main():
         print(f"in chains: {misses(place(order))}", flush=True)
         if a.start:
             number = {name: k for k, (name, _, _) in enumerate(program.used)}
-            old = [number[n] for n in re.findall(r"\*\(\.text\.(\S+)\)", a.start.read_text()) if number.get(n) in movable]
+            old = [number[n] for n in re.findall(r"\*\(\.text\.([^\s)]+)", a.start.read_text()) if number.get(n) in movable]
             order = np.array(old + [k for k in order if k not in set(old)], np.int32)
             print(f"from {a.start}: {misses(place(order))}", flush=True)
         columns = [(ctypes.c_void_p * len(traces))(*[ptr(t[k]) for t in traces]) for k in range(3)]
@@ -249,8 +256,9 @@ def main():
                            *columns, ctypes.c_double(a.seconds), ctypes.c_uint64(a.seed), ctypes.c_double(400.0 * len(traces)))
         print(f"after {a.seconds:.0f} s: {misses(place(order))}")
         a.out.write_text("/* The functions a picture of flight runs, in the order tools/tests/code_layout.py\n"
-                         " * found for the EE's instruction cache. Included by ac3.ld. */\n" +
-                         "".join(f"*(.text.{program.used[k][0]})\n" for k in order))
+                         " * found for the EE's instruction cache. Included by ac3.ld. (.hot: what GCC\n"
+                         " * calls the section when the profile says that it runs often.) */\n" +
+                         "".join(f"*(.text.{program.used[k][0]} .text.hot.{program.used[k][0]})\n" for k in order))
         print(a.out)
 
 

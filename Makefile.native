@@ -72,6 +72,12 @@ TEST_SCRIPT ?= 0
 ifeq ($(TEST_SCRIPT),1)
 EE_CFLAGS += -DAC3_TEST_SCRIPT -DAC3_SCRIPTED
 endif
+# SCRIPTED=1: the scripted input and the dumps alone, without a test build's
+# checks: for timing.
+SCRIPTED ?= 0
+ifeq ($(SCRIPTED),1)
+EE_CFLAGS += -DAC3_SCRIPTED
+endif
 # PROFILE=use (the default): GCC is told how often each block runs
 # (game/platform/ps2/profile, made by tools/profile.py): what flights never
 # run goes out of the way of what they do, into sections of its own.
@@ -83,7 +89,7 @@ EE_CFLAGS += -DAC3_SCRIPTED -DAC3_PROFILE_GEN -fprofile-generate -fprofile-info-
 EE_LIBS   += -lgcov
 endif
 ifeq ($(PROFILE)$(wildcard $(PROFILE_DIR)/made),use$(PROFILE_DIR)/made)
-EE_CFLAGS += -fprofile-use -fprofile-partial-training
+EE_CFLAGS += -fbranch-probabilities -fprofile-partial-training -fpeel-loops
 PROFILE_MADE := $(shell cat $(PROFILE_DIR)/made)
 # (GCC looks for a source's counts beside its object)
 COUNTS = @cp $(PROFILE_DIR)/$(<:.c=.gcda) $(@:.o=.gcda) 2>/dev/null || rm -f $(@:.o=.gcda)

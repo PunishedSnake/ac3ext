@@ -17,7 +17,7 @@ Cutting Room Floor. Causes are ours to find in the native code.
 | Wrong music in one mission (fixed by Load Word Team in their patch) | | **done**, for every language |
 | Terrain pops in as square tiles | | **done** (TERRAIN EDGE) |
 | Wobbling vertices | | **done** (always: the PS1's whole-pixel vertices are gone) |
-| Polygon sorting errors in the 3D world | | **done** (DEPTH BUFFER) |
+| Polygon sorting errors in the 3D world | | **done** (always) |
 | Our own: IPU movie bitstream (luma DC sizes 10-11) | | **done** |
 
 Also planned: an audit of the decompiled code for out-of-range table reads,

@@ -16,7 +16,7 @@ rectangle that clears a place in the texture store (`draw_outside`, gpu.c).
 | what the CPU side reads | an EE cache of 64x64 tiles (32 x 8 KB) | fetched from the image or the target on a miss, written through on stores |
 
 Code: `runtime/src/gs/gs_vram.c` (the store), `runtime/include/gpu_internal.h`
-(the calls everything uses: `vram_px`, `vram_px_w`, `vram_read`,
+(the calls everything uses: `vram_px`, `vram_read`,
 `vram_store`, `vram_fill`).
 
 - **Palettes** are read from the image directly (TEXCLUT, CSM2, CBW 11): no

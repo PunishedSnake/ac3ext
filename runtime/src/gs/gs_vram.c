@@ -487,7 +487,7 @@ static int img_from_target(int t, int sx, int sy, int dx, int dy, int w, int h, 
     return 1;
 }
 
-#ifdef AC3_TEST_SCRIPT
+#ifdef AC3_SCRIPTED
 /* Test builds: the whole PS1 VRAM as the CPU side would read it, into
  * VRAM_<n>.BIN in the game folder (1024x512 little-endian 15-bit). */
 #include <stdio.h>

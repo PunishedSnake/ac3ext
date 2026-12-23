@@ -130,6 +130,31 @@ build may have gone wrong unseen: build again once the cause is fixed.
   `game files: cdrom0:`) and keeps its settings (`AC3EXT.CFG`) and saves on
   memory card 1, since the disc cannot be written.
 
+### The profile
+
+`game/platform/ps2/profile` holds how often each block of the program ran in
+eight scripted runs (seven flights and the menus), one `.gcda` file a source.
+Every build uses it (`PROFILE=use`, the default): GCC lays out what runs often
+in one piece, unrolls short loops there, and compiles what hardly ever runs
+for size. Functions that no flight ran are compiled as without it. The files
+hold counts, nothing of the game's data.
+
+A function changed since then is quietly built without its counts, so make
+new ones before a release that is about speed:
+
+```
+make -f Makefile.native PROFILE=gen BUILD=build/count
+# fly in PCSX2: a TESTPAD.TXT script, VRAMDUMP.TXT with the last field
+# (golden_frames.py run --elf build/count/ac3native.elf --fields 8900 ...);
+# each run leaves one PROFILE_<field>.BIN
+python3 tools/profile.py build/count PROFILE_*.BIN
+```
+
+Then the order of the functions for the EE's instruction cache, which the
+new sizes have shifted: `tools/tests/code_layout.py` (its header says how).
+`PROFILE=0` builds without counts; `SCRIPTED=1` builds a program that takes
+scripts but has none of a test build's checks, for comparing times.
+
 ## Test targets
 
 Both PCSX2 and real hardware are targets. Every change is checked in PCSX2 first; hardware-sensitive

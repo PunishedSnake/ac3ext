@@ -697,6 +697,7 @@ static void project(const FmFrame *f, s32 gx, s32 gz, s32 step, FmPoint *out)
 #define FAR_LAND 1
 #endif
 int g_far_land = FAR_LAND;   /* (0: the EE builds every vertex, as before) */
+static u32 s_fl_ticks;      /* spent on this map's bake */
 static u32 s_fl_stage;      /* corner rows baked, then grid rows filled: FL_DONE when ready */
 static u32 s_fl_col;        /* (the corner row in progress: its next column) */
 #define FL_DONE (FM_CG + 264 + 132 + 68 + 36)
@@ -739,7 +740,7 @@ static u32 s_fl_faces_next, s_fill_kept[4];
 /* the part of the map baked first, round the camera (tiles; multiples of 8):
  * see fl_build_step */
 static struct { s32 x0, x1, z0, z1, cx, cz; u32 stage, li, row, ready; } s_fl_win;
-static void fl_reset(void) { memset(&s_fl_win, 0, sizeof s_fl_win); s_fill_kept[3] = ~0u; s_fl_faces_next = 0; s_budget_world = 0; s_fl_stage = 0; s_fl_col = 0; memset(s_mix_x,0,sizeof s_mix_x); memset(s_mix_z,0,sizeof s_mix_z); memset(s_fl_bx, 0, sizeof s_fl_bx); memset(s_fl_bz, 0, sizeof s_fl_bz); }
+static void fl_reset(void) { memset(&s_fl_win, 0, sizeof s_fl_win); s_fill_kept[3] = ~0u; s_fl_faces_next = 0; s_budget_world = 0; s_fl_ticks = 0; s_fl_stage = 0; s_fl_col = 0; memset(s_mix_x,0,sizeof s_mix_x); memset(s_mix_z,0,sizeof s_mix_z); memset(s_fl_bx, 0, sizeof s_fl_bx); memset(s_fl_bz, 0, sizeof s_fl_bz); }
 
 /* vertex (gx, gz) of level L (multiples of L, any position: the border
  * repeats) as the grids keep it; 0 if no land there */
@@ -915,7 +916,14 @@ static void fl_fill(u32 li, u32 row, u32 begin, u32 end, int repair)
  * as it is there; the rest follows at FL_REST_US a tick behind the flight.
  * Until then the coarse old path drew the canyon without its walls, and
  * they all came at once three seconds in. The second pass goes over the
- * whole grid; where the square was it finds the same values. */
+ * whole grid; where the square was it finds the same values.
+ *
+ * A mission fades in from black, half a second to a second in which the EE
+ * has little to do and nothing is seen: the first ticks take FL_DARK_US.
+ * (A city's square took 4.3 s of FL_STEP_US, and the old path that draws in
+ * the meantime costs 2 ms a picture more than the grids.) */
+#define FL_DARK_US 14000
+#define FL_DARK_TICKS 30u
 #define FL_STEP_US 3000
 #define FL_REST_US 1000
 #define FL_WIN_SLACK 16     /* tiles the camera may move before the whole map is needed */
@@ -964,7 +972,8 @@ static void fl_build_step(s32 cx, s32 cz, s32 reach)
 {
     const int banks = g_land_banks && g_land_rules;
     const u32 keep_new = s_new_left, keep_corner = s_corner_new, t0 = fm_cycles();
-    const u32 budget = (banks && s_fl_win.ready ? FL_REST_US : FL_STEP_US) * 295;
+    const u32 budget = (banks && s_fl_win.ready ? FL_REST_US : banks && s_fl_ticks < FL_DARK_TICKS ? FL_DARK_US : FL_STEP_US) * 295;
+    ++s_fl_ticks;
     s_new_left = 512; s_corner_new = 0x7FFFFFFF;   /* (every tile summed up on the way) */
     if (banks && !s_fl_win.ready) {
         if (!s_fl_win.x1) {
