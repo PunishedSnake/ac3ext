@@ -69,7 +69,7 @@ typedef struct { u32 w[13]; u16 depth; u8 n, fade; u16 frac[4]; u16 vz[4]; } Far
  * costs more to unpack than to project). */
 typedef struct { float x, y, z, w; } __attribute__((aligned(16))) FtVertex;   /* (a VU0 vector) */
 typedef struct { u8 idx[4]; u32 uv0, uv1, uv23, rgbc, col[3]; } FtQuad;
-typedef struct { u32 addr, v0, q0; u16 nv, nq, flat_count, packed; u8 mat_over, material_mask, table; } FtModel;
+typedef struct { u32 addr, v0, q0; u16 nv, nq, flat_count, packed; u8 mat_over, material_mask, table; float reach; /* its quads' centres, from its origin */ } FtModel;
 #define FT_VPOOL 24576
 #define FT_QPOOL 16384
 static FtModel s_model[512];
@@ -199,22 +199,14 @@ static void plan_tables(u32 models)
     free(sets);
 }
 
-/* The tiles from[0..n-1] into to[] by table (far_vu_order), in their order
- * within each. 0: nothing to change, to[] not written */
-static int order_by_table(const FarVuTile *from, FarVuTile *to, u32 n)
+/* Where each of n tiles goes when they are drawn by table: key[i] its
+ * far_vu_order, place[i] its number then, the tiles of one key in their order */
+static void order_by_table(const u16 *key, u16 *place, u32 n)
 {
     u16 count[FAR_VU_ORDERS] = {0};
-    u32 last = 0, sorted = 1;
-    for (u32 i = 0; i < n; ++i) {
-        const u32 k = far_vu_order(&from[i]);
-        ++count[k];
-        sorted &= k >= last;
-        last = k;
-    }
-    if (sorted) return 0;
+    for (u32 i = 0; i < n; ++i) ++count[key[i]];
     for (u32 k = 0, at = 0; k < FAR_VU_ORDERS; ++k) { const u32 c = count[k]; count[k] = (u16)at; at += c; }
-    for (u32 i = 0; i < n; ++i) to[count[far_vu_order(&from[i])]++] = from[i];
-    return 1;
+    for (u32 i = 0; i < n; ++i) place[i] = count[key[i]]++;
 }
 
 static const FtModel *model_of(u32 index, u32 addr)
@@ -295,6 +287,12 @@ static const FtModel *model_of(u32 index, u32 addr)
             ++s_qused; ++m->nq;
         }
     }
+    float reach = 0.0f;
+    for (u32 q = 0; q < m->nq; ++q) {
+        const float *c = s_qc[m->q0 + q], d = c[0] * c[0] + c[1] * c[1] + c[2] * c[2];
+        if (d > reach) reach = d;
+    }
+    m->reach = sqrtf(reach) + 1.0f;
     if (m->mat_over) {
         FarVuFrame local;
         for (u32 i = 0; i < m->nq;) {
@@ -566,12 +564,33 @@ static inline u32 band_entry(s32 s)
         (u32)s_band_slot[k - 1] - 1 : s_near_limit;
 }
 
+/* A tile all in one band: its quads read by the DMA where they lie, in the
+ * model or in the variety cache */
+static void near_tile_whole(const FtModel *m, const u32 (*quads)[FAR_VU_QUAD_WORDS], s32 ox, s32 oy, s32 oz, u32 slot, u32 mask, int clip)
+{
+    const FarVuFrame *fr = &s_nframe[s_nbuf];
+    FarVuTile *t = &s_ntile[s_nbuf][s_nn];
+    t->local_mats = m->mat_over;
+    t->table = m->table; t->clip = (u8)clip;
+    t->material_mask = (u8)mask;
+    g_near_local_tiles += m->mat_over;
+    s_nslot[s_nbuf][s_nn++] = (u16)slot;
+    t->o[0] = (float)ox; t->o[1] = (float)oy; t->o[2] = (float)oz;
+    t->fade = !clip && (float)oz + FT_TILE_REACH > fr->fade_from ? far_vu_fade((float)oz, fr->farthest) : 0;
+    t->packed = 0;
+    t->verts = &s_vpool[m->v0].x; t->nv = m->nv;
+    t->quads = (const uint32_t *)quads[0]; t->nq = m->nq;
+}
+
 /* A tile (its model's grid index and address, its origin in view space):
  * 1 if VU1 takes it. Its quads are grouped by the palette band their depth
- * falls in, each group a tile record of its own, filed at that band. */
-int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz)
+ * falls in, each group a tile record of its own, filed at that band. clip:
+ * some of it lies behind the camera or past the GS's range (vu1_clip.vsm). */
+int g_near_clip = 1;          /* 0 (native_batch +32768): those on the EE, in patches */
+int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz, int clip)
 {
-    if (!s_nlive) return 0;
+    extern int g_vu_near_grid;
+    if (!s_nlive || (clip && !(g_near_clip && g_vu_near_grid))) return 0;
     const FtModel *m = model_of(index & 511u, addr);
     if (!m || (m->mat_over && !g_near_local) || m->nv > 256 || !m->nq) {
         ++g_near_retry;
@@ -623,13 +642,23 @@ int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz)
             tv = 0;
         } else ++g_near_busy;
     }
+    /* most tiles lie in one palette band whole: the same quads and materials
+     * as the model's, nothing to go through */
+    if (!tv) {
+        const s32 near = (s32)((float)oz - m->reach) + 128, far = (s32)((float)oz + m->reach) + 129;
+        const u32 e = band_entry(near < 0 ? 0 : near >> 3);
+        if (e == band_entry(far < 0 ? 0 : far >> 3)) {
+            near_tile_whole(m, quads, ox, oy, oz, e | plain, m->mat_over ? 0 : m->material_mask, clip);
+            return 1;
+        }
+    }
     /* each quad's band entry, then a counting pass per band */
     u32 first[NEAR_GROUPS], direct[NEAR_GROUPS];
     u32 masks[NEAR_GROUPS], entries[NEAR_GROUPS], size[NEAR_GROUPS], cursor[NEAR_GROUPS], ne = 0;
     for (u32 q = 0; q < m->nq; ++q) {
         const float *c = s_qc[m->q0 + q];
         const s32 d = (s32)((float)oz + r20 * c[0] + r21 * c[1] + r22 * c[2]) + 128;
-        const u32 e = band_entry(d >> 3);
+        const u32 e = band_entry(d < 0 ? 0 : d >> 3);   /* (a quad about the camera: the nearest band) */
         u32 k = q ? qe[q - 1] : 0;
         if (k && entries[k] != e) k = 0;
         while (k < ne && entries[k] != e) ++k;
@@ -644,18 +673,8 @@ int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz)
         masks[k] |= 1u << (quads[q][8] & 7u);
         ++size[k];
     }
-    if (!tv && ne == 1) {   /* DMA from the aligned model or variety cache */
-        FarVuTile *t = &s_ntile[s_nbuf][s_nn];
-        t->local_mats = m->mat_over;
-        t->table = m->table;
-        t->material_mask = m->mat_over ? 0 : masks[0];
-        g_near_local_tiles += m->mat_over;
-        s_nslot[s_nbuf][s_nn++] = (u16)(entries[0] | plain);
-        t->o[0] = (float)ox; t->o[1] = (float)oy; t->o[2] = (float)oz;
-        t->fade = (float)oz + FT_TILE_REACH > fr->fade_from ? far_vu_fade((float)oz, fr->farthest) : 0;
-        t->packed = 0;
-        t->verts = &s_vpool[m->v0].x; t->nv = m->nv;
-        t->quads = (const uint32_t *)quads[0]; t->nq = m->nq;
+    if (!tv && ne == 1) {
+        near_tile_whole(m, quads, ox, oy, oz, entries[0] | plain, m->mat_over ? 0 : masks[0], clip);
         return 1;
     }
     /* Stable scatter into aligned ranges. Validate the entire reservation
@@ -682,11 +701,11 @@ int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz)
     for (u32 k = 0; k < ne; ++k) {
         FarVuTile *t = &s_ntile[s_nbuf][s_nn];
         t->local_mats = m->mat_over;
-        t->table = m->table;
+        t->table = m->table; t->clip = (u8)clip;
         t->material_mask = m->mat_over ? 0 : masks[k];
         s_nslot[s_nbuf][s_nn++] = (u16)(entries[k] | plain);
         t->o[0] = (float)ox; t->o[1] = (float)oy; t->o[2] = (float)oz;
-        t->fade = (float)oz + FT_TILE_REACH > fr->fade_from ? far_vu_fade((float)oz, fr->farthest) : 0;
+        t->fade = !clip && (float)oz + FT_TILE_REACH > fr->fade_from ? far_vu_fade((float)oz, fr->farthest) : 0;
         t->packed = 0;
         t->verts = &s_vpool[m->v0].x; t->nv = m->nv;
         t->quads = direct[k] ? (const uint32_t *)quads[first[k]]
@@ -1461,7 +1480,7 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
                     FarVuTile *vt = &s_vtile[slot];
                     vt->o[0] = ox; vt->o[1] = oy; vt->o[2] = oz;
                     vt->local_mats = m->mat_over;
-                    vt->table = m->table;
+                    vt->table = m->table; vt->clip = 0;
                     vt->material_mask = m->mat_over ? 0 : m->material_mask;
                     vt->fade = 0;   /* finalised once coverage is known */
                     vt->packed = g_far_packed && m->packed;
@@ -1606,17 +1625,26 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
         if (varied) { ++s_detail_frame; tail_begin(buf); }
         u32 end = NQ_MAX;
         for (u32 b = 0; b < pick.first_missing; ++b) n_out += s_sizes[b];
-        u32 cursor = n_out;
-        for (u32 b = 0; b < pick.first_missing; ++b) {
-            cursor -= s_sizes[b];
-            FarVuTile *dst = &s_vsorted[buf][cursor];
-            for (u32 i = s_vband[b]; i != 0xFFFF; i = s_vnext[i], ++dst) {
-                *dst = s_vtile[i];
-                if (varied) vary_detail(dst, i, buf, &end);
-                dst->fade = dst->o[2] + FT_TILE_REACH > fade_from ? far_vu_fade(dst->o[2], farthest) : 0;
+        static u16 key[FT_VTILES], place[FT_VTILES];
+        for (u32 pass = 0; pass < 2; ++pass) {
+            u32 cursor = n_out;
+            for (u32 b = 0; b < pick.first_missing; ++b) {
+                cursor -= s_sizes[b];
+                u32 at = cursor;
+                for (u32 i = s_vband[b]; i != 0xFFFF; i = s_vnext[i], ++at) {
+                    const FarVuTile *from = &s_vtile[i];
+                    if (!pass) {
+                        s_vtile[i].fade = from->o[2] + FT_TILE_REACH > fade_from ? far_vu_fade(from->o[2], farthest) : 0;
+                        key[at] = (u16)far_vu_order(from);
+                        continue;
+                    }
+                    FarVuTile *dst = &s_vsorted[buf][place[at]];
+                    *dst = *from;
+                    if (varied) vary_detail(dst, i, buf, &end);
+                }
             }
+            if (!pass) order_by_table(key, place, n_out);
         }
-        if (order_by_table(s_vsorted[buf], s_vtile, n_out)) memcpy(s_vsorted[buf], s_vtile, n_out * sizeof s_vtile[0]);
         if (varied) {
             /* Submit adjacent cache lines in order before testing the range limit. */
             for (u32 w = 0; w < 16; ++w) {

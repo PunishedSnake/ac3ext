@@ -72,7 +72,7 @@ const SettingInfo k_settings[SETTING_COUNT] = {
     [SET_FAR_DETAIL]    = { "FAR DETAIL",    "far_detail",    PAGE_DISPLAY, 2, 1, k_off_on },   /* (VIEW DISTANCE: logic/ports/exe_a/far_terrain.c) */
     [SET_PRECISION]     = { "PRECISION",     "precision",     PAGE_DISPLAY, 3, 0, k_precision },   /* (480 lines: runtime/src/gs/gs_core.c) */
     [SET_SMOOTH_SKY]    = { "SMOOTH SKY",    "smooth_sky",    PAGE_DISPLAY, 2, 0, k_off_on },
-    [SET_NATIVE_BATCH]  = { "NATIVE BATCH",  "native_batch",  PAGE_HIDDEN, 32768, 31, NULL },   /* (+32 to +16384: older rules back, for comparisons: settings_store.c) */
+    [SET_NATIVE_BATCH]  = { "NATIVE BATCH",  "native_batch",  PAGE_HIDDEN, 1048576, 31, NULL },   /* (+32 to +524288: older rules back, for comparisons: settings_store.c) */
     [SET_RENDER_RECOVERY] = { "RENDER RECOVERY", "render_recovery", PAGE_HIDDEN, 128, 0, NULL },
     [SET_RENDER_BATCH]  = { "RENDER BATCH",  "render_batch",  PAGE_HIDDEN, 128, 127, NULL },
     [SET_DRAWPATH]      = { "DRAW PATH",     "drawpath",      PAGE_HIDDEN,  3, 0, NULL },   /* (debug overlay, runtime/src/gs/gs_core.c) */
@@ -96,7 +96,8 @@ void settings_defaults(void)
 
 static int clamp_value(int id, int v)
 {
-    return v < 0 ? 0 : v >= k_settings[id].count ? k_settings[id].count - 1 : v;
+    const int n = (int)k_settings[id].count;
+    return v < 0 ? 0 : v >= n ? n - 1 : v;
 }
 
 int settings_parse_line(const char *line)

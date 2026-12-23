@@ -47,6 +47,9 @@
  *   staging, palettes, textures as with Z24 (21 slots)
  */
 #define IMG_PAGE 424
+#define IMG_X0   320                           /* VRAM x of the PS1 VRAM image's left edge (gs_vram.c) */
+#define IMG_FBW  11                            /* 704 / 64 */
+#define IMG_BLK  (IMG_PAGE * 32)
 typedef struct { int fbp1, zbuf, stage_blk, clut_blk, texc0, slots, hmax, z24, w32; } GsMap;
 static const GsMap k_map480 = { 80, 160, 240 * 32, 256 * 32, 260 * 32, 41, 512, 0, 0 };
 static const GsMap k_map480z = { 80, 160, 320 * 32, 336 * 32, 340 * 32, 21, 512, 1, 0 };
@@ -81,6 +84,11 @@ static inline int psm_at(int fbp)
  * alpha comes from TEXA like a 16-bit one's (black: 0, else TA0) */
 static inline int tex_psm_at(int fbp) { const int p = psm_at(fbp); return p == GS_PSM_32 ? GS_PSM_24 : p; }
 static void vram_image_frame(void);    /* gs_vram.c: end of frame (test check) */
+static int s_fr_any;                                       /* gs_fogpal.c: rows of the terrain's palettes that stand for others */
+static int fogpal_clut(int y, uint64_t *texclut);
+static int fogpal_pixel(int x, int y, uint16_t px);
+static int fogpal_read(int x, int y, int w, int h, uint16_t *dst, int stride);
+static void fogpal_real(int r0, int r1), fogpal_written(int x, int y, int w, int h), fogpal_reset(void);
 static int vram_image_clut(int x, int y, int n, uint64_t *texclut);  /* gs_vram.c: a palette from the image (CBP, 0: not there) */
 static void vram_store_init(void);
 static void vt_unpin_backed(void);
@@ -122,7 +130,8 @@ static int s_img_slots;           /* 1: the image cache (gs_imgcache.c) borrows 
  * that follows a VU1 batch starts with a FLUSH (the batch kicked first). */
 #define PKT_QW 16384
 typedef struct { uint64_t lo, hi; } __attribute__((aligned(16))) qword;
-static qword s_pkt[2][PKT_QW] __attribute__((aligned(64)));
+#define PKTS 3                          /* one being written, one on its way, one waiting (vif1_kick) */
+static qword s_pkt[PKTS][PKT_QW] __attribute__((aligned(64)));
 /* The stream goes to VIF1 as a DMA chain (source chain mode, tags sent:
  * TTE), so that bulk data already in EE memory (the far land's vertices and
  * quads) is read by the DMA controller where it lies (REF tags) instead of
@@ -222,7 +231,7 @@ static int s_dma_busy;
 static uint32_t s_ref_pending, s_ref_reading;
 static inline void ref_submit(void)
 {
-    s_ref_reading = s_ref_pending;
+    s_ref_reading |= s_ref_pending;       /* (both may be on their way: cleared by gs_dma_wait) */
     s_ref_pending = 0;
 }
 static int s_stream_finished; /* acknowledged FINISH since last VIF submission */
@@ -252,15 +261,61 @@ static inline void cnt_close(void)
 }
 
 static void gsb_vu_close(void);            /* gs_vu1.c: end the open VU1 batch */
+/* ---- packets queued for VIF1 ----
+ * The end of one packet starts the next from the DMA interrupt, so the EE
+ * waits for VIF1 only when both other buffers are still in use. It used to
+ * stand in every hand-over until the packet before had been read, which is
+ * until VU1 had run it (5 to 8 ms a picture in a city, docs/SPEED_AUDIT.md).
+ * A picture that is finished but not yet shown holds the queue: nothing may
+ * draw into the buffer still on the screen. The vertical blank's handler
+ * shows it and lets the queue go (gs_display.c, flip_now), where the EE used
+ * to stand until the blank. g_packet_queue 0 (native_batch +65536): both
+ * waits as they were. */
+int g_packet_queue = 1;
+#define D1_CHCR (*(volatile uint32_t *)0x10009000)
+#define D1_QWC  (*(volatile uint32_t *)0x10009020)
+#define D1_TADR (*(volatile uint32_t *)0x10009030)
+static volatile uint32_t s_sent, s_started;      /* packets handed over, and started */
+static volatile int s_flip_pending;              /* a picture waits for the blank */
+static volatile uint32_t s_queue[PKTS];
+static uint32_t s_pkt_seq[PKTS];
+static inline void vif1_kick(void)               /* (interrupts off, or in a handler) */
+{
+    if (s_flip_pending || (D1_CHCR & 0x100) || s_started == s_sent) return;
+    D1_QWC = 0;
+    D1_TADR = s_queue[s_started % PKTS];
+    s_started++;
+#ifdef HOST_GS
+    dma_channel_send_chain(DMA_CHANNEL_VIF1, s_pkt[s_cur], s_n, DMA_FLAG_TRANSFERTAG, 0);
+#else
+    __asm__ volatile("sync.l");
+    D1_CHCR = 0x145;                             /* from memory, source chain, tags sent, start */
+    __asm__ volatile("sync.l");
+#endif
+}
+static int vif1_done(int channel) { (void)channel; vif1_kick(); ExitHandler(); return 0; }
+static uint32_t vif1_completed(void)
+{
+    DIntr();
+    vif1_kick();
+    const uint32_t n = s_started - ((D1_CHCR & 0x100) != 0);
+    EIntr();
+    return n;
+}
+static void vif1_wait(uint32_t seq)
+{
+    const uint32_t start = prof_now();
+    while ((int32_t)(vif1_completed() - seq) < 0)
+        /* A timed-out channel still owns its source buffer. Stop before reuse. */
+        if (prof_now() - start > 294912000u) rt_fatal("GS: VIF1 packet DMA timed out");
+}
 static void gs_dma_wait(void)
 {
     if (!s_dma_busy) return;
 #ifdef AC3_NATIVE_PS2
     const uint32_t wait_start = prof_now();
 #endif
-    /* A timed-out channel still owns its source buffer. Stop before reuse. */
-    if (dma_channel_wait(DMA_CHANNEL_VIF1, 50000000) < 0)
-        rt_fatal("GS: VIF1 packet DMA timed out");
+    vif1_wait(s_sent);
 #ifdef AC3_NATIVE_PS2
     hw_stats.vif_ticks += prof_now() - wait_start;
 #endif
@@ -302,8 +357,8 @@ static void close_direct(void)
 static void gs_packet_check(const qword *pkt, int n);   /* gs_check.c */
 #endif
 #ifdef AC3_NATIVE_PS2
-static int s_flip_pending;
 static void flight_flip_commit(int block);
+static int in_vblank(void);
 #endif
 
 void gsb_flush(void)
@@ -329,15 +384,23 @@ void gsb_flush(void)
     const uint32_t ref_elapsed = prof_now() - ref_start;
     hw_stats.ref_ticks += ref_elapsed;
 #endif
-    gs_dma_wait();
+    if (!g_packet_queue) {
+        gs_dma_wait();
 #ifdef AC3_NATIVE_PS2
-    /* No chain may start writing to the old front buffer before the flip. */
-    if (s_flip_pending) flight_flip_commit(1);
+        /* No chain may start writing to the old front buffer before the flip. */
+        if (s_flip_pending) flight_flip_commit(1);
 #endif
+    }
 #ifdef AC3_NATIVE_PS2
     const uint32_t send_start = prof_now();
 #endif
-    dma_channel_send_chain(DMA_CHANNEL_VIF1, s_pkt[s_cur], s_n, DMA_FLAG_TRANSFERTAG, 0);
+    SyncDCache(s_pkt[s_cur], s_pkt[s_cur] + s_n);
+    s_queue[s_sent % PKTS] = (uint32_t)(uintptr_t)s_pkt[s_cur] & 0x1FFFFFFF;
+    s_pkt_seq[s_cur] = s_sent + 1;
+    DIntr();
+    s_sent++;
+    vif1_kick();
+    EIntr();
 #ifdef AC3_NATIVE_PS2
     hw_stats.send_ticks += ref_elapsed + (prof_now() - send_start);
     hw_stats.packets++;
@@ -348,7 +411,17 @@ void gsb_flush(void)
     ref_submit();
     s_dma_busy = 1;
     s_pair_tail = 0;
-    s_cur ^= 1;
+    s_cur = (s_cur + 1) % PKTS;
+    if ((int32_t)(vif1_completed() - s_pkt_seq[s_cur]) < 0) {   /* (both others still in use) */
+#ifdef AC3_NATIVE_PS2
+        const uint32_t wait_start = prof_now();
+#endif
+        vif1_wait(s_pkt_seq[s_cur]);
+#ifdef AC3_NATIVE_PS2
+        hw_stats.vif_ticks += prof_now() - wait_start;
+        ++hw_stats.packet_waits;
+#endif
+    }
     s_n = 1; s_cnt = 0; s_ref_qw = 0;
 }
 
@@ -374,7 +447,7 @@ static inline __attribute__((always_inline)) void dma_ref(uint32_t arena_bit, co
 static inline void room(int qw)
 {
 #ifdef AC3_NATIVE_PS2
-    if (s_flip_pending) flight_flip_commit(0);
+    if (s_flip_pending && in_vblank()) flight_flip_commit(0);
 #endif
     if (s_n + qw + 4 >= PKT_QW) gsb_flush();
 }
@@ -718,9 +791,14 @@ static struct { int valid, x, y, n, row; TileMask mask; } s_cmemos[CMEMO_N];
 static int s_cmemo_next;
 
 static uint32_t s_state_epoch;
+/* Texture pages, their smaller levels and what they were made from: moves
+ * when one is dropped or replaced, or a tile of the texture area changes. A
+ * place in GS memory found under one value holds under it (vuf_batch). */
+static uint32_t s_page_epoch;
 static inline void tile_changed(int t)
 {
     s_state_epoch++;
+    s_page_epoch += (t & 15) >= 5;
     for (int m = 0; m < TMEMO_N; m++)
         if (s_tmemos[m].valid && in_mask(t, &s_tmemos[m].mask)) s_tmemos[m].valid = 0;
     for (int m = 0; m < CMEMO_N; m++)
@@ -782,6 +860,8 @@ void vram_store(int x, int y, int w, int h, const uint16_t *src, int stride)
         if (texpack_forget) texpack_forget(x, y, w, h);
     }
     vram_store_init();
+    if (s_fr_any && w == 1 && h == 1 && (unsigned)((x & 1023) - 320) < 16u && (unsigned)((y & 511) - 256) < 64u &&
+        fogpal_pixel(x & 1023, y & 511, *src)) return;
     vs_put(x, y, w, h, src, stride);
     uint64_t through = 0;   /* cached pages that take these pixels directly (gs_texcache.c) */
     const int wt = x + w <= 1024 && y + h <= 512 && texcache_write_through_begin(x, y, w, h, &through);

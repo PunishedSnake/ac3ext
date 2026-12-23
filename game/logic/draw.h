@@ -55,6 +55,18 @@ AC3_INLINE void dr_tex(GsPoly *q, u32 uv0_clut, u32 uv1_page, u32 uv2, u32 uv3)
     q->uv[1] = (u16)uv1_page; q->tpage = (u16)(uv1_page >> 16);
     q->uv[2] = (u16)uv2; q->uv[3] = (u16)uv3;
 }
+/* A flat textured quad of the world, projected by its producer
+ * (logic/view_proj.h); only with the picture's draw list (world_quads()). */
+AC3_INLINE GsWorldQuad *dr_world_quad(u32 word, u32 tpage, u32 clut)
+{
+    GsRec *r = gr_add();
+    r->kind = GR_WORLD_QUAD;
+    r->quad.op = (u8)(word >> 24); r->quad.rgb = word & 0xFFFFFFu;
+    r->quad.tpage = (u16)tpage; r->quad.clut = (u16)clut;
+    return &r->quad;
+}
+extern int g_world_quads_on;   /* 0 (native_batch +524288): these effects through the exact GTE and general polygons, as before */
+AC3_INLINE bool world_quads(void) { return g_world_quads_on && g_draw_list && g_own_depth && gte_fast_on; }
 /* A rectangle of its own size (0x60, 0x62: flat; 0x64-0x67 textured) or of
  * a fixed one (0x68 a dot, 0x70 8x8, 0x78 16x16). wh: h << 16 | w. */
 AC3_INLINE GsRect *dr_rect(u32 word, u32 xy, u32 wh)
@@ -62,7 +74,7 @@ AC3_INLINE GsRect *dr_rect(u32 word, u32 xy, u32 wh)
     GsRec *r = gr_add();
     GsRect *t = &r->rect;
     r->kind = GR_RECT;
-    t->op = (u8)(word >> 24); t->pad = 0; t->clut = 0; t->uv = 0;
+    t->op = (u8)(word >> 24); t->pad = 0; t->clut = 0; t->uv = 0; t->z = 0;
     t->rgb = word & 0xFFFFFFu; t->xy = xy;
     t->w = (u16)(wh & 0x3FFu); t->h = (u16)((wh >> 16) & 0x1FFu);
     return t;

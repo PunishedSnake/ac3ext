@@ -80,7 +80,7 @@ int main(int argc, char **argv)
                 const float dx = (float)(gx - 128) * 2048.f + 1024 - x0, dz = (float)(gz - 128) * 2048.f + 1024 - z0;
                 const float ox = dx * c - dz * s, oz = dx * s + dz * c;
                 if (oz < 1800 || oz > (float)g_terrain_near_cut || fabsf(ox) > oz * .72f + 1500) continue;
-                near_vu_tile(id, mem_r32(models + 4 * id), (s32)ox, (s32)-py, (s32)oz);
+                near_vu_tile(id, mem_r32(models + 4 * id), (s32)ox, (s32)-py, (s32)oz, 0);
             }
         near_vu_end(1);
         if (!fr) printf("camera %.0f %.0f %.0f: near records %u bands %u tables %u\n", px, py, pz, s_nn, s_nbands, g_tables);

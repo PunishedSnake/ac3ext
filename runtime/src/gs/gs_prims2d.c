@@ -40,7 +40,7 @@ void gsb_rect_rec(RasterState *rs, const GsRect *t)
         state_note(rs, &p, 1);
     }
     const int zm = entry_zmode();
-    const uint32_t zv = zm ? entry_zval() : 0;
+    const uint32_t zv = !zm ? 0 : t->z ? zval_sz((float)t->z) : entry_zval();
     z_apply(zm);
     uint32_t c = t->rgb;
     uint32_t r = c & 0xFF, g = (c >> 8) & 0xFF, b = (c >> 16) & 0xFF;

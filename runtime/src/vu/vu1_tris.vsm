@@ -11,7 +11,7 @@
 ;                               ADC suppresses the kick on the first two strip vertices.
 ;                               fx and fy are sub-pixel nibbles
 ; VU1 data memory:
-;   0      scale   (sx, sy, zmul, -)
+;   0      scale   (sx, sy, zmul, half: added to U and V, 1/2 where the filter is on)
 ;   1      offset  (ox, oy, zadd, count as an integer)
 ;   2      const   (su, sv, 16, 16384): su, sv the texture's 1/width, 1/height
 ;                                (1/256 for a PS1 page, the image's size for a cached image)
@@ -19,7 +19,7 @@
 ;   4 + 3v output vertex v: ST (S, T, Q), RGBAQ, XYZ2
 ;   436 + 4v input record v
 ; Per vertex: X = ((x 16 + 16384 + fx) sx + ox), Y likewise, Z = Zhi * 256
-; + Zlo, Q = 1/d, S = u su Q, T = v sv Q. Then the packet is
+; + Zlo, Q = 1/d, S = (u + half) su Q, T = (v + half) sv Q. Then the packet is
 ; kicked from address 3.
 		.vu
 		.align 4
@@ -34,6 +34,7 @@ vu1_tris_start:
 	NOP					iaddiu VI03, VI00, 4
 	sub.w VF07, VF00, VF00			NOP
 	sub.w VF19, VF00, VF00			NOP
+	mulaw.xy ACC, VF12, VF10w		NOP	; (half a texel in S and T: ACC holds it all through)
 loop:
 	; two vertices a pass, their chains interleaved (FMAC latency hidden);
 	; an odd count makes one spare vertex past the packet (NLOOP leaves it out)
@@ -53,8 +54,8 @@ loop:
 	itof0.xyz VF16, VF16			NOP
 	mulz.xy VF06, VF02, VF12z		div Q, VF00w, VF04x
 	mulz.xy VF18, VF14, VF12z		NOP
-	mul.xy VF08, VF03, VF12			NOP
-	mul.xy VF20, VF15, VF12			NOP
+	madd.xy VF08, VF03, VF12		NOP
+	madd.xy VF20, VF15, VF12		NOP
 	addw.xy VF06, VF06, VF12w		NOP
 	addw.xy VF18, VF18, VF12w		NOP
 	NOP					waitq

@@ -27,9 +27,6 @@
  * Compiled as part of gs_backend.c; not built on its own.
  */
 
-#define IMG_X0   320                           /* VRAM x of the image's left edge */
-#define IMG_FBW  11                            /* 704 / 64 */
-#define IMG_BLK  (IMG_PAGE * 32)
 
 #define VT_N 32
 static uint16_t s_vt[VT_N][64 * 64] __attribute__((aligned(64)));
@@ -185,6 +182,7 @@ uint16_t vram_px(int x, int y)
 {
     x &= 1023; y &= 511;
     const int t = (y >> 6) * 16 + (x >> 6);
+    if (t == FP_TILE && s_fr_any && x < FP_X + 16 && s_fr[y - FP_Y]) return fogpal_colours(y - FP_Y)[x - FP_X];
     if (!s_vt_of[t] && !img_tile(t) && !fb_backed(t)) return 0;
     return vt_tile(t)[(y & 63) * 64 + (x & 63)];
 }
@@ -194,6 +192,7 @@ uint16_t *vram_px_w(int x, int y)
 {
     x &= 1023; y &= 511;
     const int t = (y >> 6) * 16 + (x >> 6);
+    if (t == FP_TILE && s_fr_any && x < FP_X + 16) fogpal_real(y - FP_Y, y - FP_Y);
     uint16_t *p = vt_tile(t);
     const int s = s_vt_of[t] - 1;
     if (img_tile(t)) s_vt_dirty[s] = 1;
@@ -216,6 +215,7 @@ void vram_read(int x, int y, int w, int h, uint16_t *dst, int stride)
         }
         return;
     }
+    if (s_fr_any && fogpal_read(x, y, w, h, dst, stride)) return;
     for (int ty = y >> 6; ty <= (y + h - 1) >> 6; ty++)
         for (int tx = x >> 6; tx <= (x + w - 1) >> 6; tx++) {
             const int t = ty * 16 + tx;
@@ -293,6 +293,7 @@ static int haze_slot_of(int x, int y);
 static void vs_put_piece(int x, int y, int w, int h, const uint16_t *src, int stride)
 {
     haze_forget(x, y, w, h);
+    if (s_fr_any | s_fp_known) fogpal_written(x, y, w, h);
     if (s_movie && x < 480 && !s_rb_busy) {               /* a 24-bit screen (not the old targets read back as it begins) */
         mov_put(x, y, w, h, src, stride);
         if (x + w <= IMG_X0) return;
@@ -383,12 +384,20 @@ void vram_fill(int x, int y, int w, int h, uint16_t px, const uint16_t gs_only[8
     }
 }
 
+static void vt_flush(void)
+{
+    for (int s = 0; s < VT_N; s++)
+        if (s_vt_dirty[s]) vt_send(s);
+}
+
 /* Software draws changed cached tiles in (x, y, w, h): into the image. */
 void gsb_vram_written(int x, int y, int w, int h)
 {
-    (void)x; (void)y; (void)w; (void)h;
-    for (int s = 0; s < VT_N; s++)
-        if (s_vt_dirty[s]) vt_send(s);
+    if (s_fp_known && w > 0 && h > 0) {               /* (the rows themselves: vram_px_w) */
+        const uint32_t sets = fogpal_sets(x & 1023, y & 511, w, h) & s_fp_known;
+        if (sets) fogpal_drop(sets);
+    }
+    vt_flush();
 }
 
 /* A palette at (x, y), n entries, from the image: TEXCLUT (CSM2) into
@@ -605,6 +614,6 @@ static void vram_store_check(void) {}
 
 static void vram_image_frame(void)
 {
-    gsb_vram_written(0, 0, 1024, 512);
+    vt_flush();
     vram_store_check();
 }

@@ -259,6 +259,7 @@ static int texture_slot_lookup(int tpx, int tpy, int depth)
     for (int k = 0; k < span; k++) {                        /* (the pages the run overlaps go, whole) */
         const TexSlot *q = &s_slots[lru + k];
         if (!q->valid) continue;
+        s_page_epoch++;
         if (q->tpx == -2) { imgc_slot_drop(lru + k); continue; }   /* (the image cache's: its images go) */
         const int h = q->tpx == -1 ? q->head : lru + k;
         const int n = slot_span(s_slots[h].depth);
@@ -381,42 +382,12 @@ static int clut_victim(int wide)
     return best;
 }
 
-/* The palette slot holding the palette at (x, y), n entries (16 or 256). */
-static int clut_row(int x, int y, int n, TileMask *mask)
+/* A slot for a palette not loaded: n colours at col (n 256: read from VRAM
+ * here), written into the palette area. h0: a 16-colour one's place in the
+ * table by colours. */
+static int clut_load(int lru, const uint16_t *col, uint32_t sum, unsigned h0, int x, int y, int n, uint32_t ver)
 {
-    const uint32_t ver = clut_version(x, y, n, mask);
     const int wide = n > 16;
-    int lru = -1;
-    /* A 16-colour palette by its colours: the terrain's fog uploads each
-     * depth band's palettes over the same places every frame, mostly the
-     * same colours each time, so a slot with these colours is used whoever
-     * loaded it (the bands' slots stay loaded). */
-    uint16_t col[16];
-    uint32_t sum = 0;
-    unsigned h0 = 0;
-    if (!wide) {
-        vram_read(x, y, 16, 1, col, 16);
-        for (int k = 0; k < 16; k++) sum = sum * 33u + col[k];
-        h0 = chash_of(sum);
-        for (int i = 0; i < 8; i++) {
-            const int r = s_chash[(h0 + i) & (CHASH_N - 1)] - 1;
-            if (r < 0) break;
-            ClutSlot *c = &s_clut[r];
-            if (c->valid && c->n == 16 && c->sum == sum && !memcmp(c->c, col, sizeof col)) {
-                c->used = ++s_use_clock;
-                return r;
-            }
-        }
-    } else {
-        for (int r = 0; r < CLUT_SLOTS; r += 16) {
-            ClutSlot *c = &s_clut[r];
-            if (c->valid && c->x == x && c->y == y && c->n == n) {
-                if (c->ver == ver) { c->used = ++s_use_clock; return r; }
-                lru = r;
-                break;
-            }
-        }
-    }
     if (lru < 0) lru = clut_victim(wide);
     g_gs_clut_loads++;
     /* what the load overwrites: the row (a 256-colour palette), or the slot
@@ -428,10 +399,11 @@ static int clut_row(int x, int y, int n, TileMask *mask)
         if (s_cmemos[m].valid && s_cmemos[m].row >= first && s_cmemos[m].row < first + count) s_cmemos[m].valid = 0;
     ClutSlot *c = &s_clut[lru];
     c->x = (int16_t)x; c->y = (int16_t)y; c->n = (int16_t)n; c->ver = ver; c->valid = 1; c->used = ++s_use_clock;
-    c->gen = ++s_clut_gen;
+    if (!++s_clut_gen) ++s_clut_gen;
+    c->gen = s_clut_gen;
     if (!wide) {
         c->sum = sum;
-        memcpy(c->c, col, sizeof col);
+        memcpy(c->c, col, sizeof c->c);
         int i = 0;                                            /* into the table: a free or stale entry */
         for (; i < 7; i++) {
             const int r = s_chash[(h0 + i) & (CHASH_N - 1)] - 1;
@@ -441,15 +413,57 @@ static int clut_row(int x, int y, int n, TileMask *mask)
     }
     const int w = wide ? n : 16;
     const int qw = w * 2 / 16;
-    vram_prefetch(x, y, w, 1);
+    if (wide) vram_prefetch(x, y, w, 1);
     image_begin(GS_SET_BITBLTBUF(0, 0, 0, CLUT_BLK, 256 / 64, GS_PSM_16), (lru & 15) * 16, lru >> 4, w, 1, qw);
     uint16_t *d = (uint16_t *)&s_pkt[s_cur][s_n];
     if (wide) vram_read(x, y, w, 1, d, w);
-    else memcpy(d, col, sizeof col);
+    else memcpy(d, col, 32);
     s_n += qw;
     ad(GS_REG_TEXFLUSH, 0);
     s_tex0 = ~0ull;                                          /* CLD=1: reload at the next TEX0 */
     return lru;
+}
+
+/* A 16-colour palette by its colours: the terrain's fog uploads each depth
+ * band's palettes over the same places every frame, mostly the same colours
+ * each time, so a slot with these colours is used whoever loaded it (the
+ * bands' slots stay loaded). (x, y, ver): where they came from. */
+static int clut_by_colours(const uint16_t *col, int x, int y, uint32_t ver)
+{
+    uint32_t sum = 0;
+    for (int k = 0; k < 16; k++) sum = sum * 33u + col[k];
+    const unsigned h0 = chash_of(sum);
+    for (int i = 0; i < 8; i++) {
+        const int r = s_chash[(h0 + i) & (CHASH_N - 1)] - 1;
+        if (r < 0) break;
+        ClutSlot *c = &s_clut[r];
+        if (c->valid && c->n == 16 && c->sum == sum && !memcmp(c->c, col, sizeof c->c)) {
+            c->used = ++s_use_clock;
+            return r;
+        }
+    }
+    return clut_load(-1, col, sum, h0, x, y, 16, ver);
+}
+
+/* The palette slot holding the palette at (x, y), n entries (16 or 256). */
+static int clut_row(int x, int y, int n, TileMask *mask)
+{
+    const uint32_t ver = clut_version(x, y, n, mask);
+    if (n <= 16) {
+        uint16_t col[16] __attribute__((aligned(16)));
+        vram_read(x, y, 16, 1, col, 16);
+        return clut_by_colours(col, x, y, ver);
+    }
+    int lru = -1;
+    for (int r = 0; r < CLUT_SLOTS; r += 16) {
+        ClutSlot *c = &s_clut[r];
+        if (c->valid && c->x == x && c->y == y && c->n == n) {
+            if (c->ver == ver) { c->used = ++s_use_clock; return r; }
+            lru = r;
+            break;
+        }
+    }
+    return clut_load(lru, NULL, 0, 0, x, y, n, ver);
 }
 
 /* Palettes inside one 64x64 tile (all 16-colour ones, most 256-colour ones
@@ -506,6 +520,10 @@ static int clut_row_memo_slow(int x, int y, int n)
  * *texclut, the CLUT buffer (TEX0 CBP) returned. */
 static int clut_ref(int x, int y, int n, uint64_t *texclut)
 {
+    if (x == 320 && s_fr_any && (unsigned)(y - 256) < 64u && n == 16) {   /* (the terrain's fog: gs_fogpal.c) */
+        const int at = fogpal_clut(y, texclut);
+        if (at) return at;
+    }
     const int cbp = vram_image_clut(x, y, n, texclut);
     if (cbp) return cbp;
     *texclut = clut_texclut(clut_row_memo(x, y, n));
@@ -548,6 +566,8 @@ static void texcache_reset(void)
 {
     s_detail_at = -1;
     s_detail_valid = 0;
+    s_page_epoch++;
+    fogpal_reset();
     imgc_layout();
     imgc_reset();
     for (int i = 0; i < TEXC_SLOTS_MAX; i++) s_slots[i].valid = 0;

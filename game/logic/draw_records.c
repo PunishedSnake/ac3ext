@@ -5,6 +5,7 @@
  */
 #include "logic/draw.h"
 
+int g_world_quads_on = 1;       /* (native_batch +524288 off: draw.h) */
 int g_own_depth = 1;            /* 0: depths by position, as before (native_batch +128) */
 u32 g_own_depth_polys, g_entry_depth_polys;   /* (per heartbeat window) */
 

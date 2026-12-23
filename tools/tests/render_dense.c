@@ -146,7 +146,7 @@ static void bands(void)
         for (int i = 0; i < 17; ++i)
             assert((e < s_band_slot[i]) == (s < s_band_slot[i]));
     }
-    assert(near_vu_tile(0, 1, 0, 0, 8000 - 128));
+    assert(near_vu_tile(0, 1, 0, 0, 8000 - 128, 0));
     assert(s_nn == 18 && dirty == 1);
     int seen[64] = {0};
     for (u32 i = 0; i < s_nn; ++i) {
@@ -163,20 +163,20 @@ static void bands(void)
     assert(s_nq < 80 && s_ntile[0][0].quads == (const uint32_t *)s_vq[0]);
     s_nn = s_nq = 0;
     g_near_bands = 0;
-    assert(!near_vu_tile(0, 1, 0, 0, 7872) && !s_nn && !s_nq);
+    assert(!near_vu_tile(0, 1, 0, 0, 7872, 0) && !s_nn && !s_nq);
     g_near_bands = 1;
-    assert(near_vu_tile(0, 1, 0, 0, 12000));
+    assert(near_vu_tile(0, 1, 0, 0, 12000, 0));
     assert(s_nn == 1 && s_ntile[0][0].nq == 64 && !s_nq);
     s_model[0].mat_over = 1;
     g_near_local = 0;
-    assert(!near_vu_tile(0, 1, 0, 0, 7872) && s_nn == 1);
+    assert(!near_vu_tile(0, 1, 0, 0, 7872, 0) && s_nn == 1);
     g_near_local = 1;
     s_nn = 0;
     for (u32 i = 0; i < 64; ++i) {
         s_vq[i][2] = i << 16;
         s_vq[i][8] = 0x100 | (i & 7);
     }
-    assert(near_vu_tile(0, 1, 0, 0, 7872) && s_nn == 18);
+    assert(near_vu_tile(0, 1, 0, 0, 7872, 0) && s_nn == 18);
     for (u32 i = 0; i < s_nn; ++i) {
         FarVuTile *t = &s_ntile[0][i];
         assert(t->local_mats && !t->material_mask);
@@ -187,9 +187,9 @@ static void bands(void)
         }
     }
     s_nn = s_nq = 0;
-    assert(near_vu_tile(0, 1, 0, 0, 12000) && s_ntile[0][0].local_mats);
+    assert(near_vu_tile(0, 1, 0, 0, 12000, 0) && s_ntile[0][0].local_mats);
     s_model[0].nq = 4097;
-    assert(!near_vu_tile(0, 1, 0, 0, 7872) && s_nn == 1);
+    assert(!near_vu_tile(0, 1, 0, 0, 7872, 0) && s_nn == 1);
 }
 
 /* The map's material tables: over random maps every model with no more than
@@ -263,14 +263,16 @@ static void tables(void)
             from[i] = (FarVuTile){ .o = { (float)i, 0, (float)RND(20000) }, .table = (uint16_t)(RND(4) ? 1 + RND(FT_TABLES) : 0) };
             from[i].fade = from[i].o[2] > 12000 ? far_vu_fade(from[i].o[2], 18000) : 0;
         }
-        assert(order_by_table(from, to, n) || n < 3);
+        static u16 key[600], place[600];
+        for (u32 i = 0; i < n; ++i) key[i] = (u16)far_vu_order(&from[i]);
+        order_by_table(key, place, n);
+        for (u32 i = 0; i < n; ++i) to[place[i]] = from[i];
         for (u32 i = 1; i < n && n >= 3; ++i) {
             const u32 a = far_vu_order(&to[i - 1]), b = far_vu_order(&to[i]);
             assert(a < b || (a == b && to[i - 1].o[0] < to[i].o[0]));
             assert(b < FAR_VU_ORDERS);
             if (to[i].fade && to[i - 1].fade) assert(to[i].o[2] < to[i - 1].o[2] + 2048 || (to[i].fade == 4 && to[i - 1].fade == 4) || (to[i].fade == 1 && to[i - 1].fade == 1));
         }
-        if (n >= 3) assert(!order_by_table(to, from, n));
     }
     #undef RND
     memset(map_models, 0, sizeof map_models);
@@ -306,7 +308,7 @@ static void second_view(void)
     s_model[0].nq = 64; s_model[0].mat_over = 0;
     s_nbuf = 0; s_nn = s_nq = 0; s_nq_end = NQ_MAX; s_nlive = 1;
     s_nview_ot = 0x80030000u; s_nview_tick = 77;
-    assert(near_vu_tile(0, 1, 0, 0, 7872));
+    assert(near_vu_tile(0, 1, 0, 0, 7872, 0));
     const u32 n = s_nn, q = s_nq;
     s_nlive = 0;
     s_nq_end = (q + 80) & ~3u;                       /* (the tail) */
@@ -315,14 +317,14 @@ static void second_view(void)
     mem_w32(world + 12, 78); assert(!near_vu_begin()); mem_w32(world + 12, 77);
     mem_w32(world + 16, 0x80034000u); assert(!near_vu_begin()); mem_w32(world + 16, 0x80030000u);
     assert(near_vu_begin() && s_nlive && s_nn == n && s_nq == q);
-    assert(near_vu_tile(0, 1, 0, 0, 7872) && s_nn == 2 * n && s_nq <= s_nq_end);
+    assert(near_vu_tile(0, 1, 0, 0, 7872, 0) && s_nn == 2 * n && s_nq <= s_nq_end);
     for (u32 i = 0; i < n; ++i) {
         assert(s_nslot[0][n + i] == (s_nslot[0][i] | NEAR_PLAIN));
         assert(s_ntile[0][n + i].nq == s_ntile[0][i].nq);
         assert(!memcmp(s_ntile[0][n + i].quads, s_ntile[0][i].quads, 4u * FAR_VU_QUAD_WORDS * s_ntile[0][i].nq));
     }
     const u32 spills = g_quad_spills, full = s_nq;
-    assert(!near_vu_tile(0, 1, 0, 0, 7872) && g_quad_spills == spills + 1 && s_nq == full && s_nn == 2 * n);
+    assert(!near_vu_tile(0, 1, 0, 0, 7872, 0) && g_quad_spills == spills + 1 && s_nq == full && s_nn == 2 * n);
     g_second_view = 0; s_nq_end = NQ_MAX; s_nlive = 0; s_nn = s_nq = 0;
 }
 

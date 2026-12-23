@@ -3,12 +3,53 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/draw.h"
+#include "logic/view_proj.h"
 
 /* 8008D9F4 */
 #ifdef AC3_TEST_SCRIPT
 u32 g_cloud_samples, g_cloud_clipped;
 #endif
 static inline u16 cloud_z(u32 sz) { return (u16)AC3_MIN(2 * sz, 65535u); }
+/* One layer's clouds projected here (the rules are cloud()'s below; the
+ * corners differ by the view's X and Z columns alone). */
+static u32 cloud_layer_native(u32 layer, u32 count, u32 colour, u32 page, s32 camera_x, s32 camera_z, u32 height, u32 slope, u32 packet)
+{
+    ViewProj p;
+    view_proj(&p);
+    const u32 *sample = (const u32 *)(const void *)mem_ptr(mem_r32(0x800BCF90u), 4u * count);
+    const u32 table = mem_r32(G_SCRATCH);
+    const u32 mean = gte_cfc2(30);                       /* (ZSF4: the entry of four depths) */
+    for (u32 n = count; n; --n, height += slope) {
+        const u32 noise = *sample++;
+        const float x = (float)(s32)(((noise - (u32)camera_x) & 0x7fffu) - 0x4000u);
+        const float z = (float)(s32)((((noise >> 16) - (u32)camera_z) & 0x7fffu) - 0x4000u);
+        const float y = (float)(s16)height;
+        float a[3];
+        ViewPoint c[4];
+        view_at(&p, x, y, z, a);
+        if (!view_screen(&p, a, &c[0]) || AC3_ABS(c[0].x >> 4) >= 241 || AC3_ABS(c[0].y >> 4) >= 201) continue;
+        const float dx = (float)(1365 + 16 * (n & 15u)), wide = (float)(618 + 16 * (n & 7u)), dz = (n & 1u) ? -wide : wide;
+        const float b[3] = { a[0] + p.r[0][0] * dx, a[1] + p.r[1][0] * dx, a[2] + p.r[2][0] * dx };
+        const float az[3] = { p.r[0][2] * dz, p.r[1][2] * dz, p.r[2][2] * dz };
+        const float d[3] = { a[0] + az[0], a[1] + az[1], a[2] + az[2] }, e[3] = { b[0] + az[0], b[1] + az[1], b[2] + az[2] };
+        if (!view_screen(&p, b, &c[1]) || !view_screen(&p, d, &c[2]) || !view_screen(&p, e, &c[3])) continue;
+        u32 depth = ((u32)(c[0].z + c[1].z + c[2].z + c[3].z) * (mean & 0xFFFFu)) >> 12, word = colour;
+        if (depth >= 557) depth = effect_slot(depth);
+        else {
+            if (depth < 300) continue;
+            word = depth_colour(colour, 0, 0, 0, (s32)(556 - depth) << 4);
+        }
+        const u32 u = depth < 1536 ? (n & 3u) << 6 : 0x2000u | (n & 3u) << 5;
+        const u32 across = depth < 1536 ? 63 : 31, down = depth < 1536 ? 0x1F00u : 0x0F00u;
+        const u32 run = gr_pos();
+        GsWorldQuad *q = dr_world_quad(0x2E000000u | (word & 0xFFFFFFu), page, 0x4DD6u + (layer << 6) + ((s32)height > 0 ? 128u : 0u));
+        for (int i = 0; i < 4; ++i) { q->x[i] = c[i].x; q->y[i] = c[i].y; q->z[i] = cloud_z((u32)c[i].z); }
+        q->uv[0] = (u16)u; q->uv[1] = (u16)(u + across); q->uv[2] = (u16)(u | down); q->uv[3] = (u16)((u + across) | down);
+        packet = dr_link(table + 4 * depth, run, packet);
+    }
+    return packet;
+}
+
 u32 draw_cloud_layers(void)
 {
     
@@ -50,6 +91,10 @@ u32 draw_cloud_layers(void)
         gte_mtc2(6, colour);
         mem_w32(kWork + 40, colour);
         const u32 count = mem_r32(kWork + kCounts + 4 * layer);
+        if (world_quads()) {
+            packet = cloud_layer_native(layer, count, colour & 0xFFFFFFu, page, camera_x, camera_z, height, mem_r32(kWork + kSlopes + 4 * layer), packet);
+            continue;
+        }
         const u32 samples = mem_r32(0x800BCF90u);
         for (u32 n = count, sample = samples; n; --n, sample += 4) {
     void cloud(void) {

@@ -200,8 +200,50 @@ static void sound_off(const char *why)
  * sceSdVoiceTrans refuses (-1) while the channel is still busy; the status
  * is polled without libsd's wait flag (which spins on the IOP until the
  * completion interrupt) -- it answers 1 once the transfer has finished. */
+/* Uploads nobody waits for (the XA voices' sectors): a queue, each started
+ * once the one before it has ended, looked at once a field and when another
+ * comes. Every step of an upload is a round trip to the IOP of 0.1 to 0.3
+ * ms, and a stereo sector took ten of them with a wait at the end of each
+ * piece: 2.4 ms a picture (docs/SPEED_AUDIT.md). The pieces wait in slots of
+ * the IOP buffer, taken in turn. g_sound_queue 0 (native_batch +131072):
+ * each upload waited for, as before. */
+int g_sound_queue = 1;
+#define UPQ 8u
+#define UPQ_SLOT 4608u                  /* a mono sector and its guard */
+_Static_assert((UPQ + 2u) * UPQ_SLOT <= UPLOAD_CHUNK, "the queue's slots in the IOP buffer");
+static struct { const void *src; u32 addr, bytes; } upq[UPQ];
+static u32 upq_w, upq_r, upq_slot;
+static int upq_busy;                    /* one is under way */
+static void upload_pump(int all)
+{
+    const u32 start = ticks();
+    while (upq_busy || upq_r != upq_w) {
+        if (ticks() - start > TRANS_TIMEOUT_MS * TICKS_PER_MS) {
+            sound_off("sound RAM upload did not finish");
+            upq_busy = 0; upq_r = upq_w;
+            return;
+        }
+        if (upq_busy && sceSdRemote(1, rSdVoiceTransStatus, UPLOAD_DMA, 0) == 1) upq_busy = 0;
+        if (!upq_busy && upq_r != upq_w) {
+            const u32 i = upq_r % UPQ;
+            if (sceSdRemote(1, rSdVoiceTrans, UPLOAD_DMA, SD_TRANS_WRITE | SD_TRANS_MODE_DMA, upq[i].src, upq[i].addr, upq[i].bytes) >= 0) {
+                upq_busy = 1;
+                upq_r++;
+            }
+        }
+        if (!all) return;
+    }
+}
+static void upload_queue(const void *iop_src, u32 spu_addr, u32 bytes)
+{
+    upq[upq_w % UPQ].src = iop_src; upq[upq_w % UPQ].addr = spu_addr; upq[upq_w % UPQ].bytes = bytes;
+    upq_w++;
+    upload_pump(0);
+}
+
 static int voice_upload(const void *iop_src, u32 spu_addr, u32 bytes)
 {
+    upload_pump(1);
     const u32 start = ticks();
     while (sceSdRemote(1, rSdVoiceTrans, UPLOAD_DMA, SD_TRANS_WRITE | SD_TRANS_MODE_DMA, iop_src, spu_addr, bytes) < 0) {
         if (ticks() - start > TRANS_TIMEOUT_MS * TICKS_PER_MS) {
@@ -250,6 +292,7 @@ void snd_hw_ram_write(u32 addr, u32 size)
         u32 n = end - a < UPLOAD_CHUNK ? end - a : UPLOAD_CHUNK;
         memcpy(upload, ram + a, n);
         SyncDCache(upload, upload + n);
+        upload_pump(1);                 /* (its pieces lie in the same buffer) */
         sceSdTransToIOP(upload, iop_buffer, n, 1);
         if (voice_upload(iop_buffer, sound_address(a), n) < 0)
             return;
@@ -308,6 +351,7 @@ static void clear_effect_area(int mode)
     u32 zeros = bytes < UPLOAD_CHUNK ? bytes : UPLOAD_CHUNK;
     memset(upload, 0, zeros);
     SyncDCache(upload, upload + zeros);
+    upload_pump(1);
     sceSdTransToIOP(upload, iop_buffer, zeros, 1);
     for (u32 a = EFFECT_END + 1u - bytes; a <= EFFECT_END; ) {
         u32 n = EFFECT_END + 1u - a < zeros ? EFFECT_END + 1u - a : zeros;
@@ -665,7 +709,7 @@ static struct {
     s16 cd_vol[2];   /* the CD input volume (0..0x7FFF), 0 if not mixed */
     s16 master[2];   /* core 0 master volume, direct (0..0x3FFF) */
 } xv = { .cd_vol = { 0x7FFF, 0x7FFF }, .master = { 0x3FFF, 0x3FFF } };
-static u8 xa_stage[XA_SECTOR_BLKS * 2u * 16u] __attribute__((aligned(64)));
+static u8 xa_stage[XA_SECTOR_BLKS * 4u * 16u] __attribute__((aligned(64)));   /* (a mono sector and the guard) */
 
 static void xa_voice_volumes(void)
 {
@@ -712,6 +756,7 @@ static int xa_put(int ch, const u8 *blocks, u32 n, u32 w)
         xa_stage[i * 16u + 1] = b == 0 ? 0x04 : b == XA_RING_BLKS - 1 ? 0x03 : 0x00;
     }
     SyncDCache(xa_stage, xa_stage + n * 16u);
+    upload_pump(1);
     sceSdTransToIOP(xa_stage, iop_buffer, n * 16u, 1);
     return voice_upload(iop_buffer, XA_BASE + (u32)ch * XA_RING_BYTES + w * 16u, n * 16u);
 }
@@ -751,6 +796,34 @@ static int xa_append(const u8 *blocks, int stereo, int silent)
         xv.w = (xv.w + XA_SECTOR_BLKS) % XA_RING_BLKS;
     }
     return 0;
+}
+
+/* A sector and the guard after it, one upload a channel, queued: they lie
+ * together but where the ring ends (0 there: the caller sends them apart). */
+static int xa_append_guarded(const u8 *blocks, int stereo, int silent)
+{
+    const u32 n = stereo ? XA_SECTOR_BLKS : 2u * XA_SECTOR_BLKS, all = n + XA_LEAD_MIN;
+    if (!g_sound_queue || xv.w + all > XA_RING_BLKS) return 0;
+    const u8 *slot = NULL;
+    for (int ch = 0; ch < 2; ch++) {
+        if (ch == 0 || stereo) {                      /* (mono: both from the one piece) */
+            if (silent) memset(xa_stage, 0, n * 16u);
+            else memcpy(xa_stage, blocks + (stereo ? (u32)ch * XA_SECTOR_BLKS * 16u : 0), n * 16u);
+            memset(xa_stage + n * 16u, 0, XA_LEAD_MIN * 16u);
+            for (u32 i = 0; i < all; i++) {           /* the ring's loop flags */
+                const u32 b = xv.w + i;
+                xa_stage[i * 16u + 1] = b == 0 ? 0x04 : b == XA_RING_BLKS - 1 ? 0x03 : 0x00;
+            }
+            SyncDCache(xa_stage, xa_stage + all * 16u);
+            /* its slot must be free: at most UPQ pieces wait and one is under way */
+            if (upq_w - upq_r > UPQ - 3u) upload_pump(1);
+            slot = (const u8 *)iop_buffer + (upq_slot++ % (UPQ + 2u)) * UPQ_SLOT;
+            sceSdTransToIOP(xa_stage, (void *)slot, all * 16u, 1);
+        }
+        upload_queue(slot, XA_BASE + (u32)ch * XA_RING_BYTES + xv.w * 16u, all * 16u);
+    }
+    xv.w = (xv.w + n) % XA_RING_BLKS;
+    return 1;
 }
 
 int xa_voice_sector(const u8 *blocks, int stereo, u32 rate, int silent)
@@ -803,9 +876,11 @@ int xa_voice_sector(const u8 *blocks, int stereo, u32 rate, int silent)
         xv.drops++;
         return 1;
     }
-    if (xa_append(blocks, stereo, silent) < 0)
-        return 0;
-    xa_guard();
+    if (!xa_append_guarded(blocks, stereo, silent)) {
+        if (xa_append(blocks, stereo, silent) < 0)
+            return 0;
+        xa_guard();
+    }
     if (!silent)
         xv.idle = 0;
     xv.sectors++;
@@ -839,12 +914,14 @@ void xa_voice_service(void)
 {
     if (!ready || !xv.on)
         return;
+    upload_pump(0);
     if (++xv.idle > XA_IDLE_FIELDS) {
         xa_voice_stop();
         return;
     }
     if (!xv.keyed) {
         if (xv.start_in && --xv.start_in) return;
+        upload_pump(1);                 /* (what the voices start on is there) */
         set_switch(SD_CORE_1 | SD_SWITCH_KON, 3);
         spu2_flush();
         xv.keyed = 1;

@@ -1,0 +1,541 @@
+; runtime/src/vu/vu1_clip.vsm - VU1 microprogram: the terrain tiles that
+; reach behind the camera or past the GS's coordinate range
+; (runtime/src/gs/gs_vu1_far.c).
+;
+; It takes a tile exactly as vu1_far.vsm does (same addresses, same counts,
+; same materials) and draws the same quads the same way: the operations that
+; place, light and texture a corner are that program's, in its order, so a
+; tile of this program meets its neighbours of the other one to the bit.
+; What it adds: a quad that leaves the range is cut, as its two triangles.
+;
+; The four sides of the cut are the edges of the GS's own range (a thousand
+; pixels and more beyond the picture), in front of the division: a corner is
+; inside where vx A + vz (B - lo) >= 0 and so on, which no point behind the
+; camera is for all four. So no cut is ever seen, an edge two quads share is
+; cut at the same point for both, and there is no near plane to choose.
+; Texture coordinates are cut in space; colours along the screen, as the GS
+; would have mixed them over the uncut edge (weights 1/z; a corner behind the
+; camera has none): a quad's shading does not jump when its cut begins.
+;
+; VU1 data memory: as vu1_far.vsm, and
+;   584    (A, -A, C, -C): GS X = vx / vz A + B, Y = vy / vz C + D
+;   585    (B - lo, hi - B, D - lo, hi - D), the range
+;   586    the same for the picture's scissor: quads wholly outside go first
+;   587    (sx, sy, bias x, bias y): the grid's sixteenths to the target
+;   588    (1/2, 65520, -, -)
+;   589.x  the output bank being filled
+;   613, 792   two output banks of 179 qwords, kicked in turn
+;   971, 992   a polygon and the next: 7 corners of (x y z u) (r g b v) (the
+;              four distances, turned by one at every side)
+;   1013   the quad's second triangle
+; A chunk here is 20 quads at most (the constants lie where the last lie).
+;
+; Mode (4.z): 1 the next chunk of the tile whose corners are here, else its
+; corners first.
+		.vu
+		.align 4
+		.global	vu1_clip_start
+		.global	vu1_clip_end
+vu1_clip_start:
+	NOP					ilw.y VI01, 4(VI00)
+	NOP					ilw.z VI06, 4(VI00)
+	NOP					ilw.x VI07, 4(VI00)
+	NOP					lq VF01, 584(VI00)
+	NOP					lq VF02, 585(VI00)
+	NOP					lq VF03, 586(VI00)
+	NOP					lq VF04, 5(VI00)
+	NOP					lq VF05, 587(VI00)
+	NOP					lq VF06, 9(VI00)
+	NOP					lq VF07, 11(VI00)
+	NOP					lq VF31, 588(VI00)
+	NOP					lq VF30, 12(VI00)
+	NOP					iaddiu VI08, VI00, 1
+	NOP					NOP
+	NOP					ibeq VI06, VI08, quads
+	NOP					NOP
+; ---- the corners into view space, in place ----
+	NOP					lq VF10, 0(VI00)
+	NOP					lq VF11, 1(VI00)
+	NOP					lq VF12, 2(VI00)
+	NOP					lq VF13, 3(VI00)
+	NOP					iaddiu VI02, VI00, 141
+	NOP					lq VF14, 141(VI00)
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+tloop:
+	mulax.xyz ACC, VF10, VF14x		isubiu VI07, VI07, 1
+	madday.xyz ACC, VF11, VF14y		NOP
+	maddaz.xyz ACC, VF12, VF14z		lq VF14, 1(VI02)
+	maddw.xyz VF15, VF13, VF00w		iaddiu VI02, VI02, 1
+	NOP					NOP
+	NOP					NOP
+	NOP					ibne VI07, VI00, tloop
+	NOP					sq.xyz VF15, -1(VI02)
+quads:
+	NOP					iaddiu VI02, VI00, 397
+	NOP					ibeq VI01, VI00, done
+	NOP					NOP
+	NOP					iaddiu VI03, VI00, 613
+	NOP					iaddiu VI04, VI00, 613
+	NOP					iaddiu VI05, VI00, 0x7fff
+	NOP					isw.x VI04, 589(VI00)
+qloop:
+; room for the longest quad (two triangles of 7 corners, twice with GROUND
+; DETAIL, and two closing tags)? else the bank goes and the other one starts
+	NOP					ilw.x VI06, 589(VI00)
+	NOP					iaddiu VI07, VI00, 89
+	NOP					NOP
+	NOP					NOP
+	NOP					isub VI08, VI03, VI06
+	NOP					isub VI08, VI08, VI07
+	NOP					NOP
+	NOP					iblez VI08, room
+	NOP					NOP
+	NOP					ibeq VI03, VI04, turn
+	NOP					NOP
+	NOP					sq VF30, 0(VI03)
+	NOP					NOP
+	NOP					xgkick VI04
+turn:
+	NOP					iaddiu VI07, VI00, 1405
+	NOP					isub VI03, VI07, VI06
+	NOP					iadd VI04, VI03, VI00
+	NOP					isw.x VI03, 589(VI00)
+room:
+	NOP					ilw.x VI06, 0(VI02)
+	NOP					ilw.y VI07, 0(VI02)
+	NOP					ilw.z VI08, 0(VI02)
+	NOP					ilw.w VI10, 0(VI02)
+	NOP					lq.xyz VF08, 141(VI06)
+	NOP					lq.xyz VF09, 141(VI07)
+	NOP					lq.xyz VF10, 141(VI08)
+	NOP					lq.xyz VF11, 141(VI10)
+; each corner's distances to the range's sides and to the picture's
+	mulax.xy ACC, VF01, VF08x		NOP
+	mulay.zw ACC, VF01, VF08y		NOP
+	maddz VF16, VF02, VF08z			NOP
+	maddz VF20, VF03, VF08z			NOP
+	mulax.xy ACC, VF01, VF09x		NOP
+	mulay.zw ACC, VF01, VF09y		NOP
+	maddz VF17, VF02, VF09z			NOP
+	maddz VF21, VF03, VF09z			NOP
+	mulax.xy ACC, VF01, VF10x		NOP
+	mulay.zw ACC, VF01, VF10y		NOP
+	maddz VF18, VF02, VF10z			NOP
+	maddz VF22, VF03, VF10z			NOP
+	mulax.xy ACC, VF01, VF11x		NOP
+	mulay.zw ACC, VF01, VF11y		NOP
+	maddz VF19, VF02, VF11z			NOP
+	maddz VF23, VF03, VF11z			NOP
+; facing: the triangles 0 1 2 and 3 1 2 by v . (edge x edge), which has the
+; sign of the area on the screen and needs no corner in front of the camera.
+; By the edges, not v0 . (v1 x v2): a triangle's record repeats its third
+; corner, and the area of that nothing must be exactly 0, not rounding (such
+; a triangle, seen from behind, came and went over the whole picture)
+	sub.xyz VF12, VF09, VF08		NOP
+	sub.xyz VF13, VF10, VF08		NOP
+	sub.xyz VF14, VF09, VF11		NOP
+	sub.xyz VF15, VF10, VF11		NOP
+	max VF20, VF20, VF21			NOP
+	opmula.xyz ACC, VF12, VF13		NOP
+	opmsub.xyz VF26, VF13, VF12		NOP
+	opmula.xyz ACC, VF14, VF15		NOP
+	opmsub.xyz VF29, VF15, VF14		NOP
+	max VF22, VF22, VF23			NOP
+	mini VF24, VF16, VF17			NOP
+	mul.xyz VF27, VF08, VF26		NOP
+	mini VF25, VF18, VF19			NOP
+	mul.xyz VF28, VF11, VF29		NOP
+	max VF20, VF20, VF22			NOP
+	addy.x VF27, VF27, VF27y		NOP
+	NOP					NOP
+	addy.x VF28, VF28, VF28y		NOP
+	mini VF24, VF24, VF25			NOP
+	addz.x VF27, VF27, VF27z		NOP
+	NOP					NOP
+	addz.x VF28, VF28, VF28z		NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	sub.x VF28, VF00, VF28			NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	max.x VF27, VF27, VF28			NOP
+	NOP					iaddiu VI06, VI00, 0xF0
+	NOP					iaddiu VI07, VI00, 0x88
+	NOP					iaddiu VI13, VI00, 0xF0
+; (no stalls from here to the last fmand: the flags are read by the clock)
+	addx VF20, VF20, VF00x			NOP
+	addx.x VF27, VF27, VF00x		NOP
+	addx VF24, VF24, VF00x			NOP
+	NOP					NOP
+	NOP					fmand VI06, VI06
+	NOP					fmand VI07, VI07
+	NOP					fmand VI13, VI13
+	NOP					ior VI06, VI06, VI07
+	NOP					NOP
+	NOP					ibne VI06, VI00, next
+	NOP					NOP
+; the quad is drawn: its material, if it is not the last one's
+	NOP					ilw.x VI10, 8(VI02)
+	NOP					ilw.w VI09, 4(VI00)
+	NOP					iaddiu VI06, VI00, 15
+	NOP					NOP
+	NOP					iand VI09, VI09, VI06
+	NOP					iadd VI10, VI10, VI09
+	NOP					NOP
+	NOP					ibeq VI10, VI05, same
+	NOP					NOP
+	NOP					ibeq VI03, VI04, nochunk
+	NOP					NOP
+	NOP					sq VF30, 0(VI03)
+	NOP					iaddiu VI03, VI03, 1
+	NOP					xgkick VI04
+nochunk:
+	NOP					iadd VI12, VI10, VI10
+	NOP					iadd VI12, VI12, VI12
+	NOP					iadd VI12, VI12, VI12
+	NOP					iaddiu VI12, VI12, 13
+	NOP					xgkick VI12
+	NOP					iaddiu VI14, VI12, 7
+	NOP					iadd VI05, VI10, VI00
+	NOP					iadd VI04, VI03, VI00
+same:
+	NOP					lq VF12, 4(VI02)
+	NOP					lq VF13, 5(VI02)
+	NOP					lq VF14, 6(VI02)
+	NOP					lq VF15, 7(VI02)
+	itof0 VF12, VF12			lq VF20, 1(VI02)
+	itof0 VF13, VF13			lq VF21, 2(VI02)
+	itof0 VF14, VF14			lq VF22, 3(VI02)
+	itof0 VF15, VF15			ilw.y VI06, 8(VI02)
+	itof0 VF20, VF20			lq VF24, 7(VI00)
+	itof0 VF21, VF21			lq VF25, 6(VI00)
+	itof0 VF22, VF22			NOP
+	NOP					lq VF23, 141(VI06)
+	mulx.w VF08, VF00, VF20x		NOP
+	mulx.w VF09, VF00, VF21x		NOP
+	mulx.w VF10, VF00, VF22x		NOP
+	mulz.w VF11, VF00, VF22z		NOP
+	maxw.z VF23, VF23, VF00w		NOP
+	muly.w VF12, VF00, VF20y		NOP
+	muly.w VF13, VF00, VF21y		NOP
+	muly.w VF14, VF00, VF22y		NOP
+	mulw.w VF15, VF00, VF22w		div Q, VF00w, VF23z
+; the depth cue, from the quad's cue corner (at 1 in front of the camera
+; where it lies nearer or behind: the GTE's division saturates there too)
+	NOP					waitq
+	mulq.x VF26, VF24, Q			NOP
+	miniy.x VF26, VF26, VF24y		NOP
+	mulz.x VF26, VF26, VF24z		NOP
+	addw.x VF26, VF26, VF24w		NOP
+	maxx.x VF26, VF26, VF00x		NOP
+	miniz.x VF26, VF26, VF06z		NOP
+	mulw.x VF27, VF26, VF25w		NOP
+	mulx.xyz VF28, VF25, VF26x		NOP
+	mulx.xyz VF20, VF12, VF27x		NOP
+	mulx.xyz VF21, VF13, VF27x		NOP
+	mulx.xyz VF22, VF14, VF27x		NOP
+	mulx.xyz VF23, VF15, VF27x		NOP
+	sub.xyz VF12, VF12, VF20		NOP
+	sub.xyz VF13, VF13, VF21		NOP
+	sub.xyz VF14, VF14, VF22		NOP
+	sub.xyz VF15, VF15, VF23		NOP
+	add.xyz VF12, VF12, VF28		NOP
+	add.xyz VF13, VF13, VF28		NOP
+	add.xyz VF14, VF14, VF28		NOP
+	add.xyz VF15, VF15, VF28		NOP
+	maxx.xyz VF12, VF12, VF00x		NOP
+	maxx.xyz VF13, VF13, VF00x		NOP
+	maxx.xyz VF14, VF14, VF00x		NOP
+	maxx.xyz VF15, VF15, VF00x		NOP
+	miniw.xyz VF12, VF12, VF06w		NOP
+	miniw.xyz VF13, VF13, VF06w		ibne VI13, VI00, cutquad
+	miniw.xyz VF14, VF14, VF06w		NOP
+	miniw.xyz VF15, VF15, VF06w		NOP
+; whole: around it from corner 0 so that the strip is 0 1 2 3
+	NOP					sq VF08, 971(VI00)
+	NOP					sq VF12, 972(VI00)
+	NOP					sq VF10, 974(VI00)
+	NOP					sq VF14, 975(VI00)
+	NOP					sq VF11, 977(VI00)
+	NOP					sq VF15, 978(VI00)
+	NOP					sq VF09, 980(VI00)
+	NOP					sq VF13, 981(VI00)
+	NOP					bal VI15, emit
+	NOP					iaddiu VI08, VI00, 4
+	NOP					b next
+	NOP					NOP
+cutquad:
+	miniw.xyz VF15, VF15, VF06w		sq VF08, 971(VI00)
+	NOP					sq VF12, 972(VI00)
+	NOP					sq VF16, 973(VI00)
+	NOP					sq VF09, 974(VI00)
+	NOP					sq VF13, 975(VI00)
+	NOP					sq VF17, 976(VI00)
+	NOP					sq VF10, 977(VI00)
+	NOP					sq VF14, 978(VI00)
+	NOP					sq VF18, 979(VI00)
+	NOP					sq VF09, 1013(VI00)
+	NOP					sq VF13, 1014(VI00)
+	NOP					sq VF17, 1015(VI00)
+	NOP					sq VF11, 1016(VI00)
+	NOP					sq VF15, 1017(VI00)
+	NOP					sq VF19, 1018(VI00)
+	NOP					sq VF10, 1019(VI00)
+	NOP					sq VF14, 1020(VI00)
+	NOP					bal VI15, cut
+	NOP					sq VF18, 1021(VI00)
+	NOP					lq VF08, 1013(VI00)
+	NOP					lq VF09, 1014(VI00)
+	NOP					lq VF10, 1015(VI00)
+	NOP					lq VF11, 1016(VI00)
+	NOP					lq VF12, 1017(VI00)
+	NOP					lq VF13, 1018(VI00)
+	NOP					lq VF14, 1019(VI00)
+	NOP					lq VF15, 1020(VI00)
+	NOP					lq VF16, 1021(VI00)
+	NOP					sq VF08, 971(VI00)
+	NOP					sq VF09, 972(VI00)
+	NOP					sq VF10, 973(VI00)
+	NOP					sq VF11, 974(VI00)
+	NOP					sq VF12, 975(VI00)
+	NOP					sq VF13, 976(VI00)
+	NOP					sq VF14, 977(VI00)
+	NOP					sq VF15, 978(VI00)
+	NOP					bal VI15, cut
+	NOP					sq VF16, 979(VI00)
+next:
+	NOP					iaddiu VI02, VI02, 9
+	NOP					isubiu VI01, VI01, 1
+	NOP					NOP
+	NOP					ibne VI01, VI00, qloop
+	NOP					NOP
+	NOP					ibeq VI03, VI04, done
+	NOP					NOP
+	NOP					sq VF30, 0(VI03)
+	NOP					NOP
+	NOP					xgkick VI04
+done:
+	NOP[E]					NOP
+	NOP					NOP
+; ---- the triangle at 971 cut to the range, then drawn (back to VI15) ----
+cut:
+	NOP					iaddiu VI10, VI00, 971
+	NOP					iaddiu VI11, VI00, 992
+	NOP					iaddiu VI08, VI00, 980
+	NOP					iaddiu VI07, VI00, 4
+side:
+	NOP					lq VF11, -1(VI08)
+	NOP					lq VF09, -3(VI08)
+	NOP					lq VF10, -2(VI08)
+	NOP					iaddiu VI13, VI00, 0x80
+	addx.x VF15, VF11, VF00x		iadd VI06, VI10, VI00
+	NOP					iadd VI12, VI11, VI00
+	NOP					NOP
+	NOP					NOP
+	NOP					fmand VI13, VI13
+corner:
+	NOP					lq VF12, 0(VI06)
+	NOP					lq VF13, 1(VI06)
+	NOP					lq VF14, 2(VI06)
+	NOP					iaddiu VI06, VI06, 3
+	NOP					iaddiu VI09, VI00, 0x80
+	NOP					NOP
+	addx.x VF15, VF14, VF00x		NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					fmand VI09, VI09
+	NOP					NOP
+	NOP					ibeq VI09, VI13, kept
+	NOP					NOP
+; the edge crosses the side: always from its inner end, whichever way round
+; this quad goes, so the neighbour gets the same point
+	NOP					ibne VI13, VI00, inward
+	NOP					NOP
+	NOP					move VF16, VF09
+	NOP					move VF17, VF10
+	NOP					move VF18, VF11
+	NOP					move VF19, VF12
+	NOP					move VF20, VF13
+	NOP					b meet
+	NOP					move VF21, VF14
+inward:
+	NOP					move VF16, VF12
+	NOP					move VF17, VF13
+	NOP					move VF18, VF14
+	NOP					move VF19, VF09
+	NOP					move VF20, VF10
+	NOP					move VF21, VF11
+meet:
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	sub.x VF22, VF18, VF21			NOP
+	sub VF23, VF19, VF16			NOP
+	sub.w VF24, VF20, VF17			NOP
+	sub VF25, VF21, VF18			NOP
+	maxx.z VF26, VF16, VF00x		div Q, VF18x, VF22x
+	maxx.z VF27, VF19, VF00x		NOP
+	NOP					waitq
+	mulaw ACC, VF16, VF00w			NOP
+	maddq VF16, VF23, Q			NOP
+	mulaw.w ACC, VF17, VF00w		NOP
+	maddq.w VF28, VF24, Q			NOP
+	mulaw ACC, VF18, VF00w			NOP
+	maddq VF29, VF25, Q			NOP
+	mulq.z VF27, VF27, Q			NOP
+	mulq.z VF22, VF26, Q			NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	sub.z VF26, VF26, VF22			NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	add.z VF22, VF26, VF27			NOP
+	mulaz.xyz ACC, VF17, VF26z		NOP
+	maddz.xyz VF28, VF20, VF27z		NOP
+	NOP					NOP
+	NOP					div Q, VF00w, VF22z
+	NOP					mr32 VF29, VF29
+	NOP					waitq
+	mulq.xyz VF28, VF28, Q			sq VF16, 0(VI12)
+	NOP					NOP
+	NOP					NOP
+	NOP					sq VF29, 2(VI12)
+	NOP					sq VF28, 1(VI12)
+	NOP					iaddiu VI12, VI12, 3
+kept:
+	NOP					ibne VI09, VI00, left
+	NOP					mr32 VF15, VF14
+	NOP					sq VF12, 0(VI12)
+	NOP					sq VF13, 1(VI12)
+	NOP					NOP
+	NOP					sq VF15, 2(VI12)
+	NOP					iaddiu VI12, VI12, 3
+left:
+	NOP					move VF09, VF12
+	NOP					move VF10, VF13
+	NOP					move VF11, VF14
+	NOP					ibne VI06, VI08, corner
+	NOP					iadd VI13, VI09, VI00
+	NOP					iadd VI08, VI12, VI00
+	NOP					iadd VI12, VI10, VI00
+	NOP					iadd VI10, VI11, VI00
+	NOP					iadd VI11, VI12, VI00
+	NOP					isubiu VI07, VI07, 1
+	NOP					ibeq VI08, VI10, gone
+	NOP					NOP
+	NOP					ibne VI07, VI00, side
+	NOP					NOP
+; (four sides: the last list is the one at 971) how many corners
+	NOP					iadd VI06, VI08, VI00
+	NOP					iaddiu VI07, VI00, 971
+	NOP					iaddiu VI08, VI00, 0
+count:
+	NOP					isubiu VI06, VI06, 3
+	NOP					iaddiu VI08, VI08, 1
+	NOP					ibne VI06, VI07, count
+	NOP					NOP
+; ---- the polygon at 971 of VI08 corners as a strip: 0, last, 1, last - 1 ... ----
+emit:
+	mulx.w VF26, VF00, VF07x		lq VF28, 0(VI14)
+	NOP					iadd VI11, VI08, VI08
+	sub.w VF29, VF00, VF00			iadd VI11, VI11, VI08
+	NOP					iaddiu VI11, VI11, 968
+	ftoi0.w VF26, VF26			iaddiu VI10, VI00, 971
+	NOP					sq VF28, 0(VI03)
+	NOP					isw.x VI08, 0(VI03)
+	NOP					iaddiu VI06, VI03, 1
+	NOP					iaddiu VI12, VI00, 3
+	NOP					iadd VI13, VI08, VI00
+eloop:
+	NOP					lq VF20, 0(VI10)
+	NOP					lq VF21, 1(VI10)
+	NOP					iadd VI07, VI10, VI12
+	NOP					iadd VI10, VI11, VI00
+	mulx.z VF27, VF20, VF06x		div Q, VF00w, VF20z
+	addw.x VF22, VF00, VF20w		iadd VI11, VI07, VI00
+	addw.y VF22, VF00, VF21w		isub VI12, VI00, VI12
+	ftoi0.xyz VF26, VF21			isubiu VI13, VI13, 1
+	addy.z VF27, VF27, VF06y		NOP
+	NOP					NOP
+	addx.xy VF22, VF22, VF31x		NOP
+	NOP					waitq
+	mulq.xy VF23, VF20, Q			NOP
+	mulq.w VF24, VF00, Q			NOP
+	mulq.z VF25, VF07, Q			NOP
+	NOP					NOP
+	mul.xy VF23, VF23, VF04			NOP
+	mulw.xy VF22, VF22, VF24w		NOP
+	add.z VF27, VF27, VF25			NOP
+	NOP					NOP
+	addz.x VF23, VF23, VF04z		NOP
+	addw.y VF23, VF23, VF04w		NOP
+	muly.xy VF22, VF22, VF07y		NOP
+	maxx.z VF27, VF27, VF00x		NOP
+	addw.z VF22, VF00, VF24w		NOP
+	ftoi0.xy VF23, VF23			NOP
+	NOP					NOP
+	miniw.z VF27, VF27, VF07w		NOP
+	NOP					sq VF26, 1(VI06)
+	itof0.xy VF23, VF23			sq.xyz VF22, 0(VI06)
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	mulx.x VF23, VF23, VF05x		NOP
+	muly.y VF23, VF23, VF05y		NOP
+	NOP					NOP
+	NOP					NOP
+	addz.x VF23, VF23, VF05z		NOP
+	addw.y VF23, VF23, VF05w		NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	maxx.xy VF23, VF23, VF00x		NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	miniy.xy VF27, VF23, VF31y		NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	ftoi0.xyz VF29, VF27			iaddiu VI06, VI06, 3
+	NOP					NOP
+	NOP					NOP
+	NOP					ibne VI13, VI00, eloop
+	NOP					sq VF29, -1(VI06)
+; GROUND DETAIL: the strip again with S and T times k, through context 1
+	NOP					ilw.y VI07, 8(VI00)
+	NOP					lq VF28, 600(VI00)
+	NOP					lq VF25, 601(VI00)
+	NOP					iaddiu VI10, VI03, 1
+	NOP					ibeq VI07, VI00, eend
+	NOP					NOP
+	NOP					sq VF28, 0(VI06)
+	NOP					isw.x VI08, 0(VI06)
+	NOP					iaddiu VI06, VI06, 1
+dloop:
+	NOP					lq.xyz VF20, 0(VI10)
+	NOP					lq VF21, 1(VI10)
+	NOP					lq VF22, 2(VI10)
+	NOP					isubiu VI08, VI08, 1
+	mul.xy VF20, VF20, VF25			iaddiu VI10, VI10, 3
+	NOP					sq VF21, 1(VI06)
+	NOP					sq VF22, 2(VI06)
+	NOP					iaddiu VI06, VI06, 3
+	NOP					ibne VI08, VI00, dloop
+	NOP					sq.xyz VF20, -3(VI06)
+eend:
+	NOP					iadd VI03, VI06, VI00
+	NOP					jr VI15
+	NOP					NOP
+gone:
+	NOP					jr VI15
+	NOP					NOP
+		.align 4
+vu1_clip_end:

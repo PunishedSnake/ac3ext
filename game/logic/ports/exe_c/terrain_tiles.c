@@ -14,7 +14,8 @@
 #define K_TILE_REACH 2400                      /* a tile's centre to its farthest corner, with height */
 #define K_GUARD 600                            /* (TERRAIN DRAW VU1) PS1 pixels from the centre a tile may reach */
 int near_vu_begin(void);
-int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz);
+int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz, int clip);
+extern int g_near_clip;
 void near_vu_end(int main);
 
 #define K_END_TILES (0x00200000u)
@@ -102,33 +103,39 @@ u32 terrain_draw_tiles(u32 tiles, u32 models, u32 work)
     extern int g_second_view;
     const int near_vu = (gte_terrain_tag || g_second_view) && g_native_polys && gte_fast_on && near_vu_begin();
     const s32 proj_h = (s32)read_geom_screen();
+    const bool native = g_native_polys && gte_fast_on;
+    const s32 translation[3] = { mem_r32s(work + 20), mem_r32s(work + 24), mem_r32s(work + 28) };
+    s32 turn[9];
+    for (u32 i = 0; i < 9; ++i) { const u32 w = gte_cfc2(i >> 1); turn[i] = (s16)(i & 1 ? w >> 16 : w); }
     for (u32 tile = tiles;; tile += 12) {
         const u32 flags = mem_r32(tile + 8);
         if (flags & K_END_TILES) { g_tv_tile = 0; near_vu_end(gte_terrain_tag); return 0; }
+        const u32 xy = mem_r32(tile), zw = mem_r32(tile + 4);
+        if (flags & K_FIRST_IN_ROW) {
+            const u32 previous = mem_r32(work + 12), current = mem_r32(work + 16);
+            mem_w32(work + 16, previous); mem_w32(work + 12, current);
+            g_terrain_row ^= 1u;
+        }
+        /* its origin in view space (MVMVA's arithmetic; only a tile the EE
+         * still projects needs it in the GTE) */
+        const s32 tx = (s16)xy, ty = (s16)(xy >> 16), tz = (s16)zw;
+        const u32 column = (flags >> 16) & 31u;
+        const u32 originZ = (u32)(translation[2] + (s32)(((s64)(turn[6] * tx) + (turn[7] * ty) + (turn[8] * tz)) >> 12));
+        if (native && (s32)originZ >= g_terrain_near_cut) {
+            skip_corner(column);
+            continue;
+        }
+        const u32 originX = (u32)(translation[0] + (s32)(((s64)(turn[0] * tx) + (turn[1] * ty) + (turn[2] * tz)) >> 12));
+        const u32 originY = (u32)(translation[1] + (s32)(((s64)(turn[3] * tx) + (turn[4] * ty) + (turn[5] * tz)) >> 12));
         const u32 model = mem_r32(models + 4 * (flags & 511u));
         {   /* TERRAIN VARIETY: the tile's grid cell (terrain_variety.c) */
             s32 gx, gz;
             tv_entry((tile - tiles) / 12, &gx, &gz);
             g_tv_tile = tv_tile(gx, gz, flags & 511u, model);
         }
-        const u32 translation[3] = {mem_r32(work + 20), mem_r32(work + 24), mem_r32(work + 28)};
-        for (u32 axis = 0; axis < 3; ++axis) gte_ctc2(5 + axis, translation[axis]);
-        gte_mtc2(0, mem_r32(tile)); gte_mtc2(1, mem_r32(tile + 4));
-        if (flags & K_FIRST_IN_ROW) {
-            const u32 previous = mem_r32(work + 12), current = mem_r32(work + 16);
-            mem_w32(work + 16, previous); mem_w32(work + 12, current);
-            g_terrain_row ^= 1u;
-        }
-        gte_op(0x480012);
-        const u32 stream = mem_r32(model + 4), column = (flags >> 16) & 31u;
-        const u32 sharedScreen = mem_r32(work + 80);
-        const u32 originX = gte_mfc2(25), originY = gte_mfc2(26), originZ = gte_mfc2(27);
-        gte_ctc2(5, originX); gte_ctc2(6, originY); gte_ctc2(7, originZ);
         if (((s32)(originZ)) >= g_terrain_near_cut) {
-            if (g_native_polys && gte_fast_on) {
-                skip_corner(column);
-                continue;
-            }
+            const u32 stream = mem_r32(model + 4);
+            gte_ctc2(5, originX); gte_ctc2(6, originY); gte_ctc2(7, originZ);
             gte_mtc2(0, mem_r32(stream + 24)); gte_mtc2(1, mem_r32(stream + 36));
             gte_op(0x180001);
             mem_w32(work + 80, gte_mfc2(14));
@@ -141,8 +148,10 @@ u32 terrain_draw_tiles(u32 tiles, u32 models, u32 work)
          * that far plus its reach): VU1 draws it whole. TERRAIN DRAW VU1:
          * every tile wholly in front of the camera whose corners stay well
          * inside the GS's coordinate range (TV_GUARD PS1 pixels from the
-         * centre: 2x and 3x targets keep inside +-2047); only the tiles
-         * around the camera keep the game's subdivided polygons. */
+         * centre: 2x and 3x targets keep inside +-2047). The tiles around
+         * the camera go to a program that cuts them (vu1_clip.vsm); only
+         * without it (g_near_clip 0) do they keep the game's subdivided
+         * polygons, and look different from the rest. */
         extern s32 terrain_bound(u32 index, u32 addr);
         s32 radius = K_TILE_REACH;
         if (near_vu && (g_setting[SET_NATIVE_BATCH] & 2)) {
@@ -157,12 +166,15 @@ u32 terrain_draw_tiles(u32 tiles, u32 models, u32 work)
                 vu_ok = ax * proj_h < K_GUARD * z && ay * proj_h < K_GUARD * z;
             }
         }
-        if (near_vu && vu_ok &&
-            near_vu_tile(flags & 511u, model, (s32)originX, (s32)originY, (s32)originZ)) {
+        if (near_vu && (vu_ok || (g_near_clip && g_setting[SET_TERRAIN_DRAW])) &&
+            ((!vu_ok && (s32)originZ + radius <= 0) ||          /* (behind the camera, all of it) */
+             near_vu_tile(flags & 511u, model, (s32)originX, (s32)originY, (s32)originZ, !vu_ok))) {
             skip_corner(column);
             continue;
         }
-        { ZONE(Z_T_PROJECT); terrain_project_vertices(stream, work); }
+        const u32 sharedScreen = mem_r32(work + 80);
+        gte_ctc2(5, originX); gte_ctc2(6, originY); gte_ctc2(7, originZ);
+        { ZONE(Z_T_PROJECT); terrain_project_vertices(mem_r32(model + 4), work); }
         const u32 seams = flags ^ (flags & (flags << 16));
         /* seams take the neighbours' screen points (and, native, their fractions) */
         if ((seams & 0x08000000u) && !s_shared_unavailable) { mem_w32(work + 64, sharedScreen); g_proj_frac[2] = s_shared_frac; }

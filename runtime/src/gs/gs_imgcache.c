@@ -273,6 +273,7 @@ static inline void imgc_free(ImgEnt *g)
     s_imgc_epoch++;
     owner_fill(g->off, 1 << g->order, 0);
     g->valid = 0;
+    s_page_epoch++;
     g->gen++;
 }
 
@@ -287,6 +288,7 @@ static void imgc_slot_drop(int slot)
     }
     s_mip_free_why = MF_OTHER;
     s_slots[slot].valid = 0;
+    s_page_epoch++;
 }
 
 /* sky_copy_strips switches the live CLUT at (320,256) between
@@ -445,6 +447,7 @@ static int imgc_alloc_pass(int order)
             const int h = q->tpx == -1 ? q->head : conv;
             for (int d = h; d < h + slot_span(s_slots[h].depth) && d < TEXC_SLOTS; d++) {
                 s_slots[d].valid = 0;
+                s_page_epoch++;
                 for (int m = 0; m < TMEMO_N; m++)
                     if (s_tmemos[m].valid && s_tmemos[m].slot == d) s_tmemos[m].valid = 0;
             }
@@ -540,6 +543,7 @@ found:
     }
     if (vacant >= 0 && oldest != ~0u) {
         TexSlot *s = &s_slots[vacant];
+        s_page_epoch++;
         for (int m = 0; m < TMEMO_N; ++m)
             if (s_tmemos[m].slot == vacant) s_tmemos[m].valid = 0;
         memset(s, 0, sizeof *s);
@@ -945,6 +949,7 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
     /* the page's set for this palette's layer (gs_mip_cells.c), or its own */
     const int li = g_mip_shared ? mpl_find((uint32_t)((tpx >> 6) | (tpy >> 8) << 4), (uint32_t)(cy << 6 | cx >> 4)) : -1;
     MipLayer *const layer = li >= 0 ? &s_mpl[li] : NULL;
+    if (layer) mpl_pump();
     if (layer && mpl_early(layer)) {
 #ifdef AC3_NATIVE_PS2
         ++hw_stats.mip_asks;
@@ -990,7 +995,12 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
      * the palette's colours as they are now, not for its position, which
      * the fog bands copy different colours into. Both go into the version. */
     uint32_t ver;
-    if (layer) ver = page_version(tpx, tpy, 0) ^ versions[4];
+    if (layer) {
+        const uint32_t pv = page_version(tpx, tpy, 0);
+        ver = pv ^ versions[4];
+        /* (new colours: the levels made for the last ones until theirs are done) */
+        if (layer->lv_ok && layer->lv_ver != ver && layer->lv_page == pv) ver = layer->lv_ver;
+    }
     else {
         uint16_t pv[16];
 #ifdef AC3_NATIVE_PS2
@@ -1043,7 +1053,7 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
     if (!have) {
         uint16_t pal[16];
         const int postpone = rank && s_preferred && s_prefer != mk;
-        if (postpone || (layer ? !mpl_work(layer, li, tpx, tpy, ver) : s_mpj.layer != 0) || !pmip_admit()) {
+        if (layer ? !layer->lv_ok || layer->lv_ver != ver : postpone || s_mpj.layer != 0 || !pmip_admit()) {
             mip_wait(wait, mk, versions, rank);
 #ifdef AC3_NATIVE_PS2
             hw_stats.mip_priority_wait += postpone;
@@ -1102,8 +1112,7 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
 #ifdef AC3_NATIVE_PS2
         const uint32_t rb0 = hw_stats.reads, vt0 = hw_stats.vt_reads;
 #endif
-        if (layer) s_mpj.layer = 0;              /* (worked out: mpl_work above) */
-        else {
+        if (!layer) {                            /* (a layer's are in RAM: mpl_pump) */
             vram_prefetch(tpx, tpy, 64, 256);
             vram_read(tpx, tpy, 64, 256, page, 64);
             vram_read(cx, cy, 16, 1, pal, 16);
@@ -1114,7 +1123,7 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
         const uint8_t *src = (const uint8_t *)page;
         int w = 256;
         for (int l = 0; l < 3; l++) {
-            uint8_t *dst = layer ? (l ? lv[1] + 2048 * (l - 1) : lv[0]) : lv[l & 1];
+            uint8_t *dst = layer ? mpl_levels(li) + (l == 0 ? 0 : l == 1 ? 8192 : 8192 + 2048) : lv[l & 1];
             if (layer) { }   /* (above, all three) */
             else if (g_mip_table) mip_down4(src, w, w, dst, pal);   /* (mip_down's bytes by table, gs_mip.h) */
             else mip_down(2, src, w, w, dst, pal);

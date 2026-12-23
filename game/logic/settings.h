@@ -77,7 +77,7 @@ typedef struct SettingInfo {
     const char *name;               /* menu label (the game's small font: capitals) */
     const char *key;                /* AC3EXT.CFG key */
     u8 page;                        /* enum SettingPage */
-    u16 count;                      /* number of values: 0 .. count - 1 */
+    u32 count;                      /* number of values: 0 .. count - 1 */
     u8 def;                         /* default */
     const char *const *labels;      /* count labels, or NULL to show the number */
 } SettingInfo;

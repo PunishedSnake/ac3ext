@@ -122,6 +122,7 @@ void frame_present(void)
     display_list_close();
     const u32 boundary = submit_picture();
     if (flight_budget.pending) gsb_flight_window(0);
+    { extern void gsb_flight_send(void); if (g_ac3.phase_fn == 0x80033EF0u) gsb_flight_send(); }
 #else
     display_list_close();
     submit_picture();

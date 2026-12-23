@@ -55,6 +55,7 @@ typedef struct {
     uint16_t clut;
     uint32_t rgb, xy;
     uint16_t uv, w, h;      /* (free size) */
+    uint16_t z;             /* its SZ, in the terrain's scale; 0: its ordering-table entry's depth */
 } GsRect;
 
 typedef struct {
@@ -101,11 +102,35 @@ static inline uint32_t gs_state_word(GsDrawState s)
  * gr_words_at(at). */
 typedef struct { uint32_t n, at; } GsDots;
 
-enum { GR_POLY = 1, GR_RECT, GR_STATE, GR_LINE, GR_FILL, GR_COPY, GR_UPLOAD, GR_DOTS };
+/* A flat textured quad of the world whose producer projected it itself:
+ * places in sixteenths of a pixel (before the drawing offset) and depths are
+ * known, so the renderer has nothing to look up. Runs with one page, palette
+ * and op draw without setting anything up again (gsb_world_quad). */
+typedef struct {
+    uint32_t rgb;
+    uint16_t tpage, clut;
+    int16_t x[4], y[4];
+    uint16_t z[4], uv[4];   /* SZ in the terrain's scale; v << 8 | u */
+    uint8_t op;             /* 0x2C, 0x2E */
+} GsWorldQuad;
+
+enum { GR_POLY = 1, GR_RECT, GR_STATE, GR_LINE, GR_FILL, GR_COPY, GR_UPLOAD, GR_DOTS, GR_WORLD_QUAD };
 typedef struct {
     uint8_t kind;
-    union { GsPoly poly; GsRect rect; GsLine line; GsTransfer transfer; GsDrawState state; GsDots dots; };
+    union { GsPoly poly; GsRect rect; GsLine line; GsTransfer transfer; GsDrawState state; GsDots dots; GsWorldQuad quad; };
 } GsRec;
+
+/* a world quad as the general record */
+static inline void gs_world_quad_poly(const GsWorldQuad *w, GsPoly *q)
+{
+    q->op = w->op; q->n = 4; q->clut = w->clut; q->tpage = w->tpage;
+    q->notes = NOTE_DEPTH_OWN | NOTE_FRACTIONS; q->pad = 0;
+    for (int i = 0; i < 4; i++) {
+        q->rgb[i] = w->rgb; q->uv[i] = w->uv[i]; q->z[i] = w->z[i];
+        q->xy[i] = ((uint32_t)(w->x[i] >> 4) & 0xFFFFu) | (uint32_t)(w->y[i] >> 4) << 16;
+        q->frac[i] = (uint8_t)((w->x[i] & 15) | (w->y[i] & 15) << 4);
+    }
+}
 
 /* the PS1 command words of a primitive, as packets carry them (the
  * software rasteriser's input, and the test builds' comparisons) */
@@ -157,7 +182,7 @@ static inline int gs_rec_from_words(GsRec *r, const uint32_t *w)
     }
     if (op >= 0x60 && op < 0x80) {
         GsRect *t = &r->rect;
-        r->kind = GR_RECT; t->op = (uint8_t)op; t->pad = 0; t->rgb = w[0] & 0xFFFFFF; t->xy = w[1];
+        r->kind = GR_RECT; t->op = (uint8_t)op; t->pad = 0; t->z = 0; t->rgb = w[0] & 0xFFFFFF; t->xy = w[1];
         int k = 2;
         t->uv = t->clut = 0;
         if (op & 0x04) { t->uv = (uint16_t)w[k]; t->clut = (uint16_t)(w[k] >> 16); k++; }

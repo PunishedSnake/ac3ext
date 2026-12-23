@@ -254,7 +254,7 @@ static unsigned zval_sz(float z) { return (unsigned)z*251; }
 static unsigned zval_far4(unsigned z) { return z*4; }
 static int s_vb_n, flush;
 static uint64_t s_vb_prim;
-static float s_vb_zmul,s_vb_zadd,s_vb_su,s_vb_sv;
+static float s_vb_zmul,s_vb_half,s_vb_su,s_vb_sv;
 static uint32_t s_vc[144],s_vxy[144],s_vuv[144],s_vex[288];
 static void gsb_vu_open(uint64_t p,float m,float a,float su,float sv){++flush;s_vb_n=0;}
 """ + region(tris,"static inline int gsb_vu_reserve","/* a microprogram into") + r"""
@@ -1505,7 +1505,7 @@ int main(void) {
 """)
         run(cc, tmp, "terrain_chunks", include + r"""
 #define FAR_VU_QUAD_WORDS 9
-typedef struct { const uint32_t *quads; uint32_t nq, nv, fade, material_mask, packed; } FarVuTile;
+typedef struct { const uint32_t *quads; uint32_t nq, nv, fade, material_mask, packed, clip; } FarVuTile;
 """ + region(far, "#define VUF_CONSTS", "void gsb_vu_far(") + r"""
 int main(void)
 {
@@ -1723,6 +1723,9 @@ static void vram_read(int x, int y, int w, int h, uint16_t *d, int stride)
     for (int j = 0; j < h; ++j) memcpy(d + j * stride, &vram[y + j][x], 2u * (unsigned)w);
 }
 static void vram_prefetch(int x, int y, int w, int h) { }
+static uint32_t page_ver[32];
+static uint32_t page_version(int x, int y, int depth) { return page_ver[(x >> 6) | (y >> 8) << 4]; }
+static const uint16_t *page_at(int x) { static uint16_t p[256][64]; for (int j = 0; j < 256; ++j) memcpy(p[j], &vram[j][x], 128); return p[0]; }
 #include <stdlib.h>
 """ + source("runtime/src/gs/gs_mip.h") + source("runtime/src/gs/gs_mip_cells.c") + r"""
 static uint32_t rng = 99;
@@ -1820,25 +1823,38 @@ int main(void)
     assert(!mpl_early(l));
     for (int y = 0; y < 256; ++y) for (int x = 0; x < 64; ++x) vram[y][384 + x] = (uint16_t)rnd(65536);
     for (int k = 0; k < 16; ++k) for (int i = 0; i < 16; ++i) vram[384 + k][320 + i] = (uint16_t)rnd(65536);
+    /* (a second page of 16 cells: two layers) */
+    for (uint32_t k = 0; k < 16; ++k) q[n++] = quad(7, (256 + k) << 6 | 20, (k & 3) * 64, (k >> 2) * 64, 63, 63);
+    map(q, n);
+    assert(s_nmpl == 2);
+    s_mpl_first = 0; s_fog_recent = 3;
     int frames = 0;
-    while (!mpl_work(l, 0, 384, 0, 9)) { assert(!mpl_work(l, 0, 384, 0, 9)); assert(!mpl_work(l, 1, 448, 0, 4)); ++s_img_frame; assert(++frames < 60); }
-    assert(frames >= 3 && mpl_work(l, 0, 384, 0, 9));
+    while (!s_mpl[0].lv_ok) { mpl_pump(); mpl_pump(); assert(!s_mpl[1].lv_ok); ++s_img_frame; assert(++frames < 60); }
+    assert(frames >= 3);
     {
         static uint8_t a[3][8192];
+        const uint8_t *lv = mpl_levels(0);
         for (int k = 0; k < 16; ++k) {
-            mip_down(2, (const uint8_t *)s_mp_page, 256, 256, a[0], &vram[384 + k][320]);
+            mip_down(2, (const uint8_t *)page_at(384), 256, 256, a[0], &vram[384 + k][320]);
             mip_down(2, a[0], 128, 128, a[1], &vram[384 + k][320]);
             mip_down(2, a[1], 64, 64, a[2], &vram[384 + k][320]);
-            for (int y = 0; y < 32; ++y) assert(!memcmp(&a[0][((k >> 2) * 32 + y) * 64 + (k & 3) * 16], &s_mp_lv[0][((k >> 2) * 32 + y) * 64 + (k & 3) * 16], 16));
-            for (int y = 0; y < 16; ++y) assert(!memcmp(&a[1][((k >> 2) * 16 + y) * 32 + (k & 3) * 8], &s_mp_lv[1][((k >> 2) * 16 + y) * 32 + (k & 3) * 8], 8));
-            for (int y = 0; y < 8; ++y) assert(!memcmp(&a[2][((k >> 2) * 8 + y) * 16 + (k & 3) * 4], &s_mp_lv[1][2048 + ((k >> 2) * 8 + y) * 16 + (k & 3) * 4], 4));
+            for (int y = 0; y < 32; ++y) assert(!memcmp(&a[0][((k >> 2) * 32 + y) * 64 + (k & 3) * 16], &lv[((k >> 2) * 32 + y) * 64 + (k & 3) * 16], 16));
+            for (int y = 0; y < 16; ++y) assert(!memcmp(&a[1][((k >> 2) * 16 + y) * 32 + (k & 3) * 8], &lv[8192 + ((k >> 2) * 16 + y) * 32 + (k & 3) * 8], 8));
+            for (int y = 0; y < 8; ++y) assert(!memcmp(&a[2][((k >> 2) * 8 + y) * 16 + (k & 3) * 4], &lv[8192 + 2048 + ((k >> 2) * 8 + y) * 16 + (k & 3) * 4], 4));
         }
     }
-    ++s_img_frame;
-    assert(!mpl_work(l, 0, 384, 0, 10) && !s_mpj.layer);          /* (changed) */
-    assert(!mpl_work(l, 1, 448, 0, 4) && s_mpj.layer == 2);
-    s_img_frame += 2;
-    assert(!mpl_work(l, 0, 384, 0, 11) && s_mpj.layer == 1);      /* (nobody asked for the other) */
+    /* the second page changes at every frame: it never holds up the first,
+     * whose own change is worked out again, its old levels there meanwhile */
+    const uint32_t old = s_mpl[0].lv_ver;
+    ++page_ver[6];
+    for (int f = 0; f < 40 && s_mpl[0].lv_ver == old; ++f) { ++page_ver[7]; ++s_img_frame; mpl_pump(); assert(s_mpl[0].lv_ok && !s_mpl[1].lv_ok); }
+    assert(s_mpl[0].lv_ver != old);
+    for (int f = 0; f < 40; ++f) { ++s_img_frame; mpl_pump(); }
+    assert(s_mpl[1].lv_ok && !s_mpj.layer && g_mip_layers_made == 3);
+    reads = 0; ++s_img_frame; mpl_pump(); assert(!reads);
+    /* a map's first pictures: both within a few */
+    map(q, n);
+    for (frames = 0; !(s_mpl[0].lv_ok && s_mpl[1].lv_ok); ++frames) { s_fog_recent = 3; ++s_img_frame; mpl_pump(); assert(frames < 8); }
     return 0;
 }
 """)
@@ -1848,11 +1864,12 @@ static uint32_t s_img_frame;
 #define TEXC_SLOTS 4
 #define TEXC_SLOT_BLKS 128
 #define TMEMO_N 1
+
 typedef struct { int valid, tpx, tpy, head, depth; uint32_t used; } TexSlot;
 static TexSlot s_slots[4];
 static struct { int valid, slot; } s_tmemos[1];
 static int slot_span(int d) { return 1; }
-static uint32_t s_use_clock, s_imgc_epoch, s_clut_frame;
+static uint32_t s_use_clock, s_imgc_epoch, s_clut_frame, s_page_epoch;
 static uint64_t pinned_slots;
 static uint32_t s_frame_clock[8], s_frame_no;
 static inline uint32_t clock_frames_ago(unsigned n) { return s_frame_clock[(s_frame_no - n + 1) & 7]; }
@@ -2108,15 +2125,28 @@ int main(void)
         display = source("runtime/src/gs/gs_display.c")
         run(cc, tmp, "flight_flip", include + r"""
 #define AC3_NATIVE_PS2
-static int s_flip_pending, blank, waits, writes;
+static int blank, waits, writes, g_packet_queue, kicks, dis;
+static volatile int s_flip_pending;
 static struct { int w32; } s_map;
-static struct { int overlapped_flips, flips_in_blank, deferred_flips; } hw_stats;
+static struct { int overlapped_flips, flips_in_blank, deferred_flips; uint32_t vsync_ticks; } hw_stats;
 static uint64_t s_dispfb;
 static int in_vblank(void){return blank;}
+static void vif1_kick(void){kicks++;}
+static void gsb_flush(void){}
+static void DIntr(void){dis++;}
+static void EIntr(void){dis--;}
+#define rt_fatal(...) assert(0)
+static uint32_t prof_now(void);
 static void wait_vsync(void){waits++;blank=1;}
 static void to_vblank(void){if(!blank) wait_vsync();}
 static void display_write_fb(uint64_t f){assert(blank);writes++;s_dispfb=f;}
 """ + region(display,"#ifdef AC3_NATIVE_PS2\nstatic int s_flight_window;", "/* Blank the picture") + r"""
+/* time passes; the blank after a while, with its handler (vsync_handler) */
+static uint32_t prof_now(void){
+    static uint32_t t;
+    if (g_packet_queue && !(++t & 7)) { assert(!dis); blank=1; if (s_flip_pending) flip_now(); }
+    return t;
+}
 int main(void){
     gsb_flight_window(1);display_fb(1);
     flight_flip_commit(0);assert(!writes && !waits && s_flip_pending);
@@ -2127,6 +2157,14 @@ int main(void){
     blank=0;display_fb(3);assert(writes==3 && waits==2);
     blank=0;s_map.w32=1;gsb_flight_window(1);display_fb(4);
     assert(writes==4 && waits==3 && !s_flip_pending);
+    /* the queue: nothing waits but a second flip, for the first one's blank */
+    g_packet_queue=1; s_map.w32=0; blank=0; kicks=0;
+    gsb_flight_window(1);display_fb(5);gsb_flight_window(0);
+    assert(writes==4 && s_flip_pending && !kicks);
+    gsb_flight_window(1);
+    assert(writes==5 && s_dispfb==5 && !s_flip_pending && kicks==1 && waits==3 && !dis);
+    blank=0;display_fb(6);assert(s_flip_pending);
+    blank=1;flight_flip_commit(0);assert(writes==6 && !s_flip_pending && kicks==2 && !dis);
 }
 """)
         budget = source("game/include/ac3/picture_budget.h")
@@ -2347,6 +2385,90 @@ int main(void) {
     assert(mip_palette_y(320,256)==256);
 }
 """)
+        fogpal = source("runtime/src/gs/gs_fogpal.c")
+        run(cc, tmp, "fog_palettes", include + r"""
+/* The terrain's palettes noted instead of copied, against a VRAM that copies. */
+static uint16_t vram[512][1024], want[512][1024];
+typedef struct { uint64_t lo, hi; } qword;
+static qword pkt[4096]; static qword *s_pkt[1] = { pkt }; static int s_cur, s_n;
+static uint32_t s_state_epoch, s_use_clock, s_clut_gen;
+static uint64_t s_tex0;
+static uint8_t s_tile_gs[128];
+static int s_fr_any, drawn_strip, uploads, sets_loaded;
+#define IMG_FBW 11
+#define IMG_BLK 1000
+#define CLUT_BLK 2000
+#define GS_PSM_16 2
+#define GS_REG_TEXFLUSH 0
+#define GS_SET_BITBLTBUF(a,b,c,d,e,f) 0
+#define GS_SET_TEXCLUT(w,u,v) ((uint64_t)(w)|(uint64_t)(u)<<6|(uint64_t)(v)<<12)
+static uint16_t area[64*16][16];                       /* the palette area, a slot of 16 colours each */
+static struct { int valid; uint32_t used, gen; } s_clut[512];
+static uint64_t clut_texclut(int slot){return GS_SET_TEXCLUT(4,slot&15,slot>>4);}
+static int up_row, up_h;
+static void image_begin(uint64_t b,int x,int y,int w,int h,int qw){assert(w==256&&h*32==qw);up_row=y;up_h=h;s_n=0;}
+static void ad(int r,uint64_t v){memcpy(area[up_row*16],pkt,up_h*16*32);++sets_loaded;}
+static int fogpal_read(int,int,int,int,uint16_t*,int); static void fogpal_written(int,int,int,int); static int fogpal_pixel(int,int,uint16_t);
+static void vram_read(int x,int y,int w,int h,uint16_t*d,int st){ if(s_fr_any&&fogpal_read(x,y,w,h,d,st))return; for(int j=0;j<h;j++)memcpy(d+j*st,&vram[y+j][x],w*2);}
+static void vram_store(int x,int y,int w,int h,const uint16_t*s,int st){
+    if(s_fr_any&&w==1&&h==1&&x>=320&&x<336&&y>=256&&y<320&&fogpal_pixel(x,y,*s))return;
+    fogpal_written(x,y,w,h);
+    for(int j=0;j<h;j++)memcpy(&vram[y+j][x],s+j*st,w*2);
+}
+static int readback_tile(int tx,int ty,int x,int y,int w,int h){return drawn_strip;}
+""" + fogpal[fogpal.index("#define FP_X 320"):fogpal.index("#ifdef AC3_NATIVE_PS2")]
+        .replace("static int clut_by_colours(const uint16_t *col, int x, int y, uint32_t ver);  /* gs_texcache.c */", "static int clut_by_colours(const uint16_t *col, int x, int y, uint32_t ver);")
+        .replace("static int s_fr_any;", "") + r"""
+static int clut_by_colours(const uint16_t *col,int x,int y,uint32_t ver){
+    static int next; const int r=next=(next+1)%496;
+    memcpy(area[r],col,32); s_clut[r].valid=1; s_clut[r].gen=++s_clut_gen; ++uploads; return r;
+}
+static uint32_t seed=7; static unsigned rnd(void){seed^=seed<<13;seed^=seed>>17;return seed^=seed<<5;}
+static void put(int x,int y,int w,int h){ static uint16_t b[64*64]; for(int i=0;i<w*h;i++)b[i]=(uint16_t)rnd(); vram_store(x,y,w,h,b,w); for(int j=0;j<h;j++)memcpy(&want[y+j][x],b+j*w,w*2); }
+static void copy(int sx,int sy,int dx,int dy,int w,int h){
+    static uint16_t b[64*64];
+    for(int j=0;j<h;j++)memcpy(b+j*w,&want[sy+j][sx],w*2);
+    for(int j=0;j<h;j++)memcpy(&want[dy+j][dx],b+j*w,w*2);
+    if(gsb_fog_copy(sx,sy,dx,dy,w,h))return;
+    vram_read(sx,sy,w,h,b,w); vram_store(dx,dy,w,h,b,w);
+}
+static void check(int whole){
+    for(int y=256;y<320;y++){
+        uint64_t tc=0; const uint16_t *c; const int at=s_fr_any?fogpal_clut(y,&tc):0;
+        const int u=(int)(tc>>6&63), v=(int)(tc>>12);
+        c = !at ? &vram[y][320] : at==CLUT_BLK ? area[v*16+u] : &vram[v][320+16*u];
+        assert(!memcmp(c,&want[y][320],32));
+    }
+    if(whole) for(int y=0;y<512;y++){ uint16_t r[1024]; vram_read(0,y,1024,1,r,1024); assert(!memcmp(r,want[y],sizeof r)); }
+}
+int main(void){
+    for(int y=0;y<512;y++)for(int x=0;x<1024;x++)vram[y][x]=want[y][x]=(uint16_t)rnd();
+    for(int n=0;n<6000;n++){
+        for(int b=0;b<16;b++){                             /* a picture, as sky_copy_strips */
+            const int i=15-b;
+            if(i&1) for(int p=0;p<4;p++) copy(32*(i&6)+16*p,32*(i&8)+240,320,256+16*p,16,16);
+            else copy(8*(i&6)+320,8*(i&8)+384,320,256,16,64);
+            for(unsigned k=rnd()%4;k;k--) put(320+rnd()%16,256+rnd()%64,1,1);      /* lights */
+            if(!(rnd()%8)) check(0);
+            switch(rnd()%400){
+            case 0: put(320+16*(rnd()%4),384+rnd()%60,16,1+rnd()%60); break;       /* a set rewritten */
+            case 1: put(rnd()%200,240,1+rnd()%50,16); break;
+            case 2: put(316+rnd()%24,250+rnd()%60,1+rnd()%20,1+rnd()%10); break;   /* over the rows, in part */
+            case 3: check(1); break;
+            case 4: drawn_strip^=1; break;
+            case 5: copy(320,256+rnd()%32,400,100,16,32); break;                  /* read by a copy */
+            case 6: fogpal_reset(); memset(area,0,sizeof area); for(int k=0;k<512;k++)s_clut[k].valid=0; break;
+            }
+        }
+        const uint16_t px=(uint16_t)(rnd()%3*77+0x8000);
+        for(int y=256;y<320;y++)for(int x=320;x<336;x++)want[y][x]=px;
+        if(!gsb_fog_flat(320,256,16,64,px)) assert(0);
+        check(0);
+    }
+    check(1);
+    assert(sets_loaded < 6000 && s_fp_copies > 100000);   /* (6000 pictures of 8 odd sets) */
+}
+""")
         run(cc, tmp, "picture_dma", include + r"""
 #define PKT_QW 32
 #define ZONE(z) ((void)0)
@@ -2355,20 +2477,28 @@ int main(void) {
 #define VIF_FLUSH 0x11000000u
 #define VIF_NOP 0
 #define rt_fatal(s) abort()
+#define HOST_GS 1
+#define DIntr() 0
+#define EIntr() 0
+#define ExitHandler() ((void)0)
+#define SyncDCache(a,b) ((void)0)
 static int waits, sends, refs, last_n;
+static uint32_t d1[16];                       /* VIF1's channel: busy from a send until time passes */
+static uint32_t prof_now(void){ if (d1[0] & 0x100) { d1[0] = 0; ++waits; } return 0; }
 static void ref_writeback(void){}
 static void gsb_vu_close(void){}
 static void close_direct(void){}
-static int dma_channel_wait(int ch,int timeout){++waits; return 0;}
 """ + region(core, "typedef struct { uint64_t lo, hi; }", "static int s_ref_dirty;")
     + region(core, "static int s_after_vu;", "static int s_stream_finished;") + r"""
 static int s_stream_finished;
+static void dma_channel_send_chain(int ch, qword *p, int n, int flags, int x);
 """ + region(core, "static inline void vif_qword(", "static void gsb_vu_close(void);")
-    + region(core, "static void gs_dma_wait(void)", "static void close_tag(") + r"""
+    + region(core, "int g_packet_queue = 1;", "static void close_tag(").replace("0x10009000)", "&d1[0])").replace("0x10009020)", "&d1[1])").replace("0x10009030)", "&d1[2])") + r"""
 static void dma_channel_send_chain(int ch, qword *p, int n, int flags, int x) {
     ++sends;
     last_n = n;
-    assert(n<=PKT_QW && !s_dma_busy);
+    assert(n<=PKT_QW && !(d1[0] & 0x100));
+    d1[0] = 0x100;
     for(int i=0;i<n;){
         uint64_t lo=p[i].lo;
         int id=(lo>>28)&7, qwc=lo&65535;
@@ -2387,6 +2517,7 @@ static void emit(unsigned bit){
     ++made;
 }
 int main(void){
+    g_packet_queue=0;                         /* a hand-over waits for the packet before */
     s_n+=8;
     for(int i=0;i<6;i++)emit(1);
     ++s_n;

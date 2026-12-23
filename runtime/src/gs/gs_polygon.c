@@ -253,3 +253,77 @@ void gsb_poly(RasterState *rs, const GsPoly *pr)
         AD_PUT(q, GS_REG_XYZ2, GS_SET_XYZ(x16, y16, zv));
     }
 }
+
+/* A quad of the world its producer projected (GsWorldQuad): flecks, clouds,
+ * a hundred a picture that share one page and palette. Drawn as gsb_poly
+ * draws the same quad, without asking again what the record says. */
+static struct { uint32_t epoch, key; uint8_t op, valid; RasterState rs; } s_wq;
+uint32_t g_world_quads, g_world_quad_setups;
+void gsb_world_quad(RasterState *env, const GsWorldQuad *q)
+{
+    extern int g_gs_perspective;
+    if (s_img_slots || s_rep_slots || s_fade) {   /* (an image, a replacement or a fade a quad) */
+        GsPoly general;
+        RasterState rs = *env;
+        gs_world_quad_poly(q, &general);
+        gsb_poly(&rs, &general);
+        return;
+    }
+    ZONE(Z_G_POLY);
+    ++g_world_quads;
+    int x[4], y[4];
+    for (int i = 0; i < 4; i++) { x[i] = q->x[i] + (env->off_x << 4); y[i] = q->y[i] + (env->off_y << 4); }
+    int minx = x[0], maxx = x[0], miny = y[0], maxy = y[0];
+    for (int i = 1; i < 4; i++) {
+        if (x[i] < minx) minx = x[i]; else if (x[i] > maxx) maxx = x[i];
+        if (y[i] < miny) miny = y[i]; else if (y[i] > maxy) maxy = y[i];
+    }
+    if ((maxx >> 4) - (minx >> 4) > 1023 || (maxy >> 4) - (miny >> 4) > 511) return;
+    if (maxx >> 4 < env->clip_x0 || minx >> 4 > env->clip_x1 + 1 || maxy >> 4 < env->clip_y0 || miny >> 4 > env->clip_y1 + 1) return;
+    const uint32_t key = (uint32_t)q->tpage | (uint32_t)q->clut << 16;
+    if (!s_wq.valid || s_wq.epoch != s_state_epoch || s_wq.key != key || s_wq.op != q->op || s_mirrored || s_in_native ||
+        words_differ(&s_wq.rs, env, sizeof *env)) {
+        ++g_world_quad_setups;
+        RasterState rs = *env;
+        rs.clut_x = (int)(q->clut & 0x3F) * 16; rs.clut_y = (int)((q->clut >> 6) & 0x1FF);
+        gpu_set_texpage(&rs, q->tpage);
+        PrimState p = { 1, q->op & 1, (q->op & 2) != 0, 0, 0, rs.tp_x, rs.tp_y, rs.tp_depth, rs.clut_x, rs.clut_y, 0 };
+        p.dither_ok = dither_now() && !p.raw;
+        s_sq = 0;                                  /* (the HUD's squeeze: the world has none) */
+        s_wq.valid = 0;
+        if (!state_again(&rs, &p, 0)) {
+            apply_state(&rs, &p, 0);
+            if (s_hr_draw < 0) return;
+            mark_drawn(&rs);
+            state_note(&rs, &p, 0);
+        }
+        if (s_fb_t >= 0 || s_page_lazy) {
+            GsPoly general;
+            gs_world_quad_poly(q, &general);
+            gsb_poly(&rs, &general);
+            return;
+        }
+        s_wq.valid = 1; s_wq.epoch = s_state_epoch; s_wq.key = key; s_wq.op = q->op; s_wq.rs = *env;
+    }
+    const int semi = (q->op & 2) != 0, zentry = !s_world_z, zmode = zentry ? entry_zmode() : semi ? 2 : 1;
+    z_apply(zmode);
+    const int persp = g_gs_perspective && q->z[0] && q->z[1] && q->z[2] && q->z[3];
+    uint32_t r = q->rgb & 0xFF, g = (q->rgb >> 8) & 0xFF, b = (q->rgb >> 16) & 0xFF;
+    if (q->op & 1) r = g = b = 0x80;
+    dp_tint(&r, &g, &b, DP_GPU, 1);
+    qword *d = ad_reserve(13);
+    AD_PUT(d, GS_REG_PRIM, GS_SET_PRIM(4, 0, 1, 0, semi, 0, !persp, 1, 0));
+    for (int i = 0; i < 4; i++) {
+        const int u = q->uv[i] & 0xFF, v = q->uv[i] >> 8;
+        if (persp) {
+            const float qf = 1.0f / (float)q->z[i], uvs = qf * (1.0f / 256.0f);
+            AD_PUT(d, GS_REG_RGBAQ, GS_SET_RGBAQ(r, g, b, 0x80, fbits(qf)));
+            AD_PUT(d, GS_REG_ST, GS_SET_ST(fbits((float)u * uvs), fbits((float)v * uvs)));
+        } else {
+            AD_PUT(d, GS_REG_RGBAQ, GS_SET_RGBAQ(r, g, b, 0x80, 0));
+            AD_PUT(d, GS_REG_UV, GS_SET_UV(u << 4, v << 4));
+        }
+        const uint32_t zv = zentry ? (zmode ? entry_zval() : 0) : zval_sz((float)q->z[i]);
+        AD_PUT(d, GS_REG_XYZ2, GS_SET_XYZ(txx(x[i] + (1024 << 4)), txy(y[i] + (1024 << 4)), zv));
+    }
+}

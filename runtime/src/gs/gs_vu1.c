@@ -21,15 +21,17 @@
 static int s_vb = -1;                         /* 1: a batch is open */
 static int s_vb_n;                            /* vertices in it */
 static uint64_t s_vb_prim;
-static float s_vb_zmul, s_vb_zadd, s_vb_su, s_vb_sv;   /* (su, sv: S and T per texel, vu1_tris row 2) */
+static float s_vb_zmul, s_vb_half, s_vb_su, s_vb_sv;   /* (half: added to U and V; su, sv: S and T per texel, vu1_tris row 2) */
 /* the open batch's vertices, one array per UNPACK (the PS1's words) */
 static uint32_t s_vc[VU_BATCH_MAX], s_vxy[VU_BATCH_MAX], s_vuv[VU_BATCH_MAX], s_vex[2 * VU_BATCH_MAX];
 extern const uint8_t vu1_tris_code[], vu1_tris_code_end[], vu1_terrain_code[], vu1_terrain_code_end[];
+extern const uint8_t vu1_clip_code[], vu1_clip_code_end[];
 extern const uint8_t vu1_far_code[], vu1_far_code_end[], vu1_mesh_code[], vu1_mesh_code_end[], vu1_land_code[], vu1_land_code_end[];
 #define VU_TERRAIN_PROG 256                   /* places in VU1 micro memory (instructions) */
 #define VU_FAR_PROG     512
 #define VU_MESH_PROG    1024
 #define VU_LAND_PROG    1152
+#define VU_CLIP_PROG    1288                  /* (to 1740 of 2048) */
 int g_gs_vu1 = 0;                             /* (development switch: 0 = EE-built packets) */
 
 #define VIF_STCYCL(cl, wl) (0x01000000u | (wl) << 8 | (cl))
@@ -47,8 +49,8 @@ static void gsb_vu_close(void)
     vif_qword(&b[0], VIF_FLUSH, VIF_STCYCL11, VIF_NOP, VIF_UNPACK_V4_32(4, 0));
     float *sc = (float *)&b[1], *of = (float *)&b[2], *k = (float *)&b[3];
     const float fx = (float)s_sfx / 65536.0f, fy = (float)s_sfy / 65536.0f;
-    sc[0] = fx; sc[1] = fy; sc[2] = s_vb_zmul; sc[3] = 0.0f;
-    of[0] = 16384.0f * (1.0f - fx); of[1] = 16384.0f * (1.0f - fy); of[2] = s_vb_zadd;
+    sc[0] = fx; sc[1] = fy; sc[2] = s_vb_zmul; sc[3] = s_vb_half;
+    of[0] = 16384.0f * (1.0f - fx); of[1] = 16384.0f * (1.0f - fy); of[2] = 0.0f;
     ((uint32_t *)of)[3] = (uint32_t)n;
     k[0] = s_vb_su; k[1] = s_vb_sv; k[2] = 16.0f; k[3] = 16384.0f;
     b[4].lo = GIF_TAG(n, 1, 1, s_vb_prim & 0x7FF, 0, 3);
@@ -70,18 +72,18 @@ static void gsb_vu_close(void)
 }
 
 /* A batch of triangles with this PRIM (FST must be 0: ST and Q) and Z
- * handling (zmul, zadd: z = max(zin zmul + zadd, 0)). */
-static void gsb_vu_open(uint64_t prim, float zmul, float zadd, float su, float sv)
+ * handling (z = zin zmul). half: 1/2 where the texture is filtered. */
+static void gsb_vu_open(uint64_t prim, float zmul, float half, float su, float sv)
 {
     gsb_vu_close();
     close_direct();
     s_vb = 1;
     s_vb_n = 0;
-    s_vb_prim = prim; s_vb_zmul = zmul; s_vb_zadd = zadd; s_vb_su = su; s_vb_sv = sv;
+    s_vb_prim = prim; s_vb_zmul = zmul; s_vb_half = half; s_vb_su = su; s_vb_sv = sv;
 }
-static inline int gsb_vu_same(uint64_t prim, float zmul, float su, float sv)
+static inline int gsb_vu_same(uint64_t prim, float zmul, float half, float su, float sv)
 {
-    return s_vb >= 0 && s_vb_prim == prim && s_vb_zmul == zmul && s_vb_su == su && s_vb_sv == sv;
+    return s_vb >= 0 && s_vb_prim == prim && s_vb_zmul == zmul && s_vb_half == half && s_vb_su == su && s_vb_sv == sv;
 }
 
 /* Keep both triangles of a quad together so shared corners can reuse
@@ -89,7 +91,7 @@ static inline int gsb_vu_same(uint64_t prim, float zmul, float su, float sv)
 static inline int gsb_vu_reserve(int count)
 {
     if (__builtin_expect(s_vb_n + count > VU_BATCH_MAX, 0))
-        gsb_vu_open(s_vb_prim, s_vb_zmul, s_vb_zadd, s_vb_su, s_vb_sv);
+        gsb_vu_open(s_vb_prim, s_vb_zmul, s_vb_half, s_vb_su, s_vb_sv);
     const int first = s_vb_n;
     s_vb_n += count;
     return first;
@@ -160,4 +162,5 @@ static void gsb_vu_upload(void)
     gsb_vu_upload_prog(vu1_far_code, vu1_far_code_end, VU_FAR_PROG);
     gsb_vu_upload_prog(vu1_mesh_code, vu1_mesh_code_end, VU_MESH_PROG);
     gsb_vu_upload_prog(vu1_land_code, vu1_land_code_end, VU_LAND_PROG);
+    gsb_vu_upload_prog(vu1_clip_code, vu1_clip_code_end, VU_CLIP_PROG);
 }

@@ -31,3 +31,9 @@ vu1_land_code:
 	.incbin VU1_LAND_BIN
 	.globl vu1_land_code_end
 vu1_land_code_end:
+	.align 4
+	.globl vu1_clip_code
+vu1_clip_code:
+	.incbin VU1_CLIP_BIN
+	.globl vu1_clip_code_end
+vu1_clip_code_end:

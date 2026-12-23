@@ -275,6 +275,17 @@ static inline void submit_shape(const GsRec *r, const uint32_t *raw)
 {
     const int poly = r->kind == GR_POLY;
 #ifdef AC3_GS
+    if (!poly && r->rect.op == 0x60 && s_rs.off_x == 320 && s_rs.off_y == 256 && !s_rs.mask_check &&
+        s_rs.clip_x0 == 320 && s_rs.clip_x1 == 335 && s_rs.clip_y0 == 256 && s_rs.clip_y1 == 319) {
+        /* the terrain's palettes beyond the last band: one colour (sky_copy_strips) */
+        int gsb_fog_flat(int x, int y, int w, int h, uint16_t px);
+        const uint32_t c = r->rect.rgb;
+        if (!(r->rect.xy & 0x07FF07FFu) &&
+            gsb_fog_flat(320, 256, r->rect.w, r->rect.h, (uint16_t)((c >> 3 & 31) | (c >> 11 & 31) << 5 | (c >> 19 & 31) << 10 | (s_rs.mask_set ? 0x8000 : 0)))) {
+            ++s_prims;
+            return;
+        }
+    }
     RasterState keep = s_rs;
     g_gs_dropped = 0;
     gsb_set_mirrored((s_disp_mode & 0x10) != 0);
@@ -369,6 +380,8 @@ static void copy_region(uint32_t src, uint32_t dst, uint32_t size)
 #ifdef AC3_GS
     { void gsb_note_fog_copy(int, int, int, int, int, int);
       gsb_note_fog_copy((int)sx, (int)sy, (int)dx, (int)dy, (int)w, (int)h); }
+    { int gsb_fog_copy(int, int, int, int, int, int);                 /* (the terrain's palettes: noted, no pixel moves) */
+      if (gsb_fog_copy((int)sx, (int)sy, (int)dx, (int)dy, (int)w, (int)h)) return; }
     { void gsb_note_copy_dest(int x, int y, int w, int h); gsb_note_copy_dest((int)dx, (int)dy, (int)w, (int)h); }
     ee = !gsb_copy((int)sx, (int)sy, (int)dx, (int)dy, (int)w, (int)h, (int)(s_mask_bits & 1));   /* GS-drawn source: EE copy stays stale */
 #endif
@@ -1144,6 +1157,16 @@ static void draw_records(uint32_t start, uint32_t count)
 #endif
         if (fast_forward()) { s_prims++; continue; }
         if (r->kind == GR_DOTS) { draw_dots(&r->dots); continue; }
+        if (r->kind == GR_WORLD_QUAD) {
+#ifdef AC3_GS
+            void gsb_world_quad(RasterState *rs, const GsWorldQuad *q);
+            gsb_set_mirrored((s_disp_mode & 0x10) != 0);
+            gsb_world_quad(&s_rs, &r->quad);
+            gsb_set_mirrored(0);
+#endif
+            s_prims++;
+            continue;
+        }
         if (r->kind == GR_LINE) {
             const int g = (r->line.op & 0x10) != 0, semi = (r->line.op & 0x02) != 0;
             const uint32_t c0 = r->line.rgb[0] | (uint32_t)r->line.op << 24;

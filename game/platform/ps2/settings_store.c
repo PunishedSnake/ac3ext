@@ -116,7 +116,10 @@ void platform_settings_apply(void)
      * and palette; 4096 each terrain model's materials numbered on its own;
      * 8192 image transfers and palette uploads word by word through the
      * GP0 parser unless render_recovery has 64; 16384 the flight's ordering
-     * table and packets in guest RAM, gpu/draw_list.c) */
+     * table and packets in guest RAM, gpu/draw_list.c; 32768 the ground
+     * around the camera cut up by the EE, vu1_clip.vsm; 65536 each packet
+     * waits for the one before it and for the blank, gs_core.c; 131072 the
+     * sound uploads waited for, spu2.c) */
     { extern int gte_own_depth; g_own_depth = gte_own_depth = !(native & 128); }
     g_land_banks = !(native & 256);
     g_second_vu = !(native & 512);
@@ -124,6 +127,11 @@ void platform_settings_apply(void)
     g_mip_shared = !(native & 2048);
     g_material_tables = !(native & 4096);
     g_draw_list = !(native & 16384);
+    { extern int g_near_clip; g_near_clip = !(native & 32768); }
+    { extern int g_packet_queue; g_packet_queue = !(native & 65536); }
+    { extern int g_sound_queue; g_sound_queue = !(native & 131072); }
+    { extern int g_fog_palettes; g_fog_palettes = !(native & 262144); }
+    { extern int g_world_quads_on; g_world_quads_on = !(native & 524288); }
     g_native_images = (recovery & 64) || !(native & 8192);
     g_land_topology = !!(native & 2);
     g_ordered_queue = !!(native & 8);

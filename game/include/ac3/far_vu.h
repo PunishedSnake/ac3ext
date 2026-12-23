@@ -55,7 +55,9 @@ typedef struct {
     uint8_t packed;               /* verts points at a FarVertexRef followed by signed V4-16 */
     uint8_t fade;                 /* it reaches into the fading stretch (far_vu_fade), 0: not */
     const void *verts;            /* nv x (x, y, z, 1), 16-byte aligned */
-    uint16_t nv, table;            /* table: its quads' ids are of FarVuFrame.tables[table - 1] (0: of the frame's materials) */
+    uint16_t nv;
+    uint8_t table;                 /* its quads' ids are of FarVuFrame.tables[table - 1] (0: of the frame's materials) */
+    uint8_t clip;                  /* it reaches behind the camera or past the GS's range: runtime/src/vu/vu1_clip.vsm */
     const uint32_t *quads;         /* nq x FAR_VU_QUAD_WORDS */
     uint32_t nq;
 } FarVuTile;

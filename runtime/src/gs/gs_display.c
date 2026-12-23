@@ -32,6 +32,9 @@ static uint32_t s_due;
 static int s_vblank_sampled;
 #endif
 
+#ifdef AC3_NATIVE_PS2
+static void flip_now(void);
+#endif
 static int vsync_handler(int cause)
 {
     (void)cause;
@@ -39,6 +42,9 @@ static int vsync_handler(int cause)
     __asm__ volatile("mfc0 %0, $9" : "=r"(c));
     s_vblank_tick = c;
     s_vsyncs++;
+#ifdef AC3_NATIVE_PS2
+    if (s_flip_pending && g_packet_queue) flip_now();
+#endif
     ExitHandler();
     return 0;
 }
@@ -78,8 +84,14 @@ static void display_write_fb(uint64_t dispfb)
 #endif
 }
 
+#ifdef AC3_NATIVE_PS2
+static void flight_flip_commit(int block);
+#endif
 static void display_set(uint64_t pmode, uint64_t dispfb, uint64_t display)
 {
+#ifdef AC3_NATIVE_PS2
+    if (s_flip_pending) flight_flip_commit(1);
+#endif
     if (pmode == s_pmode && dispfb == s_dispfb && display == s_display) return;
     to_vblank();
     if (pmode != s_pmode) *GS_REG_PMODE = s_pmode = pmode;
@@ -92,24 +104,46 @@ static int s_flight_window;
 int g_flight_overlap = 1;
 static uint64_t s_pending_fb;
 
-static void flight_flip_commit(int block)
+/* the picture that waits is shown, and the packets after it may go (in the
+ * vertical blank's handler, or with interrupts off) */
+static void flip_now(void)
 {
-    if (!in_vblank()) {
-        if (!block) return;
-        wait_vsync();
-    } else {
-        ++hw_stats.overlapped_flips;
-        ++hw_stats.flips_in_blank;
-    }
     display_write_fb(s_pending_fb);
     s_flip_pending = 0;
+    vif1_kick();
+}
+static void flight_flip_commit(int block)
+{
+    if (!g_packet_queue) {
+        if (!in_vblank()) {
+            if (!block) return;
+            wait_vsync();
+        } else {
+            ++hw_stats.overlapped_flips;
+            ++hw_stats.flips_in_blank;
+        }
+        flip_now();
+        return;
+    }
+    DIntr();
+    if (s_flip_pending && in_vblank()) { ++hw_stats.overlapped_flips; ++hw_stats.flips_in_blank; flip_now(); }
+    EIntr();
+    if (!block) return;
+    const uint32_t start = prof_now();
+    while (s_flip_pending)
+        if (prof_now() - start > 294912000u) rt_fatal("GS: no vertical blank");
+    hw_stats.vsync_ticks += prof_now() - start;
 }
 
+/* The end of a flight's submission need not see its picture shown: the
+ * queue does (vif1_kick). */
 void gsb_flight_window(int open)
 {
-    if (s_flip_pending) flight_flip_commit(1);
+    if (s_flip_pending && (open || !g_packet_queue)) flight_flip_commit(1);
     s_flight_window = open && g_flight_overlap;
 }
+/* ... and its last packet goes at once, not with the next picture's first */
+void gsb_flight_send(void) { if (g_packet_queue) gsb_flush(); }
 #endif
 
 static void display_fb(uint64_t dispfb)
@@ -770,6 +804,10 @@ int gsb_init(void)
     dma_channel_initialize(DMA_CHANNEL_GIF, NULL, 0);
     dma_channel_fast_waits(DMA_CHANNEL_GIF);
     dma_channel_initialize(DMA_CHANNEL_VIF1, NULL, 0);
+#ifndef HOST_GS
+    AddDmacHandler(DMAC_VIF1, vif1_done, 0);
+    EnableDmac(DMAC_VIF1);
+#endif
     *GS_REG_CSR = GS_SET_CSR(0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0);     /* reset */
     __asm__ volatile("sync.p");
     *GS_REG_CSR = 0;

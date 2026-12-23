@@ -29,23 +29,31 @@ typedef struct {
     uint16_t clut[MPL_PALS];          /* the PS1's palette words (x / 16 | y << 6) */
     uint8_t cell[1024];               /* each cell's palette */
     uint32_t seen, hash, next, since, frame;
+    uint32_t lv_ver, lv_page;         /* what its levels in s_mpl_lv were made from: page and colours, the page */
+    uint8_t lv_ok;
 } MipLayer;
 static MipLayer *s_mpl;
 static int s_nmpl;
+#define MPL_BYTES (8192 + 2048 + 512) /* the three levels of a layer */
+static uint8_t *s_mpl_lv;             /* every layer's, kept for the map */
+static inline uint8_t *mpl_levels(int li) { return s_mpl_lv + li * MPL_BYTES; }
 typedef struct { uint16_t page, clut; uint32_t bits[32]; } MipPair;
 static MipPair *s_mpp;                /* while a map is read */
 static int s_nmpp;
 static struct { uint32_t key; uint8_t layer; } s_mpk[1024];   /* page and palette -> layer (key + 1, 0: empty) */
+uint32_t g_mip_layers_made;           /* (cumulative) */
 uint32_t g_mip_layers, g_mip_layer_pairs, g_mip_pairs_alone;   /* (of the map; the last: pairs without a layer) */
 
 /* The levels of one layer at a time, a slice of about 1 ms a frame: a page
  * of the city takes 5 (the EE worked one out whole, 4 to 5 ms, in each of
  * the first frames of a mission). Drawn from the page itself until then. */
 #define MPL_SLICE 14000
+#define MPL_FIRST 56000               /* in a map's first pictures: about 4 ms */
+static int s_mpl_first, s_mpl_turn;
 static uint16_t s_mp_page[64 * 256] __attribute__((aligned(16)));
 static uint8_t s_mp_lv[2][128 * 128 / 2] __attribute__((aligned(16)));   /* (level 1; levels 2 and 3 in the second, 2048 bytes apart) */
 static uint16_t s_mp_pals[MPL_PALS][16], s_mp_order[1024];
-static struct { int layer, at; uint32_t ver, frame; } s_mpj;             /* layer + 1, 0: none */
+static struct { int layer, at; uint32_t ver; } s_mpj;             /* layer + 1, 0: none */
 static int s_mpl_waits;                                                  /* frames to wait for a first fog copy */
 static uint32_t s_mpl_wait_frame;
 
@@ -63,8 +71,8 @@ static int mpl_find(uint32_t page, uint32_t clut)
 void gsb_mip_map_begin(void)
 {
     s_nmpl = 0; s_nmpp = 0;
-    free(s_mpl);
-    s_mpl = NULL;
+    free(s_mpl); free(s_mpl_lv);
+    s_mpl = NULL; s_mpl_lv = NULL;
     memset(s_mpk, 0, sizeof s_mpk);
     g_mip_layers = g_mip_layer_pairs = g_mip_pairs_alone = 0;
     if (!s_mpp) s_mpp = malloc(MPL_PAIRS * sizeof *s_mpp);
@@ -147,7 +155,9 @@ void gsb_mip_map_end(void)
             ++g_mip_layer_pairs;
         }
         g_mip_layers = (uint32_t)s_nmpl;
-        s_mpl_waits = 2; s_mpj.layer = 0;
+        s_mpl_waits = 2; s_mpj.layer = 0; s_mpl_turn = 0; s_mpl_first = 60;
+        s_mpl_lv = s_nmpl ? malloc((size_t)s_nmpl * MPL_BYTES) : NULL;
+        if (!s_mpl_lv) s_nmpl = 0;            /* (no memory: a set for each pair, on demand) */
         if (s_nmpl) {
             MipLayer *fit = realloc(s_mpl, (size_t)s_nmpl * sizeof *s_mpl);
             if (fit) s_mpl = fit;
@@ -210,28 +220,60 @@ static uint32_t mpl_version(MipLayer *l)
     return l->hash;
 }
 
-/* the layer's levels (version ver) in s_mp_lv: 1 ready, 0 not yet (or
- * another layer's are being worked out) */
-static int mpl_work(const MipLayer *l, int li, int tpx, int tpy, uint32_t ver)
+/* Some of the work on layer li's levels (version ver) into s_mp_lv, up to
+ * budget; what is left of it. s_mpj.at 1024: they are done. */
+static int mpl_work(const MipLayer *l, int li, int tpx, int tpy, uint32_t ver, int budget)
 {
-    if (s_mpj.layer && s_mpj.layer != li + 1) {
-        if (s_img_frame - s_mpj.frame <= 1) return 0;
-        s_mpj.layer = 0;                             /* (nothing asks for it any more) */
-    }
-    if (s_mpj.layer && s_mpj.ver != ver) { s_mpj.layer = 0; return 0; }   /* (a page that keeps changing gives way) */
-    if (!s_mpj.layer) {
+    if (s_mpj.layer != li + 1 || s_mpj.ver != ver) {
         vram_prefetch(tpx, tpy, 64, 256);
         vram_read(tpx, tpy, 64, 256, s_mp_page, 64);
         mpl_colours(l, s_mp_pals);
         mip_cells_order(l->cell, s_mp_order);
         s_mpj.layer = li + 1; s_mpj.ver = ver; s_mpj.at = 0;
-        s_mpj.frame = s_img_frame - 1;
     }
-    if (s_mpj.frame != s_img_frame) {
-        s_mpj.frame = s_img_frame;
-        if (s_mpj.at < 1024)
-            s_mpj.at = mip_cells_run((const uint8_t *)s_mp_page, l->cell, (const uint16_t (*)[16])s_mp_pals, s_mp_order,
-                                     s_mpj.at, MPL_SLICE, s_mp_lv[0], s_mp_lv[1], s_mp_lv[1] + 2048);
+    const uint32_t misses = s_mip4_misses;
+    const int at = s_mpj.at;
+    s_mpj.at = mip_cells_run((const uint8_t *)s_mp_page, l->cell, (const uint16_t (*)[16])s_mp_pals, s_mp_order,
+                             at, budget, s_mp_lv[0], s_mp_lv[1], s_mp_lv[1] + 2048);
+    return budget - 21 * (s_mpj.at - at) - 8 * (int)(s_mip4_misses - misses);
+}
+/* Once a frame, whether anything asks for them or not: the next layers
+ * whose levels are not those of the page and colours as they are. Asked for
+ * by the draws, one build a frame between all of them and each a frame's
+ * consent after the other, a mission's first ten seconds went without
+ * (AC3LOG 22 Dec 2026, mission 32: 28,298 of 31,093 materials), and each
+ * chain the texture slots gave up later took half a second to come back:
+ * the ground's texture changed between near and far. Now they are worked out
+ * within a second of the first picture (MPL_FIRST) and stay in RAM. */
+static void mpl_pump(void)
+{
+    static uint32_t frame = ~0u;
+    if (frame == s_img_frame || !s_nmpl) return;
+    frame = s_img_frame;
+    int left = MPL_SLICE;
+    if (s_mpl_first) { --s_mpl_first; left = MPL_FIRST; }
+    const int turn = s_mpj.layer ? s_mpj.layer - 1 : s_mpl_turn;
+    for (int k = 0; k < s_nmpl && left > 0; k++) {
+        const int li = (turn + k) % s_nmpl;
+        MipLayer *l = &s_mpl[li];
+        if (mpl_early(l)) continue;
+        const int tpx = (l->page & 15) * 64, tpy = (l->page >> 4) * 256;
+        const uint32_t page = page_version(tpx, tpy, 0), ver = page ^ mpl_version(l);
+        if (l->lv_ok && l->lv_ver == ver) {
+            if (s_mpj.layer == li + 1) s_mpj.layer = 0;
+            continue;
+        }
+        if (s_mpj.layer == li + 1 && s_mpj.ver != ver) {   /* (a page that keeps changing gives way) */
+            s_mpj.layer = 0;
+            s_mpl_turn = (li + 1) % s_nmpl;
+            continue;
+        }
+        left = mpl_work(l, li, tpx, tpy, ver, left);
+        if (s_mpj.at < 1024) break;
+        memcpy(mpl_levels(li), s_mp_lv[0], 8192);
+        memcpy(mpl_levels(li) + 8192, s_mp_lv[1], 2048 + 512);
+        l->lv_ok = 1; l->lv_ver = ver; l->lv_page = page;
+        s_mpj.layer = 0;
+        ++g_mip_layers_made;
     }
-    return s_mpj.at == 1024;
 }

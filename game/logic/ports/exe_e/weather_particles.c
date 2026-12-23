@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/draw.h"
+#include "logic/view_proj.h"
 #include "logic/settings.h"
 
 #define K_VIEW (G_SCRATCH + 28)
@@ -222,6 +223,53 @@ static s32 fleck_edge_fade(u32 x, u32 z)
     return in >= 1024 ? 0 : 4096 - 4 * in;
 }
 
+/* A patch's entry: at its nearest corner, less the entries a ground quad's
+ * own depth may lie before its far side (see below). */
+static u32 fleck_slot(u32 depth, u32 nearest) { return g_setting[SET_ZBUFFER] ? (u32)AC3_MAX((s32)(nearest >> 3) - 200, 64) : depth >> 2; }
+
+/* The patches as squares on the ground, projected here: the rules of
+ * draw_large_flecks with its own depths (every comparison on whole pixels
+ * and depths, as there). The four corners differ by the view's X and Z
+ * columns alone. */
+static void large_flecks_native(WeatherPosition position, const u32 *noise, s32 count)
+{
+    ViewProj p;
+    view_proj(&p);
+    const u32 table = mem_r32(G_SCRATCH);
+    const s32 y = (s16)position.y;
+    s32 x0 = (s16)((position.x & 16383) - 8192), z0 = (s16)((position.z & 16383) - 8192);
+    u32 packet = mem_r32(G_SCRATCH + 4);
+    for (s32 flake = 0; flake < count; ++flake) {
+        const u32 random = noise[flake];
+        const s32 shifted = ((s32)random) >> 9, x = x0, z = z0;
+        x0 = (s16)(((position.x + random) & 16383) - 8192);
+        z0 = (s16)(((position.z + (u32)shifted) & 16383) - 8192);
+        float a[3];
+        view_at(&p, (float)x, (float)y, (float)z, a);
+        if (a[2] < 1.0f) continue;
+        const s32 depth = (s32)a[2];
+        const s32 fade = AC3_MAX(depth < 2192 ? 2 * (2192 - depth) : (depth - 4415) >> 2, fleck_edge_fade((u32)x, (u32)z));
+        if (fade >= 4097) continue;
+        ViewPoint c[4];
+        if (!view_screen(&p, a, &c[0]) || AC3_ABS(c[0].y >> 4) >= 161 || AC3_ABS(c[0].x >> 4) >= 251) continue;
+        const float dx = (float)((random & 255) + 800), dz = (float)(((random >> 16) & 255) + 800);
+        const float ax[3] = { p.r[0][0] * dx, p.r[1][0] * dx, p.r[2][0] * dx }, az[3] = { p.r[0][2] * dz, p.r[1][2] * dz, p.r[2][2] * dz };
+        const float b[3] = { a[0] + ax[0], a[1] + ax[1], a[2] + ax[2] }, d[3] = { a[0] + az[0], a[1] + az[1], a[2] + az[2] };
+        const float e[3] = { b[0] + az[0], b[1] + az[1], b[2] + az[2] };
+        if (!view_screen(&p, b, &c[1]) || !view_screen(&p, d, &c[2]) || !view_screen(&p, e, &c[3])) continue;
+        const u32 left = (shifted & 1) ? 0 : 63, right = 63 - left;
+        const u32 top = (shifted & 2) ? 128 : 191, bottom = 319 - top;
+        const u32 nearest = (u32)AC3_MIN(AC3_MIN(c[0].z, c[1].z), AC3_MIN(c[2].z, c[3].z));
+        const u32 run = gr_pos();
+        GsWorldQuad *q = dr_world_quad(0x2E000000u | (fade > 0 ? depth_colour(0x838383u, 48, 48, 48, fade) : 0x838383u), 57u, 0x4ED6u);
+        for (int i = 0; i < 4; ++i) { q->x[i] = c[i].x; q->y[i] = c[i].y; q->z[i] = fleck_z((u32)c[i].z); }
+        q->uv[0] = (u16)(top << 8 | left); q->uv[1] = (u16)(top << 8 | right);
+        q->uv[2] = (u16)(bottom << 8 | left); q->uv[3] = (u16)(bottom << 8 | right);
+        packet = dr_link(table + 4 * effect_slot(fleck_slot((u32)depth, nearest)), run, packet);
+    }
+    mem_w32(G_SCRATCH + 4, packet);
+}
+
 /* 8008F580 */
 void draw_large_flecks(void)
 {
@@ -231,6 +279,11 @@ void draw_large_flecks(void)
     const WeatherPosition position = weather_space(9216, 12, false);
     const u32 descriptor = mem_r32(mem_r32(G_WORLD) + 616), noise = mem_r32(K_EFFECTS);
     const s32 count = AC3_MAX(1, ((s32)(mem_r8(descriptor + 28))));
+    if (world_quads()) {
+        large_flecks_native(position, (const u32 *)(const void *)mem_ptr(noise, 4u * (u32)count), count);
+        restore_view(); gte_ctc2(7, 0);
+        return;
+    }
     u32 packet = mem_r32(G_SCRATCH + 4);
     weather_vertex(K_VERTEX, position, 0, 9, 16383);
     for (u32 vertex = 0; vertex < 3; ++vertex) mem_w16(K_VERTEX + 8 * vertex + 2, position.y);
@@ -263,10 +316,10 @@ void draw_large_flecks(void)
          * its nearest corner, less the entries a ground quad's own depth may
          * lie before its far side: after everything behind it, always. */
         u32 slot = (u32)depth >> 2;
-        if (own && g_setting[SET_ZBUFFER]) {
+        if (own) {
             u32 nearest = (u32)depth;
             for (u32 k = 17; k < 20; ++k) nearest = AC3_MIN(nearest, gte_mfc2(k));
-            slot = AC3_MAX((s32)(nearest >> 3) - 200, 64);
+            slot = fleck_slot((u32)depth, nearest);
         }
         const u32 ot = mem_r32(G_SCRATCH) + 4 * effect_slot(slot);
         if (((s32)(gte_mfc2(19))) <= 0) continue;

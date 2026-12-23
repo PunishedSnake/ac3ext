@@ -2,7 +2,7 @@
 ; material table (runtime/src/gs/gs_vu1.c, gsb_vu_terrain).
 ;
 ; VU1 data memory (integers are UNPACK results, floats from the EE):
-;   0      scale   (sx, sy, -1/4, 1/256)
+;   0      scale   (sx, sy, -1/4, 1/256: also half a texel, 128 / 256 / 256, on S and T)
 ;   1      offset  (ox, oy, 65535, count of quads as an integer)
 ;   2      cue     (fc_r, fc_g, fc_b in 1/65536 units, C: the reciprocal depth's numerator, 1e30 classic)
 ;   3      EOP tag (an empty GIF tag ending a packet)
@@ -17,7 +17,7 @@
 ; built so far is closed with an EOP tag and kicked, then the material's
 ; register packet is kicked. Each vertex: X, Y into the target, Z =
 ; min(sz scale.z + offset.z, cue.w / sz), at most const.w (classic: cue.w
-; huge, 65535 - sz/4; hybrid: min(65535 - sz/4, C / sz), gs_core.c zval_sz), Q = 1/sz (perspective) or 1, S, T = u/256 Q, v/256 Q, colour
+; huge, 65535 - sz/4; hybrid: min(65535 - sz/4, C / sz), gs_core.c zval_sz), Q = 1/sz (perspective) or 1, S, T = (u + 1/2)/256 Q, (v + 1/2)/256 Q, colour
 ; = depth-cued like the GTE's DPCS with the first vertex's ir0: c (1 -
 ; ir0/4096) + ir0 fc, clamped to 0..255; alpha 128.
 		.vu
@@ -41,6 +41,10 @@ vu1_terrain_start:
 	sub.w VF21, VF00, VF00			NOP
 	sub.w VF22, VF00, VF00			NOP
 	sub.w VF23, VF00, VF00			NOP
+	muly.w VF30, VF10, VF15y		NOP
+	mulw.w VF30, VF30, VF10w		NOP
+	maxw.xyz VF30, VF00, VF30w		NOP
+	mulaw ACC, VF30, VF00w			NOP	; (half a texel of 256: ACC holds it all through)
 quad:
 	NOP					ilw.x VI10, 7(VI02)
 	NOP					NOP
@@ -86,10 +90,10 @@ same:
 	mul.xyz VF21, VF03, VF10		NOP
 	mul.xyz VF22, VF04, VF10		NOP
 	mul.xyz VF23, VF05, VF10		NOP
-	mulw.xy VF06, VF06, VF10w		NOP
-	mulw.xy VF01, VF01, VF10w		NOP
-	mulw.xy VF09, VF18, VF10w		NOP
-	mulw.zw VF18, VF18, VF10w		NOP
+	maddw.xy VF06, VF06, VF10w		NOP
+	maddw.xy VF01, VF01, VF10w		NOP
+	maddw.xy VF09, VF18, VF10w		NOP
+	maddw.zw VF18, VF18, VF10w		NOP
 	add.xyz VF20, VF20, VF11		NOP
 	add.xyz VF21, VF21, VF11		NOP
 	add.xyz VF22, VF22, VF11		NOP

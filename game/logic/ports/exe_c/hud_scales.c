@@ -28,13 +28,23 @@ u32 hud_compass(u32 hud)
     mem_w16(K_SCALE_SCRATCH + 2, ((u32)(height)));
     mem_w16(K_SCALE_SCRATCH, 0); mem_w16(K_SCALE_SCRATCH + 4, 2048);
     rot_trans_pers(K_SCALE_SCRATCH, K_SCALE_SCRATCH + 36, fog, flag);
+    /* A corner behind the eye or past the GTE's range has no place on the
+     * screen, only the edge its numbers stopped at. The game kept that as
+     * the next line's start: a line across the whole picture, which the
+     * PS1's GPU did not draw because it was longer than 1023 pixels. In 16:9
+     * the GTE's X is squeezed and it was not: the green line through the
+     * compass when the cockpit's nose left the horizon. */
+    bool from = mem_r32s(flag) >= 0;
     for (u32 heading = 512; heading <= 16384; heading += 512) {
         const u32 angle = heading & 0x3FFFu;
         mem_w16(K_SCALE_SCRATCH, ((u32)(mem_r16s(G_SIN_COS + 2 * angle) >> 3)));
         mem_w16(K_SCALE_SCRATCH + 4, ((u32)(mem_r16s(G_SIN_COS + 2 * (angle + 0x1000)) >> 3)));
         rot_trans_pers(K_SCALE_SCRATCH, K_SCALE_SCRATCH + 24, fog, flag);
-        if (mem_r32s(flag) < 0) {
+        const bool seen = mem_r32s(flag) >= 0, line = seen && from;
+        from = seen;
+        if (!line) {
             mem_w32(K_SCALE_SCRATCH + 36, mem_r32(K_SCALE_SCRATCH + 24));
+            if (seen) hud_compass_label(hud, heading);
             continue;
         }
         const u32 packet = mem_r32(K_PACKETS) + 984 + 16 * mem_r32(mem_r32(K_COUNTS) + 20);

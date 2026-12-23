@@ -234,5 +234,8 @@ void prof_add(int b,uint32_t t){}
 int gsb_sync_ee(int a,int b,int w,int h){++syncs; return 0;}
 void gsb_note_fog_copy(int a,int b,int c,int d,int w,int h){}
 void gsb_note_copy_dest(int x,int y,int w,int h){}
+int gsb_fog_copy(int a, int b, int c, int d, int w, int h) { (void)a; (void)b; (void)c; (void)d; (void)w; (void)h; return 0; }
+int gsb_fog_flat(int x, int y, int w, int h, uint16_t px) { (void)x; (void)y; (void)w; (void)h; (void)px; return 0; }
+void gsb_world_quad(RasterState *rs, const GsWorldQuad *q) { (void)rs; (void)q; }
 void gsb_display_start(uint32_t start) { abort(); }
 void gsb_set_depth24(int on) { abort(); }

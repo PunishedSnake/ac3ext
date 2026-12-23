@@ -184,8 +184,17 @@ static inline int nlast_env_same(const RasterState *rs)
            s_nlast.tw[3] == rs->tw_off_y && s_nlast.semi_mode == rs->semi_mode && s_nlast.dither == s_dither;
 }
 
+/* The PS1's texture coordinates name texels: 0..47 is a part 48 wide, its
+ * corners on its first and last texel. The GS's filter puts a texel's centre
+ * at + 1/2: a corner at 47 samples half of 46 and half of 47, one at 0 half
+ * of texel -1, which is the next part of the page (the red around grey roof
+ * tiles, bright threads along the canyon's walls). With half a texel added
+ * the corners stand on the centres, as the terrain's programs have it. Not
+ * without the filter: there the PS1's own rounding is wanted. */
+int g_half_texel = 1;
 static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const NativePoly **list, int count, int mode, uint8_t *done)
 {
+    const float half = g_half_texel && (s_tex1_base >> 5 & 1) && s_tex1_base != ~0ull ? 0.5f : 0.0f;
     uint32_t key0 = 0, key1 = 0, key2 = 0;
     int have_state = 0, fade_prev = -2;
     PrimState p;
@@ -364,7 +373,7 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
             /* S and T per texel: the EE path's inv_w and inv_h below */
             const float su = vu_image ? 1.0f / (float)(1 << ru.tw_log) : 1.0f / 256.0f;
             const float sv = vu_image ? 1.0f / (float)(1 << ru.th_log) : 1.0f / 256.0f;
-            if (!gsb_vu_same(prim, 256.0f, su, sv)) gsb_vu_open(prim, 256.0f, 0.0f, su, sv);
+            if (!gsb_vu_same(prim, 256.0f, half, su, sv)) gsb_vu_open(prim, 256.0f, half, su, sv);
             gsb_vu_polygon(n, strip, cmd, stride, p.raw, g, tex, vx, vy, np, zmode, persp, fade == FADE_VERTEX, av,
                            vu_image ? vu_uv : NULL);
             continue;
@@ -377,7 +386,8 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
         AD_PUT(qw, GS_REG_PRIM, persp ? prim & ~(1ull << 8) : prim);   /* FST off: ST and Q */
         const float inv_w = rep ? 1.0f / (float)(1 << ru.tw_log) : 1.0f / 256.0f;   /* (the cached 256x256 page) */
         const float inv_h = rep ? 1.0f / (float)(1 << ru.th_log) : 1.0f / 256.0f;
-        const int base_u = 0, base_v = 0;
+        const float hs = rep ? half * (float)ru.scale : half;
+        const int h16 = (int)(hs * 16.0f);
         for (int v = 0; v < n; v++) {
             /* vertex alpha: textured, As = texel alpha (40h) x A / 128, so A
              * up to FFh gives 1; untextured, As = A / 128 */
@@ -390,16 +400,16 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
             if (persp) {
                 const uint32_t uv = g ? cmd[3 * v + 2] : cmd[2 * v + 2];
                 const float q = 1.0f / (float)np->vz[v];
-                const float sx = (float)(base_u + (rep ? ru_u[v] : (int)(uv & 0xFF))) * inv_w * q;
-                const float ty = (float)(base_v + (rep ? ru_v[v] : (int)((uv >> 8) & 0xFF))) * inv_h * q;
+                const float sx = ((float)(rep ? ru_u[v] : (int)(uv & 0xFF)) + hs) * inv_w * q;
+                const float ty = ((float)(rep ? ru_v[v] : (int)((uv >> 8) & 0xFF)) + hs) * inv_h * q;
                 AD_PUT(qw, GS_REG_RGBAQ, GS_SET_RGBAQ(r, gg, b, a, fbits(q)));
                 AD_PUT(qw, GS_REG_ST, GS_SET_ST(fbits(sx), fbits(ty)));
             } else {
                 AD_PUT(qw, GS_REG_RGBAQ, GS_SET_RGBAQ(r, gg, b, a, 0));
                 if (tex) {
                     const uint32_t uv = g ? cmd[3 * v + 2] : cmd[2 * v + 2];
-                    if (rep) AD_PUT(qw, GS_REG_UV, GS_SET_UV(ru_u[v] << 4, ru_v[v] << 4));
-                    else AD_PUT(qw, GS_REG_UV, GS_SET_UV((base_u + (int)(uv & 0xFF)) << 4, (base_v + (int)((uv >> 8) & 0xFF)) << 4));
+                    if (rep) AD_PUT(qw, GS_REG_UV, GS_SET_UV((ru_u[v] << 4) + h16, (ru_v[v] << 4) + h16));
+                    else AD_PUT(qw, GS_REG_UV, GS_SET_UV(((int)(uv & 0xFF) << 4) + h16, ((int)((uv >> 8) & 0xFF) << 4) + h16));
                 }
             }
             int fx = 0, fy = 0;

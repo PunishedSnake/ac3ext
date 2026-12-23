@@ -35,14 +35,14 @@ int dma_channel_receive_normal(int c, void *to, int bytes, int f, int s)
 void (*g_on_chain)(const uint64_t *, int);
 int dma_channel_send_chain(int c, void *d, int n, int f, int s) { sent_qw += n; ++sends; if (g_on_chain) g_on_chain(d, n); return 0; }
 int dma_channel_wait(int c, int t) { return 0; }
-int g_behind, g_gs_readbacks;
+int g_behind, g_gs_readbacks, g_sound_queue;
 void prof_add(int k, uint32_t t) {} 
 uint32_t prof_now(void) { return 0; }
 void rt_fatal(const char *f, ...) { va_list a; va_start(a, f); vprintf(f, a); puts(""); abort(); }
 int g_quiet;
 void rt_log(const char *f, ...) { if (g_quiet) return; va_list a; va_start(a, f); vprintf(f, a); }
 void texpack_end_burst(void) {}
-uint8_t vu1_far_code[8192], vu1_far_code_end[1], vu1_land_code[4096], vu1_land_code_end[1], vu1_mesh_code[4096], vu1_mesh_code_end[1], vu1_terrain_code[4096], vu1_terrain_code_end[1], vu1_tris_code[4096], vu1_tris_code_end[1];
+uint8_t vu1_far_code[8192], vu1_far_code_end[1], vu1_land_code[4096], vu1_land_code_end[1], vu1_mesh_code[4096], vu1_mesh_code_end[1], vu1_terrain_code[4096], vu1_terrain_code_end[1], vu1_tris_code[4096], vu1_tris_code_end[1], vu1_clip_code[4096], vu1_clip_code_end[1];
 #ifndef HOST_FLIGHT
 void gpu_set_texpage(RasterState *r, uint32_t tp)   /* (runtime/src/gpu_raster.c) */
 {
