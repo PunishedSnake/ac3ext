@@ -66,8 +66,8 @@ void kcd_cd_volume(s32 level, u32 stereo)
 void kcd_keep_result(u32 res)
 {
     const u32 kcd = mem_r32(K_KCD);
-    mem_w32(kcd + 0x28, mem_r32(res));
-    mem_w32(kcd + 0x2C, mem_r32(res + 4));
+    mem_w32(kcd + 0x28, res ? mem_r32(res) : 0u);       /* (a callback without a result: none) */
+    mem_w32(kcd + 0x2C, res ? mem_r32(res + 4) : 0u);
 }
 
 void kcd_read_fail(u32 err)

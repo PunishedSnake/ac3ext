@@ -6,6 +6,7 @@
  *
  *   flight RAM.BIN VRAM.BIN WARM COUNT     (CFG: the settings' file)
  */
+#define _GNU_SOURCE
 #include "logic/port.h"
 #include "logic/settings.h"
 #include "core/state.h"
@@ -14,11 +15,22 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/mman.h>
+#include <unistd.h>
 #include <valgrind/callgrind.h>
 
 struct hardware_stats hw_stats;
 PictureBudget flight_budget;
-u8 g_ram[0x200000 + 64] __attribute__((aligned(64)));
+/* The guest's RAM and scratchpad where the EE's TLB has them (core/mem.h). */
+__asm__(".globl g_ram\n.set g_ram, 0x6C800000");
+extern u8 g_ram[];
+static int map_guest(void)
+{
+    const int fd = memfd_create("scratchpad", 0);
+    if (fd < 0 || ftruncate(fd, 0x4000)) return 0;
+    return mmap(g_ram, 0x201000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) != MAP_FAILED &&
+           mmap((void *)0x70000000, 0x4000, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0) != MAP_FAILED &&
+           mmap((void *)0x0C000000, 0x4000, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0) != MAP_FAILED;
+}
 extern uint16_t g_dump[512][1024];
 extern int g_quiet;
 int host_gs_start(void);
@@ -44,6 +56,23 @@ static void press(int picture)
     if (picture % 2 && (r & 0x1000000)) s_pad.buttons &= (u16)~(PAD_CIRCLE | PAD_CROSS);
 }
 
+#ifdef MEM_STRAYS
+/* who reads or writes an address that is neither RAM nor scratchpad (flight_cost.py --strays) */
+static struct { void *from; u32 addr, size, count; } s_strays[512];
+void mem_stray(u32 addr, u32 size, void *from)
+{
+    for (int i = 0; i < 512; ++i) {
+        if (s_strays[i].from == from) { ++s_strays[i].count; return; }
+        if (!s_strays[i].from) { s_strays[i].from = from; s_strays[i].addr = addr; s_strays[i].size = size; s_strays[i].count = 1; return; }
+    }
+}
+static void stray_report(void)
+{
+    for (int i = 0; i < 512 && s_strays[i].from; ++i)
+        printf("stray %p %s%u at %08X, %u times\n", s_strays[i].from, s_strays[i].size & 0x80 ? "write " : "read ", s_strays[i].size & 0x7F, s_strays[i].addr, s_strays[i].count);
+}
+#endif
+
 static void load(const char *name, void *to, size_t size)
 {
     FILE *f = fopen(name, "rb");
@@ -57,12 +86,12 @@ volatile int g_flight_mark;
 int main(int argc, char **argv)
 {
     if (argc != 5) return 2;
+    if (!map_guest()) return 3;
     load(argv[1], g_ram, 0x200000);
     load(argv[2], g_dump, 0x100000);
     g_quiet = !getenv("LOG");
     const int warm = atoi(argv[3]), count = atoi(argv[4]);
     host_maps();
-    if (mmap((void *)0x70000000, 0x4000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) == MAP_FAILED) return 3;
     g_mem_ram = g_ram;
     g_mem_scratch = (u8 *)0x70000000;                   /* (platform/ps2/main.c) */
     settings_load();
@@ -90,5 +119,8 @@ int main(int argc, char **argv)
     CALLGRIND_TOGGLE_COLLECT;
     printf("a picture: %u terrain tiles, %u quads, %u VU1 calls; %u native polygons, %u of them on the EE; %u qwords read in place\n",
            hw_stats.far_tiles / count, hw_stats.far_quads / count, hw_stats.table_calls / count, hw_stats.native_drawn / count, hw_stats.model_ee / count, hw_stats.ref_qwords / count);
+#ifdef MEM_STRAYS
+    stray_report();
+#endif
     return 0;
 }

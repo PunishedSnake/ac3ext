@@ -62,7 +62,7 @@ u32 t1_phase0(void)
     const u32 at = mem_alloc(records_size(x + 0x60, 1));
     mem_w32(mem_r32(G_SCENE) + 0x44, 1);
     request_records(mem_r32(G_EXIT) + 0x60, 1, at, K_SCENE_LOADED);
-    mem_w32(mem_r32(K_STATE) + 0x48, 0x78);
+    mem_w32((mem_r32(K_STATE) | 0x80000000u) + 0x48, 0x78);    /* (no state yet: in the RAM's first bytes) */
     return 0x04000000u;
 }
 
@@ -241,7 +241,7 @@ u32 t1_phase1(void)
 {
     
     GUEST_FRAME(f, 0x18);
-    const u32 st = mem_r32(K_STATE);
+    const u32 st = mem_r32(K_STATE) | 0x80000000u;
     const s32 left = mem_r32s(st + 0x48) - 1;
     mem_w32(st + 0x48, ((u32)(left)));
     const u32 sc = mem_r32(G_SCENE);
@@ -330,7 +330,7 @@ void t1_account_setup(u32 icons, u32 names)
         const u32 t = mem_r32(K_ACCOUNT);
         for (u32 o = 0x4C; o >= 0x44; o -= 4) mem_w32(t + o, 0);
         mem_w16(t + 0x50, 1);
-        mem_w32(t + 0x52, mem_r32(0x800CC4B4u));
+        mem_w16(t + 0x52, mem_r16(0x800CC4B4u)); mem_w16(t + 0x54, mem_r16(0x800CC4B6u));
         mem_w8(t + 0x56, mem_r8(0x800CC4B8u));
         mem_w8(t + 0x56, 0);
         mem_w8(mem_r32(K_ACCOUNT) + 0x57, 0);
@@ -729,7 +729,7 @@ void t1_cards_reset(void)
     for (u32 o = 0; o < 0x14; o += 4) mem_w32(b + 0x2B4 + o, mem_r32(0x800CC4D4u + o));
     mem_w16(b + 0x2C8, mem_r16(0x800CC4E8u));
     mem_w8(b + 0x2CA, mem_r8(0x800CC4EAu));
-    for (u32 o = 0; o < 0x14; o += 4) mem_w32(b + 0x2CE + o, mem_r32(0x800CC4ECu + o));
+    for (u32 o = 0; o < 0x14; o += 2) mem_w16(b + 0x2CE + o, mem_r16(0x800CC4ECu + o));
     mem_w16(b + 0x2E2, mem_r16(0x800CC500u));
     mem_w8(b + 0x2E4, mem_r8(0x800CC502u));
     for (u32 i = 0; i < 2; ++i) {

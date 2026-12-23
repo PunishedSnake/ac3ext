@@ -20,8 +20,9 @@
 
 #define PSX_RAM_SIZE 0x200000u
 
-/* the guest's 2 MB */
-uint8_t g_ram[PSX_RAM_SIZE] __attribute__((aligned(64)));
+/* the guest's 2 MB: at 1 MB of the EE's memory (ac3.ld), and once more at the
+ * game's own addresses (guest_map.c) */
+extern uint8_t g_ram[];
 
 /* Guest accesses from the runtime's GPU (DMA linked lists, image
  * transfers): main RAM only, as on the PS1's DMA. */
@@ -151,5 +152,5 @@ void ram_read_block(uint32_t addr, uint32_t *dst, uint32_t words)
 void irq_raise(int line) { (void)line; }
 
 /* Counters the runtime's profiler and GS pacing report. */
-uint32_t g_idle_skips, g_gate_slow, g_gate_crc_bytes, g_mdec_decodes;
+uint32_t g_mdec_decodes;
 int g_behind;

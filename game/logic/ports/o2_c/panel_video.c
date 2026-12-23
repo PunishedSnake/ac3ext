@@ -368,7 +368,7 @@ u32 o2_panel_movie_quad(u32 packet, u32 ot, u32 bounds, u32 texture)
     for (u32 vertex = 0; vertex < 4; ++vertex) {
         const u32 uv = packet + 12 + kVertexStride * vertex;
         mem_w8(uv, mem_r8(texture) + ((vertex & 1u) ? mem_r8(texture + 4) : 0u));
-        const u32 page = mem_r8(mem_r32(K_PANEL) + K_DISPLAY_PAGE);
+        const u32 panel = mem_r32(K_PANEL), page = panel ? mem_r8(panel + K_DISPLAY_PAGE) : 0u;   /* (no panel yet: page 0) */
         const u32 v = mem_r8(texture + 2) + ((1u - page) << 7)
                       + ((vertex & 2u) ? mem_r8(texture + 6) : 0u);
         if (vertex == 3) mem_w16(packet + 0x16, kTexturePage);

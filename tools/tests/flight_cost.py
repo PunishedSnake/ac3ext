@@ -131,8 +131,11 @@ if __name__ == "__main__":
     p.add_argument("--top", type=int, default=45)
     p.add_argument("--flags", default="", help='extra compiler flags, to try them: --flags="-Os"')
     p.add_argument("--set", action="append", default=[], metavar="KEY=VALUE", help="a setting (AC3EXT.CFG)")
+    p.add_argument("--strays", action="store_true", help="no costs: which lines read or write guest addresses that are neither RAM nor scratchpad")
     a = p.parse_args()
     FLAGS += a.flags.split()
+    if a.strays:
+        FLAGS = [f for f in FLAGS if f != "-DAC3_FIXED_RAM"] + ["-DMEM_STRAYS"]
     if len(a.dumps) % 2:
         p.error("pairs of a RAM and a VRAM dump")
     with tempfile.TemporaryDirectory() as tmp:
@@ -145,6 +148,18 @@ if __name__ == "__main__":
         (tmp / "cfg").write_text("".join(f"{k}={v}\n" for k, v in settings.items()))
         for ram, vram in zip(a.dumps[::2], a.dumps[1::2]):
             print(f"== {ram}")
+            if a.strays:
+                run = subprocess.run(["setarch", "-R", str(exe), str(ram.resolve()), str(vram.resolve()), str(a.warm), str(a.pictures)],
+                                     env=dict(os.environ, CFG=str(tmp / "cfg")), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+                for row in run.stdout.splitlines():
+                    m = re.match(r"stray (0x[0-9a-f]+) (.*)", row)
+                    if m:
+                        at = subprocess.run(["addr2line", "-fie", str(exe), hex(int(m[1], 16) - 1)], capture_output=True, text=True).stdout.split("\n")
+                        chain = [f"{at[i]} {at[i + 1].split('/')[-1]}" for i in range(0, len(at) - 1, 2) if not at[i].startswith("mem_")]
+                        print(f"  {m[2]}: {' < '.join(chain[:3])}")
+                if run.returncode:
+                    print(f"  the flight stopped: {run.returncode}")
+                continue
             run = ["valgrind", "--tool=callgrind", "--cache-sim=yes", "--I1=16384,2,64", "--D1=8192,2,64", "--LL=262144,8,64",
                    f"--callgrind-out-file={tmp}/graph", str(exe), str(ram.resolve()), str(vram.resolve()), str(a.warm), str(a.pictures)]
             # (fixed addresses: the program maps the PS2's register areas itself)

@@ -231,7 +231,6 @@ static void gs_line(RasterState *rs, uint32_t c0, uint32_t xy0, uint32_t c1, uin
 #define LINE raster_line
 #endif
 
-uint32_t g_gp0_cyc[8], g_gp0_cnt[8], g_ll_cyc;
 static void exec_gp0_impl(const uint32_t *cmd);
 #if defined(_EE) && defined(AC3_PROF_NATIVE)
 extern uint32_t g_gpu_cmd_addr;
@@ -257,14 +256,11 @@ static void exec_gp0(void)
     }
     struct ExecTail et __attribute__((cleanup(exec_tail))) = { ec0, s_cmd[0] >> 24 };
 #endif
-    PROF_D(uint32_t t0 = prof_now(); uint32_t op = s_cmd[0] >> 24;)
     ++g_render_route[1];
 #ifndef AC3_NO_LOG
     ++g_buffered_kind[s_cmd[0] >> 29];
 #endif
     exec_gp0_impl(s_cmd);
-    PROF_D(int c = op < 0x20 ? 0 : op < 0x40 ? 1 : op < 0x60 ? 2 : op < 0x80 ? 3 : op < 0xE0 ? 4 : 5;
-           g_gp0_cyc[c] += prof_now() - t0; g_gp0_cnt[c]++;)
 }
 #ifdef AC3_HUD_SKIP
 static int s_in_hud;
@@ -291,10 +287,8 @@ static inline void submit_shape(const GsRec *r, const uint32_t *raw)
     g_gs_dropped = 0;
     gsb_set_mirrored((s_disp_mode & 0x10) != 0);
     uint32_t tg = prof_now();
-    PROF_IN(3);
     if (poly) gsb_poly(&s_rs, &r->poly);
     else gsb_rect_rec(&s_rs, &r->rect);
-    PROF_OUT();
     prof_add(PROF_GSB, tg);
     gsb_set_mirrored(0);
     if (g_gs_dropped) {
@@ -715,7 +709,6 @@ void gpu_dma_block(uint32_t addr, uint32_t words, int to_gpu)
 /* Guest address of the command being executed from a DMA list (0: none);
  * the GS backend finds the packet's sub-pixel fractions by it. */
 uint32_t g_gpu_cmd_addr;
-uint32_t g_prof_links;
 static void gpu_dma_linked_list_impl(uint32_t addr);
 /* The GTE's per-vertex notes (sub-pixel fractions, terrain depth) are kept
  * for the list being drawn: a new generation after each list. */
@@ -746,11 +739,11 @@ static void debug_vram_dumps(void)
     }
 }
 #endif
-void gpu_dma_linked_list(uint32_t addr) { ZONE(Z_GPU_LIST); PROF_D(uint32_t t0 = prof_now();) PROF_IN(4); gpu_dma_linked_list_impl(addr); gte_subpixel_frame();
+void gpu_dma_linked_list(uint32_t addr) { ZONE(Z_GPU_LIST); gpu_dma_linked_list_impl(addr); gte_subpixel_frame();
 #if defined(AC3_TEST_SCRIPT) && defined(AC3_GS)
     debug_vram_dumps();
 #endif
- PROF_OUT(); PROF_D(g_ll_cyc += prof_now() - t0;) }
+ }
 
 /* the n words of the packet at addr (after its tag), as the GPU takes them
  * (the walk of a guest table, and the draw list's packet items) */

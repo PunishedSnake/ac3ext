@@ -33,16 +33,14 @@ the game and are never committed or distributed.
 |---|---|
 | `ac3resub.py` | Launcher: fetches the game and tools, opens the builder (Linux, macOS, Windows) |
 | `tools/resub_build.py`, `resub_gui.py`, `resub_image.py` | The Re-Sublimation builder: game folder, translations, soundtrack, disc image |
-| `tools/ac3tool.py` | Disc inspection, Ulz decoding, BPB unpacking, recompiler profile make/verify |
-| `aot/` | psxrecomp overlay profiles (hashes and addresses only) for JP and LWT-English |
-| `runtime/` | PS2 runtime: guest memory, dispatch gate, CPU services, GTE, I/O |
-| `Makefile` | EE build: runtime + generated code → `build/ac3ext.elf` |
-| `docs/` | Goals, technical notes, build steps, bring-up log; [HANDOFF.md](docs/HANDOFF.md) for whoever takes the work over |
-| `game/` | The native C game (rewrite in progress, see [game/README.md](game/README.md)) |
-| `runtime/native/` | Native C game functions swapped in for recompiled ones, with an exact-check mode |
+| `tools/ac3tool.py` | Disc inspection, Ulz decoding, BPB unpacking, profiles of a disc's code |
+| `aot/` | Which code a disc holds (hashes and addresses only): JP and LWT-English, for the builder's check |
+| `runtime/` | The PS2's device layer: GS renderer, VU1 programs, display, storage, IOP |
+| `Makefile.native` | The build: `build/native/ac3native.elf` |
+| `docs/` | Goals, technical notes, build steps; [HANDOFF.md](docs/HANDOFF.md) for whoever takes the work over |
+| `game/` | The game in C ([game/README.md](game/README.md)) |
 | `tools/tests/harness/` | Scripted PCSX2 test runs and the PC-sampled profile (needs your own game folder) |
 | `tools/reference/` | Headless runner for upstream AC3-decomp: the behavioural reference for the C rewrite |
-| `third_party/psxrecomp` | Recompiler (submodule, PolyForm Noncommercial): only the recompiled build (`Makefile`) uses it; the native game does not |
 
 ## Quick start
 

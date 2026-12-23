@@ -59,6 +59,7 @@ void spu2_service_stream(void);
 void spu2_report(void);
 
 extern u8 g_ram[];                 /* guest RAM, shared with the runtime GPU */
+void guest_map_init(void), guest_map_report(void);   /* (guest_map.c) */
 /* The PS1 scratchpad (1 KB of fast RAM at 0x1F800000) lives in the EE's own
  * 16 KB scratchpad RAM (0x70000000, one-cycle access, never in the data
  * cache's way). Far terrain uses the next 8448 bytes for CPU lists. */
@@ -129,6 +130,7 @@ static void on_field(void)
             #undef SINCE
             memcpy(was, now, sizeof was);
         }
+        guest_map_report();
         rt_log("audio polls %u errors %u worst gap/refill %u/%u us; disc misses/errors %u/%u worst disc/PCM/card %u/%u/%u us\n",
                hw_stats.audio_polls, hw_stats.audio_errors, hw_stats.audio_gap / 295, hw_stats.audio_refill / 295,
                hw_stats.disc_misses, hw_stats.disc_errors, hw_stats.disc_max / 295, hw_stats.pcm_max / 295, hw_stats.card_max / 295);
@@ -346,6 +348,8 @@ static int load_executable(void)
 
 int main(int argc, char **argv)
 {
+    memset(g_ram, 0, MEM_RAM_SIZE);
+    guest_map_init();
     rt_log("AC3ext native\n");
     iop_init();
     const char *base = storage_init(argc > 1 ? argv[1] : NULL, argc > 0 ? argv[0] : NULL);
@@ -367,7 +371,7 @@ int main(int argc, char **argv)
     else
         ps2_pad_init();
 #ifdef AC3_TEST_SCRIPT
-    { int memory_selftest(void); memory_selftest(); }
+    { int memory_selftest(void), guest_map_selftest(void); memory_selftest(); g_mem_ram = g_ram; g_mem_scratch = EE_SCRATCHPAD; guest_map_selftest(); }
 #endif
     settings_load();    /* Re-Sublimation settings (also in the game's OPTIONS) */
     rt_display_init();

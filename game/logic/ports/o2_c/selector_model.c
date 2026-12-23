@@ -19,7 +19,10 @@ static s32 slideOffset(s32 fade)
 }
 
 static u32 selectedModel(void)
-{ return K_MODEL_TABLE + 8 * mem_r8(mem_r32(K_SELECTION) + 0x4000); }
+{
+    const u32 selection = mem_r32(K_SELECTION);      /* (none yet: the first model) */
+    return selection ? K_MODEL_TABLE + 8 * mem_r8(selection + 0x4000) : K_MODEL_TABLE;
+}
 
 static u32 linkPacket(u32 packet, u32 ot)
 {

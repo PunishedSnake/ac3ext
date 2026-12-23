@@ -74,8 +74,9 @@ class Program:
     """The EE's program: functions by number, and where a line's code is in each."""
     def __init__(self, elf):
         self.all = functions(EE + "nm", elf)
-        code = [f for f in self.all if 0x100000 <= f[0] < 0x2000000]
-        self.at, self.line = line_table(EE + "objdump", elf, 0x100000, code[-1][0] + code[-1][1])
+        self.text = next((a for a, _, name in self.all if name == "ac3_start"), 0x300000) & ~0xFFFFF   # (ac3.ld: .text)
+        code = [f for f in self.all if self.text <= f[0] < 0x2000000]
+        self.at, self.line = line_table(EE + "objdump", elf, self.text, code[-1][0] + code[-1][1])
         self.named = collections.defaultdict(list)
         for a, size, name in code:
             self.named[plain(name)].append((size, name, a))
@@ -230,7 +231,7 @@ def main():
 
         there = np.array([at for _, _, at in program.used], np.int64)
         def place(order):
-            base, at = there.copy(), 0x100000
+            base, at = there.copy(), program.text
             for k in order:
                 base[k] = at + lead[k]
                 at += room[k]

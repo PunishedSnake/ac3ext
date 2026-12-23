@@ -1,7 +1,0 @@
-# Native replacements for recompiled game functions (see native.h).
-# <guest address> <variant prefix (overlay load address + code CRCs)> <native function>
-#
-# ACE3.BIN (resident, 80010000), JP v1.1
-80061768 ov_00010000_942557F1_DB1FA59F nat_80061768   # draw models: GTE transform + face emit
-800619E0 ov_00010000_942557F1_DB1FA59F nat_800619E0   # flat-shaded quads (DPCS)
-80061C3C ov_00010000_942557F1_DB1FA59F nat_80061C3C   # gouraud quads (DPCT)

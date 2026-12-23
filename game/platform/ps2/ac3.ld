@@ -1,6 +1,7 @@
 /* AC3ext: where the program goes.
  *
- * As ps2sdk's own script (text at 1 MB, data and the zeroed part behind it),
+ * As ps2sdk's own script (text, data and the zeroed part behind it), but at
+ * 3 MB, behind the game's RAM image,
  * but for the small data: every variable and constant of up to 8 bytes
  * (-G8, reached with one instruction through $gp) lives in the scratchpad,
  * one cycle away and never in the 8 KB data cache. There are about 900 of
@@ -23,7 +24,10 @@ PHDRS
 
 SECTIONS
 {
-    .text 0x00100000 : {
+    /* The game's 2 MB of RAM first: two pages of 1 MB each for the TLB
+     * (guest_map.c). Not in the file; main() clears it. */
+    g_ram = 0x00100000;
+    .text 0x00300000 : {
         _ftext = .;
         INCLUDE game/platform/ps2/text_order.ld
         *(.text .text.* .gnu.linkonce.t*)

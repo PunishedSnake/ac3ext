@@ -90,8 +90,7 @@ fallback while the SPU2 path is brought up.
 make -f Makefile.native      # build/native/ac3native.elf
 ```
 
-Only the ps2dev toolchain is needed (the recompiler's CPU state header is
-included by the reused runtime files, types only). Put `ac3native.elf` in
+Only the ps2dev toolchain is needed. Put `ac3native.elf` in
 the game folder tools/prepare_gamefiles.py wrote (ACE3.BIN, DISC1.BIN) and
 boot it from USB (mass:/AC3EXT/) or PCSX2 (host:). Log lines go to the EE
 serial port (PCSX2: enable the EE console log).

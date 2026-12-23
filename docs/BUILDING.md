@@ -27,7 +27,7 @@ It keeps its own folder (Linux `~/.local/share/ac3resub`, macOS
   source code. The game is then compiled with ps2dev's own prebuilt toolchain
   for your OS (its rolling "Development build", downloaded once, about 250 MB;
   numbered releases such as v2.0.0 lack libsdr); the native game does not
-  use the recompiler, so nothing else is fetched. Compiling needs `make`:
+  need anything else. Compiling needs `make`:
   macOS `xcode-select --install`; Linux your package manager; Windows MSYS2 or
   WSL (or use a release). `--elf FILE` skips all of it: with the tools
   that came with the launcher (`ac3resub-tools.zip`) a ready ELF needs no
@@ -64,57 +64,10 @@ pre-release.
   builder; the language comes from the patch (its target file name, or the description Delta Patcher
   stores), and the packages' v1.0 / Asian-edition conversion patches are recognised as such (`xdelta3 -d -s original.bin patch.xdelta
   patched.bin` does the same by hand)
-- Python 3.11+, CMake ≥ 3.20, Ninja, GCC/Clang (to build the recompiler)
+- Python 3.9+
 - ps2dev toolchain (`PS2DEV`, `PS2SDK` exported; EE GCC 15.2 tested)
 
-## 1. Recompiler
-
-```sh
-git submodule update --init third_party/psxrecomp
-cmake -S third_party/psxrecomp/recompiler -B third_party/psxrecomp/recompiler/build -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build third_party/psxrecomp/recompiler/build
-```
-
-## 2. Recompiler project for your discs
-
-```sh
-mkdir -p work/proj/disc work/proj/aot work/proj/seeds
-cp "Disc 1.bin" work/proj/disc/d1.bin        # JP original, or LWT-patched for English
-# write work/proj/disc/d1.cue: FILE "d1.bin" BINARY / TRACK 01 MODE2/2352 / INDEX 01 00:00:00
-python3 tools/ac3tool.py extract work/proj/disc/d1.bin SLPS_020.20 work/proj/disc/SLPS_020.20
-cp aot/ac3_jp.json work/proj/aot/overlays.json   # or aot/ac3_lwt_en.json
-cp docs/game.toml.example work/proj/game.toml
-ln -s ../../third_party/psxrecomp work/proj/psxrecomp
-touch work/proj/seeds/ghidra_funcs.txt
-```
-
-Check the profile against your discs (independent of psxrecomp):
-
-```sh
-python3 tools/ac3tool.py verify-profile aot/ac3_jp.json "Disc 1.bin" "Disc 2.bin"
-```
-
-## 3. Generate C
-
-```sh
-cd work/proj
-python3 psxrecomp/tools/aot_overlay_pipeline.py static --profile aot/overlays.json \
-  --game-toml game.toml --recompiler psxrecomp/recompiler/build/psxrecomp-game --work-dir work
-```
-
-Expected: `Verified 5 images / 5 recipes`, `all_pairs_valid: true`, output in `work/proj/generated/`.
-Keep `generated/` private: it is derived from your disc.
-
-## 4. Build the PS2 ELF
-
-```sh
-make GEN_DIR=work/proj/generated -j$(nproc)
-```
-
-Result: `build/ac3ext.elf` (≈10.2 MB `.text`, ≈2.6 MB `.bss`). The big generated unit takes a
-couple of minutes at `-O2`.
-
-## 5. Game files: Re-Sublimation builder (native build)
+## 1. Game files: Re-Sublimation builder (native build)
 
 For the native game (`Makefile.native`), one command makes the whole folder
 from your own files, with every translation patch you have as a language.
@@ -177,29 +130,6 @@ build may have gone wrong unseen: build again once the cause is fixed.
   `game files: cdrom0:`) and keeps its settings (`AC3EXT.CFG`) and saves on
   memory card 1, since the disc cannot be written.
 
-## 5b. Game files for the recompiled build (one disc, no swap)
-
-One command turns your two disc images into the game folder:
-
-```sh
-python3 tools/prepare_gamefiles.py "Disc 1.bin" "Disc 2.bin" -o gamefiles --elf build/ac3ext.elf
-```
-
-- Takes `.bin` or `.cue` (single-track MODE2/2352), in either order: the discs say which is which.
-- Works for the Japanese v1.1 discs as dumped and for an English-patched pair (apply the patch to
-  both discs first). It reports which profile (`aot/ac3_jp.json`, `aot/ac3_lwt_en.json`) the code
-  matches, i.e. which `ac3ext.elf` build goes with the folder, and stops if none does (`--force`
-  overrides).
-- Writes `ACE3.BIN` (the executable) and `DISC1.BIN`: disc 1 with disc 2's stream pack joined in
-  and `ACE.SPH` re-pointed, so the game never asks for a disc swap. The joined image is then checked
-  sector by sector against both discs (`--no-verify` skips that).
-- Those two files are all the game needs; `--elf` adds the port itself. An existing `MEMCARD1.MCR`
-  (your saves) is left alone. About 1.4 GB free space needed; your images are only read.
-
-The folder is made from your discs: keep it for your own use and never share it — like the patched
-images. The patched sectors in `DISC1.BIN` keep their old EDC/ECC, so it is not meant for burning.
-(`ac3tool.py merge-discs` / `extract` do the same steps individually.)
-
 ## Test targets
 
 Both PCSX2 and real hardware are targets. Every change is checked in PCSX2 first; hardware-sensitive
@@ -207,30 +137,20 @@ changes also go to a real console before they count as done.
 
 ### PCSX2 (headless)
 
-PCSX2 2.8.0 (Linux AppImage) runs under Xvfb. You supply your own BIOS dump.
-
-```sh
-python3 tools/prepare_gamefiles.py "Disc 1.bin" "Disc 2.bin" -o gamefiles
-tools/run_pcsx2.sh --bios /path/to/your-bios.bin --files gamefiles --seconds 30 \
-                   --pcsx2 /path/to/pcsx2/squashfs-root/AppRun
-```
-
-The script writes a portable PCSX2 config with `[EmuCore] HostFs = true` (game files are read from
-`host:`), EE/IOP console logging on, the software GS renderer, and `[SPU2/Output] Backend = Null`
-(otherwise a modal audio error dialog stalls headless runs). Log: `build/pcsx2/pcsx2.log`.
+`tools/tests/golden_frames.py run` starts a `TEST_SCRIPT=1` build in PCSX2
+(2.8.0, the Linux AppImage unpacked; Xvfb without a display), plays a button
+script, collects dumps and logs, and ends it. Options at the top of the file.
+You supply your own BIOS dump and game folder.
 
 ### Real hardware
 
-Put the game folder from step 5 on a FAT32 (or exFAT) USB drive as `mass:/AC3EXT/` — `ACE3.BIN`,
-`DISC1.BIN` and `ac3ext.elf` — and launch `ac3ext.elf` from your loader (wLaunchELF,
-OPL's ELF launcher, FMCB, ...). At start AC3ext resets the IOP, and when `host:` has no game files
-it loads the USB stack embedded in the ELF (`iomanX`, `fileXio`, `bdm`, `bdmfs_fatfs`, `usbd`,
-`usbmass_bd`) and waits up to 5 s for the drive. The memory card image (`MEMCARD1.MCR`) is created
-in the same folder. The console's USB is 1.1 (about 1 MB/s), which is enough for the game's 2x
-CD streaming.
-
-Build switches: `make HOST_BOOT=0` for a hardware-only build (no `host:` probe), `SIO_LOG=1` (default)
-mirrors logs to the EE serial port, `TRACE=1` adds dispatch-loop PC samples.
+Put the game folder on a FAT32 (or exFAT) USB drive as `mass:/AC3EXT/`
+(`ACE3.BIN`, `DISC1.BIN` and the ELF) and start the ELF from your loader
+(wLaunchELF, OPL's ELF launcher, FMCB, ...). At start the program resets the
+IOP, and when `host:` has no game files it loads the USB stack it carries
+(`iomanX`, `fileXio`, `bdm`, `bdmfs_fatfs`, `usbd`, `usbmass_bd`) and waits up
+to 5 s for the drive. The console's USB is 1.1 (about 1 MB/s), enough for the
+game's 2x CD streaming.
 
 For the native game, `make -f Makefile.native CONSOLE=1` is the build for a
 real console: no log at all (the default build sends every log line to the
@@ -239,15 +159,3 @@ up) and no `host:` probe. A crash (`rt_fatal`) is still reported both ways.
 It cannot load the game's files through PCSX2's `host:`; test in PCSX2 with
 the default build.
 
-## Host harness (development)
-
-The same runtime and generated sources build with the host GCC, which gives a fast loop for
-boot bring-up (`-DAC3_TRACE` prints a PC sample every 2^20 dispatches):
-
-```sh
-G=work/proj/generated; R=third_party/psxrecomp
-gcc -O1 -DAC3_TRACE -DPSX_NO_DEBUG_TOOLS -Iruntime/include -I$R/runtime/include -I$R/recompiler/build -I$G \
-    runtime/src/*.c $G/overlays_static*.c -o build/ac3ext_host
-python3 tools/ac3tool.py extract "Disc 1.bin" ACE3.BIN build/ACE3.BIN
-./build/ac3ext_host gamefolder/        # folder with ACE3.BIN etc.; AC3_MAX_DISPATCH=N to stop after N
-```

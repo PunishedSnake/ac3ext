@@ -32,7 +32,7 @@ EE_INCS    = -Igame -Igame/include -Iruntime/include -I$(GSKIT)/include
 # (ps2sdk's libraries are abicalls objects: --no-warn-mismatch silences the
 # harmless abicalls/non-abicalls note, one per object file)
 EE_LDFLAGS = -L$(GSKIT)/lib -Wl,--gc-sections -Wl,--no-warn-mismatch
-EE_LIBS    = -lgskit -ldmakit -ldma -lsdr -lpad -lmc -lpatches -lfileXio -lcdvd -lm
+EE_LIBS    = -lgskit -ldmakit -ldma -lsdr -lpad -lmc -lpatches -lfileXio -lcdvd -leedebug -lm
 # Code generation (measured in PCSX2: docs/PS2_HARDWARE_NOTES.md, "MIPS code
 # generation"). The toolchain's default is the SVR4 abicalls model (n32,
 # -mabicalls -mno-shared), where every global costs lui + load and $gp is not
@@ -71,6 +71,12 @@ endif
 TEST_SCRIPT ?= 0
 ifeq ($(TEST_SCRIPT),1)
 EE_CFLAGS += -DAC3_TEST_SCRIPT
+endif
+# MEM_STRAYS=1: every access to the game's memory tested, and those outside it
+# logged with their caller (core/mem.h). For finding them; slow.
+MEM_STRAYS ?= 0
+ifeq ($(MEM_STRAYS),1)
+EE_CFLAGS += -DMEM_STRAYS
 endif
 # PROF_NATIVE=1: add software zone counters. The Timer 0 PC sampler in
 # game/platform/ps2/pcprof.c independently needs PCPROF.CFG at runtime.

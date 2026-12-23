@@ -32,6 +32,7 @@
  * direction, which is the order the land overlaps itself in. Nothing in
  * guest memory changes.
  */
+#include "ac3/tile_model.h"
 #include "logic/port.h"
 #include "ac3/far_mesh.h"
 #include "logic/terrain_variety.h"
@@ -145,6 +146,7 @@ static u32 quad_colour(u32 p, u32 gouraud, float qs[3])
  * reads it). Returns 0 if it has nothing to show. */
 static int summarize(FmModel *m, u32 addr)
 {
+    if (!tile_model_ok(addr)) return 0;
     const u32 stream = mem_r32(addr + 4);
     s32 nv = mem_r32s(stream);
     if (nv < 1) return 0;

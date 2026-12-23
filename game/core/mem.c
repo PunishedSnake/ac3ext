@@ -21,6 +21,9 @@ u32 mem_read_other(u32 addr, u32 size)
         if (size == 2) return (u32)q[0] | (u32)q[1] << 8;
         return q[0];
     }
+#ifdef MEM_STRAYS
+    mem_stray(addr, size, __builtin_return_address(0));
+#endif
     const u8 *p = mem_ptr(addr, size);
     if (!p) return mem_slow_read(addr, size);
     if (size == 4) { u32 v; memcpy(&v, p, 4); return v; }
@@ -38,6 +41,9 @@ void mem_write_other(u32 addr, u32 value, u32 size)
         if (size == 4) { q[2] = (u8)(value >> 16); q[3] = (u8)(value >> 24); }
         return;
     }
+#ifdef MEM_STRAYS
+    mem_stray(addr, size | 0x80u, __builtin_return_address(0));
+#endif
     u8 *p = mem_ptr(addr, size);
     if (!p) { mem_slow_write(addr, value, size); return; }
     if (size == 4) memcpy(p, &value, 4);

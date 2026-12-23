@@ -40,6 +40,9 @@ u8 *mem_ptr(u32 addr, u32 size);
 /* What the inline accessors below do not take: RAM's mirrors, unaligned
  * addresses, then the platform's slow path (core/mem.c). Rare: `cold` keeps
  * the calls out of the way of the code around them. */
+#ifdef MEM_STRAYS
+void mem_stray(u32 addr, u32 size, void *from);   /* (one that is not plain RAM or scratchpad, and who asked) */
+#endif
 u32  mem_read_other(u32 addr, u32 size) __attribute__((cold));
 void mem_write_other(u32 addr, u32 value, u32 size) __attribute__((cold));
 
@@ -57,30 +60,55 @@ AC3_INLINE bool mem_in_kseg0_ram(u32 addr, u32 size)
     return addr - 0x80000000u <= MEM_RAM_SIZE - size;
 }
 
-/* The inline accessors: one test for the common case (KSEG0 RAM, where the
- * game keeps its data, at an address aligned as its instructions needed it),
- * then one load or store. The scratchpad, the game's hot work area for
- * terrain, models and effects, is the second case; everything else, unaligned
- * addresses too, goes out of line (core/mem.c).
+/* The inline accessors.
  *
- * The access itself is an aligned word or halfword. A memcpy of 4 bytes from
- * an address the compiler knows nothing about became, on the EE, four byte
- * loads, four byte stores to the stack and a word load, at each of some
- * 28,000 places. The EE's RAM image and scratchpad are at fixed addresses,
- * so their pointers are constants there and need not be loaded again after
- * every store. */
+ * On the EE a guest address needs neither a test nor a table. Two entries of
+ * the TLB (platform/ps2/guest_map.c) put the RAM image and the scratchpad at
+ * the same distance from their guest addresses:
+ *
+ *   80000000h-801FFFFFh  + EC800000h  ->  6C800000h  the RAM image
+ *   1F800000h-1F8003FFh  + EC800000h  ->  0C000000h  the EE's own scratchpad
+ *
+ * so an access is one addition and one load or store. Everything else (the
+ * mirrors at 0 and A0000000h, addresses that are not a multiple of the size,
+ * addresses of nothing) is an address without a page: the exception's handler
+ * does the access as mem_read_other and mem_write_other would, and counts it.
+ * That costs microseconds, so the game's code has none in its regular paths:
+ * a build with MEM_STRAYS=1 tests every access instead and logs who strays.
+ *
+ * On the host, and in that build: one test for the common case (KSEG0 RAM, at
+ * an address aligned as the game's instructions needed it), then the
+ * scratchpad; the rest goes out of line (core/mem.c).
+ *
+ * The access itself is an aligned word or halfword, not a memcpy: the
+ * compiler made byte loads of those, at some 28,000 places. */
 typedef u32 __attribute__((may_alias)) MemWord;
 typedef u16 __attribute__((may_alias)) MemHalf;
 
-#if defined(_EE) || defined(AC3_FIXED_RAM)            /* (the latter: tools/tests/flight_cost.py) */
-extern u8 g_ram[];                                  /* (platform/ps2/glue.c) */
-#define MEM_RAM_IMAGE     g_ram
-#define MEM_SCRATCH_IMAGE ((u8 *)0x70000000)        /* the EE's own scratchpad (platform/ps2/main.c) */
-#else
-#define MEM_RAM_IMAGE     g_mem_ram
-#define MEM_SCRATCH_IMAGE g_mem_scratch
+#define MEM_MAP_OFFSET 0xEC800000u
+#if (defined(_EE) && !defined(MEM_STRAYS)) || defined(AC3_FIXED_RAM)   /* (the latter: tools/tests/flight_cost.py) */
+#define MEM_MAPPED 1
 #endif
 
+#if defined(AC3_TEST_SCRIPT) && !defined(AC3_NO_GS_CHECK)
+/* (test builds: writes into the ordering table a draw list stands for are
+ * lost; the writer's address is kept, gpu/draw_list.c) */
+extern int g_ot_watch;
+void ot_watch_write(u32 addr, u32 value);
+#define MEM_WATCH(addr, value) do { if (g_ot_watch) ot_watch_write(addr, value); } while (0)
+#else
+#define MEM_WATCH(addr, value) ((void)0)
+#endif
+
+#ifdef MEM_MAPPED
+#define MEM_AT(type, addr) (*(type *)(uintptr_t)(u32)((addr) + MEM_MAP_OFFSET))
+AC3_INLINE u32 mem_r32(u32 addr) { return MEM_AT(const MemWord, addr); }
+AC3_INLINE u32 mem_r16(u32 addr) { return MEM_AT(const MemHalf, addr); }
+AC3_INLINE u32 mem_r8(u32 addr)  { return MEM_AT(const u8, addr); }
+AC3_INLINE void mem_w32(u32 addr, u32 value) { MEM_WATCH(addr, value); MEM_AT(MemWord, addr) = value; }
+AC3_INLINE void mem_w16(u32 addr, u32 value) { MEM_AT(MemHalf, addr) = (u16)value; }
+AC3_INLINE void mem_w8(u32 addr, u32 value)  { MEM_AT(u8, addr) = (u8)value; }
+#else
 AC3_INLINE bool mem_is_ram(u32 addr, u32 size)
 {
     return (addr & (0xFFFFFFFFu - (MEM_RAM_SIZE - 1u) + (size - 1u))) == 0x80000000u;
@@ -89,8 +117,8 @@ AC3_INLINE bool mem_is_scratch(u32 addr, u32 size)
 {
     return (addr & (0xFFFFFFFFu - (MEM_SCRATCH_SIZE - 1u) + (size - 1u))) == MEM_SCRATCH_BASE;
 }
-AC3_INLINE u8 *mem_ram_at(u32 addr) { return MEM_RAM_IMAGE + (addr - 0x80000000u); }
-AC3_INLINE u8 *mem_scratch_at(u32 addr) { return MEM_SCRATCH_IMAGE + (addr - MEM_SCRATCH_BASE); }
+AC3_INLINE u8 *mem_ram_at(u32 addr) { return g_mem_ram + (addr - 0x80000000u); }
+AC3_INLINE u8 *mem_scratch_at(u32 addr) { return g_mem_scratch + (addr - MEM_SCRATCH_BASE); }
 
 AC3_INLINE u32 mem_r32(u32 addr)
 {
@@ -98,54 +126,42 @@ AC3_INLINE u32 mem_r32(u32 addr)
     if (mem_is_scratch(addr, 4)) return *(const MemWord *)(const void *)mem_scratch_at(addr);
     return mem_read_other(addr, 4);
 }
-
 AC3_INLINE u32 mem_r16(u32 addr)
 {
     if (mem_is_ram(addr, 2)) return *(const MemHalf *)(const void *)mem_ram_at(addr);
     if (mem_is_scratch(addr, 2)) return *(const MemHalf *)(const void *)mem_scratch_at(addr);
     return mem_read_other(addr, 2);
 }
-
 AC3_INLINE u32 mem_r8(u32 addr)
 {
     if (mem_is_ram(addr, 1)) return *mem_ram_at(addr);
     if (mem_is_scratch(addr, 1)) return *mem_scratch_at(addr);
     return mem_read_other(addr, 1);
 }
-
-/* Signed loads: the value sign-extended to 32 bits. */
-AC3_INLINE s32 mem_r32s(u32 addr) { return (s32)mem_r32(addr); }
-AC3_INLINE s32 mem_r16s(u32 addr) { return sext16(mem_r16(addr)); }
-AC3_INLINE s32 mem_r8s(u32 addr)  { return sext8(mem_r8(addr)); }
-
-#if defined(AC3_TEST_SCRIPT) && !defined(AC3_NO_GS_CHECK)
-/* (test builds: writes into the ordering table a draw list stands for are
- * lost; the writer's address is kept, gpu/draw_list.c) */
-extern int g_ot_watch;
-void ot_watch_write(u32 addr, u32 value);
-#endif
 AC3_INLINE void mem_w32(u32 addr, u32 value)
 {
-#if defined(AC3_TEST_SCRIPT) && !defined(AC3_NO_GS_CHECK)
-    if (g_ot_watch) ot_watch_write(addr, value);
-#endif
+    MEM_WATCH(addr, value);
     if (mem_is_ram(addr, 4)) *(MemWord *)(void *)mem_ram_at(addr) = value;
     else if (mem_is_scratch(addr, 4)) *(MemWord *)(void *)mem_scratch_at(addr) = value;
     else mem_write_other(addr, value, 4);
 }
-
 AC3_INLINE void mem_w16(u32 addr, u32 value)
 {
     if (mem_is_ram(addr, 2)) *(MemHalf *)(void *)mem_ram_at(addr) = (u16)value;
     else if (mem_is_scratch(addr, 2)) *(MemHalf *)(void *)mem_scratch_at(addr) = (u16)value;
     else mem_write_other(addr, value & 0xFFFFu, 2);
 }
-
 AC3_INLINE void mem_w8(u32 addr, u32 value)
 {
     if (mem_is_ram(addr, 1)) *mem_ram_at(addr) = (u8)value;
     else if (mem_is_scratch(addr, 1)) *mem_scratch_at(addr) = (u8)value;
     else mem_write_other(addr, value & 0xFFu, 1);
 }
+#endif
+
+/* Signed loads: the value sign-extended to 32 bits. */
+AC3_INLINE s32 mem_r32s(u32 addr) { return (s32)mem_r32(addr); }
+AC3_INLINE s32 mem_r16s(u32 addr) { return sext16(mem_r16(addr)); }
+AC3_INLINE s32 mem_r8s(u32 addr)  { return sext8(mem_r8(addr)); }
 
 #endif

@@ -32,6 +32,7 @@
  * three colours at +36.
  */
 #include "ac3/scratchpad.h"
+#include "ac3/tile_model.h"
 #include "logic/port.h"
 #include "logic/terrain_variety.h"
 extern int g_tv_tile;   /* (terrain_tiles.c) */
@@ -148,7 +149,7 @@ static void plan_tables(u32 models)
     static struct { u32 key[FAR_VU_MATS + 1]; u8 op[FAR_VU_MATS + 1]; } all;   /* (the map's first nine) */
     u32 nall = 0;
     for (u32 i = 1; used && i < 512; ++i) {
-        const u32 addr = used[i] ? mem_r32(models + 4 * i) : 0;
+        const u32 addr = used[i] ? tile_model(models, i) : 0;
         if (!addr) continue;
         Set *s = &sets[i];
         int fits = 1;
@@ -1230,7 +1231,9 @@ static void prepare_bounds(const u16 *grid, u32 models)
     extern const u8 *far_grid_models(void);
     const u8 *used = far_grid_models();
     for (u32 i = 1; i < 512; ++i) if (used[i]) {
-        terrain_bound(i,mem_r32(models + 4*i));
+        const u32 addr = tile_model(models, i);
+        if (!addr) continue;
+        terrain_bound(i, addr);
         if (s_bounds[i].side > s_side_max) s_side_max = s_bounds[i].side;
         ++g_prewarm_models;
     }
@@ -1252,7 +1255,7 @@ static void prepare_levels(const u16 *grid, u32 models)
     const u8 *used = far_grid_models();
     gsb_mip_map_begin();
     for (u32 i = 1; i < 512; ++i) {
-        const u32 addr = used[i] ? mem_r32(models + 4 * i) : 0;
+        const u32 addr = used[i] ? tile_model(models, i) : 0;
         if (!addr) continue;
         for (u32 k = 0; k < 2; ++k) {
             const u32 list = mem_r32(addr + 12 + 4 * k), count = mem_r32(list), stride = k ? 48 : 36;
