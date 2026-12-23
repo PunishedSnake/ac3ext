@@ -86,11 +86,12 @@ static inline uint8_t far_vu_fade(float z, float farthest)
 #define FAR_VU_TABLES 62
 #define FAR_VU_ORDERS (5 * (FAR_VU_TABLES + 1))
 extern int g_vu_table_order;
-static inline uint32_t far_vu_order(const FarVuTile *t)
+static inline uint32_t far_vu_place(uint32_t fade, uint32_t of_table)
 {
-    const uint32_t level = t->fade ? t->fade - 1u : 4u, table = t->table ? t->table - 1u : (uint32_t)FAR_VU_TABLES;
+    const uint32_t level = fade ? fade - 1u : 4u, table = of_table ? of_table - 1u : (uint32_t)FAR_VU_TABLES;
     return g_vu_table_order ? 5u * table + level : level * (FAR_VU_TABLES + 1u) + table;
 }
+static inline uint32_t far_vu_order(const FarVuTile *t) { return far_vu_place(t->fade, t->table); }
 
 /* Build one contiguous run, preserving overlay order. The producer assigns
  * ids once at decode. The GS side replays the same partition read-only,

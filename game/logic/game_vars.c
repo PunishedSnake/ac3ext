@@ -48,21 +48,18 @@ __attribute__((weak)) int g_native_polys;
 s32 gte_fog_shift;
 int gte_terrain_tag;
 __attribute__((weak)) void display_terrain_fade(s32 cut) { (void)cut; }
-__attribute__((weak)) void display_far_list(u32 ot_entry, const u32 *words, u32 count)
-{
-    (void)ot_entry; (void)words; (void)count;
-}
+__attribute__((weak)) void display_far_list(u32 ot_entry, const u32 *owner) { (void)ot_entry; (void)owner; }
 __attribute__((weak)) void gte_note_vertex(u32 key, int fx, int fy) { (void)key; (void)fx; (void)fy; }
-__attribute__((weak)) void display_native_poly(u32 ot, u32 slot, const u32 *words, u32 n, const u16 *frac, s32 depth, u32 fade,
+__attribute__((weak)) void display_native_poly(u32 ot, u32 slot, const u32 *words, u32 n, const u16 *frac,
                          const u16 *vz, u32 band)
 {
-    (void)ot; (void)slot; (void)words; (void)n; (void)frac; (void)depth; (void)fade; (void)vz; (void)band;
+    (void)ot; (void)slot; (void)words; (void)n; (void)frac; (void)vz; (void)band;
 }
-__attribute__((weak)) void display_native_local(u32 ot, u32 slot, u32 node, const u32 *words, u32 n, const u16 *frac, s32 depth,
+__attribute__((weak)) void display_native_local(u32 ot, u32 slot, u32 node, const u32 *words, u32 n, const u16 *frac,
                                                 const u16 *vz)
 {
     (void)node;
-    display_native_poly(ot, slot, words, n, frac, depth, 0, vz, 0);
+    display_native_poly(ot, slot, words, n, frac, vz, 0);
 }
 __attribute__((weak)) int vu_terrain_begin(u32 ot, u32 verts, u32 nverts, int gouraud, const s32 fc[3])
 {
@@ -73,7 +70,6 @@ __attribute__((weak)) int vu_terrain_quad(u32 polygon, u32 slot) { (void)polygon
 __attribute__((weak)) int vu_terrain_quad_p(const u32 *polygon, const u32 *verts, u32 slot) { (void)polygon; (void)verts; (void)slot; return 0; }
 __attribute__((weak)) int vu_terrain_quad_g(const u32 *polygon, const u32 *verts, u32 slot, int gouraud) { (void)polygon; (void)verts; (void)slot; (void)gouraud; return 0; }
 __attribute__((weak)) u32 gte_value_frac(u32 xy) { (void)xy; return 0; }
-__attribute__((weak)) void display_far_band(s32 start, s32 end) { (void)start; (void)end; }
 __attribute__((weak)) void display_retire_geometry(void) {}
 __attribute__((weak)) void display_begin_world(u32 ot, u32 buf) { (void)ot; (void)buf; }
 __attribute__((weak)) void display_far_written(void) {}

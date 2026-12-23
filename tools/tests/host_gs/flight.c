@@ -5,6 +5,10 @@
  * caches the size of the EE's.
  *
  *   flight RAM.BIN VRAM.BIN WARM COUNT     (CFG: the settings' file)
+ *
+ * PACKETS in the environment: a line for each picture with a hash of all the
+ * GS and VU1 get (flight_packets.py); PACKETS=n writes picture n's words to
+ * PACKETS_TO.
  */
 #define _GNU_SOURCE
 #include "logic/port.h"
@@ -80,6 +84,31 @@ static void load(const char *name, void *to, size_t size)
     fclose(f);
 }
 
+/* ---- what each picture sends down VIF1, what is read in place included ---- */
+extern void (*g_on_chain)(const uint64_t *, int);
+static uint64_t s_hash;
+static uint32_t s_words;
+static FILE *s_words_to;
+static void sent(const void *data, uint32_t words)
+{
+    const u32 *w = data;
+    for (u32 i = 0; i < words; ++i) s_hash = (s_hash ^ w[i]) * 1099511628211ull;
+    s_words += words;
+    if (s_words_to) fwrite(data, 4, words, s_words_to);
+}
+static void on_chain(const uint64_t *c, int n)
+{
+    for (int i = 0; i < n; ++i) {
+        const uint64_t tag = c[2 * i];
+        const u32 id = (u32)(tag >> 28) & 7, qwc = tag & 0xFFFF;
+        sent(&c[2 * i + 1], 2);
+        if (id == 1) { sent(&c[2 * i + 2], 4 * qwc); i += (int)qwc; }
+        else if (id == 3) sent((const void *)(uintptr_t)(u32)(tag >> 32), 4 * qwc);
+        else if (id == 7) return;
+        else { printf("a DMA tag of kind %u\n", id); exit(2); }
+    }
+}
+
 /* (code_layout.py: written as the count begins, and as it ends) */
 volatile int g_flight_mark;
 
@@ -106,14 +135,20 @@ int main(int argc, char **argv)
     const u32 view = mem_r32(mem_r32(G_WORLD) + 40);
     set_geom_screen(mem_r16s(view + 36));
     depth_cue(mem_r16s(view + 40), mem_r16s(view + 42), mem_r16s(view + 36));
+    const char *const packets = getenv("PACKETS");
+    if (packets) g_on_chain = on_chain;
     press(0);
     u32 phase = frame_begin();
     for (int p = 0; p < warm + count; ++p) {
         press(p);
         if (p == warm) { memset(&hw_stats, 0, sizeof hw_stats); CALLGRIND_ZERO_STATS; g_flight_mark = 1; }
+        s_hash = 14695981039346656037ull; s_words = 0;
+        if (packets && p - warm == atoi(packets) && getenv("PACKETS_TO")) s_words_to = fopen(getenv("PACKETS_TO"), "wb");
         if (!phase_run(phase)) { printf("phase %08X is not in the build\n", phase); return 1; }
         phase = main_loop_step(g_ac3.phase_result);
         gpu_vblank(); gpu_vblank();
+        if (packets && p >= warm) printf("picture %d %016llx %u\n", p - warm, (unsigned long long)s_hash, s_words);
+        if (s_words_to) { fclose(s_words_to); s_words_to = NULL; }
     }
     g_flight_mark = 2;
     CALLGRIND_TOGGLE_COLLECT;

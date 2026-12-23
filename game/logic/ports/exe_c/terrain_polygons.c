@@ -45,10 +45,8 @@ u32 g_patch_polys;            /* (cumulative) */
  * fade at the terrain's cut: band 0 */
 void terrain_patch_poly(u32 work, const u32 *w, u32 n, const u16 *f, const u16 *z)
 {
-    s32 depth = 0;
-    for (u32 i = 0; i < n / 3; ++i) depth = AC3_MAX(depth, (s32)z[i]);
     ++g_patch_polys;
-    display_native_poly(mem_r32(work), mem_r32(work + K_ORDER_DEPTH), w, n, f, depth, 0, z, 0);
+    display_native_poly(mem_r32(work), mem_r32(work + K_ORDER_DEPTH), w, n, f, z, 0);
 }
 /* 80061FA8 */
 u32 terrain_patch_0(u32 patch, u32 work, s32 levels, u32 orientation)
@@ -308,7 +306,7 @@ u32 terrain_polygon_list(u32 work, bool gouraud)
             for (u32 k = 0; k < 4; ++k) f[k] = g_proj_frac[(indices >> (8 * k)) & 255u];
             u16 vz[4];
             for (u32 k = 0; k < 4; ++k) vz[k] = (u16)mem_r32(points[k] + 4);
-            display_native_poly(ot, scenery_slot((u32)depth), w, gq ? 12 : 9, f, depth, 0, vz, terrain_fade_band(g_terrain_tiles));
+            display_native_poly(ot, scenery_slot((u32)depth), w, gq ? 12 : 9, f, vz, terrain_fade_band(g_terrain_tiles));
             continue;
         }
         /* a near one is cut up */

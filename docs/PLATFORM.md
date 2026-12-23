@@ -330,8 +330,9 @@ switches: they are development tools, not settings.
     they fade into the mesh's haze with GS fog (XYZF2, FOGCOL = the sky's
     ground band colour, F from the cue vertex: linear over the bands' range,
     as the mesh, fitted as K0 + K1 A / vz). They show what the mesh cannot,
-    such as the city skyline across the bay. `g_far_tiles` = 1 still draws
-    them on the EE when VU1 cannot.
+    such as the city skyline across the bay. Without perspective or a Z
+    buffer (both DISPLAY settings) VU1 cannot take them and the mesh alone
+    covers the land past the cut.
   The fog moves out with it: the terrain's 16 fog bands (`fog_table`) start
   a quarter farther and end 4x, 8x or 16x as far, at the mesh's horizon, so
   the tiles near the cut are lightly hazed instead of fully, and the mesh

@@ -114,29 +114,29 @@ int gpu_hud_squeeze(const RasterState *rs, int *centre, int *part)
 }
 
 /* ---- far terrain (view distance) ----
- * game/logic far_terrain.c builds PS1 polygon commands for the terrain past
- * the game's cut, outside guest RAM, sorted far to near, and names the
- * ordering-table entry before which they are drawn (the world's farthest:
- * after the sky, before the game's terrain). Up to two a frame buffer
- * (FAR DETAIL hangs its tiles at the farthest fog band's entry, apart from
- * the mesh); each lapses like the HUD hint. */
+ * The land past the game's cut (far_terrain.c, far_mesh.c) and the
+ * ordering-table entry before which it is drawn (the world's farthest: after
+ * the sky, before the game's terrain). Up to two a frame buffer (FAR DETAIL
+ * hangs its tiles at the farthest fog band's entry, apart from the mesh);
+ * each lapses like the HUD hint. */
 #define FAR_SLOTS 4
-static struct { uint32_t node; const uint32_t *words; uint32_t count; int lists;
+static struct { uint32_t node; const uint32_t *owner; int lists;
                 const FarVuFrame *vf; const FarVuTile *vt; uint32_t vn;
                 const FarMeshVert *mv; const uint16_t *ms; uint32_t mvn, msn; const FarMeshFrame *mf;
                 const FarLandStrip *ls; uint32_t lsn; } s_far[FAR_SLOTS];
 
-void display_far_list(uint32_t ot_entry, const uint32_t *words, uint32_t count)
+/* An empty place for it at ot_entry. owner: whose tiles they will be. */
+void display_far_list(uint32_t ot_entry, const uint32_t *owner)
 {
     /* The same output buffer is reused when the camera or fog range
      * moves the tile hook. Retire its old submission before reusing it. */
     for (int i = 0; i < FAR_SLOTS; ++i)
-        if (words && s_far[i].words == words && s_far[i].vn && s_far[i].node != ot_entry)
+        if (owner && s_far[i].owner == owner && s_far[i].vn && s_far[i].node != ot_entry)
             s_far[i].vn = 0;
     int k = -1;
     for (int i = 0; i < FAR_SLOTS && k < 0; i++) if (s_far[i].node == ot_entry) k = i;
     if (k < 0) { k = 0; for (int i = 1; i < FAR_SLOTS; i++) if (s_far[i].lists < s_far[k].lists) k = i; }
-    s_far[k].node = ot_entry; s_far[k].words = words; s_far[k].count = count; s_far[k].lists = 3;
+    s_far[k].node = ot_entry; s_far[k].owner = owner; s_far[k].lists = 3;
     s_far[k].vn = 0; s_far[k].mvn = s_far[k].msn = 0; s_far[k].mf = NULL; s_far[k].lsn = 0;
 }
 
@@ -253,7 +253,7 @@ void display_near_vu(uint32_t ot_entry, const FarVuFrame *frame, const FarVuTile
  * settles the rest. The game's producers say which set belongs to which entry
  * and what the blinking lights are (display_fog_light, display_fog_bands).
  * In their place stay: tiles with a half transparent material, and what lies
- * nearer than a copy of the screen (s_copy_thr, as gsb_native_world).
+ * nearer than a copy of the screen (s_copy_thr).
  * g_near_at_once 0 (native_batch +1048576): band by band, as before. */
 #define FOG_LIGHTS 32
 int g_near_at_once = 1;
@@ -385,36 +385,12 @@ void display_far_vu(uint32_t ot_base, uint32_t ot_entry, const FarVuFrame *frame
         }
 }
 
-/* Far terrain's fade band (depth / 4) */
-void display_far_band(int32_t start, int32_t end)
-{
-#ifdef AC3_GS
-    gsb_set_fade_band(2, start, end);
-#else
-    (void)start; (void)end;
-#endif
-}
-
 /* Terrain fade near the original cut (0 = off); lapses like the hints. */
 static int s_fade_lists;
 void display_terrain_fade(int32_t cut)
 {
     gsb_set_terrain_fade(cut);
     s_fade_lists = cut ? 3 : 0;
-}
-
-/* (words: a length and fade, then a polygon as command words) */
-static void run_far(const uint32_t *w, uint32_t n)
-{
-    for (uint32_t i = 0; i < n; ) {
-        const uint32_t len = w[i] & 0xFF;
-        GsRec r;
-        if (len == 0 || len > 16 || i + 1 + len > n) break;
-        gsb_set_fade((int)(w[i] >> 24));
-        if (gs_rec_from_words(&r, w + i + 1)) submit_shape(&r);
-        i += 1 + len;
-    }
-    gsb_set_fade(0);
 }
 
 /* (draw_list.c) */
@@ -429,12 +405,11 @@ static void dl_slot_used(uint32_t ot, uint32_t slot);
  * per entry (gsb_native_polys). Two pools, one per ordering-table buffer; a
  * pool is emptied when its list has been drawn. */
 int g_native_polys = 1;
-int g_gs_zsort;                 /* experimental: whole-frame texture sort with the Z buffer */
 #include <stdlib.h>
 #define NP_INITIAL 1024
 #define VUT_Q 2048
 typedef struct {
-    uint32_t ot; int lists, count, drawn, world, ground; uint16_t head[4096]; int capacity, blocked; uint8_t *done; NativePoly *p;
+    uint32_t ot; int lists, count, drawn, ground; uint16_t head[4096]; int capacity, blocked; uint8_t *done; NativePoly *p; void *room;
     /* the VU1 terrain's quads (gs_vu1_terrain.c), waiting per entry */
     int nvq, vu_done, vu_hi; VutMaterials mats; uint16_t vhead[4096], vnext[VUT_Q]; VutQuad vq[VUT_Q];
     uint32_t vused[4096 / 32]; /* occupied terrain ordering-table slots */
@@ -462,7 +437,7 @@ static NativePool *pool_for(uint32_t ot)
     int k = s_np[0].ot == ot ? 0 : s_np[1].ot == ot ? 1 : (s_np[0].lists <= s_np[1].lists ? 0 : 1);
     NativePool *pl = &s_np[k];
     if (pl->ot != ot || pl->drawn || !pl->lists) {
-        pl->ot = ot; pl->count = 0; pl->drawn = 0; pl->world = 0; pl->ground = 0;
+        pl->ot = ot; pl->count = 0; pl->drawn = 0; pl->ground = 0;
         vut_clear(pl);
         for (unsigned w = 0; w < 4; ++w) {
             if (pl->touched[w] == 0xffffffffu) {
@@ -489,33 +464,33 @@ static void register_ground(uint32_t base)
     pool_for(base)->ground = 1;
 }
 
-static int native_add(NativePool *pl, uint32_t slot, const uint32_t *words, uint32_t n, const uint16_t *frac, int32_t depth, uint32_t fade,
+static int native_add(NativePool *pl, uint32_t slot, const uint32_t *words, uint32_t n, const uint16_t *frac,
                        const uint16_t *vz, uint32_t band, uint16_t *link);
-void display_native_poly(uint32_t ot, uint32_t slot, const uint32_t *words, uint32_t n, const uint16_t *frac, int32_t depth, uint32_t fade,
+void display_native_poly(uint32_t ot, uint32_t slot, const uint32_t *words, uint32_t n, const uint16_t *frac,
                          const uint16_t *vz, uint32_t band)
 {
     NativePool *pl = pool_for(ot & 0xFFFFFF);
     uint16_t *link = slot < 4096 ? &pl->head[slot] : NULL;
     uint16_t *item = link ? dl_polys(pl->ot, slot) : NULL;
     if (item) link = item;       /* before the newest item of the entry (draw_tables.c) */
-    native_add(pl, slot, words, n, frac, depth, fade, vz, band, link);
+    native_add(pl, slot, words, n, frac, vz, band, link);
 }
 
 /* the same, for a polygon of an aircraft's table: drawn when that table's
  * entry `node` (a guest address) is, kept with world entry
  * `slot` for its depth and the opaque batch */
 void display_native_local(uint32_t ot, uint32_t slot, uint32_t node, const uint32_t *words, uint32_t n, const uint16_t *frac,
-                          int32_t depth, const uint16_t *vz)
+                          const uint16_t *vz)
 {
     NativePool *pl = pool_for(ot & 0xFFFFFF);
     uint16_t *link = dl_table_polys(node);
     if (!link) link = slot < 4096 ? &pl->head[slot] : NULL;
-    native_add(pl, slot, words, n, frac, depth, 0, vz, 0, link);
+    native_add(pl, slot, words, n, frac, vz, 0, link);
 }
 
-/* One allocation keeps the records and their drawn flags atomic across
- * realloc failure. The VU fallback can append during a walk, so move the
- * flags already set by that walk before writing the first new record. */
+/* One allocation holds the records, each on a cache line of its own, and
+ * their drawn flags. The VU fallback can append during a walk, so the flags
+ * already set by that walk move too. */
 static int native_reserve(NativePool *pl)
 {
     if (pl->blocked) return 0;
@@ -523,11 +498,13 @@ static int native_reserve(NativePool *pl)
     if (cap > 65535) cap = 65535;
     int trimmed = 0;
     while (cap > pl->capacity) {
-        NativePoly *p = realloc(pl->p, (size_t)cap * (sizeof *p + 1));
-        if (p) {
+        void *room = realloc(NULL, (size_t)cap * (sizeof(NativePoly) + 1) + 63);
+        if (room) {
+            NativePoly *p = (NativePoly *)(((uintptr_t)room + 63) & ~(uintptr_t)63);
             uint8_t *done = (uint8_t *)(p + cap);
-            if (pl->count) memmove(done, p + pl->capacity, (size_t)pl->count);
-            pl->p = p; pl->done = done; pl->capacity = cap;
+            if (pl->count) { memcpy(p, pl->p, (size_t)pl->count * sizeof *p); memcpy(done, pl->done, (size_t)pl->count); }
+            free(pl->room);
+            pl->room = room; pl->p = p; pl->done = done; pl->capacity = cap;
             return 1;
         }
 #ifdef AC3_NATIVE_PS2
@@ -549,7 +526,7 @@ static int native_reserve(NativePool *pl)
     return 0;
 }
 
-static int native_add(NativePool *pl, uint32_t slot, const uint32_t *words, uint32_t n, const uint16_t *frac, int32_t depth, uint32_t fade,
+static int native_add(NativePool *pl, uint32_t slot, const uint32_t *words, uint32_t n, const uint16_t *frac,
                        const uint16_t *vz, uint32_t band, uint16_t *link)
 {
     if (slot >= 4096 || !link || !n || n > 12) {
@@ -567,7 +544,6 @@ static int native_add(NativePool *pl, uint32_t slot, const uint32_t *words, uint
      * live flag when the entry is written, not when the pool is switched. */
     pl->done[pl->count] = 0;
     NativePoly *q = &pl->p[pl->count];
-    q->n = (uint8_t)n;
     if (n == 12) memcpy(q->w, words, 12 * sizeof *words);
     else if (n == 9) memcpy(q->w, words, 9 * sizeof *words);
     else for (uint32_t i = 0; i < n; i++) q->w[i] = words[i];
@@ -582,11 +558,8 @@ static int native_add(NativePool *pl, uint32_t slot, const uint32_t *words, uint
     q->fvalid = 0;
     for (uint32_t i = 0; i < corners; i++)
         if (frac[i] & 0x100) q->fvalid |= (uint8_t)(1u << i);
-    q->depth = depth;
-    q->fade = (uint8_t)fade;
     q->band = (uint8_t)band;
     for (int i = 0; i < 4; i++) q->vz[i] = vz ? vz[i] : 0;
-    q->slot = (uint16_t)slot;
     if (link == &pl->head[slot]) pl->touched[slot >> 10] |= 1u << ((slot >> 5) & 31);
     q->next = *link;
     *link = (uint16_t)(++pl->count);
@@ -738,7 +711,7 @@ static void vut_quad_native(NativePool *pl, const VutQuad *q, uint32_t slot)
 #ifdef AC3_NATIVE_PS2
     hw_stats.terrain_converted++;
 #endif
-    native_add(pl, slot, words, n, frac, depth, 0, vz, 1, &pl->head[slot]);   /* not via pool_for: the pool may be marked drawn already */
+    native_add(pl, slot, words, n, frac, vz, 1, &pl->head[slot]);   /* not via pool_for: the pool may be marked drawn already */
     dl_slot_used(pl->ot, slot);
 }
 
@@ -833,7 +806,6 @@ static inline void far_node(uint32_t addr)
             if (s_far[k].msn) gsb_far_mesh(&s_rs, s_far[k].mv, s_far[k].mvn, s_far[k].ms, s_far[k].msn, s_far[k].mf);
             if (s_far[k].lsn && s_far[k].mf) gsb_far_land(&s_rs, s_far[k].ls, s_far[k].lsn, s_far[k].mf);
 #endif
-            if (s_far[k].count) run_far(s_far[k].words, s_far[k].count);
 #ifdef AC3_GS
             if (s_far[k].vn) gsb_vu_far(&s_rs, s_far[k].vf, s_far[k].vt, (int)s_far[k].vn);
 #endif
@@ -861,13 +833,6 @@ static inline int world_hooks(NativePool *pl, int slot, uint32_t addr, int more)
             if (!pl->vu_done) vut_prepare(pl);
             /* anything else at this entry: what waits beyond it first */
             if (pl->vu_hi >= slot && (more || pl->head[slot])) vut_flush(pl, slot);
-        }
-        /* (off: the city's ground decals lie on their base polygons and
-         * rely on being drawn after them; sorting the whole frame by
-         * texture puts some first. Needs per-layer depth bias first.) */
-        if (g_gs_zsort && !pl->world && gsb_world_z()) {   /* the opaque batch, sorted by texture */
-            pl->world = 1;
-            gsb_native_world(&s_rs, pl->p, pl->count, pl->done);
         }
 #endif
     }

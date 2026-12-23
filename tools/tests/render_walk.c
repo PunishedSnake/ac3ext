@@ -58,7 +58,6 @@ int gsb_vu_far_ready(void) { return z && !fading; }
 void gsb_set_world_z(int on) { z = on; }
 int gsb_world_z(void) { return z; }
 void gsb_set_entry(int slot) {}
-void gsb_set_fade(int alpha) {}
 void gsb_post_sun(int x, int y, int on) {}
 void gsb_post_world(void) {}
 static int nearness, kinds[2048];
@@ -86,7 +85,6 @@ void gsb_vu_terrain(RasterState *r, const VutQuad *const *q, int n, const VutMat
 void gsb_far_mesh(RasterState *r, const FarMeshVert *v, uint32_t n, const uint16_t *s, uint32_t ns, const FarMeshFrame *f) { abort(); }
 void gsb_far_land(RasterState *r, const FarLandStrip *s, uint32_t n, const FarMeshFrame *f) { abort(); }
 void gsb_native_polys(RasterState *r, const NativePoly *p, uint16_t h, uint8_t *d) { abort(); }
-void gsb_native_world(RasterState *r, const NativePoly *p, int n, uint8_t *d) { abort(); }
 
 int main(void)
 {
@@ -97,9 +95,9 @@ int main(void)
     for (int i = 0; i < 5; ++i) t[i].nv = i;
     display_near_vu(a + top, &f, t, slots, 5);
     display_near_vu(b + top, &f, t, slots, 1);
-    display_far_list(a + top, NULL, 0);
+    display_far_list(a + top, NULL);
     display_far_vu(a, a + top, &f, t + 4, 1);
-    display_far_list(b + 400, NULL, 0);
+    display_far_list(b + 400, NULL);
     display_far_vu(b, b + 400, &f, t + 2, 1);
     assert(s_np[0].ot == a && s_np[1].ot == b);
     assert(pool_busy(&s_np[0]) && pool_busy(&s_np[1]));
@@ -130,24 +128,24 @@ int main(void)
     uint32_t words[12] = {0};
     uint16_t frac[4] = {0};
     for (int i = 0; i < NP_INITIAL; ++i)
-        native_add(pl, 5, words, 12, frac, i, 0, NULL, 0, &pl->head[5]);
+        words[1] = (uint32_t)i, native_add(pl, 5, words, 12, frac, NULL, 0, &pl->head[5]);
     pl->done[42] = 1;
     fail_alloc = 1;
-    native_add(pl, 5, words, 12, frac, 0, 0, NULL, 0, &pl->head[5]);
+    native_add(pl, 5, words, 12, frac, NULL, 0, &pl->head[5]);
     assert(pl->blocked && pl->head[5] == NP_INITIAL && pl->count == NP_INITIAL);
-    assert(pl->done[42] && pl->p[42].depth == 42);
+    assert(pl->done[42] && pl->p[42].w[1] == 42);
     fail_alloc = 0;
     pl->blocked = 0;
-    native_add(pl, 5, words, 12, frac, 7, 0, NULL, 0, &pl->head[5]);
+    native_add(pl, 5, words, 12, frac, NULL, 0, &pl->head[5]);
     assert(pl->count == NP_INITIAL + 1 && pl->done[42] && !pl->done[NP_INITIAL]);
-    assert(pl->p[NP_INITIAL].next == NP_INITIAL && pl->p[42].depth == 42);
+    assert(pl->p[NP_INITIAL].next == NP_INITIAL && pl->p[42].w[1] == 42);
     /* Dense reset and fixed-size copies, including the last slot. */
     pl->drawn = 1;
     pl = pool_for(a);
     for (unsigned j=0;j<12;++j) words[j]=0x12340000u+j;
     for (unsigned slot=0;slot<4096;slot+=32) {
         const unsigned n=slot&32 ? 12 : 9;
-        native_add(pl,slot,words,n,frac,0,0,NULL,0,&pl->head[slot]);
+        native_add(pl,slot,words,n,frac,NULL,0,&pl->head[slot]);
         assert(pl->head[slot] && !memcmp(pl->p[pl->head[slot]-1].w,words,4*n));
     }
     for (unsigned w=0;w<4;++w) assert(pl->touched[w]==0xffffffffu);
@@ -252,8 +250,8 @@ int main(void)
     display_near_vu(a+top,&f,t,slots,5);
     /* Reuse one skipped picture without ageing the other by a field. */
     display_near_vu(b+top,&f,t,slots,1);
-    display_far_list(a+400,NULL,0);
-    display_far_list(b+400,NULL,0);
+    display_far_list(a+400,NULL);
+    display_far_list(b+400,NULL);
     display_begin_world(a-4,0);
     assert(acquired==1 && !near_of(a) && near_of(b));
     for (int j=0;j<FAR_SLOTS;j++)

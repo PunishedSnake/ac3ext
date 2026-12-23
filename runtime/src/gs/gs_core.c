@@ -691,7 +691,7 @@ static int s_entry = -1;
 /* Screen copies in the world (the heat haze copies a row of the screen
  * into a palette, then draws through it): the copy must see only what the
  * PS1 had drawn by then, the entries beyond its own. The opaque batch drawn
- * at the start of the world (gsb_native_world) would put nearer polygons
+ * at the start of the world would put nearer polygons
  * (the plane itself) into it, so it keeps to the entries beyond the
  * nearest copy of the frame before (with a margin: things move); the rest
  * draws in its own entries, in order. -1: no copy, everything batched. */
@@ -738,12 +738,6 @@ static inline uint32_t zval_sz(float sz)
     const float z = ((l > 1.0f && l < r) ? l : r) * s_zk;
     const float top = 65535.0f * s_zk;
     return z >= top ? (uint32_t)top : s_z_plus + (z <= 1.0f ? 1u : (uint32_t)z);
-}
-/* the far land, its depth given as SZ / 4 (far_terrain.c's units) */
-static inline uint32_t zval_far4(uint32_t vz4)
-{
-    if (!g_gs_depth) { const uint32_t d = vz4 + 256u; return d >= 65535u ? 1u : (65535u - d) * (uint32_t)s_zk; }   /* (classic: 1,024 SZ behind) */
-    return zval_sz((float)vz4 * (4.0f * Z_FAR_F));
 }
 
 /* Register writes through a shadow. Drawing state is context 2's (the

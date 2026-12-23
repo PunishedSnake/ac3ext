@@ -70,7 +70,6 @@ uint32_t display_index4(uint32_t tpage, uint32_t u, uint32_t v)
 #define AC3_GS 1
 #include "gs_backend.h"
 #else
-static inline void gsb_set_fade(int a) { (void)a; }
 static inline void gsb_set_terrain_fade(int c) { (void)c; }
 static inline void gsb_set_world_z(int on) { (void)on; }
 static inline void gsb_set_entry(int slot) { (void)slot; }
@@ -79,7 +78,7 @@ static inline int gsb_mid_on(void) { return 0; }
 static inline void gsb_mid_world_done(void) {}
 static inline int gsb_mid_end(int between) { (void)between; return 0; }
 static inline void gsb_z_frame(void) {}
-typedef struct { uint32_t w[12]; uint16_t next, slot; uint8_t n, fvalid, fade, band; uint8_t frac[4]; int32_t depth; uint16_t vz[4]; } NativePoly;
+typedef struct { uint32_t w[12]; uint16_t vz[4]; uint8_t frac[4]; uint16_t next; uint8_t fvalid, band; } __attribute__((aligned(64))) NativePoly;
 typedef struct { uint32_t v[8], r[8]; } __attribute__((aligned(16))) VutQuad;
 #define VUT_MATS 8
 static inline int gsb_vu_terrain_ok(void) { return 0; }

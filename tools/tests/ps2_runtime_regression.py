@@ -99,7 +99,6 @@ def main():
 #define VU_BATCH_MAX 144
 typedef struct { uint8_t band,fvalid,frac[4]; uint16_t vz[4]; } NativePoly;
 static unsigned zval_sz(float z) { return (unsigned)z*251; }
-static unsigned zval_far4(unsigned z) { return z*4; }
 static int s_vb_n, flush;
 static uint64_t s_vb_prim;
 static float s_vb_zmul,s_vb_half,s_vb_su,s_vb_sv;
@@ -197,12 +196,12 @@ int main(void) {
 #define DBG_TRACE(...) ((void)0)
 #define rt_fatal(...) abort()
 #define rt_log(...) ((void)0)
-typedef struct { uint8_t n,frac[4],fvalid,fade,band; uint32_t w[12]; int32_t depth; uint16_t vz[4],next,slot; } NativePoly;
+typedef struct { uint32_t w[12]; uint16_t vz[4]; uint8_t frac[4]; uint16_t next; uint8_t fvalid,band; } __attribute__((aligned(64))) NativePoly;
 typedef struct { int n; } VutMaterials;
 typedef int VutQuad;
 typedef int RasterState;
 static RasterState s_rs;
-static int s_world_z, s_fade;
+static int s_world_z;
 #define WALK_TRACE(...) ((void)0)
 /* (what the entry or the aircraft's table holds, gpu/draw_list.c) */
 static uint16_t item_polys, *entry_item, *table_node;
@@ -211,10 +210,10 @@ static uint16_t *dl_table_polys(uint32_t node) { return table_node; }
 static void dl_slot_used(uint32_t ot, uint32_t slot) {}
 """
         + region(hooks, "#define NP_INITIAL", "/* ---- VU1 terrain ----")
-        + region(native, "static void native_draw_list(", "/* With the Z buffer on:")
+        + region(native, "static void native_draw_list(", "static void native_draw_list_body(")
         + "static void tick(void) { " + expire + " }\n" + r"""
 static int emitted;
-static void native_draw_list(RasterState *rs, const NativePoly *pool, const NativePoly **list, int count, int mode, uint8_t *done)
+static void native_draw_list(RasterState *rs, const NativePoly *pool, const NativePoly **list, int count, uint8_t *done)
 {
     for (int i = 0; i < count; i++) { done[list[i] - pool] = 1; emitted++; }
 }
@@ -260,86 +259,44 @@ int main(void)
     uint32_t w[12] = {0};
     uint16_t frac[4] = {0};
     NativePool *p = &s_np[0];
-    display_native_poly(0x1000, 42, w, 12, frac, 0, 0, 0, 0);
+    display_native_poly(0x1000, 42, w, 12, frac, 0, 0);
     gsb_native_polys(0, p->p, p->head[42], p->done);
     assert(emitted == 1);
     p->head[42] = 0;
     p->drawn = 1;
-    display_native_poly(0x2000, 42, w, 12, frac, 0, 0, 0, 0);
+    display_native_poly(0x2000, 42, w, 12, frac, 0, 0);
     tick(); tick(); tick();
     assert(p->count == 0);
-    display_native_poly(0x3000, 42, w, 12, frac, 0, 0, 0, 0);
+    display_native_poly(0x3000, 42, w, 12, frac, 0, 0);
     gsb_native_polys(0, p->p, p->head[42], p->done);
     assert(emitted == 2);
     /* an entry with an item already: before that */
     entry_item = &item_polys;
-    display_native_poly(0x3000, 43, w, 12, frac, 0, 0, 0, 0);
-    assert(p->head[43] == 0 && item_polys && p->p[item_polys - 1].slot == 43);
+    display_native_poly(0x3000, 43, w, 12, frac, 0, 0);
+    assert(p->head[43] == 0 && item_polys && !((uintptr_t)p->p & 63));
     gsb_native_polys(0, p->p, item_polys, p->done);
     assert(emitted == 3);
     /* an aircraft's: at its table's node, or, when that has no room, the world's entry */
     uint16_t node_polys = 0;
     table_node = &node_polys;
-    display_native_local(0x3000, 44, 0x5000, w, 12, frac, 0, 0);
-    display_native_local(0x3000, 44, 0x5000, w, 12, frac, 0, 0);
+    display_native_local(0x3000, 44, 0x5000, w, 12, frac, 0);
+    display_native_local(0x3000, 44, 0x5000, w, 12, frac, 0);
     assert(!p->head[44] && node_polys && p->p[node_polys - 1].next == node_polys - 1);
     table_node = 0;
-    display_native_local(0x3000, 44, 0x5000, w, 12, frac, 0, 0);
+    display_native_local(0x3000, 44, 0x5000, w, 12, frac, 0);
     assert(p->head[44] && p->head[44] != node_polys);
     for (unsigned j = 0; j < 520; j++) {                 /* (a pool emptied for a new picture keeps nothing) */
         p->drawn = 1;
         p = pool_for(0x3000);
         assert(!p->count && !p->head[42] && !p->head[44] && !p->head[4095]);
-        display_native_local(0x3000, 42, 0, w, 12, frac, 0, 0);
-        native_add(p, 4095, w, 12, frac, 0, 0, 0, 0, &p->head[4095]);
+        display_native_local(0x3000, 42, 0, w, 12, frac, 0);
+        native_add(p, 4095, w, 12, frac, 0, 0, &p->head[4095]);
         assert(p->count == 2 && p->head[42] && p->head[4095]);
     }
 }
 """)
 
         display = source("game/flow/display.c")
-        run(cc, tmp, "world_order", include + r"""
-#define DBG_TRACE(...) ((void)0)
-#define ZONE(x) ((void)0)
-typedef struct { uint32_t w[12]; uint16_t slot; uint8_t fade, band; } NativePoly;
-typedef int RasterState;
-static int s_copy_thr;
-static uint16_t expected[65535];
-static int total;
-""" + region(native, "static inline uint32_t native_key(", "/* A list of native polygons")
-    + region(native, "static void native_draw_list(", "void gsb_native_polys(")
-    + region(native, "/* With the Z buffer on:", "static void native_draw_list_body(") + r"""
-static void native_draw_list(RasterState *r,const NativePoly *p,const NativePoly **list,int n,int mode,uint8_t *d){
-    assert(n==total && mode==1);
-    uint16_t k=world_first;
-    for(int j=0;j<n;j++){assert(k==expected[j]);k=world_next[k];}
-    assert(k==65535);
-}
-int main(void){
-    static NativePoly p[65535];
-    static unsigned bin[65535];
-    const int sizes[]={0,1,63,512,1025,65535};
-    for(unsigned t=0;t<6;t++){
-        int n=sizes[t], nb=0;
-        unsigned keys[64];
-        for(int i=n-1;i>=0;i--){
-            p[i].slot=i%13; p[i].w[0]=0x24000000; p[i].w[4]=(i%127)<<16;
-            if(!p[i].slot) continue;
-            unsigned key=native_key(p+i);
-            int b=0;
-            while(b<nb && keys[b]!=key) ++b;
-            if(b==64)b=63;
-            else if(b==nb)keys[nb++]=key;
-            bin[i]=b;
-        }
-        total=0;
-        for(int b=0;b<nb;b++)for(int i=0;i<n;i++)
-            if(p[i].slot && bin[i]==(unsigned)b) expected[total++]=i;
-        gsb_native_world(NULL,p,n,NULL);
-    }
-}
-""")
-
         rep = source("runtime/src/gs/gs_texrep.c")
         run(cc, tmp, "hd_refresh", include
             + region(rep, "typedef struct {", "extern int texpack_has_replacements")
@@ -1280,39 +1237,40 @@ static int tv_level(void) { return 1; }
 static int tv_tile(int x,int z,u32 i,u32 addr) { ++builds; return 1; }
 static void vary_quad(const FtModel *m,u32 *d) { d[0] += builds; }
 static void display_far_range(void *p,u32 b) { ++writes; }
-""" + region(terrain, "/* A one-quad cell would", "static FarVuTile s_vtile") + r"""
+""" + region(terrain, "/* A one-quad cell would", "static FarVuTile s_vsorted") + r"""
+#define VARY(t, k, buf, end) vary_detail(t, &s_model[s_cell[k].index], s_cell[k].x, s_cell[k].z, buf, end)
 int main(void) {
     g_detail_wide=g_dense_cache=0;
     u32 in[64*9]={0}, end=100;
     FarVuTile t={2,in};
     s_detail_frame=1;
-    vary_detail(&t,0,0,&end);
+    VARY(&t,0,0,&end);
     const u32 *first=t.quads;
     assert(first[0]==1);
     s_cell[1].x=NVC/2;   /* the same line at one probe */
     t.quads=in;
-    vary_detail(&t,1,0,&end);
+    VARY(&t,1,0,&end);
     assert(t.quads!=first && first[0]==1 && builds==2);
     ++s_detail_frame;
     t.quads=in;
-    vary_detail(&t,0,0,&end);
+    VARY(&t,0,0,&end);
     assert(t.quads==first && builds==2 && writes==1);
     ++s_nvc_gen;
     ++s_detail_frame;
     t.quads=in;
-    vary_detail(&t,0,0,&end);
+    VARY(&t,0,0,&end);
     assert(builds==3 && first[0]==3 && writes==2);
     g_far_detail_cache=0;
     ++s_detail_frame;
     t.quads=in;
-    vary_detail(&t,0,0,&end);
+    VARY(&t,0,0,&end);
     assert(t.quads!=first && builds==4 && writes==2);
     g_detail_wide=g_far_detail_cache=g_dense_cache=1;
     t.nq=37;
     ++s_detail_frame;
     for (int i=0;i<2;++i) {
         t.quads=in;
-        vary_detail(&t,i,1,&end);
+        VARY(&t,i,1,&end);
         if (!i) first=t.quads;
         else assert(first!=t.quads && first[0]==5 && t.quads[36*9]==6);
     }
@@ -1320,7 +1278,7 @@ int main(void) {
     ++s_detail_frame;
     for (int i=0;i<2;++i) {
         t.quads=in;
-        vary_detail(&t,i,1,&end);
+        VARY(&t,i,1,&end);
         assert(t.quads[0]==5+i && builds==6 && writes==4);
     }
     /* Force primary line collisions, then hit both lines after retirement. */
@@ -1330,7 +1288,7 @@ int main(void) {
     const u32 *held[2];
     for(int i=0;i<2;++i) {
         t.quads=in;
-        vary_detail(&t,i,1,&end);
+        VARY(&t,i,1,&end);
         held[i]=t.quads;
     }
     assert(held[0]!=held[1] && *held[0]==7 && *held[1]==8 && g_detail_alt==1);
@@ -1338,12 +1296,12 @@ int main(void) {
     ++s_detail_frame;
     for(int i=1;i>=0;--i) {
         t.quads=in;
-        vary_detail(&t,i,1,&end);
+        VARY(&t,i,1,&end);
         assert(t.quads==held[i] && builds==8);
     }
     g_detail_wide=0;
     t.quads=in;
-    vary_detail(&t,1,1,&end);
+    VARY(&t,1,1,&end);
     assert(g_tail_single==1 && *held[0]==7 && *held[1]==8);
     g_far_detail_cache=0;
     g_compact_spans=1;
@@ -1354,7 +1312,7 @@ int main(void) {
         t.quads=in;
         s_near_written[0]=i==2 ? 97 : 0;
         if (i==3) ++s_nvc_gen;
-        vary_detail(&t,0,0,&end);
+        VARY(&t,0,0,&end);
         assert(end==96 && s_tail_dirty==(i==1 ? NQ_MAX : 96));
         assert(g_tail_saved==(i ? 4 : 0));
     }
@@ -1402,9 +1360,9 @@ int main(void)
         assert(dst[9*i]==src[0]+i*6*0x01010101u);
         assert(dst[9*i+8]==0x205+i*6*256);
     }
-    assert(vuf_tables(tiles,25)==1);
+    int clips; assert(vuf_tables(tiles,25,&clips)==1 && !clips);
     tiles[3].fade=1;
-    assert(vuf_tables(tiles,25)==3 && vuf_tables(tiles+3,1)==2);
+    assert(vuf_tables(tiles,25,&clips)==3 && vuf_tables(tiles+3,1,&clips)==2);
     assert(vuf_group(tiles,25,12,&total)==3 && total==3);
     /* tiles of any level of the fade share a call; with a batch that blends
      * whole, the others too. Fades first (g_vu_table_order 0): one level. */
@@ -2362,6 +2320,7 @@ int main(void){
 #define EIntr() 0
 #define ExitHandler() ((void)0)
 #define SyncDCache(a,b) ((void)0)
+static struct { int mid; } s_map;              /* (no pictures between the game's) */
 static int waits, sends, refs, last_n;
 static uint32_t d1[16];                       /* VIF1's channel: busy from a send until time passes */
 static uint32_t prof_now(void){ if (d1[0] & 0x100) { d1[0] = 0; ++waits; } return 0; }

@@ -54,7 +54,6 @@ int main(int argc, char **argv)
     g_mem_ram = s_ram; g_mem_scratch = s_scratch;
     const u32 world = mem_r32(G_WORLD), grid = mem_r32(world + 584), models = mem_r32(world + 588), view = mem_r32(world + 40);
     g_setting[SET_NATIVE_BATCH] = 31; g_setting[SET_TERRAIN_DRAW] = 1; g_setting[SET_VIEW_DISTANCE] = 1; g_setting[SET_FAR_DETAIL] = 1;
-    g_far_tiles = 1;
     if (getenv("TABLES")) g_material_tables = atoi(getenv("TABLES"));
     if (getenv("SHARED")) g_mip_shared = atoi(getenv("SHARED"));
     const char *records = getenv("VIF"), *camera = getenv("CAM"), *textures = getenv("TEX");

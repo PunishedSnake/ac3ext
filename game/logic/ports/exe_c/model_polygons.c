@@ -31,7 +31,7 @@ void model_native_flush(u32 ot, s32 slot, bool visible, u32 local_table)
         for (u32 i = 0; i < s_model_count; ++i) {
             const ModelPoly *m = &s_model_polys[i];
             if (m->local < 39)
-                display_native_local(ot, (u32)slot, local_table + 4u * m->local, m->w, m->n, m->f, m->depth, m->vz);
+                display_native_local(ot, (u32)slot, local_table + 4u * m->local, m->w, m->n, m->f, m->vz);
         }
     }
     s_model_count = 0;

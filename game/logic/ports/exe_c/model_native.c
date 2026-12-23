@@ -171,17 +171,15 @@ static __attribute__((always_inline)) inline void native_list(u32 work, const bo
          * terrain and clouds behind it showed through. 0 reads as "no
          * depth", so one that is there stays at least 1. */
         u16 vz[4] = { 0, 0, 0, 0 };
-        u32 deepest = 0;
         for (u32 k = 0; k < corners; ++k) {
             u32 s = z[k] >> shift;
             if (z[k] && !s) s = 1;
             vz[k] = (u16)s;
-            if (s > deepest) deepest = s;
         }
-        if (path == Stored) display_native_poly(w->table, (u32)slot, out, words, f, (s32)deepest, 0, vz, 0);
+        if (path == Stored) display_native_poly(w->table, (u32)slot, out, words, f, vz, 0);
         else {
             for (u32 k = 0; k < 4; ++k) { m->f[k] = f[k]; m->vz[k] = vz[k]; }
-            m->depth = (s32)deepest; m->n = (u8)words;
+            m->n = (u8)words;
             m->local = (u8)(19 + slot);                               /* (the local table's centre is entry 19) */
         }
     }

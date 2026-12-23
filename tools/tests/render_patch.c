@@ -25,18 +25,16 @@ typedef struct { u32 slot, n, w[12]; u8 f[4], z_known; u16 z[4]; int frac; } See
 static Seen seen[4096];
 static int count;
 
-void display_native_poly(u32 ot, u32 slot, const u32 *words, u32 n, const u16 *frac, s32 depth, u32 fade, const u16 *vz, u32 band)
+void display_native_poly(u32 ot, u32 slot, const u32 *words, u32 n, const u16 *frac, const u16 *vz, u32 band)
 {
-    assert(ot == 0x80004000u && !fade && !band && (n == 12 || n == 9));
+    assert(ot == 0x80004000u && !band && (n == 12 || n == 9));
     Seen *s = &seen[count++];
     memset(s, 0, sizeof *s);
     s->slot = slot; s->n = n;
     memcpy(s->w, words, 4 * n);
     s->frac = 1;
-    s32 most = 0;
-    for (u32 i = 0; i < n / 3; ++i) { if (!(frac[i] & 0x100)) s->frac = 0; s->f[i] = (u8)frac[i]; s->z[i] = vz[i]; if (vz[i] > most) most = vz[i]; }
+    for (u32 i = 0; i < n / 3; ++i) { if (!(frac[i] & 0x100)) s->frac = 0; s->f[i] = (u8)frac[i]; s->z[i] = vz[i]; }
     if (!s->frac) memset(s->f, 0, 4);
-    assert(depth == most);
 }
 /* unused halves of terrain_polygons.c */
 int vu_terrain_begin(u32 ot, u32 verts, u32 nverts, int gouraud, const s32 fc[3]) { abort(); }

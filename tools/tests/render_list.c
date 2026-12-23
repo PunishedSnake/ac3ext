@@ -37,7 +37,6 @@ void gsb_native_polys(RasterState *r, const NativePoly *p, uint16_t h, uint8_t *
     (void)r;
     for (; h; h = p[h - 1].next) { assert(!d[h - 1]); d[h - 1] = 1; ev(0x4000000u | (p[h - 1].w[0] & 0xFFFFFF)); }
 }
-void gsb_native_world(RasterState *r, const NativePoly *p, int n, uint8_t *d) { (void)r; (void)p; (void)n; (void)d; abort(); }
 static int s_z;
 void gsb_set_world_z(int on) { s_z = on; }
 int gsb_world_z(void) { return s_z; }
@@ -60,7 +59,6 @@ void gsb_fill(int x, int y, int w, int h, uint32_t c, uint16_t mask[8]) { (void)
 int gsb_copy(int a, int b, int x, int y, int w, int h, int m) { (void)w; (void)h; (void)m; if (!s_drop) ev(0x6000000u | (uint32_t)((a ^ b * 3 ^ x * 5 ^ y * 7) & 0xFFFF)); return 0; }
 int gsb_vu_far_ready(void) { return 0; }
 void gsb_set_entry(int slot) { (void)slot; }
-void gsb_set_fade(int alpha) { (void)alpha; }
 void gsb_post_sun(int x, int y, int on) { (void)x; (void)y; (void)on; }
 void gsb_vu_far_near(int near) { (void)near; }
 void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, int n) { (void)rs; (void)f; (void)tiles; (void)n; abort(); }
@@ -172,8 +170,8 @@ static void waiting(u32 ot, u32 slot, u32 node)
     const u32 e = node ? (node - t->addr) / 4 : slot + 1;
     Thing **at = node || !t->entry[e] ? &t->first[e] : &t->entry[e], *a = calloc(1, sizeof *a);
     a->kind = M_POLY; a->n = 1; a->ev[0] = 0x4000000u | (w[0] & 0xFFFFFF); a->older = *at; *at = a;
-    if (node) display_native_local((ot + 4) & 0xFFFFFF, slot, node, w, 9, frac, (int32_t)slot * 8, NULL);
-    else display_native_poly((ot + 4) & 0xFFFFFF, slot, w, 9, frac, (int32_t)slot * 8, 0, NULL, 0);
+    if (node) display_native_local((ot + 4) & 0xFFFFFF, slot, node, w, 9, frac, NULL);
+    else display_native_poly((ot + 4) & 0xFFFFFF, slot, w, 9, frac, NULL, 0);
 }
 
 static uint32_t s_between[2];

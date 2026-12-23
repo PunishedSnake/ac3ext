@@ -157,10 +157,10 @@ static void native_poly(u32 node, const u32 *words, u32 n, const u16 *frac, cons
     r->poly.notes = (u8)((fine ? NOTE_FRACTIONS : 0) | (z ? NOTE_DEPTH_OWN : 0));
     if (!tables_records(node, run)) die("%s: a native polygon at no table's entry %06X", cur->name, node);
 }
-void display_native_poly(u32 ot, u32 slot, const u32 *words, u32 n, const u16 *frac, s32 depth, u32 fade, const u16 *z, int band)
-{ (void)depth; (void)fade; (void)band; native_poly(ot + 4 * slot, words, n, frac, z); }
-void display_native_local(u32 ot, u32 slot, u32 node, const u32 *words, u32 n, const u16 *frac, s32 depth, const u16 *z)
-{ (void)ot; (void)slot; (void)depth; native_poly(node, words, n, frac, z); }
+void display_native_poly(u32 ot, u32 slot, const u32 *words, u32 n, const u16 *frac, const u16 *z, u32 band)
+{ (void)band; native_poly(ot + 4 * slot, words, n, frac, z); }
+void display_native_local(u32 ot, u32 slot, u32 node, const u32 *words, u32 n, const u16 *frac, const u16 *z)
+{ (void)ot; (void)slot; native_poly(node, words, n, frac, z); }
 /* ---- a picture as primitives ---- */
 static Prim *add(Class cls, u32 from)
 {

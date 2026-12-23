@@ -22,18 +22,13 @@ __attribute__((weak)) int gte_poly_notes_given(int notes, const uint8_t *frac, c
     *zmax = -1;
     return 0;
 }
-static int s_fade, s_tfade_end;
-void gsb_set_fade(int alpha) { s_fade = alpha; }
-static int s_band[3][2];
-int gsb_terrain_band_start(void) { return s_band[1][1] > s_band[1][0] ? s_band[1][0] : 0; }
-void gsb_set_fade_band(int band, int start, int end)
-{
-    if (band > 0 && band < 3) { s_band[band][0] = start; s_band[band][1] = end; }
-}
+static int s_tfade_end;
+static int s_band[2];                   /* where NativePoly.band 1 fades: from, to (depth) */
+int gsb_terrain_band_start(void) { return s_band[1] > s_band[0] ? s_band[0] : 0; }
 void gsb_set_terrain_fade(int cut)
 {
     s_tfade_end = cut ? cut - FADE_REACH : 0;
-    gsb_set_fade_band(1, cut ? s_tfade_end - FADE_LENGTH : 0, s_tfade_end);
+    s_band[0] = cut ? s_tfade_end - FADE_LENGTH : 0; s_band[1] = s_tfade_end;
 }
 
 /* 0 = opaque, -1 = invisible, else alpha 1..127, for a terrain polygon whose

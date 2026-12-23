@@ -128,7 +128,7 @@ static inline __attribute__((always_inline)) void gsb_vu_polygon(int n, int stri
         const uint32_t a = vertex_fade ? (tex ? (uint32_t)(av[v] > 255 ? 255 : av[v]) : (uint32_t)av[v] >> 1)
                                                : (tex ? 0x80u : 0u);
         const uint32_t xy = ((uint32_t)vx[v] & 65535u) | (uint32_t)vy[v] << 16;
-        const uint32_t z = zmode ? (np->band == 2 ? zval_far4(np->vz[v]) : zval_sz((float)np->vz[v])) : 0;
+        const uint32_t z = zmode ? zval_sz((float)np->vz[v]) : 0;
         gsb_vu_vertex(first + (!strip && v == 3 ? 5 : v), c, xy, !tex ? 0 : uv_over ? uv_over[v] : cmd[stride*v+2],
                       persp ? np->vz[v] : 1, z, a, (np->fvalid >> v)&1 ? np->frac[v] : 0, strip && v < 2);
     }

@@ -60,10 +60,11 @@ static inline unsigned vuf_used(const FarVuTile *tiles, int n, unsigned nm)
     return mask && !(mask & ~all) ? mask : all;
 }
 /* For a fade-only batch the fading table lives at offset zero. */
-static inline unsigned vuf_tables(const FarVuTile *tiles, int n)
+static inline unsigned vuf_tables(const FarVuTile *tiles, int n, int *clips)
 {
-    unsigned mask = 0;
-    for (int i = 0; i < n && mask != 3; ++i) mask |= tiles[i].fade ? 2u : 1u;
+    unsigned mask = 0, clip = 0;
+    for (int i = 0; i < n; ++i) { mask |= tiles[i].fade ? 2u : 1u; clip |= tiles[i].clip; }
+    *clips = (int)clip;
     return mask;
 }
 static inline int vuf_shared(unsigned live, unsigned tables, const uint8_t *op,
@@ -212,7 +213,7 @@ static int vuf_check_remap(const FarVuFrame *f, const FarVuTile *tiles, int n,
 
 void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, int n);
 
-int gsb_vu_far_ready(void) { return s_world_z && !s_fade; }
+int gsb_vu_far_ready(void) { return s_world_z; }
 
 /* Compare final GS words after page pinning, mip selection and CLUT
  * resolution. Identical addresses still execute TEX0 and reload the CLUT.
@@ -493,7 +494,8 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
     /* the frame's constants and materials (opaque m, fading nm + m) */
     pinned_slots = 0;
     if (f->fog) ad(GS_REG_FOGCOL, f->fogcol);   /* (only these quads set FGE) */
-    unsigned tables = vuf_tables(tiles, n);
+    int clips;
+    unsigned tables = vuf_tables(tiles, n, &clips);
     s_vuf_blend = tables == 3 && g_vu_table_order;
     if (s_vuf_blend) tables = 2;
     /* A single opaque family can share the depth, blend and mip state.
@@ -541,7 +543,7 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
     c[8][0] = f->farthest > f->fade_from ? 256.0f / (f->farthest - f->fade_from) : 0.0f;
     c[8][1] = 0.0f; c[8][2] = 121.0f; c[8][3] = f->farthest;
     ((uint32_t *)c[8])[1] = s_vuf_dblk >= 0;   /* (GROUND DETAIL: a second strip a quad, gs_detail.c) */
-    /* Z = vz c9.x + c9.y + c11.z / vz, min c11.w (gs_core.c, zval_sz / zval_far4) */
+    /* Z = vz c9.x + c9.y + c11.z / vz, min c11.w (gs_core.c, zval_sz) */
     /* (fog: XYZF2, whose Z sits 4 bits up: the Z constants x 16) */
     const float zk = (f->fog ? 16.0f : 1.0f) * s_zk;   /* (and x 256 with a Z24 buffer: XYZF2's Z is 24 bits) */
     /* Only bias the backdrop. Equal depths can reject near fragments
@@ -580,8 +582,6 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
     const int materials = head_qw - VUF_CONSTS;
     const unsigned active = variants == 2 ? live | (live << nm) : live;
     const int prefix = delta ? materials : vuf_material_upload(&b[1 + VUF_MAT0], materials);
-    int clips = 0;
-    for (int i = 0; i < n; i++) clips |= tiles[i].clip;
     const unsigned changed = delta ? vuf_material_delta(&b[1 + VUF_MAT0], active)
                                    : g_vu_sparse_materials ? active : ~0u;
     const int packet = vuf_pack(&s_pkt[s_cur][s_n], b, prefix, changed);

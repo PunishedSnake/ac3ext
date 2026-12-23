@@ -15,7 +15,7 @@
  * (texture page, palette, kind) become GS register packets in VU1 memory,
  * the quads go up as they are (vertices V4-16, the rest V4-8), and VU1
  * does the rest in batches of 30. */
-int gsb_vu_terrain_ok(void) { return s_world_z && !s_fade && g_gs_perspective; }
+int gsb_vu_terrain_ok(void) { return s_world_z && g_gs_perspective; }
 
 #define VUT_CONSTS 5
 #define VUT_MAT0   5

@@ -12,7 +12,7 @@
  */
 static void far_mesh_vu(const RasterState *rs, const FarMeshVertV *v, uint32_t nv, const uint16_t *strips, uint32_t nstrips,
                         const FarMeshFrame *f, uint64_t prim);
-int gsb_far_mesh_vu_ok(void) { return !s_fade; }
+int gsb_far_mesh_vu_ok(void) { return 1; }
 
 /* the mesh's drawing state; 0 if there is no target to draw into */
 static int far_mesh_state(RasterState *rs)
@@ -34,7 +34,7 @@ static int far_mesh_state(RasterState *rs)
 
 void gsb_far_mesh(RasterState *rs, const FarMeshVert *v, uint32_t nv, const uint16_t *strips, uint32_t nstrips, const FarMeshFrame *f)
 {
-    if (!nv || !nstrips || s_fade) return;
+    if (!nv || !nstrips) return;
     DBG_TRACE("far mesh %u vertices, %u strips", (unsigned)nv, (unsigned)nstrips);
     ZONE(Z_G_VUF);
     if (!far_mesh_state(rs)) return;
@@ -194,7 +194,7 @@ static void far_patch_runs(const FarMeshFrame *f, const FarLandStrip *s)
 #define VUL_COLS 80
 void gsb_far_land(RasterState *rs, const FarLandStrip *st, uint32_t n, const FarMeshFrame *f)
 {
-    if (!n || s_fade) return;
+    if (!n) return;
     DBG_TRACE("far land %u strips (VU1)", (unsigned)n);
     ZONE(Z_G_VUF);
     if (!far_mesh_state(rs)) return;

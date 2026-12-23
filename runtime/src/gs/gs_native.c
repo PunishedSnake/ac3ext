@@ -35,7 +35,7 @@ static inline uint32_t native_key(const NativePoly *np)
  * per polygon, but the draw state is only set again when a polygon's texture
  * page, palette or kind differs from the one before it, and the fractions
  * and depth come with the polygon. */
-static void native_draw_list(RasterState *rs, const NativePoly *pool, const NativePoly **list, int count, int mode, uint8_t *done);
+static void native_draw_list(RasterState *rs, const NativePoly *pool, const NativePoly **list, int count, uint8_t *done);
 
 int g_native_palette_pairs = 1;
 int g_native_vu_models = 1;
@@ -70,16 +70,16 @@ static void native_pair_palettes(const NativePoly **list, int count)
     for (int i = 0; i + 3 < count; ++i) {
         const NativePoly *a = list[i];
         const unsigned op = a->w[0] >> 24, page = (op & 16) ? 5 : 4;
-        if ((op & 0xe6) != 0x24 || a->fade || a->band ||
+        if ((op & 0xe6) != 0x24 || a->band ||
             !((a->w[2] ^ list[i+1]->w[2]) >> 16)) continue;
         /* A B [C D] A E -> A A B [C D] E. Leave both boundaries
          * fixed. Never move a polygon past an overlapping neighbour. */
         for (int j = i+1; j <= i+4 && j+1 < count; ++j) {
             const NativePoly *b = list[j], *next = list[j+1];
-            if (b->w[0] >> 24 != op || b->fade || b->band ||
+            if (b->w[0] >> 24 != op || b->band ||
                 ((a->w[page] ^ b->w[page]) >> 16)) break;
             if ((a->w[2] ^ b->w[2]) >> 16) continue;
-            if (next->w[0] >> 24 != op || next->fade || next->band ||
+            if (next->w[0] >> 24 != op || next->band ||
                 ((a->w[page] ^ next->w[page]) >> 16) ||
                 !((a->w[2] ^ next->w[2]) >> 16)) break;
             int k = j-1;
@@ -105,64 +105,22 @@ void gsb_native_polys(RasterState *rs, const NativePoly *pool, uint16_t head, ui
     for (uint16_t i = head; i; i = pool[i - 1].next) {
         if (done[i - 1]) continue;
         if (count == 512) {
-            if (s_world_z && !s_fade) native_pair_palettes(list, count);
-            native_draw_list(rs, pool, list, count, 0, done);
+            if (s_world_z) native_pair_palettes(list, count);
+            native_draw_list(rs, pool, list, count, done);
             count = 0;
         }
         list[count++] = &pool[i - 1];
     }
-    if (count >= 4 && s_world_z && !s_fade) native_pair_palettes(list, count);
-    native_draw_list(rs, pool, list, count, 0, done);
+    if (count >= 4 && s_world_z) native_pair_palettes(list, count);
+    native_draw_list(rs, pool, list, count, done);
 }
 
-/* With the Z buffer on: every opaque, unfaded native polygon of the frame at
- * once, at the start of the 3D world, sorted by texture page and kind (the Z
- * test keeps them correct whatever the order). The rest stays with its
- * ordering-table entry. */
-/* Thread the existing bucket links together. The draw loop consumes
- * these indices directly, so no 65,535-pointer staging array is needed. */
-static uint16_t world_next[65535], world_first;
-void gsb_native_world(RasterState *rs, const NativePoly *pool, int count, uint8_t *done)
-{
-    DBG_TRACE("native world %d", count);
-    ZONE(Z_G_NATIVE);
-    /* (as large as the pool can be: 65,535, with 0xFFFF the list's end) */
-    /* Retain first-seen bucket order, including overflow into bucket 63.
-     * At most 64 occupied entries, so linear probing always terminates. */
-    uint8_t table[128] = {0};
-    static uint32_t keys[64];
-    static uint16_t first[64], tail[64];
-    int nkeys = 0, n = 0;
-    if (count > 65535) count = 65535;
-    for (int i = count - 1; i >= 0; i--) {          /* buckets by key (reverse: kept in pool order) */
-        if ((int)pool[i].slot <= s_copy_thr) continue;   /* (at or nearer than a screen copy: in order) */
-        const uint32_t k = native_key(&pool[i]);
-        unsigned h = ((k ^ (k >> 12)) * 2654435761u) >> 25;
-        while (table[h] && keys[table[h]-1] != k) h = (h+1) & 127;
-        int b = (int)table[h]-1;
-        if (b < 0) {
-            if (nkeys == 64) b = 63;
-            else {
-                b = nkeys++;
-                table[h] = (uint8_t)(b+1);
-                keys[b] = k; first[b] = 0xFFFF; tail[b] = (uint16_t)i;
-            }
-        }
-        world_next[i] = first[b];
-        first[b] = (uint16_t)i;
-        ++n;
-    }
-    world_first = nkeys ? first[0] : 0xFFFF;
-    for (int b = 1; b < nkeys; ++b) world_next[tail[b - 1]] = first[b];
-    native_draw_list(rs, pool, NULL, n, 1, done);
-}
-
-static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const NativePoly **list, int count, int mode, uint8_t *done);
-static void native_draw_list(RasterState *rs, const NativePoly *pool, const NativePoly **list, int count, int mode, uint8_t *done)
+static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const NativePoly **list, int count, uint8_t *done);
+static void native_draw_list(RasterState *rs, const NativePoly *pool, const NativePoly **list, int count, uint8_t *done)
 {
     s_in_native = 1;
     gsb_set_filter(1);                       /* (back to 0 at the next other draw: apply_state) */
-    native_draw_list_body(rs, pool, list, count, mode, done);
+    native_draw_list_body(rs, pool, list, count, done);
     s_in_native = 0;
 }
 
@@ -192,7 +150,7 @@ static inline int nlast_env_same(const RasterState *rs)
  * the corners stand on the centres, as the terrain's programs have it. Not
  * without the filter: there the PS1's own rounding is wanted. */
 int g_half_texel = 1;
-static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const NativePoly **list, int count, int mode, uint8_t *done)
+static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const NativePoly **list, int count, uint8_t *done)
 {
     const float half = g_half_texel && (s_tex1_base >> 5 & 1) && s_tex1_base != ~0ull ? 0.5f : 0.0f;
     uint32_t key0 = 0, key1 = 0, key2 = 0;
@@ -204,13 +162,8 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
      * (Not with replacement or cached images: those go by the coordinates.) */
     const int plain_pages = !s_rep_slots && !s_img_slots;
     int follows = 0;
-    uint16_t index = world_first;
     for (int li = 0; li < count; li++) {
-        const NativePoly *np;
-        if (mode == 1) {
-            np = &pool[index];
-            index = world_next[index];   /* advance before any clip or fade rejection */
-        } else np = list[li];
+        const NativePoly *np = list[li];
         const uint32_t *cmd = np->w;
         uint32_t zt0 = 0;
 #ifdef AC3_PROF_NATIVE
@@ -238,7 +191,7 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
          * is a smooth gradient instead of whole polygons or tiles */
         int av[4] = { 256, 256, 256, 256 }, vfade = 0;
         if (np->band && !(op & 0x02)) {
-            const int bs = s_band[np->band][0], be = s_band[np->band][1];
+            const int bs = s_band[0], be = s_band[1];
             if (be > bs) {
                 int all_gone = 1;
                 for (int v = 0; v < n; v++) {
@@ -250,10 +203,7 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
                 if (all_gone) continue;
             }
         }
-        int fade = vfade ? FADE_VERTEX : np->fade ? np->fade : s_fade;
-        if (mode == 1) {                         /* the world batch: opaque, unfaded only */
-            if (fade || (op & 0x02)) continue;
-        }
+        const int fade = vfade ? FADE_VERTEX : 0;
 #ifdef AC3_NATIVE_PS2
         hw_stats.native_drawn++;
 #endif
@@ -412,7 +362,7 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
             const uint32_t c = g ? cmd[stride * v] : cmd[0];
             uint32_t r = c & 0xFF, gg = (c >> 8) & 0xFF, b = (c >> 16) & 0xFF;
             if (p.raw) r = gg = b = 0x80;
-            dp_tint(&r, &gg, &b, mode == 1 ? DP_WORLD : DP_ENTRY, tex);
+            dp_tint(&r, &gg, &b, DP_ENTRY, tex);
             if (persp) {
                 const uint32_t uv = g ? cmd[3 * v + 2] : cmd[2 * v + 2];
                 const float q = 1.0f / (float)np->vz[v];
@@ -433,7 +383,7 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
             const int x16 = txx(((vx[v] + 1024) << 4) + fx), y16 = txy(((vy[v] + 1024) << 4) + fy);
             /* far terrain overlaps the game's tiles near the cut with its own
              * projection of the same ground: it stays a little behind them */
-            const uint32_t zv = zmode ? (np->band == 2 ? zval_far4(np->vz[v]) : zval_sz((float)np->vz[v])) : 0;
+            const uint32_t zv = zmode ? zval_sz((float)np->vz[v]) : 0;
             AD_PUT(qw, GS_REG_XYZ2, GS_SET_XYZ(x16, y16, zv));
         }
     }

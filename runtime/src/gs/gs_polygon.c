@@ -135,8 +135,7 @@ void gsb_poly(RasterState *rs, const GsPoly *pr)
     if (tex) { p.tpx = rs->tp_x; p.tpy = rs->tp_y; p.depth = rs->tp_depth; p.clutx = rs->clut_x; p.cluty = rs->clut_y; }
     p.dither_ok = dither_now() && (g || (tex && !p.raw));
     if (!p.semi) {
-        if (s_fade) p.fade = s_fade;
-        else if (s_tfade_end && tz >= 0) {
+        if (s_tfade_end && tz >= 0) {
             int f = terrain_fade_z(tz);
             if (f < 0) return;
             p.fade = f;
@@ -244,7 +243,7 @@ uint32_t g_world_quads, g_world_quad_setups;
 void gsb_world_quad(RasterState *env, const GsWorldQuad *q)
 {
     extern int g_gs_perspective;
-    if (s_img_slots || s_rep_slots || s_fade) {   /* (an image, a replacement or a fade a quad) */
+    if (s_img_slots || s_rep_slots) {   /* (an image or a replacement a quad) */
         GsPoly general;
         RasterState rs = *env;
         gs_world_quad_poly(q, &general);

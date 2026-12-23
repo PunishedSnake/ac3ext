@@ -6,23 +6,19 @@
 
 int  gsb_init(void);
 void gsb_set_dither(int on);
-/* Fades: next polygons blended at alpha/128 (0 = opaque, as the PS1 drew it);
- * terrain tiles faded by depth near a draw-distance cut (0 = off). */
-void gsb_set_fade(int alpha);
+/* Terrain tiles faded by depth near a draw-distance cut (0 = off). */
 void gsb_set_terrain_fade(int cut);
 /* Native polygons: PS1 polygon command words kept outside guest RAM with
- * their vertices' sub-pixel fractions (fx | fy << 4) and depth; a list is
+ * their vertices' sub-pixel fractions (fx | fy << 4) and depths; a list is
  * linked by 1-based next indices. */
-typedef struct { uint32_t w[12]; uint16_t next, slot; uint8_t n, fvalid, fade, band; uint8_t frac[4]; int32_t depth; uint16_t vz[4]; } NativePoly;
+/* (one line of the cache; fvalid: corners with a fraction; band 1: fades out by depth) */
+typedef struct { uint32_t w[12]; uint16_t vz[4]; uint8_t frac[4]; uint16_t next; uint8_t fvalid, band; } __attribute__((aligned(64))) NativePoly;
 void gsb_native_polys(RasterState *rs, const NativePoly *pool, uint16_t head, uint8_t *done);
-/* Z buffer on: all opaque, unfaded native polygons of a frame in one batch
- * sorted by texture (done[] marks what is drawn); is the Z buffer in use? */
-void gsb_native_world(RasterState *rs, const NativePoly *pool, int count, uint8_t *done);
+/* is the Z buffer in use? */
 int gsb_world_z(void);
 /* Fade bands for native polygons (vz units of their band): alpha 1 at start,
  * 0 at end, per vertex. Band 1: the game's terrain (set with the terrain
  * fade), band 2: far terrain. */
-void gsb_set_fade_band(int band, int start, int end);
 /* Z buffer for the 3D world (2x): cleared per frame, used while the list walk
  * is inside the world's ordering-table entries. */
 void gsb_z_frame(void);

@@ -108,6 +108,13 @@ PCSX2 run at the end cover that.
 
 ## Profiling
 
+- Whether a change changes nothing: `tools/tests/flight_packets.py REV
+  RAM.BIN VRAM.BIN`. The flight on the host from the working tree and from a
+  revision, the same buttons, and every word that goes down VIF1 compared
+  picture by picture, the data read in place included; the first that differs
+  is named (VIF code, GS register). A minute for two builds and 300 pictures.
+  Differences in the last word of an `UNPACK to 397` are what lies behind a
+  tile's last quad: nothing reads it.
 - What a console pays that PCSX2 does not show: `tools/tests/flight_cost.py
   RAM.BIN VRAM.BIN`. The whole flight on the host under valgrind with caches
   of the EE's size, a table by function (instructions, code and data

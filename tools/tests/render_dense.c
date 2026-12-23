@@ -95,21 +95,21 @@ static void coverage(void)
      * boundary. Never publish a partial band after exhausting the list. */
     for (int reverse = 0; reverse < 2; ++reverse) {
         memset(s_sizes, 0, sizeof s_sizes);
-        memset(s_vband, 0xff, sizeof s_vband);
+        for (u32 b = 0; b < FT_VBANDS; ++b) s_vband[b] = FT_NONE;
         FtPick p = { 0, 0, FT_VBANDS };
         for (u32 j = 0; j < 2048; ++j) {
             u32 i = reverse ? 2047 - j : j;
             int k = pick_slot(&p, i / 32);
-            if (k >= 0) s_vtile[k].nv = i;
+            if (k >= 0) s_cell[k].x = (s16)i;
         }
         assert(p.count == FT_VTILES && p.first_missing == 32);
         for (u32 b = 0; b < FT_VBANDS; ++b)
             assert(s_sizes[b] == (b < 32 ? 32 : 0));
         u32 seen[FT_VTILES] = {0};
         for (u32 b = 0; b < p.first_missing; ++b)
-            for (u32 k = s_vband[b]; k != 0xffff; k = s_vnext[k]) {
-                assert(k < FT_VTILES && s_vtile[k].nv / 32 == b);
-                assert(!seen[s_vtile[k].nv]++);
+            for (u32 k = s_vband[b]; k != FT_NONE; k = s_vnext[k] & FT_NONE) {
+                assert(k < FT_VTILES && s_cell[k].x / 32 == (s32)b);
+                assert(!seen[s_cell[k].x]++);
             }
         for (u32 i = 0; i < FT_VTILES; ++i) assert(seen[i] == 1);
         assert(pick_slot(&p, 31) < 0 && p.first_missing == 31);
@@ -260,23 +260,32 @@ static void tables(void)
     assert(most > 10 && shared > 1000 && alone > 20);
     /* the order: by table, in each those that fade by their depth, equal ones as they came;
      * or (native_batch +4194304) those that fade of every table first */
-    static FarVuTile from[600], to[600];
     for (int t = 0; t < 50; ++t) {
-        const u32 n = 1 + RND(600);
+        const u32 n = 1 + RND(FT_VTILES);
+        static struct { u32 key, band, n; } to[FT_VTILES];
         g_vu_table_order = t & 1;
+        FtPick p = { 0, 0, FT_VBANDS };
+        for (u32 b = 0; b < FT_VBANDS; ++b) { s_vband[b] = FT_NONE; s_sizes[b] = 0; }
         for (u32 i = 0; i < n; ++i) {
-            from[i] = (FarVuTile){ .o = { (float)i, 0, (float)RND(20000) }, .table = (uint16_t)(RND(4) ? 1 + RND(FT_TABLES) : 0) };
-            from[i].fade = from[i].o[2] > 12000 ? far_vu_fade(from[i].o[2], 18000) : 0;
+            const float z = (float)RND(20000);
+            const u32 table = RND(4) ? 1 + RND(FT_TABLES) : 0, fade = z > 12000 ? far_vu_fade(z, 18000) : 0;
+            const int k = pick_slot(&p, (u32)z * FT_VBANDS / 20000);
+            assert(k == (int)i);
+            s_cell[k].x = (s16)i; s_cell[k].z = (s16)((u32)z * FT_VBANDS / 20000); s_cell[k].model = (u16)(table << 9 | 5);
+            s_vnext[k] |= (u16)(fade << 11);
         }
-        static u16 key[600], place[600];
-        for (u32 i = 0; i < n; ++i) key[i] = (u16)far_vu_order(&from[i]);
-        order_by_table(key, place, n);
-        for (u32 i = 0; i < n; ++i) to[place[i]] = from[i];
-        for (u32 i = 1; i < n && n >= 3; ++i) {
-            const u32 a = far_vu_order(&to[i - 1]), b = far_vu_order(&to[i]);
-            assert(a < b || (a == b && to[i - 1].o[0] < to[i].o[0]));
-            assert(b < FAR_VU_ORDERS);
-            if (to[i].fade && to[i - 1].fade && (!g_vu_table_order || to[i].table == to[i - 1].table)) assert(to[i].o[2] < to[i - 1].o[2] + 2048 || (to[i].fade == 4 && to[i - 1].fade == 4) || (to[i].fade == 1 && to[i - 1].fade == 1));
+        static u16 at[FAR_VU_ORDERS];
+        assert(tile_places(FT_VBANDS, at) == n && at[FAR_VU_ORDERS - 1] == n);
+        memset(to, 0xFF, sizeof to);
+        for (u32 b = 0; b < FT_VBANDS; ++b)
+            for (u32 i = s_vband[b]; i != FT_NONE; i = s_vnext[i] & FT_NONE) {
+                const u32 key = far_vu_place(s_vnext[i] >> 11, s_cell[i].model >> 9), place = --at[key];
+                assert(place < n && to[place].n == ~0u && s_cell[i].z == (s16)b);
+                to[place].key = key; to[place].band = b; to[place].n = (u32)s_cell[i].x;
+            }
+        for (u32 i = 1; i < n; ++i) {
+            assert(to[i].key < FAR_VU_ORDERS && to[i - 1].key <= to[i].key);
+            if (to[i - 1].key == to[i].key) assert(to[i - 1].band > to[i].band || (to[i - 1].band == to[i].band && to[i - 1].n > to[i].n));
         }
     }
     #undef RND
@@ -415,18 +424,18 @@ static void streams(void)
 
 static int submitted, collected = -1;
 static struct { ModelPoly p; u32 table, slot; } s_got[64];
-void display_native_poly(u32 ot, u32 slot, const u32 *words, u32 n, const u16 *frac, s32 depth,
-                         u32 fade, const u16 *vz, u32 band)
+void display_native_poly(u32 ot, u32 slot, const u32 *words, u32 n, const u16 *frac,
+                         const u16 *vz, u32 band)
 {
     if (collected >= 0) {
-        assert(!fade && !band && collected < 64);
+        assert(!band && collected < 64);
         ModelPoly *p = &s_got[collected].p;
         memcpy(p->w, words, 4 * n); memcpy(p->f, frac, sizeof p->f); memcpy(p->vz, vz, sizeof p->vz);
-        p->n = (u8)n; p->depth = depth;
+        p->n = (u8)n;
         s_got[collected].table = ot; s_got[collected++].slot = slot;
         return;
     }
-    assert(depth == 512 && (n == 9 || n == 12));
+    assert(n == 9 || n == 12);
     ++submitted;
 }
 
@@ -475,7 +484,7 @@ static void model_lists(void)
             const u32 n = a->n == 12 ? 4 : 3;
             for (u32 k = 0; k < a->n; ++k) MIX(a->w[k]);
             for (u32 k = 0; k < n; ++k) { MIX(a->vz[k]); MIX(a->f[k]); }
-            MIX(a->n); MIX(a->depth); MIX(a->local); MIX(s_got[i].table); MIX(s_got[i].slot);
+            MIX(a->n); { u32 most = 0; for (u32 k = 0; k < n; ++k) most = AC3_MAX(most, (u32)a->vz[k]); MIX(most); } MIX(a->local); MIX(s_got[i].table); MIX(s_got[i].slot);
         }
         total += (u32)collected;
     }

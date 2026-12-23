@@ -205,7 +205,6 @@ extern u16 g_model_frac[256];  /* model screens (work + 16 + 4 i) */
  * entry kept outside guest RAM; g_native_polys is set when the GPU front end
  * takes them. */
 extern int g_native_polys;
-void display_far_band(s32 start, s32 end);   /* far terrain fade band, depth / 4 */
 #include "ac3/far_vu.h"
 #include "ac3/gs_rec.h"
 #include "ac3/far_mesh.h"
@@ -231,9 +230,9 @@ void model_native_flush(u32 ot, s32 slot, bool visible, u32 local_table);
 int vu_terrain_begin(u32 ot, u32 verts, u32 nverts, int gouraud, const s32 fc[3]);
 int vu_terrain_quad(u32 polygon, u32 slot);   /* ports/exe_c/model_polygons.c */
 int vu_terrain_quad_p(const u32 *polygon, const u32 *verts, u32 slot);   /* the same, from host pointers */
-void display_native_poly(u32 ot, u32 slot, const u32 *words, u32 n, const u16 *frac, s32 depth, u32 fade,
+void display_native_poly(u32 ot, u32 slot, const u32 *words, u32 n, const u16 *frac, 
                          const u16 *vz, u32 band);
-void display_native_local(u32 ot, u32 slot, u32 node, const u32 *words, u32 n, const u16 *frac, s32 depth, const u16 *vz);
+void display_native_local(u32 ot, u32 slot, u32 node, const u32 *words, u32 n, const u16 *frac, const u16 *vz);
 
 /* State of upstream's PC-renderer extensions to the GTE: inactive here. */
 struct gte_exact { float sx, sy, vz, vx, vy; bool ok; };

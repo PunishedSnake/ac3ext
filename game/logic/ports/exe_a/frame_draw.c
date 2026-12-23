@@ -3,7 +3,6 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/draw.h"
-extern int g_far_tiles;
 #include "ac3/zone.h"
 
 #define K_PRIMS_PTR (0x800BCE58u)
