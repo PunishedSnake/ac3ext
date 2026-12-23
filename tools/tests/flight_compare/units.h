@@ -205,15 +205,13 @@ static int units_all(int rounds, const char *image)
                 game_is(k);
                 cur->n = 0;
                 cur->ac3->sp = 0x801FFE00u;
-                if (!(r & 31)) cur->notes_clear();
                 for (int g = 0; g < 5; ++g) cur->next_picture();     /* (its generations wrap long after the clearing) */
                 display_picture_begin();
-                if (cur->list) draw_world_open(s_ot);
-                else for (u32 e = 0; e < 4096; ++e) wr(cur, s_ot + 4 * e, e ? (s_ot + 4 * e - 4) & 0xFFFFFF : 0xFFFFFF);
+                draw_world_open(s_ot);
                 if (sigsetjmp(s_crash, 1)) die("%s: signal %d in %s, round %d", units[t].name, s_signal, cur->name, r);
                 call[k](s_arg[0], s_arg[1], s_arg[2], s_arg[3], s_arg[4], s_arg[5]);
                 display_list_close();
-                (cur->list ? dev_gpu_draw_table : dev_gpu_draw_otag)(s_ot + 4 * 4095);
+                dev_gpu_draw_table(s_ot + 4 * 4095);
             }
             prims += game[0].n;
             drawn += game[0].n > 0;

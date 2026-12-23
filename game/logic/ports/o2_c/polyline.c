@@ -2,34 +2,16 @@
  * ports/o2_c/polyline.c - translated from upstream AC3-decomp engine/sim/game/ports/o2_c/polyline.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
-#include "logic/port.h"
+#include "logic/screen_draw.h"
 
 #define K_ADDRESS_MASK (0xFFFFFFu)
 #define K_LENGTH_MASK (0xFF000000u)
 
-static u32 polyline(u32 points, u32 packet, u32 ot, u32 vertices)
-{
-    const u32 colour = 4 * vertices;
-    mem_w8(packet + 3, vertices + 2);
-    mem_w8(packet + 7, vertices == 3 ? 0x48 : 0x4C);
-    mem_w32(packet + 8 + 4 * vertices, 0x55555555u);
-    const u32 command = mem_r8(packet + 7);
-    mem_w8(packet + 7, mem_r8(points + colour + 3) ? command | 2u : command & ~2u);
-    const u32 tag = mem_r32(packet);
-    for (u32 channel = 0; channel < 3; ++channel)
-        mem_w8(packet + 4 + channel, mem_r8(points + colour + channel));
-    for (u32 coordinate = 0; coordinate < 2 * vertices; ++coordinate)
-        mem_w16(packet + 8 + 2 * coordinate, mem_r16(points + 2 * coordinate));
-    mem_w32(packet, tag & K_LENGTH_MASK);
-    ot_link(ot, packet);
-    return packet + 4 * (vertices + 3);
-}
-
 /* 800F6EC0 */
 u32 o2_polyline3(u32 points, u32 packet, u32 ot)
 {
-    
-    return polyline(points, packet, ot, 3);
+    shape_lines(points, 3, ot);
+    return packet;
 }
 
 /* 800F6FB0 */
@@ -45,8 +27,8 @@ u32 o2_polyline3_double(u32 points, u32 packet, u32 ot)
 /* 800F7014 */
 u32 o2_polyline4(u32 points, u32 packet, u32 ot)
 {
-    
-    return polyline(points, packet, ot, 4);
+    shape_lines(points, 4, ot);
+    return packet;
 }
 
 /* 800F711C */
@@ -62,10 +44,6 @@ u32 o2_polyline4_double(u32 points, u32 packet, u32 ot)
 /* 80101514 */
 u32 o2_hangar_draw_mode(u32 blend, u32 ot, u32 packet)
 {
-    
-    GUEST_FRAME(frame, 40);
-    mem_w32(FRAME_AT(frame, 16), 0);
-    set_draw_mode(packet, 0, 0, (blend & 3u) << 5, 0);
-    ot_link(ot, packet);
-    return packet + 12;
+    put_mode(ot, 0, 0, (blend & 3u) << 5);
+    return packet;
 }

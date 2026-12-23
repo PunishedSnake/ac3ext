@@ -2,7 +2,7 @@
  * ports/o2_c/hangar_tunnel.c - translated from upstream AC3-decomp engine/sim/game/ports/o2_c/hangar_tunnel.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
-#include "logic/port.h"
+#include "logic/screen_draw.h"
 
 #define K_HANGAR (0x80112DA8u)
 
@@ -180,38 +180,31 @@ u32 o2_hangar_tunnel_draw(u32 hangar, u32 view, u32 packet)
                 if (outsideScreen(previous, previousNext, current, currentNext)) continue;
                 const u32 a = mem_r32(previous), c = mem_r32(current), d = mem_r32(currentNext);
                 gte_mtc2(12, a); gte_mtc2(13, c); gte_mtc2(14, d);
-                mem_w32(packet + 8, a); mem_w32(packet + 24, c);
                 gte_op(0x1400006u);
-                mem_w32(packet + 4, 0x2C838383u);
-                mem_w32(packet + 32, d); mem_w32(packet + 16, mem_r32(previousNext));
                 if (((s32)(gte_mfc2(24))) < 0) continue;
-                mem_w32(packet + 12, (v << 8) | (textureY << 16));
-                mem_w32(packet + 20, (v << 8) | (textureX << 16) | 31);
-                mem_w32(packet + 28, (v + 31) << 8); mem_w32(packet + 36, ((v + 31) << 8) | 31);
                 s32 depth = mem_r32s(view + 0xC4 + 4 * face) >> 8;
                 if (depth >= 256) depth = 255;
-                const u32 bucket = ot + ((u32)(depth)) * 4;
-                mem_w32(packet, 0x09000000u);
-                ot_link(bucket, packet);
-                packet += 40;
+                const u32 run = gr_pos();
+                GsPoly *q = dr_poly(0x2C838383u);
+                dr_xy4(q, a, mem_r32(previousNext), c, d);
+                dr_image(q, 0, v, 31, v + 31, textureY, textureX);
+                dr_put(ot + ((u32)(depth)) * 4, run);
             }
-            const u32 upload = packet;
-            mem_w32(upload, 0x0C000000u); mem_w32(upload + 4, 0xA0000000u);
-            mem_w32(upload + 48, 0x01000000u);
-            mem_w32(upload + 12, 0x00010010u); mem_w32(upload + 8, 0x00D103F0u);
+            /* this section's palette, dimmed by its distance */
+            const u32 run = gr_pos();
+            uint32_t *palette = dr_upload(0x00D103F0u, 0x00010010u);
             const u32 display = mem_r32(K_DISPLAY);
             for (u32 component = 0; component < 3; ++component) gte_ctc2(21 + component, mem_r8(display + 16 + component) << 4);
-            packet += 52;
             for (u32 colour = 0; colour < 16; ++colour) {
                 gte_mtc2(28, mem_r16s(hangar + 0xBC + 2 * colour));
                 gte_mtc2(8, mem_r32(view + K_CURRENT_FOG));
                 gte_op(0x980011u);
-                mem_w16(upload + 16 + 2 * colour, gte_mfc2(29));
+                const u32 dimmed = gte_mfc2(29) & 0xFFFFu;
+                if (palette) palette[colour / 2] = (colour & 1) ? palette[colour / 2] | dimmed << 16 : dimmed;
             }
             s32 depth = (mem_r32s(view + 0xC4) >> 8) + 5;
             if (depth >= 256) depth = 255;
-            const u32 bucket = ot + ((u32)(depth)) * 4;
-            ot_link_chain(bucket, upload, upload);
+            dr_put(ot + ((u32)(depth)) * 4, run);
         }
         for (u32 vertex = 0; vertex < 16; ++vertex) {
             const u32 point = view + 4 * vertex;
@@ -246,18 +239,13 @@ u32 o2_hangar_lights_draw(u32 hangar, u32 view, u32 packet)
                 const u32 previous = view + 0x44 + 4 * face, previousNext = view + 0x44 + 4 * next;
                 const u32 current = view + 4 + 4 * face, currentNext = view + 4 + 4 * next;
                 if (outsideScreen(previous, previousNext, current, currentNext)) continue;
-                mem_w32(packet + 8, mem_r32(previous)); mem_w32(packet + 16, mem_r32(previousNext));
-                const u32 c = mem_r32(current), d = mem_r32(currentNext);
-                mem_w32(packet + 4, 0x2C838383u);
-                mem_w32(packet + 12, ((v + 192) << 8) | (textureY << 16));
-                mem_w32(packet + 28, (v + 199) << 8); mem_w32(packet + 36, ((v + 199) << 8) | 31);
-                mem_w32(packet + 20, ((v + 192) << 8) | (textureX << 16) | 31);
-                mem_w32(packet + 24, c); mem_w32(packet + 32, d);
                 s32 depth = mem_r32s(view + 0xC4 + 4 * face) >> 8;
                 if (depth >= 256) depth = 255;
-                const u32 bucket = ot + ((u32)(depth)) * 4;
-                mem_w32(packet, 0x09000000u); ot_link(bucket, packet);
-                packet += 40;
+                const u32 run = gr_pos();
+                GsPoly *q = dr_poly(0x2C838383u);
+                dr_xy4(q, mem_r32(previous), mem_r32(previousNext), mem_r32(current), mem_r32(currentNext));
+                dr_image(q, 0, v + 192, 31, v + 199, textureY, textureX);
+                dr_put(ot + ((u32)(depth)) * 4, run);
             }
         }
         for (u32 vertex = 0; vertex < 16; ++vertex) {
@@ -304,8 +292,6 @@ u32 o2_hangar_stars_draw(u32 hangar, u32 view, u32 packet)
         for (u32 word = 0; word < 8; ++word) gte_ctc2(word, mem_r32(view + 0x24 + 4 * word));
         gte_mtc2(0, 0); gte_mtc2(1, 0);
         gte_op(0x180001u);
-        mem_w32(packet + 20, 0x000FE02Fu);
-        mem_w16(packet + 28, 0xEF20); mem_w32(packet + 12, 0x343FE020u); mem_w16(packet + 36, 0xEF2F);
         const s32 depth = ((s32)(gte_mfc2(19)));
         mem_w32(view + 0xA0, gte_mfc2(14));
         if (depth <= 0) continue;
@@ -316,16 +302,15 @@ u32 o2_hangar_stars_draw(u32 hangar, u32 view, u32 packet)
         const s32 top = mem_r16s(view + 0xA2) - size / 2, bottom = top + size;
         mem_w32(view, depth >> 8);
         if (right < 0 || left > 320 || bottom < 0 || top > 480) continue;
-        mem_w32(packet + 16, (((u32)(top)) << 16) | ((u32)(right)));
-        mem_w32(packet + 8, (((u32)(top)) << 16) | ((u32)(left)));
-        mem_w32(packet + 24, (((u32)(bottom)) << 16) | ((u32)(left)));
-        mem_w32(packet + 32, (((u32)(bottom)) << 16) | ((u32)(right)));
-        mem_w32(packet + 4, gte_mfc2(22));
         s32 bucketIndex = mem_r32s(view);
         if (bucketIndex >= 256) bucketIndex = 255;
-        const u32 bucket = ot + ((u32)(bucketIndex)) * 4;
-        mem_w32(packet, 0x09000000u); ot_link(bucket, packet);
-        packet += 40;
+        const u32 run = gr_pos();
+        GsPoly *q = dr_poly(gte_mfc2(22));
+        /* (a left edge off the screen had carried into the row above, and still does) */
+        dr_xy4(q, (((u32)(top)) << 16) | ((u32)(left)), (((u32)(top)) << 16) | ((u32)(right)),
+               (((u32)(bottom)) << 16) | ((u32)(left)), (((u32)(bottom)) << 16) | ((u32)(right)));
+        dr_image(q, 0x20, 0xE0, 0x2F, 0xEF, 0x343F, 15);
+        dr_put(ot + ((u32)(bucketIndex)) * 4, run);
     }
     if (mem_r32(hangar + 0x18) == 1 && mem_r32s(hangar + 0x24) >= 64) {
         mem_w32(hangar + 0x24, 0); mem_w32(hangar + 0x18, 2);

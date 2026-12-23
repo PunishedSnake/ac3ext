@@ -2,7 +2,7 @@
  * ports/o2_c/aircraft_terrain.c - translated from upstream AC3-decomp engine/sim/game/ports/o2_c/aircraft_terrain.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
-#include "logic/port.h"
+#include "logic/screen_draw.h"
 
 /* 801048F0 */
 u32 o2_aircraft_terrain(u32 packet)
@@ -10,11 +10,8 @@ u32 o2_aircraft_terrain(u32 packet)
     
     GUEST_FRAME(frame, 72);
     const u32 kMenu = 0x80112DC4u, kPanel = 0x80112DACu, kTile = 0x1F800000u;
-    void link(u32 primitive) {
-        const u32 ot = mem_r32(mem_r32(kMenu) + 20) + 0x3FC;
-        ot_link_chain(ot, primitive, primitive);
-    }
-    set_draw_area(packet, 0x800CD774u); link(packet); packet += 12;
+    const u32 front = mem_r32(mem_r32(kMenu) + 20) + 0x3FC;
+    put_area_at(front, 0x800CD774u);
     psx_vsync(1);
     const u32 panel = mem_r32(kPanel), menu = mem_r32(kMenu);
     if (mem_r8(panel + 0x9D4) || mem_r32s(menu + 80) >= 83) {
@@ -80,10 +77,11 @@ u32 o2_aircraft_terrain(u32 packet)
                     for (size_t _i4 = 0; _i4 < 2; ++_i4) { const u32 corner = ((const u32[]){2u, 3u})[_i4]; mem_w16(kTile + 36 + 8 * corner, mem_r16(kTile + 36 + 8 * corner) + fractionZ - 128); }
                     interpolateHeight(2, 0, 2, fractionZ - 128); interpolateHeight(3, 1, 3, fractionZ - 128);
                 }
+                u32 first;
                 if (column == -8) {
                     gte_mtc2(0, mem_r32(kTile + 32)); gte_mtc2(1, mem_r32(kTile + 36)); gte_op(0x180001u);
-                    mem_w32(packet + 8, gte_mfc2(14));
-                } else mem_w32(packet + 8, gte_mfc2(12));
+                    first = gte_mfc2(14);
+                } else first = gte_mfc2(12);
                 for (u32 corner = 0; corner < 3; ++corner) {
                     gte_mtc2(2 * corner, mem_r32(kTile + 40 + 8 * corner));
                     gte_mtc2(2 * corner + 1, mem_r32(kTile + 44 + 8 * corner));
@@ -91,16 +89,17 @@ u32 o2_aircraft_terrain(u32 packet)
                 gte_op(0x280030u);
                 for (u32 corner = 0; corner < 4; ++corner)
                     mem_w32(kTile + 16 + 4 * corner, mem_r32(panel + 0x894 + 4 * ((u32)(mem_r16s(kTile + 8 + 2 * corner) / 128))));
-                for (u32 corner = 0; corner < 3; ++corner) mem_w32(packet + 16 + 8 * corner, gte_mfc2(12 + corner));
+                const u32 others[3] = { gte_mfc2(12), gte_mfc2(13), gte_mfc2(14) };
                 const s32 depth = ((s32)(gte_mfc2(19))) >> 2; mem_w32(FRAME_AT(frame, 48), depth);
                 if (column == -8) { interpolateColour(0, 1, fractionX); interpolateColour(2, 3, fractionX); }
                 if (row == -8) { interpolateColour(0, 2, fractionZ); interpolateColour(1, 3, fractionZ); }
                 if (column == 8) { interpolateColour(1, 0, fractionX - 128); interpolateColour(3, 2, fractionX - 128); }
                 if (row == 8) { interpolateColour(2, 0, fractionZ - 128); interpolateColour(3, 1, fractionZ - 128); }
-                mem_w32(packet + 4, mem_r32(kTile + 16) | 0x38000000u);
-                for (u32 corner = 1; corner < 4; ++corner) mem_w32(packet + 4 + 8 * corner, mem_r32(kTile + 16 + 4 * corner));
-                const u32 bucket = mem_r32(mem_r32(kMenu) + 20) + 4 * ((u32)(depth >> 6));
-                mem_w32(packet, 0x08000000u); ot_link(bucket, packet); packet += 36;
+                const u32 run = gr_pos();
+                GsPoly *q = dr_poly(0x38000000u | (mem_r32(kTile + 16) & 0xFFFFFFu));
+                dr_rgb4(q, mem_r32(kTile + 20), mem_r32(kTile + 24), mem_r32(kTile + 28));
+                dr_xy4(q, first, others[0], others[1], others[2]);
+                dr_put(mem_r32(mem_r32(kMenu) + 20) + 4 * ((u32)(depth >> 6)), run);
             }
         }
     }
@@ -110,28 +109,14 @@ u32 o2_aircraft_terrain(u32 packet)
     const s32 right = tick < 66 ? 8 * tick - 326 : 224;
     const s32 top = tick < 66 ? anchorY + 153 : tick < 82 ? anchorY + 154 - 8 * (tick - 66) : anchorY + 26;
     const s32 bottom = tick < 66 ? anchorY + 155 : tick < 82 ? anchorY + 154 + 8 * (tick - 66) : anchorY + 282;
-    for (u32 corner = 0; corner < 4; ++corner) {
-        mem_w16(FRAME_AT(frame, 16 + 8 * corner), (corner & 1u) ? right : left);
-        mem_w16(FRAME_AT(frame, 18 + 8 * corner), (corner & 2u) ? bottom : top);
-    }
     if (tick == 60) sound_play(100); if (tick == 82) sound_play(102);
-    if (((u32)(tick - 82)) < 32u) {
-        mem_w8(packet + 3, 3); mem_w8(packet + 7, 0x62);
-        mem_w16(packet + 8, mem_r32s(panel + 32) / 256 + 146);
-        mem_w16(packet + 10, 154 - 2 * (mem_r32s(panel + 40) / 256 + 8));
-        mem_w16(packet + 12, 16); mem_w16(packet + 14, 32);
-        for (u32 channel = 4; channel < 7; ++channel) mem_w8(packet + channel, 128 - 2 * (tick - 82));
-        link(packet); packet += 16;
-    }
-    mem_w8(packet + 3, 9); mem_w8(packet + 7, 0x2C);
-    for (u32 corner = 0; corner < 4; ++corner) {
-        mem_w16(packet + 8 + 8 * corner, mem_r16(FRAME_AT(frame, 16 + 8 * corner)));
-        mem_w16(packet + 10 + 8 * corner, mem_r16(FRAME_AT(frame, 18 + 8 * corner)));
-    }
-    const s32 shade = tick < 82 ? 128 : tick < 114 ? 128 - 4 * (tick - 82) : 0;
-    for (u32 channel = 4; channel < 7; ++channel) mem_w8(packet + channel, shade);
-    mem_w16(packet + 22, 37); mem_w16(packet + 14, 0x5714);
-    mem_w8(packet + 20, 127); mem_w8(packet + 29, 127); mem_w8(packet + 36, 127); mem_w8(packet + 37, 127);
-    mem_w8(packet + 12, 0); mem_w8(packet + 13, 0); mem_w8(packet + 21, 0); mem_w8(packet + 28, 0);
-    link(packet); return packet + 40;
+    if (((u32)(tick - 82)) < 32u)
+        put_box(front, 0x62000000u | dr_grey((u32)(128 - 2 * (tick - 82))),
+                dr_pt((u32)(mem_r32s(panel + 32) / 256 + 146), (u32)(154 - 2 * (mem_r32s(panel + 40) / 256 + 8))), dr_pt(16, 32));
+    const u32 run = gr_pos();
+    GsPoly *q = dr_poly(0x2C000000u | dr_grey((u32)(tick < 82 ? 128 : tick < 114 ? 128 - 4 * (tick - 82) : 0)));
+    dr_corners(q, (u32)left, (u32)top, (u32)right, (u32)bottom);
+    dr_image(q, 0, 0, 127, 127, 0x5714, 37);
+    dr_put(front, run);
+    return packet;
 }

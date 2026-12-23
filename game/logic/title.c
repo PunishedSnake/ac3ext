@@ -24,7 +24,6 @@
 
 #define K_CARDS (0x800DDA48u)
 
-#define K_SPRITES (0x800DDA18u)
 
 #define K_QUEUE (0x800DDA60u)
 
@@ -142,26 +141,13 @@ void t1_set_1c(u32 v)
 /* 800D80C0 */
 void t1_prims_setup(void)
 {
-    
-    GUEST_FRAME(f, 0x28);
     mem_w32(K_PRIMS, mem_alloc(0x4C));
     for (u32 k = 0; k < 2; ++k) {
-        mem_w32(mem_r32(K_PRIMS) + 4 * k, mem_alloc(40000));
-        const u32 w = mem_alloc(4);
-        const u32 d = mem_r32(K_PRIMS);
-        const u32 s = d + 4 * k;
-        const u32 buf = mem_r32(s);
-        mem_w32(s + 0x14, w);
+        const u32 w = mem_alloc(4), d = mem_r32(K_PRIMS);
+        mem_w32(d + 4 * k + 0x14, w);
         mem_w8(d + 0x40, 0);
-        mem_w32(d + 8, buf);
-        mem_w8(mem_r32(K_PRIMS) + 0x41, 0);
+        mem_w8(d + 0x41, 0);
         t1_prim_mode(4);
-        for (u32 i = 0; i < 1000; ++i) {
-            const u32 d2 = mem_r32(K_PRIMS);
-            mem_w8(mem_r32(d2 + 8) + 3, 9);
-            mem_w8(mem_r32(d2 + 8) + 7, 0x2C);
-            mem_w32(d2 + 8, mem_r32(d2 + 8) + 40);
-        }
     }
     const u32 d = mem_r32(K_PRIMS);
     mem_w32(d + 0x10, 0);
@@ -410,7 +396,6 @@ void t1_text_frame(u32 ot)
     
     GUEST_FRAME(f, 0x20);
     const u32 d = mem_r32(K_PRIMS), b = mem_r32(mem_r32(G_SCENE) + 4);
-    mem_w32(d + 8, mem_r32(d + 4 * b));
     const u32 t = mem_r32(d + 4 * b + 0x14);
     mem_w32(d + 0x1C, t);
     draw_table_open(t, 1);
@@ -613,7 +598,6 @@ u32 t1_phase2(void)
     t1_cards_reset();
     mem_w32(mem_r32(K_STATE) + 0x18, 0);
     t1_prims_setup();
-    t1_sprites_setup();
     return 0x04000000u;
 }
 
@@ -760,37 +744,5 @@ void t1_card_states_reset(void)
         if (mem_r8(sc + 0x95A) == 1) fl |= 8u;
         mem_w32(a + 0x468, fl);
         for (s32 i = 0x10; i >= 0; --i) mem_w8(a + 0x46C + ((u32)(i)), 0);
-    }
-}
-
-/* 800CD1A0 */
-void t1_sprites_setup(void)
-{
-    
-    GUEST_FRAME(f, 0x38);
-    const u32 q = mem_alloc(0x24);
-    mem_w32(K_SPRITES, q);
-    mem_w32(q + 0x18, 0);
-    mem_w32(q + 0x1C, 0);
-    mem_w32(q + 0x20, 0);
-    for (u32 k = 0; k < 2; ++k) {
-        const u32 b = mem_alloc(0x4E20);
-        mem_w32(mem_r32(K_SPRITES) + 4 * k, b);
-        const u32 md = mem_alloc(0x4B0);
-        const u32 e = mem_r32(K_SPRITES) + 4 * k;
-        mem_w32(e + 0xC, md);
-        u32 p = mem_r32(e);
-        for (u32 i = 0; i < 1000; ++i, p += 20) {
-            mem_w8(p + 3, 4);
-            mem_w8(p + 7, 0x64);
-            mem_w16(p + 0x10, 8);
-            mem_w16(p + 0x12, 0xE);
-            mem_w16(p + 0xE, 0x41A8);
-        }
-        u32 dm = mem_r32(mem_r32(K_SPRITES) + 4 * k + 0xC);
-        for (u32 i = 0; i < 100; ++i, dm += 12) {
-            mem_w32(FRAME_AT(f, 0x10), 0);
-            set_draw_mode(dm, 0, 0, 0x1B, 0);
-        }
     }
 }

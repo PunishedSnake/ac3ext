@@ -93,7 +93,7 @@ u32 prepare_model_entries(u32 models, u32 display, u32 submeshes, u32 selectedAi
         const s32 distance = AC3_ABS(dx >> 10) + AC3_ABS(dy >> 10) + AC3_ABS(dz >> 10);
         const u32 kind = mem_r8(display + 4);
         const int extra = distance > 139288;
-        if (!extra || (!(kind & 15) && g_native_polys && gte_fast_on && g_view_distance)) {
+        if (!extra || (!(kind & 15) && g_view_distance)) {
             if (kind & 15) {
                 const u32 thrust = mem_r32(0x800BD090u);
                 mem_w32(FRAME_AT(frame, 0x6C), thrust);
@@ -165,7 +165,7 @@ u32 prepare_model_entries(u32 models, u32 display, u32 submeshes, u32 selectedAi
                     }
                 }
             } else {
-                const int wide = extra || (g_native_polys && gte_fast_on && g_view_distance &&
+                const int wide = extra || (g_view_distance &&
                     (AC3_ABS(dx >> 12) >= 32768 || AC3_ABS(dy >> 12) >= 32768 || AC3_ABS(dz >> 12) >= 32768));
                 if (!extra) projectOrigin(dx >> 12, dy >> 12, dz >> 12);
                 mem_w8(statics, mem_r8(display + 1)); mem_w16(statics + 2, mem_r16(display + 2));

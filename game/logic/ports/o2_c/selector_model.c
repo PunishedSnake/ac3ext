@@ -2,7 +2,7 @@
  * ports/o2_c/selector_model.c - translated from upstream AC3-decomp engine/sim/game/ports/o2_c/selector_model.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
-#include "logic/port.h"
+#include "logic/screen_draw.h"
 
 #define K_MENU (0x80112DC4u)
 #define K_SELECTION (0x80112E30u)
@@ -22,12 +22,6 @@ static u32 selectedModel(void)
 {
     const u32 selection = mem_r32(K_SELECTION);      /* (none yet: the first model) */
     return selection ? K_MODEL_TABLE + 8 * mem_r8(selection + 0x4000) : K_MODEL_TABLE;
-}
-
-static u32 linkPacket(u32 packet, u32 ot)
-{
-    ot_link(ot, packet);
-    return packet & 0xFFFFFFu;
 }
 
 /* 801084D0 */
@@ -107,36 +101,15 @@ u32 o2_selector_model_draw(u32 animated)
     }
     if (animated == 1) {
         const s32 fade = o2_fade_value(1);
-        world = mem_r32(G_WORLD);
-        const u32 packet = mem_r32(world + 20), rect = FRAME_AT(frame, 0x220);
-        mem_w32(world + 20, packet + 12);
-        mem_w16(rect + 2, 58); mem_w16(rect + 4, 155); mem_w16(rect + 6, 147);
-        mem_w16(rect, ((u32)(slideOffset(fade) + 23)));
-        set_draw_area(packet, rect);
-        linkPacket(packet, mem_r32(mem_r32(G_WORLD) + 16) + 0xFC);
+        put_area(mem_r32(mem_r32(G_WORLD) + 16) + 0xFC, slideOffset(fade) + 23, 58, 155, 147);
     }
     world = mem_r32(G_WORLD);
-    u32 packet = mem_r32(world + 20);
-    mem_w32(world + 20, packet + 12);
-    mem_w32(FRAME_AT(frame, 16), 0);
-    set_draw_mode(packet, 0, 0, 0, 0);
-    linkPacket(packet, mem_r32(mem_r32(G_WORLD) + 16) + 4);
-    world = mem_r32(G_WORLD);
-    packet = o2_model_scene_draw(world + 0x244, mem_r32(world + 16) + 4, mem_r32(world + 20), FRAME_AT(frame, 24));
-    mem_w32(mem_r32(G_WORLD) + 20, packet + 12);
-    mem_w32(FRAME_AT(frame, 16), 0);
-    set_draw_mode(packet, 0, 1, 0, 0);
-    u32 result = linkPacket(packet, mem_r32(mem_r32(G_WORLD) + 16));
-    if (animated == 1) {
-        world = mem_r32(G_WORLD);
-        packet = mem_r32(world + 20);
-        const u32 rect = FRAME_AT(frame, 0x228);
-        mem_w32(world + 20, packet + 12);
-        mem_w16(rect, 0); mem_w16(rect + 2, 0); mem_w16(rect + 4, 320); mem_w16(rect + 6, 480);
-        set_draw_area(packet, rect);
-        result = linkPacket(packet, mem_r32(mem_r32(G_WORLD) + 16));
-    }
-    return result;
+    const u32 table = mem_r32(world + 16);
+    put_mode(table + 4, 0, 0, 0);
+    mem_w32(world + 20, o2_model_scene_draw(world + 0x244, table + 4, mem_r32(world + 20), FRAME_AT(frame, 24)));
+    put_mode(table, 0, 1, 0);
+    if (animated == 1) put_area(table, 0, 0, 320, 480);
+    return 0;
 }
 
 /* 800F7BE8 */
@@ -153,37 +126,27 @@ u32 o2_selector_model_tick(void)
 /* 800F7C24 */
 u32 o2_selector_palette_draw(u32 weight)
 {
-    
-    GUEST_FRAME(frame, 0x238);
-    u32 menu = mem_r32(K_MENU);
-    const u32 colours = FRAME_AT(frame, 16), rect = FRAME_AT(frame, 0x210);
-    for (s32 colour = 0; colour < (mem_r16s(menu + 0xDE) * 16); ++colour) {
-        const u32 from = mem_r16(mem_r32(menu + 0xD4) + 2 * ((u32)(colour)));
-        const u32 to = mem_r16(mem_r32(menu + 0xD0) + 2 * ((u32)(colour)));
-        u32 mixed = 0;
-        for (u32 channel = 0; channel < 3; ++channel) {
-            const u32 shift = 5 * channel;
-            const s32 first = (from >> shift) & 31u, last = (to >> shift) & 31u;
-            const s32 value = first + wrap_mul(last - first, ((s32)(weight))) / 25;
-            mixed |= ((u32)(value)) << shift;
+    const u32 menu = mem_r32(K_MENU), at = dr_pt_at(menu + 0xD8), wide = mem_r16(menu + 0xDC);
+    const s32 rows = mem_r16s(menu + 0xDE);
+    for (s32 row = 0; row < rows; ++row) {
+        const u32 run = gr_pos();
+        uint32_t *to = dr_upload(at + ((u32)row << 16), wide | 1u << 16);
+        for (u32 i = 0; to && i < 16; ++i) {
+            const u32 at_colour = 2 * (16 * (u32)row + i);
+            const u32 from = mem_r16(mem_r32(menu + 0xD4) + at_colour), target = mem_r16(mem_r32(menu + 0xD0) + at_colour);
+            u32 mixed = 0;
+            for (u32 shift = 0; shift < 15; shift += 5) {
+                const s32 first = (from >> shift) & 31u, last = (target >> shift) & 31u;
+                mixed |= ((u32)(first + wrap_mul(last - first, ((s32)(weight))) / 25)) << shift;
+            }
+            if (i < wide) {
+                if (i & 1) to[i / 2] |= mixed << 16;
+                else to[i / 2] = mixed & 0xFFFFu;
+            }
         }
-        mem_w16(colours + 2 * ((u32)(colour)), mixed);
+        dr_put(mem_r32(mem_r32(G_WORLD) + 16), run);
     }
-    mem_w32(rect, mem_r32(mem_r32(K_MENU) + 0xD8));
-    mem_w32(rect + 4, mem_r32(mem_r32(K_MENU) + 0xDC));
-    mem_w16(rect + 6, 1);
-    const s32 rows = mem_r16s(mem_r32(K_MENU) + 0xDE);
-    if (rows <= 0) return ((u32)(rows));
-    for (s32 row = 0; row < mem_r16s(mem_r32(K_MENU) + 0xDE); ++row) {
-        const u32 world = mem_r32(G_WORLD), packet = mem_r32(world + 20);
-        mem_w32(world + 20, packet + 68);
-        mem_w16(rect + 2, mem_r16(mem_r32(K_MENU) + 0xDA) + ((u32)(row)));
-        set_draw_load(packet, rect);
-        for (u32 word = 0; word < 8; ++word)
-            mem_w32(packet + 16 + 4 * word, mem_r32(colours + 32 * ((u32)(row)) + 4 * word));
-        linkPacket(packet, mem_r32(mem_r32(G_WORLD) + 16));
-    }
-    return 0;
+    return rows <= 0 ? (u32)rows : 0;
 }
 
 /* 800F9B10 */

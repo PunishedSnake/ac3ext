@@ -205,7 +205,7 @@ vf20-vf28 hold the GTE matrices within one stream call only.
 
 The models' native lists (`model_native.c`) leave no GTE registers behind:
 whoever reads one after them runs an operation of its own first, as every
-reader does today (2097152: the lists through the register file).
+reader does today.
 
 A lighting cache epoch covers one native Lit list with constant C8..C20.
 Match full normal values, union per-vertex flags, restore IR and MAC and
@@ -250,7 +250,6 @@ and the values in use (28, 31) carry the corrections:
 | 128 | producers' polygons' depths found by screen position | their corners' own depths | gte_native.c, draw_records.c |
 | 256 | the far land of 214310b | banks from the tiles' faces, rings owned tile by tile, the view's window baked first | far_mesh.c |
 | 512 | the second terrain view projected on the EE | its tiles on VU1 | far_terrain.c, terrain_tiles.c |
-| 1024 | the subdivided ground as PS1 packets | polygons straight to the renderer | terrain_polygons.c, clipping.c |
 | 2048 | a set of mip levels for each page and palette | one for each layer of a page | gs_mip_cells.c |
 | 4096 | each terrain model's materials numbered on its own | the map's tables of eight | far_terrain.c, gs_vu1_far.c |
 | 8, 8192, 16384 | (free: the PS1 GPU's command parser and its walk of ordering tables, gone) | | |
@@ -260,7 +259,6 @@ and the values in use (28, 31) carry the corrections:
 | 262144 | the fog's palettes copied for every band | noted | gs_fogpal.c |
 | 524288 | clouds, flecks and rain as polygons | runs of world quads | gs_polygon.c, view_proj.h |
 | 1048576 | the near ground band by band | all at once | gpu_hooks.c |
-| 2097152 | the models' lists through the GTE's registers | plain C | model_native.c |
 | 4194304 | VU1's tiles a fade level at a time, then by table | by table | far_vu.h |
 | 8388608 | packets through the data cache | whichever of the two is faster | gs_core.c |
 
@@ -276,8 +274,10 @@ An entry holds items, the newest drawn first:
 - **Records** (`ac3/gs_rec.h`): the primitives of one link, typed values in
   EE memory. A producer opens a run, adds to it and links it (`dr_link`).
 - **Another table**, drawn whole at its place (`display_link_table`).
-- **Packets** in guest RAM, a chain through their tags: only the menus'
-  screens still (`logic/packets.c`), read when they are drawn.
+
+There are no PS1 packets any more, in menus either: `logic/screen_draw.h` is
+what the menus' screens draw with (one record at an entry, and the shapes and
+commands their data describes).
 
 Rules:
 

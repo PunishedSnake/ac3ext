@@ -2,7 +2,7 @@
  * ports/exe_c/movie_effects.c - translated from upstream AC3-decomp engine/sim/game/ports/exe_c/movie_effects.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
-#include "logic/port.h"
+#include "logic/screen_draw.h"
 
 #define K_MOVIE_PLAYER (0x800BD054u)
 
@@ -30,15 +30,8 @@ static u32 gray(s32 value)
     return (channel << 16) | (channel << 8) | channel;
 }
 
-static void link(u32 packet, u32 head)
-{
-    ot_link_chain(head, packet, packet);
-}
-
-typedef struct Strip {
-    u32 width, screenY, textureV;
-} Strip;
-
+/* the film's picture: 256 x 280 texels in twenty strips */
+typedef struct { u32 width, screenY, textureV; } Strip;
 static Strip strip(u32 index)
 {
     const u32 band = index / 4;
@@ -83,20 +76,14 @@ u32 movie_draw_bank(u32 player, u32 packet, u32 ot)
     }
     const u32 color = gray(brightness);
     u32 page = 0, clut = 0;
-    for (u32 index = 0; index < 20; ++index, packet += 24) {
+    for (u32 index = 0; index < 20; ++index) {
         const Strip band = strip(index);
         texture(player, mem_r8(player + K_BANK), index, false, &(page), &(clut));
-        const u32 textureU = (index % 4) * 64;
-        mem_w32(packet + 12, (band.screenY << 16) | (textureU | 32u));
-        mem_w32(packet + 20, (band.width << 16) | 64u);
-        mem_w32(packet + 8, color);
-        mem_w8(packet + 11, 0x64);
-        mem_w32(packet + 4, page);
-        mem_w32(packet + 16, (clut << 16) | (band.textureV << 8) | textureU);
-        mem_w8(packet + 7, 0xE1);
-        mem_w8(packet + 6, 0);
-        mem_w32(packet, 0x05000000u);
-        ot_link(ot + 12, packet);
+        const u32 textureU = (index % 4) * 64, run = gr_pos();
+        dr_state(0xE1000000u | (page & 0xFFFFu));
+        dr_sprite(0x64000000u | (color & 0xFFFFFFu), (band.screenY << 16) | (textureU | 32u), (clut << 16) | (band.textureV << 8) | textureU,
+                  (band.width << 16) | 64u);
+        dr_put(ot + 12, run);
     }
     return packet;
 }
@@ -115,20 +102,13 @@ u32 movie_draw_crossfade(u32 player, u32 packet, u32 ot)
     const s32 brightness = shortClamp(((s32)(wrap_div(numerator, duration).lo)), 128);
     const u32 bank = mem_r8(player + K_BANK) ^ 1u;
     u32 page = 0, clut = 0;
-    for (u32 index = 0; index < 20; ++index, packet += 28) {
+    for (u32 index = 0; index < 20; ++index) {
         const Strip band = strip(index);
         texture(player, bank, index, true, &(page), &(clut));
         const u32 textureU = (index % 4) * 64;
-        mem_w32(packet + 8, (band.screenY << 16) | (textureU | 32u));
-        mem_w32(packet + 4, gray(brightness) | 0x66000000u);
-        mem_w32(packet + 12, (clut << 16) | (band.textureV << 8) | textureU);
-        mem_w32(packet + 16, (band.width << 16) | 64u);
-        mem_w8(packet + 7, mem_r8(packet + 7) | 2u);
-        mem_w32(packet, 0x04000000u);
-        ot_link(ot + 8, packet);
-        mem_w8(packet + 23, 1);
-        mem_w32(packet + 24, page | 0xE1000200u);
-        link(packet + 20, ot + 8);
+        put_sprite(ot + 8, 0x66000000u | (gray(brightness) & 0xFFFFFFu), (band.screenY << 16) | (textureU | 32u),
+                   (clut << 16) | (band.textureV << 8) | textureU, (band.width << 16) | 64u);
+        put_mode(ot + 8, 0, 1, page);
     }
     return packet;
 }
@@ -153,16 +133,9 @@ u32 movie_draw_fade(u32 player, u32 packet, u32 ot)
         brightness = wrap_add(brightness, ((s32)(wrap_div(numerator, duration).lo)));
     }
     brightness = shortClamp(brightness, 255);
-    mem_w32(packet + 4, gray(brightness) | 0x62000000u);
-    mem_w32(packet + 8, 0x00640020u);
-    mem_w32(packet + 12, 0x01180100u);
-    mem_w32(packet, 0x03000000u);
-    ot_link(ot + 4, packet);
-    const u32 blend = effect >= 2 && effect < 4 ? 32u : effect >= 4 && effect < 6 ? 64u : 0u;
-    mem_w8(packet + 19, 1);
-    mem_w32(packet + 20, blend | 0xE1000200u);
-    link(packet + 16, ot + 4);
-    return packet + 24;
+    put_box(ot + 4, 0x62000000u | (gray(brightness) & 0xFFFFFFu), 0x00640020u, 0x01180100u);
+    put_mode(ot + 4, 0, 1, effect >= 2 && effect < 4 ? 32u : effect >= 4 && effect < 6 ? 64u : 0u);
+    return packet;
 }
 
 /* 80059E1C */
@@ -177,19 +150,12 @@ u32 movie_draw_zoom(u32 player, u32 packet, u32 ot)
     const u32 page = bank == 0 ? 140u : bank == 1 ? 142u : 0u;
     const u32 clut = bank == 0 ? 17968u : bank == 1 ? 18096u : 0u;
     const u32 right = u + ((u32)(width)) - 1u, bottom = (v + ((u32)(height)) - 1u) << 8;
-    mem_w32(packet + 4, 0x00808080u);
-    mem_w32(packet + 8, 0x00640020u);
-    mem_w32(packet + 12, (clut << 16) | (v << 8) | u);
-    mem_w32(packet + 16, 0x00640120u);
-    mem_w32(packet + 20, (page << 16) | (v << 8) | right);
-    mem_w32(packet + 24, 0x017C0020u);
-    mem_w32(packet + 28, bottom | u);
-    mem_w32(packet + 32, 0x017C0120u);
-    mem_w32(packet + 36, bottom | right);
-    mem_w8(packet + 3, 9);
-    mem_w8(packet + 7, 0x2C);
-    link(packet, ot + 12);
-    return packet + 40;
+    const u32 run = gr_pos();
+    GsPoly *q = dr_poly(0x2C808080u);
+    dr_corners(q, 32, 100, 288, 380);
+    dr_tex(q, (clut << 16) | (v << 8) | u, (page << 16) | (v << 8) | right, bottom | u, bottom | right);
+    dr_put(ot + 12, run);
+    return packet;
 }
 
 /* 8005A034 */
@@ -205,7 +171,7 @@ u32 movie_draw_shrink(u32 player, u32 packet, u32 ot)
     else { extent = 280; textureHeight = ((u8)(24 - 8 * age)); }
     const u32 textureU = ((u8)(3 * age)), right = textureU + ((u8)(~(6 * age)));
     u32 page = 0, clut = 0;
-    for (u32 part = 0; part < (split ? 2u : 1u); ++part, packet += 40) {
+    for (u32 part = 0; part < (split ? 2u : 1u); ++part) {
         if (part == 1) {
             textureV = 0;
             const u32 offset = 4 * mem_r32(player + K_EFFECT_AGE);
@@ -217,18 +183,11 @@ u32 movie_draw_shrink(u32 player, u32 packet, u32 ot)
         if (bank <= 1) { page = (bank ? 142u : 140u) + (part ? 16u : 0u); clut = bank ? 18096u : 17968u; }
         const u32 top = ((u32)(screenY)) << 16;
         const u32 bottom = ((u32)(((s32)(screenY)) + extent)) << 16;
-        mem_w32(packet + 8, top | 32u);
-        mem_w32(packet + 12, (clut << 16) | (((u32)(textureV)) << 8) | textureU);
-        mem_w32(packet + 16, top | 288u);
-        mem_w32(packet + 20, (page << 16) | (((u32)(textureV)) << 8) | right);
-        mem_w32(packet + 24, bottom | 32u);
-        mem_w32(packet + 28, (((u32)(textureV + textureHeight)) << 8) | textureU);
-        mem_w32(packet + 32, bottom | 288u);
-        mem_w32(packet + 36, (((u32)(textureV + textureHeight)) << 8) | right);
-        mem_w8(packet + 3, 9);
-        mem_w32(packet + 4, 0x00808080u);
-        mem_w8(packet + 7, 0x2C);
-        link(packet, ot + 12);
+        const u32 low = ((u32)(textureV + textureHeight)) << 8, run = gr_pos();
+        GsPoly *q = dr_poly(0x2C808080u);
+        dr_xy4(q, top | 32u, top | 288u, bottom | 32u, bottom | 288u);
+        dr_tex(q, (clut << 16) | (((u32)(textureV)) << 8) | textureU, (page << 16) | (((u32)(textureV)) << 8) | right, low | textureU, low | right);
+        dr_put(ot + 12, run);
     }
     return packet;
 }

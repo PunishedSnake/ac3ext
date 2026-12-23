@@ -83,49 +83,18 @@ u32 terrain_triangle(u32 a, u32 b, u32 c, u32 work)
         gte_mtc2(2 * vertex + 1, mem_r32(point + 4));
         ++vertex;
      }
-    const u32 colourA = mem_r32(a + 8);
-    const u32 packet = mem_r32(work + 4);
     gte_op(0x280030);
-    extern int g_native_patches;
     void terrain_patch_poly(u32 work, const u32 *w, u32 n, const u16 *f, const u16 *z);   /* (terrain_polygons.c) */
-    if (g_native_patches && g_native_polys && gte_fast_on) {
-        const u32 bad = gte_cfc2(31);
-        if (((s32)(bad)) < 0) return bad;
-        const u32 from[3] = {a, b, c}, where[3] = { (u32)mem_r16(work + 618) << 16, (u32)mem_r16(work + 616) << 16, 0 };
-        u32 w[9];
-        u16 fr[4] = {0}, z[4] = {0};
-        for (u32 i = 0; i < 3; ++i) {
-            w[3 * i] = mem_r32(from[i] + 8); w[3 * i + 1] = gte_mfc2(12 + i); w[3 * i + 2] = mem_r16(from[i] + 6) | where[i];
-            fr[i] = (u16)gte_value_frac(gte_mfc2(12 + i)); z[i] = (u16)gte_mfc2(17 + i);
-        }
-        w[0] = (w[0] & 0x00FFFFFFu) | 0x34000000u;
-        terrain_patch_poly(work, w, 9, fr, z);
-        return 0;
+    const u32 bad = gte_cfc2(31);
+    if (((s32)(bad)) < 0) return bad;
+    const u32 from[3] = {a, b, c}, where[3] = { (u32)mem_r16(work + 618) << 16, (u32)mem_r16(work + 616) << 16, 0 };
+    u32 w[9];
+    u16 fr[4] = {0}, z[4] = {0};
+    for (u32 i = 0; i < 3; ++i) {
+        w[3 * i] = mem_r32(from[i] + 8); w[3 * i + 1] = gte_mfc2(12 + i); w[3 * i + 2] = mem_r16(from[i] + 6) | where[i];
+        fr[i] = (u16)gte_value_frac(gte_mfc2(12 + i)); z[i] = (u16)gte_mfc2(17 + i);
     }
-    const u32 colourB = mem_r32(b + 8);
-    mem_w32(packet + 4, colourA);
-    mem_w32(packet + 16, colourB);
-    const u32 uvC = mem_r16(c + 6), colourC = mem_r32(c + 8);
-    mem_w16(packet + 36, uvC);
-    mem_w32(packet + 28, colourC);
-    const u32 uvA = mem_r16(a + 6), uvB = mem_r16(b + 6);
-    mem_w16(packet + 12, uvA);
-    mem_w16(packet + 24, uvB);
-    const u32 palette = mem_r16(work + 618), page = mem_r16(work + 616);
-    mem_w8(packet + 7, 0x34);
-    mem_w16(packet + 14, palette);
-    mem_w16(packet + 26, page);
-    const u32 depth = mem_r32(work + 612);
-    const u32 flags = gte_cfc2(31);
-    if (((s32)(flags)) < 0) return flags;
-    mem_w32(work + 4, mem_r32(work + 4) + 40);
-    mem_w32(packet, 0x09000000u);
-    ot_link(mem_r32(work) + 4 * depth, packet);
-    for (u32 i = 0; i < 3; ++i) mem_w32(packet + 8 + 12 * i, gte_mfc2(12 + i));
-    if (gte_fast_on) {   /* its corners' own fractions and depths (terrain_polygons.c) */
-        u16 fr[3], z[3];
-        for (u32 i = 0; i < 3; ++i) { fr[i] = (u16)gte_value_frac(gte_mfc2(12 + i)); z[i] = (u16)gte_mfc2(17 + i); }
-        gte_packet_note_depth(packet + 4, fr, z, 3, NOTE_DEPTH_OWN);
-    }
-    return packet & 0xFFFFFFu;
+    w[0] = (w[0] & 0x00FFFFFFu) | 0x34000000u;
+    terrain_patch_poly(work, w, 9, fr, z);
+    return 0;
 }

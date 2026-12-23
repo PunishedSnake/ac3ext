@@ -160,7 +160,6 @@ static int pictures(int count, u32 seed, int images, char **image)
                 if (!cur->phase_run(phase[k])) { stop = 1; break; }
                 phase[k] = cur->main_loop_step(cur->ac3->phase_result);
                 cur->next_picture();
-                cur->notes_clear();
             }
             if (stop) break;
             const int at = first_difference();

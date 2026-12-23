@@ -380,31 +380,6 @@ static void corner_notes(void)
     assert(!q.notes);                                                          /* (incomplete: as if none) */
     dr_notes(&q, part, z, NOTE_DEPTH_OWN);
     assert(q.notes == NOTE_DEPTH_OWN);
-    /* a packet in guest RAM: the same by its address, once, never from a
-     * picture more than two lists old, never another packet's */
-    extern int gte_poly_notes(uint32_t cmd_addr, const uint32_t *xy, int n, int *fx, int *fy, int *zmax, int *z);
-    extern void gte_subpixel_frame(void);
-    extern uint32_t g_guest_own_polys, g_guest_entry_polys, g_guest_notes_lost;
-    const u32 guest = 0x80123404u;
-    gte_packet_note_depth(guest, fr, z, 4, NOTE_DEPTH_OWN);
-    r = gte_poly_notes(guest & 0xFFFFFF, xy, 4, fx, fy, &tz, vz);
-    assert(r == (4 | 0xF0 | 0x100 | 0x400) && tz == -1 && g_guest_own_polys == 1);
-    for (int i = 0; i < 4; ++i) assert(vz[i] == z[i] && fx[i] == (fr[i] & 15) && fy[i] == ((fr[i] >> 4) & 15));
-    r = gte_poly_notes(guest & 0xFFFFFF, xy, 4, fx, fy, &tz, vz);           /* (taken: by position now) */
-    assert(!(r & 0x400) && vz[0] != z[0]);
-    gte_packet_note_depth(guest, fr, NULL, 4, NOTE_DEPTH_ENTRY);
-    r = gte_poly_notes(guest & 0xFFFFFF, xy, 4, fx, fy, &tz, vz);
-    assert((r & 0x400) && g_guest_entry_polys == 1);
-    for (int i = 0; i < 4; ++i) assert(vz[i] == -1);
-    gte_packet_note_depth(guest, NULL, z, 3, NOTE_DEPTH_OWN);                   /* (no fractions: by position, the depths its own) */
-    r = gte_poly_notes(guest & 0xFFFFFF, xy, 3, fx, fy, &tz, vz);
-    assert((r & 0x400) && !(r & 0x100) && vz[2] == z[2]);
-    gte_packet_note_depth(guest, fr, z, 4, NOTE_DEPTH_OWN);
-    assert(!(gte_poly_notes((guest + 0x8000) & 0xFFFFFF, xy, 4, fx, fy, &tz, vz) & 0x400));
-    gte_packet_note_depth(guest + 0x8000, fr, z, 4, NOTE_DEPTH_OWN);
-    assert(g_guest_notes_lost == 1 && !(gte_poly_notes(guest & 0xFFFFFF, xy, 4, fx, fy, &tz, vz) & 0x400));
-    for (int k = 0; k < 3; ++k) gte_subpixel_frame();
-    assert(!(gte_poly_notes((guest + 0x8000) & 0xFFFFFF, xy, 4, fx, fy, &tz, vz) & 0x400));
     gte_note_on = gte_subpixel_on = 0;
 }
 
@@ -439,39 +414,37 @@ static void streams(void)
 }
 
 static int submitted, collected = -1;
-static struct { ModelPoly p; u32 table, slot; } s_got[2][64];
-static int s_list;
-int g_native_polys = 1;
-void ot_link(u32 ot, u32 packet) { abort(); } /* native cases must never fall back */
+static struct { ModelPoly p; u32 table, slot; } s_got[64];
 void display_native_poly(u32 ot, u32 slot, const u32 *words, u32 n, const u16 *frac, s32 depth,
                          u32 fade, const u16 *vz, u32 band)
 {
     if (collected >= 0) {
         assert(!fade && !band && collected < 64);
-        ModelPoly *p = &s_got[s_list][collected].p;
+        ModelPoly *p = &s_got[collected].p;
         memcpy(p->w, words, 4 * n); memcpy(p->f, frac, sizeof p->f); memcpy(p->vz, vz, sizeof p->vz);
         p->n = (u8)n; p->depth = depth;
-        s_got[s_list][collected].table = ot; s_got[s_list][collected++].slot = slot;
+        s_got[collected].table = ot; s_got[collected++].slot = slot;
         return;
     }
     assert(depth == 512 && (n == 9 || n == 12));
     ++submitted;
 }
 
-/* The six lists as plain C against their translation: random models, every
- * polygon's words, fractions, depths and place. (Depths below 8000h: past it
- * the translation sums SZ as signed, the PS1 and the plain C as unsigned.) */
+/* The six lists: random models, the hash of every polygon's words,
+ * fractions, depths and place as the GTE's way made them (both were compared
+ * while the game had them). */
 static u32 s_seed = 1;
 static u32 roll(u32 n) { s_seed = s_seed * 1664525u + 1013904223u; return (s_seed >> 8) % n; }
 static void model_lists(void)
 {
     const u32 work = MEM_SCRATCH_BASE, list = 0x80001000u, normals = 0x80004000u;
-    u32 total = 0;
+    u32 total = 0, hash = 2166136261u;
+    #define MIX(v) (hash = (hash ^ (u32)(v)) * 16777619u)
     for (int round = 0; round < 30000; ++round) {
         const int path = (int)roll(3), quad = (int)roll(2), wild = !roll(20), corners = 3 + (int)roll(40);
         const u32 stride = path == Lit ? 6 : quad ? 9 : 8, shift = roll(4), count = 1 + roll(12);
         mem_w32(work, 0x80100000u); mem_w32(work + 4, 0x80200000u - 4096); mem_w32(work + 8, list); mem_w32(work + 12, shift);
-        for (int i = 0; i < 180; ++i) {              /* (index 165 reads the first two depths as a screen, in both) */
+        for (int i = 0; i < 180; ++i) {
             if (i < 165) mem_w32(work + 16 + 4 * i, ((roll(900) - 300u) & 0xFFFFu) | (roll(700) - 230u) << 16);
             if (i < 166) mem_w16(work + 676 + 2 * i, i < 2 ? 300u + roll(700) : (300u + roll(wild ? 32000 : 900)) << (wild ? 0 : shift));
             g_model_frac[i] = (u16)(roll(8) ? 0x100 | roll(256) : roll(256));
@@ -487,33 +460,28 @@ static void model_lists(void)
                 u32 w = roll(1 << 24) ^ roll(1 << 24) << 8;
                 if (k == 1) {
                     w = roll(corners) | roll(corners) << 8 | roll(corners) << 16 | (quad ? roll(corners) << 24 : 0);
-                    if (!roll(200)) w = (w & ~255u) | 165u;
+                    if (!roll(200)) w = (w & ~255u) | 165u;     /* (past the work area: not drawn) */
                 }
                 if (k == 2 && path == Lit) w &= 0x0F0F0F0Fu;
                 mem_w32(list + 4 + 4 * (i * stride + k), w);
             }
-        u32 n[2];
-        for (s_list = 0; s_list < 2; ++s_list) {
-            g_model_native_list = s_list;
-            s_model_count = 0; collected = 0;
-            memset(s_model_polys, 0, 16 * sizeof *s_model_polys); memset(s_got[s_list], 0, sizeof s_got[0]);
-            model_lights_forget();
-            model_polygon_list(work, quad, (u32)path);
-            if (path != Stored)
-                for (u32 i = 0; i < s_model_count; ++i, ++collected) s_got[s_list][i].p = s_model_polys[i];
-            n[s_list] = (u32)collected;
+        s_model_count = 0; collected = 0;
+        memset(s_model_polys, 0, 16 * sizeof *s_model_polys); memset(s_got, 0, sizeof s_got);
+        model_lights_forget();
+        model_polygon_list(work, quad, (u32)path);
+        if (path != Stored) for (u32 i = 0; i < s_model_count; ++i, ++collected) s_got[i].p = s_model_polys[i];
+        for (int i = 0; i < collected; ++i) {
+            const ModelPoly *a = &s_got[i].p;
+            const u32 n = a->n == 12 ? 4 : 3;
+            for (u32 k = 0; k < a->n; ++k) MIX(a->w[k]);
+            for (u32 k = 0; k < n; ++k) { MIX(a->vz[k]); MIX(a->f[k]); }
+            MIX(a->n); MIX(a->depth); MIX(a->local); MIX(s_got[i].table); MIX(s_got[i].slot);
         }
-        assert(n[0] == n[1]);
-        for (u32 i = 0; i < n[0]; ++i) {
-            const ModelPoly *a = &s_got[0][i].p, *b = &s_got[1][i].p;
-            assert(a->n == b->n && a->depth == b->depth && a->local == b->local && !memcmp(a->w, b->w, 4u * a->n));
-            assert(!memcmp(a->vz, b->vz, sizeof a->vz) && !memcmp(a->f, b->f, 2u * (a->n == 12 ? 4 : 3)));
-            assert(s_got[0][i].table == s_got[1][i].table && s_got[0][i].slot == s_got[1][i].slot);
-        }
-        total += n[0];
+        total += (u32)collected;
     }
-    s_model_count = 0; collected = -1; g_model_native_list = 1;
-    printf("model lists: %u polygons the same through the GTE and as plain C, %u corners lit, %u found lit\n", total, g_model_lit, g_model_lit_kept);
+    s_model_count = 0; collected = -1;
+    printf("model lists: %u polygons, %u corners lit, %u found lit, hash %08X\n", total, g_model_lit, g_model_lit_kept, hash);
+    assert(hash == 0xFEA50353u);
     assert(total > 25000 && g_model_lit_kept > 2000);
 }
 
@@ -534,10 +502,6 @@ static void thin_faces(void)
     gte_ctc2(29, 341);
     mem_w32(list + 8, 0x00020100);
     g_model_frac[2] = 0x180;
-    g_model_subpixel_cull = 0;
-    model_stored_triangles(work);
-    assert(submitted == 0);
-    g_model_subpixel_cull = 1;
     model_stored_triangles(work);
     assert(submitted == 1);
     mem_w32(list + 8, 0x00010200);

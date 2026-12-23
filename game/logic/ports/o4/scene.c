@@ -2,7 +2,7 @@
  * ports/o4/scene.c - translated from upstream AC3-decomp engine/sim/game/ports/o4/scene.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
-#include "logic/port.h"
+#include "logic/screen_draw.h"
 
 #define K_STATE (0x800D1544u)
 
@@ -42,17 +42,6 @@
 
 #define K_FADE_BLACK (-0x1000)
 
-static void link_new(u32 ot, u32 p, u32 words)
-{
-    mem_w32(p, words << 24);
-    ot_link(ot, p);
-}
-
-static void link_sized(u32 ot, u32 p)
-{
-    ot_link(ot, p);
-}
-
 /* 800CE9B4 */
 void o4_picture_keep(void)
 {
@@ -87,45 +76,28 @@ u32 o4_opening(u32 ot, u32 p)
     const u32 top = ((u32)(240 - half_height)) << 16, bottom = ((u32)(half_height + 239)) << 16;
     if (half_height >= 2) {
         const u32 left = ((u32)(160 - 5 * half_width)), right = ((u32)(5 * half_width + 159));
-        mem_w32(p + 4, 0x4EA0A0A0u);
-        mem_w32(p + 8, left | top);
-        mem_w32(p + 12, right | top);
-        mem_w32(p + 16, right | bottom);
-        mem_w32(p + 20, left | bottom);
-        mem_w32(p + 24, 0x55555555u);
-        link_new(ot, p, 6);
-        mem_w32(p + 0x1C + 4, 0x42A0A0A0u);
-        mem_w32(p + 0x1C + 8, left | top);
-        mem_w32(p + 0x1C + 12, left | bottom);
-        link_new(ot, p + 0x1C, 3);
-        mem_w32(FRAME_AT(f, 0x10), 0);
-        set_draw_mode(p + 0x2C, 0, 1, 0x120, 0);
-        link_sized(ot, p + 0x2C);
-        p += 0x38;
+        const u32 corner[4] = { left | top, right | top, right | bottom, left | bottom };
+        u32 run = gr_pos();
+        for (u32 i = 0; i < 3; ++i) dr_line(0x42A0A0A0u, corner[i], 0, corner[i + 1]);
+        dr_put(ot, run);
+        run = gr_pos();
+        dr_line(0x42A0A0A0u, left | top, 0, left | bottom);
+        dr_put(ot, run);
+        put_mode(ot, 0, 1, 0x120);
     }
-    for (s32 i = 0; i < 5; ++i, p += 0x28) {
-        mem_w32(p + 4, color | 0x2C000000u);
-        mem_w32(p + 12, 0);
-        mem_w32(p + 20, mem_r32(K_PICTURE_TPAGES + 4 * ((u32)(i))) | 0x40u);
-        mem_w32(p + 28, 0xF000);
-        mem_w32(p + 36, 0xF040);
+    for (s32 i = 0; i < 5; ++i) {
         if (half_width < 2) half_width = i == 2 ? 1 : 0;
         const u32 x0 = ((u32)(2 * i * half_width - (5 * half_width - 160)));
         const u32 x1 = x0 + ((u32)(2 * half_width));
-        mem_w32(p + 8, x0 | top);
-        mem_w32(p + 16, x1 | top);
-        mem_w32(p + 24, x0 | bottom);
-        mem_w32(p + 32, x1 | bottom);
-        link_new(ot, p, 9);
+        const u32 run = gr_pos();
+        GsPoly *q = dr_poly(0x2C000000u | (color & 0xFFFFFFu));
+        dr_xy4(q, x0 | top, x1 | top, x0 | bottom, x1 | bottom);
+        dr_tex(q, 0, (mem_r32(K_PICTURE_TPAGES + 4 * ((u32)(i))) | 0x40u), 0xF000, 0xF040);
+        dr_put(ot, run);
     }
-    mem_w32(p + 4, 0x62000000u);
-    mem_w32(p + 8, 0);
-    mem_w32(p + 12, 0x01E00140u);
-    link_new(ot, p, 3);
-    mem_w32(FRAME_AT(f, 0x10), 0);
-    set_draw_mode(p + 0x10, 0, 1, 0x100, 0);
-    link_sized(ot, p + 0x10);
-    return p + 0x1C;
+    put_box(ot, 0x62000000u, 0, 0x01E00140u);
+    put_mode(ot, 0, 1, 0x100);
+    return p;
 }
 
 /* 800CED74 */

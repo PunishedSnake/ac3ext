@@ -2,7 +2,7 @@
  * ports/o2_a/selector_setup.c - translated from upstream AC3-decomp engine/sim/game/ports/o2_a/selector_setup.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
-#include "logic/port.h"
+#include "logic/screen_draw.h"
 
 #define K_MENU (0x80112DC4u)
 #define K_SELECTOR (0x80112DD0u)
@@ -19,29 +19,10 @@ static u32 flags(void)
 /* 800CF6C0 */
 void o2_selector_strips(void)
 {
-    
-    GUEST_FRAME(frame, 40);
-    void link(u32 packet) {
-        const u32 menu = mem_r32(K_MENU), table = mem_r32(menu + 8);
-        ot_link(table, packet);
-    }
-    for (u32 row = 0; row < 11; ++row) {
-        const u32 packet = mem_r32(mem_r32(K_SELECTOR) + 512) + 20 * row;
-        mem_w8(packet + 3, 4); mem_w8(packet + 7, 0x64);
-        mem_w16(packet + 8, 101); mem_w16(packet + 16, 144);
-        mem_w16(packet + 10, 120 + 24 * row);
-        mem_w8(packet + 4, 128); mem_w8(packet + 5, 128); mem_w8(packet + 6, 128);
-        mem_w8(packet + 12, 0); mem_w8(packet + 13, 18 * row);
-        const u32 selector = mem_r32(K_SELECTOR);
-        mem_w16(packet + 18, 18);
-        const u32 palette = ((mem_r8(selector + 4) + 210) << 6) | 63;
-        mem_w16(packet + 14, palette); link(packet);
-    }
-    const u32 selector = mem_r32(K_SELECTOR), arena = mem_r32(selector + 512);
-    const u32 pageX = (((mem_r8(selector + 4) >> 1) * 64 + 640) & 1023) >> 6;
-    mem_w32(FRAME_AT(frame, 16), 0);
-    set_draw_mode(arena + 240, 0, 0, pageX | 16, 0);
-    link(arena + 240);
+    const u32 table = mem_r32(mem_r32(K_MENU) + 8), chosen = mem_r8(mem_r32(K_SELECTOR) + 4);
+    for (u32 row = 0; row < 11; ++row)
+        put_sprite(table, 0x64808080u, dr_pt(101, 120 + 24 * row), dr_uv(0, 18 * row) | (((chosen + 210) << 6) | 63) << 16, dr_pt(144, 18));
+    put_mode(table, 0, 0, dr_page((chosen >> 1) * 64 + 640, 256, 0, 0));
 }
 
 /* 800D0588 */

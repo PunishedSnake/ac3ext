@@ -25,7 +25,6 @@
 enum SettingId {
     SET_WIDESCREEN,      /* 0 4:3, 1 16:9 (anamorphic) */
     SET_HIRES,           /* 0 PS1 resolution, 1 twice the resolution (480 lines) */
-    SET_SUBPIXEL,        /* 0 whole-pixel vertices, 1 exact sub-pixel vertices */
     SET_ZBUFFER,         /* 0 the PS1's ordering only, 1 Z buffer for the 3D world (needs SET_HIRES) */
     SET_PERSPECTIVE,     /* 0 affine textures (PS1), 1 perspective-correct where depths are known */
     SET_DITHER,          /* 0 no dithering, 1 the PS1's dither pattern where the game asks for it */

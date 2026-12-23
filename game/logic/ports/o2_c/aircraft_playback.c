@@ -90,33 +90,6 @@ u32 o2_aircraft_playback_setup(void)
     mem_w32(panel + 0x9D0, 0); mem_w32(menu + 0x50, 0);
     mem_w8(panel + 0x9D5, mem_r8(panel + 0x9D5) + 1); mem_w8(mem_r32(kPanel) + 0x9D8, 0);
     o2_voice_control(1, ((u32)(mem_r16s(mem_r32(G_SCENE) + SC_MISSION))));
-    for (u32 buffer = 0; buffer < 2; ++buffer) {
-        const u32 packets = mem_r32(mem_r32(kMenu) + 0x38 + 4 * buffer);
-        for (u32 marker = 0; marker < 32; ++marker) {
-            const u32 packet = packets + 0xB8C + 40 * marker;
-            mem_w8(packet + 3, 9); mem_w8(packet + 7, 0x2C); mem_w16(packet + 22, 15);
-            mem_w8(packet + 4, 128); mem_w8(packet + 5, 128); mem_w8(packet + 6, 128);
-        }
-    }
-    void sprite(u32 packet, u32 command, u32 width, u32 height) {
-        mem_w8(packet + 3, 4); mem_w8(packet + 7, command);
-        mem_w8(packet + 4, 128); mem_w8(packet + 5, 128); mem_w8(packet + 6, 128);
-        mem_w16(packet + 16, width); mem_w16(packet + 18, height);
-    }
-    for (u32 buffer = 0; buffer < 2; ++buffer) {
-        const u32 current = mem_r32(kPanel), modes = current + 0x924 + buffer * 36;
-        for (u32 mode = 0; mode < 3; ++mode) {
-            mem_w32(FRAME_AT(frame, 16), 0);
-            set_draw_mode(modes + 12 * mode, 0, 0, mode == 0 ? 0 : mode == 1 ? 0x4C : 0x0B, 0);
-        }
-        sprite(current + 0x8D4 + 40 * buffer, 0x66, 60, 69);
-        sprite(current + 0x8E8 + 40 * buffer, 0x66, 60, 69);
-    }
-    for (u32 buffer = 0; buffer < 2; ++buffer) {
-        const u32 current = mem_r32(kPanel);
-        sprite(current + 0x96C + 40 * buffer, 0x64, 56, 12);
-        sprite(current + 0x980 + 40 * buffer, 0x64, 56, 12);
-    }
     o2_aircraft_camera(); o2_aircraft_markers_draw();
     return o2_aircraft_captions_draw();
 }

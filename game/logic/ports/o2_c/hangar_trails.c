@@ -2,7 +2,7 @@
  * ports/o2_c/hangar_trails.c - translated from upstream AC3-decomp engine/sim/game/ports/o2_c/hangar_trails.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
-#include "logic/port.h"
+#include "logic/screen_draw.h"
 
 #define K_VIEW_MATRIX (0x40)
 #define K_PROJECTED_POINTS (0x60)
@@ -42,25 +42,18 @@ u32 o2_hangar_project_mesh(u32 vertices, u32 view, u32 count)
 /* 801018D8 */
 u32 o2_hangar_trail_strip(u32 hangar, u32 points, u32 age, u32 packet)
 {
-    
     const u32 ot = mem_r32(hangar + 8);
     u32 shade(u32 step) {
-        const s32 faded = 64 - ((s32)(step << 6)) / 15;
-        const u32 value = ((u32)(((s16)(faded))));
-        return value | (value << 8) | (value << 16);
+        const u32 value = (u32)(s32)(s16)(64 - ((s32)(step << 6)) / 15);
+        return (value | value << 8 | value << 16) & 0xFFFFFFu;
     }
     const u32 nearColour = shade(age), farColour = shade(age + 1);
     for (u32 strip = 0; strip < K_STRIPS; ++strip) {
-        mem_w32(packet + 4, nearColour); mem_w32(packet + 12, nearColour);
-        mem_w32(packet + 20, farColour); mem_w32(packet + 28, farColour);
-        mem_w32(packet + 8, mem_r32(points));
-        mem_w32(packet + 16, mem_r32(points + 4 + 4 * strip));
-        mem_w32(packet + 24, mem_r32(points + 20));
-        mem_w32(packet + 32, mem_r32(points + 24 + 4 * strip));
-        mem_w8(packet + 7, 0x3A);
-        mem_w32(packet, 0x08000000u);
-        ot_link(ot, packet);
-        packet += 36;
+        const u32 run = gr_pos();
+        GsPoly *q = dr_poly(0x3A000000u | nearColour);
+        dr_rgb4(q, nearColour, farColour, farColour);
+        dr_xy4(q, mem_r32(points), mem_r32(points + 4 + 4 * strip), mem_r32(points + 20), mem_r32(points + 24 + 4 * strip));
+        dr_put(ot, run);
     }
     return packet;
 }

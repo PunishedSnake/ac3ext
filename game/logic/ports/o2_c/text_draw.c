@@ -2,7 +2,7 @@
  * ports/o2_c/text_draw.c - translated from upstream AC3-decomp engine/sim/game/ports/o2_c/text_draw.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
-#include "logic/port.h"
+#include "logic/screen_draw.h"
 
 #define K_TEXT (0x80112E00u)
 
@@ -43,58 +43,34 @@ static u32 xy(s32 x, s32 y)
 /* 800F4124 */
 u32 o2_text_glyph(u32 character)
 {
-    
     const u32 text = mem_r32(K_TEXT);
     const u32 glyph = (character - mem_r8(text + K_FIRST_GLYPH)) & 255;
     const s32 columns = mem_r16s(text + K_COLUMNS);
     if (columns == 0) unported(0x800F4150u, "zero font columns");
     const __auto_type cell = wrap_div(((s32)(glyph)), columns);
-    const s32 width = mem_r8(text + K_WIDTH), height = mem_r8(text + K_HEIGHT);
-    const s32 u = ((s16)(mem_r16(text + K_TEXTURE_U) + wrap_mul(((s32)(cell.hi)), width)));
-    const s32 v = ((s16)(mem_r16(text + K_TEXTURE_V) + wrap_mul(((s32)(cell.lo)), height)));
-    const u32 packet = mem_r32(text + K_QUAD_CURSOR);
-    mem_w32(packet + 12, ((u32)(u)) | (((u32)(v)) << 8)
-                       | (((u32)(mem_r16s(text + K_CLUT))) << 16));
-    mem_w32(packet + 20, ((u32)(u - 1 + mem_r8(text + K_WIDTH))) | (((u32)(v)) << 8)
-                       | (((u32)(mem_r16s(text + K_PAGE))) << 16));
-    mem_w32(packet + 28, ((u32)(u)) | (((u32)(v - 1 + mem_r8(text + K_HEIGHT))) << 8));
-    mem_w32(packet + 36, ((u32)(u - 1 + mem_r8(text + K_WIDTH)))
-                       | (((u32)(v - 1 + mem_r8(text + K_HEIGHT))) << 8));
-    mem_w32(packet + 4, mem_r8(text + K_COLOUR) | (mem_r8(text + K_COLOUR + 1) << 8)
-                       | (mem_r8(text + K_COLOUR + 2) << 16));
-
-    s32 topOffset = 0;
-    s32 bottomOffset = wrap_mul(mem_r8(text + K_HEIGHT) - 1, mem_r16s(text + K_SCALE_Y));
-    if (mem_r8(text + K_FOLD) == 1) {
+    const u32 width = mem_r8(text + K_WIDTH), height = mem_r8(text + K_HEIGHT);
+    const s32 u = ((s16)(mem_r16(text + K_TEXTURE_U) + wrap_mul(((s32)(cell.hi)), (s32)width)));
+    const s32 v = ((s16)(mem_r16(text + K_TEXTURE_V) + wrap_mul(((s32)(cell.lo)), (s32)height)));
+    const s32 scale = mem_r16s(text + K_SCALE_Y);
+    s32 top = 0, bottom = wrap_mul((s32)height - 1, scale);
+    if (mem_r8(text + K_FOLD) == 1) {            /* the line unfolds from its middle */
         const s32 time = mem_r16s(text + K_FRAME), start = mem_r16s(text + K_FOLD_START);
         if (time < start) return 0;
         const s32 end = mem_r16s(text + K_FOLD_END);
         if (time < end) {
-            const s32 halfHeight = wrap_mul(mem_r8(text + K_HEIGHT), mem_r16s(text + K_SCALE_Y)) / 2;
-            topOffset = wrap_mul(halfHeight, end - time) / (end - start);
-            bottomOffset = wrap_add(topOffset,
-                wrap_mul(bottomOffset, time - start) / (end - start));
+            top = wrap_mul(wrap_mul((s32)height, scale) / 2, end - time) / (end - start);
+            bottom = wrap_add(top, wrap_mul(bottom, time - start) / (end - start));
         }
     }
-    mem_w32(packet + 8, xy(mem_r16(text + K_POSITION), wrap_add(mem_r16s(text + K_POSITION + 2), topOffset)));
-    mem_w32(packet + 16, xy(mem_r16s(text + K_POSITION) - 1 + mem_r8(text + K_WIDTH), wrap_add(mem_r16s(text + K_POSITION + 2), topOffset)));
-    mem_w32(packet + 24, xy(mem_r16(text + K_POSITION), wrap_add(mem_r16s(text + K_POSITION + 2), bottomOffset)));
-    mem_w32(packet + 32, xy(mem_r16s(text + K_POSITION) - 1 + mem_r8(text + K_WIDTH), wrap_add(mem_r16s(text + K_POSITION + 2), bottomOffset)));
-    mem_w8(packet + 3, 9);
-    mem_w8(packet + 7, 0x2C);
-    mem_w8(packet + 7, mem_r8(mem_r32(K_TEXT) + K_BLEND) ? 0x2E : 0x2C);
-    const u32 table = mem_r32(mem_r32(K_TEXT) + K_ORDERING_TABLE);
-    mem_w32(packet, 0x09000000u);
-    ot_link(table, packet);
-
-    const u32 current = mem_r32(K_TEXT);
-    const u32 advance = mem_r8(current + K_VARIABLE_WIDTH)
-        ? mem_r8(mem_r32(current + K_WIDTHS) + glyph) : mem_r8(current + K_WIDTH) + 1;
-    mem_w16(current + K_POSITION, mem_r16(current + K_POSITION) + advance);
-    const u32 block = mem_r32(K_TEXT);
-    const u32 next = mem_r32(block + K_QUAD_CURSOR) + 40;
-    mem_w32(block + K_QUAD_CURSOR, next);
-    return next;
+    const u32 x = mem_r16(text + K_POSITION), y = (u32)mem_r16s(text + K_POSITION + 2);
+    const u32 run = gr_pos();
+    GsPoly *q = dr_poly((mem_r8(text + K_BLEND) ? 0x2E000000u : 0x2C000000u) | dr_rgb_at(text + K_COLOUR));
+    dr_corners(q, x, y + (u32)top, x - 1 + width, y + (u32)bottom);
+    dr_tex(q, (u32)u | (u32)v << 8 | (u32)mem_r16s(text + K_CLUT) << 16, ((u32)u - 1 + width) | (u32)v << 8 | (u32)mem_r16s(text + K_PAGE) << 16,
+           (u32)u | ((u32)v - 1 + height) << 8, ((u32)u - 1 + width) | ((u32)v - 1 + height) << 8);
+    dr_put(mem_r32(text + K_ORDERING_TABLE), run);
+    mem_w16(text + K_POSITION, x + (mem_r8(text + K_VARIABLE_WIDTH) ? mem_r8(mem_r32(text + K_WIDTHS) + glyph) : width + 1));
+    return 0;
 }
 
 /* 800F4928 */
@@ -157,52 +133,25 @@ u32 o2_text_printf_zero(u32 format, u32 first, u32 second, u32 third)
 /* 800F3F2C */
 u32 o2_text_sprite_glyph(u32 character)
 {
-    
-    const u32 kSpriteCursor = 0x8CA4;
     const u32 text = mem_r32(K_TEXT), glyph = (character - mem_r8(text + K_FIRST_GLYPH)) & 255u;
     const s32 columns = mem_r16s(text + K_COLUMNS);
     if (!columns) unported(0x800F3F5Cu, "zero font columns");
     const __auto_type cell = wrap_div(((s32)(glyph)), columns);
-    const u32 packet = mem_r32(text + kSpriteCursor);
-    mem_w8(packet + 12, mem_r16(text + K_TEXTURE_U) + ((u32)(wrap_mul(cell.hi, mem_r8(text + K_WIDTH)))));
-    mem_w8(packet + 13, mem_r16(text + K_TEXTURE_V) + ((u32)(wrap_mul(cell.lo, mem_r8(text + K_HEIGHT)))));
-    u32 current = mem_r32(K_TEXT);
-    mem_w32(packet + 16, mem_r8(current + K_WIDTH) | (mem_r8(current + K_HEIGHT) << 16));
-    mem_w32(packet + 8, mem_r16(current + K_POSITION) | (((u32)(mem_r16s(current + K_POSITION + 2))) << 16));
-    mem_w16(packet + 14, mem_r16(current + K_CLUT));
-    for (u32 channel = 0; channel < 3; ++channel)
-        mem_w8(packet + 4 + channel, mem_r8(mem_r32(K_TEXT) + K_COLOUR + channel));
-    const u32 command = mem_r8(packet + 7);
-    mem_w8(packet + 7, mem_r8(mem_r32(K_TEXT) + K_BLEND) ? command | 2u : command & ~2u);
-    current = mem_r32(K_TEXT);
-    mem_w32(packet, 0x04000000u);
-    ot_link(mem_r32(current + K_ORDERING_TABLE), packet);
-    current = mem_r32(K_TEXT);
-    const u32 advance = mem_r8(current + K_VARIABLE_WIDTH)
-        ? mem_r8(mem_r32(current + K_WIDTHS) + glyph) : mem_r8(current + K_WIDTH) + 1u;
-    mem_w16(current + K_POSITION, mem_r16(current + K_POSITION) + advance);
-    current = mem_r32(K_TEXT);
-    const u32 next = mem_r32(current + kSpriteCursor) + 20;
-    mem_w32(current + kSpriteCursor, next);
-    return next;
+    const u32 width = mem_r8(text + K_WIDTH), height = mem_r8(text + K_HEIGHT);
+    put_sprite(mem_r32(text + K_ORDERING_TABLE), (mem_r8(text + K_BLEND) ? 0x66000000u : 0x64000000u) | dr_rgb_at(text + K_COLOUR),
+               dr_pt_at(text + K_POSITION),
+               dr_uv(mem_r16(text + K_TEXTURE_U) + ((u32)(wrap_mul(cell.hi, (s32)width))),
+                     mem_r16(text + K_TEXTURE_V) + ((u32)(wrap_mul(cell.lo, (s32)height)))) | mem_r16(text + K_CLUT) << 16,
+               dr_pt(width, height));
+    mem_w16(text + K_POSITION, mem_r16(text + K_POSITION)
+            + (mem_r8(text + K_VARIABLE_WIDTH) ? mem_r8(mem_r32(text + K_WIDTHS) + glyph) : width + 1u));
+    return 0;
 }
 
 /* 800F46E4 */
 u32 o2_text_sprite_string(u32 source)
 {
-    
-    GUEST_FRAME(frame, 48);
-    const u32 kModeCursor = 0xA8C8;
-    u32 drawMode(u32 texturePage) {
-        mem_w32(FRAME_AT(frame, 16), 0);
-        set_draw_mode(mem_r32(mem_r32(K_TEXT) + kModeCursor), 0, 0, texturePage, 0);
-        const u32 text = mem_r32(K_TEXT), packet = mem_r32(text + kModeCursor);
-        ot_link(mem_r32(text + K_ORDERING_TABLE), packet);
-        const u32 next = mem_r32(text + kModeCursor) + 12;
-        mem_w32(text + kModeCursor, next);
-        return next;
-    }
-    drawMode(0);
+    put_mode(mem_r32(mem_r32(K_TEXT) + K_ORDERING_TABLE), 0, 0, 0);
     for (s32 index = 0; index < mem_r32s(mem_r32(K_TEXT) + K_LENGTH); ++index) {
         const u32 character = mem_r8(source + ((u32)(index))), text = mem_r32(K_TEXT);
         if (character == '\n') {
@@ -215,7 +164,9 @@ u32 o2_text_sprite_string(u32 source)
             mem_w16(text + K_POSITION, mem_r16(text + K_POSITION) + step);
         } else o2_text_sprite_glyph(character);
     }
-    return drawMode(((u32)(mem_r16s(mem_r32(K_TEXT) + K_PAGE))));
+    const u32 text = mem_r32(K_TEXT);
+    put_mode(mem_r32(text + K_ORDERING_TABLE), 0, 0, mem_r16(text + K_PAGE));
+    return 0;
 }
 
 /* 800F4A78 */

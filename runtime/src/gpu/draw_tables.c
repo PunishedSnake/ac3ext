@@ -12,9 +12,7 @@
  * flight's world (4,096), an aircraft's (39), the menus' (1 to 256). An entry
  * holds items, the newest first, as AddPrim left packets:
  *   - a run of draw records (ac3/gs_rec.h), what producers write;
- *   - another table, from one of its entries down;
- *   - packets in guest RAM, first to last through their tags: what the
- *     menus' screens still write (logic/packets.c).
+ *   - another table, from one of its entries down.
  * A table is drawn from its last entry to its first (draw_list.c).
  *
  * The world's polygons that wait beside the list (display_native_poly) and
@@ -66,13 +64,13 @@ const uint32_t *gr_words_at(uint32_t at, uint32_t n) { return at <= GRW_N && n <
 #define DL_ITEMS 4096
 #define DL_TABLES 192
 #define DL_ENTRIES 8192                 /* of all tables but the world's */
-enum { DI_RECORDS, DI_TABLE, DI_PACKETS };
+enum { DI_RECORDS, DI_TABLE };
 typedef struct {
     uint16_t next;                      /* the item linked before it (index + 1, 0 the last) */
     uint16_t polys;                     /* polygons drawn just before it (NativePool index + 1) */
     uint16_t kind;
     uint16_t count;                     /* records in the run; the table's number (DL_TABLES: the world) */
-    uint32_t a, b;                      /* the run's first record; the entry a table is drawn from; the chain's first and last packet */
+    uint32_t a;                         /* the run's first record; the entry a table is drawn from */
 } DrawItem;
 typedef struct { uint32_t addr; uint16_t n, at; } DrawTable;   /* its guest address, its entries: s_dl.head[at ...] */
 static struct {
@@ -88,7 +86,7 @@ static struct {
     uint16_t head[DL_ENTRIES], polys[DL_ENTRIES];
 } s_dl;
 /* items this window by kind; what had no room (drawn nowhere: loud) */
-uint32_t g_dl_items[3], g_dl_lost, g_dl_raw, g_dl_pictures, g_dl_peak;
+uint32_t g_dl_items[2], g_dl_lost, g_dl_raw, g_dl_pictures, g_dl_peak;
 
 #ifdef AC3_TEST_SCRIPT
 int g_ot_watch;                         /* (mem_w32 calls ot_watch_write, below) */
@@ -224,21 +222,6 @@ int display_link_table(uint32_t node, uint32_t addr)
     if (it) { it->count = (uint16_t)t; it->a = t < DL_TABLES ? s_dl.table[t].n - 1u : DL_WORLD - 1u; }
     return 1;
 }
-/* packets, first to last through their tags; 0: node is a packet itself, and
- * the caller links them behind it in guest RAM */
-int display_link_chain(uint32_t node, uint32_t first, uint32_t last)
-{
-    uint16_t *h = dl_node(node);
-    if (!h) return 0;
-    /* the end of the list, as an entry's tag holds: what the game links
-     * after the last packet later is found through it */
-    uint32_t *t = &((uint32_t *)g_ram)[(last & 0x1FFFFC) >> 2];
-    *t = (*t & 0xFF000000u) | 0xFFFFFFu;
-    DrawItem *it = dl_add(h, DI_PACKETS);
-    if (it) { it->a = first & 0xFFFFFF; it->b = last & 0xFFFFFF; }
-    return 1;
-}
-
 #ifdef AC3_TEST_SCRIPT
 /* Test builds: who writes into guest RAM where a table is named (mem_w32
  * calls this). Such a link is lost. */

@@ -28,14 +28,8 @@ static inline void zone_end(ZoneMark *m) { g_zone_cycles[m->zone] += zone_now() 
 #define ZONE_CAT2(a, b) a##b
 #define ZONE_CAT(a, b) ZONE_CAT2(a, b)
 #define ZONE(z) ZoneMark ZONE_CAT(zone_mark_, __LINE__) __attribute__((cleanup(zone_end))) = { zone_now(), (z) }
-/* PS1 packet bytes each pass leaves in guest RAM (the cursor at world + 20) */
-extern u32 g_zone_packet_bytes[Z_COUNT];
-extern u32 g_zone_packet_range[Z_COUNT][2];   /* this frame's packets of each pass */
-#define ZONE_PACKETS(z, before, after) (g_zone_packet_bytes[z] += (after) - (before), \
-    g_zone_packet_range[z][0] = (before) & 0xFFFFFF, g_zone_packet_range[z][1] = (after) & 0xFFFFFF)
 #else
 #define ZONE(z) do { } while (0)
-#define ZONE_PACKETS(z, before, after) do { } while (0)
 #endif
 
 #endif

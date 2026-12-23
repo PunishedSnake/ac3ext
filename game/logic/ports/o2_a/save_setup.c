@@ -20,36 +20,6 @@ void o2_save_grid_setup(void)
     const u32 modeTarget = mem_r32(K_SAVE);
     mem_w16(allocation + 0x23B6, 0); mem_w8(modeTarget + 0x23B9, 0);
     o2_voice_script(0x8010A5ECu);
-    void sprite(u32 packet, bool shadow, u32 row, u32 column) {
-        mem_w8(packet + 3, 4); mem_w8(packet + 7, 0x66);
-        mem_w8(packet + 4, 128); mem_w8(packet + 5, 128); mem_w8(packet + 6, 128);
-        mem_w16(packet + 8, 156 + 8 * column); mem_w16(packet + 10, 350 - 16 * row);
-        mem_w16(packet + 16, 8); mem_w16(packet + 18, 16);
-        mem_w8(packet + 12, shadow ? 236 : row < 3 ? 220 : 228);
-        mem_w8(packet + 13, shadow ? 24 : row < 3 ? 36 : 20);
-        mem_w16(packet + 14, shadow ? 0xE9B : row < 3 ? 0xEDB : 0xF1B);
-    }
-    for (u32 buffer = 0; buffer < 2; ++buffer) {
-        const u32 save = mem_r32(K_SAVE);
-        for (u32 column = 0; column < 18; ++column) for (u32 row = 0; row < 6; ++row) {
-            const u32 offset = 20 * (6 * column + row);
-            sprite(save + 0x870 * buffer + offset, false, row, column);
-            sprite(save + 0x10E0 + 0x870 * buffer + offset, true, row, column);
-        }
-        mem_w32(FRAME_AT(frame, 16), 0); set_draw_mode(mem_r32(K_SAVE) + 0x21C0 + 12 * buffer, 0, 0, 0x1D, 0);
-        mem_w32(FRAME_AT(frame, 16), 0); set_draw_mode(mem_r32(K_SAVE) + 0x21D8 + 12 * buffer, 0, 0, 0x5D, 0);
-    }
-    for (u32 buffer = 0; buffer < 2; ++buffer) {
-        const u32 save = mem_r32(K_SAVE);
-        for (u32 i = 0; i < 5; ++i) {
-            const u32 packet = save + 0x21F0 + 100 * buffer + 20 * i;
-            mem_w8(packet + 3, 4); mem_w8(packet + 7, 0x66);
-            mem_w8(packet + 4, 128); mem_w8(packet + 5, 128); mem_w8(packet + 6, 128);
-            mem_w16(packet + 16, 76); mem_w16(packet + 18, 84);
-            mem_w8(packet + 12, 0); mem_w8(packet + 13, 0); mem_w16(packet + 14, 0xD5B);
-        }
-        mem_w32(FRAME_AT(frame, 16), 0); set_draw_mode(mem_r32(K_SAVE) + 0x2380 + 12 * buffer, 0, 0, 0x5D, 0);
-    }
     const u32 save = mem_r32(K_SAVE);
     mem_w16(save + 0x23AC, 32);
     for (size_t _i1 = 0; _i1 < 4; ++_i1) { const u32 field = ((const u32[]){0x23A2u, 0x2398u, 0x23A4u, 0x239Au})[_i1]; mem_w16(save + field, 4); }

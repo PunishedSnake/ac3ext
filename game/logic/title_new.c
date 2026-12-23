@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "logic/screen_draw.h"
 
 #define K_DISPLAY (0x800BCE48u)
 
@@ -448,17 +449,8 @@ void t1_n4_init(void)
 /* 800D9400 */
 u32 t1_tile(u32 d, u32 p, u32 ot)
 {
-    
-    mem_w8(p + 3, 3);
-    mem_w8(p + 7, 0x60);
-    mem_w8(p + 7, mem_r8(d + 0xB) ? 0x62u : 0x60u);
-    pkt_rgb(p, mem_r8(d + 8), mem_r8(d + 9), mem_r8(d + 0xA));
-    mem_w16(p + 8, mem_r16(d));
-    mem_w16(p + 0xA, mem_r16(d + 2));
-    mem_w16(p + 0xC, mem_r16(d + 4));
-    mem_w16(p + 0xE, mem_r16(d + 6));
-    ot_link(ot, p);
-    return p + 16;
+    shape_box(d, ot);
+    return p;
 }
 
 /* 800DA2A8 */
@@ -1842,17 +1834,8 @@ u32 t1_line2(u32 d, u32 p, u32 ot)
 /* 800D9024 */
 u32 t1_line(u32 d, u32 p, u32 ot)
 {
-    
-    mem_w8(p + 3, 3);
-    mem_w8(p + 7, 0x40);
-    mem_w8(p + 7, mem_r8(d + 0xB) ? 0x42u : 0x40u);
-    pkt_rgb(p, mem_r8(d + 8), mem_r8(d + 9), mem_r8(d + 0xA));
-    mem_w16(p + 8, mem_r16(d));
-    mem_w16(p + 0xA, mem_r16(d + 2));
-    mem_w16(p + 0xC, mem_r16(d + 4));
-    mem_w16(p + 0xE, mem_r16(d + 6));
-    ot_link(ot, p);
-    return p + 16;
+    shape_line(d, ot);
+    return p;
 }
 
 /* 800DC098 */

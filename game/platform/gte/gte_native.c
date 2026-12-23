@@ -16,55 +16,8 @@ int gte_fast_on;
 int g_mmi_vertices = 1;
 void gte_rtpt_group(const uint32_t g[5], uint32_t out[7]);
 
-/* Packet side channel: the sub-pixel fractions of a polygon's vertices,
- * noted by the game code that writes the packet, under the address of its
- * first command word. The GS backend asks for them by the address the GPU
- * list walk is at, so no value lookup (and no collision) is involved. */
-#define PKT_BITS 14
-static struct { uint32_t addr; uint8_t gen, n; uint8_t f[4]; } s_pkt_frac[1 << PKT_BITS];
-
 #include "ac3/gs_rec.h"
-void gte_packet_note(uint32_t cmd_addr, const uint16_t *frac, int n);
-/* A packet's note also says where the corners' depth comes from
- * (NOTE_DEPTH_*, ac3/gs_rec.h; a draw record carries the same itself).
- * Found by screen position alone, a corner got the depth of whatever was
- * projected last to the same whole pixel: in Ghosts of the Past one to four
- * corners a picture of the water's glints took the player's own aircraft's
- * or a wall's depth, and the glint sank behind a bank or came out in front
- * of it for that one picture.
- * By the packet's address: a slot per 16 bytes of a 32 KB window. A note is
- * taken when its packet is drawn, so an address used again two pictures
- * later never finds the old one. */
-#define GUEST_NOTES 2048
-static struct { uint32_t addr; uint8_t gen, n, kind, pad; uint16_t z[4]; } s_guest_note[GUEST_NOTES];
 int gte_own_depth = 1;          /* 0: by position, as before (native_batch +128) */
-uint32_t g_guest_own_polys, g_guest_entry_polys, g_guest_notes_lost;   /* (cumulative; the last: another packet's note took the slot first) */
-/* The polygon's own depths (SZ, terrain's scale), or none to be had
- * (NOTE_DEPTH_ENTRY: corners placed around a projected point) */
-void gte_packet_note_depth(uint32_t cmd_addr, const uint16_t *frac, const uint16_t *z, int n, int kind)
-{
-    if (frac) gte_packet_note(cmd_addr, frac, n);
-    else {
-        const uint32_t p = (cmd_addr & 0x00FFFFFFu) >> 2 & ((1u << PKT_BITS) - 1);
-        if (s_pkt_frac[p].addr == (cmd_addr & 0x00FFFFFFu)) s_pkt_frac[p].addr = 0;
-    }
-    if (!gte_own_depth || (kind != NOTE_DEPTH_OWN && kind != NOTE_DEPTH_ENTRY)) return;
-    const uint32_t a = cmd_addr & 0x00FFFFFFu, h = (a >> 4) & (GUEST_NOTES - 1);
-    if (s_guest_note[h].n && s_guest_note[h].addr != a && s_guest_note[h].gen == subpx_gen) ++g_guest_notes_lost;
-    s_guest_note[h].addr = a; s_guest_note[h].gen = subpx_gen; s_guest_note[h].n = (uint8_t)n;
-    s_guest_note[h].kind = (uint8_t)(kind | (gte_terrain_tag ? NOTE_TERRAIN : 0));
-    for (int i = 0; i < n; i++) s_guest_note[h].z[i] = kind == NOTE_DEPTH_OWN ? z[i] : 0;
-}
-void gte_packet_note(uint32_t cmd_addr, const uint16_t *frac, int n)
-{
-    cmd_addr &= 0x00FFFFFFu;
-    const uint32_t h = (cmd_addr >> 2) & ((1u << PKT_BITS) - 1);
-    for (int i = 0; i < n; i++) if (!(frac[i] & 0x100)) { s_pkt_frac[h].addr = 0; return; }
-    s_pkt_frac[h].addr = cmd_addr;
-    s_pkt_frac[h].gen = subpx_gen;
-    s_pkt_frac[h].n = (uint8_t)n;
-    for (int i = 0; i < n; i++) s_pkt_frac[h].f[i] = (uint8_t)frac[i];
-}
 
 #ifdef _EE
 static float s_fast[8][4] __attribute__((aligned(16)));
@@ -245,15 +198,13 @@ uint32_t gte_value_frac(uint32_t xy)
 }
 
 /* Everything the GS backend wants about a polygon's vertices, in one call:
- * sub-pixel fractions (from the packet side channel, else by value) and the
- * largest terrain depth (-1 unless every vertex is a terrain vertex).
+ * their sub-pixel fractions, their depths and the largest terrain depth (-1
+ * unless every one is a terrain vertex). A draw record (ac3/gs_rec.h) says
+ * what its producer knew: fractions (1/16 px, fx | fy << 4), depths, or that
+ * it has no depth of its own (its entry's is used); what it does not say is
+ * found by position.
  * Returns how many vertices have fractions, with a mask of which (bits 4-7),
- * 0x100 when they came from the packet side channel, 0x200 when one is a
- * terrain vertex and 0x400 when its producer noted its depth. */
-/* the same for a draw record (ac3/gs_rec.h), which carries what its producer
- * knew: fractions (1/16 px, fx | fy << 4), depths, or that it has no depth of
- * its own (its entry's is used). Only what it does not say is found by
- * position. */
+ * 0x100 when they are the producer's, 0x200 when one is a terrain vertex. */
 int gte_poly_notes_given(int notes, const uint8_t *frac, const uint16_t *own, const uint32_t *xy, int n, int *fx, int *fy, int *zmax, int *z)
 {
     int found = 0, zm = 0, all_terrain = 1, any_terrain = 0, mask = 0;
@@ -284,36 +235,5 @@ int gte_poly_notes_given(int notes, const uint8_t *frac, const uint16_t *own, co
         for (int i = 0; i < n; i++) { z[i] = depth == NOTE_DEPTH_OWN ? own[i] : -1; if (z[i] > zm) zm = z[i]; }
     }
     *zmax = all_terrain ? zm : -1;
-    return (by_packet ? n | 0xF0 | 0x100 : found | mask << 4) | any_terrain << 9;
-}
-int gte_poly_notes(uint32_t cmd_addr, const uint32_t *xy, int n, int *fx, int *fy, int *zmax, int *z)
-{
-    int found = 0, zm = 0, all_terrain = 1, any_terrain = 0, mask = 0;
-    int by_packet = 0;
-    if (cmd_addr) {
-        const uint32_t a = cmd_addr & 0x00FFFFFFu, h = (a >> 2) & ((1u << PKT_BITS) - 1);
-        by_packet = gte_subpixel_on && s_pkt_frac[h].addr == a && (uint8_t)(subpx_gen - s_pkt_frac[h].gen) <= 2 &&
-                    s_pkt_frac[h].n >= n;
-        if (by_packet)
-            for (int i = 0; i < n; i++) { fx[i] = s_pkt_frac[h].f[i] & 15; fy[i] = s_pkt_frac[h].f[i] >> 4; }
-        const uint32_t d = (a >> 4) & (GUEST_NOTES - 1);
-        if (s_guest_note[d].addr == a && s_guest_note[d].n >= n && (uint8_t)(subpx_gen - s_guest_note[d].gen) <= 2) {
-            s_guest_note[d].n = 0;
-            if ((s_guest_note[d].kind & NOTE_DEPTH) == NOTE_DEPTH_OWN) ++g_guest_own_polys; else ++g_guest_entry_polys;
-            return gte_poly_notes_given(s_guest_note[d].kind | (by_packet ? NOTE_FRACTIONS : 0), s_pkt_frac[h].f, s_guest_note[d].z,
-                                        xy, n, fx, fy, zmax, z) | 0x400;
-        }
-    }
-    for (int i = 0; i < n; i++) {
-        const SubpxNote *e = subpx_find(xy[i]);
-        const int hit = e != 0;
-        if (!by_packet && hit && gte_subpixel_on) { fx[i] = e->fx; fy[i] = e->fy; found++; mask |= 1 << i; }
-        z[i] = hit ? e->z : -1;                /* (SZ of any projected vertex: for the Z buffer) */
-        if (hit && e->terrain) { any_terrain = 1; if (e->z > zm) zm = e->z; }
-        else all_terrain = 0;
-    }
-    *zmax = all_terrain ? zm : -1;
-    /* count, which vertices (bits 4..7), 0x100: all from the packet side
-     * channel, 0x200: a terrain vertex among them */
     return (by_packet ? n | 0xF0 | 0x100 : found | mask << 4) | any_terrain << 9;
 }

@@ -187,7 +187,6 @@ game folder when the page closes; the file can still be edited by hand.
 |---|---|---|---|
 | DISPLAY | SCREEN | `widescreen` | 4:3, 16:9 |
 | DISPLAY | RESOLUTION | `hires` | 480 LINES (2x), 240 LINES |
-| DISPLAY | VERTICES | `subpixel` | EXACT (sub-pixel), PS1 |
 | DISPLAY | DEPTH BUFFER | `zbuffer` | ON, OFF (needs 480 lines) |
 | DISPLAY | TEXTURES | `perspective` | CORRECT (perspective-correct), PS1 (affine) |
 | DISPLAY | DITHER | `dither` | ON (as the game asks), OFF |

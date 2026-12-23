@@ -2,7 +2,7 @@
  * ports/o2_a/sound_test.c - translated from upstream AC3-decomp engine/sim/game/ports/o2_a/sound_test.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
-#include "logic/port.h"
+#include "logic/screen_draw.h"
 
 #define K_DIALOG (0x80112DDCu)
 #define K_MENU (0x80112DC4u)
@@ -31,12 +31,6 @@ static u32 buffer(void)
 static u32 panel(void)
 { return mem_r32(mem_r32(K_PANEL) + 0x5C); }
 
-static void add_prim(u32 prim)
-{
-    const u32 entry = mem_r32(mem_r32(K_MENU) + 8) + 4;
-    ot_link_chain(entry, prim, prim);
-}
-
 static s32 magnitude(s32 v)
 { return v < 0 ? -v : v; }
 
@@ -64,28 +58,25 @@ u32 o2_sound_test(void)
         mem_w32(band, ((u32)(7 * (sum / 10) / 32768)));
         if (i / 5 < 18) band += 4;
     }
-    const u32 bars = screen() + 2160 * buffer(), tops = bars + 0x10E0;
-    
-    void each_bar(u32 base) {
+    const u32 entry = mem_r32(mem_r32(K_MENU) + 8) + 4;
+    void each_bar(bool shadow) {
         for (u32 k = 0; k < 18; ++k)
-            for (s32 j = 0; j < mem_r32s(bands + 4 * k); ++j) add_prim(base + 20 * (6 * k + ((u32)(j))));
+            for (s32 j = 0; j < mem_r32s(bands + 4 * k); ++j)
+                put_sprite(entry, 0x66808080u, dr_pt(156 + 8 * k, 350 - 16 * (u32)j),
+                           shadow ? dr_uv(236, 24) | 0x0E9B0000u : j < 3 ? dr_uv(220, 36) | 0x0EDB0000u : dr_uv(228, 20) | 0x0F1B0000u, dr_pt(8, 16));
     }
-    each_bar(bars);
-    add_prim(screen() + 12 * buffer() + 0x21C0);
-    each_bar(tops);
-    add_prim(screen() + 12 * buffer() + 0x21D8);
-    u32 mark = screen() + 100 * buffer() + 0x21F0;
+    each_bar(false);
+    put_mode(entry, 0, 0, 0x1D);
+    each_bar(true);
+    put_mode(entry, 0, 0, 0x5D);
     o2_voice_amplitude();
-    for (u32 t = 0; t < 5; ++t, mark += 20) {
-        const s32 speed = mem_r16s(screen() + 0x23AC + 2 * t);
+    for (u32 t = 0; t < 5; ++t) {
+        const s32 angle = wrap_mul(mem_r16s(screen() + 0x23B6), mem_r16s(screen() + 0x23AC + 2 * t));
         const s32 rx = mem_r16s(screen() + 0x2398 + 2 * t), ry = mem_r16s(screen() + 0x23A2 + 2 * t);
-        const s32 c = rcos(wrap_mul(mem_r16s(screen() + 0x23B6), speed));
-        mem_w16(mark + 8, ((u32)(((s32)(wrap_div(76 * c, rx).lo)) / 4096 + 0x25)));
-        const s32 s = rsin(wrap_mul(mem_r16s(screen() + 0x23B6), speed));
-        mem_w16(mark + 10, ((u32)(((s32)(wrap_div(84 * s, ry).lo)) / 4096 + 0x12E)));
-        add_prim(mark);
+        put_sprite(entry, 0x66808080u, dr_pt((u32)(((s32)(wrap_div(76 * rcos(angle), rx).lo)) / 4096 + 0x25),
+                                             (u32)(((s32)(wrap_div(84 * rsin(angle), ry).lo)) / 4096 + 0x12E)), 0x0D5B0000u, dr_pt(76, 84));
     }
-    add_prim(screen() + 12 * buffer() + 0x2380);
+    put_mode(entry, 0, 0, 0x5D);
     const u32 cursor_at = screen() + 0x23B8;
     if (mem_r32(scene() + K_REPEAT) & 8) {
         const u32 c = mem_r8(cursor_at);

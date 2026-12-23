@@ -22,13 +22,6 @@ __attribute__((weak)) int gte_poly_notes_given(int notes, const uint8_t *frac, c
     *zmax = -1;
     return 0;
 }
-__attribute__((weak)) int gte_poly_notes(uint32_t cmd_addr, const uint32_t *xy, int n, int *fx, int *fy, int *zmax, int *z)
-{
-    (void)cmd_addr; (void)xy; (void)fx; (void)fy;
-    for (int i = 0; i < n; i++) z[i] = -1;
-    *zmax = -1;
-    return 0;
-}
 static int s_fade, s_tfade_end;
 void gsb_set_fade(int alpha) { s_fade = alpha; }
 static int s_band[3][2];

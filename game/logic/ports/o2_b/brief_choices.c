@@ -2,7 +2,7 @@
  * ports/o2_b/brief_choices.c - translated from upstream AC3-decomp engine/sim/game/ports/o2_b/brief_choices.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
-#include "logic/port.h"
+#include "logic/screen_draw.h"
 
 #define K_BRIEFING (0x80112DB0u)
 #define K_MENU (0x80112DC4u)
@@ -17,11 +17,6 @@
 static u32 brief(void)
 { return mem_r32(K_BRIEFING); }
 
-static void link(u32 packet, u32 ot)
-{
-    ot_link_chain(ot, packet, packet);
-}
-
 static u32 choice_field(u32 side)
 {
     return K_CHOICE_TABLE + 20 * mem_r8(brief() + K_CHOICE)
@@ -31,24 +26,16 @@ static u32 choice_field(u32 side)
 /* One frame of the briefing's two-choice page: draw the choice sprites and
  * the page texture, advance the page when its fade ends, track which side
  * is picked. `final_page` is the last page of the briefing. */
-static void choice_tick(u32 stack_word, bool final_page)
+static void choice_tick(bool final_page)
 {
-    const u32 buffer = mem_r32(mem_r32(G_SCENE) + 4), state = brief();
-    const u32 ot = mem_r32(mem_r32(K_MENU) + 8), modes = state + 6252 + 24 * buffer;
-    link(modes, ot);
+    const u32 state = brief(), ot = mem_r32(mem_r32(K_MENU) + 8);
+    put_mode(ot, 0, 0, 0);
     const s32 page = mem_r16s(mem_r32(state + 6300));
     if (final_page || mem_r8(K_PAGE_TABLE + 8 * (u32)page + 6) != 8) {
-        for (u32 sprite = 0; sprite < 11; ++sprite) {
-            const u32 packet = state + 5812 + 220 * buffer + 20 * sprite;
-            const s32 index = mem_r16s(state + K_POSITION);
-            mem_w16(packet + 14, ((u32)(index % 4 + 296) << 6) | 22);
-            link(packet, ot);
-        }
-        mem_w32(stack_word, 0);
-        const s32 half = mem_r16s(brief() + K_POSITION) / 2;
-        const u32 page_word = (((u32)((half % 2) * 64 + 576) & 1023) >> 6) | 16;
-        set_draw_mode(modes + 12, 0, 0, page_word, 0);
-        link(modes + 12, ot);
+        const s32 position = mem_r16s(state + K_POSITION);
+        for (u32 sprite = 0; sprite < 11; ++sprite)
+            put_sprite(ot, 0x64808080u, dr_pt(112, 88 + 24 * sprite), dr_uv(0, 18 * sprite) | (((u32)(position % 4 + 296) << 6) | 22) << 16, dr_pt(135, 18));
+        put_mode(ot, 0, 0, dr_page((u32)((position / 2 % 2) * 64 + 576), 256, 0, 0));
     }
     if (!o2_fade_state(5)) {
         const u32 current = brief(), choice = mem_r8(current + K_CHOICE);
@@ -82,7 +69,7 @@ void o2_brief_choices_tick(void)
 {
     
     GUEST_FRAME(frame, 40);
-    choice_tick(FRAME_AT(frame, 16), false);
+    choice_tick(false);
 }
 
 /* 800EE570 */
@@ -90,6 +77,6 @@ void o2_brief_choices_final_tick(void)
 {
     
     GUEST_FRAME(frame, 40);
-    choice_tick(FRAME_AT(frame, 16), true);
+    choice_tick(true);
 }
 

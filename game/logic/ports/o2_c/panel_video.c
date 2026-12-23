@@ -2,7 +2,7 @@
  * ports/o2_c/panel_video.c - translated from upstream AC3-decomp engine/sim/game/ports/o2_c/panel_video.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
-#include "logic/port.h"
+#include "logic/screen_draw.h"
 
 #define K_PANEL (0x80112E18u)
 #define K_MENU (0x80112DC4u)
@@ -355,25 +355,12 @@ u32 o2_panel_movie_dispatch(u32 skipButtons)
 /* 800FD48C */
 u32 o2_panel_movie_quad(u32 packet, u32 ot, u32 bounds, u32 texture)
 {
-    
-    const u32 kVertexStride = 8, kTagWords = 9, kTexturePage = 0x11D;
-    mem_w8(packet + 3, kTagWords);
-    mem_w8(packet + 7, 0x2C);
-    for (u32 channel = 0; channel < 3; ++channel) mem_w8(packet + 4 + channel, 128);
-    for (u32 vertex = 0; vertex < 4; ++vertex) {
-        const u32 xy = packet + 8 + kVertexStride * vertex;
-        mem_w16(xy, mem_r16(bounds) + ((vertex & 1u) ? mem_r16(bounds + 4) : 0u));
-        mem_w16(xy + 2, mem_r16(bounds + 2) + ((vertex & 2u) ? mem_r16(bounds + 6) : 0u));
-    }
-    for (u32 vertex = 0; vertex < 4; ++vertex) {
-        const u32 uv = packet + 12 + kVertexStride * vertex;
-        mem_w8(uv, mem_r8(texture) + ((vertex & 1u) ? mem_r8(texture + 4) : 0u));
-        const u32 panel = mem_r32(K_PANEL), page = panel ? mem_r8(panel + K_DISPLAY_PAGE) : 0u;   /* (no panel yet: page 0) */
-        const u32 v = mem_r8(texture + 2) + ((1u - page) << 7)
-                      + ((vertex & 2u) ? mem_r8(texture + 6) : 0u);
-        if (vertex == 3) mem_w16(packet + 0x16, kTexturePage);
-        mem_w8(uv + 1, v);
-    }
-    ot_link_chain(ot, packet, packet);
-    return packet + 40;
+    const u32 panel = mem_r32(K_PANEL), shown = panel ? mem_r8(panel + K_DISPLAY_PAGE) : 0u;   /* (no panel yet: page 0) */
+    const u32 x = mem_r16(bounds), y = mem_r16(bounds + 2), u = mem_r8(texture), v = mem_r8(texture + 2) + ((1u - shown) << 7);
+    const u32 run = gr_pos();
+    GsPoly *q = dr_poly(0x2C808080u);
+    dr_corners(q, x, y, x + mem_r16(bounds + 4), y + mem_r16(bounds + 6));
+    dr_image(q, u, v, u + mem_r8(texture + 4), v + mem_r8(texture + 6), 0, 0x11D);
+    dr_put(ot, run);
+    return packet;
 }

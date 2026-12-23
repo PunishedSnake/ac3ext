@@ -2,7 +2,7 @@
  * ports/o2_b/pilot_draw.c - translated from upstream AC3-decomp engine/sim/game/ports/o2_b/pilot_draw.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
-#include "logic/port.h"
+#include "logic/screen_draw.h"
 
 #define K_PILOTS (0x80112DF0u)
 #define K_SCREENS (0x80112DC0u)
@@ -32,16 +32,9 @@ u32 o2_pilot_time_text(u32 index)
 /* 800E1118 */
 u32 o2_screen_draw_mode(u32 mode)
 {
-    
-    GUEST_FRAME(frame, 40);
-    const u32 screens = mem_r32(K_SCREENS), packet = mem_r32(screens + 4);
-    const u32 ot = mem_r32(mem_r32(K_MENU) + 8);
-    mem_w32(screens + 4, packet + 12); mem_w32(FRAME_AT(frame, 16), 0);
-    set_draw_mode(packet, 0, 0, (mode & 3) << 5, 0);
     const u32 clip = mem_r32(mem_r32(K_SCREENS) + 60);
-    const u32 slot = ot + 4 * ((u32)(mem_r16s(clip + 14)));
-    ot_link(slot, packet);
-    return mem_r32(slot);
+    put_mode(mem_r32(mem_r32(K_MENU) + 8) + 4 * ((u32)(mem_r16s(clip + 14))), 0, 0, (mode & 3) << 5);
+    return 0;
 }
 
 /* 800E2124 */

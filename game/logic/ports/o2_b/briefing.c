@@ -115,20 +115,6 @@ void o2_brief_choices_init(void)
     const u32 current = mem_r32(mem_r32(K_BRIEFING) + 6300);
     const s32 category = mem_r16s(0x8010B400u + 8 * ((u32)(mem_r16s(current))));
     mem_w8(mem_r32(K_BRIEFING) + 5808, o2_find_halfword(0x8010B37Cu, category, 6));
-    for (u32 buffer = 0; buffer < 2; ++buffer) {
-        const u32 state = mem_r32(K_BRIEFING);
-        mem_w32(FRAME_AT(frame, 16), 0);
-        set_draw_mode(state + 6252 + 24 * buffer, 0, 0, 0, 0);
-        const u32 sprites = state + 5812 + 220 * buffer;
-        for (u32 i = 0; i < 11; ++i) {
-            const u32 packet = sprites + 20 * i;
-            mem_w8(packet + 3, 4); mem_w8(packet + 7, 0x64);
-            for (u32 channel = 0; channel < 3; ++channel) mem_w8(packet + 4 + channel, 0x80);
-            mem_w16(packet + 8, 112); mem_w16(packet + 10, 88 + 24 * i);
-            mem_w16(packet + 16, 135); mem_w16(packet + 18, 18);
-            mem_w8(packet + 12, 0); mem_w8(packet + 13, 18 * i);
-        }
-    }
     sound_play(62);
 }
 

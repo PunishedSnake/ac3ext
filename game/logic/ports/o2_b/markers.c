@@ -2,7 +2,7 @@
  * ports/o2_b/markers.c - translated from upstream AC3-decomp engine/sim/game/ports/o2_b/markers.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
-#include "logic/port.h"
+#include "logic/screen_draw.h"
 
 #define K_SCREENS (0x80112DC0u)
 #define K_MENU (0x80112DC4u)
@@ -80,41 +80,24 @@ u32 o2_marker_spread(void)
 /* 800E14D0 */
 void o2_marker_map_draw(void)
 {
-    
-    GUEST_FRAME(frame, 16);
-    const u32 scene = mem_r32(G_SCENE), screens = mem_r32(K_SCREENS);
-    const u32 buffer = mem_r32(scene + 4), selected = screens + 22216 + 40 * buffer;
-    const s32 row = mem_r16s(screens + K_ROW), bit = mem_r16s(screens + K_BIT);
-    const s32 x = 150 + 5 * row, y = 190 + 10 * bit + 5 * ((row + 1) % 2);
-    for (u32 point = 0; point < 4; ++point) {
-        mem_w16(selected + 8 + 8 * point, ((u32)(x + ((point & 1) ? 12 : 0))));
-        mem_w16(selected + 10 + 8 * point, ((u32)(y + ((point & 2) ? 20 : 0))));
+    const u32 screens = mem_r32(K_SCREENS), ot = o2_op_slot(mem_r32(mem_r32(K_MENU) + 8));
+    void cell(u32 word, u32 x, u32 y, u32 w, u32 h, u32 u, u32 v, u32 clut, u32 page) {
+        const u32 run = gr_pos();
+        GsPoly *q = dr_poly(word);
+        dr_corners(q, x, y, x + w, y + h);
+        dr_image(q, u, v, u + (w == 8 ? 8 : 12), v + (w == 8 ? 12 : 20), clut, page);
+        dr_put(ot, run);
     }
-    s32 pulse = 64 - mem_r32s(scene + 32) % 128;
+    const s32 row = mem_r16s(screens + K_ROW), bit = mem_r16s(screens + K_BIT);
+    s32 pulse = 64 - mem_r32s(mem_r32(G_SCENE) + 32) % 128;
     if (pulse < 0) pulse = -pulse;
-    for (u32 channel = 0; channel < 3; ++channel) mem_w8(selected + 4 + channel, ((u32)(2 * pulse)));
-    ot_link(o2_op_slot(mem_r32(mem_r32(K_MENU) + 8)), selected);
-    const u32 current = mem_r32(K_SCREENS);
-    u32 packet = current + 376 + 10920 * mem_r32(mem_r32(G_SCENE) + 4);
-    const s32 timer = mem_r16s(current + K_TIMER);
-    const u32 ot = o2_op_slot(mem_r32(mem_r32(K_MENU) + 8));
-    for (u32 cellRow = 0; cellRow < 32; ++cellRow) {
-        const u32 cells = mem_r32(0x8010AD2Cu + 4 * cellRow) & mem_r32(mem_r32(K_SCREENS) + K_VISIBLE + 4 * cellRow);
-        for (u32 cellBit = 0; cellBit < 32; ++cellBit) {
-            if (!(cells & (1u << cellBit))) continue;
-            const u32 cx = 150 + 5 * cellRow;
-            const u32 cy = 190 + 5 * ((cellRow + 1) % 2) + 10 * cellBit;
-            for (u32 point = 0; point < 4; ++point) {
-                mem_w16(packet + 8 + 8 * point, cx + ((point & 1) ? 8u : 0u));
-                mem_w16(packet + 10 + 8 * point, cy + ((point & 2) ? 12u : 0u));
-            }
-            if (timer >= 31) {
-                const s32 colour = 128 - (128 * (timer - 30)) / 90;
-                for (u32 channel = 0; channel < 3; ++channel) mem_w8(packet + 4 + channel, ((u32)(colour)));
-            }
-            ot_link(ot, packet);
-            packet += 40;
-        }
+    cell(0x2C000000u | dr_grey((u32)(2 * pulse)), (u32)(150 + 5 * row), (u32)(190 + 10 * bit + 5 * ((row + 1) % 2)), 12, 20, 0xD4, 0x1B, 0x358, 7);
+    const s32 timer = mem_r16s(screens + K_TIMER);
+    const u32 colour = dr_grey((u32)(timer >= 31 ? 128 - (128 * (timer - 30)) / 90 : 128));
+    for (u32 r = 0; r < 32; ++r) {
+        const u32 cells = mem_r32(0x8010AD2Cu + 4 * r) & mem_r32(screens + K_VISIBLE + 4 * r);
+        for (u32 b = 0; b < 32; ++b)
+            if (cells & (1u << b)) cell(0x2E000000u | colour, 150 + 5 * r, 190 + 5 * ((r + 1) % 2) + 10 * b, 8, 12, 0xF0, 0x7E, 0x2D8, 0x47);
     }
 }
 

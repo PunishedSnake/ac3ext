@@ -2,7 +2,7 @@
  * ports/o134/ending.c - translated from upstream AC3-decomp engine/sim/game/ports/o134/ending.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
-#include "logic/port.h"
+#include "logic/screen_draw.h"
 
 #define K_WORK (0x800BD050u)
 #define K_PLAYER (0x800BD054u)
@@ -23,19 +23,6 @@ static u32 player(void)
 
 static u32 cue_record(u32 p, u32 bank, u32 cue)
 { return p + 70 * bank + 14 * cue; }
-
-static void link_fresh(u32 ot, u32 p, u32 words)
-{
-    mem_w32(p, words << 24);
-    ot_link(ot, p);
-}
-
-static void link_mode(u32 ot, u32 p, u32 mode)
-{
-    mem_w8(p + 3, 1);
-    mem_w32(p + 4, mode);
-    ot_link_chain(ot, p, p);
-}
 
 static u32 pair(u32 high, u32 low)
 { return (high << 16) | ((u32)(((s32)(((s16)(low)))))); }
@@ -372,20 +359,13 @@ u32 o3_movie_tiles(u32 p, u32 pk, u32 ot)
 } Tile;
     static const Tile kTiles[4] = {{0x100, 0x100, 0, 0, 0x85, 0x88}, {0x40, 0x100, 0x100, 0, 0x87, 0x8A},
                                        {0x100, 0xE0, 0, 0x100, 0x95, 0x98}, {0x40, 0xE0, 0x100, 0x100, 0x97, 0x9A}};
-    for (u32 t = 0; t < 4; ++t, pk += 24) {
+    const bool second = mem_r8(p + 0x9F) != 0;
+    for (u32 t = 0; t < 4; ++t) {
         const Tile tile = kTiles[t];
-        const bool second = mem_r8(p + 0x9F) != 0;
-        mem_w32(pk + 4, second ? tile.page1 : tile.page0);
-        mem_w32(pk + 0xC, pair(tile.y, tile.x));
-        mem_w32(pk + 0x10, (second ? 0x7FC0u : 0x7F80u) << 16);
-        mem_w32(pk + 8, colour);
-        mem_w8(pk + 0xB, 0x64);
-        mem_w32(pk + 0x14, pair(tile.h, tile.w));
-        mem_w8(pk + 7, 0xE1);
-        mem_w8(pk + 6, 0);
-        const u32 entry = ot + (mem_r16s(p + 8) == 0x17 ? 8u : 0x10u);
-        mem_w32(pk, mem_r32(entry) | 0x5000000u);
-        ot_link(entry, pk);
+        const u32 run = gr_pos();
+        dr_state(0xE1000000u | (second ? tile.page1 : tile.page0));
+        dr_sprite(0x64000000u | (colour & 0xFFFFFFu), pair(tile.y, tile.x), (second ? 0x7FC0u : 0x7F80u) << 16, pair(tile.h, tile.w));
+        dr_put(ot + (mem_r16s(p + 8) == 0x17 ? 8u : 0x10u), run);
     }
     return pk;
 }
@@ -460,10 +440,6 @@ u32 o3_trail(u32 b, u32 ot, u32 pk)
         const s32 oy = ((s32)(wrap_div(wrap_mul(dy, elapsed), span).lo));
         mem_w16(b, mem_r16(local + 8 + 4 * segment()) + ((u32)(ox)));
         mem_w16(b + 2, mem_r16(local + 0x10 + 4 * segment()) + ((u32)(oy)));
-        mem_w32(pk + 4, mem_r32(b + 0xC));
-        mem_w32(pk + 8, (((u32)(mem_r16s(b + 2))) << 16) | mem_r16(b));
-        mem_w32(pk + 0xC, (((u32)(mem_r16s(b + 6))) << 16) | ((u32)(mem_r16s(b + 4))));
-        pk += 0x10;
         if (elapsed % 100 == 0 && elapsed != 0) add_point(0x40);
     }
     if (clock() == start()) {
@@ -505,62 +481,46 @@ u32 o3_trail(u32 b, u32 ot, u32 pk)
     
     u32 xy(u32 x, u32 y) { return (y << 16) | (x & 0xFFFFu); }
     
-    void quad(u32 q, u32 c0, u32 c1) {
-        mem_w32(q + 4, c0 | 0x3A000000u);
-        mem_w32(q + 0xC, c1);
-        mem_w32(q + 0x14, grey(3));
-        mem_w32(q + 0x1C, grey(3));
+    void quad(u32 c0, u32 c1, u32 p0, u32 p1, u32 p2, u32 p3) {
+        const u32 run = gr_pos();
+        GsPoly *q = dr_poly(0x3A000000u | (c0 & 0xFFFFFFu));
+        dr_rgb4(q, c1, grey(3), grey(3));
+        dr_xy4(q, p0, p1, p2, p3);
+        dr_put(ot + 0xC, run);
     }
-    
-    void link_quad(u32 q) {
-        mem_w32(q, mem_r32(ot + 0xC) | 0x8000000u);
-        mem_w32(ot + 0xC, (q << 8) >> 8);
-    }
-    u32 q = pk;
     if (!(clock() < start()) && !(end() < clock())) {
-        for (u32 side = 0; side < 2; ++side, q += 0x24) {
+        for (u32 side = 0; side < 2; ++side) {
             const u32 n = mem_r32(b + 0x2D0), hx = half(b + 4), hy = half(b + 6);
-            quad(q, grey(0x40), grey(mem_r8(b + 0x26C + n)));
             const u32 cx = mem_r16(b) + hx, cy = mem_r16(b + 2) + hy;
             const u32 px = mem_r16(b + 0x14 + 2 * n) + hx, py = mem_r16(b + 0xDC + 2 * n) + hy;
-            mem_w32(q + 8, xy(cx, cy));
-            mem_w32(q + 0x10, xy(px, py));
             const u32 w = mem_r16(b + 0x1A4 + 2 * mem_r32(b + 0x2D0));
-            if (side == 0) {
-                mem_w32(q + 0x18, xy(cx + 1, cy - 1));
-                mem_w32(q + 0x20, xy(w + px, py - w));
-            } else {
-                mem_w32(q + 0x18, xy(cx - 1, cy + 1));
-                mem_w32(q + 0x20, xy(px - w, w + py));
-            }
-            link_quad(q);
+            quad(grey(0x40), grey(mem_r8(b + 0x26C + n)), xy(cx, cy), xy(px, py),
+                 side == 0 ? xy(cx + 1, cy - 1) : xy(cx - 1, cy + 1), side == 0 ? xy(w + px, py - w) : xy(px - w, w + py));
         }
     }
     if (mem_r32s(b + 0x2D0) > 0)
         for (s32 i = 0; i < mem_r32s(b + 0x2D0); ++i)
-            for (u32 side = 0; side < 2; ++side, q += 0x24) {
+            for (u32 side = 0; side < 2; ++side) {
                 const u32 a = b + 2 * ((u32)(i)), c = a + 2;
-                quad(q, grey(mem_r8(b + 0x26C + ((u32)(i)) + 1)), grey(mem_r8(b + 0x26C + ((u32)(i)))));
                 const u32 hx = half(b + 4), hy = half(b + 6);
                 const u32 x1 = mem_r16(c + 0x14) + hx, y1 = mem_r16(c + 0xDC) + hy, w1 = mem_r16(c + 0x1A4);
                 const u32 x0 = mem_r16(a + 0x14) + hx, y0 = mem_r16(a + 0xDC) + hy, w0 = mem_r16(a + 0x1A4);
-                mem_w32(q + 8, xy(x1, y1));
-                mem_w32(q + 0x10, xy(x0, y0));
-                if (side == 0) {
-                    mem_w32(q + 0x18, xy(w1 + x1, y1 - w1));
-                    mem_w32(q + 0x20, xy(w0 + x0, y0 - w0));
-                } else {
-                    mem_w32(q + 0x18, xy(x1 - w1, w1 + y1));
-                    mem_w32(q + 0x20, xy(x0 - w0, w0 + y0));
-                }
-                link_quad(q);
+                quad(grey(mem_r8(b + 0x26C + ((u32)(i)) + 1)), grey(mem_r8(b + 0x26C + ((u32)(i)))), xy(x1, y1), xy(x0, y0),
+                     side == 0 ? xy(w1 + x1, y1 - w1) : xy(x1 - w1, w1 + y1), side == 0 ? xy(w0 + x0, y0 - w0) : xy(x0 - w0, w0 + y0));
             }
     if (mem_r32s(b + 0x2D0) < ((s32)(mem_r8(b + 0x2D8)))) {
         mem_w8(b + 0x2D8, 0);
         mem_w32(b + 0x2DC, 0);
     }
-    link_mode(ot + 0xC, q, 0xE1000020u);
-    return q + 8;
+    put_mode(ot + 0xC, 0, 0, 0x20);
+    return pk;
+}
+
+/* one line of the credits' picture: its texels, size and page from the table */
+static void credit(u32 t, u32 ot, u32 i, u32 colour, u32 xy, u32 clut)
+{
+    put_sprite(ot, colour, xy, clut << 16 | mem_r8(t + i + 0x1137) << 8 | mem_r8(t + i + 0xFE4), pair(mem_r16(t + 2 * i + 0xD3E), mem_r16(t + 2 * i + 0xA98)));
+    put_mode(ot, 0, 1, mem_r16(t + 2 * i + 0x128A));
 }
 
 /* 8011E474 */
@@ -585,18 +545,12 @@ u32 o3_credits(u32 t, u32 ot, u32 pk)
                 if (!(++i < last)) break;
             }
     }
-    u32 q = pk;
-    for (s32 i = mem_r16s(t + 0x1532); !(mem_r16s(t + 0x1534) < i); ++i, q += 0x1C) {
+    for (s32 i = mem_r16s(t + 0x1532); !(mem_r16s(t + 0x1534) < i); ++i) {
         const u32 k = ((u32)(i));
-        mem_w32(q + 4, 0x66808080u);
-        mem_w32(q + 8, pair(mem_r16(t + 4 * k + 0x54C), mem_r16(t + 4 * k)));
-        mem_w32(q + 0xC, (mem_r16(t + 0x1530) << 16) | (mem_r8(t + k + 0x1137) << 8) | mem_r8(t + k + 0xFE4));
-        mem_w32(q + 0x10, pair(mem_r16(t + 2 * k + 0xD3E), mem_r16(t + 2 * k + 0xA98)));
-        link_fresh(ot, q, 4);
-        link_mode(ot, q + 0x14, (mem_r16(t + 2 * k + 0x128A) & 0x9FFu) | 0xE1000200u);
+        credit(t, ot, k, 0x66808080u, pair(mem_r16(t + 4 * k + 0x54C), mem_r16(t + 4 * k)), mem_r16(t + 0x1530));
     }
-    link_mode(ot, q, 0xE1000220u);
-    return q + 8;
+    put_mode(ot, 0, 1, 0x20);
+    return pk;
 }
 
 /* 8011CB5C */
@@ -623,25 +577,14 @@ u32 o3_frame(void)
         }
     }
     
-    void sprite(u32 q, u32 i, u32 colour, bool fixed_y) {
-        const u32 w = work(), t = w + 0x354;
-        mem_w32(q + 4, colour);
-        mem_w32(q + 8, fixed_y ? (((u32)(((s32)(((s16)(mem_r16(t + 4 * i))))))) | 0x1900000u)
-                             : pair(mem_r16(t + 4 * i + 0x54C), mem_r16(t + 4 * i)));
-        mem_w32(q + 0xC, 0x78140000u | (mem_r8(t + i + 0x1137) << 8) | mem_r8(t + i + 0xFE4));
-        mem_w32(q + 0x10, pair(mem_r16(t + 2 * i + 0xD3E), mem_r16(t + 2 * i + 0xA98)));
-        link_fresh(mem_r32(w + 0x40), q, 4);
-        link_mode(mem_r32(work() + 0x40), q + 0x14, (mem_r16(t + 2 * i + 0x128A) & 0x9FFu) | 0xE1000200u);
+    void sprite(u32 i, u32 colour, bool fixed_y) {
+        const u32 t = work() + 0x354;
+        credit(t, mem_r32(work() + 0x40), i, colour, pair(fixed_y ? 0x190 : mem_r16(t + 4 * i + 0x54C), mem_r16(t + 4 * i)), 0x7814);
     }
-    
-    void banner(u32 q, u32 colour) {
-        mem_w32(q + 0x10, 0x140100);
-        mem_w32(q + 8, 0xC80020);
-        mem_w32(q + 0xC, 0x78141400u);
-        mem_w32(q + 4, colour);
-        link_fresh(mem_r32(work() + 0x40), q, 4);
-        link_mode(mem_r32(work() + 0x40), q + 0x14, 0xE100002Fu);
-        mem_w32(work() + 0x3C, q + 0x1C);
+    void banner(u32 colour) {
+        const u32 ot = mem_r32(work() + 0x40);
+        put_sprite(ot, colour, 0xC80020, 0x78141400u, 0x140100);
+        put_mode(ot, 0, 0, 0x2F);
     }
     const u32 p = player();
     if (mem_r8(p + 1) == 1) {
@@ -656,31 +599,28 @@ u32 o3_frame(void)
         if (!(mem_r32s(work() + 0xDE0) < 190)) {
             mem_w32(work() + 0x3C, o3_credits(work() + 0x354, mem_r32(work() + 0x40), q));
         } else if (mem_r16s(player() + 8) < 23) {
-            sprite(q, 336, 0x66808080u, false);
-            sprite(q + 0x1C, 337, 0x66808080u, false);
-            mem_w32(work() + 0x3C, q + 0x38);
+            sprite(336, 0x66808080u, false);
+            sprite(337, 0x66808080u, false);
         } else if (mem_r32s(player() + 4) < 128) {
             const u32 c = grey((0u - 128u - mem_r8(player() + 4)) & 0xFFu) | 0x66000000u;
-            sprite(q, 336, c, false);
-            sprite(q + 0x1C, 337, c, false);
-            mem_w32(work() + 0x3C, q + 0x38);
+            sprite(336, c, false);
+            sprite(337, c, false);
         } else {
             const u32 n = mem_r32(player() + 4);
             u32 c = 0;
             if (n - 200u < 0x40u) c = (n - 200u) << 1;
             else if (n - 264u < 0x2C8u) c = 0x80;
             else if (n - 976u < 0x40u) c = 0u - 128u - ((n - 976u) << 1);
-            sprite(q, 338, grey(c & 0xFFu) | 0x66000000u, true);
-            mem_w32(work() + 0x3C, q + 0x1C);
+            sprite(338, grey(c & 0xFFu) | 0x66000000u, true);
         }
         if (mem_r16s(player() + 8) == 0 && mem_r32s(player() + 4) < 128)
-            banner(mem_r32(work() + 0x3C), grey((0u - 128u - mem_r8(player() + 4)) & 0xFFu) | 0x66000000u);
+            banner(grey((0u - 128u - mem_r8(player() + 4)) & 0xFFu) | 0x66000000u);
     } else {
         const u32 n = mem_r32(p + 4);
         u32 colour;
         if (n - 180u < 0x80u) colour = grey((mem_r8(p + 4) + 0x4Cu) & 0xFFu) | 0x66000000u;
         else colour = mem_r32s(p + 4) < 308 ? 0x66000000u : 0x66808080u;
-        banner(mem_r32(work() + 0x3C), colour);
+        banner(colour);
     }
     o3_sector(player());
     const u32 q = player();

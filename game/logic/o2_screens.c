@@ -2,7 +2,7 @@
  * o2_screens.c - translated from upstream AC3-decomp engine/sim/game/o2_screens.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
-#include "logic/port.h"
+#include "logic/screen_draw.h"
 
 #define K_O (0x80112DC4u)
 
@@ -27,45 +27,6 @@ void o2_prims_setup(void)
     mem_w16(q + 0x170, 0);
     mem_w16(q + 0x172, 0);
     mem_w8(flags + 2, 0);
-    u32 t4 = 0x178, t5 = 0x56C8;
-    for (u32 set = 0; set < 2; ++set) {
-        u32 v1 = mem_r32(K_Q_ADDR) + t4 + 0xE;
-        for (u32 n = 0; n < 0x111; ++n, v1 += 0x28) {
-            mem_w8(v1 - 0xB, 9);
-            mem_w8(v1 - 7, 0x2E);
-            mem_w8(v1 - 0xA, 0x80);
-            mem_w8(v1 - 9, 0x80);
-            mem_w8(v1 - 8, 0x80);
-            mem_w8(v1 - 2, 0xF0);
-            mem_w8(v1 - 1, 0x7E);
-            mem_w8(v1 + 6, 0xF8);
-            mem_w8(v1 + 7, 0x7E);
-            mem_w8(v1 + 0xE, 0xF0);
-            mem_w8(v1 + 0xF, 0x8A);
-            mem_w8(v1 + 0x16, 0xF8);
-            mem_w8(v1 + 0x17, 0x8A);
-            mem_w16(v1 + 8, 0x47);
-            mem_w16(v1, 0x2D8);
-        }
-        t4 += 0x2AA8;
-        const u32 a1 = mem_r32(K_Q_ADDR) + t5;
-        t5 += 0x28;
-        mem_w8(a1 + 7, 0x2C);
-        mem_w8(a1 + 0xD, 0x1B);
-        mem_w8(a1 + 0x15, 0x1B);
-        mem_w8(a1 + 0x1D, 0x2F);
-        mem_w8(a1 + 0x25, 0x2F);
-        mem_w16(a1 + 0x16, 7);
-        mem_w16(a1 + 0xE, 0x358);
-        mem_w8(a1 + 3, 9);
-        mem_w8(a1 + 4, 0x80);
-        mem_w8(a1 + 5, 0x80);
-        mem_w8(a1 + 6, 0x80);
-        mem_w8(a1 + 0xC, 0xD4);
-        mem_w8(a1 + 0x14, 0xE0);
-        mem_w8(a1 + 0x1C, 0xD4);
-        mem_w8(a1 + 0x24, 0xE0);
-    }
 }
 
 /* 800DE924 */
@@ -321,131 +282,47 @@ bool o2_clip_ease(bool quad)
 /* 800DF760 */
 u32 o2_op(u32 op, u32 a, u32 ot, u32 e, u32 inheritedScale)
 {
-    u32 take(u32 n) {
-        const u32 q = mem_r32(K_Q_ADDR);
-        const u32 p = mem_r32(q + 4);
-        mem_w32(q + 4, p + n);
-        return p;
-    }
-    void head(u32 p, u32 len) {
-        mem_w32(p, len << 24);
-        ot_link(o2_op_slot(ot), p);
-    }
     void rect_in(u32 x, u32 wh) {
         const u32 q = mem_r32(K_SCR);
-        mem_w32(q, mem_r16(a + x) | (((u32)(mem_r16s(a + x + 2))) << 16));
-        mem_w32(q + 4, mem_r16(a + wh) | (((u32)(mem_r16s(a + wh + 2))) << 16));
+        mem_w32(q, dr_pt_at(a + x));
+        mem_w32(q + 4, dr_pt_at(a + wh));
     }
     u32 xy(s32 dx, s32 dy) {
         const u32 q = mem_r32(K_SCR);
-        return (((u32)(mem_r16s(q) + mem_r16s(e + 4) + dx)) & 0xFFFFu) |
-               (((u32)(mem_r16s(q + 2) + mem_r16s(e + 6) + dy)) << 16);
+        return dr_pt((u32)(mem_r16s(q) + mem_r16s(e + 4) + dx), (u32)(mem_r16s(q + 2) + mem_r16s(e + 6) + dy));
     }
     switch (op) {
-    case 0: {
-        
-        GUEST_FRAME(f, 0x30);
+    case 0:
         if (!o2_op_on(a, 0xC)) return a + 20;
-        const u32 p = take(16);
         rect_in(0, 4);
-        if (!o2_clip()) return a + 20;
-        const u32 q = mem_r32(K_SCR);
-        mem_w32(p + 8, xy(0, 0));
-        mem_w32(p + 0xC, mem_r16(q + 4) | (((u32)(mem_r16s(q + 6))) << 16));
-        mem_w8(p + 3, 3);
-        mem_w32(p + 4, mem_r8(a + 8) | (mem_r8(a + 9) << 8) | (mem_r8(a + 0xA) << 16));
-        mem_w8(p + 7, mem_r8(a + 0xB) ? 0x62u : 0x60u);
-        head(p, 3);
+        if (o2_clip()) screen_box(o2_op_slot(ot), a, xy(0, 0), dr_pt_at(mem_r32(K_SCR) + 4));
         return a + 20;
-    }
-    case 1: {
-        
-        GUEST_FRAME(f, 0x30);
+    case 1:
         if (!o2_op_on(a, 0x14)) return a + 0x1C;
-        const u32 p = take(20);
         rect_in(0, 0x10);
-        if (!o2_clip()) return a + 0x1C;
-        mem_w32(p + 8, xy(0, 0));
-        mem_w32(p + 0x10, ((((u32)(mem_r16s(a + 0x10))) << 2) & 0xFFFFu) |
-                            (((u32)(mem_r16s(a + 0x12))) << 16));
-        const u32 u = ((u32)(((s32)(((s16)(mem_r16s(a + 0xC) % 64)))) << 2));
-        const u32 v = ((u32)(((s32)(((s16)(mem_r16s(a + 0xE) % 256)))) << 8));
-        const u32 clut = (((u32)(mem_r16s(a + 0xA))) << 6) | ((mem_r16(a + 8) >> 4) & 0x3Fu);
-        mem_w32(p + 0xC, u | v | (clut << 16));
-        mem_w8(p + 3, 4);
-        mem_w32(p + 4, mem_r8(a + 4) | (mem_r8(a + 5) << 8) | (mem_r8(a + 6) << 16));
-        mem_w8(p + 7, mem_r8(a + 7) ? 0x66u : 0x64u);
-        head(p, 4);
+        if (o2_clip()) screen_sprite(o2_op_slot(ot), a, xy(0, 0));
         return a + 0x1C;
-    }
-    case 2: {
-        
-        GUEST_FRAME(f, 0x30);
-        const u32 p = take(12);
-        const u32 py = mem_r16(a + 2), px = mem_r16(a);
-        const u32 tp = ((mem_r8(a + 7) & 3u) << 5) | ((py & 0x100u) >> 4) | ((px & 0x3FFu) >> 6) | ((py & 0x200u) << 2);
-        mem_w32(FRAME_AT(f, 0x10), 0);
-        set_draw_mode(p, 0, 0, tp, 0);
-        ot_link(o2_op_slot(ot), p);
+    case 2:
+        screen_blend(o2_op_slot(ot), a);
         return a + 12;
-    }
     case 3: {
-        
-        GUEST_FRAME(f, 0x38);
         if (!o2_op_on(a, 0x18)) return a + 0x20;
-        const u32 p = take(40);
-        const bool semi = mem_r8(a + 7) != 0xFF;
-        const u32 abr = semi ? mem_r8(a + 7) : 0u;
         rect_in(0, 0x14);
         if (!o2_clip()) return a + 0x20;
-        const u32 depth = mem_r8(a + 0x1E);
-        const s32 k = depth == 0 ? 4 : depth == 1 ? 2 : ((s32)(inheritedScale));
-        s32 u0 = ((s16)(mem_r16s(a + 0xC) % 64)) * k;
-        if (mem_r16s(a + 0x14) < 0) u0 -= 1;
-        s32 v0 = mem_r16s(a + 0xE) % 256;
-        if (mem_r16s(a + 0x16) < 0) v0 -= 1;
-        const s32 wk = mem_r16s(a + 0x10) * k;
-        s32 w = wk - 1;
-        if (mem_r16s(a + 0x14) == wk) w = mem_r16s(a + 0x14);
-        s32 h = ((s32)(mem_r16(a + 0x12))) - 1;
-        if (mem_r16s(a + 0x16) == mem_r16s(a + 0x12)) h = mem_r16(a + 0x12);
-        if (((s16)(u0)) + ((s16)(w)) == 0x100) w -= 1;
-        if (((s16)(v0)) + ((s16)(h)) == 0x100) h -= 1;
-        mem_w8(p + 3, 9);
-        mem_w32(p + 4, mem_r8(a + 4) | (mem_r8(a + 5) << 8) | (mem_r8(a + 6) << 16));
-        mem_w8(p + 7, semi ? 0x2Eu : 0x2Cu);
-        const s32 u = ((s16)(u0)), vv = ((s16)(v0));
-        const u32 t0 = ((u32)(vv << 8));
-        const u32 clut = (((u32)(mem_r16s(a + 0xA))) << 6) | ((mem_r16(a + 8) >> 4) & 0x3Fu);
-        mem_w32(p + 0xC, ((u32)(u)) | t0 | (clut << 16));
-        const u32 vb = ((u32)((vv + ((s16)(h))) << 8));
-        mem_w32(p + 0x1C, ((u32)(u)) | vb);
-        const s32 ur = u + ((s16)(w));
-        mem_w32(p + 0x24, ((u32)(ur)) | vb);
-        const u32 py = mem_r16(a + 0xE), px = mem_r16(a + 0xC);
-        const u32 tp = ((mem_r8(a + 0x1E) & 3u) << 7) | ((abr & 3u) << 5) | ((py & 0x100u) >> 4) | ((px & 0x3FFu) >> 6) |
-                       ((py & 0x200u) << 2);
-        mem_w32(p + 0x14, (((u32)(ur)) | t0) | (tp << 16));
-        const u32 q = mem_r32(K_SCR);
-        const s32 qw = mem_r16s(q + 4), qh = mem_r16s(q + 6);
-        mem_w32(p + 8, xy(0, 0));
-        mem_w32(p + 0x10, xy(qw, 0));
-        mem_w32(p + 0x18, xy(0, qh));
-        mem_w32(p + 0x20, xy(qw, qh));
-        head(p, 9);
+        const u32 depth = mem_r8(a + 0x1E), q = mem_r32(K_SCR);
+        const s32 w = mem_r16s(q + 4), h = mem_r16s(q + 6);
+        screen_image(o2_op_slot(ot), a, depth == 0 ? 4 : depth == 1 ? 2 : (s32)inheritedScale,
+                     (const u32[4]){ xy(0, 0), xy(w, 0), xy(0, h), xy(w, h) });
         return a + 0x20;
     }
     case 4:
-        
         return a + 16;
     case 5:
-        
         mem_w32(mem_r32(K_Q_ADDR) + 0x3C, a);
         return a + 16;
     case 6: return o2_line_command(a, ot, e);
     case 8: o2_markers(); return 0;
     case 7: case 9: case 10: case 11:
-        
         return 0x800E11E4u;
     default:
         return call_by_address(mem_r32(0x8010AEC4u + 4 * op), "a screen command of overlay 2", a, ot, e, 0);
@@ -456,7 +333,6 @@ u32 o2_op(u32 op, u32 a, u32 ot, u32 e, u32 inheritedScale)
 void o2_markers(void)
 {
     
-    GUEST_FRAME(f, 0x40);
     const u32 ot = mem_r32(mem_r32(K_O) + 8);
     for (u32 i = 0; i < 4; ++i) {
         const u32 o = mem_r32(K_O);
@@ -472,29 +348,19 @@ void o2_markers(void)
         }
         const u32 ob = mem_r32(K_O);
         mem_w16(ob + 2 * i + 0x194, mem_r16(ob + 2 * i + 0x194) + mem_r16(ob + 2 * i + 0x19C));
-        const u32 q = mem_r32(K_Q_ADDR);
-        const u32 p = mem_r32(q + 4);
-        mem_w32(q + 4, p + 24);
-        mem_w8(p + 3, 5);
-        mem_w8(p + 7, 0x28);
-        mem_w8(p + 4, 0);
-        mem_w8(p + 5, 0);
-        mem_w8(p + 6, 0);
         const u32 o4 = mem_r32(K_O);
         const s32 ang = mem_r16s(o4 + 2 * i + 0x194);
         const u32 x = mem_r16(o4 + 4 * i + 0x184), y = mem_r16(o4 + 4 * i + 0x186);
         const u32 el = mem_r32(o4 + 0x16C);
         const u32 ex = mem_r16(el + 0x10), ey = mem_r16(el + 0x12);
         const s32 a0 = ang - 128, a1 = ang + 128;
-        mem_w16(p + 8, ((u32)(22 * rcos(a0) / 4096)) + x + ex);
-        mem_w16(p + 10, ((u32)(40 * rsin(a0) / 4096)) + y + ey);
-        mem_w16(p + 12, ((u32)(22 * rcos(a1) / 4096)) + x + ex);
-        mem_w16(p + 14, ((u32)(40 * rsin(a1) / 4096)) + y + ey);
-        mem_w16(p + 16, ((u32)(18 * rcos(a0) / 4096)) + x + ex);
-        mem_w16(p + 18, ((u32)(29 * rsin(a0) / 4096)) + y + ey);
-        mem_w16(p + 20, ((u32)(18 * rcos(a1) / 4096)) + x + ex);
-        mem_w16(p + 22, ((u32)(29 * rsin(a1) / 4096)) + y + ey);
-        ot_link(ot + 4u * ((u32)(mem_r16s(mem_r32(mem_r32(K_Q_ADDR) + 0x3C) + 0xE))), p);
+        const u32 at_x = x + ex, at_y = y + ey, run = gr_pos();
+        GsPoly *mark = dr_poly(0x28000000u);
+        dr_xy4(mark, dr_pt((u32)(22 * rcos(a0) / 4096) + at_x, (u32)(40 * rsin(a0) / 4096) + at_y),
+               dr_pt((u32)(22 * rcos(a1) / 4096) + at_x, (u32)(40 * rsin(a1) / 4096) + at_y),
+               dr_pt((u32)(18 * rcos(a0) / 4096) + at_x, (u32)(29 * rsin(a0) / 4096) + at_y),
+               dr_pt((u32)(18 * rcos(a1) / 4096) + at_x, (u32)(29 * rsin(a1) / 4096) + at_y));
+        dr_put(ot + 4u * ((u32)(mem_r16s(mem_r32(mem_r32(K_Q_ADDR) + 0x3C) + 0xE))), run);
     }
 }
 
@@ -656,21 +522,12 @@ void o2_screens_run(void)
 /* 800E2494 */
 u32 o2_screens_frame(u32 p)
 {
-    
-    GUEST_FRAME(f, 0x30);
     mem_w32(K_SCR, G_SCRATCH);
     psx_vsync(1);
-    mem_w32(mem_r32(K_Q_ADDR) + 4, p + 0xC);
-    mem_w32(FRAME_AT(f, 0x10), 0);
-    set_draw_mode(p, 0, 0, 0, 0);
-    ot_link(mem_r32(mem_r32(K_O) + 8), p);
+    mem_w32(mem_r32(K_Q_ADDR) + 4, p);
+    put_mode(mem_r32(mem_r32(K_O) + 8), 0, 0, 0);
     o2_screens_run();
-    const u32 q = mem_r32(K_Q_ADDR);
-    const u32 p2 = mem_r32(q + 4);
-    mem_w32(q + 4, p2 + 0xC);
-    mem_w32(FRAME_AT(f, 0x10), 0);
-    set_draw_mode(p2, 0, 0, 0, 0);
-    ot_link(mem_r32(mem_r32(K_O) + 8), p2);
+    put_mode(mem_r32(mem_r32(K_O) + 8), 0, 0, 0);
     o2_fades();
-    return mem_r32(mem_r32(K_Q_ADDR) + 4);
+    return p;
 }

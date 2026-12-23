@@ -1,10 +1,10 @@
 /* A picture's tables (runtime/src/gpu/draw_tables.c, draw_list.c) against a
  * plain model of what the PS1's ordering tables mean: random pictures of
- * records, packets, tables in tables and the world's waiting polygons, built
- * through the producers' own calls, must be drawn in the model's order. Then
- * the limits: full lists are counted, never written past. And the rest of
- * the front end: records of the drawing state, packets against records,
- * images between guest RAM and VRAM pixel by pixel.
+ * records, tables in tables and the world's waiting polygons, built through
+ * the producers' own calls, must be drawn in the model's order. Then the
+ * limits: full lists are counted, never written past. And the rest of the
+ * front end: records of the drawing state, images between guest RAM and VRAM
+ * pixel by pixel.
  * Built by ps2_runtime_regression.py with gpu_raster.c, draw_records.c,
  * core/mem.c and platform/ps2/gpu.c. */
 #include <assert.h>
@@ -79,8 +79,8 @@ void prof_frame(void) {}
 static uint32_t s_rnd;
 static uint32_t rnd(uint32_t n) { s_rnd = s_rnd * 1103515245u + 12345u; return (s_rnd >> 8) % n; }
 
-enum { SCREEN = 0x80010000, WORLD0 = 0x80020000, WORLD1 = 0x80030000, PACKETS = 0x80040000, LOCALS = 0x80100000 };
-static u32 s_id, s_packet;
+enum { SCREEN = 0x80010000, WORLD0 = 0x80020000, WORLD1 = 0x80030000, LOCALS = 0x80100000 };
+static u32 s_id;
 static u32 colour(void) { return ++s_id & 0xFFFFFF; }
 
 /* ---- the model: an entry is a list of things, the last linked first ---- */
@@ -119,35 +119,6 @@ static void expect(const Table *t)
     }
 }
 
-/* a packet of one to three primitives, as a menu's */
-static u32 packet(Thing *a)
-{
-    const u32 p = s_packet;
-    u32 n = 4, c = colour();
-    mem_w32(p + 4, 0x20000000u | c);
-    for (u32 i = 2; i < 5; ++i) mem_w32(p + 4 * i, i * 0x30004u);
-    a->ev[a->n++] = 0x1000000u | c;
-    if (rnd(2)) { c = colour(); mem_w32(p + 20, 0x68000000u | c); mem_w32(p + 24, 0x00100010u); n = 6; a->ev[a->n++] = 0x2000000u | c; }
-    if (rnd(4) == 0) {                                  /* a polyline: a line for each part */
-        c = colour();
-        mem_w32(p + 4 + 4 * n, 0x48000000u | c);
-        for (u32 i = 1; i < 5; ++i) mem_w32(p + 4 + 4 * (n + i), i << 16 | i * i);
-        mem_w32(p + 4 + 4 * (n + 5), 0x55555555u);
-        n += 6;
-        for (int i = 0; i < 3; ++i) a->ev[a->n++] = 0x3000000u | c;
-    }
-    mem_w32(p, n << 24 | (rnd(1 << 24)));               /* (its link is whatever was there) */
-    s_packet += 4 * (n + 1);
-    return p;
-}
-static void link_packets(u32 node)
-{
-    Thing *a = thing(node, M_EVENTS);
-    const u32 first = packet(a);
-    u32 last = first;
-    for (u32 more = rnd(3); more; --more) { const u32 p = packet(a); mem_w32(last, (mem_r32(last) & 0xFF000000u) | (p & 0xFFFFFF)); last = p; }
-    assert(display_link_chain(node, first, last));
-}
 static void link_records(u32 node)
 {
     Thing *a = thing(node, M_EVENTS);
@@ -190,7 +161,6 @@ static void picture(uint32_t seed, u32 buffer, int aircraft, int ops)
 {
     const u32 ot = buffer ? WORLD1 : WORLD0;
     s_rnd = seed;
-    s_packet = PACKETS;
     s_tables = NULL;                                    /* (the last picture's: left to the end of the test) */
     gpu_vblank();
     display_picture_begin();
@@ -204,10 +174,9 @@ static void picture(uint32_t seed, u32 buffer, int aircraft, int ops)
     for (int k = 0; k < ops; ++k) {
         const u32 e = rnd(3) ? few[rnd(4)] : rnd(4095) + 1, node = ot + 4 * e;
         switch (rnd(aircraft ? 8 : 6)) {
-        case 0: link_packets(node); break;
-        case 1: link_records(node); break;
+        case 0: case 1: link_records(node); break;
         case 2: link_records(ot); break;                               /* the HUD's entry */
-        case 3: link_packets(rnd(4) ? ot : SCREEN + 4 * rnd(8)); break;  /* or the screen's own table */
+        case 3: link_records(rnd(4) ? ot : SCREEN + 4 * rnd(8)); break;  /* or the screen's own table */
         default: if (e > 1 && e < 4095) waiting(ot, e - 1, 0); break;
         case 7: {                                                      /* a table of 1 to 64 entries, perhaps never linked */
             const u32 n = 1 + rnd(64), at = local;
@@ -215,8 +184,7 @@ static void picture(uint32_t seed, u32 buffer, int aircraft, int ops)
             draw_table_open(at, n); Table *t = table_new(at, n);
             const int polys = e > 1 && e < 4095, lost = !polys && rnd(8) == 0;
             for (u32 i = rnd(12); i; --i) switch (rnd(3)) {
-            case 0: link_records(at + 4 * rnd(n)); break;
-            case 1: link_packets(at + 4 * rnd(n)); break;
+            case 0: case 1: link_records(at + 4 * rnd(n)); break;
             case 2: if (polys) waiting(ot, e - 1, at + 4 * rnd(n)); break;
             }
             if (lost) break;
@@ -257,7 +225,7 @@ static void orders(void)
         events += s_n[0];
     }
     assert(!g_dl_lost && !g_gr_lost && g_dl_pictures == 3 * 400 + 80 && !s_logs);
-    assert(g_dl_items[DI_RECORDS] && g_dl_items[DI_PACKETS] && g_dl_items[DI_TABLE]);
+    assert(g_dl_items[DI_RECORDS] && g_dl_items[DI_TABLE]);
     printf("tables: 1200 pictures, %ld events in the model's order\n", events);
 }
 
@@ -265,22 +233,23 @@ static void limits(void)
 {
     /* what no table has is not linked; a table opened again is empty */
     display_picture_begin();
-    assert(!display_link_chain(SCREEN, PACKETS, PACKETS) && !display_link_records(WORLD0 + 4, 0) && !display_link_table(SCREEN, WORLD0));
+    assert(!display_link_records(SCREEN, 0) && !display_link_records(WORLD0 + 4, 0) && !display_link_table(SCREEN, WORLD0));
     draw_world_open(WORLD0);
     draw_table_open(LOCALS, 16);
     assert(display_link_records(WORLD0 + 4, 0) && !display_link_table(WORLD0 + 4, LOCALS + 64));
-    mem_w32(PACKETS, 0x01000000u); mem_w32(PACKETS + 4, 0xE6000000u);
-    assert(display_link_chain(LOCALS + 60, PACKETS, PACKETS) && s_dl.live == 1);
+    dr_state(0xE6000000u);
+    assert(display_link_records(LOCALS + 60, 0) && s_dl.live == 1);
     draw_table_open(LOCALS, 16);
     assert(!s_dl.live && s_dl.tables == 1 && !s_dl.head[s_dl.table[0].at + 15]);
     draw_table_open(LOCALS, 8);                         /* (and one of another size) */
-    assert(s_dl.tables == 1 && s_dl.table[0].n == 8 && !display_link_chain(LOCALS + 32, PACKETS, PACKETS));
+    assert(s_dl.tables == 1 && s_dl.table[0].n == 8 && !display_link_records(LOCALS + 32, 0));
     display_list_close();
     assert(!display_link_records(WORLD0 + 4, 0) && display_link_records(LOCALS, 0));
     /* full: what does not fit is counted, the rest drawn */
     display_picture_begin();
     draw_world_open(WORLD0);
-    for (uint32_t k = 0; k < DL_ITEMS + 10; ++k) assert(display_link_chain(WORLD0 + 4 * (1 + k % 4000), PACKETS, PACKETS));
+    dr_state(0xE6000000u);
+    for (uint32_t k = 0; k < DL_ITEMS + 10; ++k) assert(display_link_records(WORLD0 + 4 * (1 + k % 4000), 0));
     assert(g_dl_lost == 10 && s_dl.n == DL_ITEMS);
     for (uint32_t k = 0; k < DL_TABLES + 3; ++k) draw_table_open(LOCALS + 4 * k, 1);
     assert(g_dl_lost == 13 && s_dl.tables == DL_TABLES);
@@ -321,36 +290,26 @@ static void states(void)
     }
 }
 
-/* one packet of everything against the same as records, to the pixel */
-static void packets(void)
+/* one record of everything through the software rasteriser: the picture's hash
+ * (as the same primitives came out of a PS1 packet, while there were any) */
+static void kinds(void)
 {
-    static uint16_t expected[VRAM_W * VRAM_H];
     s_drop = 1;
-    for (int way = 0; way < 2; ++way) {
-        memset(g_vram, 0x11, sizeof g_vram);
-        const uint32_t start = gr_pos();
-        dr_state(0xE3000000u); dr_state(0xE4000000u | 511u << 10 | 1023u); dr_state(0xE5000000u); dr_state(0xE6000000u);
-        static const uint32_t w[] = { 0x600000ff, 0x00030003, 0x00110017, 0xE6000001, 0x5E0000ff, 0x00010001, 0x00ff00, 0x00160001, 0xff0000, 0x00160016, 0xffffff, 0x00010016, 0x55555555,
-            0x4800ff00, 0x00090003, 0x00090013, 0x000e0002, 0x50005000, 0xE6000002, 0x20ff7090, 0x00080008, 0x00100020, 0x001f0012, 0x00000000, 0x68123456, 0x00300030,
-            0x80000000, 0x00000000, 0x00400040, 0x00200020, 0xA0000000, 0x00500005, 0x00010003, 0x11112222, 0xeeee3333, 0x01000000, 0x02204060, 0x00800080, 0x00100010, 0xE6000000 };
-        if (!way) {
-            dr_rect(w[0], w[1], w[2]); dr_state(w[3]);
-            dr_line(w[4], w[5], w[6], w[7]); dr_line(0x5E000000u | w[6], w[7], w[8], w[9]); dr_line(0x5E000000u | w[8], w[9], w[10], w[11]);
-            dr_line(w[13], w[14], 0, w[15]); dr_line(w[13], w[15], 0, w[16]); dr_state(w[18]);
-            dr_xy3(dr_poly(w[19]), w[20], w[21], w[22]); dr_rect(w[24], w[25], 0); dr_copy(w[27], w[28], w[29]);
-            memcpy(dr_upload(w[31], w[32]), &w[33], 8);
-            GsRec *f = gr_add(); f->kind = GR_FILL; f->transfer = (GsTransfer){ .color = w[36] & 0xFFFFFF, .dest = w[37], .size = w[38] };
-            dr_state(w[39]);
-            gpu_draw_now(start);
-            memcpy(expected, g_vram, sizeof expected);
-        } else {
-            gpu_draw_now(start);
-            const u32 p = 0x801FFFC0u;                  /* (across the end of guest RAM) */
-            for (u32 i = 0; i < AC3_COUNT(w); ++i) { const uint32_t v = w[i]; memcpy(g_ram + ((p + 4 + 4 * i) & 0x1FFFFC), &v, 4); }
-            draw_packet(p, AC3_COUNT(w));
-            assert(!memcmp(expected, g_vram, sizeof expected) && g_vram[80 * 1024 + 7] == 0x3333 && g_soft_draws[2] >= 10);
-        }
-    }
+    memset(g_vram, 0x11, sizeof g_vram);
+    const uint32_t start = gr_pos();
+    dr_state(0xE3000000u); dr_state(0xE4000000u | 511u << 10 | 1023u); dr_state(0xE5000000u); dr_state(0xE6000000u);
+    dr_rect(0x600000ffu, 0x00030003, 0x00110017); dr_state(0xE6000001u);
+    dr_line(0x5E0000ffu, 0x00010001, 0x00ff00, 0x00160001); dr_line(0x5E00ff00u, 0x00160001, 0xff0000, 0x00160016); dr_line(0x5Eff0000u, 0x00160016, 0xffffff, 0x00010016);
+    dr_line(0x4800ff00u, 0x00090003, 0, 0x00090013); dr_line(0x4800ff00u, 0x00090013, 0, 0x000e0002); dr_state(0xE6000002u);
+    dr_xy3(dr_poly(0x20ff7090u), 0x00080008, 0x00100020, 0x001f0012); dr_rect(0x68123456u, 0x00300030, 0); dr_copy(0, 0x00400040, 0x00200020);
+    uint32_t *up = dr_upload(0x00500005, 0x00010003); up[0] = 0x11112222; up[1] = 0xeeee3333;
+    GsRec *f = gr_add(); f->kind = GR_FILL; f->transfer = (GsTransfer){ .color = 0x204060, .dest = 0x00800080, .size = 0x00100010 };
+    dr_state(0xE6000000u);
+    gpu_draw_now(start);
+    uint32_t hash = 2166136261u;
+    for (uint32_t i = 0; i < VRAM_W * VRAM_H; ++i) hash = (hash ^ g_vram[i]) * 16777619u;
+    printf("records: hash %08X\n", hash);
+    assert(hash == 0x090678B5u && g_vram[80 * 1024 + 7] == 0x3333 && g_soft_draws[2] >= 5);
     s_drop = 0;
 }
 
@@ -404,7 +363,7 @@ int main(void)
     orders();
     limits();
     states();
-    packets();
+    kinds();
     images();
     puts("front end: limits, drawing state, packets and images as they should be");
     return 0;

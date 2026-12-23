@@ -20,7 +20,6 @@
 #include "logic/port.h"
 #include "model_polygons.h"
 
-int g_model_native_list = 1;                     /* 0 (native_batch +2097152): the translation */
 u32 g_model_lit, g_model_lit_kept;               /* corners lit, and found lit */
 
 /* ---- colours ---- */
@@ -91,17 +90,17 @@ static inline u32 cued(u32 colour, const s32 far[3], s32 by)
 typedef struct { u32 table, packet, list, shift; u32 xy[165]; u16 z[165]; } ModelWork;
 _Static_assert(offsetof(ModelWork, xy) == 16 && offsetof(ModelWork, z) == 676, "the original's work area");
 
-static __attribute__((always_inline)) inline int native_list(u32 work, const bool quad, const u32 path)
+static __attribute__((always_inline)) inline void native_list(u32 work, const bool quad, const u32 path)
 {
     const ModelWork *const w = (const ModelWork *)mem_ptr(work, 1020);
-    if (!w || (work & 3)) return 0;
+    if (!w || (work & 3)) return;
     const u32 stride = path == Lit ? 6 : quad ? 9 : 8;                /* words */
     const u32 *const head = (const u32 *)mem_ptr(w->list, 4);
-    if (!head) return 0;
+    if (!head) return;
     const s32 count = (s32)head[0];
-    if (count <= 0) return 1;
+    if (count <= 0) return;
     const u32 *p = (const u32 *)mem_ptr(w->list + 4, (u32)count * stride * 4);
-    if (!p || (w->list & 3) || count > 0xFFFF) return 0;
+    if (!p || (w->list & 3) || count > 0xFFFF) return;
     const u32 shift = w->shift & 31u;
     const u32 corners = quad ? 4 : 3, words = quad ? 12 : 9;
     const s32 centre = path == Stored ? 0 : mem_r16s(work + K_CENTER_DEPTH) - (path == DepthCued ? 4 : 0);
@@ -111,7 +110,7 @@ static __attribute__((always_inline)) inline int native_list(u32 work, const boo
     if (path == Lit) {
         const u32 at = mem_r32(work + K_NORMALS);
         normals = (const u32 *)mem_ptr(at, 8 * 256);
-        if (!normals) return 0;
+        if (!normals) return;
         if (at != s_lit_normals) { model_lights_forget(); s_lit_normals = at; }
         lights_read(&lights);
     }
@@ -123,7 +122,7 @@ static __attribute__((always_inline)) inline int native_list(u32 work, const boo
     for (s32 i = 0; i < count; ++i, p += stride) {
         const u32 index = p[1];
         const u32 v[4] = { index & 255u, index >> 8 & 255u, quad ? index >> 16 & 255u : index >> 16, index >> 24 };
-        if (__builtin_expect(v[0] >= 165 || v[1] >= 165 || v[2] >= 165 || (quad && v[3] >= 165), 0)) return i ? -i : 0;
+        if (__builtin_expect(v[0] >= 165 || v[1] >= 165 || v[2] >= 165 || (quad && v[3] >= 165), 0)) continue;   /* (past the work area: no model has one) */
         u16 f[4] = { g_model_frac[v[0]], g_model_frac[v[1]], g_model_frac[v[2]], g_model_frac[v[3]] };
         const u32 a = w->xy[v[0]], b = w->xy[v[1]], c = w->xy[v[2]], d = quad ? w->xy[v[3]] : 0;
         if (model_area(a, b, c, f[0], f[1], f[2]) <= 0 && (!quad || model_area(d, b, c, f[3], f[1], f[2]) >= 0)) continue;
@@ -144,7 +143,7 @@ static __attribute__((always_inline)) inline int native_list(u32 work, const boo
 
         u32 out[12];
         ModelPoly *const m = path == Stored ? NULL : model_poly_next();
-        if (path != Stored && !m) return 1;                           /* (the list is full: counted there) */
+        if (path != Stored && !m) return;                             /* (the list is full: counted there) */
         u32 *const o = m ? m->w : out;
         o[1] = a; o[4] = b; o[7] = c;
         const u32 *const uv = p + (path == Lit ? 3 : quad ? 6 : 5);
@@ -186,21 +185,17 @@ static __attribute__((always_inline)) inline int native_list(u32 work, const boo
             m->local = (u8)(19 + slot);                               /* (the local table's centre is entry 19) */
         }
     }
-    return 1;
 }
 
-/* 1: the whole list is drawn; 0: nothing of it (the caller's way); -n: its
- * first n polygons are (an index past the work area: the rest is the
- * caller's). */
-int model_native_list(u32 work, bool quad, u32 path)
+/* the polygons of the list at work + 8, coloured by path */
+void model_native_list(u32 work, bool quad, u32 path)
 {
-    if (!g_model_native_list || !g_native_polys || !gte_fast_on || !g_model_subpixel_cull) return 0;
     switch (path * 2 + quad) {
-    case Stored * 2:        return native_list(work, false, Stored);
-    case Stored * 2 + 1:    return native_list(work, true, Stored);
-    case DepthCued * 2:     return native_list(work, false, DepthCued);
-    case DepthCued * 2 + 1: return native_list(work, true, DepthCued);
-    case Lit * 2:           return native_list(work, false, Lit);
-    default:                return native_list(work, true, Lit);
+    case Stored * 2:        native_list(work, false, Stored); break;
+    case Stored * 2 + 1:    native_list(work, true, Stored); break;
+    case DepthCued * 2:     native_list(work, false, DepthCued); break;
+    case DepthCued * 2 + 1: native_list(work, true, DepthCued); break;
+    case Lit * 2:           native_list(work, false, Lit); break;
+    default:                native_list(work, true, Lit); break;
     }
 }

@@ -97,6 +97,46 @@ AC3_INLINE void dr_state(u32 word)
     r->kind = GR_STATE;
     r->state = gs_state_decode(word);
 }
+/* the page and blend word of E1 (libgpu's SetDrawMode): dither and "draws
+ * into the picture shown" are its flags */
+AC3_INLINE void dr_mode(u32 dither, u32 display, u32 page)
+{
+    dr_state(0xE1000000u | (page & 0x9FFu) | (display ? 0x200u : 0u) | (dither ? 0x400u : 0u));
+}
+/* a texture page's word from a place in it, its depth (0-2: 4, 8, 16 bits) and blend; a palette's from its place */
+AC3_INLINE u32 dr_page(u32 x, u32 y, u32 depth, u32 blend)
+{
+    return (depth & 3u) << 7 | (blend & 3u) << 5 | (y & 0x100u) >> 4 | (x & 0x3FFu) >> 6 | (y & 0x200u) << 2;
+}
+AC3_INLINE u32 dr_clut(u32 x, u32 y) { return y << 6 | (x >> 4 & 0x3Fu); }
+/* the area drawn into (libgpu's SetDrawArea; rect: four halfwords) */
+AC3_INLINE void dr_area(s32 x, s32 y, s32 w, s32 h)
+{
+    const s32 x1 = AC3_MIN(AC3_MAX(x + w - 1, 0), 1023), y1 = AC3_MIN(AC3_MAX(y + h - 1, 0), 511);
+    x = AC3_MIN(AC3_MAX(x, 0), 1023); y = AC3_MIN(AC3_MAX(y, 0), 511);
+    dr_state(0xE3000000u | (u32)y << 10 | (u32)x);
+    dr_state(0xE4000000u | (u32)y1 << 10 | (u32)x1);
+}
+AC3_INLINE void dr_area_at(u32 rect) { dr_area(mem_r16s(rect), mem_r16s(rect + 2), mem_r16s(rect + 4), mem_r16s(rect + 6)); }
+/* a textured rectangle; uv_clut: v << 8 | u with the palette above */
+AC3_INLINE void dr_sprite(u32 word, u32 xy, u32 uv_clut, u32 wh)
+{
+    GsRect *t = dr_rect(word, xy, wh);
+    t->uv = (u16)uv_clut; t->clut = (u16)(uv_clut >> 16);
+}
+AC3_INLINE u32 dr_uv(u32 u, u32 v) { return (u & 255u) | (v & 255u) << 8; }
+AC3_INLINE void dr_corners(GsPoly *q, u32 x0, u32 y0, u32 x1, u32 y1) { dr_xy4(q, dr_pt(x0, y0), dr_pt(x1, y0), dr_pt(x0, y1), dr_pt(x1, y1)); }
+/* an image: texels u0..u1, v0..v1 at the corners */
+AC3_INLINE void dr_image(GsPoly *q, u32 u0, u32 v0, u32 u1, u32 v1, u32 clut, u32 page)
+{
+    dr_tex(q, dr_uv(u0, v0) | clut << 16, dr_uv(u1, v0) | page << 16, dr_uv(u0, v1), dr_uv(u1, v1));
+}
+/* three bytes of the game's as a colour; a grey */
+AC3_INLINE u32 dr_rgb_at(u32 at) { return mem_r8(at) | mem_r8(at + 1) << 8 | mem_r8(at + 2) << 16; }
+AC3_INLINE u32 dr_grey(u32 v) { return (v & 255u) * 0x010101u; }
+/* a point as the game keeps it: two halfwords */
+AC3_INLINE u32 dr_pt_at(u32 at) { return mem_r16(at) | mem_r16(at + 2) << 16; }
+AC3_INLINE void dr_put(u32 ot, u32 run) { display_link_records(ot, run); }
 AC3_INLINE void dr_copy(u32 source, u32 dest, u32 size)
 {
     GsRec *r = gr_add();

@@ -101,9 +101,8 @@ u32 terrain_draw_tiles(u32 tiles, u32 models, u32 work)
      * PS2 vertex paths. Use the fixed-point fractions on this port. */
     /* native: whole tiles past the subdivision depth go to VU1 (far_terrain.c) */
     extern int g_second_view;
-    const int near_vu = (gte_terrain_tag || g_second_view) && g_native_polys && gte_fast_on && near_vu_begin();
+    const int near_vu = (gte_terrain_tag || g_second_view) && near_vu_begin();
     const s32 proj_h = (s32)read_geom_screen();
-    const bool native = g_native_polys && gte_fast_on;
     const s32 translation[3] = { mem_r32s(work + 20), mem_r32s(work + 24), mem_r32s(work + 28) };
     s32 turn[9];
     for (u32 i = 0; i < 9; ++i) { const u32 w = gte_cfc2(i >> 1); turn[i] = (s16)(i & 1 ? w >> 16 : w); }
@@ -121,7 +120,7 @@ u32 terrain_draw_tiles(u32 tiles, u32 models, u32 work)
         const s32 tx = (s16)xy, ty = (s16)(xy >> 16), tz = (s16)zw;
         const u32 column = (flags >> 16) & 31u;
         const u32 originZ = (u32)(translation[2] + (s32)(((s64)(turn[6] * tx) + (turn[7] * ty) + (turn[8] * tz)) >> 12));
-        if (native && (s32)originZ >= g_terrain_near_cut) {
+        if ((s32)originZ >= g_terrain_near_cut) {
             skip_corner(column);
             continue;
         }

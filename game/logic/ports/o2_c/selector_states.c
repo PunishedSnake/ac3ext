@@ -2,7 +2,7 @@
  * ports/o2_c/selector_states.c - translated from upstream AC3-decomp engine/sim/game/ports/o2_c/selector_states.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
-#include "logic/port.h"
+#include "logic/screen_draw.h"
 
 #define K_MENU (0x80112DC4u)
 #define K_SELECTOR (0x80112E10u)
@@ -11,18 +11,8 @@
 /* 800F9CF0 */
 u32 o2_selector_description(void)
 {
-    
-    GUEST_FRAME(frame, 32);
-    u32 menu = mem_r32(K_MENU);
-    const u32 packet = mem_r32(menu + 0x274);
-    mem_w16(packet + 12, 132); mem_w16(packet + 14, 318); mem_w16(packet + 10, 29);
-    mem_w8(packet + 3, 3);
-    for (u32 channel = 0; channel < 3; ++channel) mem_w8(packet + 4 + channel, 0);
-    mem_w8(packet + 7, 0x60); mem_w16(packet + 8, 0);
-    menu = mem_r32(K_MENU);
-    const u32 ot = mem_r32(menu + 8);
-    ot_link_chain(ot, packet, packet);
-    mem_w32(menu + 0x274, packet + 16);
+    const u32 menu = mem_r32(K_MENU);
+    put_box(mem_r32(menu + 8), 0x60000000u, dr_pt(0, 29), dr_pt(132, 318));
     s32 aircraft = mem_r16s(menu + 0x1E0 + 2 * mem_r32(menu + 0xC0));
     if (aircraft <= 0) aircraft = 1;
     if (aircraft >= 37) aircraft = 36;

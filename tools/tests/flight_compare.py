@@ -8,9 +8,8 @@ working tree as two host libraries, runs both on from the same RAM images
 with the same buttons, and compares every primitive of every picture in
 order: its words, the drawing state it meets, the sub-pixel fractions and
 depths the renderer finds for its corners (tools/tests/flight_compare/
-driver.c). The working tree is run three ways: as it flies, with terrain and
-models on the renderer's own paths (not compared), and without the native
-build's projection. --fuzz: the same with random skies, weather and effects, which no
+driver.c). Both run twice: as they fly, and with the PS1's projection
+(whole pixels; builds that still had them then write packets). --fuzz: the same with random skies, weather and effects, which no
 one mission has together. --units: each effect's producer called on random
 state, both ways.
 
@@ -19,6 +18,7 @@ writes them as RAM_<field>.BIN): game data, kept out of the repository.
 """
 import argparse
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -32,24 +32,15 @@ INCLUDES = ["-Igame", "-Igame/include", "-Iruntime/include"]
 FLAGS = ["-std=gnu11", "-O1", "-g", "-fPIC", "-w", "-ffunction-sections", "-fdata-sections", "-fno-strict-aliasing"]
 
 
-def packet_notes(tree):
-    """The notes that travel beside a packet are found through small tables:
-    two packets can take each other's, and one of an older picture at the
-    same address can be found again. A draw record carries its own. For the
-    comparison no two packets share a slot, and nothing outlives its picture."""
-    path = tree / "game/platform/gte/gte_native.c"
-    text = path.read_text()
-    for old, new in (("#define PKT_BITS 14", "#define PKT_BITS 19"),
-                     ("#define GUEST_NOTES 2048", "#define GUEST_NOTES 524288"),
-                     ("(a >> 4) & (GUEST_NOTES - 1)", "(a >> 2) & (GUEST_NOTES - 1)")):
-        if old not in text:
-            sys.exit(f"{path}: no \"{old}\" (tools/tests/flight_compare.py)")
-        text = text.replace(old, new)
-    path.write_text(text + "\nvoid gte_notes_clear(void) { memset(s_pkt_frac, 0, sizeof s_pkt_frac); memset(s_guest_note, 0, sizeof s_guest_note); }\n")
+def native_polygons(tree):
+    """The game's own stand-ins for the renderer's two ways in are left out:
+    the driver has them (driver.c)."""
+    path = tree / "game/logic/game_vars.c"
+    path.write_text(re.sub(r"__attribute__\(\(weak\)\) void display_native_(?:poly|local)\(.*?\n?\{.*?\}\n", "", path.read_text(), flags=re.S))
 
 
 def build(tree, out, cc, extra):
-    packet_notes(tree)
+    native_polygons(tree)
     objects = out.with_suffix(".o.d")
     objects.mkdir()
     sources = [s for s in sorted((tree / "game").rglob("*.c"))
@@ -74,7 +65,7 @@ def main():
     p.add_argument("--pictures", type=int, default=300, help="for each image and way (default 300)")
     p.add_argument("--fuzz", type=int, default=8, metavar="N", help="random environments (default 8)")
     p.add_argument("--units", type=int, default=1000, metavar="N", help="calls of each producer (default 1000)")
-    p.add_argument("--way", type=int, choices=(1, 2, 3), help="only one of the three ways (3 for menus: the sub-pixel notes mean nothing there)")
+    p.add_argument("--way", type=int, choices=(1, 2), help="only one of the two ways (2 for menus: the sub-pixel notes mean nothing there)")
     p.add_argument("--sanitize", action="store_true", help="the working tree with AddressSanitizer and UBSan")
     args = p.parse_args()
     cc = os.environ.get("CC", "gcc").split()
@@ -108,7 +99,7 @@ def main():
                   f"{len(lines)} producers the same" if not done.returncode else "\n" + done.stdout)
 
         # (NATIVE, FAST: driver.c)
-        ways = (("all of it", ["0", "1"]), ("terrain and models native", ["1", "1"]), ("the PS1's projection", ["0", "0"]))
+        ways = (("as it flies", ["1", "1"]), ("the PS1's projection", ["0", "0"]))
         for title, flags in ways[args.way - 1:args.way] if args.way else ways:
             run(title, "pictures", flags, args.pictures, 1, images)
         for n in range(args.fuzz):

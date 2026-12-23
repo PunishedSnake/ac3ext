@@ -24,7 +24,6 @@ static void *test_resize(void *p, size_t n)
 }
 #define WALK_TRACE(...) ((void)0)
 #define ZONE(z) ((void)0)
-static void draw_packet(uint32_t addr, uint32_t n) { abort(); }
 static void draw_records(uint32_t start, uint32_t count) { abort(); }
 static void submit_shape(const GsRec *r) { abort(); }
 void gte_subpixel_frame(void) {}

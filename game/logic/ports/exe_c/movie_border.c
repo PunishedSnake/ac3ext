@@ -2,7 +2,7 @@
  * ports/exe_c/movie_border.c - translated from upstream AC3-decomp engine/sim/game/ports/exe_c/movie_border.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
-#include "logic/port.h"
+#include "logic/screen_draw.h"
 
 #define K_NOISE (0x800C78F0u)
 #define K_SHAPES (0x800C7990u)
@@ -43,17 +43,11 @@ u32 movie_draw_border(u32 packet, u32 head)
         }
     }
     void quad(u32 edgeTop, u32 edgeBottom, u32 innerTop, u32 innerBottom, bool cap) {
-        mem_w32(packet + 8, edgeTop);
-        mem_w32(packet + 24, edgeBottom);
-        mem_w32(packet + 4, K_BRIGHT);
-        mem_w32(packet + 12, cap ? K_CAP_COLOR : K_DARK);
-        mem_w32(packet + 20, cap ? K_BRIGHT : 0xFFFFFFu);
-        mem_w32(packet + 28, cap ? K_CAP_COLOR : K_DARK);
-        mem_w32(packet + 16, innerTop);
-        mem_w32(packet + 32, innerBottom);
-        mem_w32(packet, 0x08000000u);
-        ot_link(head, packet);
-        packet += 36;
+        const u32 run = gr_pos();
+        GsPoly *q = dr_poly(K_BRIGHT);
+        dr_rgb4(q, cap ? K_CAP_COLOR : K_DARK, cap ? K_BRIGHT : 0xFFFFFFu, cap ? K_CAP_COLOR : K_DARK);
+        dr_xy4(q, edgeTop, innerTop, edgeBottom, innerBottom);
+        dr_put(head, run);
     }
     for (u32 edge = 0; edge < 4; ++edge) {
         const u32 base = widths + 38 * edge;
@@ -86,8 +80,6 @@ u32 movie_draw_border(u32 packet, u32 head)
             }
         }
     }
-    mem_w8(packet + 3, 1);
-    mem_w32(packet + 4, 0xE1000240u);
-    ot_link_chain(head, packet, packet);
-    return packet + 8;
+    put_mode(head, 0, 1, 0x40);
+    return packet;
 }

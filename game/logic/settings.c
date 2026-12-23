@@ -11,7 +11,6 @@
 static const char *const k_off_on[] = { "OFF", "ON" };
 static const char *const k_screen[] = { "4:3", "16:9" };
 static const char *const k_lines[] = { "240 LINES", "480 LINES" };
-static const char *const k_vertices[] = { "PS1", "EXACT" };   /* (the small font has no hyphen) */
 static const char *const k_output[] = { "480I", "480P", "1080I" };
 static const char *const k_textures[] = { "PS1", "CORRECT" };
 static const char *const k_edge[] = { "POP IN", "FADE" };
@@ -39,7 +38,6 @@ const s32 k_hud_squeeze[3] = { 0xC000, 0xD000, 0x10000 };
 const SettingInfo k_settings[SETTING_COUNT] = {
     [SET_WIDESCREEN]    = { "SCREEN",        "widescreen",    PAGE_DISPLAY, 2, 0, k_screen },
     [SET_HIRES]         = { "RESOLUTION",    "hires",         PAGE_DISPLAY, 2, 1, k_lines },
-    [SET_SUBPIXEL]      = { "VERTICES",      "subpixel",      PAGE_DISPLAY, 2, 1, k_vertices },
     [SET_ZBUFFER]       = { "DEPTH BUFFER",  "zbuffer",       PAGE_DISPLAY, 2, 1, k_off_on },
     [SET_PERSPECTIVE]   = { "TEXTURES",      "perspective",   PAGE_DISPLAY, 2, 1, k_textures },
     [SET_DITHER]        = { "DITHER",        "dither",        PAGE_DISPLAY, 2, 1, k_off_on },

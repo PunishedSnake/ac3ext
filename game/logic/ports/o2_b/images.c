@@ -2,7 +2,7 @@
  * ports/o2_b/images.c - translated from upstream AC3-decomp engine/sim/game/ports/o2_b/images.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
-#include "logic/port.h"
+#include "logic/screen_draw.h"
 
 #define K_IMAGE (0x80112DFCu)
 
@@ -37,37 +37,6 @@ static void copy_rect(u32 dst, u32 src)
     mem_w32(dst, xy); mem_w32(dst + 4, wh);
 }
 
-static void link_uploads(u32 ot, u32 first, u32 end)
-{
-    if (first != end) ot_link_chain(ot, first, end - K_UPLOAD_BYTES);
-}
-
-/* 800EC340 */
-void o2_image_quads_init(void)
-{
-    
-    for (u32 buffer = 0; buffer < 2; ++buffer) {
-        for (s32 i = 0; i < mem_r32s(mem_r32(K_IMAGE) + K_QUAD_COUNT); ++i) {
-            const u32 image = mem_r32(K_IMAGE);
-            const u32 index = ((u32)(i));
-            const u32 packet = image + 12 + buffer * 160 + index * K_QUAD_BYTES;
-            const u32 rect = image + K_SCREEN_RECTS + 8 * index;
-            const u32 uv = image + K_UV_RECTS + 8 * index;
-            mem_w8(packet + 3, 9); mem_w8(packet + 7, 0x2C);
-            for (u32 point = 0; point < 4; ++point) {
-                mem_w16(packet + 8 + 8 * point, mem_r16(rect) + ((point & 1) ? mem_r16(rect + 4) : 0));
-                mem_w16(packet + 10 + 8 * point, mem_r16(rect + 2) + ((point & 2) ? mem_r16(rect + 6) : 0));
-                mem_w8(packet + 12 + 8 * point, mem_r8(uv) + ((point & 1) ? mem_r8(uv + 4) : 0));
-                mem_w8(packet + 13 + 8 * point, mem_r8(uv + 2) + ((point & 2) ? mem_r8(uv + 6) : 0));
-            }
-            for (u32 channel = 0; channel < 3; ++channel) mem_w8(packet + 4 + channel, 0x80);
-            mem_w16(packet + 22, 0x9E);
-            const u32 palette = mem_r32(K_IMAGE) + K_PALETTE_RECT;
-            mem_w16(packet + 14, (mem_r16(palette + 2) << 6) | ((mem_r16(palette) >> 4) & 0x3F));
-        }
-    }
-}
-
 /* 800EC4EC */
 void o2_image_layout(u32 imageRect, u32 uvRects, u32 paletteRect, u32 screenRects, s32 count)
 {
@@ -93,7 +62,6 @@ void o2_image_layout(u32 imageRect, u32 uvRects, u32 paletteRect, u32 screenRect
     mem_w16(ready + K_TILE_WIDTH, 4); mem_w16(ready + K_TILE_HEIGHT, 4);
     mem_w32(ready + K_TICK, 0);
     mem_w16(ready + 8, 4); mem_w16(ready + 10, 0);
-    o2_image_quads_init();
     const u32 state = mem_r32(K_IMAGE);
     mem_w32(state + K_EXTRA_SCHEDULE, 0); mem_w32(state + K_FRAME_COUNT, 0);
 }
@@ -127,10 +95,8 @@ u32 o2_image_buffers(void)
 {
     
     const u32 image = mem_r32(K_IMAGE), scene = mem_r32(G_SCENE);
-    mem_w32(image + K_QUAD_CURSOR, image + 12 + 160 * mem_r32(scene + 4));
-    const u32 uploads = image + 448 + 26112 * mem_r32(scene + 4);
-    mem_w32(image + K_UPLOAD_CURSOR, uploads);
-    return uploads;
+    (void)image; (void)scene;
+    return 0;
 }
 
 /* 800EC880 */
@@ -147,8 +113,7 @@ u32 o2_image_upload_due(u32 ot)
         unported(0x800EC92Cu, "overflowing image-update division");
     const s32 elapsed = ticks / divisor;
     mem_w32(image + K_SCHEDULE_ENTRY, schedule + 4 + 12 * ((u32)(mem_r16s(image + 10))));
-    const u32 first = mem_r32(image + K_UPLOAD_CURSOR);
-    u32 cursor = first;
+    const u32 run = gr_pos();
     while (elapsed >= mem_r32s(mem_r32(image + K_SCHEDULE_ENTRY) + 4)) {
         const u32 update = mem_r32(image + K_SCHEDULE_ENTRY);
         const s32 count = mem_r32s(update);
@@ -158,30 +123,19 @@ u32 o2_image_upload_due(u32 ot)
             if (!columns) unported(0x800EC9C4u, "zero image tile columns");
             const u32 x = ((u32)(mem_r16s(image + K_IMAGE_RECT) + 4 * (tile % columns)));
             const u32 y = ((u32)(mem_r16s(image + K_IMAGE_RECT + 2) + 8 * (tile / columns)));
-            mem_w16(cursor + 8, x); mem_w16(cursor + 10, y);
-            mem_w16(cursor + K_UPLOAD_BYTES + 8, x); mem_w16(cursor + K_UPLOAD_BYTES + 10, y + 4);
             const u32 tileData = mem_r32(mem_r32(mem_r32(K_IMAGE) + K_TILES) + 516 + 4 * ((u32)(mem_r16s(list))));
-            for (u32 half = 0; half < 2; ++half) {
-                mem_w32(cursor, 0x0C000000u | (((cursor << 8) + 0x3400u) >> 8));
-                mem_w32(cursor + 4, 0xA0000000u);
-                mem_w32(cursor + 12, 0x00040004u);
-                mem_w32(cursor + 48, 0x01000000u);
-                for (u32 word = 0; word < 8; ++word)
-                    mem_w32(cursor + 16 + 4 * word, mem_r32(tileData + half * 32 + 4 * word));
-                cursor += K_UPLOAD_BYTES;
-            }
+            uint32_t *to = dr_upload(dr_pt(x, y), dr_pt(4, 8));
+            for (u32 word = 0; to && word < 16; ++word) to[word] = mem_r32(tileData + 4 * word);
         }
         mem_w16(image + 10, mem_r16(image + 10) + 1);
         mem_w32(image + K_SCHEDULE_ENTRY, mem_r32(image + K_SCHEDULE) + 4 + 12 * ((u32)(mem_r16s(image + 10))));
         mem_w32(image, 1 - mem_r32(image));
         if (mem_r16s(image + 10) >= mem_r32s(mem_r32(image + K_SCHEDULE))) {
-            link_uploads(ot, first, cursor);
-            if (cursor != first) mem_w32(image + K_UPLOAD_CURSOR, cursor);
+            dr_put(ot, run);
             return 1;
         }
     }
-    link_uploads(ot, first, cursor);
-    if (cursor != first) mem_w32(image + K_UPLOAD_CURSOR, cursor);
+    dr_put(ot, run);
     return 0;
 }
 
@@ -189,15 +143,16 @@ u32 o2_image_upload_due(u32 ot)
 u32 o2_image_draw(u32 ot)
 {
     
-    const u32 image = mem_r32(K_IMAGE);
-    u32 result = mem_r32(image + K_QUAD_COUNT);
+    const u32 image = mem_r32(K_IMAGE), palette = image + K_PALETTE_RECT;
     for (s32 i = 0; i < mem_r32s(image + K_QUAD_COUNT); ++i) {
-        const u32 packet = mem_r32(image + K_QUAD_CURSOR);
-        ot_link(ot, packet);
-        result = mem_r32(image + K_QUAD_CURSOR) + K_QUAD_BYTES;
-        mem_w32(image + K_QUAD_CURSOR, result);
+        const u32 at = image + K_SCREEN_RECTS + 8 * (u32)i, uv = image + K_UV_RECTS + 8 * (u32)i, run = gr_pos();
+        GsPoly *q = dr_poly(0x2C808080u);
+        dr_corners(q, mem_r16(at), mem_r16(at + 2), mem_r16(at) + mem_r16(at + 4), mem_r16(at + 2) + mem_r16(at + 6));
+        dr_image(q, mem_r8(uv), mem_r8(uv + 2), mem_r8(uv) + mem_r8(uv + 4), mem_r8(uv + 2) + mem_r8(uv + 6),
+                 dr_clut(mem_r16(palette), mem_r16(palette + 2)), 0x9E);
+        dr_put(ot, run);
     }
-    return result;
+    return 0;
 }
 
 /* 800ECC70 */
@@ -206,8 +161,6 @@ u32 o2_image_frame(u32 ot, u32 progress)
     
     GUEST_FRAME(frame, 32);
     const u32 image = mem_r32(K_IMAGE);
-    mem_w32(image + K_QUAD_CURSOR, image + 12 + 160 * mem_r32(mem_r32(G_SCENE) + 4));
-    o2_image_buffers();
     const u32 done = o2_image_upload_due(ot);
     o2_image_draw(ot);
     const u32 updated = mem_r32(K_IMAGE);

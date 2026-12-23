@@ -2,7 +2,7 @@
  * ports/o4/terminal.c - translated from upstream AC3-decomp engine/sim/game/ports/o4/terminal.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
-#include "logic/port.h"
+#include "logic/screen_draw.h"
 
 #define K_STATE (0x800D1544u)
 
@@ -222,14 +222,7 @@ u32 o4_draw_text(u32 ot, u32 p, s32 x0, s32 y0, u32 color)
     
     GUEST_FRAME(f, 0x28);
     void glyph(u32 c, s32 x, s32 y) {
-        mem_w32(p + 4, color | K_GLYPH_CODE);
-        mem_w32(p + 12, ((c & 0xFu) << 3) | (((u32)(((s32)(c)) >> 4)) << 12) | K_GLYPH_CLUT);
-        mem_w32(p + 16, K_GLYPH_SIZE);
-        mem_w16(p + 8, ((u32)(x)));
-        mem_w16(p + 10, ((u32)(y)));
-        mem_w32(p, 0x04000000u);
-        ot_link(ot, p);
-        p += 20;
+        put_sprite(ot, color | K_GLYPH_CODE, dr_pt((u32)x, (u32)y), ((c & 0xFu) << 3) | (((u32)(((s32)(c)) >> 4)) << 12) | K_GLYPH_CLUT, K_GLYPH_SIZE);
     }
     u32 text = mem_r32(K_STATE) + K_TEXT;
     s32 y = y0;
@@ -255,10 +248,8 @@ u32 o4_draw_text(u32 ot, u32 p, s32 x0, s32 y0, u32 color)
         const s32 cursor_x = x0 + ((s32)(6 * mem_r8(s3 + K_CURSOR_X)));
         if (c != ' ') glyph(c - 32, cursor_x, cursor_y);
     }
-    mem_w8(p + 3, 1);
-    mem_w32(p + 4, 0xE1000006u);
-    ot_link_chain(ot, p, p);
-    return p + 8;
+    put_mode(ot, 0, 0, 6);
+    return p;
 }
 
 /* 800CE808 */

@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "logic/screen_draw.h"
 
 #define K_O (0x80112DC4u)
 
@@ -170,21 +171,8 @@ u32 o2_brief_kind(s32 mission)
 /* 800F7244 */
 u32 o2_poly_g4(u32 d, u32 p, u32 ot)
 {
-    
-    mem_w8(p + 3, 8);
-    mem_w8(p + 7, 0x38);
-    mem_w8(p + 7, mem_r8(d + 0x13) ? 0x3Au : 0x38u);
-    for (u32 k = 0; k < 4; ++k) {
-        mem_w8(p + 4 + 8 * k, mem_r8(d + 0x10 + 4 * k));
-        mem_w8(p + 5 + 8 * k, mem_r8(d + 0x11 + 4 * k));
-        mem_w8(p + 6 + 8 * k, mem_r8(d + 0x12 + 4 * k));
-    }
-    for (u32 k = 0; k < 4; ++k) {
-        mem_w16(p + 8 + 8 * k, mem_r16(d + 4 * k));
-        mem_w16(p + 10 + 8 * k, mem_r16(d + 2 + 4 * k));
-    }
-    ot_link(ot, p);
-    return p + 36;
+    shape_gradient(d, 4, ot);
+    return p;
 }
 
 u32 o2_load_bar(u32 packet)

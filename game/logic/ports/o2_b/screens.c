@@ -2,7 +2,7 @@
  * ports/o2_b/screens.c - translated from upstream AC3-decomp engine/sim/game/ports/o2_b/screens.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
-#include "logic/port.h"
+#include "logic/screen_draw.h"
 
 #define K_MENU (0x80112DC4u)
 #define K_SCREENS (0x80112DC0u)
@@ -32,25 +32,14 @@ static u32 entry(u32 screen)
 /* 800E01C4 */
 u32 o2_line_command(u32 command, u32 ot, u32 screenEntry)
 {
-    
-    GUEST_FRAME(frame, 0x30);
     if (!o2_op_on(command, 12)) return command + 20;
-    const u32 screens = mem_r32(K_SCREENS);
-    const u32 packet = mem_r32(screens + 4);
-    mem_w32(screens + 4, packet + 16);
     const u32 scratch = mem_r32(K_CLIP_SCRATCH);
     mem_w32(scratch, mem_r32(command));
     mem_w32(scratch + 4, mem_r32(command + 4));
     if (!o2_clip()) return command + 20;
-    const u32 clipped = mem_r32(K_CLIP_SCRATCH);
-    for (u32 point = 0; point < 2; ++point) {
-        mem_w16(packet + 8 + 4 * point, mem_r16(clipped + 4 * point) + mem_r16(screenEntry + K_X));
-        mem_w16(packet + 10 + 4 * point, mem_r16(clipped + 2 + 4 * point) + mem_r16(screenEntry + K_Y));
-    }
-    mem_w8(packet + 3, 3);
-    mem_w32(packet + 4, mem_r8(command + 8) | (mem_r8(command + 9) << 8) | (mem_r8(command + 10) << 16));
-    mem_w8(packet + 7, mem_r8(command + 11) ? 0x42u : 0x40u);
-    ot_link(o2_op_slot(ot), packet);
+    const u32 clipped = mem_r32(K_CLIP_SCRATCH), x = mem_r16(screenEntry + K_X), y = mem_r16(screenEntry + K_Y);
+    screen_line(o2_op_slot(ot), command, dr_pt(mem_r16(clipped) + x, mem_r16(clipped + 2) + y),
+                dr_pt(mem_r16(clipped + 4) + x, mem_r16(clipped + 6) + y));
     return command + 20;
 }
 
@@ -167,33 +156,17 @@ void o2_slide_screen_bottom(u32 screen)
 /* 800E0F88 */
 u32 o2_menu_line(u32 x0, u32 y0, u32 x1, u32 y1)
 {
-    
-    const u32 menu = mem_r32(K_MENU), packet = mem_r32(menu + 0x274);
-    mem_w32(menu + 0x274, packet + 16);
-    mem_w8(packet + 3, 3);
-    mem_w8(packet + 7, 0x40);
-    for (u32 channel = 0; channel < 3; ++channel) mem_w8(packet + 4 + channel, 0x60);
-    mem_w16(packet + 8, x0); mem_w16(packet + 10, y0);
-    mem_w16(packet + 12, x1); mem_w16(packet + 14, y1);
-    const u32 slot = o2_op_slot(mem_r32(menu + 8) + 0x24);
-    ot_link(slot, packet);
-    return mem_r32(slot);
+    const u32 run = gr_pos();
+    dr_line(0x40606060u, dr_pt(x0, y0), 0, dr_pt(x1, y1));
+    dr_put(o2_op_slot(mem_r32(mem_r32(K_MENU) + 8) + 0x24), run);
+    return 0;
 }
 
 /* 800E1040 */
 u32 o2_menu_tile(u32 x, u32 y, u32 w, u32 h, u32 semi)
 {
-    
-    const u32 menu = mem_r32(K_MENU), packet = mem_r32(menu + 0x274);
-    mem_w32(menu + 0x274, packet + 16);
-    mem_w8(packet + 3, 3);
-    mem_w8(packet + 7, (semi & 0xFFu) ? 0x62u : 0x60u);
-    for (u32 channel = 0; channel < 3; ++channel) mem_w8(packet + 4 + channel, 0x60);
-    mem_w16(packet + 8, x); mem_w16(packet + 10, y);
-    mem_w16(packet + 12, w); mem_w16(packet + 14, h);
-    const u32 slot = o2_op_slot(mem_r32(menu + 8) + 0x24);
-    ot_link(slot, packet);
-    return mem_r32(slot);
+    put_box(o2_op_slot(mem_r32(mem_r32(K_MENU) + 8) + 0x24), (semi & 0xFFu) ? 0x62606060u : 0x60606060u, dr_pt(x, y), dr_pt(w, h));
+    return 0;
 }
 
 /* 800E11F4 */

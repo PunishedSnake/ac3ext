@@ -22,7 +22,6 @@ WRONG = [
     ("draw list items lost", rf"draw list cumulative .*? lost {N} raw links", 1),
     ("links written past the draw list", rf"raw links {N};", 1),
     ("draw records lost", rf"records lost {N}", 1),
-    ("polygon depths full", rf"notes full {N}", 1),
 ]
 # what must run: name, pattern, group, the native_batch bit that turns it off (0: none), the bit that turns it on
 PATHS = [
@@ -31,7 +30,7 @@ PATHS = [
     ("material tables", rf"alone; calls {N} for {N} tiles", 2, 4096, 0),
     ("shared mip layers", rf"terrain mip layers of the map {N} for {N}", 1, 2048, 0),
     ("mip levels made", rf"built new/page or palette changed/evicted {N}/", 1, 0, 1),
-    ("subdivided ground without packets", rf"subdivided ground without packets {N}", 1, 1024, 0),
+    ("subdivided ground", rf"subdivided ground {N}", 1, 0, 0),
     ("polygons with their own depth", rf"polygon depths cumulative own {N}", 1, 128, 0),
     ("far land patches", rf"land cumulative patches {N}", 1, 0, 0),
     ("window baked first", rf"land banks: view baked in ticks {N}", 1, 256, 0),

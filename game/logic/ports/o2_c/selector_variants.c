@@ -174,7 +174,7 @@ u32 o2_selector_alloc(void)
     mem_w32(object + 8, 0); mem_w32(object + 12, 0); mem_w32(object + 16, 0);
     mem_w16(object + 24, 0); mem_w16(object + 26, 0x1000); mem_w16(object + 28, 0x1000);
     menu = mem_r32(K_MENU); psx_load_image(menu + 0xD8, mem_r32(menu + 0xD4));
-    mem_w32(mem_r32(K_SELECTOR) + 16, 3); o2_selector_packets_init(); o2_selector_model_stage(0);
+    mem_w32(mem_r32(K_SELECTOR) + 16, 3); o2_selector_model_stage(0);
     if (mem_r32(mem_r32(G_SCENE) + 0x96C) & 16) {
         o2_fade_set(2, 3, 0xFFFFFFFFu, 0xFFFFFFFFu); o2_fade_set(8, 3, 0xFFFFFFFFu, 0xFFFFFFFFu);
     }

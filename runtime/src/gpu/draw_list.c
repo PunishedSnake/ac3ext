@@ -36,21 +36,6 @@ static void dl_draw_polys(NativePool *pl, uint16_t *polys)
     *polys = 0;
 }
 static void dl_draw_table(NativePool *pl, uint32_t t, uint32_t from);
-static void dl_draw_packets(NativePool *pl, uint32_t p, uint32_t last)
-{
-    (void)last;
-    for (int guard = 0; guard < 8192; ++guard) {
-        uint32_t e;
-        const int t = dl_find(p, &e);
-        if (t >= 0) { dl_draw_table(pl, (uint32_t)t, e); return; }   /* (a chain that leads into a table) */
-        const uint32_t tag = ((const uint32_t *)g_ram)[(p & 0x1FFFFC) >> 2];
-        draw_packet(p, tag >> 24);
-        if (tag & 0x800000u) return;
-        p = tag & 0xFFFFFF;
-    }
-    static int told;
-    if (told++ < 8) rt_log("draw list: a packet chain to %06X has no end\n", (unsigned)last);
-}
 static void dl_draw_items(NativePool *pl, uint16_t *head)
 {
     const uint32_t first = *head;
@@ -62,8 +47,7 @@ static void dl_draw_items(NativePool *pl, uint16_t *head)
         if (it->kind == DI_RECORDS) {
             WALK_TRACE("records %u x%u", (unsigned)it->a, it->count);
             draw_records(it->a, it->count);
-        } else if (it->kind == DI_PACKETS) dl_draw_packets(pl, it->a, it->b);
-        else dl_draw_table(pl, it->count, it->a);
+        } else dl_draw_table(pl, it->count, it->a);
     }
 }
 

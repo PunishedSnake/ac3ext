@@ -74,10 +74,9 @@ void platform_settings_save(void)
 
 void platform_settings_apply(void)
 {
-    gte_subpixel_on = g_setting[SET_SUBPIXEL];
-    /* the GTE notes projected vertices for any of the enhancements that use them */
-    gte_note_on = g_setting[SET_SUBPIXEL] || g_setting[SET_TERRAIN_FADE] || g_setting[SET_VIEW_DISTANCE];
-    gte_fast_on = g_setting[SET_SUBPIXEL];   /* VU0 projection, which keeps the exact fractions */
+    gte_subpixel_on = 1;
+    gte_note_on = 1;
+    gte_fast_on = 1;
     g_gs_hires = g_setting[SET_HIRES];
     g_gs_zbuffer = g_setting[SET_ZBUFFER];
     g_gs_perspective = g_setting[SET_PERSPECTIVE];
@@ -93,7 +92,7 @@ void platform_settings_apply(void)
     /* A/B the same ELF, without changing user-facing quality settings. */
     extern int g_detail_context_cache, g_vu_wide_groups, g_vu_join_local;
     extern int g_near_wide, g_detail_wide, g_detail_neutral, g_vu_material_delta, g_light_list_cache;
-    extern int g_land_topology, g_mip_lanes, g_compact_spans, g_land_rules, g_mip_stable, g_own_depth, g_land_banks, g_second_vu, g_native_patches, g_mip_shared, g_material_tables;
+    extern int g_land_topology, g_mip_lanes, g_compact_spans, g_land_rules, g_mip_stable, g_own_depth, g_land_banks, g_second_vu, g_mip_shared, g_material_tables;
     const int recovery = g_setting[SET_RENDER_RECOVERY];
     extern int g_land_recovery, g_texture_recovery;
     extern int g_vu_remap;
@@ -111,20 +110,17 @@ void platform_settings_apply(void)
     g_mip_stable = !(native & 64);
     /* (128, 256: as at 214310b: 128 depths of staged polygons by screen
      * position and the water's far patches behind the land, 256 the far
-     * land's banks; 512 the terrain's second view on the EE; 1024 the
-     * subdivided ground as packets; 2048 a set of mip levels for each page
+     * land's banks; 512 the terrain's second view on the EE; 2048 a set of mip levels for each page
      * and palette; 4096 each terrain model's materials numbered on its own;
      * 32768 the ground around the camera cut up by the EE, vu1_clip.vsm;
      * 65536 each packet waits for the one before it and for the blank,
      * gs_core.c; 262144 the fog's palettes copied, gs_fogpal.c; 524288 clouds and flecks as polygons, gs_polygon.c;
-     * 1048576 the near ground band by band, gpu_hooks.c; 2097152 the models'
-     * lists through the GTE's registers, model_native.c; 4194304 VU1's tiles
+     * 1048576 the near ground band by band, gpu_hooks.c; 4194304 VU1's tiles
      * by fade first, then by table, far_vu.h;
      * 8388608 the GS packets through the data cache, gs_core.c) */
     { extern int gte_own_depth; g_own_depth = gte_own_depth = !(native & 128); }
     g_land_banks = !(native & 256);
     g_second_vu = !(native & 512);
-    g_native_patches = !(native & 1024);
     g_mip_shared = !(native & 2048);
     g_material_tables = !(native & 4096);
     { extern int g_near_clip; g_near_clip = !(native & 32768); }
@@ -132,7 +128,6 @@ void platform_settings_apply(void)
     { extern int g_fog_palettes; g_fog_palettes = !(native & 262144); }
     { extern int g_world_quads_on; g_world_quads_on = !(native & 524288); }
     { extern int g_near_at_once; g_near_at_once = !(native & 1048576); }
-    { extern int g_model_native_list; g_model_native_list = !(native & 2097152); }
     { extern int g_vu_table_order; g_vu_table_order = !(native & 4194304); }
     { extern int g_packet_window; g_packet_window = !(native & 8388608); }
     g_land_topology = !!(native & 2);
@@ -154,7 +149,7 @@ void platform_settings_apply(void)
     g_gs_wide = g_setting[SET_WIDESCREEN];
     g_gs_filter = g_setting[SET_FILTER];
     rt_log("settings: texcache %d mipmaps %d\n", g_setting[SET_TEXCACHE], g_setting[SET_MIPMAPS]);
-    rt_log("settings: widescreen %d, 480 lines %d, sub-pixel %d, Z buffer %d, terrain fade %d, view distance %d\n",
-           g_setting[SET_WIDESCREEN], g_setting[SET_HIRES], g_setting[SET_SUBPIXEL], g_setting[SET_ZBUFFER],
+    rt_log("settings: widescreen %d, 480 lines %d, Z buffer %d, terrain fade %d, view distance %d\n",
+           g_setting[SET_WIDESCREEN], g_setting[SET_HIRES], g_setting[SET_ZBUFFER],
            g_setting[SET_TERRAIN_FADE], g_setting[SET_VIEW_DISTANCE]);
 }

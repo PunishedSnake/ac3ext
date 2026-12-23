@@ -2,7 +2,7 @@
  * loader.c - translated from upstream AC3-decomp engine/sim/game/loader.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
-#include "logic/port.h"
+#include "logic/screen_draw.h"
 
 #define K_LOADER_TABLE (0x800B4674u)
 
@@ -85,15 +85,10 @@ s32 load_progress(u32 out)
 /* 800363B0 */
 u32 vram_copy_packet(u32 ot, u32 p, u32 sx, u32 sy, u32 dx, u32 dy, u32 w, u32 h)
 {
-    
-    mem_w32(p, 0x05000000u);
-    mem_w32(p + 4, 0x01000000u);
-    mem_w32(p + 12, (sx & 0xFFFFu) | (sy << 16));
-    mem_w32(p + 8, 0x80000000u);
-    mem_w32(p + 16, (dx & 0xFFFFu) | (dy << 16));
-    mem_w32(p + 20, (w & 0xFFFFu) | (h << 16));
-    ot_link_chain(ot, p, p);
-    return p + 24;
+    const u32 run = gr_pos();
+    dr_copy(dr_pt(sx, sy), dr_pt(dx, dy), dr_pt(w, h));
+    dr_put(ot, run);
+    return p;
 }
 
 /* 8009B6B8 */

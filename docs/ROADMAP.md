@@ -172,8 +172,7 @@ The single-region case reads the aligned model directly. Record counts
 do not measure frame time. Build commands are at the top of
 `tools/tests/render_dense.c` and `tools/tests/render_walk.c`.
 
-For comparisons, set one of `g_model_stream`, `g_model_subpixel_cull` or
-`g_near_bands` to zero. The old grouping still falls back on overflow.
+For comparisons, set `g_model_stream` or `g_near_bands` to zero. The old grouping still falls back on overflow.
 Before enabling interpolated frames, compare the affected missions using
 `research_mission=N+1` in the harness, cycle the camera in steep banks
 and check terrain fog, decals and translucent geometry. Compare the

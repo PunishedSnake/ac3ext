@@ -6,17 +6,17 @@
  * A picture is what the renderer would see: polygons, rectangles, lines,
  * copies and uploads with their words, the drawing state each one meets, and
  * for polygons the sub-pixel fractions and depths found for their corners.
- * How it got there is each build's own affair: builds from before the
- * picture's tables (runtime/src/gpu/draw_tables.c, which is compiled in here)
- * order packets in guest RAM, and their way is walked.
+ * The picture's tables are the renderer's own (runtime/src/gpu/draw_tables.c,
+ * compiled in here). Revisions whose menus still wrote PS1 packets (up to
+ * 5e35ddb) are for that revision's copy of this tool.
  *
  *   driver A.so B.so pictures NATIVE FAST COUNT SEED image...
  *   driver A.so B.so units    NATIVE FAST COUNT SEED image
  *
- * NATIVE 1: terrain and models leave the packets' way (they are drawn
- * by the renderer's native paths and not compared). FAST 1: the native
- * build's projection notes. FUZZ=1 in the environment changes the mission's
- * sky, weather and effects at random (SKY=1..4: that kind).
+ * FAST 1: the native build's projection, with sub-pixel fractions and depths;
+ * 0: the PS1's whole pixels. NATIVE is what older builds need for the first.
+ * FUZZ=1 in the environment changes the mission's sky, weather and effects
+ * at random (SKY=1..4: that kind).
  */
 #define _GNU_SOURCE
 #include <dlfcn.h>
@@ -40,8 +40,8 @@ static const char *const class_name[] = { "?", "polygon", "rectangle", "line", "
 typedef struct {
     u32 cls, n, w[14];          /* its words, those that matter */
     u32 state[6];               /* the drawing registers it meets */
-    u32 from;                   /* the packet's address, or 0x1000000 + the record's number */
-    int found, zmax, z[4];      /* gte_poly_notes*: what the renderer finds for its corners */
+    u32 from;                   /* the record's number */
+    int found, zmax, z[4];      /* gte_poly_notes_given: what the renderer finds for its corners */
     u8 fx[4], fy[4];
 } Prim;
 
@@ -54,10 +54,8 @@ typedef struct {
     bool (*phase_run)(u32);
     u32 (*frame_begin)(void), (*main_loop_step)(u32);
     void (*machine_init)(void);
-    int (*notes)(u32, const u32 *, int, int *, int *, int *, int *);
     int (*notes_given)(int, const u8 *, const u16 *, const u32 *, int, int *, int *, int *, int *);
-    void (*next_picture)(void), (*notes_clear)(void);
-    int list;                   /* it has the picture's tables; else ordering tables in guest RAM */
+    void (*next_picture)(void);
     Prim *prim;
     int n;
     u32 state[6];
@@ -78,8 +76,6 @@ static void die(const char *fmt, ...)
 }
 
 /* ---- what the game's code expects of its host ---- */
-int g_draw_list, g_ordered_queue;       /* (builds with both ways: 0, guest RAM) */
-int g_native_links, g_flight_links;     /* (builds before the draw list) */
 u32 mem_slow_read(u32 a, u32 n) { (void)a; (void)n; ++s_outside; return 0; }
 void mem_slow_write(u32 a, u32 v, u32 n) { (void)a; (void)v; (void)n; ++s_outside; }
 void rt_log(const char *fmt, ...)
@@ -100,7 +96,6 @@ void rt_log(const char *fmt, ...)
 #define draw_world_open tables_world
 #define display_link_records tables_records
 #define display_link_table tables_table
-#define display_link_chain tables_chain
 #include "../../../runtime/src/gpu/draw_tables.c"
 #undef s_dl
 #undef s_gr
@@ -110,7 +105,6 @@ void rt_log(const char *fmt, ...)
 #undef draw_world_open
 #undef display_link_records
 #undef display_link_table
-#undef display_link_chain
 static struct { void *dl, *gr, *grw; uint32_t pos, words; } s_set[2];
 static u32 peak_items, peak_recs, peak_words;
 static void game_is(int k)
@@ -129,7 +123,7 @@ int g_ot_watch = 1;
 void ot_watch_write(uint32_t addr, uint32_t value)
 {
     u32 e;
-    if (!cur->list || dl_find(addr & 0xFFFFFF, &e) < 0) return;
+    if (dl_find(addr & 0xFFFFFF, &e) < 0) return;
     Dl_info at = { 0 };
     dladdr(__builtin_return_address(0), &at);
     if (s_raw++ < 16) printf("%s: %s writes %08X into the table entry %06X\n", cur->name, at.dli_sname ? at.dli_sname : "?", value, addr & 0xFFFFFF);
@@ -146,17 +140,27 @@ void draw_table_open(uint32_t addr, uint32_t n) { tables_open(addr, n); mark(add
 void draw_world_open(uint32_t addr) { tables_world(addr); mark(addr, DL_WORLD); }
 int display_link_records(uint32_t node, uint32_t start)
 {
-    if (!cur->list) return 0;
     for (u32 i = start; i < s_gr_pos; ++i) if ((*gr_now)[i].kind == 0) die("%s: a record without a kind", cur->name);
     return tables_records(node, start);
 }
-int display_link_table(uint32_t node, uint32_t addr) { return cur->list && tables_table(node, addr); }
-int display_link_chain(uint32_t node, uint32_t first, uint32_t last) { return cur->list && tables_chain(node, first, last); }
-/* (builds with both ways) */
-int display_list_open(uint32_t ot) { (void)ot; return 1; }
-int display_table_open(uint32_t addr) { (void)addr; return 0; }
-int display_table_link(uint32_t node, uint32_t addr) { (void)node; (void)addr; return 0; }
-
+int display_link_table(uint32_t node, uint32_t addr) { return tables_table(node, addr); }
+/* the terrain's and the models' polygons, which the renderer keeps beside
+ * the list: here records like the others, at their entry */
+static void native_poly(u32 node, const u32 *words, u32 n, const u16 *frac, const u16 *z)
+{
+    const u32 run = s_gr_pos;
+    GsRec *r = gr_add();
+    (void)n;
+    if (!gs_rec_from_words(r, words)) die("%s: a native polygon %08X", cur->name, words[0]);
+    int fine = 1;
+    for (int i = 0; i < r->poly.n; ++i) { fine &= frac[i] >> 8; r->poly.frac[i] = (u8)frac[i]; r->poly.z[i] = z ? z[i] : 0; }
+    r->poly.notes = (u8)((fine ? NOTE_FRACTIONS : 0) | (z ? NOTE_DEPTH_OWN : 0));
+    if (!tables_records(node, run)) die("%s: a native polygon at no table's entry %06X", cur->name, node);
+}
+void display_native_poly(u32 ot, u32 slot, const u32 *words, u32 n, const u16 *frac, s32 depth, u32 fade, const u16 *z, int band)
+{ (void)depth; (void)fade; (void)band; native_poly(ot + 4 * slot, words, n, frac, z); }
+void display_native_local(u32 ot, u32 slot, u32 node, const u32 *words, u32 n, const u16 *frac, s32 depth, const u16 *z)
+{ (void)ot; (void)slot; (void)depth; native_poly(node, words, n, frac, z); }
 /* ---- a picture as primitives ---- */
 static Prim *add(Class cls, u32 from)
 {
@@ -169,8 +173,7 @@ static Prim *add(Class cls, u32 from)
 }
 static void push(Prim *p, u32 w) { p->w[p->n++] = w; }
 
-/* cmd: the guest address of a packet's command word, 0 for a record */
-static void draw(const GsRec *r, u32 from, u32 cmd)
+static void draw(const GsRec *r, u32 from)
 {
     static const u32 used[6] = { 0x3FFF, 0xFFFFF, 0xFFFFF, 0xFFFFF, 0x3FFFFF, 3 };
     Prim *p;
@@ -191,8 +194,7 @@ static void draw(const GsRec *r, u32 from, u32 cmd)
         if (q.op & 4) cur->state[0] = (cur->state[0] & ~0x9FFu) | (q.tpage & 0x9FF);
         if (!s_fast) return;
         int fx[4] = { 0 }, fy[4] = { 0 };
-        p->found = 0x3F0 & (!cmd && q.notes ? cur->notes_given(q.notes, q.frac, q.z, q.xy, q.n, fx, fy, &p->zmax, p->z)
-                                            : cur->notes(cmd, q.xy, q.n, fx, fy, &p->zmax, p->z));
+        p->found = 0x3F0 & cur->notes_given(q.notes, q.frac, q.z, q.xy, q.n, fx, fy, &p->zmax, p->z);
         for (int i = 0; i < 4; ++i) { p->fx[i] = (u8)fx[i]; p->fy[i] = (u8)fy[i]; }
         return;
     }
@@ -223,65 +225,13 @@ static void draw(const GsRec *r, u32 from, u32 cmd)
     default: die("a record of kind %d", r->kind);
     }
 }
-/* the commands of the packet at a, n words */
-static void draw_packet(u32 a, u32 n)
-{
-    uint32_t w[256];
-    memcpy(w, cur->ram + (a & 0x1FFFFC) + 4, 4 * n);
-    for (u32 i = 0; i < n; ) {
-        const u32 op = w[i] >> 24, cmd = (a & 0xFFFFFF) + 4 + 4 * i;
-        GsRec r;
-        memset(&r, 0, sizeof r);
-        if (op >= 0x40 && op < 0x60) {                  /* a line, or several: each its own record */
-            u32 c = w[i++] & 0xFFFFFF, xy = w[i++];
-            do {
-                if ((op & 8) && (w[i] & 0xF000F000u) == 0x50005000u) { ++i; break; }
-                r.kind = GR_LINE; r.line.op = (u8)(op & ~12u);   /* (its texture bit means nothing) */
-                r.line.rgb[0] = c; r.line.xy[0] = xy;
-                if (op & 0x10) c = w[i++] & 0xFFFFFF;
-                xy = w[i++];
-                r.line.rgb[1] = c; r.line.xy[1] = xy;
-                draw(&r, a, 0);
-            } while ((op & 8) && i < n);
-        } else if (gs_rec_from_words(&r, w + i)) {
-            const u32 textured = (op >> 2) & 1, corners = op & 8 ? 4 : 3;
-            draw(&r, a, cmd);
-            i += r.kind == GR_STATE ? 1 : r.kind == GR_RECT ? 2 + textured + !(op & 0x18)
-                                        : corners * (1 + textured) + (op & 0x10 ? corners : 1);
-        } else if (op == 0x02) {
-            r.kind = GR_FILL; r.transfer = (GsTransfer){ .color = w[i] & 0xFFFFFF, .dest = w[i + 1], .size = w[i + 2] };
-            draw(&r, a, 0); i += 3;
-        } else if (op == 0x80) {
-            r.kind = GR_COPY; r.transfer = (GsTransfer){ .source = w[i + 1], .dest = w[i + 2], .size = w[i + 3] };
-            draw(&r, a, 0); i += 4;
-        } else if (op == 0xA0) {
-            const u32 k = (gs_upload_pixels(w[i + 2]) + 1) / 2;
-            uint32_t at;
-            memcpy(gr_words(k, &at), w + i + 3, 4 * k);
-            r.kind = GR_UPLOAD; r.transfer = (GsTransfer){ .dest = w[i + 1], .size = w[i + 2], .at = at };
-            draw(&r, a, 0); i += 3 + k;
-        } else ++i;                                     /* (a no-op) */
-    }
-}
 static void draw_table(int t, u32 from);
 static void draw_items(u32 first)
 {
     for (u32 i = first; i; i = dl_now->item[i - 1].next) {
         const DrawItem *t = &dl_now->item[i - 1];
-        if (t->kind == DI_RECORDS) for (u32 k = 0; k < t->count; ++k) draw(&(*gr_now)[t->a + k], 0x1000000 + t->a + k, 0);
-        else if (t->kind == DI_TABLE) draw_table(t->count, t->a);
-        else {
-            u32 p = t->a, e;
-            for (int guard = 0; ; ++guard) {
-                const int in = dl_find(p, &e);
-                if (in >= 0) { draw_table(in, e); break; }
-                const u32 tag = rd(cur, p);
-                if (guard > 5000) die("%s: a chain without an end at %06X", cur->name, t->a);
-                draw_packet(p, tag >> 24);
-                if (tag & 0x800000) break;
-                p = tag & 0xFFFFFF;
-            }
-        }
+        if (t->kind == DI_RECORDS) for (u32 k = 0; k < t->count; ++k) draw(&(*gr_now)[t->a + k], t->a + k);
+        else draw_table(t->count, t->a);
     }
 }
 static void draw_table(int t, u32 from)
@@ -306,21 +256,6 @@ void dev_gpu_draw_table(u32 at)
     if (s_gr_pos > peak_recs) peak_recs = s_gr_pos;
     if (s_grw_pos > peak_words) peak_words = s_grw_pos;
 }
-/* an ordering table in guest RAM */
-void dev_gpu_draw_otag(u32 ot)
-{
-    u32 a = ot & 0xFFFFFF;
-    memset(cur->state, 0, sizeof cur->state);
-    for (int guard = 0; ; ++guard) {
-        if (guard > 200000) { printf("%s: an ordering table without an end, from %06X\n", cur->name, ot); raise(SIGSEGV); }
-        const u32 tag = rd(cur, a);
-        draw_packet(a, tag >> 24);
-        if (getenv("ALL") && guard < 700) printf("  walk %06X: %08X\n", a, tag);
-        if (tag & 0x800000) return;
-        a = tag & 0xFFFFFF;
-    }
-}
-
 static bool same(const Prim *a, const Prim *b)
 {
     return a->cls == b->cls && a->n == b->n && !memcmp(a->w, b->w, 4 * a->n) && !memcmp(a->state, b->state, sizeof a->state) &&
@@ -383,16 +318,16 @@ int main(int argc, char **argv)
         g->name = k ? "B" : "A";
         g->lib = dlopen(argv[1 + k], RTLD_NOW | RTLD_LOCAL);
         if (!g->lib) die("%s", dlerror());
-        g->list = !dlsym(g->lib, "gpu_clear_otag_r");
         g->ram = calloc(1, RAM + 4096); g->scratch = calloc(1, 4096); g->prim = malloc(sizeof(Prim) * MAX_PRIMS);
         *(u8 **)sym(g, "g_mem_ram") = g->ram;
         *(u8 **)sym(g, "g_mem_scratch") = g->scratch;
         g->ac3 = sym(g, "g_ac3"); g->machine = sym(g, "g_psx"); g->machine_init = sym(g, "psx_machine_init");
         g->phase_run = sym(g, "phase_run"); g->frame_begin = sym(g, "frame_begin"); g->main_loop_step = sym(g, "main_loop_step");
-        g->notes = sym(g, "gte_poly_notes"); g->notes_given = sym(g, "gte_poly_notes_given");
-        g->next_picture = sym(g, "gte_subpixel_frame"); g->notes_clear = sym(g, "gte_notes_clear");
+        g->notes_given = sym(g, "gte_poly_notes_given");
+        g->next_picture = sym(g, "gte_subpixel_frame");
         *(int *)sym(g, "gte_fast_on") = *(int *)sym(g, "gte_subpixel_on") = *(int *)sym(g, "gte_note_on") = s_fast;
-        *(int *)sym(g, "g_native_polys") = native;
+        int *polys = dlsym(g->lib, "g_native_polys");        /* (older builds have packets too) */
+        if (polys) *polys = native;
         /* (clouds, flecks and rain by the GTE, which is what can be compared to
          * the bit: as world quads their corners lie up to an eighth of a pixel
          * beside its own, whose division has 16 bits) */

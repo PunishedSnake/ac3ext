@@ -69,6 +69,9 @@ u32 o2_aircraft_camera(void)
     return trans_matrix(mem_r32(K_PANEL) + 0x50, inverseOffset);
 }
 
+/* the picture of each marker (aircraft_marker_geometry.c draws it) */
+s16 g_aircraft_icon[32];
+
 /* 80102658 */
 u32 o2_aircraft_marker_add(u32 timestamp)
 {
@@ -84,15 +87,6 @@ u32 o2_aircraft_marker_add(u32 timestamp)
     const s32 z = (mem_r16s(mem_r32(panel + 0x9C8) + 10) - 128) * 128;
     mem_w16(marker + 20, 0); mem_w16(marker + 16, z); mem_w16(marker + 24, 0);
     mem_w16(marker + 22, mem_r16s(mem_r32(panel + 0x9C8) + 12) * 4096 / 360);
-    for (u32 buffer = 0; buffer < 2; ++buffer) {
-        const u32 packets = mem_r32(mem_r32(K_MENU) + 0x38 + 4 * buffer);
-        const u32 icon = packets + 0xB8C + 40 * mem_r8(mem_r32(mem_r32(K_PANEL) + 0x9C8) + 3);
-        mem_w16(icon + 14, 0x303F);
-        for (u32 corner = 0; corner < 4; ++corner) {
-            const s32 tileX = (mem_r16s(marker) % 10) * 16, tileY = (mem_r16s(marker) / 10) * 16;
-            mem_w8(icon + 12 + 8 * corner, tileX + ((corner & 1) ? 47 : 32));
-            mem_w8(icon + 13 + 8 * corner, tileY + (corner >= 2 ? -49 : -64));
-        }
-    }
+    g_aircraft_icon[mem_r8(mem_r32(mem_r32(K_PANEL) + 0x9C8) + 3) & 31] = (s16)mem_r16s(marker);
     return 0;
 }

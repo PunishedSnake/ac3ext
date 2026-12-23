@@ -2,7 +2,7 @@
  * loading.c - translated from upstream AC3-decomp engine/sim/game/loading.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
-#include "logic/port.h"
+#include "logic/screen_draw.h"
 
 #define K_LOAD_SCREEN (0x800BCBE0u)
 
@@ -116,31 +116,13 @@ void loading_reset(void)
 /* 800362A0 */
 u32 loading_clear(u32 ot, u32 p, s32 level)
 {
-    
-    mem_w32(p, (((p + 0xC) << 8) >> 8) | 0x02000000u);
-    mem_w32(p + 4, 0xE6000001u);
-    mem_w32(p + 8, 0);
-    u32 mode = 0xE1000220u;
-    if (level < 0) {
-        level = -level;
-        mode = 0xE1000240u;
-    }
-    mem_w32(p + 0xC, (((p + 0x14) << 8) >> 8) | 0x01000000u);
-    mem_w32(p + 0x10, mode);
-    const u32 t = p + 0x14;
-    const u32 lv = ((u32)(level));
-    mem_w32(t, 0x03000000u);
-    mem_w32(t + 4, lv | (lv << 8) | (lv << 16) | 0x62000000u);
-    mem_w16(t + 0xC, 0x140);
-    mem_w16(t + 0xE, 0xF0);
-    mem_w32(t + 0x10, 0x02000000u);
-    mem_w16(t + 8, 0);
-    mem_w16(t + 0xA, 0);
-    mem_w32(t + 0x14, 0xE6000000u);
-    mem_w32(t + 0x18, 0);
-    mem_w32(t, ((t + 0x10) & 0x00FFFFFFu) | 0x03000000u);   /* (the tile, then its mask reset: was two AddPrims) */
-    ot_link_chain(ot, p, t + 0x10);
-    return t + 0x1C;
+    const u32 run = gr_pos();
+    dr_state(0xE6000001u);                       /* (what is drawn now sets the mask bit) */
+    dr_state(level < 0 ? 0xE1000240u : 0xE1000220u);
+    dr_rect(0x62000000u | dr_grey((u32)(level < 0 ? -level : level)), 0, dr_pt(0x140, 0xF0));
+    dr_state(0xE6000000u);
+    dr_put(ot, run);
+    return p;
 }
 
 /* 80036440 */
@@ -196,13 +178,11 @@ u32 starfield(u32 ot, u32 p)
     gte_mtc2(0, 0);
     gte_mtc2(1, 0x1C00);
     gte_op(0x480012);
-    mem_w32(p, (((p + 0x14) << 8) >> 8) | 0x04000000u);
-    mem_w32(p + 4, 0xE1000240u);
-    mem_w32(p + 8, 0x620F1F1Fu);
-    mem_w32(p + 0xC, 0);
-    mem_w32(p + 0x10, 0x00F00140u);
-    mem_w32(p + 0x14, (((p + 0x1C) << 8) >> 8) | 0x01000000u);
-    mem_w32(p + 0x18, 0xE1000220u);
+    const u32 run = gr_pos();
+    dr_state(0xE1000240u);
+    dr_rect(0x620F1F1Fu, 0, dr_pt(0x140, 0xF0));
+    dr_state(0xE1000220u);
+    GsRec *stars = dr_dots();
     mem_w32(s + 0x28, ((u32)(lib_rand())));
     lib_srand(0x2FD);
     transpose_matrix(K_SAVED, K_SAVED);
@@ -221,7 +201,6 @@ u32 starfield(u32 ot, u32 p)
     gte_ctc2(22, 0x370);
     gte_ctc2(23, 0x380);
     gte_mtc2(6, 0x6AC0B0A0u);
-    u32 n = 0, q = p + 0x1C;
     for (u32 i = 0; i < 0x200; ++i) {
         gte_mtc2(0, mem_r32(s));
         gte_mtc2(1, mem_r32(s + 4));
@@ -238,28 +217,12 @@ u32 starfield(u32 ot, u32 p)
         if (d < 0) d = 0x1C00 - sz;
         if (d >= 0x1000) continue;
         gte_mtc2(8, ((u32)(d)));
-        const u32 e = q + 4 + 8 * n;
         gte_op(0x780010);
-        mem_w32(e + 4, sxy);
-        if (++n >= 7) {
-            mem_w32(q, (((q + 0x3C) << 8) >> 8) | 0x0E000000u);
-            q += 0x3C;
-            n = 0;
-        }
-        mem_w32(e, gte_mfc2(22));
+        dr_dot(stars, gte_mfc2(22), sxy);
     }
-    u32 end;
-    if (n) {
-        end = q + 8 * n + 4;
-        mem_w32(q, n << 25);
-    } else {
-        end = q;
-        q = p + 0x14;
-        if (q + 8 != end) q = end - 0x3C;
-    }
-    ot_link_chain(ot, p, q);
+    dr_put(ot, run);
     lib_srand(mem_r32(s + 0x28));
-    return end;
+    return p;
 }
 
 /* 80036A84 */
@@ -387,29 +350,20 @@ u32 loading_text(u32 ot, u32 p)
 /* 800365FC */
 u32 loading_bars(u32 ot, u32 p, s32 level, u32 c0, u32 c1)
 {
-    
-    GUEST_FRAME(f, 8);
     const s32 w = mul_local(level, 160) / 4096, h = mul_local(level, 120) / 4096;
     const s32 r = 0x140 - w, b = 0xF0 - h;
-    const s32 xy[4][8] = {
+    const s32 at[4][8] = {
         {0, 0, 0x140, 0, w, h, r, h},
         {0x140, 0xF0, 0, 0xF0, r, b, w, b},
         {0, 0xF0, 0, 0, w, b, w, h},
         {0x140, 0, 0x140, 0xF0, r, h, r, b},
     };
     for (u32 i = 0; i < 4; ++i) {
-        const u32 q = p + 0x24 * i;
-        mem_w8(q + 3, 8);
-        mem_w8(q + 7, 0x38);
-        mem_w32(q + 4, c0 | 0x38000000u);
-        mem_w32(q + 0xC, c0);
-        mem_w32(q + 0x14, c1);
-        mem_w32(q + 0x1C, c1);
-        for (u32 j = 0; j < 4; ++j) {
-            mem_w16(q + 8 + 8 * j, ((u32)(xy[i][2 * j])));
-            mem_w16(q + 10 + 8 * j, ((u32)(xy[i][2 * j + 1])));
-        }
-        ot_link(ot, q);
+        const u32 run = gr_pos();
+        GsPoly *q = dr_poly(0x38000000u | (c0 & 0xFFFFFFu));
+        dr_rgb4(q, c0, c1, c1);
+        for (u32 j = 0; j < 4; ++j) q->xy[j] = dr_pt((u32)at[i][2 * j], (u32)at[i][2 * j + 1]);
+        dr_put(ot, run);
     }
-    return p + 0x90;
+    return p;
 }

@@ -20,8 +20,6 @@ enum ColourPath { Stored, DepthCued, Lit };
 typedef struct { u32 w[12]; u16 f[4], vz[4]; s32 depth; u8 local, n; } ModelPoly;
 ModelPoly *model_poly_next(void);                /* the next free one, or NULL: full */
 
-extern int g_model_subpixel_cull;
-
 /* Twice a triangle's area on the screen, in the GS's sixteenths: signed
  * 11-bit screens with paired 4-bit fractions, as gs_native.c draws them.
  * Differences fit 15 magnitude bits, so both products and their difference
@@ -37,7 +35,7 @@ static inline s32 model_area(u32 a, u32 b, u32 c, u16 fa, u16 fb, u16 fc)
     return (bx - x) * (cy - y) - (by - y) * (cx - x);
 }
 
-int  model_native_list(u32 work, bool quad, u32 path);   /* model_native.c */
+void model_native_list(u32 work, bool quad, u32 path);   /* model_native.c */
 void model_lights_forget(void);
 
 #endif

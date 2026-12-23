@@ -2,7 +2,9 @@
  * ports/o2_c/aircraft_marker_geometry.c - translated from upstream AC3-decomp engine/sim/game/ports/o2_c/aircraft_marker_geometry.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
-#include "logic/port.h"
+#include "logic/screen_draw.h"
+
+extern s16 g_aircraft_icon[32];     /* (aircraft_camera.c) */
 
 /* 80103100 */
 u32 o2_aircraft_marker_geometry(void)
@@ -10,7 +12,6 @@ u32 o2_aircraft_marker_geometry(void)
     
     GUEST_FRAME(frame, 216);
     const u32 kMenu = 0x80112DC4u, kPanel = 0x80112DACu;
-    const u32 packets = mem_r32(mem_r32(kMenu) + 0x40);
     const u32 corners = FRAME_AT(frame, 16), projected = FRAME_AT(frame, 48), local = FRAME_AT(frame, 80),
               composed = FRAME_AT(frame, 112), position = FRAME_AT(frame, 144);
     s32 magnitude(s32 value) { return value < 0 ? wrap_neg(value) : value; }
@@ -65,13 +66,12 @@ u32 o2_aircraft_marker_geometry(void)
         mem_w32(FRAME_AT(frame, 168), ((s32)(gte_mfc2(19))) >> 2);
         mem_w16(marker + 28, (mem_r16s(projected) + mem_r16s(projected + 24)) / 2);
         mem_w16(marker + 30, (mem_r16s(projected + 2) + mem_r16s(projected + 26)) / 2);
-        const u32 packet = packets + 0xB8C + 40 * slot;
-        for (u32 corner = 0; corner < 4; ++corner) {
-            mem_w16(packet + 8 + 8 * corner, mem_r16(projected + 8 * corner));
-            mem_w16(packet + 10 + 8 * corner, mem_r16(projected + 8 * corner + 2));
-        }
-        const u32 menu = mem_r32(kMenu), ot = mem_r32(menu + 0x14);
-        ot_link(ot, packet);
+        const s32 icon = g_aircraft_icon[slot], u = icon % 10 * 16, v = icon / 10 * 16;
+        const u32 run = gr_pos();
+        GsPoly *q = dr_poly(0x2C808080u);
+        dr_xy4(q, dr_pt_at(projected), dr_pt_at(projected + 8), dr_pt_at(projected + 16), dr_pt_at(projected + 24));
+        dr_image(q, (u32)(u + 32), (u32)(v - 64), (u32)(u + 47), (u32)(v - 49), 0x303F, 15);
+        dr_put(mem_r32(mem_r32(kMenu) + 0x14), run);
     }
     return 0;
 }

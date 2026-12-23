@@ -2,7 +2,7 @@
  * ports/o2_a/metadata_quad.c - translated from upstream AC3-decomp engine/sim/game/ports/o2_a/metadata_quad.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
-#include "logic/port.h"
+#include "logic/screen_draw.h"
 
 #define K_MENU (0x80112DC4u)
 #define K_DIALOG (0x80112DDCu)
@@ -18,38 +18,14 @@
 /* 800D1588 */
 u32 o2_metadata_quad(u32 x, u32 y, u32 rectangle, u32 blend, u32 packet)
 {
-    
-    mem_w8(packet + 3, 9); mem_w8(packet + 7, 0x2E);
-    mem_w16(packet + K_TOP_LEFT, x); mem_w16(packet + K_TOP_LEFT + 2, y);
-    const u32 width = mem_r16(rectangle + K_RECT_WIDTH);
-    mem_w16(packet + K_BOTTOM_LEFT, x); mem_w16(packet + K_TOP_RIGHT + 2, y);
-    mem_w16(packet + K_TOP_RIGHT, x - 1 + width);
-    mem_w16(packet + K_BOTTOM_LEFT + 2, y - 1 + mem_r16(rectangle + K_RECT_HEIGHT));
-    mem_w16(packet + K_BOTTOM_RIGHT, x - 1 + mem_r16(rectangle + K_RECT_WIDTH));
-    mem_w16(packet + K_BOTTOM_RIGHT + 2, y - 1 + mem_r16(rectangle + K_RECT_HEIGHT));
-    u32 texture_u(bool right) {
-        const s32 base = (mem_r16s(rectangle) % 64) * 4;
-        return ((u32)(base)) + (right ? mem_r8(rectangle + K_RECT_WIDTH) - 1u : 0u);
-    }
-    u32 texture_v(bool bottom) {
-        const s32 base = mem_r16s(rectangle + 2) % 256;
-        return ((u32)(base)) + (bottom ? mem_r8(rectangle + K_RECT_HEIGHT) - 1u : 0u);
-    }
-    for (u32 vertex = 0; vertex < 3; ++vertex) {
-        mem_w8(packet + 12 + 8 * vertex, texture_u(vertex == 1));
-        mem_w8(packet + 13 + 8 * vertex, texture_v(vertex == 2));
-    }
-    mem_w8(packet + 36, texture_u(true));
-    const u32 lastV = texture_v(true);
-    mem_w8(packet + 4, 128); mem_w8(packet + 5, 128); mem_w8(packet + 6, 128);
-    mem_w8(packet + 37, lastV);
-    const u32 textureY = mem_r16(rectangle + 2), textureX = mem_r16(rectangle);
-    mem_w16(packet + 14, 0x55A);
-    mem_w16(packet + 22, ((blend & 3) << 5) | ((textureY & 0x100) >> 4)
-        | ((textureX & 0x3FF) >> 6) | ((textureY & 0x200) << 2));
-    const u32 menu = mem_r32(K_MENU), table = mem_r32(menu + 8);
-    ot_link(table + 4, packet);
-    return packet + 40;
+    const u32 u = (u32)((mem_r16s(rectangle) % 64) * 4), v = (u32)(mem_r16s(rectangle + 2) % 256);
+    const u32 w = mem_r16(rectangle + K_RECT_WIDTH), h = mem_r16(rectangle + K_RECT_HEIGHT);
+    const u32 run = gr_pos();
+    GsPoly *q = dr_poly(0x2E808080u);
+    dr_corners(q, x, y, x - 1 + w, y - 1 + h);
+    dr_image(q, u, v, u + w - 1, v + h - 1, 0x55A, dr_page(mem_r16(rectangle), mem_r16(rectangle + 2), 0, blend));
+    dr_put(mem_r32(mem_r32(K_MENU) + 8) + 4, run);
+    return packet;
 }
 
 /* 800D47DC */

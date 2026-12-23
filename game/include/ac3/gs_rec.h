@@ -232,7 +232,6 @@ void draw_world_open(uint32_t addr);                                  /* the fli
 void display_list_close(void);
 int display_link_records(uint32_t node, uint32_t start);              /* the records from start on */
 int display_link_table(uint32_t node, uint32_t addr);                 /* all of another table */
-int display_link_chain(uint32_t node, uint32_t first, uint32_t last); /* packets linked through their tags */
 void gpu_draw_table(uint32_t addr);                                   /* from the entry at addr down */
 void gpu_draw_now(uint32_t start);                                    /* the records from start on, now */
 

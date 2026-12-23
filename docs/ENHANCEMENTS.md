@@ -16,7 +16,7 @@ Cutting Room Floor. Causes are ours to find in the native code.
 | Unused mission "Mission Code" crashes when loaded; "Game Show" cannot be finished | GameShark-only missions | planned: fix and offer both as extras |
 | Wrong music in one mission (fixed by Load Word Team in their patch) | | **done**, for every language |
 | Terrain pops in as square tiles | | **done** (TERRAIN EDGE) |
-| Wobbling vertices | | **done** (VERTICES) |
+| Wobbling vertices | | **done** (always: the PS1's whole-pixel vertices are gone) |
 | Polygon sorting errors in the 3D world | | **done** (DEPTH BUFFER) |
 | Our own: IPU movie bitstream (luma DC sizes 10-11) | | **done** |
 

@@ -15,13 +15,12 @@ estimate):
 | Part | What it still is | Cost |
 |---|---|---|
 | Geometry | `gte.c` and `gte_native.c`: the GTE's registers and operations in C, called from 71 files. The big users of a flight (ground, the models' polygons, clouds, rain) go round it now | 0.9 / 0.7 |
-| Drawing in the menus | front end, hangar, briefing, loading, results: PS1 packets, each made a draw record when its turn comes. The tables they are linked into are native, as a flight's | not in a flight |
 | Memory | the game's data at its PS1 addresses in a 2 MB image. The TLB maps them (`guest_map.c`), an access is one addition and one load | an addition |
 | Textures | PS1 page and palette coordinates, the image itself in GS memory | small |
 | Films | the IPU decodes, behind the MDEC's interface | not in a flight |
 | Disc, pads, memory card, events, counters | libcd, libpad, libcard and the kernel as the game knew them, on the PS2's own services | next to nothing |
 
-The first four are the way to a program without the PS1. The last rows are
+The first three are the way to a program without the PS1. The last rows are
 interfaces, not emulated chips.
 
 ## Plan: native C game based on AC3-decomp

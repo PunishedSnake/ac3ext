@@ -440,15 +440,11 @@ void gpu_draw_env(const GsDrawEnv *e)
 
 #include "gpu/draw_tables.c"
 static void draw_records(uint32_t start, uint32_t count);
-static void draw_packet(uint32_t addr, uint32_t n);
 #include "gpu/gpu_hooks.c"
 
 /* The GTE's per-vertex notes (sub-pixel fractions, terrain depth) are kept
  * for the list being drawn: a new generation after each list. */
 __attribute__((weak)) void gte_subpixel_frame(void) {}
-/* Guest address of the packet command being drawn (0: none); the GS backend
- * finds its sub-pixel fractions by it. */
-uint32_t g_gpu_cmd_addr;
 #if defined(AC3_TEST_SCRIPT) && defined(AC3_GS)
 /* Test builds: VRAMDUMP.TXT in the game folder lists fields ("6600" per
  * line); the VRAM is written after the first list drawn at or past each. */
@@ -537,52 +533,7 @@ static void draw_record(const GsRec *r)
 }
 static void draw_records(uint32_t start, uint32_t count)
 {
-    g_gpu_cmd_addr = 0;             /* (records carry their own fractions) */
     for (const GsRec *r = &s_gr[start], *end = r + count; r < end; ++r) draw_record(r);
-}
-
-/* ---- the menus' packets ----
- * n command words behind the tag at addr: whole primitives, state, fills,
- * copies and small uploads, each made a record and drawn. */
-static void draw_packet(uint32_t addr, uint32_t n)
-{
-    const uint32_t *ram = (const uint32_t *)g_ram, first = ((addr & 0x1FFFFC) >> 2) + 1;
-    uint32_t w[256 + 4] = { 0 };
-    WALK_TRACE("pkt %06X n%u %08X", (unsigned)(addr & 0xFFFFFF), (unsigned)n, n ? (unsigned)ram[first & 0x7FFFF] : 0u);
-    for (uint32_t i = 0; i < n; ++i) w[i] = ram[(first + i) & 0x7FFFF];
-    for (uint32_t i = 0; i < n; ) {
-        const uint32_t op = w[i] >> 24;
-        GsRec r;
-        if (op >= 0x40 && op < 0x60) {                  /* a line, or several */
-            const uint32_t g = (op >> 4) & 1;
-            r.kind = GR_LINE; r.line.op = (uint8_t)(op & ~8u);
-            r.line.rgb[1] = w[i] & 0xFFFFFF; r.line.xy[1] = w[i + 1];
-            i += 2;
-            do {
-                if ((op & 8) && (w[i] & 0xF000F000u) == 0x50005000u) { ++i; break; }
-                r.line.rgb[0] = r.line.rgb[1]; r.line.xy[0] = r.line.xy[1];
-                if (g) r.line.rgb[1] = w[i++] & 0xFFFFFF;
-                r.line.xy[1] = w[i++];
-                draw_record(&r);
-            } while ((op & 8) && i < n);
-            continue;
-        }
-        if (gs_rec_from_words(&r, w + i)) {
-            const uint32_t textured = (op >> 2) & 1, corners = op & 8 ? 4 : 3;
-            g_gpu_cmd_addr = (addr + 4 + 4 * i) & 0xFFFFFF;
-            draw_record(&r);
-            g_gpu_cmd_addr = 0;
-            i += r.kind == GR_STATE ? 1 : r.kind == GR_RECT ? 2 + textured + !(op & 0x18)
-                                        : corners * (1 + textured) + (op & 0x10 ? corners : 1);
-        } else if (op == 0x02) { fill_region(w[i], w[i + 1], w[i + 2]); i += 3; }
-        else if (op >= 0x80 && op < 0xA0) { copy_region(w[i + 1], w[i + 2], w[i + 3]); i += 4; }
-        else if (op >= 0xA0 && op < 0xC0) {
-            const uint32_t pixels = gs_upload_pixels(w[i + 2]), k = (pixels + 1) / 2;
-            if (i + 3 + k > n) { ++g_transfer_lost; return; }
-            upload_inline(w[i + 1], w[i + 2], w + i + 3, pixels);
-            i += 3 + k;
-        } else ++i;                                     /* (nothing, or a cache clear) */
-    }
 }
 
 #ifndef _EE

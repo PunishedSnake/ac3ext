@@ -59,12 +59,11 @@ void gsb_poly(RasterState *rs, const GsPoly *pr)
             if (i == 1) gpu_set_texpage(rs, pr->tpage);
         }
     }
-    found = pr->notes ? gte_poly_notes_given(pr->notes, pr->frac, pr->z, xys, n, fx, fy, &tz, vz)
-                                  : gte_poly_notes(g_gpu_cmd_addr, xys, n, fx, fy, &tz, vz);
-    depth_given = (pr->notes & NOTE_DEPTH) || (found & 0x400);
-    {   /* (gpu_hooks.c: none in the HUD, by packet only outside the 3D world) */
+    found = gte_poly_notes_given(pr->notes, pr->frac, pr->z, xys, n, fx, fy, &tz, vz);
+    depth_given = (pr->notes & NOTE_DEPTH) != 0;
+    {   /* (gpu_hooks.c: none in the HUD, the producer's only outside the 3D world) */
         const int scope = display_subpixel_scope();
-        /* outside the 3D world: by packet, or every corner found by its
+        /* outside the 3D world: the producer's, or every corner found by its
          * position (the cutscenes' cloud and sky backdrops: they stepped a
          * whole pixel at a time); one corner alone is a 2D panel that
          * happens to sit on a projected vertex */
@@ -103,7 +102,7 @@ void gsb_poly(RasterState *rs, const GsPoly *pr)
         found &= 0x200;
     }
 #ifdef AC3_DEBUG
-    {   /* the draw trace: what this polygon is, whatever it came from (packets, records) */
+    {   /* the draw trace */
         char t[200]; int m = snprintf(t, sizeof t, "poly %02X", (unsigned)op);
         for (int i = 0; i < n && m < (int)sizeof t - 40; i++)
             m += snprintf(t + m, sizeof t - (size_t)m, " %08X %06X %04X %X%X", (unsigned)xys[i], (unsigned)(col[i] & 0xFFFFFF), (unsigned)(tex ? pr->uv[i] : 0), fx[i] & 15, fy[i] & 15);
@@ -119,25 +118,8 @@ void gsb_poly(RasterState *rs, const GsPoly *pr)
     {   /* sub-pixel coverage: polygons with all, some or none of their vertices found */
         static unsigned all, some, none, exact, polys;
         if (sp_hits == n) all++; else if (sp_hits) some++; else none++;
-#ifdef AC3_PROF_NATIVE
-        {   /* by the pass whose packets this command is in */
-            extern u32 g_zone_packet_range[][2], g_zone_subpx[][3];
-            for (int z = 0; z < Z_COUNT; z++)
-                if (g_gpu_cmd_addr >= g_zone_packet_range[z][0] && g_gpu_cmd_addr < g_zone_packet_range[z][1]) {
-                    g_zone_subpx[z][sp_hits == n ? 0 : sp_hits ? 1 : 2]++;
-                    {   static unsigned logged;
-                        if (sp_hits && sp_hits < n && logged < 40 && g_zone_packet_range[z][1] - g_zone_packet_range[z][0] > 0) {
-                            logged++;
-                            rt_log("subpx partial: zone %d op %02X hits %d/%d xy %08X %08X %08X\n", z, (unsigned)op, sp_hits, n,
-                                   (unsigned)xys[0], (unsigned)xys[1], (unsigned)xys[2]);
-                        }
-                    }
-                    break;
-                }
-        }
-#endif
         if (sp_exact == n) exact++;
-        if (++polys % 200000 == 0) rt_log("subpx: polygons all %u (by packet %u), some %u, none %u\n", all, exact, some, none);
+        if (++polys % 200000 == 0) rt_log("subpx: polygons all %u (their producer's %u), some %u, none %u\n", all, exact, some, none);
     }
 #endif
     /* the PS1 drops polygons wider than 1023 or taller than 511 */

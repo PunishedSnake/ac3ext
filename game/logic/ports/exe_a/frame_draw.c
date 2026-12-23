@@ -204,12 +204,12 @@ void draw_passes(void)
 
     /* view distance (option): the haze moves out with the drawn distance */
     gte_fog_shift = g_view_distance ? g_view_distance + 1 : 0;   /* (the haze ends where the far mesh does: 4x, 8x, 16x) */
-    { ZONE(Z_EFFECTS); const u32 pk0 = mem_r32(mem_r32(G_WORLD) + 20); effects_pass(); ZONE_PACKETS(Z_EFFECTS, pk0, mem_r32(mem_r32(G_WORLD) + 20)); }
-    { ZONE(Z_SEGMENTS); const u32 pk0 = mem_r32(mem_r32(G_WORLD) + 20); segments_pass(); ZONE_PACKETS(Z_SEGMENTS, pk0, mem_r32(mem_r32(G_WORLD) + 20)); }
+    { ZONE(Z_EFFECTS); effects_pass(); }
+    { ZONE(Z_SEGMENTS); segments_pass(); }
     BUILD_MARK(1);
-    { ZONE(Z_MODELS); const u32 pk0 = mem_r32(mem_r32(G_WORLD) + 20); model_pass(); ZONE_PACKETS(Z_MODELS, pk0, mem_r32(mem_r32(G_WORLD) + 20)); }
+    { ZONE(Z_MODELS); model_pass(); }
     BUILD_MARK(2);
-    { ZONE(Z_WORLD); const u32 pk0 = mem_r32(mem_r32(G_WORLD) + 20); world_pass(); ZONE_PACKETS(Z_WORLD, pk0, mem_r32(mem_r32(G_WORLD) + 20)); }
+    { ZONE(Z_WORLD); world_pass(); }
     BUILD_MARK(3);
     g_gte_x_squeeze = 0x10000;
     gte_fog_shift = 0;
@@ -221,10 +221,10 @@ void draw_passes(void)
      * of the world's 3/4 to land on their targets */
     g_gte_x_squeeze = !gte_widescreen_on || hud_sq == 0xC000 ? 0x10000 :
                       hud_sq == 0x10000 ? 0xC000 : (s32)(0xC0000000u / (u32)hud_sq);
-    { ZONE(Z_HUD); const u32 pk0 = mem_r32(mem_r32(G_WORLD) + 20); hud_update(); ZONE_PACKETS(Z_HUD, pk0, mem_r32(mem_r32(G_WORLD) + 20)); }
-    { ZONE(Z_MESSAGES); const u32 pk0 = mem_r32(mem_r32(G_WORLD) + 20); messages_pass(); ZONE_PACKETS(Z_MESSAGES, pk0, mem_r32(mem_r32(G_WORLD) + 20)); }
-    { ZONE(Z_FACE); const u32 pk0 = mem_r32(mem_r32(G_WORLD) + 20); face_pass(); ZONE_PACKETS(Z_FACE, pk0, mem_r32(mem_r32(G_WORLD) + 20)); }
-    if (!(mem_r32(mem_r32(G_WORLD)) & 1u)) { ZONE(Z_COCKPIT); const u32 pk0 = mem_r32(mem_r32(G_WORLD) + 20); hud_cockpit(); ZONE_PACKETS(Z_COCKPIT, pk0, mem_r32(mem_r32(G_WORLD) + 20)); }
+    { ZONE(Z_HUD); hud_update(); }
+    { ZONE(Z_MESSAGES); messages_pass(); }
+    { ZONE(Z_FACE); face_pass(); }
+    if (!(mem_r32(mem_r32(G_WORLD)) & 1u)) { ZONE(Z_COCKPIT); hud_cockpit(); }
     g_gte_x_squeeze = saved_squeeze;
     gte_fog_shift = saved_fog;
     BUILD_MARK(4);

@@ -23,7 +23,7 @@
  * (engine/sim/game/ports/o2_a/engine_pages.cpp, used with permission),
  * rewritten for the native game with its own settings table.
  */
-#include "logic/port.h"
+#include "logic/screen_draw.h"
 
 #define K_DIALOG 0x80112DDCu    /* current dialog: +0 page, +1 page state, +4 choice, +8 packet cursor */
 #define K_MENU   0x80112DC4u    /* menu state: +8 ordering table entry for the dialog */
@@ -74,15 +74,8 @@ static u32 scene(void) { return mem_r32(G_SCENE); }
 void o2x_rect(s32 x, s32 y, s32 w, s32 h, u32 rgb)
 {
     if (w <= 0 || h <= 0) return;
-    const u32 d = dialog(), packet = mem_r32(d + 8), ot = mem_r32(mem_r32(K_MENU) + 8);
-    mem_w8(packet + 3, 3);                                         /* 3 words follow the tag */
-    mem_w32(packet + 4, 0x60000000u | ((rgb >> 16) & 0xFFu) | (rgb & 0xFF00u) | ((rgb & 0xFFu) << 16));
-    mem_w16(packet + 8, (u32)x);
-    mem_w16(packet + 10, (u32)y);
-    mem_w16(packet + 12, (u32)w);
-    mem_w16(packet + 14, (u32)h);
-    ot_link_chain(ot, packet, packet);
-    mem_w32(d + 8, packet + 16);
+    put_box(mem_r32(mem_r32(K_MENU) + 8), 0x60000000u | ((rgb >> 16) & 0xFFu) | (rgb & 0xFF00u) | ((rgb & 0xFFu) << 16),
+            dr_pt((u32)x, (u32)y), dr_pt((u32)w, (u32)h));
 }
 
 /* The dialog's box style: a border with clipped corners around a fill. */

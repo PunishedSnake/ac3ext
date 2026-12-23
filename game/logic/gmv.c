@@ -2,7 +2,7 @@
  * gmv.c - translated from upstream AC3-decomp engine/sim/game/gmv.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
-#include "logic/port.h"
+#include "logic/screen_draw.h"
 
 #define K_DISPLAY (0x800BCE48u)
 
@@ -665,57 +665,34 @@ u32 face_draw(u32 ot, u32 p)
 /* 8002D330 */
 u32 face_copy(u32 ot, u32 p)
 {
-    
     const u32 fc = mem_r32(K_FACE);
     if (!mem_r8(fc + 4)) return p;
-    const u32 y = mem_r32(K_PAGE) == 1 ? 0x1D6u : 0xD6u;
-    mem_w32(p, 0x05000000u);
-    mem_w32(p + 4, 0x01000000u);
-    mem_w32(p + 8, 0x80000000u);
-    mem_w32(p + 0x14, 0xA0180u);
-    mem_w32(p + 0x10, (y << 16) | 0x36u);
-    const u32 line = mem_r8(fc + 4) - 1;
-    mem_w32(p + 0xC, ((5 * line) << 17) | 0x240u);
-    ot_link(ot, p);
-    return p + 0x18;
+    const u32 y = mem_r32(K_PAGE) == 1 ? 0x1D6u : 0xD6u, line = mem_r8(fc + 4) - 1u;
+    const u32 run = gr_pos();
+    dr_copy(dr_pt(0x240, 10 * line), dr_pt(0x36, y), dr_pt(0x180, 10));
+    dr_put(ot, run);
+    return p;
 }
 
 /* 8002CE70 */
 u32 face_sprites(u32 ot, u32 p)
 {
-    
-    GUEST_FRAME(f, 0x18);
     const u32 st = mem_r32(mem_r32(K_FACE));
     const u32 t = 0x800B03ACu + 20 * st;
     if (!st && mem_r32(mem_r32(G_SCENE) + 0x2C) == 2 && (mem_r32(mem_r32(G_WORLD)) & 1u)) return p;
     u32 drawn = 0;
     for (u32 i = 0; i < 3; ++i) {
-        const u32 fr = mem_r8(mem_r32(K_FACE) + i + 4);
+        const u32 face = mem_r32(K_FACE), fr = mem_r8(face + i + 4);
         if (!fr) continue;
         const s32 n = ((s32)(fr)) - 1, per = ((s32)(mem_r8(t + 2)));
         const s32 q = n / per, rem = n % per;
-        const u32 v = ((u32)(rem)) * mem_r8(t + 1);
+        const u32 h = mem_r8(t + 1);
         ++drawn;
-        mem_w8(p + 3, 4);
-        mem_w8(p + 7, mem_r8(t + 6) ? 0x66u : 0x64u);
-        mem_w8(p + 4, mem_r8(t + 3));
-        mem_w8(p + 5, mem_r8(t + 4));
-        mem_w8(p + 6, mem_r8(t + 5));
-        mem_w16(p + 8, mem_r8(t + 7));
-        mem_w8(p + 0xC, 0);
-        mem_w16(p + 0xA, mem_r16(t + 8 + 2 * i));
-        mem_w16(p + 0x10, mem_r8(t));
-        mem_w16(p + 0x12, mem_r8(t + 1));
-        if (mem_r32(mem_r32(K_FACE)) == 6 && i == 1) mem_w16(p + 0x12, 0x8A);
-        mem_w16(mem_r32(K_FACE) + 0x1E, 0x4A16);
-        mem_w16(p + 0xE, ((((u32)(q)) & 7u) << 6) + 0x4A16);
-        mem_w8(p + 0xD, v);
-        ot_link(ot, p);
-        const u32 tp = p + 0x14;
-        mem_w8(tp + 3, 1);
-        mem_w32(tp + 4, ((mem_r16(mem_r32(K_FACE) + 0x1C) + ((u32)(q >> 1))) & 0x9FFu) | 0xE1000200u);
-        ot_link(ot, tp);
-        p += 0x1C;
+        mem_w16(face + 0x1E, 0x4A16);
+        put_sprite(ot, (mem_r8(t + 6) ? 0x66000000u : 0x64000000u) | dr_rgb_at(t + 3), dr_pt(mem_r8(t + 7), mem_r16(t + 8 + 2 * i)),
+                   dr_uv(0, (u32)rem * h) | (((((u32)(q)) & 7u) << 6) + 0x4A16) << 16,
+                   dr_pt(mem_r8(t), st == 6 && i == 1 ? 0x8Au : h));
+        put_mode(ot, 0, 1, mem_r16(face + 0x1C) + ((u32)(q >> 1)));
     }
     if ((mem_r8(t + 0xF) & 0x10u) && drawn > 0) {
         const u32 label = mem_r8(0x800BCE8Eu);
@@ -727,41 +704,19 @@ u32 face_sprites(u32 ot, u32 p)
 /* 8002D10C */
 u32 face_quads(u32 ot, u32 p)
 {
-    
     const u32 t = 0x800B03ACu + 20 * mem_r32(mem_r32(K_FACE));
     for (u32 i = 0; i < 3; ++i) {
         const u32 fr = mem_r8(mem_r32(K_FACE) + i + 4);
         if (!fr) continue;
         const s32 n = ((s32)(fr)) - 1, per = ((s32)(mem_r8(t + 2)));
         const s32 q = n / per, rem = n % per;
-        const u32 v = ((u32)(rem)) * mem_r8(t + 1);
         const u32 x = mem_r8(t + 7), y = mem_r16(t + 8 + 2 * i);
-        const u32 w = mem_r8(t), h = mem_r8(t + 1);
-        mem_w8(p + 3, 9);
-        mem_w8(p + 7, mem_r8(t + 6) ? 0x2Eu : 0x2Cu);
-        mem_w8(p + 4, mem_r8(t + 3));
-        mem_w8(p + 5, mem_r8(t + 4));
-        mem_w8(p + 6, mem_r8(t + 5));
-        mem_w16(p + 8, x);
-        mem_w16(p + 0xA, y);
-        mem_w16(p + 0x10, x + w);
-        mem_w16(p + 0x12, y);
-        mem_w16(p + 0x18, x);
-        mem_w16(p + 0x1A, y - 1 + 2 * h);
-        mem_w16(p + 0x20, x + w);
-        mem_w8(p + 0xC, 0);
-        mem_w8(p + 0xD, v);
-        mem_w16(p + 0x22, y - 1 + 2 * h);
-        mem_w8(p + 0x15, v);
-        mem_w8(p + 0x1C, 0);
-        mem_w8(p + 0x14, w);
-        mem_w8(p + 0x1D, h + v);
-        mem_w8(p + 0x24, w);
-        mem_w8(p + 0x25, h + v);
-        mem_w16(p + 0xE, ((((u32)(q)) & 7u) << 6) + 0x4A16);
-        mem_w16(p + 0x16, mem_r16(mem_r32(K_FACE) + 0x1C) + ((u32)(q >> 1)));
-        ot_link(ot, p);
-        p += 0x28;
+        const u32 w = mem_r8(t), h = mem_r8(t + 1), v = ((u32)(rem)) * h;
+        const u32 run = gr_pos();
+        GsPoly *g = dr_poly((mem_r8(t + 6) ? 0x2E000000u : 0x2C000000u) | dr_rgb_at(t + 3));
+        dr_corners(g, x, y, x + w, y - 1 + 2 * h);
+        dr_image(g, 0, v, w, h + v, ((((u32)(q)) & 7u) << 6) + 0x4A16, mem_r16(mem_r32(K_FACE) + 0x1C) + ((u32)(q >> 1)));
+        dr_put(ot, run);
     }
     return p;
 }
@@ -769,31 +724,11 @@ u32 face_quads(u32 ot, u32 p)
 /* 8002D560 */
 u32 face_label(u32 ot, u32 p, u32 k)
 {
-    
     const u32 st = mem_r32(mem_r32(K_FACE));
-    const u32 t = 0x800B03ACu + 20 * st;
-    mem_w8(p + 3, 4);
-    mem_w8(p + 7, mem_r8(t + 6) ? 0x66u : 0x64u);
-    mem_w8(p + 4, mem_r8(t + 3));
-    mem_w8(p + 5, mem_r8(t + 4));
-    mem_w8(p + 6, mem_r8(t + 5));
-    if (!mem_r32(mem_r32(K_FACE))) {
-        mem_w16(p + 8, 0x84);
-        mem_w16(p + 0xA, 0x38);
-    } else {
-        mem_w16(p + 8, mem_r8(t + 7) - 4);
-        mem_w16(p + 0xA, mem_r16(t + 8) - 6);
-    }
-    const u32 l = 0x800B0488u + 4 * k;
-    mem_w8(p + 0xC, mem_r8(l));
-    mem_w8(p + 0xD, mem_r8(l + 1));
-    mem_w16(p + 0x10, mem_r8(l + 2));
-    mem_w16(p + 0xE, 0x7FD8);
-    mem_w16(p + 0x12, mem_r8(l + 3));
-    ot_link(ot, p);
-    const u32 tp = p + 0x14;
-    mem_w8(tp + 3, 1);
-    mem_w32(tp + 4, 0xE1000236u);
-    ot_link(ot, tp);
-    return p + 0x1C;
+    const u32 t = 0x800B03ACu + 20 * st, l = 0x800B0488u + 4 * k;
+    put_sprite(ot, (mem_r8(t + 6) ? 0x66000000u : 0x64000000u) | dr_rgb_at(t + 3),
+               st ? dr_pt(mem_r8(t + 7) - 4u, mem_r16(t + 8) - 6u) : dr_pt(0x84, 0x38),
+               dr_uv(mem_r8(l), mem_r8(l + 1)) | 0x7FD80000u, dr_pt(mem_r8(l + 2), mem_r8(l + 3)));
+    put_mode(ot, 0, 1, 0x36);
+    return p;
 }

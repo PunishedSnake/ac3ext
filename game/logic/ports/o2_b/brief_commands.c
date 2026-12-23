@@ -2,7 +2,7 @@
  * ports/o2_b/brief_commands.c - translated from upstream AC3-decomp engine/sim/game/ports/o2_b/brief_commands.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
-#include "logic/port.h"
+#include "brief_quads.h"
 
 #define K_BRIEFING (0x80112DB0u)
 #define K_CURSOR (20)
@@ -20,6 +20,19 @@ static u32 take_command(u32 bytes)
 static u32 command_record(u32 command, u32 base, u32 stride)
 {
     return mem_r32(K_BRIEFING) + base + stride * ((u32)(mem_r16s(command)));
+}
+
+/* the panels' images (brief_panels.c draws them) */
+GsPoly *brief_panel(u32 index)
+{
+    static GsPoly panels[16];
+    return &panels[index & 15];
+}
+void brief_panel_cel(GsPoly *q, u32 cel)
+{
+    const u32 u = mem_r8(cel), v = mem_r8(cel + 2);
+    dr_tint(q, dr_rgb_at(cel + 12));
+    dr_image(q, u, v, u + mem_r8(cel + 4) - 1, v + mem_r8(cel + 6) - 1, mem_r16(cel + 10), mem_r16(cel + 8));
 }
 
 static u32 expand_rect(u32 record, u32 command)
@@ -56,16 +69,6 @@ u32 o2_brief_image_style_command(void)
     
     const u32 command = take_command(16), record = command_record(command, K_IMAGE_RECTS, 32);
     for (u32 half = 0; half < 4; ++half) mem_w16(record + 24 + 2 * half, mem_r16(command + 8 + 2 * half));
-    const s32 mode = mem_r16s(command + 2);
-    const u32 abr = mem_r16(command + 2) < 4 ? ((u32)(mode)) : 0;
-    const u32 page = 0x11Du | ((abr & 3) << 5);
-    for (u32 buffer = 0; buffer < 2; ++buffer) {
-        const u32 packet = command_record(command, 3916 + 640 * buffer, 40);
-        mem_w8(packet + 3, 9); mem_w8(packet + 7, mode == -1 ? 0x2Cu : 0x2Eu);
-        mem_w8(packet + 4, mem_r8(command + 4)); mem_w8(packet + 5, mem_r8(command + 5));
-        mem_w16(packet + 22, page); mem_w16(packet + 14, 0);
-        mem_w8(packet + 6, mem_r8(command + 6));
-    }
     return 0;
 }
 
@@ -105,16 +108,9 @@ u32 o2_brief_panel_texture_command(u32 inheritedScale)
     mem_w16(cel + 8, page);
     mem_w16(cel + 10, (mem_r16(command + 14) << 6) | ((mem_r16(command + 12) >> 4) & 63));
     for (u32 channel = 0; channel < 3; ++channel) mem_w8(cel + 12 + channel, mem_r8(command + 20 + channel));
-    for (u32 buffer = 0; buffer < 2; ++buffer) {
-        const u32 packet = command_record(command, 44 + 640 * buffer, 40);
-        mem_w8(packet + 3, 9); mem_w8(packet + 7, transparency == -1 ? 0x2Cu : 0x2Eu);
-        for (u32 channel = 0; channel < 3; ++channel) mem_w8(packet + 4 + channel, mem_r8(command + 20 + channel));
-        mem_w16(packet + 22, mem_r16(cel + 8)); mem_w16(packet + 14, mem_r16(cel + 10));
-        for (u32 point = 0; point < 4; ++point) {
-            mem_w8(packet + 12 + 8 * point, mem_r8(cel) + ((point & 1) ? mem_r8(cel + 4) - 1u : 0u));
-            mem_w8(packet + 13 + 8 * point, mem_r8(cel + 2) + ((point & 2) ? mem_r8(cel + 6) - 1u : 0u));
-        }
-    }
+    GsPoly *q = brief_panel((u32)mem_r16s(command));
+    q->op = transparency == -1 ? 0x2C : 0x2E;
+    brief_panel_cel(q, cel);
     return 0;
 }
 
