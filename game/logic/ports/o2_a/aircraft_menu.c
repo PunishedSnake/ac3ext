@@ -127,10 +127,10 @@ void o2_aircraft_choice_input(void)
     if ((repeat & 12) && mem_r16s(menu() + K_LOAD_PHASE) == 3
         && o2_entry_state(0, 1) != 2 && mem_r16s(menu() + K_LOAD_PHASE) == 3) {
         const u32 state = menu(), choice = mem_r8(state + K_CHOICE);
-        const bool restricted = replay_choice();
         u32 next;
-        if (repeat & 8) next = restricted ? (choice ? 0u : 1u) : (choice < 3 ? choice + 1 : 0u);
-        else next = choice ? choice - 1 : (restricted ? 1u : 3u);
+        if (replay_choice())   /* Mission, Title, Options (3, as in the campaign: the original has only the first two) */
+            next = (repeat & 8) ? (choice == 0 ? 1u : choice == 1 ? 3u : 0u) : (choice == 0 ? 3u : choice == 1 ? 0u : 1u);
+        else next = (repeat & 8) ? (choice < 3 ? choice + 1 : 0u) : (choice ? choice - 1 : 3u);
         mem_w8(state + K_CHOICE, next); sound_play(61);
     }
     o2_marker_spread(); o2_marker_map_draw(); o2_marker_tick();

@@ -12,6 +12,10 @@
 #ifndef G_WORLD
 #define G_WORLD 0x800BCE54u
 #endif
+/* flag 44 of overlay 2's screens beyond the game's own values (o2_screens.c) */
+#define O2_SIM_OPTIONS 12
+#define O2_SIM_OPTIONS_OPEN 13
+
 #ifndef G_SLOTS
 #define G_SLOTS 0x800BCE5Cu
 #endif

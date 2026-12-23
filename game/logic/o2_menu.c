@@ -86,7 +86,10 @@ u32 o2_phase8(void)
         u32 v = 0;
         if (mem_r32(sc() + 0x96C) & 0x10u) {
             if (mem_r16s(o + 0x84) == 6) set = false;
-            else v = mem_r8(o + 0x7C) ? 5u : mem_r8(o + 0x7E) + 9u;
+            else {
+                const u32 open = mem_r8(o + 0x7C), choice = mem_r8(o + 0x7E);
+                v = open == 4 ? O2_SIM_OPTIONS_OPEN : open ? 5u : choice == 3 ? O2_SIM_OPTIONS : choice + 9u;
+            }
         } else {
             if (mem_r8(o + 0x7C) == 1 || mem_r16s(o + 0x84) == 6) set = false;
             else v = mem_r8(o + 0x7C) ? mem_r8(o + 0x7E) + 5u : mem_r8(o + 0x7E) + 1u;

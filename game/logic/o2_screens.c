@@ -204,11 +204,28 @@ void o2_flag(u32 i, u32 v)
     mem_w8(mem_r32(mem_r32(K_Q_ADDR) + 0x5C) + i, v);
 }
 
+/* The simulator's main menu has a third choice here, Options. The game's own
+ * script draws all of it: its images for the menu's four circles, their labels
+ * and the title in the corner are each kept for one value of flag 44 (1..4 a
+ * choice of the campaign's, 5..8 its screen open; 9 and 10 the simulator's two,
+ * with the other two circles dark). So each circle takes the value whose
+ * images show what it should: the fourth one the campaign's. */
+static s32 menu_value(s32 x, s32 v)
+{
+    if (x == 20 || x == 48 || x == 32) return v == O2_SIM_OPTIONS ? 10 : v == O2_SIM_OPTIONS_OPEN ? 8 : v;    /* Mission */
+    if (x == 58 || x == 86 || x == 70 || x == 71) return v == O2_SIM_OPTIONS ? 9 : v == O2_SIM_OPTIONS_OPEN ? 5 : v;    /* Title */
+    if (x == 96 || x == 124 || x == 108) return v == O2_SIM_OPTIONS ? 9 : v == O2_SIM_OPTIONS_OPEN ? 5 : v;   /* (none) */
+    if (x == 134 || x == 162 || x == 146) return v == O2_SIM_OPTIONS ? 4 : v == O2_SIM_OPTIONS_OPEN ? 8 : v == 5 ? 6 : v == 9 || v == 10 ? 1 : v;   /* Options */
+    return v == O2_SIM_OPTIONS ? 4 : v == O2_SIM_OPTIONS_OPEN ? 8 : v;
+}
+
 bool o2_op_on(u32 a, u32 at)
 {
     const s32 fl = mem_r16s(a + at);
     if (!fl) return true;
-    return mem_r16s(a + at + 2) == ((s32)(mem_r8(mem_r32(mem_r32(K_Q_ADDR) + 0x5C) + ((u32)(fl)))));
+    s32 v = ((s32)(mem_r8(mem_r32(mem_r32(K_Q_ADDR) + 0x5C) + ((u32)(fl)))));
+    if (fl == 44 && (mem_r32(mem_r32(G_SCENE) + 0x96C) & 0x10u)) v = menu_value(mem_r16s(a), v);
+    return mem_r16s(a + at + 2) == v;
 }
 
 u32 o2_op_slot(u32 ot)
