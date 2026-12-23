@@ -2,8 +2,6 @@
 #define AC3_PS2_HARDWARE_STATS_H
 
 #include <stdint.h>
-#include "ac3/picture_budget.h"
-extern PictureBudget flight_budget;
 
 /* Each measurement has one EE-thread writer. No RPC, serial or file I/O in
  * the sampling path. Reset the window after the existing field heartbeat. */
@@ -34,7 +32,7 @@ struct hardware_stats {
     uint32_t image_resident, image_edges, image_no_room;
     uint32_t mip_priority_wait, mip_pressure, image_pressure, mixed_joins, wide_joins, local_joins, material_unchanged;
     uint32_t material_sent, material_saved, far_groups, far_tiles, snapshots;
-    uint32_t budget_ok, budget_skip, budget_hold, fb_changes, fb_same_blank;
+    uint32_t fb_changes, fb_same_blank;
     uint32_t paced_fields, extra_cd_ticks, regular_pairs, short_pairs, late_pairs;
     uint32_t debt_fields, vblank_waits, display_flips, flips_in_blank, fences, reused_fences, fence_ticks;
     uint32_t w_blits;                 /* PRECISION 32-BIT: W/F copies (gs_targets.c) */

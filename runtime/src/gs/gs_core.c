@@ -53,15 +53,11 @@
 #define IMG_X0   320                           /* VRAM x of the PS1 VRAM image's left edge (gs_vram.c) */
 #define IMG_FBW  11                            /* 704 / 64 */
 #define IMG_BLK  (IMG_PAGE * 32)
-typedef struct { int fbp1, zbuf, stage_blk, clut_blk, texc0, slots, hmax, z24, w32, mid; } GsMap;
+typedef struct { int fbp1, zbuf, stage_blk, clut_blk, texc0, slots, hmax, z24, w32; } GsMap;
 static const GsMap k_map480 = { 80, 160, 240 * 32, 256 * 32, 260 * 32, 41, 512, 0, 0 };
 static const GsMap k_map480z = { 80, 160, 310 * 32, 326 * 32, 330 * 32, 23, 512, 1, 0 };
 #define Z_ROWS 480                             /* lines of the Z24 buffer */
 static const GsMap k_map480w = { 160, 240, 320 * 32, 336 * 32, 340 * 32, 21, 512, 0, 1 };
-/* FRAME RATE 60 (gs_between.c): shown 0..79 and 80..159, the world W
- * 160..239, a 16-bit Z buffer 240..319, then as the one before */
-static const GsMap k_map60 = { 80, 240, 320 * 32, 336 * 32, 340 * 32, 21, 512, 0, 0, 1 };
-#define MID_W 160
 static const GsMap k_map1080 = { 90, 180, 270 * 32, 286 * 32, 290 * 32, 33, 576, 0, 0 };
 static GsMap s_map AC3_HOT_INIT = { 80, 160, 240 * 32, 256 * 32, 260 * 32, 41, 512, 0, 0 };
 int g_gs_z24;                                 /* PRECISION 24-BIT Z asked for (the 480-line map gives it) */
@@ -327,14 +323,9 @@ int g_packet_queue = 1;
 static volatile int s_flip_pending;              /* a picture waits for the blank */
 static volatile uint32_t s_queue[PKTS];
 static uint32_t s_pkt_seq[PKTS];
-/* Pictures between the game's (gs_between.c): shown pictures made (their
- * last packet is queued) and shown; a packet waits until s_hold of them are. */
-static volatile uint32_t s_mid_made, s_mid_shown, s_hold[PKTS];
-static uint32_t s_hold_next;
 static inline void vif1_kick(void)               /* (interrupts off, or in a handler) */
 {
     if (s_flip_pending || (D1_CHCR & 0x100) || s_started == s_sent) return;
-    if (s_map.mid && (int32_t)(s_mid_shown - s_hold[s_started % PKTS]) < 0) return;
     D1_QWC = 0;
     D1_TADR = s_queue[s_started % PKTS];
     s_started++;
@@ -462,7 +453,6 @@ void gsb_flush(void)
     if (s_pkt == s_pkt_memory) SyncDCache(s_pkt[s_cur], s_pkt[s_cur] + s_n);
     s_queue[s_sent % PKTS] = (uint32_t)(uintptr_t)s_pkt_memory[s_cur] & 0x1FFFFFFF;
     s_pkt_seq[s_cur] = s_sent + 1;
-    s_hold[s_sent % PKTS] = s_hold_next;
     DIntr();
     s_sent++;
     vif1_kick();
@@ -669,7 +659,6 @@ static int s_world_z;                /* the list walk is inside the 3D world's e
  * to be GREATER OR EQUAL, but s_test_want's own ALWAYS is or-ed to it, and
  * everything since was made to look right this way.) */
 static inline uint64_t ztest_bits(int mode) { return (1ull << 16) | (uint64_t)(mode ? 3 : 1) << 17; }
-static uint32_t s_z_plus;            /* added to every depth: 1 where the same surfaces are drawn over themselves again (gs_between.c) */
 static void z_apply(int mode)
 {
     if (mode == s_zmode_cur) return;
@@ -732,10 +721,10 @@ static const float k_zshift[16] = { 1.0f, 1.0f / 2, 1.0f / 4, 1.0f / 8, 1.0f / 1
 static inline uint32_t zval_sz(float sz)
 {
     const float top = 65535.0f * s_zk;
-    if (sz <= Z_FRONT) return (uint32_t)top;            /* (s_z_plus: nothing is nearer than this) */
+    if (sz <= Z_FRONT) return (uint32_t)top;
     const float q = s_zk / sz, near = Z_A * s_zk + Z_B * q, far = Z_C * q;
     const float z = near < far ? near : far;
-    return z >= top ? (uint32_t)top : s_z_plus + (z <= 1.0f ? 1u : (uint32_t)z);
+    return z >= top ? (uint32_t)top : z <= 1.0f ? 1u : (uint32_t)z;
 }
 
 /* Register writes through a shadow. Drawing state is context 2's (the

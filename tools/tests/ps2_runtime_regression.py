@@ -2037,22 +2037,6 @@ int main(void){
     blank=1;flight_flip_commit(0);assert(writes==6 && !s_flip_pending && kicks==2 && !dis);
 }
 """)
-        budget = source("game/include/ac3/picture_budget.h")
-        run(cc, tmp, "flight_budget", include + budget + r"""
-int main(void){
-    PictureBudget p = {0};
-    assert(picture_active_ticks(700,300)==400);
-    assert(picture_active_ticks(100,300)==100);
-    picture_budget_sample(&p,1,2000000,2423679,0); assert(p.eligible);
-    p.submit=1;
-    picture_budget_sample(&p,1,2000000,2423679,0); assert(!p.eligible);
-    picture_budget_sample(&p,1,0,0,1);
-    picture_budget_sample(&p,1,UINT32_MAX,10,0);assert(p.blocked);
-    picture_budget_sample(&p,0,0,0,0);assert(!p.eligible && p.blocked);
-    for(int i=1;i<30;i++){picture_budget_sample(&p,1,1,1,0);assert(!p.eligible);}
-    picture_budget_sample(&p,1,1,1,0);assert(p.eligible && !p.blocked);
-}
-""")
         run(cc, tmp, "radar_replay", include + r"""
 typedef int32_t s32;
 typedef uint32_t u32;

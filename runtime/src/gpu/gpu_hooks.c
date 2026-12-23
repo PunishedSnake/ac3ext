@@ -53,17 +53,6 @@ void display_view_h(int32_t h)
     gsb_set_view_h(h);
 }
 
-/* where the camera is, per picture (after display_view_h), if the pictures
- * between the game's want it (FRAME RATE 60: gs_between.c) */
-int display_view_wanted(void)
-{
-    return gsb_mid_on();
-}
-void display_view(const float r[9], const float eye[3], float cx, float cy, float squeeze, float ground, int cut)
-{
-    gsb_mid_view(r, eye, (float)s_view_h, cx, cy, squeeze, ground, cut);
-}
-
 /* the sun's screen point (centred PS1 pixels), per frame: kept by the
  * world's ordering table, as the HUD hint, so the frame drawn gets its own
  * (LIGHT SHAFTS, gs_post.c) */
@@ -513,7 +502,6 @@ static void native_node(NativePool *pl, uint32_t addr)
 
 static int s_world_on;   /* the walk is in the 3D world (set once per list) */
 static int s_world_slot; /* and at this entry */
-static void over_begin(void);   /* (draw_list.c) */
 
 /* A palette upload can defer the distant tiles to any world entry.
  * Composite the backdrop first even when a fading near batch shares it. */
@@ -567,7 +555,6 @@ static void leave_world(uint32_t addr)
         gsb_post_world();
     }
     s_in_hud = 1; s_world_on = 0; s_walk_pl = NULL; gsb_set_world_z(0); gsb_set_entry(-1);
-    over_begin();
 }
 
 /* a table is about to be drawn */

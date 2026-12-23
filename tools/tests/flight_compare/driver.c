@@ -64,6 +64,7 @@ typedef struct {
     u32 state[6];
 } Game;
 static Game game[2], *cur;
+static bool s_between;          /* B with FRAME RATE 60 */
 static u32 s_raw;               /* links written into a table the list stands for */
 static u32 s_outside;           /* accesses outside RAM and the scratchpad */
 
@@ -192,7 +193,7 @@ static Prim *add(Class cls, u32 from)
     Prim *p = &cur->prim[cur->n++];
     memset(p, 0, sizeof *p);
     p->cls = cls; p->from = from;
-    memcpy(p->state, cur->state, sizeof p->state);
+    if (cls != P_TILE) memcpy(p->state, cur->state, sizeof p->state);     /* (the ground comes while the picture is built) */
     return p;
 }
 static void push(Prim *p, u32 w) { p->w[p->n++] = w; }
@@ -279,7 +280,29 @@ static void draw_table(int t, u32 from)
         draw_items(first);
     }
 }
+/* With FRAME RATE 60 (--between) B draws two pictures a tick, one into each
+ * buffer; A's one goes into this and that one in turn. The tick's own picture
+ * is compared when it is in the buffer A's is in; with g_smooth_same the one
+ * between is the tick's own as well, and then one of the two always is. */
+static u32 buffer_of(const Game *g) { return rd(g, rd(g, 0x800BCE60u) + 4) & 1u; }
+static u32 s_a_buffer, s_pairs, s_skipped;
+static int s_kept;                      /* the picture in cur->prim is the one between */
+static bool s_no_match;                 /* neither of B's is in A's buffer */
+static int s_from;                      /* the picture's first: its ground came while it was built */
+static void draw_picture(u32 at);
 void dev_gpu_draw_table(u32 at)
+{
+    const int n = s_from, *between = dlsym(cur->lib, "g_smooth_shown"), *same = dlsym(cur->lib, "g_smooth_same");
+    const u32 buffer = buffer_of(cur);
+    draw_picture(at);
+    if (cur == &game[0]) { s_a_buffer = buffer; s_kept = 0; s_no_match = false; return; }
+    if (!s_between) return;
+    if (*between) { ++s_pairs; s_kept = *same && buffer == s_a_buffer; if (!s_kept) cur->n = n; }
+    else if (s_kept) cur->n = n;        /* (walked, so that its lists end, and forgotten) */
+    else s_no_match = buffer != s_a_buffer;
+    s_from = cur->n;
+}
+static void draw_picture(u32 at)
 {
     u32 e;
     const int t = dl_find(at & 0xFFFFFF, &e);
@@ -380,6 +403,11 @@ int main(int argc, char **argv)
         g->scaled = k || getenv("SCALED_DEPTHS");
         cur = g;
         ((void (*)(void))sym(g, "settings_defaults"))();     /* (the game as it comes) */
+        if (k && getenv("BETWEEN")) {
+            s_between = true;
+            if (!((int (*)(const char *))sym(g, "settings_parse_line"))("frame_rate=1")) die("no frame_rate setting");
+            *(int *)sym(g, "g_smooth_same") = atoi(getenv("BETWEEN")) == 2;
+        }
         ((void (*)(void))sym(g, "settings_apply"))();
         cur = NULL;
     }

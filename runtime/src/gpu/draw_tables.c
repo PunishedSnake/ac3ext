@@ -63,6 +63,7 @@ const uint32_t *gr_words_at(uint32_t at, uint32_t n) { return at <= GRW_N && n <
 #define DL_WORLD 4096
 #define DL_ITEMS 4096
 #define DL_TABLES 192
+#define DL_EARLY 16                     /* runs of records a tick links itself */
 #define DL_ENTRIES 8192                 /* of all tables but the world's */
 enum { DI_RECORDS, DI_TABLE };
 typedef struct {
@@ -72,7 +73,7 @@ typedef struct {
     uint16_t count;                     /* records in the run; the table's number (DL_TABLES: the world) */
     uint32_t a;                         /* the run's first record; the entry a table is drawn from */
 } DrawItem;
-typedef struct { uint32_t addr; uint16_t n, at; int over; } DrawTable;   /* its guest address, its entries: s_dl.head[at ...] */
+typedef struct { uint32_t addr; uint16_t n, at; } DrawTable;   /* its guest address, its entries: s_dl.head[at ...] */
 static struct {
     uint32_t ot;                        /* the world table's guest address (24 bits; 0: none) */
     int open;                           /* links to the world are taken */
@@ -84,6 +85,7 @@ static struct {
     DrawItem item[DL_ITEMS];
     DrawTable table[DL_TABLES];
     uint16_t head[DL_ENTRIES], polys[DL_ENTRIES];
+    struct EarlyLinks { uint32_t open, n, recs, words; struct { uint32_t node, start, count; } link[DL_EARLY]; } early, last;   /* (display_tick_noted; the picture's before) */
 } s_dl;
 /* items this window by kind; what had no room (drawn nowhere: loud) */
 uint32_t g_dl_items[2], g_dl_lost, g_dl_raw, g_dl_pictures, g_dl_peak;
@@ -122,6 +124,9 @@ void display_picture_begin(void)
     s_dl.ot = 0;
     s_dl.open = s_dl.built = 0;
     s_dl.n = s_dl.tables = s_dl.heads = s_dl.live = 0;
+    s_dl.last = s_dl.early;
+    s_dl.early.open = 1;
+    s_dl.early.n = s_dl.early.recs = 0;
     gr_drop(0);
 }
 
@@ -141,7 +146,6 @@ void draw_table_open(uint32_t addr, uint32_t n)
     if (t < s_dl.tables && s_dl.table[t].n == n) {
         DrawTable *old = &s_dl.table[t];
         for (uint32_t e = 0; e < n; ++e) { dl_forget(&s_dl.head[old->at + e]); s_dl.polys[old->at + e] = 0; }
-        old->over = 0;
         return;
     }
     if (t == s_dl.tables) {
@@ -152,7 +156,7 @@ void draw_table_open(uint32_t addr, uint32_t n)
         }
         ++s_dl.tables;
     }
-    s_dl.table[t] = (DrawTable){ addr, (uint16_t)n, (uint16_t)s_dl.heads, 0 };
+    s_dl.table[t] = (DrawTable){ addr, (uint16_t)n, (uint16_t)s_dl.heads };
     memset(&s_dl.head[s_dl.heads], 0, n * sizeof s_dl.head[0]);
     memset(&s_dl.polys[s_dl.heads], 0, n * sizeof s_dl.polys[0]);
     s_dl.heads += n;
@@ -211,6 +215,10 @@ int display_link_records(uint32_t node, uint32_t start)
     if (!count) return 1;
     DrawItem *it = dl_add(h, DI_RECORDS);
     if (it) { it->a = start; it->count = (uint16_t)count; }
+    if (s_dl.early.open && s_dl.early.n < DL_EARLY) {
+        s_dl.early.link[s_dl.early.n].node = node; s_dl.early.link[s_dl.early.n].start = start;
+        s_dl.early.link[s_dl.early.n++].count = count;
+    }
     return 1;
 }
 int display_link_table(uint32_t node, uint32_t addr)
@@ -223,13 +231,26 @@ int display_link_table(uint32_t node, uint32_t addr)
     if (it) { it->count = (uint16_t)t; it->a = t < DL_TABLES ? s_dl.table[t].n - 1u : DL_WORLD - 1u; }
     return 1;
 }
-/* The table at addr lies over the world: the player's aircraft, which does not
- * turn with it in the pictures between the game's (draw_list.c). */
-void display_table_over(uint32_t addr)
+/* What a tick draws itself, before the draw passes (noise, a fade, a flash):
+ * with FRAME RATE 60 both of its pictures have it (logic/frame.c). After the
+ * tick: what has been linked so far is that. Then, in the tick's second
+ * picture just begun: the same records linked again (they still lie at the
+ * start, nothing has been written yet), the nodes of the tables at from[] now
+ * at to[]. */
+void display_tick_noted(void) { s_dl.early.open = 0; s_dl.early.recs = s_gr_pos; s_dl.early.words = s_grw_pos; }
+void display_tick_again(const uint32_t from[2], const uint32_t to[2])
 {
-    uint32_t e;
-    const int t = dl_find(addr & 0xFFFFFF, &e);
-    if (t >= 0 && t < DL_TABLES) s_dl.table[t].over = 1;
+    const struct EarlyLinks *was = &s_dl.last;
+    if (s_gr_pos || !was->recs) return;
+    s_gr_pos = was->recs; s_grw_pos = was->words;
+    s_dl.early.open = 0;
+    for (uint32_t i = 0; i < was->n; ++i) {
+        const uint32_t node = was->link[i].node & 0xFFFFFF, world = node - (from[0] & 0xFFFFFF);
+        const uint32_t at = world < 4 * DL_WORLD ? to[0] + world : to[1] + (node - (from[1] & 0xFFFFFF));
+        uint16_t *h = dl_node(at);
+        DrawItem *it = h ? dl_add(h, DI_RECORDS) : NULL;
+        if (it) { it->a = was->link[i].start; it->count = (uint16_t)was->link[i].count; }
+    }
 }
 
 #ifdef AC3_TEST_SCRIPT

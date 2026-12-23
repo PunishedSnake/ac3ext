@@ -35,98 +35,6 @@ static void dl_draw_polys(NativePool *pl, uint16_t *polys)
 }
 static void dl_draw_table(NativePool *pl, uint32_t t, uint32_t from);
 
-/* ---- what lies over the world ----
- * With pictures between the game's (gs/gs_between.c) the player's aircraft
- * and all that comes after the world are drawn twice: once over the world,
- * once over the world turned a little further. The records are noted as they
- * are drawn, the aircraft's table waits for the end of the world. */
-#define OVER_RUNS 256
-static struct {
-    int on;                             /* the world is complete, runs are noted */
-    uint32_t n, lost;
-    struct { uint32_t at, n; } run[OVER_RUNS];
-    int table, slot;                    /* the aircraft's (-1: none) and the world's entry it was at */
-    NativePool *pl;
-    struct OverState { RasterState rs; uint32_t reg[6]; } world, end;   /* the drawing state at that entry and at the end of the world */
-} s_over = { .table = -1 };
-
-static void over_keep(struct OverState *s)
-{
-    s->rs = s_rs;
-    s->reg[0] = s_texpage; s->reg[1] = s_tex_window; s->reg[2] = s_draw_area_tl;
-    s->reg[3] = s_draw_area_br; s->reg[4] = s_draw_offset; s->reg[5] = s_mask_bits;
-}
-static void over_restore(const struct OverState *s)
-{
-    for (int i = 0; i < 6; ++i) apply_draw_state((GsDrawState){ (GsDrawRegister)i, s->reg[i] });
-    s_rs = s->rs;
-}
-
-/* the aircraft, in the world's space and depth; last: not again */
-static void over_aircraft(int last)
-{
-    if (s_over.table < 0) return;
-    const DrawTable *t = &s_dl.table[s_over.table];
-    uint16_t head[64], polys[64], item_polys[128];
-    const uint32_t n = t->n < 64 ? t->n : 64;
-    uint32_t items = 0;
-    if (!last) {
-        memcpy(head, &s_dl.head[t->at], n * sizeof *head);
-        memcpy(polys, &s_dl.polys[t->at], n * sizeof *polys);
-        for (uint32_t e = 0; e < n; ++e)
-            for (uint32_t i = head[e]; i && items < 128; i = s_dl.item[i - 1].next) item_polys[items++] = s_dl.item[i - 1].polys;
-    }
-    s_in_hud = 0; s_world_on = 1;
-    over_restore(&s_over.world);
-    gsb_set_world_z(last ? 2 : 1); gsb_set_entry(s_over.slot);
-    dl_draw_table(s_over.pl, (uint32_t)s_over.table, n - 1);
-    gsb_set_world_z(0); gsb_set_entry(-1);
-    s_in_hud = 1; s_world_on = 0;
-    if (last) return;
-    memcpy(&s_dl.head[t->at], head, n * sizeof *head);
-    memcpy(&s_dl.polys[t->at], polys, n * sizeof *polys);
-    s_dl.live += items;
-    items = 0;
-    for (uint32_t e = 0; e < n; ++e) {
-        for (uint32_t i = polys[e]; i; i = s_over.pl->p[i - 1].next) s_over.pl->done[i - 1] = 0;
-        for (uint32_t i = head[e]; i && items < 128; i = s_dl.item[i - 1].next) {
-            s_dl.item[i - 1].polys = item_polys[items++];
-            for (uint32_t k = s_dl.item[i - 1].polys; k; k = s_over.pl->p[k - 1].next) s_over.pl->done[k - 1] = 0;
-        }
-    }
-}
-static void over_begin(void)
-{
-    if (!gsb_mid_on()) return;
-    gsb_mid_world_done();
-    s_over.n = 0; s_over.on = 1;
-    over_keep(&s_over.end);
-    over_aircraft(0);
-    over_restore(&s_over.end);
-}
-static void over_end(void)
-{
-    if (!gsb_mid_on()) { s_over.on = 0; s_over.table = -1; return; }
-    if (!s_over.on && s_over.table >= 0) over_begin();      /* (a world without a HUD) */
-    const int again = s_over.on && !s_over.lost;
-    s_over.on = 0;
-    if (gsb_mid_end(again)) {
-        over_aircraft(1);
-        over_restore(&s_over.end);
-        for (uint32_t i = 0; i < s_over.n; ++i) draw_records(s_over.run[i].at, s_over.run[i].n);
-        gsb_mid_end(0);
-    } else if (s_over.table >= 0) {                         /* (its items were kept for it) */
-        const DrawTable *t = &s_dl.table[s_over.table];
-        for (uint32_t e = 0; e < t->n; ++e) dl_forget(&s_dl.head[t->at + e]);
-    }
-    s_over.table = -1; s_over.lost = 0;
-}
-static inline void over_note(uint32_t at, uint32_t n)
-{
-    if (!s_over.on || s_world_on) return;                   /* (the aircraft's own come with its table) */
-    if (s_over.n == OVER_RUNS) { ++s_over.lost; return; }
-    s_over.run[s_over.n].at = at; s_over.run[s_over.n++].n = n;
-}
 static void dl_draw_items(NativePool *pl, uint16_t *head)
 {
     const uint32_t first = *head;
@@ -137,11 +45,7 @@ static void dl_draw_items(NativePool *pl, uint16_t *head)
         dl_draw_polys(pl, &it->polys);
         if (it->kind == DI_RECORDS) {
             WALK_TRACE("records %u x%u", (unsigned)it->a, it->count);
-            over_note(it->a, it->count);
             draw_records(it->a, it->count);
-        } else if (it->count < DL_TABLES && s_dl.table[it->count].over && s_world_on && s_over.table < 0 && gsb_mid_on()) {
-            s_over.table = it->count; s_over.slot = s_world_slot; s_over.pl = pl;
-            over_keep(&s_over.world);
         } else dl_draw_table(pl, it->count, it->a);
     }
 }
@@ -196,7 +100,6 @@ void gpu_draw_table(uint32_t addr)
     }
     if (s_gr_pos > g_gr_peak) g_gr_peak = s_gr_pos;
     if (s_dl.n > g_dl_peak) g_dl_peak = s_dl.n;
-    over_end();
     /* everything linked is drawn: room for what the same picture draws next (a film's own table) */
     if (!s_dl.live) { s_dl.n = 0; gr_drop(0); }
 #ifdef AC3_SCRIPTED

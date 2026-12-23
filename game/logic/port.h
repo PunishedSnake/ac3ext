@@ -155,7 +155,6 @@ extern s32 g_view_squeeze;
 #include "logic/game_types.h"
 
 /* PC-only interpolation state (upstream smooth.cpp): opaque here. */
-typedef struct SmoothPose SmoothPose;
 typedef struct SmoothState SmoothState;
 #include "logic/game_vars.h"
 #include "logic/settings.h"

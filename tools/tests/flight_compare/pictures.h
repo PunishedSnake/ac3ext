@@ -85,6 +85,7 @@ static int ram_differs(const char *name, int picture)
     for (u32 k = 0; k < 2; ++k) { leave(rd(a, world + 24 + 4 * k), 4 * 4096); leave(rd(a, world + 32 + 4 * k), 0x1B800); }
     leave(world + 20, 4);
     leave(0x801F0000u, 0x10000);
+    if (s_between) leave(rd(a, 0x800BCE60u) + 72, 8);       /* (the root counter as the frame ends: a field on) */
     /* the HUD's packet templates, two of each, and how many are in use (builds before its records) */
     static const struct { u32 at, own, size; } hud[] = { { 0x800BD060u, 8, 0x424 }, { 0x800BD074u, 0x28, 0x9D4 }, { 0x800BCFA8u, 0x1C, 0x1080 }, { 0x800BCFB8u, 0x18, 0x1558 },
                                                          { 0x800BCFC4u, 0x10, 0x278 }, { 0x800BCFE0u, 0x14, 0x1450 }, { 0x800BCFECu, 8, 0x788 } };
@@ -151,7 +152,7 @@ static int pictures(int count, u32 seed, int images, char **image)
             const u32 s = seed * 7919u + (u32)p / 12;
             for (int k = 0; k < 2 && !stop; ++k) {
                 game_is(k);
-                cur->n = 0;
+                cur->n = 0; s_from = 0;
                 press(p, s);
                 if (sigsetjmp(s_crash, 1)) {
                     printf("%s: signal %d in %s at picture %d, phase %08X\n", image[f], s_signal, cur->name, p, phase[k]);
@@ -163,6 +164,11 @@ static int pictures(int count, u32 seed, int images, char **image)
                 if (cur->next_picture) cur->next_picture();
             }
             if (stop) break;
+            if (s_between) {                            /* the game itself must not know of them */
+                if (buffer_of(&game[0]) == buffer_of(&game[1]) && ram_differs(image[f], p)) { ++bad; break; }
+                const bool end = s_kept && *(int *)dlsym(game[1].lib, "g_tail_drew");       /* (drawn after the picture between) */
+                if ((s_no_match || end) && phase[0] == phase[1]) { ++s_skipped; continue; }
+            }
             const int at = first_difference();
             if (at >= 0 || phase[0] != phase[1]) {
                 printf("%s: picture %d differs (phases %08X %08X)\n", image[f], p, phase[0], phase[1]);
@@ -174,9 +180,10 @@ static int pictures(int count, u32 seed, int images, char **image)
             ++done;
             for (int i = 0; i < game[0].n; ++i) ++kinds[game[0].prim[i].cls];
         }
-        if (!stop && p == count) bad += ram_differs(image[f], p) != 0;
+        if (!stop && p == count && !s_between) bad += ram_differs(image[f], p) != 0;
     }
     printf("%ld pictures, %ld primitives", done, total);
+    if (s_between) printf(" (%u pictures between, %u ticks without a comparison)", s_pairs, s_skipped);
     for (int c = P_POLY; c <= P_TILE; ++c) printf("%s %ld %ss", c == P_POLY ? ":" : ",", kinds[c], class_name[c]);
     printf("; %d differ", bad);
     if (s_fractions || s_depths) printf(", %ld places in the pixel and %ld depths do", s_fractions, s_depths);

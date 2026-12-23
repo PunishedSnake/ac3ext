@@ -369,6 +369,6 @@ void gsb_set_filter(int on)
     if (v != s_tex1_2) s_state_epoch++;   /* (a state run's filtering changes) */
     set_reg(GS_REG_TEX1_2, v, &s_tex1_2);
 }
-void gsb_set_world_z(int on) { s_world_z = on && !s_hr_off; s_z_plus = on == 2; }
+void gsb_set_world_z(int on) { s_world_z = on && !s_hr_off; }
 int gsb_world_z(void) { return s_world_z; }
 

@@ -148,9 +148,14 @@ u32 psx_field_count(void) { return g_psx.field; }
 
 void psx_field_advance(void)
 {
+    /* (smooth_leave would undo what a field changes: voices, discs, pads) */
 #ifdef AC3_TEST_SCRIPT
-    extern void smooth_shadow_field(u32);
-    smooth_shadow_field(g_psx.field);
+    extern int g_smooth_now;
+    extern void rt_fatal(const char *fmt, ...);
+    if (g_smooth_now) rt_fatal("a field passed while the game's RAM was half-way between two ticks\n");
+#elif !defined(AC3_NATIVE_PS2)
+    extern int g_smooth_now;
+    if (g_smooth_now) __builtin_trap();
 #endif
     if (g_psx.on_vblank)
         g_psx.on_vblank(g_psx.field);
@@ -210,6 +215,19 @@ u32 psx_vsync(s32 mode)
     if (mode != 1)
         g_psx.vsync_ref = g_psx.field;
     return elapsed;
+}
+
+/* Until n fields have passed since the last VSync that waited, without being
+ * one itself (a picture between two ticks: flow/frame.c). */
+void psx_vsync_reach(s32 n)
+{
+#ifdef AC3_NATIVE_PS2
+    const u32 before = g_psx.field;
+#endif
+    for (int guard = 0; (s32)(g_psx.field - g_psx.vsync_ref) < n && guard < VSYNC_GUARD_FIELDS; guard++) psx_field_advance();
+#ifdef AC3_NATIVE_PS2
+    hw_stats.paced_fields += g_psx.field - before;
+#endif
 }
 
 /* GetRCnt(spec): counters derived from the field clock. */

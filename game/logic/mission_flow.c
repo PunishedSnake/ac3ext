@@ -238,11 +238,14 @@ u32 pause_draw(u32 ot, u32 p)
 }
 
 /* 80033DC0 */
+int g_tail_drew;        /* a tick's end drew over its picture (noise): the picture before the next tick's cannot have it (smooth.c) */
 u32 world_frame(void)
 {
     
     GUEST_FRAME(f, 24);
+    const u32 run = gr_pos();
     if (!mem_r8(scene_of() + 933)) mission_mode_update();
+    g_tail_drew = gr_pos() != run;
     if (!paused()) mem_w32(world_of() + 12, mem_r32(world_of() + 12) + 1);
     const u32 wf = mem_r32(world_of());
     if (wf & 0x40000000u) {

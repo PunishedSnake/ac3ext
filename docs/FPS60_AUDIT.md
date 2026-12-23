@@ -7,6 +7,15 @@ what has to happen first. Measured December 2026 in PCSX2 (Mission 1, the
 `dive` and `fire` test flights); the tools are in the debug build
 (`docs/DEBUGGING.md`: `audit=`, `audit_frames=`).
 
+**Outcome (23 Dec 2026): done.** With the emulated coprocessor, the packet
+walk and the PS1's VRAM gone, both pictures of a tick take 12 ms of its 33
+in the canyon and 19 in the dense city (PCSX2, no caches), and FRAME RATE 60
+draws the picture between whole (`game/logic/smooth.c`,
+`flight_between` in `game/logic/frame.c`). The first version turned the last
+picture's world instead of drawing it; the ground then moved in 30 steps a
+second under aircraft that moved in 60. What follows is the audit as it was
+written, for its lists of what a draw pass touches.
+
 ## Verdict
 
 Not yet. The design works (upstream AC3-decomp ships it on PC, and the

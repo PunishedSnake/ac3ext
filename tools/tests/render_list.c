@@ -37,14 +37,6 @@ void gsb_native_polys(RasterState *r, const NativePoly *p, uint16_t h, uint8_t *
 static int s_z;
 void gsb_set_world_z(int on) { s_z = on; }
 int gsb_world_z(void) { return s_z; }
-/* FRAME RATE 60 (gs/gs_between.c): the world's end, the picture's end and
- * whether the one between is made */
-static int s_mid;
-int gsb_mid_on(void) { return s_mid; }
-void gsb_mid_world_done(void) { ev(0x8000010u); }
-int gsb_mid_end(int between) { ev(0x8000000u | (uint32_t)between); return between; }
-void gsb_mid_view(const float r[9], const float eye[3], float h, float cx, float cy, float squeeze, float ground, int cut)
-{ (void)r; (void)eye; (void)h; (void)cx; (void)cy; (void)squeeze; (void)ground; (void)cut; }
 void gsb_z_frame(void) {}
 void gsb_post_world(void) { ev(0x5000003u); }
 void gsb_acquire_picture(uint32_t bit) { (void)bit; }
@@ -78,14 +70,14 @@ void prof_frame(void) {}
 static uint32_t s_rnd;
 static uint32_t rnd(uint32_t n) { s_rnd = s_rnd * 1103515245u + 12345u; return (s_rnd >> 8) % n; }
 
-enum { SCREEN = 0x80010000, WORLD0 = 0x80020000, WORLD1 = 0x80030000, LOCALS = 0x80100000 };
+enum { SCREEN0 = 0x80010000, SCREEN1 = 0x80010100, WORLD0 = 0x80020000, WORLD1 = 0x80030000, LOCALS = 0x80100000 };
 static u32 s_id;
 static u32 colour(void) { return ++s_id & 0xFFFFFF; }
 
 /* ---- the model: an entry is a list of things, the last linked first ---- */
 enum { M_EVENTS = 1, M_TABLE, M_POLY };
 typedef struct Thing { int kind, n; u32 ev[80]; struct Table *table; struct Thing *older; } Thing;
-typedef struct Table { u32 addr, n; Thing **entry, **first; struct Table *next; int over; } Table;   /* (first: polygons that found the entry empty) */
+typedef struct Table { u32 addr, n; Thing **entry, **first; struct Table *next; } Table;   /* (first: polygons that found the entry empty) */
 static Table *s_tables;
 static Thing *thing(u32 node, int kind)
 {
@@ -100,36 +92,25 @@ static Thing *thing(u32 node, int kind)
 static Table *table_new(u32 addr, u32 n)
 {
     Table *t = calloc(1, sizeof *t);
-    *t = (Table){ addr, n, calloc(n, sizeof(Thing *)), calloc(n, sizeof(Thing *)), s_tables, 0 };
+    *t = (Table){ addr, n, calloc(n, sizeof(Thing *)), calloc(n, sizeof(Thing *)), s_tables };
     return s_tables = t;
 }
 static Table *table_at(u32 addr) { Table *t = s_tables; while (t->addr != addr) t = t->next; return t; }
-/* At the HUD's entry, the world's first, the world is over. With pictures
- * between, the table marked (the player's aircraft) waits for that. */
-static Table *s_over_table;
-static uint32_t s_over_from, s_hud_runs;
+/* At the HUD's entry, the world's first, the world is over. */
 static void expect(const Table *t)
 {
     const int world = t->n == 4096;
     for (u32 e = t->n; e-- > 0; ) {
-        if (world && !e) {
-            event(0, 0x5000003u);
-            if (s_mid) {
-                event(0, 0x8000010u);
-                if (s_over_table) { s_over_table->over = 0; expect(s_over_table); }
-                s_over_from = s_n[0]; s_hud_runs = 0;
-            }
-        }
+        if (world && !e) event(0, 0x5000003u);
         for (const Thing *a = t->first[e]; a; a = a->older) event(0, a->ev[0]);
         for (const Thing *a = t->entry[e]; a; a = a->older) {
-            ++s_hud_runs;
-            if (a->kind == M_TABLE) { if (!a->table->over) expect(a->table); }
+            if (a->kind == M_TABLE) expect(a->table);
             else for (int i = 0; i < a->n; ++i) event(0, a->ev[i]);
         }
     }
 }
 
-static void link_records(u32 node)
+static Thing *link_records(u32 node)
 {
     Thing *a = thing(node, M_EVENTS);
     const u32 run = gr_pos();
@@ -151,6 +132,7 @@ static void link_records(u32 node)
         }
     }
     dr_link(node, run, 0);
+    return a;
 }
 /* a polygon of the world: before the newest thing its entry has by now, or,
  * if it has none, first of all there; in an aircraft's table always first */
@@ -167,10 +149,13 @@ static void waiting(u32 ot, u32 slot, u32 node)
     else display_native_poly((ot + 4) & 0xFFFFFF, slot, w, 9, frac, NULL, 0);
 }
 
-static uint32_t s_between[2];
-static void picture(uint32_t seed, u32 buffer, int aircraft, int ops)
+/* What a tick links itself, before the rest; with FRAME RATE 60 the tick's
+ * second picture, in the other buffer, has it again (again: that one). */
+static struct { u32 node; const Thing *made; } s_tick[8];
+static u32 s_ticks, s_again;
+static void picture(uint32_t seed, u32 buffer, int aircraft, int ops, int tick, int again)
 {
-    const u32 ot = buffer ? WORLD1 : WORLD0;
+    const u32 ot = buffer ? WORLD1 : WORLD0, SCREEN = buffer ? SCREEN1 : SCREEN0;
     s_rnd = seed;
     s_tables = NULL;                                    /* (the last picture's: left to the end of the test) */
     gpu_vblank();
@@ -180,8 +165,23 @@ static void picture(uint32_t seed, u32 buffer, int aircraft, int ops)
     draw_world_open(ot); table_new(ot, 4096);
     assert(display_link_table(SCREEN + 16, ot)); thing(SCREEN + 16, M_TABLE)->table = table_at(ot);
     display_hud_hint(ot & 0xFFFFFF, 0, 0, 320, 240, 0x10000);
-    s_over_table = NULL;
-    if (s_mid) waiting(ot, 4090, 0);                                    /* (the world begins) */
+    if (again) {
+        const u32 from = buffer ? WORLD0 : WORLD1, screen_from = buffer ? SCREEN0 : SCREEN1;
+        display_tick_again((const uint32_t[2]){ from, screen_from }, (const uint32_t[2]){ ot, SCREEN });
+        for (u32 i = 0; i < s_ticks; ++i) {
+            const u32 node = s_tick[i].node;
+            Thing *a = thing(node - from < 4 * 4096 ? ot + (node - from) : SCREEN + (node - screen_from), M_EVENTS);
+            a->n = s_tick[i].made->n; memcpy(a->ev, s_tick[i].made->ev, sizeof a->ev);
+            ++s_again;
+        }
+    } else {
+        s_ticks = tick ? rnd(9) : 0;
+        for (u32 i = 0; i < s_ticks; ++i) {
+            s_tick[i].node = rnd(3) ? ot + 4 * (rnd(2) ? rnd(3) : rnd(4096)) : SCREEN + 4 * rnd(8);
+            s_tick[i].made = link_records(s_tick[i].node);
+        }
+        if (tick) display_tick_noted();
+    }
     const u32 few[4] = { rnd(4094) + 1, rnd(4094) + 1, rnd(60) + 1, 4095 };
     u32 local = LOCALS, left = 0;                                       /* (left: what tables never linked hold) */
     for (int k = 0; k < ops; ++k) {
@@ -204,30 +204,13 @@ static void picture(uint32_t seed, u32 buffer, int aircraft, int ops)
             if (lost) { left += s_dl.live - before; break; }
             const u32 parent = polys || rnd(3) ? node : SCREEN + 4 * rnd(8);
             assert(display_link_table(parent, at)); thing(parent, M_TABLE)->table = t;
-            if (s_mid && !s_over_table && polys && e < 4090) { s_over_table = t; t->over = 1; display_table_over(at); }
             break; }
         }
-    }
-    for (int k = s_mid && seed % 50 == 0 ? OVER_RUNS : 0; k; --k) {     /* (a HUD of too many runs: no picture between) */
-        const u32 run = gr_pos(), c = colour();
-        dr_rect(0x60000000u | c, 0, 0x100010); dr_link(ot, run, 0);
-        Thing *a = thing(ot, M_EVENTS); a->ev[a->n++] = 0x2000000u | c;
     }
     display_list_close();
     link_records(SCREEN + 4 * rnd(8));                                  /* (after it, as the frame's last) */
     event(0, 0x7000000u); ev(0x7000000u);
     expect(screen);
-    if (s_mid) {
-        const uint32_t to = s_n[0];
-        const int again = s_hud_runs <= OVER_RUNS;
-        event(0, 0x8000000u | (uint32_t)again);
-        if (again) {
-            if (s_over_table) expect(s_over_table);
-            for (uint32_t i = s_over_from; i < to; ++i) event(0, s_log[0][i]);
-            event(0, 0x8000000u);
-        }
-        ++s_between[again];
-    }
     gpu_draw_table(SCREEN + 28);
     assert(s_dl.live == left);
 }
@@ -236,7 +219,6 @@ static void orders(void)
 {
     long events = 0;
     for (uint32_t round = 0; round < 400; ++round) {
-        s_mid = round >= 200;
         s_n[0] = s_n[1] = 0; s_id = round * 100000u;
         memset(g_ram, round & 1 ? 0x5A : 0, sizeof g_ram);
         if (round % 5 == 4) {                           /* one never drawn first */
@@ -247,7 +229,8 @@ static void orders(void)
             for (int k = 0; k < 40; ++k) link_records(WORLD0 + 4 * (1 + rnd(4095)));
             display_list_close();
         }
-        for (u32 p = 0; p < 3; ++p) picture(round * 7919u + p, p & 1, round % 3 != 0, 20 + (int)(round % 7) * 60);
+        for (u32 p = 0; p < 4; ++p)                     /* (from 200 on, two pictures a tick) */
+            picture(round * 7919u + p, p & 1, round % 3 != 0, 20 + (int)(round % 7) * 60, round >= 200, round >= 200 && (p & 1));
         if (s_n[0] != s_n[1] || memcmp(s_log[0], s_log[1], 4 * s_n[0])) {
             uint32_t i = 0;
             while (i < s_n[0] && i < s_n[1] && s_log[0][i] == s_log[1][i]) ++i;
@@ -257,18 +240,17 @@ static void orders(void)
         }
         events += s_n[0];
     }
-    assert(!g_dl_lost && !g_gr_lost && g_dl_pictures == 3 * 400 + 80 && !s_logs);
+    assert(!g_dl_lost && !g_gr_lost && g_dl_pictures == 4 * 400 + 80 && !s_logs);
     assert(g_dl_items[DI_RECORDS] && g_dl_items[DI_TABLE]);
-    assert(s_between[0] && s_between[1] > 500);
-    s_mid = 0;
-    printf("tables: 1200 pictures, %u with one between, %ld events in the model's order\n", s_between[1], events);
+    assert(s_again > 500);
+    printf("tables: 1600 pictures, %u runs of a tick in both of its pictures, %ld events in the model's order\n", s_again, events);
 }
 
 static void limits(void)
 {
     /* what no table has is not linked; a table opened again is empty */
     display_picture_begin();
-    assert(!display_link_records(SCREEN, 0) && !display_link_records(WORLD0 + 4, 0) && !display_link_table(SCREEN, WORLD0));
+    assert(!display_link_records(SCREEN0, 0) && !display_link_records(WORLD0 + 4, 0) && !display_link_table(SCREEN0, WORLD0));
     draw_world_open(WORLD0);
     draw_table_open(LOCALS, 16);
     assert(display_link_records(WORLD0 + 4, 0) && !display_link_table(WORLD0 + 4, LOCALS + 64));

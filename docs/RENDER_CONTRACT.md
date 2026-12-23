@@ -89,18 +89,25 @@ as GREATER, not GREATER OR EQUAL (`ztest_bits`): of two surfaces at one depth
 the first drawn stays. Who draws the same surfaces over themselves again adds
 one to every depth (`gsb_set_world_z(2)`).
 
-**The picture on the screen.** Normally the game's two framebuffers are the
-GS's two targets and a flip shows one of them. With FRAME RATE 60
-(`gs_between.c`, 480 lines, in a flight) they are not: the world of either is
-drawn into W (page 160), and from the HUD's entry on `s_hr[t].fbp` is one of
-two shown buffers that take turns. Ask `s_hr[t].fbp`, never compute it from t.
-What a picture draws after its world is drawn twice (`draw_list.c`,
-`over_note`): records after the HUD's entry must not depend on being drawn
-once. The player's own aircraft (`display_table_over`) waits for the end of
-the world and is drawn twice too. A packet that draws into a buffer still on
-the screen carries the number of the picture that must be up first
-(`s_hold`); nothing on the EE may wait for the last packet sent, only for
-the one it needs (`vif1_wait(seq)`).
+**The picture on the screen.** The game's two framebuffers are the GS's two
+targets and a flip shows one of them; ask `s_hr[t].fbp`, never compute it from
+t. With FRAME RATE 60 a tick of a flight is two pictures, one in either
+target: `flight_between` (`game/logic/frame.c`) puts everything half-way
+(`smooth.c`), runs the draw passes and shows the result, puts the game's RAM
+back and opens the tick's own picture. So the draw passes run twice a tick,
+once with other values:
+
+- what a draw pass writes to the game's RAM lies in one of the regions
+  `smooth.c` keeps, or the second run finds it changed;
+- a cache of the renderer's or of the passes' is keyed by what it holds,
+  not by the tick;
+- what a tick draws itself, before the passes, is linked into both pictures
+  (`display_tick_noted`, `display_tick_again`); what it draws after them
+  leaves the next tick without a picture between (`g_tail_drew`).
+
+`flight_compare.py --between` tests all three: game RAM and the ticks' own
+pictures stay the same with pictures between, and a tick drawn twice gives
+the same picture twice.
 
 **Projection and rounding.** Everything the EE projects goes through one
 place, `geom_project` and `geom_project3` (`game/logic/geom.h`,

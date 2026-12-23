@@ -67,11 +67,11 @@ jobs:
           gcc "${flags[@]}" tools/tests/render_dense.c game/platform/geom.c game/platform/points.c game/core/mem.c -lm -o /tmp/render_dense
           gcc "${flags[@]}" tools/tests/render_walk.c -o /tmp/render_walk
           gcc "${flags[@]}" tools/tests/render_patch.c game/platform/geom.c game/core/mem.c -lm -o /tmp/render_patch
-          gcc "${flags[@]}" tools/tests/render_between.c -lm -o /tmp/render_between
+          gcc "${flags[@]}" tools/tests/render_smooth.c game/core/mem.c -lm -o /tmp/render_smooth
           /tmp/render_dense
+          /tmp/render_smooth
           /tmp/render_walk
           /tmp/render_patch
-          /tmp/render_between
       - name: Compile the game through the launcher
         run: python3 ac3resub.py --source . fetch
       - name: Package

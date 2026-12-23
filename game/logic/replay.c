@@ -753,12 +753,20 @@ u32 replay_banner(u32 ot, u32 p, s32 level)
     return text_line(ot, p, 224, 208, color, K_TEXT_ACE_COMBAT3);
 }
 
+/* what it draws over the replay: true for its banner */
+bool replay_viewer_over(void)
+{
+    const u32 sc = mem_r32(G_SCENE), w = mem_r32(G_WORLD);
+    if (mem_r8(sc + 933)) {
+        mem_w32(w + 20, replay_banner(mem_r32(sc + 12), mem_r32(w + 20), 0x1000));
+        return true;
+    }
+    if (!mem_r8(sc + 926)) mem_w32(w + 20, replay_caption(mem_r32(sc + 12), mem_r32(w + 20)));
+    return false;
+}
 void replay_viewer_tail(void)
 {
-    const u32 sc = mem_r32(G_SCENE);
-    if (mem_r8(sc + 933)) {
-        const u32 w = mem_r32(G_WORLD);
-        mem_w32(w + 20, replay_banner(mem_r32(sc + 12), mem_r32(w + 20), 0x1000));
+    if (replay_viewer_over()) {
         if (mem_r32(mem_r32(G_WORLD)) & 0x10000000u) {
             sound_reset();
             cd_reset(0, 0);
@@ -771,9 +779,6 @@ void replay_viewer_tail(void)
             g_ac3.phase_result = 0x50000000u;
             return;
         }
-    } else if (!mem_r8(sc + 926)) {
-        const u32 w = mem_r32(G_WORLD);
-        mem_w32(w + 20, replay_caption(mem_r32(sc + 12), mem_r32(w + 20)));
     }
     g_ac3.phase_result = world_frame();
 }

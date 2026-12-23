@@ -36,22 +36,27 @@ bool is_flight_tick(u32 fn)
     for (size_t _i2 = 0; _i2 < AC3_COUNT(K_FLIGHT_PHASES); ++_i2) { const FlightPhase *p = &(K_FLIGHT_PHASES)[_i2]; if (p->tick == fn) return true; }
     return false;
 }
-void flight_frame_head(u32 ret)
+/* the world's table and packets of the buffer being drawn, empty */
+static void flight_picture_open(void)
 {
     const u32 world = mem_r32(G_WORLD), scene = mem_r32(G_SCENE);
-    g_ac3.sp -= 32;
-    mem_w32(g_ac3.sp + 16, 0);
-    mem_w32(g_ac3.sp + 28, ret);
-    mem_w32(g_ac3.sp + 24, 0);
-    mem_w32(g_ac3.sp + 20, 0);
     const u32 sel = world + 4 * mem_r32(scene + 4);
     const u32 ot = mem_r32(sel + 24);
     mem_w32(world + 16, ot);
     mem_w32(world + 20, mem_r32(sel + 32));
     terrain_begin_picture(ot & 0xFFFFFFu, mem_r32(scene + 4) & 1u);
     draw_world_open(ot);
-    const u32 w = mem_r32(G_WORLD);
     display_link_table(mem_r32(scene + 8), ot);
+}
+void flight_frame_head(u32 ret)
+{
+    g_ac3.sp -= 32;
+    mem_w32(g_ac3.sp + 16, 0);
+    mem_w32(g_ac3.sp + 28, ret);
+    mem_w32(g_ac3.sp + 24, 0);
+    mem_w32(g_ac3.sp + 20, 0);
+    flight_picture_open();
+    const u32 w = mem_r32(G_WORLD);
     mem_w16(w + 652, 0);
     mem_w16(w + 654, 0);
     mem_w16(w + 656, 0);
@@ -206,6 +211,26 @@ static void audit_diff(const char *what)
 #define AUDIT(step) do { } while (0)
 #endif
 
+/* FRAME RATE 60: the picture half-way between the last tick and this one, then
+ * this one's opened again, in the other buffer (smooth.c). Not under the
+ * menus over a flight: the phase's own part draws those. */
+static void flight_between(u32 fn)
+{
+    if (fn == 0x80034160u || fn == 0x800342ECu) { smooth_reset(); return; }
+    if (!smooth_capture()) return;
+    display_tick_noted();
+    const uint32_t from[2] = { mem_r32(mem_r32(G_WORLD) + 16), mem_r32(mem_r32(G_SCENE) + 12) };
+    smooth_enter();
+    { ZONE(Z_DRAW); draw_passes(); }
+    if (fn == 0x80034040u) replay_viewer_over();
+    display_add_overlay_sprites(mem_r32(mem_r32(G_SCENE) + 12));
+    smooth_leave();
+    picture_between();
+    display_flip_buffers();
+    flight_picture_open();
+    display_tick_again(from, (const uint32_t[2]){ mem_r32(mem_r32(G_WORLD) + 16), mem_r32(mem_r32(G_SCENE) + 12) });
+}
+
 u32 flight_phase_frame(u32 fn)
 {
     phase_enter(fn);
@@ -234,7 +259,7 @@ u32 flight_phase_frame(u32 fn)
     if (s_union_left > 0 && !audit) audit_snap();   /* (the union: from here to the tail's end) */
 #endif
 #ifdef AC3_NATIVE_PS2
-    const u32 draw_start = prof_now();
+    u32 draw_start = prof_now();
 #endif
     { ZONE(Z_VIEW); flight_frame_view(); }
     AUDIT("view");
@@ -242,13 +267,12 @@ u32 flight_phase_frame(u32 fn)
     /* Observe logical picture spacing without waiting or paying CD debt. */
     extern u32 psx_field_count(void);
     static u32 last_field, last_tick, last_map, last_world;
-    int continuous = 0;
     const u32 world = mem_r32(G_WORLD);
     if (fn == 0x80033EF0u && world && !(mem_r32(mem_r32(G_SCENE)) & 0x20000000u)) {
         const u32 field = psx_field_count(), tick = mem_r32(world + 12);
         if (world == last_world && last_map == g_map_generation && tick == last_tick + 1) {
             const u32 gap = field - last_field;
-            if (gap == 2) { ++hw_stats.regular_pairs; continuous = 1; }
+            if (gap == 2) ++hw_stats.regular_pairs;
             else if (gap < 2) ++hw_stats.short_pairs;
             else ++hw_stats.late_pairs;
         }
@@ -258,14 +282,16 @@ u32 flight_phase_frame(u32 fn)
         last_tick = tick;
     } else last_world = 0;
 #endif
-    smooth_capture(fn);
+    flight_between(fn);
+#ifdef AC3_NATIVE_PS2
+    draw_start = prof_now();               /* (the tick's own picture) */
+#endif
     { ZONE(Z_DRAW); draw_passes(); }
 #ifdef AC3_DEBUG
     if (audit) rt_log("audit: packets end %08X\n", mem_r32(mem_r32(G_WORLD) + 20));
 #endif
 #ifdef AC3_NATIVE_PS2
     if (fn == 0x80033EF0u) {
-        extern int g_behind;
         const u32 draw_ticks = prof_now() - draw_start;
         if (draw_ticks > hw_stats.build.peak) {
             u32 prev = draw_start;
@@ -282,13 +308,7 @@ u32 flight_phase_frame(u32 fn)
             hw_stats.build_peak_parts[5] = draw_start + draw_ticks - prev;
         }
         flight_sample(&hw_stats.build, draw_ticks);
-        /* Submission completes this same picture in frame_present. */
-        flight_budget.tick = sim_ticks;
-        flight_budget.draw = draw_ticks;
-        flight_budget.continuous = continuous;
-        flight_budget.late = g_behind;
-        flight_budget.pending = 1;
-    } else flight_budget = (PictureBudget){0};
+    }
 #endif
     AUDIT("draw");
     phase_leave(fn);

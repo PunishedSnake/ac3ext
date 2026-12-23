@@ -68,7 +68,6 @@ void guest_map_init(void), guest_map_report(void);   /* (guest_map.c) */
 /* Once per field: deferred memory card writes, and a heartbeat in the log
  * every ten seconds of game time (field count and the running phase). */
 struct hardware_stats hw_stats;
-PictureBudget flight_budget;
 static u32 current_phase;
 /* End of a field: show it and wait for the TV's vertical blank, which paces
  * the game at the PS1's 60 fields per second. */
@@ -186,9 +185,7 @@ static void on_field(void)
         rt_log("paced fields %u, extra CD ticks %u, flight pairs regular/short/late %u/%u/%u\n",
                hw_stats.paced_fields, hw_stats.extra_cd_ticks, hw_stats.regular_pairs,
                hw_stats.short_pairs, hw_stats.late_pairs);
-        rt_log("flight budget ready/skip/held %u/%u/%u, DISPFB writes/same blank %u/%u\n",
-               hw_stats.budget_ok, hw_stats.budget_skip, hw_stats.budget_hold,
-               hw_stats.fb_changes, hw_stats.fb_same_blank);
+        rt_log("DISPFB writes/same blank %u/%u\n", hw_stats.fb_changes, hw_stats.fb_same_blank);
         report_flight("tick", &hw_stats.sim);
         report_flight("view+draw", &hw_stats.build);
         if (hw_stats.build.count) {
@@ -243,9 +240,10 @@ static void on_field(void)
                 rt_log("land banks: view baked in ticks %u; cumulative limit cuts %u cells past it %u tiles out of view %u unseen faces %u cells without faces %u\n",
                        g_land_window_ticks, g_land_limit_cuts, g_land_limited, g_land_outside, g_land_unseen, g_land_nodata);
                 extern u32 g_patch_polys;
-                { extern uint32_t g_mid_pictures, g_mid_between, g_mid_fields, g_mid_held;
-                  if (g_mid_pictures) rt_log("shown pictures cumulative %u between %u fields %u late %u\n",
-                                             (unsigned)g_mid_pictures, (unsigned)g_mid_between, (unsigned)g_mid_fields, (unsigned)g_mid_held); }
+                { extern u32 g_smooth_pictures, g_smooth_cuts, g_smooth_held;
+                  extern uint32_t g_between_late, g_between_paused;
+                  if (g_smooth_pictures) rt_log("pictures between cumulative %u, cuts %u, none for want of time %u (late %u, paused %u)\n",
+                                                g_smooth_pictures, g_smooth_cuts, g_smooth_held, (unsigned)g_between_late, (unsigned)g_between_paused); }
                 rt_log("near objects cut up cumulative polygons %u\n", g_patch_polys);
                 extern u32 g_land_bake_full, g_land_faces_baked;
                 rt_log("land cliff faces baked %u of 4096, bake full or no memory %u\n", g_land_faces_baked, g_land_bake_full);
@@ -298,12 +296,6 @@ static void on_field(void)
                g_ref_full_flushes, g_ref_range_syncs, g_ref_fragmented, g_ref_large);
         rt_log("pack reads/seeks %u/%u slowest record %u ticks %u\n",
                g_pack_reads, g_pack_seeks, g_pack_slowest_record, g_pack_slowest_ticks);
-#ifdef AC3_TEST_SCRIPT
-        extern u32 g_shadow_mid, g_shadow_real, g_shadow_dropped, g_shadow_forward;
-        rt_log("shadow midpoints/endpoints/drops/forward points %u/%u/%u/%u\n", g_shadow_mid, g_shadow_real, g_shadow_dropped, g_shadow_forward);
-        extern u32 g_pose_pairs, g_pose_cuts, g_pose_objects, g_pose_trails;
-        rt_log("pose pairs/resets/objects/trails %u/%u/%u/%u\n", g_pose_pairs, g_pose_cuts, g_pose_objects, g_pose_trails);
-#endif
         memset(&hw_stats, 0, sizeof hw_stats);
         pcprof_dump();
 #ifdef AC3_TEST_SCRIPT

@@ -20,13 +20,9 @@ identical to the reference; only the output path changes.
 
 ## 2. Graphics and timing improvements
 
-- 60 frames per second: the game runs its logic at 30 Hz (two fields per
-  frame in flight); render interpolated frames in between, or move the
-  simulation to a fixed step with delta-time interpolation for drawing.
-  Status (docs/FPS60_AUDIT.md): after the December 2026 speed work the EE
-  is ~70% idle in combat (PCSX2, PC-sampled); an in-between frame would bring
-  it to ~55% busy. Next: console measurements of the CONSOLE=1 build, then
-  the in-between frame (upstream's smooth_capture design).
+- Done, off by default: 60 pictures a second (FRAME RATE, upstream's
+  smooth_capture design; docs/FPS60_AUDIT.md). The logic stays at 30 Hz.
+  Next: a console's log lines `pictures between`.
 - Done (docs/ENHANCEMENTS.md): 16:9 widescreen (anamorphic, HUD WIDTH),
   2x resolution and 480p/1080i output, sub-pixel vertices, perspective-correct
   textures, a Z buffer, VIEW DISTANCE (the far land on VU1, FAR DETAIL).

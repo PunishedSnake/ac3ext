@@ -35,14 +35,6 @@ void gsb_note_image(int x, int y, int w, int h);  /* an upload: an image the gam
 void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off);
 void gsb_display_start(uint32_t disp_start);         /* GP1 05h: show a drawn framebuffer now */
 void gsb_flush(void);
-/* The pictures between the game's (gs/gs_between.c): on now; the world is
- * complete; the picture is (1: draw what lies over the world again, for the
- * one between, then end that one); where the camera is. */
-int  gsb_mid_on(void);
-void gsb_mid_world_done(void);
-int  gsb_mid_end(int between);
-void gsb_mid_view(const float r[9], const float eye[3], float h, float cx, float cy, float squeeze, float ground, int cut);
-extern int g_gs_between, g_gs_flight;
 #include "ac3/far_vu.h"
 #include "ac3/far_mesh.h"
 void gsb_far_land(RasterState *rs, const FarLandStrip *s, uint32_t n, const FarMeshFrame *f);   /* (vu1_land.vsm) */

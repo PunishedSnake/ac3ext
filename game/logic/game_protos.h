@@ -309,11 +309,6 @@ void fog_table(s32 near, s32 far, u32 out);
 void fog_table_refresh(void);                 /* (VIEW DISTANCE changed: the table again) */
 void display_far_range(const void *p, u32 bytes);
 void display_far_written(void);   /* (the renderer: the far land's pools changed; its DMA reads them in place) */
-/* (the renderer: where this picture's camera is, for the pictures between the
- * game's: gs_between.c. r: world to view; eye: whole units, Y down; ground:
- * the land's Y under it) */
-void display_view(const float r[9], const float eye[3], float cx, float cy, float squeeze, float ground, int cut);
-int display_view_wanted(void);
 void display_view_h(s32 h);   /* (the renderer: the projection's H) */
 void display_sun(u32 key, s32 x, s32 y, int on);   /* (the renderer: LIGHT SHAFTS; key: the world's ordering table) */
 void far_mesh_sun(s32 dx, s32 dy, s32 dz, u32 rgb, int ok);   /* (far_mesh.c: aerial perspective) */
@@ -1874,12 +1869,14 @@ void smoke_puff(u32 pos, u32 vel);
 void smoke_trail(u32 pos, u32 vel, u32 to, u32 b);
 void smoke_trail_light(u32 pos, u32 vel);
 void smoke_trail_puff(u32 pos, u32 vel, u32 b);
-void smooth_blend(double t);
-void smooth_capture(u32 fn);
-bool smooth_draw(float t);
-void smooth_read(SmoothPose* p);
-bool smooth_ready(void);
+bool smooth_capture(void);                    /* FRAME RATE 60 (smooth.c): after the tick, is there a picture between? */
+void smooth_enter(void);
+void smooth_leave(void);
 void smooth_reset(void);
+void picture_between(void);                   /* (flow/frame.c) the picture built so far, a field before the tick's own */
+void display_add_overlay_sprites(u32 ot);
+int display_room_between(void);               /* (the renderer: the machine keeps up with 60) */
+bool replay_viewer_over(void);
 void snd_cd_mix(u32 on);
 void snd_cd_volume(u32 v);
 void snd_delayed_clear(u32 k);

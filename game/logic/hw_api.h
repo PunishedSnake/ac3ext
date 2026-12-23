@@ -3,6 +3,7 @@
 #define AC3_HW_API_H
 
 u32 psx_vsync(s32 mode);
+void psx_vsync_reach(s32 n);
 u32 psx_get_rcnt(u32 spec);
 u32 psx_reset_callback(void);
 u32 psx_set_rcnt(u32 spec, u32 target, u32 mode);

@@ -64,6 +64,7 @@ def main():
     p.add_argument("--pictures", type=int, default=300, help="for each image and way (default 300)")
     p.add_argument("--fuzz", type=int, default=8, metavar="N", help="random environments (default 8)")
     p.add_argument("--units", type=int, default=1000, metavar="N", help="calls of each producer (default 1000)")
+    p.add_argument("--between", action="store_true", help="the working tree with FRAME RATE 60: its RAM and the ticks' own pictures must be as without")
     p.add_argument("--sanitize", action="store_true", help="the working tree with AddressSanitizer and UBSan")
     args = p.parse_args()
     cc = os.environ.get("CC", "gcc").split()
@@ -101,6 +102,7 @@ def main():
         def run(title, what, count, seed, files, **env):
             nonlocal failed
             env.update(scaled)
+            env.update({"BETWEEN": "1"} if args.between and "BETWEEN" not in env else {})
             print(f"{title}:", end=" ", flush=True)
             done = subprocess.run([str(driver.resolve()), str(tmp / "a.so"), str(tmp / "b.so"), what, str(count), str(seed)] + files,
                                   env={**os.environ, "ASAN_OPTIONS": "detect_leaks=0:handle_segv=0", **env}, stdout=subprocess.PIPE, text=True,
@@ -111,6 +113,8 @@ def main():
                   f"{len(lines)} producers the same" if not done.returncode else "\n" + done.stdout)
 
         run("as it flies", "pictures", args.pictures, 1, images)
+        if args.between:                    # (the pictures between drawn from the tick's own poses: nothing may tell which was first)
+            run("every tick drawn twice", "pictures", args.pictures, 1, images, BETWEEN="2")
         for n in range(args.fuzz):
             run(f"environment {n + 1}", "pictures", args.pictures, n + 2, images, FUZZ="1")
         if args.units:

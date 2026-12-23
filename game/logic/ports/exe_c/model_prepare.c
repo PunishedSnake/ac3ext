@@ -217,9 +217,7 @@ u32 draw_model_pass(u32 models, u32 orderTable, u32 packets, u32 hitList)
     set_rot_matrix(mem_r32(G_WORLD) + 76);
     terrain_models(statics, work); draw_submeshes(submeshes, work);
     mem_w16(work + 1012, mem_r16(mem_r32(G_WORLD) + 12));
-    const u32 own = mem_r32(work + 4);          /* (the player's aircraft: its table) */
     draw_aircraft_models(selected, work);
-    if (((s32)mem_r32(selected)) >= 0) display_table_over(own);
     draw_aircraft_models(other, work);
     return mem_r32(work + 4);
 }

@@ -23,7 +23,6 @@
 #include <valgrind/callgrind.h>
 
 struct hardware_stats hw_stats;
-PictureBudget flight_budget;
 /* The guest's RAM and scratchpad where the EE's TLB has them (core/mem.h). */
 __asm__(".globl g_ram\n.set g_ram, 0x6C800000");
 extern u8 g_ram[];

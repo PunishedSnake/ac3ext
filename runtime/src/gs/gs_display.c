@@ -35,22 +35,6 @@ static int s_vblank_sampled;
 #ifdef AC3_NATIVE_PS2
 static void flip_now(void);
 #endif
-/* (gs_between.c) the next picture, when the GS has passed its label */
-#define MID_FB(n) GS_SET_DISPFB((n) & 1 ? TARGET_FBP1 : TARGET_FBP0, 10, psm_at(TARGET_FBP0), 0, 0)
-static void display_write_fb(uint64_t dispfb);
-uint32_t g_mid_fields, g_mid_held;      /* (heartbeat) blanks with this on, and those without a new picture */
-static void mid_vblank(void)
-{
-    const uint32_t next = s_mid_shown + 1;
-    ++g_mid_fields;
-    if ((int32_t)(s_mid_made - next) >= 0 && (int32_t)((uint32_t)(*GS_REG_SIGLBLID >> 32) - next) >= 0) {
-        display_write_fb(MID_FB(s_mid_shown));
-        s_mid_shown = next;
-    } else {
-        ++g_mid_held;
-    }
-    vif1_kick();
-}
 static int vsync_handler(int cause)
 {
     (void)cause;
@@ -61,7 +45,6 @@ static int vsync_handler(int cause)
 #ifdef AC3_NATIVE_PS2
     if (s_flip_pending && g_packet_queue) flip_now();
 #endif
-    if (s_map.mid) mid_vblank();
     ExitHandler();
     return 0;
 }
@@ -233,6 +216,29 @@ static void pace_field(void)
 #ifdef AC3_NATIVE_PS2
     hw_stats.vsync_ticks += prof_now() - start;
 #endif
+}
+
+/* FRAME RATE 60 (logic/smooth.c), asked once a tick, before a picture between
+ * would be made: does the machine keep up? A tick that begins late has none,
+ * and so catches up. Where that happens again and again the pictures between
+ * stay away for two seconds, then longer: a steady 30 is better than one that
+ * comes and goes. */
+uint32_t g_between_late, g_between_paused;      /* (heartbeat) */
+int display_room_between(void)
+{
+#ifdef AC3_TEST_SCRIPT
+    return 1;                                   /* (slow with their checks; and what is drawn must not depend on the time) */
+#endif
+    static int hold, pause = 60, lates, good;
+    if (hold > 0) { --hold; ++g_between_paused; return 0; }
+    if ((int32_t)(s_vsyncs - s_due) <= 0) {
+        if (++good >= 150) { good = lates = 0; if (pause > 60) pause /= 2; }
+        return 1;
+    }
+    good = 0;
+    ++g_between_late;
+    if (++lates == 4) { lates = 0; hold = pause; if (pause < 480) pause *= 2; }
+    return 0;
 }
 
 /* Waits for the start of the next vertical blank. */
@@ -589,11 +595,6 @@ void gsb_display_start(uint32_t disp_start)
     DBG_TRACE("display start %u,%u", (unsigned)(disp_start & 0x3FF), (unsigned)((disp_start >> 10) & 0x1FF));
     if (s_shown < 0 || s_hr_off) return;
     const int x0 = (int)(disp_start & 0x3FF), y0 = (int)((disp_start >> 10) & 0x1FF);
-    if (s_map.mid) {                    /* (shown by the blank's handler: gs_between.c) */
-        for (int t = 0; t < 2; t++)
-            if (s_hr[t].valid && s_hr[t].x == x0 && s_hr[t].y == y0) { mid_picture(t); s_shown = t; break; }
-        return;
-    }
     for (int t = 0; t < 2; t++) {
         const HiresTarget *r = &s_hr[t];
         if (t == s_shown || !r->valid || r->x != x0 || r->y != y0) continue;
@@ -681,7 +682,7 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
         else if (g_gs_hires && w <= 320 && h <= 240) fx = fy = 2 << 16;
         else fx = fy = 1 << 16;
         /* (PRECISION: the 480-line map with a Z24 buffer, or with W and F) */
-        const GsMap *map = hd ? &k_map1080 : fy != 2 << 16 ? &k_map480 : g_gs_between && g_gs_flight ? &k_map60 : g_gs_w32 ? &k_map480w : g_gs_z24 ? &k_map480z : &k_map480;
+        const GsMap *map = hd ? &k_map1080 : fy != 2 << 16 ? &k_map480 : g_gs_w32 ? &k_map480w : g_gs_z24 ? &k_map480z : &k_map480;
         if (fx != s_sfx || fy != s_sfy || memcmp(map, &s_map, sizeof s_map)) {
             targets_drop();
             if (memcmp(map, &s_map, sizeof s_map)) {
@@ -693,7 +694,6 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
 #endif
                 texrep_map_changed();
                 texcache_reset(); state_forget();
-                mid_reset();
             }
             s_sfx = fx; s_sfy = fy;
         }
@@ -723,7 +723,6 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
                 if (s_w_owner < 0 || s_w_owner == hr) { s_w_owner = hr; s_hr[hr].fbp = 0; s_w_dirty = 1; }
                 else s_hr[hr].fbp = s_map.fbp1;
             }
-            if (s_map.mid && hr == s_mid.target) s_hr[hr].fbp = MID_W;
             s_hr_cur = -1;
             /* its pixels: black, then the tiles the EE holds (what the
              * PS1 VRAM had there and is kept nowhere else) */
@@ -742,11 +741,10 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
 #endif
         }
         if (s_map.w32) s_w_vis = syp(h) < syp(th) ? syp(h) : syp(th);   /* (the rows below: the framebuffers' own) */
-        if (s_map.mid) s_vis_h = h;     /* (gs_between.c, mid_queue) */
-        else gs_post_present(hr, h);    /* (SCANLINES: gs_post.c) */
+        gs_post_present(hr, h);         /* (SCANLINES: gs_post.c) */
     }
     vram_image_frame();
-    if (!s_map.mid) finish_frame();     /* (else the picture after may wait for a blank: nobody waits for it) */
+    finish_frame();
 #ifdef AC3_DEBUG
     dbg_present(hr);   /* (gs_debug.c: the frame log) */
 #endif
@@ -802,7 +800,7 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
             display = GS_SET_DISPLAY(652, 50, magh2, 0, 2 * w * (magh2 + 1) - 1, 2 * h - 1);
         }
         display_set(GS_SET_PMODE(1, 0, 1, 0, 0, 0xFF),
-                    s_map.mid ? MID_FB(s_mid_shown + 1) : GS_SET_DISPFB(shown_fbp(hr), target_fbw(), psm_at(shown_fbp(hr)), 0, 0), display);
+                    GS_SET_DISPFB(shown_fbp(hr), target_fbw(), psm_at(shown_fbp(hr)), 0, 0), display);
         *GS_REG_BGCOLOR = GS_SET_BGCOLOR(0, 0, 0);
         return;
     }

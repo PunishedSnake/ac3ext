@@ -106,8 +106,31 @@ static inline uint32_t submit_picture(void)
     return boundary;
 }
 
-/* Game accounting belongs to the endpoint even if a future renderer
- * submits a second picture. Keep the guest frame across both operations. */
+/* FRAME RATE 60 (logic/smooth.c): the picture built so far, which lies between
+ * the last tick and the one whose picture comes next, a field before that.
+ * The game's own accounting is the tick's. Its RAM must be itself again: a
+ * field that passes moves the sound, the drive and the pads on. */
+void picture_between(void)
+{
+    extern int g_smooth_shown;
+    g_smooth_shown = 1;
+    psx_vsync_reach(1);
+#ifdef AC3_NATIVE_PS2
+    extern void gsb_flight_window(int open), gsb_flight_send(void);
+    gsb_flight_window(1);
+    display_list_close();
+    submit_picture();
+    gsb_flight_window(0);
+    gsb_flight_send();
+#else
+    display_list_close();
+    submit_picture();
+#endif
+    g_smooth_shown = 0;
+}
+
+/* Game accounting belongs to the tick's own picture. Keep the guest frame
+ * across both operations. */
 void frame_present(void)
 {
     GUEST_FRAME(frame, 0x18);
@@ -116,39 +139,29 @@ void frame_present(void)
     extern void gsb_flight_window(int open);
     const u32 idle_start = hw_stats.vsync_ticks;
     const u32 start = prof_now();
-    if (flight_budget.pending) gsb_flight_window(1);
-    { extern int g_gs_flight; g_gs_flight = g_ac3.phase_fn == 0x80033EF0u || g_ac3.phase_fn == 0x80034040u || g_ac3.phase_fn == 0x800342ECu; }
+    const int flight = g_ac3.phase_fn == 0x80033EF0u;
+    if (flight) gsb_flight_window(1);
     display_list_close();
     const u32 boundary = submit_picture();
-    if (flight_budget.pending) gsb_flight_window(0);
-    { extern void gsb_flight_send(void); if (g_ac3.phase_fn == 0x80033EF0u) gsb_flight_send(); }
+    if (flight) { extern void gsb_flight_send(void); gsb_flight_window(0); gsb_flight_send(); }
 #else
     display_list_close();
     submit_picture();
 #endif
 #ifdef AC3_NATIVE_PS2
-    if (g_ac3.phase_fn == 0x80033EF0u) {
+    if (flight) {
         const u32 elapsed = prof_now() - start;
         const u32 idle = hw_stats.vsync_ticks - idle_start;
-        flight_budget.submit = picture_active_ticks(elapsed, idle);
         flight_sample(&hw_stats.submit, elapsed);
-        flight_sample(&hw_stats.active, flight_budget.submit);
+        flight_sample(&hw_stats.active, idle <= elapsed ? elapsed - idle : elapsed);
         flight_sample(&hw_stats.idle, idle);
-        if (flight_budget.pending) {
-            flight_budget.pending = 0;
-            picture_budget_sample(&flight_budget, flight_budget.continuous,
-                                  flight_budget.tick, flight_budget.draw, flight_budget.late);
-            if (flight_budget.eligible) ++hw_stats.budget_ok;
-            else if (flight_budget.blocked) ++hw_stats.budget_hold;
-            else ++hw_stats.budget_skip;
-        }
         flight_sample(&hw_stats.setup, boundary - start);
         flight_sample(&hw_stats.ot, elapsed - (boundary - start));
         /* Inclusive subsets of submission. Terrain can itself wait or send. */
         flight_sample(&hw_stats.vuf, hw_stats.vuf_ticks - vuf);
         flight_sample(&hw_stats.vif, hw_stats.vif_ticks - vif);
         flight_sample(&hw_stats.send, hw_stats.send_ticks - send);
-    } else flight_budget = (PictureBudget){0};
+    }
 #endif
     const u32 sc = scene();
     {
