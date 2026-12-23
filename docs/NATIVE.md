@@ -6,6 +6,28 @@ PS1 hardware. The goal is to replace that, step by step, with decompiled game
 code written for the PS2, while the game stays playable and verifiably correct
 at every step.
 
+## What is still PS1 (23 December 2026)
+
+The native build has no PS1 CPU: no interpreter, no recompiled code. The old
+build that had one is still in the repository (`Makefile`, `runtime/native`,
+some 3,700 lines of `runtime/src`) and nothing uses it. What is left of the
+PS1 in the program, with its cost in a flight (ms a picture, city / canyon,
+estimate):
+
+| Part | What it still is | Cost |
+|---|---|---|
+| Geometry | `gte.c` and `gte_native.c`: the GTE's registers and operations in C, called from 71 files. The big users of a flight (ground, the models' polygons, clouds, rain) go round it now | 0.9 / 0.7 |
+| Drawing in a flight | the HUD's templates: PS1 packets, parsed | 0.7 / 0.6 with their drawing |
+| Drawing elsewhere | front end, hangar, briefing, films, loading, results: PS1 packets and ordering tables | not in a flight |
+| Memory | the game's data at its PS1 addresses in a 2 MB image, some 36,000 accesses in 300 files | 1.0 / 1.5 for the test at each (SPEED_IDEAS.md, N1) |
+| Textures | PS1 page and palette coordinates, the image itself in GS memory | small |
+| Sound | the 24 voices play on the SPU2; which of them still sound is followed in C | 0.4 |
+| Films | the IPU decodes, behind the MDEC's interface | not in a flight |
+| Disc, pads, memory card, events, counters | libcd, libpad, libcard and the kernel as the game knew them, on the PS2's own services | next to nothing |
+
+The first five are the way to a program without the PS1. The last rows are
+interfaces, not emulated chips.
+
 ## What costs time today
 
 Measured in PCSX2, heavy flight, per 5 s (PROF_PC sampler, ~20k samples):

@@ -35,7 +35,7 @@ How to read the columns:
 |---|---|---|---|---|---|
 | 1.1 | **Profile-guided optimisation**: `-fprofile-generate`, run the scripted flight, `-fprofile-use`. GCC supports freestanding targets with `-fprofile-info-section` + `__gcov_info_to_gcda()`; the .gcda files can be written to `host:` (PCSX2) or USB | GCC manual, *Profiling in freestanding environments* [3] | build (+ a small dump hook) | yes (branch layout, inlining by real counts) | not done |
 | 1.2 | Hot/cold splitting (`-freorder-blocks-and-partition`, `__attribute__((hot/cold))` from the profile): rarely run code out of the I-cache's way | Pettis & Hansen 1990 [4]; GCC | build | partly (size) | not done |
-| 1.3 | **Function ordering for the 16 KB I-cache**: hot callers next to their callees, via `-ffunction-sections` (already on) and a linker-script list of `.text.<fn>` | McFarling 1989 [5]; Hwu & Chang 1989 [6]; Pettis & Hansen 1990 [4] | build (+ list from 0.1) | no (console) | sections exist, no order yet |
+| 1.3 | **Function ordering for the 16 KB I-cache**: hot callers next to their callees, via `-ffunction-sections` (already on) and a linker-script list of `.text.<fn>` | McFarling 1989 [5]; Hwu & Chang 1989 [6]; Pettis & Hansen 1990 [4] | build (+ list from 0.1) | no (console) | **done** (2026-12): annealed against a model of the cache, `text_order.ld` |
 | 1.4 | `-falign-functions=64` / `-falign-loops` for the hottest loops: a loop that straddles two 64-byte lines costs two lines | MIPS/GCC practice | build | no (console) | defaults |
 | 1.5 | `OPT=Os` for cold files only, picked from the profile instead of by hand | SCEE 2003 ("small code" up to 10%) [1] | build | partly | `OPT=Os` exists with a hand-made hot list |
 | 1.6 | `-Wdouble-promotion` in the build: keeps soft-float doubles out of per-frame code (EE FPU is single precision, not IEEE) | SCEE 2003 [1]; this repo's audit | build | yes | doubles removed once, no guard against new ones |
@@ -46,12 +46,12 @@ How to read the columns:
 | # | Idea | Source | Kind | PCSX2? | Status here |
 |---|---|---|---|---|---|
 | 2.1 | **Build GS packets in the scratchpad** and send them with SPR->VIF1/GIF DMA (or MFIFO): writes never touch the D-cache, no FlushCache before a send | Bain, AGDC 2002 [7]; ps2tek MFIFO [8] | rework | partly (FlushCache) | packets in RAM, flushed |
-| 2.2 | Uncached-accelerated (0x30000000) writes for packet buffers that are written once and sent: no FlushCache, write combining | ps2sdk packet2 types [9]; ps2tek memory map | small | no (console) | readback uses the uncached view only |
+| 2.2 | Uncached-accelerated (0x30000000) writes for packet buffers that are written once and sent: no FlushCache, write combining | ps2sdk packet2 types [9]; ps2tek memory map | small | no (console) | **done** (2026-12): chosen at the start by timing both |
 | 2.3 | Software prefetch (`pref`) a few iterations ahead in the long walks (ordering table, terrain tiles, model vertices): the D-cache is non-blocking, a miss is ~40 cycles | Ericson GDC 2003 [10]; ps2tek EE caches [11] | small | no (console) | none |
 | 2.4 | **`restrict` on the hot pointer parameters** (packet cursors vs source data): lets GCC keep values in registers instead of reloading after every store | Ericson GDC 2003 (aliasing) [10] | small | **yes** (fewer loads) | none |
 | 2.5 | Cache-conscious layout of the port's own structures: hot fields in one 64-byte line, cold ones split off; arrays of hot records instead of pointer chains | Chilimbi et al. PLDI 1999 [12]; Ericson [10] | small/rework | no (console) | not reviewed |
 | 2.6 | D-cache way locking for a small hot table (the EE has a Locked bit per way) | ps2tek EE caches [11] | small | no (console) | unused (exotic) |
-| 2.7 | 128-bit copies (LQ/SQ) for every bulk copy in the GS path: 13 `memcpy` calls remain in `runtime/src/gs/` | EE core manual; MIPS memcpy work (prefetch + unrolling ~10%) [13] | small | yes | VU1 records done, the rest use newlib |
+| 2.7 | 128-bit copies (LQ/SQ) for every bulk copy in the GS path: 13 `memcpy` calls remain in `runtime/src/gs/` | EE core manual; MIPS memcpy work (prefetch + unrolling ~10%) [13] | small | yes | **done** (2026-12): `memory.S` |
 | 2.8 | MMI (128-bit integer SIMD) for colour/fade/palette loops that do 4 bytes at a time | EE core manual, MMI | small | yes | unused |
 
 ## 3. DMA, VIF and GIF
@@ -70,7 +70,7 @@ How to read the columns:
 | # | Idea | Source | Kind | PCSX2? | Status here |
 |---|---|---|---|---|---|
 | 4.1 | **Run the microprograms through `openvcl`** (in the ps2dev toolchain): register allocation, upper/lower pairing and scheduling | VCL docs [18]; OpenVCL [19] | rework (VCL source) | yes (VU cycles) | hand-written .vsm |
-| 4.2 | Software pipelining of the vertex loops (load/transform/store of 3 vertices overlapped): the 85 Mvertices/s figure depends on it | Kunimatsu et al. 2000 [16] | small (per program) | yes | straight loops |
+| 4.2 | Software pipelining of the vertex loops (load/transform/store of 3 vertices overlapped): the 85 Mvertices/s figure depends on it | Kunimatsu et al. 2000 [16] | small (per program) | yes | cliffs and far land done (2026-12, `tools/vu_loop.py`); see N7 |
 | 4.3 | XGKICK placement: kick a finished packet while transforming the next (double-buffered output in VU memory) | Bain [7] (XGKICK stalls VU1 when the GS FIFO is full); Fortuna, PS2 Linux tutorials [20] | small | yes | kick at the end |
 | 4.4 | Indexing and triangle strips built on VU1 from compact vertex data (AC5/AC04 style) | Beyond3D thread on PS2 multipass [21]; ENGINE.md | rework | yes | quads as triangles |
 
@@ -93,7 +93,53 @@ How to read the columns:
 | 6.1 | Keep CD/USB reads asynchronous (SIF RPC without waiting), streaming ahead of use | Bain [7] (file loading) | small | yes | reads block the EE |
 | 6.2 | SPU2 work stays on the IOP/SPU2 side (voice setup batched per frame) | ps2tek SPU2 | small | partly | `spu 0 ms` in the profiler: nothing to gain now |
 
-## Suggested order
+## Second round: less usual techniques (23 December 2026)
+
+After the audit's list was done: what else, from the PS2's hardware, other
+machines and current compiler work, measured where that was possible without
+building it. ms a picture, city / canyon, by `tools/tests/flight_cost.py`'s
+rule (40 cycles a miss); not measured on a console.
+
+| # | Idea | From | Expected | Evidence |
+|---|---|---|---|---|
+| N1 | **The PS1's address space mapped by the TLB.** Game address + E480_0000h: RAM (8000_0000h) lands at 6480_0000h, the scratchpad (1F80_0000h) at 0400_0000h, by two TLB entries. Every access is one add and one load, with no test | emulators' "fastmem" [28]; scratchpad pages can lie anywhere (the entry's S bit) [29] | 1.0 / 1.5, and 3.3 MB of RAM | instructions on the host 5 / 9 % fewer; code misses with an order of its own 16,750 to 11,570 and 15,120 to 8,330; the two entries tried in PCSX2 2.8.0: 0 of 524,288 words wrong, 0 of 512 in the scratchpad |
+| N2 | **Cold code out of the way, block by block** (functions are ordered now, not what is in them). A picture of the city runs 184 KB of code spread over 632 KB of cache lines (after N1: 128 over 357) | Pettis and Hansen [4]; BOLT [30]; GCC's `-freorder-blocks-and-partition` with a profile (1.1, 1.2) | after N1 at most 1.1 / 0.7 | cache model: misses 11,570 to 3,450 and 8,330 to 3,140, if only what those pictures ran is hot. Without N1: 4,860 and 4,550 |
+| N3 | **Ground chosen every second picture**, with a margin at the view's edge; then whole tiles as packets that stay, the camera added by the VIF's ROW as for the cliffs | temporal coherence | 1.0 / 0.8, the second step more | choosing and filing tiles is 2.6 / 2.0 now, batches 2.2 / 1.1 |
+| N4 | **The HUD as a packet that stays**, patched where a number or a needle moved | the game's own templates, one level lower | up to 0.7 / 0.6 | their parsing and drawing now; also the last PS1 packets of a flight |
+| N5 | **Which voices still sound: asked of the SPU2** (its ENVX and ENDX, sent to the EE by a small IOP module) and not computed | the chip has the answer | 0.4 | `dev_spu_pump` follows every envelope by the sample |
+| N6 | **60 pictures from 30: the world drawn once a tick, the picture between made of the last one**, turned to the new camera on a grid of textured triangles; aircraft, effects and HUD drawn fresh on top | LucasArts' 30 to 60 [31], headsets' reprojection | the world's share of every second picture, some 8 ms | none yet. Suits a flight: most of the view is far and only turns. Close walls smear, the edge needs a margin, and it needs a second world target in GS memory |
+| N7 | The other VU1 loops overlapped by `tools/vu_loop.py`, or by a solver that proves the shortest schedule [32] | modulo scheduling | VU1 only | cliffs and far land are at the limit (36 of 36, 51 of 51 upper operations). Near and far tiles take 275 cycles for 164, the PS1 terrain 119 for 83, polygons 51 for 30 |
+| N8 | Explosions into a target of half the size | GPU Gems 3 [33] | GS only | unknown until a console says that the GS is the limit there |
+
+Order: N1, then N2 (new traces, a smaller program), N4 and N5 (each also
+takes a piece of the PS1 away), N3. N6 when a tick and two pictures do not fit
+33 ms, N7 and N8 when the log's `packet queue waits` say that VU1 or the GS
+is what the EE waits for.
+
+**N1 in detail.** SPEED_AUDIT.md left this idea aside: 0.9 ms, and a stray
+pointer would stop the machine. Both were judged too quickly. The test is in
+28,000 places, so without it the program shrinks from 5.5 to 2.2 MB and the
+functions a picture runs from 1.38 to 0.63 MB. (It needs a new
+`text_order.ld`: with today's nothing is won in the code cache.) And a stray
+address raises an exception that a handler can answer as today: read zero,
+count, go on. The flight does have some (the city's picture is not quite the same with
+addresses that wrap), so the handler comes first, with a log line for each
+new place. To know:
+
+- The kernel's `PutTLBEntry` refuses these addresses (-1); entries 39 and 40
+  are free and take a `tlbwi` in kernel mode.
+- The RAM image must begin on a megabyte.
+- The mirrors at 0000_0000h and A000_0000h and unaligned addresses go
+  through the handler too. PCSX2 only logs a miss and reads zero, it raises
+  nothing: the handler needs a console.
+- DMA and RPC need the real address, not the mapped one.
+
+**Not worth it, or not here:** packets built in the scratchpad (2.1: the
+uncached window does that, and the scratchpad is full of better things);
+precomputed visibility (the canyon draws 165 tiles); hidden pixels removed
+before drawing (as far as we know the GS takes as long for a pixel it rejects).
+
+## Suggested order (of the first list)
 
 1. 0.1, then 1.1 (PGO) and 1.3 (ordering): the build does the work, no game code touched.
 2. 2.4 (`restrict`), 3.4 (REGLIST), 5.1 (CLD), 5.2 (contexts): small, measurable in PCSX2.
@@ -129,3 +175,9 @@ How to read the columns:
 25. libretro, on PS2 field and frame rendering. https://www.libretro.com/?p=50686
 26. "Special Effects" (PS2 GS paper). https://www.scribd.com/document/253570275/Special-Effects
 27. jbit, "PS2 Graphics Synthesizer Fill Performance". https://jbit.net/PS2_Graphics_Synthesizer_Fill_Performance/
+28. yuzu, "Fastmem Support" (what it is and saves). https://yuzu-mirror.github.io/entry/yuzu-fastmem ; for a PS1 emulator: https://wheremyfoodat.github.io/software-fastmem
+29. F0bes, "Detecting a PS2 Emulator: Remapping ScratchpadRam". https://fobes.dev/ps2/detecting-emu-spr-mapping ; PCSX2's side: https://github.com/PCSX2/pcsx2/pull/11440
+30. M. Panchenko et al., "BOLT: A Practical Binary Optimizer for Data Centers and Beyond", CGO 2019. https://arxiv.org/abs/1807.06735
+31. D. Andreev, "Real-time frame rate up-conversion for video games", SIGGRAPH 2010 Talks. https://history.siggraph.org/?p=140952
+32. J.-W. Roorda, "Optimal Software Pipelining using an SMT-Solver". https://arxiv.org/abs/2601.21842
+33. I. Cantlay, "High-Speed, Off-Screen Particles", GPU Gems 3, chapter 23. https://developer.nvidia.com/gpugems/gpugems3/part-iv-image-effects/chapter-23-high-speed-screen-particles

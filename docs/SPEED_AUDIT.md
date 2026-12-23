@@ -74,7 +74,7 @@ is not a prediction of a frame rate.
 | The renderer's stack in the scratchpad | 0.5 / 0.3 ms in the x86's model, less on the EE, which spills less. Interrupted threads save their registers there: a deep call would write over the guest's own scratchpad without a sign |
 | Variables placed against conflicts in the data cache | a cache without conflicts would miss 11 and 19 % less; the big arrays cannot all be kept apart |
 | Mip levels in the spare byte of the 24-bit Z buffer (PSMT4HL/HH) | 300 KB for free on a console, but PCSX2's hardware renderer would read them out of a depth target |
-| The guest's RAM mapped by the TLB so that an access needs no test | about 0.9 ms; a stray pointer of the game would stop the machine instead of reading zero |
+| The guest's RAM mapped by the TLB so that an access needs no test | looked at again since, and it is the best idea left: [SPEED_IDEAS.md](SPEED_IDEAS.md), N1 |
 | `-Os` for the game's logic | 15 % less code gone through, but as many misses in the city (9 % fewer in the canyon) and more instructions |
 
 ## What a picture costs on a console (estimate, ms)
