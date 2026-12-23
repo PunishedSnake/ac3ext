@@ -27,7 +27,7 @@ backend.
                  CD (libcd, streams)   ──> ps2: fileXio (USB/host) or cdvdman
                  memory cards (libcard)──> ps2: MEMCARD1/2.MCR in the game folder
                  GPU (libgpu)          ──> ps2: GS (runtime GPU→GS backend, later native)
-                 SPU (libspu)          ──> ps2: SPU2 voices via libsd / sdrdrv (libsdr)
+                 sound (sound.c)       ──> ps2: SPU2 voices (spu2.c, our IOP module ac3snd)
                  MDEC (libpress)       ──> ps2: EE (later IPU)
                  GTE                   ──> game/platform/gte.c (done, exact)
 ```
@@ -44,11 +44,9 @@ Loaded after an IOP reset (`SifIopReset` + `sbv_patch_enable_lmb`,
 | `usbd`, `bdm`, `bdmfs_fatfs`, `usbmass_bd` | (block devices) | USB storage: `mass:/AC3EXT/` |
 | `sio2man`, `padman` | `libpad` | controllers: DualShock 2 → PS1 DualShock reports |
 | `mcman`, `mcserv` | `libmc` | optional: PS1 card images on the PS2 memory card (default: MEMCARD1/2.MCR in the game folder) |
-| `libsd`, `sdrdrv` | `libsdr` | SPU2: voices, sample RAM transfers, reverb, PCM input for streamed music |
+| `libsd`, `ac3snd` (runtime/iop) | spu2.c | SPU2: one packet a field with register changes and sound data, answered with what the chip shows; nobody waits |
+| `sdrdrv` | `libsdr` | the SPU2 where nothing hurries: start, a mission's samples, a new reverb |
 | `cdvdman`/`cdvdfsv` (rom) | `libcdvd` | a burned disc or disc image: DISC1.BIN and MUSIC/*.PCM read with `sceCdRead` (platform/ps2/cdread.c) |
-
-`audsrv` is no longer needed once sound runs on SPU2 voices; it stays as the
-fallback while the SPU2 path is brought up.
 
 ## Pieces and order
 
@@ -64,10 +62,11 @@ fallback while the SPU2 path is brought up.
 5. **GPU** — on the PS2 the existing GPU→GS backend (runtime/src/gpu.c,
    gs_backend.c) draws the game's ordering tables; native rendering replaces
    it later (docs/NATIVE.md).
-6. **SPU** — the libspu-level voice and transfer state ported from upstream
-   spu.cpp; on the PS2 voices, envelopes, pitch and reverb go to SPU2 core 0
-   through libsdr (PS1 ADPCM is SPU2's format), XA music is decoded on the EE
-   and fed to the SPU2 PCM input with block transfers.
+6. **Sound** — sound.c keeps the voices' settings and hands them to SPU2 core 0
+   (PS1 ADPCM is SPU2's format, the envelope registers are the same). Which
+   voices still sound is read from the chip: nothing of the PS1's is
+   simulated. XA music plays on two voices of core 1 as the builder repacked
+   it, or is decoded on the EE and fed to the PCM input.
 7. **PS2 main** — IOP setup, storage, platform init, then the game's frame
    loop paced by real vertical blanks.
 
@@ -82,7 +81,7 @@ fallback while the SPU2 path is brought up.
 | CD | cd.c | identical, audio bit-identical | disc.c: DISC1.BIN (merged image) via the runtime's storage |
 | Pads | machine.c | identical | pad.c: libpad, DualShock 2 → PS1 DualShock |
 | GPU | (libgpu calls) | upstream model on the host | gpu.c: GP0/GP1 commands into the runtime GPU → GS |
-| SPU | spu.c | identical, audio bit-identical | spu2.c: voices and CD stream on SPU2 core 0 (libsd + sdrdrv); music.c: remastered music |
+| Sound | sound.c | settings only, nothing plays | spu2.c: voices and CD stream on SPU2 core 0 (libsd + ac3snd); music.c: remastered music |
 
 ## Building and running the native game
 
@@ -102,7 +101,7 @@ goes through the title and menus, and reaches mission flight (phase
 
 Known gaps: movies run below full speed in PCSX2's software renderer (to be
 measured on hardware; the IPU is the real fix); no real-vblank pacing yet
-(the game runs as fast as the GS backend presents); sound is software-mixed.
+(the game runs as fast as the GS backend presents).
 
 ## Memory card and controllers (PS2-native)
 

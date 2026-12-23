@@ -19,11 +19,10 @@ estimate):
 | Drawing elsewhere | front end, hangar, briefing, films, loading, results: PS1 packets and ordering tables | not in a flight |
 | Memory | the game's data at its PS1 addresses in a 2 MB image. The TLB maps them (`guest_map.c`), an access is one addition and one load | an addition |
 | Textures | PS1 page and palette coordinates, the image itself in GS memory | small |
-| Sound | the 24 voices play on the SPU2; which of them still sound is followed in C | 0.4 |
 | Films | the IPU decodes, behind the MDEC's interface | not in a flight |
 | Disc, pads, memory card, events, counters | libcd, libpad, libcard and the kernel as the game knew them, on the PS2's own services | next to nothing |
 
-The first five are the way to a program without the PS1. The last rows are
+The first four are the way to a program without the PS1. The last rows are
 interfaces, not emulated chips.
 
 ## Plan: native C game based on AC3-decomp

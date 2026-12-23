@@ -131,10 +131,10 @@ static struct {
 static s32 clamp16(s32 v) { return v > 32767 ? 32767 : v < -32768 ? -32768 : v; }
 
 /* The platform's SPU2 voice player for XA the builder repacked as SPU ADPCM
- * (tools/ac3lib/xa_spu.py, game/platform/ps2/xa_voice.c). xa_voice_sector
- * returns 1 when the hardware plays the sector (then the model's decoded
- * output only feeds the model); xa_voice_stop follows every restart of the
- * decoder (its history starts again at zero, as a key-on starts a voice's). */
+ * (tools/ac3lib/xa_spu.py, game/platform/ps2/spu2.c). xa_voice_sector
+ * returns 1 when the voices play the sector; xa_voice_stop follows every
+ * restart of the decoder (its history starts again at zero, as a key-on
+ * starts a voice's). */
 __attribute__((weak)) int xa_voice_sector(const u8 *blocks, int stereo, u32 rate, int silent)
 {
     (void)blocks; (void)stereo; (void)rate; (void)silent;
@@ -182,54 +182,16 @@ static void xa_set_enabled(int on)
     xa.enabled = (u8)on;
 }
 
-/* Linear interpolation from rate to SPU_MIX_RATE, to the CD input: queued
- * as a run (the model works a frame out only when it reads it), and worked
- * out here only for a sound output that plays it (not when the SPU2 plays
- * the repacked sector itself or a replacement plays: spu_cd_output_muted).
- * Frame k of the run lies at phase + k rate output-rate units from its first
- * input sample; n frames reach past the last input. */
-#if defined(AC3_TEST_SCRIPT) && !defined(AC3_NO_SPU_CHECK)
-#define XA_OUTPUT_ALWAYS 1   /* (test builds: worked out anyway, to check the runs against) */
-#else
-#define XA_OUTPUT_ALWAYS 0
-#endif
-static void xa_resample_out(const s16 *left, const s16 *right, int count, u32 rate);
-extern int spu_cd_output_muted;
-static void xa_resample(const s16 *left, const s16 *right, int count, u32 rate)
+/* The stream's rate: a new one starts the resampler again. */
+static void xa_set_rate(u32 rate)
 {
-    if (rate != xa.rate) {
-        xa.rate = rate;
-        xa.phase = 0;
-        xa.have_last = 0;
-    }
-    if (count <= 0) return;
-    if (!xa.have_last) {
-        xa.last[0] = left[0];
-        xa.last[1] = right[0];
-        xa.have_last = 1;
-    }
-    const u32 R = SPU_MIX_RATE, span = (u32)count * R, p0 = (u32)xa.phase;
-    const u32 n = (span - p0 + rate - 1) / rate;
-    dev_spu_cd_run(left, right, count, rate, p0, xa.last, xa.muted, n);
-    const s32 phase = (s32)(p0 + n * rate - span);   /* (where the frame-by-frame loop leaves it) */
-    if (XA_OUTPUT_ALWAYS || !spu_cd_output_muted) {
-        xa_resample_out(left, right, count, rate);
-#if XA_OUTPUT_ALWAYS
-        static u32 checked, differ;
-        checked++;
-        if ((xa.phase != phase || xa.last[0] != left[count - 1] || xa.last[1] != right[count - 1]) && differ++ < 10) {
-            extern void rt_log(const char *fmt, ...);
-            rt_log("XA resampler check: phase %ld, the loop's %ld\n", (long)phase, (long)xa.phase);
-        }
-        if (!(checked & 1023)) { extern void rt_log(const char *fmt, ...); rt_log("XA resampler check: %lu sectors, %lu differ\n", (unsigned long)checked, (unsigned long)differ); }
-#endif
-        return;
-    }
-    xa.phase = phase;
-    xa.last[0] = left[count - 1];
-    xa.last[1] = right[count - 1];
+    if (rate == xa.rate) return;
+    xa.rate = rate;
+    xa.phase = 0;
+    xa.have_last = 0;
 }
-/* the frames themselves, for the sound output */
+/* Linear interpolation from rate to SPU_MIX_RATE, for a sector neither the
+ * SPU2's voices nor a replacement plays. */
 static void xa_resample_out(const s16 *left, const s16 *right, int count, u32 rate)
 {
     const s32 out_rate = SPU_MIX_RATE;
@@ -250,7 +212,7 @@ static void xa_resample_out(const s16 *left, const s16 *right, int count, u32 ra
             out[fill * 2 + 0] = (s16)clamp16(l);
             out[fill * 2 + 1] = (s16)clamp16(r);
             if (++fill == 512) {
-                dev_spu_cd_output(out, fill);
+                dev_audio_submit(out, fill);
                 fill = 0;
             }
         }
@@ -259,7 +221,7 @@ static void xa_resample_out(const s16 *left, const s16 *right, int count, u32 ra
         xa.last[1] = right[i];
     }
     if (fill)
-        dev_spu_cd_output(out, fill);
+        dev_audio_submit(out, fill);
 }
 
 __attribute__((weak)) int music_replace_sector(u8 file, u8 channel, u8 coding, u32 lba)
@@ -267,57 +229,6 @@ __attribute__((weak)) int music_replace_sector(u8 file, u8 channel, u8 coding, u
     (void)file; (void)channel; (void)coding; (void)lba;
     return 0;
 }
-#ifndef SPU_HARDWARE_BUILD
-__attribute__((weak)) int spu_cd_output_muted;
-#endif
-
-#if defined(AC3_TEST_SCRIPT) && !defined(AC3_NO_SPU_CHECK)
-/* test builds: the decoders as they were, sample by sample, to check the
- * faster ones against (xa_decode_sector) */
-static s16 s_ref_pcm[2][XA_MAX_SAMPLES];
-static u32 s_ref_sectors, s_ref_differ;
-static void xa_decode_ref(const u8 *audio, int repacked, int stereo, int eight_bit, s32 hist[2][2], int count[2])
-{
-    count[0] = count[1] = 0;
-    if (repacked) {
-        const int per = stereo ? 72 : 144;
-        for (int ch = 0; ch < (stereo ? 2 : 1); ch++) {
-            s32 *h = hist[ch];
-            for (int b = 0; b < per; b++) {
-                const u8 *blk = audio + (ch * per + b) * 16;
-                const int shift = blk[0] & 0x0F, filter = blk[0] >> 4 & 3;
-                for (int k = 0; k < 28; k++) {
-                    const int byte = blk[2 + (k >> 1)];
-                    const int nibble = (k & 1) ? byte >> 4 & 15 : byte & 15;
-                    const s32 sample = (s16)(u16)(nibble << 12);
-                    s32 v = clamp16((sample >> shift) + ((xa_filter_k0[filter] * h[0] + xa_filter_k1[filter] * h[1] + 32) >> 6));
-                    h[1] = h[0]; h[0] = v;
-                    if (count[ch] < XA_MAX_SAMPLES) s_ref_pcm[ch][count[ch]++] = (s16)v;
-                }
-            }
-        }
-        return;
-    }
-    for (int g = 0; g < XA_GROUPS; g++) {
-        const u8 *params = audio + g * 128, *data = params + 16;
-        const int units = eight_bit ? 4 : 8;
-        for (int u = 0; u < units; u++) {
-            const u8 p = params[4 + u];
-            const int shift = p & 0x0F, filter = p >> 4 & 3, ch = stereo ? (u & 1) : 0;
-            s32 *h = hist[ch];
-            for (int k = 0; k < 28; k++) {
-                s32 sample;
-                if (eight_bit) sample = (s16)(u16)((u32)data[k * 4 + u] << 8);
-                else { const int byte = data[k * 4 + (u >> 1)]; sample = (s16)(u16)(((u & 1) ? byte >> 4 & 15 : byte & 15) << 12); }
-                s32 v = clamp16((sample >> shift) + ((xa_filter_k0[filter] * h[0] + xa_filter_k1[filter] * h[1] + 32) >> 6));
-                h[1] = h[0]; h[0] = v;
-                if (count[ch] < XA_MAX_SAMPLES) s_ref_pcm[ch][count[ch]++] = (s16)v;
-            }
-        }
-    }
-}
-#define XA_DECODE_CHECK 1
-#endif
 
 static void xa_decode_sector(const u8 *s, u32 lba)
 {
@@ -334,11 +245,18 @@ static void xa_decode_sector(const u8 *s, u32 lba)
     const u8 *audio = s + 12;
     /* (xa.pcm is read only up to count[]: no clearing) */
     int count[2] = { 0, 0 };
-#ifdef XA_DECODE_CHECK
-    s32 ref_hist[2][2] = { { xa.history[0][0], xa.history[0][1] }, { xa.history[1][0], xa.history[1][1] } };
-    int ref_count[2];
-    xa_decode_ref(audio, repacked, stereo, eight_bit, ref_hist, ref_count);
-#endif
+    /* Who plays it: remastered music, the SPU2's voices (a repacked sector's
+     * blocks as they are), or the PCM stream, for which it is decoded here.
+     * Otherwise its samples are wanted for the menus' level at most. */
+    const int replaced = music_replace_sector(s[SUB_FILE], s[SUB_CHANNEL], coding, lba);
+    const int by_voice = repacked && !eight_bit && xa_voice_sector(audio, stereo, rate, replaced || xa.muted);
+    const int play = !replaced && !by_voice, wanted = dev_spu_cd_wanted();
+    xa_set_rate(rate);
+    if (!play && !wanted) {
+        const u32 n = repacked ? (stereo ? 72u : 144u) * 28u : XA_GROUPS * (eight_bit ? 4u : 8u) * 28u / (stereo ? 2u : 1u);
+        dev_spu_cd_run(NULL, NULL, (int)n, xa.muted, n * SPU_MIX_RATE / rate);
+        return;
+    }
     if (repacked) {
         /* The same samples from SPU ADPCM blocks (stereo: 72 left, then 72
          * right; mono: 144), with the same filters and history: a block's
@@ -401,27 +319,10 @@ static void xa_decode_sector(const u8 *s, u32 lba)
         xa.history[0][0] = h[0][0]; xa.history[0][1] = h[0][1];
         xa.history[1][0] = h[1][0]; xa.history[1][1] = h[1][1];
     }
-#ifdef XA_DECODE_CHECK
-    {
-        extern void rt_log(const char *fmt, ...);
-        int bad = ref_count[0] != count[0] || ref_count[1] != count[1] || memcmp(ref_hist, xa.history, sizeof ref_hist);
-        for (int ch = 0; ch < 2 && !bad; ch++) bad = memcmp(s_ref_pcm[ch], xa.pcm[ch], (size_t)count[ch] * 2) != 0;
-        s_ref_sectors++;
-        if (bad && s_ref_differ++ < 20) rt_log("XA decode check: sector %lu differs from the reference decoder\n", (unsigned long)lba);
-        if (!(s_ref_sectors & 1023)) rt_log("XA decode check: %lu sectors, %lu differ\n", (unsigned long)s_ref_sectors, (unsigned long)s_ref_differ);
-    }
-#endif
-    /* The game's model always hears the disc's audio; the platform may play
-     * its own (remastered music) in place of this sector. */
-    const int replaced = music_replace_sector(s[SUB_FILE], s[SUB_CHANNEL], coding, lba);
-    /* repacked 4-bit XA: the SPU2 plays the blocks themselves */
-    const int by_voice = repacked && !eight_bit && xa_voice_sector(audio, stereo, rate, replaced || xa.muted);
-    spu_cd_output_muted = replaced || by_voice;
-    if (stereo)
-        xa_resample(xa.pcm[0], xa.pcm[1], count[0] < count[1] ? count[0] : count[1], rate);
-    else
-        xa_resample(xa.pcm[0], xa.pcm[0], count[0], rate);
-    spu_cd_output_muted = 0;
+    const s16 *const left = xa.pcm[0], *const right = xa.pcm[stereo];
+    const int n = stereo && count[1] < count[0] ? count[1] : count[0];
+    dev_spu_cd_run(left, right, n, xa.muted, (u32)n * SPU_MIX_RATE / rate);
+    if (play) xa_resample_out(left, right, n, rate);
 }
 
 /* ---- the drive ------------------------------------------------------ */

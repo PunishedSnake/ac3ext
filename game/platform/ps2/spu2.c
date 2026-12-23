@@ -3,7 +3,8 @@
  *
  * SPU2 is two PS1 SPUs in one chip: the same 4-bit ADPCM sample format, the
  * same ADSR envelope registers, the same volume/sweep registers and reverb
- * modes, 2 MB of sound RAM. So the game's sound maps onto core 0 directly:
+ * modes, 2 MB of sound RAM. So the game's sound (platform/sound.c) maps onto
+ * core 0 directly:
  *
  *   PS1 sound RAM byte a        -> SPU2 byte SOUND_BASE + a
  *   PS1 voice v                 -> core 0 voice v
@@ -19,17 +20,15 @@
  * as they did on the PS1. Core 0's output feeds core 1, which drives the DAC.
  * No other sound driver is involved (no audsrv).
  *
- * The IOP side is libsd behind sdrdrv's RPC server (ps2sdk). Register
- * changes made during a field are queued as one sceSdProcBatch and sent in
- * a single RPC at the end of the field (spu2_flush); sample uploads go to an
- * IOP buffer with sceSdTransToIOP and from there to sound RAM with
- * sceSdVoiceTrans.
+ * The IOP side is our own module, runtime/iop/ac3snd.c, on libsd. Once a field
+ * it gets one packet with the register changes and the sound data of that
+ * field, and answers with the state of the chip: which voices still sound
+ * (the game asks), where the streams read. The EE waits for neither: the
+ * answer is there a field later. libsd's own RPC server (sdrdrv) is used where
+ * nothing hurries: at the start, for a mission's samples, a new reverb.
  *
- * What the game reads back (key status, envelope levels, decoded output)
- * still comes from platform/spu.c's model, so the game behaves the same as
- * on the PS1 regardless of the hardware. One difference is audible in
- * principle: SPU2 steps envelopes at 48 kHz, so attack/decay/release run
- * about 9% faster than on the PS1.
+ * SPU2 steps envelopes at 48 kHz, so attack, decay and release run about 9%
+ * faster than on the PS1.
  *
  * Nothing here waits on the IOP without a time limit. libsd's own waits
  * (sceSdVoiceTransStatus with the wait flag, sceSdClearEffectWorkArea,
@@ -47,6 +46,9 @@
 #include "platform/spu.h"
 #include "ac3/zone.h"
 
+#include "../../../runtime/iop/ac3snd.h"
+
+#include <stddef.h>
 #include <kernel.h>
 #include <libsdr.h>
 #include <loadfile.h>
@@ -60,8 +62,9 @@ FILE *storage_open_mode(const char *name, const char *mode);
 void rt_log(const char *fmt, ...);
 void iop_delay_ms(unsigned ms);
 
-extern unsigned char irx_sdrdrv[], irx_libsd[];
-extern unsigned int irx_sdrdrv_size __attribute__((section(".rodata"))), irx_libsd_size __attribute__((section(".rodata")));   /* irx_blobs.S (.rodata) */
+extern unsigned char irx_sdrdrv[], irx_libsd[], irx_ac3snd[];
+extern unsigned int irx_sdrdrv_size __attribute__((section(".rodata"))), irx_libsd_size __attribute__((section(".rodata"))),
+                    irx_ac3snd_size __attribute__((section(".rodata")));   /* irx_blobs.S (.rodata) */
 
 #define CORE0          0
 #ifndef SD_CORE_0
@@ -91,9 +94,6 @@ extern unsigned int irx_sdrdrv_size __attribute__((section(".rodata"))), irx_lib
 static int ready;
 static void *iop_buffer;
 static u8 upload[UPLOAD_CHUNK] __attribute__((aligned(64)));
-static sceSdBatch batch[BATCH_MAX] __attribute__((aligned(64)));
-static void *iop_batch;
-static int batch_count;
 static int effect_mode = -1;
 static int cd_reverb_send;
 
@@ -112,37 +112,117 @@ static int stream_primed;          /* enough queued to play without gaps */
 static u32 resample_phase;          /* in 1/48000 s units */
 static s16 resample_last[2];
 
-/* ---- batch -------------------------------------------------------------- */
+/* ---- the field's packet ------------------------------------------------- */
 
-/* sdrdrv's RPC buffer is 64 bytes, so a batch is sent the way libsd takes
- * it on the IOP: copied to IOP memory, then sceSdProcBatch on that copy. */
-void spu2_service_stream(void);
+/* One is filled while the other is on its way; the head and the register
+ * changes first, the sound data from DATA_FROM on. */
+typedef struct {
+    SndHead head;
+    sceSdBatch batch[BATCH_MAX];
+    u8 data[SND_PACKET - sizeof(SndHead) - BATCH_MAX * sizeof(sceSdBatch)];
+} Packet;
+#define DATA_FROM ((u32)offsetof(Packet, data))
+_Static_assert(sizeof(sceSdBatch) == 8 && DATA_FROM % 64 == 0 && sizeof(Packet) == SND_PACKET, "ac3snd.h");
+static Packet packets[2] __attribute__((aligned(64)));
+static int filling;
+static u32 packet_data;                 /* bytes of data in the one being filled */
+static SifRpcClientData_t server __attribute__((aligned(64)));
+static SndState answer __attribute__((aligned(64)));   /* (written by the IOP's DMA: read through state) */
+static SndState state;                  /* the last answer */
+static u32 state_at, sent_at;           /* ticks when that packet went out; the last one */
+static int under_way;
+static u32 serial;                      /* of the packet being filled is serial + 1 */
+static u32 keyed_in[24];                /* the packet that keyed a voice on or off last */
+
+static u32 ticks(void)
+{
+    u32 t;
+    __asm__ volatile("mfc0 %0, $9" : "=r"(t));
+    return t;
+}
+static void sound_off(const char *why);
 static void xa_voice_cd(const s32 vol[2], int mix);
 void xa_voice_service(void);
 static void xa_voice_master(const s16 vol[2], const s16 mode[2]);
-
+void spu2_service_stream(void);
 void disc_service(void);   /* disc.c: the next disc read starts as soon as the drive is free */
-void spu2_flush(void)
+
+/* has the last packet's answer come? */
+static int packet_done(void)
+{
+    if (!under_way) return 1;
+    if (SifCheckStatRpc(&server)) return 0;
+    under_way = 0;
+    memcpy(&state, (const void *)((u32)&answer | 0x20000000u), sizeof state);
+    state_at = sent_at;
+    return 1;
+}
+static int packet_wait(void)
+{
+    for (const u32 start = ticks(); !packet_done(); )
+        if (ticks() - start > 4u * TRANS_TIMEOUT_MS * TICKS_PER_MS) {
+            sound_off("the sound module does not answer");
+            return 0;
+        }
+    return 1;
+}
+/* Sends what has gathered (wait: even if that means waiting for the packet
+ * before it). Without anything to send too: the answer is the point. */
+static void packet_send(int wait)
+{
+    if (!ready) return;
+    if (!packet_done() && (!wait || !packet_wait())) return;
+    Packet *const p = &packets[filling];
+    p->head.serial = ++serial;
+    const u32 bytes = packet_data ? DATA_FROM + packet_data : (u32)sizeof(SndHead) + ((p->head.batch * (u32)sizeof(sceSdBatch) + 63u) & ~63u);
+    sent_at = ticks();
+    if (SifCallRpc(&server, 1, SIF_RPC_M_NOWAIT, p, (int)bytes, &answer, sizeof answer, NULL, NULL) < 0) {
+        sound_off("the sound module cannot be called");
+        return;
+    }
+    under_way = 1;
+    filling ^= 1;
+    packets[filling].head.batch = packets[filling].head.uploads = 0;
+    packet_data = 0;
+}
+/* everything asked for so far has happened (before libsd is called directly) */
+static void packet_sync(void)
+{
+    if (packets[filling].head.batch || packets[filling].head.uploads) packet_send(1);
+    if (ready) packet_wait();
+}
+
+void spu2_flush(void)                   /* once a field (main.c) */
 {
     ZONE(Z_SPU);
     disc_service();
-    if (!ready)
-        return;
+    if (!ready) return;
     spu2_service_stream();
-    if (!batch_count)
-        return;
-    u32 bytes = ((u32)batch_count * sizeof(sceSdBatch) + 63u) & ~63u;
-    SyncDCache(batch, (u8 *)batch + bytes);
-    sceSdTransToIOP(batch, iop_batch, bytes, 1);
-    sceSdRemote(1, rSdProcBatch, iop_batch, 0, batch_count);
-    batch_count = 0;
+    packet_send(0);
 }
 
 static void queue(u16 func, u16 entry, u32 value)
 {
-    if (batch_count == BATCH_MAX)
-        spu2_flush();
-    batch[batch_count++] = (sceSdBatch){ .func = func, .entry = entry, .value = value };
+    if (packets[filling].head.batch == BATCH_MAX) packet_send(1);
+    Packet *const p = &packets[filling];
+    p->batch[p->head.batch++] = (sceSdBatch){ .func = func, .entry = entry, .value = value };
+}
+
+/* room for a piece of sound data in the packet (bytes: a multiple of 64), and
+ * its way into sound RAM */
+static u8 *packet_piece(u32 bytes)
+{
+    if (packet_data + bytes > sizeof packets[0].data || packets[filling].head.uploads + 2 > SND_UPLOADS) packet_send(1);
+    u8 *const at = packets[filling].data + packet_data;
+    packet_data += bytes;
+    return at;
+}
+static void packet_upload(const u8 *piece, u32 to, u32 bytes)
+{
+    SndHead *const h = &packets[filling].head;
+    h->upload[h->uploads].from = DATA_FROM + (u32)(piece - packets[filling].data);
+    h->upload[h->uploads].to = to;
+    h->upload[h->uploads++].bytes = bytes;
 }
 
 static void set_param(u16 entry, u32 value)  { queue(SD_BATCH_SETPARAM, entry, value); }
@@ -171,22 +251,14 @@ static u16 pitch_48k(u16 pitch)
 
 static u32 sound_address(u32 ps1_addr) { return SOUND_BASE + (ps1_addr & 0x7FFF8u); }
 
-static u32 ticks(void)
-{
-    u32 t;
-    __asm__ volatile("mfc0 %0, $9" : "=r"(t));
-    return t;
-}
-
 /* Something on the IOP side failed: the game carries on with hardware sound
- * off (platform/spu.c's model still answers the game). */
+ * off (platform/sound.c answers the game). */
 static void sound_off(const char *why)
 {
     if (!ready)
         return;
     rt_log("spu2: %s; hardware sound off\n", why);
     ready = 0;
-    batch_count = 0;
     /* The RPC server still answers (the failure was a transfer): silence
      * the outputs and stop the stream loop so it does not repeat. */
     sceSdRemote(1, rSdSetParam, SD_CORE_1 | SD_PARAM_MVOLL, 0);
@@ -200,50 +272,8 @@ static void sound_off(const char *why)
  * sceSdVoiceTrans refuses (-1) while the channel is still busy; the status
  * is polled without libsd's wait flag (which spins on the IOP until the
  * completion interrupt) -- it answers 1 once the transfer has finished. */
-/* Uploads nobody waits for (the XA voices' sectors): a queue, each started
- * once the one before it has ended, looked at once a field and when another
- * comes. Every step of an upload is a round trip to the IOP of 0.1 to 0.3
- * ms, and a stereo sector took ten of them with a wait at the end of each
- * piece: 2.4 ms a picture (docs/SPEED_AUDIT.md). The pieces wait in slots of
- * the IOP buffer, taken in turn. g_sound_queue 0 (native_batch +131072):
- * each upload waited for, as before. */
-int g_sound_queue = 1;
-#define UPQ 8u
-#define UPQ_SLOT 4608u                  /* a mono sector and its guard */
-_Static_assert((UPQ + 2u) * UPQ_SLOT <= UPLOAD_CHUNK, "the queue's slots in the IOP buffer");
-static struct { const void *src; u32 addr, bytes; } upq[UPQ];
-static u32 upq_w, upq_r, upq_slot;
-static int upq_busy;                    /* one is under way */
-static void upload_pump(int all)
-{
-    const u32 start = ticks();
-    while (upq_busy || upq_r != upq_w) {
-        if (ticks() - start > TRANS_TIMEOUT_MS * TICKS_PER_MS) {
-            sound_off("sound RAM upload did not finish");
-            upq_busy = 0; upq_r = upq_w;
-            return;
-        }
-        if (upq_busy && sceSdRemote(1, rSdVoiceTransStatus, UPLOAD_DMA, 0) == 1) upq_busy = 0;
-        if (!upq_busy && upq_r != upq_w) {
-            const u32 i = upq_r % UPQ;
-            if (sceSdRemote(1, rSdVoiceTrans, UPLOAD_DMA, SD_TRANS_WRITE | SD_TRANS_MODE_DMA, upq[i].src, upq[i].addr, upq[i].bytes) >= 0) {
-                upq_busy = 1;
-                upq_r++;
-            }
-        }
-        if (!all) return;
-    }
-}
-static void upload_queue(const void *iop_src, u32 spu_addr, u32 bytes)
-{
-    upq[upq_w % UPQ].src = iop_src; upq[upq_w % UPQ].addr = spu_addr; upq[upq_w % UPQ].bytes = bytes;
-    upq_w++;
-    upload_pump(0);
-}
-
 static int voice_upload(const void *iop_src, u32 spu_addr, u32 bytes)
 {
-    upload_pump(1);
     const u32 start = ticks();
     while (sceSdRemote(1, rSdVoiceTrans, UPLOAD_DMA, SD_TRANS_WRITE | SD_TRANS_MODE_DMA, iop_src, spu_addr, bytes) < 0) {
         if (ticks() - start > TRANS_TIMEOUT_MS * TICKS_PER_MS) {
@@ -260,7 +290,7 @@ static int voice_upload(const void *iop_src, u32 spu_addr, u32 bytes)
     return 0;
 }
 
-/* ---- hooks from platform/spu.c ------------------------------------------ */
+/* ---- hooks from platform/sound.c ---------------------------------------- */
 
 void snd_hw_reset(void)
 {
@@ -277,23 +307,23 @@ void snd_hw_reset(void)
     effect_mode = -1;
 }
 
-/* Copies changed sound RAM to SPU2, in 64-byte aligned pieces (the model's
- * copy supplies the bytes around the edges). */
-void snd_hw_ram_write(u32 addr, u32 size)
+/* Samples into sound RAM, in 64-byte aligned pieces. The copy supplies the
+ * bytes around the edges: other samples lie there. */
+static u8 sound_ram[0x80000] __attribute__((aligned(64)));
+void snd_hw_ram_write(u32 addr, const u8 *data, u32 size)
 {
+    if (data) memcpy(sound_ram + addr, data, size);
+    else memset(sound_ram + addr, 0, size);
     if (!ready || !size)
         return;
-    spu2_flush();   /* register writes queued before the upload happen first */
-    const u8 *ram = spu_ram();
+    packet_sync();                      /* register changes from before the upload happen first */
     u32 start = addr & ~63u, end = (addr + size + 63u) & ~63u;
-    if (end > 0x80000u)
-        end = 0x80000u;
-    for (u32 a = start; a < end; a += UPLOAD_CHUNK) {
+    if (end > sizeof sound_ram)
+        end = sizeof sound_ram;
+    SyncDCache(sound_ram + start, sound_ram + end);
+    for (u32 a = start; a < end && ready; a += UPLOAD_CHUNK) {
         u32 n = end - a < UPLOAD_CHUNK ? end - a : UPLOAD_CHUNK;
-        memcpy(upload, ram + a, n);
-        SyncDCache(upload, upload + n);
-        upload_pump(1);                 /* (its pieces lie in the same buffer) */
-        sceSdTransToIOP(upload, iop_buffer, n, 1);
+        sceSdTransToIOP(sound_ram + a, iop_buffer, n, 1);
         if (voice_upload(iop_buffer, sound_address(a), n) < 0)
             return;
     }
@@ -326,6 +356,16 @@ void snd_hw_keys(u32 on, u32 off)
         set_switch(SD_CORE_0 | SD_SWITCH_KOFF, off);
     if (on)
         set_switch(SD_CORE_0 | SD_SWITCH_KON, on);
+    for (u32 v = 0; v < 24; v++)
+        if ((on | off) & (1u << v)) keyed_in[v] = serial + 1;
+}
+
+/* By the voice's envelope, in the last answer that knows of its last key */
+int snd_hw_sounding(int v)
+{
+    if (!ready || (s32)(state.serial - keyed_in[v]) < 0)
+        return -1;
+    return state.envelope[v] != 0;
 }
 
 void snd_hw_master(const s16 vol[2], const s16 mode[2])
@@ -351,7 +391,6 @@ static void clear_effect_area(int mode)
     u32 zeros = bytes < UPLOAD_CHUNK ? bytes : UPLOAD_CHUNK;
     memset(upload, 0, zeros);
     SyncDCache(upload, upload + zeros);
-    upload_pump(1);
     sceSdTransToIOP(upload, iop_buffer, zeros, 1);
     for (u32 a = EFFECT_END + 1u - bytes; a <= EFFECT_END; ) {
         u32 n = EFFECT_END + 1u - a < zeros ? EFFECT_END + 1u - a : zeros;
@@ -368,7 +407,7 @@ void snd_hw_reverb(const struct snd_reverb *rv)
     if (rv->mode != effect_mode) {
         /* A new mode: SPU2 has the same presets as libspu; the work area is
          * placed below EFFECT_END and cleared. */
-        spu2_flush();
+        packet_sync();
         static union { sceSdEffectAttr attr; u8 rpc[64]; } msg __attribute__((aligned(64)));   /* sent as 64 bytes */
         memset(&msg, 0, sizeof msg);
         msg.attr = (sceSdEffectAttr){ .core = CORE0, .mode = rv->mode, .delay = rv->delay, .feedback = rv->feedback };
@@ -394,13 +433,11 @@ void spu2_report(void)
 {
     if (!ready)
         return;
-    spu2_flush();
     int sounding = 0;
     for (int v = 0; v < 24; v++)
-        sounding += sceSdRemote(1, rSdGetParam, SD_VOICE(CORE0, v) | SD_VPARAM_ENVX) != 0;
-    u32 ended = (u32)sceSdRemote(1, rSdGetSwitch, SD_CORE_0 | SD_SWITCH_ENDX);
-    rt_log("spu2: %d voices sounding, ENDX %06X; stream %u half-buffers played, %u frames queued\n", sounding,
-           (unsigned)ended, (unsigned)stream_flips, (unsigned)(fifo_write - fifo_read));
+        sounding += state.envelope[v] != 0;
+    rt_log("spu2: %d voices sounding, ENDX %06X; stream %u half-buffers played, %u frames queued; packets %u, uploads failed %u\n", sounding,
+           (unsigned)state.ended, (unsigned)stream_flips, (unsigned)(fifo_write - fifo_read), (unsigned)serial, (unsigned)state.failed);
 }
 #endif
 
@@ -460,20 +497,6 @@ static void stream_fill(int half)
         stream_primed = 1;
     else if (stream_primed && queued == 0)
         stream_primed = 0;            /* ran dry (the CD stopped): build the cushion again */
-#ifdef AC3_TEST_SCRIPT
-    /* test builds: the buffer as the frame-by-frame loop made it, to compare */
-    static s16 ref[STREAM_HALF / 2];
-    {
-        u32 rd = fifo_read;
-        s16 *o = ref;
-        for (u32 block = 0; block < STREAM_HALF / 1024u; block++, o += 512)
-            for (int i = 0; i < 256; i++) {
-                s16 l = 0, r = 0;
-                if (stream_primed && rd != fifo_write) { const u32 at = (rd % FIFO_FRAMES) * 2u; l = fifo[at]; r = fifo[at + 1]; rd++; }
-                o[i] = l; o[256 + i] = r;
-            }
-    }
-#endif
     /* blocks of 256 left then 256 right samples, from the queue in runs
      * (what it holds, up to the ring's end), silence past it */
     for (u32 block = 0; block < STREAM_HALF / 1024u; block++, dst += 512) {
@@ -489,19 +512,11 @@ static void stream_fill(int half)
         }
         for (; i < 256; i++) dst[i] = dst[256 + i] = 0;
     }
-#ifdef AC3_TEST_SCRIPT
-    {
-        static u32 fills, differ;
-        fills++;
-        if (memcmp(ref, half_buffer, STREAM_HALF) && differ++ < 10) rt_log("stream check: fill %lu differs from the frame-by-frame loop\n", (unsigned long)fills);
-        if (!(fills & 1023)) rt_log("stream check: %lu fills, %lu differ\n", (unsigned long)fills, (unsigned long)differ);
-    }
-#endif
     SyncDCache(half_buffer, half_buffer + sizeof half_buffer);
     /* A partial half has already run dry even if samples arrive before
      * the next service call. Rebuild the cushion once, after this fill. */
     if (queued < STREAM_HALF / 4u) stream_primed = 0;
-    sceSdTransToIOP(half_buffer, (u8 *)iop_stream + (u32)half * STREAM_HALF, STREAM_HALF, 1);
+    sceSdTransToIOP(half_buffer, (u8 *)iop_stream + (u32)half * STREAM_HALF, STREAM_HALF, 0);   /* (nobody touches it for 85 ms) */
 }
 
 /* A 4096-frame half lasts 25,165,824 EE ticks at 48 kHz. A repeated
@@ -527,12 +542,16 @@ void spu2_service_stream(void)
     if (last_poll) hw_max(&hw_stats.audio_gap, now - last_poll);
     hw_stats.audio_polls++;
     last_poll = now;
+    packet_send(0);                     /* (also from the disc's long waits: the answers keep coming) */
     xa_voice_service();
-    int status = sceSdRemote(1, rSdBlockTransStatus, STREAM_DMA, 0);
+    static u32 seen;
+    if (state.serial == seen) return;   /* (nothing new) */
+    seen = state.serial;
+    const int status = state.stream;
     if (status < 0) { hw_stats.audio_errors++; return; }
     int playing = ((u32)status >> 24) & 1;
     static u32 last_status;
-    const u32 observed = ticks();
+    const u32 observed = state_at;
     const u32 elapsed = observed - last_status;
     last_status = observed;
     if (stream_half >= 0 && stream_lost_phase(elapsed, playing == stream_half)) {
@@ -561,18 +580,15 @@ void snd_hw_cd_settings(const s32 vol[2], int mix, int reverb)
 
 /* ---- start-up ------------------------------------------------------------ */
 
-/* After audio_out_init (audsrv has initialised libsd and set up core 1):
- * loads sdrdrv, then routes core 0's voices into core 1. */
 /* libsdr's sceSdRemoteInit binds to sdrdrv's server in a loop that never
- * gives up; look for the server ourselves first, for up to two seconds. */
-static int sdr_server_present(void)
+ * gives up; look for the servers ourselves first, for up to two seconds. */
+static int server_present(SifRpcClientData_t *client, int id)
 {
-    static SifRpcClientData_t probe __attribute__((aligned(64)));
     for (int i = 0; i < 2000; i++) {
-        memset(&probe, 0, sizeof probe);
-        if (SifBindRpc(&probe, 0x80000701 /* sce_SDR_DEV */, 0) < 0)
+        memset(client, 0, sizeof *client);
+        if (SifBindRpc(client, id, 0) < 0)
             return 0;
-        if (probe.server)
+        if (client->server)
             return 1;
         iop_delay_ms(1);
     }
@@ -597,13 +613,15 @@ int spu2_init(void)
     }
     rt_log("spu2: loading libsd and sdrdrv\n");
     if (SifExecModuleBuffer(irx_libsd, irx_libsd_size, 0, NULL, &ret) < 0 || ret == 1 ||
-        SifExecModuleBuffer(irx_sdrdrv, irx_sdrdrv_size, 0, NULL, &ret) < 0 || ret == 1) {
-        rt_log("spu2: could not load libsd/sdrdrv; no sound\n");
+        SifExecModuleBuffer(irx_sdrdrv, irx_sdrdrv_size, 0, NULL, &ret) < 0 || ret == 1 ||
+        SifExecModuleBuffer(irx_ac3snd, irx_ac3snd_size, 0, NULL, &ret) < 0 || ret == 1) {
+        rt_log("spu2: could not load libsd, sdrdrv or ac3snd; no sound\n");
         return -1;
     }
     rt_log("spu2: looking for the sound RPC server\n");
-    if (!sdr_server_present()) {
-        rt_log("spu2: sdrdrv's RPC server did not appear; no sound\n");
+    static SifRpcClientData_t probe __attribute__((aligned(64)));
+    if (!server_present(&probe, 0x80000701 /* sce_SDR_DEV */) || !server_present(&server, SND_SERVER)) {
+        rt_log("spu2: a sound RPC server did not appear; no sound\n");
         return -1;
     }
     if (sceSdRemoteInit() < 0) {
@@ -614,9 +632,8 @@ int spu2_init(void)
     sceSdRemote(1, rSdInit, 0);   /* SD_INIT_COLD */
     rt_log("spu2: SPU2 initialised\n");
     iop_buffer = SifAllocIopHeap(UPLOAD_CHUNK);
-    iop_batch = SifAllocIopHeap(sizeof batch);
     iop_stream = SifAllocIopHeap(2 * STREAM_HALF);
-    if (!iop_buffer || !iop_batch || !iop_stream) {
+    if (!iop_buffer || !iop_stream) {
         rt_log("spu2: no IOP memory\n");
         return -1;
     }
@@ -644,7 +661,7 @@ int spu2_init(void)
     set_switch(SD_CORE_0 | SD_SWITCH_NON, 0);
     set_addr(SD_CORE_0 | SD_ADDR_EEA, EFFECT_END);
     snd_hw_reset();
-    spu2_flush();
+    packet_sync();
     rt_log("spu2: mixer set; starting the PCM stream\n");
     /* Start the stream on silence. */
     stream_fill(0);
@@ -675,7 +692,7 @@ __attribute__((weak, aligned(64))) u8 g_libsdr_cb_data[8192];
  * arriving goes in right after what was written, and silence is kept
  * written past that (the guard, not counted as written) so the voice never
  * plays a lap old data. The voices are keyed on XA_START_FIELDS after the
- * first sector came (a cushion of 50 ms for sectors that come a little
+ * first sector came (a cushion of 67 ms for sectors that come a little
  * late), and silence is never queued between sectors: a voice that ran out
  * plays the guard and is keyed off; the next sector starts the stream again
  * the same way, so a stall of the disc is a gap of its own length and no
@@ -694,22 +711,23 @@ __attribute__((weak, aligned(64))) u8 g_libsdr_cb_data[8192];
 #define XA_RING_BLKS   (XA_SECTOR_BLKS * XA_RING)
 #define XA_RING_BYTES  (XA_RING_BLKS * 16u)
 #define XA_LEAD_MIN    (2u * XA_SECTOR_BLKS)   /* the guard's length */
-#define XA_START_FIELDS 3u
+#define XA_START_FIELDS 4u                /* (one of them for the packet with the data) */
 #define XA_IDLE_FIELDS 120
 
 static struct {
     int on;          /* a stream is in the ring */
     int keyed;       /* the voices are playing it (else keyed on in start_in fields) */
+    u32 key_serial, key_at;   /* the packet that keyed them on, and when */
     u32 start_in, cushion, calm, win, win_min;
     u16 base_pitch, pitch;   /* (xa_voice_service steers the pitch by the lead) */
     u32 rate;        /* 37800 or 18900 */
     u32 w;           /* next block to write, of the ring */
+    u32 written, played, played_at;   /* blocks since the start: put in; read by the voice, at that time */
     u32 idle;        /* fields since real data came */
     u32 sectors, silent_blocks, drops, starts, resyncs;   /* for the log */
     s16 cd_vol[2];   /* the CD input volume (0..0x7FFF), 0 if not mixed */
     s16 master[2];   /* core 0 master volume, direct (0..0x3FFF) */
 } xv = { .cd_vol = { 0x7FFF, 0x7FFF }, .master = { 0x3FFF, 0x3FFF } };
-static u8 xa_stage[XA_SECTOR_BLKS * 4u * 16u] __attribute__((aligned(64)));   /* (a mono sector and the guard) */
 
 static void xa_voice_volumes(void)
 {
@@ -728,101 +746,110 @@ static void xa_voice_volumes(void)
 
 static void xa_guard(void);
 
-/* the block the left voice is reading, of the ring */
+static void xa_key_on(void)
+{
+    set_switch(SD_CORE_1 | SD_SWITCH_KON, 3);
+    xv.keyed = 1;
+    xv.key_serial = serial + 1;
+    xv.key_at = xv.played_at = ticks();
+    xv.played = 0;
+}
+
+/* the block the left voice is reading, of the ring: where it was at the last
+ * answer (or its start) and what it has played since */
 static u32 xa_play_block(void)
 {
-    spu2_flush();
-    const u32 nax = (u32)sceSdRemote(1, rSdGetAddr, SD_VOICE(CORE1, 0) | SD_VADDR_NAX);
-    const u32 off = nax - XA_BASE;
-    return off < XA_RING_BYTES ? off / 16u : 0;
+    const int known = (s32)(state.serial - xv.key_serial) >= 0;
+    const u32 since = ticks() - (known ? state_at : xv.key_at), off = state.nax - XA_BASE;
+    const u32 moved = (u32)((float)since * ((float)xv.rate / (28.0f * 1000.0f * TICKS_PER_MS)));
+    return ((known && off < XA_RING_BYTES ? off / 16u : 0) + moved) % XA_RING_BLKS;
 }
 
-/* How far the writer is ahead of the voice, in blocks (before the voices
- * are keyed on: from the ring's start). A voice that ran past the writer,
- * into the guard, reads as a nearly full ring: XA_RAN_OUT. */
-#define XA_RAN_OUT (XA_RING_BLKS - 4u * XA_SECTOR_BLKS)
-static u32 xa_lead(void)
+/* How far the writer is ahead of the voice, in blocks (before the voices are
+ * keyed on: what lies in the ring). Below 0 the voice has run out. The
+ * voice's place in the ring says it but for whole laps; the time since it was
+ * asked last says which: the game can be away for half a second (a movie's
+ * start), and then a voice far past the writer looks like one far behind. */
+#define XA_FULL (XA_RING_BLKS - 4u * XA_SECTOR_BLKS)
+static s32 xa_lead(void)
 {
-    const u32 p = xv.keyed ? xa_play_block() : 0;
-    return (xv.w + XA_RING_BLKS - p) % XA_RING_BLKS;
+    if (!xv.keyed) return (s32)xv.written;
+    const u32 now = ticks(), about = xv.played + (u32)((float)(now - xv.played_at) * ((float)xv.rate / (28.0f * 1000.0f * TICKS_PER_MS)));
+    s32 off = (s32)((xa_play_block() + XA_RING_BLKS - about % XA_RING_BLKS) % XA_RING_BLKS);
+    if (off > (s32)XA_RING_BLKS / 2) off -= (s32)XA_RING_BLKS;
+    xv.played = (s32)about + off < 0 ? 0 : about + (u32)off;
+    xv.played_at = now;
+    return (s32)(xv.written - xv.played);
 }
 
-/* n blocks (a whole number of sectors' worth) of one channel at ring block w */
-static int xa_put(int ch, const u8 *blocks, u32 n, u32 w)
+/* the ring's loop flags, for blocks that go to ring block w on */
+static void xa_flags(u8 *blocks, u32 n, u32 w)
 {
-    memcpy(xa_stage, blocks, n * 16u);
-    for (u32 i = 0; i < n; i++) {   /* the ring's loop flags */
+    for (u32 i = 0; i < n; i++) {
         const u32 b = (w + i) % XA_RING_BLKS;
-        xa_stage[i * 16u + 1] = b == 0 ? 0x04 : b == XA_RING_BLKS - 1 ? 0x03 : 0x00;
+        blocks[i * 16u + 1] = b == 0 ? 0x04 : b == XA_RING_BLKS - 1 ? 0x03 : 0x00;
     }
-    SyncDCache(xa_stage, xa_stage + n * 16u);
-    upload_pump(1);
-    sceSdTransToIOP(xa_stage, iop_buffer, n * 16u, 1);
-    return voice_upload(iop_buffer, XA_BASE + (u32)ch * XA_RING_BYTES + w * 16u, n * 16u);
+}
+
+/* a sector's blocks (NULL: silence) of one channel at ring block w */
+static void xa_put(int ch, const u8 *blocks, u32 w)
+{
+    const u32 bytes = XA_SECTOR_BLKS * 16u;
+    u8 *const piece = packet_piece(bytes);
+    if (blocks) memcpy(piece, blocks, bytes);
+    else memset(piece, 0, bytes);
+    xa_flags(piece, XA_SECTOR_BLKS, w);
+    packet_upload(piece, XA_BASE + (u32)ch * XA_RING_BYTES + w * 16u, bytes);
 }
 
 /* the guard: XA_LEAD_MIN blocks of silence from the writer on, which the
  * writer does not move past (the next sector goes over them) */
 static void xa_guard(void)
 {
-    static const u8 zero[XA_SECTOR_BLKS * 16u] __attribute__((aligned(16)));
     for (u32 k = 0, w = xv.w; k < XA_LEAD_MIN; k += XA_SECTOR_BLKS, w = (w + XA_SECTOR_BLKS) % XA_RING_BLKS)
-        if (xa_put(0, zero, XA_SECTOR_BLKS, w) < 0 || xa_put(1, zero, XA_SECTOR_BLKS, w) < 0)
-            return;
+        for (int ch = 0; ch < 2; ch++) xa_put(ch, NULL, w);
 }
 
 void xa_voice_stop(void)
 {
     if (!ready || !xv.on)
         return;
-    if (xv.keyed) {
-        set_switch(SD_CORE_1 | SD_SWITCH_KOFF, 3);
-        spu2_flush();
-    }
+    if (xv.keyed) set_switch(SD_CORE_1 | SD_SWITCH_KOFF, 3);
     xv.on = xv.keyed = 0;
 }
 
 /* a sector's blocks after what was written (silent: zeros of its length) */
-static int xa_append(const u8 *blocks, int stereo, int silent)
+static void xa_append(const u8 *blocks, int stereo, int silent)
 {
-    static const u8 zero[XA_SECTOR_BLKS * 16u] __attribute__((aligned(16)));
     const u32 n = stereo ? XA_SECTOR_BLKS : 2u * XA_SECTOR_BLKS;
     for (u32 part = 0; part < n; part += XA_SECTOR_BLKS) {
-        for (int ch = 0; ch < 2; ch++) {
-            const u8 *src = blocks + (stereo ? (u32)ch * XA_SECTOR_BLKS * 16u : part * 16u);
-            if (xa_put(ch, silent ? zero : src, XA_SECTOR_BLKS, xv.w) < 0)
-                return -1;
-        }
+        for (int ch = 0; ch < 2; ch++)
+            xa_put(ch, silent ? NULL : blocks + (stereo ? (u32)ch * XA_SECTOR_BLKS * 16u : part * 16u), xv.w);
         xv.w = (xv.w + XA_SECTOR_BLKS) % XA_RING_BLKS;
     }
-    return 0;
+    xv.written += n;
 }
 
-/* A sector and the guard after it, one upload a channel, queued: they lie
- * together but where the ring ends (0 there: the caller sends them apart). */
+/* A sector and the guard after it, one upload a channel: they lie together
+ * but where the ring ends (0 there: the caller sends them apart). */
 static int xa_append_guarded(const u8 *blocks, int stereo, int silent)
 {
     const u32 n = stereo ? XA_SECTOR_BLKS : 2u * XA_SECTOR_BLKS, all = n + XA_LEAD_MIN;
-    if (!g_sound_queue || xv.w + all > XA_RING_BLKS) return 0;
-    const u8 *slot = NULL;
+    if (xv.w + all > XA_RING_BLKS) return 0;
+    const u8 *piece = NULL;
     for (int ch = 0; ch < 2; ch++) {
         if (ch == 0 || stereo) {                      /* (mono: both from the one piece) */
-            if (silent) memset(xa_stage, 0, n * 16u);
-            else memcpy(xa_stage, blocks + (stereo ? (u32)ch * XA_SECTOR_BLKS * 16u : 0), n * 16u);
-            memset(xa_stage + n * 16u, 0, XA_LEAD_MIN * 16u);
-            for (u32 i = 0; i < all; i++) {           /* the ring's loop flags */
-                const u32 b = xv.w + i;
-                xa_stage[i * 16u + 1] = b == 0 ? 0x04 : b == XA_RING_BLKS - 1 ? 0x03 : 0x00;
-            }
-            SyncDCache(xa_stage, xa_stage + all * 16u);
-            /* its slot must be free: at most UPQ pieces wait and one is under way */
-            if (upq_w - upq_r > UPQ - 3u) upload_pump(1);
-            slot = (const u8 *)iop_buffer + (upq_slot++ % (UPQ + 2u)) * UPQ_SLOT;
-            sceSdTransToIOP(xa_stage, (void *)slot, all * 16u, 1);
+            u8 *const at = packet_piece(all * 16u);
+            if (silent) memset(at, 0, n * 16u);
+            else memcpy(at, blocks + (stereo ? (u32)ch * XA_SECTOR_BLKS * 16u : 0), n * 16u);
+            memset(at + n * 16u, 0, XA_LEAD_MIN * 16u);
+            xa_flags(at, all, xv.w);
+            piece = at;
         }
-        upload_queue(slot, XA_BASE + (u32)ch * XA_RING_BYTES + xv.w * 16u, all * 16u);
+        packet_upload(piece, XA_BASE + (u32)ch * XA_RING_BYTES + xv.w * 16u, all * 16u);
     }
     xv.w = (xv.w + n) % XA_RING_BLKS;
+    xv.written += n;
     return 1;
 }
 
@@ -832,18 +859,20 @@ int xa_voice_sector(const u8 *blocks, int stereo, u32 rate, int silent)
         return 0;
     if (xv.on && rate != xv.rate)
         xa_voice_stop();
-    if (xv.on && xv.keyed && xa_lead() > XA_RAN_OUT) {
+    if (xv.on && xv.keyed && xa_lead() < 0) {
         xv.resyncs++;                                 /* (ran out: this sector starts it again) */
         xa_voice_stop();
     }
     if (!xv.on) {
         /* a fresh ring from its start: this sector, the guard; keyed on
          * XA_START_FIELDS later (xa_voice_service) */
-        xv.w = 0;
+        xv.w = xv.written = 0;
         xv.rate = rate;
-        if (xa_append(blocks, stereo, silent) < 0)
-            return 0;
+        xa_append(blocks, stereo, silent);
         xa_guard();
+        /* (the ring's end is there from the start: a voice that runs out in
+         * the first lap goes round and is found, not off into other sounds) */
+        for (int ch = 0; ch < 2; ch++) xa_put(ch, NULL, XA_RING_BLKS - XA_SECTOR_BLKS);
         /* The drive hands sectors over at its rate per field of 60 a second
          * (platform/cd.c), and NTSC has 59.94: played at the stream's own
          * rate the voices ran 0.1% ahead of what came, ran out every half
@@ -859,7 +888,6 @@ int xa_voice_sector(const u8 *blocks, int stereo, u32 rate, int silent)
             set_addr(voice | SD_VADDR_SSA, XA_BASE + (u32)v * XA_RING_BYTES);
         }
         xa_voice_volumes();
-        spu2_flush();
         xv.on = 1;
         xv.keyed = 0;
         if (xv.cushion < XA_START_FIELDS) xv.cushion = XA_START_FIELDS;
@@ -871,14 +899,13 @@ int xa_voice_sector(const u8 *blocks, int stereo, u32 rate, int silent)
         return 1;
     }
     const u32 n = stereo ? XA_SECTOR_BLKS : 2u * XA_SECTOR_BLKS;
-    if (xa_lead() + n >= XA_RAN_OUT) {
+    if (xa_lead() + (s32)n >= (s32)XA_FULL) {
         hw_stats.audio_errors++;   /* the ring is full: drop this one */
         xv.drops++;
         return 1;
     }
     if (!xa_append_guarded(blocks, stereo, silent)) {
-        if (xa_append(blocks, stereo, silent) < 0)
-            return 0;
+        xa_append(blocks, stereo, silent);
         xa_guard();
     }
     if (!silent)
@@ -888,10 +915,8 @@ int xa_voice_sector(const u8 *blocks, int stereo, u32 rate, int silent)
      * (the drive catching up on fields the game missed, platform/ps2's
      * pacing: a movie's first frames): the cushion is in, the voices go now
      * rather than the ring filling and sectors being dropped. */
-    if (!xv.keyed && xa_lead() >= 6u * XA_SECTOR_BLKS) {
-        set_switch(SD_CORE_1 | SD_SWITCH_KON, 3);
-        spu2_flush();
-        xv.keyed = 1;
+    if (!xv.keyed && xa_lead() >= 6 * (s32)XA_SECTOR_BLKS) {
+        xa_key_on();
         xv.start_in = 0;
     }
     return 1;
@@ -904,7 +929,7 @@ int xa_voice_sector(const u8 *blocks, int stereo, u32 rate, int silent)
  * streaming on dropped sectors and cut the sound. */
 int xa_voice_room(void)
 {
-    return !ready || !xv.on || xa_lead() < XA_RING_BLKS / 2u;
+    return !ready || !xv.on || xa_lead() < (s32)XA_RING_BLKS / 2;
 }
 
 /* Once a field: key a new stream's voices on when its cushion is in; key off
@@ -914,21 +939,17 @@ void xa_voice_service(void)
 {
     if (!ready || !xv.on)
         return;
-    upload_pump(0);
     if (++xv.idle > XA_IDLE_FIELDS) {
         xa_voice_stop();
         return;
     }
     if (!xv.keyed) {
         if (xv.start_in && --xv.start_in) return;
-        upload_pump(1);                 /* (what the voices start on is there) */
-        set_switch(SD_CORE_1 | SD_SWITCH_KON, 3);
-        spu2_flush();
-        xv.keyed = 1;
+        xa_key_on();
         return;
     }
-    const u32 lead = xa_lead();
-    if (lead > XA_RAN_OUT) {
+    const s32 lead = xa_lead();
+    if (lead < 0) {
         /* Ran dry: the sectors came less evenly than the cushion allowed
          * for (a disc's seeks, a stream of one sector in eight). The next
          * streams start with a longer one, up to a quarter of a second. */
@@ -946,7 +967,7 @@ void xa_voice_service(void)
          * behind the picture either. (The average was steered before: with
          * 18.9 kHz voices a sector is 213 ms, so the lowest point fell
          * below zero and the voices kept running out.) */
-        if (lead < xv.win_min) xv.win_min = lead;
+        if ((u32)lead < xv.win_min) xv.win_min = (u32)lead;
         if (++xv.win >= 30) {
             const s32 target = (s32)(xv.rate * 3u / 100u / 28u);
             s32 d = (s32)xv.win_min - target;
@@ -963,7 +984,7 @@ void xa_voice_service(void)
     }
     static u32 fields;
     if (++fields % 600 == 0)
-        rt_log("xa voices: %u sectors, %u started, %u dropped, %u ran out; lead %u\n",
+        rt_log("xa voices: %u sectors, %u started, %u dropped, %u ran out; lead %d\n",
                xv.sectors, xv.starts, xv.drops, xv.resyncs, lead);
 }
 

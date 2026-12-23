@@ -134,7 +134,6 @@ void platform_settings_apply(void)
     g_draw_list = !(native & 16384);
     { extern int g_near_clip; g_near_clip = !(native & 32768); }
     { extern int g_packet_queue; g_packet_queue = !(native & 65536); }
-    { extern int g_sound_queue; g_sound_queue = !(native & 131072); }
     { extern int g_fog_palettes; g_fog_palettes = !(native & 262144); }
     { extern int g_world_quads_on; g_world_quads_on = !(native & 524288); }
     { extern int g_near_at_once; g_near_at_once = !(native & 1048576); }

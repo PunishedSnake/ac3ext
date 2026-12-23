@@ -17,7 +17,7 @@ GSKIT   ?= $(PS2DEV)/gsKit
 # The game: everything in game/ except the host-only pieces.
 GAME_SRCS = $(filter-out game/platform/ps2/% game/platform/gte/%,$(shell find game -name '*.c' | sort)) \
             $(wildcard game/platform/ps2/*.c)
-# Runtime pieces reused as the PS2 device layer (GPU -> GS, storage, IOP).
+# The PS2's device layer (GPU -> GS, storage, IOP).
 RT_REUSE  = gpu gpu_raster gs_backend display storage iop prof
 RT_SRCS   = $(addprefix runtime/src/,$(addsuffix .c,$(RT_REUSE)))
 
@@ -130,9 +130,15 @@ $(BUILD)/game/platform/ps2/%.o: game/platform/ps2/%.S
 	@mkdir -p $(dir $@)
 	$(EE_CC) -c $< -o $@
 
-$(BUILD)/runtime/src/irx_blobs.o: runtime/src/irx_blobs.S
+$(BUILD)/runtime/src/irx_blobs.o: runtime/src/irx_blobs.S $(BUILD)/iop/ac3snd.irx
 	@mkdir -p $(dir $@)
-	$(EE_CC) -DPS2SDK_IRX=$(PS2SDK)/iop/irx -c $< -o $@
+	$(EE_CC) -DPS2SDK_IRX=$(PS2SDK)/iop/irx -DAC3_IRX=$(BUILD)/iop -c $< -o $@
+
+# Our own IOP module (runtime/iop): ps2sdk's sample rules make one from a
+# folder's sources; the objects go to the build folder.
+$(BUILD)/iop/ac3snd.irx: runtime/iop/ac3snd.c runtime/iop/ac3snd.h runtime/iop/imports.lst runtime/iop/Makefile
+	@mkdir -p $(dir $@)
+	PATH="$(PS2DEV)/iop/bin:$(PS2SDK)/bin:$$PATH" $(MAKE) -C runtime/iop IOP_BIN=$(abspath $@) IOP_OBJS_DIR=$(abspath $(dir $@))/obj/
 
 # VU1 microprograms: dvp-as, then the code section as a raw blob.
 DVP_AS      ?= $(PS2DEV)/dvp/bin/dvp-as
