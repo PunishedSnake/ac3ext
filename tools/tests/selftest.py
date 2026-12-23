@@ -294,6 +294,17 @@ def test_patch_language(tmp):
           resub_build.patch_language('', 'Traduzione italiana') == 'ITA' and resub_build.patch_language('', '') is None)
 
 
+def test_render_hosts():
+    """The three programs the build job runs first (.github/workflows/build.yml)."""
+    flags = '-std=gnu11 -O2 -w -ffunction-sections -fdata-sections -fno-strict-aliasing -Igame -Igame/include -Iruntime/include -Wl,--gc-sections'.split()
+    guest = ['game/platform/gte.c', 'game/core/mem.c', '-lm']
+    with tempfile.TemporaryDirectory() as tmp:
+        for name, more in (('render_dense', guest), ('render_walk', []), ('render_patch', guest)):
+            exe = os.path.join(tmp, name)
+            made = subprocess.run(['gcc', *flags, f'tools/tests/{name}.c', *more, '-o', exe], cwd=REPO)
+            check(f'{name}.c', made.returncode == 0 and subprocess.run([exe], stdout=subprocess.DEVNULL).returncode == 0)
+
+
 def main():
     for script in ('vu_strip.py', 'harness/test_render_routes.py'):
         proc = subprocess.run([sys.executable, os.path.join(HERE, script)])
@@ -305,6 +316,8 @@ def main():
     if sys.platform != 'win32':
         proc = subprocess.run([sys.executable, os.path.join(HERE, 'ps2_runtime_regression.py')])
         check('PS2 runtime regressions (host)', proc.returncode == 0)
+    if sys.platform.startswith('linux'):
+        test_render_hosts()
     with tempfile.TemporaryDirectory() as tmp:
         for t in (test_vcdiff, test_patch_language, test_iso, test_xa, test_xa_spu, test_card_icon, test_launcher):
             d = os.path.join(tmp, t.__name__)

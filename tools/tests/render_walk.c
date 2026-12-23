@@ -42,11 +42,24 @@ void gsb_set_fade(int alpha) {}
 void gsb_post_sun(int x, int y, int on) {}
 void gsb_post_world(void) {}
 static int nearness, kinds[2048];
+int g_vu_table_order = 1;
+/* the fog's palettes (gs_fogpal.c): which set stands where the tiles look */
+static int threshold = -1, set_now = -1, sets[2048], refuse = -1;
+int gsb_copy_threshold(void) { return threshold; }
+void gsb_fog_keep(void) { assert(set_now == -1); set_now = -2; }
+int gsb_fog_use(int set, const uint32_t *lights, int n)
+{
+    if (set == refuse) return 0;
+    assert(n == set && (!n || lights[n - 1] == (uint32_t)(n - 1) << 16));
+    set_now = set;
+    return 1;
+}
+void gsb_fog_back(void) { assert(set_now != -1); set_now = -1; }
 void gsb_vu_far_near(int near) { nearness = near; }
 void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, int n)
 {
     assert(z && f);
-    for (int i = 0; i < n; ++i) { kinds[sent] = nearness; ids[sent++] = tiles[i].nv; }
+    for (int i = 0; i < n; ++i) { sets[sent] = set_now; kinds[sent] = nearness; ids[sent++] = tiles[i].nv; }
 }
 int gsb_vu_terrain_ok(void) { return 1; }
 void gsb_vu_terrain(RasterState *r, const VutQuad *const *q, int n, const VutMaterials *m) { abort(); }
@@ -200,6 +213,46 @@ int main(void)
         if (p!=q) continue;
         assert(far_vu_order(g)<far_vu_order(h) || (far_vu_order(g)==far_vu_order(h) && g->nv<h->nv));
     }
+    /* The near ground of every band when its first tile is due: each with
+     * the set its entry would have had by then, far to near, what cannot go
+     * left where it was (a tile with materials of its own, a set that cannot
+     * be had, what lies nearer than a copy of the screen). */
+    for (int round=0;round<3;++round) {
+        int16_t copied[16];
+        for (int i=0;i<16;++i) copied[i]=(int16_t)(250*(i+1)+1);      /* (set i below entry 250 (i+1) + 1) */
+        for (unsigned i=0;i<NEAR_MAX;++i) {
+            many[i].fade=0; many[i].table=1; many[i].local_mats=round==0 && i%97==5;
+            depths[i]=(uint16_t)((i*1171u)%4000u) | (i%3==0?NEAR_PLAIN:0u);
+        }
+        refuse=round==1 ? 7 : -1; threshold=round==2 ? 900 : -1;
+        display_near_vu(a+top,&f,many,depths,NEAR_MAX);
+        for (int i=0;i<16;++i) for (int k=0;k<i;++k) display_fog_light(a,i,k,0);
+        display_fog_bands(a,copied);
+        nl=near_of(a);
+        z=1; sent=0;
+        near_flush(nl,3990);
+        assert(set_now==-1 && nearness==0);
+        const int once=sent;
+#define SET_OF(at) ((at) ? ((at)-1)/250 : 0)
+        for (int i=0;i<once;++i) {
+            const int at=depths[ids[i]]&NEAR_SLOT;
+            assert(sets[i]==SET_OF(at));
+            assert(sets[i]!=refuse && at>threshold && !many[ids[i]].local_mats);
+            assert(kinds[i]==(depths[ids[i]]&NEAR_PLAIN?2:1));
+            if (i) assert(at<=(depths[ids[i-1]]&NEAR_SLOT));
+        }
+        assert(once>NEAR_MAX/2 && (round==0 ? NEAR_MAX-once==11 : once<NEAR_MAX));
+        near_flush(nl,0);
+        assert(sent==NEAR_MAX && !near_of(a));
+        for (int i=once;i<sent;++i) {
+            const int at=depths[ids[i]]&NEAR_SLOT;
+            assert(sets[i]==-1 && (many[ids[i]].local_mats || SET_OF(at)==refuse || at<=threshold));
+        }
+        memset(seen,0,sizeof seen);
+        for (int i=0;i<sent;++i) assert(!seen[ids[i]]++);
+        many[5].local_mats=0;
+    }
+    for (unsigned i=0;i<NEAR_MAX;++i) many[i].local_mats=0;
     display_near_vu(a+top,&f,t,slots,5);
     /* Reuse one skipped picture without ageing the other by a field. */
     display_near_vu(b+top,&f,t,slots,1);

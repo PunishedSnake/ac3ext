@@ -23,7 +23,7 @@ RT_SRCS   = $(addprefix runtime/src/,$(addsuffix .c,$(RT_REUSE)))
 
 GAME_OBJS = $(patsubst %.c,$(BUILD)/%.o,$(GAME_SRCS))
 RT_OBJS   = $(patsubst %.c,$(BUILD)/%.o,$(RT_SRCS)) $(BUILD)/runtime/src/irx_blobs.o $(BUILD)/runtime/src/vu_blobs.o \
-            $(BUILD)/game/platform/ps2/start.o
+            $(BUILD)/game/platform/ps2/start.o $(BUILD)/game/platform/ps2/memory.o
 EE_OBJS   = $(GAME_OBJS) $(RT_OBJS)
 
 # No recompiler: the reused runtime files only name its CPUState type, which
@@ -100,7 +100,7 @@ all: $(ELF)
 # writes a segment to its (virtual) address by DMA, which cannot go there: the
 # last step gives the segment its load address, from where start.S copies it.
 EE_LINKFILE = game/platform/ps2/ac3.ld
-$(EE_BIN): $(EE_LINKFILE)
+$(EE_BIN): $(EE_LINKFILE) game/platform/ps2/text_order.ld
 $(ELF): $(EE_BIN)
 	$(EE_TOOL_PREFIX)objcopy --change-section-vma .sdata=$$($(EE_TOOL_PREFIX)objdump -h $< | awk '$$2 == ".sdata" { print "0x" $$5 }') $< $@
 
@@ -120,7 +120,7 @@ $(BUILD)/runtime/src/%.o: runtime/src/%.c $(FLAGS_STAMP)
 
 -include $(EE_OBJS:.o=.d)
 
-$(BUILD)/game/platform/ps2/start.o: game/platform/ps2/start.S
+$(BUILD)/game/platform/ps2/%.o: game/platform/ps2/%.S
 	@mkdir -p $(dir $@)
 	$(EE_CC) -c $< -o $@
 

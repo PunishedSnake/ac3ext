@@ -114,6 +114,21 @@ static void on_field(void)
         rt_log("GS packets %u qwords %u readbacks %u bytes %u worst %u us; polygons in %u processed %u peak %u terrain converted %u\n",
                hw_stats.packets, hw_stats.send_qwords, hw_stats.reads, hw_stats.read_bytes, hw_stats.read_max / 295,
                hw_stats.native_in, hw_stats.native_drawn, hw_stats.native_peak, hw_stats.terrain_converted);
+        {   /* (the packets' queue, the fog's palettes, what is drawn at once: since the last line) */
+            extern uint32_t g_near_once_tiles, g_near_once_left, g_clip_tiles, g_clip_quads, g_world_quads, g_packet_cycles[2];
+            extern u32 g_model_lit, g_model_lit_kept;
+            void gsb_fogpal_stats(uint32_t out[5]);
+            static uint32_t was[13];
+            uint32_t now[13] = { [5] = g_near_once_tiles, g_near_once_left, g_clip_tiles, g_clip_quads, g_world_quads, g_model_lit, g_model_lit_kept, hw_stats.packet_waits };
+            gsb_fogpal_stats(now);
+            #define SINCE(i) ((unsigned)(now[i] - was[i]))
+            rt_log("packet queue waits %u (64 KB cached %u clocks, uncached %u); fog palettes: sets %u copied %u made real %u lights %u used %u; "
+                   "near tiles at once %u left %u, cut %u (%u quads); world quads %u; materials kept/found %u/%u; normals lit/kept %u/%u\n",
+                   (unsigned)now[12], (unsigned)g_packet_cycles[0], (unsigned)g_packet_cycles[1], SINCE(0), SINCE(1), SINCE(2), SINCE(3), SINCE(4),
+                   SINCE(5), SINCE(6), SINCE(7), SINCE(8), SINCE(9), hw_stats.mats_kept, hw_stats.mats_found, SINCE(10), SINCE(11));
+            #undef SINCE
+            memcpy(was, now, sizeof was);
+        }
         rt_log("audio polls %u errors %u worst gap/refill %u/%u us; disc misses/errors %u/%u worst disc/PCM/card %u/%u/%u us\n",
                hw_stats.audio_polls, hw_stats.audio_errors, hw_stats.audio_gap / 295, hw_stats.audio_refill / 295,
                hw_stats.disc_misses, hw_stats.disc_errors, hw_stats.disc_max / 295, hw_stats.pcm_max / 295, hw_stats.card_max / 295);
@@ -351,6 +366,9 @@ int main(int argc, char **argv)
         rt_log("pad: could not load PADMAN\n");
     else
         ps2_pad_init();
+#ifdef AC3_TEST_SCRIPT
+    { int memory_selftest(void); memory_selftest(); }
+#endif
     settings_load();    /* Re-Sublimation settings (also in the game's OPTIONS) */
     rt_display_init();
     if (!language_start())   /* language menu (if several are installed); opens the disc */

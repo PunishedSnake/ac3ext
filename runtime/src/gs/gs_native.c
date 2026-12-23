@@ -199,6 +199,11 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
     int have_state = 0, fade_prev = -2;
     PrimState p;
     s_sq = 0;
+    /* A polygon with the texture, palette and kind of the one before it, which
+     * went to VU1: nothing is looked up or set again, its corners follow.
+     * (Not with replacement or cached images: those go by the coordinates.) */
+    const int plain_pages = !s_rep_slots && !s_img_slots;
+    int follows = 0;
     uint16_t index = world_first;
     for (int li = 0; li < count; li++) {
         const NativePoly *np;
@@ -254,6 +259,16 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
 #endif
         done[np - pool] = 1;
         const uint32_t uv0 = tex ? cmd[2] : 0, uv1 = tex ? (g ? cmd[5] : cmd[4]) : 0;
+        if (follows && !((op ^ key0) & ~8u) && uv0 >> 16 == key1 && uv1 >> 16 == key2 && !fade && !np->band &&
+            np->vz[0] && np->vz[1] && np->vz[2] && (n == 3 || np->vz[3])) {
+#ifdef AC3_NATIVE_PS2
+            ++hw_stats.model_vu;
+            hw_stats.strip_quads += quad && g_native_strips;
+#endif
+            gsb_vu_polygon(n, g_native_strips, cmd, stride, p.raw, g, 1, vx, vy, np, 1, 1, 0, av, NULL);
+            continue;
+        }
+        follows = 0;
         /* only what changed: a texture page or blending kind needs the full
          * state; palette, shading and fade have their own cheap switches */
         if (!have_state && s_nlast.valid && s_nlast.epoch == s_state_epoch && s_nlast.hr == s_hr_draw &&
@@ -376,6 +391,7 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
             if (!gsb_vu_same(prim, 256.0f, half, su, sv)) gsb_vu_open(prim, 256.0f, half, su, sv);
             gsb_vu_polygon(n, strip, cmd, stride, p.raw, g, tex, vx, vy, np, zmode, persp, fade == FADE_VERTEX, av,
                            vu_image ? vu_uv : NULL);
+            follows = plain_pages && stream && !vu_image;
             continue;
         }
 #ifdef AC3_NATIVE_PS2

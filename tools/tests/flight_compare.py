@@ -87,7 +87,8 @@ def main():
         subprocess.run(["tar", "-x", "-C", str(old)], input=archive, check=True)
         for part in ("game", "runtime"):
             shutil.copytree(ROOT / part, new / part)
-        san = ["-fsanitize=address,undefined", "-fno-sanitize-recover=all"] if args.sanitize else []
+        # (a negative number shifted left: the game does, and gcc defines it)
+        san = ["-fsanitize=address,undefined", "-fno-sanitize=shift", "-fno-sanitize-recover=all"] if args.sanitize else []
         build(old, tmp / "a.so", cc, [])
         build(new, tmp / "b.so", cc, san)
         driver = tmp / "driver"

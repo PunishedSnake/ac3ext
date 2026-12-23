@@ -27,7 +27,7 @@ static void gs_map_check_one(const char *name, const GsMap *m)
         { "staging", m->stage_blk / 32, m->clut_blk / 32 }, { "palettes", m->clut_blk / 32, m->texc0 / 32 },
         { "textures", m->texc0 / 32, m->texc0 / 32 + m->slots * TEXC_SLOT_BLKS / 32 }, { "VRAM image", IMG_PAGE, 512 },
     };
-    const int need[] = { m->w32 ? 2 * target : target, target, m->z24 ? 2 * target : target, stage, 64 * 256 * 2 / 8192, m->slots * TEXC_SLOT_BLKS / 32, 88 };
+    const int need[] = { m->w32 ? 2 * target : target, target, m->z24 ? 640 * Z_ROWS * 4 / 8192 : target, stage, 64 * 256 * 2 / 8192, m->slots * TEXC_SLOT_BLKS / 32, 88 };
     for (unsigned i = 0; i < sizeof r / sizeof r[0]; i++) {
         if (r[i].to - r[i].from < need[i] || (i && r[i].from < r[i - 1].to) || r[i].to > 512)
             rt_fatal("gs: %s map: %s at pages %d..%d needs %d pages (after %d, within 512)",

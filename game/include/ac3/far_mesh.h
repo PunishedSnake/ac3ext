@@ -46,14 +46,23 @@ typedef struct {
  * at that vertex), VU1 placing, morphing, projecting and hazing every
  * vertex. Row arrays start 16-byte aligned; vertex `skip` is the first
  * drawn. Drawn with a FarMeshFrame (display_far_mesh_frame). */
+/* Tile faces drawn from where they were baked: n corners, four a face, each a
+ * 16-bit place in its model and 2048 where no triangle ends (the first two of
+ * a face) or 0, and their colours. at: the model's place, relative to the
+ * camera, which the VIF adds as it unpacks them. Both arrays on 16 bytes. */
+typedef struct {
+    const int16_t *corners;
+    const uint32_t *rgb;
+    uint32_t n;
+    int32_t at[3];
+} FarPatchRun;
+
 typedef struct {
     const uint32_t *h[2], *c[2], *cc[2];   /* rows A and B (A first in the strip) */
     uint16_t skip, cols;                   /* the first vertex drawn in the rows, columns drawn (>= 2) */
-    const FarMeshVertV *patch;            /* cols == 0: a strip of tile faces, skip is its vertex count: quads of
-                                           * four with two repeats between, so quad k starts at vertex 6 k.
-                                           * c[0]: the same vertices' colours in a row, both 16-byte aligned at every
-                                           * twelfth vertex: read in place; NULL: copied into the stream */
-    uint32_t pad;
+    const FarMeshVertV *patch;            /* cols == 0: tile faces, skip is their vertex count: a strip of quads of four */
+    const FarPatchRun *runs;               /* with two repeats between, copied into the stream, or (nruns) runs of faces read in place */
+    uint32_t nruns;
     float org[4];                          /* the first A vertex at height 0: relative to the camera (x, ground y, z), - */
     float ab[4];                           /* from an A vertex to its B vertex (world axes), - */
     float ba[4];                           /* from a B vertex to the next A vertex, - */

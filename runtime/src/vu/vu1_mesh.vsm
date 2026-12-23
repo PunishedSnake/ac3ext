@@ -2,8 +2,8 @@
 ; distance option), projected and hazed on VU1 (runtime/src/gs/gs_far_mesh.c).
 ;
 ; One call draws one triangle strip (or a piece of a long one). The EE sends
-; each vertex as its position relative to the camera (world axes) and its
-; colour; VU1 turns it, projects it, mixes the colour into the haze by view
+; each vertex as its position relative to the camera (world axes, whole
+; numbers; the VIF adds a tile's place to baked corners) and its colour; VU1 turns it, projects it, mixes the colour into the haze by view
 ; depth (the terrain's fog bands, linear) and fades the far end out with
 ; alpha, then kicks the strip.
 ;
@@ -22,7 +22,7 @@
 ;          cos^2 (angle to the sun) x the haze amount (aerial perspective;
 ;          0: off). cos ~ (v . sun) / vz, vz standing in for |v| inside
 ;          the view
-;   16+2v  vertex v: (x, y, z, w) floats, then (r, g, b, -) integers (V4-8);
+;   16+2v  vertex v: (x, y, z, w) integers, then (r, g, b, -) integers (V4-8);
 ;          w 2048: no triangle ends here (the GS's ADC bit), else 0
 ;   504    the packet: the tag, then RGBAQ, XYZ2 per vertex
 		.vu
@@ -44,14 +44,15 @@ vu1_mesh_start:
 	NOP					ilw.x VI01, 9(VI00)
 	NOP					iaddiu VI02, VI00, 16
 	NOP					iaddiu VI03, VI00, 505
-	NOP					iaddiu VI01, VI01, 1	; (the loop's stages - 1)
+	NOP					iaddiu VI01, VI01, 2	; (the loop's stages - 1)
 	sub VF08, VF00, VF00			NOP
 	NOP					NOP
 	addx.w VF18, VF08, VF09x		NOP	; (3 in w)
 	addy.w VF24, VF08, VF09y		NOP	; (128 in w)
 ; [loop mloop count=VI01 in=VI02:2 out=VI03:2 free=VF10-VF17,VF19-VF21,VF23,VF25,VF27,VF29-VF31]
-;	lq %p1, 0(in)
+;	lq %p0, 0(in)
 ;	lq %c1, 1(in)
+;	itof0 %p1, %p0
 ;	mulax.xyz ACC, VF01, %p1x
 ;	madday.xyz ACC, VF02, %p1y
 ;	maddz.xyz %v1, VF03, %p1z
@@ -97,46 +98,46 @@ vu1_mesh_start:
 ;	ftoi4 %x6, %x5
 ;	sq %k5, 0(out)
 ;	sq %x6, 1(out)
-; [code] stages=2: 36 cycles an iteration (tools/vu_loop.py)
+; [code] stages=3: 36 cycles an iteration (tools/vu_loop.py)
 mloop:
-	sub.w VF16, VF18, VF17			lq VF17, 0(VI02)
-	add.xyz VF13, VF11, VF19		lq VF11, 1(VI02)
-	mulz.x VF15, VF15, VF14z		NOP
-	NOP					move.xyzw VF19, VF10
-	mulax.xyz ACC, VF01, VF17x		move.w VF10, VF17
-	madday.xyz ACC, VF02, VF17y		NOP
-	maddz.xyz VF14, VF03, VF17z		NOP
-	mul.xyz VF17, VF17, VF26		move.xyzw VF20, VF19
-	itof0 VF11, VF11			NOP
-	mul.w VF16, VF12, VF16			NOP
-	maxz.zw VF19, VF08, VF14z		div Q, VF00w, VF14z
-	addy.x VF20, VF17, VF17y		move.xyzw VF23, VF20
-	sub.xyz VF12, VF06, VF11		NOP
-	mulx.xyz VF21, VF28, VF15x		NOP
-	sub.zw VF19, VF19, VF05			NOP
-	addz.x VF20, VF20, VF17z		move.xyzw VF17, VF23
-	muly.w VF15, VF16, VF09y		NOP
-	add.xyz VF13, VF13, VF21		NOP
-	mulq.xy VF16, VF14, Q			NOP
-	mul.zw VF14, VF19, VF07			NOP
-	mulq.x VF19, VF20, Q			NOP
-	ftoi4 VF20, VF17			NOP
-	mul.xy VF16, VF16, VF04			NOP
-	max.zw VF14, VF14, VF08			NOP
-	max.x VF17, VF19, VF08			NOP
-	sub.w VF13, VF24, VF15			sq VF20, -1(VI03)
-	addw.y VF19, VF16, VF04w		NOP
-	addz.x VF19, VF16, VF04z		NOP
-	miniw.zw VF14, VF14, VF00w		NOP
-	mulx.x VF15, VF17, VF17x		isubiu VI01, VI01, 1
-	ftoi0 VF13, VF13			iaddiu VI03, VI03, 2
-	max.xyz VF16, VF19, VF08		iaddiu VI02, VI02, 2
-	mulw.w VF17, VF14, VF09w		NOP
-	mulz.xyz VF19, VF12, VF14z		NOP
-	mulw.w VF12, VF14, VF14w		ibgtz VI01, mloop
-	mini.xyz VF10, VF16, VF22		sq VF13, -4(VI03)
+	mulz.xyz VF13, VF12, VF14z		lq VF12, 0(VI02)
+	mulw.w VF16, VF14, VF09w		lq VF17, 1(VI02)
+	mulz.x VF15, VF15, VF14z		sq VF21, -3(VI03)
+	mini.xyz VF10, VF19, VF22		NOP
+	itof0 VF12, VF12			NOP
+	itof0 VF21, VF17			NOP
+	sub.w VF19, VF18, VF16			NOP
+	add.xyz VF16, VF11, VF13		move.xyzw VF13, VF10
+	mulax.xyz ACC, VF01, VF12x		move.w VF10, VF12
+	madday.xyz ACC, VF02, VF12y		move.xyzw VF11, VF21
+	maddz.xyz VF17, VF03, VF12z		NOP
+	mul.xyz VF20, VF12, VF26		move.xyzw VF13, VF13
+	sub.xyz VF12, VF06, VF21		NOP
+	mulw.w VF21, VF14, VF14w		move.xyzw VF11, VF11
+	maxz.zw VF14, VF08, VF17z		div Q, VF00w, VF17z
+	addy.x VF23, VF20, VF20y		NOP
+	mulx.xyz VF25, VF28, VF15x		NOP
+	mul.w VF19, VF21, VF19			move.xyzw VF11, VF11
+	sub.zw VF15, VF14, VF05			NOP
+	addz.x VF21, VF23, VF20z		NOP
+	add.xyz VF14, VF16, VF25		NOP
+	muly.w VF16, VF19, VF09y		NOP
+	mulq.xy VF20, VF17, Q			NOP
+	mulq.x VF19, VF21, Q			NOP
+	mul.zw VF17, VF15, VF07			NOP
+	sub.w VF14, VF24, VF16			NOP
+	mul.xy VF16, VF20, VF04			NOP
+	max.x VF15, VF19, VF08			NOP
+	max.zw VF19, VF17, VF08			NOP
+	ftoi0 VF21, VF14			isubiu VI01, VI01, 1
+	addz.x VF17, VF16, VF04z		iaddiu VI03, VI03, 2
+	addw.y VF17, VF16, VF04w		iaddiu VI02, VI02, 2
+	miniw.zw VF14, VF19, VF00w		NOP
+	mulx.x VF15, VF15, VF15x		sq VF21, -4(VI03)
+	ftoi4 VF21, VF13			ibgtz VI01, mloop
+	max.xyz VF19, VF17, VF08		NOP
 ; [loop end]
-	NOP					lq VF23, 10(VI00)	; (the tag last: the first pass stores one vertex of rubbish over it)
+	NOP					lq VF23, 10(VI00)	; (the tag last: the first passes store two vertices of rubbish, one over it)
 	NOP					iaddiu VI04, VI00, 504
 	NOP					sq VF23, 504(VI00)
 	NOP					NOP

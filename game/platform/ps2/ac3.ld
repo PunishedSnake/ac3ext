@@ -25,6 +25,7 @@ SECTIONS
 {
     .text 0x00100000 : {
         _ftext = .;
+        INCLUDE game/platform/ps2/text_order.ld
         *(.text .text.* .gnu.linkonce.t*)
         KEEP(*(.init))
         KEEP(*(.fini))

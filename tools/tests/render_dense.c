@@ -9,6 +9,8 @@
 #include "logic/ports/exe_e/horizon.c"
 #include "logic/ports/exe_c/model_draw.c"
 #include "logic/ports/exe_c/model_polygons.c"
+#include "logic/ports/exe_c/model_native.c"
+int g_vu_near_grid = 1, g_vu_table_order = 1;
 
 static u8 ram[MEM_RAM_SIZE], scratch[MEM_SCRATCH_SIZE];
 u8 *g_mem_ram = ram, *g_mem_scratch = scratch;
@@ -132,7 +134,7 @@ static void bands(void)
     s_near_limit = 4093;
     s_nlive = 1;
     s_nframe[0].r[2][2] = 1;
-    s_model[0] = (FtModel){ .addr = 1, .nv = 3, .nq = 64 };
+    s_model[0] = (FtModel){ .addr = 1, .nv = 3, .nq = 64, .reach = 512 };
     for (int i = 0; i < 64; ++i) {
         s_qc[i][2] = 8 * i;
         s_vq[i][0] = i;
@@ -255,10 +257,12 @@ static void tables(void)
         }
     }
     assert(most > 10 && shared > 1000 && alone > 20);
-    /* the order: those that fade by their depth, then by table, equal ones as they came */
+    /* the order: by table, in each those that fade by their depth, equal ones as they came;
+     * or (native_batch +4194304) those that fade of every table first */
     static FarVuTile from[600], to[600];
     for (int t = 0; t < 50; ++t) {
         const u32 n = 1 + RND(600);
+        g_vu_table_order = t & 1;
         for (u32 i = 0; i < n; ++i) {
             from[i] = (FarVuTile){ .o = { (float)i, 0, (float)RND(20000) }, .table = (uint16_t)(RND(4) ? 1 + RND(FT_TABLES) : 0) };
             from[i].fade = from[i].o[2] > 12000 ? far_vu_fade(from[i].o[2], 18000) : 0;
@@ -271,10 +275,11 @@ static void tables(void)
             const u32 a = far_vu_order(&to[i - 1]), b = far_vu_order(&to[i]);
             assert(a < b || (a == b && to[i - 1].o[0] < to[i].o[0]));
             assert(b < FAR_VU_ORDERS);
-            if (to[i].fade && to[i - 1].fade) assert(to[i].o[2] < to[i - 1].o[2] + 2048 || (to[i].fade == 4 && to[i - 1].fade == 4) || (to[i].fade == 1 && to[i - 1].fade == 1));
+            if (to[i].fade && to[i - 1].fade && (!g_vu_table_order || to[i].table == to[i - 1].table)) assert(to[i].o[2] < to[i - 1].o[2] + 2048 || (to[i].fade == 4 && to[i - 1].fade == 4) || (to[i].fade == 1 && to[i - 1].fade == 1));
         }
     }
     #undef RND
+    g_vu_table_order = 1;
     memset(map_models, 0, sizeof map_models);
     ++g_map_generation;
 }
@@ -295,7 +300,7 @@ static void setting_values(void)
         }
         g_setting[i] = def;
     }
-    assert(k_settings[SET_NATIVE_BATCH].count == 32768);
+    assert(k_settings[SET_NATIVE_BATCH].count == 1 << 24);
 }
 
 /* The second terrain view (g_second_view): on in the first one's list and
@@ -432,14 +437,83 @@ static void streams(void)
     }
 }
 
-static int submitted;
+static int submitted, collected = -1;
+static struct { ModelPoly p; u32 table, slot; } s_got[2][64];
+static int s_list;
 int g_native_polys = 1;
 void ot_link(u32 ot, u32 packet) { abort(); } /* native cases must never fall back */
 void display_native_poly(u32 ot, u32 slot, const u32 *words, u32 n, const u16 *frac, s32 depth,
                          u32 fade, const u16 *vz, u32 band)
 {
+    if (collected >= 0) {
+        assert(!fade && !band && collected < 64);
+        ModelPoly *p = &s_got[s_list][collected].p;
+        memcpy(p->w, words, 4 * n); memcpy(p->f, frac, sizeof p->f); memcpy(p->vz, vz, sizeof p->vz);
+        p->n = (u8)n; p->depth = depth;
+        s_got[s_list][collected].table = ot; s_got[s_list][collected++].slot = slot;
+        return;
+    }
     assert(depth == 512 && (n == 9 || n == 12));
     ++submitted;
+}
+
+/* The six lists as plain C against their translation: random models, every
+ * polygon's words, fractions, depths and place. (Depths below 8000h: past it
+ * the translation sums SZ as signed, the PS1 and the plain C as unsigned.) */
+static u32 s_seed = 1;
+static u32 roll(u32 n) { s_seed = s_seed * 1664525u + 1013904223u; return (s_seed >> 8) % n; }
+static void model_lists(void)
+{
+    const u32 work = MEM_SCRATCH_BASE, list = 0x80001000u, normals = 0x80004000u;
+    u32 total = 0;
+    for (int round = 0; round < 30000; ++round) {
+        const int path = (int)roll(3), quad = (int)roll(2), wild = !roll(20), corners = 3 + (int)roll(40);
+        const u32 stride = path == Lit ? 6 : quad ? 9 : 8, shift = roll(4), count = 1 + roll(12);
+        mem_w32(work, 0x80100000u); mem_w32(work + 4, 0x80200000u - 4096); mem_w32(work + 8, list); mem_w32(work + 12, shift);
+        for (int i = 0; i < 180; ++i) {              /* (index 165 reads the first two depths as a screen, in both) */
+            if (i < 165) mem_w32(work + 16 + 4 * i, ((roll(900) - 300u) & 0xFFFFu) | (roll(700) - 230u) << 16);
+            if (i < 166) mem_w16(work + 676 + 2 * i, i < 2 ? 300u + roll(700) : (300u + roll(wild ? 32000 : 900)) << (wild ? 0 : shift));
+            g_model_frac[i] = (u16)(roll(8) ? 0x100 | roll(256) : roll(256));
+        }
+        mem_w32(work + K_NORMALS, normals); mem_w16(work + K_CENTER_DEPTH, 300u + roll(900)); mem_w32(work + K_LOCAL_ORDER_TABLE, 0x80100100u);
+        for (int i = 0; i < 16; ++i) { mem_w32(normals + 8 * i, s_seed ^ roll(1 << 20) << 9); mem_w32(normals + 8 * i + 4, roll(65536)); }
+        for (int c = 8; c < 21; ++c) gte_ctc2(c, c >= 13 && c < 16 ? roll(4096) : roll(65536) | roll(65536) << 16);
+        for (int c = 21; c < 24; ++c) gte_ctc2(c, roll(4096));
+        gte_ctc2(29, 341); gte_mtc2(8, roll(4097));
+        mem_w32(list, count);
+        for (u32 i = 0; i < count; ++i)
+            for (u32 k = 0; k < stride; ++k) {
+                u32 w = roll(1 << 24) ^ roll(1 << 24) << 8;
+                if (k == 1) {
+                    w = roll(corners) | roll(corners) << 8 | roll(corners) << 16 | (quad ? roll(corners) << 24 : 0);
+                    if (!roll(200)) w = (w & ~255u) | 165u;
+                }
+                if (k == 2 && path == Lit) w &= 0x0F0F0F0Fu;
+                mem_w32(list + 4 + 4 * (i * stride + k), w);
+            }
+        u32 n[2];
+        for (s_list = 0; s_list < 2; ++s_list) {
+            g_model_native_list = s_list;
+            s_model_count = 0; collected = 0;
+            memset(s_model_polys, 0, 16 * sizeof *s_model_polys); memset(s_got[s_list], 0, sizeof s_got[0]);
+            model_lights_forget();
+            model_polygon_list(work, quad, (u32)path);
+            if (path != Stored)
+                for (u32 i = 0; i < s_model_count; ++i, ++collected) s_got[s_list][i].p = s_model_polys[i];
+            n[s_list] = (u32)collected;
+        }
+        assert(n[0] == n[1]);
+        for (u32 i = 0; i < n[0]; ++i) {
+            const ModelPoly *a = &s_got[0][i].p, *b = &s_got[1][i].p;
+            assert(a->n == b->n && a->depth == b->depth && a->local == b->local && !memcmp(a->w, b->w, 4u * a->n));
+            assert(!memcmp(a->vz, b->vz, sizeof a->vz) && !memcmp(a->f, b->f, 2u * (a->n == 12 ? 4 : 3)));
+            assert(s_got[0][i].table == s_got[1][i].table && s_got[0][i].slot == s_got[1][i].slot);
+        }
+        total += n[0];
+    }
+    s_model_count = 0; collected = -1; g_model_native_list = 1;
+    printf("model lists: %u polygons the same through the GTE and as plain C, %u corners lit, %u found lit\n", total, g_model_lit, g_model_lit_kept);
+    assert(total > 25000 && g_model_lit_kept > 2000);
 }
 
 static void thin_faces(void)
@@ -907,6 +981,7 @@ int main(void)
     corner_notes();
     streams();
     thin_faces();
+    model_lists();
     tables();
     lighting();
     assert(model_area(0, 10, 5, 0, 0, 0) == 0);

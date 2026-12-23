@@ -12,6 +12,71 @@ needs no change to what is drawn, and a prototype already removes most of it
 (A and B). After that the old list holds: fog palettes, VU1 calls, near
 ground, the exact GTE.
 
+## What became of it (23 December 2026)
+
+Everything on the list is done or answered. The text below the next two
+tables is the audit as it was written, for the reasons.
+
+| | Done | By | Way back (native_batch) |
+|---|---|---|---|
+| A | packets queue behind VIF1's interrupt, the flip is in the blank's | `gs_core.c`, `gs_display.c` | 65536 |
+| B | sound uploads are not waited for; the thread for the rest is not done (0.8 at most) | `spu2.c` | 131072 |
+| 1 | palettes noted, not copied | `gs_fogpal.c` | 262144 |
+| 2 | a material's page and levels found once a picture; the near ground of all bands in one list; tiles table by table with fading and whole ones in one call: 80 calls to 23, canyon 23 to 11 | `gs_vu1_far.c`, `gpu_hooks.c`, `far_vu.h` | 1048576, 4194304 |
+| 3 | cut on VU1 | `vu1_clip.vsm` | 32768 |
+| 4, 5 | clouds, flecks, rain: floating point, runs with one state | `view_proj.h`, `gs_polygon.c` | 524288 |
+| 6 | a tile inside one band goes out whole, origins without the GTE, one sort | `far_terrain.c` | |
+| 7 | the six polygon lists as plain C, each normal lit once; polygons with the state of the one before go straight to VU1's batch. Not moved to VU1: what is left is 0.9 ms with everything around it | `model_native.c`, `gs_native.c` | 2097152 |
+| 8 | the faces' corners stay where they were baked: a picture names runs of them, the VIF adds the tile's place while it unpacks | `far_mesh.c`, `gs_far_mesh.c` | 256 |
+| 9 | all small data and ten tables | `ac3.ld`, `ac3/scratchpad.h` | |
+| 10 | an order found by annealing in a model of the EE's code cache | `tools/tests/code_layout.py`, `text_order.ld` | |
+| 11 | the loops overlap: 127 to 36 cycles a vertex, 170 to 51 | `tools/vu_loop.py` | |
+| 12 | `memcpy`, `memset`, `memcmp` 16 bytes at a time (`memory.S`). Not done: the far land's bake in the builder, the HUD's templates (they are parsed as they were), a profile-guided build (the host's compiler is another version than the EE's) | | |
+
+What it is worth, by the same estimate (ms a picture, waits not counted; the
+last three rows are not in `flight_cost.py`, whose cache model has neither a
+scratchpad nor the EE's code):
+
+| | City | Canyon |
+|---|---|---|
+| `flight_cost.py`, 63009f2 | 27.1 | 22.8 |
+| now | 14.4 | 11.1 |
+| scratchpad (data misses 39,100 to 24,200 and 24,000 to 14,600) | -2.0 | -1.3 |
+| code order (misses 24,600 to 16,800 and 20,400 to 15,100, at 40 cycles) | -1.1 | -0.7 |
+| VU1's cliffs and far land | 4.7 to 1.1 | 3.0 to 0.6 |
+
+**None of it is measured on a console yet.** The estimate ranks changes; it
+is not a prediction of a frame rate.
+
+### Techniques that were not on the list
+
+- **The small data in the scratchpad.** `-G8` already put 900 variables and
+  constants side by side for `$gp`. With the section linked at 7000_2500h
+  they cost one cycle and never a cache line, and no source line changed.
+  The ELF keeps a RAM load address; ten instructions copy it up.
+- **The VIF as an adder.** Its ROW registers are added to what it unpacks
+  (STMOD 1). Baked corners in 16-bit model coordinates become places
+  relative to the camera on their way to VU1, without the EE.
+- **One blend for a batch that is partly fading.** With alpha FFh a blended
+  polygon covers to 127/128, so whole and fading tiles share a call.
+- **Uncached accelerated packets, chosen at the start.** Whether the window
+  at 3010_0000h beats the cache depends on how the machine merges stores.
+  64 KB are written both ways at boot and the faster is taken.
+- **The Z buffer's unseen lines.** Two texture slots out of 32 lines that
+  the targets have and the picture does not.
+- **Software pipelining for VU1** as a small tool: the operations of one
+  vertex go in, the overlapped loop comes out.
+
+### Looked at and left
+
+| Idea | Why |
+|---|---|
+| The renderer's stack in the scratchpad | 0.5 / 0.3 ms in the x86's model, less on the EE, which spills less. Interrupted threads save their registers there: a deep call would write over the guest's own scratchpad without a sign |
+| Variables placed against conflicts in the data cache | a cache without conflicts would miss 11 and 19 % less; the big arrays cannot all be kept apart |
+| Mip levels in the spare byte of the 24-bit Z buffer (PSMT4HL/HH) | 300 KB for free on a console, but PCSX2's hardware renderer would read them out of a depth target |
+| The guest's RAM mapped by the TLB so that an access needs no test | about 0.9 ms; a stray pointer of the game would stop the machine instead of reading zero |
+| `-Os` for the game's logic | 15 % less code gone through, but as many misses in the city (9 % fewer in the canyon) and more instructions |
+
 ## What a picture costs on a console (estimate, ms)
 
 | | City, dense | City, later | Canyon, rain | Combat, Mission 1 |

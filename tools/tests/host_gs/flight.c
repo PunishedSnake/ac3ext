@@ -51,6 +51,9 @@ static void load(const char *name, void *to, size_t size)
     fclose(f);
 }
 
+/* (code_layout.py: written as the count begins, and as it ends) */
+volatile int g_flight_mark;
+
 int main(int argc, char **argv)
 {
     if (argc != 5) return 2;
@@ -78,11 +81,12 @@ int main(int argc, char **argv)
     u32 phase = frame_begin();
     for (int p = 0; p < warm + count; ++p) {
         press(p);
-        if (p == warm) { memset(&hw_stats, 0, sizeof hw_stats); CALLGRIND_ZERO_STATS; }
+        if (p == warm) { memset(&hw_stats, 0, sizeof hw_stats); CALLGRIND_ZERO_STATS; g_flight_mark = 1; }
         if (!phase_run(phase)) { printf("phase %08X is not in the build\n", phase); return 1; }
         phase = main_loop_step(g_ac3.phase_result);
         gpu_vblank(); gpu_vblank();
     }
+    g_flight_mark = 2;
     CALLGRIND_TOGGLE_COLLECT;
     printf("a picture: %u terrain tiles, %u quads, %u VU1 calls; %u native polygons, %u of them on the EE; %u qwords read in place\n",
            hw_stats.far_tiles / count, hw_stats.far_quads / count, hw_stats.table_calls / count, hw_stats.native_drawn / count, hw_stats.model_ee / count, hw_stats.ref_qwords / count);

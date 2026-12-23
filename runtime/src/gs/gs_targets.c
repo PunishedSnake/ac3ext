@@ -147,6 +147,7 @@ static void hires_bind(int t, int cx0, int cy0, int cx1, int cy1)
     if (y0 < 0) y0 = 0;
     if (x1 > sxp(h->w) - 1) x1 = sxp(h->w) - 1;
     if (y1 > syp(h->h) - 1) y1 = syp(h->h) - 1;
+    if (s_map.z24 && s_world_z && y1 >= Z_ROWS) y1 = Z_ROWS - 1;     /* (the Z buffer ends there) */
     uint64_t sc = GS_SET_SCISSOR(x0, x1, y0, y1);
     if (sc != s_scissor2) { s_scissor2 = sc; ad(GS_REG_SCISSOR_2, sc); }
 }
@@ -348,7 +349,9 @@ void gsb_z_frame(void)
     ad(GS_REG_ZBUF_2, GS_SET_ZBUF(ZBUF_FBP, zpsm(), 0));
     ad(GS_REG_PRIM, GS_SET_PRIM(6, 0, 0, 0, 0, 0, 1, 1, 0));
     ad(GS_REG_RGBAQ, GS_SET_RGBAQ(0, 0, 0, 0, 0));
-    sprite_columns(t, r->x, r->y, r->x + r->w, r->y + r->h, 0);
+    int rows = r->h;
+    while (s_map.z24 && syp(rows) > Z_ROWS) --rows;  /* (texture slots begin behind the Z24 buffer) */
+    sprite_columns(t, r->x, r->y, r->x + r->w, r->y + rows, 0);
     s_hr_cur = -1;                                   /* FRAME_2 unmasked again at the next bind */
     s_test = ~0ull;
     s_zmode_cur = -1;

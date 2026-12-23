@@ -860,6 +860,7 @@ static void tv_factor(s32 x, s32 z, s32 *f) { abort(); }
 static void display_far_written(void) {}
 static u32 clock_step;
 static u32 fm_cycles(void) { static u32 c; return c+=clock_step; }
+static void display_far_range(const void *p, uint32_t bytes) { (void)p; (void)bytes; }
 """ + region(mesh, "typedef struct { u32 addr; s16 corner", "/* quad_colour's palette") + r"""
 static int seen_faces = 1;
 static u32 quad_colour(u32 p, u32 gouraud, float qs[3]) { qs[0]=160; qs[1]=320; qs[2]=480; return seen_faces ? 16 : 0; }
@@ -1135,6 +1136,18 @@ static void cuts(void) {
 }
 /* a patched cell: tiles out of view and nearer than the ring cost nothing, a
  * cell with nothing to show is settled, and the colours follow the places */
+typedef struct { float x, y, z; int w; uint32_t c; } Corner;
+static Corner cn[FL_BANK_VERTS];
+static u32 corners_of(const FarLandStrip *s) {     /* a patch's corners as VU1 has them */
+    u32 n=0;
+    for (u32 r=0;r<s->nruns;r++) {
+        const FarPatchRun *u=&s->runs[r];
+        assert(u->n && !(u->n&3) && !((uintptr_t)u->corners&15) && !((uintptr_t)u->rgb&15));
+        for (u32 k=0;k<u->n;k++,n++) cn[n]=(Corner){u->at[0]+u->corners[4*k],u->at[1]+u->corners[4*k+1],u->at[2]+u->corners[4*k+2],u->corners[4*k+3],u->rgb[k]};
+    }
+    assert(n==s->skip);
+    return n;
+}
 static void cells(void) {
     g_land_banks=1; g_land_rules=1; g_land_topology=1;
     memset(s_index,0,sizeof s_index); memset(s_fm,0,sizeof s_fm); fl_reset(); fl_faces_reset();
@@ -1151,14 +1164,28 @@ static void cells(void) {
     s_patch_used=s_fl_ns=0; s_patch_limit=1e30f;
     assert(fl_patch(&w,36,1)==1 && s_patch_used==4 && s_fl_ns==1 && s_fl_strip[0][0].skip==4);
     assert(fl_patch(&w,37,1)==1 && s_patch_used==8 && s_fl_ns==1);
-    const FarMeshVertV *v=s_fl_strip[0][0].patch; const uint32_t *c=s_fl_strip[0][0].c[0];
-    assert(!((uintptr_t)v&15) && !((uintptr_t)c&15));
-    /* four a quad, no join: the first two end no triangle (w -> the ADC bit) */
-    for (int i=0;i<8;i++) assert(c[i]==0x1E140A && v[i].rgb==(i%4<2 ? FL_NO_KICK : 0u));
-    assert(v[4].x==v[0].x+2048 && v[4].y==v[0].y);
-    /* a strip after a land run starts on 16 bytes in both arrays */
-    s_fl_strip[0][s_fl_ns++].cols=2;
-    assert(fl_patch(&w,36,1)==1 && s_fl_ns==3 && s_fl_strip[0][2].patch==v+8 && !((uintptr_t)s_fl_strip[0][2].c[0]&15) && s_patch_used==12);
+    assert(corners_of(&s_fl_strip[0][0])==8 && s_fl_strip[0][0].nruns==2);
+    /* four a face, no join: the first two end no triangle (w -> the ADC bit) */
+    for (int i=0;i<8;i++) assert(cn[i].c==0x1E140A && cn[i].w==(i%4<2 ? 2048 : 0));
+    assert(cn[4].x==cn[0].x+2048 && cn[4].y==cn[0].y);
+    /* both tiles from the one bake */
+    assert(s_fl_strip[0][0].runs[0].corners==s_fl_strip[0][0].runs[1].corners && !s_fl_made);
+    s_fl_strip[0][s_fl_ns++].cols=2;                /* (a land run between) */
+    assert(fl_patch(&w,36,1)==1 && s_fl_ns==3 && corners_of(&s_fl_strip[0][2])==4 && s_patch_used==12);
+    {   /* a folded quad with one side hidden: made for the picture, the hidden triangle without area */
+        const FarLandStrip keep=s_fl_strip[0][0]; const u32 ns=s_fl_ns, was=s_patch_used, runs=s_fl_runs;
+        const u32 d17=data[17], d18=data[18], d19=data[19], d20=data[20], d21=data[21], d22=data[22], d25=data[25];
+        const int centre=(36-128)*2048+1024;
+        FlRows fold=w; fold.cam_x=centre-20; fold.ry=20; fold.cam_z=centre-10;
+        s_patch_used=s_fl_ns=s_fl_runs=0; g_land_recovery=2;
+        data[17]=0; data[18]=10; data[19]=10<<16; data[22]=(10<<16)|10; data[20]=data[21]=0; data[25]=10;
+        fl_faces_reset();
+        assert(fl_patch(&fold,36,1)==1 && s_fl_made==1 && corners_of(&s_fl_strip[0][0])==4);
+        assert(cn[0].x==20 && cn[1].x==30 && !memcmp(&cn[2].x,&cn[3].x,3*sizeof(float)) && cn[1].w==2048 && !cn[2].w);
+        g_land_recovery=0;
+        data[17]=d17; data[18]=d18; data[19]=d19; data[20]=d20; data[21]=d21; data[22]=d22; data[25]=d25;
+        fl_faces_reset(); s_fl_strip[0][0]=keep; s_fl_ns=ns; s_patch_used=was; s_fl_runs=runs; s_fl_made=0;
+    }
     const u32 used=s_patch_used, out=g_land_outside, hidden=g_land_hidden;
     w.sides=&shut; assert(fl_patch(&w,36,1)==2 && s_patch_used==used && g_land_outside==out+1 && g_land_hidden==hidden+1);
     w.sides=&open; w.from=1e9f; assert(fl_patch(&w,36,1)==2 && s_patch_used==used);
@@ -1172,12 +1199,12 @@ static void cells(void) {
     memset(s_index,0,sizeof s_index); for (int x=30;x<44;x++) s_index[36][x]=1;
     fl_reset(); s_fl_stage=FL_DONE;
     for (int x=30;x<44;x++) s_mix_x[36][0]|=1ull<<x;
-    s_patch_used=s_fl_ns=0;
+    s_patch_used=s_fl_ns=s_fl_runs=s_fl_made=0;
     assert(fl_cells(&w,&pw,36,30,43,37,1,1,1)==FL_ROW_OK && s_fl_ns==1 && s_patch_used==14*4);
-    v=s_fl_strip[0][0].patch;
-    for (int i=0;i<14;i++) { const int x=i<7?30+i:43-(i-7); assert(v[4*i].x==(x-128)*2048+1024+20); }
+    corners_of(&s_fl_strip[0][0]);
+    for (int i=0;i<14;i++) { const int x=i<7?30+i:43-(i-7); assert(cn[4*i].x==(x-128)*2048+1024+20); }
     /* past the limit: not from its tiles, counted; with no land to stand for it, nothing */
-    s_patch_limit=-1; s_patch_used=s_fl_ns=0; const u32 l=g_land_limited;
+    s_patch_limit=-1; s_patch_used=s_fl_ns=s_fl_runs=s_fl_made=0; const u32 l=g_land_limited;
     assert(fl_cells(&w,&pw,36,30,43,37,1,1,1)==FL_ROW_OK && !s_fl_ns && g_land_limited==l+14);
     s_patch_limit=1e30f;
 }
@@ -1186,8 +1213,8 @@ int main(void) { g_land_banks=0; rules(); banks(); cuts(); cells(); return 0; }
         farmesh = source("runtime/src/gs/gs_far_mesh.c")
         gsvu = source("runtime/src/gs/gs_vu1.c")
         gscore = source("runtime/src/gs/gs_core.c")
-        # The banks' patches read in place (REF tags) against the copy in the
-        # stream: a small VIF1 unpacks both, and the triangles VU1 draws match.
+        # Baked faces in runs (REF tags, places added by the VIF) against the same
+        # corners copied into the stream: a small VIF1 unpacks both, and the triangles VU1 draws match.
         run(cc, tmp, "patch_refs", include + r"""
 #include <""" + (ROOT / "game/include/ac3/far_mesh.h").as_posix() + r""">
 typedef struct { uint64_t lo, hi; } __attribute__((aligned(16))) qword;
@@ -1208,14 +1235,14 @@ static void dma_ref(uint32_t bit, const void *data, int qwc, uint32_t v0, uint32
     vif_qword(&s_pkt[0][s_n++], VIF_NOP, VIF_NOP, v0, v1);
     memcpy(&s_pkt[0][s_n], data, 16*(size_t)qwc); s_n+=qwc;
 }
-""" + region(farmesh, "#define VUM_MAX", "static void far_mesh_consts") + region(farmesh, "static void far_mesh_vu(const RasterState *rs, const FarMeshVertV *v, uint32_t nv, const uint16_t *strips, uint32_t nstrips,\n                        const FarMeshFrame *f, uint64_t prim)\n{", "/* A strip of tile faces read where it lies.")
-    + region(farmesh, "static void far_patch_ref(", "/* ---- the land from baked grids, on VU1") + r"""
+""" + region(farmesh, "#define VUM_MAX", "static void far_mesh_consts") + region(farmesh, "static void far_mesh_vu(const RasterState *rs, const FarMeshVertV *v, uint32_t nv, const uint16_t *strips, uint32_t nstrips,\n                        const FarMeshFrame *f, uint64_t prim)\n{", "/* Tile faces from where they were baked")
+    + region(farmesh, "#define VIF_STMOD(", "/* ---- the land from baked grids, on VU1") + r"""
 typedef struct { float p[3][3]; uint32_t c[3]; } Tri;
 static Tri tri[2][40000]; static int ntri[2];
 static uint32_t vu[1024][4];
 static void vif(int which) {
     const uint32_t *w=(const uint32_t *)s_pkt[0], *end=(const uint32_t *)&s_pkt[0][s_n];
-    unsigned cl=1, wl=1; ntri[which]=0;
+    unsigned cl=1, wl=1, mode=0; static uint32_t row[4]; ntri[which]=0;
     while (w<end) {
         const uint32_t code=*w++, cmd=code>>24, num=(code>>16&255)?(code>>16&255):256;
         if (!cmd || cmd==0x11) continue;
@@ -1224,41 +1251,54 @@ static void vif(int which) {
             assert((code&0xffff)==VU_MESH_PROG);
             const uint32_t n=vu[9][0]; assert(n>=3 && n<=240 && !(n&1) && (vu[10][0]&0x7fff)==n);
             for (uint32_t i=2;i<n;i++) {
+                if (vu[16+2*i][3]==2048) continue;                         /* (the ADC bit: no triangle ends here) */
                 Tri t; for (int k=0;k<3;k++) { memcpy(t.p[k],vu[16+2*(i-2+k)],12); const uint32_t *c=vu[17+2*(i-2+k)]; t.c[k]=c[0]|c[1]<<8|c[2]<<16; }
                 if (!memcmp(t.p[0],t.p[1],12)||!memcmp(t.p[1],t.p[2],12)||!memcmp(t.p[0],t.p[2],12)) continue;
                 tri[which][ntri[which]++]=t;
             }
             continue;
         }
-        assert(cmd==0x6c || cmd==0x6e);
+        if (cmd==5) { mode=code&3; assert(mode<2); continue; }
+        if (cmd==0x30) { memcpy(row,w,16); w+=4; continue; }
+        assert(cmd==0x6c || cmd==0x6d || cmd==0x6e);
         uint32_t at=code&1023; assert(wl==1);
         for (uint32_t i=0;i<num;i++,at+=cl) {
             assert(at<1024);
             if (cmd==0x6c) { memcpy(vu[at],w,16); w+=4; }
+            else if (cmd==0x6d) { assert(!(code&0x4000)); for (int k=0;k<4;k++) vu[at][k]=(uint32_t)(int32_t)((const int16_t *)w)[k]; w+=2; }
             else { for (int k=0;k<4;k++) vu[at][k]=*w>>(8*k)&255; w++; }
+            if (mode) for (int k=0;k<4;k++) vu[at][k]+=row[k];
         }
         assert(!(((uintptr_t)w)&3));
     }
     assert(w==end);
 }
 int main(void) {
-    static FarMeshVertV v[9600] __attribute__((aligned(16)));
-    static uint32_t c[9600] __attribute__((aligned(16)));
-    for (int quads=1; quads<=1600; quads+= quads<90 ? 1 : 151) {
-        uint32_t n=0;
-        for (int q=0;q<quads;q++) {
-            if (q) { v[n]=v[n-1]; n+=2; }
-            for (int k=0;k<4;k++,n++) v[n]=(FarMeshVertV){q*7+k*3+1,q-k*k,q*q%97+k,(uint32_t)(q*2654435761u+k)&0xffffff};
-            if (q) v[n-5]=v[n-4];
+    static FarMeshVertV v[16000];
+    static int16_t q[2400][4][4] __attribute__((aligned(16)));
+    static uint32_t c[2400][4] __attribute__((aligned(16)));
+    static FarPatchRun run[2400];
+    for (int quads=1; quads<=2400; quads+= quads<90 ? 1 : 151) {
+        uint32_t n=0, runs=0;
+        for (int i=0;i<quads;i++) {
+            const int len=1+(i*2654435761u>>29)*(i%5?1:17), tile=(int)runs/3;          /* runs of 1 to 120 faces, three a tile */
+            if (!i || (uint32_t)(run[runs-1].n/4)>=(uint32_t)len) run[runs++]=(FarPatchRun){q[i][0],c[i],0,{tile*2048-90000,-777,50000-tile*2048}};
+            FarPatchRun *r=&run[runs-1]; r->n+=4;
+            if (i) { v[n]=v[n-1]; n+=2; }
+            for (int k=0;k<4;k++,n++) {
+                q[i][k][0]=(int16_t)(i*7+k*3-1000); q[i][k][1]=(int16_t)(i-k*k-300); q[i][k][2]=(int16_t)(i*i%97+k); q[i][k][3]=k<2 ? 2048 : 0;
+                c[i][k]=(uint32_t)(i*2654435761u+k)&0xffffff;
+                v[n]=(FarMeshVertV){r->at[0]+q[i][k][0],r->at[1]+q[i][k][1],r->at[2]+q[i][k][2],c[i][k]};
+            }
+            if (i) v[n-5]=v[n-4];
         }
-        for (uint32_t i=0;i<n;i++) c[i]=v[i].rgb;
         const uint16_t len=(uint16_t)n;
-        const FarLandStrip s={.patch=v,.skip=len,.c={c}};
+        const FarLandStrip s={.runs=run,.nruns=runs,.skip=(uint16_t)(4*quads)};
         const FarMeshFrame f={0};
         s_n=0; far_mesh_vu(NULL,v,n,&len,1,NULL,FAR_MESH_PRIM); vif(0);
         const int copied=s_n;
-        s_n=0; far_patch_ref(&f,&s); vif(1);
-        assert(ntri[0]>=2*quads && ntri[0]==ntri[1] && !memcmp(tri[0],tri[1],ntri[0]*sizeof(Tri)));
+        s_n=0; far_patch_runs(&f,&s); vif(1);
+        assert(ntri[0]==2*quads && ntri[1]==2*quads && !memcmp(tri[0],tri[1],ntri[0]*sizeof(Tri)));
         (void)copied;
     }
 }

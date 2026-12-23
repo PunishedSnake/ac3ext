@@ -384,6 +384,11 @@ int main(int argc, char **argv)
         g->next_picture = sym(g, "gte_subpixel_frame"); g->notes_clear = sym(g, "gte_notes_clear");
         *(int *)sym(g, "gte_fast_on") = *(int *)sym(g, "gte_subpixel_on") = *(int *)sym(g, "gte_note_on") = s_fast;
         *(int *)sym(g, "g_native_polys") = native;
+        /* (clouds, flecks and rain by the GTE, which is what can be compared to
+         * the bit: as world quads their corners lie up to an eighth of a pixel
+         * beside its own, whose division has 16 bits) */
+        int *quads = dlsym(g->lib, "g_world_quads_on");
+        if (quads) *quads = 0;
     }
     const int bad = strcmp(argv[3], "units") ? pictures(count, seed, argc - 9, argv + 9) : units_all(count, argv[9]);
     if (s_outside) printf("%u accesses outside RAM\n", s_outside);

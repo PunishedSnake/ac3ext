@@ -63,14 +63,21 @@ boundaries. Native producers hand their polygons over per ordering-table
 entry (`display_native_poly`, indexed world buckets); the palette pass may
 move a polygon across at most three disjoint neighbours inside one entry,
 both ends fixed (`g_native_palette_pairs`). The tiles VU1 takes are drawn by
-material table within their entry (native_batch 4096, below). Nothing else
-reorders.
+material table within their entry (native_batch 4096, below), and within a
+table the fading ones first, the farthest level of the fade first
+(`far_vu_order`; 4194304: a level of all tables at a time). The near ground
+of all fog bands goes in one list when its first tile is due, but for tiles
+with a half transparent material and what lies nearer than a copy of the
+screen (`near_all`, gpu_hooks.c; 1048576). Nothing else reorders.
 
 **Depth.** Z24 transport (`ec924e1`). One mapping from the game's Z to GS Z
 per path family, in `gs_core.c` (`zval_sz`, `zval_far4`) and the matching
 constants in `gs_vu1_far.c` (c9-c11). The backdrop bias applies to the far
 backdrop only (`gs_vu1_far.c`): near geometry never gets a bias. A path that
-needs its own Z rule documents it here first.
+needs its own Z rule documents it here first. The 24-bit Z buffer has 480
+lines, not the targets' 512: texture slots begin right behind it, so nothing
+may test or write a depth below line 479 (`Z_ROWS`: `hires_bind` cuts the
+world's scissor there, `gsb_z_frame` its clear).
 
 **Projection and rounding.** The GTE's RTPS/RTPT results (SXY with the
 sub-pixel fractions, SZ) are the reference. EE and VU1 tiles that share an
@@ -82,6 +89,14 @@ sets the far colour (FC) per frame. The extended distance moves the haze
 out (`frame_draw.c`) and fades far tiles over the last quarter of their
 reach. Caches built from palettes key on a palette generation, not on the
 first palette seen (audit item 16).
+
+The copies themselves are noted, not made (`gs_fogpal.c`; 262144 makes
+them): the 64 rows at VRAM (320, 256) stand for one of 16 sets, and
+`clut_ref` hands out that set's own address. The even sets lie in the GS's
+VRAM image, the odd ones in rows 32 to 63 of the palette area. Blinking
+lights are single pixels on top, kept a row at a time. Whoever reads or
+writes the place in another way (`fogpal_read`, `fogpal_written`,
+`fogpal_real`) makes the rows real first: a new path to VRAM has to ask.
 
 **Textures and VRAM.** PS1 VRAM is the game's texture and palette store and
 lives in GS memory (docs/VRAM_FREE.md); the game reads it back (palette
@@ -99,8 +114,25 @@ levels`): a full cache must never quietly change what is drawn.
 **VU memory and microprograms.** `vu1_tris` row 2 is (su, sv, 16, 16384):
 S and T per texel are per batch (`gsb_vu_open`), a PS1 page 1/256, a cached
 image its own size. Micro memory: tris 0, terrain 256, far 512,
-mesh 1024, land 1152 (`gs_vu1.c`). Data memory is 1024 qwords; each `.vsm`
-header lists its layout. The material limit per tile call is one constant
+mesh 1024, land 1152, clip 1288 to about 1746 of 2048 (`gs_vu1.c`). Data
+memory is 1024 qwords; each `.vsm` header lists its layout. The loops of
+`vu1_mesh.vsm` and `vu1_land.vsm` are generated: change the operations in the
+comments and run `tools/vu_loop.py` over the file (selftest.py compares).
+Their overlapped loops store two records of rubbish in front of the first
+real one. `vu1_mesh.vsm` takes whole-number positions: a map's baked cliffs
+(`FlQuad`) are 16-bit corners about their tile, and the VIF adds the tile's
+place while it unpacks them (`far_patch_runs`: STROW, STMOD 1). STMOD goes
+back to 0 after the last run: every other UNPACK relies on it.
+
+`vu1_clip.vsm` draws the terrain tiles that reach behind the camera or past
+the GS's coordinates (32768: the EE cuts them up as the PS1 did). It takes
+the same input as `vu1_far.vsm` and places a corner with the same operations
+in the same order, so an edge between tiles of the two is the same to the
+bit: a change to one program's projection is a change to both. It does not
+fade; its corners have alpha FFh.
+
+A batch that mixes fading and whole tiles blends all of it (`s_vuf_blend`):
+one material table, and a whole tile covers with 127/128. The material limit per tile call is one constant
 shared by the producer (`far_terrain.c`) and the VU code; a tile over it
 takes the overflow path and counts itself.
 
@@ -109,7 +141,7 @@ palette split requires new local IDs in owned storage. Two near slices
 sharing a vertex pointer and length can use different material tables.
 Batch them only after comparing every referenced key and opcode. Local
 IDs may extend the table in order, never renumber an earlier entry. A
-group needs the same packing and fade state. With wide groups, extra
+group needs the same packing and either all fade, none, or a batch that blends. With wide groups, extra
 origins carry their own integer vertex count in W. Only the first W
 is fade. REF destinations and quad bases use prefix sums. Rebase the
 four vertex indices and the cue index together. Grouped vertices occupy
@@ -131,6 +163,19 @@ trailing mips have A=128, every vertex clears the conservative depth
 threshold and a dithered 16-bit write cannot change the result. Always
 draw the base geometry.
 
+**DMA and packets.** Three packet buffers; the end of one starts the next
+from VIF1's interrupt, and the vertical blank's interrupt shows a finished
+picture (`gs_core.c`, `flip_now`; 65536: one at a time, each waited for). A
+packet is only ever written, never read back: it may lie in the uncached
+accelerated window (`packet_window`; 8388608: always through the cache).
+Work out what is compared or reused in ordinary memory and copy it in.
+
+**The scratchpad.** Map in `ac3/scratchpad.h`: the PlayStation's 1 KB, the
+terrain walk's lists, then all small data (`-G8`: variables and constants of
+up to 8 bytes) and the tables marked `AC3_HOT`. No DMA channel and no RPC may
+be handed the address of such a variable. The link stops when they do not
+fit.
+
 **DMA lifetimes.** REF data starts on 16 bytes, is read in whole qwords and
 is written back from the data cache before the send
 (`display_far_written`, `gsb_ref_written`). Data a chain may still read is
@@ -150,6 +195,10 @@ separately.
 player) reads GTE results and must stay bit-exact: those users keep exact
 semantics whatever implements them. Drawing users may move to VU0/VU1.
 vf20-vf28 hold the GTE matrices within one stream call only.
+
+The models' native lists (`model_native.c`) leave no GTE registers behind:
+whoever reads one after them runs an operation of its own first, as every
+reader does today (2097152: the lists through the register file).
 
 A lighting cache epoch covers one native Lit list with constant C8..C20.
 Match full normal values, union per-vertex flags, restore IR and MAC and
@@ -183,7 +232,7 @@ The plan, its stages and their measured costs: docs/NATIVE_RENDER.md,
 
 ## Native batch
 
-AC3EXT.CFG uses a separate decimal native_batch mask (0..32767). Values
+AC3EXT.CFG uses a separate decimal native_batch mask (0..16777215). Values
 from 32 up each bring an older rule back for comparisons, so the default
 and the values in use (28, 31) carry the corrections:
 
@@ -199,6 +248,15 @@ and the values in use (28, 31) carry the corrections:
 | 4096 | each terrain model's materials numbered on its own | the map's tables of eight | far_terrain.c, gs_vu1_far.c |
 | 8192 | image transfers and inline uploads word by word | direct (what recovery 64 did) | gpu.c |
 | 16384 | the flight's packets and its ordering table in guest RAM | draw records in the picture's draw list, below | draw_list.c, draw_records.c |
+| 32768 | the ground around the camera cut up by the EE | cut on VU1 | vu1_clip.vsm, gs_vu1_far.c |
+| 65536 | a packet waits for the one before it and for the blank | packets queue | gs_core.c, gs_display.c |
+| 131072 | sound uploads waited for | not | spu2.c |
+| 262144 | the fog's palettes copied for every band | noted | gs_fogpal.c |
+| 524288 | clouds, flecks and rain as polygons | runs of world quads | gs_polygon.c, view_proj.h |
+| 1048576 | the near ground band by band | all at once | gpu_hooks.c |
+| 2097152 | the models' lists through the GTE's registers | plain C | model_native.c |
+| 4194304 | VU1's tiles a fade level at a time, then by table | by table | far_vu.h |
+| 8388608 | packets through the data cache | whichever of the two is faster | gs_core.c |
 
 (Until 22 December 2026 16384 meant the opposite, a path on trial that
 staged packets behind guest RAM. That path is gone.)

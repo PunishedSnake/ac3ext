@@ -1,5 +1,44 @@
 # Handoff: taking over AC3ext development
 
+## The audit's list and seven bugs (Claude Opus 5.6, 23 Dec 2026)
+
+**Bugs from the test run of 22 December.** All seven had one cause each:
+
+| Bug | Cause | Now |
+|---|---|---|
+| Green line across the compass, cockpit view in 16:9 | a mark behind the eye has no place on the screen, but the next line began there; the PS1 left such long lines out, the squeezed one was not long enough | marks behind the eye begin no line (hud_scales.c) |
+| Texture seams, Fragile Cargo's red outlines | the PS1's coordinates name a texel, the filter samples between two: edges took in the neighbour in the page | half a texel, where the filter is on (`g_half_texel`) |
+| Tiles switching between two looks | a tile whose smaller texture levels had left GS memory went back to the unfiltered page until they were made again | levels of the whole map are worked out in its first seconds and kept in RAM; 23 texture slots, not 21 |
+| Seams in the ground, single garbled walls in the canyon | tiles around the camera were cut up on the EE with the PS1's integers | cut on VU1 (`vu1_clip.vsm`), edges the same to the bit |
+| Exhaust: seams, sky colour behind the aircraft | flame and haze took the aircraft's nearest depth | their own |
+
+**The audit's list** ([SPEED_AUDIT.md](SPEED_AUDIT.md), "What became of
+it"): A, B and 1 to 12 are done or answered, with a few techniques that were
+not on it. By `flight_cost.py` the dense city went from 27.1 to 14.4 ms a
+picture and the canyon from 22.8 to 11.1, waits not counted; that model does
+not know the scratchpad, which is worth about 2 and 1.3 ms more. **No
+console has measured any of this yet.**
+
+**What to look at in the next console log** (AC3LOG.TXT, every ten seconds):
+
+- `GS: packets ...`, once at the start: which way of writing packets was
+  faster on the machine.
+- `packet queue waits`: how often the EE still stood waiting for VU1 and
+  the GS. Many of them in a scene: the GS or VU1 is the limit there, and no
+  further work on the EE will show.
+- `missed physical vblanks`.
+
+**Every new path has its old one behind a bit** of native_batch
+(docs/RENDER_CONTRACT.md, "Native batch", 32768 to 8388608). A picture that
+looks wrong: try the bits one at a time before reading code.
+
+**Mission Simulator:** its menu has Options now, the campaign's page.
+
+**Tools that are new:** `tools/vu_loop.py` (overlaps a VU1 loop's
+iterations), `tools/tests/code_layout.py` (the functions' order in memory).
+Run the second again before a release that is about speed: an old order does
+no harm, it only stops helping.
+
 ## Stage P: the flight without PS1 packets (Claude Opus 5.6, 22 Dec 2026)
 
 **What changed.** A flight's picture is no longer built as PS1 packets in an

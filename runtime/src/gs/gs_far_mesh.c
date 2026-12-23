@@ -120,8 +120,8 @@ static void far_mesh_vu(const RasterState *rs, const FarMeshVertV *v, uint32_t n
             *w++ = VIF_UNPACK(0x6C, k, 0, 16);                   /* V4-32: positions */
             for (uint32_t j = 0; j < k; j++) {
                 const FarMeshVertV *p = &v[at + i + j];
-                float *o = (float *)w;
-                o[0] = p->x; o[1] = p->y; o[2] = p->z; o[3] = 0.0f;
+                int32_t *o = (int32_t *)w;                    /* (whole numbers: the program's input) */
+                o[0] = (int32_t)p->x; o[1] = (int32_t)p->y; o[2] = (int32_t)p->z; o[3] = 0;
                 w += 4;
             }
             *w++ = VIF_UNPACK(0x6E, k, 1, 17);                   /* V4-8 unsigned: colours */
@@ -138,25 +138,46 @@ static void far_mesh_vu(const RasterState *rs, const FarMeshVertV *v, uint32_t n
     ++s_state_epoch;  /* VU emits only PRIM, RGBAQ and XYZ2. */
 }
 
-/* A strip of tile faces read where it lies. Copied (far_mesh_vu) the 8,000
- * vertices of a canyon were 10,000 qwords, two thirds of the stream buffer,
- * written by the EE. A piece ends between two quads (four vertices each, the
- * first two without a triangle: the place's fourth number), so none is
- * repeated and every piece starts on 16 bytes in both arrays. */
-static void far_patch_ref(const FarMeshFrame *f, const FarLandStrip *s)
+/* Tile faces from where they were baked (FarPatchRun): the EE writes two
+ * tags for a run of faces, three quadwords for a tile and none of their
+ * corners. The VIF adds the
+ * tile's place, relative to the camera, to every corner as it unpacks it
+ * (its ROW registers, mode 1). A call takes up to VUM_MAX corners, of any
+ * number of runs. */
+#define VIF_STMOD(m) (0x05000000u | (m))
+#define VIF_STROW    0x30000000u
+static void far_patch_runs(const FarMeshFrame *f, const FarLandStrip *s)
 {
-    _Static_assert(VUM_MAX % 12 == 0, "a piece of whole quads, 16-byte steps in both arrays");
-    for (uint32_t i = 0; i + 4 <= s->skip; i += VUM_MAX) {
-        const uint32_t left = (uint32_t)s->skip - i, k = left < VUM_MAX ? left : VUM_MAX, n4 = (k + 3) & ~3u;
-        room(3 + 4 + 2);
+    const FarPatchRun *run = s->runs, *const end = run + s->nruns;
+    uint32_t done = 0;                       /* corners of *run already sent */
+    const int32_t *place = NULL;             /* in the ROW registers */
+    while (run < end) {
+        uint32_t k = 0, pieces = 0;
+        for (const FarPatchRun *r = run; r < end && k < VUM_MAX; ++r, ++pieces) k += r->n - (r == run ? done : 0);
+        if (k > VUM_MAX) k = VUM_MAX;
+        room(4 + 6 * (int)pieces + 2);
         qword *h = &s_pkt[s_cur][s_n];
         vif_qword(&h[0], VIF_FLUSH, VIF_STCYCL11, VIF_NOP, VIF_UNPACK_V4_32(2, 9));
         uint32_t *cnt = (uint32_t *)&h[1];
         cnt[0] = k; cnt[1] = cnt[2] = cnt[3] = 0;
         h[2].lo = GIF_TAG(k, 1, 1, FAR_MESH_PRIM & 0x7FF, 0, 2); h[2].hi = 0x51;   /* RGBAQ, XYZ2 */
-        s_n += 3;
-        dma_ref(f->arena_bit, s->patch + i, (int)k, VIF_STCYCL(2, 1), VIF_UNPACK(0x6C, k, 0, 16));
-        dma_ref(f->arena_bit, s->c[0] + i, (int)(n4 / 4), VIF_NOP, VIF_UNPACK(0x6E, n4, 1, 17));
+        vif_qword(&h[3], VIF_NOP, VIF_NOP, VIF_NOP, VIF_STCYCL(2, 1));
+        s_n += 4;
+        for (uint32_t at = 0; at < k;) {
+            uint32_t n = run->n - done;
+            if (n > k - at) n = k - at;
+            if (!place || place[0] != run->at[0] || place[2] != run->at[2]) {   /* (another tile; the ground is one height) */
+                qword *q = &s_pkt[s_cur][s_n];
+                vif_qword(&q[0], VIF_NOP, VIF_NOP, VIF_NOP, VIF_STROW);
+                vif_qword(&q[1], (uint32_t)run->at[0], (uint32_t)run->at[1], (uint32_t)run->at[2], 0);
+                s_n += 2;
+                place = run->at;
+            }
+            dma_ref(f->arena_bit, run->corners + 4 * done, (int)(n / 2), VIF_STMOD(1), VIF_UNPACK(0x6D, n, 0, 16 + 2 * at));
+            dma_ref(f->arena_bit, run->rgb + done, (int)(n / 4), VIF_STMOD(0), VIF_UNPACK(0x6E, n, 1, 17 + 2 * at));
+            at += n; done += n;
+            if (done == run->n) { ++run; done = 0; }
+        }
         vif_qword(&s_pkt[s_cur][s_n++], VIF_NOP, VIF_NOP, VIF_NOP, VIF_MSCAL(VU_MESH_PROG));
     }
 }
@@ -183,7 +204,7 @@ void gsb_far_land(RasterState *rs, const FarLandStrip *st, uint32_t n, const Far
         if (!s->cols) {
             /* The two programs share projection and haze constants.
              * The next land strip restores all of its per-strip data. */
-            if (s->c[0]) far_patch_ref(f, s);
+            if (s->nruns) far_patch_runs(f, s);
             else far_mesh_vu(rs, s->patch, s->skip, &s->skip, 1, NULL, FAR_MESH_PRIM);
             continue;
         }

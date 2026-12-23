@@ -29,10 +29,13 @@
  *
  * PRECISION 24-BIT Z (480 lines only): the Z buffer is PSMZ24 (64x32
  * pages, 160 of them), so staging, palettes and textures move up:
- *   Z buffer   160..319 Z24
- *   staging    320..335
- *   palettes   336..339
- *   textures   340..423 21 slots
+ *   Z buffer   160..309 Z24 (480 lines: Z_ROWS)
+ *   staging    310..325
+ *   palettes   326..329
+ *   textures   330..423 23 slots
+ * The targets have 512 lines, the last 32 with what the PS1 keeps below its
+ * pictures (palettes); no depth is tested or written there, so the Z buffer
+ * goes without them: two texture slots more, six more sets of mip levels.
  * Every depth is then 256 times finer (s_zk: zval_sz, entry depths, the VU1
  * terrain and far programs' constants); 0 stays the cleared far end.
  *
@@ -44,7 +47,7 @@
  *   W          0..159   PSMCT32
  *   F        160..239   PSMCT16S (shown; dithered from W)
  *   Z buffer 240..319   PSMZ16S (the 32-bit group, GS manual 2.5.4)
- *   staging, palettes, textures as with Z24 (21 slots)
+ *   staging 320..335, palettes 336..339, textures 340..423 (21 slots)
  */
 #define IMG_PAGE 424
 #define IMG_X0   320                           /* VRAM x of the PS1 VRAM image's left edge (gs_vram.c) */
@@ -52,7 +55,8 @@
 #define IMG_BLK  (IMG_PAGE * 32)
 typedef struct { int fbp1, zbuf, stage_blk, clut_blk, texc0, slots, hmax, z24, w32; } GsMap;
 static const GsMap k_map480 = { 80, 160, 240 * 32, 256 * 32, 260 * 32, 41, 512, 0, 0 };
-static const GsMap k_map480z = { 80, 160, 320 * 32, 336 * 32, 340 * 32, 21, 512, 1, 0 };
+static const GsMap k_map480z = { 80, 160, 310 * 32, 326 * 32, 330 * 32, 23, 512, 1, 0 };
+#define Z_ROWS 480                             /* lines of the Z24 buffer */
 static const GsMap k_map480w = { 160, 240, 320 * 32, 336 * 32, 340 * 32, 21, 512, 0, 1 };
 static const GsMap k_map1080 = { 90, 180, 270 * 32, 286 * 32, 290 * 32, 33, 576, 0, 0 };
 static GsMap s_map AC3_HOT_INIT = { 80, 160, 240 * 32, 256 * 32, 260 * 32, 41, 512, 0, 0 };
