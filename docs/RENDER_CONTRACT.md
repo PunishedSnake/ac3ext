@@ -253,8 +253,7 @@ and the values in use (28, 31) carry the corrections:
 | 1024 | the subdivided ground as PS1 packets | polygons straight to the renderer | terrain_polygons.c, clipping.c |
 | 2048 | a set of mip levels for each page and palette | one for each layer of a page | gs_mip_cells.c |
 | 4096 | each terrain model's materials numbered on its own | the map's tables of eight | far_terrain.c, gs_vu1_far.c |
-| 8192 | image transfers and inline uploads word by word | direct (what recovery 64 did) | gpu.c |
-| 16384 | the flight's packets and its ordering table in guest RAM | draw records in the picture's draw list, below | draw_list.c, draw_records.c |
+| 8, 8192, 16384 | (free: the PS1 GPU's command parser and its walk of ordering tables, gone) | | |
 | 32768 | the ground around the camera cut up by the EE | cut on VU1 | vu1_clip.vsm, gs_vu1_far.c |
 | 65536 | a packet waits for the one before it and for the blank | packets queue | gs_core.c, gs_display.c |
 | 131072 | (free: sound uploads waited for, gone with the sound module of our own) | | |
@@ -265,37 +264,35 @@ and the values in use (28, 31) carry the corrections:
 | 4194304 | VU1's tiles a fade level at a time, then by table | by table | far_vu.h |
 | 8388608 | packets through the data cache | whichever of the two is faster | gs_core.c |
 
-(Until 22 December 2026 16384 meant the opposite, a path on trial that
-staged packets behind guest RAM. That path is gone.)
+### The picture's tables
 
-### The draw list
-
-`runtime/src/gpu/draw_list.c`, the producers' side `game/logic/draw.h`. A
-flight's picture is a list of items for each of the ordering table's 4,096
-entries, the newest drawn first as in the table:
+`runtime/src/gpu/draw_tables.c` (what is linked) and `draw_list.c` (drawing
+it), the producers' side `game/logic/draw.h`. A picture consists of tables:
+the screen's own of 3 entries, the flight's world of 4,096, an aircraft's of
+39, the menus' of 1 to 256. The game computes an entry's place as on the PS1
+(table + 4 * n), and that address is only its name: nothing is written there.
+An entry holds items, the newest drawn first:
 
 - **Records** (`ac3/gs_rec.h`): the primitives of one link, typed values in
-  EE memory. A producer opens a run (`dr_link`), adds to it and never sees a
-  packet, a tag or guest RAM.
-- **Packets**: a chain that stays in guest RAM, the HUD's retained
-  templates. The game patches them in place, so they are read at draw time.
-- **An aircraft's table** (39 entries): its own small list, linked as one.
+  EE memory. A producer opens a run, adds to it and links it (`dr_link`).
+- **Another table**, drawn whole at its place (`display_link_table`).
+- **Packets** in guest RAM, a chain through their tags: only the menus'
+  screens still (`logic/packets.c`), read when they are drawn.
 
 Rules:
 
 - Order is where a run is linked, not where it is built. Two runs on one
   entry: the later is drawn first. Within a run, in the order added.
+- A picture's tables, items and records are gone when the next one begins
+  (`display_picture_begin`, from `display_flip_buffers`): a screen opens its
+  tables again for every picture (`draw_table_open`).
 - Native polygons, terrain and far land belong to the entry's newest item
-  at the time they are queued, as they did to the entry's newest packet.
+  at the time they are queued.
 - A record carries its corners' fractions and depths (`dr_notes`). Nothing
-  finds them by address, so nothing can find another packet's.
-- With 16384, in menus and in films the same producers write packets into
-  guest RAM (`dr_link` decides). A producer has one body and no second path.
-- What does not fit (2,048 items, 3,072 records, 8,192 words, 64 aircraft)
-  is counted. `raw links` counts words written into the guest table while
-  the list stands for it: such a producer has not been converted and its
-  primitives are drawn at the wrong place. Both must be 0
-  (`path_counters.py`).
+  finds them by address, so nothing can find another's.
+- What does not fit (4,096 items, 4,096 records, 8,192 words, 192 tables
+  with 8,192 entries) is counted, as are writes into guest RAM where a table
+  is named (`raw links`): both must be 0 (`path_counters.py`).
 
 A change to a producer is checked with `tools/tests/flight_compare.py`,
 which runs it on the host against any older revision, and a change to the

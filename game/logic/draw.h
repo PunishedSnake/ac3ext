@@ -1,5 +1,5 @@
 /*
- * logic/draw.h - what the flight's producers draw with.
+ * logic/draw.h - what the game draws with.
  *
  *     const u32 run = gr_pos();
  *     GsPoly *q = dr_poly(0x2E838383u);        (the PS1 command word: code and first colour)
@@ -8,10 +8,9 @@
  *     packet = dr_link(bucket, run, packet);
  *
  * The records since run are drawn at the ordering-table entry bucket, in the
- * order written; runs at one entry the newest first, as AddPrim did. packet
- * is the frame's packet cursor: it moves only when the picture has no draw
- * list (g_draw_list 0, native_batch +16384), where the run is written into
- * guest RAM as packets and linked there.
+ * order written; runs at one entry the newest first, as AddPrim did
+ * (gpu/draw_tables.c). packet is the frame's packet cursor, which only the
+ * menus' screens still need: it comes back as it was.
  *
  * Order within a run is the order of the packets of a chain. A producer that
  * linked its packets one by one to one entry drew them last to first: it
@@ -23,7 +22,7 @@
 #include "logic/port.h"
 #include "ac3/gs_rec.h"
 
-u32 dr_link(u32 ot, u32 run, u32 packet);
+AC3_INLINE u32 dr_link(u32 ot, u32 run, u32 packet) { display_link_records(ot, run); return packet; }
 
 /* A polygon from its command word (0x20-0x3F in the top byte): every corner
  * in the word's colour until the producer says otherwise, no texture, its
@@ -66,7 +65,7 @@ AC3_INLINE GsWorldQuad *dr_world_quad(u32 word, u32 tpage, u32 clut)
     return &r->quad;
 }
 extern int g_world_quads_on;   /* 0 (native_batch +524288): these effects through the exact GTE and general polygons, as before */
-AC3_INLINE bool world_quads(void) { return g_world_quads_on && g_draw_list && g_own_depth && gte_fast_on; }
+AC3_INLINE bool world_quads(void) { return g_world_quads_on && g_own_depth && gte_fast_on; }
 /* A rectangle of its own size (0x60, 0x62: flat; 0x64-0x67 textured) or of
  * a fixed one (0x68 a dot, 0x70 8x8, 0x78 16x16). wh: h << 16 | w. */
 AC3_INLINE GsRect *dr_rect(u32 word, u32 xy, u32 wh)

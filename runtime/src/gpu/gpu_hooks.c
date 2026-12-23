@@ -1,11 +1,11 @@
 /*
- * gpu_hooks.c - part of the GPU front end (runtime/src/gpu.c): the native
- * build's hooks into the ordering-table walk.
+ * gpu_hooks.c - part of the GPU front end (runtime/src/gpu.c): what waits
+ * beside the flight's table and is drawn when the drawing of it (draw_list.c)
+ * reaches an entry.
  *
  *   - widescreen HUD: entries from the HUD's on are squeezed into the middle
- *   - far terrain list (legacy command stream) and fade settings
+ *   - the far land, the tiles VU1 takes whole, fade settings
  *   - native polygons: per-entry pools drawn in batches
- *   - the walk's per-entry check (hud_node), cheap outside the hooked range
  *
  * Compiled as part of gpu.c (shares its private state); not built on its own.
  */
@@ -21,9 +21,7 @@
  * the GS backend, so the HUD keeps its 4:3 shape on a 16:9 picture. The hint
  * lapses after a few fields with DMA walks without it (menus reuse the same memory). */
 static uint32_t s_hud_ot[2];
-#ifndef AC3_HUD_SKIP
 static int s_in_hud;
-#endif
 static int s_hud_x, s_hud_y, s_hud_w, s_hud_h, s_hud_squeeze, s_hud_lists;
 
 void display_retire_geometry(void)
@@ -108,7 +106,6 @@ static struct { uint32_t node; const uint32_t *words; uint32_t count; int lists;
                 const FarVuFrame *vf; const FarVuTile *vt; uint32_t vn;
                 const FarMeshVert *mv; const uint16_t *ms; uint32_t mvn, msn; const FarMeshFrame *mf;
                 const FarLandStrip *ls; uint32_t lsn; } s_far[FAR_SLOTS];
-static int s_hooks;            /* any of the hooks below may be active */
 
 void display_far_list(uint32_t ot_entry, const uint32_t *words, uint32_t count)
 {
@@ -122,7 +119,6 @@ void display_far_list(uint32_t ot_entry, const uint32_t *words, uint32_t count)
     if (k < 0) { k = 0; for (int i = 1; i < FAR_SLOTS; i++) if (s_far[i].lists < s_far[k].lists) k = i; }
     s_far[k].node = ot_entry; s_far[k].words = words; s_far[k].count = count; s_far[k].lists = 3;
     s_far[k].vn = 0; s_far[k].mvn = s_far[k].msn = 0; s_far[k].mf = NULL; s_far[k].lsn = 0;
-    s_hooks = 1;
 }
 
 /* The far mesh (after display_far_list for the same entry): drawn first
@@ -199,7 +195,6 @@ void display_near_vu(uint32_t ot_entry, const FarVuFrame *frame, const FarVuTile
         memcpy(nl->tiles, tiles, n * sizeof *tiles);
         for (uint32_t i = 0; i < n; ++i) nl->slot[i] = (uint16_t)(near_slot(slots[i]) | (slots[i] & NEAR_PLAIN));
         nl->n = n;
-        s_hooks = 1;
         return;
     }
     /* Stable descending radix sort. The previous high-nine-bit sort
@@ -228,7 +223,6 @@ void display_near_vu(uint32_t ot_entry, const FarVuFrame *frame, const FarVuTile
         nl->tiles[at] = tiles[i]; nl->slot[at] = (uint16_t)(sl | (slots[i] & NEAR_PLAIN));
     }
     nl->n = n;
-    if (n) s_hooks = 1;
 }
 
 /* ---- the whole near ground at once ----
@@ -390,67 +384,20 @@ void display_terrain_fade(int32_t cut)
     s_fade_lists = cut ? 3 : 0;
 }
 
+/* (words: a length and fade, then a polygon as command words) */
 static void run_far(const uint32_t *w, uint32_t n)
 {
     for (uint32_t i = 0; i < n; ) {
-        uint32_t len = w[i] & 0xFF, fade = w[i] >> 24;
+        const uint32_t len = w[i] & 0xFF;
+        GsRec r;
         if (len == 0 || len > 16 || i + 1 + len > n) break;
-#if defined(AC3_NATIVE_PS2) && defined(AC3_GS) && !defined(AC3_PROF_NATIVE)
-        const uint32_t op = w[i+1] >> 24;
-        if (g_direct_packets && op >= 0x20 && op < 0x40 && len == (uint32_t)gp0_length(w[i+1])) {
-            gsb_set_fade((int)fade);
-            ++g_render_route[0];
-            g_render_route[5] += len;
-            submit_draw(w+i+1,op);
-            i += 1+len;
-            continue;
-        }
-#endif
-        for (uint32_t k = 0; k < len; k++) s_cmd[k] = w[i + 1 + k];
-        s_cmd_need = (int)len; s_cmd_len = (int)len;
-        gsb_set_fade((int)fade);
-        exec_gp0();
-        s_cmd_len = 0;
+        gsb_set_fade((int)(w[i] >> 24));
+        if (gs_rec_from_words(&r, w + i + 1)) submit_shape(&r);
         i += 1 + len;
     }
     gsb_set_fade(0);
 }
 
-/* ---- draw records (ac3/gs_rec.h): primitives without PS1 words ----
- * One picture's, in EE memory: written while it is built, drawn when its
- * list is (draw_list.c), begun again with the next. Full, a producer writes
- * into a spare record that is not drawn: loud. */
-#define GR_N 3072
-#define GRW_N 8192
-static GsRec s_gr[GR_N + 1];
-static uint32_t s_gr_pos;
-static uint32_t s_grw[GRW_N], s_grw_pos;   /* the pixels of image uploads, dots */
-uint32_t g_gr_peak, g_gr_lost;
-GsRec *gr_add(void)
-{
-    if (s_gr_pos == GR_N) {
-        static int told;
-        if (!g_gr_lost++ && told++ < 8) rt_log("draw records: full at %d\n", GR_N);
-        return &s_gr[GR_N];
-    }
-    return &s_gr[s_gr_pos++];
-}
-uint32_t gr_pos(void) { return s_gr_pos; }
-GsRec *gr_at(uint32_t n) { return &s_gr[n < GR_N ? n : GR_N]; }
-/* back to position n: what came after is gone (written out as packets) */
-void gr_drop(uint32_t n) { s_gr_pos = n; if (!n) s_grw_pos = 0; }
-/* room for n words; at: their place (GsTransfer.at, GsDots.at) */
-uint32_t *gr_words(uint32_t n, uint32_t *at)
-{
-    static uint32_t none[GRW_N / 8];
-    if (n > GRW_N - s_grw_pos) { ++g_gr_lost; *at = ~0u; return n <= GRW_N / 8 ? none : NULL; }
-    *at = s_grw_pos;
-    s_grw_pos += n;
-    return &s_grw[*at];
-}
-const uint32_t *gr_words_at(uint32_t at, uint32_t n) { return at <= GRW_N && n <= GRW_N - at ? &s_grw[at] : NULL; }
-static void draw_records(uint32_t start, uint32_t count);
-static void walk_packet(uint32_t addr, uint32_t n);
 /* (draw_list.c) */
 static uint16_t *dl_polys(uint32_t ot, uint32_t slot);
 static uint16_t *dl_table_polys(uint32_t node);
@@ -467,23 +414,12 @@ int g_gs_zsort;                 /* experimental: whole-frame texture sort with t
 #include <stdlib.h>
 #define NP_INITIAL 1024
 #define VUT_Q 2048
-#define KEY_N 2048
 typedef struct {
     uint32_t ot; int lists, count, drawn, world, ground; uint16_t head[4096]; int capacity, blocked; uint8_t *done; NativePoly *p;
     /* the VU1 terrain's quads (gs_vu1_terrain.c), waiting per entry */
     int nvq, vu_done, vu_hi; VutMaterials mats; uint16_t vhead[4096], vnext[VUT_Q]; VutQuad vq[VUT_Q];
     uint32_t vused[4096 / 32]; /* occupied terrain ordering-table slots */
-    /* polygons that go before a given node of the walk (a guest address):
-     * the game's packet that headed their entry when they were added (the
-     * PS1 walks an entry newest first: they come before it and after what
-     * was added later), or an aircraft table's entry. The game's packets in
-     * an entry and these keep their order: the engines' heat haze copies
-     * the screen between them. Open addressing on the address. */
-    /* The high byte tags 24-bit guest keys with this pool's lifetime. */
-    uint32_t nkey, key_lo, key_hi, key_cap, tag, pending;
     uint32_t touched[4];   /* one bit per 32 native head slots */
-    uint32_t *kaddr, base_addr[KEY_N];
-    uint16_t *khead, base_head[KEY_N];
 } NativePool;
 static NativePool s_np[2];
 static NativePool *s_walk_pl;   /* the pool whose world the walk is in */
@@ -522,13 +458,6 @@ static NativePool *pool_for(uint32_t ot)
             pl->touched[w] = 0;
         }
         pl->blocked = 0;
-        pl->pending = 0;
-        pl->tag += 0x01000000u;
-        if (!pl->tag) {
-            if (pl->key_cap) memset(pl->kaddr, 0, pl->key_cap * sizeof *pl->kaddr);
-            pl->tag = 0x01000000u;
-        }
-        pl->nkey = 0; pl->key_lo = 0xFFFFFFFFu; pl->key_hi = 0;
     }
     pl->lists = 3;
     return pl;
@@ -543,128 +472,26 @@ static void register_ground(uint32_t base)
 
 static int native_add(NativePool *pl, uint32_t slot, const uint32_t *words, uint32_t n, const uint16_t *frac, int32_t depth, uint32_t fade,
                        const uint16_t *vz, uint32_t band, uint16_t *link);
-static uint16_t *key_link(NativePool *pl, uint32_t addr);
 void display_native_poly(uint32_t ot, uint32_t slot, const uint32_t *words, uint32_t n, const uint16_t *frac, int32_t depth, uint32_t fade,
                          const uint16_t *vz, uint32_t band)
 {
     NativePool *pl = pool_for(ot & 0xFFFFFF);
     uint16_t *link = slot < 4096 ? &pl->head[slot] : NULL;
-    int keyed = 0;
     uint16_t *item = link ? dl_polys(pl->ot, slot) : NULL;
-    if (item) link = item;       /* before the newest item of the entry (draw_list.c) */
-    else if (link) {             /* the same in guest RAM: before the newest packet */
-        const uint32_t e = (pl->ot + 4u * slot) & 0x1FFFFC;
-        const uint32_t first = ((const uint32_t *)g_ram)[e >> 2] & 0xFFFFFF;
-        if (first != ((pl->ot + 4u * slot - 4u) & 0xFFFFFF) && first != 0xFFFFFF) {
-            /* (the table full: drawn at the entry, as before. A NULL here
-             * stopped the game: the Electrosphere's dense frames filled it) */
-            uint16_t *k = key_link(pl, first);
-            if (k) { link = k; keyed = !*k; }
-        }
-    }
-    if (native_add(pl, slot, words, n, frac, depth, fade, vz, band, link)) pl->pending += keyed;
+    if (item) link = item;       /* before the newest item of the entry (draw_tables.c) */
+    native_add(pl, slot, words, n, frac, depth, fade, vz, band, link);
 }
 
-/* Mix the upper bits too. Aircraft tables are often separated by a
- * power-of-two stride, the worst case for a low-bit-only hash. */
-static inline uint32_t key_hash(uint32_t addr, uint32_t mask)
-{
-    return ((addr >> 2) ^ (addr >> 13)) & mask;
-}
-
-static int key_grow(NativePool *pl)
-{
-    if (pl->key_cap >= 131072u) return 0;
-    const uint32_t cap = 2 * pl->key_cap;
-    uint32_t *a = calloc(cap, sizeof(uint32_t) + sizeof(uint16_t));
-    if (!a) return 0;
-    uint16_t *h = (uint16_t *)(a + cap);
-    for (uint32_t i = 0; i < pl->key_cap; ++i) if ((pl->kaddr[i] & 0xFF000000u) == pl->tag) {
-        uint32_t j = key_hash(pl->kaddr[i] & 0xFFFFFFu, cap - 1);
-        while (a[j]) j = (j + 1) & (cap - 1);
-        a[j] = pl->kaddr[i]; h[j] = pl->khead[i];
-    }
-    if (pl->kaddr != pl->base_addr) free(pl->kaddr);
-    pl->kaddr = a; pl->khead = h; pl->key_cap = cap;
-    return 1;
-}
-
-static uint16_t *key_link(NativePool *pl, uint32_t addr)
-{
-    addr &= 0xFFFFFF;
-    if (!pl->tag) pl->tag = 0x01000000u;
-    if (!pl->key_cap) {
-        pl->key_cap = KEY_N; pl->kaddr = pl->base_addr; pl->khead = pl->base_head;
-    }
-    const uint32_t mask = pl->key_cap - 1;
-    for (uint32_t i = key_hash(addr, mask), k = 0; k < pl->key_cap; ++k, i = (i + 1) & mask) {
-        if (pl->kaddr[i] == (pl->tag | addr)) return &pl->khead[i];
-        if ((pl->kaddr[i] & 0xFF000000u) != pl->tag) {
-            if (pl->nkey == pl->key_cap * 3 / 4 && key_grow(pl)) return key_link(pl, addr);
-            pl->kaddr[i] = pl->tag | addr;
-            pl->khead[i] = 0;
-            pl->nkey++;
-            if (addr < pl->key_lo) pl->key_lo = addr;
-            if (addr > pl->key_hi) pl->key_hi = addr;
-            return &pl->khead[i];
-        }
-    }
-    return NULL;
-}
-
-/* the same, for a polygon of an aircraft's table: drawn when the walk comes
- * to that table's entry `node` (a guest address), kept with world entry
+/* the same, for a polygon of an aircraft's table: drawn when that table's
+ * entry `node` (a guest address) is, kept with world entry
  * `slot` for its depth and the opaque batch */
 void display_native_local(uint32_t ot, uint32_t slot, uint32_t node, const uint32_t *words, uint32_t n, const uint16_t *frac,
                           int32_t depth, const uint16_t *vz)
 {
     NativePool *pl = pool_for(ot & 0xFFFFFF);
     uint16_t *link = dl_table_polys(node);
-    int keyed = 0;
-    if (!link && (link = key_link(pl, node))) keyed = !*link;
     if (!link) link = slot < 4096 ? &pl->head[slot] : NULL;
-    if (native_add(pl, slot, words, n, frac, depth, 0, vz, 0, link)) pl->pending += keyed;
-}
-/* The world's walk is over: polygons waiting for a node it never reached
- * (a packet the game took out again, an aircraft table not linked in) are
- * drawn now rather than lost. The opaque batch covered most; half-transparent
- * ones (canopies, effects) went missing. */
-static void key_flush_world(void)
-{
-    for (int k = 0; k < 2; k++) {
-        NativePool *pl = &s_np[k];
-        if (pl != s_walk_pl || !pl->pending) continue;
-        for (uint32_t i = 0; i < pl->key_cap; i++)
-            if ((pl->kaddr[i] & 0xFF000000u) == pl->tag && pl->khead[i]) {
-#ifdef AC3_GS
-                gsb_native_polys(&s_rs, pl->p, pl->khead[i], pl->done);
-#endif
-                pl->khead[i] = 0;
-                if (!--pl->pending) break;
-            }
-    }
-}
-/* the walk at node addr: the polygons that go before it */
-static inline void key_node(uint32_t addr)
-{
-    addr &= 0xFFFFFF;
-    for (int k = 0; k < 2; k++) {
-        NativePool *pl = &s_np[k];
-        if (pl != s_walk_pl || !pl->pending || addr < pl->key_lo || addr > pl->key_hi) continue;
-        const uint32_t mask = pl->key_cap - 1;
-        for (uint32_t i = key_hash(addr, mask), j = 0; j < pl->key_cap && (pl->kaddr[i] & 0xFF000000u) == pl->tag; j++, i = (i + 1) & mask)
-            if (pl->kaddr[i] == (pl->tag | addr)) {
-                if (pl->khead[i]) {
-                    WALK_TRACE("native keyed before %06X", addr);
-#ifdef AC3_GS
-                    gsb_native_polys(&s_rs, pl->p, pl->khead[i], pl->done);
-#endif
-                    pl->khead[i] = 0;
-                    --pl->pending;
-                }
-                break;
-            }
-    }
+    native_add(pl, slot, words, n, frac, depth, 0, vz, 0, link);
 }
 
 /* One allocation keeps the records and their drawn flags atomic across
@@ -744,7 +571,6 @@ static int native_add(NativePool *pl, uint32_t slot, const uint32_t *words, uint
     if (link == &pl->head[slot]) pl->touched[slot >> 10] |= 1u << ((slot >> 5) & 31);
     q->next = *link;
     *link = (uint16_t)(++pl->count);
-    s_hooks = 1;
     return 1;
 }
 
@@ -956,17 +782,7 @@ static void native_node(NativePool *pl, uint32_t addr)
 static void vut_finish(void)
 {
     for (int k = 0; k < 2; k++)
-        if (&s_np[k] == s_walk_pl && s_np[k].nvq && s_np[k].vu_done && s_np[k].vu_hi >= 0 && !s_cmd_len) vut_flush(&s_np[k], 0);
-}
-
-static uint32_t s_hook_lo, s_hook_span;   /* every hooked entry is in [lo, lo + span] */
-static void hooks_range(void)
-{
-    uint32_t a[10] = { s_hud_ot[0], s_hud_ot[1], s_far[0].node, s_far[1].node, s_far[2].node, s_far[3].node,
-                      pool_busy(&s_np[0]) ? s_np[0].ot : 0, pool_busy(&s_np[0]) ? s_np[0].ot + 4 * 4095 : 0,
-                      pool_busy(&s_np[1]) ? s_np[1].ot : 0, pool_busy(&s_np[1]) ? s_np[1].ot + 4 * 4095 : 0 }, lo = 0xFFFFFF, hi = 0;
-    for (int i = 0; i < 10; i++) if (a[i]) { if (a[i] < lo) lo = a[i]; if (a[i] > hi) hi = a[i]; }
-    s_hook_lo = lo; s_hook_span = hi >= lo ? hi - lo : 0;
+        if (&s_np[k] == s_walk_pl && s_np[k].nvq && s_np[k].vu_done && s_np[k].vu_hi >= 0) vut_flush(&s_np[k], 0);
 }
 
 static int s_world_on;   /* the walk is in the 3D world (set once per list) */
@@ -980,59 +796,12 @@ static int s_world_on;   /* the walk is in the 3D world (set once per list) */
  * (one corner off by a fraction). The HUD stays whole pixels, as on the PS1. */
 int display_subpixel_scope(void) { return s_in_hud ? 0 : s_world_on ? 2 : 1; }
 
-/* An empty entry of the world's table with no native polygons there and
- * none of the special nodes: nothing to do (most of the 4096). */
-static inline int hook_idle(uint32_t addr, uint32_t hdr)
-{
-    const NativePool *pl = s_walk_pl;
-    if (!pl || (hdr >> 24) || (hdr & 0xFFFFFF) != ((addr - 4) & 0xFFFFFF)) return 0;
-    const uint32_t off = (addr & 0xFFFFFF) - pl->ot;
-    if (off >= 4 * 4096 || pl->head[off >> 2]) return 0;
-    addr &= 0xFFFFFF;
-    return addr != s_hud_ot[0] && addr != s_hud_ot[1] && addr != s_far[0].node && addr != s_far[1].node &&
-           addr != s_far[2].node && addr != s_far[3].node;
-}
-/* addr is an idle entry (hook_idle): the run of idle entries below it, in a
- * tight loop (an empty ordering table links each entry to the one before
- * it). Returns the lowest idle entry of the run and its link in *hdr; what
- * follows is walked as before. ~4000 of the world table's 4096 entries are
- * idle, each took the full hook_idle test. */
-static uint32_t idle_run(uint32_t addr, uint32_t *hdr, int *steps)
-{
-    const NativePool *pl = s_walk_pl;
-    const uint32_t base = pl->ot;
-    int i = (int)(((addr & 0xFFFFFF) - base) >> 2);
-    /* the special nodes bound the run from below */
-    int floor = 0;
-    const uint32_t special[6] = { s_hud_ot[0], s_hud_ot[1], s_far[0].node, s_far[1].node, s_far[2].node, s_far[3].node };
-    for (int k = 0; k < 6; k++) {
-        const uint32_t off = special[k] - base;
-        if (off < 4 * 4096 && (int)(off >> 2) < i && (int)(off >> 2) >= floor) floor = (int)(off >> 2) + 1;
-    }
-    const uint32_t *ot = (const uint32_t *)g_ram + ((base & 0x1FFFFC) >> 2);
-    int j = i;
-    /* Four consecutive links, all empty and below no special node.
-     * Fall through to the scalar loop at the first discrepancy. */
-    if (floor < 1) floor = 1;
-    while (j >= floor + 4) {
-        const uint32_t a = base + 4u * (uint32_t)(j - 2);
-        if ((pl->head[j-1] | pl->head[j-2] | pl->head[j-3] | pl->head[j-4]) ||
-            ot[j-1] != a || ot[j-2] != a-4 || ot[j-3] != a-8 || ot[j-4] != a-12) break;
-        j -= 4;
-    }
-    while (j - 1 >= floor && j - 1 >= 1 && ot[j - 1] == ((base + 4u * (uint32_t)(j - 2)) & 0xFFFFFF) && !pl->head[j - 1])
-        j--;
-    *steps = i - j;
-    *hdr = ot[j];
-    return (base + 4u * (uint32_t)j) & 0xFFFFFF;
-}
-
 /* A palette upload can defer the distant tiles to any world entry.
  * Composite the backdrop first even when a fading near batch shares it. */
 static inline void far_node(uint32_t addr)
 {
     for (int k = 0; k < FAR_SLOTS; k++)
-        if (s_far[k].lists && addr == s_far[k].node && !s_cmd_len) {
+        if (s_far[k].lists && addr == s_far[k].node) {
             /* The sky's ground band (ground_horizon.c) is drawn with the mask
              * bit set and what follows checks it: the land past the game's cut
              * would end under that band. With the far mesh there is land all
@@ -1062,13 +831,11 @@ static inline int world_hooks(NativePool *pl, int slot, uint32_t addr, int more)
         pl->drawn = 1;   /* also for tables containing only tiles or keyed models */
         gsb_set_entry(slot);
         world_entry = 1;
-        if (!s_cmd_len) {
-            far_node(addr);
-            NearList *nl = near_of(pl->ot);
-            if (nl) near_flush(nl, slot);
-        }
+        far_node(addr);
+        NearList *nl = near_of(pl->ot);
+        if (nl) near_flush(nl, slot);
 #ifdef AC3_GS
-        if (pl->nvq && !s_cmd_len) {
+        if (pl->nvq) {
             if (!pl->vu_done) vut_prepare(pl);
             /* anything else at this entry: what waits beyond it first */
             if (pl->vu_hi >= slot && (more || pl->head[slot])) vut_flush(pl, slot);
@@ -1076,23 +843,22 @@ static inline int world_hooks(NativePool *pl, int slot, uint32_t addr, int more)
         /* (off: the city's ground decals lie on their base polygons and
          * rely on being drawn after them; sorting the whole frame by
          * texture puts some first. Needs per-layer depth bias first.) */
-        if (g_gs_zsort && !pl->world && gsb_world_z() && !s_cmd_len) {   /* the opaque batch, sorted by texture */
+        if (g_gs_zsort && !pl->world && gsb_world_z()) {   /* the opaque batch, sorted by texture */
             pl->world = 1;
             gsb_native_world(&s_rs, pl->p, pl->count, pl->done);
         }
 #endif
     }
-    if (pl->head[slot] && !s_cmd_len) native_node(pl, addr);
+    if (pl->head[slot]) native_node(pl, addr);
     return world_entry;
 }
 /* the HUD's entry: the 3D world ends, what still waits first */
 static void leave_world(uint32_t addr)
 {
-    if (s_walk_pl && !s_cmd_len) {
+    if (s_walk_pl) {
         NearList *nl = near_of(s_walk_pl->ot);
         if (nl) near_flush(nl, 0);
     }
-    if (!s_cmd_len) key_flush_world();
     vut_finish();
 #ifdef AC3_GS
     if (!s_in_hud) {   /* (bloom, motion blur, light shafts: gs_post.c) */
@@ -1105,22 +871,24 @@ static void leave_world(uint32_t addr)
     s_in_hud = 1; s_world_on = 0; s_walk_pl = NULL; gsb_set_world_z(0); gsb_set_entry(-1);
 }
 
-/* The walk of a guest table (g_draw_list 0; the menus): its node at addr */
-static inline void hud_node(uint32_t addr)
+/* a table is about to be drawn */
+static void lists_begin(void)
 {
-    addr &= 0xFFFFFF;
-    if (!s_cmd_len) key_node(addr);
-    if (addr - s_hook_lo > s_hook_span) return;
-    int world_entry = 0;
-    for (int k = 0; k < 2; k++) {
-        NativePool *pl = &s_np[k];
-        const uint32_t off = addr - pl->ot;
-        if (off >= 4 * 4096 || !pool_busy(pl)) continue;
-        const uint32_t hdr = ((const uint32_t *)g_ram)[(addr & 0x1FFFFC) >> 2];
-        world_entry |= world_hooks(pl, (int)(off >> 2), addr, (hdr >> 24) || (hdr & 0xFFFFFF) != addr - 4);
+    s_in_hud = 0;
+    /* A picture can draw several tables. Age the double-buffer registrations
+     * once per observed field, never from the VBlank callback itself while a
+     * list may be under construction. */
+    static uint32_t last_field = ~0u;
+    if (last_field != s_frame) {
+        last_field = s_frame;
+        if (s_hud_lists) s_hud_lists--;
+        for (int k = 0; k < FAR_SLOTS; k++) if (s_far[k].lists) s_far[k].lists--;
+        for (int k = 0; k < 2; k++) if (s_nears[k].lists) s_nears[k].lists--;
+        for (int k = 0; k < 2; k++) if (s_np[k].lists && !--s_np[k].lists) { s_np[k].count = 0; vut_clear(&s_np[k]); }
+        if (s_fade_lists && !--s_fade_lists) gsb_set_terrain_fade(0);
     }
-    if (s_hud_lists && (addr == s_hud_ot[0] || addr == s_hud_ot[1])) leave_world(addr);
-    if (!world_entry) far_node(addr);
+    gsb_set_world_z(0); gsb_set_entry(-1); s_world_on = 0; s_walk_pl = NULL;
+    if (pool_busy(&s_np[0]) || pool_busy(&s_np[1])) gsb_z_frame();   /* a 3D world frame: a clear Z buffer */
 }
 
 /* Called before the game clears its 4096-word world table. Its first

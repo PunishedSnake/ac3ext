@@ -50,6 +50,5 @@ u32 draw_warp_sky(u32 ot, u32 packet)
     sky_mask_close(run, mem_r32(mem_r32(0x800BCF90u) + 1480) & 4);
     packet = dr_link(ot, run, packet);
     mem_w32(mem_r32(0x800BCF90u) + 1480, 0);
-    if (!g_draw_list) ot_skip_empty(ot - 16376, 4095);   /* (the draw list has no empty entries to step through) */
     return packet;
 }

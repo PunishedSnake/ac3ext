@@ -74,6 +74,7 @@ def main():
     p.add_argument("--pictures", type=int, default=300, help="for each image and way (default 300)")
     p.add_argument("--fuzz", type=int, default=8, metavar="N", help="random environments (default 8)")
     p.add_argument("--units", type=int, default=1000, metavar="N", help="calls of each producer (default 1000)")
+    p.add_argument("--way", type=int, choices=(1, 2, 3), help="only one of the three ways (3 for menus: the sub-pixel notes mean nothing there)")
     p.add_argument("--sanitize", action="store_true", help="the working tree with AddressSanitizer and UBSan")
     args = p.parse_args()
     cc = os.environ.get("CC", "gcc").split()
@@ -90,7 +91,7 @@ def main():
         # (a negative number shifted left: the game does, and gcc defines it)
         san = ["-fsanitize=address,undefined", "-fno-sanitize=shift", "-fno-sanitize-recover=all"] if args.sanitize else []
         build(old, tmp / "a.so", cc, [])
-        build(new, tmp / "b.so", cc, san)
+        build(new, tmp / "b.so", cc, san + ["-DAC3_WATCH_TABLES"])
         driver = tmp / "driver"
         subprocess.run(cc + ["-std=gnu11", "-O2", "-g", "-w", "-rdynamic"] + san + INCLUDES +
                        [str(HERE / "driver.c"), str(HERE / "host.c"), "-ldl", "-lm", "-o", str(driver)], cwd=ROOT, check=True)
@@ -98,17 +99,17 @@ def main():
         def run(title, what, ways, count, seed, files, **env):
             nonlocal failed
             print(f"{title}:", end=" ", flush=True)
-            done = subprocess.run([str(driver), str(tmp / "a.so"), str(tmp / "b.so"), what] + ways + [str(count), str(seed)] + files,
-                                  env={**os.environ, "ASAN_OPTIONS": "detect_leaks=0:handle_segv=0", **env}, stdout=subprocess.PIPE, text=True)
+            done = subprocess.run([str(driver.resolve()), str(tmp / "a.so"), str(tmp / "b.so"), what] + ways + [str(count), str(seed)] + files,
+                                  env={**os.environ, "ASAN_OPTIONS": "detect_leaks=0:handle_segv=0", **env}, stdout=subprocess.PIPE, text=True,
+                                  cwd=tmp)            # (the game's memory cards are files there)
             failed += done.returncode != 0
             lines = done.stdout.strip().split("\n")
             print(lines[-1] if what == "pictures" and not done.returncode else
                   f"{len(lines)} producers the same" if not done.returncode else "\n" + done.stdout)
 
-        # (LIST, NATIVE, FAST: driver.c)
-        ways = (("draw list", ["1", "0", "1"]), ("draw list, terrain and models native", ["1", "1", "1"]),
-                ("draw list, the PS1's projection", ["1", "0", "0"]))
-        for title, flags in ways:
+        # (NATIVE, FAST: driver.c)
+        ways = (("all of it", ["0", "1"]), ("terrain and models native", ["1", "1"]), ("the PS1's projection", ["0", "0"]))
+        for title, flags in ways[args.way - 1:args.way] if args.way else ways:
             run(title, "pictures", flags, args.pictures, 1, images)
         for n in range(args.fuzz):
             title, flags = ways[n % len(ways)]

@@ -4,15 +4,12 @@
 
 #include <stdint.h>
 
-/* ---- GPU front end (gpu.c) ---- */
-uint32_t gpu_read(uint32_t port);                    /* 0 = GPUREAD, 4 = GPUSTAT */
-void     gpu_write(uint32_t port, uint32_t value);   /* 0 = GP0, 4 = GP1 */
+/* ---- GPU front end (gpu.c); what is drawn: ac3/gs_rec.h ---- */
 void     gpu_vblank(void);
-void     gpu_dma_block(uint32_t addr, uint32_t words, int to_gpu);
-void     gpu_dma_linked_list(uint32_t addr);
-void     gpu_draw_state(uint32_t *texpage, uint32_t *area_tl, uint32_t *area_br, uint32_t *offset);
-void     irq_raise(int line);
-enum { RT_IRQ_GPU = 1 };
+void     gpu_reset(void);
+void     gpu_display_on(int on);
+void     gpu_display_start(uint32_t x, uint32_t y);
+void     gpu_display_mode(uint32_t mode);
 
 /* ---- Display (display.c) ---- */
 int  display_init(void);

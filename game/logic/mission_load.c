@@ -295,7 +295,6 @@ s32 tim_parse(u32 tim, u32 img)
     if (mem_r32(tim) != 0x10) return -1;
     mem_w32(img, mem_r32(tim + 4));
     u32 p = tim + 8;
-    for (int k = 0; k < 3; ++k) get_graph_debug();
     u32 clut = 0;
     if (mem_r32(img) & 8u) {
         const u32 bytes = mem_r32(p);

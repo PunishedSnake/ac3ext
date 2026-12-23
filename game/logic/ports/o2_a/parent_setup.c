@@ -80,27 +80,3 @@ void o2_parent_dialog_resume(void)
     mem_w32(menu + 80, 0); mem_w8(menu + 125, 1);
 }
 
-/* 800CDD84 */
-void o2_frontend_diagnostics(void)
-{
-    
-    GUEST_FRAME(frame, 32);
-    const u32 menu = mem_r32(K_MENU);
-    mem_w16(menu + 438, mem_r16(menu + 436));
-    mem_w16(mem_r32(K_MENU) + 436, psx_vsync(1));
-    o2_text_font(1); o2_text_semi(2); o2_text_fold(1, 1, 1);
-    o2_text_frame_mode(1); o2_text_at(10, 10); o2_text_rgb(128, 128, 128);
-    u32 percentage(u32 ticks) { return ((u32)(((s32)(ticks * 100u)) / 240)); }
-    u32 state = mem_r32(G_SCENE), ticks = mem_r32(state + 72);
-    o2_text_printf(0x800CBFECu, percentage(ticks), ticks, 0);
-    state = mem_r32(G_SCENE); ticks = mem_r32(state + 76);
-    o2_text_printf(0x800CBFFCu, percentage(ticks), ticks, 0);
-    state = mem_r32(G_SCENE);
-    const u32 start = mem_r32(state + 24), end = mem_r32(state + 28);
-    o2_text_printf(0x800CC00Cu, start, end, end - start);
-    ticks = mem_r32(mem_r32(K_MENU) + 440);
-    o2_text_printf(0x800CC028u, percentage(ticks), ticks, 0);
-    o2_text_printf(0x800CC038u, ((u32)(mem_r16s(mem_r32(K_MENU) + 438))), 0, 0);
-    const u32 now = psx_vsync(1), currentMenu = mem_r32(K_MENU);
-    mem_w16(currentMenu + 436, now - mem_r16(currentMenu + 436));
-}

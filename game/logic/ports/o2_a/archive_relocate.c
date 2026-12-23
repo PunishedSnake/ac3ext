@@ -19,19 +19,6 @@
 static bool load_pending(void)
 { return mem_r32(mem_r32(G_SCENE) + 68) == 1; }
 
-/* 800CE4D0 */
-void o2_frontend_archive_replace(void)
-{
-    
-    GUEST_FRAME(frame, 24);
-    heap_set(mem_r32(mem_r32(mem_r32(K_MENU) + 36)));
-    const u32 loader = mem_r32(K_LOADER);
-    mem_w32(loader + K_RECORD_SLOT, 115);
-    const u32 buffer = mem_alloc(records_size(loader + K_RECORD_SLOT, 1));
-    mem_w32(mem_r32(G_SCENE) + 68, 1);
-    request_records(mem_r32(K_LOADER) + K_RECORD_SLOT, 1, buffer, 0x8009B904u);
-}
-
 /* 800CEA6C */
 void o2_frontend_images_relocate(void)
 {

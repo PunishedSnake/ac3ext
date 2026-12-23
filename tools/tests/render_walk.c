@@ -1,4 +1,5 @@
-/* Host check for VU-only world lists. The GS stubs record submission order.
+/* Host check for what waits beside the world's table (gpu/gpu_hooks.c): VU1's
+   tiles, the far land, native polygons. The GS stubs record submission order.
    gcc -std=gnu11 -O2 -ffunction-sections -fdata-sections -Igame/include \
        -Iruntime/include tools/tests/render_walk.c -Wl,--gc-sections \
        -o /tmp/render_walk && /tmp/render_walk */
@@ -9,12 +10,10 @@
 #include "ac3/far_vu.h"
 #include "ac3/far_mesh.h"
 #include "gs_backend.h"
+#include "ac3/gs_rec.h"
 static RasterState s_rs;
 uint8_t g_ram[0x200000];
-static int s_cmd_len, s_cmd_need, s_in_hud;
 static uint32_t s_frame;
-static uint32_t s_cmd[16];
-static void exec_gp0(void) { abort(); }
 void rt_fatal(const char *fmt, ...) { abort(); }
 void rt_log(const char *fmt, ...) { (void)fmt; }
 static int fail_alloc;
@@ -24,12 +23,28 @@ static void *test_resize(void *p, size_t n)
     return realloc(p, n);
 }
 #define WALK_TRACE(...) ((void)0)
-static void walk_packet(uint32_t addr, uint32_t n) { abort(); }
+#define ZONE(z) ((void)0)
+static void draw_packet(uint32_t addr, uint32_t n) { abort(); }
 static void draw_records(uint32_t start, uint32_t count) { abort(); }
+static void submit_shape(const GsRec *r) { abort(); }
+void gte_subpixel_frame(void) {}
+void gsb_z_frame(void) {}
+#include "../../runtime/src/gpu/draw_tables.c"
 #define realloc test_resize
 #include "../../runtime/src/gpu/gpu_hooks.c"
 #undef realloc
 #include "../../runtime/src/gpu/draw_list.c"
+/* the drawing of the table comes to the entry at addr (draw_world) */
+static void entry(uint32_t addr)
+{
+    int world = 0;
+    for (int k = 0; k < 2; k++) {
+        const uint32_t off = addr - s_np[k].ot;
+        if (off < 4 * 4096 && pool_busy(&s_np[k])) world |= world_hooks(&s_np[k], (int)(off >> 2), addr, 0);
+    }
+    if (s_hud_lists && (addr == s_hud_ot[0] || addr == s_hud_ot[1])) leave_world(addr);
+    if (!world) far_node(addr);
+}
 
 static int z, sent, ids[2048], fading;
 static uint32_t acquired;
@@ -85,52 +100,28 @@ int main(void)
     assert(pool_busy(&s_np[0]) && pool_busy(&s_np[1]));
     s_hud_lists = 3;
     s_hud_ot[0] = 0x30000;
-    hooks_range();
-    hud_node(a + top);
+    entry(a + top);
     assert(sent == 2 && ids[0] == 4 && ids[1] == 3);
     fading = 1;
-    hud_node(a + 4 * 104);
-    hud_node(a + 4 * 103);
+    entry(a + 4 * 104);
+    entry(a + 4 * 103);
     assert(sent == 2 && near_of(a)->next == 1);
     fading = 0;
-    hud_node(a + 4 * 103);
+    entry(a + 4 * 103);
     assert(sent == 4 && ids[2] == 1 && ids[3] == 2);
-    hud_node(a + 4 * 100);
+    entry(a + 4 * 100);
     assert(sent == 5 && ids[4] == 0);
-    hud_node(s_hud_ot[0]);
+    entry(s_hud_ot[0]);
     assert(!z && sent == 6 && ids[5] == 4 && near_of(b));
     s_in_hud = 0;
-    hud_node(b + top);
-    hud_node(b + 400);
+    entry(b + top);
+    entry(b + 400);
     assert(sent == 8 && ids[6] == 2 && ids[7] == 0);
-    hud_node(s_hud_ot[0]);
+    entry(s_hud_ot[0]);
     assert(!z && sent == 8);
     s_np[0].lists = 0;
     assert(!pool_busy(&s_np[0]));
     NativePool *pl = &s_np[0];
-    s_walk_pl = pl;
-    uint32_t *ot = (uint32_t *)g_ram + a/4;
-    for (int i = 1; i < 4096; ++i) ot[i] = a + 4*(i-1);
-    for (int i = 1; i < 4092; i+=13) {
-        uint32_t hdr;
-        int steps;
-        pl->head[i] = 1;
-        assert(idle_run(a+4092*4, &hdr, &steps) == a+4*(i+1));
-        assert(hdr == a+4*i && steps == 4091-i);
-        pl->head[i] = 0;
-        ot[i] |= 0x01000000u;
-        assert(idle_run(a+4092*4, &hdr, &steps) == a+4*(i+1));
-        ot[i] &= 0xffffffu;
-    }
-    s_walk_pl = NULL;
-    for (unsigned i = 0; i < 3000; ++i) {
-        uint16_t *h = key_link(pl, 4 + i * 4096);
-        assert(h && !*h);
-        *h = i + 1;
-    }
-    for (unsigned i = 0; i < 3000; ++i)
-        assert(*key_link(pl, 4 + i * 4096) == i + 1);
-    assert(pl->key_cap == 4096 && pl->nkey == 3000);
     uint32_t words[12] = {0};
     uint16_t frac[4] = {0};
     for (int i = 0; i < NP_INITIAL; ++i)

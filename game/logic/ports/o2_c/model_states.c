@@ -26,7 +26,7 @@ static void resetView(void)
 static void linkWorldOt(void)
 {
     const u32 worldOt = mem_r32(mem_r32(G_WORLD) + 16), menuOt = mem_r32(mem_r32(K_MENU) + 8) + 12;
-    ot_link_chain(menuOt, worldOt + 252, worldOt);
+    display_link_table(menuOt, worldOt);
 }
 
 /* 80108334 */
@@ -111,7 +111,7 @@ u32 o2_catalogue_choice_tick(void)
         }
         return 2;
     }
-    gpu_clear_otag_r(mem_r32(mem_r32(G_WORLD) + 16), 64); linkWorldOt();
+    draw_table_open(mem_r32(mem_r32(G_WORLD) + 16), 64); linkWorldOt();
     o2_selector_model_view(0);
     return o2_selector_model_draw(1);
 }
@@ -154,7 +154,7 @@ u32 o2_catalogue_details_tick(void)
 {
     
     GUEST_FRAME(frame, 24);
-    gpu_clear_otag_r(mem_r32(mem_r32(G_WORLD) + 16), 64); linkWorldOt();
+    draw_table_open(mem_r32(mem_r32(G_WORLD) + 16), 64); linkWorldOt();
     const u32 scene = mem_r32(G_SCENE);
     if ((mem_r32(scene + 0x12C) & 32) && !(mem_r32(scene + 0x128) & 0x5F)) {
         mem_w8(mem_r32(K_FRONT) + 1, 6); return 6;
@@ -215,7 +215,7 @@ u32 o2_catalogue_browse(void)
         mem_w8(mem_r32(K_SELECTION) + K_CHOICE, 1);
     }
     o2_catalogue_model_ready();
-    gpu_clear_otag_r(mem_r32(mem_r32(G_WORLD) + 16), 64); linkWorldOt();
+    draw_table_open(mem_r32(mem_r32(G_WORLD) + 16), 64); linkWorldOt();
     o2_selector_model_view(0); o2_selector_model_draw(1);
     if (!(pressed() & 32)) return 0;
     const u32 excluded = held() & 0x5F;

@@ -26,54 +26,6 @@ u32 o1_card_directory_reset(void)
     return directory;
 }
 
-/* 800D5270 */
-u32 o1_card_directory_reset_callback(void)
-{
-    
-    GUEST_FRAME(frame, 24);
-    return o1_card_directory_reset();
-}
-
-/* 800D5528 */
-u32 o1_card_saves_reset_callback(void)
-{
-    
-    GUEST_FRAME(frame, 24);
-    t1_card_states_reset();
-    return 0;
-}
-
-/* 800D3F88 */
-u32 o1_card_software_events_drain(void)
-{
-    
-    GUEST_FRAME(frame, 24);
-    u32 result = 0;
-    for (u32 i = 0; i < 4; ++i) result = psx_test_event(mem_r32(mem_r32(K_CARDS) + 4 + 4 * i));
-    return result;
-}
-
-/* 800D3FF4 */
-u32 o1_card_hardware_events_drain(void)
-{
-    
-    GUEST_FRAME(frame, 24);
-    u32 result = 0;
-    for (u32 i = 0; i < 4; ++i) result = psx_test_event(mem_r32(mem_r32(K_CARDS) + 20 + 4 * i));
-    return result;
-}
-
-/* 800D4D6C */
-u32 o1_card_save_name_commit(u32 slot)
-{
-    
-    GUEST_FRAME(frame, 24);
-    if (slot != 0xFFFFFFFFu && ((s32)(slot)) >= 3) return 0x800E0000u;
-    const u32 cards = mem_r32(K_CARDS), field = slot == 0xFFFFFFFFu ? K_LOADED_SAVE : K_SAVE_SLOTS + 4 * slot;
-    mem_w16(mem_r32(cards + field) + 22, 0);
-    return libc_strcpy(mem_r32(cards + field) + 8, mem_r32(G_SCENE) + 2376);
-}
-
 /* 800D1ADC */
 u32 o1_card_initial_poll_finish(void)
 {

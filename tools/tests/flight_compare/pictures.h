@@ -95,11 +95,12 @@ static int ram_differs(const char *name, int picture)
         for (u32 k = 0; k < 2; ++k) leave(rd(a, own + 4 * k), hud[i].size);
     }
     leave(rd(a, 0x800BCFECu) + 264, 8); leave(0x800BCFE8u, 4);
-    leave(0x800BD2B0u, 0x40); leave(0x800BE2D0u, 0x40);     /* the screen's own two tables: they lead to packets */
+    leave(0x800BD2B0u, 0x2040);                             /* the screen's own: its table, its few packets */
+    for (u32 k = 0; k < 3; ++k) leave(0x800BD0ECu + 92 * k, 64);   /* (the DRAWENVs' packets) */
     for (u32 i = 0; i < RAM; i += 4) {
         const u32 x = rd(a, i), y = rd(b, i);
-        if (skip[i / 4] || x == y) continue;
-        if ((x ^ y) >> 24 == 0 && ((y & 0xFFFFFF) == 0xFFFFFF || !b->list)) continue;
+        if (skip[i / 4] || x == y || x == UNTOUCHED || y == UNTOUCHED) continue;
+        if ((x ^ y) >> 24 == 0 && (y & 0xFFFFFF) == 0xFFFFFF) continue;     /* (a chain's end) */
         if (ranges++ < 4) printf("  %s after %d pictures: RAM %08X is %08X in A, %08X in B\n", name, picture, 0x80000000u + i, x, y);
     }
     return ranges;
@@ -132,27 +133,24 @@ static int pictures(int count, u32 seed, int images, char **image)
         if (getenv("FUZZ")) fuzz(start, seed + 31u * (u32)f);
         u32 phase[2];
         for (int k = 0; k < 2; ++k) {
-            cur = &game[k];
+            game_is(k);
+            tables_begin();
             memcpy(cur->ram, start, RAM);
             memset(cur->scratch, 0, 1024);
             cur->machine_init();
             cur->machine->poll_input = poll_pad;
             memset(cur->ac3, 0, sizeof *cur->ac3);
             cur->ac3->sp = 0x801FFFF0u - 0x18;          /* (boot.c) */
-            g_draw_list = cur->list;
             projection(cur);
             press(0, seed);
             phase[k] = cur->frame_begin();
         }
-        gr_drop(0);
-        list.open = list.built = 0;
         int p = 0, stop = 0;
         for (; p < count && !stop; ++p) {
             const u32 s = seed * 7919u + (u32)p / 12;
             for (int k = 0; k < 2 && !stop; ++k) {
-                cur = &game[k];
+                game_is(k);
                 cur->n = 0;
-                g_draw_list = cur->list;
                 press(p, s);
                 if (sigsetjmp(s_crash, 1)) {
                     printf("%s: signal %d in %s at picture %d, phase %08X\n", image[f], s_signal, cur->name, p, phase[k]);
@@ -181,7 +179,7 @@ static int pictures(int count, u32 seed, int images, char **image)
     printf("%ld pictures, %ld primitives", done, total);
     for (int c = P_POLY; c <= P_FILL; ++c) printf("%s %ld %ss", c == P_POLY ? ":" : ",", kinds[c], class_name[c]);
     printf("; %d differ", bad);
-    if (game[1].list) printf(" (at most %u records, %u words, %u items)", peak_recs, peak_words, peak_items);
+    printf(" (at most %u records, %u words, %u items)", peak_recs, peak_words, peak_items);
     printf("\n");
     return bad;
 }

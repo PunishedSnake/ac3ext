@@ -51,7 +51,7 @@ u32 movie_draw_border(u32 packet, u32 head)
         mem_w32(packet + 28, cap ? K_CAP_COLOR : K_DARK);
         mem_w32(packet + 16, innerTop);
         mem_w32(packet + 32, innerBottom);
-        mem_w32(packet, mem_r32(head) | 0x08000000u);
+        mem_w32(packet, 0x08000000u);
         ot_link(head, packet);
         packet += 36;
     }

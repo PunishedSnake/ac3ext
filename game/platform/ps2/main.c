@@ -197,12 +197,8 @@ static void on_field(void)
             extern u32 g_near_hit, g_near_miss, g_near_busy, g_near_local_tiles, g_near_retry, g_near_bad;
             rt_log("near cumulative hits %u fills %u pinned %u local materials %u model rejects %u bad %u\n",
                    g_near_hit, g_near_miss, g_near_busy, g_near_local_tiles, g_near_retry, g_near_bad);
-            extern u32 g_hud_runs, g_hud_fallback;
-            extern uint32_t g_transfer_direct, g_transfer_stream, g_transfer_lost;
-            rt_log("HUD cumulative runs %u fallback %u transfers native %u streamed %u lost %u\n",
-                   g_hud_runs, g_hud_fallback, g_transfer_direct, g_transfer_stream, g_transfer_lost);
             extern uint32_t g_dl_items[3], g_dl_lost, g_dl_raw, g_dl_pictures, g_dl_peak, g_gr_peak, g_gr_lost;
-            rt_log("draw list cumulative pictures %u items records %u packets %u aircraft %u lost %u raw links %u; most in one: items %u records %u, records lost %u\n",
+            rt_log("draw list cumulative pictures %u items records %u tables %u packets %u lost %u raw links %u; most in one: items %u records %u, records lost %u\n",
                    g_dl_pictures, g_dl_items[0], g_dl_items[1], g_dl_items[2], g_dl_lost, g_dl_raw, g_dl_peak, g_gr_peak, g_gr_lost);
             extern u32 g_detail_hits, g_detail_fills, g_detail_tail, g_detail_checks, g_detail_bad;
             rt_log("terrain detail cumulative hits %u fills %u tail %u checks %u bad %u\n",
@@ -279,22 +275,9 @@ static void on_field(void)
                hw_stats.palette_moves, hw_stats.page_hits, hw_stats.page_misses);
         extern uint32_t g_light_list_hits, g_light_list_misses;
         rt_log("model normal cache cumulative hits/misses %u/%u\n", g_light_list_hits, g_light_list_misses);
-        extern uint32_t g_ordered_state, g_ordered_lines, g_ordered_runs, g_ordered_changed;
-        rt_log("ordered state %u lines %u runs %u changed %u\n",
-               g_ordered_state,g_ordered_lines,g_ordered_runs,g_ordered_changed);
-        extern uint32_t g_render_route[6], g_geometry_route[10];
-        rt_log("render cumulative direct/buffered/borrowed words %u/%u/%u software polygon/rect/line %u/%u/%u\n",
-               g_render_route[0], g_render_route[1], g_render_route[5], g_render_route[2], g_render_route[3], g_render_route[4]);
-        extern uint32_t g_live_upload, g_live_single, g_live_stream;
-        rt_log("inline cumulative uploads/single/stream %u/%u/%u\n",
-               g_live_upload, g_live_single, g_live_stream);
-        extern uint32_t g_image_calls[5];
-        rt_log("image cumulative load/store/move/clear/busy %u/%u/%u/%u/%u\n",
-               g_image_calls[0], g_image_calls[1], g_image_calls[2], g_image_calls[3], g_image_calls[4]);
-        extern uint32_t g_buffered_kind[8];
-        rt_log("buffered cumulative control/poly/line/rect/copy/upload/read/state %u/%u/%u/%u/%u/%u/%u/%u\n",
-               g_buffered_kind[0], g_buffered_kind[1], g_buffered_kind[2], g_buffered_kind[3],
-               g_buffered_kind[4], g_buffered_kind[5], g_buffered_kind[6], g_buffered_kind[7]);
+        extern uint32_t g_soft_draws[3], g_image_calls[4], g_transfer_lost, g_geometry_route[10];
+        rt_log("render cumulative software polygon/rect/line %u/%u/%u image load/store/move/clear/lost %u/%u/%u/%u/%u\n",
+               g_soft_draws[0], g_soft_draws[1], g_soft_draws[2], g_image_calls[0], g_image_calls[1], g_image_calls[2], g_image_calls[3], g_transfer_lost);
         rt_log("geometry cumulative slow ops/model groups/light vertices/reused/terrain origins %u/%u/%u/%u/%u\n",
                g_geometry_route[0], g_geometry_route[1], g_geometry_route[2], g_geometry_route[3], g_geometry_route[4]);
         rt_log("geometry cumulative vectors/depths/cued vertices/general constants/vector arithmetic %u/%u/%u/%u/%u\n",

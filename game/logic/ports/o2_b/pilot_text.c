@@ -61,25 +61,3 @@ u32 o2_pilot_record_text(u32 index, u32 slot, u32 unavailable)
     return o2_text_printf(o2_pilot_ending_label(slot & 255), 0, 0, 0);
 }
 
-/* 800E1F94 */
-u32 o2_pilot_selection_text(u32 slot, u32 index)
-{
-    
-    GUEST_FRAME(frame, 32);
-    o2_text_font(4); o2_text_semi(2); o2_text_fold(1, 10, 20);
-    o2_text_frame_mode(((u32)(o2_fade_value(15))));
-    o2_text_rgb(128, 128, 128); o2_text_font(3);
-    const u32 record = index & 255;
-    if (!o2_pilot_progress_bit(slot & 255, record)) {
-        o2_text_at(140, 321); return o2_text_printf(0x800CC934u, 0, 0, 0);
-    }
-    o2_text_at(96, 284); o2_text_printf(o2_pilot_record_label(record), 0, 0, 0);
-    o2_text_at(96, 309); o2_text_printf(0x800CC914u, 0, 0, 0);
-    o2_text_at(142, 309); o2_text_printf(o2_pilot_record_name(record), 0, 0, 0);
-    o2_text_at(96, 325); o2_text_printf(0x800CC91Cu, 0, 0, 0);
-    o2_text_at(142, 325); o2_text_printf(o2_pilot_time_text(record), 0, 0, 0);
-    o2_text_at(96, 341); o2_text_printf(0x800CC924u, 0, 0, 0);
-    o2_text_at(142, 341); o2_text_printf(o2_pilot_record_category(record), 0, 0, 0);
-    o2_text_at(96, 357); o2_text_printf(0x800CC92Cu, 0, 0, 0);
-    o2_text_at(142, 357); return o2_text_printf(o2_pilot_ending_label(record), 0, 0, 0);
-}

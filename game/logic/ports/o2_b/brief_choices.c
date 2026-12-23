@@ -93,32 +93,3 @@ void o2_brief_choices_final_tick(void)
     choice_tick(FRAME_AT(frame, 16), true);
 }
 
-/* 800EDBCC */
-void o2_brief_script_tick(void)
-{
-    
-    GUEST_FRAME(frame, 32);
-    for (;;) {
-        const u32 state = brief(), command = mem_r32(state + 20);
-        const s32 due = mem_r16s(command + 2);
-        const u32 opcode = ((u32)(mem_r16s(command)));
-        if (mem_r32s(state + 16) < due) return;
-        mem_w32(state + 20, command + 4);
-        switch (opcode) {
-        case 0: o2_brief_animation_reset(); return;
-        case 1: o2_brief_image_command(); break;
-        case 2: o2_brief_image_style_command(); break;
-        case 3: o2_brief_image_expand_command(); break;
-        case 4: o2_brief_image_collapse_command(); break;
-        case 5: o2_brief_image_close(); break;
-        case 6: o2_brief_panel_texture_command(0x80110000u); break;
-        case 7: o2_brief_panel_expand_command(); break;
-        case 8: o2_brief_panel_move_command(); break;
-        case 9: o2_brief_panel_collapse_command(); break;
-        case 10: o2_brief_panel_cel_command(); break;
-        case 11: o2_brief_panel_flipbook_command(); break;
-        case 12: o2_brief_image_layout_command(0x800EDC3Cu); break;
-        default: call_guest(mem_r32(0x8010B980u + 4 * opcode), ((u32)(due)), 0x80110000u); break;
-        }
-    }
-}

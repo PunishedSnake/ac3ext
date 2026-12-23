@@ -25,6 +25,7 @@ int tv_level(void) { return 0; }
 int tv_tile_pos(s32 *x, s32 *z) { return 0; }
 void tv_quad(const s32 x[4], const s32 z[4], u32 *a, u32 *b, u32 *c, u32 col[4]) { abort(); }
 #include "logic/ports/exe_c/model_prepare.c"
+#include "logic/draw_records.c"
 static u8 map_models[512];
 const u16 *far_grid_index(void) { return NULL; }
 const u8 *far_grid_models(void) { return map_models; }
@@ -423,7 +424,7 @@ static void streams(void)
             memcpy(g_gte_file, start, sizeof start);
             memset(scratch, 0x55, sizeof scratch);
             memset(g_model_frac, 0x55, sizeof g_model_frac);
-            model_project_vertices(0x80000000u, MEM_SCRATCH_BASE, false);
+            project_checked(0x80000000u, MEM_SCRATCH_BASE, false, n);
             if (!g_model_stream) {
                 memcpy(expected, g_gte_file, sizeof expected);
                 memcpy(buf, scratch, sizeof buf);
@@ -858,7 +859,6 @@ static void detail_lifetime(void)
     memset(s_near_written,0,sizeof s_near_written);
 }
 
-#include "render_records.h"
 int main(void)
 {
     setting_values();
@@ -881,7 +881,6 @@ int main(void)
     assert(base <= NVC / 2 && wide > base);
     printf("4-quad patch, pinned on replay out of %d: baseline %d, wide %d\n", PATCH, base, wide);
     detail_lifetime();
-    record_tests();
     s_nvc_pins[0][7] = 0x80000001u;
     s_nvc_pins[1][7] = 0x80000000u;
     terrain_begin_picture(0x1000,0);

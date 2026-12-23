@@ -22,7 +22,5 @@
 #define G_TEXPAGE_SCRATCH      0x800BCE68u  /* word set to 0x00100010 after the overlay sprites */
 
 /* libgpu internal state */
-#define LIBGPU_OT_TAIL         0x800BBA24u  /* terminator node linked after each ClearOTagR */
-#define LIBGPU_OT_TAIL_NEXT    0x800BBA10u
 
 #endif

@@ -19,37 +19,6 @@
 #define K_GPU_ADDRESS (0x00FFFFFFu)
 #define K_GPU_TAG (0xFF000000u)
 
-/* 800FF100 */
-u32 o2_hangar_ot_link(u32 ot)
-{
-    
-    GUEST_FRAME(frame, 32);
-    const u32 hangar = mem_r32(K_HANGAR);
-    const u32 table = mem_r32(hangar + 4 * mem_r32(mem_r32(G_SCENE) + 4));
-    mem_w32(hangar + 8, table);
-    gpu_clear_otag_r(table, 256);
-    const u32 active = mem_r32(mem_r32(K_HANGAR) + 8);
-    mem_w32(active, (mem_r32(active) & K_GPU_TAG) | (mem_r32(ot) & K_GPU_ADDRESS));
-    const u32 tail = (active + 255 * 4) & K_GPU_ADDRESS;
-    mem_w32(ot, (mem_r32(ot) & K_GPU_TAG) | tail);
-    return tail;
-}
-
-/* 800FF2F0 */
-u32 o2_hangar_depart(void)
-{
-    
-    GUEST_FRAME(frame, 24);
-    const u32 hangar = mem_r32(K_HANGAR);
-    mem_w32(hangar + 0x14, 3);
-    mem_w32(hangar + 0x20, 0);
-    sound_play(99);
-    u32 result = 0;
-    for (u32 voice = 0; voice < 5; ++voice)
-        result = voice_release(mem_r32(mem_r32(K_MENU) + 0x130 + 4 * voice));
-    return result;
-}
-
 /* 80107200 */
 u32 o2_front_fade_wait(void)
 {

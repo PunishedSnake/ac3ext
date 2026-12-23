@@ -27,27 +27,6 @@ void player_mode_second_stage(void)
     }
 }
 
-/* 80076338 */
-void player_mode_level(void)
-{
-    
-    const u32 p = mem_r32(G_PLAYER);
-    const u32 state = mem_r32(p);
-    mem_w32(p + 4, 0x200000);
-    mem_w32(p + 8, 0);
-    mem_w32(p, state | 0x40u);
-}
-
-/* 80076408 */
-void player_mode_idle(void)
-{
-    
-    const u32 p = mem_r32(G_PLAYER);
-    mem_w32(p, 32);
-    mem_w32(p + 4, 0x20000000);
-    mem_w32(p + 8, 0);
-}
-
 /* 80076F04 */
 void player_mode_first_stage(void)
 {

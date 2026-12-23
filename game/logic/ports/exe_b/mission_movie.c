@@ -41,22 +41,6 @@ void wingmen_route_reset(void)
     }
 }
 
-/* 80056FD8 */
-u32 gmv_decode_ready(u32 poll)
-{
-    
-    GUEST_FRAME(f, 0x18);
-    if (mem_r8(mem_r32(K_CTX) + 4)) return 1;
-    if (!gmv_vlc_next(mem_r32(K_CTX))) return 0;
-    mem_w8(mem_r32(K_CTX) + 3, 0);
-    const u32 c1 = mem_r32(K_CTX);
-    psx_dec_dct_in(mem_r32(c1 + 4 * mem_r8(c1) + 8), mem_r8(c1 + 5) | 2u);
-    const u32 c2 = mem_r32(K_CTX);
-    psx_dec_dct_out(mem_r32(c2 + 4 * mem_r8(c2 + 1) + 0x10), ((u32)(mem_r16s(c2 + 0x11036))));
-    gmv_wait_dct(mem_r32(K_CTX), poll);
-    return 0;
-}
-
 /* 800573E8 */
 void mission_movie_begin(void)
 {
@@ -153,7 +137,7 @@ void mission_movie_tick(void)
     const u32 ot = p + 8 * buffer + 0xC;
     mem_w32(p + 0x20, ot);
     mem_w32(p + 0x1C, mem_r32(p + 4 * buffer + 4));
-    gpu_clear_otag_r(ot, 2);
+    draw_table_open(ot, 2);
     if (gmv_play()) {
         request_exit(0x10000, mem_r32(mem_r32(G_WORLD) + 8));
         return;
@@ -163,5 +147,5 @@ void mission_movie_tick(void)
         const u32 np = face_draw(mem_r32(pl + 0x20), mem_r32(pl + 0x1C));
         mem_w32(mem_r32(K_PLAYER) + 0x1C, np);
     }
-    psx_draw_otag(mem_r32(mem_r32(K_PLAYER) + 0x20) + 4);
+    psx_draw_table(mem_r32(mem_r32(K_PLAYER) + 0x20) + 4);
 }

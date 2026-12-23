@@ -44,13 +44,6 @@ u32 set_draw_area(u32 p, u32 rect)
     return p;
 }
 
-u32 set_draw_tpage(u32 p, u32 dfe, u32 dtd, u32 tpage)
-{
-    mem_w32(p, (1u << 24) | (mem_r32(p) & 0x00FFFFFFu));
-    mem_w32(p + 4, (0xE1u << 24) | (tpage & 0x9FFu) | ((dtd ? 1u : 0u) << 9) | ((dfe ? 1u : 0u) << 10));
-    return p;
-}
-
 u32 set_draw_mode(u32 p, u32 dfe, u32 dtd, u32 tpage, u32 tw)
 {
     mem_w32(p, (2u << 24) | (mem_r32(p) & 0x00FFFFFFu));
@@ -78,29 +71,3 @@ u32 set_draw_load(u32 p, u32 rect)
     return p;
 }
 
-u32 cat_prim(u32 a, u32 b)
-{
-    mem_w32(a, (mem_r32(a) & 0xFF000000u) | (b & 0x00FFFFFFu));
-    return a;
-}
-
-void sprt(u32 p, u32 x, u32 y, u32 u, u32 v, u32 w, u32 h, u32 clut)
-{
-    pkt(p, 4, 0x66);
-    mem_w16(p + 8, x);
-    mem_w16(p + 10, y);
-    mem_w8(p + 12, u);
-    mem_w8(p + 13, v);
-    mem_w16(p + 14, clut);
-    mem_w16(p + 16, w);
-    mem_w16(p + 18, h);
-}
-
-void line_f2(u32 p, u32 x0, u32 y0, u32 x1, u32 y1)
-{
-    pkt(p, 3, 0x42);
-    mem_w16(p + 8, x0);
-    mem_w16(p + 10, y0);
-    mem_w16(p + 12, x1);
-    mem_w16(p + 14, y1);
-}

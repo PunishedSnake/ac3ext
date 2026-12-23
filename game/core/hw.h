@@ -29,12 +29,11 @@ void psx_set_disp_mask(u32 on);
 /* libgpu PutDispEnv(env): program the display from a DISPENV at `env`. */
 void psx_put_disp_env(u32 env);
 
-/* libgpu PutDrawEnv(env): send a DRAWENV's prepared packet (see
- * display_build_draw_env_packet) to the GPU. */
+/* libgpu PutDrawEnv(env): what a picture starts with, from the DRAWENV at `env`. */
 void psx_put_draw_env(u32 env);
 
 /* libgpu DrawOTag(ot): draw the primitive list linked from ordering table entry `ot`. */
-void psx_draw_otag(u32 ot);
+void psx_draw_table(u32 ot);
 
 /* libapi GetRCnt(spec): read a root counter (timer). */
 u32  psx_get_rcnt(u32 spec);

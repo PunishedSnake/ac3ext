@@ -393,16 +393,6 @@ s32 sound_def_8(u32 id)
     return mem_r16s(0x800C5A10u + 20 * id + 8);
 }
 
-/* 8002DE8C */
-s32 sound_def_get(u32 id, u32 a, u32 b)
-{
-    
-    const u32 d = 0x800C5A10u + 20 * id;
-    mem_w16(a, mem_r16(d + 4));
-    mem_w16(b, mem_r16(d + 6));
-    return mem_r16s(d + 8);
-}
-
 /* 8002DEC8 */
 u32 voice_volume(u32 v, s32 left, s32 right)
 {

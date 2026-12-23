@@ -58,7 +58,7 @@ u32 o2_hangar_trail_strip(u32 hangar, u32 points, u32 age, u32 packet)
         mem_w32(packet + 24, mem_r32(points + 20));
         mem_w32(packet + 32, mem_r32(points + 24 + 4 * strip));
         mem_w8(packet + 7, 0x3A);
-        mem_w32(packet, mem_r32(ot) | 0x08000000u);
+        mem_w32(packet, 0x08000000u);
         ot_link(ot, packet);
         packet += 36;
     }

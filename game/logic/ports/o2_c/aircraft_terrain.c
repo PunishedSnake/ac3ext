@@ -100,7 +100,7 @@ u32 o2_aircraft_terrain(u32 packet)
                 mem_w32(packet + 4, mem_r32(kTile + 16) | 0x38000000u);
                 for (u32 corner = 1; corner < 4; ++corner) mem_w32(packet + 4 + 8 * corner, mem_r32(kTile + 16 + 4 * corner));
                 const u32 bucket = mem_r32(mem_r32(kMenu) + 20) + 4 * ((u32)(depth >> 6));
-                mem_w32(packet, mem_r32(bucket) | 0x08000000u); ot_link(bucket, packet); packet += 36;
+                mem_w32(packet, 0x08000000u); ot_link(bucket, packet); packet += 36;
             }
         }
     }

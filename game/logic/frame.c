@@ -9,12 +9,6 @@
 #endif
 #include "ac3/zone.h"
 
-#define K_LIBGPU_TAIL (0x800BBA24u)
-
-#define K_LIBGPU_TAIL_NEXT (0x800BBA10u)
-
-#define K_OT_TERM (0x00FFFFFFu)
-
 typedef struct FlightPhase {
     u32 fn, tick, ret;
 } FlightPhase;
@@ -55,12 +49,9 @@ void flight_frame_head(u32 ret)
     mem_w32(world + 16, ot);
     mem_w32(world + 20, mem_r32(sel + 32));
     terrain_begin_picture(ot & 0xFFFFFFu, mem_r32(scene + 4) & 1u);
-    /* The picture's order is kept in its draw list (gpu/draw_list.c). The
-     * table in guest RAM only leads the frame's own table past it. */
-    if (display_list_open(ot)) gpu_clear_otag_r(ot, 4096);
-    const u32 w = mem_r32(G_WORLD), link = mem_r32(scene + 8);
-    const u32 first = mem_r32(w + 16);
-    ot_link_chain(link, mem_r32(w + 16) + 16380, first);
+    draw_world_open(ot);
+    const u32 w = mem_r32(G_WORLD);
+    display_link_table(mem_r32(scene + 8), ot);
     mem_w16(w + 652, 0);
     mem_w16(w + 654, 0);
     mem_w16(w + 656, 0);

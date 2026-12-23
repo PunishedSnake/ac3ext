@@ -155,16 +155,6 @@ u64 udivdi3(u64 a, u64 b)
     return udivmoddi4(a, b, 0);
 }
 
-u32 libc_setjmp(u32 buf, u32 ra, u32 sp_, u32 fp, const u32* s, u32 gp)
-{
-    mem_w32(buf, ra);
-    mem_w32(buf + 4, sp_);
-    mem_w32(buf + 8, fp);
-    for (u32 k = 0; k < 8; ++k) mem_w32(buf + 12 + 4 * k, s[k]);
-    mem_w32(buf + 44, gp);
-    return 0;
-}
-
 s32 libc_strcmp(u32 a, u32 b)
 {
     for (u32 i = 0;; ++i) {
@@ -174,28 +164,3 @@ s32 libc_strcmp(u32 a, u32 b)
     }
 }
 
-s32 libc_strncmp(u32 a, u32 b, u32 n)
-{
-    for (u32 i = 0; i < n; ++i) {
-        const s32 ca = mem_r8(a + i), cb = mem_r8(b + i);
-        if (ca != cb) return ca - cb;
-        if (!ca) break;
-    }
-    return 0;
-}
-
-/* 800ADC18 */
-s32 libc_toupper(u32 c)
-{
-    
-    const u32 v = (mem_r8(K_CTYPE + (c & 0xFFu)) & K_LOWER) ? c - 0x20 : c;
-    return ((s8)(v));
-}
-
-/* 800ADC4C */
-s32 libc_tolower(u32 c)
-{
-    
-    const u32 v = (mem_r8(K_CTYPE + (c & 0xFFu)) & K_UPPER) ? c + 0x20 : c;
-    return ((s8)(v));
-}

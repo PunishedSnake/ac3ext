@@ -4,10 +4,6 @@
  */
 #include "logic/port.h"
 
-/* 800F60E8 */
-void o2_sequence_idle(void)
-{  }
-
 /* 800F6CB4 */
 void o2_primitive_idle(void)
 {  }
@@ -91,25 +87,3 @@ u32 o2_text_ordering_table(u32 table)
     return text + 0x8000;
 }
 
-/* 800F34F4 */
-u32 o2_text_alternate_palette(u32 enabled)
-{
-    
-    const u32 text = mem_r32(0x80112E00u);
-    const u32 kBlend = 0xA909, kSemi = 0xA908, kClutY = 0xA8FE, kClutX = 0xA8FC;
-    if (enabled) {
-        mem_w8(text + kSemi, 1);
-        mem_w16(text + kClutY, 21);
-        mem_w8(mem_r32(0x80112E00u) + kBlend, 2);
-    } else {
-        mem_w16(text + kClutY, 19);
-        mem_w8(text + kSemi, 0);
-    }
-    const u32 current = mem_r32(0x80112E00u), textureY = mem_r16(current + 0xA8F6);
-    const u32 page = ((mem_r8(current + kBlend) & 3u) << 5) | ((textureY & 0x100u) >> 4)
-                     | ((mem_r16(current + 0xA8F4) & 0x3FFu) >> 6) | ((textureY & 0x200u) << 2);
-    const u32 clutX = (mem_r16(current + kClutX) >> 4) & 63u;
-    mem_w16(current + 0xA8EC, page);
-    mem_w16(current + 0xA8EE, (mem_r16(current + kClutY) << 6) | clutX);
-    return clutX;
-}

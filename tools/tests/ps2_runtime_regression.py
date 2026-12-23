@@ -83,170 +83,17 @@ def main():
     hooks = source("runtime/src/gpu/gpu_hooks.c")
     native = source("runtime/src/gs/gs_native.c")
     gpu = source("runtime/src/gpu.c")
-    expire = next(line for line in gpu.splitlines() if "!--s_np[k].lists" in line)
+    expire = next(line for line in hooks.splitlines() if "!--s_np[k].lists" in line)
     include = "#include <stdint.h>\n#include <assert.h>\n#include <stdlib.h>\n#include <string.h>\n"
     with tempfile.TemporaryDirectory() as tmp:
         if sys.platform.startswith("linux"):
-            exe = Path(tmp) / "render_commands"
-            subprocess.run(cc + ["-std=gnu11", "-O2", "-fno-strict-aliasing", "-ffunction-sections",
-                "-fdata-sections", "-DAC3_NATIVE_PS2", "-Igame", "-Igame/include", "-Iruntime/include",
-                "tools/tests/render_commands.c", "runtime/src/gpu_raster.c", "game/platform/ps2/gpu.c", "-Wl,--gc-sections",
-                "-o", str(exe)],cwd=ROOT,check=True)
-            subprocess.run([str(exe)],check=True,timeout=30)
             exe = Path(tmp) / "render_list"
             subprocess.run(cc + ["-std=gnu11", "-O2", "-fno-strict-aliasing", "-ffunction-sections",
                 "-fdata-sections", "-DAC3_NATIVE_PS2", "-Igame", "-Igame/include", "-Iruntime/include",
                 "tools/tests/render_list.c", "runtime/src/gpu_raster.c", "game/logic/draw_records.c", "game/core/mem.c",
+                "game/platform/ps2/gpu.c",
                 "-Wl,--gc-sections", "-lm", "-o", str(exe)],cwd=ROOT,check=True)
             subprocess.run([str(exe)],check=True,timeout=120)
-        run(cc,tmp,"order",include + source("game/include/ac3/gs_rec.h") + r"""
-static uint32_t g_ordered_changed;
-""" + region(gpu,"/* The guest holds a replayable mirror", "/* Brent cycle detection") + r"""
-int main(void){
-    uint32_t ram[4096]={0}, order[GS_ORDER_MAX];
-    for(uint32_t n=2;n<=GS_ORDER_MAX;n++){
-        for(unsigned j=0;j<n;j++)order[j]=0x80000100+20*(n-j);
-        for(unsigned j=0;j<n;j++)ram[(order[j]&0xffff)/4]=0x03000000|(j+1<n?order[j+1]&0xffffff:0xffffff);
-        display_ordered_run(order,n);
-        ram[(order[0]&0xffff)/4+1]=99;
-        assert(ordered_match(ram,order[0])->count==n);
-        ram[(order[n-1]&0xffff)/4]^=4;
-        assert(ordered_match(ram,order[0])->at[n-1]==(order[n-1]&0xffffff));
-        ram[(order[n-2]&0xffff)/4]^=4;
-        assert(!ordered_match(ram,order[0]));
-    }
-    assert(g_ordered_changed==GS_ORDER_MAX-1);
-}
-""")
-        run(cc, tmp, "dma_cycle", include
-            + region(gpu, "/* Brent cycle detection", "static void gpu_dma_linked_list_impl") + r"""
-int main(void) {
-    WalkGuard g={0x10000,1,0};
-    for (unsigned i=1;i<=4096;i++) assert(!walk_repeat(&g,0x10000-4*i));
-    for (unsigned period=1;period<=512;period++) {
-        WalkGuard cycle={0x100,1,0};
-        unsigned n=0;
-        while (!walk_repeat(&cycle,0x1000+4*(n%period))) {
-            ++n;
-            assert(n<=4*period);
-        }
-    }
-}
-""")
-        run(cc, tmp, "transfer", include + source("game/include/ac3/gs_rec.h") + r"""
-#define GRW_N 256
-#define LD_PIX 16384
-static uint32_t s_grw[GRW_N], g_gpu_cmd_addr, g_prof_gp0;
-static uint32_t s_cmd_len, s_polyline, s_xfer, s_px, s_uy, s_h;
-static uint16_t s_ld[LD_PIX];
-static uint32_t received[256], words, flushes, copies, fills;
-static void gp0(uint32_t w) { received[words++]=w; }
-static void begin_image(uint32_t op,uint32_t dst,uint32_t size) {
-    assert(op==0xa0 && dst==42);
-    s_h=size>>16; s_xfer=1;
-}
-static void ld_flush(void) { assert(s_uy==s_h && !s_xfer); ++flushes; }
-static void copy_region(uint32_t src,uint32_t dst,uint32_t size) {
-    assert(src==31 && dst==42 && size==0x10003); ++copies;
-}
-static void fill_region(uint32_t rgb,uint32_t dst,uint32_t size) {
-    assert(rgb==123 && dst==42 && size==0x10003); ++fills;
-}
-"""
-        + region(hooks, "const uint32_t *gr_words_at(", "static void draw_records(")
-        + region(gpu, "static void upload_inline(", "uint32_t g_live_upload")
-        + region(gpu, "uint32_t g_transfer_direct", "/* one-texel rectangles") + r"""
-int main(void) {
-    GsRec r={.kind=GR_UPLOAD,.transfer={123,31,42,0x10003,254}};
-    s_grw[254]=0x12345678; s_grw[255]=0xdeadbeef;
-    draw_transfer(&r);
-    assert(flushes==1 && s_px==3 && !s_ld[3] && s_ld[2]==0xbeef);
-    s_cmd_len=1;
-    draw_transfer(&r);
-    assert(words==5 && received[0]==0xa0000000 && received[1]==42 &&
-           received[2]==0x10003 && received[4]==0xdeadbeef);
-    s_cmd_len=0; r.transfer.at=255;
-    draw_transfer(&r);
-    assert(g_transfer_lost==1 && flushes==1);
-    r.kind=GR_COPY; draw_transfer(&r);
-    r.kind=GR_FILL; draw_transfer(&r);
-    assert(fills==1 && copies==1 && g_transfer_direct==3 && g_prof_gp0==12);
-}
-""")
-
-        # Exercise the actual inner DMA loop across the 2 MiB wrap point.
-        run(cc, tmp, "borrow", include + source("game/include/ac3/gs_rec.h") + r"""
-#define AC3_GS 1
-#define AC3_NATIVE_PS2 1
-static uint32_t ram[0x80000], s_cmd[16], seen[16], g_render_route[6];
-static uint32_t g_gpu_cmd_addr, g_prof_gp0, packet, g_ordered_state;
-int g_ordered_queue=1, g_native_images;
-#define LD_PIX 16384
-static uint32_t g_live_upload, g_live_single, g_live_stream;
-static void upload_inline(uint32_t xy,uint32_t wh,const uint32_t *p,uint32_t pixels){abort();}
-static int words;
-static void trace_cmd(void) {}
-static void apply_draw_state(GsDrawState s) {
-    assert(!words);
-    seen[words++]=gs_state_word(s);
-}
-static uint32_t s_pl_c,s_pl_xy,s_pl_semi,g_ordered_lines,segments;
-#define LINE(r,a,b,c,d,e,f) do { assert((b)==(d)-1-(e)); ++segments; } while(0)
-static int s_cmd_len,s_cmd_need,s_polyline,s_xfer,g_direct_packets;
-""" + region(gpu, "static int gp0_length(", "\n}") + r"""
-}
-static void exec_gp0_impl(const uint32_t *p){
-    assert(g_gpu_cmd_addr==packet);
-    assert(!words);
-    words=gp0_length(*p);
-    memcpy(seen,p,words*sizeof *p);
-}
-static void submit_draw(const uint32_t *p,uint32_t op){
-    if ((op&0xe8)==0x48){s_pl_xy=p[(op&16)?3:2]; ++segments;return;}
-    assert(op==(*p>>24) && (op>=32 && op<128));
-    exec_gp0_impl(p);
-}
-""" + region(gpu, "static inline uint32_t ordered_line(", "static void walk_packet(") + r"""
-static void exec_gp0(void){exec_gp0_impl(s_cmd);}
-static void gp0(uint32_t w){assert(words<16);s_cmd_len++;seen[words++]=w;}
-static void dispatch(uint32_t addr,uint32_t n){
-""" + region(gpu[gpu.index("static void walk_packet("):], "    for (uint32_t i = 1; i <= n; )", "\n}") + r"""
-}
-int main(void){
-    for(unsigned g=0;g<2;g++){
-        unsigned op=g?0x5e:0x4a, n=g?9:6;
-        ram[0]=op<<24;
-        for(unsigned i=1;i<n;i++)ram[i]=i;
-        ram[n-1]=0x55555555;
-        segments=0;
-        assert(!ordered_line(ram,n-1,op) && !segments);
-        g_direct_packets=1;
-        dispatch(0x1ffffc,n);
-        assert(segments==3 && !s_polyline && !s_cmd_len);
-        if(g){ram[5]=0x55555555; assert(!ordered_line(ram,n,op));}
-    }
-    for(unsigned op=0;op<=0xe6;++op){
-        if((op>2 && op<32) || (op>=0xa0 && op<=0xe0))continue;
-        if((op&0xe8)==0x48)continue;
-        int len=gp0_length(op<<24);
-        for(unsigned start=0x7fff4;start<=0x80000;++start){
-            for(int n=1;n<=len;n++)for(int direct=0;direct<=1;direct++){
-                uint32_t expected[16]={op<<24};
-                for(int i=1;i<n;i++)expected[i]=i*1234567;
-                for(int i=0;i<n;i++)ram[(start+i)&0x7ffff]=expected[i];
-                packet=start*4;
-                s_cmd_len=words=g_prof_gp0=g_render_route[0]=g_render_route[5]=0;
-                g_direct_packets=direct;
-                dispatch(packet-4,n);
-                assert(!g_gpu_cmd_addr && words==n && !memcmp(seen,expected,n*4));
-                int borrowed=direct && n==len && (start&0x7ffff)+n<=0x80000;
-                assert(g_render_route[0]==borrowed && g_render_route[5]==borrowed*n);
-                assert(g_prof_gp0==(n==len?n:0));
-            }
-        }
-    }
-}
-""")
         tris = source("runtime/src/gs/gs_vu1.c")
         run(cc, tmp, "vu_model", include + r"""
 #define VU_BATCH_MAX 144
@@ -351,17 +198,16 @@ int main(void) {
 #define rt_fatal(...) abort()
 #define rt_log(...) ((void)0)
 typedef struct { uint8_t n,frac[4],fvalid,fade,band; uint32_t w[12]; int32_t depth; uint16_t vz[4],next,slot; } NativePoly;
-static uint32_t ram_words[0x80000];
-static uint8_t *g_ram = (uint8_t *)ram_words;
 typedef struct { int n; } VutMaterials;
 typedef int VutQuad;
 typedef int RasterState;
 static RasterState s_rs;
-static int s_hooks, s_world_z, s_fade;
+static int s_world_z, s_fade;
 #define WALK_TRACE(...) ((void)0)
-/* (no draw list: the guest table's way, gpu/draw_list.c) */
-static uint16_t *dl_polys(uint32_t ot, uint32_t slot) { return 0; }
-static uint16_t *dl_table_polys(uint32_t node) { return 0; }
+/* (what the entry or the aircraft's table holds, gpu/draw_list.c) */
+static uint16_t item_polys, *entry_item, *table_node;
+static uint16_t *dl_polys(uint32_t ot, uint32_t slot) { return entry_item; }
+static uint16_t *dl_table_polys(uint32_t node) { return table_node; }
 static void dl_slot_used(uint32_t ot, uint32_t slot) {}
 """
         + region(hooks, "#define NP_INITIAL", "/* ---- VU1 terrain ----")
@@ -414,8 +260,6 @@ int main(void)
     uint32_t w[12] = {0};
     uint16_t frac[4] = {0};
     NativePool *p = &s_np[0];
-    for (uint32_t base = 0x1000; base <= 0x3000; base += 0x1000)       /* empty tables: entry k links to k - 1 */
-        for (uint32_t k = 1; k < 64; k++) ram_words[(base >> 2) + k] = base + 4 * (k - 1);
     display_native_poly(0x1000, 42, w, 12, frac, 0, 0, 0, 0);
     gsb_native_polys(0, p->p, p->head[42], p->done);
     assert(emitted == 1);
@@ -427,65 +271,33 @@ int main(void)
     display_native_poly(0x3000, 42, w, 12, frac, 0, 0, 0, 0);
     gsb_native_polys(0, p->p, p->head[42], p->done);
     assert(emitted == 2);
-    /* an entry with a packet of the game's already: drawn when the walk reaches that packet */
-    ram_words[(0x3000 >> 2) + 43] = 0x5000;
+    /* an entry with an item already: before that */
+    entry_item = &item_polys;
     display_native_poly(0x3000, 43, w, 12, frac, 0, 0, 0, 0);
-    assert(p->head[43] == 0);
-    uint16_t *k = key_link(p, 0x5000);
-    assert(k && *k && p->p[*k - 1].slot == 43);
-    gsb_native_polys(0, p->p, *k, p->done);
+    assert(p->head[43] == 0 && item_polys && p->p[item_polys - 1].slot == 43);
+    gsb_native_polys(0, p->p, item_polys, p->done);
     assert(emitted == 3);
-    s_walk_pl = &s_np[1];
-    key_node(0x5000);
-    key_flush_world();
-    assert(*k && emitted == 3);
-    s_walk_pl = p;
-    key_node(0x5000);                     /* (the walk there: the list emptied) */
-    assert(*k == 0 && !p->pending);
-    /* Include zero, the largest guest key, duplicate nodes, and tag wrap. */
-    for (unsigned j=0;j<520;j++) {
-        p->drawn=1;
-        p=pool_for(0x3000);
-        assert(!p->pending && !p->head[42] && !p->head[4095]);
-        display_native_local(0x3000,42,0,w,12,frac,0,0);
-        display_native_local(0x3000,42,0,w,12,frac,0,0);
-        display_native_local(0x3000,42,0xffffff,w,12,frac,0,0);
-        assert(p->pending==2 && p->nkey==2);
-        key_node(0);
-        assert(p->pending==1 && !*key_link(p,0));
-        if (j&1) key_flush_world();
-        assert(p->pending==(!(j&1)));
-        native_add(p,4095,w,12,frac,0,0,0,0,&p->head[4095]);
-        assert(p->head[4095]);
+    /* an aircraft's: at its table's node, or, when that has no room, the world's entry */
+    uint16_t node_polys = 0;
+    table_node = &node_polys;
+    display_native_local(0x3000, 44, 0x5000, w, 12, frac, 0, 0);
+    display_native_local(0x3000, 44, 0x5000, w, 12, frac, 0, 0);
+    assert(!p->head[44] && node_polys && p->p[node_polys - 1].next == node_polys - 1);
+    table_node = 0;
+    display_native_local(0x3000, 44, 0x5000, w, 12, frac, 0, 0);
+    assert(p->head[44] && p->head[44] != node_polys);
+    for (unsigned j = 0; j < 520; j++) {                 /* (a pool emptied for a new picture keeps nothing) */
+        p->drawn = 1;
+        p = pool_for(0x3000);
+        assert(!p->count && !p->head[42] && !p->head[44] && !p->head[4095]);
+        display_native_local(0x3000, 42, 0, w, 12, frac, 0, 0);
+        native_add(p, 4095, w, 12, frac, 0, 0, 0, 0, &p->head[4095]);
+        assert(p->count == 2 && p->head[42] && p->head[4095]);
     }
 }
 """)
 
         display = source("game/flow/display.c")
-        run(cc, tmp, "reverse_links", include + r"""
-typedef uint32_t u32;
-typedef uint64_t u64;
-#define OT_TERMINATOR 0xFFFFFFu
-#define LINK_MASK 0xFFFFFFu
-#define LIBGPU_OT_TAIL 0x80000010u
-#define LIBGPU_OT_TAIL_NEXT 0x80000020u
-static _Alignas(16) uint8_t g_mem_ram[32768];
-static int mem_in_kseg0_ram(u32 a,u32 n){return (a-0x80000000u)+n<=sizeof g_mem_ram;}
-static void mem_w32(u32 a,u32 x){memcpy(g_mem_ram+(a&0x7fff),&x,4);}
-""" + display[display.index("void gpu_clear_otag_r("):] + r"""
-int main(void){
-    for(int align=0;align<4;align++){
-        for(unsigned n=0;n<=4096;n+=n<64?1:63){
-            u32 base=256+4*align, *p=(u32*)(g_mem_ram+base);
-            memset(g_mem_ram,0x55,sizeof g_mem_ram);
-            gpu_clear_otag_r(0x80000000u+base,n);
-            assert(p[-1]==0x55555555 && p[n]==0x55555555);
-            if(n)assert(*p==16);
-            for(unsigned i=1;i<n;i++)assert(p[i]==base+4*(i-1));
-        }
-    }
-}
-""")
         run(cc, tmp, "world_order", include + r"""
 #define DBG_TRACE(...) ((void)0)
 #define ZONE(x) ((void)0)
@@ -2538,6 +2350,7 @@ int main(void){
 """)
         run(cc, tmp, "picture_dma", include + r"""
 #define PKT_QW 32
+#define image_check() ((void)0)
 #define ZONE(z) ((void)0)
 #define DMA_CHANNEL_VIF1 1
 #define DMA_FLAG_TRANSFERTAG 1

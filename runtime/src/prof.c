@@ -13,7 +13,7 @@ uint32_t prof_now(void) { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts
 #endif
 
 static uint64_t s_acc[PROF_COUNT];
-uint32_t g_prof_gp0, g_gs_readbacks;
+uint32_t g_gs_readbacks;
 static uint32_t s_frame_start, s_frames;
 static uint64_t s_total;
 
@@ -28,9 +28,9 @@ void prof_frame(void)
     const uint64_t other = s_total - s_acc[PROF_RASTER] - s_acc[PROF_PRESENT] - s_acc[PROF_VSYNC_WAIT]
                          - s_acc[PROF_MDEC] - s_acc[PROF_UPLOAD] - s_acc[PROF_GSB] - s_acc[PROF_SPU];
     #define MS(i) ((unsigned)(s_acc[i] / TICKS_PER_MS))
-    rt_log("prof: 60 frames in %u ms | game %u raster %u present %u vsync-wait %u mdec %u upload %u gs-build %u spu %u (ms) | per frame: %lu gp0 words, %lu GS tile readbacks\n",
+    rt_log("prof: 60 frames in %u ms | game %u raster %u present %u vsync-wait %u mdec %u upload %u gs-build %u spu %u (ms) | per frame: %lu GS tile readbacks\n",
            (unsigned)(s_total / TICKS_PER_MS), (unsigned)(other / TICKS_PER_MS), MS(PROF_RASTER), MS(PROF_PRESENT), MS(PROF_VSYNC_WAIT),
-           MS(PROF_MDEC), MS(PROF_UPLOAD), MS(PROF_GSB), MS(PROF_SPU), (unsigned long)(g_prof_gp0 / 60), (unsigned long)(g_gs_readbacks / 60));
+           MS(PROF_MDEC), MS(PROF_UPLOAD), MS(PROF_GSB), MS(PROF_SPU), (unsigned long)(g_gs_readbacks / 60));
     #undef MS
 #ifdef AC3_TEST_SCRIPT
     extern uint32_t g_gs_run_hits __attribute__((weak)), g_gs_run_misses __attribute__((weak));
@@ -41,7 +41,7 @@ void prof_frame(void)
         g_gs_run_hits = g_gs_run_misses = g_gs_clut_loads = g_gs_clut_slow = 0;
     }
 #endif
-    g_prof_gp0 = g_gs_readbacks = 0;
+    g_gs_readbacks = 0;
     s_total = 0;
     for (int i = 0; i < PROF_COUNT; i++) s_acc[i] = 0;
 }

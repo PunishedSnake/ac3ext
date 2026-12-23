@@ -84,7 +84,7 @@ u32 o2_text_glyph(u32 character)
     mem_w8(packet + 7, 0x2C);
     mem_w8(packet + 7, mem_r8(mem_r32(K_TEXT) + K_BLEND) ? 0x2E : 0x2C);
     const u32 table = mem_r32(mem_r32(K_TEXT) + K_ORDERING_TABLE);
-    mem_w32(packet, mem_r32(table) | 0x09000000u);
+    mem_w32(packet, 0x09000000u);
     ot_link(table, packet);
 
     const u32 current = mem_r32(K_TEXT);
@@ -175,7 +175,7 @@ u32 o2_text_sprite_glyph(u32 character)
     const u32 command = mem_r8(packet + 7);
     mem_w8(packet + 7, mem_r8(mem_r32(K_TEXT) + K_BLEND) ? command | 2u : command & ~2u);
     current = mem_r32(K_TEXT);
-    mem_w32(packet, mem_r32(mem_r32(current + K_ORDERING_TABLE)) | 0x04000000u);
+    mem_w32(packet, 0x04000000u);
     ot_link(mem_r32(current + K_ORDERING_TABLE), packet);
     current = mem_r32(K_TEXT);
     const u32 advance = mem_r8(current + K_VARIABLE_WIDTH)
@@ -197,10 +197,7 @@ u32 o2_text_sprite_string(u32 source)
         mem_w32(FRAME_AT(frame, 16), 0);
         set_draw_mode(mem_r32(mem_r32(K_TEXT) + kModeCursor), 0, 0, texturePage, 0);
         const u32 text = mem_r32(K_TEXT), packet = mem_r32(text + kModeCursor);
-        u32 ot = mem_r32(text + K_ORDERING_TABLE);
-        mem_w32(packet, (mem_r32(packet) & 0xFF000000u) | (mem_r32(ot) & 0xFFFFFFu));
-        ot = mem_r32(text + K_ORDERING_TABLE);
-        ot_link(ot, mem_r32(text + kModeCursor));
+        ot_link(mem_r32(text + K_ORDERING_TABLE), packet);
         const u32 next = mem_r32(text + kModeCursor) + 12;
         mem_w32(text + kModeCursor, next);
         return next;

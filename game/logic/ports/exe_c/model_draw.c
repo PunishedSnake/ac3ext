@@ -75,12 +75,6 @@ static void project_checked(u32 stream, u32 work, bool prefetch, s32 remaining)
     } while (remaining > 0);
 }
 
-void model_project_vertices(u32 stream, u32 work, bool prefetch)
-{
-    const int count = model_count(stream);
-    if (count) project_checked(stream, work, prefetch, count);
-}
-
 /* 80062BD4 */
 u32 draw_submeshes(u32 entries, u32 work)
 {
@@ -112,14 +106,11 @@ u32 draw_aircraft_models(u32 entries, u32 work)
         if (((s32)(scale)) < 0) return scale;
         const u32 localTable = mem_r32(work + 4);
         mem_w32(work + 4, localTable + 156);
-        const int listed = display_table_open(localTable);   /* (gpu/draw_list.c) */
-        if (!listed) gpu_clear_otag_r(localTable, 39);
+        draw_table_open(localTable, 39);
         const u32 depth = mem_r32(entry + 84);
         mem_w16(work + 1014, depth);
         if (depth - 31u < 0x77D9u) {
-            const u32 worldEntry = mem_r32(work) + 4 * (depth >> 3);
-            if (!listed) ot_link_chain(worldEntry, localTable + 152, localTable);
-            else display_table_link(worldEntry, localTable);
+            display_link_table(mem_r32(work) + 4 * (depth >> 3), localTable);
         }
         mem_w32(work + 1016, localTable + 76);
         mem_w32(work + 12, mem_r32(entry));

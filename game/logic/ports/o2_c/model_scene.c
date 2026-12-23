@@ -106,16 +106,3 @@ u32 o2_hangar_points_visible(u32 points)
     return visible ? 1 : 0;
 }
 
-/* 8010417C */
-u32 o2_aircraft_height_sample(u32 x, u32 y, u32 corner)
-{
-    
-    const s32 selectedCorner = ((s16)(corner));
-    if (selectedCorner == 1 || selectedCorner == 3) ++x;
-    if (selectedCorner == 2 || selectedCorner == 3) ++y;
-    const s32 gridX = ((s16)(x)), gridY = ((s16)(y));
-    const s32 pixel = gridX + 258 * (gridY + 128) + 128;
-    const s32 byteOffset = ((s16)(pixel / 2));
-    const u32 packed = mem_r8(mem_r32(K_HEIGHT_MAP) + ((u32)(byteOffset)));
-    return ((packed >> ((x & 1u) * 4)) & 15u) * 128;
-}

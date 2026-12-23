@@ -328,9 +328,8 @@ u32 o2_op(u32 op, u32 a, u32 ot, u32 e, u32 inheritedScale)
         return p;
     }
     void head(u32 p, u32 len) {
-        const u32 slot = o2_op_slot(ot);
-        mem_w32(p, mem_r32(slot) | (len << 24));
-        mem_w32(o2_op_slot(ot), p & 0x00FFFFFFu);
+        mem_w32(p, len << 24);
+        ot_link(o2_op_slot(ot), p);
     }
     void rect_in(u32 x, u32 wh) {
         const u32 q = mem_r32(K_SCR);

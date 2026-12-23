@@ -538,18 +538,6 @@ void bullets_replay(void)
     bullet_replay_update();
 }
 
-/* 80082504 */
-void debris_burst(u32 pos, u32 vel, u32 flags, u32 kind)
-{
-    
-    GUEST_FRAME(f, 0x28);
-    if (flags & 1u) return;
-    const u32 r = record_motion(4, 5, pos, vel);
-    mem_w8(r + 2, flags);
-    mem_w32(r, (mem_r32(r) & 0xFFFF01FFu) | ((kind & 0x7Fu) << 9));
-    debris_burst_fx(pos, vel, kind);
-}
-
 /* 800822A4 */
 void debris_burst_fx(u32 pos, u32 vel, u32 kind)
 {

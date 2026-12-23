@@ -145,11 +145,3 @@ u32 o2_sequence_markers(u32 packet)
     return packet;
 }
 
-/* 800F5A88 */
-u32 o2_sequence_stage_label(u32 extraArg2, u32 extraArg3)
-{
-    
-    GUEST_FRAME(frame, 24);
-    o2_text_at(10, 330);
-    return o2_text_printf(0x800CD160u, mem_r8(mem_r32(0x80112E04u)), extraArg2, extraArg3);
-}

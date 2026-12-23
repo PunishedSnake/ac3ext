@@ -53,17 +53,6 @@ u32 o2_brief_release(void)
     return heap_set(briefing);
 }
 
-/* 800F60A4 */
-u32 o2_pilot_progress_clear(void)
-{
-    
-    const u32 pilot = mem_r32(G_SCENE) + 0x95C;
-    const u32 kLongProgress = 0x43C, kShortProgress = 0x3EC;
-    for (u32 count = 180; count; --count) mem_w8(pilot + kLongProgress + count - 1, 0);
-    for (u32 count = 80; count; --count) mem_w8(pilot + kShortProgress + count - 1, 0);
-    return pilot - 1;
-}
-
 /* 800FDF38 */
 u32 o2_cinematic_ready(void)
 {

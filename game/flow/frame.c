@@ -94,8 +94,6 @@ static inline uint32_t submit_picture(void)
     psx_put_disp_env(mem_r32(buffer + DISPLAY_BUFFER_DISPENV));
     {
         const u32 drawenv = mem_r32(buffer + DISPLAY_BUFFER_DRAWENV);
-        display_build_draw_env_packet(drawenv);
-        mem_w32(drawenv + 28, mem_r32(drawenv + 28) | 0x00FFFFFFu);  /* DR_ENV tag: end of list */
         psx_put_draw_env(drawenv);
     }
 #ifdef AC3_NATIVE_PS2
@@ -104,7 +102,7 @@ static inline uint32_t submit_picture(void)
     const uint32_t boundary = 0;
 #endif
     if (!(mem_r32(sc + SCENE_FLAGS) & SCENE_FLAG_NO_DRAW))
-        psx_draw_otag(buffer + DISPLAY_BUFFER_OT + 8);
+        psx_draw_table(buffer + DISPLAY_BUFFER_OT + 8);
     return boundary;
 }
 
@@ -190,11 +188,7 @@ u32 main_loop_step(u32 result)
     scene_apply_phase_result(result);
     g_ac3.sp += MAIN_FRAME_SIZE;
     kcd_pump();
-    {
-        const u32 sc = scene();
-        mem_w32(sc + SCENE_PACKET_CURSOR,
-                display_add_overlay_sprites(mem_r32(sc + SCENE_OT_FRONT), mem_r32(sc + SCENE_PACKET_CURSOR)));
-    }
+    display_add_overlay_sprites(mem_r32(scene() + SCENE_OT_FRONT));
     mem_w32(scene() + SCENE_RCNT_START, psx_get_rcnt(RCNT_SYSTEM));
     mem_w32(scene() + SCENE_RCNT_START2, psx_get_rcnt(RCNT_SYSTEM));
     psx_vsync(display_vsync_interval());

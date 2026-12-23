@@ -29,7 +29,8 @@ FILE *storage_open_mode(const char *name, const char *mode);
 void rt_log(const char *fmt, ...);
 void ps2_pad_poll(u32 field, struct psx_pad pads[2]);
 int disc_open_language(const char *delta_path);
-void gpu_write(u32 port, u32 value);
+#include "logic/draw.h"
+void gpu_display_mode(u32 mode), gpu_display_start(u32 x, u32 y), gpu_display_on(int on);
 void gpu_vblank(void);
 
 #define MAX_LANGUAGES 16
@@ -85,16 +86,13 @@ static const u8 k_glyphs[][7] = {
     {0x0E,0x11,0x01,0x02,0x04,0x00,0x04},
 };
 
-/* The menu is drawn as a PS1 screen through the GPU front end (and so the GS
- * backend, at 2x): flat rectangles, one per lit run of a glyph row. */
-static void gp0(u32 w) { gpu_write(0, w); }
+/* The menu is drawn as a 320x240 screen by the game's own renderer (at 2x):
+ * flat rectangles, one per lit run of a glyph row. */
 static u32 bgr(u32 rgb) { return (rgb >> 16 & 0xFF) | (rgb & 0xFF00) | (rgb & 0xFF) << 16; }
 
 static void rect(int x, int y, int w, int h, u32 rgb)
 {
-    gp0(0x60000000u | bgr(rgb));
-    gp0((u32)y << 16 | (u32)x);
-    gp0((u32)h << 16 | (u32)w);
+    dr_rect(0x60000000u | bgr(rgb), dr_pt((u32)x, (u32)y), (u32)h << 16 | (u32)w);
 }
 
 /* Text at (x, y) with each dot s x s pixels; returns the width. */
@@ -126,12 +124,10 @@ static u16 pad_now(u32 field)
 
 static int boot_menu(int current)
 {
-    gpu_write(4, 0x08000001u);                 /* 320x240 */
-    gpu_write(4, 0x05000000u);                 /* display from (0, 0) */
-    gpu_write(4, 0x03000000u);                 /* display on */
-    gp0(0xE3000000u);                          /* drawing area (0,0)-(319,239), no offset */
-    gp0(0xE4000000u | 239u << 10 | 319u);
-    gp0(0xE5000000u);
+    gpu_display_mode(1);                       /* 320x240 */
+    gpu_display_start(0, 0);
+    gpu_display_on(1);
+    const GsDrawEnv screen = { .w = 320, .h = 240, .clear = 1 };
     const u32 white = 0xD8D8D8, dim = 0x707070, accent = 0xF08818, bar = 0x3A1C06;
     const int left = 40, top = 92, step = 20;
     u16 last = 0xFFFF;                         /* ignore buttons held at boot */
@@ -144,9 +140,8 @@ static int boot_menu(int current)
         if (hit & (PAD_CROSS | PAD_CIRCLE | PAD_START)) break;
 
         if (choice != painted) {
-            gp0(0x02000000u);                      /* clear */
-            gp0(0);
-            gp0(240u << 16 | 320u);
+            gpu_draw_env(&screen);
+            const u32 run = gr_pos();
             text(left, 32, "ACE COMBAT 3: ELECTROSPHERE", dim, 1);
             text(left, 46, "RE-SUBLIMATION", accent, 2);
             rect(left - 6, top - 4 + step * choice, 320 - 2 * (left - 6), 15, bar);
@@ -154,13 +149,12 @@ static int boot_menu(int current)
             for (int i = 0; i < s_count; i++)
                 text(left + 4, top + step * i, s_lang[i].name, i == choice ? accent : white, 1);
             text(left, 212, "UP/DOWN: LANGUAGE   O/X/START: PLAY", dim, 1);
+            gpu_draw_now(run);
             painted = choice;
         }
         gpu_vblank();                          /* shows the frame (and waits for the TV) */
     }
-    gp0(0x02000000u);                          /* leave a black screen */
-    gp0(0);
-    gp0(240u << 16 | 320u);
+    gpu_draw_env(&screen);                     /* leave a black screen */
     gpu_vblank();
     return choice;
 }

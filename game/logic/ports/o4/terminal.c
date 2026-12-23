@@ -126,19 +126,6 @@ u32 o4_text_backspace(void)
     return o4_cursor_back();
 }
 
-/* 800CE070 */
-u32 o4_text_locate(s32 col, s32 row)
-{
-    
-    if (col < 0) col = 0;
-    if (col >= ((s32)(K_COLUMNS))) col = K_COLUMNS - 1;
-    if (row < 0) row = 0;
-    if (row >= ((s32)(K_ROWS))) row = K_ROWS - 1;
-    mem_w8(mem_r32(K_STATE) + K_CURSOR_X, ((u32)(col)));
-    mem_w8(mem_r32(K_STATE) + K_CURSOR_Y, ((u32)(row)));
-    return mem_r32(K_STATE);
-}
-
 /* 800CE0C0 */
 u32 o4_text_control(u32 c)
 {
@@ -240,7 +227,7 @@ u32 o4_draw_text(u32 ot, u32 p, s32 x0, s32 y0, u32 color)
         mem_w32(p + 16, K_GLYPH_SIZE);
         mem_w16(p + 8, ((u32)(x)));
         mem_w16(p + 10, ((u32)(y)));
-        mem_w32(p, mem_r32(ot) | 0x04000000u);
+        mem_w32(p, 0x04000000u);
         ot_link(ot, p);
         p += 20;
     }

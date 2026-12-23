@@ -17,13 +17,6 @@ static s32 scaledShort(s32 value, s32 scale)
     return wrap_mul(value, scale) / 4096;
 }
 
-/* 8005B648 */
-void mission_status_clear(void)
-{
-    
-    mem_w8(0x800BD05Cu, 0);
-}
-
 /* 8005EAB8 */
 /* VIEW DISTANCE (option) moves the terrain's fog out with the far mesh: the
  * fog bands start a quarter farther and end 4x, 8x or 16x as far (at the
@@ -80,26 +73,6 @@ u32 terrain_draw_modes(u32 orderTable, u32 packets)
         packets = dr_link(orderTable + 4u * ((u32)(mem_r16s(indices + 2 * i))), run, packets);
     }
     return packets;
-}
-
-/* 8006AF58 */
-u32 weapon_queue_request(u32 first, u32 second, u32 third)
-{
-    
-    const u32 work = mem_r32(K_WEAPON_WORK);
-    const s32 count = mem_r32s(work + 0x154C);
-    if (count >= 8) return 0;
-    u32 word = 0;
-    while (word < 4 && mem_r32(work + 0x33D0 + 4 * word) == 0xFFFFFFFFu) ++word;
-    if (word == 4) return 0;
-    const u32 bitmap = work + 0x33D0 + 4 * word;
-    const u32 bit = ((u32)(AC3_CTO32(mem_r32(bitmap))));
-    mem_w32(bitmap, mem_r32(bitmap) | (1u << bit));
-    mem_w32(work + 0x154C, ((u32)(count)) + 1);
-    const u32 request = work + 0x1550 + 16u * ((u32)(count));
-    mem_w16(request, 32 * word + bit); mem_w16(request + 2, 0);
-    mem_w32(request + 4, first); mem_w32(request + 8, second); mem_w32(request + 12, third);
-    return 1;
 }
 
 /* 8006D078 */

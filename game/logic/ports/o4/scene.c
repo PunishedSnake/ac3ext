@@ -44,122 +44,13 @@
 
 static void link_new(u32 ot, u32 p, u32 words)
 {
-    mem_w32(p, mem_r32(ot) | (words << 24));
-    mem_w32(ot, p & K_TAG);
+    mem_w32(p, words << 24);
+    ot_link(ot, p);
 }
 
 static void link_sized(u32 ot, u32 p)
 {
-    mem_w32(p, (mem_r32(p) & ~K_TAG) | (mem_r32(ot) & K_TAG));
-    mem_w32(ot, (mem_r32(ot) & ~K_TAG) | (p & K_TAG));
-}
-
-/* 800CD734 */
-u32 o4_music_init(void)
-{
-    
-    GUEST_FRAME(frame, 24);
-    const u32 state = mem_alloc(24);
-    mem_w32(state + 12, 0x3FFF);
-    mem_w32(state + 4, 0);
-    mem_w32(state + 8, 0);
-    mem_w32(state, 0);
-    mem_w32(state + 16, 0xFF);
-    mem_w32(state + 20, 0);
-    mem_w32(0x800D1518u, state);
-    return state;
-}
-
-/* 800CD780 */
-u32 o4_music_update(void)
-{
-    
-    GUEST_FRAME(frame, 0x50);
-    
-    u32 state(void) { return mem_r32(0x800D1518u); }
-    
-    u32 pad(u32 offset) { return mem_r32(mem_r32(G_SCENE) + offset); }
-    const u32 kHeld = 0x128, kPressed = 0x12C, kRepeat = 0x130;
-    const u32 kTracks = 0x800CF2B0u;
-    if (pad(kRepeat) & 4) mem_w32(state() + 8, mem_r32(state() + 8) - 1);
-    if (pad(kRepeat) & 8) mem_w32(state() + 8, mem_r32(state() + 8) + 1);
-    s32 volume = mem_r32s(state() + 0xC);
-    if (pad(kHeld) & 1) volume += 0x80;
-    if (pad(kHeld) & 2) volume -= 0x80;
-    s32 stream = ((s32)(req_volume()));
-    if (pad(kHeld) & 0x100) --stream;
-    if (pad(kHeld) & 0x200) ++stream;
-    u32 mono = req_stereo();
-    if (pad(kPressed) & 0x800) mono ^= 1;
-    u32 command = 0;
-    if (pad(kPressed) & 0x10) command = (mem_r32(state()) & 1) ? 2 : 1;
-    if ((pad(kPressed) & 0x80) && (mem_r32(state()) & 1)) command = 3;
-    const u32 pending = cd_pending(1);
-    if (!pending && (mem_r32(state()) & 1)) mem_w32(state() + 8, mem_r32(state() + 8) + 1);
-    if (mem_r32s(state() + 8) < 0) mem_w32(state() + 8, 33);
-    if (mem_r32s(state() + 8) >= 34) mem_w32(state() + 8, 0);
-    volume = AC3_CLAMP(volume, 0, 0x7FFF);
-    if (((u32)(volume)) != mem_r32(state() + 0xC)) {
-        snd_cd_volume(((u32)(volume)));
-        mem_w32(state() + 0xC, ((u32)(volume)));
-    }
-    if (((u32)(stream)) != mem_r32(state() + 0x10)) {
-        stream = AC3_CLAMP(stream, 0, 255);
-        req_volume_set(stream);
-        req_volume_apply();
-        mem_w32(state() + 0x10, ((u32)(stream)));
-    }
-    if (mem_r32(state() + 0x14) != mono) {
-        req_stereo_set(mono);
-        req_volume_apply();
-        mem_w32(state() + 0x14, mono);
-    }
-    if (kcd_stream_flags() & 0x40000000u) mem_w32(state(), mem_r32(state()) | 2u);
-    else mem_w32(state(), mem_r32(state()) & ~2u);
-    
-    u32 play(void) {
-        cd_request_stream(kTracks + 12 * mem_r32(state() + 8), 1, 0);
-        const u32 s = state(), flags = mem_r32(s) | 1u;
-        mem_w32(s + 4, mem_r32(s + 8));
-        return flags;
-    }
-    if (command == 2) {
-        cd_pause((mem_r32(state()) & 2) ? 0 : 1);
-    } else if (command == 1) {
-        if (!pending) mem_w32(state(), play());
-    } else if (command == 3) {
-        cd_cancel_streams();
-        mem_w32(state(), mem_r32(state()) & ~3u);
-    }
-    if (mem_r32(state() + 4) != mem_r32(state() + 8) && ((s32)(pending)) < 2 && !(pad(kHeld) & 0xC)
-        && command == 0) {
-        cd_cancel_streams();
-        mem_w32(state(), play() & ~2u);
-    }
-    debug_print(0x800CC0FCu, 0, 0, 0);
-    const u32 s = state();
-    u32 label = 0x800CC148u;
-    if (mem_r32(s) & 1) {
-        if (mem_r32(s) & 2) label = 0x800CC118u;
-        else if (mem_r32(s + 4) == mem_r32(s + 8)) label = 0x800CC124u;
-        else label = (pad(0x20) & 4) ? 0x800CC130u : 0x800CC13Cu;
-    }
-    debug_print(label, 0, 0, 0);
-    if (!(mem_r32(state()) & 2) || (pad(0x20) & 0x10)) {
-        const s32 played = ((s32)(stream_played()));
-        mem_w32(FRAME_AT(frame, 0x10), mem_r32(0x800CF448u + 4 * mem_r32(state() + 4)));
-        debug_print(0x800CC154u, mem_r32(state() + 8), ((u32)(played / 3600)), ((u32)(played / 60 - 60 * (played / 3600))));
-    }
-    debug_print(0x800CC170u, 0, 0, 0);
-    const s32 cd = mem_r32s(state() + 0xC);
-    debug_print(0x800CC174u, ((u32)(100 * cd / 32767)), ((u32)(cd)), 0);
-    const s32 at = mem_r32s(state() + 0x10);
-    debug_print(0x800CC18Cu, ((u32)(100 * at / 255)), ((u32)(at)), mem_r32(state() + 0x14) ? 0x800CC1A8u : 0x800CC1B0u);
-    const u32 record = stream_face_record();
-    if (!record) return 0;
-    mem_w32(FRAME_AT(frame, 0x10), ((u32)(mem_r16s(record + 8))));
-    for (u32 k = 0; k < 6; ++k) mem_w32(FRAME_AT(frame, 0x14 + 4 * k), mem_r8(record + 0xA + k));
-    return debug_print(0x800CC1B8u, mem_r16(record), ((u32)(mem_r16s(record + 2))), mem_r32(record + 4));
+    ot_link(ot, p);
 }
 
 /* 800CE9B4 */

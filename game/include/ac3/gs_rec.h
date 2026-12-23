@@ -73,10 +73,16 @@ static inline uint32_t gs_upload_pixels(uint32_t wh)
  * give them. An upload's pixels are at gr_words_at(at). */
 typedef struct { uint32_t color, source, dest, size, at; } GsTransfer;
 
-/* Synchronous image calls. A false return leaves the command untouched
- * for the streaming path. No payload address survives the call. */
+/* Images, at once: guest RAM (argument: its address) to VRAM and back, a
+ * copy (argument: where to), a rectangle in one colour (argument: which). */
 typedef enum { GI_LOAD, GI_STORE, GI_MOVE, GI_CLEAR } GsImageOp;
-int gpu_immediate_image(GsImageOp op, uint32_t xy, uint32_t wh, uint32_t argument);
+void gpu_image(GsImageOp op, uint32_t xy, uint32_t wh, uint32_t argument);
+
+/* What a picture starts with: the area drawn into, the place of its corner
+ * (0, 0), page and window (as GsDrawState has them), and a colour it is
+ * cleared to first. */
+typedef struct { int32_t x, y, w, h, off_x, off_y; uint32_t page, window; int clear; uint32_t rgb; } GsDrawEnv;
+void gpu_draw_env(const GsDrawEnv *e);
 
 /* State records have a register identity independent of packet opcodes.
  * Preserve unused low bits for the diagnostic packet round trip. */
@@ -215,23 +221,19 @@ void gr_drop(uint32_t n);                    /* take back the records from n on 
 uint32_t *gr_words(uint32_t n, uint32_t *at);          /* room for n words of an upload's pixels or dots (at: their place) */
 const uint32_t *gr_words_at(uint32_t at, uint32_t n);
 
-/* The picture's draw list (runtime/src/gpu/draw_list.c): a node is an entry
- * of the flight's ordering table, or of an aircraft's own, by the guest
- * address the game computes for it. Each returns 1 when the list has taken
- * the link, 0 when it must be made in guest RAM: a node of another table,
- * no picture open, or g_draw_list 0. */
-extern int g_draw_list;
-int display_list_open(uint32_t ot);          /* (1: the game's own table must be cleared) */
+/* The picture's tables (runtime/src/gpu/draw_tables.c): what is linked to an
+ * entry later is drawn first there, and entries from the last to the first.
+ * A node is an entry by the guest address the game computes for it (table +
+ * 4 * n); nothing is written there. The links return 1, or 0 when no table
+ * has such an entry. */
+void display_picture_begin(void);                                     /* all of the last picture's are gone */
+void draw_table_open(uint32_t addr, uint32_t n);                      /* a table of n entries, empty */
+void draw_world_open(uint32_t addr);                                  /* the flight's, of 4096 */
 void display_list_close(void);
 int display_link_records(uint32_t node, uint32_t start);              /* the records from start on */
+int display_link_table(uint32_t node, uint32_t addr);                 /* all of another table */
 int display_link_chain(uint32_t node, uint32_t first, uint32_t last); /* packets linked through their tags */
-int display_table_open(uint32_t addr);                                /* an aircraft's table of 39 entries */
-int display_table_link(uint32_t node, uint32_t addr);
-
-/* Ordered template spans. Only addresses survive to the walk. Colours,
- * positions and any late changes to the chain are read there. */
-extern int g_ordered_queue;
-enum { GS_ORDER_MAX = 116 };
-void display_ordered_run(const uint32_t *order, uint32_t count);
+void gpu_draw_table(uint32_t addr);                                   /* from the entry at addr down */
+void gpu_draw_now(uint32_t start);                                    /* the records from start on, now */
 
 #endif

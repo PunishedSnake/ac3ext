@@ -11,10 +11,7 @@
 #include "core/mem.h"
 #include "core/stack.h"
 #include "flow/scene.h"
-void ot_link(u32 ot, u32 p);   /* (game/logic/gauges.c) */
-
-#define OT_TERMINATOR  0x00FFFFFFu   /* end-of-list link */
-#define LINK_MASK      0x00FFFFFFu   /* primitive tag: low 24 bits link to the next */
+#include "logic/draw.h"
 
 /* ---- display change requests (G_DISPLAY_REQUESTS) ------------------------ */
 #define REQ_FLAGS        0
@@ -157,125 +154,24 @@ void display_flip_buffers(void)
     mem_w32(sc + SCENE_OT_FRONT, buffer + DISPLAY_BUFFER_OT);
     mem_w32(sc + SCENE_OT_BACK, buffer + DISPLAY_BUFFER_OT + 8);
     mem_w32(sc + SCENE_PACKET_CURSOR, buffer + DISPLAY_BUFFER_PACKETS);
-    gpu_clear_otag_r(buffer + DISPLAY_BUFFER_OT, DISPLAY_BUFFER_OT_ENTRIES);
+    display_picture_begin();
+    draw_table_open(buffer + DISPLAY_BUFFER_OT, DISPLAY_BUFFER_OT_ENTRIES);
 }
 
-/* 800278A8: link the queued 6x6 sprites (markers drawn over the frame) into ordering table entry `ot`,
- * writing primitives from `packet`, then a texture-page reset. Empties the
- * queue. Returns the next free packet address. */
-u32 display_add_overlay_sprites(u32 ot, u32 packet)
+/* 800278A8: the queued 6x6 sprites (markers drawn over the frame) at table
+ * entry `ot`, on texture page 0x15. Empties the queue. */
+void display_add_overlay_sprites(u32 ot)
 {
     /* Queue: u32 count, then { u32 xy0, u32 uv_clut } per sprite. */
-    const u32 queue = mem_r32(G_OVERLAY_SPRITES);
-    const s32 count = mem_r32s(queue);
-    u32 entry = queue + 4;
-    for (s32 i = 0; i < count; i++, entry += 8, packet += 20) {
-        /* SPRT_8-style textured sprite: tag, colour+code, xy, uv/clut, wh */
-        mem_w32(packet + 4, 0x64808080u);           /* GP0 64h, neutral colour */
-        mem_w32(packet + 8, mem_r32(entry));
-        mem_w32(packet + 16, 0x00060006u);          /* 6 x 6 pixels */
-        mem_w32(packet + 12, mem_r32(entry + 4));
-        mem_w32(packet, 0x04000000u);               /* 4 words, linked after ot */
-        ot_link(ot, packet);
+    const u32 queue = mem_r32(G_OVERLAY_SPRITES), run = gr_pos();
+    dr_state(0xE1000015u);
+    for (s32 i = mem_r32s(queue); i-- > 0; ) {
+        const u32 entry = queue + 4 + 8 * (u32)i, texel = mem_r32(entry + 4);
+        GsRect *t = dr_rect(0x64808080u, mem_r32(entry), 0x00060006u);
+        t->uv = (u16)texel;
+        t->clut = (u16)(texel >> 16);
     }
-    /* DR_TPAGE: draw mode with texture page 0x15 */
-    mem_w8(packet + 3, 1);
-    mem_w32(packet + 4, 0xE1000015u);
+    display_link_records(ot, run);
     mem_w32(G_TEXPAGE_SCRATCH, 0x00100010u);
-    ot_link(ot, packet);
     mem_w32(queue, 0);
-    return packet + 8;
-}
-
-static s32 clamp_s32(s32 v, s32 lo, s32 hi) { return v < lo ? lo : v > hi ? hi : v; }
-
-/* GP0 E3/E4 drawing-area word from a VRAM position. */
-static u32 drawing_area_word(u32 command, s32 x, s32 y)
-{
-    return (command << 24) | (((u32)clamp_s32(y, 0, 511) & 0x3FFu) << 10) | ((u32)clamp_s32(x, 0, 1023) & 0x3FFu);
-}
-
-/* libgpu SetDrawEnv: prepare the DR_ENV packet of the DRAWENV at `env`
- * (called by PutDrawEnv before sending it). */
-void display_build_draw_env_packet(u32 env)
-{
-    const u32 packet = env + DRAWENV_PACKET;
-    const s32 clip_x = mem_r16s(env + DRAWENV_CLIP_X), clip_y = mem_r16s(env + DRAWENV_CLIP_Y);
-    const s32 clip_w = mem_r16s(env + DRAWENV_CLIP_W), clip_h = mem_r16s(env + DRAWENV_CLIP_H);
-    const s32 offset_x = mem_r16s(env + DRAWENV_OFS_X), offset_y = mem_r16s(env + DRAWENV_OFS_Y);
-    u32 words = 6;
-
-    mem_w32(packet + 4, drawing_area_word(0xE3u, clip_x, clip_y));
-    mem_w32(packet + 8, drawing_area_word(0xE4u, sext16((u32)(clip_x + clip_w - 1)), sext16((u32)(clip_y + clip_h - 1))));
-    mem_w32(packet + 12, (0xE5u << 24) | (((u32)offset_y & 0x7FFu) << 11) | ((u32)offset_x & 0x7FFu));
-    {
-        const u32 tpage = mem_r16(env + DRAWENV_TPAGE);
-        const u32 dither = mem_r8(env + DRAWENV_DTD), draw_displayed = mem_r8(env + DRAWENV_DFE);
-        mem_w32(packet + 16, (0xE1u << 24) | (dither ? 0x200u : 0u) | (draw_displayed ? 0x400u : 0u) | (tpage & 0x9FFu));
-    }
-    {
-        /* texture window: mask and offset in 8-pixel units */
-        const u32 tw = env + DRAWENV_TW;
-        const u32 tw_x = mem_r8(tw), tw_y = mem_r8(tw + 2);
-        const s32 tw_w = mem_r16s(tw + 4), tw_h = mem_r16s(tw + 6);
-        mem_w32(packet + 20, (0xE2u << 24) | ((tw_y >> 3) << 15) | ((tw_x >> 3) << 10) |
-                                 (((u32)-tw_h << 2) & 0x3E0u) | (((u32)-tw_w & 0xFFu) >> 3));
-    }
-    mem_w32(packet + 24, 0xE6000000u);   /* mask bits off */
-
-    if (mem_r8(env + DRAWENV_ISBG)) {
-        const s32 width = clamp_s32(clip_w, 0, 1023), height = clamp_s32(clip_h, 0, 511);
-        const u32 rgb = mem_r8(env + DRAWENV_BG_RGB) | (mem_r8(env + DRAWENV_BG_RGB + 1) << 8) |
-                        (mem_r8(env + DRAWENV_BG_RGB + 2) << 16);
-        const u32 size = ((u32)(u16)height << 16) | (u16)width;
-        if ((clip_x & 0x3F) || (width & 0x3F)) {
-            /* not 64-pixel aligned: a flat rectangle, drawn relative to the offset */
-            const u16 x = (u16)(clip_x - offset_x), y = (u16)(clip_y - offset_y);
-            mem_w32(packet + 28, 0x60000000u | rgb);
-            mem_w32(packet + 32, ((u32)y << 16) | x);
-        } else {
-            /* aligned: the GPU's fast VRAM fill */
-            mem_w32(packet + 28, 0x02000000u | rgb);
-            mem_w32(packet + 32, ((u32)(u16)clip_y << 16) | (u16)clip_x);
-        }
-        mem_w32(packet + 36, size);
-        words = 9;
-    }
-    mem_w8(packet + 3, words);
-}
-
-/* libgpu ClearOTagR(ot, n): link the n entries backwards (entry i -> i-1),
- * entry 0 to libgpu's terminator node. */
-void gpu_clear_otag_r(u32 ot, u32 entries)
-{
-    if (entries && mem_in_kseg0_ram(ot, 4 * entries) && !(ot & 3)) {
-        /* the usual case, a table in main RAM: straight stores (4096 entries a frame) */
-        u32 *e = (u32 *)(void *)(g_mem_ram + (ot - 0x80000000u));
-        u32 link = ot & LINK_MASK;
-        e[0] = OT_TERMINATOR;
-        u32 i = 1;
-#if defined(_EE) || (defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
-        /* Pack two guest links per aligned EE store. KSEG0 RAM is 2 MiB,
-         * so advancing the low link cannot carry into the upper word. */
-        if (entries >= 16) {
-            if ((uintptr_t)(e + i) & 7) { e[i++] = link; link += 4; }
-            u64 pair = (u64)(link + 4) << 32 | link;
-            const u64 step = ((u64)8 << 32) | 8;
-            u32 *dst = __builtin_assume_aligned(e + i, 8);
-            for (; i + 1 < entries; i += 2, dst += 2) {
-                memcpy(dst, &pair, sizeof pair);
-                pair += step;
-            }
-            link = (u32)pair;
-        }
-#endif
-        for (; i < entries; ++i, link += 4) e[i] = link;
-    } else {
-        for (u32 i = 0; i < entries; i++)
-            mem_w32(ot + 4 * i, i ? ((ot + 4 * (i - 1)) & LINK_MASK) : OT_TERMINATOR);
-    }
-    if (!entries) return;
-    mem_w32(LIBGPU_OT_TAIL, (4u << 24) | (LIBGPU_OT_TAIL_NEXT & LINK_MASK));
-    mem_w32(LIBGPU_OT_TAIL_NEXT, (4u << 24) | OT_TERMINATOR);
-    mem_w32(ot, LIBGPU_OT_TAIL & LINK_MASK);
 }

@@ -158,11 +158,3 @@ u32 o2_card_events_open(void)
     return psx_exit_critical_section();
 }
 
-/* 800E416C */
-u32 o2_pilots_init(void)
-{
-    
-    GUEST_FRAME(frame, 24);
-    o2_pilots_alloc(); o2_card_events_open();
-    return o2_pilot_state_init();
-}

@@ -176,7 +176,6 @@ static const struct { const char *name; void (*make)(void); int near_by; } units
     { "light_glow", light, 0 }, { "light_ring", light, 0 }, { "light_flash", light, 0 }, { "draw_effect_segment", segment, 0 },
     { "draw_cloud_layers", weather, 0 }, { "draw_high_cloud_streaks", weather, 0 }, { "draw_rain_streaks", weather, 0 },
     { "draw_snow_flakes", weather, 0 }, { "draw_large_flecks", weather, 0 }, { "draw_speed_streaks", weather, 0 },
-    { "direct_flat_quads", flat_quads, 0 }, { "direct_gouraud_quads", shaded_quads, 0 },
     { "draw_terrain_mesh", ground_mesh, 0 }, { "draw_sky", sky, 0 }, { "draw_ground_horizon", sky, 0 }, { "draw_night_sky", sky, 0 }, { "draw_warp_sky", sky, 0 },
 };
 
@@ -203,20 +202,18 @@ static int units_all(int rounds, const char *image)
             units[t].make();
             memcpy(gte[1], gte[0], 64 * sizeof(u32));
             for (int k = 0; k < 2; ++k) {
-                cur = &game[k];
+                game_is(k);
                 cur->n = 0;
                 cur->ac3->sp = 0x801FFE00u;
                 if (!(r & 31)) cur->notes_clear();
                 for (int g = 0; g < 5; ++g) cur->next_picture();     /* (its generations wrap long after the clearing) */
-                for (u32 e = 0; e < 4096; ++e) wr(cur, s_ot + 4 * e, e ? (s_ot + 4 * e - 4) & 0xFFFFFF : 0xFFFFFF);
-                list.open = list.built = 0;
-                gr_drop(0);
-                g_draw_list = cur->list;
-                display_list_open(s_ot);
+                display_picture_begin();
+                if (cur->list) draw_world_open(s_ot);
+                else for (u32 e = 0; e < 4096; ++e) wr(cur, s_ot + 4 * e, e ? (s_ot + 4 * e - 4) & 0xFFFFFF : 0xFFFFFF);
                 if (sigsetjmp(s_crash, 1)) die("%s: signal %d in %s, round %d", units[t].name, s_signal, cur->name, r);
                 call[k](s_arg[0], s_arg[1], s_arg[2], s_arg[3], s_arg[4], s_arg[5]);
                 display_list_close();
-                dev_gpu_draw_otag(s_ot + 4 * 4095);
+                (cur->list ? dev_gpu_draw_table : dev_gpu_draw_otag)(s_ot + 4 * 4095);
             }
             prims += game[0].n;
             drawn += game[0].n > 0;

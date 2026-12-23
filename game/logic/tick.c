@@ -70,15 +70,6 @@ bool run_part(s32 part)
     }
     return true;
 }
-bool tick_ported(u32 fn)
-{
-    switch (fn) {
-    case 0x80032F3Cu:
-    case 0x800330CCu:
-    case 0x8003329Cu: return true;
-    default: return false;
-    }
-}
 void sim_tick_p7(void)
 {
     GUEST_FRAME(frame, 0x30);

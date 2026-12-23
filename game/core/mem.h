@@ -90,14 +90,21 @@ typedef u16 __attribute__((may_alias)) MemHalf;
 #define MEM_MAPPED 1
 #endif
 
-#if defined(AC3_TEST_SCRIPT) && !defined(AC3_NO_GS_CHECK)
-/* (test builds: writes into the ordering table a draw list stands for are
- * lost; the writer's address is kept, gpu/draw_list.c) */
+#if (defined(AC3_TEST_SCRIPT) && !defined(AC3_NO_GS_CHECK)) || defined(AC3_WATCH_TABLES)
+/* (test builds, and tools/tests/flight_compare.py: what is written where one
+ * of the picture's tables is named is lost, gpu/draw_tables.c; who did it is
+ * told) */
 extern int g_ot_watch;
 void ot_watch_write(u32 addr, u32 value);
 #define MEM_WATCH(addr, value) do { if (g_ot_watch) ot_watch_write(addr, value); } while (0)
 #else
 #define MEM_WATCH(addr, value) ((void)0)
+#endif
+
+#ifdef AC3_WATCH_TABLES
+#define MEM_WATCH_PART(addr, value) MEM_WATCH(addr, value)
+#else
+#define MEM_WATCH_PART(addr, value) ((void)0)
 #endif
 
 #ifdef MEM_MAPPED
@@ -106,8 +113,8 @@ AC3_INLINE u32 mem_r32(u32 addr) { return MEM_AT(const MemWord, addr); }
 AC3_INLINE u32 mem_r16(u32 addr) { return MEM_AT(const MemHalf, addr); }
 AC3_INLINE u32 mem_r8(u32 addr)  { return MEM_AT(const u8, addr); }
 AC3_INLINE void mem_w32(u32 addr, u32 value) { MEM_WATCH(addr, value); MEM_AT(MemWord, addr) = value; }
-AC3_INLINE void mem_w16(u32 addr, u32 value) { MEM_AT(MemHalf, addr) = (u16)value; }
-AC3_INLINE void mem_w8(u32 addr, u32 value)  { MEM_AT(u8, addr) = (u8)value; }
+AC3_INLINE void mem_w16(u32 addr, u32 value) { MEM_WATCH_PART(addr, value); MEM_AT(MemHalf, addr) = (u16)value; }
+AC3_INLINE void mem_w8(u32 addr, u32 value)  { MEM_WATCH_PART(addr, value); MEM_AT(u8, addr) = (u8)value; }
 #else
 AC3_INLINE bool mem_is_ram(u32 addr, u32 size)
 {
@@ -147,12 +154,14 @@ AC3_INLINE void mem_w32(u32 addr, u32 value)
 }
 AC3_INLINE void mem_w16(u32 addr, u32 value)
 {
+    MEM_WATCH_PART(addr, value);
     if (mem_is_ram(addr, 2)) *(MemHalf *)(void *)mem_ram_at(addr) = (u16)value;
     else if (mem_is_scratch(addr, 2)) *(MemHalf *)(void *)mem_scratch_at(addr) = (u16)value;
     else mem_write_other(addr, value & 0xFFFFu, 2);
 }
 AC3_INLINE void mem_w8(u32 addr, u32 value)
 {
+    MEM_WATCH_PART(addr, value);
     if (mem_is_ram(addr, 1)) *mem_ram_at(addr) = (u8)value;
     else if (mem_is_scratch(addr, 1)) *mem_scratch_at(addr) = (u8)value;
     else mem_write_other(addr, value & 0xFFu, 1);

@@ -95,10 +95,7 @@ u32 o1_glyph(u32 character)
     position(8, false, false); position(16, true, false);
     position(24, false, true); position(32, true, true);
     const u32 linkedState = state(), quad = mem_r32(linkedState + K_PACKET);
-    const u32 table = mem_r32(linkedState + 28);
-    mem_w32(quad, (mem_r32(quad) & 0xFF000000u) | (mem_r32(table) & 0xFFFFFFu));
-    const u32 tableAfter = mem_r32(linkedState + 28), quadAfter = mem_r32(linkedState + K_PACKET);
-    mem_w32(tableAfter, (mem_r32(tableAfter) & 0xFF000000u) | (quadAfter & 0xFFFFFFu));
+    ot_link(mem_r32(linkedState + 28), quad);
     const u32 width = mem_r8(linkedState + K_PROPORTIONAL)
         ? mem_r8(mem_r32(linkedState + K_WIDTHS) + glyph) : mem_r8(linkedState + K_WIDTH);
     mem_w16(linkedState + K_PEN_X, mem_r16(linkedState + K_PEN_X) + width);
@@ -107,20 +104,3 @@ u32 o1_glyph(u32 character)
     return next;
 }
 
-/* 800DC9EC */
-u32 o1_screens_frame_begin(u32 orderingTable)
-{
-    
-    GUEST_FRAME(frame, 32);
-    const u32 kScreens = 0x800DD9DCu;
-    const u32 scene = mem_r32(G_SCENE), screens = mem_r32(kScreens);
-    mem_w32(screens + 16, mem_r32(screens + 20 + 4 * mem_r32(scene + 4)));
-    const u32 table = mem_r32(screens + 16);
-    mem_w32(screens + 4, mem_r32(screens + 8 + 4 * mem_r32(scene + 4)));
-    gpu_clear_otag_r(table, 16);
-    const u32 current = mem_r32(kScreens), own = mem_r32(current + 16);
-    mem_w32(own, (mem_r32(own) & 0xFF000000u) | (mem_r32(orderingTable) & 0xFFFFFFu));
-    const u32 last = (mem_r32(current + 16) + 60) & 0xFFFFFFu;
-    mem_w32(orderingTable, (mem_r32(orderingTable) & 0xFF000000u) | last);
-    return last;
-}

@@ -692,26 +692,6 @@ u32 noise_fade(u32 ot, u32 packet, s32 level)
     return noise_close(ot, packet, run);
 }
 
-/* 80084978 */
-u32 ot_skip_empty(u32 ot, s32 n)
-{
-    
-    u32 expect = ot & 0xFFFFFFu, run = 0;
-    s32 k = 1;
-    for (u32 at = ot + 4; k < n; ++k, at += 4, expect += 4) {
-        if (mem_r32(at) == expect) {
-            run += 4;
-            continue;
-        }
-        if (run >= 5) mem_w32(at - 4, expect - run);
-        run = 0;
-    }
-    const u32 end = ((u32)(k)) << 2;
-    if (!run) return end;
-    mem_w32(ot + end - 4, expect - run);
-    return ot + end;
-}
-
 /* 800928F4 */
 void screen_flash_update(u32 st)
 {

@@ -211,8 +211,7 @@ u32 pads_init(u32 bufs, u32 a, u32 b, u32 c)
         mem_w32(port + 4, bufs + 26 * k);
         mem_w8(port, (k >= 4 ? 12u : 0u) + k);
     }
-    pad_init_direct(mem_r32(K_PADS_PTR), mem_r32(K_PADS_PTR) + 0x22);
-    pad_start_com_api();
+    for (u32 k = 0; k < 2; ++k) mem_w8(mem_r32(K_PADS_PTR) + 0x22 * k, 0xFF);   /* (no report yet) */
     return psx_pad_enable_com(3);
 }
 
@@ -223,9 +222,7 @@ void hw_init(void)
     GUEST_FRAME(f, 32);
     for (u32 i = 0; i < 8; ++i) mem_w8(FRAME_AT(f, 0x10) + i, mem_r8(K_PAD_LABEL + i));
     psx_reset_callback();
-    set_video_mode(0);
     while (!psx_cd_init()) {}
-    cd_set_debug(0);
     psx_vsync(3);
     psx_reset_graph(0);
     psx_set_disp_mask(1);

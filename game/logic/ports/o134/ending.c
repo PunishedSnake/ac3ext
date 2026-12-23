@@ -26,8 +26,8 @@ static u32 cue_record(u32 p, u32 bank, u32 cue)
 
 static void link_fresh(u32 ot, u32 p, u32 words)
 {
-    mem_w32(p, mem_r32(ot) | (words << 24));
-    mem_w32(ot, (p << 8) >> 8);
+    mem_w32(p, words << 24);
+    ot_link(ot, p);
 }
 
 static void link_mode(u32 ot, u32 p, u32 mode)
@@ -770,9 +770,9 @@ u32 o3_phase1(void)
     const u32 ot = w + 24 * b + 0xC;
     mem_w32(w + 0x40, ot);
     mem_w32(w + 0x3C, mem_r32(w + 4 * b + 4));
-    gpu_clear_otag_r(ot, 6);
+    draw_table_open(ot, 6);
     if (!o3_step()) {
-        psx_draw_otag(mem_r32(work() + 0x40) + 0x14);
+        psx_draw_table(mem_r32(work() + 0x40) + 0x14);
         return 0;
     }
     o3_end();

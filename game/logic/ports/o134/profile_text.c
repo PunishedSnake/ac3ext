@@ -101,19 +101,3 @@ u32 o1_new_pilot_difficulty(void)
     return 6;
 }
 
-/* 800DA0E0 */
-u32 o1_screenshot(u32 arguments)
-{
-    
-    GUEST_FRAME(frame, 120);
-    const u32 kCapture = 0x80200000u;
-    const u32 rect = FRAME_AT(frame, 16), filename = FRAME_AT(frame, 24);
-    mem_w32(rect, mem_r32(0x800CC58Cu)); mem_w32(rect + 4, mem_r32(0x800CC590u));
-    mem_w32(kCapture, 0x10); mem_w32(kCapture + 4, 2);
-    mem_w32(kCapture + 8, 0x2580C); mem_w32(kCapture + 12, 0); mem_w32(kCapture + 16, 0x1E00140);
-    mem_w16(rect + 2, 0); psx_store_image(rect, kCapture + 20);
-    lib_vsprintf(filename, 0x800CC594u, arguments);
-    const u32 file = psx_file_open(filename, 0x202);
-    psx_file_write(file, kCapture, 0x4B014);
-    return psx_file_close(file);
-}

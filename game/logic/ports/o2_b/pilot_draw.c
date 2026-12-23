@@ -29,34 +29,6 @@ u32 o2_pilot_time_text(u32 index)
     return K_TIME_TEXT;
 }
 
-/* 800E36E0 */
-u32 o2_pilot_record_load(u32 index)
-{
-    
-    const u32 scene = mem_r32(G_SCENE), selection = scene + 2396;
-    const u32 record = mem_r32(mem_r32(K_PILOTS) + 764 + 4 * (index & 255));
-    mem_w8(selection + 1, index);
-    mem_w32(selection + 1744, mem_r32(record + 276));
-    mem_w16(mem_r32(G_SCENE) + 908, mem_r8(record + 275));
-    mem_w32(mem_r32(G_SCENE) + 916, mem_r8(record + 274));
-    for (u32 mission = 0; mission < 60; ++mission) {
-        mem_w16(selection + 584 + 2 * mission, mem_r16(record + 4 + 2 * mission));
-        mem_w8(selection + 944 + mission, mem_r8(record + 124 + mission));
-        mem_w32(selection + 1264 + 4 * mission, mem_r8(record + 154 + mission));
-        mem_w32(selection + 1504 + 4 * mission, mem_r8(record + 214 + mission));
-        const u32 currentScene = mem_r32(G_SCENE);
-        mem_w16(currentScene + 910, mem_r8(record + 280));
-        mem_w8(currentScene + 937, mem_r8(record + 281));
-        mem_w8(mem_r32(G_SCENE) + 938, mem_r8(record + 282));
-        mem_w8(mem_r32(G_SCENE) + 939, mem_r8(record + 283));
-    }
-    for (u32 mission = 0; mission < 30; ++mission) {
-        mem_w8(selection + 944 + 2 * mission, mem_r8(record + 124 + mission) & 15);
-        mem_w8(selection + 945 + 2 * mission, mem_r8(record + 124 + mission) >> 4);
-    }
-    return 0;
-}
-
 /* 800E1118 */
 u32 o2_screen_draw_mode(u32 mode)
 {
@@ -100,30 +72,3 @@ u32 o2_marker_scan_draw(void)
     return o2_marker_tick();
 }
 
-/* 800E5F88 */
-void o2_menu_orbit_trails(u32 x, u32 y)
-{
-    
-    GUEST_FRAME(frame, 72);
-    mem_w16(FRAME_AT(frame, 16), x); mem_w16(FRAME_AT(frame, 24), y);
-    const u32 packets = mem_r32(mem_r32(K_MENU) + 64);
-    const u32 ot = mem_r32(mem_r32(G_SCENE) + 8);
-    const u32 kTrailPackets = 592, kPacketBytes = 16, kTrailLength = 10;
-    for (u32 trail = 0; trail < 2; ++trail) {
-        const u32 head = packets + kTrailPackets + kPacketBytes * kTrailLength * trail;
-        for (u32 age = kTrailLength - 1; age > 0; --age) {
-            const u32 packet = head + kPacketBytes * age;
-            mem_w16(packet + 8, mem_r16(packet - kPacketBytes + 8));
-            mem_w16(packet + 10, mem_r16(packet - kPacketBytes + 10));
-            ot_link(ot, packet);
-        }
-        const u32 angle = (mem_r32(mem_r32(K_MENU) + 80) << 6) + trail * 1024;
-        const s32 horizontal = rsin(((s32)(angle))) / 600;
-        mem_w16(head + 8, mem_r16(FRAME_AT(frame, 16)) + ((u32)(horizontal)));
-        const s32 sine = rsin(((s32)((mem_r32(mem_r32(K_MENU) + 80) << 6) + trail * 1024)));
-        const s32 cosine = rcos(((s32)((mem_r32(mem_r32(K_MENU) + 80) << 6) + trail * 1024)));
-        const s32 vertical = (trail ? -sine : sine) / 300 + cosine / 600;
-        mem_w16(head + 10, mem_r16(FRAME_AT(frame, 24)) + ((u32)(vertical)));
-        ot_link(ot, head);
-    }
-}

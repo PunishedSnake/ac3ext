@@ -12,35 +12,6 @@
 
 #define K_EVENT_NO_INTERRUPT (0x2000)
 
-/* 800D56E0 */
-u32 o1_card_events_open(void)
-{
-    
-    GUEST_FRAME(frame, 24);
-    psx_enter_critical_section();
-    const u32 softwareSpecs[] = {4, 0x8000, 0x100, 0x2000};
-    const u32 hardwareSpecs[] = {4, 0x8000, 0x100};
-    for (u32 i = 0; i < 4; ++i) {
-        const u32 event = psx_open_event(K_SOFTWARE_CARD, softwareSpecs[i], K_EVENT_NO_INTERRUPT, 0);
-        mem_w32(mem_r32(K_CARDS) + 4 + 4 * i, event);
-    }
-    for (u32 i = 0; i < 3; ++i) {
-        const u32 event = psx_open_event(K_HARDWARE_CARD, hardwareSpecs[i], K_EVENT_NO_INTERRUPT, 0);
-        mem_w32(mem_r32(K_CARDS) + 20 + 4 * i, event);
-    }
-    for (u32 i = 0; i < 7; ++i) psx_enable_event(mem_r32(mem_r32(K_CARDS) + 4 + 4 * i));
-    return psx_exit_critical_section();
-}
-
-/* 800D5880 */
-u32 o1_cards_initialise(void)
-{
-    
-    GUEST_FRAME(frame, 24);
-    t1_cards_alloc(); o1_card_events_open(); t1_cards_reset();
-    return 0;
-}
-
 /* 800D5EC4 */
 u32 o1_card_file_create(u32 slot)
 {

@@ -177,9 +177,9 @@ void o2_hangar_frame(u32 ot)
     const u32 h = mem_r32(K_H);
     const u32 t = mem_r32(h + 4 * mem_r32(mem_r32(G_SCENE) + 4));
     mem_w32(h + 8, t);
-    gpu_clear_otag_r(t, 256);
+    draw_table_open(t, 256);
     const u32 t0 = mem_r32(mem_r32(K_H) + 8);
-    ot_link_chain(ot, t0 + 1020, t0);
+    display_link_table(ot, t0);
 }
 
 /* 800FF2BC */

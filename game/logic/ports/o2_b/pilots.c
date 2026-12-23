@@ -61,21 +61,6 @@ u32 o2_card_events_hardware(void)
     return result;
 }
 
-/* 800E2A2C */
-u32 o2_card_clock(void)
-{
-    
-    return mem_r32(mem_r32(G_SCENE) + 32);
-}
-
-/* 800E2A44 */
-u32 o2_pilot_name_load(void)
-{
-    
-    GUEST_FRAME(frame, 24);
-    return libc_strcpy(mem_r32(G_SCENE) + 2376, mem_r32(mem_r32(K_PILOTS) + K_ACTIVE) + K_NAME);
-}
-
 /* 800E2A7C */
 u32 o2_pilot_name_store(void)
 {
@@ -97,15 +82,6 @@ u32 o2_pilot_slot_load(u32 slot)
         for (u32 word = 0; word < 4; ++word) mem_w32(destination + offset + 4 * word, words[word]);
     }
     return destination + 1152;
-}
-
-/* 800E3640 */
-u32 o2_pilot_slots_clear(void)
-{
-    
-    const u32 header = mem_r32(mem_r32(K_PILOTS) + K_HEADER);
-    mem_w8(header + 8, 0);
-    return header;
 }
 
 /* 800E3658 */
@@ -141,15 +117,6 @@ u32 o2_pilot_header_init(void)
     return o2_pilot_header_reset();
 }
 
-/* 800E415C */
-u32 o2_cards_poll_disable(void)
-{
-    
-    const u32 pilots = mem_r32(K_PILOTS);
-    mem_w32(pilots + K_POLL_ENABLED, 0);
-    return pilots;
-}
-
 /* 800E419C */
 u32 o2_card_events_close(void)
 {
@@ -180,13 +147,6 @@ u32 o2_pilot_progress_bit(u32 slot, u32 bit)
     return ((u32)(bits >> (bit & 31))) & 1;
 }
 
-/* 800E430C */
-u32 o2_card_selection(void)
-{
-    
-    return ((u32)(mem_r16s(mem_r32(K_PILOTS) + 78)));
-}
-
 /* 800E4324 */
 u32 o2_pilot_slot_used(u32 slot)
 {
@@ -201,13 +161,6 @@ u32 o2_pilot_record_name(u32 index)
     
     const u32 record = mem_r32(mem_r32(K_PILOTS) + K_RECORDS + 4 * (index & 255));
     return mem_r32(0x8010B1B8u + 4 * mem_r8(record + 274));
-}
-
-/* 800E4394 */
-u32 o2_pilot_record_code(void)
-{
-    
-    return mem_r8(mem_r32(mem_r32(K_PILOTS) + 788) + 274);
 }
 
 /* 800E44E0 */
@@ -225,13 +178,6 @@ u32 o2_pilot_record_category(u32 index)
     const u32 record = mem_r32(mem_r32(K_PILOTS) + K_RECORDS + 4 * (index & 255));
     const u32 category = mem_r8(0x8010B178u + mem_r8(record + 275));
     return mem_r32(0x8010B160u + 4 * category);
-}
-
-/* 800E4560 */
-u32 o2_pilot_default_name(void)
-{
-    
-    return 0x800CCDB4u;
 }
 
 /* 800E456C */
@@ -254,70 +200,6 @@ u32 o2_pilot_ending_label(u32 slot)
     
     const u32 record = mem_r32(mem_r32(K_PILOTS) + K_SLOTS + 4 * slot);
     return mem_r32(0x8010B1C8u + 4 * mem_r8(record + 1124));
-}
-
-/* 800E45E0 */
-u32 o2_pilot_option_first(void)
-{
-    
-    return mem_r32(mem_r32(K_PILOTS) + K_ACTIVE) + 1116;
-}
-
-/* 800E45F8 */
-u32 o2_pilot_option_second(void)
-{
-    
-    return mem_r32(mem_r32(K_PILOTS) + K_ACTIVE) + 1117;
-}
-
-/* 800E4610 */
-u32 o2_pilot_option_third(void)
-{
-    
-    return mem_r32(mem_r32(K_PILOTS) + K_ACTIVE) + 1118;
-}
-
-/* 800E4628 */
-u32 o2_pilot_option_fourth(void)
-{
-    
-    return mem_r32(mem_r32(K_PILOTS) + K_ACTIVE) + 1120;
-}
-
-/* 800E4640 */
-u32 o2_pilot_record_code_set(u32 value)
-{
-    
-    const u32 record = mem_r32(mem_r32(K_PILOTS) + 788);
-    mem_w8(record + 274, value);
-    return record;
-}
-
-/* 800E4658 */
-u32 o2_pilot_option_first_set(u32 value)
-{
-    
-    const u32 record = mem_r32(mem_r32(K_PILOTS) + K_ACTIVE);
-    mem_w8(record + 1116, value);
-    return record;
-}
-
-/* 800E4670 */
-u32 o2_pilot_option_second_set(u32 value)
-{
-    
-    const u32 record = mem_r32(mem_r32(K_PILOTS) + K_ACTIVE);
-    mem_w8(record + 1117, value);
-    return record;
-}
-
-/* 800E4688 */
-u32 o2_pilot_option_third_set(u32 value)
-{
-    
-    const u32 record = mem_r32(mem_r32(K_PILOTS) + K_ACTIVE);
-    mem_w8(record + 1118, value);
-    return record;
 }
 
 /* 800E46A0 */
@@ -358,14 +240,6 @@ u32 o2_card_format(u32 slot)
     const u32 result = card_format(0x800AD808u, slot << 4);
     o2_cards_poll_begin();
     return result == 1 ? 1u : 0xFFFFFFFFu;
-}
-
-/* 800E5EA0 */
-u32 o2_pilot_name_assign(u32 name)
-{
-    
-    GUEST_FRAME(frame, 24);
-    return libc_strcpy(mem_r32(mem_r32(K_PILOTS) + K_ACTIVE) + K_NAME, name);
 }
 
 /* 800E2F44 */

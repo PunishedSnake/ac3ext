@@ -128,7 +128,6 @@ u32 pad_setup(u32 rec)
             if (bit) mem_w8(rec + 8 + (found++ & 0xFFu), k);
             mem_w8(pad + 1, mem_r8(pad + 1) | (bit & 0xFFu));
         }
-        libpad_set_act_align(port, rec + 8);
         mem_w8(rec + 1, 2);
         return 0;
     }
@@ -141,7 +140,7 @@ u32 pad_setup(u32 rec)
         u32 n = 0;
         for (u32 k = 0; k < 6; ++k)
             if ((mem_r8(pad + 1) >> k) & 1u) ++n;
-        libpad_set_act(port, pad + 2, n);
+        psx_pad_set_act(port, pad + 2, n);
         mem_w16(pad + 10, ex_id);
         return cur_id;
     }
@@ -153,10 +152,7 @@ u32 pad_setup(u32 rec)
             for (u32 k = 0; ((s32)(k)) < ((s32)(count)) && k < 7; ++k)
                 mem_w16(ids + 2 * k, psx_pad_info_mode(port, 4, k));
             const u32 id = pad_id_lookup(ids);
-            const u32 mode = pad_act_byte(id, 1);
-            const u32 lock = pad_act_byte(id, 2);
             mem_w8(pad, id & 0xFFu);
-            libpad_set_main_mode(port, mode, lock);
             mem_w8(pad + 1, 0);
             mem_w8(rec + 1, 1);
         }
@@ -164,7 +160,7 @@ u32 pad_setup(u32 rec)
     }
     mem_w8(pad, pad_mode_code(cur_id) & 0xFFu);
     mem_w8(pad + 1, mem_r8(mem_r32(K_PAD_BASE) + (0x800C04E4u - 0x800C0418u)) & 1u);
-    libpad_set_act(port, pad + 2, 2);
+    psx_pad_set_act(port, pad + 2, 2);
     mem_w16(pad + 10, ex_id);
     return cur_id;
 }
@@ -263,7 +259,6 @@ void pad_poll(void)
 {
     
     GUEST_FRAME(f, 0x28);
-    if (!psx_pad_chk_vsync()) return;
     const u32 base = mem_r32(K_PAD_BASE);
     u32 rec(u32 k) { return mem_r32(K_PAD_BASE) + 0x44u + 16u * k; }
     u32 k = 0;

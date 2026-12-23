@@ -882,22 +882,3 @@ void face_animate(void)
     }
 }
 
-/* 8002D3F4 */
-void face_update(void)
-{
-    
-    GUEST_FRAME(f, 24);
-    const u32 word = FRAME_AT(f, 0x10);
-    if (stream_face_word(word)) {
-        const u32 v = mem_r32(word);
-        if (v != 0xFFFFFFFFu && mem_r32(K_FACE_WORD) != v) {
-            mem_w8(0x800BCE94u, v >> 25);
-            mem_w8(0x800BCE95u, (v >> 18) & 0x7Fu);
-            mem_w8(0x800BCE96u, (v >> 11) & 0x7Fu);
-            mem_w8(0x800BCE8Eu, (v >> 5) & 0x3Fu);
-            mem_w8(0x800BCE8Fu, (v >> 2) & 7u);
-        }
-        mem_w32(K_FACE_WORD, v);
-    }
-    face_animate();
-}

@@ -26,10 +26,8 @@ static u32 selectedModel(void)
 
 static u32 linkPacket(u32 packet, u32 ot)
 {
-    mem_w32(packet, (mem_r32(packet) & 0xFF000000u) | (mem_r32(ot) & 0xFFFFFFu));
-    const u32 head = (mem_r32(ot) & 0xFF000000u) | (packet & 0xFFFFFFu);
-    mem_w32(ot, head);
-    return head;
+    ot_link(ot, packet);
+    return packet & 0xFFFFFFu;
 }
 
 /* 801084D0 */

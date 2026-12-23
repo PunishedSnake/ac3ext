@@ -413,8 +413,8 @@ void t1_text_frame(u32 ot)
     mem_w32(d + 8, mem_r32(d + 4 * b));
     const u32 t = mem_r32(d + 4 * b + 0x14);
     mem_w32(d + 0x1C, t);
-    gpu_clear_otag_r(t, 1);
-    ot_link(ot, mem_r32(mem_r32(K_PRIMS) + 0x1C));
+    draw_table_open(t, 1);
+    display_link_table(ot, t);
 }
 
 /* 800D7C88 */
@@ -484,58 +484,6 @@ void t1_text(u32 s)
     }
 }
 
-/* 800D82A4 */
-void t1_glyph(u32 c)
-{
-    
-    const u32 d = mem_r32(K_PRIMS);
-    const u32 k = (c - mem_r8(d + 0x3A)) & 0xFFu;
-    const s32 cols = mem_r16s(d + 0x2C);
-    const s32 q = ((s32)(k)) / cols, r = ((s32)(k)) % cols;
-    const u32 W = mem_r8(d + 0x38), H = mem_r8(d + 0x39);
-    const u32 u = ((u32)(r)) * W + (((u32)(((s16)(mem_r16s(d + 0x30) % 64)))) << 2);
-    const u32 v = ((u32)(q)) * H + ((u32)(mem_r16s(d + 0x32) % 256));
-    const u32 p = mem_r32(d + 8);
-    mem_w8(p + 0xC, u);
-    mem_w8(p + 0xD, v);
-    mem_w8(p + 0x14, W + u + 0xFF);
-    mem_w8(p + 0x15, v);
-    mem_w8(p + 0x1C, u);
-    mem_w8(p + 0x1D, H + v + 0xFF);
-    mem_w8(p + 0x24, W + u + 0xFF);
-    mem_w8(p + 0x25, H + v + 0xFF);
-    mem_w8(p + 7, mem_r8(d + 0x40) ? (mem_r8(p + 7) | 2u) : (mem_r8(p + 7) & 0xFDu));
-    pkt_rgb(p, mem_r8(d + 0xC), mem_r8(d + 0xD), mem_r8(d + 0xE));
-    const u32 py = mem_r16(d + 0x32), px = mem_r16(d + 0x30);
-    mem_w16(p + 0x16, ((mem_r8(d + 0x41) & 3u) << 5) | ((py & 0x100u) >> 4) | ((px & 0x3FFu) >> 6) | ((py & 0x200u) << 2));
-    mem_w16(p + 0xE, mem_r16(d + 0x2A));
-    const u32 X = mem_r16(d + 0x20), Y = mem_r16(d + 0x22);
-    const s32 L = mem_r16s(d + 0x2E);
-    u32 y0 = Y, y1 = Y + (H - 1) * ((u32)(L));
-    if (mem_r8(d + 0x43) == 1) {
-        const s32 T = mem_r16s(d + 0x48), A = mem_r16s(d + 0x44), B = mem_r16s(d + 0x46);
-        if (T < A) return;
-        if (T < B) {
-            const s32 hh = ((s32)(H)) * L;
-            const s32 half = (hh + ((s32)(((u32)(hh)) >> 31))) >> 1;
-            y0 = Y + ((u32)((half * (B - T)) / (B - A)));
-            y1 = y0 + ((u32)(((((s32)(H)) - 1) * L * (T - A)) / (B - A)));
-        }
-    }
-    mem_w16(p + 8, X);
-    mem_w16(p + 0xA, y0);
-    mem_w16(p + 0x10, X + W - 1);
-    mem_w16(p + 0x12, y0);
-    mem_w16(p + 0x18, X);
-    mem_w16(p + 0x1A, y1);
-    mem_w16(p + 0x20, X + W - 1);
-    mem_w16(p + 0x22, y1);
-    ot_link(mem_r32(d + 0x1C), p);
-    const u32 adv = mem_r8(d + 0x3B) ? mem_r8(mem_r32(d + 0x3C) + k) : W;
-    mem_w16(d + 0x20, mem_r16(d + 0x20) + adv);
-    mem_w32(d + 8, mem_r32(d + 8) + 40);
-}
-
 /* 800DC9EC */
 void t1_screens_frame(u32 ot)
 {
@@ -544,9 +492,9 @@ void t1_screens_frame(u32 ot)
     const u32 t = mem_r32(K_SCREENS), b = mem_r32(mem_r32(G_SCENE) + 4);
     mem_w32(t + 0x10, mem_r32(t + 4 * b + 0x14));
     mem_w32(t + 4, mem_r32(t + 4 * b + 8));
-    gpu_clear_otag_r(mem_r32(t + 0x10), 16);
+    draw_table_open(mem_r32(t + 0x10), 16);
     const u32 o = mem_r32(mem_r32(K_SCREENS) + 0x10);
-    ot_link_chain(ot, o + 0x3C, o);
+    display_link_table(ot, o);
 }
 
 /* 800DCAA4 */

@@ -1,0 +1,255 @@
+/*
+ * draw_tables.c - part of the GPU front end (runtime/src/gpu.c): what a
+ * picture consists of and in which order, native.
+ *
+ * The PS1 game ordered a picture with ordering tables in guest RAM: cleared
+ * every frame, packets linked into their entries by address, and all of it
+ * walked by the GPU's DMA. Here a table is a list in EE memory. Its guest
+ * address only stays the name of its entries, because the game computes them
+ * (table + 4 * depth): nothing is written there and nothing is walked.
+ *
+ * A picture's tables: the screen's own (3 entries, flow/display.c), the
+ * flight's world (4,096), an aircraft's (39), the menus' (1 to 256). An entry
+ * holds items, the newest first, as AddPrim left packets:
+ *   - a run of draw records (ac3/gs_rec.h), what producers write;
+ *   - another table, from one of its entries down;
+ *   - packets in guest RAM, first to last through their tags: what the
+ *     menus' screens still write (logic/packets.c).
+ * A table is drawn from its last entry to its first (draw_list.c).
+ *
+ * The world's polygons that wait beside the list (display_native_poly) and
+ * arrive while an entry has an item are drawn just before the newest of
+ * them; those that found the entry empty at the entry's start.
+ *
+ * A picture is built, drawn (frame_present; a film draws its own table in
+ * between) and only then the next begun: one list is enough.
+ *
+ * Compiled as part of gpu.c, and by tools/tests/flight_compare/driver.c.
+ */
+
+/* ---- draw records (ac3/gs_rec.h): primitives without PS1 words ----
+ * One picture's, in EE memory: written while it is built, drawn when its
+ * list is, begun again with the next. Full, a producer writes into a spare
+ * record that is not drawn: loud. */
+#define GR_N 4096
+#define GRW_N 8192
+static GsRec s_gr[GR_N + 1];
+static uint32_t s_gr_pos;
+static uint32_t s_grw[GRW_N], s_grw_pos;   /* the pixels of image uploads, dots */
+uint32_t g_gr_peak, g_gr_lost;
+GsRec *gr_add(void)
+{
+    if (s_gr_pos == GR_N) {
+        static int told;
+        if (!g_gr_lost++ && told++ < 8) rt_log("draw records: full at %d\n", GR_N);
+        return &s_gr[GR_N];
+    }
+    return &s_gr[s_gr_pos++];
+}
+uint32_t gr_pos(void) { return s_gr_pos; }
+GsRec *gr_at(uint32_t n) { return &s_gr[n < GR_N ? n : GR_N]; }
+/* back to position n: what came after is gone */
+void gr_drop(uint32_t n) { s_gr_pos = n; if (!n) s_grw_pos = 0; }
+/* room for n words; at: their place (GsTransfer.at, GsDots.at) */
+uint32_t *gr_words(uint32_t n, uint32_t *at)
+{
+    static uint32_t none[GRW_N / 8];
+    if (n > GRW_N - s_grw_pos) { ++g_gr_lost; *at = ~0u; return n <= GRW_N / 8 ? none : NULL; }
+    *at = s_grw_pos;
+    s_grw_pos += n;
+    return &s_grw[*at];
+}
+const uint32_t *gr_words_at(uint32_t at, uint32_t n) { return at <= GRW_N && n <= GRW_N - at ? &s_grw[at] : NULL; }
+
+/* ---- the tables ---- */
+#define DL_WORLD 4096
+#define DL_ITEMS 4096
+#define DL_TABLES 192
+#define DL_ENTRIES 8192                 /* of all tables but the world's */
+enum { DI_RECORDS, DI_TABLE, DI_PACKETS };
+typedef struct {
+    uint16_t next;                      /* the item linked before it (index + 1, 0 the last) */
+    uint16_t polys;                     /* polygons drawn just before it (NativePool index + 1) */
+    uint16_t kind;
+    uint16_t count;                     /* records in the run; the table's number (DL_TABLES: the world) */
+    uint32_t a, b;                      /* the run's first record; the entry a table is drawn from; the chain's first and last packet */
+} DrawItem;
+typedef struct { uint32_t addr; uint16_t n, at; } DrawTable;   /* its guest address, its entries: s_dl.head[at ...] */
+static struct {
+    uint32_t ot;                        /* the world table's guest address (24 bits; 0: none) */
+    int open;                           /* links to the world are taken */
+    int built;                          /* and it is not drawn yet */
+    uint32_t n, tables, heads;
+    uint32_t live;                      /* items linked and not drawn */
+    uint32_t used[DL_WORLD / 32];       /* the world's entries with anything to do */
+    uint16_t world[DL_WORLD];
+    DrawItem item[DL_ITEMS];
+    DrawTable table[DL_TABLES];
+    uint16_t head[DL_ENTRIES], polys[DL_ENTRIES];
+} s_dl;
+/* items this window by kind; what had no room (drawn nowhere: loud) */
+uint32_t g_dl_items[3], g_dl_lost, g_dl_raw, g_dl_pictures, g_dl_peak;
+
+#ifdef AC3_TEST_SCRIPT
+int g_ot_watch;                         /* (mem_w32 calls ot_watch_write, below) */
+#endif
+static inline void dl_use(uint32_t e) { s_dl.used[e >> 5] |= 1u << (e & 31); }
+
+/* the number of the table with an entry at addr (24 bits), and that entry */
+static inline int dl_find(uint32_t addr, uint32_t *entry)
+{
+    uint32_t off = addr - s_dl.ot;
+    if (off < 4 * DL_WORLD && s_dl.ot) { *entry = off >> 2; return DL_TABLES; }
+    for (uint32_t t = s_dl.tables; t-- > 0; ) {
+        off = addr - s_dl.table[t].addr;
+        if (off < 4u * s_dl.table[t].n) { *entry = off >> 2; return (int)t; }
+    }
+    return -1;
+}
+
+static void dl_empty_world(void)
+{
+    for (int w = 0; w < DL_WORLD / 32; ++w) {
+        if (!s_dl.used[w]) continue;    /* (what the last picture left: all, if it was never drawn) */
+        s_dl.used[w] = 0;
+        memset(&s_dl.world[32 * w], 0, 32 * sizeof s_dl.world[0]);
+    }
+}
+
+/* A new picture (flow/display.c): the last one's tables, items and records
+ * are gone. */
+void display_picture_begin(void)
+{
+    dl_empty_world();
+    s_dl.ot = 0;
+    s_dl.open = s_dl.built = 0;
+    s_dl.n = s_dl.tables = s_dl.heads = s_dl.live = 0;
+    gr_drop(0);
+}
+
+/* what an item list held is not drawn after all */
+static void dl_forget(uint16_t *head)
+{
+    for (uint32_t i = *head; i; i = s_dl.item[i - 1].next) --s_dl.live;
+    *head = 0;
+}
+
+/* The table of n entries at addr, empty (the game's ClearOTagR). */
+void draw_table_open(uint32_t addr, uint32_t n)
+{
+    addr &= 0xFFFFFF;
+    uint32_t t = 0;
+    while (t < s_dl.tables && s_dl.table[t].addr != addr) ++t;
+    if (t < s_dl.tables && s_dl.table[t].n == n) {
+        DrawTable *old = &s_dl.table[t];
+        for (uint32_t e = 0; e < n; ++e) { dl_forget(&s_dl.head[old->at + e]); s_dl.polys[old->at + e] = 0; }
+        return;
+    }
+    if (t == s_dl.tables) {
+        if (t == DL_TABLES || s_dl.heads + n > DL_ENTRIES) {
+            static int told;
+            if (!g_dl_lost++ && told++ < 8) rt_log("draw list: no room for a table of %u, %u tables with %u entries\n", (unsigned)n, (unsigned)t, (unsigned)s_dl.heads);
+            return;
+        }
+        ++s_dl.tables;
+    }
+    s_dl.table[t] = (DrawTable){ addr, (uint16_t)n, (uint16_t)s_dl.heads };
+    memset(&s_dl.head[s_dl.heads], 0, n * sizeof s_dl.head[0]);
+    memset(&s_dl.polys[s_dl.heads], 0, n * sizeof s_dl.polys[0]);
+    s_dl.heads += n;
+#ifdef AC3_TEST_SCRIPT
+    g_ot_watch = 1;
+#endif
+}
+
+/* The flight's world: its table of 4,096 entries at addr, empty. */
+void draw_world_open(uint32_t addr)
+{
+    dl_empty_world();
+    s_dl.ot = addr & 0xFFFFFF;
+    s_dl.open = s_dl.built = 1;
+#ifdef AC3_TEST_SCRIPT
+    g_ot_watch = 1;
+#endif
+    ++g_dl_pictures;
+}
+/* the picture is complete (frame_present, before it is drawn) */
+void display_list_close(void) { s_dl.open = 0; }
+
+/* where node's newest item is kept; NULL: no table's */
+static inline uint16_t *dl_node(uint32_t node)
+{
+    uint32_t e;
+    const int t = dl_find(node & 0xFFFFFF, &e);
+    if (t < 0) return NULL;
+    if (t < DL_TABLES) return &s_dl.head[s_dl.table[t].at + e];
+    if (!s_dl.open) return NULL;
+    dl_use(e);
+    return &s_dl.world[e];
+}
+static DrawItem *dl_add(uint16_t *head, int kind)
+{
+    if (s_dl.n == DL_ITEMS) {
+        static int told;
+        if (!g_dl_lost++ && told++ < 8) rt_log("draw list: full at %d items, the rest of the picture is not drawn\n", DL_ITEMS);
+        return NULL;
+    }
+    DrawItem *it = &s_dl.item[s_dl.n++];
+    it->next = *head; it->polys = 0; it->kind = (uint16_t)kind;
+    *head = (uint16_t)s_dl.n;
+    ++s_dl.live;
+    ++g_dl_items[kind];
+    return it;
+}
+
+/* The records from start to the newest, or the table at addr, after node:
+ * 1, or 0 when no table has such an entry (what was linked is not drawn). */
+int display_link_records(uint32_t node, uint32_t start)
+{
+    uint16_t *h = dl_node(node);
+    if (!h) return 0;
+    const uint32_t count = s_gr_pos - start;
+    if (!count) return 1;
+    DrawItem *it = dl_add(h, DI_RECORDS);
+    if (it) { it->a = start; it->count = (uint16_t)count; }
+    return 1;
+}
+int display_link_table(uint32_t node, uint32_t addr)
+{
+    uint32_t e;
+    const int t = dl_find(addr & 0xFFFFFF, &e);
+    uint16_t *h = t < 0 ? NULL : dl_node(node);
+    if (!h) return 0;
+    DrawItem *it = dl_add(h, DI_TABLE);
+    if (it) { it->count = (uint16_t)t; it->a = t < DL_TABLES ? s_dl.table[t].n - 1u : DL_WORLD - 1u; }
+    return 1;
+}
+/* packets, first to last through their tags; 0: node is a packet itself, and
+ * the caller links them behind it in guest RAM */
+int display_link_chain(uint32_t node, uint32_t first, uint32_t last)
+{
+    uint16_t *h = dl_node(node);
+    if (!h) return 0;
+    /* the end of the list, as an entry's tag holds: what the game links
+     * after the last packet later is found through it */
+    uint32_t *t = &((uint32_t *)g_ram)[(last & 0x1FFFFC) >> 2];
+    *t = (*t & 0xFF000000u) | 0xFFFFFFu;
+    DrawItem *it = dl_add(h, DI_PACKETS);
+    if (it) { it->a = first & 0xFFFFFF; it->b = last & 0xFFFFFF; }
+    return 1;
+}
+
+#ifdef AC3_TEST_SCRIPT
+/* Test builds: who writes into guest RAM where a table is named (mem_w32
+ * calls this). Such a link is lost. */
+__attribute__((noinline)) void ot_watch_write(uint32_t addr, uint32_t value)
+{
+    uint32_t e;
+    const int t = dl_find(addr & 0xFFFFFF, &e);
+    if (t < 0) return;
+    static uint32_t told;
+    ++g_dl_raw;
+    if (told++ < 32) rt_log("draw list: written in guest RAM: entry %u of %06X = %08X, from %08X\n", (unsigned)e,
+                            (unsigned)(t < DL_TABLES ? s_dl.table[t].addr : s_dl.ot), (unsigned)value, (unsigned)(uintptr_t)__builtin_return_address(0));
+}
+#endif

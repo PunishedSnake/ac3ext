@@ -39,26 +39,21 @@ void psx_machine_init(void)
     g_psx.pads[0].connected = 1;
 }
 
-/* ---- pads (libpad) ---------------------------------------------------
+/* ---- pads ------------------------------------------------------------
  *
- * The game uses libpad's direct mode: libpad owns a receive buffer per port,
- * which the SIO interrupt fills every field. We write the reports straight
- * into those buffers, found through libpad's port table. */
+ * The game keeps a buffer per port and finds the controller's report there
+ * every field, as the PS1's libpad left it. */
 
-#define LIBPAD_PORT_TABLE_PTR 0x800B46B8u   /* pointer to libpad's per-port records */
-#define LIBPAD_PORT_STRIDE    240u
-#define LIBPAD_PORT_RXBUF     48u           /* record offset: receive buffer pointer */
+#define G_PADS       0x800BCB84u   /* pointer to the game's pad block: the two ports' reports first */
+#define PAD_REPORT   0x22u
 
 enum { PAD_STATE_DISCONNECTED = 0, PAD_STATE_STABLE = 6 };
 enum { PAD_INFO_CUR_ID = 1, PAD_INFO_CUR_EX_ID = 2, PAD_INFO_CUR_EX_OFFS = 3, PAD_INFO_ID_TABLE = 4 };
 
 static u32 pad_rx_buffer(int port)
 {
-    u32 table = mem_r32(LIBPAD_PORT_TABLE_PTR);
-    if (!table)
-        return 0;
-    u32 buf = mem_r32(table + LIBPAD_PORT_RXBUF + (u32)port * LIBPAD_PORT_STRIDE);
-    return buf >= 0x80000000u && buf < 0x80200000u ? buf : 0;
+    const u32 pads = mem_r32(G_PADS);
+    return pads >= 0x80000000u && pads < 0x80200000u ? pads + PAD_REPORT * (u32)port : 0;
 }
 
 /* A PS1 pad report: status (0 = ok, 0xFF = no pad), type id, inverted
@@ -94,21 +89,15 @@ static void pads_deliver(void)
     }
 }
 
-/* The motor values the game's libpad would send this field: the port
- * record's actuator buffer (PadSetAct), DualShock order small, big. */
-#define LIBPAD_PORT_ACT_DATA 40u
-#define LIBPAD_PORT_ACT_LEN  52u
-
+/* The motor values the game keeps for a port (PadSetAct names the bytes
+ * once; they are read every field): the small motor, then the big one. */
+static struct { u32 data, len; } s_act[2];
+void psx_pad_set_act(u32 port, u32 data, u32 len) { s_act[(port & 0x10) != 0].data = data; s_act[(port & 0x10) != 0].len = len; }
 void psx_pad_actuators(int port, u8 *small, u8 *big)
 {
     *small = *big = 0;
-    const u32 table = mem_r32(LIBPAD_PORT_TABLE_PTR);
-    if (!table || !g_psx.pad_com)
-        return;
-    const u32 rec = table + (u32)port * LIBPAD_PORT_STRIDE;
-    const u32 data = mem_r32(rec + LIBPAD_PORT_ACT_DATA), len = mem_r8(rec + LIBPAD_PORT_ACT_LEN);
-    if (data < 0x80000000u || data >= 0x80200000u)
-        return;
+    const u32 data = s_act[port & 1].data, len = s_act[port & 1].len;
+    if (!g_psx.pad_com || data < 0x80000000u || data >= 0x80200000u) return;
     if (len > 0) *small = mem_r8(data);
     if (len > 1) *big = mem_r8(data + 1);
 }
@@ -145,8 +134,6 @@ u32 psx_pad_info_act(u32 port, u32 act, u32 term)
     return pad_of(port)->type == 0x73 ? 2 : 0;
 }
 
-u32 psx_pad_chk_vsync(void) { return 1; }
-u32 psx_pad_start_com(void) { return 0; }
 
 u32 psx_pad_enable_com(u32 mode)
 {
@@ -389,14 +376,13 @@ void psx_put_draw_env(u32 env) { g_psx.draw_env = env; dev_gpu_put_draw_env(env)
 void psx_get_disp_env(u32 env) { dev_gpu_get_disp_env(env); }
 void psx_get_draw_env(u32 env) { dev_gpu_get_draw_env(env); }
 
-void psx_draw_otag(u32 ot)
+void psx_draw_table(u32 ot)
 {
-    dev_gpu_draw_otag(ot);
+    dev_gpu_draw_table(ot);
     if (g_psx.on_draw)
         g_psx.on_draw(ot);
 }
 
-void psx_draw_prim(u32 prim)                          { dev_gpu_draw_prim(prim); }
 void psx_clear_image(u32 rect, u32 r, u32 g, u32 b)   { dev_gpu_clear_image(rect, r, g, b); }
 void psx_load_image(u32 rect, u32 src)                { dev_gpu_load_image(rect, src); }
 void psx_store_image(u32 rect, u32 dst)               { dev_gpu_store_image(rect, dst); }

@@ -85,18 +85,6 @@ u32 o1_account_command_begin(void)
     return o1_animation_history_push(12);
 }
 
-/* 800CD930 */
-u32 o1_resource_allocate(u32 size)
-{
-    
-    const u32 aligned = ((size + 3) >> 2) << 2, block = mem_r32(0x800DDA20u);
-    mem_w32(0x800DDA24u, block);
-    const u32 used = mem_r32(0x800DDA2Cu);
-    mem_w32(0x800DDA20u, block + aligned);
-    mem_w32(0x800DDA2Cu, used + aligned);
-    return block;
-}
-
 /* 800D5A70 */
 u32 o1_card_account_type(u32 slot)
 {

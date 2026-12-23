@@ -6,16 +6,14 @@
  * A picture is what the renderer would see: polygons, rectangles, lines,
  * copies and uploads with their words, the drawing state each one meets, and
  * for polygons the sub-pixel fractions and depths found for their corners.
- * How it got there is each build's own affair: packets in an ordering table
- * in guest RAM, or draw records in the picture's draw list (a plain model of
- * runtime/src/gpu/draw_list.c is below; the real one is checked against the
- * table by tools/tests/render_list.c).
+ * How it got there is each build's own affair: builds from before the
+ * picture's tables (runtime/src/gpu/draw_tables.c, which is compiled in here)
+ * order packets in guest RAM, and their way is walked.
  *
- *   driver A.so B.so pictures LIST NATIVE FAST COUNT SEED image...
- *   driver A.so B.so units    LIST NATIVE FAST COUNT SEED image
+ *   driver A.so B.so pictures NATIVE FAST COUNT SEED image...
+ *   driver A.so B.so units    NATIVE FAST COUNT SEED image
  *
- * LIST 1: B's flight goes through the draw list, 0: through guest RAM as
- * A's. NATIVE 1: terrain and models leave the packets' way (they are drawn
+ * NATIVE 1: terrain and models leave the packets' way (they are drawn
  * by the renderer's native paths and not compared). FAST 1: the native
  * build's projection notes. FUZZ=1 in the environment changes the mission's
  * sky, weather and effects at random (SKY=1..4: that kind).
@@ -59,7 +57,7 @@ typedef struct {
     int (*notes)(u32, const u32 *, int, int *, int *, int *, int *);
     int (*notes_given)(int, const u8 *, const u16 *, const u32 *, int, int *, int *, int *, int *);
     void (*next_picture)(void), (*notes_clear)(void);
-    int list;                   /* its flight goes through the draw list */
+    int list;                   /* it has the picture's tables; else ordering tables in guest RAM */
     Prim *prim;
     int n;
     u32 state[6];
@@ -80,93 +78,84 @@ static void die(const char *fmt, ...)
 }
 
 /* ---- what the game's code expects of its host ---- */
-int g_draw_list, g_ordered_queue;
+int g_draw_list, g_ordered_queue;       /* (builds with both ways: 0, guest RAM) */
 int g_native_links, g_flight_links;     /* (builds before the draw list) */
 u32 mem_slow_read(u32 a, u32 n) { (void)a; (void)n; ++s_outside; return 0; }
 void mem_slow_write(u32 a, u32 v, u32 n) { (void)a; (void)v; (void)n; ++s_outside; }
-void rt_log(const char *fmt, ...) { (void)fmt; }
+void rt_log(const char *fmt, ...)
+{
+    static int told;
+    if (strncmp(fmt, "draw ", 5) || told++ > 16) return;
+    va_list ap;
+    va_start(ap, fmt); printf("%s: ", cur->name); vprintf(fmt, ap); va_end(ap);
+}
 
-/* ---- the draw list, plainly ---- */
-enum { ITEMS = 8192, RECORDS = 16384, WORDS = 65536, TABLES = 64 };
-typedef struct { int next, kind; u32 a, n; } Item;
-static struct {
-    u32 ot, table_at[TABLES];
-    int open, built, items, tables, head[4096], table[TABLES][39];
-    Item item[ITEMS];
-} list;
-static GsRec s_rec[RECORDS];
-static uint32_t s_word[WORDS], s_recs, s_words;
+/* ---- the picture's tables: the renderer's own, one set for each game ---- */
+#define g_ram (cur->ram)
+#define s_dl (*dl_now)
+#define s_gr (*gr_now)
+#define s_grw (*grw_now)
+#define display_picture_begin tables_begin
+#define draw_table_open tables_open
+#define draw_world_open tables_world
+#define display_link_records tables_records
+#define display_link_table tables_table
+#define display_link_chain tables_chain
+#include "../../../runtime/src/gpu/draw_tables.c"
+#undef s_dl
+#undef s_gr
+#undef s_grw
+#undef display_picture_begin
+#undef draw_table_open
+#undef draw_world_open
+#undef display_link_records
+#undef display_link_table
+#undef display_link_chain
+static struct { void *dl, *gr, *grw; uint32_t pos, words; } s_set[2];
 static u32 peak_items, peak_recs, peak_words;
-GsRec *gr_add(void)
+static void game_is(int k)
 {
-    if (s_recs == RECORDS) die("too many records");
-    GsRec *r = &s_rec[s_recs++];
-    if (s_recs > peak_recs) peak_recs = s_recs;
-    return memset(r, 0xCD, sizeof *r);          /* (what a producer forgets shows) */
-}
-uint32_t gr_pos(void) { return s_recs; }
-GsRec *gr_at(uint32_t n) { return &s_rec[n]; }
-void gr_drop(uint32_t n) { s_recs = n; if (!n) s_words = 0; }
-uint32_t *gr_words(uint32_t n, uint32_t *at)
-{
-    if (s_words + n > WORDS) die("too many words");
-    *at = s_words;
-    s_words += n;
-    if (s_words > peak_words) peak_words = s_words;
-    return &s_word[*at];
-}
-const uint32_t *gr_words_at(uint32_t at, uint32_t n) { return at + n <= WORDS ? &s_word[at] : NULL; }
-int display_list_open(uint32_t ot)
-{
-    if (!g_draw_list) return 1;
-    list.ot = ot & 0xFFFFFF;
-    list.items = list.tables = 0;
-    memset(list.head, 0, sizeof list.head);
-    list.open = list.built = 1;
-    gr_drop(0);
-    return 1;
-}
-void display_list_close(void) { list.open = 0; }
-static int *node_head(u32 node)
-{
-    u32 o = (node & 0xFFFFFF) - list.ot;
-    if (o < 4 * 4096) return &list.head[o >> 2];
-    for (int t = list.tables; t-- > 0; ) {
-        o = (node & 0xFFFFFF) - list.table_at[t];
-        if (o < 4 * 39) return &list.table[t][o >> 2];
+    if (cur) { s_set[cur - game].pos = s_gr_pos; s_set[cur - game].words = s_grw_pos; }
+    else for (int i = 0; i < 2; ++i) {
+        s_set[i].dl = calloc(1, sizeof *dl_now); s_set[i].gr = calloc(1, sizeof *gr_now); s_set[i].grw = calloc(1, sizeof *grw_now);
     }
-    return NULL;
+    cur = &game[k];
+    dl_now = s_set[k].dl; gr_now = s_set[k].gr; grw_now = s_set[k].grw;
+    s_gr_pos = s_set[k].pos; s_grw_pos = s_set[k].words;
 }
-static int add_item(u32 node, int kind, u32 a, u32 n)
+/* nothing may be written where a table is named: its links would be lost.
+ * (B is built with AC3_WATCH_TABLES: core/mem.h asks here at every store) */
+int g_ot_watch = 1;
+void ot_watch_write(uint32_t addr, uint32_t value)
 {
-    int *h = list.open && cur->list ? node_head(node) : NULL;
-    if (!h) return 0;
-    if (list.items == ITEMS) die("too many items");
-    list.item[list.items] = (Item){ *h, kind, a, n };
-    *h = ++list.items;
-    if ((u32)list.items > peak_items) peak_items = (u32)list.items;
-    return 1;
+    u32 e;
+    if (!cur->list || dl_find(addr & 0xFFFFFF, &e) < 0) return;
+    Dl_info at = { 0 };
+    dladdr(__builtin_return_address(0), &at);
+    if (s_raw++ < 16) printf("%s: %s writes %08X into the table entry %06X\n", cur->name, at.dli_sname ? at.dli_sname : "?", value, addr & 0xFFFFFF);
 }
-int display_link_records(uint32_t node, uint32_t start) { return add_item(node, 0, start, s_recs - start); }
-int display_link_chain(uint32_t node, uint32_t first, uint32_t last)
+enum { UNTOUCHED = 0xDEADBEEFu };
+static void mark(u32 addr, u32 n) { for (u32 i = 0; i < n; ++i) wr(cur, addr + 4 * i, UNTOUCHED); }
+static void check(u32 addr, u32 n)
 {
-    if (!add_item(node, 1, first & 0xFFFFFF, 0)) return 0;
-    wr(cur, last, rd(cur, last) | 0xFFFFFF);
-    return 1;
+    for (u32 i = 0; i < n; ++i)
+        if (rd(cur, addr + 4 * i) != UNTOUCHED && s_raw++ < 16) printf("%s: %08X in guest RAM at entry %u of the table %06X\n", cur->name, rd(cur, addr + 4 * i), i, addr);
 }
-int display_table_open(uint32_t addr)
+void display_picture_begin(void) { tables_begin(); }
+void draw_table_open(uint32_t addr, uint32_t n) { tables_open(addr, n); mark(addr, n); }
+void draw_world_open(uint32_t addr) { tables_world(addr); mark(addr, DL_WORLD); }
+int display_link_records(uint32_t node, uint32_t start)
 {
-    if (!list.open || !cur->list || list.tables == TABLES) return 0;
-    memset(list.table[list.tables], 0, sizeof list.table[0]);
-    list.table_at[list.tables++] = addr & 0xFFFFFF;
-    return 1;
+    if (!cur->list) return 0;
+    for (u32 i = start; i < s_gr_pos; ++i) if ((*gr_now)[i].kind == 0) die("%s: a record without a kind", cur->name);
+    return tables_records(node, start);
 }
-int display_table_link(uint32_t node, uint32_t addr)
-{
-    for (int t = list.tables; list.open && t-- > 0; )
-        if (list.table_at[t] == (addr & 0xFFFFFF)) return add_item(node, 2, (u32)t, 0);
-    return 0;
-}
+int display_link_table(uint32_t node, uint32_t addr) { return cur->list && tables_table(node, addr); }
+int display_link_chain(uint32_t node, uint32_t first, uint32_t last) { return cur->list && tables_chain(node, first, last); }
+/* (builds with both ways) */
+int display_list_open(uint32_t ot) { (void)ot; return 1; }
+int display_table_open(uint32_t addr) { (void)addr; return 0; }
+int display_table_link(uint32_t node, uint32_t addr) { (void)node; (void)addr; return 0; }
 
 /* ---- a picture as primitives ---- */
 static Prim *add(Class cls, u32 from)
@@ -219,7 +208,9 @@ static void draw(const GsRec *r, u32 from, u32 cmd)
         push(p, (u32)r->line.op << 24 | r->line.rgb[0]); push(p, r->line.xy[0]);
         push(p, r->line.rgb[(r->line.op & 0x10) != 0]); push(p, r->line.xy[1]);
         return;
-    case GR_COPY: p = add(P_COPY, from); push(p, r->transfer.source); push(p, r->transfer.dest); push(p, r->transfer.size); return;
+    case GR_COPY:
+        if (r->transfer.source == r->transfer.dest) return;                  /* (the game's way to wait for the GPU) */
+        p = add(P_COPY, from); push(p, r->transfer.source); push(p, r->transfer.dest); push(p, r->transfer.size); return;
     case GR_FILL: p = add(P_FILL, from); push(p, r->transfer.color); push(p, r->transfer.dest); push(p, r->transfer.size); return;
     case GR_UPLOAD: {
         const u32 texels = gs_upload_pixels(r->transfer.size), n = (texels + 1) / 2;
@@ -272,42 +263,59 @@ static void draw_packet(u32 a, u32 n)
         } else ++i;                                     /* (a no-op) */
     }
 }
-static void draw_items(int first)
+static void draw_table(int t, u32 from);
+static void draw_items(u32 first)
 {
-    for (int i = first; i; i = list.item[i - 1].next) {
-        const Item *t = &list.item[i - 1];
-        if (t->kind == 0) for (u32 k = 0; k < t->n; ++k) draw(&s_rec[t->a + k], 0x1000000 + t->a + k, 0);
-        else if (t->kind == 1) {
-            u32 p = t->a;
+    for (u32 i = first; i; i = dl_now->item[i - 1].next) {
+        const DrawItem *t = &dl_now->item[i - 1];
+        if (t->kind == DI_RECORDS) for (u32 k = 0; k < t->count; ++k) draw(&(*gr_now)[t->a + k], 0x1000000 + t->a + k, 0);
+        else if (t->kind == DI_TABLE) draw_table(t->count, t->a);
+        else {
+            u32 p = t->a, e;
             for (int guard = 0; ; ++guard) {
+                const int in = dl_find(p, &e);
+                if (in >= 0) { draw_table(in, e); break; }
                 const u32 tag = rd(cur, p);
                 if (guard > 5000) die("%s: a chain without an end at %06X", cur->name, t->a);
                 draw_packet(p, tag >> 24);
                 if (tag & 0x800000) break;
                 p = tag & 0xFFFFFF;
             }
-        } else for (int k = 38; k >= 0; --k) draw_items(list.table[t->a][k]);
+        }
     }
 }
+static void draw_table(int t, u32 from)
+{
+    const u32 addr = t < DL_TABLES ? dl_now->table[t].addr : dl_now->ot, n = t < DL_TABLES ? dl_now->table[t].n : DL_WORLD;
+    uint16_t *head = t < DL_TABLES ? &dl_now->head[dl_now->table[t].at] : dl_now->world;
+    check(addr, n);
+    for (int e = (int)from; e >= 0; --e) {
+        const u32 first = head[e];
+        head[e] = 0;
+        draw_items(first);
+    }
+}
+void dev_gpu_draw_table(u32 at)
+{
+    u32 e;
+    const int t = dl_find(at & 0xFFFFFF, &e);
+    memset(cur->state, 0, sizeof cur->state);
+    if (t < 0) { printf("%s: no table at %08X\n", cur->name, at); ++s_raw; return; }
+    draw_table(t, e);
+    if (dl_now->n > peak_items) peak_items = dl_now->n;
+    if (s_gr_pos > peak_recs) peak_recs = s_gr_pos;
+    if (s_grw_pos > peak_words) peak_words = s_grw_pos;
+}
+/* an ordering table in guest RAM */
 void dev_gpu_draw_otag(u32 ot)
 {
     u32 a = ot & 0xFFFFFF;
     memset(cur->state, 0, sizeof cur->state);
     for (int guard = 0; ; ++guard) {
-        if (guard > 200000) die("%s: an ordering table without an end, from %06X", cur->name, ot);
-        if (cur->list && list.built && a == list.ot + 4 * 4095) {
-            for (int e = 4095; e >= 0; --e) {
-                if (e && rd(cur, list.ot + 4 * (u32)e) != list.ot + 4 * ((u32)e - 1)) {
-                    if (s_raw++ < 16) printf("%s: a link written into guest RAM at entry %d\n", cur->name, e);
-                }
-                draw_items(list.head[e]);
-            }
-            list.built = list.open = 0;
-            gr_drop(0);
-            a = list.ot;
-        }
+        if (guard > 200000) { printf("%s: an ordering table without an end, from %06X\n", cur->name, ot); raise(SIGSEGV); }
         const u32 tag = rd(cur, a);
         draw_packet(a, tag >> 24);
+        if (getenv("ALL") && guard < 700) printf("  walk %06X: %08X\n", a, tag);
         if (tag & 0x800000) return;
         a = tag & 0xFFFFFF;
     }
@@ -343,6 +351,7 @@ static void show_difference(int at)
     printf("  %d and %d primitives, the first difference at %d\n", game[0].n, game[1].n, at);
     if (at < game[0].n) show("A", &game[0].prim[at]);
     if (at < game[1].n) show("B", &game[1].prim[at]);
+    if (getenv("ALL")) for (int k = 0; k < 2; ++k) for (int i = 0; i < game[k].n; ++i) show(game[k].name, &game[k].prim[i]);
 }
 
 static void *sym(Game *g, const char *name)
@@ -364,17 +373,17 @@ static s32 between(s32 lo, s32 hi) { const u64 r = (u64)rnd() << 16 | rnd(); ret
 
 int main(int argc, char **argv)
 {
-    if (argc < 10) die("usage: driver A.so B.so pictures|units LIST NATIVE FAST COUNT SEED image...");
-    const int with_list = atoi(argv[4]), native = atoi(argv[5]), count = atoi(argv[7]);
-    const u32 seed = (u32)atoi(argv[8]);
-    s_fast = atoi(argv[6]);
+    if (argc < 9) die("usage: driver A.so B.so pictures|units NATIVE FAST COUNT SEED image...");
+    const int native = atoi(argv[4]), count = atoi(argv[6]);
+    const u32 seed = (u32)atoi(argv[7]);
+    s_fast = atoi(argv[5]);
     signal(SIGSEGV, on_signal); signal(SIGFPE, on_signal);
     for (int k = 0; k < 2; ++k) {
         Game *g = &game[k];
         g->name = k ? "B" : "A";
-        g->list = k && with_list;
         g->lib = dlopen(argv[1 + k], RTLD_NOW | RTLD_LOCAL);
         if (!g->lib) die("%s", dlerror());
+        g->list = !dlsym(g->lib, "gpu_clear_otag_r");
         g->ram = calloc(1, RAM + 4096); g->scratch = calloc(1, 4096); g->prim = malloc(sizeof(Prim) * MAX_PRIMS);
         *(u8 **)sym(g, "g_mem_ram") = g->ram;
         *(u8 **)sym(g, "g_mem_scratch") = g->scratch;
@@ -390,7 +399,7 @@ int main(int argc, char **argv)
         int *quads = dlsym(g->lib, "g_world_quads_on");
         if (quads) *quads = 0;
     }
-    const int bad = strcmp(argv[3], "units") ? pictures(count, seed, argc - 9, argv + 9) : units_all(count, argv[9]);
+    const int bad = strcmp(argv[3], "units") ? pictures(count, seed, argc - 8, argv + 8) : units_all(count, argv[8]);
     if (s_outside) printf("%u accesses outside RAM\n", s_outside);
     return bad || s_raw ? 1 : 0;
 }

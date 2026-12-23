@@ -75,34 +75,3 @@ u32 card_format(u32 fn, u32 chan)
     return 1;
 }
 
-/* 800AD5AC */
-void card_tpl_control(u32 base, u32 bits)
-{
-    
-    mem_w16(base + 10, mem_r16(base + 10) | bits | 0x12u);
-}
-
-/* 800AD5D8 */
-u32 card_tpl_wait(u32 base)
-{
-    
-    if (!(mem_r32(base + 0x1074) & 0x80u)) return 0;
-    while (mem_r32(base + 0x1044) & 0x80u) {
-    }
-    return lib_call(mem_r32(K_PATCH_VECTOR), 0, 0, 0, 0);
-}
-
-/* 800AD61C */
-u32 card_tpl_jump(void)
-{
-    
-    return lib_call(K_PATCH_ENTRY_A, 0, 0, 0, 0);
-}
-
-/* 800AD630 */
-u32 card_tpl_call(void)
-{
-    
-    lib_call(K_PATCH_ENTRY_B, 0, 0, 0, 0);
-    return 0;
-}

@@ -92,8 +92,7 @@ void dev_gpu_put_disp_env(u32 env);
 void dev_gpu_put_draw_env(u32 env);
 void dev_gpu_get_disp_env(u32 env);     /* copies the current DISPENV to env */
 void dev_gpu_get_draw_env(u32 env);
-void dev_gpu_draw_otag(u32 ot);
-void dev_gpu_draw_prim(u32 prim);
+void dev_gpu_draw_table(u32 ot);
 void dev_gpu_clear_image(u32 rect, u32 r, u32 g, u32 b);
 void dev_gpu_load_image(u32 rect, u32 src);
 void dev_gpu_store_image(u32 rect, u32 dst);

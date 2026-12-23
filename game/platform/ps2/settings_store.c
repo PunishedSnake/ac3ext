@@ -93,10 +93,10 @@ void platform_settings_apply(void)
     /* A/B the same ELF, without changing user-facing quality settings. */
     extern int g_detail_context_cache, g_vu_wide_groups, g_vu_join_local;
     extern int g_near_wide, g_detail_wide, g_detail_neutral, g_vu_material_delta, g_light_list_cache;
-    extern int g_ordered_queue, g_land_topology, g_mip_lanes, g_compact_spans, g_land_rules, g_mip_stable, g_own_depth, g_land_banks, g_second_vu, g_native_patches, g_mip_shared, g_material_tables, g_draw_list;
+    extern int g_land_topology, g_mip_lanes, g_compact_spans, g_land_rules, g_mip_stable, g_own_depth, g_land_banks, g_second_vu, g_native_patches, g_mip_shared, g_material_tables;
     const int recovery = g_setting[SET_RENDER_RECOVERY];
     extern int g_land_recovery, g_texture_recovery;
-    extern int g_vu_remap, g_native_images;
+    extern int g_vu_remap;
     g_vu_remap = recovery & 8;
     g_texture_recovery = recovery & 4;
     extern int g_cache_rescue;
@@ -114,13 +114,9 @@ void platform_settings_apply(void)
      * land's banks; 512 the terrain's second view on the EE; 1024 the
      * subdivided ground as packets; 2048 a set of mip levels for each page
      * and palette; 4096 each terrain model's materials numbered on its own;
-     * 8192 image transfers and palette uploads word by word through the
-     * GP0 parser unless render_recovery has 64; 16384 the flight's ordering
-     * table and packets in guest RAM, gpu/draw_list.c; 32768 the ground
-     * around the camera cut up by the EE, vu1_clip.vsm; 65536 each packet
-     * waits for the one before it and for the blank, gs_core.c; 131072 the
-     * sound uploads waited for, spu2.c; 262144 the fog's palettes copied,
-     * gs_fogpal.c; 524288 clouds and flecks as polygons, gs_polygon.c;
+     * 32768 the ground around the camera cut up by the EE, vu1_clip.vsm;
+     * 65536 each packet waits for the one before it and for the blank,
+     * gs_core.c; 262144 the fog's palettes copied, gs_fogpal.c; 524288 clouds and flecks as polygons, gs_polygon.c;
      * 1048576 the near ground band by band, gpu_hooks.c; 2097152 the models'
      * lists through the GTE's registers, model_native.c; 4194304 VU1's tiles
      * by fade first, then by table, far_vu.h;
@@ -131,7 +127,6 @@ void platform_settings_apply(void)
     g_native_patches = !(native & 1024);
     g_mip_shared = !(native & 2048);
     g_material_tables = !(native & 4096);
-    g_draw_list = !(native & 16384);
     { extern int g_near_clip; g_near_clip = !(native & 32768); }
     { extern int g_packet_queue; g_packet_queue = !(native & 65536); }
     { extern int g_fog_palettes; g_fog_palettes = !(native & 262144); }
@@ -140,9 +135,7 @@ void platform_settings_apply(void)
     { extern int g_model_native_list; g_model_native_list = !(native & 2097152); }
     { extern int g_vu_table_order; g_vu_table_order = !(native & 4194304); }
     { extern int g_packet_window; g_packet_window = !(native & 8388608); }
-    g_native_images = (recovery & 64) || !(native & 8192);
     g_land_topology = !!(native & 2);
-    g_ordered_queue = !!(native & 8);
     g_compact_spans = !!(native & 4);
     rt_log("settings: native_batch %d\n", native);
     const int batch = g_setting[SET_RENDER_BATCH];

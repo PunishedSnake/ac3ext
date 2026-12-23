@@ -191,7 +191,7 @@ u32 o2_hangar_tunnel_draw(u32 hangar, u32 view, u32 packet)
                 s32 depth = mem_r32s(view + 0xC4 + 4 * face) >> 8;
                 if (depth >= 256) depth = 255;
                 const u32 bucket = ot + ((u32)(depth)) * 4;
-                mem_w32(packet, mem_r32(bucket) | 0x09000000u);
+                mem_w32(packet, 0x09000000u);
                 ot_link(bucket, packet);
                 packet += 40;
             }
@@ -256,7 +256,7 @@ u32 o2_hangar_lights_draw(u32 hangar, u32 view, u32 packet)
                 s32 depth = mem_r32s(view + 0xC4 + 4 * face) >> 8;
                 if (depth >= 256) depth = 255;
                 const u32 bucket = ot + ((u32)(depth)) * 4;
-                mem_w32(packet, mem_r32(bucket) | 0x09000000u); ot_link(bucket, packet);
+                mem_w32(packet, 0x09000000u); ot_link(bucket, packet);
                 packet += 40;
             }
         }
@@ -324,7 +324,7 @@ u32 o2_hangar_stars_draw(u32 hangar, u32 view, u32 packet)
         s32 bucketIndex = mem_r32s(view);
         if (bucketIndex >= 256) bucketIndex = 255;
         const u32 bucket = ot + ((u32)(bucketIndex)) * 4;
-        mem_w32(packet, mem_r32(bucket) | 0x09000000u); ot_link(bucket, packet);
+        mem_w32(packet, 0x09000000u); ot_link(bucket, packet);
         packet += 40;
     }
     if (mem_r32(hangar + 0x18) == 1 && mem_r32s(hangar + 0x24) >= 64) {

@@ -504,13 +504,6 @@ u32 t1_flow(void)
     return mem_r32(mem_r32(K_FLOW));
 }
 
-/* 800DA4F4 */
-void t1_flow_set8(u32 v)
-{
-    
-    mem_w32(mem_r32(K_FLOW) + 8, v);
-}
-
 /* 800D94C4 */
 u32 t1_poly_g4(u32 d, u32 p, u32 ot)
 {
@@ -896,9 +889,8 @@ u32 t1_op(u32 op, u32 a, u32 ot, u32 e)
         return p;
     }
     void head(u32 p, u32 len) {
-        const u32 slot = t1_op_slot(ot);
-        mem_w32(p, mem_r32(slot) | (len << 24));
-        mem_w32(t1_op_slot(ot), p & 0x00FFFFFFu);
+        mem_w32(p, len << 24);
+        ot_link(t1_op_slot(ot), p);
     }
     void rect_in(u32 x, u32 wh) {
         const u32 q = mem_r32(K_SCRATCH_PTR);

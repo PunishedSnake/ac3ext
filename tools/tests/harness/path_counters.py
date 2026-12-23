@@ -18,8 +18,7 @@ WRONG = [
     ("terrain textures", rf"terrain texture scans cumulative {N} bad {N}", 2),
     ("near tile cache", rf"near cumulative hits {N} fills {N} pinned {N} local materials {N} model rejects {N} bad {N}", 6),
     ("detail tile cache", rf"terrain detail cumulative hits {N} fills {N} tail {N} checks {N} bad {N}", 5),
-    ("HUD runs", rf"HUD cumulative runs {N} fallback {N}", 2),
-    ("HUD transfers lost", rf"transfers native {N} streamed {N} lost {N}", 3),
+    ("uploads lost", rf"load/store/move/clear/lost {N}/{N}/{N}/{N}/{N}", 5),
     ("draw list items lost", rf"draw list cumulative .*? lost {N} raw links", 1),
     ("links written past the draw list", rf"raw links {N};", 1),
     ("draw records lost", rf"records lost {N}", 1),
@@ -27,8 +26,8 @@ WRONG = [
 ]
 # what must run: name, pattern, group, the native_batch bit that turns it off (0: none), the bit that turns it on
 PATHS = [
-    ("draw list: records", rf"draw list cumulative pictures {N} items records {N}", 2, 16384, 0),
-    ("draw list: aircraft tables", rf"draw list cumulative .*? aircraft {N}", 1, 16384, 0),
+    ("draw list: records", rf"draw list cumulative pictures {N} items records {N}", 2, 0, 0),
+    ("draw list: tables", rf"draw list cumulative .*? tables {N}", 1, 0, 0),
     ("material tables", rf"alone; calls {N} for {N} tiles", 2, 4096, 0),
     ("shared mip layers", rf"terrain mip layers of the map {N} for {N}", 1, 2048, 0),
     ("mip levels made", rf"built new/page or palette changed/evicted {N}/", 1, 0, 1),
@@ -36,8 +35,6 @@ PATHS = [
     ("polygons with their own depth", rf"polygon depths cumulative own {N}", 1, 128, 0),
     ("far land patches", rf"land cumulative patches {N}", 1, 0, 0),
     ("window baked first", rf"land banks: view baked in ticks {N}", 1, 256, 0),
-    ("inline uploads", rf"inline cumulative uploads/single/stream {N}/", 1, 8192, 8),
-    ("ordered state", rf"ordered state {N}", 1, 0, 8),
     ("VU1 polygons", rf"native VU1/EE polygons {N}/", 1, 0, 0),
     ("light list cache", rf"model normal cache cumulative hits/misses {N}/", 1, 0, 0),
 ]

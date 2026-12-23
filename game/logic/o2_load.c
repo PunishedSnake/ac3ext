@@ -362,28 +362,6 @@ u32 o2_ld_fade(void)
     return 2;
 }
 
-u32 o2_ld_state(u32 fn)
-{
-    switch (fn) {
-    case 0x800FB4F0u: return o2_ld_common();
-    case 0x800FB574u: return o2_ld_wait();
-    case 0x800FB58Cu: return o2_ld_common_unpack();
-    case 0x800FB6E8u: return o2_ld_brief();
-    case 0x800FB7A4u: return o2_ld_progress();
-    case 0x800FB7F4u: return o2_ld_brief_unpack();
-    case 0x800FB948u: return o2_ld_hangar();
-    case 0x800FB9C4u: return o2_ld_hangar_wait();
-    case 0x800FBA30u: return o2_ld_hangar_unpack();
-    case 0x800FBB74u: return o2_ld_done();
-    case 0x800FBBE0u: return o2_ld_fade();
-    default: {
-        u32 out = 0;
-        out = call_by_address(fn, "a loading state of overlay 2", 0, 0, 0, 0);
-        return out;
-    }
-    }
-}
-
 /* 800F60F0 */
 u32 o2_phase0(void)
 {
@@ -519,11 +497,11 @@ u32 o2_phase1(void)
     const u32 s = sc();
     const u32 o = O();
     mem_w32(o + 8, mem_r32(o + 4 * mem_r32(s + 4)));
-    gpu_clear_otag_r(mem_r32(O() + 8), 16);
+    draw_table_open(mem_r32(O() + 8), 16);
     {
         const u32 o2 = O(), s2 = sc();
         const u32 ot = mem_r32(o2 + 8), top = mem_r32(s2 + 8);
-        ot_link_chain(top, ot + 60, ot);
+        display_link_table(top, ot);
         mem_w32(o2 + 0x274, mem_r32(o2 + 4 * mem_r32(s2 + 4) + 0x278));
     }
     const u32 v = mem_r32(sc() + 0x96C);
@@ -587,11 +565,11 @@ u32 o2_phase4(void)
     const u32 r = o2_front_loader_call(mem_r32(0x80111730u + 4 * mem_r8(O() + 0x7D)));
     const u32 ot = mem_r32(O() + 4 * mem_r32(sc() + 4));
     mem_w32(O() + 8, ot);
-    gpu_clear_otag_r(ot, 16);
+    draw_table_open(ot, 16);
     {
         const u32 o = O(), s = sc();
         const u32 t = mem_r32(o + 8), top = mem_r32(s + 8);
-        ot_link_chain(top, t + 60, t);
+        display_link_table(top, t);
         const u32 p = o2_load_bar(mem_r32(o + 0x274));
         mem_w32(O() + 0x274, p);
         mem_w32(O() + 0x274, o2_screens_frame(p));

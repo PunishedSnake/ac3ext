@@ -53,9 +53,9 @@ u32 o2_result_screen(void)
     u32 menu = mem_r32(K_MENU);
     const u32 ot = mem_r32(menu + 4 * mem_r32(scene + 4));
     mem_w32(menu + 8, ot);
-    gpu_clear_otag_r(ot, 16);
+    draw_table_open(ot, 16);
     const u32 parent = mem_r32(scene + 8);
-    ot_link_chain(parent, ot + 60, ot);
+    display_link_table(parent, ot);
     mem_w32(menu + 0x274, mem_r32(menu + 0x278 + 4 * mem_r32(scene + 4)));
     o2_text_frame(ot);
     o2_text_font(7);

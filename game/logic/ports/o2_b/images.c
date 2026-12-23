@@ -39,10 +39,7 @@ static void copy_rect(u32 dst, u32 src)
 
 static void link_uploads(u32 ot, u32 first, u32 end)
 {
-    if (first == end) return;
-    const u32 last = end - K_UPLOAD_BYTES;
-    mem_w8(last, mem_r8(ot)); mem_w8(last + 1, mem_r8(ot + 1)); mem_w8(last + 2, mem_r8(ot + 2));
-    mem_w8(ot, first); mem_w8(ot + 1, first >> 8); mem_w8(ot + 2, first >> 16);
+    if (first != end) ot_link_chain(ot, first, end - K_UPLOAD_BYTES);
 }
 
 /* 800EC340 */

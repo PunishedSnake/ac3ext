@@ -16,68 +16,6 @@ static u32 state(void)
 static u32 scene(void)
 { return mem_r32(G_SCENE); }
 
-static void link(u32 ot, u32 p)
-{
-    ot_link_chain(ot, p, p);
-}
-
-/* 800CD2F0 */
-u32 o1_text_sprites(u32 x0, u32 y0, u32 text, u32 ot, u32 rgb, u32 flags)
-{
-    
-    GUEST_FRAME(frame, 0x38);
-    const s32 period = ((s16)(libc_strlen(text))) + 4;
-    const u32 base[3] = {rgb & 0xFFu, (rgb >> 8) & 0xFFu, (rgb >> 16) & 0xFFu};
-    
-    s32 clock(void) { return mem_r32s(mem_r32(K_SPRITES) + 0x20); }
-    u32 x = 0, line = 0, index = 0;
-    for (u32 at = text; mem_r8(at); ++at) {
-        if (mem_r8(at) == '\n') {
-            x = 0;
-            ++line;
-            continue;
-        }
-        if (mem_r8(at) - 0x21u >= 0x5Au) mem_w8(at, 0x20);
-        const u32 c = mem_r8(at);
-        if (c == 0x20) {
-            x += (flags & 1) ? 4 : 6;
-            ++index;
-            continue;
-        }
-        u32 colour[3] = {base[0], base[1], base[2]};
-        if (flags & 2)
-            for (u32 k = 0; k < 3; ++k) {
-                const s32 t = clock() % 120 - 60;
-                colour[k] = base[k] + ((u32)((t < 0 ? -t : t) * ((s32)(base[k])) / 60)) - (base[k] >> 1);
-            }
-        const s32 position = ((s16)(index));
-        if (flags & 4) {
-            const s32 sweep = ((s32)(wrap_div(clock() / 4, period).hi));
-            for (u32 k = 0; k < 3; ++k) colour[k] = position < sweep ? base[k] << 1 : base[k] >> 2;
-        }
-        if (flags & 8) {
-            const s32 blink = ((s32)(wrap_div(clock() / 5, period).hi));
-            for (u32 k = 0; k < 3; ++k) colour[k] = position == blink ? base[k] >> 2 : base[k] << 1;
-        }
-        const u32 sprite = mem_r32(mem_r32(K_SPRITES) + 8);
-        for (u32 k = 0; k < 3; ++k) mem_w8(sprite + 4 + k, colour[k]);
-        mem_w16(sprite + 8, (x & 0xFFu) + x0);
-        mem_w16(sprite + 0xA, (line & 0xFFu) + y0);
-        const s32 column = ((s32)(c)) - 0x41;
-        const s32 rounded = column >= 0 ? column : ((s32)(c)) - 0x22;
-        mem_w8(sprite + 0xC, ((u32)(column - ((rounded >> 5) << 5))) << 3);
-        mem_w8(sprite + 0xD, ((u32)((((s32)(c)) - 0x21) >> 5)) * 14);
-        link(ot, sprite);
-        mem_w32(mem_r32(K_SPRITES) + 8, mem_r32(mem_r32(K_SPRITES) + 8) + 20);
-        x += (flags & 1) ? mem_r8(K_WIDTHS + c - 0x21) : 6;
-        ++index;
-    }
-    const u32 mode = mem_r32(mem_r32(K_SPRITES) + 0x14);
-    link(ot, mode);
-    mem_w32(mem_r32(K_SPRITES) + 0x14, mode + 12);
-    return mode + 12;
-}
-
 /* 800CE290 */
 u32 o1_transition_step(void)
 {

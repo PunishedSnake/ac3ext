@@ -25,8 +25,8 @@ class PathCounters(unittest.TestCase):
         idle = check(heartbeat(0))[0]
         self.assertEqual(len(idle), len(PATHS))
         self.assertTrue(all("never ran" in p for p in idle))
-        off = 128 + 256 + 1024 + 2048 + 4096 + 8192
-        self.assertEqual(len(check(heartbeat(0), 31 + off)[0]), len(PATHS) - 6)
+        off = 128 + 256 + 1024 + 2048 + 4096
+        self.assertEqual(len(check(heartbeat(0), 31 + off)[0]), len(PATHS) - 5)
         self.assertTrue(check("")[0])
 
 

@@ -8,15 +8,6 @@
 
 #define K_MOVIE_OPTIONS (0x800BCDA0u)
 
-static void projectTriple(u32 vertices)
-{
-    for (u32 vertex = 0; vertex < 3; ++vertex) gte_mtc2(2 * vertex, mem_r32(vertices + 4 * vertex));
-    const u32 firstDepths = mem_r32(vertices + 12);
-    gte_mtc2(5, mem_r32(vertices + 16));
-    gte_mtc2(1, firstDepths); gte_mtc2(3, ((u32)(((s32)(firstDepths)) >> 16)));
-    gte_op(0x280030u);
-}
-
 /* 80058800 */
 u32 stream_video_request(void)
 {
@@ -50,61 +41,6 @@ u32 stream_video_ready(void)
 {
     
     return mem_r8(mem_r32(K_STREAM_PLAYER) + 0x9E) == 0;
-}
-
-/* 800616B0 */
-u32 terrain_project_model(u32 vertices, u32 origin, u32 output)
-{
-    
-    gte_mtc2(0, mem_r32(origin)); gte_mtc2(1, mem_r32(origin + 4));
-    gte_op(0x480012u);
-    s32 remaining = mem_r32s(vertices);
-    const u32 x = gte_mfc2(25), y = gte_mfc2(26), z = gte_mfc2(27);
-    gte_ctc2(5, x); gte_ctc2(6, y); gte_ctc2(7, z);
-    if (((s32)(z)) >= 28673) return 0;
-    vertices += 4;
-    u32 last = output;
-    do {
-        projectTriple(vertices); vertices += 20;
-        remaining = wrap_sub(remaining, 3);
-        for (u32 i = 0; i < 3; ++i) {
-            mem_w32(output + 16 * i, gte_mfc2(12 + i));
-            mem_w32(output + 16 * i + 4, gte_mfc2(17 + i));
-            mem_w32(output + 16 * i + 8, gte_mfc2(8));
-        }
-        last = output; output += 48;
-    } while (remaining > 0);
-    return last;
-}
-
-/* 80062828 */
-u32 model_project_screens(u32 vertices, u32 work)
-{
-    
-    s32 remaining = mem_r32s(vertices);
-    vertices += 4;
-    u32 screen = work, depth = work + 0x294, result;
-    do {
-        projectTriple(vertices); vertices += 20;
-        remaining = wrap_sub(remaining, 3);
-        for (u32 i = 0; i < 3; ++i) mem_w32(screen + 4 * i, gte_mfc2(12 + i));
-        for (u32 i = 0; i < 3; ++i) {
-            result = gte_mfc2(17 + i); mem_w16(depth + 2 * i, result);
-        }
-        screen += 12; depth += 6;
-    } while (remaining > 0);
-    return result;
-}
-
-/* 80069018 */
-u32 weapon_set_position(u32 weapon, u32 position)
-{
-    
-    u32 value = 0;
-    for (u32 axis = 0; axis < 3; ++axis) {
-        value = mem_r32(position + 4 * axis); mem_w32(weapon + 0x48 + 4 * axis, value);
-    }
-    return value;
 }
 
 /* 80069FC0 */

@@ -50,13 +50,6 @@ u32 o1_screen_text_select(u32 value)
     return screens;
 }
 
-/* 800DA6FC */
-u32 o1_animation_table(void)
-{
-    
-    return mem_r32(mem_r32(K_SCREENS) + 16);
-}
-
 /* 800DB910 */
 u32 o1_clip_select(u32 clip)
 {
@@ -130,12 +123,3 @@ u32 o1_text_rgb_set(u32 red, u32 green, u32 blue)
     return prims;
 }
 
-/* 800D8094 */
-u32 o1_text_origin_get(u32 x, u32 y)
-{
-    
-    mem_w16(x, mem_r16(mem_r32(K_PRIMS) + K_ORIGIN_X));
-    const u32 originY = mem_r16(mem_r32(K_PRIMS) + K_ORIGIN_Y);
-    mem_w16(y, originY);
-    return originY;
-}

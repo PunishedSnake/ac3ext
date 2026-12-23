@@ -136,19 +136,6 @@ u32 radio_stream_ended(void)
     return 1;
 }
 
-/* 80056AC8 */
-u32 gmv_page_rect(u32 out)
-{
-    
-    const u32 c = mem_r32(K_MOVIE);
-    const u32 page = c + (mem_r8(c + 2) ? 0u : 8u);
-    mem_w16(out, mem_r16(page + 0x18));
-    mem_w16(out + 2, mem_r16(page + 0x1A));
-    mem_w16(out + 4, mem_r16(c + 0x1C));
-    mem_w16(out + 6, mem_r16(c + 0x1E));
-    return 1;
-}
-
 /* 80056C9C */
 u32 gmv_stream_ended(void)
 {

@@ -1,43 +1,37 @@
-/* The flight picture's draw list (runtime/src/gpu/draw_list.c) against the
- * ordering table in guest RAM it stands for (g_draw_list 0): random pictures
- * of packets, draw records, native polygons and aircraft tables, built
- * through the producers' own calls, must be drawn in the same order. Then
- * its limits: full lists are counted, never written past.
- * Built by ps2_runtime_regression.py with gpu_raster.c, draw_records.c and
- * core/mem.c. */
+/* A picture's tables (runtime/src/gpu/draw_tables.c, draw_list.c) against a
+ * plain model of what the PS1's ordering tables mean: random pictures of
+ * records, packets, tables in tables and the world's waiting polygons, built
+ * through the producers' own calls, must be drawn in the model's order. Then
+ * the limits: full lists are counted, never written past. And the rest of
+ * the front end: records of the drawing state, packets against records,
+ * images between guest RAM and VRAM pixel by pixel.
+ * Built by ps2_runtime_regression.py with gpu_raster.c, draw_records.c,
+ * core/mem.c and platform/ps2/gpu.c. */
 #include <assert.h>
 #define AC3_GS 1
 #include "../../runtime/src/gpu.c"
 #define display_init game_display_init   /* (the game's own of that name) */
 #include "logic/draw.h"
+#include "platform/machine.h"
 #include "platform/ps2/hardware_stats.h"
 uint8_t g_ram[PSX_RAM_SIZE] __attribute__((aligned(16)));
 u8 *g_mem_ram = g_ram, *g_mem_scratch;
 u32 mem_slow_read(u32 a, u32 n) { (void)a; (void)n; abort(); }
 void mem_slow_write(u32 a, u32 v, u32 n) { (void)a; (void)v; (void)n; abort(); }
 int gte_fast_on, gte_terrain_tag;
-void gte_packet_note_depth(u32 a, const u16 *f, const u16 *z, int n, int kind) { (void)a; (void)f; (void)z; (void)n; (void)kind; abort(); }
-/* (as logic/gauges.c) */
-void ot_link_chain(u32 ot, u32 first, u32 last)
-{
-    if (display_link_chain(ot, first, last)) return;
-    mem_w32(last, (mem_r32(last) & 0xFF000000u) | (mem_r32(ot) & 0x00FFFFFFu));
-    mem_w32(ot, (mem_r32(ot) & 0xFF000000u) | (first & 0x00FFFFFFu));
-}
-uint32_t g_prof_gp0;
 int g_gs_dropped;
+static int s_drop;                      /* everything to the software rasteriser */
 static int s_logs;
-void rt_log(const char *fmt, ...) { (void)fmt; ++s_logs; }
+void rt_log(const char *fmt, ...) { s_logs += !strncmp(fmt, "draw ", 5); }
 void rt_fatal(const char *fmt, ...) { (void)fmt; abort(); }
-void irq_raise(int n) { (void)n; abort(); }
 
 /* what is drawn, in order */
 static uint32_t s_log[2][65536], s_n[2];
-static int s_way;
-static void ev(uint32_t what) { assert(s_n[s_way] < 65536); s_log[s_way][s_n[s_way]++] = what; }
-void gsb_poly(RasterState *s, const GsPoly *p) { (void)s; ev(0x1000000u | p->rgb[0]); }
-void gsb_rect_rec(RasterState *s, const GsRect *r) { (void)s; ev(0x2000000u | r->rgb); }
-void gsb_line(RasterState *s, uint32_t c, uint32_t a, uint32_t d, uint32_t b, int g, int t) { (void)s; (void)a; (void)d; (void)b; (void)g; (void)t; ev(0x3000000u | (c & 0xFFFFFF)); }
+static void event(int way, uint32_t what) { assert(s_n[way] < 65536); s_log[way][s_n[way]++] = what; }
+static void ev(uint32_t what) { event(1, what); }
+void gsb_poly(RasterState *s, const GsPoly *p) { (void)s; g_gs_dropped = s_drop; ev(0x1000000u | p->rgb[0]); }
+void gsb_rect_rec(RasterState *s, const GsRect *r) { (void)s; g_gs_dropped = s_drop; ev(0x2000000u | r->rgb); }
+void gsb_line(RasterState *s, uint32_t c, uint32_t a, uint32_t d, uint32_t b, int g, int t) { (void)s; (void)a; (void)d; (void)b; (void)g; (void)t; g_gs_dropped = s_drop; ev(0x3000000u | (c & 0xFFFFFF)); }
 void gsb_native_polys(RasterState *r, const NativePoly *p, uint16_t h, uint8_t *d)
 {
     (void)r;
@@ -45,9 +39,9 @@ void gsb_native_polys(RasterState *r, const NativePoly *p, uint16_t h, uint8_t *
 }
 void gsb_native_world(RasterState *r, const NativePoly *p, int n, uint8_t *d) { (void)r; (void)p; (void)n; (void)d; abort(); }
 static int s_z;
-void gsb_set_world_z(int on) { if (on != s_z) ev(on ? 0x5000001u : 0x5000000u); s_z = on; }
+void gsb_set_world_z(int on) { s_z = on; }
 int gsb_world_z(void) { return s_z; }
-void gsb_z_frame(void) { ev(0x5000002u); }
+void gsb_z_frame(void) {}
 void gsb_post_world(void) { ev(0x5000003u); }
 void gsb_acquire_picture(uint32_t bit) { (void)bit; }
 void gsb_set_mirrored(int v) { (void)v; }
@@ -55,7 +49,7 @@ void gsb_set_dither(int v) { (void)v; }
 void gsb_vram_written(int x, int y, int w, int h) { (void)x; (void)y; (void)w; (void)h; }
 void gsb_note_image(int x, int y, int w, int h) { (void)x; (void)y; (void)w; (void)h; }
 void gsb_fill(int x, int y, int w, int h, uint32_t c, uint16_t mask[8]) { (void)x; (void)y; (void)w; (void)h; (void)c; (void)mask; }
-int gsb_copy(int a, int b, int x, int y, int w, int h, int m) { (void)w; (void)h; (void)m; ev(0x6000000u | (uint32_t)((a ^ b * 3 ^ x * 5 ^ y * 7) & 0xFFFF)); return 0; }
+int gsb_copy(int a, int b, int x, int y, int w, int h, int m) { (void)w; (void)h; (void)m; if (!s_drop) ev(0x6000000u | (uint32_t)((a ^ b * 3 ^ x * 5 ^ y * 7) & 0xFFFF)); return 0; }
 int gsb_vu_far_ready(void) { return 0; }
 void gsb_set_entry(int slot) { (void)slot; }
 void gsb_set_fade(int alpha) { (void)alpha; }
@@ -85,45 +79,109 @@ void prof_frame(void) {}
 static uint32_t s_rnd;
 static uint32_t rnd(uint32_t n) { s_rnd = s_rnd * 1103515245u + 12345u; return (s_rnd >> 8) % n; }
 
-enum { FRONT = 0x80010000, WORLD0 = 0x80020000, WORLD1 = 0x80030000, PACKETS = 0x80040000, LOCALS = 0x80100000 };
+enum { SCREEN = 0x80010000, WORLD0 = 0x80020000, WORLD1 = 0x80030000, PACKETS = 0x80040000, LOCALS = 0x80100000 };
 static u32 s_id, s_packet;
 static u32 colour(void) { return ++s_id & 0xFFFFFF; }
 
-/* a packet of one or two primitives, as the HUD's templates */
-static u32 packet(void)
+/* ---- the model: an entry is a list of things, the last linked first ---- */
+enum { M_EVENTS = 1, M_TABLE, M_POLY };
+typedef struct Thing { int kind, n; u32 ev[80]; struct Table *table; struct Thing *older; } Thing;
+typedef struct Table { u32 addr, n; Thing **entry, **first; struct Table *next; } Table;   /* (first: polygons that found the entry empty) */
+static Table *s_tables;
+static Thing *thing(u32 node, int kind)
+{
+    for (Table *t = s_tables; t; t = t->next)
+        if (node - t->addr < 4 * t->n) {
+            Thing *a = calloc(1, sizeof *a);
+            a->kind = kind; a->older = t->entry[(node - t->addr) / 4];
+            return t->entry[(node - t->addr) / 4] = a;
+        }
+    abort();
+}
+static Table *table_new(u32 addr, u32 n)
+{
+    Table *t = calloc(1, sizeof *t);
+    *t = (Table){ addr, n, calloc(n, sizeof(Thing *)), calloc(n, sizeof(Thing *)), s_tables };
+    return s_tables = t;
+}
+static Table *table_at(u32 addr) { Table *t = s_tables; while (t->addr != addr) t = t->next; return t; }
+/* At the HUD's entry, the world's first, the world is over. */
+static void expect(const Table *t)
+{
+    const int world = t->n == 4096;
+    for (u32 e = t->n; e-- > 0; ) {
+        if (world && !e) event(0, 0x5000003u);
+        for (const Thing *a = t->first[e]; a; a = a->older) event(0, a->ev[0]);
+        for (const Thing *a = t->entry[e]; a; a = a->older) {
+            if (a->kind == M_TABLE) expect(a->table);
+            else for (int i = 0; i < a->n; ++i) event(0, a->ev[i]);
+        }
+    }
+}
+
+/* a packet of one to three primitives, as a menu's */
+static u32 packet(Thing *a)
 {
     const u32 p = s_packet;
-    u32 n = 4;
-    mem_w32(p + 4, 0x20000000u | colour());
+    u32 n = 4, c = colour();
+    mem_w32(p + 4, 0x20000000u | c);
     for (u32 i = 2; i < 5; ++i) mem_w32(p + 4 * i, i * 0x30004u);
-    if (rnd(2)) { mem_w32(p + 20, 0x68000000u | colour()); mem_w32(p + 24, 0x00100010u); n = 6; }
-    mem_w32(p, n << 24);
+    a->ev[a->n++] = 0x1000000u | c;
+    if (rnd(2)) { c = colour(); mem_w32(p + 20, 0x68000000u | c); mem_w32(p + 24, 0x00100010u); n = 6; a->ev[a->n++] = 0x2000000u | c; }
+    if (rnd(4) == 0) {                                  /* a polyline: a line for each part */
+        c = colour();
+        mem_w32(p + 4 + 4 * n, 0x48000000u | c);
+        for (u32 i = 1; i < 5; ++i) mem_w32(p + 4 + 4 * (n + i), i << 16 | i * i);
+        mem_w32(p + 4 + 4 * (n + 5), 0x55555555u);
+        n += 6;
+        for (int i = 0; i < 3; ++i) a->ev[a->n++] = 0x3000000u | c;
+    }
+    mem_w32(p, n << 24 | (rnd(1 << 24)));               /* (its link is whatever was there) */
     s_packet += 4 * (n + 1);
     return p;
 }
 static void link_packets(u32 node)
 {
-    const u32 first = packet();
+    Thing *a = thing(node, M_EVENTS);
+    const u32 first = packet(a);
     u32 last = first;
-    for (u32 more = rnd(3); more; --more) { const u32 p = packet(); mem_w32(last, (mem_r32(last) & 0xFF000000u) | (p & 0xFFFFFF)); last = p; }
-    ot_link_chain(node, first, last);
+    for (u32 more = rnd(3); more; --more) { const u32 p = packet(a); mem_w32(last, (mem_r32(last) & 0xFF000000u) | (p & 0xFFFFFF)); last = p; }
+    assert(display_link_chain(node, first, last));
 }
 static void link_records(u32 node)
 {
+    Thing *a = thing(node, M_EVENTS);
     const u32 run = gr_pos();
-    for (u32 k = 1 + rnd(4); k; --k) switch (rnd(6)) {
-    case 0: case 1: { GsPoly *q = dr_poly(0x28000000u | colour()); dr_xy4(q, 0x10001, 0x10030, 0x300001, 0x300030); break; }
-    case 2: dr_rect(0x60000000u | colour(), 0x20002, 0x100010); break;
-    case 3: dr_line(0x52000000u | colour(), 0x10001, 0, 0x100010); break;
-    case 4: { GsRec *d = dr_dots(); for (u32 i = 1 + rnd(19); i; --i) dr_dot(d, 0x68000000u | colour(), i << 16 | i); break; }
-    case 5: dr_state(0xE1000200u | rnd(2)); dr_copy(rnd(200) | rnd(200) << 16, 0x01000140u, 0x00100010u); break;
+    for (u32 k = 1 + rnd(4); k; --k) {
+        const u32 c = colour();
+        switch (rnd(6)) {
+        case 0: case 1: dr_xy4(dr_poly(0x28000000u | c), 0x10001, 0x10030, 0x300001, 0x300030); a->ev[a->n++] = 0x1000000u | c; break;
+        case 2: dr_rect(0x60000000u | c, 0x20002, 0x100010); a->ev[a->n++] = 0x2000000u | c; break;
+        case 3: dr_line(0x52000000u | c, 0x10001, 0, 0x100010); a->ev[a->n++] = 0x3000000u | c; break;
+        case 4: {
+            GsRec *d = dr_dots();
+            for (u32 i = 1 + rnd(15); i; --i) { const u32 dot = colour(); dr_dot(d, 0x68000000u | dot, i << 16 | i); a->ev[a->n++] = 0x2000000u | dot; }
+            break; }
+        case 5: {
+            const u32 x = rnd(200), y = rnd(200);
+            dr_state(0xE1000200u | rnd(2)); dr_copy(x | y << 16, 0x01000140u, 0x00100010u);
+            a->ev[a->n++] = 0x6000000u | ((x ^ y * 3 ^ 320 * 5 ^ 256 * 7) & 0xFFFF);
+            break; }
+        }
     }
-    s_packet = dr_link(node, run, s_packet);
+    dr_link(node, run, 0);
 }
-static void native(u32 ot, u32 slot, u32 node)
+/* a polygon of the world: before the newest thing its entry has by now, or,
+ * if it has none, first of all there; in an aircraft's table always first */
+static void waiting(u32 ot, u32 slot, u32 node)
 {
     static const uint16_t frac[4];
     uint32_t w[12] = { 0x2C000000u | colour() };
+    Table *t = s_tables;
+    while (node ? node - t->addr >= 4 * t->n : t->addr != ot) t = t->next;
+    const u32 e = node ? (node - t->addr) / 4 : slot + 1;
+    Thing **at = node || !t->entry[e] ? &t->first[e] : &t->entry[e], *a = calloc(1, sizeof *a);
+    a->kind = M_POLY; a->n = 1; a->ev[0] = 0x4000000u | (w[0] & 0xFFFFFF); a->older = *at; *at = a;
     if (node) display_native_local((ot + 4) & 0xFFFFFF, slot, node, w, 9, frac, (int32_t)slot * 8, NULL);
     else display_native_poly((ot + 4) & 0xFFFFFF, slot, w, 9, frac, (int32_t)slot * 8, 0, NULL, 0);
 }
@@ -133,12 +191,13 @@ static void picture(uint32_t seed, u32 buffer, int aircraft, int ops)
     const u32 ot = buffer ? WORLD1 : WORLD0;
     s_rnd = seed;
     s_packet = PACKETS;
+    s_tables = NULL;                                    /* (the last picture's: left to the end of the test) */
     gpu_vblank();
-    /* the frame's own table, then the world's behind its entry 4 (frame.c) */
-    for (u32 i = 0; i < 8; ++i) mem_w32(FRONT + 4 * i, i ? (FRONT + 4 * (i - 1)) & 0xFFFFFF : 0xFFFFFF);
+    display_picture_begin();
+    draw_table_open(SCREEN, 8); Table *screen = table_new(SCREEN, 8);
     display_begin_world(ot & 0xFFFFFF, buffer);
-    if (display_list_open(ot)) for (u32 i = 0; i < 4096; ++i) mem_w32(ot + 4 * i, i ? (ot + 4 * (i - 1)) & 0xFFFFFF : 0xFFFFFF);
-    ot_link_chain(FRONT + 16, ot + 16380, ot);
+    draw_world_open(ot); table_new(ot, 4096);
+    assert(display_link_table(SCREEN + 16, ot)); thing(SCREEN + 16, M_TABLE)->table = table_at(ot);
     display_hud_hint(ot & 0xFFFFFF, 0, 0, 320, 240, 0x10000);
     const u32 few[4] = { rnd(4094) + 1, rnd(4094) + 1, rnd(60) + 1, 4095 };
     u32 local = LOCALS;
@@ -147,89 +206,87 @@ static void picture(uint32_t seed, u32 buffer, int aircraft, int ops)
         switch (rnd(aircraft ? 8 : 6)) {
         case 0: link_packets(node); break;
         case 1: link_records(node); break;
-        case 2: link_records(ot); break;                              /* the HUD's entry */
-        case 3: link_packets(rnd(4) ? ot : FRONT + 4 * rnd(8)); break;  /* or the frame's own table */
-        default: if (e > 1 && e < 4095) native(ot, e - 1, 0); break;
-        case 7: {
-            const u32 table = local;
-            local += 156;
-            const int listed = display_table_open(table);
-            if (!listed) for (u32 i = 0; i < 39; ++i) mem_w32(table + 4 * i, i ? (table + 4 * (i - 1)) & 0xFFFFFF : 0xFFFFFF);
-            if (e >= 4095) break;                                     /* (too far or behind: never linked) */
-            if (listed) assert(display_table_link(node, table)); else ot_link_chain(node, table + 152, table);
-            for (u32 n = rnd(12); n; --n) {
-                const u32 at = table + 4 * rnd(38);                    /* (38, where the world's polygons before it are too in guest RAM) */
-                const u32 what = rnd(4);
-                if (what == 0) link_records(at); else if (what == 1) link_packets(at); else if (e > 1) native(ot, e - 1, at);
+        case 2: link_records(ot); break;                               /* the HUD's entry */
+        case 3: link_packets(rnd(4) ? ot : SCREEN + 4 * rnd(8)); break;  /* or the screen's own table */
+        default: if (e > 1 && e < 4095) waiting(ot, e - 1, 0); break;
+        case 7: {                                                      /* a table of 1 to 64 entries, perhaps never linked */
+            const u32 n = 1 + rnd(64), at = local;
+            local += 4 * n;
+            draw_table_open(at, n); Table *t = table_new(at, n);
+            const int polys = e > 1 && e < 4095, lost = !polys && rnd(8) == 0;
+            for (u32 i = rnd(12); i; --i) switch (rnd(3)) {
+            case 0: link_records(at + 4 * rnd(n)); break;
+            case 1: link_packets(at + 4 * rnd(n)); break;
+            case 2: if (polys) waiting(ot, e - 1, at + 4 * rnd(n)); break;
             }
+            if (lost) break;
+            const u32 parent = polys || rnd(3) ? node : SCREEN + 4 * rnd(8);
+            assert(display_link_table(parent, at)); thing(parent, M_TABLE)->table = t;
             break; }
         }
     }
     display_list_close();
-    link_records(FRONT + 4 * rnd(8));                                 /* (after it, as the frame's last: in guest RAM) */
-    ev(0x7000000u);
-    gpu_dma_linked_list_impl((FRONT + 28) & 0xFFFFFF);
-    assert(!s_in_hud || s_z == 0);
+    link_records(SCREEN + 4 * rnd(8));                                  /* (after it, as the frame's last) */
+    event(0, 0x7000000u); ev(0x7000000u);
+    expect(screen);
+    gpu_draw_table(SCREEN + 28);
 }
 
-int main(void)
+static void orders(void)
 {
-    s_rs = (RasterState){ .clip_x1 = 1023, .clip_y1 = 511 };
     long events = 0;
     for (uint32_t round = 0; round < 400; ++round) {
-        for (s_way = 0; s_way < 2; ++s_way) {
-            g_draw_list = s_way;
-            g_ordered_queue = 0;
-            s_n[s_way] = 0; s_z = 0; s_id = round * 100000u;
-            memset(g_ram, round & 1 ? 0x5A : 0, sizeof g_ram);
-            /* a list never drawn first (a picture dropped), then two that are */
-            if (round % 5 == 4) {
-                const uint32_t n = s_n[s_way];
-                s_packet = PACKETS;
-                display_begin_world(WORLD0 & 0xFFFFFF, 0);
-                if (display_list_open(WORLD0)) for (u32 i = 0; i < 4096; ++i) mem_w32(WORLD0 + 4 * i, i ? (WORLD0 + 4 * (i - 1)) & 0xFFFFFF : 0xFFFFFF);
-                s_rnd = round;
-                for (int k = 0; k < 40; ++k) link_records(WORLD0 + 4 * (1 + rnd(4095)));
-                display_list_close();
-                s_n[s_way] = n;
-            }
-            for (u32 p = 0; p < 3; ++p) picture(round * 7919u + p, p & 1, round % 3 != 0, 20 + (int)(round % 7) * 60);
+        s_n[0] = s_n[1] = 0; s_id = round * 100000u;
+        memset(g_ram, round & 1 ? 0x5A : 0, sizeof g_ram);
+        if (round % 5 == 4) {                           /* one never drawn first */
+            display_picture_begin();
+            display_begin_world(WORLD0 & 0xFFFFFF, 0);
+            draw_world_open(WORLD0); s_tables = NULL; table_new(WORLD0, 4096);
+            s_rnd = round;
+            for (int k = 0; k < 40; ++k) link_records(WORLD0 + 4 * (1 + rnd(4095)));
+            display_list_close();
         }
+        for (u32 p = 0; p < 3; ++p) picture(round * 7919u + p, p & 1, round % 3 != 0, 20 + (int)(round % 7) * 60);
         if (s_n[0] != s_n[1] || memcmp(s_log[0], s_log[1], 4 * s_n[0])) {
             uint32_t i = 0;
             while (i < s_n[0] && i < s_n[1] && s_log[0][i] == s_log[1][i]) ++i;
-            printf("round %u: %u events walking the table, %u from the list; first difference at %u: %08X %08X\n", round, s_n[0], s_n[1], i, s_log[0][i], s_log[1][i]);
+            printf("round %u: %u events expected, %u drawn; first difference at %u: %08X %08X\n", round, s_n[0], s_n[1], i, s_log[0][i], s_log[1][i]);
             for (uint32_t j = i > 4 ? i - 4 : 0; j < i + 8; ++j) printf("  %u %08X %08X\n", j, s_log[0][j], s_log[1][j]);
-            return 1;
+            exit(1);
         }
         events += s_n[0];
     }
-    assert(!g_dl_lost && !g_gr_lost && g_dl_pictures == 3 * 400 + 80);
+    assert(!g_dl_lost && !g_gr_lost && g_dl_pictures == 3 * 400 + 80 && !s_logs);
     assert(g_dl_items[DI_RECORDS] && g_dl_items[DI_PACKETS] && g_dl_items[DI_TABLE]);
-    /* the game's own table is made once for each address, and again after a
-     * pause; nothing is written there or read from it in between */
-    g_draw_list = 1; s_way = 1; s_n[1] = 0;
-    s_frame += 100;
-    assert(display_list_open(WORLD0) && display_list_open(WORLD1));
-    s_frame += 2;
-    assert(!display_list_open(WORLD0) && !display_list_open(WORLD1));
-    s_frame += 40;
-    assert(display_list_open(WORLD0));
-    g_draw_list = 0;
-    assert(display_list_open(WORLD0) && !display_link_records(WORLD0, 0));
-    g_draw_list = 1;
-    assert(display_list_open(WORLD0));                                /* (and after the game's own way) */
-    /* links the list does not take: another table's, none open */
-    assert(!display_link_chain(FRONT, PACKETS, PACKETS) && !display_table_link(WORLD0 + 4, LOCALS));
-    display_list_close();
-    assert(!display_link_records(WORLD0 + 4, 0) && !display_table_open(LOCALS));
-    /* full: what does not fit is counted, the rest drawn */
-    display_list_open(WORLD0);
+    printf("tables: 1200 pictures, %ld events in the model's order\n", events);
+}
+
+static void limits(void)
+{
+    /* what no table has is not linked; a table opened again is empty */
+    display_picture_begin();
+    assert(!display_link_chain(SCREEN, PACKETS, PACKETS) && !display_link_records(WORLD0 + 4, 0) && !display_link_table(SCREEN, WORLD0));
+    draw_world_open(WORLD0);
+    draw_table_open(LOCALS, 16);
+    assert(display_link_records(WORLD0 + 4, 0) && !display_link_table(WORLD0 + 4, LOCALS + 64));
     mem_w32(PACKETS, 0x01000000u); mem_w32(PACKETS + 4, 0xE6000000u);
+    assert(display_link_chain(LOCALS + 60, PACKETS, PACKETS) && s_dl.live == 1);
+    draw_table_open(LOCALS, 16);
+    assert(!s_dl.live && s_dl.tables == 1 && !s_dl.head[s_dl.table[0].at + 15]);
+    draw_table_open(LOCALS, 8);                         /* (and one of another size) */
+    assert(s_dl.tables == 1 && s_dl.table[0].n == 8 && !display_link_chain(LOCALS + 32, PACKETS, PACKETS));
+    display_list_close();
+    assert(!display_link_records(WORLD0 + 4, 0) && display_link_records(LOCALS, 0));
+    /* full: what does not fit is counted, the rest drawn */
+    display_picture_begin();
+    draw_world_open(WORLD0);
     for (uint32_t k = 0; k < DL_ITEMS + 10; ++k) assert(display_link_chain(WORLD0 + 4 * (1 + k % 4000), PACKETS, PACKETS));
     assert(g_dl_lost == 10 && s_dl.n == DL_ITEMS);
-    for (uint32_t k = 0; k < DL_TABLES + 3; ++k) assert(display_table_open(LOCALS + 156 * k) == (k < DL_TABLES));
-    assert(g_dl_lost == 10);
+    for (uint32_t k = 0; k < DL_TABLES + 3; ++k) draw_table_open(LOCALS + 4 * k, 1);
+    assert(g_dl_lost == 13 && s_dl.tables == DL_TABLES);
+    display_picture_begin();
+    for (uint32_t k = 0; k < 20; ++k) draw_table_open(LOCALS + 4096 * k, 1000);
+    assert(s_dl.tables == DL_ENTRIES / 1000 && g_dl_lost == 13 + 20 - DL_ENTRIES / 1000);
     for (uint32_t k = 0; k < GR_N + 5; ++k) dr_poly(0x20000000u);
     assert(gr_pos() == GR_N && g_gr_lost == 5 && gr_at(GR_N + 4) == &s_gr[GR_N]);
     uint32_t at;
@@ -241,6 +298,114 @@ int main(void)
     s_grw_pos = GRW_N - 6;
     for (u32 k = 0; k < 5; ++k) dr_dot(dots, 0x68000000u | k, k);
     assert(dots->dots.n == 3 && gr_words_at(dots->dots.at, 6)[4] == 0x68000002u);
-    printf("draw list: 1200 pictures, %ld events in the ordering table's order\n", events);
+    display_picture_begin();
+}
+
+/* every register of the drawing state, from random words */
+static void states(void)
+{
+    s_rnd = 0x23671234;
+    for (unsigned j = 0; j < 256; ++j) {
+        uint32_t start = gr_pos(), w[6];
+        for (unsigned i = 0; i < 6; ++i) {
+            w[i] = (0xE1u + i) << 24 | rnd(1 << 12) << 12 | rnd(1 << 12);
+            dr_state(w[i]);
+            assert(gs_state_word(gr_at(start + i)->state) == w[i]);
+        }
+        gpu_draw_now(start);
+        assert(gr_pos() == start && s_texpage == (w[0] & 0x3fff) && s_rs.flip_x == (int)((w[0] >> 12) & 1));
+        assert(s_rs.tw_off_y == (int)((w[1] >> 15) & 31));
+        assert(s_rs.clip_x0 == (int)(w[2] & 1023) && s_rs.clip_y1 == (int)((w[3] >> 10) & 511));
+        assert(s_rs.off_x == (int)((w[4] + 1024) & 2047) - 1024 && s_rs.off_y == (int)(((w[4] >> 11) + 1024) & 2047) - 1024);
+        assert(s_rs.mask_set == (int)(w[5] & 1) && s_rs.mask_check == (int)((w[5] >> 1) & 1));
+    }
+}
+
+/* one packet of everything against the same as records, to the pixel */
+static void packets(void)
+{
+    static uint16_t expected[VRAM_W * VRAM_H];
+    s_drop = 1;
+    for (int way = 0; way < 2; ++way) {
+        memset(g_vram, 0x11, sizeof g_vram);
+        const uint32_t start = gr_pos();
+        dr_state(0xE3000000u); dr_state(0xE4000000u | 511u << 10 | 1023u); dr_state(0xE5000000u); dr_state(0xE6000000u);
+        static const uint32_t w[] = { 0x600000ff, 0x00030003, 0x00110017, 0xE6000001, 0x5E0000ff, 0x00010001, 0x00ff00, 0x00160001, 0xff0000, 0x00160016, 0xffffff, 0x00010016, 0x55555555,
+            0x4800ff00, 0x00090003, 0x00090013, 0x000e0002, 0x50005000, 0xE6000002, 0x20ff7090, 0x00080008, 0x00100020, 0x001f0012, 0x00000000, 0x68123456, 0x00300030,
+            0x80000000, 0x00000000, 0x00400040, 0x00200020, 0xA0000000, 0x00500005, 0x00010003, 0x11112222, 0xeeee3333, 0x01000000, 0x02204060, 0x00800080, 0x00100010, 0xE6000000 };
+        if (!way) {
+            dr_rect(w[0], w[1], w[2]); dr_state(w[3]);
+            dr_line(w[4], w[5], w[6], w[7]); dr_line(0x5E000000u | w[6], w[7], w[8], w[9]); dr_line(0x5E000000u | w[8], w[9], w[10], w[11]);
+            dr_line(w[13], w[14], 0, w[15]); dr_line(w[13], w[15], 0, w[16]); dr_state(w[18]);
+            dr_xy3(dr_poly(w[19]), w[20], w[21], w[22]); dr_rect(w[24], w[25], 0); dr_copy(w[27], w[28], w[29]);
+            memcpy(dr_upload(w[31], w[32]), &w[33], 8);
+            GsRec *f = gr_add(); f->kind = GR_FILL; f->transfer = (GsTransfer){ .color = w[36] & 0xFFFFFF, .dest = w[37], .size = w[38] };
+            dr_state(w[39]);
+            gpu_draw_now(start);
+            memcpy(expected, g_vram, sizeof expected);
+        } else {
+            gpu_draw_now(start);
+            const u32 p = 0x801FFFC0u;                  /* (across the end of guest RAM) */
+            for (u32 i = 0; i < AC3_COUNT(w); ++i) { const uint32_t v = w[i]; memcpy(g_ram + ((p + 4 + 4 * i) & 0x1FFFFC), &v, 4); }
+            draw_packet(p, AC3_COUNT(w));
+            assert(!memcmp(expected, g_vram, sizeof expected) && g_vram[80 * 1024 + 7] == 0x3333 && g_soft_draws[2] >= 10);
+        }
+    }
+    s_drop = 0;
+}
+
+/* LoadImage, StoreImage, MoveImage and ClearImage as the game calls them,
+ * against loops of single pixels: odd sizes, bands, VRAM's and RAM's edges */
+void texpack_note(int x, int y, int w, int h, uint32_t addr) { (void)x; (void)y; (void)w; (void)h; (void)addr; }
+static uint16_t s_vram[VRAM_W * VRAM_H];
+static uint8_t s_ram[PSX_RAM_SIZE];
+static uint16_t *px(uint32_t x, uint32_t y) { return &s_vram[(y & 511) * 1024 + (x & 1023)]; }
+static void images(void)
+{
+    const uint32_t rect = 0x80140000, src = 0x801ffffd, dst = 0x801ffecc;
+    static const unsigned sizes[][2] = { {1,1}, {3,7}, {64,37}, {65,17}, {257,143}, {993,51}, {1024,512} };
+    s_drop = 1;
+    for (unsigned i = 0; i < AC3_COUNT(sizes); ++i) {
+        const uint32_t w = sizes[i][0], h = sizes[i][1];
+        for (unsigned j = 0; j < sizeof g_ram; ++j) g_ram[j] = (uint8_t)(j * 131u + (j >> 8));
+        memset(g_vram, 0x55, sizeof g_vram);
+        const uint32_t start = gr_pos();
+        dr_state(0xE100320Fu); dr_state(0xE3000001u); dr_state(0xE407EDA0u); dr_state(0xE5000003u); dr_state(0xE6000003u);
+        gpu_draw_now(start);
+        mem_w32(rect, 510u << 16 | 1019); mem_w32(rect + 4, h << 16 | w);
+        memcpy(s_ram, g_ram, sizeof s_ram); memcpy(s_vram, g_vram, sizeof s_vram);
+        dev_gpu_load_image(rect, src);
+        for (uint32_t k = 0; k < w * h; ++k) memcpy(px(1019 + k % w, 510 + k / w), &s_ram[((src & 0x1FFFFC) + 2 * k) & 0x1FFFFF], 2);
+        dev_gpu_store_image(rect, dst);
+        for (uint32_t k = 0; k < w * h; ++k) memcpy(&s_ram[((dst & 0x1FFFFC) + 2 * k) & 0x1FFFFF], px(1019 + k % w, 510 + k / w), 2);
+        if (w * h & 1) memset(&s_ram[((dst & 0x1FFFFC) + 2 * w * h) & 0x1FFFFF], 0, 2);
+        assert(!memcmp(s_ram, g_ram, sizeof s_ram) && !memcmp(s_vram, g_vram, sizeof s_vram));
+        if (w < 1024) {                                 /* (a whole turn of VRAM overlaps itself: the order of pixels would matter) */
+            dev_gpu_move_image(rect, 100, 200);
+            for (uint32_t k = 0; k < w * h; ++k) *px(100 + k % w, 200 + k / w) = *px(1019 + k % w, 510 + k / w);
+            if (w < 100 && h < 100) assert(!memcmp(s_vram, g_vram, sizeof s_vram));
+        }
+        memcpy(s_vram, g_vram, sizeof s_vram);
+        for (int k = 0; k < 2; ++k) {                   /* 64 pixels wide where a fill can do it, and where not */
+            mem_w32(rect, 10u << 16 | (k ? 73u : 64u)); mem_w32(rect + 4, 5u << 16 | 64u);
+            dev_gpu_clear_image(rect, 0xFF, 0x60, k ? 0x08 : 0x40);
+            for (uint32_t p = 0; p < 320; ++p) *px((k ? 73 : 64) + p % 64, 10 + p / 64) = (uint16_t)(31 | 12 << 5 | (k ? 1 : 8) << 10);
+            assert(!memcmp(s_vram, g_vram, sizeof s_vram));
+        }
+        assert(s_texpage == 0x20f && !s_mask_bits && s_draw_area_tl == 1 && s_draw_area_br == 0x7eda0 && s_draw_offset == 3);
+    }
+    assert(g_image_calls[0] == 7 && g_image_calls[1] == 7 && g_image_calls[2] == 6 && g_image_calls[3] == 14);
+    s_drop = 0;
+}
+
+int main(void)
+{
+    s_rs = (RasterState){ .clip_x1 = 1023, .clip_y1 = 511 };
+    orders();
+    limits();
+    states();
+    packets();
+    images();
+    puts("front end: limits, drawing state, packets and images as they should be");
     return 0;
 }

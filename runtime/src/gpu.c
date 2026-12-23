@@ -1,10 +1,18 @@
-#include <stdio.h>
-/* PS1 GPU front end: GPUSTAT, GP0/GP1 packet parsing, VRAM transfers, DMA2.
+/*
+ * gpu.c - the renderer's front end: the picture's records and tables on
+ * their way to the GS backend, PS1 VRAM as the game sees it (LoadImage and
+ * its kin), the display's registers.
  *
- * Primitives are drawn by the reference software rasteriser (gpu_raster.c)
- * into a 1024x512x16 VRAM model. Host builds can dump VRAM (AC3_VRAM_DUMP=N)
- * or the visible display area (AC3_SCREEN_DUMP=N) every N frames.
+ * Nothing here is the PS1's GPU any more: no command words but in the
+ * packets that the menus' screens still write (draw_packet), no GP0/GP1
+ * ports, no DMA. Records are ac3/gs_rec.h's, tables gpu/draw_tables.c's.
+ *
+ * What is drawn outside the GS's render targets goes to the software
+ * rasteriser (gpu_raster.c) and into VRAM. Host builds can dump VRAM
+ * (AC3_VRAM_DUMP=N) or the visible display area (AC3_SCREEN_DUMP=N) every N
+ * frames.
  */
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "ac3/scratchpad.h"
@@ -115,43 +123,23 @@ static void vram_fill(int x, int y, int w, int h, uint16_t px, const uint16_t gs
 }
 #endif
 static RasterState s_rs AC3_HOT_INIT = { .clip_x1 = 1023, .clip_y1 = 511 };
-static int s_pl_gouraud, s_pl_semi, s_pl_have_color;
-static uint32_t s_pl_c, s_pl_xy, s_pl_next_c;
-static uint32_t s_cmd[16];
-int g_direct_packets = 1;
-int g_ordered_queue = 1;
-uint32_t g_ordered_state, g_ordered_lines, g_ordered_runs, g_ordered_changed;
-uint32_t g_buffered_kind[8];  /* high three opcode bits, completed commands only */
-uint32_t g_render_route[6]; /* direct, buffered, polygon, rect, line, words */
-
-static int      s_cmd_len, s_cmd_need;
 static uint32_t s_texpage, s_draw_area_tl, s_draw_area_br, s_draw_offset, s_mask_bits, s_tex_window;
-static uint32_t s_disp_start, s_disp_mode, s_hrange, s_vrange, s_dma_dir;
-static int      s_disp_off = 1, s_odd, s_irq;
-static uint32_t s_gpuread;
+static uint32_t s_disp_start, s_disp_mode;
+static int      s_disp_off = 1;
 
-/* image transfer state (A0 CPU->VRAM, C0 VRAM->CPU) */
-static int      s_xfer;                /* 0 none, 1 to VRAM, 2 from VRAM */
-static uint32_t s_x0, s_y0, s_w, s_h, s_px;
-static uint32_t s_ux, s_uy;            /* CPU -> VRAM write position (no per-pixel divide) */
-static int      s_polyline;
+/* the image transfer under way: its place, how many of its rows are done */
+static uint32_t s_x0, s_y0, s_w, s_h, s_uy;
 
 /* per-frame statistics */
 static uint32_t s_frame, s_prims, s_uploads, s_fills;
+/* by the software rasteriser: polygons, rectangles, lines */
+uint32_t g_soft_draws[3];
 
 static uint16_t vram_get(uint32_t x, uint32_t y) { return vram_px((int)x, (int)y); }
 
-/* CPU -> VRAM transfers arrive a pixel pair at a time; they are kept here
- * and stored in bands of whole rows. */
+/* CPU -> VRAM transfers are stored in bands of whole rows through this. */
 #define LD_PIX 16384
 static uint16_t s_ld[LD_PIX] __attribute__((aligned(16)));
-static uint32_t s_ld_row0;                 /* the band's first row (of the transfer) */
-static void ld_flush(void)
-{
-    if (s_uy > s_ld_row0) vram_store((int)s_x0, (int)(s_y0 + s_ld_row0), (int)s_w, (int)(s_uy - s_ld_row0), s_ld, (int)s_w);
-    s_ld_row0 = s_uy;
-}
-static inline uint32_t ld_rows(void) { return LD_PIX / s_w; }
 
 void gpu_set_texpage(RasterState *rs, uint32_t tp)
 {
@@ -159,27 +147,6 @@ void gpu_set_texpage(RasterState *rs, uint32_t tp)
     rs->tp_y = (int)((tp >> 4) & 1) * 256;
     rs->semi_mode = (int)((tp >> 5) & 3);
     rs->tp_depth = (int)((tp >> 7) & 3);
-}
-
-static int gp0_length(uint32_t w)
-{
-    uint32_t op = w >> 24;
-    if (op >= 0x20 && op < 0x40) {                     /* polygon */
-        int n = (op & 0x08) ? 4 : 3, tex = (op & 0x04) != 0, g = (op & 0x10) != 0;
-        return 1 + n + (tex ? n : 0) + (g ? n - 1 : 0);
-    }
-    if (op >= 0x40 && op < 0x60) {                     /* line / polyline */
-        s_polyline = (op & 0x08) != 0;
-        return (op & 0x10) ? 4 : 3;                    /* first segment; polylines continue below */
-    }
-    if (op >= 0x60 && op < 0x80) {                     /* rectangle */
-        int size = (op >> 3) & 3, tex = (op & 0x04) != 0;
-        return 2 + (tex ? 1 : 0) + (size == 0 ? 1 : 0);
-    }
-    if (op >= 0x80 && op < 0xA0) return 4;            /* VRAM -> VRAM */
-    if (op >= 0xA0 && op < 0xE0) return 3;            /* CPU <-> VRAM header */
-    if (op == 0x02) return 3;                         /* fill rectangle */
-    return 1;
 }
 
 #ifndef _EE
@@ -193,25 +160,6 @@ static int fast_forward(void)
 static int fast_forward(void) { return 0; }
 #endif
 
-#ifndef _EE
-static uint32_t s_trace_frame = 0xFFFFFFFFu;
-static void trace_cmd(void)
-{
-    if (s_trace_frame == 0xFFFFFFFFu) { const char *e = getenv("AC3_GP0_TRACE"); s_trace_frame = e ? (uint32_t)atoi(e) : 0xFFFFFFFEu; }
-    if (s_frame != s_trace_frame && s_frame != s_trace_frame + 1) return;
-    { const char *w = getenv("AC3_GP0_WATCH_ROWS");                 /* "y0,y1": report commands that changed those rows */
-      static uint32_t last; if (w) { int a = 0, b = 0; sscanf(w, "%d,%d", &a, &b); uint32_t h = 0;
-        for (int y = a; y <= b; y++) for (int x = 0; x < 1024; x++) h = h * 31 + g_vram[y * VRAM_W + x];
-        if (h != last) rt_log("gp0 rows %d..%d changed before this command\n", a, b);
-        last = h; } }
-    char line[256]; int n = snprintf(line, sizeof line, "gp0[%" PRIu32 "]", s_frame);
-    for (int i = 0; i < s_cmd_len && n < 240; i++) n += snprintf(line + n, sizeof line - n, " %08" PRIX32, s_cmd[i]);
-    rt_log("%s\n", line);
-}
-#else
-static void trace_cmd(void) {}
-#endif
-
 #ifdef AC3_GS
 /* In 24-bit display mode the screen comes from the EE copy: primitives whose
  * draw area overlaps the displayed VRAM region are rasterised there too. */
@@ -223,7 +171,7 @@ static void gs_line(RasterState *rs, uint32_t c0, uint32_t xy0, uint32_t c1, uin
     gsb_set_mirrored((s_disp_mode & 0x10) != 0);
     gsb_line(rs, c0, xy0, c1, xy1, gouraud, semi);
     gsb_set_mirrored(0);
-    if (g_gs_dropped) { ++g_render_route[4]; raster_line(&keep, c0, xy0, c1, xy1, gouraud, semi);
+    if (g_gs_dropped) { ++g_soft_draws[2]; raster_line(&keep, c0, xy0, c1, xy1, gouraud, semi);
         gsb_vram_written(keep.clip_x0, keep.clip_y0, keep.clip_x1 - keep.clip_x0 + 1, keep.clip_y1 - keep.clip_y0 + 1); }
 }
 #define LINE gs_line
@@ -231,44 +179,9 @@ static void gs_line(RasterState *rs, uint32_t c0, uint32_t xy0, uint32_t c1, uin
 #define LINE raster_line
 #endif
 
-static void exec_gp0_impl(const uint32_t *cmd);
-#if defined(_EE) && defined(AC3_PROF_NATIVE)
-extern uint32_t g_gpu_cmd_addr;
-uint32_t g_exec_by_pass[Z_COUNT + 1][2];   /* emulated primitives per pass that made them: cycles, count */
-uint32_t g_exec_by_op[8][2];
-#endif
-static void exec_gp0(void)
-{
-    ZONE(Z_G_EXEC);
-#if defined(_EE) && defined(AC3_PROF_NATIVE)
-    extern u32 g_zone_packet_range[][2];
-    const uint32_t ec0 = zone_now();
-    struct ExecTail { uint32_t c0, op; };
-    void exec_tail(struct ExecTail *t) {
-        int z = Z_COUNT;
-        for (int k = 0; k < Z_COUNT; k++)
-            if (g_gpu_cmd_addr >= g_zone_packet_range[k][0] && g_gpu_cmd_addr < g_zone_packet_range[k][1]) { z = k; break; }
-        const uint32_t d = zone_now() - t->c0;
-        g_exec_by_pass[z][0] += d; g_exec_by_pass[z][1]++;
-        const uint32_t op = t->op;
-        const int c = op < 0x20 ? 0 : op < 0x40 ? (op & 0x08 ? 2 : 1) : op < 0x60 ? 3 : op < 0x80 ? 4 : op < 0xE0 ? 5 : 6;
-        g_exec_by_op[c][0] += d; g_exec_by_op[c][1]++;
-    }
-    struct ExecTail et __attribute__((cleanup(exec_tail))) = { ec0, s_cmd[0] >> 24 };
-#endif
-    ++g_render_route[1];
-#ifndef AC3_NO_LOG
-    ++g_buffered_kind[s_cmd[0] >> 29];
-#endif
-    exec_gp0_impl(s_cmd);
-}
-#ifdef AC3_HUD_SKIP
-static int s_in_hud;
-#endif
-/* Ordered command sink. Both native producers and still-mutable templates
- * reach GS as typed draws. Preserve original words for a software target
- * if supplied, synthesizing them only for a native record on that target. */
-static inline void submit_shape(const GsRec *r, const uint32_t *raw)
+/* A polygon or a rectangle: to the GS, or, outside its targets, to the
+ * software rasteriser (which takes the PS1's command words). */
+static inline void submit_shape(const GsRec *r)
 {
     const int poly = r->kind == GR_POLY;
 #ifdef AC3_GS
@@ -292,21 +205,18 @@ static inline void submit_shape(const GsRec *r, const uint32_t *raw)
     prof_add(PROF_GSB, tg);
     gsb_set_mirrored(0);
     if (g_gs_dropped) {
-        ++g_render_route[poly ? 2 : 3];
+        ++g_soft_draws[!poly];
         RasterState *rs = &keep;
 #else
     {
         RasterState *rs = &s_rs;
 #endif
         uint32_t w[16];
-        if (!raw) {
-            if (poly) gs_poly_words(&r->poly,w);
-            else gs_rect_words(&r->rect,w);
-            raw = w;
-        }
+        if (poly) gs_poly_words(&r->poly, w);
+        else gs_rect_words(&r->rect, w);
         uint32_t t0 = prof_now();
-        if (poly) raster_polygon(rs, raw);
-        else raster_rect(rs, raw);
+        if (poly) raster_polygon(rs, w);
+        else raster_rect(rs, w);
         prof_add(PROF_RASTER,t0);
 #ifdef AC3_GS
         gsb_vram_written(keep.clip_x0, keep.clip_y0, keep.clip_x1 - keep.clip_x0 + 1, keep.clip_y1 - keep.clip_y0 + 1);
@@ -315,29 +225,6 @@ static inline void submit_shape(const GsRec *r, const uint32_t *raw)
     ++s_prims;
 }
 
-static inline void submit_draw(const uint32_t *cmd, uint32_t op)
-{
-#ifdef AC3_HUD_SKIP
-    if (s_in_hud) return;
-#endif
-    if (op < 0x40 || op >= 0x60) {
-        GsRec r;
-        if (gs_rec_from_words(&r,cmd)) submit_shape(&r,cmd);
-        return;
-    }
-    const int g = (op & 0x10) != 0, semi = (op & 0x02) != 0;
-    if (g) LINE(&s_rs, cmd[0], cmd[1], cmd[2], cmd[3], 1, semi);
-    else LINE(&s_rs, cmd[0], cmd[1], cmd[0], cmd[2], 0, semi);
-    if (op & 0x08) {
-        s_pl_gouraud = g; s_pl_semi = semi; s_pl_have_color = 0;
-        s_pl_c = g ? cmd[2] : cmd[0];
-        s_pl_xy = g ? cmd[3] : cmd[2];
-    }
-    ++s_prims;
-}
-
-/* Both the compatibility parser and native records use the same GS
- * ownership, fog, overlap, mask and image-cache rules. */
 static void fill_region(uint32_t color, uint32_t dst, uint32_t size)
 {
     uint32_t c = color;
@@ -397,18 +284,16 @@ static void copy_region(uint32_t src, uint32_t dst, uint32_t size)
     }
 }
 
-static void begin_image(uint32_t op, uint32_t dest, uint32_t size)
+/* an image of size at dest, to VRAM (upload) or from it, is about to move */
+static void begin_image(int upload, uint32_t dest, uint32_t size)
 {
     s_x0 = dest & 0x3FF; s_y0 = (dest >> 16) & 0x1FF;
     s_w = ((size - 1) & 0x3FF) + 1; s_h = (((size >> 16) - 1) & 0x1FF) + 1;
-    s_px = 0; s_ux = 0; s_uy = 0; s_ld_row0 = 0;
-    s_xfer = (op < 0xC0) ? 1 : 2;
+    s_uy = 0;
+    if (upload) s_uploads++;
 #ifdef AC3_GS
-    if (s_xfer == 2) gsb_sync_ee((int)s_x0, (int)s_y0, (int)s_w, (int)s_h);   /* VRAM -> CPU */
-#endif
-    if (s_xfer == 1) s_uploads++;
-#ifdef AC3_GS
-    if (s_xfer == 1) gsb_note_image((int)s_x0, (int)s_y0, (int)s_w, (int)s_h);   /* (an image: the image cache's registry) */
+    if (upload) gsb_note_image((int)s_x0, (int)s_y0, (int)s_w, (int)s_h);   /* (the image cache's registry) */
+    else gsb_sync_ee((int)s_x0, (int)s_y0, (int)s_w, (int)s_h);
 #endif
 }
 
@@ -438,179 +323,34 @@ static inline void apply_draw_state(GsDrawState state)
     }
 }
 
-static void exec_gp0_impl(const uint32_t *cmd)
+/* ---- the display ---- */
+void gpu_reset(void) { s_disp_off = 1; s_texpage = 0; }
+void gpu_display_on(int on) { s_disp_off = !on; }
+void gpu_display_start(uint32_t x, uint32_t y)
 {
-    uint32_t op = cmd[0] >> 24;
-    trace_cmd();
-#ifdef AC3_HUD_SKIP
-    if (s_in_hud && op >= 0x20 && op < 0x80) return;
-#endif
-    if (((op >= 0x20 && op < 0x80)) && fast_forward()) {     /* primitives only: VRAM state stays exact */
-        if (op >= 0x40 && op < 0x60 && (op & 0x08)) { s_pl_gouraud = (op & 0x10) != 0; s_pl_have_color = 0; }
-        s_prims++;
-        return;
-    }
-    if (op == 0x02) {
-        fill_region(cmd[0], cmd[1], cmd[2]);
-    } else if (op >= 0x20 && op < 0x80) {
-        submit_draw(cmd,op);
-    } else if (op >= 0x80 && op < 0xA0) {              /* VRAM -> VRAM copy */
-        copy_region(cmd[1], cmd[2], cmd[3]);
-    } else if (op >= 0xA0 && op < 0xE0) {
-        begin_image(op, cmd[1], cmd[2]);
-    } else if (op >= 0xe1 && op <= 0xe6) {
-        apply_draw_state(gs_state_decode(cmd[0]));
-    } else switch (op) {
-        case 0x1F: s_irq = 1; irq_raise(RT_IRQ_GPU); break;
-        default: break;                                /* 00 nop, 01 clear cache */
-    }
-}
-
-extern uint32_t g_prof_gp0;
-static void gp0(uint32_t w)
-{
-    g_prof_gp0++;
-    if (s_xfer == 1) {                                 /* pixel data for CPU -> VRAM */
-        uint32_t total = s_w * s_h;
-        for (int k = 0; k < 2 && s_px < total; k++, s_px++) {
-            s_ld[(s_uy - s_ld_row0) * s_w + s_ux] = (uint16_t)(w >> (16 * k));
-            if (++s_ux == s_w) { s_ux = 0; s_uy++; if (s_uy - s_ld_row0 == ld_rows()) ld_flush(); }
-        }
-        if (s_px >= total) {
-            s_xfer = 0;
-            ld_flush();
-        }
-        return;
-    }
-    if (s_polyline && s_cmd_len >= s_cmd_need) {                /* polyline continues until terminator */
-        if ((w & 0xF000F000u) == 0x50005000u) { s_polyline = 0; s_cmd_len = 0; return; }
-        if (s_pl_gouraud && !s_pl_have_color) { s_pl_next_c = w; s_pl_have_color = 1; return; }
-        uint32_t c = s_pl_gouraud ? s_pl_next_c : s_pl_c;
-        LINE(&s_rs, s_pl_c, s_pl_xy, c, w, s_pl_gouraud, s_pl_semi);
-        s_pl_c = c; s_pl_xy = w; s_pl_have_color = 0;
-        return;
-    }
-    if (s_cmd_len == 0) s_cmd_need = gp0_length(w);
-    s_cmd[s_cmd_len++] = w;
-    if (s_cmd_len >= s_cmd_need) {
-        exec_gp0();
-        if (!s_polyline) s_cmd_len = 0;
-    }
-}
-
-static void gp1(uint32_t w)
-{
-    switch (w >> 24) {
-    case 0x00: s_disp_off = 1; s_dma_dir = 0; s_cmd_len = 0; s_xfer = 0; s_texpage = 0; break;
-    case 0x01: s_cmd_len = 0; s_xfer = 0; s_polyline = 0; break;
-    case 0x02: s_irq = 0; break;
-    case 0x03: s_disp_off = w & 1; break;
-    case 0x04: s_dma_dir = w & 3; break;
-    case 0x05:
-        s_disp_start = w & 0x7FFFF;
+    s_disp_start = (x & 0x3FF) | (y & 0x1FF) << 10;
 #ifdef AC3_GS
-        if (!(s_disp_mode & 0x10)) gsb_display_start(s_disp_start);
+    if (!(s_disp_mode & 0x10)) gsb_display_start(s_disp_start);
 #endif
-        break;
-    case 0x06: if (s_hrange != (w & 0xFFFFFF)) rt_log("gpu: hrange %u..%u\n", (unsigned)(w & 0xFFF), (unsigned)((w >> 12) & 0xFFF)); s_hrange = w & 0xFFFFFF; break;
-    case 0x07: if (s_vrange != (w & 0xFFFFF)) rt_log("gpu: vrange %u..%u\n", (unsigned)(w & 0x3FF), (unsigned)((w >> 10) & 0x3FF)); s_vrange = w & 0xFFFFF; break;
-    case 0x08: if (s_disp_mode != (w & 0xFF)) rt_log("gpu: display mode %02X\n", (unsigned)(w & 0xFF)); s_disp_mode = w & 0xFF;
+}
+/* mode: bits 0-1 the width (256, 320, 512, 640), 0x40: 368; 0x24 480 lines
+ * interlaced; 0x10 24-bit pixels */
+void gpu_display_mode(uint32_t mode)
+{
+    if (s_disp_mode != (mode & 0xFF)) rt_log("gpu: display mode %02X\n", (unsigned)(mode & 0xFF));
+    s_disp_mode = mode & 0xFF;
 #ifdef AC3_GS
-        gsb_set_depth24((s_disp_mode & 0x10) != 0);
+    gsb_set_depth24((s_disp_mode & 0x10) != 0);
 #endif
-        break;
-    case 0x10:
-        switch (w & 7) {
-        case 2: s_gpuread = s_tex_window; break;
-        case 3: s_gpuread = s_draw_area_tl; break;
-        case 4: s_gpuread = s_draw_area_br; break;
-        case 5: s_gpuread = s_draw_offset; break;
-        case 7: s_gpuread = 2; break;                  /* GPU version */
-        }
-        break;
-    }
 }
 
-static uint32_t gpustat(void)
-{
-    uint32_t st = s_texpage & 0x7FF;
-    st |= (s_mask_bits & 3) << 11;
-    st |= (s_disp_mode & 0x3F) << 17;
-    st |= ((s_disp_mode >> 6) & 1) << 16;
-    st |= (uint32_t)s_disp_off << 23;
-    st |= (uint32_t)s_irq << 24;
-    st |= 1u << 26;                                    /* ready for command */
-    st |= (uint32_t)(s_xfer == 2) << 27;               /* ready to send VRAM to CPU */
-    st |= 1u << 28;                                    /* ready for DMA block */
-    st |= s_dma_dir << 29;
-    st |= (uint32_t)s_odd << 31;
-    if (s_dma_dir == 1 || s_dma_dir == 2) st |= 1u << 25;
-    if (s_dma_dir == 3) st |= (uint32_t)(s_xfer == 2) << 25;
-    return st;
-}
-
-uint32_t gpu_read(uint32_t port)
-{
-    if (port == 4) return gpustat();
-    if (s_xfer == 2) {
-        uint32_t v = 0;
-        for (int k = 0; k < 2 && s_px < s_w * s_h; k++, s_px++)
-            v |= (uint32_t)vram_get(s_x0 + s_px % s_w, s_y0 + s_px / s_w) << (16 * k);
-        if (s_px >= s_w * s_h) s_xfer = 0;
-        return v;
-    }
-    return s_gpuread;
-}
-
-void gpu_write(uint32_t port, uint32_t value)
-{
-    if (port == 0) gp0(value); else gp1(value);
-}
-
-/* Bulk CPU -> VRAM pixel data (DMA2 block mode during an A0h transfer):
- * row runs copied straight from guest RAM. */
-static uint32_t xfer_bulk(uint32_t addr, uint32_t words)
-{
-    static uint32_t chunk[512];
-    uint32_t used = 0, total = s_w * s_h;
-    while (used < words && s_xfer == 1) {
-        uint32_t want = (total - s_px + 1) / 2;              /* words this transfer still needs */
-        uint32_t k = words - used;
-        if (k > want) k = want;
-        if (k > 512) k = 512;
-        ram_read_block(addr + 4 * used, chunk, k);
-        used += k;
-        g_prof_gp0 += k;
-        const uint16_t *h = (const uint16_t *)chunk;
-        uint32_t avail = k * 2;
-        if (avail > total - s_px) avail = total - s_px;
-        while (avail) {
-            uint32_t run = s_w - s_ux;
-            if (run > avail) run = avail;
-            memcpy(&s_ld[(s_uy - s_ld_row0) * s_w + s_ux], h, run * 2);
-            h += run; avail -= run; s_px += run; s_ux += run;
-            if (s_ux == s_w) { s_ux = 0; s_uy++; if (s_uy - s_ld_row0 == ld_rows()) ld_flush(); }
-        }
-        if (s_px >= total) {
-            s_xfer = 0;
-            ld_flush();
-        }
-    }
-    return used;
-}
-
-#ifdef AC3_NATIVE_PS2
-int g_native_images;
-uint32_t g_image_calls[5]; /* load, store, move, clear, busy */
-
-/* The upload path retains the usual band boundaries, hence the same
- * cache invalidations. Use the existing aligned scratch as the only
- * staging buffer. Guest DMA wraps on a word boundary, but a band may
- * have an odd pixel count. Split the byte range, never round a band. */
+/* ---- images between guest RAM and VRAM ---- */
+/* In bands of whole rows. Guest addresses wrap at the end of RAM; a band may
+ * have an odd number of pixels. */
 static void image_bands(uint32_t addr, int upload)
 {
-    uint32_t at = addr & (PSX_RAM_SIZE - 4u);
-    const uint32_t rows = ld_rows();
+    uint32_t at = addr & (PSX_RAM_SIZE - 4u), done = 0;
+    const uint32_t rows = LD_PIX / s_w;
     while (s_uy < s_h) {
         const uint32_t h = s_h - s_uy < rows ? s_h - s_uy : rows;
         const uint32_t pixels = h * s_w, bytes = 2 * pixels;
@@ -619,18 +359,25 @@ static void image_bands(uint32_t addr, int upload)
         if (upload) {
             memcpy(band, g_ram + at, first);
             if (first < bytes) memcpy(band + first, g_ram, bytes - first);
+            vram_store((int)s_x0, (int)(s_y0 + s_uy), (int)s_w, (int)h, s_ld, (int)s_w);
         } else {
-            vram_read(s_x0, s_y0 + s_uy, s_w, h, s_ld, s_w);
+            vram_read((int)s_x0, (int)(s_y0 + s_uy), (int)s_w, (int)h, s_ld, (int)s_w);
             memcpy(g_ram + at, band, first);
             if (first < bytes) memcpy(g_ram, band + first, bytes - first);
         }
         at = (at + bytes) & (PSX_RAM_SIZE - 1u);
-        s_px += pixels;
+        done += pixels;
         s_uy += h;
-        if (upload) ld_flush();
     }
-    if (!upload && (s_px & 1u)) memset(g_ram + at, 0, 2);
-    s_xfer = 0;
+    if (!upload && (done & 1u)) memset(g_ram + at, 0, 2);
+}
+/* pixels that are here already, at most one band of them */
+static void upload_inline(uint32_t xy, uint32_t wh, const uint32_t *data, uint32_t pixels)
+{
+    begin_image(1, xy, wh);
+    if (pixels == 1) s_ld[0] = (uint16_t)*data;
+    else memcpy(s_ld, data, pixels * sizeof *s_ld);
+    vram_store((int)s_x0, (int)s_y0, (int)s_w, (int)s_h, s_ld, (int)s_w);
 }
 
 static void clear_image(uint32_t xy, uint32_t wh, uint32_t rgb)
@@ -646,73 +393,62 @@ static void clear_image(uint32_t xy, uint32_t wh, uint32_t rgb)
     apply_draw_state((GsDrawState){GS_DRAW_PAGE, s_texpage & 0x7ff});
     if (aligned) {
         fill_region(rgb, xy, wh);
-        g_prof_gp0 += 5;
     } else {
         const GsRec r = { .kind = GR_RECT, .rect = { .op = 0x60, .rgb = rgb, .xy = xy,
             .w = wh & 1023u, .h = (wh >> 16) & 511u } };
         if (fast_forward()) ++s_prims;
-        else submit_shape(&r, NULL);
+        else submit_shape(&r);
         apply_draw_state((GsDrawState){GS_DRAW_MIN, tl});
         apply_draw_state((GsDrawState){GS_DRAW_MAX, br});
         apply_draw_state((GsDrawState){GS_DRAW_OFFSET, off});
-        g_prof_gp0 += 11;
     }
 }
 
-int gpu_immediate_image(GsImageOp op, uint32_t xy, uint32_t wh, uint32_t argument)
+uint32_t g_image_calls[4];   /* load, store, move, clear */
+void gpu_image(GsImageOp op, uint32_t xy, uint32_t wh, uint32_t argument)
 {
-    if (!g_native_images || (unsigned)op > GI_CLEAR) return 0;
-    if (s_cmd_len || s_polyline || s_xfer) { ++g_image_calls[4]; return 0; }
     ++g_image_calls[op];
-    if (op == GI_MOVE) {
-        copy_region(xy, argument, wh);
-        g_prof_gp0 += 4;
-    } else if (op == GI_CLEAR) {
-        clear_image(xy, wh, argument);
-    } else {
-        const int upload = op == GI_LOAD;
-        begin_image(upload ? 0xa0 : 0xc0, xy, wh);
+    if (op == GI_MOVE) copy_region(xy, argument, wh);
+    else if (op == GI_CLEAR) clear_image(xy, wh, argument);
+    else {
         const uint32_t t0 = prof_now();
-        image_bands(argument, upload);
-        g_prof_gp0 += 3 + (upload ? (s_px + 1) / 2 : 0);
+        begin_image(op == GI_LOAD, xy, wh);
+        image_bands(argument, op == GI_LOAD);
         prof_add(PROF_UPLOAD, t0);
     }
-    return 1;
 }
-#endif
 
-/* Drawing state the libgpu layer of the native game needs to restore after
- * an unaligned ClearImage (platform/ps2/gpu.c). */
-void gpu_draw_state(uint32_t *texpage, uint32_t *area_tl, uint32_t *area_br, uint32_t *offset)
+/* What a picture starts with (the game's DRAWENV): where it is drawn, the
+ * page and texture window until something else is said, and whether the area
+ * is cleared first. */
+void gpu_draw_env(const GsDrawEnv *e)
 {
-    *texpage = s_texpage; *area_tl = s_draw_area_tl; *area_br = s_draw_area_br; *offset = s_draw_offset;
+    apply_draw_state((GsDrawState){ GS_DRAW_MIN, (uint32_t)e->y << 10 | (uint32_t)e->x });
+    apply_draw_state((GsDrawState){ GS_DRAW_MAX, (uint32_t)(e->y + e->h - 1) << 10 | (uint32_t)(e->x + e->w - 1) });
+    apply_draw_state((GsDrawState){ GS_DRAW_OFFSET, ((uint32_t)e->off_y & 0x7FFu) << 11 | ((uint32_t)e->off_x & 0x7FFu) });
+    apply_draw_state((GsDrawState){ GS_DRAW_PAGE, e->page });
+    apply_draw_state((GsDrawState){ GS_DRAW_WINDOW, e->window });
+    apply_draw_state((GsDrawState){ GS_DRAW_MASK, 0 });
+    if (!e->clear) return;
+    const uint32_t size = (uint32_t)e->h << 16 | (uint32_t)e->w;
+    if (!((e->x | e->w) & 63)) { fill_region(e->rgb, (uint32_t)e->y << 16 | (uint32_t)e->x, size); return; }
+    const GsRec r = { .kind = GR_RECT, .rect = { .op = 0x60, .rgb = e->rgb,
+        .xy = ((uint32_t)(e->x - e->off_x) & 0xFFFFu) | (uint32_t)(e->y - e->off_y) << 16, .w = (uint16_t)e->w, .h = (uint16_t)e->h } };
+    if (fast_forward()) ++s_prims;
+    else submit_shape(&r);
 }
 
-void gpu_dma_block(uint32_t addr, uint32_t words, int to_gpu)
-{
-    uint32_t t0 = prof_now();
-    if (to_gpu && s_xfer == 1) {
-        uint32_t used = xfer_bulk(addr, words);
-        addr += 4 * used; words -= used;
-    }
-    for (uint32_t i = 0; i < words; i++) {
-        uint32_t a = 0x80000000u | ((addr + 4 * i) & 0x1FFFFC);
-        if (to_gpu) gp0(psx_read_word(a));
-        else psx_write_word(a, gpu_read(0));
-    }
-    prof_add(PROF_UPLOAD, t0);
-}
-
+#include "gpu/draw_tables.c"
+static void draw_records(uint32_t start, uint32_t count);
+static void draw_packet(uint32_t addr, uint32_t n);
 #include "gpu/gpu_hooks.c"
-#include "gpu/draw_list.c"
 
-/* Guest address of the command being executed from a DMA list (0: none);
- * the GS backend finds the packet's sub-pixel fractions by it. */
-uint32_t g_gpu_cmd_addr;
-static void gpu_dma_linked_list_impl(uint32_t addr);
 /* The GTE's per-vertex notes (sub-pixel fractions, terrain depth) are kept
  * for the list being drawn: a new generation after each list. */
 __attribute__((weak)) void gte_subpixel_frame(void) {}
+/* Guest address of the packet command being drawn (0: none); the GS backend
+ * finds its sub-pixel fractions by it. */
+uint32_t g_gpu_cmd_addr;
 #if defined(AC3_TEST_SCRIPT) && defined(AC3_GS)
 /* Test builds: VRAMDUMP.TXT in the game folder lists fields ("6600" per
  * line); the VRAM is written after the first list drawn at or past each. */
@@ -739,271 +475,115 @@ static void debug_vram_dumps(void)
     }
 }
 #endif
-void gpu_dma_linked_list(uint32_t addr) { ZONE(Z_GPU_LIST); gpu_dma_linked_list_impl(addr); gte_subpixel_frame();
-#if defined(AC3_TEST_SCRIPT) && defined(AC3_GS)
-    debug_vram_dumps();
+#include "gpu/draw_list.c"
+
+/* ---- records drawn ---- */
+uint32_t g_transfer_lost;           /* uploads without their pixels, or too large for one band */
+
+static void draw_transfer(const GsRec *r)
+{
+    const GsTransfer *t = &r->transfer;
+    const uint32_t pixels = r->kind == GR_UPLOAD ? gs_upload_pixels(t->size) : 0;
+    const uint32_t n = (pixels + 1) / 2;
+    const uint32_t *data = n ? gr_words_at(t->at, n) : NULL;
+    if ((n && !data) || pixels > LD_PIX) { ++g_transfer_lost; return; }
+    if (r->kind == GR_FILL) fill_region(t->color, t->dest, t->size);
+    else if (r->kind == GR_COPY) copy_region(t->source, t->dest, t->size);
+    else upload_inline(t->dest, t->size, data, pixels);
+}
+
+/* one-texel rectangles, each as its own */
+static void draw_dots(const GsDots *d)
+{
+    const uint32_t *w = gr_words_at(d->at, 2 * d->n);
+    GsRec dot = { .kind = GR_RECT };
+    for (uint32_t i = 0; w && i < d->n; ++i, w += 2) {
+        dot.rect.op = (uint8_t)(w[0] >> 24); dot.rect.rgb = w[0] & 0xFFFFFF; dot.rect.xy = w[1];
+        submit_shape(&dot);
+    }
+}
+
+static void draw_line(const GsLine *l)
+{
+    const int g = (l->op & 0x10) != 0, semi = (l->op & 0x02) != 0;
+    const uint32_t c0 = l->rgb[0] | (uint32_t)l->op << 24;
+    LINE(&s_rs, c0, l->xy[0], g ? l->rgb[1] : c0, l->xy[1], g, semi);
+    s_prims++;
+}
+
+static void draw_record(const GsRec *r)
+{
+    switch (r->kind) {
+    case GR_STATE: apply_draw_state(r->state); return;
+    case GR_FILL: case GR_COPY: case GR_UPLOAD: draw_transfer(r); return;
+    }
+    if (fast_forward()) { s_prims++; return; }
+    switch (r->kind) {
+    case GR_DOTS: draw_dots(&r->dots); return;
+    case GR_LINE: draw_line(&r->line); return;
+    case GR_WORLD_QUAD:
+#ifdef AC3_GS
+        {
+            void gsb_world_quad(RasterState *rs, const GsWorldQuad *q);
+            gsb_set_mirrored((s_disp_mode & 0x10) != 0);
+            gsb_world_quad(&s_rs, &r->quad);
+            gsb_set_mirrored(0);
+        }
 #endif
- }
-
-/* the n words of the packet at addr (after its tag), as the GPU takes them
- * (the walk of a guest table, and the draw list's packet items) */
-/* Staged uploads and single-link inline images share a synchronous
- * commit. The caller has proved that the payload fits the band. The
- * upper half of the last word of an odd transfer is padding. */
-static void upload_inline(uint32_t xy, uint32_t wh, const uint32_t *data, uint32_t pixels)
-{
-    begin_image(0xa0, xy, wh);
-    if (pixels == 1) s_ld[0] = (uint16_t)*data;
-    else memcpy(s_ld, data, pixels * sizeof *s_ld);
-    s_px = pixels;
-    s_uy = s_h;
-    s_xfer = 0;
-    ld_flush();
-}
-
-uint32_t g_live_upload, g_live_single, g_live_stream;
-
-/* Only terminated, complete polylines. A terminator in the middle of
- * a Gouraud colour/position pair stays with the streaming parser. */
-static inline uint32_t ordered_line(const uint32_t *p, uint32_t available, uint32_t op)
-{
-    const int g = !!(op & 16);
-    const uint32_t first = g ? 4 : 3;
-    uint32_t end = first;
-    while (end < available && (p[end] & 0xf000f000u) != 0x50005000u) ++end;
-    if (end >= available || (g && (end & 1))) return 0;
-    submit_draw(p,op);
-    for (uint32_t j=first; j<end; j+=1+g) {
-        const uint32_t color = g ? p[j] : p[0], xy = p[j+g];
-        LINE(&s_rs,s_pl_c,s_pl_xy,color,xy,g,s_pl_semi);
-        s_pl_c = color;
-        s_pl_xy = xy;
+        s_prims++;
+        return;
+    default: submit_shape(r); return;
     }
-    ++g_ordered_lines;
-    return end + 1;
+}
+static void draw_records(uint32_t start, uint32_t count)
+{
+    g_gpu_cmd_addr = 0;             /* (records carry their own fractions) */
+    for (const GsRec *r = &s_gr[start], *end = r + count; r < end; ++r) draw_record(r);
 }
 
-static void walk_packet(uint32_t addr, uint32_t n)
+/* ---- the menus' packets ----
+ * n command words behind the tag at addr: whole primitives, state, fills,
+ * copies and small uploads, each made a record and drawn. */
+static void draw_packet(uint32_t addr, uint32_t n)
 {
-    const uint32_t *ram = (const uint32_t *)g_ram;
-    WALK_TRACE("pkt %06X n%u %08X", addr & 0xFFFFFF, n, n ? ram[((addr + 4) & 0x1FFFFC) >> 2] : 0);
-    for (uint32_t i = 1; i <= n; ) {
-        uint32_t w = ram[((addr + 4 * i) & 0x1FFFFC) >> 2];
-        /* whole command inside the packet: hand it over at once (same as word by word) */
-        if (s_cmd_len == 0 && !s_xfer && !s_polyline) {
-            uint32_t op = w >> 24;
-#if defined(AC3_NATIVE_PS2) && defined(AC3_GS) && !defined(AC3_PROF_NATIVE) && !defined(AC3_HUD_SKIP)
-            /* Consume the live register after hooks and late edits. An
-             * in-progress upload, polyline or partial command owns its data. */
-            if ((op & 0xe0) == 0xa0 && g_native_images && g_ordered_queue && g_direct_packets) {
-                /* A link holds at most 255 words. An inline transfer
-                 * can never exceed 504 pixels. Respect the live header,
-                 * order and any command after it (notably cache clear).
-                 * Leave split, wrapped and partial images to gp0. */
-                const uint32_t first = ((addr >> 2) + i) & 0x7ffff;
-                const uint32_t left = n-i+1, room = 0x80000-first;
-                if (left >= 4 && room >= 4) {
-                    const uint32_t *p = ram + first;
-                    const uint32_t pixels = gs_upload_pixels(p[2]);
-                    const uint32_t len = 3 + (pixels + 1) / 2;
-                    if (len <= left && len <= room && pixels <= LD_PIX) {
-                        upload_inline(p[1], p[2], p+3, pixels);
-                        ++g_live_upload;
-                        g_live_single += pixels == 1;
-                        ++g_render_route[0];
-                        g_render_route[5] += len;
-                        g_prof_gp0 += len;
-                        i += len;
-                        continue;
-                    }
-                }
-                ++g_live_stream;
-            }
-            if (g_ordered_queue && g_direct_packets && op >= 0xe1 && op <= 0xe6) {
-                ++g_render_route[0];
-                ++g_render_route[5];
-                ++g_prof_gp0;
-                ++g_ordered_state;
-                trace_cmd();
-                apply_draw_state(gs_state_decode(w));
-                ++i;
-                continue;
-            }
-            if (g_ordered_queue && g_direct_packets && (op & 0xe8) == 0x48) {
-                const uint32_t first = ((addr >> 2) + i) & 0x7ffff;
-                const uint32_t left = n-i+1, room = 0x80000-first;
-                const uint32_t len = ordered_line(ram+first, left < room ? left : room, op);
-                if (len) {
-                    ++g_render_route[0];
-                    g_render_route[5] += len;
-                    g_prof_gp0 += len;
-                    i += len;
-                    continue;
-                }
-            }
-#endif
-            int need = gp0_length(w);
-            if (!s_polyline && (op < 0xA0 || op >= 0xE0) && i + (uint32_t)need - 1 <= n) {
-                /* The command word is already live. Only wrap the tail
-                 * when this command actually straddles guest RAM. */
-                const uint32_t first = ((addr >> 2) + i) & 0x7FFFF;
-    #if defined(AC3_NATIVE_PS2) && defined(AC3_GS) && !defined(AC3_PROF_NATIVE)
-                /* Read at consumption time, after every late edit. IRQ
-                 * and image streams retain their parser and ownership. */
-                const int draw = op >= 0x20 && op < 0x80;
-                const int state = op <= 2 || (op >= 0x80 && op < 0xA0) || (op >= 0xE1 && op <= 0xE6);
-                if (g_direct_packets && (draw || (g_ordered_queue && state)) && first + (uint32_t)need <= 0x80000) {
-                    ++g_render_route[0];
-                    g_render_route[5] += need;
-                    g_prof_gp0 += need;
-                    g_gpu_cmd_addr = (addr + 4*i) & 0xFFFFFF;
-                    if (draw) submit_draw(ram + first, op);
-                    else { ++g_ordered_state; exec_gp0_impl(ram + first); }
-                    g_gpu_cmd_addr = 0;
-                    i += need;
-                    continue;
-                }
-    #endif
-                s_cmd[0] = w;
-                if (first + (uint32_t)need <= 0x80000) {
-                    for (int k = 1; k < need; ++k) s_cmd[k] = ram[first + k];
-                } else {
-                    for (int k = 1; k < need; ++k) s_cmd[k] = ram[(first + k) & 0x7FFFF];
-                }
-                s_cmd_need = need; s_cmd_len = need;
-                g_prof_gp0 += (uint32_t)need;
-                g_gpu_cmd_addr = (addr + 4 * i) & 0xFFFFFF;   /* (packet side channel) */
-                exec_gp0();
-                g_gpu_cmd_addr = 0;
-                if (!s_polyline) s_cmd_len = 0;
-                i += (uint32_t)need;
-                continue;
-            }
+    const uint32_t *ram = (const uint32_t *)g_ram, first = ((addr & 0x1FFFFC) >> 2) + 1;
+    uint32_t w[256 + 4] = { 0 };
+    WALK_TRACE("pkt %06X n%u %08X", (unsigned)(addr & 0xFFFFFF), (unsigned)n, n ? (unsigned)ram[first & 0x7FFFF] : 0u);
+    for (uint32_t i = 0; i < n; ++i) w[i] = ram[(first + i) & 0x7FFFF];
+    for (uint32_t i = 0; i < n; ) {
+        const uint32_t op = w[i] >> 24;
+        GsRec r;
+        if (op >= 0x40 && op < 0x60) {                  /* a line, or several */
+            const uint32_t g = (op >> 4) & 1;
+            r.kind = GR_LINE; r.line.op = (uint8_t)(op & ~8u);
+            r.line.rgb[1] = w[i] & 0xFFFFFF; r.line.xy[1] = w[i + 1];
+            i += 2;
+            do {
+                if ((op & 8) && (w[i] & 0xF000F000u) == 0x50005000u) { ++i; break; }
+                r.line.rgb[0] = r.line.rgb[1]; r.line.xy[0] = r.line.xy[1];
+                if (g) r.line.rgb[1] = w[i++] & 0xFFFFFF;
+                r.line.xy[1] = w[i++];
+                draw_record(&r);
+            } while ((op & 8) && i < n);
+            continue;
         }
-        gp0(w);
-        i++;
+        if (gs_rec_from_words(&r, w + i)) {
+            const uint32_t textured = (op >> 2) & 1, corners = op & 8 ? 4 : 3;
+            g_gpu_cmd_addr = (addr + 4 + 4 * i) & 0xFFFFFF;
+            draw_record(&r);
+            g_gpu_cmd_addr = 0;
+            i += r.kind == GR_STATE ? 1 : r.kind == GR_RECT ? 2 + textured + !(op & 0x18)
+                                        : corners * (1 + textured) + (op & 0x10 ? corners : 1);
+        } else if (op == 0x02) { fill_region(w[i], w[i + 1], w[i + 2]); i += 3; }
+        else if (op >= 0x80 && op < 0xA0) { copy_region(w[i + 1], w[i + 2], w[i + 3]); i += 4; }
+        else if (op >= 0xA0 && op < 0xC0) {
+            const uint32_t pixels = gs_upload_pixels(w[i + 2]), k = (pixels + 1) / 2;
+            if (i + 3 + k > n) { ++g_transfer_lost; return; }
+            upload_inline(w[i + 1], w[i + 2], w + i + 3, pixels);
+            i += 3 + k;
+        } else ++i;                                     /* (nothing, or a cache clear) */
     }
 }
-
-/* The guest holds a replayable mirror. A span is authoritative only
- * while its links still match. No shape, tail or payload is cached.
- * Replacement in this directory costs a miss and cannot discard a draw. */
-typedef struct { uint32_t count, at[GS_ORDER_MAX]; } OrderedRun;
-static OrderedRun s_runs[8];
-static inline OrderedRun *order_slot(uint32_t first)
-{
-    return &s_runs[((first >> 4) ^ (first >> 9) ^ (first >> 12)) & 7];
-}
-void display_ordered_run(const uint32_t *order, uint32_t count)
-{
-    if (count < 2 || count > GS_ORDER_MAX) return;
-    OrderedRun *r = order_slot(order[0]);
-    for (uint32_t i=0; i<count; ++i) r->at[i] = order[i] & 0xffffff;
-    r->count = count;
-}
-
-static inline const OrderedRun *ordered_match(const uint32_t *ram, uint32_t addr)
-{
-    OrderedRun *r = order_slot(addr);
-    if (!r->count || r->at[0] != (addr & 0xffffff)) return NULL;
-    for (uint32_t i=0; i<r->count; ++i) {
-        const uint32_t tag = ram[(r->at[i] & 0x1ffffc) >> 2];
-        if (!(tag >> 24) || (i+1 < r->count && (tag & 0xffffff) != r->at[i+1])) {
-            ++g_ordered_changed;
-            r->count = 0;
-            return NULL;
-        }
-    }
-    return r;
-}
-
-/* Brent cycle detection over visited tags. Consecutive empty table
- * entries skipped by idle_run strictly descend, so test the exit only. */
-typedef struct { uint32_t anchor, span, steps; } WalkGuard;
-static inline int walk_repeat(WalkGuard *g, uint32_t next)
-{
-    next &= 0x1ffffc;
-    if (next == g->anchor) return 1;
-    if (++g->steps == g->span) {
-        g->anchor = next;
-        g->steps = 0;
-        g->span *= 2;
-    }
-    return 0;
-}
-
-static void gpu_dma_linked_list_impl(uint32_t addr)
-{
-    ZONE(Z_G_WALK);
-    const uint32_t start = addr;
-    WalkGuard cycle = {addr & 0x1ffffc, 1, 0};
-    const uint32_t *ram = (const uint32_t *)g_ram;
-    s_in_hud = 0;
-    /* Draw environment packets can trigger extra DMA walks in one field.
-     * Age the double-buffer registrations once per observed field, never
-     * from the VBlank callback itself while a list may be under construction. */
-    static uint32_t last_field = ~0u;
-    if (last_field != s_frame) {
-        last_field = s_frame;
-        if (s_hud_lists) s_hud_lists--;
-        for (int k = 0; k < FAR_SLOTS; k++) if (s_far[k].lists) s_far[k].lists--;
-        for (int k = 0; k < 2; k++) if (s_nears[k].lists) s_nears[k].lists--;
-        for (int k = 0; k < 2; k++) if (s_np[k].lists && !--s_np[k].lists) { s_np[k].count = 0; vut_clear(&s_np[k]); }
-        if (s_fade_lists && !--s_fade_lists) gsb_set_terrain_fade(0);
-    }
-    gsb_set_world_z(0); gsb_set_entry(-1); s_world_on = 0; s_walk_pl = NULL;
-    if (pool_busy(&s_np[0]) || pool_busy(&s_np[1])) gsb_z_frame();   /* a 3D world frame: a clear Z buffer */
-    if (s_hud_lists || s_far[0].lists || s_far[1].lists || s_far[2].lists || s_far[3].lists || pool_busy(&s_np[0]) || pool_busy(&s_np[1])) { s_hooks = 1; hooks_range(); }
-    else s_hooks = 0;
-    for (int guard = 0; guard < 0x40000; guard++) {
-        if (list_top(addr)) {   /* the flight's world: its own list; its first entry's word leads on */
-            draw_list_run();
-            addr = ram[(s_dl.ot & 0x1FFFFC) >> 2] & 0xFFFFFF;
-            if (addr & 0x800000u) return;
-        }
-        uint32_t hdr = ram[(addr & 0x1FFFFC) >> 2];
-        if (s_hooks) {      /* (slow path only while an enhancement hook is on) */
-            ZONE(Z_G_HOOK);
-            hud_node(addr);
-            while (!(hdr & 0xFF800000u) && !list_top(hdr) && ++guard < 0x40000) {
-                addr = hdr; if (walk_repeat(&cycle, addr)) goto broken; hdr = ram[(addr & 0x1FFFFC) >> 2];
-                if (!hook_idle(addr, hdr)) hud_node(addr);
-                else if ((addr & 0x1FFFFC) == (addr & 0xFFFFFF)) {   /* (main RAM, as the table always is) */
-                    int steps;
-                    addr = idle_run(addr, &hdr, &steps);
-                    guard += steps;
-                }
-            }
-        }
-        /* empty ordering-table entries: follow them in a tight loop */
-        while (!(hdr & 0xFF800000u) && !list_top(hdr) && ++guard < 0x40000) { addr = hdr; if (walk_repeat(&cycle, addr)) goto broken; hdr = ram[(addr & 0x1FFFFC) >> 2]; }
-        const OrderedRun *run = g_ordered_queue && (hdr >> 24)
-            ? ordered_match(ram,addr) : NULL;
-        if (run) {
-            ++g_ordered_runs;
-            for (uint32_t i=1; i<run->count; ++i) {
-                walk_packet(addr,hdr >> 24);
-                addr = run->at[i];
-                if (++guard >= 0x40000 || walk_repeat(&cycle,addr)) goto broken;
-                hdr = ram[(addr & 0x1ffffc) >> 2];
-                if (s_hooks) hud_node(addr);
-            }
-        }
-        walk_packet(addr, hdr >> 24);
-        if (hdr & 0x800000u) { if (s_hooks) vut_finish(); return; }   /* end marker 0xFFFFFF */
-        addr = hdr & 0xFFFFFF;
-        if (walk_repeat(&cycle, addr)) goto broken;
-    }
-broken:
-    if (s_hooks) vut_finish();
-    {
-        static uint32_t faults;
-        if (++faults <= 8 || !(faults & 63))
-            rt_log("gpu: DMA2 linked list did not terminate start %06X at %06X tag %08X field %u count %u\n",
-                   start, addr, ram[(addr & 0x1ffffc) >> 2], s_frame, faults);
-    }
-}
-
 
 #ifndef _EE
 static void dump_screen(uint32_t frame)
@@ -1054,7 +634,6 @@ static void dump_vram(uint32_t frame)
 
 void gpu_vblank(void)
 {
-    s_odd ^= 1;
     s_frame++;
     extern uint32_t g_mdec_decodes;
     static uint32_t last_mdec;
@@ -1091,83 +670,3 @@ void gpu_vblank(void)
     s_prims = s_uploads = s_fills = 0;
 }
 
-/* ---- draw records (ac3/gs_rec.h) ----
- * A run of records at its place in the list: primitives through the same
- * emission as parsed commands (submit_draw's way: the software rasteriser
- * when drawn outside the targets, the fast-forward skip), drawing state and
- * transfers through the GPU's own handling of them. */
-uint32_t g_transfer_direct, g_transfer_stream, g_transfer_lost;
-
-static void draw_transfer(const GsRec *r)
-{
-    const GsTransfer *t = &r->transfer;
-    const uint32_t pixels = r->kind == GR_UPLOAD ? gs_upload_pixels(t->size) : 0;
-    const uint32_t n = (pixels + 1) / 2;
-    const uint32_t *data = n ? gr_words_at(t->at, n) : NULL;
-    if (n && !data) { ++g_transfer_lost; return; }
-    g_gpu_cmd_addr = 0;
-    if (s_cmd_len || s_polyline || s_xfer || pixels > LD_PIX) {
-        ++g_transfer_stream;
-        if (r->kind == GR_COPY) { gp0(0x80000000u); gp0(t->source); }
-        else gp0(r->kind == GR_UPLOAD ? 0xA0000000u : (0x02000000u | t->color));
-        gp0(t->dest);
-        gp0(t->size);
-        for (uint32_t i = 0; i < n; ++i) gp0(data[i]);
-        return;
-    }
-    ++g_transfer_direct;
-    g_prof_gp0 += (r->kind == GR_COPY ? 4 : 3) + n;
-    if (r->kind == GR_FILL) fill_region(t->color, t->dest, t->size);
-    else if (r->kind == GR_COPY) copy_region(t->source, t->dest, t->size);
-    else upload_inline(t->dest, t->size, data, pixels);
-}
-
-/* one-texel rectangles, each as its own */
-static void draw_dots(const GsDots *d)
-{
-    const uint32_t *w = gr_words_at(d->at, 2 * d->n);
-    GsRec dot = { .kind = GR_RECT };
-    for (uint32_t i = 0; w && i < d->n; ++i, w += 2) {
-        dot.rect.op = (uint8_t)(w[0] >> 24); dot.rect.rgb = w[0] & 0xFFFFFF; dot.rect.xy = w[1];
-        submit_shape(&dot, NULL);
-    }
-}
-
-static void draw_records(uint32_t start, uint32_t count)
-{
-    g_gpu_cmd_addr = 0;   /* native records carry their own fractions */
-    for (const GsRec *r = &s_gr[start], *end = r + count; r < end; ++r) {
-        switch (r->kind) {
-        case GR_STATE:
-            trace_cmd();
-            apply_draw_state(r->state);
-            continue;
-        case GR_FILL: case GR_COPY: case GR_UPLOAD:
-            draw_transfer(r);
-            continue;
-        }
-#ifdef AC3_HUD_SKIP
-        if (s_in_hud) continue;
-#endif
-        if (fast_forward()) { s_prims++; continue; }
-        if (r->kind == GR_DOTS) { draw_dots(&r->dots); continue; }
-        if (r->kind == GR_WORLD_QUAD) {
-#ifdef AC3_GS
-            void gsb_world_quad(RasterState *rs, const GsWorldQuad *q);
-            gsb_set_mirrored((s_disp_mode & 0x10) != 0);
-            gsb_world_quad(&s_rs, &r->quad);
-            gsb_set_mirrored(0);
-#endif
-            s_prims++;
-            continue;
-        }
-        if (r->kind == GR_LINE) {
-            const int g = (r->line.op & 0x10) != 0, semi = (r->line.op & 0x02) != 0;
-            const uint32_t c0 = r->line.rgb[0] | (uint32_t)r->line.op << 24;
-            LINE(&s_rs, c0, r->line.xy[0], g ? r->line.rgb[1] : c0, r->line.xy[1], g, semi);
-            s_prims++;
-            continue;
-        }
-        submit_shape(r,NULL);
-    }
-}
