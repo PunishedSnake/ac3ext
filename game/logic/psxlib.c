@@ -43,8 +43,7 @@ s32 rcos(s32 a)
 s32 square_root0(s32 a)
 {
     
-    gte_mtc2(30, ((u32)(a)));
-    const s32 lz = ((s32)(gte_mfc2(31)));
+    const s32 lz = sign_bits((u32)a);
     if (lz == 32) return 0;
     const s32 even = lz & ~1;
     const s32 up = (31 - even) >> 1;
@@ -59,28 +58,18 @@ s32 square_root0(s32 a)
 /* 800A6488 */
 s32 normalize_ss(s32* x, s32* y, s32* z)
 {
-    
-    gte_mtc2(9, ((u32)((*x))));
-    gte_mtc2(10, ((u32)((*y))));
-    gte_mtc2(11, ((u32)((*z))));
-    gte_op(0xA00428);
-    const s32 sum = wrap_add(wrap_add(((s32)(gte_mfc2(25))), ((s32)(gte_mfc2(26)))),
-                              ((s32)(gte_mfc2(27))));
-    gte_mtc2(30, ((u32)(sum)));
-    const s32 even = ((s32)(gte_mfc2(31))) & ~1;
+    const V3 v = v3((s16)*x, (s16)*y, (s16)*z);
+    const s32 sum = wrap_add(wrap_add(v.x * v.x, v.y * v.y), v.z * v.z);
+    const s32 even = sign_bits((u32)sum) & ~1;
     const s32 down = (31 - even) >> 1;
     const s32 k = even - 24;
     const s32 top = k >= 0 ? ((s32)(wrap_shl(((u32)(sum)), ((u32)(k)))))
                            : wrap_sar(sum, ((u32)(24 - even)));
     const s32 i = wrap_shl(((u32)(top - 0x40)), 1);
-    gte_mtc2(8, ((u32)(((s32)(mem_r16s(K_RSQRT_TABLE + ((u32)(i))))))));
-    gte_mtc2(9, ((u32)((*x))));
-    gte_mtc2(10, ((u32)((*y))));
-    gte_mtc2(11, ((u32)((*z))));
-    gte_op(0x190003D);
-    (*x) = wrap_sar(((s32)(gte_mfc2(25))), ((u32)(down)));
-    (*y) = wrap_sar(((s32)(gte_mfc2(26))), ((u32)(down)));
-    (*z) = wrap_sar(((s32)(gte_mfc2(27))), ((u32)(down)));
+    const V3 whole = v3_times(v, mem_r16s(K_RSQRT_TABLE + ((u32)(i))));
+    (*x) = wrap_sar(whole.x, ((u32)(down)));
+    (*y) = wrap_sar(whole.y, ((u32)(down)));
+    (*z) = wrap_sar(whole.z, ((u32)(down)));
     return sum;
 }
 
@@ -91,6 +80,7 @@ s32 vector_normal_ss(u32 v, u32 out)
     return normal_to_short(mem_r16s(v), mem_r16s(v + 2), mem_r16s(v + 4), out);
 }
 
+/* a vector of words turned by the view: its high bits and its low fifteen apart */
 void split_apply(s32 x, s32 y, s32 z, u32 out)
 {
     s32 hi[3], lo[3];
@@ -105,24 +95,16 @@ void split_apply(s32 x, s32 y, s32 z, u32 out)
             lo[i] = wrap_neg(n & 0x7FFF);
         }
     }
-    for (int i = 0; i < 3; ++i) gte_mtc2(9 + ((u32)(i)), ((u32)(hi[i])));
-    gte_op(0x41E012);
-    s32 h[3];
-    for (int i = 0; i < 3; ++i) h[i] = ((s32)(gte_mfc2(25 + ((u32)(i)))));
-    for (int i = 0; i < 3; ++i) gte_mtc2(9 + ((u32)(i)), ((u32)(lo[i])));
-    gte_op(0x49E012);
-    for (int i = 0; i < 3; ++i) {
-        const s32 h8 = h[i] >= 0 ? ((s32)(wrap_shl(((u32)(h[i])), 3)))
-                                 : wrap_neg(((s32)(wrap_shl(((u32)(wrap_neg(h[i]))), 3))));
-        mem_w32(out + 4u * ((u32)(i)), ((u32)(wrap_add(((s32)(gte_mfc2(25 + ((u32)(i))))), h8))));
-    }
+    const V3 high = turned_whole(geom.rot, v3((s16)hi[0], (s16)hi[1], (s16)hi[2])), low = in_view(v3_long(lo));
+    mem_w32(out, (u32)low.x + ((u32)high.x << 3));
+    mem_w32(out + 4, (u32)low.y + ((u32)high.y << 3));
+    mem_w32(out + 8, (u32)low.z + ((u32)high.z << 3));
 }
 
 /* 800A68A8 */
 u32 apply_matrix_lv(u32 mat, u32 v, u32 out)
 {
-    
-    for (u32 r = 0; r < 5; ++r) gte_ctc2(r, mem_r32(mat + 4 * r));
+    geom_rot_at(mat);
     split_apply(mem_r32s(v), mem_r32s(v + 4), mem_r32s(v + 8), out);
     return out;
 }
@@ -145,61 +127,40 @@ u32 mul_matrix(u32 m0, u32 m1)
 /* 800A6A08 */
 void set_mul_matrix(u32 m0, u32 m1)
 {
-    
-    for (u32 r = 0; r < 5; ++r) gte_ctc2(r, mem_r32(m0 + 4 * r));
-    void column(u32 xy, u32 z) {
-        gte_mtc2(0, xy);
-        gte_mtc2(1, z);
-        gte_op(0x486012);
-    }
-    column(mem_r16(m1) | (mem_r32(m1 + 4) & 0xFFFF0000u), mem_r32(m1 + 12));
-    const u32 c0x = gte_mfc2(9), c0y = gte_mfc2(10), c0z = gte_mfc2(11);
-    column(mem_r16(m1 + 2) | (mem_r32(m1 + 8) << 16), ((u32)(((s32)(mem_r16s(m1 + 14))))));
-    const u32 c1x = gte_mfc2(9), c1y = gte_mfc2(10), c1z = gte_mfc2(11);
-    column(mem_r16(m1 + 4) | (mem_r32(m1 + 8) & 0xFFFF0000u), mem_r32(m1 + 16));
-    const u32 c2x = gte_mfc2(9), c2y = gte_mfc2(10), c2z = gte_mfc2(11);
-    gte_ctc2(0, (c1x << 16) | (c0x & 0xFFFFu));
-    gte_ctc2(1, (c0y << 16) | (c2x & 0xFFFFu));
-    gte_ctc2(2, (c2y << 16) | (c1y & 0xFFFFu));
-    gte_ctc2(3, (c1z << 16) | (c0z & 0xFFFFu));
-    gte_ctc2(4, c2z);
+    s16 a[9], b[9];
+    matrix_at(a, m0);
+    matrix_at(b, m1);
+    matrix_mul(geom.rot, a, b);
 }
 
 /* 800A7048 */
 void set_rot_matrix(u32 mat)
 {
-    
-    for (u32 r = 0; r < 5; ++r) gte_ctc2(r, mem_r32(mat + 4 * r));
+    geom_rot_at(mat);
 }
 
 /* 800A70A8 */
 void set_trans_matrix(u32 mat)
 {
-    
-    gte_ctc2(5, mem_r32(mat + 0x14));
-    gte_ctc2(6, mem_r32(mat + 0x18));
-    gte_ctc2(7, mem_r32(mat + 0x1C));
+    geom_move_at(mat + 0x14);
 }
 
 /* 800A7118 */
 void set_geom_offset(s32 x, s32 y)
 {
-    
-    gte_ctc2(24, ((u32)(x)) << 16);
-    gte_ctc2(25, ((u32)(y)) << 16);
+    geom.cx = (s32)((u32)x << 16);
+    geom.cy = (s32)((u32)y << 16);
 }
 
 /* 800A7358 */
 s32 rot_trans_pers(u32 v, u32 sxy, u32 p, u32 flag)
 {
-    
-    gte_mtc2(0, mem_r32(v));
-    gte_mtc2(1, mem_r32(v + 4));
-    gte_op(0x180001);
-    mem_w32(sxy, gte_mfc2(14));
-    mem_w32(p, gte_mfc2(8));
-    mem_w32(flag, gte_cfc2(31));
-    return ((s32)(gte_mfc2(19))) >> 2;
+    Spot at;
+    geom_project(&at, v3_at(v));
+    mem_w32(sxy, at.xy);
+    mem_w32(p, (u32)at.fog);
+    mem_w32(flag, at.past);
+    return at.z >> 2;
 }
 
 u32 lib_memset(u32 dst, s32 c, s32 n)
@@ -336,7 +297,7 @@ u32 rot_matrix(u32 ang, u32 out)
 }
 
 /* 800A79A8 */
-u32 rot_matrix_gte(u32 ang, u32 out)
+u32 rot_matrix_fast(u32 ang, u32 out)
 {
     
     const u32 kTable = 0x800B7104u;
@@ -354,14 +315,8 @@ u32 rot_matrix_gte(u32 ang, u32 out)
     const s32 cy = ((s32)(y)) >> 16, sy = ((s16)(y));
     const s32 cz = ((s32)(z)) >> 16, sz = ((s16)(z));
     void gpf(s32 k, s32 a, s32 b, s32 c, s32* r1, s32* r2, s32* r3) {
-        gte_mtc2(8, ((u32)(k)));
-        gte_mtc2(9, ((u32)(a)));
-        gte_mtc2(10, ((u32)(b)));
-        gte_mtc2(11, ((u32)(c)));
-        gte_op(0x198003D);
-        *r1 = ((s32)(gte_mfc2(9)));
-        *r2 = ((s32)(gte_mfc2(10)));
-        *r3 = ((s32)(gte_mfc2(11)));
+        const V3 v = v3_short(v3_scale(v3((s16)a, (s16)b, (s16)c), (s16)k));
+        *r1 = v.x; *r2 = v.y; *r3 = v.z;
     }
     s32 cxsy, cxsz, cxcz, sxsy, sxsz, sxcz, a0, a1, a2, szcy, szsxsy, szcxsy;
     gpf(cx, sy, sz, cz, &cxsy, &cxsz, &cxcz);
@@ -381,26 +336,13 @@ u32 rot_matrix_gte(u32 ang, u32 out)
 /* 800A6748 */
 u32 comp_matrix(u32 m0, u32 m1, u32 out)
 {
-    
-    for (u32 k = 0; k < 5; ++k) gte_ctc2(k, mem_r32(m0 + 4 * k));
-    void mv(u32 xy, u32 z) {
-        gte_mtc2(0, xy);
-        gte_mtc2(1, z);
-        gte_op(0x486012);
-    }
-    mv(mem_r16(m1) | (mem_r32(m1 + 4) & 0xFFFF0000u), mem_r32(m1 + 12));
-    const u32 t3 = gte_mfc2(9), t4 = gte_mfc2(10), t5 = gte_mfc2(11);
-    mv(mem_r16(m1 + 2) | (mem_r32(m1 + 8) << 16), ((u32)(mem_r16s(m1 + 14))));
-    const u32 t6 = gte_mfc2(9), t7 = gte_mfc2(10), t8 = gte_mfc2(11);
-    mv(mem_r16(m1 + 4) | (mem_r32(m1 + 8) & 0xFFFF0000u), mem_r32(m1 + 16));
-    mem_w32(out, (t6 << 16) | (t3 & 0xFFFFu));
-    mem_w32(out + 12, (t8 << 16) | (t5 & 0xFFFFu));
-    const u32 c0 = gte_mfc2(9), c1 = gte_mfc2(10);
-    mem_w32(out + 16, gte_mfc2(11));
-    mv(mem_r16(m1 + 20) | (mem_r32(m1 + 24) << 16), mem_r32(m1 + 28));
-    mem_w32(out + 4, (t4 << 16) | (c0 & 0xFFFFu));
-    mem_w32(out + 8, (c1 << 16) | (t7 & 0xFFFFu));
-    for (u32 k = 0; k < 3; ++k) mem_w32(out + 20 + 4 * k, gte_mfc2(25 + k) + mem_r32(m0 + 20 + 4 * k));
+    s16 b[9];
+    geom_rot_at(m0);
+    matrix_at(b, m1);
+    const V3 moved = in_view(v3(mem_r16s(m1 + 20), mem_r16s(m1 + 24), mem_r16s(m1 + 28)));
+    matrix_mul(b, geom.rot, b);
+    v3_long_put(out + 20, v3_add(moved, v3_long_at(m0 + 20)));
+    matrix_put(out, b);
     return out;
 }
 

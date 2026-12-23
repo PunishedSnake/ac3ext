@@ -64,15 +64,8 @@ void shot_lead_point(u32 args, s32 t, u32 out)
 {
     
     const u32 vel = mem_r32(args + 8);
-    gte_mtc2(8, ((u32)(t)));
-    gte_mtc2(9, ((u32)(mem_r32s(vel) >> 5)));
-    gte_mtc2(10, ((u32)(mem_r32s(vel + 4) >> 5)));
-    gte_mtc2(11, ((u32)(mem_r32s(vel + 8) >> 5)));
-    gte_op(0x190003D);
-    const u32 o = mem_r32(args);
-    mem_w32(out + 4, gte_mfc2(26) + mem_r32(o + 4));
-    mem_w32(out + 8, gte_mfc2(27) + mem_r32(o + 8));
-    mem_w32(out, gte_mfc2(25) + mem_r32(o));
+    const V3 way = v3_times(v3((s16)(mem_r32s(vel) >> 5), (s16)(mem_r32s(vel + 4) >> 5), (s16)(mem_r32s(vel + 8) >> 5)), (s16)t);
+    v3_long_put(out, v3_add(way, v3_long_at(mem_r32(args))));
 }
 
 /* 800799D4 */
@@ -83,24 +76,12 @@ void shot_heading_point(u32 args, s32 d, s32 t, u32 out)
     const u32 o = mem_r32(args);
     const u32 rot = FRAME_AT(f, 0x20), v = FRAME_AT(f, 0x40), mac = FRAME_AT(f, 0x10);
     rot_matrix_yxz(o + 16, rot);
-    for (u32 k = 0; k < 5; ++k) gte_ctc2(k, mem_r32(rot + 4 * k));
+    geom_rot_at(rot);
     mem_w16(v, 0);
     mem_w16(v + 2, 0);
     mem_w16(v + 4, ((u32)(d >> 5)));
-    gte_mtc2(0, mem_r32(v));
-    gte_mtc2(1, mem_r32(v + 4));
-    gte_op(0x486012);
-    mem_w32(mac, gte_mfc2(25));
-    mem_w32(mac + 4, gte_mfc2(26));
-    mem_w32(mac + 8, gte_mfc2(27));
-    gte_mtc2(8, ((u32)(t)));
-    gte_mtc2(9, mem_r32(mac));
-    gte_mtc2(10, mem_r32(mac + 4));
-    gte_mtc2(11, mem_r32(mac + 8));
-    gte_op(0x190003D);
-    mem_w32(out, gte_mfc2(25) + mem_r32(o));
-    mem_w32(out + 4, gte_mfc2(26) + mem_r32(o + 4));
-    mem_w32(out + 8, gte_mfc2(27) + mem_r32(o + 8));
+    v3_long_put(mac, in_view(v3_at(v)));
+    v3_long_put(out, v3_add(v3_times(v3(mem_r16s(mac), mem_r16s(mac + 4), mem_r16s(mac + 8)), (s16)t), v3_long_at(o)));
 }
 
 /* 80079AE8 */
@@ -124,17 +105,12 @@ void shot_offset_look(u32 args, u32 off, u32 out)
     mem_w32(d + 8, mem_r32(b + 8) - mem_r32(a + 8));
     vector_angles(d, out + 16);
     rot_matrix_yxz(out + 16, rot);
-    for (u32 k = 0; k < 5; ++k) gte_ctc2(k, mem_r32(rot + 4 * k));
+    geom_rot_at(rot);
     const u32 vo = mem_r32(args + 12);
     mem_w16(v, ((u32)(mem_r16s(vo) + (mem_r32s(off) >> 6))));
     mem_w16(v + 2, ((u32)(mem_r16s(vo + 2) + (mem_r32s(off + 4) >> 6))));
     mem_w16(v + 4, ((u32)(mem_r16s(vo + 4) + (mem_r32s(off + 8) >> 6))));
-    gte_mtc2(0, mem_r32(v));
-    gte_mtc2(1, mem_r32(v + 4));
-    gte_op(0x486012);
-    mem_w32(d, gte_mfc2(25));
-    mem_w32(d + 4, gte_mfc2(26));
-    mem_w32(d + 8, gte_mfc2(27));
+    v3_long_put(d, in_view(v3_at(v)));
     const u32 o = mem_r32(args);
     mem_w32(out, (mem_r32(d) << 6) + mem_r32(o));
     mem_w32(out + 4, (mem_r32(d + 4) << 6) + mem_r32(o + 4));
@@ -154,13 +130,7 @@ void shot_orbit_point(u32 args, s32 r, u32 ang, u32 out)
     mem_w16(v + 2, 0);
     mem_w16(v + 4, ((u32)(z)));
     rot_matrix_yxz(ang, rot);
-    for (u32 k = 0; k < 5; ++k) gte_ctc2(k, mem_r32(rot + 4 * k));
-    gte_mtc2(0, mem_r32(v));
-    gte_mtc2(1, mem_r32(v + 4));
-    gte_op(0x486012);
-    mem_w32(mac, gte_mfc2(25));
-    mem_w32(mac + 4, gte_mfc2(26));
-    mem_w32(mac + 8, gte_mfc2(27));
+    v3_long_put(mac, turned_at(rot, v));
     const u32 o = mem_r32(args);
     mem_w16(out + 16, mem_r16(ang));
     mem_w16(out + 18, mem_r16(ang + 2));

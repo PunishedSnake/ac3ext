@@ -44,19 +44,16 @@ void draw_muzzle(u32 record)
         dr_tex(q, kTexture[kind], 0x00386000u | (u + 15), 0x9F00u | u, 0x9F00u | (u + 15));
         packet = dr_link(bucket, run, packet);
     }
-    for (u32 i = 21; i < 24; ++i) gte_ctc2(i, 0);
+    geom_far(0, 0, 0);
     if (kind < 3) {
-        gte_mtc2(8, noise & 0x7FFu);
         const u32 colour = kind == 0 ? 0x2E838383u : kind == 1 ? 0x2E738393u : 0x2E737383u;
-        gte_mtc2(6, colour);
         mem_w32(kWork + 32, kind == 0 ? 14 : kind == 1 ? 19 : 15);
         mem_w32(kWork + 36, kind == 0 ? 16 : kind == 1 ? 21 : 18);
-        gte_op(0x780010u);
         const u32 u = ((u32)(((s32)(tick)) % 5)) << 5;
         mem_w32(kWork + 24, mem_r32(record + 16));
         mem_w32(kWork + 28, mem_r32(record + 20));
         const u32 run = gr_pos();
-        GsPoly *q = dr_poly(gte_mfc2(22));
+        GsPoly *q = dr_poly(hazed(colour, (s32)(noise & 0x7FFu)));
         uint32_t xy[4];
         beam_corners(xy, kBeam);
         if (tick & 1u) dr_xy4(q, xy[1], xy[0], xy[3], xy[2]);   /* (its texture mirrored every other tick) */
@@ -64,13 +61,10 @@ void draw_muzzle(u32 record)
         dr_tex(q, 0x40566000u | u, 0x00386000u | (u + 31), 0x9F00u | u, 0x9F00u | (u + 31));
         packet = dr_link(bucket, run, packet);
     } else {
-        gte_mtc2(8, (((u32)(age)) << 10) + (noise & 0x3FFu));
-        gte_mtc2(6, kind == 3 ? 0x2E231333u : 0x2E332313u);
         const u32 centre = mem_r32(record + 24);
-        gte_op(0x780010u);
         const u32 jitter = (noise >> 7) & 7u;
         const u32 width = 100 - jitter, height = 90 - jitter;
-        const u32 colour = gte_mfc2(22), cx = centre & 0xFFFFu, cy = centre >> 16, run = gr_pos();
+        const u32 colour = hazed(kind == 3 ? 0x2E231333u : 0x2E332313u, (s16)(((u32)age << 10) + (noise & 0x3FFu))), cx = centre & 0xFFFFu, cy = centre >> 16, run = gr_pos();
         for (u32 quadrant = 0; quadrant < 4; ++quadrant) {
             const u32 x = (quadrant & 1u) ? cx + width : cx - width;
             const u32 y = (quadrant & 2u) ? cy + height : cy - height;

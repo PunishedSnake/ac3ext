@@ -9,16 +9,11 @@ s32 effect_plane_distance(u32 normal, u32 point)
 {
     
     const s32 x = mem_r32s(normal), y = mem_r32s(normal + 4), z = mem_r32s(normal + 8);
-    gte_mtc2(9, ((u32)(x)));
-    gte_mtc2(10, ((u32)(y)));
-    gte_mtc2(11, ((u32)(z)));
     const s32 px = mem_r32s(point), py = mem_r32s(point + 4);
-    gte_op(0xA00428u);
     const s32 dot = wrap_add(wrap_add(wrap_mul(x, px), wrap_mul(y, py)), wrap_mul(z, mem_r32s(point + 8)));
-    const s32 squared = wrap_add(wrap_add(((s32)(gte_mfc2(25))), ((s32)(gte_mfc2(26)))), ((s32)(gte_mfc2(27))));
-    gte_mtc2(30, ((u32)(squared)));
+    const s32 squared = wrap_add(wrap_add((s16)x * (s16)x, (s16)y * (s16)y), (s16)z * (s16)z);
     if (squared <= 0) return 0x7FFFFFFF;
-    const u32 leading = gte_mfc2(31) & 0xFEu;
+    const u32 leading = (u32)sign_bits((u32)squared) & 0xFEu;
     const u32 index = leading < 24 ? ((u32)(squared >> (24 - leading))) :
                                     wrap_shl(((u32)(squared)), leading - 24);
     const u32 root = wrap_shl(((u32)(mem_r16s(G_SQRT_TABLE + 2 * (index - 64)))), (31 - leading) >> 1);
@@ -46,7 +41,7 @@ u32 clip_effect_segment(u32 a, u32 b, s32 near_depth, u32 work)
         interpolate_crossing(((s32)((((u32)(near_depth)) - ((u32)(az))) << 12)),
                              wrap_sub(bz, az), az < bz ? a : b, 0x800921E0u, 0x800921F8u);
     }
-    const u32 h = gte_cfc2(26);
+    const u32 h = (u32)(s16)geom.h;
     const s32 kCorners[4][2] = {{184, 144}, {-184, 144}, {-184, -144}, {184, -144}};
     mem_w32(work + 16, ((u32)(-184)));
     mem_w32(work + 32, ((u32)(-184)));

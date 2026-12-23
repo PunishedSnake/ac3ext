@@ -11,10 +11,10 @@
  *   - tiles are chosen by view depth of their centre (the game's own test)
  *     inside a frustum widened by the tile's reach, nearest-first so the
  *     budget always keeps the nearby ring;
- *   - vertices are projected in floating point (the GTE's SZ is 16 bits and
+ *   - vertices are projected in floating point (geom_project's depth is 16 bits and
  *     its divide only reaches 2x the projection plane distance), with the
  *     widescreen squeeze and sub-pixel fractions;
- *   - colours get the game's depth cue towards the GTE far colour, as its own
+ *   - colours get the game's haze towards geom.far, as its own
  *     terrain does;
  *   - the last stretch fades out with GS alpha, so the edge of the world
  *     dissolves into the haze instead of ending in squares.
@@ -305,7 +305,7 @@ static void models_sync(u32 grid, u32 models, u32 table)
 
 /* ---- the game's own tiles on VU1 (terrain_tiles.c) ----
  * Tiles that need no clipping or subdivision (all their polygons past the
- * game's subdivision depth and in front of the camera) skip the GTE and the
+ * game's subdivision depth and in front of the camera) skip the EE's projection and the
  * per-polygon work: the tile's model, decoded once (model_of), goes whole to
  * the far terrain's VU1 program with its view-space origin, which projects,
  * culls, depth-cues and (in the terrain fade band) fades it. */
@@ -490,11 +490,11 @@ int near_vu_begin(void)
         for (u32 j = 0; j < 3; ++j) fr->r[i][j] = (float)mem_r16s(world + 76 + 2 * (3 * i + j)) / 4096.0f;
     float h = (float)(s32)read_geom_screen();
     fr->h = h < 1.0f ? 1.0f : h;
-    fr->ofx = (float)(s32)gte_cfc2(24) / 65536.0f; fr->ofy = (float)(s32)gte_cfc2(25) / 65536.0f;
-    fr->squeeze = (float)g_gte_x_squeeze / 65536.0f;
-    const float dqa = (float)(s16)gte_cfc2(27), dqb = (float)(s32)gte_cfc2(28);
-    fr->A = fr->h * 65536.0f; fr->qmax = 131071.0f; fr->K1 = dqa * (float)(1 << gte_fog_shift) / 4096.0f; fr->K0 = dqb / 4096.0f;
-    for (u32 c = 0; c < 3; ++c) fr->fc[c] = (s32)gte_cfc2(21 + c);
+    fr->ofx = (float)geom.cx / 65536.0f; fr->ofy = (float)geom.cy / 65536.0f;
+    fr->squeeze = (float)g_view_squeeze / 65536.0f;
+    const float dqa = (float)(s16)geom.dqa, dqb = (float)geom.dqb;
+    fr->A = fr->h * 65536.0f; fr->qmax = 131071.0f; fr->K1 = dqa * (float)(1 << g_haze_shift) / 4096.0f; fr->K0 = dqb / 4096.0f;
+    for (u32 c = 0; c < 3; ++c) fr->fc[c] = geom.far[c];
     /* the terrain fade band, when the renderer has it on (gs_fade.c's numbers) */
     fr->fog = 0;
     if (g_terrain_fade) { fr->farthest = (float)(g_terrain_near_cut - 1500); fr->fade_from = fr->farthest - 6000.0f; }
@@ -1204,14 +1204,14 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
     const u32 view = mem_r32(world + 40);
     float h = (float)(s32)read_geom_screen();
     if (h < 1.0f) h = 1.0f;
-    const float ofx = (float)(s32)gte_cfc2(24) / 65536.0f, ofy = (float)(s32)gte_cfc2(25) / 65536.0f;
-    const float squeeze = (float)g_gte_x_squeeze / 65536.0f;
+    const float ofx = (float)geom.cx / 65536.0f, ofy = (float)geom.cy / 65536.0f;
+    const float squeeze = (float)g_view_squeeze / 65536.0f;
     float half_w = (float)(mem_r16s(view + 32) >> 1), half_h = (float)(mem_r16s(view + 34) >> 1);
     half_w /= squeeze;
     const float tan_x = TERRAIN_GUARD_SCALE * half_w / h, tan_y = TERRAIN_GUARD_SCALE * half_h / h;
     const float sec_x = sqrtf(1.0f + tan_x * tan_x), sec_y = sqrtf(1.0f + tan_y * tan_y);
-    const float dqa = (float)(s16)gte_cfc2(27), dqb = (float)(s32)gte_cfc2(28);
-    const s32 far_colour[3] = { (s32)gte_cfc2(21), (s32)gte_cfc2(22), (s32)gte_cfc2(23) };
+    const float dqa = (float)(s16)geom.dqa, dqb = (float)geom.dqb;
+    const s32 *const far_colour = geom.far;
 
     /* The land past the game's cut is the far mesh (far_mesh.c): a coarse
      * height field fading into the haze, out to 4x, 8x or 16x the cut, the
@@ -1223,7 +1223,7 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
     const int vu = display_far_vu_ok();
     if (!vu || !g_setting[SET_FAR_DETAIL]) {
         display_far_list(ot_entry, &s_owner[buf]);
-        far_mesh(ot_entry, buf, r, camX, camY, camZ, lift, h, ofx, ofy, squeeze, dqa, dqb, (float)(1 << gte_fog_shift),
+        far_mesh(ot_entry, buf, r, camX, camY, camZ, lift, h, ofx, ofy, squeeze, dqa, dqb, (float)(1 << g_haze_shift),
                  far_colour, (float)near_cut - 8192.0f, (float)FT_CUT * k_mesh[rings], tan_x, tan_y);
         return;
     }
@@ -1269,7 +1269,7 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
     const float pick_from = nearest - (g_terrain_fade ? FT_TILE_REACH : 0.0f);
     const float pick_to = farthest + FT_TILE_REACH;
     const float reach = pick_to + FT_TILE_REACH;
-    const float fog_k = (float)(1 << gte_fog_shift);
+    const float fog_k = (float)(1 << g_haze_shift);
 
     float first_gap = farthest;
     u32 st_verts = 0, st_quads = 0;
@@ -1394,7 +1394,7 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
              * (at the cut), so GS fog carries on from there to the mesh's
              * haze (far_mesh.c: linear over the bands' range, out to its
              * horizon) in the same colour. The PS1 colour cue (towards the
-             * GTE grey, on vertex colours: never the haze on texels) is off.
+             * PS1's grey, on vertex colours: never the haze on texels) is off.
              * Each shared corner must have the same F, independent of the
              * quad's cue index or the current adaptive detail radius. */
             s32 bn, bf;

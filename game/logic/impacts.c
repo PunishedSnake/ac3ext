@@ -53,11 +53,8 @@ u32 surface_angles(u32 normal)
     if (x == 0 && z == 0) {
         pitch = y <= 0 ? 0x400 : -0x400;
     } else {
-        gte_mtc2(9, ((u32)(x)));
-        gte_mtc2(10, ((u32)(z)));
         heading = ratan2_lib(x, z);
-        gte_op(0xA00428);
-        const s32 flat = isqrt(((s32)(gte_mfc2(25) + gte_mfc2(26))));
+        const s32 flat = isqrt((s32)((u32)(x * x) + (u32)(z * z)));
         pitch = ratan2_lib(-y, flat);
     }
     return (((u32)(heading)) << 16) | (((u32)(pitch)) & 0xFFFFu);

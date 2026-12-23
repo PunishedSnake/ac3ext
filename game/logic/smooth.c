@@ -9,7 +9,7 @@
 #endif
 
 /* Construct the Y-X-Z orientation used by rotation_from_angles without
- * touching GTE registers or the guest matrix stack. Half steps between
+ * touching the view or the guest matrix stack. Half steps between
  * sine table entries matter for odd angles. */
 typedef struct { float x, y, z, w; } Orientation;
 typedef struct { float m[3][3]; } Basis;

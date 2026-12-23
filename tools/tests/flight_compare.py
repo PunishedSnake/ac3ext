@@ -8,10 +8,9 @@ working tree as two host libraries, runs both on from the same RAM images
 with the same buttons, and compares every primitive of every picture in
 order: its words, the drawing state it meets, the sub-pixel fractions and
 depths the renderer finds for its corners (tools/tests/flight_compare/
-driver.c). Both run twice: as they fly, and with the PS1's projection
-(whole pixels; builds that still had them then write packets). --fuzz: the same with random skies, weather and effects, which no
+driver.c). --fuzz: the same with random skies, weather and effects, which no
 one mission has together. --units: each effect's producer called on random
-state, both ways.
+state.
 
 The images are 2 MB dumps of the game's RAM taken in flight (golden_frames.py
 writes them as RAM_<field>.BIN): game data, kept out of the repository.
@@ -29,7 +28,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent / "flight_compare"
 INCLUDES = ["-Igame", "-Igame/include", "-Iruntime/include"]
-FLAGS = ["-std=gnu11", "-O1", "-g", "-fPIC", "-w", "-ffunction-sections", "-fdata-sections", "-fno-strict-aliasing"]
+FLAGS = ["-DPOINTS_EXACT", "-std=gnu11", "-O1", "-g", "-fPIC", "-w", "-ffunction-sections", "-fdata-sections", "-fno-strict-aliasing"]
 
 
 def native_polygons(tree):
@@ -65,7 +64,6 @@ def main():
     p.add_argument("--pictures", type=int, default=300, help="for each image and way (default 300)")
     p.add_argument("--fuzz", type=int, default=8, metavar="N", help="random environments (default 8)")
     p.add_argument("--units", type=int, default=1000, metavar="N", help="calls of each producer (default 1000)")
-    p.add_argument("--way", type=int, choices=(1, 2), help="only one of the two ways (2 for menus: the sub-pixel notes mean nothing there)")
     p.add_argument("--sanitize", action="store_true", help="the working tree with AddressSanitizer and UBSan")
     args = p.parse_args()
     cc = os.environ.get("CC", "gcc").split()
@@ -79,6 +77,14 @@ def main():
         subprocess.run(["tar", "-x", "-C", str(old)], input=archive, check=True)
         for part in ("game", "runtime"):
             shutil.copytree(ROOT / part, new / part)
+        if (old / "game/platform/gte").is_dir():
+            # that revision's vertex streams had no places in the pixel on the
+            # host, and its missile smoke took a depth the PS1 left behind
+            points = new / "game/platform/points.c"
+            points.write_text(points.read_text().replace("*frac = (u16)(0x100 | (x16 & 15) | (y16 & 15) << 4);", "*frac = 0;"))
+            step7 = old / "game/logic/step7.c"
+            load = "gte_mtc2(0, mem_r32(0x800B4124u + 8 * k));"
+            step7.write_text(step7.read_text().replace(load, load + " gte_mtc2(1, mem_r32(0x800B4128u + 8 * k));"))
         # (a negative number shifted left: the game does, and gcc defines it)
         san = ["-fsanitize=address,undefined", "-fno-sanitize=shift", "-fno-sanitize-recover=all"] if args.sanitize else []
         build(old, tmp / "a.so", cc, [])
@@ -87,10 +93,10 @@ def main():
         subprocess.run(cc + ["-std=gnu11", "-O2", "-g", "-w", "-rdynamic"] + san + INCLUDES +
                        [str(HERE / "driver.c"), str(HERE / "host.c"), "-ldl", "-lm", "-o", str(driver)], cwd=ROOT, check=True)
 
-        def run(title, what, ways, count, seed, files, **env):
+        def run(title, what, count, seed, files, **env):
             nonlocal failed
             print(f"{title}:", end=" ", flush=True)
-            done = subprocess.run([str(driver.resolve()), str(tmp / "a.so"), str(tmp / "b.so"), what] + ways + [str(count), str(seed)] + files,
+            done = subprocess.run([str(driver.resolve()), str(tmp / "a.so"), str(tmp / "b.so"), what, str(count), str(seed)] + files,
                                   env={**os.environ, "ASAN_OPTIONS": "detect_leaks=0:handle_segv=0", **env}, stdout=subprocess.PIPE, text=True,
                                   cwd=tmp)            # (the game's memory cards are files there)
             failed += done.returncode != 0
@@ -98,16 +104,11 @@ def main():
             print(lines[-1] if what == "pictures" and not done.returncode else
                   f"{len(lines)} producers the same" if not done.returncode else "\n" + done.stdout)
 
-        # (NATIVE, FAST: driver.c)
-        ways = (("as it flies", ["1", "1"]), ("the PS1's projection", ["0", "0"]))
-        for title, flags in ways[args.way - 1:args.way] if args.way else ways:
-            run(title, "pictures", flags, args.pictures, 1, images)
+        run("as it flies", "pictures", args.pictures, 1, images)
         for n in range(args.fuzz):
-            title, flags = ways[n % len(ways)]
-            run(f"{title}, environment {n + 1}", "pictures", flags, args.pictures, n + 2, images, FUZZ="1")
+            run(f"environment {n + 1}", "pictures", args.pictures, n + 2, images, FUZZ="1")
         if args.units:
-            for title, flags in ways[:1]:
-                run(f"{title}, effects one by one", "units", flags, args.units, 1, images[:1])
+            run("effects one by one", "units", args.units, 1, images[:1])
     sys.exit(1 if failed else 0)
 
 

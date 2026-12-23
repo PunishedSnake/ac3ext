@@ -42,11 +42,7 @@ u32 outline_same_facing(u32 points, s32 count)
     for (s32 i = 0; i < count; ++i) {
         mem_w32(triangle + 4, mem_r32(triangle + 8));
         point(points + K_OUTLINE_STRIDE * i);
-        gte_mtc2(12, mem_r32(triangle));
-        gte_mtc2(14, mem_r32(triangle + 8));
-        gte_mtc2(13, mem_r32(triangle + 4));
-        gte_op(0x1400006);
-        if (((s32)(gte_mfc2(24))) > 0) ++positive;
+        if (screen_area(mem_r32(triangle), mem_r32(triangle + 4), mem_r32(triangle + 8)) > 0) ++positive;
     }
     return positive == 0 || positive == count;
 }
@@ -71,9 +67,9 @@ u32 project_rotated(u32 point, u32 out)
 {
     
     GUEST_FRAME(f, 0x38);
-    const s32 projection = ((s32)(gte_cfc2(26)));
-    mem_w32(FRAME_AT(f, 0x20), ((u32)(((s32)(gte_cfc2(24))) >> 16)));
-    mem_w32(FRAME_AT(f, 0x24), ((u32)(((s32)(gte_cfc2(25))) >> 16)));
+    const s32 projection = (s16)geom.h;
+    mem_w32(FRAME_AT(f, 0x20), (u32)(geom.cx >> 16));
+    mem_w32(FRAME_AT(f, 0x24), (u32)(geom.cy >> 16));
     apply_rot_matrix_lv(point, FRAME_AT(f, 0x10));
     if (!mem_r32(FRAME_AT(f, 0x18))) mem_w32(FRAME_AT(f, 0x18), 1);
     u32 screen = 0;

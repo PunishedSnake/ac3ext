@@ -9,15 +9,14 @@ u32 draw_sun_cross(u32 context)
 {
     
     const u32 kSunColour = 0x00C04343u, kRayColour = 0x3A010101u;
-    for (u32 channel = 21; channel < 24; ++channel) gte_ctc2(channel, 0);
-    gte_mtc2(6, kSunColour); gte_mtc2(8, 1118);
-    gte_op(0x780010u);
+    geom_far(0, 0, 0);
     mem_w32(context + 44, kSunColour);
-    mem_w32(context + 48, gte_mfc2(22));
-    gte_mtc2(0, 0); gte_mtc2(1, ((u32)(-32))); gte_op(0x180001u);
-    mem_w32(context + 24, gte_mfc2(14));
-    const s32 depth = ((s32)(gte_mfc2(19))) >> (mem_r32(context + 12) & 31u);
-    const u32 focal = gte_cfc2(26);
+    mem_w32(context + 48, hazed(kSunColour, 1118));
+    Spot at;
+    geom_project(&at, v3(0, 0, -32));
+    mem_w32(context + 24, at.xy);
+    const s32 depth = at.z >> (mem_r32(context + 12) & 31u);
+    const u32 focal = (u32)(s16)geom.h;
     if (((u32)(depth)) - 31u >= 0x77D9u) return focal << 4;
     mem_w32(context + 40, wrap_div(((s32)(focal * 30u)), depth).lo);
     const u32 ot = mem_r32(context) + 4u * ((u32)(depth >> 3));
@@ -37,6 +36,9 @@ u32 draw_sun_cross(u32 context)
     ray(mem_r32(context + 48), -radius, -radius, radius, radius, thin, -thin);
     ray(mem_r32(context + 48), half, -half, -half, half, -thin, -thin);
     ray(mem_r32(context + 44), -quarter, 0, quarter, 0, 0, -quarter);
+    fx_begin(&at, (float)(s32)(focal * 30u) * (float)(1u << (mem_r32(context + 12) & 31u)) / (float)at.z / (float)radius);
+    fx_records(run);
+    fx_end();
     mem_w32(context + 4, dr_link(ot, run, mem_r32(context + 4)));
     return cy + quarter;
 }

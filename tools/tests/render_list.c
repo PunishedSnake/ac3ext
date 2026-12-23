@@ -18,7 +18,7 @@ uint8_t g_ram[PSX_RAM_SIZE] __attribute__((aligned(16)));
 u8 *g_mem_ram = g_ram, *g_mem_scratch;
 u32 mem_slow_read(u32 a, u32 n) { (void)a; (void)n; abort(); }
 void mem_slow_write(u32 a, u32 v, u32 n) { (void)a; (void)v; (void)n; abort(); }
-int gte_fast_on, gte_terrain_tag;
+int g_terrain_tag;
 int g_gs_dropped;
 static int s_drop;                      /* everything to the software rasteriser */
 static int s_logs;

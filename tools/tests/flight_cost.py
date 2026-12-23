@@ -15,7 +15,7 @@ The figures are an estimate, for ranking and for before and after:
 
 - instructions are x86-64's, not the EE's, at one cycle each; a miss costs
   --miss cycles (40, about what a line from main memory takes);
-- VU0's vertex work is counted as float code (host_gs/vu0.c), VU1 and the GS
+- VU0's vertex work is counted as float code (game/platform/points.c), VU1 and the GS
   not at all; sound, the disc and the kernel are not in it;
 - the scratchpad counts as memory, though it never misses;
 - a way of the EE's caches in use by DMA or by the uncached segments behaves
@@ -53,10 +53,15 @@ def tree(revision, to):
     else:
         for part in ("game", "runtime"):
             shutil.copytree(ROOT / part, to / part)
+    # a revision that still had the PS1's coprocessor: what VU0 does for its
+    # vertices as it was kept beside it (now game/platform/points.c has it)
     path = to / "game/platform/gte/gte_native.c"
+    if not path.is_file():
+        return
+    stand_in = subprocess.run(["git", "show", f"{revision}:tools/tests/host_gs/vu0.c"], cwd=ROOT, check=True, stdout=subprocess.PIPE, text=True).stdout
     text = path.read_text()
     start = text.index("#else\nvoid gte_rtpt_group_fast(")
-    path.write_text(text[:start] + (HOST / "vu0.c").read_text() + text[text.index("#endif", start):])
+    path.write_text(text[:start] + stand_in + text[text.index("#endif", start):])
 
 
 def build(src, out):

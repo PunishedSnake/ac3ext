@@ -487,17 +487,12 @@ void palette_fades(u32 color, u32 list, s32 n)
 void palette_fade(u32 out, u32 in, s32 n, u32 color, u32 t)
 {
     
-    gte_ctc2(21, mem_r8(color) << 4);
-    gte_ctc2(22, mem_r8(color + 1) << 4);
-    gte_ctc2(23, mem_r8(color + 2) << 4);
-    gte_mtc2(8, t);
+    geom_far((s32)mem_r8(color) << 4, (s32)mem_r8(color + 1) << 4, (s32)mem_r8(color + 2) << 4);
     for (s32 i = 0; i < n; ++i, in += 2, out += 2) {
         const u32 c = mem_r16(in);
         u32 o = 0;
         if (c) {
-            gte_mtc2(28, c);
-            gte_op(0x980011);
-            o = gte_mfc2(29);
+            o = hazed15(c, (s16)t);
             if (c & 0x8000u) o |= 0x8000u;
         }
         mem_w16(out, o);

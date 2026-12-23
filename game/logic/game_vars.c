@@ -3,53 +3,32 @@
 
 bool g_engine_miss;
 u32 g_engine_miss_fn;
-s32 g_far_statics_cut;
-s32 g_far_statics_tr[3];
-float g_frame_fraction;
-u32 g_frame_owner;
-Exact g_fx_centre;
-bool g_fx_on;
-double g_fx_ratio;
-u32 g_fx_word;
 u32 g_inherited_restart_heading;
-u32 g_last_covered;
-bool g_model_depth;
-Exact g_model_exact[256];
-bool g_model_exact_on;
-bool g_model_fx;
 u32 g_o2x_cursor;
 u32 g_o2x_scroll;
-Exact g_patch_exact[8][4];
-double g_terrain_delta[3];
-Exact g_terrain_exact[64];
-bool g_terrain_exact_on;
 s32 g_terrain_far;
 u32 g_terrain_kind;
 s32 g_terrain_near_cut;
 u32 g_terrain_row;
-Exact g_terrain_rows_exact[2][32];
-Exact g_terrain_shared_exact;
 bool g_terrain_tiles;
 float g_terrain_widen;
-/* Widescreen option (AC3EXT.CFG) and the GTE's current X squeeze (16.16):
+/* Widescreen option (AC3EXT.CFG) and the projection's current X squeeze (16.16):
  * 0x10000 except while draw_passes draws the 3D world with the option on. */
-int gte_widescreen_on;
-s32 gte_x_squeeze = 0x10000;
+int g_widescreen;
+s32 g_view_squeeze = 0x10000;
 /* Tells the renderer which ordering-table entry starts the HUD this frame and
  * where the screen is, so it can squeeze the HUD into the middle (widescreen).
  * The native runtime provides it; elsewhere nothing to do. */
 /* Terrain enhancements (AC3EXT.CFG): fade tiles in near the draw distance,
- * view distance in steps of 2x (far_terrain.c). gte_terrain_tag: the GTE is
- * projecting the game's terrain tiles (game/platform/gte.c). */
+ * view distance in steps of 2x (far_terrain.c). g_terrain_tag: the picture's
+ * own terrain is being drawn (not a second view's). */
 int g_terrain_fade;
 u16 g_proj_frac[256];
 u16 g_model_frac[256];
-__attribute__((weak)) int g_native_polys;
-s32 gte_fog_shift;
-int gte_terrain_tag;
+s32 g_haze_shift;
+int g_terrain_tag;
 __attribute__((weak)) void display_terrain_fade(s32 cut) { (void)cut; }
 __attribute__((weak)) void display_far_list(u32 ot_entry, const u32 *owner) { (void)ot_entry; (void)owner; }
-__attribute__((weak)) void gte_note_vertex(u32 key, int fx, int fy) { (void)key; (void)fx; (void)fy; }
 __attribute__((weak)) void display_native_poly(u32 ot, u32 slot, const u32 *words, u32 n, const u16 *frac,
                          const u16 *vz, u32 band)
 {
@@ -69,7 +48,6 @@ __attribute__((weak)) int vu_terrain_begin(u32 ot, u32 verts, u32 nverts, int go
 __attribute__((weak)) int vu_terrain_quad(u32 polygon, u32 slot) { (void)polygon; (void)slot; return 0; }
 __attribute__((weak)) int vu_terrain_quad_p(const u32 *polygon, const u32 *verts, u32 slot) { (void)polygon; (void)verts; (void)slot; return 0; }
 __attribute__((weak)) int vu_terrain_quad_g(const u32 *polygon, const u32 *verts, u32 slot, int gouraud) { (void)polygon; (void)verts; (void)slot; (void)gouraud; return 0; }
-__attribute__((weak)) u32 gte_value_frac(u32 xy) { (void)xy; return 0; }
 __attribute__((weak)) void display_retire_geometry(void) {}
 __attribute__((weak)) void display_begin_world(u32 ot, u32 buf) { (void)ot; (void)buf; }
 __attribute__((weak)) void display_far_written(void) {}

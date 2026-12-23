@@ -26,7 +26,6 @@ class Routes(unittest.TestCase):
                              *heartbeat(3000, 20), *list(heartbeat(3600, 25))[:-1]]))
         self.assertEqual(len(rows), 3)
         self.assertNotIn("sw_rect", rows[0])
-        self.assertEqual(rows[1]["arithmetic"], 5)
         for key in ("sw_line", "image_load", "uploads_lost", "rescue_near", "rescue_detail", "bypass"):
             self.assertEqual(rows[1][key], 5)
         self.assertEqual(rows[1]["words_saved"], 120)

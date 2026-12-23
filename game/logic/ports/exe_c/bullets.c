@@ -50,7 +50,8 @@ void bullets_spawn(void)
         mem_w16(va + 2, mem_r16(mount + 0x12));
         mem_w16(va + 4, mem_r16(mount + 0x14));
         rot_matrix_yxz(va, rot);
-        for (u32 r = 0; r < 5; ++r) gte_ctc2(r, mem_r32(rot + 4 * r));
+        s16 aim[9];
+        matrix_at(aim, rot);
         const u32 gun = ((u32)(mem_r16s(req + 2)));
         if (gun < 6) {
             const Gun g = K_GUNS[gun];
@@ -63,16 +64,8 @@ void bullets_spawn(void)
             mem_w16(vb + 2, 0);
             mem_w16(vb + 4, g.tracer);
         }
-    void turn(u32 v, u32 out) {
-            gte_mtc2(0, mem_r32(v));
-            gte_mtc2(1, mem_r32(v + 4));
-            gte_op(0x486012);
-            mem_w32(out, gte_mfc2(25));
-            mem_w32(out + 4, gte_mfc2(26));
-            mem_w32(out + 8, gte_mfc2(27));
-        }
-        turn(va, ra);
-        turn(vb, rb);
+        v3_long_put(ra, turned(aim, v3_at(va)));
+        v3_long_put(rb, turned(aim, v3_at(vb)));
         s32 sx = 0, sy = 0, sz = 0;
         if (!(mem_r32(b) & 0x10000u)) {
             sx = (0x4000 - lib_rand()) >> 1;
@@ -296,7 +289,6 @@ void bullets_update(void)
         }
     }
 
-    gte_mtc2(8, 0xFA0);
     u32 n_expired = 0;
     const u32 masks3 = weapons_base() + K_BULLET_MASKS;
     for (u32 grp = 0; grp < 128; grp += 32) {
@@ -329,13 +321,9 @@ void bullets_update(void)
             vy >>= 6;
             vz >>= 6;
             if (nf & 1u) {
-                gte_mtc2(9, ((u32)(vx)));
-                gte_mtc2(10, ((u32)(vy)));
-                gte_mtc2(11, ((u32)(vz)));
-                gte_op(0x198003D);
-                vx = ((s32)(gte_mfc2(25)));
-                vy = ((s32)(gte_mfc2(26)));
-                vz = ((s32)(gte_mfc2(27)));
+                vx = (s16)vx * 4000 >> 12;
+                vy = (s16)vy * 4000 >> 12;
+                vz = (s16)vz * 4000 >> 12;
             }
             mem_w32(b + 0x28, ((u32)(vx)) << 6);
             mem_w32(b + 0x2C, ((u32)(vy)) << 6);

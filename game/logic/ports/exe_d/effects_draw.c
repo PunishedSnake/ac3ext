@@ -68,14 +68,6 @@ static const u32 lAge = 0x00, lLife = 0x02, lPosition = 0x04, lAngles = 0x10, lT
 
 #define K_FLARE_TABLE (0x800B440Cu)
 
-#define K_RTPS (0x180001u)
-#define K_RTPT (0x280030u)
-#define K_DPCS (0x780010u)
-
-#define K_ROTATE (0x486012u)
-
-#define K_ROTATE_MOVE (0x480012u)
-
 static s32 iabs(s32 v)
 { return v < 0 ? -v : v; }
 
@@ -118,16 +110,6 @@ static s32 age_level(s32 age, s32 life)
 
 static u32 disc_shift(s32 radius)
 { return radius < 5 ? 3u : radius < 10 ? 2u : radius < 44 ? 1u : 0u; }
-
-static void load_rotation(u32 src)
-{
-    for (u32 k = 0; k < 5; ++k) gte_ctc2(k, mem_r32(src + 4 * k));
-}
-
-static void load_rotation_translation(u32 src)
-{
-    for (u32 k = 0; k < 8; ++k) gte_ctc2(k, mem_r32(src + 4 * k));
-}
 
 /* 80085204 */
 u32 effects_draw(u32 ot, u32 packets)
@@ -192,7 +174,7 @@ u32 lights_draw(u32 bank, u32 v0)
         if (k < 9) mem_w16(K_WORK + wCircle + 2 * (32 + k), s);
     }
     mem_w32(K_WORK + wMaskOff, (mem_r32(mem_r32(K_FX) + K_FX_FLAGS) & 4u) ? 0xE6000001u : 0xE6000000u);
-    for (u32 k = 0; k < 5; ++k) mem_w32(K_WORK + wViewRotation + 4 * k, gte_cfc2(k));
+    matrix_put(K_WORK + wViewRotation, geom.rot);
     u32 result = 0;
     for (; live; live &= live - 1) {
         const u32 light = bank + 4 + 24u * ac3_low_bit(live);
@@ -218,18 +200,15 @@ u32 light_glow(u32 light, u32 work)
     
     GUEST_FRAME(f, 0x28);
     if (!relative_position(light, work)) return 1;
-    gte_mtc2(0, mem_r32(work + wRelative));
-    gte_mtc2(1, mem_r32(work + wRelative + 4));
-    gte_op(K_RTPS);
+    Spot centre;
+    geom_project(&centre, v3_at(work + wRelative));
     s32 life = mem_r16s(light + lLife);
     const s32 age = mem_r16s(light + lAge);
     if (life <= 0) life = 1;
     mem_w32(work + wColour, ((u32)(age_level(age, life))));
-    const u32 flag = gte_cfc2(31);
-    if (((s32)(flag)) < 0) return flag;
-    s32 sz = ((s32)(gte_mfc2(19)));
-    mem_w32(work + wScreen, gte_mfc2(14));
-    const Exact centre = g_gte_exact_fifo[2];
+    if (!spot_ok(&centre)) return centre.past;
+    s32 sz = centre.z;
+    mem_w32(work + wScreen, centre.xy);
     if (sz == 0) sz = 1;
     const s32 phase = ((s32)(((u32)(age)) << 10)) / life;
     const s32 scale = mem_r16s(light + lSize) * mem_r16s(K_EYE_H) / sz;
@@ -272,9 +251,9 @@ u32 light_glow(u32 light, u32 work)
         }
     }
     dr_state(mem_r32(work + wMaskOff));
-    if (centre.ok && centre.vz > 0 && size > 0) {
-        const float exact = rsin(phase) * (mem_r16s(light + lSize) * mem_r16s(K_EYE_H) / ((float)(centre.vz))) / 4096.0f;
-        fx_begin(xy, &(centre), exact / size);
+    if (centre.z > 0 && size > 0) {
+        const float exact = rsin(phase) * (mem_r16s(light + lSize) * mem_r16s(K_EYE_H) / ((float)(centre.z))) / 4096.0f;
+        fx_begin(&centre, exact / size);
         fx_records(run);
         fx_end();
     }
@@ -288,84 +267,70 @@ u32 light_ring(u32 light, u32 work)
     
     GUEST_FRAME(f, 0x30);
     if (!relative_position(light, work)) return 1;
-    gte_mtc2(0, mem_r32(work + wRelative));
-    gte_mtc2(1, mem_r32(work + wRelative + 4));
-    gte_op(K_ROTATE);
+    const V3 place = in_view(v3_at(work + wRelative));
     s32 life = mem_r16s(light + lLife);
     const s32 age = mem_r16s(light + lAge);
     if (life <= 0) life = 1;
-    gte_ctc2(5, gte_mfc2(25));
-    gte_ctc2(6, gte_mfc2(26));
-    gte_ctc2(7, gte_mfc2(27));
+    geom_move(place.x, place.y, place.z);
     mem_w16(work + wAngles + 0, mem_r16(light + lAngles));
     mem_w16(work + wAngles + 4, ((u32)(age)) << 7);
     mem_w16(work + wAngles + 2, mem_r16(light + lAngles + 2));
-    rot_matrix_yxz_gte(work + wAngles, work + wMatrix);
+    rot_matrix_yxz_fast(work + wAngles, work + wMatrix);
     const s32 scale = trunc12(rsin(((s32)(((u32)(age)) << 10)) / life) * mem_r16s(light + lSize));
     mem_w32(work + wScale + 8, ((u32)(scale)));
     mem_w32(work + wScale + 4, ((u32)(scale)));
     mem_w32(work + wScale + 0, ((u32)(scale)));
     scale_matrix(work + wMatrix, work + wScale);
     set_mul_matrix(work + wViewRotation, work + wMatrix);
-    gte_mtc2(0, 0);
-    gte_mtc2(1, 0);
-    gte_mtc2(2, 0x0C000000u);
-    gte_mtc2(3, 0);
-    gte_mtc2(4, 0x10000000u);
-    gte_mtc2(5, 0);
-    gte_op(K_RTPT);
+    V3 spoke[3] = { v3(0, 0, 0), v3(0, 0xC00, 0), v3(0, 0x1000, 0) };      /* the middle, the band's edges */
+    Spot on[3];
+    geom_project3(on, spoke);
     mem_w32(work + wColour, ((u32)(age_level(age, life))));
-    mem_w32(work + wFlag, gte_cfc2(31));
-    void edge(void) {
-        mem_w32(work + wInnerXY, gte_mfc2(13));
-        mem_w32(work + wOuterXY, gte_mfc2(14));
-    }
+    mem_w32(work + wFlag, on[2].past);
+    Corner inner = { 0 }, outer = { 0 };        /* the last spoke's edges */
+    void edge(void) { inner = corner_at(&on[1], 0); outer = corner_at(&on[2], 0); }
     /* the piece of the band between two spokes */
-    void piece(u32 inner, u32 outer, u32 mask) {
+    void piece(Corner from_inner, Corner from_outer, u32 mask) {
         const u32 run = gr_pos(), rim = mem_r32(work + wColour);
         dr_state(0xE6000001u);
         GsPoly *q = dr_poly(0x3A000000u);
         dr_rgb4(q, rim, 0, rim);
-        dr_xy4(q, inner, outer, mem_r32(work + wInnerXY), mem_r32(work + wOuterXY));
+        dr_at4(q, NOTE_FRACTIONS | NOTE_DEPTHS, from_inner, from_outer, inner, outer);
         dr_state(mask);
         link_run(mem_r32(work + wEntry), run);
     }
     if (mem_r32s(work + wFlag) >= 0) {
         edge();
-        mem_w32(work + wFirstInner, mem_r32(work + wInnerXY));
-        mem_w32(work + wFirstOuter, mem_r32(work + wOuterXY));
-        const s32 sz = ((s32)(gte_mfc2(19)));
+        const s32 sz = on[2].z;
         s32 d = (sz >> 3) - 12;
         if (d >= 4095) d = 4094;
         else if (d < 0) d = 0;
         mem_w32(work + wEntry, mem_r32(K_OT) + 4 * ((u32)(d)));
         if (d >= 10001) mem_w32(work + wColour, ((u32)(mem_r32s(work + wColour) * (46000 - sz))) / 46000u & 0xFFu);
     }
+    const Corner first_inner = inner, first_outer = outer;
     mem_w32(work + wFirstFlag, mem_r32(work + wFlag));
     mem_w32(work + wColour, grey(mem_r32(work + wColour)));
     for (u32 k = 1; k < 16; ++k) {
         const s32 s = mem_r16s(work + wCircle + 4 * k), c = mem_r16s(work + wCircle + 4 * k + 16);
-        gte_mtc2(2, (((u32)(trunc2(3 * s))) & 0xFFFFu) | (((u32)(trunc2(3 * c))) << 16));
-        gte_mtc2(4, (((u32)(s)) & 0xFFFFu) | (((u32)(c)) << 16));
-        gte_op(K_RTPT);
+        spoke[1] = v3(trunc2(3 * s), trunc2(3 * c), 0);
+        spoke[2] = v3(s, c, 0);
+        geom_project3(on, spoke);
         const bool last_on_screen = mem_r32s(work + wFlag) >= 0;
-        const u32 inner = mem_r32(work + wInnerXY), outer = mem_r32(work + wOuterXY);
-        mem_w32(work + wFlag, gte_cfc2(31));
-        if (mem_r32s(work + wFlag) < 0) continue;
+        const Corner from_inner = inner, from_outer = outer;
+        mem_w32(work + wFlag, on[2].past);
+        if (!spot_ok(&on[2])) continue;
         edge();
-        if (last_on_screen) piece(inner, outer, 0xE6000000u);
-        mem_w32(work + wEntry, depth_entry(((s32)(gte_mfc2(19)))));
+        if (last_on_screen) piece(from_inner, from_outer, 0xE6000000u);
+        mem_w32(work + wEntry, depth_entry(on[2].z));
     }
     if (mem_r32s(work + wFlag) >= 0 && mem_r32s(work + wFirstFlag) >= 0) {
-        const u32 inner = mem_r32(work + wInnerXY), outer = mem_r32(work + wOuterXY);
-        mem_w32(work + wInnerXY, mem_r32(work + wFirstInner));
-        mem_w32(work + wOuterXY, mem_r32(work + wFirstOuter));
-        piece(inner, outer, mem_r32(work + wMaskOff));
+        const Corner from_inner = inner, from_outer = outer;
+        inner = first_inner; outer = first_outer;
+        piece(from_inner, from_outer, mem_r32(work + wMaskOff));
     }
-    load_rotation(work + wViewRotation);
-    gte_ctc2(5, 0);
-    gte_ctc2(6, 0);
-    gte_ctc2(7, 0);
+    geom_rot_at(work + wViewRotation);
+    geom_move(0, 0, 0);
     return work + wViewRotation;
 }
 
@@ -380,45 +345,34 @@ u32 light_flash(u32 light, u32 work)
     if (((u32)(dy)) + 0x8000u > 0xFFFFu) return 1;
     const s32 dz = (mem_r32s(light + lPosition + 8) - mem_r32s(K_EYE + 8)) >> 12;
     if (((u32)(dz)) + 0x8000u > 0xFFFFu) return ((u32)(dx)) & 0xFFFFu;
-    gte_mtc2(0, (((u32)(dx)) & 0xFFFFu) | (((u32)(dy)) << 16));
-    gte_mtc2(1, ((u32)(dz)));
+    Spot centre;
+    geom_project(&centre, v3(dx, dy, dz));
     const s32 age = mem_r16s(light + lAge);
     s32 life = mem_r16s(light + lLife);
-    gte_op(K_RTPS);
     if (life <= 0) life = 1;
     const s32 phase = ((s32)(((u32)(age)) << 12)) / life;
     const s32 span = mem_r16s(light + lSize) * mem_r16s(K_EYE_H);
     s32 radius = trunc12(span * rsin(trunc2(phase)));
-    const u32 flag = gte_cfc2(31);
-    if (((s32)(flag)) < 0) return flag;
-    s32 sz = ((s32)(gte_mfc2(19)));
-    const u32 xy = gte_mfc2(14);
-    const Exact centre = g_gte_exact_fifo[2];
-    const float exact = centre.ok && centre.vz > 0 ? AC3_MIN(180.0f, radius / ((float)(centre.vz))) : 0.0f;
+    if (!spot_ok(&centre)) return centre.past;
+    s32 sz = centre.z;
+    const u32 xy = centre.xy;
+    const float exact = centre.z > 0 ? AC3_MIN(180.0f, radius / ((float)(centre.z))) : 0.0f;
     if (sz == 0) sz = 1;
     radius /= sz;
     if (radius <= 0) return 1;
     if (radius >= 181) radius = 180;
     if (iabs(((s32)(xy)) >> 16) - radius >= 121) return xy << 16;
     if (iabs(((s16)(xy))) - radius >= 161) return 0;
-    gte_ctc2(21, 0x30);
-    gte_ctc2(22, 0x30);
-    gte_ctc2(23, 0x30);
-    gte_mtc2(6, 0x326F2FAFu);
-    gte_op(K_DPCS);
+    geom_far(0x30, 0x30, 0x30);
     s32 d = (((sz >> 3) - 12) >> 3) - 12;
     if (d >= 4095) d = 4094;
     else if (d < 0) d = 0;
     mem_w32(work + wEntry, mem_r32(K_OT) + 4 * ((u32)(d)));
-    const u32 tinted = gte_mfc2(22);
-    gte_mtc2(8, ((u32)(phase)));
-    gte_mtc2(6, tinted);
     mem_w32(work + wScreen, xy);
     mem_w16(work + wRadius, ((u32)(radius)));
-    gte_op(K_DPCS);
     const u32 shift = disc_shift(radius);
     const s32 n = 32 >> shift;
-    const u32 colour = gte_mfc2(22);
+    const u32 colour = hazed(hazed(0x326F2FAFu, centre.fog), (s16)phase);   /* (by the distance, then by its age) */
     const u32 run = gr_pos();
     dr_state(0xE6000001u);
     dr_state(0xE1000240u);
@@ -434,7 +388,7 @@ u32 light_flash(u32 light, u32 work)
         dr_xy3(q, xy, edge(k), edge(k + 1));
     }
     if (exact > 0) {
-        fx_begin(xy, &(centre), exact / radius);
+        fx_begin(&centre, exact / radius);
         fx_records(run);
         fx_end();
     }
@@ -462,9 +416,8 @@ u32 sun_disc(u32 rec, u32 colour)
     } else {
         mem_w16(w + 2, ((u32)(height)));
     }
-    gte_mtc2(0, mem_r32(w + 0));
-    gte_mtc2(1, mem_r32(w + 4));
-    gte_op(K_RTPS);
+    Spot sun;
+    geom_project(&sun, v3_at(w));
     const s32 wide = 1200 * mem_r16s(K_EYE_H);
     const s32 radius = trunc12(wide);
     mem_w32(w + 0x10, ((u32)(radius)));
@@ -475,30 +428,20 @@ u32 sun_disc(u32 rec, u32 colour)
         mem_w32(w + 0xC, ((u32)(radius)));
         if (height >= 16385) height = 0x4000;
     }
-    if (((s32)(gte_cfc2(31))) < 0) return w + 8;
-    mem_w32(w + 8, gte_mfc2(14));
+    if (!spot_ok(&sun)) return w + 8;
+    mem_w32(w + 8, sun.xy);
     const s32 size = mem_r32s(w + 0x10);
     if (size + 0xA0 < iabs(mem_r16s(w + 8))) return ((u32)(size + 0x78));
     if (size + 0x78 < iabs(mem_r16s(w + 0xA))) return 1;
-    gte_ctc2(21, 0);
-    gte_ctc2(22, 0);
-    gte_ctc2(23, 0);
-    gte_mtc2(6, colour);
-    gte_mtc2(8, ((u32)(height >> 3)));
-    gte_op(K_DPCS);
-    const u32 tint = gte_mfc2(22);
+    geom_far(0, 0, 0);
+    const u32 tint = hazed(colour, (s16)(height >> 3));
     mem_w32(w + 0, 0);
     mem_w16(w + 4, 0u - mem_r16(K_EYE_ANGLES + 4));
     rot_matrix_yxz(w, w + 0x1C);
     mem_w32(w + 0x14, 0);
     scale_matrix(w + 0x1C, w + 0xC);
-    load_rotation(w + 0x1C);
-    mem_w32(w + 0x38, 0);
-    mem_w32(w + 0x30, ((u32)(((s32)(mem_r16s(w + 8))))));
-    mem_w32(w + 0x34, ((u32)(((s32)(mem_r16s(w + 0xA))))));
-    gte_ctc2(5, mem_r32(w + 0x30));
-    gte_ctc2(6, mem_r32(w + 0x34));
-    gte_ctc2(7, mem_r32(w + 0x38));
+    geom_rot_at(w + 0x1C);
+    geom_move(mem_r16s(w + 8), mem_r16s(w + 0xA), 0);
     const u32 a = (mem_r32(mem_r32(G_SCENE) + 0x24) << 6) & 0xFFFu;
     u32 angle = (a << 1) & 0xFFFu;
     mem_w16(w + 8, mem_r16(w + 8) + ((u32)(mem_r16s(K_TRIG + 2 + 4 * a) >> 9)));
@@ -507,16 +450,11 @@ u32 sun_disc(u32 rec, u32 colour)
     mem_w16(w + 4, 0);
     mem_w16(w + 0, ((u32)(spin >> 4)));
     for (u32 k = 0; k < 16; ++k) {
-        gte_mtc2(0, mem_r32(w + 0));
-        gte_mtc2(1, mem_r32(w + 4));
-        gte_op(K_ROTATE_MOVE);
+        const V3 rim = v3_short(seen_at(v3_at(w)));
         angle = (angle + 0x555u) & 0xFFFu;
         mem_w32(w + 0, mem_r32(K_TRIG + ((k + 1) << 10)));
         mem_w16(w + 0, mem_r16(w + 0) + ((u32)(mem_r16s(K_TRIG + 4 * angle) >> 3)));
-        const u32 point = w + 0x3C + 4 * k;
-        mem_w16(point + 0, gte_mfc2(9));
-        mem_w16(point + 2, gte_mfc2(10));
-        mem_w16(point + 4, gte_mfc2(11));
+        v3_put(w + 0x3C + 4 * k, rim);
     }
     mem_w32(w + 0x7C, mem_r32(w + 0x3C));
     const u32 run = gr_pos();
@@ -526,11 +464,12 @@ u32 sun_disc(u32 rec, u32 colour)
         GsPoly *q = dr_poly(0x3A030303u);
         dr_rgb4(q, tint, 0x030303u, 0x030303u);
         dr_xy4(q, mem_r32(rim), mem_r32(w + 8), mem_r32(rim + 4), mem_r32(rim + 8));
+        dr_fine(q, (u8)spot_frac(&sun));
     }
     dr_state(0xE6000000u);
     link_run(mem_r32(K_OT) + 4 * 30, run);
     const u32 world = mem_r32(G_WORLD);
-    load_rotation_translation(world + 76);
+    geom_view_at(world + 76);
     return world + 76;
 }
 
@@ -542,11 +481,10 @@ u32 sun_flare(u32 rec, s32 kind, s32 floor)
     const u32 w = K_WORK;
     mem_w32(w + 0, mem_r32(rec + 8));
     mem_w32(w + 4, mem_r32(rec + 12));
-    gte_mtc2(0, mem_r32(w + 0));
-    gte_mtc2(1, mem_r32(w + 4));
-    gte_op(K_RTPS);
-    if (((s32)(gte_cfc2(31))) < 0) return 0x3F9Fu;
-    mem_w32(w + 8, gte_mfc2(14));
+    Spot sun;
+    geom_project(&sun, v3_at(w));
+    if (!spot_ok(&sun)) return 0x3F9Fu;
+    mem_w32(w + 8, sun.xy);
     const s32 ax = iabs(mem_r16s(w + 8));
     if (ax >= 177) return 0;
     const s32 ay = iabs(mem_r16s(w + 0xA));
@@ -555,50 +493,38 @@ u32 sun_flare(u32 rec, s32 kind, s32 floor)
     display_sun(mem_r32(mem_r32(G_WORLD) + 16) & 0x00FFFFFFu, mem_r16s(w + 8), mem_r16s(w + 0xA), 1);
     void brightness(void) { mem_w32(w + 0xC, ((u32)(((312 - (ax + ay)) << 12) / 312))); }
     if (kind & 0xFF00) {
-        for (u32 k = 0; k < 6; ++k) gte_mtc2(k, mem_r32(rec + 0x10 + 4 * k));
-        gte_op(K_RTPT);
+        const V3 corner[3] = { v3_at(rec + 0x10), v3_at(rec + 0x18), v3_at(rec + 0x20) };
+        Spot at[4];
+        geom_project3(at, corner);
         brightness();
         const u32 run = gr_pos();
         GsPoly *disc = dr_poly(0x2E808080u);
-        dr_xy4(disc, gte_mfc2(12), gte_mfc2(13), gte_mfc2(14), 0);
         dr_tex(disc, 0x4F162080u, 0x0039209Fu, 0x3F80, 0x3F9F);
-        gte_mtc2(0, mem_r32(rec + 0x28));
-        gte_mtc2(1, mem_r32(rec + 0x2C));
-        gte_op(K_RTPS);
+        geom_project(&at[3], v3_at(rec + 0x28));
+        dr_at4(disc, NOTE_FRACTIONS, corner_at(&at[0], 0), corner_at(&at[1], 0), corner_at(&at[2], 0), corner_at(&at[3], 0));
         const s32 centred = 0xD0 - (iabs(mem_r16s(w + 8)) + iabs(mem_r16s(w + 0xA)));
-        disc->xy[3] = gte_mfc2(14);
         if (centred > 0) {
             const u32 kAngles = K_SCRATCH + 0x4C, kTurn = K_SCRATCH + 0x64, kQuarter = K_SCRATCH + 0x84;
             mem_w32(kAngles, 0);
             mem_w16(kAngles + 4, (mem_r16(w + 8) << 2) + (mem_r16(w + 0xA) << 3));
             rot_matrix(kAngles, kTurn);
-            load_rotation(kTurn);
+            geom_rot_at(kTurn);
             const s32 level = (centred >> 2) + 23, reach = (centred >> 2) + 14;
             mem_w32(w + 0x10, grey(((u32)(level))) | 0x2E000000u);
             mem_w16(kAngles + 4, 0x400);
             rot_matrix(kAngles, kQuarter);
-            gte_ctc2(5, ((u32)(((s32)(mem_r16s(w + 8))))));
-            gte_ctc2(6, ((u32)(((s32)(mem_r16s(w + 0xA))))));
-            gte_ctc2(7, mem_r16(K_EYE_H));
-            const u32 back = 0u - ((u32)(reach));
-            mem_w16(kAngles + 0x0, back);
-            mem_w16(kAngles + 0x2, back);
-            mem_w16(kAngles + 0x4, 0);
-            mem_w16(kAngles + 0x8, 0);
-            mem_w16(kAngles + 0xA, back);
-            mem_w16(kAngles + 0xC, 0);
-            mem_w16(kAngles + 0x10, back);
-            mem_w16(kAngles + 0x12, 0);
-            mem_w16(kAngles + 0x14, 0);
-            for (u32 k = 0; k < 6; ++k) gte_mtc2(k, mem_r32(kAngles + 4 * k));
+            geom_move(mem_r16s(w + 8), mem_r16s(w + 0xA), mem_r16(K_EYE_H));
+            const V3 quarter[3] = { v3(-reach, -reach, 0), v3(0, -reach, 0), v3(-reach, 0, 0) };
             for (u32 k = 0; k < 4; ++k) {
                 if (k) particle_compose_rotation(kQuarter);
-                gte_op(K_RTPT);
+                geom_project3(at, quarter);
                 GsPoly *q = dr_poly(mem_r32(w + 0x10));
-                dr_xy4(q, gte_mfc2(12), gte_mfc2((k & 1) ? 14 : 13), gte_mfc2((k & 1) ? 13 : 14), mem_r32(w + 8));
+                /* (they turned about the sun's whole pixel) */
+                Corner on(const Spot *p) { return corner_on(p->ex + (sun.ex & 4095), p->ey + (sun.ey & 4095), 0); }
+                dr_at4(q, NOTE_FRACTIONS, on(&at[0]), on(&at[k & 1 ? 2 : 1]), on(&at[k & 1 ? 1 : 2]), corner_at(&sun, 0));
                 dr_tex(q, 0x4F5620A0u, 0x003920BFu, 0x3FA0, 0x3FBF);
             }
-            load_rotation_translation(mem_r32(G_WORLD) + 0x4C);
+            geom_view_at(mem_r32(G_WORLD) + 0x4C);
         }
         link_run(mem_r32(K_OT) + 4 * 4094, run);
     } else {
@@ -643,11 +569,11 @@ u32 sun_flare(u32 rec, s32 kind, s32 floor)
     }
     if (size <= 0) return below;
     mem_w32(w + 0x10, ((u32)(size)));
-    return flare_sprites(w, K_SCRATCH);
+    return flare_sprites(w, K_SCRATCH, &sun);
 }
 
-/* 8008B7AC */
-u32 flare_sprites(u32 work, u32 scratch)
+/* 8008B7AC: the lens' reflections, on the line from the sun through the middle */
+u32 flare_sprites(u32 work, u32 scratch, const Spot *sun)
 {
     
     GUEST_FRAME(f, 8);
@@ -657,7 +583,8 @@ u32 flare_sprites(u32 work, u32 scratch)
         const s32 level = mem_r32s(work + 0x10) - mem_r8(e + 1);
         if (level <= 0) continue;
         const s32 along = mem_r16s(e + 6), half = mem_r16s(e + 4);
-        const s32 x = (s16)trunc12(mem_r16s(work + 8) * along), y = (s16)trunc12(mem_r16s(work + 0xA) * along);
+        const Corner on = corner_on((s32)((s64)sun->ex * along >> 12), (s32)((s64)sun->ey * along >> 12), 0);
+        const s32 x = (s16)on.xy, y = (s32)on.xy >> 16;
         const u32 colour = grey(((u32)(level))) | 0x2E000000u, clut = (u32)mem_r16(e + 2) << 16;
         const u32 texture = mem_r8(e);
         if (texture < 2) {   /* a quarter of a disc, four times */
@@ -667,12 +594,14 @@ u32 flare_sprites(u32 work, u32 scratch)
                 GsPoly *q = dr_poly(colour);
                 dr_xy4(q, dr_pt(ex, ey), dr_pt(x, ey), dr_pt(ex, y), dr_pt(x, y));
                 dr_tex(q, clut | 0x2000u | u, 0x00382000u | (u + 0x1F), 0x3F00u | u, 0x3F00u | (u + 0x1F));
+                dr_fine(q, on.frac);
             }
         } else {
             const u32 u = ((texture & 1u) << 4) + 0xE0;
             GsPoly *q = dr_poly(colour);
             dr_xy4(q, dr_pt(x - half, y - half), dr_pt(x + half, y - half), dr_pt(x - half, y + half), dr_pt(x + half, y + half));
             dr_tex(q, clut | u, 0x00380000u | (u + 0xF), 0xF00u | u, 0xF00u | (u + 0xF));
+            dr_fine(q, on.frac);
         }
     }
     mem_w32(scratch + 4, dr_link(mem_r32(scratch), run, mem_r32(scratch + 4)));

@@ -15,7 +15,7 @@
 static s32 absolute(s32 x)
 { return x < 0 ? wrap_neg(x) : x; }
 
-static bool relative_position(u32 particle, u32 view, u32 rotation)
+static bool relative_position(u32 particle, u32 view, u32 rotation, Spot *at)
 {
     const s32 x = wrap_sub(mem_r32(particle + 4), mem_r32(view + 8)) >> 12;
     if (((u32)(x)) + 32768u > 65535u) return false;
@@ -23,10 +23,9 @@ static bool relative_position(u32 particle, u32 view, u32 rotation)
     if (((u32)(y)) + 32768u > 65535u) return false;
     const s32 z = wrap_sub(mem_r32(particle + 12), mem_r32(view + 16)) >> 12;
     if (((u32)(z)) + 32768u > 65535u) return false;
-    for (u32 i = 0; i < 5; ++i) gte_ctc2(i, mem_r32(rotation + 4 * i));
-    for (u32 i = 5; i < 8; ++i) gte_ctc2(i, 0);
-    gte_mtc2(0, (((u32)(x)) & 65535u) | (((u32)(y)) << 16));
-    gte_mtc2(1, z);
+    geom_rot_at(rotation);
+    geom_move(0, 0, 0);
+    geom_project(at, v3(x, y, z));
     return true;
 }
 
@@ -59,11 +58,10 @@ static void mesh_half(u32 mesh, u32 context, bool second)
     mem_w16(context + 0x8C, second ? middle_component(c) : low_component(c));
 }
 
-static void mesh_vectors(u32 context)
+static void mesh_project(Spot out[3], u32 context)
 {
-    gte_mtc2(0, mem_r32(context + 0x78)); gte_mtc2(1, mem_r32(context + 0x7C));
-    gte_mtc2(2, mem_r32(context + 0x80)); gte_mtc2(3, mem_r32(context + 0x84));
-    gte_mtc2(4, mem_r32(context + 0x88)); gte_mtc2(5, mem_r32(context + 0x8C));
+    const V3 v[3] = { v3_at(context + 0x78), v3_at(context + 0x80), v3_at(context + 0x88) };
+    geom_project3(out, v);
 }
 
 /* 80086320 */
@@ -71,19 +69,19 @@ u32 particle_debris(u32 particle, u32 view, u32 context)
 {
     
     GUEST_FRAME(frame, 0x30);
-    if (!relative_position(particle, view, context)) return 1;
+    Spot at;
+    if (!relative_position(particle, view, context, &at)) return 1;
     const u32 seed = mem_r32(mem_r32(K_GP + 0x41C) + (particle & 0x1FCu));
-    gte_op(0x180001u);
     mem_w32(context + K_ORIENTATION, seed);
     mem_w16(context + K_ORIENTATION + 4, (mem_r16(particle + 22) & 256u) ? mem_r16(particle) << 8 : 0);
     const s32 size = mem_r16s(particle + 26), nearPlane = mem_r16s(view + 26);
     mem_w32(context + K_SIZE, size);
-    const s32 depth = ((s32)(gte_mfc2(19)));
+    const s32 depth = at.z;
     if (depth <= 0) return ((u32)(nearPlane));
     const s32 radius = ((s32)(wrap_div(wrap_mul(size, nearPlane), depth).lo));
     const s32 front = wrap_sub(depth, radius);
     if (front < (nearPlane >> 4)) return 1;
-    const u32 screen = gte_mfc2(14);
+    const u32 screen = at.xy;
     if (absolute(((s32)(screen)) >> 16) > wrap_add(radius, 120)) return 1;
     if (absolute(((s16)(screen))) > wrap_add(radius, 160)) return 1;
     const u32 run = gr_pos();
@@ -98,19 +96,16 @@ u32 particle_debris(u32 particle, u32 view, u32 context)
     const u32 enlargement = front < nearPlane ? 4u : 0u;
     mem_w32(context + K_MAGNIFICATION, enlargement);
     if (enlargement) mem_w32(context + K_SIZE, ((u32)(size)) << 4);
-    const u32 tx = gte_mfc2(25) << enlargement, ty = gte_mfc2(26) << enlargement, tz = gte_mfc2(27) << enlargement;
     particle_rotation(context + K_ORIENTATION, mem_r32(context + K_SIZE), context + 32);
     particle_compose_rotation(context + 32);
-    gte_ctc2(5, tx); gte_ctc2(6, ty); gte_ctc2(7, tz);
-    gte_mtc2(0, 0); gte_mtc2(1, -2048);
-    gte_mtc2(2, 0x04000000); gte_mtc2(3, 512);
-    gte_mtc2(4, 0xFD000000); gte_mtc2(5, (mem_r16(context + K_ORIENTATION) & 7u) << 9);
-    gte_op(0x280030u);
+    geom_move((s32)((u32)at.view.x << enlargement), (s32)((u32)at.view.y << enlargement), (s32)((u32)at.view.z << enlargement));
+    const V3 shard[3] = { v3(0, 0, -2048), v3(0, 1024, 512), v3(0, -768, (mem_r16(context + K_ORIENTATION) & 7) << 9) };
+    Spot corner[3];
+    geom_project3(corner, shard);
     const bool textured = ((s32)(mem_r32(context + 0x74))) >= 7;
-    const u32 a = gte_mfc2(12), b = gte_mfc2(13), c = gte_mfc2(14);
-    gte_op(0x1400006u);
-    GsPoly *q = dr_poly((textured ? 0x24000000u : 0x20000000u) | (((s32)(gte_mfc2(24))) < 0 ? 0x636363u : 0x181818u));
-    dr_xy3(q, a, b, c);
+    const u32 a = corner[0].xy, b = corner[1].xy, c = corner[2].xy;
+    GsPoly *q = dr_poly((textured ? 0x24000000u : 0x20000000u) | (screen_area(a, b, c) < 0 ? 0x636363u : 0x181818u));
+    dr_at3(q, NOTE_FRACTIONS | NOTE_DEPTHS, corner_at(&corner[0], enlargement), corner_at(&corner[1], enlargement), corner_at(&corner[2], enlargement));
     if (textured) dr_tex(q, (mem_r16(context + K_ORIENTATION) & 1u) ? 0x45D610E0u : 0x45D61FEFu, 0x003810EFu, 0x1FE0, 0);
     link_run(view, run, layer(((s32)(mem_r32(context + K_DEPTH)))));
     return mem_r32(view + 4);
@@ -121,9 +116,9 @@ u32 particle_smoke(u32 particle, u32 view, u32 context)
 {
     
     GUEST_FRAME(frame, 0x30);
-    if (!relative_position(particle, view, context)) return 1;
+    Spot at;
+    if (!relative_position(particle, view, context, &at)) return 1;
     const u32 randomTable = mem_r32(K_GP + 0x41C);
-    gte_op(0x180001u);
     const u32 seed = mem_r32(randomTable + (particle & 0x1FCu));
     mem_w32(context + K_ORIENTATION, seed);
     const s32 age = mem_r16s(particle), lifetime = mem_r16s(particle + 2);
@@ -136,56 +131,50 @@ u32 particle_smoke(u32 particle, u32 view, u32 context)
     s32 product = wrap_mul(mem_r16s(particle + 26), mem_r16s(K_TRIG + ((u32)(progress >> 2)) * 4));
     if (product < 0) product = wrap_add(product, 4095);
     const s32 size = product >> 12;
-    const s32 depth = ((s32)(gte_mfc2(19)));
+    const s32 depth = at.z;
     mem_w32(context + K_SIZE, size);
     if (depth <= 0) return ((u32)(product));
     const s32 nearPlane = mem_r16s(view + 26);
     const s32 radius = ((s32)(wrap_div(wrap_mul(size, nearPlane), depth).lo));
     const s32 front = wrap_sub(depth, radius);
     if (front < (nearPlane >> 4)) return 1;
-    const u32 screen = gte_mfc2(14);
+    const u32 screen = at.xy;
     if (absolute(((s32)(screen)) >> 16) > wrap_add(radius, 120)) return 1;
     if (absolute(((s16)(screen))) > wrap_add(radius, 160)) return ((u32)(depth - 1024));
     s32 fade = (depth - 1024) >> 2;
     if (fade >= 4096) return 0;
     fade = AC3_MAX(fade, 0);
-    gte_mtc2(8, fade);
-    mem_w32(context + 0x58, gte_mfc2(25)); mem_w32(context + 0x5C, gte_mfc2(26)); mem_w32(context + 0x60, gte_mfc2(27));
-    gte_ctc2(21, 48); gte_ctc2(22, 48); gte_ctc2(23, 48); gte_mtc2(6, 0x6A000000);
+    v3_long_put(context + 0x58, at.view);
+    geom_far(48, 48, 48);
     const u32 kind = mem_r16(particle + 24);
     const u32 palette = 0x800B43ACu + 12 * AC3_MIN(kind & 255u, 6u);
-    for (u32 i = 0; i < 3; ++i) gte_mtc2(20 + i, mem_r32(palette + 4 * i));
     u32 triangles = (kind >> 8) & 31u;
-    gte_op(0xF8002Au);
     const u32 enlargement = front < nearPlane ? 4u : 0u;
     mem_w32(context + K_MAGNIFICATION, enlargement);
     if (enlargement) mem_w32(context + K_SIZE, ((u32)(size)) << 4);
     if (triangles & 16u) triangles = AC3_MIN(triangles & 15u, ((u32)(AC3_MAX((radius - 4) >> 1, 1))));
     mem_w32(context + K_DEPTH, layer(depth));
-    for (u32 i = 0; i < 3; ++i) mem_w32(context + 0x94 + 4 * i, gte_mfc2(20 + i));
+    for (u32 i = 0; i < 3; ++i) mem_w32(context + 0x94 + 4 * i, hazed((mem_r32(palette + 4 * i) & 0xFFFFFFu) | 0x6A000000u, fade));
     particle_rotation(context + K_ORIENTATION, mem_r32(context + K_SIZE) << 2, context + 32);
     particle_compose_rotation(context + 32);
     const u32 tx = mem_r32(context + 0x58) << enlargement;
-    gte_ctc2(5, tx); gte_ctc2(6, mem_r32(context + 0x5C) << enlargement); gte_ctc2(7, mem_r32(context + 0x60) << enlargement);
+    geom_move((s32)tx, (s32)(mem_r32(context + 0x5C) << enlargement), (s32)(mem_r32(context + 0x60) << enlargement));
     noise += 4;
     const u32 baseFade = mem_r32(context + 0x90) - 512;
     u32 currentFade = baseFade + (tx & 1023u);
     const u32 run = gr_pos();
     GsRec *dots = dr_dots();
     for (u32 n = 0; n < triangles; ++n) {
-        gte_mtc2(8, currentFade);
-        for (u32 i = 0; i < 3; ++i) gte_mtc2(20 + i, mem_r32(context + 0x94 + 4 * i));
-        gte_op(0xF8002Au);
         mesh_half(mesh, context, false); mesh += 12;
         u32 colour[3];
-        for (u32 i = 0; i < 3; ++i) colour[i] = gte_mfc2(20 + i);
-        mesh_vectors(context); gte_op(0x280030u);
+        for (u32 i = 0; i < 3; ++i) colour[i] = hazed(mem_r32(context + 0x94 + 4 * i), (s16)currentFade);
+        Spot dot[3];
+        mesh_project(dot, context);
         mesh_half(mesh, context, true); mesh += 12;
-        dr_dot(dots, colour[0], gte_mfc2(12)); dr_dot(dots, colour[0], gte_mfc2(13)); dr_dot(dots, colour[1], gte_mfc2(14));
-        mesh_vectors(context);
-        gte_op(0x280030u);
+        dr_dot(dots, colour[0], dot[0].xy); dr_dot(dots, colour[0], dot[1].xy); dr_dot(dots, colour[1], dot[2].xy);
+        mesh_project(dot, context);
         currentFade = baseFade + (mem_r32(noise) & 1023u); noise += 4;
-        dr_dot(dots, colour[1], gte_mfc2(12)); dr_dot(dots, colour[2], gte_mfc2(13)); dr_dot(dots, colour[2], gte_mfc2(14));
+        dr_dot(dots, colour[1], dot[0].xy); dr_dot(dots, colour[2], dot[1].xy); dr_dot(dots, colour[2], dot[2].xy);
     }
     link_run(view, run, mem_r32(context + K_DEPTH));
     return mem_r32(view + 4);
@@ -197,7 +186,7 @@ u32 particle_meshes_draw(u32 bank)
     
     GUEST_FRAME(frame, 0x38);
     const u32 context = K_SCRATCH + 28;
-    for (u32 i = 0; i < 5; ++i) mem_w32(context + 4 * i, gte_cfc2(i));
+    matrix_put(context, geom.rot);
     mem_w32(K_SCRATCH + 0x3FC, g_ac3.sp); g_ac3.sp = K_SCRATCH + 0x3F8;
     const u32 saved = g_ac3.sp - 0x30;
     void prologue(u32 particle, u32 active, u32 group, u32 ret) {
@@ -225,7 +214,7 @@ u32 particle_meshes_draw(u32 bank)
         }
     }
     g_ac3.sp = mem_r32(K_SCRATCH + 0x3FC);
-    for (u32 i = 0; i < 5; ++i) gte_ctc2(i, mem_r32(context + 4 * i));
-    for (u32 i = 5; i < 8; ++i) gte_ctc2(i, 0);
+    geom_rot_at(context);
+    geom_move(0, 0, 0);
     return 0;
 }

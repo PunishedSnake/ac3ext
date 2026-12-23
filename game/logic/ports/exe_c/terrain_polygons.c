@@ -53,15 +53,12 @@ u32 terrain_patch_0(u32 patch, u32 work, s32 levels, u32 orientation)
 {
     
     GUEST_FRAME(f, 0x38);
-    for (u32 i = 0; i < 3; ++i) {
-        gte_mtc2(2 * i, mem_r32(patch + K_VERTEX_BYTES * i));
-        gte_mtc2(2 * i + 1, mem_r32(patch + K_VERTEX_BYTES * i + 4));
-    }
-    gte_op(0x280030);
+    const V3 corner[3] = { v3_at(patch), v3_at(patch + K_VERTEX_BYTES), v3_at(patch + 2 * K_VERTEX_BYTES) };
+    Spot at[3];
+    geom_project3(at, corner);
     const u32 level = AC3_MIN(((u32)((patch - (work + K_PATCH)) / K_PATCH_BYTES)), ((u32)(7u)));
     
-    for (u32 i = 0; i < 3; ++i) mem_w32(patch + K_SCREENS + 4 * i, gte_mfc2(12 + i));
-    for (u32 i = 0; i < 3; ++i) s_patch_frac[level][i] = (u16)gte_value_frac(gte_mfc2(12 + i));
+    for (u32 i = 0; i < 3; ++i) { mem_w32(patch + K_SCREENS + 4 * i, at[i].xy); s_patch_frac[level][i] = spot_frac(&at[i]); }
 
     u32 outside = 0;
     bool inside = false;
@@ -75,16 +72,13 @@ u32 terrain_patch_0(u32 patch, u32 work, s32 levels, u32 orientation)
     if (!inside) {
         for (size_t _i1 = 0; _i1 < 4; ++_i1) { const u32 shift = ((const u32[]){0u, 4u, 8u, 12u})[_i1]; if (((outside >> shift) & 15u) == 15u) return 0; }
     }
-    for (u32 i = 0; i < 3; ++i) mem_w16(patch + K_DEPTHS + 2 * i, gte_mfc2(17 + i));
-    gte_op(0x1400006);
+    for (u32 i = 0; i < 3; ++i) mem_w16(patch + K_DEPTHS + 2 * i, (u32)at[i].z);
     s32 farthest = mem_r16s(patch + K_DEPTHS);
     for (u32 i = 1; i < 4; ++i) farthest = AC3_MAX(farthest, ((s32)(mem_r16s(patch + K_DEPTHS + 2 * i))));
     if (farthest < 31) return 0;
-    s32 firstArea = ((s32)(gte_mfc2(24)));
-    gte_mtc2(15, mem_r32(patch + K_SCREENS + 12));
+    s32 firstArea = screen_area(at[0].xy, at[1].xy, at[2].xy);
     if (firstArea < 0) firstArea = wrap_neg(firstArea);
-    gte_op(0x1400006);
-    s32 secondArea = ((s32)(gte_mfc2(24)));
+    s32 secondArea = screen_area(at[1].xy, at[2].xy, mem_r32(patch + K_SCREENS + 12));
     if (secondArea < 0) secondArea = wrap_neg(secondArea);
     const s32 area = wrap_add(firstArea, secondArea);
     if (area <= 81918 && levels >= 4) levels = 3;
@@ -146,8 +140,6 @@ u32 terrain_polygon_patch(u32 polygon, u32 work)
     GUEST_FRAME(f, 0x18);
     mem_w16(work + K_TEXTURE_PAGE, mem_r16(polygon + 26));
     mem_w16(work + K_PALETTE, mem_r16(polygon + 22));
-    gte_mtc2(6, mem_r32(polygon + 32));
-    for (u32 i = 0; i < 3; ++i) gte_mtc2(20 + i, mem_r32(polygon + 36 + 4 * i));
     const u32 vertices = mem_r32(work + K_SOURCE_VERTICES), patch = work + K_PATCH;
     const u32 lastPair = mem_r32(polygon + 12);
     const u32 xy2 = mem_r32(vertices + (lastPair & 255u));
@@ -157,38 +149,29 @@ u32 terrain_polygon_patch(u32 polygon, u32 work)
     const u32 xy3 = mem_r32(vertices + ((lastPair >> 16) & 255u));
     const u32 z3 = mem_r16(vertices + (lastPair >> 24));
     const u32 firstPair = mem_r32(polygon + 8);
-    gte_mtc2(0, xy3); gte_mtc2(1, z3);
     mem_w32(patch + 36, xy3); mem_w16(patch + 40, z3);
-    gte_op(0x180001);
-    
+    Spot last;
+    geom_project(&last, v3((s16)xy3, (s32)xy3 >> 16, (s16)z3));
     const u32 xy0 = mem_r32(vertices + (firstPair & 255u));
     const u32 z0 = mem_r16(vertices + ((firstPair >> 8) & 255u));
     mem_w32(patch, xy0); mem_w16(patch + 4, z0);
-    gte_op(0xF8002A);
     const u32 xy1 = mem_r32(vertices + ((firstPair >> 16) & 255u));
     const u32 z1 = mem_r16(vertices + (firstPair >> 24));
-    for (u32 i = 0; i < 3; ++i) mem_w32(patch + 20 + 12 * i, gte_mfc2(20 + i));
+    const u32 first = mem_r32(polygon + 32), code = first & 0xFF000000u;       /* (its command is all four's) */
+    for (u32 i = 0; i < 3; ++i) mem_w32(patch + 20 + 12 * i, hazed((mem_r32(polygon + 36 + 4 * i) & 0xFFFFFFu) | code, last.fog));
     mem_w32(patch + 12, xy1); mem_w16(patch + 16, z1);
-    gte_op(0x780010);
     const u32 lastUv = mem_r32(polygon + 28), uv0 = mem_r16(polygon + 20), uv1 = mem_r16(polygon + 24);
     mem_w16(patch + 30, lastUv);
     mem_w16(patch + 6, uv0); mem_w16(patch + 18, uv1); mem_w16(patch + 42, lastUv >> 16);
-    mem_w32(patch + 8, gte_mfc2(22));
-    mem_w32(patch + 60, gte_mfc2(14));
-    mem_w16(patch + 70, gte_mfc2(19));
-    s_patch_frac[0][3] = (u16)gte_value_frac(gte_mfc2(14));
+    mem_w32(patch + 8, hazed(first, last.fog));
+    mem_w32(patch + 60, last.xy);
+    mem_w16(patch + 70, (u32)last.z);
+    s_patch_frac[0][3] = spot_frac(&last);
     { ZONE(Z_T_PATCH); terrain_patch_0(patch, work, 4, 0); }
     return mem_r32(work + 4);
 }
 
-/* Native build helpers: NCLIP and the depth cue towards the far colour (fc,
- * GTE units: 16 per colour step), as the GTE computes them for DPCS. */
-static inline s32 nclip_c(u32 a, u32 b, u32 c)
-{
-    const s32 x0 = (s16)a, y0 = (s16)(a >> 16), x1 = (s16)b, y1 = (s16)(b >> 16), x2 = (s16)c, y2 = (s16)(c >> 16);
-    return x0 * y1 + x1 * y2 + x2 * y0 - x0 * y2 - x1 * y0 - x2 * y1;
-}
-
+/* a colour part of the way into the haze (fc, 16 to a step) */
 static inline u32 cue_c(u32 rgb, s32 ir0, const s32 fc[3])
 {
     u32 out = 0;
@@ -208,8 +191,7 @@ u32 terrain_polygon_list(u32 work, bool gouraud)
      * only replaces tiles. Keep scenery through the last world slot. */
     const u32 depth_span = !g_terrain_tiles && g_view_distance
         ? 65535u - 121u : 0x777Fu;
-    s32 fc[3] = { 0, 0, 0 };
-    for (u32 c = 0; c < 3; ++c) fc[c] = (s32)gte_cfc2(21 + c);
+    const s32 *const fc = geom.far;
     const s32 count = mem_r32s(list);
     /* native: the tile's far quads go to VU1 (drawn during the list walk) */
     int vu = 0;
@@ -245,7 +227,7 @@ u32 terrain_polygon_list(u32 work, bool gouraud)
             for (u32 k = 1; k < 4; ++k) depth = AC3_MAX(depth, (s32)v[k][1]);
             /* Saturated projection can reverse both triangles at touchdown.
              * Let subdivision test the child patches in that case. */
-            if (nclip_c(v[0][0], v[1][0], v[2][0]) <= 0 && nclip_c(v[3][0], v[1][0], v[2][0]) >= 0 &&
+            if (screen_area(v[0][0], v[1][0], v[2][0]) <= 0 && screen_area(v[3][0], v[1][0], v[2][0]) >= 0 &&
                 !(g_terrain_tiles && depth < 8 * K_SUBDIVIDE_DEPTH &&
                   ((s32)v[0][1] < 121 || (s32)v[1][1] < 121 ||
                    (s32)v[2][1] < 121 || (s32)v[3][1] < 121))) continue;
@@ -282,7 +264,7 @@ u32 terrain_polygon_list(u32 work, bool gouraud)
         for (u32 k = 1; k < 4; ++k) depth = AC3_MAX(depth, mem_r32s(points[k] + 4));
         if (!facing && g_terrain_tiles && depth < 8 * K_SUBDIVIDE_DEPTH)
             for (u32 k = 0; k < 4; ++k) facing |= mem_r32s(points[k] + 4) < 121;
-        if (!facing && nclip_c(screen0, screen1, screen2) <= 0 && nclip_c(screen3, screen1, screen2) >= 0) continue;
+        if (!facing && screen_area(screen0, screen1, screen2) <= 0 && screen_area(screen3, screen1, screen2) >= 0) continue;
         if (((u32)(depth)) - 121u >= depth_span) continue;
         const s32 nslot = depth >> 3;
         if (nslot >= K_SUBDIVIDE_DEPTH) {

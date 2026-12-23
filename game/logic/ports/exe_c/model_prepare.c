@@ -15,7 +15,7 @@
 
 /* The original Manhattan gate cuts through large, multipart scenery
  * on diagonal approaches. Beyond it, project the origin without packing
- * the world delta into signed GTE halfwords. The static entry has a spare
+ * the world delta into signed halfwords. The static entry has a spare
  * halfword at +14, so its Z translation can use the full word at +12. */
 static int scenery_origin(const s32 v[3], const s16 r[9], s32 out[3],
                           s32 radius, s32 h, s32 hw, s32 hh)
@@ -51,20 +51,19 @@ u32 prepare_model_entries(u32 models, u32 display, u32 submeshes, u32 selectedAi
     mem_w32(FRAME_AT(frame, 0x38), view + 4); mem_w32(FRAME_AT(frame, 0x3C), world + 76); mem_w32(FRAME_AT(frame, 0x40), world + 108);
     mem_w32(FRAME_AT(frame, 0x4C), ((u32)(halfWidth))); mem_w32(FRAME_AT(frame, 0x50), ((u32)(halfHeight)));
     
+    Spot at;                    /* where the model is */
     void projectOrigin(s32 x, s32 y, s32 z) {
-        for (u32 word = 0; word < 5; ++word) gte_ctc2(word, mem_r32(world + 76 + 4 * word));
-        gte_mtc2(0, (((u32)(x)) & 0xFFFFu) | (((u32)(y)) << 16));
-        gte_mtc2(1, ((u32)(z))); gte_op(0x180001u);
+        geom_rot_at(world + 76);
+        geom_project(&at, v3((s16)x, (s16)y, (s16)z));
     }
     void storeTranslation(u32 entry) {
-        for (u32 axis = 0; axis < 3; ++axis) mem_w32(entry + 4 * axis, gte_mfc2(25 + axis));
+        v3_long_put(entry, at.view);
     }
     void composeRotation(u32 output) {
-        for (u32 column = 0; column < 3; ++column) {
-            for (u32 row = 0; row < 3; ++row) gte_mtc2(9 + row, mem_r16(objectMatrix + 2 * column + 6 * row));
-            gte_op(0x49E012u);
-            for (u32 row = 0; row < 3; ++row) mem_w16(output + 2 * column + 6 * row, gte_mfc2(9 + row));
-        }
+        s16 m[9];
+        matrix_at(m, objectMatrix);
+        matrix_mul(m, geom.rot, m);
+        for (u32 k = 0; k < 9; ++k) mem_w16(output + 2 * k, (u32)m[k]);
     }
     void rememberCallLocals(void) {
         mem_w32(FRAME_AT(frame, 0x58), view); mem_w32(FRAME_AT(frame, 0x5C), statics + 12);
@@ -72,7 +71,7 @@ u32 prepare_model_entries(u32 models, u32 display, u32 submeshes, u32 selectedAi
     }
     bool screenVisible(s32 depth, s32 radius) {
         if (depth < -radius) return false;
-        const u32 screen = gte_mfc2(14);
+        const u32 screen = at.xy;
         s32 margin = ((s32)(wrap_div(wrap_mul(radius, projection), AC3_MAX(1, depth)).lo));
         if (wrap_mul(radius, 16) < margin) margin = wrap_mul(radius, 4);
         return wrap_add(halfWidth, margin) >= AC3_ABS(((s16)(screen)))
@@ -81,7 +80,7 @@ u32 prepare_model_entries(u32 models, u32 display, u32 submeshes, u32 selectedAi
     void appendHit(void) {
         const u32 entity = mem_r32(display + 12);
         if (!entity) return;
-        const u32 count = mem_r32(hitList), screen = gte_mfc2(14), out = hitList + 8 * count;
+        const u32 count = mem_r32(hitList), screen = at.xy, out = hitList + 8 * count;
         mem_w32(out + 4, entity); mem_w16(out + 8, screen); mem_w16(out + 10, screen >> 16);
         mem_w32(hitList, count + 1);
     }
@@ -136,7 +135,7 @@ u32 prepare_model_entries(u32 models, u32 display, u32 submeshes, u32 selectedAi
                     mem_w32(aircraft + 12, front); mem_w32(aircraft + 16, middle);
                 }
                 mem_w32(aircraft, detail); storeTranslation(aircraft + 108);
-                const s32 depth = ((s32)(gte_mfc2(27))) >> detail, radius = mem_r16s(model + 2) >> shift;
+                const s32 depth = at.view.z >> detail, radius = mem_r16s(model + 2) >> shift;
                 if (depth >= -radius) {
                     if (selected || (kind & 4)) mem_w32(aircraft + 84, ((u32)(depth)));
                     if (screenVisible(depth, radius)) {
@@ -158,7 +157,7 @@ u32 prepare_model_entries(u32 models, u32 display, u32 submeshes, u32 selectedAi
                                 for (u32 axis = 0; axis < 3; ++axis)
                                     mem_w32(aircraft + 108 + 4 * axis, ((u32)(-mem_r16s(view + 44 + 2 * axis) >> (6 - detail))));
                             } else composeRotation(aircraft + 88);
-                            for (u32 word = 0; word < 5; ++word) gte_ctc2(word, mem_r32(world + 108 + 4 * word));
+                            geom_rot_at(world + 108);
                             composeRotation(aircraft + 120);
                             if (selected) selectedAircraft += K_AIRCRAFT_STRIDE; else otherAircraft += K_AIRCRAFT_STRIDE;
                         }
@@ -175,13 +174,13 @@ u32 prepare_model_entries(u32 models, u32 display, u32 submeshes, u32 selectedAi
                 s32 origin[3];
                 int visible;
                 if (wide) {
-                    if (!extra && screenVisible((s32)gte_mfc2(27), mem_r16s(model + 2))) appendHit();
+                    if (!extra && screenVisible(at.view.z, mem_r16s(model + 2))) appendHit();
                     const s32 v[3] = { dx >> 12, dy >> 12, dz >> 12 };
                     s16 r[9];
                     for (int j = 0; j < 9; ++j) r[j] = mem_r16s(world + 76 + 2*j);
                     visible = scenery_origin(v, r, origin, mem_r16(model + 2), projection, halfWidth, halfHeight);
                 } else {
-                    for (int j = 0; j < 3; ++j) origin[j] = (s32)gte_mfc2(25 + j);
+                    origin[0] = at.view.x; origin[1] = at.view.y; origin[2] = at.view.z;
                     visible = screenVisible(origin[2], mem_r16s(model + 2));
                 }
                 if (visible) {

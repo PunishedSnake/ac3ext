@@ -977,14 +977,9 @@ u32 flash_red(u32 ot, u32 packet, s32 level)
 {
     
     if (!level) return packet;
-    gte_ctc2(21, 0x30);
-    gte_ctc2(22, 0);
-    gte_ctc2(23, 0);
-    gte_mtc2(6, 0x6203135Fu);
-    gte_mtc2(8, ((u32)(0x1000 - level)));
-    gte_op(0x780010);
+    geom_far(0x30, 0, 0);
     const u32 run = gr_pos();
-    dr_rect(gte_mfc2(22), 0xFF88FF60u, 0x00F00140u);
+    dr_rect(hazed(0x6203135Fu, (s16)(0x1000 - level)), 0xFF88FF60u, 0x00F00140u);
     return dr_link(ot, run, packet);
 }
 

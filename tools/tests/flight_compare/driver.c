@@ -7,14 +7,13 @@
  * copies and uploads with their words, the drawing state each one meets, and
  * for polygons the sub-pixel fractions and depths found for their corners.
  * The picture's tables are the renderer's own (runtime/src/gpu/draw_tables.c,
- * compiled in here). Revisions whose menus still wrote PS1 packets (up to
- * 5e35ddb) are for that revision's copy of this tool.
+ * compiled in here). Revisions before c322d97 are for that revision's copy
+ * of this tool; c322d97 itself still had the PS1's coprocessor, whose
+ * renderer looked for corners by their pixel (Game.notes_given).
  *
- *   driver A.so B.so pictures NATIVE FAST COUNT SEED image...
- *   driver A.so B.so units    NATIVE FAST COUNT SEED image
+ *   driver A.so B.so pictures COUNT SEED image...
+ *   driver A.so B.so units    COUNT SEED image
  *
- * FAST 1: the native build's projection, with sub-pixel fractions and depths;
- * 0: the PS1's whole pixels. NATIVE is what older builds need for the first.
  * FUZZ=1 in the environment changes the mission's sky, weather and effects
  * at random (SKY=1..4: that kind).
  */
@@ -41,7 +40,7 @@ typedef struct {
     u32 cls, n, w[14];          /* its words, those that matter */
     u32 state[6];               /* the drawing registers it meets */
     u32 from;                   /* the record's number */
-    int found, zmax, z[4];      /* gte_poly_notes_given: what the renderer finds for its corners */
+    int fine, z[4];             /* its corners: have they their place in the pixel, and what depths (-1: none) */
     u8 fx[4], fy[4];
 } Prim;
 
@@ -54,6 +53,8 @@ typedef struct {
     bool (*phase_run)(u32);
     u32 (*frame_begin)(void), (*main_loop_step)(u32);
     void (*machine_init)(void);
+    /* until c322d97 the renderer looked for what a producer did not say of a
+     * corner by its pixel; the two functions of such a build, or NULL */
     int (*notes_given)(int, const u8 *, const u16 *, const u32 *, int, int *, int *, int *, int *);
     void (*next_picture)(void);
     Prim *prim;
@@ -61,7 +62,6 @@ typedef struct {
     u32 state[6];
 } Game;
 static Game game[2], *cur;
-static int s_fast;
 static u32 s_raw;               /* links written into a table the list stands for */
 static u32 s_outside;           /* accesses outside RAM and the scratchpad */
 
@@ -154,7 +154,7 @@ static void native_poly(u32 node, const u32 *words, u32 n, const u16 *frac, cons
     if (!gs_rec_from_words(r, words)) die("%s: a native polygon %08X", cur->name, words[0]);
     int fine = 1;
     for (int i = 0; i < r->poly.n; ++i) { fine &= frac[i] >> 8; r->poly.frac[i] = (u8)frac[i]; r->poly.z[i] = z ? z[i] : 0; }
-    r->poly.notes = (u8)((fine ? NOTE_FRACTIONS : 0) | (z ? NOTE_DEPTH_OWN : 0));
+    r->poly.notes = (u8)(cur->notes_given ? (fine ? 4 : 0) | (z ? 1 : 0) : (fine ? NOTE_FRACTIONS : 0) | (z ? NOTE_DEPTHS : 0));
     if (!tables_records(node, run)) die("%s: a native polygon at no table's entry %06X", cur->name, node);
 }
 void display_native_poly(u32 ot, u32 slot, const u32 *words, u32 n, const u16 *frac, const u16 *z, u32 band)
@@ -186,15 +186,25 @@ static void draw(const GsRec *r, u32 from)
         for (u32 i = 0; i < r->dots.n; ++i, w += 2) { p = add(P_RECT, from); push(p, w[0]); push(p, w[1]); }
         return;
     }
-    case GR_POLY: {
+    case GR_POLY:
+    case GR_WORLD_QUAD: {
         GsPoly q = r->poly;
+        const int by_pixel = cur->notes_given && r->kind == GR_POLY;
+        if (r->kind == GR_WORLD_QUAD) gs_world_quad_poly(&r->quad, &q);
         if ((q.op & 4) && ((q.tpage >> 7) & 3) >= 2) q.clut = 0;             /* (15-bit texels: no palette, its word is whatever was there) */
         p = add(P_POLY, from);
         p->n = (u32)gs_poly_words(&q, p->w);
         if (q.op & 4) cur->state[0] = (cur->state[0] & ~0x9FFu) | (q.tpage & 0x9FF);
-        if (!s_fast) return;
         int fx[4] = { 0 }, fy[4] = { 0 };
-        p->found = 0x3F0 & cur->notes_given(q.notes, q.frac, q.z, q.xy, q.n, fx, fy, &p->zmax, p->z);
+        for (int i = 0; i < 4; ++i) p->z[i] = -1;
+        if (by_pixel) { int farthest; p->fine = (cur->notes_given(q.notes, q.frac, q.z, q.xy, q.n, fx, fy, &farthest, p->z) & 15) == q.n; }
+        else {
+            p->fine = (q.notes & NOTE_FRACTIONS) != 0;
+            for (int i = 0; i < q.n; ++i) {
+                if (p->fine) { fx[i] = q.frac[i] & 15; fy[i] = q.frac[i] >> 4; }
+                if (q.notes & (NOTE_DEPTHS | NOTE_PERSPECTIVE)) p->z[i] = q.z[i];
+            }
+        }
         for (int i = 0; i < 4; ++i) { p->fx[i] = (u8)fx[i]; p->fy[i] = (u8)fy[i]; }
         return;
     }
@@ -256,11 +266,26 @@ void dev_gpu_draw_table(u32 at)
     if (s_gr_pos > peak_recs) peak_recs = s_gr_pos;
     if (s_grw_pos > peak_words) peak_words = s_grw_pos;
 }
+/* polygons that differ in a corner's place within its pixel, or in its depth,
+ * alone: counted when one of the two builds looked for them by the pixel */
+static long s_fractions, s_depths;
+static bool one_apart(u32 a, u32 b)
+{
+    return abs((s16)a - (s16)b) <= 1 && abs(((s32)a >> 16) - ((s32)b >> 16)) <= 1;
+}
 static bool same(const Prim *a, const Prim *b)
 {
-    return a->cls == b->cls && a->n == b->n && !memcmp(a->w, b->w, 4 * a->n) && !memcmp(a->state, b->state, sizeof a->state) &&
-           a->found == b->found && a->zmax == b->zmax && !memcmp(a->z, b->z, sizeof a->z) &&
-           !memcmp(a->fx, b->fx, 4) && !memcmp(a->fy, b->fy, 4);
+    if (a->cls != b->cls || a->n != b->n || memcmp(a->state, b->state, sizeof a->state)) return false;
+    const bool by_pixel = !game[0].notes_given != !game[1].notes_given;
+    const u32 gouraud = a->w[0] >> 28 & 1, step = 1 + gouraud + (a->w[0] >> 26 & 1);
+    for (u32 i = 0; i < a->n; ++i) if (a->w[i] != b->w[i]) {
+        /* (a corner beside a point, with the point's fraction added: it may be the next pixel) */
+        if (!by_pixel || a->cls != P_POLY || i % step != 1 || !one_apart(a->w[i], b->w[i])) return false;
+    }
+    const bool fractions = memcmp(a->fx, b->fx, 4) || memcmp(a->fy, b->fy, 4), depths = memcmp(a->z, b->z, sizeof a->z) != 0;
+    if (!by_pixel) return !fractions && !depths;
+    s_fractions += fractions; s_depths += depths;
+    return true;
 }
 static void show(const char *who, const Prim *p)
 {
@@ -268,8 +293,8 @@ static void show(const char *who, const Prim *p)
     for (u32 i = 0; i < p->n; ++i) printf(" %08X", p->w[i]);
     printf("  state");
     for (int i = 0; i < 6; ++i) printf(" %X", p->state[i]);
-    if (s_fast && p->cls == P_POLY) {
-        printf("  found %X zmax %d:", p->found, p->zmax);
+    if (p->cls == P_POLY) {
+        printf("  %s:", p->fine ? "fine" : "whole pixels");
         for (int i = 0; i < 4; ++i) printf(" %d,%X%X", p->z[i], p->fx[i], p->fy[i]);
     }
     printf("\n");
@@ -301,6 +326,7 @@ static void on_signal(int s) { s_signal = s; siglongjmp(s_crash, 1); }
 
 static u32 s_seed;
 static u32 rnd(void) { s_seed = s_seed * 1103515245u + 12345u; return s_seed >> 16; }
+static u32 *view_of(Game *g) { u32 *old = dlsym(g->lib, "g_gte_file"); return old ? old + 32 : sym(g, "geom"); }
 static s32 between(s32 lo, s32 hi) { const u64 r = (u64)rnd() << 16 | rnd(); return lo + (s32)(r % (u32)(hi - lo + 1)); }
 
 #include "pictures.h"
@@ -308,10 +334,9 @@ static s32 between(s32 lo, s32 hi) { const u64 r = (u64)rnd() << 16 | rnd(); ret
 
 int main(int argc, char **argv)
 {
-    if (argc < 9) die("usage: driver A.so B.so pictures|units NATIVE FAST COUNT SEED image...");
-    const int native = atoi(argv[4]), count = atoi(argv[6]);
-    const u32 seed = (u32)atoi(argv[7]);
-    s_fast = atoi(argv[5]);
+    if (argc < 7) die("usage: driver A.so B.so pictures|units COUNT SEED image...");
+    const int count = atoi(argv[4]);
+    const u32 seed = (u32)atoi(argv[5]);
     signal(SIGSEGV, on_signal); signal(SIGFPE, on_signal);
     for (int k = 0; k < 2; ++k) {
         Game *g = &game[k];
@@ -323,18 +348,11 @@ int main(int argc, char **argv)
         *(u8 **)sym(g, "g_mem_scratch") = g->scratch;
         g->ac3 = sym(g, "g_ac3"); g->machine = sym(g, "g_psx"); g->machine_init = sym(g, "psx_machine_init");
         g->phase_run = sym(g, "phase_run"); g->frame_begin = sym(g, "frame_begin"); g->main_loop_step = sym(g, "main_loop_step");
-        g->notes_given = sym(g, "gte_poly_notes_given");
-        g->next_picture = sym(g, "gte_subpixel_frame");
-        *(int *)sym(g, "gte_fast_on") = *(int *)sym(g, "gte_subpixel_on") = *(int *)sym(g, "gte_note_on") = s_fast;
-        int *polys = dlsym(g->lib, "g_native_polys");        /* (older builds have packets too) */
-        if (polys) *polys = native;
-        /* (clouds, flecks and rain by the GTE, which is what can be compared to
-         * the bit: as world quads their corners lie up to an eighth of a pixel
-         * beside its own, whose division has 16 bits) */
-        int *quads = dlsym(g->lib, "g_world_quads_on");
-        if (quads) *quads = 0;
+        *(void **)&g->notes_given = dlsym(g->lib, "gte_poly_notes_given");
+        *(void **)&g->next_picture = dlsym(g->lib, "gte_subpixel_frame");
+        if (g->notes_given) *(int *)sym(g, "gte_fast_on") = *(int *)sym(g, "gte_subpixel_on") = *(int *)sym(g, "gte_note_on") = 1;
     }
-    const int bad = strcmp(argv[3], "units") ? pictures(count, seed, argc - 8, argv + 8) : units_all(count, argv[8]);
+    const int bad = strcmp(argv[3], "units") ? pictures(count, seed, argc - 6, argv + 6) : units_all(count, argv[6]);
     if (s_outside) printf("%u accesses outside RAM\n", s_outside);
     return bad || s_raw ? 1 : 0;
 }

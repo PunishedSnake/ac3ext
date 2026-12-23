@@ -242,13 +242,11 @@ static void on_field(void)
                 extern u32 g_land_window_ticks, g_land_limit_cuts, g_land_limited, g_land_outside, g_land_unseen, g_land_nodata;
                 rt_log("land banks: view baked in ticks %u; cumulative limit cuts %u cells past it %u tiles out of view %u unseen faces %u cells without faces %u\n",
                        g_land_window_ticks, g_land_limit_cuts, g_land_limited, g_land_outside, g_land_unseen, g_land_nodata);
-                extern u32 g_own_depth_polys, g_entry_depth_polys, g_patch_polys;
-                extern uint32_t g_notes_refused;
+                extern u32 g_patch_polys;
                 { extern uint32_t g_mid_pictures, g_mid_between, g_mid_fields, g_mid_held;
                   if (g_mid_pictures) rt_log("shown pictures cumulative %u between %u fields %u late %u\n",
                                              (unsigned)g_mid_pictures, (unsigned)g_mid_between, (unsigned)g_mid_fields, (unsigned)g_mid_held); }
-                rt_log("polygon depths cumulative own %u entry %u refused by position %u; subdivided ground %u\n",
-                       g_own_depth_polys, g_entry_depth_polys, g_notes_refused, g_patch_polys);
+                rt_log("subdivided ground cumulative polygons %u\n", g_patch_polys);
                 extern u32 g_land_bake_full, g_land_faces_baked;
                 rt_log("land cliff faces baked %u of 4096, bake full or no memory %u\n", g_land_faces_baked, g_land_bake_full);
                 rt_log("land patches by ring 0/1/2/3 %u/%u/%u/%u quads %u/%u/%u/%u; patching %u us a frame\n",
@@ -275,15 +273,11 @@ static void on_field(void)
         rt_log("native VU1/EE polygons %u/%u strip quads %u payload words saved %u palette moves %u page memo hit/miss %u/%u\n",
                hw_stats.model_vu, hw_stats.model_ee, hw_stats.strip_quads, hw_stats.strip_quads*10,
                hw_stats.palette_moves, hw_stats.page_hits, hw_stats.page_misses);
-        extern uint32_t g_light_list_hits, g_light_list_misses;
-        rt_log("model normal cache cumulative hits/misses %u/%u\n", g_light_list_hits, g_light_list_misses);
-        extern uint32_t g_soft_draws[3], g_image_calls[4], g_transfer_lost, g_geometry_route[10];
+        extern u32 g_model_lit, g_model_lit_kept;
+        rt_log("model normals cumulative lit %u found lit %u\n", g_model_lit, g_model_lit_kept);
+        extern uint32_t g_soft_draws[3], g_image_calls[4], g_transfer_lost;
         rt_log("render cumulative software polygon/rect/line %u/%u/%u image load/store/move/clear/lost %u/%u/%u/%u/%u\n",
                g_soft_draws[0], g_soft_draws[1], g_soft_draws[2], g_image_calls[0], g_image_calls[1], g_image_calls[2], g_image_calls[3], g_transfer_lost);
-        rt_log("geometry cumulative slow ops/model groups/light vertices/reused/terrain origins %u/%u/%u/%u/%u\n",
-               g_geometry_route[0], g_geometry_route[1], g_geometry_route[2], g_geometry_route[3], g_geometry_route[4]);
-        rt_log("geometry cumulative vectors/depths/cued vertices/general constants/vector arithmetic %u/%u/%u/%u/%u\n",
-               g_geometry_route[5], g_geometry_route[6], g_geometry_route[7], g_geometry_route[8], g_geometry_route[9]);
         report_flight("submit", &hw_stats.submit);
         report_flight("active submit", &hw_stats.active);
         report_flight("submit blank wait", &hw_stats.idle);

@@ -19,13 +19,7 @@
  * every hull polygon before them, and the haze took the depth of the whole
  * aircraft's entry, in front of all of it: seen from the side or below, the
  * sky it had copied showed as specks on the fuselage. */
-static inline u16 exhaust_z(u32 context, u32 sz)
-{
-    const u32 z = sz >> (mem_r32(context + K_DEPTH_SHIFT) & 31u);
-    return (u16)(sz && !z ? 1u : z);
-}
-extern int g_own_depth;
-static inline bool exhaust_own(void) { return g_own_depth && gte_fast_on; }
+static inline Corner exhaust(u32 context, const Spot *at) { return corner_at(at, mem_r32(context + K_DEPTH_SHIFT) & 31u); }
 
 /* 8008C644 */
 u32 draw_exhaust_particles(u32 context, u32 work)
@@ -36,7 +30,6 @@ u32 draw_exhaust_particles(u32 context, u32 work)
     dr_state(0xE1000217u);
     u32 sample = (((u32)(mem_r32s(context + K_FLAME_STATE) >> 3)) -
                   2u * mem_r32(work + 4)) & 255u;
-    for (u32 i = 0; i < 3; ++i) gte_ctc2(21 + i, ((u32)(mem_r16s(work + 28 + 2 * i))));
     s32 velocity = mem_r16s(work + 78);
     u32 history = mem_r32(work + 16);
     s32 distance = mem_r16s(work + 76) - (mem_r16(noise + 2 * sample) & 127u);
@@ -46,9 +39,7 @@ u32 draw_exhaust_particles(u32 context, u32 work)
         velocity = wrap_sub(velocity, velocity >> 6);
         sample += 2;
         if (!(history & 1u)) continue;
-        gte_mtc2(8, ((u32)(distance)));
-        for (u32 i = 0; i < 3; ++i) gte_mtc2(9 + i, ((u32)(mem_r16s(work + 20 + 2 * i))));
-        gte_op(0x980011u);
+        const V3 along = v3_between(v3_at(work + 20), v3_at(work + 28), (s16)distance);
         const s32 spread_x = mem_r16s(work + 72), spread_y = mem_r16s(work + 74);
         s32 jitter_x = 0, jitter_y = 0;
         if (spread_x) {
@@ -61,14 +52,13 @@ u32 draw_exhaust_particles(u32 context, u32 work)
             jitter_y = wrap_add(remainder, wrap_mul(remainder, distance) >> 12);
         }
         mem_w16(work + 86, ((u32)(jitter_y)));
-        mem_w16(work + 84, mem_r16(work + 84) + gte_mfc2(25));
-        mem_w16(work + 86, mem_r16(work + 86) + gte_mfc2(26));
-        gte_mtc2(0, mem_r32(work + 84));
-        gte_mtc2(1, gte_mfc2(27));
-        gte_op(0x180001u);
-        mem_w32(work + 92, gte_mfc2(14));
+        mem_w16(work + 84, mem_r16(work + 84) + (u32)along.x);
+        mem_w16(work + 86, mem_r16(work + 86) + (u32)along.y);
+        Spot at;
+        geom_project(&at, v3(mem_r16s(work + 84), mem_r16s(work + 86), (s16)along.z));
+        mem_w32(work + 92, at.xy);
         if (AC3_ABS(mem_r16s(work + 92)) >= 153 || AC3_ABS(mem_r16s(work + 94)) >= 119) continue;
-        const u32 screen_x = mem_r16(work + 92), sz = gte_mfc2(19);
+        const u32 screen_x = mem_r16(work + 92);
         mem_w16(work + 92, screen_x - 8);
         /* what is behind the particle, bent: a strip of the picture so far,
          * drawn back through a palette of its own */
@@ -77,7 +67,7 @@ u32 draw_exhaust_particles(u32 context, u32 work)
         GsRect *r = dr_rect(0x67000000u, mem_r32(work + 92), 0x00050010u);
         r->uv = (u16)(((sample >> 1) & 15u) << 8);
         r->clut = 0x4AD6;
-        if (exhaust_own()) r->z = exhaust_z(context, sz);
+        r->z = exhaust(context, &at).z;
     }
     if (gr_pos() == run + 2) { gr_drop(run); return mem_r32(context + K_CURSOR); }
     dr_state(0xE6000000u);
@@ -105,12 +95,9 @@ u32 draw_engine_flames(u32 context)
     mem_w32(work + 4, mem_r32(mem_r32(G_SCENE) + 40));
     u32 colour = 0x00333333u;
     if (!(mem_r32(work + 4) & 1u)) {
-        gte_mtc2(8, ((u32)(thrust)));
-        gte_mtc2(6, mem_r32(definition + 16));
         const u32 target = mem_r32(definition + 20);
-        for (u32 i = 0; i < 3; ++i) gte_ctc2(21 + i, ((target >> (8 * i)) & 255u) << 4);
-        gte_op(0x780010u);
-        colour = gte_mfc2(22) & 0xFFFFFFu;
+        geom_far((s32)(target & 255u) << 4, (s32)(target >> 8 & 255u) << 4, (s32)(target >> 16 & 255u) << 4);
+        colour = hazed(mem_r32(definition + 16), thrust) & 0xFFFFFFu;
     }
     mem_w32(work + 80, mem_r32(mem_r32(G_SCENE)) & 0x20000000u);
     mem_w32(work + 12, mem_r32(mem_r32(context + K_FLAME_STATE) + 12));
@@ -133,64 +120,34 @@ u32 draw_engine_flames(u32 context)
             const s32 adjustment = wrap_mul(mem_r16s(geometry + offset), AC3_ABS(angle)) >> 12;
             mem_w16(work + 30, mem_r16(work + 30) + ((u32)(adjustment)));
         }
-        for (u32 i = 0; i < 3; ++i) {
-            gte_mtc2(9 + i, ((u32)(mem_r16s(work + 20 + 2 * i))));
-            gte_ctc2(21 + i, ((u32)(mem_r16s(work + 28 + 2 * i))));
-        }
-        gte_mtc2(8, ((u32)(thrust)));
-        gte_op(0x980011u);
         const u32 vertex0_xy = mem_r32(geometry + 24), vertex0_z = mem_r32(geometry + 28);
         const u32 vertex1_xy = mem_r32(geometry + 32), vertex1_z = mem_r32(geometry + 36);
         mem_w32(work + 44, vertex0_xy);
         mem_w32(work + 48, vertex0_z);
         mem_w32(work + 52, vertex1_xy);
         mem_w32(work + 56, vertex1_z);
-        for (u32 i = 0; i < 3; ++i) mem_w16(work + 36 + 2 * i, gte_mfc2(25 + i));
-        gte_mtc2(0, mem_r32(work + 44));
-        gte_mtc2(1, mem_r32(work + 48));
-        gte_mtc2(2, mem_r32(work + 52));
-        gte_mtc2(3, mem_r32(work + 56));
-        gte_mtc2(4, mem_r32(geometry + 40));
-        gte_mtc2(5, mem_r32(geometry + 44));
+        v3_put(work + 36, v3_between(v3_at(work + 20), v3_at(work + 28), thrust));
+        const V3 rim[3] = { v3_at(work + 44), v3_at(work + 52), v3_at(geometry + 40) };
         const u32 run = gr_pos();
         GsPoly *q0 = dr_poly(0x3A030303u), *q1 = dr_poly(0x3A030303u);
         dr_rgb4(q0, 0x00010101u, colour, 0x00030303u);
         dr_rgb4(q1, 0x00010101u, colour, 0x00030303u);
-        gte_op(0x280030u);
-        const u32 a[3] = { gte_mfc2(12), gte_mfc2(13), gte_mfc2(14) }, az[3] = { gte_mfc2(17), gte_mfc2(18), gte_mfc2(19) };
-        const u16 af[3] = { (u16)gte_value_frac(a[0]), (u16)gte_value_frac(a[1]), (u16)gte_value_frac(a[2]) };
+        Spot a[3], b[3];
+        geom_project3(a, rim);
         if (!mem_r32(work + 80) && (lib_rand() & 0xFFF) >= 2 * (3966 - thrust))
             mem_w32(work + 12, mem_r32(work + 12) | (1u << engine));
         mem_w32(work + 16, (mem_r32(work + 12) >> engine) & 0x55555555u);
-        q1->xy[0] = gte_mfc2(12);
-        q1->xy[3] = gte_mfc2(13);
-        q0->xy[0] = gte_mfc2(14);
-        gte_op(0x158002Du);
         mem_w16(work + 72, mem_r16(work + 20) - mem_r16(work + 52));
         mem_w16(work + 74, mem_r16(work + 22) - mem_r16(work + 46));
-        const s32 depth = ((s32)(gte_mfc2(24)));
-        gte_mtc2(0, mem_r32(work + 20));
-        gte_mtc2(1, mem_r32(work + 24));
-        gte_mtc2(2, mem_r32(work + 36));
-        gte_mtc2(3, mem_r32(work + 40));
-        gte_mtc2(4, mem_r32(geometry + 48));
-        gte_mtc2(5, mem_r32(geometry + 52));
-        gte_op(0x280030u);
+        const s32 depth = wrap_mul((s16)geom.zsf3, a[0].z + a[1].z + a[2].z);
+        const V3 tail[3] = { v3_at(work + 20), v3_at(work + 36), v3_at(geometry + 48) };
+        geom_project3(b, tail);
         const s32 relative_depth = wrap_sub(wrap_add(wrap_sar(depth, mem_r32(context + K_DEPTH_SHIFT) + 10), 4), mem_r16s(context + K_SUBJECT_DEPTH));
         const s32 bucket_index = AC3_CLAMP(relative_depth, -75, 76) >> 2;
         mem_w32(work + 68, ((u32)(bucket_index)));
-        q0->xy[2] = q1->xy[2] = gte_mfc2(12);
-        q0->xy[1] = q1->xy[1] = gte_mfc2(13);
-        q0->xy[3] = gte_mfc2(14);
-        if (exhaust_own()) {   /* (corners: q1 a0 b1 b0 a1, q0 a2 b1 b0 b2) */
-            const u32 b[3] = { gte_mfc2(12), gte_mfc2(13), gte_mfc2(14) }, bz[3] = { gte_mfc2(17), gte_mfc2(18), gte_mfc2(19) };
-            const u16 bf[3] = { (u16)gte_value_frac(b[0]), (u16)gte_value_frac(b[1]), (u16)gte_value_frac(b[2]) };
-            const u16 f0[4] = { af[2], bf[1], bf[0], bf[2] }, f1[4] = { af[0], bf[1], bf[0], af[1] };
-            u16 z0[4] = { (u16)az[2], (u16)bz[1], (u16)bz[0], (u16)bz[2] }, z1[4] = { (u16)az[0], (u16)bz[1], (u16)bz[0], (u16)az[1] };
-            for (u32 i = 0; i < 4; ++i) { z0[i] = exhaust_z(context, z0[i]); z1[i] = exhaust_z(context, z1[i]); }
-            dr_notes(q0, f0, z0, NOTE_DEPTH_OWN);
-            dr_notes(q1, f1, z1, NOTE_DEPTH_OWN);
-        }
+        const Corner tip = exhaust(context, &b[1]), root = exhaust(context, &b[0]);
+        dr_at4(q0, NOTE_FRACTIONS | NOTE_DEPTHS, exhaust(context, &a[2]), tip, root, exhaust(context, &b[2]));
+        dr_at4(q1, NOTE_FRACTIONS | NOTE_DEPTHS, exhaust(context, &a[0]), tip, root, exhaust(context, &a[1]));
         mem_w32(context + K_CURSOR, dr_link(mem_r32(context + K_SUBJECT_OT) + 4u * ((u32)(bucket_index)), run, mem_r32(context + K_CURSOR)));
         if (mem_r32(work + 16)) draw_exhaust_particles(context, work);
         mem_w32(work + 4, mem_r32(work + 4) + 32);

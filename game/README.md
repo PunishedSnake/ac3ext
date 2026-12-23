@@ -10,7 +10,7 @@ used with permission. See [docs/NATIVE.md](../docs/NATIVE.md) for the plan.
 | `core/` | guest memory, guest stack frames, state outside RAM, hardware API, guest addresses |
 | `flow/` | boot, main loop, display buffers, phase dispatch (reviewed and documented) |
 | `logic/` | the rest of the game: 2,700 functions in 300 files, translated from upstream by `tools/port/cxx2c.py` and being reviewed module by module |
-| `logic/port.h` | common header of logic/: helpers, GTE and hardware APIs, generated declarations |
+| `logic/port.h` | common header of logic/: helpers, geometry (`logic/geom.h`) and hardware APIs, generated declarations |
 
 ## Conventions
 

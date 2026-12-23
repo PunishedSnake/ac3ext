@@ -23,13 +23,7 @@ void gun_muzzle(u32 rec)
     const u32 mat = FRAME_AT(f, 0x10);
     rot_matrix_yxz(slot(0) + 24, mat);
     set_rot_matrix(mat);
-    gte_mtc2(0, 0xFF9C0000u);
-    gte_mtc2(1, 0xF38u);
-    gte_op(0x486012);
-    const u32 w = mem_r32(G_WORLD);
-    mem_w16(w + 120, gte_mfc2(25));
-    mem_w16(w + 122, gte_mfc2(26));
-    mem_w16(w + 124, gte_mfc2(27));
+    v3_put(mem_r32(G_WORLD) + 120, in_view(v3(0, -100, 3896)));
 }
 
 /* 8008FFAC */

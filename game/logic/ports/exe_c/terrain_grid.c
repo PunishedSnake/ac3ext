@@ -57,19 +57,16 @@ u32 terrain_outline_grid(u32 outline)
     void mark(s32 row, u32 mask) { const u32 address = rowAddress(rows, row); mem_w32(address, mem_r32(address) | mask); }
     for (s32 edge = 0; edge < count; ++edge) {
         const u32 data = work + 4 * ((u32)(edge));
-        gte_mtc2(12, mem_r32(polygon + 4 * ((u32)(edge))));
-        gte_mtc2(13, mem_r32(polygon + 4 * ((u32)((edge + 1) % count))));
+        const u32 from = mem_r32(polygon + 4 * (u32)edge), to = mem_r32(polygon + 4 * (u32)((edge + 1) % count));
         const s32 left = mem_r32s(data + 0x1B8), right = mem_r32s(data + 0x180);
         const s32 top = mem_r32s(data + 0x1D4), bottom = mem_r32s(data + 0x19C);
         mem_w16(sample + 2, mem_r16(data + 0x202));
         for (s32 row = top; row <= bottom; ++row) {
-            mem_w16(sample, mem_r16(data + 0x200)); gte_mtc2(14, mem_r32(sample));
+            mem_w16(sample, mem_r16(data + 0x200));
             u32 positive = 0;
             for (s32 column = left; column <= right; ++column) {
-                gte_op(0x1400006u);
+                if (screen_area(from, to, mem_r32(sample)) > 0) positive |= bit(column);
                 mem_w16(sample, mem_r16(sample) + 2048u);
-                if (((s32)(gte_mfc2(24))) > 0) positive |= bit(column);
-                gte_mtc2(14, mem_r32(sample));
             }
             mem_w32(rowAddress(side, row), ~positive);
             mem_w16(sample + 2, mem_r16(sample + 2) + 2048u);

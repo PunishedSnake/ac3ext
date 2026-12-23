@@ -27,16 +27,14 @@ u32 effect_segment_lists(u32 first, u32 second, u32 third, u32 fourth, u32 fifth
         out[1] = wrap_sub(mem_r32s(position + 4), origin[1]) >> 12;
         out[2] = wrap_sub(mem_r32s(position + 8), origin[2]) >> 12;
     }
-    /* every coordinate fits a GTE 16-bit vector component */
+    /* every coordinate fits a halfword */
     bool fits(const s32 point[3]) {
         for (u32 k = 0; k < 3; ++k) if (point[k] < -32767 || point[k] > 32767) return false;
         return true;
     }
-    /* GTE vector `vertex` from point, scaled up by `scale` bits */
-    void load(u32 vertex, const s32 point[3], u32 scale) {
-        const u32 x = ((u32)(point[0])) << scale, y = ((u32)(point[1])) << scale;
-        gte_mtc2(2 * vertex, (x & 0xFFFFu) | (y << 16));
-        gte_mtc2(2 * vertex + 1, ((u32)(point[2])) << scale);
+    /* a point, scaled up by `scale` bits, on the screen */
+    void project(Spot *at, const s32 point[3], u32 scale) {
+        geom_project(at, v3((s16)((u32)point[0] << scale), (s16)((u32)point[1] << scale), (s16)((u32)point[2] << scale)));
     }
     for (u32 group = 0; group < 4; ++group) {
         const u32 mask = mem_r32(mem_r32(K_WEAPON_BLOCK) + K_SEGMENT_MASKS + 4 * group);
@@ -49,25 +47,25 @@ u32 effect_segment_lists(u32 first, u32 second, u32 third, u32 fourth, u32 fifth
             s32 distance = 0;
             for (size_t _i2 = 0; _i2 < AC3_COUNT(start); ++_i2) { s32 coordinate = (start)[_i2]; distance += coordinate < 0 ? -coordinate : coordinate; }
             const u32 scale = distance > scaleRange ? 0u : distance > (scaleRange >> 1) ? 1u : 2u;
-            load(0, start, scale);
             s32 end[3];
             relative(segment + 24, end);
             if (!fits(end)) continue;
-            load(1, end, scale);
-            gte_op(0x280030);
+            Spot from, to;
+            project(&from, start, scale);
+            project(&to, end, scale);
             const u32 flags = mem_r32(segment);
             u32 style = 0;
             while (style < 5 && !(flags & (0x10u << style))) ++style;
             const u32 output = cursor[style];
             cursor[style] += 16;
             u32 attribute = mem_r32(segment + 4);
-            const u32 depth0 = gte_mfc2(17);
+            const u32 depth0 = (u32)from.z;
             if (depth0 - 1u >= 0x77F7u) attribute = 0;
-            mem_w32(output, gte_mfc2(12));
+            mem_w32(output, from.xy);
             mem_w16(output + 8, ((u32)(((s32)(depth0)) >> scale)));
-            const u32 depth1 = gte_mfc2(18);
+            const u32 depth1 = (u32)to.z;
             if (depth1 - 1u >= 0x77F7u) attribute = 0;
-            mem_w32(output + 4, gte_mfc2(13));
+            mem_w32(output + 4, to.xy);
             mem_w16(output + 10, ((u32)(((s32)(depth1)) >> scale)));
             mem_w32(output + 12, attribute);
         }

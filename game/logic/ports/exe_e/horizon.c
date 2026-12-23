@@ -58,15 +58,10 @@ u32 horizon_shaded_band(u32 context, u32 work, u32 band)
     GUEST_FRAME(frame, 16);
     const u32 upper_colour = mem_r32(work + K_BAND_COLOURS + 4 * band);
     const u32 lower_colour = mem_r32(work + K_BAND_COLOURS + 4 * (band - 1));
-    gte_ctc2(21, (upper_colour & 255u) << 4);
-    gte_ctc2(22, (upper_colour >> 4) & 0xFF0u);
-    gte_ctc2(23, (upper_colour >> 12) & 0xFF0u);
-    gte_mtc2(6, lower_colour);
-    for (u32 i = 0; i < 3; ++i) gte_mtc2(12 + i, mem_r32(work + 36 + 8 * band + 4 * i));
+    geom_far((s32)(upper_colour & 255u) << 4, (s32)(upper_colour >> 4 & 0xFF0u), (s32)(upper_colour >> 12 & 0xFF0u));
     s32 lower = mem_r32s(work + K_CLIP_CODES + 4 * band);
     s32 upper = mem_r32s(work + K_CLIP_CODES + 4 * (band + 1));
-    gte_op(0x1400006);
-    const s32 area = ((s32)(gte_mfc2(24))) >> 4;
+    const s32 area = screen_area(mem_r32(work + 36 + 8 * band), mem_r32(work + 40 + 8 * band), mem_r32(work + 44 + 8 * band)) >> 4;
     u32 count = 0;
     void append(u32 point, u32 colour) {
         mem_w32(work + K_POLYGON_COLOURS + 4 * count, colour);
@@ -81,9 +76,7 @@ u32 horizon_shaded_band(u32 context, u32 work, u32 band)
                 const s32 scaled = ((s32)(((u32)(corner_area)) << 8));
                 if (area == -1 && scaled == (-2147483647 - 1))
                     unported(0x80095580u, "horizon colour division overflows (original BREAK)");
-                gte_mtc2(8, wrap_div(scaled, area).lo);
-                gte_op(0x780010);
-                colour = gte_mfc2(22);
+                colour = hazed(lower_colour, (s16)wrap_div(scaled, area).lo);
             }
             mem_w32(work + K_POLYGON_COLOURS + 4 * count++, colour);
         }
@@ -101,20 +94,16 @@ u32 sky_altitude_colour(u32 colour, s32 camera_y)
 {
     
     s32 level;
+    u32 from = 0;
     if (camera_y > -41192) {
-        gte_mtc2(6, mem_r32(colour));
+        from = mem_r32(colour);
         level = wrap_sub(-33000, camera_y) >> 1;
     } else {
-        gte_mtc2(6, 0);
         level = wrap_sub(4096, wrap_sub(-41192, camera_y) >> 3);
     }
-    gte_mtc2(8, ((u32)(level)));
-    gte_ctc2(21, ((u32)(AC3_MAX(0, ((s32)(mem_r8(colour))) - 96))) << 4);
-    gte_ctc2(22, ((u32)(AC3_MAX(0, ((s32)(mem_r8(colour + 1))) - 96))) << 4);
     const s32 blue = ((s32)(mem_r8(colour + 2))) - 32;
-    gte_ctc2(23, ((u32)(AC3_MAX(0, blue))) << 4);
-    gte_op(0x780010);
-    mem_w32(colour, gte_mfc2(22));
+    geom_far(AC3_MAX(0, (s32)mem_r8(colour) - 96) << 4, AC3_MAX(0, (s32)mem_r8(colour + 1) - 96) << 4, AC3_MAX(0, blue) << 4);
+    mem_w32(colour, hazed(from, (s16)level));
     return ((u32)(blue)) << 4;
 }
 
@@ -148,16 +137,11 @@ u32 horizon_colours(u32 context, u32 work)
     if (!(mem_r32(work + 360) & 2u)) return 0;
     const u32 sky = mem_r32(K_SKY_STATE), flash = mem_r32(sky + 1484);
     if (!flash) return sky;
-    gte_mtc2(6, 0);
-    gte_mtc2(8, flash);
+    const s32 lighter = 1456 * (s16)flash >> 12;
     for (u32 i = 0; i < 3; ++i) {
         const u32 colour = mem_r32(work + 248 + 4 * i);
-        for (u32 ir = 9; ir <= 11; ++ir) gte_mtc2(ir, 1456);
-        gte_mtc2(25, (colour & 255u) << 4);
-        gte_mtc2(26, ((colour >> 8) & 255u) << 4);
-        gte_mtc2(27, (colour >> 12) & 0xFF0u);
-        gte_op(0x1A8003E);
-        mem_w32(work + 248 + 4 * i, gte_mfc2(22));
+        mem_w32(work + 248 + 4 * i, rgb_of(v3((s32)((colour & 255u) << 4) + lighter, (s32)((colour >> 8 & 255u) << 4) + lighter,
+                                              (s32)(colour >> 12 & 0xFF0u) + lighter), 0));
     }
     return 0;
 }
@@ -274,10 +258,7 @@ u32 horizon_boundaries(u32 context, u32 work)
         }
     } else mem_w32(work + 272, 26624);
     if (altitude >= mem_r32s(work + 272)) return 4;
-    gte_mtc2(9, mem_r32(work + 272));
-    gte_mtc2(10, ((u32)(altitude)));
-    gte_op(0xA00428);
-    const s32 squared = ((s32)(gte_mfc2(25) - gte_mfc2(26)));
+    const s32 reach = mem_r16s(work + 272), down = (s16)altitude, squared = reach * reach - down * down;
     mem_w32(work + 140, ((u32)(isqrt(squared) >> shift)));
     return 5;
 }
@@ -287,8 +268,6 @@ u32 horizon_project(u32 work, s32 count)
 {
     
     GUEST_FRAME(frame, 48);
-    gte_mtc2(4, 0);
-    gte_mtc2(5, 0);
     bool previous_valid = false;
     u32 result = 0;
     s32 i = 0;
@@ -298,23 +277,21 @@ u32 horizon_project(u32 work, s32 count)
     }
     for (; i < count; ++i) {
         const u32 source = work + 44 + 8u * ((u32)(i));
-        const u32 depth = mem_r32(work + 124 + 4u * ((u32)(i)));
-        gte_mtc2(0, mem_r32(source));
-        gte_mtc2(2, mem_r32(source + 4));
-        gte_mtc2(1, depth);
-        gte_mtc2(3, depth);
-        gte_op(0x280030);
+        const s32 depth = mem_r16s(work + 124 + 4u * ((u32)(i)));
+        Spot left, right;
+        geom_project(&left, v3(mem_r16s(source), mem_r16s(source + 2), depth));
+        geom_project(&right, v3(mem_r16s(source + 4), mem_r16s(source + 6), depth));
         if (previous_valid) clip(i - 1);
-        previous_valid = !(gte_cfc2(31) & 0x6000u);
+        previous_valid = !((left.past | right.past) & (PAST_SCREEN_X | PAST_SCREEN_Y));
         if (previous_valid) {
-            u32 a = gte_mfc2(12), b = gte_mfc2(13);
-            if (g_gte_x_squeeze != 0x10000 && g_gte_x_squeeze > 0) {
+            u32 a = left.xy, b = right.xy;
+            if (g_view_squeeze != 0x10000 && g_view_squeeze > 0) {
     s32 at(u32 xy, u32 axis) { return ((s32)(((s16)(xy >> (16 * axis))))); }
     u32 out(u32 from, u32 other) {
                     u32 xy = 0;
                     for (u32 axis = 0; axis < 2; ++axis) {
                         const s32 mid = (at(from, axis) + at(other, axis)) / 2;
-                        const s64 far = mid + ((s64)(at(from, axis) - mid)) * 0x10000 / g_gte_x_squeeze + (at(from, axis) > mid ? 1 : at(from, axis) < mid ? -1 : 0);
+                        const s64 far = mid + ((s64)(at(from, axis) - mid)) * 0x10000 / g_view_squeeze + (at(from, axis) > mid ? 1 : at(from, axis) < mid ? -1 : 0);
                         xy |= (((u32)(AC3_CLAMP(((s64)(far)), ((s64)(-32768)), ((s64)(32767))))) & 0xFFFFu) << (16 * axis);
                     }
                     return xy;

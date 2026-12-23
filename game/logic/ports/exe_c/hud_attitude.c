@@ -49,40 +49,38 @@ static void hud_attitude_matrix(void)
 /* 8006477C */
 static void hud_attitude_shape(s32 x, s32 y)
 {
-    
-    GUEST_FRAME(frame, 0x50);
-    const u32 screens = FRAME_AT(frame, 0x10), areas = FRAME_AT(frame, 0x28);
+    Corner corner[4];
+    s32 areas[4];
     set_geom_offset(x, y);
-    for (u32 vertex = 0; vertex < 4; ++vertex)
-        rot_trans_pers(K_ATTITUDE_VERTICES + 8 * vertex, screens + 4 * vertex, FRAME_AT(frame, 0x38), FRAME_AT(frame, 0x3C));
+    for (u32 vertex = 0; vertex < 4; ++vertex) {
+        Spot at;
+        geom_project(&at, v3_at(K_ATTITUDE_VERTICES + 8 * vertex));
+        corner[vertex] = corner_at(&at, 0);
+    }
     set_geom_offset(160, 120);
     static const u32 faces[4][3] = { {0, 2, 1}, {0, 1, 3}, {0, 3, 2}, {1, 2, 3} };   /* the four faces of the tetrahedron */
     for (u32 face = 0; face < 4; ++face) {
         const u32 *v = faces[face];
-        gte_mtc2(12, mem_r32(screens + 4 * v[0]));
-        gte_mtc2(14, mem_r32(screens + 4 * v[2]));
-        gte_mtc2(13, mem_r32(screens + 4 * v[1]));
-        gte_op(0x1400006);
-        mem_w32(areas + 4 * face, gte_mfc2(24));
+        areas[face] = screen_area(corner[v[0]].xy, corner[v[1]].xy, corner[v[2]].xy);
     }
     HudMarkers *const m = &g_markers;
     for (u32 face = 0; face < 4; ++face) {
-        if (mem_r32s(areas + 4 * face) <= 0) continue;
+        if (areas[face] <= 0) continue;
         HudFace *f = &m->face[m->faces++];
         for (u32 i = 0; i < 3; ++i) {
             f->rgb[i] = hud_rgb(0, faces[face][i] == 1 ? 64 : 16, 0);
-            f->at[i] = mem_r32(screens + 4 * faces[face][i]);
+            f->at[i] = corner[faces[face][i]];
         }
     }
     /* edges: two vertices and the two faces that share them */
     static const u32 edges[6][4] = { {0, 1, 0, 1}, {0, 2, 0, 2}, {0, 3, 1, 2}, {1, 2, 0, 3}, {1, 3, 1, 3}, {2, 3, 2, 3} };
     for (u32 edge = 0; edge < AC3_COUNT(edges); ++edge) {
         const u32 *e = edges[edge];
-        if (mem_r32s(areas + 4 * e[2]) < 0 && mem_r32s(areas + 4 * e[3]) < 0) continue;
+        if (areas[e[2]] < 0 && areas[e[3]] < 0) continue;
         HudEdge *l = &m->edge[m->edges++];
         for (u32 i = 0; i < 2; ++i) {
             l->rgb[i] = hud_rgb(0, e[i] == 1 ? 64 : 24, 0);
-            l->at[i] = mem_r32(screens + 4 * e[i]);
+            l->at[i] = corner[e[i]].xy;
         }
     }
 }

@@ -15,7 +15,7 @@ EE_BIN   = $(BUILD)/ac3link.elf
 GSKIT   ?= $(PS2DEV)/gsKit
 
 # The game: everything in game/ except the host-only pieces.
-GAME_SRCS = $(filter-out game/platform/ps2/% game/platform/gte/%,$(shell find game -name '*.c' | sort)) \
+GAME_SRCS = $(filter-out game/platform/ps2/%,$(shell find game -name '*.c' | sort)) \
             $(wildcard game/platform/ps2/*.c)
 # The PS2's device layer (GPU -> GS, storage, IOP).
 RT_REUSE  = gpu gpu_raster gs_backend display storage iop prof
@@ -93,7 +93,7 @@ EE_CFLAGS += -$(OPT)
 # EXTRA=...: extra compiler flags, for trying code-generation options.
 EE_CFLAGS += $(EXTRA)
 ifeq ($(OPT),Os)
-HOT_O2 = runtime/src/gpu.o runtime/src/gs_backend.o game/platform/gte.o game/platform/gte/gte_native.o \
+HOT_O2 = runtime/src/gpu.o runtime/src/gs_backend.o game/platform/geom.o game/platform/points.o \
          game/logic/ports/exe_c/terrain_polygons.o game/logic/ports/exe_c/terrain_tiles.o game/logic/ports/exe_c/terrain_outline.o \
          game/logic/ports/exe_c/model_draw.o game/logic/ports/exe_c/model_polygons.o game/logic/ports/exe_a/far_terrain.o
 $(addprefix $(BUILD)/,$(HOT_O2)): EE_CFLAGS += -O2

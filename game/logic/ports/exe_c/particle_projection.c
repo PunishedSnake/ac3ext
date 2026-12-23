@@ -10,77 +10,44 @@
 #define K_CONTEXT (K_SCRATCH + 28)
 #define K_SAVED_ROTATION (K_CONTEXT + 56)
 
-typedef struct Product {
-    s32 x, y, z;
-} Product;
-
-static Product products(void)
-{
-    return (Product){((s32)(gte_mfc2(25))), ((s32)(gte_mfc2(26))), ((s32)(gte_mfc2(27)))};
-}
-
-typedef struct Column {
-    u32 x, y, z;
-} Column;
-
-static Column rotated_column(void)
-{ return (Column){gte_mfc2(9), gte_mfc2(10), gte_mfc2(11)}; }
-
 static s32 magnitude(s32 x)
 { return x < 0 ? wrap_neg(x) : x; }
+
+static s32 part(s32 a, s32 b) { return (s16)a * (s16)b >> 12; }
 
 /* 800867E4 */
 u32 particle_rotation(u32 angles, u32 scale, u32 matrix)
 {
-    
-    const u32 pitch = 4 * (mem_r16(angles) & 4095u), yaw = 4 * (mem_r16(angles + 2) & 4095u);
-    const s32 cp = mem_r16s(K_TRIG + pitch + 2), spitch = mem_r16s(K_TRIG + pitch);
+    const u32 pitch = 4 * (mem_r16(angles) & 4095u), yaw = 4 * (mem_r16(angles + 2) & 4095u), roll = 4 * (mem_r16(angles + 4) & 4095u);
+    const s32 cp = mem_r16s(K_TRIG + pitch + 2), sp = mem_r16s(K_TRIG + pitch);
     const s32 cy = mem_r16s(K_TRIG + yaw + 2), sy = mem_r16s(K_TRIG + yaw);
-    gte_mtc2(8, scale); gte_mtc2(9, spitch); gte_mtc2(10, cp); gte_mtc2(11, cy);
-    gte_op(0x198003Du); const Product scaled = products();
-    const u32 roll = 4 * (mem_r16(angles + 4) & 4095u);
     const s32 cr = mem_r16s(K_TRIG + roll + 2), sr = mem_r16s(K_TRIG + roll);
-    gte_mtc2(8, scaled.y); gte_mtc2(9, sy); gte_mtc2(10, sr); gte_mtc2(11, cr);
-    mem_w16(matrix + 10, wrap_neg(scaled.x));
-    gte_op(0x198003Du); const Product pitchProducts = products();
-    const s32 scaledYawSine = wrap_mul(((s32)(scale)), sy) >> 12;
-    gte_mtc2(8, scaled.z); gte_mtc2(9, sr); gte_mtc2(10, cr); gte_mtc2(11, cp);
-    mem_w16(matrix + 4, pitchProducts.x); mem_w16(matrix + 6, pitchProducts.y);
-    gte_op(0x198003Du); mem_w16(matrix + 8, pitchProducts.z);
-    const Product yawProducts = products();
-    gte_mtc2(8, scaledYawSine); gte_mtc2(9, cr); gte_mtc2(10, sr);
-    mem_w16(matrix + 16, yawProducts.z); gte_op(0x198003Du);
-    const Product crossed = products();
-    gte_mtc2(8, spitch); gte_mtc2(9, crossed.x); gte_mtc2(10, yawProducts.x); gte_mtc2(11, yawProducts.y);
-    gte_op(0x198003Du); const Product pitchCrossed = products();
-    gte_mtc2(8, spitch); gte_mtc2(9, crossed.y);
-    mem_w16(matrix + 2, wrap_sub(pitchCrossed.x, yawProducts.x)); gte_op(0x198003Du);
-    mem_w16(matrix + 12, wrap_sub(pitchCrossed.y, crossed.x));
-    mem_w16(matrix + 14, wrap_add(crossed.y, pitchCrossed.z));
-    const u32 lastProduct = gte_mfc2(25);
-    mem_w16(matrix, yawProducts.y + lastProduct);
-    return lastProduct;
+    const s32 up = part((s32)scale, cp), along = part((s32)scale, cy), across = wrap_mul((s32)scale, sy) >> 12;
+    const s32 along_sr = part(along, sr), along_cr = part(along, cr), across_cr = part(across, cr), across_sr = part(across, sr);
+    const s32 last = part(sp, across_sr);
+    mem_w16(matrix, (u32)(along_cr + last));
+    mem_w16(matrix + 2, (u32)(part(sp, across_cr) - along_sr));
+    mem_w16(matrix + 4, (u32)part(up, sy));
+    mem_w16(matrix + 6, (u32)part(up, sr));
+    mem_w16(matrix + 8, (u32)part(up, cr));
+    mem_w16(matrix + 10, (u32)-part((s32)scale, sp));
+    mem_w16(matrix + 12, (u32)(part(sp, along_sr) - across_cr));
+    mem_w16(matrix + 14, (u32)(across_sr + part(sp, along_cr)));
+    mem_w16(matrix + 16, (u32)part(along, cp));
+    return (u32)last;
 }
 
-/* 80086948 */
+/* 80086948: the view, turned by it */
 u32 particle_compose_rotation(u32 matrix)
 {
-    
-    gte_mtc2(9, mem_r16s(matrix)); gte_mtc2(10, mem_r16s(matrix + 6)); gte_mtc2(11, mem_r16s(matrix + 12));
-    const s32 secondX = mem_r16s(matrix + 2), secondY = mem_r16s(matrix + 8);
-    gte_op(0x49E012u); const s32 secondZ = mem_r16s(matrix + 14);
-    const Column first = rotated_column();
-    gte_mtc2(9, secondX); gte_mtc2(10, secondY); gte_mtc2(11, secondZ); gte_op(0x49E012u);
-    const s32 thirdX = mem_r16s(matrix + 4), thirdY = mem_r16s(matrix + 10), thirdZ = mem_r16s(matrix + 16);
-    const Column second = rotated_column();
-    gte_mtc2(9, thirdX); gte_mtc2(10, thirdY); gte_mtc2(11, thirdZ); gte_op(0x49E012u);
-    const Column third = rotated_column();
-    gte_ctc2(0, (first.x & 65535u) | (second.x << 16));
-    gte_ctc2(1, (first.y << 16) | (third.x & 65535u));
-    gte_ctc2(2, (second.y & 65535u) | (third.y << 16));
-    gte_ctc2(3, (first.z & 65535u) | (second.z << 16)); gte_ctc2(4, third.z);
-    return third.x & 65535u;
+    s16 m[9];
+    matrix_at(m, matrix);
+    matrix_mul(geom.rot, geom.rot, m);
+    return (u16)geom.rot[2];
 }
+
+/* where in its pixel the particle being drawn is (spot_frac) */
+u8 g_particle_frac;
 
 /* 800854B8 */
 u32 particle_spray_draw(u32 bank)
@@ -88,6 +55,7 @@ u32 particle_spray_draw(u32 bank)
     
     GUEST_FRAME(frame, 0x40);
     u32 count = 0;
+    u8 frac[96];
     for (u32 group = 0; group < 3; ++group) {
         u32 mask = mem_r32(bank + 4 * group);
         mem_w32(K_CONTEXT + 40 + 4 * group, 0);
@@ -105,12 +73,10 @@ u32 particle_spray_draw(u32 bank)
             const u32 sample = K_CONTEXT + 100 + 8 * count;
             mem_w16(sample + 6, size);
             const bool close = size < 256 && magnitude(x) + magnitude(y) + magnitude(z) < 1024;
-            gte_mtc2(0, (((u32)(close ? 2 * x : x)) & 65535u) |
-                (((u32)(close ? 2 * y : y)) << 16));
-            gte_mtc2(1, close ? 2 * z : z);
+            Spot at;
+            geom_project(&at, close ? v3(2 * x, 2 * y, 2 * z) : v3(x, y, z));
             const s32 nearPlane = mem_r16s(K_SCRATCH + 26);
-            gte_op(0x180001u);
-            const s32 depth = ((s32)(gte_mfc2(27)));
+            const s32 depth = at.view.z;
             if (depth < nearPlane) continue;
             const s32 adjustedDepth = depth >> (close ? 1 : 0);
             const s32 numerator = wrap_mul(size, nearPlane);
@@ -119,7 +85,7 @@ u32 particle_spray_draw(u32 bank)
                 unported(0x800856A0u, "particle projection division overflow");
             const s32 radius = ((s32)(wrap_div(numerator, adjustedDepth).lo));
             if (!radius) continue;
-            const u32 screen = gte_mfc2(14);
+            const u32 screen = at.xy;
             if (radius + 160 < magnitude(((s16)(screen)))) { mem_w16(sample + 6, radius); continue; }
             mem_w16(sample + 6, radius);
             if (radius + 120 < magnitude(((s32)(screen)) >> 16)) continue;
@@ -128,15 +94,14 @@ u32 particle_spray_draw(u32 bank)
             if (layer >= 4095) layer = 4094;
             else if (layer < 0) layer = 0;
             mem_w16(sample + 4, layer);
-            
+            frac[count] = (u8)spot_frac(&at);
             ++count;
             const u32 visible = K_CONTEXT + 40 + 4 * group;
             mem_w32(visible, mem_r32(visible) | (1u << bit));
         }
     }
     if (!count) return K_SAVED_ROTATION;
-    for (u32 word = 0; word < 5; ++word) mem_w32(K_SAVED_ROTATION + 4 * word, gte_cfc2(word));
-    gte_mtc2(1, 0);
+    matrix_put(K_SAVED_ROTATION, geom.rot);
     mem_w32(K_CONTEXT + 88, 0xFFFFFFFFu);
     mem_w32(K_CONTEXT, mem_r32(K_SCRATCH)); mem_w32(K_CONTEXT + 4, mem_r32(K_SCRATCH + 4));
     const u32 colors = mem_r32(mem_r32(G_WORLD) + 616);
@@ -150,6 +115,7 @@ u32 particle_spray_draw(u32 bank)
             mem_w32(K_CONTEXT + 16, 0u - ((u32)(mem_r16s(K_SCRATCH + 24))));
             const u32 kind = mem_r16(particle + 24);
             const u32 type = ((kind >> 4) & 15u) < 4 ? (kind >> 4) & 15u : 3u;
+            g_particle_frac = frac[sampleIndex];
             const u32 sample = K_CONTEXT + 100 + 8 * sampleIndex++;
             mem_w32(K_CONTEXT + 8, (kind >> 8) & 3u); mem_w32(K_CONTEXT + 12, kind & 15u);
             mem_w32(FRAME_AT(frame, 0x10), bank);
@@ -162,6 +128,6 @@ u32 particle_spray_draw(u32 bank)
         }
     }
     mem_w32(K_SCRATCH + 4, mem_r32(K_CONTEXT + 4));
-    for (u32 word = 0; word < 5; ++word) gte_ctc2(word, mem_r32(K_SAVED_ROTATION + 4 * word));
+    geom_rot_at(K_SAVED_ROTATION);
     return K_SAVED_ROTATION;
 }

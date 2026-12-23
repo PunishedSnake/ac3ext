@@ -130,7 +130,7 @@ int main(int argc, char **argv)
     gpu_display_on(1); gpu_display_mode(1);             /* the display on, 320 across */
     host_vram(&g_dump[0][0]);
     g_ac3.sp = 0x801FFFF0u - 0x18;                      /* (boot.c) */
-    /* the projection, in GTE control registers: not in a RAM image (mission_init) */
+    /* the projection, outside the game's RAM (logic/geom.h) (mission_init) */
     init_geom(0);
     const u32 view = mem_r32(mem_r32(G_WORLD) + 40);
     set_geom_screen(mem_r16s(view + 36));

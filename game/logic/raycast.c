@@ -11,10 +11,8 @@
 /* 80083D88 */
 s32 isqrt(s32 a)
 {
-    
-    gte_mtc2(30, ((u32)(a)));
     if (a <= 0) return 0;
-    const s32 lz = ((s32)(gte_mfc2(31))) & 0x1E;
+    const s32 lz = sign_bits((u32)a) & 0x1E;
     const s32 top = lz < 0x18 ? wrap_sar(a, ((u32)(0x18 - lz)))
                               : ((s32)(wrap_shl(((u32)(a)), ((u32)(lz - 0x18)))));
     const s32 t = mem_r16s(G_SQRT_TABLE + ((u32)((top - 0x40) * 2)));
@@ -118,9 +116,8 @@ void ray_cells(u32 start, u32 end, u32 corners, u32 list, u32 grid)
     }
     for (u32 k = 0; k < 32; ++k) mem_w32(marks + 4 * k, 0);
 
-    gte_mtc2(12, (fx << 16) | fz);
-    gte_mtc2(13, (((fx + ((u32)(mem_r16s(d)))) & 0xFFFFu) << 16) |
-                     ((fz + ((u32)(mem_r16s(d + 4)))) & 0xFFFFu));
+    const u32 from = (fx << 16) | fz;
+    const u32 to = (((fx + ((u32)(mem_r16s(d)))) & 0xFFFFu) << 16) | ((fz + ((u32)(mem_r16s(d + 4)))) & 0xFFFFu);
     u32 clamp16(s32 v) {
         if (0x7FFF < v) return 0x7FFF;
         if (v < -0x8000) return 0x8000;
@@ -135,9 +132,7 @@ void ray_cells(u32 start, u32 end, u32 corners, u32 list, u32 grid)
             s32 xc = x0;
             u32 at = ((u32)(r));
             for (s32 c = 0; c <= nx + 1; ++c, xc += 0x800, at += 0x20) {
-                gte_mtc2(14, sz | (clamp16(xc) << 16));
-                gte_op(0x1400006);
-                const s32 side = ((s32)(gte_mfc2(24)));
+                const s32 side = screen_area(from, to, sz | (clamp16(xc) << 16));
                 mem_w8(corners + at, side > 0 ? 1u : side < 0 ? 0xFFu : 0u);
             }
         }
@@ -187,45 +182,18 @@ void ray_cells(u32 start, u32 end, u32 corners, u32 list, u32 grid)
     mem_w32(out + 8, 0x200000);
 }
 
-/* 80099428 */
+/* 80099428: the matrix that turns the ray's direction onto Z: about X by its
+ * climb, then about Y by its heading */
 void ray_matrix(u32 mat, u32 dir)
 {
-    
-    GUEST_FRAME(f, 0x40);
-    const u32 tmp = FRAME_AT(f, 0x10);
-    void identity(u32 at) {
-        for (u32 k = 0; k < 9; ++k) mem_w16(at + 2 * k, (k % 4 == 0) ? 0x1000u : 0u);
+    const s32 x = mem_r16s(dir), y = mem_r16s(dir + 2), z = mem_r16s(dir + 4), flat = length3(x, 0, z);
+    s16 m[9] = { 4096, 0, 0, 0, (s16)flat, (s16)-y, 0, (s16)y, (s16)flat };
+    if (flat) {
+        const s16 s = (s16)(x * 4096 / flat), c = (s16)(z * 4096 / flat);
+        const s16 heading[9] = { c, 0, (s16)-s, 0, 4096, 0, s, 0, c };
+        matrix_mul(m, m, heading);
     }
-    void multiply(void) {
-        for (u32 r = 0; r < 5; ++r) gte_ctc2(r, mem_r32(mat + 4 * r));
-        for (u32 c = 0; c < 3; ++c) {
-            gte_mtc2(9, mem_r16(tmp + 2 * c));
-            gte_mtc2(10, mem_r16(tmp + 2 * c + 6));
-            gte_mtc2(11, mem_r16(tmp + 2 * c + 12));
-            gte_op(0x49E012);
-            mem_w16(mat + 2 * c, gte_mfc2(9));
-            mem_w16(mat + 2 * c + 6, gte_mfc2(10));
-            mem_w16(mat + 2 * c + 12, gte_mfc2(11));
-        }
-    }
-    identity(mat);
-    const s32 flat = length3(mem_r16s(dir), 0, mem_r16s(dir + 4));
-    const s32 y = mem_r16s(dir + 2);
-    identity(tmp);
-    mem_w16(tmp + 8, ((u32)(flat)));
-    mem_w16(tmp + 16, ((u32)(flat)));
-    mem_w16(tmp + 10, ((u32)(-y)));
-    mem_w16(tmp + 14, ((u32)(y)));
-    multiply();
-    if (flat == 0) return;
-    const s32 s = ((s32)(wrap_div(((s32)(((u32)(mem_r16s(dir))) << 12)), flat).lo));
-    const s32 c = ((s32)(wrap_div(((s32)(((u32)(mem_r16s(dir + 4))) << 12)), flat).lo));
-    identity(tmp);
-    mem_w16(tmp + 4, ((u32)(-s)));
-    mem_w16(tmp + 12, ((u32)(s)));
-    mem_w16(tmp + 0, ((u32)(c)));
-    mem_w16(tmp + 16, ((u32)(c)));
-    multiply();
+    matrix_put(mat, m);
 }
 
 /* 80099750 */
@@ -235,32 +203,16 @@ void tile_transform(u32 vb, u32 offset, u32 out)
     const s32 ox = mem_r16s(offset), oy = mem_r16s(offset + 2), oz = mem_r16s(offset + 4);
     s32 n = mem_r32s(vb);
     u32 grp = vb + 4;
-    u32 xy(u32 at) {
-        return (((u32)(mem_r16s(at) + ox)) & 0xFFFFu) | (((u32)(mem_r16s(at + 2) + oy)) << 16);
-    }
-    void put(void) {
-        mem_w16(out, gte_mfc2(9));
-        mem_w16(out + 2, gte_mfc2(10));
-        mem_w16(out + 4, gte_mfc2(11));
+    void put(u32 xy, u32 z) {
+        v3_put(out, v3_short(in_view(v3((s16)(mem_r16s(xy) + ox), (s16)(mem_r16s(xy + 2) + oy), (s16)(mem_r16s(z) + oz)))));
         out += 8;
     }
-    gte_mtc2(0, xy(grp));
-    gte_mtc2(1, ((u32)(mem_r16s(grp + 12) + oz)));
     do {
-        gte_op(0x486012);
-        gte_mtc2(2, xy(grp + 4));
-        gte_mtc2(3, ((u32)(mem_r16s(grp + 14) + oz)));
-        put();
-        gte_op(0x48E012);
-        gte_mtc2(4, xy(grp + 8));
-        gte_mtc2(5, ((u32)(mem_r16s(grp + 16) + oz)));
-        put();
-        gte_op(0x496012);
+        put(grp, grp + 12);
+        put(grp + 4, grp + 14);
+        put(grp + 8, grp + 16);
         grp += 20;
         n -= 3;
-        gte_mtc2(0, xy(grp));
-        gte_mtc2(1, ((u32)(mem_r16s(grp + 12) + oz)));
-        put();
     } while (n > 0);
 }
 
@@ -269,24 +221,14 @@ void ray_hit_list(u32 list, u32 stride, RayState* st)
     const s32 count = mem_r32s(list);
     u32 e = list + 4;
     u32 vtx(u32 i) { return (*st).verts + 8 * i; }
-    void set_plane_from(u32 v) {
-        gte_ctc2(8, (((u32)(-mem_r16s(v))) & 0xFFFFu) | (((u32)(-mem_r16s(v + 2))) << 16));
-        gte_ctc2(9, ((u32)(-mem_r16s(v + 4))));
+    V3 turned_normal(u32 normal) { return v3_short(in_view(v3_at(normal))); }
+    /* where the ray meets the plane through v, along itself */
+    s32 meets(V3 n, u32 v) {
+        const s16 back[3] = { (s16)-mem_r16s(v), (s16)-mem_r16s(v + 2), (s16)-mem_r16s(v + 4) };
+        return (s32)wrap_div((s32)(0u - ((u32)(s32)(dot3(back, n) >> 12) << 12)), n.z).lo;
     }
-    s32 normal_into_v0(u32 normal) {
-        gte_mtc2(0, mem_r32(normal));
-        gte_mtc2(1, mem_r32(normal + 4));
-        gte_op(0x486012);
-        const u32 x = gte_mfc2(9), y = gte_mfc2(10);
-        const s32 z = ((s32)(gte_mfc2(11)));
-        gte_mtc2(1, ((u32)(z)));
-        gte_mtc2(0, (x & 0xFFFFu) | (y << 16));
-        return z;
-    }
-    s32 nclip(void) {
-        gte_op(0x1400006);
-        return ((s32)(gte_mfc2(24)));
-    }
+    /* which side of the edge from a to b the ray passes */
+    s32 beside(u32 a, u32 b) { return screen_area(mem_r32(a), mem_r32(b), 0); }
     void consider(s32 t, u32 normal, u32 flags) {
         if (t < 0 || (*st).max < t || !(t < (*st).best)) return;
         (*st).best = t;
@@ -298,126 +240,52 @@ void ray_hit_list(u32 list, u32 stride, RayState* st)
         const u32 idx = mem_r32(e + 16);
         if (flags & 0x200u) {
             const u32 n0 = (*st).normals + mem_r16(e + 4);
-            const s32 nz0 = normal_into_v0(n0);
+            const V3 v0 = turned_normal(n0);
             const u32 a3 = vtx(idx & 0xFF);
-            if (nz0 < 0) {
-                set_plane_from(a3);
+            if (v0.z < 0) {
                 (*st).s1 = vtx((idx >> 8) & 0xFF);
-                gte_op(0x4A6412);
                 const u32 a0 = vtx((idx >> 16) & 0xFF);
-                gte_mtc2(12, mem_r32(a3));
-                gte_mtc2(13, mem_r32((*st).s1));
-                const s32 q = ((s32)(wrap_div(((s32)(0u - (gte_mfc2(25) << 12))), nz0).lo));
-                s32 side = nclip();
-                gte_mtc2(12, mem_r32(a0));
-                const s32 s2 = nclip();
-                if (!(side < 0)) {
-                    side = s2;
-                    gte_mtc2(13, mem_r32(a3));
-                    const s32 s3 = nclip();
-                    if (!(side > 0) && !(s3 < 0)) consider(q, n0, flags);
-                }
+                if (beside(a3, (*st).s1) >= 0 && beside(a0, (*st).s1) <= 0 && beside(a0, a3) >= 0) consider(meets(v0, a3), n0, flags);
             }
             const u32 n1 = (*st).normals + mem_r16(e + 6);
-            const s32 nz1 = normal_into_v0(n1);
-            if (nz1 >= 0) continue;
-            set_plane_from((*st).s1);
+            const V3 v1 = turned_normal(n1);
+            if (v1.z >= 0) continue;
+            const s32 q = meets(v1, (*st).s1);
             u32 bits = idx >> 8;
             (*st).s1 = vtx(bits & 0xFF);
-            gte_op(0x4A6412);
             bits >>= 8;
             const u32 a0 = vtx(bits & 0xFF);
             const u32 a1 = vtx(bits >> 8);
-            gte_mtc2(12, mem_r32((*st).s1));
-            gte_mtc2(13, mem_r32(a0));
-            const s32 q = ((s32)(wrap_div(((s32)(0u - (gte_mfc2(25) << 12))), nz1).lo));
-            const s32 side = nclip();
-            gte_mtc2(12, mem_r32(a1));
-            const s32 s2 = nclip();
-            if (side > 0) continue;
-            gte_mtc2(13, mem_r32((*st).s1));
-            const s32 s3 = nclip();
-            if (s2 < 0 || s3 > 0) continue;
+            if (beside((*st).s1, a0) > 0 || beside(a1, a0) < 0 || beside(a1, (*st).s1) > 0) continue;
             consider(q, n1, mem_r32(e));
             continue;
         }
         const u32 n0 = (*st).normals + mem_r16(e + 4);
-        const s32 nz = normal_into_v0(n0);
+        const V3 v0 = turned_normal(n0);
         const u32 a3 = vtx(idx & 0xFF);
-        if (nz >= 0) continue;
-        set_plane_from(a3);
+        if (v0.z >= 0) continue;
         (*st).s1 = vtx((idx >> 8) & 0xFF);
-        gte_op(0x4A6412);
         const u32 a0 = vtx((idx >> 16) & 0xFF);
         const u32 a1 = vtx(idx >> 24);
-        gte_mtc2(12, mem_r32(a3));
-        gte_mtc2(13, mem_r32((*st).s1));
-        const s32 q = ((s32)(wrap_div(((s32)(0u - (gte_mfc2(25) << 12))), nz).lo));
+        if (beside(a3, (*st).s1) < 0) continue;
         if (flags & 0x100u) {
-            const s32 s1v = nclip();
-            gte_mtc2(12, mem_r32(a0));
-            const s32 s2v = nclip();
-            if (s1v < 0) continue;
-            gte_mtc2(13, mem_r32(a3));
-            const s32 s3v = nclip();
-            if (s2v > 0) continue;
-            if (!(s3v >= 0)) continue;
-        } else {
-            const s32 s1v = nclip();
-            gte_mtc2(12, mem_r32(a1));
-            const s32 s2v = nclip();
-            if (s1v < 0) continue;
-            gte_mtc2(13, mem_r32(a0));
-            const s32 s3v = nclip();
-            if (s2v > 0) continue;
-            gte_mtc2(12, mem_r32(a3));
-            const s32 s4v = nclip();
-            if (s3v < 0) continue;
-            if (s4v > 0) continue;
-        }
-        consider(q, (*st).normals + mem_r16(e + 4), mem_r32(e));
+            if (beside(a0, (*st).s1) > 0 || beside(a0, a3) < 0) continue;
+        } else if (beside(a1, (*st).s1) > 0 || beside(a1, a0) < 0 || beside(a3, a0) > 0) continue;
+        consider(meets(v0, a3), (*st).normals + mem_r16(e + 4), mem_r32(e));
     }
 }
 
-s32 ray_frame(u32 delta, u32 dir, u32 mat, u32 m3)
+/* the ray's direction and length, and the view down it (the game multiplied
+ * by the identity here) */
+s32 ray_frame(u32 delta, u32 dir, u32 mat)
 {
     mem_w16(dir, mem_r16(delta));
     mem_w16(dir + 2, mem_r16(delta + 4));
     mem_w16(dir + 4, mem_r16(delta + 8));
     const s32 len = isqrt(vector_normal_ss(dir, dir));
     ray_matrix(mat, dir);
-    mem_w32(mat + 0x1C, 0);
-    mem_w32(mat + 0x18, 0);
-    mem_w32(mat + 0x14, 0);
-    for (u32 k = 0; k < 9; ++k) mem_w16(m3 + 2 * k, (k % 4 == 0) ? 0x1000u : 0u);
-    mem_w32(m3 + 0x1C, 0);
-    mem_w32(m3 + 0x18, 0);
-    mem_w32(m3 + 0x14, 0);
-    for (u32 r = 0; r < 5; ++r) gte_ctc2(r, mem_r32(mat + 4 * r));
-    for (u32 c = 0; c < 3; ++c) {
-        gte_mtc2(9, mem_r16(m3 + 2 * c));
-        gte_mtc2(10, mem_r16(m3 + 2 * c + 6));
-        gte_mtc2(11, mem_r16(m3 + 2 * c + 12));
-        gte_op(0x49E012);
-        mem_w16(m3 + 2 * c, gte_mfc2(9));
-        mem_w16(m3 + 2 * c + 6, gte_mfc2(10));
-        mem_w16(m3 + 2 * c + 12, gte_mfc2(11));
-    }
-    gte_ctc2(5, mem_r32(mat + 0x14));
-    gte_ctc2(6, mem_r32(mat + 0x18));
-    gte_ctc2(7, mem_r32(mat + 0x1C));
-    const u32 t = m3 + 0x14;
-    gte_mtc2(0, mem_r16(t) | (((u32)(mem_r16(t + 4))) << 16));
-    gte_mtc2(1, mem_r32(t + 8));
-    gte_op(0x480012);
-    mem_w32(t, gte_mfc2(25));
-    mem_w32(t + 4, gte_mfc2(26));
-    mem_w32(t + 8, gte_mfc2(27));
-    for (u32 r = 0; r < 5; ++r) gte_ctc2(r, mem_r32(m3 + 4 * r));
-    gte_ctc2(5, mem_r32(m3 + 0x14));
-    gte_ctc2(6, mem_r32(m3 + 0x18));
-    gte_ctc2(7, mem_r32(m3 + 0x1C));
-    gte_mtc2(14, 0);
+    geom_rot_at(mat);
+    geom_move(0, 0, 0);
     return len;
 }
 
@@ -446,7 +314,7 @@ s32 ray_hit_tiles(u32 delta, u32 out, u32 verts, u32 table, u32 list, u32 stale)
     const u32 dir = FRAME_AT(f, 0x10);
     mem_w32(g_ac3.sp + 0x88 + 8, verts);
     mem_w32(g_ac3.sp + 0x88 + 12, table);
-    const s32 len = ray_frame(delta, dir, FRAME_AT(f, 0x18), FRAME_AT(f, 0x38));
+    const s32 len = ray_frame(delta, dir, FRAME_AT(f, 0x18));
 
     RayState st;
     st.verts = verts;
@@ -524,28 +392,19 @@ s32 ray_cell(u32 a, u32 b, u32 out, u32 scratch)
 /* 80066A9C */
 u32 morph_vertices(s32 t, u32 from, u32 to, u32 out)
 {
-    
-    gte_mtc2(8, ((u32)(t)));
     s32 n = mem_r32s(from);
     mem_w32(out, ((u32)(n)));
     u32 a = from + 4, b = to + 4, o = out + 4;
-    void lerp(u32 xy, s32 z, u32 txy, s32 tz, u32 ox, u32 oy, u32 oz) {
-        gte_mtc2(9, ((u32)(((s32)(((s16)(xy)))))));
-        gte_mtc2(10, ((u32)(((s32)(xy)) >> 16)));
-        gte_mtc2(11, ((u32)(z)));
-        gte_ctc2(21, ((u32)(((s32)(((s16)(txy)))))));
-        gte_ctc2(22, ((u32)(((s32)(txy)) >> 16)));
-        gte_ctc2(23, ((u32)(tz)));
-        gte_op(0x980011);
-        mem_w16(ox, gte_mfc2(9));
-        mem_w16(oy, gte_mfc2(10));
-        mem_w16(oz, gte_mfc2(11));
+    void lerp(u32 at, u32 zat) {
+        const V3 v = v3_short(v3_between(v3(mem_r16s(a + at), mem_r16s(a + at + 2), mem_r16s(a + zat)), v3(mem_r16s(b + at), mem_r16s(b + at + 2), mem_r16s(b + zat)), (s16)t));
+        mem_w16(o + at, (u32)v.x);
+        mem_w16(o + at + 2, (u32)v.y);
+        mem_w16(o + zat, (u32)v.z);
     }
     do {
-        const u32 za = mem_r32(a + 12), zb = mem_r32(b + 12);
-        lerp(mem_r32(a), ((s16)(za)), mem_r32(b), ((s16)(zb)), o, o + 2, o + 12);
-        lerp(mem_r32(a + 4), ((s32)(za)) >> 16, mem_r32(b + 4), ((s32)(zb)) >> 16, o + 4, o + 6, o + 14);
-        lerp(mem_r32(a + 8), mem_r16s(a + 16), mem_r32(b + 8), mem_r16s(b + 16), o + 8, o + 10, o + 16);
+        lerp(0, 12);
+        lerp(4, 14);
+        lerp(8, 16);
         a += 20;
         b += 20;
         o += 20;
@@ -562,7 +421,7 @@ s32 model_hit_tiles(u32 delta, u32 out, u32 work, u32 model, u32 verts, u32 offs
     const u32 dir = FRAME_AT(f, 0x10);
     mem_w32(g_ac3.sp + 0x80 + 4, out);
     mem_w32(g_ac3.sp + 0x80 + 12, model);
-    const s32 len = ray_frame(delta, dir, FRAME_AT(f, 0x18), FRAME_AT(f, 0x38));
+    const s32 len = ray_frame(delta, dir, FRAME_AT(f, 0x18));
     tile_transform(verts, offset, work);
     RayState st;
     st.verts = work;

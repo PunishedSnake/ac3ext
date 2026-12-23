@@ -19,10 +19,10 @@
 typedef struct { uint32_t key[FAR_VU_MATS]; uint8_t op[FAR_VU_MATS]; } FarVuTable;
 
 typedef struct {
-    float r[3][3];                 /* view rotation (the GTE's, / 4096) */
+    float r[3][3];                 /* view rotation (geom.rot / 4096) */
     float h, squeeze, ofx, ofy;    /* projection plane distance, widescreen X squeeze, screen offset */
     float A, qmax, K1, K0;         /* depth cue: ir0 = K0 + K1 min(A / vz, qmax), 0..4096 */
-    int32_t fc[3];                 /* the GTE far colour */
+    int32_t fc[3];                 /* geom.far */
     float fade_from, farthest;     /* the last stretch fades out (view depth) */
     uint32_t mat_key[FAR_VU_MATS]; /* the materials the quads name: texture page | palette << 16 */
     uint8_t mat_op[FAR_VU_MATS];   /* (op & 3: semi-transparent, raw) */

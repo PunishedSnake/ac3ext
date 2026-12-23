@@ -28,10 +28,10 @@ static u32 outline_build(u32 viewport, u32 position, u32 angles, u32 outline);
 /* 8005F90C. Widescreen: the outline is built from unsqueezed projections. */
 u32 terrain_outline_build(u32 viewport, u32 position, u32 angles, u32 outline)
 {
-    s_outline_squeeze = g_gte_x_squeeze;
-    g_gte_x_squeeze = 0x10000;
+    s_outline_squeeze = g_view_squeeze;
+    g_view_squeeze = 0x10000;
     const u32 r = outline_build(viewport, position, angles, outline);
-    g_gte_x_squeeze = s_outline_squeeze;
+    g_view_squeeze = s_outline_squeeze;
     return r;
 }
 
@@ -94,7 +94,7 @@ static u32 outline_build(u32 viewport, u32 position, u32 angles, u32 outline)
     const bool belowSea = cameraY < K_LOWER_PLANE;
     mem_w32(FRAME_AT(frame, 0x398), belowSea);
     mem_w16(corners + 2, 0); mem_w16(corners, mem_r16(angles)); mem_w16(corners + 4, mem_r16(angles + 4));
-    rot_matrix_yxz_gte(corners, rotation); transpose_matrix(rotation, inverse);
+    rot_matrix_yxz_fast(corners, rotation); transpose_matrix(rotation, inverse);
     for (size_t _i1 = 0; _i1 < 2; ++_i1) { const u32 matrix = ((const u32[]){rotation, inverse})[_i1]; 
         mem_w32(matrix + 28, 0); mem_w32(matrix + 24, 0); mem_w32(matrix + 20, 0);
      }
@@ -259,7 +259,7 @@ static u32 outline_build(u32 viewport, u32 position, u32 angles, u32 outline)
         }
     }
     mem_w16(corners, 0); mem_w16(corners + 4, 0); mem_w16(corners + 2, mem_r16(angles + 2));
-    rot_matrix_yxz_gte(corners, rotation); set_rot_matrix(rotation);
+    rot_matrix_yxz_fast(corners, rotation); set_rot_matrix(rotation);
     s32 minX = INT32_MAX, minZ = minX;
     for (u32 slot = 0; slot < 7; ++slot) if (selection & (1u << slot)) {
         const u32 count = mem_r32(outline + 24), dest = resultPoints + 16 * count;

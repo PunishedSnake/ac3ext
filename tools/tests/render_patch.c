@@ -2,7 +2,7 @@
    tiles; the hash is of what the PS1's own way drew of them (its packets were
    compared polygon by polygon while the game still had both).
    gcc -std=gnu11 -O2 -ffunction-sections -fdata-sections -fno-strict-aliasing \
-       -Igame -Igame/include tools/tests/render_patch.c game/platform/gte.c \
+       -Igame -Igame/include tools/tests/render_patch.c game/platform/geom.c \
        game/core/mem.c -Wl,--gc-sections -lm -o /tmp/render_patch && /tmp/render_patch */
 #include <assert.h>
 #include "logic/ports/exe_c/terrain_polygons.c"
@@ -13,10 +13,9 @@
 static u8 ram[MEM_RAM_SIZE], scratch[MEM_SCRATCH_SIZE];
 u8 *g_mem_ram = ram, *g_mem_scratch = scratch;
 struct ac3_state g_ac3;
-int gte_terrain_tag;
-s32 gte_x_squeeze = 65536, gte_fog_shift;
+int g_terrain_tag;
+s32 g_view_squeeze = 65536, g_haze_shift;
 u16 g_proj_frac[256];
-extern int gte_note_on, gte_subpixel_on;
 #define PACKETS 0x80020000u
 u32 mem_slow_read(u32 a, u32 n) { abort(); }
 void mem_slow_write(u32 a, u32 v, u32 n) { abort(); }
@@ -45,14 +44,13 @@ int main(void)
 {
     const u32 work = MEM_SCRATCH_BASE, polygon = 0x80010000u, verts = 0x80011000u;
     u32 r = 4711, total = 0, triangles = 0, unfound = 0, hash = 2166136261u;
-    gte_fast_on = gte_note_on = gte_subpixel_on = 1;
     #define RND(n) ((r = r * 1664525u + 1013904223u), (u32)((r >> 8) % (n)))
     for (int trial = 0; trial < 4000; ++trial) {
         const s32 size = 200 + (s32)RND(1800), x = (s32)RND(2400) - 1200, y = 100 + (s32)RND(1500), z = 100 + (s32)RND(5000);
-        u32 start[64] = {0};
-        start[32] = start[34] = start[36] = 4096; start[33] = start[35] = 0;
-        start[32 + 5] = (u32)((s32)RND(400) - 200); start[32 + 6] = 0; start[32 + 7] = 0;
-        start[32 + 26] = 296; start[32 + 29] = 341; start[32 + 30] = 256;
+        memset(&geom, 0, sizeof geom);
+        geom.rot[0] = geom.rot[4] = geom.rot[8] = 4096;
+        geom_move((s32)RND(400) - 200, 0, 0);
+        geom.h = 296; geom.zsf3 = 341; geom.zsf4 = 256;
         for (int k = 0; k < 4; ++k) {
             const s32 px = x + (k & 1 ? size : 0) + (s32)RND(60), py = y + (s32)RND(200), pz = z + (k & 2 ? size : 0) + (s32)RND(60);
             mem_w32(verts + 8 * (u32)k, ((u32)px & 0xFFFF) | (u32)py << 16); mem_w32(verts + 8 * (u32)k + 4, (u32)pz & 0xFFFF);
@@ -63,7 +61,6 @@ int main(void)
         mem_w32(polygon + 32, 0x3C000000u | RND(0x1000000) | (trial % 7 == 0 ? 0x02000000u : 0));
         for (u32 k = 0; k < 3; ++k) mem_w32(polygon + 36 + 4 * k, 0x3C000000u | RND(0x1000000));
         const u32 slot = 1 + RND(900);
-        memcpy(g_gte_file, start, sizeof start);
         memset(scratch, 0, sizeof scratch);
         g_ac3.sp = 0x801f0000u;
         mem_w32(work, 0x80004000u); mem_w32(work + 4, PACKETS);
@@ -82,6 +79,7 @@ int main(void)
     }
     assert(total > 10000 && triangles > 4000);
     printf("Subdivided ground: %u polygons (%u triangles), %u without fractions, hash %08X\n", total, triangles, unfound, hash);
-    assert(hash == 0x86CC1949u);
+    assert(unfound == 0);
+    assert(hash == 0x4125846Fu);
     return 0;
 }

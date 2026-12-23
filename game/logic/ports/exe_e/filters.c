@@ -31,15 +31,12 @@ u32 framebuffer_blend(u32 ot, u32 packet, u32 offset, s32 level)
     
     GUEST_FRAME(frame, 8);
     const s32 fade = ((s32)(4096u - ((u32)(level))));
-    for (u32 i = 21; i < 24; ++i) gte_ctc2(i, 0);
-    gte_mtc2(6, 0x007F7F7Fu);
-    gte_mtc2(8, fade < 0 ? 0u : ((u32)(fade)));
+    geom_far(0, 0, 0);
     const u32 page_y = mem_r32(mem_r32(G_SCENE) + 4) == 0 ? 256u : 0u;
-    gte_op(0x780010u);
     const u32 run = gr_pos();
     dr_state(0xE6000001u);
     if (offset) dr_state(0xE5000000u | (((page_y + 256) & 256u) << 11));
-    const u32 colour = gte_mfc2(22);
+    const u32 colour = hazed(0x007F7F7Fu, fade < 0 ? 0 : (s16)fade);
     for (u32 x = 0; x < 320; x += 256) {
         const u32 page = (page_y >> 4) | (x >> 6), size = 0x00F00000u | (x ? 64u : 256u);
         dr_state(0xE1000340u | page);

@@ -19,7 +19,7 @@
 #define K_HEAP_TOP (0x801FB700u)
 
 /* 800A7718 */
-u32 rot_matrix_yxz_gte(u32 ang, u32 out)
+u32 rot_matrix_yxz_fast(u32 ang, u32 out)
 {
     
     const u32 kTable = 0x800B7104u;
@@ -51,13 +51,8 @@ u32 rot_matrix_yxz_gte(u32 ang, u32 out)
 u32 apply_matrix_sv(u32 mat, u32 v, u32 out)
 {
     
-    for (u32 k = 0; k < 5; ++k) gte_ctc2(k, mem_r32(mat + 4 * k));
-    gte_mtc2(0, mem_r32(v));
-    gte_mtc2(1, mem_r32(v + 4));
-    gte_op(0x486012);
-    mem_w16(out, gte_mfc2(9));
-    mem_w16(out + 2, gte_mfc2(10));
-    mem_w16(out + 4, gte_mfc2(11));
+    geom_rot_at(mat);
+    v3_put(out, v3_short(in_view(v3_at(v))));
     return out;
 }
 
@@ -65,7 +60,7 @@ u32 apply_matrix_sv(u32 mat, u32 v, u32 out)
 void set_geom_screen(s32 h)
 {
     
-    gte_ctc2(26, ((u32)(h)));
+    geom.h = h;
 }
 
 /* 80027538 */
@@ -194,12 +189,12 @@ u32 mission_init(void)
         mem_w16(ang, mem_r16(md + 0x3C));
         mem_w16(ang + 4, 0);
         mem_w16(ang + 2, mem_r16(md + 0x3E));
-        rot_matrix_yxz_gte(ang, mat);
+        rot_matrix_yxz_fast(ang, mat);
         apply_matrix_sv(mat, z, s3 + 0x6C);
         mem_w16(ang, mem_r16(md + 0x4C));
         mem_w16(ang + 4, 0);
         mem_w16(ang + 2, mem_r16(md + 0x4E));
-        rot_matrix_yxz_gte(ang, mat);
+        rot_matrix_yxz_fast(ang, mat);
         apply_matrix_sv(mat, z, s3 + 0x72);
     }
     messages_alloc();
@@ -497,15 +492,10 @@ void sun_directions(u32 p)
     const u32 v = G_SCRATCH + 0x1C, mat = G_SCRATCH + 0x24;
     mem_w32(v, mem_r32(mem_r32(mem_r32(G_WORLD) + 580) + 0x3C));
     mem_w16(v + 4, 0);
-    rot_matrix_yxz_gte(v, mat);
-    for (u32 k = 0; k < 5; ++k) gte_ctc2(k, mem_r32(mat + 4 * k));
+    rot_matrix_yxz_fast(v, mat);
+    geom_rot_at(mat);
     void turn(u32 xy, u32 z, u32 out) {
-        gte_mtc2(0, xy);
-        gte_mtc2(1, z);
-        gte_op(0x486012);
-        mem_w16(out, gte_mfc2(9));
-        mem_w16(out + 2, gte_mfc2(10));
-        mem_w16(out + 4, gte_mfc2(11));
+        v3_put(out, v3_short(in_view(v3((s16)xy, (s32)xy >> 16, (s16)z))));
     }
     mem_w32(p, 0);
     turn(0, 0x4000, v);

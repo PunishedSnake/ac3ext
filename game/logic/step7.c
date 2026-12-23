@@ -127,11 +127,10 @@ void trails_sample_weapons(void)
         load_scratch_rotation();
         const s32 px = mem_r32s(obj + 28), py = mem_r32s(obj + 32), pz = mem_r32s(obj + 36);
         for (u32 k = 0; k < 4; ++k) {
-            gte_mtc2(0, mem_r32(0x800B4124u + 8 * k));
-            gte_op(0x486012);
-            mem_w32(K_SCRATCH + 0x20 + 16 * k, ((u32)((((s32)(gte_mfc2(25))) << 3) + px)));
-            mem_w32(K_SCRATCH + 0x24 + 16 * k, ((u32)((((s32)(gte_mfc2(26))) << 3) + py)));
-            mem_w32(K_SCRATCH + 0x28 + 16 * k, ((u32)((((s32)(gte_mfc2(27))) << 3) + pz)));
+            /* (the game forgot to load Z: the smoke left the missile as far
+             * behind it as whatever was turned last) */
+            const V3 at = in_view(v3_at(0x800B4124u + 8 * k));
+            v3_long_put(K_SCRATCH + 0x20 + 16 * k, v3(at.x * 8 + px, at.y * 8 + py, at.z * 8 + pz));
         }
         const s32 ring = mem_r8s(mem_r32(K_TRAILS) + i + K_HANDLES_A);
         if ((mem_r32(mem_r32(K_WORLD) + 12) & 3u) != (i & 3u) && ring >= 0) {
@@ -161,12 +160,7 @@ void trails_sample_aircraft(void)
         load_scratch_rotation();
         const s32 px = mem_r32s(e + 8), py = mem_r32s(e + 12), pz = mem_r32s(e + 16);
         for (u32 k = 0; k < 2; ++k) {
-            gte_mtc2(0, mem_r32(offsets));
-            gte_mtc2(1, mem_r32(offsets + 4));
-            gte_op(0x486012);
-            mem_w32(K_SCRATCH + 0x40, gte_mfc2(25));
-            mem_w32(K_SCRATCH + 0x44, gte_mfc2(26));
-            mem_w32(K_SCRATCH + 0x48, gte_mfc2(27));
+            v3_long_put(K_SCRATCH + 0x40, in_view(v3_at(offsets)));
             offsets += 8;
             mem_w32(K_SCRATCH + 0x20 + 16 * k, ((u32)((mem_r32s(K_SCRATCH + 0x40) << 3) + px)));
             mem_w32(K_SCRATCH + 0x24 + 16 * k, ((u32)((mem_r32s(K_SCRATCH + 0x44) << 3) + py)));

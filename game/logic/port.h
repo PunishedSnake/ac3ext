@@ -70,6 +70,8 @@ AC3_INLINE u32 patched_addr(u32 insn_at, u32 original)
 #define AC3_LOG_ERROR(...) ((void)0)
 #define AC3_LOG_DEBUG(...) ((void)0)
 
+#include "logic/geom.h"
+
 /* ---- wrapping arithmetic (MIPS semantics) -------------------------------- */
 AC3_INLINE s32 wrap_add(s32 a, s32 b) { return (s32)((u32)a + (u32)b); }
 AC3_INLINE s32 wrap_sub(s32 a, s32 b) { return (s32)((u32)a - (u32)b); }
@@ -116,95 +118,10 @@ AC3_INLINE void mem_fill(u32 dst, u8 v, u32 n)
 }
 void mem_extend(void);   /* the optional extended area (far terrain enhancement) */
 
-/* ---- GTE (geometry coprocessor) ------------------------------------------- */
-/* Register transfers, inline: the GTE's register file is plain memory here
- * (game/platform/gte.c); only the registers with side effects or packed
- * reads go out of line. Same results as the GTE's MTC2/MFC2/CTC2/CFC2. */
-extern u32 g_gte_file[64];   /* data 0-31, control 32-63 */
-u32  gte_mfc2_slow(u32 reg);
-void gte_mtc2_slow(u32 reg, u32 value);
-void gte_ctc2_slow(u32 reg, u32 value);
-AC3_INLINE u32 gte_mfc2(u32 reg)
-{
-    reg &= 31;
-    switch (reg) {
-    case 1: case 3: case 5: case 8: case 9: case 10: case 11:
-        return (u32)(s32)(s16)g_gte_file[reg];
-    case 7: case 16: case 17: case 18: case 19:
-        return g_gte_file[reg] & 0xFFFF;
-    case 15: return g_gte_file[14];
-    case 28: case 29: case 31: return gte_mfc2_slow(reg);
-    }
-    return g_gte_file[reg];
-}
-AC3_INLINE void gte_mtc2(u32 reg, u32 value)
-{
-    reg &= 31;
-    if (reg == 15 || reg == 28 || reg == 29 || reg == 31) gte_mtc2_slow(reg, value);
-    else g_gte_file[reg] = value;
-}
-AC3_INLINE u32 gte_cfc2(u32 reg)
-{
-    reg &= 31;
-    switch (reg) {
-    case 4: case 12: case 20: case 26: case 27: case 29: case 30:
-        return (u32)(s32)(s16)g_gte_file[32 + reg];
-    }
-    return g_gte_file[32 + reg];
-}
-AC3_INLINE void gte_ctc2(u32 reg, u32 value)
-{
-    reg &= 31;
-    if (reg == 31) gte_ctc2_slow(reg, value);
-    else g_gte_file[32 + reg] = value;
-}
-void gte_op_slow(u32 command);
-/* The command words the game uses, each with its own native function
- * (platform/gte.c); gte_op calls it when its command is a constant. */
-#include "ac3/gte_ks.h"
-#define GTE_K_DECL(x) void gte_k_##x(void);
-GTE_KS(GTE_K_DECL)
-/* A GTE command. NCLIP (the commonest: ~830k in a minute of flight) inline,
- * exactly as the GTE: MAC0 from the three screen points, its overflow flags,
- * FLAG rebuilt for this command alone; everything else out of line. */
-AC3_INLINE void gte_op(u32 command)
-{
-    if ((command & 0x3F) != 0x06) {
-        if (__builtin_constant_p(command)) switch (command) {
-#define GTE_K_CASE(x) case 0x##x##u: gte_k_##x(); return;
-            GTE_KS(GTE_K_CASE)
-#undef GTE_K_CASE
-        }
-        gte_op_slow(command);
-        return;
-    }
-    const s32 x0 = (s16)g_gte_file[12], y0 = (s16)(g_gte_file[12] >> 16);
-    const s32 x1 = (s16)g_gte_file[13], y1 = (s16)(g_gte_file[13] >> 16);
-    const s32 x2 = (s16)g_gte_file[14], y2 = (s16)(g_gte_file[14] >> 16);
-    const s64 m = (s64)(x0 * y1) + (x1 * y2) + (x2 * y0) - (s64)(x0 * y2) - (x1 * y0) - (x2 * y1);
-    u32 flag = 0;
-    if (((u64)m + (1ull << 31)) >> 32) flag = (m > 0 ? 1u << 16 : 1u << 15) | 0x80000000u;
-    g_gte_file[24] = (u32)m;
-    g_gte_file[32 + 31] = flag;
-}
-void gte_rtpt_group(const u32 g[5], u32 out[7]);   /* RTPT on a stored vertex group */
-s32  gte_nclip3(u32 s0, u32 s1, u32 s2);            /* SXY0..2 set, NCLIP, MAC0 */
-/* Native enhancements (game/platform/gte.c): fast projection with sub-pixel
- * fractions. */
-extern int gte_fast_on;
-void gte_light_list(int begin);
-void gte_rtpt_group_fast(const u32 g[5], u32 out[7], u16 frac[3]);
-void gte_project_model_fast(const uint32_t *src, uint32_t groups, uint32_t *xy, uint16_t *sz, uint16_t *frac);
-void gte_project_stream_fast(const u32 *src, s32 count, u32 *dst, u16 *frac, int max_slots);
-extern int g_own_depth;        /* (draw_records.c) */
+/* ---- the renderer ---------------------------------------------------------- */
 u32 effect_slot(u32 slot);     /* (ports/exe_e/weather_particles.c) */
-u32  gte_value_frac(u32 xy);   /* fraction of a projected value, 0 if unknown */
 extern u16 g_proj_frac[256];   /* terrain/model projected vertex slots (work + 32 + 16 i) */
 extern u16 g_model_frac[256];  /* model screens (work + 16 + 4 i) */
-/* Native polygons (runtime/src/gpu.c): command words for an ordering-table
- * entry kept outside guest RAM; g_native_polys is set when the GPU front end
- * takes them. */
-extern int g_native_polys;
 #include "ac3/far_vu.h"
 #include "ac3/gs_rec.h"
 #include "ac3/far_mesh.h"
@@ -234,14 +151,8 @@ void display_native_poly(u32 ot, u32 slot, const u32 *words, u32 n, const u16 *f
                          const u16 *vz, u32 band);
 void display_native_local(u32 ot, u32 slot, u32 node, const u32 *words, u32 n, const u16 *frac, const u16 *vz);
 
-/* State of upstream's PC-renderer extensions to the GTE: inactive here. */
-struct gte_exact { float sx, sy, vz, vx, vy; bool ok; };
-typedef struct gte_exact Exact;
-#define g_gte_precise     false
 /* Widescreen: X squeeze of projections during the 3D passes (16.16) */
-extern s32 gte_x_squeeze;
-#define g_gte_x_squeeze   gte_x_squeeze
-extern struct gte_exact g_gte_exact_fifo[3];
+extern s32 g_view_squeeze;
 
 /* ---- hardware services ---------------------------------------------------- */
 #define PSX_HW_PRESENT 1

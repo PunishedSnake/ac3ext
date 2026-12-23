@@ -26,7 +26,6 @@ static void *test_resize(void *p, size_t n)
 #define ZONE(z) ((void)0)
 static void draw_records(uint32_t start, uint32_t count) { abort(); }
 static void submit_shape(const GsRec *r) { abort(); }
-void gte_subpixel_frame(void) {}
 void gsb_z_frame(void) {}
 static uint32_t s_texpage, s_tex_window, s_draw_area_tl, s_draw_area_br, s_draw_offset, s_mask_bits;   /* (no picture between here: render_list.c) */
 static void apply_draw_state(GsDrawState state) { (void)state; abort(); }

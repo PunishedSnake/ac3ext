@@ -16,27 +16,21 @@
 #define K_CORNERS (5)
 #define K_STRIPS (4)
 
+/* the cross section just projected and the one before it, beside their
+ * pixels at view + 0x60 and + 0x74 */
+static Corner s_section[K_CORNERS], s_section_before[K_CORNERS];
+
 /* 801017A8 */
 u32 o2_hangar_project_mesh(u32 vertices, u32 view, u32 count)
 {
-    
-    for (u32 word = 0; word < 8; ++word) gte_ctc2(word, mem_r32(view + K_VIEW_MATRIX + 4 * word));
-    u32 processed = 0;
-    for (;;) {
-        const u32 first = processed;
-        u32 loaded = 0;
-        do {
-            gte_mtc2(2 * loaded, mem_r32(vertices));
-            gte_mtc2(2 * loaded + 1, mem_r32(vertices + 4));
-            vertices += 8;
-            ++loaded; ++processed;
-        } while (loaded < 3 && ((s32)(processed)) < ((s32)(count)));
-        gte_op(0x280030u);
-        for (u32 vertex = 0; vertex < loaded; ++vertex)
-            mem_w32(view + K_PROJECTED_POINTS + 4 * (first + vertex), gte_mfc2(12 + vertex));
-        if (((s32)(processed)) >= ((s32)(count)))
-            return loaded == 3 ? 0 : view + K_PROJECTED_POINTS + 4 * (processed - 1);
+    geom_view_at(view + K_VIEW_MATRIX);
+    for (u32 k = 0; k < count; ++k) {
+        Spot at;
+        geom_project(&at, v3_at(vertices + 8 * k));
+        mem_w32(view + K_PROJECTED_POINTS + 4 * k, at.xy);
+        if (k < K_CORNERS) s_section[k] = corner_at(&at, 0);
     }
+    return 0;
 }
 
 /* 801018D8 */
@@ -52,7 +46,7 @@ u32 o2_hangar_trail_strip(u32 hangar, u32 points, u32 age, u32 packet)
         const u32 run = gr_pos();
         GsPoly *q = dr_poly(0x3A000000u | nearColour);
         dr_rgb4(q, nearColour, farColour, farColour);
-        dr_xy4(q, mem_r32(points), mem_r32(points + 4 + 4 * strip), mem_r32(points + 20), mem_r32(points + 24 + 4 * strip));
+        dr_at4(q, NOTE_FRACTIONS, s_section[0], s_section[1 + strip], s_section_before[0], s_section_before[1 + strip]);
         dr_put(ot, run);
     }
     return packet;
@@ -83,12 +77,9 @@ u32 o2_hangar_trails(u32 hangar, u32 view, u32 packet)
         }
         rot_matrix(mem_r32(mem_r32(hangar + K_ANGLE_TRACKS) + track), view);
         trans_matrix(view, mem_r32(mem_r32(hangar + K_POSITION_TRACKS) + track) + 16);
-        for (u32 word = 0; word < 8; ++word) gte_ctc2(word, mem_r32(view + 4 * word));
-        gte_mtc2(0, mem_r32(hangar + 0xFC));
-        gte_mtc2(1, mem_r32(hangar + 0x100));
-        gte_op(0x480012u);
+        geom_view_at(view);
         const u32 newest = mem_r32(mem_r32(hangar + K_POSITION_TRACKS) + track);
-        for (u32 component = 0; component < 3; ++component) mem_w32(newest + 4 * component, gte_mfc2(25 + component));
+        v3_long_put(newest, seen_at(v3_at(hangar + 0xFC)));
         if (!o2_hangar_points_visible(mem_r32(mem_r32(hangar + K_POSITION_TRACKS) + track))) {
             o2_hangar_streak(trail, hangar);
             continue;
@@ -99,8 +90,10 @@ u32 o2_hangar_trails(u32 hangar, u32 view, u32 packet)
             comp_matrix(hangar + 0x2C, view, view + K_VIEW_MATRIX);
             o2_hangar_project_mesh(mem_r32(hangar + K_CROSS_SECTION), view, K_CORNERS);
             if (sample) packet = o2_hangar_trail_strip(hangar, view + K_PROJECTED_POINTS, sample - 1, packet);
-            for (u32 corner = 0; corner < K_CORNERS; ++corner)
+            for (u32 corner = 0; corner < K_CORNERS; ++corner) {
                 mem_w32(view + K_PREVIOUS_POINTS + 4 * corner, mem_r32(view + K_PROJECTED_POINTS + 4 * corner));
+                s_section_before[corner] = s_section[corner];
+            }
         }
     }
     return o2_hangar_draw_mode(1, mem_r32(hangar + 8) + 0x3FC, packet);

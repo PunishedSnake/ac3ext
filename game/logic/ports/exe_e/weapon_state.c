@@ -10,27 +10,17 @@ void muzzle_light(s32 age, u32 kind, u32 work)
     
     GUEST_FRAME(frame, 40);
     if (age < 0 || kind >= 6) return;
-    const u32 kSavedView = 80, kAircraftRotation = 112;
-    for (u32 i = 0; i < 8; ++i) mem_w32(work + kSavedView + 4 * i, gte_cfc2(i));
+    const u32 kAircraftRotation = 112;
     rot_matrix_yxz(slot(0) + 24, work + kAircraftRotation);
-    for (u32 i = 0; i < 5; ++i) gte_ctc2(i, mem_r32(work + kAircraftRotation + 4 * i));
-    gte_mtc2(0, 0xFF9C0000u);
-    gte_mtc2(1, 3896);
-    gte_op(0x486012u);
-    const u32 world = mem_r32(G_WORLD);
-    for (u32 i = 0; i < 3; ++i) mem_w16(world + 120 + 2 * i, gte_mfc2(25 + i));
-    for (u32 i = 0; i < 5; ++i) gte_ctc2(i, mem_r32(work + kSavedView + 4 * i));
+    s16 aircraft[9];
+    matrix_at(aircraft, work + kAircraftRotation);
+    v3_put(mem_r32(G_WORLD) + 120, turned(aircraft, v3(0, -100, 3896)));
     static const u16 kLight[6][4] = {
         {2560, 1536, 768, 11}, {2560, 1536, 768, 11},
         {3584, 2048, 512, 11}, {2048, 1536, 2560, 10},
         {512, 1024, 3584, 10}, {512, 3072, 512, 8},
     };
-    for (u32 i = 0; i < 3; ++i) gte_mtc2(9 + i, kLight[kind][i]);
-    gte_mtc2(8, ((u32)(age)) << kLight[kind][3]);
-    for (u32 i = 21; i < 24; ++i) gte_ctc2(i, 0);
-    const u32 red_green = gte_cfc2(17), green_blue = gte_cfc2(18);
-    gte_op(0x980011u);
-    gte_ctc2(17, (red_green & 0xFFFF0000u) | (gte_mfc2(25) & 0xFFFFu));
-    gte_ctc2(18, (green_blue & 0xFFFFu) | (gte_mfc2(26) << 16));
-    gte_ctc2(20, gte_mfc2(27));
+    geom_far(0, 0, 0);
+    const V3 glow = v3_between(v3(kLight[kind][0], kLight[kind][1], kLight[kind][2]), v3(0, 0, 0), (s16)((u32)age << kLight[kind][3]));
+    geom.tint[2] = (s16)glow.x; geom.tint[5] = (s16)glow.y; geom.tint[8] = (s16)glow.z;     /* (the third light) */
 }

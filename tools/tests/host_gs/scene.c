@@ -9,9 +9,9 @@ u8 *g_mem_ram, *g_mem_scratch;
 static u8 s_ram[2 << 20], s_scratch[1024];
 u32 mem_read_other(u32 a, u32 n) { return 0; }
 void mem_write_other(u32 a, u32 v, u32 n) {}
-u32 g_gte_file[64];
+Geom geom;
 s32 g_setting[SETTING_COUNT];
-int g_terrain_fade, g_terrain_near_cut = 30000, g_tv_tile, gte_fog_shift, gte_x_squeeze = 65536;
+int g_terrain_fade, g_terrain_near_cut = 30000, g_tv_tile, g_haze_shift, g_view_squeeze = 65536;
 u32 read_geom_screen(void) { return 256; }
 int display_far_vu_ok(void) { return 1; }
 void fog_band_range(s32 *near, s32 *far) { *near = 24000; *far = 90000; }
@@ -87,7 +87,7 @@ int main(int argc, char **argv)
         {
             const u32 pos = 0x80000100u;
             mem_w32(pos, (u32)(s32)x0 << 12); mem_w32(pos + 4, (u32)(s32)py << 12); mem_w32(pos + 8, (u32)(s32)z0 << 12);
-            g_gte_file[32 + 24] = 160 << 16; g_gte_file[32 + 25] = 120 << 16;
+            geom.cx = 160 << 16; geom.cy = 120 << 16;
             mem_w32(view + 32, 320 | 240 << 16);
             s_far_n = 0;
             far_terrain(pos, 1, g_terrain_near_cut);

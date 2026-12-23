@@ -77,22 +77,17 @@ u32 clip_segment_height(u32 start, u32 delta, s32 height, u32 out)
 u32 terrain_triangle(u32 a, u32 b, u32 c, u32 work)
 {
     
-    u32 vertex = 0;
-    for (size_t _i2 = 0; _i2 < 3; ++_i2) { const u32 point = ((const u32[]){a, b, c})[_i2]; 
-        gte_mtc2(2 * vertex, mem_r32(point));
-        gte_mtc2(2 * vertex + 1, mem_r32(point + 4));
-        ++vertex;
-     }
-    gte_op(0x280030);
+    const V3 corner[3] = { v3_at(a), v3_at(b), v3_at(c) };
+    Spot at[3];
+    geom_project3(at, corner);
     void terrain_patch_poly(u32 work, const u32 *w, u32 n, const u16 *f, const u16 *z);   /* (terrain_polygons.c) */
-    const u32 bad = gte_cfc2(31);
-    if (((s32)(bad)) < 0) return bad;
+    if (!spot_ok(&at[2])) return at[2].past;
     const u32 from[3] = {a, b, c}, where[3] = { (u32)mem_r16(work + 618) << 16, (u32)mem_r16(work + 616) << 16, 0 };
     u32 w[9];
     u16 fr[4] = {0}, z[4] = {0};
     for (u32 i = 0; i < 3; ++i) {
-        w[3 * i] = mem_r32(from[i] + 8); w[3 * i + 1] = gte_mfc2(12 + i); w[3 * i + 2] = mem_r16(from[i] + 6) | where[i];
-        fr[i] = (u16)gte_value_frac(gte_mfc2(12 + i)); z[i] = (u16)gte_mfc2(17 + i);
+        w[3 * i] = mem_r32(from[i] + 8); w[3 * i + 1] = at[i].xy; w[3 * i + 2] = mem_r16(from[i] + 6) | where[i];
+        fr[i] = spot_frac(&at[i]); z[i] = (u16)at[i].z;
     }
     w[0] = (w[0] & 0x00FFFFFFu) | 0x34000000u;
     terrain_patch_poly(work, w, 9, fr, z);

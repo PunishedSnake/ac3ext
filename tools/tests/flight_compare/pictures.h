@@ -106,15 +106,16 @@ static int ram_differs(const char *name, int picture)
     return ranges;
 }
 
-/* The projection is in GTE control registers, set when the mission begins and
- * when the view changes: a RAM image does not hold it. Without this the
+/* The projection is not in the game's RAM (logic/geom.h; the PS1's
+ * coprocessor held it): set when the mission begins and when the view
+ * changes, a RAM image does not hold it. Without this the
  * focal length was 0 and all geometry one point, until (in missions whose
  * HUD has the compass) hud_compass had set it again (mission_init). */
 static void projection(Game *g)
 {
-    u32 *gte = sym(g, "g_gte_file");
-    memset(gte, 0, 64 * sizeof(u32));
-    gte[32 + 29] = 0x155; gte[32 + 30] = 0x100;             /* (init_geom) */
+    u32 *through = view_of(g);
+    memset(through, 0, 31 * sizeof(u32));
+    through[29] = 0x155; through[30] = 0x100;               /* (init_geom) */
     const u32 view = rd(g, rd(g, 0x800BCE54u) + 40), w = rd(g, view + 40);
     const s16 h = (s16)rd(g, view + 36);
     ((void (*)(s32))sym(g, "set_geom_screen"))(h);
@@ -159,7 +160,7 @@ static int pictures(int count, u32 seed, int images, char **image)
                 }
                 if (!cur->phase_run(phase[k])) { stop = 1; break; }
                 phase[k] = cur->main_loop_step(cur->ac3->phase_result);
-                cur->next_picture();
+                if (cur->next_picture) cur->next_picture();
             }
             if (stop) break;
             const int at = first_difference();
@@ -178,6 +179,7 @@ static int pictures(int count, u32 seed, int images, char **image)
     printf("%ld pictures, %ld primitives", done, total);
     for (int c = P_POLY; c <= P_FILL; ++c) printf("%s %ld %ss", c == P_POLY ? ":" : ",", kinds[c], class_name[c]);
     printf("; %d differ", bad);
+    if (s_fractions || s_depths) printf(", %ld places in the pixel and %ld depths do", s_fractions, s_depths);
     printf(" (at most %u records, %u words, %u items)", peak_recs, peak_words, peak_items);
     printf("\n");
     return bad;

@@ -90,7 +90,7 @@ def main():
             exe = Path(tmp) / "render_list"
             subprocess.run(cc + ["-std=gnu11", "-O2", "-fno-strict-aliasing", "-ffunction-sections",
                 "-fdata-sections", "-DAC3_NATIVE_PS2", "-Igame", "-Igame/include", "-Iruntime/include",
-                "tools/tests/render_list.c", "runtime/src/gpu_raster.c", "game/logic/draw_records.c", "game/core/mem.c",
+                "tools/tests/render_list.c", "runtime/src/gpu_raster.c", "game/core/mem.c",
                 "game/platform/ps2/gpu.c",
                 "-Wl,--gc-sections", "-lm", "-o", str(exe)],cwd=ROOT,check=True)
             subprocess.run([str(exe)],check=True,timeout=120)
@@ -445,7 +445,7 @@ int main(void) {
 }
 """)
         # Replay the VU1 XY conversion using the actual packet constants.
-        # Hold the view-space input fixed to isolate rounding from GTE division.
+        # Hold the view-space input fixed to isolate rounding from the division.
         run(cc, tmp, "near_grid", include + source("game/include/ac3/far_vu.h") + r"""
 int g_vu_table_order = 1;
 static int s_vuf_near=1, g_vu_near_grid=1, s_vuf_dblk=-1, g_gs_depth;
@@ -1505,12 +1505,12 @@ int main(void) {
 }
 """)
 
-        # The packed vertex input (gte_native.c): the two MMI instructions, lane by
+        # The packed vertex input (points.c): the two MMI instructions, lane by
         # lane, against the scalar sign extension for every halfword.
-        native = source("game/platform/gte/gte_native.c")
-        assert '"pcgth $8, $0, %0\\n"\n                "pextlh $9, $8, %0\\n"\n                "qmtc2 $9, $vf11\\n"' in native
-        assert "const uint32_t z = i == 2 ? g[4] : g[3] >> (16*i);" in native
-        assert "const uint64_t xyz = g[i] | (uint64_t)(uint16_t)z << 32;" in native
+        native = source("game/platform/points.c")
+        assert '"pcgth $8, $0, %0\\n"' in native and '"pextlh $9, $8, %0\\n"' in native and '"qmtc2 $9, $vf11\\n"' in native
+        assert "const u64 xyz = xy | (u64)(u16)z << 32;" in native
+        assert all(f"vertex(g[{i}], {z}, at[{i}], view[{i}]);" in native for i, z in enumerate(("g[3]", "g[3] >> 16", "g[4]")))
         run(cc, tmp, "mmi_vertices", include + r"""
 typedef union { uint16_t h[8]; int32_t w[4]; uint64_t d[2]; } Reg;
 static Reg pcgth(Reg s, Reg t) { Reg r; for (int i=0;i<8;++i) r.h[i] = (int16_t)s.h[i] > (int16_t)t.h[i] ? 0xFFFF : 0; return r; }

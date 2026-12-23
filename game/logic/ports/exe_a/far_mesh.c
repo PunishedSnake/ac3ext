@@ -442,7 +442,7 @@ typedef struct {
     float ry;                       /* the map's ground level relative to the camera */
     s32 cam_x, cam_z;
     float dqa, dqb, fog_k;
-    s32 fc[3];                      /* the GTE far colour (x16) */
+    s32 fc[3];                      /* geom.far */
     float fog0, fog1, alpha0;       /* horizon fog from fog0 to fog1, alpha fade from alpha0 (view depth) */
     float band0, band_inv;          /* the terrain's fog bands: from band0, 1 / their length */
     float fog_inv, alpha_inv, fc8[3];
@@ -1909,7 +1909,7 @@ void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, 
     }
     for (u32 c = 0; c < 3; ++c) { f.fc8[c] = (float)fc[c] / 16.0f; f.fc8i[c] = clampu8(fc[c] / 16); }
     {   /* the haze it goes into: the sky's ground band colour (horizon_colours,
-         * what the game's fog palettes are copied from), not the GTE far colour */
+         * what the game's fog palettes are copied from), not geom.far */
         const u32 haze = mem_r32(mem_r32(mem_r32(G_WORLD) + 580) + 8);
         for (u32 c = 0; c < 3; ++c) f.fc8i[c] = (haze >> (8 * c)) & 255u;
     }

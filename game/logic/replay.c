@@ -165,14 +165,10 @@ void replay_rewind(void)
     lib_memset(v, 0, 8);
     mem_w16(v + 4, 0x4800);
     rot_matrix_yxz(mem_r32(K_RECORDER) + 0x1038, mat);
-    for (u32 k = 0; k < 5; ++k) gte_ctc2(k, mem_r32(mat + 4 * k));
-    gte_mtc2(0, mem_r32(v));
-    gte_mtc2(1, mem_r32(v + 4));
-    gte_op(0x486012);
+    geom_rot_at(mat);
+    const V3 ahead = in_view(v3_at(v));
     r = mem_r32(K_RECORDER);
-    mem_w32(r + 0x1820, gte_mfc2(25));
-    mem_w32(r + 0x1824, gte_mfc2(26));
-    mem_w32(r + 0x1828, gte_mfc2(27));
+    v3_long_put(r + 0x1820, ahead);
     mem_w32(r + 0x1830, 0);
     mem_w32(r + 0x1834, 0);
     mem_w32(r + 0x1838, 0);
@@ -493,7 +489,7 @@ void bullet_replay_spawn(u32 i, u32 at, u32 vel, u32 gun)
     mem_w32(mask, mem_r32(mask) | wrap_shl(1u, i & 31u));
     const u32 rot = FRAME_AT(f, 0x10), end = FRAME_AT(f, 0x30), v = FRAME_AT(f, 0x40);
     rot_matrix_yxz(at + 16, rot);
-    for (u32 k = 0; k < 5; ++k) gte_ctc2(k, mem_r32(rot + 4 * k));
+    geom_rot_at(rot);
     const u32 b = mem_r32(G_WEAPONS) + K_BULLETS + 60 * i;
     static const struct { u32 flags, life, tracer; } kGuns[6] = {
         {0x20410u, 37, 0x800}, {0x20820u, 24, 0x990}, {0x41040u, 62, 0x4C0},
@@ -506,12 +502,7 @@ void bullet_replay_spawn(u32 i, u32 at, u32 vel, u32 gun)
         mem_w16(v + 2, 0);
         mem_w16(v + 4, kGuns[gun].tracer);
     }
-    gte_mtc2(0, mem_r32(v));
-    gte_mtc2(1, mem_r32(v + 4));
-    gte_op(0x486012);
-    mem_w32(end, gte_mfc2(25));
-    mem_w32(end + 4, gte_mfc2(26));
-    mem_w32(end + 8, gte_mfc2(27));
+    v3_long_put(end, in_view(v3_at(v)));
     mem_w32(b + 8, mem_r32(at));
     mem_w32(b + 12, mem_r32(at + 4));
     mem_w32(b + 16, mem_r32(at + 8));

@@ -404,7 +404,6 @@ static void dl_slot_used(uint32_t ot, uint32_t slot);
  * packets. They are drawn when the list walk reaches that entry, in one batch
  * per entry (gsb_native_polys). Two pools, one per ordering-table buffer; a
  * pool is emptied when its list has been drawn. */
-int g_native_polys = 1;
 #include <stdlib.h>
 #define NP_INITIAL 1024
 #define VUT_Q 2048
@@ -670,7 +669,7 @@ int vu_terrain_quad(uint32_t polygon, uint32_t slot)
 }
 
 /* A waiting quad as a native polygon in its entry (no VU1 now), depth-cued
- * like the game's own path (the GTE's DPCS with vertex 0's ir0). */
+ * like the game's own path (all of it as far as its first corner). */
 static void vut_quad_native(NativePool *pl, const VutQuad *q, uint32_t slot)
 {
     uint32_t xy[4], c[4], words[12];
@@ -780,15 +779,6 @@ static void vut_finish(void)
 static int s_world_on;   /* the walk is in the 3D world (set once per list) */
 static int s_world_slot; /* and at this entry */
 static void over_begin(void);   /* (draw_list.c) */
-
-/* Where sub-pixel vertices apply to what the walk draws now: 2 in the 3D
- * world (fractions by packet or by value), 1 outside it (by packet only),
- * 0 in the HUD (none). A by-value lookup is keyed by a vertex's integer
- * screen position, so outside the world a 2D corner that happened to land
- * on a projected vertex took its fraction: menu panels and text shimmered
- * as the 3D background turned, and the HUD's lock boxes came out uneven
- * (one corner off by a fraction). The HUD stays whole pixels, as on the PS1. */
-int display_subpixel_scope(void) { return s_in_hud ? 0 : s_world_on ? 2 : 1; }
 
 /* A palette upload can defer the distant tiles to any world entry.
  * Composite the backdrop first even when a fading near batch shares it. */

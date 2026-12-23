@@ -17,15 +17,9 @@ u32 screen_outcode(u32 point)
 u32 effect_interpolate(u32 from, u32 to, u32 result, u32 level)
 {
     
-    gte_mtc2(8, level);
-    for (u32 i = 0; i < 3; ++i) gte_mtc2(9 + i, mem_r32(from + 4 * i));
-    const u32 y = mem_r32(to + 4), z = mem_r32(to + 8), x = mem_r32(to);
-    gte_ctc2(21, x);
-    gte_ctc2(22, y);
-    gte_ctc2(23, z);
-    gte_op(0x980011u);
-    for (u32 i = 0; i < 3; ++i) mem_w32(result + 4 * i, gte_mfc2(25 + i));
-    return y;
+    const V3 a = v3(mem_r16s(from), mem_r16s(from + 4), mem_r16s(from + 8)), b = v3_long_at(to);
+    v3_long_put(result, v3_between(a, b, (s16)level));
+    return (u32)b.y;
 }
 
 /* 80092AB8 */

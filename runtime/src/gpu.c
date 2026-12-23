@@ -444,9 +444,6 @@ void gpu_draw_env(const GsDrawEnv *e)
 static void draw_records(uint32_t start, uint32_t count);
 #include "gpu/gpu_hooks.c"
 
-/* The GTE's per-vertex notes (sub-pixel fractions, terrain depth) are kept
- * for the list being drawn: a new generation after each list. */
-__attribute__((weak)) void gte_subpixel_frame(void) {}
 #if defined(AC3_TEST_SCRIPT) && defined(AC3_GS)
 /* Test builds: VRAMDUMP.TXT in the game folder lists fields ("6600" per
  * line); the VRAM is written after the first list drawn at or past each. */

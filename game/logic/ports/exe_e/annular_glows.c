@@ -6,22 +6,14 @@
 
 #define K_CIRCLE (0x800B7104u)
 
-static void save_view(u32 work)
-{
-    for (u32 component = 0; component < 8; ++component) mem_w32(work + 4 * component, gte_cfc2(component));
-}
-
-static void restore_view(u32 work)
-{
-    for (u32 component = 0; component < 8; ++component) gte_ctc2(component, mem_r32(work + 4 * component));
-}
-
 static void circle_vertex(u32 vertex, u32 phase)
 {
     const u32 circle = mem_r32(K_CIRCLE + 4 * (phase & 4095));
     mem_w16(vertex + 4, circle >> 16);
     mem_w16(vertex, circle);
 }
+
+static Corner s_centre;         /* where the glow being drawn is */
 
 /* 8008CD80 */
 u32 annular_glow_setup(u32 work, u32 shift, s32 focal)
@@ -31,17 +23,17 @@ u32 annular_glow_setup(u32 work, u32 shift, s32 focal)
     const u32 x = wrap_shl(((u32)(mem_r16s(work + 32))), shift);
     const u32 y = wrap_shl(((u32)(mem_r16s(work + 34))), shift);
     const u32 z = wrap_shl(((u32)(mem_r16s(work + 36))), shift);
-    gte_mtc2(0, (x & 65535) | (y << 16)); gte_mtc2(1, z);
+    Spot at;
+    geom_project(&at, v3((s16)x, (s16)y, (s16)z));
     const u32 phase = mem_r32(work + 44);
     const u32 radius = mem_r32(work + 40);
-    gte_op(0x180001u);
     const u32 circle = mem_r32(K_CIRCLE + 4 * (phase & 4095));
     const s32 scaled_radius = ((s32)(wrap_shl(radius, shift)));
     const s32 sine = wrap_mul(((s16)(circle)), scaled_radius) >> 12;
     const s32 cosine = wrap_mul(((s16)(circle >> 16)), scaled_radius) >> 12;
     const s32 projected_radius = wrap_mul(focal, scaled_radius);
     mem_w16(work + 56, scaled_radius);
-    const s32 depth = ((s32)(gte_mfc2(27)));
+    const s32 depth = at.view.z;
     const s32 bucket_depth = wrap_sar(depth, shift);
     if (((u32)(bucket_depth)) - 31u >= 0x77D9u) return 0;
     if (!depth) unported(0x8008CE58u, "annular glow has zero depth");
@@ -49,14 +41,13 @@ u32 annular_glow_setup(u32 work, u32 shift, s32 focal)
         unported(0x8008CE70u, "annular glow division overflow");
     const s32 size = ((s32)(wrap_div(projected_radius, depth).lo));
     if (size < 3) return 0;
-    mem_w32(work + 84, gte_mfc2(14)); mem_w32(work + 80, bucket_depth >> 3);
+    s_centre = corner_at(&at, 0); mem_w32(work + 84, at.xy); mem_w32(work + 80, bucket_depth >> 3);
     mem_w16(work + 52, sine); mem_w16(work + 60, wrap_neg(sine));
     mem_w16(work + 64, cosine); mem_w16(work + 48, cosine);
     mem_w16(work + 62, 0); mem_w16(work + 58, 0);
     mem_w16(work + 54, 0); mem_w16(work + 50, 0);
-    const u32 centre_x = gte_mfc2(25), centre_y = gte_mfc2(26);
     particle_compose_rotation(work + 48);
-    gte_ctc2(5, centre_x); gte_ctc2(6, centre_y); gte_ctc2(7, ((u32)(depth)));
+    geom_move(at.view.x, at.view.y, depth);
     return ((u32)(size));
 }
 
@@ -68,7 +59,6 @@ u32 annular_glow_draw(u32 context, u32 work, s32 segments, s32 offset, u32 uncha
     if (segments <= 0) return unchanged_result;
     const u32 run = gr_pos();
     dr_state(0xE1000240u);
-    const u32 centre = mem_r32(work + 84);
     mem_w32(work + 88, 0); mem_w16(work + 92, 4096);
     const u32 half_circle = mem_r32(K_CIRCLE + ((((u32)(offset)) << 1) & 0x3FFCu));
     mem_w16(work + 98, 64); mem_w16(work + 100, half_circle >> 16); mem_w16(work + 96, half_circle);
@@ -77,18 +67,16 @@ u32 annular_glow_draw(u32 context, u32 work, s32 segments, s32 offset, u32 uncha
     const u32 step = ((u32)(4096 / segments));
     u32 phase = 0;
     for (s32 segment = 0; segment < segments; ++segment) {
-        for (u32 vertex = 0; vertex < 3; ++vertex) {
-            gte_mtc2(2 * vertex, mem_r32(work + 88 + 8 * vertex));
-            gte_mtc2(2 * vertex + 1, mem_r32(work + 92 + 8 * vertex));
-        }
+        const V3 rim[3] = { v3_at(work + 88), v3_at(work + 96), v3_at(work + 104) };
+        Spot at[3];
+        geom_project3(at, rim);
         phase += step;
-        gte_op(0x280030u);
         circle_vertex(work + 88, phase);
         circle_vertex(work + 96, phase + ((u32)(offset >> 1)));
         circle_vertex(work + 104, phase + ((u32)(offset)));
         GsPoly *q = dr_poly(0x3A242828u);
         dr_rgb4(q, 0x001C1F1Fu, 0x00050707u, 0x00010303u);
-        dr_xy4(q, gte_mfc2(12), gte_mfc2(13), centre, gte_mfc2(14));
+        dr_at4(q, NOTE_FRACTIONS, corner_at(&at[0], 0), corner_at(&at[1], 0), s_centre, corner_at(&at[2], 0));
     }
     dr_state(0xE1000220u);
     mem_w32(context + 4, dr_link(mem_r32(context) + 4 * mem_r32(work + 80), run, mem_r32(context + 4)));
@@ -101,13 +89,13 @@ u32 draw_central_annular_glow(u32 context)
     
     GUEST_FRAME(frame, 32);
     const u32 work = context + 16, tick = mem_r32(mem_r32(G_SCENE) + 40);
-    save_view(work);
+    geom_view_put(work);
     mem_w16(work + 34, ((u32)(-1))); mem_w16(work + 36, 4); mem_w16(work + 32, 0);
     mem_w32(work + 40, 40); mem_w32(work + 44, tick * 513u);
-    const u32 visible = annular_glow_setup(work, mem_r32(context + 12), ((s32)(gte_cfc2(26))));
+    const u32 visible = annular_glow_setup(work, mem_r32(context + 12), (s16)geom.h);
     if (!visible) return 0;
     const u32 next = annular_glow_draw(context, work, 3, 341, 0);
-    restore_view(work);
+    geom_view_at(work);
     return next;
 }
 
@@ -117,13 +105,13 @@ u32 draw_small_annular_glow(u32 context)
     
     GUEST_FRAME(frame, 32);
     const u32 work = context + 16, tick = mem_r32(mem_r32(G_SCENE) + 40);
-    save_view(work);
+    geom_view_put(work);
     mem_w16(work + 34, ((u32)(-1))); mem_w16(work + 36, 2); mem_w16(work + 32, 0);
     mem_w32(work + 40, 36); mem_w32(work + 44, tick * 513u);
-    const u32 visible = annular_glow_setup(work, mem_r32(context + 12), ((s32)(gte_cfc2(26))));
+    const u32 visible = annular_glow_setup(work, mem_r32(context + 12), (s16)geom.h);
     if (!visible) return 0;
     const u32 next = annular_glow_draw(context, work, 5, 318, 0);
-    restore_view(work);
+    geom_view_at(work);
     return next;
 }
 
@@ -133,18 +121,18 @@ u32 draw_paired_annular_glows(u32 context)
     
     GUEST_FRAME(frame, 40);
     const u32 work = context + 16, tick = mem_r32(mem_r32(G_SCENE) + 40);
-    const s32 focal = ((s32)(gte_cfc2(26)));
+    const s32 focal = (s16)geom.h;
     const u32 shift = mem_r32(context + 12);
-    save_view(work);
+    geom_view_put(work);
     mem_w16(work + 32, 40); mem_w16(work + 34, ((u32)(-15))); mem_w16(work + 36, 0);
     mem_w32(work + 40, 37); mem_w32(work + 44, tick * 511u);
     if (!annular_glow_setup(work, shift, focal)) return 0;
     annular_glow_draw(context, work, 3, -318, 0);
-    restore_view(work);
+    geom_view_at(work);
     const u32 opposite_phase = 1000u - mem_r32(work + 44);
     mem_w16(work + 32, 0u - mem_r16(work + 32)); mem_w32(work + 44, opposite_phase);
     if (!annular_glow_setup(work, shift, focal)) return 0;
     const u32 next = annular_glow_draw(context, work, 3, 318, 0);
-    restore_view(work);
+    geom_view_at(work);
     return next;
 }

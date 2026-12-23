@@ -9,7 +9,7 @@
 #include "logic/hud_draw.h"
 
 typedef struct { u32 rgb[2], at[2]; } HudEdge;
-typedef struct { u32 rgb[3], at[3]; } HudFace;
+typedef struct { u32 rgb[3]; Corner at[3]; } HudFace;
 typedef struct {
     u32 lines, edges, faces, letters, digits;
     HudEdge line[64], edge[8];              /* one colour; from one colour to another */

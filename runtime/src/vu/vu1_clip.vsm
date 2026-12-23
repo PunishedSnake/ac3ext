@@ -227,7 +227,7 @@ same:
 	muly.w VF14, VF00, VF22y		NOP
 	mulw.w VF15, VF00, VF22w		div Q, VF00w, VF23z
 ; the depth cue, from the quad's cue corner (at 1 in front of the camera
-; where it lies nearer or behind: the GTE's division saturates there too)
+; where it lies nearer or behind: the game's division ends there too)
 	NOP					waitq
 	mulq.x VF26, VF24, Q			NOP
 	miniy.x VF26, VF26, VF24y		NOP

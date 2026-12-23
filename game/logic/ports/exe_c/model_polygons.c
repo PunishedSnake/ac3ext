@@ -38,12 +38,6 @@ void model_native_flush(u32 ot, s32 slot, bool visible, u32 local_table)
     model_lights_forget();
 }
 
-/* Five words of packed vertex coordinates: three SVECTORs for one RTPT. */
-static void read_vertex_group(u32 address, u32 group[5])
-{
-    for (u32 k = 0; k < 5; ++k) group[k] = mem_r32(address + 4 * k);
-}
-
 u32 model_polygon_list(u32 work, bool quad, u32 colourPath)
 {
     const u32 list = mem_r32(work + 8);
@@ -100,13 +94,12 @@ u32 terrain_models(u32 entries, u32 work)
 {
     
     GUEST_FRAME(frame, 0x20);
-    for (u32 channel = 21; channel <= 23; ++channel) gte_ctc2(channel, 2096);
+    geom_far(2096, 2096, 2096);
     u32 result = entries;
     for (u32 entry = entries; mem_r32(entry + 16); entry += 20) {
         const u32 model = mem_r32(entry + 16);
         g_tv_tile = tv_object((entry - entries) / 20);   /* TERRAIN VARIETY: the object's tint (terrain_variety.c) */
-        for (u32 axis = 0; axis < 2; ++axis) gte_ctc2(5 + axis, (u32)mem_r16s(entry + 8 + 2 * axis));
-        gte_ctc2(7, mem_r32(entry + 12));
+        geom_move(mem_r16s(entry + 8), mem_r16s(entry + 10), mem_r32s(entry + 12));
         terrain_project_vertices(mem_r32(model + 4), work);
         mem_w32(work + 560, mem_r32(model + 4) + 4);
         mem_w32(work + 8, mem_r32(model + 16));
@@ -118,38 +111,12 @@ u32 terrain_models(u32 entries, u32 work)
     return result;
 }
 
+/* an object's vertices to the work area, four words each */
 void terrain_project_vertices(u32 vertices, u32 work)
 {
-    s32 remaining = mem_r32s(vertices);
-    if (gte_fast_on) {   /* native: the whole stream on VU0, straight from and to memory */
-        const s32 groups = (remaining > 0 ? remaining + 2 : 3) / 3;
-        u32 *src = (u32 *)mem_ptr(vertices + 4, 20u * (u32)groups);
-        u32 *dst = (u32 *)mem_ptr(work + 32, 48u * (u32)groups);
-        if (src && dst && groups <= 85) {
-            gte_project_stream_fast(src, remaining, dst, g_proj_frac, 256);
-            return;
-        }
-    }
-    u32 source = vertices + 4, projected = work + 32;
-    u32 group[5];
-    read_vertex_group(source, group);
-    u32 slot = 0;
-    do {
-        u32 out[7];
-        if (gte_fast_on && slot + 3 <= 256) {   /* native: VU0, with sub-pixel fractions */
-            gte_rtpt_group_fast(group, out, &g_proj_frac[slot]);
-        } else {
-            gte_rtpt_group(group, out);          /* (MTC2 x6, RTPT, MFC2 x9 in one call) */
-            if (slot + 3 <= 256) g_proj_frac[slot] = g_proj_frac[slot + 1] = g_proj_frac[slot + 2] = 0;
-        }
-        slot += 3;
-        source += 20;
-        read_vertex_group(source, group);   /* the next three vertices, read ahead as the original does */
-        for (u32 corner = 0; corner < 3; ++corner) {
-            mem_w32(projected + 16 * corner, out[corner]);
-            mem_w32(projected + 16 * corner + 4, out[3 + corner]);
-            mem_w32(projected + 16 * corner + 8, out[6]);
-        }
-        projected += 48; remaining = wrap_sub(remaining, 3);
-    } while (remaining > 0);
+    const s32 count = AC3_CLAMP(mem_r32s(vertices), 1, 255);
+    const u32 groups = ((u32)count + 2) / 3;
+    const u32 *const src = (const u32 *)mem_ptr(vertices + 4, 20 * groups);
+    u32 *const dst = (u32 *)mem_ptr(work + 32, 48 * groups);
+    if (src && dst) points_project_hazed(src, (u32)count, (u32 (*)[4])(void *)dst, g_proj_frac);
 }

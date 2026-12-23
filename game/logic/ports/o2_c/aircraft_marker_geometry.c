@@ -13,7 +13,7 @@ u32 o2_aircraft_marker_geometry(void)
     GUEST_FRAME(frame, 216);
     const u32 kMenu = 0x80112DC4u, kPanel = 0x80112DACu;
     const u32 corners = FRAME_AT(frame, 16), projected = FRAME_AT(frame, 48), local = FRAME_AT(frame, 80),
-              composed = FRAME_AT(frame, 112), position = FRAME_AT(frame, 144);
+              position = FRAME_AT(frame, 144);
     s32 magnitude(s32 value) { return value < 0 ? wrap_neg(value) : value; }
     for (u32 slot = 0; slot < 32; ++slot) {
         u32 panel = mem_r32(kPanel);
@@ -34,42 +34,29 @@ u32 o2_aircraft_marker_geometry(void)
             mem_w16(corners + 8 * corner, x[corner]); mem_w16(corners + 8 * corner + 2, 0);
             mem_w16(corners + 8 * corner + 4, z[corner]);
         }
-        rot_matrix_gte(marker + 20, local);
+        rot_matrix_fast(marker + 20, local);
         for (u32 component = 0; component < 3; ++component) mem_w32(position + 4 * component, mem_r16s(marker + 12 + 2 * component));
         trans_matrix(local, position);
         panel = mem_r32(kPanel);
-        for (u32 word = 0; word < 5; ++word) gte_ctc2(word, mem_r32(panel + 0x50 + 4 * word));
-        for (u32 column = 0; column < 3; ++column) {
-            for (u32 row = 0; row < 3; ++row) gte_mtc2(9 + row, mem_r16(local + 6 * row + 2 * column));
-            gte_op(0x49E012u);
-            for (u32 row = 0; row < 3; ++row) mem_w16(composed + 6 * row + 2 * column, gte_mfc2(9 + row));
+        geom_view_at(panel + 0x50);
+        s16 turn[9];
+        matrix_at(turn, local);
+        const V3 at = seen_at(v3(mem_r16s(local + 20), mem_r16s(local + 24), mem_r16s(local + 28)));
+        matrix_mul(geom.rot, geom.rot, turn);
+        geom_move(at.x, at.y, at.z);
+        Corner place[4];
+        for (u32 corner = 0; corner < 4; ++corner) {
+            Spot on;
+            geom_project(&on, v3_at(corners + 8 * corner));
+            mem_w32(projected + 8 * corner, on.xy);
+            place[corner] = corner_at(&on, 0);
         }
-        panel = mem_r32(kPanel);
-        for (u32 component = 0; component < 3; ++component) gte_ctc2(5 + component, mem_r32(panel + 0x64 + 4 * component));
-        gte_mtc2(0, mem_r16(local + 20) | (mem_r16(local + 24) << 16));
-        gte_mtc2(1, mem_r32(local + 28));
-        gte_op(0x480012u);
-        for (u32 component = 0; component < 3; ++component) mem_w32(composed + 20 + 4 * component, gte_mfc2(25 + component));
-        for (u32 word = 0; word < 8; ++word) gte_ctc2(word, mem_r32(composed + 4 * word));
-        for (u32 corner = 0; corner < 3; ++corner) {
-            gte_mtc2(2 * corner, mem_r32(corners + 8 * corner));
-            gte_mtc2(2 * corner + 1, mem_r32(corners + 8 * corner + 4));
-        }
-        gte_op(0x280030u);
-        for (u32 corner = 0; corner < 3; ++corner) mem_w32(projected + 8 * corner, gte_mfc2(12 + corner));
-        mem_w32(FRAME_AT(frame, 160), gte_mfc2(8)); mem_w32(FRAME_AT(frame, 164), gte_cfc2(31));
-        mem_w32(FRAME_AT(frame, 168), ((s32)(gte_mfc2(19))) >> 2);
-        gte_mtc2(0, mem_r32(corners + 24)); gte_mtc2(1, mem_r32(corners + 28));
-        gte_op(0x180001u);
-        mem_w32(projected + 24, gte_mfc2(14));
-        mem_w32(FRAME_AT(frame, 160), gte_mfc2(8)); mem_w32(FRAME_AT(frame, 164), gte_cfc2(31));
-        mem_w32(FRAME_AT(frame, 168), ((s32)(gte_mfc2(19))) >> 2);
         mem_w16(marker + 28, (mem_r16s(projected) + mem_r16s(projected + 24)) / 2);
         mem_w16(marker + 30, (mem_r16s(projected + 2) + mem_r16s(projected + 26)) / 2);
         const s32 icon = g_aircraft_icon[slot], u = icon % 10 * 16, v = icon / 10 * 16;
         const u32 run = gr_pos();
         GsPoly *q = dr_poly(0x2C808080u);
-        dr_xy4(q, dr_pt_at(projected), dr_pt_at(projected + 8), dr_pt_at(projected + 16), dr_pt_at(projected + 24));
+        dr_at4(q, NOTE_FRACTIONS | NOTE_PERSPECTIVE, place[0], place[1], place[2], place[3]);
         dr_image(q, (u32)(u + 32), (u32)(v - 64), (u32)(u + 47), (u32)(v - 49), 0x303F, 15);
         dr_put(mem_r32(mem_r32(kMenu) + 0x14), run);
     }

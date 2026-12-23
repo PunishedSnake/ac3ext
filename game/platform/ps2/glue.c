@@ -41,9 +41,6 @@ u32 mem_slow_read(u32 addr, u32 size) { (void)addr; (void)size; return 0; }
 void mem_slow_write(u32 addr, u32 value, u32 size) { (void)addr; (void)value; (void)size; }
 void mem_extend(void) {}
 
-/* Precise-projection side channel of the PC build; unused here. */
-struct gte_exact { float sx, sy, vz, vx, vy; _Bool ok; } g_gte_exact_fifo[3];
-
 /* Log lines go to the EE serial port (PCSX2's EE console, or an SIO cable)
  * and, on real hardware, to AC3LOG.TXT in the game folder (USB or host:).
  * The file is opened, appended to and closed for every line, so after a

@@ -4,7 +4,7 @@
  * dying light, the lens flare). Part of driver.c.
  */
 typedef u32 (*Producer)(u32, u32, u32, u32, u32, u32);
-static u32 *gte[2];                     /* g_gte_file: 32 data registers, 32 control */
+static u32 *view[2];                    /* what they draw through (logic/geom.h): 31 words, as the PS1 numbered its control registers */
 static u32 s_ot, s_packets, s_arg[6];
 enum { SCRATCH = 0x1F800000, WORK = SCRATCH + 28, RECORD = 0x801E8000 };
 #define WORLD rd(&game[0], 0x800BCE54u)
@@ -29,21 +29,21 @@ static void set_rotation(double pitch, double yaw, double roll)
 {
     s16 r[10];
     rotation(pitch, yaw, roll, r);
-    memcpy(&gte[0][32], r, sizeof r);
-    gte[0][36] = (u32)(s32)r[8];
+    memcpy(view[0], r, sizeof r);
+    view[0][4] = (u32)(s32)r[8];
 }
 /* a camera or an object before it: near (glows on the player's own aircraft) or anywhere */
 static void random_view(int near_by)
 {
     set_rotation(between(-3141, 3141) / 1000., between(-3141, 3141) / 1000., near_by ? 0 : between(-3141, 3141) / 1000.);
-    gte[0][37] = (u32)between(-1500, 1500); gte[0][38] = (u32)between(-1500, 1500); gte[0][39] = (u32)between(200, near_by ? 4000 : 24000);
-    gte[0][56] = gte[0][57] = 0;
-    gte[0][58] = (u32)between(120, 500);
-    gte[0][59] = (u32)between(-4096, 4096); gte[0][60] = (u32)between(0, 0x1400000);
-    gte[0][61] = 341; gte[0][62] = 256;
+    view[0][5] = (u32)between(-1500, 1500); view[0][6] = (u32)between(-1500, 1500); view[0][7] = (u32)between(200, near_by ? 4000 : 24000);
+    view[0][24] = view[0][25] = 0;
+    view[0][26] = (u32)between(120, 500);
+    view[0][27] = (u32)between(-4096, 4096); view[0][28] = (u32)between(0, 0x1400000);
+    view[0][29] = 341; view[0][30] = 256;
 }
-static void view_to_world(void) { for (u32 k = 0; k < 8; ++k) set32(WORLD + 76 + 4 * k, k < 5 ? gte[0][32 + k] : 0); }
-static void no_translation(void) { gte[0][37] = gte[0][38] = gte[0][39] = 0; }
+static void view_to_world(void) { for (u32 k = 0; k < 8; ++k) set32(WORLD + 76 + 4 * k, k < 5 ? view[0][k] : 0); }
+static void no_translation(void) { view[0][5] = view[0][6] = view[0][7] = 0; }
 
 /* the effects' context in the scratchpad: table, cursor, eye, its angles, focal length; the rest noise */
 static void context(void)
@@ -100,7 +100,7 @@ static void light(void)
     context();
     for (u32 k = 0; k < 41; ++k) set16(WORK + 0x24 + 2 * k, (s16)rd(&game[0], 0x800B7104u + 0x200 * (k & 31)));
     set32(WORK + 0x78, 0xE6000000u | (rnd() & 1));
-    for (u32 k = 0; k < 5; ++k) set32(WORK + 0x88 + 4 * k, gte[0][32 + k]);
+    for (u32 k = 0; k < 5; ++k) set32(WORK + 0x88 + 4 * k, view[0][k]);
     set16(RECORD, between(0, life)); set16(RECORD + 2, life); near_eye(RECORD + 4, 3000);
     set32(RECORD + 16, rnd()); set16(RECORD + 20, (s32)(rnd() % 3)); set16(RECORD + 22, between(1, 900));
     s_arg[0] = RECORD; s_arg[1] = WORK;
@@ -109,7 +109,7 @@ static void segment(void)
 {
     context();
     set16(RECORD, between(-4096, 4096)); set16(RECORD + 2, between(0, 3)); near_eye(RECORD + 4, 9000); near_eye(RECORD + 16, 9000);
-    for (u32 k = 0; k < 5; ++k) set32(WORK + 252 + 4 * k, gte[0][32 + k]);
+    for (u32 k = 0; k < 5; ++k) set32(WORK + 252 + 4 * k, view[0][k]);
     s_arg[0] = SCRATCH; s_arg[1] = WORK; s_arg[2] = RECORD;
 }
 static void debris(void)
@@ -118,7 +118,7 @@ static void debris(void)
     context();
     set16(RECORD, between(0, life - 1)); set16(RECORD + 2, life); near_eye(RECORD + 4, 1500);
     set16(RECORD + 22, (s32)rnd()); set16(RECORD + 24, (s32)((rnd() & 0x1F07) | 0x100)); set16(RECORD + 26, between(1, 900));
-    for (u32 k = 0; k < 5; ++k) set32(WORK + 4 * k, gte[0][32 + k]);
+    for (u32 k = 0; k < 5; ++k) set32(WORK + 4 * k, view[0][k]);
     s_arg[0] = RECORD; s_arg[1] = SCRATCH; s_arg[2] = WORK;
 }
 static void ground_mesh(void)
@@ -185,11 +185,12 @@ static int units_all(int rounds, const char *image)
     FILE *file = fopen(image, "rb");
     if (!file || fread(start, 1, RAM, file) != RAM) die("%s: not a 2 MB image", image);
     fclose(file);
-    for (int k = 0; k < 2; ++k) { gte[k] = sym(&game[k], "g_gte_file"); memcpy(game[k].ram, start, RAM); game[k].machine_init(); }
+    for (int k = 0; k < 2; ++k) { view[k] = view_of(&game[k]); memcpy(game[k].ram, start, RAM); game[k].machine_init(); }
     int bad = 0;
     for (size_t t = 0; t < sizeof units / sizeof units[0]; ++t) {
         long prims = 0;
         int drawn = 0, differ = 0;
+        s_fractions = s_depths = 0;
         Producer call[2];
         for (int k = 0; k < 2; ++k) *(void **)&call[k] = sym(&game[k], units[t].name);
         for (int r = 0; r < rounds && differ < 3; ++r) {
@@ -200,12 +201,12 @@ static int units_all(int rounds, const char *image)
             memset(s_arg, 0, sizeof s_arg);
             random_view(units[t].near_by);
             units[t].make();
-            memcpy(gte[1], gte[0], 64 * sizeof(u32));
+            memcpy(view[1], view[0], 31 * sizeof(u32));
             for (int k = 0; k < 2; ++k) {
                 game_is(k);
                 cur->n = 0;
                 cur->ac3->sp = 0x801FFE00u;
-                for (int g = 0; g < 5; ++g) cur->next_picture();     /* (its generations wrap long after the clearing) */
+                for (int g = 0; g < 5 && cur->next_picture; ++g) cur->next_picture();
                 display_picture_begin();
                 draw_world_open(s_ot);
                 if (sigsetjmp(s_crash, 1)) die("%s: signal %d in %s, round %d", units[t].name, s_signal, cur->name, r);
@@ -217,12 +218,17 @@ static int units_all(int rounds, const char *image)
             drawn += game[0].n > 0;
             const int at = first_difference();
             if (at >= 0) { printf("%s, round %d:\n", units[t].name, r); show_difference(at); }
-            const int registers = memcmp(gte[0], gte[1], 64 * sizeof(u32)) != 0;
-            if (registers) printf("%s, round %d: the GTE's registers differ after it\n", units[t].name, r);
+            /* (the view and the lights it leaves, for whoever draws next) */
+            int registers = 0;
+            for (int i = 0; i < 31; ++i) if ((i & 7) == 4 && i < 24 ? (s16)view[0][i] != (s16)view[1][i] : (i < 21 || i > 23) && view[0][i] != view[1][i]) {
+                if (!registers++) printf("%s, round %d: the view differs after it:", units[t].name, r);
+                printf(" %d: %08X %08X", i, view[0][i], view[1][i]);
+            }
+            if (registers) printf("\n");
             differ += at >= 0 || registers;
         }
         if (differ || !drawn) { ++bad; printf("%s: %s\n", units[t].name, differ ? "DIFFERENT" : "nothing drawn"); }
-        else printf("%-28s the same, %ld primitives in %d of %d calls\n", units[t].name, prims, drawn, rounds);
+        else printf("%-28s the same, %ld primitives in %d of %d calls, %ld places in the pixel and %ld depths differ\n", units[t].name, prims, drawn, rounds, s_fractions, s_depths);
     }
     return bad;
 }

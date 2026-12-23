@@ -518,7 +518,7 @@
 *(.text.ratan2_lib)
 *(.text.tv_tile)
 *(.text.offset.1)
-*(.text.rot_matrix_yxz_gte)
+*(.text.rot_matrix_yxz_fast)
 *(.text.clear_axes.0.constprop.0)
 *(.text.clear_bits)
 *(.text.horizon_flat_band)

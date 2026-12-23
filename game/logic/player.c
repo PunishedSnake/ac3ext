@@ -327,13 +327,7 @@ void relative_state(u32 obj, u32 a, u32 me, u32 b, u32 out)
     for (u32 k = 0; k < 3; ++k) mem_w16(va + 2 * k, ((u32)(mem_r32s(a + 4 * k) >> 6)));
     for (u32 k = 0; k < 3; ++k) mem_w16(vb + 2 * k, ((u32)(mem_r32s(b + 4 * k) >> 6)));
     void turn(u32 mat, u32 v, u32 o) {
-        for (u32 r = 0; r < 5; ++r) gte_ctc2(r, mem_r32(mat + 4 * r));
-        gte_mtc2(0, mem_r32(v));
-        gte_mtc2(1, mem_r32(v + 4));
-        gte_op(0x486012);
-        mem_w32(o, gte_mfc2(25));
-        mem_w32(o + 4, gte_mfc2(26));
-        mem_w32(o + 8, gte_mfc2(27));
+        v3_long_put(o, turned_at(mat, v));
     }
     turn(m1, va, ra);
     turn(m2, vb, rb);
@@ -887,13 +881,7 @@ void player_attitude_update(u32 e, u32 st)
         rot_matrix_yxz_t(e + 0x18, rt);
         rot_matrix_yxz(st + 0x40, r2);
         mul_matrix(rt, r2);
-        for (u32 r = 0; r < 5; ++r) gte_ctc2(r, mem_r32(rt + 4 * r));
-        gte_mtc2(0, mem_r32(off));
-        gte_mtc2(1, mem_r32(off + 4));
-        gte_op(0x486012);
-        mem_w32(v, gte_mfc2(25));
-        mem_w32(v + 4, gte_mfc2(26));
-        mem_w32(v + 8, gte_mfc2(27));
+        v3_long_put(v, turned_at(rt, off));
         mem_w16(st + 0x38, ((u32)(ratan2(-mem_r32s(v + 4), mem_r32s(v + 8)))));
         mem_w16(st + 0x3A, ((u32)(ratan2(mem_r32s(v), mem_r32s(v + 8)))));
         mem_w16(st + 0x3C, 0);
@@ -1136,14 +1124,9 @@ void runway_start(u32 e, u32 st, u32 ctl, u32 surf, u32 where, u32 short_field)
     mem_w16(v + 2, 0);
     mem_w16(v + 4, 0x1000);
     rot_matrix_yxz(e + 0x18, rot);
-    for (u32 r = 0; r < 5; ++r) gte_ctc2(r, mem_r32(rot + 4 * r));
+    geom_rot_at(rot);
     void turn(void) {
-        gte_mtc2(0, mem_r32(v));
-        gte_mtc2(1, mem_r32(v + 4));
-        gte_op(0x486012);
-        mem_w32(out, gte_mfc2(25));
-        mem_w32(out + 4, gte_mfc2(26));
-        mem_w32(out + 8, gte_mfc2(27));
+    v3_long_put(out, in_view(v3_at(v)));
     }
     turn();
     for (u32 k = 0; k < 12; k += 4) mem_w32(out + k, mem_r32(out + k) << 5);
@@ -1205,13 +1188,7 @@ bool catapult(u32 e, u32 st, u32 ctl, u32 surf, u32 where, u32 strong)
         mem_w16(v + 2, 0);
         mem_w16(v + 4, push);
         rot_matrix_yxz(e + 0x18, rot);
-        for (u32 r = 0; r < 5; ++r) gte_ctc2(r, mem_r32(rot + 4 * r));
-        gte_mtc2(0, mem_r32(v));
-        gte_mtc2(1, mem_r32(v + 4));
-        gte_op(0x486012);
-        mem_w32(out, gte_mfc2(25));
-        mem_w32(out + 4, gte_mfc2(26));
-        mem_w32(out + 8, gte_mfc2(27));
+        v3_long_put(out, turned_at(rot, v));
         mem_w32(e + 0x38, mem_r32(e + 0x38) + mem_r32(out));
         mem_w32(e + 0x3C, mem_r32(e + 0x3C) + mem_r32(out + 4));
         mem_w32(e + 0x40, mem_r32(e + 0x40) + mem_r32(out + 8));
@@ -1368,14 +1345,9 @@ void formation_hold(u32 e, u32 st, u32 surf, u32 tanker)
     mem_w16(v, ((u32)(mem_r32s(tanker + 4) >> 6)));
     mem_w16(v + 2, ((u32)(mem_r32s(tanker + 8) >> 6)));
     mem_w16(v + 4, ((u32)((mem_r32s(tanker + 12) - 0x64000) >> 6)));
-    for (u32 r = 0; r < 5; ++r) gte_ctc2(r, mem_r32(rot + 4 * r));
+    geom_rot_at(rot);
     void turn(void) {
-        gte_mtc2(0, mem_r32(v));
-        gte_mtc2(1, mem_r32(v + 4));
-        gte_op(0x486012);
-        mem_w32(out, gte_mfc2(25));
-        mem_w32(out + 4, gte_mfc2(26));
-        mem_w32(out + 8, gte_mfc2(27));
+    v3_long_put(out, in_view(v3_at(v)));
     }
     turn();
     mem_w32(e + 8, mem_r32(t + 8) + (mem_r32(out) << 6));
@@ -1797,13 +1769,7 @@ void sim_step1(void)
         mem_w16(v, ((u32)((mem_r32s(e + 8) - mem_r32s(c)) >> 12)));
         mem_w16(v + 2, ((u32)((mem_r32s(e + 12) - mem_r32s(c + 4)) >> 12)));
         mem_w16(v + 4, ((u32)((mem_r32s(e + 16) - mem_r32s(c + 8)) >> 12)));
-        for (u32 r = 0; r < 5; ++r) gte_ctc2(r, mem_r32(rot + 4 * r));
-        gte_mtc2(0, mem_r32(v));
-        gte_mtc2(1, mem_r32(v + 4));
-        gte_op(0x486012);
-        mem_w32(out, gte_mfc2(25));
-        mem_w32(out + 4, gte_mfc2(26));
-        mem_w32(out + 8, gte_mfc2(27));
+        v3_long_put(out, turned_at(rot, v));
         const u32 a = approach();
         mem_w32(a + 0x1C, mem_r32(out) << 12);
         mem_w32(a + 0x20, mem_r32(out + 4) << 12);

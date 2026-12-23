@@ -94,9 +94,9 @@ u32 o2_panel_lighting(void)
         mem_w16(world + kLightMatrix + 2 * component, 0);
     for (u32 channel = 0; channel < 3; ++channel) mem_w32(world + kBackColour + 4 * channel, 84);
     for (u32 component = 0; component < 3; ++component) mem_w16(angles + 2 * component, 0);
-    rot_matrix_yxz_gte(angles, rotation);
+    rot_matrix_yxz_fast(angles, rotation);
     apply_matrix_sv(rotation, vector, world + kLightMatrix);
     for (u32 component = 0; component < 3; ++component) mem_w16(angles + 2 * component, 0);
-    rot_matrix_yxz_gte(angles, rotation);
+    rot_matrix_yxz_fast(angles, rotation);
     return apply_matrix_sv(rotation, vector, world + kLightMatrix + 6);
 }

@@ -25,11 +25,11 @@ void hud_compass(u32 hud)
     mem_w16(K_SCALE_SCRATCH + 2, ((u32)(height)));
     mem_w16(K_SCALE_SCRATCH, 0); mem_w16(K_SCALE_SCRATCH + 4, 2048);
     rot_trans_pers(K_SCALE_SCRATCH, K_SCALE_SCRATCH + 36, fog, flag);
-    /* A corner behind the eye or past the GTE's range has no place on the
+    /* A corner behind the eye or past the projection's range has no place on the
      * screen, only the edge its numbers stopped at. The game kept that as
      * the next line's start: a line across the whole picture, which the
      * PS1's GPU did not draw because it was longer than 1023 pixels. In 16:9
-     * the GTE's X is squeezed and it was not: the green line through the
+     * the projection's X is squeezed and it was not: the green line through the
      * compass when the cockpit's nose left the horizon. */
     bool from = mem_r32s(flag) >= 0;
     for (u32 heading = 512; heading <= 16384; heading += 512) {
@@ -53,45 +53,27 @@ void hud_compass(u32 hud)
 /* 800657B0 */
 static void hud_compass_label(u32 hud, u32 heading)
 {
-    
-    GUEST_FRAME(frame, 0x80);
     const u32 angle = heading & 0x3FFFu;
     if (angle & 0x7FFu) return;
-    const bool diagonal = (angle & 0x800u) != 0;
+    const bool diagonal = (angle & 0x800u) != 0;        /* (two letters, side by side) */
     const u32 width = diagonal ? 192u : 128u;
-    const u32 left = (angle - width) & 0x3FFFu, right = (angle + width) & 0x3FFFu;
-    const s32 leftX = mem_r16s(G_SIN_COS + 2 * left) >> 3, leftZ = mem_r16s(G_SIN_COS + 2 * (left + 0x1000)) >> 3;
-    const s32 rightX = mem_r16s(G_SIN_COS + 2 * right) >> 3, rightZ = mem_r16s(G_SIN_COS + 2 * (right + 0x1000)) >> 3;
-    const s32 centerX = diagonal ? mem_r16s(G_SIN_COS + 2 * angle) >> 3 : rightX;
-    const s32 centerZ = diagonal ? mem_r16s(G_SIN_COS + 2 * (angle + 0x1000)) >> 3 : rightZ;
     const u32 pitch = (0u - ((u32)(mem_r16s(mem_r32(hud + 8))))) & 0x3FFFu;
-    const s32 bottom = (3 * (mem_r16s(G_SIN_COS + 2 * pitch) >> 2)) >> 2;
-    const s32 top = bottom - (diagonal ? 144 : 196);
-    const u32 vertices = FRAME_AT(frame, 0x20), screens = FRAME_AT(frame, 0x50), fog = FRAME_AT(frame, 0x68), flag = FRAME_AT(frame, 0x6C);
-    const s32 xs[6] = {leftX, centerX, diagonal ? rightX : leftX, diagonal ? leftX : rightX, centerX, rightX};
-    const s32 zs[6] = {leftZ, centerZ, diagonal ? rightZ : leftZ, diagonal ? leftZ : rightZ, centerZ, rightZ};
-    const u32 vertexCount = diagonal ? 6u : 4u;
-    for (u32 i = 0; i < vertexCount; ++i) {
-        mem_w16(vertices + 8 * i, ((u32)(xs[i])));
-        mem_w16(vertices + 8 * i + 4, ((u32)(zs[i])));
+    const s32 bottom = (3 * (mem_r16s(G_SIN_COS + 2 * pitch) >> 2)) >> 2, top = bottom - (diagonal ? 144 : 196);
+    /* the letters' edges, left to right, above and below */
+    const u32 edges = diagonal ? 3 : 2, step = diagonal ? width : 2 * width;
+    Spot above[3], below[3];
+    for (u32 i = 0; i < edges; ++i) {
+        const u32 to = (angle - width + step * i) & 0x3FFFu;
+        const s32 x = mem_r16s(G_SIN_COS + 2 * to) >> 3, z = mem_r16s(G_SIN_COS + 2 * (to + 0x1000)) >> 3;
+        geom_project(&above[i], v3(x, (s16)top, z));
+        geom_project(&below[i], v3(x, (s16)bottom, z));
     }
-    for (u32 i = 0; i < vertexCount; ++i)
-        mem_w16(vertices + 8 * i + 2, ((u32)(i < (diagonal ? 3u : 2u) ? top : bottom)));
-    void projectThree(u32 first) {
-        mem_w32(FRAME_AT(frame, 0x10), screens + 4 * (first + 1));
-        mem_w32(FRAME_AT(frame, 0x14), screens + 4 * (first + 2));
-        mem_w32(FRAME_AT(frame, 0x18), fog); mem_w32(FRAME_AT(frame, 0x1C), flag);
-        rot_trans_pers3(vertices + 8 * first, vertices + 8 * (first + 1), vertices + 8 * (first + 2), screens + 4 * first, screens + 4 * (first + 1), screens + 4 * (first + 2), fog, flag);
-    }
-    projectThree(0);
-    if (diagonal) projectThree(3);
-    else rot_trans_pers(vertices + 24, screens + 12, fog, flag);
     const u32 rgb = hud_dim(hud_rgb_at(HUD_COLOR + 3), 2);
-    for (u32 letter = 0; letter < (diagonal ? 2u : 1u); ++letter) {
+    for (u32 letter = 0; letter < edges - 1; ++letter) {
         const u32 glyph = K_GLYPH_WIDTHS + 2 * mem_r8(K_COMPASS_LETTERS + 2 * (angle >> 11) + letter);
-        const u32 l = mem_r8(glyph), r = l + mem_r8(glyph + 1), row = diagonal ? 3 : 2;
+        const u32 l = mem_r8(glyph), r = l + mem_r8(glyph + 1);
         GsPoly *q = hud_image(rgb, HUD_CLUT, 54, hud_uv(l, 40), hud_uv(r, 40), hud_uv(l, 50), hud_uv(r, 50));
-        dr_xy4(q, mem_r32(screens + 4 * letter), mem_r32(screens + 4 * (letter + 1)), mem_r32(screens + 4 * (letter + row)), mem_r32(screens + 4 * (letter + row + 1)));
+        dr_at4(q, NOTE_FRACTIONS, corner_at(&above[letter], 0), corner_at(&above[letter + 1], 0), corner_at(&below[letter], 0), corner_at(&below[letter + 1], 0));
         marker_keep(g_markers.letter, &g_markers.letters, AC3_COUNT(g_markers.letter));
     }
 }

@@ -233,11 +233,10 @@ u32 o2_hangar_draw(u32 p)
     
     GUEST_FRAME(f, 0x20);
     const u32 h = mem_r32(K_H);
-    gte_ctc2(24, 0xA00000);
-    gte_ctc2(25, 0xF00000);
-    gte_ctc2(26, 250);
-    gte_ctc2(27, ((u32)(-11184)));
-    gte_ctc2(28, 0x1555000);
+    set_geom_offset(160, 240);
+    geom.h = 250;
+    geom.dqa = -11184;
+    geom.dqb = 0x1555000;
     const u32 e1 = mem_r32(h + 0x14), e2 = mem_r32(h + 0x18);
     if (e1) p = o2_hangar_flight(h, G_SCRATCH, p);
     if (e2) p = o2_hangar_stars_draw(h, G_SCRATCH, p);

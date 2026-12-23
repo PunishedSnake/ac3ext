@@ -1,7 +1,7 @@
 /*
  * platform/ps2/settings_store.c - the Re-Sublimation settings on the PS2:
  * AC3EXT.CFG in the game folder, and the switches of the GS backend and the
- * GTE that the settings drive.
+ * projection that the settings drive.
  *
  * AC3EXT.CFG holds "key=value" lines (logic/settings.c lists the keys). It is
  * read once at boot and rewritten whenever the settings pages close with a
@@ -18,7 +18,6 @@ int card_store_read_settings(char *out, u32 max);
 int card_store_write_settings(const char *text, u32 size);
 void rt_log(const char *fmt, ...);
 
-extern int gte_subpixel_on, gte_note_on, gte_fast_on;   /* platform/gte */
 extern int g_gs_depth, g_gs_zbuffer, g_gs_hires, g_gs_perspective, g_gs_dither, g_gs_output, g_gs_wide, g_gs_filter;                     /* runtime/src/gs */
 
 #define CFG_NAME "AC3EXT.CFG"
@@ -74,9 +73,6 @@ void platform_settings_save(void)
 
 void platform_settings_apply(void)
 {
-    gte_subpixel_on = 1;
-    gte_note_on = 1;
-    gte_fast_on = 1;
     g_gs_hires = g_setting[SET_HIRES];
     g_gs_zbuffer = g_setting[SET_ZBUFFER];
     g_gs_perspective = g_setting[SET_PERSPECTIVE];
@@ -92,8 +88,8 @@ void platform_settings_apply(void)
     { extern int g_gs_drawpath; g_gs_drawpath = g_setting[SET_DRAWPATH]; }   /* (debug overlay, gs_core.c) */
     /* A/B the same ELF, without changing user-facing quality settings. */
     extern int g_detail_context_cache, g_vu_wide_groups, g_vu_join_local;
-    extern int g_near_wide, g_detail_wide, g_detail_neutral, g_vu_material_delta, g_light_list_cache;
-    extern int g_land_topology, g_mip_lanes, g_compact_spans, g_land_rules, g_mip_stable, g_own_depth, g_land_banks, g_second_vu, g_mip_shared, g_material_tables;
+    extern int g_near_wide, g_detail_wide, g_detail_neutral, g_vu_material_delta;
+    extern int g_land_topology, g_mip_lanes, g_compact_spans, g_land_rules, g_mip_stable, g_land_banks, g_second_vu, g_mip_shared, g_material_tables;
     const int recovery = g_setting[SET_RENDER_RECOVERY];
     extern int g_land_recovery, g_texture_recovery;
     extern int g_vu_remap;
@@ -109,17 +105,14 @@ void platform_settings_apply(void)
      * and patches, 64 the mip lanes, both as at cd731a4) */
     g_land_rules = !(native & 32);
     g_mip_stable = !(native & 64);
-    /* (128, 256: as at 214310b: 128 depths of staged polygons by screen
-     * position and the water's far patches behind the land, 256 the far
-     * land's banks; 512 the terrain's second view on the EE; 2048 a set of mip levels for each page
+    /* (256: as at 214310b: the far land's banks; 512 the terrain's second view on the EE; 2048 a set of mip levels for each page
      * and palette; 4096 each terrain model's materials numbered on its own;
      * 32768 the ground around the camera cut up by the EE, vu1_clip.vsm;
      * 65536 each packet waits for the one before it and for the blank,
-     * gs_core.c; 262144 the fog's palettes copied, gs_fogpal.c; 524288 clouds and flecks as polygons, gs_polygon.c;
+     * gs_core.c; 262144 the fog's palettes copied, gs_fogpal.c;
      * 1048576 the near ground band by band, gpu_hooks.c; 4194304 VU1's tiles
      * by fade first, then by table, far_vu.h;
      * 8388608 the GS packets through the data cache, gs_core.c) */
-    { extern int gte_own_depth; g_own_depth = gte_own_depth = !(native & 128); }
     g_land_banks = !(native & 256);
     g_second_vu = !(native & 512);
     g_mip_shared = !(native & 2048);
@@ -127,7 +120,6 @@ void platform_settings_apply(void)
     { extern int g_near_clip; g_near_clip = !(native & 32768); }
     { extern int g_packet_queue; g_packet_queue = !(native & 65536); }
     { extern int g_fog_palettes; g_fog_palettes = !(native & 262144); }
-    { extern int g_world_quads_on; g_world_quads_on = !(native & 524288); }
     { extern int g_near_at_once; g_near_at_once = !(native & 1048576); }
     { extern int g_vu_table_order; g_vu_table_order = !(native & 4194304); }
     { extern int g_packet_window; g_packet_window = !(native & 8388608); }
@@ -141,7 +133,6 @@ void platform_settings_apply(void)
     g_detail_wide = !!(batch & 8);
     g_detail_neutral = !!(batch & 16);
     g_vu_material_delta = !!(batch & 32);
-    g_light_list_cache = !!(batch & 64);
     rt_log("settings: render_batch %d smooth_sky %d ground_detail %d precision %d dither %d\n",
            batch, g_setting[SET_SMOOTH_SKY], g_setting[SET_GROUND_DETAIL],
            g_setting[SET_PRECISION], g_setting[SET_DITHER]);

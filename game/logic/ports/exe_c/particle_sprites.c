@@ -23,9 +23,6 @@
 static u32 signed_word(s32 value)
 { return ((u32)(value)); }
 
-static u32 packed(s32 x, s32 y)
-{ return (signed_word(x) & 0xFFFFu) | (signed_word(y) << 16); }
-
 static void atlas_frame(GsPoly *q, s32 index, s32 size)
 {
     const u32 shift = size < 17 ? 1u : 0u;
@@ -43,6 +40,8 @@ static u32 link_sprite(u32 context, u32 sample, u32 run)
     return mem_r32(context + K_PACKETS);
 }
 
+extern u8 g_particle_frac;     /* (particle_projection.c) */
+
 /* 8008591C */
 static void particle_quad(u32 context, GsPoly *q)
 {
@@ -55,22 +54,18 @@ static void particle_quad(u32 context, GsPoly *q)
         if (angle != mem_r32(context + K_CACHED_ANGLE)) {
             const u32 sineCosine = mem_r32(K_ANGLES + 4 * angle);
             mem_w32(context + K_CACHED_ANGLE, angle);
-            const u32 cosine = sineCosine >> 16;
-            gte_ctc2(0, cosine | ((0u - sineCosine) << 16));
-            gte_ctc2(2, cosine); gte_ctc2(1, sineCosine << 16);
-            gte_ctc2(3, 0); gte_ctc2(4, 4096);
+            geom_turn((s16)sineCosine, (s32)sineCosine >> 16);
         }
         if (offset) {
-            gte_mtc2(0, offset); gte_op(0x486012u);
-            centerX = wrap_add(centerX, ((s32)(gte_mfc2(25))));
-            centerY = wrap_add(centerY, ((s32)(gte_mfc2(26))));
+            const V3 by = in_view(v3((s16)offset, (s32)offset >> 16, 0));
+            centerX = wrap_add(centerX, by.x);
+            centerY = wrap_add(centerY, by.y);
         }
         const s32 halfWidth = mem_r16(context + K_WIDTH) >> 1;
         const s32 height = mem_r16s(context + K_HEIGHT);
-        gte_mtc2(0, packed(halfWidth, height >> 1)); gte_op(0x486012u);
-        upperX = ((s32)(gte_mfc2(25))); upperY = ((s32)(gte_mfc2(26)));
-        gte_mtc2(0, packed(halfWidth, -((height + 1) >> 1))); gte_op(0x486012u);
-        lowerX = ((s32)(gte_mfc2(25))); lowerY = ((s32)(gte_mfc2(26)));
+        const V3 upper = in_view(v3(halfWidth, height >> 1, 0)), lower = in_view(v3(halfWidth, -((height + 1) >> 1), 0));
+        upperX = upper.x; upperY = upper.y;
+        lowerX = lower.x; lowerY = lower.y;
     } else {
         centerX += mem_r16s(context + K_OFFSET); centerY += mem_r16s(context + K_OFFSET + 2);
         upperX = lowerX = mem_r16s(context + K_WIDTH) >> 1;
@@ -79,10 +74,7 @@ static void particle_quad(u32 context, GsPoly *q)
     }
     dr_xy4(q, dr_pt(wrap_sub(centerX, upperX), wrap_sub(centerY, upperY)), dr_pt(wrap_add(centerX, lowerX), wrap_add(centerY, lowerY)),
            dr_pt(wrap_sub(centerX, lowerX), wrap_sub(centerY, lowerY)), dr_pt(wrap_add(centerX, upperX), wrap_add(centerY, upperY)));
-    if (gte_fast_on) {   /* native: whole-pixel offsets from the projected centre share its fraction */
-        const u16 f = (u16)gte_value_frac(mem_r32(context + K_CENTER));
-        if (f) { const u16 fr[4] = { f, f, f, f }; dr_notes(q, fr, NULL, NOTE_DEPTH_ENTRY); }
-    }
+    dr_fine(q, g_particle_frac);
 }
 
 /* 80085A94 */
@@ -114,17 +106,13 @@ u32 particle_growing_puff(u32 context, u32 sample, u32 particle)
     const s32 progress = age * 4096 / (lifetime ? lifetime : 1);
     const u32 variant = mem_r32(context + K_VARIANT);
     const s32 size = mem_r16s(sample + 6);
-    gte_mtc2(25, 6); gte_mtc2(9, 10); gte_mtc2(8, signed_word(progress)); gte_mtc2(26, signed_word(size));
-    gte_mtc2(10, signed_word(variant ? 2 * size : size));
     mem_w32(context + K_ANGLE, mem_r32(context + K_ANGLE) + (signed_word(age) << ((variant + 5) & 31u)));
-    gte_op(0x1A8003Eu);
-    gte_ctc2(21, 60); gte_ctc2(22, 60); gte_ctc2(23, 60); gte_mtc2(6, 0x2E535353u);
-    const s32 grownSize = ((s32)(gte_mfc2(26))), index = ((s32)(gte_mfc2(25)));
+    geom_far(60, 60, 60);
+    const s32 grownSize = size + ((s16)(variant ? 2 * size : size) * (s16)progress >> 12), index = 6 + (10 * (s16)progress >> 12);
     mem_w16(context + K_HEIGHT, grownSize); mem_w16(context + K_WIDTH, grownSize);
-    gte_op(0x780010u);
     const u32 blend = mem_r32(context + K_BLEND), run = gr_pos();
     if (grownSize < 8) mem_w32(context + K_ANGLE, 0);
-    GsPoly *q = dr_poly(gte_mfc2(22));
+    GsPoly *q = dr_poly(hazed(0x2E535353u, (s16)progress));
     atlas_frame(q, index, grownSize);
     q->clut = 0x40D6u;
     q->tpage = (blend & 1u) ? 0x37u : 0x17u | ((blend & 3u) << 5);
@@ -171,12 +159,9 @@ u32 particle_pulse(u32 context, u32 sample, u32 particle)
     const s32 cosine = mem_r16s(K_ANGLES + 2 + ((lookup << 1) & 0x3FFCu));
     const s32 envelope = progress < 2048 ? 4096 - cosine : cosine;
     const u32 color = mem_r32(context + K_COLOR);
-    gte_mtc2(8, signed_word(4608 - (envelope >> 1))); gte_mtc2(6, color);
-    gte_ctc2(21, (color & 255u) << 2); gte_ctc2(22, ((color >> 8) & 255u) << 2);
-    gte_ctc2(23, (color >> 14) & 0x3FCu);
+    geom_far((s32)(color & 255u) << 2, (s32)(color >> 8 & 255u) << 2, (s32)(color >> 14 & 0x3FCu));
     const s32 size = mem_r16s(sample + 6);
     const s32 width = progress < 2048 ? wrap_mul(size, wrap_add(progress, 682)) / 2730 : size;
-    gte_op(0x780010u);
     s32 scaledHeight = wrap_mul(size, envelope + 682);
     if (scaledHeight < 0) scaledHeight = wrap_add(scaledHeight, 4095);
     const s32 height = scaledHeight >> 12;
@@ -189,7 +174,7 @@ u32 particle_pulse(u32 context, u32 sample, u32 particle)
     const bool mirrored = mem_r16s(context + 32) == 0;
     const u32 from = (u8)(mirrored ? right : left), to = (u8)(mirrored ? left : right), bottom = ((64u >> shift) - 1) << 8;
     const u32 run = gr_pos();
-    GsPoly *q = dr_poly(gte_mfc2(22));
+    GsPoly *q = dr_poly(hazed(color, (s16)(4608 - (envelope >> 1))));
     dr_tex(q, 0x40D60000u | from, 0x00370000u | to, bottom | from, bottom | to);
     particle_quad(context, q);
     return link_sprite(context, sample, run);

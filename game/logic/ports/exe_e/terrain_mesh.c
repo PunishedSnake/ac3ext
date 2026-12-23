@@ -16,7 +16,7 @@ u32 draw_terrain_mesh(u32 terrain, u32 ot, u32 first)
     mem_w16(kWork + 40, 0x4ED6); mem_w16(kWork + 42, 57);
     const u32 polygons = gr_pos();
     const u32 world = mem_r32(G_WORLD);
-    for (u32 reg = 0; reg < 8; ++reg) gte_ctc2(reg, mem_r32(world + 76 + 4 * reg));
+    geom_view_at(world + 76);
     mem_w16(kWork + 36, mem_r32(terrain + 72) + mem_r32(terrain + 56));
     mem_w16(kWork + 38, mem_r32(terrain + 76) + mem_r32(terrain + 60));
     mem_w32(kWork + 20, mem_r32(terrain + 88)); mem_w32(kWork + 24, mem_r32(terrain + 92));
@@ -25,11 +25,9 @@ u32 draw_terrain_mesh(u32 terrain, u32 ot, u32 first)
     const u32 camera_y = mem_r32(terrain + 4);
     mem_w16(kHeights, 0u - 3072 - camera_y); mem_w16(kHeights + 2, 0u - 2816 - camera_y);
     mem_w16(kHeights + 4, 0u - 2048 - camera_y);
-    gte_ctc2(21, 3152); gte_ctc2(22, 3200); gte_ctc2(23, 2656); gte_mtc2(6, 0x3C729081u);
-    for (u32 shade = 0; shade < 15; ++shade) {
-        gte_mtc2(8, 273 * shade); gte_op(0x780010u); mem_w32(kColours + 4 * shade, gte_mfc2(22));
-    }
-    gte_ctc2(21, 464); gte_ctc2(22, 912); gte_ctc2(23, 528);
+    geom_far(3152, 3200, 2656);
+    for (u32 shade = 0; shade < 15; ++shade) mem_w32(kColours + 4 * shade, hazed(0x3C729081u, (s32)(273 * shade)));
+    geom_far(464, 912, 528);
     mem_w32(kWork + 28, 0);
     u32 boundary(s32 cell, s32 start) {
         if (cell == start) return 0x00010002u;
@@ -44,14 +42,15 @@ u32 draw_terrain_mesh(u32 terrain, u32 ot, u32 first)
     }
     s32 project(u32 out, u32 xy_field, u32 z_field, s32 column, u32 side, u32 kind) {
         const u32 xy = mem_r32(xy_field), z = mem_r32(z_field);
-        gte_mtc2(0, xy); gte_mtc2(1, z); gte_op(0x180001u);
+        Spot at;
+        geom_project(&at, v3((s16)xy, (s32)xy >> 16, (s16)z));
         mem_w32(out, xy); mem_w16(out + 4, z);
-        const u32 colour = colour_for(column, side, kind), flags = gte_cfc2(31);
-        const s32 depth = ((s32)(gte_mfc2(19)));
-        mem_w32(out + 8, gte_mfc2(14)); mem_w16(out + 16, depth); gte_mtc2(6, colour);
-        if (flags & 0x7E01E000u) { mem_w16(out + 6, 0xFFFF); mem_w32(out + 12, colour); }
-        else { gte_op(0x780010u); mem_w16(out + 6, screen_outcode(out + 8)); mem_w32(out + 12, gte_mfc2(22)); }
-        return depth;
+        const u32 colour = colour_for(column, side, kind);
+        mem_w32(out + 8, at.xy); mem_w16(out + 16, at.z);
+        *corner_beside(out) = corner_at(&at, 0);
+        if (at.past & (PAST_SUMS | PAST_LOW | PAST_HIGH | PAST_SCREEN_X | PAST_SCREEN_Y)) { mem_w16(out + 6, 0xFFFF); mem_w32(out + 12, colour); }
+        else { mem_w16(out + 6, screen_outcode(out + 8)); mem_w32(out + 12, hazed(colour, at.fog)); }
+        return at.z;
     }
     const s32 row_count = ((s32)(mem_r32(kWork + 24)));
     s32 row = mem_r16s(kWork + 38);
@@ -120,11 +119,9 @@ u32 draw_terrain_mesh(u32 terrain, u32 ot, u32 first)
                 bool accepted = ((u32)(farthest - 121)) < 0x777Fu && !(ca & cb & cc & cd);
                 s32 combined = ((s16)(ca | cb | cc | cd));
                 if (accepted && combined >= 0) {
-                    gte_mtc2(15, mem_r32(right + 8)); gte_mtc2(15, mem_r32(left + 48)); gte_op(0x1400006u);
-                    const s32 back = ((s32)(gte_mfc2(24))); accepted = back < 0;
+                    const s32 back = screen_area(mem_r32(right + 48), mem_r32(right + 8), mem_r32(left + 48)); accepted = back < 0;
                     if (accepted) {
-                        gte_mtc2(12, mem_r32(left + 8)); gte_op(0x1400006u);
-                        const s32 front = ((s32)(gte_mfc2(24))); accepted = front > 0;
+                        const s32 front = screen_area(mem_r32(left + 8), mem_r32(right + 8), mem_r32(left + 48)); accepted = front > 0;
                         const s32 area = wrap_sub(front, back);
                         if (accepted && area >= 1025 && ((wrap_mul(area, farthest - combined) >> 16) >= 513 ||
                             (combined > 0 && quad_exceeds_gpu_span(mem_r32(kVertices + 8), mem_r32(kVertices + 28), mem_r32(kVertices + 48), mem_r32(kVertices + 68))))) combined = -1;
@@ -139,8 +136,9 @@ u32 draw_terrain_mesh(u32 terrain, u32 ot, u32 first)
                         subdivide_terrain_quad(kCorners, kWork + 332, kWork, 4);
                     } else {
                         GsPoly *q = dr_poly(mem_r32(points[0] + 12));
+                        q->notes = NOTE_FRACTIONS | NOTE_PERSPECTIVE;
                         for (u32 corner = 0; corner < 4; ++corner) {
-                            q->xy[corner] = mem_r32(points[corner] + 8);
+                            dr_corner(q, corner, *corner_beside(points[corner]));
                             q->rgb[corner] = mem_r32(points[corner] + 12) & 0xFFFFFFu;
                         }
                         dr_tex(q, 0x4ED68000u, 0x0039803Fu, 0xBF00u, 0xBF3Fu);

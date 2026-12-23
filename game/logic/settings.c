@@ -140,7 +140,7 @@ int settings_format(char *buf, int size)
 
 void settings_apply(void)
 {
-    gte_widescreen_on = g_setting[SET_WIDESCREEN];
+    g_widescreen = g_setting[SET_WIDESCREEN];
     g_terrain_fade = g_setting[SET_TERRAIN_FADE];
     g_view_distance = g_setting[SET_VIEW_DISTANCE];
     platform_settings_apply();

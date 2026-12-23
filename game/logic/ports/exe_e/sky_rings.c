@@ -16,24 +16,22 @@ u32 draw_sky_rings(void)
     rot_matrix_yxz(kCentre, G_SCRATCH + 36);
     const u32 world = mem_r32(G_WORLD);
     mul_matrix0(world + 108, G_SCRATCH + 36, G_SCRATCH + 68);
-    for (u32 reg = 0; reg < 5; ++reg) gte_ctc2(8 + reg, mem_r32(G_SCRATCH + 68 + 4 * reg));
+    matrix_at(geom.light, G_SCRATCH + 68);
     set_mul_matrix(world + 76, G_SCRATCH + 36);
-    for (u32 reg = 5; reg < 8; ++reg) gte_ctc2(reg, 0);
-    gte_ctc2(13, 768); gte_ctc2(14, 896); gte_ctc2(15, 1536);
-    gte_ctc2(16, 4096); gte_ctc2(17, 0x10000000u); gte_ctc2(18, 0);
-    gte_ctc2(19, 4096); gte_ctc2(20, 0);
-    gte_mtc2(6, 0x34838383u); gte_mtc2(0, 0); gte_mtc2(1, 3072);
-    gte_op(0x180001u);
+    geom_move(0, 0, 0);
+    geom_back(768, 896, 1536);
+    geom_one_light(4096);
+    Spot centre;
+    geom_project(&centre, v3(0, 0, 3072));
     for (u32 vertex = 0; vertex < 24; ++vertex)
         mem_w32(kPoints + 4 * vertex, mem_r32(0x800B7104u + 4 * ((vertex * 4096) / 24)));
-    if (((s32)(gte_cfc2(31))) >= 0) {
-        mem_w32(kCentre + kScreen, gte_mfc2(14));
-        gte_mtc2(0, 0); gte_mtc2(1, ((u32)(-4096))); gte_op(0x108041Bu);
+    if (spot_ok(&centre)) {
+        mem_w32(kCentre + kScreen, centre.xy);
         mem_w32(kCentre + kCode, screen_outcode(kCentre + kScreen));
-        mem_w32(kCentre + 8, gte_mfc2(22));
+        mem_w32(kCentre + 8, lit(0x34838383u, v3(0, 0, -4096)));
     } else mem_w32(kCentre + kCode, 0xFFFFFFFFu);
-    gte_mtc2(6, 0x3C838383u);
-    sky_ring_project(kRingA, kPoints, 1);
+    u32 colour = 0x3C838383u;
+    sky_ring_project(kRingA, kPoints, 1, colour);
 
     typedef struct TextureTile {
     u32 u, v;
@@ -63,18 +61,18 @@ u32 draw_sky_rings(void)
             const TextureTile tile = tile_for(a, b);
             GsPoly *q = dr_poly(mem_r32(kCentre + 8));
             dr_rgb3(q, mem_r32(a + kColour), mem_r32(b + kColour));
-            dr_xy3(q, mem_r32(kCentre + kScreen), mem_r32(a + kScreen), mem_r32(b + kScreen));
+            dr_at3(q, NOTE_FRACTIONS | NOTE_PERSPECTIVE, corner_at(&centre, 0), *corner_beside(a), *corner_beside(b));
             dr_tex(q, 0x3FF00000u | (tile.v << 8) | tile.u, uv(a, tile) | (u32)tile.clut << 16, uv(b, tile), 0);
         }
     }
     for (s32 band = 1; band < 8; ++band) {
         const u32 old_ring = kRingA + 400 * ((band + 1) & 1), new_ring = kRingA + 400 * (band & 1);
         if (band == 7) {
-            gte_ctc2(13, 1280); gte_ctc2(14, 1280); gte_ctc2(15, 1280);
-            gte_ctc2(16, 2340); gte_ctc2(17, 0x09240000u); gte_ctc2(19, 2340);
-            gte_mtc2(6, 0x3AA06858u);
+            geom_back(1280, 1280, 1280);
+            geom_one_light(2340);
+            colour = 0x3AA06858u;
         }
-        sky_ring_project(new_ring, kPoints, band + 1);
+        sky_ring_project(new_ring, kPoints, band + 1, colour);
         for (u32 vertex = 0; vertex < 24; ++vertex) {
             const u32 a = old_ring + kStride * vertex, b = new_ring + kStride * vertex;
             if (!visible_quad(a, b)) continue;
@@ -82,7 +80,7 @@ u32 draw_sky_rings(void)
             const TextureTile tile = tile_for(b, b1);
             GsPoly *q = dr_poly(mem_r32(a + kColour));
             dr_rgb4(q, mem_r32(a1 + kColour), band < 7 ? mem_r32(b + kColour) : 0, band < 7 ? mem_r32(b1 + kColour) : 0);
-            dr_xy4(q, mem_r32(a + kScreen), mem_r32(a1 + kScreen), mem_r32(b + kScreen), mem_r32(b1 + kScreen));
+            dr_at4(q, NOTE_FRACTIONS | NOTE_PERSPECTIVE, *corner_beside(a), *corner_beside(a1), *corner_beside(b), *corner_beside(b1));
             dr_tex(q, uv(a, tile) | 0x3FF00000u, uv(a1, tile) | (u32)tile.clut << 16, uv(b, tile), uv(b1, tile));
         }
     }
@@ -92,9 +90,9 @@ u32 draw_sky_rings(void)
         if (!visible_quad(a, b)) continue;
         GsPoly *q = dr_poly(0x3A000000u);
         dr_rgb4(q, 0, mem_r32(b + kColour), mem_r32(b + kStride + kColour));
-        dr_xy4(q, mem_r32(a + kScreen), mem_r32(a + kStride + kScreen), mem_r32(b + kScreen), mem_r32(b + kStride + kScreen));
+        dr_at4(q, NOTE_FRACTIONS, *corner_beside(a), *corner_beside(a + kStride), *corner_beside(b), *corner_beside(b + kStride));
     }
-    sky_ring_project(kRingA, kPoints, 9);
+    sky_ring_project(kRingA, kPoints, 9, colour);
     for (u32 vertex = 0; vertex < 24; ++vertex) {
         const u32 a = kRingA + kStride * vertex, b = kRingB + kStride * vertex;
         if (!visible_quad(a, b)) continue;
@@ -103,7 +101,7 @@ u32 draw_sky_rings(void)
             GsPoly *q = dr_poly(0x3A010101u);
             dr_rgb4(q, 0x00010101u, pass == 0 ? 0x00939393u : mem_r32(b + kColour),
                     pass == 0 ? 0x00939393u : mem_r32(b + kStride + kColour));
-            dr_xy4(q, mem_r32(a + kScreen), mem_r32(a + kStride + kScreen), mem_r32(b + kScreen), mem_r32(b + kStride + kScreen));
+            dr_at4(q, NOTE_FRACTIONS, *corner_beside(a), *corner_beside(a + kStride), *corner_beside(b), *corner_beside(b + kStride));
         }
     }
     return 0;

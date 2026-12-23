@@ -31,13 +31,10 @@ u32 effect_flash_tile(u32 ot, u32 packet, u32 rect, s32 level)
     if (!level) return packet;
     const u32 mode = level < 0 ? 2 : 1;
     if (level < 0) level = wrap_neg(level);
-    for (u32 channel = 21; channel < 24; ++channel) gte_ctc2(channel, 0);
-    gte_mtc2(6, 0x62FFFFFFu);
-    gte_mtc2(8, 4096u - ((u32)(level)));
-    gte_op(0x780010u);
+    geom_far(0, 0, 0);
     const u32 run = gr_pos();
     dr_state(0xE1000200u | (mode << 5));
-    dr_rect(gte_mfc2(22), mem_r32(rect), mem_r32(rect + 4));
+    dr_rect(hazed(0x62FFFFFFu, (s16)(4096 - level)), mem_r32(rect), mem_r32(rect + 4));
     return dr_link(ot, run, packet);
 }
 
@@ -63,11 +60,8 @@ u32 effect_red_flash(u32 ot, u32 packet, s32 level)
 {
     
     if (!level) return packet;
-    gte_ctc2(21, 48); gte_ctc2(22, 0); gte_ctc2(23, 0);
-    gte_mtc2(6, 0x6203135Fu);
-    gte_mtc2(8, 4096u - ((u32)(level)));
-    gte_op(0x780010u);
+    geom_far(48, 0, 0);
     const u32 run = gr_pos();
-    dr_rect(gte_mfc2(22), 0xFF88FF60u, 0x00F00140u);
+    dr_rect(hazed(0x6203135Fu, (s16)(4096 - level)), 0xFF88FF60u, 0x00F00140u);
     return dr_link(ot, run, packet);
 }

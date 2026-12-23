@@ -94,29 +94,25 @@ u32 terrain_draw_tiles(u32 tiles, u32 models, u32 work)
 {
     
     GUEST_FRAME(frame, 0x28);
-    for (u32 channel = 21; channel <= 23; ++channel) gte_ctc2(channel, 2096);
+    geom_far(2096, 2096, 2096);
     g_terrain_row = 0;
     memset(s_row_unshared, 0, sizeof s_row_unshared); s_shared_unavailable = 0;
-    /* The upstream PC exact-coordinate FIFO is incomplete across the
-     * PS2 vertex paths. Use the fixed-point fractions on this port. */
     /* native: whole tiles past the subdivision depth go to VU1 (far_terrain.c) */
     extern int g_second_view;
-    const int near_vu = (gte_terrain_tag || g_second_view) && near_vu_begin();
+    const int near_vu = (g_terrain_tag || g_second_view) && near_vu_begin();
     const s32 proj_h = (s32)read_geom_screen();
     const s32 translation[3] = { mem_r32s(work + 20), mem_r32s(work + 24), mem_r32s(work + 28) };
-    s32 turn[9];
-    for (u32 i = 0; i < 9; ++i) { const u32 w = gte_cfc2(i >> 1); turn[i] = (s16)(i & 1 ? w >> 16 : w); }
+    const s16 *const turn = geom.rot;
     for (u32 tile = tiles;; tile += 12) {
         const u32 flags = mem_r32(tile + 8);
-        if (flags & K_END_TILES) { g_tv_tile = 0; near_vu_end(gte_terrain_tag); return 0; }
+        if (flags & K_END_TILES) { g_tv_tile = 0; near_vu_end(g_terrain_tag); return 0; }
         const u32 xy = mem_r32(tile), zw = mem_r32(tile + 4);
         if (flags & K_FIRST_IN_ROW) {
             const u32 previous = mem_r32(work + 12), current = mem_r32(work + 16);
             mem_w32(work + 16, previous); mem_w32(work + 12, current);
             g_terrain_row ^= 1u;
         }
-        /* its origin in view space (MVMVA's arithmetic; only a tile the EE
-         * still projects needs it in the GTE) */
+        /* its origin in view space */
         const s32 tx = (s16)xy, ty = (s16)(xy >> 16), tz = (s16)zw;
         const u32 column = (flags >> 16) & 31u;
         const u32 originZ = (u32)(translation[2] + (s32)(((s64)(turn[6] * tx) + (turn[7] * ty) + (turn[8] * tz)) >> 12));
@@ -131,17 +127,6 @@ u32 terrain_draw_tiles(u32 tiles, u32 models, u32 work)
             s32 gx, gz;
             tv_entry((tile - tiles) / 12, &gx, &gz);
             g_tv_tile = tv_tile(gx, gz, flags & 511u, model);
-        }
-        if (((s32)(originZ)) >= g_terrain_near_cut) {
-            const u32 stream = mem_r32(model + 4);
-            gte_ctc2(5, originX); gte_ctc2(6, originY); gte_ctc2(7, originZ);
-            gte_mtc2(0, mem_r32(stream + 24)); gte_mtc2(1, mem_r32(stream + 36));
-            gte_op(0x180001);
-            mem_w32(work + 80, gte_mfc2(14));
-            mem_w32(mem_r32(work + 16) + 4 * column, mem_r32(work + 80));
-            s_row_frac[g_terrain_row][column] = s_shared_frac = 0;
-            s_row_unshared[g_terrain_row][column] = s_shared_unavailable = 0;
-            continue;
         }
         /* every polygon of the tile past the subdivision depth (its centre
          * that far plus its reach): VU1 draws it whole. TERRAIN DRAW VU1:
@@ -172,7 +157,7 @@ u32 terrain_draw_tiles(u32 tiles, u32 models, u32 work)
             continue;
         }
         const u32 sharedScreen = mem_r32(work + 80);
-        gte_ctc2(5, originX); gte_ctc2(6, originY); gte_ctc2(7, originZ);
+        geom_move((s32)originX, (s32)originY, (s32)originZ);
         { ZONE(Z_T_PROJECT); terrain_project_vertices(mem_r32(model + 4), work); }
         const u32 seams = flags ^ (flags & (flags << 16));
         /* seams take the neighbours' screen points (and, native, their fractions) */

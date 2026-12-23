@@ -21,18 +21,12 @@
 
 #include <stdint.h>
 
-/* What a polygon's producer knew about its corners. What it does not say is
- * found by the corner's whole-pixel screen position (gte_notes.c), which
- * gives whatever was projected there last: right for nearly every vertex,
- * another object's now and then. A producer that has the projection in hand
- * says so. */
+/* What a polygon's producer says of its corners beyond their whole pixels.
+ * Without NOTE_DEPTHS it has the depth of its ordering-table entry. */
 enum {
-    NOTE_DEPTH_BY_POSITION = 0,
-    NOTE_DEPTH_OWN = 1,         /* z[]: the corners' own depths */
-    NOTE_DEPTH_ENTRY = 2,       /* corners placed around a projected point: its ordering-table entry's depth */
-    NOTE_DEPTH = 3,
-    NOTE_FRACTIONS = 4,         /* frac[] */
-    NOTE_TERRAIN = 8            /* the game's own terrain (the fade at its cut) */
+    NOTE_FRACTIONS = 1,         /* frac[]: where in their pixels */
+    NOTE_DEPTHS = 2,            /* z[]: their own depths, for the Z buffer and the texture's perspective */
+    NOTE_PERSPECTIVE = 4        /* z[]: for the texture's perspective alone */
 };
 
 /* op: the primitive's kind and flags (the PS1 command's code: polygons
@@ -41,12 +35,12 @@ enum {
 typedef struct {
     uint8_t op, n;          /* n: 3 or 4 corners */
     uint16_t clut, tpage;   /* (textured) the CLUT's position (x/16 | y << 6) and the page's bits */
-    uint8_t notes, pad;     /* NOTE_*: which of frac and z are the producer's own */
+    uint8_t notes, pad;     /* NOTE_* */
     uint32_t rgb[4];        /* per corner (one for all unless Gouraud) */
     uint32_t xy[4];         /* y << 16 | x, 11-bit signed, before the drawing offset */
     uint16_t uv[4];         /* (textured) v << 8 | u */
     uint8_t frac[4];        /* (NOTE_FRACTIONS) sub-pixel offsets, fx | fy << 4 (1/16 px) per corner */
-    uint16_t z[4];          /* (NOTE_DEPTH_OWN) SZ per corner, in the terrain's scale */
+    uint16_t z[4];          /* (NOTE_DEPTHS, NOTE_PERSPECTIVE) depth per corner, in the terrain's scale */
 } GsPoly;
 
 typedef struct {
@@ -130,7 +124,7 @@ typedef struct {
 static inline void gs_world_quad_poly(const GsWorldQuad *w, GsPoly *q)
 {
     q->op = w->op; q->n = 4; q->clut = w->clut; q->tpage = w->tpage;
-    q->notes = NOTE_DEPTH_OWN | NOTE_FRACTIONS; q->pad = 0;
+    q->notes = NOTE_DEPTHS | NOTE_FRACTIONS; q->pad = 0;
     for (int i = 0; i < 4; i++) {
         q->rgb[i] = w->rgb; q->uv[i] = w->uv[i]; q->z[i] = w->z[i];
         q->xy[i] = ((uint32_t)(w->x[i] >> 4) & 0xFFFFu) | (uint32_t)(w->y[i] >> 4) << 16;

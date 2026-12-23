@@ -26,7 +26,6 @@
 u32 bullet_replay_update(void)
 {
     
-    gte_mtc2(8, 4000);
     const u32 maskBase = mem_r32(G_WEAPONS) + K_BULLET_MASKS;
     for (u32 bank = 0; bank < 4; ++bank) {
         const u32 maskAddress = maskBase + 4 * bank;
@@ -56,13 +55,9 @@ u32 bullet_replay_update(void)
             if (!(flags & K_NO_GRAVITY)) vy = wrap_add(vy, 0x444);
             vx >>= 6; vy >>= 6; vz >>= 6;
             if (!(flags & K_NO_DRAG)) {
-                gte_mtc2(9, ((u32)(vx)));
-                gte_mtc2(10, ((u32)(vy)));
-                gte_mtc2(11, ((u32)(vz)));
-                gte_op(0x198003Du);
-                vx = ((s32)(gte_mfc2(25)));
-                vy = ((s32)(gte_mfc2(26)));
-                vz = ((s32)(gte_mfc2(27)));
+                vx = (s16)vx * 4000 >> 12;
+                vy = (s16)vy * 4000 >> 12;
+                vz = (s16)vz * 4000 >> 12;
             }
             mem_w32(bullet + K_VELOCITY, ((u32)(vx)) << 6);
             mem_w32(bullet + K_VELOCITY + 4, ((u32)(vy)) << 6);

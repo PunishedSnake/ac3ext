@@ -9,8 +9,8 @@
  *
  * The logic side owns the values and the table. What a value does is up to
  * whoever reads it: settings_apply() copies them into the variables the
- * renderer and the GTE read each frame, partly here (logic variables) and
- * partly through platform_settings_apply() (GS and GTE switches of the PS2
+ * renderer and the projection read each frame, partly here (logic variables) and
+ * partly through platform_settings_apply() (the GS switches of the PS2
  * build). Storage is the platform's too (platform_settings_save()).
  *
  * The reference (host) build never opens the pages: g_settings_menu stays 0

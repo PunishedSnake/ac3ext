@@ -240,11 +240,10 @@ void spray_spawn(u32 pos, s32 strength)
     if (s <= 0) return;
     const u32 p = pool_take(mem_r32(K_FX) + 0x600, 3, 7);
     if (!p) return;
-    gte_mtc2(30, ((u32)(s)));
     mem_w32(p, (((u32)((s >> 4) + 4)) << 16) | 1u);
     mem_w32(p + 0x18, (((u32)(s)) << 16) | 0x130u);
     mem_w16(p + 0x16, 0);
-    const u32 lz = gte_mfc2(31);
+    const u32 lz = (u32)sign_bits((u32)s);
     const s32 spread = ((s32)(wrap_shl(1u, 0x1Fu - lz))) - 1;
     const s32 half = ((s32)(wrap_shl(1u, 0x1Eu - lz)));
     const s32 rx = (lib_rand() & spread) - half;
@@ -500,27 +499,19 @@ void gun_ray(u32 pos, u32 angles, u32 size, u32 view_mode)
     const u32 a = FRAME_AT(f, 0x10), b = FRAME_AT(f, 0x20), hit = FRAME_AT(f, 0x30);
     rot_matrix_yxz(angles, G_SCRATCH);
     load_scratch_rotation();
-    gte_mtc2(0, 0xFFF80000u);
-    gte_mtc2(1, 0x37);
-    gte_op(0x486012);
     s32 px = mem_r32s(pos), py = mem_r32s(pos + 4), pz = mem_r32s(pos + 8);
-    const s32 ax = ((s32)(gte_mfc2(25))), ay = ((s32)(gte_mfc2(26))), az = ((s32)(gte_mfc2(27)));
-    gte_mtc2(0, 0);
-    gte_mtc2(1, 0x1AE0);
-    gte_op(0x486012);
-    mem_w32(a, ((u32)((ax << 12) + px)));
-    mem_w32(a + 4, ((u32)((ay << 12) + py)));
-    mem_w32(a + 8, ((u32)((az << 12) + pz)));
-    mem_w32(b, ((u32)((((s32)(gte_mfc2(25))) << 12) + px)));
-    mem_w32(b + 4, ((u32)((((s32)(gte_mfc2(26))) << 12) + py)));
-    mem_w32(b + 8, ((u32)((((s32)(gte_mfc2(27))) << 12) + pz)));
+    const V3 from = in_view(v3(0, -8, 55)), to = in_view(v3(0, 0, 6880));
+    mem_w32(a, ((u32)((from.x << 12) + px)));
+    mem_w32(a + 4, ((u32)((from.y << 12) + py)));
+    mem_w32(a + 8, ((u32)((from.z << 12) + pz)));
+    mem_w32(b, ((u32)((to.x << 12) + px)));
+    mem_w32(b + 4, ((u32)((to.y << 12) + py)));
+    mem_w32(b + 8, ((u32)((to.z << 12) + pz)));
     if (view_mode == 1) {
-        gte_mtc2(0, 0x300000u);
-        gte_mtc2(1, 0x82);
-        gte_op(0x486012);
-        px += ((s32)(gte_mfc2(25))) << 12;
-        py += ((s32)(gte_mfc2(26))) << 12;
-        pz += ((s32)(gte_mfc2(27))) << 12;
+        const V3 eye = in_view(v3(0, 48, 130));
+        px += eye.x << 12;
+        py += eye.y << 12;
+        pz += eye.z << 12;
     }
     u32 end = hit;
     if (0x7FFFFFFE < terrain_raycast(a, b, hit, G_SCRATCH)) end = b;
@@ -563,34 +554,27 @@ u32 flash_tile(u32 ot, u32 packet, u32 rect, s32 level)
         level = -level;
         mode = 2;
     }
-    gte_ctc2(21, 0);
-    gte_ctc2(22, 0);
-    gte_ctc2(23, 0);
-    gte_mtc2(6, 0x62FFFFFFu);
-    gte_mtc2(8, ((u32)(0x1000 - level)));
-    gte_op(0x780010);
+    geom_far(0, 0, 0);
     const u32 run = gr_pos();
     dr_state(0xE1000200u | ((mode & 3u) << 5));
-    dr_rect(gte_mfc2(22), mem_r32(rect), mem_r32(rect + 4));
+    dr_rect(hazed(0x62FFFFFFu, (s16)(0x1000 - level)), mem_r32(rect), mem_r32(rect + 4));
     return dr_link(ot, run, packet);
 }
 
-/* 80084318: a rectangle of noise, from random places of the noise picture */
-void noise_sprites(u32 clut_word, u32 xy, u32 wh)
+/* 80084318: a rectangle of noise, from random places of the noise picture,
+ * rgb fade / 4096 of the way to nearly black */
+void noise_sprites(u32 clut_word, u32 xy, u32 wh, u32 rgb, s32 fade)
 {
     
     GUEST_FRAME(f, 64);
-    gte_ctc2(21, 0x30);
-    gte_ctc2(22, 0x30);
-    gte_ctc2(23, 0x30);
+    geom_far(0x30, 0x30, 0x30);
     const s32 x0 = ((s16)(xy));
     mem_w32(FRAME_AT(f, 0x10), ((u32)(x0)));
-    gte_op(0x780010);
     s32 y = ((s32)(xy)) >> 16;
     const s32 w0 = ((s16)(wh));
     s32 h = ((s32)(wh)) >> 16;
     mem_w32(FRAME_AT(f, 0x14), ((u32)(w0)));
-    const u32 color = gte_mfc2(22);
+    const u32 color = hazed(rgb, (s16)fade);
     for (; h > 0; h -= 0x30, y += 0x30) {
         s32 w = mem_r32s(FRAME_AT(f, 0x14));
         s32 x = mem_r32s(FRAME_AT(f, 0x10));
@@ -626,9 +610,7 @@ u32 noise_screen(u32 ot, u32 packet, s32 level, u32 rgb)
         level = -level;
     }
     const u32 run = noise_open((mode << 5) | 0xE1000218u, 0xE20C4318u);
-    gte_mtc2(6, rgb);
-    gte_mtc2(8, ((u32)(0x1000 - level)));
-    noise_sprites(0x46D6, 0xFF88FF60u, 0xF00140u);
+    noise_sprites(0x46D6, 0xFF88FF60u, 0xF00140u, rgb, 0x1000 - level);
     return noise_close(ot, packet, run);
 }
 
@@ -655,9 +637,7 @@ u32 noise_rect_1(u32 ot, u32 packet, u32 rect, u32 level)
     GUEST_FRAME(f, 32);
     if (mem_r16s(rect + 4) <= 0 || mem_r16s(rect + 6) <= 0) return packet;
     const u32 run = noise_open(0xE1000218u, 0xE20C6318u);
-    gte_mtc2(6, 0x64838383u);
-    gte_mtc2(8, level);
-    noise_sprites(0x4696, mem_r32(rect), mem_r32(rect + 4));
+    noise_sprites(0x4696, mem_r32(rect), mem_r32(rect + 4), 0x64838383u, (s32)level);
     return noise_close(ot, packet, run);
 }
 
@@ -667,9 +647,7 @@ u32 noise_rect_0(u32 ot, u32 packet, u32 rect, s32 level)
     GUEST_FRAME(f, 0x20);
     if (mem_r16s(rect + 4) <= 0 || mem_r16s(rect + 6) <= 0) return packet;
     const u32 run = noise_open(0xE1000218u, 0xE20C4318u);
-    gte_mtc2(6, 0x64838383u);
-    gte_mtc2(8, ((u32)(0x1000 - level)));
-    noise_sprites(0x46D6, mem_r32(rect), mem_r32(rect + 4));
+    noise_sprites(0x46D6, mem_r32(rect), mem_r32(rect + 4), 0x64838383u, 0x1000 - level);
     return noise_close(ot, packet, run);
 }
 
@@ -686,9 +664,7 @@ u32 noise_fade(u32 ot, u32 packet, s32 level)
     for (s32 i = 0; palette && i < 16; i += 2) palette[i / 2] = (i < 16 - n ? 0u : 0x8000u) | (i + 1 < 16 - n ? 0u : 0x80000000u);
     dr_state(0xE1000238u);
     dr_state(0xE20C4318u);
-    gte_mtc2(6, 0x64838383u);
-    gte_mtc2(8, 0);
-    noise_sprites(0x401D, 0xFF88FF60u, 0xF00140u);
+    noise_sprites(0x401D, 0xFF88FF60u, 0xF00140u, 0x64838383u, 0);
     return noise_close(ot, packet, run);
 }
 

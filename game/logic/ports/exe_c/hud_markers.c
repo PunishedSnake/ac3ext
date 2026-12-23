@@ -35,7 +35,7 @@ static void markers_draw(void)
         const HudFace *f = &m->face[--m->faces];
         GsPoly *q = dr_poly(0x32000000u | f->rgb[0]);
         dr_rgb3(q, f->rgb[1], f->rgb[2]);
-        dr_xy3(q, f->at[0], f->at[1], f->at[2]);
+        dr_at3(q, NOTE_FRACTIONS, f->at[0], f->at[1], f->at[2]);
     }
     hud_put(run);
 }
@@ -73,7 +73,7 @@ static void hud_view_brackets(u32 hud)
 {
     if (mem_r32s(K_VIEW_DEPTH) <= 0) return;
     const u32 angle = mem_r32(hud + 32) & 0x3FFFu;
-    const s32 numerator = wrap_mul(((s32)(gte_cfc2(26))), mem_r16s(G_SIN_COS + 2 * angle));
+    const s32 numerator = wrap_mul((s16)geom.h, mem_r16s(G_SIN_COS + 2 * angle));
     const s32 denominator = mem_r16s(G_SIN_COS + 2 * (angle + 0x1000));
     if (!denominator) unported(0x80066170u, "view bracket tangent division by zero");
     const s32 spread = wrap_mul(((s32)(wrap_div(numerator, denominator).lo)), 3) >> 2;

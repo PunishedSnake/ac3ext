@@ -1,10 +1,10 @@
 /*
  * logic/view_proj.h - points of an effect to the screen, for drawing only.
  *
- * The view as the game has set it (the GTE's rotation, translation, offsets
- * and projection distance) taken once, then points in floating point: what
- * RTPS gives to within a pixel, with the sixteenths, at a tenth of its cost.
- * The game's own arithmetic keeps the exact GTE.
+ * The view as the game has set it (logic/geom.h) taken once, then points in
+ * floating point: what geom_project gives to within a pixel, with the
+ * sixteenths, at a tenth of its cost. The game's own arithmetic keeps
+ * geom_project.
  */
 #ifndef AC3_LOGIC_VIEW_PROJ_H
 #define AC3_LOGIC_VIEW_PROJ_H
@@ -16,15 +16,12 @@ typedef struct { s16 x, y; s32 z; } ViewPoint;       /* 12.4 pixels, SZ (0..6553
 
 AC3_INLINE void view_proj(ViewProj *p)
 {
-    const u32 c0 = gte_cfc2(0), c1 = gte_cfc2(1), c2 = gte_cfc2(2), c3 = gte_cfc2(3), c4 = gte_cfc2(4);
     const float k = 1.0f / 4096.0f;
-    p->r[0][0] = (float)(s16)c0 * k; p->r[0][1] = (float)(s16)(c0 >> 16) * k; p->r[0][2] = (float)(s16)c1 * k;
-    p->r[1][0] = (float)(s16)(c1 >> 16) * k; p->r[1][1] = (float)(s16)c2 * k; p->r[1][2] = (float)(s16)(c2 >> 16) * k;
-    p->r[2][0] = (float)(s16)c3 * k; p->r[2][1] = (float)(s16)(c3 >> 16) * k; p->r[2][2] = (float)(s16)c4 * k;
-    for (int i = 0; i < 3; ++i) p->t[i] = (float)(s32)gte_cfc2(5u + (u32)i);
-    p->h = (float)(u16)gte_cfc2(26);
-    p->hx = p->h * (float)gte_x_squeeze / 65536.0f;  /* (widescreen: about the centre) */
-    p->cx = (float)(s32)gte_cfc2(24) / 65536.0f; p->cy = (float)(s32)gte_cfc2(25) / 65536.0f;
+    for (int i = 0; i < 9; ++i) p->r[i / 3][i % 3] = (float)geom.rot[i] * k;
+    for (int i = 0; i < 3; ++i) p->t[i] = (float)geom.move[i];
+    p->h = (float)(u16)geom.h;
+    p->hx = p->h * (float)g_view_squeeze / 65536.0f;  /* (widescreen: about the centre) */
+    p->cx = (float)geom.cx / 65536.0f; p->cy = (float)geom.cy / 65536.0f;
 }
 /* (x, y, z) turned and moved into view space */
 AC3_INLINE void view_at(const ViewProj *p, float x, float y, float z, float v[3])
@@ -33,7 +30,7 @@ AC3_INLINE void view_at(const ViewProj *p, float x, float y, float z, float v[3]
     v[1] = p->t[1] + p->r[1][0] * x + p->r[1][1] * y + p->r[1][2] * z;
     v[2] = p->t[2] + p->r[2][0] * x + p->r[2][1] * y + p->r[2][2] * z;
 }
-/* its place on the screen; 0 where the GTE would raise an error (behind the
+/* its place on the screen; 0 where geom_project says PAST_BAD (behind the
  * near half of the projection distance, past its ranges) */
 AC3_INLINE int view_screen(const ViewProj *p, const float v[3], ViewPoint *s)
 {
@@ -47,8 +44,8 @@ AC3_INLINE int view_screen(const ViewProj *p, const float v[3], ViewPoint *s)
     return 1;
 }
 
-/* A colour part of the way (0..4096) to another (the far colour as the GTE
- * holds it, 16 to a step): DPCS, to the bit. */
+/* A colour part of the way (0..4096) to another (16 to a step), as
+ * hazed() does, for a part that cannot leave the range. */
 AC3_INLINE u32 depth_colour(u32 rgb, s32 fr, s32 fg, s32 fb, s32 part)
 {
     const s32 far[3] = { fr, fg, fb };
@@ -61,7 +58,7 @@ AC3_INLINE u32 depth_colour(u32 rgb, s32 fr, s32 fg, s32 fb, s32 part)
     }
     return out;
 }
-/* ... as a VRAM pixel: DPCS, then ORGB of what it leaves in IR1..3 */
+/* ... as a pixel of five bits a channel */
 AC3_INLINE u32 depth_colour15(u32 rgb, s32 fr, s32 fg, s32 fb, s32 part)
 {
     const s32 far[3] = { fr, fg, fb };

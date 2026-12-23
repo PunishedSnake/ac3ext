@@ -25,8 +25,8 @@
 AC3_INLINE u32 dr_link(u32 ot, u32 run, u32 packet) { display_link_records(ot, run); return packet; }
 
 /* A polygon from its command word (0x20-0x3F in the top byte): every corner
- * in the word's colour until the producer says otherwise, no texture, its
- * corners' fractions and depths found by position. */
+ * in the word's colour until the producer says otherwise, no texture, whole
+ * pixels, the depth of the entry it is linked to. */
 AC3_INLINE GsPoly *dr_poly(u32 word)
 {
     GsRec *r = gr_add();
@@ -55,7 +55,7 @@ AC3_INLINE void dr_tex(GsPoly *q, u32 uv0_clut, u32 uv1_page, u32 uv2, u32 uv3)
     q->uv[2] = (u16)uv2; q->uv[3] = (u16)uv3;
 }
 /* A flat textured quad of the world, projected by its producer
- * (logic/view_proj.h); only with the picture's draw list (world_quads()). */
+ * (logic/view_proj.h). */
 AC3_INLINE GsWorldQuad *dr_world_quad(u32 word, u32 tpage, u32 clut)
 {
     GsRec *r = gr_add();
@@ -64,8 +64,6 @@ AC3_INLINE GsWorldQuad *dr_world_quad(u32 word, u32 tpage, u32 clut)
     r->quad.tpage = (u16)tpage; r->quad.clut = (u16)clut;
     return &r->quad;
 }
-extern int g_world_quads_on;   /* 0 (native_batch +524288): these effects through the exact GTE and general polygons, as before */
-AC3_INLINE bool world_quads(void) { return g_world_quads_on && g_own_depth && gte_fast_on; }
 /* A rectangle of its own size (0x60, 0x62: flat; 0x64-0x67 textured) or of
  * a fixed one (0x68 a dot, 0x70 8x8, 0x78 16x16). wh: h << 16 | w. */
 AC3_INLINE GsRect *dr_rect(u32 word, u32 xy, u32 wh)
@@ -172,11 +170,44 @@ AC3_INLINE void dr_dot(GsRec *r, u32 word, u32 xy)
     w[0] = word; w[1] = xy;
     r->dots.n++;
 }
-/* What the producer knows of a polygon's corners (NOTE_*, ac3/gs_rec.h):
- * their sub-pixel fractions (frac, each 0x100 | fx | fy << 4; all or none
- * count) and depths (z, or NOTE_DEPTH_ENTRY for corners placed around a
- * projected point). */
-void dr_notes(GsPoly *q, const u16 *frac, const u16 *z, int kind);
+/* A corner as it was projected: its whole pixel, the sixteenths below it
+ * (fx | fy << 4), its depth as the terrain's are counted. */
+typedef struct { u32 xy; u16 z; u8 frac; } Corner;
+/* a model drawn 2^shift times as large as the terrain is as many times as deep */
+AC3_INLINE Corner corner_at(const Spot *p, u32 shift)
+{
+    const u32 z = (u32)p->z >> shift;
+    return (Corner){ p->xy, (u16)(p->z && !z ? 1u : z), (u8)(p->ex >> 8 & 15) | (p->ey >> 8 & 15) << 4 };
+}
+/* at a place in 4096ths of a pixel */
+AC3_INLINE Corner corner_on(s32 ex, s32 ey, u32 z)
+{
+    return (Corner){ dr_pt((u32)(ex >> 12), (u32)(ey >> 12)), (u16)z, (u8)(ex >> 8 & 15) | (ey >> 8 & 15) << 4 };
+}
+/* k / 4096 of the way from a to b, to the sixteenth */
+AC3_INLINE Corner corner_between(Corner a, Corner b, s32 k)
+{
+    const s32 ax = (s16)a.xy * 16 + (a.frac & 15), ay = ((s32)a.xy >> 16) * 16 + (a.frac >> 4);
+    const s32 bx = (s16)b.xy * 16 + (b.frac & 15), by = ((s32)b.xy >> 16) * 16 + (b.frac >> 4);
+    return corner_on((ax + ((bx - ax) * k >> 12)) * 256, (ay + ((by - ay) * k >> 12)) * 256, (u32)(a.z + ((b.z - a.z) * k >> 12)));
+}
+/* a polygon's corners, with what notes says of them (NOTE_*, ac3/gs_rec.h) */
+AC3_INLINE void dr_corner(GsPoly *q, u32 i, Corner c) { q->xy[i] = c.xy; q->frac[i] = c.frac; q->z[i] = c.z; }
+AC3_INLINE void dr_at3(GsPoly *q, u32 notes, Corner a, Corner b, Corner c)
+{
+    q->notes = (u8)notes;
+    dr_corner(q, 0, a); dr_corner(q, 1, b); dr_corner(q, 2, c);
+}
+AC3_INLINE void dr_at4(GsPoly *q, u32 notes, Corner a, Corner b, Corner c, Corner d) { dr_at3(q, notes, a, b, c); dr_corner(q, 3, d); }
+/* corners at whole-pixel steps around a projected point: all as far into their pixels as it */
+AC3_INLINE void dr_fine(GsPoly *q, u8 frac)
+{
+    q->notes = NOTE_FRACTIONS;
+    q->frac[0] = q->frac[1] = q->frac[2] = q->frac[3] = frac;
+}
+/* the corner of the record at a scratchpad address, kept beside it (mesh_helpers.c) */
+extern Corner g_corner_beside[256];
+AC3_INLINE Corner *corner_beside(u32 at) { return &g_corner_beside[(at & 0x3FFu) >> 2]; }
 
 /* Corners at whole-pixel steps around one projected centre, exactly
  * (ports/exe_c/fx_exact.c): between fx_begin and fx_end, the polygons of the

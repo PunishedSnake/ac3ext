@@ -63,20 +63,16 @@ u32 o2_phase8(void)
         mem_w32(w + 0x10, mem_r32(w + 4 * kk + 0x18));
         mem_w32(w + 0x14, mem_r32(w + 4 * kk + 0x20));
     }
-    for (size_t _i1 = 0; _i1 < 3; ++_i1) { const u32 r = ((const u32[]){13u, 14u, 15u})[_i1]; gte_ctc2(r, 0xC00); }
-    for (size_t _i2 = 0; _i2 < 3; ++_i2) { const u32 r = ((const u32[]){21u, 22u, 23u})[_i2]; gte_ctc2(r, 0x600); }
-    gte_ctc2(27, 0xFFFF8800u);
-    gte_ctc2(28, 0x3000000);
-    gte_ctc2(8, 0x8000000);
-    gte_ctc2(9, 0x4000000);
-    gte_ctc2(10, 0x400);
-    gte_ctc2(11, 0x400FC00);
-    gte_ctc2(12, 0);
-    gte_ctc2(16, 0x2000400);
-    gte_ctc2(17, 0x4000200);
-    gte_ctc2(18, 0x2000200);
-    gte_ctc2(19, 0x2000400);
-    gte_ctc2(20, 0x200);
+    {   /* the hangar's haze and lights */
+        static const s16 lights[9] = { 0, 0x800, 0, 0x400, 0x400, 0, -0x400, 0x400, 0 };
+        static const s16 tints[9] = { 0x400, 0x200, 0x200, 0x400, 0x200, 0x200, 0x400, 0x200, 0x200 };
+        geom_back(0xC00, 0xC00, 0xC00);
+        geom_far(0x600, 0x600, 0x600);
+        geom.dqa = -30720;
+        geom.dqb = 0x3000000;
+        memcpy(geom.light, lights, sizeof lights);
+        memcpy(geom.tint, tints, sizeof tints);
+    }
     o2_flag(20, (mem_r32(sc() + 0x124) & 0x10u) ? 1u : 0u);
     mem_w8(mem_r32(mem_r32(K_Q) + 0x5C) + 0x20, mem_r8(sc() + 0x394));
     o2_state(mem_r32(mem_r32(0x80109814u + 4 * mem_r8(O() + 0x7C)) + 4 * mem_r8(O() + 0x7D)));

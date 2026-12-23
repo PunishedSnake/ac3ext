@@ -37,8 +37,8 @@ void depth_cue(s32 near, s32 far, s32 projection)
     }
     const s32 offset = intercept > 2147483647ll ? 2147483647
         : intercept < -2147483647ll ? -2147483647 : ((s32)(intercept));
-    gte_ctc2(27, ((u32)(slope)));
-    gte_ctc2(28, ((u32)(offset)));
+    geom.dqa = slope;
+    geom.dqb = offset;
 }
 
 /* 8005EDC8 */
@@ -50,20 +50,19 @@ u32 palette_animate(u32 orderTable, u32 packet, u32 list, s32 count)
     const u32 red = mem_r8(color) << 4, green = mem_r8(color + 1) << 4, blue = mem_r8(color + 2) << 4;
     const u32 clock = mem_r32(mem_r32(G_SCENE) + 40);
     for (s32 index = 0; index < count; ++index, list += 12) {
-        gte_mtc2(28, ((u32)(mem_r16s(list + 6))));
-        gte_ctc2(21, mem_r8(list + 8) << 4);
-        gte_ctc2(22, mem_r8(list + 9) << 4);
-        gte_ctc2(23, mem_r8(list + 10) << 4);
+        /* the entry's colour of five bits a channel, on its way to the other */
+        const u32 from = mem_r16(list + 6);
+        geom_far(mem_r8(list + 8) << 4, mem_r8(list + 9) << 4, mem_r8(list + 10) << 4);
         const u32 phase = (wrap_shl(clock, ((u32)(mem_r16s(list + 2))))
             + ((u32)(mem_r16s(list + 4)))) & 0x3FFFu;
-        gte_mtc2(8, ((u32)((mem_r16s(K_SINE_SAMPLES + 2 * phase) >> 3) + 2048)));
-        gte_op(0x980011u);
+        const s32 way = (mem_r16s(K_SINE_SAMPLES + 2 * phase) >> 3) + 2048;
         u32 depths = mem_r32(mem_r32(G_WORLD) + K_PALETTE_DEPTHS);
         const u32 paletteIndex = mem_r16(list);
         const u32 destination = (((u32)((((s16)(paletteIndex)) >> 4) + 256)) << 16)
             | ((paletteIndex & 15u) + 320u);
-        const u32 source = gte_mfc2(22);
-        gte_ctc2(21, red); gte_ctc2(22, green); gte_ctc2(23, blue);
+        const V3 colour = v3_between(v3((from & 31) << 7, (from >> 5 & 31) << 7, (from >> 10 & 31) << 7), v3_long(geom.far), way);
+        const u32 source = rgb_of(colour, 0);
+        geom_far((s32)red, (s32)green, (s32)blue);
         void display_fog_light(uint32_t base, uint32_t band, uint32_t place, uint32_t px);
         const u32 place = ((u32)((((s16)(paletteIndex)) >> 4)) & 63u) << 4 | (paletteIndex & 15u);
         for (u32 shade = 0; shade < 16; ++shade, depths += 2) {

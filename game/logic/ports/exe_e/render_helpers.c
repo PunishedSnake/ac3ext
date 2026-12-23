@@ -25,14 +25,9 @@ u32 packet_fade(u32 at, u32 colour, s32 level)
         mem_w32(at, colour);
         return colour & 255u;
     }
-    gte_ctc2(21, (colour & 255u) << 4);
-    gte_ctc2(22, ((colour >> 8) & 255u) << 4);
     const u32 blue = (colour >> 12) & 0xFF0u;
-    gte_ctc2(23, blue);
-    gte_mtc2(6, mem_r32(at));
-    gte_mtc2(8, ((u32)(level)));
-    gte_op(0x780010);
-    mem_w32(at, gte_mfc2(22));
+    geom_far((s32)((colour & 255u) << 4), (s32)((colour >> 8 & 255u) << 4), (s32)blue);
+    mem_w32(at, hazed(mem_r32(at), level));
     return blue;
 }
 
@@ -40,16 +35,13 @@ u32 packet_fade(u32 at, u32 colour, s32 level)
 u32 projected_glow(u32 context)
 {
     
-    gte_mtc2(0, 0);
-    gte_mtc2(1, ((u32)(-30)));
-    gte_op(0x180001);
-    mem_w32(context + K_PROJECTED_POINT, gte_mfc2(14));
-    const s32 depth = wrap_sar(((s32)(gte_mfc2(19))), mem_r32(context + K_DEPTH_SHIFT));
-    const u32 scale = gte_cfc2(26) << 3;
+    Spot centre;
+    geom_project(&centre, v3(0, 0, -30));
+    mem_w32(context + K_PROJECTED_POINT, centre.xy);
+    const s32 depth = wrap_sar(centre.z, mem_r32(context + K_DEPTH_SHIFT));
+    const u32 scale = (u32)((s16)geom.h * 8);
     if (((u32)(depth)) - 31u >= 0x77D9u) return scale;
     const s32 size = AC3_MAX(3, ((s32)(scale)) / depth);
-    const Exact centre = g_gte_exact_fifo[2];
-    const u32 word = gte_mfc2(14);
     const u32 bucket = mem_r32(context) + 4u * ((u32)(depth >> 3));
     mem_w16(context + K_PROJECTED_POINT, mem_r16(context + K_PROJECTED_POINT) - ((u32)(size >> 1)));
     mem_w16(context + K_PROJECTED_POINT + 2, mem_r16(context + K_PROJECTED_POINT + 2) - ((u32)(size >> 1)));
@@ -57,10 +49,10 @@ u32 projected_glow(u32 context)
     GsPoly *q = dr_poly(0x2E838383u);
     dr_xy4(q, dr_pt(x, y), dr_pt(x + size, y), dr_pt(x, y + size), dr_pt(x + size, y + size));
     dr_tex(q, 0x46562020u, 0x0037203Fu, 0x3F20, 0x3F3F);
-    if (centre.ok && centre.vz > 0) {
+    if (centre.z > 0) {
         const float exact = AC3_MAX(3.0f, ((float)(scale)) /
-                                              (((float)(centre.vz)) / ((float)(1u << (mem_r32(context + K_DEPTH_SHIFT) & 31u)))));
-        fx_begin(word, &(centre), exact / size);
+                                              (((float)(centre.z)) / ((float)(1u << (mem_r32(context + K_DEPTH_SHIFT) & 31u)))));
+        fx_begin(&centre, exact / size);
         fx_records(run);
         fx_end();
     }
@@ -87,17 +79,11 @@ void beam_corners(uint32_t *xy, u32 work)
             xy[2 * end] = xy[2 * end + 1] = mem_r32(point);
             continue;
         }
-        gte_mtc2(8, width);
         for (u32 side = 0; side < 2; ++side) {
-            gte_mtc2(25, mem_r16(point));
-            gte_mtc2(26, mem_r16(point + 2));
             const s32 dx = mem_r16s(work), dy = mem_r16s(work + 2);
             const s32 x = end ? (side ? dx + dy : dx - dy) : (side ? dy - dx : -dx - dy);
             const s32 y = end ? (side ? dy - dx : dx + dy) : (side ? -dx - dy : dx - dy);
-            gte_mtc2(9, ((u32)(x)));
-            gte_mtc2(10, ((u32)(y)));
-            gte_op(0x1A8003E);
-            xy[2 * end + side] = dr_pt(gte_mfc2(25), gte_mfc2(26));
+            xy[2 * end + side] = dr_pt(mem_r16(point) + (u32)((s16)width * (s16)x >> 12), mem_r16(point + 2) + (u32)((s16)width * (s16)y >> 12));
         }
     }
 }
@@ -107,23 +93,19 @@ u32 draw_fading_lines(u32 segments, u32 ot, u32 packet)
 {
     
     if (mem_r32s(segments + 12) < 0) return packet;
-    for (u32 i = 21; i <= 23; ++i) gte_ctc2(i, 0);
-    gte_mtc2(6, 0x52000000u);
+    geom_far(0, 0, 0);
     const s32 near_depth = mem_r16s(mem_r32(mem_r32(G_WORLD) + 40) + 36) >> 2;
     for (u32 segment = segments; mem_r32s(segment + 12) >= 0; segment += 16) {
         const s32 age = mem_r32s(segment + 12), depth = mem_r16s(segment + 8);
         if (!age || depth <= near_depth) continue;
-        gte_mtc2(8, age < 28 ? ((u32)(28 - age)) << 7 : 0);
-        gte_mtc2(20, 0x0006433Du);
-        gte_mtc2(21, 0x0014CFBFu);
+        const s32 fade = age < 28 ? (28 - age) * 128 : 0;
         const u32 a = mem_r32(segment), b = mem_r32(segment + 4);
-        gte_op(0xF8002A);
         const s32 ax = ((s16)(a)), bx = ((s16)(b));
         const s32 ay = ((s32)(a)) >> 16, by = ((s32)(b)) >> 16;
         if ((ay > 120 && by > 120) || (ay < -120 && by < -120) ||
             (ax > 160 && bx > 160) || (ax < -160 && bx < -160)) continue;
         const u32 run = gr_pos();
-        dr_line(gte_mfc2(20), a, gte_mfc2(21), b);
+        dr_line(hazed(0x5206433Du, (s16)fade), a, hazed(0x5214CFBFu, (s16)fade), b);
         packet = dr_link(ot + 4u * ((u32)((depth + mem_r16s(segment + 10)) >> 4)), run, packet);
     }
     return packet;
@@ -144,8 +126,8 @@ u32 horizon_view_setup(u32 context, u32 work)
     mem_w32(work, pitch);
     mem_w16(work + 4, mem_r16(context + 24));
     rot_matrix_yxz_t(work, work + 8);
-    for (u32 i = 0; i < 5; ++i) gte_ctc2(i, mem_r32(work + 8 + 4 * i));
-    for (u32 i = 5; i < 8; ++i) gte_ctc2(i, 0);
+    geom_rot_at(work + 8);
+    geom_move(0, 0, 0);
     mem_w32(work + 40, 0);
     for (size_t _i1 = 0; _i1 < 2; ++_i1) { const u32 off = ((const u32[]){244u, 232u})[_i1]; mem_w16(work + off, ((u32)(-160))); }
     for (size_t _i2 = 0; _i2 < 2; ++_i2) { const u32 off = ((const u32[]){240u, 236u})[_i2]; mem_w16(work + off, 160); }
@@ -168,14 +150,10 @@ u32 horizon_clip_codes(u32 work)
         const u32 code = work + K_CLIP_CODES + 4 + 4 * count;
         mem_w32(code, 0);
         if (!(mask & 1)) continue;
-        gte_mtc2(12, mem_r32(work + K_HORIZON_SEGMENTS + 8 * count));
-        gte_mtc2(13, mem_r32(work + K_HORIZON_SEGMENTS + 8 * count + 4));
+        const u32 from = mem_r32(work + K_HORIZON_SEGMENTS + 8 * count), to = mem_r32(work + K_HORIZON_SEGMENTS + 8 * count + 4);
         for (u32 corner = 0; corner < 4; ++corner) {
-            gte_mtc2(14, mem_r32(work + K_SCREEN_CORNERS + 4 * corner));
-            gte_op(0x1400006);
-            const u32 area = work + K_CLIP_AREAS + 16 * count + 4 * corner;
-            mem_w32(area, gte_mfc2(24));
-            const s32 sign = mem_r32s(area);
+            const s32 sign = screen_area(from, to, mem_r32(work + K_SCREEN_CORNERS + 4 * corner));
+            mem_w32(work + K_CLIP_AREAS + 16 * count + 4 * corner, (u32)sign);
             const u32 bits = sign == 0 ? 3u : sign > 0 ? 2u : 1u;
             mem_w32(code, mem_r32(code) | (bits << (2 * corner)));
         }

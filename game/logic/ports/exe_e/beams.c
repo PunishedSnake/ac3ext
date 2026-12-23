@@ -11,8 +11,7 @@
 u32 draw_beam_segments(u32 segments, u32 ot, u32 packet, s32 width_scale, s32 lifetime, u32 fade_shift, u32 uv0, u32 uv2, u32 uv3, u32 uv1, u32 divide_break0, u32 divide_break1)
 {
     if (mem_r32s(segments + 12) < 0) return packet;
-    gte_mtc2(6, K_BEAM_COLOUR);
-    for (u32 i = 21; i <= 23; ++i) gte_ctc2(i, 0);
+    geom_far(0, 0, 0);
     const s32 h = mem_r16s(mem_r32(mem_r32(G_WORLD) + 40) + 36);
     const s32 width = h * width_scale, near_depth = h >> 2;
     s32 divide(s32 depth, u32 break_at) {
@@ -25,16 +24,14 @@ u32 draw_beam_segments(u32 segments, u32 ot, u32 packet, s32 width_scale, s32 li
         if (!age) continue;
         const s32 depth0 = mem_r16s(segment + 8), depth1 = mem_r16s(segment + 10);
         if (depth0 <= near_depth || depth1 <= near_depth) continue;
-        gte_mtc2(8, age < lifetime ? ((u32)(lifetime - age)) << fade_shift : 0);
         const u32 point0 = mem_r32(segment), point1 = mem_r32(segment + 4);
-        gte_op(0x780010);
         mem_w32(K_BEAM_WORK + 12, point0);
         const s32 size0 = AC3_MAX(1, divide(depth0, divide_break0));
         mem_w32(K_BEAM_WORK + 8, point1);
         const s32 size1 = AC3_MAX(1, divide(depth1, divide_break1));
         mem_w32(K_BEAM_WORK + 16, ((u32)(size1)));
         mem_w32(K_BEAM_WORK + 20, ((u32)(size0)));
-        const u32 colour = gte_mfc2(22);
+        const u32 colour = hazed(K_BEAM_COLOUR, age < lifetime ? (s16)((u32)(lifetime - age) << fade_shift) : 0);
         const s32 ax = mem_r16s(K_BEAM_WORK + 8), ay = mem_r16s(K_BEAM_WORK + 10);
         const s32 bx = mem_r16s(K_BEAM_WORK + 12), by = mem_r16s(K_BEAM_WORK + 14);
         if ((ax + size0 > 160 && bx + size1 > 160) ||
@@ -80,8 +77,7 @@ u32 draw_beam_squares(u32 segments, u32 ot, u32 packet)
     
     if (mem_r32s(segments + 12) < 0) return packet;
     const s32 h = mem_r16s(mem_r32(mem_r32(G_WORLD) + 40) + 36);
-    gte_mtc2(6, K_BEAM_COLOUR);
-    for (u32 i = 21; i <= 23; ++i) gte_ctc2(i, 0);
+    geom_far(0, 0, 0);
     for (u32 segment = segments; mem_r32s(segment + 12) >= 0; segment += 16) {
         const s32 age = mem_r32s(segment + 12);
         if (!age) continue;
@@ -89,8 +85,6 @@ u32 draw_beam_squares(u32 segments, u32 ot, u32 packet)
         const u32 point = mem_r32(segment + 4);
         const s32 x = ((s16)(point)), y = ((s32)(point)) >> 16;
         if (depth <= (h >> 1) || AC3_ABS(x) >= 171 || AC3_ABS(y) >= 131) continue;
-        gte_mtc2(8, age < 28 ? ((u32)(28 - age)) << 7 : 0);
-        gte_op(0x780010);
         s32 size;
         if (depth) size = 20 * h / depth;
         else {
@@ -100,7 +94,7 @@ u32 draw_beam_squares(u32 segments, u32 ot, u32 packet)
         size = AC3_MAX(2, size);
         const s32 left = x - (size >> 1), top = y - (size >> 1);
         const u32 run = gr_pos();
-        GsPoly *q = dr_poly(gte_mfc2(22));
+        GsPoly *q = dr_poly(hazed(K_BEAM_COLOUR, age < 28 ? (s16)((28 - age) * 128) : 0));
         dr_xy4(q, dr_pt(left, top), dr_pt(left + size, top), dr_pt(left, top + size), dr_pt(left + size, top + size));
         dr_tex(q, 0x451660E0u, 0x003860FFu, 0x7FE0, 0x7FFF);
         packet = dr_link(ot + 4u * ((u32)(depth >> 3)), run, packet);

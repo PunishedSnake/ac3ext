@@ -202,7 +202,6 @@ void gpu_draw_table(uint32_t addr)
     over_end();
     /* everything linked is drawn: room for what the same picture draws next (a film's own table) */
     if (!s_dl.live) { s_dl.n = 0; gr_drop(0); }
-    gte_subpixel_frame();
 #if defined(AC3_TEST_SCRIPT) && defined(AC3_GS)
     debug_vram_dumps();
 #endif

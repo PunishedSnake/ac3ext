@@ -9,22 +9,18 @@ u32 subdivide_terrain_quad(u32 corners, u32 work, u32 draw, s32 levels)
 {
     
     GUEST_FRAME(frame, 56);
-    const u32 kVertexSize = 20, kProjectionErrors = 0x7E01E000u;
+    const u32 kVertexSize = 20;
     void midpoint(u32 index, u32 a, u32 b) {
         mesh_vertex_midpoint(work + kVertexSize * index, mem_r32(corners + 4 * a), mem_r32(corners + 4 * b));
     }
-    midpoint(0, 0, 1);
-    gte_mtc2(0, mem_r32(work)); gte_mtc2(1, mem_r32(work + 4));
-    midpoint(1, 0, 2); gte_op(0x180001u);
-    midpoint(2, 1, 3); midpoint(3, 2, 3); midpoint(4, 1, 2);
+    midpoint(0, 0, 1); midpoint(1, 0, 2); midpoint(2, 1, 3); midpoint(3, 2, 3); midpoint(4, 1, 2);
     for (u32 vertex = 0; vertex < 5; ++vertex) {
         const u32 point = work + kVertexSize * vertex;
-        mem_w32(point + 8, gte_mfc2(14)); mem_w16(point + 16, gte_mfc2(19));
-        const u32 flags = gte_cfc2(31);
-        if (vertex < 4) {
-            gte_mtc2(0, mem_r32(point + 20)); gte_mtc2(1, mem_r32(point + 24)); gte_op(0x180001u);
-        }
-        mem_w16(point + 6, flags & kProjectionErrors ? 0xFFFFu : screen_outcode(point + 8));
+        Spot at;
+        geom_project(&at, v3_at(point));
+        mem_w32(point + 8, at.xy); mem_w16(point + 16, at.z);
+        *corner_beside(point) = corner_at(&at, 0);
+        mem_w16(point + 6, at.past & (PAST_SUMS | PAST_LOW | PAST_HIGH | PAST_SCREEN_X | PAST_SCREEN_Y) ? 0xFFFFu : screen_outcode(point + 8));
     }
     const s32 next_level = wrap_sub(levels, 1);
     for (u32 corner = 0; corner < 4; ++corner) {
@@ -42,13 +38,10 @@ u32 subdivide_terrain_quad(u32 corners, u32 work, u32 draw, s32 levels)
         if (((u32)(farthest)) - 121u >= 0x777Fu || common) continue;
         if (combined >= 0) {
     u32 screen(u32 index) { return mem_r32(mem_r32(corners + 16 + 4 * index) + 8); }
-            gte_mtc2(12, screen(3)); gte_mtc2(13, screen(1)); gte_mtc2(14, screen(2));
             const s32 span = farthest - nearest;
-            gte_op(0x1400006u);
-            const s32 first_area = ((s32)(gte_mfc2(24)));
+            const s32 first_area = screen_area(screen(3), screen(1), screen(2));
             if (first_area >= 0) continue;
-            gte_mtc2(12, screen(0)); gte_op(0x1400006u);
-            const s32 second_area = ((s32)(gte_mfc2(24)));
+            const s32 second_area = screen_area(screen(0), screen(1), screen(2));
             if (second_area <= 0) continue;
             const s32 area = wrap_sub(second_area, first_area);
             if (area >= 1025 && ((wrap_mul(area, span) >> 16) >= 513 ||
@@ -61,8 +54,9 @@ u32 subdivide_terrain_quad(u32 corners, u32 work, u32 draw, s32 levels)
         u32 at[4];
         for (u32 vertex = 0; vertex < 4; ++vertex) at[vertex] = mem_r32(corners + 16 + 4 * vertex);
         GsPoly *q = dr_poly(mem_r32(at[0] + 12));
+        q->notes = NOTE_FRACTIONS | NOTE_PERSPECTIVE;
         for (u32 vertex = 0; vertex < 4; ++vertex) {
-            q->xy[vertex] = mem_r32(at[vertex] + 8);
+            dr_corner(q, vertex, *corner_beside(at[vertex]));
             q->rgb[vertex] = mem_r32(at[vertex] + 12) & 0xFFFFFFu;
             q->uv[vertex] = mem_r16(at[vertex] + 18);
         }

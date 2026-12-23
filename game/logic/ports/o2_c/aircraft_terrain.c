@@ -15,7 +15,7 @@ u32 o2_aircraft_terrain(u32 packet)
     psx_vsync(1);
     const u32 panel = mem_r32(kPanel), menu = mem_r32(kMenu);
     if (mem_r8(panel + 0x9D4) || mem_r32s(menu + 80) >= 83) {
-        for (u32 word = 0; word < 8; ++word) gte_ctc2(word, mem_r32(panel + 80 + 4 * word));
+        geom_view_at(panel + 80);
     u32 height(s32 x, s32 z) {
             const s32 pixel = wrap_add(wrap_add(x, wrap_mul(wrap_add(z, 128), 258)), 128);
             const u32 packed = mem_r8(mem_r32(0x80112DC8u) + ((u32)(pixel / 2)));
@@ -41,6 +41,7 @@ u32 o2_aircraft_terrain(u32 packet)
             }
             mem_w32(from, colour);
         }
+        Spot others[3] = { 0 };
         for (s32 row = -8; row <= 8; ++row) {
             const s32 centreZ = mem_r32s(panel + 40);
             mem_w16(kTile + 2, row + centreZ / 128 - (centreZ < 0 ? 1 : 0));
@@ -77,20 +78,17 @@ u32 o2_aircraft_terrain(u32 packet)
                     for (size_t _i4 = 0; _i4 < 2; ++_i4) { const u32 corner = ((const u32[]){2u, 3u})[_i4]; mem_w16(kTile + 36 + 8 * corner, mem_r16(kTile + 36 + 8 * corner) + fractionZ - 128); }
                     interpolateHeight(2, 0, 2, fractionZ - 128); interpolateHeight(3, 1, 3, fractionZ - 128);
                 }
-                u32 first;
+                Corner first;
                 if (column == -8) {
-                    gte_mtc2(0, mem_r32(kTile + 32)); gte_mtc2(1, mem_r32(kTile + 36)); gte_op(0x180001u);
-                    first = gte_mfc2(14);
-                } else first = gte_mfc2(12);
-                for (u32 corner = 0; corner < 3; ++corner) {
-                    gte_mtc2(2 * corner, mem_r32(kTile + 40 + 8 * corner));
-                    gte_mtc2(2 * corner + 1, mem_r32(kTile + 44 + 8 * corner));
-                }
-                gte_op(0x280030u);
+                    Spot at;
+                    geom_project(&at, v3_at(kTile + 32));
+                    first = corner_at(&at, 0);
+                } else first = corner_at(&others[0], 0);        /* (the tile's to the left) */
+                const V3 rest[3] = { v3_at(kTile + 40), v3_at(kTile + 48), v3_at(kTile + 56) };
+                geom_project3(others, rest);
                 for (u32 corner = 0; corner < 4; ++corner)
                     mem_w32(kTile + 16 + 4 * corner, mem_r32(panel + 0x894 + 4 * ((u32)(mem_r16s(kTile + 8 + 2 * corner) / 128))));
-                const u32 others[3] = { gte_mfc2(12), gte_mfc2(13), gte_mfc2(14) };
-                const s32 depth = ((s32)(gte_mfc2(19))) >> 2; mem_w32(FRAME_AT(frame, 48), depth);
+                const s32 depth = others[2].z >> 2; mem_w32(FRAME_AT(frame, 48), depth);
                 if (column == -8) { interpolateColour(0, 1, fractionX); interpolateColour(2, 3, fractionX); }
                 if (row == -8) { interpolateColour(0, 2, fractionZ); interpolateColour(1, 3, fractionZ); }
                 if (column == 8) { interpolateColour(1, 0, fractionX - 128); interpolateColour(3, 2, fractionX - 128); }
@@ -98,7 +96,7 @@ u32 o2_aircraft_terrain(u32 packet)
                 const u32 run = gr_pos();
                 GsPoly *q = dr_poly(0x38000000u | (mem_r32(kTile + 16) & 0xFFFFFFu));
                 dr_rgb4(q, mem_r32(kTile + 20), mem_r32(kTile + 24), mem_r32(kTile + 28));
-                dr_xy4(q, first, others[0], others[1], others[2]);
+                dr_at4(q, NOTE_FRACTIONS, first, corner_at(&others[0], 0), corner_at(&others[1], 0), corner_at(&others[2], 0));
                 dr_put(mem_r32(mem_r32(kMenu) + 20) + 4 * ((u32)(depth >> 6)), run);
             }
         }

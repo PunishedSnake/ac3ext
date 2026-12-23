@@ -61,7 +61,7 @@ typedef struct {
     uint32_t key[VUT_MATS];                    /* texture page | palette << 16 */
     uint8_t op[VUT_MATS];                      /* (op & 3: semi-transparent, raw) */
     int n;
-    int32_t fc[3];                             /* the GTE far colour of the depth cue */
+    int32_t fc[3];                             /* what the haze fades to (geom.far) */
 } VutMaterials;
 int  gsb_vu_terrain_ok(void);                  /* VU1 can draw them now */
 void gsb_vu_terrain(RasterState *rs, const VutQuad *const *quads, int n, const VutMaterials *mats);

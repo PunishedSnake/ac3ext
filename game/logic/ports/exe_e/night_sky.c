@@ -44,7 +44,7 @@ u32 draw_warp_sky(u32 ot, u32 packet)
     const u32 run = sky_mask_open();
     dr_state(0xE1000200u);
     dr_rect(0x60000000u, 0xFF88FF60u, 0x00F00140u);
-    for (u32 reg = 0; reg < 8; ++reg) gte_ctc2(reg, mem_r32(world + 76 + 4 * reg));
+    geom_view_at(world + 76);
     draw_ring_mesh(context, phase); draw_slice_mesh(context);
     dr_state(0xE1000220u);
     sky_mask_close(run, mem_r32(mem_r32(0x800BCF90u) + 1480) & 4);

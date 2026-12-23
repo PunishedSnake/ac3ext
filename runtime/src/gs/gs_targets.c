@@ -375,6 +375,3 @@ void gsb_set_filter(int on)
 void gsb_set_world_z(int on) { s_world_z = on && g_gs_zbuffer && !s_hr_off; s_z_plus = on == 2; }
 int gsb_world_z(void) { return s_world_z; }
 
-/* Sub-pixel vertex fractions from the GTE (game/platform/gte.c in the native
- * build); none elsewhere. */
-__attribute__((weak)) int subpixel_lookup(uint32_t xy, int *fx, int *fy) { (void)xy; (void)fx; (void)fy; return 0; }

@@ -4,47 +4,19 @@
  */
 #include "logic/port.h"
 
-void rotation_from_angles(u32 ang, u32 out, const u8 layout[9])
+static s32 times(s32 a, s32 b) { return (s16)a * (s16)b; }
+
+/* the matrix of three angles (16384 to a turn), 1 << (28 - shift) to one;
+ * layout: where each of its elements goes */
+void rotation_from_angles(u32 ang, u32 out, const u8 layout[9], u32 shift)
 {
     s32 t(u32 i) { return ((s32)(mem_r16s(G_SIN_COS + 2u * i))); }
     const u32 ax = mem_r16(ang) & 0x3FFFu, ay = mem_r16(ang + 2) & 0x3FFFu, az = mem_r16(ang + 4) & 0x3FFFu;
-    const s32 cx = t(ax + 0x1000), cz = t(az + 0x1000), sy = t(ay), sz = t(az), sx = t(ax);
-    void set_ir(s32 ir0, s32 ir1, s32 ir2, s32 ir3) {
-        gte_mtc2(8, ((u32)(ir0)));
-        gte_mtc2(9, ((u32)(ir1)));
-        gte_mtc2(10, ((u32)(ir2)));
-        gte_mtc2(11, ((u32)(ir3)));
-    }
-    s32 mac(u32 n) { return ((s32)(gte_mfc2(24 + n))); }
-    void put(s32 k, s32 v) { mem_w16(out + layout[k], ((u32)(v))); }
-
-    set_ir(cx, sy, sz, cz);
-    gte_op(0x190003D);
-    const s32 cy = t(ay + 0x1000);
-    const s32 cx_sy = mac(1), cx_sz = mac(2), cx_cz = mac(3);
-    set_ir(cy, sz, cz, cx);
-    put(0, cx_sy >> 16);
-    gte_op(0x190003D);
-    put(1, cx_sz >> 16);
-    put(2, cx_cz >> 16);
-    const s32 cy_sz = mac(1), cy_cz = mac(2), cy_cx = mac(3);
-    gte_mtc2(8, ((u32)(sy)));
-    gte_mtc2(9, ((u32)(cz)));
-    gte_mtc2(10, ((u32)(sz)));
-    put(3, cy_cx >> 16);
-    gte_op(0x190003D);
-    put(4, -sx >> 2);
-    const s32 sy_cz = mac(1), sy_sz = mac(2);
-    set_ir(sx, sy_cz >> 14, cy_sz >> 14, cy_cz >> 14);
-    gte_op(0x190003D);
-    const s32 a = mac(1), b = mac(2), c = mac(3);
-    gte_mtc2(8, ((u32)(sx)));
-    gte_mtc2(9, ((u32)(sy_sz >> 14)));
-    put(5, (a - cy_sz) >> 16);
-    gte_op(0x190003D);
-    put(6, (b - sy_cz) >> 16);
-    put(7, (sy_sz + c) >> 16);
-    put(8, (cy_cz + ((s32)(gte_mfc2(25)))) >> 16);
+    const s32 sx = t(ax), cx = t(ax + 0x1000), sy = t(ay), cy = t(ay + 0x1000), sz = t(az), cz = t(az + 0x1000);
+    const s32 cy_sz = times(cy, sz), cy_cz = times(cy, cz), sy_sz = times(sy, sz), sy_cz = times(sy, cz);
+    const s32 m[9] = { times(cx, sy), times(cx, sz), times(cx, cz), times(cy, cx), -sx * 16384,
+                       times(sx, sy_cz >> 14) - cy_sz, times(sx, cy_sz >> 14) - sy_cz, sy_sz + times(sx, cy_cz >> 14), cy_cz + times(sx, sy_sz >> 14) };
+    for (u32 k = 0; k < 9; ++k) mem_w16(out + layout[k], (u32)(m[k] >> shift));
 }
 
 /* 80030778 */
@@ -52,7 +24,7 @@ void rot_matrix_yxz(u32 ang, u32 out)
 {
     
     static const u8 layout[9] = {4, 6, 8, 16, 10, 2, 12, 14, 0};
-    rotation_from_angles(ang, out, layout);
+    rotation_from_angles(ang, out, layout, 16);
 }
 
 /* 800308F0 */
@@ -60,20 +32,16 @@ void rot_matrix_yxz_t(u32 ang, u32 out)
 {
     
     static const u8 layout[9] = {12, 2, 8, 16, 14, 6, 4, 10, 0};
-    rotation_from_angles(ang, out, layout);
+    rotation_from_angles(ang, out, layout, 16);
 }
 
-void load_scratch_rotation(void)
-{
-    for (u32 r = 0; r < 5; ++r) gte_ctc2(r, mem_r32(G_SCRATCH + 4 * r));
-}
+void load_scratch_rotation(void) { geom_rot_at(G_SCRATCH); }
 
-static s32 sqrt_of_sum(u32 scale_shift)
+/* the root of a sum of squares, times 1 << scale_shift, by the game's table */
+static s32 root_of(s32 sum, u32 scale_shift)
 {
-    const s32 sum = ((s32)(gte_mfc2(25))) + ((s32)(gte_mfc2(26))) + ((s32)(gte_mfc2(27)));
-    gte_mtc2(30, ((u32)(sum)));
     if (sum <= 0) return 0;
-    const s32 lz = ((s32)(gte_mfc2(31))) & 0xFE;
+    const s32 lz = sign_bits((u32)sum) & 0xFE;
     const s32 top = lz < 0x18 ? wrap_sar(sum, ((u32)(0x18 - lz)))
                               : ((s32)(wrap_shl(((u32)(sum)), ((u32)(lz - 0x18)))));
     const s32 t = mem_r16s(G_SQRT_TABLE + ((u32)((top - 0x40) * 2)));
@@ -81,6 +49,7 @@ static s32 sqrt_of_sum(u32 scale_shift)
     return ((s32)(wrap_shl(((u32)(((s32)(wrap_shl(((u32)(t)), ((u32)(up))))) >> 12)),
                                       scale_shift)));
 }
+static s32 squares(s32 x, s32 y, s32 z) { return wrap_add(wrap_add(times(x, x), times(y, y)), times(z, z)); }
 
 /* 80083DFC */
 s32 vec_distance(u32 a, u32 b)
@@ -88,32 +57,16 @@ s32 vec_distance(u32 a, u32 b)
     
     const s32 dx = mem_r32s(a) - mem_r32s(b), dy = mem_r32s(a + 4) - mem_r32s(b + 4), dz = mem_r32s(a + 8) - mem_r32s(b + 8);
     const s32 x = dx >> 12, y = dy >> 12, z = dz >> 12;
-    gte_mtc2(9, ((u32)(x)));
-    gte_mtc2(10, ((u32)(y)));
-    gte_mtc2(11, ((u32)(z)));
-    gte_op(0xA00428);
     const s32 manhattan = (x < 0 ? -x : x) + (y < 0 ? -y : y) + (z < 0 ? -z : z);
     if (0x58000 < manhattan) return 0x100000;
-    u32 shift = 0;
-    if (0xB000 < manhattan) {
-        gte_mtc2(9, ((u32)(dx >> 15)));
-        gte_mtc2(10, ((u32)(dy >> 15)));
-        gte_mtc2(11, ((u32)(dz >> 15)));
-        shift = 3;
-        gte_op(0xA00428);
-    }
-    return sqrt_of_sum(shift);
+    if (0xB000 < manhattan) return root_of(squares(dx >> 15, dy >> 15, dz >> 15), 3);
+    return root_of(squares(x, y, z), 0);
 }
 
 /* 80083F40 */
 s32 length3(s32 x, s32 y, s32 z)
 {
-    
-    gte_mtc2(9, ((u32)(x)));
-    gte_mtc2(10, ((u32)(y)));
-    gte_mtc2(11, ((u32)(z)));
-    gte_op(0xA00428);
-    return sqrt_of_sum(0);
+    return root_of(squares(x, y, z), 0);
 }
 
 /* 80030D54 */
@@ -218,43 +171,8 @@ void from_local(u32 obj, u32 offset, u32 out)
 /* 80030A68 */
 void rot_matrix_yxz_14(u32 ang, u32 out)
 {
-    s32 t(u32 i) { return ((s32)(mem_r16s(G_SIN_COS + 2u * i))); }
-    const u32 ax = mem_r16(ang) & 0x3FFFu, ay = mem_r16(ang + 2) & 0x3FFFu, az = mem_r16(ang + 4) & 0x3FFFu;
-    const s32 cx = t(ax + 0x1000), cz = t(az + 0x1000), sy = t(ay), sz = t(az), sx = t(ax);
-    void set_ir(s32 ir0, s32 ir1, s32 ir2, s32 ir3) {
-        gte_mtc2(8, ((u32)(ir0)));
-        gte_mtc2(9, ((u32)(ir1)));
-        gte_mtc2(10, ((u32)(ir2)));
-        gte_mtc2(11, ((u32)(ir3)));
-    }
-    s32 mac(u32 n) { return ((s32)(gte_mfc2(24 + n))); }
-    set_ir(cx, sy, sz, cz);
-    gte_op(0x190003D);
-    const s32 cy = t(ay + 0x1000);
-    const s32 cx_sy = mac(1), cx_sz = mac(2), cx_cz = mac(3);
-    set_ir(cy, sz, cz, cx);
-    mem_w16(out + 4, ((u32)(cx_sy >> 14)));
-    gte_op(0x190003D);
-    mem_w16(out + 6, ((u32)(cx_sz >> 14)));
-    mem_w16(out + 8, ((u32)(cx_cz >> 14)));
-    const s32 cy_sz = mac(1), cy_cz = mac(2), cy_cx = mac(3);
-    gte_mtc2(8, ((u32)(sy)));
-    gte_mtc2(9, ((u32)(cz)));
-    gte_mtc2(10, ((u32)(sz)));
-    mem_w16(out + 16, ((u32)(cy_cx >> 14)));
-    gte_op(0x190003D);
-    mem_w16(out + 10, ((u32)(-sx)));
-    const s32 sy_cz = mac(1), sy_sz = mac(2);
-    set_ir(sx, sy_cz >> 14, cy_sz >> 14, cy_cz >> 14);
-    gte_op(0x190003D);
-    const s32 a = mac(1), b = mac(2), c = mac(3);
-    gte_mtc2(8, ((u32)(sx)));
-    gte_mtc2(9, ((u32)(sy_sz >> 14)));
-    mem_w16(out + 2, ((u32)((a - cy_sz) >> 14)));
-    gte_op(0x190003D);
-    mem_w16(out + 12, ((u32)((b - sy_cz) >> 14)));
-    mem_w16(out + 14, ((u32)((sy_sz + c) >> 14)));
-    mem_w16(out + 0, ((u32)((cy_cz + mac(1)) >> 14)));
+    static const u8 layout[9] = {4, 6, 8, 16, 10, 2, 12, 14, 0};
+    rotation_from_angles(ang, out, layout, 14);
 }
 
 /* 80030BDC */
@@ -262,41 +180,12 @@ void rot_matrix_xzy_14(u32 ang, u32 out)
 {
     s32 t(u32 i) { return ((s32)(mem_r16s(G_SIN_COS + 2u * i))); }
     const u32 ax = mem_r16(ang) & 0x3FFFu, ay = mem_r16(ang + 2) & 0x3FFFu, az = mem_r16(ang + 4) & 0x3FFFu;
-    const s32 cx = t(ax + 0x1000), cy = t(ay + 0x1000), sy = t(ay), sz = t(az), sx = t(ax);
-    void set_ir(s32 ir0, s32 ir1, s32 ir2, s32 ir3) {
-        gte_mtc2(8, ((u32)(ir0)));
-        gte_mtc2(9, ((u32)(ir1)));
-        gte_mtc2(10, ((u32)(ir2)));
-        gte_mtc2(11, ((u32)(ir3)));
-    }
-    s32 mac(u32 n) { return ((s32)(gte_mfc2(24 + n))); }
-    set_ir(cx, sz, sy, cy);
-    gte_op(0x190003D);
-    const s32 cz = t(az + 0x1000);
-    const s32 cx_sz = mac(1), cx_sy = mac(2), cx_cy = mac(3);
-    set_ir(cz, cx, cy, sy);
-    mem_w16(out + 2, ((u32)(-cx_sz >> 14)));
-    gte_op(0x190003D);
-    mem_w16(out + 12, ((u32)(-cx_sy >> 14)));
-    mem_w16(out + 14, ((u32)(sx)));
-    const s32 cz_cx = mac(1), cz_cy = mac(2), cz_sy = mac(3);
-    gte_mtc2(8, ((u32)(sz)));
-    gte_mtc2(9, ((u32)(cy)));
-    gte_mtc2(10, ((u32)(sy)));
-    mem_w16(out + 16, ((u32)(cx_cy >> 14)));
-    gte_op(0x190003D);
-    mem_w16(out + 8, ((u32)(cz_cx >> 14)));
-    const s32 sz_sy = mac(2), sz_cy = mac(1);
-    set_ir(sx, cz_sy >> 14, cz_cy >> 14, sz_sy >> 14);
-    gte_op(0x190003D);
-    const s32 a = mac(1), b = mac(2), c = mac(3);
-    gte_mtc2(8, ((u32)(sx)));
-    gte_mtc2(9, ((u32)(sz_cy >> 14)));
-    mem_w16(out + 0, ((u32)((cz_cy - c) >> 14)));
-    gte_op(0x190003D);
-    mem_w16(out + 6, ((u32)((sz_cy + a) >> 14)));
-    mem_w16(out + 10, ((u32)((sz_sy - b) >> 14)));
-    mem_w16(out + 4, ((u32)((cz_sy + mac(1)) >> 14)));
+    const s32 sx = t(ax), cx = t(ax + 0x1000), sy = t(ay), cy = t(ay + 0x1000), sz = t(az), cz = t(az + 0x1000);
+    const s32 cz_cy = times(cz, cy), cz_sy = times(cz, sy), sz_cy = times(sz, cy), sz_sy = times(sz, sy);
+    const s32 m[9] = { cz_cy - times(sx, sz_sy >> 14), -times(cx, sz), cz_sy + times(sx, sz_cy >> 14),
+                       sz_cy + times(sx, cz_sy >> 14), times(cz, cx), sz_sy - times(sx, cz_cy >> 14),
+                       -times(cx, sy), sx * 16384, times(cx, cy) };
+    for (u32 k = 0; k < 9; ++k) mem_w16(out + 2 * k, (u32)(m[k] >> 14));
 }
 
 /* 80030EB8 */
@@ -365,15 +254,12 @@ void attitude_step(u32 ang, u32 rates, u32 out)
     if (pitch() >= 0xFC1) boost(r + 2, 0xC);
     if (pitch() >= 0xFE1) boost(r, 0x10);
     if (pitch() >= 0xFDB) boost(r + 2, 0x10);
-    void load_rt(void) {
-        for (u32 k = 0; k < 5; ++k) gte_ctc2(k, mem_r32(mat + 4 * k));
-    }
     rot_matrix_yxz_14(r, mat);
-    load_rt();
+    geom_rot_at(mat);
     apply_rot_matrix_lv(va, a);
     apply_rot_matrix_lv(vb, b);
     rot_matrix_yxz_14(ang, mat);
-    load_rt();
+    geom_rot_at(mat);
     apply_rot_matrix_lv(a, a);
     apply_rot_matrix_lv(b, b);
     const s32 ay = -mem_r32s(a + 4) >> 4;
@@ -387,7 +273,7 @@ void attitude_step(u32 ang, u32 rates, u32 out)
     mem_w16(r + 2, ((u32)(heading)));
     mem_w16(r + 4, 0);
     rot_matrix_xzy_14(r, mat);
-    load_rt();
+    geom_rot_at(mat);
     apply_rot_matrix_lv(b, b);
     const s32 bx = mem_r32s(b) >> 2, by = mem_r32s(b + 4) >> 2, bz = mem_r32s(b + 8) >> 2;
     mem_w32(b, ((u32)(bx)));
@@ -423,7 +309,7 @@ s32 steer_to(u32 obj, u32 target, u32 turn)
     mem_w16(ang + 4, 0);
     mem_w16(ang + 2, mem_r16(obj + 0x12));
     rot_matrix_yxz_t(ang, mat);
-    for (u32 k = 0; k < 5; ++k) gte_ctc2(k, mem_r32(mat + 4 * k));
+    geom_rot_at(mat);
     s32 dx = (mem_r32s(obj) - mem_r32s(target)) >> 12;
     s32 dy = (mem_r32s(obj + 4) - mem_r32s(target + 4)) >> 12;
     s32 dz = (mem_r32s(obj + 8) - mem_r32s(target + 8)) >> 12;

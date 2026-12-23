@@ -15,15 +15,11 @@ u32 o2_model_classify(u32 view, u32 objects, u32 submeshes, u32 aircraft, u32 ov
     const s32 halfWidth = mem_r16s(camera + 32) >> 1, halfHeight = mem_r16s(camera + 34) >> 1;
     const u32 rotation = FRAME_AT(frame, 16), jitter = FRAME_AT(frame, 48);
     s32 absolute(s32 value) { return value < 0 ? wrap_neg(value) : value; }
-    void loadRotation(u32 matrix) {
-        for (u32 word = 0; word < 5; ++word) gte_ctc2(word, mem_r32(matrix + 4 * word));
-    }
     void composeRotation(u32 destination) {
-        for (u32 column = 0; column < 3; ++column) {
-            for (u32 row = 0; row < 3; ++row) gte_mtc2(9 + row, mem_r16(rotation + 6 * row + 2 * column));
-            gte_op(0x49E012u);
-            for (u32 row = 0; row < 3; ++row) mem_w16(destination + 6 * row + 2 * column, gte_mfc2(9 + row));
-        }
+        s16 m[9];
+        matrix_at(m, rotation);
+        matrix_mul(m, geom.rot, m);
+        for (u32 k = 0; k < 9; ++k) mem_w16(destination + 2 * k, (u32)m[k]);
     }
     for (u32 entry = objects; mem_r8(entry) != 255; entry += 16) {
         const u32 position = mem_r32(entry + 8);
@@ -42,15 +38,14 @@ u32 o2_model_classify(u32 view, u32 objects, u32 submeshes, u32 aircraft, u32 ov
         const u32 lod = distance > distanceStep ? 0u : distance > (distanceStep >> 1) ? 1u : 2u;
         const u32 mesh = mem_r32(descriptor + 4 + 4 * lod);
         const u32 shift = 2 - lod;
-        loadRotation(world + 0x4C);
-        gte_mtc2(0, (((u32)(delta[0] >> shift)) & 0xFFFFu) |
-                    (((u32)(delta[1] >> shift)) << 16));
-        gte_mtc2(1, delta[2] >> shift); gte_op(0x180001u);
+        geom_rot_at(world + 0x4C);
+        Spot at;
+        geom_project(&at, v3((s16)(delta[0] >> shift), (s16)(delta[1] >> shift), (s16)(delta[2] >> shift)));
         if (flags & 9) {
             mem_w8(submeshes, mem_r8(entry + 1)); mem_w16(submeshes + 2, mem_r16(entry + 2));
             mem_w32(submeshes + 8, lod); mem_w32(submeshes + 16, descriptor);
             mem_w32(submeshes + 12, mesh); mem_w32(submeshes + 52, 0); mem_w32(submeshes + 4, tableEntry);
-            for (u32 component = 0; component < 3; ++component) mem_w32(submeshes + 40 + 4 * component, gte_mfc2(25 + component));
+            v3_long_put(submeshes + 40, at.view);
         } else {
             mem_w32(overlays + 152, 0);
             const u32 destination = (flags & 2) ? aircraft : overlays;
@@ -73,12 +68,12 @@ u32 o2_model_classify(u32 view, u32 objects, u32 submeshes, u32 aircraft, u32 ov
             } else for (u32 part = 0; part < 3; ++part)
                 mem_w32(destination + 12 + 4 * part, mem_r32(mem_r32(bundle + special[part]) + 4 + 4 * lod));
             mem_w32(destination, lod);
-            for (u32 component = 0; component < 3; ++component) mem_w32(destination + 108 + 4 * component, gte_mfc2(25 + component));
+            v3_long_put(destination + 108, at.view);
         }
-        const s32 depth = ((s32)(gte_mfc2(27))) >> lod;
+        const s32 depth = at.view.z >> lod;
         const s32 radius = mem_r16s(descriptor + 2) >> shift;
         if (depth < -radius) continue;
-        const u32 screenPoint = gte_mfc2(14);
+        const u32 screenPoint = at.xy;
         if (flags & 2) mem_w32(aircraft + 84, depth);
         else if (flags & 4) mem_w32(overlays + 84, depth);
         s32 extent = wrap_mul(radius, screen) / (depth > 0 ? depth : 1);
@@ -108,10 +103,10 @@ u32 o2_model_classify(u32 view, u32 objects, u32 submeshes, u32 aircraft, u32 ov
                 for (u32 component = 0; component < 3; ++component)
                     mem_w32(aircraft + 108 + 4 * component, -mem_r16s(camera + 44 + 2 * component) >> (6 - lod));
             } else composeRotation(aircraft + 88);
-            loadRotation(world + 0x6C); composeRotation(aircraft + 120);
+            geom_rot_at(world + 0x6C); composeRotation(aircraft + 120);
             aircraft += 160;
         } else {
-            composeRotation(overlays + 88); loadRotation(world + 0x6C); composeRotation(overlays + 120);
+            composeRotation(overlays + 88); geom_rot_at(world + 0x6C); composeRotation(overlays + 120);
             overlays += 160;
         }
     }

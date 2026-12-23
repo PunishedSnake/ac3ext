@@ -66,20 +66,16 @@ u32 o2_hangar_tunnel_camera(u32 hangar, u32 view)
         }
         const u32 newAngles = mem_r32(hangar + K_ANGLES), newPositions = mem_r32(hangar + K_POSITIONS);
         s32 pathAngle = mem_r16s(hangar + 0x6C) + 1;
-        gte_mtc2(0, 0); gte_mtc2(1, K_SEGMENT_LENGTH);
         s32 remaining = advanced;
         do {
             const s32 sine = rsin(pathAngle * 16);
             const u32 angle = newAngles + ((u32)(remaining - 1)) * 8;
             mem_w16(angle, sine >> 6); mem_w16(angle + 2, sine >> 5); mem_w16(angle + 4, 0);
-            rot_matrix_gte(angle + 8, view + K_RING_MATRIX);
-            for (u32 word = 0; word < 5; ++word) gte_ctc2(word, mem_r32(view + K_RING_MATRIX + 4 * word));
-            const u32 prior = newPositions + ((u32)(remaining)) * 16;
-            for (u32 component = 0; component < 3; ++component) gte_ctc2(5 + component, mem_r32(prior + 4 * component));
+            rot_matrix_fast(angle + 8, view + K_RING_MATRIX);
+            geom_rot_at(view + K_RING_MATRIX);
+            geom_move_at(newPositions + ((u32)(remaining)) * 16);
             --remaining;
-            gte_op(0x480012u);
-            const u32 position = newPositions + ((u32)(remaining)) * 16;
-            for (u32 component = 0; component < 3; ++component) mem_w32(position + 4 * component, gte_mfc2(25 + component));
+            v3_long_put(newPositions + ((u32)(remaining)) * 16, seen_at(v3(0, 0, K_SEGMENT_LENGTH)));
             ++pathAngle;
         } while (remaining > 0);
         mem_w16(hangar + 0x6C, pathAngle - 1);
@@ -89,26 +85,21 @@ u32 o2_hangar_tunnel_camera(u32 hangar, u32 view)
     const s32 dx = wrap_sub(mem_r32s(positions + 62 * 16), mem_r32s(positions + 63 * 16));
     const s32 dy = wrap_sub(mem_r32s(positions + 62 * 16 + 4), mem_r32s(positions + 63 * 16 + 4));
     const s32 dz = wrap_sub(mem_r32s(positions + 62 * 16 + 8), mem_r32s(positions + 63 * 16 + 8));
-    gte_mtc2(8, (distance * 4096) / K_SEGMENT_LENGTH);
-    gte_mtc2(9, dx); gte_mtc2(10, dy); gte_mtc2(11, dz);
+    const s32 along = (s16)(distance * 4096 / K_SEGMENT_LENGTH);
     mem_w16(view + 0x198, 0); mem_w16(hangar + 0x8C, 0);
-    gte_op(0x198003Du);
-    const u32 cameraX = gte_mfc2(25), cameraY = gte_mfc2(26), cameraZ = gte_mfc2(27);
-    const u32 behind = mem_r32(hangar + K_POSITIONS);
-    for (u32 component = 0; component < 3; ++component) {
-        gte_mtc2(9 + component, mem_r32(behind + 42 * 16 + 4 * component));
-        gte_ctc2(21 + component, mem_r32(behind + 43 * 16 + 4 * component));
-    }
+    const V3 eye = v3_scale(v3((s16)dx, (s16)dy, (s16)dz), along);
+    const u32 cameraX = (u32)eye.x, cameraY = (u32)eye.y, cameraZ = (u32)eye.z;
+    const u32 behind = mem_r32(hangar + K_POSITIONS) + 42 * 16;
     mem_w32(hangar + 0x90, cameraX); mem_w32(hangar + 0x94, cameraY);
-    gte_op(0x980011u);
+    const V3 look = v3_between(v3(mem_r16s(behind), mem_r16s(behind + 4), mem_r16s(behind + 8)), v3_long_at(behind + 16), along);
     mem_w32(hangar + 0x98, cameraZ);
     const u32 camera[] = {cameraX, cameraY, cameraZ};
     for (u32 component = 0; component < 3; ++component) {
         mem_w32(hangar + 0x60 + 4 * component, 0u - camera[component]);
         mem_w32(view + 0x1AC + 4 * component, 0u - camera[component]);
     }
-    const s32 lookX = wrap_sub(gte_mfc2(25), cameraX), lookY = wrap_sub(gte_mfc2(26), cameraY),
-              lookZ = wrap_sub(gte_mfc2(27), cameraZ);
+    const s32 lookX = wrap_sub(look.x, cameraX), lookY = wrap_sub(look.y, cameraY),
+              lookZ = wrap_sub(look.z, cameraZ);
     const u32 pitch = ratan2_lib(lookY, lookZ);
     mem_w16(view + 0x194, pitch); mem_w16(hangar + 0x88, pitch);
     const u32 yaw = ratan2_lib(lookX, lookZ);
@@ -123,11 +114,16 @@ u32 o2_hangar_tunnel_camera(u32 hangar, u32 view)
     return z;
 }
 
+/* the ring just projected and the one before it, beside their pixels at
+ * view + 4 and + 0x44 */
+static Corner s_ring[16], s_ring_before[16];
+
 void o2_hangar_project_ring(u32 hangar, u32 view, u32 section, bool bend)
 {
-    for (u32 word = 0; word < 8; ++word) gte_ctc2(word, mem_r32(view + K_VIEW_MATRIX + 4 * word));
+    geom_view_at(view + K_VIEW_MATRIX);
     for (u32 first = 0; first < 16; first += 3) {
         const u32 count = first == 15 ? 1 : 3;
+        Spot at;
         for (u32 vertex = 0; vertex < count; ++vertex) {
             const u32 point = mem_r32(hangar + K_RING_VERTICES) + 8 * (first + vertex);
             if (bend) {
@@ -141,16 +137,12 @@ void o2_hangar_project_ring(u32 hangar, u32 view, u32 section, bool bend)
                     mem_w16(point + 4, state == 3 ? wrap_mul(fraction, 25000) / 64 : 0);
                 }
             }
-            gte_mtc2(2 * vertex, mem_r32(point));
-            gte_mtc2(2 * vertex + 1, mem_r32(point + 4));
+            geom_project(&at, v3_at(point));
+            mem_w32(view + K_CURRENT_XY + 4 * (first + vertex), at.xy);
+            s_ring[first + vertex] = corner_at(&at, 0);
+            mem_w32(view + K_CURRENT_DEPTH + 4 * (first + vertex), (u32)at.z);
         }
-        gte_op(count == 1 ? 0x180001u : 0x280030u);
-        for (u32 vertex = 0; vertex < count; ++vertex)
-            mem_w32(view + K_CURRENT_XY + 4 * (first + vertex), gte_mfc2(count == 1 ? 14 : 12 + vertex));
-        for (u32 vertex = 0; vertex < count; ++vertex)
-            mem_w32(view + K_CURRENT_DEPTH + 4 * (first + vertex), gte_mfc2(count == 1 ? 19 : 17 + vertex));
-        const u32 fog = gte_mfc2(count == 1 ? 24 : 8);
-        for (u32 vertex = count; vertex > 0; --vertex) mem_w32(view + K_CURRENT_FOG + 4 * (first + vertex - 1), fog);
+        for (u32 vertex = 0; vertex < count; ++vertex) mem_w32(view + K_CURRENT_FOG + 4 * (first + vertex), (u32)at.fog);
     }
 }
 
@@ -164,12 +156,12 @@ u32 o2_hangar_tunnel_draw(u32 hangar, u32 view, u32 packet)
     mem_w32(FRAME_AT(frame, 16), textureX); mem_w32(FRAME_AT(frame, 20), textureY);
     mem_w32(FRAME_AT(frame, 24), v); mem_w32(FRAME_AT(frame, 28), ot);
     for (u32 section = 0; section < 7; ++section) {
-        rot_matrix_gte(mem_r32(mem_r32(K_HANGAR) + K_ANGLES) + section * 64, view + K_RING_MATRIX);
+        rot_matrix_fast(mem_r32(mem_r32(K_HANGAR) + K_ANGLES) + section * 64, view + K_RING_MATRIX);
         trans_matrix(view + K_RING_MATRIX, mem_r32(hangar + K_POSITIONS) + section * 128);
         comp_matrix(hangar + 0x2C, view + K_RING_MATRIX, view + K_VIEW_MATRIX);
         o2_hangar_project_ring(hangar, view, section, true);
         if (section) {
-            for (u32 colour = 21; colour <= 23; ++colour) gte_ctc2(colour, 2048);
+            geom_far(2048, 2048, 2048);
             for (u32 face = 0; face < 16; ++face) {
                 const s32 state = mem_r32s(hangar + 0x14), time = mem_r32s(hangar + 0x20) / 8,
                           segment = ((s32)(section)) - 1;
@@ -179,14 +171,12 @@ u32 o2_hangar_tunnel_draw(u32 hangar, u32 view, u32 packet)
                 const u32 current = view + 4 + 4 * face, currentNext = view + 4 + 4 * next;
                 if (outsideScreen(previous, previousNext, current, currentNext)) continue;
                 const u32 a = mem_r32(previous), c = mem_r32(current), d = mem_r32(currentNext);
-                gte_mtc2(12, a); gte_mtc2(13, c); gte_mtc2(14, d);
-                gte_op(0x1400006u);
-                if (((s32)(gte_mfc2(24))) < 0) continue;
+                if (screen_area(a, c, d) < 0) continue;
                 s32 depth = mem_r32s(view + 0xC4 + 4 * face) >> 8;
                 if (depth >= 256) depth = 255;
                 const u32 run = gr_pos();
                 GsPoly *q = dr_poly(0x2C838383u);
-                dr_xy4(q, a, mem_r32(previousNext), c, d);
+                dr_at4(q, NOTE_FRACTIONS | NOTE_PERSPECTIVE, s_ring_before[face], s_ring_before[next], s_ring[face], s_ring[next]);
                 dr_image(q, 0, v, 31, v + 31, textureY, textureX);
                 dr_put(ot + ((u32)(depth)) * 4, run);
             }
@@ -194,12 +184,9 @@ u32 o2_hangar_tunnel_draw(u32 hangar, u32 view, u32 packet)
             const u32 run = gr_pos();
             uint32_t *palette = dr_upload(0x00D103F0u, 0x00010010u);
             const u32 display = mem_r32(K_DISPLAY);
-            for (u32 component = 0; component < 3; ++component) gte_ctc2(21 + component, mem_r8(display + 16 + component) << 4);
+            geom_far((s32)mem_r8(display + 16) << 4, (s32)mem_r8(display + 17) << 4, (s32)mem_r8(display + 18) << 4);
             for (u32 colour = 0; colour < 16; ++colour) {
-                gte_mtc2(28, mem_r16s(hangar + 0xBC + 2 * colour));
-                gte_mtc2(8, mem_r32(view + K_CURRENT_FOG));
-                gte_op(0x980011u);
-                const u32 dimmed = gte_mfc2(29) & 0xFFFFu;
+                const u32 dimmed = hazed15(mem_r16(hangar + 0xBC + 2 * colour), mem_r16s(view + K_CURRENT_FOG));
                 if (palette) palette[colour / 2] = (colour & 1) ? palette[colour / 2] | dimmed << 16 : dimmed;
             }
             s32 depth = (mem_r32s(view + 0xC4) >> 8) + 5;
@@ -210,6 +197,7 @@ u32 o2_hangar_tunnel_draw(u32 hangar, u32 view, u32 packet)
             const u32 point = view + 4 * vertex;
             const u32 xy = mem_r32(point + 4), depth = mem_r32(point + 0x84), fog = mem_r32(point + 0x104);
             mem_w32(point + 0x44, xy); mem_w32(point + 0xC4, depth); mem_w32(point + 0x144, fog);
+            s_ring_before[vertex] = s_ring[vertex];
         }
     }
     return packet;
@@ -224,12 +212,12 @@ u32 o2_hangar_lights_draw(u32 hangar, u32 view, u32 packet)
               scroll = (mem_r32(hangar + 0x7C) & 7) * 4, ot = mem_r32(hangar + 8);
     mem_w32(FRAME_AT(frame, 16), textureX); mem_w32(FRAME_AT(frame, 20), scroll);
     for (u32 band = 0; band < 16; ++band) {
-        rot_matrix_gte(mem_r32(hangar + K_ANGLES) + (48 + band) * 8, view + K_RING_MATRIX);
+        rot_matrix_fast(mem_r32(hangar + K_ANGLES) + (48 + band) * 8, view + K_RING_MATRIX);
         trans_matrix(view + K_RING_MATRIX, mem_r32(hangar + K_POSITIONS) + (48 + band) * 16);
         comp_matrix(hangar + 0x2C, view + K_RING_MATRIX, view + K_VIEW_MATRIX);
         o2_hangar_project_ring(hangar, view, band, false);
         if (band) {
-            for (u32 colour = 21; colour <= 23; ++colour) gte_ctc2(colour, 2048);
+            geom_far(2048, 2048, 2048);
             const u32 v = (((band - 1) & 7) * 4 - scroll) & 31;
             for (u32 face = 0; face < 16; ++face) {
                 const u32 state = mem_r32(hangar + 0x14);
@@ -243,7 +231,7 @@ u32 o2_hangar_lights_draw(u32 hangar, u32 view, u32 packet)
                 if (depth >= 256) depth = 255;
                 const u32 run = gr_pos();
                 GsPoly *q = dr_poly(0x2C838383u);
-                dr_xy4(q, mem_r32(previous), mem_r32(previousNext), mem_r32(current), mem_r32(currentNext));
+                dr_at4(q, NOTE_FRACTIONS | NOTE_PERSPECTIVE, s_ring_before[face], s_ring_before[next], s_ring[face], s_ring[next]);
                 dr_image(q, 0, v + 192, 31, v + 199, textureY, textureX);
                 dr_put(ot + ((u32)(depth)) * 4, run);
             }
@@ -252,6 +240,7 @@ u32 o2_hangar_lights_draw(u32 hangar, u32 view, u32 packet)
             const u32 point = view + 4 * vertex;
             const u32 xy = mem_r32(point + 4), depth = mem_r32(point + 0x84), fog = mem_r32(point + 0x104);
             mem_w32(point + 0x44, xy); mem_w32(point + 0x144, fog); mem_w32(point + 0xC4, depth);
+            s_ring_before[vertex] = s_ring[vertex];
         }
     }
     return packet;
@@ -274,8 +263,7 @@ u32 o2_hangar_stars_draw(u32 hangar, u32 view, u32 packet)
         }
     }
     const u32 display = mem_r32(K_DISPLAY);
-    for (u32 component = 0; component < 3; ++component) gte_ctc2(21 + component, mem_r8(display + 16 + component) << 4);
-    gte_mtc2(6, 0x2CB4B4B4u);
+    geom_far((s32)mem_r8(display + 16) << 4, (s32)mem_r8(display + 17) << 4, (s32)mem_r8(display + 18) << 4);
     mem_w32(FRAME_AT(frame, 20), view + 4);
     for (u32 star = 0; star < 48; ++star) {
         const u32 state = mem_r32(hangar + 0x18);
@@ -289,13 +277,12 @@ u32 o2_hangar_stars_draw(u32 hangar, u32 view, u32 packet)
         trans_matrix(view + 0x64, mem_r32(hangar + K_POSITIONS) + ((u32)(index)) * 16);
         comp_matrix(view + 0x64, view + 0x44, view + 4);
         comp_matrix(hangar + 0x2C, view + 4, view + 0x24);
-        for (u32 word = 0; word < 8; ++word) gte_ctc2(word, mem_r32(view + 0x24 + 4 * word));
-        gte_mtc2(0, 0); gte_mtc2(1, 0);
-        gte_op(0x180001u);
-        const s32 depth = ((s32)(gte_mfc2(19)));
-        mem_w32(view + 0xA0, gte_mfc2(14));
+        geom_view_at(view + 0x24);
+        Spot at;
+        geom_project(&at, v3(0, 0, 0));
+        const s32 depth = at.z;
+        mem_w32(view + 0xA0, at.xy);
         if (depth <= 0) continue;
-        gte_op(0x780010u);
         s32 size = 64000 / depth;
         if (size < 2) size = 2;
         const s32 left = mem_r16s(view + 0xA0) - size / 4, right = left + size / 2;
@@ -305,11 +292,12 @@ u32 o2_hangar_stars_draw(u32 hangar, u32 view, u32 packet)
         s32 bucketIndex = mem_r32s(view);
         if (bucketIndex >= 256) bucketIndex = 255;
         const u32 run = gr_pos();
-        GsPoly *q = dr_poly(gte_mfc2(22));
+        GsPoly *q = dr_poly(hazed(0x2CB4B4B4u, at.fog));
         /* (a left edge off the screen had carried into the row above, and still does) */
         dr_xy4(q, (((u32)(top)) << 16) | ((u32)(left)), (((u32)(top)) << 16) | ((u32)(right)),
                (((u32)(bottom)) << 16) | ((u32)(left)), (((u32)(bottom)) << 16) | ((u32)(right)));
         dr_image(q, 0x20, 0xE0, 0x2F, 0xEF, 0x343F, 15);
+        dr_fine(q, (u8)spot_frac(&at));
         dr_put(ot + ((u32)(bucketIndex)) * 4, run);
     }
     if (mem_r32(hangar + 0x18) == 1 && mem_r32s(hangar + 0x24) >= 64) {

@@ -37,5 +37,6 @@ static inline s32 model_area(u32 a, u32 b, u32 c, u16 fa, u16 fb, u16 fc)
 
 void model_native_list(u32 work, bool quad, u32 path);   /* model_native.c */
 void model_lights_forget(void);
+extern s32 g_model_haze;                         /* model_draw.c */
 
 #endif

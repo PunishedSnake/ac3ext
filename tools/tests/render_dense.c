@@ -1,7 +1,7 @@
 /* Host regression test. Synthetic data only. Build from the repository root:
    gcc -std=gnu11 -O2 -ffunction-sections -fdata-sections -fno-strict-aliasing \
-       -Igame -Igame/include tools/tests/render_dense.c game/platform/gte.c \
-       game/core/mem.c -Wl,--gc-sections -lm -o /tmp/render_dense && /tmp/render_dense */
+       -Igame -Igame/include tools/tests/render_dense.c game/platform/geom.c \
+       game/platform/points.c game/core/mem.c -Wl,--gc-sections -lm -o /tmp/render_dense && /tmp/render_dense */
 #include <assert.h>
 #include "logic/flight_assist.h"
 #include "logic/pose_pair.h"
@@ -19,13 +19,13 @@ u16 g_model_frac[256];
 struct ac3_state g_ac3;
 #include "logic/settings.c"
 void tv_note_entry(u32 entry, s32 x, s32 z) {}
-int gte_terrain_tag;
-s32 gte_x_squeeze = 65536, gte_fog_shift;
+int g_terrain_tag;
+Corner g_corner_beside[256];
+s32 g_view_squeeze = 65536, g_haze_shift;
 int tv_level(void) { return 0; }
 int tv_tile_pos(s32 *x, s32 *z) { return 0; }
 void tv_quad(const s32 x[4], const s32 z[4], u32 *a, u32 *b, u32 *c, u32 col[4]) { abort(); }
 #include "logic/ports/exe_c/model_prepare.c"
-#include "logic/draw_records.c"
 static u8 map_models[512];
 const u16 *far_grid_index(void) { return NULL; }
 const u8 *far_grid_models(void) { return map_models; }
@@ -343,83 +343,55 @@ static void second_view(void)
     g_second_view = 0; s_nq_end = NQ_MAX; s_nlive = 0; s_nn = s_nq = 0;
 }
 
-int gte_poly_notes_given(int notes, const uint8_t *frac, const uint16_t *own, const uint32_t *xy, int n, int *fx, int *fy, int *zmax, int *z);
-void dr_notes(GsPoly *q, const u16 *frac, const u16 *z, int kind);   /* (logic/draw_records.c) */
-extern int gte_note_on, gte_subpixel_on;
-/* What a polygon's producer knows of its corners against what their whole
- * pixels say: another object projected to the same pixel changes nothing */
-static void corner_notes(void)
+/* what a producer says of its corners (logic/draw.h) */
+static void corners(void)
 {
-    const u16 fr[4] = { 0x100 | 0x21, 0x100 | 0x43, 0x100 | 0x65, 0x100 | 0x87 }, z[4] = { 4000, 4100, 4200, 4300 };
-    const u16 part[4] = { 0x121, 0, 0x165, 0x187 };
-    int fx[4], fy[4], tz, vz[4];
-    gte_note_on = gte_subpixel_on = 1;
-    /* corners on pixels where the player's aircraft was projected last, SZ 240 */
-    u32 xy[4];
-    for (int i = 0; i < 4; ++i) {
-        xy[i] = (u32)(10 + i) << 16 | (u32)(20 + i);
-        g_gte_file[14] = 0;
-        extern void gte_note_vertex(uint32_t key, int fx, int fy);
-        gte_note_vertex(xy[i], 9, 9);
-    }
+    const Spot on = { .xy = (u32)-7 << 16 | (u16)-3, .z = 9, .ex = (-3) * 4096 + 5 * 256 + 17, .ey = (-7) * 4096 + 11 * 256 };
+    Corner c = corner_at(&on, 1);
+    assert(c.xy == on.xy && c.frac == (5 | 11 << 4) && c.z == 4);
+    assert(corner_at(&on, 8).z == 1);                                          /* (never none) */
+    const Corner e = corner_on(on.ex, on.ey, 4);
+    assert(!memcmp(&c, &e, sizeof c));
+    const Corner d = corner_on(61 * 4096, -39 * 4096, 1004), m = corner_between(c, d, 2048);
+    assert(corner_between(c, d, 0).xy == c.xy && corner_between(c, d, 0).frac == c.frac && corner_between(c, d, 4096).xy == d.xy);
+    assert((s16)m.xy == 29 && (m.frac & 15) == 2 && (s32)m.xy >> 16 == -23 && m.frac >> 4 == 5 && m.z == 504);
     GsPoly q = { .n = 4 };
-    #define FOUND(q) gte_poly_notes_given((q).notes, (q).frac, (q).z, xy, (q).n, fx, fy, &tz, vz)
-    dr_notes(&q, fr, z, NOTE_DEPTH_OWN);
-    assert(q.notes == (NOTE_FRACTIONS | NOTE_DEPTH_OWN) && FOUND(q) == (4 | 0xF0 | 0x100) && tz == -1);
-    for (int i = 0; i < 4; ++i) assert(vz[i] == z[i] && fx[i] == (fr[i] & 15) && fy[i] == ((fr[i] >> 4) & 15));
-    gte_terrain_tag = 1;
-    dr_notes(&q, fr, z, NOTE_DEPTH_OWN);
-    gte_terrain_tag = 0;
-    assert((q.notes & NOTE_TERRAIN) && (FOUND(q) & 0x200) && tz == 4300);
-    dr_notes(&q, fr, NULL, NOTE_DEPTH_ENTRY);
-    assert(q.notes == (NOTE_FRACTIONS | NOTE_DEPTH_ENTRY));
-    FOUND(q);
-    for (int i = 0; i < 4; ++i) assert(vz[i] == -1 && fx[i] == (fr[i] & 15));
-    dr_notes(&q, fr, NULL, NOTE_DEPTH_BY_POSITION);
-    assert(q.notes == NOTE_FRACTIONS);
-    FOUND(q);
-    for (int i = 0; i < 4; ++i) assert(vz[i] == 0);                            /* (by position: whatever is there) */
-    q.n = 3;
-    dr_notes(&q, NULL, z, NOTE_DEPTH_OWN);
-    int r = FOUND(q);
-    assert(q.notes == NOTE_DEPTH_OWN && (r & 15) == 3 && !(r & 0x100));
-    for (int i = 0; i < 3; ++i) assert(vz[i] == z[i] && fx[i] == 9);           /* (fractions by position) */
-    q.n = 4;
-    dr_notes(&q, part, NULL, NOTE_DEPTH_BY_POSITION);
-    assert(!q.notes);                                                          /* (incomplete: as if none) */
-    dr_notes(&q, part, z, NOTE_DEPTH_OWN);
-    assert(q.notes == NOTE_DEPTH_OWN);
-    gte_note_on = gte_subpixel_on = 0;
+    dr_at4(&q, NOTE_FRACTIONS | NOTE_DEPTHS, c, d, m, c);
+    assert(q.notes == (NOTE_FRACTIONS | NOTE_DEPTHS) && q.xy[1] == d.xy && q.z[2] == m.z && q.frac[3] == c.frac);
 }
 
+/* whole streams of vertices against the projection one by one */
 static void streams(void)
 {
-    u32 start[64] = {0}, expected[64];
-    start[32] = start[34] = start[36] = 4096;
-    start[39] = 20000;
-    start[58] = 256;
-    gte_fast_on = 1;
-    for (int i = 4; i < 1200; ++i) ram[i] = (u8)(i * 37);
+    static const s16 turn[9] = { 3900, -800, 900, 700, 3950, -600, -950, 500, 3920 };
+    memcpy(geom.rot, turn, sizeof turn);
+    geom_move(300, -200, 20000);
+    geom.cx = geom.cy = 0; geom.h = 256; geom.dqa = -4194; geom.dqb = 0x1400000;
+    geom_far(0, 0, 0);
+    for (int i = 0; i < 1200; ++i) ram[i] = (u8)(i * 37 ^ i >> 3);
+    int near_one = 0, all = 0;
     for (int n = 1; n <= 165; ++n) {
         mem_w32(0x80000000u, n);
-        u8 buf[1024];
-        u16 frac[256];
-        for (g_model_stream = 0; g_model_stream <= 1; ++g_model_stream) {
-            memcpy(g_gte_file, start, sizeof start);
-            memset(scratch, 0x55, sizeof scratch);
-            memset(g_model_frac, 0x55, sizeof g_model_frac);
-            project_checked(0x80000000u, MEM_SCRATCH_BASE, false, n);
-            if (!g_model_stream) {
-                memcpy(expected, g_gte_file, sizeof expected);
-                memcpy(buf, scratch, sizeof buf);
-                memcpy(frac, g_model_frac, sizeof frac);
-            } else {
-                assert(!memcmp(expected, g_gte_file, sizeof expected));
-                assert(!memcmp(buf, scratch, sizeof buf));
-                assert(!memcmp(frac, g_model_frac, sizeof frac));
-            }
+        memset(scratch, 0x55, sizeof scratch);
+        memset(g_model_frac, 0x55, sizeof g_model_frac);
+        project_part(0x80000000u, MEM_SCRATCH_BASE, n);
+        const int end = (n + 2) / 3 * 3;
+        for (int i = 0; i < end; ++i) {
+            const u32 g = 0x80000004u + 20u * (u32)(i / 3), k = (u32)(i % 3);
+            Spot at;
+            geom_project(&at, v3(mem_r16s(g + 4 * k), mem_r16s(g + 4 * k + 2), mem_r16s(g + 12 + 2 * k)));
+            const u32 xy = mem_r32(MEM_SCRATCH_BASE + 16 + 4 * (u32)i);
+            const s32 z = mem_r16(MEM_SCRATCH_BASE + 676 + 2 * (u32)i);
+            assert((g_model_frac[i] & 0xFF00) == 0x100 && AC3_ABS(z - at.z) <= 1);
+            if (at.past & (PAST_SCREEN_X | PAST_SCREEN_Y)) { assert(AC3_ABS((s16)xy - (s16)at.xy) <= 1 && AC3_ABS(((s32)xy >> 16) - ((s32)at.xy >> 16)) <= 1); continue; }
+            const s32 dx = (s16)xy * 16 + (g_model_frac[i] & 15) - (at.ex >> 8), dy = ((s32)xy >> 16) * 16 + (g_model_frac[i] >> 4 & 15) - (at.ey >> 8);
+            ++all; near_one += AC3_ABS(dx) <= 1 && AC3_ABS(dy) <= 1;
+            assert(AC3_ABS(dx) <= 8 && AC3_ABS(dy) <= 8);
         }
+        assert(g_model_frac[end] == 0x5555 && (end == 165 || mem_r32(MEM_SCRATCH_BASE + 16 + 4 * (u32)end) == 0x55555555u));
     }
+    printf("streams: %d of %d vertices within a sixteenth of the exact projection\n", near_one, all);
+    assert(near_one > all / 2);                         /* (the exact one drops the view's fractions before it divides) */
 }
 
 static int submitted, collected = -1;
@@ -440,10 +412,11 @@ void display_native_poly(u32 ot, u32 slot, const u32 *words, u32 n, const u16 *f
 }
 
 /* The six lists: random models, the hash of every polygon's words,
- * fractions, depths and place as the GTE's way made them (both were compared
- * while the game had them). */
+ * fractions, depths and place as the PS1's coprocessor made them (both were
+ * compared while the game had it). */
 static u32 s_seed = 1;
 static u32 roll(u32 n) { s_seed = s_seed * 1664525u + 1013904223u; return (s_seed >> 8) % n; }
+static void set_geom_word(int at, u32 v) { memcpy((u8 *)&geom + 4 * at, &v, 4); }       /* (as the PS1 numbered them: light 8, back 13, tint 16, far 21) */
 static void model_lists(void)
 {
     const u32 work = MEM_SCRATCH_BASE, list = 0x80001000u, normals = 0x80004000u;
@@ -460,9 +433,9 @@ static void model_lists(void)
         }
         mem_w32(work + K_NORMALS, normals); mem_w16(work + K_CENTER_DEPTH, 300u + roll(900)); mem_w32(work + K_LOCAL_ORDER_TABLE, 0x80100100u);
         for (int i = 0; i < 16; ++i) { mem_w32(normals + 8 * i, s_seed ^ roll(1 << 20) << 9); mem_w32(normals + 8 * i + 4, roll(65536)); }
-        for (int c = 8; c < 21; ++c) gte_ctc2(c, c >= 13 && c < 16 ? roll(4096) : roll(65536) | roll(65536) << 16);
-        for (int c = 21; c < 24; ++c) gte_ctc2(c, roll(4096));
-        gte_ctc2(29, 341); gte_mtc2(8, roll(4097));
+        for (int c = 8; c < 21; ++c) set_geom_word(c, c >= 13 && c < 16 ? roll(4096) : roll(65536) | roll(65536) << 16);
+        for (int c = 21; c < 24; ++c) set_geom_word(c, roll(4096));
+        geom.zsf3 = 341; g_model_haze = (s32)roll(4097);
         mem_w32(list, count);
         for (u32 i = 0; i < count; ++i)
             for (u32 k = 0; k < stride; ++k) {
@@ -508,7 +481,7 @@ static void thin_faces(void)
         mem_w16(work + 676 + 2 * i, 512);
         g_model_frac[i] = 0x100;
     }
-    gte_ctc2(29, 341);
+    geom.zsf3 = 341;
     mem_w32(list + 8, 0x00020100);
     g_model_frac[2] = 0x180;
     model_stored_triangles(work);
@@ -522,78 +495,6 @@ static void thin_faces(void)
     g_model_frac[3] = 0x180;
     model_stored_quads(work);
     assert(submitted == 2);
-}
-
-/* Compare all registers, including the colour FIFO, saturation and
- * overflow flags, for full-range inputs and normal gameplay ranges. */
-static void lighting(void)
-{
-    u32 seed = 0xc300u, input[64], ref[64];
-    for (int i = 0; i < 50000; ++i) {
-        for (int j = 0; j < 64; ++j) {
-            seed = seed * 1664525u + 1013904223u;
-            input[j] = seed;
-            if (i & 1) input[j] &= 0x0fff0fffu;
-            if (i == 0) input[j] = 0x80008000u;
-            if (i == 1) input[j] = 0x7fff7fffu;
-        }
-        gte_fast_on = 1;
-        memcpy(g_gte_file, input, sizeof input);
-        gte_op_slow(0x480012u);
-        memcpy(ref, g_gte_file, sizeof ref);
-        memcpy(g_gte_file, input, sizeof input);
-        gte_k_480012();
-        assert(!memcmp(ref, g_gte_file, sizeof ref));
-        static const struct { u32 op; void (*run)(void); } cases[] = {
-#define CHECK_OP(x) {0x##x##u, gte_k_##x}
-            CHECK_OP(486012), CHECK_OP(49E012), CHECK_OP(4A6412), CHECK_OP(496012),
-            CHECK_OP(48E012), CHECK_OP(41E012), CHECK_OP(158002D), CHECK_OP(168002E),
-            CHECK_OP(780010), CHECK_OP(F8002A), CHECK_OP(4DA412), CHECK_OP(1400006),
-            CHECK_OP(190003D), CHECK_OP(198003D), CHECK_OP(980011), CHECK_OP(A00428),
-            CHECK_OP(A80428), CHECK_OP(1A8003E), CHECK_OP(108041B), CHECK_OP(680029), CHECK_OP(178000C)
-#undef CHECK_OP
-        };
-        for (unsigned j=0; j<sizeof cases/sizeof cases[0]; ++j) {
-            memcpy(g_gte_file,input,sizeof input);
-            gte_op_slow(cases[j].op);
-            memcpy(ref,g_gte_file,sizeof ref);
-            memcpy(g_gte_file,input,sizeof input);
-            cases[j].run();
-            if (memcmp(ref,g_gte_file,sizeof ref)) { fprintf(stderr,"op %x case %d\n",cases[j].op,i); abort(); }
-        }
-        if (i % 5 == 0) { input[2] = input[0]; input[3] = input[1] ^ 0xffff0000u; }
-        if (i % 7 == 0) { input[4] = input[2]; input[5] = input[3]; }
-        if (i % 11 == 0) { input[4] = input[0]; input[5] = input[1] ^ 0xAAAA0000u; }
-        /* Carry the normal across a lighting change at a list boundary. */
-        if (i % 13 < 2) input[0] = input[1] = 0;
-        gte_light_list(1);
-        for (int pass = 0; pass < 4; ++pass) {
-            const int triple = pass == 1 || pass == 2;
-            if (pass == 2) {
-                input[6] ^= 0xA5000000u;
-                input[20] ^= 0x5555u;
-                input[21] ^= 0xAAAAu;
-                input[22] ^= 0xFFFFFFFFu;
-            }
-            if (pass == 3) {
-                input[0] = input[4];
-                input[1] = input[5];
-            }
-            memcpy(g_gte_file, input, sizeof input);
-            gte_op_slow(triple ? 0xD80420u : 0xC8041Eu);
-            memcpy(ref, g_gte_file, sizeof ref);
-            memcpy(g_gte_file, input, sizeof input);
-            if (triple) gte_k_D80420();
-            else gte_k_C8041E();
-            assert(!memcmp(ref, g_gte_file, sizeof ref));
-        }
-        gte_light_list(0);
-        memcpy(g_gte_file, input, sizeof input);
-        gte_k_C8041E();
-        assert(!memcmp(ref, g_gte_file, sizeof ref));
-    }
-    extern uint32_t g_light_list_hits, g_light_list_misses;
-    assert(g_light_list_hits >= 50000 && g_light_list_misses >= 50000);
 }
 
 static void colours(void)
@@ -916,9 +817,9 @@ int main(void)
     assert(!highg_step(&ticks, 1, 0, 4096, 0) && !ticks);
     for (int j = 0; j < 180; ++j) assert(highg_step(&ticks, 2, 1, 4096, 0) == 9216);
     mem_w32(0x10000, 166);
-    assert(!model_fits(0x10000));
+    assert(!model_count(0x10000));
     mem_w32(0x10000, 0);
-    assert(!model_fits(0x10000));
+    assert(!model_count(0x10000));
     colours();
     assert(terrain_fade_band(1) == 1 && terrain_fade_band(0) == 0);
     models_sync(1,2,3);
@@ -950,12 +851,11 @@ int main(void)
     coverage();
     bands();
     second_view();
-    corner_notes();
+    corners();
     streams();
     thin_faces();
     model_lists();
     tables();
-    lighting();
     assert(model_area(0, 10, 5, 0, 0, 0) == 0);
     assert(model_area(0, 10, 5, 0x100, 0x100, 0x180) > 0);
     assert(model_area(0, 5, 10, 0x100, 0x180, 0x100) < 0);

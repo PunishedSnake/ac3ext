@@ -18,7 +18,7 @@
 ; register packet is kicked. Each vertex: X, Y into the target, Z =
 ; min(sz scale.z + offset.z, cue.w / sz), at most const.w (classic: cue.w
 ; huge, 65535 - sz/4; hybrid: min(65535 - sz/4, C / sz), gs_core.c zval_sz), Q = 1/sz (perspective) or 1, S, T = (u + 1/2)/256 Q, (v + 1/2)/256 Q, colour
-; = depth-cued like the GTE's DPCS with the first vertex's ir0: c (1 -
+; = hazed as the game does by the first vertex's fog: c (1 -
 ; ir0/4096) + ir0 fc, clamped to 0..255; alpha 128.
 		.vu
 		.align 4

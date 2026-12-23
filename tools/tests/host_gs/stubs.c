@@ -8,7 +8,6 @@
 #include "game/platform/ps2/hardware_stats.h"
 #ifndef HOST_FLIGHT                                /* (flight.c has the game and its GPU front end) */
 struct hardware_stats hw_stats;
-void display_subpixel_scope(void) {}
 int gpu_hud_squeeze(const RasterState *rs, int *a, int *b) { return 0; }
 void psx_cd_catch_up(void) {}
 #endif

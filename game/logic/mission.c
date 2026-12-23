@@ -298,13 +298,7 @@ void player_view_angles(u32 e, u32 st)
     rot_matrix_yxz_t(e + 0x18, rt);
     rot_matrix_yxz(st + 0x40, r2);
     mul_matrix(rt, r2);
-    for (u32 r = 0; r < 5; ++r) gte_ctc2(r, mem_r32(rt + 4 * r));
-    gte_mtc2(0, mem_r32(off));
-    gte_mtc2(1, mem_r32(off + 4));
-    gte_op(0x486012);
-    mem_w32(v, gte_mfc2(25));
-    mem_w32(v + 4, gte_mfc2(26));
-    mem_w32(v + 8, gte_mfc2(27));
+    v3_long_put(v, turned_at(rt, off));
     mem_w16(st + 0x38, ((u32)(ratan2(-mem_r32s(v + 4), mem_r32s(v + 8)))));
     mem_w16(st + 0x3A, ((u32)(ratan2(mem_r32s(v), mem_r32s(v + 8)))));
     mem_w16(st + 0x3C, 0);
@@ -335,13 +329,7 @@ void player_place(u32 params)
     mem_w16(v + 2, 0);
     mem_w16(v + 4, 0x1080);
     rot_matrix_yxz(e + 0x18, rot);
-    for (u32 r = 0; r < 5; ++r) gte_ctc2(r, mem_r32(rot + 4 * r));
-    gte_mtc2(0, mem_r32(v));
-    gte_mtc2(1, mem_r32(v + 4));
-    gte_op(0x486012);
-    mem_w32(out, gte_mfc2(25));
-    mem_w32(out + 4, gte_mfc2(26));
-    mem_w32(out + 8, gte_mfc2(27));
+    v3_long_put(out, turned_at(rot, v));
     for (u32 k = 0; k < 12; k += 4) mem_w32(out + k, mem_r32(out + k) << 5);
     mem_w32(e + 0x38, mem_r32(out));
     mem_w32(e + 0x3C, mem_r32(out + 4));
@@ -1066,31 +1054,24 @@ u32 fade_overlay(u32 ot, u32 packet, s32 level)
     GUEST_FRAME(f, 48);
     if (level < 0) return packet;
     if (level >= 0x1001) level = 0x1000;
-    gte_ctc2(21, 0);
-    gte_ctc2(22, 0);
-    gte_ctc2(23, 0);
-    gte_mtc2(6, 0x62FFFFFFu);
-    s32 ir0;
-    if (level < 0x800) ir0 = 0x1000 - (rsin(level >> 1) >> 1);
-    else ir0 = rsin(level >> 1) >> 1;
-    gte_mtc2(8, ((u32)(ir0)));
+    geom_far(0, 0, 0);
+    s32 fade;
+    if (level < 0x800) fade = 0x1000 - (rsin(level >> 1) >> 1);
+    else fade = rsin(level >> 1) >> 1;
     const u32 semi = mem_r32(mem_r32(G_SCENE) + 4) == 0 ? 0x100u : 0u;
-    gte_op(0x780010);
     const u32 run = gr_pos();
     dr_state(0xE6000001u);
     dr_state(0xE1000340u);
-    dr_rect(level < 0x1000 ? gte_mfc2(22) : 0x60000000u, 0, 0x00F00140u);
+    dr_rect(level < 0x1000 ? hazed(0x62FFFFFFu, (s16)fade) : 0x60000000u, 0, 0x00F00140u);
     if (level & 0xFFF) {   /* the last picture, a little larger, in four pieces */
         static const u16 kUv[4][4] = {
             {0x203, 0x3A1, 0x7905, 0x79A1}, {0x7705, 0x77A1, 0xEE03, 0xEDA1},
             {0x31F, 0x2BD, 0x791F, 0x79BB}, {0x771F, 0x77BB, 0xED1F, 0xEEBD},
         };
-        gte_mtc2(8, ((u32)(0x1000 - rsin(level >> 1))));
-        gte_mtc2(6, 0x2E7C7F7Du);
-        gte_op(0x780010);
+        const u32 rgb = hazed(0x2E7C7F7Du, (s16)(0x1000 - rsin(level >> 1)));
         for (u32 k = 0; k < 4; ++k) {
             const u32 x = (k & 2u) ? 0xA0 : 0, y = (k & 1u) ? 0x78 : 0;
-            GsPoly *q = dr_poly(gte_mfc2(22));
+            GsPoly *q = dr_poly(rgb);
             dr_xy4(q, dr_pt(x, y), dr_pt(x + 0xA0, y), dr_pt(x, y + 0x78), dr_pt(x + 0xA0, y + 0x78));
             dr_tex(q, kUv[k][0], kUv[k][1] | ((k & 2u) | 0x120u | (semi >> 4)) << 16, kUv[k][2], kUv[k][3]);
         }

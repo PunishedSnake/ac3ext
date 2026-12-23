@@ -39,15 +39,11 @@ u32 o2_aircraft_camera(void)
     panel = mem_r32(K_PANEL);
     const u32 offset = FRAME_AT(frame, 0x30), matrix = FRAME_AT(frame, 0x38), negative = FRAME_AT(frame, 0x10), inverseOffset = FRAME_AT(frame, 0x20);
     mem_w16(offset, 0); mem_w16(offset + 2, 0); mem_w16(offset + 4, mem_r16(panel + 0x70));
-    rot_matrix_yxz_gte(panel + 0x18, matrix);
+    rot_matrix_yxz_fast(panel + 0x18, matrix);
     trans_matrix(matrix, mem_r32(K_PANEL) + 0x20);
-    for (u32 word = 0; word < 8; ++word) gte_ctc2(word, mem_r32(matrix + 4 * word));
-    gte_mtc2(0, mem_r32(offset)); gte_mtc2(1, mem_r32(offset + 4));
-    gte_op(0x480012u);
+    geom_view_at(matrix);
     panel = mem_r32(K_PANEL);
-    for (u32 component = 0; component < 3; ++component) mem_w32(panel + 8 + 4 * component, gte_mfc2(25 + component));
-    mem_w32(FRAME_AT(frame, 0x58), gte_cfc2(31));
-    panel = mem_r32(K_PANEL);
+    v3_long_put(panel + 8, seen_at(v3_at(offset)));
     const s32 dx = wrap_sub(mem_r32s(panel + 0x20), mem_r32s(panel + 8)),
               dz = wrap_sub(mem_r32s(panel + 0x28), mem_r32s(panel + 0x10)),
               dy = wrap_sub(mem_r32s(panel + 0x24), mem_r32s(panel + 12));
@@ -57,7 +53,7 @@ u32 o2_aircraft_camera(void)
     const u32 yaw = ((u32)(ratan2_lib(dx, dz)));
     panel = mem_r32(K_PANEL);
     mem_w16(panel + 2, yaw); mem_w16(panel + 4, 0);
-    rot_matrix_yxz_gte(panel, panel + 0x30);
+    rot_matrix_yxz_fast(panel, panel + 0x30);
     panel = mem_r32(K_PANEL);
     for (u32 component = 0; component < 3; ++component) mem_w32(negative + 4 * component, 0u - mem_r32(panel + 8 + 4 * component));
     trans_matrix(panel + 0x30, negative);

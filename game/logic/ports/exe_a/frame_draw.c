@@ -84,7 +84,7 @@ void world_pass(void)
         g_terrain_widen = main && g_view_distance ? TERRAIN_GUARD_SCALE : 1.0f;
         terrain_outline(pos, half, view + 28, tiles);
         const u32 w = world();
-        for (u32 k = 0; k < 8; ++k) gte_ctc2(k, mem_r32(w + 76 + 4 * k));
+        geom_view_at(w + 76);
         /* view distance (option): far_terrain draws the tiles past the cut */
         const u32 rings = main ? (u32)g_view_distance : 0u;
         const s32 cut = rings ? AC3_MIN(28673, g_terrain_far - 2048) : 28673;
@@ -92,11 +92,11 @@ void world_pass(void)
         g_terrain_near_cut = cut;
         /* terrain fade (option): the renderer fades tiles in near the cut */
         if (main) display_terrain_fade(g_terrain_fade ? cut : 0);   /* (into the far tiles or mesh behind) */
-        gte_terrain_tag = main;
+        g_terrain_tag = main;
         extern int g_second_view;
         g_second_view = !main;
         { ZONE(Z_TERRAIN); mem_w32(w + 20, terrain_draw(w + 580, tiles, mem_r32(w + 16) + 4, mem_r32(w + 20))); }
-        gte_terrain_tag = 0;
+        g_terrain_tag = 0;
         g_second_view = 0;
         g_terrain_near_cut = 28673;
         if (main) WORLD_MARK(0);
@@ -114,9 +114,9 @@ void world_pass(void)
     }
     u32 w = world();
     if (mem_r32(w) & 4u) {
-        gte_terrain_tag = 1;
+        g_terrain_tag = 1;
         mem_w32(w + 20, terrain_draw_modes(mem_r32(w + 16) + 4, mem_r32(w + 20)));
-        gte_terrain_tag = 0;
+        g_terrain_tag = 0;
     }
     w = world();
     const u32 map = mem_r32(w + 580);
@@ -129,20 +129,20 @@ void world_pass(void)
     const u32 sky = mem_r32(w + 16) + K_SKY_SLOT, p = mem_r32(w + 20);
     WORLD_MARK(2);
     ZONE(Z_SKY);
-    const s32 fog_shift = gte_fog_shift;
-    gte_fog_shift = 0;      /* (the sky keeps the PS1's haze: moved out, it came out dark) */
+    const s32 fog_shift = g_haze_shift;
+    g_haze_shift = 0;      /* (the sky keeps the PS1's haze: moved out, it came out dark) */
     switch (mem_r16(mem_r32(w + 580) + 2) & 7u) {
     case 1: mem_w32(w + 20, draw_sky(sky, p)); break;
     case 2:
-        gte_terrain_tag = 1;
+        g_terrain_tag = 1;
         mem_w32(w + 20, draw_terrain_and_horizon(tiles, sky, p));
-        gte_terrain_tag = 0;
+        g_terrain_tag = 0;
         break;
     case 3: mem_w32(w + 20, draw_night_sky(sky, p)); break;
     case 4: mem_w32(w + 20, draw_warp_sky(sky, p)); break;
     default: break;
     }
-    gte_fog_shift = fog_shift;
+    g_haze_shift = fog_shift;
 }
 
 /* 800337BC */
@@ -175,7 +175,7 @@ static void view_note(u32 w, float width, float height)
     const int cut = w != last_world || g_map_generation != last_map || tick != last_tick + 1 || view != last_view;
     last_world = w; last_map = g_map_generation; last_tick = tick; last_view = view;
     display_view(r, eye, width * 0.5f + (float)mem_r16s(w + 656), height * 0.5f + (float)mem_r16s(w + 658),
-                 gte_widescreen_on ? 0.75f : 1.0f, (float)ground_height(view + 4, 0, 0) / 4096.0f, cut);
+                 g_widescreen ? 0.75f : 1.0f, (float)ground_height(view + 4, 0, 0) / 4096.0f, cut);
 }
 
 /* 80033AB8 */
@@ -207,18 +207,18 @@ void draw_passes(void)
      * around the screen centre (16:9 field of view in the 4:3 picture); the
      * HUD after it is projected normally and the renderer squeezes it into
      * the middle of the screen, keeping its 4:3 shape. */
-    const s32 saved_squeeze = g_gte_x_squeeze, saved_fog = gte_fog_shift;
-    g_gte_x_squeeze = gte_widescreen_on ? 0xC000 : 0x10000;
+    const s32 saved_squeeze = g_view_squeeze, saved_fog = g_haze_shift;
+    g_view_squeeze = g_widescreen ? 0xC000 : 0x10000;
     /* where the HUD starts (the renderer squeezes it in widescreen and ends
      * the 3D world's Z buffer use there); HUD WIDTH (option) squeezes it less
      * than the world, so the 4:3 art is drawn a little wider (the radar round) */
-    const s32 hud_sq = gte_widescreen_on ? k_hud_squeeze[g_setting[SET_HUD_WIDTH]] : 0x10000;
+    const s32 hud_sq = g_widescreen ? k_hud_squeeze[g_setting[SET_HUD_WIDTH]] : 0x10000;
     display_hud_hint(mem_r32(mem_r32(G_WORLD) + 16) & 0x00FFFFFFu, x, y, width, height, hud_sq);
     display_view_h(mem_r16s(mem_r32(mem_r32(G_WORLD) + 40) + 36));   /* (the projection: GROUND DETAIL's mip levels) */
     if (display_view_wanted()) view_note(mem_r32(G_WORLD), (float)width, (float)height);
 
     /* view distance (option): the haze moves out with the drawn distance */
-    gte_fog_shift = g_view_distance ? g_view_distance + 1 : 0;   /* (the haze ends where the far mesh does: 4x, 8x, 16x) */
+    g_haze_shift = g_view_distance ? g_view_distance + 1 : 0;   /* (the haze ends where the far mesh does: 4x, 8x, 16x) */
     { ZONE(Z_EFFECTS); effects_pass(); }
     { ZONE(Z_SEGMENTS); segments_pass(); }
     BUILD_MARK(1);
@@ -226,22 +226,22 @@ void draw_passes(void)
     BUILD_MARK(2);
     { ZONE(Z_WORLD); world_pass(); }
     BUILD_MARK(3);
-    g_gte_x_squeeze = 0x10000;
-    gte_fog_shift = 0;
+    g_view_squeeze = 0x10000;
+    g_haze_shift = 0;
     v = mem_r32(G_WORLD);
     mem_w32(v + 20, draw_offset(mem_r32(v + 16) + K_SKY_SLOT, mem_r16s(v + 664), mem_r16s(v + 666), mem_r32(v + 20)));
     set_geom_offset(160, 120);
     /* the HUD's markers (lock boxes, arrows) are projected from the world: the
      * renderer squeezes the HUD by hud_sq, so they're pre-squeezed by the rest
      * of the world's 3/4 to land on their targets */
-    g_gte_x_squeeze = !gte_widescreen_on || hud_sq == 0xC000 ? 0x10000 :
+    g_view_squeeze = !g_widescreen || hud_sq == 0xC000 ? 0x10000 :
                       hud_sq == 0x10000 ? 0xC000 : (s32)(0xC0000000u / (u32)hud_sq);
     { ZONE(Z_HUD); hud_update(); }
     { ZONE(Z_MESSAGES); messages_pass(); }
     { ZONE(Z_FACE); face_pass(); }
     if (!(mem_r32(mem_r32(G_WORLD)) & 1u)) { ZONE(Z_COCKPIT); hud_cockpit(); }
-    g_gte_x_squeeze = saved_squeeze;
-    gte_fog_shift = saved_fog;
+    g_view_squeeze = saved_squeeze;
+    g_haze_shift = saved_fog;
     BUILD_MARK(4);
 }
 
