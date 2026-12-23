@@ -224,17 +224,23 @@ static void pace_field(void)
  * stay away for two seconds, then longer: a steady 30 is better than one that
  * comes and goes. */
 uint32_t g_between_late, g_between_paused;      /* (heartbeat) */
+static int samples_wanted(void);                /* (gs_samples.c) */
+static void samples_shown(int behind);
 int display_room_between(void)
 {
 #ifdef AC3_TEST_SCRIPT
     return 1;                                   /* (slow with their checks; and what is drawn must not depend on the time) */
 #endif
-    static int hold, pause = 60, lates, good;
+    static int hold, pause = 60, lates, good, was;
+    const int behind = (int32_t)(s_vsyncs - s_due), more = behind > was;    /* (fields; after a load it takes a while to catch up) */
+    was = behind > 0 ? behind : 0;
     if (hold > 0) { --hold; ++g_between_paused; return 0; }
-    if ((int32_t)(s_vsyncs - s_due) <= 0) {
+    if (behind <= 0) {
         if (++good >= 150) { good = lates = 0; if (pause > 60) pause /= 2; }
         return 1;
     }
+    if (!more) return 0;
+    if (samples_wanted()) return 0;             /* (EDGE SMOOTHING gives way first: samples_shown) */
     good = 0;
     ++g_between_late;
     if (++lates == 4) { lates = 0; hold = pause; if (pause < 480) pause *= 2; }
@@ -617,6 +623,7 @@ void gsb_display_start(uint32_t disp_start)
 void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
 {
     ZONE(Z_PRESENT);
+    s_world.state = 0;                  /* (one whose HUD never came) */
     s_state_epoch++;
     s_clut_frame = s_use_clock;
     s_frame_clock[++s_frame_no & 7] = s_use_clock;
@@ -681,8 +688,8 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
         if (hd) { fx = (int32_t)(((g_gs_wide ? 640 : 480) << 16) / w); fy = (int32_t)((hd_lines << 16) / h); }
         else if (g_gs_hires && w <= 320 && h <= 240) fx = fy = 2 << 16;
         else fx = fy = 1 << 16;
-        /* (PRECISION: the 480-line map with a Z24 buffer, or with W and F) */
-        const GsMap *map = hd ? &k_map1080 : fy != 2 << 16 ? &k_map480 : g_gs_w32 ? &k_map480w : g_gs_z24 ? &k_map480z : &k_map480;
+        /* (EDGE SMOOTHING's third buffer; PRECISION: the 480-line map with a Z24 buffer, or with W and F) */
+        const GsMap *map = hd ? &k_map1080 : fy != 2 << 16 ? &k_map480 : g_gs_samples > 1 ? &k_map480s : g_gs_w32 ? &k_map480w : g_gs_z24 ? &k_map480z : &k_map480;
         if (fx != s_sfx || fy != s_sfy || memcmp(map, &s_map, sizeof s_map)) {
             targets_drop();
             if (memcmp(map, &s_map, sizeof s_map)) {
@@ -752,6 +759,7 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
 
     uint32_t t1 = prof_now();
     pace_field();
+    samples_shown((int32_t)(s_vsyncs - s_due));
     prof_add(PROF_VSYNC_WAIT, t1);
 
     s_shown = hr;
@@ -851,7 +859,7 @@ int gsb_init(void)
     ad(GS_REG_COLCLAMP, 1);
     ad(GS_REG_TEXA, GS_SET_TEXA(0x40, 1, 0x80));                 /* AEM: black with A=0 -> alpha 0 */
     s_texa = GS_SET_TEXA(0x40, 1, 0x80);
-    ad(GS_REG_DIMX, GS_SET_DIMX(4, 0, 5, 1, 2, 6, 3, 7, 5, 1, 4, 0, 3, 7, 2, 6));   /* PS1 matrix, 3-bit signed */
+    ad(GS_REG_DIMX, K_DIMX);   /* PS1 matrix, 3-bit signed */
     vram_store_init();                                           /* the PS1 VRAM image (gs_vram.c) */
     gsb_drain();
     rt_log("gs: native backend: targets CT16 @pages %d/%d, Z @%d, %d texture slots, %d palette rows, "

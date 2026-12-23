@@ -109,6 +109,23 @@ once with other values:
 pictures stay the same with pictures between, and a tick drawn twice gives
 the same picture twice.
 
+**A world that is drawn more than once.** With EDGE SMOOTHING the packets
+between `gsb_world_begin` (gpu.c) and the HUD's entry are queued two or four
+times (`gs_samples.c`). So, in the world:
+
+- a packet may lean only on what the same world set before it: a new register
+  shadow, or a new note of what VU1's memory holds, is forgotten in
+  `gsb_world_begin` with the others;
+- whoever overwrites a texture, a palette or a row of the VRAM image in GS
+  memory calls `world_reuses` or `world_spoilt` (gs_core.c), or the second
+  pass reads the new one from the start;
+- what a packet reads in place stays as it is until the last pass has gone
+  (`s_ref_seq`, by arena);
+- XYOFFSET_2 of a target is written by `hires_bind` alone.
+
+`flight_passes.py` tests it: the passes in one place, everything drawn compared
+with all it depends on.
+
 **Projection and rounding.** Everything the EE projects goes through one
 place, `geom_project` and `geom_project3` (`game/logic/geom.h`,
 `game/platform/geom.c`), and one state, `geom` (rotation, move, plane,

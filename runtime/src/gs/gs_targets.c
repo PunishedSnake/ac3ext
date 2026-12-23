@@ -128,6 +128,20 @@ static void w_take(int t)
     s_hr_cur = -1;                    /* (FRAME_2 again at the bind) */
 }
 
+/* An XYOFFSET of the kept world: its first pass's place, and a note of where
+ * the packet has it (gs_samples.c). */
+static void world_offset(uint64_t offset)
+{
+    ad(GS_REG_XYOFFSET_2, offset + world_place(s_world.samples, 0));
+    if (s_world.offsets == WORLD_OFFSETS) { world_spoilt(SPOILT_SIZE); return; }
+#ifdef HOST_GS
+    s_world.at[s_world.offsets] = &s_pkt_memory[s_cur][s_n - 1].lo;
+#else
+    s_world.at[s_world.offsets] = (volatile uint64_t *)(((uintptr_t)&s_pkt_memory[s_cur][s_n - 1].lo & 0x1FFFFFFFu) | 0x20000000u);
+#endif
+    s_world.offset[s_world.offsets++] = offset;
+}
+
 /* Context 2 now draws into target t (frame, offset, scissor). */
 static void hires_bind(int t, int cx0, int cy0, int cx1, int cy1)
 {
@@ -138,7 +152,9 @@ static void hires_bind(int t, int cx0, int cy0, int cx1, int cy1)
     if (s_hr_cur != t) {
         s_hr_cur = t;
         ad(GS_REG_FRAME_2, GS_SET_FRAME(h->fbp, target_fbw(), psm_at(h->fbp), 0));
-        ad(GS_REG_XYOFFSET_2, GS_SET_XYOFFSET(txx((1024 + h->x) << 4), txy((1024 + h->y) << 4)));
+        const uint64_t offset = GS_SET_XYOFFSET(txx((1024 + h->x) << 4), txy((1024 + h->y) << 4));
+        if (s_world.state > 0) world_offset(offset);
+        else ad(GS_REG_XYOFFSET_2, offset);
         s_scissor2 = ~0ull;
     }
     int x0 = sxp(cx0 - h->x), x1 = sxp(cx1 + 1 - h->x) - 1;

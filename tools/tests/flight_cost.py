@@ -95,7 +95,7 @@ def build(src, out):
     with ThreadPoolExecutor(os.cpu_count()) as pool:
         objects = list(pool.map(one, jobs))
     exe = out / "flight"
-    subprocess.run(["gcc", "-no-pie", "-Wl,--gc-sections", "-o", str(exe), *objects, "-lm"], check=True)
+    subprocess.run(["gcc", "-no-pie", "-Wl,--gc-sections", *[f for f in FLAGS if f.startswith("-fsanitize")], "-o", str(exe), *objects, "-lm"], check=True)
     return exe
 
 

@@ -1,5 +1,28 @@
 # Handoff: taking over AC3ext development
 
+## The owner's test of 9b03715: five things (Claude Opus 5.6, 23 Dec 2026)
+
+| What he saw | Cause | Now |
+|---|---|---|
+| Ground over the player's aircraft; parts of the aircraft over each other | VU1's ground programs had another depth curve than the EE's polygons, clamped a step too near; an aircraft had some 16 depths in all | one rule for both, in two parts (`zval_sz`, gs_core.c), and a model's depths no longer rounded; DEPTH MODE is gone |
+| No music | `sceSdTransToIOP(..., 0)` sends nothing: the PCM stream was never started | started without waiting (2), a longer cushion |
+| FRAME RATE 60: the ground still moved in 30 steps | the picture between was the last one, turned | it is drawn whole, from poses half-way (`game/logic/smooth.c`) |
+| Shimmering | 640x480 samples of thin far things and of textures without smaller levels | EDGE SMOOTHING, 2X unless turned off: the world's packets run twice or four times (`gs_samples.c`) |
+| SAVE in the Mission Simulator wants a slot | the game saves its options with a pilot and a mission | it keeps the options alone, in AC3EXT.CFG (`game/logic/game_options.c`) |
+
+**Rules that came out of it** ([RENDER_CONTRACT.md](RENDER_CONTRACT.md)): a
+world's packets begin with nothing taken for granted and may run again; whoever
+overwrites a texture or palette in GS memory asks `world_reuses()`; a draw pass
+may run twice a tick, and no field may pass while the game's RAM is half-way
+between two ticks (that lost the disc's and the voices' events, and with them
+the mission: test builds stop on it now).
+
+**How it was checked:** `flight_passes.py` (the passes draw the same, by all
+that each thing drawn depends on), `flight_compare.py --between`, routes in
+PCSX2 with 30 and with 60 (the game's RAM the same to a few bytes of stack),
+the simulator's page with a restart. **No console has run any of it.** Look at
+the log lines `pictures between` and `edge smoothing`: how many were late.
+
 ## No emulated PS1 chip left but the films' (Claude Opus 5.6, 23 Dec 2026)
 
 The owner's order: all ideas of [SPEED_IDEAS.md](SPEED_IDEAS.md), second

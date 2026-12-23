@@ -66,6 +66,7 @@ static void img_put(int x, int y, int w, int h, const uint16_t *src, int stride)
 {
     const int pair = w == 64 && h == 2 && stride == 64;
     if (pair && img_replace_pair(x, y, src)) return;
+    world_writes_image(x, y, w, h);
     const int max_rows = 4096 / w > 0 ? 4096 / w : 1;     /* 8 KB a packet piece */
     for (int y0 = 0; y0 < h; ) {
         const int rows = h - y0 < max_rows ? h - y0 : max_rows;
@@ -391,6 +392,7 @@ static int vram_image_clut(int x, int y, int n, uint64_t *texclut)
     for (int tx = x >> 6; tx <= (x + n - 1) >> 6; tx++)
         if (s_tile_gs[(y >> 6) * 16 + tx] || s_tile_copied[(y >> 6) * 16 + tx]) { s_clut_cache++; return 0; }
     s_clut_img++;
+    world_reads_image(x, y, n);
     *texclut = GS_SET_TEXCLUT(IMG_FBW, (x - IMG_X0) >> 4, y);
     return IMG_BLK;
 }

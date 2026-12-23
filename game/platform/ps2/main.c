@@ -244,6 +244,10 @@ static void on_field(void)
                   extern uint32_t g_between_late, g_between_paused;
                   if (g_smooth_pictures) rt_log("pictures between cumulative %u, cuts %u, none for want of time %u (late %u, paused %u)\n",
                                                 g_smooth_pictures, g_smooth_cuts, g_smooth_held, (unsigned)g_between_late, (unsigned)g_between_paused); }
+                { extern uint32_t g_samples_pictures, g_samples_spoiled[4], g_samples_late, g_samples_held;
+                  if (g_samples_pictures) rt_log("edge smoothing cumulative pictures %u, once only for a texture %u, a palette %u, the image %u, size %u, time %u (late %u)\n",
+                                                 (unsigned)g_samples_pictures, (unsigned)g_samples_spoiled[0], (unsigned)g_samples_spoiled[1],
+                                                 (unsigned)g_samples_spoiled[2], (unsigned)g_samples_spoiled[3], (unsigned)g_samples_held, (unsigned)g_samples_late); }
                 rt_log("near objects cut up cumulative polygons %u\n", g_patch_polys);
                 extern u32 g_land_bake_full, g_land_faces_baked;
                 rt_log("land cliff faces baked %u of 4096, bake full or no memory %u\n", g_land_faces_baked, g_land_bake_full);

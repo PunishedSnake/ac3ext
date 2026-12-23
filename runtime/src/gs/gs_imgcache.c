@@ -261,6 +261,7 @@ enum { MF_LANE, MF_PAGE, MF_IMAGE, MF_OTHER, MF_STALE };
 static int s_mip_free_why = MF_OTHER;
 static inline void imgc_free(ImgEnt *g)
 {
+    if (g->valid && g->frame == s_img_frame) world_spoilt(SPOILT_SLOT);
 #ifdef AC3_NATIVE_PS2
     if (g->valid && g->depth == 8) ++hw_stats.mip_free[s_mip_free_why];
 #endif

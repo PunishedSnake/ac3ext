@@ -53,6 +53,8 @@ int gsb_world_z(void) { return z; }
 void gsb_set_entry(int slot) {}
 void gsb_post_sun(int x, int y, int on) {}
 void gsb_post_world(void) {}
+void gsb_world_begin(void) {}
+void gsb_world_again(void) {}
 static int nearness, kinds[2048];
 int g_vu_table_order = 1;
 /* the fog's palettes (gs_fogpal.c): which set stands where the tiles look */

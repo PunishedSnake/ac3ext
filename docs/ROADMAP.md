@@ -26,7 +26,8 @@ identical to the reference; only the output path changes.
 - Done (docs/ENHANCEMENTS.md): 16:9 widescreen (anamorphic, HUD WIDTH),
   2x resolution and 480p/1080i output, sub-pixel vertices, perspective-correct
   textures, a Z buffer, VIEW DISTANCE (the far land on VU1, FAR DETAIL).
-  Edge antialiasing (GS AA1) was tested and dropped.
+  Edge antialiasing: supersampling (EDGE SMOOTHING); the GS's AA1 was tested
+  and dropped.
 - Left: exact sub-pixel vertices for effects, particles, trails, flames and
   sky (below); model and object draw distance / LOD; a banding-free sky.
 

@@ -33,6 +33,7 @@ static void gs_map_check_one(const char *name, const GsMap *m)
             rt_fatal("gs: %s map: %s at pages %d..%d needs %d pages (after %d, within 512)",
                      name, r[i].what, r[i].from, r[i].to, need[i], i ? r[i - 1].to : 0);
     }
+    if (m->samples && (m->samples < m->zbuf + target || m->samples + target > m->stage_blk / 32)) rt_fatal("gs: %s map: the passes' buffer at page %d", name, m->samples);
     if (m->slots > TEXC_SLOTS_MAX) rt_fatal("gs: %s map: %d texture slots, at most %d", name, m->slots, TEXC_SLOTS_MAX);
 }
 
@@ -41,6 +42,7 @@ static void gs_map_check(void)
     gs_map_check_one("480-line", &k_map480);
     gs_map_check_one("480-line Z24", &k_map480z);
     gs_map_check_one("480-line 32-bit", &k_map480w);
+    gs_map_check_one("480-line, smoothed", &k_map480s);
     gs_map_check_one("1080i", &k_map1080);
 }
 

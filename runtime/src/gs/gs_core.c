@@ -48,20 +48,29 @@
  *   F        160..239   PSMCT16S (shown; dithered from W)
  *   Z buffer 240..319   PSMZ16S (the 32-bit group, GS manual 2.5.4)
  *   staging 320..335, palettes 336..339, textures 340..423 (21 slots)
+ *
+ * EDGE SMOOTHING (480 lines only; PRECISION is 16-BIT then): a third buffer
+ * W, where the passes of the 3D world are added up (gs_samples.c):
+ *   targets and Z buffer as in the plain map (0..239)
+ *   W        240..319 CT16
+ *   staging, palettes and textures as with PRECISION 32-BIT (21 slots)
  */
 #define IMG_PAGE 424
 #define IMG_X0   320                           /* VRAM x of the PS1 VRAM image's left edge (gs_vram.c) */
 #define IMG_FBW  11                            /* 704 / 64 */
 #define IMG_BLK  (IMG_PAGE * 32)
-typedef struct { int fbp1, zbuf, stage_blk, clut_blk, texc0, slots, hmax, z24, w32; } GsMap;
+typedef struct { int fbp1, zbuf, stage_blk, clut_blk, texc0, slots, hmax, z24, w32, samples; } GsMap;   /* (samples: W's page, 0: none) */
 static const GsMap k_map480 = { 80, 160, 240 * 32, 256 * 32, 260 * 32, 41, 512, 0, 0 };
 static const GsMap k_map480z = { 80, 160, 310 * 32, 326 * 32, 330 * 32, 23, 512, 1, 0 };
 #define Z_ROWS 480                             /* lines of the Z24 buffer */
 static const GsMap k_map480w = { 160, 240, 320 * 32, 336 * 32, 340 * 32, 21, 512, 0, 1 };
+static const GsMap k_map480s = { 80, 160, 320 * 32, 336 * 32, 340 * 32, 21, 512, 0, 0, 240 };
 static const GsMap k_map1080 = { 90, 180, 270 * 32, 286 * 32, 290 * 32, 33, 576, 0, 0 };
 static GsMap s_map AC3_HOT_INIT = { 80, 160, 240 * 32, 256 * 32, 260 * 32, 41, 512, 0, 0 };
 int g_gs_z24;                                 /* PRECISION 24-BIT Z asked for (the 480-line map gives it) */
 int g_gs_w32;                                 /* PRECISION 32-BIT asked for (likewise) */
+#define K_DIMX GS_SET_DIMX(4, 0, 5, 1, 2, 6, 3, 7, 5, 1, 4, 0, 3, 7, 2, 6)   /* (the PS1's dither matrix, 3-bit signed) */
+int g_gs_samples;                             /* EDGE SMOOTHING: times the 3D world is drawn (0 or 1: once; 2, 4) */
 static float s_zk = 1.0f;                     /* depths x this: 256 with a Z24 buffer */
 #ifdef Z24_AS_Z16
 static inline int zpsm(void) { return s_map.z24 || s_map.w32 ? 0x0A : 2; }   /* (test builds: the Z24 map with a 16-bit Z, Z16S beside CT16S) */
@@ -134,7 +143,7 @@ static int s_img_slots;           /* 1: the image cache (gs_imgcache.c) borrows 
  * that follows a VU1 batch starts with a FLUSH (the batch kicked first). */
 #define PKT_QW 16384
 typedef struct { uint64_t lo, hi; } __attribute__((aligned(16))) qword;
-#define PKTS 3                          /* one being written, one on its way, one waiting (vif1_kick) */
+#define PKTS 5                          /* one being written, one on its way, one waiting (vif1_kick); two more to keep a world in (gs_samples.c) */
 static qword s_pkt_memory[PKTS][PKT_QW] __attribute__((aligned(64)));
 /* Where the EE writes them. Through the data cache, a new line of a packet
  * is read from memory first, only to be overwritten, pushes a line of the
@@ -244,8 +253,47 @@ static int s_dma_busy;
  * are separate and unchanged. */
 static volatile uint32_t s_sent, s_started;      /* packets handed over, and started */
 static uint32_t s_ref_pending, s_ref_reading, s_ref_seq[8];     /* (seq: the last packet that reads arena n) */
+/* A 3D world whose packets are kept, to be drawn more than once
+ * (gs_samples.c): where they are, what they read, and every XYOFFSET in them. */
+#define WORLD_PKTS (PKTS - 2)
+#define WORLD_OFFSETS 64
+static struct {
+    int state;                          /* 1: being written, -1: it cannot be repeated */
+    int samples, packets, offsets;
+    uint32_t last;                      /* the last packet that is one of its passes */
+    uint32_t clock, arenas, fog_sets;
+    int buffer[WORLD_PKTS], qwords[WORLD_PKTS];
+    volatile uint64_t *at[WORLD_OFFSETS];
+    uint64_t offset[WORLD_OFFSETS];
+} s_world;
+static uint16_t s_img_read[512];        /* the rows of the VRAM image it took palettes from: a bit for 64 pixels */
+extern uint32_t g_samples_spoiled[4];
+enum { SPOILT_SLOT, SPOILT_PALETTE, SPOILT_IMAGE, SPOILT_SIZE };
+static inline void world_spoilt(int why)
+{
+    if (s_world.state > 0) { s_world.state = -1; ++g_samples_spoiled[why]; }
+}
+/* what was last used at `used` (s_use_clock) is about to be overwritten in GS memory */
+static inline void world_reuses(uint32_t used, int why)
+{
+    if (__builtin_expect(s_world.state > 0 && (int32_t)(used - s_world.clock) > 0, 0)) world_spoilt(why);
+}
+/* the VRAM image (gs_vram.c): a palette of n colours read, a rectangle written */
+static inline uint16_t world_columns(int x, int w) { return (uint16_t)((2u << ((x + w - 1 - IMG_X0) >> 6)) - (1u << ((x - IMG_X0) >> 6))); }
+static inline void world_reads_image(int x, int y, int n) { if (s_world.state > 0) s_img_read[y & 511] |= world_columns(x, n); }
+static inline void world_writes_image(int x, int y, int w, int h)
+{
+    if (s_world.state <= 0) return;
+    for (int j = y; j < y + h; ++j) if (s_img_read[j & 511] & world_columns(x, w)) { world_spoilt(SPOILT_IMAGE); return; }
+}
+/* the fog's sets of palettes in the palette area (gs_fogpal.c) */
+static inline void world_reads_fog(int set) { if (s_world.state > 0) s_world.fog_sets |= 1u << set; }
+static inline void world_loads_fog(int set) { if (s_world.fog_sets >> set & 1) world_spoilt(SPOILT_PALETTE); }
+static inline uint64_t world_place(int n, int pass);
+
 static inline void ref_submit(void)
 {
+    if (s_world.state > 0) s_world.arenas |= s_ref_pending;
     s_ref_reading |= s_ref_pending;       /* (both may be on their way: cleared by gs_dma_wait) */
     for (int i = 0; i < 8; ++i) if (s_ref_pending >> i & 1) s_ref_seq[i] = s_sent;
     s_ref_pending = 0;
@@ -321,16 +369,26 @@ int g_packet_queue = 1;
 #define D1_QWC  (*(volatile uint32_t *)0x10009020)
 #define D1_TADR (*(volatile uint32_t *)0x10009030)
 static volatile int s_flip_pending;              /* a picture waits for the blank */
-static volatile uint32_t s_queue[PKTS];
+#define QUEUE 32                                 /* (a picture's passes: 16 and 4 at most) */
+static struct { const qword *volatile at; volatile int n, pass; } s_queue[QUEUE];
 static uint32_t s_pkt_seq[PKTS];
+/* the kept world's next pass is about to start, and nothing reads it now:
+ * its offsets for that pass, past the cache */
+static inline void world_move(int pass)
+{
+    const uint64_t to = world_place(s_world.samples, pass);
+    for (int i = 0; i < s_world.offsets; ++i) *s_world.at[i] = s_world.offset[i] + to;
+}
 static inline void vif1_kick(void)               /* (interrupts off, or in a handler) */
 {
     if (s_flip_pending || (D1_CHCR & 0x100) || s_started == s_sent) return;
+    const uint32_t k = s_started % QUEUE;
+    if (s_queue[k].pass) world_move(s_queue[k].pass);
     D1_QWC = 0;
-    D1_TADR = s_queue[s_started % PKTS];
+    D1_TADR = (uint32_t)(uintptr_t)s_queue[k].at & 0x1FFFFFFF;
     s_started++;
 #ifdef HOST_GS
-    dma_channel_send_chain(DMA_CHANNEL_VIF1, s_pkt[s_cur], s_n, DMA_FLAG_TRANSFERTAG, 0);
+    dma_channel_send_chain(DMA_CHANNEL_VIF1, (void *)s_queue[k].at, s_queue[k].n, DMA_FLAG_TRANSFERTAG, 0);
 #else
     __asm__ volatile("sync.l");
     D1_CHCR = 0x145;                             /* from memory, source chain, tags sent, start */
@@ -352,6 +410,18 @@ static void vif1_wait(uint32_t seq)
     while ((int32_t)(vif1_completed() - seq) < 0)
         /* A timed-out channel still owns its source buffer. Stop before reuse. */
         if (prof_now() - start > 294912000u) rt_fatal("GS: VIF1 packet DMA timed out");
+}
+/* a finished chain of n qwords, in memory, behind those already queued;
+ * pass: the kept world begins again with it, for that pass */
+static inline void queue_packet(const qword *at, int n, int pass)
+{
+    const uint32_t k = s_sent % QUEUE;
+    if (__builtin_expect((int32_t)(s_sent - s_started) >= QUEUE, 0)) vif1_wait(s_sent - QUEUE + 1);
+    s_queue[k].at = at; s_queue[k].n = n; s_queue[k].pass = pass;
+    DIntr();
+    s_sent++;
+    vif1_kick();
+    EIntr();
 }
 static void gs_dma_wait(void)
 {
@@ -451,12 +521,12 @@ void gsb_flush(void)
     const uint32_t send_start = prof_now();
 #endif
     if (s_pkt == s_pkt_memory) SyncDCache(s_pkt[s_cur], s_pkt[s_cur] + s_n);
-    s_queue[s_sent % PKTS] = (uint32_t)(uintptr_t)s_pkt_memory[s_cur] & 0x1FFFFFFF;
     s_pkt_seq[s_cur] = s_sent + 1;
-    DIntr();
-    s_sent++;
-    vif1_kick();
-    EIntr();
+    if (s_world.state > 0) {
+        if (s_world.packets == WORLD_PKTS) world_spoilt(SPOILT_SIZE);
+        else { s_world.buffer[s_world.packets] = s_cur; s_world.qwords[s_world.packets++] = s_n; }
+    }
+    queue_packet(s_pkt_memory[s_cur], s_n, 0);
 #ifdef AC3_NATIVE_PS2
     hw_stats.send_ticks += ref_elapsed + (prof_now() - send_start);
     hw_stats.packets++;

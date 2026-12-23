@@ -362,8 +362,11 @@ void gpu_image(GsImageOp op, uint32_t xy, uint32_t wh, uint32_t argument)
 /* What a picture starts with (the game's DRAWENV): where it is drawn, the
  * page and texture window until something else is said, and whether the area
  * is cleared first. */
+static int world_waits(void);
+void gsb_world_begin(void);
 void gpu_draw_env(const GsDrawEnv *e)
 {
+    if (world_waits()) gsb_world_begin();       /* (EDGE SMOOTHING: runtime/src/gs/gs_samples.c) */
     apply_draw_state((GsDrawState){ GS_DRAW_MIN, (uint32_t)e->y << 10 | (uint32_t)e->x });
     apply_draw_state((GsDrawState){ GS_DRAW_MAX, (uint32_t)(e->y + e->h - 1) << 10 | (uint32_t)(e->x + e->w - 1) });
     apply_draw_state((GsDrawState){ GS_DRAW_OFFSET, ((uint32_t)e->off_y & 0x7FFu) << 11 | ((uint32_t)e->off_x & 0x7FFu) });

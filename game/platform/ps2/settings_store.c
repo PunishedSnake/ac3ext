@@ -119,6 +119,13 @@ void platform_settings_apply(void)
     { extern int g_near_at_once; g_near_at_once = !(native & 1048576); }
     { extern int g_vu_table_order; g_vu_table_order = !(native & 4194304); }
     { extern int g_packet_window; g_packet_window = !(native & 8388608); }
+    {   /* (512: EDGE SMOOTHING's passes all in one place, 1024: one of them) */
+        extern int g_gs_samples, g_samples_test;
+        static const int k_samples[3] = { 1, 2, 4 };
+        g_gs_samples = k_samples[g_setting[SET_EDGE_SMOOTHING]];
+        g_samples_test = native & 1024 ? 2 : !!(native & 512);
+        rt_log("settings: edge_smoothing %d frame_rate %d\n", g_setting[SET_EDGE_SMOOTHING], g_setting[SET_FRAME_RATE]);
+    }
     g_land_topology = !!(native & 2);
     g_compact_spans = !!(native & 4);
     rt_log("settings: native_batch %d\n", native);

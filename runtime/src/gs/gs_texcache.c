@@ -126,6 +126,7 @@ static void texcache_write_through_end(int x, int y, int w, int h, uint64_t slot
         const int psm = s->depth == 0 ? GS_PSM_4 : s->depth == 1 ? GS_PSM_8 : GS_PSM_16;
         const int scale = s->depth == 0 ? 4 : s->depth == 1 ? 2 : 1;   /* texels per VRAM pixel */
         const int qw = (w * 2 * h + 15) / 16;
+        world_reuses(s->used, SPOILT_SLOT);
         image_begin(GS_SET_BITBLTBUF(0, 0, 0, blk, 4, psm), (x - s->tpx) * scale, y - s->tpy, w * scale, h, qw);
         uint8_t *d = (uint8_t *)&s_pkt[s_cur][s_n];
         for (int j = 0; j < h; j++) {
@@ -225,6 +226,7 @@ static int texture_slot_lookup(int tpx, int tpy, int depth)
             if (indexed) page_slot[key] = i;
             if (s->ver == ver) { s->used = ++s_use_clock; return TEXC_BLOCK0 + i * TEXC_SLOT_BLKS; }
             /* stale: reload the tiles that changed, in place */
+            world_reuses(s->used, SPOILT_SLOT);
             uint32_t now[16], changed = 0;
             page_tile_versions(tpx, tpy, depth, now);
             for (int k = 0; k < 16; k++)
@@ -262,6 +264,7 @@ static int texture_slot_lookup(int tpx, int tpy, int depth)
         s_page_epoch++;
         if (q->tpx == -2) { imgc_slot_drop(lru + k); continue; }   /* (the image cache's: its images go) */
         const int h = q->tpx == -1 ? q->head : lru + k;
+        world_reuses(s_slots[h].used, SPOILT_SLOT);
         const int n = slot_span(s_slots[h].depth);
         for (int d = h; d < h + n && d < TEXC_SLOTS; d++) {
             s_slots[d].valid = 0;
@@ -394,7 +397,10 @@ static int clut_load(int lru, const uint16_t *col, uint32_t sum, unsigned h0, in
      * and any 256-colour palette its row held; memos of those go */
     int first = lru, count = 1;
     if (wide || (s_clut[lru & ~15].valid && s_clut[lru & ~15].n > 16)) { first = lru & ~15; count = 16; }
-    for (int k = 0; k < count; k++) s_clut[first + k].valid = 0;
+    for (int k = 0; k < count; k++) {
+        if (s_clut[first + k].valid) world_reuses(s_clut[first + k].used, SPOILT_PALETTE);
+        s_clut[first + k].valid = 0;
+    }
     for (int m = 0; m < CMEMO_N; m++)
         if (s_cmemos[m].valid && s_cmemos[m].row >= first && s_cmemos[m].row < first + count) s_cmemos[m].valid = 0;
     ClutSlot *c = &s_clut[lru];

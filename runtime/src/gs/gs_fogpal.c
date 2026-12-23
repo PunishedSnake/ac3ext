@@ -203,11 +203,13 @@ static int fogpal_clut(int y, uint64_t *texclut)
     if (v < FR_OWN) {
         const int set = (v - 1) >> 6, row = (v - 1) & 63;
         if (!(set & 1)) {
+            world_reads_image(IMG_X0, 384 + 8 * (set & 8) + row, 16);
             *texclut = GS_SET_TEXCLUT(IMG_FBW, (set & 6) >> 1, 384 + 8 * (set & 8) + row);
             return IMG_BLK;
         }
         const int n = (set >> 1) * 64;
         if (!((s_fp_loaded >> set) & 1)) {
+            world_loads_fog(set);
             image_begin(GS_SET_BITBLTBUF(0, 0, 0, CLUT_BLK, 256 / 64, GS_PSM_16), 0, FP_ROW0 + n / 16, 256, 4, 128);
             memcpy(&s_pkt[s_cur][s_n], s_fp_col[set], 2048);
             s_n += 128;
@@ -215,6 +217,7 @@ static int fogpal_clut(int y, uint64_t *texclut)
             s_tex0 = ~0ull;
             s_fp_loaded |= 1u << set;
         }
+        world_reads_fog(set);
         *texclut = GS_SET_TEXCLUT(256 / 64, (n + row) & 15, FP_ROW0 + ((n + row) >> 4));
         return CLUT_BLK;
     }

@@ -38,7 +38,11 @@ static int s_z;
 void gsb_set_world_z(int on) { s_z = on; }
 int gsb_world_z(void) { return s_z; }
 void gsb_z_frame(void) {}
-void gsb_post_world(void) { ev(0x5000003u); }
+/* EDGE SMOOTHING: the world is drawn again when it ends, before the effects over it */
+static int drawn_again;
+void gsb_world_begin(void) {}
+void gsb_world_again(void) { drawn_again = 1; }
+void gsb_post_world(void) { assert(drawn_again); drawn_again = 0; ev(0x5000003u); }
 void gsb_acquire_picture(uint32_t bit) { (void)bit; }
 void gsb_set_mirrored(int v) { (void)v; }
 void gsb_set_dither(int v) { (void)v; }

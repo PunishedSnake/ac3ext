@@ -85,6 +85,10 @@ def main():
     gpu = source("runtime/src/gpu.c")
     expire = next(line for line in hooks.splitlines() if "!--s_np[k].lists" in line)
     include = "#include <stdint.h>\n#include <assert.h>\n#include <stdlib.h>\n#include <string.h>\n"
+    # EDGE SMOOTHING's notes of who reads and overwrites GS memory (gs_core.c): flight_passes.py tests them
+    include += ("#define world_reuses(...) ((void)0)\n#define world_spoilt(...) ((void)0)\n"
+                "#define world_reads_image(...) ((void)0)\n#define world_writes_image(...) ((void)0)\n"
+                "#define world_reads_fog(...) ((void)0)\n#define world_loads_fog(...) ((void)0)\n")
     with tempfile.TemporaryDirectory() as tmp:
         if sys.platform.startswith("linux"):
             exe = Path(tmp) / "render_list"
@@ -2338,6 +2342,13 @@ int main(void){
 }
 """)
         run(cc, tmp, "picture_dma", include + r"""
+#undef world_reuses
+#undef world_spoilt
+#undef world_reads_image
+#undef world_writes_image
+#undef world_reads_fog
+#undef world_loads_fog
+#define IMG_X0 320
 #define PKT_QW 32
 #define image_check() ((void)0)
 #define ZONE(z) ((void)0)
@@ -2351,7 +2362,7 @@ int main(void){
 #define EIntr() 0
 #define ExitHandler() ((void)0)
 #define SyncDCache(a,b) ((void)0)
-static struct { int mid; } s_map;              /* (no pictures between the game's) */
+uint32_t g_samples_spoiled[4];
 static int waits, sends, refs, last_n;
 static uint32_t d1[16];                       /* VIF1's channel: busy from a send until time passes */
 static uint32_t prof_now(void){ if (d1[0] & 0x100) { d1[0] = 0; ++waits; } return 0; }
@@ -2361,6 +2372,7 @@ static void close_direct(void){}
 """ + region(core, "typedef struct { uint64_t lo, hi; }", "static int s_ref_dirty;")
     + region(core, "static int s_after_vu;", "static int s_stream_finished;") + r"""
 static int s_stream_finished;
+static inline uint64_t world_place(int n, int pass) { return 0; }      /* (gs_samples.c; no world is kept here) */
 static void dma_channel_send_chain(int ch, qword *p, int n, int flags, int x);
 """ + region(core, "static inline void vif_qword(", "static void gsb_vu_close(void);")
     + region(core, "int g_packet_queue = 1;", "static void close_tag(").replace("0x10009000)", "&d1[0])").replace("0x10009020)", "&d1[1])").replace("0x10009030)", "&d1[2])") + r"""

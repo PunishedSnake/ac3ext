@@ -13,6 +13,7 @@ void display_present(uint32_t start, uint32_t mode, int off)
     s_vsyncs = s_due + 1;                    /* (no field to wait for) */
     gsb_present(start, mode, off);
 }
+int host_side_packet(const void *at) { return (const char *)at >= (const char *)s_side && (const char *)at < (const char *)s_side + sizeof s_side; }
 void host_vram(const uint16_t *vram)
 {
     vs_put(320, 0, 704, 512, vram + 320, 1024);

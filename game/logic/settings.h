@@ -58,6 +58,7 @@ enum SettingId {
     SET_NATIVE_BATCH,    /* Pages mips, topology, span packing, ordered draws, loading */
     SET_RENDER_BATCH,    /* diagnostic bit mask, see docs/RENDER_CONTRACT.md */
     SET_RENDER_RECOVERY, /* independently qualified renderer changes */
+    SET_EDGE_SMOOTHING,  /* the 3D world drawn once, two or four times, a part of a pixel apart, and averaged (gs_samples.c) */
     SET_FRAME_RATE,      /* 0 the game's 30 pictures a second, 1 one more between each two in flight (smooth.c) */
     SETTING_COUNT
 };

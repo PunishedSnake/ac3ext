@@ -8,7 +8,7 @@
  *
  * PACKETS in the environment: a line for each picture with a hash of all the
  * GS and VU1 get (flight_packets.py); PACKETS=n writes picture n's words to
- * PACKETS_TO.
+ * PACKETS_TO. PASSES: EDGE SMOOTHING's passes compared (passes.h).
  */
 #define _GNU_SOURCE
 #include "logic/port.h"
@@ -108,6 +108,8 @@ static void on_chain(const uint64_t *c, int n)
     }
 }
 
+#include "passes.h"
+
 /* (code_layout.py: written as the count begins, and as it ends) */
 volatile int g_flight_mark;
 
@@ -136,12 +138,15 @@ int main(int argc, char **argv)
     depth_cue(mem_r16s(view + 40), mem_r16s(view + 42), mem_r16s(view + 36));
     const char *const packets = getenv("PACKETS");
     if (packets) g_on_chain = on_chain;
+    const int passes = getenv("PASSES") != NULL;
+    if (passes) { s_cell = calloc(CELLS, sizeof *s_cell); g_on_chain = passes_chain; }
     press(0);
     u32 phase = frame_begin();
     for (int p = 0; p < warm + count; ++p) {
         press(p);
         if (p == warm) { memset(&hw_stats, 0, sizeof hw_stats); CALLGRIND_ZERO_STATS; g_flight_mark = 1; }
         s_hash = 14695981039346656037ull; s_words = 0;
+        if (passes) passes_picture();
         if (packets && p - warm == atoi(packets) && getenv("PACKETS_TO")) s_words_to = fopen(getenv("PACKETS_TO"), "wb");
         if (!phase_run(phase)) { printf("phase %08X is not in the build\n", phase); return 1; }
         phase = main_loop_step(g_ac3.phase_result);
@@ -150,6 +155,7 @@ int main(int argc, char **argv)
         if (s_words_to) { fclose(s_words_to); s_words_to = NULL; }
     }
     g_flight_mark = 2;
+    if (passes) { passes_report(warm + count); return s_pass_errors != 0; }
     CALLGRIND_TOGGLE_COLLECT;
     printf("a picture: %u terrain tiles, %u quads, %u VU1 calls; %u native polygons, %u of them on the EE; %u qwords read in place\n",
            hw_stats.far_tiles / count, hw_stats.far_quads / count, hw_stats.table_calls / count, hw_stats.native_drawn / count, hw_stats.model_ee / count, hw_stats.ref_qwords / count);

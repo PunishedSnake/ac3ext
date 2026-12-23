@@ -548,7 +548,9 @@ static void leave_world(uint32_t addr)
         NearList *nl = near_of(s_walk_pl->ot);
         if (nl) near_flush(nl, 0);
     }
-    if (!s_in_hud) {   /* (bloom, motion blur, light shafts: gs_post.c) */
+    if (!s_in_hud) {   /* (EDGE SMOOTHING: gs_samples.c; bloom, motion blur, light shafts: gs_post.c) */
+        void gsb_world_again(void);
+        gsb_world_again();
         void gsb_post_world(void), gsb_post_sun(int x, int y, int on);
         const int k = s_sun[0].key == addr ? 0 : s_sun[1].key == addr ? 1 : -1;
         gsb_post_sun(k >= 0 ? s_sun[k].x + s_rs.off_x : 0, k >= 0 ? s_sun[k].y + s_rs.off_y : 0, k >= 0 && s_sun[k].on);
@@ -556,6 +558,9 @@ static void leave_world(uint32_t addr)
     }
     s_in_hud = 1; s_world_on = 0; s_walk_pl = NULL; gsb_set_world_z(0); gsb_set_entry(-1);
 }
+
+/* a 3D world is in the tables about to be drawn */
+static int world_waits(void) { return pool_busy(&s_np[0]) || pool_busy(&s_np[1]); }
 
 /* a table is about to be drawn */
 static void lists_begin(void)
@@ -573,7 +578,7 @@ static void lists_begin(void)
         for (int k = 0; k < 2; k++) if (s_np[k].lists && !--s_np[k].lists) s_np[k].count = 0;
     }
     gsb_set_world_z(0); gsb_set_entry(-1); s_world_on = 0; s_walk_pl = NULL;
-    if (pool_busy(&s_np[0]) || pool_busy(&s_np[1])) gsb_z_frame();   /* a 3D world frame: a clear Z buffer */
+    if (world_waits()) gsb_z_frame();   /* a 3D world frame: a clear Z buffer */
 }
 
 /* Called before the game clears its 4096-word world table. Its first
