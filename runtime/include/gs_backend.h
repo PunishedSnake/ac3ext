@@ -9,8 +9,9 @@ void gsb_set_dither(int on);
 /* Native polygons: PS1 polygon command words kept outside guest RAM with
  * their vertices' sub-pixel fractions (fx | fy << 4) and depths; a list is
  * linked by 1-based next indices. */
-/* (one line of the cache; fvalid: corners with a fraction) */
-typedef struct { uint32_t w[12]; uint16_t vz[4]; uint8_t frac[4]; uint16_t next; uint8_t fvalid; } __attribute__((aligned(64))) NativePoly;
+/* (one line of the cache; fvalid: corners with a fraction; vz: 2^zs times
+ * the terrain's depth) */
+typedef struct { uint32_t w[12]; uint16_t vz[4]; uint8_t frac[4]; uint16_t next; uint8_t fvalid, zs; } __attribute__((aligned(64))) NativePoly;
 void gsb_native_polys(RasterState *rs, const NativePoly *pool, uint16_t head, uint8_t *done);
 /* is the Z buffer in use? */
 int gsb_world_z(void);

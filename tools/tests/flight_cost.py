@@ -42,7 +42,7 @@ FLAGS = ["-std=gnu11", "-O2", "-fno-tree-vectorize", "-g", "-w", "-fno-pie", "-f
          "-DAC3_NATIVE_PS2", "-DAC3_NO_LOG", "-DAC3_FIXED_RAM", "-DHOST_FLIGHT"]
 # what the owner plays with (docs/HANDOFF.md)
 SETTINGS = dict(widescreen=1, hires=1, subpixel=1, zbuffer=1, perspective=1, dither=1, filter=1, terrain_fade=1, view_distance=1, fixes=0,
-                pressure=1, depth=1, autolevel=1, controls=0, high_g=1, model_detail=1, texcache=0, terrain_variety=2, terrain_draw=1, mipmaps=1,
+                pressure=1, autolevel=1, controls=0, high_g=1, model_detail=1, texcache=0, terrain_variety=2, terrain_draw=1, mipmaps=1,
                 ground_detail=1, far_detail=1, precision=1, native_batch=31, render_batch=127, smooth_sky=1)
 
 

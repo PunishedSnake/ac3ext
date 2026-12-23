@@ -24,7 +24,7 @@
 ;   585    (B - lo, hi - B, D - lo, hi - D), the range
 ;   586    the same for the picture's scissor: quads wholly outside go first
 ;   587    (sx, sy, bias x, bias y): the grid's sixteenths to the target
-;   588    (1/2, 65520, -, -)
+;   588    (1/2, 65520, -, -); z: B of the depth, from 9.x
 ;   589.x  the output bank being filled
 ;   613, 792   two output banks of 179 qwords, kicked in turn
 ;   971, 992   a polygon and the next: 7 corners of (x y z u) (r g b v) (the
@@ -52,7 +52,7 @@ vu1_clip_start:
 	NOP					lq VF31, 588(VI00)
 	NOP					lq VF30, 12(VI00)
 	NOP					iaddiu VI08, VI00, 1
-	NOP					NOP
+	addx.z VF31, VF00, VF06x		NOP	; (588.z: the near depths' slope B)
 	NOP					ibeq VI06, VI08, quads
 	NOP					NOP
 ; ---- the corners into view space, in place ----
@@ -460,26 +460,26 @@ eloop:
 	NOP					lq VF21, 1(VI10)
 	NOP					iadd VI07, VI10, VI12
 	NOP					iadd VI10, VI11, VI00
-	mulx.z VF27, VF20, VF06x		div Q, VF00w, VF20z
+	NOP					div Q, VF00w, VF20z
 	addw.x VF22, VF00, VF20w		iadd VI11, VI07, VI00
 	addw.y VF22, VF00, VF21w		isub VI12, VI00, VI12
 	ftoi0.xyz VF26, VF21			isubiu VI13, VI13, 1
-	addy.z VF27, VF27, VF06y		NOP
+	NOP					NOP
 	NOP					NOP
 	addx.xy VF22, VF22, VF31x		NOP
 	NOP					waitq
 	mulq.xy VF23, VF20, Q			NOP
 	mulq.w VF24, VF00, Q			NOP
 	mulq.z VF25, VF07, Q			NOP
-	NOP					NOP
+	mulq.z VF27, VF31, Q			NOP	; the depth: min(A + B Q, C Q), at most c11.w
 	mul.xy VF23, VF23, VF04			NOP
 	mulw.xy VF22, VF22, VF24w		NOP
-	add.z VF27, VF27, VF25			NOP
 	NOP					NOP
+	addy.z VF27, VF27, VF06y		NOP
 	addz.x VF23, VF23, VF04z		NOP
 	addw.y VF23, VF23, VF04w		NOP
 	muly.xy VF22, VF22, VF07y		NOP
-	maxx.z VF27, VF27, VF00x		NOP
+	mini.z VF27, VF27, VF25			NOP
 	addw.z VF22, VF00, VF24w		NOP
 	ftoi0.xy VF23, VF23			NOP
 	NOP					NOP

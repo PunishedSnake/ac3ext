@@ -399,27 +399,27 @@ static void register_ground(uint32_t base)
 }
 
 static int native_add(NativePool *pl, uint32_t slot, const uint32_t *words, uint32_t n, const uint16_t *frac,
-                       const uint16_t *vz, uint16_t *link);
+                       const uint16_t *vz, uint32_t zs, uint16_t *link);
 void display_native_poly(uint32_t ot, uint32_t slot, const uint32_t *words, uint32_t n, const uint16_t *frac,
-                         const uint16_t *vz)
+                         const uint16_t *vz, uint32_t zs)
 {
     NativePool *pl = pool_for(ot & 0xFFFFFF);
     uint16_t *link = slot < 4096 ? &pl->head[slot] : NULL;
     uint16_t *item = link ? dl_polys(pl->ot, slot) : NULL;
     if (item) link = item;       /* before the newest item of the entry (draw_tables.c) */
-    native_add(pl, slot, words, n, frac, vz, link);
+    native_add(pl, slot, words, n, frac, vz, zs, link);
 }
 
 /* the same, for a polygon of an aircraft's table: drawn when that table's
  * entry `node` (a guest address) is, kept with world entry
  * `slot` for its depth and the opaque batch */
 void display_native_local(uint32_t ot, uint32_t slot, uint32_t node, const uint32_t *words, uint32_t n, const uint16_t *frac,
-                          const uint16_t *vz)
+                          const uint16_t *vz, uint32_t zs)
 {
     NativePool *pl = pool_for(ot & 0xFFFFFF);
     uint16_t *link = dl_table_polys(node);
     if (!link) link = slot < 4096 ? &pl->head[slot] : NULL;
-    native_add(pl, slot, words, n, frac, vz, link);
+    native_add(pl, slot, words, n, frac, vz, zs, link);
 }
 
 /* One allocation holds the records, each on a cache line of its own, and
@@ -461,7 +461,7 @@ static int native_reserve(NativePool *pl)
 }
 
 static int native_add(NativePool *pl, uint32_t slot, const uint32_t *words, uint32_t n, const uint16_t *frac,
-                       const uint16_t *vz, uint16_t *link)
+                       const uint16_t *vz, uint32_t zs, uint16_t *link)
 {
     if (slot >= 4096 || !link || !n || n > 12) {
         /* (a bad slot or size from a caller: dropped and logged, not a stop) */
@@ -493,6 +493,7 @@ static int native_add(NativePool *pl, uint32_t slot, const uint32_t *words, uint
     for (uint32_t i = 0; i < corners; i++)
         if (frac[i] & 0x100) q->fvalid |= (uint8_t)(1u << i);
     for (int i = 0; i < 4; i++) q->vz[i] = vz ? vz[i] : 0;
+    q->zs = (uint8_t)zs;
     if (link == &pl->head[slot]) pl->touched[slot >> 10] |= 1u << ((slot >> 5) & 31);
     q->next = *link;
     *link = (uint16_t)(++pl->count);

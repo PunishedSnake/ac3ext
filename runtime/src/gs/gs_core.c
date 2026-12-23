@@ -659,7 +659,7 @@ static inline int txy(int v) { return ((int)(((int64_t)(v - (1024 << 4)) * s_sfy
 
 /* ---- Z buffer (the 3D world, context 2) ----
  * The 3D world's primitives whose vertices have a known depth are drawn with
- * a Z test (GEQUAL: Z holds 65535 - depth / 4, nearer is larger) and, unless
+ * a Z test (GEQUAL: nearer is larger, zval_sz) and, unless
  * semi-transparent, a Z write; everything else (sky, HUD, 2D, unknown depth)
  * with the test set to ALWAYS and no write, in the game's own order. Mode:
  * 0 no Z, 1 test and write, 2 test only. */
@@ -699,43 +699,42 @@ int gsb_copy_threshold(void) { return s_copy_thr; }
 void gsb_set_entry(int slot) { s_entry = slot; }
 /* ---- depth: what goes into the Z buffer for a view depth SZ (the GTE's
  * unit; models are scaled into it, the far land too) ----
- * DEPTH setting 0, classic: Z = 65535 - SZ/4, linear in SZ, saturating at
- * SZ 262140. 1, hybrid (the default): Z = min(65535 - SZ/4, C / SZ), with
- * C = S1 (65535 - S1/4) so the two meet at S1 = Z_NEAR (2,048 SZ).
- *   nearer than S1: exactly classic. The player's aircraft in the chase view
- *     and everything the PS1 art was tuned against (engine flames a hair
- *     behind the nozzle rims, decals, the depthless sprites' -32 SZ offset)
- *     keep the PS1's linear depth, so they sort as they did.
- *   past S1: reciprocal. 1/SZ is the one depth quantity that is linear across
- *     the screen, so the GS's straight interpolation of Z over a polygon is
- *     exact (with SZ itself a large ground polygon's middle sat measurably off
- *     its true depth: planes low over the ground cut into it or sank behind
- *     it); precision goes where the eye is (1 Z step per 0.03 SZ at 2,048,
- *     per 7 at 30,000) and the far land keeps an order out to any distance
- *     instead of all saturating at Z 0 past 262,140.
- * The VU1 terrain program computes the same min (its linear term clamps at 0
- * past SZ 260,092, where the two cross again: classic's saturation, beyond
- * the game's tiles). Depth offsets between layers, one table:
+ *     Z = min(Z_A + Z_B / SZ, Z_C / SZ), at most 65535
+ * 1/SZ is the one depth quantity that is linear across the screen, so the
+ * GS's straight interpolation of Z over a polygon is exact: with SZ itself a
+ * polygon's middle sat off its true depth (a wing 70 to 130 away by 9 units,
+ * more than the aircraft is thick). One such curve over all distances leaves
+ * a 16-bit buffer nothing far away, so there are two, which meet at Z_MEET:
+ *   past it (the ground, what stands on it): three quarters of the codes, a
+ *     step of 0.04 SZ at 2,048 and 9 at 30,000;
+ *   nearer (the player's aircraft is 70 to 130 away): the rest, a step of
+ *     0.02 SZ at 100 and 2 at 1,000. Nearer than Z_FRONT is all one depth.
+ * Over a polygon that reaches across Z_MEET the GS's line lies behind the
+ * truth: the ground under an aircraft gives way to it, never the reverse.
+ * The VU1 ground programs compute the same min from Q (gs_vu1_far.c, c9 and
+ * c11) and stop a little short of the front (Z_GROUND), so that ground at the
+ * camera's feet covers nothing drawn by the EE. Depth offsets between layers:
  *   far land (band 2, the far rings)   3% farther than the game's tiles
- *   depthless world primitives         classic: slot x 7.5 - 32 SZ */
-int g_gs_depth = 1;
-#define Z_NEAR 2048.0f
-#define Z_C    (Z_NEAR * (65535.0f - Z_NEAR * 0.25f))
+ *   depthless world primitives         slot x 7.5 - 32 SZ */
+#define Z_MEET   2048.0f
+#define Z_FRONT  32.0f
+#define Z_SPLIT  49152.0f                      /* the depth at Z_MEET */
+#define Z_C      (Z_SPLIT * Z_MEET)
+#define Z_B      ((65535.0f - Z_SPLIT) / (1.0f / Z_FRONT - 1.0f / Z_MEET))
+#define Z_A      (Z_SPLIT - Z_B / Z_MEET)
+#define Z_GROUND 65519.0f
 #define Z_FAR_F   1.03f
 #define Z_ENTRY_F 0.9375f
 #define Z_ENTRY_NEAR 32.0f
+/* depths that come 2^n times as large (models: NativePoly.zs, GsPoly.zs) */
+static const float k_zshift[16] = { 1.0f, 1.0f / 2, 1.0f / 4, 1.0f / 8, 1.0f / 16, 1.0f / 32, 1.0f / 64, 1.0f / 128, 1.0f / 256,
+                                    1.0f / 512, 1.0f / 1024, 1.0f / 2048, 1.0f / 4096, 1.0f / 8192, 1.0f / 16384, 1.0f / 32768 };
 static inline uint32_t zval_sz(float sz)
 {
-    const float d = sz * 0.25f;
-    if (d <= 0.0f) return (uint32_t)(65535.0f * s_zk);   /* (s_z_plus: nothing is nearer than this) */
-    const float l = 65535.0f - d;
-    if (!g_gs_depth) {
-        if (!s_map.z24) return s_z_plus + (l <= 1.0f ? 1u : (uint32_t)(65535.0f - (float)(uint32_t)d));
-        return s_z_plus + (l <= 1.0f ? 1u : (uint32_t)(l * s_zk));
-    }
-    const float r = Z_C / sz;
-    const float z = ((l > 1.0f && l < r) ? l : r) * s_zk;
     const float top = 65535.0f * s_zk;
+    if (sz <= Z_FRONT) return (uint32_t)top;            /* (s_z_plus: nothing is nearer than this) */
+    const float q = s_zk / sz, near = Z_A * s_zk + Z_B * q, far = Z_C * q;
+    const float z = near < far ? near : far;
     return z >= top ? (uint32_t)top : s_z_plus + (z <= 1.0f ? 1u : (uint32_t)z);
 }
 

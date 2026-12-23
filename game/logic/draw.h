@@ -35,7 +35,7 @@ AC3_INLINE GsPoly *dr_poly(u32 word)
     q->op = (u8)(word >> 24);
     q->n = (word & 0x08000000u) ? 4 : 3;
     q->clut = q->tpage = 0;
-    q->notes = q->pad = 0;
+    q->notes = q->zs = 0;
     q->rgb[0] = q->rgb[1] = q->rgb[2] = q->rgb[3] = word & 0xFFFFFFu;
     return q;
 }
@@ -171,34 +171,51 @@ AC3_INLINE void dr_dot(GsRec *r, u32 word, u32 xy)
     r->dots.n++;
 }
 /* A corner as it was projected: its whole pixel, the sixteenths below it
- * (fx | fy << 4), its depth as the terrain's are counted. */
-typedef struct { u32 xy; u16 z; u8 frac; } Corner;
+ * (fx | fy << 4), its depth, 2^zs times as the terrain's are counted. */
+typedef struct { u32 xy; u16 z; u8 frac, zs; } Corner;
 /* a model drawn 2^shift times as large as the terrain is as many times as deep */
 AC3_INLINE Corner corner_at(const Spot *p, u32 shift)
 {
-    const u32 z = (u32)p->z >> shift;
-    return (Corner){ p->xy, (u16)(p->z && !z ? 1u : z), (u8)(p->ex >> 8 & 15) | (p->ey >> 8 & 15) << 4 };
+    if (shift > 15) return (Corner){ p->xy, (u16)(p->z ? 1 : 0), (u8)(p->ex >> 8 & 15) | (p->ey >> 8 & 15) << 4, 0 };   /* (never: a guard for the shift) */
+    return (Corner){ p->xy, (u16)p->z, (u8)(p->ex >> 8 & 15) | (p->ey >> 8 & 15) << 4, (u8)shift };
+}
+/* the same corner with its depth 2^zs times the terrain's (zs: no more than it has) */
+AC3_INLINE Corner corner_scaled(Corner c, u32 zs)
+{
+    const u32 z = c.z >> (c.zs - zs);
+    return (Corner){ c.xy, (u16)(c.z && !z ? 1u : z), c.frac, (u8)zs };
 }
 /* at a place in 4096ths of a pixel */
 AC3_INLINE Corner corner_on(s32 ex, s32 ey, u32 z)
 {
-    return (Corner){ dr_pt((u32)(ex >> 12), (u32)(ey >> 12)), (u16)z, (u8)(ex >> 8 & 15) | (ey >> 8 & 15) << 4 };
+    return (Corner){ dr_pt((u32)(ex >> 12), (u32)(ey >> 12)), (u16)z, (u8)(ex >> 8 & 15) | (ey >> 8 & 15) << 4, 0 };
 }
 /* k / 4096 of the way from a to b, to the sixteenth */
 AC3_INLINE Corner corner_between(Corner a, Corner b, s32 k)
 {
     const s32 ax = (s16)a.xy * 16 + (a.frac & 15), ay = ((s32)a.xy >> 16) * 16 + (a.frac >> 4);
     const s32 bx = (s16)b.xy * 16 + (b.frac & 15), by = ((s32)b.xy >> 16) * 16 + (b.frac >> 4);
-    return corner_on((ax + ((bx - ax) * k >> 12)) * 256, (ay + ((by - ay) * k >> 12)) * 256, (u32)(a.z + ((b.z - a.z) * k >> 12)));
+    if (a.zs != b.zs) { const u32 zs = AC3_MIN(a.zs, b.zs); a = corner_scaled(a, zs); b = corner_scaled(b, zs); }
+    Corner c = corner_on((ax + ((bx - ax) * k >> 12)) * 256, (ay + ((by - ay) * k >> 12)) * 256, (u32)(a.z + ((b.z - a.z) * k >> 12)));
+    c.zs = a.zs;
+    return c;
 }
 /* a polygon's corners, with what notes says of them (NOTE_*, ac3/gs_rec.h) */
-AC3_INLINE void dr_corner(GsPoly *q, u32 i, Corner c) { q->xy[i] = c.xy; q->frac[i] = c.frac; q->z[i] = c.z; }
+AC3_INLINE void dr_corner(GsPoly *q, u32 i, Corner c)
+{
+    if (c.zs != q->zs) c = corner_scaled(c, q->zs);
+    q->xy[i] = c.xy; q->frac[i] = c.frac; q->z[i] = c.z;
+}
 AC3_INLINE void dr_at3(GsPoly *q, u32 notes, Corner a, Corner b, Corner c)
 {
-    q->notes = (u8)notes;
+    q->notes = (u8)notes; q->zs = AC3_MIN(a.zs, AC3_MIN(b.zs, c.zs));
     dr_corner(q, 0, a); dr_corner(q, 1, b); dr_corner(q, 2, c);
 }
-AC3_INLINE void dr_at4(GsPoly *q, u32 notes, Corner a, Corner b, Corner c, Corner d) { dr_at3(q, notes, a, b, c); dr_corner(q, 3, d); }
+AC3_INLINE void dr_at4(GsPoly *q, u32 notes, Corner a, Corner b, Corner c, Corner d)
+{
+    q->notes = (u8)notes; q->zs = AC3_MIN(AC3_MIN(a.zs, d.zs), AC3_MIN(b.zs, c.zs));
+    dr_corner(q, 0, a); dr_corner(q, 1, b); dr_corner(q, 2, c); dr_corner(q, 3, d);
+}
 /* corners at whole-pixel steps around a projected point: all as far into their pixels as it */
 AC3_INLINE void dr_fine(GsPoly *q, u8 frac)
 {

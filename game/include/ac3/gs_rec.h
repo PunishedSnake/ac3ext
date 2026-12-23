@@ -35,12 +35,12 @@ enum {
 typedef struct {
     uint8_t op, n;          /* n: 3 or 4 corners */
     uint16_t clut, tpage;   /* (textured) the CLUT's position (x/16 | y << 6) and the page's bits */
-    uint8_t notes, pad;     /* NOTE_* */
+    uint8_t notes, zs;      /* NOTE_*; z[] is 2^zs times the terrain's scale */
     uint32_t rgb[4];        /* per corner (one for all unless Gouraud) */
     uint32_t xy[4];         /* y << 16 | x, 11-bit signed, before the drawing offset */
     uint16_t uv[4];         /* (textured) v << 8 | u */
     uint8_t frac[4];        /* (NOTE_FRACTIONS) sub-pixel offsets, fx | fy << 4 (1/16 px) per corner */
-    uint16_t z[4];          /* (NOTE_DEPTHS, NOTE_PERSPECTIVE) depth per corner, in the terrain's scale */
+    uint16_t z[4];          /* (NOTE_DEPTHS, NOTE_PERSPECTIVE) depth per corner */
 } GsPoly;
 
 typedef struct {
@@ -124,7 +124,7 @@ typedef struct {
 static inline void gs_world_quad_poly(const GsWorldQuad *w, GsPoly *q)
 {
     q->op = w->op; q->n = 4; q->clut = w->clut; q->tpage = w->tpage;
-    q->notes = NOTE_DEPTHS | NOTE_FRACTIONS; q->pad = 0;
+    q->notes = NOTE_DEPTHS | NOTE_FRACTIONS; q->zs = 0;
     for (int i = 0; i < 4; i++) {
         q->rgb[i] = w->rgb; q->uv[i] = w->uv[i]; q->z[i] = w->z[i];
         q->xy[i] = ((uint32_t)(w->x[i] >> 4) & 0xFFFFu) | (uint32_t)(w->y[i] >> 4) << 16;
@@ -162,7 +162,7 @@ static inline int gs_rec_from_words(GsRec *r, const uint32_t *w)
     if (op >= 0x20 && op < 0x40) {
         GsPoly *q = &r->poly;
         const int g = (op & 0x10) != 0, tex = (op & 0x04) != 0;
-        r->kind = GR_POLY; q->op = (uint8_t)op; q->n = (op & 0x08) ? 4 : 3; q->clut = q->tpage = 0; q->notes = q->pad = 0;
+        r->kind = GR_POLY; q->op = (uint8_t)op; q->n = (op & 0x08) ? 4 : 3; q->clut = q->tpage = 0; q->notes = q->zs = 0;
         int k = 0;
         for (int i = 0; i < 4; i++) { q->rgb[i] = 0; q->xy[i] = 0; q->uv[i] = 0; q->frac[i] = 0; q->z[i] = 0; }
         for (int i = 0; i < q->n; i++) {

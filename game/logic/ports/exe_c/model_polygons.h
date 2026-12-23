@@ -17,7 +17,7 @@
 enum ColourPath { Stored, DepthCued, Lit };
 
 /* a polygon of an aircraft, kept until its model is done (model_polygons.c) */
-typedef struct { u32 w[12]; u16 f[4], vz[4]; u8 local, n; } ModelPoly;
+typedef struct { u32 w[12]; u16 f[4], vz[4]; u8 local, n, zs; } ModelPoly;      /* (vz: 2^zs times the terrain's) */
 ModelPoly *model_poly_next(void);                /* the next free one, or NULL: full */
 
 /* Twice a triangle's area on the screen, in the GS's sixteenths: signed

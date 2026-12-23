@@ -96,8 +96,11 @@ def main():
         subprocess.run(cc + ["-std=gnu11", "-O2", "-g", "-w", "-rdynamic"] + san + INCLUDES +
                        [str(HERE / "driver.c"), str(HERE / "host.c"), "-ldl", "-lm", "-o", str(driver)], cwd=ROOT, check=True)
 
+        scaled = {"SCALED_DEPTHS": "1"} if "const u16 *vz, u32 zs)" in (old / "game/logic/port.h").read_text() else {}
+
         def run(title, what, count, seed, files, **env):
             nonlocal failed
+            env.update(scaled)
             print(f"{title}:", end=" ", flush=True)
             done = subprocess.run([str(driver.resolve()), str(tmp / "a.so"), str(tmp / "b.so"), what, str(count), str(seed)] + files,
                                   env={**os.environ, "ASAN_OPTIONS": "detect_leaks=0:handle_segv=0", **env}, stdout=subprocess.PIPE, text=True,

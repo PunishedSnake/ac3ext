@@ -163,8 +163,8 @@ static void waiting(u32 ot, u32 slot, u32 node)
     const u32 e = node ? (node - t->addr) / 4 : slot + 1;
     Thing **at = node || !t->entry[e] ? &t->first[e] : &t->entry[e], *a = calloc(1, sizeof *a);
     a->kind = M_POLY; a->n = 1; a->ev[0] = 0x4000000u | (w[0] & 0xFFFFFF); a->older = *at; *at = a;
-    if (node) display_native_local((ot + 4) & 0xFFFFFF, slot, node, w, 9, frac, NULL);
-    else display_native_poly((ot + 4) & 0xFFFFFF, slot, w, 9, frac, NULL);
+    if (node) display_native_local((ot + 4) & 0xFFFFFF, slot, node, w, 9, frac, NULL, 0);
+    else display_native_poly((ot + 4) & 0xFFFFFF, slot, w, 9, frac, NULL, 0);
 }
 
 static uint32_t s_between[2];

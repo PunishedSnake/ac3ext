@@ -23,15 +23,15 @@ u16 g_proj_frac[256];
 u16 g_model_frac[256];
 s32 g_haze_shift;
 __attribute__((weak)) void display_far_list(u32 ot_entry, const u32 *owner) { (void)ot_entry; (void)owner; }
-__attribute__((weak)) void display_native_poly(u32 ot, u32 slot, const u32 *words, u32 n, const u16 *frac, const u16 *vz)
+__attribute__((weak)) void display_native_poly(u32 ot, u32 slot, const u32 *words, u32 n, const u16 *frac, const u16 *vz, u32 zs)
 {
-    (void)ot; (void)slot; (void)words; (void)n; (void)frac; (void)vz;
+    (void)ot; (void)slot; (void)words; (void)n; (void)frac; (void)vz; (void)zs;
 }
 __attribute__((weak)) void display_native_local(u32 ot, u32 slot, u32 node, const u32 *words, u32 n, const u16 *frac,
-                                                const u16 *vz)
+                                                const u16 *vz, u32 zs)
 {
     (void)node;
-    display_native_poly(ot, slot, words, n, frac, vz);
+    display_native_poly(ot, slot, words, n, frac, vz, zs);
 }
 __attribute__((weak)) void display_retire_geometry(void) {}
 __attribute__((weak)) void display_begin_world(u32 ot, u32 buf) { (void)ot; (void)buf; }

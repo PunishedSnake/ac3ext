@@ -390,8 +390,9 @@ static void corners(void)
 {
     const Spot on = { .xy = (u32)-7 << 16 | (u16)-3, .z = 9, .ex = (-3) * 4096 + 5 * 256 + 17, .ey = (-7) * 4096 + 11 * 256 };
     Corner c = corner_at(&on, 1);
-    assert(c.xy == on.xy && c.frac == (5 | 11 << 4) && c.z == 4);
-    assert(corner_at(&on, 8).z == 1);                                          /* (never none) */
+    assert(c.xy == on.xy && c.frac == (5 | 11 << 4) && c.z == 9 && c.zs == 1);
+    c = corner_scaled(c, 0);
+    assert(c.z == 4 && !c.zs && corner_scaled(corner_at(&on, 8), 0).z == 1);   /* (never none) */
     const Corner e = corner_on(on.ex, on.ey, 4);
     assert(!memcmp(&c, &e, sizeof c));
     const Corner d = corner_on(61 * 4096, -39 * 4096, 1004), m = corner_between(c, d, 2048);
@@ -399,7 +400,13 @@ static void corners(void)
     assert((s16)m.xy == 29 && (m.frac & 15) == 2 && (s32)m.xy >> 16 == -23 && m.frac >> 4 == 5 && m.z == 504);
     GsPoly q = { .n = 4 };
     dr_at4(&q, NOTE_FRACTIONS | NOTE_DEPTHS, c, d, m, c);
-    assert(q.notes == (NOTE_FRACTIONS | NOTE_DEPTHS) && q.xy[1] == d.xy && q.z[2] == m.z && q.frac[3] == c.frac);
+    assert(q.notes == (NOTE_FRACTIONS | NOTE_DEPTHS) && q.xy[1] == d.xy && q.z[2] == m.z && q.frac[3] == c.frac && !q.zs);
+    /* corners of one model keep their depths as they are; with others among them, the coarsest one's */
+    const Corner fine = corner_at(&on, 1);
+    dr_at3(&q, NOTE_DEPTHS, fine, fine, fine);
+    assert(q.zs == 1 && q.z[0] == 9 && q.z[2] == 9);
+    dr_at4(&q, NOTE_DEPTHS, fine, fine, fine, c);
+    assert(!q.zs && q.z[0] == 4 && q.z[3] == 4);
 }
 
 /* whole streams of vertices against the projection one by one */
@@ -438,13 +445,13 @@ static void streams(void)
 
 static int submitted, collected = -1;
 static struct { ModelPoly p; u32 table, slot; } s_got[64];
-void display_native_poly(u32 ot, u32 slot, const u32 *words, u32 n, const u16 *frac, const u16 *vz)
+void display_native_poly(u32 ot, u32 slot, const u32 *words, u32 n, const u16 *frac, const u16 *vz, u32 zs)
 {
     if (collected >= 0) {
         assert(collected < 64);
         ModelPoly *p = &s_got[collected].p;
         memcpy(p->w, words, 4 * n); memcpy(p->f, frac, sizeof p->f); memcpy(p->vz, vz, sizeof p->vz);
-        p->n = (u8)n;
+        p->n = (u8)n; p->zs = (u8)zs;
         s_got[collected].table = ot; s_got[collected++].slot = slot;
         return;
     }
@@ -497,8 +504,11 @@ static void model_lists(void)
             const ModelPoly *a = &s_got[i].p;
             const u32 n = a->n == 12 ? 4 : 3;
             for (u32 k = 0; k < a->n; ++k) MIX(a->w[k]);
-            for (u32 k = 0; k < n; ++k) { MIX(a->vz[k]); MIX(a->f[k]); }
-            MIX(a->n); { u32 most = 0; for (u32 k = 0; k < n; ++k) most = AC3_MAX(most, (u32)a->vz[k]); MIX(most); } MIX(a->local); MIX(s_got[i].table); MIX(s_got[i].slot);
+            /* (the hashes are of depths in the world's units, never 0) */
+            u32 vz[4] = { 0 };
+            for (u32 k = 0; k < n; ++k) { vz[k] = a->vz[k] >> a->zs; if (a->vz[k] && !vz[k]) vz[k] = 1; }
+            for (u32 k = 0; k < n; ++k) { MIX(vz[k]); MIX(a->f[k]); }
+            MIX(a->n); { u32 most = 0; for (u32 k = 0; k < n; ++k) most = AC3_MAX(most, vz[k]); MIX(most); } MIX(a->local); MIX(s_got[i].table); MIX(s_got[i].slot);
         }
         total += (u32)collected;
     }

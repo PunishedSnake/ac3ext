@@ -94,10 +94,44 @@ def main():
                 "game/platform/ps2/gpu.c",
                 "-Wl,--gc-sections", "-lm", "-o", str(exe)],cwd=ROOT,check=True)
             subprocess.run([str(exe)],check=True,timeout=120)
+        # what is nearer is in front: over all depths, for both sizes of Z buffer, and an
+        # aircraft before the ground under it where the ground's polygon passes the camera's feet
+        core = source("runtime/src/gs/gs_core.c")
+        run(cc, tmp, "depth_rule", include + r"""
+#include <math.h>
+static float s_zk;
+static uint32_t s_z_plus;
+""" + region(core, "#define Z_MEET", "/* Register writes through a shadow.") + r"""
+int main(void) {
+    for (s_zk = 1; s_zk <= 256; s_zk *= 256) {
+        uint32_t last = ~0u;
+        for (float sz = 1; sz < 262144; sz += sz < 4096 ? 0.25f : 1) {
+            const uint32_t z = zval_sz(sz);
+            assert(z <= last && z >= 1 && z <= 65535 * s_zk);
+            last = z;
+        }
+        /* two surfaces of the player's aircraft a twentieth of a unit apart; a tenth of a percent at the far tiles */
+        for (float sz = 60; sz < 140; sz += 0.37f) assert(zval_sz(sz) > zval_sz(sz + 0.05f));
+        for (float sz = 2048; sz < 60000; sz *= 1.1f) assert(zval_sz(sz) > zval_sz(sz * 1.001f));
+        /* level ground h below the camera, a polygon from (nearly) the camera's feet to far ahead: at every line
+         * of the screen the GS mixes the ends' depths; an aircraft nearer than the ground there wins */
+        for (float h = 20; h < 400; h *= 1.3f)
+            for (float near = 5; near < 200; near *= 1.7f) {
+                const float far = 9000, y0 = h / near, y1 = h / far;
+                const float ground = Z_GROUND * s_zk, z0 = fminf(zval_sz(near), ground), z1 = zval_sz(far);
+                for (int i = 0; i <= 100; ++i) {
+                    const float y = y0 + (y1 - y0) * i / 100, mixed = z0 + (z1 - z0) * i / 100, there = h / y;
+                    if (there > Z_FRONT * 1.02f) assert(zval_sz(there * 0.98f) > mixed);
+                }
+            }
+    }
+}
+""", ["-lm"])
         tris = source("runtime/src/gs/gs_vu1.c")
         run(cc, tmp, "vu_model", include + r"""
 #define VU_BATCH_MAX 144
-typedef struct { uint8_t fvalid,frac[4]; uint16_t vz[4]; } NativePoly;
+typedef struct { uint8_t fvalid,frac[4]; uint16_t vz[4]; uint8_t zs; } NativePoly;
+static const float k_zshift[16]={1,0.5f};
 static unsigned zval_sz(float z) { return (unsigned)z*251; }
 static int s_vb_n, flush;
 static uint64_t s_vb_prim;
@@ -196,7 +230,7 @@ int main(void) {
 #define DBG_TRACE(...) ((void)0)
 #define rt_fatal(...) abort()
 #define rt_log(...) ((void)0)
-typedef struct { uint32_t w[12]; uint16_t vz[4]; uint8_t frac[4]; uint16_t next; uint8_t fvalid; } __attribute__((aligned(64))) NativePoly;
+typedef struct { uint32_t w[12]; uint16_t vz[4]; uint8_t frac[4]; uint16_t next; uint8_t fvalid, zs; } __attribute__((aligned(64))) NativePoly;
 typedef int RasterState;
 static RasterState s_rs;
 static int s_world_z;
@@ -253,38 +287,38 @@ int main(void)
     uint32_t w[12] = {0};
     uint16_t frac[4] = {0};
     NativePool *p = &s_np[0];
-    display_native_poly(0x1000, 42, w, 12, frac, 0);
+    display_native_poly(0x1000, 42, w, 12, frac, 0, 0);
     gsb_native_polys(0, p->p, p->head[42], p->done);
     assert(emitted == 1);
     p->head[42] = 0;
     p->drawn = 1;
-    display_native_poly(0x2000, 42, w, 12, frac, 0);
+    display_native_poly(0x2000, 42, w, 12, frac, 0, 0);
     tick(); tick(); tick();
     assert(p->count == 0);
-    display_native_poly(0x3000, 42, w, 12, frac, 0);
+    display_native_poly(0x3000, 42, w, 12, frac, 0, 0);
     gsb_native_polys(0, p->p, p->head[42], p->done);
     assert(emitted == 2);
     /* an entry with an item already: before that */
     entry_item = &item_polys;
-    display_native_poly(0x3000, 43, w, 12, frac, 0);
+    display_native_poly(0x3000, 43, w, 12, frac, 0, 0);
     assert(p->head[43] == 0 && item_polys && !((uintptr_t)p->p & 63));
     gsb_native_polys(0, p->p, item_polys, p->done);
     assert(emitted == 3);
     /* an aircraft's: at its table's node, or, when that has no room, the world's entry */
     uint16_t node_polys = 0;
     table_node = &node_polys;
-    display_native_local(0x3000, 44, 0x5000, w, 12, frac, 0);
-    display_native_local(0x3000, 44, 0x5000, w, 12, frac, 0);
+    display_native_local(0x3000, 44, 0x5000, w, 12, frac, 0, 0);
+    display_native_local(0x3000, 44, 0x5000, w, 12, frac, 0, 0);
     assert(!p->head[44] && node_polys && p->p[node_polys - 1].next == node_polys - 1);
     table_node = 0;
-    display_native_local(0x3000, 44, 0x5000, w, 12, frac, 0);
+    display_native_local(0x3000, 44, 0x5000, w, 12, frac, 0, 0);
     assert(p->head[44] && p->head[44] != node_polys);
     for (unsigned j = 0; j < 520; j++) {                 /* (a pool emptied for a new picture keeps nothing) */
         p->drawn = 1;
         p = pool_for(0x3000);
         assert(!p->count && !p->head[42] && !p->head[44] && !p->head[4095]);
-        display_native_local(0x3000, 42, 0, w, 12, frac, 0);
-        native_add(p, 4095, w, 12, frac, 0, &p->head[4095]);
+        display_native_local(0x3000, 42, 0, w, 12, frac, 0, 0);
+        native_add(p, 4095, w, 12, frac, 0, 0, &p->head[4095]);
         assert(p->count == 2 && p->head[42] && p->head[4095]);
     }
 }
@@ -442,9 +476,12 @@ int main(void) {
         # Hold the view-space input fixed to isolate rounding from the division.
         run(cc, tmp, "near_grid", include + source("game/include/ac3/far_vu.h") + r"""
 int g_vu_table_order = 1;
-static int s_vuf_near=1, g_vu_near_grid=1, s_vuf_dblk=-1, g_gs_depth;
+static int s_vuf_near=1, g_vu_near_grid=1, s_vuf_dblk=-1;
 static float s_zk=1;
 #define Z_C 1
+#define Z_B 1
+#define Z_A 1
+#define Z_GROUND 1
 #define Z_FAR_F 1
 int main(void) {
     FarVuFrame frame={.h=256,.ofx=160,.ofy=120}, *f=&frame;

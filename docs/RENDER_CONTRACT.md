@@ -70,9 +70,16 @@ of all fog bands goes in one list when its first tile is due, but for tiles
 with a half transparent material and what lies nearer than a copy of the
 screen (`near_all`, gpu_hooks.c; 1048576). Nothing else reorders.
 
-**Depth.** Z24 transport (`ec924e1`). One mapping from the game's Z to GS Z
-per path family, in `gs_core.c` (`zval_sz`, `zval_far4`) and the matching
-constants in `gs_vu1_far.c` (c9-c11). The backdrop bias applies to the far
+**Depth.** One rule from the game's Z to GS Z for everything in the world,
+`min(Z_A + Z_B / SZ, Z_C / SZ)` (`gs_core.c`, `zval_sz`): the EE's polygons
+call it, the ground's VU1 programs compute the same min from the constants
+`gs_vu1_far.c` hands them (c9, c11). Both halves or neither: with the first
+one missing on VU1, all ground nearer than 2,048 stood at the very front, before
+the player's aircraft (`tools/tests/vu_depth.py` runs the programs' own
+instructions against the rule). Ground stops at `Z_GROUND`, just short of the
+front. A model's corners bring their depths as the model has them, 2^`zs` times
+the terrain's (`NativePoly.zs`, `GsPoly.zs`): nobody rounds them down to the
+terrain's units on the way. The backdrop bias applies to the far
 backdrop only (`gs_vu1_far.c`): near geometry never gets a bias. A path that
 needs its own Z rule documents it here first. The 24-bit Z buffer has 480
 lines, not the targets' 512: texture slots begin right behind it, so nothing
@@ -417,9 +424,9 @@ looked up by the pixel a corner lies on any more.
 
 - `NOTE_FRACTIONS`: `frac[]`, how far into its pixel each corner lies.
   Without it the corners are whole pixels.
-- `NOTE_DEPTHS`: `z[]`, each corner's own depth in the terrain's unit (a
-  model drawn 2^n times as large is as many times as deep: `corner_at`'s
-  shift). Without it the polygon has its draw list entry's.
+- `NOTE_DEPTHS`: `z[]`, each corner's own depth, 2^`zs` times the terrain's
+  unit (a model drawn 2^n times as large is as many times as deep:
+  `corner_at`'s shift). Without it the polygon has its draw list entry's.
 - `NOTE_PERSPECTIVE`: `z[]` for the texture only; the depth is the entry's.
 
 A producer that projects its corners keeps them as `Corner`

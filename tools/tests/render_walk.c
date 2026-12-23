@@ -125,15 +125,15 @@ int main(void)
     uint32_t words[12] = {0};
     uint16_t frac[4] = {0};
     for (int i = 0; i < NP_INITIAL; ++i)
-        words[1] = (uint32_t)i, native_add(pl, 5, words, 12, frac, NULL, &pl->head[5]);
+        words[1] = (uint32_t)i, native_add(pl, 5, words, 12, frac, NULL, 0, &pl->head[5]);
     pl->done[42] = 1;
     fail_alloc = 1;
-    native_add(pl, 5, words, 12, frac, NULL, &pl->head[5]);
+    native_add(pl, 5, words, 12, frac, NULL, 0, &pl->head[5]);
     assert(pl->blocked && pl->head[5] == NP_INITIAL && pl->count == NP_INITIAL);
     assert(pl->done[42] && pl->p[42].w[1] == 42);
     fail_alloc = 0;
     pl->blocked = 0;
-    native_add(pl, 5, words, 12, frac, NULL, &pl->head[5]);
+    native_add(pl, 5, words, 12, frac, NULL, 0, &pl->head[5]);
     assert(pl->count == NP_INITIAL + 1 && pl->done[42] && !pl->done[NP_INITIAL]);
     assert(pl->p[NP_INITIAL].next == NP_INITIAL && pl->p[42].w[1] == 42);
     /* Dense reset and fixed-size copies, including the last slot. */
@@ -142,7 +142,7 @@ int main(void)
     for (unsigned j=0;j<12;++j) words[j]=0x12340000u+j;
     for (unsigned slot=0;slot<4096;slot+=32) {
         const unsigned n=slot&32 ? 12 : 9;
-        native_add(pl,slot,words,n,frac,NULL,&pl->head[slot]);
+        native_add(pl,slot,words,n,frac,NULL,0,&pl->head[slot]);
         assert(pl->head[slot] && !memcmp(pl->p[pl->head[slot]-1].w,words,4*n));
     }
     for (unsigned w=0;w<4;++w) assert(pl->touched[w]==0xffffffffu);

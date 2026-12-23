@@ -18,9 +18,9 @@
 ;   7      depth cue factor (A, QMAX, K1, K0): ir0 = K0 + K1 min(A / vz, QMAX), 0..4096
 ;          XYZF2 uses K0 + K1 * vertex depth, clamped to 0..4080.
 ;   8      fade (kf, -, 121, farthest): alpha = (farthest - vz) kf, 0..255
-;   9      (-1/4, 65279, 4096, 255): Z = 65279 - vz / 4 classic; (0, 0, ...) reciprocal
+;   9      (B, A, 4096, 255): Z = A + B Q nearer than where it meets c11's (gs_core.c, zval_sz)
 ;   10     (65520, 65520, 0, -1): the GS coordinate limit
-;   11     (128, 1/256, C, 65535): Z += C Q (reciprocal: C / vz), at most 65535
+;   11     (128, 1/256, C, 65519): Z = min(that, C Q), at most 65519
 ;   12     EOP tag
 ;   13+8m  material m: a GIF A+D packet (TEXCLUT, TEX0, MIPTBP1, TEX1, ALPHA, ZBUF), the quad tag
 ;   141+i  vertex i: (x, y, z, -) model space; transformed: (X, Y, vz, Q = 1/vz),
@@ -192,7 +192,7 @@ quads:
 	sub.w VF21, VF00, VF00			NOP	; (and the scheduled vertices 1 and 3's: XYZ2 w, its ADC bit, stays 0)
 	sub.w VF23, VF00, VF00			NOP
 	mulx.y VF16, VF15, VF15x		NOP	; 128 / 256 = half a source texel
-	NOP					NOP
+	addx.z VF16, VF00, VF24x		NOP	; the near depths' slope
 	NOP					NOP
 	addw.y VF19, VF00, VF04w		NOP
 qloop:
@@ -291,7 +291,7 @@ same:
 	; Hand scheduled. Overlap vertex 3 colour with vertex 2 and centre atlas UVs before Q.
 	subz.w VF27, VF19, VF02z		lq VF08, 8(VI02)
 	add.xy VF20, VF02, VF00			lq VF06, 1(VI02)
-	mulx.z VF20, VF02, VF24x		NOP
+	mulw.z VF20, VF16, VF02w		NOP
 	mulw.z VF31, VF15, VF02w		NOP
 	mulx.w VF27, VF27, VF19x		mtir VI13, VF08y
 	itof0 VF06, VF06			NOP
@@ -300,8 +300,8 @@ same:
 	add.xy VF23, VF03, VF00			NOP
 	maxx.w VF27, VF27, VF00x		iadd VI13, VI13, VI11
 	mulx.w VF30, VF30, VF19x		NOP
-	add.z VF20, VF20, VF31			NOP
-	mulx.z VF23, VF03, VF24x		NOP
+	mini.z VF20, VF20, VF31			NOP
+	mulw.z VF23, VF16, VF03w		NOP
 	miniw.w VF27, VF27, VF24w		lq VF25, 0(VI13)
 	maxx.w VF30, VF30, VF00x		sq VF14, 0(VI03)
 	maxx.z VF20, VF20, VF00x		lq VF07, 4(VI02)
@@ -324,7 +324,7 @@ same:
 	subx.w VF30, VF30, VF15x		NOP
 	maxx.x VF26, VF26, VF00x		NOP
 	mulw.z VF31, VF15, VF04w		sq.xyz VF06, 1(VI03)
-	add.z VF23, VF23, VF29			NOP
+	mini.z VF23, VF23, VF29			NOP
 	muly.w VF30, VF30, VF19y		NOP
 	miniz.x VF26, VF26, VF24z		NOP
 	add.xy VF21, VF05, VF00			NOP
@@ -337,24 +337,24 @@ mulx.w VF20, VF00, VF01x		NOP
 	mulx.xyz VF08, VF07, VF16x		NOP
 muly.w VF23, VF00, VF01y		NOP
 	ftoi0 VF20, VF20			NOP
-	mulx.z VF21, VF05, VF24x		NOP
+	mulw.z VF21, VF16, VF05w		NOP
 	sub.xyz VF07, VF07, VF08		NOP
 	ftoi0 VF23, VF23			NOP
 	mulw.z VF14, VF15, VF05w		sq VF20, 3(VI03)
 	add.xy VF20, VF04, VF00			NOP
 	add.xyz VF07, VF07, VF17		NOP
-	mulx.z VF20, VF04, VF24x		NOP
+	mulw.z VF20, VF16, VF04w		NOP
 	addy.z VF21, VF21, VF24y		NOP
 	subz.w VF25, VF19, VF05z		NOP
 	maxx.xyz VF07, VF07, VF00x		NOP
 	addy.z VF20, VF20, VF24y		NOP
-	add.z VF21, VF21, VF14			NOP
+	mini.z VF21, VF21, VF14			NOP
 	mulx.w VF25, VF25, VF19x		lq VF10, 2(VI02)
 	miniw.xyz VF07, VF07, VF24w		NOP
 	addx.w VF07, VF27, VF00x		NOP
 	subz.w VF27, VF19, VF04z		NOP
 	itof0 VF10, VF10			NOP
-	add.z VF20, VF20, VF31			NOP
+	mini.z VF20, VF20, VF31			NOP
 	maxx.z VF21, VF21, VF00x		NOP
 	ftoi0 VF07, VF07			NOP
 	mulx.w VF27, VF27, VF19x		NOP

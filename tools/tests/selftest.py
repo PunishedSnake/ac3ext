@@ -306,7 +306,7 @@ def test_render_hosts():
 
 
 def main():
-    for script in ('vu_strip.py', 'harness/test_render_routes.py'):
+    for script in ('vu_strip.py', 'vu_depth.py', 'harness/test_render_routes.py'):
         proc = subprocess.run([sys.executable, os.path.join(HERE, script)])
         check(script, proc.returncode == 0)
     for name in ('mesh', 'land'):

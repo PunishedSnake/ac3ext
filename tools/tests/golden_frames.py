@@ -8,9 +8,9 @@ VRAM (VRAM_<field>.BIN) and each render target at its own scale
 the last dump is written, turns the dumps into PNGs and compares two runs.
 
     golden_frames.py run --elf ELF --pcsx2 DIR --game DIR --script PAD
-                         --fields 6000,6600 [--set depth=0 ...] --out RUN
+                         --fields 6000,6600 [--set mipmaps=0 ...] --out RUN
     golden_frames.py compare GOLDEN RUN [--tolerance 2] [--threshold 0.5]
-    golden_frames.py ab --elf ELF ... --set-a depth=0 --set-b depth=1 --out DIR
+    golden_frames.py ab --elf ELF ... --set-a mipmaps=0 --set-b mipmaps=1 --out DIR
 
 run: the game folder needs the game's files (prepare_gamefiles.py) and a
 memory card; AC3EXT.CFG, TESTPAD.TXT, VRAMDUMP.TXT and MEMCARD1.MCR are put

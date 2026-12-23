@@ -45,7 +45,7 @@ u32 g_patch_polys;            /* (cumulative) */
 void terrain_patch_poly(u32 work, const u32 *w, u32 n, const u16 *f, const u16 *z)
 {
     ++g_patch_polys;
-    display_native_poly(mem_r32(work), mem_r32(work + K_ORDER_DEPTH), w, n, f, z);
+    display_native_poly(mem_r32(work), mem_r32(work + K_ORDER_DEPTH), w, n, f, z, 0);
 }
 /* 80061FA8 */
 u32 terrain_patch_0(u32 patch, u32 work, s32 levels, u32 orientation)
@@ -235,7 +235,7 @@ u32 terrain_polygon_list(u32 work, bool gouraud)
             w[n++] = v[k][0]; w[n++] = uv[k];
             f[k] = g_proj_frac[p[4] >> (8 * k) & 255u]; z[k] = (u16)v[k][1];
         }
-        display_native_poly(ot, scenery_slot((u32)depth), w, n, f, z);
+        display_native_poly(ot, scenery_slot((u32)depth), w, n, f, z, 0);
     }
     return 0;
 }

@@ -140,8 +140,8 @@ static inline u32 scenery_slot(u32 depth) { return AC3_MIN(depth >> 3, 4093u); }
 
 void display_far_vu(u32 ot_base, u32 ot_entry, const FarVuFrame *frame, const FarVuTile *tiles, u32 n);
 void model_native_flush(u32 ot, s32 slot, bool visible, u32 local_table);
-void display_native_poly(u32 ot, u32 slot, const u32 *words, u32 n, const u16 *frac, const u16 *vz);
-void display_native_local(u32 ot, u32 slot, u32 node, const u32 *words, u32 n, const u16 *frac, const u16 *vz);
+void display_native_poly(u32 ot, u32 slot, const u32 *words, u32 n, const u16 *frac, const u16 *vz, u32 zs);
+void display_native_local(u32 ot, u32 slot, u32 node, const u32 *words, u32 n, const u16 *frac, const u16 *vz, u32 zs);
 
 /* Widescreen: X squeeze of projections during the 3D passes (16.16) */
 extern s32 g_view_squeeze;

@@ -105,21 +105,16 @@ static __attribute__((always_inline)) inline void native_list(u32 work, const bo
             for (u32 k = 0; k < corners; ++k) o[3 * k] = code | hazed(p[2 + k] & 0xFFFFFFu, haze);
         } else for (u32 k = 0; k < corners; ++k) o[3 * k] = p[2 + k];
 
-        /* Each vertex's depth in the world's units. A model's are kept
-         * scaled up by its depth shift, the one its table entry is found
-         * with; unscaled, a plane's Z was 2^shift times too far, and the
-         * terrain and clouds behind it showed through. 0 reads as "no
-         * depth", so one that is there stays at least 1. */
+        /* Each corner's depth, as the model has it: 2^shift times the
+         * world's, the shift its table entry is found with too. The renderer
+         * divides (NativePoly.zs): cut to the world's units here, the whole
+         * of the player's aircraft had some sixty depths. */
         u16 vz[4] = { 0, 0, 0, 0 };
-        for (u32 k = 0; k < corners; ++k) {
-            u32 s = z[k] >> shift;
-            if (z[k] && !s) s = 1;
-            vz[k] = (u16)s;
-        }
-        if (path == Stored) display_native_poly(w->table, (u32)slot, out, words, f, vz);
+        for (u32 k = 0; k < corners; ++k) vz[k] = (u16)z[k];
+        if (path == Stored) display_native_poly(w->table, (u32)slot, out, words, f, vz, shift);
         else {
             for (u32 k = 0; k < 4; ++k) { m->f[k] = f[k]; m->vz[k] = vz[k]; }
-            m->n = (u8)words;
+            m->n = (u8)words; m->zs = (u8)shift;
             m->local = (u8)(19 + slot);                               /* (the local table's centre is entry 19) */
         }
     }

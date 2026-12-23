@@ -18,7 +18,7 @@ int card_store_read_settings(char *out, u32 max);
 int card_store_write_settings(const char *text, u32 size);
 void rt_log(const char *fmt, ...);
 
-extern int g_gs_depth, g_gs_hires, g_gs_dither, g_gs_output, g_gs_wide, g_gs_filter;                     /* runtime/src/gs */
+extern int g_gs_hires, g_gs_dither, g_gs_output, g_gs_wide, g_gs_filter;                     /* runtime/src/gs */
 
 #define CFG_NAME "AC3EXT.CFG"
 
@@ -74,7 +74,6 @@ void platform_settings_save(void)
 void platform_settings_apply(void)
 {
     g_gs_hires = g_setting[SET_HIRES];
-    g_gs_depth = g_setting[SET_DEPTH];
     { extern int g_gs_bloom, g_gs_mblur, g_gs_scanlines, g_gs_shafts;   /* (runtime/src/gs/gs_post.c) */
       g_gs_shafts = g_setting[SET_LIGHT_SHAFTS];
       { extern int g_gs_detail; g_gs_detail = g_setting[SET_GROUND_DETAIL]; }

@@ -52,6 +52,7 @@ typedef struct {
     struct ac3_state *ac3;
     struct psx_machine *machine;
     bool (*phase_run)(u32);
+    int scaled;                 /* its models' polygons say how much larger their depths are */
     u32 (*frame_begin)(void), (*main_loop_step)(u32);
     void (*machine_init)(void);
     /* until c322d97 the renderer looked for what a producer did not say of a
@@ -147,21 +148,24 @@ int display_link_records(uint32_t node, uint32_t start)
 int display_link_table(uint32_t node, uint32_t addr) { return tables_table(node, addr); }
 /* the terrain's and the models' polygons, which the renderer keeps beside
  * the list: here records like the others, at their entry */
-static void native_poly(u32 node, const u32 *words, u32 n, const u16 *frac, const u16 *z)
+/* a depth in the terrain's scale (compared so: until 8178af6 the producers
+ * brought models' depths down to it themselves) */
+static u16 plain_depth(u16 z, u32 zs) { const u32 d = (u32)z >> (zs & 15); return (u16)(z && !d ? 1 : d); }
+static void native_poly(u32 node, const u32 *words, u32 n, const u16 *frac, const u16 *z, u32 zs)
 {
     const u32 run = s_gr_pos;
     GsRec *r = gr_add();
     (void)n;
     if (!gs_rec_from_words(r, words)) die("%s: a native polygon %08X", cur->name, words[0]);
     int fine = 1;
-    for (int i = 0; i < r->poly.n; ++i) { fine &= frac[i] >> 8; r->poly.frac[i] = (u8)frac[i]; r->poly.z[i] = z ? z[i] : 0; }
+    for (int i = 0; i < r->poly.n; ++i) { fine &= frac[i] >> 8; r->poly.frac[i] = (u8)frac[i]; r->poly.z[i] = z ? plain_depth(z[i], cur->scaled ? zs : 0) : 0; }
     r->poly.notes = (u8)(cur->notes_given ? (fine ? 4 : 0) | (z ? 1 : 0) : (fine ? NOTE_FRACTIONS : 0) | (z ? NOTE_DEPTHS : 0));
     if (!tables_records(node, run)) die("%s: a native polygon at no table's entry %06X", cur->name, node);
 }
-void display_native_poly(u32 ot, u32 slot, const u32 *words, u32 n, const u16 *frac, const u16 *z)     /* (c322d97 has a seventh argument) */
-{ native_poly(ot + 4 * slot, words, n, frac, z); }
-void display_native_local(u32 ot, u32 slot, u32 node, const u32 *words, u32 n, const u16 *frac, const u16 *z)
-{ (void)ot; (void)slot; native_poly(node, words, n, frac, z); }
+void display_native_poly(u32 ot, u32 slot, const u32 *words, u32 n, const u16 *frac, const u16 *z, u32 zs)     /* (until 8178af6: six arguments) */
+{ native_poly(ot + 4 * slot, words, n, frac, z, zs); }
+void display_native_local(u32 ot, u32 slot, u32 node, const u32 *words, u32 n, const u16 *frac, const u16 *z, u32 zs)
+{ (void)ot; (void)slot; native_poly(node, words, n, frac, z, zs); }
 static Prim *add(Class cls, u32 from);
 static void push(Prim *p, u32 w);
 /* the ground's tiles, as VU1 gets them: how many, of what, where, in which order */
@@ -222,7 +226,7 @@ static void draw(const GsRec *r, u32 from)
             p->fine = (q.notes & NOTE_FRACTIONS) != 0;
             for (int i = 0; i < q.n; ++i) {
                 if (p->fine) { fx[i] = q.frac[i] & 15; fy[i] = q.frac[i] >> 4; }
-                if (q.notes & (NOTE_DEPTHS | NOTE_PERSPECTIVE)) p->z[i] = q.z[i];
+                if (q.notes & (NOTE_DEPTHS | NOTE_PERSPECTIVE)) p->z[i] = plain_depth(q.z[i], q.zs);
             }
         }
         for (int i = 0; i < 4; ++i) { p->fx[i] = (u8)fx[i]; p->fy[i] = (u8)fy[i]; }
@@ -373,6 +377,7 @@ int main(int argc, char **argv)
         if (g->notes_given) {
             *(int *)sym(g, "gte_fast_on") = *(int *)sym(g, "gte_subpixel_on") = *(int *)sym(g, "gte_note_on") = 1;
         }
+        g->scaled = k || getenv("SCALED_DEPTHS");
         cur = g;
         ((void (*)(void))sym(g, "settings_defaults"))();     /* (the game as it comes) */
         ((void (*)(void))sym(g, "settings_apply"))();

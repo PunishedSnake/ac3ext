@@ -270,7 +270,7 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
                 ru_u[v] = (int)(uv & 0xFF); ru_v[v] = (int)((uv >> 8) & 0xFF);
             }
             s_bind_n = n; s_bind_persp = persp;
-            for (int v = 0; v < n; v++) { s_bind_x[v] = (float)vx[v]; s_bind_y[v] = (float)vy[v]; s_bind_z[v] = (float)np->vz[v]; }
+            for (int v = 0; v < n; v++) { s_bind_x[v] = (float)vx[v]; s_bind_y[v] = (float)vy[v]; s_bind_z[v] = (float)np->vz[v] * k_zshift[np->zs & 15]; }
             rep = tex_bind(rs, &p, ru_u, ru_v, n, &ru);
             if (rep) for (int v = 0; v < n; v++) ru_u[v] = (ru_u[v] - ru.u0) * ru.scale, ru_v[v] = (ru_v[v] - ru.v0) * ru.scale;
         }
@@ -340,7 +340,7 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
             int fx = 0, fy = 0;
             if ((np->fvalid >> v) & 1) { fx = np->frac[v] & 15; fy = np->frac[v] >> 4; }
             const int x16 = txx(((vx[v] + 1024) << 4) + fx), y16 = txy(((vy[v] + 1024) << 4) + fy);
-            const uint32_t zv = zmode ? zval_sz((float)np->vz[v]) : 0;
+            const uint32_t zv = zmode ? zval_sz((float)np->vz[v] * k_zshift[np->zs & 15]) : 0;
             AD_PUT(qw, GS_REG_XYZ2, GS_SET_XYZ(x16, y16, zv));
         }
     }

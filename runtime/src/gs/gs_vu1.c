@@ -121,11 +121,12 @@ static inline __attribute__((always_inline)) void gsb_vu_polygon(int n, int stri
                                   const NativePoly *np, int zmode, int persp, const uint32_t *uv_over)
 {
     const int first = gsb_vu_reserve(strip ? n : (n == 4 ? 6 : 3));
+    const float zs = k_zshift[np->zs & 15];
     for (int v = 0; v < n; ++v) {
         const uint32_t c = raw ? 0x808080u : (gouraud ? cmd[stride*v] : cmd[0]);
         const uint32_t a = tex ? 0x80u : 0u;
         const uint32_t xy = ((uint32_t)vx[v] & 65535u) | (uint32_t)vy[v] << 16;
-        const uint32_t z = zmode ? zval_sz((float)np->vz[v]) : 0;
+        const uint32_t z = zmode ? zval_sz((float)np->vz[v] * zs) : 0;
         gsb_vu_vertex(first + (!strip && v == 3 ? 5 : v), c, xy, !tex ? 0 : uv_over ? uv_over[v] : cmd[stride*v+2],
                       persp ? np->vz[v] : 1, z, a, (np->fvalid >> v)&1 ? np->frac[v] : 0, strip && v < 2);
     }

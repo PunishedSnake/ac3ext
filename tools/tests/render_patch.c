@@ -23,7 +23,7 @@ typedef struct { u32 slot, n, w[12]; u8 f[4], z_known; u16 z[4]; int frac; } See
 static Seen seen[4096];
 static int count;
 
-void display_native_poly(u32 ot, u32 slot, const u32 *words, u32 n, const u16 *frac, const u16 *vz)
+void display_native_poly(u32 ot, u32 slot, const u32 *words, u32 n, const u16 *frac, const u16 *vz, u32 zs)
 {
     assert(ot == 0x80004000u && (n == 12 || n == 9));
     Seen *s = &seen[count++];

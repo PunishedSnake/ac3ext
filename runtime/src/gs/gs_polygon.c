@@ -112,7 +112,7 @@ void gsb_poly(RasterState *rs, const GsPoly *pr)
     for (int i = 0; tex && i < n; i++) iu[i] = vu[i], iv[i] = vv[i];
     if (tex) {
         s_bind_n = n; s_bind_persp = persp;
-        for (int i = 0; i < n; i++) { s_bind_x[i] = (float)vx[i]; s_bind_y[i] = (float)vy[i]; s_bind_z[i] = sloped ? (float)pr->z[i] : -1.0f; }
+        for (int i = 0; i < n; i++) { s_bind_x[i] = (float)vx[i]; s_bind_y[i] = (float)vy[i]; s_bind_z[i] = sloped ? (float)pr->z[i] * k_zshift[pr->zs & 15] : -1.0f; }
     }
     const int rep = tex && tex_bind(rs, &p, iu, iv, n, &ru);
     if (rep) for (int i = 0; i < n; i++) vu[i] = (vu[i] - ru.u0) * ru.scale, vv[i] = (vv[i] - ru.v0) * ru.scale;
@@ -137,7 +137,7 @@ void gsb_poly(RasterState *rs, const GsPoly *pr)
             else if (tex) AD_PUT(q, GS_REG_UV, GS_SET_UV((base_u + vu[i]) << 4, (base_v + vv[i]) << 4));
         }
         const int x16 = txx(sqx(((vx[i] + 1024) << 4) + fx[i])), y16 = txy(((vy[i] + 1024) << 4) + fy[i]);
-        const uint32_t zv = zentry ? entry_zval() : zmode ? zval_sz((float)pr->z[i]) : 0;
+        const uint32_t zv = zentry ? entry_zval() : zmode ? zval_sz((float)pr->z[i] * k_zshift[pr->zs & 15]) : 0;
         AD_PUT(q, GS_REG_XYZ2, GS_SET_XYZ(x16, y16, zv));
     }
 }

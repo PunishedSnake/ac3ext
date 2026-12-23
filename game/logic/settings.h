@@ -36,7 +36,6 @@ enum SettingId {
     SET_PRESSURE,        /* 0 on/off throttle buttons, 1 analog from the DualShock 2's button pressure */
     SET_HUD_WIDTH,       /* 16:9 only: the HUD at 4:3 (0), a little wider (1: the radar round), full width (2) */
     SET_MENU_MUSIC,      /* 0 Linkage in the menus, 1 Linkage (Sky mix) when the soundtrack has it */
-    SET_DEPTH,           /* Z buffer values: 0 classic (linear in depth), 1 modern (reciprocal: exact across polygons) */
     SET_AUTOLEVEL,       /* 0 off, 1 both rudder buttons (L2 + R2; L1 + R1 in a modern layout) invoke Select autopilot (flight.c) */
     SET_CONTROLS,        /* 0 the game's layout, 1 Modern: L2/R2 analog brake/throttle, L1/R1 analog rudder, Square pressure map (main_loop.c) */
     SET_HIGH_G,          /* 0 off, 1 High-G turn (accelerate + brake and pull) with timed taper, 2 without the falloff (flight.c) */
