@@ -10,7 +10,8 @@ $(error PS2SDK is not set; install the ps2dev toolchain and export PS2DEV/PS2SDK
 endif
 
 BUILD   ?= build/native
-EE_BIN   = $(BUILD)/ac3native.elf
+ELF      = $(BUILD)/ac3native.elf
+EE_BIN   = $(BUILD)/ac3link.elf
 GSKIT   ?= $(PS2DEV)/gsKit
 
 # The game: everything in game/ except the host-only pieces.
@@ -21,7 +22,8 @@ RT_REUSE  = gpu gpu_raster gs_backend display storage iop prof
 RT_SRCS   = $(addprefix runtime/src/,$(addsuffix .c,$(RT_REUSE)))
 
 GAME_OBJS = $(patsubst %.c,$(BUILD)/%.o,$(GAME_SRCS))
-RT_OBJS   = $(patsubst %.c,$(BUILD)/%.o,$(RT_SRCS)) $(BUILD)/runtime/src/irx_blobs.o $(BUILD)/runtime/src/vu_blobs.o
+RT_OBJS   = $(patsubst %.c,$(BUILD)/%.o,$(RT_SRCS)) $(BUILD)/runtime/src/irx_blobs.o $(BUILD)/runtime/src/vu_blobs.o \
+            $(BUILD)/game/platform/ps2/start.o
 EE_OBJS   = $(GAME_OBJS) $(RT_OBJS)
 
 # No recompiler: the reused runtime files only name its CPUState type, which
@@ -91,8 +93,16 @@ HOT_O2 = runtime/src/gpu.o runtime/src/gs_backend.o game/platform/gte.o game/pla
 $(addprefix $(BUILD)/,$(HOT_O2)): EE_CFLAGS += -O2
 endif
 
-all: $(EE_BIN)
-	$(EE_TOOL_PREFIX)size $(EE_BIN)
+all: $(ELF)
+	$(EE_TOOL_PREFIX)size $(ELF)
+
+# The small data lives in the scratchpad (game/platform/ps2/ac3.ld). A loader
+# writes a segment to its (virtual) address by DMA, which cannot go there: the
+# last step gives the segment its load address, from where start.S copies it.
+EE_LINKFILE = game/platform/ps2/ac3.ld
+$(EE_BIN): $(EE_LINKFILE)
+$(ELF): $(EE_BIN)
+	$(EE_TOOL_PREFIX)objcopy --change-section-vma .sdata=$$($(EE_TOOL_PREFIX)objdump -h $< | awk '$$2 == ".sdata" { print "0x" $$5 }') $< $@
 
 # Rebuild everything when the switches change (TEST_SCRIPT, PROF_NATIVE, ...):
 # objects built with different flags must never be linked together.
@@ -109,6 +119,10 @@ $(BUILD)/runtime/src/%.o: runtime/src/%.c $(FLAGS_STAMP)
 	$(EE_CC) $(EE_CFLAGS) $(EE_INCS) -MMD -MP -Ddisplay_init=rt_display_init -w -c $< -o $@
 
 -include $(EE_OBJS:.o=.d)
+
+$(BUILD)/game/platform/ps2/start.o: game/platform/ps2/start.S
+	@mkdir -p $(dir $@)
+	$(EE_CC) -c $< -o $@
 
 $(BUILD)/runtime/src/irx_blobs.o: runtime/src/irx_blobs.S
 	@mkdir -p $(dir $@)

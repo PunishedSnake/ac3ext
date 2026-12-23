@@ -55,7 +55,7 @@ static const GsMap k_map480 = { 80, 160, 240 * 32, 256 * 32, 260 * 32, 41, 512, 
 static const GsMap k_map480z = { 80, 160, 320 * 32, 336 * 32, 340 * 32, 21, 512, 1, 0 };
 static const GsMap k_map480w = { 160, 240, 320 * 32, 336 * 32, 340 * 32, 21, 512, 0, 1 };
 static const GsMap k_map1080 = { 90, 180, 270 * 32, 286 * 32, 290 * 32, 33, 576, 0, 0 };
-static GsMap s_map = { 80, 160, 240 * 32, 256 * 32, 260 * 32, 41, 512, 0, 0 };
+static GsMap s_map AC3_HOT_INIT = { 80, 160, 240 * 32, 256 * 32, 260 * 32, 41, 512, 0, 0 };
 int g_gs_z24;                                 /* PRECISION 24-BIT Z asked for (the 480-line map gives it) */
 int g_gs_w32;                                 /* PRECISION 32-BIT asked for (likewise) */
 static float s_zk = 1.0f;                     /* depths x this: 256 with a Z24 buffer */
@@ -131,7 +131,17 @@ static int s_img_slots;           /* 1: the image cache (gs_imgcache.c) borrows 
 #define PKT_QW 16384
 typedef struct { uint64_t lo, hi; } __attribute__((aligned(16))) qword;
 #define PKTS 3                          /* one being written, one on its way, one waiting (vif1_kick) */
-static qword s_pkt[PKTS][PKT_QW] __attribute__((aligned(64)));
+static qword s_pkt_memory[PKTS][PKT_QW] __attribute__((aligned(64)));
+/* Where the EE writes them. Through the data cache, a new line of a packet
+ * is read from memory first, only to be overwritten, pushes a line of the
+ * renderer's own data out, and has to be written back before the DMA reads
+ * it. The uncached accelerated window (3010_0000h up) does none of that:
+ * stores are gathered into quadwords and go straight out. Which of the two
+ * is faster depends on how the machine merges them, so gsb_init times both
+ * (packet_window). Nothing may read a packet back through it: a load there
+ * waits for the bus. */
+static qword (*s_pkt)[PKT_QW] = s_pkt_memory;
+int g_packet_window = 1;                /* 0 (native_batch +8388608): through the cache, untimed */
 /* The stream goes to VIF1 as a DMA chain (source chain mode, tags sent:
  * TTE), so that bulk data already in EE memory (the far land's vertices and
  * quads) is read by the DMA controller where it lies (REF tags) instead of
@@ -261,6 +271,35 @@ static inline void cnt_close(void)
 }
 
 static void gsb_vu_close(void);            /* gs_vu1.c: end the open VU1 batch */
+/* ---- the cache or the uncached accelerated window for the packets ----
+ * 64 KB of register writes each way, as the renderer makes them (two stores
+ * a quadword), with what makes them visible to the DMA. */
+uint32_t g_packet_cycles[2];            /* EE clocks for the 64 KB: cached, window */
+static void packet_window(void)
+{
+#if defined(_EE) && !defined(HOST_GS)
+    qword *const at[2] = { s_pkt_memory[0], (qword *)(((uintptr_t)s_pkt_memory & 0x1FFFFFFFu) | 0x30000000u) };
+    enum { N = 4096 };
+    for (int way = 0; way < 2; ++way) {
+        g_packet_cycles[way] = ~0u;
+        for (int pass = 0; pass < 4; ++pass) {      /* (the best of four: interrupts come in between) */
+            uint32_t from, to;
+            FlushCache(0);
+            __asm__ volatile("sync.l\n mfc0 %0, $9" : "=r"(from));
+            for (volatile uint64_t *q = &at[way][0].lo, *end = q + 2 * N; q != end; q += 2) { q[0] = (uintptr_t)q; q[1] = pass; }
+            if (!way) SyncDCache(at[0], at[0] + N);
+            __asm__ volatile("sync.l\n mfc0 %0, $9" : "=r"(to));
+            if (to - from < g_packet_cycles[way]) g_packet_cycles[way] = to - from;
+        }
+    }
+    FlushCache(0);                                  /* (no line of theirs may be written back later) */
+    if (g_packet_window && g_packet_cycles[1] < g_packet_cycles[0])
+        s_pkt = (qword (*)[PKT_QW])(((uintptr_t)s_pkt_memory & 0x1FFFFFFFu) | 0x30000000u);
+    rt_log("GS: packets %s: 64 KB took %u clocks through the cache, %u through the uncached accelerated window\n",
+           s_pkt == s_pkt_memory ? "cached" : "uncached accelerated", (unsigned)g_packet_cycles[0], (unsigned)g_packet_cycles[1]);
+#endif
+}
+
 /* ---- packets queued for VIF1 ----
  * The end of one packet starts the next from the DMA interrupt, so the EE
  * waits for VIF1 only when both other buffers are still in use. It used to
@@ -394,8 +433,8 @@ void gsb_flush(void)
 #ifdef AC3_NATIVE_PS2
     const uint32_t send_start = prof_now();
 #endif
-    SyncDCache(s_pkt[s_cur], s_pkt[s_cur] + s_n);
-    s_queue[s_sent % PKTS] = (uint32_t)(uintptr_t)s_pkt[s_cur] & 0x1FFFFFFF;
+    if (s_pkt == s_pkt_memory) SyncDCache(s_pkt[s_cur], s_pkt[s_cur] + s_n);
+    s_queue[s_sent % PKTS] = (uint32_t)(uintptr_t)s_pkt_memory[s_cur] & 0x1FFFFFFF;
     s_pkt_seq[s_cur] = s_sent + 1;
     DIntr();
     s_sent++;
@@ -714,7 +753,7 @@ static inline void set_flag(uint64_t reg, int val, int *shadow)
 /* ---- VRAM tiles: 64x64 halfwords, 16 x 8. Versions bump on EE-side writes;
  * "drawn" marks tiles the GS rendered into since the last TEXFLUSH / ever. */
 static uint32_t s_tile_ver[128];
-static uint8_t  s_tile_gs[128];          /* 1 = GS rendered into it: EE copy stale */
+static uint8_t  s_tile_gs[128] AC3_HOT;          /* 1 = GS rendered into it: EE copy stale */
 /* Palettes are checked finer than tiles: a version per 16 halfwords of a
  * row (a 16-colour palette), bumped by the writes whose rectangle is known
  * (gsb_upload: CPU uploads and EE copies), and a coarse version per tile
@@ -779,11 +818,11 @@ static inline int in_mask(int t, const TileMask *mask) { return (mask->word[t >>
  *    versions / drawn bits since (marking them again changes nothing visible);
  *  - the texture memo: the last page looked up and its slot;
  *  - the CLUT memo: the palette the GS last loaded is still current. */
-static TileMask s_marked;
+static TileMask s_marked AC3_HOT;
 /* texture pages recently looked up (terrain alternates between a few):
  * each entry is dropped when a tile of its page changes */
 #define TMEMO_N 8
-static struct { int valid, tpx, tpy, depth, slot, blk; TileMask mask; } s_tmemos[TMEMO_N];
+static struct { int valid, tpx, tpy, depth, slot, blk; TileMask mask; } s_tmemos[TMEMO_N] AC3_HOT;
 static int s_tmemo_next;
 /* palettes recently looked up: each entry is dropped when a tile of the
  * palette changes or its palette-area row is reloaded */

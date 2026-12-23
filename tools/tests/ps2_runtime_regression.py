@@ -10,7 +10,8 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def source(path):
-    return (ROOT / path).read_text(encoding="utf-8")
+    text = (ROOT / path).read_text(encoding="utf-8")
+    return text.replace(" AC3_HOT_INIT", "").replace(" AC3_HOT", "")   # (ac3/scratchpad.h: where, not what)
 
 
 def region(text, start, end):
@@ -574,6 +575,7 @@ int main(void){
         far = source("runtime/src/gs/gs_vu1_far.c")
         detail = source("runtime/src/gs/gs_detail.c")
         run(cc, tmp, "detail_state", include + source("game/include/ac3/far_vu.h") + r"""
+int g_vu_table_order = 1;
 #include <math.h>
 static int s_detail_valid, s_sfy=131072;
 """ + region(detail, "static float s_view_h", "/* the level's block")
@@ -639,8 +641,8 @@ int main(void) {
     assert(vuf_material_delta(table,7)==7);
     assert(vuf_material_upload(table,16)==16);
     assert(vuf_material_delta(table,3)==3);
-    /* Replay every mask in the two eight-slot tables. Include runs
-       longer than the hole before them to exercise overlapping moves. */
+    /* Replay every mask in the two eight-slot tables, runs longer than the
+       hole before them included. */
     qword original[142], packet[142], vu[141];
     for (int i=0;i<142;++i) original[i]=(qword){i+11,i+21};
     for (int sparse=0;sparse<=1;++sparse) {
@@ -652,10 +654,10 @@ int main(void) {
                 s_far_material_qw=0;
                 memset(vu,0,sizeof vu);
             }
-            memcpy(packet,original,sizeof packet);
-            unsigned writes = sparse ? vuf_material_delta(packet+14,mask) : mask;
+            memset(packet,0xEE,sizeof packet);
+            unsigned writes = sparse ? vuf_material_delta(original+14,mask) : mask;
             assert(!(writes & ~mask));
-            int n=vuf_pack(packet,128,writes);
+            int n=vuf_pack(packet,original,128,writes);
             assert(n>=14 && n<=142);
             for (int i=0;i<n;) {
                 uint32_t cmd=packet[i++].hi>>32;
@@ -676,6 +678,7 @@ int main(void) {
         # Replay the VU1 XY conversion using the actual packet constants.
         # Hold the view-space input fixed to isolate rounding from GTE division.
         run(cc, tmp, "near_grid", include + source("game/include/ac3/far_vu.h") + r"""
+int g_vu_table_order = 1;
 static int s_vuf_near=1, g_vu_near_grid=1, s_vuf_dblk=-1, g_gs_depth;
 static float s_zk=1;
 #define Z_C 1
@@ -702,6 +705,7 @@ int main(void) {
 """)
         run(cc, tmp, "overflow_runs", include
             + source("game/include/ac3/far_vu.h") + r"""
+int g_vu_table_order = 1;
 typedef int RasterState;
 #define AC3_TEST_SCRIPT 1
 static int s_vuf_near, batches, total;
@@ -1507,6 +1511,7 @@ int main(void) {
         run(cc, tmp, "terrain_chunks", include + r"""
 #define FAR_VU_QUAD_WORDS 9
 typedef struct { const uint32_t *quads; uint32_t nq, nv, fade, material_mask, packed, clip; } FarVuTile;
+static int g_vu_table_order = 1;
 """ + region(far, "#define VUF_CONSTS", "void gsb_vu_far(") + r"""
 int main(void)
 {
@@ -1549,6 +1554,13 @@ int main(void)
     tiles[3].fade=1;
     assert(vuf_tables(tiles,25)==3 && vuf_tables(tiles+3,1)==2);
     assert(vuf_group(tiles,25,12,&total)==3 && total==3);
+    /* tiles of any level of the fade share a call; with a batch that blends
+     * whole, the others too. Fades first (g_vu_table_order 0): one level. */
+    tiles[4].fade=2; tiles[5].fade=4;
+    assert(vuf_group(tiles+3,22,12,&total)==3);
+    s_vuf_blend=1; assert(vuf_group(tiles,25,12,&total)==12); s_vuf_blend=0;
+    g_vu_table_order=0; assert(vuf_group(tiles+3,22,12,&total)==1); g_vu_table_order=1;
+    tiles[4].fade=tiles[5].fade=0;
     tiles[1].nv=9;
     assert(vuf_group(tiles,25,12,&total)==3 && total==3);
     vuf_rebase(dst,tiles,3);

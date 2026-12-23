@@ -119,7 +119,12 @@ void platform_settings_apply(void)
      * table and packets in guest RAM, gpu/draw_list.c; 32768 the ground
      * around the camera cut up by the EE, vu1_clip.vsm; 65536 each packet
      * waits for the one before it and for the blank, gs_core.c; 131072 the
-     * sound uploads waited for, spu2.c) */
+     * sound uploads waited for, spu2.c; 262144 the fog's palettes copied,
+     * gs_fogpal.c; 524288 clouds and flecks as polygons, gs_polygon.c;
+     * 1048576 the near ground band by band, gpu_hooks.c; 2097152 the models'
+     * lists through the GTE's registers, model_native.c; 4194304 VU1's tiles
+     * by fade first, then by table, far_vu.h;
+     * 8388608 the GS packets through the data cache, gs_core.c) */
     { extern int gte_own_depth; g_own_depth = gte_own_depth = !(native & 128); }
     g_land_banks = !(native & 256);
     g_second_vu = !(native & 512);
@@ -133,6 +138,9 @@ void platform_settings_apply(void)
     { extern int g_fog_palettes; g_fog_palettes = !(native & 262144); }
     { extern int g_world_quads_on; g_world_quads_on = !(native & 524288); }
     { extern int g_near_at_once; g_near_at_once = !(native & 1048576); }
+    { extern int g_model_native_list; g_model_native_list = !(native & 2097152); }
+    { extern int g_vu_table_order; g_vu_table_order = !(native & 4194304); }
+    { extern int g_packet_window; g_packet_window = !(native & 8388608); }
     g_native_images = (recovery & 64) || !(native & 8192);
     g_land_topology = !!(native & 2);
     g_ordered_queue = !!(native & 8);

@@ -35,7 +35,7 @@
 #define FP_ROW0 32                           /* the odd bands' place in the palette area */
 enum { FR_VRAM = 0, FR_SET = 1, FR_OWN = 1025, FR_FLAT = 1100 };   /* s_fr: the row is in VRAM; row (n - 1) & 63 of set (n - 1) >> 6; its own colours; the sky's */
 int g_fog_palettes = 1;                      /* 0 (native_batch +262144): copied as before */
-static uint16_t s_fr[64];
+static uint16_t s_fr[64] AC3_HOT;
 static int s_fr_any;                         /* rows that are not in VRAM */
 static uint16_t s_fr_own[64][16] __attribute__((aligned(16))), s_fr_flat[16] __attribute__((aligned(16)));
 static struct { uint32_t gen; int16_t slot; } s_fr_slot[65];                  /* the palette slot of a row's own colours (64: the flat ones) */

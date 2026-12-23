@@ -7,6 +7,7 @@
  */
 #include <stdlib.h>
 #include <string.h>
+#include "ac3/scratchpad.h"
 #if defined(AC3_CALLGRIND) && !defined(_EE)
 #include <valgrind/callgrind.h>
 #endif
@@ -113,7 +114,7 @@ static void vram_fill(int x, int y, int w, int h, uint16_t px, const uint16_t gs
     }
 }
 #endif
-static RasterState s_rs = { .clip_x1 = 1023, .clip_y1 = 511 };
+static RasterState s_rs AC3_HOT_INIT = { .clip_x1 = 1023, .clip_y1 = 511 };
 static int s_pl_gouraud, s_pl_semi, s_pl_have_color;
 static uint32_t s_pl_c, s_pl_xy, s_pl_next_c;
 static uint32_t s_cmd[16];

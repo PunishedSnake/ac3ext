@@ -798,6 +798,7 @@ int gsb_init(void)
     s_detail_valid = s_far_material_qw = 0;
     s_detail_at = -1;
     gs_map_check();
+    packet_window();
     if (AddIntcHandler(INTC_VBLANK_S, vsync_handler, 0) < 0)
         rt_fatal("GS: cannot install vertical blank handler");
     EnableIntc(INTC_VBLANK_S);

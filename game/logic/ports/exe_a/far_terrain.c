@@ -31,6 +31,7 @@
  * CLUT and texture page at +20/+24/+28, code and colour at +32 and the other
  * three colours at +36.
  */
+#include "ac3/scratchpad.h"
 #include "logic/port.h"
 #include "logic/terrain_variety.h"
 extern int g_tv_tile;   /* (terrain_tiles.c) */
@@ -475,7 +476,7 @@ static u32 detail_entry(u32 buckets, s32 cut)
 
 /* Index the 17 sorted upload depths by blocks of 32 OT entries.
  * Each hint skips exactly the boundaries strictly above its block. */
-static u8 s_band_hint[128];
+static u8 s_band_hint[128] AC3_HOT;
 static void index_bands(void)
 {
     u32 k = 0;
@@ -766,12 +767,12 @@ typedef struct {
     struct { s16 x, z; u16 index; } cells[FT_VTILES];
     u16 sizes[FT_VBANDS], heads[FT_VBANDS], next[FT_VTILES];
 } FtWork;
-_Static_assert(sizeof(FtWork) <= 15*1024, "terrain scratch overflow");
+_Static_assert(sizeof(FtWork) <= SPR_TERRAIN_BYTES, "terrain scratch overflow");
 static FtWork s_regular;
 #ifdef _EE
 int g_far_scratch = 1;
 int g_far_row_vu0 = 1;
-#define FT_WORK (g_far_scratch ? (FtWork *)0x70000400u : &s_regular)
+#define FT_WORK (g_far_scratch ? (FtWork *)SPR_TERRAIN : &s_regular)
 #else
 #define FT_WORK (&s_regular)
 #endif

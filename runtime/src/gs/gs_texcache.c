@@ -166,7 +166,7 @@ static int texture_slot(int tpx, int tpy, int depth)
 {
     ZONE(Z_G_TEX);
     /* Hint only. Eviction and VRAM invalidation remain authoritative. */
-    static unsigned char hint[128];
+    static unsigned char hint[128] AC3_HOT;
     const unsigned key = (((unsigned)tpx >> 6) & 15) | (((unsigned)tpy >> 4) & 16) | (((unsigned)depth & 3) << 5);
     /* 16 page columns x two rows x four depths. A stale directory
      * entry can only cause a miss. Slot/version checks below own reloads. */

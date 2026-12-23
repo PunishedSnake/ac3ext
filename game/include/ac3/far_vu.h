@@ -71,15 +71,25 @@ static inline uint8_t far_vu_fade(float z, float farthest)
 }
 
 /* The order tiles of one place in the walk are drawn in, the Z buffer on:
- * first those that fade out, blended over what lies behind, a tile's size of
- * depth at a time, then the rest; in each, table by table, and last the
+ * table by table, since every change of table is a call to VU1, and last the
  * tiles with materials of their own (or all of them, on a map of one table)
- * in the order they came. */
+ * in the order they came. Within a table those that fade out come first, a
+ * tile's size of depth at a time, then the rest.
+ *
+ * The fading tiles of different tables are not in order of depth. What a
+ * tile fades into is drawn before any of them: the near ground's twin in the
+ * far rings, the far rings' coarse land. Only where one fading tile hides
+ * another does the hidden one's share, a quarter at most, come from that
+ * twin instead.
+ * g_vu_table_order 0 (native_batch +4194304): the fading ones of all tables
+ * first, a level at a time: five calls a table. */
 #define FAR_VU_TABLES 62
 #define FAR_VU_ORDERS (5 * (FAR_VU_TABLES + 1))
+extern int g_vu_table_order;
 static inline uint32_t far_vu_order(const FarVuTile *t)
 {
-    return (t->fade ? t->fade - 1u : 4u) * (FAR_VU_TABLES + 1u) + (t->table ? t->table - 1u : (uint32_t)FAR_VU_TABLES);
+    const uint32_t level = t->fade ? t->fade - 1u : 4u, table = t->table ? t->table - 1u : (uint32_t)FAR_VU_TABLES;
+    return g_vu_table_order ? 5u * table + level : level * (FAR_VU_TABLES + 1u) + table;
 }
 
 /* Build one contiguous run, preserving overlay order. The producer assigns

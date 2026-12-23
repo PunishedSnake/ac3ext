@@ -7,6 +7,8 @@
 ; place, light and texture a corner are that program's, in its order, so a
 ; tile of this program meets its neighbours of the other one to the bit.
 ; What it adds: a quad that leaves the range is cut, as its two triangles.
+; What it leaves out: the fade. A tile this near is whole, also in a batch
+; that blends (gs_vu1_far.c, s_vuf_blend).
 ;
 ; The four sides of the cut are the edges of the GS's own range (a thousand
 ; pixels and more beyond the picture), in front of the division: a corner is
@@ -443,7 +445,7 @@ count:
 	NOP					NOP
 ; ---- the polygon at 971 of VI08 corners as a strip: 0, last, 1, last - 1 ... ----
 emit:
-	mulx.w VF26, VF00, VF07x		lq VF28, 0(VI14)
+	mulw.w VF26, VF00, VF06w		lq VF28, 0(VI14)	; alpha FFh: in a batch that blends, all of it
 	NOP					iadd VI11, VI08, VI08
 	sub.w VF29, VF00, VF00			iadd VI11, VI11, VI08
 	NOP					iaddiu VI11, VI11, 968

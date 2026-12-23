@@ -79,6 +79,12 @@ static inline int vuf_shared(unsigned live, unsigned tables, const uint8_t *op,
     return lead;
 }
 
+/* A batch with tiles that fade out and tiles that do not: all of it is drawn
+ * with the fading materials. A tile short of the fade has alpha FFh from the
+ * same ramp: it covers what is behind to 127/128. One material table then,
+ * not two, and one blend for all of it. */
+static int s_vuf_blend;                  /* the batch being built is such a one */
+
 /* A short pair shares input memory but uses separate PATH1 outputs.
  * Every pair starts behind FLUSH. The second launch needs only FLUSHE
  * because it cannot overwrite the first kick or change its materials. */
@@ -138,7 +144,8 @@ static int vuf_group(const FarVuTile *t, int n, uint32_t chunk, uint32_t *count)
      * Each tile retains its own origin, fade mode and vertex format. */
     if (g_vu_small_groups && !t->clip && t->nv && total && total < chunk &&
         (g_vu_wide_groups || (t->nv <= 24 && total <= 8))) {
-        while (k < n && t[k].nv && !t[k].clip && (g_vu_wide_groups || t[k].nv == t->nv) && t[k].packed == t->packed && t[k].fade == t->fade &&
+        while (k < n && t[k].nv && !t[k].clip && (g_vu_wide_groups || t[k].nv == t->nv) && t[k].packed == t->packed &&
+               (s_vuf_blend || (g_vu_table_order ? !t[k].fade == !t->fade : t[k].fade == t->fade)) &&
                t[k].nq && t[k].nq <= chunk - total &&
                vertices <= VUF_ORIGINS - VUF_VTX && t[k].nv <= VUF_ORIGINS - VUF_VTX - vertices) {
             vertices += t[k].nv;
@@ -253,14 +260,20 @@ static unsigned vuf_material_delta(const void *src, unsigned live)
     return dirty;
 }
 
+/* A batch's constants and materials as VU1 has them (from qword 1 on), put
+ * together here and then written into the packet in one go, without what VU1
+ * still holds: the packet is only ever written (gs_core.c, packet_window). */
+static qword s_vuf_head[1 + VUF_MAT0 + 2 * VUF_MATS * VUF_MATQ] __attribute__((aligned(64)));
+
 /* Each skipped slot frees eight qwords and a new UNPACK costs one. */
-static int vuf_pack(qword *b, int prefix, unsigned live)
+static int vuf_pack(qword *b, const qword *head, int prefix, unsigned live)
 {
     const int slots = live ? prefix / VUF_MATQ : 0;
     int first = 0;
     while (first < slots && (live & (1u << first))) ++first;
     int out = 1 + VUF_CONSTS + first * VUF_MATQ;
     vif_qword(b, VIF_FLUSH, VIF_STCYCL11, VIF_NOP, VIF_UNPACK_V4_32(out - 1, 0));
+    memcpy(b + 1, head + 1, (out - 1) * sizeof *b);
     while (first < slots) {
         while (first < slots && !(live & (1u << first))) ++first;
         if (first == slots) break;
@@ -269,7 +282,7 @@ static int vuf_pack(qword *b, int prefix, unsigned live)
         const int addr = VUF_MAT0 + first * VUF_MATQ;
         const int n = (end - first) * VUF_MATQ;
         vif_qword(b + out++, VIF_NOP, VIF_NOP, VIF_NOP, VIF_UNPACK_V4_32(n, addr));
-        memmove(b + out, b + 1 + addr, n * sizeof *b);
+        memcpy(b + out, head + 1 + addr, n * sizeof *b);
         out += n;
         first = end;
     }
@@ -300,12 +313,13 @@ static int vuf_neutral(const FarVuFrame *f, const FarVuTile *tiles, int n,
  * Found once a picture and kept until a page or level goes or changes
  * (s_page_epoch); one without its levels goes without them for the picture. */
 int g_vuf_keep = 1;
+int g_vu_table_order = 1;                /* far_vu.h */
 static struct {
     uint32_t stamp, key;                /* (key: page, raw and blended bits, palette) */
     uint64_t tex0, mip, tex1, pins;     /* TEX0 without the palette's buffer; the slots they lie in */
 } s_vuf_kept[128];
 static uint32_t s_vuf_stamp;
-static struct { uint32_t epoch; int dither, hr; RasterState rs; } s_vuf_state;   /* (of the last batch; epoch: s_state_epoch at its end) */
+static struct { uint32_t epoch; int dither, hr; RasterState rs; } s_vuf_state AC3_HOT;   /* (of the last batch; epoch: s_state_epoch at its end) */
 static int vuf_keep_at(uint32_t key)
 {
     const int h = (int)((key >> 22) + (key & 31) * 37) & 127;   /* (the palette's row; up to a dozen pages) */
@@ -377,7 +391,7 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
     unsigned known = 0;
     uint8_t at[VUF_MATS] = { 0 };
     if (keeps) {
-        static struct { uint32_t frame, epoch; int sfy; float h; uint64_t base; } now;
+        static struct { uint32_t frame, epoch; int sfy; float h; uint64_t base; } now AC3_HOT;
         if (now.frame != s_img_frame || now.epoch != s_page_epoch || now.sfy != s_sfy || now.h != f->h || now.base != s_tex1_base) {
             now.frame = s_img_frame; now.epoch = s_page_epoch; now.sfy = s_sfy; now.h = f->h; now.base = s_tex1_base;
             if (!++s_vuf_stamp) ++s_vuf_stamp;
@@ -479,7 +493,9 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
     /* the frame's constants and materials (opaque m, fading nm + m) */
     pinned_slots = 0;
     if (f->fog) ad(GS_REG_FOGCOL, f->fogcol);   /* (only these quads set FGE) */
-    const unsigned tables = vuf_tables(tiles, n);
+    unsigned tables = vuf_tables(tiles, n);
+    s_vuf_blend = tables == 3 && g_vu_table_order;
+    if (s_vuf_blend) tables = 2;
     /* A single opaque family can share the depth, blend and mip state.
      * Keep TEXCLUT + TEX0 paired even when their addresses repeat (CLD). */
     const int lead = vuf_shared(live, tables, op, mip, tex1);
@@ -494,7 +510,7 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
     const int variants = tables == 3 ? 2 : 1;
     const int head_qw = VUF_CONSTS + VUF_MATQ * variants * nm;
     room(1 + head_qw);
-    qword *b = &s_pkt[s_cur][s_n];
+    qword *const b = s_vuf_head;
     float (*c)[4] = (float (*)[4])&b[1];
     for (int i = 0; i < 3; i++) {   /* columns */
         c[i][0] = f->r[0][i]; c[i][1] = f->r[1][i]; c[i][2] = f->r[2][i]; c[i][3] = 0.0f;
@@ -564,13 +580,11 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
     const int materials = head_qw - VUF_CONSTS;
     const unsigned active = variants == 2 ? live | (live << nm) : live;
     const int prefix = delta ? materials : vuf_material_upload(&b[1 + VUF_MAT0], materials);
-    float base[VUF_CONSTS][4];                /* (the constants again: the packet is write only) */
     int clips = 0;
     for (int i = 0; i < n; i++) clips |= tiles[i].clip;
-    if (clips) memcpy(base, c, sizeof base);
     const unsigned changed = delta ? vuf_material_delta(&b[1 + VUF_MAT0], active)
                                    : g_vu_sparse_materials ? active : ~0u;
-    const int packet = vuf_pack(b, prefix, changed);
+    const int packet = vuf_pack(&s_pkt[s_cur][s_n], b, prefix, changed);
 #ifdef AC3_NATIVE_PS2
     /* Include additional UNPACK headers in the cost. */
     const int sent = packet - 1 - VUF_CONSTS;
@@ -588,15 +602,16 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
     vif_qword(bounds, VIF_NOP, VIF_NOP, VIF_NOP, VIF_UNPACK_V4_32(2, 1022));
     const HiresTarget *target = &s_hr[s_hr_draw];
     const int bx = txx((1024 + target->x) << 4), by = txy((1024 + target->y) << 4);
-    float *limits = (float *)&bounds[1];
+    float limits[8] __attribute__((aligned(16)));
     const int pad = g_far_tight_bounds && !s_vuf_near && s_scissor2 != ~0ull ? 1 : 16;
     limits[0] = bx + 16 * (int)(s_scissor2 & 2047) - pad;
     limits[1] = by + 16 * (int)((s_scissor2 >> 32) & 2047) - pad;
     limits[4] = bx + 16 * (int)((s_scissor2 >> 16) & 2047) + 16 + pad;
     limits[5] = by + 16 * (int)((s_scissor2 >> 48) & 2047) + 16 + pad;
     limits[2] = limits[3] = limits[6] = limits[7] = 0;
+    memcpy(&bounds[1], limits, sizeof limits);
     float clip[5][4];
-    if (clips) vuf_clip_constants(clip, (const float (*)[4])base, limits);
+    if (clips) vuf_clip_constants(clip, (const float (*)[4])c, limits);
     s_n += 3;
     if (s_vuf_dblk >= 0) {
         room(1 + 2);
@@ -640,7 +655,7 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
         const uint32_t sync = bank ? 0x10000000u /* FLUSHE */ : t ? VIF_FLUSH : VIF_NOP;
         vif_qword(&h[0], sync, VIF_STCYCL11, VIF_NOP, VIF_UNPACK_V4_32(2, 3));
         float *o = (float *)&h[1];
-        o[0] = tl->o[0]; o[1] = tl->o[1]; o[2] = tl->o[2]; o[3] = tl->fade ? 1.0f : 0.0f;
+        o[0] = tl->o[0]; o[1] = tl->o[1]; o[2] = tl->o[2]; o[3] = s_vuf_blend || tl->fade ? 1.0f : 0.0f;
         uint32_t *cnt = (uint32_t *)&h[2];
         cnt[0] = tl->nv; cnt[1] = first; cnt[2] = first ? 2u * group + near_grid : near_grid ? 3 : 0; cnt[3] = matbase | bank | (tl->packed ? 16u : 0u);
         s_n += 3;
@@ -761,6 +776,7 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
     }
     s_in_native = 0;
     texa_fade(0);
+    s_vuf_blend = 0;
     s_vuf_state.epoch = s_state_epoch;
 }
 
@@ -827,7 +843,7 @@ void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, in
     for (int i = 0; i < n; ++i) {
         if (tiles[i].table && f->tables) {   /* a run of tiles with one of the map's tables */
             if (i > start) vuf_batch(rs, f, tiles + start, i - start, NULL);
-            static FarVuFrame shared;
+            static FarVuFrame shared AC3_HOT;
             const FarVuTable *t = &f->tables[tiles[i].table - 1];
             int end = i + 1;
             while (end < n && tiles[end].table == tiles[i].table) ++end;

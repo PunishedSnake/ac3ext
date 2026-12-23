@@ -3,20 +3,9 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "model_polygons.h"
 #include "logic/terrain_variety.h"
 extern int g_tv_tile;   /* (terrain_tiles.c) */
-
-#define K_SCREENS (16)
-
-#define K_DEPTHS (676)
-
-#define K_NORMALS (1008)
-
-#define K_CENTER_DEPTH (1014)
-
-#define K_LOCAL_ORDER_TABLE (1016)
-
-enum ColourPath { Stored, DepthCued, Lit };
 
 /* ---- native build: model polygons as native polygons ----
  * With the native GTE path on, a polygon's command words are built here
@@ -26,10 +15,10 @@ enum ColourPath { Stored, DepthCued, Lit };
  * entry; aircraft are sorted into a 39-entry table of their own linked at
  * their centre's entry, so their polygons are kept here until the model is
  * done and then handed over in the order the game's table would draw them. */
-typedef struct { u32 w[12]; u16 f[4], vz[4]; s32 depth; u8 local, n; } ModelPoly;
 #define MODEL_POLYS_MAX 2048
 static ModelPoly s_model_polys[MODEL_POLYS_MAX];
 static u32 s_model_count;
+ModelPoly *model_poly_next(void) { return s_model_count < MODEL_POLYS_MAX ? &s_model_polys[s_model_count++] : NULL; }
 
 /* The aircraft model's polygons (local entries 0..38 of its own table at
  * local_table, linked into world entry `slot` of `ot`): each drawn when the
@@ -47,6 +36,7 @@ void model_native_flush(u32 ot, s32 slot, bool visible, u32 local_table)
         }
     }
     s_model_count = 0;
+    model_lights_forget();
 }
 
 /* Five words of packed vertex coordinates: three SVECTORs for one RTPT. */
@@ -65,19 +55,10 @@ static inline s32 model_integer_area(u32 a, u32 b, u32 c)
     return ((s16)b - x) * ((s16)(c >> 16) - y) - ((s16)(b >> 16) - y) * ((s16)c - x);
 }
 
-static inline s32 model_area(u32 a, u32 b, u32 c, u16 fa, u16 fb, u16 fc)
-{
-    if (!(fa & 256)) fa = 0;
-    if (!(fb & 256)) fb = 0;
-    if (!(fc & 256)) fc = 0;
-    const s32 x = (s16)a * 16 + (fa & 15), y = (s16)(a >> 16) * 16 + ((fa >> 4) & 15);
-    const s32 bx = (s16)b * 16 + (fb & 15), by = (s16)(b >> 16) * 16 + ((fb >> 4) & 15);
-    const s32 cx = (s16)c * 16 + (fc & 15), cy = (s16)(c >> 16) * 16 + ((fc >> 4) & 15);
-    return (bx - x) * (cy - y) - (by - y) * (cx - x);
-}
-
 u32 model_polygon_list(u32 work, bool quad, u32 colourPath)
 {
+    const int listed = model_native_list(work, quad, colourPath);   /* (model_native.c) */
+    if (listed > 0) return mem_r32s(mem_r32(work + 8)) > 0 ? 0u : mem_r32(work + 8);
     const u32 list = mem_r32(work + 8);
     u32 packet = mem_r32(work + 4);
     const u32 orderTable = mem_r32(work + (colourPath == Stored ? 0u : K_LOCAL_ORDER_TABLE));
@@ -98,7 +79,7 @@ u32 model_polygon_list(u32 work, bool quad, u32 colourPath)
     const bool light_list = native && colourPath == Lit && count > 1;
     if (light_list) gte_light_list(1);
     const u32 stride = colourPath == Lit ? 24u : quad ? 36u : 32u;
-    for (s32 i = 0; i < count; ++i) {
+    for (s32 i = -listed; i < count; ++i) {
         const u32 polygon = list + 4 + ((u32)(i)) * stride;
         const u32 indices = mem_r32(polygon + 4);
         const u32 vertex[4] = {indices & 255u, (indices >> 8) & 255u,

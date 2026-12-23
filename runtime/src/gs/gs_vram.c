@@ -445,7 +445,7 @@ static int vram_image_clut(int x, int y, int n, uint64_t *texclut)
  * slots (texcache, kept out of its own use), and palette lookups of that
  * position use it (vram_image_clut) until VRAM there is written again.
  * The EE's VRAM never holds those colours: nothing reads them back. */
-static struct { int16_t x, y; uint8_t valid; uint32_t used; } s_haze[HAZE_SLOTS];
+static struct { int16_t x, y; uint8_t valid; uint32_t used; } s_haze[HAZE_SLOTS] AC3_HOT;
 static uint32_t s_haze_clock;
 static uint32_t s_haze_live;     /* a bit for each valid one: most of the time none, and every palette asks */
 _Static_assert(HAZE_SLOTS <= 32, "a bit a slot");

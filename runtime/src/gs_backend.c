@@ -42,6 +42,7 @@
 #include "ac3rt.h"
 #include "devices.h"
 #include "gpu_internal.h"
+#include "ac3/scratchpad.h"
 #include "ac3/zone.h"
 #include "gs_backend.h"
 
