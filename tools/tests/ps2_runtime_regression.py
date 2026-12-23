@@ -1885,6 +1885,53 @@ int main(void)
 }
 """)
 
+        # the PCM stream: every half reaches the IOP (ps2sdk's sceSdTransToIOP sends nothing when
+        # its last argument is 0), and sectors that come up to a field late leave no gap
+        run(cc, tmp, "pcm_stream", include + r"""
+typedef uint8_t u8; typedef uint32_t u32; typedef int16_t s16;
+""" + region(spu, "/* sceSdTransToIOP's last argument", "static int ready;") + region(spu, "/* Three sectors (160 ms)", "static u32 resample_phase;") + r"""
+static s16 fifo[FIFO_FRAMES * 2];
+static u32 fifo_read, fifo_write;
+static int stream_primed;
+static u8 half_buffer[STREAM_HALF], iop[2*STREAM_HALF], *iop_stream = iop;
+static struct { int audio_errors; } hw_stats;
+#define SyncDCache(a, b) ((void)0)
+static int sceSdTransToIOP(void *from, void *to, u32 size, u32 blocking)
+{
+    if (!blocking) return -1;
+    memcpy(to, from, size);
+    return 0;
+}
+""" + region(spu, "void spu2_pcm_push(", "/* CD audio from the model") + region(spu, "static void stream_fill(int half)", "/* A 4096-frame half lasts") + r"""
+int main(void)
+{
+    static s16 sector[2560*2];
+    for (unsigned seed = 1; seed < 400; seed++) {
+        unsigned x = seed*2654435761u, sectors = 0, first = seed*7919u%4096u;
+        int next = 1, expect = 1, started = 0;
+        fifo_read = fifo_write = 0; stream_primed = 0; stream_dry = 0;
+        for (unsigned half = 0; half < 700; half++) {
+            const double now = (first + half*4096.0)/48000;            /* seconds */
+            for (;;) {                                                 /* the sectors that have come by now */
+                x = x*1664525u + 1013904223u;
+                const double late = (x>>16)%1000/1000.0/60;
+                if (sectors*2560.0/48000 + late > now) break;
+                for (int i = 0; i < 2560; i++) { sector[2*i] = (s16)next; sector[2*i+1] = (s16)-next; next = next%30000 + 1; }
+                spu2_pcm_push(sector, 2560); sectors++;
+            }
+            stream_fill((int)(half&1));
+            const s16 *got = (const s16 *)(iop + (half&1)*STREAM_HALF);
+            for (unsigned b = 0; b < 16; b++) for (unsigned i = 0; i < 256; i++) {
+                const int l = got[b*512+i], r = got[b*512+256+i];
+                assert(l == -r);
+                if (!started && !l) continue;
+                started = 1; assert(l == expect); expect = expect%30000 + 1;
+            }
+        }
+        assert(started && !stream_dry && !hw_stats.audio_errors);
+    }
+}
+""")
 
         mdec = source("game/platform/mdec.c")
         run(cc, tmp, "ipu_rgb24", include + r"""

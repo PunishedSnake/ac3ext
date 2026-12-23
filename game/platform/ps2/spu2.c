@@ -88,6 +88,11 @@ extern unsigned int irx_sdrdrv_size __attribute__((section(".rodata"))), irx_lib
 
 #define UPLOAD_DMA      1         /* sample uploads use core 1's DMA: core 0's runs the stream */
 #define STREAM_DMA      0
+/* sceSdTransToIOP's last argument: 1 waits until the data is there, any other
+ * number does not -- but 0, which reads like "do not wait", sends nothing at
+ * all and returns -1. */
+#define TO_IOP_WAIT 1
+#define TO_IOP_GO   2
 #define STREAM_HALF     16384u    /* bytes per half buffer: 4096 frames, 85 ms at 48 kHz */
 #define FIFO_FRAMES     32768u    /* EE queue ahead of the stream, 0.68 s */
 
@@ -107,8 +112,13 @@ static int stream_running;
 static u32 stream_flips;          /* half-buffer changes seen (the stream is running) */
 static u8 half_buffer[STREAM_HALF] __attribute__((aligned(64)));
 static int stream_primed;          /* enough queued to play without gaps */
-#define PRIME_FRAMES 4096u          /* ~85 ms cushion: CD audio arrives a sector (53 ms) at a time;
-                                     * every frame of it is that much more delay against the picture */
+/* Three sectors (160 ms) before the first half is taken. Sectors bring 2560
+ * frames at a time and a half takes 4096: between two halves come one or two
+ * sectors, so what is left swings by a whole sector, and with less than
+ * 4096 + 2560 at the start a later half is not full: a gap a few times a
+ * minute. (The rest is for a sector that comes a field late.) */
+#define PRIME_FRAMES 7680u
+static u32 stream_dry;             /* halves that ran out in the middle */
 static u32 resample_phase;          /* in 1/48000 s units */
 static s16 resample_last[2];
 
@@ -323,7 +333,7 @@ void snd_hw_ram_write(u32 addr, const u8 *data, u32 size)
     SyncDCache(sound_ram + start, sound_ram + end);
     for (u32 a = start; a < end && ready; a += UPLOAD_CHUNK) {
         u32 n = end - a < UPLOAD_CHUNK ? end - a : UPLOAD_CHUNK;
-        sceSdTransToIOP(sound_ram + a, iop_buffer, n, 1);
+        sceSdTransToIOP(sound_ram + a, iop_buffer, n, TO_IOP_WAIT);
         if (voice_upload(iop_buffer, sound_address(a), n) < 0)
             return;
     }
@@ -391,7 +401,7 @@ static void clear_effect_area(int mode)
     u32 zeros = bytes < UPLOAD_CHUNK ? bytes : UPLOAD_CHUNK;
     memset(upload, 0, zeros);
     SyncDCache(upload, upload + zeros);
-    sceSdTransToIOP(upload, iop_buffer, zeros, 1);
+    sceSdTransToIOP(upload, iop_buffer, zeros, TO_IOP_WAIT);
     for (u32 a = EFFECT_END + 1u - bytes; a <= EFFECT_END; ) {
         u32 n = EFFECT_END + 1u - a < zeros ? EFFECT_END + 1u - a : zeros;
         if (voice_upload(iop_buffer, a, n) < 0)
@@ -436,8 +446,8 @@ void spu2_report(void)
     int sounding = 0;
     for (int v = 0; v < 24; v++)
         sounding += state.envelope[v] != 0;
-    rt_log("spu2: %d voices sounding, ENDX %06X; stream %u half-buffers played, %u frames queued; packets %u, uploads failed %u\n", sounding,
-           (unsigned)state.ended, (unsigned)stream_flips, (unsigned)(fifo_write - fifo_read), (unsigned)serial, (unsigned)state.failed);
+    rt_log("spu2: %d voices sounding, ENDX %06X; stream %u half-buffers played, %u frames queued, ran dry %u times; packets %u, uploads failed %u\n", sounding,
+           (unsigned)state.ended, (unsigned)stream_flips, (unsigned)(fifo_write - fifo_read), (unsigned)stream_dry, (unsigned)serial, (unsigned)state.failed);
 }
 #endif
 
@@ -515,8 +525,9 @@ static void stream_fill(int half)
     SyncDCache(half_buffer, half_buffer + sizeof half_buffer);
     /* A partial half has already run dry even if samples arrive before
      * the next service call. Rebuild the cushion once, after this fill. */
-    if (queued < STREAM_HALF / 4u) stream_primed = 0;
-    sceSdTransToIOP(half_buffer, (u8 *)iop_stream + (u32)half * STREAM_HALF, STREAM_HALF, 0);   /* (nobody touches it for 85 ms) */
+    if (stream_primed && queued < STREAM_HALF / 4u) { stream_primed = 0; stream_dry++; }
+    if (sceSdTransToIOP(half_buffer, (u8 *)iop_stream + (u32)half * STREAM_HALF, STREAM_HALF, TO_IOP_GO) < 0)   /* (nobody touches it for 85 ms) */
+        hw_stats.audio_errors++;
 }
 
 /* A 4096-frame half lasts 25,165,824 EE ticks at 48 kHz. A repeated
