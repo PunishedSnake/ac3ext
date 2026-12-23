@@ -9,8 +9,8 @@ FIELD = re.compile(r"field (\d+), phase ([0-9a-fA-F]{8})")
 NATIVE = re.compile(r"native VU1/EE polygons (\d+)/(\d+) strip quads (\d+) payload words saved (\d+) "
                     r"palette moves (\d+) page memo hit/miss (\d+)/(\d+)")
 CUMULATIVE = (
-    ("render cumulative software polygon/rect/line ", " image load/store/move/clear/lost ",
-     "sw_polygon sw_rect sw_line image_load image_store image_move image_clear uploads_lost"),
+    ("render cumulative outside filled/lost ", " image load/store/move/clear/lost ",
+     "outside_filled outside_lost image_load image_store image_move image_clear uploads_lost"),
 )
 COST = re.compile(r"flight (view\+draw|active submit|OT) n=(\d+) p50/95/99 floor ms "
                   r"\(32\+\) (\d+)/(\d+)/(\d+) peak us (\d+)")

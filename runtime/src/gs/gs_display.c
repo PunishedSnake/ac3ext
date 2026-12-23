@@ -861,4 +861,4 @@ int gsb_init(void)
            TARGET_FBP0, TARGET_FBP1, ZBUF_FBP, TEXC_SLOTS, CLUT_ROWS, IMG_PAGE, MOV_PAGE(0), MOV_PAGE(256));
     return 0;
 }
-
+void display_present(uint32_t disp_start, uint32_t disp_mode, int disp_off) { gsb_present(disp_start, disp_mode, disp_off); }

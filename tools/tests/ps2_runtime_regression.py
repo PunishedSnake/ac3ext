@@ -90,7 +90,7 @@ def main():
             exe = Path(tmp) / "render_list"
             subprocess.run(cc + ["-std=gnu11", "-O2", "-fno-strict-aliasing", "-ffunction-sections",
                 "-fdata-sections", "-DAC3_NATIVE_PS2", "-Igame", "-Igame/include", "-Iruntime/include",
-                "tools/tests/render_list.c", "runtime/src/gpu_raster.c", "game/core/mem.c",
+                "tools/tests/render_list.c", "game/core/mem.c",
                 "game/platform/ps2/gpu.c",
                 "-Wl,--gc-sections", "-lm", "-o", str(exe)],cwd=ROOT,check=True)
             subprocess.run([str(exe)],check=True,timeout=120)

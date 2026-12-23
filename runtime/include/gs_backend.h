@@ -31,7 +31,6 @@ void gsb_line(RasterState *rs, uint32_t c0, uint32_t xy0, uint32_t c1, uint32_t 
 void gsb_fill(int x, int y, int w, int h, uint32_t rgb, uint16_t gs_only[8]);
 int  gsb_copy(int sx, int sy, int dx, int dy, int w, int h, int mask_set);   /* 1: the source was GS-drawn (EE copy stale) */
 void gsb_note_image(int x, int y, int w, int h);  /* an upload: an image the game put there (gs_imgcache.c) */
-void gsb_vram_written(int x, int y, int w, int h); /* the EE copy changed there (fills, software draws): PS1 VRAM in GS memory too */
 void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off);
 void gsb_display_start(uint32_t disp_start);         /* GP1 05h: show a drawn framebuffer now */
 void gsb_flush(void);
@@ -50,6 +49,6 @@ void gsb_far_mesh(RasterState *rs, const FarMeshVert *v, uint32_t nv, const uint
 void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, int n);
 void gsb_set_depth24(int on);                      /* GP1 08h: 24-bit screen (movie): framebuffer writes go to its CT24 frames */
 void gsb_set_mirrored(int on);                     /* 24-bit screen: next draws are done in software only */
-extern int g_gs_dropped;                           /* the last primitive was not drawn on the GS: rasterize it */
+extern int g_gs_dropped;                           /* the last primitive was not drawn on the GS: it */
 int  gsb_sync_ee(int x, int y, int w, int h);       /* read GS-only pixels back into the EE copy */
 #endif

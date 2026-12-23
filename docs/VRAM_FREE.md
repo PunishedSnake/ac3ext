@@ -1,8 +1,10 @@
 # PS1 VRAM without the EE copy
 
 Status (2026-12): done for the EE GS build. The 1 MB `g_vram` the EE used to
-hold PS1 VRAM in is gone; host builds (and the AC3_SWRAST build) keep it,
-behind the same calls, so the host hash check is unchanged.
+hold PS1 VRAM in is gone; the host tests of the front end have an array behind
+the same calls. The PS1's GPU in C (`gpu_raster.c`) is gone too (24 December):
+the only thing the game ever drew outside the render targets is a plain
+rectangle that clears a place in the texture store (`draw_outside`, gpu.c).
 
 ## Where PS1 VRAM lives now
 
@@ -24,9 +26,6 @@ Code: `runtime/src/gs/gs_vram.c` (the store), `runtime/include/gpu_internal.h`
   slots: a 4-bit page in one, 8-bit in two, 15-bit in four). A cached tile
   is current: every store writes through it, and where the GS drew (the tile
   flags) it is read back first, as before.
-- **Software draws** (the radar's work area, outside every target) change
-  cached tiles on the EE; gpu.c calls `gsb_vram_written` after each one,
-  which sends them into the image.
 - **Framebuffer tiles nothing holds** (written before the first frame is
   shown) stay in the tile cache, pinned, until a target is made from them.
   When the targets are dropped for a scale change (the briefing's 480-line

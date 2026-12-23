@@ -80,9 +80,11 @@ def build(src, out):
     jobs = [(p.relative_to(src), game) for p in sorted((src / "game").rglob("*.c"))
             if not any(d in ("ps2", "gte") for d in p.relative_to(src).parts[:-1])]
     jobs += [(Path("game/platform/ps2/gpu.c"), ps2), (Path("game/platform/ps2/settings_store.c"), ps2),
-             (Path("runtime/src/gpu.c"), gpu), (Path("runtime/src/gpu_raster.c"), gpu),
+             (Path("runtime/src/gpu.c"), gpu),
              (HOST / "flight.c", ps2), (HOST / "stubs.c", ["-I.", *ps2]),
              (HOST / "flight_renderer.c", ["-I.", *gpu])]
+    if (src / "runtime/src/gpu_raster.c").is_file():      # (until 24 December 2026: the PS1's GPU in C)
+        jobs.append((Path("runtime/src/gpu_raster.c"), gpu))
 
     def one(job):
         path, flags = job

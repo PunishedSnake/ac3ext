@@ -1,24 +1,16 @@
 /*
  * gpu.c - the renderer's front end: the picture's records and tables on
- * their way to the GS backend, PS1 VRAM as the game sees it (LoadImage and
- * its kin), the display's registers.
+ * their way to the GS backend (gs_backend.c), images between the game's
+ * memory and its texture store, the display's registers.
  *
- * Nothing here is the PS1's GPU any more: no command words but in the
- * packets that the menus' screens still write (draw_packet), no GP0/GP1
- * ports, no DMA. Records are ac3/gs_rec.h's, tables gpu/draw_tables.c's.
- *
- * What is drawn outside the GS's render targets goes to the software
- * rasteriser (gpu_raster.c) and into VRAM. Host builds can dump VRAM
- * (AC3_VRAM_DUMP=N) or the visible display area (AC3_SCREEN_DUMP=N) every N
- * frames.
+ * Records are ac3/gs_rec.h's, tables gpu/draw_tables.c's. The texture store
+ * is the PS1's VRAM by its coordinates (1024 x 512 texels of 16 bits): on
+ * the PS2 in GS memory (gs/gs_vram.c), in host tests an array here.
  */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "ac3/scratchpad.h"
-#if defined(AC3_CALLGRIND) && !defined(_EE)
-#include <valgrind/callgrind.h>
-#endif
 #include "ac3rt.h"
 #include "devices.h"
 #include "gpu_internal.h"
@@ -66,26 +58,12 @@ uint32_t display_index4(uint32_t tpage, uint32_t u, uint32_t v)
 {
     return (uint32_t)(vram_px((int)((tpage & 15) * 64 + (u >> 2)), (int)(((tpage >> 4) & 1) * 256 + v)) >> ((u & 3) * 4)) & 15u;
 }
-#if (defined(_EE) || defined(AC3_GS)) && !defined(AC3_SWRAST)
-#define AC3_GS 1
 #include "gs_backend.h"
-#else
-static inline void gsb_set_world_z(int on) { (void)on; }
-static inline void gsb_set_entry(int slot) { (void)slot; }
-static inline int gsb_world_z(void) { return 0; }
-static inline int gsb_mid_on(void) { return 0; }
-static inline void gsb_mid_world_done(void) {}
-static inline int gsb_mid_end(int between) { (void)between; return 0; }
-static inline void gsb_z_frame(void) {}
-typedef struct { uint32_t w[12]; uint16_t vz[4]; uint8_t frac[4]; uint16_t next; uint8_t fvalid; } __attribute__((aligned(64))) NativePoly;
-#endif
 
 #define VRAM_W 1024
 #define VRAM_H 512
 
 #ifndef AC3_VRAM_GS
-/* PS1 VRAM, all of it here (gpu_internal.h: the EE GS build keeps it in GS
- * memory instead) */
 uint16_t g_vram[VRAM_W * VRAM_H] __attribute__((aligned(64)));
 static void vram_read(int x, int y, int w, int h, uint16_t *dst, int stride)
 {
@@ -128,10 +106,9 @@ static uint32_t s_x0, s_y0, s_w, s_h, s_uy;
 
 /* per-frame statistics */
 static uint32_t s_frame, s_prims, s_uploads, s_fills;
-/* by the software rasteriser: polygons, rectangles, lines */
-uint32_t g_soft_draws[3];
-
-static uint16_t vram_get(uint32_t x, uint32_t y) { return vram_px((int)x, (int)y); }
+/* outside every render target: rectangles filled in the texture store, and
+ * what is not drawn there (nothing the game does; the first few are logged) */
+uint32_t g_outside[2];
 
 /* CPU -> VRAM transfers are stored in bands of whole rows through this. */
 #define LD_PIX 16384
@@ -145,80 +122,61 @@ void gpu_set_texpage(RasterState *rs, uint32_t tp)
     rs->tp_depth = (int)((tp >> 7) & 3);
 }
 
-#ifndef _EE
-static uint32_t s_fast_until = 0xFFFFFFFFu;     /* host: AC3_FAST_UNTIL=N skips drawing before frame N */
-static int fast_forward(void)
+static inline int sx11(uint32_t v) { return (int32_t)(v << 21) >> 21; }
+/* The last primitive hit no render target. The game clears places of the
+ * texture store with a plain rectangle; anything else has no business there. */
+static void draw_outside(const RasterState *rs, const GsRect *q)
 {
-    if (s_fast_until == 0xFFFFFFFFu) { const char *e = getenv("AC3_FAST_UNTIL"); s_fast_until = e ? (uint32_t)atoi(e) : 0; }
-    return s_frame < s_fast_until;
+    if (!q || (q->op & 6) || !q->w || !q->h) {
+        if (g_outside[1]++ < 8) rt_log("GPU: not drawn, outside every target: op %02X clip %d,%d..%d,%d\n", q ? q->op : 0, rs->clip_x0, rs->clip_y0, rs->clip_x1, rs->clip_y1);
+        return;
+    }
+    ++g_outside[0];
+    const int x = sx11(q->xy) + rs->off_x, y = sx11(q->xy >> 16) + rs->off_y;
+    const int x0 = x > rs->clip_x0 ? x : rs->clip_x0, x1 = x + q->w - 1 < rs->clip_x1 ? x + q->w - 1 : rs->clip_x1;
+    const int y0 = y > rs->clip_y0 ? y : rs->clip_y0, y1 = y + q->h - 1 < rs->clip_y1 ? y + q->h - 1 : rs->clip_y1;
+    if (x1 < x0 || y1 < y0) return;
+    const uint32_t c = q->rgb;
+    const uint16_t px = (uint16_t)((c >> 3 & 31) | (c >> 11 & 31) << 5 | (c >> 19 & 31) << 10 | (rs->mask_set ? 0x8000 : 0));
+    for (int i = 0; i <= x1 - x0; ++i) s_ld[i] = px;
+    vram_store(x0, y0, x1 - x0 + 1, y1 - y0 + 1, s_ld, 0);                /* (one row for all) */
 }
-#else
-static int fast_forward(void) { return 0; }
-#endif
 
-#ifdef AC3_GS
-/* In 24-bit display mode the screen comes from the EE copy: primitives whose
- * draw area overlaps the displayed VRAM region are rasterised there too. */
-static void gs_line(RasterState *rs, uint32_t c0, uint32_t xy0, uint32_t c1, uint32_t xy1, int gouraud, int semi)
+static void draw_line(const GsLine *l)
 {
-    RasterState keep = *rs;                             /* outside the targets (or 24-bit): on g_vram */
-    WALK_TRACE("line %06X %08X %06X %08X g%d s%d", (unsigned)(c0 & 0xFFFFFF), (unsigned)xy0, (unsigned)(gouraud ? c1 & 0xFFFFFF : c0 & 0xFFFFFF), (unsigned)xy1, gouraud, semi);
+    const int g = (l->op & 0x10) != 0, semi = (l->op & 0x02) != 0;
+    const uint32_t c0 = l->rgb[0] | (uint32_t)l->op << 24, c1 = g ? l->rgb[1] : c0;
+    WALK_TRACE("line %06X %08X %06X %08X g%d s%d", (unsigned)(c0 & 0xFFFFFF), (unsigned)l->xy[0], (unsigned)(c1 & 0xFFFFFF), (unsigned)l->xy[1], g, semi);
     g_gs_dropped = 0;
     gsb_set_mirrored((s_disp_mode & 0x10) != 0);
-    gsb_line(rs, c0, xy0, c1, xy1, gouraud, semi);
+    gsb_line(&s_rs, c0, l->xy[0], c1, l->xy[1], g, semi);
     gsb_set_mirrored(0);
-    if (g_gs_dropped) { ++g_soft_draws[2]; raster_line(&keep, c0, xy0, c1, xy1, gouraud, semi);
-        gsb_vram_written(keep.clip_x0, keep.clip_y0, keep.clip_x1 - keep.clip_x0 + 1, keep.clip_y1 - keep.clip_y0 + 1); }
+    if (g_gs_dropped) draw_outside(&s_rs, NULL);
+    s_prims++;
 }
-#define LINE gs_line
-#else
-#define LINE raster_line
-#endif
 
-/* A polygon or a rectangle: to the GS, or, outside its targets, to the
- * software rasteriser (which takes the PS1's command words). */
+/* a polygon or a rectangle */
 static inline void submit_shape(const GsRec *r)
 {
     const int poly = r->kind == GR_POLY;
-#ifdef AC3_GS
+    ++s_prims;
     if (!poly && r->rect.op == 0x60 && s_rs.off_x == 320 && s_rs.off_y == 256 && !s_rs.mask_check &&
         s_rs.clip_x0 == 320 && s_rs.clip_x1 == 335 && s_rs.clip_y0 == 256 && s_rs.clip_y1 == 319) {
         /* the terrain's palettes beyond the last band: one colour (sky_copy_strips) */
         int gsb_fog_flat(int x, int y, int w, int h, uint16_t px);
         const uint32_t c = r->rect.rgb;
         if (!(r->rect.xy & 0x07FF07FFu) &&
-            gsb_fog_flat(320, 256, r->rect.w, r->rect.h, (uint16_t)((c >> 3 & 31) | (c >> 11 & 31) << 5 | (c >> 19 & 31) << 10 | (s_rs.mask_set ? 0x8000 : 0)))) {
-            ++s_prims;
-            return;
-        }
+            gsb_fog_flat(320, 256, r->rect.w, r->rect.h, (uint16_t)((c >> 3 & 31) | (c >> 11 & 31) << 5 | (c >> 19 & 31) << 10 | (s_rs.mask_set ? 0x8000 : 0)))) return;
     }
-    RasterState keep = s_rs;
+    const RasterState keep = s_rs;
     g_gs_dropped = 0;
     gsb_set_mirrored((s_disp_mode & 0x10) != 0);
-    uint32_t tg = prof_now();
+    const uint32_t t0 = prof_now();
     if (poly) gsb_poly(&s_rs, &r->poly);
     else gsb_rect_rec(&s_rs, &r->rect);
-    prof_add(PROF_GSB, tg);
+    prof_add(PROF_GSB, t0);
     gsb_set_mirrored(0);
-    if (g_gs_dropped) {
-        ++g_soft_draws[!poly];
-        RasterState *rs = &keep;
-#else
-    {
-        RasterState *rs = &s_rs;
-#endif
-        uint32_t w[16];
-        if (poly) gs_poly_words(&r->poly, w);
-        else gs_rect_words(&r->rect, w);
-        uint32_t t0 = prof_now();
-        if (poly) raster_polygon(rs, w);
-        else raster_rect(rs, w);
-        prof_add(PROF_RASTER,t0);
-#ifdef AC3_GS
-        gsb_vram_written(keep.clip_x0, keep.clip_y0, keep.clip_x1 - keep.clip_x0 + 1, keep.clip_y1 - keep.clip_y0 + 1);
-#endif
-    }
-    ++s_prims;
+    if (g_gs_dropped) draw_outside(&keep, poly ? NULL : &r->rect);
 }
 
 static void fill_region(uint32_t color, uint32_t dst, uint32_t size)
@@ -230,9 +188,7 @@ static void fill_region(uint32_t color, uint32_t dst, uint32_t size)
     /* Whole 64x64 tiles inside a render target are filled on the GS only (gsb_fill):
      * clearing the frame no longer rewrites the EE copy of it (1.5 ms a clear). */
     uint16_t gs_only[8] = { 0 };
-#ifdef AC3_GS
     gsb_fill((int)x, (int)y, (int)w, (int)h, c & 0xFFFFFF, gs_only);
-#endif
     vram_fill((int)x, (int)y, (int)w, (int)h, px, gs_only);
     s_fills++;
 }
@@ -255,14 +211,12 @@ static void copy_region(uint32_t src, uint32_t dst, uint32_t size)
     }
 #endif
     int ee = 1;
-#ifdef AC3_GS
     { void gsb_note_fog_copy(int, int, int, int, int, int);
       gsb_note_fog_copy((int)sx, (int)sy, (int)dx, (int)dy, (int)w, (int)h); }
     { int gsb_fog_copy(int, int, int, int, int, int);                 /* (the terrain's palettes: noted, no pixel moves) */
       if (gsb_fog_copy((int)sx, (int)sy, (int)dx, (int)dy, (int)w, (int)h)) return; }
     { void gsb_note_copy_dest(int x, int y, int w, int h); gsb_note_copy_dest((int)dx, (int)dy, (int)w, (int)h); }
     ee = !gsb_copy((int)sx, (int)sy, (int)dx, (int)dy, (int)w, (int)h, (int)(s_mask_bits & 1));   /* GS-drawn source: EE copy stays stale */
-#endif
     if (ee) {
         /* through a buffer, in bands of rows (whole bands when the
          * rectangles do not overlap; a row at a time when they do) */
@@ -287,10 +241,8 @@ static void begin_image(int upload, uint32_t dest, uint32_t size)
     s_w = ((size - 1) & 0x3FF) + 1; s_h = (((size >> 16) - 1) & 0x1FF) + 1;
     s_uy = 0;
     if (upload) s_uploads++;
-#ifdef AC3_GS
     if (upload) gsb_note_image((int)s_x0, (int)s_y0, (int)s_w, (int)s_h);   /* (the image cache's registry) */
     else gsb_sync_ee((int)s_x0, (int)s_y0, (int)s_w, (int)s_h);
-#endif
 }
 
 static inline void apply_draw_state(GsDrawState state)
@@ -300,9 +252,7 @@ static inline void apply_draw_state(GsDrawState state)
             s_texpage = state.value & 0x3FFF;
             gpu_set_texpage(&s_rs, s_texpage);
             s_rs.flip_x = (state.value >> 12) & 1; s_rs.flip_y = (state.value >> 13) & 1;
-#ifdef AC3_GS
             gsb_set_dither((int)((state.value >> 9) & 1));
-#endif
             break;
         case GS_DRAW_WINDOW:
             s_tex_window = state.value & 0xFFFFF;
@@ -325,9 +275,7 @@ void gpu_display_on(int on) { s_disp_off = !on; }
 void gpu_display_start(uint32_t x, uint32_t y)
 {
     s_disp_start = (x & 0x3FF) | (y & 0x1FF) << 10;
-#ifdef AC3_GS
     if (!(s_disp_mode & 0x10)) gsb_display_start(s_disp_start);
-#endif
 }
 /* mode: bits 0-1 the width (256, 320, 512, 640), 0x40: 368; 0x24 480 lines
  * interlaced; 0x10 24-bit pixels */
@@ -335,9 +283,7 @@ void gpu_display_mode(uint32_t mode)
 {
     if (s_disp_mode != (mode & 0xFF)) rt_log("gpu: display mode %02X\n", (unsigned)(mode & 0xFF));
     s_disp_mode = mode & 0xFF;
-#ifdef AC3_GS
     gsb_set_depth24((s_disp_mode & 0x10) != 0);
-#endif
 }
 
 /* ---- images between guest RAM and VRAM ---- */
@@ -392,8 +338,7 @@ static void clear_image(uint32_t xy, uint32_t wh, uint32_t rgb)
     } else {
         const GsRec r = { .kind = GR_RECT, .rect = { .op = 0x60, .rgb = rgb, .xy = xy,
             .w = wh & 1023u, .h = (wh >> 16) & 511u } };
-        if (fast_forward()) ++s_prims;
-        else submit_shape(&r);
+        submit_shape(&r);
         apply_draw_state((GsDrawState){GS_DRAW_MIN, tl});
         apply_draw_state((GsDrawState){GS_DRAW_MAX, br});
         apply_draw_state((GsDrawState){GS_DRAW_OFFSET, off});
@@ -430,15 +375,14 @@ void gpu_draw_env(const GsDrawEnv *e)
     if (!((e->x | e->w) & 63)) { fill_region(e->rgb, (uint32_t)e->y << 16 | (uint32_t)e->x, size); return; }
     const GsRec r = { .kind = GR_RECT, .rect = { .op = 0x60, .rgb = e->rgb,
         .xy = ((uint32_t)(e->x - e->off_x) & 0xFFFFu) | (uint32_t)(e->y - e->off_y) << 16, .w = (uint16_t)e->w, .h = (uint16_t)e->h } };
-    if (fast_forward()) ++s_prims;
-    else submit_shape(&r);
+    submit_shape(&r);
 }
 
 #include "gpu/draw_tables.c"
 static void draw_records(uint32_t start, uint32_t count);
 #include "gpu/gpu_hooks.c"
 
-#if defined(AC3_TEST_SCRIPT) && defined(AC3_GS)
+#ifdef AC3_SCRIPTED
 /* Test builds: VRAMDUMP.TXT in the game folder lists fields ("6600" per
  * line); the VRAM is written after the first list drawn at or past each. */
 void gsb_debug_dump_vram(unsigned n);
@@ -457,9 +401,14 @@ static void debug_vram_dumps(void)
     if (next < n && psx_field_count() >= at[next] && (!debug_dump_ready || debug_dump_ready() || ++waited > 4)) {
         waited = 0;
         WALK_TRACE("# the dump (field %u)", (unsigned)psx_field_count());
+#ifdef AC3_PROFILE_GEN
+        void profile_write(unsigned n);                               /* (platform/ps2/profile.c) */
+        profile_write(at[next]);
+#else
         gsb_debug_dump_vram(at[next]);
         extern void debug_dump_ram(unsigned) __attribute__((weak));   /* (game/platform/ps2/pad.c: guest RAM, for asset work) */
         if (debug_dump_ram) debug_dump_ram(at[next]);
+#endif
         next++;
     }
 }
@@ -492,33 +441,22 @@ static void draw_dots(const GsDots *d)
     }
 }
 
-static void draw_line(const GsLine *l)
-{
-    const int g = (l->op & 0x10) != 0, semi = (l->op & 0x02) != 0;
-    const uint32_t c0 = l->rgb[0] | (uint32_t)l->op << 24;
-    LINE(&s_rs, c0, l->xy[0], g ? l->rgb[1] : c0, l->xy[1], g, semi);
-    s_prims++;
-}
-
 static void draw_record(const GsRec *r)
 {
     switch (r->kind) {
     case GR_STATE: apply_draw_state(r->state); return;
     case GR_FILL: case GR_COPY: case GR_UPLOAD: draw_transfer(r); return;
     }
-    if (fast_forward()) { s_prims++; return; }
     switch (r->kind) {
     case GR_DOTS: draw_dots(&r->dots); return;
     case GR_LINE: draw_line(&r->line); return;
     case GR_WORLD_QUAD:
-#ifdef AC3_GS
         {
             void gsb_world_quad(RasterState *rs, const GsWorldQuad *q);
             gsb_set_mirrored((s_disp_mode & 0x10) != 0);
             gsb_world_quad(&s_rs, &r->quad);
             gsb_set_mirrored(0);
         }
-#endif
         s_prims++;
         return;
     default: submit_shape(r); return;
@@ -528,53 +466,6 @@ static void draw_records(uint32_t start, uint32_t count)
 {
     for (const GsRec *r = &s_gr[start], *end = r + count; r < end; ++r) draw_record(r);
 }
-
-#ifndef _EE
-static void dump_screen(uint32_t frame)
-{
-    static const int widths[4] = { 256, 320, 512, 640 };
-    int w = (s_disp_mode & 0x40) ? 368 : widths[s_disp_mode & 3];
-    int h = (s_disp_mode & 0x24) == 0x24 ? 480 : 240;
-    int x0 = (int)(s_disp_start & 0x3FF), y0 = (int)((s_disp_start >> 10) & 0x1FF);
-    char name[64];
-    snprintf(name, sizeof name, "screen_%05" PRIu32 ".ppm", frame);
-    FILE *f = fopen(name, "wb");
-    if (!f) return;
-    fprintf(f, "P6\n%d %d\n255\n", w, h);
-    int depth24 = (s_disp_mode & 0x10) != 0;              /* 24-bit display (FMVs) */
-    for (int y = 0; y < h; y++)
-        for (int x = 0; x < w; x++) {
-            uint8_t rgb[3];
-            if (depth24) {
-                for (int k = 0; k < 3; k++) {             /* byte (3x+k) of the row, halfword-packed */
-                    int byte = x * 3 + k;
-                    uint16_t hw = vram_get((uint32_t)(x0 + byte / 2), (uint32_t)(y0 + y));
-                    rgb[k] = (uint8_t)(byte & 1 ? hw >> 8 : hw);
-                }
-            } else {
-                uint16_t p = vram_get((uint32_t)(x0 + x), (uint32_t)(y0 + y));
-                rgb[0] = (uint8_t)((p & 31) << 3); rgb[1] = (uint8_t)(((p >> 5) & 31) << 3); rgb[2] = (uint8_t)(((p >> 10) & 31) << 3);
-            }
-            fwrite(rgb, 1, 3, f);
-        }
-    fclose(f);
-}
-
-static void dump_vram(uint32_t frame)
-{
-    char name[64];
-    snprintf(name, sizeof name, "vram_%05" PRIu32 ".ppm", frame);
-    FILE *f = fopen(name, "wb");
-    if (!f) return;
-    fprintf(f, "P6\n%d %d\n255\n", VRAM_W, VRAM_H);
-    for (int i = 0; i < VRAM_W * VRAM_H; i++) {
-        uint16_t p = g_vram[i];
-        uint8_t rgb[3] = { (uint8_t)((p & 31) << 3), (uint8_t)(((p >> 5) & 31) << 3), (uint8_t)(((p >> 10) & 31) << 3) };
-        fwrite(rgb, 1, 3, f);
-    }
-    fclose(f);
-}
-#endif
 
 void gpu_vblank(void)
 {
@@ -590,25 +481,6 @@ void gpu_vblank(void)
                    s_frame, s_prims, s_uploads, s_fills, mdec, s_disp_off ? "off" : "on",
                    s_disp_start & 0x3FF, (s_disp_start >> 10) & 0x1FF);
     }
-#ifndef _EE
-    static int every = -1;
-    if (every < 0) { const char *e = getenv("AC3_VRAM_DUMP"); every = e ? atoi(e) : 0; }
-    if (every > 0 && s_frame % (uint32_t)every == 0) dump_vram(s_frame);
-    { static int ram_at = -1;
-      if (ram_at < 0) { const char *e = getenv("AC3_RAM_DUMP"); ram_at = e ? atoi(e) : 0; }
-      if (ram_at && s_frame == (uint32_t)ram_at) { FILE *f = fopen("ram.bin", "wb"); if (f) { fwrite(g_ram, 1, 0x200000, f); fclose(f); } } }
-    static int severy = -1;
-    if (severy < 0) { const char *e = getenv("AC3_SCREEN_DUMP"); severy = e ? atoi(e) : 0; }
-    if (severy > 0 && s_frame % (uint32_t)severy == 0 && !s_disp_off) dump_screen(s_frame);
-#endif
-#if defined(AC3_CALLGRIND) && !defined(_EE)
-    {   /* host profiling: collect only frames [AC3_CG_FROM, AC3_CG_TO), then exit */
-        static int from = -1, to;
-        if (from < 0) { const char *e = getenv("AC3_CG_FROM"); from = e ? atoi(e) : 0; e = getenv("AC3_CG_TO"); to = e ? atoi(e) : 0; }
-        if (from && s_frame == (uint32_t)from) { CALLGRIND_ZERO_STATS; CALLGRIND_START_INSTRUMENTATION; }
-        if (to && s_frame == (uint32_t)to) { CALLGRIND_STOP_INSTRUMENTATION; exit(0); }
-    }
-#endif
     display_present(s_disp_start, s_disp_mode, s_disp_off);
     prof_frame();
     s_prims = s_uploads = s_fills = 0;

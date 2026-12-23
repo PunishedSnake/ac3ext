@@ -10,9 +10,8 @@
  *     to (drawing context 2). What the CPU puts into a framebuffer (uploads,
  *     copies, fills) is scaled into the target through a staging area. A
  *     target covers its framebuffer down to the next 256-line edge (the game
- *     draws the radar map in the rows under the shown ones). A primitive
- *     outside every target (the radar's 16x64 composition area) is drawn by
- *     the software rasterizer on cached tiles and sent into the image.
+ *     draws the radar map in the rows under the shown ones). Outside every
+ *     target there is only clearing (gpu.c, draw_outside).
  *   - the PS1 VRAM image: the texture area (x 320..1023) as CT16, the truth
  *     there; every palette is read from it (CSM2),
  *   - the Z buffer of the 3D world,

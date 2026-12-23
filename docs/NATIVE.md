@@ -25,6 +25,9 @@ own tiles. With it went the notes that found a corner's fraction and depth by
 its pixel, the EE's way of cutting the near ground up, its terrain batches,
 and the settings that chose them (DEPTH BUFFER, TEXTURES, TERRAIN DRAW).
 
+The PS1's GPU went in steps on 22 and 23 December (packets, ordering tables,
+the command parser) and with the software rasteriser on the 24th.
+
 The last rows are interfaces, not emulated chips.
 
 ## Plan: native C game based on AC3-decomp

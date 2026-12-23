@@ -25,11 +25,11 @@ void prof_frame(void)
     if (s_frames) s_total += (uint32_t)(now - s_frame_start);
     s_frame_start = now;
     if (++s_frames % 60 || !s_total) return;
-    const uint64_t other = s_total - s_acc[PROF_RASTER] - s_acc[PROF_PRESENT] - s_acc[PROF_VSYNC_WAIT]
+    const uint64_t other = s_total - s_acc[PROF_PRESENT] - s_acc[PROF_VSYNC_WAIT]
                          - s_acc[PROF_MDEC] - s_acc[PROF_UPLOAD] - s_acc[PROF_GSB] - s_acc[PROF_SPU];
     #define MS(i) ((unsigned)(s_acc[i] / TICKS_PER_MS))
-    rt_log("prof: 60 frames in %u ms | game %u raster %u present %u vsync-wait %u mdec %u upload %u gs-build %u spu %u (ms) | per frame: %lu GS tile readbacks\n",
-           (unsigned)(s_total / TICKS_PER_MS), (unsigned)(other / TICKS_PER_MS), MS(PROF_RASTER), MS(PROF_PRESENT), MS(PROF_VSYNC_WAIT),
+    rt_log("prof: 60 frames in %u ms | game %u present %u vsync-wait %u mdec %u upload %u gs-build %u spu %u (ms) | per frame: %lu GS tile readbacks\n",
+           (unsigned)(s_total / TICKS_PER_MS), (unsigned)(other / TICKS_PER_MS), MS(PROF_PRESENT), MS(PROF_VSYNC_WAIT),
            MS(PROF_MDEC), MS(PROF_UPLOAD), MS(PROF_GSB), MS(PROF_SPU), (unsigned long)(g_gs_readbacks / 60));
     #undef MS
 #ifdef AC3_TEST_SCRIPT

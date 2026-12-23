@@ -38,7 +38,7 @@ void psx_pad_actuators(int port, u8 *small, u8 *big);   /* platform/machine.c */
 /* logic/settings.h: pressure of a PS1-order button on port 1 */
 u32 platform_button_pressure(u32 ps1_bit)
 {
-#ifdef AC3_TEST_SCRIPT
+#ifdef AC3_SCRIPTED
     { extern u8 g_test_press; return g_test_press; }   /* (the script's pressure column) */
 #endif
     static const u16 bit[12] = { PAD_RIGHT, PAD_LEFT, PAD_UP, PAD_DOWN, PAD_TRIANGLE, PAD_CIRCLE,
@@ -151,7 +151,7 @@ static void read_port(int port, struct psx_pad *out)
 /* The platform's poll_input hook. Port 1 stays "connected" as a DualShock
  * when nothing answers, as on the PS1 model, so the game does not stop on a
  * controller warning while a USB pad adapter starts up. */
-#ifdef AC3_TEST_SCRIPT
+#ifdef AC3_SCRIPTED
 /* Test builds (make -f Makefile.native TEST_SCRIPT=1): the same input as the
  * host check, so a PCSX2 run follows the verified path to mission 1:
  * Start through the intro and title, Circle to confirm, then Start+Circle
@@ -213,7 +213,7 @@ static u16 test_buttons(u32 field)
 }
 #endif
 
-#ifdef AC3_TEST_SCRIPT
+#ifdef AC3_SCRIPTED
 /* STARTPOS.TXT in the game folder: "x y z" in world units (a tile is
  * 2048, the map's centre 0; y down) where missions start the player, so a
  * scripted flight can reach any part of a map (mission_init.c). Returns
@@ -247,7 +247,7 @@ void ps2_pad_poll(u32 field, struct psx_pad pads[2])
     if (pads[0].connected) seen = 1, lost_at = 0;
     else if (seen) {
         if (!lost_at) lost_at = field ? field : 1;
-#ifndef AC3_TEST_SCRIPT
+#ifndef AC3_SCRIPTED
         if (field - lost_at >= 60) return;
 #endif
     }
@@ -257,14 +257,14 @@ void ps2_pad_poll(u32 field, struct psx_pad pads[2])
         pads[0].buttons = 0;
         pads[0].lx = pads[0].ly = pads[0].rx = pads[0].ry = 0x80;
     }
-#ifdef AC3_TEST_SCRIPT
+#ifdef AC3_SCRIPTED
     pads[0].buttons = test_buttons(field);
     g_test_press = s_test_press;
     if (s_test_ly != 0x80 || s_test_lx != 0x80) { pads[0].ly = pads[0].ry = s_test_ly; pads[0].lx = s_test_lx; pads[0].type = 0x73; }
 #endif
 }
 
-#ifdef AC3_TEST_SCRIPT
+#ifdef AC3_SCRIPTED
 /* Test builds, with each VRAM dump (VRAMDUMP.TXT): the guest's 2 MB of RAM
  * as RAM_<field>.BIN, for working out the game's data formats offline
  * (tools/assets/). Game data: stays on the user's side. */

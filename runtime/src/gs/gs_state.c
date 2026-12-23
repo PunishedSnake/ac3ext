@@ -12,7 +12,7 @@
 typedef struct { int textured, raw, semi, gouraud, dither_ok; int tpx, tpy, depth, clutx, cluty; } PrimState;
 
 static int s_mirrored;
-int g_gs_dropped;                    /* the last primitive hit no target: gpu.c rasterizes it */
+int g_gs_dropped;                    /* the last primitive hit no target (gpu.c, draw_outside) */
 void gsb_set_mirrored(int on) { s_mirrored = on; }
 
 /* 24-bit screens: gpu.c draws in software (the VRAM store) what lands on the

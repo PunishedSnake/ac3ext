@@ -1,12 +1,13 @@
 /* host_gs/flight_renderer.c - the GS backend for flight.c */
+#define display_present display_present_waiting      /* (ours is below) */
 #include "runtime/src/gs_backend.c"
+#undef display_present
 
 int host_gs_start(void)
 {
     g_far_mmi_tags = 0;                      /* (its C) */
     return gsb_init();
 }
-int display_paces(void) { return 1; }
 void display_present(uint32_t start, uint32_t mode, int off)
 {
     s_vsyncs = s_due + 1;                    /* (no field to wait for) */

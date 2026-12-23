@@ -108,13 +108,13 @@ rule (40 cycles a miss); not measured on a console.
 | N4 | **The HUD as a packet that stays**, patched where a number or a needle moved | **Done** in another way (986084d): records, no templates and no packets |  up to 0.7 / 0.6 | their parsing and drawing now; also the last PS1 packets of a flight |
 | N5 | **Which voices still sound: asked of the SPU2** (its ENVX and ENDX, sent to the EE by a small IOP module) and not computed. **Done** (`runtime/iop`, `spu2.c`); the EE no longer waits for the sound chip at all in a flight | the chip has the answer | 0.4 | `dev_spu_pump` follows every envelope by the sample |
 | N6 | **60 pictures from 30: the world drawn once a tick, the picture between made of the last one**, turned to the new camera on a grid of textured triangles; aircraft, effects and HUD drawn fresh on top | LucasArts' 30 to 60 [31], headsets' reprojection | the world's share of every second picture, some 8 ms | **Done** (FRAME RATE 60, off by default; `gs_between.c`, `between_view.h`): 640x480 targets and a 16-bit Z buffer leave room for the third one. Two maps instead of a grid: what is above the horizon turns, the ground below it is a plane. Canyon walls are neither and are a pixel or two off for a field; the screen's edge repeats its last pixel |
-| N7 | The other VU1 loops overlapped by `tools/vu_loop.py`, or by a solver that proves the shortest schedule [32] | modulo scheduling | VU1 only | cliffs and far land are at the limit (36 of 36, 51 of 51 upper operations). Near and far tiles take 275 cycles for 164, the PS1 terrain 119 for 83, polygons 51 for 30 |
-| N8 | Explosions into a target of half the size | GPU Gems 3 [33] | GS only | unknown until a console says that the GS is the limit there |
+| N7 | The other VU1 loops overlapped by `tools/vu_loop.py`, or by a solver that proves the shortest schedule [32] | modulo scheduling | VU1 only | **Not needed.** Cliffs and far land are at the limit (36 of 36, 51 of 51 upper operations). Near and far tiles take 275 cycles for 164: with the city's 2,150 quads 2.0 ms a picture, 1.2 at best, while the EE works for 11 on the same picture and nothing waits for VU1. (The PS1 terrain's loop went with its program.) |
+| N8 | Explosions into a target of half the size | GPU Gems 3 [33] | GS only | **Not needed.** All translucent polygons of a picture together cover 0.2 screens on average and 1.5 in the worst of 5,400 pictures (from 90 places in the missions, explosions among them): 0.4 ms for the GS, of which half size would save 0.3 and cost sharp edges and a depth buffer of its own |
 
 Order: N1, then N2 (new traces, a smaller program), N4 and N5 (each also
 takes a piece of the PS1 away), N3. N6 when a tick and two pictures do not fit
-33 ms, N7 and N8 when the log's `packet queue waits` say that VU1 or the GS
-is what the EE waits for.
+33 ms, N7 and N8 only if a console's log says otherwise (`packet queue
+waits`: many of them, and VU1 or the GS is what the EE waits for).
 
 **N1 in detail.** SPEED_AUDIT.md left this idea aside: 0.9 ms, and a stray
 pointer would stop the machine. Both were judged too quickly. The test is in

@@ -30,9 +30,7 @@ static uint16_t *dl_table_polys(uint32_t node)
 static void dl_draw_polys(NativePool *pl, uint16_t *polys)
 {
     if (!*polys || !pl) return;
-#ifdef AC3_GS
     gsb_native_polys(&s_rs, pl->p, *polys, pl->done);
-#endif
     *polys = 0;
 }
 static void dl_draw_table(NativePool *pl, uint32_t t, uint32_t from);
@@ -201,7 +199,7 @@ void gpu_draw_table(uint32_t addr)
     over_end();
     /* everything linked is drawn: room for what the same picture draws next (a film's own table) */
     if (!s_dl.live) { s_dl.n = 0; gr_drop(0); }
-#if defined(AC3_TEST_SCRIPT) && defined(AC3_GS)
+#ifdef AC3_SCRIPTED
     debug_vram_dumps();
 #endif
 }

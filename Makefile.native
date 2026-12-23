@@ -18,7 +18,7 @@ GSKIT   ?= $(PS2DEV)/gsKit
 GAME_SRCS = $(filter-out game/platform/ps2/%,$(shell find game -name '*.c' | sort)) \
             $(wildcard game/platform/ps2/*.c)
 # The PS2's device layer (GPU -> GS, storage, IOP).
-RT_REUSE  = gpu gpu_raster gs_backend display storage iop prof
+RT_REUSE  = gpu gs_backend storage iop prof
 RT_SRCS   = $(addprefix runtime/src/,$(addsuffix .c,$(RT_REUSE)))
 
 GAME_OBJS = $(patsubst %.c,$(BUILD)/%.o,$(GAME_SRCS))
@@ -70,7 +70,23 @@ endif
 # TEST_SCRIPT=1: scripted pad input (game/platform/ps2/pad.c) for unattended runs.
 TEST_SCRIPT ?= 0
 ifeq ($(TEST_SCRIPT),1)
-EE_CFLAGS += -DAC3_TEST_SCRIPT
+EE_CFLAGS += -DAC3_TEST_SCRIPT -DAC3_SCRIPTED
+endif
+# PROFILE=use (the default): GCC is told how often each block runs
+# (game/platform/ps2/profile, made by tools/profile.py): what flights never
+# run goes out of the way of what they do, into sections of its own.
+# PROFILE=gen: the build that counts; 0: neither. docs/BUILDING.md.
+PROFILE ?= use
+PROFILE_DIR = game/platform/ps2/profile
+ifeq ($(PROFILE),gen)
+EE_CFLAGS += -DAC3_SCRIPTED -DAC3_PROFILE_GEN -fprofile-generate -fprofile-info-section -G0
+EE_LIBS   += -lgcov
+endif
+ifeq ($(PROFILE)$(wildcard $(PROFILE_DIR)/made),use$(PROFILE_DIR)/made)
+EE_CFLAGS += -fprofile-use -fprofile-partial-training
+PROFILE_MADE := $(shell cat $(PROFILE_DIR)/made)
+# (GCC looks for a source's counts beside its object)
+COUNTS = @cp $(PROFILE_DIR)/$(<:.c=.gcda) $(@:.o=.gcda) 2>/dev/null || rm -f $(@:.o=.gcda)
 endif
 # MEM_STRAYS=1: every access to the game's memory tested, and those outside it
 # logged with their caller (core/mem.h). For finding them; slow.
@@ -113,16 +129,17 @@ $(ELF): $(EE_BIN)
 # Rebuild everything when the switches change (TEST_SCRIPT, PROF_NATIVE, ...):
 # objects built with different flags must never be linked together.
 FLAGS_STAMP = $(BUILD)/.cflags
-$(shell mkdir -p $(BUILD); echo '$(EE_CFLAGS)' | cmp -s - $(FLAGS_STAMP) || echo '$(EE_CFLAGS)' > $(FLAGS_STAMP))
+$(shell mkdir -p $(BUILD); echo '$(EE_CFLAGS) $(PROFILE_MADE)' | cmp -s - $(FLAGS_STAMP) || echo '$(EE_CFLAGS) $(PROFILE_MADE)' > $(FLAGS_STAMP))
 
 $(BUILD)/game/%.o: game/%.c $(FLAGS_STAMP)
 	@mkdir -p $(dir $@)
+	$(COUNTS)
 	$(EE_CC) $(EE_CFLAGS) $(EE_INCS) -MMD -MP -w -c $< -o $@
 
-# display_init is also a game function: the runtime's is renamed here.
 $(BUILD)/runtime/src/%.o: runtime/src/%.c $(FLAGS_STAMP)
 	@mkdir -p $(dir $@)
-	$(EE_CC) $(EE_CFLAGS) $(EE_INCS) -MMD -MP -Ddisplay_init=rt_display_init -w -c $< -o $@
+	$(COUNTS)
+	$(EE_CC) $(EE_CFLAGS) $(EE_INCS) -MMD -MP -w -c $< -o $@
 
 -include $(EE_OBJS:.o=.d)
 

@@ -2,10 +2,8 @@
  * platform/ps2/glue.c - what the runtime's GPU, GS and storage code expect
  * from their host, provided for the native game.
  *
- * The runtime files the native build reuses (runtime/src: gpu, gpu_raster,
- * gs_backend, display, audio_out, storage, iop) were written for the
- * recompiler; here the guest RAM they read display lists from is the native
- * game's RAM (g_ram, which g_mem_ram points at), and there is no guest CPU.
+ * The renderer and the device files (runtime/src: gpu, gs_backend, storage,
+ * iop) know the game's memory as g_ram, which g_mem_ram points at.
  */
 #include "core/mem.h"
 

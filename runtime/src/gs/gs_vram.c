@@ -13,16 +13,14 @@
  *   - 24-bit screens (movies): two CT24 frames (mov_put below).
  *
  * The EE keeps a cache of 64x64 tiles (VT_N, 8 KB each) for what the CPU
- * side reads: texture pages for the texture cache, the software draws (the
- * radar's work area), StoreImage, copies, the far mesh's texel colours. A
+ * side reads: texture pages for the texture cache, StoreImage, copies, the
+ * far mesh's texel colours. A
  * tile not cached is fetched from the image or from the target over it (a
  * GS -> EE transfer: the stream drains first); writes go to cached tiles
  * too, so a cached tile never goes stale except where the GS draws, which
  * the tile flags say (s_tile_gs: read back from the target first). A
  * framebuffer tile no target holds (before the first frame is shown) stays
- * in the cache, pinned. The software rasteriser changes cached tiles on the
- * EE (dirty); gpu.c calls gsb_vram_written after each such primitive, which
- * sends them into the image.
+ * in the cache, pinned.
  *
  * Compiled as part of gs_backend.c; not built on its own.
  */
@@ -32,7 +30,6 @@
 static uint16_t s_vt[VT_N][64 * 64] __attribute__((aligned(64)));
 static int8_t   s_vt_tile[VT_N];               /* slot -> tile, -1 free */
 static uint32_t s_vt_use[VT_N], s_vt_clock;
-static uint8_t  s_vt_dirty[VT_N];              /* image tile changed on the EE, not yet in the image */
 static uint8_t  s_vt_pin[VT_N];                /* framebuffer tile with nothing behind it: only here */
 static int      s_img_ready, s_movie;
 static uint32_t s_img_from_target;
@@ -94,13 +91,6 @@ static void img_put(int x, int y, int w, int h, const uint16_t *src, int stride)
 
 static inline int img_put_ok(int x, int w, int h) { return !(x & 3) && !(w & 3) && !((w * h) & 7); }
 
-static void vt_send(int s)
-{
-    const int t = s_vt_tile[s];
-    img_put((t & 15) * 64, (t >> 4) * 64, 64, 64, s_vt[s], 64);
-    s_vt_dirty[s] = 0;
-}
-
 static int vt_slot_for(int t)
 {
     int best = -1;
@@ -113,13 +103,9 @@ static int vt_slot_for(int t)
         for (int s = 0; s < VT_N; s++) if (best < 0 || s_vt_use[s] < s_vt_use[best]) best = s;
         s_vt_lost++;
     }
-    if (s_vt_tile[best] >= 0) {
-        if (s_vt_dirty[best]) vt_send(best);
-        s_vt_of[s_vt_tile[best]] = 0;
-    }
+    if (s_vt_tile[best] >= 0) s_vt_of[s_vt_tile[best]] = 0;
     s_vt_tile[best] = (int8_t)t;
     s_vt_of[t] = (int8_t)(best + 1);
-    s_vt_dirty[best] = 0;
     s_vt_pin[best] = 0;
     s_vt_use[best] = ++s_vt_clock;
     return best;
@@ -189,19 +175,6 @@ uint16_t vram_px(int x, int y)
     if (t == FP_TILE && s_fr_any && x < FP_X + 16 && s_fr[y - FP_Y]) return fogpal_colours(y - FP_Y)[x - FP_X];
     if (!s_vt_of[t] && !img_tile(t) && !fb_backed(t)) return 0;
     return vt_tile(t)[(y & 63) * 64 + (x & 63)];
-}
-
-/* A pixel the EE changes (software draws); gsb_vram_written afterwards. */
-uint16_t *vram_px_w(int x, int y)
-{
-    x &= 1023; y &= 511;
-    const int t = (y >> 6) * 16 + (x >> 6);
-    if (t == FP_TILE && s_fr_any && x < FP_X + 16) fogpal_real(y - FP_Y, y - FP_Y);
-    uint16_t *p = vt_tile(t);
-    const int s = s_vt_of[t] - 1;
-    if (img_tile(t)) s_vt_dirty[s] = 1;
-    else if (!fb_backed(t)) s_vt_pin[s] = 1;
-    return &p[(y & 63) * 64 + (x & 63)];
 }
 
 /* A rectangle (wrapping) into dst. */
@@ -386,22 +359,6 @@ void vram_fill(int x, int y, int w, int h, uint16_t px, const uint16_t gs_only[8
                 vs_put_piece(x0, y0, x1 - x0, y1 - y0, row, 0);
             }
     }
-}
-
-static void vt_flush(void)
-{
-    for (int s = 0; s < VT_N; s++)
-        if (s_vt_dirty[s]) vt_send(s);
-}
-
-/* Software draws changed cached tiles in (x, y, w, h): into the image. */
-void gsb_vram_written(int x, int y, int w, int h)
-{
-    if (s_fp_known && w > 0 && h > 0) {               /* (the rows themselves: vram_px_w) */
-        const uint32_t sets = fogpal_sets(x & 1023, y & 511, w, h) & s_fp_known;
-        if (sets) fogpal_drop(sets);
-    }
-    vt_flush();
 }
 
 /* A palette at (x, y), n entries, from the image: TEXCLUT (CSM2) into
@@ -594,7 +551,7 @@ static void vram_store_check(void)
     if (frame & 1) return;
     for (int k = 0; k < VT_N; k++) {
         const int s = (int)(next++ % VT_N);
-        if (s_vt_tile[s] < 0 || s_vt_dirty[s] || !img_tile(s_vt_tile[s])) continue;
+        if (s_vt_tile[s] < 0 || !img_tile(s_vt_tile[s])) continue;
         const int t = s_vt_tile[s];
         if (s_tile_gs[t]) continue;
         const uint16_t *img = gs_read_raw(GS_SET_BITBLTBUF(IMG_BLK, IMG_FBW, GS_PSM_16, 0, 0, 0), (t & 15) * 64 - IMG_X0, (t >> 4) * 64, 64, 64);
@@ -616,8 +573,4 @@ static void vram_store_check(void)
 static void vram_store_check(void) {}
 #endif
 
-static void vram_image_frame(void)
-{
-    vt_flush();
-    vram_store_check();
-}
+static void vram_image_frame(void) { vram_store_check(); }

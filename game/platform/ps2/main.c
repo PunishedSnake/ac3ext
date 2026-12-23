@@ -41,7 +41,7 @@ void iop_init(void);
 const char *storage_init(const char *override, const char *boot);
 int storage_read_only(void);   /* the game files are on a disc */
 FILE *storage_open_mode(const char *name, const char *mode);
-int rt_display_init(void);   /* runtime/src/display.c, renamed in this build */
+int gsb_init(void);           /* runtime/src/gs_backend.c */
 void rt_log(const char *fmt, ...);
 void rt_fatal(const char *fmt, ...);
 
@@ -275,9 +275,9 @@ static void on_field(void)
                hw_stats.palette_moves, hw_stats.page_hits, hw_stats.page_misses);
         extern u32 g_model_lit, g_model_lit_kept;
         rt_log("model normals cumulative lit %u found lit %u\n", g_model_lit, g_model_lit_kept);
-        extern uint32_t g_soft_draws[3], g_image_calls[4], g_transfer_lost;
-        rt_log("render cumulative software polygon/rect/line %u/%u/%u image load/store/move/clear/lost %u/%u/%u/%u/%u\n",
-               g_soft_draws[0], g_soft_draws[1], g_soft_draws[2], g_image_calls[0], g_image_calls[1], g_image_calls[2], g_image_calls[3], g_transfer_lost);
+        extern uint32_t g_outside[2], g_image_calls[4], g_transfer_lost;
+        rt_log("render cumulative outside filled/lost %u/%u image load/store/move/clear/lost %u/%u/%u/%u/%u\n",
+               g_outside[0], g_outside[1], g_image_calls[0], g_image_calls[1], g_image_calls[2], g_image_calls[3], g_transfer_lost);
         report_flight("submit", &hw_stats.submit);
         report_flight("active submit", &hw_stats.active);
         report_flight("submit blank wait", &hw_stats.idle);
@@ -356,7 +356,7 @@ int main(int argc, char **argv)
     { int memory_selftest(void), guest_map_selftest(void); memory_selftest(); g_mem_ram = g_ram; g_mem_scratch = EE_SCRATCHPAD; guest_map_selftest(); }
 #endif
     settings_load();    /* Re-Sublimation settings (also in the game's OPTIONS) */
-    rt_display_init();
+    gsb_init();
     if (!language_start())   /* language menu (if several are installed); opens the disc */
         rt_fatal("could not open DISC1.BIN or the language's LANG/*.DLT (run tools/resub_build.py)\n");
     spu2_init();   /* all sound: libsd + sdrdrv, voices and CD stream on SPU2 */

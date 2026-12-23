@@ -5,12 +5,10 @@
  * limits: full lists are counted, never written past. And the rest of the
  * front end: records of the drawing state, images between guest RAM and VRAM
  * pixel by pixel.
- * Built by ps2_runtime_regression.py with gpu_raster.c, draw_records.c,
- * core/mem.c and platform/ps2/gpu.c. */
+ * Built by ps2_runtime_regression.py with core/mem.c and platform/ps2/gpu.c. */
 #include <assert.h>
 #define AC3_GS 1
 #include "../../runtime/src/gpu.c"
-#define display_init game_display_init   /* (the game's own of that name) */
 #include "logic/draw.h"
 #include "platform/machine.h"
 #include "platform/ps2/hardware_stats.h"
@@ -52,7 +50,6 @@ void gsb_post_world(void) { ev(0x5000003u); }
 void gsb_acquire_picture(uint32_t bit) { (void)bit; }
 void gsb_set_mirrored(int v) { (void)v; }
 void gsb_set_dither(int v) { (void)v; }
-void gsb_vram_written(int x, int y, int w, int h) { (void)x; (void)y; (void)w; (void)h; }
 void gsb_note_image(int x, int y, int w, int h) { (void)x; (void)y; (void)w; (void)h; }
 void gsb_fill(int x, int y, int w, int h, uint32_t c, uint16_t mask[8]) { (void)x; (void)y; (void)w; (void)h; (void)c; (void)mask; }
 int gsb_copy(int a, int b, int x, int y, int w, int h, int m) { (void)w; (void)h; (void)m; if (!s_drop) ev(0x6000000u | (uint32_t)((a ^ b * 3 ^ x * 5 ^ y * 7) & 0xFFFF)); return 0; }
@@ -328,26 +325,29 @@ static void states(void)
     }
 }
 
-/* one record of everything through the software rasteriser: the picture's hash
- * (as the same primitives came out of a PS1 packet, while there were any) */
-static void kinds(void)
+/* what lies outside every target: a plain rectangle fills the texture store,
+ * copies, uploads and fills go on, the rest is not drawn and counted */
+static void outside(void)
 {
     s_drop = 1;
     memset(g_vram, 0x11, sizeof g_vram);
+    memset(g_outside, 0, sizeof g_outside);
     const uint32_t start = gr_pos();
-    dr_state(0xE3000000u); dr_state(0xE4000000u | 511u << 10 | 1023u); dr_state(0xE5000000u); dr_state(0xE6000000u);
+    dr_state(0xE3000000u | 5u << 10 | 4u); dr_state(0xE4000000u | 511u << 10 | 1023u); dr_state(0xE5000000u); dr_state(0xE6000000u);
     dr_rect(0x600000ffu, 0x00030003, 0x00110017); dr_state(0xE6000001u);
-    dr_line(0x5E0000ffu, 0x00010001, 0x00ff00, 0x00160001); dr_line(0x5E00ff00u, 0x00160001, 0xff0000, 0x00160016); dr_line(0x5Eff0000u, 0x00160016, 0xffffff, 0x00010016);
-    dr_line(0x4800ff00u, 0x00090003, 0, 0x00090013); dr_line(0x4800ff00u, 0x00090013, 0, 0x000e0002); dr_state(0xE6000002u);
-    dr_xy3(dr_poly(0x20ff7090u), 0x00080008, 0x00100020, 0x001f0012); dr_rect(0x68123456u, 0x00300030, 0); dr_copy(0, 0x00400040, 0x00200020);
+    dr_rect(0x6000ff00u, 0x00600300, 0x00010001);
+    dr_line(0x5E0000ffu, 0x00010001, 0x00ff00, 0x00160001); dr_state(0xE6000000u);
+    dr_xy3(dr_poly(0x20ff7090u), 0x00080008, 0x00100020, 0x001f0012); dr_copy(0, 0x00400040, 0x00200020);
     uint32_t *up = dr_upload(0x00500005, 0x00010003); up[0] = 0x11112222; up[1] = 0xeeee3333;
     GsRec *f = gr_add(); f->kind = GR_FILL; f->transfer = (GsTransfer){ .color = 0x204060, .dest = 0x00800080, .size = 0x00100010 };
-    dr_state(0xE6000000u);
     gpu_draw_now(start);
-    uint32_t hash = 2166136261u;
-    for (uint32_t i = 0; i < VRAM_W * VRAM_H; ++i) hash = (hash ^ g_vram[i]) * 16777619u;
-    printf("records: hash %08X\n", hash);
-    assert(hash == 0x090678B5u && g_vram[80 * 1024 + 7] == 0x3333 && g_soft_draws[2] >= 5);
+    for (int y = 0; y < 64; ++y)
+        for (int x = 0; x < 64; ++x)
+            assert(g_vram[y * 1024 + x] == (x >= 4 && x < 3 + 23 && y >= 5 && y < 3 + 17 ? 0x001F : 0x1111));
+    assert(g_vram[96 * 1024 + 768] == (0x8000 | 31 << 5) && g_vram[(64 + 6) * 1024 + 64 + 6] == 0x001F);
+    assert(g_vram[80 * 1024 + 5] == 0x2222 && g_vram[80 * 1024 + 7] == 0x3333 && g_vram[128 * 1024 + 128] == (0x60 >> 3 | (0x40 >> 3) << 5 | (0x20 >> 3) << 10));
+    assert(g_outside[0] == 2 && g_outside[1] == 2);
+    puts("outside every target: two rectangles filled, a line and a polygon left out");
     s_drop = 0;
 }
 
@@ -401,7 +401,7 @@ int main(void)
     orders();
     limits();
     states();
-    kinds();
+    outside();
     images();
     puts("front end: limits, drawing state, packets and images as they should be");
     return 0;

@@ -132,8 +132,7 @@ static inline void gs_world_quad_poly(const GsWorldQuad *w, GsPoly *q)
     }
 }
 
-/* the PS1 command words of a primitive, as packets carry them (the
- * software rasteriser's input, and the test builds' comparisons) */
+/* a primitive as words (what the tests compare) */
 static inline int gs_poly_words(const GsPoly *q, uint32_t *w)
 {
     const int g = (q->op & 0x10) != 0, tex = (q->op & 0x04) != 0;

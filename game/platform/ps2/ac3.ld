@@ -58,6 +58,8 @@ SECTIONS
         SORT(CONSTRUCTORS)
     } :main
     .rodata ALIGN(128) : { *(.rodata .rodata.* .gnu.linkonce.r* .rdata) } :main
+    /* (PROFILE=gen: platform/ps2/profile.c) */
+    .gcov_info ALIGN(16) : { __gcov_info_start = .; KEEP(*(.gcov_info)) __gcov_info_end = .; } :main
     .gcc_except_table ALIGN(128) : { *(.gcc_except_table) } :main
 
     . = ALIGN(128);

@@ -26,30 +26,22 @@ static int s_hud_x, s_hud_y, s_hud_w, s_hud_h, s_hud_squeeze, s_hud_lists;
 
 void display_retire_geometry(void)
 {
-#ifdef AC3_GS
     void gsb_retire_geometry(void);
     gsb_retire_geometry();
-#endif
 }
 
 /* far_terrain.c wrote into its vertex and quad pools, which the GS stream's
  * DMA reads in place (REF tags): the data cache goes back to memory first */
 void display_far_written(void)
 {
-#ifdef AC3_GS
     void gsb_ref_written(void);
     gsb_ref_written();
-#endif
 }
 
 void display_far_range(const void *p, uint32_t bytes)
 {
-#ifdef AC3_GS
     void gsb_ref_range(const void *, uint32_t);
     gsb_ref_range(p, bytes);
-#else
-    (void)p; (void)bytes;
-#endif
 }
 
 /* the projection's H, per frame (GROUND DETAIL's mip levels: gs_detail.c) */
@@ -57,29 +49,19 @@ static int32_t s_view_h = 1;
 void display_view_h(int32_t h)
 {
     s_view_h = h > 0 ? h : 1;
-#ifdef AC3_GS
     void gsb_set_view_h(int h);
     gsb_set_view_h(h);
-#endif
 }
 
 /* where the camera is, per picture (after display_view_h), if the pictures
  * between the game's want it (FRAME RATE 60: gs_between.c) */
 int display_view_wanted(void)
 {
-#ifdef AC3_GS
     return gsb_mid_on();
-#else
-    return 0;
-#endif
 }
 void display_view(const float r[9], const float eye[3], float cx, float cy, float squeeze, float ground, int cut)
 {
-#ifdef AC3_GS
     gsb_mid_view(r, eye, (float)s_view_h, cx, cy, squeeze, ground, cut);
-#else
-    (void)r; (void)eye; (void)cx; (void)cy; (void)squeeze; (void)ground; (void)cut;
-#endif
 }
 
 /* the sun's screen point (centred PS1 pixels), per frame: kept by the
@@ -163,12 +145,8 @@ void display_far_mesh_frame(uint32_t ot_entry, const FarMeshFrame *f)
 }
 int display_far_mesh_vu_ok(void)
 {
-#ifdef AC3_GS
     int gsb_far_mesh_vu_ok(void);
     return gsb_far_mesh_vu_ok();
-#else
-    return 0;
-#endif
 }
 
 /* The game's own tiles that VU1 takes whole (far_terrain.c, near_vu_*).
@@ -290,7 +268,6 @@ static int near_eligible(const NearList *nl, const FarVuTile *t)
 }
 static int near_all(NearList *nl)
 {
-#ifdef AC3_GS
     int gsb_fog_use(int set, const uint32_t *lights, int n), gsb_copy_threshold(void);
     void gsb_fog_keep(void), gsb_fog_back(void), gsb_vu_far_near(int near);
     const int k = bands_of(nl->base);
@@ -326,26 +303,19 @@ static int near_all(NearList *nl)
     nl->n = left;
     g_near_once_left += left;
     return 1;
-#else
-    (void)nl;
-    return 0;
-#endif
 }
 
 /* the waiting tiles of list nl at entries >= slot */
 static void near_flush(NearList *nl, int slot)
 {
-#ifdef AC3_GS
     /* Leave the cursor pending across temporary non-world/fade states.
      * The next world entry (or the final pre-HUD flush) retries it. */
     if (nl->next >= nl->n || (int)near_slot(nl->slot[nl->next]) < slot) return;
     int gsb_vu_far_ready(void);
     if (!gsb_vu_far_ready()) return;
     if (!nl->next && g_near_at_once && near_all(nl) && (!nl->n || (int)near_slot(nl->slot[0]) < slot)) return;
-#endif
     const uint32_t first = nl->next;
     while (nl->next < nl->n && (int)near_slot(nl->slot[nl->next]) >= slot) nl->next++;
-#ifdef AC3_GS
     if (nl->next > first) {
         void gsb_vu_far_near(int near);
         for (uint32_t at = first; at < nl->next; ) {
@@ -356,7 +326,6 @@ static void near_flush(NearList *nl, int slot)
         }
         gsb_vu_far_near(0);
     }
-#endif
 }
 static inline NearList *near_of(uint32_t base)
 {
@@ -536,9 +505,7 @@ static void native_node(NativePool *pl, uint32_t addr)
     const uint32_t slot = (addr - pl->ot) >> 2;
     if (slot >= 4096 || !pl->head[slot]) return;
 
-#ifdef AC3_GS
     gsb_native_polys(&s_rs, pl->p, pl->head[slot], pl->done);
-#endif
     pl->head[slot] = 0;
     pl->drawn = 1;
 }
@@ -559,13 +526,9 @@ static inline void far_node(uint32_t addr)
              * the way to the horizon, so the far land ignores the mask. */
             const int keep_check = s_rs.mask_check;
             if (s_far[k].msn || s_far[k].lsn || s_far[k].vn) s_rs.mask_check = 0;
-#ifdef AC3_GS
             if (s_far[k].msn) gsb_far_mesh(&s_rs, s_far[k].mv, s_far[k].mvn, s_far[k].ms, s_far[k].msn, s_far[k].mf);
             if (s_far[k].lsn && s_far[k].mf) gsb_far_land(&s_rs, s_far[k].ls, s_far[k].lsn, s_far[k].mf);
-#endif
-#ifdef AC3_GS
             if (s_far[k].vn) gsb_vu_far(&s_rs, s_far[k].vf, s_far[k].vt, (int)s_far[k].vn);
-#endif
             s_rs.mask_check = keep_check;
         }
 }
@@ -596,14 +559,12 @@ static void leave_world(uint32_t addr)
         NearList *nl = near_of(s_walk_pl->ot);
         if (nl) near_flush(nl, 0);
     }
-#ifdef AC3_GS
     if (!s_in_hud) {   /* (bloom, motion blur, light shafts: gs_post.c) */
         void gsb_post_world(void), gsb_post_sun(int x, int y, int on);
         const int k = s_sun[0].key == addr ? 0 : s_sun[1].key == addr ? 1 : -1;
         gsb_post_sun(k >= 0 ? s_sun[k].x + s_rs.off_x : 0, k >= 0 ? s_sun[k].y + s_rs.off_y : 0, k >= 0 && s_sun[k].on);
         gsb_post_world();
     }
-#endif
     s_in_hud = 1; s_world_on = 0; s_walk_pl = NULL; gsb_set_world_z(0); gsb_set_entry(-1);
     over_begin();
 }
@@ -651,10 +612,8 @@ void display_begin_world(uint32_t ot, uint32_t buf)
 {
     static uint32_t previous[2], valid;
     const uint32_t bit = 1u << buf;
-#ifdef AC3_GS
     void gsb_acquire_picture(uint32_t);
     gsb_acquire_picture(bit);
-#endif
     if ((valid & bit) && previous[buf] != ot) forget_world(previous[buf]);
     forget_world(ot);
     /* A reused guest address may move to the other arena after a restart. */

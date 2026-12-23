@@ -25,12 +25,12 @@ class Routes(unittest.TestCase):
         rows = list(windows([*heartbeat(1200, 0xfffffffe), *heartbeat(1800, 3),
                              *heartbeat(3000, 20), *list(heartbeat(3600, 25))[:-1]]))
         self.assertEqual(len(rows), 3)
-        self.assertNotIn("sw_rect", rows[0])
-        for key in ("sw_line", "image_load", "uploads_lost", "rescue_near", "rescue_detail", "bypass"):
+        self.assertNotIn("outside_filled", rows[0])
+        for key in ("outside_lost", "image_load", "uploads_lost", "rescue_near", "rescue_detail", "bypass"):
             self.assertEqual(rows[1][key], 5)
         self.assertEqual(rows[1]["words_saved"], 120)
         self.assertEqual(rows[1]["active_p95_ms"], 5)
-        self.assertNotIn("sw_rect", rows[2])
+        self.assertNotIn("outside_filled", rows[2])
 
     def test_boots(self):
         rows = list(windows([*heartbeat(600, 4), *heartbeat(1200, 7), *heartbeat(1800, 11),
