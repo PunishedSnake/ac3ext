@@ -75,6 +75,9 @@ static inline void gsb_set_terrain_fade(int c) { (void)c; }
 static inline void gsb_set_world_z(int on) { (void)on; }
 static inline void gsb_set_entry(int slot) { (void)slot; }
 static inline int gsb_world_z(void) { return 0; }
+static inline int gsb_mid_on(void) { return 0; }
+static inline void gsb_mid_world_done(void) {}
+static inline int gsb_mid_end(int between) { (void)between; return 0; }
 static inline void gsb_z_frame(void) {}
 typedef struct { uint32_t w[12]; uint16_t next, slot; uint8_t n, fvalid, fade, band; uint8_t frac[4]; int32_t depth; uint16_t vz[4]; } NativePoly;
 typedef struct { uint32_t v[8], r[8]; } __attribute__((aligned(16))) VutQuad;

@@ -212,17 +212,25 @@ static void gs_post_world(int t)
             ad(GS_REG_TEXFLUSH, 0);
             post_sprite(0, 0, 0, 0, 0, 0, 0, dx, 0, dx + dw, dh);          /* (clear) */
             ad(GS_REG_TEX0_2, post_tex(sp, STAGE_W / 64, 9, 7));
+            ad(GS_REG_CLAMP_2, GS_SET_CLAMP(2, 2, sx, sx + dw - 1, 0, dh - 1));   /* (this half alone) */
             ad(GS_REG_ALPHA_2, GS_SET_ALPHA(0, 2, 2, 1, 32));               /* Cd + Cs / 4 */
             static const int k_off[4][2] = { { -1, -1 }, { 1, -1 }, { -1, 1 }, { 1, 1 } };
             for (int k = 0; k < 4; k++) {
-                const int ou = k_off[k][0] * r, ov = k_off[k][1] * r;
-                post_sprite(1, 1, 0x808080, (sx << 4) + ou + 8, ov + 8, ((sx + dw) << 4) + ou - 8, (dh << 4) + ov - 8, dx, 0, dx + dw, dh);
+                /* (UV has no sign: a tap that would start left of or above
+                 * the texture starts a few pixels in. At -1 it read from
+                 * 1023 down, all of it the last row: coloured bars.) */
+                int u0 = (sx << 4) + k_off[k][0] * r + 8, v0 = k_off[k][1] * r + 8, x0 = 0, y0 = 0;
+                const int u1 = u0 + (dw << 4) - 16, v1 = v0 + (dh << 4) - 16;
+                while (u0 < 0) { u0 += 16; ++x0; }
+                while (v0 < 0) { v0 += 16; ++y0; }
+                post_sprite(1, 1, 0x808080, u0, v0, u1, v1, dx + x0, y0, dx + dw, dh);
             }
         }
         /* 4: added back over the picture, stretched */
         ad(GS_REG_TEXFLUSH, 0);
         post_frame(h->fbp, target_fbw(), W, H);
         ad(GS_REG_TEX0_2, post_tex(sp, STAGE_W / 64, 9, 7));
+        ad(GS_REG_CLAMP_2, GS_SET_CLAMP(2, 2, 0, dw - 1, 0, dh - 1));
         ad(GS_REG_ALPHA_2, GS_SET_ALPHA(0, 2, 2, 1, g_gs_bloom == 1 ? 64 : 112));   /* Cd + Cs x FIX */
         post_sprite(1, 1, 0x808080, 8, 8, (dw << 4) - 8, (dh << 4) - 8, 0, 0, W, H);
     }

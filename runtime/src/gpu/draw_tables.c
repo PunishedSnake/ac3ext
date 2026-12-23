@@ -72,7 +72,7 @@ typedef struct {
     uint16_t count;                     /* records in the run; the table's number (DL_TABLES: the world) */
     uint32_t a;                         /* the run's first record; the entry a table is drawn from */
 } DrawItem;
-typedef struct { uint32_t addr; uint16_t n, at; } DrawTable;   /* its guest address, its entries: s_dl.head[at ...] */
+typedef struct { uint32_t addr; uint16_t n, at; int over; } DrawTable;   /* its guest address, its entries: s_dl.head[at ...] */
 static struct {
     uint32_t ot;                        /* the world table's guest address (24 bits; 0: none) */
     int open;                           /* links to the world are taken */
@@ -141,6 +141,7 @@ void draw_table_open(uint32_t addr, uint32_t n)
     if (t < s_dl.tables && s_dl.table[t].n == n) {
         DrawTable *old = &s_dl.table[t];
         for (uint32_t e = 0; e < n; ++e) { dl_forget(&s_dl.head[old->at + e]); s_dl.polys[old->at + e] = 0; }
+        old->over = 0;
         return;
     }
     if (t == s_dl.tables) {
@@ -151,7 +152,7 @@ void draw_table_open(uint32_t addr, uint32_t n)
         }
         ++s_dl.tables;
     }
-    s_dl.table[t] = (DrawTable){ addr, (uint16_t)n, (uint16_t)s_dl.heads };
+    s_dl.table[t] = (DrawTable){ addr, (uint16_t)n, (uint16_t)s_dl.heads, 0 };
     memset(&s_dl.head[s_dl.heads], 0, n * sizeof s_dl.head[0]);
     memset(&s_dl.polys[s_dl.heads], 0, n * sizeof s_dl.polys[0]);
     s_dl.heads += n;
@@ -222,6 +223,15 @@ int display_link_table(uint32_t node, uint32_t addr)
     if (it) { it->count = (uint16_t)t; it->a = t < DL_TABLES ? s_dl.table[t].n - 1u : DL_WORLD - 1u; }
     return 1;
 }
+/* The table at addr lies over the world: the player's aircraft, which does not
+ * turn with it in the pictures between the game's (draw_list.c). */
+void display_table_over(uint32_t addr)
+{
+    uint32_t e;
+    const int t = dl_find(addr & 0xFFFFFF, &e);
+    if (t >= 0 && t < DL_TABLES) s_dl.table[t].over = 1;
+}
+
 #ifdef AC3_TEST_SCRIPT
 /* Test builds: who writes into guest RAM where a table is named (mem_w32
  * calls this). Such a link is lost. */

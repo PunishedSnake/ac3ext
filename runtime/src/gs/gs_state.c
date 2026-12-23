@@ -50,7 +50,7 @@ static inline uint32_t entry_zval(void)
 {
     if (!g_gs_depth) {
         const int z = s_entry * 2 - (s_entry >> 3) - 8;      /* (about 6 % nearer) */
-        return (65535u - (uint32_t)(z < 0 ? 0 : z)) * (uint32_t)s_zk;
+        return s_z_plus + (65535u - (uint32_t)(z < 0 ? 0 : z)) * (uint32_t)s_zk;
     }
     return zval_sz((float)(s_entry * 8) * Z_ENTRY_F - Z_ENTRY_NEAR);   /* (the classic offset in SZ: slot x 7.5 - 32) */
 }

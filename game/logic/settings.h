@@ -62,6 +62,7 @@ enum SettingId {
     SET_NATIVE_BATCH,    /* Pages mips, topology, span packing, ordered draws, loading */
     SET_RENDER_BATCH,    /* diagnostic bit mask, see docs/RENDER_CONTRACT.md */
     SET_RENDER_RECOVERY, /* independently qualified renderer changes */
+    SET_FRAME_RATE,      /* 0 the game's 30 pictures a second, 1 one more between each two in flight (480 lines: runtime/src/gs/gs_between.c) */
     SETTING_COUNT
 };
 

@@ -88,6 +88,7 @@ void platform_settings_apply(void)
     { extern int g_gs_imgcache; g_gs_imgcache = g_setting[SET_TEXCACHE]; }   /* (runtime/src/gs/gs_imgcache.c) */
     { extern int g_gs_mipmaps; g_gs_mipmaps = g_setting[SET_MIPMAPS]; }   /* (gs_texrep.c) */
     { extern int g_gs_z24, g_gs_w32; g_gs_z24 = g_setting[SET_PRECISION] == 1; g_gs_w32 = g_setting[SET_PRECISION] == 2; }   /* (gs_core.c: the 480-line Z24 or W/F map) */
+    { extern int g_gs_between; g_gs_between = g_setting[SET_FRAME_RATE]; }   /* (gs_between.c) */
     { extern int g_gs_drawpath; g_gs_drawpath = g_setting[SET_DRAWPATH]; }   /* (debug overlay, gs_core.c) */
     /* A/B the same ELF, without changing user-facing quality settings. */
     extern int g_detail_context_cache, g_vu_wide_groups, g_vu_join_local;

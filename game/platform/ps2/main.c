@@ -244,6 +244,9 @@ static void on_field(void)
                        g_land_window_ticks, g_land_limit_cuts, g_land_limited, g_land_outside, g_land_unseen, g_land_nodata);
                 extern u32 g_own_depth_polys, g_entry_depth_polys, g_patch_polys;
                 extern uint32_t g_notes_refused;
+                { extern uint32_t g_mid_pictures, g_mid_between, g_mid_fields, g_mid_held;
+                  if (g_mid_pictures) rt_log("shown pictures cumulative %u between %u fields %u late %u\n",
+                                             (unsigned)g_mid_pictures, (unsigned)g_mid_between, (unsigned)g_mid_fields, (unsigned)g_mid_held); }
                 rt_log("polygon depths cumulative own %u entry %u refused by position %u; subdivided ground %u\n",
                        g_own_depth_polys, g_entry_depth_polys, g_notes_refused, g_patch_polys);
                 extern u32 g_land_bake_full, g_land_faces_baked;

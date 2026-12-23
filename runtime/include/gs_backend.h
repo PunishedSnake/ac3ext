@@ -26,7 +26,7 @@ void gsb_set_fade_band(int band, int start, int end);
 /* Z buffer for the 3D world (2x): cleared per frame, used while the list walk
  * is inside the world's ordering-table entries. */
 void gsb_z_frame(void);
-void gsb_set_world_z(int on);
+void gsb_set_world_z(int on);      /* (2: what is drawn has been drawn before, at these very depths) */
 void gsb_set_entry(int slot);       /* world ordering-table entry being walked, -1 none */
 /* Typed primitives for both records and legacy templates. */
 #include "ac3/gs_rec.h"
@@ -44,6 +44,14 @@ void gsb_vram_written(int x, int y, int w, int h); /* the EE copy changed there 
 void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off);
 void gsb_display_start(uint32_t disp_start);         /* GP1 05h: show a drawn framebuffer now */
 void gsb_flush(void);
+/* The pictures between the game's (gs/gs_between.c): on now; the world is
+ * complete; the picture is (1: draw what lies over the world again, for the
+ * one between, then end that one); where the camera is. */
+int  gsb_mid_on(void);
+void gsb_mid_world_done(void);
+int  gsb_mid_end(int between);
+void gsb_mid_view(const float r[9], const float eye[3], float h, float cx, float cy, float squeeze, float ground, int cut);
+extern int g_gs_between, g_gs_flight;
 /* VU1 terrain (gs_vu1_terrain.c): the terrain's far quads, gathered by the
  * terrain pass and drawn by VU1 (Z buffer on) during the list walk, in
  * stretches between the entries with anything else to draw (the game

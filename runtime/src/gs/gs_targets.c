@@ -372,7 +372,7 @@ void gsb_set_filter(int on)
     if (v != s_tex1_2) s_state_epoch++;   /* (a state run's filtering changes) */
     set_reg(GS_REG_TEX1_2, v, &s_tex1_2);
 }
-void gsb_set_world_z(int on) { s_world_z = on && g_gs_zbuffer && !s_hr_off; }
+void gsb_set_world_z(int on) { s_world_z = on && g_gs_zbuffer && !s_hr_off; s_z_plus = on == 2; }
 int gsb_world_z(void) { return s_world_z; }
 
 /* Sub-pixel vertex fractions from the GTE (game/platform/gte.c in the native

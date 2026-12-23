@@ -77,7 +77,23 @@ backdrop only (`gs_vu1_far.c`): near geometry never gets a bias. A path that
 needs its own Z rule documents it here first. The 24-bit Z buffer has 480
 lines, not the targets' 512: texture slots begin right behind it, so nothing
 may test or write a depth below line 479 (`Z_ROWS`: `hires_bind` cuts the
-world's scissor there, `gsb_z_frame` its clear).
+world's scissor there, `gsb_z_frame` its clear). The world's test comes out
+as GREATER, not GREATER OR EQUAL (`ztest_bits`): of two surfaces at one depth
+the first drawn stays. Who draws the same surfaces over themselves again adds
+one to every depth (`gsb_set_world_z(2)`).
+
+**The picture on the screen.** Normally the game's two framebuffers are the
+GS's two targets and a flip shows one of them. With FRAME RATE 60
+(`gs_between.c`, 480 lines, in a flight) they are not: the world of either is
+drawn into W (page 160), and from the HUD's entry on `s_hr[t].fbp` is one of
+two shown buffers that take turns. Ask `s_hr[t].fbp`, never compute it from t.
+What a picture draws after its world is drawn twice (`draw_list.c`,
+`over_note`): records after the HUD's entry must not depend on being drawn
+once. The player's own aircraft (`display_table_over`) waits for the end of
+the world and is drawn twice too. A packet that draws into a buffer still on
+the screen carries the number of the picture that must be up first
+(`s_hold`); nothing on the EE may wait for the last packet sent, only for
+the one it needs (`vif1_wait(seq)`).
 
 **Projection and rounding.** The GTE's RTPS/RTPT results (SXY with the
 sub-pixel fractions, SZ) are the reference. EE and VU1 tiles that share an

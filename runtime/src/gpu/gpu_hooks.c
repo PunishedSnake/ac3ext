@@ -53,13 +53,32 @@ void display_far_range(const void *p, uint32_t bytes)
 }
 
 /* the projection's H, per frame (GROUND DETAIL's mip levels: gs_detail.c) */
+static int32_t s_view_h = 1;
 void display_view_h(int32_t h)
 {
+    s_view_h = h > 0 ? h : 1;
 #ifdef AC3_GS
     void gsb_set_view_h(int h);
     gsb_set_view_h(h);
+#endif
+}
+
+/* where the camera is, per picture (after display_view_h), if the pictures
+ * between the game's want it (FRAME RATE 60: gs_between.c) */
+int display_view_wanted(void)
+{
+#ifdef AC3_GS
+    return gsb_mid_on();
 #else
-    (void)h;
+    return 0;
+#endif
+}
+void display_view(const float r[9], const float eye[3], float cx, float cy, float squeeze, float ground, int cut)
+{
+#ifdef AC3_GS
+    gsb_mid_view(r, eye, (float)s_view_h, cx, cy, squeeze, ground, cut);
+#else
+    (void)r; (void)eye; (void)cx; (void)cy; (void)squeeze; (void)ground; (void)cut;
 #endif
 }
 
@@ -786,6 +805,8 @@ static void vut_finish(void)
 }
 
 static int s_world_on;   /* the walk is in the 3D world (set once per list) */
+static int s_world_slot; /* and at this entry */
+static void over_begin(void);   /* (draw_list.c) */
 
 /* Where sub-pixel vertices apply to what the walk draws now: 2 in the 3D
  * world (fractions by packet or by value), 1 outside it (by packet only),
@@ -828,6 +849,7 @@ static inline int world_hooks(NativePool *pl, int slot, uint32_t addr, int more)
     int world_entry = 0;
     if (slot <= 4093 && !s_in_hud) {
         if (!s_world_on) { s_world_on = 1; s_walk_pl = pl; gsb_set_world_z(1); }
+        s_world_slot = slot;
         pl->drawn = 1;   /* also for tables containing only tiles or keyed models */
         gsb_set_entry(slot);
         world_entry = 1;
@@ -869,6 +891,7 @@ static void leave_world(uint32_t addr)
     }
 #endif
     s_in_hud = 1; s_world_on = 0; s_walk_pl = NULL; gsb_set_world_z(0); gsb_set_entry(-1);
+    over_begin();
 }
 
 /* a table is about to be drawn */

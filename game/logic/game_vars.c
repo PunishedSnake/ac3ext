@@ -79,6 +79,10 @@ __attribute__((weak)) void display_begin_world(u32 ot, u32 buf) { (void)ot; (voi
 __attribute__((weak)) void display_far_written(void) {}
 __attribute__((weak)) void display_far_range(const void *p, u32 bytes) { (void)p; (void)bytes; display_far_written(); }
 __attribute__((weak)) void display_view_h(s32 h) { (void)h; }
+__attribute__((weak)) int display_view_wanted(void) { return 0; }
+__attribute__((weak)) void display_view(const float r[9], const float eye[3], float cx, float cy, float squeeze, float ground, int cut)
+{ (void)r; (void)eye; (void)cx; (void)cy; (void)squeeze; (void)ground; (void)cut; }
+__attribute__((weak)) void display_table_over(uint32_t addr) { (void)addr; }
 __attribute__((weak)) void display_sun(u32 key, s32 x, s32 y, int on) { (void)key; (void)x; (void)y; (void)on; }
 __attribute__((weak)) int display_far_vu_ok(void) { return 0; }
 __attribute__((weak)) void display_near_vu(u32 ot_entry, const FarVuFrame *frame, const FarVuTile *tiles, const u16 *slots, u32 n)

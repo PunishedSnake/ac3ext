@@ -204,6 +204,7 @@ game folder when the page closes; the file can still be edited by hand.
 | DISPLAY | GROUND DETAIL | `ground_detail` | OFF, ON (a fine detail texture multiplied over the ground's VU1 tiles, fading with distance through its own mip levels; GS fill only. Off by default: little shows, see runtime/src/gs/gs_detail.c) |
 | DISPLAY | LIGHT SHAFTS | `light_shafts` | OFF, ON (rays from the sun past aircraft, clouds and ridges in front of it: a radial blur toward the sun's point, GS-only, before the HUD, 2x screens only) |
 | DISPLAY | MOTION BLUR | `motion_blur` | OFF, LOW, HIGH (a quarter-size history of the world, without the HUD, laid over it) |
+| DISPLAY | FRAME RATE | `frame_rate` | 30, 60 (480 lines, in a flight: one more picture between each two of the game's, the world of the last one turned and moved on by half of the camera's last step, the player's aircraft and the HUD drawn over it again; a 16-bit Z buffer whatever PRECISION says, 21 texture slots; runtime/src/gs/gs_between.c). The game itself still runs at 30: input, enemies and the HUD's numbers move as before |
 | DISPLAY | SCANLINES | `scanlines` | OFF, ON (every other line of the 480-line picture darkened, HUD included) |
 | DISPLAY | MODEL DETAIL | `model_detail` | HIGH (simpler models from 2x the distance), MAXIMUM (4x), ORIGINAL |
 | DISPLAY | TERRAIN VARIETY | `terrain_variety` | TEXTURE TOO (slow light/dark and warm/cool patches over the world, and textures made to repeat mirrored by column and row), COLOUR (the patches only), OFF |

@@ -232,6 +232,7 @@ void draw_world_open(uint32_t addr);                                  /* the fli
 void display_list_close(void);
 int display_link_records(uint32_t node, uint32_t start);              /* the records from start on */
 int display_link_table(uint32_t node, uint32_t addr);                 /* all of another table */
+void display_table_over(uint32_t addr);                               /* it lies over the world: the player's aircraft */
 void gpu_draw_table(uint32_t addr);                                   /* from the entry at addr down */
 void gpu_draw_now(uint32_t start);                                    /* the records from start on, now */
 

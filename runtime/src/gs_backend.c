@@ -67,6 +67,7 @@
 #include "gs/gs_far_mesh.c"
 #include "gs/gs_prims2d.c"
 #include "gs/gs_post.c"
+#include "gs/gs_between.c"
 #include "gs/gs_display.c"
 #include "gs/gs_vram.c"
 

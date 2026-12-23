@@ -117,6 +117,7 @@ void frame_present(void)
     const u32 idle_start = hw_stats.vsync_ticks;
     const u32 start = prof_now();
     if (flight_budget.pending) gsb_flight_window(1);
+    { extern int g_gs_flight; g_gs_flight = g_ac3.phase_fn == 0x80033EF0u || g_ac3.phase_fn == 0x80034040u || g_ac3.phase_fn == 0x800342ECu; }
     display_list_close();
     const u32 boundary = submit_picture();
     if (flight_budget.pending) gsb_flight_window(0);

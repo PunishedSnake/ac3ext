@@ -295,11 +295,11 @@ def test_patch_language(tmp):
 
 
 def test_render_hosts():
-    """The three programs the build job runs first (.github/workflows/build.yml)."""
+    """The programs the build job runs first (.github/workflows/build.yml)."""
     flags = '-std=gnu11 -O2 -w -ffunction-sections -fdata-sections -fno-strict-aliasing -Igame -Igame/include -Iruntime/include -Wl,--gc-sections'.split()
     guest = ['game/platform/gte.c', 'game/core/mem.c', '-lm']
     with tempfile.TemporaryDirectory() as tmp:
-        for name, more in (('render_dense', guest), ('render_walk', []), ('render_patch', guest)):
+        for name, more in (('render_dense', guest), ('render_walk', []), ('render_patch', guest), ('render_between', ['-lm'])):
             exe = os.path.join(tmp, name)
             made = subprocess.run(['gcc', *flags, f'tools/tests/{name}.c', *more, '-o', exe], cwd=REPO)
             check(f'{name}.c', made.returncode == 0 and subprocess.run([exe], stdout=subprocess.DEVNULL).returncode == 0)

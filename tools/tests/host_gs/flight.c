@@ -34,7 +34,7 @@ static int map_guest(void)
 extern uint16_t g_dump[512][1024];
 extern int g_quiet;
 int host_gs_start(void);
-void host_vram(const uint16_t *vram), host_maps(void), gpu_vblank(void), gpu_write(uint32_t port, uint32_t value), settings_load(void);
+void host_vram(const uint16_t *vram), host_maps(void), gpu_vblank(void), gpu_display_on(int on), gpu_display_mode(uint32_t mode), settings_load(void);
 bool phase_run(u32 phase);
 u32 frame_begin(void), main_loop_step(u32 result);
 
@@ -98,7 +98,7 @@ int main(int argc, char **argv)
     host_gs_start();
     psx_machine_init();
     g_psx.poll_input = poll_pad;
-    gpu_write(4, 0x03000000u); gpu_write(4, 0x08000001u);   /* the display on, 320 across */
+    gpu_display_on(1); gpu_display_mode(1);             /* the display on, 320 across */
     host_vram(&g_dump[0][0]);
     g_ac3.sp = 0x801FFFF0u - 0x18;                      /* (boot.c) */
     /* the projection, in GTE control registers: not in a RAM image (mission_init) */

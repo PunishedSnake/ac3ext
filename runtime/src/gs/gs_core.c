@@ -53,11 +53,15 @@
 #define IMG_X0   320                           /* VRAM x of the PS1 VRAM image's left edge (gs_vram.c) */
 #define IMG_FBW  11                            /* 704 / 64 */
 #define IMG_BLK  (IMG_PAGE * 32)
-typedef struct { int fbp1, zbuf, stage_blk, clut_blk, texc0, slots, hmax, z24, w32; } GsMap;
+typedef struct { int fbp1, zbuf, stage_blk, clut_blk, texc0, slots, hmax, z24, w32, mid; } GsMap;
 static const GsMap k_map480 = { 80, 160, 240 * 32, 256 * 32, 260 * 32, 41, 512, 0, 0 };
 static const GsMap k_map480z = { 80, 160, 310 * 32, 326 * 32, 330 * 32, 23, 512, 1, 0 };
 #define Z_ROWS 480                             /* lines of the Z24 buffer */
 static const GsMap k_map480w = { 160, 240, 320 * 32, 336 * 32, 340 * 32, 21, 512, 0, 1 };
+/* FRAME RATE 60 (gs_between.c): shown 0..79 and 80..159, the world W
+ * 160..239, a 16-bit Z buffer 240..319, then as the one before */
+static const GsMap k_map60 = { 80, 240, 320 * 32, 336 * 32, 340 * 32, 21, 512, 0, 0, 1 };
+#define MID_W 160
 static const GsMap k_map1080 = { 90, 180, 270 * 32, 286 * 32, 290 * 32, 33, 576, 0, 0 };
 static GsMap s_map AC3_HOT_INIT = { 80, 160, 240 * 32, 256 * 32, 260 * 32, 41, 512, 0, 0 };
 int g_gs_z24;                                 /* PRECISION 24-BIT Z asked for (the 480-line map gives it) */
@@ -242,10 +246,12 @@ static int s_dma_busy;
 /* REF ownership follows the chain, including automatic packet splits.
  * A VIF1 DMA completion releases EE source bytes. GS scanout and FINISH
  * are separate and unchanged. */
-static uint32_t s_ref_pending, s_ref_reading;
+static volatile uint32_t s_sent, s_started;      /* packets handed over, and started */
+static uint32_t s_ref_pending, s_ref_reading, s_ref_seq[8];     /* (seq: the last packet that reads arena n) */
 static inline void ref_submit(void)
 {
     s_ref_reading |= s_ref_pending;       /* (both may be on their way: cleared by gs_dma_wait) */
+    for (int i = 0; i < 8; ++i) if (s_ref_pending >> i & 1) s_ref_seq[i] = s_sent;
     s_ref_pending = 0;
 }
 static int s_stream_finished; /* acknowledged FINISH since last VIF submission */
@@ -318,13 +324,17 @@ int g_packet_queue = 1;
 #define D1_CHCR (*(volatile uint32_t *)0x10009000)
 #define D1_QWC  (*(volatile uint32_t *)0x10009020)
 #define D1_TADR (*(volatile uint32_t *)0x10009030)
-static volatile uint32_t s_sent, s_started;      /* packets handed over, and started */
 static volatile int s_flip_pending;              /* a picture waits for the blank */
 static volatile uint32_t s_queue[PKTS];
 static uint32_t s_pkt_seq[PKTS];
+/* Pictures between the game's (gs_between.c): shown pictures made (their
+ * last packet is queued) and shown; a packet waits until s_hold of them are. */
+static volatile uint32_t s_mid_made, s_mid_shown, s_hold[PKTS];
+static uint32_t s_hold_next;
 static inline void vif1_kick(void)               /* (interrupts off, or in a handler) */
 {
     if (s_flip_pending || (D1_CHCR & 0x100) || s_started == s_sent) return;
+    if (s_map.mid && (int32_t)(s_mid_shown - s_hold[s_started % PKTS]) < 0) return;
     D1_QWC = 0;
     D1_TADR = s_queue[s_started % PKTS];
     s_started++;
@@ -452,6 +462,7 @@ void gsb_flush(void)
     if (s_pkt == s_pkt_memory) SyncDCache(s_pkt[s_cur], s_pkt[s_cur] + s_n);
     s_queue[s_sent % PKTS] = (uint32_t)(uintptr_t)s_pkt_memory[s_cur] & 0x1FFFFFFF;
     s_pkt_seq[s_cur] = s_sent + 1;
+    s_hold[s_sent % PKTS] = s_hold_next;
     DIntr();
     s_sent++;
     vif1_kick();
@@ -543,7 +554,10 @@ void gsb_acquire_picture(uint32_t bit)
     if (s_ref_pending & bit) ++hw_stats.arena_drains;
 #endif
     if (s_ref_pending & bit) gsb_drain();
-    else gs_dma_wait();
+    else {                              /* (no packet after the last that reads it: one may wait for a blank) */
+        for (int i = 0; i < 8; ++i) if (bit >> i & 1) vif1_wait(s_ref_seq[i]);
+        s_ref_reading &= ~bit;
+    }
 #ifdef AC3_NATIVE_PS2
     const uint32_t dt = prof_now() - start;
     hw_stats.arena_ticks += dt;
@@ -652,7 +666,11 @@ static inline int txy(int v) { return ((int)(((int64_t)(v - (1024 << 4)) * s_sfy
  * 0 no Z, 1 test and write, 2 test only. */
 static int s_zmode_cur = -1;
 static int s_world_z;                /* the list walk is inside the 3D world's entries */
-static inline uint64_t ztest_bits(int mode) { return (1ull << 16) | (uint64_t)(mode ? 2 : 1) << 17; }
+/* (GREATER: of two surfaces at one depth the first drawn stays. It was meant
+ * to be GREATER OR EQUAL, but s_test_want's own ALWAYS is or-ed to it, and
+ * everything since was made to look right this way.) */
+static inline uint64_t ztest_bits(int mode) { return (1ull << 16) | (uint64_t)(mode ? 3 : 1) << 17; }
+static uint32_t s_z_plus;            /* added to every depth: 1 where the same surfaces are drawn over themselves again (gs_between.c) */
 static void z_apply(int mode)
 {
     if (mode == s_zmode_cur) return;
@@ -710,16 +728,16 @@ int g_gs_depth = 1;
 static inline uint32_t zval_sz(float sz)
 {
     const float d = sz * 0.25f;
-    if (d <= 0.0f) return (uint32_t)(65535.0f * s_zk);
+    if (d <= 0.0f) return (uint32_t)(65535.0f * s_zk);   /* (s_z_plus: nothing is nearer than this) */
     const float l = 65535.0f - d;
     if (!g_gs_depth) {
-        if (!s_map.z24) return l <= 1.0f ? 1u : (uint32_t)(65535.0f - (float)(uint32_t)d);
-        return l <= 1.0f ? 1u : (uint32_t)(l * s_zk);
+        if (!s_map.z24) return s_z_plus + (l <= 1.0f ? 1u : (uint32_t)(65535.0f - (float)(uint32_t)d));
+        return s_z_plus + (l <= 1.0f ? 1u : (uint32_t)(l * s_zk));
     }
     const float r = Z_C / sz;
     const float z = ((l > 1.0f && l < r) ? l : r) * s_zk;
     const float top = 65535.0f * s_zk;
-    return z >= top ? (uint32_t)top : z <= 1.0f ? 1u : (uint32_t)z;
+    return z >= top ? (uint32_t)top : s_z_plus + (z <= 1.0f ? 1u : (uint32_t)z);
 }
 /* the far land, its depth given as SZ / 4 (far_terrain.c's units) */
 static inline uint32_t zval_far4(uint32_t vz4)

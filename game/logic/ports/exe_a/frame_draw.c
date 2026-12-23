@@ -164,6 +164,21 @@ void face_pass(void)
     mem_w32(w + 20, face_draw(mem_r32(w + 16), mem_r32(w + 20)));
 }
 
+/* FRAME RATE 60: where the camera is, for the picture between this one and
+ * the next (the renderer turns the world on by half of the last step). */
+static void view_note(u32 w, float width, float height)
+{
+    static u32 last_world, last_map, last_tick, last_view;
+    const u32 view = mem_r32(w + 40), tick = mem_r32(w + 12);
+    float r[9], eye[3];
+    for (u32 i = 0; i < 9; ++i) r[i] = (float)mem_r16s(w + 76 + 2 * i) / 4096.0f;
+    for (u32 i = 0; i < 3; ++i) eye[i] = (float)mem_r32s(view + 4 + 4 * i) / 4096.0f;
+    const int cut = w != last_world || g_map_generation != last_map || tick != last_tick + 1 || view != last_view;
+    last_world = w; last_map = g_map_generation; last_tick = tick; last_view = view;
+    display_view(r, eye, width * 0.5f + (float)mem_r16s(w + 656), height * 0.5f + (float)mem_r16s(w + 658),
+                 gte_widescreen_on ? 0.75f : 1.0f, (float)ground_height(view + 4, 0, 0) / 4096.0f, cut);
+}
+
 /* 80033AB8 */
 void draw_passes(void)
 {
@@ -201,6 +216,7 @@ void draw_passes(void)
     const s32 hud_sq = gte_widescreen_on ? k_hud_squeeze[g_setting[SET_HUD_WIDTH]] : 0x10000;
     display_hud_hint(mem_r32(mem_r32(G_WORLD) + 16) & 0x00FFFFFFu, x, y, width, height, hud_sq);
     display_view_h(mem_r16s(mem_r32(mem_r32(G_WORLD) + 40) + 36));   /* (the projection: GROUND DETAIL's mip levels) */
+    if (display_view_wanted()) view_note(mem_r32(G_WORLD), (float)width, (float)height);
 
     /* view distance (option): the haze moves out with the drawn distance */
     gte_fog_shift = g_view_distance ? g_view_distance + 1 : 0;   /* (the haze ends where the far mesh does: 4x, 8x, 16x) */

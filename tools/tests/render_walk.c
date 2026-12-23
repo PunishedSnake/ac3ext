@@ -28,6 +28,12 @@ static void draw_records(uint32_t start, uint32_t count) { abort(); }
 static void submit_shape(const GsRec *r) { abort(); }
 void gte_subpixel_frame(void) {}
 void gsb_z_frame(void) {}
+static uint32_t s_texpage, s_tex_window, s_draw_area_tl, s_draw_area_br, s_draw_offset, s_mask_bits;   /* (no picture between here: render_list.c) */
+static void apply_draw_state(GsDrawState state) { (void)state; abort(); }
+int gsb_mid_on(void) { return 0; }
+void gsb_mid_world_done(void) {}
+int gsb_mid_end(int between) { (void)between; return 0; }
+void gsb_mid_view(const float r[9], const float eye[3], float h, float cx, float cy, float squeeze, float ground, int cut) { (void)r; (void)eye; (void)h; (void)cx; (void)cy; (void)squeeze; (void)ground; (void)cut; }
 #include "../../runtime/src/gpu/draw_tables.c"
 #define realloc test_resize
 #include "../../runtime/src/gpu/gpu_hooks.c"
