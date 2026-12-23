@@ -2,7 +2,7 @@
  * gs/gs_detail.c - part of the GS backend (runtime/src/gs_backend.c):
  * GROUND DETAIL, a detail texture laid over the near ground.
  *
- * A second pass over the VU1 terrain's quads (vu1_terrain.vsm: each quad's
+ * A second pass over the near ground's quads (vu1_far.vsm: each quad's
  * strip again, its texture coordinates times DETAIL_K, through context 1)
  * multiplies the ground by a fine grey pattern: Cd x As / 128, As from this
  * texture, around 128. Its smaller mip levels fade to exactly 128 (no
@@ -10,14 +10,11 @@
  * level by the depth (LOD = log2(1/Q) + K). Fill rate is what it costs, and
  * the GS has that to spare; the EE adds a few register writes a batch.
  *
- * Where it goes: the ground's VU1 tiles (TERRAIN DRAW VU1: past the few
- * tiles around the camera, which keep the game's subdivided polygons and
- * get none). Measured in Mission 1 at 1,000 ft it changes 12% of the
+ * Where it goes: the near ground's tiles, but the few around the camera that
+ * go to the program that cuts (vu1_clip.vsm). Measured in Mission 1 at 1,000 ft it changes 12% of the
  * picture, in 5-bit steps with 16-bit targets (finer with PRECISION
  * 32-BIT), and little shows: the tiles it reaches are already far enough
- * for the coarser levels. The ground nearest the camera would need a
- * second pass in the native polygon path, which costs EE time (scarce:
- * docs/FPS60_AUDIT.md). So it is off by default.
+ * for the coarser levels. So it is off by default.
  *
  * The texture is our own: periodic value noise (three octaves), 64x64
  * PSMCT32 with six smaller levels, in the topmost texture slot (kept out of

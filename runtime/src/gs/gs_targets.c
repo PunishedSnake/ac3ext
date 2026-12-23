@@ -329,13 +329,11 @@ static int target_holding(int x, int y, int w, int h)
  * sprite over a target with the colour masked off). */
 void gsb_z_frame(void)
 {
-    extern int g_gs_zbuffer;
     /* (kept a while: a frame can take more than one list, and the haze
      * comes and goes with the puffs) */
     if (s_copy_slot >= 0) { s_copy_thr = s_copy_slot + 16; s_copy_age = 0; }
     else if (s_copy_thr >= 0 && ++s_copy_age > 30) s_copy_thr = -1;
     s_copy_slot = -1;
-    if (!g_gs_zbuffer) return;
     DBG_TRACE("z clear");
     int t = s_hr[0].valid ? 0 : s_hr[1].valid ? 1 : -1;
     if (s_map.w32 && s_w_owner >= 0 && s_hr[s_w_owner].valid) t = s_w_owner;   /* (W: not a take) */
@@ -358,7 +356,6 @@ void gsb_z_frame(void)
     z_apply(0);
 }
 
-int g_gs_zbuffer = 1;                                /* setting: 0 keeps the PS1's ordering only */
 int g_gs_hires = 1;                                  /* setting: 0 draws the targets at 1x */
 int g_gs_filter;                                     /* FILTERING setting: bilinear for the ground */
 /* Bilinear filtering for the native polygons (terrain, far terrain: no
@@ -372,6 +369,6 @@ void gsb_set_filter(int on)
     if (v != s_tex1_2) s_state_epoch++;   /* (a state run's filtering changes) */
     set_reg(GS_REG_TEX1_2, v, &s_tex1_2);
 }
-void gsb_set_world_z(int on) { s_world_z = on && g_gs_zbuffer && !s_hr_off; s_z_plus = on == 2; }
+void gsb_set_world_z(int on) { s_world_z = on && !s_hr_off; s_z_plus = on == 2; }
 int gsb_world_z(void) { return s_world_z; }
 

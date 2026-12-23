@@ -18,7 +18,7 @@ int gsb_far_mesh_vu_ok(void) { return 1; }
 static int far_mesh_state(RasterState *rs)
 {
     gsb_vu_close();
-    PrimState p = { 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0 };
+    PrimState p = { .gouraud = 1 };
     p.dither_ok = dither_now();
     s_sq = 0;
     apply_state(rs, &p, 0);

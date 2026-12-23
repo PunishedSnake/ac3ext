@@ -185,7 +185,7 @@ void draw_snow_flakes(void)
  * a patch of the water's shine hid behind every bank there and came out in
  * front of them one entry nearer, one picture this, the next that. The last
  * entry of the world keeps the depth test. */
-u32 effect_slot(u32 slot) { return AC3_MIN(slot, g_setting[SET_ZBUFFER] ? 4093u : 4094u); }
+u32 effect_slot(u32 slot) { return AC3_MIN(slot, 4093u); }
 
 /* The patches lie on the ground plane: level land at that height is drawn
  * over them (on the PS1 always: their entry is twice their depth). A little
@@ -209,7 +209,7 @@ static s32 fleck_edge_fade(u32 x, u32 z)
  * next. With its own depth tested it is filed at its nearest corner, less the
  * entries a ground quad's own depth may lie before its far side: after
  * everything behind it, always. */
-static u32 fleck_slot(u32 depth, u32 nearest) { return g_setting[SET_ZBUFFER] ? (u32)AC3_MAX((s32)(nearest >> 3) - 200, 64) : depth >> 2; }
+static u32 fleck_slot(u32 nearest) { return (u32)AC3_MAX((s32)(nearest >> 3) - 200, 64); }
 
 /* The patches as squares on the ground (every comparison on whole pixels and
  * depths, as the game's). The four corners differ by the view's X and Z
@@ -248,7 +248,7 @@ static void large_flecks(WeatherPosition position, const u32 *noise, s32 count)
         for (int i = 0; i < 4; ++i) { q->x[i] = c[i].x; q->y[i] = c[i].y; q->z[i] = fleck_z((u32)c[i].z); }
         q->uv[0] = (u16)(top << 8 | left); q->uv[1] = (u16)(top << 8 | right);
         q->uv[2] = (u16)(bottom << 8 | left); q->uv[3] = (u16)(bottom << 8 | right);
-        packet = dr_link(table + 4 * effect_slot(fleck_slot((u32)depth, nearest)), run, packet);
+        packet = dr_link(table + 4 * effect_slot(fleck_slot(nearest)), run, packet);
     }
     mem_w32(G_SCRATCH + 4, packet);
 }

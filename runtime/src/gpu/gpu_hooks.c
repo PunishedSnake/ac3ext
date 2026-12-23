@@ -367,15 +367,6 @@ static inline NearList *near_of(uint32_t base)
 
 /* The far rings for VU1 instead (after display_far_list for the same entry):
  * the frame and its tiles, kept by the caller until the list is drawn. */
-int g_vu_far = 1;
-int display_far_vu_ok(void)
-{
-#ifdef AC3_GS
-    return g_vu_far && gsb_vu_far_ok();
-#else
-    return 0;
-#endif
-}
 void display_far_vu(uint32_t ot_base, uint32_t ot_entry, const FarVuFrame *frame, const FarVuTile *tiles, uint32_t n)
 {
     for (int k = 0; k < FAR_SLOTS; k++)
@@ -383,14 +374,6 @@ void display_far_vu(uint32_t ot_base, uint32_t ot_entry, const FarVuFrame *frame
             s_far[k].vf = frame; s_far[k].vt = tiles; s_far[k].vn = n;
             if (n) register_ground(ot_base & 0xFFFFFF);
         }
-}
-
-/* Terrain fade near the original cut (0 = off); lapses like the hints. */
-static int s_fade_lists;
-void display_terrain_fade(int32_t cut)
-{
-    gsb_set_terrain_fade(cut);
-    s_fade_lists = cut ? 3 : 0;
 }
 
 /* (draw_list.c) */
@@ -406,29 +389,13 @@ static void dl_slot_used(uint32_t ot, uint32_t slot);
  * pool is emptied when its list has been drawn. */
 #include <stdlib.h>
 #define NP_INITIAL 1024
-#define VUT_Q 2048
 typedef struct {
     uint32_t ot; int lists, count, drawn, ground; uint16_t head[4096]; int capacity, blocked; uint8_t *done; NativePoly *p; void *room;
-    /* the VU1 terrain's quads (gs_vu1_terrain.c), waiting per entry */
-    int nvq, vu_done, vu_hi; VutMaterials mats; uint16_t vhead[4096], vnext[VUT_Q]; VutQuad vq[VUT_Q];
-    uint32_t vused[4096 / 32]; /* occupied terrain ordering-table slots */
     uint32_t touched[4];   /* one bit per 32 native head slots */
 } NativePool;
 static NativePool s_np[2];
 static NativePool *s_walk_pl;   /* the pool whose world the walk is in */
-static inline int pool_busy(const NativePool *pl) { return pl->count || pl->nvq || (pl->lists && pl->ground); }
-
-static void vut_clear(NativePool *pl)
-{
-    if (pl->nvq || pl->vu_hi >= 0) {
-        /* Ordinary flushes already zero consumed heads. Handle aborted lists. */
-        for (int w = 0; w < 128; ++w) if (pl->vused[w]) {
-            memset(pl->vhead + 32*w, 0, 32 * sizeof *pl->vhead);
-            pl->vused[w] = 0;
-        }
-    }
-    pl->nvq = 0; pl->vu_done = 0; pl->vu_hi = -1; pl->mats.n = 0;
-}
+static inline int pool_busy(const NativePool *pl) { return pl->count || (pl->lists && pl->ground); }
 
 /* the pool for ordering table ot (emptied for a new frame) */
 static NativePool *pool_for(uint32_t ot)
@@ -437,7 +404,6 @@ static NativePool *pool_for(uint32_t ot)
     NativePool *pl = &s_np[k];
     if (pl->ot != ot || pl->drawn || !pl->lists) {
         pl->ot = ot; pl->count = 0; pl->drawn = 0; pl->ground = 0;
-        vut_clear(pl);
         for (unsigned w = 0; w < 4; ++w) {
             if (pl->touched[w] == 0xffffffffu) {
                 memset(pl->head + 1024*w, 0, 1024 * sizeof *pl->head);
@@ -464,15 +430,15 @@ static void register_ground(uint32_t base)
 }
 
 static int native_add(NativePool *pl, uint32_t slot, const uint32_t *words, uint32_t n, const uint16_t *frac,
-                       const uint16_t *vz, uint32_t band, uint16_t *link);
+                       const uint16_t *vz, uint16_t *link);
 void display_native_poly(uint32_t ot, uint32_t slot, const uint32_t *words, uint32_t n, const uint16_t *frac,
-                         const uint16_t *vz, uint32_t band)
+                         const uint16_t *vz)
 {
     NativePool *pl = pool_for(ot & 0xFFFFFF);
     uint16_t *link = slot < 4096 ? &pl->head[slot] : NULL;
     uint16_t *item = link ? dl_polys(pl->ot, slot) : NULL;
     if (item) link = item;       /* before the newest item of the entry (draw_tables.c) */
-    native_add(pl, slot, words, n, frac, vz, band, link);
+    native_add(pl, slot, words, n, frac, vz, link);
 }
 
 /* the same, for a polygon of an aircraft's table: drawn when that table's
@@ -484,7 +450,7 @@ void display_native_local(uint32_t ot, uint32_t slot, uint32_t node, const uint3
     NativePool *pl = pool_for(ot & 0xFFFFFF);
     uint16_t *link = dl_table_polys(node);
     if (!link) link = slot < 4096 ? &pl->head[slot] : NULL;
-    native_add(pl, slot, words, n, frac, vz, 0, link);
+    native_add(pl, slot, words, n, frac, vz, link);
 }
 
 /* One allocation holds the records, each on a cache line of its own, and
@@ -526,7 +492,7 @@ static int native_reserve(NativePool *pl)
 }
 
 static int native_add(NativePool *pl, uint32_t slot, const uint32_t *words, uint32_t n, const uint16_t *frac,
-                       const uint16_t *vz, uint32_t band, uint16_t *link)
+                       const uint16_t *vz, uint16_t *link)
 {
     if (slot >= 4096 || !link || !n || n > 12) {
         /* (a bad slot or size from a caller: dropped and logged, not a stop) */
@@ -557,203 +523,11 @@ static int native_add(NativePool *pl, uint32_t slot, const uint32_t *words, uint
     q->fvalid = 0;
     for (uint32_t i = 0; i < corners; i++)
         if (frac[i] & 0x100) q->fvalid |= (uint8_t)(1u << i);
-    q->band = (uint8_t)band;
     for (int i = 0; i < 4; i++) q->vz[i] = vz ? vz[i] : 0;
     if (link == &pl->head[slot]) pl->touched[slot >> 10] |= 1u << ((slot >> 5) & 31);
     q->next = *link;
     *link = (uint16_t)(++pl->count);
     return 1;
-}
-
-/* ---- VU1 terrain ----
- * The terrain pass hands each tile's list over here (vu_terrain_begin, then
- * every far quad outside the fade band, vu_terrain_quad): each becomes a
- * record with its four vertices, waiting in its ordering-table entry. The
- * game rewrites the terrain's palette (and other VRAM) between entries as
- * the walk goes (a palette per depth band), so a quad has to be drawn after
- * everything at the entries beyond its own and before everything nearer:
- * when the walk comes to an entry with anything else to draw, the quads
- * waiting at that entry and beyond go to VU1 in one call (gsb_vu_terrain).
- * Without VU1 (no Z buffer, a screen fade) they become native polygons in
- * their own entries instead. */
-extern uint16_t g_proj_frac[256];
-int g_vu_terrain = 1;
-static struct { NativePool *pl; uint32_t verts, nverts; int gouraud; } s_vut;
-
-/* a guest word: main RAM or the scratchpad (where the projected vertices are) */
-static inline uint32_t vut_word(uint32_t a)
-{
-    const uint32_t p = a & 0x1FFFFFFFu;
-    extern uint8_t *g_mem_scratch;
-    if (p - 0x1F800000u < 0x400u) return *(const uint32_t *)(g_mem_scratch + (p & 0x3FCu));
-    return ((const uint32_t *)g_ram)[(p & 0x1FFFFC) >> 2];
-}
-
-/* a tile's list: its projected vertices (16 bytes each: xy, sz, ir0) */
-int vu_terrain_begin(uint32_t ot, uint32_t verts, uint32_t nverts, int gouraud, const int32_t fc[3])
-{
-    s_vut.pl = NULL;
-    if (!g_vu_terrain || nverts == 0 || nverts > 256) return 0;
-    NativePool *pl = pool_for(ot & 0xFFFFFF);
-    if (pl->vu_done) return 0;                       /* (the walk has begun) */
-    VutMaterials *m = &pl->mats;
-    if (!m->n && !pl->nvq) for (int c = 0; c < 3; c++) m->fc[c] = fc[c];
-    else if (m->fc[0] != fc[0] || m->fc[1] != fc[1] || m->fc[2] != fc[2]) return 0;   /* one far colour per frame */
-    s_vut.pl = pl; s_vut.verts = verts; s_vut.nverts = nverts; s_vut.gouraud = gouraud;
-    return 1;
-}
-
-/* one far quad of the current list: its words (host pointer) and the
- * list's projected vertices (16 bytes each: xy, sz, ir0); its entry. 0 if
- * VU1 cannot take it (the caller draws it the usual way) */
-int vu_terrain_quad_g(const uint32_t *w, const uint32_t *pv, uint32_t slot, int gouraud);
-int vu_terrain_quad_p(const uint32_t *w, const uint32_t *pv, uint32_t slot)
-{
-    return vu_terrain_quad_g(w, pv, slot, s_vut.gouraud);
-}
-
-/* the same, Gouraud or flat as given (TERRAIN VARIETY hands Gouraud copies
- * of flat quads over) */
-int vu_terrain_quad_g(const uint32_t *w, const uint32_t *pv, uint32_t slot, int gouraud)
-{
-    NativePool *pl = s_vut.pl;
-    if (!pl || pl->nvq >= VUT_Q || slot >= 4096) return 0;
-    const uint32_t idx = w[4];
-    VutQuad *q = &pl->vq[pl->nvq];
-    const int band = gsb_terrain_band_start();
-    for (int k = 0; k < 4; k++) {
-        const uint32_t i = (idx >> (8 * k)) & 255;
-        if (i >= s_vut.nverts) return 0;
-        const uint32_t *e = pv + 4 * i, xy = e[0], f = g_proj_frac[i];
-        const int32_t sz = (int32_t)e[1], ir0 = (int32_t)e[2];
-        if (band && sz > band) return 0;             /* fading: the native path's per-vertex alpha */
-        const int fx = (f & 0x100) ? (f & 15) : 0, fy = (f & 0x100) ? ((f >> 4) & 15) : 0;
-        const int x16 = (int16_t)xy * 16 + fx, y16 = (int16_t)(xy >> 16) * 16 + fy;
-        q->v[2 * k] = ((uint32_t)x16 & 0xFFFF) | (uint32_t)y16 << 16;
-        q->v[2 * k + 1] = (uint32_t)(sz < 0 ? 0 : sz > 32767 ? 32767 : sz) | ((uint32_t)ir0 & 0xFFFF) << 16;
-    }
-    const uint32_t uv0 = w[5], uv1 = w[6], rgbc = w[8];
-    const uint32_t key = (uv1 >> 16) | (uv0 >> 16) << 16, op = (rgbc >> 24) & 3;
-    VutMaterials *m = &pl->mats;
-    int mi = 0;
-    while (mi < m->n && (m->key[mi] != key || m->op[mi] != op)) mi++;
-    if (mi == m->n) {
-        if (mi == VUT_MATS) return 0;
-        m->key[mi] = key; m->op[mi] = (uint8_t)op; m->n++;
-    }
-    q->r[0] = uv0; q->r[1] = uv1; q->r[2] = w[7];
-    q->r[3] = rgbc;
-    if (gouraud) { q->r[4] = w[9]; q->r[5] = w[10]; q->r[6] = w[11]; }
-    else q->r[4] = q->r[5] = q->r[6] = rgbc;
-    q->r[7] = (uint32_t)mi;
-    pl->vnext[pl->nvq] = pl->vhead[slot];
-    pl->vhead[slot] = (uint16_t)(++pl->nvq);
-    pl->vused[slot >> 5] |= 1u << (slot & 31);
-    if ((int)slot > pl->vu_hi) pl->vu_hi = (int)slot;
-    return 1;
-}
-
-/* the same from guest addresses */
-int vu_terrain_quad(uint32_t polygon, uint32_t slot)
-{
-    if (!s_vut.pl) return 0;
-    uint32_t w[12], pv[4 * 256];
-    for (int k = 0; k < 12; k++) w[k] = vut_word(polygon + 4 * k);
-    const uint32_t idx = w[4];
-    for (int k = 0; k < 4; k++) {
-        const uint32_t i = (idx >> (8 * k)) & 255;
-        if (i >= s_vut.nverts) return 0;
-        for (int j = 0; j < 3; j++) pv[4 * i + j] = vut_word(s_vut.verts + 16 * i + 4 * j);
-    }
-    return vu_terrain_quad_p(w, pv, slot);
-}
-
-/* A waiting quad as a native polygon in its entry (no VU1 now), depth-cued
- * like the game's own path (all of it as far as its first corner). */
-static void vut_quad_native(NativePool *pl, const VutQuad *q, uint32_t slot)
-{
-    uint32_t xy[4], c[4], words[12];
-    uint16_t frac[4], vz[4];
-    int32_t depth = 0;
-    for (int k = 0; k < 4; k++) {
-        const int x16 = (int16_t)q->v[2 * k], y16 = (int16_t)(q->v[2 * k] >> 16);
-        xy[k] = ((uint32_t)(x16 >> 4) & 0xFFFF) | (uint32_t)(y16 >> 4) << 16;
-        frac[k] = (uint16_t)(0x100 | (x16 & 15) | (y16 & 15) << 4);
-        vz[k] = (uint16_t)(q->v[2 * k + 1] & 0xFFFF);
-        if (vz[k] > depth) depth = vz[k];
-    }
-    const int32_t ir0 = (int16_t)(q->v[1] >> 16);
-    for (int k = 0; k < 4; k++) {
-        const uint32_t rgb = q->r[3 + k];
-        uint32_t out = rgb & 0xFF000000u;
-        for (int ch = 0; ch < 3; ch++) {
-            const int32_t val = (int32_t)((rgb >> (8 * ch)) & 0xFF);
-            int32_t o = ((val << 16) + ir0 * (pl->mats.fc[ch] - (val << 4))) >> 16;
-            o = o < 0 ? 0 : o > 255 ? 255 : o;
-            out |= (uint32_t)o << (8 * ch);
-        }
-        c[k] = out;
-    }
-    const uint32_t uv23 = q->r[2];
-    uint32_t n;
-    if (q->r[3] & 0x10000000u) {   /* a gouraud quad */
-        words[0] = c[0]; words[1] = xy[0]; words[2] = q->r[0];
-        words[3] = c[1]; words[4] = xy[1]; words[5] = q->r[1];
-        words[6] = c[2]; words[7] = xy[2]; words[8] = uv23;
-        words[9] = c[3]; words[10] = xy[3]; words[11] = uv23 >> 16;
-        n = 12;
-    } else {
-        words[0] = c[0]; words[1] = xy[0]; words[2] = q->r[0]; words[3] = xy[1]; words[4] = q->r[1];
-        words[5] = xy[2]; words[6] = uv23; words[7] = xy[3]; words[8] = uv23 >> 16;
-        n = 9;
-    }
-#ifdef AC3_NATIVE_PS2
-    hw_stats.terrain_converted++;
-#endif
-    native_add(pl, slot, words, n, frac, vz, 1, &pl->head[slot]);   /* not via pool_for: the pool may be marked drawn already */
-    dl_slot_used(pl->ot, slot);
-}
-
-/* Find the highest occupied entry at or below 'slot', skipping empty
- * groups of 32. The clz operand is explicitly never zero. */
-static int vut_prev(const NativePool *pl, int slot)
-{
-    if (slot < 0) return -1;
-    int word = slot >> 5;
-    uint32_t bits = pl->vused[word] & (~0u >> (31 - (slot & 31)));
-    while (!bits && word > 0) bits = pl->vused[--word];
-    return bits ? word * 32 + 31 - (int)ac3_clz_nonzero(bits) : -1;
-}
-
-/* the world's first entry: VU1 now, or the waiting quads as native polygons */
-static void vut_prepare(NativePool *pl)
-{
-    pl->vu_done = 1;
-    if (gsb_vu_terrain_ok()) return;
-    for (int s = pl->vu_hi; s >= 0; s = vut_prev(pl, s - 1)) {
-        for (uint16_t i = pl->vhead[s]; i; i = pl->vnext[i - 1]) vut_quad_native(pl, &pl->vq[i - 1], (uint32_t)s);
-        pl->vhead[s] = 0;
-        pl->vused[s >> 5] &= ~(1u << (s & 31));
-    }
-    pl->vu_hi = -1; pl->nvq = 0;
-}
-
-/* draws the quads waiting at entries >= slot */
-static void vut_flush(NativePool *pl, int slot)
-{
-    WALK_TRACE("vu terrain to %d", slot);
-    static const VutQuad *list[VUT_Q];
-    int n = 0, s = pl->vu_hi;
-    for (; s >= slot && s >= 0; s = vut_prev(pl, s - 1)) {
-        for (uint16_t i = pl->vhead[s]; i; i = pl->vnext[i - 1]) list[n++] = &pl->vq[i - 1];
-        pl->vhead[s] = 0;
-        pl->vused[s >> 5] &= ~(1u << (s & 31));
-    }
-    pl->vu_hi = s;
-    if (s < 0) pl->nvq = 0;
-#ifdef AC3_GS
-    if (n) gsb_vu_terrain(&s_rs, list, n, &pl->mats);
-#endif
 }
 
 static void native_node(NativePool *pl, uint32_t addr)
@@ -767,13 +541,6 @@ static void native_node(NativePool *pl, uint32_t addr)
 #endif
     pl->head[slot] = 0;
     pl->drawn = 1;
-}
-
-/* the end of the 3D world: what still waits */
-static void vut_finish(void)
-{
-    for (int k = 0; k < 2; k++)
-        if (&s_np[k] == s_walk_pl && s_np[k].nvq && s_np[k].vu_done && s_np[k].vu_hi >= 0) vut_flush(&s_np[k], 0);
 }
 
 static int s_world_on;   /* the walk is in the 3D world (set once per list) */
@@ -804,9 +571,9 @@ static inline void far_node(uint32_t addr)
 }
 
 /* The world's table at entry slot (addr its guest name): what is drawn there
- * before the entry's own packets or items. more: it has some. Returns 1 for
+ * before the entry's own items. Returns 1 for
  * an entry of the 3D world (which starts after the sky, entry 4094). */
-static inline int world_hooks(NativePool *pl, int slot, uint32_t addr, int more)
+static inline int world_hooks(NativePool *pl, int slot, uint32_t addr)
 {
     int world_entry = 0;
     if (slot <= 4093 && !s_in_hud) {
@@ -818,13 +585,6 @@ static inline int world_hooks(NativePool *pl, int slot, uint32_t addr, int more)
         far_node(addr);
         NearList *nl = near_of(pl->ot);
         if (nl) near_flush(nl, slot);
-#ifdef AC3_GS
-        if (pl->nvq) {
-            if (!pl->vu_done) vut_prepare(pl);
-            /* anything else at this entry: what waits beyond it first */
-            if (pl->vu_hi >= slot && (more || pl->head[slot])) vut_flush(pl, slot);
-        }
-#endif
     }
     if (pl->head[slot]) native_node(pl, addr);
     return world_entry;
@@ -836,7 +596,6 @@ static void leave_world(uint32_t addr)
         NearList *nl = near_of(s_walk_pl->ot);
         if (nl) near_flush(nl, 0);
     }
-    vut_finish();
 #ifdef AC3_GS
     if (!s_in_hud) {   /* (bloom, motion blur, light shafts: gs_post.c) */
         void gsb_post_world(void), gsb_post_sun(int x, int y, int on);
@@ -862,8 +621,7 @@ static void lists_begin(void)
         if (s_hud_lists) s_hud_lists--;
         for (int k = 0; k < FAR_SLOTS; k++) if (s_far[k].lists) s_far[k].lists--;
         for (int k = 0; k < 2; k++) if (s_nears[k].lists) s_nears[k].lists--;
-        for (int k = 0; k < 2; k++) if (s_np[k].lists && !--s_np[k].lists) { s_np[k].count = 0; vut_clear(&s_np[k]); }
-        if (s_fade_lists && !--s_fade_lists) gsb_set_terrain_fade(0);
+        for (int k = 0; k < 2; k++) if (s_np[k].lists && !--s_np[k].lists) s_np[k].count = 0;
     }
     gsb_set_world_z(0); gsb_set_entry(-1); s_world_on = 0; s_walk_pl = NULL;
     if (pool_busy(&s_np[0]) || pool_busy(&s_np[1])) gsb_z_frame();   /* a 3D world frame: a clear Z buffer */
@@ -882,7 +640,6 @@ static void forget_world(uint32_t ot)
         NativePool *pl = &s_np[k];
         if (pl->ot == base) {
             pl->lists = pl->count = pl->ground = 0;
-            vut_clear(pl);
         }
     }
     for (int k = 0; k < FAR_SLOTS; ++k)

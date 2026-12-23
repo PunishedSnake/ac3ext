@@ -18,7 +18,6 @@ uint8_t g_ram[PSX_RAM_SIZE] __attribute__((aligned(16)));
 u8 *g_mem_ram = g_ram, *g_mem_scratch;
 u32 mem_slow_read(u32 a, u32 n) { (void)a; (void)n; abort(); }
 void mem_slow_write(u32 a, u32 v, u32 n) { (void)a; (void)v; (void)n; abort(); }
-int g_terrain_tag;
 int g_gs_dropped;
 static int s_drop;                      /* everything to the software rasteriser */
 static int s_logs;
@@ -62,11 +61,8 @@ void gsb_set_entry(int slot) { (void)slot; }
 void gsb_post_sun(int x, int y, int on) { (void)x; (void)y; (void)on; }
 void gsb_vu_far_near(int near) { (void)near; }
 void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, int n) { (void)rs; (void)f; (void)tiles; (void)n; abort(); }
-int gsb_vu_terrain_ok(void) { return 1; }
-void gsb_vu_terrain(RasterState *r, const VutQuad *const *q, int n, const VutMaterials *m) { (void)r; (void)q; (void)n; (void)m; abort(); }
 void gsb_far_mesh(RasterState *r, const FarMeshVert *v, uint32_t n, const uint16_t *s, uint32_t ns, const FarMeshFrame *f) { (void)r; (void)v; (void)n; (void)s; (void)ns; (void)f; abort(); }
 void gsb_far_land(RasterState *r, const FarLandStrip *s, uint32_t n, const FarMeshFrame *f) { (void)r; (void)s; (void)n; (void)f; abort(); }
-void gsb_set_terrain_fade(int c) { (void)c; }
 uint32_t prof_now(void) { return 0; }
 void prof_add(int b, uint32_t t) { (void)b; (void)t; }
 int gsb_sync_ee(int a, int b, int w, int h) { (void)a; (void)b; (void)w; (void)h; return 0; }
@@ -171,7 +167,7 @@ static void waiting(u32 ot, u32 slot, u32 node)
     Thing **at = node || !t->entry[e] ? &t->first[e] : &t->entry[e], *a = calloc(1, sizeof *a);
     a->kind = M_POLY; a->n = 1; a->ev[0] = 0x4000000u | (w[0] & 0xFFFFFF); a->older = *at; *at = a;
     if (node) display_native_local((ot + 4) & 0xFFFFFF, slot, node, w, 9, frac, NULL);
-    else display_native_poly((ot + 4) & 0xFFFFFF, slot, w, 9, frac, NULL, 0);
+    else display_native_poly((ot + 4) & 0xFFFFFF, slot, w, 9, frac, NULL);
 }
 
 static uint32_t s_between[2];

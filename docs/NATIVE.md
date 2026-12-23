@@ -9,19 +9,23 @@ by piece.
 ## What is still PS1 (23 December 2026)
 
 There is no PS1 CPU: no interpreter, no recompiled code. What is left of the
-PS1 in the program, with its cost in a flight (ms a picture, city / canyon,
-estimate):
+PS1 in the program:
 
 | Part | What it still is | Cost |
 |---|---|---|
-| Geometry | `gte.c` and `gte_native.c`: the GTE's registers and operations in C, called from 71 files. The big users of a flight (ground, the models' polygons, clouds, rain) go round it now | 0.9 / 0.7 |
 | Memory | the game's data at its PS1 addresses in a 2 MB image. The TLB maps them (`guest_map.c`), an access is one addition and one load | an addition |
 | Textures | PS1 page and palette coordinates, the image itself in GS memory | small |
 | Films | the IPU decodes, behind the MDEC's interface | not in a flight |
 | Disc, pads, memory card, events, counters | libcd, libpad, libcard and the kernel as the game knew them, on the PS2's own services | next to nothing |
 
-The first three are the way to a program without the PS1. The last rows are
-interfaces, not emulated chips.
+The geometry coprocessor went on 23 December: `geom.c` projects one point at
+a time to the PS1's bit (the game aims, culls and collides with what comes
+out), `points.c` whole streams on VU0, and the ground is VU1's from the map's
+own tiles. With it went the notes that found a corner's fraction and depth by
+its pixel, the EE's way of cutting the near ground up, its terrain batches,
+and the settings that chose them (DEPTH BUFFER, TEXTURES, TERRAIN DRAW).
+
+The last rows are interfaces, not emulated chips.
 
 ## Plan: native C game based on AC3-decomp
 

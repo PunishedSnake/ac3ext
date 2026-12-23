@@ -487,16 +487,3 @@ int tv_object(u32 entry)
     s_turn = 0;
     return 1;
 }
-
-/* ---- the tile list's grid cells ---- */
-#define TV_ENTRIES 1100
-static s16 s_entry_xz[TV_ENTRIES][2];
-void tv_note_entry(u32 entry, s32 tile_x, s32 tile_z)
-{
-    if (entry < TV_ENTRIES) { s_entry_xz[entry][0] = (s16)tile_x; s_entry_xz[entry][1] = (s16)tile_z; }
-}
-void tv_entry(u32 entry, s32 *tile_x, s32 *tile_z)
-{
-    if (entry < TV_ENTRIES) { *tile_x = s_entry_xz[entry][0]; *tile_z = s_entry_xz[entry][1]; }
-    else *tile_x = *tile_z = 0;
-}

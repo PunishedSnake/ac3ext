@@ -19,7 +19,6 @@
  */
 #include "ac3/far_vu.h"
 
-int gsb_vu_far_ok(void) { return g_gs_perspective && g_gs_zbuffer; }
 static int s_vuf_near;                   /* these are the near ground's tiles (TERRAIN DRAW VU1) */
 static int s_vuf_dblk = -1;               /* GROUND DETAIL's texture for this batch, -1: none */
 static int s_vuf_plain;                  /* (of the second terrain view: no ground detail) */

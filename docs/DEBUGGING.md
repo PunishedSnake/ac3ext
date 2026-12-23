@@ -61,7 +61,6 @@ is checked against it while the game runs, and reports in the log:
 | Check | Compares | Log line | Leave out with |
 | --- | --- | --- | --- |
 | GS packet checker, kept terrain quads, shared material ids | every VIF1 chain, walked in place (REF data must be UNPACK/MPG data); a share of the kept quads made again; every joined batch's ids | `DMA:`/`VIF:` reports | `AC3_NO_GS_CHECK` (profile builds never run it) |
-| GTE | each native command (`gte_k_*`) against the general path on a copy of the 64 registers | `GTE check: N commands, M differ` | `AC3_NO_GTE_CHECK` |
 | Sound model | `mix_state` against the frame-by-frame mixer every 16th field | `spu: state mixer checks` | `AC3_NO_SPU_CHECK` (all sound checks) |
 | CD input | frames worked out from runs against the old frame queue | `CD input check` | `AC3_NO_SPU_CHECK` |
 | XA decoders | each sector against the old decoders | `XA decode check` | `AC3_NO_SPU_CHECK` |
@@ -131,8 +130,6 @@ PCSX2 run at the end cover that.
   with `--files --objects BUILD` by source file. `wait_vsync` and
   `gsb_present` are the frame wait, i.e. idle time. This is the measure the December 2026 work
   used.
-- Test builds count GTE commands per calling function (`prof: GTE site`
-  lines in profile builds).
 - **VU1's time in PCSX2:** by default a VU1 program takes none, so the wait
   for VU1 does not show at all. For any timing of the frame's end set
   `vu1Instant = false` under `[EmuCore/Speedhacks]` in PCSX2.ini and put it

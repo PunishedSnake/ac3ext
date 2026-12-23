@@ -97,7 +97,7 @@ def main():
         tris = source("runtime/src/gs/gs_vu1.c")
         run(cc, tmp, "vu_model", include + r"""
 #define VU_BATCH_MAX 144
-typedef struct { uint8_t band,fvalid,frac[4]; uint16_t vz[4]; } NativePoly;
+typedef struct { uint8_t fvalid,frac[4]; uint16_t vz[4]; } NativePoly;
 static unsigned zval_sz(float z) { return (unsigned)z*251; }
 static int s_vb_n, flush;
 static uint64_t s_vb_prim;
@@ -112,14 +112,14 @@ int main(void){
         assert(flush==(count+n>144) && first==(flush?0:count) && s_vb_n==first+n);
     }
     for(int strip=0;strip<2;strip++){
-        NativePoly np={0,15,{17,34,51,68},{1,200,600,65535}};
-        int x[]={1,2,3,4},y[]={-4,-3,-2,-1},a[]={0,100,255,256};
+        NativePoly np={15,{17,34,51,68},{1,200,600,65535}};
+        int x[]={1,2,3,4},y[]={-4,-3,-2,-1};
         uint32_t cmd[]={0x3c000010,0,1,17,0,2,18,0,3,19,0,4};
         s_vb_n=0;
         for(int p=0;p<1000;p++){
             int n=3+(p%3!=0), len=strip?n:(n==4?6:3);
             int start=s_vb_n+len>144?0:s_vb_n;
-            gsb_vu_polygon(n,strip,cmd,3,0,1,1,x,y,&np,1,1,1,a,NULL);
+            gsb_vu_polygon(n,strip,cmd,3,0,1,1,x,y,&np,1,1,NULL);
             assert(s_vb_n==start+len);
             int triangles=0;
             for(int i=start;i<s_vb_n;i++){
@@ -130,7 +130,7 @@ int main(void){
                     int v=k+triangles,j=i-2+k;
                     assert((s_vxy[j]&65535)==x[v] && (int16_t)(s_vxy[j]>>16)==y[v]);
                     assert((s_vuv[j]&65535)==v+1 && (s_vex[2*j]&65535)==np.vz[v]);
-                    assert((s_vc[j]&0xffffff)==16+v && s_vc[j]>>24==(v==3?255:a[v]));
+                    assert((s_vc[j]&0xffffff)==16+v && s_vc[j]>>24==128);
                 }
                 triangles++;
             }
@@ -196,9 +196,7 @@ int main(void) {
 #define DBG_TRACE(...) ((void)0)
 #define rt_fatal(...) abort()
 #define rt_log(...) ((void)0)
-typedef struct { uint32_t w[12]; uint16_t vz[4]; uint8_t frac[4]; uint16_t next; uint8_t fvalid,band; } __attribute__((aligned(64))) NativePoly;
-typedef struct { int n; } VutMaterials;
-typedef int VutQuad;
+typedef struct { uint32_t w[12]; uint16_t vz[4]; uint8_t frac[4]; uint16_t next; uint8_t fvalid; } __attribute__((aligned(64))) NativePoly;
 typedef int RasterState;
 static RasterState s_rs;
 static int s_world_z;
@@ -209,7 +207,7 @@ static uint16_t *dl_polys(uint32_t ot, uint32_t slot) { return entry_item; }
 static uint16_t *dl_table_polys(uint32_t node) { return table_node; }
 static void dl_slot_used(uint32_t ot, uint32_t slot) {}
 """
-        + region(hooks, "#define NP_INITIAL", "/* ---- VU1 terrain ----")
+        + region(hooks, "#define NP_INITIAL", "static void native_node(")
         + region(native, "static void native_draw_list(", "static void native_draw_list_body(")
         + "static void tick(void) { " + expire + " }\n" + r"""
 static int emitted;
@@ -228,10 +226,6 @@ int main(void)
     native_pair_palettes(pairs,4);
     assert(pairs[1]==ab+1);
     for(int k=1;k<8;k+=2) ab[2].w[k]=24;
-    ab[2].band=1;
-    native_pair_palettes(pairs,4);
-    assert(pairs[1]==ab+1);
-    ab[2].band=0;
     native_pair_palettes(pairs,4);
     assert(pairs[1]==ab+2 && pairs[2]==ab+1);
     pairs[1]=ab+1; pairs[2]=ab+2;
@@ -259,20 +253,20 @@ int main(void)
     uint32_t w[12] = {0};
     uint16_t frac[4] = {0};
     NativePool *p = &s_np[0];
-    display_native_poly(0x1000, 42, w, 12, frac, 0, 0);
+    display_native_poly(0x1000, 42, w, 12, frac, 0);
     gsb_native_polys(0, p->p, p->head[42], p->done);
     assert(emitted == 1);
     p->head[42] = 0;
     p->drawn = 1;
-    display_native_poly(0x2000, 42, w, 12, frac, 0, 0);
+    display_native_poly(0x2000, 42, w, 12, frac, 0);
     tick(); tick(); tick();
     assert(p->count == 0);
-    display_native_poly(0x3000, 42, w, 12, frac, 0, 0);
+    display_native_poly(0x3000, 42, w, 12, frac, 0);
     gsb_native_polys(0, p->p, p->head[42], p->done);
     assert(emitted == 2);
     /* an entry with an item already: before that */
     entry_item = &item_polys;
-    display_native_poly(0x3000, 43, w, 12, frac, 0, 0);
+    display_native_poly(0x3000, 43, w, 12, frac, 0);
     assert(p->head[43] == 0 && item_polys && !((uintptr_t)p->p & 63));
     gsb_native_polys(0, p->p, item_polys, p->done);
     assert(emitted == 3);
@@ -290,7 +284,7 @@ int main(void)
         p = pool_for(0x3000);
         assert(!p->count && !p->head[42] && !p->head[44] && !p->head[4095]);
         display_native_local(0x3000, 42, 0, w, 12, frac, 0);
-        native_add(p, 4095, w, 12, frac, 0, 0, &p->head[4095]);
+        native_add(p, 4095, w, 12, frac, 0, &p->head[4095]);
         assert(p->count == 2 && p->head[42] && p->head[4095]);
     }
 }
@@ -1891,37 +1885,6 @@ int main(void)
 }
 """)
 
-
-        run(cc, tmp, "sparse_terrain", include + source("game/include/ac3/bit_scan.h") + "\n" + r"""
-#define WALK_TRACE(...) ((void)0)
-#define VUT_Q 2048
-typedef struct { int nvq, vu_hi; uint16_t vhead[4096], vnext[VUT_Q]; uint32_t vused[128]; int vq[VUT_Q]; } NativePool;
-typedef int VutQuad;
-#define AC3_GS 1
-static int s_rs, emitted, output[8];
-static void gsb_vu_terrain(int *rs, const VutQuad **list, int n, void *mats)
-{
-    while (n--) output[emitted++] = **list++;
-}
-""" + region(hooks, "static int vut_prev(", "/* the world's first entry:")
-        + region(hooks, "static void vut_flush(", "static void native_node(").replace("&pl->mats", "0") + r"""
-int main(void)
-{
-    NativePool p = {0};
-    const int slots[] = {0, 31, 32, 63, 130, 130, 4095};
-    for (int i=0;i<7;i++) {
-        unsigned s=slots[i];
-        p.vq[i]=i; p.vnext[i]=p.vhead[s]; p.vhead[s]=(uint16_t)++p.nvq;
-        p.vused[s>>5] |= 1u << (s&31);
-    }
-    p.vu_hi=4095;
-    vut_flush(&p,130);
-    assert(emitted==3 && p.vu_hi==63 && output[0]==6 && output[1]==5 && output[2]==4);
-    vut_flush(&p,0);
-    assert(emitted==7 && p.vu_hi==-1 && !p.nvq);
-    for(int i=3;i<7;i++) assert(output[i]==6-i);
-}
-""")
 
         mdec = source("game/platform/mdec.c")
         run(cc, tmp, "ipu_rgb24", include + r"""

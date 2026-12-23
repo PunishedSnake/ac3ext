@@ -25,8 +25,6 @@
 enum SettingId {
     SET_WIDESCREEN,      /* 0 4:3, 1 16:9 (anamorphic) */
     SET_HIRES,           /* 0 PS1 resolution, 1 twice the resolution (480 lines) */
-    SET_ZBUFFER,         /* 0 the PS1's ordering only, 1 Z buffer for the 3D world (needs SET_HIRES) */
-    SET_PERSPECTIVE,     /* 0 affine textures (PS1), 1 perspective-correct where depths are known */
     SET_DITHER,          /* 0 no dithering, 1 the PS1's dither pattern where the game asks for it */
     SET_OUTPUT,          /* 0 480i, 1 480p, 2 1080i (component / D-terminal); 720p was dropped */
     SET_FILTER,          /* 0 sharp texels, 1 bilinear filtering for the 3D world */
@@ -51,7 +49,6 @@ enum SettingId {
     SET_MODEL_DETAIL,    /* models' detail-switch distances: 0 the game's, 1 2x, 2 4x (logic/ports/exe_c/model_prepare.c) */
     SET_TEXCACHE,        /* 0 pages (the page cache alone, as before), 1 images too (runtime/src/gs/gs_imgcache.c) */
     SET_TERRAIN_VARIETY, /* 0 off, 1 colour (macro variation), 2 colour and texture turns (logic/terrain_variety.c) */
-    SET_TERRAIN_DRAW,    /* 0 the game's per-polygon terrain, 1 VU1 draws every tile wholly in front of the camera (logic/ports/exe_c/terrain_tiles.c) */
     SET_MIPMAPS,         /* 0 off, 1 smaller levels of HD texture pack images (runtime/src/gs/gs_texrep.c) */
     SET_GROUND_DETAIL,   /* 0 off, 1 on: a fine detail texture over the near ground (runtime/src/gs/gs_detail.c) */
     SET_FAR_DETAIL,      /* 0 the far mesh alone past the cut, 1 the game's tiles on VU1 (mipmapped) out to 1.75-2.5x the cut first (logic/ports/exe_a/far_terrain.c) */

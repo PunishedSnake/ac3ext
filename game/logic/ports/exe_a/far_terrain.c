@@ -323,9 +323,13 @@ static u32 s_nn, s_nq, s_nbuf, s_nlive;
  * same way: the same rotation, projection, palettes and fade, its tiles
  * after the first view's in the same list. It was projected and handed over
  * quad by quad on the EE, about 3 ms a frame. Its quads may use what the far
- * tiles left of the arena (s_nq_end, their tail). Drawn as before without
- * GROUND DETAIL (NEAR_PLAIN). g_second_vu 0 (native_batch +512): the EE. */
-int g_second_vu = 1;
+ * tiles left of the arena (s_nq_end, their tail). Drawn without GROUND
+ * DETAIL (NEAR_PLAIN). */
+/* A tile whose centre just crossed the ground's cut has its nearest corner
+ * about FADE_REACH in front of it: the ground is gone from there on and all
+ * there FADE_LENGTH nearer, so tiles come gradually, not as squares. */
+#define FADE_REACH  1500
+#define FADE_LENGTH 6000
 int g_second_view;            /* (frame_draw.c) the tiles being drawn are that view's */
 static u32 s_nq_end = NQ_MAX;
 static u32 s_nview_ot, s_nview_tick;   /* the frame the list belongs to */
@@ -375,7 +379,7 @@ typedef struct { s32 tx, tz; u32 addr, gen; } NvCache;
 static NvCache s_nvc[NVC];
 static u32 s_near_data[NVC * NVC_Q][FAR_VU_QUAD_WORDS] __attribute__((aligned(64)));
 /* Avoid rejecting dense city models solely on map material count. */
-int g_near_dense = 1, g_near_local = 1;
+int g_near_dense = 1;
 u32 g_near_hit, g_near_miss, g_near_busy, g_near_local_tiles, g_near_retry, g_near_bad;
 /* A cached model can be referenced by either or both picture lists.
  * Clear just the reclaimed arena's pins after the GPU releases its REFs. */
@@ -468,17 +472,15 @@ static void index_bands(void)
     }
 }
 
-/* the frame's start (terrain_draw_tiles): 0 if VU1 cannot take tiles now */
+/* the ground's start (terrain_draw): 0 if there is no map */
 int near_vu_begin(void)
 {
-    if (g_second_view) {   /* on after the first view's, if this frame has one */
-        if (!g_second_vu || !display_far_vu_ok() || !s_nview_ot || s_nview_ot != mem_r32(mem_r32(G_WORLD) + 16) ||
-            s_nview_tick != mem_r32(mem_r32(G_WORLD) + 12)) return 0;
+    /* the second view goes on after the first one's tiles, if this picture has them */
+    if (g_second_view && s_nview_ot && s_nview_ot == mem_r32(mem_r32(G_WORLD) + 16) && s_nview_tick == mem_r32(mem_r32(G_WORLD) + 12)) {
         s_nlive = 1;
         return 1;
     }
     s_nlive = 0; s_nn = 0; s_nq = 0; s_nq_end = NQ_MAX; s_nview_ot = 0;
-    if (!display_far_vu_ok() || !(g_view_distance || g_setting[SET_TERRAIN_DRAW])) return 0;
     const u32 world = mem_r32(G_WORLD), map = world + 580;
     const u32 grid = mem_r32(map + 4), models = mem_r32(map + 8);
     if (!grid || !models) return 0;
@@ -495,9 +497,9 @@ int near_vu_begin(void)
     const float dqa = (float)(s16)geom.dqa, dqb = (float)geom.dqb;
     fr->A = fr->h * 65536.0f; fr->qmax = 131071.0f; fr->K1 = dqa * (float)(1 << g_haze_shift) / 4096.0f; fr->K0 = dqb / 4096.0f;
     for (u32 c = 0; c < 3; ++c) fr->fc[c] = geom.far[c];
-    /* the terrain fade band, when the renderer has it on (gs_fade.c's numbers) */
+    /* TERRAIN EDGE: the ground's last tiles fade out */
     fr->fog = 0;
-    if (g_terrain_fade) { fr->farthest = (float)(g_terrain_near_cut - 1500); fr->fade_from = fr->farthest - 6000.0f; }
+    if (g_terrain_fade) { fr->farthest = (float)(g_terrain_near_cut - FADE_REACH); fr->fade_from = fr->farthest - FADE_LENGTH; }
     else { fr->farthest = 1e9f; fr->fade_from = 1e9f; }
     /* The game swaps the terrain's palettes per depth band: band i's go in
      * at entry buckets[i] (palette_depth.c, sky_copy.c), so a polygon at
@@ -536,11 +538,9 @@ static void vary_quad(const FtModel *m, u32 *dst)
  * b-1, after the upload, without crossing another palette change.
  */
 #define NEAR_GROUPS 18u  /* 17 changes plus the initial palette */
-int g_near_bands = 1;
 static inline u32 band_entry(s32 s)
 {
     if (s < 0 || s >= (s32)s_near_limit) return s_near_limit;
-    if (!g_near_bands) return (u32)s;
     u32 k = s_band_hint[(u32)s >> 5];
     while (k < s_nbands && s_band_slot[k] > s) ++k;
     return k && (u32)s_band_slot[k - 1] <= s_near_limit ?
@@ -569,19 +569,17 @@ static void near_tile_whole(const FtModel *m, const u32 (*quads)[FAR_VU_QUAD_WOR
  * 1 if VU1 takes it. Its quads are grouped by the palette band their depth
  * falls in, each group a tile record of its own, filed at that band. clip:
  * some of it lies behind the camera or past the GS's range (vu1_clip.vsm). */
-int g_near_clip = 1;          /* 0 (native_batch +32768): those on the EE, in patches */
 int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz, int clip)
 {
-    extern int g_vu_near_grid;
-    if (!s_nlive || (clip && !(g_near_clip && g_vu_near_grid))) return 0;
+    if (!s_nlive || s_nn >= NT_MAX) return 0;
     const FtModel *m = model_of(index & 511u, addr);
-    if (!m || (m->mat_over && !g_near_local) || m->nv > 256 || !m->nq) {
+    if (!m || m->nv > 256 || !m->nq) {
         ++g_near_retry;
         return 0;
     }
     /* The two source lists can each have 4096 quads. Never overrun qe. */
     static u16 qe[4096];
-    if (m->nq > sizeof qe / sizeof qe[0] || s_nn >= NT_MAX) return 0;
+    if (m->nq > sizeof qe / sizeof qe[0]) return 0;
     const u32 plain = g_second_view ? NEAR_PLAIN : 0u;
     g_second_tiles += plain != 0;
     const FarVuFrame *fr = &s_nframe[s_nbuf];
@@ -646,7 +644,7 @@ int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz, int clip)
         if (k && entries[k] != e) k = 0;
         while (k < ne && entries[k] != e) ++k;
         if (k == ne) {
-            if (ne == NEAR_GROUPS) return 0;  /* retry the entire tile on the original path */
+            if (ne == NEAR_GROUPS) goto one_band;         /* (there are no more bands than that) */
             masks[ne] = size[ne] = 0;
             first[k] = q;
             direct[k] = !tv && !(q & 3u);
@@ -661,8 +659,8 @@ int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz, int clip)
         return 1;
     }
     /* Stable scatter into aligned ranges. Validate the entire reservation
-     * before publishing any tile, so fallback cannot duplicate a group. */
-    if (s_nn + ne > NT_MAX) return 0;
+     * before publishing any tile. */
+    if (s_nn + ne > NT_MAX) goto one_band;
     /* A palette band already contiguous and DMA aligned needs no
      * reservation. Track the first source quad and reject split runs. */
     /* A palette split can reorder or remove local materials. Rebuild
@@ -674,7 +672,7 @@ int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz, int clip)
         cursor[k] = (end + 3) & ~3u;
         end = cursor[k] + size[k];
     }
-    if (end > s_nq_end) { ++g_quad_spills; return 0; }
+    if (end > s_nq_end) { ++g_quad_spills; goto one_band; }
     if (end > g_near_quad_peak) g_near_quad_peak = end;
     if (end > g_quad_peak) g_quad_peak = end;
     if (end != s_nq)
@@ -713,6 +711,9 @@ int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz, int clip)
             }
         }
     }
+    return 1;
+one_band:       /* no room for its quads apart: all of it in its centre's band, as the map has them */
+    near_tile_whole(m, &s_vq[m->q0], ox, oy, oz, band_entry(oz < 0 ? 0 : oz >> 3) | plain, m->mat_over ? 0 : m->material_mask, clip);
     return 1;
 }
 
@@ -1220,17 +1221,15 @@ void far_terrain(u32 position, u32 rings, s32 near_cut)
      * detailed far tiles below (more of the game's tiles, ring by ring) come
      * first with FAR DETAIL (on VU1, mipmapped), the mesh past their fade. */
     static const float k_mesh[4] = { 1.0f, 4.0f, 8.0f, 16.0f };
-    const int vu = display_far_vu_ok();
-    if (!vu || !g_setting[SET_FAR_DETAIL]) {
+    if (!g_setting[SET_FAR_DETAIL]) {
         display_far_list(ot_entry, &s_owner[buf]);
         far_mesh(ot_entry, buf, r, camX, camY, camZ, lift, h, ofx, ofy, squeeze, dqa, dqb, (float)(1 << g_haze_shift),
                  far_colour, (float)near_cut - 8192.0f, (float)FT_CUT * k_mesh[rings], tan_x, tan_y);
         return;
     }
     /* With the terrain fade the game's last tiles blend out over these: the
-     * far tiles start under that fade (the renderer's FADE_REACH and
-     * FADE_LENGTH, gs_fade.c), so no tile edge shows at the cut. */
-    const float nearest = (float)near_cut - 64.0f - (g_terrain_fade ? 1500.0f + 6000.0f : 0.0f);
+     * far tiles start under that fade, so no tile edge shows at the cut. */
+    const float nearest = (float)near_cut - 64.0f - (g_terrain_fade ? (float)(FADE_REACH + FADE_LENGTH) : 0.0f);
     /* time budget: the reach shrinks while the last frames ran over it and
      * grows back while there is room (the fade always sits at the edge) */
     static float s_scale = 1.0f;

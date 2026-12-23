@@ -1,7 +1,7 @@
 # The renderer contract
 
 One renderer, many parts. The native PS2 renderer grew as separate projects
-(far land, VU1 tiles, native GTE, direct packets, strips, the texture page
+(far land, VU1 tiles, the projection, direct packets, strips, the texture page
 directory ...). Each part was tested against the old path on its own, and the
 bugs that followed came from parts meeting: a material limit one part
 assumed and another exceeded, a depth bias meant for far geometry reaching
@@ -24,7 +24,7 @@ same commit when a rule changes.
    a named counter that test builds log (the heartbeat in `main.c`). Nothing
    gives up silently.
 4. **Old paths stay selectable** (a variable or a setting), and a new fast
-   path that must match an old one gets a check of the GTE-check kind in
+   path that must match an old one gets a check against it in
    test builds: run both, compare, log the count.
 5. **Pictures are compared exact.** `render_ab.py` against the reference
    must match in RAM, VRAM and every target. A difference is a finding,
@@ -95,10 +95,20 @@ the screen carries the number of the picture that must be up first
 (`s_hold`); nothing on the EE may wait for the last packet sent, only for
 the one it needs (`vif1_wait(seq)`).
 
-**Projection and rounding.** The GTE's RTPS/RTPT results (SXY with the
-sub-pixel fractions, SZ) are the reference. EE and VU1 tiles that share an
-edge must round it the same way (audit item 09 is open: VU1 and EE tiles
-project shared endpoints separately).
+**Projection and rounding.** Everything the EE projects goes through one
+place, `geom_project` and `geom_project3` (`game/logic/geom.h`,
+`game/platform/geom.c`), and one state, `geom` (rotation, move, plane,
+centre, haze). They give what the PS1's coprocessor gave, to the bit
+(`tools/tests/geom.c`), and with it the place inside the pixel (`Spot.ex`,
+`ey`: 4096ths). Whole streams of vertices go to VU0 (`points.c`), tiles to
+VU1: a sixteenth or two of a pixel beside it, so neighbours that share an
+edge belong to one path. The ground near the camera is VU1's alone.
+
+Whoever changes `geom` for a drawing of its own puts the view back
+(`geom_view_at`). In 16:9 the X of every projection is squeezed about the
+middle (`g_view_squeeze`): a shape turned about a projected point is
+projected about the middle first and moved to the point after, or it lands
+beside it (`sun_flare`).
 
 **Fog and palettes.** The game uploads each depth band's fog palettes and
 sets the far colour (FC) per frame. The extended distance moves the haze
@@ -214,19 +224,12 @@ payloads, including single-quad lines, belong to their arena. A conflict
 takes the existing copy path. Record tail attempts and copied quads
 separately.
 
-**The GTE's registers.** Game logic (flight model, raycasts, replays,
-player) reads GTE results and must stay bit-exact: those users keep exact
-semantics whatever implements them. Drawing users may move to VU0/VU1.
-vf20-vf28 hold the GTE matrices within one stream call only.
+**What the game reads.** Game logic (flight model, raycasts, replays,
+player) reads projections and must stay bit-exact: `geom_project`, never
+VU0's. vf20-vf28 hold the view within one stream call of `points.c` only.
 
-The models' native lists (`model_native.c`) leave no GTE registers behind:
-whoever reads one after them runs an operation of its own first, as every
-reader does today.
-
-A lighting cache epoch covers one native Lit list with constant C8..C20.
-Match full normal values, union per-vertex flags, restore IR and MAC and
-push the RGB FIFO using the current D6 code byte. End the epoch before
-leaving the list. Invalidate it before any future in-list matrix edit.
+A lighting cache epoch covers one native Lit list under one set of lights
+(`model_lights_forget`).
 
 **Types.** Shared code uses `u8/u16/u32/s32` (`uint32_t` is `unsigned long`
 on the EE: pointers to it and to `u32` do not mix). Host tests build the
@@ -263,17 +266,14 @@ and the values in use (28, 31) carry the corrections:
 |---|---|---|---|
 | 32 | the coarse far land's cell rule | bit 2 below | far_mesh.c |
 | 64 | mip lanes taken from pages still in use | below | gs_imgcache.c |
-| 128 | producers' polygons' depths found by screen position | their corners' own depths | gte_native.c, draw_records.c |
 | 256 | the far land of 214310b | banks from the tiles' faces, rings owned tile by tile, the view's window baked first | far_mesh.c |
-| 512 | the second terrain view projected on the EE | its tiles on VU1 | far_terrain.c, terrain_tiles.c |
 | 2048 | a set of mip levels for each page and palette | one for each layer of a page | gs_mip_cells.c |
 | 4096 | each terrain model's materials numbered on its own | the map's tables of eight | far_terrain.c, gs_vu1_far.c |
 | 8, 8192, 16384 | (free: the PS1 GPU's command parser and its walk of ordering tables, gone) | | |
-| 32768 | the ground around the camera cut up by the EE | cut on VU1 | vu1_clip.vsm, gs_vu1_far.c |
+| 128, 512, 32768, 524288 | (free: what the EE projected and cut up as the PS1 did, gone) | | |
 | 65536 | a packet waits for the one before it and for the blank | packets queue | gs_core.c, gs_display.c |
 | 131072 | (free: sound uploads waited for, gone with the sound module of our own) | | |
 | 262144 | the fog's palettes copied for every band | noted | gs_fogpal.c |
-| 524288 | clouds, flecks and rain as polygons | runs of world quads | gs_polygon.c, view_proj.h |
 | 1048576 | the near ground band by band | all at once | gpu_hooks.c |
 | 4194304 | VU1's tiles a fade level at a time, then by table | by table | far_vu.h |
 | 8388608 | packets through the data cache | whichever of the two is faster | gs_core.c |
@@ -410,16 +410,23 @@ flash attenuation and the original draw sequence. Keep smooth_sky=0 as
 the reference. The scripted --native comparison must confirm both masks
 from the game log before comparing RAM, VRAM and targets.
 
-### Depth a polygon knows (value 128)
+### What a polygon says of its corners
 
-A polygon's note carries its corners' fractions and what it knows of
-their depth (`ac3/gs_rec.h`): `NOTE_DEPTH_OWN`, each corner's; `ENTRY`, only
-its ordering-table entry's; `BY_POSITION`, nothing, so another object
-projected to the same pixel may answer. A new producer notes OWN when it
-has projected the corners and ENTRY when it has not. Depths found by
-position are refused when they lie far from the entry's
-(`refused by position`). Producers file at their own scale: terrain at
-SZ / 8, the weather's flecks at SZ / 4, clouds at half the terrain's scale.
+A record's `notes` (`ac3/gs_rec.h`) are all the renderer knows; nothing is
+looked up by the pixel a corner lies on any more.
+
+- `NOTE_FRACTIONS`: `frac[]`, how far into its pixel each corner lies.
+  Without it the corners are whole pixels.
+- `NOTE_DEPTHS`: `z[]`, each corner's own depth in the terrain's unit (a
+  model drawn 2^n times as large is as many times as deep: `corner_at`'s
+  shift). Without it the polygon has its draw list entry's.
+- `NOTE_PERSPECTIVE`: `z[]` for the texture only; the depth is the entry's.
+
+A producer that projects its corners keeps them as `Corner`
+(`game/logic/draw.h`) and hands all of them over at once (`dr_at3`,
+`dr_at4`). Where the game keeps screen points in the scratchpad, the corner
+lies beside them (`corner_beside`). Corners at steps from one projected
+point share its fraction (`dr_fine`).
 
 ### Mip levels of terrain pages (value 2048)
 

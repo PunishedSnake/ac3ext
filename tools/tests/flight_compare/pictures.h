@@ -124,7 +124,7 @@ static void projection(Game *g)
 
 static int pictures(int count, u32 seed, int images, char **image)
 {
-    long total = 0, kinds[P_FILL + 1] = { 0 }, done = 0;
+    long total = 0, kinds[P_TILE + 1] = { 0 }, done = 0;
     int bad = 0;
     for (int f = 0; f < images; ++f) {
         static u8 start[RAM];
@@ -177,7 +177,7 @@ static int pictures(int count, u32 seed, int images, char **image)
         if (!stop && p == count) bad += ram_differs(image[f], p) != 0;
     }
     printf("%ld pictures, %ld primitives", done, total);
-    for (int c = P_POLY; c <= P_FILL; ++c) printf("%s %ld %ss", c == P_POLY ? ":" : ",", kinds[c], class_name[c]);
+    for (int c = P_POLY; c <= P_TILE; ++c) printf("%s %ld %ss", c == P_POLY ? ":" : ",", kinds[c], class_name[c]);
     printf("; %d differ", bad);
     if (s_fractions || s_depths) printf(", %ld places in the pixel and %ld depths do", s_fractions, s_depths);
     printf(" (at most %u records, %u words, %u items)", peak_recs, peak_words, peak_items);

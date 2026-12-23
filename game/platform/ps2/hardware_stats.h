@@ -45,7 +45,7 @@ struct hardware_stats {
     uint32_t disc_misses, disc_errors, disc_max, pcm_max, card_max;
     uint32_t prefetch_queued, prefetch_hits, prefetch_late, prefetch_errors, prefetch_max;
     uint32_t model_ee, strip_quads, palette_moves, page_hits, page_misses;
-    uint32_t model_vu, native_peak, native_in, native_drawn, terrain_converted;
+    uint32_t model_vu, native_peak, native_in, native_drawn;
     uint32_t mip_asks, mip_builds[3], mip_pairs, mip_pages, mip_kept_lost, mip_missing, mip_deferred;
     /* (Stage M attribution, gs_imgcache.c: why mip levels went; readbacks and
      * raw image tile reads made while building levels, by the read that made

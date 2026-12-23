@@ -77,8 +77,7 @@ void gsb_poly(RasterState *rs, const GsPoly *pr)
     int zentry = 0;                        /* no depths: its entry's (entry_zval) */
     if (!zmode && (zmode = entry_zmode()) != 0) zentry = 1;
     z_apply(zmode);
-    /* perspective-correct texturing (TEXTURES setting) */
-    int persp = tex && g_gs_perspective && sloped;
+    int persp = tex && sloped;             /* perspective-correct */
     for (int i = 0; persp && i < n; i++) persp = pr->z[i] > 0;
     if (s_fb_t >= 0) persp = 0;                        /* (UVs in the target's pixels) */
     /* A flat quad whose texture runs backwards (a mirrored image: the
@@ -150,7 +149,6 @@ static struct { uint32_t epoch, key; uint8_t op, valid; RasterState rs; } s_wq;
 uint32_t g_world_quads, g_world_quad_setups;
 void gsb_world_quad(RasterState *env, const GsWorldQuad *q)
 {
-    extern int g_gs_perspective;
     if (s_img_slots || s_rep_slots) {   /* (an image or a replacement a quad) */
         GsPoly general;
         RasterState rs = *env;
@@ -176,7 +174,7 @@ void gsb_world_quad(RasterState *env, const GsWorldQuad *q)
         RasterState rs = *env;
         rs.clut_x = (int)(q->clut & 0x3F) * 16; rs.clut_y = (int)((q->clut >> 6) & 0x1FF);
         gpu_set_texpage(&rs, q->tpage);
-        PrimState p = { 1, q->op & 1, (q->op & 2) != 0, 0, 0, rs.tp_x, rs.tp_y, rs.tp_depth, rs.clut_x, rs.clut_y, 0 };
+        PrimState p = { 1, q->op & 1, (q->op & 2) != 0, 0, 0, rs.tp_x, rs.tp_y, rs.tp_depth, rs.clut_x, rs.clut_y };
         p.dither_ok = dither_now() && !p.raw;
         s_sq = 0;                                  /* (the HUD's squeeze: the world has none) */
         s_wq.valid = 0;
@@ -196,7 +194,7 @@ void gsb_world_quad(RasterState *env, const GsWorldQuad *q)
     }
     const int semi = (q->op & 2) != 0, zentry = !s_world_z, zmode = zentry ? entry_zmode() : semi ? 2 : 1;
     z_apply(zmode);
-    const int persp = g_gs_perspective && q->z[0] && q->z[1] && q->z[2] && q->z[3];
+    const int persp = q->z[0] && q->z[1] && q->z[2] && q->z[3];
     uint32_t r = q->rgb & 0xFF, g = (q->rgb >> 8) & 0xFF, b = (q->rgb >> 16) & 0xFF;
     if (q->op & 1) r = g = b = 0x80;
     dp_tint(&r, &g, &b, DP_GPU, 1);

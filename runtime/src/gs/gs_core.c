@@ -591,7 +591,6 @@ static inline qword *ad_reserve(int k)
 /* the bits of a float, for ST and Q */
 static inline uint32_t fbits(float f) { union { float f; uint32_t u; } c = { f }; return c.u; }
 
-int g_gs_perspective = 1;
 int g_gs_output;                     /* VIDEO OUTPUT setting: 0 480i, 1 480p, 3 1080i (2 was 720p) */
 int g_gs_wide;                       /* SCREEN setting: 16:9 (1080i draws 640 wide, else 480) */
 

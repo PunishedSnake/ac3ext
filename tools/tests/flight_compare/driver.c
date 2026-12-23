@@ -27,14 +27,15 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "ac3/far_vu.h"
 #include "ac3/gs_rec.h"
 #include "ac3/types.h"
 #include "core/state.h"
 #include "platform/machine.h"
 
 enum { RAM = 0x200000, MAX_PRIMS = 60000 };
-typedef enum { P_POLY = 1, P_RECT, P_LINE, P_COPY, P_UPLOAD, P_FILL } Class;
-static const char *const class_name[] = { "?", "polygon", "rectangle", "line", "copy", "upload", "fill" };
+typedef enum { P_POLY = 1, P_RECT, P_LINE, P_COPY, P_UPLOAD, P_FILL, P_TILE } Class;
+static const char *const class_name[] = { "?", "polygon", "rectangle", "line", "copy", "upload", "fill", "ground tile" };
 
 typedef struct {
     u32 cls, n, w[14];          /* its words, those that matter */
@@ -157,10 +158,29 @@ static void native_poly(u32 node, const u32 *words, u32 n, const u16 *frac, cons
     r->poly.notes = (u8)(cur->notes_given ? (fine ? 4 : 0) | (z ? 1 : 0) : (fine ? NOTE_FRACTIONS : 0) | (z ? NOTE_DEPTHS : 0));
     if (!tables_records(node, run)) die("%s: a native polygon at no table's entry %06X", cur->name, node);
 }
-void display_native_poly(u32 ot, u32 slot, const u32 *words, u32 n, const u16 *frac, const u16 *z, u32 band)
-{ (void)band; native_poly(ot + 4 * slot, words, n, frac, z); }
+void display_native_poly(u32 ot, u32 slot, const u32 *words, u32 n, const u16 *frac, const u16 *z)     /* (c322d97 has a seventh argument) */
+{ native_poly(ot + 4 * slot, words, n, frac, z); }
 void display_native_local(u32 ot, u32 slot, u32 node, const u32 *words, u32 n, const u16 *frac, const u16 *z)
 { (void)ot; (void)slot; native_poly(node, words, n, frac, z); }
+static Prim *add(Class cls, u32 from);
+static void push(Prim *p, u32 w);
+/* the ground's tiles, as VU1 gets them: how many, of what, where, in which order */
+static u32 words_sum(const void *at, u32 n) { u32 sum = n; for (u32 i = 0; i < n; ++i) sum = sum * 31 + ((const u32 *)at)[i]; return sum; }
+static void tiles(const FarVuFrame *f, const FarVuTile *t, const u16 *slots, u32 n)
+{
+    if (!n) return;
+    Prim *p = add(P_TILE, n);
+    push(p, words_sum(f, offsetof(FarVuFrame, mat_key) / 4)); push(p, words_sum(f->mat_key, FAR_VU_MATS)); push(p, f->fog); push(p, f->fogcol);
+    for (u32 i = 0; i < n; ++i, ++t) {
+        p = add(P_TILE, i);
+        push(p, slots ? slots[i] : 0);
+        for (int k = 0; k < 3; ++k) { u32 o; memcpy(&o, &t->o[k], 4); push(p, o); }
+        push(p, t->nq | (u32)t->nv << 16); push(p, t->fade | t->clip << 8 | t->table << 16 | t->local_mats << 24);
+        push(p, words_sum(t->quads, FAR_VU_QUAD_WORDS * t->nq));
+    }
+}
+void display_near_vu(u32 at, const FarVuFrame *f, const FarVuTile *t, const u16 *slots, u32 n) { (void)at; tiles(f, t, slots, n); }
+void display_far_vu(u32 base, u32 at, const FarVuFrame *f, const FarVuTile *t, u32 n) { (void)base; (void)at; tiles(f, t, NULL, n); }
 /* ---- a picture as primitives ---- */
 static Prim *add(Class cls, u32 from)
 {
@@ -350,7 +370,13 @@ int main(int argc, char **argv)
         g->phase_run = sym(g, "phase_run"); g->frame_begin = sym(g, "frame_begin"); g->main_loop_step = sym(g, "main_loop_step");
         *(void **)&g->notes_given = dlsym(g->lib, "gte_poly_notes_given");
         *(void **)&g->next_picture = dlsym(g->lib, "gte_subpixel_frame");
-        if (g->notes_given) *(int *)sym(g, "gte_fast_on") = *(int *)sym(g, "gte_subpixel_on") = *(int *)sym(g, "gte_note_on") = 1;
+        if (g->notes_given) {
+            *(int *)sym(g, "gte_fast_on") = *(int *)sym(g, "gte_subpixel_on") = *(int *)sym(g, "gte_note_on") = 1;
+        }
+        cur = g;
+        ((void (*)(void))sym(g, "settings_defaults"))();     /* (the game as it comes) */
+        ((void (*)(void))sym(g, "settings_apply"))();
+        cur = NULL;
     }
     const int bad = strcmp(argv[3], "units") ? pictures(count, seed, argc - 6, argv + 6) : units_all(count, argv[6]);
     if (s_outside) printf("%u accesses outside RAM\n", s_outside);

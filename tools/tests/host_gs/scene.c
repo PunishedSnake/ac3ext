@@ -13,7 +13,6 @@ Geom geom;
 s32 g_setting[SETTING_COUNT];
 int g_terrain_fade, g_terrain_near_cut = 30000, g_tv_tile, g_haze_shift, g_view_squeeze = 65536;
 u32 read_geom_screen(void) { return 256; }
-int display_far_vu_ok(void) { return 1; }
 void fog_band_range(s32 *near, s32 *far) { *near = 24000; *far = 90000; }
 
 static u8 s_used[512];
@@ -53,7 +52,7 @@ int main(int argc, char **argv)
     load(argv[2], g_dump, 1024 * 512 * 2);
     g_mem_ram = s_ram; g_mem_scratch = s_scratch;
     const u32 world = mem_r32(G_WORLD), grid = mem_r32(world + 584), models = mem_r32(world + 588), view = mem_r32(world + 40);
-    g_setting[SET_NATIVE_BATCH] = 31; g_setting[SET_TERRAIN_DRAW] = 1; g_setting[SET_VIEW_DISTANCE] = 1; g_setting[SET_FAR_DETAIL] = 1;
+    g_setting[SET_NATIVE_BATCH] = 31; g_setting[SET_VIEW_DISTANCE] = 1; g_setting[SET_FAR_DETAIL] = 1;
     if (getenv("TABLES")) g_material_tables = atoi(getenv("TABLES"));
     if (getenv("SHARED")) g_mip_shared = atoi(getenv("SHARED"));
     const char *records = getenv("VIF"), *camera = getenv("CAM"), *textures = getenv("TEX");

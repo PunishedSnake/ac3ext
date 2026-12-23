@@ -44,7 +44,7 @@ static void entry(uint32_t addr)
     int world = 0;
     for (int k = 0; k < 2; k++) {
         const uint32_t off = addr - s_np[k].ot;
-        if (off < 4 * 4096 && pool_busy(&s_np[k])) world |= world_hooks(&s_np[k], (int)(off >> 2), addr, 0);
+        if (off < 4 * 4096 && pool_busy(&s_np[k])) world |= world_hooks(&s_np[k], (int)(off >> 2), addr);
     }
     if (s_hud_lists && (addr == s_hud_ot[0] || addr == s_hud_ot[1])) leave_world(addr);
     if (!world) far_node(addr);
@@ -79,8 +79,6 @@ void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, in
     assert(z && f);
     for (int i = 0; i < n; ++i) { sets[sent] = set_now; kinds[sent] = nearness; ids[sent++] = tiles[i].nv; }
 }
-int gsb_vu_terrain_ok(void) { return 1; }
-void gsb_vu_terrain(RasterState *r, const VutQuad *const *q, int n, const VutMaterials *m) { abort(); }
 void gsb_far_mesh(RasterState *r, const FarMeshVert *v, uint32_t n, const uint16_t *s, uint32_t ns, const FarMeshFrame *f) { abort(); }
 void gsb_far_land(RasterState *r, const FarLandStrip *s, uint32_t n, const FarMeshFrame *f) { abort(); }
 void gsb_native_polys(RasterState *r, const NativePoly *p, uint16_t h, uint8_t *d) { abort(); }
@@ -127,15 +125,15 @@ int main(void)
     uint32_t words[12] = {0};
     uint16_t frac[4] = {0};
     for (int i = 0; i < NP_INITIAL; ++i)
-        words[1] = (uint32_t)i, native_add(pl, 5, words, 12, frac, NULL, 0, &pl->head[5]);
+        words[1] = (uint32_t)i, native_add(pl, 5, words, 12, frac, NULL, &pl->head[5]);
     pl->done[42] = 1;
     fail_alloc = 1;
-    native_add(pl, 5, words, 12, frac, NULL, 0, &pl->head[5]);
+    native_add(pl, 5, words, 12, frac, NULL, &pl->head[5]);
     assert(pl->blocked && pl->head[5] == NP_INITIAL && pl->count == NP_INITIAL);
     assert(pl->done[42] && pl->p[42].w[1] == 42);
     fail_alloc = 0;
     pl->blocked = 0;
-    native_add(pl, 5, words, 12, frac, NULL, 0, &pl->head[5]);
+    native_add(pl, 5, words, 12, frac, NULL, &pl->head[5]);
     assert(pl->count == NP_INITIAL + 1 && pl->done[42] && !pl->done[NP_INITIAL]);
     assert(pl->p[NP_INITIAL].next == NP_INITIAL && pl->p[42].w[1] == 42);
     /* Dense reset and fixed-size copies, including the last slot. */
@@ -144,7 +142,7 @@ int main(void)
     for (unsigned j=0;j<12;++j) words[j]=0x12340000u+j;
     for (unsigned slot=0;slot<4096;slot+=32) {
         const unsigned n=slot&32 ? 12 : 9;
-        native_add(pl,slot,words,n,frac,NULL,0,&pl->head[slot]);
+        native_add(pl,slot,words,n,frac,NULL,&pl->head[slot]);
         assert(pl->head[slot] && !memcmp(pl->p[pl->head[slot]-1].w,words,4*n));
     }
     for (unsigned w=0;w<4;++w) assert(pl->touched[w]==0xffffffffu);

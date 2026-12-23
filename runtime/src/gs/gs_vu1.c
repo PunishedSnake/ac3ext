@@ -24,11 +24,10 @@ static uint64_t s_vb_prim;
 static float s_vb_zmul, s_vb_half, s_vb_su, s_vb_sv;   /* (half: added to U and V; su, sv: S and T per texel, vu1_tris row 2) */
 /* the open batch's vertices, one array per UNPACK (the PS1's words) */
 static uint32_t s_vc[VU_BATCH_MAX], s_vxy[VU_BATCH_MAX], s_vuv[VU_BATCH_MAX], s_vex[2 * VU_BATCH_MAX];
-extern const uint8_t vu1_tris_code[], vu1_tris_code_end[], vu1_terrain_code[], vu1_terrain_code_end[];
+extern const uint8_t vu1_tris_code[], vu1_tris_code_end[];
 extern const uint8_t vu1_clip_code[], vu1_clip_code_end[];
 extern const uint8_t vu1_far_code[], vu1_far_code_end[], vu1_mesh_code[], vu1_mesh_code_end[], vu1_land_code[], vu1_land_code_end[];
-#define VU_TERRAIN_PROG 256                   /* places in VU1 micro memory (instructions) */
-#define VU_FAR_PROG     512
+#define VU_FAR_PROG     512                   /* places in VU1 micro memory (instructions; 0: vu1_tris) */
 #define VU_MESH_PROG    1024
 #define VU_LAND_PROG    1152
 #define VU_CLIP_PROG    1288                  /* (to 1740 of 2048) */
@@ -119,14 +118,12 @@ static inline void gsb_vu_repeat(int dst, int src)
  * mode the second triangle reuses the already packed middle corners. */
 static inline __attribute__((always_inline)) void gsb_vu_polygon(int n, int strip, const uint32_t *cmd, int stride,
                                   int raw, int gouraud, int tex, const int *vx, const int *vy,
-                                  const NativePoly *np, int zmode, int persp, int vertex_fade, const int *av,
-                                  const uint32_t *uv_over)
+                                  const NativePoly *np, int zmode, int persp, const uint32_t *uv_over)
 {
     const int first = gsb_vu_reserve(strip ? n : (n == 4 ? 6 : 3));
     for (int v = 0; v < n; ++v) {
         const uint32_t c = raw ? 0x808080u : (gouraud ? cmd[stride*v] : cmd[0]);
-        const uint32_t a = vertex_fade ? (tex ? (uint32_t)(av[v] > 255 ? 255 : av[v]) : (uint32_t)av[v] >> 1)
-                                               : (tex ? 0x80u : 0u);
+        const uint32_t a = tex ? 0x80u : 0u;
         const uint32_t xy = ((uint32_t)vx[v] & 65535u) | (uint32_t)vy[v] << 16;
         const uint32_t z = zmode ? zval_sz((float)np->vz[v]) : 0;
         gsb_vu_vertex(first + (!strip && v == 3 ? 5 : v), c, xy, !tex ? 0 : uv_over ? uv_over[v] : cmd[stride*v+2],
@@ -158,7 +155,6 @@ static void gsb_vu_upload_prog(const uint8_t *code, const uint8_t *end, int at)
 static void gsb_vu_upload(void)
 {
     gsb_vu_upload_prog(vu1_tris_code, vu1_tris_code_end, 0);
-    gsb_vu_upload_prog(vu1_terrain_code, vu1_terrain_code_end, VU_TERRAIN_PROG);
     gsb_vu_upload_prog(vu1_far_code, vu1_far_code_end, VU_FAR_PROG);
     gsb_vu_upload_prog(vu1_mesh_code, vu1_mesh_code_end, VU_MESH_PROG);
     gsb_vu_upload_prog(vu1_land_code, vu1_land_code_end, VU_LAND_PROG);

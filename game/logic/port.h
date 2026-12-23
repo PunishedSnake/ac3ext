@@ -125,7 +125,6 @@ extern u16 g_model_frac[256];  /* model screens (work + 16 + 4 i) */
 #include "ac3/far_vu.h"
 #include "ac3/gs_rec.h"
 #include "ac3/far_mesh.h"
-int display_far_vu_ok(void);                  /* the far rings can go to VU1 (ac3/far_vu.h) */
 /* Shared coverage for the CPU outline and VU detail picker. */
 #define TERRAIN_GUARD_SCALE 1.10f
 extern u32 g_map_generation, g_grid_revision;
@@ -139,16 +138,9 @@ void terrain_begin_picture(u32 ot, u32 buf);
 #define SCENERY_LIMIT 57344
 static inline u32 scenery_slot(u32 depth) { return AC3_MIN(depth >> 3, 4093u); }
 
-static inline u32 terrain_fade_band(int tile) { return tile ? 1u : 0u; }
 void display_far_vu(u32 ot_base, u32 ot_entry, const FarVuFrame *frame, const FarVuTile *tiles, u32 n);
 void model_native_flush(u32 ot, s32 slot, bool visible, u32 local_table);
-/* VU1 terrain (runtime/src/gpu/gpu_hooks.c): a tile's list for VU1, then its
- * quads one by one (0: draw it the usual way) */
-int vu_terrain_begin(u32 ot, u32 verts, u32 nverts, int gouraud, const s32 fc[3]);
-int vu_terrain_quad(u32 polygon, u32 slot);   /* ports/exe_c/model_polygons.c */
-int vu_terrain_quad_p(const u32 *polygon, const u32 *verts, u32 slot);   /* the same, from host pointers */
-void display_native_poly(u32 ot, u32 slot, const u32 *words, u32 n, const u16 *frac, 
-                         const u16 *vz, u32 band);
+void display_native_poly(u32 ot, u32 slot, const u32 *words, u32 n, const u16 *frac, const u16 *vz);
 void display_native_local(u32 ot, u32 slot, u32 node, const u32 *words, u32 n, const u16 *frac, const u16 *vz);
 
 /* Widescreen: X squeeze of projections during the 3D passes (16.16) */

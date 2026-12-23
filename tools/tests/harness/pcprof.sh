@@ -6,7 +6,7 @@
 source "$(dirname "$0")/env.sh"
 B=${BUILD_DIR:-/tmp/ac3_pcprof}
 cd "$AC3_REPO"
-make -f Makefile.native TEST_SCRIPT=1 BUILD="$B" EXTRA="-DAC3_NO_SPU_CHECK -DAC3_NO_VRAM_CHECK -DAC3_NO_GS_CHECK -DAC3_NO_GTE_CHECK -DAC3_NO_MIP_CHECK $PEXTRA" -j"$(nproc)" >"$B.log" 2>&1 || { grep -m3 error "$B.log"; exit 1; }
+make -f Makefile.native TEST_SCRIPT=1 BUILD="$B" EXTRA="-DAC3_NO_SPU_CHECK -DAC3_NO_VRAM_CHECK -DAC3_NO_GS_CHECK -DAC3_NO_MIP_CHECK $PEXTRA" -j"$(nproc)" >"$B.log" 2>&1 || { grep -m3 error "$B.log"; exit 1; }
 touch "$AC3_GAME/PCPROF.CFG"
 O=$B.run
 rm -rf "$O"

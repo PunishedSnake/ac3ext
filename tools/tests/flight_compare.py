@@ -32,10 +32,10 @@ FLAGS = ["-DPOINTS_EXACT", "-std=gnu11", "-O1", "-g", "-fPIC", "-w", "-ffunction
 
 
 def native_polygons(tree):
-    """The game's own stand-ins for the renderer's two ways in are left out:
-    the driver has them (driver.c)."""
+    """The game's own stand-ins for the renderer's ways in are left out: the
+    driver has them (driver.c)."""
     path = tree / "game/logic/game_vars.c"
-    path.write_text(re.sub(r"__attribute__\(\(weak\)\) void display_native_(?:poly|local)\(.*?\n?\{.*?\}\n", "", path.read_text(), flags=re.S))
+    path.write_text(re.sub(r"__attribute__\(\(weak\)\) void display_(?:native_poly|native_local|near_vu|far_vu)\(.*?\n?\{.*?\}\n", "", path.read_text(), flags=re.S))
 
 
 def build(tree, out, cc, extra):
@@ -82,6 +82,9 @@ def main():
             # host, and its missile smoke took a depth the PS1 left behind
             points = new / "game/platform/points.c"
             points.write_text(points.read_text().replace("*frac = (u16)(0x100 | (x16 & 15) | (y16 & 15) << 4);", "*frac = 0;"))
+            # (and its ground went to VU1 only where there is one)
+            state = old / "game/logic/game_vars.c"
+            state.write_text(state.read_text().replace("int display_far_vu_ok(void) { return 0; }", "int display_far_vu_ok(void) { return 1; }"))
             step7 = old / "game/logic/step7.c"
             load = "gte_mtc2(0, mem_r32(0x800B4124u + 8 * k));"
             step7.write_text(step7.read_text().replace(load, load + " gte_mtc2(1, mem_r32(0x800B4128u + 8 * k));"))

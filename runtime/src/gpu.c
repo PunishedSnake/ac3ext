@@ -70,7 +70,6 @@ uint32_t display_index4(uint32_t tpage, uint32_t u, uint32_t v)
 #define AC3_GS 1
 #include "gs_backend.h"
 #else
-static inline void gsb_set_terrain_fade(int c) { (void)c; }
 static inline void gsb_set_world_z(int on) { (void)on; }
 static inline void gsb_set_entry(int slot) { (void)slot; }
 static inline int gsb_world_z(void) { return 0; }
@@ -78,12 +77,7 @@ static inline int gsb_mid_on(void) { return 0; }
 static inline void gsb_mid_world_done(void) {}
 static inline int gsb_mid_end(int between) { (void)between; return 0; }
 static inline void gsb_z_frame(void) {}
-typedef struct { uint32_t w[12]; uint16_t vz[4]; uint8_t frac[4]; uint16_t next; uint8_t fvalid, band; } __attribute__((aligned(64))) NativePoly;
-typedef struct { uint32_t v[8], r[8]; } __attribute__((aligned(16))) VutQuad;
-#define VUT_MATS 8
-static inline int gsb_vu_terrain_ok(void) { return 0; }
-typedef struct { uint32_t key[8]; uint8_t op[8]; int n; int32_t fc[3]; } VutMaterials;
-static inline int gsb_terrain_band_start(void) { return 0; }
+typedef struct { uint32_t w[12]; uint16_t vz[4]; uint8_t frac[4]; uint16_t next; uint8_t fvalid; } __attribute__((aligned(64))) NativePoly;
 #endif
 
 #define VRAM_W 1024

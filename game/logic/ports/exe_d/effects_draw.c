@@ -450,7 +450,8 @@ u32 sun_disc(u32 rec, u32 colour)
     mem_w16(w + 4, 0);
     mem_w16(w + 0, ((u32)(spin >> 4)));
     for (u32 k = 0; k < 16; ++k) {
-        const V3 rim = v3_short(seen_at(v3_at(w)));
+        V3 rim = v3_short(seen_at(v3_at(w)));
+        rim.x = geom.move[0] + ((rim.x - geom.move[0]) * (g_view_squeeze >> 4) >> 12);       /* (round in 16:9 too) */
         angle = (angle + 0x555u) & 0xFFFu;
         mem_w32(w + 0, mem_r32(K_TRIG + ((k + 1) << 10)));
         mem_w16(w + 0, mem_r16(w + 0) + ((u32)(mem_r16s(K_TRIG + 4 * angle) >> 3)));
@@ -513,14 +514,18 @@ u32 sun_flare(u32 rec, s32 kind, s32 floor)
             mem_w32(w + 0x10, grey(((u32)(level))) | 0x2E000000u);
             mem_w16(kAngles + 4, 0x400);
             rot_matrix(kAngles, kQuarter);
-            geom_move(mem_r16s(w + 8), mem_r16s(w + 0xA), mem_r16(K_EYE_H));
+            /* They turn about the picture's middle, at the plane's distance (a
+             * unit is a pixel), and are moved to the sun after. The game moved
+             * them there before: in 16:9, whose X is squeezed about the middle,
+             * three corners of each fell short of the sun and the fourth lay on
+             * it, half a glow beside it. */
+            geom_move(0, 0, mem_r16(K_EYE_H));
             const V3 quarter[3] = { v3(-reach, -reach, 0), v3(0, -reach, 0), v3(-reach, 0, 0) };
             for (u32 k = 0; k < 4; ++k) {
                 if (k) particle_compose_rotation(kQuarter);
                 geom_project3(at, quarter);
                 GsPoly *q = dr_poly(mem_r32(w + 0x10));
-                /* (they turned about the sun's whole pixel) */
-                Corner on(const Spot *p) { return corner_on(p->ex + (sun.ex & 4095), p->ey + (sun.ey & 4095), 0); }
+                Corner on(const Spot *p) { return corner_on(p->ex + sun.ex, p->ey + sun.ey, 0); }
                 dr_at4(q, NOTE_FRACTIONS, on(&at[0]), on(&at[k & 1 ? 2 : 1]), on(&at[k & 1 ? 1 : 2]), corner_at(&sun, 0));
                 dr_tex(q, 0x4F5620A0u, 0x003920BFu, 0x3FA0, 0x3FBF);
             }

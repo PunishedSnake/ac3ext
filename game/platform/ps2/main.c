@@ -115,9 +115,9 @@ static void on_field(void)
     if (g_psx.field % 600 == 0)
     {
         rt_log("field %u, phase %08X\n", (unsigned)g_psx.field, (unsigned)current_phase);
-        rt_log("GS packets %u qwords %u readbacks %u bytes %u worst %u us; polygons in %u processed %u peak %u terrain converted %u\n",
+        rt_log("GS packets %u qwords %u readbacks %u bytes %u worst %u us; polygons in %u processed %u peak %u\n",
                hw_stats.packets, hw_stats.send_qwords, hw_stats.reads, hw_stats.read_bytes, hw_stats.read_max / 295,
-               hw_stats.native_in, hw_stats.native_drawn, hw_stats.native_peak, hw_stats.terrain_converted);
+               hw_stats.native_in, hw_stats.native_drawn, hw_stats.native_peak);
         {   /* (the packets' queue, the fog's palettes, what is drawn at once: since the last line) */
             extern uint32_t g_near_once_tiles, g_near_once_left, g_clip_tiles, g_clip_quads, g_world_quads, g_packet_cycles[2];
             extern u32 g_model_lit, g_model_lit_kept;
@@ -194,9 +194,9 @@ static void on_field(void)
         if (hw_stats.build.count) {
             extern u32 g_tv_scans, g_tv_bad;
             rt_log("terrain texture scans cumulative %u bad %u\n", g_tv_scans, g_tv_bad);
-            extern u32 g_near_hit, g_near_miss, g_near_busy, g_near_local_tiles, g_near_retry, g_near_bad;
-            rt_log("near cumulative hits %u fills %u pinned %u local materials %u model rejects %u bad %u\n",
-                   g_near_hit, g_near_miss, g_near_busy, g_near_local_tiles, g_near_retry, g_near_bad);
+            extern u32 g_near_hit, g_near_miss, g_near_busy, g_near_local_tiles, g_near_retry, g_near_bad, g_tiles_lost;
+            rt_log("near cumulative hits %u fills %u pinned %u local materials %u model rejects %u bad %u; tiles lost %u\n",
+                   g_near_hit, g_near_miss, g_near_busy, g_near_local_tiles, g_near_retry, g_near_bad, g_tiles_lost);
             extern uint32_t g_dl_items[2], g_dl_lost, g_dl_raw, g_dl_pictures, g_dl_peak, g_gr_peak, g_gr_lost;
             rt_log("draw list cumulative pictures %u items records %u tables %u lost %u raw links %u; most in one: items %u records %u, records lost %u\n",
                    g_dl_pictures, g_dl_items[0], g_dl_items[1], g_dl_lost, g_dl_raw, g_dl_peak, g_gr_peak, g_gr_lost);
@@ -246,7 +246,7 @@ static void on_field(void)
                 { extern uint32_t g_mid_pictures, g_mid_between, g_mid_fields, g_mid_held;
                   if (g_mid_pictures) rt_log("shown pictures cumulative %u between %u fields %u late %u\n",
                                              (unsigned)g_mid_pictures, (unsigned)g_mid_between, (unsigned)g_mid_fields, (unsigned)g_mid_held); }
-                rt_log("subdivided ground cumulative polygons %u\n", g_patch_polys);
+                rt_log("near objects cut up cumulative polygons %u\n", g_patch_polys);
                 extern u32 g_land_bake_full, g_land_faces_baked;
                 rt_log("land cliff faces baked %u of 4096, bake full or no memory %u\n", g_land_faces_baked, g_land_bake_full);
                 rt_log("land patches by ring 0/1/2/3 %u/%u/%u/%u quads %u/%u/%u/%u; patching %u us a frame\n",

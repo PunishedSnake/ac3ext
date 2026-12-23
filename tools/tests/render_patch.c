@@ -13,7 +13,6 @@
 static u8 ram[MEM_RAM_SIZE], scratch[MEM_SCRATCH_SIZE];
 u8 *g_mem_ram = ram, *g_mem_scratch = scratch;
 struct ac3_state g_ac3;
-int g_terrain_tag;
 s32 g_view_squeeze = 65536, g_haze_shift;
 u16 g_proj_frac[256];
 #define PACKETS 0x80020000u
@@ -24,9 +23,9 @@ typedef struct { u32 slot, n, w[12]; u8 f[4], z_known; u16 z[4]; int frac; } See
 static Seen seen[4096];
 static int count;
 
-void display_native_poly(u32 ot, u32 slot, const u32 *words, u32 n, const u16 *frac, const u16 *vz, u32 band)
+void display_native_poly(u32 ot, u32 slot, const u32 *words, u32 n, const u16 *frac, const u16 *vz)
 {
-    assert(ot == 0x80004000u && !band && (n == 12 || n == 9));
+    assert(ot == 0x80004000u && (n == 12 || n == 9));
     Seen *s = &seen[count++];
     memset(s, 0, sizeof *s);
     s->slot = slot; s->n = n;
@@ -35,10 +34,6 @@ void display_native_poly(u32 ot, u32 slot, const u32 *words, u32 n, const u16 *f
     for (u32 i = 0; i < n / 3; ++i) { if (!(frac[i] & 0x100)) s->frac = 0; s->f[i] = (u8)frac[i]; s->z[i] = vz[i]; }
     if (!s->frac) memset(s->f, 0, 4);
 }
-/* unused halves of terrain_polygons.c */
-int vu_terrain_begin(u32 ot, u32 verts, u32 nverts, int gouraud, const s32 fc[3]) { abort(); }
-int vu_terrain_quad(u32 polygon, u32 slot) { abort(); }
-int vu_terrain_quad_g(const u32 *polygon, const u32 *verts, u32 slot, int gouraud) { abort(); }
 
 int main(void)
 {

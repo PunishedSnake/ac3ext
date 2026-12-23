@@ -40,7 +40,8 @@ void rt_fatal(const char *f, ...) { va_list a; va_start(a, f); vprintf(f, a); pu
 int g_quiet;
 void rt_log(const char *f, ...) { if (g_quiet) return; va_list a; va_start(a, f); vprintf(f, a); }
 void texpack_end_burst(void) {}
-uint8_t vu1_far_code[8192], vu1_far_code_end[1], vu1_land_code[4096], vu1_land_code_end[1], vu1_mesh_code[4096], vu1_mesh_code_end[1], vu1_terrain_code[4096], vu1_terrain_code_end[1], vu1_tris_code[4096], vu1_tris_code_end[1], vu1_clip_code[4096], vu1_clip_code_end[1];
+uint8_t vu1_terrain_code[1], vu1_terrain_code_end[1];      /* (revisions before 24 December 2026 had one more program) */
+uint8_t vu1_far_code[8192], vu1_far_code_end[1], vu1_land_code[4096], vu1_land_code_end[1], vu1_mesh_code[4096], vu1_mesh_code_end[1], vu1_tris_code[4096], vu1_tris_code_end[1], vu1_clip_code[4096], vu1_clip_code_end[1];
 #ifndef HOST_FLIGHT
 void gpu_set_texpage(RasterState *r, uint32_t tp)   /* (runtime/src/gpu_raster.c) */
 {

@@ -29,7 +29,7 @@ backend.
                  GPU (libgpu)          ──> ps2: GS (runtime GPU→GS backend, later native)
                  sound (sound.c)       ──> ps2: SPU2 voices (spu2.c, our IOP module ac3snd)
                  MDEC (libpress)       ──> ps2: EE (later IPU)
-                 GTE                   ──> game/platform/gte.c (done, exact)
+                 GTE                   ──> gone: game/platform/geom.c, points.c (VU0), VU1
 ```
 
 ## IOP modules
@@ -74,7 +74,7 @@ Loaded after an IOP reset (`SifIopReset` + `sbv_patch_enable_lmb`,
 
 | Piece | C (game/platform/) | Host check vs. reference (20,000 fields) | PS2 backend (game/platform/ps2/) |
 | --- | --- | --- | --- |
-| GTE | gte.c | identical | same file |
+| Projection | geom.c, points.c | identical (geom.c; tools/tests/geom.c against the PS1's operations) | points.c on VU0 |
 | Core services | machine.c | identical | ps2/main.c: start-up, frame loop |
 | MDEC | mdec.c | identical (opening movie) | same file in single precision (the EE has no double FPU); IPU later |
 | Memory cards | card.c | identical | card_store.c: MEMCARD1/2.MCR in the game folder, written once the game stops saving |
@@ -187,8 +187,6 @@ game folder when the page closes; the file can still be edited by hand.
 |---|---|---|---|
 | DISPLAY | SCREEN | `widescreen` | 4:3, 16:9 |
 | DISPLAY | RESOLUTION | `hires` | 480 LINES (2x), 240 LINES |
-| DISPLAY | DEPTH BUFFER | `zbuffer` | ON, OFF (needs 480 lines) |
-| DISPLAY | TEXTURES | `perspective` | CORRECT (perspective-correct), PS1 (affine) |
 | DISPLAY | DITHER | `dither` | ON (as the game asks), OFF |
 | DISPLAY | FILTERING | `filter` | OFF, ON (bilinear on the ground; sprites and models stay sharp) |
 | DISPLAY | VIDEO OUTPUT | `video_output` | 480I, 480P, 1080I (component / D-terminal). The old key `output` is still read; its 720P becomes 480P. |
@@ -208,7 +206,6 @@ game folder when the page closes; the file can still be edited by hand.
 | DISPLAY | SCANLINES | `scanlines` | OFF, ON (every other line of the 480-line picture darkened, HUD included) |
 | DISPLAY | MODEL DETAIL | `model_detail` | HIGH (simpler models from 2x the distance), MAXIMUM (4x), ORIGINAL |
 | DISPLAY | TERRAIN VARIETY | `terrain_variety` | TEXTURE TOO (slow light/dark and warm/cool patches over the world, and textures made to repeat mirrored by column and row), COLOUR (the patches only), OFF |
-| DISPLAY | TERRAIN DRAW | `terrain_draw` | VU1 (every tile wholly in front of the camera and inside the GS's range is drawn whole by VU1; only the tiles around the camera keep the game's subdivided polygons), GAME |
 | DISPLAY | MIPMAPS | `mipmaps` | ON (HD texture pack images and the ground pages VU1 draws get up to three smaller levels, the GS picks one by depth: less shimmer far off), OFF |
 | DISPLAY | PRECISION | `precision` | 16-BIT (CT16 targets, 16-bit Z), 24-BIT Z (480 lines: a PSMZ24 buffer, 256 times finer depths, the targets as PSMCT16S as the GS requires beside it; the texture cache drops from 41 to 21 slots, the texture pack's reserve from 20 to 10), 32-BIT (480 lines: the frame being drawn in a PSMCT32 target, blending, fog and the post effects at 8 bits a channel, shown through a dithered 16-bit copy; PSMZ16S; 21 slots, as with 24-BIT Z; runtime/src/gs/gs_targets.c). The 1x screens and 1080i stay 16-bit. |
 | DISPLAY | FAR DETAIL | `far_detail` | ON (with VIEW DISTANCE: the game's own tiles past the cut, out to 1.75x, 2x or 2.5x it, drawn by VU1 mipmapped and in GS fog, before the far mesh takes over), OFF (the far mesh alone past the cut) |
@@ -224,7 +221,7 @@ game folder when the page closes; the file can still be edited by hand.
 The table is `game/logic/settings.c` (one row per setting: label, key, page,
 values); the pages are `game/logic/ports/o2_a/engine_pages.c` (drawn with
 the game's own rectangles and font), and the PS2 side, AC3EXT.CFG and the GS
-and GTE switches, is `game/platform/ps2/settings_store.c`. The reference
+backend's switches, is `game/platform/ps2/settings_store.c`. The reference
 build never shows the buttons (`g_settings_menu` stays 0), so the host check
 is unchanged. `TEST_SCRIPT`, `PROF_NATIVE` and the like remain build
 switches: they are development tools, not settings.
@@ -247,21 +244,12 @@ switches: they are development tools, not settings.
   CRTC triples across and shows in both fields (FRAME mode), so 540 real
   lines in a 1080i signal. The Z buffer stays; 27 texture slots. 2D gets
   uneven line doubling at 2.25x.
-- **Sub-pixel vertices** (default on): the GTE's projection fractions reach the
-  GS (1/16 pixel), so geometry no longer snaps to whole pixels. A flat quad
-  whose fourth corner the game made as a parallelogram of three projected
-  ones gets the same sum of their fractions; not in a Gouraud mesh or on the
-  terrain, where neighbours complete a shared corner from different
-  corners (the briefing's 3D map showed black cracks, new each frame).
-  The notes are kept in 4-way buckets (gte_notes.c): one slot per hash
-  dropped about one vertex in five once a few thousand were projected a
-  frame, and the polygons around it drew partly whole-pixel (seams in the
-  cutscene backdrops, gaps in aircraft).
-  Fractions found by a vertex's integer position apply in the 3D world
-  only, and none in the HUD (gpu_hooks.c `display_subpixel_scope`): a 2D
-  corner that landed on a projected vertex took its fraction, so menu
-  panels shimmered as the 3D background turned and lock boxes came out
-  uneven.
+- **Sub-pixel vertices**: what the projection has left over below the pixel
+  goes to the GS (1/16 pixel), so geometry does not snap to whole pixels.
+  Every producer says so itself (docs/RENDER_CONTRACT.md, "What a polygon
+  says of its corners"); until 23 December 2026 the renderer also looked
+  corners up by the pixel they lay on, which now and then found another
+  object's.
 - **Widescreen** (optional): SCREEN 16:9 (`widescreen=1`).
   The 3D world is projected with X squeezed to 3/4 (a 16:9 field of view in
   the 4:3 picture; set the TV to stretch / 16:9). The terrain outline, sky,
@@ -270,29 +258,15 @@ switches: they are development tools, not settings.
   everything drawn from the HUD's ordering-table entry on into the middle of
   the screen, so it keeps its shape (full-width bars stay full width). Panel
   clip rectangles (the radar) are squeezed with it.
-- **Z buffer** (2x, default on; `zbuffer=0` for the PS1's ordering alone):
-  a 640x512 Z16 buffer (GS pages 160..239; the texture cache is 31 slots).
-  Inside the 3D world's ordering-table entries, primitives whose vertices all
-  have a known depth (native polygons, and GTE-projected packets through the
-  per-vertex notes) are drawn with a GEQUAL test on 65535 - depth/4 and,
-  unless semi-transparent, write it; sky, HUD, 2D and anything of unknown
-  depth keep the game's painter's order with the test set to ALWAYS. It is
-  cleared once per world frame. The game's ordering still runs, so the Z
-  buffer only corrects what the ordering table got wrong (models and
-  terrain crossing). Far terrain stays 256 units behind the game's tiles
-  where both cover the same ground. A whole-frame texture sort on top of it
-  is in place but off (`g_gs_zsort`): the city's ground decals rely on being
-  drawn after their base polygons.
-- **Per-vertex fade**: native polygons in a fade band (the game's terrain near
-  its cut, far terrain's last quarter) are blended with each vertex's own
-  alpha, which the GS interpolates across the polygon, so the edge of the
-  drawn ground is a smooth gradient rather than whole polygons or tiles.
-- **Terrain fade** (default on; `terrain_fade=0` for the PS1 look): the game
-  stops drawing terrain tiles at a fixed depth, so whole tiles pop in at the
-  edge. The GTE keeps each terrain vertex's depth with its sub-pixel note, and
-  the GS backend blends polygons near that edge in with GS alpha (6000 units,
-  ending where a newly cut-in tile's nearest corner would be), so the ground
-  dissolves into the haze instead.
+- **Z buffer**: a 640x512 Z16 buffer (GS pages 160..239; the texture cache
+  is 31 slots). In the 3D world, primitives with depths of their own are
+  drawn with a GEQUAL test and, unless semi-transparent, write it; those
+  without are tested at their entry's depth; the sky, the HUD and 2D keep
+  the draw list's order alone. It is cleared once a world picture.
+- **Terrain edge** (`terrain_fade=0`: tiles pop in): the game stops drawing
+  its tiles at a fixed depth. The last 6000 units before a newly cut-in
+  tile's nearest corner blend into what lies behind (the far tiles or the
+  mesh), vertex by vertex on VU1.
 - **HUD width** (16:9 only; default `hud_width=1`): the HUD is 4:3 art, and
   the renderer squeezes it into the 16:9 picture. `0` keeps its 4:3 shape
   (squeeze 3/4); `1` (WIDER) squeezes it to 13/16, which makes the radar
@@ -336,26 +310,20 @@ switches: they are development tools, not settings.
   The fog moves out with it: the terrain's 16 fog bands (`fog_table`) start
   a quarter farther and end 4x, 8x or 16x as far, at the mesh's horizon, so
   the tiles near the cut are lightly hazed instead of fully, and the mesh
-  carries on from there; the GTE haze for models and effects moves out by
-  the same factor (`gte_fog_shift`; not the sky's, which came out dark). The
+  carries on from there; the haze for models and effects moves out by
+  the same factor (`g_haze_shift`; not the sky's, which came out dark). The
   terrain fades into the mesh behind it, and the sky's ground band (drawn
   with the mask bit set to hide the cut) no longer masks the far land.
   Fading polygons blend at their vertex alpha whatever their texels' STP
   bit (TEXA, gs_core.c: they used to brighten). Before December 2026 it was
   off by default: with the fog bands where the game had them the mesh had
   to start at least 65% into the haze, so the far land was a grey wash.
-- **Native terrain and model projection** (native build, with sub-pixel on):
-  terrain and model vertex groups are projected on VU0 (`gte_project_stream_fast`,
-  `gte_rtpt_group_fast`), and terrain polygons go to the GPU front end as
-  native polygons (`display_native_poly`): command words with their vertices'
-  exact 1/16 fractions and depth, kept outside guest RAM and drawn in a batch
-  when the list walk reaches their ordering-table entry, with the draw state
-  only set again when texture page, palette or kind changes. Model packets
-  carry their fractions through the packet side channel (by packet address).
-  Every terrain polygon and every stored-colour model polygon is drawn with
-  exact sub-pixel vertices; the value table covers the rest. In PCSX2 the
-  terrain went from 5.4 to 3.5 ms per field and the GPU list from 4.4 to 3.5.
-  The reference build keeps the exact GTE path, so the host check is unchanged.
+- **Where geometry is worked out**: the ground on VU1 (`far_terrain.c`,
+  `gs_vu1_far.c`), the far land's mesh on VU1, the models' vertices on VU0
+  (`points.c`) and their polygons on the EE, straight into VU1 batches
+  (`display_native_poly`: words with fractions and depths, kept outside
+  guest RAM and drawn in a batch when the walk reaches their entry), and
+  effects one projection at a time (`geom.c`).
 - **Profiling**: `make -f Makefile.native PROF_NATIVE=1` logs timing zones
   (game/include/ac3/zone.h) every 600 fields as ms/field and calls.
 - Per-vertex notes (sub-pixel, depth) last for the draw list they were made
@@ -476,10 +444,8 @@ of the picture.
 ### Sub-pixel corners outside the world
 
 Outside the 3D world a polygon keeps the fractions of its projected corners
-when they came with its packet or when every corner was found by position
-(the cutscenes' cloud backdrops moved a whole pixel at a time). A
-half-transparent polygon with only some corners found (the sun's flare)
-gets none: it was bent by a fraction of a pixel, differently every frame.
+when its producer gives them (the cutscenes' cloud backdrops would move a
+whole pixel at a time).
 
 ### Drawing order with the Z buffer
 
@@ -487,7 +453,7 @@ With the Z buffer on, the world's opaque native polygons go out first, as
 one batch sorted by texture; everything else keeps the game's order. Four
 rules keep that equal to what the PS1's ordering table gives:
 
-- **Depths in one unit.** Every native polygon's Z is the GTE's SZ (the
+- **Depths in one unit.** Every polygon's Z is the view's depth (the
   terrain's unit). A model's vertex depths are kept scaled up by its depth
   shift (the same one its table entry is found with); they now come down by
   it. Unscaled, a plane's Z was up to 2^shift times too far and the ground,

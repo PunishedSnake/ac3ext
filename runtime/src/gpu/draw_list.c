@@ -166,12 +166,11 @@ static void draw_world(void)
             const uint32_t at = s_dl.ot + 4 * e;
             s_dl.used[w] &= ~(1u << bit);
             int world_entry = 0;
-            if (pl && e && pool_busy(pl)) world_entry = world_hooks(pl, (int)e - 1, at, s_dl.world[e] != 0);
+            if (pl && e && pool_busy(pl)) world_entry = world_hooks(pl, (int)e - 1, at);
             if (s_hud_lists && (at == s_hud_ot[0] || at == s_hud_ot[1])) leave_world(at);
             if (!world_entry) far_node(at);
             if (s_dl.world[e]) dl_draw_items(pl, &s_dl.world[e]);
         }
-    vut_finish();
 }
 
 /* table t from its entry `from` down */

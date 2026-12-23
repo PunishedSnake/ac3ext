@@ -15,11 +15,23 @@ int g_vu_near_grid = 1, g_vu_table_order = 1;
 static u8 ram[MEM_RAM_SIZE], scratch[MEM_SCRATCH_SIZE];
 u8 *g_mem_ram = ram, *g_mem_scratch = scratch;
 u16 g_model_frac[256];
+/* (its tiles come here instead of to far_terrain.c) */
+static GsRec drawn_state;
+GsRec *gr_add(void) { return &drawn_state; }
+uint32_t gr_pos(void) { return 0; }
+int display_link_records(uint32_t node, uint32_t run) { assert((node & 0xFFFFFF) == 0x4000 + 16376); return 1; }
+u32 apply_rot_matrix_lv(u32 v, u32 out) { v3_long_put(out, in_view(v3_long_at(v))); return out; }
+#define near_vu_begin tiles_begin
+#define near_vu_tile tiles_tile
+#define near_vu_end tiles_end
+#define terrain_bound tiles_bound
 #include "logic/ports/exe_c/terrain_tiles.c"
+#undef near_vu_begin
+#undef near_vu_tile
+#undef near_vu_end
+#undef terrain_bound
 struct ac3_state g_ac3;
 #include "logic/settings.c"
-void tv_note_entry(u32 entry, s32 x, s32 z) {}
-int g_terrain_tag;
 Corner g_corner_beside[256];
 s32 g_view_squeeze = 65536, g_haze_shift;
 int tv_level(void) { return 0; }
@@ -30,7 +42,6 @@ static u8 map_models[512];
 const u16 *far_grid_index(void) { return NULL; }
 const u8 *far_grid_models(void) { return map_models; }
 static int dirty, retired;
-int display_far_vu_ok(void) { return 1; }
 u32 read_geom_screen(void) { return 256; }
 int g_terrain_fade; s32 g_terrain_near_cut = 28673;
 void display_retire_geometry(void) { ++retired; }
@@ -40,26 +51,61 @@ void display_far_range(const void *p, u32 bytes) { assert(p && bytes); ++dirty; 
 u32 mem_slow_read(u32 a, u32 n) { abort(); }
 void mem_slow_write(u32 a, u32 v, u32 n) { abort(); }
 
+/* terrain_draw: which cells of the outline's rows become tiles, and where */
+static struct { u32 index, addr; s32 x, y, z; int clip, cell; } tile_seen[16];
+static int tiles_seen, tiles_live = 1, tiles_ended, cell_seen;
+int tiles_begin(void) { return tiles_live; }
+int tiles_tile(u32 index, u32 addr, s32 x, s32 y, s32 z, int clip)
+{
+    tile_seen[tiles_seen].index = index; tile_seen[tiles_seen].addr = addr; tile_seen[tiles_seen].cell = cell_seen;
+    tile_seen[tiles_seen].x = x; tile_seen[tiles_seen].y = y; tile_seen[tiles_seen].z = z; tile_seen[tiles_seen++].clip = clip;
+    return index != 9;
+}
+void tiles_end(int main) { assert(main); ++tiles_ended; }
+s32 tiles_bound(u32 index, u32 addr) { return 1000; }
+int tv_tile(s32 x, s32 z, u32 index, u32 addr) { cell_seen = z * 256 + x; return 0; }
 static void sparse_rows(void)
 {
-    const u32 grid = 0x40000, outline = 0x30000, out = 0x31000;
-    g_ac3.sp = 0x801f0000;
-    mem_w32(outline + 88, 4);
-    mem_w32(outline + 92, 2);
-    mem_w32(outline + 96, 15);
-    mem_w32(outline + 100, 13);
-    for (u32 j = 0; j < 2; ++j)
-        for (u32 i = 0; i < 4; ++i) mem_w16(grid + j*512 + i*2, 1);
-    mem_w16(grid, 0x8001);
-    mem_w16(grid + 2, 0);
-    assert(terrain_tile_list(grid, outline, out) == out + 7*12);
-    assert(mem_r32(out + 8) == (K_FIRST_IN_ROW | 0x8001));
-    assert(mem_r32(out + 12 + 8) == 0x00020001);
-    assert(mem_r32(out + 24 + 8) == 0x08030001);
-    assert(mem_r32(out + 36 + 8) == (K_FIRST_IN_ROW | 1));
-    assert(mem_r32(out + 48 + 8) == 0x00020001);
-    assert(mem_r32(out + 60 + 8) == 0x0e030001);
-    assert(mem_r32(out + 72 + 8) == K_END_TILES);
+    const u32 grid = 0x40000, outline = 0x30000, map = 0x31000, models = 0x32000, world = 0x80020000u;
+    mem_w32(G_WORLD, world); mem_w32(world + 100, 0);
+    mem_w32(map + 4, grid); mem_w32(map + 8, models);
+    for (u32 i = 0; i < 512; ++i) mem_w32(models + 4 * i, 0x80100000u + i);
+    mem_w32(outline + O_COLUMNS, 4); mem_w32(outline + O_ROWS, 3);
+    mem_w32(outline + O_MASKS, 0xF0 | 15); mem_w32(outline + O_MASKS + 4, 13); mem_w32(outline + O_MASKS + 8, 1);
+    mem_w32(outline + O_HEIGHT, 700);
+    mem_w32(outline + O_PART_X, 300); mem_w32(outline + O_PART_Z, 200);
+    for (u32 j = 0; j < 3; ++j)
+        for (u32 i = 0; i < 8; ++i) mem_w16(grid + j*512 + i*2, 10 * j + i + 1);
+    mem_w16(grid, 0x8001);                                 /* (flags above the number) */
+    mem_w16(grid + 2, 0x4000);                             /* no tile */
+    mem_w16(grid + 1024, 9);                               /* one refused */
+    mem_w32(K_TILE_ORIGIN_X, (u32)-31744 + 50); mem_w32(K_TILE_ORIGIN_Z, (u32)-31744 + 26000);
+    assert(on_map(0xFFFF) == 7 && on_map(3) == 3 && on_map(256) == 248 && on_map(0x1234) == 252);
+    memset(geom.rot, 0, sizeof geom.rot);
+    geom.rot[0] = geom.rot[4] = geom.rot[8] = 4096;
+    const u32 lost = g_tiles_lost;
+    terrain_draw(map, outline, 0x80004000u, 0x80005000u);
+    static const int cells[7] = { 0, 2, 3, 256, 258, 259, 512 }, index[7] = { 1, 3, 4, 11, 13, 14, 9 };
+    int n = 0;
+    for (int i = 0; i < 7; ++i) {
+        const s32 x = 50 + (cells[i] % 256) * 2048 + 1024 - 300, z = 26000 + (cells[i] / 256) * 2048 + 1024 - 200;
+        if (z >= g_terrain_near_cut) continue;
+        assert(tile_seen[n].cell == cells[i] && tile_seen[n].index == (u32)index[i] && tile_seen[n].addr == 0x80100000u + (u32)index[i]);
+        assert(tile_seen[n].x == x && tile_seen[n].y == -700 && tile_seen[n].z == z && !tile_seen[n].clip);
+        ++n;
+    }
+    assert(n == 3 && tiles_seen == n && tiles_ended == 1 && g_tiles_lost == lost);
+    mem_w32(K_TILE_ORIGIN_Z, (u32)-31744 - 3000);          /* about the camera, behind it, in front */
+    tiles_seen = 0;
+    terrain_draw(map, outline, 0x80004000u, 0x80005000u);
+    assert(tiles_seen == 7 && tile_seen[0].clip && tile_seen[3].clip && tile_seen[6].clip && g_tiles_lost == lost + 1);
+    mem_w32(K_TILE_ORIGIN_Z, (u32)-31744 - 6000);
+    tiles_seen = 0;
+    terrain_draw(map, outline, 0x80004000u, 0x80005000u);
+    assert(tiles_seen == 1 && tile_seen[0].cell == 512);
+    tiles_live = 0; tiles_seen = 0;
+    terrain_draw(map, outline, 0x80004000u, 0x80005000u);
+    assert(!tiles_seen && tiles_ended == 4);
 }
 
 static void packed_refs(void)
@@ -165,15 +211,9 @@ static void bands(void)
     for (int i = 0; i < 64; ++i) assert(seen[i] == 1);
     assert(s_nq < 80 && s_ntile[0][0].quads == (const uint32_t *)s_vq[0]);
     s_nn = s_nq = 0;
-    g_near_bands = 0;
-    assert(!near_vu_tile(0, 1, 0, 0, 7872, 0) && !s_nn && !s_nq);
-    g_near_bands = 1;
     assert(near_vu_tile(0, 1, 0, 0, 12000, 0));
     assert(s_nn == 1 && s_ntile[0][0].nq == 64 && !s_nq);
     s_model[0].mat_over = 1;
-    g_near_local = 0;
-    assert(!near_vu_tile(0, 1, 0, 0, 7872, 0) && s_nn == 1);
-    g_near_local = 1;
     s_nn = 0;
     for (u32 i = 0; i < 64; ++i) {
         s_vq[i][2] = i << 16;
@@ -328,9 +368,7 @@ static void second_view(void)
     s_nlive = 0;
     s_nq_end = (q + 80) & ~3u;                       /* (the tail) */
     g_second_view = 1;
-    g_second_vu = 0; assert(!near_vu_begin() && !s_nlive); g_second_vu = 1;
-    mem_w32(world + 12, 78); assert(!near_vu_begin()); mem_w32(world + 12, 77);
-    mem_w32(world + 16, 0x80034000u); assert(!near_vu_begin()); mem_w32(world + 16, 0x80030000u);
+    mem_w32(world + 584, 0);                         /* (no map: a list of its own would not begin) */
     assert(near_vu_begin() && s_nlive && s_nn == n && s_nq == q);
     assert(near_vu_tile(0, 1, 0, 0, 7872, 0) && s_nn == 2 * n && s_nq <= s_nq_end);
     for (u32 i = 0; i < n; ++i) {
@@ -339,7 +377,11 @@ static void second_view(void)
         assert(!memcmp(s_ntile[0][n + i].quads, s_ntile[0][i].quads, 4u * FAR_VU_QUAD_WORDS * s_ntile[0][i].nq));
     }
     const u32 spills = g_quad_spills, full = s_nq;
-    assert(!near_vu_tile(0, 1, 0, 0, 7872, 0) && g_quad_spills == spills + 1 && s_nq == full && s_nn == 2 * n);
+    /* no room for its quads apart: whole, in its centre's band, as the map has it */
+    assert(near_vu_tile(0, 1, 0, 0, 7872, 0) && g_quad_spills == spills + 1 && s_nq == full && s_nn == 2 * n + 1);
+    assert(s_ntile[0][2 * n].quads == (const uint32_t *)s_vq[s_model[0].q0] && s_ntile[0][2 * n].nq == 64);
+    s_nlive = 0; mem_w32(world + 12, 78);            /* another picture's list: not gone on with */
+    assert(!near_vu_begin() && !s_nn && !s_nlive); mem_w32(world + 12, 77);
     g_second_view = 0; s_nq_end = NQ_MAX; s_nlive = 0; s_nn = s_nq = 0;
 }
 
@@ -396,11 +438,10 @@ static void streams(void)
 
 static int submitted, collected = -1;
 static struct { ModelPoly p; u32 table, slot; } s_got[64];
-void display_native_poly(u32 ot, u32 slot, const u32 *words, u32 n, const u16 *frac,
-                         const u16 *vz, u32 band)
+void display_native_poly(u32 ot, u32 slot, const u32 *words, u32 n, const u16 *frac, const u16 *vz)
 {
     if (collected >= 0) {
-        assert(!band && collected < 64);
+        assert(collected < 64);
         ModelPoly *p = &s_got[collected].p;
         memcpy(p->w, words, 4 * n); memcpy(p->f, frac, sizeof p->f); memcpy(p->vz, vz, sizeof p->vz);
         p->n = (u8)n;
@@ -821,7 +862,6 @@ int main(void)
     mem_w32(0x10000, 0);
     assert(!model_count(0x10000));
     colours();
-    assert(terrain_fade_band(1) == 1 && terrain_fade_band(0) == 0);
     models_sync(1,2,3);
     const s16 rot[9] = {2896,0,-2896, -1672,3344,-1672, 2365,2365,2365};
     s32 origin[3];

@@ -90,13 +90,9 @@ void world_pass(void)
         const s32 cut = rings ? AC3_MIN(28673, g_terrain_far - 2048) : 28673;
         g_terrain_widen = 1.0f;
         g_terrain_near_cut = cut;
-        /* terrain fade (option): the renderer fades tiles in near the cut */
-        if (main) display_terrain_fade(g_terrain_fade ? cut : 0);   /* (into the far tiles or mesh behind) */
-        g_terrain_tag = main;
         extern int g_second_view;
         g_second_view = !main;
         { ZONE(Z_TERRAIN); mem_w32(w + 20, terrain_draw(w + 580, tiles, mem_r32(w + 16) + 4, mem_r32(w + 20))); }
-        g_terrain_tag = 0;
         g_second_view = 0;
         g_terrain_near_cut = 28673;
         if (main) WORLD_MARK(0);
@@ -114,9 +110,7 @@ void world_pass(void)
     }
     u32 w = world();
     if (mem_r32(w) & 4u) {
-        g_terrain_tag = 1;
         mem_w32(w + 20, terrain_draw_modes(mem_r32(w + 16) + 4, mem_r32(w + 20)));
-        g_terrain_tag = 0;
     }
     w = world();
     const u32 map = mem_r32(w + 580);
@@ -134,9 +128,7 @@ void world_pass(void)
     switch (mem_r16(mem_r32(w + 580) + 2) & 7u) {
     case 1: mem_w32(w + 20, draw_sky(sky, p)); break;
     case 2:
-        g_terrain_tag = 1;
         mem_w32(w + 20, draw_terrain_and_horizon(tiles, sky, p));
-        g_terrain_tag = 0;
         break;
     case 3: mem_w32(w + 20, draw_night_sky(sky, p)); break;
     case 4: mem_w32(w + 20, draw_warp_sky(sky, p)); break;

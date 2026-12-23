@@ -38,7 +38,7 @@ The legacy check (the old paths, every enhancement that has a legacy path
 turned off):
 
     ./gold.sh /tmp/gt OUT --set texcache=0 --set terrain_variety=0 \
-        --set mipmaps=0 --set terrain_draw=0 --set far_detail=0
+        --set mipmaps=0 --set far_detail=0
 
 compared with a reference run of the same build config. Legacy mode keeps
 the EE near its field budget, so a speed-up in code it shares (sound, the

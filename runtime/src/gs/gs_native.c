@@ -70,16 +70,16 @@ static void native_pair_palettes(const NativePoly **list, int count)
     for (int i = 0; i + 3 < count; ++i) {
         const NativePoly *a = list[i];
         const unsigned op = a->w[0] >> 24, page = (op & 16) ? 5 : 4;
-        if ((op & 0xe6) != 0x24 || a->band ||
+        if ((op & 0xe6) != 0x24 ||
             !((a->w[2] ^ list[i+1]->w[2]) >> 16)) continue;
         /* A B [C D] A E -> A A B [C D] E. Leave both boundaries
          * fixed. Never move a polygon past an overlapping neighbour. */
         for (int j = i+1; j <= i+4 && j+1 < count; ++j) {
             const NativePoly *b = list[j], *next = list[j+1];
-            if (b->w[0] >> 24 != op || b->band ||
+            if (b->w[0] >> 24 != op ||
                 ((a->w[page] ^ b->w[page]) >> 16)) break;
             if ((a->w[2] ^ b->w[2]) >> 16) continue;
-            if (next->w[0] >> 24 != op || next->band ||
+            if (next->w[0] >> 24 != op ||
                 ((a->w[page] ^ next->w[page]) >> 16) ||
                 !((a->w[2] ^ next->w[2]) >> 16)) break;
             int k = j-1;
@@ -126,12 +126,12 @@ static void native_draw_list(RasterState *rs, const NativePoly *pool, const Nati
 
 /* The state the last native list ended with, kept while nothing else has
  * touched the drawing state (s_state_epoch): the next list whose first
- * polygon has the same texture page, kind, fade and drawing environment
+ * polygon has the same texture page, kind and drawing environment
  * goes on without setting it up again (most lists start that way). */
 static struct {
     int valid;
     uint32_t epoch, key0, key1, key2;
-    int fade, clip[4], mask_set, mask_check, tw[4], semi_mode, dither, hr;
+    int clip[4], mask_set, mask_check, tw[4], semi_mode, dither, hr;
     PrimState p;
 } s_nlast;
 static inline int nlast_env_same(const RasterState *rs)
@@ -154,7 +154,7 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
 {
     const float half = g_half_texel && (s_tex1_base >> 5 & 1) && s_tex1_base != ~0ull ? 0.5f : 0.0f;
     uint32_t key0 = 0, key1 = 0, key2 = 0;
-    int have_state = 0, fade_prev = -2;
+    int have_state = 0;
     PrimState p;
     s_sq = 0;
     /* A polygon with the texture, palette and kind of the one before it, which
@@ -186,45 +186,27 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
         }
         if (maxx - minx > 1023 || maxy - miny > 511) continue;
         if (maxx < rs->clip_x0 || minx > rs->clip_x1 + 1 || maxy < rs->clip_y0 || miny > rs->clip_y1 + 1) continue;
-        /* fade by depth, per vertex: the GS blends with each vertex's alpha
-         * (interpolated across the polygon), so the edge of the drawn ground
-         * is a smooth gradient instead of whole polygons or tiles */
-        int av[4] = { 256, 256, 256, 256 }, vfade = 0;
-        if (np->band && !(op & 0x02)) {
-            const int bs = s_band[0], be = s_band[1];
-            if (be > bs) {
-                int all_gone = 1;
-                for (int v = 0; v < n; v++) {
-                    const int z = np->vz[v];
-                    av[v] = z <= bs ? 256 : z >= be ? 0 : (be - z) * 256 / (be - bs);
-                    if (av[v] < 256) vfade = 1;
-                    if (av[v] > 0) all_gone = 0;
-                }
-                if (all_gone) continue;
-            }
-        }
-        const int fade = vfade ? FADE_VERTEX : 0;
 #ifdef AC3_NATIVE_PS2
         hw_stats.native_drawn++;
 #endif
         done[np - pool] = 1;
         const uint32_t uv0 = tex ? cmd[2] : 0, uv1 = tex ? (g ? cmd[5] : cmd[4]) : 0;
-        if (follows && !((op ^ key0) & ~8u) && uv0 >> 16 == key1 && uv1 >> 16 == key2 && !fade && !np->band &&
+        if (follows && !((op ^ key0) & ~8u) && uv0 >> 16 == key1 && uv1 >> 16 == key2 &&
             np->vz[0] && np->vz[1] && np->vz[2] && (n == 3 || np->vz[3])) {
 #ifdef AC3_NATIVE_PS2
             ++hw_stats.model_vu;
             hw_stats.strip_quads += quad && g_native_strips;
 #endif
-            gsb_vu_polygon(n, g_native_strips, cmd, stride, p.raw, g, 1, vx, vy, np, 1, 1, 0, av, NULL);
+            gsb_vu_polygon(n, g_native_strips, cmd, stride, p.raw, g, 1, vx, vy, np, 1, 1, NULL);
             continue;
         }
         follows = 0;
         /* only what changed: a texture page or blending kind needs the full
-         * state; palette, shading and fade have their own cheap switches */
+         * state; palette and shading have their own cheap switches */
         if (!have_state && s_nlast.valid && s_nlast.epoch == s_state_epoch && s_nlast.hr == s_hr_draw &&
-            s_hr_draw >= 0 && s_nlast.fade == fade && nlast_env_same(rs)) {
+            s_hr_draw >= 0 && nlast_env_same(rs)) {
             have_state = 1;                         /* the previous list's state is still in place */
-            p = s_nlast.p; key0 = s_nlast.key0; key1 = s_nlast.key1; key2 = s_nlast.key2; fade_prev = fade;
+            p = s_nlast.p; key0 = s_nlast.key0; key1 = s_nlast.key1; key2 = s_nlast.key2;
             if (tex) gpu_set_texpage(rs, (uv1 >> 16) & 0xFFFF);
             mark_drawn(rs);
         }
@@ -232,19 +214,16 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
                                 (uv1 >> 16) != key2 || (!tex && op != key0);
         if (page_change) {
             ZONE(Z_N_PAGE);
-            key0 = op; key1 = uv0 >> 16; key2 = uv1 >> 16; fade_prev = fade;
+            key0 = op; key1 = uv0 >> 16; key2 = uv1 >> 16;
             if (tex) {
                 rs->clut_x = (int)((uv0 >> 16) & 0x3F) * 16; rs->clut_y = (int)((uv0 >> 22) & 0x1FF);
                 gpu_set_texpage(rs, (uv1 >> 16) & 0xFFFF);
             }
-            PrimState q = { tex, tex && (op & 0x01), (op & 0x02) != 0, g, 0, 0, 0, 0, 0, 0, 0 };
+            PrimState q = { tex, tex && (op & 0x01), (op & 0x02) != 0, g, 0, 0, 0, 0, 0, 0 };
             if (tex) { q.tpx = rs->tp_x; q.tpy = rs->tp_y; q.depth = rs->tp_depth; q.clutx = rs->clut_x; q.cluty = rs->clut_y; }
             q.dither_ok = dither_now() && (g || (tex && !q.raw));
-            if (!q.semi) q.fade = fade;
             apply_state(rs, &q, 0);
             if (s_hr_draw < 0) return;               /* the whole list: outside every target */
-            if (q.fade == FADE_VERTEX)               /* Cs * As + Cd * (1 - As), As from the vertices */
-                set_reg(GS_REG_ALPHA_2, GS_SET_ALPHA(0, 1, 0, 1, 0), &s_alpha);
             if (!have_state) mark_drawn(rs);
             p = q;
             have_state = 1;
@@ -258,20 +237,6 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
             if ((uv0 >> 16) != key1) {
                 key1 = uv0 >> 16;
                 if (p.depth < 2) clut_switch(rs, &p, uv0);
-            }
-            if (fade != fade_prev && !p.semi) {     /* fade: the blend factor only */
-                fade_prev = fade;
-                p.fade = fade;
-                texa_fade(tex && fade == FADE_VERTEX);
-                if (fade == FADE_VERTEX) {
-                    set_reg(GS_REG_ALPHA_2, GS_SET_ALPHA(0, 1, 0, 1, 0), &s_alpha);
-                    set_flag(GS_REG_PABE, 0, &s_pabe);
-                } else if (fade) {
-                    set_reg(GS_REG_ALPHA_2, GS_SET_ALPHA(0, 1, 2, 1, fade), &s_alpha);
-                    set_flag(GS_REG_PABE, 0, &s_pabe);
-                } else {
-                    set_flag(GS_REG_PABE, tex ? 1 : 0, &s_pabe);
-                }
             }
         }
 #ifdef AC3_TEST_SCRIPT
@@ -291,9 +256,8 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
          * TEX0 load again before this polygon samples them */
         const int zmode = s_world_z ? (p.semi ? 2 : 1) : 0;
         z_apply(zmode);
-        /* perspective-correct texturing (TEXTURES setting): S, T and Q = 1/depth
-         * per vertex instead of the PS1's affine UV, when the depths are known */
-        int persp = tex && g_gs_perspective;
+        /* perspective-correct: S, T and Q = 1/depth per vertex, when the depths are known */
+        int persp = tex;
         for (int v = 0; persp && v < n; v++)
             persp = np->vz[v] > 0;
         /* a replacement image from the texture pack (gs_texrep.c) */
@@ -324,8 +288,7 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
                 vu_uv[v] = (uint32_t)ru_u[v] | (uint32_t)ru_v[v] << 8;
             }
         }
-        const int stream = g_native_vu_models && tex && persp &&
-                           !fade && !p.semi && !np->band && zmode == 1;
+        const int stream = g_native_vu_models && tex && persp && !p.semi && zmode == 1;
         if ((g_gs_vu1 || stream) && (!rep || vu_image) && s_fb_t < 0 && !g_gs_drawpath) {
 #ifdef AC3_NATIVE_PS2
             ++hw_stats.model_vu;
@@ -339,8 +302,7 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
             const float su = vu_image ? 1.0f / (float)(1 << ru.tw_log) : 1.0f / 256.0f;
             const float sv = vu_image ? 1.0f / (float)(1 << ru.th_log) : 1.0f / 256.0f;
             if (!gsb_vu_same(prim, 256.0f, half, su, sv)) gsb_vu_open(prim, 256.0f, half, su, sv);
-            gsb_vu_polygon(n, strip, cmd, stride, p.raw, g, tex, vx, vy, np, zmode, persp, fade == FADE_VERTEX, av,
-                           vu_image ? vu_uv : NULL);
+            gsb_vu_polygon(n, strip, cmd, stride, p.raw, g, tex, vx, vy, np, zmode, persp, vu_image ? vu_uv : NULL);
             follows = plain_pages && stream && !vu_image;
             continue;
         }
@@ -355,10 +317,7 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
         const float hs = rep ? half * (float)ru.scale : half;
         const int h16 = (int)(hs * 16.0f);
         for (int v = 0; v < n; v++) {
-            /* vertex alpha: textured, As = texel alpha (40h) x A / 128, so A
-             * up to FFh gives 1; untextured, As = A / 128 */
-            const uint32_t a = fade == FADE_VERTEX ? (tex ? (uint32_t)(av[v] > 255 ? 255 : av[v]) : (uint32_t)av[v] >> 1)
-                                                   : (tex ? 0x80u : 0u);
+            const uint32_t a = tex ? 0x80u : 0u;
             const uint32_t c = g ? cmd[stride * v] : cmd[0];
             uint32_t r = c & 0xFF, gg = (c >> 8) & 0xFF, b = (c >> 16) & 0xFF;
             if (p.raw) r = gg = b = 0x80;
@@ -381,15 +340,13 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
             int fx = 0, fy = 0;
             if ((np->fvalid >> v) & 1) { fx = np->frac[v] & 15; fy = np->frac[v] >> 4; }
             const int x16 = txx(((vx[v] + 1024) << 4) + fx), y16 = txy(((vy[v] + 1024) << 4) + fy);
-            /* far terrain overlaps the game's tiles near the cut with its own
-             * projection of the same ground: it stays a little behind them */
             const uint32_t zv = zmode ? zval_sz((float)np->vz[v]) : 0;
             AD_PUT(qw, GS_REG_XYZ2, GS_SET_XYZ(x16, y16, zv));
         }
     }
     if (have_state) {                               /* for the next list */
         s_nlast.valid = 1; s_nlast.epoch = s_state_epoch; s_nlast.hr = s_hr_draw;
-        s_nlast.key0 = key0; s_nlast.key1 = key1; s_nlast.key2 = key2; s_nlast.fade = fade_prev; s_nlast.p = p;
+        s_nlast.key0 = key0; s_nlast.key1 = key1; s_nlast.key2 = key2; s_nlast.p = p;
         s_nlast.clip[0] = rs->clip_x0; s_nlast.clip[1] = rs->clip_y0; s_nlast.clip[2] = rs->clip_x1; s_nlast.clip[3] = rs->clip_y1;
         s_nlast.mask_set = rs->mask_set; s_nlast.mask_check = rs->mask_check;
         s_nlast.tw[0] = rs->tw_mask_x; s_nlast.tw[1] = rs->tw_mask_y; s_nlast.tw[2] = rs->tw_off_x; s_nlast.tw[3] = rs->tw_off_y;

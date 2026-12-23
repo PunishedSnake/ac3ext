@@ -116,7 +116,7 @@ static __attribute__((always_inline)) inline void native_list(u32 work, const bo
             if (z[k] && !s) s = 1;
             vz[k] = (u16)s;
         }
-        if (path == Stored) display_native_poly(w->table, (u32)slot, out, words, f, vz, 0);
+        if (path == Stored) display_native_poly(w->table, (u32)slot, out, words, f, vz);
         else {
             for (u32 k = 0; k < 4; ++k) { m->f[k] = f[k]; m->vz[k] = vz[k]; }
             m->n = (u8)words;

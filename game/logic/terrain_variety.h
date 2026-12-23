@@ -26,8 +26,5 @@ void tv_factor(s32 x, s32 z, s32 f[3]);
  * next one to draw (by entry): 1 if its colours change (tv_quad then) */
 void tv_note_static(u32 entry, s32 world_x, s32 world_z);
 int tv_object(u32 entry);
-/* tile_x, tile_z of the entries terrain_tile_list writes (by entry) */
-void tv_note_entry(u32 entry, s32 tile_x, s32 tile_z);
-void tv_entry(u32 entry, s32 *tile_x, s32 *tile_z);
 
 #endif
