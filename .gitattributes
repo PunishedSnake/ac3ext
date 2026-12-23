@@ -1,0 +1,2 @@
+# how often the code ran, for the compiler (docs/BUILDING.md, "The profile")
+*.gcda binary

@@ -22,10 +22,10 @@ static V3 v0(int k) { return v3((s16)D(2 * k), (s32)D(2 * k) >> 16, (s16)D(2 * k
 static V3 ir(void) { return v3((s16)D(9), (s16)D(10), (s16)D(11)); }
 static void same(const char *what, s32 a, s32 b) { if (a != b) { printf("%s: %08X, the PS1's %08X\n", what, a, b); exit(1); } }
 static void same3(const char *what, V3 v, u32 at) { same(what, v.x, (s32)D(at)); same(what, v.y, (s32)D(at + 1)); same(what, v.z, (s32)D(at + 2)); }
-static void spot(const char *what, const Spot *p, int k, u32 xy, u32 z)
+static void spot(const char *what, const Spot *p, u32 past, u32 xy, u32 z)     /* past: of three, the last one's */
 {
     same(what, (s32)p->xy, (s32)xy); same(what, p->z, (s32)z);
-    if (!(p->past & (PAST_SCREEN_X | PAST_SCREEN_Y | PAST_HIGH | PAST_LOW))) { same(what, p->ex >> 12, (s16)xy); same(what, p->ey >> 12, (s32)xy >> 16); }
+    if (!(past & (PAST_SCREEN_X | PAST_SCREEN_Y | PAST_HIGH | PAST_LOW))) { same(what, p->ex >> 12, (s16)xy); same(what, p->ey >> 12, (s32)xy >> 16); }
 }
 int main(void)
 {
@@ -40,10 +40,10 @@ int main(void)
         #define BACK() memcpy(g_gte_file, keep, sizeof keep)
         Spot p[3];
         geom_project(p, v0(0)); gte_op_slow(0x180001);
-        spot("projection", p, 0, D(14), D(19)); same("its haze", p->fog, (s16)D(8)); same("past", (s32)p->past, (s32)C(31)); same3("in view", p->view, 25); BACK();
+        spot("projection", p, p->past, D(14), D(19)); same("its haze", p->fog, (s16)D(8)); same("past", (s32)p->past, (s32)C(31)); same3("in view", p->view, 25); BACK();
         const V3 three[3] = { v0(0), v0(1), v0(2) };
         geom_project3(p, three); gte_op_slow(0x280030);
-        for (int k = 0; k < 3; ++k) spot("three", p + k, k, D(12 + k), D(17 + k));
+        for (int k = 0; k < 3; ++k) spot("three", p + k, p[2].past, D(12 + k), D(17 + k));
         same("their haze", p[2].fog, (s16)D(8)); same("past, three", (s32)p[2].past, (s32)C(31)); same3("in view, three", p[2].view, 25); BACK();
         same("area", screen_area(D(12), D(13), D(14)), (gte_op_slow(0x1400006), (s32)D(24))); BACK();
         V3 a = in_view(v0(0)); gte_op_slow(0x486012); same3("turned", a, 25); same3("turned, short", v3_short(a), 9); BACK();

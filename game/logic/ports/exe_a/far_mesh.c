@@ -697,8 +697,8 @@ static void project(const FmFrame *f, s32 gx, s32 gz, s32 step, FmPoint *out)
 #define FAR_LAND 1
 #endif
 int g_far_land = FAR_LAND;   /* (0: the EE builds every vertex, as before) */
-static u32 s_fl_ticks;      /* spent on this map's bake */
 static u32 s_fl_stage;      /* corner rows baked, then grid rows filled: FL_DONE when ready */
+static u32 s_fl_ticks;      /* spent on this map's bake */
 static u32 s_fl_col;        /* (the corner row in progress: its next column) */
 #define FL_DONE (FM_CG + 264 + 132 + 68 + 36)
 /* each level's land flags as bits, by rows along x and (transposed) along

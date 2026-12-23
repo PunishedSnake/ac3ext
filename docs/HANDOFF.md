@@ -1,5 +1,47 @@
 # Handoff: taking over AC3ext development
 
+## No emulated PS1 chip left but the films' (Claude Opus 5.6, 23 Dec 2026)
+
+The owner's order: all ideas of [SPEED_IDEAS.md](SPEED_IDEAS.md), second
+round, and every PS1 part replaced by native code, films excepted.
+
+| Commit | What | Way back |
+|---|---|---|
+| 39c650e | game memory through the TLB, no test at each access; the recompiled build is gone | |
+| 36a4b42 | sound: an IOP module of our own (`runtime/iop`), the chip is asked which voices play | |
+| 986084d, 5e35ddb, 4b49efc | HUD, order of a picture and menus in native records: no PS1 packet anywhere | |
+| 128c101 | FRAME RATE 60 (off by default): a picture between each two | the option |
+| c322d97 | far ground picked for a quarter less | |
+| a66d310 | no geometry coprocessor: `geom.c`, `points.c` on VU0 | |
+| e56f760 | near ground on VU1 only; DEPTH BUFFER, TEXTURES, TERRAIN DRAW gone | |
+| 2018cea | no software rasteriser, no gsKit | |
+| fed337d | the far land's grids baked while a mission fades in | |
+| (next) | the build uses a profile, and a new order of functions | `PROFILE=0` |
+
+**What still has a PS1 shape, on purpose:** the game's data at its PS1
+addresses (one addition an access), texture and palette coordinates, the
+calls to disc, pads and cards, and the films ([NATIVE.md](NATIVE.md)).
+
+**Looks different from before, on purpose:** trails, exhaust and missile
+smoke have the depth of where they are (they had two and four times that);
+the glow of sun and moon stays round and in its place in 16:9; places on the
+HUD and flares are exact to a sixteenth of a pixel, not to a whole one.
+
+**What it is worth** (ms a picture, all estimates):
+
+| | City | Canyon | By |
+|---|---|---|---|
+| 7bbcd9b, the last build sent out | 14.4 | 11.1 | `flight_cost.py` |
+| now | 11.2 | 8.0 | the same |
+| on top: profile, short loops unrolled, far land ready at the start | -1.1 of 12.3 | -0.35 of 9.4 | PCSX2's EE clock, no caches |
+| on top: the new order of functions, 13,900 to 7,400 and 9,300 to 5,300 code misses | -0.9 | -0.55 | `code_layout.py`, 40 cycles a miss |
+
+**No console has run any of this.** Look first for: a log line
+`memory: the code at ... uses game address` (one outside the RAM image: the
+handler answered it), `outside filled/lost` or `tiles lost` with anything
+lost, `packet queue waits`, and the sound of a long flight. FRAME RATE 60 has
+only been seen in PCSX2.
+
 ## The audit's list and seven bugs (Claude Opus 5.6, 23 Dec 2026)
 
 **Bugs from the test run of 22 December.** All seven had one cause each:
@@ -28,9 +70,9 @@ console has measured any of this yet.**
   further work on the EE will show.
 - `missed physical vblanks`.
 
-**Every new path has its old one behind a bit** of native_batch
-(docs/RENDER_CONTRACT.md, "Native batch", 32768 to 8388608). A picture that
-looks wrong: try the bits one at a time before reading code.
+**Newer paths have their old one behind a bit** of native_batch
+(docs/RENDER_CONTRACT.md, "Native batch", has those that are left). A picture
+that looks wrong: try the bits one at a time before reading code.
 
 **Mission Simulator:** its menu has Options now, the campaign's page.
 
