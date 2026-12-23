@@ -2,7 +2,7 @@
 
 Status (2026-12): done for the EE GS build. The 1 MB `g_vram` the EE used to
 hold PS1 VRAM in is gone; the host tests of the front end have an array behind
-the same calls. The PS1's GPU in C (`gpu_raster.c`) is gone too (24 December):
+the same calls. The PS1's GPU in C (`gpu_raster.c`) is gone too (23 December):
 the only thing the game ever drew outside the render targets is a plain
 rectangle that clears a place in the texture store (`draw_outside`, gpu.c).
 

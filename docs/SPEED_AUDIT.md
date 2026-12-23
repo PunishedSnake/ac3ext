@@ -40,7 +40,7 @@ scratchpad nor the EE's code):
 | | City | Canyon |
 |---|---|---|
 | `flight_cost.py`, 63009f2 | 27.1 | 22.8 |
-| now | 14.4 | 11.1 |
+| 7bbcd9b (later figures: HANDOFF.md) | 14.4 | 11.1 |
 | scratchpad (data misses 39,100 to 24,200 and 24,000 to 14,600) | -2.0 | -1.3 |
 | code order (misses 24,600 to 16,800 and 20,400 to 15,100, at 40 cycles) | -1.1 | -0.7 |
 | VU1's cliffs and far land | 4.7 to 1.1 | 3.0 to 0.6 |

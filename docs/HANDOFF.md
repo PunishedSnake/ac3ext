@@ -16,7 +16,7 @@ round, and every PS1 part replaced by native code, films excepted.
 | e56f760 | near ground on VU1 only; DEPTH BUFFER, TEXTURES, TERRAIN DRAW gone | |
 | 2018cea | no software rasteriser, no gsKit | |
 | fed337d | the far land's grids baked while a mission fades in | |
-| (next) | the build uses a profile, and a new order of functions | `PROFILE=0` |
+| 42b916a | the build uses a profile, and a new order of functions | `PROFILE=0` |
 
 **What still has a PS1 shape, on purpose:** the game's data at its PS1
 addresses (one addition an access), texture and palette coordinates, the
