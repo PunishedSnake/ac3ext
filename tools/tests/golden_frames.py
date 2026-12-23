@@ -14,7 +14,8 @@ the last dump is written, turns the dumps into PNGs and compares two runs.
 
 run: the game folder needs the game's files (prepare_gamefiles.py) and a
 memory card; AC3EXT.CFG, TESTPAD.TXT, VRAMDUMP.TXT and MEMCARD1.MCR are put
-back as they were afterwards. --set overrides AC3EXT.CFG keys for the run.
+back as they were afterwards. --set overrides AC3EXT.CFG keys for the run,
+--config starts from another file; the one the game leaves goes into RUN.
 Without a DISPLAY, Xvfb is started on :98.
 
 Dumps wait for an even game frame (game/platform/ps2/pad.c,
@@ -146,7 +147,7 @@ def run(args, out, overrides):
     env = dict(os.environ)
     xvfb = None
     try:
-        cfg = (saved['AC3EXT.CFG'] or b'').decode('ascii', 'replace')
+        cfg = open(args.config).read() if getattr(args, 'config', None) else (saved['AC3EXT.CFG'] or b'').decode('ascii', 'replace')
         open(os.path.join(game, 'AC3EXT.CFG'), 'w').write(set_cfg(cfg, overrides))
         shutil.copy(args.script, os.path.join(game, 'TESTPAD.TXT'))
         open(os.path.join(game, 'VRAMDUMP.TXT'), 'w').write('\n'.join(map(str, fields)) + '\n')
@@ -213,6 +214,8 @@ def run(args, out, overrides):
         print('%s: %d dumps%s' % (out, len(got), (', missing fields ' + ', '.join(map(str, missing))) if missing else ''))
         return not missing
     finally:
+        if os.path.exists(os.path.join(game, 'AC3EXT.CFG')):     # (as the game left it: --config of another run)
+            shutil.copy(os.path.join(game, 'AC3EXT.CFG'), os.path.join(out, 'AC3EXT.CFG'))
         for name, data in saved.items():
             p = os.path.join(game, name)
             if data is None:
@@ -263,6 +266,7 @@ def main():
         p.add_argument('--out', required=True)
         if name == 'run':
             p.add_argument('--set', action='append', default=[])
+            p.add_argument('--config', help="an AC3EXT.CFG to start from, not the game folder's")
         else:
             p.add_argument('--set-a', action='append', default=[])
             p.add_argument('--set-b', action='append', default=[])

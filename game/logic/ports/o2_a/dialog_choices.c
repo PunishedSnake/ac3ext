@@ -17,6 +17,11 @@ static u32 dialog(void)
 static u32 scene(void)
 { return mem_r32(G_SCENE); }
 
+/* In the Mission Simulator there is no mission to save with the options: SAVE
+ * keeps them alone, on a page of its own (engine_pages.c). */
+static bool saves_options_only(void)
+{ return g_settings_menu && (mem_r32(scene() + 0x96C) & 0x10u); }
+
 /* 800D2BCC */
 void o2_dialog_first_choice_apply(void)
 {
@@ -34,7 +39,8 @@ void o2_dialog_first_choice_apply(void)
     current = dialog();
     if (mem_r8(current + 4) == 2) mem_w8(current, 5);
     current = dialog();
-    if (mem_r8(current + 4) == 3) {
+    if (mem_r8(current + 4) == 3 && saves_options_only()) mem_w8(current, K_ENGINE_PAGE + SETTING_PAGES);
+    else if (mem_r8(current + 4) == 3) {
         mem_w16(mem_r32(K_MENU) + 134, 0); mem_w8(current, 6);
         o2_group_set(2, 0); o2_group_set(0, 0x8000); o2_entry_enter(0, 15);
     }
@@ -124,7 +130,7 @@ u32 o2_dialog_first_choice_input(void)
             o2_fade_set(15, 3, -1, -1);
         } else {
             if (mem_r8(dialog() + 4) == 2) mem_w16(mem_r32(K_MENU) + 0x1C6, 1);
-            if (mem_r8(dialog() + 4) == 3) o2_fade_set(15, 3, -1, -1);
+            if (mem_r8(dialog() + 4) == 3 && !saves_options_only()) o2_fade_set(15, 3, -1, -1);
             o2_entry_leave(0, 1);
             o2_fade_set(2, 3, -1, -1);
         }

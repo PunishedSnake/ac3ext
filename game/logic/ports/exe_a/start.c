@@ -419,4 +419,5 @@ void flow_init(void)
     sound_init();
     kcd_voice_reset();
     snd_cd_mix(1);
+    game_options_started();
 }

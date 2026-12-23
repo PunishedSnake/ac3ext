@@ -13,6 +13,11 @@
  * takes effect at once; back returns to the dialog and saves AC3EXT.CFG if
  * anything changed.
  *
+ * One page more is SAVE in the Mission Simulator (dialog_choices.c): opened, it
+ * has saved the options, the game's own among them, into AC3EXT.CFG
+ * (logic/game_options.c), without the memory card's dialog and its slots.
+ * That one, which also writes the pilot's records, is a choice on the page.
+ *
  * Drawing uses the game's own primitives: flat rectangles (GPU 60h) linked
  * into the menu's ordering table from the dialog's packet buffer, and text
  * through the game's font routines (o2_text_*), so the pages look like the
@@ -66,6 +71,8 @@
 #define SND_MOVE   0x3D
 #define SND_CHANGE 0x2E
 #define SND_BACK   0x3B
+#define SND_FAILED 0x30
+#define SND_OPEN   90
 
 static u32 dialog(void) { return mem_r32(K_DIALOG); }
 static u32 scene(void) { return mem_r32(G_SCENE); }
@@ -166,10 +173,21 @@ static u32 page_rows(u32 page, u8 *rows)
     return n;
 }
 
+/* back to the dialog's first page */
+static void page_leave(void)
+{
+    const u32 d = dialog();
+    o2_entry_enter(0, 1);
+    mem_w8(d, 0);
+    mem_w8(d + 1, 0);
+    sound_play(SND_BACK);
+    mem_w32(scene() + K_PRESSED, 0);
+}
+
 /* Input: returns 1 when the page closed. */
 static int page_input(u8 *rows, u32 n)
 {
-    const u32 sc = scene(), d = dialog();
+    const u32 sc = scene();
     const u32 repeat = mem_r32(sc + K_REPEAT), pressed = mem_r32(sc + K_PRESSED), held = mem_r32(sc + K_HELD);
     if (repeat & PAD_DOWN) { g_o2x_cursor = (g_o2x_cursor + 1) % n; sound_play(SND_MOVE); }
     if (repeat & PAD_UP) { g_o2x_cursor = (g_o2x_cursor + n - 1) % n; sound_play(SND_MOVE); }
@@ -188,33 +206,84 @@ static int page_input(u8 *rows, u32 n)
     }
     if ((pressed & PAD_BACK) && !(held & 0x5F)) {
         settings_commit();
-        o2_entry_enter(0, 1);
-        mem_w8(d, 0);                                              /* back to the dialog's first page */
-        mem_w8(d + 1, 0);
-        sound_play(SND_BACK);
-        mem_w32(sc + K_PRESSED, 0);
+        page_leave();
         return 1;
     }
     return 0;
 }
 
+enum { FRAME_LEFT = 14, FRAME_TOP = 214, FRAME_WIDTH = 298, FRAME_HEIGHT = 166 };
+
+static void page_title(const char *title)
+{
+    o2x_text(FRAME_LEFT + 12, FRAME_TOP + 6, title, C_ORANGE, FONT_SMALL, 2);
+    o2x_text(FRAME_LEFT + FRAME_WIDTH - 12 - o2x_text_width("X  BACK", FONT_SMALL), FRAME_TOP + 11, "X  BACK", C_HINT, FONT_SMALL, 1);
+}
+static void page_frame(void)
+{
+    o2x_rect(FRAME_LEFT + 6, FRAME_TOP + 30, FRAME_WIDTH - 12, 2, C_ORANGE);
+    o2x_box(FRAME_LEFT, FRAME_TOP, FRAME_WIDTH, FRAME_HEIGHT, C_GREY, C_BLACK);
+}
+
+/* SAVE in the Mission Simulator: done when it opens; what is left to choose
+ * is the way out, by the card's dialog or not. */
+static void saved_page(bool opened)
+{
+    static const char *const k_choice[2] = { "BACK", "SAVE PILOT RECORDS TO A CARD TOO" };
+    static bool s_saved;
+    if (opened) {
+        game_options_keep();
+        s_saved = settings_save() != 0;
+        sound_play(s_saved ? SND_CHANGE : SND_FAILED);
+    }
+    const u32 sc = scene(), d = dialog();
+    const u32 pressed = mem_r32(sc + K_PRESSED), held = mem_r32(sc + K_HELD);
+    if (mem_r32(sc + K_REPEAT) & (PAD_UP | PAD_DOWN)) { g_o2x_cursor ^= 1; sound_play(SND_MOVE); }
+    const bool ok = (pressed & PAD_OK) && !(held & 0x2F);
+    if (((pressed & PAD_BACK) && !(held & 0x5F)) || (ok && !g_o2x_cursor)) { page_leave(); return; }
+    if (ok) {                                                      /* the game's own SAVE (o2_dialog_first_choice_apply) */
+        mem_w16(mem_r32(K_MENU) + 134, 0);
+        mem_w8(d, 6);
+        mem_w8(d + 1, 0);
+        o2_group_set(2, 0);
+        o2_group_set(0, 0x8000);
+        o2_entry_enter(0, 15);
+        o2_fade_set(1, 1, 0, 40);
+        o2_fade_set(2, 1, 0, 40);
+        sound_play(SND_OPEN);
+        return;
+    }
+    page_title("SAVE");
+    const s32 x = FRAME_LEFT + 14, y = FRAME_TOP + 44;
+    o2x_text(x, y, s_saved ? "OPTIONS SAVED" : "THE OPTIONS COULD NOT BE SAVED", s_saved ? C_WHITE : C_ORANGE, FONT_SMALL, 1);
+    o2x_text(x, y + 20, s_saved ? "NO PILOT OR MISSION SLOT IS USED" : "NO ROOM OR NOTHING TO WRITE TO", C_HINT, FONT_SMALL, 1);
+    for (u32 k = 0; k < 2; ++k) {
+        const s32 row = y + 68 + 20 * (s32)k;
+        const bool on = k == g_o2x_cursor;
+        o2x_text(x, row, k_choice[k], on ? C_ORANGE : C_WHITE, FONT_SMALL, 1);
+        if (on) o2x_rect(FRAME_LEFT + 6, row - 5, FRAME_WIDTH - 12, 20, C_DIM);
+    }
+    page_frame();
+}
+
 void o2x_page_tick(void)
 {
     const u32 d = dialog(), page = mem_r8(d) - K_ENGINE_PAGE;
-    if (mem_r8(d + 1) == 0) {                                      /* page just opened */
+    const bool opened = mem_r8(d + 1) == 0;
+    if (opened) {
         g_o2x_cursor = 0;
         g_o2x_scroll = 0;
         mem_w8(d + 1, 1);
     }
+    if (page == SETTING_PAGES) { saved_page(opened); return; }
     u8 rows[SETTING_COUNT];
     const u32 n = page < SETTING_PAGES ? page_rows(page, rows) : 0;
     if (!n) return;
     if (g_o2x_cursor >= n) g_o2x_cursor = 0;
     if (page_input(rows, n)) return;
 
-    const s32 left = 14, top = 214, width = 298, height = 166;
-    o2x_text(left + 12, top + 6, k_page_title[page], C_ORANGE, FONT_SMALL, 2);
-    o2x_text(left + width - 12 - o2x_text_width("X  BACK", FONT_SMALL), top + 11, "X  BACK", C_HINT, FONT_SMALL, 1);
+    const s32 left = FRAME_LEFT, top = FRAME_TOP, width = FRAME_WIDTH, height = FRAME_HEIGHT;
+    page_title(k_page_title[page]);
 
     if (rows[g_o2x_cursor] == SET_STICK) {   /* the response curve of the value shown, in the title bar */
         const s32 gx = left + 140, gy = top + 4, gw = 80, gh = 26;
@@ -253,6 +322,5 @@ void o2x_page_tick(void)
         o2x_rect(left + width - 11, y0 + at, 3, thumb, C_ORANGE);
         o2x_rect(left + width - 11, y0, 3, track, C_DIM);
     }
-    o2x_rect(left + 6, top + 30, width - 12, 2, C_ORANGE);
-    o2x_box(left, top, width, height, C_GREY, C_BLACK);
+    page_frame();
 }

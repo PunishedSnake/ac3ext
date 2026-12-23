@@ -3,9 +3,11 @@
  * AC3EXT.CFG in the game folder, and the switches of the GS backend and the
  * projection that the settings drive.
  *
- * AC3EXT.CFG holds "key=value" lines (logic/settings.c lists the keys). It is
- * read once at boot and rewritten whenever the settings pages close with a
- * change; editing it by hand still works. A missing file means defaults.
+ * AC3EXT.CFG holds "key=value" lines (logic/settings.c lists the keys, and
+ * logic/game_options.c the game's own options). It is read once at boot and
+ * rewritten whenever the settings pages close with a change, and by SAVE in
+ * the Mission Simulator; editing it by hand still works. A missing file means
+ * defaults.
  */
 #include "logic/port.h"
 #include "logic/settings.h"
@@ -26,7 +28,7 @@ void settings_load(void)
 {
     settings_defaults();
     if (storage_read_only()) {   /* a disc: the card's copy, else the disc's */
-        static char text[1024];
+        static char text[SETTINGS_TEXT];
         if (card_store_read_settings(text, sizeof text) > 0) {
             for (char *line = text, *end; *line; line = end) {
                 end = line;
@@ -46,7 +48,7 @@ void settings_load(void)
     }
     FILE *f = storage_open_mode(CFG_NAME, "r");
     if (f) {
-        char line[96];
+        char line[256];                 /* (a pad's line: 147) */
         while (fgets(line, sizeof line, f))
             settings_parse_line(line);
         fclose(f);
@@ -56,19 +58,20 @@ void settings_load(void)
     settings_apply();
 }
 
-void platform_settings_save(void)
+int platform_settings_save(void)
 {
-    char text[1024];
+    static char text[SETTINGS_TEXT];
     const int n = settings_format(text, sizeof text);
     if (storage_read_only()) {
-        if (!card_store_write_settings(text, (u32)n))
-            rt_log("settings: could not write " CFG_NAME " to the memory card in slot 1\n");
-        return;
+        const int ok = card_store_write_settings(text, (u32)n);
+        if (!ok) rt_log("settings: could not write " CFG_NAME " to the memory card in slot 1\n");
+        return ok;
     }
     FILE *f = storage_open_mode(CFG_NAME, "w");
-    if (!f || fwrite(text, 1, (size_t)n, f) != (size_t)n)
-        rt_log("settings: could not write " CFG_NAME "\n");
-    if (f) fclose(f);
+    int ok = f && fwrite(text, 1, (size_t)n, f) == (size_t)n;
+    if (f && fclose(f)) ok = 0;
+    if (!ok) rt_log("settings: could not write " CFG_NAME "\n");
+    return ok;
 }
 
 void platform_settings_apply(void)

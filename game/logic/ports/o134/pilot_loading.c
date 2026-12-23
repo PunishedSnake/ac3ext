@@ -70,6 +70,7 @@ u32 o1_pilot_load(u32 rankOut)
         mem_w32(scene + 288, enabled ? flags | (1u << (bit - 1)) : flags & ~(1u << (bit - 1)));
     }
     mem_w8(mem_r32(G_SCENE) + 2394, mem_r32(save + 1128) & 8u ? 1u : 0u);
+    game_options_pilot_loaded();        /* (saved in the Mission Simulator after the record: logic/game_options.c) */
     const u32 currentDisplay = mem_r32(K_DISPLAY), flags = mem_r32(currentDisplay);
     mem_w32(currentDisplay, flags | 2u);
     return flags | 2u;

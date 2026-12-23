@@ -210,6 +210,7 @@ void o2_save_pilot_display_begin(void)
     mem_w8(dialog() + 7, 0); mem_w8(dialog() + 9, 0);
     mem_w8(flags() + 1, 68); mem_w8(flags() + 30, 0);
     mem_w8(mem_r32(G_SCENE) + 2397, mem_r8(dialog() + 6));
+    game_options_pilot_saved();         /* (every write that succeeded comes by here) */
 }
 
 /* 800EB42C */

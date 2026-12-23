@@ -68,8 +68,10 @@ jobs:
           gcc "${flags[@]}" tools/tests/render_walk.c -o /tmp/render_walk
           gcc "${flags[@]}" tools/tests/render_patch.c game/platform/geom.c game/core/mem.c -lm -o /tmp/render_patch
           gcc "${flags[@]}" tools/tests/render_smooth.c game/core/mem.c -lm -o /tmp/render_smooth
+          gcc "${flags[@]}" tools/tests/game_options.c game/logic/settings.c game/core/mem.c -lm -o /tmp/game_options
           /tmp/render_dense
           /tmp/render_smooth
+          /tmp/game_options
           /tmp/render_walk
           /tmp/render_patch
       - name: Compile the game through the launcher

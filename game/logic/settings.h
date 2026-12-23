@@ -88,18 +88,25 @@ void settings_defaults(void);
 int  settings_parse_line(const char *line);
 /* Writes every setting as "key=value\n" lines; returns the length. */
 int  settings_format(char *buf, int size);
+enum { SETTINGS_TEXT = 3072 };      /* the file at its longest, and some room: 6 lines of 147 with the pads */
 /* Sets value v (clamped) and pushes it to the game; marks the settings dirty. */
 void settings_set(int id, int v);
 /* Pushes every value to the variables the game reads. */
 void settings_apply(void);
 /* Saves if anything changed (leaving the options pages). */
 void settings_commit(void);
+/* Saves; 0 if it could not be written. */
+int settings_save(void);
+
+/* The game's own options in the same file (game_options.c). */
+void game_options_started(void), game_options_keep(void), game_options_pilot_loaded(void), game_options_pilot_saved(void);
+int  game_options_parse_line(const char *line), game_options_format(char *buf, int size);
 /* The label of a setting's current value. */
 const char *settings_label(int id);
 
 /* Platform hooks (weak no-ops in the logic). */
 void platform_settings_apply(void);
-void platform_settings_save(void);
+int platform_settings_save(void);
 /* Name of installed language i, or NULL past the last one. */
 const char *platform_language_name(int i);
 /* How hard a PS1-order button (one PAD_* bit) is pressed, 0-255 (weak: 255 when held). */

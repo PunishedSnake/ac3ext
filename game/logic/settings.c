@@ -77,7 +77,10 @@ int g_settings_menu;
 int g_settings_dirty;
 
 __attribute__((weak)) void platform_settings_apply(void) {}
-__attribute__((weak)) void platform_settings_save(void) {}
+__attribute__((weak)) int platform_settings_save(void) { return 0; }
+/* (game_options.c: the game's own options in the same file; not in the host tests of the renderer) */
+__attribute__((weak)) int game_options_parse_line(const char *line) { (void)line; return 0; }
+__attribute__((weak)) int game_options_format(char *buf, int size) { (void)buf; (void)size; return 0; }
 __attribute__((weak)) u32 platform_button_pressure(u32 ps1_bit) { (void)ps1_bit; return 255; }
 __attribute__((weak)) const char *platform_language_name(int i) { return i == 0 ? "JAPANESE" : NULL; }
 
@@ -118,7 +121,7 @@ int settings_parse_line(const char *line)
         g_setting[i] = clamp_value(i, atoi(p));
         return 1;
     }
-    return 0;
+    return game_options_parse_line(line);
 }
 
 int settings_format(char *buf, int size)
@@ -128,6 +131,7 @@ int settings_format(char *buf, int size)
     for (int i = 0; i < SETTING_COUNT && n < size; i++)
         if (i != SET_RESEARCH_MISSION)   /* (a test-only redirect: for the run it was set for, never saved) */
             n += snprintf(buf + n, (size_t)(size - n), "%s=%d\n", k_settings[i].key, g_setting[i]);
+    if (n < size) n += game_options_format(buf + n, size - n);
     return n < size ? n : size - 1;
 }
 
@@ -150,9 +154,13 @@ void settings_set(int id, int v)
 
 void settings_commit(void)
 {
-    if (!g_settings_dirty) return;
-    platform_settings_save();
+    if (g_settings_dirty) settings_save();
+}
+
+int settings_save(void)
+{
     g_settings_dirty = 0;
+    return platform_settings_save();
 }
 
 const char *settings_label(int id)

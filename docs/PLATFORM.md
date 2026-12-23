@@ -222,7 +222,20 @@ values); the pages are `game/logic/ports/o2_a/engine_pages.c` (drawn with
 the game's own rectangles and font), and the PS2 side, AC3EXT.CFG and the GS
 backend's switches, is `game/platform/ps2/settings_store.c`. The reference
 build never shows the buttons (`g_settings_menu` stays 0), so the host check
-is unchanged. `TEST_SCRIPT`, `PROF_NATIVE` and the like remain build
+is unchanged.
+
+**SAVE in the Mission Simulator** has no mission to go with it. It writes
+AC3EXT.CFG (or the settings on the memory card, when the game runs from a
+disc) and nothing else, at once: all of the above, and the game's own options,
+the controls, sound, screen position and GAME SETTINGS, which otherwise live
+in a pilot's record (`game/logic/game_options.c`: the keys `game_options` and
+`game_pad1` to `game_pad6`). The game starts with them from then on. A pilot
+who is loaded still brings his record's; only the one who was flying when they
+were saved keeps them, until his record is written again. The page's second
+line opens the game's own dialog, which writes the pilot's record with the
+simulator's times and ranks. SAVE in a campaign is as it was.
+
+`TEST_SCRIPT`, `PROF_NATIVE` and the like remain build
 switches: they are development tools, not settings.
 
 ## Display enhancements
