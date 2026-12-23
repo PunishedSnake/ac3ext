@@ -98,6 +98,13 @@ lights are single pixels on top, kept a row at a time. Whoever reads or
 writes the place in another way (`fogpal_read`, `fogpal_written`,
 `fogpal_real`) makes the rows real first: a new path to VRAM has to ask.
 
+**An open image transfer.** Between `image_begin` and its last qword nothing
+else may go into the packet: the GIF takes whatever follows for the picture's
+data and then waits for ever for an end. Reading PS1 VRAM can write (a cached
+tile, a readback, the fog's rows made real), so a loader names what it is
+going to copy with `vram_prefetch` first. The test build stops with "an image
+transfer was cut" at the first one that is not whole.
+
 **Textures and VRAM.** PS1 VRAM is the game's texture and palette store and
 lives in GS memory (docs/VRAM_FREE.md); the game reads it back (palette
 fades, menu palette save and restore, briefing and hangar captures, the
@@ -250,7 +257,7 @@ and the values in use (28, 31) carry the corrections:
 | 16384 | the flight's packets and its ordering table in guest RAM | draw records in the picture's draw list, below | draw_list.c, draw_records.c |
 | 32768 | the ground around the camera cut up by the EE | cut on VU1 | vu1_clip.vsm, gs_vu1_far.c |
 | 65536 | a packet waits for the one before it and for the blank | packets queue | gs_core.c, gs_display.c |
-| 131072 | sound uploads waited for | not | spu2.c |
+| 131072 | (free: sound uploads waited for, gone with the sound module of our own) | | |
 | 262144 | the fog's palettes copied for every band | noted | gs_fogpal.c |
 | 524288 | clouds, flecks and rain as polygons | runs of world quads | gs_polygon.c, view_proj.h |
 | 1048576 | the near ground band by band | all at once | gpu_hooks.c |

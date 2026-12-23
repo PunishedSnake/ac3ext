@@ -92,7 +92,7 @@ static int s_fr_any;                                       /* gs_fogpal.c: rows 
 static int fogpal_clut(int y, uint64_t *texclut);
 static int fogpal_pixel(int x, int y, uint16_t px);
 static int fogpal_read(int x, int y, int w, int h, uint16_t *dst, int stride);
-static void fogpal_real(int r0, int r1), fogpal_written(int x, int y, int w, int h), fogpal_reset(void);
+static void fogpal_real(int r0, int r1), fogpal_ready(int x, int y, int w, int h), fogpal_written(int x, int y, int w, int h), fogpal_reset(void);
 static int vram_image_clut(int x, int y, int n, uint64_t *texclut);  /* gs_vram.c: a palette from the image (CBP, 0: not there) */
 static void vram_store_init(void);
 static void vt_unpin_backed(void);
@@ -404,9 +404,21 @@ static void flight_flip_commit(int block);
 static int in_vblank(void);
 #endif
 
+/* (test builds: is an image transfer still short of data? Whatever comes next
+ * would be taken for the rest of it) */
+static int s_image_to;
+static inline void image_check(void)
+{
+#ifdef AC3_TEST_SCRIPT
+    if (s_image_to && s_n < s_image_to) rt_fatal("GS: an image transfer was cut, %d qwords short\n", s_image_to - s_n);
+    s_image_to = 0;
+#endif
+}
+
 void gsb_flush(void)
 {
     ZONE(Z_G_FLUSH);
+    image_check();
     gsb_vu_close();
     close_direct();
     if (s_n <= 1 && s_cnt == 0) return;
@@ -873,6 +885,7 @@ static void image_begin(uint64_t bitbltbuf, int x, int y, int w, int h, int qwor
     /* the setup and the data go in one DIRECT segment of the packet buffer;
      * a larger transfer must be split by the caller (none is: 2,048 qwords
      * at most) */
+    image_check();
     if (qwords + 16 >= PKT_QW) rt_fatal("gs: image transfer of %d qwords is larger than the packet buffer", qwords);
     room(qwords + 12);                         /* the setup and the data in one DIRECT segment */
     ad(GS_REG_BITBLTBUF, bitbltbuf);
@@ -885,6 +898,9 @@ static void image_begin(uint64_t bitbltbuf, int x, int y, int w, int h, int qwor
     s_pkt[s_cur][s_n].lo = GIF_TAG(qwords, 0, 0, 0, 2, 0);   /* IMAGE */
     s_pkt[s_cur][s_n].hi = 0;
     s_n++;
+#ifdef AC3_TEST_SCRIPT
+    s_image_to = s_n + qwords;
+#endif
 }
 
 static int texcache_write_through_begin(int x, int y, int w, int h, uint64_t *slots);

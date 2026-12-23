@@ -172,6 +172,10 @@ static void vram_prefetch(int x, int y, int w, int h)
 {
     if (w <= 0 || h <= 0) return;
     x &= 1023; y &= 511;
+    /* (and the terrain's palettes that are only noted: written while the
+     * transfer was open, their own went into the middle of it, and the GIF
+     * waited for ever for an end. The menu's page over them, at a pause.) */
+    if (s_fr_any) fogpal_ready(x, y, w, h);
     const int tx0 = x >> 6, tx1 = (x + w - 1) >> 6, ty0 = y >> 6, ty1 = (y + h - 1) >> 6;
     for (int ty = ty0; ty <= ty1; ty++)
         for (int tx = tx0; tx <= tx1; tx++) vt_tile((ty & 7) * 16 + (tx & 15));

@@ -323,7 +323,9 @@ static const void *gs_read_raw_at(uint64_t bitbltbuf, int ax, int ly, int tw, in
     dma_channel_send_normal(DMA_CHANNEL_GIF, s_rbs, 6, 0, 0);
     if (dma_channel_wait(DMA_CHANNEL_GIF, 50000000) < 0) rt_fatal("GS: readback setup DMA timed out");
     for (unsigned spin = 0; !(*GS_REG_CSR & 2); spin++)
-        if (spin == 50000000u) rt_fatal("GS: readback FINISH timed out");                          /* GS done with everything before */
+        if (spin == 50000000u)                              /* (GS done with everything before) */
+            rt_fatal("GS: readback FINISH timed out: GIF_STAT %08X, VIF1_STAT %08X, D1 %08X, D2 %08X, CSR %08X, sent %u started %u flip %d\n", (unsigned)*(volatile uint32_t *)0x10003020,
+                     (unsigned)*VIF1_STAT, (unsigned)D1_CHCR, (unsigned)*(volatile uint32_t *)0x1000A000, (unsigned)*GS_REG_CSR, (unsigned)s_sent, (unsigned)s_started, s_flip_pending);
     *VIF1_STAT = 1u << 23;                                  /* FDR: VIF1 FIFO GS -> memory */
     *GS_REG_BUSDIR = GS_SET_BUSDIR(1);
     FlushCache(0);

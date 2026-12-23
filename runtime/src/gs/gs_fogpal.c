@@ -77,14 +77,26 @@ static inline int fogpal_rows(int x, int y, int w, int h, int *r0, int *r1)
     return 1;
 }
 
+/* can a rectangle over the rows be read here, without VRAM? */
+static int fogpal_serves(int x, int w, int h, int r0, int r1)
+{
+    int all = x >= FP_X && x + w <= FP_X + 16 && r1 - r0 + 1 == h;
+    for (int r = r0; all && r <= r1; r++) all = s_fr[r] != 0;
+    return all;
+}
+/* before a rectangle is read in a place where nothing may be written */
+static void fogpal_ready(int x, int y, int w, int h)
+{
+    int r0, r1;
+    if (fogpal_rows(x, y, w, h, &r0, &r1) && !fogpal_serves(x, w, h, r0, r1)) fogpal_real(r0, r1);
+}
+
 /* vram_read (no wrapping): answered here (1), or the rows made real first */
 static int fogpal_read(int x, int y, int w, int h, uint16_t *dst, int stride)
 {
     int r0, r1;
     if (!fogpal_rows(x, y, w, h, &r0, &r1)) return 0;
-    int all = x >= FP_X && x + w <= FP_X + 16 && r1 - r0 + 1 == h;
-    for (int r = r0; all && r <= r1; r++) all = s_fr[r] != 0;
-    if (!all) { fogpal_real(r0, r1); return 0; }
+    if (!fogpal_serves(x, w, h, r0, r1)) { fogpal_real(r0, r1); return 0; }
     s_fp_serves++;
     for (int r = r0; r <= r1; r++, dst += stride) memcpy(dst, fogpal_colours(r) + (x - FP_X), (size_t)w * 2);
     return 1;

@@ -106,6 +106,9 @@ static void report_flight(const char *name, const FlightCost *cost)
 static void on_field(void)
 {
     spu2_flush();   /* the field's sound register changes, in one RPC */
+#ifdef AC3_TEST_SCRIPT
+    { void watchdog_feed(void); watchdog_feed(); }
+#endif
     uint32_t started = prof_now();
     card_store_tick();
     hw_max(&hw_stats.card_max, prof_now() - started);
@@ -392,6 +395,9 @@ int main(int argc, char **argv)
     music_init();   /* remastered music, if MUSIC/ was prepared */
     pcprof_init();
 
+#ifdef AC3_TEST_SCRIPT
+    { void watchdog_start(void); watchdog_start(); }
+#endif
     u32 phase = boot_game();
     for (;;) {
         current_phase = phase;
