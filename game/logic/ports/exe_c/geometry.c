@@ -6,10 +6,6 @@
 
 #define K_OUTLINE_STRIDE (16)
 
-#define K_HUD_BUFFERS (0x800BD074u)
-
-#define K_HUD_CURSOR (0x800BD078u)
-
 /* 8005F124 */
 s32 outline_max_x(u32 points, s32 count)
 {
@@ -90,18 +86,6 @@ u32 project_rotated(u32 point, u32 out)
         mem_w16(out + 2 * axis, screen);
     }
     return screen;
-}
-
-/* 80063F80 */
-u32 hud_buffers_begin(void)
-{
-    
-    const u32 buffers = mem_r32(K_HUD_BUFFERS);
-    const u32 scene = mem_r32(G_SCENE);
-    for (u32 offset = 36; offset >= 8; offset -= 4) mem_w32(buffers + offset, 0);
-    const u32 cursor = mem_r32(buffers + 4 * mem_r32(scene + 4));
-    mem_w32(K_HUD_CURSOR, cursor);
-    return cursor;
 }
 
 /* 80066C18 */

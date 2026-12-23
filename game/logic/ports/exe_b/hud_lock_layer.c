@@ -1,155 +1,197 @@
 /*
- * ports/exe_b/hud_lock_layer.c - translated from upstream AC3-decomp engine/sim/game/ports/exe_b/hud_lock_layer.cpp
- * (first pass, tools/port/cxx2c.py; to be reviewed).
+ * ports/exe_b/hud_lock_layer.c - the marks around what is in sight: boxes,
+ * hexagons and crosses, distance, type and pilot, the seeker's cross on its
+ * way to the target. 8003EFE0..80040E70 of the original.
  */
-#include "logic/port.h"
+#include "logic/ports/exe_b/hud_layer.h"
 
-#include "logic/ports/exe_b/hud_packets.h"
+typedef struct { HudLayer l; u32 signs, digits; GsRec sign[64], digit[16]; } LockLayer;
+static LockLayer s_lock;
 
-/* uses the lock-on HUD packet helpers (hud_packets.h) */
+/* a sign from the table entry at e, its corner at (x, y) */
+static void lock_sign(u32 e, s32 x, s32 y, u32 rgb)
+{
+    if (!mem_r8(e + 2) || s_lock.signs == AC3_COUNT(s_lock.sign)) return;
+    const u32 at = gr_pos();
+    hud_sprite(rgb, (u32)x, (u32)y, mem_r8(e), mem_r8(e + 1), mem_r8(e + 2), mem_r8(e + 3), 0x7F9B);
+    s_lock.sign[s_lock.signs++] = *gr_at(at);
+    gr_drop(at);
+}
+/* 80040740, 8004084C, 80040900 */
+static void lock_status(u32 kind, s32 x, s32 y)
+{
+    static const u32 colour[4] = { 0, 0x000083, 0x008383, 0x832300 };
+    const u32 e = 0x800B10CCu + 4 * kind;
+    lock_sign(e, x - mem_r8(e + 2) - 2, y, colour[kind]);
+}
+static void lock_type(u32 kind, s32 x, s32 y)
+{
+    const u32 e = 0x800B10DCu + 4 * kind;
+    lock_sign(e, x - mem_r8(e + 2) - 2, y, 0x008300);
+}
+static void lock_pilot(u32 kind, s32 x, s32 y) { lock_sign(0x800B1234u + 4 * kind, x + 2, y, 0x008300); }
+
+/* what a mark is drawn around */
+typedef struct { s32 x, y, r; u32 relation; } Around;
+static bool around(u32 index, Around *a)
+{
+    const u32 blip = mem_r32(K_BLIPS + 4 * index);
+    if (!blip) return false;
+    *a = (Around){ mem_r16s(blip + 8), mem_r16s(blip + 10), mem_r16s(blip + 6), mem_r32(K_RELATIONS + 4 * index) };
+    return a->relation != 0;
+}
+static u32 pt(s32 x, s32 y) { return dr_pt((u32)x, (u32)y); }
+
+/* 8003FA80 */
+static void lock_box(const Around *a, u32 rgb)
+{
+    HudLayer *const l = &s_lock.l;
+    const s32 left = a->x - a->r, right = a->x + a->r, top = a->y - a->r, bottom = a->y + a->r;
+    if (mem_r32(a->relation) & 0x100u) {
+        layer_stroke(l, rgb, pt(left, bottom), pt(left, top), pt(right, top));
+        layer_stroke(l, rgb, pt(right, top), pt(right, bottom), pt(left, bottom));
+        return;
+    }
+    const s32 n = a->r >> 2;
+    layer_stroke(l, rgb, pt(left + n, top), pt(left, top), pt(left, top + n));
+    layer_stroke(l, rgb, pt(right - n, top), pt(right, top), pt(right, top + n));
+    layer_stroke(l, rgb, pt(left + n, bottom), pt(left, bottom), pt(left, bottom - n));
+    layer_stroke(l, rgb, pt(right - n, bottom), pt(right, bottom), pt(right, bottom - n));
+}
 
 /* 8003FD48 */
-u32 lock_draw_hexagon(u32 index, u32 rgb)
+static void lock_hexagon(const Around *a, u32 rgb)
 {
-    
-    GUEST_FRAME(frame, 32);
-    const u32 blip = mem_r32(K_BLIPS + 4 * index);
-    if (!blip) return 1;
-    const u32 relation = mem_r32(K_RELATIONS + 4 * index);
-    if (!relation) return 1;
-    const s32 radius = mem_r16s(blip + 6), x = mem_r16s(blip + 8), y = mem_r16s(blip + 10);
-    const s32 left = x - radius, right = x + radius, top = y - radius, bottom = y + radius;
-    const s32 upper = y - (radius >> 1), lower = y + (radius >> 1);
-    {
-        /* the bracket's coordinates, as stack locals at these offsets */
-        const struct { u32 offset; s32 value; } locals[] = {
-            {0u, left}, {4u, x}, {8u, right}, {16u, top}, {20u, upper}, {24u, lower}, {28u, bottom} };
-        for (size_t k = 0; k < AC3_COUNT(locals); ++k) mem_w32(FRAME_AT(frame, locals[k].offset), (u32)locals[k].value);
+    HudLayer *const l = &s_lock.l;
+    const s32 x = a->x, left = x - a->r, right = x + a->r, top = a->y - a->r, bottom = a->y + a->r;
+    const s32 upper = a->y - (a->r >> 1), lower = a->y + (a->r >> 1);
+    if (mem_r32(a->relation) & 0x100u) {
+        layer_stroke(l, rgb, pt(left, upper), pt(x, top), pt(right, upper));
+        layer_stroke(l, rgb, pt(left, upper), pt(left, lower), pt(x, bottom));
+        layer_stroke(l, rgb, pt(right, upper), pt(right, lower), pt(x, bottom));
+        return;
     }
-    if (mem_r32(relation) & 0x100u) {
-        polyline(rgb, (Point){left, upper}, (Point){x, top}, (Point){right, upper});
-        polyline(rgb, (Point){left, upper}, (Point){left, lower}, (Point){x, bottom});
-        return polyline(rgb, (Point){right, upper}, (Point){right, lower}, (Point){x, bottom});
-    }
-    const s32 quarter = radius >> 2, eighth = radius >> 3, slope = (9 * eighth) >> 2;
-    polyline(rgb, (Point){x - quarter, top + eighth}, (Point){x, top}, (Point){x + quarter, top + eighth});
-    polyline(rgb, (Point){left, upper + slope}, (Point){left, upper}, (Point){left + quarter, upper - eighth});
-    polyline(rgb, (Point){left, lower - slope}, (Point){left, lower}, (Point){left + quarter, lower + eighth});
-    polyline(rgb, (Point){x - quarter, bottom - eighth}, (Point){x, bottom}, (Point){x + quarter, bottom - eighth});
-    polyline(rgb, (Point){right, upper + slope}, (Point){right, upper}, (Point){right - quarter, upper - eighth});
-    return polyline(rgb, (Point){right, lower - slope}, (Point){right, lower}, (Point){right - quarter, lower + eighth});
+    const s32 quarter = a->r >> 2, eighth = a->r >> 3, slope = (9 * eighth) >> 2;
+    layer_stroke(l, rgb, pt(x - quarter, top + eighth), pt(x, top), pt(x + quarter, top + eighth));
+    layer_stroke(l, rgb, pt(left, upper + slope), pt(left, upper), pt(left + quarter, upper - eighth));
+    layer_stroke(l, rgb, pt(left, lower - slope), pt(left, lower), pt(left + quarter, lower + eighth));
+    layer_stroke(l, rgb, pt(x - quarter, bottom - eighth), pt(x, bottom), pt(x + quarter, bottom - eighth));
+    layer_stroke(l, rgb, pt(right, upper + slope), pt(right, upper), pt(right - quarter, upper - eighth));
+    layer_stroke(l, rgb, pt(right, lower - slope), pt(right, lower), pt(right - quarter, lower + eighth));
 }
 
 /* 800401AC */
-u32 lock_draw_cross(u32 index, u32 rgb)
+static void lock_cross(const Around *a, u32 rgb)
 {
-    
-    GUEST_FRAME(frame, 16);
-    const u32 blip = mem_r32(K_BLIPS + 4 * index);
-    if (!blip) return 1;
-    const u32 relation = mem_r32(K_RELATIONS + 4 * index);
-    if (!relation) return 1;
-    const s32 radius = mem_r16s(blip + 6), x = mem_r16s(blip + 8), y = mem_r16s(blip + 10);
-    const s32 left = x - radius, right = x + radius, top = y - radius, bottom = y + radius;
-    mem_w32(FRAME_AT(frame, 0), ((u32)(left))); mem_w32(FRAME_AT(frame, 4), ((u32)(right)));
-    mem_w32(FRAME_AT(frame, 8), ((u32)(top))); mem_w32(FRAME_AT(frame, 12), ((u32)(bottom)));
-    
-    u32 draw(Point a, Point b) {
-        const u32 state = mem_r32(K_LOCK_BLOCKS);
-        const u32 packet = mem_r32(K_LOCK_PRIMS) + 8 + 16 * mem_r32(state + 8);
-        mem_w32(packet + 4, rgb | 0x42000000u);
-        point(packet, 8, a); point(packet, 12, b);
-        const u32 count = mem_r32(state + 8) + 1;
-        mem_w32(state + 8, count);
-        return count;
-    }
-    const s32 length = radius >> 2;
-    draw((Point){left, top}, (Point){left + length, top + length});
-    draw((Point){right, top}, (Point){right - length, top + length});
-    draw((Point){left, bottom}, (Point){left + length, bottom - length});
-    draw((Point){right, bottom}, (Point){right - length, bottom - length});
-    if (!(mem_r32(relation) & 0x20u)) return 0;
-    const s32 cross = radius >> 3;
-    draw((Point){left - cross, top + cross}, (Point){left + cross, top - cross});
-    draw((Point){right - cross, top - cross}, (Point){right + cross, top + cross});
-    draw((Point){left - cross, bottom - cross}, (Point){left + cross, bottom + cross});
-    draw((Point){right - cross, bottom + cross}, (Point){right + cross, bottom - cross});
-    const u32 center = mem_r32(blip + 8);
-    return draw((Point){((s16)(center)), ((s16)(center >> 16))},
-                (Point){((s16)(center)), ((s16)(center >> 16))});
+    HudLayer *const l = &s_lock.l;
+    const s32 left = a->x - a->r, right = a->x + a->r, top = a->y - a->r, bottom = a->y + a->r, n = a->r >> 2, c = a->r >> 3;
+    layer_line(l, rgb, pt(left, top), pt(left + n, top + n));
+    layer_line(l, rgb, pt(right, top), pt(right - n, top + n));
+    layer_line(l, rgb, pt(left, bottom), pt(left + n, bottom - n));
+    layer_line(l, rgb, pt(right, bottom), pt(right - n, bottom - n));
+    if (!(mem_r32(a->relation) & 0x20u)) return;
+    layer_line(l, rgb, pt(left - c, top + c), pt(left + c, top - c));
+    layer_line(l, rgb, pt(right - c, top - c), pt(right + c, top + c));
+    layer_line(l, rgb, pt(left - c, bottom - c), pt(left + c, bottom + c));
+    layer_line(l, rgb, pt(right - c, bottom + c), pt(right + c, bottom - c));
+    layer_line(l, rgb, pt(a->x, a->y), pt(a->x, a->y));
+}
+
+/* 80040530: where the target is heading, an open arrow under its box */
+static void lock_heading(u32 index, const Around *a)
+{
+    const u32 view = mem_r32(mem_r32(G_WORLD) + 40), angle = (mem_r16(slot(index) + 26) - mem_r16(view + 22)) & 0x3FFFu;
+    const s32 sine = mem_r16s(G_SIN_COS + 2 * angle), cosine = mem_r16s(G_SIN_COS + 2 * (angle + 0x1000)), half = a->r >> 1;
+    const s32 dx = (cosine - sine) * half >> 14, dy = (sine + cosine) * half >> 14;
+    u32 turned(s32 x, s32 y) { return pt(a->x + ((cosine * x - sine * y) >> 14) + dx, a->y + ((sine * x + cosine * y) >> 14) + dy); }
+    const u32 tip = turned(0, a->r - 4);
+    layer_line(&s_lock.l, 0x00FF00, tip, turned(4, a->r + 4));
+    layer_line(&s_lock.l, 0x00FF00, tip, turned(-4, a->r + 4));
 }
 
 /* 8003F520 */
-u32 lock_draw_targets(u32 inheritedColor)
+static void lock_targets(u32 rgb)
 {
-    
-    GUEST_FRAME(frame, 0x78);
-    u32 rgb = inheritedColor;
     for (u32 index = 0; index < 64; ++index) {
-        const u32 flags = mem_r32(G_SLOT_FLAGS + 4 * index);
-        if (!(flags & 0x1000u)) continue;
-        const u32 blip = mem_r32(K_BLIPS + 4 * index);
-        if (!blip || !mem_r8(blip)) continue;
-        const u32 state = mem_r8(blip);
+        const u32 flags = mem_r32(G_SLOT_FLAGS + 4 * index), blip = (flags & 0x1000u) ? mem_r32(K_BLIPS + 4 * index) : 0;
+        const u32 state = blip ? mem_r8(blip) : 0;
+        if (!state) continue;
         if (state == 1) rgb = 0x00FF00;
         else if (state == 2) rgb = (mem_r32(0x800C6D60u) & 2u) ? 0x40FF40u : 0;
         else if (state == 3) rgb = 0x0000FF;
-        const u32 radius = mem_r16(blip + 6), x = mem_r16(blip + 8), y = mem_r16(blip + 10);
-        const bool flattened = (flags & 0x40000u) && mem_r8(blip + 5) != 1;
-        mem_w16(FRAME_AT(frame, 0x20), x - radius); mem_w16(FRAME_AT(frame, 0x28), x + radius);
-        mem_w16(FRAME_AT(frame, 0x30), flattened ? y - 4 : y - radius - 4);
-        mem_w16(FRAME_AT(frame, 0x38), flattened ? y - 4 : y + radius);
+        const s32 r = mem_r16(blip + 6), x = mem_r16(blip + 8), y = mem_r16(blip + 10);
+        const bool flat = (flags & 0x40000u) && mem_r8(blip + 5) != 1;
+        const s32 left = (s16)(x - r), right = (s16)(x + r), above = (s16)(flat ? y - 4 : y - r - 4), below = (s16)(flat ? y - 4 : y + r);
+        const u32 type = mem_r8(blip + 3), status = mem_r8(blip + 5), outline = mem_r8(blip + 2) & 15u;
+        Around a;
         if (state != 1) {
-            const u32 relation = mem_r32(K_RELATIONS + 4 * index);
-            if (!relation) continue;
-            if (flags & 0x400u) lock_draw_heading(index);
-            const s32 distance = mem_r32s(relation + 4) >> 2;
-            const s32 thousands = distance / 1000, hundreds = distance / 100, tens = distance / 10;
-            const s32 digits[] = {thousands, hundreds - 10 * thousands, tens - 10 * hundreds, distance - 10 * tens};
-            const u32 block = mem_r32(K_LOCK_BLOCKS);
-            u32 packet = mem_r32(K_LOCK_PRIMS) + 0x1508 + 20 * mem_r32(block + 20);
-            for (u32 i = 0; i < 4; ++i, packet += 20) {
-                gauge_digit(FRAME_AT(frame, 0x10), digits[i], ((u32)(mem_r16s(FRAME_AT(frame, 0x28)) + 2 + 5 * i)), ((u32)(mem_r16s(FRAME_AT(frame, 0x38)))), 2, packet, 0);
-                const u32 counts = mem_r32(K_LOCK_BLOCKS);
-                mem_w32(counts + 20, mem_r32(counts + 20) + 1);
+            if (!around(index, &a)) continue;
+            if (flags & 0x400u) lock_heading(index, &a);
+            s32 distance = mem_r32s(a.relation + 4) >> 2, digit[4];
+            for (u32 i = 4; i-- > 1; distance /= 10) digit[i] = distance % 10;
+            digit[0] = distance;
+            for (u32 i = 0; i < 4 && s_lock.digits < AC3_COUNT(s_lock.digit); ++i) {
+                const u32 at = gr_pos();
+                hud_digit(digit[i], (u32)(right + 2 + 5 * (s32)i), (u32)below, 2, 0);
+                s_lock.digit[s_lock.digits++] = *gr_at(at);
+                gr_drop(at);
             }
-            lock_draw_type(mem_r8(blip + 3), mem_r16s(FRAME_AT(frame, 0x20)), mem_r16s(FRAME_AT(frame, 0x30)));
+            lock_type(type, left, above);
         }
-        if (mem_r8(blip + 4) != 255)
-            lock_draw_character(mem_r8(blip + 4), mem_r16s(FRAME_AT(frame, 0x28)), mem_r16s(FRAME_AT(frame, 0x30)));
-        const u32 status = mem_r8(blip + 5);
+        if (mem_r8(blip + 4) != 255) lock_pilot(mem_r8(blip + 4), right, above);
         if (status == 3) {
             rgb = 0xFF4000;
-            lock_draw_type(mem_r8(blip + 3), mem_r16s(FRAME_AT(frame, 0x20)), mem_r16s(FRAME_AT(frame, 0x30)));
+            lock_type(type, left, above);
         }
-        if (status >= 1 && status <= 3)
-            lock_draw_status(status, mem_r16s(FRAME_AT(frame, 0x20)), mem_r16s(FRAME_AT(frame, 0x38)), 0);
+        if (status >= 1 && status <= 3) lock_status(status, left, below);
         if ((flags & 0x40000u) && state == 1) {
-            lock_draw_type(mem_r8(blip + 3), mem_r16s(FRAME_AT(frame, 0x20)), mem_r16s(FRAME_AT(frame, 0x30)));
+            lock_type(type, left, above);
             continue;
         }
-        const u32 outline = mem_r8(blip + 2) & 15u;
-        if (mem_r32(mem_r32(G_MISSION)) & 4u) lock_draw_cross(index, rgb);
-        else if (outline == 1) lock_draw_rectangle(index, rgb);
-        else if (outline == 2) lock_draw_hexagon(index, rgb);
-        else if (outline == 3) lock_draw_cross(index, rgb);
+        if (!around(index, &a)) continue;
+        if ((mem_r32(mem_r32(G_MISSION)) & 4u) || outline == 3) lock_cross(&a, rgb);
+        else if (outline == 1) lock_box(&a, rgb);
+        else if (outline == 2) lock_hexagon(&a, rgb);
     }
-    return 0;
 }
 
-/* 8003EFE0 */
-u32 lock_draw(u32 inheritedColor)
+/* 80040E70: the seeker, on its way to the target and on it: a diamond in
+ * the air, a cross on the ground */
+static void lock_seeker(void)
 {
-    
-    GUEST_FRAME(frame, 24);
-    lock_draw_begin(); lock_draw_targets(inheritedColor); lock_draw_acquisition();
-    return lock_draw_link();
+    const u32 k = 0x800BCEC8u;
+    if (!mem_r8(k)) return;
+    HudLayer *const l = &s_lock.l;
+    const s32 r = mem_r16s(k + 2), x = mem_r16s(k + 4), y = mem_r16s(k + 6);
+    if (mem_r8(k + 1) < 32) {
+        const s32 e = r + (r >> 3);
+        layer_stroke(l, 0x0000FF, pt(x, y - e), pt(x + e, y), pt(x, y + e));
+        layer_stroke(l, 0x0000FF, pt(x, y - e), pt(x - e, y), pt(x, y + e));
+        return;
+    }
+    const s32 i = r >> 2;
+    const s32 line[8][4] = { { 0, -r, 0, -i }, { 0, r, 0, i }, { -r, 0, -i, 0 }, { r, 0, i, 0 }, { -i, -r, i, -r }, { -i, r, i, r }, { -r, -i, -r, i }, { r, -i, r, i } };
+    for (u32 n = 0; n < 8; ++n) layer_line(l, 0x0000FF, pt(x + line[n][0], y + line[n][1]), pt(x + line[n][2], y + line[n][3]));
+}
+
+/* 8003EFE0, 8003F054. rgb: a mark whose blip has no known state */
+static void lock_draw(u32 rgb)
+{
+    s_lock.l.lines = s_lock.l.strokes = s_lock.signs = s_lock.digits = 0;
+    lock_targets(rgb);
+    lock_seeker();
+    const u32 run = gr_pos();
+    hud_page(0x636);
+    while (s_lock.digits) *gr_add() = s_lock.digit[--s_lock.digits];
+    while (s_lock.signs) *gr_add() = s_lock.sign[--s_lock.signs];
+    layer_draw_strokes(&s_lock.l);
+    layer_draw_lines(&s_lock.l);
+    hud_put(run);
 }
 
 /* 8003A0B4 */
 u32 hud_draw(u32 hud, u32 inheritedColor)
 {
-    
     GUEST_FRAME(frame, 24);
     hud_colors(hud); hud_name_tag(); hud_warnings(hud); radar_update(hud);
     lock_draw(inheritedColor); hud_markers(hud); gauges_args(hud);

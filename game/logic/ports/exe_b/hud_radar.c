@@ -1,487 +1,245 @@
 /*
- * ports/exe_b/hud_radar.c - translated from upstream AC3-decomp engine/sim/game/ports/exe_b/hud_radar.cpp
- * (first pass, tools/port/cxx2c.py; to be reviewed).
+ * ports/exe_b/hud_radar.c - the radar in the corner and the mission's map
+ * (Select). 8003C5B0..8003EC0C of the original; what is where is computed in
+ * logic/hud.c (radar_marks, radar_missile_marks).
  */
-#include "logic/port.h"
-
-#define K_RADAR_BLOCKS (0x800BCFA8u)
-
-#define K_RADAR_PRIMS (0x800BCFACu)
+#include "logic/hud_draw.h"
 
 #define K_RADAR_CENTER (0x800BCFB0u)
-
 #define K_RADAR_RANGE (0x800C6D7Cu)
-
-#define K_HUD_COLOR (0x800C6D68u)
-
 #define K_MARKS (0x800C6A60u)
-
 #define K_MISSILE_MARKS (0x800C68E0u)
-
 #define K_BEACON (0x80023DECu)
-
 #define K_BEACON_ARMS (0x800BCC68u)
-
+#define K_FRAME_XY (0x800B108Cu)
+#define K_FRAME_UV (0x800B10ACu)
+#define K_MAP_SHAPES (0x800BCC2Cu)
 #define K_MAP_TILES (0x800BCC70u)
 
-static void link_area(u32 ot, u32 p)
+/* 8003D5C0: the ground under the disc, a quad of the map's own picture */
+static void radar_ground(void)
 {
-    /* (AddPrim of a two-word packet into an entry the radar keeps empty) */
-    mem_w32(p, (mem_r32(p) & 0x00FFFFFFu) | 0x02000000u);
-    ot_link(ot, p);
-}
-
-static void link_chain(u32 ot, u32 first, u32 last)
-{
-    ot_link_chain(ot, first, last);
-}
-
-/* 8003C650 */
-u32 radar_begin(void)
-{
-    
-    const u32 blocks = mem_r32(K_RADAR_BLOCKS);
-    const u32 buffer = mem_r32(mem_r32(G_SCENE) + 4);
-    mem_w32(blocks + 20, 0);
-    mem_w32(blocks + 16, 0);
-    mem_w32(blocks + 12, 0);
-    mem_w32(blocks + 8, 0);
-    mem_w32(blocks + 24, 0);
-    const u32 block = mem_r32(blocks + 4 * buffer);
-    mem_w32(K_RADAR_PRIMS, block);
-    return block;
-}
-
-/* 8003D458 */
-void radar_frame_draw(void)
-{
-    
-    u32 t = mem_r32(K_RADAR_PRIMS) + 16 * mem_r32(mem_r32(K_RADAR_BLOCKS) + 16) + 2328;
-    mem_w8(t + 4, mem_r8(K_HUD_COLOR) >> 1);
-    mem_w8(t + 5, mem_r8(K_HUD_COLOR + 1) >> 1);
-    mem_w16(t + 8, 0);
-    mem_w16(t + 10, 45);
-    mem_w16(t + 14, 45);
-    mem_w8(t + 6, mem_r8(K_HUD_COLOR + 2) >> 1);
-    mem_w16(t + 12, 5);
-    u32 blocks = mem_r32(K_RADAR_BLOCKS);
-    mem_w32(blocks + 16, mem_r32(blocks + 16) + 1);
-    t += 16;
-    mem_w8(t + 4, mem_r8(K_HUD_COLOR) >> 1);
-    mem_w8(t + 5, mem_r8(K_HUD_COLOR + 1) >> 1);
-    mem_w16(t + 8, 86);
-    mem_w8(t + 6, mem_r8(K_HUD_COLOR + 2) >> 1);
-    blocks = mem_r32(K_RADAR_BLOCKS);
-    mem_w16(t + 10, 14);
-    mem_w16(t + 12, 320);
-    mem_w16(t + 14, 14);
-    mem_w32(blocks + 16, mem_r32(blocks + 16) + 1);
-    const u32 label = mem_r32(K_RADAR_PRIMS) + 3084;
-    mem_w8(label + 4, mem_r8(K_HUD_COLOR + 3));
-    mem_w8(label + 5, mem_r8(K_HUD_COLOR + 4));
-    mem_w8(label + 6, mem_r8(K_HUD_COLOR + 5));
-    const u32 scale = mem_r32(K_RADAR_PRIMS) + 3104;
-    mem_w8(scale + 4, mem_r8(K_HUD_COLOR + 3) >> 1);
-    mem_w8(scale + 5, mem_r8(K_HUD_COLOR + 4) >> 1);
-    mem_w8(scale + 6, mem_r8(K_HUD_COLOR + 5) >> 1);
-    const s32 range = mem_r32s(K_RADAR_RANGE);
-    mem_w8(scale + 12, range < 16385 ? 24u : range > 0x8000 ? 0u : 12u);
-}
-
-/* 8003D5C0 */
-void radar_ground_draw(void)
-{
-    
-    GUEST_FRAME(f, 8);
     const u32 c = mem_r32(K_RADAR_CENTER);
     const s32 range = mem_r32s(K_RADAR_RANGE);
     const s32 cx = mem_r32s(c), cz = mem_r32s(c + 4);
-    s32 x0 = ((cx - range) >> 12) << 12;
-    s32 x1 = (((cx + range) >> 12) << 12) + 4096;
-    s32 z0 = (((cz + range) >> 12) << 12) + 4096;
-    s32 z1 = ((cz - range) >> 12) << 12;
-    if (x0 > 0x3FFFF) x0 = 0x3FFFF;
-    if (x0 < -262144) x0 = -262144;
-    if (x1 > 0x3FFFF) x1 = 0x3FFFF;
-    if (x1 < -262144) x1 = -262144;
-    if (z0 > 0x40000) z0 = 0x40000;
-    if (!(z0 > -262144)) z0 = -262143;
-    if (z1 > 0x40000) z1 = 0x40000;
-    if (!(z1 > -262144)) z1 = -262143;
+    s32 x0 = ((cx - range) >> 12) << 12, x1 = (((cx + range) >> 12) << 12) + 4096;
+    s32 z0 = (((cz + range) >> 12) << 12) + 4096, z1 = ((cz - range) >> 12) << 12;
+    x0 = AC3_CLAMP(x0, -262144, 0x3FFFF); x1 = AC3_CLAMP(x1, -262144, 0x3FFFF);
+    z0 = AC3_CLAMP(z0, -262143, 0x40000); z1 = AC3_CLAMP(z1, -262143, 0x40000);
     const s32 cs = mem_r32s(c + 12), sn = mem_r32s(c + 8);
-    const s32 dx0 = x0 - cx, dx1 = x1 - cx, dz0 = cz - z0, dz1 = cz - z1;
-    u32 sx(s32 dx, s32 dz) { return wrap_div(32 * ((dx * cs + dz * sn) >> 12), range).lo; }
-    u32 sy(s32 dx, s32 dz) { return wrap_div(32 * ((-dx * sn + dz * cs) >> 12), range).lo; }
-    const s32 ax = sx(dx0, dz0), ay = sy(dx0, dz0);
-    const s32 bx = sx(dx1, dz0), by = sy(dx1, dz0);
-    const s32 ex = sx(dx0, dz1), ey = sy(dx0, dz1);
-    const s32 fx = sx(dx1, dz1), fy = sy(dx1, dz1);
-    const u32 q = mem_r32(K_RADAR_PRIMS) + 2724;
-    mem_w16(q + 8, ((u32)(ax + 44)));
-    mem_w16(q + 10, ((u32)(ay + 46)));
-    mem_w16(q + 16, ((u32)(bx + 44)));
-    mem_w16(q + 18, ((u32)(by + 46)));
-    mem_w16(q + 24, ((u32)(ex + 44)));
-    mem_w16(q + 26, ((u32)(ey + 46)));
-    mem_w16(q + 32, ((u32)(fx + 44)));
-    mem_w16(q + 34, ((u32)(fy + 46)));
-    const u32 u0 = ((u32)(((dx0 + mem_r32s(c)) >> 12) + 64));
-    mem_w8(q + 28, u0);
-    mem_w8(q + 12, u0);
-    const u32 u1 = ((u32)(((dx1 + mem_r32s(mem_r32(K_RADAR_CENTER))) >> 12) + 64));
-    mem_w8(q + 36, u1);
-    mem_w8(q + 20, u1);
-    const u32 v0 = ((u32)(((dz0 - mem_r32s(mem_r32(K_RADAR_CENTER) + 4)) >> 12) + 64));
-    mem_w8(q + 21, v0);
-    mem_w8(q + 13, v0);
-    const u32 v1 = ((u32)(((dz1 - mem_r32s(mem_r32(K_RADAR_CENTER) + 4)) >> 12) + 64));
-    mem_w8(q + 37, v1);
-    mem_w8(q + 29, v1);
-}
-
-/* 8003D9C8 */
-void radar_marks_place(void)
-{
-    
-    GUEST_FRAME(f, 24);
-    radar_marks();
-    if (mem_r32s(K_RADAR_RANGE) <= 0x8000) radar_missile_marks();
+    u32 corner(s32 x, s32 z) {
+        const s32 dx = x - cx, dz = cz - z;
+        return dr_pt((u32)(wrap_div(32 * ((dx * cs + dz * sn) >> 12), range).lo + 44),
+                     (u32)(wrap_div(32 * ((-dx * sn + dz * cs) >> 12), range).lo + 46));
+    }
+    /* (a texel is a cell of the map; the map's north is up) */
+    const u32 u0 = (u32)((x0 >> 12) + 64), u1 = (u32)((x1 >> 12) + 64), v0 = (u32)((-z0 >> 12) + 64), v1 = (u32)((-z1 >> 12) + 64);
+    GsPoly *q = hud_image(0x636363, 0x5714, 5, hud_uv(u0, v0), hud_uv(u1, v0), hud_uv(u0, v1), hud_uv(u1, v1));
+    dr_xy4(q, corner(x0, z0), corner(x1, z0), corner(x0, z1), corner(x1, z1));
 }
 
 /* 8003DFF8 */
-u32 radar_mark_draw(u32 mark)
+static void radar_mark(u32 mark)
 {
-    
-    const u32 flags = mem_r8(mark);
-    if (!(flags & 1u)) return 0;
-    const u32 p = mem_r32(K_RADAR_PRIMS) + 20 * mem_r32(mem_r32(K_RADAR_BLOCKS) + 8) + 24;
-    mem_w16(p + 14, 32664);
-    void dot(u32 size) {
-        mem_w8(p + 12, 98);
-        mem_w8(p + 13, 6);
-        mem_w16(p + 16, size);
-        mem_w16(p + 18, size);
+    const u32 flags = mem_r8(mark), side = mem_r8(mark + 2);
+    if (!(flags & 1u)) return;
+    u32 u = 98, v = 6, size = 0;               /* a dot */
+    if (flags & 8u) size = side == 1 ? 3u : 2u;
+    else {
+        const u32 kind = mem_r8(mark + 1), band = mem_r8(mark + 5), heading = mem_r8(mark + 4);
+        if (kind == 0 && band < 3) {           /* an aircraft: below, level, above */
+            static const u8 glyph[3][3] = { { 4, 62, 51 }, { 6, 0, 11 }, { 8, 0, 17 } };
+            size = glyph[band][0]; u = glyph[band][1] + size * heading; v = glyph[band][2];
+        } else if (kind == 1) size = band + 2u;
+        else if (kind == 2) size = 1;
     }
-    if (flags & 8u) {
-        dot(mem_r8(mark + 2) == 1 ? 3u : 2u);
-    } else {
-        const u32 kind = mem_r8(mark + 1);
-        if (kind == 0) {
-            const u32 band = mem_r8(mark + 5), heading = mem_r8(mark + 4);
-            if (band == 0) {
-                mem_w8(p + 13, 51);
-                mem_w16(p + 16, 4);
-                mem_w16(p + 18, 4);
-                mem_w8(p + 12, 4 * heading + 62);
-            } else if (band == 1) {
-                mem_w8(p + 13, 11);
-                mem_w16(p + 16, 6);
-                mem_w16(p + 18, 6);
-                mem_w8(p + 12, 6 * heading);
-            } else if (band == 2) {
-                mem_w8(p + 13, 17);
-                mem_w16(p + 16, 8);
-                mem_w16(p + 18, 8);
-                mem_w8(p + 12, 8 * heading);
-            }
-        } else if (kind == 1) {
-            dot(mem_r8(mark + 5) + 2u);
-        } else if (kind == 2) {
-            dot(1);
-        }
-    }
-    u32 level = (mem_r8(mark) & 0x10u) ? mem_r8(mark + 3) : 131u;
-    if ((mem_r8(mark) & 4u) && (mem_r32(mem_r32(G_WORLD) + 12) & 2u)) level >>= 3;
-    switch (mem_r8(mark + 2)) {
-    case 0: pkt_rgb(p, level >> 1, level >> 1, level >> 1); break;
-    case 1: pkt_rgb(p, level, 0, 0); break;
-    case 2: pkt_rgb(p, 0, 0, level); break;
-    case 3: pkt_rgb(p, level, level, 0); break;
-    default: break;
-    }
-    const s32 half_h = mem_r16s(p + 18) >> 1;
-    mem_w16(p + 8, mem_r8(mark + 6) - ((u32)(mem_r16s(p + 16) >> 1)));
-    const u32 blocks = mem_r32(K_RADAR_BLOCKS);
-    mem_w16(p + 10, mem_r8(mark + 7) - ((u32)(half_h)));
-    mem_w32(blocks + 8, mem_r32(blocks + 8) + 1);
-    return 0;
+    u32 level = (flags & 0x10u) ? mem_r8(mark + 3) : 131u;
+    if ((flags & 4u) && (mem_r32(mem_r32(G_WORLD) + 12) & 2u)) level >>= 3;      /* (the target blinks) */
+    const u32 rgb = side == 0 ? hud_rgb(level >> 1, level >> 1, level >> 1) : side == 1 ? hud_rgb(level, 0, 0)
+                  : side == 2 ? hud_rgb(0, 0, level) : side == 3 ? hud_rgb(level, level, 0) : 0;
+    hud_sprite(rgb, mem_r8(mark + 6) - (size >> 1), mem_r8(mark + 7) - (size >> 1), u, v, size, size, HUD_CLUT);
 }
 
-/* 8003E274 */
-u32 radar_beacon_draw(u32 beacon)
+/* 8003DE5C: missiles, then friend and foe, the neutral ones on top */
+static void radar_marks_draw(void)
 {
-    
+    void aircraft(bool neutral) {
+        for (u32 k = 64; k-- > 2; ) {
+            const u32 mark = K_MARKS + 12 * k;
+            if ((mem_r16(G_SLOT_FLAGS + 4 * k) & 0x2000u) && !mem_r8(mark + 2) == neutral) radar_mark(mark);
+        }
+    }
+    if (mem_r32s(K_RADAR_RANGE) <= 0x8000)
+        for (u32 k = 32; k-- > 0; ) radar_mark(K_MISSILE_MARKS + 12 * k);
+    aircraft(false);
+    aircraft(true);
+}
+
+/* 8003E274: a beacon's two arms on the radar, and three triangles over it in
+ * the world, when it is near */
+typedef struct { bool arms, near; u32 arm[2][2], tri[3][3], level[3]; } Beacon;
+static void radar_beacon(Beacon *out, u32 beacon)
+{
     GUEST_FRAME(f, 0x58);
-    const u32 c = mem_r32(K_RADAR_CENTER);
-    const s32 dx = (mem_r32s(beacon) >> 12) - mem_r32s(c);
-    const s32 dz = mem_r32s(c + 4) - (mem_r32s(beacon + 8) >> 12);
-    const s32 ax = dx < 0 ? mem_r32s(c) - (mem_r32s(beacon) >> 12) : dx;
-    const s32 az = dz < 0 ? (mem_r32s(beacon + 8) >> 12) - mem_r32s(c + 4) : dz;
+    const u32 c = mem_r32(K_RADAR_CENTER), camera = mem_r32(mem_r32(G_WORLD) + 40);
+    const s32 dx = (mem_r32s(beacon) >> 12) - mem_r32s(c), dz = mem_r32s(c + 4) - (mem_r32s(beacon + 8) >> 12);
+    const s32 ax = AC3_ABS(dx), az = AC3_ABS(dz), range = mem_r32s(K_RADAR_RANGE);
     s32 d;
     if (ax >= 0x4000 || az >= 0x4000) d = 16 * square_root0((dx >> 4) * (dx >> 4) + (dz >> 4) * (dz >> 4));
     else d = square_root0(dx * dx + dz * dz);
-    const s32 range = mem_r32s(K_RADAR_RANGE);
-    if (range < d) return 0;
-    const u32 c1 = mem_r32(K_RADAR_CENTER);
-    const s32 cs = mem_r32s(c1 + 12), sn = mem_r32s(c1 + 8);
-    const s32 px = wrap_div(32 * ((dx * cs + dz * sn) >> 12), range).lo;
-    const s32 py = wrap_div(32 * ((-dx * sn + dz * cs) >> 12), range).lo;
-    if (((u32)(px + 31)) >= 0x3Fu) return 0;
-    if (((u32)(py + 31)) >= 0x3Fu) return 0;
-    const u32 x = ((u32)(px + 44)), y = ((u32)(py + 46));
+    if (range < d) return;
+    const s32 cs = mem_r32s(c + 12), sn = mem_r32s(c + 8);
+    const s32 px = wrap_div(32 * ((dx * cs + dz * sn) >> 12), range).lo, py = wrap_div(32 * ((-dx * sn + dz * cs) >> 12), range).lo;
+    if ((u32)(px + 31) >= 0x3Fu || (u32)(py + 31) >= 0x3Fu) return;
+    const u32 x = (u32)(px + 44), y = (u32)(py + 46);
+    out->arms = true;
     for (u32 i = 0; i < 2; ++i) {
-        const u32 arm = mem_r16(K_BEACON_ARMS + 2 * i);
         const u32 shift = mem_r8(K_BEACON_ARMS + 4 + i) & 31u;
-        const u32 line = mem_r32(K_RADAR_PRIMS) + 3156 + 16 * i;
-        const u32 heading = mem_r16(mem_r32(K_RADAR_CENTER) + 16);
-        mem_w8(line + 5, 0);
-        mem_w8(line + 6, 0);
-        mem_w16(line + 8, x);
-        mem_w16(line + 10, y);
-        const u32 a = (arm + heading - mem_r16(beacon + 18)) & 0x3FFFu;
-        const s32 sa = mem_r16s(G_SIN_COS + 2 * a);
-        mem_w8(line + 4, 0xFF);
-        mem_w16(line + 14, y + ((u32)(mem_r16s(G_SIN_COS + 0x2000 + 2 * a) >> shift)));
-        mem_w16(line + 12, x + ((u32)(sa >> shift)));
+        const u32 a = (mem_r16(K_BEACON_ARMS + 2 * i) + mem_r16(c + 16) - mem_r16(beacon + 18)) & 0x3FFFu;
+        out->arm[i][0] = dr_pt(x, y);
+        out->arm[i][1] = dr_pt(x + (u32)(mem_r16s(G_SIN_COS + 2 * a) >> shift), y + (u32)(mem_r16s(G_SIN_COS + 0x2000 + 2 * a) >> shift));
     }
-    mem_w32(mem_r32(K_RADAR_BLOCKS) + 24, 1);
-    const u32 w = mem_r32(G_WORLD);
-    const s32 away = vec_distance(beacon, mem_r32(w + 40) + 4);
-    if (away > 0x7FFF) return 0;
+    const s32 away = vec_distance(beacon, camera + 4);
+    if (away > 0x7FFF) return;
     const u32 mat = FRAME_AT(f, 0x10), v = FRAME_AT(f, 0x30), sxy = FRAME_AT(f, 0x38), p = FRAME_AT(f, 0x40), flag = FRAME_AT(f, 0x44);
-    mem_w16(v, ((u32)((mem_r32s(beacon) - mem_r32s(mem_r32(mem_r32(G_WORLD) + 40) + 4)) >> 12)));
-    mem_w16(v + 2, ((u32)((mem_r32s(beacon + 4) - mem_r32s(mem_r32(mem_r32(G_WORLD) + 40) + 8)) >> 12)));
-    const s32 bz = mem_r32s(beacon + 8), vz = mem_r32s(mem_r32(mem_r32(G_WORLD) + 40) + 12);
-    mem_w32(mat + 28, 0);
-    mem_w32(mat + 24, 0);
-    mem_w32(mat + 20, 0);
-    mem_w16(v + 4, ((u32)((bz - vz) >> 12)));
+    for (u32 axis = 0; axis < 3; ++axis) {
+        mem_w16(v + 2 * axis, (u32)((mem_r32s(beacon + 4 * axis) - mem_r32s(camera + 4 + 4 * axis)) >> 12));
+        mem_w32(mat + 20 + 4 * axis, 0);
+    }
     set_rot_matrix(mem_r32(G_WORLD) + 76);
     set_trans_matrix(mat);
     rot_trans_pers(v, sxy, p, flag);
-    if (mem_r32s(flag) < 0) return 0;
-    s32 size = (0x8000 - away) >> 10;
-    if (size >= 9) size = 8;
-    else if (size < 2) size = 2;
+    if (mem_r32s(flag) < 0) return;
+    const u32 size = (u32)AC3_CLAMP((0x8000 - away) >> 10, 2, 8), sx = mem_r16(sxy), sy = mem_r16(sxy + 2);
+    out->near = true;
     for (u32 k = 0; k < 3; ++k) {
-        const u32 t = mem_r32(K_RADAR_PRIMS) + 3188 + 20 * k;
-        const u32 tick = ((u32)(mem_r32s(mem_r32(G_WORLD) + 12) >> 2));
-        mem_w8(t + 6, 0);
-        const u32 level = (k + (tick & 3u)) << 6;
-        mem_w8(t + 4, level);
-        mem_w8(t + 5, (level & 0xC0u) >> 1);
-        mem_w16(t + 8, mem_r16(sxy));
-        mem_w16(t + 10, mem_r16(sxy + 2) - (2 * k + 1) * ((u32)(size)));
-        mem_w16(t + 12, mem_r16(sxy) + ((u32)(size)));
-        mem_w16(t + 16, mem_r16(sxy) - ((u32)(size)));
-        const u32 base_y = mem_r16(sxy + 2) - (2 * k + 2) * ((u32)(size));
-        mem_w16(t + 18, base_y);
-        mem_w16(t + 14, base_y);
-    }
-    const u32 blocks = mem_r32(K_RADAR_BLOCKS);
-    mem_w32(blocks + 24, mem_r32(blocks + 24) | 2u);
-    return 0;
-}
-
-/* 8003DE5C */
-void radar_marks_draw(void)
-{
-    
-    GUEST_FRAME(f, 0x38);
-    for (u32 k = 2; k < 64; ++k)
-        if ((mem_r16(G_SLOT_FLAGS + 4 * k) & 0x2000u) && !mem_r8(K_MARKS + 12 * k + 2)) radar_mark_draw(K_MARKS + 12 * k);
-    for (u32 k = 2; k < 64; ++k)
-        if ((mem_r16(G_SLOT_FLAGS + 4 * k) & 0x2000u) && mem_r8(K_MARKS + 12 * k + 2)) radar_mark_draw(K_MARKS + 12 * k);
-    if (mem_r32s(K_RADAR_RANGE) <= 0x8000)
-        for (u32 k = 0; k < 32; ++k) radar_mark_draw(K_MISSILE_MARKS + 12 * k);
-    const s32 mission = mem_r16s(mem_r32(G_SCENE) + 908);
-    if ((mission == 18 || mission == 37) && mem_r32(mem_r32(G_WORLD) + 8) == 1) {
-        const u32 beacon = FRAME_AT(f, 0x10);
-        for (u32 k = 0; k < 24; k += 4) mem_w32(beacon + k, mem_r32(K_BEACON + k));
-        radar_beacon_draw(beacon);
+        const u32 level = (k + ((u32)(mem_r32s(mem_r32(G_WORLD) + 12) >> 2) & 3u)) << 6, base = sy - (2 * k + 2) * size;
+        out->level[k] = hud_rgb(level, (level & 0xC0u) >> 1, 0);
+        out->tri[k][0] = dr_pt(sx, sy - (2 * k + 1) * size);
+        out->tri[k][1] = dr_pt(sx + size, base);
+        out->tri[k][2] = dr_pt(sx - size, base);
     }
 }
 
-/* 8003C690 */
-void radar_link(void)
+/* the disc's round edge: four corners of 32 x 32, i 0 to 3 */
+static void radar_edge(void)
 {
-    
-    const u32 ot = mem_r32(mem_r32(G_WORLD) + 16);
-    if (mem_r32(mem_r32(K_RADAR_BLOCKS) + 24) & 2u)
-        for (u32 k = 0; k < 3; ++k) ot_link(ot, mem_r32(K_RADAR_PRIMS) + 3188 + 20 * k);
-    const u32 blocks = mem_r32(K_RADAR_BLOCKS);
-    for (s32 k = 0; k < mem_r32s(blocks + 16); ++k) ot_link(ot, mem_r32(K_RADAR_PRIMS) + 2328 + 16 * ((u32)(k)));
-    const u32 b = mem_r32(K_RADAR_PRIMS);
-    ot_link(ot, b + 3084);
-    ot_link(ot, b + 3104);
-    ot_link(ot, b + 12);
-    link_area(ot, b + 2696);
-    if (mem_r32(mem_r32(K_RADAR_BLOCKS) + 24) & 1u)
-        for (u32 k = 0; k < 2; ++k) ot_link(ot, mem_r32(K_RADAR_PRIMS) + 3156 + 16 * k);
-    const u32 blocks1 = mem_r32(K_RADAR_BLOCKS);
-    for (s32 k = 0; k < mem_r32s(blocks1 + 20); ++k) ot_link(ot, mem_r32(K_RADAR_PRIMS) + 2456 + 24 * ((u32)(k)));
-    const u32 blocks2 = mem_r32(K_RADAR_BLOCKS);
-    for (s32 k = 0; k < mem_r32s(blocks2 + 8); ++k) ot_link(ot, mem_r32(K_RADAR_PRIMS) + 24 + 20 * ((u32)(k)));
-    link_area(ot, mem_r32(K_RADAR_PRIMS) + 2684);
-    const u32 b1 = mem_r32(K_RADAR_PRIMS);
-    link_chain(ot, b1 + 2924, b1 + 3044);
-    ot_link(ot, b1 + 3140);
-    link_area(ot, b1 + 2672);
-    const u32 b2 = mem_r32(K_RADAR_PRIMS);
-    ot_link(ot, b2 + 2708);
-    ot_link(ot, b2 + 2724);
-    link_area(ot, b2 + 2660);
-    const u32 b3 = mem_r32(K_RADAR_PRIMS);
-    link_chain(ot, b3 + 2764, b3 + 2884);
-    ot_link(ot, b3 + 3124);
-    link_area(ot, b3 + 2648);
-    const u32 b4 = mem_r32(K_RADAR_PRIMS);
-    ot_link(ot, b4);
-    ot_link(ot, b4 + 2716);
+    for (u32 i = 0; i < 4; ++i) {
+        const u32 x = mem_r16(K_FRAME_XY + 8 * i), y = mem_r16(K_FRAME_XY + 8 * i + 4), us = K_FRAME_UV + 4 * i;
+        u32 uv(u32 corner) { return hud_uv(mem_r8(us + corner), mem_r8(us + 16 + corner)); }
+        hud_at(hud_image(0x808080, 0x7F99, 0x36, uv(0), uv(1), uv(2), uv(3)), x, y, x + 32, y + 32);
+    }
 }
 
-/* 8003EC0C */
-s32 map_place(u32 pos, u32 out, u32 scroll)
+/* 8003D458, 8003C690 */
+void radar_draw(void)
 {
-    
-    s32 x = (mem_r32s(pos) >> 23) + 128;
-    s32 y = (-mem_r32s(pos + 8) >> 23) + 128;
-    if (x >= 256) x = 255;
-    if (x < 0) x = 0;
-    if (y >= 256) y = 255;
-    if (y < 0) y = 0;
-    mem_w16(out, ((u32)(x)) - mem_r16(scroll));
-    const s32 sx = mem_r16s(out);
-    const s32 sy = ((s16)(((u32)(y)) - mem_r16(scroll + 2)));
-    mem_w16(out + 2, ((u32)(sy)));
-    if (sx < 0 || sy < 0) return -1;
-    if (sx >= 128) return -1;
-    return sy < 128 ? 0 : -1;
+    const u32 lines = hud_rgb_at(HUD_COLOR), signs = hud_rgb_at(HUD_COLOR + 3);
+    const u32 x = mem_r16(K_FRAME_XY), y = mem_r16(K_FRAME_XY + 4);
+    const s32 range = mem_r32s(K_RADAR_RANGE), mission = mem_r16s(mem_r32(G_SCENE) + 908);
+    Beacon beacon = { false };
+    if ((mission == 18 || mission == 37) && mem_r32(mem_r32(G_WORLD) + 8) == 1) radar_beacon(&beacon, K_BEACON);
+    const u32 run = gr_pos();
+    /* the disc: its edge sets the mask bit outside of it, the ground is
+     * drawn where the bit is not set */
+    hud_page(0x236);
+    hud_area(12, 14, 64, 64);
+    hud_mask(0);
+    hud_box(0, x, y, 0x40, 0x40);
+    radar_edge();
+    hud_mask(2);
+    radar_ground();
+    hud_page(0x236);
+    hud_mask(0);
+    hud_box(0, x, y, 0x40, 0x40);
+    radar_edge();
+    hud_mask(2);
+    radar_marks_draw();
+    if (beacon.arms) for (u32 k = 2; k-- > 0; ) hud_line(0xFF, beacon.arm[k][0], beacon.arm[k][1]);
+    hud_mask(0);
+    hud_area(0, 0, 320, 240);
+    hud_sprite(hud_dim(signs, 1), 0xA, 0xC, range < 16385 ? 24u : range > 0x8000 ? 0u : 12u, 0x2D, 0xC, 0xA, HUD_CLUT);
+    hud_sprite(signs, 6, 0xC, 0, 0x37, 0x50, 0x49, 0x7F18);
+    hud_line(hud_dim(lines, 1), dr_pt(86, 14), dr_pt(320, 14));
+    hud_line(hud_dim(lines, 1), dr_pt(0, 45), dr_pt(5, 45));
+    if (beacon.near) for (u32 k = 3; k-- > 0; ) dr_xy3(dr_poly(0x22000000u | beacon.level[k]), beacon.tri[k][0], beacon.tri[k][1], beacon.tri[k][2]);
+    hud_put(run);
 }
 
-/* 8003E69C */
+/* 8003EC0C: a place on the map's 128 x 128 window at scroll; false: outside */
+static bool map_place(u32 pos, const s32 scroll[2], s32 out[2])
+{
+    out[0] = AC3_CLAMP((mem_r32s(pos) >> 23) + 128, 0, 255) - scroll[0];
+    out[1] = AC3_CLAMP((-mem_r32s(pos + 8) >> 23) + 128, 0, 255) - scroll[1];
+    return (u32)out[0] < 128u && (u32)out[1] < 128u;
+}
+
+/* 8003E69C, 8003CB90 */
 void map_draw(void)
 {
-    
-    GUEST_FRAME(f, 0x40);
-    const u32 place = FRAME_AT(f, 0x10), scroll = FRAME_AT(f, 0x18);
     const u32 player = mem_r32(mem_r32(G_SLOTS));
-    s32 cell_x = (mem_r32s(player + 8) >> 23) + 128;
-    s32 cell_y = (-mem_r32s(player + 16) >> 23) + 128;
-    if (cell_x >= 256) cell_x = 255;
-    if (cell_x < 0) cell_x = 0;
-    if (cell_y >= 256) cell_y = 255;
-    if (cell_y < 0) cell_y = 0;
-    mem_w16(scroll, cell_x < 64 ? 0u : cell_x >= 193 ? 128u : ((u32)(cell_x - 64)));
-    mem_w16(scroll + 2, cell_y < 64 ? 0u : cell_y >= 193 ? 128u : ((u32)(cell_y - 64)));
-    const u32 half_x = ((u32)(mem_r16s(scroll) + ((s32)(mem_r16(scroll) >> 15)))) >> 1;
-    const u32 half_y = ((u32)(mem_r16s(scroll + 2) + ((s32)(mem_r16(scroll + 2) >> 15)))) >> 1;
-    for (u32 k = 0; k < 7; ++k) {
-        const u32 q = mem_r32(K_RADAR_PRIMS) + 3284 + 40 * k;
-        const u32 u = mem_r8(K_MAP_TILES + k), v = mem_r8(K_MAP_TILES + 8 + k);
-        const u32 w = mem_r8(K_MAP_TILES + 16 + k), h = mem_r8(K_MAP_TILES + 24 + k);
-        mem_w8(q + 12, u + half_x);
-        mem_w8(q + 13, v + half_y);
-        mem_w8(q + 20, w + u + half_x);
-        mem_w8(q + 21, v + half_y);
-        mem_w8(q + 28, u + half_x);
-        mem_w8(q + 29, h + v + half_y);
-        mem_w8(q + 36, w + u + half_x);
-        mem_w8(q + 37, h + v + half_y);
+    s32 scroll[2] = { 0, 0 }, at[2];
+    map_place(player + 8, scroll, at);
+    for (u32 i = 0; i < 2; ++i) scroll[i] = at[i] < 64 ? 0 : at[i] >= 193 ? 128 : at[i] - 64;
+    const u32 half_x = (u32)scroll[0] >> 1, half_y = (u32)scroll[1] >> 1;
+    void tile(u32 k) {
+        const u32 x = mem_r8(K_MAP_SHAPES + k), y = mem_r8(K_MAP_SHAPES + 8 + k), w = mem_r8(K_MAP_SHAPES + 16 + k), h = mem_r8(K_MAP_SHAPES + 24 + k);
+        const u32 u = mem_r8(K_MAP_TILES + k) + half_x, v = mem_r8(K_MAP_TILES + 8 + k) + half_y;
+        const u32 tw = mem_r8(K_MAP_TILES + 16 + k), th = mem_r8(K_MAP_TILES + 24 + k);
+        hud_at(hud_image(0x838383, 0x5714, 5, hud_uv(u, v), hud_uv(u + tw, v), hud_uv(u, v + th), hud_uv(u + tw, v + th)), x, y, x + w, y + h);
     }
-    const u32 arrow = mem_r32(K_RADAR_PRIMS) + 4092;
-    map_place(player + 8, place, scroll);
-    const u32 ax = mem_r16(place) + 96u, ay = mem_r16(place + 2) + 56u;
-    mem_w16(arrow + 8, mem_r16(place) + 92u);
-    mem_w16(arrow + 10, mem_r16(place + 2) + 52u);
-    mem_w8(arrow + 13, 59);
-    mem_w8(arrow + 12, (((0x4200u - (mem_r16(player + 26) & 0x3FFFu)) >> 7) & 0x78u) - 0x80u);
-    u32 a = ((u32)(0x1AAC - mem_r16s(player + 26))) & 0x3FFFu;
-    u32 sn(u32 i) { return ((u32)(mem_r16s(G_SIN_COS + 2 * i) >> 10)); }
-    u32 cs(u32 i) { return ((u32)(mem_r16s(G_SIN_COS + 0x2000 + 2 * i) >> 10)); }
-    for (u32 k = 0; k < 2; ++k) {
-        const u32 q = mem_r32(K_RADAR_PRIMS) + 4044 + 24 * k;
-        const u32 a0 = a & 0x3FFFu;
-        const u32 a1 = (a + 682u) & 0x3FFFu;
-        a = (a1 + 682u) & 0x3FFFu;
-        mem_w16(q + 12, ax);
-        mem_w16(q + 14, ay);
-        mem_w16(q + 10, ay + cs(a0));
-        mem_w16(q + 8, ax + sn(a0));
-        mem_w16(q + 18, ay + cs(a1));
-        mem_w16(q + 16, ax + sn(a1));
-        mem_w16(q + 20, ax + sn(a));
-        mem_w16(q + 22, ay + cs(a));
+    bool shown(u32 k, bool wanted) {
+        const u32 flags = mem_r32(G_SLOT_FLAGS + 4 * k);
+        return ((flags & 0x100u) != 0) == wanted && (mem_r16(slot(k)) & 0x4000u) && (flags & 1u) && (flags & 0x2000u) && map_place(slot(k) + 8, scroll, at);
     }
-    u32 t = mem_r32(K_RADAR_PRIMS) + 16 * mem_r32(mem_r32(K_RADAR_BLOCKS) + 12) + 1304;
-    bool shown(u32 k) {
-        const u32 sf = mem_r32(G_SLOT_FLAGS + 4 * k);
-        return (mem_r16(slot(k)) & 0x4000u) && (sf & 1u) && (sf & 0x2000u);
+    const u32 run = gr_pos();
+    /* the window's round corners cut out by the mask bit, as the radar's */
+    hud_mask(0);
+    for (u32 k = 4; k-- > 0; ) hud_box(0, mem_r8(K_MAP_SHAPES + 0x20 + k), mem_r8(K_MAP_SHAPES + 0x24 + k), 16, 16);
+    for (u32 k = 4; k-- > 0; ) {
+        const u32 x = mem_r8(K_MAP_SHAPES + 0x20 + k), y = mem_r8(K_MAP_SHAPES + 0x24 + k);
+        const u32 l = (k & 1) ? 0x7F : 0x70, r = (k & 1) ? 0x6F : 0x80, t = (k & 2) ? 0x46 : 0x37, b = (k & 2) ? 0x36 : 0x47;
+        hud_at(hud_image(0x838383, 0x7F99, 0x36, hud_uv(l, t), hud_uv(r, t), hud_uv(l, b), hud_uv(r, b)), x, y, x + 16, y + 16);
     }
-    for (u32 k = 2; k < 64; ++k) {
-        const u32 e = slot(k);
-        if (!(mem_r32(G_SLOT_FLAGS + 4 * k) & 0x100u) || !shown(k)) continue;
-        if (map_place(e + 8, place, scroll) < 0) continue;
-        mem_w16(t + 8, mem_r16(place) + 96u);
-        pkt_rgb(t, 0xFF, 0x40, 0x40);
-        mem_w16(t + 12, 2);
-        mem_w16(t + 14, 2);
-        mem_w8(t + 7, mem_r8(t + 7) & 0xFDu);
-        const u32 blocks = mem_r32(K_RADAR_BLOCKS);
-        mem_w16(t + 10, mem_r16(place + 2) + 56u);
-        mem_w16(t + 8, mem_r16(t + 8) - 1u);
-        mem_w16(t + 10, mem_r16(place + 2) + 56u - 1u);
-        mem_w32(blocks + 12, mem_r32(blocks + 12) + 1);
-        t += 16;
+    hud_mask(2);
+    for (u32 k = 7; k-- > 3; ) tile(k);
+    hud_mask(0);
+    for (u32 k = 3; k-- > 0; ) tile(k);
+    /* its frame: corners, then ticks and edges */
+    static const u8 corner[4][6] = {
+        { 0x88, 0x58, 0x80, 0x58, 0x80, 0x60 }, { 0xB8, 0x58, 0xC0, 0x58, 0xC0, 0x60 },
+        { 0x88, 0x98, 0x80, 0x98, 0x80, 0x90 }, { 0xB8, 0x98, 0xC0, 0x98, 0xC0, 0x90 },
+    };
+    static const u8 tick[10][4] = {
+        { 0x9C, 0x58, 0xA4, 0x58 }, { 0x9C, 0x78, 0xA4, 0x78 }, { 0x9C, 0x98, 0xA4, 0x98 }, { 0x80, 0x78, 0x84, 0x78 }, { 0xBC, 0x78, 0xC0, 0x78 },
+        { 0x80, 0x74, 0x80, 0x7C }, { 0xA0, 0x74, 0xA0, 0x7C }, { 0xC0, 0x74, 0xC0, 0x7C }, { 0xA0, 0x58, 0xA0, 0x5C }, { 0xA0, 0x98, 0xA0, 0x94 },
+    };
+    for (u32 k = 4; k-- > 0; ) hud_line2(0x00FF00, dr_pt(corner[k][0], corner[k][1]), dr_pt(corner[k][2], corner[k][3]), dr_pt(corner[k][4], corner[k][5]));
+    for (u32 k = 10; k-- > 0; ) hud_line(0x00FF00, dr_pt(tick[k][0], tick[k][1]), dr_pt(tick[k][2], tick[k][3]));
+    hud_page(0x236);
+    for (u32 k = 4; k-- > 0; )
+        hud_sprite(0x008300, mem_r16(K_MAP_SHAPES + 0x28 + 2 * k), mem_r16(K_MAP_SHAPES + 0x30 + 2 * k), mem_r8(K_MAP_SHAPES + 0x38 + k), 0x67, 12, 7, HUD_CLUT);
+    /* the player's field of view */
+    map_place(player + 8, scroll, at);
+    const u32 ax = (u32)at[0] + 96u, ay = (u32)at[1] + 56u;
+    u32 rim(u32 a) {
+        a &= 0x3FFFu;
+        return dr_pt(ax + (u32)(mem_r16s(G_SIN_COS + 2 * a) >> 10), ay + (u32)(mem_r16s(G_SIN_COS + 0x2000 + 2 * a) >> 10));
     }
-    for (u32 k = 2; k < 64; ++k) {
-        const u32 e = slot(k);
-        if ((mem_r32(G_SLOT_FLAGS + 4 * k) & 0x100u) || !shown(k)) continue;
-        if (map_place(e + 8, place, scroll) < 0) continue;
-        mem_w16(t + 8, mem_r16(place) + 96u);
-        mem_w16(t + 10, mem_r16(place + 2) + 56u);
-        const u32 ef = mem_r32(e);
-        if (ef & 0x40u) pkt_rgb(t, 0, 0, 0xFF);
-        else if (ef & 0x100u) pkt_rgb(t, 0xFF, 0xFF, 0);
-        else pkt_rgb(t, 0x40, 0x40, 0x40);
-        mem_w16(t + 12, 2);
-        mem_w16(t + 14, 2);
-        mem_w8(t + 7, mem_r8(t + 7) | 2u);
-        const u32 blocks = mem_r32(K_RADAR_BLOCKS);
-        mem_w32(blocks + 12, mem_r32(blocks + 12) + 1);
-        t += 16;
+    for (u32 k = 2; k-- > 0; ) {
+        const u32 a = (u32)(0x1AAC - mem_r16s(player + 26)) + 1364u * k;
+        hud_quad(0x102010, rim(a), dr_pt(ax, ay), rim(a + 682u), rim(a + 1364u));
     }
-}
-
-/* 8003CB90 */
-void map_link(void)
-{
-    
-    const u32 ot = mem_r32(mem_r32(G_WORLD) + 16);
-    if (mem_r32(mem_r32(G_WORLD) + 12) & 8u) ot_link(ot, mem_r32(K_RADAR_PRIMS) + 4092);
-    const u32 b = mem_r32(K_RADAR_PRIMS);
-    const u32 blocks = mem_r32(K_RADAR_BLOCKS);
-    ot_link(ot, b + 4216);
-    for (s32 k = 0; k < mem_r32s(blocks + 12); ++k) ot_link(ot, b + 1304 + 16 * ((u32)(k)));
-    const u32 b1 = mem_r32(K_RADAR_PRIMS);
-    ot_link(ot, b1 + 4208);
-    for (u32 k = 0; k < 2; ++k) ot_link(ot, b1 + 4044 + 24 * k);
-    const u32 b2 = mem_r32(K_RADAR_PRIMS);
-    for (u32 k = 0; k < 4; ++k) ot_link(ot, b2 + 4112 + 20 * k);
-    const u32 b3 = mem_r32(K_RADAR_PRIMS);
-    ot_link(ot, b3 + 4200);
-    for (u32 k = 0; k < 10; ++k) ot_link(ot, b3 + 3884 + 16 * k);
-    const u32 b4 = mem_r32(K_RADAR_PRIMS);
-    for (u32 k = 0; k < 4; ++k) ot_link(ot, b4 + 3788 + 24 * k);
-    const u32 b5 = mem_r32(K_RADAR_PRIMS);
-    for (u32 k = 0; k < 3; ++k) ot_link(ot, b5 + 3284 + 40 * k);
-    link_area(ot, mem_r32(K_RADAR_PRIMS) + 3272);
-    const u32 b6 = mem_r32(K_RADAR_PRIMS);
-    for (u32 k = 3; k < 7; ++k) ot_link(ot, b6 + 3284 + 40 * k);
-    link_area(ot, mem_r32(K_RADAR_PRIMS) + 3260);
-    const u32 b7 = mem_r32(K_RADAR_PRIMS);
-    for (u32 k = 0; k < 4; ++k) ot_link(ot, b7 + 3564 + 40 * k);
-    const u32 b8 = mem_r32(K_RADAR_PRIMS);
-    for (u32 k = 0; k < 4; ++k) ot_link(ot, b8 + 3724 + 16 * k);
-    link_area(ot, mem_r32(K_RADAR_PRIMS) + 3248);
+    hud_page(0x236);
+    for (u32 k = 64; k-- > 2; )
+        if (shown(k, false)) {
+            const u32 flags = mem_r32(slot(k));
+            hud_box(flags & 0x40u ? 0xFF0000 : flags & 0x100u ? 0x00FFFF : 0x404040, (u32)at[0] + 96u, (u32)at[1] + 56u, 2, 2);
+        }
+    for (u32 k = 64; k-- > 2; )                /* (the mission's targets, solid) */
+        if (shown(k, true)) dr_rect(0x604040FFu, dr_pt((u32)at[0] + 95u, (u32)at[1] + 55u), 0x00020002u);
+    hud_page(0x236);
+    if (mem_r32(mem_r32(G_WORLD) + 12) & 8u)
+        hud_sprite(0x838383, ax - 4, ay - 4, (((0x4200u - (mem_r16(player + 26) & 0x3FFFu)) >> 7) & 0x78u) - 0x80u, 59, 8, 9, HUD_CLUT);
+    hud_put(run);
 }

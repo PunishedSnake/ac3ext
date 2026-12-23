@@ -49,6 +49,26 @@ static void fuzz(u8 *image, u32 s)
         wr(&g, map + 116, 1 + rnd() % 4);
         for (u32 i = 0; i < 48; i += 4) wr(&g, map + 120 + i, rnd() << 16 | (rnd() & 0x7F));
     }
+    /* the HUD: the map, the landing aid and its kind, a message on its way,
+     * the sign in the corner, the speaker's picture, alerts, a clock that
+     * runs down, bombs, the view through the cockpit */
+    if (rnd() & 1) { wr(&g, scene + 296, rd(&g, scene + 296) | 0x8000); *byte(scene + 2394) = 0; }
+    if (rnd() & 1) { wr(&g, world + 4, rd(&g, world + 4) | 0x800); *byte(0x800B1FC4u + 4 * rd(&g, 0x800BCEA8u)) = (u8)(rnd() % 7); }
+    if (rnd() & 1) { *byte(0x800BCFD4u) = (u8)(1 + rnd() % 3); half(0x800BCFD6u, rnd() % 200); }
+    if (rnd() & 1) { *byte(0x800C7172u) = 2; *byte(0x800C7173u) = (u8)(rnd() % 32); *byte(0x800C7176u) = (u8)(rnd() % 44); *byte(0x800C7177u) = (u8)(rnd() % 42); }
+    if (rnd() & 1) wr(&g, 0x800C6ECCu, rnd() & 3);
+    if (rnd() & 1) { half(0x800C6D64u, 1); wr(&g, 0x800C6D60u, rnd() % 4000); }
+    if (rnd() & 1) *byte(scene + 938) = (u8)(rnd() % 10);
+    if (rnd() & 1) half(scene + 908, (u32 const[]){ 18, 37, 30, 25 }[rnd() & 3]);
+    if (rnd() & 1) wr(&g, rd(&g, 0x800BCE54u) + 8, 1);
+    if (rnd() & 1) {
+        const u32 ms = rd(&g, 0x800BCFECu);
+        wr(&g, ms + 272, 6); wr(&g, ms + 276, 40); wr(&g, ms + 284, 3);
+        for (u32 i = 0; i < 6; ++i) { wr(&g, ms + 8 + 8 * i, (1 + rnd() % 3) | (rnd() % 20) << 8 | (rnd() % 8) << 16); wr(&g, ms + 12 + 8 * i, (rnd() % 200) << 16 | rnd() % 300); }
+    }
+    const u32 cam = rd(&g, 0x800BD098u);
+    if (rnd() & 1) { wr(&g, cam + 28, rnd() % 150); wr(&g, cam + 4, rnd() % 7); wr(&g, cam + 32, rnd() % 7); }
+    if (rnd() & 1) half(rd(&g, 0x800BCE5Cu) ? rd(&g, rd(&g, 0x800BCE5Cu)) + 78 : 0x800BCFF0u, rnd() % 200);
 }
 
 /* what the game itself remembers must not depend on how it draws: RAM but
@@ -65,6 +85,16 @@ static int ram_differs(const char *name, int picture)
     for (u32 k = 0; k < 2; ++k) { leave(rd(a, world + 24 + 4 * k), 4 * 4096); leave(rd(a, world + 32 + 4 * k), 0x1B800); }
     leave(world + 20, 4);
     leave(0x801F0000u, 0x10000);
+    /* the HUD's packet templates, two of each, and how many are in use (builds before its records) */
+    static const struct { u32 at, own, size; } hud[] = { { 0x800BD060u, 8, 0x424 }, { 0x800BD074u, 0x28, 0x9D4 }, { 0x800BCFA8u, 0x1C, 0x1080 }, { 0x800BCFB8u, 0x18, 0x1558 },
+                                                         { 0x800BCFC4u, 0x10, 0x278 }, { 0x800BCFE0u, 0x14, 0x1450 }, { 0x800BCFECu, 8, 0x788 } };
+    for (u32 i = 0; i < 7; ++i) {
+        const u32 own = rd(a, hud[i].at);
+        leave(hud[i].at + 4, i ? 4 : 0);
+        leave(own + 8, hud[i].own - 8);
+        for (u32 k = 0; k < 2; ++k) leave(rd(a, own + 4 * k), hud[i].size);
+    }
+    leave(rd(a, 0x800BCFECu) + 264, 8); leave(0x800BCFE8u, 4);
     leave(0x800BD2B0u, 0x40); leave(0x800BE2D0u, 0x40);     /* the screen's own two tables: they lead to packets */
     for (u32 i = 0; i < RAM; i += 4) {
         const u32 x = rd(a, i), y = rd(b, i);

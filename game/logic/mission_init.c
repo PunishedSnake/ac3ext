@@ -202,7 +202,7 @@ u32 mission_init(void)
         rot_matrix_yxz_gte(ang, mat);
         apply_matrix_sv(mat, z, s3 + 0x72);
     }
-    hud_marks_templates();
+    messages_alloc();
     world_setup();
     {
         const u32 tbl = FRAME_AT(f, 0x48);
@@ -384,20 +384,11 @@ void mission_view_limits(u32 mission)
 }
 
 /* 8004C6EC */
-void hud_marks_templates(void)
+void messages_alloc(void)
 {
     
     GUEST_FRAME(f, 0x20);
     mem_w32(0x800BCFECu, mem_alloc(0x120));
-    for (u32 k = 0; k < 2; ++k) {
-        const u32 t = mem_alloc(0x788);
-        mem_w32(0x800BCFE8u, t);
-        mem_w32(mem_r32(0x800BCFECu) + 4 * k, t);
-        for (u32 i = 0; i < 32; ++i) pkt(t + 0x280 + 40 * i, 9, 0x2C);
-        for (u32 i = 0; i < 32; ++i) pkt(t + 20 * i, 4, 0x64);
-        mem_w8(t + 0x783, 1);
-        mem_w32(t + 0x784, 0xE1000656u);
-    }
     const u32 b = mem_r32(0x800BCFECu);
     for (u32 i = 0; i < 32; ++i) mem_w8(b + 8 + 8 * i, 0);
     mem_w32(b + 0x10C, 0);
@@ -420,12 +411,12 @@ void hud_setup(void)
     mem_w8(0x800C6D6Fu, 0);
     mem_w16(0x800C6D66u, 0);
     mem_w32(G_FAR_DIST, 3200);
-    target_box_templates();
-    gauge_blocks();
-    hud_gauge_templates();
-    hud_radar_templates();
-    hud_warning_templates();
-    hud_ladder_templates();
+    radar_blips_clear();
+    radar_center_reset();
+    radio_hold_reset();
+    subtitle_reset();
+    warning_reset();
+    prompt_reset();
 }
 
 /* 8007DA98 */

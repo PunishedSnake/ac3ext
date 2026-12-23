@@ -300,7 +300,7 @@ u32 loading_panel(u32 ot, u32 p)
         mem_w32(l + 0x24, ((u32)(v % 5)));
         if (mem_r32s(l + 0x20) < mem_r32s(l + 0x24)) mem_w32(l + 0x24, mem_r32(l + 0x20));
     }
-    if (!mem_r8(mem_r32(G_SCENE) + 0x39E)) p = gauges_build(mem_r32(K_LOAD_SCREEN) + 0xC, ot, p);
+    if (!mem_r8(mem_r32(G_SCENE) + 0x39E)) p = gauges_draw(mem_r32(K_LOAD_SCREEN) + 0xC, ot, p);
     s32 a = ((s32)(((u32)(v)) << 12)) / 768;
     if (a > 0x1000) a = 0x1000;
     const s32 sv = ((s16)(mem_r16(G_SIN_COS + 2 * (((u32)(a)) & 0x3FFFu)))) >> 2;

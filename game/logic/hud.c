@@ -2,7 +2,7 @@
  * hud.c - translated from upstream AC3-decomp engine/sim/game/hud.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
-#include "logic/port.h"
+#include "logic/hud_draw.h"
 
 #define K_BLIPS (0x800C67A0u)
 
@@ -39,8 +39,6 @@
 #define K_WARNING (0x800C7180u)
 
 #define K_MESSAGES (0x800BCFECu)
-
-#define K_MESSAGE_PRIMS (0x800BCFE8u)
 
 #define K_FACE (0x800BCE88u)
 
@@ -482,86 +480,30 @@ static void alert_advance(u32 a, u32 t)
     }
 }
 
-/* 80041F88 */
+/* 80041F88: the alert at a (its kind's description: 800B1254, 16 bytes
+ * each): one or two words, a caption above or below, a box behind */
 u32 alert_blink(u32 a)
 {
-    
-    GUEST_FRAME(f, 32);
-    const u32 kKinds = 0x800B1254u, kGlyphs = 0x800B1424u;
-    const u32 kWarnBlocks = 0x800BCFC4u, kWarnPrims = 0x800BCFC8u;
-    const u32 ot = mem_r32(world_of() + 16);
     if (!mem_r8(a) || mem_r8(a + 1) == 255) return 0;
-    const u32 t = kKinds + 16 * mem_r8(a + 1);
+    const u32 t = 0x800B1254u + 16 * mem_r8(a + 1);
     alert_advance(a, t);
     const u32 caption = mem_r8(t) & 0xF0u, blink = mem_r8(t) & 0xFu;
-    if (blink == 1) {
-        if (!(mem_r16(a + 2) & 6u)) return mem_r8(a);
-    } else if (blink == 2 && !(mem_r16(a + 2) & 2u)) {
-        return mem_r8(a);
+    if (blink == 1 && !(mem_r16(a + 2) & 6u)) return mem_r8(a);
+    if (blink == 2 && !(mem_r16(a + 2) & 2u)) return mem_r8(a);
+    static const u32 colour[3] = { 0x000080, 0x004080, 0x800000 };
+    const u32 rgb = mem_r8(t + 1) < 3 ? colour[mem_r8(t + 1)] : 0xFFFFFF, x = mem_r16(t + 4), y = mem_r16(t + 6), clut = 0x7F9B;
+    void word(u32 which, u32 dx) {
+        const u32 g = 0x800B1424u + 4 * which;
+        hud_sprite(0x505050, x + dx, y + 2u, mem_r8(g), mem_r8(g + 1), mem_r8(g + 2), mem_r8(g + 3), clut);
     }
-    void sprite_done(u32 p) {
-        ot_link(ot, p);
-        const u32 blocks = mem_r32(kWarnBlocks);
-        mem_w32(blocks + 8, mem_r32(blocks + 8) + 1);
-    }
-    void glyph(u32 p, u32 g_index, u32 dx) {
-        pkt_rgb(p, 80, 80, 80);
-        mem_w16(p + 14, 32667);
-        mem_w16(p + 8, mem_r16(t + 4) + dx);
-        const u32 g = kGlyphs + 4 * g_index;
-        mem_w16(p + 10, mem_r16(t + 6) + 2u);
-        mem_w8(p + 12, mem_r8(g));
-        mem_w8(p + 13, mem_r8(g + 1));
-        mem_w16(p + 16, mem_r8(g + 2));
-        mem_w16(p + 18, mem_r8(g + 3));
-        sprite_done(p);
-    }
-    void box_colour(u32 p) {
-        switch (mem_r8(t + 1)) {
-        case 0: pkt_rgb(p, 0x80, 0, 0); break;
-        case 1: pkt_rgb(p, 0x80, 0x40, 0); break;
-        case 2: pkt_rgb(p, 0, 0, 0x80); break;
-        default: pkt_rgb(p, 0xFF, 0xFF, 0xFF); break;
-        }
-    }
-    void mode(u32 q, u32 code) {
-        mem_w32(q + 4, code);
-        mem_w8(q + 3, 1);
-        ot_link(ot, q);
-        const u32 blocks = mem_r32(kWarnBlocks);
-        mem_w32(blocks + 12, mem_r32(blocks + 12) + 1);
-    }
-    u32 p = mem_r32(kWarnPrims) + 20 * mem_r32(mem_r32(kWarnBlocks) + 8) + 104;
-    glyph(p, mem_r8(t + 8), mem_r8(t + 9));
-    if (mem_r8(t + 10) != 255) {
-        p += 20;
-        glyph(p, mem_r8(t + 10), mem_r8(t + 11));
-    }
-    if (caption) {
-        p += 20;
-        box_colour(p);
-        mem_w16(p + 14, 32667);
-        mem_w16(p + 8, mem_r16(t + 4) + 28u);
-        mem_w16(p + 10, caption == 16 ? mem_r16(t + 6) - 10u : mem_r16(t + 6) + 10u);
-        mem_w8(p + 12, 28);
-        mem_w16(p + 16, 74);
-        mem_w8(p + 13, 0);
-        mem_w16(p + 18, 9);
-        sprite_done(p);
-    }
-    const u32 q = mem_r32(kWarnPrims) + 8 * mem_r32(mem_r32(kWarnBlocks) + 12) + 424;
-    mode(q, 0xE1000636u);
-    const u32 box = p + 20;
-    box_colour(box);
-    mem_w16(box + 14, 32667);
-    mem_w16(box + 8, mem_r16(t + 4));
-    mem_w8(box + 12, 0);
-    mem_w8(box + 13, 10);
-    mem_w16(box + 16, 132);
-    mem_w16(box + 18, 9);
-    mem_w16(box + 10, mem_r16(t + 6));
-    sprite_done(box);
-    mode(q + 8, 0xE1000616u);
+    const u32 run = gr_pos();
+    hud_page(0x616);
+    hud_sprite(rgb, x, y, 0, 10, 132, 9, clut);
+    hud_page(0x636);
+    if (caption) hud_sprite(rgb, x + 28u, caption == 16 ? y - 10u : y + 10u, 28, 0, 74, 9, clut);
+    if (mem_r8(t + 10) != 255) word(mem_r8(t + 10), mem_r8(t + 11));
+    word(mem_r8(t + 8), mem_r8(t + 9));
+    hud_put(run);
     return mem_r8(a);
 }
 
@@ -628,13 +570,11 @@ void hud_warnings(u32 hud)
 {
     
     GUEST_FRAME(f, 24);
-    hud_warn_begin();
     const u32 sub = mem_r32(world_of() + 4);
     if ((sub & 4u) && !paused()) warning_select(hud);
     if (mem_r32(world_of() + 4) & 0x2C00u) prompt_blink();
-    radio_hold_draw(mem_r16s(K_HOLD + 2));
     subtitle_panel_draw();
-    hud_warn_link();
+    radio_hold_draw(mem_r16s(K_HOLD + 2));
 }
 
 /* 8003D08C */
@@ -796,25 +736,43 @@ void radar_missile_marks(void)
     }
 }
 
+/* 8003F284 */
+void radar_blips_clear(void)
+{
+    
+    for (u32 i = 0; i < 64; ++i) {
+        const u32 p = mem_r32(0x800C67A0u + 4 * i);
+        if (!p) continue;
+        mem_w8(p, 0);
+        mem_w8(p + 1, 0);
+        mem_w16(p + 6, 0);
+        mem_w16(p + 8, 0);
+        mem_w16(p + 10, 0);
+    }
+}
+
+/* 800409AC */
+void radar_center_reset(void)
+{
+    
+    mem_w16(0x800BCECCu, 0xA0);
+    mem_w16(0x800BCECEu, 0x78);
+    mem_w8(0x800BCEC8u, 0);
+    mem_w8(0x800BCEC9u, 0);
+    mem_w16(0x800BCECAu, 0x40);
+}
+
 /* 8003C5B0 */
 void radar_update(u32 hud)
 {
-    
-    GUEST_FRAME(f, 24);
-    radar_begin();
     radar_center(hud);
     radar_mark_ranges();
     radar_zoom();
-    radar_frame_draw();
-    radar_ground_draw();
-    radar_marks_place();
-    radar_marks_draw();
-    radar_link();
+    radar_marks();
+    if (mem_r32s(K_RADAR_RANGE) <= 0x8000) radar_missile_marks();
+    radar_draw();
     const u32 sc = scene_of();
-    if (!mem_r8(sc + 2394) && (mem_r32(sc + 296) & 0x8000u)) {
-        map_draw();
-        map_link();
-    }
+    if (!mem_r8(sc + 2394) && (mem_r32(sc + 296) & 0x8000u)) map_draw();
 }
 
 /* 80033814 */
@@ -862,105 +820,13 @@ void hud_cockpit(void)
     hud_draw(hud, 0);
 }
 
-/* 8004CA28 */
-void messages_update(void)
-{
-    
-    u32 active = 0;
-    const u32 clut = mem_r16(mem_r32(K_MESSAGES) + 280) + 32600u;
-    for (s32 i = 0; i < mem_r32s(mem_r32(K_MESSAGES) + 272); ++i) {
-        const u32 ms = mem_r32(K_MESSAGES);
-        const u32 e = ms + 8 + 8 * ((u32)(i));
-        const u32 st = mem_r8(e);
-        if (!st) continue;
-        const u32 glyph = 0x800B1914u + 4 * mem_r8(e + 1);
-        const bool run = !paused();
-    void quad(u32 q, u32 x, u32 y, u32 w, u32 h) {
-            mem_w16(q + 10, y);
-            mem_w16(q + 18, y);
-            mem_w16(q + 8, x);
-            mem_w16(q + 16, x + w);
-            mem_w16(q + 24, x);
-            mem_w16(q + 26, y + h);
-            mem_w16(q + 32, x + w);
-            mem_w16(q + 34, y + h);
-            mem_w8(q + 7, mem_r8(q + 7) | 2u);
-            mem_w8(q + 12, mem_r8(glyph));
-            mem_w8(q + 13, mem_r8(glyph + 1));
-            mem_w8(q + 20, mem_r8(glyph) + mem_r8(glyph + 2));
-            mem_w8(q + 21, mem_r8(glyph + 1));
-            mem_w8(q + 28, mem_r8(glyph));
-            mem_w8(q + 29, mem_r8(glyph + 1) + mem_r8(glyph + 3));
-            mem_w8(q + 36, mem_r8(glyph) + mem_r8(glyph + 2));
-            mem_w8(q + 37, mem_r8(glyph + 1) + mem_r8(glyph + 3));
-            mem_w16(q + 14, clut);
-            mem_w16(q + 22, 86);
-        }
-        if (st == 1) {
-            const u32 p = mem_r32(K_MESSAGE_PRIMS) + 20 * mem_r32(ms + 268);
-            pkt_rgb(p, 0x80, 0x80, 0x80);
-            mem_w8(p + 7, mem_r8(p + 7) | 2u);
-            mem_w16(p + 8, mem_r16(e + 4));
-            mem_w16(p + 10, mem_r16(e + 6));
-            mem_w8(p + 12, mem_r8(glyph));
-            mem_w16(p + 14, clut);
-            mem_w8(p + 13, mem_r8(glyph + 1));
-            mem_w16(p + 16, mem_r8(glyph + 2));
-            mem_w16(p + 18, mem_r8(glyph + 3));
-            const u32 ms1 = mem_r32(K_MESSAGES);
-            mem_w32(ms1 + 268, mem_r32(ms1 + 268) + 1);
-            if (run) mem_w16(e + 2, mem_r16(e + 2) + 1u);
-            if (!(mem_r16s(e + 2) < mem_r32s(mem_r32(K_MESSAGES) + 276))) {
-                mem_w8(e, 3);
-                mem_w16(e + 2, 0);
-            }
-        } else if (st == 2) {
-            const u32 q = mem_r32(K_MESSAGE_PRIMS) + 40 * mem_r32(ms + 264) + 640;
-            quad(q, mem_r16(e + 4), mem_r16(e + 6), mem_r8(glyph + 2), mem_r8(glyph + 3));
-            const u32 level = 32u * mem_r16(e + 2);
-            pkt_rgb(q, level, level, level);
-            const u32 ms1 = mem_r32(K_MESSAGES);
-            mem_w32(ms1 + 264, mem_r32(ms1 + 264) + 1);
-            if (run) mem_w16(e + 2, mem_r16(e + 2) + 1u);
-            if (!(mem_r16s(e + 2) < 8)) {
-                mem_w8(e, 1);
-                mem_w16(e + 2, 0);
-            }
-        } else if (st == 3) {
-            const u32 sh = mem_r16(e + 2) & 31u;
-            const s32 full_w = mem_r8(glyph + 2), full_h = mem_r8(glyph + 3);
-            const s32 wv = full_w >> sh, hv = full_h >> sh;
-            const s32 x = mem_r16s(e + 4) + ((full_w - wv) >> 1);
-            const s32 y = mem_r16s(e + 6) + ((full_h - hv) >> 1);
-            const u32 q = mem_r32(K_MESSAGE_PRIMS) + 40 * mem_r32(ms + 264) + 640;
-            pkt_rgb(q, 0x80, 0x80, 0x80);
-            quad(q, ((u32)(x)), ((u32)(y)), ((u32)(wv)), ((u32)(hv)));
-            const u32 ms1 = mem_r32(K_MESSAGES);
-            mem_w32(ms1 + 264, mem_r32(ms1 + 264) + 1);
-            if (run) mem_w16(e + 2, mem_r16(e + 2) + 1u);
-            if (!wv && !hv) {
-                mem_w8(e, 0);
-                mem_w16(e + 2, 0);
-            }
-        }
-        if (mem_r8(e)) ++active;
-    }
-    if (!active) {
-        const u32 ms = mem_r32(K_MESSAGES);
-        mem_w32(ms + 272, 0);
-        mem_w32(ms + 284, 255);
-    }
-}
-
 /* 8004C998 */
 void messages_frame(void)
 {
     
     GUEST_FRAME(f, 24);
     if (mem_r32(world_of() + 4) & 0x2C0Eu) {
-        messages_begin();
         messages_update();
-        if (!paused()) messages_link();
     } else if (mem_r32(mem_r32(K_MESSAGES) + 284) != 255) {
         message_reset();
     }

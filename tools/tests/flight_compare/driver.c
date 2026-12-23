@@ -245,7 +245,7 @@ static void draw_packet(u32 a, u32 n)
             u32 c = w[i++] & 0xFFFFFF, xy = w[i++];
             do {
                 if ((op & 8) && (w[i] & 0xF000F000u) == 0x50005000u) { ++i; break; }
-                r.kind = GR_LINE; r.line.op = (u8)(op & ~8u);
+                r.kind = GR_LINE; r.line.op = (u8)(op & ~12u);   /* (its texture bit means nothing) */
                 r.line.rgb[0] = c; r.line.xy[0] = xy;
                 if (op & 0x10) c = w[i++] & 0xFFFFFF;
                 xy = w[i++];

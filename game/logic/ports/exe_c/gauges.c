@@ -10,8 +10,6 @@
 
 #define K_GAUGE_COLORS (0x800C6D68u)
 
-#define K_GAUGE_BUFFERS (0x800BD060u)
-
 #define K_ALTITUDE_ORIGIN (0x800BCEB0u)
 
 /* 8005E31C */
@@ -44,5 +42,5 @@ void gauges_args(u32 hud)
     mem_w8(instruments + 33, green);
     mem_w32(instruments + 24, dimmedBars);
     mem_w8(instruments + 34, blue);
-    gauges_draw(instruments, mem_r32(mem_r32(G_WORLD) + 16), mem_r32(mem_r32(K_GAUGE_BUFFERS) + 4 * mem_r32(mem_r32(G_SCENE) + 4)));
+    gauges_draw(instruments, mem_r32(mem_r32(G_WORLD) + 16), 0);
 }

@@ -8,9 +8,9 @@ working tree as two host libraries, runs both on from the same RAM images
 with the same buttons, and compares every primitive of every picture in
 order: its words, the drawing state it meets, the sub-pixel fractions and
 depths the renderer finds for its corners (tools/tests/flight_compare/
-driver.c). The working tree is run three ways: through the picture's draw
-list, through guest RAM (native_batch +16384), and without the native build's
-projection. --fuzz: the same with random skies, weather and effects, which no
+driver.c). The working tree is run three ways: as it flies, with terrain and
+models on the renderer's own paths (not compared), and without the native
+build's projection. --fuzz: the same with random skies, weather and effects, which no
 one mission has together. --units: each effect's producer called on random
 state, both ways.
 
@@ -107,14 +107,14 @@ def main():
 
         # (LIST, NATIVE, FAST: driver.c)
         ways = (("draw list", ["1", "0", "1"]), ("draw list, terrain and models native", ["1", "1", "1"]),
-                ("guest RAM", ["0", "0", "1"]), ("draw list, the PS1's projection", ["1", "0", "0"]))
+                ("draw list, the PS1's projection", ["1", "0", "0"]))
         for title, flags in ways:
             run(title, "pictures", flags, args.pictures, 1, images)
         for n in range(args.fuzz):
             title, flags = ways[n % len(ways)]
             run(f"{title}, environment {n + 1}", "pictures", flags, args.pictures, n + 2, images, FUZZ="1")
         if args.units:
-            for title, flags in (ways[0], ways[2]):
+            for title, flags in ways[:1]:
                 run(f"{title}, effects one by one", "units", flags, args.units, 1, images[:1])
     sys.exit(1 if failed else 0)
 
