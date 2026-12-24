@@ -628,8 +628,9 @@ the choice was another one (SHORT RANGE, GROUND, M.I.R.V., bombs, the laser),
 that as its special weapon. Select changes between the two whatever the target
 is; a mission begins with missiles. Each has its own launchers, so one can be
 fired while the other reloads; both use the aircraft's one store, the count on
-the MSSL gauge. The name stands over that gauge while the special weapon is
-chosen. Mission 22's device for its one target goes before either.
+the MSSL gauge. Its name, as on its card in the hangar (O.S.L., PLASMA BEAM,
+ANTI-NANOBITE BOMB ...), stands in the free strip between the altitude and
+that panel while the special weapon is chosen. Mission 22's device for its one target goes before either.
 
 **Missile camera** (`logic/missile_cam.c`). The series has it since Ace Combat
 04: hold the fire button after a launch. Here the view goes to the missile,
