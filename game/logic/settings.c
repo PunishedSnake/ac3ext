@@ -67,6 +67,7 @@ const SettingInfo k_settings[SETTING_COUNT] = {
     [SET_CONTROLS]      = { "CONTROL TYPE",  "controls",      PAGE_HIDDEN,  2, 0, k_controls, 0 },   /* (main_loop.c, input_map; ports/o2_a/metadata_pages.c) */
     [SET_HIGH_G]        = { "HIGH-G TURN",   "high_g",        PAGE_CONTROL, 3, 1, k_high_g, 0 },     /* (flight.c, both layouts) */
     [SET_MISSILE_CAM]   = { "MISSILE CAMERA", "missile_camera", PAGE_CONTROL, 2, 1, k_off_on, 0 },   /* (missile_cam.c) */
+    [SET_SPECIAL_WEAPONS] = { "SPECIAL WEAPONS", "special_weapons", PAGE_CONTROL, 2, 1, k_off_on, 0 },   /* (special_weapons.c) */
     [SET_AUTOLEVEL]     = { "AUTOPILOT",     "autolevel",     PAGE_CONTROL, 2, 1, k_off_on, 0 },   /* (logic/flight.c, player_controls) */
     [SET_PRESSURE]      = { "PRESSURE THROTTLE", "pressure",  PAGE_CONTROL, 2, 1, k_off_on, 0 },
     [SET_STICK]         = { "STICK RESPONSE", "stick",        PAGE_CONTROL, 4, 0, k_stick, 0 },      /* (main_loop.c; the menu draws the curve) */

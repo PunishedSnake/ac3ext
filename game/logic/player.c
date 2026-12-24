@@ -1040,15 +1040,9 @@ void player_post(u32 mask)
     const u32 sc = mem_r32(G_SCENE);
     s32 gun = mem_r8(sc + 937), special, stock;
     u32 racks;
-    if (lockable) {
-        special = mem_r8(sc + 939);
-        stock = mem_r16s(fp + 126);
-        racks = P() + 100;
-    } else {
-        special = mem_r8(sc + 938);
-        stock = mem_r16s(fp + 124);
-        racks = P() + 88;
-    }
+    special = (s32)special_weapon(lockable);
+    stock = mem_r16s(fp + (lockable ? 126 : 124));
+    racks = P() + ((special_aboard() ? special_chosen() : lockable) ? 100 : 88);
     
     const s32 ov = special_weapon_override();
     if (ov >= 0) special = ov;

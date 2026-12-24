@@ -638,6 +638,7 @@ void player_start(void)
 {
     
     GUEST_FRAME(f, 0x30);
+    special_reset();
     const u32 src = mem_r32(mem_r32(G_SLOT_RECORDS) + 12);
     const u32 a = FRAME_AT(f, 0x10);
     for (u32 k = 0; k < 24; k += 4) mem_w32(a + k, mem_r32(src + 4 + k));
