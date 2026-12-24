@@ -28,7 +28,8 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 
 
-def build(out):
+def build(out, other=()):
+    """other: a part's other source, or None for none"""
     sdk = Path(os.environ.get("PS2SDK", ""))
     shim = out / "shim"
     shim.mkdir()
@@ -54,8 +55,11 @@ def build(out):
         "stubs": ["-Igame/platform/ps2", *game],
         "vif": [],
     }
+    source = {name: name for name in parts}
+    source.update(other)
+    parts = {name: flags for name, flags in parts.items() if source[name]}
     for name, flags in parts.items():
-        subprocess.run([*common, *flags, "-c", str(HERE / f"{name}.c"), "-o", str(out / f"{name}.o")], cwd=ROOT, check=True)
+        subprocess.run([*common, *flags, "-c", str(HERE / f"{source[name]}.c"), "-o", str(out / f"{name}.o")], cwd=ROOT, check=True)
     exe = out / "scene"
     subprocess.run(["gcc", "-no-pie", "-o", str(exe), *[str(out / f"{n}.o") for n in parts], "-lm"], check=True)
     return exe

@@ -401,6 +401,9 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
             const uint32_t mk = (key[m] & 0x7FFF3FFFu) | (uint32_t)(op[m] & 3) << 14;
             const __typeof__(s_vuf_kept[0]) *k = &s_vuf_kept[at[m] = (uint8_t)vuf_keep_at(mk)];
             if (k->key != mk || k->stamp != s_vuf_stamp) continue;
+            /* Taken out here: one of this batch that is looked up below may
+             * get this place (a wall had its neighbour's page for a picture). */
+            mip[m] = k->mip; tex1[m] = k->tex1; tex0[m] = k->tex0;
             known |= 1u << m;
             pinned_slots |= k->pins;
         }
@@ -432,7 +435,6 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
         const int semi = (op[m] & 2) != 0, raw = op[m] & 1;
         __typeof__(s_vuf_kept[0]) *const k = &s_vuf_kept[at[m]];
         if (known & (1u << m)) {
-            mip[m] = k->mip; tex1[m] = k->tex1; tex0[m] = k->tex0;
             if (r->tp_depth < 2) tex0[m] |= (uint64_t)clut_ref(r->clut_x, r->clut_y, r->tp_depth == 0 ? 16 : 256, &texclut[m]) << 37;
             else texclut[m] = s_texclut == ~0ull ? GS_SET_TEXCLUT(4, 0, 0) : s_texclut;
             goto registers;

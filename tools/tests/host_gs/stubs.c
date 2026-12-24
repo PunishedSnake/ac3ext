@@ -79,3 +79,14 @@ NOTHING(storage_read_only) NOTHING(card_store_read_settings) NOTHING(card_store_
 NOTHING(display_begin_world) NOTHING(display_far_list) NOTHING(display_far_mesh) NOTHING(display_far_range) NOTHING(display_far_written)
 NOTHING(display_retire_geometry) NOTHING(far_mesh) NOTHING(tv_level) NOTHING(tv_quad) NOTHING(tv_tile) NOTHING(tv_tile_pos)
 #endif
+/* PHOTO MODE is never on here (its own test: ../jpeg.c); a flight has the
+ * game's g_photo */
+#include "game/logic/photo.h"
+__attribute__((weak)) PhotoLook g_photo;
+void *jpeg_begin(int w, int h, int q) { return NULL; }
+void jpeg_rows(void *j, const uint8_t *rgb, int stride, int rows) {}
+uint8_t *jpeg_end(void *j, uint32_t *size) { return NULL; }
+int photo_store(const uint8_t *data, uint32_t size, int *where) { return -1; }
+#ifdef HOST_FLIGHT
+void photo_storage_ready(void) {}
+#endif
