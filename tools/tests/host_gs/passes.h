@@ -128,7 +128,13 @@ static void gif_qword(const uint64_t *q)
         if (s_gif.flg == 2) image_start(s_gif.loop);
         return;
     }
-    if (s_gif.flg == 1) { puts("REGLIST"); exit(2); }
+    if (s_gif.flg == 1) {                               /* REGLIST: two registers a quadword, the last one's other half unused */
+        for (uint32_t k = 0; k < 2 && s_gif.loop; ++k) {
+            gs_write(s_gif.regs >> 4 * s_gif.reg & 15, q[k]);
+            if (++s_gif.reg == s_gif.nreg) { s_gif.reg = 0; --s_gif.loop; }
+        }
+        return;
+    }
     const uint32_t reg = s_gif.regs >> 4 * s_gif.reg & 15;
     if (reg == 0x0E) gs_write((uint32_t)q[1] & 0xFF, q[0]);
     else if (reg == 4 || reg == 5) gs_write(reg, (q[0] & 0xFFFF) | (q[0] >> 32 & 0xFFFF) << 16 | (q[1] & 0xFFFFFFFF) << 32);
