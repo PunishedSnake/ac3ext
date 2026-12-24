@@ -116,6 +116,37 @@ void gsb_poly(RasterState *rs, const GsPoly *pr)
     }
     const int rep = tex && tex_bind(rs, &p, iu, iv, n, &ru);
     if (rep) for (int i = 0; i < n; i++) vu[i] = (vu[i] - ru.u0) * ru.scale, vv[i] = (vv[i] - ru.v0) * ru.scale;
+    if (past_reach(minx, miny, maxx, maxy)) {           /* (seldom: its triangles, cut) */
+        const float to_u = rep ? 1.0f / (float)(1 << ru.tw_log) : 1.0f / 256.0f, to_v = rep ? 1.0f / (float)(1 << ru.th_log) : 1.0f / 256.0f;
+        const uint64_t fan = prim_bits(5, &p);
+        for (int t = 0; t < n - 2; ++t) {
+            CutCorner c[CUT_CORNERS];
+            for (int k = 0; k < 3; ++k) {
+                const int i = t + k;
+                uint32_t r = (g ? col[i] : col[0]) & 0xFF, gg = ((g ? col[i] : col[0]) >> 8) & 0xFF, b = ((g ? col[i] : col[0]) >> 16) & 0xFF;
+                if (p.raw) r = gg = b = 0x80;
+                dp_tint(&r, &gg, &b, DP_GPU, tex);
+                const float one = persp ? 1.0f / (float)pr->z[i] : 1.0f;
+                c[k] = (CutCorner){ { (float)txx_far(sqx(((vx[i] + 1024) << 4) + fx[i])), (float)txy_far(((vy[i] + 1024) << 4) + fy[i]) },
+                                    { (float)r, (float)gg, (float)b }, tex ? (float)vu[i] * one : 0, tex ? (float)vv[i] * one : 0, one,
+                                    zmode && !zentry && pr->z[i] ? 1.0f / (float)pr->z[i] : 0 };
+            }
+            const int left = triangle_cut(c);
+            if (left < 3) continue;
+            ad(GS_REG_PRIM, persp ? fan & ~(1ull << 8) : fan);
+            for (int i = 0; i < left; ++i) {
+                ad(GS_REG_RGBAQ, GS_SET_RGBAQ((int)c[i].rgb[0], (int)c[i].rgb[1], (int)c[i].rgb[2], tex ? 0x80 : 0, persp ? fbits(c[i].q) : 0));
+                if (persp) ad(GS_REG_ST, GS_SET_ST(fbits(c[i].u * to_u), fbits(c[i].v * to_v)));
+                else if (tex) {
+                    const int cu = (int)(c[i].u * 16), cv = (int)(c[i].v * 16);
+                    ad(GS_REG_UV, s_fb_t >= 0 ? GS_SET_UV(fb_u(cu), fb_v(cv)) : GS_SET_UV(cu, cv));
+                }
+                const uint32_t zv = zentry ? entry_zval() : zmode && c[i].depth > 0 ? zval_sz(1.0f / c[i].depth * k_zshift[pr->zs & 15]) : 0;
+                ad(GS_REG_XYZ2, GS_SET_XYZ((int)c[i].at[0], (int)c[i].at[1], zv));
+            }
+        }
+        return;
+    }
     qword *q = ad_reserve(1 + n * (tex ? 3 : 2));
     const uint64_t prim = prim_bits(quad ? 4 : 3, &p);
     AD_PUT(q, GS_REG_PRIM, persp ? prim & ~(1ull << 8) : prim);   /* quad = strip 0-1-2, 1-2-3 */
@@ -146,10 +177,12 @@ void gsb_poly(RasterState *rs, const GsPoly *pr)
  * a hundred a picture that share one page and palette. Drawn as gsb_poly
  * draws the same quad, without asking again what the record says. */
 static struct { uint32_t epoch, key; uint8_t op, valid; RasterState rs; } s_wq;
+#define AC3_LEAST4(at) ({ int m_ = (at)[0]; for (int k_ = 1; k_ < 4; ++k_) if ((at)[k_] < m_) m_ = (at)[k_]; m_ >> 4; })
 uint32_t g_world_quads, g_world_quad_setups;
 void gsb_world_quad(RasterState *env, const GsWorldQuad *q)
 {
-    if (s_img_slots || s_rep_slots) {   /* (an image or a replacement a quad) */
+    const int left = AC3_LEAST4(q->x), top = AC3_LEAST4(q->y);      /* (whole pixels, rounded down) */
+    if (s_img_slots || s_rep_slots || past_reach(left + env->off_x, top + env->off_y, left + env->off_x, top + env->off_y)) {   /* (an image or a replacement a quad; one to be cut) */
         GsPoly general;
         RasterState rs = *env;
         gs_world_quad_poly(q, &general);

@@ -150,6 +150,27 @@ static inline int nlast_env_same(const RasterState *rs)
  * the corners stand on the centres, as the terrain's programs have it. Not
  * without the filter: there the PS1's own rounding is wanted. */
 int g_half_texel = 1;
+/* one of them with a corner the GS does not count to, as a polygon of its own */
+static void native_far_corner(const RasterState *env, const NativePoly *np, int g, int tex, int n)
+{
+    const uint32_t *w = np->w;
+    RasterState rs = *env;
+    GsPoly q = { .op = (uint8_t)(w[0] >> 24), .n = (uint8_t)n, .notes = NOTE_FRACTIONS | NOTE_DEPTHS, .zs = np->zs };
+    for (int i = 0; i < n; ++i) {
+        q.rgb[i] = (g || !i ? *w++ : q.rgb[0]) & 0xFFFFFF;
+        q.xy[i] = *w++;
+        if (tex) {
+            q.uv[i] = (uint16_t)*w;
+            if (i == 0) q.clut = (uint16_t)(*w >> 16);
+            if (i == 1) q.tpage = (uint16_t)(*w >> 16);
+            ++w;
+        }
+        q.frac[i] = (np->fvalid >> i) & 1 ? np->frac[i] : 0;
+        q.z[i] = np->vz[i];
+        if (!q.z[i]) q.notes &= (uint8_t)~NOTE_DEPTHS;
+    }
+    gsb_poly(&rs, &q);
+}
 static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const NativePoly **list, int count, uint8_t *done)
 {
     const float half = g_half_texel && (s_tex1_base >> 5 & 1) && s_tex1_base != ~0ull ? 0.5f : 0.0f;
@@ -186,6 +207,13 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
         }
         if (maxx - minx > 1023 || maxy - miny > 511) continue;
         if (maxx < rs->clip_x0 || minx > rs->clip_x1 + 1 || maxy < rs->clip_y0 || miny > rs->clip_y1 + 1) continue;
+        if (past_reach(minx, miny, maxx, maxy)) {      /* (seldom: gsb_poly cuts it) */
+            native_far_corner(rs, np, g, tex, n);
+            done[np - pool] = 1;
+            have_state = follows = 0;
+            s_nlast.valid = 0;
+            continue;
+        }
 #ifdef AC3_NATIVE_PS2
         hw_stats.native_drawn++;
 #endif

@@ -1459,11 +1459,9 @@ u32 o2_voice_amplitude(void);
 u32 o2_voice_control(u32 action, u32 index);
 u32 o2_voice_samples(u32 channel);
 void o2_voice_script(u32 s);
-void o2x_box(s32 x, s32 y, s32 w, s32 h, u32 border, u32 fill);
-void o2x_options_buttons(void);
-void o2x_page_title(const char *title), o2x_page_frame(void);
+void o2x_list_open(bool last);           /* GAME CONFIG past its last entry (engine_pages.c) */
 void o2x_free_flight_ask(void), o2x_free_flight_page(bool opened);
-bool o2x_free_flight_label(u32 table, s32 x, u32 at);
+bool o2x_free_flight_label(s32 x, u32 at);
 bool o2x_free_flight_asked(void);
 void msn_mark_target(u32 k, bool on);
 /* pause_pages.c: rows under the pause menu's own five */
@@ -1472,22 +1470,19 @@ u32  pause_rows(void);                        /* (none in the host's comparisons
 extern int g_pause_page;
 const char *pause_row_name(u32 row);
 void pause_page_open(u32 row), pause_page_step(void);
-u32  pause_page_draw(u32 ot, u32 p), pause_list(u32 ot, u32 p, const char *title, u32 n, u32 at, const char *(*name)(u32), const char *(*value)(u32));
+u32  pause_word(u32 ot, u32 p, u32 x, u32 y, u32 level, const char *word), pause_line(u32 ot, u32 p, u32 x, u32 y, const char *text, bool chosen);
+u32  pause_panel(u32 ot, u32 p, u32 x, u32 y, u32 w, u32 rows, u32 at);
+u32  pause_page_draw(u32 ot, u32 p), pause_list(u32 ot, u32 p, u32 n, u32 at, const char *(*name)(u32), const char *(*value)(u32));
 void photo_open(void), photo_close(void), photo_put_back(void), photo_look(u32 v);
 bool photo_is_open(void), photo_step(u32 repeat);
 u32  photo_draw(u32 ot, u32 p);
-void o2x_mission_list(u32 tab), o2x_mission_title(void);
+void o2x_mission_list(u32 tab), o2x_mission_picture(u32 mission, u32 row);
 u32  o2x_mission_tab(u32 mission), o2x_mission_tabs_open(void);
 bool o2x_mission_always(u32 mission), o2x_mission_tabs_step(void);
 void o2x_control_open(void), o2x_control_keep(void), o2x_control_draw(bool analog, bool focus);
 u32  o2x_control_step(u32 now, s32 by, bool analog);
 bool o2x_control_modern(bool analog);
 void o2x_page_tick(void);
-void o2x_rect(s32 x, s32 y, s32 w, s32 h, u32 rgb);
-s32  o2x_letters(u32 table, s32 x, s32 y, const char *word, s32 dot);
-#define O2X_BLACK 0xFF000000u    /* o2x_text's rgb for black letters (0 is the font's darkest grey) */
-void o2x_text(s32 x, s32 y, const char* s, u32 rgb, u32 font, s32 scale);
-s32 o2x_text_width(const char* s, u32 font);
 u32 o3_block_reset(u32 b);
 u32 o3_credits(u32 t, u32 ot, u32 pk);
 u32 o3_credits_setup(u32 t);
@@ -2190,6 +2185,7 @@ u32 terrain_triangle(u32 a, u32 b, u32 c, u32 work);
 s32 text_field(u32 out, u32 text, u32 flags, u32 sign, s32 width, s32 precision, s32 len);
 u32 text_format(u32 fmt, u32 args, u32 out);
 u32 text_chars(u32 ot, u32 p, u32 x, u32 y, u32 color, const char *text);
+u32 text_chars_onto(u32 ot, u32 p, u32 x, u32 y, u32 color, const char *text, u32 onto);
 u32 text_line(u32 ot, u32 p, u32 x, u32 y, u32 color, u32 str);
 u32 text_put(u32 c, u32 out);
 void tick_record(void);

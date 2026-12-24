@@ -195,8 +195,10 @@ u32 hud_draw(u32 hud, u32 inheritedColor)
     GUEST_FRAME(frame, 24);
     hud_colors(hud);
     if (photo_is_open()) return 0;
-    if (g_missile_cam) {        /* the picture is a missile's: no sights, but what the pilot must know */
-        hud_warnings(hud); radar_update(hud); gauges_args(hud);
+    if (g_missile_cam) {        /* the picture is a missile's, without a HUD, as the series has it; what counts on in it counts on */
+        g_hud_hidden = true;
+        hud_warnings(hud); radar_update(hud);
+        g_hud_hidden = false;
         return 0;
     }
     hud_name_tag(); hud_warnings(hud); radar_update(hud);

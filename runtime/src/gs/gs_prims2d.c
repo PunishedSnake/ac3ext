@@ -93,6 +93,19 @@ void gsb_line(RasterState *rs, uint32_t c0, uint32_t xy0, uint32_t c1, uint32_t 
     const int zm = 0;
     const uint32_t zv = zm ? entry_zval() : 0;
     z_apply(zm);
+    if (past_reach(x0 < x1 ? x0 : x1, y0 < y1 ? y0 : y1, x0 > x1 ? x0 : x1, y0 > y1 ? y0 : y1)) {
+        const uint32_t last = gouraud ? c1 : c0;
+        float at[2][2] = { { (float)txx_far(sqx((x0 + 1024) << 4)), (float)txy_far((y0 + 1024) << 4) }, { (float)txx_far(sqx((x1 + 1024) << 4)), (float)txy_far((y1 + 1024) << 4) } };
+        float rgb[2][3];
+        for (int k = 0; k < 3; ++k) { rgb[0][k] = (float)(c0 >> 8 * k & 0xFF); rgb[1][k] = (float)(last >> 8 * k & 0xFF); }
+        if (!line_cut(at, rgb)) return;
+        ad(GS_REG_PRIM, prim_bits(1, &p));
+        for (int end = 0; end < 2; ++end) {
+            ad(GS_REG_RGBAQ, GS_SET_RGBAQ((int)rgb[end][0], (int)rgb[end][1], (int)rgb[end][2], 0, 0));
+            ad(GS_REG_XYZ2, GS_SET_XYZ((int)at[end][0], (int)at[end][1], zv));
+        }
+        return;
+    }
     ad(GS_REG_PRIM, prim_bits(1, &p));
     ad(GS_REG_RGBAQ, GS_SET_RGBAQ(c0 & 0xFF, (c0 >> 8) & 0xFF, (c0 >> 16) & 0xFF, 0, 0));
     ad(GS_REG_XYZ2, GS_SET_XYZ(txx(sqx((x0 + 1024) << 4)), txy((y0 + 1024) << 4), zv));

@@ -53,6 +53,37 @@ static V3 trail_between(V3 from, V3 to, s32 t)
     return v3_short(v3(faded(from.x, to.x, t), faded(from.y, to.y, t), faded(from.z, to.z, t)));
 }
 
+static u32 rgb_between(u32 a, u32 b, s32 k)
+{
+    u32 out = 0;
+    for (u32 at = 0; at < 24; at += 8) {
+        const s32 from = (s32)(a >> at & 255u), to = (s32)(b >> at & 255u);
+        out |= (u32)(from + ((to - from) * k >> 12)) << at;
+    }
+    return out;
+}
+/* A piece of trail from a, b to c, d. The PS1 drew nothing that was more than
+ * 1023 pixels wide or 511 high, and the renderer keeps to that. So where a
+ * trail went close by the camera a piece of it was gone for a picture and
+ * back in the next: such a piece is put down as four. */
+static void trail_piece(const u32 rgb[4], Corner a, Corner b, Corner c, Corner d)
+{
+    const Corner at[4] = { a, b, c, d };
+    s32 low[2] = { 0x7FFF, 0x7FFF }, high[2] = { -0x7FFF, -0x7FFF };
+    for (u32 k = 0; k < 4; ++k) {
+        const s32 xy[2] = { (s16)at[k].xy, (s32)at[k].xy >> 16 };
+        for (u32 n = 0; n < 2; ++n) { low[n] = AC3_MIN(low[n], xy[n]); high[n] = AC3_MAX(high[n], xy[n]); }
+    }
+    const s32 pieces = high[0] - low[0] > 1023 || high[1] - low[1] > 511 ? 4 : 1;
+    for (s32 n = 0; n < pieces; ++n) {
+        const s32 k0 = 4096 * n / pieces, k1 = 4096 * (n + 1) / pieces;
+        GsPoly *q = dr_poly(0x3A000000u | rgb_between(rgb[0], rgb[2], k0));
+        dr_rgb4(q, rgb_between(rgb[1], rgb[3], k0), rgb_between(rgb[0], rgb[2], k1), rgb_between(rgb[1], rgb[3], k1));
+        dr_at4(q, NOTE_FRACTIONS | NOTE_DEPTHS, n ? corner_between(a, c, k0) : a, n ? corner_between(b, d, k0) : b,
+               n + 1 < pieces ? corner_between(a, c, k1) : c, n + 1 < pieces ? corner_between(b, d, k1) : d);
+    }
+}
+
 /* 8007C00C */
 u32 trails_draw_weapons(u32 ot, u32 packets)
 {
@@ -144,11 +175,8 @@ u32 trails_draw_weapons(u32 ot, u32 packets)
             if ((near & pair) != pair) {
                 dr_line(mem_r32(previous + 4) | 0x52000000u, mem_r32(previous + 8), mem_r32(next + 4), mem_r32(next + 8));
             } else {   /* three sheets around the middle line (the last first, as the PS1's links drew them) */
-                for (s32 side = 2; side >= 0; --side) {
-                    GsPoly *q = dr_poly(mem_r32(previous + 4) | 0x3A000000u);
-                    dr_rgb4(q, 0, mem_r32(next + 4), 0);
-                    dr_at4(q, NOTE_FRACTIONS | NOTE_DEPTHS, middle[i - 1], sheet[i - 1][side], middle[i], sheet[i][side]);
-                }
+                const u32 rgb[4] = { mem_r32(previous + 4) & 0xFFFFFFu, 0, mem_r32(next + 4) & 0xFFFFFFu, 0 };
+                for (s32 side = 2; side >= 0; --side) trail_piece(rgb, middle[i - 1], sheet[i - 1][side], middle[i], sheet[i][side]);
             }
             packets = dr_link(ot + ((u32)(depth >> 3)) * 4, run, packets);
         }
@@ -242,9 +270,8 @@ u32 trails_draw_aircraft(u32 ot, u32 packets)
             static const u8 from[4] = { 0, 1, 3, 4 };
             for (s32 ribbon = 3; ribbon >= 0; --ribbon) {
                 const u32 k = from[ribbon], outer = !(ribbon & 1);
-                GsPoly *q = dr_poly(0x3A000000u | (outer ? 0 : previousColor));
-                dr_rgb4(q, outer ? previousColor : 0, outer ? 0 : nextColor, outer ? nextColor : 0);
-                dr_at4(q, NOTE_FRACTIONS | NOTE_DEPTHS, a.at[k], a.at[k + 1], b.at[k], b.at[k + 1]);
+                const u32 rgb[4] = { outer ? 0 : previousColor, outer ? previousColor : 0, outer ? 0 : nextColor, outer ? nextColor : 0 };
+                trail_piece(rgb, a.at[k], a.at[k + 1], b.at[k], b.at[k + 1]);
             }
             packets = dr_link(bucket, run, packets);
         }
