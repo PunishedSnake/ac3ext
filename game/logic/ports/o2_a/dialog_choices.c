@@ -50,8 +50,6 @@ void o2_dialog_first_choice_apply(void)
         mem_w16(mem_r32(K_MENU) + 134, 0); mem_w8(current, 10);
         o2_group_set(2, 0); o2_group_set(0, 0);
     }
-    /* the Re-Sublimation settings buttons (engine_pages.c) open their pages */
-    if (g_settings_menu && (choice == 6 || choice == 7)) mem_w8(current, K_ENGINE_PAGE + choice - 6);
     o2_fade_set(1, 1, 0, 40);
     mem_w8(dialog() + 1, 0);
     o2_fade_set(2, 1, 0, 40); sound_play(90);
@@ -69,12 +67,11 @@ u32 o2_dialog_first_choice_input(void)
     bool moved = false;
     
     void move(u32 choice) { moved = true; mem_w8(dialog() + 4, choice); }
-    const bool more = g_settings_menu != 0;   /* the two settings buttons (engine_pages.c) */
     switch (mem_r8(dialog() + 4)) {
     case 0:
         if ((repeat() & 3) && !locked) move(2);
         if (repeat() & 8) move(1);
-        if (repeat() & 4) move(more ? 6 : 4);
+        if (repeat() & 4) move(4);
         break;
     case 1:
         if (repeat() & 3) move(3);
@@ -84,7 +81,7 @@ u32 o2_dialog_first_choice_input(void)
     case 2:
         if (repeat() & 3) move(0);
         if (repeat() & 8) move(3);
-        if (repeat() & 4) move(more ? 7 : 5);
+        if (repeat() & 4) move(5);
         break;
     case 3:
         if (repeat() & 3) move(1);
@@ -93,30 +90,19 @@ u32 o2_dialog_first_choice_input(void)
         break;
     case 4:
         o2_flag(0x3E, 0);
-        if (repeat() & 8) move(more ? 6 : 0);
+        if (repeat() & 8) move(0);
         if (repeat() & 4) move(1);
         break;
     case 5:
         o2_flag(0x3E, 0);
-        if (repeat() & 8) move(more ? 7 : locked ? 3 : 2);
-        if (repeat() & 4) move(3);
-        break;
-    case 6:
-        if (repeat() & 3) move(7);
-        if (repeat() & 8) move(0);
-        if (repeat() & 4) move(4);
-        break;
-    case 7:
-        if (repeat() & 3) move(6);
         if (repeat() & 8) move(locked ? 3 : 2);
-        if (repeat() & 4) move(5);
+        if (repeat() & 4) move(3);
         break;
     default: break;
     }
     if (mem_r8(dialog() + 4) - 4u >= 2u && (repeat() & 3) && moved) sound_play(0x3D);
     if ((repeat() & 0xC) && moved) sound_play(0x3D);
     o2_flag(5, mem_r8(dialog() + 4));
-    if (more) o2x_options_buttons();
     const u32 state = scene();
     const bool lower = mem_r8(dialog() + 4) - 4u < 2u;
     if ((mem_r32(state + K_PRESSED) & (lower ? 0x40u : 0x10u)) && !(mem_r32(state + K_HELD) & 0x2F)
@@ -182,6 +168,12 @@ void o2_options_choice_input(void)
 {
     
     GUEST_FRAME(frame, 32);
+    /* the list goes on past either end, with entries of our own (engine_pages.c) */
+    if (g_settings_menu && !(mem_r32(scene() + K_PRESSED) & 0x30) && ((mem_r32(scene() + K_REPEAT) & 3) == (mem_r8(dialog() + 6) == 3 ? 2u : mem_r8(dialog() + 6) == 0 ? 1u : 4u))) {
+        o2x_list_open(mem_r8(dialog() + 6) == 0);
+        sound_play(61);
+        return;
+    }
     if (mem_r32(scene() + K_REPEAT) & 2) {
         const u32 current = dialog(), choice = mem_r8(current + 6);
         mem_w8(current + 6, choice < 3 ? choice + 1 : 0); sound_play(61);

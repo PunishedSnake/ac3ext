@@ -4,9 +4,10 @@
  * The simulator's main menu has it on its third circle, which the original
  * leaves dark (o2_screens.c, menu_value). It opens the way Options does, on a
  * page of its own: which mission's map, which aircraft, what music, and off
- * (logic/free_flight.c). Back leads to the menu.
+ * (logic/free_flight.c). Back leads to the menu. The page is made like the
+ * game's own settings (menu_kit.c).
  */
-#include "logic/screen_draw.h"
+#include "logic/menu_kit.h"
 #include "logic/mission_names.h"
 
 #define K_DIALOG 0x80112DDCu
@@ -42,7 +43,10 @@ static int map_ok(int m) { return k_missions[m].path < PATHS && free_flight_miss
 void o2x_free_flight_page(bool opened)
 {
     const u32 d = mem_r32(K_DIALOG), scene = mem_r32(G_SCENE);
-    if (opened) { s_asked = false; s_row = ROW_MAP; sound_play(90); }
+    if (opened) {
+        s_asked = false; s_row = ROW_MAP; sound_play(90);
+        o2_group_set(0, 1); o2_group_set(2, 0);                     /* (the backdrop alone) */
+    }
     const u32 repeat = mem_r32(scene + 304), pressed = mem_r32(scene + 300), held = mem_r32(scene + 296);
     if (repeat & PAD_DOWN) { s_row = (s_row + 1) % ROWS; sound_play(61); }
     if (repeat & PAD_UP) { s_row = (s_row + ROWS - 1) % ROWS; sound_play(61); }
@@ -67,37 +71,49 @@ void o2x_free_flight_page(bool opened)
         return;
     }
 
+    if (!kit_ready(true)) return;
     static const char *const k_row[ROWS] = { "MAP", "AIRCRAFT", "MUSIC", "START" };
-    char value[ROWS][40];
+    char value[ROWS][40], more[ROWS][40] = { { 0 } };
     snprintf(value[ROW_MAP], sizeof value[0], "%s", k_missions[s_map].place);
+    snprintf(more[ROW_MAP], sizeof more[0], "%s", mission_title((u32)s_map));
     snprintf(value[ROW_AIRCRAFT], sizeof value[0], "%s  %s", k_aircraft[s_aircraft].model, k_aircraft[s_aircraft].name);
+    snprintf(more[ROW_AIRCRAFT], sizeof more[0], "%s", k_makers[k_aircraft[s_aircraft].maker]);
     if (s_music == FF_MUSIC_MISSION) snprintf(value[ROW_MUSIC], sizeof value[0], "OF THE MISSION");
     else snprintf(value[ROW_MUSIC], sizeof value[0], "TRACK %d", (int)s_music + 1);
     value[ROW_START][0] = 0;
-    o2x_page_title("FREE FLIGHT");
-    enum { LEFT = 28, RIGHT = 296, TOP = 252, STEP = 31 };
+    enum { TOP = 96, STEP = 74, HIGH = 52, NAME_X = 27, NAME_W = 74, X = 109, W = 133 };
     for (u32 k = 0; k < ROWS; ++k) {
         const s32 y = TOP + STEP * (s32)k;
         const bool on = k == s_row;
-        o2x_text(LEFT, y, k_row[k], on ? 0xF08818u : 0xFFFFFFu, 7, 1);
-        o2x_text(RIGHT - o2x_text_width(value[k], 7), y, value[k], on ? 0xF08818u : 0xC8C8C8u, 7, 1);
-        if (k == ROW_AIRCRAFT) o2x_text(RIGHT - o2x_text_width(k_makers[k_aircraft[s_aircraft].maker], 7), y + 12, k_makers[k_aircraft[s_aircraft].maker], 0x909090u, 7, 1);
-        if (k == ROW_MAP) o2x_text(RIGHT - o2x_text_width(mission_title((u32)s_map), 7), y + 12, mission_title((u32)s_map), 0x909090u, 7, 1);
-        if (on) o2x_rect(20, y - 4, 286, k <= ROW_AIRCRAFT ? 28 : 18, 0x603008u);
+        const u32 ring = on ? KIT_ORANGE : KIT_GREY, letters = on ? KIT_ORANGE : KIT_WHITE;
+        if (k == ROW_START) {
+            kit_text_in(NAME_X, X + W - NAME_X, y + 19, k_row[k], letters, KIT_SMALL);
+            kit_button(NAME_X, y, X + W - NAME_X, HIGH, ring);
+        } else {
+            kit_text_in(NAME_X, NAME_W, y + 19, k_row[k], letters, KIT_SMALL);
+            kit_button(NAME_X, y, NAME_W, HIGH, ring);
+            if (on) { kit_text(X + 8, y + 19, "<", KIT_ORANGE, KIT_SMALL); kit_text(X + W - 13, y + 19, ">", KIT_ORANGE, KIT_SMALL); }
+            kit_text_in(X + 15, W - 30, more[k][0] ? y + 12 : y + 19, value[k], letters, KIT_SMALL);
+            if (more[k][0]) kit_text_in(X + 15, W - 30, y + 27, more[k], 0x909090u, KIT_SMALL);
+            kit_button(X, y, W, HIGH, on ? KIT_ORANGE : KIT_WHITE);
+        }
+        kit_box(0, y + HIGH / 2 - 1, 263, 2, KIT_BLACK);
+        kit_frame(17, y - 8, 235, HIGH + 16, KIT_BLACK);
     }
-    o2x_page_frame();
+    static const char *const k_says[ROWS] = { "WHERE TO FLY", "WHAT TO FLY", "WHAT TO HEAR", "TAKE OFF" };
+    kit_page(k_says[s_row], "FREE FLIGHT", (s32)(held & 3u));
 }
 
 /* The simulator's third circle and the menu's title over it, in place of the
  * campaign's pictures at that place (o2_screens.c). */
-bool o2x_free_flight_label(u32 table, s32 x, u32 at)
+bool o2x_free_flight_label(s32 x, u32 at)
 {
     const u32 flags = mem_r32(G_SCENE) + 0x96C, menu = mem_r32(K_MENU);
     const bool chosen = mem_r8(menu + 0x7E) == 2 && (!mem_r8(menu + 0x7C) || mem_r8(menu + 0x7C) == 4);
     if (!(mem_r32(flags) & 0x10u) || (x != 108 && !(x == 200 && chosen))) return false;
     const s32 px = (s16)(at & 0xFFFFu), py = (s16)(at >> 16);
-    if (x == 200) { o2x_letters(table, px, py + 2, "FREE FLIGHT", 2); return true; }
-    o2x_letters(table, px + 8, py - 4, "FREE", 1);
-    o2x_letters(table, px + 4, py + 8, "FLIGHT", 1);
+    if (!kit_ready(false)) return true;
+    if (x == 200) kit_text(px, py + 2, "FREE FLIGHT", KIT_BLACK, KIT_LARGE);
+    else { kit_text(px + 6, py - 6, "FREE", KIT_BLACK, KIT_SMALL); kit_text(px + 1, py + 6, "FLIGHT", KIT_BLACK, KIT_SMALL); }
     return true;
 }
