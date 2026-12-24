@@ -1,12 +1,37 @@
 # Handoff: taking over AC3ext development
 
+## Missiles did not track (Claude Opus 5.6, 24 Dec 2026)
+
+The owner's test of 6bae21b: missiles left and hit nothing. With FRAME RATE 60
+no lock was ever handed to a missile. The game works its lock out in a draw
+pass (`hud_update`, `hud_lock`), the picture between ran it a second time, and
+of what that wrote only half was put back: the target's mark said "not asked
+for", the seeker (800BCEC8) "taken". FRAME RATE 60 had this since 83b07a2; it
+became the default in 540655c. With 30 the lock was right.
+
+- The picture between shows the seeker and moves nothing on; its sounds, calls
+  and the scripts that wait for an enemy to be seen are the tick's own
+  picture's alone. Those scripts could start half a tick early and be put
+  back in part, so more than missiles may have gone wrong at 60.
+- The seeker, the speaker's picture and the sun's depth are among what is put
+  back; a test build checks all of RAM after every picture between
+  (`between check:`).
+- The missile camera had moved the seeker's view with it, and left a guided
+  missile when it began to home (its state is 1 then, not 0): only unguided
+  shots were followed.
+- MODERN: SELECT no longer changes the view. That is R3's, as in Ace Combat 7;
+  SELECT is kept for the special weapon.
+
+Checked with a test pilot who keeps the nose on the target (not in the
+repository): at 60 as at 30 the same targets fall to the same missiles.
+
 ## Options, controls, Free Flight and the feature branches (Claude Opus 5.6, 24 Dec 2026)
 
 On `main`:
 
 | Commit | What | Way back |
 |---|---|---|
-| 43082e5 | FRAME RATE 60 is the default; the speed dial, radar zoom, engine flames and growing effects move in halves too | FRAME RATE 30 |
+| 43082e5, 540655c | FRAME RATE 60 is the default (540655c); the speed dial, radar zoom, engine flames and growing effects move in halves too | FRAME RATE 30 |
 | 540655c | the Options page in tabs (GRAPHICS, DETAILS, SOUND, CONTROL, GAME), GRAPHICS as one choice (ORIGINAL, ENHANCED, CUSTOM); MODERN beside NORMAL and EXPERT on KEY CONFIG; High-G turns with the later games' ratios; the missile camera | GRAPHICS ORIGINAL; control type NORMAL |
 | a74c99e | Free Flight as an entry of the Mission Simulator; the two unused missions in a tab of their own, playable to their debriefing | |
 | bd2c172 | the campaign's hangar shows its aircraft again: gone since 4b49efc, also in the build of 6fe59f5 | |
@@ -31,7 +56,7 @@ dropped by not merging it; `feature/all` is all of them merged, for one test.
 
 | Branch | What | Its files |
 |---|---|---|
-| `feature/simulator-paths` | the simulator's missions in a tab for each path, Ouroboros as FROM G.R. and FROM NEUCOM | mission_tabs.c, mission_names.c |
+| `feature/simulator-paths` | the simulator's missions in a tab for each path, Ouroboros as FROM GR and FROM NEUCOM | mission_tabs.c, mission_names.c |
 | `feature/simulator-hangar` | its hangar with the model, the measures and the chart; versions of one aircraft under UP and DOWN | free_hangar.c |
 | `feature/special-weapons` | SELECT changes between missiles and the special weapon (MODERN) | special_weapons.c |
 | `feature/rumble` | VIBRATION EXTENDED: explosions near by, air brakes, stall, afterburner, a kill | rumble_more.c |
