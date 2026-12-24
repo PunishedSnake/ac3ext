@@ -688,10 +688,20 @@ u32 demo_stream(u32 demo)
 /* 8003563C */
 u32 text_line(u32 ot, u32 p, u32 x, u32 y, u32 color, u32 str)
 {
+    char text[64];
+    u32 n = 0;
+    for (u32 c; n < sizeof text - 1 && (c = mem_r8(str)) != 0; ++str) text[n++] = (char)c;
+    text[n] = 0;
+    return text_chars(ot, p, x, y, color, text);
+}
+
+/* the same for a string of our own */
+u32 text_chars(u32 ot, u32 p, u32 x, u32 y, u32 color, const char *text)
+{
     
     GUEST_FRAME(f, 0x18);
     const u32 tag = color | 0x76000000u;
-    for (u32 c = mem_r8(str++); c; c = mem_r8(str++)) {
+    for (u32 c = (u8)*text++; c; c = (u8)*text++) {
         const s32 t = ((s32)(c)) - 0x20;
         if (t) {
             const u32 uv = ((((u32)(t & 0xF)) << 3) + 0x80) | ((((u32)(t >> 4)) << 11) + 0x4700) |

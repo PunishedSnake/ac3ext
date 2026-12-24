@@ -2179,6 +2179,7 @@ s32 terrain_raycast(u32 a, u32 b, u32 out, u32 scratch);
 u32 terrain_triangle(u32 a, u32 b, u32 c, u32 work);
 s32 text_field(u32 out, u32 text, u32 flags, u32 sign, s32 width, s32 precision, s32 len);
 u32 text_format(u32 fmt, u32 args, u32 out);
+u32 text_chars(u32 ot, u32 p, u32 x, u32 y, u32 color, const char *text);
 u32 text_line(u32 ot, u32 p, u32 x, u32 y, u32 color, u32 str);
 u32 text_put(u32 c, u32 out);
 void tick_record(void);
