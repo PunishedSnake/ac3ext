@@ -575,6 +575,8 @@ void links_propagate(void);
 s32 load_progress(u32 out);
 void load_scratch_rotation(void);
 void load_tim(u32 tim);
+extern bool g_menu_pictures;
+void menu_true_black(u32 img);
 void load_tim_at(u32 tim, u32 px, u32 py, u32 cx, u32 cy);
 u32 loading_bars(u32 ot, u32 p, s32 level, u32 c0, u32 c1);
 u32 loading_clear(u32 ot, u32 p, s32 level);

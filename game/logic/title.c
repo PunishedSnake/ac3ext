@@ -368,6 +368,23 @@ void t1_tim(u32 src)
     heap_set(buf);
 }
 
+/* A menu's palette is in the memory at img + 8, its place at img + 4. The
+ * hardware leaves a texel of colour 0 out, so the menus' black panels were
+ * painted with the darkest colours that are not 0. A television of 1999 showed
+ * them as black. Beside boxes that are black a screen of today shows the
+ * loadout page's panel, painted with one step of blue, as blue squares. The
+ * black that is drawn has the top bit alone. The other near-blacks, one step of
+ * grey, stay: some lie on pictures that are mixed with what is under them, and
+ * there that bit means the mixing (the map of USEA, the aircraft's names). */
+bool g_menu_pictures;                   /* ld_upload_tims loads a menu's, not a flight's */
+void menu_true_black(u32 img)
+{
+    const u32 colours = mem_r32(img + 8), place = mem_r32(img + 4);
+    if (!colours || !g_settings_menu || !g_setting[SET_FIXES]) return;
+    const u32 n = mem_r16(place + 4) * mem_r16(place + 6);
+    for (u32 k = 0; k < n && n <= 4096; ++k) if (mem_r16(colours + 2 * k) == 0x400u) mem_w16(colours + 2 * k, 0x8000u);
+}
+
 /* 800271A0 */
 void load_tim(u32 tim)
 {
@@ -376,6 +393,7 @@ void load_tim(u32 tim)
     const u32 img = FRAME_AT(f, 0x10);
     open_tim(tim);
     read_tim(img);
+    menu_true_black(img);
     if (mem_r32(img + 0x10)) psx_load_image(mem_r32(img + 0xC), mem_r32(img + 0x10));
     if (mem_r32(img + 8)) psx_load_image(mem_r32(img + 4), mem_r32(img + 8));
     if (mem_r32(img + 0x10)) kit_letters_take(mem_r32(img + 0x10), mem_r32(img + 0xC), mem_r32(img));

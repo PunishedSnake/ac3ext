@@ -52,7 +52,9 @@ u32 o2_upload_pack(u32 pack)
         dir = ld_relocate_dir(pack);
         n = mem_r32(pack);
     }
+    g_menu_pictures = true;
     ld_upload_tims(dir, ((s32)(n)));
+    g_menu_pictures = false;
     heap_set(buf);
     return 1;
 }

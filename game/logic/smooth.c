@@ -32,6 +32,7 @@ enum {
     TRAIL_POOL_B = 74020, TRAIL_SAMPLES = 264, TRAIL_BYTES_A = 2312, TRAIL_BYTES_B = 1288,
     MOTE_GROUPS = 14
 };
+#define LOOK_JUMP  0xA00                /* eased, the way to look turns by a quarter of what is left at most: 802h */
 #define FAR_JUMP   (1024 << 12)         /* a body that moved further than this was put there */
 
 typedef struct { u32 id, kind; s32 pos[3]; s16 ang[3]; } Body;
@@ -42,7 +43,7 @@ typedef struct {
     u32 frame, world, map;
     u32 cut[9];                         /* the camera's flags, mode, subject, target, director and shots, and the aircraft it leaves out (one of the port's own cameras comes or goes) */
     s32 pos[3], rel[3];
-    s16 ang[3], off[3], look[3], bars[4];
+    s16 ang[3], off[3], look[3], bars[4];   /* look: from the aircraft. What the player's own is drawn with, so half a turn must not come out as none */
     s32 speed; u32 jet; s16 nozzle[2], thrust;      /* the player's: on the dial, and his engines' flames */
     Body body[BODIES], weapon[WEAPONS];
     u32 weapons, segments[SEGMENTS / 32], motes[MOTE_GROUPS];
@@ -218,7 +219,7 @@ static void put_between(const Pose *a, const Pose *b)
         put32(v + 56 + 4 * k, (u32)mid(a->rel[k], b->rel[k]));
         put16(v + 20 + 2 * k, (u16)t[k]);
         put16(v + 44 + 2 * k, (u16)mid(a->off[k], b->off[k]));
-        put16(v + 180 + 2 * k, (u16)mid(a->look[k], b->look[k]));
+        put16(v + 180 + 2 * k, (u16)(g_smooth_same ? b->look[k] : a->look[k] + some_of(turn(b->look[k] - a->look[k]))));
     }
     for (u32 k = 0; k < 4; ++k) put16(world + 652 + 2 * k, (u16)mid(a->bars[k], b->bars[k]));
     put32(mem_r32(G_PLAYER) + 72, (u32)mid(a->speed, b->speed));
@@ -335,6 +336,8 @@ bool smooth_capture(u32 since, bool slow)
     for (u32 k = 0; k < 3; ++k) moved[k] = (s32)((u32)b->pos[k] - (u32)a->pos[k]);
     for (u32 k = 0; k < 3 && !cut; ++k)      /* (a jump, or a jolt against how it moved before) */
         cut = absv(moved[k]) > 768 << 12 || (s_moved_known && absv(moved[k] - s_moved[k]) > (96 << 12) + absv(s_moved[k]));
+    for (u32 k = 0; k < 2 && !cut; ++k)      /* (the view to the back, asked for by its button: there at once) */
+        cut = absv(turn(b->look[k] - a->look[k])) > LOOK_JUMP;
     s_moved_known = follows && !cut;
     memcpy(s_moved, moved, sizeof moved);
     s_have = 1;

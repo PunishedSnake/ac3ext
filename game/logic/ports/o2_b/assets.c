@@ -53,7 +53,9 @@ u32 o2_upload_pack_sized(u32 pack, u32 bytes)
         directory = workspace;
     }
     const u32 entries = ld_relocate_dir(directory);
+    g_menu_pictures = true;
     ld_upload_tims(entries, mem_r32s(directory));
+    g_menu_pictures = false;
     heap_set(workspace);
     return 1;
 }
