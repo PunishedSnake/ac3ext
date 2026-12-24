@@ -2,6 +2,7 @@
  * mission_load.c - translated from upstream AC3-decomp engine/sim/game/mission_load.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
+#include "logic/menu_kit.h"
 #include "logic/port.h"
 
 #define K_LOAD_SCREEN (0x800BCBE0u)
@@ -274,6 +275,7 @@ void ld_upload_tims(u32 list, s32 n)
         if (!read_tim(img)) unported(0x800ADFB8u, "ld_upload_tims' \"Can't read TIM\"");
         if (mem_r32(img + 0x10)) psx_load_image(mem_r32(img + 0xC), mem_r32(img + 0x10));
         if (mem_r32(img + 8)) psx_load_image(mem_r32(img + 4), mem_r32(img + 8));
+        if (mem_r32(img + 0x10)) kit_letters_take(mem_r32(img + 0x10), mem_r32(img + 0xC), mem_r32(img));
     }
 }
 
