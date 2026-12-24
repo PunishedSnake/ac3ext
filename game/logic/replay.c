@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/draw.h"
+#include "logic/replay_player.h"
 
 #define K_RECORDER (0x800BD0B8u)
 
@@ -771,7 +772,8 @@ bool replay_viewer_over(void)
         mem_w32(w + 20, replay_banner(mem_r32(sc + 12), mem_r32(w + 20), 0x1000));
         return true;
     }
-    if (!mem_r8(sc + 926)) mem_w32(w + 20, replay_caption(mem_r32(sc + 12), mem_r32(w + 20)));
+    if (!mem_r8(sc + 926) && replay_player_text()) mem_w32(w + 20, replay_caption(mem_r32(sc + 12), mem_r32(w + 20)));
+    mem_w32(w + 20, replay_player_draw(mem_r32(sc + 12), mem_r32(w + 20)));
     return false;
 }
 void replay_viewer_tail(void)

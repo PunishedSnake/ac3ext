@@ -11,6 +11,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "logic/smooth.c"
+static u32 s_looked;                    /* the replay's camera was asked for this part (of eight) */
+void replay_player_look(u32 v, float part) { s_looked = v == mem_r32(mem_r32(G_WORLD) + 40) ? (u32)(part * 8 + 0.5f) : 0; }
 
 u32 g_map_generation = 1;
 int g_tail_drew, g_ot_watch;
@@ -81,10 +83,10 @@ static void flight(void)
     mem_w32(G_TRAILS, POOL); mem_w32(POOL, 1); mem_w32(K_FX, FX); mem_w32(FX + 0x600, 1);
     u32 n = 5;
     tick(n);
-    assert(!smooth_capture());                              /* (nothing before it) */
+    assert(!smooth_capture(1, false));                              /* (nothing before it) */
     for (; n < 40; ) {
         tick(++n);
-        assert(smooth_capture());
+        assert(smooth_capture(1, false));
         memcpy(before, ram, MEM_RAM_SIZE);
         smooth_enter();
         assert(mem_r32(VIEW + 4) == n * 40960 - 20480 && mem_r16(VIEW + 20) == (u16)(n * 10 - 5));
@@ -99,19 +101,39 @@ static void flight(void)
         assert(!memcmp(before, ram, MEM_RAM_SIZE));
     }
     /* cuts: another camera, a jump, another weapon in the slot, a tick left out, the pause, a tick's end that drew, no time */
-    tick(++n); mem_w32(VIEW + 80, 7); assert(!smooth_capture());
-    tick(++n); assert(smooth_capture());
-    tick(++n); mem_w32(VIEW + 4, (u32)(900 << 12) + n * 40960); assert(!smooth_capture());
-    mem_w32(VIEW + 4, n * 40960); tick(++n); smooth_reset(); assert(!smooth_capture());
+    tick(++n); mem_w32(VIEW + 80, 7); assert(!smooth_capture(1, false));
+    tick(++n); assert(smooth_capture(1, false));
+    tick(++n); mem_w32(VIEW + 4, (u32)(900 << 12) + n * 40960); assert(!smooth_capture(1, false));
+    mem_w32(VIEW + 4, n * 40960); tick(++n); smooth_reset(); assert(!smooth_capture(1, false));
     tick(++n); mem_w8(GUNS + WEAPON_FIRST + 52, 5);
-    assert(smooth_capture()); smooth_enter(); assert(mem_r32(GUNS + WEAPON_FIRST + 28) == n * 300); smooth_leave();
-    n += 2; tick(n); assert(!smooth_capture());
-    tick(++n); mem_w32(SCENE, 0x20000000u); assert(!smooth_capture()); mem_w32(SCENE, 0);
-    tick(++n); assert(!smooth_capture());
-    tick(++n); g_tail_drew = 1; assert(!smooth_capture()); g_tail_drew = 0;
-    tick(++n); room = 0; assert(!smooth_capture()); room = 1;
-    tick(++n); assert(smooth_capture());
-    tick(++n); g_setting[SET_FRAME_RATE] = 0; assert(!smooth_capture());
+    assert(smooth_capture(1, false)); smooth_enter(); assert(mem_r32(GUNS + WEAPON_FIRST + 28) == n * 300); smooth_leave();
+    n += 2; tick(n); assert(!smooth_capture(1, false));
+    tick(++n); mem_w32(SCENE, 0x20000000u); assert(!smooth_capture(1, false)); mem_w32(SCENE, 0);
+    tick(++n); assert(!smooth_capture(1, false));
+    tick(++n); g_tail_drew = 1; assert(!smooth_capture(1, false)); g_tail_drew = 0;
+    tick(++n); room = 0; assert(!smooth_capture(1, false)); room = 1;
+    tick(++n); assert(smooth_capture(1, false));
+    tick(++n); g_setting[SET_FRAME_RATE] = 0; assert(!smooth_capture(1, false));
+    /* The replay's slow motion: a tick every four pictures, shown in eighths,
+     * with FRAME RATE 30 too and when no picture between would do. */
+    smooth_reset(); tick(n); assert(!smooth_capture(1, true));
+    g_tail_drew = 1; room = 0;
+    for (u32 k = 0; k < 6; ++k) {
+        const s32 was = (s32)n * 40960;
+        n += 4; tick(n);
+        assert(smooth_capture(4, true));
+        memcpy(before, ram, MEM_RAM_SIZE);
+        for (u32 part = 1; part < 8; ++part) {
+            smooth_part(part, 8);
+            smooth_enter();
+            assert(mem_r32s(VIEW + 4) == was + 4 * 40960 * (s32)part / 8 && mem_r32s(BODY + 8) == (s32)(n - 4) * 1000 + 1 + 4000 * (s32)part / 8);
+            assert(g_smooth_half == (part < 6) && s_looked == part);
+            smooth_leave();
+            assert(!memcmp(before, ram, MEM_RAM_SIZE));
+        }
+    }
+    smooth_part(1, 2);
+    n += 3; tick(n); assert(!smooth_capture(4, true));
 }
 
 int main(void)

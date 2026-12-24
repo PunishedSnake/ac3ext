@@ -239,6 +239,25 @@ backend's switches, is `game/platform/ps2/settings_store.c`. The reference
 build never shows the buttons (`g_settings_menu` stays 0), so the host check
 is unchanged.
 
+**The Mission Replay** (`game/logic/replay_player.c`): SELECT opens a panel,
+the D-pad works it, SELECT closes it. START leaves the replay and the six
+buttons that ask the game's director for a shot stay as they were.
+
+| Row | Values |
+|---|---|
+| SPEED | PAUSE, 1/4, 1/2, NORMAL, 2X, 4X |
+| CAMERA | AUTO (the director), BEHIND, SIDE, NOSE, COCKPIT, ORBIT |
+| WATCH | PLAYER, TARGET (whom the player was after), every other aircraft by number |
+| TEXT | the lines over the picture on or off |
+| FROM THE START | right begins again |
+
+With any camera but AUTO the right stick turns it about the aircraft and the
+left one moves it nearer or further; both work while the record is paused.
+Slow motion spreads a tick over two or four frames and mixes the last two
+ticks for each (`smooth_part`, `game/logic/smooth.c`), so it is as smooth as
+flying. The record itself can only run forwards. The later games' replays
+have no documented controls of this kind to follow; the choice of rows is ours.
+
 **SAVE in the Mission Simulator** has no mission to go with it. It writes
 AC3EXT.CFG (or the settings on the memory card, when the game runs from a
 disc) and nothing else, at once: all of the above, and the game's own options,

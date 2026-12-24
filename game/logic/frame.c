@@ -4,6 +4,8 @@
  */
 #include "logic/port.h"
 #include "logic/settings.h"
+#include "logic/replay_player.h"
+extern int g_tail_drew;                 /* (mission_flow.c) */
 #ifdef AC3_NATIVE_PS2
 #include "platform/ps2/hardware_stats.h"
 #endif
@@ -98,13 +100,17 @@ void run_tick(u32 fn)
     }
 }
 
-void flight_frame_view(void)
+/* `ticked`: the game's camera moves on (not in the replay's pictures without a tick) */
+static void frame_view(bool ticked)
 {
-    view_update(mem_r32(mem_r32(G_WORLD) + 40));
+    if (ticked) view_update(mem_r32(mem_r32(G_WORLD) + 40));
     missile_cam_look(mem_r32(mem_r32(G_WORLD) + 40));
+    replay_player_look(mem_r32(mem_r32(G_WORLD) + 40), 1);
     const u32 w = mem_r32(G_WORLD);
     view_matrices(mem_r32(w + 40), w + 44, w + 76);
 }
+
+void flight_frame_view(void) { frame_view(true); }
 
 void phase_leave(u32 fn)
 {
@@ -215,10 +221,16 @@ static void audit_diff(const char *what)
 /* FRAME RATE 60: the picture half-way between the last tick and this one, then
  * this one's opened again, in the other buffer (smooth.c). Not under the
  * menus over a flight: the phase's own part draws those. */
-static void flight_between(u32 fn)
+static bool s_mixable;                  /* the last two ticks (the replay's slow motion) */
+static void flight_between(u32 fn, const ReplayPace *pace)
 {
     if (fn == 0x80034160u || fn == 0x800342ECu) { smooth_reset(); return; }
-    if (!smooth_capture()) return;
+    if (pace->held) return;
+    const bool slow = pace->pictures > 1;
+    if (pace->ticks) s_mixable = smooth_capture(pace->since, slow);
+    if (!s_mixable) return;
+    if (slow && (!g_setting[SET_FRAME_RATE] || g_tail_drew || !display_room_between())) return;
+    smooth_part(2 * pace->picture + 1, 2 * pace->pictures);
     display_tick_noted();
     const uint32_t from[2] = { mem_r32(mem_r32(G_WORLD) + 16), mem_r32(mem_r32(G_SCENE) + 12) };
     smooth_enter();
@@ -231,6 +243,19 @@ static void flight_between(u32 fn)
     flight_picture_open();
     display_tick_again(from, (const uint32_t[2]){ mem_r32(mem_r32(G_WORLD) + 16), mem_r32(mem_r32(G_SCENE) + 12) },
                        mem_r32(mem_r32(G_SCENE) + 4) ? 256 : -256);
+}
+
+/* A tick's own picture; in slow motion only a part of the way to it. */
+static void flight_picture(const ReplayPace *pace)
+{
+    if (pace->pictures == 1 || !s_mixable || pace->picture + 1 == pace->pictures) { draw_passes(); return; }
+    const u32 cursor = mem_r32(G_WORLD) + 20;
+    smooth_part(pace->picture + 1, pace->pictures);
+    smooth_enter();
+    draw_passes();
+    const u32 end = mem_r32(cursor);
+    smooth_leave();
+    mem_w32(cursor, end);               /* (what the passes linked stays) */
 }
 
 u32 flight_phase_frame(u32 fn)
@@ -252,7 +277,14 @@ u32 flight_phase_frame(u32 fn)
 #ifdef AC3_NATIVE_PS2
     const u32 sim_start = prof_now();
 #endif
-    { ZONE(Z_TICK); run_tick(flight_phase(fn)->tick); }
+    const ReplayPace *const pace = replay_player_pace(fn == 0x80034040u);
+    {
+        ZONE(Z_TICK);
+        for (u32 k = 0; k < pace->ticks && (!k || !(mem_r32(mem_r32(G_WORLD)) & 0x20000000u)); ++k) {
+            run_tick(flight_phase(fn)->tick);
+            replay_player_ticked();
+        }
+    }
 #ifdef AC3_NATIVE_PS2
     const u32 sim_ticks = prof_now() - sim_start;
     if (fn == 0x80033EF0u) flight_sample(&hw_stats.sim, sim_ticks);
@@ -265,7 +297,7 @@ u32 flight_phase_frame(u32 fn)
 #ifdef AC3_NATIVE_PS2
     u32 draw_start = prof_now();
 #endif
-    { ZONE(Z_VIEW); flight_frame_view(); }
+    { ZONE(Z_VIEW); frame_view(pace->ticks != 0); }
     AUDIT("view");
 #ifdef AC3_NATIVE_PS2
     /* Observe logical picture spacing without waiting or paying CD debt. */
@@ -286,11 +318,11 @@ u32 flight_phase_frame(u32 fn)
         last_tick = tick;
     } else last_world = 0;
 #endif
-    flight_between(fn);
+    flight_between(fn, pace);
 #ifdef AC3_NATIVE_PS2
     draw_start = prof_now();               /* (the tick's own picture) */
 #endif
-    { ZONE(Z_DRAW); draw_passes(); }
+    { ZONE(Z_DRAW); flight_picture(pace); }
 #ifdef AC3_DEBUG
     if (audit) rt_log("audit: packets end %08X\n", mem_r32(mem_r32(G_WORLD) + 20));
 #endif

@@ -1882,7 +1882,8 @@ void smoke_puff(u32 pos, u32 vel);
 void smoke_trail(u32 pos, u32 vel, u32 to, u32 b);
 void smoke_trail_light(u32 pos, u32 vel);
 void smoke_trail_puff(u32 pos, u32 vel, u32 b);
-bool smooth_capture(void);                    /* FRAME RATE 60 (smooth.c): after the tick, is there a picture between? */
+bool smooth_capture(u32 since, bool slow);    /* FRAME RATE 60 (smooth.c): after the tick, is there a picture between? */
+void smooth_part(u32 part, u32 parts);        /* ... which part of the way it is (1, 2) */
 void smooth_enter(void);
 void smooth_leave(void);
 void smooth_reset(void);

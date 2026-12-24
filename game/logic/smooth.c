@@ -20,6 +20,7 @@
  */
 #include "logic/port.h"
 #include "logic/settings.h"
+#include "logic/replay_player.h"
 
 #define K_DIRECTOR      0x800BD0A8u
 #define K_FX            0x800BCF90u
@@ -150,7 +151,11 @@ static void read_pose(Pose *p)
 
 /* ---- half-way between two ticks ---- */
 
-static s32 mid(s32 a, s32 b) { return g_smooth_same ? b : (s32)((u32)a + (u32)(((s32)((u32)b - (u32)a) + 1) >> 1)); }
+/* The replay's slow motion asks for other parts of the way: smooth_part. */
+static s32 s_part = 1, s_parts = 2;
+void smooth_part(u32 part, u32 parts) { s_part = (s32)part; s_parts = (s32)parts; }
+static s32 some_of(s32 d) { return s_part == 1 && s_parts == 2 ? (d + 1) >> 1 : (s32)((s64)d * s_part / s_parts); }
+static s32 mid(s32 a, s32 b) { return g_smooth_same ? b : (s32)((u32)a + (u32)some_of((s32)((u32)b - (u32)a))); }
 static s32 turn(s32 d) { return ((d + 0x2000) & 0x3FFF) - 0x2000; }
 static bool near_by(const s32 *a, const s32 *b, u32 n, s32 limit)
 {
@@ -172,7 +177,7 @@ static void mid_angles(const s16 before[3], const s16 b[3], s16 out[3])
         a[1] += 0x2000; a[2] += 0x2000;
     }
     r[0] = mid(a[0], b[0]);
-    for (u32 k = 1; k < 3; ++k) r[k] = a[k] + ((turn(b[k] - a[k]) + 1) >> 1);
+    for (u32 k = 1; k < 3; ++k) r[k] = a[k] + some_of(turn(b[k] - a[k]));
     if (r[0] > 0x1000 || r[0] < -0x1000) {
         r[0] = (r[0] > 0 ? 0x2000 : -0x2000) - r[0];
         r[1] += 0x2000; r[2] += 0x2000;
@@ -307,10 +312,11 @@ static void keep(int back)
 void smooth_reset(void) { s_have = 0; s_moved_known = 0; }
 
 /* After the tick and the camera: is there a picture between the last tick and
- * this one? */
-bool smooth_capture(void)
+ * this one? The last one was `since` pictures ago (1 but in the replay). With
+ * `slow`, only whether the two can be mixed. */
+bool smooth_capture(u32 since, bool slow)
 {
-    if (!g_setting[SET_FRAME_RATE] || (mem_r32(mem_r32(G_SCENE)) & 0x20000000u) || !mem_r32(mem_r32(G_WORLD) + 40)) {
+    if ((!g_setting[SET_FRAME_RATE] && !slow) || (mem_r32(mem_r32(G_SCENE)) & 0x20000000u) || !mem_r32(mem_r32(G_WORLD) + 40)) {
         smooth_reset();
         return false;
     }
@@ -318,7 +324,7 @@ bool smooth_capture(void)
     const Pose *a = &s_pose[s_now ^ 1];
     Pose *b = &s_pose[s_now];
     read_pose(b);
-    const bool follows = s_have && b->frame == a->frame + 1 && b->world == a->world && b->map == a->map;
+    const bool follows = s_have && b->frame == a->frame + since && b->world == a->world && b->map == a->map;
     bool cut = !follows || memcmp(a->cut, b->cut, sizeof a->cut);
     s32 moved[3];
     for (u32 k = 0; k < 3; ++k) moved[k] = (s32)((u32)b->pos[k] - (u32)a->pos[k]);
@@ -328,6 +334,7 @@ bool smooth_capture(void)
     memcpy(s_moved, moved, sizeof moved);
     s_have = 1;
     if (cut) { ++g_smooth_cuts; return false; }
+    if (slow) return heap_known();
     extern int g_tail_drew;             /* (what a tick's end drew over the last one would flicker) */
     if (g_tail_drew) return false;
     if (!heap_known()) return false;
@@ -340,10 +347,15 @@ void smooth_enter(void)
 {
     keep(0);
     put_between(&s_pose[s_now ^ 1], &s_pose[s_now]);
-    const u32 world = mem_r32(G_WORLD);
-    view_matrices(mem_r32(world + 40), world + 44, world + 76);
+    const u32 world = mem_r32(G_WORLD), v = mem_r32(world + 40);
+    if (s_parts > 2) {                  /* (a camera of the replay's follows the aircraft where it is now) */
+        for (u32 k = 0; k < 6; ++k) (void)noted(v + 4 + 4 * k);
+        (void)noted(v + 196);
+        replay_player_look(v, (float)s_part / (float)s_parts);
+    }
+    view_matrices(v, world + 44, world + 76);
     ++g_smooth_pictures;
     g_smooth_now = 1;
-    g_smooth_half = !g_smooth_same;
+    g_smooth_half = !g_smooth_same && 4 * s_part < 3 * s_parts;
 }
 void smooth_leave(void) { undo(); keep(1); g_smooth_now = g_smooth_half = 0; }
