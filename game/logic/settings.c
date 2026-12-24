@@ -21,7 +21,7 @@ static const char *const k_soundtrack[] = { "ORIGINAL", "REMASTERED" };
 static const char *const k_controls[] = { "ORIGINAL", "MODERN" };
 static const char *const k_high_g[] = { "OFF", "TYPE A", "TYPE B" };
 static const char *const k_stick[] = { "ORIGINAL", "LINEAR", "SMOOTH", "PRECISE" };
-static const char *const k_rumble[] = { "OFF", "LOW", "FULL" };
+static const char *const k_rumble[] = { "OFF", "LOW", "FULL", "EXTENDED" };
 static const char *const k_bloom[] = { "OFF", "SOFT", "STRONG" };
 static const char *const k_mblur[] = { "OFF", "LOW", "HIGH" };
 static const char *const k_detail[] = { "ORIGINAL", "HIGH", "MAXIMUM" };
@@ -70,7 +70,7 @@ const SettingInfo k_settings[SETTING_COUNT] = {
     [SET_AUTOLEVEL]     = { "AUTOPILOT",     "autolevel",     PAGE_CONTROL, 2, 1, k_off_on, 0 },   /* (logic/flight.c, player_controls) */
     [SET_PRESSURE]      = { "PRESSURE THROTTLE", "pressure",  PAGE_CONTROL, 2, 1, k_off_on, 0 },
     [SET_STICK]         = { "STICK RESPONSE", "stick",        PAGE_CONTROL, 4, 0, k_stick, 0 },      /* (main_loop.c; the menu draws the curve) */
-    [SET_RUMBLE]        = { "VIBRATION",     "rumble",        PAGE_CONTROL, 3, 2, k_rumble, 0 },
+    [SET_RUMBLE]        = { "VIBRATION",     "rumble",        PAGE_CONTROL, 4, RUMBLE_EXTENDED, k_rumble, 0 },   /* (EXTENDED: rumble_more.c) */
     /* GAME */
     [SET_FIXES]         = { "BUG FIXES",     "fixes",         PAGE_GAME,    2, 1, k_fixes, 0 },
     [SET_LANGUAGE_MENU] = { "LANGUAGE MENU", "language_menu", PAGE_GAME,    2, 1, k_off_on, 0 },

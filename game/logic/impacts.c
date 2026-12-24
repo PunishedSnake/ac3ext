@@ -291,6 +291,7 @@ void explosion_air(u32 pos, u32 vel, u32 b2)
     
     GUEST_FRAME(f, 32);
     mem_w8(record_motion(4, 0, pos, vel) + 2, b2);
+    rumble_blast(pos, 1500, 200);
     air_burst(pos, vel);
 }
 
@@ -357,6 +358,7 @@ void explosion_big(u32 pos, u32 vel, u32 normal, u32 b2)
     mem_w8(r + 2, b2);
     mem_w32(r + 16, (w & 0xFF000000u) | (a & 0xFFFu) | (((a >> 16) & 0xFFFu) << 12));
     fireball(pos, vel, a);
+    rumble_blast(pos, 1800, 230);
 }
 
 /* 80080A94 */
@@ -465,6 +467,7 @@ void blast_effect(u32 pos, u32 size)
     const u32 r = record_effect(5, pos);
     mem_w32(r + 8, (mem_r32(r + 8) & 0xFFFFF00Fu) | ((size & 0xFFu) << 4));
     blast_effect_fx(pos, size);
+    rumble_blast(pos, (size & 1u) ? 2600 : 1400, (size & 1u) ? 255 : 190);
 }
 
 /* 80080EB4 */

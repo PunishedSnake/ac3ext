@@ -1469,6 +1469,7 @@ void msn_mark_target(u32 k, bool on);
 bool o2x_free_hangar(void), o2x_hangar_step(u32 repeat), o2x_hangar_load(void);
 u32  o2x_hangar_list(void), o2x_hangar_room(void), o2x_hangar_model(void), o2x_hangar_measures(void);
 void o2x_hangar_loaded(void), o2x_hangar_text(void);
+void rumble_kick(u32 big, u32 small, u32 ticks), rumble_blast(u32 pos, s32 reach, u32 level), rumble_more(u32 out), rumble_reset(void);
 void o2x_mission_list(u32 tab), o2x_mission_title(void);
 u32  o2x_mission_tab(u32 mission), o2x_mission_tabs_open(void);
 bool o2x_mission_always(u32 mission), o2x_mission_tabs_step(void);
