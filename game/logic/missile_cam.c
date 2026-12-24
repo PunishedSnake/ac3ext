@@ -12,14 +12,15 @@
  * The game knows nothing of it. Its view record is changed after the tick and
  * the game's own camera, for the draw passes alone, and put back before the
  * next tick: what the logic reads from the view (what is on the screen, how
- * loud a thing is) is the player's as ever. FRAME RATE 60 mixes the poses it
+ * loud a thing is) is the player's as ever, also where a draw pass works it
+ * out (missile_cam_aside). FRAME RATE 60 mixes the poses it
  * finds in the record, these too (smooth.c).
  */
 #include "logic/port.h"
 
 enum {
     FIRST_WEAPON = 200, WEAPON_BYTES = 164, LIVE_WEAPONS = 5448,
-    W_STATE = 4, W_AGE = 10, W_POS = 28, W_ANGLES = 44, W_VELOCITY = 56, W_OWNER = 108, W_TARGET = 112,
+    W_STATE = 4 /* 0 leaves the aircraft, 1 homes, 2 has hit */, W_LIFE = 24 /* ticks left */, W_POS = 28, W_ANGLES = 44, W_VELOCITY = 56, W_OWNER = 108, W_TARGET = 112,
     HOLD = 10,                  /* ticks the button is down before the view goes (a tap fires and no more) */
     AFTER = 50                  /* and that it stays with the hit */
 };
@@ -31,7 +32,7 @@ int g_missile_cam;              /* the picture is the missile's: hud_draw leaves
 
 static struct {
     u32 weapon;                 /* the record of the newest launch, 0: none */
-    u32 age;
+    s32 life;                   /* ticks it had left when last seen */
     s32 held;                   /* ticks since the launch with the button down; -1: it was let go */
     s32 after;                  /* ticks since it hit */
     bool begun;                 /* the smoothed values below are set */
@@ -55,6 +56,7 @@ void missile_cam_launched(u32 weapon, u32 owner)
     memset(&s_cam, 0, sizeof s_cam);
     s_cam.weapon = weapon;
     s_cam.side = side;
+    s_cam.life = 0x7FFF;
 }
 
 /* the view is the game's own again */
@@ -66,6 +68,22 @@ void missile_cam_put_back(void)
     mem_w32(v + 196, s_own.hidden);
     mem_w32(v + 200, s_own.own);
     s_own.changed = false;
+}
+
+/* The seeker and what waits for an enemy to come into sight are worked out by
+ * a draw pass (hud_update, logic/hud.c), from the view: it gets the player's. */
+void missile_cam_aside(bool aside)
+{
+    static struct { s32 pos[3]; u16 ang[3]; bool is; } mine;
+    if (aside ? !g_missile_cam || !s_own.changed : !mine.is) return;
+    const u32 v = s_own.view, world = mem_r32(G_WORLD);
+    for (u32 k = 0; k < 3; ++k) {
+        if (aside) { mine.pos[k] = mem_r32s(v + 4 + 4 * k); mine.ang[k] = (u16)mem_r16(v + 20 + 2 * k); }
+        mem_w32(v + 4 + 4 * k, (u32)(aside ? s_own.pos[k] : mine.pos[k]));
+        mem_w16(v + 20 + 2 * k, aside ? s_own.ang[k] : mine.ang[k]);
+    }
+    mine.is = aside;
+    view_matrices(v, world + 44, world + 76);
 }
 
 static float clamp01(float t) { return t < 0 ? 0 : t > 1 ? 1 : t; }
@@ -82,7 +100,7 @@ static bool still_flying(u32 w)
 {
     const u32 base = mem_r32(G_WEAPONS), slot_i = (w - base - FIRST_WEAPON) / WEAPON_BYTES;
     if (slot_i > 31 || !(mem_r32(base + LIVE_WEAPONS) >> slot_i & 1u) || (mem_r32(w + W_OWNER) & 63u)) return false;
-    return mem_r8(w + W_STATE) == 0 && mem_r16(w + W_AGE) >= s_cam.age;     /* (younger: another one's by now) */
+    return mem_r8(w + W_STATE) < 2 && mem_r16s(w + W_LIFE) <= s_cam.life;   /* (more to live: another one's by now) */
 }
 
 /* the target's place from the weapon's, or how far below it the ground is */
@@ -115,7 +133,7 @@ void missile_cam_look(u32 v)
         const bool flies = !s_cam.after && still_flying(w);
         ++s_cam.held;
         if (flies) {
-            s_cam.age = mem_r16(w + W_AGE);
+            s_cam.life = mem_r16s(w + W_LIFE);
             for (u32 k = 0; k < 3; ++k) s_cam.at[k] = mem_r32s(w + W_POS + 4 * k);
             const Vec speed = { (float)mem_r32s(w + W_VELOCITY), (float)mem_r32s(w + W_VELOCITY + 4), (float)mem_r32s(w + W_VELOCITY + 8) };
             const Vec way = units(speed, (Vec){ 0, 0, 1 });

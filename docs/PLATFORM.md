@@ -574,11 +574,11 @@ tables):
 | Square | radar range (light press), map (hard press) | 04, 5, Zero: map |
 | R3 | change the view | the same |
 | right stick, D-pad | look around | the same (the D-pad: 04, 5, Zero wingmen) |
-| Select | missile / special weapon; without a special weapon aboard, tap: change the view, held: autopilot | 04, 5, Zero: the same (7, 8: Square) |
+| Select | missile / special weapon, if one is aboard; nothing else | 04, 5, Zero: the same (7, 8: Square) |
 
 Both mapped rudders together invoke held Select in the original layouts too
-(`autolevel`). Single rudder inputs remain pressure sensitive. Select keeps
-its short/long press distinction.
+(`autolevel`). Single rudder inputs remain pressure sensitive. In those
+layouts Select keeps its short press (view) and long press (autopilot).
 
 **High-G turn** (`logic/flight_assist.h`, `flight.c`), after Ace Combat 7 and
 8, whose types A and B it has. Pull at least 25% on the processed pitch axis
@@ -619,4 +619,5 @@ target comes near it draws back so that both are in the picture, and it stays
 with the hit for a moment. Letting go is the way back at any time. The cockpit's
 marks are not drawn meanwhile; radar, gauges and warnings are. The game's own
 view record is changed for the draw passes alone and put back before the next
-tick, so nothing of the logic knows of it.
+tick, and the seeker keeps working from the pilot's view, so nothing of the
+logic knows of it.
