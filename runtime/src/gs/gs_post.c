@@ -166,10 +166,12 @@ static void post_shafts(const HiresTarget *h, int W, int H)
 }
 
 /* the 3D world of target t is finished */
+#include "gs_photo.c"
+
 static void gs_post_world(int t)
 {
     const int shafts = g_gs_shafts && s_sun_on && s_sfy >= (2 << 16);
-    if ((!g_gs_bloom && !g_gs_mblur && !shafts) || t < 0 || !s_hr[t].valid) return;
+    if ((!g_gs_bloom && !g_gs_mblur && !shafts && !g_photo.on) || t < 0 || !s_hr[t].valid) return;
     const HiresTarget *h = &s_hr[t];
     const int W = sxp(h->w), H = syp(s_vis_h < h->h ? s_vis_h : h->h);
     if (W <= 0 || H <= 0) return;
@@ -235,6 +237,7 @@ static void gs_post_world(int t)
         post_sprite(1, 1, 0x808080, 8, 8, (dw << 4) - 8, (dh << 4) - 8, 0, 0, W, H);
     }
     if (shafts) post_shafts(h, W, H);
+    if (g_photo.on) gs_photo(h, W, H);
     post_end();
 }
 

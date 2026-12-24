@@ -14,6 +14,7 @@
  * g_pad_pressure for the game's analog throttle), and the game's motor
  * values (its PS1 actuator buffer) go to the controller's motors.
  */
+#include "logic/photo.h"
 #include "platform/machine.h"
 #include "core/mem.h"
 #include "logic/game_consts.h"
@@ -262,6 +263,8 @@ void ps2_pad_poll(u32 field, struct psx_pad pads[2])
     g_test_press = s_test_press;
     if (s_test_ly != 0x80 || s_test_lx != 0x80) { pads[0].ly = pads[0].ry = s_test_ly; pads[0].lx = s_test_lx; pads[0].type = 0x73; }
 #endif
+    g_pad_sticks[0] = pads[0].lx; g_pad_sticks[1] = pads[0].ly; g_pad_sticks[2] = pads[0].rx; g_pad_sticks[3] = pads[0].ry;
+    g_pad_raw = pads[0].buttons;
 }
 
 #ifdef AC3_SCRIPTED

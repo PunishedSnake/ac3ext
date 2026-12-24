@@ -248,6 +248,36 @@ post effects. What GS memory is laid out by (resolution, edge smoothing,
 precision, texture cache, video output), what is made while a mission loads
 (view distance and the land's looks) and the screen's shape are not there.
 
+**PHOTO MODE** (`game/logic/photo_mode.c`) is the pause menu's row under it.
+The mission stands still; the camera starts behind and a little above the
+player's aircraft and may go 4 km from it, but not into the ground.
+
+| Control | Does |
+|---|---|
+| Left stick | move: forward, back, to the sides |
+| Right stick | turn |
+| L2, R2 | down, up |
+| L1, R1 | roll |
+| D-pad | the panel: which row, and its value |
+| Triangle | the panel away, or back |
+| Circle | takes the photo |
+| Square | the camera and all values as they were |
+| Cross | the pause menu |
+
+The panel: ZOOM (1 to 4 times), LOOK (eight sets of colours), BRIGHTNESS,
+CONTRAST, RED, GREEN, BLUE, BLOOM, LIGHT SHAFTS, VIGNETTE, and AIRCRAFT (the
+player's own drawn or not). All of it ends with the page: the two settings it
+borrows, BLOOM and LIGHT SHAFTS, are put back. The view record is another one
+for the draw passes only, so the mission does not know that the camera was
+away.
+
+The colours are three GS passes over the finished 3D world
+(`runtime/src/gs/gs_photo.c`): what is under a channel's cut taken away, the
+rest multiplied, a lift added. A photo is read back from GS memory before the
+panel is drawn, and written as `PHOTO001.BMP` and so on (24 bits, the size of
+the 3D picture) to the folder the game runs from; on a disc there is no such
+place, and the page says so. That takes about a second.
+
 **SAVE in the Mission Simulator** has no mission to go with it. It writes
 AC3EXT.CFG (or the settings on the memory card, when the game runs from a
 disc) and nothing else, at once: all of the above, and the game's own options,
