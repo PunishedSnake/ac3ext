@@ -1,5 +1,38 @@
 # Handoff: taking over AC3ext development
 
+## Sounds after an unused mission, the missile camera, native menus (Claude Opus 5.6, 24 Dec 2026)
+
+The owner's list after 98b8350, and what was behind each point:
+
+- *Autopilot jingle, BINGO and others gone in some missions.* MISSION CODE's
+  sound bank (mission 0, playable since a74c99e) is from before the common
+  effects had their place and lay over them; they are loaded once a boot, so
+  every mission after it lacked them. It is moved (`snd_load_bank`). The new
+  sound engine was not at fault: its first hundred effects were recorded one by
+  one beside those of the last build with the old one, and they are the same.
+- *Green lines across the picture in the cockpit.* The compass ring's far
+  points lie past the GS's coordinates and wrapped round (docs/RENDER_CONTRACT.md,
+  "What the GS can be given").
+- *A picture from another moment, once in a while.* Not reproduced as such in
+  minutes of recorded flight. Two pictures that were wrong for one frame were,
+  and are fixed. A trail that goes close by the camera, from one side of the
+  picture to the other, was left out whenever none of its samples was in the
+  picture (the original's own flaw, `crosses` in trails_draw.c). And the
+  picture between two ticks was half-way between two cameras when the missile
+  camera came or went. If it is still seen: which mission, and what had just
+  happened.
+- *The replay does not follow enemies.* It follows whom the missile seeker had
+  locked while flying, and FRAME RATE 60 lost the locks until 98b8350. Replays
+  flown with this version follow them, also after an unused mission.
+- *Missile camera*: no HUD, the aircraft levels itself, every weapon, the
+  struck target in the middle and the view far back (docs/PLATFORM.md).
+- *Menus*: `logic/menu_kit.c`; GRAPHICS and EXTRAS are entries of GAME CONFIG's
+  list now, not buttons of the dialog.
+
+On the branches: the special weapon's name in a free place and with the
+hangar's words, the pause menu's rows, photo mode's and the replay's panels as
+the pause menu itself, tabs by path as the simulator's list.
+
 ## Missiles did not track (Claude Opus 5.6, 24 Dec 2026)
 
 The owner's test of 6bae21b: missiles left and hit nothing. With FRAME RATE 60
