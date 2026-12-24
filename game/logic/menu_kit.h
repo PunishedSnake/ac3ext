@@ -6,8 +6,8 @@
 #define AC3_LOGIC_MENU_KIT_H
 
 #include "logic/screen_draw.h"
+#include "logic/menu_faces.h"
 
-enum { KIT_SMALL, KIT_LARGE };          /* 13 lines high, as on the buttons; 18, as in the title boxes */
 enum { KIT_SOLID = -1, KIT_MIX, KIT_ADD, KIT_SUBTRACT };        /* how a picture goes on what lies under it */
 
 #define KIT_BLACK  0x000000u
@@ -23,10 +23,17 @@ void kit_letters_take(u32 image, u32 place, u32 bits);
  * too. False: there are none, and nothing can be drawn. */
 bool kit_ready(bool art);
 
-s32  kit_width(const char *text, u32 font);
-/* rgb: 0xRRGGBB; black letters darken what is under them */
-void kit_text(s32 x, s32 y, const char *text, u32 rgb, u32 font);
-void kit_text_in(s32 x, s32 w, s32 y, const char *text, u32 rgb, u32 font);    /* in the middle of x .. x + w, narrower if they have to be */
+s32  kit_width(const char *text);
+/* The system's letters, 13 lines high. rgb: 0xRRGGBB; black ones darken what is under them. */
+void kit_text(s32 x, s32 y, const char *text, u32 rgb);
+void kit_text_in(s32 x, s32 w, s32 y, const char *text, u32 rgb);    /* in the middle of x .. x + w, narrower if they have to be */
+void kit_text_run(s32 x, s32 w, s32 y, const char *text, u32 rgb, u32 clock);  /* the same, but too long a text runs through; clock: pictures since it is there */
+/* Letters like those of the pictures the player's language has: UTF-8, from x
+ * on, at most w wide, the middle of their capitals on the line given. */
+void kit_say(s32 x, s32 middle, s32 w, const char *text, u32 rgb);
+/* those of another typeface (menu_faces.h): FACE_RING, FACE_HEAD, and FACE_LABEL where menu_english_art() says no */
+void kit_face(u32 face, s32 x, s32 middle, s32 w, const char *text, u32 rgb);
+s32  kit_face_width(u32 face, const char *text);
 
 /* A picture of the game's where it lies in the texture memory: x in texels of
  * its four bits, and where its palette is. */
@@ -39,8 +46,8 @@ void kit_button(s32 x, s32 y, s32 w, s32 h, u32 ring);                          
 void kit_arrow(s32 x, s32 y, bool down, bool held);                             /* 12 x 19 */
 void kit_footer(void);                                                          /* "O button to decide" */
 
-/* a page as the game's own settings have it: the title's box, the page's name
- * on the right, the black column with its arrows; first what lies on it */
+/* a page as the game's own settings have it: the title's box (as kit_say has
+ * it), the page's name on the right, the black column with its arrows; first what lies on it */
 void kit_page(const char *title, const char *name, s32 arrows);                 /* arrows: 1 up, 2 down is held; 4: none */
 
 #endif

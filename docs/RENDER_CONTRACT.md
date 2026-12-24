@@ -124,7 +124,11 @@ once with other values:
   (`display_tick_noted`, `display_tick_again`). Its records may name lines
   of the buffer it was meant for (a cutscene's bars: draw area, copies,
   fills), so they move by 256 lines with it. What it draws after the passes
-  leaves the next tick without a picture between (`g_tail_drew`).
+  leaves the next tick without a picture between (`g_tail_drew`);
+- what is linked into both may name the picture before as its texture (the virus alert's zoom, `fade_overlay`). The
+  second picture is in the other buffer, so `display_tick_again` turns such a
+  page to the other one (`other_page`), in a polygon's words and in a page
+  word of its own. Without that every other frame samples itself: it flickers.
 
 `flight_compare.py --between` tests all three: game RAM and the ticks' own
 pictures stay the same with pictures between, and a tick drawn twice gives

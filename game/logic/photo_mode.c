@@ -19,6 +19,7 @@
  */
 #include "logic/port.h"
 #include "logic/settings.h"
+#include "logic/menu_words.h"
 #include "logic/photo.h"
 
 PhotoLook g_photo;
@@ -53,7 +54,7 @@ static const u8 k_most[ROWS] = { 24, AC3_COUNT(k_look) - 1, 10, 10, 10, 10, 10, 
 static const char *photo_name(u32 row)
 {
     static const char *const k_name[ROWS] = { "ZOOM", "LOOK", "BRIGHTNESS", "CONTRAST", "RED", "GREEN", "BLUE", "BLOOM", "LIGHT SHAFTS", "VIGNETTE", "AIRCRAFT" };
-    return k_name[row];
+    return menu_hud_word(k_name[row]);
 }
 static const char *photo_value(u32 row)
 {
@@ -61,10 +62,10 @@ static const char *photo_value(u32 row)
     const s32 v = *setting((s32)row);
     static const char *const k_level[] = { "OFF", "SOFT", "STRONG", "HEAVY" };
     if (row == ZOOM) snprintf(text, sizeof text, "%d.%02dX", (int)(1 + v / 8), (int)(v % 8 * 100 / 8));
-    else if (row == LOOK) return k_look[v].name;
+    else if (row == LOOK) return menu_hud_word(k_look[v].name);
     else if (row >= BRIGHT && row <= BLUE) snprintf(text, sizeof text, "%s%d", v > 5 ? "+" : "", (int)v - 5);
-    else if (row == SHAFTS || row == AIRCRAFT) return v ? "ON" : "OFF";
-    else return k_level[v];
+    else if (row == SHAFTS || row == AIRCRAFT) return menu_hud_word(v ? "ON" : "OFF");
+    else return menu_hud_word(k_level[v]);
     return text;
 }
 
@@ -210,8 +211,8 @@ bool photo_step(u32 repeat)
 u32 photo_draw(u32 ot, u32 p)
 {
     char said[40] = "";
-    if (g_photo.saved > 0) snprintf(said, sizeof said, "PHOTO%03d.BMP SAVED", g_photo.saved);
-    else if (g_photo.saved < 0) snprintf(said, sizeof said, "NO ROOM TO SAVE A PHOTO");
+    if (g_photo.saved > 0) snprintf(said, sizeof said, menu_hud_word("PHOTO%03d.BMP SAVED"), g_photo.saved);
+    else if (g_photo.saved < 0) snprintf(said, sizeof said, "%s", menu_hud_word("NO ROOM TO SAVE A PHOTO"));
     if (g_photo.told) { --g_photo.told; p = text_chars(ot, p, 160 - 4 * (u32)strlen(said), 16, 0x909090u, said); }
     if (!s_panel) return pause_mode(ot, p, 0x15);
     enum { X = 8, W = 176, TOP = 48, LINE = 11 };       /* (the pause menu's rows) */
@@ -221,7 +222,7 @@ u32 photo_draw(u32 ot, u32 p)
         p = pause_line(ot, p, X + 8, y, photo_name(k), (s32)k == s_row);
         p = pause_line(ot, p, X + W - 8 - 8 * (u32)strlen(v), y, v, (s32)k == s_row);
     }
-    p = pause_line(ot, p, X + 8, TOP + 6 + LINE * ROWS, "O PHOTO   X BACK", false);
+    p = pause_line(ot, p, X + 8, TOP + 6 + LINE * ROWS, menu_hud_word("O PHOTO   X BACK"), false);
     p = pause_panel(ot, p, X, TOP, W, ROWS + 1, (u32)s_row);
     return pause_mode(ot, p, 0x15);
 }

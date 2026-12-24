@@ -17,3 +17,4 @@ __pycache__/
 
 # generated from user files by tools/music/match_remaster.py
 MUSIC/
+tools/fonts/

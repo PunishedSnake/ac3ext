@@ -12,6 +12,7 @@
  * them, so they are open to every pilot.
  */
 #include "logic/menu_kit.h"
+#include "logic/menu_words.h"
 #include "logic/settings.h"
 #include "logic/mission_names.h"
 
@@ -106,12 +107,12 @@ bool o2x_mission_tabs_step(void)
      * name between two arrows, as six names have no room in the row */
     if (!kit_ready(false)) return by != 0;
     enum { Y = 191, HIGH = 19, X = 47, W = 134 };
-    kit_text_in(X + 6, W - 12, Y + 3, k_tab[s_tab], KIT_BLACK, KIT_SMALL);
+    kit_text_in(X + 6, W - 12, Y + 3, menu_word(k_tab[s_tab]), KIT_BLACK);
     kit_box(X + 1, Y + 2, W - 2, HIGH - 4, 0xB08428u);
     kit_frame(X, Y, W, HIGH, KIT_BLACK);
     for (u32 k = 0; k < 2; ++k) {
         const s32 x = k ? X + W + 5 : 29;
-        kit_text_in(x, 13, Y + 3, k ? ">" : "<", KIT_BLACK, KIT_SMALL);
+        kit_text_in(x, 13, Y + 3, k ? ">" : "<", KIT_BLACK);
         kit_box(x + 1, Y + 2, 11, HIGH - 4, 0x908858u);
         kit_frame(x, Y, 13, HIGH, KIT_BLACK);
     }

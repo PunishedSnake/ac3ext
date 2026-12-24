@@ -232,6 +232,16 @@ FRAME RATE are no part of the presets.
 | (file only) | DRAW PATH | `drawpath` | 0 off; 1 tints each primitive by the path that drew it (green world batch, blue entry lists, red GPU polygons, yellow sprites; untinted: VU1 terrain); 2 by where its texels came from (red page cache, green image cache, magenta texture pack) |
 | (boot menu) | language | `language` | 0 Japanese, 1.. LANG/LANGS.TXT |
 
+**Languages.** The pages speak English, Japanese and Italian, like the
+patches: the player's language (LANG/LANGS.TXT) decides. Buttons stay English in
+Japanese, as the original's are, and are Italian with the Italian patch; the
+boxes that say what the cursor is on have the language itself ("name: value"),
+in letters like those of the patch's own pictures. All words are rows of
+`game/logic/menu_words.c`, the letters are `menu_faces.c` (docs/FONTS.md).
+KEY CONFIG's MODERN and the pause menu's rows are cut from the page's own
+pictures where those are the original's, and written with letters of the port's
+where a patch drew them anew (`menu_english_art`).
+
 The table is `game/logic/settings.c` (one row per setting: label, key, page,
 values); the pages are `game/logic/ports/o2_a/engine_pages.c` (drawn with
 the game's own rectangles and font), and the PS2 side, AC3EXT.CFG and the GS
@@ -285,10 +295,13 @@ buttons that ask the game's director for a shot stay as they were.
 |---|---|
 | SPEED | PAUSE, 1/4, 1/2, NORMAL, 2X, 4X |
 | CAMERA | AUTO (the director), BEHIND, SIDE, NOSE, COCKPIT, ORBIT |
-| WATCH | PLAYER, TARGET (whom the player was after), every other aircraft by number |
+| WATCH | PLAYER, TARGET (whom the player was after), every other aircraft by number and model |
 | TEXT | the lines over the picture on or off |
 | FROM THE START | right begins again |
 
+The director's own shots are of the player and the target; with another aircraft
+to WATCH he gets that one's place and speed instead, and all of his shots are of
+it. One that is shot down stays in the picture for two and a half seconds.
 With any camera but AUTO the right stick turns it about the aircraft and the
 left one moves it nearer or further; both work while the record is paused.
 Slow motion spreads a tick over two or four frames and mixes the last two
@@ -685,7 +698,11 @@ is; a mission begins with missiles. Each has its own launchers, so one can be
 fired while the other reloads; both use the aircraft's one store, the count on
 the MSSL gauge. Its name, as on its card in the hangar (O.S.L., PLASMA BEAM,
 ANTI-NANOBITE BOMB ...), stands in the free strip between the altitude and
-that panel while the special weapon is chosen. Mission 22's device for its one target goes before either.
+that panel while the special weapon is chosen. Mission 22's device for its one
+target goes before either. Two missions are flown with their one weapon and no
+missiles, whatever was aboard last and wherever they are started from: Bug
+Hunt with the anti-nanobite bomb, Zero Gravity with the plasma beam
+(`special_fit`).
 
 **Missile camera** (`logic/missile_cam.c`). The series has it since Ace Combat
 04: hold the fire button after a launch. Here the view goes to the missile,

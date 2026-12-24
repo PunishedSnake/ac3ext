@@ -5,9 +5,11 @@
  * leaves dark (o2_screens.c, menu_value). It opens the way Options does, on a
  * page of its own: which mission's map, which aircraft, what music, and off
  * (logic/free_flight.c). Back leads to the menu. The page is made like the
- * game's own settings (menu_kit.c).
+ * game's own settings (menu_kit.c). A name too long for its button runs
+ * through it.
  */
 #include "logic/menu_kit.h"
+#include "logic/menu_words.h"
 #include "logic/mission_names.h"
 
 #define K_DIALOG 0x80112DDCu
@@ -22,7 +24,8 @@
 enum { ROW_MAP, ROW_AIRCRAFT, ROW_MUSIC, ROW_START, ROWS };
 static bool s_asked;
 static u32 s_row;
-static s32 s_map = 1, s_aircraft = 1, s_music = FF_MUSIC_MISSION;       /* as they were last */
+static s32 s_map = 1, s_aircraft = 1, s_music;       /* as they were last; music: 0 the mission's, then free_flight_song's */
+static u32 s_since;                     /* pictures since one of them changed */
 
 void o2x_free_flight_ask(void) { s_asked = true; }
 bool o2x_free_flight_asked(void) { return s_asked; }
@@ -38,13 +41,14 @@ static s32 step(s32 now, s32 by, s32 first, s32 last, int (*ok)(int))
     }
     return now;
 }
+static int song_ok(int k) { return !k || free_flight_song((u32)k - 1).name; }
 static int map_ok(int m) { return k_missions[m].path < PATHS && free_flight_mission_ok(m); }
 
 void o2x_free_flight_page(bool opened)
 {
     const u32 d = mem_r32(K_DIALOG), scene = mem_r32(G_SCENE);
     if (opened) {
-        s_asked = false; s_row = ROW_MAP; sound_play(90);
+        s_asked = false; s_row = ROW_MAP; s_since = 0; sound_play(90);
         o2_group_set(0, 1); o2_group_set(2, 0);                     /* (the backdrop alone) */
     }
     const u32 repeat = mem_r32(scene + 304), pressed = mem_r32(scene + 300), held = mem_r32(scene + 296);
@@ -55,10 +59,11 @@ void o2x_free_flight_page(bool opened)
     if (by && s_row != ROW_START) {
         if (s_row == ROW_MAP) s_map = step(s_map, by, 0, MISSION_NAMES - 1, map_ok);
         if (s_row == ROW_AIRCRAFT) s_aircraft = step(s_aircraft, by, FF_AIRCRAFT_FIRST, FF_AIRCRAFT_LAST, free_flight_aircraft_ok);
-        if (s_row == ROW_MUSIC) s_music = step(s_music, by, FF_MUSIC_MISSION, FF_MUSIC_TRACKS - 1, free_flight_music_ok);
+        if (s_row == ROW_MUSIC) s_music = step(s_music, by, 0, FF_MUSIC_TRACKS, song_ok);
+        s_since = 0;
         sound_play(0x2E);
     }
-    if (ok && s_row == ROW_START && free_flight_start(s_map, s_aircraft, s_music)) {
+    if (ok && s_row == ROW_START && free_flight_start(s_map, s_aircraft, s_music ? free_flight_song((u32)s_music - 1).track : FF_MUSIC_MISSION)) {
         sound_play(60);
         mem_w16(scene + SC_MISSION, (u32)s_map);
         mem_w16(scene + SC_AIRCRAFT, (u32)s_aircraft);
@@ -78,34 +83,36 @@ void o2x_free_flight_page(bool opened)
     snprintf(more[ROW_MAP], sizeof more[0], "%s", mission_title((u32)s_map));
     snprintf(value[ROW_AIRCRAFT], sizeof value[0], "%s  %s", k_aircraft[s_aircraft].model, k_aircraft[s_aircraft].name);
     snprintf(more[ROW_AIRCRAFT], sizeof more[0], "%s", k_makers[k_aircraft[s_aircraft].maker]);
-    if (s_music == FF_MUSIC_MISSION) snprintf(value[ROW_MUSIC], sizeof value[0], "OF THE MISSION");
-    else snprintf(value[ROW_MUSIC], sizeof value[0], "TRACK %d", (int)s_music + 1);
+    snprintf(value[ROW_MUSIC], sizeof value[0], "%s", s_music ? free_flight_song((u32)s_music - 1).name : menu_word("OF THE MISSION"));
     value[ROW_START][0] = 0;
     enum { TOP = 96, STEP = 74, HIGH = 52, NAME_X = 27, NAME_W = 74, X = 109, W = 133 };
+    ++s_since;
     for (u32 k = 0; k < ROWS; ++k) {
+        const char *const name = menu_word(k_row[k]);
         const s32 y = TOP + STEP * (s32)k;
         const bool on = k == s_row;
         const u32 ring = on ? KIT_ORANGE : KIT_GREY, letters = on ? KIT_ORANGE : KIT_WHITE;
         if (k == ROW_START) {
-            kit_text_in(NAME_X, X + W - NAME_X, y + 19, k_row[k], letters, KIT_SMALL);
+            kit_text_in(NAME_X, X + W - NAME_X, y + 19, name, letters);
             kit_button(NAME_X, y, X + W - NAME_X, HIGH, ring);
         } else {
-            kit_text_in(NAME_X, NAME_W, y + 19, k_row[k], letters, KIT_SMALL);
+            kit_text_in(NAME_X, NAME_W, y + 19, name, letters);
             kit_button(NAME_X, y, NAME_W, HIGH, ring);
-            if (on) { kit_text(X + 8, y + 19, "<", KIT_ORANGE, KIT_SMALL); kit_text(X + W - 13, y + 19, ">", KIT_ORANGE, KIT_SMALL); }
-            kit_text_in(X + 15, W - 30, more[k][0] ? y + 12 : y + 19, value[k], letters, KIT_SMALL);
-            if (more[k][0]) kit_text_in(X + 15, W - 30, y + 27, more[k], 0x909090u, KIT_SMALL);
+            if (on) { kit_text(X + 8, y + 19, "<", KIT_ORANGE); kit_text(X + W - 13, y + 19, ">", KIT_ORANGE); }
+            kit_text_run(X + 15, W - 30, more[k][0] ? y + 12 : y + 19, value[k], letters, s_since);
+            if (more[k][0]) kit_text_run(X + 15, W - 30, y + 27, more[k], 0x909090u, s_since);
             kit_button(X, y, W, HIGH, on ? KIT_ORANGE : KIT_WHITE);
         }
         kit_box(0, y + HIGH / 2 - 1, 263, 2, KIT_BLACK);
         kit_frame(17, y - 8, 235, HIGH + 16, KIT_BLACK);
     }
     static const char *const k_says[ROWS] = { "WHERE TO FLY", "WHAT TO FLY", "WHAT TO HEAR", "TAKE OFF" };
-    kit_page(k_says[s_row], "FREE FLIGHT", (s32)(held & 3u));
+    kit_page(menu_say(k_says[s_row]), menu_word("FREE FLIGHT"), (s32)(held & 3u));
 }
 
 /* The simulator's third circle and the menu's title over it, in place of the
- * campaign's pictures at that place (o2_screens.c). */
+ * campaign's pictures at that place (o2_screens.c): the circles' words are the
+ * same in every language, the title's box has the player's. */
 bool o2x_free_flight_label(s32 x, u32 at)
 {
     const u32 flags = mem_r32(G_SCENE) + 0x96C, menu = mem_r32(K_MENU);
@@ -113,7 +120,10 @@ bool o2x_free_flight_label(s32 x, u32 at)
     if (!(mem_r32(flags) & 0x10u) || (x != 108 && !(x == 200 && chosen))) return false;
     const s32 px = (s16)(at & 0xFFFFu), py = (s16)(at >> 16);
     if (!kit_ready(false)) return true;
-    if (x == 200) kit_text(px, py + 2, "FREE FLIGHT", KIT_BLACK, KIT_LARGE);
-    else { kit_text(px + 6, py - 6, "FREE", KIT_BLACK, KIT_SMALL); kit_text(px + 1, py + 6, "FLIGHT", KIT_BLACK, KIT_SMALL); }
+    if (x == 200) kit_say(px, py + 11, 110, menu_say("FREE FLIGHT"), KIT_BLACK);
+    else for (u32 k = 0; k < 2; ++k) {
+        const char *const word = k ? "FLIGHT" : "FREE";
+        kit_face(FACE_RING, px + 16 - kit_face_width(FACE_RING, word) / 2, py + (k ? 12 : -3), 40, word, KIT_BLACK);
+    }
     return true;
 }

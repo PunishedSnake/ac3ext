@@ -17,6 +17,7 @@
  * aircraft: its six have those of the aircraft they are made of.
  */
 #include "logic/menu_kit.h"
+#include "logic/menu_words.h"
 #include "logic/settings.h"
 #include "logic/free_flight.h"
 
@@ -134,7 +135,9 @@ u32 o2x_hangar_measures(void)
     return at;
 }
 
-/* which version it is, if there are more, under PREV and NEXT */
+/* If there are more versions of it: which one this is, beside MODEL-ID, and on
+ * the panel with PREV and NEXT the other two arrows, above and below the
+ * circle. */
 void o2x_hangar_text(void)
 {
     const u32 menu = mem_r32(K_MENU), family = family_of(chosen());
@@ -142,10 +145,17 @@ void o2x_hangar_text(void)
     s32 first = now, last = now;
     while (first > 0 && family_of(id_at(first - 1)) == family) --first;
     while (last < count - 1 && family_of(id_at(last + 1)) == family) ++last;
-    if (first == last) return;
-    char text[32];
-    snprintf(text, sizeof text, "UP DOWN  VERSION %d/%d", (int)(now - first + 1), (int)(last - first + 1));
-    if (!kit_ready(false)) return;
-    kit_text(9, 401, text, KIT_WHITE, KIT_SMALL);
-    kit_box(4, 399, kit_width(text, KIT_SMALL) + 10, 16, KIT_BLACK);
+    if (first == last || !kit_ready(false)) return;
+    char text[16];
+    snprintf(text, sizeof text, "%d/%d", (int)(now - first + 1), (int)(last - first + 1));
+    enum { RIGHT = 299, HEAD = 55, MIDDLE = 71, ABOVE = 358, BELOW = 401, HIGH = 6 };
+    kit_face(FACE_HEAD, RIGHT - kit_face_width(FACE_HEAD, text), HEAD, 40, text, KIT_WHITE);
+    for (s32 k = 0; k < HIGH; ++k) {    /* (from their points on; the outer texel of every second row half as bright) */
+        const s32 half = (k + 2) / 2;
+        for (u32 down = 0; down < 2; ++down) {
+            const s32 y = down ? BELOW - k : ABOVE + k;
+            kit_box(MIDDLE - half, y, 2 * half, 1, 0xC0C0C0u);
+            if (k & 1) { kit_box(MIDDLE - half - 1, y, 1, 1, 0x606060u); kit_box(MIDDLE + half, y, 1, 1, 0x606060u); }
+        }
+    }
 }

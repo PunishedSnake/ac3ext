@@ -29,6 +29,23 @@ int free_flight_music_ok(int track)
     return p >= K_MUSIC_STREAMS && p < K_MUSIC_STREAMS_END;
 }
 
+/* The music table's songs by their names on the soundtrack: tools/music/
+ * match_remaster.py found where each of its tracks is on the discs, and the
+ * table says what is played from there. It has Mind Flow seven times and
+ * Freefall three: 33 songs. */
+static const FlightSong k_song[] = {
+    { "ALERT", 2 }, { "AMORPHOUS", 33 }, { "ANALOGUE", 8 }, { "ARMORY", 17 },
+    { "BLACK LOTUS", 30 }, { "CODE OF HONOR", 39 }, { "EYE OF THE STORM", 7 }, { "FLOE", 32 },
+    { "FREEFALL", 22 }, { "FROZEN SOUL", 10 }, { "GORDIAN KNOT", 19 }, { "KERNEL", 27 },
+    { "LINKAGE", 16 }, { "LIQUID AIR", 35 }, { "LITHIUM", 18 }, { "MILES ABOVE", 24 },
+    { "MIND FLOW", 0 }, { "MONTAGE", 13 }, { "MORCEAUX", 23 }, { "PHYSICAL LAYER", 5 },
+    { "QUARTZ", 36 }, { "REVELATION", 34 }, { "SHATTERED STONES", 31 }, { "SHORELINES", 29 },
+    { "SUPERSTITION", 1 }, { "THE CREW", 12 }, { "THE EXECUTION", 40 }, { "THE MANEUVER", 20 },
+    { "THE PROTOCOL", 38 }, { "TRANSPARENT BLUE", 9 }, { "TURBULENCE", 28 }, { "VOID", 3 },
+    { "ZERO-SUM", 37 },
+};
+FlightSong free_flight_song(u32 k) { return k < AC3_COUNT(k_song) ? k_song[k] : (FlightSong){ NULL, FF_MUSIC_MISSION }; }
+
 int free_flight_start(int mission, int aircraft, int music)
 {
     if (!free_flight_mission_ok(mission) || !free_flight_aircraft_ok(aircraft) || !free_flight_music_ok(music))

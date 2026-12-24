@@ -26,13 +26,14 @@
  * buttons and page): a row is a black button with the name and, joined to it
  * by a line, one for each choice, or one with the value where there are more
  * than fit; the row chosen is orange, what is set elsewhere white. What is
- * linked first ends up on top.
+ * linked first ends up on top. The words are menu_words.c's.
  *
  * Based on the layout of upstream AC3-decomp's PC settings pages
  * (engine/sim/game/ports/o2_a/engine_pages.cpp, used with permission),
  * rewritten for the native game with its own settings table.
  */
 #include "logic/menu_kit.h"
+#include "logic/menu_words.h"
 
 #define K_DIALOG 0x80112DDCu    /* current dialog: +0 page, +1 page state, +4 choice */
 #define K_MENU   0x80112DC4u    /* menu state: +8 ordering table entry for the dialog */
@@ -158,19 +159,22 @@ static s32 held_arrows(void) { return (s32)(mem_r32(scene() + K_HELD) & 3u); }
 /* the tabs, as KEY CONFIG has its two: orange the open one */
 static void page_tabs(void)
 {
-    enum { X = 26, W = 192, Y = 84, H = 19 };
-    s32 letters = 0, x = X;
-    for (u32 t = 0; t < SETTING_PAGES; ++t) letters += kit_width(k_tab[t], KIT_SMALL);
-    const s32 pad = AC3_MAX(3, (W - letters) / (2 * SETTING_PAGES));
+    enum { FROM = 12, W = 246, SIDE = 15, Y = 84, H = 19 };
+    s32 letters = 0;
+    for (u32 t = 0; t < SETTING_PAGES; ++t) letters += kit_width(menu_word(k_tab[t]));
+    const s32 pad = AC3_MAX(2, AC3_MIN(4, (W - 2 * SIDE - letters) / (2 * SETTING_PAGES))), wide = letters + 2 * pad * SETTING_PAGES;
+    const s32 left = AC3_MIN(26, FROM + (W - wide) / 2);
+    s32 x = left;
     for (u32 t = 0; t < SETTING_PAGES; ++t) {
-        const s32 w = kit_width(k_tab[t], KIT_SMALL) + 2 * pad;
-        kit_text(x + pad, Y + 3, k_tab[t], t == s_tab ? KIT_BLACK : 0x808080u, KIT_SMALL);
+        const char *const name = menu_word(k_tab[t]);
+        const s32 w = kit_width(name) + 2 * pad;
+        kit_text(x + pad, Y + 3, name, t == s_tab ? KIT_BLACK : 0x808080u);
         if (t == s_tab) kit_box(x + 1, Y + 2, w - 2, H - 4, 0xF07800u);
         kit_box(x, Y, w, H, KIT_BLACK);
         x += w;
     }
-    kit_text(X - 14, Y + 3, "L1", KIT_BLACK, KIT_SMALL);
-    kit_text(x + 5, Y + 3, "R1", KIT_BLACK, KIT_SMALL);
+    kit_text(left - 14, Y + 3, "L1", KIT_BLACK);
+    kit_text(x + 4, Y + 3, "R1", KIT_BLACK);
 }
 
 /* One of the rows: the name's button and those of its choices. */
@@ -179,28 +183,28 @@ static void page_row(s32 y, s32 h, const char *name, const char *const *choice, 
     enum { NAME_X = 10, NAME_W = 108, X = 122, W = 133, MARGIN = 7 };
     const u32 ring = on ? KIT_ORANGE : KIT_GREY, mark = on ? KIT_ORANGE : KIT_WHITE;
     const s32 text = y + (h - 13) / 2;
-    kit_text_in(NAME_X + 8, NAME_W - 16, text, name, on ? KIT_ORANGE : KIT_WHITE, KIT_SMALL);
+    kit_text_in(NAME_X + 8, NAME_W - 16, text, menu_word(name), on ? KIT_ORANGE : KIT_WHITE);
     kit_button(NAME_X, y, NAME_W, h, ring);
     bool apart = count >= 2 && count <= 3;
-    for (u32 k = 0; apart && k < count; ++k) apart = kit_width(choice[k], KIT_SMALL) <= W / (s32)count - 2 * MARGIN + 4;
+    for (u32 k = 0; apart && k < count; ++k) apart = kit_width(menu_word(choice[k])) <= W / (s32)count - 2 * MARGIN + 4;
     if (apart) {
         for (u32 k = 0; k < count; ++k) {
             const s32 from = X + W * (s32)k / (s32)count, to = X + W * (s32)(k + 1) / (s32)count;
-            kit_text_in(from + MARGIN, to - from - 2 * MARGIN, text, choice[k], k == now && on ? KIT_ORANGE : KIT_WHITE, KIT_SMALL);
+            kit_text_in(from + MARGIN, to - from - 2 * MARGIN, text, menu_word(choice[k]), k == now && on ? KIT_ORANGE : KIT_WHITE);
             kit_button(from, y, to - from, h, k == now ? mark : KIT_GREY);
         }
         kit_box(X + 14, y, W - 28, h, KIT_BLACK);
     } else {
-        if (on && now > 0) kit_text(X + 9, text, "<", KIT_ORANGE, KIT_SMALL);
-        if (on && now + 1 < count) kit_text(X + W - 13, text, ">", KIT_ORANGE, KIT_SMALL);
-        kit_text_in(X + 17, W - 34, text, choice[now], on ? KIT_ORANGE : KIT_WHITE, KIT_SMALL);
+        if (on && now > 0) kit_text(X + 9, text, "<", KIT_ORANGE);
+        if (on && now + 1 < count) kit_text(X + W - 13, text, ">", KIT_ORANGE);
+        kit_text_in(X + 17, W - 34, text, menu_word(choice[now]), on ? KIT_ORANGE : KIT_WHITE);
         kit_button(X, y, W, h, mark);
     }
     kit_box(0, y + h / 2 - 1, 263, 2, KIT_BLACK);
 }
 
 /* GAME CONFIG's list, scrolled down by two: up from GRAPHICS and down from EXTRAS
- * is the game's own. */
+ * is the game's own. Its words are English in every translation. */
 static u32 s_entry;                     /* ENGINE_GRAPHICS or ENGINE_EXTRAS */
 void o2x_list_open(bool last)
 {
@@ -234,11 +238,11 @@ static void list_page(void)
     for (u32 k = 0; k < 4; ++k) {
         const s32 y = FIRST + STEP * (s32)k;
         const bool on = k == 2 + s_entry;
-        kit_text(X + 16, y + 19, k_entry[k], on ? KIT_ORANGE : KIT_WHITE, KIT_SMALL);
+        kit_text(X + 16, y + 19, k_entry[k], on ? KIT_ORANGE : KIT_WHITE);
         kit_button(X, y, W, HIGH, on ? KIT_ORANGE : KIT_GREY);
         kit_box(0, y + 25, 263, 2, KIT_BLACK);
     }
-    kit_page(k_entry[2 + s_entry], "GAME CONFIG", held_arrows());
+    kit_page(menu_say(k_entry[2 + s_entry]), "GAME CONFIG", held_arrows());
 }
 
 /* SAVE in the Mission Simulator: done when it opens; what is left to choose
@@ -270,17 +274,17 @@ static void saved_page(bool opened)
         return;
     }
     if (!kit_ready(true)) return;
-    kit_text_in(24, 216, 112, s_saved ? "OPTIONS SAVED" : "THE OPTIONS COULD NOT BE SAVED", s_saved ? KIT_WHITE : KIT_ORANGE, KIT_LARGE);
-    kit_text_in(24, 216, 140, s_saved ? "NO PILOT OR MISSION SLOT IS USED" : "NO ROOM, OR NOTHING TO WRITE TO", 0xA0A0A0u, KIT_SMALL);
+    kit_text_in(24, 216, 113, menu_word(s_saved ? "OPTIONS SAVED" : "THE OPTIONS COULD NOT BE SAVED"), s_saved ? KIT_WHITE : KIT_ORANGE);
+    kit_text_in(24, 216, 136, menu_word(s_saved ? "NO PILOT OR MISSION SLOT IS USED" : "NO ROOM, OR NOTHING TO WRITE TO"), 0xA0A0A0u);
     kit_button(14, 92, 236, 76, KIT_GREY);
     for (u32 k = 0; k < 2; ++k) {
         const s32 row = 206 + 68 * (s32)k;
         const bool on = k == g_o2x_cursor;
-        kit_text(75, row + 19, k_choice[k], on ? KIT_ORANGE : KIT_WHITE, KIT_SMALL);
+        kit_text_in(70, 154, row + 19, menu_word(k_choice[k]), on ? KIT_ORANGE : KIT_WHITE);
         kit_button(58, row, 178, 51, on ? KIT_ORANGE : KIT_GREY);
         kit_box(0, row + 25, 263, 2, KIT_BLACK);
     }
-    kit_page(s_saved ? "SAVED" : "NOT SAVED", "SAVE", held_arrows());
+    kit_page(menu_say(s_saved ? "SAVED" : "NOT SAVED"), menu_word("SAVE"), held_arrows());
 }
 
 void o2x_page_tick(void)
@@ -337,7 +341,5 @@ void o2x_page_tick(void)
         kit_box(X, Y + (H - thumb) * (s32)g_o2x_scroll / (s32)(n - shown), 4, thumb, KIT_GREY);
         kit_box(X + 1, Y, 2, H, 0x383838u);
     }
-    char title[48];
-    snprintf(title, sizeof title, "%s: %s", row_name(rows[g_o2x_cursor]), row_value(rows[g_o2x_cursor]));
-    kit_page(title, k_tab[s_tab], held_arrows());
+    kit_page(menu_pair(row_name(rows[g_o2x_cursor]), row_value(rows[g_o2x_cursor])), menu_word(k_tab[s_tab]), held_arrows());
 }

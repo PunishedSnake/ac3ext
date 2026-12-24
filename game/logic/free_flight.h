@@ -46,6 +46,9 @@ extern FreeFlight g_free_flight;
 int  free_flight_mission_ok(int mission);   /* the mission has records to load */
 int  free_flight_aircraft_ok(int aircraft);
 int  free_flight_music_ok(int track);
+/* the songs by name, from A to Z; past the last one there is no name */
+typedef struct { const char *name; s16 track; } FlightSong;
+FlightSong free_flight_song(u32 k);
 
 /* Chooses a flight (values checked; 0 if refused) / ends Free Flight. */
 int  free_flight_start(int mission, int aircraft, int music);

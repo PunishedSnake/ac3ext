@@ -43,6 +43,8 @@ const char *platform_language_name(int i)
     return i >= 0 && i < s_count ? s_lang[i].name : NULL;
 }
 
+const char *platform_language_id(int i) { return i >= 0 && i < s_count ? s_lang[i].id : NULL; }
+
 /* LANG/LANGS.TXT: "ID|NAME" per line, '#' comments. */
 static void read_languages(void)
 {

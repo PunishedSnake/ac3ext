@@ -32,7 +32,12 @@ The catalogue checks (`free_flight_mission_ok`, `_aircraft_ok`, `_music_ok`)
 read the game's own tables: a mission is offered if it has records, a track
 if its music-table entry points at a stream descriptor.
 
-Left: names for the tracks; a start point chosen on the map.
+The music is chosen by name: `tools/music/match_remaster.py` finds where each
+track of the soundtrack is on the discs, and the music table says what is played
+from there. 41 entries are 33 songs (`k_song`, free_flight.c). A name too long
+for its button runs through it.
+
+Left: a start point chosen on the map.
 
 ## The two unused missions
 
@@ -62,4 +67,5 @@ chart (`ports/o2_c/free_hangar.c`). The original has three lines of text there,
 though its loader can put any of the five model packs in the place of another
 one. The 36 entries are 22 aircraft: left and right go from one to the next, up
 and down through the versions the pilot has (another owner's colours, or the
-fits D, R and C of the game's people).
+fits D, R and C of the game's people). Which one it is stands beside MODEL-ID,
+and the circle between PREV and NEXT has the two arrows above and below.

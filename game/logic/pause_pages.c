@@ -14,6 +14,7 @@
  */
 #include "logic/draw.h"
 #include "logic/settings.h"
+#include "logic/menu_words.h"
 
 enum { UP = 1, DOWN = 2, LEFT = 4, RIGHT = 8, OK = 0x10, BACK = 0x20, START = 0x40 };
 enum { OPTIONS = 1, PHOTO };
@@ -34,7 +35,8 @@ void pause_page_open(u32 row)
 /* ---- the rows' names, in the letters of the game's own rows ----
  * Those are pictures of words (EXIT START, HUD ON OFF RE, LEAVE MISSION, 32
  * texels into 128 .. of a page), so the letters are cut from them. There is no
- * P: it is an R without its leg. */
+ * P: it is an R without its leg. A translation that drew them anew gets the
+ * HUD's letters. */
 u32 pause_word(u32 ot, u32 p, u32 x, u32 y, u32 level, const char *word)
 {
     static const struct { char c; u8 u, v, w; } k_letter[] = {
@@ -42,6 +44,8 @@ u32 pause_word(u32 ot, u32 p, u32 x, u32 y, u32 level, const char *word)
         { 'N', 168, 84, 10 }, { 'O', 158, 84, 10 }, { 'P', 212, 84, 10 }, { 'S', 166, 77, 10 }, { 'T', 176, 77, 10 },
     };
     enum { CLUT = 0x5D16, HIGH = 6 };
+    if (!menu_english_art())            /* (a translation has other words there) */
+        return text_chars_onto(ot, p, x, y - 1, level * 0x10101u, menu_hud_word(word), level > 0x50 ? 0x36 : 0x56);
     u32 put(u32 to, u32 at, u32 u, u32 v, u32 w, u32 h) {
         const u32 run = gr_pos();
         GsRect *r = dr_rect(level * 0x10101u | 0x66000000u, dr_pt(to, at), dr_pt(w, h));
@@ -112,8 +116,8 @@ static const u8 k_option[] = {
     SET_CONTROLS, SET_HIGH_G, SET_MISSILE_CAM, SET_AUTOLEVEL, SET_PRESSURE, SET_STICK, SET_RUMBLE,
     SET_FRAME_RATE, SET_HUD_WIDTH, SET_FILTER, SET_SMOOTH_SKY, SET_BLOOM, SET_LIGHT_SHAFTS, SET_MOTION_BLUR, SET_SCANLINES,
 };
-static const char *option_name(u32 k) { return k_settings[k_option[k]].name; }
-static const char *option_value(u32 k) { return settings_label(k_option[k]); }
+static const char *option_name(u32 k) { return menu_hud_word(k_settings[k_option[k]].name); }
+static const char *option_value(u32 k) { return menu_hud_word(settings_label(k_option[k])); }
 
 static void options_step(u32 repeat, u32 pressed)
 {

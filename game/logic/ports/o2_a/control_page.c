@@ -9,6 +9,7 @@
  * so other controllers do not have it.
  */
 #include "logic/menu_kit.h"
+#include "logic/menu_words.h"
 
 #define K_DIALOG 0x80112DDCu
 
@@ -53,9 +54,17 @@ static void cell(s32 x, s32 y, s32 w, bool on, bool focus)
     kit_box(x + 8, y + 2, w - 16, 20, k_rgb[look]);
     kit_box(x + 8, y, w - 16, 24, KIT_BLACK);
 }
-/* The page has no picture of the word: its letters are those of MEDIUM and NORMAL. */
-static void modern(s32 x, s32 y)
+/* The page has no picture of the word: its letters are those of MEDIUM and
+ * NORMAL. A translation that drew the page anew has others there: then it and
+ * the notes are written with the port's letters. */
+static void modern(s32 x, s32 y, s32 w)
 {
+    if (!menu_english_art()) {
+        const char *const word = menu_word("MODERN");
+        const s32 wide = kit_face_width(FACE_LABEL, word);
+        if (kit_ready(false)) kit_face(FACE_LABEL, x - 3 + AC3_MAX(0, (w - wide) / 2), y + 8, w, word, KIT_BLACK);
+        return;
+    }
     enum { MEDIUM_X = 4 * 910, MEDIUM_Y = 394, NORMAL_X = 4 * 904, NORMAL_Y = 273 };
     static const KitPiece k_letter[6] = {
         { MEDIUM_X + 1, MEDIUM_Y, 6, 17, 400, 47 }, { NORMAL_X + 7, NORMAL_Y, 4, 17, 400, 47 }, { MEDIUM_X + 13, MEDIUM_Y, 4, 17, 400, 47 },
@@ -70,22 +79,25 @@ static void modern(s32 x, s32 y)
 /* What a button does, as the page's own notes have it: its sign, a dash and
  * the word, on black, with a line to it. */
 #define NOTE(x, y, w) { 4 * (x), y, 4 * (w), 17, 416, 21 }
-static void note(s32 x, s32 y, const KitPiece *sign, const KitPiece *word)
+static void note(s32 x, s32 y, const KitPiece *sign, const KitPiece *word, const char *written)
 {
     static const KitPiece k_dash = NOTE(934, 256, 1);
     static const u8 k_in[5] = { 4, 2, 1, 1, 0 };
     enum { HIGH = 21 };
-    const s32 wide = 4 + sign->w + 4 + word->w + 4;
-    kit_piece(sign, x + 4, y + 2, sign->w, 17, KIT_WHITE, KIT_SOLID);
-    kit_piece(&k_dash, x + 4 + sign->w, y + 2, 4, 17, KIT_WHITE, KIT_SOLID);
-    kit_piece(word, x + 8 + sign->w, y + 2, word->w, 17, KIT_WHITE, KIT_SOLID);
+    const s32 wide = written ? kit_face_width(FACE_LABEL, written) + 8 : 4 + sign->w + 4 + word->w + 4;
+    if (written) kit_face(FACE_LABEL, x + 4, y + 10, 200, written, KIT_WHITE);
+    else {
+        kit_piece(sign, x + 4, y + 2, sign->w, 17, KIT_WHITE, KIT_SOLID);
+        kit_piece(&k_dash, x + 4 + sign->w, y + 2, 4, 17, KIT_WHITE, KIT_SOLID);
+        kit_piece(word, x + 8 + sign->w, y + 2, word->w, 17, KIT_WHITE, KIT_SOLID);
+    }
     for (s32 k = 0; k < 5; ++k) {
         kit_box(x + k_in[k], y + k, wide - 2 * k_in[k], 1, KIT_BLACK);
         kit_box(x + k_in[k], y + HIGH - 1 - k, wide - 2 * k_in[k], 1, KIT_BLACK);
     }
     kit_box(x, y + 5, wide, HIGH - 10, KIT_BLACK);
 }
-static s32 note_width(const KitPiece *sign, const KitPiece *word) { return 12 + sign->w + word->w; }
+static s32 note_width(const KitPiece *sign, const KitPiece *word, const char *written) { return written ? kit_face_width(FACE_LABEL, written) + 8 : 12 + sign->w + word->w; }
 
 /* The choice itself, and while it is on, what the buttons do. */
 void o2x_control_draw(bool analog, bool focus)
@@ -93,7 +105,7 @@ void o2x_control_draw(bool analog, bool focus)
     static u32 s_shown;                 /* pictures since it was chosen */
     enum { X = 207, Y = 68, W = 47 };
     const bool on = s_modern && analog;
-    modern(X + 7, Y + 3);
+    modern(X + 7, Y + 3, W - 8);
     cell(X, Y, W, on, focus);
     if (!on) { s_shown = 0; return; }
 
@@ -106,10 +118,14 @@ void o2x_control_draw(bool analog, bool focus)
     static const struct { s16 x, y, top; } k_at[] = {
         { 100, 210, 200 }, { 100, 234, 224 }, { 222, 210, 200 }, { 222, 234, 224 }, { 196, 311, 250 }, { 220, 289, 279 }, { 236, 320, 310 }, { 220, 350, 340 },
     };
+    static const char *const k_written[] = { "L2-DECELERA", "L1-IMBARDATA SX", "R2-ACCELERA", "R1-IMBARDATA DX", "ZOOM RADAR", "BERSAGLIO", "MISSILE", "CANNONE" };
+    const bool own = !menu_english_art();
+    if (own && !kit_ready(false)) return;
     for (u32 k = 0; k < AC3_COUNT(k_at); ++k) {
         const bool left = k < 2;
-        const s32 wide = note_width(&k_sign[k], &k_word[k]), x = left ? 4 : 316 - wide, line = k_at[k].top + 10;
-        note(x, k_at[k].top, &k_sign[k], &k_word[k]);
+        const char *const written = own ? k_written[k] : NULL;
+        const s32 wide = note_width(&k_sign[k], &k_word[k], written), x = left ? 4 : 316 - wide, line = k_at[k].top + 10;
+        note(x, k_at[k].top, &k_sign[k], &k_word[k], written);
         if (left) kit_box(x + wide, line, k_at[k].x - x - wide, 2, KIT_BLACK);
         else kit_box(k_at[k].x, line, x - k_at[k].x, 2, KIT_BLACK);
         if (k_at[k].y > line + 2) kit_box(k_at[k].x, line, 1, k_at[k].y - line, KIT_BLACK);
@@ -117,12 +133,11 @@ void o2x_control_draw(bool analog, bool focus)
 
     /* the rest one after another in the box below, over the game's own line */
     static const char *const k_more[] = {
-        "BUTTONS AS IN THE LATER GAMES", "L2 AND R2: HIGH-G TURN", "L1 AND R1: AUTOPILOT", "SELECT: CHANGE WEAPON", "R3: CHANGE VIEW", "RIGHT STICK: LOOK AROUND",
-        "MISSILE HELD: FOLLOW IT", "NEXT_TGT HELD: LOOK AT IT", "RADAR ZOOM HARD: MAP",
+        "MODERN BUTTONS", "MODERN HIGH-G", "MODERN AUTOPILOT", "MODERN WEAPON", "MODERN VIEW", "MODERN LOOK", "MODERN FOLLOW", "MODERN TARGET", "MODERN MAP",
     };
     enum { EACH = 75 };
     if (kit_ready(false)) {
-        kit_text(39, 382, k_more[s_shown++ / EACH % AC3_COUNT(k_more)], KIT_BLACK, KIT_LARGE);
+        kit_say(40, 391, 240, menu_say(k_more[s_shown++ / EACH % AC3_COUNT(k_more)]), KIT_BLACK);
         kit_box(32, 378, 253, 26, KIT_CREAM);
     }
 }

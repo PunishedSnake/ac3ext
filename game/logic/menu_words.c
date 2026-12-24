@@ -1,0 +1,229 @@
+/*
+ * logic/menu_words.c - the words of the port's own menu pages, in three
+ * languages.
+ *
+ * The game's pages have two kinds of text. Buttons have words in capitals, in
+ * its system font, and those are English in the Japanese original as well. The
+ * box at a page's head or foot says what the cursor is on: "name: value" in the
+ * language of the player. Each patch drew its own pictures for those, each with
+ * a typeface of its own (menu_faces.c has one like it for each).
+ *
+ * A row here is a word as the code has it, which is what an English button
+ * says; how a box says it in English; the same in Japanese; and in Italian,
+ * whose buttons have it in capitals, an accent as an apostrophe. What is not
+ * here stays as it is: numbers, names, 480P. A language the port has no words
+ * for gets the English ones.
+ *
+ * tools/menu_faces.py reads this file for the characters it has to draw: run it
+ * after a change.
+ */
+#include "logic/port.h"
+#include "logic/menu_words.h"
+
+static const char *const k_words[][4] = {
+    /* the pages */
+    { "GRAPHICS", "Graphics", "グラフィック", "Grafica" },
+    { "DETAILS", "Details", "詳細", "Dettagli" },
+    { "SOUND", "Sound", "サウンド", "Audio" },
+    { "CONTROL", "Control", "操作", "Comandi" },
+    { "GAME", "Game", "ゲーム", "Gioco" },
+    { "EXTRAS", "Extras", "その他", "Extra" },
+    { "SAVE", "Save", "セーブ", "Salva" },
+    /* the settings */
+    { "FRAME RATE", "Frame rate", "フレームレート", "Fotogrammi" },
+    { "SCREEN", "Screen", "画面", "Schermo" },
+    { "HUD WIDTH", "HUD width", "HUDの幅", "Larghezza HUD" },
+    { "VIDEO OUTPUT", "Video output", "映像出力", "Uscita video" },
+    { "SCANLINES", "Scanlines", "走査線", "Scanlines" },
+    { "RESOLUTION", "Resolution", "解像度", "Risoluzione" },
+    { "EDGE SMOOTHING", "Edge smoothing", "アンチエイリアス", "Antialiasing" },
+    { "VIEW DISTANCE", "View distance", "描画距離", "Visibilità" },
+    { "FAR DETAIL", "Far detail", "遠景の精細さ", "Dett. lontani" },
+    { "TERRAIN EDGE", "Terrain edge", "地形の端", "Bordo terreno" },
+    { "TERRAIN VARIETY", "Terrain variety", "地形の変化", "Varietà terreno" },
+    { "GROUND DETAIL", "Ground detail", "地表の質感", "Dettagli suolo" },
+    { "MODEL DETAIL", "Model detail", "モデルの精細さ", "Dettagli modelli" },
+    { "FILTERING", "Filtering", "フィルタリング", "Filtro texture" },
+    { "MIPMAPS", "Mipmaps", "ミップマップ", "Mipmap" },
+    { "SMOOTH SKY", "Smooth sky", "滑らかな空", "Cielo sfumato" },
+    { "DITHER", "Dither", "ディザ", "Dithering" },
+    { "BLOOM", "Bloom", "ブルーム", "Bloom" },
+    { "LIGHT SHAFTS", "Light shafts", "光の筋", "Raggi di luce" },
+    { "MOTION BLUR", "Motion blur", "モーションブラー", "Motion blur" },
+    { "TEXTURE CACHE", "Texture cache", "テクスチャ転送", "Cache texture" },
+    { "SOUNDTRACK", "Soundtrack", "サウンドトラック", "Colonna sonora" },
+    { "MENU MUSIC", "Menu music", "メニューの曲", "Musica menu" },
+    { "CONTROL TYPE", "Control type", "操作タイプ", "Tipo comandi" },
+    { "HIGH-G TURN", "High-G turn", "ハイGターン", "Virata alto G" },
+    { "SPECIAL WEAPONS", "Special weapons", "特殊兵装", "Armi speciali" },
+    { "MISSILE CAMERA", "Missile camera", "ミサイルカメラ", "Vista missile" },
+    { "AUTOPILOT", "Autopilot", "オートパイロット", "Autopilota" },
+    { "PRESSURE THROTTLE", "Pressure throttle", "感圧スロットル", "Gas a pressione" },
+    { "STICK RESPONSE", "Stick response", "スティック特性", "Risposta stick" },
+    { "VIBRATION", "Vibration", "振動", "Vibrazione" },
+    { "BUG FIXES", "Bug fixes", "バグ修正", "Correzioni bug" },
+    { "LANGUAGE MENU", "Language menu", "言語メニュー", "Menu lingua" },
+    /* their values */
+    { "OFF", "off", "オフ", "no" },
+    { "ON", "on", "オン", "sì" },
+    { "ORIGINAL", "original", "オリジナル", "originale" },
+    { "ENHANCED", "enhanced", "強化", "migliorata" },
+    { "CUSTOM", "custom", "カスタム", "su misura" },
+    { "240 LINES", "240 lines", "240ライン", "240 linee" },
+    { "480 LINES", "480 lines", "480ライン", "480 linee" },
+    { "POP IN", "pop in", "ポップイン", "netto" },
+    { "FADE", "fade", "フェード", "sfumato" },
+    { "NORMAL", "normal", "標準", "normale" },
+    { "EXTENDED", "extended", "拡張", "estesa" },
+    { "FIXED", "fixed", "修正済み", "attive" },
+    { "WIDER", "wider", "広め", "ampia" },
+    { "FULL", "full", "最大", "piena" },
+    { "SKY MIX", "Sky mix", "Sky mix", "Sky mix" },
+    { "REMASTERED", "remastered", "リマスター", "remaster" },
+    { "MODERN", "modern", "モダン", "moderno" },
+    { "TYPE A", "type A", "タイプA", "tipo A" },
+    { "TYPE B", "type B", "タイプB", "tipo B" },
+    { "LINEAR", "linear", "リニア", "lineare" },
+    { "SMOOTH", "smooth", "スムーズ", "morbida" },
+    { "PRECISE", "precise", "精密", "precisa" },
+    { "LOW", "low", "低", "bassa" },
+    { "HIGH", "high", "高", "alta" },
+    { "SOFT", "soft", "弱め", "leggero" },
+    { "STRONG", "strong", "強め", "forte" },
+    { "MAXIMUM", "maximum", "最高", "massima" },
+    { "PAGES", "pages", "ページ", "pagine" },
+    { "IMAGES", "images", "画像", "immagini" },
+    { "COLOUR", "colour", "色", "colore" },
+    { "TEXTURE TOO", "texture too", "模様も", "e texture" },
+    /* SAVE */
+    { "BACK", "Back", "戻る", "Indietro" },
+    { "PILOT RECORDS TO A CARD", "Pilot records to a card", "パイロット記録をカードへ", "Dati pilota su card" },
+    { "SAVED", "Options saved", "オプションを保存しました", "Opzioni salvate" },
+    { "NOT SAVED", "Not saved", "保存できませんでした", "Opzioni non salvate" },
+    { "OPTIONS SAVED", "Options saved", "", "Opzioni salvate" },
+    { "THE OPTIONS COULD NOT BE SAVED", "Not saved", "", "Salvataggio non riuscito" },
+    { "NO PILOT OR MISSION SLOT IS USED", "", "", "Nessuno slot pilota occupato" },
+    { "NO ROOM, OR NOTHING TO WRITE TO", "", "", "Card assente o senza spazio" },
+    /* KEY CONFIG with MODERN */
+    { "MODERN BUTTONS", "Buttons as in the later games", "後のシリーズ作品と同じ配置", "Tasti come nei giochi successivi" },
+    { "MODERN HIGH-G", "L2 and R2: high-G turn", "L2+R2：ハイGターン", "L2 e R2: virata ad alto G" },
+    { "MODERN AUTOPILOT", "L1 and R1: autopilot", "L1+R1：オートパイロット", "L1 e R1: autopilota" },
+    { "MODERN WEAPON", "SELECT: change weapon", "SELECT：兵装の切り替え", "SELECT: cambia arma" },
+    { "MODERN VIEW", "R3: change view", "R3：視点の切り替え", "R3: cambia visuale" },
+    { "MODERN LOOK", "Right stick: look around", "右スティック：見回す", "Stick destro: guardati attorno" },
+    { "MODERN FOLLOW", "Missile held: follow it", "ミサイル長押し：追跡カメラ", "Missile tenuto: seguilo" },
+    { "MODERN TARGET", "Next target held: look at it", "ターゲット長押し：目標を注視", "Bersaglio tenuto: guardalo" },
+    { "MODERN MAP", "Radar zoom pressed hard: map", "レーダーズーム強押し：マップ", "Radar premuto a fondo: mappa" },
+    /* the Mission Simulator */
+    { "FREE FLIGHT", "Free Flight", "フリーフライト", "Volo Libero" },
+    { "WHERE TO FLY", "Where to fly", "飛行エリアの選択", "Dove volare" },
+    { "WHAT TO FLY", "What to fly", "使用機体の選択", "Cosa pilotare" },
+    { "WHAT TO HEAR", "What to hear", "BGMの選択", "Cosa ascoltare" },
+    { "TAKE OFF", "Take off", "出撃", "In volo" },
+    { "MAP", "", "", "Mappa" },
+    { "AIRCRAFT", "", "", "Aereo" },
+    { "MUSIC", "", "", "Musica" },
+    { "START", "", "", "Decolla" },
+    { "OF THE MISSION", "Of the mission", "", "Della missione" },
+    { "UNUSED", "Unused", "", "Inutilizzate" },
+    { "OUROBOROS FROM GR", "", "", "Ouroboros da GR" },
+    { "OUROBOROS FROM NEUCOM", "", "", "Ouroboros da Neucom" },
+    /* the pause menu's pages and the replay's */
+    { "OPTIONS", "Options", "", "Opzioni" },
+    { "PHOTO MODE", "", "", "Foto" },
+    { "ZOOM", "", "", "Zoom" },
+    { "LOOK", "", "", "Stile" },
+    { "BRIGHTNESS", "", "", "Luminosità" },
+    { "CONTRAST", "", "", "Contrasto" },
+    { "RED", "", "", "Rosso" },
+    { "GREEN", "", "", "Verde" },
+    { "BLUE", "", "", "Blu" },
+    { "VIGNETTE", "", "", "Vignettatura" },
+    { "PLAIN", "", "", "Neutro" },
+    { "WARM", "", "", "Caldo" },
+    { "COLD", "", "", "Freddo" },
+    { "DUSK", "", "", "Tramonto" },
+    { "FADED", "", "", "Sbiadito" },
+    { "AMBER", "", "", "Ambra" },
+    { "NIGHT VISION", "", "", "Notturno" },
+    { "HEAVY", "", "", "Pesante" },
+    { "PHOTO%03d.BMP SAVED", "", "", "PHOTO%03d.BMP salvata" },
+    { "NO ROOM TO SAVE A PHOTO", "", "", "Spazio insufficiente" },
+    { "O PHOTO   X BACK", "", "", "O foto   X indietro" },
+    { "SPEED", "", "", "Velocità" },
+    { "CAMERA", "", "", "Visuale" },
+    { "WATCH", "", "", "Segui" },
+    { "TEXT", "", "", "Testo" },
+    { "FROM THE START", "", "", "Dall'inizio" },
+    { "SELECT  SPEED AND CAMERA", "", "", "SELECT  velocità e visuale" },
+    { "PAUSE", "", "", "Pausa" },
+    { "BEHIND", "", "", "Dietro" },
+    { "SIDE", "", "", "Lato" },
+    { "NOSE", "", "", "Muso" },
+    { "COCKPIT", "", "", "Abitacolo" },
+    { "ORBIT", "", "", "Orbita" },
+    { "PLAYER", "", "", "Giocatore" },
+    { "TARGET", "", "", "Bersaglio" },
+};
+enum { ENGLISH = 1, JAPANESE, ITALIAN };
+
+__attribute__((weak)) const char *platform_language_id(int i) { (void)i; return "JP"; }
+static const char *language(void) { const char *id = platform_language_id(g_setting[SET_LANGUAGE]); return id ? id : "JP"; }
+int menu_tongue(void)
+{
+    const char *const id = language();
+    return !strcmp(id, "JP") ? TONGUE_JAPANESE : !strncmp(id, "ITA", 3) ? TONGUE_ITALIAN : TONGUE_ENGLISH;
+}
+int menu_nemo(void) { return !strcmp(language(), "ENG_NEMO"); }
+int menu_english_art(void) { return menu_tongue() != TONGUE_ITALIAN; }
+
+static const char *found(const char *english, u32 which)
+{
+    for (u32 k = 0; k < AC3_COUNT(k_words); ++k)
+        if (!strcmp(k_words[k][0], english)) return *k_words[k][which] ? k_words[k][which] : NULL;
+    return NULL;
+}
+const char *menu_say(const char *english)
+{
+    const int t = menu_tongue();
+    const char *const word = found(english, t == TONGUE_JAPANESE ? JAPANESE : t == TONGUE_ITALIAN ? ITALIAN : ENGLISH);
+    return word ? word : english;
+}
+static const char *capitals(const char *english, bool apostrophes)
+{
+    /* (a few can be asked for before one of them is drawn) */
+    static char text[8][40];
+    static u32 turn;
+    const char *from = menu_tongue() == TONGUE_ITALIAN ? found(english, ITALIAN) : NULL;
+    if (!from) return english;
+    char *const to = text[turn++ % 8];
+    u32 n = 0;
+    for (bool form = false; *from && n < sizeof text[0] - 2; ++from) {
+        const u8 c = (u8)*from;
+        if (c == 0xC3) {                /* an accented vowel: its letter, and an apostrophe */
+            static const struct { u8 code; char letter; } k_accent[] = { { 0xA0, 'A' }, { 0xA8, 'E' }, { 0xA9, 'E' }, { 0xAC, 'I' }, { 0xB2, 'O' }, { 0xB9, 'U' } };
+            const u8 code = (u8)*++from;
+            for (u32 k = 0; k < AC3_COUNT(k_accent); ++k) if (k_accent[k].code == code) { to[n++] = k_accent[k].letter; if (apostrophes) to[n++] = '\''; }
+            continue;
+        }
+        if (c == '%') form = true;      /* ("%03d" stays) */
+        to[n++] = !form && c >= 'a' && c <= 'z' ? (char)(c - 32) : (char)c;
+        if (c == 'd') form = false;
+    }
+    to[n] = 0;
+    return to;
+}
+const char *menu_word(const char *english) { return capitals(english, true); }
+const char *menu_hud_word(const char *english) { return capitals(english, false); }
+
+/* "Name: value", as each language's own pictures have it */
+const char *menu_pair(const char *name, const char *value)
+{
+    static char text[96];
+    static const char *const k_form[] = { [TONGUE_ENGLISH] = "%s: %s", [TONGUE_JAPANESE] = "%s：%s", [TONGUE_ITALIAN] = "%s : %s" };
+    char first[48];
+    snprintf(first, sizeof first, "%s", menu_say(value));
+    if (menu_tongue() == TONGUE_ENGLISH && first[0] >= 'a' && first[0] <= 'z') first[0] = (char)(first[0] - 32);
+    snprintf(text, sizeof text, k_form[menu_tongue()], menu_say(name), first);
+    return text;
+}

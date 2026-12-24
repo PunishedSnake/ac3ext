@@ -1,29 +1,35 @@
 /*
  * logic/menu_kit.c - what the port's own menu pages are drawn with.
  *
- * All of it is the game's: its system font (the title loads a sheet of six
+ * Most of it is the game's: its system font (the title loads a sheet of six
  * fonts and uses little of it; the letters of KEY CONFIG and its like are
  * from the last one), and the corners, the arrows and the colours of the
  * options dialog's buttons. The letters are copied while the title has them in
  * memory, the corners from the options' pack, and both lie in a texture page
  * that the options, the simulator and its mission list have no use for
  * (640, 256; the campaign's archive and briefings put their pictures there
- * and load them again themselves). A row of marks among them tells whether
- * they are still there.
+ * and load them again themselves). A row of marks above and one below tell
+ * whether they are still there.
+ *
+ * Words in boxes and circles are pictures in the game, and each translation
+ * drew its own. For those a page has letters of the port's, like the ones the
+ * player's language has there (menu_faces.c), below the game's in the page.
  *
  * What is drawn first lies on top, as everywhere in these menus.
  */
 #include "logic/menu_kit.h"
+#include "logic/menu_words.h"
 
 #define K_MENU 0x80112DC4u
 enum { M_OPTIONS_PACK = 160 };
 enum {
     PAGE_X = 640, PAGE_Y = 256, WORDS = 64,                     /* the page: 256 texels of four bits a row */
-    SMALL_AT = 0, SMALL_ROWS = 31, LARGE_AT = 31, LARGE_ROWS = 38, CORNERS_AT = 69, CORNER_ROWS = 19, MARK_ROW = 88, RAMP_ROW = 89, ROWS = 90,
-    SHEET_X = 704, SHEET_Y = 256, SHEET_W = 64, SHEET_H = 256, SMALL_FROM = 192, LARGE_FROM = 42
+    LETTER_ROWS = 31, CORNERS_AT = 31, CORNER_ROWS = 19, MARK_ROW = 50, RAMP_ROW = 51, ROWS = 52, FACES_AT = 52, LAST_ROW = 255,
+    SHEET_X = 704, SHEET_Y = 256, SHEET_W = 64, SHEET_H = 256, SHEET_FROM = 192
 };
 static u16 s_sheet[ROWS][WORDS] __attribute__((aligned(4)));
-static u8 s_wide[2][65];                /* each letter's own width; from '!' to '`', and a space's */
+static u8 s_wide[65];                   /* each letter's own width; from '!' to '`', and a space's */
+static u8 s_face_at[FACES];             /* the row a typeface begins at, 0: it is not there */
 static bool s_letters, s_corners;
 
 /* where the corners come from: numbers in the options' pack, and where they
@@ -41,17 +47,14 @@ static void sheet_put(u32 x, u32 y, u32 v) { u16 *w = &s_sheet[y][x >> 2]; *w = 
 void kit_letters_take(u32 image, u32 place, u32 bits)
 {
     if (s_letters || (bits & 7u) || mem_r16(place) != SHEET_X || mem_r16(place + 2) != SHEET_Y || mem_r16(place + 4) != SHEET_W || mem_r16(place + 6) != SHEET_H) return;
-    for (u32 font = 0; font < 2; ++font) {
-        const u32 from = font ? LARGE_FROM : SMALL_FROM, at = font ? LARGE_AT : SMALL_AT, rows = font ? LARGE_ROWS : SMALL_ROWS;
-        for (u32 y = 0; y < rows; ++y) for (u32 w = 0; w < WORDS; ++w) s_sheet[at + y][w] = (u16)mem_r16(image + 2 * (SHEET_W * (from + y) + w));
-        for (u32 c = 0; c < 64; ++c) {
-            const u32 top = c < 32 ? 0 : font ? 20 : 16, bottom = c < 32 ? top + (font ? 19 : 15) : rows;
-            u32 wide = 0;
-            for (u32 y = top; y < bottom; ++y) for (u32 x = 0; x < 8; ++x) if (texel(image, SHEET_W, 8 * (c & 31) + x, from + y) && x + 1 > wide) wide = x + 1;
-            s_wide[font][c] = (u8)(wide + 1);
-        }
-        s_wide[font][64] = 6;
+    for (u32 y = 0; y < LETTER_ROWS; ++y) for (u32 w = 0; w < WORDS; ++w) s_sheet[y][w] = (u16)mem_r16(image + 2 * (SHEET_W * (SHEET_FROM + y) + w));
+    for (u32 c = 0; c < 64; ++c) {
+        const u32 top = c < 32 ? 0 : 16;
+        u32 wide = 0;
+        for (u32 y = top; y < top + 15; ++y) for (u32 x = 0; x < 8; ++x) if (texel(image, SHEET_W, 8 * (c & 31) + x, SHEET_FROM + y) && x + 1 > wide) wide = x + 1;
+        s_wide[c] = (u8)(wide + 1);
     }
+    s_wide[64] = 6;
     /* sixteen greys, all but the first of them drawn; the marks */
     for (u32 k = 0; k < 16; ++k) s_sheet[RAMP_ROW][k] = (u16)(k ? 0x8000u | (31 * k / 15) * 0x421u : 0);
     for (u32 w = 0; w < WORDS; ++w) s_sheet[MARK_ROW][w] = (u16)(0x1234u * (w + 3) ^ 0x5A5Au);
@@ -85,14 +88,40 @@ static void corners_take(void)
     s_corners = good == CORNERS;
 }
 
+/* the typefaces of the player's language, one below the other */
+static void faces_choose(void)
+{
+    const int tongue = menu_tongue();
+    u32 at = FACES_AT;
+    void add(u32 face) { s_face_at[face] = (u8)at; at += k_faces[face].rows; }
+    for (u32 k = 0; k < FACES; ++k) s_face_at[k] = 0;
+    add(tongue == TONGUE_JAPANESE ? FACE_SAY_JP : menu_nemo() ? FACE_SAY_NEMO : FACE_SAY_LWT);
+    add(FACE_RING);
+    add(FACE_HEAD);
+    if (!menu_english_art()) add(FACE_LABEL);
+}
+static u32 two_words(u32 y, u32 w)      /* the page's row y, texels 8w and on */
+{
+    if (y < ROWS) return s_sheet[y][2 * w] | (u32)s_sheet[y][2 * w + 1] << 16;
+    if (y == LAST_ROW) return s_sheet[MARK_ROW][2 * w] | (u32)s_sheet[MARK_ROW][2 * w + 1] << 16;
+    for (u32 f = 0; f < FACES; ++f)
+        if (s_face_at[f] && y >= s_face_at[f] && y < (u32)s_face_at[f] + k_faces[f].rows) {
+            const u8 *const b = &k_faces[f].picture[y - s_face_at[f]][4 * w];
+            return b[0] | (u32)b[1] << 8 | (u32)b[2] << 16 | (u32)b[3] << 24;
+        }
+    return 0;
+}
+
 /* the page as the EE's copy of the texture memory has it */
 u32 display_index4(u32 tpage, u32 u, u32 v);
 static bool still_there(void)
 {
     static const u8 k_at[] = { 0, 37, 74, 111, 148, 185, 222, 255 };
     const u32 page = dr_page(PAGE_X, PAGE_Y, 0, 0);
-    for (u32 k = 0; k < sizeof k_at; ++k)
-        if (display_index4(page, k_at[k], MARK_ROW) != (s_sheet[MARK_ROW][k_at[k] >> 2] >> 4 * (k_at[k] & 3) & 15u)) return false;
+    for (u32 k = 0; k < sizeof k_at; ++k) {
+        const u32 mark = s_sheet[MARK_ROW][k_at[k] >> 2] >> 4 * (k_at[k] & 3) & 15u;
+        if (display_index4(page, k_at[k], MARK_ROW) != mark || display_index4(page, k_at[k], LAST_ROW) != mark) return false;
+    }
     return true;
 }
 bool kit_ready(bool art)
@@ -101,11 +130,15 @@ bool kit_ready(bool art)
     if (!s_letters) return false;
     if (art) corners_take();
     if (still_there() && s_art_there == s_corners) return !art || s_corners;
+    faces_choose();
+    enum { BAND = 32 };
     GUEST_FRAME(f, 0x20);
-    const u32 rect = FRAME_AT(f, 0x10), buf = mem_alloc(sizeof s_sheet);
-    for (u32 w = 0; w < sizeof s_sheet / 4; ++w) mem_w32(buf + 4 * w, ((const u32 *)(const void *)s_sheet)[w]);
-    mem_w16(rect, PAGE_X); mem_w16(rect + 2, PAGE_Y); mem_w16(rect + 4, WORDS); mem_w16(rect + 6, ROWS);
-    psx_load_image(rect, buf);
+    const u32 rect = FRAME_AT(f, 0x10), buf = mem_alloc(2 * WORDS * BAND);
+    for (u32 top = 0; top < 256; top += BAND) {
+        for (u32 y = 0; y < BAND; ++y) for (u32 w = 0; w < WORDS / 2; ++w) mem_w32(buf + 4 * (WORDS / 2 * y + w), two_words(top + y, w));
+        mem_w16(rect, PAGE_X); mem_w16(rect + 2, PAGE_Y + top); mem_w16(rect + 4, WORDS); mem_w16(rect + 6, BAND);
+        psx_load_image(rect, buf);
+    }
     heap_set(buf);
     s_art_there = s_corners;
     return !art || s_corners;
@@ -146,33 +179,94 @@ static u32 glyph(char c)
     const u32 k = (u8)(c >= 'a' && c <= 'z' ? c - 32 : c) - 33u;
     return k < NO_GLYPH ? k : NO_GLYPH;
 }
-s32 kit_width(const char *text, u32 font)
+s32 kit_width(const char *text)
 {
     s32 w = 0;
-    for (; *text; ++text) w += s_wide[font][glyph(*text)];
+    for (; *text; ++text) w += s_wide[glyph(*text)];
     return w - 1;
 }
-/* share: 256ths of the letters' own width */
-static void letters(s32 x, s32 y, const char *text, u32 rgb, u32 font, s32 share)
+/* a letter's picture at u, v on the page, w x h of it, at x .. x + wide, cut
+ * where it leaves the window x0 .. x1 */
+static void letter(u32 u, u32 v, s32 w, s32 h, s32 x, s32 wide, s32 y, u32 rgb, s32 x0, s32 x1)
 {
     const bool black = rgb == KIT_BLACK;
+    if (x < x0) { const s32 off = x0 - x; u += (u32)off; w -= off; wide -= off; x = x0; }
+    if (x + wide > x1) { w -= x + wide - x1; wide = x1 - x; }
+    if (w <= 0 || wide <= 0) return;
+    picture(dr_page(PAGE_X, PAGE_Y, 0, 0), dr_clut(PAGE_X, PAGE_Y + RAMP_ROW), u, v, (u32)w, (u32)h, x, y, wide, h,
+            black ? 0x7C7C7Cu : tinted(rgb, LETTER_TINT), black ? KIT_SUBTRACT : KIT_ADD);
+}
+/* share: 256ths of the letters' own width (all of it where they are cut) */
+static void letters(s32 x, s32 y, const char *text, u32 rgb, s32 share, s32 x0, s32 x1)
+{
     for (s32 at = 0; *text; ++text) {
         const u32 g = glyph(*text);
-        const s32 wide = s_wide[font][g], from = x + (at * share >> 8), to = x + ((at + wide - 1) * share >> 8);
-        if (g != NO_GLYPH) {
-            const u32 low = g < 32 ? 0 : font ? 20 : 16, high = font ? (g < 32 ? 19 : 18) : 15;
-            picture(dr_page(PAGE_X, PAGE_Y, 0, 0), dr_clut(PAGE_X, PAGE_Y + RAMP_ROW), 8 * (g & 31), (font ? LARGE_AT : SMALL_AT) + low, (u32)wide - 1, high,
-                    from, y, AC3_MAX(to - from, 1), (s32)high, black ? 0x747474u : tinted(rgb, LETTER_TINT), black ? KIT_SUBTRACT : KIT_ADD);
-        }
+        const s32 wide = s_wide[g], from = x + (at * share >> 8), to = x + ((at + wide - 1) * share >> 8);
+        if (g != NO_GLYPH) letter(8 * (g & 31), g < 32 ? 0 : 16, wide - 1, 15, from, AC3_MAX(to - from, 1), y, rgb, x0, x1);
         at += wide;
     }
 }
-void kit_text(s32 x, s32 y, const char *text, u32 rgb, u32 font) { letters(x, y, text, rgb, font, 256); }
-void kit_text_in(s32 x, s32 w, s32 y, const char *text, u32 rgb, u32 font)
+void kit_text(s32 x, s32 y, const char *text, u32 rgb) { letters(x, y, text, rgb, 256, 0, 320); }
+void kit_text_in(s32 x, s32 w, s32 y, const char *text, u32 rgb)
 {
-    const s32 wide = kit_width(text, font);
-    if (wide > w) letters(x, y, text, rgb, font, (w << 8) / wide);
-    else letters(x + (w - wide) / 2, y, text, rgb, font, 256);
+    const s32 wide = kit_width(text);
+    if (wide > w) letters(x, y, text, rgb, (w << 8) / wide, 0, 320);
+    else letters(x + (w - wide) / 2, y, text, rgb, 256, 0, 320);
+}
+/* One that is too long for its place runs through it: it stands, goes left
+ * until its end is there, stands again, and starts over. */
+void kit_text_run(s32 x, s32 w, s32 y, const char *text, u32 rgb, u32 clock)
+{
+    enum { STANDS = 40 };
+    const s32 over = kit_width(text) - w;
+    if (over <= 0) { kit_text_in(x, w, y, text, rgb); return; }
+    const s32 t = (s32)(clock % (u32)(2 * STANDS + 2 * over));       /* (a texel every other picture) */
+    const s32 off = t < STANDS ? 0 : AC3_MIN((t - STANDS) / 2, over);
+    letters(x - off, y, text, rgb, 256, x, x + w);
+}
+
+/* ---- the port's own letters ---- */
+
+static u32 utf8(const char **at)
+{
+    const u8 *p = (const u8 *)*at;
+    u32 c = *p++;
+    if (c >= 0xE0) { c = (c & 15) << 12 | (p[0] & 63u) << 6 | (p[1] & 63u); p += 2; }
+    else if (c >= 0xC0) { c = (c & 31) << 6 | (p[0] & 63u); ++p; }
+    *at = (const char *)p;
+    return c;
+}
+static const FaceLetter *face_letter(const MenuFace *f, u32 code)
+{
+    u32 low = 0, high = f->count;
+    while (low < high) {
+        const u32 k = (low + high) / 2;
+        if (f->letters[k].code == code) return &f->letters[k];
+        if (f->letters[k].code < code) low = k + 1; else high = k;
+    }
+    return NULL;
+}
+s32 kit_face_width(u32 face, const char *text)
+{
+    const MenuFace *const f = &k_faces[face];
+    s32 w = 0;
+    while (*text) { const FaceLetter *const l = face_letter(f, utf8(&text)); w += l ? l->step : f->space; }
+    return w;
+}
+void kit_face(u32 face, s32 x, s32 middle, s32 w, const char *text, u32 rgb)
+{
+    const MenuFace *const f = &k_faces[face];
+    const s32 wide = kit_face_width(face, text), share = wide > w ? (w << 8) / wide : 256;
+    if (!s_face_at[face]) return;
+    for (s32 at = 0; *text; ) {
+        const FaceLetter *const l = face_letter(f, utf8(&text));
+        if (l) letter(l->x, s_face_at[face] + (u32)f->high * l->line, l->wide, f->high, x + (at * share >> 8), AC3_MAX(l->wide * share >> 8, 1), middle - f->middle, rgb, 0, 320);
+        at += l ? l->step : f->space;
+    }
+}
+void kit_say(s32 x, s32 middle, s32 w, const char *text, u32 rgb)
+{
+    kit_face(s_face_at[FACE_SAY_JP] ? FACE_SAY_JP : s_face_at[FACE_SAY_NEMO] ? FACE_SAY_NEMO : FACE_SAY_LWT, x, middle, w, text, rgb);
 }
 
 void kit_box(s32 x, s32 y, s32 w, s32 h, u32 rgb)
@@ -237,13 +331,12 @@ void kit_page(const char *title, const char *name, s32 arrows)
         kit_arrow(274, 204, false, arrows & 1);
         kit_arrow(274, 246, true, arrows & 2);
     }
-    if (kit_width(title, KIT_LARGE) > 150) kit_text_in(37, 148, 46, title, KIT_BLACK, KIT_LARGE);
-    else kit_text(37, 46, title, KIT_BLACK, KIT_LARGE);
+    kit_say(39, 54, 146, title, KIT_BLACK);
     kit_box(33, 43, 156, 23, KIT_CREAM);
     kit_box(27, 41, 172, 27, KIT_BLACK);
     /* the page's name, on a black tag that comes in from the right */
-    const s32 wide = kit_width(name, KIT_SMALL), left = 320 - 14 - wide;
-    kit_text(left, 48, name, KIT_ORANGE, KIT_SMALL);
+    const s32 wide = kit_width(name), left = 320 - 14 - wide;
+    kit_text(left, 48, name, KIT_ORANGE);
     kit_box(left - 6, 46, 20 + wide, 16, KIT_BLACK); kit_box(left - 7, 47, 1, 14, KIT_BLACK); kit_box(left - 8, 49, 1, 10, KIT_BLACK);
     kit_box(0, 76, 263, 2, KIT_BLACK);
     kit_box(263, 76, 57, 318, KIT_BLACK);
