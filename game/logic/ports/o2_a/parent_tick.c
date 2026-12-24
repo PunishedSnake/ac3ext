@@ -17,7 +17,9 @@ u32 o2_parent_dialog_tick(void)
         o2x_page_tick();
     } else {
         const u32 states = mem_r32(0x8010AD00u + 4 * mem_r8(original));
-        call_guest(mem_r32(states + 4 * mem_r8(original + 1)), 0, 0);
+        const u32 state = mem_r8(original + 1);
+        if (!mem_r8(original) && (state == 1 || state == 2)) o2x_extra_buttons();            /* (route_page.c) */
+        call_guest(mem_r32(states + 4 * state), 0, 0);
     }
     if (mem_r8(mem_r32(kDialog) + 2) == 1) {
         mem_w8(mem_r32(kMenu) + 124, 0); mem_w8(mem_r32(kMenu) + 125, 0);

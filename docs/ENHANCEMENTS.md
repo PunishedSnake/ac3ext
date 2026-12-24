@@ -13,7 +13,7 @@ Cutting Room Floor. Causes are ours to find in the native code.
 |---|---|---|
 | Missiles pass through a target, usually the first one fired at it (the southeast launcher on Megafloat; some helicopters) | "Paper Tiger", "Partners", "Claustrophobia" | **fixed** (BUG FIXES): the hit test checked only the weapon's next position with a little slack, so a fast missile could step over a small target between frames; the whole step is tested now (`swept_hit`, weapons.c). To confirm in those missions |
 | Analog controls switch off after taking damage until ANALOG is pressed | "Paper Tiger", F/A-18I with analog controls | **fixed**: the DualShock 2 is locked in analog mode and the game always sees a DualShock |
-| Unused mission "Mission Code" crashes when loaded; "Game Show" cannot be finished | GameShark-only missions | planned: fix and offer both as extras |
+| Unused mission "Mission Code" crashes when loaded; "Game Show" cannot be finished | GameShark-only missions | **fixed**, both in the Mission Simulator (docs/FREE_FLIGHT.md) |
 | Wrong music in one mission (fixed by Load Word Team in their patch) | | **done**, for every language |
 | Terrain pops in as square tiles | | **done** (TERRAIN EDGE) |
 | Wobbling vertices | | **done** (always: the PS1's whole-pixel vertices are gone) |
@@ -98,8 +98,10 @@ variables used before they are set, and frame-count timing (needed for 60 fps).
 | Options in tabs, GRAPHICS as one choice (ORIGINAL, ENHANCED) | **done** (docs/PLATFORM.md) |
 | MODERN controls on the game's KEY CONFIG page, High-G turns after Ace Combat 7 and 8, missile camera | **done** (docs/PLATFORM.md, Flight controls) |
 | Free Flight, the two unused missions | **done** (docs/FREE_FLIGHT.md) |
-| Photo mode (pause, free camera, no HUD) | planned |
-| Replay: pause, slow motion, fast forward, cameras of our own | **done** on `feature/replay-settings` (docs/PLATFORM.md) |
+| Photo mode (pause, free camera, no HUD), pictures as JPEG on a USB drive or the memory card | **done** (docs/PLATFORM.md) |
+| Movie Player (EXTRA on the OPTIONS page: the game's own hidden one, finished) and ROUTE MAP | **done** (docs/PLATFORM.md) |
+| The opening film of the AppenDisc's X-49, from the player's own disc | **done** (docs/BUILDING.md) |
+| Replay: pause, slow motion, fast forward, cameras of our own | **done** (docs/PLATFORM.md) |
 | Aircraft hangar viewer | planned |
 
 ## Tools

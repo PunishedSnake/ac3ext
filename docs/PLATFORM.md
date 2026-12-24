@@ -653,6 +653,30 @@ them looks added:
   missions are pictures the disc has empty: they are set from the letters of
   the other titles (`o2x_mission_picture`).
 
+### EXTRA and ROUTES
+
+Two buttons under BACK TO TITLE on the game's OPTIONS page
+(`game/logic/ports/o2_a/route_page.c`, `movie_page.c`).
+
+**EXTRA** is the original's own Movie Player: its page, its table of streams
+and the way back into the menu are all in the retail game, without a button
+that leads there. The page is finished: twenty rows (the opening, the thirteen
+films, the three "Memories" slide sequences, the staff roll and the X-49 film
+of the AppenDisc if the builder was given that disc). A film opens once the
+missions around it are done (`after[]`, from the save's own mission bytes);
+the Mission Simulator has them all. The pictures of the list are frames the
+builder takes from the player's discs (`THUMBS.BIN`,
+`tools/ac3lib/movie_pictures.py`); they go to VRAM at (576, 256), which this
+page has for itself.
+
+**ROUTES** opens the ROUTE MAP: the 52 missions and the five endings on one
+chart, a lane for each path. The D-pad follows the chart's lines, up and down
+where a path forks. A mission done has its path's colour, the ones that come
+next blink, the rest shows its number alone: no title, nothing of how to get
+there. The chosen one's title, place and, at a fork, what it depends on are in
+words; the whole chart is small in the black column. The Mission Simulator
+shows all of it. The page only shows: missions are started where they were.
+
 ### Flight controls
 
 **MODERN** is the third choice of CONTROL on the game's own KEY CONFIG page

@@ -22,6 +22,10 @@ static u32 scene(void)
 static bool saves_options_only(void)
 { return g_settings_menu && (mem_r32(scene() + 0x96C) & 0x10u); }
 
+/* two more below the original's six: the page's second row, which the game has
+ * and leads nowhere to, and the chart of the missions (route_page.c) */
+enum { CHOICE_EXTRA = 6, CHOICE_ROUTES };
+
 /* 800D2BCC */
 void o2_dialog_first_choice_apply(void)
 {
@@ -30,6 +34,12 @@ void o2_dialog_first_choice_apply(void)
     if (o2_fade_state(1) != 0 || mem_r16s(mem_r32(K_MENU) + 454) != 0) return;
     u32 current = dialog();
     if (mem_r8(current + 5) == 1) { mem_w8(current + 1, 4); return; }
+    if (mem_r8(current + 4) == CHOICE_EXTRA && mem_r8(current + 3) == 0) {        /* the page once more, with its second row (dialog_entry.c) */
+        mem_w8(current + 5, 1); mem_w8(current + 1, 0);
+        o2_entry_enter(0, 1);
+        sound_play(90);
+        return;
+    }
     const u32 action = mem_r8(current + 3);
     if (action == 1) { mem_w8(current + 2, action); return; }
     if (action != 0) return;
@@ -44,6 +54,8 @@ void o2_dialog_first_choice_apply(void)
         mem_w16(mem_r32(K_MENU) + 134, 0); mem_w8(current, 6);
         o2_group_set(2, 0); o2_group_set(0, 0x8000); o2_entry_enter(0, 15);
     }
+    current = dialog();
+    if (mem_r8(current + 4) == CHOICE_ROUTES) mem_w8(current, K_ENGINE_PAGE + ENGINE_ROUTES);
     current = dialog();
     const u32 choice = mem_r8(current + 4);
     if (choice == 4 || choice == 5) {
@@ -92,11 +104,23 @@ u32 o2_dialog_first_choice_input(void)
         o2_flag(0x3E, 0);
         if (repeat() & 8) move(0);
         if (repeat() & 4) move(1);
+        if ((repeat() & 3) && g_settings_menu) move(CHOICE_EXTRA);
         break;
     case 5:
         o2_flag(0x3E, 0);
         if (repeat() & 8) move(locked ? 3 : 2);
         if (repeat() & 4) move(3);
+        if ((repeat() & 3) && g_settings_menu) move(CHOICE_EXTRA);
+        break;
+    case CHOICE_EXTRA:
+        if (repeat() & 3) move(5);
+        if (repeat() & 8) move(CHOICE_ROUTES);
+        if (repeat() & 4) move(3);
+        break;
+    case CHOICE_ROUTES:
+        if (repeat() & 3) move(5);
+        if (repeat() & 8) move(locked ? 3 : 2);
+        if (repeat() & 4) move(CHOICE_EXTRA);
         break;
     default: break;
     }

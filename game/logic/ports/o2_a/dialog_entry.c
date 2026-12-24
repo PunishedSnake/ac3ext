@@ -51,6 +51,7 @@ void o2_dialog_launch_input(void)
 {
     
     GUEST_FRAME(frame, 24);
+    if (g_settings_menu) { o2x_movie_page(); return; }      /* (movie_page.c: with titles and a choice) */
     u32 scene = mem_r32(G_SCENE);
     if ((mem_r32(scene + K_PRESSED_BUTTONS) & 16) && !(mem_r32(scene + K_HELD_BUTTONS) & 0x2F)) {
         mem_w32(mem_r32(K_MENU) + 284, 1);

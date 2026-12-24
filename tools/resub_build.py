@@ -3,6 +3,7 @@
 
     python3 tools/resub_build.py DISC1 DISC2 -o OUTDIR
         [--patches DIR_OR_FILE ...]   translation patches (.xdelta), any layout
+        [--appendisc DISC]            the AppenDisc of "Direct Audio" (cue sheet, folder of its tracks, or one .bin)
         [--music OST]                 the 2024 remastered soundtrack (folder or zip; FLAC, MP3, WAV ...)
         [--elf build/native/ac3native.elf]
         [--name KEY=NAME ...]         menu name for a patch set (KEY as printed)
@@ -30,6 +31,10 @@ What it does:
      (only the sectors the translation changed, a few MB), plus the
      translated executable LANG/<ID>.EXE, and lists it in LANG/LANGS.TXT;
      the game then offers a language menu at boot;
+     with --appendisc: its film about the X-49 joins the game's movies
+     (options, EXTRA, Movie Player), in each language a patch for that disc
+     is found for, and its pictures go beside that player's list
+     (tools/ac3lib/appendisc.py);
   4. with --music: finds the remastered tracks in the game's music and
      writes MUSIC/ (tools/music/match_remaster.py);
   5. repacks the disc's 4-bit XA audio as SPU ADPCM in place (lossless:
@@ -38,7 +43,8 @@ What it does:
   6. writes the memory card Browser title and icons (icon.sys; list, copy
      and delete icons of the game's MiG-33, RESUB*.ICN, and of its X-49,
      RAVEN*.ICN, from the joined disc);
-     writes the texture pack TEXPACK.BIN: every distinct image of the game,
+     writes the Movie Player's pictures (THUMBS.BIN) and
+     the texture pack TEXPACK.BIN: every distinct image of the game,
      recognised by content at run time, with --textures' replacements
      (tools/ac3lib/texpack.py; tools/assets/texpack.py dump writes the
      originals as <hash>.png to start from);
@@ -414,12 +420,51 @@ def to_v11(disc, n, patches, tmp):
     die(f'disc {n} is not Japanese v1.1 and no conversion patch for it was found')
 
 
+FILM_PATCHES = []               # the patches that were for the AppenDisc
+
+
+def films_of(path, joined, patches, d1, tmp, names):
+    """The AppenDisc's film as the game takes it: {'' for the original, language: file}."""
+    from ac3lib import appendisc
+    from ac3lib.xa_spu import repack_image
+    if not appendisc.join(path, joined):
+        die(f'{path} is not the AppenDisc (SLPM-80453)')
+    first = Disc(d1)
+    template = appendisc.movie_template(first, first.extent('ACE.SPB')[0])
+    films = {}
+
+    def take(lid, disc):
+        out = os.path.join(tmp, f'film{len(films)}.bin')
+        with open(out, 'wb') as f:
+            f.write(appendisc.film(disc, template))
+        repack_image(out, log=lambda m: None)
+        films[lid] = out
+
+    take('', joined)
+    print('AppenDisc: the film about the X-49')
+    patched = os.path.join(tmp, 'appendisc-patched.bin')
+    for p in patches:
+        if not re.search(r'appen', os.path.basename(p), re.I):
+            continue
+        if not xdelta_apply(p, joined, patched):
+            print(f'patch {os.path.basename(p)}: does not fit this AppenDisc ({vcdiff.last_error}), skipped')
+            continue
+        FILM_PATCHES.append(p)
+        lid, name = language_id_and_name(key_of(p), p, names)
+        if appendisc.is_appendisc(patched) and lid not in films:
+            take(lid, patched)
+            print(f'AppenDisc: the film in {name}')
+        os.remove(patched)
+    return films
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('disc_a')
     ap.add_argument('disc_b')
     ap.add_argument('-o', '--out', required=True)
     ap.add_argument('--patches', nargs='*', default=[])
+    ap.add_argument('--appendisc', help='the AppenDisc: its .cue, the folder with its tracks, or all of it in one .bin')
     ap.add_argument('--music')
     ap.add_argument('--elf')
     ap.add_argument('--name', action='append', default=[], help='KEY=NAME for a patch set')
@@ -436,10 +481,25 @@ def main():
         d1, d2 = open_pair(a.disc_a, a.disc_b)
         d1, d2 = to_v11(d1, 1, patches, tmp), to_v11(d2, 2, patches, tmp)
 
+        # 0. the AppenDisc's film, in each language there is a patch for
+        films = {}
+        appen = os.path.join(tmp, 'appendisc.bin')
+        if a.appendisc:
+            films = films_of(a.appendisc, appen, patches, d1, tmp, names)
+        room = max((os.path.getsize(f) // SECTOR for f in films.values()), default=0)
+
+        def film_for(lid):
+            """a language's film: the same team's, one in the same language, or the original"""
+            if not films:
+                return None
+            best = films.get(lid) or next((f for k, f in films.items() if k and k[:3] == lid[:3]), films[''])
+            with open(best, 'rb') as f:
+                return f.read(), room
+
         # 1. the base game
         base = os.path.join(a.out, 'DISC1.BIN')
         print('joining the discs ...')
-        merge_discs(d1, d2, base + '.tmp', log=lambda m: print('  ' + m))
+        merge_discs(d1, d2, base + '.tmp', log=lambda m: print('  ' + m), film=film_for(''))
         os.replace(base + '.tmp', base)
         with open(os.path.join(a.out, 'ACE3.BIN'), 'wb') as f:
             f.write(Disc(d1).read('ACE3.BIN'))
@@ -448,6 +508,8 @@ def main():
         # 2. patch sets: which disc each patch is for
         sets = {}
         for p in patches:
+            if p in FILM_PATCHES:
+                continue
             n, conv = which_disc(p, d1, d2, os.path.join(tmp, 'probe.bin'))
             if conv:
                 print(f'patch {os.path.basename(p)}: a conversion to v1.1, not a translation: skipped')
@@ -472,7 +534,7 @@ def main():
             if not (xdelta_apply_twice(s[1], d1, p1) and xdelta_apply_twice(s[2], d2, p2)):
                 print(f'  patching failed ({vcdiff.last_error}), skipped')
                 continue
-            merge_discs(p1, p2, merged, log=lambda m: print('  ' + m), orig=d1)
+            merge_discs(p1, p2, merged, log=lambda m: print('  ' + m), orig=d1, film=film_for(lid))
             with open(os.path.join(a.out, 'LANG', lid + '.EXE'), 'wb') as f:
                 f.write(Disc(p1).read('ACE3.BIN'))
             os.remove(p1)
@@ -517,6 +579,9 @@ def main():
         game = Disc(base)
         write_assets(a.out, game.read('ACE.BPH'), game.read('ACE.BPB'), log=print)
         print('wrote icon.sys, RESUB*.ICN (MiG-33) and RAVEN*.ICN (X-49): memory card Browser icons')
+        # the Movie Player's pictures
+        from ac3lib import appendisc, movie_pictures
+        movie_pictures.write(game, os.path.join(a.out, 'THUMBS.BIN'), appendisc.pictures(appen) if films else None)
         # the texture pack (docs/ASSETS.md, stage 1)
         from ac3lib import texpack
         found = texpack.collect_packs(game.read('ACE.BPH'), game.read('ACE.BPB'), log=print)

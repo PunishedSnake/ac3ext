@@ -175,6 +175,10 @@ void kit_piece(const KitPiece *p, s32 x, s32 y, s32 w, s32 h, u32 rgb, s32 blend
 {
     picture(dr_page(p->x / 4u, p->y, 0, 0), dr_clut(p->clut_x, p->clut_y), p->x & 255u, p->y & 255u, p->w, p->h, x, y, w, h, tinted(rgb, LETTER_TINT), blend);
 }
+void kit_picture(u32 px, u32 py, u32 w, u32 h, s32 x, s32 y)
+{
+    picture(dr_page(px, py, 2, 0), 0, px & 63u, py & 255u, w, h, x, y, (s32)w, (s32)h, 0x808080u, KIT_SOLID);
+}
 static void corner(u32 c, s32 x, s32 y, u32 rgb)
 {
     picture(dr_page(PAGE_X, PAGE_Y, 0, 0), dr_clut(PAGE_X, PAGE_Y + RAMP_ROW), k_corner[c].at, CORNERS_AT, k_corner[c].w, k_corner[c].h, x, y, k_corner[c].w, k_corner[c].h, tinted(rgb, RING_TINT), KIT_SOLID);

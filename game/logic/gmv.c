@@ -398,7 +398,8 @@ u32 gmv_play(void)
     case 0: {
         const u32 base = mem_peek(0);
         const u32 pl = mem_r32(K_PLAYER);
-        const u32 strip = mem_r32(pl + 0x38) ? 0x2100u : 0x1600u;
+        /* (24 texels of 176 lines; the AppenDisc's film has all 240) */
+        const u32 strip = mem_r32(pl + 0x34) == STREAM_X49 ? 0x2D00u : mem_r32(pl + 0x38) ? 0x2100u : 0x1600u;
         const u32 x0 = ((u32)(mem_r16s(pl + 0x24) + mem_r16s(pl + 0x30)));
         const u32 y0 = ((u32)(mem_r16s(pl + 0x26) + mem_r16s(pl + 0x32)));
         const u32 x1 = ((u32)(mem_r16s(pl + 0x28) + mem_r16s(pl + 0x30)));
@@ -557,6 +558,7 @@ u32 gmv_phase2(void)
     mem_w32(p + 0x38, 1);
     mem_w32(p + 0x40, 120);
     mem_w32(p + 0x34, ((u32)(mem_r16s(mem_r32(K_MOVIES) + 8 * mem_r8(mem_r32(G_SCENE) + 0x3A8)))));
+    if (mem_r32(p + 0x34) == STREAM_X49) mem_w16(p + 0x32, 0);        /* (from the first line on) */
     const u32 rect = FRAME_AT(f, 0x10);
     mem_w32(rect, mem_r32(K_SAVE_RECT));
     mem_w32(rect + 4, mem_r32(K_SAVE_RECT + 4));

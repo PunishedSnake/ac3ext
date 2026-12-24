@@ -23,6 +23,7 @@ model reads user data only. (A disc burner would need them recomputed.)
 """
 import struct
 
+from .appendisc import FILM
 from .disc import Disc, SECTOR
 from .packs import bph_entries, is_container
 
@@ -156,7 +157,10 @@ def _copy(src, dst, nbytes, progress, done, total):
     return done
 
 
-def merge_discs(disc1, disc2, out, log=print, progress=None, orig=None):
+def merge_discs(disc1, disc2, out, log=print, progress=None, orig=None, film=None):
+    """film: (sectors, room), the AppenDisc's (appendisc.py): a stream behind disc
+    2's, in room sectors, as many in each language, so that what follows lies
+    in the same place."""
     d1, d2 = Disc(disc1), Disc(disc2)
     spb1_lba, spb1_size = d1.extent('ACE.SPB')
     spb2_lba, spb2_size = d2.extent('ACE.SPB')
@@ -190,6 +194,20 @@ def merge_discs(disc1, disc2, out, log=print, progress=None, orig=None):
     log(f'ACE.SPH: {moved} streams moved in from disc 2, {missing} not on either disc')
 
     total = base + n2
+    if film:
+        sectors, room = len(film[0]) // SECTOR, film[1]
+        with open(out, 'ab') as o:
+            o.write(film[0])
+            for k in range(sectors, room):              # (sectors like any other: the language deltas compare headers)
+                o.write(_form1_sector(total + k, b'\0\0\x08\0' * 2, bytes(2048)))
+        flags = struct.unpack_from('<I', sph1, 20)[0] & ~0x7FFFF          # (as the first movie's)
+        if count != FILM:
+            raise ValueError(f'ACE.SPH: {count} streams, not {FILM}')
+        sph1 += bytes(max(0, 20 + 8 * (FILM + 1) - len(sph1)))            # (its second sector has room for more)
+        struct.pack_into('<II', sph1, 20 + 8 * FILM, flags | sectors, total - spb1_lba)
+        struct.pack_into('<I', sph1, 16, FILM + 1)
+        total += room
+        log(f'the AppenDisc\'s film: {sectors} sectors, stream {FILM}')
     new_spb_size = (total - spb1_lba) * 2048
     rec_lba, rec_off = _find_dir_record(d1, 'ACE.SPB')
     bpb = merged_bpb(d1, d2, Disc(orig)) if orig else None
@@ -217,6 +235,9 @@ def merge_discs(disc1, disc2, out, log=print, progress=None, orig=None):
             f'({built} sectors merged here)')
     with open(out, 'r+b') as o:
         _patch_user(o, sph1_lba, 0, bytes(sph1))
+        if film:
+            srec_lba, srec_off = _find_dir_record(d1, 'ACE.SPH')
+            _patch_user(o, srec_lba, srec_off + 10, struct.pack('<I', len(sph1)) + struct.pack('>I', len(sph1)))
         _patch_user(o, rec_lba, rec_off + 10, struct.pack('<I', new_spb_size) + struct.pack('>I', new_spb_size))
         _patch_user(o, 16, 80, struct.pack('<I', total) + struct.pack('>I', total))   # PVD volume space size
     log(f'{out}: {total} sectors, ACE.SPB {new_spb_size} bytes')

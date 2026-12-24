@@ -300,6 +300,7 @@ void o2x_page_tick(void)
     }
     if (page == ENGINE_LIST) { list_page(); return; }
     if (page == ENGINE_SAVED) { saved_page(opened); return; }
+    if (page == ENGINE_ROUTES) { if (o2x_route_page(opened)) page_leave(); return; }
     if (page == ENGINE_FREE_FLIGHT) { o2x_free_flight_page(opened); return; }
     u8 rows[SETTING_COUNT + 1];
     u32 n = page_rows(s_tab, rows);

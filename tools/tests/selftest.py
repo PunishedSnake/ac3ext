@@ -194,6 +194,36 @@ def test_xa_spu(tmp):
     check('xa: SPU ADPCM repack is lossless', ok, f'done {done} eight {eight} again {again}')
 
 
+def test_movie_pictures(tmp):
+    """A frame of flat blocks, as version 2 (the DC itself) and 3 (its difference)."""
+    from ac3lib import movie_pictures as mp
+    want = [-40, 0, 100, 50, -100, 0]                       # Cr, Cb, Y1 to Y4 (a step is a quarter of a level)
+
+    def packed(version, bits):
+        bits += '0' * (-len(bits) % 16)
+        return struct.pack('<4H', 0, 0x3800, 1, version) + b''.join(struct.pack('<H', int(bits[k:k + 16], 2)) for k in range(0, len(bits), 16))
+
+    def difference(table, d):
+        size = abs(d).bit_length()
+        return mp._DC[table][size] + (format(d if d > 0 else d + (1 << size) - 1, f'0{size}b') if size else '')
+    two = ''.join(format(v & 1023, '010b') + '10' for v in want)
+    three, last = '', [0, 0, 0]
+    for b, v in enumerate(want):
+        three += difference(1 if b < 2 else 0, v // 4 - last[min(b, 2)]) + '10'
+        last[min(b, 2)] = v // 4
+    for version, bits, scale in ((2, two, 1), (3, three, 1)):
+        rows = mp.frame(packed(version, bits), 16, 16)
+        values = [v // 4 * 4 if version == 3 else v for v in want]
+        ok = True
+        for k, (x, y) in enumerate(((2, 2), (10, 2), (2, 10), (10, 10))):
+            light, cr, cb = values[2 + k] / 4 + 128, values[0] / 4, values[1] / 4
+            expect = (light + 1.402 * cr, light - 0.3437 * cb - 0.7143 * cr, light + 1.772 * cb)
+            ok &= all(abs(a - b) < 0.6 for a, b in zip(rows[y][x], expect))
+        check(f'movie frame: version {version}, the order of its blocks', ok)
+    picture = mp.shrink([[(255, 0, 0)] * 320] * 176)
+    check('movie picture: size and colour', picture == struct.pack('<H', 31) * (mp.WIDE * mp.HIGH))
+
+
 def test_launcher(tmp):
     env = dict(os.environ, AC3RESUB_HOME=os.path.join(tmp, 'home'))
     r = subprocess.run([sys.executable, os.path.join(REPO, 'ac3resub.py'), 'status'], capture_output=True, text=True,
@@ -321,7 +351,7 @@ def main():
     if sys.platform.startswith('linux'):
         test_render_hosts()
     with tempfile.TemporaryDirectory() as tmp:
-        for t in (test_vcdiff, test_patch_language, test_iso, test_xa, test_xa_spu, test_card_icon, test_launcher):
+        for t in (test_vcdiff, test_patch_language, test_iso, test_xa, test_xa_spu, test_card_icon, test_movie_pictures, test_launcher):
             d = os.path.join(tmp, t.__name__)
             os.makedirs(d)
             t(d)

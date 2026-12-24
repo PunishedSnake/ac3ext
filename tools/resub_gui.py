@@ -92,17 +92,19 @@ class App:
 
         self.music = Field(form, 6, 'Soundtrack', self.pick_music,
                            '2024 remastered album: folder or zip, FLAC / MP3 / WAV (optional)')
-        self.elf = Field(form, 8, 'Game ELF', lambda: filedialog.askopenfilename(filetypes=ELF_TYPES),
+        self.appen = Field(form, 8, 'AppenDisc', self.pick_appendisc,
+                           'SLPM-80453, from the album "Direct Audio": its .cue, or the folder with its tracks (optional)')
+        self.elf = Field(form, 10, 'Game ELF', lambda: filedialog.askopenfilename(filetypes=ELF_TYPES),
                          'filled in when started through ac3resub.py (or build/native/ac3native.elf)')
-        self.out = Field(form, 10, 'Output folder', lambda: filedialog.askdirectory(mustexist=False),
-                         'Copy it to the USB stick as mass:/AC3EXT/ (about 1.4 GB plus 30 MB per language)')
+        self.out = Field(form, 12, 'Output folder', lambda: filedialog.askdirectory(mustexist=False),
+                         'Copy it to the USB stick as mass:/AC3EXT/ (about 1.4 GB plus 30 MB per language; AppenDisc: 200 and 80 to 190 MB more)')
         self.image = tk.BooleanVar(value=False)
         ttk.Checkbutton(form, text='Disc image (.iso)', variable=self.image, style='Panel.TCheckbutton').grid(
-            row=12, column=1, sticky='w', padx=8, pady=(6, 0))
+            row=14, column=1, sticky='w', padx=8, pady=(6, 0))
         ttk.Label(form, text='Also writes AC3_RESUB.iso beside the output folder: burn to a DVD-R, install for OPL '
                              'on the internal HDD (hdl_dump / HDL Batch Installer), put in DVD/ for OPL on USB / SMB, '
                              'or boot in PCSX2. Needs the game ELF; about 1.5 GB more (too big for a CD).',
-                  style='Hint.TLabel', wraplength=560, justify='left').grid(row=13, column=1, sticky='w', padx=8)
+                  style='Hint.TLabel', wraplength=560, justify='left').grid(row=15, column=1, sticky='w', padx=8)
         default_elf = os.path.join(REPO, 'build', 'native', 'ac3native.elf')
         if os.path.exists(default_elf):
             self.elf.var.set(default_elf)
@@ -167,6 +169,11 @@ class App:
             return filedialog.askdirectory(mustexist=True)
         return filedialog.askopenfilename(filetypes=MUSIC_TYPES)
 
+    def pick_appendisc(self):
+        if messagebox.askyesno('AppenDisc', 'Does it have a cue sheet?\n(No = the folder with its tracks)'):
+            return filedialog.askopenfilename(filetypes=DISC_TYPES)
+        return filedialog.askdirectory(mustexist=True)
+
     # ---- running the builder -------------------------------------------------
 
     def command(self):
@@ -176,6 +183,8 @@ class App:
             cmd += ['--patches'] + patches
         if self.music.get():
             cmd += ['--music', self.music.get()]
+        if self.appen.get():
+            cmd += ['--appendisc', self.appen.get()]
         if self.elf.get():
             cmd += ['--elf', self.elf.get()]
         if self.image.get():
@@ -196,7 +205,7 @@ class App:
             messagebox.showwarning('Builder', 'The disc image needs the game ELF.')
             return
         for name, f in (('Disc 1', self.disc1), ('Disc 2', self.disc2), ('Soundtrack', self.music),
-                        ('Game ELF', self.elf)):
+                        ('AppenDisc', self.appen), ('Game ELF', self.elf)):
             if f.get() and not os.path.exists(f.get()):
                 messagebox.showwarning('Builder', f'{name} not found:\n{f.get()}')
                 return

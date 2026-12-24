@@ -40,6 +40,9 @@ s32  kit_face_width(u32 face, const char *text);
 typedef struct { u16 x, y, w, h, clut_x, clut_y; } KitPiece;
 void kit_piece(const KitPiece *p, s32 x, s32 y, s32 w, s32 h, u32 rgb, s32 blend);
 
+/* One of sixteen bits a texel that lies at px, py: no palette, 0 a hole. */
+void kit_picture(u32 px, u32 py, u32 w, u32 h, s32 x, s32 y);
+
 void kit_box(s32 x, s32 y, s32 w, s32 h, u32 rgb);
 void kit_frame(s32 x, s32 y, s32 w, s32 h, u32 rgb);                            /* its outline */
 void kit_button(s32 x, s32 y, s32 w, s32 h, u32 ring);                          /* black, with a ring in it (h: 30 and more) */

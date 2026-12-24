@@ -1492,6 +1492,9 @@ void o2x_control_open(void), o2x_control_keep(void), o2x_control_draw(bool analo
 u32  o2x_control_step(u32 now, s32 by, bool analog);
 bool o2x_control_modern(bool analog);
 void o2x_page_tick(void);
+void o2x_movie_page(void);
+bool o2x_route_page(bool opened);
+void o2x_extra_buttons(void), o2x_box_film(void);
 u32 o3_block_reset(u32 b);
 u32 o3_credits(u32 t, u32 ot, u32 pk);
 u32 o3_credits_setup(u32 t);

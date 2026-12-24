@@ -91,7 +91,16 @@ python3 tools/resub_build.py "Disc 1.cue" "Disc 2.cue" -o gamefiles \
   for the language at boot (it can be switched off in OPTIONS, EXTRAS, tab GAME).
 - `--music`: the 2024 remastered album (folder or zip, FLAC/MP3/WAV) matched
   into `MUSIC/` (tools/music/match_remaster.py); it plays in every language.
-- Needs about 3 GB of temporary space in the folder; your inputs
+- `--appendisc`: the AppenDisc (SLPM-80453) of the album "Direct Audio", as
+  its cue sheet, the folder with its tracks, or all tracks in one `.bin`. Its
+  nine-minute film about the X-49 becomes the last entry of the Movie Player
+  (OPTIONS, EXTRA), with the subtitles of the AppenDisc patches found among
+  `--patches` (Load Word Team has an English and an Italian one; a language
+  without one gets the film of another team in the same language, else the
+  original), and the pictures beside that player's list are the AppenDisc's
+  own. It adds about 185 MB to `DISC1.BIN` and 80 to 190 MB to each language
+  whose film has subtitles.
+- Needs about 3 GB of temporary space (5 GB with the AppenDisc) in the folder; your inputs
   are only read. Keep the folder for yourself: it is made from your discs.
 - `--image OUT` (with `--elf`; the "Disc image (.iso)" box in the
   window) also writes `OUT.iso`, a bootable PS2 DVD image of the
