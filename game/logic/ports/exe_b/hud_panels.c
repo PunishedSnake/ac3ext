@@ -38,8 +38,8 @@ void subtitle_panel_draw(void)
     hud_page(0x616);
     hud_box(0, (u32)(x + 7), (u32)(y + 4), (u32)body_w, (u32)body_h);
     hud_page(0x616);
-    hud_box(0, (u32)(x + 7), (u32)(y + 3 + wrap_div((s32)(5u * clock), body_h).hi), (u32)body_w, 1);
-    hud_box(0, (u32)(x + 7), (u32)(y + 3 + wrap_div((s32)(4u * clock), body_h).hi), (u32)body_w, 1);
+    hud_box(0, (u32)(x + 7), (u32)(y + 3 + wrap_div((s32)(5u * clock - (g_smooth_half ? 2u : 0u)), body_h).hi), (u32)body_w, 1);
+    hud_box(0, (u32)(x + 7), (u32)(y + 3 + wrap_div((s32)(4u * clock - (g_smooth_half ? 2u : 0u)), body_h).hi), (u32)body_w, 1);
     const u32 u = 32u * ((u32)face & 7u), v = 36u * ((u32)face >> 3) + 0x80u;
     hud_at(hud_image(0x838383, ((u32)face << 6) + 12822u, 0x25, hud_uv(u, v), hud_uv(u + 31u, v), hud_uv(u, v + 35u), hud_uv(u + 31u, v + 35u)),
            (u32)(x + 6), (u32)(y + 3), (u32)(inner_w + x + 5), (u32)(inner_h + y + 2));

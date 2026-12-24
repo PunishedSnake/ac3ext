@@ -103,10 +103,10 @@ u32 particle_growing_puff(u32 context, u32 sample, u32 particle)
     
     GUEST_FRAME(frame, 0x18);
     const s32 age = mem_r16s(particle), lifetime = mem_r16s(particle + 2);
-    const s32 progress = age * 4096 / (lifetime ? lifetime : 1);
+    const s32 progress = half_ticks(age) * 2048 / (lifetime ? lifetime : 1);
     const u32 variant = mem_r32(context + K_VARIANT);
     const s32 size = mem_r16s(sample + 6);
-    mem_w32(context + K_ANGLE, mem_r32(context + K_ANGLE) + (signed_word(age) << ((variant + 5) & 31u)));
+    mem_w32(context + K_ANGLE, mem_r32(context + K_ANGLE) + (signed_word(half_ticks(age)) << ((variant + 4) & 31u)));
     geom_far(60, 60, 60);
     const s32 grownSize = size + ((s16)(variant ? 2 * size : size) * (s16)progress >> 12), index = 6 + (10 * (s16)progress >> 12);
     mem_w16(context + K_HEIGHT, grownSize); mem_w16(context + K_WIDTH, grownSize);
@@ -154,7 +154,7 @@ u32 particle_pulse(u32 context, u32 sample, u32 particle)
     const s32 age = mem_r16s(particle), originalLifetime = mem_r16s(particle + 2);
     mem_w16(context + 32, (age + originalLifetime) & 2);
     mem_w16(context + 34, ((originalLifetime & 1) << 6) + 128);
-    const s32 progress = age * 4096 / (originalLifetime ? originalLifetime : 1);
+    const s32 progress = half_ticks(age) * 2048 / (originalLifetime ? originalLifetime : 1);
     const u32 lookup = signed_word(progress < 2048 ? progress : progress - 2048);
     const s32 cosine = mem_r16s(K_ANGLES + 2 + ((lookup << 1) & 0x3FFCu));
     const s32 envelope = progress < 2048 ? 4096 - cosine : cosine;

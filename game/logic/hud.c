@@ -649,6 +649,7 @@ void radar_zoom(void)
     if (v & 1) v = cur >= v ? v - 1 : v + 1;
     if (v < 0x2000) v = 0x2000;
     if (v > 0x40000) v = 0x40000;
+    if (g_smooth_half) v = ((cur + v) >> 1) & ~1;       /* (this step again for the tick's own picture: smooth.c) */
     mem_w32(K_RADAR_RANGE, ((u32)(v)));
 }
 

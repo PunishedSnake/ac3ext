@@ -210,7 +210,7 @@ u32 light_glow(u32 light, u32 work)
     s32 sz = centre.z;
     mem_w32(work + wScreen, centre.xy);
     if (sz == 0) sz = 1;
-    const s32 phase = ((s32)(((u32)(age)) << 10)) / life;
+    const s32 phase = (s32)((u32)half_ticks(age) << 9) / life;
     const s32 scale = mem_r16s(light + lSize) * mem_r16s(K_EYE_H) / sz;
     const s32 radius = trunc12(rsin(phase) * scale);
     if (radius + 160 < iabs(mem_r16s(work + wScreen))) return ((u32)(radius + 120));
@@ -273,10 +273,10 @@ u32 light_ring(u32 light, u32 work)
     if (life <= 0) life = 1;
     geom_move(place.x, place.y, place.z);
     mem_w16(work + wAngles + 0, mem_r16(light + lAngles));
-    mem_w16(work + wAngles + 4, ((u32)(age)) << 7);
+    mem_w16(work + wAngles + 4, (u32)half_ticks(age) << 6);
     mem_w16(work + wAngles + 2, mem_r16(light + lAngles + 2));
     rot_matrix_yxz_fast(work + wAngles, work + wMatrix);
-    const s32 scale = trunc12(rsin(((s32)(((u32)(age)) << 10)) / life) * mem_r16s(light + lSize));
+    const s32 scale = trunc12(rsin((s32)((u32)half_ticks(age) << 9) / life) * mem_r16s(light + lSize));
     mem_w32(work + wScale + 8, ((u32)(scale)));
     mem_w32(work + wScale + 4, ((u32)(scale)));
     mem_w32(work + wScale + 0, ((u32)(scale)));
@@ -350,7 +350,7 @@ u32 light_flash(u32 light, u32 work)
     const s32 age = mem_r16s(light + lAge);
     s32 life = mem_r16s(light + lLife);
     if (life <= 0) life = 1;
-    const s32 phase = ((s32)(((u32)(age)) << 12)) / life;
+    const s32 phase = (s32)((u32)half_ticks(age) << 11) / life;
     const s32 span = mem_r16s(light + lSize) * mem_r16s(K_EYE_H);
     s32 radius = trunc12(span * rsin(trunc2(phase)));
     if (!spot_ok(&centre)) return centre.past;

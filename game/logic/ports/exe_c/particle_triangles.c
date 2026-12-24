@@ -73,7 +73,7 @@ u32 particle_debris(u32 particle, u32 view, u32 context)
     if (!relative_position(particle, view, context, &at)) return 1;
     const u32 seed = mem_r32(mem_r32(K_GP + 0x41C) + (particle & 0x1FCu));
     mem_w32(context + K_ORIENTATION, seed);
-    mem_w16(context + K_ORIENTATION + 4, (mem_r16(particle + 22) & 256u) ? mem_r16(particle) << 8 : 0);
+    mem_w16(context + K_ORIENTATION + 4, (mem_r16(particle + 22) & 256u) ? (u32)half_ticks(mem_r16s(particle)) << 7 : 0);
     const s32 size = mem_r16s(particle + 26), nearPlane = mem_r16s(view + 26);
     mem_w32(context + K_SIZE, size);
     const s32 depth = at.z;
@@ -122,10 +122,10 @@ u32 particle_smoke(u32 particle, u32 view, u32 context)
     const u32 seed = mem_r32(randomTable + (particle & 0x1FCu));
     mem_w32(context + K_ORIENTATION, seed);
     const s32 age = mem_r16s(particle), lifetime = mem_r16s(particle + 2);
-    mem_w16(context + K_ORIENTATION + 4, (mem_r16(particle + 22) & 256u) ? ((u32)(age)) << 6 : 0);
+    mem_w16(context + K_ORIENTATION + 4, (mem_r16(particle + 22) & 256u) ? (u32)half_ticks(age) << 5 : 0);
     u32 mesh = randomTable + 0x420 + ((((s32)(seed)) >> 4) & 28u);
     u32 noise = randomTable + 4 * (seed & 63u);
-    const s32 progress = ((s32)(wrap_div(((s32)(((u32)(age)) << 12)), lifetime ? lifetime : 1).lo));
+    const s32 progress = ((s32)(wrap_div((s32)((u32)half_ticks(age) << 11), lifetime ? lifetime : 1).lo));
     mem_w32(context + 0x90, progress);
     if (progress >= 2731) noise += (((u32)(age)) << 1) & 12u;
     s32 product = wrap_mul(mem_r16s(particle + 26), mem_r16s(K_TRIG + ((u32)(progress >> 2)) * 4));

@@ -158,6 +158,13 @@ extern s32 g_view_squeeze;
 typedef struct SmoothState SmoothState;
 #include "logic/game_vars.h"
 #include "logic/settings.h"
+
+/* FRAME RATE 60 (smooth.c): the picture between two ticks shows what grows or
+ * turns with a count of ticks half a tick younger. Twice the count, or twice
+ * less one: a producer scales by half as much. */
+extern int g_smooth_half;
+AC3_INLINE s32 half_ticks(s32 count) { return 2 * count - (g_smooth_half && count > 0); }
+
 #include "logic/free_flight.h"
 
 /* Guest registers a function called by address hands back to its caller

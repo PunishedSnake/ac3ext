@@ -34,6 +34,7 @@ u32 draw_exhaust_particles(u32 context, u32 work)
     u32 history = mem_r32(work + 16);
     s32 distance = mem_r16s(work + 76) - (mem_r16(noise + 2 * sample) & 127u);
     const u32 buffer_y = mem_r32(mem_r32(G_SCENE) + 4) ? 256u : 0u;
+    if (g_smooth_half) distance -= velocity >> 1;       /* (a tick is one step down the stream) */
     for (u32 age = 0; age < 16 && history; ++age, history >>= 2) {
         distance = wrap_add(distance, velocity);
         velocity = wrap_sub(velocity, velocity >> 6);

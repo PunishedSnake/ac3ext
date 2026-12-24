@@ -12,7 +12,9 @@
  *
  * Mixed: the camera, 64 aircraft and vehicles, 32 missiles, 128 tracers, the
  * newest end of 64 trails, 448 sparks and lights. Whatever was not there in
- * both ticks, changed its kind or jumped stays where the tick has it. When
+ * both ticks, changed its kind or jumped stays where the tick has it. What a
+ * draw pass works out from a count of ticks (how far a puff has grown, the
+ * lines running down the speaker's picture) asks half_ticks for it (draw.h). When
  * the camera cuts, or did not move on by one tick, there is no picture
  * between.
  */
@@ -21,6 +23,7 @@
 
 #define K_DIRECTOR      0x800BD0A8u
 #define K_FX            0x800BCF90u
+#define K_JET           0x800BD090u     /* -> the player's flames: how the nozzles point (two halfwords), +6 how long */
 enum {
     BODIES = 64, WEAPONS = 32, SEGMENTS = 128, TRAILS = 32,
     LIVE_WEAPONS = 5448, WEAPON_BYTES = 164, WEAPON_FIRST = 200,
@@ -39,6 +42,7 @@ typedef struct {
     u32 cut[7];                         /* the camera's flags, mode, subject, target, director and shots */
     s32 pos[3], rel[3];
     s16 ang[3], off[3], look[3], bars[4];
+    s32 speed; u32 jet; s16 nozzle[2], thrust;      /* the player's: on the dial, and his engines' flames */
     Body body[BODIES], weapon[WEAPONS];
     u32 weapons, segments[SEGMENTS / 32], motes[MOTE_GROUPS];
     Segment segment[SEGMENTS];
@@ -54,6 +58,7 @@ static int s_moved_known;
 u32 g_smooth_pictures, g_smooth_cuts, g_smooth_held;     /* (heartbeat) */
 int g_smooth_same;                      /* tests: the picture between is the tick's own */
 int g_smooth_now;                       /* it is being made: the game's RAM is half a tick back */
+int g_smooth_half;                      /* ... and what it draws by a count of ticks is half a tick back too (half_ticks, draw.h) */
 int g_smooth_shown;                     /* it is being shown (the RAM is the game's again) */
 
 static s32 absv(s32 v) { return v < 0 ? -v : v; }
@@ -87,6 +92,10 @@ static void read_pose(Pose *p)
         p->ang[k] = mem_r16s(v + 20 + 2 * k); p->off[k] = mem_r16s(v + 44 + 2 * k); p->look[k] = mem_r16s(v + 180 + 2 * k);
     }
     for (u32 k = 0; k < 4; ++k) p->bars[k] = mem_r16s(world + 652 + 2 * k);
+    p->speed = mem_r32s(mem_r32(G_PLAYER) + 72);
+    p->jet = mem_r32(K_JET);
+    if (!in_ram(p->jet)) p->jet = 0;
+    else { p->nozzle[0] = mem_r16s(p->jet); p->nozzle[1] = mem_r16s(p->jet + 2); p->thrust = mem_r16s(p->jet + 6); }
     const u32 slots = mem_r32(G_SLOTS);
     for (u32 i = 0; i < BODIES; ++i) {
         const u32 e = slots ? mem_r32(slots + 4 * i) : 0;
@@ -172,7 +181,7 @@ static void mid_angles(const s16 before[3], const s16 b[3], s16 out[3])
 }
 /* what the mixing writes, to be put back word by word: the poses lie all over
  * 200 KB of heap */
-#define UNDO_MAX (24 + 6 * (BODIES + WEAPONS) + 6 * SEGMENTS + 12 * 2 * TRAILS + 3 * 32 * MOTE_GROUPS)
+#define UNDO_MAX (32 + 6 * (BODIES + WEAPONS) + 6 * SEGMENTS + 12 * 2 * TRAILS + 3 * 32 * MOTE_GROUPS)
 static struct { u32 at, was; } s_undo[UNDO_MAX];
 static u32 s_undos;
 static bool noted(u32 at)
@@ -206,6 +215,11 @@ static void put_between(const Pose *a, const Pose *b)
         put16(v + 180 + 2 * k, (u16)mid(a->look[k], b->look[k]));
     }
     for (u32 k = 0; k < 4; ++k) put16(world + 652 + 2 * k, (u16)mid(a->bars[k], b->bars[k]));
+    put32(mem_r32(G_PLAYER) + 72, (u32)mid(a->speed, b->speed));
+    if (b->jet && b->jet == a->jet) {
+        for (u32 k = 0; k < 2; ++k) put16(b->jet + 2 * k, (u16)mid(a->nozzle[k], b->nozzle[k]));
+        put16(b->jet + 6, (u16)mid(a->thrust, b->thrust));
+    }
     for (u32 i = 0; i < BODIES; ++i) {
         const u32 e = b->body[i].id;
         if (e && e == a->body[i].id) put_place(&a->body[i], &b->body[i], e + 8, e + 24);
@@ -330,5 +344,6 @@ void smooth_enter(void)
     view_matrices(mem_r32(world + 40), world + 44, world + 76);
     ++g_smooth_pictures;
     g_smooth_now = 1;
+    g_smooth_half = !g_smooth_same;
 }
-void smooth_leave(void) { undo(); keep(1); g_smooth_now = 0; }
+void smooth_leave(void) { undo(); keep(1); g_smooth_now = g_smooth_half = 0; }
