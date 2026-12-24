@@ -559,7 +559,7 @@ void input_map(u32 pad, u32 in, u32 cfg)
      *   radar and map   square, harder: map   touch pad             square, harder: map
      *   change view     R3                    R3                    R3
      *   look around     right stick           right stick           right stick, D-pad
-     *   other weapon    Select                square                Select
+     *   other weapon    Select                square                (Select: kept free for it, nothing else is on it)
      *   flares, wingmen: AC3 has neither.
      *
      * The buttons the menus know (the first eleven) stay the game's table's;
@@ -568,8 +568,8 @@ void input_map(u32 pad, u32 in, u32 cfg)
     g_highg_request = mapped_throttle_pedals(bits);
     const bool modern = g_setting[SET_CONTROLS] && type == 0x73;
     if (modern) {
-        enum { SELECT = 0x1, UP = 0x10, RIGHT = 0x20, DOWN = 0x40, LEFT = 0x80, L2 = 0x100, R2 = 0x200, L1 = 0x400, R1 = 0x800, TRIANGLE = 0x1000, CIRCLE = 0x2000, CROSS = 0x4000, SQ = 0x8000 };   /* (PS1 button bits) */
-        enum { GUN = 1 << 11, FIRE = 1 << 12, OTHER = 1 << 14, MAP = 1 << 15, TARGET = 1 << 21, RUDDER_L = 1 << 29, RUDDER_R = 1 << 30 };
+        enum { R3 = 0x4, UP = 0x10, RIGHT = 0x20, DOWN = 0x40, LEFT = 0x80, L2 = 0x100, R2 = 0x200, L1 = 0x400, R1 = 0x800, TRIANGLE = 0x1000, CIRCLE = 0x2000, CROSS = 0x4000, SQ = 0x8000 };   /* (PS1 button bits) */
+        enum { GUN = 1 << 11, FIRE = 1 << 12, VIEW = 1 << 14, MAP = 1 << 15, TARGET = 1 << 21, RUDDER_L = 1 << 29, RUDDER_R = 1 << 30 };
         bits &= 0x7FFu;
         if (buttons & UP) bits |= 1u << 16;
         if (buttons & DOWN) bits |= 1u << 17;
@@ -578,7 +578,7 @@ void input_map(u32 pad, u32 in, u32 cfg)
         if (buttons & CROSS) bits |= GUN;
         if (buttons & CIRCLE) bits |= FIRE;
         if (buttons & TRIANGLE) bits |= TARGET;
-        if (buttons & SELECT) bits |= OTHER;
+        if (buttons & R3) bits |= VIEW;            /* (the view, at once) */
         u32 pr(u32 b) { return (buttons & b) ? platform_button_pressure(b) : 0u; }
         const s32 l1 = (s32)pr(L1), r1 = (s32)pr(R1), l2 = (s32)pr(L2), r2 = (s32)pr(R2), sq = (s32)pr(SQ);
         mem_w32(in + 24, mem_r32(in + 24) | 8u | 4u);
@@ -590,7 +590,7 @@ void input_map(u32 pad, u32 in, u32 cfg)
         else if (sq) g_radar_zoom = 1;
         g_highg_request = throttle_pedals((unsigned)r2, (unsigned)l2);
     }
-    const u32 opts = mem_r32(table + 88) | (modern ? 0x18u : 0u);       /* (taps and holds told apart: target, Select) */
+    const u32 opts = mem_r32(table + 88) | (modern ? 0x10u : 0u);       /* (a tap and a hold told apart: target) */
     if (opts & 0x10u) {
         if (bits & 0x200000u) {
             const u32 c = mem_r8(in + 57);
@@ -605,7 +605,7 @@ void input_map(u32 pad, u32 in, u32 cfg)
             mem_w8(in + 57, 0);
         }
     }
-    if (opts & 8u) {
+    if ((opts & 8u) && !modern) {       /* (Select: the view, held: autopilot; Modern has R3 and L1 + R1) */
         if (bits & 0x4000u) {
             const u32 c = mem_r8(in + 58);
             bits &= ~0x4000u;
@@ -619,7 +619,6 @@ void input_map(u32 pad, u32 in, u32 cfg)
             mem_w8(in + 58, 0);
         }
     }
-    if (modern && (buttons & 0x4u)) bits |= 0x4000u;       /* (R3: the view, at once) */
     /* Both yaw buttons feed the same held action as Select. */
     bits = rudder_autopilot(bits, g_setting[SET_AUTOLEVEL]);
     /* Re-Sublimation: PRESSURE THROTTLE. With no analog throttle axis mapped,
