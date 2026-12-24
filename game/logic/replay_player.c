@@ -108,22 +108,23 @@ u32 replay_player_draw(u32 ot, u32 p)
     static const char *const k_name[ROWS] = { "SPEED", "CAMERA", "WATCH", "TEXT", "FROM THE START" };
     if (!s_live) return p;
     if (!s_open) return s_set.text && mem_r32s(mem_r32(G_WORLD) + 12) > 90 ? text_chars(ot, p, 48, 222, 0x4000u, "SELECT  SPEED AND CAMERA") : p;
-    enum { X = 8, W = 168, LINE = 10, TOP = 142 };
+    enum { X = 8, W = 168, LINE = 11, TOP = 139 };       /* (rows, bar and box are the pause menu's) */
     GUEST_FRAME(f, 32);
     const u32 rect = FRAME_AT(f, 0x10);
     for (u32 k = 0; k < ROWS; ++k) {
-        const u32 y = TOP + 4 + LINE * k, level = (s32)k == s_row ? 0x909090u : 0x505050u;
+        const bool on = (s32)k == s_row;
+        const u32 y = TOP + 6 + LINE * k, level = on ? 0x606060u : 0x404040u, onto = on ? 0x36 : 0x56;
         char number[12];
         snprintf(number, sizeof number, "NO. %d", (int)s_set.watch);
         const char *const v = k == SPEED ? k_speed[(u32)s_set.speed].name : k == CAMERA ? k_camera[(u32)s_set.camera] :
             k == WATCH ? (s_set.watch == PLAYER ? "PLAYER" : s_set.watch == TARGET ? "TARGET" : number) : k == TEXT ? (s_set.text ? "ON" : "OFF") : ">";
-        p = text_chars(ot, p, X + 8, y, level, k_name[k]);
-        p = text_chars(ot, p, X + W - 8 - 8 * (u32)strlen(v), y, level, v);
+        p = text_chars_onto(ot, p, X + 8, y, level, k_name[k], onto);
+        p = text_chars_onto(ot, p, X + W - 8 - 8 * (u32)strlen(v), y, level, v, onto);
     }
-    mem_w16(rect, X + 3); mem_w16(rect + 2, (u32)(TOP + 1 + LINE * s_row)); mem_w16(rect + 4, W - 6); mem_w16(rect + 6, 16);
+    mem_w16(rect, X + 2); mem_w16(rect + 2, (u32)(TOP + 1 + LINE * s_row)); mem_w16(rect + 4, W - 4); mem_w16(rect + 6, 16);
     p = pause_box(ot, p, rect, 1);
     p = pause_mode(ot, p, 0x55);
-    mem_w16(rect, X); mem_w16(rect + 2, TOP - 3); mem_w16(rect + 4, W); mem_w16(rect + 6, LINE * ROWS + 14);
+    mem_w16(rect, X); mem_w16(rect + 2, TOP); mem_w16(rect + 4, W); mem_w16(rect + 6, LINE * ROWS + 8);
     p = pause_box(ot, p, rect, 2);
     return pause_mode(ot, p, 0x15);
 }
