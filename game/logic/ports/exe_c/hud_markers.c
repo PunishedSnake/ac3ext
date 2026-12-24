@@ -203,7 +203,7 @@ static void hud_impact_cue(u32 hud)
     }
     const s32 playerHeight = mem_r32s(player + 12), verticalVelocity = mem_r32s(player + 60);
     const u32 ticks = hud_ballistic_ticks(playerHeight < height ? wrap_sub(height, playerHeight) : 0, wrap_add(verticalVelocity, verticalVelocity >> 1));
-    const bool straightVelocity = mem_r8(scene + 938) == 9 || (target_is_lockable() && mem_r8(mem_r32(G_SCENE) + 939) == 9);
+    const bool straightVelocity = special_weapon(false) == 9 || (target_is_lockable() && special_weapon(true) == 9);
     const s32 vx = mem_r32s(player + 56), vz = mem_r32s(player + 64);
     const s32 dx = wrap_mul(straightVelocity ? vx : wrap_add(vx, vx >> 1), ((s32)(ticks)));
     mem_w32(FRAME_AT(frame, 0x40), ((u32)(dx)));

@@ -590,6 +590,10 @@ void input_map(u32 pad, u32 in, u32 cfg)
         else if (sq) g_radar_zoom = 1;
         g_highg_request = throttle_pedals((unsigned)r2, (unsigned)l2);
     }
+    if (modern && special_aboard()) {                      /* (SELECT is the special weapon's then: autopilot L1 + R1, view R3) */
+        special_button(buttons & 0x1u);
+        bits &= ~0x4000u;
+    }
     const u32 opts = mem_r32(table + 88) | (modern ? 0x18u : 0u);       /* (taps and holds told apart: target, Select) */
     if (opts & 0x10u) {
         if (bits & 0x200000u) {

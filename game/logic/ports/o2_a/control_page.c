@@ -57,7 +57,7 @@ void o2x_control_draw(bool analog, bool focus)
     if (!on) return;
     static const char *const k_does[][2] = {
         { "R2", "THROTTLE" }, { "L2", "BRAKE" }, { "  BOTH", "HIGH-G TURN" }, { "L1 R1", "YAW" }, { "  BOTH", "AUTOPILOT" }, { "R3", "VIEW" }, { "R STICK", "LOOK" },
-        { "CROSS", "GUN" }, { "CIRCLE", "MISSILE" }, { "  HELD", "FOLLOW IT" }, { "TRIANGLE", "TARGET" }, { "  HELD", "LOOK AT IT" }, { "SQUARE", "RADAR" }, { "  HARD", "MAP" },
+        { "CROSS", "GUN" }, { "CIRCLE", "MISSILE" }, { "  HELD", "FOLLOW IT" }, { "TRIANGLE", "TARGET" }, { "  HELD", "LOOK AT IT" }, { "SQUARE", "RADAR" }, { "SELECT", "SP. WEAPON" },
     };
     enum { TOP = 196, LINE = 15, ROWS = 7 };
     for (u32 i = 0; i < AC3_COUNT(k_does); ++i) {

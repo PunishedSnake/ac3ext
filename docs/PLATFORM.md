@@ -221,6 +221,7 @@ FRAME RATE are no part of the presets.
 | SOUND | SOUNDTRACK | `soundtrack` | REMASTERED (the 2024 soundtrack, if the builder was given it), ORIGINAL (the disc's; from the next track on) |
 | SOUND | MENU MUSIC | `menu_music` | SKY MIX (Linkage (Sky mix), if the soundtrack has it), ORIGINAL |
 | CONTROL | HIGH-G TURN | `high_g` | TYPE A (accelerate and brake together, and pull), TYPE B (brake and pull), OFF: see Flight controls below |
+| CONTROL | SPECIAL WEAPONS | `special_weapons` | ON (Modern controls: the hangar's second weapon besides the common missile, SELECT changes; below), OFF (the game picks by the target) |
 | CONTROL | MISSILE CAMERA | `missile_camera` | ON (Modern controls: the fire button held after a launch follows what was fired), OFF |
 | CONTROL | AUTOPILOT | `autolevel` | ON (both rudder buttons invoke Select autopilot, L1+R1 in Modern), OFF |
 | CONTROL | PRESSURE THROTTLE | `pressure` | ON (accelerate/brake follow how hard they are pressed), OFF |
@@ -573,7 +574,7 @@ tables):
 | Square | radar range (light press), map (hard press) | 04, 5, Zero: map |
 | R3 | change the view | the same |
 | right stick, D-pad | look around | the same (the D-pad: 04, 5, Zero wingmen) |
-| Select | tap: change the view; held: autopilot | 04, 5, Zero: missile / special weapon |
+| Select | missile / special weapon; without a special weapon aboard, tap: change the view, held: autopilot | 04, 5, Zero: the same (7, 8: Square) |
 
 Both mapped rudders together invoke held Select in the original layouts too
 (`autolevel`). Single rudder inputs remain pressure sensitive. Select keeps
@@ -599,6 +600,17 @@ original layouts follow the button assignments, pressure inputs must reach
 
 The turn before December 2026 was 2.25 times as fast for a second and ended by
 the clock.
+
+**Special weapon** (`logic/special_weapons.c`), as every game since Ace Combat
+04 has it. The hangar's second choice is one weapon, with two entries: one for
+aircraft (scene + 938), one for ground targets (+ 939), and the game picks by
+the target. With Modern controls an aircraft has the common missile and, if
+the choice was another one (SHORT RANGE, GROUND, M.I.R.V., bombs, the laser),
+that as its special weapon. Select changes between the two whatever the target
+is; a mission begins with missiles. Each has its own launchers, so one can be
+fired while the other reloads; both use the aircraft's one store, the count on
+the MSSL gauge. The name stands over that gauge while the special weapon is
+chosen. Mission 22's device for its one target goes before either.
 
 **Missile camera** (`logic/missile_cam.c`). The series has it since Ace Combat
 04: hold the fire button after a launch. Here the view goes to the missile,

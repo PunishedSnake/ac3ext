@@ -280,10 +280,10 @@ void hud_lock(void)
 {
     
     GUEST_FRAME(f, 24);
-    const u32 a = mem_r8(scene_of() + 938);
+    const u32 a = special_weapon(false);
     bool blocked = a - 5u < 2u || a == 9;
     if (!blocked && target_is_lockable()) {
-        const u32 b = mem_r8(scene_of() + 939);
+        const u32 b = special_weapon(true);
         blocked = b - 5u < 2u || b == 9;
     }
     mem_w8(K_LOCK_BLOCKED, blocked);
