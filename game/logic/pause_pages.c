@@ -12,7 +12,7 @@
  * cache, video output), what is prepared while a mission loads (view distance)
  * and the shape of the picture stay with the Options in the menus.
  */
-#include "logic/port.h"
+#include "logic/draw.h"
 #include "logic/settings.h"
 
 enum { UP = 1, DOWN = 2, LEFT = 4, RIGHT = 8, OK = 0x10, BACK = 0x20, START = 0x40 };
@@ -29,28 +29,78 @@ void pause_page_open(u32 row)
     s_row = s_first = 0;
 }
 
-/* ---- a list in a box ---- */
-enum { LEFT_X = 36, WIDTH = 248, LINE = 10, SHOWN = 15 };
+/* ---- the rows' names, in the letters of the game's own rows ----
+ * Those are pictures of words (EXIT START, HUD ON OFF RE, LEAVE MISSION, 32
+ * texels into 128 .. of a page), so the letters are cut from them. There is no
+ * P: it is an R without its leg. */
+u32 pause_word(u32 ot, u32 p, u32 x, u32 y, u32 level, const char *word)
+{
+    static const struct { char c; u8 u, v, w; } k_letter[] = {
+        { 'D', 148, 84, 10 }, { 'E', 128, 77, 9 }, { 'H', 128, 84, 10 }, { 'I', 147, 77, 8 }, { 'M', 180, 91, 10 },
+        { 'N', 168, 84, 10 }, { 'O', 158, 84, 10 }, { 'P', 212, 84, 10 }, { 'S', 166, 77, 10 }, { 'T', 176, 77, 10 },
+    };
+    enum { CLUT = 0x5D16, HIGH = 6 };
+    u32 put(u32 to, u32 at, u32 u, u32 v, u32 w, u32 h) {
+        const u32 run = gr_pos();
+        GsRect *r = dr_rect(level * 0x10101u | 0x66000000u, dr_pt(to, at), dr_pt(w, h));
+        r->uv = (u16)(u | v << 8); r->clut = CLUT;
+        return dr_link(ot, run, p);
+    }
+    for (; *word; ++word) {
+        u32 k = 0;
+        while (k < AC3_COUNT(k_letter) && k_letter[k].c != *word) ++k;
+        if (k == AC3_COUNT(k_letter)) { x += 4; continue; }         /* (a space) */
+        const u32 u = k_letter[k].u, v = k_letter[k].v, w = k_letter[k].w;
+        if (*word == 'P') { p = put(x, y + 4, u, v + 4, 4, 2); p = put(x, y, u, v, w, 4); }
+        else p = put(x, y, u, v, w, HIGH);
+        x += w;
+    }
+    return p;
+}
 
-/* rows from the top; the newest link is drawn first, so the box comes last */
-u32 pause_list(u32 ot, u32 p, const char *title, u32 n, u32 at, const char *(*name)(u32), const char *(*value)(u32))
+/* ---- a list ----
+ * It has everything of the menu's: box, bar and title, eleven lines a row,
+ * the row chosen lit (its letters are added to the bar) and the others dark
+ * (taken from the box). */
+enum { ROW = 11, SHOWN = 11, UNDER_TITLE = 14 };
+#define K_PAUSE_TITLE 0x800B0A58u
+
+/* one row's text */
+u32 pause_line(u32 ot, u32 p, u32 x, u32 y, const char *text, bool chosen)
+{
+    return text_chars_onto(ot, p, x, y, chosen ? 0x606060u : 0x404040u, text, chosen ? 0x36u : 0x56u);
+}
+/* the bar of the row chosen and the box; what lies on them is linked before
+ * (the newest link is drawn first) */
+u32 pause_panel(u32 ot, u32 p, u32 x, u32 y, u32 w, u32 rows, u32 at)
 {
     GUEST_FRAME(f, 32);
-    const u32 rows = AC3_MIN(n, (u32)SHOWN), top = 120 - (LINE * (rows + 2) + 8) / 2, rect = FRAME_AT(f, 0x10);
-    if ((s32)at < s_first) s_first = (s32)at;
-    if ((s32)at >= s_first + SHOWN) s_first = (s32)at - SHOWN + 1;
-    p = text_chars(ot, p, LEFT_X + (WIDTH - 8 * (u32)strlen(title)) / 2, top + 5, 0xC0C0C0u, title);
-    for (u32 k = 0; k < rows; ++k) {
-        const u32 row = (u32)s_first + k, y = top + 4 + LINE * (k + 2), level = row == at ? 0x909090u : 0x505050u;
-        const char *const v = value(row);
-        p = text_chars(ot, p, LEFT_X + 10, y, level, name(row));
-        p = text_chars(ot, p, LEFT_X + WIDTH - 10 - 8 * (u32)strlen(v), y, level, v);
-    }
-    mem_w16(rect, LEFT_X + 3); mem_w16(rect + 2, top + 1 + LINE * (at - (u32)s_first + 2)); mem_w16(rect + 4, WIDTH - 6); mem_w16(rect + 6, 16);
+    const u32 rect = FRAME_AT(f, 0x10);
+    mem_w16(rect, x + 2); mem_w16(rect + 2, y + 1 + ROW * at); mem_w16(rect + 4, w - 4); mem_w16(rect + 6, 16);
     p = pause_box(ot, p, rect, 1);
     p = pause_mode(ot, p, 0x55);
-    mem_w16(rect, LEFT_X); mem_w16(rect + 2, top); mem_w16(rect + 4, WIDTH); mem_w16(rect + 6, LINE * (rows + 2) + 10);
-    p = pause_box(ot, p, rect, 2);
+    mem_w16(rect, x); mem_w16(rect + 2, y); mem_w16(rect + 4, w); mem_w16(rect + 6, ROW * rows + 8);
+    return pause_box(ot, p, rect, 2);
+}
+u32 pause_list(u32 ot, u32 p, u32 n, u32 at, const char *(*name)(u32), const char *(*value)(u32))
+{
+    enum { X = 36, W = 248 };
+    const u32 rows = AC3_MIN(n, (u32)SHOWN), top = 124 - (ROW * rows + 8) / 2;
+    if ((s32)at < s_first) s_first = (s32)at;
+    if ((s32)at >= s_first + SHOWN) s_first = (s32)at - SHOWN + 1;
+    for (u32 k = 0; k < rows; ++k) {
+        const u32 row = (u32)s_first + k, y = top + 6 + ROW * k;
+        const char *const v = value(row);
+        p = pause_line(ot, p, X + 8, y, name(row), row == at);
+        p = pause_line(ot, p, X + W - 8 - 8 * (u32)strlen(v), y, v, row == at);
+    }
+    p = pause_panel(ot, p, X, top, W, rows, at - (u32)s_first);
+    if (n > rows) {                     /* there are more: which one this is */
+        char count[12];
+        snprintf(count, sizeof count, "%u/%u", (unsigned)at + 1, (unsigned)n);
+        p = text_chars(ot, p, X + W - 8 - 8 * (u32)strlen(count), top - UNDER_TITLE + 3, 0x606060u, count);
+    }
+    p = pause_text(125, top - UNDER_TITLE, ot, p, K_PAUSE_TITLE, 0xC0);
     return pause_mode(ot, p, 0x15);
 }
 
@@ -87,5 +137,5 @@ void pause_page_step(void)
 }
 u32 pause_page_draw(u32 ot, u32 p)
 {
-    return pause_list(ot, p, "OPTIONS", AC3_COUNT(k_option), (u32)s_row, option_name, option_value);
+    return pause_list(ot, p, AC3_COUNT(k_option), (u32)s_row, option_name, option_value);
 }

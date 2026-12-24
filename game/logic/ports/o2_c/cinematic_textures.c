@@ -30,7 +30,9 @@ u32 o2_cinematic_section(u32 page, u32 column)
     
     GUEST_FRAME(frame, 32);
     mem_w32(FRAME_AT(frame, 16), 6);
-    return o2_upload_tim_positioned(texture(4 * page + column, 0x1D4), 960, 340, 384, 6);
+    const u32 result = o2_upload_tim_positioned(texture(4 * page + column, 0x1D4), 960, 340, 384, 6);
+    o2x_mission_picture(mem_r8(mem_r32(K_CINEMATIC) + 4 * page + column + K_SECTION_IDS), 0);
+    return result;
 }
 
 /* 800FD7D0 */
@@ -46,6 +48,7 @@ u32 o2_cinematic_page(u32 page)
     for (s32 column = 0; column < count; ++column) {
         mem_w32(FRAME_AT(frame, 16), 6);
         o2_upload_tim_positioned(texture(4 * page + ((u32)(column)), 0x1D4), 960, 340 + 18 * ((u32)(column)), 384, 6);
+        o2x_mission_picture(mem_r8(mem_r32(K_CINEMATIC) + 4 * page + (u32)column + K_SECTION_IDS), (u32)column);
         mem_w8(flags() + 53 + ((u32)(column)), 2);
     }
     return 0;
@@ -164,7 +167,6 @@ u32 o2_cinematic_difficulty(void)
     
     GUEST_FRAME(frame, 24);
     mem_w8(flags() + 51, 0);
-    o2x_mission_title();
     u32 scene = mem_r32(G_SCENE);
     if ((mem_r32(scene + 0x130) & 2u) && mem_r32s(scene + 0x394) < 2) {
         mem_w32(scene + 0x394, mem_r32(scene + 0x394) + 1);

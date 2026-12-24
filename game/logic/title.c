@@ -2,6 +2,7 @@
  * title.c - translated from upstream AC3-decomp engine/sim/game/title.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
+#include "logic/menu_kit.h"
 #include "logic/port.h"
 
 #define K_DISPLAY (0x800BCE48u)
@@ -377,6 +378,7 @@ void load_tim(u32 tim)
     read_tim(img);
     if (mem_r32(img + 0x10)) psx_load_image(mem_r32(img + 0xC), mem_r32(img + 0x10));
     if (mem_r32(img + 8)) psx_load_image(mem_r32(img + 4), mem_r32(img + 8));
+    if (mem_r32(img + 0x10)) kit_letters_take(mem_r32(img + 0x10), mem_r32(img + 0xC), mem_r32(img));
 }
 
 /* 800DA418 */

@@ -233,8 +233,10 @@ u32 pause_draw(u32 ot, u32 p)
     rows_end(4);
     /* (pause_pages.c: eleven lines a row, as the game's own) */
     u32 row_y(u32 row) { return row < 5 ? mem_r32(kRowY + 4 * row) : mem_r32(kRowY + 16) + 11 * (row - 4); }
-    for (u32 k = 0; k < pause_rows(); ++k)
-        p = text_chars(ot, p, (u32)mem_r16s(menu) + 6, (u32)mem_r16s(menu + 2) + row_y(5 + k) + 4, 0x10101u * lit(5 + k), pause_row_name(k));
+    for (u32 k = 0; k < pause_rows(); ++k) {
+        p = pause_word(ot, p, (u32)mem_r16s(menu) + 6, (u32)mem_r16s(menu + 2) + row_y(5 + k) + 5, lit(5 + k), pause_row_name(k));
+        rows_end(5 + k);
+    }
     mem_w16(box + 6, mem_r16(box + 6) + 11 * pause_rows());
     mem_w16(menu + 2, mem_r16(menu + 2) + row_y((u32)mem_r16s(cur)));
     p = pause_box(ot, p, menu, 1);
