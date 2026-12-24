@@ -24,6 +24,7 @@ void gsb_set_entry(int slot);       /* world ordering-table entry being walked, 
 #include "ac3/gs_rec.h"
 void gsb_poly(RasterState *rs, const GsPoly *q);
 void gsb_rect_rec(RasterState *rs, const GsRect *t);
+int  gsb_dots(RasterState *rs, const uint32_t *w, uint32_t n);   /* (gs_prims2d.c) */
 void gsb_line(RasterState *rs, uint32_t c0, uint32_t xy0, uint32_t c1, uint32_t xy1, int gouraud, int semi);
 /* GP0 02h fill. Tiles (64x64) the fill covers whole and that lie inside a
  * render target are filled on the GS only and marked GS-drawn: their bits

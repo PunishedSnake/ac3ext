@@ -170,6 +170,16 @@ AC3_INLINE void dr_dot(GsRec *r, u32 word, u32 xy)
     w[0] = word; w[1] = xy;
     r->dots.n++;
 }
+/* n of them at once: their words, a colour and a place each, to be filled in
+ * (none, without room for them) */
+AC3_INLINE uint32_t *dr_dots_room(GsRec *r, u32 n)
+{
+    uint32_t at;
+    uint32_t *w = gr_words(2 * n, &at);
+    if (at == ~0u) return 0;
+    r->dots = (GsDots){ n, at };
+    return w;
+}
 /* A corner as it was projected: its whole pixel, the sixteenths below it
  * (fx | fy << 4), its depth, 2^zs times as the terrain's are counted. */
 typedef struct { u32 xy; u16 z; u8 frac, zs; } Corner;

@@ -44,24 +44,17 @@ static s32 middle_component(u32 v)
 static s32 high_component(u32 v)
 { return ((s32)(v)) >> 21; }
 
-static void mesh_half(u32 mesh, u32 context, bool second)
+/* The random numbers as triangles: three words are nine numbers of eleven
+ * bits, taken in one order for a mesh's odd halves and in another for its
+ * even ones. As points_project has them: x y, x y, x y, z z, z. */
+static void mesh_stream(u32 mesh, u32 *to, bool second)
 {
     const u32 a = mem_r32(mesh), b = mem_r32(mesh + 4), c = mem_r32(mesh + 8);
-    mem_w16(context + 0x78, second ? high_component(a) : middle_component(a));
-    mem_w16(context + 0x7A, second ? middle_component(a) : low_component(a));
-    mem_w16(context + 0x7C, second ? low_component(a) : high_component(a));
-    mem_w16(context + 0x80, second ? middle_component(b) : low_component(b));
-    mem_w16(context + 0x82, second ? low_component(b) : high_component(b));
-    mem_w16(context + 0x84, second ? high_component(b) : middle_component(b));
-    mem_w16(context + 0x88, second ? low_component(c) : high_component(c));
-    mem_w16(context + 0x8A, second ? high_component(c) : middle_component(c));
-    mem_w16(context + 0x8C, second ? middle_component(c) : low_component(c));
-}
-
-static void mesh_project(Spot out[3], u32 context)
-{
-    const V3 v[3] = { v3_at(context + 0x78), v3_at(context + 0x80), v3_at(context + 0x88) };
-    geom_project3(out, v);
+    const s32 al = low_component(a), am = middle_component(a), ah = high_component(a);
+    const s32 bl = low_component(b), bm = middle_component(b), bh = high_component(b);
+    const s32 cl = low_component(c), cm = middle_component(c), ch = high_component(c);
+    if (second) { to[0] = dr_pt(ah, am); to[1] = dr_pt(bm, bl); to[2] = dr_pt(cl, ch); to[3] = dr_pt(al, bh); to[4] = (u32)cm; }
+    else { to[0] = dr_pt(am, al); to[1] = dr_pt(bl, bh); to[2] = dr_pt(ch, cm); to[3] = dr_pt(ah, bm); to[4] = (u32)cl; }
 }
 
 /* 80086320 */
@@ -162,19 +155,23 @@ u32 particle_smoke(u32 particle, u32 view, u32 context)
     noise += 4;
     const u32 baseFade = mem_r32(context + 0x90) - 512;
     u32 currentFade = baseFade + (tx & 1023u);
+    /* six dots for each of its triangles' pairs, two of each colour */
+    enum { MOST = 15 };
+    static u32 stream[2 * MOST][5], place[6 * MOST];
+    static u16 depths[6 * MOST], frac[6 * MOST];
+    if (!triangles) return mem_r32(view + 4);
+    for (u32 n = 0; n < 2 * triangles; ++n) mesh_stream(mesh + 12 * n, stream[n], n & 1);
+    points_project(&stream[0][0], 6 * triangles, place, depths, frac);
     const u32 run = gr_pos();
-    GsRec *dots = dr_dots();
-    for (u32 n = 0; n < triangles; ++n) {
-        mesh_half(mesh, context, false); mesh += 12;
-        u32 colour[3];
-        for (u32 i = 0; i < 3; ++i) colour[i] = hazed(mem_r32(context + 0x94 + 4 * i), (s16)currentFade);
-        Spot dot[3];
-        mesh_project(dot, context);
-        mesh_half(mesh, context, true); mesh += 12;
-        dr_dot(dots, colour[0], dot[0].xy); dr_dot(dots, colour[0], dot[1].xy); dr_dot(dots, colour[1], dot[2].xy);
-        mesh_project(dot, context);
+    GsRec *const dots = dr_dots();
+    uint32_t *w = dr_dots_room(dots, 6 * triangles);
+    for (u32 n = 0; w && n < triangles; ++n, w += 12) {
+        for (u32 i = 0; i < 3; ++i) {
+            const u32 colour = hazed(mem_r32(context + 0x94 + 4 * i), (s16)currentFade);
+            w[4 * i] = w[4 * i + 2] = colour;
+            w[4 * i + 1] = place[6 * n + 2 * i]; w[4 * i + 3] = place[6 * n + 2 * i + 1];
+        }
         currentFade = baseFade + (mem_r32(noise) & 1023u); noise += 4;
-        dr_dot(dots, colour[1], dot[0].xy); dr_dot(dots, colour[2], dot[1].xy); dr_dot(dots, colour[2], dot[2].xy);
     }
     link_run(view, run, mem_r32(context + K_DEPTH));
     return mem_r32(view + 4);

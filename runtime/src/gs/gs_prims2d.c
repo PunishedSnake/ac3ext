@@ -72,6 +72,53 @@ void gsb_rect_rec(RasterState *rs, const GsRect *t)
     ad(GS_REG_XYZ2, GS_SET_XYZ(txx(sqx((x + w + 1024) << 4)), txy((y + h + 1024) << 4), zv));
 }
 
+/* Dots, n pairs of words (ac3/gs_rec.h): a rectangle of one texel each,
+ * without texture. One state for all, and after it one tag for up to
+ * DOTS_AT_ONCE of them, colour and two corners in 24 bytes. False: they
+ * have to go one by one (gpu.c). */
+int gsb_dots(RasterState *rs, const uint32_t *w, uint32_t n)
+{
+    enum { DOTS_AT_ONCE = 512 };
+    const uint32_t op = n ? w[0] >> 24 : 0;
+    if ((op & 0xFC) != 0x68 || g_gs_drawpath) return !n;
+    for (uint32_t i = 1; i < n; ++i) if (w[2 * i] >> 24 != op) return 0;
+    PrimState p = { 0, 0, (op & 0x02) != 0, 0, 0, rs->tp_x, rs->tp_y, rs->tp_depth, rs->clut_x, rs->clut_y };
+    squeeze_begin(rs);
+    if (!state_again(rs, &p, 1)) {
+        apply_state(rs, &p, 1);
+        if (s_hr_draw < 0) return !g_gs_dropped;     /* outside every target */
+        mark_drawn(rs);
+        state_note(rs, &p, 1);
+    }
+    const int zm = entry_zmode();
+    const uint64_t zv = (uint64_t)(zm ? entry_zval() : 0) << 32;
+    z_apply(zm);
+    ad(GS_REG_PRIM, prim_bits(6, &p));
+    close_tag();
+    while (n) {
+        room(DOTS_AT_ONCE * 3 / 2 + 2);
+        open_direct();
+        qword *const tag = &s_pkt[s_cur][s_n];
+        uint64_t *to = &tag[1].lo;
+        uint32_t took = 0;
+        for (; n && took < DOTS_AT_ONCE; --n, w += 2) {
+            const int x = sx11(w[1]) + rs->off_x, y = sx11(w[1] >> 16) + rs->off_y;
+            if (x < rs->clip_x0 || x > rs->clip_x1 || y < rs->clip_y0 || y > rs->clip_y1) continue;
+            const int l = sqx((x + 1024) << 4), r = sqx((x + 1025) << 4);
+            to[0] = w[0] & 0xFFFFFF;
+            to[1] = zv | (uint32_t)txx(l) | (uint32_t)txy((y + 1024) << 4) << 16;
+            to[2] = zv | (uint32_t)txx(r) | (uint32_t)txy((y + 1025) << 4) << 16;
+            to += 3; ++took;
+        }
+        if (!took) continue;
+        if (took & 1) *to = 0;                       /* (the last quadword's other half) */
+        tag->lo = GIF_TAG(took, 0, 0, 0, 1, 3);      /* REGLIST */
+        tag->hi = 0x551;                             /* RGBAQ, XYZ2, XYZ2 */
+        s_n += 1 + (int)(3 * took + 1) / 2;
+    }
+    return 1;
+}
+
 void gsb_line(RasterState *rs, uint32_t c0, uint32_t xy0, uint32_t c1, uint32_t xy1, int gouraud, int semi)
 {
     PrimState p = { 0, 0, semi, gouraud, 0, 0, 0, 0, 0, 0 };

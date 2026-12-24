@@ -433,12 +433,20 @@ static void draw_transfer(const GsRec *r)
     else upload_inline(t->dest, t->size, data, pixels);
 }
 
-/* one-texel rectangles, each as its own */
+/* one-texel rectangles: together, or where that cannot be each as its own */
 static void draw_dots(const GsDots *d)
 {
     const uint32_t *w = gr_words_at(d->at, 2 * d->n);
+    if (!w) return;
+    g_gs_dropped = 0;
+    gsb_set_mirrored((s_disp_mode & 0x10) != 0);
+    const uint32_t t0 = prof_now();
+    const int all = gsb_dots(&s_rs, w, d->n);
+    prof_add(PROF_GSB, t0);
+    gsb_set_mirrored(0);
+    if (all) { s_prims += d->n; return; }
     GsRec dot = { .kind = GR_RECT };
-    for (uint32_t i = 0; w && i < d->n; ++i, w += 2) {
+    for (uint32_t i = 0; i < d->n; ++i, w += 2) {
         dot.rect.op = (uint8_t)(w[0] >> 24); dot.rect.rgb = w[0] & 0xFFFFFF; dot.rect.xy = w[1];
         submit_shape(&dot);
     }

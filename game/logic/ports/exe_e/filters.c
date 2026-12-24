@@ -37,12 +37,14 @@ u32 framebuffer_blend(u32 ot, u32 packet, u32 offset, s32 level)
     dr_state(0xE6000001u);
     if (offset) dr_state(0xE5000000u | (((page_y + 256) & 256u) << 11));
     const u32 colour = hazed(0x007F7F7Fu, fade < 0 ? 0 : (s16)fade);
+    /* darker by as much, in one piece (the original's were as wide as the
+     * pages they stood by: the renderer took them for the HUD's, and in 16:9
+     * they covered its 4:3 middle alone), and the last picture added */
+    dr_state(0xE1000340u | (page_y >> 4));
+    dr_rect(colour | 0x62000000u, 0, 0x00F00140u);
     for (u32 x = 0; x < 320; x += 256) {
-        const u32 page = (page_y >> 4) | (x >> 6), size = 0x00F00000u | (x ? 64u : 256u);
-        dr_state(0xE1000340u | page);
-        dr_rect(colour | 0x62000000u, x, size);
-        dr_state(0xE1000320u | page);
-        dr_rect(colour | 0x66000000u, x, size);
+        dr_state(0xE1000320u | (page_y >> 4) | (x >> 6));
+        dr_rect(colour | 0x66000000u, x, 0x00F00000u | (x ? 64u : 256u));
     }
     if (offset) dr_state(filter_offset(mem_r32(offset)));
     return dr_link(ot, run, packet);
