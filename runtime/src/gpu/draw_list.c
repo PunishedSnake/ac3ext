@@ -80,7 +80,13 @@ static void dl_draw_table(NativePool *pl, uint32_t t, uint32_t from)
 {
     if (t >= DL_TABLES) { if (s_dl.built) draw_world(); return; }
     const uint32_t at = s_dl.table[t].at;
+    /* A menu shows a model too (the hangar's aircraft): its table is no
+     * world's, but polygons wait beside it all the same. */
+    NativePool *own = NULL;
+    for (int k = 0; !pl && k < 2; ++k) if (s_np[k].ot - s_dl.table[t].addr < 4u * s_dl.table[t].n && pool_busy(&s_np[k])) own = &s_np[k];
+    if (own) { pl = own; own->drawn = 1; }
     for (int e = (int)from; e >= 0; --e) {
+        if (own) native_node(own, s_dl.table[t].addr + 4 * (uint32_t)e);
         dl_draw_polys(pl, &s_dl.polys[at + (uint32_t)e]);
         if (s_dl.head[at + (uint32_t)e]) dl_draw_items(pl, &s_dl.head[at + (uint32_t)e]);
     }
