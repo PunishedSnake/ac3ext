@@ -98,6 +98,8 @@ gs_core.c): lines and polygons that have one are cut at the edge first
 (`gs_cut.c`), whichever path they come by. And who builds a polygon that can
 get larger than the PS1's limit near the camera (a trail) cuts it in the game's
 own list (`trail_piece`, trails_draw.c), or it is left out for that picture.
+Whether a piece is in the picture is asked of the piece, not of its ends: with
+both ends outside it may cross all of it (`crosses`).
 
 **The picture on the screen.** The game's two framebuffers are the GS's two
 targets and a flip shows one of them; ask `s_hr[t].fbp`, never compute it from
