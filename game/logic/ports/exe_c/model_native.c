@@ -5,7 +5,8 @@
  * with stored, faded and lit colours. This is their work in one:
  *
  * - a polygon is kept when its area, with the vertices' sub-pixel
- *   fractions, faces the camera (model_area);
+ *   fractions, faces the camera (model_area); of a bent quad on a page the
+ *   larger half says;
  * - its place in the ordering table comes from its vertices' depths, summed
  *   as the game sums them (a triangle's by geom.zsf3, a plain average for a
  *   quad);
@@ -65,7 +66,10 @@ static __attribute__((always_inline)) inline void native_list(u32 work, const bo
         if (__builtin_expect(v[0] >= 165 || v[1] >= 165 || v[2] >= 165 || (quad && v[3] >= 165), 0)) continue;   /* (past the work area: no model has one) */
         u16 f[4] = { g_model_frac[v[0]], g_model_frac[v[1]], g_model_frac[v[2]], g_model_frac[v[3]] };
         const u32 a = w->xy[v[0]], b = w->xy[v[1]], c = w->xy[v[2]], d = quad ? w->xy[v[3]] : 0;
-        if (model_area(a, b, c, f[0], f[1], f[2]) <= 0 && (!quad || model_area(d, b, c, f[3], f[1], f[2]) >= 0)) continue;
+        const s32 one = model_area(a, b, c, f[0], f[1], f[2]), other = quad ? -model_area(d, b, c, f[3], f[1], f[2]) : 0;
+        if (one <= 0 && other <= 0) continue;
+        const bool page = path == Stored && g_model_on_page;
+        if (page && one + other < 0) continue;
 
         u32 z[4];
         for (u32 k = 0; k < corners; ++k) z[k] = w->z[v[k]];
@@ -82,8 +86,8 @@ static __attribute__((always_inline)) inline void native_list(u32 work, const bo
         }
 
         u32 out[12];
-        ModelPoly *const m = path == Stored ? NULL : model_poly_next();
-        if (path != Stored && !m) return;                             /* (the list is full: counted there) */
+        ModelPoly *const m = path == Stored && !page ? NULL : model_poly_next();
+        if ((path != Stored || page) && !m) return;                             /* (the list is full: counted there) */
         u32 *const o = m ? m->w : out;
         o[1] = a; o[4] = b; o[7] = c;
         const u32 *const uv = p + (path == Lit ? 3 : quad ? 6 : 5);
@@ -111,11 +115,12 @@ static __attribute__((always_inline)) inline void native_list(u32 work, const bo
          * of the player's aircraft had some sixty depths. */
         u16 vz[4] = { 0, 0, 0, 0 };
         for (u32 k = 0; k < corners; ++k) vz[k] = (u16)z[k];
-        if (path == Stored) display_native_poly(w->table, (u32)slot, out, words, f, vz, shift);
+        if (!m) display_native_poly(w->table, (u32)slot, out, words, f, vz, shift);
         else {
             for (u32 k = 0; k < 4; ++k) { m->f[k] = f[k]; m->vz[k] = vz[k]; }
             m->n = (u8)words; m->zs = (u8)shift;
             m->local = (u8)(19 + slot);                               /* (the local table's centre is entry 19) */
+            m->far = quad ? 3 * (z[0] + z[1] + z[2] + z[3]) : 4 * (z[0] + z[1] + z[2]);
         }
     }
 }

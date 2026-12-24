@@ -38,6 +38,30 @@ void model_native_flush(u32 ot, s32 slot, bool visible, u32 local_table)
     model_lights_forget();
 }
 
+/* A model on a page, without a Z buffer: the hangar's, where it fills a
+ * window. The ordering table gives an aircraft's height some four entries
+ * there, and within an entry the later polygon lies under the earlier one
+ * whatever its depth: the Geopelia's right engine had its inner wall lying on
+ * the wing. Here the polygons wait too, and each goes into its entry by its
+ * own depth. */
+bool g_model_on_page;
+void model_page_flush(u32 ot)
+{
+    static u16 order[MODEL_POLYS_MAX];
+    int nearer(const void *a, const void *b)
+    {
+        const u32 p = *(const u16 *)a, q = *(const u16 *)b, x = s_model_polys[p].far, y = s_model_polys[q].far;
+        return x != y ? (x < y ? -1 : 1) : p < q ? -1 : 1;
+    }
+    for (u32 i = 0; i < s_model_count; ++i) order[i] = (u16)i;
+    qsort(order, s_model_count, sizeof order[0], nearer);
+    for (u32 i = 0; i < s_model_count; ++i) {           /* (the last one in is drawn first) */
+        const ModelPoly *m = &s_model_polys[order[i]];
+        display_native_poly(ot, m->far / 12 >> m->zs >> 3, m->w, m->n, m->f, m->vz, m->zs);
+    }
+    s_model_count = 0;
+}
+
 u32 model_polygon_list(u32 work, bool quad, u32 colourPath)
 {
     const u32 list = mem_r32(work + 8);

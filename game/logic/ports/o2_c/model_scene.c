@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "../exe_c/model_polygons.h"
 
 #define K_WORLD (0x800BCE54u)
 #define K_OBJECTS (0x800BCE5Cu)
@@ -64,7 +65,10 @@ u32 o2_model_scene_draw(u32 view, u32 ot, u32 packet, u32 count)
     animate_aircraft(aircraft, scratch);
     set_rot_matrix(mem_r32(K_WORLD) + 0x4C);
     terrain_models(models, scratch);
+    g_model_on_page = true;                         /* (model_polygons.c) */
     draw_submeshes(submeshes, scratch);
+    g_model_on_page = false;
+    model_page_flush(ot);
     mem_w16(scratch + 0x3F4, mem_r16(mem_r32(K_WORLD) + 12));
     draw_aircraft_models(aircraft, scratch);
     draw_aircraft_models(overlays, scratch);

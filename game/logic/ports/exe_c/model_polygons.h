@@ -17,7 +17,7 @@
 enum ColourPath { Stored, DepthCued, Lit };
 
 /* a polygon of an aircraft, kept until its model is done (model_polygons.c) */
-typedef struct { u32 w[12]; u16 f[4], vz[4]; u8 local, n, zs; } ModelPoly;      /* (vz: 2^zs times the terrain's) */
+typedef struct { u32 w[12]; u16 f[4], vz[4]; u8 local, n, zs; u32 far; } ModelPoly;      /* (vz: 2^zs times the terrain's) */
 ModelPoly *model_poly_next(void);                /* the next free one, or NULL: full */
 
 /* Twice a triangle's area on the screen, in the GS's sixteenths: signed
@@ -34,6 +34,10 @@ static inline s32 model_area(u32 a, u32 b, u32 c, u16 fa, u16 fb, u16 fc)
     const s32 cx = (s16)c * 16 + (fc & 15), cy = (s16)(c >> 16) * 16 + ((fc >> 4) & 15);
     return (bx - x) * (cy - y) - (by - y) * (cx - x);
 }
+
+/* a model on a page (the hangar's): see model_polygons.c */
+extern bool g_model_on_page;
+void model_page_flush(u32 ot);
 
 void model_native_list(u32 work, bool quad, u32 path);   /* model_native.c */
 void model_lights_forget(void);
