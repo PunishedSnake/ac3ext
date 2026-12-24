@@ -115,7 +115,8 @@ _Static_assert(VUF_ORIGINS + VUF_CHUNK - 1 <= VUF_QUADS, "origin overlap");
 /* The tiles around the camera: those with corners behind it or past the GS's
  * range go to a program of their own (vu1_clip.vsm), which places, lights
  * and textures a corner by the same operations and cuts the quads that leave
- * the range. The EE used to cut the ground here into patches in whole PS1
+ * the range. So do those that reach across Z_MEET (near_vu_tile), whose quads
+ * are cut where the two depth curves meet. The EE used to cut the ground here into patches in whole PS1
  * pixels, without GROUND DETAIL, mip levels or the filter's half texel: a
  * tile changed its look as it came near (AC3LOG 22 Dec 2026), at 2 to 3.5
  * ms a picture. Its constants lie over the last quads' place, so its
@@ -133,7 +134,7 @@ static void vuf_clip_constants(float (*k)[4], const float (*c)[4], const float *
     k[1][0] = b - lo; k[1][1] = hi - b; k[1][2] = e - lo; k[1][3] = hi - e;
     k[2][0] = b - lim[0]; k[2][1] = lim[4] - b; k[2][2] = e - lim[1]; k[2][3] = lim[5] - e;
     k[3][0] = sx; k[3][1] = sy; k[3][2] = c[2][3]; k[3][3] = c[10][2];
-    k[4][0] = 0.5f; k[4][1] = 65520.0f; k[4][2] = k[4][3] = 0.0f;
+    k[4][0] = 0.5f; k[4][1] = 65520.0f; k[4][2] = 0.0f; k[4][3] = Z_MEET;
 }
 
 static int vuf_group(const FarVuTile *t, int n, uint32_t chunk, uint32_t *count)

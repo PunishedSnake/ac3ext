@@ -510,6 +510,7 @@ int main(void) {
 int g_vu_table_order = 1;
 typedef int RasterState;
 #define AC3_TEST_SCRIPT 1
+#define Z_MEET 2048.0f
 static int s_vuf_near, batches, total;
 """ + region(far, "#define VUF_CONSTS", "void gsb_vu_far(") + r"""
 static void vuf_batch(RasterState *r, const FarVuFrame *f, const FarVuTile *tiles, int n, const uint8_t *tail) {

@@ -567,6 +567,19 @@ static void near_tile_whole(const FtModel *m, const u32 (*quads)[FAR_VU_QUAD_WOR
     t->quads = (const uint32_t *)quads[0]; t->nq = m->nq;
 }
 
+/* Some of the tile is nearer than where the depth's two curves meet
+ * (gs_core.c, Z_MEET) and some farther: its quads are cut there, by the
+ * program that cuts. That one does not fade, so a tile in the fog's last
+ * stretch stays with the plain one. */
+static inline int across_meet(const FtModel *m, float oz)
+{
+    enum { MEET = 2048 };
+    if (AC3_ABS(oz - MEET) >= 2 * FT_TILE_REACH) return 0;
+    const FarVuFrame *fr = &s_nframe[s_nbuf];
+    const float *r = fr->r[2], half = 1024.0f * (fabsf(r[0]) + fabsf(r[2])) + fabsf(r[1]) * m->reach;
+    return oz - half < MEET && oz + half > MEET && oz + FT_TILE_REACH <= fr->fade_from;
+}
+
 /* A tile (its model's grid index and address, its origin in view space):
  * 1 if VU1 takes it. Its quads are grouped by the palette band their depth
  * falls in, each group a tile record of its own, filed at that band. clip:
@@ -579,6 +592,7 @@ int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz, int clip)
         ++g_near_retry;
         return 0;
     }
+    if (!clip) clip = across_meet(m, (float)oz);
     /* The two source lists can each have 4096 quads. Never overrun qe. */
     static u16 qe[4096];
     if (m->nq > sizeof qe / sizeof qe[0]) return 0;

@@ -1,5 +1,6 @@
 ; runtime/src/vu/vu1_clip.vsm - VU1 microprogram: the terrain tiles that
-; reach behind the camera or past the GS's coordinate range
+; reach behind the camera or past the GS's coordinate range, and those
+; that reach across the depth where the Z buffer's two curves meet
 ; (runtime/src/gs/gs_vu1_far.c).
 ;
 ; It takes a tile exactly as vu1_far.vsm does (same addresses, same counts,
@@ -19,17 +20,26 @@
 ; would have mixed them over the uncut edge (weights 1/z; a corner behind the
 ; camera has none): a quad's shading does not jump when its cut begins.
 ;
+; The Z buffer has one curve of 1/z near the camera and another behind Z_MEET
+; (gs_core.c), and the GS draws a straight line from corner to corner: a quad
+; with corners on both sides lay behind its true place, half a tile's depth
+; and more, and the water under a bridge came through its deck. Such a quad
+; is cut there as well: each piece has one curve and is exact.
+;
 ; VU1 data memory: as vu1_far.vsm, and
 ;   584    (A, -A, C, -C): GS X = vx / vz A + B, Y = vy / vz C + D
 ;   585    (B - lo, hi - B, D - lo, hi - D), the range
 ;   586    the same for the picture's scissor: quads wholly outside go first
 ;   587    (sx, sy, bias x, bias y): the grid's sixteenths to the target
-;   588    (1/2, 65520, -, -); z: B of the depth, from 9.x
-;   589.x  the output bank being filled
+;   588    (1/2, 65520, -, Z_MEET); z: B of the depth, from 9.x
+;   589    the output bank being filled, 1: the quad reaches across Z_MEET;
+;          kept while a piece is drawn: the way back, the far piece's start
+;   590    the quad's second triangle
 ;   613, 792   two output banks of 179 qwords, kicked in turn
 ;   971, 992   a polygon and the next: 7 corners of (x y z u) (r g b v) (the
 ;              four distances, turned by one at every side)
-;   1013   the quad's second triangle
+;   992 .. 1021   then its two pieces, two qwords a corner: the near one
+;              upward from 992, the far one downward from 1022
 ; A chunk here is 20 quads at most (the constants lie where the last lie).
 ;
 ; Mode (4.z): 1 the next chunk of the tile whose corners are here, else its
@@ -83,10 +93,11 @@ quads:
 	NOP					iaddiu VI05, VI00, 0x7fff
 	NOP					isw.x VI04, 589(VI00)
 qloop:
-; room for the longest quad (two triangles of 7 corners, twice with GROUND
-; DETAIL, and two closing tags)? else the bank goes and the other one starts
+; room for the longest quad (two triangles of 7 corners in two pieces, twice
+; with GROUND DETAIL, and two closing tags: 142 of 179)? else the bank goes
+; and the other one starts
 	NOP					ilw.x VI06, 589(VI00)
-	NOP					iaddiu VI07, VI00, 89
+	NOP					iaddiu VI07, VI00, 37
 	NOP					NOP
 	NOP					NOP
 	NOP					isub VI08, VI03, VI06
@@ -205,6 +216,31 @@ nochunk:
 	NOP					iadd VI05, VI10, VI00
 	NOP					iadd VI04, VI03, VI00
 same:
+; does it reach across Z_MEET? (the nearest corner's distance to it times the
+; farthest one's is below 0)
+	max.z VF26, VF08, VF09			NOP
+	mini.z VF27, VF08, VF09			NOP
+	max.z VF28, VF10, VF11			NOP
+	mini.z VF29, VF10, VF11			NOP
+	NOP					NOP
+	NOP					NOP
+	max.z VF26, VF26, VF28			NOP
+	mini.z VF27, VF27, VF29			NOP
+	NOP					NOP
+	NOP					NOP
+	subw.z VF26, VF26, VF31w		NOP
+	subw.z VF27, VF27, VF31w		NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	mul.z VF26, VF26, VF27			NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					iaddiu VI09, VI00, 0x20
+	NOP					fmand VI09, VI09
+	NOP					NOP
+	NOP					isw.y VI09, 589(VI00)
+	NOP					ior VI13, VI13, VI09
 	NOP					lq VF12, 4(VI02)
 	NOP					lq VF13, 5(VI02)
 	NOP					lq VF14, 6(VI02)
@@ -280,25 +316,25 @@ cutquad:
 	NOP					sq VF10, 977(VI00)
 	NOP					sq VF14, 978(VI00)
 	NOP					sq VF18, 979(VI00)
-	NOP					sq VF09, 1013(VI00)
-	NOP					sq VF13, 1014(VI00)
-	NOP					sq VF17, 1015(VI00)
-	NOP					sq VF11, 1016(VI00)
-	NOP					sq VF15, 1017(VI00)
-	NOP					sq VF19, 1018(VI00)
-	NOP					sq VF10, 1019(VI00)
-	NOP					sq VF14, 1020(VI00)
+	NOP					sq VF09, 590(VI00)
+	NOP					sq VF13, 591(VI00)
+	NOP					sq VF17, 592(VI00)
+	NOP					sq VF11, 593(VI00)
+	NOP					sq VF15, 594(VI00)
+	NOP					sq VF19, 595(VI00)
+	NOP					sq VF10, 596(VI00)
+	NOP					sq VF14, 597(VI00)
 	NOP					bal VI15, cut
-	NOP					sq VF18, 1021(VI00)
-	NOP					lq VF08, 1013(VI00)
-	NOP					lq VF09, 1014(VI00)
-	NOP					lq VF10, 1015(VI00)
-	NOP					lq VF11, 1016(VI00)
-	NOP					lq VF12, 1017(VI00)
-	NOP					lq VF13, 1018(VI00)
-	NOP					lq VF14, 1019(VI00)
-	NOP					lq VF15, 1020(VI00)
-	NOP					lq VF16, 1021(VI00)
+	NOP					sq VF18, 598(VI00)
+	NOP					lq VF08, 590(VI00)
+	NOP					lq VF09, 591(VI00)
+	NOP					lq VF10, 592(VI00)
+	NOP					lq VF11, 593(VI00)
+	NOP					lq VF12, 594(VI00)
+	NOP					lq VF13, 595(VI00)
+	NOP					lq VF14, 596(VI00)
+	NOP					lq VF15, 597(VI00)
+	NOP					lq VF16, 598(VI00)
 	NOP					sq VF08, 971(VI00)
 	NOP					sq VF09, 972(VI00)
 	NOP					sq VF10, 973(VI00)
@@ -443,18 +479,153 @@ count:
 	NOP					iaddiu VI08, VI08, 1
 	NOP					ibne VI06, VI07, count
 	NOP					NOP
+	NOP					ilw.y VI06, 589(VI00)
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					ibeq VI06, VI00, emit
+	NOP					NOP
+; ---- in two at Z_MEET: corner by corner, each to its side, and what an edge
+; has there to both. Always from its far end, so that the pieces and the
+; neighbour get the same point; as at the range's sides otherwise ----
+	NOP					iadd VI11, VI08, VI08
+	NOP					iadd VI11, VI11, VI08
+	NOP					iaddiu VI06, VI00, 971
+	NOP					iadd VI11, VI11, VI06
+	NOP					iaddiu VI07, VI00, 992
+	NOP					iaddiu VI12, VI00, 1022
+	NOP					lq VF09, -3(VI11)
+	NOP					lq VF10, -2(VI11)
+	NOP					iaddiu VI13, VI00, 0x20
+	NOP					NOP
+	NOP					NOP
+	subw.z VF15, VF09, VF31w		NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					fmand VI13, VI13
+halves:
+	NOP					lq VF12, 0(VI06)
+	NOP					lq VF13, 1(VI06)
+	NOP					iaddiu VI06, VI06, 3
+	NOP					iaddiu VI09, VI00, 0x20
+	subw.z VF15, VF12, VF31w		NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					fmand VI09, VI09
+	NOP					NOP
+	NOP					ibeq VI09, VI13, uncut
+	NOP					NOP
+	NOP					ibne VI13, VI00, backward
+	NOP					NOP
+	NOP					move VF16, VF09
+	NOP					move VF17, VF10
+	NOP					move VF19, VF12
+	NOP					b across
+	NOP					move VF20, VF13
+backward:
+	NOP					move VF16, VF12
+	NOP					move VF17, VF13
+	NOP					move VF19, VF09
+	NOP					move VF20, VF10
+across:
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	subw.z VF18, VF16, VF31w		NOP
+	sub.z VF22, VF16, VF19			NOP
+	sub VF23, VF19, VF16			NOP
+	sub.w VF24, VF20, VF17			NOP
+	maxx.z VF26, VF16, VF00x		NOP
+	maxx.z VF27, VF19, VF00x		div Q, VF18z, VF22z
+	NOP					waitq
+	mulaw ACC, VF16, VF00w			NOP
+	maddq VF16, VF23, Q			NOP
+	mulaw.w ACC, VF17, VF00w		NOP
+	maddq.w VF28, VF24, Q			NOP
+	mulq.z VF27, VF27, Q			NOP
+	mulq.z VF22, VF26, Q			NOP
+	NOP					isubiu VI12, VI12, 2
+	NOP					NOP
+	NOP					NOP
+	sub.z VF26, VF26, VF22			NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	add.z VF22, VF26, VF27			NOP
+	mulaz.xyz ACC, VF17, VF26z		NOP
+	maddz.xyz VF28, VF20, VF27z		NOP
+	NOP					sq VF16, 0(VI07)
+	NOP					div Q, VF00w, VF22z
+	NOP					sq VF16, 0(VI12)
+	NOP					waitq
+	mulq.xyz VF28, VF28, Q			NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					sq VF28, 1(VI07)
+	NOP					sq VF28, 1(VI12)
+	NOP					iaddiu VI07, VI07, 2
+uncut:
+	NOP					ibeq VI09, VI00, behind
+	NOP					move VF09, VF12
+	NOP					sq VF12, 0(VI07)
+	NOP					sq VF13, 1(VI07)
+	NOP					b sorted
+	NOP					iaddiu VI07, VI07, 2
+behind:
+	NOP					isubiu VI12, VI12, 2
+	NOP					NOP
+	NOP					sq VF12, 0(VI12)
+	NOP					sq VF13, 1(VI12)
+sorted:
+	NOP					move VF10, VF13
+	NOP					iadd VI13, VI09, VI00
+	NOP					ibne VI06, VI11, halves
+	NOP					NOP
+; the near piece, then the far one
+	NOP					isw.z VI15, 589(VI00)
+	NOP					isw.w VI12, 589(VI00)
+	NOP					isubiu VI11, VI07, 2
+	NOP					iaddiu VI10, VI00, 992
+	NOP					bal VI15, piece
+	NOP					isub VI08, VI07, VI10
+	NOP					ilw.z VI15, 589(VI00)
+	NOP					ilw.w VI10, 589(VI00)
+	NOP					iaddiu VI11, VI00, 1020
+	NOP					iaddiu VI08, VI00, 1022
+	NOP					b piece
+	NOP					isub VI08, VI08, VI10
+; two qwords a corner: from VI10 to VI11, VI08 of them
+piece:
+	NOP					iaddiu VI12, VI00, 2
+	NOP					NOP
+	NOP					ibeq VI08, VI00, gone
+	NOP					NOP
+	NOP					iadd VI06, VI08, VI00
+	NOP					iaddiu VI08, VI00, 0
+halve:
+	NOP					isubiu VI06, VI06, 2
+	NOP					iaddiu VI08, VI08, 1
+	NOP					ibne VI06, VI00, halve
+	NOP					NOP
+	NOP					b strip
+	NOP					NOP
 ; ---- the polygon at 971 of VI08 corners as a strip: 0, last, 1, last - 1 ... ----
 emit:
-	mulw.w VF26, VF00, VF06w		lq VF28, 0(VI14)	; alpha FFh: in a batch that blends, all of it
 	NOP					iadd VI11, VI08, VI08
-	sub.w VF29, VF00, VF00			iadd VI11, VI11, VI08
+	NOP					iadd VI11, VI11, VI08
 	NOP					iaddiu VI11, VI11, 968
-	ftoi0.w VF26, VF26			iaddiu VI10, VI00, 971
-	NOP					sq VF28, 0(VI03)
-	NOP					isw.x VI08, 0(VI03)
-	NOP					iaddiu VI06, VI03, 1
+	NOP					iaddiu VI10, VI00, 971
 	NOP					iaddiu VI12, VI00, 3
+strip:
+	mulw.w VF26, VF00, VF06w		lq VF28, 0(VI14)	; alpha FFh: in a batch that blends, all of it
+	sub.w VF29, VF00, VF00			iaddiu VI06, VI03, 1
 	NOP					iadd VI13, VI08, VI00
+	NOP					NOP
+	ftoi0.w VF26, VF26			sq VF28, 0(VI03)
+	NOP					isw.x VI08, 0(VI03)
 eloop:
 	NOP					lq VF20, 0(VI10)
 	NOP					lq VF21, 1(VI10)

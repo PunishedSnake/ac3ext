@@ -738,7 +738,10 @@ void gsb_set_entry(int slot) { s_entry = slot; }
  *   nearer (the player's aircraft is 70 to 130 away): the rest, a step of
  *     0.02 SZ at 100 and 2 at 1,000. Nearer than Z_FRONT is all one depth.
  * Over a polygon that reaches across Z_MEET the GS's line lies behind the
- * truth: the ground under an aircraft gives way to it, never the reverse.
+ * truth, by hundreds of SZ for one from the camera's feet to a tile's far
+ * edge: a bridge's deck gave way to the water under it. The ground's
+ * polygons are therefore cut there (vu1_clip.vsm, near_vu_tile); the EE's
+ * (models, effects) are small and are not.
  * The VU1 ground programs compute the same min from Q (gs_vu1_far.c, c9 and
  * c11) and stop a little short of the front (Z_GROUND), so that ground at the
  * camera's feet covers nothing drawn by the EE. Depth offsets between layers:

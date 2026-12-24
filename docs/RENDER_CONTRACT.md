@@ -77,7 +77,11 @@ call it, the ground's VU1 programs compute the same min from the constants
 one missing on VU1, all ground nearer than 2,048 stood at the very front, before
 the player's aircraft (`tools/tests/vu_depth.py` runs the programs' own
 instructions against the rule). Ground stops at `Z_GROUND`, just short of the
-front. A model's corners bring their depths as the model has them, 2^`zs` times
+front. The two halves are two straight lines over 1/SZ, and the GS draws one
+from corner to corner: a polygon with corners on both sides of `Z_MEET` lies
+too deep in between. So the ground's are cut there by VU1 (`vu1_clip.vsm`, for
+the tiles `across_meet` finds); who draws other large polygons near the camera
+has to do the same. A model's corners bring their depths as the model has them, 2^`zs` times
 the terrain's (`NativePoly.zs`, `GsPoly.zs`): nobody rounds them down to the
 terrain's units on the way. The backdrop bias applies to the far
 backdrop only (`gs_vu1_far.c`): near geometry never gets a bias. A path that
