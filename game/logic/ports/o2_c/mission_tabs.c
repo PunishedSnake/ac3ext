@@ -20,7 +20,7 @@
 enum { TABS = PATHS, TAB_UNUSED = PATH_UNUSED };
 static const struct { const char *name, *from; } k_tab[TABS] = {
     [PATH_UPEO] = { "UPEO", "" }, [PATH_GENERAL] = { "GENERAL RESOURCE", "" }, [PATH_NEUCOM] = { "NEUCOM", "" },
-    [PATH_OUROBOROS_GR] = { "OUROBOROS", "FROM G.R." }, [PATH_OUROBOROS_NEU] = { "OUROBOROS", "FROM NEUCOM" }, [PATH_UNUSED] = { "UNUSED", "" },
+    [PATH_OUROBOROS_GR] = { "OUROBOROS", "FROM GR" }, [PATH_OUROBOROS_NEU] = { "OUROBOROS", "FROM NEUCOM" }, [PATH_UNUSED] = { "UNUSED", "" },
 };
 static u32 s_tab;
 
@@ -71,12 +71,12 @@ bool o2x_mission_tabs_step(void)
     const char *name = k_tab[s_tab].name, *from = k_tab[s_tab].from;
     const s32 w = o2x_text_width(name, 7), more = *from ? o2x_text_width(from, 7) + 8 : 0;
     s32 x = 40;
-    o2x_text(x, 199, "<", 0xFFFFFFu, 7, 1);
+    for (s32 k = 0; k < 5; ++k) o2x_rect(x + k, 203 - k, 1, 2 * k + 1, 0xFFFFFFu);        /* (the font has no such letters) */
     x += 12;
     o2x_text(x, 199, name, 0xF08818u, 7, 1);
     if (more) o2x_text(x + w + 8, 199, from, 0xFFFFFFu, 7, 1);
     x += w + more + 6;
-    o2x_text(x, 199, ">", 0xFFFFFFu, 7, 1);
+    for (s32 k = 0; k < 5; ++k) o2x_rect(x + k, 199 + k, 1, 9 - 2 * k, 0xFFFFFFu);
     o2x_rect(36, 196, x + 14 - 36, 15, 0x000000u);
     return by != 0;
 }
