@@ -39,7 +39,7 @@ static struct {
     Vec ahead, off;             /* the way it flies; the camera from it (smoothed) */
     u32 side;                   /* missiles leave the wings in turn: so does the camera */
 } s_cam;
-static struct { u32 view; s32 pos[3]; u16 ang[3]; u32 hidden; bool changed; } s_own;
+static struct { u32 view; s32 pos[3]; u16 ang[3]; u32 hidden, own; bool changed; } s_own;
 
 void missile_cam_reset(void)
 {
@@ -64,6 +64,7 @@ void missile_cam_put_back(void)
     const u32 v = s_own.view;
     for (u32 k = 0; k < 3; ++k) { mem_w32(v + 4 + 4 * k, (u32)s_own.pos[k]); mem_w16(v + 20 + 2 * k, s_own.ang[k]); }
     mem_w32(v + 196, s_own.hidden);
+    mem_w32(v + 200, s_own.own);
     s_own.changed = false;
 }
 
@@ -134,7 +135,7 @@ void missile_cam_look(u32 v)
     }
     if (!g_missile_cam) return;
 
-    s_own.view = v; s_own.changed = true; s_own.hidden = mem_r32(v + 196);
+    s_own.view = v; s_own.changed = true; s_own.hidden = mem_r32(v + 196); s_own.own = mem_r32(v + 200);
     for (u32 k = 0; k < 3; ++k) { s_own.pos[k] = mem_r32s(v + 4 + 4 * k); s_own.ang[k] = (u16)mem_r16(v + 20 + 2 * k); }
     const float off[3] = { s_cam.off.x, s_cam.off.y, s_cam.off.z };
     for (u32 k = 0; k < 3; ++k) mem_w32(v + 4 + 4 * k, (u32)(s_cam.at[k] + (s32)(off[k] * 4096.0f)));
@@ -147,5 +148,8 @@ void missile_cam_look(u32 v)
     mem_w16(v + 20, (u32)ratan2(-y, flat));
     mem_w16(v + 22, (u32)ratan2(x, z));
     mem_w16(v + 24, 0);
-    mem_w32(v + 196, 0xFFFFFFFFu);      /* (the player's aircraft is outside: it is drawn, as every other) */
+    /* the player's aircraft is outside: drawn as every other, where it is
+     * (the view's own one, + 200, has a fixed place in the picture) */
+    mem_w32(v + 196, 0xFFFFFFFFu);
+    mem_w32(v + 200, 0xFFFFFFFFu);
 }
