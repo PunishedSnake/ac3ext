@@ -138,7 +138,7 @@ extern int g_highg_on, g_highg_stall;
 
 /* the missile camera (missile_cam.c) */
 extern int g_missile_cam;
-void missile_cam_launched(u32 weapon, u32 owner), missile_cam_put_back(void), missile_cam_look(u32 view), missile_cam_reset(void);
+void missile_cam_launched(u32 weapon, u32 owner), missile_cam_hit(u32 weapon, u32 e), missile_cam_split(u32 weapon, u32 part), missile_cam_put_back(void), missile_cam_look(u32 view), missile_cam_reset(void);
 void missile_cam_aside(bool aside);     /* the player's own view for a moment (hud_update) */
 
 /* the HUD's X squeeze (16.16) for 16:9, by SET_HUD_WIDTH */

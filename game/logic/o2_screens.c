@@ -305,7 +305,7 @@ u32 o2_op(u32 op, u32 a, u32 ot, u32 e, u32 inheritedScale)
     case 1:
         if (!o2_op_on(a, 0x14)) return a + 0x1C;
         rect_in(0, 0x10);
-        if (mem_r16(a + 0x14) == 44 && o2x_free_flight_label(o2_op_slot(ot), mem_r16s(a), xy(0, 0))) return a + 0x1C;
+        if (mem_r16(a + 0x14) == 44 && o2x_free_flight_label(mem_r16s(a), xy(0, 0))) return a + 0x1C;
         if (o2_clip()) screen_sprite(o2_op_slot(ot), a, xy(0, 0));
         return a + 0x1C;
     case 2:
