@@ -49,7 +49,7 @@ u32 pause_word(u32 ot, u32 p, u32 x, u32 y, u32 level, const char *word)
     for (; *word; ++word) {
         u32 k = 0;
         while (k < AC3_COUNT(k_letter) && k_letter[k].c != *word) ++k;
-        if (k == AC3_COUNT(k_letter)) { x += 4; continue; }         /* (a space) */
+        if (k == AC3_COUNT(k_letter)) { x += 8; continue; }         /* (a space) */
         const u32 u = k_letter[k].u, v = k_letter[k].v, w = k_letter[k].w;
         if (*word == 'P') { p = put(x, y + 4, u, v + 4, 4, 2); p = put(x, y, u, v, w, 4); }
         else p = put(x, y, u, v, w, HIGH);
@@ -97,6 +97,7 @@ u32 pause_list(u32 ot, u32 p, u32 n, u32 at, const char *(*name)(u32), const cha
     p = pause_panel(ot, p, X, top, W, rows, at - (u32)s_first);
     if (n > rows) {                     /* there are more: which one this is */
         char count[12];
+        p = pause_mode(ot, p, 0x15);    /* (the box's: the letters have another) */
         snprintf(count, sizeof count, "%u/%u", (unsigned)at + 1, (unsigned)n);
         p = text_chars(ot, p, X + W - 8 - 8 * (u32)strlen(count), top - UNDER_TITLE + 3, 0x606060u, count);
     }
