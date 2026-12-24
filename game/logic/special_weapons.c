@@ -78,7 +78,13 @@ void special_draw(void)
     if (s_shown && !g_smooth_half && !(mem_r32(mem_r32(G_SCENE)) & 0x20000000u)) --s_shown;
     if (!s_on && !s_shown) return;
     const u32 rgb = hud_rgb_at(HUD_COLOR), dim = (rgb >> 1) & 0x7F7F7Fu, world = mem_r32(G_WORLD);
-    const char *const *const name = k_name[s_on ? kind() : MISSILE];
-    for (u32 k = 0; k < 2; ++k)
-        if (*name[k]) mem_w32(world + 20, text_chars(mem_r32(world + 16), mem_r32(world + 20), RIGHT - 8 * (u32)strlen(name[k]), LINE - STEP * (1 - k), s_shown & 4u ? rgb & 0xFFFFFFu : dim, name[k]));
+    /* (letter by letter: the font's full stop is as wide as an O) */
+    u32 step(char c) { return c == '.' ? 4 : 8; }
+    for (u32 k = 0; k < 2; ++k) {
+        const char *const name = k_name[s_on ? kind() : MISSILE][k];
+        u32 x = RIGHT;
+        for (u32 n = 0; name[n]; ++n) x -= step(name[n]);
+        for (u32 n = 0; name[n]; x += step(name[n++]))
+            mem_w32(world + 20, text_chars(mem_r32(world + 16), mem_r32(world + 20), x, LINE - STEP * (1 - k), s_shown & 4u ? rgb & 0xFFFFFFu : dim, (const char[2]){ name[n], 0 }));
+    }
 }
