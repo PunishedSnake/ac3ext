@@ -2,6 +2,7 @@
  * mission_load.c - translated from upstream AC3-decomp engine/sim/game/mission_load.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
+#include "logic/menu_kit.h"
 #include "logic/port.h"
 
 #define K_LOAD_SCREEN (0x800BCBE0u)
@@ -274,6 +275,7 @@ void ld_upload_tims(u32 list, s32 n)
         if (!read_tim(img)) unported(0x800ADFB8u, "ld_upload_tims' \"Can't read TIM\"");
         if (mem_r32(img + 0x10)) psx_load_image(mem_r32(img + 0xC), mem_r32(img + 0x10));
         if (mem_r32(img + 8)) psx_load_image(mem_r32(img + 4), mem_r32(img + 8));
+        if (mem_r32(img + 0x10)) kit_letters_take(mem_r32(img + 0x10), mem_r32(img + 0xC), mem_r32(img));
     }
 }
 
@@ -406,16 +408,29 @@ u32 ulz_decode(u32 src, u32 dst)
     }
 }
 
-/* 8002D96C */
+/* 8002D96C
+ * Sound RAM: the common effects (ids 0 to 83) are loaded when the game
+ * starts and lie up to SND_COMMON_END; an aircraft's two (84, 85) and a
+ * mission's (from 88) come after them. The bank of mission 0, which no path
+ * leads to, is from before that was settled: it lies on the autopilot's and
+ * the radio's jingle and blanks the cockpit's voice (70 to 83), and those stay
+ * so in every mission after it, as nobody loads the common ones again. It
+ * goes where the other missions' banks go, without what it blanks. */
+enum { SND_COMMON_END = 0x49690, SND_MISSION = 0x50090, SND_MISSION_SIZE = 0x80000 - SND_MISSION, ID_AIRCRAFT = 84, ID_MISSION = 88, ID_MISSION_END = 120 };
 void snd_load_bank(u32 b)
 {
-    
-    GUEST_FRAME(f, 0x18);
-    for (u32 i = 0; i < mem_r8(b + 1); ++i) {
-        const u32 to = K_VOICE_TABLE + 20 * (mem_r8(b) + i), from = b + 0xC + 20 * i;
+    const u32 first = mem_r8(b), count = mem_r8(b + 1), at = mem_r32(b + 4), size = mem_r32(b + 8);
+    const bool astray = first && at < SND_COMMON_END && size <= SND_MISSION_SIZE;
+    const u32 moved = astray ? SND_MISSION - at : 0;
+    for (u32 i = 0; i < count; ++i) {
+        const u32 to = K_VOICE_TABLE + 20 * (first + i), from = b + 0xC + 20 * i;
+        if (astray && first + i < ID_AIRCRAFT) continue;
         for (u32 k = 0; k < 20; k += 4) mem_w32(to + k, mem_r32(from + k));
+        mem_w32(to + 16, mem_r32(to + 16) + moved);
     }
-    snd_spu_upload(mem_r32(b + 4), b + (((u32)(mem_r16s(b + 2))) << 2), mem_r32(b + 8));
+    /* (it has none of a mission's own effects: the last mission's lay where it lies now) */
+    if (astray) for (u32 id = ID_MISSION; id < ID_MISSION_END; ++id) mem_w32(K_VOICE_TABLE + 20 * id + 4, 0);
+    snd_spu_upload(at + moved, b + (((u32)(mem_r16s(b + 2))) << 2), size);
 }
 
 /* 8002D910 */

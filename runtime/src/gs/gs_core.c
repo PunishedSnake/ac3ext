@@ -714,8 +714,20 @@ static void hires_select(int clip_x0, int clip_y0, int clip_x1, int clip_y1);
 static void targets_load(int x, int y, int w, int h, const uint16_t *src, int stride);
 static int target_readback(int x, int y, int w, int h);
 /* a PS1 GS coordinate (12.4, offset 1024) into the targets' */
-static inline int txx(int v) { return ((int)(((int64_t)(v - (1024 << 4)) * s_sfx) >> 16) + (1024 << 4)) & 0xFFFF; }
-static inline int txy(int v) { return ((int)(((int64_t)(v - (1024 << 4)) * s_sfy) >> 16) + (1024 << 4)) & 0xFFFF; }
+static inline int txx_far(int v) { return (int)(((int64_t)(v - (1024 << 4)) * s_sfx) >> 16) + (1024 << 4); }
+static inline int txy_far(int v) { return (int)(((int64_t)(v - (1024 << 4)) * s_sfy) >> 16) + (1024 << 4); }
+static inline int txx(int v) { return txx_far(v) & 0xFFFF; }
+static inline int txy(int v) { return txy_far(v) & 0xFFFF; }
+/* The GS counts to 4095 pixels and begins again. The PS1's coordinates go
+ * 1023 past the picture on either side; at twice its size what lies 512 to
+ * the left or above comes out at the far right: a line of the compass's ring,
+ * both ends out of sight, ran through the whole picture (December 2026). So who
+ * draws from game coordinates asks this for the box of what he draws (in PS1
+ * pixels), and cuts it (gs_cut.c). */
+static inline int past_reach(int x0, int y0, int x1, int y1)
+{
+    return (txx_far((x0 + 1024) << 4) | txy_far((y0 + 1024) << 4)) < 0 || txx_far((x1 + 1025) << 4) > 0xFFFF || txy_far((y1 + 1025) << 4) > 0xFFFF;
+}
 
 /* ---- Z buffer (the 3D world, context 2) ----
  * The 3D world's primitives whose vertices have a known depth are drawn with
