@@ -62,25 +62,78 @@ static u32 rgb_between(u32 a, u32 b, s32 k)
     }
     return out;
 }
-/* A piece of trail from a, b to c, d. The PS1 drew nothing that was more than
- * 1023 pixels wide or 511 high, and the renderer keeps to that. So where a
- * trail went close by the camera a piece of it was gone for a picture and
- * back in the next: such a piece is put down as four. */
-static void trail_piece(const u32 rgb[4], Corner a, Corner b, Corner c, Corner d)
+/* A point of a trail: its corner, and where it is on the screen in sixteenths
+ * of a pixel from the middle, however far out (a corner ends at 1024 pixels). */
+typedef struct { Corner at; s32 x, y; } Point;
+static Point point_at(const Spot *p, u32 shift) { return (Point){ corner_at(p, shift), p->ex >> 8, p->ey >> 8 }; }
+static Point point_beside(Point a, Point b, s32 k)     /* k / 4096 of the way, or past either end */
 {
-    const Corner at[4] = { a, b, c, d };
-    s32 low[2] = { 0x7FFF, 0x7FFF }, high[2] = { -0x7FFF, -0x7FFF };
-    for (u32 k = 0; k < 4; ++k) {
-        const s32 xy[2] = { (s16)at[k].xy, (s32)at[k].xy >> 16 };
-        for (u32 n = 0; n < 2; ++n) { low[n] = AC3_MIN(low[n], xy[n]); high[n] = AC3_MAX(high[n], xy[n]); }
+    Point p = { corner_between(a.at, b.at, k), a.x + (s32)((s64)(b.x - a.x) * k >> 12), a.y + (s32)((s64)(b.y - a.y) * k >> 12) };
+    const s32 x = AC3_MAX(-0x4000, AC3_MIN(0x3FFF, p.x)), y = AC3_MAX(-0x4000, AC3_MIN(0x3FFF, p.y));
+    p.at.xy = dr_pt((u32)(x >> 4), (u32)(y >> 4));
+    p.at.frac = (u8)((x & 15) | (y & 15) << 4);
+    return p;
+}
+static Point point_between(Point a, Point b, s32 k) { return k <= 0 ? a : k >= 4096 ? b : point_beside(a, b, k); }
+
+/* Trails and the picture. The original draws a piece between two samples when
+ * one of the two, or the next one to them, is in the picture; and the PS1 drew
+ * nothing more than 1023 pixels wide or 511 high, which the renderer keeps to.
+ * So a piece that went close by the camera, from one side of the picture to
+ * the other, was gone for a picture and back in the next. Here such a piece is
+ * drawn as well (crosses), cut to what lies about the picture (trail_piece). */
+enum { SIDE_LEFT = 1, SIDE_RIGHT = 2, SIDE_ABOVE = 4, SIDE_BELOW = 8, SIDE_BEHIND = 16 };
+static u32 side_of(const Spot *at, s32 width, s32 height)
+{
+    const s32 x = at->ex >> 12, y = at->ey >> 12;
+    if (at->past & PAST_NEAR) return SIDE_BEHIND;
+    return (x < -width ? SIDE_LEFT : x > width ? SIDE_RIGHT : 0) | (y < -height ? SIDE_ABOVE : y > height ? SIDE_BELOW : 0);
+}
+/* the pairs of samples, of those in among, that lie on different sides */
+static u32 crosses(const u8 *side, u32 count, u32 among)
+{
+    u32 out = 0;
+    for (u32 i = 1; i < count; ++i) {
+        const u32 pair = 3u << (i - 1);
+        if ((among & pair) == pair && !(side[i - 1] & side[i])) out |= pair;
     }
-    const s32 pieces = high[0] - low[0] > 1023 || high[1] - low[1] > 511 ? 4 : 1;
+    return out;
+}
+
+/* a, b to c, d: from one sample to the next */
+static void trail_piece(const u32 rgb[4], const Point *a, const Point *b, const Point *c, const Point *d)
+{
+    enum { ABOUT_X = 480 * 16, ABOUT_Y = 250 * 16 };
+    const Point *const at[4] = { a, b, c, d };
+    s32 low[2] = { 0x7FFFFFFF, 0x7FFFFFFF }, high[2] = { -0x7FFFFFFF, -0x7FFFFFFF }, from = 0, to = 4096, pieces = 1;
+    for (u32 k = 0; k < 4; ++k) {
+        low[0] = AC3_MIN(low[0], at[k]->x); high[0] = AC3_MAX(high[0], at[k]->x);
+        low[1] = AC3_MIN(low[1], at[k]->y); high[1] = AC3_MAX(high[1], at[k]->y);
+    }
+    if (high[0] - low[0] > 1023 * 16 || high[1] - low[1] > 511 * 16 || low[0] < -0x4000 || high[0] > 0x3FFF || low[1] < -0x4000 || high[1] > 0x3FFF) {
+        /* what is past an edge on both its long sides goes */
+        for (u32 edge = 0; edge < 4; ++edge) {
+            s32 in[4];                  /* how far inside */
+            for (u32 k = 0; k < 4; ++k) in[k] = edge < 2 ? ABOUT_X + (edge ? at[k]->x : -at[k]->x) : ABOUT_Y + (edge & 1 ? at[k]->y : -at[k]->y);
+            if (in[0] < 0 && in[1] < 0) {
+                s32 first = 4097;
+                for (u32 k = 0; k < 2; ++k) if (in[k + 2] >= 0) first = AC3_MIN(first, (s32)(-(s64)in[k] * 4096 / ((s64)in[k + 2] - in[k])));
+                from = AC3_MAX(from, first);
+            }
+            if (in[2] < 0 && in[3] < 0) {
+                s32 last = -1;
+                for (u32 k = 0; k < 2; ++k) if (in[k] >= 0) last = AC3_MAX(last, 4096 - (s32)(-(s64)in[k + 2] * 4096 / ((s64)in[k] - in[k + 2])));
+                to = AC3_MIN(to, last);
+            }
+        }
+        if (from >= to) return;
+        pieces = 4;                     /* (it may be as wide as it is long) */
+    }
     for (s32 n = 0; n < pieces; ++n) {
-        const s32 k0 = 4096 * n / pieces, k1 = 4096 * (n + 1) / pieces;
+        const s32 k0 = from + (to - from) * n / pieces, k1 = from + (to - from) * (n + 1) / pieces;
         GsPoly *q = dr_poly(0x3A000000u | rgb_between(rgb[0], rgb[2], k0));
         dr_rgb4(q, rgb_between(rgb[1], rgb[3], k0), rgb_between(rgb[0], rgb[2], k1), rgb_between(rgb[1], rgb[3], k1));
-        dr_at4(q, NOTE_FRACTIONS | NOTE_DEPTHS, n ? corner_between(a, c, k0) : a, n ? corner_between(b, d, k0) : b,
-               n + 1 < pieces ? corner_between(a, c, k1) : c, n + 1 < pieces ? corner_between(b, d, k1) : d);
+        dr_at4(q, NOTE_FRACTIONS | NOTE_DEPTHS, point_between(*a, *c, k0).at, point_between(*b, *d, k0).at, point_between(*a, *c, k1).at, point_between(*b, *d, k1).at);
     }
 }
 
@@ -103,7 +156,8 @@ u32 trails_draw_weapons(u32 ot, u32 packets)
         const u32 ringIndex = ac3_low_bit(bits);
         const u32 ring = pool + 4 + ringIndex * 2312;
         u32 count = 0, visible = 0, near = 0, clipped = 0, newest = 0;
-        Corner middle[32], sheet[32][3];        /* each sample's place, and the three points around it */
+        Point middle[32], sheet[32][3];         /* each sample's place, and the three points around it */
+        u8 side[32];
         for (s32 sampleIndex = mem_r32s(ring + 4); sampleIndex < mem_r32s(ring); ++sampleIndex) {
             const u32 index = ((u32)(sampleIndex)) & 31u;
             const u32 sample = ring + K_SAMPLES + 64 * index;
@@ -128,13 +182,15 @@ u32 trails_draw_weapons(u32 ot, u32 packets)
                 magnitude(((s32)(xy)) >> 16) > height) candidate = 0;
             visible |= candidate;
             mem_w32(entry + 8, xy);
-            middle[count] = corner_at(&at, 2 - shift);
+            middle[count] = point_at(&at, 2 - shift);
+            side[count] = (u8)side_of(&at, width, height);
             mem_w16(entry + 24, ((u32)(depth)));
             mem_w32(entry + 4, hazed(0, (s16)luminance));
             ++count;
         }
         near |= neighbours(near) & ~visible;
         visible = neighbours(visible);
+        visible |= crosses(side, count, near);
         for (u32 i = 0; i < count; ++i) {
             const u32 entry = K_SCRATCH + i * 28, bit = 1u << i;
             const s32 depth = mem_r16s(entry + 24);
@@ -154,7 +210,7 @@ u32 trails_draw_weapons(u32 ot, u32 packets)
                 const u32 neighbourSample = mem_r32(neighbour);
                 geom_project(at, trail_between(trail_relative(&projection, sample, shift), trail_relative(&projection, neighbourSample, shift), (s16)fraction));
                 mem_w32(entry + 8, at->xy);
-                middle[i] = corner_at(at, 12 - shift);
+                middle[i] = point_at(at, 12 - shift);
                 for (u32 point = 1; point < 4; ++point)
                     around[point - 1] = trail_between(trail_relative(&projection, sample + point * 16, shift),
                                                       trail_relative(&projection, neighbourSample + point * 16, shift), (s16)fraction);
@@ -164,7 +220,7 @@ u32 trails_draw_weapons(u32 ot, u32 packets)
             }
             geom_project3(at, around);
             if (depth < 0) mem_w16(entry + 24, 0);
-            for (u32 point = 0; point < 3; ++point) sheet[i][point] = newest & bit ? middle[i] : corner_at(&at[point], 12 - shift);
+            for (u32 point = 0; point < 3; ++point) sheet[i][point] = newest & bit ? middle[i] : point_at(&at[point], 12 - shift);
         }
         for (u32 i = 1; i < count; ++i) {
             const u32 previous = K_SCRATCH + (i - 1) * 28, next = previous + 28;
@@ -176,7 +232,7 @@ u32 trails_draw_weapons(u32 ot, u32 packets)
                 dr_line(mem_r32(previous + 4) | 0x52000000u, mem_r32(previous + 8), mem_r32(next + 4), mem_r32(next + 8));
             } else {   /* three sheets around the middle line (the last first, as the PS1's links drew them) */
                 const u32 rgb[4] = { mem_r32(previous + 4) & 0xFFFFFFu, 0, mem_r32(next + 4) & 0xFFFFFFu, 0 };
-                for (s32 side = 2; side >= 0; --side) trail_piece(rgb, middle[i - 1], sheet[i - 1][side], middle[i], sheet[i][side]);
+                for (s32 k = 2; k >= 0; --k) trail_piece(rgb, &middle[i - 1], &sheet[i - 1][k], &middle[i], &sheet[i][k]);
             }
             packets = dr_link(ot + ((u32)(depth >> 3)) * 4, run, packets);
         }
@@ -199,7 +255,8 @@ u32 trails_draw_aircraft(u32 ot, u32 packets)
         const u32 ringIndex = ac3_low_bit(bits);
         const u32 ring = pool + K_POOL_B + 4 + ringIndex * 1288;
         u32 count = 0, visible = 0xFFFFFFFFu, near = 0xFFFFFFFFu;
-        Corner tip[32][2];                      /* the two wingtips' trails */
+        Point tip[32][2];                       /* the two wingtips' trails */
+        u8 side[32];
         for (s32 sampleIndex = mem_r32s(ring + 4); sampleIndex < mem_r32s(ring); ++sampleIndex) {
             const u32 index = ((u32)(sampleIndex)) & 31u;
             const u32 sample = ring + K_SAMPLES + 32 * index;
@@ -228,19 +285,22 @@ u32 trails_draw_aircraft(u32 ot, u32 packets)
             if (magnitude(((s32)(((s16)(xy))))) > width ||
                 magnitude(((s32)(xy)) >> 16) > height || !magnitude(depth)) visible &= ~bit;
             mem_w32(entry + 12, ((u32)(depth)));
+            side[count] = (u8)(magnitude(depth) ? side_of(&at, width, height) : SIDE_BEHIND);
+            if (side[count] == SIDE_BEHIND) side[count] = 31;               /* (nothing cuts these at the camera) */
             ++count;
         }
         near = neighbours(near);
         visible = neighbours(visible);
+        visible |= crosses(side, count, near);
         for (u32 i = 0; i < count; ++i) {
             if (!(visible & (1u << i))) continue;
             const u32 entry = K_SCRATCH + i * 24, sample = mem_r32(entry);
             const u32 shift = mem_r32(entry + 20) + 10;
             Spot at;
             geom_project(&at, halfwords(trail_relative(&projection, sample, shift)));
-            tip[i][0] = corner_at(&at, 12 - shift);
+            tip[i][0] = point_at(&at, 12 - shift);
             geom_project(&at, halfwords(trail_relative(&projection, sample + 16, shift)));
-            tip[i][1] = corner_at(&at, 12 - shift);
+            tip[i][1] = point_at(&at, 12 - shift);
         }
         for (u32 i = 1; i < count; ++i) {
             const u32 previous = K_SCRATCH + (i - 1) * 24, next = previous + 24;
@@ -250,20 +310,20 @@ u32 trails_draw_aircraft(u32 ot, u32 packets)
             const u32 bucket = ot + ((u32)(depth >> 3)) * 4, run = gr_pos();
             const u32 previousColor = mem_r32(previous + 16), nextColor = mem_r32(next + 16);
             if ((near & pair) != pair) {
-                for (s32 side = 1; side >= 0; --side)
-                    dr_line(previousColor | 0x52000000u, tip[i - 1][side].xy, nextColor, tip[i][side].xy);
+                for (s32 k = 1; k >= 0; --k)
+                    dr_line(previousColor | 0x52000000u, tip[i - 1][k].at.xy, nextColor, tip[i][k].at.xy);
                 packets = dr_link(bucket, run, packets);
                 continue;
             }
             /* The trail's two edges, each a ribbon with feathered sides:
              * across a sample from its left point to its right one, six
              * points, the second and the fifth the points themselves. */
-            typedef struct { Corner at[6]; } Across;
-            Across across(const Corner point[2]) {
+            typedef struct { Point at[6]; } Across;
+            Across across(const Point point[2]) {
                 static const s32 t[6] = { -192, 0, 192, 3904, 0, 4288 };
                 Across a;
                 a.at[1] = point[0]; a.at[4] = point[1];
-                for (u32 k = 0; k < 6; ++k) if (k != 1 && k != 4) a.at[k] = corner_between(point[0], point[1], t[k]);
+                for (u32 k = 0; k < 6; ++k) if (k != 1 && k != 4) a.at[k] = point_beside(point[0], point[1], t[k]);
                 return a;
             }
             const Across a = across(tip[i - 1]), b = across(tip[i]);
@@ -271,7 +331,7 @@ u32 trails_draw_aircraft(u32 ot, u32 packets)
             for (s32 ribbon = 3; ribbon >= 0; --ribbon) {
                 const u32 k = from[ribbon], outer = !(ribbon & 1);
                 const u32 rgb[4] = { outer ? 0 : previousColor, outer ? previousColor : 0, outer ? 0 : nextColor, outer ? nextColor : 0 };
-                trail_piece(rgb, a.at[k], a.at[k + 1], b.at[k], b.at[k + 1]);
+                trail_piece(rgb, &a.at[k], &a.at[k + 1], &b.at[k], &b.at[k + 1]);
             }
             packets = dr_link(bucket, run, packets);
         }
