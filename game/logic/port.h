@@ -164,6 +164,8 @@ typedef struct SmoothState SmoothState;
  * turns with a count of ticks half a tick younger. Twice the count, or twice
  * less one: a producer scales by half as much. */
 extern int g_smooth_half;
+extern int g_smooth_same;      /* (tests, smooth.c) */
+extern int g_smooth_now;       /* the draw passes run for that picture: no sounds, calls, scripts; those are the tick's own */
 AC3_INLINE s32 half_ticks(s32 count) { return 2 * count - (g_smooth_half && count > 0); }
 
 #include "logic/free_flight.h"

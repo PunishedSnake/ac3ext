@@ -124,6 +124,7 @@ void hud_blips(void)
                 mem_w32(rel + 32, fl | 0x20000u);
         }
     }
+    if (g_smooth_now) return;           /* (what follows counts ticks, and scripts of the mission wait for it) */
     for (u32 k = 2; k < 64; ++k) {
         const u32 rel = rel_of(k);
         const u32 fl = flags_of(k);
@@ -291,6 +292,23 @@ void hud_lock(void)
     lock_box_update();
 }
 
+/* FRAME RATE 60's picture between: the marks are where hud_blips has them
+ * now, as the last tick lit them, and the seeker is half a step further. The
+ * lock itself is the game's, a missile's target: ticks alone decide it. */
+static void hud_lock_between(void)
+{
+    for (u32 k = 2; k < 64; ++k) {
+        const u32 blip = mem_r32(K_BLIPS + 4 * k), rel = rel_of(k);
+        if (blip && rel && !(mem_r32(rel + 32) & 0x20000u)) mem_w8(blip, 0);
+    }
+    const u32 blip = mem_r32(K_BLIPS + 4 * mem_r8(K_LOCK + 1)), state = mem_r8(K_LOCK);
+    if (!state || !blip) return;
+    s32 towards(s32 from, s32 to, s32 step) { return state == 2 ? to : from + AC3_MAX(-step, AC3_MIN(step, to - from)); }
+    const s32 size = mem_r16s(K_LOCK + 2), step = AC3_MAX(size >> 1, 1);
+    for (u32 k = 0; k < 4; k += 2) mem_w16(K_LOCK_BOX + k, (u32)towards(mem_r16s(K_LOCK_BOX + k), mem_r16s(blip + 8 + k), step));
+    mem_w16(K_LOCK + 2, (u32)towards(size, mem_r16s(blip + 6), 2));
+}
+
 /* 80041698 */
 void radio_hold_update(void)
 {
@@ -350,10 +368,18 @@ void hud_update(void)
 {
     
     GUEST_FRAME(f, 24);
-    hud_blips();
-    hud_lock();
-    radio_hold_update();
-    hud_panel_update();
+    if (g_smooth_now && !g_smooth_same) {       /* (same: a test draws the tick's own picture twice) */
+        hud_blips();
+        hud_lock_between();
+    } else {
+        /* the seeker is the pilot's, whatever the picture shows */
+        missile_cam_aside(true);
+        hud_blips();
+        hud_lock();
+        missile_cam_aside(false);
+        radio_hold_update();
+        hud_panel_update();
+    }
     if (mem_r32(world_of()) & 1u) warning_reset();
     const u32 ms = mem_r32(G_MISSION);
     if (mem_r8(ms + 48) != 1 || radio_busy()) return;

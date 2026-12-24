@@ -79,7 +79,7 @@ u32 voice_start(u32 id, u32 v)
 /* 8002DBE0 */
 u32 voice_for_repeat(u32 id)
 {
-    
+    if (g_smooth_now) return 255;       /* (a draw pass's sound: with the tick's own picture, not the one between) */
     u32 v = mem_r8(K_SOUND_DEFS + 20 * id);
     if (v == 255) {
         v = voice_find_playing(id);
@@ -95,7 +95,7 @@ u32 voice_for_repeat(u32 id)
 /* 8002DB4C */
 u32 sound_play(u32 id)
 {
-    
+    if (g_smooth_now) return 255;
     if (id - 46u < 4u) voice_for_repeat(id);
     u32 v = mem_r8(K_SOUND_DEFS + 20 * id);
     if (v == 255) {
@@ -377,7 +377,7 @@ u32 radio_allowed(u32 what, s32 mission, u32 kind)
 /* 80048C0C */
 s32 radio_call(u32 kind, u32 arg, u32 who, u32 call)
 {
-    
+    if (g_smooth_now) return 0;
     const s32 mission = mem_r16s(mem_r32(G_SCENE) + 908);
     if (!(mem_r32(mem_r32(G_WORLD) + 4) & 4u) || mem_r16s(0x800C7194u) != 1) return 0;
     const u32 tick = mem_r32(mem_r32(G_WORLD) + 12);
