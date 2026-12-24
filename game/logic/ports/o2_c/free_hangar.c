@@ -16,7 +16,7 @@
  * The sixth pack's table of measures is a copy of the fourth's, for other
  * aircraft: its six have those of the aircraft they are made of.
  */
-#include "logic/screen_draw.h"
+#include "logic/menu_kit.h"
 #include "logic/settings.h"
 #include "logic/free_flight.h"
 
@@ -145,6 +145,7 @@ void o2x_hangar_text(void)
     if (first == last) return;
     char text[32];
     snprintf(text, sizeof text, "UP DOWN  VERSION %d/%d", (int)(now - first + 1), (int)(last - first + 1));
-    o2x_text(8, 402, text, 0xFFFFFFu, 7, 1);
-    o2x_rect(4, 399, 148, 15, 0x000000u);
+    if (!kit_ready(false)) return;
+    kit_text(9, 401, text, KIT_WHITE, KIT_SMALL);
+    kit_box(4, 399, kit_width(text, KIT_SMALL) + 10, 16, KIT_BLACK);
 }
