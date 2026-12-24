@@ -239,6 +239,14 @@ backend's switches, is `game/platform/ps2/settings_store.c`. The reference
 build never shows the buttons (`g_settings_menu` stays 0), so the host check
 is unchanged.
 
+**In flight**, the pause menu has a sixth row, OPTIONS
+(`game/logic/pause_pages.c`): the settings that can change between two
+pictures, seen at once behind the page. Those are the CONTROL tab, the control
+type, FRAME RATE, HUD WIDTH, SCANLINES, FILTERING, SMOOTH SKY and the three
+post effects. What GS memory is laid out by (resolution, edge smoothing,
+precision, texture cache, video output), what is made while a mission loads
+(view distance and the land's looks) and the screen's shape are not there.
+
 **SAVE in the Mission Simulator** has no mission to go with it. It writes
 AC3EXT.CFG (or the settings on the memory card, when the game runs from a
 disc) and nothing else, at once: all of the above, and the game's own options,

@@ -101,10 +101,11 @@ void pause_menu(void)
     const u32 w = world_of();
     const u32 cur = w + 668;
     mem_w32(w, mem_r32(w) | 0x40u);
+    if (g_pause_page) { pause_page_step(); return; }
     if (mem_r32(scene_of() + 304) & 1u) mem_w16(cur, mem_r16(cur) - 1u);
     if (mem_r32(scene_of() + 304) & 2u) mem_w16(cur, mem_r16(cur) + 1u);
-    if (mem_r16s(cur) < 0) mem_w16(cur, 4);
-    if (mem_r16s(cur) >= 5) mem_w16(cur, 0);
+    if (mem_r16s(cur) < 0) mem_w16(cur, 4 + pause_rows());
+    if (mem_r16s(cur) >= (s32)(5 + pause_rows())) mem_w16(cur, 0);
     if (mem_r16(cur) == 1 && (mem_r32(scene_of() + 304) & 0xCu)) mem_w8(scene_of() + 925, mem_r8(scene_of() + 925) == 0);
     if (mem_r16(cur) == 2 && (mem_r32(scene_of() + 304) & 0xCu)) {
         mem_w8(scene_of() + 926, mem_r8(scene_of() + 926) == 0);
@@ -113,7 +114,9 @@ void pause_menu(void)
     if (mem_r32(scene_of() + 300) & 0x40u) mem_w16(cur, 0);
     if (!(mem_r32(scene_of() + 300) & 0x10u)) return;
     const s32 c = mem_r16s(cur);
-    if (c == 3) {
+    if (c >= 5) {
+        pause_page_open((u32)c - 5);
+    } else if (c == 3) {
         scene_or(0x8000000u);
         mem_w32(world_of(), mem_r32(world_of()) | 0x40000000u);
     } else if (c == 0) {
@@ -190,6 +193,7 @@ u32 pause_box(u32 ot, u32 p, u32 rect, u32 kind)
 u32 pause_draw(u32 ot, u32 p)
 {
     
+    if (g_pause_page) return pause_page_draw(ot, p);
     GUEST_FRAME(f, 64);
     const u32 box = FRAME_AT(f, 0x18), menu = FRAME_AT(f, 0x20);
     mem_w32(box, mem_r32(0x800BCBC0u));
@@ -227,7 +231,12 @@ u32 pause_draw(u32 ot, u32 p)
     text(6, 4, 0x800B0A80u, l4);
     text(80, 4, 0x800B0A88u, l4);
     rows_end(4);
-    mem_w16(menu + 2, mem_r16(menu + 2) + mem_r16(kRowY + 4 * ((u32)(mem_r16s(cur)))));
+    /* (pause_pages.c: eleven lines a row, as the game's own) */
+    u32 row_y(u32 row) { return row < 5 ? mem_r32(kRowY + 4 * row) : mem_r32(kRowY + 16) + 11 * (row - 4); }
+    for (u32 k = 0; k < pause_rows(); ++k)
+        p = text_chars(ot, p, (u32)mem_r16s(menu) + 6, (u32)mem_r16s(menu + 2) + row_y(5 + k) + 4, 0x10101u * lit(5 + k), pause_row_name(k));
+    mem_w16(box + 6, mem_r16(box + 6) + 11 * pause_rows());
+    mem_w16(menu + 2, mem_r16(menu + 2) + row_y((u32)mem_r16s(cur)));
     p = pause_box(ot, p, menu, 1);
     p = pause_mode(ot, p, 0x55);
     p = pause_box(ot, p, box, 2);
