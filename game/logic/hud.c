@@ -368,6 +368,7 @@ void hud_update(void)
 {
     
     GUEST_FRAME(f, 24);
+    if (photo_is_open()) return;        /* (another camera: the pilot's seeker and marks wait as they are) */
     if (g_smooth_now && !g_smooth_same) {       /* (same: a test draws the tick's own picture twice) */
         hud_blips();
         hud_lock_between();
