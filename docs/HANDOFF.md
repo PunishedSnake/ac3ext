@@ -1,5 +1,36 @@
 # Handoff: taking over AC3ext development
 
+## "All" is main, and the owner's last list before 1.0 (Claude Opus 5.6, 24 Dec 2026)
+
+The feature branches are merged: `feature/all` became `main`, and work goes on
+there. The list, and what was behind each point:
+
+- *Bug Hunt's virus alert flickered every other frame.* The effect samples the
+  picture before by a polygon's texture page; the second picture of a tick
+  drew it from its own buffer (`other_page`, docs/RENDER_CONTRACT.md).
+- *Electrosphere's second part slowed down.* Thousands of one-texel embers,
+  each a rectangle with its state set up anew, and records lost for want of
+  room. They go as one list now (`gsb_dots`); GPU list 10.0 to 3.8 ms at the
+  worst, nothing lost.
+- *One precision, two view distances.* 24-BIT Z and 32-BIT are out of the
+  renderer, 8X and 16X out of the far land. NORMAL is the original's distance,
+  EXTENDED four times that: 583 to 600 pictures of 600 fields in the city, a
+  canyon and by the sea (PCSX2; EDGE SMOOTHING 2X, 16:9).
+- *FREE FLIGHT and the descriptions looked foreign.* Menu words are pictures,
+  other ones in each translation: `menu_words.c`, `menu_faces.c`,
+  docs/FONTS.md. English, Japanese and Italian.
+- *Songs by name, long names run* (`k_song` in free_flight.c, `kit_text_run`).
+- *Aircraft versions*: a number beside MODEL-ID, two arrows round the circle
+  between PREV and NEXT (`o2x_hangar_text`).
+- *The replay's WATCH did nothing with AUTO*: the director's star is the one
+  watched now (`replay_player_star`).
+- *Bug Hunt and Zero Gravity have one weapon* (`special_fit`).
+- *The Geopelia's black spot in the hangar* is the original's: no Z buffer
+  there, and a bent quad of the right intake lying on the wing
+  (`g_model_on_page`, model_polygons.c).
+
+Nothing of this has run on a console yet.
+
 ## Sounds after an unused mission, the missile camera, native menus (Claude Opus 5.6, 24 Dec 2026)
 
 The owner's list after 98b8350, and what was behind each point:
@@ -84,8 +115,9 @@ places, and 8X is a choice for who has the time: it drops pictures in the
 city. 16X was not run. PCSX2 is not a console: the order of the rows should
 hold there, the numbers will not.
 
-Each riskier idea is a branch of its own on top of `main`, so that it can be
-dropped by not merging it; `feature/all` is all of them merged, for one test.
+Each riskier idea was a branch of its own on top of `main`, so that it could be
+dropped by not merging it; `feature/all` was all of them merged, and is `main`
+since.
 
 | Branch | What | Its files |
 |---|---|---|
