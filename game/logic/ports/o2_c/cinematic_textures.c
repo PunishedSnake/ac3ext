@@ -3,6 +3,8 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "logic/settings.h"
+#include "logic/mission_names.h"
 
 #define K_CINEMATIC (0x80112E1Cu)
 #define K_MENU (0x80112DC4u)
@@ -124,28 +126,32 @@ u32 o2_cinematic_play_begin(void)
     return next;
 }
 
+/* The missions of a tab (ports/o2_c/mission_tabs.c), those of the original's
+ * list first: every one the pilot has completed at some difficulty. */
+void o2x_mission_list(u32 tab)
+{
+    const u32 pilot = mem_r32(G_SCENE) + 0x95C, state = mem_r32(K_CINEMATIC);
+    u32 n = 0;
+    for (u32 mission = 0; mission < 60; ++mission) {
+        bool open = o2x_mission_always(mission);
+        for (u32 difficulty = 0; difficulty < 4 && !open; ++difficulty) open = mem_r8(pilot + 0x2C0 + 60 * difficulty + mission) != 0;
+        if (open && o2x_mission_tab(mission) == tab) mem_w8(state + K_SECTION_IDS + n++, mission);
+    }
+    mem_w16(state + K_SECTIONS, n);
+    mem_w8(state + K_COLUMN, 0);
+    mem_w8(state + K_PAGE, 0);
+}
+
 /* 800FE444 */
 u32 o2_cinematic_catalogue(void)
 {
     
     GUEST_FRAME(frame, 24);
-    const u32 pilot = mem_r32(G_SCENE) + 0x95C;
     mem_w32(K_CINEMATIC, mem_alloc(68));
     mem_w8(mem_r32(K_CINEMATIC), 0); mem_w8(mem_r32(K_CINEMATIC) + 1, 0);
     mem_w8(mem_r32(K_CINEMATIC) + K_COLUMN, 0);
     mem_w16(mem_r32(K_CINEMATIC) + 2, 0); mem_w8(mem_r32(K_CINEMATIC) + K_PAGE, 0);
-    mem_w16(mem_r32(K_CINEMATIC) + K_SECTIONS, 0);
-    for (u32 mission = 0; mission < 60; ++mission) {
-        bool completed = false;
-        for (u32 difficulty = 0; difficulty < 4; ++difficulty)
-            if (mem_r8(pilot + 0x2C0 + 60 * difficulty + mission)) { completed = true; break; }
-        if (completed) {
-            const u32 state = mem_r32(K_CINEMATIC);
-            mem_w8(state + K_SECTION_IDS + ((u32)(mem_r16s(state + K_SECTIONS))), mission);
-            const u32 current = mem_r32(K_CINEMATIC);
-            mem_w16(current + K_SECTIONS, mem_r16(current + K_SECTIONS) + 1);
-        }
-    }
+    o2x_mission_list(o2x_mission_tabs_open());
     o2_group_set(0, 0x04000003);
     const u32 menu = mem_r32(K_MENU), next = mem_r16(menu + 0x86) + 1;
     mem_w16(menu + 0x86, next);
@@ -158,6 +164,7 @@ u32 o2_cinematic_difficulty(void)
     
     GUEST_FRAME(frame, 24);
     mem_w8(flags() + 51, 0);
+    o2x_mission_title();
     u32 scene = mem_r32(G_SCENE);
     if ((mem_r32(scene + 0x130) & 2u) && mem_r32s(scene + 0x394) < 2) {
         mem_w32(scene + 0x394, mem_r32(scene + 0x394) + 1);

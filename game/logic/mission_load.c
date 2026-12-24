@@ -72,6 +72,8 @@ u32 request_mission(void)
     return 0x04000000u;
 }
 
+enum { MISSION_COLOURS = 312 };         /* bytes of a mission's sky, haze and light; +74h the number of fades, +78h their list */
+
 /* 80035A38 */
 u32 unpack_mission(void)
 {
@@ -91,6 +93,13 @@ u32 unpack_mission(void)
     mem_w32(d, at);
     for (u32 i = 0; i < 11; ++i) {
         at = ulz_decode(mem_r32(top + 4 * i), at);
+        if (i == 0 && at < d + 0x44 + MISSION_COLOURS) {
+            /* (the missions no path leads to are of an earlier make: their
+             * colours end where the others' list of fades begins, and the
+             * original took the map after them for one) */
+            for (; at < d + 0x44 + MISSION_COLOURS; at += 4) mem_w32(at, 0);
+            mem_w32(d + 0x44 + 0x74, 0);
+        }
         mem_w32(d + 4 + 4 * i, at);
     }
     mem_w32(x + 0x18, mem_r32(d));

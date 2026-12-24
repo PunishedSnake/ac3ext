@@ -1077,6 +1077,7 @@ void air_units_init(void)
     
     GUEST_FRAME(f, 0x18);
     air_units_setup();
+    free_flight_alone();
     const u32 p = slot(0);
     mem_w8(p + 4, 0);
     mem_w32(p, 0x1C240);

@@ -110,14 +110,15 @@ void o2_aircraft_choice_input(void)
                 mem_w16(menu() + K_LOAD_PHASE, 4);
             }
         }
-        if (mem_r8(menu() + K_CHOICE) == 2) {
+        if (replay_choice() && mem_r8(menu() + K_CHOICE) == 2) o2x_free_flight_ask();     /* (it opens as Options does, on a page of its own) */
+        else if (mem_r8(menu() + K_CHOICE) == 2) {
             heap_set(mem_r32(menu() + 264));
             mem_w32(0x80112DB8u, mem_alloc(188));
             mem_w16(menu() + K_LOAD_PHASE, 6);
         }
         o2_fade_set(1, 3, -1, -1); o2_fade_set(2, 3, -1, -1);
         if (!mem_r8(menu() + K_CHOICE)) o2_hangar_effect2_exit();
-        if (mem_r8(menu() + K_CHOICE) == 3) {
+        if (mem_r8(menu() + K_CHOICE) == 3 || (replay_choice() && mem_r8(menu() + K_CHOICE) == 2)) {
             heap_set(mem_r32(menu() + 264));
             mem_w16(menu() + K_LOAD_PHASE, 10);
         }
@@ -128,9 +129,8 @@ void o2_aircraft_choice_input(void)
         && o2_entry_state(0, 1) != 2 && mem_r16s(menu() + K_LOAD_PHASE) == 3) {
         const u32 state = menu(), choice = mem_r8(state + K_CHOICE);
         u32 next;
-        if (replay_choice())   /* Mission, Title, Options (3, as in the campaign: the original has only the first two) */
-            next = (repeat & 8) ? (choice == 0 ? 1u : choice == 1 ? 3u : 0u) : (choice == 0 ? 3u : choice == 1 ? 0u : 1u);
-        else next = (repeat & 8) ? (choice < 3 ? choice + 1 : 0u) : (choice ? choice - 1 : 3u);
+        /* (the simulator: Mission, Title, Free Flight, Options; the original has only the first two) */
+        next = (repeat & 8) ? (choice < 3 ? choice + 1 : 0u) : (choice ? choice - 1 : 3u);
         mem_w8(state + K_CHOICE, next); sound_play(61);
     }
     o2_marker_spread(); o2_marker_map_draw(); o2_marker_tick();
@@ -159,7 +159,7 @@ void o2_aircraft_choice_apply(void)
             const u32 current = scene(); mem_w32(current + 2412, mem_r32(current + 2412) | 2);
         } else mem_w8(state + 124, 2);
         break;
-    case 2: mem_w8(state + 124, 3); break;
+    case 2: mem_w8(state + 124, replay_choice() ? 4u : 3u); break;
     case 3: mem_w8(state + 124, 4); sound_play(90); break;
     default: break;
     }

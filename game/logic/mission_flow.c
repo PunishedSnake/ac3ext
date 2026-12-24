@@ -993,10 +993,11 @@ void mission_mode_update(void)
             request_exit(4, mem_r32(world_of() + 8));
             const u32 w2 = world_of();
             mem_w32(scene_of(), mem_r32(scene_of()) & ~0x10000000u);
-            message_show(mem_r8(params_of() + mem_r32(w2 + 8) + 72));
+            if (!g_free_flight.active) message_show(mem_r8(params_of() + mem_r32(w2 + 8) + 72));
         }
         return;
     }
+    if ((sub & 4u) && g_free_flight.active) { if (!paused()) free_flight_tick(); return; }
     if (sub & 4u) {
         bool stop_radio = false, stop_cd = false;
         if (player_mode() & 0x7000u) {
@@ -1195,7 +1196,7 @@ void mission_frame(void)
     GUEST_FRAME(f, 40);
     const u32 sub = mem_r32(world_of() + 4);
     const u32 k = mem_r32(world_of() + 8);
-    if (sub == 2) {
+    if (sub == 2 && !g_free_flight.active) {
         if (mem_r16(scene_of() + 908) == 15 && !k && !mem_r32(world_of() + 12)) scenery_fires(3);
         if (mem_r16(scene_of() + 908) == 35 && !mem_r32(world_of() + 8) && !mem_r32(world_of() + 12)) scenery_fires(4);
         if (mem_r16(scene_of() + 908) == 46 && !mem_r32(world_of() + 12)) {
@@ -1203,7 +1204,7 @@ void mission_frame(void)
             if (mem_r32(world_of() + 8) == 1) scenery_fires(2);
         }
     }
-    if (sub == 4) mission_frame_flight(k);
+    if (sub == 4 && !g_free_flight.active) mission_frame_flight(k);
     if (sub == 2048 && !paused()) {
         const u32 ms = ms_of();
         if (!mem_r8(ms + 28)) {
@@ -1217,8 +1218,36 @@ void mission_frame(void)
     if (mem_r32(world_of() + 4) & 0x102C0Eu) radio_update();
 }
 
+/* The two missions no path leads to (0 and 19) have Mission 1's rule, four
+ * marked aircraft to shoot down, and one marked aircraft each: nobody could
+ * finish them. Here every enemy aircraft that takes part (type + 10 clear, as
+ * air_activate has it) is marked, and all of them down is the end. */
+static void unused_mission_begin(void)
+{
+    u32 n = 0;
+    for (u32 i = 2; i < 32; ++i) {
+        const u32 e = slot(i), sf = G_SLOT_FLAGS + 4 * i;
+        if ((mem_r32(e) & 0x14080u) != 0x14080u || (mem_r32(sf) & 0x11u) != 0x11u) continue;
+        if (!(mem_r32(sf) & 0x100u)) msn_mark_target(i, true);
+        ++n;
+    }
+    mem_w8(ms_of() + 30, n);
+}
+/* 0's script goes on to a second part that has no cutscene and no enemies:
+ * this is what 19's does (06 02, 09, 08) */
+static void unused_mission_won(void)
+{
+    const u32 ms = ms_of();
+    mem_w8(ms + 39, 2);
+    mem_w8(ms + 42, mem_r8(ms + 42) | 1u);
+    mem_w8(ms + 41, 9);
+    mem_w8(scene_of() + 957, 0);
+}
+
 void mission_frame_flight(u32 k)
 {
+    const s32 number = mission_of();
+    if ((number == 0 || number == 19) && mem_r32(world_of() + 12) == 1) unused_mission_begin();
     if (!paused()) {
         for (u32 i = 0; i < 16; ++i) {
             if (mem_r32(ms_of() + 16) == mem_r16(md_of() + 32 * k + 2 * i + 344))
@@ -1226,7 +1255,8 @@ void mission_frame_flight(u32 k)
         }
         u32 ms = ms_of();
         if (mem_r8(ms + 30)) {
-            if (mem_r8(ms + 30) == mem_r8(ms + 32)) msn_vm_exec(mem_r32(md_of() + 4 * k + 40));
+            if (mem_r8(ms + 30) == mem_r8(ms + 32) && number != 0) msn_vm_exec(mem_r32(md_of() + 4 * k + 40));
+            else if (mem_r8(ms + 30) == mem_r8(ms + 32)) unused_mission_won();
             ms = ms_of();
         }
         if (mem_r8(ms + 31) && mem_r8(ms + 31) == mem_r8(ms + 33)) msn_vm_exec(mem_r32(md_of() + 4 * k + 56));

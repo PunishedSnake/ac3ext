@@ -420,6 +420,7 @@ u32 o2_phase0(void)
     o2_voice_script(0x8010E854u);
     mem_w16(O() + 0x1C6, 0);
     reverb_on();
+    free_flight_stop();                 /* (back from it, or never there) */
     {
         const u32 s = sc();
         if (mem_r32(s + 0x96C) & 0x10u) {

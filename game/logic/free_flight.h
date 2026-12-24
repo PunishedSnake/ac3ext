@@ -54,5 +54,12 @@ void free_flight_stop(void);
 /* Hooks in the game's decisions (no-ops unless active). */
 void free_flight_before_mission(void);      /* request_mission: mission and aircraft */
 u32  free_flight_music(u32 track);          /* script command 37h: track to play */
+void free_flight_alone(void);               /* the mission's units are set up: none of them is there */
+void free_flight_tick(void);                /* the flight's own rules, in place of the mission's */
+
+enum { MAKER_GENERAL, MAKER_UPEO, MAKER_NEUCOM, MAKER_OUROBOROS, MAKERS };
+typedef struct AircraftName { const char *model, *name; u8 maker; } AircraftName;
+extern const AircraftName k_aircraft[FF_AIRCRAFT_LAST + 1];
+extern const char *const k_makers[MAKERS];
 
 #endif

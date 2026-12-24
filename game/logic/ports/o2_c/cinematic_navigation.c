@@ -81,6 +81,9 @@ u32 o2_cinematic_navigation(void)
         const u32 state = mem_r32(K_CINEMATIC);
         mem_w16(state + 2, 2); mem_w8(state, 2); sound_play(59);
     }
+    if (mem_r8(mem_r32(K_CINEMATIC)) == 1 && o2x_mission_tabs_step()) {
+        o2_cinematic_page(0); o2_cinematic_detail(0);
+    }
     const u32 selected = column(); mem_w8(flags() + 0x34, selected);
     return selected;
 }

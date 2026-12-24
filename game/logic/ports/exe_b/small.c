@@ -36,6 +36,7 @@ void ground_units_init_all(void)
     
     GUEST_FRAME(f, 0x18);
     ground_units_setup();
+    free_flight_alone();
 }
 
 /* 80038C28 */

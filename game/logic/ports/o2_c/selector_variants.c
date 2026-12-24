@@ -3,6 +3,8 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "logic/settings.h"
+#include "logic/free_flight.h"
 
 #define K_SELECTOR (0x80112E10u)
 #define K_MENU (0x80112DC4u)
@@ -144,7 +146,8 @@ u32 o2_selector_alloc(void)
             mem_w16(menu + 0x1E0, 24); mem_w16(menu + 0x262, 1);
         } else {
             for (u32 aircraft = 0; aircraft < 64; ++aircraft) {
-                if (mem_r8(scene + 0x974 + aircraft) != 1 || aircraft == 24) continue;
+                const bool all = g_setting[SET_RESEARCH_SIMULATOR] && aircraft >= FF_AIRCRAFT_FIRST && aircraft <= FF_AIRCRAFT_LAST;
+                if ((mem_r8(scene + 0x974 + aircraft) != 1 && !all) || aircraft == 24) continue;
                 const s32 index = mem_r16s(menu + 0x262);
                 mem_w16(menu + 0x1E0 + 2 * ((u32)(index)), aircraft);
                 if (mem_r16s(scene + SC_AIRCRAFT) == ((s32)(aircraft))) mem_w16(menu + 0x260, mem_r16(menu + 0x262));

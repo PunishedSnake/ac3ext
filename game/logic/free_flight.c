@@ -52,3 +52,62 @@ u32 free_flight_music(u32 track)
     if (!g_free_flight.active || g_free_flight.music == FF_MUSIC_MISSION || track == 255) return track;
     return (u32)g_free_flight.music;
 }
+
+/* ---- in the air ----
+ * The mission is loaded and begun as the game does it, but it is a quiet one:
+ * its scripts do not run (msn_vm_exec), nobody else is there, there is no
+ * clock and no way to lose (mission_flow.c). A crash starts the flight again;
+ * the pause menu's quit ends it. */
+
+/* after the units were set up: the player alone */
+void free_flight_alone(void)
+{
+    if (!g_free_flight.active) return;
+    for (u32 k = 1; k < 64; ++k) {
+        const u32 e = mem_r32(mem_r32(G_SLOTS) + 4 * k);
+        if (e) mem_w32(e, mem_r32(e) & ~0x4000u);
+    }
+}
+
+/* A tick of the flight, for mission_mode_update. World 1 to 256: a map is
+ * 2 km wider than it looks before its tiles repeat, and the numbers that say
+ * where things are end 350 km out. There the aircraft is held. */
+void free_flight_tick(void)
+{
+    static u32 s_down;
+    const u32 world = mem_r32(G_WORLD), player = slot(0);
+    if (mem_r32(world + 12) == 1) {
+        s_down = 0;
+        music_play(free_flight_music(demo_stream((u32)mem_r16s(mem_r32(G_SCENE) + SC_MISSION))));
+    }
+    const u32 clock = mem_r32(G_MISSION);                   /* (how long he has been up) */
+    mem_w32(clock + 12, mem_r32(clock + 12) + 1);
+    mem_w8(clock + 28, 0);
+    mem_w32(clock + 20, mem_r32(clock + 12));
+    for (u32 k = 8; k <= 16; k += 8) {
+        const s32 at = mem_r32s(player + k), limit = 1900000000;
+        if (at > limit || at < -limit) mem_w32(player + k, (u32)(at > 0 ? limit : -limit));
+    }
+    if (!(player_mode() & 0x7000u)) s_down = 0;
+    else if (++s_down == 90) mem_w32(world, mem_r32(world) | 0x40000000u);      /* (the pause menu's restart) */
+}
+
+/* by the game's number, as the hangar has them (its table at 8010EB3Ch); the
+ * last six are other fits of earlier ones */
+const AircraftName k_aircraft[FF_AIRCRAFT_LAST + 1] = {
+    { "", "", 0 },
+    { "F/A-18I", "HORNET ADV", MAKER_GENERAL }, { "F-16XF", "GYRFALCON", MAKER_GENERAL }, { "F-16XA", "SAKERFALCON", MAKER_GENERAL },
+    { "F-15S/MT", "EAGLE PLUS", MAKER_GENERAL }, { "A/F-117X", "NAV HAWK", MAKER_GENERAL }, { "F-22C", "RAPTOR II", MAKER_GENERAL },
+    { "F/A-32C", "ERNE", MAKER_GENERAL }, { "XFA-36A", "GAME", MAKER_GENERAL }, { "RF-12A2", "BLACKBIRD", MAKER_GENERAL },
+    { "EF2000E", "TYPHOON II", MAKER_UPEO }, { "MIG-33", "FULCRUM SS", MAKER_UPEO }, { "F/A-18U", "HORNET ADV", MAKER_UPEO },
+    { "F-16XFU", "GYRFALCON", MAKER_UPEO }, { "R-101U", "DELPHINUS-1", MAKER_UPEO }, { "R-201U", "ASTEROZOA", MAKER_UPEO },
+    { "SU-37", "SUPER FLANKER", MAKER_UPEO }, { "SU-43", "BERKUT", MAKER_UPEO },
+    { "R-101", "DELPHINUS-1", MAKER_NEUCOM }, { "R-201", "ASTEROZOA", MAKER_NEUCOM }, { "R-102", "DELPHINUS-2", MAKER_NEUCOM },
+    { "R-211", "ORCINUS", MAKER_NEUCOM }, { "R-103", "DELPHINUS-3", MAKER_NEUCOM }, { "R-311", "REMORA", MAKER_NEUCOM },
+    { "R-352", "SEPIA", MAKER_NEUCOM }, { "XR-900", "GEOPELIA", MAKER_NEUCOM },
+    { "X-49", "NIGHT RAVEN", MAKER_OUROBOROS }, { "UI-4054", "AURORA", MAKER_OUROBOROS }, { "XFA-36A", "GAME", MAKER_OUROBOROS },
+    { "SU-43", "BERKUT", MAKER_OUROBOROS }, { "R-103", "DELPHINUS-3", MAKER_OUROBOROS },
+    { "F-15S/MT", "EAGLE PLUS D", MAKER_GENERAL }, { "F-22C", "RAPTOR II D", MAKER_GENERAL }, { "SU-37", "SUPER FLANKER R", MAKER_UPEO },
+    { "R-102", "DELPHINUS-2 C", MAKER_NEUCOM }, { "R-103", "DELPHINUS-3 C", MAKER_NEUCOM }, { "R-311", "REMORA C", MAKER_NEUCOM },
+};
+const char *const k_makers[MAKERS] = { "GENERAL RESOURCE", "UPEO", "NEUCOM", "OUROBOROS" };

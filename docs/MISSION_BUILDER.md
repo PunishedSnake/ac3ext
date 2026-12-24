@@ -346,7 +346,7 @@ and warns past a budget measured on a console.
 1. **Research**: the dump over every mission; the tile set catalogue (packs,
    their maps, tile kinds); the aircraft and ground types per pack; the
    field meanings marked likely and open above.
-2. **Free Flight finished** (docs/FREE_FLIGHT.md): the entry, a mission that
+2. Done: **Free Flight finished** (docs/FREE_FLIGHT.md): the entry, a mission that
    never ends, the pause menu's quit as the way out. It is the builder's
    test flight without units.
 3. **The loader**: a hand-written AC3M file (a few units, DESTROY ALL) flown

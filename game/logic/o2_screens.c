@@ -165,19 +165,24 @@ void o2_flag(u32 i, u32 v)
     mem_w8(mem_r32(mem_r32(K_Q_ADDR) + 0x5C) + i, v);
 }
 
-/* The simulator's main menu has a third choice here, Options. The game's own
- * script draws all of it: its images for the menu's four circles, their labels
- * and the title in the corner are each kept for one value of flag 44 (1..4 a
- * choice of the campaign's, 5..8 its screen open; 9 and 10 the simulator's two,
- * with the other two circles dark). So each circle takes the value whose
- * images show what it should: the fourth one the campaign's. */
+/* The simulator's main menu has two choices more here, Free Flight and
+ * Options. The game's own script draws all of it: its images for the menu's
+ * four circles, their labels and the title in the corner are each kept for one
+ * value of flag 44 (1..4 a choice of the campaign's, 5..8 its screen open; 9
+ * and 10 the simulator's two, with the other two circles dark). So each circle
+ * takes the value whose images show what it should: the third and the fourth
+ * one the campaign's. The third one's label and title are the campaign's too:
+ * o2x_free_flight_label writes others where they would be. */
 static s32 menu_value(s32 x, s32 v)
 {
-    if (x == 20 || x == 48 || x == 32) return v == O2_SIM_OPTIONS ? 10 : v == O2_SIM_OPTIONS_OPEN ? 8 : v;    /* Mission */
-    if (x == 58 || x == 86 || x == 70 || x == 71) return v == O2_SIM_OPTIONS ? 9 : v == O2_SIM_OPTIONS_OPEN ? 5 : v;    /* Title */
-    if (x == 96 || x == 124 || x == 108) return v == O2_SIM_OPTIONS ? 9 : v == O2_SIM_OPTIONS_OPEN ? 5 : v;   /* (none) */
-    if (x == 134 || x == 162 || x == 146) return v == O2_SIM_OPTIONS ? 4 : v == O2_SIM_OPTIONS_OPEN ? 8 : v == 5 ? 6 : v == 9 || v == 10 ? 1 : v;   /* Options */
-    return v == O2_SIM_OPTIONS ? 4 : v == O2_SIM_OPTIONS_OPEN ? 8 : v;
+    const s32 chosen = v == 9 ? 1 : v == 10 ? 2 : v == O2_SIM_FREE_FLIGHT ? 3 : v == O2_SIM_OPTIONS ? 4 : 0;
+    const s32 open = v == O2_SIM_FREE_FLIGHT_OPEN ? 7 : v == O2_SIM_OPTIONS_OPEN ? 8 : v == 5 ? 5 : 0;
+    if (x == 20 || x == 48 || x == 32) return chosen == 1 || chosen == 2 ? v : chosen ? 10 : open > 5 ? 8 : v;       /* Mission */
+    if (x == 58 || x == 86 || x == 70 || x == 71) return chosen == 1 || chosen == 2 ? v : chosen ? 9 : open > 5 ? 5 : v;       /* Title */
+    if (x == 108) return chosen ? 1 : open == 7 ? 7 : open ? 6 : v;                                                  /* (its label: there is none for 5) */
+    if (x == 96 || x == 124) return chosen ? (chosen == 3 ? 3 : 1) : open == 7 ? 7 : open ? 5 : v;                    /* Free Flight */
+    if (x == 134 || x == 162 || x == 146) return chosen ? (chosen == 4 ? 4 : 1) : open == 8 ? 8 : open ? 6 : v;       /* Options */
+    return chosen == 1 || chosen == 2 ? v : chosen ? chosen : open > 5 ? open : v;
 }
 
 bool o2_op_on(u32 a, u32 at)
@@ -300,6 +305,7 @@ u32 o2_op(u32 op, u32 a, u32 ot, u32 e, u32 inheritedScale)
     case 1:
         if (!o2_op_on(a, 0x14)) return a + 0x1C;
         rect_in(0, 0x10);
+        if (mem_r16(a + 0x14) == 44 && o2x_free_flight_label(o2_op_slot(ot), mem_r16s(a), xy(0, 0))) return a + 0x1C;
         if (o2_clip()) screen_sprite(o2_op_slot(ot), a, xy(0, 0));
         return a + 0x1C;
     case 2:

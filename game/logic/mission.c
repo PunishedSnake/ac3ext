@@ -662,10 +662,31 @@ void mission_end(void)
     }
 }
 
+/* (its command 1Bh) unit k is one of the mission's targets, or no longer */
+void msn_mark_target(u32 k, bool on)
+{
+    const u32 flags = sflag(k), e = slot(k);
+    if (on) {
+        mem_w32(flags, (mem_r32(flags) | 0x100u) & ~0x200u);
+        mem_w32(e, (mem_r32(e) & 0xFFFFFE3Fu) | 0x80u);
+    } else {
+        mem_w32(flags, mem_r32(flags) & ~0x100u);
+    }
+    mem_w8(mem_r32(K_BLIPS + 4 * k) + 5, on);
+    mem_w8(K_MARKS + 12 * k + 2, on);
+}
+
 /* 80054EBC */
 u32 msn_vm_exec(u32 pc)
 {
-    
+    if (g_free_flight.active) {                     /* Free Flight: a quiet mission, but its first script lets it begin (01h) */
+        const u32 w = mem_r32(G_WORLD);
+        if (!mem_r32(w + 4)) {
+            mission_end();
+            mem_w32(w, mem_r32(w) & 0xDFFFFFFFu);
+        }
+        return 0;
+    }
     GUEST_FRAME(f, 80);
     
     const u32 sc = mem_r32(G_SCENE);
@@ -777,19 +798,7 @@ u32 msn_vm_exec(u32 pc)
         case 0x1B: {
             const u32 k = mem_r8(pc);
             ++pc;
-            if (mem_r8(pc) == 1) {
-                const u32 e = slot(k);
-                sf_or(k, 0x100u);
-                mem_w32(e, mem_r32(e) & 0xFFFFFE3Fu);
-                mem_w32(e, mem_r32(e) | 0x80u);
-                mem_w8(mem_r32(K_BLIPS + 4 * k) + 5, 1);
-                mem_w8(K_MARKS + 12 * k + 2, 1);
-                sf_clr(k, 0x200u);
-            } else if (mem_r8(pc) == 0) {
-                sf_clr(k, 0x100u);
-                mem_w8(mem_r32(K_BLIPS + 4 * k) + 5, 0);
-                mem_w8(K_MARKS + 12 * k + 2, 0);
-            }
+            if (mem_r8(pc) < 2) msn_mark_target(k, mem_r8(pc) == 1);
             ++pc;
             break;
         }
