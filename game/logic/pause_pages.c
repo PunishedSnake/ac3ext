@@ -16,10 +16,11 @@
 #include "logic/settings.h"
 
 enum { UP = 1, DOWN = 2, LEFT = 4, RIGHT = 8, OK = 0x10, BACK = 0x20, START = 0x40 };
+enum { OPTIONS = 1, PHOTO };
 int g_pause_page;                       /* 0: the menu itself */
 static s32 s_row, s_first;
 
-static const char *const k_name[PAUSE_ROWS + 1] = { "OPTIONS", 0 };
+static const char *const k_name[PAUSE_ROWS + 1] = { "OPTIONS", "PHOTO MODE", 0 };
 
 u32 pause_rows(void) { return g_settings_menu ? PAUSE_ROWS : 0; }
 const char *pause_row_name(u32 row) { return k_name[row]; }
@@ -27,6 +28,7 @@ void pause_page_open(u32 row)
 {
     g_pause_page = (int)row + 1;
     s_row = s_first = 0;
+    if (g_pause_page == PHOTO) photo_open();
 }
 
 /* ---- a list in a box ---- */
@@ -77,6 +79,7 @@ static void options_step(u32 repeat, u32 pressed)
 void pause_page_step(void)
 {
     const u32 scene = mem_r32(G_SCENE), repeat = mem_r32(scene + 304), pressed = mem_r32(scene + 300);
+    if (g_pause_page == PHOTO) { if (!photo_step(repeat)) g_pause_page = 0; return; }
     if (pressed & (BACK | START)) {
         settings_commit();
         g_pause_page = 0;
@@ -87,5 +90,6 @@ void pause_page_step(void)
 }
 u32 pause_page_draw(u32 ot, u32 p)
 {
+    if (g_pause_page == PHOTO) return photo_draw(ot, p);
     return pause_list(ot, p, "OPTIONS", AC3_COUNT(k_option), (u32)s_row, option_name, option_value);
 }

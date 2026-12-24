@@ -58,3 +58,7 @@ __attribute__((weak)) void display_hud_hint(u32 ot_entry, s32 x, s32 y, s32 w, s
 }
 u32 g_unported_hits;
 PortRegs g_port_regs;
+
+/* the pad as it is (platform/ps2/pad.c), for PHOTO MODE */
+u8 g_pad_sticks[4] = { 128, 128, 128, 128 };
+u16 g_pad_raw;
