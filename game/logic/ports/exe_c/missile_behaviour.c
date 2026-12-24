@@ -62,7 +62,9 @@ u32 weapon_split(u32 weapon)
         mem_w16(mount + 16 + 2 * axis, mem_r16(weapon + 44 + 2 * axis));
     void turn(u32 angle, s32 delta) { mem_w16(angle, mem_r16(angle) + ((u32)(delta))); }
     u32 spawn(void) {
-        return submunition_spawn(mem_r32(weapon + 108), mount, weapon + 56, mem_r32(weapon + 112));
+        const u32 part = submunition_spawn(mem_r32(weapon + 108), mount, weapon + 56, mem_r32(weapon + 112));
+        missile_cam_split(weapon, part);        /* (the first: it is no longer this weapon's after that) */
+        return part;
     }
     if (mem_r32(weapon + 112) & 32u) {
         turn(pitch, 682); turn(yaw, 682); spawn();

@@ -144,6 +144,7 @@ void blast_damage(u32 obj, s32 radius)
             if (!divisor) unported(0x8006AA8Cu, "blast delay division by zero");
             if (divisor == -1 && d == (-2147483647 - 1))
                 unported(0x8006AAA4u, "blast delay division overflow");
+            missile_cam_hit(obj, e);
             damage_queue_add(mem_r32(obj + 108), ef, mem_r16(obj + 26), ((s32)(wrap_div(d, mem_r32s(obj + 160)).lo)));
         }
     }
@@ -163,6 +164,7 @@ void direct_damage(u32 obj)
     if (!divisor) unported(0x8006AB7Cu, "direct delay division by zero");
     if (divisor == -1 && blastSize == (-2147483647 - 1))
         unported(0x8006AB94u, "direct delay division overflow");
+    missile_cam_hit(obj, slot(mem_r32(obj + 112) & 0x3Fu));
     damage_queue_add(owner, tf, mem_r16(obj + 26), ((s32)(wrap_div(mem_r32s(obj + 156), mem_r32s(obj + 160)).lo)));
 }
 
@@ -575,6 +577,7 @@ void weapons_collide(void)
                 if (n_models < 8) ++n_models;
                 continue;
             }
+            missile_cam_hit(w, e);
             mem_w32(e + 84, mem_r32(e + 84) | mem_r16(w + 26));
             mem_w32(e + 80, mem_r32(w + 108));
             const u32 ox = mem_r32(w + 56), oy = mem_r32(w + 60), oz = mem_r32(w + 64);
@@ -607,6 +610,7 @@ void weapons_collide(void)
             r = 0;
         }
         if (0x7FFFFFFE < r) continue;
+        missile_cam_hit(w, e);
         mem_w32(e + 0x54, mem_r32(e + 0x54) | mem_r16(w + 0x1A));
         mem_w32(e + 0x50, mem_r32(w + 0x6C));
         const u32 vx = mem_r32(w + 0x38), vy = mem_r32(w + 0x3C), vz = mem_r32(w + 0x40);

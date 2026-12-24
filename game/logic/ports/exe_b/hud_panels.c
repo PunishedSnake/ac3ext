@@ -95,7 +95,7 @@ void messages_update(void)
         mem_w32(ms + 272, 0);
         mem_w32(ms + 284, 255);
     }
-    if (!run) return;
+    if (!run || g_missile_cam) return;             /* (a missile's picture has no HUD) */
     const u32 from = gr_pos();
     hud_page(0x656);
     while (signs) *gr_add() = sign[--signs];
