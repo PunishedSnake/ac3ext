@@ -101,6 +101,13 @@ once with other values:
   `smooth.c` keeps, or the second run finds it changed. The same goes for
   what the tick asks for once and a pass takes back when it has drawn it
   (the sky's word at 1480 of the effects);
+- the game does some of its logic in the draw passes: the missiles' seeker
+  and lock, the counters that start a mission's script when an enemy has been
+  in sight long enough, warnings and their sounds, radio calls. All that
+  belongs to the tick's own picture. The picture between only shows it
+  (`g_smooth_now`: `hud_update`, `sound_play`, `radio_call`). The same goes
+  for a picture from another place: `hud_update` works from the pilot's own
+  view, not the missile camera's (`missile_cam_aside`);
 - a cache of the renderer's or of the passes' is keyed by what it holds,
   not by the tick;
 - what a tick draws itself, before the passes, is linked into both pictures
@@ -111,7 +118,9 @@ once with other values:
 
 `flight_compare.py --between` tests all three: game RAM and the ticks' own
 pictures stay the same with pictures between, and a tick drawn twice gives
-the same picture twice.
+the same picture twice. It only sees what its RAM images lead to. A test build
+looks at every picture between of a real run: `between check:` in the log names
+each word of the game's RAM that was not put back.
 
 **A world that is drawn more than once.** With EDGE SMOOTHING the packets
 between `gsb_world_begin` (gpu.c) and the HUD's entry are queued two or four
