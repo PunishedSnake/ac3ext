@@ -267,15 +267,19 @@ static void put_between(const Pose *a, const Pose *b)
 /* ---- the state that is put back ----
  * What the draw passes write in the game's RAM but for the tables and packets
  * of the picture (nobody reads those later): some HUD, map and message state,
+ * the missiles' seeker and the speaker's picture (800BCE80),
  * the scene's record, the random seed, the start of a flight's heap (the world,
  * the HUD's records, the aircraft) up to the trails, and a cursor of the
  * weapons'. 75 KB. tools/tests/flight_compare.py --between runs the game with
- * and without the pictures between and compares all of its RAM. */
+ * and without the pictures between and compares all of its RAM, and a test
+ * build looks for itself (whole_check). What is no state but an event, a
+ * sound, a call, a mission's script, asks g_smooth_now and leaves it to the
+ * tick's own picture. */
 static const struct { u32 at, size; } k_keep[] = {
-    { 0x800BCF80u, 0x100 }, { 0x800BF2C0u, 0x9C0 }, { 0x800C0400u, 0x40 }, { 0x800C57C0u, 0x2440 }, { 0x800CBF40u, 0x40 },
+    { 0x800BCE80u, 0x200 }, { 0x800BF2C0u, 0x9C0 }, { 0x800C0400u, 0x40 }, { 0x800C57C0u, 0x2440 }, { 0x800CBF40u, 0x40 },
 };
-enum { KEEP_FIXED = 0x100 + 0x9C0 + 0x40 + 0x2440 + 0x40, HEAP_MAX = 0x18000, WEAPON_CURSOR = 0x3500, WEAPON_CURSOR_SIZE = 0x100, FX_FLAGS = 1480 };
-static u8 s_keep[KEEP_FIXED + HEAP_MAX + WEAPON_CURSOR_SIZE + 4] __attribute__((aligned(64)));
+enum { KEEP_FIXED = 0x200 + 0x9C0 + 0x40 + 0x2440 + 0x40, HEAP_MAX = 0x18000, WEAPON_CURSOR = 0x3500, WEAPON_CURSOR_SIZE = 0x100, FX_FLAGS = 1480 };
+static u8 s_keep[KEEP_FIXED + HEAP_MAX + WEAPON_CURSOR_SIZE + 8] __attribute__((aligned(64)));
 static u8 s_keep_scratch[1024] __attribute__((aligned(64)));
 static struct ac3_state s_keep_ac3;
 static Geom s_keep_geom;
@@ -302,7 +306,7 @@ static void keep(int back)
     for (u32 i = 0; i < AC3_COUNT(k_keep); ++i) at = keep_one(at, k_keep[i].at, k_keep[i].size, back);
     at = keep_one(at, s_heap, s_heap_size, back);
     at = keep_one(at, s_cursor, WEAPON_CURSOR_SIZE, back);
-    keep_one(at, mem_r32(K_FX) + FX_FLAGS, 4, back);      /* (what the tick asks of the sky, which takes it back once drawn) */
+    keep_one(at, mem_r32(K_FX) + FX_FLAGS, 8, back);      /* (what the tick asks of the sky, which takes it back once drawn; how deep the sun lies) */
     if (back) { memcpy(g_mem_scratch, s_keep_scratch, sizeof s_keep_scratch); g_ac3 = s_keep_ac3; geom = s_keep_geom; }
     else { memcpy(s_keep_scratch, g_mem_scratch, sizeof s_keep_scratch); s_keep_ac3 = g_ac3; s_keep_geom = geom; }
 }
@@ -342,9 +346,45 @@ bool smooth_capture(u32 since, bool slow)
     return true;
 }
 
+#ifdef AC3_TEST_SCRIPT
+/* Test builds: the picture between must leave the game's RAM as it was, all
+ * of it but the two buffers of tables and packets. What differs is state that a draw pass moves on twice a tick: the
+ * missiles' seeker was, and never locked (December 2026). Each block of 64
+ * bytes is reported once. */
+#include <stdlib.h>
+void rt_log(const char *fmt, ...);
+static u8 *s_whole;
+static u8 s_told[0x200000 / 64];
+static void whole_note(void)
+{
+    if (!s_whole) s_whole = malloc(0x200000);
+    if (s_whole) memcpy(s_whole, g_mem_ram, 0x200000);
+}
+static void whole_check(void)
+{
+    static u32 told;
+    if (!s_whole) return;
+    const u32 world = mem_r32(G_WORLD), table = mem_r32(world + 24) & 0x1FFFC0u;
+    const u32 packets_end = (2 * mem_r32(world + 28) - mem_r32(world + 24) + 63) & 0x1FFFC0u;      /* (two of a size, one after the other) */
+    const u32 stack = (g_ac3.sp + 63) & 0x1FFFC0u;      /* (below it: frames that are gone) */
+    for (u32 a = 0; a < 0x200000; a += 64) {
+        if ((a < stack && a >= stack - 0x4000) || (a >= table && a < packets_end) || s_told[a / 64] || !memcmp(s_whole + a, g_mem_ram + a, 64)) continue;
+        s_told[a / 64] = 1;
+        for (u32 k = 0; k < 64; k += 4) {
+            const u32 at = 0x80000000u + a + k, was = *(const u32 *)(s_whole + a + k), is = *(const u32 *)(g_mem_ram + a + k);
+            if (was != is && told++ < 200) rt_log("between check: %08X was %08X, is %08X\n", at, was, is);
+        }
+    }
+}
+#else
+#define whole_note() ((void)0)
+#define whole_check() ((void)0)
+#endif
+
 /* from here to smooth_leave the game's RAM is half a tick back */
 void smooth_enter(void)
 {
+    whole_note();
     keep(0);
     put_between(&s_pose[s_now ^ 1], &s_pose[s_now]);
     const u32 world = mem_r32(G_WORLD), v = mem_r32(world + 40);
@@ -358,4 +398,4 @@ void smooth_enter(void)
     g_smooth_now = 1;
     g_smooth_half = !g_smooth_same && 4 * s_part < 3 * s_parts;
 }
-void smooth_leave(void) { undo(); keep(1); g_smooth_now = g_smooth_half = 0; }
+void smooth_leave(void) { undo(); keep(1); whole_check(); g_smooth_now = g_smooth_half = 0; }

@@ -97,6 +97,8 @@ static void flight(void)
         assert(mem_r32(FX + 0x600 + 16) == n * 24 - 12);
         /* what the draw passes write goes too */
         mem_w32(0x800C6000u, 1); mem_w32(BODY + 40, 9); mem_w32(0x800CBF58u, 3); mem_w32(SCENE + 0x370, 4);
+        /* the missiles' seeker (moved on here, it never locked), the speaker's picture, the sun's depth */
+        mem_w32(0x800BCEC8u, n); mem_w32(0x800BCECCu, n); mem_w32(0x800BCE90u, n); mem_w32(0x800BCE94u, n); mem_w32(FX + 1484, n);
         smooth_leave();
         assert(!memcmp(before, ram, MEM_RAM_SIZE));
     }
