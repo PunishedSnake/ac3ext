@@ -15,7 +15,7 @@
  * + 100, twelve timers each, as the game has them for its two entries), so one
  * can be fired while the other is being reloaded. They share the count on the
  * MSSL gauge, the aircraft's one store. With the common missile chosen in the
- * hangar there is nothing to change to, and SELECT does what it did before.
+ * hangar there is nothing to change to, and SELECT does nothing.
  */
 #include "logic/port.h"
 #include "logic/settings.h"
