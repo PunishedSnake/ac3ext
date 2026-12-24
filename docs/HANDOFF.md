@@ -31,7 +31,7 @@ dropped by not merging it; `feature/all` is all of them merged, for one test.
 
 | Branch | What | Its files |
 |---|---|---|
-| `feature/simulator-paths` | the simulator's missions in a tab for each path, Ouroboros as FROM G.R. and FROM NEUCOM | mission_tabs.c, mission_names.c |
+| `feature/simulator-paths` | the simulator's missions in a tab for each path, Ouroboros as FROM GR and FROM NEUCOM | mission_tabs.c, mission_names.c |
 | `feature/simulator-hangar` | its hangar with the model, the measures and the chart; versions of one aircraft under UP and DOWN | free_hangar.c |
 | `feature/special-weapons` | SELECT changes between missiles and the special weapon (MODERN) | special_weapons.c |
 | `feature/rumble` | VIBRATION EXTENDED: explosions near by, air brakes, stall, afterburner, a kill | rumble_more.c |
