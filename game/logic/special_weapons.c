@@ -16,6 +16,12 @@
  * can be fired while the other is being reloaded. They share the count on the
  * MSSL gauge, the aircraft's one store. With the common missile chosen in the
  * hangar there is nothing to change to, and SELECT does nothing.
+ *
+ * Two missions are about their weapon: Bug Hunt (the anti-nanobite bomb) and
+ * Zero Gravity (the beam the R-352 has in space). The campaign's hangar has no
+ * other there. Whoever comes another way, from the simulator with what was
+ * aboard last, gets it too (special_fit), and it is the only one: no
+ * missiles, and nothing for SELECT to change.
  */
 #include "logic/port.h"
 #include "logic/settings.h"
@@ -31,12 +37,30 @@ static u32 kind(void)
     return ground != MISSILE ? ground : air;
 }
 
-/* there is something to change to */
-bool special_aboard(void)
+/* one is aboard, and shown */
+static bool fitted(void)
 {
     const u32 k = kind();
     return g_setting[SET_CONTROLS] && g_setting[SET_SPECIAL_WEAPONS] && k > MISSILE && k < KINDS;
 }
+/* the mission's one weapon, or 0 */
+static u32 only(void)
+{
+    if (g_free_flight.active) return 0;
+    switch (mem_r16s(mem_r32(G_SCENE) + SC_MISSION)) {
+    case 13: return 6;                  /* Bug Hunt */
+    case 42: case 56: return 10;        /* Zero Gravity, and its second half */
+    default: return 0;
+    }
+}
+/* the mission is being set up (mission_init.c), its count not yet taken */
+void special_fit(void)
+{
+    const u32 k = only(), scene = mem_r32(G_SCENE);
+    if (k) { mem_w8(scene + 938, k); mem_w8(scene + 939, k); }
+}
+/* there is something to change to */
+bool special_aboard(void) { return fitted() && !only(); }
 bool special_chosen(void) { return s_on && special_aboard(); }
 
 /* the weapon the fire button has, 1..12; ground: for a target that is no aircraft */
@@ -69,19 +93,20 @@ void special_button(bool down)
  * Rockets and the last two have no card. */
 void special_draw(void)
 {
-    if (!special_aboard()) return;
+    if (!fitted()) return;
     static const char *const k_name[KINDS][2] = {
         { "", "" }, { "", "MISSILE" }, { "SHORT RANGE", "MISSILE" }, { "GROUND", "MISSILE" }, { "", "M.I.R.V." }, { "SPREAD", "BOMB" },
         { "ANTI-NANOBITE", "BOMB" }, { "", "O.S.L." }, { "HOMING", "LASER" }, { "", "ROCKET" }, { "PLASMA", "BEAM" }, { "SPECIAL", "WEAPON" }, { "", "MISSILE" },
     };
     enum { RIGHT = 316, LINE = 153, STEP = 9 };
     if (s_shown && !g_smooth_half && !(mem_r32(mem_r32(G_SCENE)) & 0x20000000u)) --s_shown;
-    if (!s_on && !s_shown) return;
+    const bool on = s_on || only();
+    if (!on && !s_shown) return;
     const u32 rgb = hud_rgb_at(HUD_COLOR), dim = (rgb >> 1) & 0x7F7F7Fu, world = mem_r32(G_WORLD);
     /* (letter by letter: the font's full stop is as wide as an O) */
     u32 step(char c) { return c == '.' ? 4 : 8; }
     for (u32 k = 0; k < 2; ++k) {
-        const char *const name = k_name[s_on ? kind() : MISSILE][k];
+        const char *const name = k_name[on ? kind() : MISSILE][k];
         u32 x = RIGHT;
         for (u32 n = 0; name[n]; ++n) x -= step(name[n]);
         for (u32 n = 0; name[n]; x += step(name[n++]))

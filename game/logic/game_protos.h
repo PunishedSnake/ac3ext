@@ -1470,7 +1470,7 @@ void o2x_hangar_loaded(void), o2x_hangar_text(void);
 void rumble_kick(u32 big, u32 small, u32 ticks), rumble_blast(u32 pos, s32 reach, u32 level), rumble_more(u32 out), rumble_reset(void);
 bool special_aboard(void), special_chosen(void);
 u32  special_weapon(bool ground);
-void special_reset(void), special_button(bool down), special_draw(void);
+void special_fit(void), special_reset(void), special_button(bool down), special_draw(void);
 /* pause_pages.c: rows under the pause menu's own five */
 enum { PAUSE_ROWS = 2 };
 u32  pause_rows(void);                        /* (none in the host's comparisons) */

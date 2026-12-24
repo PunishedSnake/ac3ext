@@ -443,6 +443,7 @@ void effects_setup(void)
     sun_directions(mem_r32(0x800BCF90u) + 0x5C8);
     weather_colours(mem_r32(0x800BCF90u) + 0x3948);
     effects_reset();
+    special_fit();
     const u32 sc = mem_r32(G_SCENE);
     if (!(mem_r32(sc + 0x96C) & 0x10u)) return;
     const s32 mission = mem_r16s(sc + SC_MISSION);
