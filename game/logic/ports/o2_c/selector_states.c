@@ -38,7 +38,7 @@ u32 o2_selector_begin(void)
     const u32 selector = mem_r32(K_SELECTOR);
     mem_w16(selector + 2, 0); mem_w16(selector, 1);
     o2_flag(4, 0);
-    return mem_r32(mem_r32(G_SCENE) + 0x96C) & K_FREE_SELECTION ? o2_selector_description() : 0;
+    return mem_r32(mem_r32(G_SCENE) + 0x96C) & K_FREE_SELECTION ? 1 : 0;
 }
 
 /* 800FA860 */
@@ -51,7 +51,7 @@ u32 o2_selector_fade_in(void)
         const u32 selector = mem_r32(K_SELECTOR);
         mem_w16(selector, 4); mem_w16(selector + 2, 0);
     }
-    return mem_r32(mem_r32(G_SCENE) + 0x96C) & K_FREE_SELECTION ? o2_selector_description() : 0;
+    return mem_r32(mem_r32(G_SCENE) + 0x96C) & K_FREE_SELECTION ? 1 : 0;
 }
 
 /* 800FA8E0 */
@@ -59,7 +59,6 @@ u32 o2_selector_confirm(void)
 {
     
     GUEST_FRAME(frame, 24);
-    if (mem_r32(mem_r32(G_SCENE) + 0x96C) & K_FREE_SELECTION) o2_selector_description();
     u32 scene = mem_r32(G_SCENE);
     if ((mem_r32(scene + 0x12C) & 16u) && !(mem_r32(scene + 0x128) & 47u)) {
         for (size_t _i1 = 0; _i1 < 5; ++_i1) { const u32 fade = ((const u32[]){8u, 2u, 8u, 1u, 7u})[_i1]; o2_fade_set(fade, 3, -1, -1); }
@@ -103,10 +102,10 @@ u32 o2_selector_exit(void)
         }
         selector = mem_r32(K_SELECTOR);
         if (mem_r16s(selector + 2) == 2) {
-            if (!(mem_r32(mem_r32(G_SCENE) + 0x96C) & K_FREE_SELECTION)) {
+            {
                 for (size_t _i2 = 0; _i2 < 3; ++_i2) { const u32 fade = ((const u32[]){3u, 5u, 6u})[_i2]; o2_fade_set(fade, 1, 0, 25); }
                 o2_fade_set(8, 1, 0, 25);
-            } else o2_fade_set(3, 1, 0, 25);
+            }
             o2_group_set(0, 0x7701);
             sound_play(90);
             selector = mem_r32(K_SELECTOR);
@@ -115,5 +114,5 @@ u32 o2_selector_exit(void)
         }
     }
     const u32 freeSelection = mem_r32(mem_r32(G_SCENE) + 0x96C) & K_FREE_SELECTION;
-    return freeSelection ? o2_selector_description() : 0;
+    return freeSelection ? 1 : 0;
 }

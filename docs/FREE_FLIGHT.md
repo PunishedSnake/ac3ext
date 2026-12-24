@@ -54,3 +54,12 @@ Both end with MISSION ACCOMPLISHED, the replay and the debriefing.
 
 The titles of all 60 are the game's table at 800B0CA0h. 49, 54, 56, 57 and 58
 are second halves of 48, 34, 42, 37 and 39 (table at 8010E638h).
+
+## The simulator's hangar
+
+It shows what the campaign's does: the aircraft's model, its measures and its
+chart (`ports/o2_c/free_hangar.c`). The original has three lines of text there,
+though its loader can put any of the five model packs in the place of another
+one. The 36 entries are 22 aircraft: left and right go from one to the next, up
+and down through the versions the pilot has (another owner's colours, or the
+fits D, R and C of the game's people).

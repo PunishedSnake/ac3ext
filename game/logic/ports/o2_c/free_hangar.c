@@ -1,0 +1,150 @@
+/*
+ * ports/o2_c/free_hangar.c - the Mission Simulator's hangar with everything
+ * the campaign's has: the aircraft's model, its measures and its chart.
+ *
+ * The original shows three lines of text there. It has all that is needed for
+ * more: the models lie in five packs (UPEO, General Resource, Neucom,
+ * Ouroboros, and six other fits of earlier aircraft), its loader can put
+ * another pack in the place of the one that is there (o2_aircraft_load_begin,
+ * mode 1), and it keeps the group of the aircraft shown (menu + C4h), always 0.
+ *
+ * What it calls 36 aircraft are 22, some of them in the colours of another
+ * owner or in another fit (R-103 of Neucom and of Ouroboros, and the "C" one).
+ * Here left and right go from aircraft to aircraft, up and down through the
+ * versions of it the pilot has.
+ *
+ * The sixth pack's table of measures is a copy of the fourth's, for other
+ * aircraft: its six have those of the aircraft they are made of.
+ */
+#include "logic/screen_draw.h"
+#include "logic/settings.h"
+#include "logic/free_flight.h"
+
+#define K_MENU     0x80112DC4u
+#define K_SELECTOR 0x80112E10u
+#define K_LOADER   0x800BCE50u
+enum { M_LIST = 0x1E0, M_COUNT = 0x262, M_INDEX = 0xC0, M_GROUP = 0xC4, M_PHASE = 0x1C6, M_MEASURES = 0xB8, MEASURES = 24, OWN = 0x13C };
+
+/* every aircraft and its versions, a 0 after each; R-352 flies in space only */
+static const u8 k_family[] = {
+    1, 12, 0, 2, 13, 0, 3, 0, 4, 31, 0, 5, 0, 6, 32, 0, 7, 0, 8, 28, 0, 9, 0,
+    10, 0, 11, 0, 16, 33, 0, 17, 29, 0,
+    18, 14, 0, 19, 15, 0, 20, 34, 0, 21, 0, 22, 30, 35, 0, 23, 36, 0, 25, 0,
+    26, 0, 27, 0,
+};
+static const u8 k_first[5] = { 10, 1, 18, 26, 31 };          /* the groups' first aircraft */
+static const u8 k_made_of[6] = { 4, 6, 16, 20, 22, 23 };     /* what 31 to 36 are other fits of */
+static u8 s_measures[FF_AIRCRAFT_LAST + 1][MEASURES];
+static bool s_known[FF_AIRCRAFT_LAST + 1];
+
+bool o2x_free_hangar(void) { return (mem_r32(mem_r32(G_SCENE) + 0x96C) & 16u) != 0; }
+
+static u32 group_of(u32 id) { return o2_aircraft_group(0, (s32)id); }
+static u32 id_at(s32 index) { return (u32)mem_r16s(mem_r32(K_MENU) + M_LIST + 2u * (u32)index); }
+static u32 chosen(void) { return AC3_MAX(1u, id_at(mem_r32s(mem_r32(K_MENU) + M_INDEX))); }
+static u32 family_of(u32 id)
+{
+    u32 f = 0;
+    for (u32 k = 0; k < sizeof k_family; ++k) {
+        if (k_family[k] == id) return f;
+        f += !k_family[k];
+    }
+    return 255;
+}
+
+/* the aircraft the pilot has, version beside version; the count comes back */
+u32 o2x_hangar_list(void)
+{
+    const u32 scene = mem_r32(G_SCENE), list = mem_r32(K_MENU) + M_LIST;
+    u32 n = 0;
+    for (u32 k = 0; k < sizeof k_family; ++k) {
+        const u32 id = k_family[k];
+        if (id && (mem_r8(scene + 0x974 + id) == 1 || g_setting[SET_RESEARCH_SIMULATOR])) mem_w16(list + 2 * n++, id);
+    }
+    return n;
+}
+
+/* Left, right: another aircraft; up, down: another version. True if so. */
+bool o2x_hangar_step(u32 repeat)
+{
+    const u32 menu = mem_r32(K_MENU);
+    const s32 now = mem_r32s(menu + M_INDEX), count = mem_r16s(menu + M_COUNT);
+    const u32 family = family_of(id_at(now));
+    s32 to = now;
+    if (repeat & 12u) {
+        const s32 by = (repeat & 8u) ? 1 : count - 1;
+        for (s32 k = 0; k < count && family_of(id_at(to)) == family; ++k) to = (to + by) % count;
+        while (to > 0 && family_of(id_at(to - 1)) == family_of(id_at(to))) --to;       /* its first version */
+    } else if (repeat & 3u) {
+        s32 first = now, last = now;
+        while (first > 0 && family_of(id_at(first - 1)) == family) --first;
+        while (last < count - 1 && family_of(id_at(last + 1)) == family) ++last;
+        to = (repeat & 2u) ? (now < last ? now + 1 : first) : now > first ? now - 1 : last;
+    }
+    if (to == now) return false;
+    mem_w32(menu + M_INDEX, (u32)to);
+    return true;
+}
+
+/* the largest pack: the one place all of them are loaded to (o2_aircraft_load_begin) */
+u32 o2x_hangar_room(void)
+{
+    const u32 list = mem_r32(K_LOADER) + 96, keep = mem_r32(list);
+    u32 most = 0;
+    for (u32 g = 0; g < 5; ++g) {
+        mem_w32(list, (u32)mem_r16s(0x80109840u + 2 * g));
+        most = AC3_MAX(most, records_size(list, 1));
+    }
+    mem_w32(list, keep);
+    return most;
+}
+
+/* a pack is there: its measures are kept, for the fits that are made of these */
+void o2x_hangar_loaded(void)
+{
+    const u32 menu = mem_r32(K_MENU), group = mem_r32(menu + M_GROUP), at = mem_r32(menu + M_MEASURES);
+    if (!o2x_free_hangar() || group > 3) return;
+    for (u32 id = k_first[group]; id <= FF_AIRCRAFT_LAST && group_of(id) == group; ++id) {
+        for (u32 k = 0; k < MEASURES; ++k) s_measures[id][k] = mem_r8(at + MEASURES * (id - k_first[group]) + k);
+        s_known[id] = true;
+    }
+}
+
+/* the pack of the aircraft chosen; true while another one is needed first */
+bool o2x_hangar_load(void)
+{
+    const u32 menu = mem_r32(K_MENU), id = chosen();
+    if (mem_r16s(menu + M_PHASE) != 3) return true;
+    u32 want = group_of(id);
+    if (want == 4 && !s_known[k_made_of[id - 31]]) want = group_of(k_made_of[id - 31]);
+    if (mem_r32(menu + M_GROUP) == want) return false;
+    mem_w32(menu + M_GROUP, want);
+    mem_w16(menu + M_PHASE, 0);
+    return true;
+}
+u32 o2x_hangar_model(void) { const u32 id = chosen(); return id - k_first[group_of(id)]; }
+
+/* where its measures are (24 bytes in the game's memory) */
+u32 o2x_hangar_measures(void)
+{
+    const u32 id = chosen(), menu = mem_r32(K_MENU);
+    if (group_of(id) != 4) return mem_r32(menu + M_MEASURES) + MEASURES * o2x_hangar_model();
+    const u32 selector = mem_r32(K_SELECTOR), a = selector + OWN, at = mem_r32(selector + 8) == a ? a + MEASURES : a;
+    for (u32 k = 0; k < MEASURES; ++k) mem_w8(at + k, s_measures[k_made_of[id - 31]][k]);
+    return at;
+}
+
+/* which version it is, if there are more, under PREV and NEXT */
+void o2x_hangar_text(void)
+{
+    const u32 menu = mem_r32(K_MENU), family = family_of(chosen());
+    const s32 now = mem_r32s(menu + M_INDEX), count = mem_r16s(menu + M_COUNT);
+    s32 first = now, last = now;
+    while (first > 0 && family_of(id_at(first - 1)) == family) --first;
+    while (last < count - 1 && family_of(id_at(last + 1)) == family) ++last;
+    if (first == last) return;
+    char text[32];
+    snprintf(text, sizeof text, "UP DOWN  VERSION %d/%d", (int)(now - first + 1), (int)(last - first + 1));
+    o2x_text(8, 402, text, 0xFFFFFFu, 7, 1);
+    o2x_rect(4, 399, 148, 15, 0x000000u);
+}
