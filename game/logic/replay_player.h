@@ -17,6 +17,7 @@ void replay_player_ticked(void);        /* after a tick */
 void replay_player_look(u32 view, float part);
 void replay_player_put_back(void);
 bool replay_player_text(void);
+s32 replay_player_star(void);           /* once a tick: whom the director's shots are of, 0 the player */
 u32 replay_player_draw(u32 ot, u32 p);
 
 #endif

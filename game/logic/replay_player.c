@@ -9,8 +9,12 @@
  *   SPEED    PAUSE, 1/4, 1/2, NORMAL, 2X, 4X
  *   CAMERA   AUTO (the director), BEHIND, SIDE, NOSE, COCKPIT, ORBIT
  *   WATCH    PLAYER, TARGET (whom the player is after), every other aircraft
+ *            by its number and model
  *   TEXT     the two lines of text over the picture
  *   FROM THE START
+ *
+ * The director's own shots are of the player and the target. With another
+ * aircraft to WATCH they are all of that one.
  *
  * With a camera of ours the right stick turns it about the aircraft and the
  * left one brings it nearer or further.
@@ -44,6 +48,7 @@ enum { NORMAL_SPEED = 3, PLAYER = -2, TARGET = -1 };
 static struct { s8 speed, camera, watch, text; } s_set;
 static bool s_live, s_open;
 static s32 s_row;
+static s32 s_who, s_gone;               /* who is watched (who_step) */
 static u16 s_buttons;
 static u32 s_repeat;
 static ReplayPace s_pace;
@@ -56,6 +61,7 @@ static void reset(void)
 {
     s_set.speed = NORMAL_SPEED; s_set.camera = AUTO; s_set.watch = PLAYER; s_set.text = 1;
     s_open = false; s_row = 0; s_buttons = 0xFFFF; s_since = 0;
+    s_who = 0; s_gone = 0;
     s_eye.known = false; s_eye.yaw = s_eye.pitch = 0; s_eye.far = 85;
     s_pace = (ReplayPace){ 1, 0, 1, 1, false };
 }
@@ -63,17 +69,32 @@ static void reset(void)
 /* ---- the panel ---- */
 
 static bool alive(s32 i) { return i >= 0 && i < 64 && (mem_r16(slot((u32)i)) & 0x4000u); }
-static s32 watched(void)
+/* Whom WATCH means now. One that is shot down stays for LINGER ticks: that
+ * is what there was to see. */
+enum { LINGER = 75 };
+static void who_step(void)
 {
     s32 i = s_set.watch;
     if (i == TARGET) i = mem_r32s(mem_r32(K_RECORDER) + 0x1844);
-    return alive(i) ? i : 0;
+    if (alive(i)) { s_who = i; s_gone = 0; }
+    else if (s_set.watch == PLAYER || ++s_gone > LINGER) s_who = 0;
+}
+s32 replay_player_star(void)
+{
+    static s32 s_star;
+    if (!s_live) return 0;
+    who_step();
+    const s32 star = s_set.camera == AUTO ? s_who : 0;
+    if (star != s_star) mem_w16(mem_r32(mem_r32(G_WORLD) + 40) + 350, 1);      /* (another shot, not the rest of this one) */
+    return s_star = star;
 }
 static void watch_step(s32 by)
 {
     s32 i = s_set.watch;
     do { i += by; if (i > 31) i = PLAYER; if (i < PLAYER) i = 31; } while (i == 0 || (i > 0 && !alive(i)));
     s_set.watch = (s8)i;
+    s_who = 0; s_gone = LINGER;
+    who_step();
     s_eye.known = false;
 }
 static void panel_step(void)
@@ -114,8 +135,10 @@ u32 replay_player_draw(u32 ot, u32 p)
     for (u32 k = 0; k < ROWS; ++k) {
         const bool on = (s32)k == s_row;
         const u32 y = TOP + 6 + LINE * k, level = on ? 0x606060u : 0x404040u, onto = on ? 0x36 : 0x56;
-        char number[12];
-        snprintf(number, sizeof number, "NO. %d", (int)s_set.watch);
+        char number[20];                /* (with its model, if it is one the player can fly) */
+        const s32 type = s_set.watch > 0 ? mem_r16s(slot((u32)s_set.watch) + 0x48) : 0;
+        if (type >= FF_AIRCRAFT_FIRST && type <= FF_AIRCRAFT_LAST) snprintf(number, sizeof number, "%d %s", (int)s_set.watch, k_aircraft[type].model);
+        else snprintf(number, sizeof number, "NO. %d", (int)s_set.watch);
         const char *const v = k == SPEED ? k_speed[(u32)s_set.speed].name : k == CAMERA ? k_camera[(u32)s_set.camera] :
             k == WATCH ? (s_set.watch == PLAYER ? "PLAYER" : s_set.watch == TARGET ? "TARGET" : number) : k == TEXT ? (s_set.text ? "ON" : "OFF") : ">";
         p = text_chars_onto(ot, p, X + 8, y, level, k_name[k], onto);
@@ -164,7 +187,7 @@ void replay_eye_angles(const float fwd[3], const float up[3], s16 out[3])
 /* once a tick: the camera's idea of where the aircraft points follows it */
 static void eye_tick(void)
 {
-    const s32 who = watched();
+    const s32 who = s_who;
     const u32 ang = slot((u32)who) + 24;
     float fwd[3], up[3];
     pointed(ang, 0, 0, 1, fwd); pointed(ang, 0, -1, 0, up);

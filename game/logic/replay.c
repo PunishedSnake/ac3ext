@@ -189,7 +189,7 @@ void replay_rewind(void)
 s32 replay_step(void)
 {
     
-    GUEST_FRAME(f, 0x20);
+    GUEST_FRAME(f, 0x30);
     u32 r = mem_r32(K_RECORDER);
     const s32 n = mem_r32s(r + 0x1018);
     if (n >= mem_r32s(r)) return 1;
@@ -224,8 +224,13 @@ s32 replay_step(void)
         mem_w32(r + 0x1838, mem_r32(s + 16) - mem_r32(e + 16));
         mem_w32(r + 0x1834, mem_r32(s + 12) - mem_r32(e + 12));
     }
+    /* (WATCH, replay_player.c: the director's shots are of another aircraft than the player's) */
+    const s32 who = replay_player_star();
+    const u32 star = mem_r32(slots + 4 * (u32)who), way = who ? FRAME_AT(f, 0x10) : r + 0x1820;
+    if (who) for (u32 c = 0; c < 12; c += 4) mem_w32(way + c, mem_r32(play + 32 * (u32)who + 8 + c) - mem_r32(star + 8 + c));
     for (u32 i = 0; i < 64; ++i) word_copy(mem_r32(mem_r32(G_SLOTS) + 4 * i), mem_r32(K_RECORDER) + 0x1020 + 32 * i, 8);
-    view_replay_origin(mem_r32(mem_r32(G_SLOTS)) + 8, mem_r32(K_RECORDER) + 0x1820);
+    view_replay_origin(star + 8, way);
+    if (who) { view_replay_subject(0, 0, 0); return 0; }
     u32 subj = 0, kind = 0;
     const s32 shown = mem_r32s(mem_r32(K_RECORDER) + 0x1844);
     if (shown >= 0) {
