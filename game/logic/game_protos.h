@@ -1466,6 +1466,7 @@ void o2x_free_flight_ask(void), o2x_free_flight_page(bool opened);
 bool o2x_free_flight_label(u32 table, s32 x, u32 at);
 bool o2x_free_flight_asked(void);
 void msn_mark_target(u32 k, bool on);
+void rumble_kick(u32 big, u32 small, u32 ticks), rumble_blast(u32 pos, s32 reach, u32 level), rumble_more(u32 out), rumble_reset(void);
 void o2x_mission_list(u32 tab), o2x_mission_title(void);
 u32  o2x_mission_tab(u32 mission), o2x_mission_tabs_open(void);
 bool o2x_mission_always(u32 mission), o2x_mission_tabs_step(void);

@@ -655,6 +655,7 @@ void input_map(u32 pad, u32 in, u32 cfg)
     if (fl & 8u) mem_w32(in + 40, 0u - mem_r32(in + 40));
     if (fl & 0x10u) mem_w32(in + 44, 0u - mem_r32(in + 44));
     rumble_update(in + 52);
+    rumble_more(in + 52);
     if (g_highg_on && mem_r8(in + 52) < (u32)(g_highg_strain >> 4))   /* (High-G: the big motor follows the strain) */
         mem_w8(in + 52, (u32)AC3_MIN(255, g_highg_strain >> 4));
     if (g_setting[SET_RUMBLE] < 2) {                                    /* VIBRATION: off or half */

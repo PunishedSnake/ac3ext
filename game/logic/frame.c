@@ -236,7 +236,7 @@ static void flight_between(u32 fn)
 u32 flight_phase_frame(u32 fn)
 {
     missile_cam_put_back();
-    if (fn != 0x80033EF0u) missile_cam_reset();
+    if (fn != 0x80033EF0u) { missile_cam_reset(); rumble_reset(); }
     phase_enter(fn);
     if (fn != 0x80033EF0u || !mem_r32(mem_r32(G_WORLD) + 12)) highg_reset();
 #ifdef AC3_DEBUG

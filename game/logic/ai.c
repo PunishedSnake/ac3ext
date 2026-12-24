@@ -256,7 +256,7 @@ void ai_deaths(void)
         }
         if ((mem_r32(sf) & 0x800u) && !(mem_r32(e + 80) & 0x3Fu) && !(mem_r32(e) & 0x40u) && mem_r16(e + 72) != 44) {
             if (mem_r8(mem_r32(G_SCENE) + 925) & 1u) kill_camera(mem_r32(e));
-            if (mem_r32(e) & 0x80u) message_show((tick() & 7u) ? 7 : 6);
+            if (mem_r32(e) & 0x80u) { message_show((tick() & 7u) ? 7 : 6); rumble_kick(0, 255, 5); }
         }
         mission_log_kill(i);
         ai_slot_dead(i);

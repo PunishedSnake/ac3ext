@@ -87,6 +87,7 @@ typedef struct SettingInfo {
 
 /* GRAPHICS, which is no value of its own: what the settings with a plain value
  * add up to. */
+enum { RUMBLE_EXTENDED = 3 };     /* SET_RUMBLE */
 enum { GRAPHICS_ORIGINAL, GRAPHICS_ENHANCED, GRAPHICS_CUSTOM };
 int  settings_graphics(void);
 void settings_graphics_set(int preset);

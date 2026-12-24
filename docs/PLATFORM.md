@@ -225,7 +225,7 @@ FRAME RATE are no part of the presets.
 | CONTROL | AUTOPILOT | `autolevel` | ON (both rudder buttons invoke Select autopilot, L1+R1 in Modern), OFF |
 | CONTROL | PRESSURE THROTTLE | `pressure` | ON (accelerate/brake follow how hard they are pressed), OFF |
 | CONTROL | STICK RESPONSE | `stick` | ORIGINAL, LINEAR, SMOOTH, PRECISE (radial dead zone and curve; the page draws the curve) |
-| CONTROL | VIBRATION | `rumble` | FULL, LOW, OFF |
+| CONTROL | VIBRATION | `rumble` | EXTENDED (the original's motors and more: the afterburner catching, the air brakes, explosions near by, a stall, a kill; `logic/rumble_more.c`), FULL (the original's), LOW, OFF |
 | GAME | BUG FIXES | `fixes` | FIXED, ORIGINAL (legacy bugs, docs/ENHANCEMENTS.md) |
 | GAME | LANGUAGE MENU | `language_menu` | ON (ask at boot), OFF |
 | KEY CONFIG | CONTROLS | `controls` | not on a tab: CONTROL on the game's own KEY CONFIG page, where MODERN stands beside EASY and NORMAL |
