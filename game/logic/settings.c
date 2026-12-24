@@ -13,7 +13,7 @@ static const char *const k_screen[] = { "4:3", "16:9" };
 static const char *const k_lines[] = { "240 LINES", "480 LINES" };
 static const char *const k_output[] = { "480I", "480P", "1080I" };
 static const char *const k_edge[] = { "POP IN", "FADE" };
-static const char *const k_distance[] = { "ORIGINAL", "4X", "8X", "16X" };   /* (the far mesh's reach) */
+static const char *const k_distance[] = { "NORMAL", "EXTENDED" };             /* (far_terrain.c) */
 static const char *const k_fixes[] = { "ORIGINAL", "FIXED" };
 static const char *const k_hud_width[] = { "4:3", "WIDER", "FULL" };
 static const char *const k_menu_music[] = { "ORIGINAL", "SKY MIX" };
@@ -29,7 +29,6 @@ static const char *const k_texcache[] = { "PAGES", "IMAGES" };
 static const char *const k_variety[] = { "OFF", "COLOUR", "TEXTURE TOO" };
 static const char *const k_rate[] = { "30", "60" };
 static const char *const k_samples[] = { "OFF", "2X", "4X" };
-static const char *const k_precision[] = { "16-BIT", "24-BIT Z", "32-BIT" };
 /* 4:3 keeps the HUD's shape on a 16:9 picture; the radar's art is a little
  * taller than wide (about 0.92), so 13/16 makes it round, the rest of the HUD
  * 8% wider; full: the HUD across the whole 16:9 width */
@@ -45,7 +44,7 @@ const SettingInfo k_settings[SETTING_COUNT] = {
     /* DETAILS: default (ENHANCED), ..., 1 + ORIGINAL */
     [SET_HIRES]         = { "RESOLUTION",    "hires",         PAGE_DETAILS, 2, 1, k_lines, 1 },
     [SET_EDGE_SMOOTHING] = { "EDGE SMOOTHING", "edge_smoothing", PAGE_DETAILS, 3, 1, k_samples, 1 },   /* (480 lines: runtime/src/gs/gs_samples.c) */
-    [SET_VIEW_DISTANCE] = { "VIEW DISTANCE", "view_distance", PAGE_DETAILS, 4, 1, k_distance, 1 },   /* (off: the far land past the cut is untextured, coarse, and starts where the game's textured tiles would) */
+    [SET_VIEW_DISTANCE] = { "VIEW DISTANCE", "view_distance", PAGE_DETAILS, 2, 1, k_distance, 1 },   /* (off: the far land past the cut is untextured, coarse, and starts where the game's textured tiles would) */
     [SET_FAR_DETAIL]    = { "FAR DETAIL",    "far_detail",    PAGE_DETAILS, 2, 1, k_off_on, 1 },   /* (VIEW DISTANCE: logic/ports/exe_a/far_terrain.c) */
     [SET_TERRAIN_FADE]  = { "TERRAIN EDGE",  "terrain_fade",  PAGE_DETAILS, 2, 1, k_edge, 1 },
     [SET_TERRAIN_VARIETY] = { "TERRAIN VARIETY", "terrain_variety", PAGE_DETAILS, 3, 2, k_variety, 1 },   /* (logic/terrain_variety.c) */
@@ -55,7 +54,6 @@ const SettingInfo k_settings[SETTING_COUNT] = {
     [SET_MIPMAPS]       = { "MIPMAPS",       "mipmaps",       PAGE_DETAILS, 2, 1, k_off_on, 1 },   /* (HD texture packs: runtime/src/gs/gs_texrep.c) */
     [SET_SMOOTH_SKY]    = { "SMOOTH SKY",    "smooth_sky",    PAGE_DETAILS, 2, 1, k_off_on, 1 },
     [SET_DITHER]        = { "DITHER",        "dither",        PAGE_DETAILS, 2, 1, k_off_on, 2 },
-    [SET_PRECISION]     = { "PRECISION",     "precision",     PAGE_DETAILS, 3, 0, k_precision, 1 },   /* (480 lines: runtime/src/gs/gs_core.c) */
     [SET_BLOOM]         = { "BLOOM",         "bloom",         PAGE_DETAILS, 3, 0, k_bloom, 1 },     /* (runtime/src/gs/gs_post.c) */
     [SET_LIGHT_SHAFTS]  = { "LIGHT SHAFTS",  "light_shafts",  PAGE_DETAILS, 2, 0, k_off_on, 1 },    /* (runtime/src/gs/gs_post.c; off by default, as the other post effects) */
     [SET_MOTION_BLUR]   = { "MOTION BLUR",   "motion_blur",   PAGE_DETAILS, 3, 0, k_mblur, 1 },

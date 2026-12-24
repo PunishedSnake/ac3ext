@@ -14,7 +14,7 @@ static void photo_channels(const HiresTarget *h, int W, int H)
 {
     for (int c = 0; c < 3; ++c) {
         const uint32_t others = 0xFFFFFFFFu & ~(0xFFu << (8 * c));
-        ad(GS_REG_FRAME_2, GS_SET_FRAME(h->fbp, target_fbw(), psm_at(h->fbp), others));
+        ad(GS_REG_FRAME_2, GS_SET_FRAME(h->fbp, target_fbw(), T_PSM, others));
         if (g_photo.cut[c]) {
             ad(GS_REG_ALPHA_2, GS_SET_ALPHA(1, 0, 2, 2, 128));            /* Cd - Cs */
             post_sprite(0, 1, (uint32_t)g_photo.cut[c] * 0x010101u, 0, 0, 0, 0, 0, 0, W, H);
@@ -52,6 +52,7 @@ static void photo_vignette(int W, int H)
 }
 
 /* The picture as it lies there, as a BMP of 24 bits: rows from the bottom. */
+static const uint16_t *gs_read_target16(int fbp, int ax, int ly, int tw, int th);   /* (gs_display.c) */
 static int photo_write(const HiresTarget *h, int W, int H)
 {
     FILE *storage_open_mode(const char *name, const char *mode);
@@ -69,7 +70,6 @@ static int photo_write(const HiresTarget *h, int W, int H)
     uint8_t head[54] = { 'B', 'M', (uint8_t)size, (uint8_t)(size >> 8), (uint8_t)(size >> 16), (uint8_t)(size >> 24), 0, 0, 0, 0, 54, 0, 0, 0, 40, 0, 0, 0,
                          (uint8_t)W, (uint8_t)(W >> 8), 0, 0, (uint8_t)H, (uint8_t)(H >> 8), 0, 0, 1, 0, 24, 0 };
     int ok = fwrite(head, 1, sizeof head, f) == sizeof head;
-    const int psm = psm_at(h->fbp), wide = psm == GS_PSM_32;
     enum { BAND = 32, PART = 160 };
     static uint8_t rows[BAND][3 * 640 + 4];
     if (W > 640) W = 640;
@@ -77,17 +77,12 @@ static int photo_write(const HiresTarget *h, int W, int H)
         const int n = H - y < BAND ? H - y : BAND;
         for (int x = 0; x < W; x += PART) {
             const int w = W - x < PART ? W - x : PART;
-            const void *src = gs_read_raw_b(GS_SET_BITBLTBUF(h->fbp * 32, target_fbw(), psm, 0, 0, 0), x, y, w, n, wide ? 4 : 2);
+            const uint16_t *src = gs_read_target16(h->fbp, x, y, w, n);
             for (int j = 0; j < n; ++j)
                 for (int i = 0; i < w; ++i) {
                     uint8_t *to = &rows[j][3 * (x + i)];
-                    if (wide) {
-                        const uint32_t v = ((const uint32_t *)src)[j * w + i];
-                        to[2] = (uint8_t)v; to[1] = (uint8_t)(v >> 8); to[0] = (uint8_t)(v >> 16);
-                    } else {
-                        const uint32_t v = ((const uint16_t *)src)[j * w + i];
-                        for (int c = 0; c < 3; ++c) { const uint32_t five = v >> (5 * c) & 31; to[2 - c] = (uint8_t)(five << 3 | five >> 2); }
-                    }
+                    const uint32_t v = src[j * w + i];
+                    for (int c = 0; c < 3; ++c) { const uint32_t five = v >> (5 * c) & 31; to[2 - c] = (uint8_t)(five << 3 | five >> 2); }
                 }
         }
         for (int j = n - 1; ok && j >= 0; --j) ok = fwrite(rows[j], 1, line, f) == line;

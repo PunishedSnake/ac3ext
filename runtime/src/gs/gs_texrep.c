@@ -46,7 +46,7 @@ static uint32_t s_rep_clock;
 static struct { int16_t x0, y0, x1, y1, cx, cy; int8_t depth, ok; uint32_t ver; TexRepInfo info; } s_rep_memo[REP_MEMO_N];
 
 /* replacement slots for the map: up to REP_SLOTS, leaving the page cache
- * 11 (480 lines and 1080i: 20; PRECISION 24-BIT Z's 23 slots: 12) */
+ * 11 (480 lines and 1080i: 20) */
 static int rep_slots_fit(void)
 {
     const int n = s_map.slots - 11;
@@ -71,7 +71,7 @@ static void texrep_frame(void)
     rt_log("gs: %d texture slots kept for replacement images\n", s_rep_slots);
 }
 
-/* the memory map changed (VIDEO OUTPUT, PRECISION): as many replacement
+/* the memory map changed (VIDEO OUTPUT, EDGE SMOOTHING): as many replacement
  * slots as fit beside a page cache of 11, and nothing of theirs kept */
 static void texrep_map_changed(void)
 {

@@ -89,7 +89,7 @@ int main(int argc, char **argv)
             geom.cx = 160 << 16; geom.cy = 120 << 16;
             mem_w32(view + 32, 320 | 240 << 16);
             s_far_n = 0;
-            far_terrain(pos, 1, g_terrain_near_cut);
+            far_terrain(pos, true, g_terrain_near_cut);
             host_far(s_far_f, s_far_t, (int)s_far_n, fr >= frames - 10);
         }
         g_nband = (int)s_nbands;

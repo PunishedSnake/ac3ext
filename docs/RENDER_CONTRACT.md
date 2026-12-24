@@ -81,10 +81,8 @@ front. A model's corners bring their depths as the model has them, 2^`zs` times
 the terrain's (`NativePoly.zs`, `GsPoly.zs`): nobody rounds them down to the
 terrain's units on the way. The backdrop bias applies to the far
 backdrop only (`gs_vu1_far.c`): near geometry never gets a bias. A path that
-needs its own Z rule documents it here first. The 24-bit Z buffer has 480
-lines, not the targets' 512: texture slots begin right behind it, so nothing
-may test or write a depth below line 479 (`Z_ROWS`: `hires_bind` cuts the
-world's scissor there, `gsb_z_frame` its clear). The world's test comes out
+needs its own Z rule documents it here first. There is one precision, PSMCT16
+with PSMZ16 (`T_PSM`, `Z_PSM`), and nobody writes a format down by hand. The world's test comes out
 as GREATER, not GREATER OR EQUAL (`ztest_bits`): of two surfaces at one depth
 the first drawn stays. Who draws the same surfaces over themselves again adds
 one to every depth (`gsb_set_world_z(2)`).
@@ -305,7 +303,7 @@ comparisons. The [comparison harness](../tools/tests/harness/RENDER_AB.md)
 accepts `--batch 0 127` with the same scripted ELF on both sides.
 
 - `tools/tests/harness/render_ab.py BASE CAND OUT` (both TEST_SCRIPT builds)
-  for 4x and `--distance 8x`; exact match expected.
+  with VIEW DISTANCE extended and `--distance normal`; exact match expected.
 - A switch matrix: build the candidate with chosen switches changed (a
   throwaway worktree, `sed` on the initialisers) and run one scene against
   the A/B baseline. Off/on per stage and pairs of stages.

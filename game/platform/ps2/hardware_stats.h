@@ -35,7 +35,6 @@ struct hardware_stats {
     uint32_t fb_changes, fb_same_blank;
     uint32_t paced_fields, extra_cd_ticks, regular_pairs, short_pairs, late_pairs;
     uint32_t debt_fields, vblank_waits, display_flips, flips_in_blank, fences, reused_fences, fence_ticks;
-    uint32_t w_blits;                 /* PRECISION 32-BIT: W/F copies (gs_targets.c) */
     uint32_t missed_vblanks, vsync_ticks, read_dma_ticks, read_guest, read_page, read_clut;
     uint32_t tex_uploads[3], tex_bytes;
     uint32_t packets, send_qwords, ref_qwords, reads, read_bytes, read_max;   /* (ref_qwords: read by DMA REF tags, gs_core.c) */

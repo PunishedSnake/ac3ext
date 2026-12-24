@@ -28,6 +28,7 @@ static void event(int way, uint32_t what) { assert(s_n[way] < 65536); s_log[way]
 static void ev(uint32_t what) { event(1, what); }
 void gsb_poly(RasterState *s, const GsPoly *p) { (void)s; g_gs_dropped = s_drop; ev(0x1000000u | p->rgb[0]); }
 void gsb_rect_rec(RasterState *s, const GsRect *r) { (void)s; g_gs_dropped = s_drop; ev(0x2000000u | r->rgb); }
+int gsb_dots(RasterState *s, const uint32_t *w, uint32_t n) { (void)s; (void)w; (void)n; return 0; }
 void gsb_line(RasterState *s, uint32_t c, uint32_t a, uint32_t d, uint32_t b, int g, int t) { (void)s; (void)a; (void)d; (void)b; (void)g; (void)t; g_gs_dropped = s_drop; ev(0x3000000u | (c & 0xFFFFFF)); }
 void gsb_native_polys(RasterState *r, const NativePoly *p, uint16_t h, uint8_t *d)
 {

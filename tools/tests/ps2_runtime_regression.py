@@ -31,12 +31,12 @@ def check_batch_harness():
     from harness.render_ab import settings, validate
     for scene in ("turn", "legacy"):
         for mask in (0, 95, 127):
-            options = settings(scene, "8x", mask)
+            options = settings(scene, "extended", mask)
             cfg = dict(s.split("=") for s in options[1::2])
             assert cfg["smooth_sky"] == cfg["texcache"] == "0"
             assert cfg["render_batch"] == str(mask)
             assert cfg["ground_detail"] == cfg["mipmaps"] == ("0" if scene == "legacy" else "1")
-            assert cfg["view_distance"] == ("0" if scene == "legacy" else "2")
+            assert cfg["view_distance"] == ("0" if scene == "legacy" else "1")
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp)
         (out/"pcsx2.log").write_text("")
@@ -47,7 +47,7 @@ def check_batch_harness():
         applied = "settings: render_batch 127 smooth_sky 0\n"
         log.write_text(applied)
         assert validate(out, 1, 127) == ["TARGET_1_0.BIN"]
-        assert "native_batch=0" in settings("turn", "4x", 127, 0)
+        assert "native_batch=0" in settings("turn", "extended", 127, 0)
         log.write_text(applied + "settings: native_batch 28\n")
         assert validate(out, 1, 127, 28) == ["TARGET_1_0.BIN"]
         try:
@@ -56,9 +56,9 @@ def check_batch_harness():
             pass
         else:
             raise AssertionError("accepted wrong native mask")
-        options = settings("fire", "4x", 127, 28, mips=0, sky=1, recovery=3)
+        options = settings("fire", "extended", 127, 28, mips=0, sky=1, recovery=3)
         assert {"mipmaps=0", "smooth_sky=1", "render_recovery=3"} <= set(options)
-        assert "mipmaps=0" in settings("legacy", "4x", 127, 31, mips=1)
+        assert "mipmaps=0" in settings("legacy", "extended", 127, 31, mips=1)
         log.write_text(applied.replace("sky 0", "sky 1") + "settings: texcache 0 mipmaps 0\nsettings: render_recovery 3\n")
         assert validate(out, 1, 127, mips=0, sky=1, recovery=3)
         for kwargs in (dict(mips=1, sky=1), dict(recovery=4, sky=1)):
@@ -98,20 +98,19 @@ def main():
                 "game/platform/ps2/gpu.c",
                 "-Wl,--gc-sections", "-lm", "-o", str(exe)],cwd=ROOT,check=True)
             subprocess.run([str(exe)],check=True,timeout=120)
-        # what is nearer is in front: over all depths, for both sizes of Z buffer, and an
+        # what is nearer is in front: over all depths, and an
         # aircraft before the ground under it where the ground's polygon passes the camera's feet
         core = source("runtime/src/gs/gs_core.c")
         run(cc, tmp, "depth_rule", include + r"""
 #include <math.h>
-static float s_zk;
 static uint32_t s_z_plus;
 """ + region(core, "#define Z_MEET", "/* Register writes through a shadow.") + r"""
 int main(void) {
-    for (s_zk = 1; s_zk <= 256; s_zk *= 256) {
+    {
         uint32_t last = ~0u;
         for (float sz = 1; sz < 262144; sz += sz < 4096 ? 0.25f : 1) {
             const uint32_t z = zval_sz(sz);
-            assert(z <= last && z >= 1 && z <= 65535 * s_zk);
+            assert(z <= last && z >= 1 && z <= 65535);
             last = z;
         }
         /* two surfaces of the player's aircraft a twentieth of a unit apart; a tenth of a percent at the far tiles */
@@ -122,7 +121,7 @@ int main(void) {
         for (float h = 20; h < 400; h *= 1.3f)
             for (float near = 5; near < 200; near *= 1.7f) {
                 const float far = 9000, y0 = h / near, y1 = h / far;
-                const float ground = Z_GROUND * s_zk, z0 = fminf(zval_sz(near), ground), z1 = zval_sz(far);
+                const float ground = Z_GROUND, z0 = fminf(zval_sz(near), ground), z1 = zval_sz(far);
                 for (int i = 0; i <= 100; ++i) {
                     const float y = y0 + (y1 - y0) * i / 100, mixed = z0 + (z1 - z0) * i / 100, there = h / y;
                     if (there > Z_FRONT * 1.02f) assert(zval_sz(there * 0.98f) > mixed);
@@ -481,7 +480,6 @@ int main(void) {
         run(cc, tmp, "near_grid", include + source("game/include/ac3/far_vu.h") + r"""
 int g_vu_table_order = 1;
 static int s_vuf_near=1, g_vu_near_grid=1, s_vuf_dblk=-1;
-static float s_zk=1;
 #define Z_C 1
 #define Z_B 1
 #define Z_A 1
@@ -2001,7 +1999,6 @@ int main(void)
 #define AC3_NATIVE_PS2
 static int blank, waits, writes, g_packet_queue, kicks, dis;
 static volatile int s_flip_pending;
-static struct { int w32; } s_map;
 static struct { int overlapped_flips, flips_in_blank, deferred_flips; uint32_t vsync_ticks; } hw_stats;
 static uint64_t s_dispfb;
 static int in_vblank(void){return blank;}
@@ -2029,10 +2026,9 @@ int main(void){
     blank=0;gsb_flight_window(1);display_fb(2);gsb_flight_window(0);
     assert(writes==2 && waits==1 && s_dispfb==2);
     blank=0;display_fb(3);assert(writes==3 && waits==2);
-    blank=0;s_map.w32=1;gsb_flight_window(1);display_fb(4);
-    assert(writes==4 && waits==3 && !s_flip_pending);
+    gsb_flight_window(0);blank=0;display_fb(4);assert(writes==4 && waits==3 && !s_flip_pending);
     /* the queue: nothing waits but a second flip, for the first one's blank */
-    g_packet_queue=1; s_map.w32=0; blank=0; kicks=0;
+    g_packet_queue=1; blank=0; kicks=0;
     gsb_flight_window(1);display_fb(5);gsb_flight_window(0);
     assert(writes==4 && s_flip_pending && !kicks);
     gsb_flight_window(1);

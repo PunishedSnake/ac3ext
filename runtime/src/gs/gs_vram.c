@@ -470,7 +470,7 @@ static int img_from_target(int t, int sx, int sy, int dx, int dy, int w, int h, 
     ad(GS_REG_FBA_2, mask_set ? 1 : 0);
     ad(GS_REG_PABE, 0);
     ad(GS_REG_DTHE, 0);
-    ad(GS_REG_TEX0_2, GS_SET_TEX0(a->fbp * 32, target_fbw(), psm_at(a->fbp), 10, 10, 1, 1, 0, 0, 0, 0, 0));   /* (W: its alpha byte, bit 7 the mask bit) */
+    ad(GS_REG_TEX0_2, GS_SET_TEX0(a->fbp * 32, target_fbw(), T_PSM, 10, 10, 1, 1, 0, 0, 0, 0, 0));   /* (W: its alpha byte, bit 7 the mask bit) */
     ad(GS_REG_TEX1_2, GS_SET_TEX1(0, 0, 0, 0, 0, 0, 0));
     ad(GS_REG_CLAMP_2, GS_SET_CLAMP(0, 0, 0, 0, 0, 0));
     ad(GS_REG_PRIM, GS_SET_PRIM(6, 0, 1, 0, 0, 0, 1, 1, 0));  /* sprite, textured (UV), context 2, no blending */

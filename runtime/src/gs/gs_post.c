@@ -49,7 +49,7 @@ static void post_frame_start(void)
 
 static void post_frame(int fbp, int fbw, int w, int h)
 {
-    ad(GS_REG_FRAME_2, GS_SET_FRAME(fbp, fbw, psm_at(fbp), 0));
+    ad(GS_REG_FRAME_2, GS_SET_FRAME(fbp, fbw, T_PSM, 0));
     ad(GS_REG_XYOFFSET_2, GS_SET_XYOFFSET(0, 0));
     ad(GS_REG_SCISSOR_2, GS_SET_SCISSOR(0, w - 1, 0, h - 1));
 }
@@ -85,7 +85,7 @@ static void post_sprite(int tme, int abe, uint32_t c, int u0, int v0, int u1, in
 
 static inline uint64_t post_tex(int fbp, int fbw, int tw, int th)
 {
-    return GS_SET_TEX0(fbp * 32, fbw, psm_at(fbp), tw, th, 0, 1, 0, 0, 0, 0, 0);   /* (RGB only, DECAL) */
+    return GS_SET_TEX0(fbp * 32, fbw, T_PSM, tw, th, 0, 1, 0, 0, 0, 0, 0);   /* (RGB only, DECAL) */
 }
 
 /* LIGHT SHAFTS over target h's picture (W x H), from s_sun_x, s_sun_y */
@@ -246,17 +246,12 @@ static void gs_post_present(int t, int vis_h)
 {
     s_vis_h = vis_h;
     if (!g_gs_scanlines || t < 0 || !s_hr[t].valid || s_sfy < (2 << 16)) return;
-    if (s_map.w32) {   /* (PRECISION 32-BIT: onto F, once a resolve) */
-        if (!s_w_fresh) return;
-        s_w_fresh = 0;
-    } else {
-        if (!s_hr_drawn[t]) return;
-        s_hr_drawn[t] = 0;
-    }
+    if (!s_hr_drawn[t]) return;
+    s_hr_drawn[t] = 0;
     const HiresTarget *h = &s_hr[t];
     const int W = sxp(h->w), H = syp(vis_h < h->h ? vis_h : h->h);
     post_begin();
-    post_frame(s_map.w32 ? s_map.fbp1 : h->fbp, target_fbw(), W, H);
+    post_frame(h->fbp, target_fbw(), W, H);
     ad(GS_REG_ALPHA_2, GS_SET_ALPHA(1, 2, 2, 2, 80));   /* Cd x 80/128 on the odd lines */
     for (int y = 1; y < H; y += 2) post_sprite(0, 1, 0, 0, 0, 0, 0, 0, y, W, y + 1);
     post_end();

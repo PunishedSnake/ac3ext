@@ -28,8 +28,8 @@
  *  - the packets and what they read in place stay as they are until the last
  *    pass has gone: their buffers and arenas are given the last pass's number.
  *
- * W takes 80 pages: the 480-line map has 21 texture slots then, and PRECISION
- * is 16-BIT. Not in 1080i, and not at 240 lines.
+ * W takes 80 pages: the 480-line map has 21 texture slots
+ * then. Not in 1080i, and not at 240 lines.
  */
 uint32_t g_samples_pictures, g_samples_spoiled[4], g_samples_late, g_samples_held;    /* (heartbeat) */
 int g_samples_test;                     /* 1: every pass in the same place; 2: one pass (native_batch +512, +1024) */
@@ -69,7 +69,7 @@ static int side_packet(qword *at, int src, int dst, int fbw, int psm, int w, int
 #define SIDE(reg, val) do { q[n].lo = (val); q[n].hi = (reg); ++n; } while (0)
     SIDE(GS_REG_TEXFLUSH, 0);
     SIDE(GS_REG_FRAME_2, GS_SET_FRAME(dst, fbw, psm, 0x80000000u));      /* (the mask bits stay the picture's) */
-    SIDE(GS_REG_ZBUF_2, GS_SET_ZBUF(ZBUF_FBP, zpsm(), 1));
+    SIDE(GS_REG_ZBUF_2, GS_SET_ZBUF(ZBUF_FBP, Z_PSM, 1));
     SIDE(GS_REG_TEST_2, GS_SET_TEST(0, 0, 0, 0, 0, 0, 1, 1));
     SIDE(GS_REG_FBA_2, 0);
     SIDE(GS_REG_XYOFFSET_2, GS_SET_XYOFFSET(0, 0));
@@ -109,7 +109,7 @@ static void sides_make(int t, int samples)
 {
     const HiresTarget *h = &s_hr[t];
     const int w = sxp(h->w), rows = syp(h->h) < 480 ? syp(h->h) : 480, page = s_map.samples;
-    const int fbp = h->fbp | samples << 16, fbw = target_fbw(), psm = psm_at(h->fbp);
+    const int fbp = h->fbp | samples << 16, fbw = target_fbw(), psm = T_PSM;
     if (s_side_for[t].fbp == fbp && s_side_for[t].w == w && s_side_for[t].h == rows && s_side_for[t].fbw == fbw && s_side_for[t].psm == psm) return;
     s_side_for[t].fbp = fbp; s_side_for[t].w = w; s_side_for[t].h = rows; s_side_for[t].fbw = fbw; s_side_for[t].psm = psm;
     /* the first pass: a copy; then each one's share of W; last W's of the picture (about 1/2, 1/3; 1/2 and 3/4) */

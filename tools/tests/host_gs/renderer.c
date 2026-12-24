@@ -23,7 +23,7 @@ void host_init(void)
     g_far_mmi_tags = 0;
     host_maps();
     gsb_init();
-    g_gs_hires = 1; g_gs_z24 = 1; g_gs_mipmaps = 1; g_gs_imgcache = 0; g_gs_filter = 1; g_gs_dither = 1;
+    g_gs_hires = 1; g_gs_mipmaps = 1; g_gs_imgcache = 0; g_gs_filter = 1; g_gs_dither = 1;
     present(0); present(256 << 10); present(0);
     vs_put(320, 0, 704, 512, &g_dump[0][320], 1024);
     for (int t = 0; t < 128; t++) s_tile_ver[t]++;

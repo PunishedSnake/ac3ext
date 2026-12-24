@@ -146,6 +146,8 @@ void display_native_local(u32 ot, u32 slot, u32 node, const u32 *words, u32 n, c
 
 /* Widescreen: X squeeze of projections during the 3D passes (16.16) */
 extern s32 g_view_squeeze;
+/* VIEW DISTANCE EXTENDED: the land, the haze and the fog bands end at so many times the original's distance */
+#define VIEW_REACH (g_view_distance ? 4 : 1)
 
 /* ---- hardware services ---------------------------------------------------- */
 #define PSX_HW_PRESENT 1

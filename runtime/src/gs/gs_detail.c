@@ -12,8 +12,7 @@
  *
  * Where it goes: the near ground's tiles, but the few around the camera that
  * go to the program that cuts (vu1_clip.vsm). Measured in Mission 1 at 1,000 ft it changes 12% of the
- * picture, in 5-bit steps with 16-bit targets (finer with PRECISION
- * 32-BIT), and little shows: the tiles it reaches are already far enough
+ * picture, in the 5-bit steps of the targets, and little shows: the tiles it reaches are already far enough
  * for the coarser levels. So it is off by default.
  *
  * The texture is our own: periodic value noise (three octaves), 64x64
@@ -163,10 +162,10 @@ static void detail_context(int blk, int k)
 {
     const HiresTarget *h = &s_hr[s_hr_draw];
     const DetailState now = {
-        GS_SET_FRAME(h->fbp, target_fbw(), psm_at(h->fbp), 0xFF000000u),
+        GS_SET_FRAME(h->fbp, target_fbw(), T_PSM, 0xFF000000u),
         GS_SET_XYOFFSET(txx((1024 + h->x) << 4), txy((1024 + h->y) << 4)),
         s_scissor2 != ~0ull ? s_scissor2 : GS_SET_SCISSOR(0, sxp(h->w) - 1, 0, syp(h->h) - 1),
-        GS_SET_ZBUF(ZBUF_FBP, zpsm(), 1), blk, k
+        GS_SET_ZBUF(ZBUF_FBP, Z_PSM, 1), blk, k
     };
     if (!detail_changed(now)) {
 #ifdef AC3_NATIVE_PS2

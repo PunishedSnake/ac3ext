@@ -11,7 +11,7 @@ class Comparison(unittest.TestCase):
     def test_isolation(self):
         self.assertEqual(DEFAULT_SCENES, ("turn", "dive", "fire", "legacy"))
         def config(scene, msn):
-            args = settings(scene, "4x", 127, 30, mission=msn, mips=1, sky=1, recovery=3)
+            args = settings(scene, "extended", 127, 30, mission=msn, mips=1, sky=1, recovery=3)
             return dict(arg.split("=", 1) for arg in args[1::2])
         cfg = config("start", 0)
         self.assertEqual([cfg[k] for k in ("research_mission", "mipmaps", "texcache", "smooth_sky",
@@ -22,7 +22,7 @@ class Comparison(unittest.TestCase):
 
     def test_image_selection(self):
         for scene, pair in [("fire", ("1", "1")), ("legacy", ("0", "0"))]:
-            cfg = dict(arg.split("=", 1) for arg in settings(scene, "4x", 127, 31, cache=1)[1::2])
+            cfg = dict(arg.split("=", 1) for arg in settings(scene, "extended", 127, 31, cache=1)[1::2])
             self.assertEqual((cfg["texcache"], cfg["mipmaps"]), pair)
 
     def test_actual_load(self):

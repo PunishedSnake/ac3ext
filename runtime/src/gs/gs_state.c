@@ -102,7 +102,7 @@ static void apply_state(const RasterState *rs, const PrimState *p, int sprite)
         if (s_fb_t >= 0) {
             const HiresTarget *h = &s_hr[s_fb_t];
             s_fb_ox = p->tpx - h->x; s_fb_oy = p->tpy - h->y;
-            tex0 = GS_SET_TEX0(h->fbp * 32, target_fbw(), tex_psm_at(h->fbp), 10, 10, 1, tfx, 0, 0, 0, 0, 0);
+            tex0 = GS_SET_TEX0(h->fbp * 32, target_fbw(), T_PSM, 10, 10, 1, tfx, 0, 0, 0, 0, 0);
             ad(GS_REG_TEXFLUSH, 0);                          /* (drawn into since it was last read) */
 #ifdef AC3_TEST_SCRIPT
             { static int n; if (n++ < 12) { extern uint32_t psx_field_count(void); rt_log("gs: field %u texture from target %d: page %d,%d (%s, clip %d,%d-%d,%d)\n", (unsigned)psx_field_count(), s_fb_t, p->tpx, p->tpy,

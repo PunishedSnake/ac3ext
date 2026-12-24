@@ -202,9 +202,9 @@ FRAME RATE are no part of the presets.
 | GRAPHICS | VIDEO OUTPUT | `video_output` | 480I, 480P, 1080I (component / D-terminal). The old key `output` is still read; its 720P becomes 480P. |
 | GRAPHICS | SCANLINES | `scanlines` | OFF, ON (every other line of the 480-line picture darkened, HUD included) |
 | DETAILS | RESOLUTION | `hires` | 480 LINES (2x), 240 LINES |
-| DETAILS | EDGE SMOOTHING | `edge_smoothing` | 2X, 4X, OFF (480 lines, in a flight: the 3D world is drawn two or four times, a part of a pixel apart, and averaged; the HUD once, over it. The EE makes the world once, VU1 and the GS do the rest: runtime/src/gs/gs_samples.c. PRECISION is 16-BIT then and the texture cache has 21 slots. After four pictures that were late with it the passes stay away for a second or more; FRAME RATE 60 gives way after it) |
-| DETAILS | VIEW DISTANCE | `view_distance` | 4X, 8X, 16X (the far land baked per map out to that many times the game's cut, the fog bands moved out to end at its horizon), ORIGINAL |
-| DETAILS | FAR DETAIL | `far_detail` | ON (with VIEW DISTANCE: the game's own tiles past the cut, out to 1.75x, 2x or 2.5x it, drawn by VU1 mipmapped and in GS fog, before the far mesh takes over), OFF (the far mesh alone past the cut) |
+| DETAILS | EDGE SMOOTHING | `edge_smoothing` | 2X, 4X, OFF (480 lines, in a flight: the 3D world is drawn two or four times, a part of a pixel apart, and averaged; the HUD once, over it. The EE makes the world once, VU1 and the GS do the rest: runtime/src/gs/gs_samples.c. The texture cache has 21 slots then. After four pictures that were late with it the passes stay away for a second or more; FRAME RATE 60 gives way after it) |
+| DETAILS | VIEW DISTANCE | `view_distance` | EXTENDED (1: the far land baked per map out to 4 times the game's cut, the fog bands moved out to end at its horizon), NORMAL (0: the original's). There were 8X and 16X until December 2026: more far land than shows, and no steady 60; a file that has them (2, 3) means EXTENDED |
+| DETAILS | FAR DETAIL | `far_detail` | ON (with VIEW DISTANCE: the game's own tiles past the cut, out to 1.75 times it, drawn by VU1 mipmapped and in GS fog, before the far mesh takes over), OFF (the far mesh alone past the cut) |
 | DETAILS | TERRAIN EDGE | `terrain_fade` | FADE, POP IN |
 | DETAILS | TERRAIN VARIETY | `terrain_variety` | TEXTURE TOO (slow light/dark and warm/cool patches over the world, and textures made to repeat mirrored by column and row), COLOUR (the patches only), OFF |
 | DETAILS | GROUND DETAIL | `ground_detail` | OFF, ON (a fine detail texture multiplied over the ground's VU1 tiles, fading with distance through its own mip levels; GS fill only. Off by default: little shows, see runtime/src/gs/gs_detail.c) |
@@ -213,7 +213,6 @@ FRAME RATE are no part of the presets.
 | DETAILS | MIPMAPS | `mipmaps` | ON (HD texture pack images and the ground pages VU1 draws get up to three smaller levels, the GS picks one by depth: less shimmer far off), OFF |
 | DETAILS | SMOOTH SKY | `smooth_sky` | ON (the dark ramps of the sky split where their colours change most), OFF |
 | DETAILS | DITHER | `dither` | ON (as the game asks), OFF |
-| DETAILS | PRECISION | `precision` | 16-BIT (CT16 targets, 16-bit Z), 24-BIT Z (480 lines: a PSMZ24 buffer, 256 times finer depths, the targets as PSMCT16S as the GS requires beside it; the texture cache drops from 41 to 21 slots, the texture pack's reserve from 20 to 10), 32-BIT (480 lines: the frame being drawn in a PSMCT32 target, blending, fog and the post effects at 8 bits a channel, shown through a dithered 16-bit copy; PSMZ16S; 21 slots, as with 24-BIT Z; runtime/src/gs/gs_targets.c). The 1x screens and 1080i stay 16-bit. |
 | DETAILS | BLOOM | `bloom` | OFF, SOFT, STRONG (the brightest parts glow; GS-only, before the HUD) |
 | DETAILS | LIGHT SHAFTS | `light_shafts` | OFF, ON (rays from the sun past aircraft, clouds and ridges in front of it: a radial blur toward the sun's point, GS-only, before the HUD, 2x screens only) |
 | DETAILS | MOTION BLUR | `motion_blur` | OFF, LOW, HIGH (a quarter-size history of the world, without the HUD, laid over it) |
@@ -245,7 +244,7 @@ is unchanged.
 pictures, seen at once behind the page. Those are the CONTROL tab, the control
 type, FRAME RATE, HUD WIDTH, SCANLINES, FILTERING, SMOOTH SKY and the three
 post effects. What GS memory is laid out by (resolution, edge smoothing,
-precision, texture cache, video output), what is made while a mission loads
+texture cache, video output), what is made while a mission loads
 (view distance and the land's looks) and the screen's shape are not there.
 
 **PHOTO MODE** (`game/logic/photo_mode.c`) is the pause menu's row under it.
@@ -320,9 +319,8 @@ switches: they are development tools, not settings.
   pixel) only when the game reads that region (texture, copy, VRAM->CPU).
   With `hires=0` the same targets are drawn at 1x.
 - **720p** was dropped in December 2026. Its 640x768 targets left 11
-  texture slots: not enough for the texture pack (20 slots of its own) or
-  for 32-bit colour or a 24-bit Z buffer, and the picture was the same
-  640-wide image stretched 3x down. A 480p signal through an external line
+  texture slots: not enough for the texture pack (20 slots of its own), and
+  the picture was the same 640-wide image stretched 3x down. A 480p signal through an external line
   multiplier shows the same detail.
 - **1080i** (VIDEO OUTPUT 1080I, `video_output=2`), the way Gran Turismo 4 did
   it: a 640x540 picture (2x across, 2.25x down; 480 wide for 4:3) that the
@@ -359,8 +357,8 @@ switches: they are development tools, not settings.
   `2` (FULL) spreads it over the whole width. Markers projected from the
   world (lock boxes, arrows) are pre-squeezed by 3/4 over the HUD's own
   squeeze, so they stay on their targets.
-- **View distance** (default 4X, `view_distance=1`; 2 and 3: 8x, 16x the
-  game's terrain cut; 0 off): the land past the cut, the way Ace Combat 5 and
+- **View distance** (default EXTENDED, `view_distance=1`: 4 times the game's
+  terrain cut; 0 NORMAL): the land past the cut, the way Ace Combat 5 and
   Zero draw theirs, in two layers:
   - the **far mesh** (game/logic/ports/exe_a/far_mesh.c): a height field to
     the horizon baked per map (all of it within the first few frames), one
@@ -373,9 +371,9 @@ switches: they are development tools, not settings.
     band colour, which the game's fog palettes are copied from) as the
     terrain's fog bands do, then faded into the sky over the last 15%.
     VU0 projection, Gouraud strips drawn first in the world without the Z
-    buffer, far rows first. About 3.4 ms a frame at 8X in PCSX2.
+    buffer, far rows first.
   - the **detailed far tiles** (far_terrain.c; FAR DETAIL, default on):
-    more of the game's own tiles out to 1.75x, 2x or 2.5x, drawn by VU1
+    more of the game's own tiles out to 1.75 times the cut, drawn by VU1
     (gs_vu1_far.c), the last quarter faded out into the mesh, within a 4 ms
     EE budget (the mesh no longer counts against it, and a missed frame
     pulls the reach in only while the tiles cost a real share of it). They
@@ -393,7 +391,7 @@ switches: they are development tools, not settings.
     buffer (both DISPLAY settings) VU1 cannot take them and the mesh alone
     covers the land past the cut.
   The fog moves out with it: the terrain's 16 fog bands (`fog_table`) start
-  a quarter farther and end 4x, 8x or 16x as far, at the mesh's horizon, so
+  a quarter farther and end 4 times as far, at the mesh's horizon, so
   the tiles near the cut are lightly hazed instead of fully, and the mesh
   carries on from there; the haze for models and effects moves out by
   the same factor (`g_haze_shift`; not the sky's, which came out dark). The

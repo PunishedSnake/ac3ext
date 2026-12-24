@@ -27,75 +27,32 @@
  * (720p, 640x768 with 11 slots, was dropped in December 2026: too little
  * room for the texture pack and anything after it.)
  *
- * PRECISION 24-BIT Z (480 lines only): the Z buffer is PSMZ24 (64x32
- * pages, 160 of them), so staging, palettes and textures move up:
- *   Z buffer   160..309 Z24 (480 lines: Z_ROWS)
- *   staging    310..325
- *   palettes   326..329
- *   textures   330..423 23 slots
- * The targets have 512 lines, the last 32 with what the PS1 keeps below its
- * pictures (palettes); no depth is tested or written there, so the Z buffer
- * goes without them: two texture slots more, six more sets of mip levels.
- * Every depth is then 256 times finer (s_zk: zval_sz, entry depths, the VU1
- * terrain and far programs' constants); 0 stays the cleared far end.
+ * Every picture has 16 bits a pixel, dithered, and as many of depth
+ * (zval_sz). Until December 2026 there were a map with a 24-bit Z buffer and
+ * one with a 32-bit work target: either left 21 to 23 of the 41 texture slots
+ * and ruled out EDGE SMOOTHING, which does more for the picture.
  *
- * PRECISION 32-BIT (480 lines only): one 32-bit work target W that the
- * framebuffer being drawn into lives in (blending, fog, haze and the post
- * effects at 8 bits a channel), and a 16-bit copy F of the last finished
- * picture, which the TV shows and the framebuffer not being drawn into
- * lives in (gs_targets.c: w_take, w_resolve):
- *   W          0..159   PSMCT32
- *   F        160..239   PSMCT16S (shown; dithered from W)
- *   Z buffer 240..319   PSMZ16S (the 32-bit group, GS manual 2.5.4)
- *   staging 320..335, palettes 336..339, textures 340..423 (21 slots)
- *
- * EDGE SMOOTHING (480 lines only; PRECISION is 16-BIT then): a third buffer
+ * EDGE SMOOTHING (480 lines only): a third buffer
  * W, where the passes of the 3D world are added up (gs_samples.c):
  *   targets and Z buffer as in the plain map (0..239)
  *   W        240..319 CT16
- *   staging, palettes and textures as with PRECISION 32-BIT (21 slots)
+ *   staging 320..335, palettes 336..339, textures 340..423 (21 slots)
  */
 #define IMG_PAGE 424
 #define IMG_X0   320                           /* VRAM x of the PS1 VRAM image's left edge (gs_vram.c) */
 #define IMG_FBW  11                            /* 704 / 64 */
 #define IMG_BLK  (IMG_PAGE * 32)
-typedef struct { int fbp1, zbuf, stage_blk, clut_blk, texc0, slots, hmax, z24, w32, samples; } GsMap;   /* (samples: W's page, 0: none) */
-static const GsMap k_map480 = { 80, 160, 240 * 32, 256 * 32, 260 * 32, 41, 512, 0, 0 };
-static const GsMap k_map480z = { 80, 160, 310 * 32, 326 * 32, 330 * 32, 23, 512, 1, 0 };
-#define Z_ROWS 480                             /* lines of the Z24 buffer */
-static const GsMap k_map480w = { 160, 240, 320 * 32, 336 * 32, 340 * 32, 21, 512, 0, 1 };
-static const GsMap k_map480s = { 80, 160, 320 * 32, 336 * 32, 340 * 32, 21, 512, 0, 0, 240 };
-static const GsMap k_map1080 = { 90, 180, 270 * 32, 286 * 32, 290 * 32, 33, 576, 0, 0 };
-static GsMap s_map AC3_HOT_INIT = { 80, 160, 240 * 32, 256 * 32, 260 * 32, 41, 512, 0, 0 };
-int g_gs_z24;                                 /* PRECISION 24-BIT Z asked for (the 480-line map gives it) */
-int g_gs_w32;                                 /* PRECISION 32-BIT asked for (likewise) */
+typedef struct { int fbp1, zbuf, stage_blk, clut_blk, texc0, slots, hmax, samples; } GsMap;   /* (samples: W's page, 0: none) */
+static const GsMap k_map480 = { 80, 160, 240 * 32, 256 * 32, 260 * 32, 41, 512, 0 };
+static const GsMap k_map480s = { 80, 160, 320 * 32, 336 * 32, 340 * 32, 21, 512, 240 };
+static const GsMap k_map1080 = { 90, 180, 270 * 32, 286 * 32, 290 * 32, 33, 576, 0 };
+static GsMap s_map AC3_HOT_INIT = { 80, 160, 240 * 32, 256 * 32, 260 * 32, 41, 512, 0 };
 #define K_DIMX GS_SET_DIMX(4, 0, 5, 1, 2, 6, 3, 7, 5, 1, 4, 0, 3, 7, 2, 6)   /* (the PS1's dither matrix, 3-bit signed) */
 int g_gs_samples;                             /* EDGE SMOOTHING: times the 3D world is drawn (0 or 1: once; 2, 4) */
-static float s_zk = 1.0f;                     /* depths x this: 256 with a Z24 buffer */
-#ifdef Z24_AS_Z16
-static inline int zpsm(void) { return s_map.z24 || s_map.w32 ? 0x0A : 2; }   /* (test builds: the Z24 map with a 16-bit Z, Z16S beside CT16S) */
-#else
-static inline int zpsm(void) { return s_map.z24 ? 1 : s_map.w32 ? 0x0A : 2; }   /* (ZBUF PSM: Z24, Z16S, Z16) */
-#endif
-/* The targets' format. The GS pairs frame and Z formats in two groups
- * (GS User's Manual 2.5.4): PSMCT16 only with PSMZ16; PSMCT16S, CT24, CT32
- * with PSMZ16S, Z24, Z32. With the Z24 buffer the targets are PSMCT16S:
- * the same 16-bit pixels and 80 pages, laid out the 32-bit way. */
-static inline int tpsm(void) { return s_map.z24 || s_map.w32 ? GS_PSM_16S : GS_PSM_16; }
-/* the format of a buffer at a target's page (PRECISION 32-BIT: W at 0 is
- * PSMCT32, F CT16S); others are CT16 */
-static inline int psm_at(int fbp)
-{
-#ifdef W32_AS_16
-    if (fbp == 0) return tpsm();   /* (test builds: W 16-bit too, the rest the same: A/B against PRECISION 32-BIT) */
-#else
-    if (fbp == 0) return s_map.w32 ? GS_PSM_32 : tpsm();
-#endif
-    return fbp == s_map.fbp1 ? tpsm() : GS_PSM_16;
-}
-/* the same as a texture of the framebuffer (fbtex): W as PSMCT24, whose
- * alpha comes from TEXA like a 16-bit one's (black: 0, else TA0) */
-static inline int tex_psm_at(int fbp) { const int p = psm_at(fbp); return p == GS_PSM_32 ? GS_PSM_24 : p; }
+/* The targets' and the Z buffer's formats: of the two groups of the GS (User's
+ * Manual 2.5.4), PSMCT16 with PSMZ16. */
+#define T_PSM GS_PSM_16
+#define Z_PSM 2
 static void vram_image_frame(void);    /* gs_vram.c: end of frame (test check) */
 static int s_fr_any;                                       /* gs_fogpal.c: rows of the terrain's palettes that stand for others */
 static int fogpal_clut(int y, uint64_t *texclut);
@@ -746,7 +703,7 @@ static void z_apply(int mode)
     if (mode == s_zmode_cur) return;
     s_zmode_cur = mode;
     ad(GS_REG_TEST_2, s_test_want | ztest_bits(mode));
-    ad(GS_REG_ZBUF_2, GS_SET_ZBUF(ZBUF_FBP, zpsm(), mode != 1));
+    ad(GS_REG_ZBUF_2, GS_SET_ZBUF(ZBUF_FBP, Z_PSM, mode != 1));
 }
 /* Primitives in the world without depths of their own (sprites, lines,
  * effect polygons: smoke, clouds, the engines' heat haze, flashes) are
@@ -802,11 +759,10 @@ static const float k_zshift[16] = { 1.0f, 1.0f / 2, 1.0f / 4, 1.0f / 8, 1.0f / 1
                                     1.0f / 512, 1.0f / 1024, 1.0f / 2048, 1.0f / 4096, 1.0f / 8192, 1.0f / 16384, 1.0f / 32768 };
 static inline uint32_t zval_sz(float sz)
 {
-    const float top = 65535.0f * s_zk;
-    if (sz <= Z_FRONT) return (uint32_t)top;
-    const float q = s_zk / sz, near = Z_A * s_zk + Z_B * q, far = Z_C * q;
+    if (sz <= Z_FRONT) return 65535;
+    const float q = 1.0f / sz, near = Z_A + Z_B * q, far = Z_C * q;
     const float z = near < far ? near : far;
-    return z >= top ? (uint32_t)top : z <= 1.0f ? 1u : (uint32_t)z;
+    return z >= 65535.0f ? 65535u : z <= 1.0f ? 1u : (uint32_t)z;
 }
 
 /* Register writes through a shadow. Drawing state is context 2's (the

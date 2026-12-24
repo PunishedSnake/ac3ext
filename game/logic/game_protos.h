@@ -283,7 +283,7 @@ u32 face_quads(u32 ot, u32 p);
 u32 face_sprites(u32 ot, u32 p);
 u32 fade_overlay(u32 ot, u32 packet, s32 level);
 void fade_reset(u32 a);
-void far_terrain(u32 position, u32 rings, s32 nearCut);
+void far_terrain(u32 position, bool on, s32 near_cut);
 double far_tile_depth(u32 position);
 void fire_gun(u32 k);
 void fire_missile(u32 fn, u32 racks, u32 reload, u32 snd, u32 cue, u32 frame, u32 mount_at, u32 which);

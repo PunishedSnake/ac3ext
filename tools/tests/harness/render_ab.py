@@ -21,7 +21,7 @@ LEGACY = "texcache terrain_variety mipmaps terrain_draw far_detail".split()
 def settings(scene, distance, batch=None, native=None, *, mips=None, sky=0, recovery=None, mission=None, cache=None):
     cfg = dict(line.split("=", 1) for line in (HERE/"user.cfg").read_text().splitlines()
                if "=" in line and not line.startswith("#"))
-    cfg.update(language="0", language_menu="0", view_distance={"4x":"1", "8x":"2", "16x":"3"}[distance])
+    cfg.update(language="0", language_menu="0", view_distance=str(int(distance == "extended")))
     if batch is not None:
         cfg.update(render_batch=str(batch), smooth_sky="0", texcache="0", mipmaps="1",
                    terrain_draw="1", terrain_variety="2", far_detail="1",
@@ -155,8 +155,8 @@ if __name__ == "__main__":
         p.add_argument(name, type=Path)
     p.add_argument("--scene", action="append", choices=SCENES)
     p.add_argument("--mission-id", type=int, help="internal renderer mission id from AC3LOG, both scripted builds must confirm the load")
-    p.add_argument("--distance", choices=("4x","8x","16x"), default="4x",
-                   help="enhanced scenes only. Use 8x for the handoff stress test")
+    p.add_argument("--distance", choices=("extended","normal"), default="extended",
+                   help="enhanced scenes only: VIEW DISTANCE")
     p.add_argument("--pictures", action="store_true",
                    help="targets and VRAM only: RAM differs where one side writes packets and the other records")
     p.add_argument("--native", type=int, nargs=2, metavar=("BASE", "CANDIDATE"),

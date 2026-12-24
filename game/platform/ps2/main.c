@@ -148,9 +148,9 @@ static void on_field(void)
             rt_log("disc prefetch queued/hit/late/errors %u/%u/%u/%u, worst %u us\n",
                    hw_stats.prefetch_queued, hw_stats.prefetch_hits, hw_stats.prefetch_late,
                    hw_stats.prefetch_errors, hw_stats.prefetch_max / 295);
-        rt_log("VU terrain tiles/groups %u/%u material qwords sent/reused %u/%u REF qwords %u snapshots %u W blits %u\n",
+        rt_log("VU terrain tiles/groups %u/%u material qwords sent/reused %u/%u REF qwords %u snapshots %u\n",
                hw_stats.far_tiles, hw_stats.far_groups, hw_stats.material_sent, hw_stats.material_saved,
-               hw_stats.ref_qwords, hw_stats.snapshots, hw_stats.w_blits);
+               hw_stats.ref_qwords, hw_stats.snapshots);
         rt_log("VU different vertex count joins %u\n", hw_stats.mixed_joins);
         rt_log("VU wide/local joins %u/%u unchanged tables %u detail setups/reused/neutral batches %u/%u/%u\n",
                hw_stats.wide_joins, hw_stats.local_joins, hw_stats.material_unchanged,

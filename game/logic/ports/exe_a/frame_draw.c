@@ -86,8 +86,8 @@ void world_pass(void)
         const u32 w = world();
         geom_view_at(w + 76);
         /* view distance (option): far_terrain draws the tiles past the cut */
-        const u32 rings = main ? (u32)g_view_distance : 0u;
-        const s32 cut = rings ? AC3_MIN(28673, g_terrain_far - 2048) : 28673;
+        const bool beyond = main && g_view_distance;
+        const s32 cut = beyond ? AC3_MIN(28673, g_terrain_far - 2048) : 28673;
         g_terrain_widen = 1.0f;
         g_terrain_near_cut = cut;
         extern int g_second_view;
@@ -96,7 +96,7 @@ void world_pass(void)
         g_second_view = 0;
         g_terrain_near_cut = 28673;
         if (main) WORLD_MARK(0);
-        if (rings) { ZONE(Z_FAR); far_terrain(pos, rings, cut); }
+        if (beyond) { ZONE(Z_FAR); far_terrain(pos, true, cut); }
     }
     fog_table_refresh();   /* (VIEW DISTANCE: the fog bands move out with it) */
     if (!(mem_r32(world()) & 0x100u)) terrain(view + 4, true);
@@ -194,7 +194,7 @@ void draw_passes(void)
     display_view_h(mem_r16s(mem_r32(mem_r32(G_WORLD) + 40) + 36));   /* (the projection: GROUND DETAIL's mip levels) */
 
     /* view distance (option): the haze moves out with the drawn distance */
-    g_haze_shift = g_view_distance ? g_view_distance + 1 : 0;   /* (the haze ends where the far mesh does: 4x, 8x, 16x) */
+    g_haze_shift = g_view_distance ? 2 : 0;   /* (the haze ends where the far mesh does: VIEW_REACH) */
     { ZONE(Z_EFFECTS); effects_pass(); }
     { ZONE(Z_SEGMENTS); segments_pass(); }
     BUILD_MARK(1);
