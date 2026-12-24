@@ -303,7 +303,8 @@ void player_controls(u32 e, u32 fp)
     
     GUEST_FRAME(f, 40);
     const u32 pad = mem_r32(G_SCENE) + 288;
-    if (mem_r32s(pad + 8) < 0) {
+    /* (the autopilot; also while the picture is the missile's, without its sign and sound) */
+    if (mem_r32s(pad + 8) < 0 || g_missile_cam) {
         highg_update(0);
         controls_level(e, mem_r32(K_CTL_STICK), mem_r32(K_CTL), mem_r32(K_CTL_SURF), 0);
         return;
