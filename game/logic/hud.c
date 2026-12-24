@@ -57,6 +57,8 @@
 static u32 world_of(void)
 { return mem_r32(G_WORLD); }
 
+bool g_hud_hidden;
+
 static u32 scene_of(void)
 { return mem_r32(G_SCENE); }
 
@@ -798,6 +800,7 @@ void radar_update(u32 hud)
     radar_zoom();
     radar_marks();
     if (mem_r32s(K_RADAR_RANGE) <= 0x8000) radar_missile_marks();
+    if (g_hud_hidden) return;
     radar_draw();
     const u32 sc = scene_of();
     if (!mem_r8(sc + 2394) && (mem_r32(sc + 296) & 0x8000u)) map_draw();

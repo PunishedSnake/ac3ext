@@ -57,6 +57,7 @@
 #include "gs/gs_debug.c"
 #include "gs/gs_texrep.c"
 #include "gs/gs_imgcache.c"
+#include "gs/gs_cut.c"
 #include "gs/gs_polygon.c"
 #include "gs/gs_native.c"
 #include "gs/gs_detail.c"

@@ -40,7 +40,7 @@ typedef struct { u32 ring; s32 end; s32 at[4][3]; } Trail;
 typedef struct { u32 what; s32 age, pos[3]; } Mote;     /* what: its kind and span */
 typedef struct {
     u32 frame, world, map;
-    u32 cut[7];                         /* the camera's flags, mode, subject, target, director and shots */
+    u32 cut[9];                         /* the camera's flags, mode, subject, target, director and shots, and the aircraft it leaves out (one of the port's own cameras comes or goes) */
     s32 pos[3], rel[3];
     s16 ang[3], off[3], look[3], bars[4];
     s32 speed; u32 jet; s16 nozzle[2], thrust;      /* the player's: on the dial, and his engines' flames */
@@ -86,7 +86,8 @@ static void read_pose(Pose *p)
 {
     const u32 scene = mem_r32(G_SCENE), world = mem_r32(G_WORLD), v = mem_r32(world + 40);
     p->frame = mem_r32(scene + 36); p->world = world; p->map = g_map_generation;
-    const u32 cut[7] = { mem_r32(v) & 0x13Fu, mem_r32(v + 80), mem_r32(v + 52), mem_r32(v + 192), mem_r32(K_DIRECTOR), mem_r32(v + 236), mem_r32(v + 240) };
+    const u32 cut[9] = { mem_r32(v) & 0x13Fu, mem_r32(v + 80), mem_r32(v + 52), mem_r32(v + 192), mem_r32(K_DIRECTOR), mem_r32(v + 236), mem_r32(v + 240),
+                         mem_r32(v + 196), mem_r32(v + 200) };
     memcpy(p->cut, cut, sizeof cut);
     for (u32 k = 0; k < 3; ++k) {
         p->pos[k] = mem_r32s(v + 4 + 4 * k); p->rel[k] = mem_r32s(v + 56 + 4 * k);

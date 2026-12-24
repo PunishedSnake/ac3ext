@@ -89,6 +89,16 @@ as GREATER, not GREATER OR EQUAL (`ztest_bits`): of two surfaces at one depth
 the first drawn stays. Who draws the same surfaces over themselves again adds
 one to every depth (`gsb_set_world_z(2)`).
 
+**What the GS can be given.** A vertex register holds 4096 texels with the
+window's offset (2048) in the middle, and what goes past its end comes in at
+the other side: a line to a point 600 texels left of the screen ended on the
+right. The PS1 leaves out what is wider than 1023 or higher than 511 instead.
+So nobody hands the GS a corner past its reach (`txx_far`, `txy_far`,
+gs_core.c): lines and polygons that have one are cut at the edge first
+(`gs_cut.c`), whichever path they come by. And who builds a polygon that can
+get larger than the PS1's limit near the camera (a trail) cuts it in the game's
+own list (`trail_piece`, trails_draw.c), or it is left out for that picture.
+
 **The picture on the screen.** The game's two framebuffers are the GS's two
 targets and a flip shows one of them; ask `s_hr[t].fbp`, never compute it from
 t. With FRAME RATE 60 a tick of a flight is two pictures, one in either
@@ -187,6 +197,11 @@ page's version and a hash of the palette's colours (not the palette's
 position: the fog bands copy other colours into the same place). A cache
 that cannot make or keep what it is asked for counts it (`drawn without
 levels`): a full cache must never quietly change what is drawn.
+The port's own menu pages keep the letters and corners they are drawn with in
+one page of the image, (640, 256), which the options, the simulator and its
+mission list have no use for (`logic/menu_kit.c`). A row of marks in it tells
+whether something else was loaded over it since; whoever wants another page
+for pictures of the port's puts it on record here.
 
 **VU memory and microprograms.** `vu1_tris` row 2 is (su, sv, 16, 16384):
 S and T per texel are per batch (`gsb_vu_open`), a PS1 page 1/256, a cached

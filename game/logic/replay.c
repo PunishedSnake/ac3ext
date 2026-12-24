@@ -697,9 +697,10 @@ u32 text_line(u32 ot, u32 p, u32 x, u32 y, u32 color, u32 str)
 }
 
 /* the same for a string of our own */
-u32 text_chars(u32 ot, u32 p, u32 x, u32 y, u32 color, const char *text)
+/* onto: how the letters go on what lies under them, as the pause menu's words
+ * do: 36h added (what is chosen), 56h taken away (what is not) */
+u32 text_chars_onto(u32 ot, u32 p, u32 x, u32 y, u32 color, const char *text, u32 onto)
 {
-    
     GUEST_FRAME(f, 0x18);
     const u32 tag = color | 0x76000000u;
     for (u32 c = (u8)*text++; c; c = (u8)*text++) {
@@ -717,8 +718,9 @@ u32 text_chars(u32 ot, u32 p, u32 x, u32 y, u32 color, const char *text)
         }
         x += 8;
     }
-    return pause_mode(ot, p, 0x36);
+    return pause_mode(ot, p, onto);
 }
+u32 text_chars(u32 ot, u32 p, u32 x, u32 y, u32 color, const char *text) { return text_chars_onto(ot, p, x, y, color, text, 0x36); }
 
 /* 8003545C */
 u32 replay_caption(u32 ot, u32 p)
