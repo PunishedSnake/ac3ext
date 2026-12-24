@@ -1,5 +1,57 @@
 # Handoff: taking over AC3ext development
 
+## Options, controls, Free Flight and the feature branches (Claude Opus 5.6, 24 Dec 2026)
+
+On `main`:
+
+| Commit | What | Way back |
+|---|---|---|
+| 43082e5 | FRAME RATE 60 is the default; the speed dial, radar zoom, engine flames and growing effects move in halves too | FRAME RATE 30 |
+| 540655c | the Options page in tabs (GRAPHICS, DETAILS, SOUND, CONTROL, GAME), GRAPHICS as one choice (ORIGINAL, ENHANCED, CUSTOM); MODERN beside NORMAL and EXPERT on KEY CONFIG; High-G turns with the later games' ratios; the missile camera | GRAPHICS ORIGINAL; control type NORMAL |
+| a74c99e | Free Flight as an entry of the Mission Simulator; the two unused missions in a tab of their own, playable to their debriefing | |
+| bd2c172 | the campaign's hangar shows its aircraft again: gone since 4b49efc, also in the build of 6fe59f5 | |
+
+**ENHANCED was measured, not guessed** (PCSX2, 60 pictures a second, edge
+smoothing 2X; screen refreshes missed in ten seconds, and microseconds the EE
+waited for the GS and VU1, two runs of each where two are given):
+
+| View distance, texture cache | City | Canyon | Open land |
+|---|---|---|---|
+| 4X, PAGES (ENHANCED) | 4 / 0.7M, 4 / 1.3M | 3 / 3.9M to 4.2M | 4 / 0.3M, 3 / 2.3M |
+| 4X, IMAGES | 19 / 0.4M, 9 / 0.7M | 3 / 2.9M to 3.0M | |
+| 8X, PAGES | 107 / 0, 24 / 0.2M | 3 / 2.9M to 3.1M | |
+
+A longer wait is time to spare. So PAGES is faster than IMAGES in both
+places, and 8X is a choice for who has the time: it drops pictures in the
+city. 16X was not run. PCSX2 is not a console: the order of the rows should
+hold there, the numbers will not.
+
+Each riskier idea is a branch of its own on top of `main`, so that it can be
+dropped by not merging it; `feature/all` is all of them merged, for one test.
+
+| Branch | What | Its files |
+|---|---|---|
+| `feature/simulator-paths` | the simulator's missions in a tab for each path, Ouroboros as FROM G.R. and FROM NEUCOM | mission_tabs.c, mission_names.c |
+| `feature/simulator-hangar` | its hangar with the model, the measures and the chart; versions of one aircraft under UP and DOWN | free_hangar.c |
+| `feature/special-weapons` | SELECT changes between missiles and the special weapon (MODERN) | special_weapons.c |
+| `feature/rumble` | VIBRATION EXTENDED: explosions near by, air brakes, stall, afterburner, a kill | rumble_more.c |
+| `feature/pause-menu` | OPTIONS in the pause menu | pause_pages.c |
+| `feature/photo-mode` (on `feature/pause-menu`) | PHOTO MODE | photo_mode.c, gs_photo.c |
+| `feature/replay-settings` | the Mission Replay's speed, cameras, whom it watches | replay_player.c |
+
+**Rules that came out of it.** A menu's table has no pool for polygons of its
+own: a model in a menu needs one (`runtime/src/gpu/draw_list.c`), and
+`flight_compare.py` cannot see that. A view that is not at the player's
+aircraft sets the view record's +200 to 0xFFFFFFFF: the aircraft named there
+is drawn at a fixed place in the picture. Whoever changes the view record puts
+it back before the next tick.
+
+**Known:** `flight_compare.py --between` has three pictures in some 7,000
+where one ground tile more or less is drawn with the pictures between than
+without (the same three at 6fe59f5). Eleven of 298 PCSX2 logs hold a stray
+access in ps2sdk's `_request_end` (sifrpc.c), older than this work and not
+looked into. No console has run any of this.
+
 ## The owner's test of 9b03715: five things (Claude Opus 5.6, 23 Dec 2026)
 
 | What he saw | Cause | Now |
