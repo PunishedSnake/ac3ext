@@ -1477,6 +1477,9 @@ u32  pause_rows(void);                        /* (none in the host's comparisons
 extern int g_pause_page;
 const char *pause_row_name(u32 row);
 void pause_page_open(u32 row), pause_page_step(void);
+u32  pause_word(u32 ot, u32 p, u32 x, u32 y, u32 level, const char *word), pause_line(u32 ot, u32 p, u32 x, u32 y, const char *text, bool chosen);
+u32  pause_panel(u32 ot, u32 p, u32 x, u32 y, u32 w, u32 rows, u32 at);
+u32  pause_page_draw(u32 ot, u32 p), pause_list(u32 ot, u32 p, u32 n, u32 at, const char *(*name)(u32), const char *(*value)(u32));
 void photo_open(void), photo_close(void), photo_put_back(void), photo_look(u32 v);
 bool photo_is_open(void), photo_step(u32 repeat);
 u32  photo_draw(u32 ot, u32 p);

@@ -214,20 +214,14 @@ u32 photo_draw(u32 ot, u32 p)
     else if (g_photo.saved < 0) snprintf(said, sizeof said, "NO ROOM TO SAVE A PHOTO");
     if (g_photo.told) { --g_photo.told; p = text_chars(ot, p, 160 - 4 * (u32)strlen(said), 16, 0x909090u, said); }
     if (!s_panel) return pause_mode(ot, p, 0x15);
-    GUEST_FRAME(f, 32);
-    enum { X = 8, W = 176, TOP = 52, LINE = 10 };
-    const u32 rect = FRAME_AT(f, 0x10);
+    enum { X = 8, W = 176, TOP = 48, LINE = 11 };       /* (the pause menu's rows) */
     for (u32 k = 0; k < ROWS; ++k) {
-        const u32 y = TOP + 4 + LINE * k, level = (s32)k == s_row ? 0x909090u : 0x505050u;
+        const u32 y = TOP + 6 + LINE * k;
         const char *const v = photo_value(k);
-        p = text_chars(ot, p, X + 8, y, level, photo_name(k));
-        p = text_chars(ot, p, X + W - 8 - 8 * (u32)strlen(v), y, level, v);
+        p = pause_line(ot, p, X + 8, y, photo_name(k), (s32)k == s_row);
+        p = pause_line(ot, p, X + W - 8 - 8 * (u32)strlen(v), y, v, (s32)k == s_row);
     }
-    p = text_chars(ot, p, X + 8, TOP + 8 + LINE * ROWS, 0x404040u, "O PHOTO  X BACK");
-    mem_w16(rect, X + 3); mem_w16(rect + 2, TOP + 1 + LINE * s_row); mem_w16(rect + 4, W - 6); mem_w16(rect + 6, 16);
-    p = pause_box(ot, p, rect, 1);
-    p = pause_mode(ot, p, 0x55);
-    mem_w16(rect, X); mem_w16(rect + 2, TOP - 3); mem_w16(rect + 4, W); mem_w16(rect + 6, LINE * (ROWS + 1) + 16);
-    p = pause_box(ot, p, rect, 2);
+    p = pause_line(ot, p, X + 8, TOP + 6 + LINE * ROWS, "O PHOTO   X BACK", false);
+    p = pause_panel(ot, p, X, TOP, W, ROWS + 1, (u32)s_row);
     return pause_mode(ot, p, 0x15);
 }
