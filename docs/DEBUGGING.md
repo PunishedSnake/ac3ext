@@ -66,6 +66,7 @@ is checked against it while the game runs, and reports in the log:
 | XA decoders | each sector against the old decoders | `XA decode check` | `AC3_NO_SPU_CHECK` |
 | XA resampler | the phase the run path sets against the frame loop's | `XA resampler check` | `AC3_NO_SPU_CHECK` |
 | PCM stream | each half buffer against the old frame-by-frame fill | `stream check` | (always in test builds) |
+| FRAME RATE 60 | all of the game's RAM before and after each picture between (`whole_check`, smooth.c); any line is a bug | `between check:` | FRAME RATE 30 |
 | VRAM image | the EE's image of PS1 VRAM against the GS | `vram store:` | `AC3_NO_VRAM_CHECK` |
 | Terrain page mip levels | each level made by table (`mip_down4`) against `mip_down` (gs_mip.h) | `mip check: N levels, M differ` | `AC3_NO_MIP_CHECK` |
 | Kept mip levels | every 16th reuse: level 1 remade from the page and palette as they are now, against what was made | `mip reuse check: N checked, M stale` | `AC3_NO_MIP_CHECK` |
