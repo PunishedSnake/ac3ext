@@ -73,12 +73,14 @@ static void tell(const Event *a, const Event *b)
 {
     for (uint32_t r = 0; r < 0x50; ++r) if (a->reg[r] != b->reg[r]) printf("    register %02X: %016llX, %016llX\n", r, (unsigned long long)a->reg[r], (unsigned long long)b->reg[r]);
     if (a->clut != b->clut) puts("    another palette");
+    printf("    (PRIM %03X, XYOFFSET %llX, FRAME %llX, SCISSOR %llX, XYZ %llX)\n", (unsigned)a->reg[0], (unsigned long long)a->reg[0x18 + (a->reg[0] >> 9 & 1)], (unsigned long long)a->reg[0x4C + (a->reg[0] >> 9 & 1)], (unsigned long long)a->reg[0x40 + (a->reg[0] >> 9 & 1)], (unsigned long long)a->reg[5]);
 }
 static uint64_t registers(int ctx, int textured, int blended)
 {
-    static const uint8_t k_always[] = { 0x18, 0x40, 0x47, 0x4A, 0x4C, 0x4E }, k_texture[] = { 0x06, 0x08, 0x14 };
+    static const uint8_t k_always[] = { 0x18, 0x40, 0x47, 0x4C, 0x4E }, k_texture[] = { 0x06, 0x08, 0x14 };
     uint64_t h = 1;
-    MIX(h, s_gs[0x00]); MIX(h, s_gs[0x45]);
+    MIX(h, s_gs[0x00]);
+    if (~s_gs[0x4C + ctx] >> 32) { MIX(h, s_gs[0x45]); MIX(h, s_gs[0x4A + ctx]); }      /* (dithering, the mask bit: not where the colour is masked off, as the depths' clear) */
     for (unsigned i = 0; i < sizeof k_always; ++i) MIX(h, s_gs[k_always[i] + ctx]);
     if (blended) { MIX(h, s_gs[0x42 + ctx]); MIX(h, s_gs[0x46]); MIX(h, s_gs[0x49]); }
     if (textured) {
@@ -158,7 +160,7 @@ static void vif_run(void)
     else if (cmd == 0x50 || cmd == 0x51) for (uint32_t i = 0; i < s_vif.need; i += 4) gif_qword((const uint64_t *)(const void *)&s_vif.data[i]);
     else if (cmd == 0x01) { s_vif.cl = code & 255; s_vif.wl = code >> 8 & 255; }
     else if (cmd == 0x14 || cmd == 0x15 || cmd == 0x17) {
-        uint64_t h = registers(1, (code & 0xFFFF) != 1024, 1);      /* (1024: the far mesh, which has no texture) */
+        uint64_t h = registers(1, (code & 0xFFFF) != 1024 && (code & 0xFFFF) != 1152, 1);      /* (the far mesh and the far land have no texture) */
         MIX(h, code);
         for (uint32_t i = 0; i < 1024; ++i)
             if (s_vu_stamp[i] == s_vu_now) { MIX(h, *(uint64_t *)&s_vumem[i][0]); MIX(h, *(uint64_t *)&s_vumem[i][2]); }

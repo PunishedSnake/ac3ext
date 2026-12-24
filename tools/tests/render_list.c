@@ -80,7 +80,7 @@ static u32 colour(void) { return ++s_id & 0xFFFFFF; }
 
 /* ---- the model: an entry is a list of things, the last linked first ---- */
 enum { M_EVENTS = 1, M_TABLE, M_POLY };
-typedef struct Thing { int kind, n; u32 ev[80]; struct Table *table; struct Thing *older; } Thing;
+typedef struct Thing { int kind, n; u32 ev[80], from[80]; struct Table *table; struct Thing *older; } Thing;
 typedef struct Table { u32 addr, n; Thing **entry, **first; struct Table *next; } Table;   /* (first: polygons that found the entry empty) */
 static Table *s_tables;
 static Thing *thing(u32 node, int kind)
@@ -114,6 +114,7 @@ static void expect(const Table *t)
     }
 }
 
+static uint32_t copied(u32 x, u32 y) { return 0x6000000u | ((x ^ y * 3 ^ 320 * 5 ^ 256 * 7) & 0xFFFF); }
 static Thing *link_records(u32 node)
 {
     Thing *a = thing(node, M_EVENTS);
@@ -131,7 +132,8 @@ static Thing *link_records(u32 node)
         case 5: {
             const u32 x = rnd(200), y = rnd(200);
             dr_state(0xE1000200u | rnd(2)); dr_copy(x | y << 16, 0x01000140u, 0x00100010u);
-            a->ev[a->n++] = 0x6000000u | ((x ^ y * 3 ^ 320 * 5 ^ 256 * 7) & 0xFFFF);
+            a->from[a->n] = x | y << 16;
+            a->ev[a->n++] = copied(x, y);
             break; }
         }
     }
@@ -171,11 +173,13 @@ static void picture(uint32_t seed, u32 buffer, int aircraft, int ops, int tick, 
     display_hud_hint(ot & 0xFFFFFF, 0, 0, 320, 240, 0x10000);
     if (again) {
         const u32 from = buffer ? WORLD0 : WORLD1, screen_from = buffer ? SCREEN0 : SCREEN1;
-        display_tick_again((const uint32_t[2]){ from, screen_from }, (const uint32_t[2]){ ot, SCREEN });
+        display_tick_again((const uint32_t[2]){ from, screen_from }, (const uint32_t[2]){ ot, SCREEN }, buffer ? 256 : -256);
         for (u32 i = 0; i < s_ticks; ++i) {
             const u32 node = s_tick[i].node;
             Thing *a = thing(node - from < 4 * 4096 ? ot + (node - from) : SCREEN + (node - screen_from), M_EVENTS);
             a->n = s_tick[i].made->n; memcpy(a->ev, s_tick[i].made->ev, sizeof a->ev);
+            for (int k = 0; k < a->n; ++k)                             /* (a place in the picture: the same in the other buffer) */
+                if (a->ev[k] >> 24 == 6) { const u32 at = s_tick[i].made->from[k]; a->ev[k] = copied(at & 0xFFFF, (at >> 16) + 256); }
             ++s_again;
         }
     } else {
@@ -381,6 +385,34 @@ static void images(void)
     s_drop = 0;
 }
 
+/* A letterbox: the tick sets the area drawn into, a place in the buffer. */
+static void letterbox(void)
+{
+    for (u32 buffer = 0; buffer < 2; ++buffer) {
+        const u32 y = 256 * buffer, z = 256 - y;
+        gpu_vblank();
+        display_picture_begin();
+        draw_table_open(SCREEN0, 8);
+        const u32 run = gr_pos();
+        dr_state(0xE3000000u | (y + 32) << 10 | 5); dr_state(0xE4000000u | (y + 191) << 10 | 319); dr_state(0xE5000000u | (y + 120) << 11 | 160);
+        dr_copy(7 | (y + 9) << 16, 300 | (y + 239) << 16, 0x00100010u);
+        dr_copy((y + 240) << 16, 320 | 100 << 16, 0x00100010u);        /* (the rows below the picture, the texture area: not the picture's) */
+        dr_rect(0x60000000u, 0x20002, 0x100010);
+        dr_link(SCREEN0, run, 0);
+        display_tick_noted();
+        s_drop = 1; gpu_draw_table(SCREEN0 + 28); s_drop = 0;
+        display_picture_begin();
+        draw_table_open(SCREEN1, 8);
+        display_tick_again((const uint32_t[2]){ WORLD0, SCREEN0 }, (const uint32_t[2]){ WORLD0, SCREEN1 }, buffer ? -256 : 256);
+        assert(gr_at(run)->state.value == ((z + 32) << 10 | 5) && gr_at(run + 1)->state.value == ((z + 191) << 10 | 319));
+        assert(gr_at(run + 2)->state.value == ((z + 120) << 11 | 160));
+        assert(gr_at(run + 3)->transfer.source == (7 | (z + 9) << 16) && gr_at(run + 3)->transfer.dest == (300 | (z + 239) << 16));
+        assert(gr_at(run + 4)->transfer.source == (y + 240) << 16 && gr_at(run + 4)->transfer.dest == (320 | 100 << 16));
+        assert(gr_at(run + 5)->rect.xy == 0x20002);
+        s_drop = 1; gpu_draw_table(SCREEN1 + 28); s_drop = 0;
+    }
+}
+
 int main(void)
 {
     s_rs = (RasterState){ .clip_x1 = 1023, .clip_y1 = 511 };
@@ -389,6 +421,7 @@ int main(void)
     states();
     outside();
     images();
+    letterbox();
     puts("front end: limits, drawing state, packets and images as they should be");
     return 0;
 }

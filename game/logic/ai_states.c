@@ -1293,8 +1293,8 @@ u32 ai_speed(u32 i)
             s = mem_r32s(a + 136);
             d = -s;
         }
-        if (s >= 16385) d *= 8;
-        return base + d;
+        if (s >= 16385) d = (s32)((u32)d << 3);
+        return (s32)((u32)base + (u32)d);
     }
     switch (mem_r8(a + 97)) {
     case 0: want = mem_r32s(fp + 4); break;

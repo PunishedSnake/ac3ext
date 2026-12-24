@@ -236,14 +236,30 @@ int display_link_table(uint32_t node, uint32_t addr)
  * tick: what has been linked so far is that. Then, in the tick's second
  * picture just begun: the same records linked again (they still lie at the
  * start, nothing has been written yet), the nodes of the tables at from[] now
- * at to[]. */
+ * at to[]. The tick made them for the other buffer: what names a place in it
+ * rather than on the screen (the area drawn into, a letterbox's; images) moves
+ * down by `lines`. The 16 lines below either picture are the game's own. */
 void display_tick_noted(void) { s_dl.early.open = 0; s_dl.early.recs = s_gr_pos; s_dl.early.words = s_grw_pos; }
-void display_tick_again(const uint32_t from[2], const uint32_t to[2])
+static uint32_t other_buffer(uint32_t at, int lines)
+{
+    const uint32_t x = at & 0x3FF, y = at >> 16 & 0x1FF;
+    return x < 320 && (y & 255) < 240 ? (at & 0xFFFF) | ((y + (uint32_t)lines) & 0x1FF) << 16 : at;
+}
+void display_tick_again(const uint32_t from[2], const uint32_t to[2], int lines)
 {
     const struct EarlyLinks *was = &s_dl.last;
     if (s_gr_pos || !was->recs) return;
     s_gr_pos = was->recs; s_grw_pos = was->words;
     s_dl.early.open = 0;
+    for (uint32_t i = 0; i < was->recs; ++i) {
+        GsRec *r = gr_at(i);
+        uint32_t *v = &r->state.value;
+        if (r->kind == GR_COPY) { r->transfer.source = other_buffer(r->transfer.source, lines); r->transfer.dest = other_buffer(r->transfer.dest, lines); }
+        else if (r->kind == GR_FILL || r->kind == GR_UPLOAD) r->transfer.dest = other_buffer(r->transfer.dest, lines);
+        else if (r->kind != GR_STATE) continue;
+        else if (r->state.reg == GS_DRAW_MIN || r->state.reg == GS_DRAW_MAX) *v = (*v & ~0xFFC00u) | ((*v + ((uint32_t)lines << 10)) & 0xFFC00u);
+        else if (r->state.reg == GS_DRAW_OFFSET) *v = (*v & ~0x3FF800u) | ((*v + ((uint32_t)lines << 11)) & 0x3FF800u);
+    }
     for (uint32_t i = 0; i < was->n; ++i) {
         const uint32_t node = was->link[i].node & 0xFFFFFF, world = node - (from[0] & 0xFFFFFF);
         const uint32_t at = world < 4 * DL_WORLD ? to[0] + world : to[1] + (node - (from[1] & 0xFFFFFF));

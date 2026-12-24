@@ -20,6 +20,7 @@ the mission: test builds stop on it now).
 **How it was checked:** `flight_passes.py` (the passes draw the same, by all
 that each thing drawn depends on), `flight_compare.py --between`, routes in
 PCSX2 with 30 and with 60 (the game's RAM the same to a few bytes of stack),
+in every phase of a flight: the opening, a cutscene, the crash, the replay,
 the simulator's page with a restart. The build's profile
 and the order of functions are new (13,200 to 7,800 code misses a picture in
 the city, 9,600 to 5,500 in the canyon). **No console has run any of it.** Look at

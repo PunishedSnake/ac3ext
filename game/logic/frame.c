@@ -228,7 +228,8 @@ static void flight_between(u32 fn)
     picture_between();
     display_flip_buffers();
     flight_picture_open();
-    display_tick_again(from, (const uint32_t[2]){ mem_r32(mem_r32(G_WORLD) + 16), mem_r32(mem_r32(G_SCENE) + 12) });
+    display_tick_again(from, (const uint32_t[2]){ mem_r32(mem_r32(G_WORLD) + 16), mem_r32(mem_r32(G_SCENE) + 12) },
+                       mem_r32(mem_r32(G_SCENE) + 4) ? 256 : -256);
 }
 
 u32 flight_phase_frame(u32 fn)

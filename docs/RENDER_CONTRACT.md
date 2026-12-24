@@ -98,11 +98,15 @@ back and opens the tick's own picture. So the draw passes run twice a tick,
 once with other values:
 
 - what a draw pass writes to the game's RAM lies in one of the regions
-  `smooth.c` keeps, or the second run finds it changed;
+  `smooth.c` keeps, or the second run finds it changed. The same goes for
+  what the tick asks for once and a pass takes back when it has drawn it
+  (the sky's word at 1480 of the effects);
 - a cache of the renderer's or of the passes' is keyed by what it holds,
   not by the tick;
 - what a tick draws itself, before the passes, is linked into both pictures
-  (`display_tick_noted`, `display_tick_again`); what it draws after them
+  (`display_tick_noted`, `display_tick_again`). Its records may name lines
+  of the buffer it was meant for (a cutscene's bars: draw area, copies,
+  fills), so they move by 256 lines with it. What it draws after the passes
   leaves the next tick without a picture between (`g_tail_drew`).
 
 `flight_compare.py --between` tests all three: game RAM and the ticks' own

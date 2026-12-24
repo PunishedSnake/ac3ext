@@ -255,8 +255,8 @@ static void put_between(const Pose *a, const Pose *b)
 static const struct { u32 at, size; } k_keep[] = {
     { 0x800BCF80u, 0x100 }, { 0x800BF2C0u, 0x9C0 }, { 0x800C0400u, 0x40 }, { 0x800C57C0u, 0x2440 }, { 0x800CBF40u, 0x40 },
 };
-enum { KEEP_FIXED = 0x100 + 0x9C0 + 0x40 + 0x2440 + 0x40, HEAP_MAX = 0x18000, WEAPON_CURSOR = 0x3500, WEAPON_CURSOR_SIZE = 0x100 };
-static u8 s_keep[KEEP_FIXED + HEAP_MAX + WEAPON_CURSOR_SIZE] __attribute__((aligned(64)));
+enum { KEEP_FIXED = 0x100 + 0x9C0 + 0x40 + 0x2440 + 0x40, HEAP_MAX = 0x18000, WEAPON_CURSOR = 0x3500, WEAPON_CURSOR_SIZE = 0x100, FX_FLAGS = 1480 };
+static u8 s_keep[KEEP_FIXED + HEAP_MAX + WEAPON_CURSOR_SIZE + 4] __attribute__((aligned(64)));
 static u8 s_keep_scratch[1024] __attribute__((aligned(64)));
 static struct ac3_state s_keep_ac3;
 static Geom s_keep_geom;
@@ -282,7 +282,8 @@ static void keep(int back)
     u8 *at = s_keep;
     for (u32 i = 0; i < AC3_COUNT(k_keep); ++i) at = keep_one(at, k_keep[i].at, k_keep[i].size, back);
     at = keep_one(at, s_heap, s_heap_size, back);
-    keep_one(at, s_cursor, WEAPON_CURSOR_SIZE, back);
+    at = keep_one(at, s_cursor, WEAPON_CURSOR_SIZE, back);
+    keep_one(at, mem_r32(K_FX) + FX_FLAGS, 4, back);      /* (what the tick asks of the sky, which takes it back once drawn) */
     if (back) { memcpy(g_mem_scratch, s_keep_scratch, sizeof s_keep_scratch); g_ac3 = s_keep_ac3; geom = s_keep_geom; }
     else { memcpy(s_keep_scratch, g_mem_scratch, sizeof s_keep_scratch); s_keep_ac3 = g_ac3; s_keep_geom = geom; }
 }
