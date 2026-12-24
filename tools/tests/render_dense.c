@@ -43,7 +43,7 @@ const u16 *far_grid_index(void) { return NULL; }
 const u8 *far_grid_models(void) { return map_models; }
 static int dirty, retired;
 u32 read_geom_screen(void) { return 256; }
-int g_terrain_fade; s32 g_terrain_near_cut = 28673;
+int g_widescreen, g_terrain_fade; s32 g_terrain_near_cut = 28673;
 void display_retire_geometry(void) { ++retired; }
 void display_begin_world(u32 ot, u32 buf) { assert(buf < 2 && ot == 0x1000 + buf * 0x4000); }
 void display_far_written(void) { ++dirty; }
@@ -788,13 +788,19 @@ int main(void)
 {
     setting_values();
     settings_defaults();
-    assert(g_setting[SET_RENDER_BATCH] == 127 && !g_setting[SET_SMOOTH_SKY]);
-    assert(!g_setting[SET_TEXCACHE]);
+    assert(g_setting[SET_RENDER_BATCH] == 127 && settings_graphics() == GRAPHICS_ENHANCED);
+    settings_graphics_set(GRAPHICS_ORIGINAL);
+    assert(settings_graphics() == GRAPHICS_ORIGINAL && !g_setting[SET_SMOOTH_SKY] && !g_setting[SET_VIEW_DISTANCE] && g_setting[SET_DITHER]);
+    assert(g_setting[SET_RENDER_BATCH] == 127 && g_setting[SET_FRAME_RATE] == k_settings[SET_FRAME_RATE].def);       /* (none of its business) */
+    settings_set(SET_SMOOTH_SKY, 1);
+    assert(settings_graphics() == GRAPHICS_CUSTOM);
+    settings_graphics_set(GRAPHICS_ENHANCED);
+    for (int i = 0; i < SETTING_COUNT; ++i) assert(g_setting[i] == k_settings[i].def);
     assert(settings_parse_line("render_batch=0") && !g_setting[SET_RENDER_BATCH]);
-    assert(settings_parse_line("smooth_sky=1") && g_setting[SET_SMOOTH_SKY]);
+    assert(settings_parse_line("smooth_sky=0") && !g_setting[SET_SMOOTH_SKY]);
     char cfg[1024];
     assert(settings_format(cfg, sizeof cfg) < sizeof cfg - 1);
-    assert(strstr(cfg, "render_batch=0\n") && strstr(cfg, "smooth_sky=1\n"));
+    assert(strstr(cfg, "render_batch=0\n") && strstr(cfg, "smooth_sky=0\n"));
     settings_defaults();
     const int base = dense_patch(0);
     const int wide = dense_patch(1);
@@ -825,11 +831,11 @@ int main(void)
     }
     for (unsigned held = 0; held < 16; ++held) {
         const unsigned actions = held << 27;
-        assert(mapped_throttle_chord(actions) == ((held & 3) == 3));
+        assert((mapped_throttle_pedals(actions) == (PEDAL_BRAKE | PEDAL_THROTTLE)) == ((held & 3) == 3));
         assert((rudder_autopilot(actions, 1) >> 31) == ((held & 12) == 12));
     }
-    assert(throttle_chord(128, 128));
-    assert(!throttle_chord(255, 127) && !throttle_chord(127, 255));
+    assert(throttle_pedals(128, 128) == (PEDAL_BRAKE | PEDAL_THROTTLE));
+    assert(throttle_pedals(255, 127) == PEDAL_THROTTLE && throttle_pedals(127, 255) == PEDAL_BRAKE);
     assert(rudder_autopilot(0x60000001u, 1) == 0x80000001u);
     assert(rudder_autopilot(0x20000000u, 1) == 0x20000000u);
     assert(rudder_autopilot(0x60000000u, 0) == 0x60000000u);
@@ -851,22 +857,21 @@ int main(void)
     assert(highg_pitch_rate(-80, 9216) == -80);
     assert(highg_pitch_rate(0, 9216) == 0);
     assert(highg_pitch_rate(20000, 9216) == 32767);
-    assert(!highg_step(&ticks, 0, 1, 4096, 0));
-    assert(!highg_step(&ticks, 1, 1, 1023, 0));
-    assert(!highg_step(&ticks, 1, 1, -4096, 0));
-    assert(!highg_step(&ticks, 1, 1, 4096, 1));
-    for (int j = 0; j < 45; ++j) assert(highg_step(&ticks, 1, 1, 4096, 0) == 9216);
-    int prior_gain = 9216;
-    for (int j = 0; j < 15; ++j) {
-        int gain = highg_step(&ticks, 1, 1, 4096, 0);
-        assert(gain == 9216 - (j + 1) * 320);
-        assert(highg_pitch_rate(256, gain) == 576 - (j + 1) * 20);
-        assert(gain < prior_gain && gain > 4096);
-        prior_gain = gain;
-    }
-    assert(ticks == 60 && !highg_step(&ticks, 1, 1, 4096, 0));
-    assert(!highg_step(&ticks, 1, 0, 4096, 0) && !ticks);
-    for (int j = 0; j < 180; ++j) assert(highg_step(&ticks, 2, 1, 4096, 0) == 9216);
+    enum { BOTH = PEDAL_BRAKE | PEDAL_THROTTLE, G = 5571 };
+    assert(throttle_pedals(128, 127) == PEDAL_THROTTLE && throttle_pedals(255, 128) == BOTH && mapped_throttle_pedals(0x18000000u) == BOTH);
+    assert(!highg_step(&ticks, HIGH_G_OFF, BOTH, 4096, 0, G));
+    assert(!highg_step(&ticks, HIGH_G_TYPE_A, BOTH, 1023, 0, G));
+    assert(!highg_step(&ticks, HIGH_G_TYPE_A, BOTH, -4096, 0, G));
+    assert(!highg_step(&ticks, HIGH_G_TYPE_A, PEDAL_BRAKE, 4096, 0, G));
+    assert(!highg_step(&ticks, HIGH_G_TYPE_B, PEDAL_THROTTLE, 4096, 0, G));
+    assert(!highg_step(&ticks, HIGH_G_TYPE_A, BOTH, 4096, 1, G) && !ticks);     /* (too slow to begin) */
+    assert(highg_step(&ticks, HIGH_G_TYPE_A, BOTH, 4096, 0, G) == 4096 + 1475 / 3);
+    assert(highg_step(&ticks, HIGH_G_TYPE_A, BOTH, 4096, 0, G) == 4096 + 2 * 1475 / 3);
+    for (int j = 0; j < 100000; ++j) assert(highg_step(&ticks, HIGH_G_TYPE_A, BOTH, 4096, 0, G) == G);     /* (no clock) */
+    assert(!highg_step(&ticks, HIGH_G_TYPE_A, BOTH, 4096, 1, G));               /* the speed is gone */
+    assert(!highg_step(&ticks, HIGH_G_TYPE_A, BOTH, 4096, 0, G));               /* not again before the buttons were let go */
+    assert(!highg_step(&ticks, HIGH_G_TYPE_A, PEDAL_THROTTLE, 4096, 0, G) && !ticks);
+    assert(highg_step(&ticks, HIGH_G_TYPE_B, PEDAL_BRAKE, 4096, 0, G) > 4096);
     mem_w32(0x10000, 166);
     assert(!model_count(0x10000));
     mem_w32(0x10000, 0);

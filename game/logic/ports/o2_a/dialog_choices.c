@@ -39,7 +39,7 @@ void o2_dialog_first_choice_apply(void)
     current = dialog();
     if (mem_r8(current + 4) == 2) mem_w8(current, 5);
     current = dialog();
-    if (mem_r8(current + 4) == 3 && saves_options_only()) mem_w8(current, K_ENGINE_PAGE + SETTING_PAGES);
+    if (mem_r8(current + 4) == 3 && saves_options_only()) mem_w8(current, K_ENGINE_PAGE + ENGINE_SAVED);
     else if (mem_r8(current + 4) == 3) {
         mem_w16(mem_r32(K_MENU) + 134, 0); mem_w8(current, 6);
         o2_group_set(2, 0); o2_group_set(0, 0x8000); o2_entry_enter(0, 15);

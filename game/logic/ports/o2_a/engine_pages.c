@@ -3,15 +3,18 @@
  * Data Swallow options dialog.
  *
  * The options dialog (module 2's front end, 800D2568 and friends) gets two
- * more buttons under its own six when g_settings_menu is set: DISPLAY and
+ * more buttons under its own six when g_settings_menu is set: GRAPHICS and
  * EXTRAS (o2x_options_buttons, drawn by the dialog's input routine). Choosing
- * one sets the dialog's page byte to K_ENGINE_PAGE + page; the parent dialog
+ * one sets the dialog's page byte to K_ENGINE_PAGE + which; the parent dialog
  * tick then runs o2x_page_tick instead of the game's own page routine.
  *
- * A page lists the rows of k_settings (logic/settings.c) that belong to it:
- * up/down picks a row, left/right (or confirm) changes its value, which
+ * Both open the same page of tabs, at GRAPHICS or at SOUND; L1 and R1 change
+ * the tab. A tab lists the rows of k_settings (logic/settings.c) that belong
+ * to it: up/down picks a row, left/right (or confirm) changes its value, which
  * takes effect at once; back returns to the dialog and saves AC3EXT.CFG if
- * anything changed.
+ * anything changed. GRAPHICS has a row that is no setting: ORIGINAL or
+ * ENHANCED sets every row of DETAILS, and CUSTOM is what it says once one of
+ * those was changed.
  *
  * One page more is SAVE in the Mission Simulator (dialog_choices.c): opened, it
  * has saved the options, the game's own among them, into AC3EXT.CFG
@@ -44,6 +47,8 @@
 #define PAD_RIGHT  0x08u
 #define PAD_OK     0x10u
 #define PAD_BACK   0x20u
+#define PAD_L1     0x100u
+#define PAD_R1     0x200u
 
 /* font state fields (K_TEXT) */
 #define T_QUAD_CURSOR    0x5DC0      /* next glyph quad in the text packet buffer */
@@ -95,8 +100,11 @@ void o2x_box(s32 x, s32 y, s32 w, s32 h, u32 border, u32 fill)
     o2x_rect(x, y + 4, w, h - 8, border);
 }
 
+/* the font has the stroke and the dash where ASCII has ? and ; */
+static char glyph_of(char c) { return c == '/' ? '?' : c == '-' ? ';' : c; }
 static s32 glyph_advance(u32 t, char c)
 {
+    c = glyph_of(c);
     const bool variable = mem_r8(t + T_VARIABLE_WIDTH) != 0;
     if (c == ' ') return variable ? mem_r8(t + T_SPACE) : mem_r8(t + T_WIDTH) + 1;
     const u32 glyph = ((u8)c - mem_r8(t + T_FIRST_GLYPH)) & 255u;
@@ -118,7 +126,8 @@ void o2x_text(s32 x, s32 y, const char *s, u32 rgb, u32 font, s32 scale)
     o2_text_font(font);
     o2_text_semi(-1);
     /* the font's colour is a modulation: 80h is the glyph's own colour */
-    o2_text_rgb(((rgb >> 16) & 0xFFu) / 2 + 0x40, ((rgb >> 8) & 0xFFu) / 2 + 0x40, (rgb & 0xFFu) / 2 + 0x40);
+    if (rgb == O2X_BLACK) o2_text_rgb(0, 0, 0);
+    else o2_text_rgb(((rgb >> 16) & 0xFFu) / 2 + 0x40, ((rgb >> 8) & 0xFFu) / 2 + 0x40, (rgb & 0xFFu) / 2 + 0x40);
     o2_text_at((u32)x & 0xFFFFu, (u32)y & 0xFFFFu);
     const u32 t = mem_r32(K_TEXT);
     const u32 end = t + TEXT_BUFFER * (mem_r32(scene() + 4) & 1u) + TEXT_BUFFER;
@@ -130,7 +139,7 @@ void o2x_text(s32 x, s32 y, const char *s, u32 rgb, u32 font, s32 scale)
         }
         const u32 quad = mem_r32(t + T_QUAD_CURSOR);
         if (quad + 40 > end) break;                                /* text buffer full */
-        o2_text_glyph((u8)*s);
+        o2_text_glyph((u8)glyph_of(*s));
         if (scale > 1) {
             const s32 x0 = mem_r16s(quad + 8), y0 = mem_r16s(quad + 10);
             const s32 x1 = x0 + scale * (mem_r16s(quad + 16) - x0 + 1) - 1;
@@ -144,17 +153,43 @@ void o2x_text(s32 x, s32 y, const char *s, u32 rgb, u32 font, s32 scale)
     }
 }
 
+/* Black letters like those of the game's pictures, for labels among them: five
+ * rows of dots, each dot wide and 2 * dot lines high. The width comes back. */
+s32 o2x_letters(u32 table, s32 x, s32 y, const char *word, s32 dot)
+{
+    static const struct { char c; u8 width, row[5]; } k_letter[] = {
+        { 'D', 4, { 14, 9, 9, 9, 14 } }, { 'E', 3, { 7, 4, 6, 4, 7 } }, { 'F', 3, { 7, 4, 6, 4, 4 } },
+        { 'G', 3, { 7, 4, 5, 5, 7 } }, { 'H', 3, { 5, 5, 7, 5, 5 } }, { 'I', 3, { 7, 2, 2, 2, 7 } },
+        { 'L', 3, { 4, 4, 4, 4, 7 } }, { 'M', 5, { 17, 27, 21, 17, 17 } }, { 'N', 4, { 9, 13, 11, 9, 9 } },
+        { 'O', 4, { 6, 9, 9, 9, 6 } }, { 'R', 3, { 6, 5, 6, 5, 5 } }, { 'T', 3, { 7, 2, 2, 2, 2 } },
+    };
+    const s32 from = x;
+    for (; *word; ++word) {
+        u32 k = 0;
+        while (k < AC3_COUNT(k_letter) && k_letter[k].c != *word) ++k;
+        if (k == AC3_COUNT(k_letter)) { x += 4 * dot; continue; }           /* (a space) */
+        const s32 width = k_letter[k].width;
+        for (s32 row = 0; table && row < 5; ++row)
+            for (s32 at = 0, n; at < width; at += n + 1) {
+                for (n = 0; at + n < width && ((k_letter[k].row[row] >> (width - 1 - at - n)) & 1); ++n) {}
+                if (n) put_box(table, 0x60000000u, dr_pt((u32)(x + at * dot), (u32)(y + 2 * dot * row)), dr_pt((u32)(n * dot), (u32)(2 * dot)));
+            }
+        x += (width + 1) * dot;
+    }
+    return x - from - dot;
+}
+
 /* ---- the two buttons under the dialog's own choices --------------------- */
 
-static const char *const k_page_title[SETTING_PAGES] = { "DISPLAY", "EXTRAS" };
+static const char *const k_button[ENGINE_BUTTONS] = { "GRAPHICS", "EXTRAS" };
 
 void o2x_options_buttons(void)
 {
     const u32 choice = mem_r8(dialog() + 4);
-    for (u32 page = 0; page < SETTING_PAGES; page++) {
+    for (u32 page = 0; page < ENGINE_BUTTONS; page++) {
         const s32 x = 233, y = page == 0 ? 218 : 303, w = 78, h = 72;
         const bool on = choice == 6 + page;
-        const char *label = k_page_title[page];
+        const char *label = k_button[page];
         o2x_text(x + (w - o2x_text_width(label, FONT_SMALL)) / 2, y + (h - 10) / 2, label, on ? C_ORANGE : C_WHITE,
                  FONT_SMALL, 1);
         o2x_box(x, y, w, h, on ? C_ORANGE : C_GREY, C_BLACK);
@@ -165,13 +200,29 @@ void o2x_options_buttons(void)
 
 /* ---- a settings page ---------------------------------------------------- */
 
+static const char *const k_tab[SETTING_PAGES] = { "GRAPHICS", "DETAILS", "SOUND", "CONTROL", "GAME" };
+static const char *const k_graphics[] = { "ORIGINAL", "ENHANCED", "CUSTOM" };
+enum { ROW_GRAPHICS = 255 };            /* the preset's row */
+static u32 s_tab;
+
 static u32 page_rows(u32 page, u8 *rows)
 {
+    /* as they are shown */
+    static const u8 k_order[] = {
+        SET_FRAME_RATE, SET_WIDESCREEN, SET_HUD_WIDTH, SET_OUTPUT, SET_SCANLINES,
+        SET_HIRES, SET_EDGE_SMOOTHING, SET_VIEW_DISTANCE, SET_FAR_DETAIL, SET_TERRAIN_FADE, SET_TERRAIN_VARIETY, SET_GROUND_DETAIL,
+        SET_MODEL_DETAIL, SET_FILTER, SET_MIPMAPS, SET_SMOOTH_SKY, SET_DITHER, SET_PRECISION, SET_BLOOM, SET_LIGHT_SHAFTS, SET_MOTION_BLUR,
+        SET_TEXCACHE, SET_SOUNDTRACK, SET_MENU_MUSIC, SET_HIGH_G, SET_MISSILE_CAM, SET_AUTOLEVEL, SET_PRESSURE, SET_STICK, SET_RUMBLE,
+        SET_FIXES, SET_LANGUAGE_MENU,
+    };
     u32 n = 0;
-    for (u32 i = 0; i < SETTING_COUNT; i++)
-        if (k_settings[i].page == page) rows[n++] = (u8)i;
+    if (page == PAGE_GRAPHICS) rows[n++] = ROW_GRAPHICS;
+    for (u32 i = 0; i < sizeof k_order; i++)
+        if (k_settings[k_order[i]].page == page) rows[n++] = k_order[i];
     return n;
 }
+static const char *row_name(u32 row) { return row == ROW_GRAPHICS ? "GRAPHICS" : k_settings[row].name; }
+static const char *row_value(u32 row) { return row == ROW_GRAPHICS ? k_graphics[settings_graphics()] : settings_label((int)row); }
 
 /* back to the dialog's first page */
 static void page_leave(void)
@@ -184,7 +235,7 @@ static void page_leave(void)
     mem_w32(scene() + K_PRESSED, 0);
 }
 
-/* Input: returns 1 when the page closed. */
+/* Input: returns 1 when the page closed, 2 when another tab opened. */
 static int page_input(u8 *rows, u32 n)
 {
     const u32 sc = scene();
@@ -192,9 +243,15 @@ static int page_input(u8 *rows, u32 n)
     if (repeat & PAD_DOWN) { g_o2x_cursor = (g_o2x_cursor + 1) % n; sound_play(SND_MOVE); }
     if (repeat & PAD_UP) { g_o2x_cursor = (g_o2x_cursor + n - 1) % n; sound_play(SND_MOVE); }
 
-    const int id = rows[g_o2x_cursor], count = k_settings[id].count, value = g_setting[id];
+    const int id = rows[g_o2x_cursor];
     const bool forward = (repeat & PAD_RIGHT) || ((pressed & PAD_OK) && !(held & 0x2F));
-    if (forward || (repeat & PAD_LEFT)) {
+    if (id == ROW_GRAPHICS) {
+        if (forward || (repeat & PAD_LEFT)) {
+            settings_graphics_set(settings_graphics() == GRAPHICS_ENHANCED ? GRAPHICS_ORIGINAL : GRAPHICS_ENHANCED);
+            sound_play(SND_CHANGE);
+        }
+    } else if (forward || (repeat & PAD_LEFT)) {
+        const int count = (int)k_settings[id].count, value = g_setting[id];
         int next = value;
         if (count == 2) next ^= 1;                                 /* switches toggle either way */
         else if (forward) next = value + 1 < count ? value + 1 : value;
@@ -203,6 +260,12 @@ static int page_input(u8 *rows, u32 n)
             settings_set(id, next);
             sound_play(SND_CHANGE);
         }
+    }
+    if (pressed & (PAD_L1 | PAD_R1)) {
+        s_tab = (s_tab + ((pressed & PAD_R1) ? 1 : SETTING_PAGES - 1)) % SETTING_PAGES;
+        g_o2x_cursor = g_o2x_scroll = 0;
+        sound_play(SND_MOVE);
+        return 2;
     }
     if ((pressed & PAD_BACK) && !(held & 0x5F)) {
         settings_commit();
@@ -214,12 +277,29 @@ static int page_input(u8 *rows, u32 n)
 
 enum { FRAME_LEFT = 14, FRAME_TOP = 214, FRAME_WIDTH = 298, FRAME_HEIGHT = 166 };
 
-static void page_title(const char *title)
+void o2x_page_title(const char *title)
 {
     o2x_text(FRAME_LEFT + 12, FRAME_TOP + 6, title, C_ORANGE, FONT_SMALL, 2);
     o2x_text(FRAME_LEFT + FRAME_WIDTH - 12 - o2x_text_width("X  BACK", FONT_SMALL), FRAME_TOP + 11, "X  BACK", C_HINT, FONT_SMALL, 1);
 }
-static void page_frame(void)
+/* the tabs, the open one between lines of its colour */
+static void page_tabs(void)
+{
+    s32 room = FRAME_WIDTH - 24;
+    for (u32 t = 0; t < SETTING_PAGES; ++t) room -= o2x_text_width(k_tab[t], FONT_SMALL);
+    const s32 gap = room / (SETTING_PAGES - 1);
+    s32 x = FRAME_LEFT + 12;
+    for (u32 t = 0; t < SETTING_PAGES; ++t) {
+        const s32 w = o2x_text_width(k_tab[t], FONT_SMALL);
+        const bool on = t == s_tab;
+        o2x_text(x, FRAME_TOP + 6, k_tab[t], on ? C_ORANGE : C_WHITE, FONT_SMALL, 1);
+        if (on) o2x_rect(x - 4, FRAME_TOP + 4, w + 8, 13, C_DIM);
+        x += w + gap;
+    }
+    o2x_text(FRAME_LEFT + 12, FRAME_TOP + 19, "L1 R1  TAB", C_HINT, FONT_SMALL, 1);
+    o2x_text(FRAME_LEFT + FRAME_WIDTH - 12 - o2x_text_width("X  BACK", FONT_SMALL), FRAME_TOP + 19, "X  BACK", C_HINT, FONT_SMALL, 1);
+}
+void o2x_page_frame(void)
 {
     o2x_rect(FRAME_LEFT + 6, FRAME_TOP + 30, FRAME_WIDTH - 12, 2, C_ORANGE);
     o2x_box(FRAME_LEFT, FRAME_TOP, FRAME_WIDTH, FRAME_HEIGHT, C_GREY, C_BLACK);
@@ -253,7 +333,7 @@ static void saved_page(bool opened)
         sound_play(SND_OPEN);
         return;
     }
-    page_title("SAVE");
+    o2x_page_title("SAVE");
     const s32 x = FRAME_LEFT + 14, y = FRAME_TOP + 44;
     o2x_text(x, y, s_saved ? "OPTIONS SAVED" : "THE OPTIONS COULD NOT BE SAVED", s_saved ? C_WHITE : C_ORANGE, FONT_SMALL, 1);
     o2x_text(x, y + 20, s_saved ? "NO PILOT OR MISSION SLOT IS USED" : "NO ROOM OR NOTHING TO WRITE TO", C_HINT, FONT_SMALL, 1);
@@ -263,7 +343,7 @@ static void saved_page(bool opened)
         o2x_text(x, row, k_choice[k], on ? C_ORANGE : C_WHITE, FONT_SMALL, 1);
         if (on) o2x_rect(FRAME_LEFT + 6, row - 5, FRAME_WIDTH - 12, 20, C_DIM);
     }
-    page_frame();
+    o2x_page_frame();
 }
 
 void o2x_page_tick(void)
@@ -274,19 +354,22 @@ void o2x_page_tick(void)
         g_o2x_cursor = 0;
         g_o2x_scroll = 0;
         mem_w8(d + 1, 1);
+        s_tab = page == ENGINE_EXTRAS ? PAGE_SOUND : PAGE_GRAPHICS;
     }
-    if (page == SETTING_PAGES) { saved_page(opened); return; }
-    u8 rows[SETTING_COUNT];
-    const u32 n = page < SETTING_PAGES ? page_rows(page, rows) : 0;
-    if (!n) return;
+    if (page == ENGINE_SAVED) { saved_page(opened); return; }
+    if (page == ENGINE_FREE_FLIGHT) { o2x_free_flight_page(opened); return; }
+    u8 rows[SETTING_COUNT + 1];
+    u32 n = page_rows(s_tab, rows);
     if (g_o2x_cursor >= n) g_o2x_cursor = 0;
-    if (page_input(rows, n)) return;
+    const int happened = page_input(rows, n);
+    if (happened == 1) return;
+    if (happened == 2) n = page_rows(s_tab, rows);
 
     const s32 left = FRAME_LEFT, top = FRAME_TOP, width = FRAME_WIDTH, height = FRAME_HEIGHT;
-    page_title(k_page_title[page]);
+    page_tabs();
 
-    if (rows[g_o2x_cursor] == SET_STICK) {   /* the response curve of the value shown, in the title bar */
-        const s32 gx = left + 140, gy = top + 4, gw = 80, gh = 26;
+    if (rows[g_o2x_cursor] == SET_STICK) {   /* the response curve of the value shown, under the rows */
+        const s32 gx = left + width - 100, gy = top + height - 40, gw = 80, gh = 26;
         const int k = g_setting[SET_STICK];
         for (s32 i = 0; i < gw - 4; i += 2) {
             const s32 in = i * 4096 / (gw - 5);                      /* stick travel 0..100% */
@@ -310,8 +393,8 @@ void o2x_page_tick(void)
         const u32 i = g_o2x_scroll + k;
         const s32 y = top + first + step * (s32)k;
         const bool on = i == g_o2x_cursor;
-        const char *value = settings_label(rows[i]);
-        o2x_text(left + 14, y, k_settings[rows[i]].name, on ? C_ORANGE : C_WHITE, FONT_SMALL, 1);
+        const char *value = row_value(rows[i]);
+        o2x_text(left + 14, y, row_name(rows[i]), on ? C_ORANGE : C_WHITE, FONT_SMALL, 1);
         o2x_text(right - o2x_text_width(value, FONT_SMALL), y, value, on ? C_ORANGE : C_VALUE, FONT_SMALL, 1);
         if (on) o2x_rect(left + 6, y - (step - 10) / 2, width - (scrolls ? 20 : 12), step, C_DIM);
     }
@@ -322,5 +405,5 @@ void o2x_page_tick(void)
         o2x_rect(left + width - 11, y0 + at, 3, thumb, C_ORANGE);
         o2x_rect(left + width - 11, y0, 3, track, C_DIM);
     }
-    page_frame();
+    o2x_page_frame();
 }

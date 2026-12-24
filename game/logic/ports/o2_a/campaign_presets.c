@@ -78,6 +78,7 @@ void o2_campaign_dialog_begin(void)
     mem_w32(target + 224, 1); mem_w8(mem_r32(screens + 92) + 11, 4);
     mem_w8(mem_r32(mem_r32(0x80112DC0u) + 92) + 10, 0);
     o2_flag(62, 0); o2_campaign_presets();
+    o2x_control_open();
 }
 
 /* 800D1F54 */

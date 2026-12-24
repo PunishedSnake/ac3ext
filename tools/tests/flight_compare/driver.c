@@ -403,9 +403,11 @@ int main(int argc, char **argv)
         g->scaled = k || getenv("SCALED_DEPTHS");
         cur = g;
         ((void (*)(void))sym(g, "settings_defaults"))();     /* (the game as it comes) */
+        int (*const set)(const char *) = (int (*)(const char *))sym(g, "settings_parse_line");
+        if (set("frame_rate=0")) { set("filter=1"); set("smooth_sky=1"); }      /* (whose defaults changed between the revisions compared) */
         if (k && getenv("BETWEEN")) {
             s_between = true;
-            if (!((int (*)(const char *))sym(g, "settings_parse_line"))("frame_rate=1")) die("no frame_rate setting");
+            if (!set("frame_rate=1")) die("no frame_rate setting");
             *(int *)sym(g, "g_smooth_same") = atoi(getenv("BETWEEN")) == 2;
         }
         ((void (*)(void))sym(g, "settings_apply"))();

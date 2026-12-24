@@ -193,7 +193,12 @@ static void lock_draw(u32 rgb)
 u32 hud_draw(u32 hud, u32 inheritedColor)
 {
     GUEST_FRAME(frame, 24);
-    hud_colors(hud); hud_name_tag(); hud_warnings(hud); radar_update(hud);
+    hud_colors(hud);
+    if (g_missile_cam) {        /* the picture is a missile's: no sights, but what the pilot must know */
+        hud_warnings(hud); radar_update(hud); gauges_args(hud);
+        return 0;
+    }
+    hud_name_tag(); hud_warnings(hud); radar_update(hud);
     lock_draw(inheritedColor); hud_markers(hud); gauges_args(hud);
     const u32 landing = mem_r32(mem_r32(G_WORLD) + 4) & 0x800u;
     if (landing) return landing_guidance(hud);

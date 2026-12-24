@@ -177,44 +177,58 @@ other by name.
 ## Settings (in game)
 
 Every enhancement below is a run-time setting, not a build switch. The game's
-OPTIONS screen (Data Swallow, OPTIONS) gets two more buttons under its own,
-DISPLAY and EXTRAS; each opens a page in the dialog's style with the
-settings as rows (up/down to pick, left/right or Circle to change, Cross to
-go back). Changes take effect at once and are saved to `AC3EXT.CFG` in the
-game folder when the page closes; the file can still be edited by hand.
+OPTIONS screen (Data Swallow, OPTIONS; also the Mission Simulator's) gets two
+more buttons under its own, GRAPHICS and EXTRAS. Both open one page in the
+dialog's style, with a tab for each kind of setting (L1 and R1 change it;
+EXTRAS opens it at SOUND): up/down to pick a row, left/right or Circle to
+change it, Cross to go back. Changes take effect at once and are saved to
+`AC3EXT.CFG` in the game folder when the page closes; the file can still be
+edited by hand.
 
-| Page | Setting | Key | Values (default first) |
+GRAPHICS, the first row of the first tab, is the choice most players need:
+**ENHANCED** (the default) or **ORIGINAL**, the picture of 1999. It sets every
+row of DETAILS; whoever changes one of them has CUSTOM. The values are in one
+table (`k_settings`: `def` is ENHANCED's, `plain` ORIGINAL's). A file saved by
+an earlier version keeps its own values, so it shows CUSTOM until a preset is
+chosen. What the screen is (SCREEN, HUD WIDTH, VIDEO OUTPUT, SCANLINES) and
+FRAME RATE are no part of the presets.
+
+| Tab | Setting | Key | Values (default first) |
 |---|---|---|---|
-| DISPLAY | SCREEN | `widescreen` | 4:3, 16:9 |
-| DISPLAY | RESOLUTION | `hires` | 480 LINES (2x), 240 LINES |
-| DISPLAY | DITHER | `dither` | ON (as the game asks), OFF |
-| DISPLAY | FILTERING | `filter` | OFF, ON (bilinear on the ground; sprites and models stay sharp) |
-| DISPLAY | VIDEO OUTPUT | `video_output` | 480I, 480P, 1080I (component / D-terminal). The old key `output` is still read; its 720P becomes 480P. |
-| EXTRAS | TERRAIN EDGE | `terrain_fade` | FADE, POP IN |
-| EXTRAS | VIEW DISTANCE | `view_distance` | 4X, 8X, 16X (the far land baked per map out to that many times the game's cut, the fog bands moved out to end at its horizon), ORIGINAL |
-| EXTRAS | LANGUAGE MENU | `language_menu` | ON (ask at boot), OFF |
-| EXTRAS | BUG FIXES | `fixes` | FIXED, ORIGINAL (legacy bugs, docs/ENHANCEMENTS.md) |
-| EXTRAS | PRESSURE THROTTLE | `pressure` | ON (accelerate/brake follow how hard they are pressed), OFF |
-| EXTRAS | HUD WIDTH | `hud_width` | WIDER, 4:3, FULL (16:9 only) |
-| EXTRAS | MENU MUSIC | `menu_music` | SKY MIX (Linkage (Sky mix), if the soundtrack has it), ORIGINAL |
-| DISPLAY | BLOOM | `bloom` | OFF, SOFT, STRONG (the brightest parts glow; GS-only, before the HUD) |
-| DISPLAY | GROUND DETAIL | `ground_detail` | OFF, ON (a fine detail texture multiplied over the ground's VU1 tiles, fading with distance through its own mip levels; GS fill only. Off by default: little shows, see runtime/src/gs/gs_detail.c) |
-| DISPLAY | LIGHT SHAFTS | `light_shafts` | OFF, ON (rays from the sun past aircraft, clouds and ridges in front of it: a radial blur toward the sun's point, GS-only, before the HUD, 2x screens only) |
-| DISPLAY | MOTION BLUR | `motion_blur` | OFF, LOW, HIGH (a quarter-size history of the world, without the HUD, laid over it) |
-| DISPLAY | FRAME RATE | `frame_rate` | 30, 60 (in a flight: a second picture between each two of the game's, drawn whole with the camera, aircraft, missiles, shots, trails and sparks half-way between the two; game/logic/smooth.c). The game itself still runs at 30: input, enemies and the HUD's numbers move as before, and every picture is shown a field later. Where the console does not keep up, a tick that begins late has no second picture, and after four of those the game stays at 30 for two seconds or more |
-| DISPLAY | EDGE SMOOTHING | `edge_smoothing` | 2X, 4X, OFF (480 lines, in a flight: the 3D world is drawn two or four times, a part of a pixel apart, and averaged; the HUD once, over it. The EE makes the world once, VU1 and the GS do the rest: runtime/src/gs/gs_samples.c. PRECISION is 16-BIT then and the texture cache has 21 slots. After four pictures that were late with it the passes stay away for a second or more; FRAME RATE 60 gives way after it) |
-| DISPLAY | SCANLINES | `scanlines` | OFF, ON (every other line of the 480-line picture darkened, HUD included) |
-| DISPLAY | MODEL DETAIL | `model_detail` | HIGH (simpler models from 2x the distance), MAXIMUM (4x), ORIGINAL |
-| DISPLAY | TERRAIN VARIETY | `terrain_variety` | TEXTURE TOO (slow light/dark and warm/cool patches over the world, and textures made to repeat mirrored by column and row), COLOUR (the patches only), OFF |
-| DISPLAY | MIPMAPS | `mipmaps` | ON (HD texture pack images and the ground pages VU1 draws get up to three smaller levels, the GS picks one by depth: less shimmer far off), OFF |
-| DISPLAY | PRECISION | `precision` | 16-BIT (CT16 targets, 16-bit Z), 24-BIT Z (480 lines: a PSMZ24 buffer, 256 times finer depths, the targets as PSMCT16S as the GS requires beside it; the texture cache drops from 41 to 21 slots, the texture pack's reserve from 20 to 10), 32-BIT (480 lines: the frame being drawn in a PSMCT32 target, blending, fog and the post effects at 8 bits a channel, shown through a dithered 16-bit copy; PSMZ16S; 21 slots, as with 24-BIT Z; runtime/src/gs/gs_targets.c). The 1x screens and 1080i stay 16-bit. |
-| DISPLAY | FAR DETAIL | `far_detail` | ON (with VIEW DISTANCE: the game's own tiles past the cut, out to 1.75x, 2x or 2.5x it, drawn by VU1 mipmapped and in GS fog, before the far mesh takes over), OFF (the far mesh alone past the cut) |
-| DISPLAY | TEXTURE CACHE | `texcache` | IMAGES (only the part of a page a polygon samples is kept in GS memory; docs/VRAM_FREE.md), PAGES (whole pages, as before) |
-| EXTRAS | CONTROLS | `controls` | ORIGINAL, MODERN (analog DualShock 2: R2/L2 pressure throttle/air brake, L1/R1 pressure rudder, Square light press radar zoom, full press map) |
-| EXTRAS | HIGH-G TURN | `high_g` | ON (accelerate + brake and pull; pitch burst and air brake for up to 60 simulation ticks), OFF, NO FALLOFF |
-| EXTRAS | STICK RESPONSE | `stick` | ORIGINAL, LINEAR, SMOOTH, PRECISE (radial dead zone and curve; the page draws the curve) |
-| EXTRAS | VIBRATION | `rumble` | FULL, LOW, OFF |
-| EXTRAS | AUTOPILOT | `autolevel` | ON (both rudder buttons invoke Select autopilot, L1+R1 in Modern), OFF |
+| GRAPHICS | GRAPHICS | (none) | ENHANCED, ORIGINAL; CUSTOM when a row of DETAILS was changed. Chooses all of DETAILS at once |
+| GRAPHICS | FRAME RATE | `frame_rate` | 60, 30. With 60, in a flight, there is a second picture between each two of the game's, drawn whole with the camera, aircraft, missiles, shots, trails and sparks half-way between the two; `game/logic/smooth.c`. The game itself still runs at 30: input, enemies and the HUD's numbers move as before, and every picture is shown a field later. Where the console does not keep up, a tick that begins late has no second picture, and after four of those the game stays at 30 for two seconds or more |
+| GRAPHICS | SCREEN | `widescreen` | 4:3, 16:9 |
+| GRAPHICS | HUD WIDTH | `hud_width` | WIDER, 4:3, FULL (16:9 only) |
+| GRAPHICS | VIDEO OUTPUT | `video_output` | 480I, 480P, 1080I (component / D-terminal). The old key `output` is still read; its 720P becomes 480P. |
+| GRAPHICS | SCANLINES | `scanlines` | OFF, ON (every other line of the 480-line picture darkened, HUD included) |
+| DETAILS | RESOLUTION | `hires` | 480 LINES (2x), 240 LINES |
+| DETAILS | EDGE SMOOTHING | `edge_smoothing` | 2X, 4X, OFF (480 lines, in a flight: the 3D world is drawn two or four times, a part of a pixel apart, and averaged; the HUD once, over it. The EE makes the world once, VU1 and the GS do the rest: runtime/src/gs/gs_samples.c. PRECISION is 16-BIT then and the texture cache has 21 slots. After four pictures that were late with it the passes stay away for a second or more; FRAME RATE 60 gives way after it) |
+| DETAILS | VIEW DISTANCE | `view_distance` | 4X, 8X, 16X (the far land baked per map out to that many times the game's cut, the fog bands moved out to end at its horizon), ORIGINAL |
+| DETAILS | FAR DETAIL | `far_detail` | ON (with VIEW DISTANCE: the game's own tiles past the cut, out to 1.75x, 2x or 2.5x it, drawn by VU1 mipmapped and in GS fog, before the far mesh takes over), OFF (the far mesh alone past the cut) |
+| DETAILS | TERRAIN EDGE | `terrain_fade` | FADE, POP IN |
+| DETAILS | TERRAIN VARIETY | `terrain_variety` | TEXTURE TOO (slow light/dark and warm/cool patches over the world, and textures made to repeat mirrored by column and row), COLOUR (the patches only), OFF |
+| DETAILS | GROUND DETAIL | `ground_detail` | OFF, ON (a fine detail texture multiplied over the ground's VU1 tiles, fading with distance through its own mip levels; GS fill only. Off by default: little shows, see runtime/src/gs/gs_detail.c) |
+| DETAILS | MODEL DETAIL | `model_detail` | HIGH (simpler models from 2x the distance), MAXIMUM (4x), ORIGINAL |
+| DETAILS | FILTERING | `filter` | ON (bilinear on the ground; sprites and models stay sharp), OFF |
+| DETAILS | MIPMAPS | `mipmaps` | ON (HD texture pack images and the ground pages VU1 draws get up to three smaller levels, the GS picks one by depth: less shimmer far off), OFF |
+| DETAILS | SMOOTH SKY | `smooth_sky` | ON (the dark ramps of the sky split where their colours change most), OFF |
+| DETAILS | DITHER | `dither` | ON (as the game asks), OFF |
+| DETAILS | PRECISION | `precision` | 16-BIT (CT16 targets, 16-bit Z), 24-BIT Z (480 lines: a PSMZ24 buffer, 256 times finer depths, the targets as PSMCT16S as the GS requires beside it; the texture cache drops from 41 to 21 slots, the texture pack's reserve from 20 to 10), 32-BIT (480 lines: the frame being drawn in a PSMCT32 target, blending, fog and the post effects at 8 bits a channel, shown through a dithered 16-bit copy; PSMZ16S; 21 slots, as with 24-BIT Z; runtime/src/gs/gs_targets.c). The 1x screens and 1080i stay 16-bit. |
+| DETAILS | BLOOM | `bloom` | OFF, SOFT, STRONG (the brightest parts glow; GS-only, before the HUD) |
+| DETAILS | LIGHT SHAFTS | `light_shafts` | OFF, ON (rays from the sun past aircraft, clouds and ridges in front of it: a radial blur toward the sun's point, GS-only, before the HUD, 2x screens only) |
+| DETAILS | MOTION BLUR | `motion_blur` | OFF, LOW, HIGH (a quarter-size history of the world, without the HUD, laid over it) |
+| DETAILS | TEXTURE CACHE | `texcache` | IMAGES (only the part of a page a polygon samples is kept in GS memory; docs/VRAM_FREE.md), PAGES (whole pages, as before) |
+| SOUND | SOUNDTRACK | `soundtrack` | REMASTERED (the 2024 soundtrack, if the builder was given it), ORIGINAL (the disc's; from the next track on) |
+| SOUND | MENU MUSIC | `menu_music` | SKY MIX (Linkage (Sky mix), if the soundtrack has it), ORIGINAL |
+| CONTROL | HIGH-G TURN | `high_g` | TYPE A (accelerate and brake together, and pull), TYPE B (brake and pull), OFF: see Flight controls below |
+| CONTROL | MISSILE CAMERA | `missile_camera` | ON (Modern controls: the fire button held after a launch follows what was fired), OFF |
+| CONTROL | AUTOPILOT | `autolevel` | ON (both rudder buttons invoke Select autopilot, L1+R1 in Modern), OFF |
+| CONTROL | PRESSURE THROTTLE | `pressure` | ON (accelerate/brake follow how hard they are pressed), OFF |
+| CONTROL | STICK RESPONSE | `stick` | ORIGINAL, LINEAR, SMOOTH, PRECISE (radial dead zone and curve; the page draws the curve) |
+| CONTROL | VIBRATION | `rumble` | FULL, LOW, OFF |
+| GAME | BUG FIXES | `fixes` | FIXED, ORIGINAL (legacy bugs, docs/ENHANCEMENTS.md) |
+| GAME | LANGUAGE MENU | `language_menu` | ON (ask at boot), OFF |
+| KEY CONFIG | CONTROLS | `controls` | not on a tab: CONTROL on the game's own KEY CONFIG page, where MODERN stands beside EASY and NORMAL |
 | (file only) | DRAW PATH | `drawpath` | 0 off; 1 tints each primitive by the path that drew it (green world batch, blue entry lists, red GPU polygons, yellow sprites; untinted: VU1 terrain); 2 by where its texels came from (red page cache, green image cache, magenta texture pack) |
 | (boot menu) | language | `language` | 0 Japanese, 1.. LANG/LANGS.TXT |
 
@@ -541,22 +555,56 @@ default until real-hardware results demonstrate an improvement.
 
 ### Flight controls
 
-Both mapped rudders together invoke held Select (L1 + R1 in Modern). The autolevel
-configuration key is retained for existing saves. Single rudder inputs
-remain pressure sensitive. Select keeps its short/long press distinction.
+**MODERN** is the third choice of CONTROL on the game's own KEY CONFIG page
+(`ports/o2_a/control_page.c`); while it is chosen the page lists what the
+buttons do. It needs an analog controller. The layout is that of Ace Combat 04,
+5, Zero, 7 and 8 where they agree (the manuals' and
+[strategy wikis'](https://strategywiki.org/wiki/Ace_Combat_04:_Shattered_Skies/Controls)
+tables):
 
-With standard flight controls, pull at least 25% on the processed pitch
-axis while holding accelerate and brake together. Original follows the
-button assignments. Modern uses R2 and L2. Pressure inputs must both
-reach 128/255. Autopilot takes priority. The
-player gets full brake input and 2.25× positive pitch rate after the normal aircraft response for 45 ticks,
-then a linear taper over 15 ticks. Relax the pull or release a trigger
-to rearm. NO FALLOFF holds the gain. Low speed and stall suppress it.
+| Button | Does | In the later games |
+|---|---|---|
+| R2, L2 | throttle, air brake, by pressure | the same in all |
+| L1, R1 | rudder, by pressure; both: autopilot | the same (7, 8: "level flight") |
+| L2 + R2 and pull | High-G turn | 7, 8 (type A) |
+| Cross | gun | the same |
+| Circle | missile; held after a launch: follow it | the same |
+| Triangle | next target; held: look at it | the same |
+| Square | radar range (light press), map (hard press) | 04, 5, Zero: map |
+| R3 | change the view | the same |
+| right stick, D-pad | look around | the same (the D-pad: 04, 5, Zero wingmen) |
+| Select | tap: change the view; held: autopilot | 04, 5, Zero: missile / special weapon |
 
-The [AC7 aircraft comparison](https://gamerch.com/acecombat-7/948361)
-measured turns at 550 knots and 1900 m. The earlier gain used the Rafale M result of 1.45.
-The stronger 2.25× setting is specific to the port. It scales the pitch step
-passed to attitude integration and leaves the stored response unchanged.
-Speed, lift and stick position still affect the resulting turn.
-The [Type A timing report](https://steamcommunity.com/sharedfiles/filedetails/?id=3661417427)
-motivates the two-second window at 30 simulation ticks/s. The taper is AC3 tuning.
+Both mapped rudders together invoke held Select in the original layouts too
+(`autolevel`). Single rudder inputs remain pressure sensitive. Select keeps
+its short/long press distinction.
+
+**High-G turn** (`logic/flight_assist.h`, `flight.c`), after Ace Combat 7 and
+8, whose types A and B it has. Pull at least 25% on the processed pitch axis
+while holding accelerate and brake together (type A) or brake (type B);
+original layouts follow the button assignments, pressure inputs must reach
+128/255, and it works with EASY controls too.
+
+- The nose comes round 1.31 to 1.45 times as fast as in a full pull, 1.36 for
+  most: [measured in Ace Combat 7](https://gamerch.com/acecombat-7/948361) at
+  550 knots and 1900 m. Aircraft that are in both games, or whose descendants
+  are in this one, have their own factor (`highg_gain`). It scales the pitch
+  step passed to attitude integration; the stored response, speed, lift and
+  stick position work as before.
+- It has no clock. The air brakes are out and the thrust is taken back, so
+  speed goes fast (1022 to 374 km/h in 2.1 seconds, 80 degrees, in a test
+  flight at 1900 m), and at the speed where the aircraft stalls it ends. The
+  buttons then have to be let go once.
+- It comes on within three ticks (Ace Combat 7: 0.05 to 0.3 seconds).
+
+The turn before December 2026 was 2.25 times as fast for a second and ended by
+the clock.
+
+**Missile camera** (`logic/missile_cam.c`). The series has it since Ace Combat
+04: hold the fire button after a launch. Here the view goes to the missile,
+bomb or rocket after a third of a second, behind it and to one side; as the
+target comes near it draws back so that both are in the picture, and it stays
+with the hit for a moment. Letting go is the way back at any time. The cockpit's
+marks are not drawn meanwhile; radar, gauges and warnings are. The game's own
+view record is changed for the draw passes alone and put back before the next
+tick, so nothing of the logic knows of it.

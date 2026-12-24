@@ -1,7 +1,7 @@
 # Re-Sublimation: enhancements and legacy bug fixes
 
 The plan for turning the native port into the extended edition. Every
-enhancement is a setting (OPTIONS > DISPLAY / EXTRAS, `game/logic/settings.c`)
+enhancement is a setting (OPTIONS > GRAPHICS / EXTRAS, `game/logic/settings.c`)
 unless it is a pure fix. Status: **done**, **in progress**, **planned**.
 
 ## Legacy bugs of the original game
@@ -80,7 +80,7 @@ variables used before they are set, and frame-count timing (needed for 60 fps).
 | Ring morph on VU0 | **done** (the EE path): the coarser cell's surface as one VU0 matrix-by-vector, then the lerp; `corner()` lookups no longer carry the bake's register saves (far mesh 4.8 -> 3.0 ms a call before the grids) |
 | Model transforms on VU1 | planned |
 | Preload map packs and streams into the 32 MB of RAM; FAST LOADING setting skipping emulated seek times | planned |
-| 60 fps (interpolated frames over the 30 Hz game logic) | planned, after the timing audit |
+| 60 fps (interpolated frames over the 30 Hz game logic) | **done**, on by default (FRAME RATE: `game/logic/smooth.c`, docs/PLATFORM.md) |
 
 ## Audio and movies
 
@@ -96,8 +96,9 @@ variables used before they are set, and frame-count timing (needed for 60 fps).
 |---|---|
 | Restart mission from pause | the game's own: its pause menu restarts the mission (the restart phase, `phase_enter_restart` in mission_flow.c) |
 | Skip cutscenes, faster text, FOV, invert pitch | planned |
-| Extras page: all aircraft, mission select, restored unused missions | planned |
-| Free Flight | groundwork **done** (docs/FREE_FLIGHT.md) |
+| Options in tabs, GRAPHICS as one choice (ORIGINAL, ENHANCED) | **done** (docs/PLATFORM.md) |
+| MODERN controls on the game's KEY CONFIG page, High-G turns after Ace Combat 7 and 8, missile camera | **done** (docs/PLATFORM.md, Flight controls) |
+| Free Flight, the two unused missions | **done** (docs/FREE_FLIGHT.md) |
 | Photo mode (pause, free camera, no HUD) | planned |
 | Replay free camera, aircraft hangar viewer | planned |
 

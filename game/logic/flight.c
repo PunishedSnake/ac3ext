@@ -5,6 +5,7 @@
 #include "logic/port.h"
 #include "logic/settings.h"
 #include "logic/flight_assist.h"
+#include "logic/free_flight.h"
 #define K_CTL_STICK (0x800BD088u)
 
 #define K_CTL (0x800BD08Cu)
@@ -260,14 +261,26 @@ void controls_launch(u32 e, u32 st, u32 stick, u32 ctl, u32 surf)
     mem_w16(ctl + 14, mem_r16(stick + 6));
 }
 
-/* 80072938 */
-/* Throttle and brake together. The 2.25x delivered pitch rate and half-second
- * taper are tuning choices for this port.
- * Release the chord or relax the pull to arm another burst. */
+/* High-G turn (flight_assist.h). How much faster than in a full pull the nose
+ * comes round: Ace Combat 7's own factors, measured there with a stopwatch at
+ * 550 knots and 1900 m (https://gamerch.com/acecombat-7/948361: 1.31 to 1.45,
+ * most of them 1.36). An aircraft that is in both games, or whose descendant
+ * is in this one, has its own; AC3's inventions have the middle one. */
 s32 g_highg_gain_p = 4096, g_highg_strain;
 int g_highg_on, g_highg_stall;
 
 static unsigned s_highg_ticks;
+static s32 highg_gain(void)
+{
+    static const u8 k_hundredths[FF_AIRCRAFT_LAST + 1] = {          /* over 1.00; 0: 36 */
+        [1] = 33, [2] = 37, [3] = 37, [4] = 44, [6] = 36, [7] = 35,             /* F/A-18, F-16, F-15E, F-22, F-35 */
+        [10] = 36, [11] = 38, [12] = 33, [13] = 37, [16] = 40, [17] = 41,       /* Typhoon, MiG-29, F/A-18, F-16, Su-37, Su-47 */
+        [29] = 41, [31] = 44, [32] = 36, [33] = 40,
+    };
+    const u32 id = mem_r16(mem_r32(G_SCENE) + SC_AIRCRAFT);
+    const s32 over = id <= FF_AIRCRAFT_LAST && k_hundredths[id] ? k_hundredths[id] : 36;
+    return 4096 + (over * 4096 + 50) / 100;
+}
 
 void highg_reset(void)
 {
@@ -278,13 +291,13 @@ void highg_reset(void)
 
 static void highg_update(s32 pull)
 {
-    const int mode = g_setting[SET_HIGH_G];
-    const int gain = highg_step(&s_highg_ticks, mode, g_highg_request, pull, g_highg_stall);
+    const int gain = highg_step(&s_highg_ticks, g_setting[SET_HIGH_G], g_highg_request, pull, g_highg_stall, highg_gain());
     g_highg_on = gain != 0;
     g_highg_gain_p = gain ? gain : 4096;
-    g_highg_strain = g_highg_on ? (s32)(s_highg_ticks * 4096 / HG_TOTAL) : 0;
+    g_highg_strain = g_highg_on ? (s32)AC3_MIN(s_highg_ticks * 128u, 4096u) : 0;      /* (the motors: a second to their full) */
 }
 
+/* 80072938 */
 void player_controls(u32 e, u32 fp)
 {
     
@@ -296,8 +309,8 @@ void player_controls(u32 e, u32 fp)
         return;
     }
     if (mem_r32(pad) & 4u) {
-        highg_update(0);
         controls_novice(pad, mem_r32(K_CTL_STICK), mem_r32(K_CTL), mem_r32(K_CTL_SURF), e, fp, mem_r32(G_PLAYER));
+        highg_update(mem_r16s(mem_r32(K_CTL) + 4));       /* (a turn there pulls by itself) */
         return;
     }
     controls_standard(pad, mem_r32(K_CTL_STICK), mem_r32(K_CTL), mem_r32(K_CTL_SURF));

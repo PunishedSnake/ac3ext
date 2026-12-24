@@ -1,8 +1,8 @@
 /*
  * logic/settings.h - Re-Sublimation settings (the options added to the game).
  *
- * Every enhancement is a run-time setting: a row in k_settings, shown on the
- * two extra pages of the Data Swallow options dialog (ports/o2_a/
+ * Every enhancement is a run-time setting: a row in k_settings, shown on one of
+ * the extra tabs of the Data Swallow options dialog (ports/o2_a/
  * engine_pages.c) and kept in AC3EXT.CFG in the game folder. The original
  * game's own options (sound, controls, ...) are untouched; these sit next to
  * them.
@@ -35,10 +35,11 @@ enum SettingId {
     SET_FIXES,           /* 0 original behaviour, 1 legacy bugs fixed (docs/ENHANCEMENTS.md) */
     SET_PRESSURE,        /* 0 on/off throttle buttons, 1 analog from the DualShock 2's button pressure */
     SET_HUD_WIDTH,       /* 16:9 only: the HUD at 4:3 (0), a little wider (1: the radar round), full width (2) */
+    SET_SOUNDTRACK,      /* 0 the disc's music, 1 the 2024 remaster where the game folder has it (platform/ps2/music.c) */
     SET_MENU_MUSIC,      /* 0 Linkage in the menus, 1 Linkage (Sky mix) when the soundtrack has it */
     SET_AUTOLEVEL,       /* 0 off, 1 both rudder buttons (L2 + R2; L1 + R1 in a modern layout) invoke Select autopilot (flight.c) */
     SET_CONTROLS,        /* 0 the game's layout, 1 Modern: L2/R2 analog brake/throttle, L1/R1 analog rudder, Square pressure map (main_loop.c) */
-    SET_HIGH_G,          /* 0 off, 1 High-G turn (accelerate + brake and pull) with timed taper, 2 without the falloff (flight.c) */
+    SET_HIGH_G,          /* High-G turn as in Ace Combat 7 and 8: 0 off, 1 TYPE A (accelerate + brake and pull), 2 TYPE B (brake and pull) (flight.c) */
     SET_STICK,           /* 0 the game's stick handling, 1 linear, 2 smooth, 3 precise: radial dead zone and response curve (main_loop.c) */
     SET_RUMBLE,          /* 0 off, 1 low, 2 the game's own strength */
     SET_BLOOM,           /* 0 off, 1 soft, 2 strong (runtime/src/gs/gs_post.c) */
@@ -54,18 +55,22 @@ enum SettingId {
     SET_PRECISION,       /* 0 16-bit colour and Z, 1 24-bit Z, 2 32-bit colour (480 lines: runtime/src/gs/gs_core.c) */
     SET_DRAWPATH,        /* (debug, not on a page) 0 off, 1 tint by draw path, 2 by texture source (runtime/src/gs/gs_core.c) */
     SET_RESEARCH_MISSION,/* (test and debug builds, not on a page) 0 off, n: every mission load loads mission n - 1 (mission_load.c) */
+    SET_RESEARCH_SIMULATOR, /* (test and debug builds, not on a page) 1: the Mission Simulator is open to every pilot (account_panels.c) */
     SET_SMOOTH_SKY,      /* rebalance the two upper dark-sky gradients */
     SET_NATIVE_BATCH,    /* Pages mips, topology, span packing, ordered draws, loading */
     SET_RENDER_BATCH,    /* diagnostic bit mask, see docs/RENDER_CONTRACT.md */
     SET_RENDER_RECOVERY, /* independently qualified renderer changes */
     SET_EDGE_SMOOTHING,  /* the 3D world drawn once, two or four times, a part of a pixel apart, and averaged (gs_samples.c) */
+    SET_MISSILE_CAM,     /* 0 off, 1 on: Modern controls, fire held after a launch follows the missile (missile_cam.c) */
     SET_FRAME_RATE,      /* 0 the game's 30 pictures a second, 1 one more between each two in flight (smooth.c) */
     SETTING_COUNT
 };
 
-/* Pages of the options dialog (K_ENGINE_PAGE + page). */
+/* Tabs of the options dialog's own pages (ports/o2_a/engine_pages.c). */
 enum SettingPage {
-    PAGE_DISPLAY, PAGE_EXTRAS,
+    PAGE_GRAPHICS,                  /* the preset, and what no preset decides: the screen, the frame rate */
+    PAGE_DETAILS,                   /* everything the preset sets, one by one */
+    PAGE_SOUND, PAGE_CONTROL, PAGE_GAME,
     SETTING_PAGES,
     PAGE_HIDDEN = SETTING_PAGES     /* stored, not on a page (the language: picked at boot) */
 };
@@ -75,10 +80,16 @@ typedef struct SettingInfo {
     const char *key;                /* AC3EXT.CFG key */
     u8 page;                        /* enum SettingPage */
     u32 count;                      /* number of values: 0 .. count - 1 */
-    u8 def;                         /* default */
+    u8 def;                         /* default; for those with a plain value, GRAPHICS ENHANCED */
     const char *const *labels;      /* count labels, or NULL to show the number */
+    s8 plain;                       /* 1 + its value with GRAPHICS ORIGINAL; 0: the preset leaves it alone */
 } SettingInfo;
 
+/* GRAPHICS, which is no value of its own: what the settings with a plain value
+ * add up to. */
+enum { GRAPHICS_ORIGINAL, GRAPHICS_ENHANCED, GRAPHICS_CUSTOM };
+int  settings_graphics(void);
+void settings_graphics_set(int preset);
 extern const SettingInfo k_settings[SETTING_COUNT];
 extern int g_setting[SETTING_COUNT];
 extern int g_settings_menu;         /* the pages are available (set by the platform) */
@@ -124,6 +135,10 @@ extern int g_radar_zoom, g_highg_request;
 extern s32 g_highg_gain_p, g_highg_strain;
 void highg_reset(void);
 extern int g_highg_on, g_highg_stall;
+
+/* the missile camera (missile_cam.c) */
+extern int g_missile_cam;
+void missile_cam_launched(u32 weapon, u32 owner), missile_cam_put_back(void), missile_cam_look(u32 view), missile_cam_reset(void);
 
 /* the HUD's X squeeze (16.16) for 16:9, by SET_HUD_WIDTH */
 extern const s32 k_hud_squeeze[3];

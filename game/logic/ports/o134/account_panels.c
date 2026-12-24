@@ -114,6 +114,9 @@ u32 o1_save_progress_panel_begin(void)
 u32 o1_mission_feature_complete(void)
 {
     
+#if defined(AC3_SCRIPTED) || defined(AC3_DEBUG)
+    if (g_setting[SET_RESEARCH_SIMULATOR]) return 1;
+#endif
     const u32 pilot = mem_r32(G_SCENE) + 0x95C;
     const u32 groups[] = {0x2E2, 0x2E7, 0x2D2, 0x2F5, 0x2F0};
     for (size_t _i1 = 0; _i1 < AC3_COUNT(groups); ++_i1) { u32 group = (groups)[_i1]; 

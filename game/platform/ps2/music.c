@@ -217,6 +217,7 @@ u32 disc_base_lba(u32 lba);   /* disc.c: MAP.TXT is made against DISC1.BIN */
 
 int music_replace_sector(u8 file, u8 channel, u8 coding, u32 lba)
 {
+    if (!g_setting[SET_SOUNDTRACK]) return 0;       /* (the disc's own) */
     lba = disc_base_lba(lba);
     u32 rate = (coding >> 2 & 3) == 1 ? 18900 : 37800;
     for (int i = 0; i < entry_count; i++) {

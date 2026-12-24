@@ -15,6 +15,8 @@
 /* flag 44 of overlay 2's screens beyond the game's own values (o2_screens.c) */
 #define O2_SIM_OPTIONS 12
 #define O2_SIM_OPTIONS_OPEN 13
+#define O2_SIM_FREE_FLIGHT 14
+#define O2_SIM_FREE_FLIGHT_OPEN 15
 
 #ifndef G_SLOTS
 #define G_SLOTS 0x800BCE5Cu

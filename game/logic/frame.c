@@ -101,6 +101,7 @@ void run_tick(u32 fn)
 void flight_frame_view(void)
 {
     view_update(mem_r32(mem_r32(G_WORLD) + 40));
+    missile_cam_look(mem_r32(mem_r32(G_WORLD) + 40));
     const u32 w = mem_r32(G_WORLD);
     view_matrices(mem_r32(w + 40), w + 44, w + 76);
 }
@@ -234,6 +235,8 @@ static void flight_between(u32 fn)
 
 u32 flight_phase_frame(u32 fn)
 {
+    missile_cam_put_back();
+    if (fn != 0x80033EF0u) missile_cam_reset();
     phase_enter(fn);
     if (fn != 0x80033EF0u || !mem_r32(mem_r32(G_WORLD) + 12)) highg_reset();
 #ifdef AC3_DEBUG

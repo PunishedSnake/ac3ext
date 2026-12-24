@@ -88,7 +88,7 @@ python3 tools/resub_build.py "Disc 1.cue" "Disc 2.cue" -o gamefiles \
   others. Each language is stored as `LANG/<ID>.DLT`, a sector delta against
   `DISC1.BIN` (about 25-35 MB, checked to rebuild the translated disc byte
   for byte), and `LANG/<ID>.EXE`, listed in `LANG/LANGS.TXT`. The game asks
-  for the language at boot (it can be switched off in OPTIONS, EXTRAS).
+  for the language at boot (it can be switched off in OPTIONS, EXTRAS, tab GAME).
 - `--music`: the 2024 remastered album (folder or zip, FLAC/MP3/WAV) matched
   into `MUSIC/` (tools/music/match_remaster.py); it plays in every language.
 - Needs about 3 GB of temporary space in the folder; your inputs

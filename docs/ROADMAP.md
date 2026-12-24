@@ -20,7 +20,7 @@ identical to the reference; only the output path changes.
 
 ## 2. Graphics and timing improvements
 
-- Done, off by default: 60 pictures a second (FRAME RATE, upstream's
+- Done, on by default: 60 pictures a second (FRAME RATE, upstream's
   smooth_capture design; docs/FPS60_AUDIT.md). The logic stays at 30 Hz.
   Next: a console's log lines `pictures between`.
 - Done (docs/ENHANCEMENTS.md): 16:9 widescreen (anamorphic, HUD WIDTH),
@@ -83,7 +83,7 @@ An in-game mission editor (DualShock 2, digital buttons): a tile set and an
 empty sea or a game map, stamps of the set's maps, units with behaviour
 presets, objective templates, saved as AC3M files on the memory card (in
 the game's save folder), USB or the HDD. Design and the research so far:
-docs/MISSION_BUILDER.md. First: finishing Free Flight (docs/FREE_FLIGHT.md).
+docs/MISSION_BUILDER.md. Free Flight, its first step, is done (docs/FREE_FLIGHT.md).
 
 ## Game fixes applied in every build
 

@@ -543,37 +543,54 @@ void input_map(u32 pad, u32 in, u32 cfg)
         const s32 mask = s16v(mem_r16(table + 2 * i));
         if (mask && (((s32)(buttons)) & mask)) bits |= 1u << i;
     }
-    /* Re-Sublimation: CONTROLS Modern (an analog DualShock 2). The
-     * shoulder buttons leave the game's table: R2 / L2 pressure is the
-     * throttle axis (accelerate / air brake; both released: cruise), L1 / R1
-     * pressure the rudder axis (their rudder bits stay set while held, for
-     * AUTOPILOT on L1 + R1); Square's pressure picks the radar: a light
-     * press zooms it in on the player, a full press opens the game's map
-     * (its Square-held bit); both triggers past half ask for a High-G turn
-     * (flight.c). The game's own tables and saves are not touched. */
+    /* Re-Sublimation: the MODERN control type (the game's own Controller
+     * page picks it), an analog DualShock 2 laid out as the later games are.
+     * Checked against their manuals and Ace Combat 8's guide:
+     *
+     *                  AC04, 5, Zero (PS2)   AC7, 8 (PS4, PS5)     here
+     *   throttle/brake  R1 / L1               R2 / L2               R2 / L2, by pressure
+     *   yaw             R2 / L2               R1 / L1               R1 / L1, by pressure
+     *   level off       both yaws (5, Zero)   L1 + R1               L1 + R1
+     *   High-G turn     -                     L2 + R2 and pull      L2 + R2 and pull (flight.c)
+     *   gun, missile    cross, circle         cross, circle         cross, circle
+     *   missile camera  circle held           circle held           circle held (missile_cam.c)
+     *   next target     triangle              triangle              triangle
+     *   look at it      triangle held         triangle held         triangle held
+     *   radar and map   square, harder: map   touch pad             square, harder: map
+     *   change view     R3                    R3                    R3
+     *   look around     right stick           right stick           right stick, D-pad
+     *   other weapon    Select                square                Select
+     *   flares, wingmen: AC3 has neither.
+     *
+     * The buttons the menus know (the first eleven) stay the game's table's;
+     * a pilot's own table and its record are not touched. */
     g_radar_zoom = 0;
-    g_highg_request = mapped_throttle_chord(bits);
-    if (g_setting[SET_CONTROLS] && type == 0x73) {
-        enum { L2 = 0x100, R2 = 0x200, L1 = 0x400, R1 = 0x800, SQ = 0x8000 };   /* (PS1 button bits) */
-        const u32 shoulders = L1 | R1 | L2 | R2 | SQ;
-        bits &= 0xFu;   /* (the stick directions) */
-        for (u32 i = 0; i < 32; ++i) {
-            const s32 mask = s16v(mem_r16(table + 2 * i));
-            if (mask && (((s32)(buttons & ~shoulders)) & mask)) bits |= 1u << i;
-        }
-        bits &= ~(0x18000000u | 0x60000000u | 0x8000u);
+    g_highg_request = mapped_throttle_pedals(bits);
+    const bool modern = g_setting[SET_CONTROLS] && type == 0x73;
+    if (modern) {
+        enum { SELECT = 0x1, UP = 0x10, RIGHT = 0x20, DOWN = 0x40, LEFT = 0x80, L2 = 0x100, R2 = 0x200, L1 = 0x400, R1 = 0x800, TRIANGLE = 0x1000, CIRCLE = 0x2000, CROSS = 0x4000, SQ = 0x8000 };   /* (PS1 button bits) */
+        enum { GUN = 1 << 11, FIRE = 1 << 12, OTHER = 1 << 14, MAP = 1 << 15, TARGET = 1 << 21, RUDDER_L = 1 << 29, RUDDER_R = 1 << 30 };
+        bits &= 0x7FFu;
+        if (buttons & UP) bits |= 1u << 16;
+        if (buttons & DOWN) bits |= 1u << 17;
+        if (buttons & LEFT) bits |= 1u << 18;
+        if (buttons & RIGHT) bits |= 1u << 19;
+        if (buttons & CROSS) bits |= GUN;
+        if (buttons & CIRCLE) bits |= FIRE;
+        if (buttons & TRIANGLE) bits |= TARGET;
+        if (buttons & SELECT) bits |= OTHER;
         u32 pr(u32 b) { return (buttons & b) ? platform_button_pressure(b) : 0u; }
         const s32 l1 = (s32)pr(L1), r1 = (s32)pr(R1), l2 = (s32)pr(L2), r2 = (s32)pr(R2), sq = (s32)pr(SQ);
         mem_w32(in + 24, mem_r32(in + 24) | 8u | 4u);
         mem_w32(in + 40, (u32)((r2 - l2) * 4096 / 255));
         mem_w32(in + 36, (u32)((r1 - l1) * 4096 / 255));
-        if (l1) bits |= 0x20000000u;
-        if (r1) bits |= 0x40000000u;
-        if (sq >= 200) bits |= 0x8000u;
+        if (l1) bits |= RUDDER_L;
+        if (r1) bits |= RUDDER_R;
+        if (sq >= 200) bits |= MAP;
         else if (sq) g_radar_zoom = 1;
-        g_highg_request = throttle_chord(r2, l2);
+        g_highg_request = throttle_pedals((unsigned)r2, (unsigned)l2);
     }
-    const u32 opts = mem_r32(table + 88);
+    const u32 opts = mem_r32(table + 88) | (modern ? 0x18u : 0u);       /* (taps and holds told apart: target, Select) */
     if (opts & 0x10u) {
         if (bits & 0x200000u) {
             const u32 c = mem_r8(in + 57);
@@ -602,6 +619,7 @@ void input_map(u32 pad, u32 in, u32 cfg)
             mem_w8(in + 58, 0);
         }
     }
+    if (modern && (buttons & 0x4u)) bits |= 0x4000u;       /* (R3: the view, at once) */
     /* Both yaw buttons feed the same held action as Select. */
     bits = rudder_autopilot(bits, g_setting[SET_AUTOLEVEL]);
     /* Re-Sublimation: PRESSURE THROTTLE. With no analog throttle axis mapped,
@@ -616,7 +634,7 @@ void input_map(u32 pad, u32 in, u32 cfg)
                 if ((mask & buttons & (1u << b)) && platform_button_pressure(1u << b) > press[j])
                     press[j] = platform_button_pressure(1u << b);
         }
-        g_highg_request = throttle_chord(press[0], press[1]);
+        g_highg_request = throttle_pedals(press[0], press[1]);
         mem_w32(in + 24, mem_r32(in + 24) | 8u);
         mem_w32(in + 40, (u32)(((s32)press[0] - (s32)press[1]) * 4096 / 255));
     }

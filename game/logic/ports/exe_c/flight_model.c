@@ -178,7 +178,7 @@ void flight_model(u32 e, u32 ctl, u32 fp, u32 st)
     s32 rollCap = mem_r32s(fp + 0xC);
     const s32 stallSpeed = mem_r32s(stallOut);
     const bool highg = player && g_highg_on && cp > 0 && !stalling &&
-        speed > stallSpeed + stallSpeed / 10;
+        speed > stallSpeed;
     {
         s32 v = q13(mem_r16s(angleOfAttack) * (speed >> 1));
         v = absv(v);
@@ -272,7 +272,7 @@ void flight_model(u32 e, u32 ctl, u32 fp, u32 st)
     if (cap < push) push = cap;
     if (push < -cap) push = -cap;
     push = q12(push * authority);
-    if (player) g_highg_stall = speed <= mem_r32s(stallOut) + mem_r32s(stallOut) / 10;
+    if (player) g_highg_stall = speed <= mem_r32s(stallOut);
     const u32 tv = FRAME_AT(f, 0xA8), m3 = FRAME_AT(f, 0xB8), tout = FRAME_AT(f, 0xD8);
     mem_w16(tv, 0);
     mem_w16(tv + 2, 0);

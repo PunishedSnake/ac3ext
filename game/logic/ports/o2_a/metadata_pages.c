@@ -73,7 +73,7 @@ u32 o2_metadata_summary_input(void)
         if (focus() < 4) sound_play(61);
         if (focus() == 0 && group < 4) o2_metadata_layout_reset();
         if (focus() == 1) {
-            const u32 current = dialog(); mem_w8(current + 20, 1 - mem_r8(current + 20));
+            const u32 current = dialog(); mem_w8(current + 20, o2x_control_step(mem_r8(current + 20), direction == 8 ? 1 : -1, g_settings_menu && group == 0));
         }
         if (focus() == 2) {
             const u32 target = dialog() + 21 + ((u32)(group)), old = mem_r8(target);
@@ -85,6 +85,7 @@ u32 o2_metadata_summary_input(void)
         }
     }
     if (pressed(16, 0x2F) && focus() == 4) {
+        if (g_settings_menu) o2x_control_keep();
         o2_campaign_presets_apply(); sound_play(60); o2_metadata_parent(((u32)(group)));
     }
     if (pressed(32, 0x5F)) {
@@ -96,6 +97,10 @@ u32 o2_metadata_summary_input(void)
         mem_w8(flags() + flag, mem_r8(current + field) == value ? (mem_r16s(current + K_FOCUS) == row ? 2 : 0) : 1);
     }
     choiceFlag(2, 20, 0, 1); choiceFlag(3, 20, 1, 1);
+    if (g_settings_menu && group == 0) {                /* the third choice (control_page.c) */
+        if (o2x_control_modern(true)) mem_w8(flags() + 3, 1);
+        o2x_control_draw(true, focus() == 1);
+    }
     for (u32 value = 0; value < 3; ++value) choiceFlag(4 + value, 21 + ((u32)(group)), value, 2);
     choiceFlag(7, 27, 0, 3); choiceFlag(34, 27, 1, 3); choiceFlag(9, 27, 2, 3);
     mem_w8(flags() + 10, focus() == 4 ? 2 : 0);
