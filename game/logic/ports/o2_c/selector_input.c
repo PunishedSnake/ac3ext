@@ -13,8 +13,8 @@ u32 o2_selector_choose(void)
     u32 scene(void) { return mem_r32(G_SCENE); }
     bool freeSelection(void) { return (mem_r32(scene() + 0x96C) & 16u) != 0; }
     if (freeSelection() && mem_r16s(mem_r32(kMenu) + 0x1C6) != 3) {
-        mem_w32(scene() + 0x130, mem_r32(scene() + 0x130) & 0xFFFFFFC3u);
-        mem_w32(scene() + 0x12C, mem_r32(scene() + 0x12C) & 0xFFFFFFC3u);
+        mem_w32(scene() + 0x130, mem_r32(scene() + 0x130) & 0xFFFFFFC0u);
+        mem_w32(scene() + 0x12C, mem_r32(scene() + 0x12C) & 0xFFFFFFC0u);
     }
     o2_flag(1, 0);
     const u32 menu = mem_r32(kMenu);
@@ -33,15 +33,11 @@ u32 o2_selector_choose(void)
     if (mem_r16s(scene() + SC_MISSION) != 42) {
         const u32 repeat = mem_r32(scene() + 0x130);
         const bool right = (repeat & 8u) != 0, left = !right && (repeat & 4u) != 0;
-        if (right || left) {
+        if (freeSelection()) {
+            if (o2x_hangar_step(repeat)) { sound_play(61); o2_fade_set(2, 3, -1, -1); o2_fade_set(8, 3, -1, -1); }
+        } else if (right || left) {
             bool changed = false;
-            if (freeSelection()) {
-                o2_aircraft_group(0, mem_r16s(menu + 0x1E0 + 2 * mem_r32(menu + 0xC0)));
-                const s32 selected = mem_r32s(menu + 0xC0), last = mem_r16s(menu + 0x262) - 1;
-                const s32 next = right ? (selected < last ? wrap_add(selected, 1) : 0) :
-                                        (selected > 0 ? wrap_sub(selected, 1) : last);
-                mem_w32(menu + 0xC0, next); mem_w32(menu + 0xC4, 0); changed = true;
-            } else {
+            {
                 const s32 selected = mem_r32s(menu + 0xC0), last = wrap_sub(mem_r32s(menu + 0xE4), 1);
                 if ((right && selected < last) || (left && selected > 0)) {
                     mem_w32(menu + 0xC0, wrap_add(selected, right ? 1 : -1)); changed = true;
@@ -50,10 +46,11 @@ u32 o2_selector_choose(void)
             if (changed) { sound_play(61); o2_fade_set(2, 3, -1, -1); o2_fade_set(8, 3, -1, -1); }
         }
     }
-    if (freeSelection()) o2_selector_description(); else o2_selector_model_stage(1);
+    if (freeSelection()) o2x_hangar_text();
+    o2_selector_model_stage(1);
     if ((mem_r32(scene() + 0x12C) & 16u) && !(mem_r32(scene() + 0x128) & 0x2Fu)) {
-        bool confirm = freeSelection();
-        if (!confirm) {
+        bool confirm;
+        {
             const bool ready = mem_r16s(mem_r32(kMenu) + 0x1C6) == 3;
             confirm = o2_fade_state(2) == 2 && ready;
             if (confirm) for (size_t _i1 = 0; _i1 < 4; ++_i1) { const u32 fade = ((const u32[]){5u, 6u, 3u, 8u})[_i1]; o2_fade_set(fade, 3, -1, -1); }

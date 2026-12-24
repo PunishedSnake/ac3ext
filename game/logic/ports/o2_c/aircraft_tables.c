@@ -133,7 +133,7 @@ u32 o2_mission_aircraft_group_index(u32 mission, u32 index)
 {
     
     GUEST_FRAME(frame, 24);
-    if (free_selection()) return 0;
+    if (free_selection()) return o2x_hangar_model();
     if (mission >= 60) mission = 0;
     if (index >= 7) index = 0;
     return o2_aircraft_group_index(mission, mem_r8(K_MISSION_AIRCRAFT + 12 * mission + 5 + index));

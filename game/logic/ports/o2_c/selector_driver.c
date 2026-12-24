@@ -49,6 +49,7 @@ u32 o2_selector_model_stage(u32 request)
     
     GUEST_FRAME(frame, 32);
     if (o2_fade_state(2) && request == 1) return 0;
+    if (o2x_free_hangar()) o2x_hangar_load();
     const s32 mode = mem_r16s(mem_r32(K_MENU) + K_MODE);
     if (mode != 3) {
         u32 selector = mem_r32(K_SELECTOR);
@@ -89,7 +90,7 @@ u32 o2_selector_model_stage(u32 request)
         mem_w32(selector + K_CURRENT_DESCRIPTOR, selector + K_SAVED_DESCRIPTOR);
         mem_w32(selector + 0x120, 0);
     } else mem_w32(selector + 12, mem_r32(selector + K_CURRENT_DESCRIPTOR));
-    mem_w32(mem_r32(K_SELECTOR) + K_CURRENT_DESCRIPTOR, mem_r32(mem_r32(K_MENU) + 0xB8) + 24 * group);
+    mem_w32(mem_r32(K_SELECTOR) + K_CURRENT_DESCRIPTOR, o2x_free_hangar() ? o2x_hangar_measures() : mem_r32(mem_r32(K_MENU) + 0xB8) + 24 * group);
     return 1;
 }
 

@@ -3,8 +3,6 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
-#include "logic/settings.h"
-#include "logic/free_flight.h"
 
 #define K_SELECTOR (0x80112E10u)
 #define K_MENU (0x80112DC4u)
@@ -120,7 +118,6 @@ u32 o2_selector_commit_tick(void)
             mem_w32(mem_r32(G_WORLD) + 36, 0); mem_w32(mem_r32(G_WORLD) + 32, 0);
         }
     }
-    if (mem_r32(mem_r32(G_SCENE) + 0x96C) & 16) return o2_selector_description();
     return 0;
 }
 
@@ -131,7 +128,7 @@ u32 o2_selector_alloc(void)
     GUEST_FRAME(frame, 32);
     const u32 rank = o2_campaign_rank_mask();
     mem_w32(mem_r32(K_MENU) + 0x26C, rank); cd_reset(0, 0);
-    mem_w32(K_SELECTOR, mem_alloc(0x13C));
+    mem_w32(K_SELECTOR, mem_alloc(0x13C + 48));
     const u32 modelBuffer = mem_alloc(0x4000), selector = mem_r32(K_SELECTOR);
     mem_w32(selector + 4, modelBuffer); mem_w16(selector, 0); mem_w16(selector + 2, 0);
     mem_w32(selector + 0x120, 0); mem_w32(mem_r32(K_MENU) + 0xC0, 0);
@@ -145,32 +142,24 @@ u32 o2_selector_alloc(void)
         if (mem_r16s(scene + SC_MISSION) == 42) {
             mem_w16(menu + 0x1E0, 24); mem_w16(menu + 0x262, 1);
         } else {
-            for (u32 aircraft = 0; aircraft < 64; ++aircraft) {
-                const bool all = g_setting[SET_RESEARCH_SIMULATOR] && aircraft >= FF_AIRCRAFT_FIRST && aircraft <= FF_AIRCRAFT_LAST;
-                if ((mem_r8(scene + 0x974 + aircraft) != 1 && !all) || aircraft == 24) continue;
-                const s32 index = mem_r16s(menu + 0x262);
-                mem_w16(menu + 0x1E0 + 2 * ((u32)(index)), aircraft);
-                if (mem_r16s(scene + SC_AIRCRAFT) == ((s32)(aircraft))) mem_w16(menu + 0x260, mem_r16(menu + 0x262));
-                mem_w16(menu + 0x262, mem_r16(menu + 0x262) + 1);
-            }
+            const u32 n = o2x_hangar_list();
+            mem_w16(menu + 0x262, n);
+            for (u32 k = 0; k < n; ++k) if (mem_r16s(menu + 0x1E0 + 2 * k) == mem_r16s(scene + SC_AIRCRAFT)) mem_w16(menu + 0x260, k);
         }
         const s32 selected = mem_r16s(menu + 0x260); mem_w32(menu + 0xC0, selected);
         if (mem_r16s(menu + 0x1E0 + 2 * ((u32)(selected))) != mem_r16s(scene + SC_AIRCRAFT)) {
             mem_w32(menu + 0xC0, 0); mem_w16(menu + 0x260, 0);
         }
-        mem_w32(mem_r32(K_MENU) + 0xC4, 0);
     }
     o2_panel_scene_alloc(); o2_panel_camera_init();
     u32 menu = mem_r32(K_MENU), current = mem_r32(K_SELECTOR);
     mem_w32(current + 12, 0x8010EB0C); mem_w8(current + K_ACTIVE_ROW, 0);
-    mem_w32(current + 8, mem_r32(menu + 0xB8) + 24 * mem_r32(menu + 0xC0));
+    mem_w32(current + 8, mem_r32(menu + 0xB8) + (o2x_free_hangar() ? 0 : 24 * mem_r32(menu + 0xC0)));        /* (the simulator's index is no pack's) */
     if (!(mem_r32(mem_r32(G_SCENE) + 0x96C) & 16)) o2_voice_script(0x8010EB00);
     for (u32 offset = 0x130; offset <= 0x140; offset += 4) voice_release(mem_r32(mem_r32(K_MENU) + offset));
     if (!(mem_r32(mem_r32(G_SCENE) + 0x96C) & 16)) o2_voice_control(1, 0);
     sound_play(90);
-    if (mem_r32(mem_r32(G_SCENE) + 0x96C) & 16) {
-        o2_fade_set(3, 1, 0, 25); o2_fade_set(11, 1, 0, 25);
-    } else for (size_t _i4 = 0; _i4 < 7; ++_i4) { const u32 fade = ((const u32[]){2u, 8u, 1u, 3u, 11u, 5u, 6u})[_i4]; o2_fade_set(fade, 1, 0, 25); }
+    for (size_t _i4 = 0; _i4 < 7; ++_i4) { const u32 fade = ((const u32[]){2u, 8u, 1u, 3u, 11u, 5u, 6u})[_i4]; o2_fade_set(fade, 1, 0, 25); }
     o2_fade_set(7, 1, 0, 25); o2_group_set(0, 0x7701);
     const u32 object = mem_r32(mem_r32(G_SLOTS) + 8);
     mem_w32(object, mem_r32(object) | 0x1C000); mem_w8(object + 4, 2);

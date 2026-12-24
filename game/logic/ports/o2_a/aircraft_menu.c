@@ -37,7 +37,7 @@ void o2_aircraft_load_begin(u32 mode, u32 previousBuffer)
         const u32 loader = mem_r32(K_LOAD);
         mem_w32(loader + 96, ((u32)(mem_r16s(0x80109840u + 2 * group))));
         if (!mode) {
-            buffer = mem_alloc(records_size(loader + 96, 1));
+            buffer = mem_alloc(replay_choice() ? o2x_hangar_room() : records_size(loader + 96, 1));
             mem_w32(menu() + 264, buffer);
         } else buffer = mem_r32(menu() + 264);
     }
@@ -65,6 +65,7 @@ void o2_aircraft_load_relocate(void)
     mem_w32(state + 36, directory); mem_w32(state + 184, mem_r32(directory));
     const u32 nested = ld_relocate_dir(mem_r32(mem_r32(state + 36) + 4));
     mem_w32(menu() + 244, nested); mem_w16(menu() + K_LOAD_PHASE, 3);
+    o2x_hangar_loaded();
 }
 
 /* 800CE754 */
