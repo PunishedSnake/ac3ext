@@ -176,12 +176,12 @@ other by name.
 
 ## Settings (in game)
 
-Every enhancement below is a run-time setting, not a build switch. The game's
-OPTIONS screen (Data Swallow, OPTIONS; also the Mission Simulator's) gets two
-more buttons under its own, GRAPHICS and EXTRAS. Both open one page in the
-dialog's style, with a tab for each kind of setting (L1 and R1 change it;
-EXTRAS opens it at SOUND): up/down to pick a row, left/right or Circle to
-change it, Cross to go back. Changes take effect at once and are saved to
+Every enhancement below is a run-time setting, not a build switch. GAME CONFIG
+in the game's OPTIONS (Data Swallow, OPTIONS; also the Mission Simulator's) is
+a list of four pages. It goes on: down from GAME SETTINGS are GRAPHICS and
+EXTRAS. Both open one page in the dialog's style, with a tab for each kind of
+setting (L1 and R1 change it; EXTRAS opens it at SOUND): up/down to pick a
+row, left/right or Circle to change it, Cross to go back. Changes take effect at once and are saved to
 `AC3EXT.CFG` in the game folder when the page closes; the file can still be
 edited by hand.
 
@@ -554,11 +554,30 @@ prefetch hits/late, worst disc/PCM time, SPU2 service gaps and missed physical
 vblanks for the same mission/cutscene and USB hardware. Do not enable by
 default until real-hardware results demonstrate an improvement.
 
+### The port's own menu pages
+
+They are made of what the game has (`logic/menu_kit.c`), so that nothing of
+them looks added:
+
+- *Letters*: the game's system font, a sheet of six that the title loads
+  (`kit_letters_take` copies two of them while it is there); buttons use the
+  one the options' buttons have, title boxes the taller one.
+- *Buttons, arrows*: the corners of the options' buttons, from the options'
+  pack. The game has them in grey alone and tints them; what is chosen is
+  tinted past white, which is what makes a ring go from red to amber and
+  letters yellow. `KIT_ORANGE` does the same.
+- *Layout*: box, name tag, line, black column and footer of `kit_page` lie
+  where GAME SETTINGS has them, to the line.
+- MODERN on KEY CONFIG is set from the letters of MEDIUM and NORMAL, the notes
+  around the controller from the page's own words. The titles of the two unused
+  missions are pictures the disc has empty: they are set from the letters of
+  the other titles (`o2x_mission_picture`).
+
 ### Flight controls
 
 **MODERN** is the third choice of CONTROL on the game's own KEY CONFIG page
-(`ports/o2_a/control_page.c`); while it is chosen the page lists what the
-buttons do. It needs an analog controller. The layout is that of Ace Combat 04,
+(`ports/o2_a/control_page.c`); while it is chosen the page says beside its
+picture of the controller what the buttons do. It needs an analog controller. The layout is that of Ace Combat 04,
 5, Zero, 7 and 8 where they agree (the manuals' and
 [strategy wikis'](https://strategywiki.org/wiki/Ace_Combat_04:_Shattered_Skies/Controls)
 tables):
@@ -615,9 +634,20 @@ chosen. Mission 22's device for its one target goes before either.
 **Missile camera** (`logic/missile_cam.c`). The series has it since Ace Combat
 04: hold the fire button after a launch. Here the view goes to the missile,
 bomb or rocket after a third of a second, behind it and to one side; as the
-target comes near it draws back so that both are in the picture, and it stays
-with the hit for a moment. Letting go is the way back at any time. The cockpit's
-marks are not drawn meanwhile; radar, gauges and warnings are. The game's own
-view record is changed for the draw passes alone and put back before the next
+target comes near it draws back so that both are in the picture. Letting go is
+the way back at any time.
+
+- *What was hit is what is looked at.* The weapon says so itself
+  (`missile_cam_hit`, from where the game takes the damage off): the view
+  stays where the shot ended, turns to the aircraft or vehicle it struck,
+  follows the wreck and draws far back for two and a half seconds.
+- *Every weapon*: a M.I.R.V. goes on with one of its parts
+  (`missile_cam_split`); the O.S.L. has nothing to fly behind, so its target
+  is looked at from the start.
+- *No HUD*, as since Ace Combat 04, but for the subtitles (`g_hud_hidden`).
+- *The aircraft levels itself* meanwhile, by the autopilot's own steps but
+  without its sign and its sound (`flight.c`): both hands are on something else.
+
+The game's own view record is changed for the draw passes alone and put back before the next
 tick, and the seeker keeps working from the pilot's view, so nothing of the
 logic knows of it.

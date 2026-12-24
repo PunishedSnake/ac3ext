@@ -56,7 +56,12 @@ AC3_INLINE void hud_area(s32 x, s32 y, s32 w, s32 h)
     dr_state(0xE4000000u | (u32)(y + h - 1) << 10 | (u32)(x + w - 1));
 }
 
-AC3_INLINE void hud_put(u32 run) { display_link_records(mem_r32(mem_r32(G_WORLD) + 16), run); }
+extern bool g_hud_hidden;       /* (hud.c) worked out, not shown */
+AC3_INLINE void hud_put(u32 run)
+{
+    if (g_hud_hidden) gr_drop(run);
+    else display_link_records(mem_r32(mem_r32(G_WORLD) + 16), run);
+}
 
 /* gauges.c: a digit at (x, y); kind: which of the three alphabets; mode 0
  * green, 1 red, 2 yellow, 3 white. n 10: a colon, 11 and -1 a minus */

@@ -2,16 +2,17 @@
  * ports/o2_a/engine_pages.c - the Re-Sublimation settings pages of the
  * Data Swallow options dialog.
  *
- * The options dialog (module 2's front end, 800D2568 and friends) gets two
- * more buttons under its own six when g_settings_menu is set: GRAPHICS and
- * EXTRAS (o2x_options_buttons, drawn by the dialog's input routine). Choosing
- * one sets the dialog's page byte to K_ENGINE_PAGE + which; the parent dialog
- * tick then runs o2x_page_tick instead of the game's own page routine.
+ * GAME CONFIG in the options dialog lists four pages of the game's. When
+ * g_settings_menu is set the list goes on: below its last entry (and above its
+ * first) are GRAPHICS and EXTRAS. The page of the dialog is then ours, with the
+ * last of the game's own entries still in sight (list_page); it is a page
+ * byte of K_ENGINE_PAGE + which, and the parent dialog tick runs
+ * o2x_page_tick for those instead of the game's routines.
  *
  * Both open the same page of tabs, at GRAPHICS or at SOUND; L1 and R1 change
  * the tab. A tab lists the rows of k_settings (logic/settings.c) that belong
  * to it: up/down picks a row, left/right (or confirm) changes its value, which
- * takes effect at once; back returns to the dialog and saves AC3EXT.CFG if
+ * takes effect at once; back returns to the list and saves AC3EXT.CFG if
  * anything changed. GRAPHICS has a row that is no setting: ORIGINAL or
  * ENHANCED sets every row of DETAILS, and CUSTOM is what it says once one of
  * those was changed.
@@ -21,21 +22,20 @@
  * (logic/game_options.c), without the memory card's dialog and its slots.
  * That one, which also writes the pilot's records, is a choice on the page.
  *
- * Drawing uses the game's own primitives: flat rectangles (GPU 60h) linked
- * into the menu's ordering table from the dialog's packet buffer, and text
- * through the game's font routines (o2_text_*), so the pages look like the
- * rest of the dialog. Things are linked front to back: what is drawn first
- * here ends up on top.
+ * They look as the game's own GAME SETTINGS does (menu_kit.c has its letters,
+ * buttons and page): a row is a black button with the name and, joined to it
+ * by a line, one for each choice, or one with the value where there are more
+ * than fit; the row chosen is orange, what is set elsewhere white. What is
+ * linked first ends up on top.
  *
  * Based on the layout of upstream AC3-decomp's PC settings pages
  * (engine/sim/game/ports/o2_a/engine_pages.cpp, used with permission),
  * rewritten for the native game with its own settings table.
  */
-#include "logic/screen_draw.h"
+#include "logic/menu_kit.h"
 
-#define K_DIALOG 0x80112DDCu    /* current dialog: +0 page, +1 page state, +4 choice, +8 packet cursor */
+#define K_DIALOG 0x80112DDCu    /* current dialog: +0 page, +1 page state, +4 choice */
 #define K_MENU   0x80112DC4u    /* menu state: +8 ordering table entry for the dialog */
-#define K_TEXT   0x80112E00u    /* the font state of o2_text_* */
 
 /* scene: pad words (held, pressed this field, auto-repeat) */
 #define K_HELD    296
@@ -50,27 +50,7 @@
 #define PAD_L1     0x100u
 #define PAD_R1     0x200u
 
-/* font state fields (K_TEXT) */
-#define T_QUAD_CURSOR    0x5DC0      /* next glyph quad in the text packet buffer */
-#define T_POSITION       0xA8E4      /* pen x */
-#define T_WIDTH          0xA900      /* fixed glyph width */
-#define T_FIRST_GLYPH    0xA902
-#define T_VARIABLE_WIDTH 0xA903
-#define T_WIDTHS         0xA904      /* -> per-glyph widths */
-#define T_SPACE          0xA90A
-#define TEXT_BUFFER      12000u      /* bytes of glyph quads per buffer (two, by field parity) */
-
-#define FONT_SMALL 7
-#define ROWS_SHOWN 9
-
-/* colours (0xRRGGBB) */
-#define C_BLACK  0x000000u
-#define C_GREY   0xB0B0B0u
-#define C_WHITE  0xFFFFFFu
-#define C_VALUE  0xC8C8C8u
-#define C_HINT   0x909090u
-#define C_ORANGE 0xF08818u
-#define C_DIM    0x603008u
+#define ROWS_SHOWN 7
 
 /* sounds of the game's menus */
 #define SND_MOVE   0x3D
@@ -78,125 +58,10 @@
 #define SND_BACK   0x3B
 #define SND_FAILED 0x30
 #define SND_OPEN   90
+#define SND_OK     60
 
 static u32 dialog(void) { return mem_r32(K_DIALOG); }
 static u32 scene(void) { return mem_r32(G_SCENE); }
-
-/* A flat rectangle, linked at the front of the dialog's ordering table entry. */
-void o2x_rect(s32 x, s32 y, s32 w, s32 h, u32 rgb)
-{
-    if (w <= 0 || h <= 0) return;
-    put_box(mem_r32(mem_r32(K_MENU) + 8), 0x60000000u | ((rgb >> 16) & 0xFFu) | (rgb & 0xFF00u) | ((rgb & 0xFFu) << 16),
-            dr_pt((u32)x, (u32)y), dr_pt((u32)w, (u32)h));
-}
-
-/* The dialog's box style: a border with clipped corners around a fill. */
-void o2x_box(s32 x, s32 y, s32 w, s32 h, u32 border, u32 fill)
-{
-    const s32 fx = x + 2, fy = y + 4, fw = w - 4, fh = h - 8;
-    o2x_rect(fx + 1, fy, fw - 2, fh, fill);
-    o2x_rect(fx, fy + 2, fw, fh - 4, fill);
-    o2x_rect(x + 2, y, w - 4, h, border);
-    o2x_rect(x, y + 4, w, h - 8, border);
-}
-
-/* the font has the stroke and the dash where ASCII has ? and ; */
-static char glyph_of(char c) { return c == '/' ? '?' : c == '-' ? ';' : c; }
-static s32 glyph_advance(u32 t, char c)
-{
-    c = glyph_of(c);
-    const bool variable = mem_r8(t + T_VARIABLE_WIDTH) != 0;
-    if (c == ' ') return variable ? mem_r8(t + T_SPACE) : mem_r8(t + T_WIDTH) + 1;
-    const u32 glyph = ((u8)c - mem_r8(t + T_FIRST_GLYPH)) & 255u;
-    return variable ? mem_r8(mem_r32(t + T_WIDTHS) + glyph) : mem_r8(t + T_WIDTH) + 1;
-}
-
-s32 o2x_text_width(const char *s, u32 font)
-{
-    o2_text_font(font);
-    const u32 t = mem_r32(K_TEXT);
-    s32 w = 0;
-    for (; *s; ++s) w += glyph_advance(t, *s);
-    return w;
-}
-
-/* Text in the game's font at (x, y), scale 1 or 2 (glyph quads stretched). */
-void o2x_text(s32 x, s32 y, const char *s, u32 rgb, u32 font, s32 scale)
-{
-    o2_text_font(font);
-    o2_text_semi(-1);
-    /* the font's colour is a modulation: 80h is the glyph's own colour */
-    if (rgb == O2X_BLACK) o2_text_rgb(0, 0, 0);
-    else o2_text_rgb(((rgb >> 16) & 0xFFu) / 2 + 0x40, ((rgb >> 8) & 0xFFu) / 2 + 0x40, (rgb & 0xFFu) / 2 + 0x40);
-    o2_text_at((u32)x & 0xFFFFu, (u32)y & 0xFFFFu);
-    const u32 t = mem_r32(K_TEXT);
-    const u32 end = t + TEXT_BUFFER * (mem_r32(scene() + 4) & 1u) + TEXT_BUFFER;
-    for (; *s; ++s) {
-        const u32 from = mem_r16(t + T_POSITION);
-        if (*s == ' ') {
-            mem_w16(t + T_POSITION, from + (u32)(scale * glyph_advance(t, ' ')));
-            continue;
-        }
-        const u32 quad = mem_r32(t + T_QUAD_CURSOR);
-        if (quad + 40 > end) break;                                /* text buffer full */
-        o2_text_glyph((u8)glyph_of(*s));
-        if (scale > 1) {
-            const s32 x0 = mem_r16s(quad + 8), y0 = mem_r16s(quad + 10);
-            const s32 x1 = x0 + scale * (mem_r16s(quad + 16) - x0 + 1) - 1;
-            const s32 y1 = y0 + scale * (mem_r16s(quad + 26) - y0 + 1) - 1;
-            mem_w16(quad + 16, (u32)x1);
-            mem_w16(quad + 32, (u32)x1);
-            mem_w16(quad + 26, (u32)y1);
-            mem_w16(quad + 34, (u32)y1);
-            mem_w16(t + T_POSITION, from + (u32)scale * (mem_r16(t + T_POSITION) - from));
-        }
-    }
-}
-
-/* Black letters like those of the game's pictures, for labels among them: five
- * rows of dots, each dot wide and 2 * dot lines high. The width comes back. */
-s32 o2x_letters(u32 table, s32 x, s32 y, const char *word, s32 dot)
-{
-    static const struct { char c; u8 width, row[5]; } k_letter[] = {
-        { 'D', 4, { 14, 9, 9, 9, 14 } }, { 'E', 3, { 7, 4, 6, 4, 7 } }, { 'F', 3, { 7, 4, 6, 4, 4 } },
-        { 'G', 3, { 7, 4, 5, 5, 7 } }, { 'H', 3, { 5, 5, 7, 5, 5 } }, { 'I', 3, { 7, 2, 2, 2, 7 } },
-        { 'L', 3, { 4, 4, 4, 4, 7 } }, { 'M', 5, { 17, 27, 21, 17, 17 } }, { 'N', 4, { 9, 13, 11, 9, 9 } },
-        { 'O', 4, { 6, 9, 9, 9, 6 } }, { 'R', 3, { 6, 5, 6, 5, 5 } }, { 'T', 3, { 7, 2, 2, 2, 2 } },
-    };
-    const s32 from = x;
-    for (; *word; ++word) {
-        u32 k = 0;
-        while (k < AC3_COUNT(k_letter) && k_letter[k].c != *word) ++k;
-        if (k == AC3_COUNT(k_letter)) { x += 4 * dot; continue; }           /* (a space) */
-        const s32 width = k_letter[k].width;
-        for (s32 row = 0; table && row < 5; ++row)
-            for (s32 at = 0, n; at < width; at += n + 1) {
-                for (n = 0; at + n < width && ((k_letter[k].row[row] >> (width - 1 - at - n)) & 1); ++n) {}
-                if (n) put_box(table, 0x60000000u, dr_pt((u32)(x + at * dot), (u32)(y + 2 * dot * row)), dr_pt((u32)(n * dot), (u32)(2 * dot)));
-            }
-        x += (width + 1) * dot;
-    }
-    return x - from - dot;
-}
-
-/* ---- the two buttons under the dialog's own choices --------------------- */
-
-static const char *const k_button[ENGINE_BUTTONS] = { "GRAPHICS", "EXTRAS" };
-
-void o2x_options_buttons(void)
-{
-    const u32 choice = mem_r8(dialog() + 4);
-    for (u32 page = 0; page < ENGINE_BUTTONS; page++) {
-        const s32 x = 233, y = page == 0 ? 218 : 303, w = 78, h = 72;
-        const bool on = choice == 6 + page;
-        const char *label = k_button[page];
-        o2x_text(x + (w - o2x_text_width(label, FONT_SMALL)) / 2, y + (h - 10) / 2, label, on ? C_ORANGE : C_WHITE,
-                 FONT_SMALL, 1);
-        o2x_box(x, y, w, h, on ? C_ORANGE : C_GREY, C_BLACK);
-    }
-    o2x_rect(231, 213, 82, 168, C_BLACK);
-    o2x_rect(229, 211, 86, 172, 0xE0E0E0u);
-}
 
 /* ---- a settings page ---------------------------------------------------- */
 
@@ -224,7 +89,13 @@ static u32 page_rows(u32 page, u8 *rows)
 static const char *row_name(u32 row) { return row == ROW_GRAPHICS ? "GRAPHICS" : k_settings[row].name; }
 static const char *row_value(u32 row) { return row == ROW_GRAPHICS ? k_graphics[settings_graphics()] : settings_label((int)row); }
 
-/* back to the dialog's first page */
+/* another page of ours, or the dialog's first */
+static void page_to(u32 which)
+{
+    mem_w8(dialog(), K_ENGINE_PAGE + which);
+    mem_w8(dialog() + 1, 0);
+    mem_w32(scene() + K_PRESSED, 0);
+}
 static void page_leave(void)
 {
     const u32 d = dialog();
@@ -269,47 +140,112 @@ static int page_input(u8 *rows, u32 n)
     }
     if ((pressed & PAD_BACK) && !(held & 0x5F)) {
         settings_commit();
-        page_leave();
+        sound_play(SND_BACK);
+        page_to(ENGINE_LIST);
         return 1;
     }
     return 0;
 }
 
-enum { FRAME_LEFT = 14, FRAME_TOP = 214, FRAME_WIDTH = 298, FRAME_HEIGHT = 166 };
-
-void o2x_page_title(const char *title)
+/* a page of ours: the game's own backdrop without the dialog's circles */
+static void page_open(void)
 {
-    o2x_text(FRAME_LEFT + 12, FRAME_TOP + 6, title, C_ORANGE, FONT_SMALL, 2);
-    o2x_text(FRAME_LEFT + FRAME_WIDTH - 12 - o2x_text_width("X  BACK", FONT_SMALL), FRAME_TOP + 11, "X  BACK", C_HINT, FONT_SMALL, 1);
+    o2_group_set(0, 1);
+    o2_group_set(2, 0);
 }
-/* the tabs, the open one between lines of its colour */
+static s32 held_arrows(void) { return (s32)(mem_r32(scene() + K_HELD) & 3u); }
+
+/* the tabs, as KEY CONFIG has its two: orange the open one */
 static void page_tabs(void)
 {
-    s32 room = FRAME_WIDTH - 24;
-    for (u32 t = 0; t < SETTING_PAGES; ++t) room -= o2x_text_width(k_tab[t], FONT_SMALL);
-    const s32 gap = room / (SETTING_PAGES - 1);
-    s32 x = FRAME_LEFT + 12;
+    enum { X = 26, W = 192, Y = 84, H = 19 };
+    s32 letters = 0, x = X;
+    for (u32 t = 0; t < SETTING_PAGES; ++t) letters += kit_width(k_tab[t], KIT_SMALL);
+    const s32 pad = AC3_MAX(3, (W - letters) / (2 * SETTING_PAGES));
     for (u32 t = 0; t < SETTING_PAGES; ++t) {
-        const s32 w = o2x_text_width(k_tab[t], FONT_SMALL);
-        const bool on = t == s_tab;
-        o2x_text(x, FRAME_TOP + 6, k_tab[t], on ? C_ORANGE : C_WHITE, FONT_SMALL, 1);
-        if (on) o2x_rect(x - 4, FRAME_TOP + 4, w + 8, 13, C_DIM);
-        x += w + gap;
+        const s32 w = kit_width(k_tab[t], KIT_SMALL) + 2 * pad;
+        kit_text(x + pad, Y + 3, k_tab[t], t == s_tab ? KIT_BLACK : 0x808080u, KIT_SMALL);
+        if (t == s_tab) kit_box(x + 1, Y + 2, w - 2, H - 4, 0xF07800u);
+        kit_box(x, Y, w, H, KIT_BLACK);
+        x += w;
     }
-    o2x_text(FRAME_LEFT + 12, FRAME_TOP + 19, "L1 R1  TAB", C_HINT, FONT_SMALL, 1);
-    o2x_text(FRAME_LEFT + FRAME_WIDTH - 12 - o2x_text_width("X  BACK", FONT_SMALL), FRAME_TOP + 19, "X  BACK", C_HINT, FONT_SMALL, 1);
+    kit_text(X - 14, Y + 3, "L1", KIT_BLACK, KIT_SMALL);
+    kit_text(x + 5, Y + 3, "R1", KIT_BLACK, KIT_SMALL);
 }
-void o2x_page_frame(void)
+
+/* One of the rows: the name's button and those of its choices. */
+static void page_row(s32 y, s32 h, const char *name, const char *const *choice, u32 count, u32 now, bool on)
 {
-    o2x_rect(FRAME_LEFT + 6, FRAME_TOP + 30, FRAME_WIDTH - 12, 2, C_ORANGE);
-    o2x_box(FRAME_LEFT, FRAME_TOP, FRAME_WIDTH, FRAME_HEIGHT, C_GREY, C_BLACK);
+    enum { NAME_X = 10, NAME_W = 108, X = 122, W = 133, MARGIN = 7 };
+    const u32 ring = on ? KIT_ORANGE : KIT_GREY, mark = on ? KIT_ORANGE : KIT_WHITE;
+    const s32 text = y + (h - 13) / 2;
+    kit_text_in(NAME_X + 8, NAME_W - 16, text, name, on ? KIT_ORANGE : KIT_WHITE, KIT_SMALL);
+    kit_button(NAME_X, y, NAME_W, h, ring);
+    bool apart = count >= 2 && count <= 3;
+    for (u32 k = 0; apart && k < count; ++k) apart = kit_width(choice[k], KIT_SMALL) <= W / (s32)count - 2 * MARGIN + 4;
+    if (apart) {
+        for (u32 k = 0; k < count; ++k) {
+            const s32 from = X + W * (s32)k / (s32)count, to = X + W * (s32)(k + 1) / (s32)count;
+            kit_text_in(from + MARGIN, to - from - 2 * MARGIN, text, choice[k], k == now && on ? KIT_ORANGE : KIT_WHITE, KIT_SMALL);
+            kit_button(from, y, to - from, h, k == now ? mark : KIT_GREY);
+        }
+        kit_box(X + 14, y, W - 28, h, KIT_BLACK);
+    } else {
+        if (on && now > 0) kit_text(X + 9, text, "<", KIT_ORANGE, KIT_SMALL);
+        if (on && now + 1 < count) kit_text(X + W - 13, text, ">", KIT_ORANGE, KIT_SMALL);
+        kit_text_in(X + 17, W - 34, text, choice[now], on ? KIT_ORANGE : KIT_WHITE, KIT_SMALL);
+        kit_button(X, y, W, h, mark);
+    }
+    kit_box(0, y + h / 2 - 1, 263, 2, KIT_BLACK);
+}
+
+/* GAME CONFIG's list, scrolled down by two: up from GRAPHICS and down from EXTRAS
+ * is the game's own. */
+static u32 s_entry;                     /* ENGINE_GRAPHICS or ENGINE_EXTRAS */
+void o2x_list_open(bool last)
+{
+    s_entry = last ? ENGINE_EXTRAS : ENGINE_GRAPHICS;
+    mem_w8(dialog(), K_ENGINE_PAGE + ENGINE_LIST);
+    mem_w8(dialog() + 1, 0);
+}
+static void list_close(u32 choice)      /* to the game's list as it was: opened, nothing moving */
+{
+    const u32 d = dialog();
+    mem_w8(d, 3); mem_w8(d + 1, 2); mem_w8(d + 6, choice);
+    o2_group_set(2, 0x1000);
+}
+static void list_page(void)
+{
+    const u32 sc = scene(), repeat = mem_r32(sc + K_REPEAT), pressed = mem_r32(sc + K_PRESSED), held = mem_r32(sc + K_HELD);
+    if ((pressed & PAD_BACK) && !(held & 0x5F)) { page_leave(); return; }
+    if ((pressed & PAD_OK) && !(held & 0x2F)) { sound_play(SND_OK); sound_play(SND_OPEN); page_to(s_entry); return; }
+    if (repeat & PAD_UP) {
+        sound_play(SND_MOVE);
+        if (s_entry == ENGINE_GRAPHICS) { list_close(3); return; }
+        s_entry = ENGINE_GRAPHICS;
+    } else if (repeat & PAD_DOWN) {
+        sound_play(SND_MOVE);
+        if (s_entry == ENGINE_EXTRAS) { list_close(0); return; }
+        s_entry = ENGINE_EXTRAS;
+    }
+    if (!kit_ready(true)) return;
+    enum { X = 58, W = 178, FIRST = 100, STEP = 68, HIGH = 51 };
+    static const char *const k_entry[4] = { "ADJUST SCREEN", "GAME SETTINGS", "GRAPHICS", "EXTRAS" };
+    for (u32 k = 0; k < 4; ++k) {
+        const s32 y = FIRST + STEP * (s32)k;
+        const bool on = k == 2 + s_entry;
+        kit_text(X + 16, y + 19, k_entry[k], on ? KIT_ORANGE : KIT_WHITE, KIT_SMALL);
+        kit_button(X, y, W, HIGH, on ? KIT_ORANGE : KIT_GREY);
+        kit_box(0, y + 25, 263, 2, KIT_BLACK);
+    }
+    kit_page(k_entry[2 + s_entry], "GAME CONFIG", held_arrows());
 }
 
 /* SAVE in the Mission Simulator: done when it opens; what is left to choose
  * is the way out, by the card's dialog or not. */
 static void saved_page(bool opened)
 {
-    static const char *const k_choice[2] = { "BACK", "SAVE PILOT RECORDS TO A CARD TOO" };
+    static const char *const k_choice[2] = { "BACK", "PILOT RECORDS TO A CARD" };
     static bool s_saved;
     if (opened) {
         game_options_keep();
@@ -333,17 +269,18 @@ static void saved_page(bool opened)
         sound_play(SND_OPEN);
         return;
     }
-    o2x_page_title("SAVE");
-    const s32 x = FRAME_LEFT + 14, y = FRAME_TOP + 44;
-    o2x_text(x, y, s_saved ? "OPTIONS SAVED" : "THE OPTIONS COULD NOT BE SAVED", s_saved ? C_WHITE : C_ORANGE, FONT_SMALL, 1);
-    o2x_text(x, y + 20, s_saved ? "NO PILOT OR MISSION SLOT IS USED" : "NO ROOM OR NOTHING TO WRITE TO", C_HINT, FONT_SMALL, 1);
+    if (!kit_ready(true)) return;
+    kit_text_in(24, 216, 112, s_saved ? "OPTIONS SAVED" : "THE OPTIONS COULD NOT BE SAVED", s_saved ? KIT_WHITE : KIT_ORANGE, KIT_LARGE);
+    kit_text_in(24, 216, 140, s_saved ? "NO PILOT OR MISSION SLOT IS USED" : "NO ROOM, OR NOTHING TO WRITE TO", 0xA0A0A0u, KIT_SMALL);
+    kit_button(14, 92, 236, 76, KIT_GREY);
     for (u32 k = 0; k < 2; ++k) {
-        const s32 row = y + 68 + 20 * (s32)k;
+        const s32 row = 206 + 68 * (s32)k;
         const bool on = k == g_o2x_cursor;
-        o2x_text(x, row, k_choice[k], on ? C_ORANGE : C_WHITE, FONT_SMALL, 1);
-        if (on) o2x_rect(FRAME_LEFT + 6, row - 5, FRAME_WIDTH - 12, 20, C_DIM);
+        kit_text(75, row + 19, k_choice[k], on ? KIT_ORANGE : KIT_WHITE, KIT_SMALL);
+        kit_button(58, row, 178, 51, on ? KIT_ORANGE : KIT_GREY);
+        kit_box(0, row + 25, 263, 2, KIT_BLACK);
     }
-    o2x_page_frame();
+    kit_page(s_saved ? "SAVED" : "NOT SAVED", "SAVE", held_arrows());
 }
 
 void o2x_page_tick(void)
@@ -355,7 +292,9 @@ void o2x_page_tick(void)
         g_o2x_scroll = 0;
         mem_w8(d + 1, 1);
         s_tab = page == ENGINE_EXTRAS ? PAGE_SOUND : PAGE_GRAPHICS;
+        page_open();
     }
+    if (page == ENGINE_LIST) { list_page(); return; }
     if (page == ENGINE_SAVED) { saved_page(opened); return; }
     if (page == ENGINE_FREE_FLIGHT) { o2x_free_flight_page(opened); return; }
     u8 rows[SETTING_COUNT + 1];
@@ -365,45 +304,40 @@ void o2x_page_tick(void)
     if (happened == 1) return;
     if (happened == 2) n = page_rows(s_tab, rows);
 
-    const s32 left = FRAME_LEFT, top = FRAME_TOP, width = FRAME_WIDTH, height = FRAME_HEIGHT;
-    page_tabs();
-
-    if (rows[g_o2x_cursor] == SET_STICK) {   /* the response curve of the value shown, under the rows */
-        const s32 gx = left + width - 100, gy = top + height - 40, gw = 80, gh = 26;
-        const int k = g_setting[SET_STICK];
-        for (s32 i = 0; i < gw - 4; i += 2) {
-            const s32 in = i * 4096 / (gw - 5);                      /* stick travel 0..100% */
-            const s32 past = in <= 410 ? 0 : (in - 410) * 4096 / (3891 - 410);   /* (dead zone 10%, full at 95%) */
-            const s32 out = k ? stick_response(k, past > 4096 ? 4096 : past) : (past > 4096 ? 4096 : past);
-            o2x_rect(gx + 2 + i, gy + gh - 3 - out * (gh - 5) / 4096, 2, 2, C_ORANGE);
-        }
-        o2x_rect(gx + 2, gy + gh - 3, gw - 4, 1, C_HINT);           /* (axes) */
-        o2x_rect(gx + 2, gy + 2, 1, gh - 4, C_HINT);
-        o2x_rect(gx, gy, gw, gh, C_DIM);
-    }
+    if (!kit_ready(true)) return;
+    static const char *const k_none[] = { "" };
+    enum { FIRST = 114, STEP = 38, ROW = 34 };
     const u32 shown = n < ROWS_SHOWN ? n : ROWS_SHOWN;
     if (g_o2x_cursor < g_o2x_scroll) g_o2x_scroll = g_o2x_cursor;
     if (g_o2x_cursor >= g_o2x_scroll + shown) g_o2x_scroll = g_o2x_cursor + 1 - shown;
     if (g_o2x_scroll + shown > n) g_o2x_scroll = n - shown;
-    const bool scrolls = n > shown;
-    const s32 first = shown > 6 ? 37 : 40;
-    const s32 step = shown > 6 ? AC3_CLAMP((height - first - 16) / (s32)(shown - 1), 14, 18) : 20;
-    const s32 right = left + width - (scrolls ? 22 : 16);
     for (u32 k = 0; k < shown; ++k) {
-        const u32 i = g_o2x_scroll + k;
-        const s32 y = top + first + step * (s32)k;
-        const bool on = i == g_o2x_cursor;
-        const char *value = row_value(rows[i]);
-        o2x_text(left + 14, y, row_name(rows[i]), on ? C_ORANGE : C_WHITE, FONT_SMALL, 1);
-        o2x_text(right - o2x_text_width(value, FONT_SMALL), y, value, on ? C_ORANGE : C_VALUE, FONT_SMALL, 1);
-        if (on) o2x_rect(left + 6, y - (step - 10) / 2, width - (scrolls ? 20 : 12), step, C_DIM);
+        const u32 i = g_o2x_scroll + k, id = rows[i];
+        const s32 y = FIRST + STEP * (s32)k;
+        if (id == ROW_GRAPHICS) {           /* (CUSTOM is no choice, only what it says) */
+            const int now = settings_graphics();
+            page_row(y, ROW, row_name(id), now == GRAPHICS_CUSTOM ? &k_graphics[GRAPHICS_CUSTOM] : k_graphics, now == GRAPHICS_CUSTOM ? 1 : 2, now == GRAPHICS_CUSTOM ? 0 : (u32)now, i == g_o2x_cursor);
+        } else page_row(y, ROW, row_name(id), k_settings[id].labels ? k_settings[id].labels : k_none, k_settings[id].count, (u32)g_setting[id], i == g_o2x_cursor);
     }
-    if (scrolls) {
-        const s32 y0 = top + first - (step - 10) / 2, track = step * (s32)shown;
-        const s32 thumb = track * (s32)shown / (s32)n;
-        const s32 at = (track - thumb) * (s32)g_o2x_scroll / (s32)(n - shown);
-        o2x_rect(left + width - 11, y0 + at, 3, thumb, C_ORANGE);
-        o2x_rect(left + width - 11, y0, 3, track, C_DIM);
+    page_tabs();
+
+    if (rows[g_o2x_cursor] == SET_STICK) {  /* the response curve of the value shown, under the arrows */
+        enum { X = 268, Y = 300, W = 46, H = 70 };
+        const int k = g_setting[SET_STICK];
+        for (s32 i = 0; i < W - 4; ++i) {
+            const s32 in = i * 4096 / (W - 5);                       /* stick travel 0..100% */
+            const s32 past = in <= 410 ? 0 : (in - 410) * 4096 / (3891 - 410);   /* (dead zone 10%, full at 95%) */
+            const s32 out = k ? stick_response(k, past > 4096 ? 4096 : past) : (past > 4096 ? 4096 : past);
+            kit_box(X + 2 + i, Y + H - 5 - out * (H - 9) / 4096, 1, 3, KIT_ORANGE);
+        }
+        kit_frame(X, Y, W, H, KIT_GREY);
+    } else if (n > shown) {                 /* how far down this is */
+        enum { X = 278, Y = 290, H = 80 };
+        const s32 thumb = H * (s32)shown / (s32)n;
+        kit_box(X, Y + (H - thumb) * (s32)g_o2x_scroll / (s32)(n - shown), 4, thumb, KIT_GREY);
+        kit_box(X + 1, Y, 2, H, 0x383838u);
     }
-    o2x_page_frame();
+    char title[48];
+    snprintf(title, sizeof title, "%s: %s", row_name(rows[g_o2x_cursor]), row_value(rows[g_o2x_cursor]));
+    kit_page(title, k_tab[s_tab], held_arrows());
 }

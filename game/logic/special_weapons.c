@@ -63,15 +63,22 @@ void special_button(bool down)
     s_button = down;
 }
 
-/* what is chosen, over the gauge with the count */
+/* What is chosen, by the name on its card in the hangar, in the free strip
+ * between the altitude and the panel with the count (the lock's and the
+ * target's marks do not come there): one line or two, at the panel's right end.
+ * Rockets and the last two have no card. */
 void special_draw(void)
 {
     if (!special_aboard()) return;
-    /* (2 to 4 as the hangar's cards call them; the others no card has, or in space) */
-    static const char *const k_name[KINDS] = { "", "MISSILE", "SHORT RANGE", "GROUND", "M.I.R.V.", "BOMB", "HEAVY BOMB", "LASER", "ROCKET", "ROCKET", "SP. WEAPON", "SP. WEAPON", "MISSILE" };
+    static const char *const k_name[KINDS][2] = {
+        { "", "" }, { "", "MISSILE" }, { "SHORT RANGE", "MISSILE" }, { "GROUND", "MISSILE" }, { "", "M.I.R.V." }, { "SPREAD", "BOMB" },
+        { "ANTI-NANOBITE", "BOMB" }, { "", "O.S.L." }, { "HOMING", "LASER" }, { "", "ROCKET" }, { "PLASMA", "BEAM" }, { "SPECIAL", "WEAPON" }, { "", "MISSILE" },
+    };
+    enum { RIGHT = 316, LINE = 153, STEP = 9 };
     if (s_shown && !g_smooth_half && !(mem_r32(mem_r32(G_SCENE)) & 0x20000000u)) --s_shown;
     if (!s_on && !s_shown) return;
     const u32 rgb = hud_rgb_at(HUD_COLOR), dim = (rgb >> 1) & 0x7F7F7Fu, world = mem_r32(G_WORLD);
-    const char *name = k_name[s_on ? kind() : MISSILE];
-    mem_w32(world + 20, text_chars(mem_r32(world + 16), mem_r32(world + 20), 296 - 8 * (u32)strlen(name), 160, s_shown & 4u ? rgb & 0xFFFFFFu : dim, name));
+    const char *const *const name = k_name[s_on ? kind() : MISSILE];
+    for (u32 k = 0; k < 2; ++k)
+        if (*name[k]) mem_w32(world + 20, text_chars(mem_r32(world + 16), mem_r32(world + 20), RIGHT - 8 * (u32)strlen(name[k]), LINE - STEP * (1 - k), s_shown & 4u ? rgb & 0xFFFFFFu : dim, name[k]));
 }

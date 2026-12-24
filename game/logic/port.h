@@ -38,7 +38,7 @@
 #define AC3_MIN_LIST(first, ...) ({ __typeof__(first) l_[] = { first, __VA_ARGS__ }; __auto_type m_ = l_[0]; \
     for (size_t k_ = 1; k_ < AC3_COUNT(l_); k_++) if (l_[k_] < m_) m_ = l_[k_]; m_; })
 #define K_ENGINE_PAGE 0x20u   /* options dialog: first Re-Sublimation page (ports/o2_a/engine_pages.c) */
-enum { ENGINE_GRAPHICS, ENGINE_EXTRAS, ENGINE_BUTTONS, ENGINE_SAVED = ENGINE_BUTTONS, ENGINE_FREE_FLIGHT };     /* from there */
+enum { ENGINE_GRAPHICS, ENGINE_EXTRAS, ENGINE_SAVED, ENGINE_FREE_FLIGHT, ENGINE_LIST };     /* from there */
 #define AC3_SWAP(a, b) do { __auto_type t_ = (a); (a) = (b); (b) = t_; } while (0)
 
 AC3_INLINE u32 AC3_CLZ32(u32 v) { return v ? ac3_clz_nonzero(v) : 32u; }
