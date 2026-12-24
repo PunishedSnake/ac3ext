@@ -14,6 +14,8 @@
  * Words in boxes and circles are pictures in the game, and each translation
  * drew its own. For those a page has letters of the port's, like the ones the
  * player's language has there (menu_faces.c), below the game's in the page.
+ * Japanese has more letters than there is room for: each goes to a place of
+ * its own when it is needed, over the one not used for longest.
  *
  * What is drawn first lies on top, as everywhere in these menus.
  */
@@ -30,6 +32,9 @@ enum {
 static u16 s_sheet[ROWS][WORDS] __attribute__((aligned(4)));
 static u8 s_wide[65];                   /* each letter's own width; from '!' to '`', and a space's */
 static u8 s_face_at[FACES];             /* the row a typeface begins at, 0: it is not there */
+enum { SLOT_W = 12, SLOT_H = 20, SLOTS_ACROSS = 21, SLOT_LINES = 9, SLOTS = SLOTS_ACROSS * SLOT_LINES };
+static struct { u16 code; u32 used; } s_slot[SLOTS];           /* the Japanese letters there are; in which picture each was used last */
+static u32 s_picture;
 static bool s_letters, s_corners;
 
 /* where the corners come from: numbers in the options' pack, and where they
@@ -93,7 +98,8 @@ static void faces_choose(void)
 {
     const int tongue = menu_tongue();
     u32 at = FACES_AT;
-    void add(u32 face) { s_face_at[face] = (u8)at; at += k_faces[face].rows; }
+    void add(u32 face) { s_face_at[face] = (u8)at; at += face == FACE_SAY_JP ? SLOT_H * SLOT_LINES : k_faces[face].rows; }
+    for (u32 k = 0; k < SLOTS; ++k) s_slot[k].code = 0;
     for (u32 k = 0; k < FACES; ++k) s_face_at[k] = 0;
     add(tongue == TONGUE_JAPANESE ? FACE_SAY_JP : menu_nemo() ? FACE_SAY_NEMO : FACE_SAY_LWT);
     add(FACE_RING);
@@ -105,7 +111,7 @@ static u32 two_words(u32 y, u32 w)      /* the page's row y, texels 8w and on */
     if (y < ROWS) return s_sheet[y][2 * w] | (u32)s_sheet[y][2 * w + 1] << 16;
     if (y == LAST_ROW) return s_sheet[MARK_ROW][2 * w] | (u32)s_sheet[MARK_ROW][2 * w + 1] << 16;
     for (u32 f = 0; f < FACES; ++f)
-        if (s_face_at[f] && y >= s_face_at[f] && y < (u32)s_face_at[f] + k_faces[f].rows) {
+        if (s_face_at[f] && f != FACE_SAY_JP && y >= s_face_at[f] && y < (u32)s_face_at[f] + k_faces[f].rows) {
             const u8 *const b = &k_faces[f].picture[y - s_face_at[f]][4 * w];
             return b[0] | (u32)b[1] << 8 | (u32)b[2] << 16 | (u32)b[3] << 24;
         }
@@ -128,6 +134,7 @@ bool kit_ready(bool art)
 {
     static bool s_art_there;
     if (!s_letters) return false;
+    s_picture = mem_r32(mem_r32(G_SCENE) + 32);
     if (art) corners_take();
     if (still_there() && s_art_there == s_corners) return !art || s_corners;
     faces_choose();
@@ -246,6 +253,37 @@ static const FaceLetter *face_letter(const MenuFace *f, u32 code)
     }
     return NULL;
 }
+/* where a Japanese letter is in the page: put there if it is not */
+static bool slot_of(const MenuFace *f, const FaceLetter *l, u32 *x, u32 *y)
+{
+    u32 at = SLOTS, oldest = 0;
+    for (u32 k = 0; k < SLOTS && at == SLOTS; ++k) {
+        if (s_slot[k].code == l->code) at = k;
+        else if (!s_slot[k].code || (s_slot[oldest].code && s_slot[k].used < s_slot[oldest].used)) { if (s_slot[oldest].code) oldest = k; }
+    }
+    if (at == SLOTS) {
+        at = oldest;
+        if (s_slot[at].code && s_picture - s_slot[at].used < 3) return false;      /* (all on the screen: more than a page ever has) */
+        GUEST_FRAME(fr, 0x20);
+        const u32 rect = FRAME_AT(fr, 0x10), buf = mem_alloc(SLOT_W / 2 * SLOT_H);
+        for (u32 row = 0; row < SLOT_H; ++row) for (u32 k = 0; k < SLOT_W / 2; ++k) {
+            u32 two = 0;
+            for (u32 t = 0; t < 2; ++t) {
+                const u32 from = l->x + 2 * k + t;
+                if (2 * k + t < l->wide) two |= (f->picture[(u32)f->high * l->line + row][from >> 1] >> 4 * (from & 1) & 15u) << 4 * t;
+            }
+            mem_w8(buf + SLOT_W / 2 * row + k, two);
+        }
+        mem_w16(rect, PAGE_X + at % SLOTS_ACROSS * (SLOT_W / 4)); mem_w16(rect + 2, PAGE_Y + s_face_at[FACE_SAY_JP] + at / SLOTS_ACROSS * SLOT_H);
+        mem_w16(rect + 4, SLOT_W / 4); mem_w16(rect + 6, SLOT_H);
+        psx_load_image(rect, buf);
+        heap_set(buf);
+        s_slot[at].code = l->code;
+    }
+    s_slot[at].used = s_picture;
+    *x = at % SLOTS_ACROSS * SLOT_W; *y = s_face_at[FACE_SAY_JP] + at / SLOTS_ACROSS * SLOT_H;
+    return true;
+}
 s32 kit_face_width(u32 face, const char *text)
 {
     const MenuFace *const f = &k_faces[face];
@@ -260,7 +298,8 @@ void kit_face(u32 face, s32 x, s32 middle, s32 w, const char *text, u32 rgb)
     if (!s_face_at[face]) return;
     for (s32 at = 0; *text; ) {
         const FaceLetter *const l = face_letter(f, utf8(&text));
-        if (l) letter(l->x, s_face_at[face] + (u32)f->high * l->line, l->wide, f->high, x + (at * share >> 8), AC3_MAX(l->wide * share >> 8, 1), middle - f->middle, rgb, 0, 320);
+        u32 u = l ? l->x : 0, v = l ? s_face_at[face] + (u32)f->high * l->line : 0;
+        if (l && (face != FACE_SAY_JP || slot_of(f, l, &u, &v))) letter(u, v, l->wide, f->high, x + (at * share >> 8), AC3_MAX(l->wide * share >> 8, 1), middle - f->middle, rgb, 0, 320);
         at += l ? l->step : f->space;
     }
 }

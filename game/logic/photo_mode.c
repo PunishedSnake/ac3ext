@@ -113,6 +113,7 @@ void photo_open(void)
     s_row = 0;
     s_buttons = 0xFFFF;                 /* (what is held now is not for this page) */
     s_panel = s_open = true;
+    photo_storage_ready();
     start_view();
     apply();
 }
@@ -211,7 +212,8 @@ bool photo_step(u32 repeat)
 u32 photo_draw(u32 ot, u32 p)
 {
     char said[40] = "";
-    if (g_photo.saved > 0) snprintf(said, sizeof said, menu_hud_word("PHOTO%03d.BMP SAVED"), g_photo.saved);
+    static const char *const k_saved[] = { "PHOTO%03d.JPG SAVED", "PHOTO%03d.JPG ON USB", "PHOTO%03d.JPG ON THE CARD" };
+    if (g_photo.saved > 0) snprintf(said, sizeof said, menu_hud_word(k_saved[g_photo.where]), g_photo.saved);
     else if (g_photo.saved < 0) snprintf(said, sizeof said, "%s", menu_hud_word("NO ROOM TO SAVE A PHOTO"));
     if (g_photo.told) { --g_photo.told; p = text_chars(ot, p, 160 - 4 * (u32)strlen(said), 16, 0x909090u, said); }
     if (!s_panel) return pause_mode(ot, p, 0x15);

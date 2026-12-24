@@ -132,11 +132,13 @@ void o2x_control_draw(bool analog, bool focus)
     }
 
     /* the rest one after another in the box below, over the game's own line */
-    static const char *const k_more[] = {
-        "MODERN BUTTONS", "MODERN HIGH-G", "MODERN AUTOPILOT", "MODERN WEAPON", "MODERN VIEW", "MODERN LOOK", "MODERN FOLLOW", "MODERN TARGET", "MODERN MAP",
+    static const char *const k_high_g[] = { "", "MODERN HIGH-G A", "MODERN HIGH-G B" };
+    const char *const k_more[] = {
+        "MODERN BUTTONS", k_high_g[g_setting[SET_HIGH_G]], "MODERN AUTOPILOT", "MODERN WEAPON", "MODERN VIEW", "MODERN LOOK", "MODERN FOLLOW", "MODERN TARGET", "MODERN MAP",
     };
-    enum { EACH = 75 };
+    enum { EACH = 165 };                                    /* five and a half seconds: time to read it and to find the button */
     if (kit_ready(false)) {
+        if (!k_more[s_shown / EACH % AC3_COUNT(k_more)][0]) s_shown += EACH;               /* (HIGH-G is off) */
         kit_say(40, 391, 240, menu_say(k_more[s_shown++ / EACH % AC3_COUNT(k_more)]), KIT_BLACK);
         kit_box(32, 378, 253, 26, KIT_CREAM);
     }

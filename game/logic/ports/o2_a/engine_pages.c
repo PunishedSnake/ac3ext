@@ -341,5 +341,8 @@ void o2x_page_tick(void)
         kit_box(X, Y + (H - thumb) * (s32)g_o2x_scroll / (s32)(n - shown), 4, thumb, KIT_GREY);
         kit_box(X + 1, Y, 2, H, 0x383838u);
     }
-    kit_page(menu_pair(row_name(rows[g_o2x_cursor]), row_value(rows[g_o2x_cursor])), menu_word(k_tab[s_tab]), held_arrows());
+    /* what the two kinds of a high-G turn are is not in their names */
+    const char *const said = rows[g_o2x_cursor] == SET_HIGH_G && g_setting[SET_HIGH_G]
+        ? menu_say(g_setting[SET_HIGH_G] == 1 ? "HIGH-G A" : "HIGH-G B") : menu_pair(row_name(rows[g_o2x_cursor]), row_value(rows[g_o2x_cursor]));
+    kit_page(said, menu_word(k_tab[s_tab]), held_arrows());
 }

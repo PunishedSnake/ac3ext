@@ -283,9 +283,21 @@ away.
 The colours are three GS passes over the finished 3D world
 (`runtime/src/gs/gs_photo.c`): what is under a channel's cut taken away, the
 rest multiplied, a lift added. A photo is read back from GS memory before the
-panel is drawn, and written as `PHOTO001.BMP` and so on (24 bits, the size of
-the 3D picture) to the folder the game runs from; on a disc there is no such
-place, and the page says so. That takes about a second.
+panel is drawn, and written as `PHOTO001.JPG` and so on (the size of the 3D
+picture, quality 90, some 50 to 100 KB: `runtime/src/jpeg.c`). Where to
+(`photo_store`, `runtime/src/storage.c`):
+
+1. the folder the game runs from, when that can be written to: a USB drive, or
+   the ELF's folder in PCSX2;
+2. from a disc: a USB drive, in `/AC3EXT`. Its driver is loaded when PHOTO MODE
+   opens for the first time, beside the disc's: the C library keeps the way it
+   reads the disc (`iop_load_usb_beside`). OPL running the game from a USB
+   drive has that port itself, so there the drive is not available;
+3. the memory card, in the save's directory, up to 60 photos, and only when 24
+   KB stay free for saves. Slot 1 first, then slot 2.
+
+The page says which it was. Both ways are tried in PCSX2 (an emulated drive
+with FAT32, a card image); neither has run on a console yet.
 
 **The Mission Replay** (`game/logic/replay_player.c`): SELECT opens a panel,
 the D-pad works it, SELECT closes it. START leaves the replay and the six

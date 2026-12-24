@@ -18,7 +18,7 @@ GSKIT   ?= $(PS2DEV)/gsKit
 GAME_SRCS = $(filter-out game/platform/ps2/%,$(shell find game -name '*.c' | sort)) \
             $(wildcard game/platform/ps2/*.c)
 # The PS2's device layer (GPU -> GS, storage, IOP).
-RT_REUSE  = gpu gs_backend storage iop prof
+RT_REUSE  = gpu gs_backend storage iop prof jpeg
 RT_SRCS   = $(addprefix runtime/src/,$(addsuffix .c,$(RT_REUSE)))
 
 GAME_OBJS = $(patsubst %.c,$(BUILD)/%.o,$(GAME_SRCS))
@@ -127,10 +127,13 @@ all: $(ELF)
 # The small data lives in the scratchpad (game/platform/ps2/ac3.ld). A loader
 # writes a segment to its (virtual) address by DMA, which cannot go there: the
 # last step gives the segment its load address, from where start.S copies it.
+# In the file it lies as in memory, to a cache line: the ROM's loader puts a
+# segment that does not begin on a quadword of the file there eight bytes off,
+# or not, depending on its size.
 EE_LINKFILE = game/platform/ps2/ac3.ld
 $(EE_BIN): $(EE_LINKFILE) game/platform/ps2/text_order.ld
 $(ELF): $(EE_BIN)
-	$(EE_TOOL_PREFIX)objcopy --change-section-vma .sdata=$$($(EE_TOOL_PREFIX)objdump -h $< | awk '$$2 == ".sdata" { print "0x" $$5 }') $< $@
+	$(EE_TOOL_PREFIX)objcopy --set-section-alignment .sdata=128 --change-section-vma .sdata=$$($(EE_TOOL_PREFIX)objdump -h $< | awk '$$2 == ".sdata" { print "0x" $$5 }') $< $@
 
 # Rebuild everything when the switches change (TEST_SCRIPT, PROF_NATIVE, ...):
 # objects built with different flags must never be linked together.

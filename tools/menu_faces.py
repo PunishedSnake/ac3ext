@@ -139,6 +139,8 @@ def main():
 
 ''')
         for name, rows, middle, space, table, lines in faces:
+            if name == 'SAY_JP':        # (menu_kit.c puts each in a place 12 wide)
+                assert max(t[3] for t in table) <= 12 and rows == 20
             low = name.lower()
             f.write(f'static const FaceLetter k_{low}_letters[{len(table)}] = {{\n')
             for k in range(0, len(table), 8):

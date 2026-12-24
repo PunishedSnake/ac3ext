@@ -51,45 +51,38 @@ static void photo_vignette(int W, int H)
     }
 }
 
-/* The picture as it lies there, as a BMP of 24 bits: rows from the bottom. */
+/* The picture as it lies there, as a JPEG: a tenth of a BMP's size, for a USB
+ * drive or, without one, the memory card (storage.c). */
+#include "../jpeg.h"
 static const uint16_t *gs_read_target16(int fbp, int ax, int ly, int tw, int th);   /* (gs_display.c) */
+int photo_store(const uint8_t *data, uint32_t size, int *where);
 static int photo_write(const HiresTarget *h, int W, int H)
 {
-    FILE *storage_open_mode(const char *name, const char *mode);
-    static int number;
-    char name[16];
-    FILE *f = NULL;
-    while (number < 999) {
-        snprintf(name, sizeof name, "PHOTO%03d.BMP", ++number);
-        FILE *there = storage_open_mode(name, "rb");
-        if (!there) { f = storage_open_mode(name, "wb"); break; }
-        fclose(there);
-    }
-    if (!f) return -1;
-    const uint32_t line = (uint32_t)(3 * W + 3) & ~3u, size = 54 + line * (uint32_t)H;
-    uint8_t head[54] = { 'B', 'M', (uint8_t)size, (uint8_t)(size >> 8), (uint8_t)(size >> 16), (uint8_t)(size >> 24), 0, 0, 0, 0, 54, 0, 0, 0, 40, 0, 0, 0,
-                         (uint8_t)W, (uint8_t)(W >> 8), 0, 0, (uint8_t)H, (uint8_t)(H >> 8), 0, 0, 1, 0, 24, 0 };
-    int ok = fwrite(head, 1, sizeof head, f) == sizeof head;
-    enum { BAND = 32, PART = 160 };
-    static uint8_t rows[BAND][3 * 640 + 4];
+    enum { BAND = 16, PART = 160, QUALITY = 90 };
+    static uint8_t rows[BAND][3 * 640];
     if (W > 640) W = 640;
-    for (int y = (H - 1) / BAND * BAND; ok && y >= 0; y -= BAND) {
+    Jpeg *const j = jpeg_begin(W, H, QUALITY);
+    if (!j) return -1;
+    for (int y = 0; y < H; y += BAND) {
         const int n = H - y < BAND ? H - y : BAND;
         for (int x = 0; x < W; x += PART) {
             const int w = W - x < PART ? W - x : PART;
             const uint16_t *src = gs_read_target16(h->fbp, x, y, w, n);
-            for (int j = 0; j < n; ++j)
+            for (int r = 0; r < n; ++r)
                 for (int i = 0; i < w; ++i) {
-                    uint8_t *to = &rows[j][3 * (x + i)];
-                    const uint32_t v = src[j * w + i];
-                    for (int c = 0; c < 3; ++c) { const uint32_t five = v >> (5 * c) & 31; to[2 - c] = (uint8_t)(five << 3 | five >> 2); }
+                    uint8_t *to = &rows[r][3 * (x + i)];
+                    const uint32_t v = src[r * w + i];
+                    for (int c = 0; c < 3; ++c) { const uint32_t five = v >> (5 * c) & 31; to[c] = (uint8_t)(five << 3 | five >> 2); }
                 }
         }
-        for (int j = n - 1; ok && j >= 0; --j) ok = fwrite(rows[j], 1, line, f) == line;
+        jpeg_rows(j, rows[0], sizeof rows[0], n);
     }
-    fclose(f);
     state_forget();
-    return ok ? number : -1;
+    uint32_t size;
+    uint8_t *const data = jpeg_end(j, &size);
+    const int number = data ? photo_store(data, size, &g_photo.where) : -1;
+    free(data);
+    return number;
 }
 
 static void gs_photo(const HiresTarget *h, int W, int H)

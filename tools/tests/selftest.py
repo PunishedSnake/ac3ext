@@ -300,6 +300,7 @@ def test_render_hosts():
     guest = ['game/platform/geom.c', 'game/platform/points.c', 'game/core/mem.c', '-lm']
     with tempfile.TemporaryDirectory() as tmp:
         for name, more in (('render_dense', guest), ('render_walk', []), ('render_patch', guest), ('geom', ['-lm']), ('render_smooth', ['game/core/mem.c', '-lm']),
+                           ('jpeg', ['-Iruntime/src', '-lm']),
                            ('game_options', ['game/logic/settings.c', 'game/core/mem.c', '-lm'])):
             exe = os.path.join(tmp, name)
             made = subprocess.run(['gcc', *flags, f'tools/tests/{name}.c', *more, '-o', exe], cwd=REPO)

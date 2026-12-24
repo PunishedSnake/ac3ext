@@ -80,6 +80,23 @@ int iop_load_usb(void)
     return 0;
 }
 
+/* The same, while the game runs from a disc: fileXioInit() makes the C
+ * library's fopen() go through fileXio from then on, and the disc is not to
+ * change its way under way. So that is put back, and the drive is reached with
+ * fileXio's own calls (storage.c). Fails where someone else has the USB port
+ * already, as OPL does that runs the game from a USB drive. */
+extern void *_libcglue_fdman_path_ops __attribute__((section(".data")));         /* (not near the small data) */
+int iop_load_usb_beside(void)
+{
+    static int s_failed;
+    if (s_failed) return -1;
+    void *const ops = _libcglue_fdman_path_ops;
+    const int r = iop_load_usb();
+    _libcglue_fdman_path_ops = ops;
+    s_failed = r < 0;
+    return r;
+}
+
 /* busy wait (COP0 Count runs at 294.912 MHz) */
 void iop_delay_ms(unsigned ms)
 {
@@ -90,5 +107,6 @@ void iop_delay_ms(unsigned ms)
 #else
 void iop_init(void) {}
 int  iop_load_usb(void) { return -1; }
+int  iop_load_usb_beside(void) { return -1; }
 void iop_delay_ms(unsigned ms) { (void)ms; }
 #endif

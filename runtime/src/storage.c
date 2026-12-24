@@ -105,3 +105,76 @@ int storage_open_prefetch_fd(const char *name)
     return open(path, O_RDONLY);
 }
 #endif
+
+/* ---- photos ----
+ * Beside the game's files where that can be written to: the folder of a
+ * harness, or the USB drive the game runs from. From a disc: on a USB drive, in
+ * /AC3EXT; and where there is none, in the save's directory on a memory card.
+ * PHOTO001.JPG and so on, the first number that is free there. */
+enum { ON_FOLDER, ON_USB, ON_CARD, PHOTOS = 999 };                   /* (PHOTO_ON_..., logic/photo.h) */
+#define PHOTO_NAME "PHOTO%03d.JPG"
+extern int iop_load_usb_beside(void);
+__attribute__((weak)) int card_store_photo(const char *form, const uint8_t *data, uint32_t size) { (void)form; (void)data; (void)size; return -1; }
+
+static int photo_beside(const uint8_t *data, uint32_t size)
+{
+    static int s_last;
+    char name[16];
+    for (int k = s_last + 1; k <= PHOTOS; ++k) {
+        snprintf(name, sizeof name, PHOTO_NAME, k);
+        FILE *f = storage_open_mode(name, "rb");
+        if (f) { fclose(f); continue; }
+        f = storage_open_mode(name, "wb");
+        if (!f) return -1;
+        const int whole = fwrite(data, 1, size, f) == size;
+        if (fclose(f) || !whole) { rt_log("photo: %s could not be written\n", name); return -1; }
+        return s_last = k;
+    }
+    return -1;
+}
+#ifdef AC3_NATIVE_PS2
+#define NEWLIB_PORT_AWARE
+#include <fileXio_rpc.h>
+#include <io_common.h>
+#define USB_DIR "mass:/AC3EXT"
+/* The drive needs a second or two after its driver is there: so that is
+ * loaded when PHOTO MODE opens, and only a photo waits for the rest. */
+void photo_storage_ready(void) { if (s_disc) iop_load_usb_beside(); }
+static int photo_usb(const uint8_t *data, uint32_t size)
+{
+    extern void iop_delay_ms(unsigned ms);
+    if (iop_load_usb_beside() < 0) return -1;
+    int root = -1;
+    for (int tries = 0; tries < 30 && root < 0; ++tries) {
+        root = fileXioDopen("mass:/");
+        if (root < 0) iop_delay_ms(50);
+    }
+    if (root < 0) return -1;
+    fileXioDclose(root);
+    fileXioMkdir(USB_DIR, 0777);
+    for (int k = 1; k <= PHOTOS; ++k) {
+        char path[40];
+        snprintf(path, sizeof path, USB_DIR "/" PHOTO_NAME, k);
+        const int there = fileXioOpen(path, FIO_O_RDONLY);
+        if (there >= 0) { fileXioClose(there); continue; }
+        const int fd = fileXioOpen(path, FIO_O_WRONLY | FIO_O_CREAT, 0666);
+        if (fd < 0) return -1;
+        const int put = fileXioWrite(fd, data, (int)size), shut = fileXioClose(fd);
+        if (put != (int)size || shut < 0) { fileXioRemove(path); rt_log("photo: %s: %d of %u bytes\n", path, put, size); return -1; }
+        return k;
+    }
+    return -1;
+}
+#else
+void photo_storage_ready(void) {}
+static int photo_usb(const uint8_t *data, uint32_t size) { (void)data; (void)size; return -1; }
+#endif
+/* the number it got, or -1 */
+int photo_store(const uint8_t *data, uint32_t size, int *where)
+{
+    int number = s_disc ? photo_usb(data, size) : photo_beside(data, size);
+    *where = s_disc || !strncmp(s_base, "mass:", 5) ? ON_USB : ON_FOLDER;
+    if (number < 0) { number = card_store_photo(PHOTO_NAME, data, size); *where = ON_CARD; }
+    rt_log("photo: %u bytes, number %d, %s\n", size, number, *where == ON_USB ? "USB" : *where == ON_CARD ? "memory card" : "folder");
+    return number;
+}

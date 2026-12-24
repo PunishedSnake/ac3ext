@@ -11,6 +11,7 @@
  *       COPY.ICN, DEL.ICN           delete (from the game folder:
  *                                   tools/resub_build.py makes them from the
  *                                   game's own aircraft models)
+ *       PHOTO001.JPG ...            PHOTO MODE's, when there is no USB drive
  *       BISLPS-02020...             one file per file the game saved, under
  *                                   the game's own name and at its size
  *
@@ -49,7 +50,8 @@ static const char *const s_folder_icon[2][ICON_FILES] = {
 };
 #define SETTINGS "AC3EXT.CFG"   /* the settings, when the game runs from a disc */
 #define FLUSH_AFTER_FIELDS 30
-#define MAX_ENTRIES 96
+#define MAX_ENTRIES 160         /* (15 saves with their stages, the icons and MOST_PHOTOS) */
+#define MOST_PHOTOS 60
 #define RES_NO_ENTRY (-4)
 /* mcOpen takes the IOP's open flags, not newlib's (whose O_RDONLY is 0). */
 #define MC_RDONLY 0x0001
@@ -611,6 +613,32 @@ int card_store_write_settings(const char *text, u32 size)
         install_icon(0, s_slot[0].shadow, NULL);
     memcpy(s_buffer, text, size);
     return replace_file(0, SETTINGS, s_buffer, size);
+}
+
+/* A photo, into the first slot whose card has room for it (form: its name with
+ * a number in it). The number, or -1. */
+int card_store_photo(const char *form, const u8 *data, u32 size)
+{
+    if (!mc_ready()) return -1;
+    for (int port = 0; port < 2; ++port) {
+        int type = 0, free_kb = 0, format = 0;
+        const int r = mc_wait(mcGetInfo(port, 0, &type, &free_kb, &format));
+        if ((r != 0 && r != -1 && r != -2) || type != MC_TYPE_PS2 || !format || free_kb < (int)(size / 1024 + 24)) continue;     /* (some left for a save) */
+        if (mc_wait(mcMkDir(port, 0, SAVE_DIR)) == 0) install_icon(port, s_slot[port].shadow, NULL);
+        for (int k = 1; k <= MOST_PHOTOS; ++k) {
+            char name[24];
+            snprintf(name, sizeof name, form, k);
+            const int there = exists(port, name);
+            if (there < 0) break;
+            if (there) continue;
+            if (write_file(port, name, data, size)) return k;
+            char path[64];
+            path_of(path, sizeof path, name);
+            mc_wait(mcDelete(port, 0, path));
+            break;
+        }
+    }
+    return -1;
 }
 
 void card_store_note(int slot, const char *what) { rt_log("memcard %d: %s\n", slot + 1, what); }
