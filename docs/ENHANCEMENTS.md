@@ -100,7 +100,8 @@ variables used before they are set, and frame-count timing (needed for 60 fps).
 | MODERN controls on the game's KEY CONFIG page, High-G turns after Ace Combat 7 and 8, missile camera | **done** (docs/PLATFORM.md, Flight controls) |
 | Free Flight, the two unused missions | **done** (docs/FREE_FLIGHT.md) |
 | Photo mode (pause, free camera, no HUD) | planned |
-| Replay free camera, aircraft hangar viewer | planned |
+| Replay: pause, slow motion, fast forward, cameras of our own | **done** on `feature/replay-settings` (docs/PLATFORM.md) |
+| Aircraft hangar viewer | planned |
 
 ## Tools
 

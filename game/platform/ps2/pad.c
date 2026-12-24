@@ -18,6 +18,8 @@
 #include "platform/machine.h"
 #include "core/mem.h"
 #include "logic/game_consts.h"
+extern uint8_t g_pad_sticks[4];         /* (logic/game_vars.c) left x, y, right x, y as the pad has them */
+extern uint16_t g_pad_raw;              /* and its buttons */
 
 #include <libpad.h>
 #include <stdio.h>
