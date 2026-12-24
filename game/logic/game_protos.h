@@ -1473,6 +1473,13 @@ void rumble_kick(u32 big, u32 small, u32 ticks), rumble_blast(u32 pos, s32 reach
 bool special_aboard(void), special_chosen(void);
 u32  special_weapon(bool ground);
 void special_reset(void), special_button(bool down), special_draw(void);
+/* pause_pages.c: rows under the pause menu's own five */
+enum { PAUSE_ROWS = 1 };
+u32  pause_rows(void);                        /* (none in the host's comparisons) */
+extern int g_pause_page;
+const char *pause_row_name(u32 row);
+void pause_page_open(u32 row), pause_page_step(void);
+u32  pause_page_draw(u32 ot, u32 p), pause_list(u32 ot, u32 p, const char *title, u32 n, u32 at, const char *(*name)(u32), const char *(*value)(u32));
 void o2x_mission_list(u32 tab), o2x_mission_title(void);
 u32  o2x_mission_tab(u32 mission), o2x_mission_tabs_open(void);
 bool o2x_mission_always(u32 mission), o2x_mission_tabs_step(void);
