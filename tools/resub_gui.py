@@ -122,7 +122,7 @@ class App:
 
         logf = tk.Frame(root, bg=BG)
         logf.pack(fill='both', expand=True, padx=20, pady=(0, 16))
-        self.log = tk.Text(logf, bg=PANEL, fg=FG, insertbackground=FG, borderwidth=0, font=('Courier', 9),
+        self.log = tk.Text(logf, height=11, bg=PANEL, fg=FG, insertbackground=FG, borderwidth=0, font=('Courier', 9),
                            state='disabled', wrap='word')
         scroll = ttk.Scrollbar(logf, command=self.log.yview)
         self.log.configure(yscrollcommand=scroll.set)
