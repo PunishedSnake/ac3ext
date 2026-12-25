@@ -104,8 +104,7 @@ picture (after bloom, smear and photo looks, `gs_post_world`), in GS context 2, 
 depth. It borrows `XYOFFSET_2` (its middle is 2,048, for what is left of the page or
 above it) and gives it back as 0, sets `ALPHA_2`, `TEX1_2`, `TEXA` and forgets the
 kept ones, and takes its textures from the slots all pictures share (keys `TP_SLOT`).
-A picture may be 128 x 128 texels instead of 256 x 64 (`g_canvas_pages.square`). A
-screen without a world asks for it itself (`gpu_canvas_now`, the first screen).
+A screen without a world asks for it itself (`gpu_canvas_now`, the first screen).
 Who fills it keeps two pages and hands one over when it is whole (`g_canvas`); its
 memory is freed after `display_retire_geometry`.
 

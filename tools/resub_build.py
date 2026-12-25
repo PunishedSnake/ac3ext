@@ -4,7 +4,7 @@
     python3 tools/resub_build.py DISC1 DISC2 -o OUTDIR
         [--patches DIR_OR_FILE ...]   translation patches (.xdelta), any layout
         [--appendisc DISC]            the AppenDisc of "Direct Audio" (cue sheet, folder of its tracks, or one .bin)
-        [--ac2 DISC]                  the American Ace Combat 2 (.cue or .bin): its aircraft for the Mission Builder
+        [--ac2 DISC]                  the American Ace Combat 2 (.cue or .bin): its aircraft to fly and to fight
         [--music OST]                 the 2024 remastered soundtrack (folder or zip; FLAC, MP3, WAV ...)
         [--elf build/native/ac3native.elf]
         [--name KEY=NAME ...]         menu name for a patch set (KEY as printed)
@@ -53,7 +53,8 @@ What it does:
      that can be mixed (tools/ac3lib/tileset.py, docs/MAP_FORMAT.md), and
      UNITS.BIN: each kind of aircraft, ship, vehicle and building the game
      has, for itself (tools/ac3lib/unitset.py), with --ac2 also the
-     aircraft of Ace Combat 2 (tools/ac3lib/ac2.py);
+     aircraft of Ace Combat 2 (tools/ac3lib/ac2.py), and PLANES.BIN, the
+     same for the player in the Mission Simulator (tools/ac3lib/planes.py);
      with --elf, copies the game (ac3native.elf) into the folder;
   7. with --image (needs --elf): a bootable PS2 DVD image of the folder,
      OUT_BASE.iso (tools/ac3lib/iso.py): burn it to a DVD-R, install it for
@@ -471,7 +472,7 @@ def main():
     ap.add_argument('-o', '--out', required=True)
     ap.add_argument('--patches', nargs='*', default=[])
     ap.add_argument('--appendisc', help='the AppenDisc: its .cue, the folder with its tracks, or all of it in one .bin')
-    ap.add_argument('--ac2', help='the American Ace Combat 2 (SLUS-00404), .cue or .bin: its aircraft join the Mission Builder')
+    ap.add_argument('--ac2', help='the American Ace Combat 2 (SLUS-00404), .cue or .bin: its aircraft join the Mission Simulator and the Mission Builder')
     ap.add_argument('--music')
     ap.add_argument('--elf')
     ap.add_argument('--name', action='append', default=[], help='KEY=NAME for a patch set')
@@ -616,6 +617,8 @@ def main():
         print(f'wrote UNITS.BIN: {units} aircraft, ships, vehicles and buildings, {size / 1e6:.1f} MB')
         if a.ac2:
             ac2.add_to_file(os.path.join(a.out, 'UNITS.BIN'), a.ac2, log=print)
+            from ac3lib import planes
+            planes.build(a.ac2, exe, os.path.join(a.out, 'PLANES.BIN'), log=print)
         # the game
         if a.elf:
             shutil.copyfile(a.elf, os.path.join(a.out, 'ac3ext.elf'))

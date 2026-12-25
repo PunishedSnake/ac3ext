@@ -16,6 +16,11 @@ themselves are not in the repository.
 | `LABEL` | KEY CONFIG's MODERN and its notes, where a patch drew that page anew | Oswald Bold |
 | `HEAD` | the number of the version beside MODEL-ID in the hangar | Open Sans ExtraBold |
 
+The hangar's name plates for aircraft of another game (`tools/ac3lib/plate_data.py`, drawn
+by `tools/plate_letters.py`) are in Anton, Copyright 2020 The Anton Project Authors
+(https://github.com/googlefonts/AntonFont); the TLS's weapon card (`game/logic/tls_card.h`)
+has its name in Barlow Semi Condensed Bold.
+
 The words are in `game/logic/menu_words.c`. After a change there, run the tool
 again: it draws the Japanese letters it finds in that file. The page of texture
 memory they go to has room for eight or nine lines of 25 Japanese letters

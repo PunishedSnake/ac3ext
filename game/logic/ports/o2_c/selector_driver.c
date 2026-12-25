@@ -72,8 +72,9 @@ u32 o2_selector_model_stage(u32 request)
     u32 menu = mem_r32(K_MENU);
     const u32 group = o2_mission_aircraft_group_index(((u32)(mem_r16s(mem_r32(G_SCENE) + SC_MISSION))), mem_r32(menu + 0xC0));
     const u32 pack = ld_relocate_dir(mem_r32(mem_r32(menu + 0xF4) + 4 * group));
-    o2_upload_menu_palette(mem_r32(pack));
-    ulz_decode(mem_r32(pack + 4), mem_r32(mem_r32(K_SELECTOR) + 4));
+    const bool own = o2x_hangar_plane(mem_r32(mem_r32(K_SELECTOR) + 4));            /* (an aircraft of another game: planes.c) */
+    o2_upload_menu_palette(own ? 0 : mem_r32(pack));
+    if (!own) ulz_decode(mem_r32(pack + 4), mem_r32(mem_r32(K_SELECTOR) + 4));
     const u32 world = mem_r32(G_WORLD);
     mem_w32(mem_r32(world + 0x250) + 0x20, mem_r32(mem_r32(K_SELECTOR) + 4));
     const u32 model = mem_r32(mem_r32(world + 0x250) + 0x20);

@@ -34,7 +34,6 @@ typedef struct CanvasPages {
     const uint8_t  *letters[CANVAS_LETTERS];       /* 32,768 bytes, 16-byte aligned */
     const uint16_t *picture[CANVAS_PICTURES];      /* 32,768 bytes, 16-byte aligned */
     uint32_t version[CANVAS_PICTURES];             /* moves with its picture */
-    uint8_t  square[CANVAS_PICTURES];              /* it is 128 x 128 texels */
 } CanvasPages;
 extern CanvasPages g_canvas_pages;
 extern const Canvas *volatile g_canvas;            /* what lies over the world; NULL: nothing */

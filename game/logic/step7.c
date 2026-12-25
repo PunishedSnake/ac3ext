@@ -2,6 +2,7 @@
  * step7.c - translated from upstream AC3-decomp engine/sim/game/step7.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
+#include "logic/planes.h"
 #include "logic/port.h"
 #include "logic/vapour.h"
 
@@ -156,7 +157,8 @@ void trails_sample_aircraft(void)
         }
         const s32 type = mem_r16s(e + 72);
         if (!(2 * type < 62) || type < 0) continue;
-        u32 offsets = 0x800B4144u + 16u * ((u32)(type));
+        u32 offsets = plane_tips(e);
+        if (!offsets) offsets = 0x800B4144u + 16u * ((u32)(type));
         rot_matrix_yxz(e + 24, K_SCRATCH);
         load_scratch_rotation();
         const s32 px = mem_r32s(e + 8), py = mem_r32s(e + 12), pz = mem_r32s(e + 16);

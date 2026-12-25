@@ -2,6 +2,7 @@
  * ports/o2_c/aircraft_tables.c - translated from upstream AC3-decomp engine/sim/game/ports/o2_c/aircraft_tables.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
+#include "logic/planes.h"
 #include "logic/port.h"
 
 #define K_MISSION_AIRCRAFT (0x80111784u)
@@ -44,8 +45,7 @@ s32 o2_aircraft_id(u32 mission, u32 index)
 {
     
     if (free_selection()) {
-        if (index >= 64) index = 0;
-        return mem_r16s(mem_r32(K_MENU) + 0x1E0 + 2 * index);
+        return o2x_hangar_id(index);
     }
     if (index >= 7) index = 0;
     return mem_r8(K_MISSION_AIRCRAFT + 12 * mission + 5 + index);
@@ -70,10 +70,9 @@ u32 o2_aircraft_variant(u32 mission, u32 aircraft, u32 mode)
 {
     
     if (aircraft >= 37) aircraft = 0;
-    const u32 record = K_AIRCRAFT_VARIANTS + 12 * aircraft;
-    if (mode == 0) return mem_r8(record);
+    if (mode == 0) return plane_choice(aircraft, 0);
     if (mission == 13) return 1;
-    u32 variant = mem_r8(record + 1);
+    u32 variant = plane_choice(aircraft, 1);
     if (mission == 42) return variant;
     if (free_selection()) {
         ++variant;
@@ -90,19 +89,18 @@ u32 o2_aircraft_default_variant(u32 mission, u32 aircraft, u32 mode)
 {
     
     if (aircraft >= 37) aircraft = 0;
-    const u32 record = K_AIRCRAFT_VARIANTS + 12 * aircraft;
     u32 bank, value;
     if (mode == 0) {
-        value = mem_r8(record + 2);
-        bank = record + 4;
+        value = plane_choice(aircraft, 2);
+        bank = 4;
     } else {
         if (mission == 13) return 0;
-        if (alternate_variant(mission)) return mem_r8(record + 1);
-        value = mem_r8(record + 3);
-        bank = record + 8;
+        if (alternate_variant(mission)) return plane_choice(aircraft, 1);
+        value = plane_choice(aircraft, 3);
+        bank = 8;
     }
     for (u32 index = 0; index < 4; ++index)
-        if (mem_r8(bank + index) == value) return index;
+        if (plane_choice(aircraft, bank + index) == value) return index;
     return 0;
 }
 

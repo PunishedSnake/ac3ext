@@ -2,6 +2,7 @@
  * replay.c - translated from upstream AC3-decomp engine/sim/game/replay.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
+#include "logic/tls.h"
 #include "logic/draw.h"
 #include "logic/vapour.h"
 #include "logic/flares.h"
@@ -181,6 +182,7 @@ void replay_rewind(void)
     effects_reset();
     flares_reset();
     vapour_reset();
+    tls_quiet();
     trails_reset();
     weapons_reset();
     for (u32 i = 0; i < 64; ++i) word_copy(mem_r32(K_RECORDER) + 0x1020 + 32 * i, mem_r32(K_RECORDER) + 24 + 32 * i, 8);

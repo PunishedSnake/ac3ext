@@ -2,6 +2,7 @@
  * ports/o2_c/selector_variants.c - translated from upstream AC3-decomp engine/sim/game/ports/o2_c/selector_variants.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
+#include "logic/planes.h"
 #include "logic/port.h"
 
 #define K_SELECTOR (0x80112E10u)
@@ -83,7 +84,7 @@ u32 o2_selector_commit_tick(void)
             mem_w16(selector, 3); mem_w32(selector + 16, mem_r32(selector + 16) & ~2u);
             u32 scene = mem_r32(G_SCENE);
             const s32 aircraft = o2_aircraft_id(mem_r16s(scene + SC_MISSION), mem_r32(mem_r32(K_MENU) + 0xC0));
-            scene = mem_r32(G_SCENE); mem_w16(scene + SC_AIRCRAFT, aircraft);
+            scene = mem_r32(G_SCENE); mem_w16(scene + SC_AIRCRAFT, plane_board(aircraft));
             for (u32 row = 0; row < 2; ++row) {
                 scene = mem_r32(G_SCENE);
                 const u32 variant = o2_aircraft_default_variant(mem_r16s(scene + SC_MISSION), mem_r16s(scene + SC_AIRCRAFT), row);
@@ -140,14 +141,14 @@ u32 o2_selector_alloc(void)
         const u32 menu = mem_r32(K_MENU);
         scene = mem_r32(G_SCENE); mem_w16(menu + 0x262, 0); mem_w16(menu + 0x260, 0);
         if (mem_r16s(scene + SC_MISSION) == 42) {
-            mem_w16(menu + 0x1E0, 24); mem_w16(menu + 0x262, 1);
+            o2x_hangar_only(24); mem_w16(menu + 0x262, 1);
         } else {
             const u32 n = o2x_hangar_list();
             mem_w16(menu + 0x262, n);
-            for (u32 k = 0; k < n; ++k) if (mem_r16s(menu + 0x1E0 + 2 * k) == mem_r16s(scene + SC_AIRCRAFT)) mem_w16(menu + 0x260, k);
+            for (u32 k = 0; k < n; ++k) if (o2x_hangar_id(k) == plane_boarded()) mem_w16(menu + 0x260, k);
         }
         const s32 selected = mem_r16s(menu + 0x260); mem_w32(menu + 0xC0, selected);
-        if (mem_r16s(menu + 0x1E0 + 2 * ((u32)(selected))) != mem_r16s(scene + SC_AIRCRAFT)) {
+        if (o2x_hangar_id((u32)selected) != plane_boarded()) {
             mem_w32(menu + 0xC0, 0); mem_w16(menu + 0x260, 0);
         }
     }

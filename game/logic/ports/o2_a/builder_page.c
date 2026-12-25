@@ -7,6 +7,7 @@
  * what is flown over it. START goes there, and the editor opens in the air
  * (logic/map_editor.c). The page is made like Free Flight's.
  */
+#include "logic/planes.h"
 #include "logic/menu_kit.h"
 #include "logic/menu_words.h"
 #include "logic/mission_names.h"
@@ -98,7 +99,7 @@ void o2x_builder_page(bool opened)
     if (by && s_row != ROW_START && !(s_row == ROW_PLACE && saved)) {
         if (s_row == ROW_MAP) s_from = (s_from + 2 + s_saved_n + (u32)by) % (2 + s_saved_n);
         if (s_row == ROW_PLACE) s_set = next_set(s_set, by);
-        if (s_row == ROW_AIRCRAFT) s_aircraft = (s_aircraft - FF_AIRCRAFT_FIRST + by + FF_AIRCRAFT_LAST) % FF_AIRCRAFT_LAST + FF_AIRCRAFT_FIRST;
+        if (s_row == ROW_AIRCRAFT) { const s32 all = FF_AIRCRAFT_LAST + (s32)planes(); s_aircraft = (s_aircraft - FF_AIRCRAFT_FIRST + by + all) % all + FF_AIRCRAFT_FIRST; }
         s_since = 0;
         s_trouble = false;
         sound_play(0x2E);
@@ -110,7 +111,7 @@ void o2x_builder_page(bool opened)
             sound_play(60);
             free(s_saved); s_saved = NULL;
             mem_w16(scene + SC_MISSION, (u32)g_free_flight.mission);
-            mem_w16(scene + SC_AIRCRAFT, (u32)s_aircraft);
+            mem_w16(scene + SC_AIRCRAFT, plane_board(s_aircraft));
             mem_w16(scene + 0x954, 1);
             mem_w32(mem_r32(K_MENU) + 0x94, 0x60000002u);          /* (as Free Flight does: off to the mission) */
         } else { s_trouble = true; sound_play(59); }
@@ -138,8 +139,8 @@ void o2x_builder_page(bool opened)
     const s32 set = now ? tile_set_of_mission(now->head.mission) : s_set;
     snprintf(value[ROW_PLACE], sizeof value[0], "%s", place(set, false));
     snprintf(more[ROW_PLACE], sizeof more[0], "%s", place(set, true));
-    snprintf(value[ROW_AIRCRAFT], sizeof value[0], "%s  %s", k_aircraft[s_aircraft].model, k_aircraft[s_aircraft].name);
-    snprintf(more[ROW_AIRCRAFT], sizeof more[0], "%s", k_makers[k_aircraft[s_aircraft].maker]);
+    snprintf(value[ROW_AIRCRAFT], sizeof value[0], "%s  %s", plane_model(s_aircraft), plane_name(s_aircraft));
+    snprintf(more[ROW_AIRCRAFT], sizeof more[0], "%s", plane_maker(s_aircraft));
     value[ROW_START][0] = 0;
     enum { TOP = 96, STEP = 74, HIGH = 52, NAME_X = 27, NAME_W = 74, X = 109, W = 133 };
     ++s_since;

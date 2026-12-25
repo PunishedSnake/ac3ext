@@ -1,5 +1,21 @@
 # Handoff: taking over AC3ext development
 
+## Aircraft of Ace Combat 2 to fly, the TLS (Claude Opus 5.6, 25 Dec 2026)
+
+- `logic/planes.c` and `tools/ac3lib/planes.py`: docs/AIRCRAFT_IMPORT.md, "Flying them". A
+  new file on the disc, PLANES.BIN; without it nothing is different.
+- The scene's aircraft number stays 1 to 36. Whoever needs to know that it is another one
+  asks `plane_flown()`; whoever sets the number does it through `plane_board()`, or the
+  last guest stays aboard. In the story there are none (`request_mission` sees to it).
+- `tls.c` draws in effects_draw's work: no ray cast there, it takes the scratchpad the
+  effects stand on. The tick casts, the picture uses its length.
+- On a menu page what is put down later lies *under* what is there: words first, then their
+  box (`o2x_hangar_weapon_text`).
+- The first screen has lost its disc and aircraft (the owner: useless); what the kit had
+  only for them went too.
+- To test: `research_aircraft=74` (test and debug builds) puts the player into number 74 of
+  the lists, here the ADF-01, wherever he starts.
+
 ## Aircraft of Ace Combat 2 (Claude Opus 5.6, 25 Dec 2026)
 
 - The builder takes the player's own American Ace Combat 2 (`--ac2`) and adds 45 of its
@@ -23,7 +39,7 @@
   why dumps and those who play in 480p never saw it.
 - HUD SIZE (both ways) beside HUD WIDTH (16:9 only).
 - `logic/start_screen.c` is the first screen: language and the screen's shape.
-  `ek_round`, `ek_ring`, `ek_textured`, `ek_squeeze`, `ek_widen`, `EF_BIG` are new in the
+  `ek_round`, `ek_squeeze`, `EF_BIG` are new in the
   kit. Photograph it off the emulator's window: the dumps begin later.
 
 ## Flares and vapour (Claude Opus 5.6, 25 Dec 2026)

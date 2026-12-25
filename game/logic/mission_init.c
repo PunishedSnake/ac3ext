@@ -2,6 +2,8 @@
  * mission_init.c - translated from upstream AC3-decomp engine/sim/game/mission_init.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
+#include "logic/planes.h"
+#include "logic/tls.h"
 #include "logic/port.h"
 #include "logic/vapour.h"
 #include "logic/flares.h"
@@ -555,6 +557,7 @@ void player_blocks_alloc(void)
 /* 8006CD6C */
 u32 player_def(s32 model)
 {
+    if (plane_flying() && model == mem_r16s(slot(0) + 72)) return plane_flying();
     
     u32 k;
     switch (model) {
@@ -650,7 +653,7 @@ void player_start(void)
 {
     
     GUEST_FRAME(f, 0x30);
-    special_reset(); wing_reset();
+    special_reset(); wing_reset(); tls_fit();
     flares_fit(); vapour_reset();
     const u32 src = mem_r32(mem_r32(G_SLOT_RECORDS) + 12);
     const u32 a = FRAME_AT(f, 0x10);

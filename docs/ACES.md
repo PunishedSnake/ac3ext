@@ -180,7 +180,8 @@ evades a missile it can outrun.
   this repository or a release. The way there is the builder: give it your own
   disc of the game, as with the AppenDisc. **Ace Combat 2 works**: the FALKEN and
   the four red aircraft of Z.O.E. are units of the Mission Builder once the builder
-  has had that disc (docs/AIRCRAFT_IMPORT.md). The PS2 games' models have five times the triangles, and the same tool
+  has had that disc, and the player's in the Mission Simulator, the FALKEN with a TLS
+  (docs/AIRCRAFT_IMPORT.md). The PS2 games' models have five times the triangles, and the same tool
   brings them down.
 
 ## Order of work

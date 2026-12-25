@@ -138,9 +138,7 @@ alone, wherever they moved, plus the sectors it changed), and `LANG/<ID>.EXE`,
 its ACE3.BIN. With more than one language installed the first screen
 (`logic/start_screen.c`) asks which one to play, cursor on the last choice;
 LANGUAGE MENU OFF starts straight in the saved one. It has the SCREEN setting
-too, 4:3 or 16:9, and a disc that is round when the shape is right; on it turns
-the aircraft of the memory card's icon (RESUB.ICN, the MiG-33; RAVEN.ICN, the
-X-49, once the Mission Simulator is open). It is drawn with the Mission
+too, 4:3 or 16:9. It is drawn with the Mission
 Builder's kit, after the title screen. The very first start (no AC3EXT.CFG)
 always shows it, on the console's own language if it is installed, and takes
 the screen's shape from the console's System Configuration. The music map is made against DISC1.BIN and looked up
@@ -806,6 +804,9 @@ target goes before either. Two missions are flown with their one weapon and no
 missiles, whatever was aboard last and wherever they are started from: Bug
 Hunt with the anti-nanobite bomb, Zero Gravity with the plasma beam
 (`special_fit`).
+
+**TLS** (`logic/tls.c`), the ADF-01's, where the player has given the builder his Ace
+Combat 2: docs/AIRCRAFT_IMPORT.md.
 
 **Flares** (`logic/flares.c`). Ace Combat 7 and 8 have them on L3 and R3
 together, and so has every layout here.

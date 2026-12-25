@@ -135,6 +135,7 @@ static const char *const k_words[][4] = {
     { "SQUARE PLAYS", "What to hear (Square: play)", "□：試聴", "Quadrato: ascolta" },
     { "SQUARE STOPS", "Square: stop", "□：停止", "Quadrato: ferma" },
     { "TAKE OFF", "Take off", "出撃", "In volo" },
+    { "TLS", "Tactical Laser System", "戦術レーザーシステム", "Sistema laser tattico" },
     { "MAP", "", "", "Mappa" },
     { "AIRCRAFT", "", "", "Aereo" },
     { "MUSIC", "", "", "Musica" },

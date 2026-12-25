@@ -28,6 +28,7 @@
 #include "logic/world_sprite.h"
 #include "logic/settings.h"
 #include "logic/vapour.h"
+#include "logic/planes.h"
 
 enum { FLYERS = 32, TYPES = 31, SPOKES = 16 };
 #define K_TIPS 0x800B4144u              /* the wingtips of each type, where its trails begin (step7.c) */
@@ -36,6 +37,8 @@ typedef struct { s32 was[3]; float nose[3], speed, cone, wing, damp; u8 known; }
 static Air s_air[FLYERS];
 
 void vapour_reset(void) { memset(s_air, 0, sizeof s_air); }
+
+static u32 tips_of(u32 e, s32 type) { const u32 own = plane_tips(e); return own ? own : K_TIPS + 16u * (u32)type; }
 
 static float band(float x, float a, float b) { return AC3_CLAMP((x - a) / (b - a), 0.0f, 1.0f); }
 
@@ -233,8 +236,9 @@ void vapour_draw(void)
         const u32 m = FRAME_AT(f, 0x10);
         rot_matrix_yxz(e + 24, m);
         for (u32 k = 0; k < 9; ++k) s.m[k / 3][k % 3] = (float)mem_r16s(m + 2 * k) / 4096.0f;
-        const float span = AC3_CLAMP((float)mem_r16s(K_TIPS + 16u * (u32)type) / 512.0f, 20.0f, 50.0f);
-        const float drop = (float)mem_r16s(K_TIPS + 16u * (u32)type + 2) / 512.0f, aft = AC3_MAX((float)mem_r16s(K_TIPS + 16u * (u32)type + 4) / 512.0f, -0.6f * span);
+        const u32 tips = tips_of(e, type);
+        const float span = AC3_CLAMP(fabsf((float)mem_r16s(tips)) / 512.0f, 20.0f, 50.0f);
+        const float drop = (float)mem_r16s(tips + 2) / 512.0f, aft = AC3_MAX((float)mem_r16s(tips + 4) / 512.0f, -0.6f * span);
         s.entry = (u32)AC3_CLAMP((s32)(depth - span) >> 3, 12, 4094) - 12;
         if (air->cone >= 0.03f) collar_draw(&s, span, aft, air->cone, beat, i);
         if (air->wing >= 0.03f) wings_draw(&s, span, aft, drop, air->wing, beat, i);

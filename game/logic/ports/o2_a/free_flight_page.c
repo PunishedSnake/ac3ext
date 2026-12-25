@@ -8,6 +8,7 @@
  * game's own settings (menu_kit.c). A name too long for its button runs
  * through it.
  */
+#include "logic/planes.h"
 #include "logic/menu_kit.h"
 #include "logic/menu_words.h"
 #include "logic/mission_names.h"
@@ -106,7 +107,7 @@ void o2x_free_flight_page(bool opened)
     const s32 by = (repeat & PAD_LEFT) ? -1 : (repeat & PAD_RIGHT) || (ok && s_row != ROW_START) ? 1 : 0;
     if (by && s_row != ROW_START) {
         if (s_row == ROW_MAP) s_map = step(s_map, by, 0, MISSION_NAMES - 1, map_ok);
-        if (s_row == ROW_AIRCRAFT) s_aircraft = step(s_aircraft, by, FF_AIRCRAFT_FIRST, FF_AIRCRAFT_LAST, free_flight_aircraft_ok);
+        if (s_row == ROW_AIRCRAFT) s_aircraft = step(s_aircraft, by, FF_AIRCRAFT_FIRST, FF_AIRCRAFT_LAST + (int)planes(), free_flight_aircraft_ok);
         if (s_row == ROW_MUSIC) s_music = step(s_music, by, 0, FF_MUSIC_TRACKS, song_ok);
         if (s_row == ROW_MUSIC) song_out(SONG_CUT);
         s_since = 0;
@@ -124,7 +125,7 @@ void o2x_free_flight_page(bool opened)
     if (ok && s_row == ROW_START && free_flight_start(s_map, s_aircraft, s_music ? free_flight_song((u32)s_music - 1).track : FF_MUSIC_MISSION)) {
         sound_play(60);
         mem_w16(scene + SC_MISSION, (u32)s_map);
-        mem_w16(scene + SC_AIRCRAFT, (u32)s_aircraft);
+        mem_w16(scene + SC_AIRCRAFT, plane_board(s_aircraft));
         mem_w16(scene + 0x954, 1);
         mem_w32(mem_r32(K_MENU) + 0x94, 0x60000002u);              /* (as o2_campaign_brief_begin does: off to the mission) */
     } else if ((pressed & PAD_BACK) && !(held & 0x5F)) {
@@ -140,8 +141,8 @@ void o2x_free_flight_page(bool opened)
     char value[ROWS][40], more[ROWS][40] = { { 0 } };
     snprintf(value[ROW_MAP], sizeof value[0], "%s", k_missions[s_map].place);
     snprintf(more[ROW_MAP], sizeof more[0], "%s", mission_title((u32)s_map));
-    snprintf(value[ROW_AIRCRAFT], sizeof value[0], "%s  %s", k_aircraft[s_aircraft].model, k_aircraft[s_aircraft].name);
-    snprintf(more[ROW_AIRCRAFT], sizeof more[0], "%s", k_makers[k_aircraft[s_aircraft].maker]);
+    snprintf(value[ROW_AIRCRAFT], sizeof value[0], "%s  %s", plane_model(s_aircraft), plane_name(s_aircraft));
+    snprintf(more[ROW_AIRCRAFT], sizeof more[0], "%s", plane_maker(s_aircraft));
     snprintf(value[ROW_MUSIC], sizeof value[0], "%s", s_music ? free_flight_song((u32)s_music - 1).name : menu_word("OF THE MISSION"));
     value[ROW_START][0] = 0;
     enum { TOP = 96, STEP = 74, HIGH = 52, NAME_X = 27, NAME_W = 74, X = 109, W = 133 };

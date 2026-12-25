@@ -59,6 +59,7 @@ enum SettingId {
     SET_SPECIAL_WEAPONS,
     SET_RESEARCH_TILES,  /* (the same) the mission over its ground from TILES.BIN (tile_sets.c) */
     SET_RESEARCH_MISSION,/* (test and debug builds, not on a page) 0 off, n: every mission load loads mission n - 1 (mission_load.c) */
+    SET_RESEARCH_AIRCRAFT, /* (the same) the player's aircraft, by its number in the lists (planes.h) */
     SET_RESEARCH_SIMULATOR, /* (test and debug builds, not on a page) 1: the Mission Simulator is open to every pilot (account_panels.c) */
     SET_SMOOTH_SKY,      /* rebalance the two upper dark-sky gradients */
     SET_NATIVE_BATCH,    /* Pages mips, topology, span packing, ordered draws, loading */

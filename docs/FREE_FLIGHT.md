@@ -69,3 +69,7 @@ one. The 36 entries are 22 aircraft: left and right go from one to the next, up
 and down through the versions the pilot has (another owner's colours, or the
 fits D, R and C of the game's people). Which one it is stands beside MODEL-ID,
 and the circle between PREV and NEXT has the two arrows above and below.
+
+Behind them come the aircraft of the player's Ace Combat 2, if the builder had that disc
+(`logic/planes.c`, docs/AIRCRAFT_IMPORT.md): numbers 37 and up in every list. Free Flight
+and the Mission Builder's page have them too, with their usual gun and weapon.

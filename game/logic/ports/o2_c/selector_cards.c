@@ -41,5 +41,6 @@ u32 o2_selector_cards(u32 packet, u32 ot)
     for (u32 rating = 0; rating < 3; ++rating)
         put_box(ot + 4, 0x60D5E5E5u, dr_pt((u32)(slide + 266), 314 + 19 * rating), dr_pt(38 * mem_r8(ratings + rating) / 15, 8));
     o2_flag(12, mem_r8(ratings + 3)); o2_flag(13, mem_r8(mem_r32(kSelector) + 0x119));
+    if (o2_fade_state(8) == 2) o2x_hangar_weapon_text();
     return packet;
 }

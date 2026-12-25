@@ -10,11 +10,10 @@
 #include <stdlib.h>
 
 enum { MOST = 6144 };
-static u32 s_most = MOST;
 static Canvas *s_page[2];
 static u32 s_at;
 static Canvas *s_c;
-static float s_squeeze = 1, s_widen = 1, s_about;
+static float s_squeeze = 1;
 static u16 *s_picture[CANVAS_PICTURES];
 
 bool ek_begin(void)
@@ -22,21 +21,19 @@ bool ek_begin(void)
     for (u32 i = 0; i < 2; ++i) {
         if (s_page[i]) continue;
         Canvas *const c = calloc(1, sizeof *c);
-        CanvasVertex *const v = malloc(s_most * sizeof *v);
+        CanvasVertex *const v = malloc(MOST * sizeof *v);
         if (!c || !v) { free(c); free(v); return false; }
-        c->vertex = v; c->most = s_most;
+        c->vertex = v; c->most = MOST;
         s_page[i] = c;
     }
     for (u32 i = 0; i < CANVAS_LETTERS; ++i) g_canvas_pages.letters[i] = k_editor_letters[i];
     s_at ^= 1;
     s_c = s_page[s_at];
     s_c->vertices = s_c->runs = 0;
-    s_squeeze = s_widen = 1;
+    s_squeeze = 1;
     return true;
 }
-void ek_most(u32 vertices) { s_most = vertices ? vertices : MOST; }
 void ek_squeeze(float share) { s_squeeze = share; }
-void ek_widen(float share, float about) { s_widen = share; s_about = about; }
 void ek_end(void) { if (s_c) g_canvas = s_c; }
 void ek_close(void)
 {
@@ -47,7 +44,7 @@ void ek_close(void)
         if (s_page[i]) { free(s_page[i]->vertex); free(s_page[i]); }
         s_page[i] = NULL;
     }
-    for (u32 i = 0; i < CANVAS_PICTURES; ++i) { free(s_picture[i]); s_picture[i] = NULL; g_canvas_pages.picture[i] = NULL; g_canvas_pages.square[i] = 0; ++g_canvas_pages.version[i]; }
+    for (u32 i = 0; i < CANVAS_PICTURES; ++i) { free(s_picture[i]); s_picture[i] = NULL; g_canvas_pages.picture[i] = NULL; ++g_canvas_pages.version[i]; }
     s_c = NULL;
 }
 
@@ -67,7 +64,6 @@ static CanvasVertex *add(u32 what, u32 from, u32 n)
 }
 static void put(CanvasVertex *v, float x, float y, u32 u, u32 t, u32 rgb, u32 much)
 {
-    if (s_widen != 1) x = s_about + (x - s_about) * s_widen;
     if (s_squeeze != 1) x = 320 + (x - 320) * s_squeeze;
     *v = (CanvasVertex){ (s16)(x * 16), (s16)(y * 16), (u16)u, (u16)t, { (u8)(rgb >> 16), (u8)(rgb >> 8), (u8)rgb, (u8)much } };
 }
@@ -133,7 +129,6 @@ static void arc(float x, float y, float inner, float outer, float from, float tu
         was[0] = now[0]; was[1] = now[1];
     }
 }
-void ek_ring(float x, float y, float inner, float outer, u32 rgb, u32 much) { arc(x, y, inner, outer, 0, 6.2831853f, outer < 20 ? 16 : 40, rgb, much); }
 static void soft_box(float x, float y, float w, float h, u32 rgb, u32 much)
 {
     CanvasVertex *const v = add(CANVAS_SPRITES, CANVAS_FLAT, 2);
@@ -233,12 +228,6 @@ u16 *ek_picture_room(u32 n)
 {
     if (!s_picture[n]) s_picture[n] = memalign(64, 32768);
     return s_picture[n];
-}
-void ek_picture_square(u32 n, bool square) { g_canvas_pages.square[n] = square; }
-void ek_textured(u32 n, const float at[3][2], const u16 uv[3][2], const u32 rgb[3])
-{
-    CanvasVertex *const v = s_picture[n] ? add(CANVAS_TRIANGLES, CANVAS_PICTURE + n, 3) : NULL;
-    if (v) for (u32 i = 0; i < 3; ++i) put(v + i, at[i][0], at[i][1], uv[i][0], uv[i][1], rgb[i], 128);
 }
 void ek_picture_done(u32 n) { ++g_canvas_pages.version[n]; g_canvas_pages.picture[n] = s_picture[n]; }
 void ek_picture(u32 n, s32 u, s32 v, s32 tw, s32 th, s32 x, s32 y, s32 w, s32 h, u32 much)

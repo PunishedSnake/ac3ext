@@ -118,19 +118,92 @@ the format. Written on 25 December 2026 and flown in PCSX2, not on a console.
   the game's own signs (hud_lock_layer.c; those have no J and no Z).
 - **They fly as a type of Ace Combat 3's** (the third column in ac2.py): speed, turn,
   hit points, arms, mind, and the places of nozzles and wingtips. An A-10 flies like
-  the F/A-32C, a Draken like the F-16XF. Their own numbers are still to be written.
-- Its `0x40` models (lit ones with normals, of the hangar and of the player's own
-  aircraft) and moving parts are understood and not used yet.
+  the F/A-32C, a Draken like the F-16XF. (The player's have their own: below.)
+- Models have their mission's light in their corners, orange at dusk and next to nothing
+  at night. All by day average a neutral 100, and the others are brought there (`_by_day`).
 - A map keeps the type each of them flies as (`OwnUnit.like`): opened by somebody
   whose copy was built without that disc, the map has that aircraft of Ace Combat 3's
   in its place, so tasks and waves stay as they were made.
 
+## Flying them
+
+38 of the 45 are in the Mission Simulator's hangar behind the game's own, in Free Flight
+and for the Mission Builder's own flights: all but the big ones. `tools/ac3lib/planes.py`
+makes PLANES.BIN (2.9 MB) with everything an aircraft of the player's has in this game,
+`logic/planes.c` puts it in the place of the one it is most like. That one's number is what
+the rest of the game is told: its sounds, carriers, runways and records.
+
+- **The model** is the same thing in both games: hull, ailerons and tail, air brakes,
+  rudders. Ace Combat 2 turns rigid parts about hinges (halfwords 36 on of a hangar file,
+  negated), Ace Combat 3 blends between ready poses, so the poses are made: 14 degrees of
+  roll, 12 of pull, 42 of brake. The swing wings of F-14, Tornado and XFA-27 are spread
+  and stay so. Those of the missions are one piece: tail, canards or fins are cut out by a
+  box each (`_SHOWN`), and the light's normals are made.
+- **Texture** and video memory place are the same too, (704, 256), four palettes.
+- **The silhouette** of the damage display is the outline of the model from above.
+- **The hangar's entry**: name plates in Anton (docs/FONTS.md), the squadron's or Z.O.E.'s
+  name for a maker's mark, measures as published for the real aircraft, those of the XFA-27
+  off its model, those of the ADF-01 as the Japanese pages about it have them.
+
+### Their numbers
+
+The five values of Ace Combat 3's chart are what the
+[wiki](https://acecombat.wiki.gg/wiki/Ace_Combat_3:_Electrosphere/Aircraft) lists, and its
+flight records (140 bytes, 800B2DA8h) follow them closely enough to go back from one to the
+other. Hangar speed is the record's top speed over 146.28. Armour is exact:
+
+| Armour | a bullet takes | a missile takes (of 100) |
+| --- | --- | --- |
+| to 3 | 3 | 29 |
+| to 6 | 2 | 24 |
+| to 10 | 2 | 19 |
+| to 13 | 1 | 17 |
+| 15 | 1 | 16 |
+
+Mobility gives pitch, yaw and roll; stability response and damping; power thrust; attack how
+near a lock has to be. So an imported aircraft needs five ratings, a top speed and a number
+of missiles, and flies by them.
+
+- **24 of them** have these in Ace Combat 2's official guide book
+  ([wiki](https://acecombat.wiki.gg/wiki/Ace_Combat_2/Aircraft)): ratings of 20 to 100,
+  missiles, km/h. Speed and missiles are taken as they are. The ratings go into Ace Combat
+  3's 1 to 15 through the average of the eight aircraft both games have (F-16, F-15S, F-22,
+  F/A-18, MiG-29, EF-2000, Su-35, F-117) and each scale's ends (`_scale`).
+- **ADF-01, Mirage 2000, F-2A, F-15E** are not the player's in Ace Combat 2.
+  [Ace Combat 5](https://acecombat.wiki.gg/wiki/List_of_aircraft_in_Ace_Combat_5) has ratings
+  for them; nineteen aircraft are in both, and a line through those translates. The ADF-01
+  is set higher than the line (it is Ace Combat 2's last opponent, and takes three missiles
+  where others take two).
+- **Viggen, Harrier II, Yak-141, A-7E, SR-71** have ratings nowhere: they are ours, after
+  their nearest kin (Draken and Gripen, A-4 and A-6, MiG-29, RF-12A2).
+
+| | P A S M D | km/h | missiles |
+| --- | --- | --- | --- |
+| A-10A | 1 6 15 6 10 | 1200 | 80 |
+| SF-39 | 7 8 6 12 4 | 2200 | 64 |
+| F-22 | 7 9 15 9 7 | 2200 | 88 |
+| XFA-27 | 12 15 9 14 15 | 2600 | 88 |
+| ADF-01 | 10 14 11 14 13 | 2600 | 88 |
+| *X-49, to compare* | 15 13 4 15 15 | 5068 | 184 |
+
+### The TLS
+
+`logic/tls.c`. The ADF-01 of Ace Combat 2 has no laser (it is Ace Combat 5 that gave it
+one); here it has. From the wiki: fourteen charges, as in Ace Combat 5 and Zero; what it
+touches is destroyed at once; it charges while it fires. How long it burns and charges no
+source has in numbers: five seconds, twelve from one to the next, are ours. It reaches 6 km
+or to the ground. It has the plasma beam's place among the weapons, with a card and a name
+of its own; with MODERN controls SELECT changes between it and missiles, with the others it
+is chosen in the hangar and fires until its charges are gone, then missiles do. A replay
+does not show the beam: the game's record has no place for it.
+
 ## Still to do
+
+- Numbers of their own for the *enemies* among them (UNITS.BIN), by the same way.
 
 - `make.py --units` still takes a type's place; it can give a type of its own and a
   name as ac2.py does.
-- Numbers of their own for imported types, and nozzles and wingtips (by type, the
-  table at 800B4144h).
-- The player's aircraft: hangar model, cockpit, silhouette in the HUD, numbers.
+- Swing wings that swing; the glow inside the nozzles (part 0 of a model, empty here).
+- The player's own aircraft in the campaign: not wanted so far.
 - A folder `aircraft/` with a licence and an author for each, if they are to
   ship with the builder. **Not decided**; none is in the repository.

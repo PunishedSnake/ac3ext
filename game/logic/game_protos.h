@@ -1479,6 +1479,10 @@ void msn_mark_target(u32 k, bool on);
 bool o2x_free_hangar(void), o2x_hangar_step(u32 repeat), o2x_hangar_load(void);
 u32  o2x_hangar_list(void), o2x_hangar_room(void), o2x_hangar_model(void), o2x_hangar_measures(void);
 void o2x_hangar_loaded(void), o2x_hangar_text(void);
+s32  o2x_hangar_id(u32 index);
+void o2x_hangar_only(u32 id);
+void o2x_hangar_weapon_text(void);
+bool o2x_hangar_plane(u32 to);
 u32  o2x_model_step(u32 id, u32 pressed);     /* the MODEL DISPLAY's next model (free_hangar.c) */
 void o2x_model_text(u32 id);
 void rumble_kick(u32 big, u32 small, u32 ticks), rumble_blast(u32 pos, s32 reach, u32 level), rumble_more(u32 out), rumble_reset(void);

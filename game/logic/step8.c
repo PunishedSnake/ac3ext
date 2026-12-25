@@ -2,6 +2,7 @@
  * step8.c - translated from upstream AC3-decomp engine/sim/game/step8.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
+#include "logic/tls.h"
 #include "logic/draw.h"
 #include "logic/flares.h"
 
@@ -732,6 +733,7 @@ void sim_step8(void)
     }
     if (mem_r16(mem_r32(G_SCENE) + 908) == 42 && mem_r16s(slot(0) + 78) > 0) sea_spray(slot(0) + 8, slot(0) + 56);
     flares_tick();
+    tls_tick();
     callback_effects_update(mem_r32(K_FX) + 14020);
     particles_update(mem_r32(K_FX) + 1536, 3);
     particles_update(mem_r32(K_FX) + 4248, 10);

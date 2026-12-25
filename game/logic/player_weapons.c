@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "logic/tls.h"
 
 #define K_PLAYER_WEAPONS (0x800BD098u)
 
@@ -351,6 +352,7 @@ void fire_special(u32 k, u32 racks)
 {
     
     GUEST_FRAME(f, 24);
+    if (k == TLS_KIND && tls_aboard()) { tls_fire(); return; }
     const u32 fn = mem_r32(0x800B3B60u + 4 * k);
     if (fn && !player_special(fn, racks)) call_by_address(fn, "player special weapon", racks, 0, 0, 0);
 }

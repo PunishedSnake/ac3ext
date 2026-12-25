@@ -115,6 +115,27 @@ def _stream(points, scale):
     return out
 
 
+DAYLIGHT = 100                                  # what the corners' colours are on average in its missions by day
+
+
+def _by_day(lists):
+    """Its models have their mission's light in their corners: orange at dusk, next to nothing
+    at night. The same aircraft in anybody's sky: each colour to the average of the others."""
+    colours = [struct.unpack_from('<%dI' % n, q, 8) for n, some in zip((3, 4), lists) for q in some]
+    many = sum(len(c) for c in colours)
+    mean = [sum(v >> s & 255 for c in colours for v in c) / many for s in (0, 8, 16)]
+    if all(.85 * DAYLIGHT < m < 1.2 * DAYLIGHT for m in mean):
+        return lists
+    out = []
+    for n, some in zip((3, 4), lists):
+        out.append([])
+        for q in some:
+            new = [v & 0xFF000000 | sum(min(255, round((v >> s & 255) * DAYLIGHT / max(1, m))) << s for s, m in zip((0, 8, 16), mean))
+                   for v in struct.unpack_from('<%dI' % n, q, 8)]
+            out[-1].append(q[:8] + struct.pack('<%dI' % n, *new) + q[8 + 4 * n:])
+    return out
+
+
 def model(data, at):
     """one of its models as one of Ace Combat 3's flying units"""
     tris, quads, kind, magic, npoints, _, polys = struct.unpack_from('<6BH', data, at)
@@ -135,6 +156,7 @@ def model(data, at):
         colours = [c & 0xFFFFFF | code << 24 for c in colours]
         words = [0, which & (0xFFFFFF if n == 3 else 0xFFFFFFFF), *colours, uv[0], uv[1], uv[2] & 0xFFFF | (uv[3] & 0xFFFF) << 16 if n == 4 else uv[2] & 0xFFFF]
         lists[n - 3].append(struct.pack('<%dI' % len(words), *words))
+    lists = _by_day(lists)
     body, head = b'', []
     for scale in (.25, .5, 1):
         head.append(28 + len(body))

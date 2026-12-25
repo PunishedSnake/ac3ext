@@ -4,6 +4,7 @@
 #include "logic/port.h"
 #include "logic/free_flight.h"
 #include "logic/map_editor.h"
+#include "logic/planes.h"
 
 #define K_MISSION_RECORDS 0x800B0B08u   /* s16 per mission: its record list (0 = none) */
 #define K_MUSIC_TABLE     0x800B2334u   /* -> 12-byte stream descriptors */
@@ -19,7 +20,7 @@ int free_flight_mission_ok(int mission)
 
 int free_flight_aircraft_ok(int aircraft)
 {
-    return aircraft >= FF_AIRCRAFT_FIRST && aircraft <= FF_AIRCRAFT_LAST;
+    return (aircraft >= FF_AIRCRAFT_FIRST && aircraft <= FF_AIRCRAFT_LAST) || plane(aircraft);
 }
 
 int free_flight_music_ok(int track)
@@ -62,7 +63,8 @@ void free_flight_before_mission(void)
     if (!g_free_flight.active) return;
     const u32 sc = mem_r32(G_SCENE);
     mem_w16(sc + SC_MISSION, (u32)g_free_flight.mission);
-    mem_w16(sc + SC_AIRCRAFT, (u32)g_free_flight.aircraft);
+    mem_w16(sc + SC_AIRCRAFT, plane_board(g_free_flight.aircraft));
+    plane_arm();
 }
 
 u32 free_flight_music(u32 track)

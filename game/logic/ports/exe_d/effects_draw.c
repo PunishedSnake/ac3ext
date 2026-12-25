@@ -2,6 +2,7 @@
  * ports/exe_d/effects_draw.c - translated from upstream AC3-decomp engine/sim/game/ports/exe_d/effects_draw.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
+#include "logic/tls.h"
 #include "logic/draw.h"
 #include "logic/vapour.h"
 #include "logic/flares.h"
@@ -158,6 +159,7 @@ u32 effects_draw(u32 ot, u32 packets)
     lights_draw(mem_r32(K_FX) + 0x33C0, left);
     vapour_draw();
     flares_draw();
+    tls_draw();
     draw_muzzle(mem_r32(K_FX) + 0x3948);
     draw_effect_segments_1(mem_r32(K_FX) + 0x3964);
     if (mem_r8(mem_r32(G_SCENE) + 933) || (mem_r32(mem_r32(mem_r32(G_WORLD) + 40) + 80) & 0x200u))

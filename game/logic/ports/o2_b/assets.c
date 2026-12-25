@@ -85,7 +85,7 @@ u32 o2_upload_menu_palette(u32 pack)
 {
     
     GUEST_FRAME(frame, 0x18);
-    o2_upload_pack_sized(pack, 0x10000);
+    if (pack) o2_upload_pack_sized(pack, 0x10000);        /* (0: its pictures are there already) */
     u32 menu = mem_r32(K_MENU_STATE);
     psx_store_image(menu + K_PALETTE_RECT, mem_r32(menu + K_SAVED_PALETTE));
     for (u32 i = 0; i < 64; ++i) {

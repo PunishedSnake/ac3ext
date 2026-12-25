@@ -14,6 +14,10 @@
  * Here left and right go from aircraft to aircraft, up and down through the
  * versions of it the pilot has.
  *
+ * After them in the simulator come those of another game (planes.c): their
+ * numbers go on from 36, and each has a like aircraft of this game's, whose
+ * pack is loaded and whose number everybody else is given.
+ *
  * The sixth pack's table of measures is a copy of the fourth's, for other
  * aircraft: its six have those of the aircraft they are made of.
  */
@@ -21,6 +25,7 @@
 #include "logic/menu_words.h"
 #include "logic/settings.h"
 #include "logic/free_flight.h"
+#include "logic/planes.h"
 
 #define K_MENU     0x80112DC4u
 #define K_SELECTOR 0x80112E10u
@@ -41,11 +46,17 @@ static bool s_known[FF_AIRCRAFT_LAST + 1];
 
 bool o2x_free_hangar(void) { return (mem_r32(mem_r32(G_SCENE) + 0x96C) & 16u) != 0 || jailbroken(); }
 
-static u32 group_of(u32 id) { return o2_aircraft_group(0, (s32)id); }
-static u32 id_at(s32 index) { return (u32)mem_r16s(mem_r32(K_MENU) + M_LIST + 2u * (u32)index); }
+static u8 s_list[200];                  /* (the menu's own has room for 64) */
+
+static u32 game_of(u32 id) { const Plane *const p = plane((s32)id); return p ? p->like : id; }
+static u32 group_of(u32 id) { return o2_aircraft_group(0, (s32)game_of(id)); }
+s32 o2x_hangar_id(u32 index) { return index < sizeof s_list ? s_list[index] : 0; }
+void o2x_hangar_only(u32 id) { s_list[0] = (u8)id; mem_w16(mem_r32(K_MENU) + M_LIST, id); }
+static u32 id_at(s32 index) { return (u32)o2x_hangar_id((u32)index); }
 static u32 chosen(void) { return AC3_MAX(1u, id_at(mem_r32s(mem_r32(K_MENU) + M_INDEX))); }
 static u32 family_of(u32 id)
 {
+    if (plane((s32)id)) return 256u + plane((s32)id)->family;
     u32 f = 0;
     for (u32 k = 0; k < sizeof k_family; ++k) {
         if (k_family[k] == id) return f;
@@ -61,8 +72,10 @@ u32 o2x_hangar_list(void)
     u32 n = 0;
     for (u32 k = 0; k < sizeof k_family; ++k) {
         const u32 id = k_family[k];
-        if (id && (mem_r8(scene + 0x974 + id) == 1 || jailbroken() || g_setting[SET_RESEARCH_SIMULATOR])) mem_w16(list + 2 * n++, id);
+        if (id && (mem_r8(scene + 0x974 + id) == 1 || jailbroken() || g_setting[SET_RESEARCH_SIMULATOR])) { mem_w16(list + 2 * n, id); s_list[n++] = (u8)id; }
     }
+    /* (they are for the simulator alone: the story has its own to give) */
+    if (mem_r32(scene + 0x96C) & 16u) for (u32 k = 0; k < planes() && n < sizeof s_list; ++k) s_list[n++] = (u8)(PLANE_FIRST + k);
     return n;
 }
 
@@ -124,15 +137,24 @@ bool o2x_hangar_load(void)
     mem_w16(menu + M_PHASE, 0);
     return true;
 }
-u32 o2x_hangar_model(void) { const u32 id = chosen(); return id - k_first[group_of(id)]; }
+u32 o2x_hangar_model(void) { const u32 id = game_of(chosen()); return id - k_first[group_of(id)]; }
+/* one of another game: its pictures and its model, there; false if it is none */
+bool o2x_hangar_plane(u32 to)
+{
+    if (!planes()) return false;
+    const s32 id = (mem_r32(mem_r32(G_SCENE) + 0x96C) & 16u) ? (s32)chosen() : 0;      /* (0: the story's hangar, which has none of them) */
+    const Plane *const p = plane(id);
+    return plane_shown(id) && plane_read(to, p->model_at, p->model_size);
+}
 
 /* where its measures are (24 bytes in the game's memory) */
 u32 o2x_hangar_measures(void)
 {
     const u32 id = chosen(), menu = mem_r32(K_MENU);
-    if (group_of(id) != 4) return mem_r32(menu + M_MEASURES) + MEASURES * o2x_hangar_model();
+    const Plane *const p = plane((s32)id);
+    if (!p && group_of(id) != 4) return mem_r32(menu + M_MEASURES) + MEASURES * o2x_hangar_model();
     const u32 selector = mem_r32(K_SELECTOR), a = selector + OWN, at = mem_r32(selector + 8) == a ? a + MEASURES : a;
-    for (u32 k = 0; k < MEASURES; ++k) mem_w8(at + k, s_measures[k_made_of[id - 31]][k]);
+    for (u32 k = 0; k < MEASURES; ++k) mem_w8(at + k, p ? p->measures[k] : s_measures[k_made_of[id - 31]][k]);
     return at;
 }
 
@@ -154,6 +176,18 @@ static void versions_text(u32 which, u32 count)
             if (k & 1) { kit_box(MIDDLE - half - 1, y, 1, 1, 0x606060u); kit_box(MIDDLE + half, y, 1, 1, 0x606060u); }
         }
     }
+}
+/* The TLS has the plasma beam's place among the weapons (tls.c), and this is
+ * what stands under the aircraft while that is chosen. */
+void o2x_hangar_weapon_text(void)
+{
+    const Plane *const p = plane_flown();
+    if (!p || !p->tls || mem_r8(mem_r32(K_SELECTOR) + 0x119) != 11 || !kit_ready(false)) return;
+    enum { LEFT = 26, WIDE = 108, MIDDLE = 382, HIGH = 20 };
+    const char *const name = menu_say("TLS");
+    const s32 wide = AC3_MIN(kit_face_width(kit_say_face(), name), (s32)WIDE);
+    kit_say(LEFT + (WIDE - wide) / 2, MIDDLE, WIDE, name, KIT_BLACK);       /* (what is put down later lies under it) */
+    kit_box(LEFT - 4, MIDDLE - HIGH / 2, WIDE + 8, HIGH, KIT_CREAM);
 }
 void o2x_hangar_text(void)
 {

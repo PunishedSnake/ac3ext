@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/menu_kit.h"
+#include "logic/planes.h"
 #include "logic/port.h"
 #include "logic/tile_sets.h"
 #include "logic/map_editor.h"
@@ -65,6 +66,13 @@ u32 request_mission(void)
         mem_w16(mem_r32(G_SCENE) + SC_MISSION, (u32)(g_setting[SET_RESEARCH_MISSION] - 1));
     if (g_setting[SET_RESEARCH_TILES] == 1) map_ask(map_of_mission);
 #endif
+#if defined(AC3_SCRIPTED) || defined(AC3_DEBUG)
+    if (g_setting[SET_RESEARCH_AIRCRAFT]) { mem_w16(mem_r32(G_SCENE) + SC_AIRCRAFT, plane_board(g_setting[SET_RESEARCH_AIRCRAFT])); plane_arm(); }
+#endif
+    /* (what is flown in the simulator stays there; and a mission's second half may have an aircraft of its own) */
+    const s32 aboard = mem_r16s(mem_r32(G_SCENE) + SC_AIRCRAFT);
+    const bool simulated = (mem_r32(mem_r32(G_SCENE) + 0x96C) & 16u) || g_free_flight.active || g_setting[SET_RESEARCH_AIRCRAFT];
+    if (plane_flown() && (!simulated || plane_flown()->like != aboard)) (void)plane_board(aboard);
     mem_w8(mem_r32(G_SCENE) + 0x957, 0);
     const u32 sc = mem_r32(G_SCENE);
     const s32 msn = mem_r16s(sc + SC_MISSION);
@@ -185,6 +193,7 @@ u32 unpack_briefing(void)
     const u32 d = ld_relocate_dir(mem_r32(x + 0x60));
     snd_load_bank(mem_r32(d + 0xC));
     ld_texture_set(mem_r32(d + 8), mem_r32(d + 0xC));
+    plane_pictures(mem_r32(d + 0xC));                               /* (an aircraft of another game: planes.c) */
     const s32 n = ((s32)(mem_r32(d + 8) - d)) >> 2;
     const u32 top = K_HEAP_TOP - (((u32)(n)) << 2);
     const u32 delta = ((u32)(((s32)(top - d)) >> 2)) << 2;
@@ -192,9 +201,10 @@ u32 unpack_briefing(void)
     mem_w32(top, mem_r32(top) + delta);
     mem_w32(top + 4, mem_r32(top + 4) + delta);
     mem_w32(d, d + 0x10);
-    u32 at = ulz_decode(mem_r32(top), d + 0x10);
+    u32 at = plane_models(d + 0x10);
+    if (!at) at = ulz_decode(mem_r32(top), d + 0x10);
     mem_w32(d + 4, at);
-    at = ulz_decode(mem_r32(top + 4), at);
+    at = plane_flown() ? plane_definition(at) : ulz_decode(mem_r32(top + 4), at);
     mem_w32(d + 8, at);
     mem_w32(x + 8, ld_relocate_dir(mem_r32(d)));
     const u32 v = x + 8;
@@ -224,7 +234,7 @@ void demo_next_mission(void)
     mem_w8(sc + 0x3A6, mem_r8(sc + 0x3A6) % 37u);
     const u32 e = K_DEMO_MISSIONS + 4 * mem_r8(sc + 0x3A6);
     mem_w16(sc + SC_MISSION, mem_r8(e + 2));
-    mem_w16(sc + SC_AIRCRAFT, mem_r8(e + 3));
+    mem_w16(sc + SC_AIRCRAFT, plane_board(mem_r8(e + 3)));
 }
 
 /* 8002C63C */

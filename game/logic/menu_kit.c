@@ -307,10 +307,8 @@ void kit_face(u32 face, s32 x, s32 middle, s32 w, const char *text, u32 rgb)
         at += l ? l->step : f->space;
     }
 }
-void kit_say(s32 x, s32 middle, s32 w, const char *text, u32 rgb)
-{
-    kit_face(s_face_at[FACE_SAY_JP] ? FACE_SAY_JP : s_face_at[FACE_SAY_NEMO] ? FACE_SAY_NEMO : FACE_SAY_LWT, x, middle, w, text, rgb);
-}
+u32 kit_say_face(void) { return s_face_at[FACE_SAY_JP] ? FACE_SAY_JP : s_face_at[FACE_SAY_NEMO] ? FACE_SAY_NEMO : FACE_SAY_LWT; }
+void kit_say(s32 x, s32 middle, s32 w, const char *text, u32 rgb) { kit_face(kit_say_face(), x, middle, w, text, rgb); }
 
 void kit_box(s32 x, s32 y, s32 w, s32 h, u32 rgb)
 {

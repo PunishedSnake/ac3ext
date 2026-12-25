@@ -95,7 +95,7 @@ class App:
         self.appen = Field(form, 8, 'AppenDisc', self.pick_appendisc,
                            'SLPM-80453, from the album "Direct Audio": its .cue, or the folder with its tracks (optional)')
         self.ac2 = Field(form, 10, 'Ace Combat 2', lambda: filedialog.askopenfilename(filetypes=DISC_TYPES),
-                         'the American disc, SLUS-00404, .cue or .bin: its 45 aircraft join the Mission Builder (optional)')
+                         'the American disc, SLUS-00404, .cue or .bin: its aircraft join the simulator and the Mission Builder (optional)')
         self.elf = Field(form, 12, 'Game ELF', lambda: filedialog.askopenfilename(filetypes=ELF_TYPES),
                          'filled in when started through ac3resub.py (or build/native/ac3native.elf)')
         self.out = Field(form, 14, 'Output folder', lambda: filedialog.askdirectory(mustexist=False),

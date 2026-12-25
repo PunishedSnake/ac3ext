@@ -2,6 +2,7 @@
  * ports/o2_c/brief_helpers.c - translated from upstream AC3-decomp engine/sim/game/ports/o2_c/brief_helpers.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
+#include "logic/planes.h"
 #include "logic/port.h"
 
 #define K_BRIEFING (0x80112DB0u)
@@ -146,22 +147,20 @@ u32 o2_panel_decoder_init(void)
 u32 o2_aircraft_label(u32 category, u32 aircraft, u32 mode, u32 variant)
 {
     
-    const u32 kAircraftLabels = 0x80111A54u;
     if (aircraft >= 37) aircraft = 0;
-    const u32 record = kAircraftLabels + 12 * aircraft;
     if (mode == 0) {
         if (variant >= 4) variant = 0;
-        return mem_r8(record + 4 + variant);
+        return plane_choice(aircraft, 4 + variant);
     }
     u32 label;
     if (category == 13) label = 8;
     else {
-        const u32 primary = mem_r8(record + 1);
+        const u32 primary = plane_choice(aircraft, 1);
         if (variant == primary + 1) label = 6;
         else if (variant == primary) label = 7;
         else {
             if (variant >= 4) variant = 0;
-            label = mem_r8(record + 8 + variant);
+            label = plane_choice(aircraft, 8 + variant);
         }
     }
     return mode == 2 ? label + 6 : label;

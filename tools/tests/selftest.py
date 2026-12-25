@@ -289,8 +289,8 @@ def test_ac2(tmp):
     def model(size, page):                          # a tetrahedron in one colour, with a quad in four
         pts = [(0, 0, size), (size, 0, 0), (-size, 0, 0), (0, -size, 0), (8, 8, 8), (16, 8, 8), (16, 16, 8), (8, 16, 8)]
         uv = [(4, 6, 0x7A80), (20, 6, page), (4, 40, 0x200), (20, 40, 0)]
-        t = b''.join(struct.pack('<4BI', a, b, c, 0, 0x26102030) + b''.join(struct.pack('<2BH', *x) for x in uv[:3]) for a, b, c in ((0, 1, 2), (0, 1, 3), (1, 2, 3)))
-        q = struct.pack('<4B4I', 4, 5, 7, 6, 0x3C010203, 0x040506, 0x070809, 0x0A0B0C) + b''.join(struct.pack('<2BH', *x) for x in uv)
+        t = b''.join(struct.pack('<4BI', a, b, c, 0, 0x26646464) + b''.join(struct.pack('<2BH', *x) for x in uv[:3]) for a, b, c in ((0, 1, 2), (0, 1, 3), (1, 2, 3)))
+        q = struct.pack('<4B4I', 4, 5, 7, 6, 0x3C505050, 0x787878, 0x5A5A5A, 0x6E6E6E) + b''.join(struct.pack('<2BH', *x) for x in uv)
         points = b''.join(struct.pack('<4h', *a, 0) for a in pts)
         return [struct.pack('<4B2BH', 3, 0, 0x20, 0x59, len(pts), 3, 8 + len(points)) + points + t,
                 struct.pack('<4B2BH', 0, 1, 0x30, 0x59, len(pts), 1, 8 + len(points)) + points + q]
@@ -302,9 +302,23 @@ def test_ac2(tmp):
             + struct.pack('<I4H', 12 + len(texels), x, y, 64, 256) + texels
     page = 0x1B
     a, b = model(400, page)
+    def lit(points, tris):                          # as the hangar has them, one normal for all
+        p = b''.join(struct.pack('<4h', *x, 0) for x in points)
+        f = b''.join(struct.pack('<4B4B', *t, 0, 0, 0, 0, 0) + b''.join(struct.pack('<2BH', *x) for x in uv) for t in tris)
+        uv_at = 12 + len(p)
+        return struct.pack('<6B3H', len(tris), 0, 0x40, 0x59, len(points), 1, len(tris), uv_at, uv_at + 8) + p + struct.pack('<4h', 0, -4096, 0, 0) + f
+    uv = [(4, 6, 0x7A80), (20, 6, page), (4, 40, 0x200)]
     hangar = bytearray(164)
     offsets = [len(hangar), len(hangar), len(hangar) + len(a)]      # far, middle, near
     hangar += a + b
+    hull = lit([(0, 0, 240), (60, 0, -100), (-60, 0, -100), (0, -50, -90)], [(0, 1, 3), (0, 3, 2)])
+    tail, fin = lit([(0, 0, 0), (30, 0, -20), (0, 0, -20)], [(0, 1, 2)]), lit([(0, 0, 0), (0, -30, -20), (0, 0, -20)], [(0, 1, 2)])
+    for k, part, hinge in ((21, hull, None), (24, tail, (-60, 0, 40)), (28, tail, (-10, 0, 80)), (26, fin, (0, 5, 70)), (23, tail, (0, 9, 30))):
+        struct.pack_into('<H', hangar, 2 * k, len(hangar))
+        if hinge:
+            struct.pack_into('<3h', hangar, 2 * (36 + 3 * (k - 23)), *hinge)
+        hangar += part
+    struct.pack_into('<5h', hangar, 16, 9, 2, -100, 6, 6)          # two engines
     struct.pack_into('<I', hangar, 0, len(hangar))
     struct.pack_into('<3H', hangar, 156, *offsets)
     hangar += tim(page)
@@ -365,13 +379,57 @@ def test_ac2(tmp):
         quad = struct.unpack_from('<9I', near, w[6] + 4)
         ok = ok and w[0] == 400 << 16 and struct.unpack_from('<2I', near, w[5])[0] == 0 and struct.unpack_from('<I', near, w[6])[0] == 1
         ok = ok and struct.unpack_from('<I2h', near, w[1]) == (8, 0, 0) and struct.unpack_from('<h', near, w[3] + 4 + 12)[0] == 400
-        ok = ok and quad[1] == 0x06070504 and quad[2:6] == (0x3C010203, 0x3C040506, 0x3C070809, 0x3C0A0B0C) and quad[6] >> 16 == 0 and quad[7] >> 16 == 0
+        ok = ok and quad[1] == 0x06070504 and quad[2:6] == (0x3C505050, 0x3C787878, 0x3C5A5A5A, 0x3C6E6E6E) and quad[6] >> 16 == 0 and quad[7] >> 16 == 0
         u, v = quad[6] & 255, quad[6] >> 8 & 255
         ok = ok and got[texels_at + 64 * v + u // 2] == (4 + 6 & 15) | (5 + 6 & 15) << 4       # the texel it had
         w = struct.unpack_from('<7I', far)
-        ok = ok and struct.unpack_from('<I', far, w[5])[0] == 3 and struct.unpack_from('<3I', far, w[5] + 12) == (0x36102030,) * 3
+        ok = ok and struct.unpack_from('<I', far, w[5])[0] == 3 and struct.unpack_from('<3I', far, w[5] + 12) == (0x36646464,) * 3
     check('ac2: its aircraft join the units', ok, '; '.join(said))
     check('ac2: joined again, the same', ac2.add(got, disc)[0] == got)
+    # a face at dusk: each colour to the average by day
+    dusk = ac2._by_day([[struct.pack('<8I', 0, 0, *(0x34C86432,) * 3, 1, 2, 3)], []])[0][0]
+    check('ac2: dusk is taken out of the colours', struct.unpack_from('<3I', dusk, 8) == (0x34646464,) * 3 and struct.unpack_from('<3I', dusk, 20) == (1, 2, 3))
+
+    # the same aircraft to fly: the game's program has the tables of its own ones
+    from ac3lib import planes
+    exe = bytearray(0x800 + 0x95000)
+    struct.pack_into('<I', exe, 0x18, 0x80020000)
+    for k in range(38):
+        exe[0x800 + 0x34F8 + k] = k if k < 31 else 4
+    for k in range(24):
+        struct.pack_into('<I', exe, 0x800 + 0x93AC8 + 4 * k, 0x800B2000 + 140 * k)
+        exe[0x800 + 0x92000 + 140 * k:0x800 + 0x92000 + 140 * (k + 1)] = bytes([k + 1]) * 140
+    said, out = [], os.path.join(tmp, 'PLANES.BIN')
+    many = planes.build(disc, bytes(exe), out, log=said.append)
+    with open(out, 'rb') as f:
+        got = f.read()
+    ok = many == 27 and struct.unpack_from('<I', got, 12)[0] == len(got) and len(said) == 12        # (11 want a tail or canards, which are not there)
+    for k in range(many):
+        r = got[16 + planes.RECORD * k:][:planes.RECORD]
+        blobs = struct.unpack_from('<8I', r, 444)
+        m = got[blobs[6]:blobs[6] + blobs[7]]
+        o = struct.unpack_from('<I12I', m, 0)
+        ok = ok and o[0] == 12 and r[72] in range(1, 37) and all(1 <= c <= 15 for c in r[97:102])
+
+        def ends(part):                             # its fine points
+            at = o[1 + part] + struct.unpack_from('<I', m, o[1 + part] + 12)[0]
+            n, = struct.unpack_from('<I', m, at)
+            g = [struct.unpack_from('<9h', m, at + 4 + 20 * (i // 3)) for i in range(n)]
+            return [(g[i][2 * (i % 3)], g[i][2 * (i % 3) + 1], g[i][6 + i % 3]) for i in range(n)]
+        if len(ends(1)) == 8:                       # (one of the three of the missions that have nothing to move)
+            continue
+        still, right, left, up, down = (ends(p) for p in range(2, 7))
+        ok = ok and len(ends(1)) == 4 and still[1][0] == 90 and still[4] == (40, 0, -100)
+        ok = ok and right[1][1] < 0 < left[1][1] and up[1][1] == 0 and up[4][1] < 0 < down[4][1]     # the aileron rolls, the tail pulls
+        ok = ok and ends(8)[1][1] < ends(7)[1][1] and ends(10)[1][0] > 0 > ends(11)[1][0]             # the brake opens, the rudder turns
+        bullet, missile = struct.unpack_from('<2h', r, 256)
+        ok = ok and (bullet, missile) in ((3, 29), (2, 24), (2, 19), (1, 17), (1, 16)) and struct.unpack_from('<h', r, 260 + 12)[0] & 255 in (0, 2)
+        for at, length in zip(blobs[::2], blobs[1::2]):
+            ok = ok and at + length <= len(got)
+    check('planes: aircraft to fly, with rudders that move', ok, '; '.join(said[:3]))
+    falken = planes._performance(planes._BOOK['ADF-01'], bytes(140), 2600)[1]
+    check('planes: ratings stay on the chart, in order', planes._performance(planes._BOOK['A-10'], bytes(140), 1200)[1] == (1, 6, 15, 6, 10) and falken[1] > 12 < falken[4] + 1, str(falken))
+
     try:
         ac2.add(own, other)
         refused = ''
