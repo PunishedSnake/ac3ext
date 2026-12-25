@@ -150,7 +150,10 @@ u32 effects_draw(u32 ot, u32 packets)
                 sun_disc(rec, colour);
         } }
     }
-    if (mem_r8(mem_r32(mem_r32(G_WORLD) + 580) + 110)) draw_cloud_layers();
+    if (mem_r8(mem_r32(mem_r32(G_WORLD) + 580) + 110)) {
+        if (g_setting[SET_CLOUDS]) clouds_draw();
+        draw_cloud_layers();
+    }
     const u32 weather = mem_r8(mem_r32(mem_r32(G_WORLD) + 580) + 111);
     if (weather > 0 && weather < 6)
         call_by_address(mem_r32(K_WEATHER + 4 * (weather - 1)), "a weather effect", 0, weather, 0, 0);
@@ -544,6 +547,7 @@ u32 sun_flare(u32 rec, s32 kind, s32 floor)
     }
     const u32 flare = ((u32)(kind)) & 0xFFu;
     if (!flare) return 0;
+    if (clouds_hide_sun()) return 0;
     /* (Re-Sublimation) no flare while the land hides the sun (far_mesh.c);
      * the disc itself is drawn behind everything and covered anyway */
     if (far_land_hides_sun(mem_r32s(K_EYE) >> 12, mem_r32s(K_EYE + 4) >> 12, mem_r32s(K_EYE + 8) >> 12,

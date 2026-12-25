@@ -217,6 +217,7 @@ FRAME RATE are no part of the presets.
 | DETAILS | MIPMAPS | `mipmaps` | ON (HD texture pack images and the ground pages VU1 draws get up to three smaller levels, the GS picks one by depth: less shimmer far off), OFF |
 | DETAILS | SMOOTH SKY | `smooth_sky` | ON (the dark ramps of the sky split where their colours change most), OFF |
 | DETAILS | DITHER | `dither` | ON (as the game asks), OFF |
+| DETAILS | CLOUDS | `clouds` | VOLUMETRIC (the lower layer; below), FLAT (the original's squares; GRAPHICS ORIGINAL) |
 | DETAILS | VAPOUR | `vapour` | ON (condensation near the speed of sound and in hard turns), OFF (GRAPHICS ORIGINAL) |
 | DETAILS | BLOOM | `bloom` | OFF, SOFT, STRONG (the brightest parts glow; GS-only, before the HUD) |
 | DETAILS | LIGHT SHAFTS | `light_shafts` | OFF, ON (rays from the sun past aircraft, clouds and ridges in front of it: a radial blur toward the sun's point, GS-only, before the HUD, 2x screens only) |
@@ -828,6 +829,28 @@ together, and so has every layout here.
 - Neither stick's own button counts with them: a stick alone waits four reads
   of the pad for the other (`flares_buttons`).
 - In a replay they are moving puffs of kind 11 in the game's own record.
+
+**Clouds** (`logic/clouds.c`, `runtime/src/gs/gs_clouds.c`). The original's two layers
+are flat squares, thin lines from anywhere but above and below. The lower one is a
+field of cumulus now: a cloud is up to fourteen lumps that face the eye, up being
+up whatever the roll, each a picture with its own light and its own alpha
+(`tools/cloud_puffs.py`: noise with light falling into it). Microsoft Flight
+Simulator 2004 made its clouds that way. The upper layer is still the original's.
+
+- *Where*: a grid of cells 2.6 km wide; a cell's own numbers say whether there is a
+  cloud in it and which. Nothing is kept, and a replay has the same sky. Height and
+  how many come from the mission's record of the original's lower layer; missions
+  without clouds have none.
+- *Light*: from the mission's haze and sun, brighter above and towards the sun, the
+  haze's colour below and with the distance. A lens flare goes out behind them.
+- *Flying into one*: a lump fades as it gets close, and inside of one the picture
+  whitens, not so much that the HUD is lost.
+- *What it costs*: 0.2 to 0.35 ms of the EE in PCSX2's count, and one to two pictures
+  of pixels, three for a second before a large one is entered. A cloud has as many
+  lumps as its size on the screen asks for, one that is wholly behind another is left
+  out, and above a budget (`k_budget`, less with EDGE SMOOTHING, which draws the
+  world more than once) all have fewer. **On a console it is not measured yet.**
+- The Mission Builder's editor has none: they would lie over the map.
 
 **Vapour** (`logic/vapour.c`). A collar of small clouds about the body between
 about Mach 0.93 and 1.05, on the way up and down, and sheets over the wings from

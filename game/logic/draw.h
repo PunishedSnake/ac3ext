@@ -180,6 +180,17 @@ AC3_INLINE uint32_t *dr_dots_room(GsRec *r, u32 n)
     r->dots = (GsDots){ n, at };
     return w;
 }
+/* n lumps of cloud, to be filled in (none, without room for them) */
+AC3_INLINE GsPuff *dr_puffs(u32 n)
+{
+    uint32_t at;
+    uint32_t *w = gr_words(n * (sizeof(GsPuff) / 4), &at);
+    if (at == ~0u) return 0;
+    GsRec *r = gr_add();
+    r->kind = GR_PUFFS;
+    r->dots = (GsDots){ n, at };
+    return (GsPuff *)(void *)w;
+}
 /* A corner as it was projected: its whole pixel, the sixteenths below it
  * (fx | fy << 4), its depth, 2^zs times as the terrain's are counted. */
 typedef struct { u32 xy; u16 z; u8 frac, zs; } Corner;

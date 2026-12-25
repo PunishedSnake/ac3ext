@@ -4,6 +4,7 @@
  */
 #include "logic/draw.h"
 #include "logic/view_proj.h"
+#include "logic/settings.h"
 
 static inline u16 cloud_z(u32 sz) { return (u16)AC3_MIN(2 * sz, 65535u); }
 /* One layer's clouds: each a flat square of its own size around the eye's
@@ -71,7 +72,7 @@ u32 draw_cloud_layers(void)
     mem_w32(kWork + kColour, (cloud_colour & 0xFFFFFFu) | 0x2E000000u);
     const u32 page = (cloud_colour >> 24) ? 89u : 57u;
     geom_far(0, 0, 0);
-    for (u32 layer = 0; layer < 2; ++layer) {
+    for (u32 layer = g_setting[SET_CLOUDS] ? 1 : 0; layer < 2; ++layer) {       /* (the lower one: clouds.c) */
         s32 camera_x = mem_r32s(G_SCRATCH + 8) >> 13;
         s32 camera_z = mem_r32s(G_SCRATCH + 16) >> 13;
         if (!layer) {

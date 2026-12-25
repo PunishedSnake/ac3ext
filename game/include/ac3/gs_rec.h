@@ -114,7 +114,18 @@ typedef struct {
     uint8_t op;             /* 0x2C, 0x2E */
 } GsWorldQuad;
 
-enum { GR_POLY = 1, GR_RECT, GR_STATE, GR_LINE, GR_FILL, GR_COPY, GR_UPLOAD, GR_DOTS, GR_WORLD_QUAD };
+/* A lump of cloud (gs_clouds.c): two corners above, two below, in sixteenths
+ * of a pixel before the drawing offset; its SZ; a colour and how much of it
+ * shows (128: all) above and below; where in the picture, in half texels. A
+ * GR_PUFFS record has n of them at gr_words_at(at). */
+typedef struct {
+    int16_t x[4], y[4];
+    float z;
+    uint32_t top, bottom;
+    uint16_t u[2], v[2];
+} GsPuff;
+
+enum { GR_POLY = 1, GR_RECT, GR_STATE, GR_LINE, GR_FILL, GR_COPY, GR_UPLOAD, GR_DOTS, GR_WORLD_QUAD, GR_PUFFS };
 typedef struct {
     uint8_t kind;
     union { GsPoly poly; GsRect rect; GsLine line; GsTransfer transfer; GsDrawState state; GsDots dots; GsWorldQuad quad; };

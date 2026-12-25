@@ -65,6 +65,7 @@ void gsb_note_copy_dest(int x, int y, int w, int h) { (void)x; (void)y; (void)w;
 int gsb_fog_copy(int a, int b, int c, int d, int w, int h) { (void)a; (void)b; (void)c; (void)d; (void)w; (void)h; return 0; }
 int gsb_fog_flat(int x, int y, int w, int h, uint16_t px) { (void)x; (void)y; (void)w; (void)h; (void)px; return 0; }
 void gsb_world_quad(RasterState *rs, const GsWorldQuad *q) { (void)rs; (void)q; }
+void gsb_puffs(RasterState *rs, const GsPuff *p, int n) { (void)rs; (void)p; (void)n; }
 
 struct hardware_stats hw_stats;
 int texpack_trim_cold(void) { return 0; }

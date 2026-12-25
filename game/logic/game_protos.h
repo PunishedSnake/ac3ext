@@ -203,6 +203,8 @@ u32 draw_beam_squares(u32 segments, u32 ot, u32 packet);
 u32 draw_broad_beams(u32 segments, u32 ot, u32 packet);
 u32 draw_central_annular_glow(u32 context);
 u32 draw_cloud_layers(void);
+void clouds_draw(void);                       /* clouds.c */
+bool clouds_hide_sun(void);
 u32 draw_effect_segment(u32 context, u32 work, u32 record);
 u32 draw_effect_segments_0(u32 orderTable, u32 packets);
 void draw_effect_segments_1(u32 records);

@@ -100,6 +100,7 @@ variables used before they are set, and frame-count timing (needed for 60 fps).
 | MODERN controls on the game's KEY CONFIG page, High-G turns after Ace Combat 7 and 8, missile camera | **done** (docs/PLATFORM.md, Flight controls) |
 | New game plus: JAILBREAK, a J after S and N on the page of a pilot's files once all five endings are seen: the original's hidden fourth level with every aircraft from the first mission | **done** (docs/PLATFORM.md) |
 | The player's own Ace Combat 2: 38 aircraft to fly in the simulator with numbers from its guide book, the ADF-01 with a TLS; 45 as opponents in the Mission Builder | **done** (docs/AIRCRAFT_IMPORT.md) |
+| Clouds with a volume, to fly around, above and into, lit by the mission's sun | **done** (docs/PLATFORM.md, Clouds); not measured on a console |
 | Flares on L3 + R3 (MODERN), after Ace Combat 7 and 8; vapour near the speed of sound and over the wings in hard turns | **done** (docs/PLATFORM.md, Flight controls) |
 | Orders for the wingmen, after Ace Combat 5 and Zero | **done** (docs/PLATFORM.md, Flight controls) |
 | Free Flight, the two unused missions | **done** (docs/FREE_FLIGHT.md) |

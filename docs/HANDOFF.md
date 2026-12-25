@@ -1,5 +1,16 @@
 # Handoff: taking over AC3ext development
 
+## Volumetric clouds (Claude Opus 5.6, 25 Dec 2026)
+
+- `clouds.c` places and lights them, `gs_clouds.c` draws them: docs/PLATFORM.md,
+  "Clouds"; docs/RENDER_CONTRACT.md, "Lumps of cloud".
+- At one entry of the picture's table what is linked later is drawn first, and all
+  that is far has the same entry: so the clouds are linked from the nearest on.
+- Test builds log `clouds:` once a second: how many, their time, pixels, the share of
+  the lumps they would like. To be read on a console: if the GS is late in a cloud,
+  `k_budget` is the number to turn.
+- To see them: `STARTPOS.TXT` with `0 -8800 0` puts the player into the layer.
+
 ## J on the files' page, the Mission Builder's title (Claude Opus 5.6, 25 Dec 2026)
 
 - `jailbreak.c`: docs/PLATFORM.md, "JAILBREAK". The setting `jailbreak` is gone. The page is

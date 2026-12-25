@@ -68,6 +68,7 @@ enum SettingId {
     SET_MISSILE_CAM,     /* 0 off, 1 on: Modern controls, fire held after a launch follows the missile (missile_cam.c) */
     SET_FRAME_RATE,      /* 0 the game's 30 pictures a second, 1 one more between each two in flight (smooth.c) */
     SET_FLARES,          /* 0 off, 1 on: L3 + R3 (flares.c) */
+    SET_CLOUDS,          /* 0 the original's flat ones, 1 volumes (clouds.c) */
     SET_VAPOUR,          /* 0 off, 1 on: condensation at the aircraft (vapour.c) */
     SETTING_COUNT
 };

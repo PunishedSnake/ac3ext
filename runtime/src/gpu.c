@@ -467,6 +467,16 @@ static void draw_record(const GsRec *r)
     switch (r->kind) {
     case GR_DOTS: draw_dots(&r->dots); return;
     case GR_LINE: draw_line(&r->line); return;
+    case GR_PUFFS:
+        {
+            void gsb_puffs(RasterState *rs, const GsPuff *p, int n);
+            const uint32_t *w = gr_words_at(r->dots.at, r->dots.n * (sizeof(GsPuff) / 4));
+            gsb_set_mirrored((s_disp_mode & 0x10) != 0);
+            if (w) gsb_puffs(&s_rs, (const GsPuff *)(const void *)w, (int)r->dots.n);
+            gsb_set_mirrored(0);
+        }
+        s_prims += r->dots.n;
+        return;
     case GR_WORLD_QUAD:
         {
             void gsb_world_quad(RasterState *rs, const GsWorldQuad *q);

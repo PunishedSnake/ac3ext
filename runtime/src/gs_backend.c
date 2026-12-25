@@ -65,6 +65,7 @@
 #include "gs/gs_vu1_far.c"
 #include "gs/gs_far_mesh.c"
 #include "gs/gs_prims2d.c"
+#include "gs/gs_clouds.c"
 #include "gs/gs_samples.c"
 #include "gs/gs_canvas.c"
 #include "gs/gs_post.c"

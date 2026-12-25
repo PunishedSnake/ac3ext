@@ -108,6 +108,13 @@ A screen without a world asks for it itself (`gpu_canvas_now`, the first screen)
 Who fills it keeps two pages and hands one over when it is whole (`g_canvas`); its
 memory is freed after `display_retire_geometry`.
 
+**Lumps of cloud** (`GR_PUFFS`, `gs_clouds.c`) are the one kind of record that is mixed
+in by its texels' own alpha. They go through `apply_state` for the target, then set
+`TEX0_2`, `TEX1_2`, `CLAMP_2`, `ALPHA_2`, `TEST_2`, `PABE` and `DTHE` through their
+shadows and move `s_state_epoch` on, so whoever comes next sets up its own again. Their
+picture and its palette lie in one of the slots (key `TP_SLOT`, `CLOUDS_ID`). They test
+the depth and never write it.
+
 **What is looked up once for a batch is read when it is looked up.** The small
 tables beside the renderer (`s_vuf_kept`: a material's page and levels) have a
 few places a key; a second lookup of the same batch may take the first one's.
