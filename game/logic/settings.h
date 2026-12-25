@@ -32,6 +32,7 @@ enum SettingId {
     SET_VIEW_DISTANCE,   /* 0 original, 1..3: terrain to 2x, 4x, 8x the distance */
     SET_LANGUAGE,        /* index into the installed languages (LANG/LANGS.TXT); chosen at boot */
     SET_LANGUAGE_MENU,   /* 0 boot straight into the chosen language, 1 ask at every boot */
+    SET_FAST_LOADING,    /* 0 data comes at the PS1 drive's two times speed, 1 as fast as this console's disc, HDD or USB gives it (platform/cd.c) */
     SET_FIXES,           /* 0 original behaviour, 1 legacy bugs fixed (docs/ENHANCEMENTS.md) */
     SET_PRESSURE,        /* 0 on/off throttle buttons, 1 analog from the DualShock 2's button pressure */
     SET_HUD_WIDTH,       /* 16:9 only: the HUD at 4:3 (0), a little wider (1: the radar round), full width (2) */

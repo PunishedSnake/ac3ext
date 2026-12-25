@@ -203,7 +203,7 @@ u32 hud_draw(u32 hud, u32 inheritedColor)
     }
     hud_name_tag(); hud_warnings(hud); radar_update(hud);
     lock_draw(inheritedColor); hud_markers(hud); gauges_args(hud);
-    special_draw();
+    special_draw(); wing_draw();
     const u32 landing = mem_r32(mem_r32(G_WORLD) + 4) & 0x800u;
     if (landing) return landing_guidance(hud);
     return landing;

@@ -72,6 +72,7 @@ const SettingInfo k_settings[SETTING_COUNT] = {
     [SET_RUMBLE]        = { "VIBRATION",     "rumble",        PAGE_CONTROL, 4, RUMBLE_EXTENDED, k_rumble, 0 },   /* (EXTENDED: rumble_more.c) */
     /* GAME */
     [SET_FIXES]         = { "BUG FIXES",     "fixes",         PAGE_GAME,    2, 1, k_fixes, 0 },
+    [SET_FAST_LOADING]  = { "FAST LOADING",  "fast_loading",  PAGE_GAME,    2, 1, k_off_on, 0 },   /* (platform/cd.c) */
     [SET_LANGUAGE_MENU] = { "LANGUAGE MENU", "language_menu", PAGE_GAME,    2, 1, k_off_on, 0 },
     /* on no page */
     [SET_LANGUAGE]      = { "LANGUAGE",      "language",      PAGE_HIDDEN, 16, 0, NULL, 0 },

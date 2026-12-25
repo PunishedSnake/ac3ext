@@ -1353,6 +1353,7 @@ int main(void) {
 }
 """)
         run(cc, tmp, "terrain_chunks", include + r"""
+#define Z_MEET 2048.0f
 #define FAR_VU_QUAD_WORDS 9
 typedef struct { const uint32_t *quads; uint32_t nq, nv, fade, material_mask, packed, clip; } FarVuTile;
 static int g_vu_table_order = 1;

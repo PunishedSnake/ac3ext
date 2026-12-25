@@ -61,6 +61,7 @@ static const char *const k_words[][4] = {
     { "PRESSURE THROTTLE", "Pressure throttle", "感圧スロットル", "Gas a pressione" },
     { "STICK RESPONSE", "Stick response", "スティック特性", "Risposta stick" },
     { "VIBRATION", "Vibration", "振動", "Vibrazione" },
+    { "FAST LOADING", "Fast loading", "高速ロード", "Caricamento rapido" },
     { "BUG FIXES", "Bug fixes", "バグ修正", "Correzioni bug" },
     { "LANGUAGE MENU", "Language menu", "言語メニュー", "Menu lingua" },
     /* their values */
@@ -116,6 +117,7 @@ static const char *const k_words[][4] = {
     { "MODERN WEAPON", "SELECT: change weapon", "SELECT：兵装の切り替え", "SELECT: cambia arma" },
     { "MODERN VIEW", "R3: change view", "R3：視点の切り替え", "R3: cambia visuale" },
     { "MODERN LOOK", "Right stick: look around", "右スティック：見回す", "Stick destro: guardati attorno" },
+    { "MODERN WINGMEN", "D-pad: orders to wingmen", "方向キー：僚機への指示", "Croce: ordini ai gregari" },
     { "MODERN FOLLOW", "Missile held: follow it", "ミサイル長押し：追跡カメラ", "Missile tenuto: seguilo" },
     { "MODERN TARGET", "Next target held: look at it", "ターゲット長押し：目標を注視", "Bersaglio tenuto: guardalo" },
     { "MODERN MAP", "Radar zoom pressed hard: map", "レーダーズーム強押し：マップ", "Radar premuto a fondo: mappa" },
@@ -170,6 +172,17 @@ static const char *const k_words[][4] = {
     { "HOW DISOBEY", "09: disobey the order", "09：命令に背く", "09: disobbedisci all'ordine" },
     { "HOW FOLLOW", "39: follow the order", "39：命令に従う", "39: segui l'ordine" },
     { "HOW DEFECT 43", "43: change sides", "43：離反", "43: cambia parte" },
+    /* the wingmen's orders */
+    { "ORDERS", "", "", "Ordini" },
+    { "ALL WINGMEN", "", "", "Tutti i gregari" },
+    { "AS BRIEFED", "", "", "Come da piano" },
+    { "ATTACK", "", "", "Attacca" },
+    { "COVER", "", "", "Copertura" },
+    { "DISPERSE", "", "", "Dispersione" },
+    { "DISPERSE AIR", "", "", "Solo aria" },
+    { "DISPERSE GROUND", "", "", "Solo terra" },
+    { "SP WEAPON", "", "", "Arma spec" },
+    { "FORM UP", "", "", "Formazione" },
     /* the pause menu's pages and the replay's */
     { "OPTIONS", "Options", "", "Opzioni" },
     { "PHOTO MODE", "", "", "Foto" },

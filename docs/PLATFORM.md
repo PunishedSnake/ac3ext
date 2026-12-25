@@ -226,6 +226,7 @@ FRAME RATE are no part of the presets.
 | CONTROL | PRESSURE THROTTLE | `pressure` | ON (accelerate/brake follow how hard they are pressed), OFF |
 | CONTROL | STICK RESPONSE | `stick` | ORIGINAL, LINEAR, SMOOTH, PRECISE (radial dead zone and curve; the page draws the curve) |
 | CONTROL | VIBRATION | `rumble` | EXTENDED (the original's motors and more: the afterburner catching, the air brakes, explosions near by, a stall, a kill; `logic/rumble_more.c`), FULL (the original's), LOW, OFF |
+| GAME | FAST LOADING | `fast_loading` | ON (a data record comes as fast as the disc, HDD or USB drive gives it, up to 32 sectors a field: from power-on to Mission 1 the loads are 94 fields together, from 908), OFF (the PS1 drive's 150 sectors a second; `game/platform/cd.c`). Movies, voices and the disc's music keep their pace either way |
 | GAME | BUG FIXES | `fixes` | FIXED, ORIGINAL (legacy bugs, docs/ENHANCEMENTS.md) |
 | GAME | LANGUAGE MENU | `language_menu` | ON (ask at boot), OFF |
 | KEY CONFIG | CONTROLS | `controls` | not on a tab: CONTROL on the game's own KEY CONFIG page, where MODERN stands beside EASY and NORMAL |
@@ -696,7 +697,8 @@ tables):
 | Triangle | next target; held: look at it | the same |
 | Square | radar range (light press), map (hard press) | 04, 5, Zero: map |
 | R3 | change the view | the same |
-| right stick, D-pad | look around | the same (the D-pad: 04, 5, Zero wingmen) |
+| right stick | look around | the same |
+| D-pad | orders to the wingmen; without any: look around | 5, Zero, 8: the same |
 | Select | missile / special weapon, if one is aboard; nothing else | 04, 5, Zero: the same (7, 8: Square) |
 
 Both mapped rudders together invoke held Select in the original layouts too
@@ -723,6 +725,29 @@ original layouts follow the button assignments, pressure inputs must reach
 
 The turn before December 2026 was 2.25 times as fast for a second and ended by
 the clock.
+
+**Wingmen** (`logic/wingmen.c`). The original's follow the mission's plan: they
+leave everything marked TGT alone, look for somebody else near their place now
+and then, and need five to twenty seconds of an enemy in front of them before
+a missile leaves. In a test of Mission 1 with a player who only flies on, the
+three of them had shot down two aircraft after 100 seconds, and six on
+DISPERSE. The orders are those of Ace Combat 5 and Zero:
+
+| D-pad | Order | What they do |
+|---|---|---|
+| up | ATTACK | the player's own target; none, or one far off: what is in front of him, or near them |
+| down | COVER | whoever is after the player or near him; else they stay beside him |
+| left | DISPERSE | each its own target, wherever; again: only aircraft, only ground targets |
+| right | SP WEAPON | on or off, besides the order: two missiles at once, better guided and from half as far again, ten times a mission each |
+
+The sign for it stands on the HUD's long line for three seconds after a press.
+In every layout L3 shows it, and pressed again goes to the next order; the
+pause menu's ORDERS has them for each pilot, with AS BRIEFED (the mission's
+own plan, how every mission begins) and FORM UP (in formation, weapons cold).
+An order takes the place of the mission's goal for as long as it stands
+(`ai_goals`), behind the game's own care for missiles, the ground and the edge
+of the area; while a script flies them they do not hear it. What nothing can
+shoot down is left alone unless the player picks it.
 
 **Special weapon** (`logic/special_weapons.c`), as every game since Ace Combat
 04 has it. The hangar's second choice is one weapon, with two entries: one for

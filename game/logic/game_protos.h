@@ -1473,8 +1473,14 @@ void rumble_kick(u32 big, u32 small, u32 ticks), rumble_blast(u32 pos, s32 reach
 bool special_aboard(void), special_chosen(void);
 u32  special_weapon(bool ground);
 void special_fit(void), special_reset(void), special_button(bool down), special_draw(void);
+/* wingmen.c */
+enum { WING_BRIEFED, WING_ATTACK, WING_COVER, WING_DISPERSE, WING_DISPERSE_AIR, WING_DISPERSE_GROUND, WING_FORM_UP, WING_ORDERS };
+bool wing_present(void), wing_ordered(u32 i), wing_special(u32 i), wing_fired(u32 i, u32 target, u32 at), wing_buttons(u32 buttons, bool modern, bool free_l3);
+void wing_reset(void), wing_goal(u32 i), wing_draw(void), wing_page_step(s32 *row, u32 repeat, u32 pressed);
+s32  wing_patience(u32 i, s32 briefed), wing_reach(u32 i, s32 reach);
+u32  wing_page_draw(u32 ot, u32 p, s32 row);
 /* pause_pages.c: rows under the pause menu's own five */
-enum { PAUSE_ROWS = 2 };
+enum { PAUSE_ROWS = 3 };
 u32  pause_rows(void);                        /* (none in the host's comparisons) */
 extern int g_pause_page;
 const char *pause_row_name(u32 row);

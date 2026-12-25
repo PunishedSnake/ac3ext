@@ -78,7 +78,7 @@ variables used before they are set, and frame-count timing (needed for 60 fps).
 | Terrain variety on VU0, kept per tile | **done**: a tile's corner factors (`need_cf`) and a near VU1 tile's changed quads (colours, mirrored UVs: `NvCache` in `far_terrain.c`) depend only on where it lies, so they are kept by position across frames instead of worked out every frame; what is still worked out runs on VU0 (`tv_factor`: the four lattice points by their bilinear weights; `tv_quad`: per vertex the corner factors by its weights, then the colour, clamped). Combat (PC-sampled): terrain variety 9.6% of EE time -> 1.3%; EE idle 51% -> 58%. Colours within one 5-bit step of the integer path on 0.07% of pixels |
 | Ring morph on VU0 | **done** (the EE path): the coarser cell's surface as one VU0 matrix-by-vector, then the lerp; `corner()` lookups no longer carry the bake's register saves (far mesh 4.8 -> 3.0 ms a call before the grids) |
 | Model transforms on VU1 | planned |
-| Preload map packs and streams into the 32 MB of RAM; FAST LOADING setting skipping emulated seek times | planned |
+| FAST LOADING: data as fast as the console's own disc, HDD or USB drive | **done** (GAME page, on): a mission's pack is some 630 KB, 2.1 seconds at the PS1 drive's pace and a few fields now, so nothing has to be loaded ahead into RAM (docs/PLATFORM.md) |
 | 60 fps (interpolated frames over the 30 Hz game logic) | **done**, on by default (FRAME RATE: `game/logic/smooth.c`, docs/PLATFORM.md) |
 
 ## Audio and movies
@@ -86,7 +86,8 @@ variables used before they are set, and frame-count timing (needed for 60 fps).
 | Item | Status |
 |---|---|
 | 2024 remastered soundtrack | **done** |
-| Better reverb, cleaner output rate, Dolby Pro Logic II | planned |
+| Dolby Surround / Pro Logic II | **the original's own**: it hands every sound behind the listener to a second voice with one side turned over (`stereo_split`, `sound_side`), louder on the side it is on, which is what a Pro Logic decoder puts to the rear left and right. The port keeps the SPU2's signed volumes, so a receiver set to Pro Logic II gets it from the console's stereo output; the game's own sound option has to be STEREO |
+| Better reverb, cleaner output rate | planned |
 | Movie deblocking on the vector units | planned |
 
 ## Quality of life and modes
@@ -97,6 +98,7 @@ variables used before they are set, and frame-count timing (needed for 60 fps).
 | Skip cutscenes, faster text, FOV, invert pitch | planned |
 | Options in tabs, GRAPHICS as one choice (ORIGINAL, ENHANCED) | **done** (docs/PLATFORM.md) |
 | MODERN controls on the game's KEY CONFIG page, High-G turns after Ace Combat 7 and 8, missile camera | **done** (docs/PLATFORM.md, Flight controls) |
+| Orders for the wingmen, after Ace Combat 5 and Zero | **done** (docs/PLATFORM.md, Flight controls) |
 | Free Flight, the two unused missions | **done** (docs/FREE_FLIGHT.md) |
 | Photo mode (pause, free camera, no HUD), pictures as JPEG on a USB drive or the memory card | **done** (docs/PLATFORM.md) |
 | Movie Player (EXTRA on the OPTIONS page: the game's own hidden one, finished) and ROUTE MAP | **done** (docs/PLATFORM.md) |

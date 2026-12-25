@@ -438,7 +438,8 @@ void ai_goals(void)
         case 8: ai_wait_end(i); continue;
         default: break;
         }
-        if (v & 0x100000u) continue;
+        const bool ordered = wing_ordered(i);       /* (Re-Sublimation: the player's orders, wingmen.c) */
+        if ((v & 0x100000u) && !ordered) continue;
         ai_check_home(i);
         if (mem_r8(a + 60) == 11) continue;
         if (ai_out_of_area(i)) {
@@ -471,6 +472,7 @@ void ai_goals(void)
             mem_w8(a + 96, pair_drop_target(i));
             continue;
         }
+        if (ordered) { wing_goal(i); continue; }
         switch (mem_r8(a + 28)) {
         case 2: case 4: ai_goal_escort(i); break;
         case 9: case 10: ai_goal_chase(i); break;
@@ -1605,7 +1607,7 @@ void ai_missile(u32 i)
         mem_w16(a + 94, 0);
         return;
     }
-    if (!(mem_r16s(a + 180) < mem_r32s(ms + 4) && mem_r32(ms + 8) >= mem_r32(a + 160))) {
+    if (!(mem_r16s(a + 180) < mem_r32s(ms + 4) && (u32)wing_reach(i, mem_r32s(ms + 8)) >= mem_r32(a + 160))) {
         mem_w16(a + 94, 0);
         return;
     }
@@ -1619,11 +1621,12 @@ void ai_missile(u32 i)
             if (interval < 60) interval = 60;
         }
     }
+    interval = wing_patience(i, interval);
     if (mem_r16s(a + 94) >= interval || (mem_r8(a + 96) && (~mem_r16(sflag(mem_r8(a + 96))) & 0x400u))) {
         u32 k = mem_r16(ms);
         if (k == 3 && (mem_r32(sflag(mem_r8(a + 96))) & 0x400u)) k = 1;
         const u32 owner = mem_r32(e), target = mem_r32(t);
-        switch (k) {
+        switch (wing_fired(i, mem_r8(a + 96), FRAME_AT(f, 0x10)) ? 0 : k) {
         case 1: case 4: {
             u32 lv = 0;
             if (mem_r32(mem_r32(G_SCENE) + 916) || !(mem_r32(e) & 0x80u)) lv = mem_r8(mem_r32(srec(i) + 24));

@@ -18,6 +18,13 @@
  * each delivered sector costs 60. A negative credit after a burst of reads
  * ahead is time the game owes the drive; VSync pays it (dev_cd_debt_frames).
  *
+ * FAST LOADING: while the game reads a data record (a mission's pack, a
+ * page's pictures: the loader's own sector callback is set and nothing plays
+ * from the disc), a field delivers up to LOAD_SECTORS of them, as far as they
+ * have been read in: the 300 KB a second of the PS1's drive are then the
+ * console's own disc, HDD or USB drive. Movies, voices and the disc's music
+ * keep the drive's pace, which is theirs.
+ *
  * Behaviour follows upstream AC3-decomp's machine/cd.cpp (used with the
  * author's permission), rewritten in C over the platform/disc.h source.
  */
@@ -26,6 +33,7 @@
 #include "platform/disc.h"
 #include "platform/machine.h"
 #include "platform/spu.h"
+#include "logic/settings.h"
 
 #include <string.h>
 
@@ -480,6 +488,10 @@ static void command(u32 com, u32 param, u32 result)
 /* Sectors per second at the current speed. */
 static int drive_rate(void) { return (cd.mode & MODE_SPEED) ? 150 : 75; }
 
+/* A data record on its way into memory (kcd_sector_reader, kcd.c). */
+#define DATA_READER  0x80029A44u
+#define LOAD_SECTORS 32
+static int loading(void) { return g_setting[SET_FAST_LOADING] && cd.streaming && cd.ready_callback == DATA_READER && !(cd.mode & MODE_XA_RT); }
 
 /* Streams one sector; a data sector raises the ready and data callbacks.
  * -2: not read in yet (the drive waits, as through a seek). */
@@ -503,6 +515,13 @@ void dev_cd_tick(void)
             cd.credit = 0;
         return;
     }
+    const int load = loading();
+    if (load)
+        cd.credit = LOAD_SECTORS * FIELDS_PER_SECOND;
+#ifdef _EE
+    uint32_t prof_now(void);
+    const u32 began = prof_now();
+#endif
     while (cd.credit >= FIELDS_PER_SECOND) {
         const int r = deliver_one();
         if (r == -2) { cd.credit = FIELDS_PER_SECOND; break; }   /* (waiting for the disc: no burst after) */
@@ -511,7 +530,15 @@ void dev_cd_tick(void)
         cd.credit -= FIELDS_PER_SECOND;
         if (!cd.streaming)
             break;
+#ifdef _EE
+        /* (half a field a field: a slow USB drive's reads block, and the
+         * picture and the music want their turn between two) */
+        if (load && prof_now() - began > 2400000u)
+            break;
+#endif
     }
+    if (cd.credit > 150 + FIELDS_PER_SECOND)        /* (a load's: not the next stream's) */
+        cd.credit = 0;
 }
 
 /* Does the buffered sector end the movie frame the game is reading?

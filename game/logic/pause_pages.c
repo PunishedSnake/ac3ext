@@ -11,19 +11,20 @@
  * of the GS is laid out by (resolution, edge smoothing, precision, texture
  * cache, video output), what is prepared while a mission loads (view distance)
  * and the shape of the picture stay with the Options in the menus.
+ * ORDERS: the wingmen's, for each (wingmen.c).
  */
 #include "logic/draw.h"
 #include "logic/settings.h"
 #include "logic/menu_words.h"
 
 enum { UP = 1, DOWN = 2, LEFT = 4, RIGHT = 8, OK = 0x10, BACK = 0x20, START = 0x40 };
-enum { OPTIONS = 1, PHOTO };
+enum { OPTIONS = 1, PHOTO, ORDERS };
 int g_pause_page;                       /* 0: the menu itself */
 static s32 s_row, s_first;
 
-static const char *const k_name[PAUSE_ROWS + 1] = { "OPTIONS", "PHOTO MODE", 0 };
+static const char *const k_name[PAUSE_ROWS + 1] = { "OPTIONS", "PHOTO MODE", "ORDERS", 0 };
 
-u32 pause_rows(void) { return g_settings_menu ? PAUSE_ROWS : 0; }
+u32 pause_rows(void) { return !g_settings_menu ? 0 : wing_present() ? PAUSE_ROWS : PAUSE_ROWS - 1; }     /* (ORDERS: with somebody to hear them) */
 const char *pause_row_name(u32 row) { return k_name[row]; }
 void pause_page_open(u32 row)
 {
@@ -41,7 +42,7 @@ u32 pause_word(u32 ot, u32 p, u32 x, u32 y, u32 level, const char *word)
 {
     static const struct { char c; u8 u, v, w; } k_letter[] = {
         { 'D', 148, 84, 10 }, { 'E', 128, 77, 9 }, { 'H', 128, 84, 10 }, { 'I', 147, 77, 8 }, { 'M', 180, 91, 10 },
-        { 'N', 168, 84, 10 }, { 'O', 158, 84, 10 }, { 'P', 212, 84, 10 }, { 'S', 166, 77, 10 }, { 'T', 176, 77, 10 },
+        { 'N', 168, 84, 10 }, { 'O', 158, 84, 10 }, { 'P', 212, 84, 10 }, { 'R', 212, 84, 10 }, { 'S', 166, 77, 10 }, { 'T', 176, 77, 10 },
     };
     enum { CLUT = 0x5D16, HIGH = 6 };
     if (!menu_english_art())            /* (a translation has other words there) */
@@ -145,10 +146,12 @@ void pause_page_step(void)
         if (pressed & START) mem_w32(scene, mem_r32(scene) | 0x8000000u);          /* (as the menu's first row) */
         return;
     }
-    options_step(repeat, pressed);
+    if (g_pause_page == ORDERS) wing_page_step(&s_row, repeat, pressed);
+    else options_step(repeat, pressed);
 }
 u32 pause_page_draw(u32 ot, u32 p)
 {
     if (g_pause_page == PHOTO) return photo_draw(ot, p);
+    if (g_pause_page == ORDERS) return wing_page_draw(ot, p, s_row);
     return pause_list(ot, p, AC3_COUNT(k_option), (u32)s_row, option_name, option_value);
 }

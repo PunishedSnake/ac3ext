@@ -558,9 +558,10 @@ void input_map(u32 pad, u32 in, u32 cfg)
      *   look at it      triangle held         triangle held         triangle held
      *   radar and map   square, harder: map   touch pad             square, harder: map
      *   change view     R3                    R3                    R3
-     *   look around     right stick           right stick           right stick, D-pad
+     *   look around     right stick           right stick           right stick
+     *   wingmen         D-pad (5, Zero)       -                     D-pad (wingmen.c); alone: look around
      *   other weapon    Select                square                Select (special_weapons.c), nothing else is on it
-     *   flares, wingmen: AC3 has neither.
+     *   flares: AC3 has none.
      *
      * The buttons the menus know (the first eleven) stay the game's table's;
      * a pilot's own table and its record are not touched. */
@@ -591,6 +592,9 @@ void input_map(u32 pad, u32 in, u32 cfg)
         g_highg_request = throttle_pedals((unsigned)r2, (unsigned)l2);
     }
     if (modern) special_button(special_aboard() && (buttons & 0x1u));      /* (SELECT) */
+    bool free_l3 = true;                /* (a pilot's own layout may have it) */
+    for (u32 i = 11; i < 32 && !modern; ++i) free_l3 = free_l3 && !(mem_r16(table + 2 * i) & 0x2u);
+    if (wing_buttons(buttons, modern, free_l3)) bits &= ~0xF0000u;
     const u32 opts = mem_r32(table + 88) | (modern ? 0x10u : 0u);       /* (a tap and a hold told apart: target) */
     if (opts & 0x10u) {
         if (bits & 0x200000u) {
