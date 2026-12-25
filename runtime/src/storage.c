@@ -106,75 +106,150 @@ int storage_open_prefetch_fd(const char *name)
 }
 #endif
 
-/* ---- photos ----
- * Beside the game's files where that can be written to: the folder of a
- * harness, or the USB drive the game runs from. From a disc: on a USB drive, in
- * /AC3EXT; and where there is none, in the save's directory on a memory card.
- * PHOTO001.JPG and so on, the first number that is free there. */
-enum { ON_FOLDER, ON_USB, ON_CARD, PHOTOS = 999 };                   /* (PHOTO_ON_..., logic/photo.h) */
+/* ---- the player's own files (own_files.h) ---- */
+#include "own_files.h"
 #define PHOTO_NAME "PHOTO%03d.JPG"
+#define USB_DIR "mass:/AC3EXT"
 extern int iop_load_usb_beside(void);
-__attribute__((weak)) int card_store_photo(const char *form, const uint8_t *data, uint32_t size) { (void)form; (void)data; (void)size; return -1; }
+__attribute__((weak)) int card_own_there(int port, const char *name) { (void)port; (void)name; return -1; }
+__attribute__((weak)) int card_own_read(int port, const char *name, uint8_t *to, uint32_t max) { (void)port; (void)name; (void)to; (void)max; return -1; }
+__attribute__((weak)) int card_own_list(int port, const char *form, int most, int *numbers) { (void)port; (void)form; (void)most; (void)numbers; return 0; }
+__attribute__((weak)) int card_own_write(int port, const char *name, const uint8_t *data, uint32_t size) { (void)port; (void)name; (void)data; (void)size; return -1; }
 
-static int photo_beside(const uint8_t *data, uint32_t size)
-{
-    static int s_last;
-    char name[16];
-    for (int k = s_last + 1; k <= PHOTOS; ++k) {
-        snprintf(name, sizeof name, PHOTO_NAME, k);
-        FILE *f = storage_open_mode(name, "rb");
-        if (f) { fclose(f); continue; }
-        f = storage_open_mode(name, "wb");
-        if (!f) return -1;
-        const int whole = fwrite(data, 1, size, f) == size;
-        if (fclose(f) || !whole) { rt_log("photo: %s could not be written\n", name); return -1; }
-        return s_last = k;
-    }
-    return -1;
-}
 #ifdef AC3_NATIVE_PS2
 #define NEWLIB_PORT_AWARE
 #include <fileXio_rpc.h>
 #include <io_common.h>
-#define USB_DIR "mass:/AC3EXT"
 /* The drive needs a second or two after its driver is there: so that is
- * loaded when PHOTO MODE opens, and only a photo waits for the rest. */
-void photo_storage_ready(void) { if (s_disc) iop_load_usb_beside(); }
-static int photo_usb(const uint8_t *data, uint32_t size)
+ * loaded when PHOTO MODE or the Mission Builder opens, and only a file waits
+ * for the rest. */
+void own_files_ready(void) { if (s_disc) iop_load_usb_beside(); }
+static int drive_there(void)
 {
     extern void iop_delay_ms(unsigned ms);
-    if (iop_load_usb_beside() < 0) return -1;
+    static int s_there;
+    if (s_there) return 1;
+    if (iop_load_usb_beside() < 0) return 0;
     int root = -1;
     for (int tries = 0; tries < 30 && root < 0; ++tries) {
         root = fileXioDopen("mass:/");
         if (root < 0) iop_delay_ms(50);
     }
-    if (root < 0) return -1;
+    if (root < 0) return 0;
     fileXioDclose(root);
     fileXioMkdir(USB_DIR, 0777);
-    for (int k = 1; k <= PHOTOS; ++k) {
-        char path[40];
-        snprintf(path, sizeof path, USB_DIR "/" PHOTO_NAME, k);
-        const int there = fileXioOpen(path, FIO_O_RDONLY);
-        if (there >= 0) { fileXioClose(there); continue; }
-        const int fd = fileXioOpen(path, FIO_O_WRONLY | FIO_O_CREAT, 0666);
-        if (fd < 0) return -1;
-        const int put = fileXioWrite(fd, data, (int)size), shut = fileXioClose(fd);
-        if (put != (int)size || shut < 0) { fileXioRemove(path); rt_log("photo: %s: %d of %u bytes\n", path, put, size); return -1; }
-        return k;
-    }
+    return s_there = 1;
+}
+static int drive_read(const char *name, uint8_t *to, uint32_t max)
+{
+    char path[48];
+    if (!drive_there()) return -1;
+    snprintf(path, sizeof path, USB_DIR "/%s", name);
+    const int fd = fileXioOpen(path, FIO_O_RDONLY);
+    if (fd < 0) return -1;
+    const int got = max ? fileXioRead(fd, to, (int)max) : 0;
+    fileXioClose(fd);
+    return got;
+}
+static int drive_write(const char *name, const uint8_t *data, uint32_t size)
+{
+    char path[48];
+    if (!drive_there()) return -1;
+    snprintf(path, sizeof path, USB_DIR "/%s", name);
+    const int fd = fileXioOpen(path, FIO_O_WRONLY | FIO_O_CREAT | FIO_O_TRUNC, 0666);
+    if (fd < 0) return -1;
+    const int put = fileXioWrite(fd, data, (int)size), shut = fileXioClose(fd);
+    if (put == (int)size && shut >= 0) return 0;
+    fileXioRemove(path);
     return -1;
 }
 #else
-void photo_storage_ready(void) {}
-static int photo_usb(const uint8_t *data, uint32_t size) { (void)data; (void)size; return -1; }
+void own_files_ready(void) {}
+static int drive_there(void) { return 0; }
+static int drive_read(const char *name, uint8_t *to, uint32_t max) { (void)name; (void)to; (void)max; return -1; }
+static int drive_write(const char *name, const uint8_t *data, uint32_t size) { (void)name; (void)data; (void)size; return -1; }
 #endif
+
+static int beside_read(const char *name, uint8_t *to, uint32_t max)
+{
+    FILE *f = storage_open_mode(name, "rb");
+    if (!f) return -1;
+    const int got = max ? (int)fread(to, 1, max, f) : 0;
+    fclose(f);
+    return got;
+}
+static int beside_write(const char *name, const uint8_t *data, uint32_t size)
+{
+    FILE *f = storage_open_mode(name, "wb");
+    if (!f) return -1;
+    const int whole = fwrite(data, 1, size, f) == size;
+    return fclose(f) || !whole ? -1 : 0;
+}
+/* the place that is no card */
+static int drive(void) { return s_disc || !strncmp(s_base, "mass:", 5) ? OWN_ON_USB : OWN_ON_FOLDER; }
+
+static int place_there(int where, const char *name)
+{
+    if (where >= OWN_ON_CARD) return card_own_there(where - OWN_ON_CARD, name);
+    if (where != drive() || (s_disc && !drive_there())) return -1;
+    return (s_disc ? drive_read(name, NULL, 0) : beside_read(name, NULL, 0)) >= 0;
+}
+static int place_write(int where, const char *name, const uint8_t *data, uint32_t size)
+{
+    if (where >= OWN_ON_CARD) return card_own_write(where - OWN_ON_CARD, name, data, size);
+    return s_disc ? drive_write(name, data, size) : beside_write(name, data, size);
+}
+
+int own_read(const char *form, int number, int where, uint8_t *to, uint32_t max)
+{
+    char name[24];
+    snprintf(name, sizeof name, form, number);
+    if (where >= OWN_ON_CARD) return card_own_read(where - OWN_ON_CARD, name, to, max);
+    return where != drive() ? -1 : s_disc ? drive_read(name, to, max) : beside_read(name, to, max);
+}
+
+int own_list(const char *form, int where, int most, int *numbers)
+{
+    if (where >= OWN_ON_CARD) return card_own_list(where - OWN_ON_CARD, form, most, numbers);
+    if (where != drive() || (s_disc && !drive_there())) return 0;       /* (looked for once, not for every number) */
+    int n = 0;
+    for (int k = 1; k <= most; ++k) {
+        char name[24];
+        snprintf(name, sizeof name, form, k);
+        if (place_there(where, name) > 0) numbers[n++] = k;
+    }
+    return n;
+}
+
+int own_store(const char *form, int number, int most, const uint8_t *data, uint32_t size, int *where)
+{
+    char name[24];
+    int done = -1;
+    if (number > 0) {
+        snprintf(name, sizeof name, form, number);
+        done = place_write(*where, name, data, size) < 0 ? -1 : number;
+    } else for (int k = 0; k < 3 && done < 0; ++k) {
+        const int place = k ? OWN_ON_CARD + k - 1 : drive();
+        const int last = k && most > OWN_ON_CARD_MOST ? OWN_ON_CARD_MOST : most;
+        int n = 1, there = 1;
+        for (; n <= last; ++n) {
+            snprintf(name, sizeof name, form, n);
+            if ((there = place_there(place, name)) <= 0) break;
+        }
+        if (there || n > last || place_write(place, name, data, size) < 0) continue;
+        *where = place;
+        done = n;
+    }
+    static const char *const k_place[] = { "folder", "USB", "memory card 1", "memory card 2" };
+    rt_log("own files: %s, %u bytes: %d, %s\n", name, size, done, done < 0 ? "nowhere" : k_place[*where]);
+    return done;
+}
+
+void photo_storage_ready(void) { own_files_ready(); }
 /* the number it got, or -1 */
 int photo_store(const uint8_t *data, uint32_t size, int *where)
 {
-    int number = s_disc ? photo_usb(data, size) : photo_beside(data, size);
-    *where = s_disc || !strncmp(s_base, "mass:", 5) ? ON_USB : ON_FOLDER;
-    if (number < 0) { number = card_store_photo(PHOTO_NAME, data, size); *where = ON_CARD; }
-    rt_log("photo: %u bytes, number %d, %s\n", size, number, *where == ON_USB ? "USB" : *where == ON_CARD ? "memory card" : "folder");
+    const int number = own_store(PHOTO_NAME, 0, 999, data, size, where);
+    if (*where > OWN_ON_CARD) *where = OWN_ON_CARD;                     /* (what PHOTO MODE says) */
     return number;
 }

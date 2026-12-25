@@ -1,12 +1,14 @@
-# Mission Builder (design, December 2026)
+# Mission Builder
 
-An in-game editor for new missions: pick a tile set and build the map from
-scratch or from a seed, or start from one of the game's maps; place enemy and
-friendly units with a behaviour, position and height; choose an objective from
-ready templates; fly it; save it to a USB drive or the memory card.
+An in-game editor for new missions: build a map from the game's own tiles, on
+an open sea or on one of the game's maps; place enemy and friendly units with a
+behaviour, position and height; choose an objective from ready templates; fly
+it; save it to a USB drive or the memory card.
 
-Status: design and research. Nothing of the editor is written yet; the
-research tool (the mission dump, below) is in the test and debug builds.
+**There today** (25 December 2026): the map. Its page in the Mission Simulator,
+the editor in the air, tiles of up to eight sets on one map, saving, opening, the
+test flight. **To come**: RANDOM, stamps along a line, units, routes, objectives
+(below, as planned). Not yet run on a console.
 
 ## Principles
 
@@ -52,9 +54,9 @@ the sun angles and colours (+0x3C..+0x54). **known**
   patch lists from the mission (8 bytes each: a flag, x, z, tile model:
   `tile_set`). The builder's map changes use the same path. **known**
 - A tile set is a pack's set of tile models with its textures and palettes.
-  Tiles from different packs cannot be mixed in one map (VRAM pages, palette
-  bands per depth are the pack's). Which packs exist and which missions use
-  each: **open** (a catalogue from the dump, all missions).
+  In the packs' own form tiles of two cannot be on one map; in the one the
+  builder tool makes of them (TILES.BIN, docs/MAP_FORMAT.md) they can. The sets
+  and who flies over them are in that file: 51.
 
 ### Units
 
@@ -193,57 +195,51 @@ variant models come with its pack when a map is picked.
 
 ### Where it is
 
-A tab of its own in the Mission Simulator, **MISSION BUILDER**, beside MISSION,
-TITLE, FREE FLIGHT and OPTIONS (`ports/o2_a/engine_pages.c`), in the menu kit's
-look (`menu_kit.c`). Its first screen:
+**MISSION BUILDER** in the Mission Simulator, a button beside the menu's four
+circles (`ports/o2_a/builder_page.c`), with a page like Free Flight's:
 
-- **NEW**: choose a tile set (by the game's map name, with a preview), then
-  **SEA** (nothing but water, to put land on), **RANDOM** (a map drawn from a
-  seed, below), **FROM MAP** (a game map as it is) or **FROM MISSION** (its map
-  and its units).
-- **OPEN**: the saved missions (on USB, the card; the device shown).
-- **FLY**: a saved mission, straight into the briefing-less start.
+- **MAP**: THE OPEN SEA, A MAP OF THE GAME as it is, or a saved one (on USB, the
+  cards; which is said);
+- **PLACE**: whose sky, light, distance and first tiles the map has;
+- **AIRCRAFT**, **START**.
 
-### The map screen
+### In the air over it
 
-A top-down view of the grid in the radar's style: tiles as shaded cells
-(sea, plain, hills, mountains, city, runway, coloured by the tile model's
-height and kind), a cursor, the units as their radar symbols, routes as
-lines, areas as circles. A strip at the bottom names the tool and what is
-under the cursor. A 3D view of the cursor's surroundings (the game's own
-renderer, a slow orbit) on SELECT.
+There is no screen with symbols: the editor (`logic/map_editor.c`) is the flight,
+standing still, seen from above by a camera of its own. The game's renderer
+draws the land from the grid that is being changed, so what is seen is what will
+be flown over, near and far. The tiles in hand lie on the map under a frame and
+blink with what was there. In the corner is the whole map, as the radar has it.
 
-### Controls (DualShock 2, digital)
+TRIANGLE shows where tiles come from: for each set in use the game's map of it,
+and all of its tiles laid out one by one. One flies over those the same way, takes
+a piece of 1 x 1 to 16 x 16, a street, a harbour, a ridge, and is back over one's
+own map with it. ADD TILES OF in the menu brings another set in. The open sea of a
+piece becomes the map's own, so that no square of other water is about it.
 
-| Button | Map screen |
+| Button | |
 | --- | --- |
-| Left stick / D-pad | move the cursor (held: faster) |
-| L1 / R1 | previous / next tool: TILES, STAMPS, UNITS, ROUTES, AREAS, START, OBJECTIVE |
-| L2 / R2 | zoom out / in (whole map, 64, 16 tiles across) |
-| Confirm (the game's own menu button) | place, paint, select |
-| Cancel (the game's own menu button) | back, undo the last placement |
-| △ | the tool's list: which tile, stamp, unit, behaviour |
-| □ | pick up what is under the cursor (tile, unit) to place more of it |
-| Right stick | rotate a stamp or a unit's heading (left/right, 8 steps); a unit's altitude (up/down, in 500 ft steps) |
-| SELECT | the 3D view |
-| START | the builder menu: SAVE, SAVE AS, TEST FLIGHT, SETTINGS, QUIT |
+| Left stick / D-pad | over the land / one tile at a time |
+| Right stick | around; steeper, flatter |
+| L2, R2 | nearer, farther |
+| O | put down; held: paint |
+| Square | take what is under the frame |
+| X | undo, stroke by stroke (4,096 tiles) |
+| Triangle | the maps to take from, and back |
+| L1, R1 | another tile in hand; there: another map |
+| SELECT | the size: 1, 2, 3, 4, 6, 8, 12, 16 |
+| L3 | the open sea in hand |
+| START | the menu: TEST FLIGHT, SAVE, SAVE AS A NEW MAP, ADD TILES OF, LEAVE |
 
-The confirm and cancel buttons follow the game's own menus.
+TEST FLIGHT puts the aircraft over the place looked at. The pause menu there has
+EDITOR in its last row: back to the map, where one is.
 
-### Tools
+### Tools to come
 
-- **TILES**: paint one tile from the set (the list shows each tile's kind
-  and a top-down thumbnail).
-- **STAMPS**: paint a piece of a game map: a canyon section, a city block,
-  an airfield, a coastline, a mountain ridge, as they are in the set's own
-  maps (whole tiles, so their edges match). This is what makes a canyon run
-  or a megacity quick: lay stamps along a line, then touch up with TILES.
-  Stamps are picked from the set's maps once (a list per set, made with the
-  research tool and kept as coordinates, not as game data). A FILL option
-  paints a rectangle with one tile or a repeating stamp.
+- **FILL**: a rectangle with one tile or a repeating piece.
 - **UNITS**: place an aircraft or a ground unit at the cursor: type (from
-  the models the tile set's pack carries), side, altitude, heading,
-  behaviour preset, skill. □ on a unit to change or copy it.
+  the models the place's pack carries), side, altitude, heading,
+  behaviour preset, skill.
 - **ROUTES**: a chain of waypoints (with altitudes) a unit follows: patrols,
   convoys, an escorted transport's path.
 - **AREAS**: circles that the objectives and behaviours refer to (a patrol
@@ -331,48 +327,27 @@ console: whole numbers only, one generator (xorshift32), one order of work.
 RANDOM can be asked again for one part alone (a rectangle), and everything it
 made can be painted over. What is saved is the seed and the changes.
 
-### Test flight
-
-TEST FLIGHT from the builder menu flies the mission at once; the pause
-menu's quit returns to the map screen where the cursor was.
-
 ## The file
 
-One file per mission, **AC3M**, little-endian, versioned:
+**MAPnnn.AC3M** (`logic/map_file.c`, docs/MAP_FORMAT.md): the tile sets by their
+ids, the place, the grid packed; 164 bytes for an empty sea, 17 KB for a map like
+the game's. Room is kept in it for units, routes, areas and the objective.
 
-| Part | Content |
-| --- | --- |
-| header | "AC3M", version, size, CRC-32, name (24 characters), author (16), the tile set, the base map or RANDOM's seed and sliders, created/changed dates |
-| map | the grid changes against the base map, the sea or the seed's map: runs of (x, z, count, tile) |
-| units | per unit: kind, type, side, position, heading, altitude, behaviour preset and its parameters (unit, route, area), skill, wave, target / protect marks |
-| routes | waypoints (x, z, altitude) |
-| areas | centre, radius |
-| start | the player's start |
-| objective | template, settings, music track, time of day / weather from the base map's choices |
-
-Typical size: a few KB (a map built from scratch with many stamps: up to
-~40 KB). Limit: 64 KB.
-
-### Where it is saved
-
-| Device | Folder | Notes |
-| --- | --- | --- |
-| USB | `mass:/AC3EXT/MISSIONS/`, files `MAPnnn.AC3M` | beside the photos, written the same way (`photo_store`, storage.c) |
-| Memory card | `mc0:/BISLPS-02020RESUB/` (or `mc1:`), files `MBnn.AC3M` | inside the game's own PS2 save folder (`card_store.c`), as photos without a USB drive are, so the Browser shows them as part of the game's save and copies them with it |
-| HDD | `pfs0:` on the game's partition | needs HDD write support: the game reads the HDD only through OPL's disc image today (new: ps2hdd/ps2fs, the partition chosen in SETTINGS) |
-
-The OPEN list shows all of them. Saving asks where, with the last answer
-chosen.
+It is saved as photos are (`runtime/include/own_files.h`): beside the game's files
+when the game runs from a USB drive, else in `mass:/AC3EXT/` on a USB drive, and
+without one in the game's save folder on a memory card. SAVE writes the file it
+came from; SAVE AS A NEW MAP takes the next free number (40 to a place).
 
 ## At run time
 
-1. Load the base mission's pack (the tile set's), as the game does.
-2. Before `units_parse`, build a mission file in memory from the AC3M file
-   (the same tables the game's mission files have) and point
-   `K_MSN_FILE` at it; the map changes go in as patch lists
-   (`terrain_patches_all`).
-3. The game sets up units, AI, scripts and the map from them, and runs the
-   mission with its own code.
+1. The place's mission is loaded as the game does, and the map goes in where its
+   ground was (`map_unpacked`, tile_sets.c). Its own changes to the map
+   (`terrain_patches_all`) are left out: they name its own tiles.
+2. It is flown as Free Flight is: nobody else there, no script, no end.
+3. To come, before `units_parse`: a mission file in memory from the AC3M file
+   (the same tables the game's mission files have), with `K_MSN_FILE` pointing
+   at it. The game sets up units, AI and scripts from it and runs the mission with
+   its own code.
 
 Limits that come with that: aircraft types are those the base pack carries
 (the research lists, per pack, which models and which missions; loading a
@@ -386,17 +361,11 @@ and warns past a budget measured on a console.
 
 ## Order of work
 
-1. **Research**: the dump over every mission; the tile set catalogue (packs,
-   their maps, tile kinds); the aircraft and ground types per pack; the
-   field meanings marked likely and open above.
-2. Done: **Free Flight finished** (docs/FREE_FLIGHT.md): the entry, a mission that
-   never ends, the pause menu's quit as the way out. It is the builder's
-   test flight without units.
-3. **The loader**: a hand-written AC3M file (a few units, DESTROY ALL) flown
-   from Free Flight's entry.
-4. **The map screen**: the table of neighbours, kinds, tiles, stamps, fill,
-   the 3D view; then **RANDOM**, which needs no more than these.
-5. **Units, routes, areas, start**; behaviour presets.
-6. **Objectives**; test flight.
-7. **Saving**: memory card, USB; then the HDD.
-8. Polish: the load meter, undo, copy and move selections.
+1. Done: the research above; **Free Flight** (docs/FREE_FLIGHT.md); the form tiles
+   have for this (docs/MAP_FORMAT.md); **the map**: page, editor, files, test flight.
+2. The table of neighbours and kinds (above), then **RANDOM**, which needs no more
+   than that; borders that fit themselves.
+3. A hand-written set of units and DESTROY ALL in a file, flown.
+4. **Units, routes, areas, start**; behaviour presets.
+5. **Objectives**.
+6. A height for each square, if maps ask for it (docs/MAP_FORMAT.md).

@@ -1460,12 +1460,14 @@ void o2_voice_alloc(void);
 u32 o2_voice_amplitude(void);
 u32 o2_voice_control(u32 action, u32 index);
 void o2_voice_forget(void);
+void palette_light(u32 from, const u8 to[3], s32 speed, s32 at, u16 px[16]);
 u32 o2_voice_samples(u32 channel);
 void o2_voice_script(u32 s);
 void o2x_list_open(bool last);           /* GAME CONFIG past its last entry (engine_pages.c) */
 void o2x_free_flight_ask(void), o2x_free_flight_page(bool opened);
 void o2x_builder_ask(void), o2x_builder_page(bool opened);
 bool o2x_builder_asked(void);
+void o2x_builder_tab(bool chosen);      /* its button in the simulator's menu */
 bool o2x_free_flight_label(s32 x, u32 at);
 bool o2x_free_flight_asked(void);
 void msn_mark_target(u32 k, bool on);

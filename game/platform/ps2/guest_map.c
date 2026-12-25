@@ -121,11 +121,23 @@ static int stray(EE_RegFrame *f)
     return 0;
 }
 
+/* The extra part (core/mem.h): size bytes at `at`, a multiple of 1 MB in
+ * both, or none. */
+void guest_map_extra(u8 *at, u32 size)
+{
+    const u32 page = (u32)at >> 12 << 6, global = 1u;
+    g_mem_extra = size ? at : NULL;
+    g_mem_extra_size = size;
+    tlb_set(TLB_FIRST_FREE + 2, TLB_PAGE_1MB, MEM_EXTRA_BASE + MEM_MAP_OFFSET, size ? page | TLB_CACHED : global,
+            size > 0x100000u ? (page + (0x100000u >> 12 << 6)) | TLB_CACHED : global);
+}
+
 void guest_map_init(void)
 {
     const u32 low = (u32)g_ram >> 12 << 6, high = ((u32)g_ram + 0x100000u) >> 12 << 6;
     tlb_set(TLB_FIRST_FREE, TLB_PAGE_1MB, 0x80000000u + MEM_MAP_OFFSET, low | TLB_CACHED, high | TLB_CACHED);
     tlb_set(TLB_FIRST_FREE + 1, 0, MEM_SCRATCH_BASE + MEM_MAP_OFFSET, TLB_SCRATCHPAD, 7u);
+    guest_map_extra(NULL, 0);
     if (ee_dbg_install(1) == 0)
         for (int cause = 1; cause <= 5; ++cause) ee_dbg_set_level1_handler(cause, stray);
 }
@@ -151,6 +163,7 @@ void mem_stray(u32 addr, u32 size, void *from)
     }
 }
 void guest_map_init(void) {}
+void guest_map_extra(u8 *at, u32 size) { g_mem_extra = size ? at : NULL; g_mem_extra_size = size; }
 void guest_map_report(void) {}
 
 #endif

@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "ac3/tile_model.h"
 
 #define K_HIT_FLAGS (0x800BD0C4u)
 
@@ -272,7 +273,7 @@ void bullets_update(void)
             mem_w32(hit + 8, ((u32)(tz)));
             s32 r;
             if (c0 == c1) {
-                const u32 tile = mem_r16(grid + 2u * ((u32)(c0))) & 0x1FFu;
+                const u32 tile = mem_r16(grid + 2u * ((u32)(c0))) & g_tile_mask;
                 if (!tile) continue;
                 const s32 top = mem_r16s(mem_r32(mem_r32(env + 8) + 4 * tile) + 0x16);
                 if ((y >> 12) < top && (ty >> 12) < top) continue;

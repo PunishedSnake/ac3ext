@@ -50,8 +50,7 @@ static const char *const s_folder_icon[2][ICON_FILES] = {
 };
 #define SETTINGS "AC3EXT.CFG"   /* the settings, when the game runs from a disc */
 #define FLUSH_AFTER_FIELDS 30
-#define MAX_ENTRIES 160         /* (15 saves with their stages, the icons and MOST_PHOTOS) */
-#define MOST_PHOTOS 60
+#define MAX_ENTRIES 160         /* (15 saves with their stages, the icons, OWN_ON_CARD_MOST photos and the maps) */
 #define RES_NO_ENTRY (-4)
 /* mcOpen takes the IOP's open flags, not newlib's (whose O_RDONLY is 0). */
 #define MC_RDONLY 0x0001
@@ -615,29 +614,44 @@ int card_store_write_settings(const char *text, u32 size)
     return replace_file(0, SETTINGS, s_buffer, size);
 }
 
-/* A photo, into the first slot whose card has room for it (form: its name with
- * a number in it). The number, or -1. */
-int card_store_photo(const char *form, const u8 *data, u32 size)
+/* The player's own files, photos and maps (runtime/include/own_files.h), in
+ * the save's directory. */
+int card_own_there(int port, const char *name)
+{
+    if (!mc_ready() || card_state(port) != 1) return -1;
+    const int there = exists(port, name);
+    return there < 0 ? 0 : there;               /* (no directory yet: it is not there) */
+}
+int card_own_read(int port, const char *name, u8 *to, u32 max)
+{
+    return mc_ready() && card_state(port) == 1 ? read_file(port, name, to, max) : -1;
+}
+int card_own_list(int port, const char *form, int most, int *numbers)
+{
+    char path[64];
+    if (!mc_ready() || card_state(port) != 1) return 0;
+    snprintf(path, sizeof path, SAVE_DIR "/%c%c%c*", form[0], form[1], form[2]);
+    const int files = mc_wait(mcGetDir(port, 0, path, 0, MAX_ENTRIES, s_dir));
+    int n = 0;
+    for (int k = 1; k <= most; ++k) {               /* (in order, whatever the card's is) */
+        char name[24];
+        snprintf(name, sizeof name, form, k);
+        for (int i = 0; i < files; ++i) if (!strncmp((const char *)s_dir[i].EntryName, name, sizeof s_dir[i].EntryName)) { numbers[n++] = k; break; }
+    }
+    return n;
+}
+int card_own_write(int port, const char *name, const u8 *data, u32 size)
 {
     if (!mc_ready()) return -1;
-    for (int port = 0; port < 2; ++port) {
-        int type = 0, free_kb = 0, format = 0;
-        const int r = mc_wait(mcGetInfo(port, 0, &type, &free_kb, &format));
-        if ((r != 0 && r != -1 && r != -2) || type != MC_TYPE_PS2 || !format || free_kb < (int)(size / 1024 + 24)) continue;     /* (some left for a save) */
-        if (mc_wait(mcMkDir(port, 0, SAVE_DIR)) == 0) install_icon(port, s_slot[port].shadow, NULL);
-        for (int k = 1; k <= MOST_PHOTOS; ++k) {
-            char name[24];
-            snprintf(name, sizeof name, form, k);
-            const int there = exists(port, name);
-            if (there < 0) break;
-            if (there) continue;
-            if (write_file(port, name, data, size)) return k;
-            char path[64];
-            path_of(path, sizeof path, name);
-            mc_wait(mcDelete(port, 0, path));
-            break;
-        }
-    }
+    int type = 0, free_kb = 0, format = 0;
+    const int r = mc_wait(mcGetInfo(port, 0, &type, &free_kb, &format));
+    if ((r != 0 && r != -1 && r != -2) || type != MC_TYPE_PS2 || !format || free_kb < (int)(size / 1024 + 24)) return -1;     /* (some left for a save) */
+    if (mc_wait(mcMkDir(port, 0, SAVE_DIR)) == 0) install_icon(port, s_slot[port].shadow, NULL);
+    if (size <= sizeof verify) return replace_file(port, name, data, size) ? 0 : -1;
+    if (write_file(port, name, data, size)) return 0;
+    char path[64];
+    path_of(path, sizeof path, name);
+    mc_wait(mcDelete(port, 0, path));
     return -1;
 }
 

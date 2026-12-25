@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "logic/tile_sets.h"
 
 #define K_DISPLAY (0x800BCE48u)
 
@@ -888,6 +889,7 @@ void terrain_patches_all(void)
 {
     
     GUEST_FRAME(f, 0x20);
+    if (g_map.on && !g_map.as_mission) return;      /* (they name the mission's own tiles) */
     for (u32 i = 0; i < 32; ++i) {
         u32 p = mem_r32(K_MG + 0x48) + 8 * mem_r8(mem_r32(K_MG + 0x84) + i);
         while (mem_r16(p)) {

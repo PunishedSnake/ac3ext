@@ -80,7 +80,7 @@ void gsb_mip_map_begin(void)
 /* uv0, uv1: the words with the palette and the page over them; uv2: two corners */
 void gsb_mip_map_quad(uint32_t uv0, uint32_t uv1, uint32_t uv2)
 {
-    if (!s_mpp || (uv1 & 0x01800000u)) return;      /* (4-bit pages) */
+    if (!s_mpp || (uv1 & (0x01800000u | TILE_PAGE << 16))) return;      /* (4-bit pages; ours bring their levels) */
     const uint16_t page = (uint16_t)((uv1 >> 16) & 31), clut = (uint16_t)((uv0 >> 16) & 0x7FFF);
     static int last;
     int i = last;

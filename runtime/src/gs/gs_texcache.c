@@ -207,11 +207,47 @@ static inline int page_indexable(int x, int y, int depth)
     return !((unsigned)x & ~960u) && !((unsigned)y & ~256u) && (unsigned)depth < 4;
 }
 
+/* An aligned run of span slots, free or the least recently used (the age of
+ * a run being the newest use of the pages it overlaps); what is in it goes. */
+static int texture_slot_free(int span)
+{
+    const uint64_t mask = (1ull << span) - 1;
+    int lru = -1;
+    for (int pass = 0; pass < 2 && lru < 0; pass++) {
+        uint32_t best = ~0u;
+        for (int i = 0; i + span <= TEXC_SLOTS; i += span) {
+            if (!pass && (pinned_slots & (mask << i))) continue;
+            uint32_t age = 0;
+            for (int k = 0; k < span; k++) {
+                const TexSlot *q = &s_slots[i + k];
+                if (q->valid) { const uint32_t u = s_slots[q->tpx == -1 ? q->head : i + k].used; if (u > age) age = u; }
+            }
+            if (age < best) { best = age; lru = i; }
+        }
+        if (lru >= 0 && pass) { static int n; if (n++ < 4) rt_log("gs: material set exceeds the texture cache: a page still in use is replaced\n"); }
+    }
+    for (int k = 0; k < span; k++) {                        /* (the pages the run overlaps go, whole) */
+        const TexSlot *q = &s_slots[lru + k];
+        if (!q->valid) continue;
+        s_page_epoch++;
+        if (q->tpx == -2) { imgc_slot_drop(lru + k); continue; }   /* (the image cache's: its images go) */
+        const int h = q->tpx == -1 ? q->head : lru + k;
+        world_reuses(s_slots[h].used, SPOILT_SLOT);
+        const int n = slot_span(s_slots[h].depth);
+        for (int d = h; d < h + n && d < TEXC_SLOTS; d++) {
+            s_slots[d].valid = 0;
+            for (int m = 0; m < TMEMO_N; m++)
+                if (s_tmemos[m].valid && s_tmemos[m].slot == d) s_tmemos[m].valid = 0;
+        }
+    }
+    return lru;
+}
+
 static int texture_slot_lookup(int tpx, int tpy, int depth)
 {
     uint32_t ver = page_version(tpx, tpy, depth);
     const int span = slot_span(depth);
-    int lru = -1;
+    int lru;
     /* The directory survives invalidations. Verify the complete identity
      * before trusting it, including after arena resize or image eviction. */
     static unsigned char page_slot[128];
@@ -243,35 +279,7 @@ static int texture_slot_lookup(int tpx, int tpy, int depth)
             return blk;
         }
     }
-    /* a free or least recently used run of span slots (aligned), the age of
-     * a run being the newest use of the pages it overlaps */
-    for (int pass = 0; pass < 2 && lru < 0; pass++) {
-        uint32_t best = ~0u;
-        for (int i = 0; i + span <= TEXC_SLOTS; i += span) {
-            if (!pass && (pinned_slots & (span_mask(depth) << i))) continue;
-            uint32_t age = 0;
-            for (int k = 0; k < span; k++) {
-                const TexSlot *q = &s_slots[i + k];
-                if (q->valid) { const uint32_t u = s_slots[q->tpx == -1 ? q->head : i + k].used; if (u > age) age = u; }
-            }
-            if (age < best) { best = age; lru = i; }
-        }
-        if (lru >= 0 && pass) { static int n; if (n++ < 4) rt_log("gs: material set exceeds the texture cache: a page still in use is replaced\n"); }
-    }
-    for (int k = 0; k < span; k++) {                        /* (the pages the run overlaps go, whole) */
-        const TexSlot *q = &s_slots[lru + k];
-        if (!q->valid) continue;
-        s_page_epoch++;
-        if (q->tpx == -2) { imgc_slot_drop(lru + k); continue; }   /* (the image cache's: its images go) */
-        const int h = q->tpx == -1 ? q->head : lru + k;
-        world_reuses(s_slots[h].used, SPOILT_SLOT);
-        const int n = slot_span(s_slots[h].depth);
-        for (int d = h; d < h + n && d < TEXC_SLOTS; d++) {
-            s_slots[d].valid = 0;
-            for (int m = 0; m < TMEMO_N; m++)
-                if (s_tmemos[m].valid && s_tmemos[m].slot == d) s_tmemos[m].valid = 0;
-        }
-    }
+    lru = texture_slot_free(span);
     if (indexed) page_slot[key] = lru;
     TexSlot *s = &s_slots[lru];
     s->tpx = tpx; s->tpy = tpy; s->depth = depth; s->ver = ver; s->valid = 1; s->used = ++s_use_clock; s->head = lru;

@@ -678,6 +678,19 @@ there. The chosen one's title, place and, at a fork, what it depends on are in
 words; the whole chart is small in the black column. The Mission Simulator
 shows all of it. The page only shows: missions are started where they were.
 
+### The Music Player and the MODEL DISPLAY
+
+EXTRA's other two pages are the original's as well. The MODEL DISPLAY goes
+through its 48 models as the simulator's hangar does: left and right from
+aircraft to aircraft, up and down through its versions (`k_model`,
+`ports/o2_c/free_hangar.c`). Its box of measures has always been empty.
+
+### MISSION BUILDER
+
+A button of its own in the simulator's menu; docs/MISSION_BUILDER.md. Its tiles
+are in `TILES.BIN`, which the builder makes from the player's discs
+(docs/MAP_FORMAT.md), its maps are saved where photos are.
+
 ### JAILBREAK
 
 A new game plus (`game/logic/jailbreak.c`). Once a pilot has come to the

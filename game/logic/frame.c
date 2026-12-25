@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "logic/map_editor.h"
 #include "logic/settings.h"
 #include "logic/replay_player.h"
 extern int g_tail_drew;                 /* (mission_flow.c) */
@@ -106,6 +107,7 @@ static void frame_view(bool ticked)
     if (ticked) view_update(mem_r32(mem_r32(G_WORLD) + 40));
     missile_cam_look(mem_r32(mem_r32(G_WORLD) + 40));
     photo_look(mem_r32(mem_r32(G_WORLD) + 40));
+    builder_look(mem_r32(mem_r32(G_WORLD) + 40));
     replay_player_look(mem_r32(mem_r32(G_WORLD) + 40), 1);
     const u32 w = mem_r32(G_WORLD);
     view_matrices(mem_r32(w + 40), w + 44, w + 76);

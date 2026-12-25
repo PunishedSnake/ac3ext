@@ -17,6 +17,9 @@
 #define O2_SIM_OPTIONS_OPEN 13
 #define O2_SIM_FREE_FLIGHT 14
 #define O2_SIM_FREE_FLIGHT_OPEN 15
+#define O2_SIM_BUILDER 16
+#define O2_SIM_BUILDER_OPEN 17
+#define O2_CHOICE_BUILDER 5             /* the simulator's menu (its state + 126); 4 is what the game calls coming back from a dialog */
 
 #ifndef G_SLOTS
 #define G_SLOTS 0x800BCE5Cu

@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "ac3/tile_model.h"
 
 /* 800696D4 */
 u32 weapon_cruise(u32 weapon)
@@ -33,7 +34,7 @@ u32 weapon_cruise(u32 weapon)
         if (cell >= 256) cell = (cell & 7) + 248;
         return ((u32)(cell));
     }
-    const u32 tile = mem_r16(grid + 2u * (tileCoordinate(x) + 256u * tileCoordinate(z))) & 511u;
+    const u32 tile = mem_r16(grid + 2u * (tileCoordinate(x) + 256u * tileCoordinate(z))) & g_tile_mask;
     if (!tile) return 0;
     const u32 tileData = mem_r32(mem_r32(world + 588) + 4u * tile);
     const s32 limit = mem_r16s(weapon + 124);

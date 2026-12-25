@@ -82,6 +82,7 @@ const SettingInfo k_settings[SETTING_COUNT] = {
     [SET_RENDER_BATCH]  = { "RENDER BATCH",  "render_batch",  PAGE_HIDDEN, 128, 127, NULL, 0 },
     [SET_DRAWPATH]      = { "DRAW PATH",     "drawpath",      PAGE_HIDDEN,  3, 0, NULL, 0 },   /* (debug overlay, runtime/src/gs/gs_core.c) */
     [SET_RESEARCH_SIMULATOR] = { "RESEARCH SIMULATOR", "research_simulator", PAGE_HIDDEN, 2, 0, NULL, 0 },   /* (test and debug builds: account_panels.c) */
+    [SET_RESEARCH_TILES] = { "RESEARCH TILES", "research_tiles", PAGE_HIDDEN, 5, 0, NULL, 0 },   /* (test and debug builds: mission_load.c) */
     [SET_RESEARCH_MISSION] = { "RESEARCH MISSION", "research_mission", PAGE_HIDDEN, 61, 0, NULL, 0 },   /* (test and debug builds: mission_load.c) */
 };
 
@@ -142,7 +143,7 @@ int settings_format(char *buf, int size)
     int n = snprintf(buf, (size_t)size, "# Ace Combat 3: Electrosphere Re-Sublimation settings\n"
                                         "# (also changed in game: OPTIONS, GRAPHICS and EXTRAS)\n");
     for (int i = 0; i < SETTING_COUNT && n < size; i++)
-        if (i != SET_RESEARCH_MISSION && i != SET_RESEARCH_SIMULATOR)   /* (a test-only redirect: for the run it was set for, never saved) */
+        if (i != SET_RESEARCH_MISSION && i != SET_RESEARCH_TILES && i != SET_RESEARCH_SIMULATOR)   /* (a test-only redirect: for the run it was set for, never saved) */
             n += snprintf(buf + n, (size_t)(size - n), "%s=%d\n", k_settings[i].key, g_setting[i]);
     if (n < size) n += game_options_format(buf + n, size - n);
     return n < size ? n : size - 1;

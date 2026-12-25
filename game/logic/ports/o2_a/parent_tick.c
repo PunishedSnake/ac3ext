@@ -13,6 +13,7 @@ u32 o2_parent_dialog_tick(void)
     const u32 original = mem_r32(kDialog);
     mem_w32(original + 8, mem_r32(mem_r32(kMenu) + 628));
     if (!mem_r8(original) && !mem_r8(original + 1) && o2x_free_flight_asked()) mem_w8(original, K_ENGINE_PAGE + ENGINE_FREE_FLIGHT);     /* (the simulator's third circle: aircraft_menu.c) */
+    if (!mem_r8(original) && !mem_r8(original + 1) && o2x_builder_asked()) mem_w8(original, K_ENGINE_PAGE + ENGINE_BUILDER);
     if (mem_r8(original) >= K_ENGINE_PAGE) {
         o2x_page_tick();
     } else {

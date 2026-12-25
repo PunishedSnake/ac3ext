@@ -93,10 +93,11 @@ static void apply_state(const RasterState *rs, const PrimState *p, int sprite)
     if (p->textured) {
         int tfx = p->raw ? 1 : 0;                           /* 0 MODULATE, 1 DECAL */
         uint64_t tex0;
-        s_fb_t = fbtex_of(p);
+        const int own = p->depth == TP_DEPTH;               /* (a page of our own maps: it comes with the materials) */
+        s_fb_t = own ? -1 : fbtex_of(p);
         /* image cache on: the page is looked up when a primitive draws from it (tex_page) */
-        const int lazy = s_img_slots && s_fb_t < 0;
-        const int blk = s_fb_t >= 0 || lazy ? 0 : texture_slot(p->tpx, p->tpy, p->depth);
+        const int lazy = s_img_slots && s_fb_t < 0 && !own;
+        const int blk = s_fb_t >= 0 || lazy || own ? 0 : texture_slot(p->tpx, p->tpy, p->depth);
         s_page_lazy = lazy;
         s_lazy_tpx = p->tpx; s_lazy_tpy = p->tpy; s_lazy_depth = p->depth;
         if (s_fb_t >= 0) {
@@ -108,6 +109,8 @@ static void apply_state(const RasterState *rs, const PrimState *p, int sprite)
             { static int n; if (n++ < 12) { extern uint32_t psx_field_count(void); rt_log("gs: field %u texture from target %d: page %d,%d (%s, clip %d,%d-%d,%d)\n", (unsigned)psx_field_count(), s_fb_t, p->tpx, p->tpy,
                 p->semi ? "semi" : "opaque", rs->clip_x0, rs->clip_y0, rs->clip_x1, rs->clip_y1); } }
 #endif
+        } else if (own) {
+            tex0 = 0;
         } else if (p->depth >= 2) {
             tex0 = GS_SET_TEX0(blk, 4, GS_PSM_16, 8, 8, 1, tfx, 0, 0, 0, 0, 0);
         } else {
@@ -128,7 +131,7 @@ static void apply_state(const RasterState *rs, const PrimState *p, int sprite)
         }
         set_reg(GS_REG_CLAMP_2, s_page_clamp, &s_clamp);
         if (lazy) { s_tex0_want = tex0; s_tex0 = ~0ull; }   /* (written by tex_bind, with the page or an image) */
-        else set_reg(GS_REG_TEX0_2, tex0, &s_tex0);
+        else if (!own) set_reg(GS_REG_TEX0_2, tex0, &s_tex0);
         /* discard transparent texels (alpha 0) */
         set_reg(GS_REG_TEST_2, GS_SET_TEST(1, 6, 0, 0, rs->mask_check, 0, 1, 1), &s_test);   /* ATST GREATER 0 */
         set_flag(GS_REG_PABE, 1, &s_pabe);

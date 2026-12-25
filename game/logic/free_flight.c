@@ -3,6 +3,7 @@
  */
 #include "logic/port.h"
 #include "logic/free_flight.h"
+#include "logic/map_editor.h"
 
 #define K_MISSION_RECORDS 0x800B0B08u   /* s16 per mission: its record list (0 = none) */
 #define K_MUSIC_TABLE     0x800B2334u   /* -> 12-byte stream descriptors */
@@ -97,6 +98,7 @@ void free_flight_tick(void)
         s_down = 0;
         music_play(free_flight_music(demo_stream((u32)mem_r16s(mem_r32(G_SCENE) + SC_MISSION))));
     }
+    builder_tick();
     const u32 clock = mem_r32(G_MISSION);                   /* (how long he has been up) */
     mem_w32(clock + 12, mem_r32(clock + 12) + 1);
     mem_w8(clock + 28, 0);

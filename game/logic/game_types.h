@@ -17,6 +17,7 @@ typedef struct RayState {
     s32 max, best;
     u32 normal, flags;
     u32 s1;
+    u32 step;                      /* a polygon names its normal in units of 1 << step bytes (tile_sets.c: 8) */
 } RayState;
 
 #endif

@@ -3,11 +3,15 @@
  */
 #include "core/mem.h"
 
+u8 *g_mem_extra;
+u32 g_mem_extra_size;
+
 u8 *mem_ptr(u32 addr, u32 size)
 {
     if (mem_in_ram(addr, size)) return g_mem_ram + (addr & 0x1FFFFFu);
     if ((addr & ~(MEM_SCRATCH_SIZE - 1u)) == MEM_SCRATCH_BASE && (addr - MEM_SCRATCH_BASE) + size <= MEM_SCRATCH_SIZE)
         return g_mem_scratch + (addr - MEM_SCRATCH_BASE);
+    if (mem_in_extra(addr, size)) return g_mem_extra + (addr - MEM_EXTRA_BASE);
     return NULL;
 }
 

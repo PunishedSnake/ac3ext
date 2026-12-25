@@ -176,11 +176,12 @@ void o2x_free_flight_page(bool opened)
 bool o2x_free_flight_label(s32 x, u32 at)
 {
     const u32 flags = mem_r32(G_SCENE) + 0x96C, menu = mem_r32(K_MENU);
-    const bool chosen = mem_r8(menu + 0x7E) == 2 && (!mem_r8(menu + 0x7C) || mem_r8(menu + 0x7C) == 4);
+    const u32 choice = mem_r8(menu + 0x7E);
+    const bool chosen = (choice == 2 || choice == O2_CHOICE_BUILDER) && (!mem_r8(menu + 0x7C) || mem_r8(menu + 0x7C) == 4);
     if (!(mem_r32(flags) & 0x10u) || (x != 108 && !(x == 200 && chosen))) return false;
     const s32 px = (s16)(at & 0xFFFFu), py = (s16)(at >> 16);
     if (!kit_ready(false)) return true;
-    if (x == 200) kit_say(px, py + 11, 110, menu_say("FREE FLIGHT"), KIT_BLACK);
+    if (x == 200) kit_say(px, py + 11, 110, menu_say(choice == 2 ? "FREE FLIGHT" : "MISSION BUILDER"), KIT_BLACK);
     else for (u32 k = 0; k < 2; ++k) {
         const char *const word = k ? "FLIGHT" : "FREE";
         kit_face(FACE_RING, px + 16 - kit_face_width(FACE_RING, word) / 2, py + (k ? 12 : -3), 40, word, KIT_BLACK);

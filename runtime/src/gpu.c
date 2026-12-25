@@ -23,6 +23,7 @@ void dbg_walk_trace(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 #define WALK_TRACE(...) do { } while (0)
 #endif
 #include "ac3/far_vu.h"
+#include "tile_pages.h"
 #include "ac3/far_mesh.h"
 
 /* A texel as the GPU would read it (far_mesh.c sums up tile colours with
@@ -33,7 +34,10 @@ uint32_t display_texel(uint32_t tpage, uint32_t clut, uint32_t u, uint32_t v)
     const uint32_t x = (tpage & 15) * 64, y = ((tpage >> 4) & 1) * 256 + (v & 255), depth = (tpage >> 7) & 3;
     const uint32_t cx = (clut & 63) * 16, cy = (clut >> 6) & 511;
     uint16_t p;
-    if (depth == 0) {
+    if (tile_page_named(tpage)) {
+        const uint16_t *pal = tile_palette(clut, 0);
+        p = pal ? pal[tile_texel(tpage, u, v)] : 0;
+    } else if (depth == 0) {
         const uint16_t w = vram_px((int)(x + (u >> 2)), (int)y);
         p = vram_px((int)(cx + ((w >> ((u & 3) * 4)) & 15)), (int)cy);
     } else if (depth == 1) {
@@ -49,13 +53,15 @@ uint32_t display_texel(uint32_t tpage, uint32_t clut, uint32_t u, uint32_t v)
 void display_palette(uint32_t clut, uint32_t out[16])
 {
     const int cx = (int)(clut & 63) * 16, cy = (int)((clut >> 6) & 511);
+    const uint16_t *const own = clut & TILE_PALETTE ? tile_palette(clut, 0) : 0;
     for (int i = 0; i < 16; i++) {
-        const uint16_t p = vram_px(cx + i, cy);
+        const uint16_t p = clut & TILE_PALETTE ? own ? own[i] : 0 : vram_px(cx + i, cy);
         out[i] = !p ? 1u << 24 : ((p & 31u) << 3) | (((p >> 5) & 31u) << 11) | (((p >> 10) & 31u) << 19);
     }
 }
 uint32_t display_index4(uint32_t tpage, uint32_t u, uint32_t v)
 {
+    if (tile_page_named(tpage)) return tile_texel(tpage, u, v);
     return (uint32_t)(vram_px((int)((tpage & 15) * 64 + (u >> 2)), (int)(((tpage >> 4) & 1) * 256 + v)) >> ((u & 3) * 4)) & 15u;
 }
 #include "gs_backend.h"

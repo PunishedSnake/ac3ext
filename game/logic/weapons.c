@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "ac3/tile_model.h"
 
 #define K_HIT_NORMAL (0x800BD0C0u)
 
@@ -683,7 +684,7 @@ void weapons_collide(void)
         mem_w32(end_pt + 8, ((u32)(tz)));
         s32 r;
         if (c0 == c1) {
-            const u32 tile = mem_r16(grid + 2u * ((u32)(c0))) & 0x1FFu;
+            const u32 tile = mem_r16(grid + 2u * ((u32)(c0))) & g_tile_mask;
             if (!tile) continue;
             const s32 top = mem_r16s(mem_r32(mem_r32(world + 0x244 + 8) + 4 * tile) + 0x16);
             if ((y >> 12) < top && (ty >> 12) < top) continue;

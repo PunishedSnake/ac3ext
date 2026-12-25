@@ -43,7 +43,7 @@ FACES = [
     ('SAY_LWT', 'open-sans', 'OpenSans_800ExtraBold.ttf', 13.0, 20, 8.5, 0.95, 3, LATIN),
     ('SAY_NEMO', 'barlow-semi-condensed', 'BarlowSemiCondensed_600SemiBold.ttf', 17.0, 23, 9.0, 1.0, 3, LATIN),
     ('SAY_JP', 'm-plus-1p', 'MPLUS1p_500Medium.ttf', None, 20, 10.0, 1.0, 4, None),
-    ('RING', 'oswald', 'Oswald_700Bold.ttf', 12.6, 13, 6.5, 1.2, 2, 'EFGHILRT'),
+    ('RING', 'oswald', 'Oswald_700Bold.ttf', 12.6, 13, 6.5, 1.2, 2, 'BDEFGHILMNORSTU'),
     ('HEAD', 'open-sans', 'OpenSans_800ExtraBold.ttf', 9.3, 10, 5.0, 1.4, 2, '0123456789/'),
     ('LABEL', 'oswald', 'Oswald_700Bold.ttf', 14.6, 17, 8.5, 1.04, 2, CAPITALS),
 ]

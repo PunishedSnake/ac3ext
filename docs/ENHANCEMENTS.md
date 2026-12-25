@@ -102,6 +102,7 @@ variables used before they are set, and frame-count timing (needed for 60 fps).
 | Orders for the wingmen, after Ace Combat 5 and Zero | **done** (docs/PLATFORM.md, Flight controls) |
 | Free Flight, the two unused missions | **done** (docs/FREE_FLIGHT.md) |
 | Photo mode (pause, free camera, no HUD), pictures as JPEG on a USB drive or the memory card | **done** (docs/PLATFORM.md) |
+| Mission Builder: maps of the game's own tiles, of up to eight places at once, made in the air over them and flown | **the map done**, units and objectives to come (docs/MISSION_BUILDER.md) |
 | Movie Player (EXTRA on the OPTIONS page: the game's own hidden one, finished) and ROUTE MAP | **done** (docs/PLATFORM.md) |
 | The opening film of the AppenDisc's X-49, from the player's own disc | **done** (docs/BUILDING.md) |
 | Replay: pause, slow motion, fast forward, cameras of our own | **done** (docs/PLATFORM.md) |

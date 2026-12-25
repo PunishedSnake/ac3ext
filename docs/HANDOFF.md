@@ -1,5 +1,32 @@
 # Handoff: taking over AC3ext development
 
+## Maps of our own, and the Mission Builder's map (Claude Opus 5.6, 25 Dec 2026)
+
+The owner asked for a map format with larger limits, in the original's sixteen
+colours, and then for the Mission Builder in the game with tiles mixed from
+several places. Both are there: docs/MAP_FORMAT.md, docs/MISSION_BUILDER.md.
+
+- The builder tool writes **TILES.BIN** from the player's discs: *an image has to
+  be built again* for the Mission Builder to work; without the file its page says so
+  and everything else is as before.
+- `logic/tile_sets.c` puts a map together, `logic/map_editor.c` changes it in the
+  air, `ports/o2_a/builder_page.c` is its page, `logic/map_file.c` its file,
+  `runtime/src/gs/gs_tile_pages.c` brings its pages to the GS.
+- Proof that the form loses nothing: `research_tiles=1` in a test build flies a
+  mission over its own ground from TILES.BIN. Guest RAM is the same but for the
+  pointers, the picture but for a few texels of the far levels.
+  `research_tiles=2` opens the builder over the sea of `research_mission`, 3 over
+  its map, 4 over MAP001.AC3M.
+- The scratchpad's small data is full: files of menus are compiled with `-G0`
+  (`COLD`, Makefile.native). A new one that does not fit goes there too.
+
+Two reports of the same day. *The simulator's hangar stood still after the Music
+Player*: the player left "playing, track n" behind, and the hangar asks for that in
+every picture (`o2_voice_forget`). *The MODEL DISPLAY had each paint as a model of
+its own*: it goes through them as the hangar does now (free_hangar.c). Found on the
+way: Turbulence began at its last fifteen seconds (match_remaster.py; the music
+step has to run again for that).
+
 ## Christmas: three pictures, wingmen, extras, plans (Claude Opus 5.6, 25 Dec 2026)
 
 Three pictures that were wrong only from certain angles, each from the owner's

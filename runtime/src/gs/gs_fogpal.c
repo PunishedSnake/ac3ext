@@ -37,6 +37,8 @@ enum { FR_VRAM = 0, FR_SET = 1, FR_OWN = 1025, FR_FLAT = 1100 };   /* s_fr: the 
 int g_fog_palettes = 1;                      /* 0 (native_batch +262144): copied as before */
 static uint16_t s_fr[64] AC3_HOT;
 static int s_fr_any;                         /* rows that are not in VRAM */
+#define FP_FLAT 16
+static int s_fp_band, s_fp_band_kept;        /* the band whose palettes are due (the newest copy's), FP_FLAT: beyond them (gs_tile_pages.c) */
 static uint16_t s_fr_own[64][16] __attribute__((aligned(16))), s_fr_flat[16] __attribute__((aligned(16)));
 static struct { uint32_t gen; int16_t slot; } s_fr_slot[65];                  /* the palette slot of a row's own colours (64: the flat ones) */
 static uint16_t s_fp_col[16][64][16] __attribute__((aligned(16)));            /* the sets' colours */
@@ -156,6 +158,7 @@ int gsb_fog_copy(int sx, int sy, int dx, int dy, int w, int h)
             for (int part = 0; part < 4; part++) vram_read(tx * 64 + 16 * part, sy, 16, 16, s_fp_col[set][16 * part], 16);
     } else return 0;
     s_fp_known |= 1u << set;
+    s_fp_band = set;
     s_fp_copies++;
     s_state_epoch++;
     for (int r = row; r < row + h; r++) fr_put(r, (uint16_t)(FR_SET + set * 64 + r));
@@ -191,8 +194,24 @@ int gsb_fog_flat(int x, int y, int w, int h, uint16_t px)
         s_fr_slot[64].gen = 0;
     }
     for (int r = 0; r < 64; r++) fr_put(r, FR_FLAT);
+    s_fp_band = FP_FLAT;
     s_state_epoch++;
     return 1;
+}
+
+/* the sky's one colour as a palette (0: it was never said) */
+static int fogpal_flat_clut(uint64_t *texclut)
+{
+    if (!s_fr_flat[0]) return 0;
+    int slot = s_fr_slot[64].slot;
+    if (s_fr_slot[64].gen && s_clut[slot].valid && s_clut[slot].gen == s_fr_slot[64].gen) s_clut[slot].used = ++s_use_clock;
+    else {
+        slot = clut_by_colours(s_fr_flat, FP_X, FP_Y, 0);
+        s_fr_slot[64].slot = (int16_t)slot;
+        s_fr_slot[64].gen = s_clut[slot].gen;
+    }
+    *texclut = clut_texclut(slot);
+    return CLUT_BLK;
 }
 
 /* The palette of row y: TEXCLUT and the CLUT buffer; 0 when VRAM has it. */
@@ -241,12 +260,14 @@ static int s_fr_own_any;
 void gsb_fog_keep(void)
 {
     memcpy(s_fr_kept, s_fr, sizeof s_fr);
+    s_fp_band_kept = s_fp_band;
     s_fr_own_any = 0;
     for (int r = 0; r < 64; r++) s_fr_own_any |= s_fr[r] == FR_OWN + r;
     if (s_fr_own_any) memcpy(s_fr_own_kept, s_fr_own, sizeof s_fr_own);
 }
 void gsb_fog_back(void)
 {
+    s_fp_band = s_fp_band_kept;
     for (int r = 0; r < 64; r++) {
         fr_put(r, s_fr_kept[r]);
         if (s_fr_kept[r] == FR_OWN + r) { memcpy(s_fr_own[r], s_fr_own_kept[r], 32); s_fr_slot[r].gen = 0; }
@@ -257,6 +278,7 @@ int gsb_fog_use(int set, const uint32_t *lights, int n)
 {
     if (!g_fog_palettes || !((s_fp_known >> set) & 1) || !s_fr_any) return 0;
     for (int r = 0; r < 64; r++) fr_put(r, (uint16_t)(FR_SET + set * 64 + r));
+    s_fp_band = set;
     for (int i = 0; i < n; i++) fogpal_pixel(FP_X + (int)(lights[i] >> 16 & 15), FP_Y + (int)(lights[i] >> 20 & 63), (uint16_t)lights[i]);
     return 1;
 }

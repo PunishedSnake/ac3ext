@@ -3,6 +3,8 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "ac3/tile_model.h"
+#include "logic/tile_sets.h"
 
 #define K_HIT_NORMAL (0x800BD0C0u)
 
@@ -169,7 +171,7 @@ void ray_cells(u32 start, u32 end, u32 corners, u32 list, u32 grid)
                 if (((s16)(ix)) >= 0x100) ix = (ix & 7u) | 0xF8u;
                 if (((s16)(iz)) >= 0x100) iz = (iz & 7u) | 0xF8u;
                 const u32 tile = mem_r16(grid + ((u32)(((s16)(ix)) * 2)) +
-                                      ((u32)(((s16)(iz)) * 512))) & 0x1FFu;
+                                      ((u32)(((s16)(iz)) * 512))) & g_tile_mask;
                 if (!tile) continue;
                 mem_w16(out, ((u32)(xc - fxs)) + mem_r16(p0) + 0x400u - mem_r16(start));
                 mem_w16(out + 2, neg_y);
@@ -221,6 +223,7 @@ void ray_hit_list(u32 list, u32 stride, RayState* st)
     const s32 count = mem_r32s(list);
     u32 e = list + 4;
     u32 vtx(u32 i) { return (*st).verts + 8 * i; }
+    u32 normal(u32 ref) { return (*st).normals + (ref << (*st).step); }
     V3 turned_normal(u32 normal) { return v3_short(in_view(v3_at(normal))); }
     /* where the ray meets the plane through v, along itself */
     s32 meets(V3 n, u32 v) {
@@ -239,7 +242,7 @@ void ray_hit_list(u32 list, u32 stride, RayState* st)
         const u32 flags = mem_r32(e);
         const u32 idx = mem_r32(e + 16);
         if (flags & 0x200u) {
-            const u32 n0 = (*st).normals + mem_r16(e + 4);
+            const u32 n0 = normal(mem_r16(e + 4));
             const V3 v0 = turned_normal(n0);
             const u32 a3 = vtx(idx & 0xFF);
             if (v0.z < 0) {
@@ -247,7 +250,7 @@ void ray_hit_list(u32 list, u32 stride, RayState* st)
                 const u32 a0 = vtx((idx >> 16) & 0xFF);
                 if (beside(a3, (*st).s1) >= 0 && beside(a0, (*st).s1) <= 0 && beside(a0, a3) >= 0) consider(meets(v0, a3), n0, flags);
             }
-            const u32 n1 = (*st).normals + mem_r16(e + 6);
+            const u32 n1 = normal(mem_r16(e + 6));
             const V3 v1 = turned_normal(n1);
             if (v1.z >= 0) continue;
             const s32 q = meets(v1, (*st).s1);
@@ -260,7 +263,7 @@ void ray_hit_list(u32 list, u32 stride, RayState* st)
             consider(q, n1, mem_r32(e));
             continue;
         }
-        const u32 n0 = (*st).normals + mem_r16(e + 4);
+        const u32 n0 = normal(mem_r16(e + 4));
         const V3 v0 = turned_normal(n0);
         const u32 a3 = vtx(idx & 0xFF);
         if (v0.z >= 0) continue;
@@ -271,7 +274,7 @@ void ray_hit_list(u32 list, u32 stride, RayState* st)
         if (flags & 0x100u) {
             if (beside(a0, (*st).s1) > 0 || beside(a0, a3) < 0) continue;
         } else if (beside(a1, (*st).s1) > 0 || beside(a1, a0) < 0 || beside(a3, a0) > 0) continue;
-        consider(meets(v0, a3), (*st).normals + mem_r16(e + 4), mem_r32(e));
+        consider(meets(v0, a3), n0, mem_r32(e));
     }
 }
 
@@ -322,10 +325,11 @@ s32 ray_hit_tiles(u32 delta, u32 out, u32 verts, u32 table, u32 list, u32 stale)
     st.best = 0x7FFFFFFF;
     st.s1 = stale;
     for (u32 cell = list; !(mem_r32(cell + 8) & 0x200000u); cell += 12) {
-        const u32 tile = mem_r32(table + 4 * (mem_r32(cell + 8) & 0x1FFu));
+        const u32 tile = mem_r32(table + 4 * (mem_r32(cell + 8) & g_tile_mask));
         mem_w32(FRAME_AT(f, 0x58), tile);
         tile_transform(mem_r32(tile + 4), cell, verts);
-        st.normals = mem_r32(mem_r32(G_WORLD) + 0x25C);
+        st.normals = g_map.on ? map_normals() : mem_r32(mem_r32(G_WORLD) + 0x25C);
+        st.step = g_map.on ? 3 : 0;
         ray_hit_list(mem_r32(tile + 16), 48, &(st));
         ray_hit_list(mem_r32(tile + 12), 36, &(st));
     }
@@ -369,7 +373,7 @@ s32 ray_cell(u32 a, u32 b, u32 out, u32 scratch)
     if (cz < 0) cz &= 7;
     if (cx >= 0x100) cx = (cx & 7) | 0xF8;
     if (cz >= 0x100) cz = (cz & 7) | 0xF8;
-    const u32 tile = mem_r16(grid + 2u * ((u32)(cx)) + 512u * ((u32)(cz))) & 0x1FFu;
+    const u32 tile = mem_r16(grid + 2u * ((u32)(cx)) + 512u * ((u32)(cz))) & g_tile_mask;
     if (!tile) {
         mem_w32(out, mem_r32(a));
         mem_w32(out + 4, mem_r32(a + 4));
@@ -426,6 +430,7 @@ s32 model_hit_tiles(u32 delta, u32 out, u32 work, u32 model, u32 verts, u32 offs
     RayState st;
     st.verts = work;
     st.normals = mem_r32(mem_r32(G_WORLD) + 0x25C);
+    st.step = 0;
     st.max = len;
     st.best = 0x7FFFFFFF;
     st.s1 = stale;

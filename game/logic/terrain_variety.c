@@ -31,8 +31,10 @@
  * distance matches the tiles.
  */
 #include "logic/port.h"
+#include "ac3/tile_model.h"
 #include "logic/settings.h"
 #include "logic/terrain_variety.h"
+#include "tile_pages.h"
 
 /* PS1 VRAM as the renderer keeps it (runtime: gpu_internal.h); weak so
  * builds without it simply do no turns */
@@ -230,7 +232,15 @@ static int cell_natural(u32 page, u32 clut, u32 cu, u32 cv)
             return s_cell[i].natural;
     const u32 depth = (page >> 7) & 3;
     int natural = 0;
-    if (vram_read && depth < 2) {
+    if (tile_page_named(page)) {                     /* (a map of our own: tile_sets.c) */
+        const uint8_t *texels = g_tile_pages.page[page & (TILE_PAGES - 1)];
+        const uint16_t *pal = tile_palette(clut, 0);
+        static uint16_t raw[16 * 64];
+        if (texels && pal) {
+            for (u32 y = 0; y < 64; ++y) memcpy(raw + 16 * y, texels + 128 * (64 * cv + y) + 32 * cu, 32);
+            natural = g_tv_scan ? cell_scan(raw, pal, 0) : cell_rgb(raw, pal, 0);
+        }
+    } else if (vram_read && depth < 2) {
         const int tx = (int)(page & 15) * 64, ty = (int)((page >> 4) & 1) * 256;
         const int w = depth == 0 ? 16 : 32;
         static uint16_t raw[64 * 32], pal[256];
@@ -249,7 +259,7 @@ static int cell_natural(u32 page, u32 clut, u32 cu, u32 cv)
 
 /* ---- models ---- */
 typedef struct { u32 addr; u16 page, clut; u8 turnable, cu, cv; } TvModel;
-static TvModel s_model[512];
+static TvModel s_model[MAP_TILES];
 
 static const TvModel *model_info(u32 index, u32 addr)
 {
@@ -261,7 +271,7 @@ static const TvModel *model_info(u32 index, u32 addr)
         memset(s_cell, 0, sizeof s_cell);
         s_cell_next = 0;
     }
-    TvModel *m = &s_model[index & 511];
+    TvModel *m = &s_model[index & (MAP_TILES - 1)];
     if (m->addr == addr) return m;
     m->addr = addr; m->turnable = 0;
     int page = -1, clut = -1, cu = -1, cv = -1, ok = 1, n = 0;

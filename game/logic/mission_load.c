@@ -4,6 +4,8 @@
  */
 #include "logic/menu_kit.h"
 #include "logic/port.h"
+#include "logic/tile_sets.h"
+#include "logic/map_editor.h"
 
 #define K_LOAD_SCREEN (0x800BCBE0u)
 
@@ -29,6 +31,17 @@
 
 #define K_RECORDS_LOADED (0x800357B4u)
 
+#if defined(AC3_SCRIPTED) || defined(AC3_DEBUG)
+/* (research: the mission over its own ground from TILES.BIN, which must look and be the same) */
+static bool map_of_mission(void)
+{
+    const s32 set = tile_set_of_mission((u32)mem_r16s(mem_r32(G_SCENE) + SC_MISSION));
+    if (set < 0 || map_begin(MAP_LEVEL_OF_SET) != MAP_FINE || map_add_set((u32)set) != MAP_FINE || !map_read_grid((u32)set, 0, map_grid())) return false;
+    g_map.as_mission = true;
+    return true;
+}
+#endif
+
 /* 800358F8 */
 u32 request_mission(void)
 {
@@ -37,12 +50,20 @@ u32 request_mission(void)
     cd_reset(0, 0);
     reverb_off();
     if (mem_r8(mem_r32(G_SCENE) + 0x3A5)) demo_next_mission();
+#if defined(AC3_SCRIPTED) || defined(AC3_DEBUG)
+    if (g_setting[SET_RESEARCH_TILES] > 1 && !builder_active()) {            /* (2: the sea, 3: the mission's map, 4: MAP001) */
+        const s32 from = g_setting[SET_RESEARCH_TILES] - 2;
+        const BuilderStart how = { .from = (u8)from, .set = (s16)tile_set_of_mission((u32)AC3_MAX(1, g_setting[SET_RESEARCH_MISSION] - 1)), .number = 1, .aircraft = 1 };
+        builder_start(&how);
+    }
+#endif
     free_flight_before_mission();   /* Free Flight: its mission and aircraft (free_flight.h) */
 #if defined(AC3_SCRIPTED) || defined(AC3_DEBUG)
     /* (research: any mission from the scripted start of Mission 1; its
      * records are logged at its start, docs/MISSION_BUILDER.md) */
-    if (g_setting[SET_RESEARCH_MISSION] && free_flight_mission_ok(g_setting[SET_RESEARCH_MISSION] - 1))
+    if (g_setting[SET_RESEARCH_MISSION] && !builder_active() && free_flight_mission_ok(g_setting[SET_RESEARCH_MISSION] - 1))
         mem_w16(mem_r32(G_SCENE) + SC_MISSION, (u32)(g_setting[SET_RESEARCH_MISSION] - 1));
+    if (g_setting[SET_RESEARCH_TILES] == 1) map_ask(map_of_mission);
 #endif
     mem_w8(mem_r32(G_SCENE) + 0x957, 0);
     const u32 sc = mem_r32(G_SCENE);
@@ -135,6 +156,7 @@ u32 unpack_mission(void)
     const u32 b = mem_r32(v);
     palette_fades(b + 8, b + 0x78, mem_r32s(b + 0x74));
     heap_set(mem_r32(d + 0x2C));
+    map_unpacked(v);                /* (a map of our own in its ground's place: tile_sets.c) */
     loading_frame();
     return 0x04000000u;
 }

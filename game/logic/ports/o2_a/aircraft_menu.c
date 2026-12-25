@@ -111,7 +111,9 @@ void o2_aircraft_choice_input(void)
                 mem_w16(menu() + K_LOAD_PHASE, 4);
             }
         }
-        if (replay_choice() && mem_r8(menu() + K_CHOICE) == 2) o2x_free_flight_ask();     /* (it opens as Options does, on a page of its own) */
+        const u32 own = !replay_choice() ? 0 : mem_r8(menu() + K_CHOICE);
+        if (own == 2) o2x_free_flight_ask();            /* (it opens as Options does, on a page of its own; so does the builder) */
+        else if (own == O2_CHOICE_BUILDER) o2x_builder_ask();
         else if (mem_r8(menu() + K_CHOICE) == 2) {
             heap_set(mem_r32(menu() + 264));
             mem_w32(0x80112DB8u, mem_alloc(188));
@@ -119,7 +121,7 @@ void o2_aircraft_choice_input(void)
         }
         o2_fade_set(1, 3, -1, -1); o2_fade_set(2, 3, -1, -1);
         if (!mem_r8(menu() + K_CHOICE)) o2_hangar_effect2_exit();
-        if (mem_r8(menu() + K_CHOICE) == 3 || (replay_choice() && mem_r8(menu() + K_CHOICE) == 2)) {
+        if (mem_r8(menu() + K_CHOICE) == 3 || own == 2 || own == O2_CHOICE_BUILDER) {
             heap_set(mem_r32(menu() + 264));
             mem_w16(menu() + K_LOAD_PHASE, 10);
         }
@@ -130,10 +132,12 @@ void o2_aircraft_choice_input(void)
         && o2_entry_state(0, 1) != 2 && mem_r16s(menu() + K_LOAD_PHASE) == 3) {
         const u32 state = menu(), choice = mem_r8(state + K_CHOICE);
         u32 next;
-        /* (the simulator: Mission, Title, Free Flight, Options; the original has only the first two) */
-        next = (repeat & 8) ? (choice < 3 ? choice + 1 : 0u) : (choice ? choice - 1 : 3u);
+        /* (the simulator: Mission, Title, Free Flight, Options, Mission Builder; the original has only the first two) */
+        const u32 last = replay_choice() ? O2_CHOICE_BUILDER : 3u;
+        next = (repeat & 8) ? (choice < 3 ? choice + 1 : choice == last ? 0u : last) : choice == O2_CHOICE_BUILDER ? 3u : (choice ? choice - 1 : last);
         mem_w8(state + K_CHOICE, next); sound_play(61);
     }
+    if (replay_choice()) o2x_builder_tab(mem_r8(menu() + K_CHOICE) == O2_CHOICE_BUILDER);
     o2_marker_spread(); o2_marker_map_draw(); o2_marker_tick();
 }
 
@@ -161,6 +165,7 @@ void o2_aircraft_choice_apply(void)
         } else mem_w8(state + 124, 2);
         break;
     case 2: mem_w8(state + 124, replay_choice() ? 4u : 3u); break;
+    case O2_CHOICE_BUILDER: mem_w8(state + 124, 4); break;
     case 3: mem_w8(state + 124, 4); sound_play(90); break;
     default: break;
     }

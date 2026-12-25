@@ -11,26 +11,30 @@
  * of the GS is laid out by (resolution, edge smoothing, precision, texture
  * cache, video output), what is prepared while a mission loads (view distance)
  * and the shape of the picture stay with the Options in the menus.
- * ORDERS: the wingmen's, for each (wingmen.c).
+ * ORDERS: the wingmen's, for each (wingmen.c). EDITOR, in the Mission
+ * Builder's test flight: back to its map (map_editor.c).
  */
 #include "logic/draw.h"
 #include "logic/settings.h"
 #include "logic/menu_words.h"
+#include "logic/map_editor.h"
 
 enum { UP = 1, DOWN = 2, LEFT = 4, RIGHT = 8, OK = 0x10, BACK = 0x20, START = 0x40 };
-enum { OPTIONS = 1, PHOTO, ORDERS };
+enum { OPTIONS = 1, PHOTO, ORDERS, EDITOR };
 int g_pause_page;                       /* 0: the menu itself */
 static s32 s_row, s_first;
 
 static const char *const k_name[PAUSE_ROWS + 1] = { "OPTIONS", "PHOTO MODE", "ORDERS", 0 };
 
-u32 pause_rows(void) { return !g_settings_menu ? 0 : wing_present() ? PAUSE_ROWS : PAUSE_ROWS - 1; }     /* (ORDERS: with somebody to hear them) */
-const char *pause_row_name(u32 row) { return k_name[row]; }
+u32 pause_rows(void) { return !g_settings_menu ? 0 : wing_present() || builder_active() ? PAUSE_ROWS : PAUSE_ROWS - 1; }     /* (ORDERS: with somebody to hear them) */
+const char *pause_row_name(u32 row) { return row == ORDERS - 1 && builder_active() ? "EDITOR" : k_name[row]; }     /* (a test flight has nobody else) */
+void pause_page_builder(void) { g_pause_page = EDITOR; builder_open(); }
 void pause_page_open(u32 row)
 {
     g_pause_page = (int)row + 1;
     s_row = s_first = 0;
     if (g_pause_page == PHOTO) photo_open();
+    if (g_pause_page == ORDERS && builder_active()) pause_page_builder();
 }
 
 /* ---- the rows' names, in the letters of the game's own rows ----
@@ -140,6 +144,7 @@ void pause_page_step(void)
 {
     const u32 scene = mem_r32(G_SCENE), repeat = mem_r32(scene + 304), pressed = mem_r32(scene + 300);
     if (g_pause_page == PHOTO) { if (!photo_step(repeat)) g_pause_page = 0; return; }
+    if (g_pause_page == EDITOR) { if (!builder_step(repeat)) g_pause_page = 0; return; }
     if (pressed & (BACK | START)) {
         settings_commit();
         g_pause_page = 0;
@@ -152,6 +157,7 @@ void pause_page_step(void)
 u32 pause_page_draw(u32 ot, u32 p)
 {
     if (g_pause_page == PHOTO) return photo_draw(ot, p);
+    if (g_pause_page == EDITOR) return builder_draw(ot, p);
     if (g_pause_page == ORDERS) return wing_page_draw(ot, p, s_row);
     return pause_list(ot, p, AC3_COUNT(k_option), (u32)s_row, option_name, option_value);
 }

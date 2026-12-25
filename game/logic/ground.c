@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "ac3/tile_model.h"
 
 #define K_LOCK_VOICE (0x800BCFF0u)
 
@@ -819,12 +820,13 @@ u32 tile_set(u32 x, u32 z, s32 tile)
     const u32 p = (z << 9) + 2 * x + mem_r32(w + 584);
     const u32 old = mem_r16(p);
     if (tile) {
-        mem_w16(p, ((u32)(tile)) | (old & 0xFE00u));
+        mem_w16(p, ((u32)(tile)) | (old & ~g_tile_mask & 0xFFFFu));
         /* Includes replay undo. Coalesce a whole patch before the next bake. */
-        if ((old ^ (u32)tile) & 511u) far_grid_changed(x, z);
-        if (mem_r32(w) & 2u) record_tile(x & 0xFFu, z & 0xFFu, ((u32)(tile)), ((u32)(((s16)(old)))) & 0x1FFu);
+        if ((old ^ (u32)tile) & g_tile_mask) far_grid_changed(x, z);
+        /* (the replay's record has nine bits for each: enough for the disc's maps) */
+        if ((mem_r32(w) & 2u) && g_tile_mask == 511u) record_tile(x & 0xFFu, z & 0xFFu, ((u32)(tile)), ((u32)(((s16)(old)))) & 0x1FFu);
     }
-    return old & 0x1FFu;
+    return old & g_tile_mask;
 }
 
 /* 80048AD4 */

@@ -67,7 +67,7 @@ typedef struct { u8 idx[4]; u32 uv0, uv1, uv23, rgbc, col[3]; } FtQuad;
 typedef struct { u32 addr, v0, q0; u16 nv, nq, flat_count, packed; u8 mat_over, material_mask, table; float reach; /* its quads' centres, from its origin */ } FtModel;
 #define FT_VPOOL 24576
 #define FT_QPOOL 16384
-static FtModel s_model[512];
+static FtModel s_model[MAP_TILES];
 static FtVertex s_vpool[FT_VPOOL];
 /* A bounded secondary pool. Keep floats for the EE and odd-length runs.
  * Index zero means fallback. Both pools retire under models_sync. */
@@ -114,7 +114,7 @@ static u8 s_mat_op[FAR_VU_MATS];
 int g_material_tables = 1;
 u32 g_tables, g_table_materials, g_table_models, g_table_alone;   /* (of the map; the last: models without one) */
 static FarVuTable s_table[FT_TABLES];
-static u8 s_table_n[FT_TABLES], s_table_of[512];
+static u8 s_table_n[FT_TABLES], s_table_of[MAP_TILES];
 static u32 s_table_generation = ~0u, s_table_models;
 extern const u8 *far_grid_models(void);
 extern const u16 *far_grid_index(void);
@@ -135,13 +135,14 @@ static void plan_tables(u32 models)
     g_tables = g_table_materials = g_table_models = g_table_alone = 0;
     if (!g_material_tables) return;
     typedef struct { u32 key[FAR_VU_MATS]; u8 op[FAR_VU_MATS], n; } Set;   /* a model's materials */
-    Set *sets = calloc(512, sizeof *sets);
+    const u32 tiles = g_tile_mask + 1u;
+    Set *sets = calloc(tiles, sizeof *sets);
     if (!sets) return;
     far_grid_index();                          /* (reads the map if nothing has) */
     const u8 *used = far_grid_models();
     static struct { u32 key[FAR_VU_MATS + 1]; u8 op[FAR_VU_MATS + 1]; } all;   /* (the map's first nine) */
     u32 nall = 0;
-    for (u32 i = 1; used && i < 512; ++i) {
+    for (u32 i = 1; used && i < tiles; ++i) {
         const u32 addr = used[i] ? tile_model(models, i) : 0;
         if (!addr) continue;
         Set *s = &sets[i];
@@ -168,7 +169,7 @@ static void plan_tables(u32 models)
     /* few enough for one table: the frame's materials do (model_of) */
     if (nall > FAR_VU_MATS)
         for (u32 n = FAR_VU_MATS; n; --n)          /* the models with most materials first */
-            for (u32 i = 1; i < 512; ++i) {
+            for (u32 i = 1; i < tiles; ++i) {
                 const Set *s = &sets[i];
                 if (s->n != n) continue;
                 u32 best = FT_TABLES, least = FAR_VU_MATS + 1;
@@ -297,7 +298,7 @@ static void models_sync(u32 grid, u32 models, u32 table)
     if (s_vused || s_qused) display_retire_geometry();
     generation = g_map_generation;
     s_key[0] = grid; s_key[1] = models; s_key[2] = table;
-    for (u32 i = 0; i < 512; ++i) s_model[i].addr = 0;
+    for (u32 i = 0; i < MAP_TILES; ++i) s_model[i].addr = 0;
     s_vused = s_qused = 0;
     s_pused = 1;
     s_nmat = 0;
@@ -587,7 +588,7 @@ static inline int across_meet(const FtModel *m, float oz)
 int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz, int clip)
 {
     if (!s_nlive || s_nn >= NT_MAX) return 0;
-    const FtModel *m = model_of(index & 511u, addr);
+    const FtModel *m = model_of(index & (MAP_TILES - 1u), addr);
     if (!m || m->nv > 256 || !m->nq) {
         ++g_near_retry;
         return 0;
@@ -758,8 +759,9 @@ int g_far_variety = 1;
 int g_far_detail_cache = 1;
 /* Only transient CPU lists live here. The guest owns the first KiB.
  * No pointer to this workspace may survive the terrain walk.
- * A tile picked: its place in the grid, its model | the model's table << 9,
- * and in next[] the tile picked before it in its band | its fade << 11. */
+ * A tile picked: its place in the grid, its model (the model's table is
+ * s_table_of[]), and in next[] the tile picked before it in its band | its
+ * fade << 11. */
 #define FT_NONE 0x7FFu
 typedef struct {
     struct { s16 x, z; u16 model; } cells[FT_VTILES];
@@ -1049,7 +1051,7 @@ static u32 tile_places(u32 bands, u16 at[FAR_VU_ORDERS])
         for (u32 i = s_vband[b]; i != FT_NONE;) {
             const u32 link = s_vnext[i];
             s_vnext[i] = (u16)((link & ~FT_NONE) | before);
-            ++at[far_vu_place(link >> 11, s_cell[i].model >> 9)];
+            ++at[far_vu_place(link >> 11, s_table_of[s_cell[i].model])];
             before = i; i = link & FT_NONE;
         }
         s_vband[b] = (u16)before;
@@ -1103,7 +1105,7 @@ static inline u32 ft_cycles(void)
 /* Shared with the close pass. Vertical walls can be taller than the
  * nominal sphere. Only inspect models actually referenced by this map. */
 typedef struct { u32 addr, generation; s32 radius; float side; } TerrainBound;
-static TerrainBound s_bounds[512];
+static TerrainBound s_bounds[MAP_TILES];
 static float s_side_max = FT_TILE_REACH;
 u32 g_prewarm_models, g_pre_ticks;
 s32 terrain_bound(u32 index, u32 addr)
@@ -1133,7 +1135,7 @@ static void prepare_bounds(const u16 *grid, u32 models)
     s_side_max = FT_TILE_REACH;
     extern const u8 *far_grid_models(void);
     const u8 *used = far_grid_models();
-    for (u32 i = 1; i < 512; ++i) if (used[i]) {
+    for (u32 i = 1; i < MAP_TILES; ++i) if (used[i]) {
         const u32 addr = tile_model(models, i);
         if (!addr) continue;
         terrain_bound(i, addr);
@@ -1157,7 +1159,7 @@ static void prepare_levels(const u16 *grid, u32 models)
     extern const u8 *far_grid_models(void);
     const u8 *used = far_grid_models();
     gsb_mip_map_begin();
-    for (u32 i = 1; i < 512; ++i) {
+    for (u32 i = 1; i < MAP_TILES; ++i) {
         const u32 addr = used[i] ? tile_model(models, i) : 0;
         if (!addr) continue;
         for (u32 k = 0; k < 2; ++k) {
@@ -1208,7 +1210,7 @@ void far_terrain(u32 position, bool on, s32 near_cut)
     const float row_bound = bounded ? s_side_max : FT_TILE_REACH;
     /* what the walk needs of a model, looked up once a frame: its sides'
      * reach, whether VU1 can draw it, its table */
-    static struct { u32 frame; float ex, ey; u8 known, table; } s_use[512];
+    static struct { u32 frame; float ex, ey; u8 known; } s_use[MAP_TILES];
     static u32 s_frame;
     ++s_frame;
 
@@ -1350,7 +1352,7 @@ void far_terrain(u32 position, bool on, s32 near_cut)
                 if (rx * rx + rz2 > reach2) continue;
                 const float depth = r[2][0] * rx + ry_z + rz_z;
                 if (depth < pick_from || depth >= pick_to) continue;
-                const u32 index = row_models ? row_models[border(tx)] : (u32)mem_r16s(grid + (u32)(512 * border(tz) + 2 * border(tx))) & 511u;
+                const u32 index = row_models ? row_models[border(tx)] : (u32)mem_r16s(grid + (u32)(512 * border(tz) + 2 * border(tx))) & g_tile_mask;
                 if (!index) continue;
                 if (s_use[index].frame != s_frame) {
                     const float extent = bounded && s_bounds[index].side > FT_TILE_REACH ? s_bounds[index].side : FT_TILE_REACH;
@@ -1369,14 +1371,14 @@ void far_terrain(u32 position, bool on, s32 near_cut)
                         if (depth < first_gap) first_gap = depth;
                         continue;
                     }
-                    s_use[index].known = 1; s_use[index].table = m->table;
+                    s_use[index].known = 1;
                 }
                 const u32 band = AC3_MIN((u32)((depth - pick_from) * band_scale), FT_VBANDS - 1u);
                 const int slot = pick_slot(&pick, band);
                 if (slot < 0) continue;
                 s_cell[slot].x = (s16)tx;
                 s_cell[slot].z = (s16)tz;
-                s_cell[slot].model = (u16)(index | (u32)s_use[index].table << 9);
+                s_cell[slot].model = (u16)index;
                 if (depth + FT_TILE_REACH > fade_from) s_vnext[slot] |= (u16)(far_vu_fade(depth, farthest) << 11);
             }
         }
@@ -1444,7 +1446,7 @@ void far_terrain(u32 position, bool on, s32 near_cut)
         for (u32 b = 0; b < pick.first_missing; ++b)
             for (u32 i = s_vband[b]; i != FT_NONE; i = s_vnext[i] & FT_NONE) {
                 const s32 x = s_cell[i].x, z = s_cell[i].z;
-                const FtModel *m = &s_model[s_cell[i].model & 511u];
+                const FtModel *m = &s_model[s_cell[i].model];
                 const u32 fade = s_vnext[i] >> 11;
                 FarVuTile *dst = &s_vsorted[buf][--at[far_vu_place(fade, m->table)]];
                 const float rx = (float)((x - 128) * FT_TILE + FT_TILE / 2 - camX), rz = (float)((z - 128) * FT_TILE + FT_TILE / 2 - camZ);

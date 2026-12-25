@@ -223,6 +223,18 @@ mission list have no use for (`logic/menu_kit.c`). A row of marks in it tells
 whether something else was loaded over it since; whoever wants another page
 for pictures of the port's puts it on record here.
 
+**Pages that are not in the PS1's video memory.** A map of our own
+(docs/MAP_FORMAT.md) has its pages, their levels and its palettes in the EE's
+memory (`g_tile_pages`, tile_pages.h). A polygon says so in its page word
+(`TILE_PAGE`), and whoever turns a page or a palette word into something asks
+`tile_page_named` first: the batches of the ground (`vuf_batch`, `own`), the
+colours of far cells (`display_texel`, `display_index4`, `display_palette` with
+`TILE_PALETTE`), TERRAIN VARIETY. They take slots of the same 41 as every
+other picture (`texture_slot_free`), keyed by `tp_slot`, and `version` moves when a
+page is another. The fog's shades of a set are one picture, so the shade is a
+place in it (`s_fp_band`), not a palette that is copied. Mip levels come with the
+page and take no part in the budget for making them.
+
 **VU memory and microprograms.** `vu1_tris` row 2 is (su, sv, 16, 16384):
 S and T per texel are per batch (`gsb_vu_open`), a PS1 page 1/256, a cached
 image its own size. Micro memory: tris 0, terrain 256, far 512,

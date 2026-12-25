@@ -330,7 +330,7 @@ def test_render_hosts():
     guest = ['game/platform/geom.c', 'game/platform/points.c', 'game/core/mem.c', '-lm']
     with tempfile.TemporaryDirectory() as tmp:
         for name, more in (('render_dense', guest), ('render_walk', []), ('render_patch', guest), ('geom', ['-lm']), ('render_smooth', ['game/core/mem.c', '-lm']),
-                           ('jpeg', ['-Iruntime/src', '-lm']),
+                           ('jpeg', ['-Iruntime/src', '-lm']), ('map_file', ['game/logic/map_file.c']),
                            ('game_options', ['game/logic/settings.c', 'game/core/mem.c', '-lm'])):
             exe = os.path.join(tmp, name)
             made = subprocess.run(['gcc', *flags, f'tools/tests/{name}.c', *more, '-o', exe], cwd=REPO)
@@ -338,7 +338,7 @@ def test_render_hosts():
 
 
 def main():
-    for script in ('vu_strip.py', 'vu_depth.py', 'harness/test_render_routes.py'):
+    for script in ('vu_strip.py', 'vu_depth.py', 'tileset_test.py', 'harness/test_render_routes.py'):
         proc = subprocess.run([sys.executable, os.path.join(HERE, script)])
         check(script, proc.returncode == 0)
     for name in ('mesh', 'land'):

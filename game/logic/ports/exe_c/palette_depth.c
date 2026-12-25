@@ -42,31 +42,37 @@ void depth_cue(s32 near, s32 far, s32 projection)
 }
 
 /* 8005EDC8 */
+/* a light that pulses between two colours, now and in the 16 shades of the fog */
+void palette_light(u32 from, const u8 to[3], s32 speed, s32 at, u16 px[16])
+{
+    const u32 color = mem_r32(mem_r32(G_WORLD) + K_PALETTE_INFO) + 8;
+    const u32 red = mem_r8(color) << 4, green = mem_r8(color + 1) << 4, blue = mem_r8(color + 2) << 4;
+    /* the entry's colour of five bits a channel, on its way to the other */
+    geom_far(to[0] << 4, to[1] << 4, to[2] << 4);
+    const u32 phase = (wrap_shl(mem_r32(mem_r32(G_SCENE) + 40), (u32)speed) + (u32)at) & 0x3FFFu;
+    const s32 way = (mem_r16s(K_SINE_SAMPLES + 2 * phase) >> 3) + 2048;
+    const V3 colour = v3_between(v3((from & 31) << 7, (from >> 5 & 31) << 7, (from >> 10 & 31) << 7), v3_long(geom.far), way);
+    const u32 source = rgb_of(colour, 0);
+    geom_far((s32)red, (s32)green, (s32)blue);
+    for (u32 shade = 0; shade < 16; ++shade) px[shade] = (u16)depth_colour15(source, (s32)red, (s32)green, (s32)blue, 256 * (s32)shade);
+}
+
 u32 palette_animate(u32 orderTable, u32 packet, u32 list, s32 count)
 {
     
     GUEST_FRAME(frame, 0x28);
-    const u32 color = mem_r32(mem_r32(G_WORLD) + K_PALETTE_INFO) + 8;
-    const u32 red = mem_r8(color) << 4, green = mem_r8(color + 1) << 4, blue = mem_r8(color + 2) << 4;
-    const u32 clock = mem_r32(mem_r32(G_SCENE) + 40);
     for (s32 index = 0; index < count; ++index, list += 12) {
-        /* the entry's colour of five bits a channel, on its way to the other */
-        const u32 from = mem_r16(list + 6);
-        geom_far(mem_r8(list + 8) << 4, mem_r8(list + 9) << 4, mem_r8(list + 10) << 4);
-        const u32 phase = (wrap_shl(clock, ((u32)(mem_r16s(list + 2))))
-            + ((u32)(mem_r16s(list + 4)))) & 0x3FFFu;
-        const s32 way = (mem_r16s(K_SINE_SAMPLES + 2 * phase) >> 3) + 2048;
+        const u8 to[3] = { (u8)mem_r8(list + 8), (u8)mem_r8(list + 9), (u8)mem_r8(list + 10) };
+        u16 shades[16];
+        palette_light(mem_r16(list + 6), to, mem_r16s(list + 2), mem_r16s(list + 4), shades);
         u32 depths = mem_r32(mem_r32(G_WORLD) + K_PALETTE_DEPTHS);
         const u32 paletteIndex = mem_r16(list);
         const u32 destination = (((u32)((((s16)(paletteIndex)) >> 4) + 256)) << 16)
             | ((paletteIndex & 15u) + 320u);
-        const V3 colour = v3_between(v3((from & 31) << 7, (from >> 5 & 31) << 7, (from >> 10 & 31) << 7), v3_long(geom.far), way);
-        const u32 source = rgb_of(colour, 0);
-        geom_far((s32)red, (s32)green, (s32)blue);
         void display_fog_light(uint32_t base, uint32_t band, uint32_t place, uint32_t px);
         const u32 place = ((u32)((((s16)(paletteIndex)) >> 4)) & 63u) << 4 | (paletteIndex & 15u);
         for (u32 shade = 0; shade < 16; ++shade, depths += 2) {
-            const u32 px = depth_colour15(source, (s32)red, (s32)green, (s32)blue, 256 * (s32)shade);
+            const u32 px = shades[shade];
             display_fog_light(orderTable, shade, place, px);
             const u32 run = gr_pos();
             uint32_t *texel = dr_upload(destination, 0x00010001u);

@@ -21,6 +21,7 @@
 #include "logic/settings.h"
 #include "logic/menu_words.h"
 #include "logic/photo.h"
+#include "logic/map_editor.h"
 
 PhotoLook g_photo;
 enum { UP = 1, DOWN = 2, LEFT = 4, RIGHT = 8 };
@@ -125,9 +126,21 @@ void photo_close(void)
     settings_set(SET_LIGHT_SHAFTS, s_kept[1]);
     memset(&g_photo, 0, sizeof g_photo);
 }
-bool photo_is_open(void) { return s_open; }
+bool photo_is_open(void) { return s_open || builder_is_open(); }
 
-/* the game's view record as it was */
+/* The game's view record for the draw passes alone: a camera of this page's or
+ * the Mission Builder's (map_editor.c); hidden: which aircraft is not drawn, 0
+ * the player's, ~0 none. And as it was. */
+void view_borrow(u32 v, const s32 pos[3], const s16 ang[3], u32 hidden, u32 h)
+{
+    s_own.view = v; s_own.changed = true; s_own.hidden = mem_r32(v + V_HIDDEN); s_own.own = mem_r32(v + V_OWN); s_own.h = geom.h;
+    for (u32 k = 0; k < 3; ++k) {
+        s_own.pos[k] = mem_r32s(v + 4 + 4 * k); s_own.ang[k] = (u16)mem_r16(v + 20 + 2 * k);
+        mem_w32(v + 4 + 4 * k, (u32)pos[k]); mem_w16(v + 20 + 2 * k, (u32)(u16)ang[k]);
+    }
+    mem_w32(v + V_HIDDEN, hidden); mem_w32(v + V_OWN, 0xFFFFFFFFu);
+    geom.h = h;
+}
 void photo_put_back(void)
 {
     if (!s_own.changed) return;
@@ -143,13 +156,7 @@ void photo_look(u32 v)
 {
     if (!s_open) return;
     if (!(mem_r32(mem_r32(G_SCENE)) & 0x20000000u)) { photo_close(); return; }       /* (not paused: over) */
-    s_own.view = v; s_own.changed = true; s_own.hidden = mem_r32(v + V_HIDDEN); s_own.own = mem_r32(v + V_OWN); s_own.h = geom.h;
-    for (u32 k = 0; k < 3; ++k) {
-        s_own.pos[k] = mem_r32s(v + 4 + 4 * k); s_own.ang[k] = (u16)mem_r16(v + 20 + 2 * k);
-        mem_w32(v + 4 + 4 * k, (u32)s_cam.pos[k]); mem_w16(v + 20 + 2 * k, (u32)(u16)s_cam.ang[k]);
-    }
-    mem_w32(v + V_HIDDEN, s_set.aircraft ? 0xFFFFFFFFu : 0u); mem_w32(v + V_OWN, 0xFFFFFFFFu);
-    geom.h = WIDE * (8 + s_set.zoom) / 8;
+    view_borrow(v, s_cam.pos, s_cam.ang, s_set.aircraft ? 0xFFFFFFFFu : 0u, WIDE * (8 + (u32)s_set.zoom) / 8);
 }
 
 static float stick(u32 k)

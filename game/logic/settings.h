@@ -56,6 +56,7 @@ enum SettingId {
     SET_FAR_DETAIL,      /* 0 the far mesh alone past the cut, 1 the game's tiles on VU1 (mipmapped) out to 1.75-2.5x the cut first (logic/ports/exe_a/far_terrain.c) */
     SET_DRAWPATH,        /* (debug, not on a page) 0 off, 1 tint by draw path, 2 by texture source (runtime/src/gs/gs_core.c) */
     SET_SPECIAL_WEAPONS,
+    SET_RESEARCH_TILES,  /* (the same) the mission over its ground from TILES.BIN (tile_sets.c) */
     SET_RESEARCH_MISSION,/* (test and debug builds, not on a page) 0 off, n: every mission load loads mission n - 1 (mission_load.c) */
     SET_RESEARCH_SIMULATOR, /* (test and debug builds, not on a page) 1: the Mission Simulator is open to every pilot (account_panels.c) */
     SET_SMOOTH_SKY,      /* rebalance the two upper dark-sky gradients */

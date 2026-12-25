@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "ac3/tile_model.h"
 #include "logic/settings.h"
 
 #define K_CTL_STICK (0x800BD088u)
@@ -697,7 +698,7 @@ s32 ground_height(u32 pos, u32 nrm, u32 flags)
             mem_w16(nrm + 4, 0);
         }
     }
-    if (!(mem_r16(2u * ((u32)(cx + (cz << 8))) + mem_r32(mem_r32(G_WORLD) + 584)) & 0x1FFu)) {
+    if (!(mem_r16(2u * ((u32)(cx + (cz << 8))) + mem_r32(mem_r32(G_WORLD) + 584)) & g_tile_mask)) {
         flat();
         if (flags) mem_w32(flags, 1);
         return 0;
@@ -781,7 +782,7 @@ void collide_world(u32 e, u32 st)
     }
     const s32 c0 = cell(mem_r32s(e + 8)) + (cell(mem_r32s(e + 16)) << 8);
     const s32 c1 = cell(nx) + (cell(nz) << 8);
-    const u32 tile = mem_r16(2u * ((u32)(c0)) + grid) & 0x1FFu;
+    const u32 tile = mem_r16(2u * ((u32)(c0)) + grid) & g_tile_mask;
     if (!tile) return;
     const u32 tp = mem_r32(4 * tile + mem_r32(w + 588));
     const s32 top = mem_r16s(tp + 22);

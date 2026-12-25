@@ -8,6 +8,7 @@
 #include "ac3/bit_scan.h"
 #include "ac3/zone.h"
 #include "logic/terrain_variety.h"
+#include "ac3/tile_model.h"
 
 #define K_TILE_ORIGIN_X (0x800BD068u)
 #define K_TILE_ORIGIN_Z (0x800BD06Cu)
@@ -68,7 +69,7 @@ u32 terrain_draw(u32 map, u32 outline, u32 orderTable, u32 packets)
             for (u32 bits = mem_r32(outline + O_MASKS + 4 * row) & wide; bits; bits &= bits - 1) {
                 const u32 x = mem_r32(outline + O_X) + ac3_low_bit(bits);
                 const s32 column = on_map(grid_x + x);
-                const u32 index = mem_r16(line + 2u * (u32)column) & 511u;
+                const u32 index = mem_r16(line + 2u * (u32)column) & g_tile_mask;
                 if (!index) continue;
                 const V3 to = in_view(v3((s16)((x << 11) - part_x), y, (s16)((z << 11) - part_z)));
                 if (from.z + to.z >= g_terrain_near_cut) continue;

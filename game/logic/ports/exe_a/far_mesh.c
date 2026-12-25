@@ -4,7 +4,7 @@
  *
  * Ace Combat 5 and Zero draw their far land as a coarse height field that
  * melts into the haze, not as more of the near tiles. This does the same
- * from the game's own map: every tile model (the grid's 512) is summed up
+ * from the game's own map: every tile model (the grid's) is summed up
  * once per map into the heights of its four corners and its average colour
  * (its textures' texels, read through the renderer, times its quads'
  * colours, weighted by area), and every tile corner into the mean of the
@@ -37,6 +37,7 @@
 #include "ac3/far_mesh.h"
 #include "logic/terrain_variety.h"
 
+#include "tile_pages.h"
 #include <math.h>
 #include <stdlib.h>
 #include <malloc.h>
@@ -58,7 +59,7 @@ u32 display_index4(u32 tpage, u32 u, u32 v);
 /* corners: (-x,-z) (+x,-z) (-x,+z) (+x,+z); edge: the same from the nearest
  * vertex alone; top, foot: the model's height extremes (y down) */
 typedef struct { u32 addr; s16 corner[4], edge[4]; u32 rgb; s16 top, foot; u8 state, cliff; } FmModel;
-static FmModel s_fm[512];
+static FmModel s_fm[MAP_TILES];
 int g_land_topology = 1;
 int g_land_recovery;
 u32 g_land_lower, g_land_hidden;
@@ -108,7 +109,7 @@ static u32 quad_colour(u32 p, u32 gouraud, float qs[3])
     const int raw = (rgbc >> 24) & 1;
     const s32 u[4] = { (s32)(uv0 & 255), (s32)(uv1 & 255), (s32)(uv23 & 255), (s32)((uv23 >> 16) & 255) };
     const s32 v[4] = { (s32)((uv0 >> 8) & 255), (s32)((uv1 >> 8) & 255), (s32)((uv23 >> 8) & 255), (s32)((uv23 >> 24) & 255) };
-    const u32 clut = uv0 >> 16, tpage = uv1 >> 16;
+    const u32 tpage = uv1 >> 16, clut = uv0 >> 16 | (tile_page_named(tpage) ? TILE_PALETTE : 0u);
     /* a 4-bit page: its palette read once (quads come in runs of one), the
      * texels as indices */
     static u32 pal[16];
@@ -294,7 +295,7 @@ static inline u32 fm_cycles(void)
 }
 
 static u32 s_grid, s_models, s_new_left, s_st_proj;
-static u8 s_map_used[512];
+static u8 s_map_used[MAP_TILES];
 static u16 s_index[256][256];          /* the map grid's tile models (read once per map) */
 
 /* the tile at map position (tx, tz) (0..255 inside the map, the border's
@@ -782,10 +783,10 @@ static int fl_record(s32 gx, s32 gz, s32 L, uint32_t *h, uint32_t *c, uint32_t *
  * coarser cells round every vertex: two thirds of its time. */
 enum { TILE_LAND = 1, TILE_GAP = 2, TILE_BANK = 4 };
 static inline int class_mixed(u32 f) { return (f & TILE_BANK) || (f & (TILE_LAND | TILE_GAP)) == (TILE_LAND | TILE_GAP); }
-static u8 s_tile_class[512];
+static u8 s_tile_class[MAP_TILES];
 static void class_models(void)
 {
-    for (u32 id = 0; id < 512; ++id)
+    for (u32 id = 0; id < MAP_TILES; ++id)
         s_tile_class[id] = !id || s_fm[id].state == 2 ? TILE_GAP : s_fm[id].cliff ? TILE_BANK : TILE_LAND;
 }
 static void class_row(s32 step, s32 zc, s32 x0, s32 x1, u8 *out)   /* cells x0..x1-1 of row zc */
@@ -950,7 +951,7 @@ static int fl_window_step(u32 t0, u32 budget)
         }
         s_fl_col = 0; ++s_fl_win.stage;
     }
-    while (s_fl_faces_next < 512)
+    while (s_fl_faces_next < MAP_TILES)
         if (fl_bake_faces() && fm_cycles() - t0 > budget) return 1;
     for (; s_fl_win.li < 4; ++s_fl_win.li, s_fl_win.row = 0) {
         const u32 li = s_fl_win.li, up = (1u << li) - 1u;
@@ -974,7 +975,7 @@ static void fl_build_step(s32 cx, s32 cz, s32 reach)
     const u32 keep_new = s_new_left, keep_corner = s_corner_new, t0 = fm_cycles();
     const u32 budget = (banks && s_fl_win.ready ? FL_REST_US : banks && s_fl_ticks < FL_DARK_TICKS ? FL_DARK_US : FL_STEP_US) * 295;
     ++s_fl_ticks;
-    s_new_left = 512; s_corner_new = 0x7FFFFFFF;   /* (every tile summed up on the way) */
+    s_new_left = MAP_TILES; s_corner_new = 0x7FFFFFFF;   /* (every tile summed up on the way) */
     if (banks && !s_fl_win.ready) {
         if (!s_fl_win.x1) {
             const s32 r = reach + FL_WIN_SLACK;
@@ -996,7 +997,7 @@ static void fl_build_step(s32 cx, s32 cz, s32 reach)
             s_fl_col = 0; ++s_fl_stage;
             continue;
         }
-        if (banks && s_fl_faces_next < 512) { (void)fl_bake_faces(); continue; }
+        if (banks && s_fl_faces_next < MAP_TILES) { (void)fl_bake_faces(); continue; }
         u32 row = s_fl_stage - FM_CG, li = 0;
         while (row >= k_fl_dim[li]) row -= k_fl_dim[li++];
         fl_fill(li, row, 0, k_fl_dim[li], 0);
@@ -1173,7 +1174,7 @@ static FlQuad *s_fl_quad;
 static FlQuadRgb *s_fl_rgb;
 static int s_fl_nomem;
 static u32 s_fl_nface, s_fl_nfv;
-static u16 s_fl_model[512][3];   /* first face, faces, 1 baked / 2 cannot (0: not yet) */
+static u16 s_fl_model[MAP_TILES][3];   /* first face, faces, 1 baked / 2 cannot (0: not yet) */
 u32 g_land_bake_full, g_land_faces_baked;
 static void fl_faces_reset(void) { s_fl_nomem = 0; s_fl_nface = s_fl_nfv = 0; g_land_faces_baked = 0; memset(s_fl_model, 0, sizeof s_fl_model); }
 /* A face that goes under the waterline ends there (g_land_banks). Its under
@@ -1715,12 +1716,12 @@ static int s_split;   /* the map's columns from 128 on are its reflection (fm_sy
 static void fl_repair(void)
 {
     const u32 keep_new = s_new_left, keep_corner = s_corner_new;
-    s_new_left = 512;
+    s_new_left = MAP_TILES;
     s_corner_new = g_land_banks ? 0x7FFFFFFF : 4 * FL_EDITS;   /* (the rest of the map may still be baking) */
     u32 count = 0;
     for (u32 i = 0; i < s_edit_count; ++i) {
         const u32 pos = s_edits[i], x = pos & 255, z = pos >> 8;
-        const u32 id = mem_r16(s_grid + 2 * pos) & 511u;
+        const u32 id = mem_r16(s_grid + 2 * pos) & g_tile_mask;
         if (s_index[z][x] == id || (s_split && x >= 128)) continue;
         s_index[z][x] = id;
         s_map_used[id] = 1;
@@ -1772,12 +1773,12 @@ static u32 s_warm;
 static void fl_warm_step(void)
 {
     const u32 t0 = fm_cycles();
-    while (s_warm < 512 && fm_cycles() - t0 < 1000 * 295) {
+    while (s_warm < MAP_TILES && fm_cycles() - t0 < 1000 * 295) {
         const u32 i = s_warm++;
         FmModel *m = &s_fm[i];
         if (!i || m->state) continue;
-        const u32 addr = mem_r32(s_models + 4 * i);
-        if (addr < 0x80000000u || addr >= 0x80200000u) continue;
+        const u32 addr = i <= g_tile_mask ? tile_model(s_models, i) : 0;
+        if (!addr) continue;
         m->addr = addr;
         m->state = summarize(m, addr) ? 1 : 2;
         ++g_land_warmed;
@@ -1820,7 +1821,7 @@ static int fm_sync(void)
         s_fm_key[0] = s_grid; s_fm_key[1] = s_models; s_fm_key[2] = table;
         generation = g_map_generation; s_split = split;
         s_tv_baked = tv_level(); topology = policy;
-        for (u32 i = 0; i < 512; ++i) s_fm[i].state = s_fm[i].cliff = 0, s_fm[i].addr = 0;
+        for (u32 i = 0; i < MAP_TILES; ++i) s_fm[i].state = s_fm[i].cliff = 0, s_fm[i].addr = 0;
         fl_faces_reset();
         s_patch_limit = 1e30f;
         s_warm = 0;
@@ -1831,9 +1832,9 @@ static int fm_sync(void)
             for (u32 tx = 0; tx < 256; tx += 2) {
                 const u32 at = s_grid + 512 * tz + 2 * tx;
                 const u32 pair = (s_grid & 3) ? mem_r16(at) | ((u32)mem_r16(at+2)<<16) : mem_r32(at);
-                s_index[tz][tx] = pair & 511u;
-                s_index[tz][tx+1] = (pair >> 16) & 511u;
-                s_map_used[pair & 511u] = s_map_used[(pair >> 16) & 511u] = 1;
+                s_index[tz][tx] = pair & g_tile_mask;
+                s_index[tz][tx+1] = (pair >> 16) & g_tile_mask;
+                s_map_used[pair & g_tile_mask] = s_map_used[(pair >> 16) & g_tile_mask] = 1;
                 if (split && tx >= 128) s_index[tz][tx] = s_index[tz][tx+1] = 0;
             }
         }
@@ -1841,7 +1842,7 @@ static int fm_sync(void)
     return 1;
 }
 
-/* the map grid's tile models (index & 511, [z][x], 256 x 256) as kept here,
+/* the map grid's tile models (the number alone, [z][x], 256 x 256) as kept here,
  * for far_terrain.c's tile picking; NULL if no map */
 const u8 *far_grid_models(void) { return s_map_used; }
 const u16 *far_grid_index(void) { return fm_sync() ? &s_index[0][0] : NULL; }
@@ -1942,7 +1943,7 @@ void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, 
         fl_build_step(ctx, ctz, (s32)(outer / FM_TILE * sqrtf(1.0f + tan_x * tan_x)) + 4);
     s_ph_step = fm_cycles() - ph0;
     const int land = s_vu && g_far_land && fl_ready(ctx, ctz);
-    if (advance && s_fl_stage == FL_DONE && land && g_land_rules && s_warm < 512) fl_warm_step();
+    if (advance && s_fl_stage == FL_DONE && land && g_land_rules && s_warm < MAP_TILES) fl_warm_step();
     int patches = g_land_topology && land, cuts = 0;
 restart_land:
     s_patch_used = s_fl_runs = s_fl_made = 0;

@@ -42,7 +42,7 @@
 #define STREAM_X49 (0x800u | 487u)
 #define MOVIE_X49  5u
 #define K_ENGINE_PAGE 0x20u   /* options dialog: first Re-Sublimation page (ports/o2_a/engine_pages.c) */
-enum { ENGINE_GRAPHICS, ENGINE_EXTRAS, ENGINE_SAVED, ENGINE_FREE_FLIGHT, ENGINE_LIST, ENGINE_ROUTES };     /* from there */
+enum { ENGINE_GRAPHICS, ENGINE_EXTRAS, ENGINE_SAVED, ENGINE_FREE_FLIGHT, ENGINE_LIST, ENGINE_ROUTES, ENGINE_BUILDER };     /* from there */
 #define AC3_SWAP(a, b) do { __auto_type t_ = (a); (a) = (b); (b) = t_; } while (0)
 
 AC3_INLINE u32 AC3_CLZ32(u32 v) { return v ? ac3_clz_nonzero(v) : 32u; }

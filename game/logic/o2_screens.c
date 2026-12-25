@@ -172,17 +172,20 @@ void o2_flag(u32 i, u32 v)
  * and 10 the simulator's two, with the other two circles dark). So each circle
  * takes the value whose images show what it should: the third and the fourth
  * one the campaign's. The third one's label and title are the campaign's too:
- * o2x_free_flight_label writes others where they would be. */
+ * o2x_free_flight_label writes others where they would be. The Mission Builder
+ * is a fifth choice with none of the circles: a button of its own beside them
+ * (builder_page.c). */
 static s32 menu_value(s32 x, s32 v)
 {
-    const s32 chosen = v == 9 ? 1 : v == 10 ? 2 : v == O2_SIM_FREE_FLIGHT ? 3 : v == O2_SIM_OPTIONS ? 4 : 0;
-    const s32 open = v == O2_SIM_FREE_FLIGHT_OPEN ? 7 : v == O2_SIM_OPTIONS_OPEN ? 8 : v == 5 ? 5 : 0;
+    const s32 chosen = v == 9 ? 1 : v == 10 ? 2 : v == O2_SIM_FREE_FLIGHT ? 3 : v == O2_SIM_OPTIONS ? 4 : v == O2_SIM_BUILDER ? 5 : 0;
+    const s32 open = v == O2_SIM_FREE_FLIGHT_OPEN ? 7 : v == O2_SIM_OPTIONS_OPEN ? 8 : v == O2_SIM_BUILDER_OPEN ? 9 : v == 5 ? 5 : 0;
     if (x == 20 || x == 48 || x == 32) return chosen == 1 || chosen == 2 ? v : chosen ? 10 : open > 5 ? 8 : v;       /* Mission */
     if (x == 58 || x == 86 || x == 70 || x == 71) return chosen == 1 || chosen == 2 ? v : chosen ? 9 : open > 5 ? 5 : v;       /* Title */
     if (x == 108) return chosen ? 1 : open == 7 ? 7 : open ? 6 : v;                                                  /* (its label: there is none for 5) */
     if (x == 96 || x == 124) return chosen ? (chosen == 3 ? 3 : 1) : open == 7 ? 7 : open ? 5 : v;                    /* Free Flight */
     if (x == 134 || x == 162 || x == 146) return chosen ? (chosen == 4 ? 4 : 1) : open == 8 ? 8 : open ? 6 : v;       /* Options */
-    return chosen == 1 || chosen == 2 ? v : chosen ? chosen : open > 5 ? open : v;
+    /* the title in the corner: the builder has Free Flight's place, and its own words (free_flight_page.c) */
+    return chosen == 1 || chosen == 2 ? v : chosen ? (chosen == 5 ? 3 : chosen) : open > 5 ? (open == 9 ? 7 : open) : v;
 }
 
 bool o2_op_on(u32 a, u32 at)

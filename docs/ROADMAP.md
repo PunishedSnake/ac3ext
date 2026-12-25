@@ -83,7 +83,8 @@ An in-game mission editor (DualShock 2, digital buttons): a tile set and an
 empty sea or a game map, stamps of the set's maps, units with behaviour
 presets, objective templates, saved as AC3M files on the memory card (in
 the game's save folder), USB or the HDD. Design and the research so far:
-docs/MISSION_BUILDER.md. Free Flight, its first step, is done (docs/FREE_FLIGHT.md).
+docs/MISSION_BUILDER.md. Free Flight, its first step, is done (docs/FREE_FLIGHT.md),
+and so is its map: tiles of several places on one, the editor, files, the test flight.
 
 ## Game fixes applied in every build
 

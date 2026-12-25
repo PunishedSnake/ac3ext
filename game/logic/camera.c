@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "ac3/tile_model.h"
 
 #define K_HIT_NORMAL (0x800BD0C0u)
 
@@ -242,7 +243,7 @@ s32 ground_probe(u32 pos, u32 normal, u32 flags)
         mem_w16(normal + 2, 0xF000);
         mem_w16(normal + 4, 0);
     }
-    if (!(mem_r16(mem_r32(mem_r32(G_WORLD) + 584) + 2 * ((u32)(x + zz))) & 0x1FFu)) {
+    if (!(mem_r16(mem_r32(mem_r32(G_WORLD) + 584) + 2 * ((u32)(x + zz))) & g_tile_mask)) {
         no_normal();
         return 0;
     }

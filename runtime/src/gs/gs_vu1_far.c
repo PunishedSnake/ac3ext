@@ -323,7 +323,7 @@ static uint32_t s_vuf_stamp;
 static struct { uint32_t epoch; int dither, hr; RasterState rs; } s_vuf_state AC3_HOT;   /* (of the last batch; epoch: s_state_epoch at its end) */
 static int vuf_keep_at(uint32_t key)
 {
-    const int h = (int)((key >> 22) + (key & 31) * 37) & 127;   /* (the palette's row; up to a dozen pages) */
+    const int h = (int)((tile_page_named(key) ? key >> 16 : key >> 22) + (key & 31) * 37) & 127;   /* (the palette's row; up to a dozen pages) */
     if (s_vuf_kept[h].key == key) return h;
     if (s_vuf_kept[h ^ 1].key == key || s_vuf_kept[h].stamp == s_vuf_stamp) return h ^ 1;
     return h;
@@ -352,9 +352,16 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
     s_sq = 0;
     uint64_t texclut[VUF_MATS], tex0[VUF_MATS], alpha[VUF_MATS], zbuf[VUF_MATS], prim[VUF_MATS], mip[VUF_MATS], tex1[VUF_MATS];
     RasterState pages[VUF_MATS];
+    unsigned own = 0;
     for (int m = 0; m < nm; ++m) {
         if (!(live & (1u << m))) continue;
         /* Only the four page fields and two CLUT coordinates are consumed. */
+        if (tile_page_named(key[m])) {             /* a page of our own maps (gs_tile_pages.c) */
+            own |= 1u << m;
+            pages[m].tp_x = (int)(key[m] & (TILE_PAGES - 1)); pages[m].tp_y = 0; pages[m].tp_depth = TP_DEPTH; pages[m].semi_mode = 0;
+            pages[m].clut_x = pages[m].clut_y = 0;
+            continue;
+        }
         gpu_set_texpage(&pages[m], key[m] & 0xffff);
         pages[m].clut_x = (int)((key[m] >> 16) & 63) * 16;
         pages[m].clut_y = (int)((key[m] >> 22) & 511);
@@ -419,6 +426,12 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
         for (int m = 0; m < nm; m++) {
             if (!(find & (1u << m))) continue;
             const RasterState *r = &pages[m];
+            if (own >> m & 1) {
+                if (size) continue;
+                blocks[m] = tp_slot(r->tp_x);
+                if (blocks[m] >= 0) pinned_slots |= tp_pin(blocks[m]);
+                continue;
+            }
             if ((r->tp_depth >= 2 ? 2 : r->tp_depth) != size) continue;
             /* Palette variants share the already pinned page. */
             int prior = 0;
@@ -436,11 +449,32 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
         const int semi = (op[m] & 2) != 0, raw = op[m] & 1;
         __typeof__(s_vuf_kept[0]) *const k = &s_vuf_kept[at[m]];
         if (known & (1u << m)) {
-            if (r->tp_depth < 2) tex0[m] |= (uint64_t)clut_ref(r->clut_x, r->clut_y, r->tp_depth == 0 ? 16 : 256, &texclut[m]) << 37;
+            if (own >> m & 1) tex0[m] |= (uint64_t)tp_clut(key[m] >> 16, &texclut[m]) << 37;
+            else if (r->tp_depth < 2) tex0[m] |= (uint64_t)clut_ref(r->clut_x, r->clut_y, r->tp_depth == 0 ? 16 : 256, &texclut[m]) << 37;
             else texclut[m] = s_texclut == ~0ull ? GS_SET_TEXCLUT(4, 0, 0) : s_texclut;
             goto registers;
         }
         const int blk = blocks[m];
+        if (own >> m & 1) {
+            mip[m] = 0;
+            tex1[m] = s_tex1_base == ~0ull ? GS_SET_TEX1(0, 0, 0, 0, 0, 0, 0) : s_tex1_base;
+            const int cbp = tp_clut(key[m] >> 16, &texclut[m]), n = r->tp_x % 3;
+            tex0[m] = GS_SET_TEX0(blk < 0 ? TEXC_BLOCK0 : blk, 4, GS_PSM_4, 8, 8, 1, raw, cbp, GS_PSM_16, 1, 0, 1);
+            uint64_t pins = blk < 0 ? 0 : tp_pin(blk);
+            const int lv = g_gs_mipmaps ? tp_slot(TP_LEVELS + r->tp_x / 3) : -1;
+            if (lv >= 0) {
+                pins |= tp_pin(lv);
+                pinned_slots |= pins;
+                mip[m] = GS_SET_MIPTBP1(lv + tp_level_block(n, 0), 2, lv + tp_level_block(n, 1), 2, lv + tp_level_block(n, 2), 2);
+                const int ki = k_base < -2047 ? -2047 : k_base > 2047 ? 2047 : k_base, lin = (int)((tex1[m] >> 5) & 1);
+                tex1[m] = GS_SET_TEX1(0, 3, lin, lin ? 5 : 2, 0, 0, (unsigned)ki & 0xFFF);
+            }
+            if (keeps) {
+                k->stamp = s_vuf_stamp; k->key = (key[m] & 0x7FFF3FFFu) | (uint32_t)(op[m] & 3) << 14;
+                k->tex0 = tex0[m] & ~(0x3FFFull << 37); k->mip = mip[m]; k->tex1 = tex1[m]; k->pins = pins;
+            }
+            goto registers;
+        }
         uint64_t pins = span_mask(r->tp_depth >= 2 ? 2 : r->tp_depth) << ((blk - TEXC_BLOCK0) / TEXC_SLOT_BLKS);
         mip[m] = 0;
         tex1[m] = s_tex1_base == ~0ull ? GS_SET_TEX1(0, 0, 0, 0, 0, 0, 0) : s_tex1_base;

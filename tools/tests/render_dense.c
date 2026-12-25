@@ -11,6 +11,7 @@
 #include "logic/ports/exe_c/model_polygons.c"
 #include "logic/ports/exe_c/model_native.c"
 int g_vu_near_grid = 1, g_vu_table_order = 1;
+u32 g_tile_mask = 511;
 
 static u8 ram[MEM_RAM_SIZE], scratch[MEM_SCRATCH_SIZE];
 u8 *g_mem_ram = ram, *g_mem_scratch = scratch;
@@ -311,7 +312,7 @@ static void tables(void)
             const u32 table = RND(4) ? 1 + RND(FT_TABLES) : 0, fade = z > 12000 ? far_vu_fade(z, 18000) : 0;
             const int k = pick_slot(&p, (u32)z * FT_VBANDS / 20000);
             assert(k == (int)i);
-            s_cell[k].x = (s16)i; s_cell[k].z = (s16)((u32)z * FT_VBANDS / 20000); s_cell[k].model = (u16)(table << 9 | 5);
+            s_cell[k].x = (s16)i; s_cell[k].z = (s16)((u32)z * FT_VBANDS / 20000); s_cell[k].model = (u16)(5 + table); s_table_of[5 + table] = (u8)table;
             s_vnext[k] |= (u16)(fade << 11);
         }
         static u16 at[FAR_VU_ORDERS];
@@ -319,7 +320,7 @@ static void tables(void)
         memset(to, 0xFF, sizeof to);
         for (u32 b = 0; b < FT_VBANDS; ++b)
             for (u32 i = s_vband[b]; i != FT_NONE; i = s_vnext[i] & FT_NONE) {
-                const u32 key = far_vu_place(s_vnext[i] >> 11, s_cell[i].model >> 9), place = --at[key];
+                const u32 key = far_vu_place(s_vnext[i] >> 11, s_table_of[s_cell[i].model]), place = --at[key];
                 assert(place < n && to[place].n == ~0u && s_cell[i].z == (s16)b);
                 to[place].key = key; to[place].band = b; to[place].n = (u32)s_cell[i].x;
             }

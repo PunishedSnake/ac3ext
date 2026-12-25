@@ -85,6 +85,9 @@ def main():
     gpu = source("runtime/src/gpu.c")
     expire = next(line for line in hooks.splitlines() if "!--s_np[k].lists" in line)
     include = "#include <stdint.h>\n#include <assert.h>\n#include <stdlib.h>\n#include <string.h>\n"
+    # maps of our own (docs/MAP_FORMAT.md): no page of theirs here, the disc's tile numbers
+    include += '#include "' + (ROOT / "runtime/include/tile_pages.h").as_posix() + '"\n#define MAP_TILES 2048\n' + \
+               "static uint32_t g_tile_mask = 511;\nTilePages g_tile_pages;\n"
     # EDGE SMOOTHING's notes of who reads and overwrites GS memory (gs_core.c): flight_passes.py tests them
     include += ("#define world_reuses(...) ((void)0)\n#define world_spoilt(...) ((void)0)\n"
                 "#define world_reads_image(...) ((void)0)\n#define world_writes_image(...) ((void)0)\n"
@@ -186,7 +189,7 @@ int main(void){
 }
 """)
         cache = source("runtime/src/gs/gs_texcache.c")
-        run(cc, tmp, "pages", include + region(cache, "static inline int page_indexable", "static int texture_slot_lookup(") + r"""
+        run(cc, tmp, "pages", include + region(cache, "static inline int page_indexable", "\n}") + "\n}\n" + r"""
 int main(void){
     for(int y=-1;y<513;++y)for(int x=-1;x<1025;++x)
         assert(page_indexable(x,y,0)==(x>=0 && x<1024 && x%64==0 && (y==0 || y==256)));

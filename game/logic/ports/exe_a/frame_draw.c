@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/draw.h"
+#include "logic/tile_sets.h"
 #include "ac3/zone.h"
 
 #define K_PRIMS_PTR (0x800BCE58u)
@@ -114,7 +115,7 @@ void world_pass(void)
     }
     w = world();
     const u32 map = mem_r32(w + 580);
-    { const u32 n = mem_r32(map + 116); if (n)
+    { const u32 n = mem_r32(map + 116); if (g_map.on) map_lights(); else if (n)
         mem_w32(w + 20, palette_animate(mem_r32(w + 16) + 4, mem_r32(w + 20), map + 120, ((s32)(n)))); }
     w = world();
     if (!(mem_r32(w) & 0x200u))

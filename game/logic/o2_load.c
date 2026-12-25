@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "logic/map_editor.h"
 #include "logic/screen_draw.h"
 
 #define K_O (0x80112DC4u)
@@ -423,6 +424,7 @@ u32 o2_phase0(void)
     mem_w16(O() + 0x1C6, 0);
     reverb_on();
     free_flight_stop();                 /* (back from it, or never there) */
+    builder_stop();
     {
         const u32 s = sc();
         if (mem_r32(s + 0x96C) & 0x10u) {

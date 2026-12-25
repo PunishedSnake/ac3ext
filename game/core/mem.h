@@ -25,7 +25,14 @@
 #define MEM_SCRATCH_BASE  0x1F800000u /* scratchpad (data cache used as fast RAM) */
 #define MEM_SCRATCH_SIZE  0x400u      /* 1 KB */
 
+/* What no PS1 had: a mixed map's tiles (game/logic/tile_sets.c), behind the
+ * 8 MB the PS1's RAM and its mirrors fill. NULL while there is none. */
+#define MEM_EXTRA_BASE    0x80800000u
+#define MEM_EXTRA_SIZE    0x200000u   /* 2 MB at most */
+
 extern u8 *g_mem_ram;      /* MEM_RAM_SIZE bytes, owned by the platform */
+extern u8 *g_mem_extra;    /* g_mem_extra_size bytes, or NULL */
+extern u32 g_mem_extra_size;
 extern u8 *g_mem_scratch;  /* MEM_SCRATCH_SIZE bytes, owned by the platform */
 
 /* Platform slow path for addresses outside RAM and the scratchpad. */
@@ -60,6 +67,13 @@ AC3_INLINE bool mem_in_kseg0_ram(u32 addr, u32 size)
     return addr - 0x80000000u <= MEM_RAM_SIZE - size;
 }
 
+/* ... or inside the extra part. */
+AC3_INLINE bool mem_in_extra(u32 addr, u32 size)
+{
+    const u32 at = addr - MEM_EXTRA_BASE;
+    return at < g_mem_extra_size && size <= g_mem_extra_size - at;
+}
+
 /* The inline accessors.
  *
  * On the EE a guest address needs neither a test nor a table. Two entries of
@@ -68,6 +82,7 @@ AC3_INLINE bool mem_in_kseg0_ram(u32 addr, u32 size)
  *
  *   80000000h-801FFFFFh  + EC800000h  ->  6C800000h  the RAM image
  *   1F800000h-1F8003FFh  + EC800000h  ->  0C000000h  the EE's own scratchpad
+ *   80800000h-809FFFFFh  + EC800000h  ->  6D000000h  the extra part (a third entry, while there is one)
  *
  * so an access is one addition and one load or store. Everything else (the
  * mirrors at 0 and A0000000h, addresses that are not a multiple of the size,

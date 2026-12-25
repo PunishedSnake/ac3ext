@@ -52,6 +52,7 @@
 #include "gs/gs_vu1.c"
 #include "gs/gs_texcache.c"
 #include "gs/gs_fogpal.c"
+#include "gs/gs_tile_pages.c"
 #include "gs/gs_state.c"
 #include "gs/gs_targets.c"
 #include "gs/gs_debug.c"
