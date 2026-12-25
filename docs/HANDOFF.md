@@ -1,5 +1,40 @@
 # Handoff: taking over AC3ext development
 
+## Christmas: three pictures, wingmen, extras, plans (Claude Opus 5.6, 25 Dec 2026)
+
+Three pictures that were wrong only from certain angles, each from the owner's
+GS dumps, each reproduced and fixed:
+
+- *An aircraft the other way round for a picture*, seen from ahead or above:
+  the picture between two ticks averaged +180 and -180 degrees (smooth.c).
+- *Textures flickering in "Tunnel Vision"*: a wall with its neighbour's page
+  for one picture; two materials of a batch met in one place of a table
+  (`vuf_batch`, `tools/tests/host_gs/materials.py`: 6 of 89,814 wrong, now 0).
+- *A bridge's deck gone, water in its place*: the depth is two straight lines
+  over 1/z that meet at 2,048, and the GS drew one line from corner to corner
+  of a quad that crosses. VU1 cuts such quads there now (`vu1_clip.vsm`,
+  `across_meet`): some 80 quads a picture more go to that program.
+
+Built: orders for the wingmen after Ace Combat 5 and Zero (`wingmen.c`; the AI
+as briefed is the same to the bit: 32,400 pictures of `flight_compare.py`);
+FAST LOADING (`cd.c`: 908 fields of loading to Mission 1 are 94); JAILBREAK, the
+hidden fourth level with every aircraft (`jailbreak.c`); EXTRA, the game's own
+Movie Player finished, and ROUTES (`movie_page.c`, `route_page.c`); the
+AppenDisc's film and the pictures of all of them through the builder; photos as
+JPEG on USB or the card; a song's preview in Free Flight.
+
+Planned, nothing built: docs/INTER_CORPORATE_WAR.md, docs/ACES.md, docs/MODES.md
+(time trial, arcade, split-screen; why no preload; where Pro Logic is), and the
+Mission Builder's borders and seeds (docs/MISSION_BUILDER.md).
+
+**For whoever writes a scripted flight**: FAST LOADING is on by default and a
+script's presses are timed to the slow loads; `golden_frames.py` turns it off
+unless told otherwise.
+
+Nothing of this has run on a console yet. What to look at there first: loading
+from a USB drive with music playing (`dev_cd_tick`'s time budget), and VU1's
+time in a city at low height (the cut quads).
+
 ## "All" is main, and the owner's last list before 1.0 (Claude Opus 5.6, 24 Dec 2026)
 
 The feature branches are merged: `feature/all` became `main`, and work goes on

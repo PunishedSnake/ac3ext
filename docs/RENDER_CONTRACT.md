@@ -91,6 +91,18 @@ as GREATER, not GREATER OR EQUAL (`ztest_bits`): of two surfaces at one depth
 the first drawn stays. Who draws the same surfaces over themselves again adds
 one to every depth (`gsb_set_world_z(2)`).
 
+**The picture between two ticks** has angles half-way between the two, the
+short way round (`smooth.c`): an angle at the seam, +180 and -180 degrees of
+the same attitude, once gave an average of 0, and an aircraft seen from
+straight ahead or from above stood the other way for one picture. Whoever mixes
+angles takes the difference first and wraps it.
+
+**What is looked up once for a batch is read when it is looked up.** The small
+tables beside the renderer (`s_vuf_kept`: a material's page and levels) have a
+few places a key; a second lookup of the same batch may take the first one's.
+A wall had its neighbour's texture for a picture that way
+(`tools/tests/host_gs/materials.py`).
+
 **What the GS can be given.** A vertex register holds 4096 texels with the
 window's offset (2048) in the middle, and what goes past its end comes in at
 the other side: a line to a point 600 texels left of the screen ended on the

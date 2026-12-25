@@ -1,9 +1,9 @@
 # Mission Builder (design, December 2026)
 
 An in-game editor for new missions: pick a tile set and build the map from
-scratch, or start from one of the game's maps; place enemy and friendly
-units with a behaviour, position and height; choose an objective from ready
-templates; fly it; save it to the memory card (default), USB or the HDD.
+scratch or from a seed, or start from one of the game's maps; place enemy and
+friendly units with a behaviour, position and height; choose an objective from
+ready templates; fly it; save it to a USB drive or the memory card.
 
 Status: design and research. Nothing of the editor is written yet; the
 research tool (the mission dump, below) is in the test and debug builds.
@@ -193,13 +193,15 @@ variant models come with its pack when a map is picked.
 
 ### Where it is
 
-The Data Swallow OPTIONS screen: **MISSION BUILDER**, next to FREE FLIGHT
-(`ports/o2_a/engine_pages.c`). Its first screen:
+A tab of its own in the Mission Simulator, **MISSION BUILDER**, beside MISSION,
+TITLE, FREE FLIGHT and OPTIONS (`ports/o2_a/engine_pages.c`), in the menu kit's
+look (`menu_kit.c`). Its first screen:
 
 - **NEW**: choose a tile set (by the game's map name, with a preview), then
-  **EMPTY** (all sea), **FROM MAP** (a game map as it is) or **FROM
-  MISSION** (its map and its units).
-- **OPEN**: the saved missions (on the card, USB, HDD; the device shown).
+  **SEA** (nothing but water, to put land on), **RANDOM** (a map drawn from a
+  seed, below), **FROM MAP** (a game map as it is) or **FROM MISSION** (its map
+  and its units).
+- **OPEN**: the saved missions (on USB, the card; the device shown).
 - **FLY**: a saved mission, straight into the briefing-less start.
 
 ### The map screen
@@ -288,6 +290,47 @@ All of them: the player down fails; the pause menu's quit leaves. Waves
 with any template. Results show time, kills and hits; nothing is recorded in
 the game's save.
 
+### Which tile goes beside which
+
+Nobody writes that down by hand, and none of it is shipped. When a tile set is
+loaded, the game's own maps of it are read once, 65,536 tiles each: every pair
+that lies side by side there may lie so in ours, with how often it does. Two
+sets of 511 x 511 bits (to the right, below) are 65 KB. Where the maps never put
+two tiles together, their edges are compared: same heights, same colours at the
+corners, the same water line: then they fit too, as a second choice.
+
+From that come:
+
+- **the borders**: painting LAND, CITY, HILLS or WATER (kinds, not tiles) sets
+  the kind; the tiles between two kinds, coasts, quays, slopes, are chosen by
+  the table, and changing one square redoes its neighbours. TILES still paints
+  one tile as it is, and marks edges that do not fit in red.
+- **a warning, not a wall**: what does not fit can stay.
+
+### RANDOM: a map from a seed
+
+The seed is the console's clock at the moment, shown as eight letters
+(XK4T-9QRM). The same letters with the same tile set give the same map on every
+console: whole numbers only, one generator (xorshift32), one order of work.
+
+1. *The land's shape*: three layers of value noise over 32 x 32 points, a
+   threshold for the sea (a slider: ISLANDS, COAST, INLAND), an edge of sea or
+   mountains all round.
+2. *Kinds*: height and a second noise make plain, hills, mountains; the best
+   flat places by the water become up to three cities, joined by roads.
+3. *Structures* are stamps from the set's own maps, whole pieces whose edges
+   fit: city blocks grow from their middle, tall ones first; one harbour, one or
+   two airfields along the longest flat strip, bridges where a road meets water
+   less than eight tiles wide.
+4. *Tiles*: the table is asked for every square, those with the fewest choices
+   first, and a square without any gives its neighbours back and tries again.
+   After sixteen tries it takes the best of the second choices. In pieces of
+   16 x 16, so that a slow console shows it growing.
+5. The far land and the radar map are made from the grid as always.
+
+RANDOM can be asked again for one part alone (a rectangle), and everything it
+made can be painted over. What is saved is the seed and the changes.
+
 ### Test flight
 
 TEST FLIGHT from the builder menu flies the mission at once; the pause
@@ -299,8 +342,8 @@ One file per mission, **AC3M**, little-endian, versioned:
 
 | Part | Content |
 | --- | --- |
-| header | "AC3M", version, size, CRC-32, name (24 characters), author (16), the tile set, the base map, created/changed dates |
-| map | the grid changes against the base map: runs of (x, z, count, tile); or, for an EMPTY start, the whole grid run-length coded |
+| header | "AC3M", version, size, CRC-32, name (24 characters), author (16), the tile set, the base map or RANDOM's seed and sliders, created/changed dates |
+| map | the grid changes against the base map, the sea or the seed's map: runs of (x, z, count, tile) |
 | units | per unit: kind, type, side, position, heading, altitude, behaviour preset and its parameters (unit, route, area), skill, wave, target / protect marks |
 | routes | waypoints (x, z, altitude) |
 | areas | centre, radius |
@@ -314,12 +357,12 @@ Typical size: a few KB (a map built from scratch with many stamps: up to
 
 | Device | Folder | Notes |
 | --- | --- | --- |
-| Memory card (default) | `mc0:/BISLPS-02020RESUB/` (or `mc1:`), files `MBnn.AC3M` | inside the game's own PS2 save folder (`card_store.c`), so the Browser shows them as part of the game's save and copies them with it |
-| USB | `mass:/AC3EXT/MISSIONS/` | the folder the game already uses on USB |
+| USB | `mass:/AC3EXT/MISSIONS/`, files `MAPnnn.AC3M` | beside the photos, written the same way (`photo_store`, storage.c) |
+| Memory card | `mc0:/BISLPS-02020RESUB/` (or `mc1:`), files `MBnn.AC3M` | inside the game's own PS2 save folder (`card_store.c`), as photos without a USB drive are, so the Browser shows them as part of the game's save and copies them with it |
 | HDD | `pfs0:` on the game's partition | needs HDD write support: the game reads the HDD only through OPL's disc image today (new: ps2hdd/ps2fs, the partition chosen in SETTINGS) |
 
-The OPEN list shows all three. Saving asks for the device the first time
-(default: memory card slot 1) and keeps the choice.
+The OPEN list shows all of them. Saving asks where, with the last answer
+chosen.
 
 ## At run time
 
@@ -351,7 +394,8 @@ and warns past a budget measured on a console.
    test flight without units.
 3. **The loader**: a hand-written AC3M file (a few units, DESTROY ALL) flown
    from Free Flight's entry.
-4. **The map screen**: tiles, stamps, fill, the 3D view.
+4. **The map screen**: the table of neighbours, kinds, tiles, stamps, fill,
+   the 3D view; then **RANDOM**, which needs no more than these.
 5. **Units, routes, areas, start**; behaviour presets.
 6. **Objectives**; test flight.
 7. **Saving**: memory card, USB; then the HDD.
