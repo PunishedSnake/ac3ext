@@ -14,6 +14,8 @@ texels in sixteen colours, the same polygons, the same palettes and fog.
 | texture pages | 10 (video memory) | 128 (main memory) |
 | palettes | 64 | 512, 64 to a set |
 | directions a polygon faces | 8,191 | 16,384 |
+| tiles made for it (turned, borders) | 0 | 1,200 of the 2,047 |
+| kinds of units | what the pack has | any of 71, 39 textures at a time |
 | models | in the 2 MB of the PS1 | in 2 MB beside them |
 
 The story's missions fly over their packs as before.
@@ -29,7 +31,7 @@ and 289 pages, as many sets share theirs.
 A set has its tiles (vertices, quads with page, palette, kind of ground, face
 directions, colours), its pages and their smaller levels by number, 64 palettes,
 the map the game lays with them, who flies over it, the colour of its distance.
-Three things are worked out while it is made, so that the console need not:
+These things are worked out while it is made, so that the console need not:
 
 - the levels of a page (128, 64, 32 texels a side): each texel the index nearest
   the mean of the four above it, under the palette that shows there;
@@ -39,7 +41,31 @@ Three things are worked out while it is made, so that the console need not:
   and columns, and its **level**. Expo City's sea is at 1,024 units, Chopinburg's
   at 0. `map_begin` says where a map's sea is, and every set is moved to it.
 
+Every place has its own shade of sea. On a map with several, the water of all takes the
+colour of the first one's (`watered`, tile_sets.c: by hue, so land and foam keep theirs).
+
 A set is named by the CRC-32 of its tiles and palettes (`id`).
+
+### The guide
+
+Behind a set's palettes stands what `tools/ac3lib/tile_guide.py` found out about its
+tiles (its docstring and `TileGuide`, tile_sets.h, are the format to the byte); the
+console only looks it up.
+
+- **The group of each tile** (a coast, a runway, a tower block), 18 of them. One set of
+  each place is sorted by hand, by tile numbers, in that file; the same place at
+  another hour has other tiles, which take the group of the one that shows most of the
+  same texels, or that stands at the same spot of the map. Water and height settle the
+  rest: a city tile with water is a quay, one that rises 520 units a high-rise.
+- **The kinds of ground**, 14 at most, and which kind lies at each corner of each tile.
+  They are read off the map: corners that meet there are one kind. A kind has the tiles
+  that are it on all four corners and a swatch of 16 x 16 texels.
+- **The structures**, 40 at most: connected things on one kind of ground, with their
+  place on the map.
+- **The sky record** of the set's first mission: its light and colours.
+
+`tools/tests/land_bench.c` builds random maps on the PC from the player's own TILES.BIN,
+counts holes and corners that do not meet, and writes pictures of them.
 
 ## In the game
 
@@ -76,13 +102,27 @@ the picture but for 0 to 75 of 286,720 pixels, by one or two of 31 steps.
 
 A saved map (`logic/map_file.h`): a head of 128 bytes with the sets' ids and
 sizes, the mission whose sky and light it has, the sea's level, a name, where its
-maker was last; then the grid, packed in words of 16 bits (8000h | n - 1, d: the n
-numbers that stood d before once more; n: n numbers follow). An empty sea takes 164 bytes,
-the game's own maps 17 KB on average, 38 KB at most. Damage is seen by a CRC-32.
+maker was last, the hour and weather, the task and the player's start; the grid,
+packed in words of 16 bits (8000h | n - 1, d: the n numbers that stood d before once
+more; n: n numbers follow); the tiles made for it, six bytes each: turned (from
+which, how) or a border (between which two, which corners); the units, 16 bytes each.
+An empty sea takes 164 bytes, the game's own maps 17 KB on average, a random map up to
+60 KB. Damage is seen by a CRC-32. Version 1 had only the grid; it is still read.
 
-No tile and no texture of the game is in it, only numbers: a map can be given to
-anybody who has built their own copy. Twenty bytes of the head are 0 and kept for
-what is to come: a layer of heights, units, routes, an objective.
+No tile, model or texture of the game is in it, only numbers: a map can be given to
+anybody who has built their own copy.
+
+## UNITS.BIN
+
+The game's aircraft and ground units, each for itself (`tools/ac3lib/unitset.py`, whose
+first lines are the format to the byte; `UnitModel`, logic/own_mission.h). 71 of them,
+1.8 MB, made from the player's discs like TILES.BIN.
+
+A mission's pack has the few units that mission needs, at places in video memory of
+that mission's own. Here each stands alone: its models, near to far; its texture moved
+to the corner of a page (128 x 128, for five of them 256 x 256); its palettes; and the
+records that one mission flies it with: definition, hit points, flight performance,
+arms, behaviour. `own_mission.c` puts the ones a map uses into the flight.
 
 ## Not done
 

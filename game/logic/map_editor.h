@@ -15,6 +15,7 @@ typedef struct BuilderStart {
     s16 set;                       /* the tile set (tile_sets.h) it begins with: its mission's sky and light */
     s16 number, where;             /* the file (own_files.h) */
     s16 aircraft;
+    bool fly;                      /* not to the editor: the mission as its maker left it */
 } BuilderStart;
 
 bool builder_start(const BuilderStart *how);       /* false: it cannot be; then off to the mission as with Free Flight */
@@ -22,12 +23,14 @@ const char *builder_trouble(void);                 /* why not; NULL: nothing is 
 bool builder_active(void);
 bool builder_is_open(void);                        /* the editor has the picture */
 void builder_stop(void);                           /* back in the menus */
+bool builder_task_over(void);                      /* a test flight's task is over: true, the editor comes back */
 void builder_tick(void);                           /* a tick of the flight */
 void builder_open(void);                           /* the pause menu's EDITOR */
 bool builder_step(u32 repeat);                     /* a tick of the editor; false: it closes */
 u32  builder_draw(u32 ot, u32 p);
 void builder_look(u32 view);                       /* before the draw passes: its camera */
 /* the saved maps there are, by number and place; most: room for that many */
+enum { KEPT = 100 };               /* a place no file is at: the map left without being saved */
 typedef struct { s16 number, where; MapFile head; } SavedMap;
 u32  builder_saved(SavedMap *to, u32 most);
 

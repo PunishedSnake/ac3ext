@@ -6,7 +6,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
-from ac3lib import tileset
+from ac3lib import tile_guide, tileset
 
 
 def tim(x, y, w, h, data):
@@ -72,7 +72,7 @@ def main():
             b = f.read()
     assert size == len(b)
     magic, version, sets, npages, nlevels, sets_at, pages_at, levels_at, whole = struct.unpack_from('<4s8I', b)
-    assert (magic, version, sets, npages, nlevels, whole) == (b'AC3G', 1, 1, 2, 2, size)
+    assert (magic, version, sets, npages, nlevels, whole) == (b'AC3G', 2, 1, 2, 2, size)
     r = struct.unpack_from('<I8B2H4B5I2H2I16H16H4Hh', b, sets_at)
     assert r[1] == 7 and r[2] == 255 and r[9:11] == (2, 2) and r[11:14] == (100, 110, 120)
     tiles_at, _, grid_at, palettes_at, normals_at, normals = r[15:21]
@@ -98,6 +98,13 @@ def main():
                 assert a < normals and b[normals_at + 8 * a:][:6] == leaves['/6'][ref:ref + 6]
             for c in range(4):
                 assert tuple(q[20 + 4 * c:][:3]) == cols[c if len(cols) == 4 else 0]
+    # the guide: which kind of ground each tile is, and what it is for
+    at = palettes_at + 2048 + 192
+    kinds, stamps = b[at], b[at + 1]
+    assert kinds <= tile_guide.KINDS and stamps <= tile_guide.STAMPS and b[at + 4:at + 12] == leaves['/0'][:8]
+    notes = at + 4 + 312 + 32 * tile_guide.KINDS + 8 * tile_guide.STAMPS + 2 * tile_guide.KINDS * tile_guide.SWATCH ** 2
+    assert notes - at == 1084 + 7168                                        # (sizeof(TileGuide), tile_sets.c)
+    assert all(b[notes + 6 * k] < len(tile_guide.GROUPS) for k in range(2)) and b[notes] == tile_guide.SEA
     print('tileset: a made-up map comes back whole')
 
 

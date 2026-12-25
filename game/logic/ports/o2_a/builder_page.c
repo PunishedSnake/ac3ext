@@ -24,6 +24,7 @@ enum { PAD_UP = 1, PAD_DOWN = 2, PAD_LEFT = 4, PAD_RIGHT = 8, PAD_OK = 0x10, PAD
 enum { ROW_MAP, ROW_PLACE, ROW_AIRCRAFT, ROW_START, ROWS };
 enum { MOST_SAVED = 80 };
 static bool s_asked, s_trouble;
+static bool s_build;                                 /* a saved map is flown, or built on */
 static u32 s_row, s_from, s_since;                   /* s_from: 0 the sea, 1 a map of the game's, 2 and up the saved ones */
 static s32 s_set, s_aircraft = 1;
 static SavedMap *s_saved;
@@ -93,6 +94,7 @@ void o2x_builder_page(bool opened)
     const bool ok = (pressed & PAD_OK) && !(held & 0x2F);
     const s32 by = (repeat & PAD_LEFT) ? -1 : (repeat & PAD_RIGHT) || (ok && s_row != ROW_START) ? 1 : 0;
     const SavedMap *const saved = s_from >= 2 ? &s_saved[s_from - 2] : NULL;
+    if (by && s_row == ROW_START && saved) { s_build = !s_build; sound_play(0x2E); }        /* fly it, or go on building */
     if (by && s_row != ROW_START && !(s_row == ROW_PLACE && saved)) {
         if (s_row == ROW_MAP) s_from = (s_from + 2 + s_saved_n + (u32)by) % (2 + s_saved_n);
         if (s_row == ROW_PLACE) s_set = next_set(s_set, by);
@@ -103,7 +105,7 @@ void o2x_builder_page(bool opened)
     }
     if (ok && s_row == ROW_START) {
         const BuilderStart how = { .from = saved ? FROM_FILE : s_from ? FROM_GAME : FROM_SEA, .set = (s16)s_set, .number = saved ? saved->number : 0,
-                                   .where = saved ? saved->where : 0, .aircraft = (s16)s_aircraft };
+                                   .where = saved ? saved->where : 0, .aircraft = (s16)s_aircraft, .fly = saved && !s_build };
         if (builder_start(&how)) {
             sound_play(60);
             free(s_saved); s_saved = NULL;
@@ -126,8 +128,9 @@ void o2x_builder_page(bool opened)
     static const char *const k_where[] = { "SAVED HERE", "ON USB", "ON CARD 1", "ON CARD 2" };
     char value[ROWS][40], more[ROWS][40] = { { 0 } };
     if (now) {
-        snprintf(value[ROW_MAP], sizeof value[0], "MAP %03d  %s", now->number, now->head.name);
-        snprintf(more[ROW_MAP], sizeof more[0], "%s", menu_word(k_where[now->where]));
+        if (now->where == KEPT) snprintf(value[ROW_MAP], sizeof value[0], "%s", now->head.name);
+        else snprintf(value[ROW_MAP], sizeof value[0], "MAP %03d  %s", now->number, now->head.name);
+        snprintf(more[ROW_MAP], sizeof more[0], "%s", menu_word(now->where == KEPT ? "NOT SAVED YET" : k_where[now->where]));
     } else {
         snprintf(value[ROW_MAP], sizeof value[0], "%s", menu_word(s_from ? "A MAP OF THE GAME" : "THE OPEN SEA"));
         snprintf(more[ROW_MAP], sizeof more[0], "%s", menu_word(s_from ? "AS IT IS" : "NOTHING ON IT YET"));
@@ -147,7 +150,8 @@ void o2x_builder_page(bool opened)
         const u32 ring = on ? KIT_ORANGE : KIT_GREY, letters = on ? KIT_ORANGE : k == ROW_PLACE && now ? 0x909090u : KIT_WHITE;
         if (k == ROW_START) {
             const char *const wrong = s_trouble ? builder_trouble() : NULL;
-            kit_text_in(NAME_X, X + W - NAME_X, y + 19, wrong ? menu_word(wrong) : name, letters);
+            kit_text_in(NAME_X, X + W - NAME_X, y + 19, wrong ? menu_word(wrong) : now ? menu_word(s_build ? "GO ON BUILDING" : "FLY THIS MAP") : name, letters);
+            if (on && now) { kit_text(NAME_X + 8, y + 19, "<", KIT_ORANGE); kit_text(X + W - 13, y + 19, ">", KIT_ORANGE); }
             kit_button(NAME_X, y, X + W - NAME_X, HIGH, ring);
         } else {
             kit_text_in(NAME_X, NAME_W, y + 19, name, letters);

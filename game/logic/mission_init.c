@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "logic/own_mission.h"
 #include "logic/tile_sets.h"
 
 #define K_DISPLAY (0x800BCE48u)
@@ -81,6 +82,41 @@ u32 heap_free(void)
 {
     
     return K_HEAP_TOP - mem_r32(mem_r32(G_SCENE) + 28);
+}
+
+/* The light on everything, from the sky's record (also when the Mission Builder changes that). */
+void sky_light_setup(void)
+{
+    GUEST_FRAME(f, 0x30);
+    const u32 s3 = mem_r32(G_WORLD);
+    const u32 z = FRAME_AT(f, 0x18), ang = FRAME_AT(f, 0x20), mat = FRAME_AT(f, 0x28);
+    mem_w16(z, 0);
+    mem_w16(z + 2, 0);
+    mem_w16(z + 4, 0x1000);
+    const u32 md = mem_r32(s3 + 580);
+    mem_w16(s3 + 0x8C, mem_r16(md + 0x40));
+    mem_w16(s3 + 0x92, mem_r16(md + 0x42));
+    mem_w16(s3 + 0x98, mem_r16(md + 0x44));
+    mem_w16(s3 + 0x8E, mem_r16(md + 0x50));
+    mem_w16(s3 + 0x94, mem_r16(md + 0x52));
+    mem_w16(s3 + 0x90, 0);
+    mem_w16(s3 + 0x96, 0);
+    mem_w16(s3 + 0x9C, 0);
+    mem_w16(s3 + 0x9A, mem_r16(md + 0x54));
+    for (u32 k = 0; k < 18; k += 2) mem_w16(s3 + 0x6C + k, 0);
+    mem_w32(s3 + 0xAC, ((u32)(mem_r16s(md + 0x46))));
+    mem_w32(s3 + 0xB0, ((u32)(mem_r16s(md + 0x48))));
+    mem_w32(s3 + 0xB4, ((u32)(mem_r16s(md + 0x4A))));
+    mem_w16(ang, mem_r16(md + 0x3C));
+    mem_w16(ang + 4, 0);
+    mem_w16(ang + 2, mem_r16(md + 0x3E));
+    rot_matrix_yxz_fast(ang, mat);
+    apply_matrix_sv(mat, z, s3 + 0x6C);
+    mem_w16(ang, mem_r16(md + 0x4C));
+    mem_w16(ang + 4, 0);
+    mem_w16(ang + 2, mem_r16(md + 0x4E));
+    rot_matrix_yxz_fast(ang, mat);
+    apply_matrix_sv(mat, z, s3 + 0x72);
 }
 
 /* 80032754 */
@@ -167,37 +203,7 @@ u32 mission_init(void)
         const u32 md = mem_r32(wo + 580);
         fog_table(mem_r16s(md + 12), mem_r16s(md + 14), t);
     }
-    {
-        const u32 s3 = mem_r32(G_WORLD);
-        const u32 z = FRAME_AT(f, 0x18), ang = FRAME_AT(f, 0x20), mat = FRAME_AT(f, 0x28);
-        mem_w16(z, 0);
-        mem_w16(z + 2, 0);
-        mem_w16(z + 4, 0x1000);
-        const u32 md = mem_r32(s3 + 580);
-        mem_w16(s3 + 0x8C, mem_r16(md + 0x40));
-        mem_w16(s3 + 0x92, mem_r16(md + 0x42));
-        mem_w16(s3 + 0x98, mem_r16(md + 0x44));
-        mem_w16(s3 + 0x8E, mem_r16(md + 0x50));
-        mem_w16(s3 + 0x94, mem_r16(md + 0x52));
-        mem_w16(s3 + 0x90, 0);
-        mem_w16(s3 + 0x96, 0);
-        mem_w16(s3 + 0x9C, 0);
-        mem_w16(s3 + 0x9A, mem_r16(md + 0x54));
-        for (u32 k = 0; k < 18; k += 2) mem_w16(s3 + 0x6C + k, 0);
-        mem_w32(s3 + 0xAC, ((u32)(mem_r16s(md + 0x46))));
-        mem_w32(s3 + 0xB0, ((u32)(mem_r16s(md + 0x48))));
-        mem_w32(s3 + 0xB4, ((u32)(mem_r16s(md + 0x4A))));
-        mem_w16(ang, mem_r16(md + 0x3C));
-        mem_w16(ang + 4, 0);
-        mem_w16(ang + 2, mem_r16(md + 0x3E));
-        rot_matrix_yxz_fast(ang, mat);
-        apply_matrix_sv(mat, z, s3 + 0x6C);
-        mem_w16(ang, mem_r16(md + 0x4C));
-        mem_w16(ang + 4, 0);
-        mem_w16(ang + 2, mem_r16(md + 0x4E));
-        rot_matrix_yxz_fast(ang, mat);
-        apply_matrix_sv(mat, z, s3 + 0x72);
-    }
+    sky_light_setup();
     messages_alloc();
     world_setup();
     {
@@ -666,6 +672,7 @@ void world_setup(void)
         const s32 k = lib_rand() % 3;
         mem_w32(K_MSN_FILE, file + mem_r32(mem_r32(K_MSN_FILE) + 4 * ((u32)(k)) + 4));
     }
+    mem_w32(K_MSN_FILE, own_mission_file(mem_r32(K_MSN_FILE)));
     units_parse();
     scripts_parse();
     mission_state_init();
@@ -831,7 +838,11 @@ void aircraft_records(void)
     GUEST_FRAME(f, 0x18);
     mem_w32(K_MG + 0x60, mem_alloc(((u32)(mem_r8(K_MG + 0x50))) << 6));
     mem_w32(K_MG + 0x28, mem_alloc(0x1700));
-    for (u32 i = 0; i < mem_r8(K_MG + 0x50); ++i) {
+    for (u32 i = 0; i < mem_r8(K_MG + 0x50); ++i) aircraft_record(i);
+}
+void aircraft_record(u32 i)                 /* (also when the Mission Builder has another unit in the slot) */
+{
+    {
         const u32 r = mem_r32(K_MG + 0x60) + 64 * i;
         const u32 e = mem_r32(mem_r32(G_SLOTS) + 4 * i);
         const u32 d = mem_r32(K_MG + 0x68) + 44 * i;
@@ -867,8 +878,12 @@ void ground_records(void)
     const u32 n = mem_r8(K_MG + 0x58);
     const u32 base = mem_alloc(40 * n);
     mem_w32(K_MG + 0x64, base);
-    u32 d = mem_r32(K_MG + 0x6C);
-    for (u32 i = 0; i < mem_r8(K_MG + 0x58); ++i, d += 36) {
+    for (u32 i = 0; i < mem_r8(K_MG + 0x58); ++i) ground_record(i);
+}
+void ground_record(u32 i)
+{
+    const u32 base = mem_r32(K_MG + 0x64), d = mem_r32(K_MG + 0x6C) + 36 * i;
+    {
         const u32 r = base + 40 * i;
         mem_w32(r + 8, d);
         mem_w32(r + 4, mem_r32(mem_r32(G_GROUND_SLOTS) + 4 * i));
@@ -1104,12 +1119,20 @@ void air_units_setup(void)
         mem_w32(G_SLOT_FLAGS + 4 * i, 0);
     }
     for (u32 i = 2; i < mem_r8(K_MG + 0x50); ++i) {
+        mem_w32(K_RADAR_BLIPS + 4 * i, mem_alloc(12));
+        mem_w32(G_RELATION + 4 * i, mem_alloc(40));
+        air_unit_setup(i);
+    }
+}
+void air_unit_setup(u32 i)
+{
+    mem_w32(slot(i), i);
+    mem_w32(G_SLOT_FLAGS + 4 * i, 0);
+    {
         const u32 e = slot(i);
         const u32 rec = mem_r32(K_MG + 0x60) + 64 * i;
         const u32 def = mem_r32(rec + 12), hp = mem_r32(rec + 16), ai_def = mem_r32(rec + 48);
         mem_w32(e, mem_r32(e) | 0x4000u);
-        mem_w32(K_RADAR_BLIPS + 4 * i, mem_alloc(12));
-        mem_w32(G_RELATION + 4 * i, mem_alloc(40));
         relation_reset(i);
         const u32 side = mem_r8(def);
         if (side == 0) mem_w32(e, mem_r32(e) | 0x40u);
@@ -1166,12 +1189,20 @@ void ground_units_setup(void)
         mem_w32(G_SLOT_FLAGS + 0x80 + 4 * i, 0);
     }
     for (u32 i = 0; i < mem_r8(K_MG + 0x58); ++i) {
+        mem_w32(K_RADAR_BLIPS + 0x80 + 4 * i, mem_alloc(12));
+        mem_w32(G_RELATION + 0x80 + 4 * i, mem_alloc(40));
+        ground_unit_setup(i);
+    }
+}
+void ground_unit_setup(u32 i)
+{
+    mem_w32(mem_r32(mem_r32(G_GROUND_SLOTS) + 4 * i), 32 + i);
+    mem_w32(G_SLOT_FLAGS + 0x80 + 4 * i, 0);
+    {
         const u32 e = mem_r32(mem_r32(G_GROUND_SLOTS) + 4 * i);
         const u32 rec = mem_r32(K_MG + 0x64) + 40 * i;
         const u32 def = mem_r32(rec + 8), hp = mem_r32(rec + 12);
         mem_w32(e, mem_r32(e) | 0x4000u);
-        mem_w32(K_RADAR_BLIPS + 0x80 + 4 * i, mem_alloc(12));
-        mem_w32(G_RELATION + 0x80 + 4 * i, mem_alloc(40));
         relation_reset(32 + i);
         const u32 side = mem_r8(def);
         if (side == 0) mem_w32(e, mem_r32(e) | 0x40u);

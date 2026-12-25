@@ -10,7 +10,7 @@ Made from the player's own discs by the builder, like TEXPACK.BIN: it never
 ships with the project.
 
 File (little-endian; offsets from the file's start):
-    0   'AC3G', u32 version (1), u32 sets, u32 pages, u32 level sets,
+    0   'AC3G', u32 version (2), u32 sets, u32 pages, u32 level sets,
         u32 offsets of: the set records, the pages, the level sets; u32 file size
     a set, 128 bytes:
         0   u32 id (CRC-32 of its tiles and palettes: maps name it by this)
@@ -43,7 +43,8 @@ File (little-endian; offsets from the file's start):
     palettes: 64 of 16 colours (15 bits, red lowest; bit 15 as the disc has it),
         then the lights that pulse, 16 of 12 bytes, as the game has them: u16
         palette << 4 | colour, s16 speed, s16 where it begins, u16 0 (one
-        colour is the palette's), u8[3] the other, 0
+        colour is the palette's), u8[3] the other, 0; then the set's guide
+        (tile_guide.py)
     normals: s16 x, y, z, 0 (4096: 1.0)
     pages: 32,768 bytes each, 256 x 256 texels, the left one in the low half
     level sets: 10,752 bytes each: the page at 128, 64 and 32 texels a side,
@@ -53,7 +54,7 @@ File (little-endian; offsets from the file's start):
 import struct
 import zlib
 
-from . import packs
+from . import packs, tile_guide
 
 GRID = 131072
 PAGE = 32768
@@ -313,6 +314,7 @@ class Library:
 
         records, data = bytearray(), bytearray()
         nq = nv = 0
+        look = []                                  # (tile_guide.py)
         for verts, quads, top in models:
             at = 16 * len(models) + len(data)
             data += b''.join(struct.pack('<4h', *v, 0) for v in verts)
@@ -339,6 +341,13 @@ class Library:
             records += struct.pack('<IHBBhh3BB', at, len(quads), len(verts), int(255 * water / whole) if whole else 0, top, foot, *rgb, min(255, bin(used).count('1')))
             nq += len(quads)
             nv += len(verts)
+            corner = [None] * 4
+            for x, y, z in verts:
+                if abs(x) == 1024 and abs(z) == 1024:
+                    c = (x > 0) + 2 * (z > 0)
+                    corner[c] = y if corner[c] is None else max(corner[c], y)
+            look.append(dict(texels=[(pages[local[q[2]]], q[1]) for q in quads], water=int(255 * water / whole) if whole else 0,
+                             top=top, foot=foot, rgb=rgb, corner=corner))
         tiles = bytes(records + data)
         ids = zlib.crc32(raw, zlib.crc32(tiles))
         for s in self.sets:
@@ -347,7 +356,8 @@ class Library:
                 return True
         self.sets.append(dict(id=ids, missions=list(missions), tiles=tiles, ntiles=len(models), grid=leaves['/1'], palettes=raw,
                               normals=b''.join(normals), haze=bytes(leaves['/0'][8:11]) + b'\0', pages=pages, levels=levels,
-                              lights=_lights(leaves['/0']), quads=nq, verts=nv, sea=_sea(models, leaves['/1'])))
+                              lights=_lights(leaves['/0']), quads=nq, verts=nv, sea=_sea(models, leaves['/1']), look=look, sky=bytes(leaves['/0'])))
+        self.sets[-1]['level'] = self.sets[-1]['sea'][1]
         return True
 
     def write(self, path):
@@ -364,11 +374,12 @@ class Library:
             at += pad + len(b)
             placed[b] = at - len(b)
             return at - len(b)
+        self.unknown = tile_guide.make(self.sets)
         recs = bytearray()
         for s in self.sets:
             m = (s['missions'] + [255] * 8)[:8]
             rec = struct.pack('<I8B2H4s', s['id'], *m, s['ntiles'], len(s['pages']), s['haze'])
-            rec += struct.pack('<4I', put(s['tiles']), len(s['tiles']), put(s['grid']), put(s['palettes'] + s['lights'].ljust(192, b'\0')))
+            rec += struct.pack('<4I', put(s['tiles']), len(s['tiles']), put(s['grid']), put(s['palettes'] + s['lights'].ljust(192, b'\0') + s['guide']))
             rec += struct.pack('<IHHII', put(s['normals']), len(s['normals']) // 8, len(s['lights']) // 12, s['quads'], s['verts'])
             for k in ('pages', 'levels'):
                 rec += struct.pack('<16H', *(s[k] + [0xFFFF] * 16)[:16])
@@ -377,7 +388,7 @@ class Library:
         pages = put(b''.join(self.pages))
         levels = put(b''.join(self.levels))
         with open(path, 'wb') as f:
-            f.write(head.pack(b'AC3G', 1, len(self.sets), len(self.pages), len(self.levels), 64, pages, levels, at).ljust(64, b'\0'))
+            f.write(head.pack(b'AC3G', 2, len(self.sets), len(self.pages), len(self.levels), 64, pages, levels, at).ljust(64, b'\0'))
             f.write(recs)
             for b in blobs:
                 f.write(b)

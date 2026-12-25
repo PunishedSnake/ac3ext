@@ -21,6 +21,13 @@ again: it draws the Japanese letters it finds in that file. The page of texture
 memory they go to has room for eight or nine lines of 25 Japanese letters
 (`menu_kit.c`, `FACES_AT`).
 
+The Mission Builder's editor in the air has letters of its own
+(`game/logic/editor_letters.c`, drawn by `tools/editor_letters.py`): Barlow Semi
+Condensed SemiBold for text, Oswald Medium for headings, M PLUS 1p Medium for the
+Japanese letters its words need (`game/logic/editor_words.c`), and signs for the pad's
+buttons, which the tool draws itself. After a change to a Japanese word there, run it
+again.
+
 These letters are a derivative of the fonts above and stay under the same
 licence:
 

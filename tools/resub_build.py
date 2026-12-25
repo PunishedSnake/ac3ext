@@ -49,7 +49,9 @@ What it does:
      (tools/ac3lib/texpack.py; tools/assets/texpack.py dump writes the
      originals as <hash>.png to start from);
      writes the Mission Builder's TILES.BIN: every map's tiles in a form
-     that can be mixed (tools/ac3lib/tileset.py, docs/MAP_FORMAT.md);
+     that can be mixed (tools/ac3lib/tileset.py, docs/MAP_FORMAT.md), and
+     UNITS.BIN: each kind of aircraft, ship, vehicle and building the game
+     has, for itself (tools/ac3lib/unitset.py);
      with --elf, copies the game (ac3native.elf) into the folder;
   7. with --image (needs --elf): a bootable PS2 DVD image of the folder,
      OUT_BASE.iso (tools/ac3lib/iso.py): burn it to a DVD-R, install it for
@@ -595,6 +597,10 @@ def main():
             exe = f.read()
         sets, pages, size = tileset.build(game.read('ACE.BPH'), game.read('ACE.BPB'), exe, os.path.join(a.out, 'TILES.BIN'))
         print(f'wrote TILES.BIN: {sets} tile sets, {pages} pages, {size / 1e6:.1f} MB')
+        # its units (docs/MAP_FORMAT.md, "UNITS.BIN")
+        from ac3lib import unitset
+        units, size = unitset.build(game.read('ACE.BPH'), game.read('ACE.BPB'), exe, os.path.join(a.out, 'UNITS.BIN'), log=print)
+        print(f'wrote UNITS.BIN: {units} aircraft, ships, vehicles and buildings, {size / 1e6:.1f} MB')
         # the game
         if a.elf:
             shutil.copyfile(a.elf, os.path.join(a.out, 'ac3ext.elf'))

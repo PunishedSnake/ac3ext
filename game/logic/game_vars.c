@@ -1,4 +1,5 @@
 /* game_vars.c - generated */
+#include "canvas.h"
 #include "logic/port.h"
 #include "tile_pages.h"
 
@@ -44,6 +45,8 @@ __attribute__((weak)) int own_read(const char *form, int number, int where, u8 *
 __attribute__((weak)) int own_list(const char *form, int where, int most, int *numbers) { (void)form; (void)where; (void)most; (void)numbers; return 0; }
 u32 g_tile_mask = 511u;
 __attribute__((weak)) u32 display_index4(u32 tpage, u32 u, u32 v) { (void)tpage; (void)u; (void)v; return 1; }
+__attribute__((weak)) const Canvas *volatile g_canvas;
+__attribute__((weak)) CanvasPages g_canvas_pages;
 __attribute__((weak)) void display_far_mesh_frame(u32 ot_entry, const FarMeshFrame *f) { (void)ot_entry; (void)f; }
 __attribute__((weak)) int display_far_mesh_vu_ok(void) { return 0; }
 __attribute__((weak)) void display_far_mesh(u32 ot_entry, const FarMeshVert *vs, u32 nv, const u16 *strips, u32 nstrips)

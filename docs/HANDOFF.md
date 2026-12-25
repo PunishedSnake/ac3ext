@@ -1,5 +1,36 @@
 # Handoff: taking over AC3ext development
 
+## The Mission Builder whole: screen, units, tasks, sky, random maps (Claude Opus 5.6, 25 Dec 2026)
+
+The owner's wishes after the first editor: less scrolling and digging, groups with
+names in every language, turning, tabs, more of the pad, enemies picked like tiles,
+objectives, time of day and weather, a randomizer with kinds of land, shores and
+borders that fit themselves, "a proper UI, not just the one based on pause menu". All of
+it is there (docs/MISSION_BUILDER.md, docs/MAP_FORMAT.md).
+
+- *An image has to be built again*: TILES.BIN is of version 2, **UNITS.BIN** is new.
+  Maps saved with c20476e (version 1) still open.
+- Who does what: `editor_screen.c` the page and its tabs, `editor_kit.c` drawing on the
+  canvas (`runtime/include/canvas.h`), `editor_pictures.c` small pictures of tiles and
+  units, `editor_words.c` words, `map_editor.c` what the buttons do to the map, `land.c`
+  kinds, borders and random maps, `own_mission.c` units and tasks, `own_sky.c` light
+  and weather, `tile_sets.c` made tiles. Shared state: `editor_state.h`.
+- Things found out on the way, for whoever touches this next: an aircraft's model
+  is in quarter units, a ground unit's is not; `psx_load_image` reads the console's own
+  2 MB only, not the memory beside them; a unit is drawn if its slot has 0x14000, which
+  a script says after `air_activate`; the 24 bytes a definition names at 33 are a pilot's
+  skill, floor and ceiling (of a ground unit its gun, with the sector it covers);
+  the words at +20 and +24 of a sky record are colours, not distances; the far land
+  is made by the game's clock, which stands still under the editor (`g_editor_beat`).
+- Tile groups are sorted by hand for one map of each place in `tile_guide.py`. Look at a
+  sheet of the tiles drawn by the game's own rules before changing a number there.
+- Proof that the story is as it was: `flight_compare.py` against c20476e, 0 of 1.4
+  million primitives differ; real runs of old and new ELF of nine missions, RAM and
+  picture the same.
+- To test: `research_tiles=2` and 4 as before; the editor opens some 5,500 fields after the
+  start with the harness's pad script.
+
+
 ## Maps of our own, and the Mission Builder's map (Claude Opus 5.6, 25 Dec 2026)
 
 The owner asked for a map format with larger limits, in the original's sixteen

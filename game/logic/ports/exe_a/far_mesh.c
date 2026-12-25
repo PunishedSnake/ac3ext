@@ -36,6 +36,7 @@
 #include "logic/port.h"
 #include "ac3/far_mesh.h"
 #include "logic/terrain_variety.h"
+#include "logic/tile_sets.h"
 
 #include "tile_pages.h"
 #include <math.h>
@@ -1889,9 +1890,11 @@ void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, 
     g_land_tick = tick;
     g_land_view[0] = cam_x; g_land_view[1] = cam_y; g_land_view[2] = cam_z;
     for (int i = 0; i < 3; ++i) g_land_view[3+i] = (s32)(r[2][i] * 4096.0f);
-    const int advance = s_budget_world != world || s_budget_tick != tick;
+    /* (the Mission Builder's editor looks at a world that stands still: its own beat) */
+    const u32 beat = tick + g_editor_beat[0];
+    const int advance = s_budget_world != world || s_budget_tick != beat;
     if (advance) {
-        s_budget_world = world; s_budget_tick = tick;
+        s_budget_world = world; s_budget_tick = beat;
         s_new_left = 64;
         s_corner_new = 12000;
         /* (g_land_rules) While the bake runs it does that work in its own

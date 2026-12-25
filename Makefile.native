@@ -144,7 +144,7 @@ $(shell mkdir -p $(BUILD); echo '$(EE_CFLAGS) $(PROFILE_MADE)' | cmp -s - $(FLAG
 
 # Menu pages and the editor: their small variables are no use in the
 # scratchpad, which has none to spare (platform/ps2/ac3.ld).
-COLD = $(addprefix $(BUILD)/game/logic/, map_editor.o map_file.o tile_sets.o photo_mode.o menu_kit.o menu_words.o \
+COLD = $(addprefix $(BUILD)/game/logic/, map_editor.o map_file.o tile_sets.o land.o own_mission.o own_sky.o editor_kit.o editor_letters.o editor_pictures.o editor_screen.o editor_words.o photo_mode.o menu_kit.o menu_words.o \
          ports/o2_a/builder_page.o ports/o2_a/free_flight_page.o ports/o2_a/route_page.o ports/o2_a/engine_pages.o)
 $(COLD): EE_CFLAGS += -G0
 $(BUILD)/game/%.o: game/%.c $(FLAGS_STAMP)

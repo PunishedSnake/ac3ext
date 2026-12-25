@@ -97,6 +97,16 @@ the same attitude, once gave an average of 0, and an aircraft seen from
 straight ahead or from above stood the other way for one picture. Whoever mixes
 angles takes the difference first and wraps it.
 
+**The canvas** (`runtime/include/canvas.h`, `gs_canvas.c`) is a page of its own over
+the finished world: runs of triangles, sprites and lines in 640 x 480 points, three
+pages of letters, sixteen small pictures. It is the last thing in a
+picture (after bloom, smear and photo looks, `gs_post_world`), in GS context 2, with no
+depth. It borrows `XYOFFSET_2` (its middle is 2,048, for what is left of the page or
+above it) and gives it back as 0, sets `ALPHA_2`, `TEX1_2`, `TEXA` and forgets the
+kept ones, and takes its textures from the slots all pictures share (keys `TP_SLOT`).
+Who fills it keeps two pages and hands one over when it is whole (`g_canvas`); its
+memory is freed after `display_retire_geometry`.
+
 **What is looked up once for a batch is read when it is looked up.** The small
 tables beside the renderer (`s_vuf_kept`: a material's page and levels) have a
 few places a key; a second lookup of the same batch may take the first one's.

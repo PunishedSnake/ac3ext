@@ -212,6 +212,8 @@ static const char *const k_words[][4] = {
     { "WHAT TO BUILD ON", "What to build on", "土台の選択", "Da dove iniziare" },
     { "WHOSE SKY AND TILES", "Whose sky and tiles", "空とタイルの選択", "Cielo e terreno" },
     { "BUILD", "Build", "作成開始", "Costruisci" },
+    { "FLY THIS MAP", "Fly this map", "このマップを飛行", "Vola su questa mappa" },
+    { "GO ON BUILDING", "Go on building", "作成を続ける", "Continua a costruire" },
     { "PLACE", "", "", "Luogo" },
     { "THE OPEN SEA", "", "", "Mare aperto" },
     { "NOTHING ON IT YET", "", "", "Ancora vuoto" },
@@ -221,6 +223,7 @@ static const char *const k_words[][4] = {
     { "ON USB", "", "", "Su USB" },
     { "ON CARD 1", "", "", "Sulla card 1" },
     { "ON CARD 2", "", "", "Sulla card 2" },
+    { "NOT SAVED YET", "Not saved yet", "未保存", "Non ancora salvata" },
     { "NO TILES.BIN: BUILD AGAIN", "", "", "Manca TILES.BIN" },
     { "NOT ENOUGH MEMORY", "", "", "Memoria esaurita" },
     { "EIGHT TILE SETS ARE THE MOST", "", "", "Massimo otto terreni" },
@@ -264,6 +267,13 @@ static const char *const k_words[][4] = {
     { "ORBIT", "", "", "Orbita" },
     { "PLAYER", "", "", "Giocatore" },
     { "TARGET", "", "", "Bersaglio" },
+    /* a map's own task (own_mission.c) */
+    { "MISSION ACCOMPLISHED", "", "", "Missione compiuta" },
+    { "MISSION FAILED", "", "", "Missione fallita" },
+    { "ENEMIES", "", "", "Nemici" },
+    { "TARGETS", "", "", "Bersagli" },
+    { "DEFEND", "", "", "Difendi" },
+    { "TO GO", "", "", "Mancano" },
 };
 enum { ENGLISH = 1, JAPANESE, ITALIAN };
 

@@ -59,12 +59,18 @@ static u32 pack(const u16 *g, u16 *to)
     return out;
 }
 
-u32 map_file_write(u8 *to, MapFile head, const u16 *grid)
+u32 map_file_write(u8 *to, MapFile head, const u16 *grid, const MadeTile *made, const OwnUnit *units)
 {
     memcpy(head.magic, "AC3M", 4);
     head.version = MAP_FILE_VERSION;
     head.cells = pack(grid, (u16 *)(void *)(to + sizeof head));
-    head.size = (u32)sizeof head + 2 * head.cells;
+    u32 at = (u32)sizeof head + 2 * head.cells;
+    memcpy(to + at, made, sizeof *made * head.made);
+    at += (u32)sizeof *made * head.made;
+    u32 many = 0;
+    for (u32 k = 0; k < OWN_UNITS; ++k) if (units[k].kind != 255) { memcpy(to + at + 4 + sizeof *units * many, &units[k], sizeof *units); ++many; }
+    memcpy(to + at, &many, 4);
+    head.size = at + 4 + (u32)sizeof *units * many;
     head.crc = 0;
     memcpy(to, &head, sizeof head);
     head.crc = crc32_of(to + 16, head.size - 16);
@@ -72,12 +78,24 @@ u32 map_file_write(u8 *to, MapFile head, const u16 *grid)
     return head.size;
 }
 
+/* where what follows the grid begins; 0: nothing does, or it is not all there */
+static u32 more_at(const u8 *file, const MapFile *head, u32 *units)
+{
+    const u32 at = (u32)sizeof *head + 2 * head->cells, then = at + (u32)sizeof(MadeTile) * head->made;
+    *units = 0;
+    if (head->version < 2 || then + 4 > head->size) return 0;
+    memcpy(units, file + then, 4);
+    return *units <= OWN_UNITS && then + 4 + (u32)sizeof(OwnUnit) * *units == head->size ? at : 0;
+}
+
 bool map_file_ok(const u8 *file, u32 size, MapFile *head)
 {
     if (size < sizeof *head) return false;
     memcpy(head, file, sizeof *head);
-    if (memcmp(head->magic, "AC3M", 4) || head->version != MAP_FILE_VERSION || head->size > size || head->cells > size / 2 ||
-        head->size != sizeof *head + 2 * head->cells || !head->sets || head->sets > MAP_FILE_SETS) return false;
+    if (memcmp(head->magic, "AC3M", 4) || !head->version || head->version > MAP_FILE_VERSION || head->size > size || head->cells > size / 2 ||
+        head->made > MADE_MOST || !head->sets || head->sets > MAP_FILE_SETS) return false;
+    u32 units;
+    if (head->version == 1 ? head->size != sizeof *head + 2 * head->cells : !more_at(file, head, &units)) return false;
     head->name[sizeof head->name - 1] = 0;
     return crc32_of(file + 16, head->size - 16) == head->crc;
 }
@@ -102,4 +120,23 @@ bool map_file_grid(const u8 *file, u32 size, u16 *grid)
         }
     }
     return at == MAP_CELLS && in == end;
+}
+
+bool map_file_more(const u8 *file, u32 size, MadeTile *made, OwnUnit *units)
+{
+    MapFile head;
+    if (!map_file_ok(file, size, &head)) return false;
+    for (u32 k = 0; k < OWN_UNITS; ++k) units[k].kind = 255;
+    u32 many;
+    const u32 at = more_at(file, &head, &many);
+    if (!at) return true;                           /* (version 1 has none) */
+    memcpy(made, file + at, sizeof *made * head.made);
+    u32 air = 0, ground = OWN_AIR;
+    for (u32 k = 0; k < many; ++k) {
+        OwnUnit u;
+        memcpy(&u, file + at + sizeof *made * head.made + 4 + sizeof u * k, sizeof u);
+        if (u.kind > UNIT_HOVERS || u.side >= UNIT_SIDES || u.order >= UNIT_ORDERS) continue;
+        if (u.kind == UNIT_FLIES ? air < OWN_AIR : ground < OWN_UNITS) units[u.kind == UNIT_FLIES ? air++ : ground++] = u;
+    }
+    return true;
 }

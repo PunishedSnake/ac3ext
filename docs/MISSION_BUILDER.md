@@ -5,18 +5,22 @@ an open sea or on one of the game's maps; place enemy and friendly units with a
 behaviour, position and height; choose an objective from ready templates; fly
 it; save it to a USB drive or the memory card.
 
-**There today** (25 December 2026): the map. Its page in the Mission Simulator,
-the editor in the air, tiles of up to eight sets on one map, saving, opening, the
-test flight. **To come**: RANDOM, stamps along a line, units, routes, objectives
-(below, as planned). Not yet run on a console.
+**There today** (25 December 2026): all of that. The editor with its own screen
+and six tabs, tiles in groups by what they are, brushes whose shores and slopes fit
+by themselves, pieces to turn and mirror, 71 kinds of units, five waves, six tasks,
+any hour and weather of the game over any land, random maps of thirteen kinds,
+saving, opening, flying. **Not there yet**: routes, areas, an escort to a place (at
+the end). Not yet run on a console.
 
 ## Principles
 
-- **In the game, with a DualShock 2**, digital buttons only (no pressure:
-  one press is one step, so the same input always does the same thing).
-- **Simple screens in the game's own look**: the Data Swallow menus' panels,
-  font, colours and sounds (`ports/o2_a`, `o2_menu.c`), drawn with the
-  game's own UI pieces. No new art in imitation of the HUD or the logo.
+- **In the game, with a DualShock 2**: every button of it has its place, and none
+  needs pressure (one press is one step, so the same input always does the same).
+- **A screen of its own** in the air: an editor needs lists, pictures and columns that
+  the pause menu's box has no room for (`logic/editor_kit.c`, drawn over the world by
+  `runtime/src/gs/gs_canvas.c`). On the ground its page is one of the Data Swallow
+  menus. No new art in imitation of the HUD or the logo; what it shows of the game,
+  tiles, aircraft, places, are pictures drawn from the player's own files.
 - **Built on the game's own mission machinery**: a custom mission becomes
   the same records and script the game's missions are made of, run by the
   same code (units, AI, script interpreter, map patches). The editor writes
@@ -205,155 +209,155 @@ circles (`ports/o2_a/builder_page.c`), with a page like Free Flight's:
 
 ### In the air over it
 
-There is no screen with symbols: the editor (`logic/map_editor.c`) is the flight,
-standing still, seen from above by a camera of its own. The game's renderer
-draws the land from the grid that is being changed, so what is seen is what will
-be flown over, near and far. The tiles in hand lie on the map under a frame and
-blink with what was there. In the corner is the whole map, as the radar has it.
+The editor (`logic/map_editor.c`, `editor_screen.c`) is the flight, standing still,
+seen by a camera of its own. The game's renderer draws the land from the grid that is
+being changed, so what is seen is what will be flown over, near and far. What is in
+hand lies on the map and blinks with what was there. In the corner is the whole map.
 
-TRIANGLE shows where tiles come from: for each set in use the game's map of it,
-and all of its tiles laid out one by one. One flies over those the same way, takes
-a piece of 1 x 1 to 16 x 16, a street, a harbour, a ridge, and is back over one's
-own map with it. ADD TILES OF in the menu brings another set in. The open sea of a
-piece becomes the map's own, so that no square of other water is about it.
+| | On the map: LAND | On the map: UNITS |
+| --- | --- | --- |
+| Left stick | over the land | the same |
+| Right stick | around; steeper, flatter | |
+| L2, R2 | farther, nearer | |
+| D-pad | one square | up, down: altitude; left, right: side |
+| O | put down; held: paint | put down; pick up the one here |
+| Square | take what is under the frame | its settings |
+| X | undo, stroke by stroke (8,192 squares) | take it away; drop what is in hand |
+| L1, R1 | turn the piece by a quarter | heading |
+| L3 | mirror it | target (TGT) or not |
+| R3 | from straight above, and back | |
+| SELECT | the size: 1 to 16 | order: patrol, attack, escort, hold |
+| Triangle | the tabs | |
+| START | the FILE tab | |
 
-| Button | |
-| --- | --- |
-| Left stick / D-pad | over the land / one tile at a time |
-| Right stick | around; steeper, flatter |
-| L2, R2 | nearer, farther |
-| O | put down; held: paint |
-| Square | take what is under the frame |
-| X | undo, stroke by stroke (4,096 tiles) |
-| Triangle | the maps to take from, and back |
-| L1, R1 | another tile in hand; there: another map |
-| SELECT | the size: 1, 2, 3, 4, 6, 8, 12, 16 |
-| L3 | the open sea in hand |
-| START | the menu: TEST FLIGHT, SAVE, SAVE AS A NEW MAP, ADD TILES OF, LEAVE |
+In the tabs: L1, R1 the next tab; L2, R2 the next group; D-pad or left stick to
+choose, O to take, X back to the map, SELECT for all the buttons.
 
-TEST FLIGHT puts the aircraft over the place looked at. The pause menu there has
-EDITOR in its last row: back to the map, where one is.
+- **LAND.** On the left the groups, on the right pictures of what is in them, thirty at
+  a time. GROUND BRUSHES are kinds of ground (sea, forest, a city, hills of a height):
+  the borders to what is about them, shores, slopes, quays, come by themselves.
+  STRUCTURES are pieces of the place's own map that stand alone: a base, a dome, an
+  airfield. Then the tiles one by one: SEA, SHALLOWS, COAST, PLAINS, FOREST, HILLS,
+  MOUNTAINS, RIVERS, DESERT, SNOW AND ICE, CITY, HIGH-RISES, INDUSTRY, HARBOUR,
+  AIRFIELD, ROADS AND BRIDGES, FACILITIES, UNDERGROUND. ADD A PLACE brings another of
+  the 51 in, by its name and hour; Square shows the tiles of one place alone.
+- **UNITS.** FIGHTERS, ATTACKERS, LARGE AIRCRAFT, HELICOPTERS, AIR DEFENCE, SHIPS,
+  BUILDINGS, and what is ON THIS MAP. Each has a side, an order, a strength (of a pilot:
+  how good he is), an altitude, a heading, a wave, and is a target or not.
+- **TASK.** What has to be done, its time, where the player begins.
+- **SKY.** Thirteen times of day, five kinds of weather, clouds or none.
+- **RANDOM MAP.** Below.
+- **FILE.** TEST FLIGHT, SAVE, SAVE AS A NEW MAP, whether borders fit by themselves,
+  ALL BUTTONS, LEAVE.
 
-### Tools to come
+TEST FLIGHT begins at the player's place (or here, as long as there is none). When the
+task is done or failed one is back in the editor, also by EDITOR in the pause menu; who
+falls begins again. FLY THIS MAP on the page flies it as its maker left it: done, one is
+back in the menu; failed, it begins again.
 
-- **FILL**: a rectangle with one tile or a repeating piece.
-- **UNITS**: place an aircraft or a ground unit at the cursor: type (from
-  the models the place's pack carries), side, altitude, heading,
-  behaviour preset, skill.
-- **ROUTES**: a chain of waypoints (with altitudes) a unit follows: patrols,
-  convoys, an escorted transport's path.
-- **AREAS**: circles that the objectives and behaviours refer to (a patrol
-  area, a target zone, the mission area's edge).
-- **START**: the player's start point, heading, altitude and speed.
-- **OBJECTIVE**: the template and its settings (below).
-
-### Behaviour presets
-
-Named presets over the AI modes, so nobody edits AI bytes:
-
-| Preset | Built from |
-| --- | --- |
-| PATROL (area) | default mode, home in the area |
-| INTERCEPT | chase the player |
-| ESCORT (unit) | escort mode, the unit as its lead |
-| FOLLOW ROUTE | path mode on a route |
-| FORMATION (lead) | formation with a leader's group links |
-| CIRCLE (point) | circling at the point and altitude |
-| ACE | default mode, the best flight performance and skill of the set's aircraft |
-| Ground: STATIC, AA GUN, SAM, CONVOY (route) | ground unit types and routes |
-
-Skill is one of three flight-performance records from the game's own
-missions (an easy, a standard and an ace aircraft of that type).
-
-### Objective templates
-
-Scripts generated from settings, like the objectives in Ace Combat 3 and
-Zero:
-
-| Template | Settings | Succeeds | Fails |
-| --- | --- | --- | --- |
-| DESTROY ALL | time limit (optional) | every enemy down | time out |
-| DESTROY TARGETS | the marked units, time limit | every target down | time out |
-| DEFEND | the units or area to protect, duration | the time passes | a protected unit lost |
-| ESCORT | the escorted unit, its route | it reaches the route's end | it is lost |
-| SURVIVE | duration, waves (units appearing at times) | the time passes | the player is down |
-| ACE DUEL | one ace (optionally with wingmen) | the ace down | |
-| RECON | areas to fly through, time limit | every area visited | time out |
-| FREE | (no end) | | |
-
-All of them: the player down fails; the pause menu's quit leaves. Waves
-(units held back and shown at a time or when the previous wave falls) work
-with any template. Results show time, kills and hits; nothing is recorded in
-the game's save.
+Words: English, Japanese, Italian (`logic/editor_words.c`; its letters are drawn by
+`tools/editor_letters.py`, docs/FONTS.md).
 
 ### Which tile goes beside which
 
-Nobody writes that down by hand, and none of it is shipped. When a tile set is
-loaded, the game's own maps of it are read once, 65,536 tiles each: every pair
-that lies side by side there may lie so in ours, with how often it does. Two
-sets of 511 x 511 bits (to the right, below) are 65 KB. Where the maps never put
-two tiles together, their edges are compared: same heights, same colours at the
-corners, the same water line: then they fit too, as a second choice.
+Nobody writes that down by hand. The game's maps were laid by a rule that they still
+show: the corners of the tiles are of a kind (sea, plain, city, a terrace of so many
+metres), and twelve tiles take one kind into another, by which corners are which.
+`tools/ac3lib/tile_guide.py` reads the kinds off each map when TILES.BIN is made
+(docs/MAP_FORMAT.md, "The guide"); `logic/land.c` lays by them:
 
-From that come:
+- a **brush** sets corners to a kind and chooses the tiles round them anew;
+- a **piece** put down gets a border: where the land about it is of another kind, the
+  tiles between are chosen by the rule, or, where the place has no tile for that (a
+  mountain at the sea, a desert's shore, two places), **made**: both grounds cut along
+  a wavy line, the higher side sloping down to the lower, light along the water.
 
-- **the borders**: painting LAND, CITY, HILLS or WATER (kinds, not tiles) sets
-  the kind; the tiles between two kinds, coasts, quays, slopes, are chosen by
-  the table, and changing one square redoes its neighbours. TILES still paints
-  one tile as it is, and marks edges that do not fit in red.
-- **a warning, not a wall**: what does not fit can stay.
+A made tile is written down as what it was made from (`MadeTile`, four numbers), so
+a map with 1,200 of them is still a small file, and there is no picture in it.
 
-### RANDOM: a map from a seed
+### RANDOM MAP
 
-The seed is the console's clock at the moment, shown as eight letters
-(XK4T-9QRM). The same letters with the same tile set give the same map on every
-console: whole numbers only, one generator (xorshift32), one order of work.
+Thirteen kinds of land: ISLANDS, GREEN ISLANDS, OCEAN BASES, COASTLINE, COAST CITY,
+METROPOLIS, NIGHT HARBOUR, ICE COAST, TABLE MOUNTAINS, MOUNTAINS, RIVERLAND, DESERT,
+DESERT COAST. Each is a place, a shape (islands, one island, coast, bay, lakes, no sea)
+and how much there is of land, height, cities, structures; all of that can be changed.
+The NUMBER is the seed, from the clock at first: the same number with the same settings
+makes the same map on every console.
 
-1. *The land's shape*: three layers of value noise over 32 x 32 points, a
-   threshold for the sea (a slider: ISLANDS, COAST, INLAND), an edge of sea or
-   mountains all round.
-2. *Kinds*: height and a second noise make plain, hills, mountains; the best
-   flat places by the water become up to three cities, joined by roads.
-3. *Structures* are stamps from the set's own maps, whole pieces whose edges
-   fit: city blocks grow from their middle, tall ones first; one harbour, one or
-   two airfields along the longest flat strip, bridges where a road meets water
-   less than eight tiles wide.
-4. *Tiles*: the table is asked for every square, those with the fewest choices
-   first, and a square without any gives its neighbours back and tries again.
-   After sixteen tries it takes the best of the second choices. In pieces of
-   16 x 16, so that a slow console shows it growing.
-5. The far land and the radar map are made from the grid as always.
+1. The land's shape and height: layers of value noise, bent by the shape chosen.
+2. Every corner of the map gets its kind from that; every tile follows by the rule.
+3. Cities grow from the best flat places by the water.
+4. Structures go where the ground under them is of the kind they stood on.
 
-RANDOM can be asked again for one part alone (a rectangle), and everything it
-made can be painted over. What is saved is the seed and the changes.
+Three places have no rule to read (Waiapolo's mountains, Chopinburg's rivers, the
+Sandbury desert): their maps are cut into some 220 pieces that go where the rim is as
+high as what is there. No corner of a random map is left that does not meet its
+neighbour's (`tools/tests/land_bench.c` counts them, on the player's own TILES.BIN).
+
+### Units
+
+`logic/own_mission.c`. The base mission's file is replaced in memory before the game
+reads it (`units_parse`), by one with 30 places for aircraft and 32 for what is on the
+ground, all asleep. A unit put down fills its place from UNITS.BIN: the records of
+its type as one of the game's missions flies it, its model beside the map's tiles, its
+texture in the pages the ground of the pack no longer uses. The game's own code flies,
+aims and shoots; nothing of it was written anew. What the builder changes in the records:
+
+| | |
+| --- | --- |
+| order | the AI's mode: 1 patrol, 2 attack (an enemy: the player; an ally: the nearest enemy), 4 escort the nearest of his side; HOLD keeps him where he is, and he does not shoot from the ground |
+| strength, in the air | the pilot's level 0 to 3, his reach, his aim, the wait between his missiles, as the game's four usual kinds have them; hit points x 1/2, 1, 3/2, 2 |
+| strength, on the ground | hit points x 1/2, 1, 2, 4; the pause between shots x 3/2, 1, 3/4, 1/2 |
+| height | a pilot's floor and ceiling: above the map's highest ground |
+| guns and missile sites | cover the whole sky (in the story, the sector their place left them) |
+| ships | the story's never fire. Here the patrol boat and the carrier have the AA gun's arms, destroyer, cruiser and frigate the missile site's |
+
+A wave comes when no enemy of the one before is left. Room for models: 39 textures of
+128 x 128 at a time.
+
+### Tasks
+
+| | Done | Failed |
+| --- | --- | --- |
+| FREE FLIGHT | | |
+| DESTROY ALL ENEMIES | every wave down | the time is up, if there is one |
+| DESTROY THE TARGETS | every enemy marked TGT down | the same |
+| DEFEND THE TARGETS | the time is up, or no enemy left | an ally marked TGT is lost |
+| SURVIVE | the time is up | the player falls |
+| REACH THE PLACE | within so many km of it | the time is up |
+
+The HUD says how many are left, how far, and the time.
+
+### Time of day and weather
+
+`logic/own_sky.c`. An hour is the sky record of a mission that has it: the colours of the
+dome and the haze, the sun, the light on aircraft. How far one sees stays the place's.
+A random map takes the light of its own place, whatever the builder was opened over.
+The ground has its light painted in, so its palettes are tinted by how that light
+differs from the place's own; lamps and windows stay lit at night. Weather is the
+game's own: rain, snow, mist, clouds; rain and mist also take the sun and grey the sky.
 
 ## The file
 
 **MAPnnn.AC3M** (`logic/map_file.c`, docs/MAP_FORMAT.md): the tile sets by their
 ids, the place, the grid packed; 164 bytes for an empty sea, 17 KB for a map like
-the game's. Room is kept in it for units, routes, areas and the objective.
+the game's. The units,
+the task, the sky and the tiles made for it are in it too.
 
 It is saved as photos are (`runtime/include/own_files.h`): beside the game's files
 when the game runs from a USB drive, else in `mass:/AC3EXT/` on a USB drive, and
 without one in the game's save folder on a memory card. SAVE writes the file it
-came from; SAVE AS A NEW MAP takes the next free number (40 to a place).
+came from; SAVE AS A NEW MAP takes the next free number (40 to a place). A map left
+without saving stays in memory until the console is switched off or another is saved:
+the page's list has it as NOT SAVED YET.
 
 ## At run time
 
 1. The place's mission is loaded as the game does, and the map goes in where its
    ground was (`map_unpacked`, tile_sets.c). Its own changes to the map
    (`terrain_patches_all`) are left out: they name its own tiles.
-2. It is flown as Free Flight is: nobody else there, no script, no end.
-3. To come, before `units_parse`: a mission file in memory from the AC3M file
-   (the same tables the game's mission files have), with `K_MSN_FILE` pointing
-   at it. The game sets up units, AI and scripts from it and runs the mission with
-   its own code.
-
-Limits that come with that: aircraft types are those the base pack carries
-(the research lists, per pack, which models and which missions; loading a
-second pack's aircraft models is **open**); no voiced radio (custom missions
-use the generic calls and on-screen messages); 30 aircraft and 32 ground
-units at a time (waves reuse slots).
+2. The mission file is replaced as well (above): the game's scripts, story and radio of
+   that mission are not there. Nothing is recorded in the game's save.
 
 Performance: a map of city stamps draws many more ground objects than the
 game's maps: the editor shows a load meter (objects in view at the cursor)
@@ -363,9 +367,10 @@ and warns past a budget measured on a console.
 
 1. Done: the research above; **Free Flight** (docs/FREE_FLIGHT.md); the form tiles
    have for this (docs/MAP_FORMAT.md); **the map**: page, editor, files, test flight.
-2. The table of neighbours and kinds (above), then **RANDOM**, which needs no more
-   than that; borders that fit themselves.
-3. A hand-written set of units and DESTROY ALL in a file, flown.
-4. **Units, routes, areas, start**; behaviour presets.
-5. **Objectives**.
+2. Done: groups, kinds, borders, turned tiles, **RANDOM MAP**; **units**, **waves**,
+   **tasks**, the player's start; time of day and weather.
+3. **Routes**: waypoints a unit follows (AI mode 5): convoys, patrols, a transport's
+   path; with them the task ESCORT TO A PLACE.
+4. **Areas** that a patrol keeps to; RECON over several places.
+5. RANDOM for one part of a map; units at random.
 6. A height for each square, if maps ask for it (docs/MAP_FORMAT.md).

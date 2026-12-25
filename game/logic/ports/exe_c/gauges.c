@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "logic/tile_sets.h"
 
 #define K_GAUGE_CLOCK (0x800C6D60u)
 
@@ -19,8 +20,9 @@ void gauges_args(u32 hud)
     GUEST_FRAME(frame, 0x48);
     const u32 instruments = FRAME_AT(frame, 0x10);
     mem_w32(instruments, 0x7F);
+    /* (over a map of the player's own: above its sea) */
     mem_w32(instruments + 4, mem_r32(mem_r32(hud + 4) + 4)
-        + mem_r32(mem_r32(K_ALTITUDE_ORIGIN) + 4) + 270336u);
+        + (g_map.on && !g_map.as_mission ? (u32)(-(s32)g_map.level * 4096) : mem_r32(mem_r32(K_ALTITUDE_ORIGIN) + 4) + 270336u));
     mem_w32(instruments + 8, mem_r32(hud + 20));
     mem_w32(instruments + 12, mem_r32(hud + 24));
     mem_w32(instruments + 16, mem_r32(hud + 28));
