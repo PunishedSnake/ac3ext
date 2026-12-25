@@ -144,7 +144,8 @@ once a pilot has seen one ending.
 
 ## Order of work
 
-1. The Mission Builder's loader: a mission from a file of ours.
+1. The Mission Builder's loader: a mission from a file of ours. **Done**
+   (docs/MISSION_BUILDER.md: units, sides, orders, waves, six kinds of task).
 2. The side table and `hostile`, with the story unchanged to the bit.
 3. A FURBALL of three sides on one map, from Free Flight's entry. **If that is
    not fun, stop here.**

@@ -108,30 +108,53 @@ its pack or the packs of its side have.
 
 ## Visitors
 
-The pilots worth a meeting, by game. "Stand-in" is what the player's Ace
-Combat 3 disc has that comes nearest, in his colours.
+The pilots worth a meeting, by game, checked against the wikis on 25 December
+2026 (Sources). "Stand-in" is what the player's Ace Combat 3 disc has that comes
+nearest, in his colours; "free" an aircraft the tool of docs/AIRCRAFT_IMPORT.md
+has made, or could, from a free model.
 
-| Game | Pilot | Flies | Stand-in |
+| Game | Pilot | Flies | Stand-in | Free |
+| --- | --- | --- | --- | --- |
+| 2 | **Z.O.E.**, all in red, five meetings: Sledgehammer, Seagull, Power Play, Kingpin, Fighter's Honor | F-14A, F/A-18E, YF-22, F-15S, ADF-01 FALKEN | F-15S/MT, F/A-18I, F-22C, F-15S/MT, FALKEN (below) | F-14 |
+| 2 | Scarface 1 | what the player flew | F-15S/MT | |
+| 04 | **Yellow 13** and Yellow 4, five to a flight | Su-37 | Su-37 | |
+| 04 | Mobius 1 | F-22A (from memory) | F-22C | |
+| 5 | Razgriz, all black | F-14A | F-15S/MT | F-14 |
+| 5 | Grabacr (Ashley Bernitz), Ofnir (Michael Heimeroth) | F-15S/MTD and Su-35; at the end eight S-32 together | F-15S/MT, Su-37, then Su-43 | |
+| Zero | **Pixy** (Larry Foulke), and Cipher | ADFX-02 Morgan; F-15C | F-15S/MT | |
+| 6 | Strigon Team (Victor Voychek), seven of them in mission 15 | Su-33 | Su-37 | Su-27 with canards |
+| 6 | Ilya Pasternak | CFA-44 Nosferatu and its drones | XFA-36A | |
+| 7 | **Mihaly Shilage**, Sol 1 | Su-30SM, then X-02S with a railgun | Su-37 | Su-27 with canards |
+| 7 | the rest of Sol Squadron | Su-30M2 | Su-37 | Su-27 |
+| 7 | Trigger, three strikes | the player's | F-22C | |
+| 7 | Hugin and Munin | ADF-11F, with drones and a laser | XR-900 | |
+| 8 | **Girish Toprak**, "Ares", Shadow 22 (mission 28) | Su-57 | Su-43 | T-50 |
+| 8 | Carmille Tewy, "Selene" (mission 29) | X-40 Nightmare, four drones with lasers | X-49 | |
+| 8 | Gael Mendoza, "Sicarius" (mission 13) | Su-47 | Su-43 | |
+
+**Belka's squadrons (Zero).** Who comes depends on the player's style there: a
+rule worth taking over (here: how much he spared and how much he shot of what
+was no target).
+
+| Mission | Mercenary | Soldier | Knight |
 | --- | --- | --- | --- |
-| 2 | **Z.O.E.**, the AI that comes back | F-14A, F/A-18E, YF-22, F-15S, at last ADF-01 FALKEN | F-22C, then FALKEN (below) |
-| 2 | Scarface 1 | what the player flew | F-15S/MT |
-| 04 | **Yellow 13**, Yellow 4 | Su-37 | Su-37 |
-| 04 | Mobius 1 | F-22A | F-22C |
-| 5 | Razgriz (Blaze and his wing) | F-14A | F-15S/MT |
-| 5 | Ofnir and Grabacr squadrons | Su-35, S-32 | Su-37, Su-43 |
-| Zero | **Cipher** and **Pixy** | F-15C; ADFX-02 Morgan | F-15S/MT |
-| Zero | Rot, Grün, Gelb, Schwarze, Schnee, Indigo, Silber | Typhoon, F/A-18C, Su-37, MiG-31, F-14D, Gripen, F-4E | EF2000E, F/A-18I, Su-37, MiG-33 |
-| 6 | Strigon Team, Pasternak | Su-33; CFA-44 | Su-37 |
-| 7 | **Mihaly** ("Mister X") | Su-30SM, X-02S | Su-37 |
-| 7 | Trigger, three strikes | the player's | F-22C |
-| 7 | Hugin and Munin | ADF-11F | XR-900 |
-| 8 | **Girish Toprak**, "Ares", Shadow 22 | Su-57 | Su-43 |
-| 8 | Carmille Tewy, "Selene" | X-40 Nightmare | X-49 |
-| 8 | Gael Mendoza, "Sicarius" | Su-47 | Su-43 |
+| 3 | Rot, 4 Typhoon | Grün, 4 F/A-18C; GrauFalk, 2 Tornado GR.4 | Indigo, 4 Gripen C |
+| 4, by the route | Schakal, 2 Mirage 2000D | Gabel, 2 F-5E | Postler, 2 Su-27 |
+| 6 | Gelb, 2 Su-37, whatever his style | | |
+| 10 | Schwarze, 8 MiG-31 | Schnee, 4 F-14D and an EA-6B | Silber, an F-4E and 4 F-16C |
+| 10, hidden | Grabacr 1, Su-47 | Ofnir 1, F-15S/MTD | |
+| 15 | Espada, a Rafale M and a J35J | | |
+| 16 | Sorcerer, 8 F-15S/MTD | Gault, 8 Su-47 | Wizard, 4 YF-23A and 4 F-16XL |
+| 18 | Pixy | | |
 
-Each game's lesser aces (18 in 04, 24 in 7, 31 in 8, 169 in Zero) are a pool of
-callsigns for the "Inter-Corporate War" (docs/INTER_CORPORATE_WAR.md), not
-missions of their own.
+(The table's columns do not hold for mission 4, whose three routes have one pair
+each.) What was wrong here before: Gelb are two and not a squadron, Silber's
+wingmen fly F-16C, Schnee has an EA-6B, and Espada, Sorcerer, Gault and Wizard
+were missing; Grabacr did not begin in the Su-35.
+
+Each game's lesser aces (18 in 04, 24 in 7, 31 hidden ones in 8, 169 names in
+Zero) are a pool of callsigns for the "Inter-Corporate War"
+(docs/INTER_CORPORATE_WAR.md), not missions of their own.
 
 **Where they are met.** ACE DUEL in the Mission Simulator: one against one, two
 or a whole squadron, on any map, the visitor's own rules (Z.O.E. comes back in
@@ -148,16 +171,17 @@ evades a missile it can outrun.
 
 - **Colours**: a palette and a few texels of ours over the texture the player's
   own disc has. All of the stand-ins need only this.
-- **FALKEN, Morgan, Nosferatu, Wyvern**: these are designs of the later games,
-  not real aircraft. Neither their models nor remodelled copies go into this
-  repository or a release. The way there is the builder: give it your own disc
-  of the game, as with the AppenDisc. Ace Combat 2 is the first to try, a PS1
-  game of the same house with models of the same size, and it has the FALKEN.
-  The PS2 games' models have many times the polygons: a reduction step in the
-  builder, or drawn as they are, one at a time (to be measured).
-- **Real aircraft** the disc lacks (Su-57, Su-30SM, F-14): models of our own
-  are possible: somebody has to model each, and it needs a place in a sixth
-  hangar pack.
+- **Real aircraft** the disc lacks: from free models, reduced to this game's
+  size by `tools/aircraft/make.py` (docs/AIRCRAFT_IMPORT.md). F-14, T-50 (the
+  Su-57's prototype), YF-23 and Tornado have flown in the game that way. None is
+  in the repository: their licence (GPL) asks for things first decided on.
+- **FALKEN, Morgan, Nosferatu, Wyvern, Raven, Nightmare**: designs of the later
+  games, not real aircraft. Neither their models nor remodelled copies go into
+  this repository or a release. The way there is the builder: give it your own
+  disc of the game, as with the AppenDisc. Ace Combat 2 is the first to try, a
+  PS1 game of the same house with models of the same size, and it has the
+  FALKEN. The PS2 games' models have five times the triangles, and the same tool
+  brings them down.
 
 ## Order of work
 
@@ -169,14 +193,26 @@ evades a missile it can outrun.
 
 ## Sources
 
-Callsigns, aircraft and missions: the Ace Combat wiki's lists for
-[2](https://acecombat.fandom.com/wiki/Ace_Combat_2/Aces),
-[04](https://acecombat.wiki.gg/wiki/List_of_aces_in_Ace_Combat_04),
-[7](https://acecombat.wiki.gg/wiki/Ace_Combat_7:_Skies_Unknown/Aces),
-[Zero](https://acecombat.wiki.gg/wiki/Ace_Combat_Zero:_The_Belkan_War/Aces) and
-[Toprak](https://acecombat.wiki.gg/wiki/Girish_Toprak); Ace Combat 8's from
+Callsigns, aircraft and missions, read on 25 December 2026: the Ace Combat
+wikis' lists for
+[2](https://acecombat.fandom.com/wiki/Ace_Combat_2/Aces) and
+[Z.O.E.](https://acecombat.wiki.gg/wiki/Zone_of_Endless),
+[04](https://acecombat.wiki.gg/wiki/List_of_aces_in_Ace_Combat_04) and
+[its story](https://acecombat.wiki.gg/wiki/AC04),
+[5](https://acecombat.wiki.gg/wiki/List_of_aces_in_Ace_Combat_5) and
+[Razgriz](https://acecombat.wiki.gg/wiki/Razgriz_Squadron),
+[Zero](https://acecombat.wiki.gg/wiki/Ace_Combat_Zero:_The_Belkan_War/Aces),
+[6](https://acecombat.wiki.gg/wiki/List_of_aces_in_Ace_Combat_6) with
+[Strigon](https://acecombat.wiki.gg/wiki/Strigon_Team) and
+[Pasternak](https://acecombat.wiki.gg/wiki/Ilya_Pasternak),
+[7](https://acecombat.wiki.gg/wiki/Ace_Combat_7:_Skies_Unknown/Aces) and
+[the Raven](https://acecombat.wiki.gg/wiki/ADF-11F),
+[8](https://acecombat.wiki.gg/wiki/Ace_Combat_8:_Wings_of_Theve/Aces); Belka's
+units and aircraft also from
+[a list on Wikipedia](https://en.wikipedia.org/wiki/User:The_ed17/Militaries_of_Ace_Combat);
+the hidden aces of 8 from
 [KeenGamer](https://www.keengamer.com/articles/guides/ace-combat-8-wings-of-theve-all-assault-records-and-enemy-aces-guide/);
 this game's missions from
 [the same wiki](https://acecombat.wiki.gg/wiki/List_of_missions_in_Ace_Combat_3_(uncut)).
-The visitors of 5, Zero, 6 and 7 without a link are from memory: to be checked
-before they are built.
+Mobius 1's F-22A and Cipher's F-15C are from memory: what the games' pictures
+show, while the player may fly anything.

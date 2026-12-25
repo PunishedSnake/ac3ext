@@ -104,6 +104,8 @@ Movie Player finished, and ROUTES (`movie_page.c`, `route_page.c`); the
 AppenDisc's film and the pictures of all of them through the builder; photos as
 JPEG on USB or the card; a song's preview in Free Flight.
 
+Aircraft from elsewhere, down to this game's size: `tools/aircraft/make.py`,
+docs/AIRCRAFT_IMPORT.md (a tool; no such aircraft is in the repository).
 Planned, nothing built: docs/INTER_CORPORATE_WAR.md, docs/ACES.md, docs/MODES.md
 (time trial, arcade, split-screen; why no preload; where Pro Logic is), and the
 Mission Builder's borders and seeds (docs/MISSION_BUILDER.md).

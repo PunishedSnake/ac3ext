@@ -225,6 +225,62 @@ def test_movie_pictures(tmp):
     check('movie picture: size and colour', picture == struct.pack('<H', 31) * (mp.WIDE * mp.HIGH))
 
 
+def test_aircraft(tmp):
+    """a made-up jet of boxes and plates -> within the game's budget, both sides alike, faces outwards"""
+    try:
+        import numpy as np
+        import scipy                                # noqa: F401
+        import skimage                              # noqa: F401
+        from PIL import Image                       # noqa: F401
+    except ImportError:
+        print('skip aircraft: no numpy, scipy, scikit-image or Pillow')
+        return
+    import shutil
+    if os.name == 'nt' or not shutil.which(os.environ.get('CC', 'cc')):
+        print('skip aircraft: no C compiler')
+        return
+    sys.path.insert(0, os.path.join(TOOLS, 'aircraft'))
+    import make
+    text, n = [], 0
+
+    def solid(name, corners):                       # eight corners: a box, however bent
+        nonlocal n
+        text.append('o ' + name)
+        text.extend('v %g %g %g' % c for c in corners)
+        for f in ((0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)):
+            text.append('f ' + ' '.join(str(n + 1 + k) for k in f))
+        n += 8
+
+    def box(name, x0, x1, y0, y1, z0, z1, sweep=0.):
+        solid(name, [(x + (sweep if z == (z1 if abs(z1) > abs(z0) else z0) else 0), y, z) for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)])
+    box('body', -8, 8, -.8, .8, -.7, .7)
+    for side in (1, -1):
+        box('wing', 0, 4, -.08, .08, .5 * side, 6 * side, 2.)
+        box('fin', 5, 7.5, .5, 3, .55 * side, .7 * side)
+    box('gear', -4, -3.8, -3, -.5, -.1, .1)
+    path = os.path.join(tmp, 'jet.obj')
+    with open(path, 'w') as f:
+        f.write('\n'.join(text))
+    said = []
+    models, texels, palettes = make.make(path, log=said.append)
+    ok = texels.shape == (128, 128) and texels.max() < 16 and palettes.shape == (3, 16, 3)
+    for (a, b, uv, face), (tris, points) in zip(models, make.BUDGET):
+        half = {tuple(p) for p in np.round(a, 6).tolist()}
+        ok = ok and 8 < len(b) <= tris and len(a) <= points and uv.min() >= 0 and uv.max() < 128
+        ok = ok and all((x, y, -z) in half or z == 0 for x, y, z in half)
+        ok = ok and np.einsum('ij,ij->', a[b[:, 0]], np.cross(a[b[:, 1]], a[b[:, 2]])) > 0
+    a = models[0][0]
+    size = np.ptp(a, axis=0)
+    ok = ok and abs(size[0] - 16) < .4 and abs(size[2] - 12) < .5 and a[:, 1].min() > -1.1     # (the gear is gone)
+    model, radius = make.packed(*models[0])
+    count, = struct.unpack_from('<I', model, struct.unpack_from('<I', model, 20)[0])
+    units = struct.pack('<4sIII', b'AC3U', 1, 1, 16 + 256) + bytes([0, 4]) + bytes(254)
+    done = make.into_units(units, 4, [make.packed(*m) for m in models], texels, palettes)
+    at, long = struct.unpack_from('<2I', done, 20)
+    ok = ok and count == len(models[0][1]) and struct.unpack_from('<I', done, 12)[0] == len(done) and done[at:at + len(model)] == model and long >= len(model)
+    check('aircraft: a model down to the game\'s size', bool(ok), '; '.join(said) + ' size %s radius %d' % (size.round(2), radius))
+
+
 def test_music_beside_film(tmp):
     """The soundtrack step reads a disc that has the AppenDisc's film in it, whose
     sound is repacked already, and refuses one whose own songs are."""
@@ -388,7 +444,7 @@ def main():
     if sys.platform.startswith('linux'):
         test_render_hosts()
     with tempfile.TemporaryDirectory() as tmp:
-        for t in (test_vcdiff, test_patch_language, test_iso, test_xa, test_xa_spu, test_music_beside_film, test_card_icon, test_movie_pictures, test_launcher):
+        for t in (test_vcdiff, test_patch_language, test_iso, test_xa, test_xa_spu, test_aircraft, test_music_beside_film, test_card_icon, test_movie_pictures, test_launcher):
             d = os.path.join(tmp, t.__name__)
             os.makedirs(d)
             t(d)
