@@ -72,6 +72,6 @@ void o2_campaign_summary_setup(void)
     summary = mem_r32(K_SUMMARY);
     const u32 id = mem_r8(summary + mem_r8(summary + 63));
     o2_flag(50, mem_r8(mem_r32(G_SCENE) + 3340 + id));
-    o2_flag(51, mem_r8(mem_r32(G_SCENE) + 916));
+    o2_flag(51, level_shown(mem_r8(mem_r32(G_SCENE) + 916)));
     o2_flag(53, mem_r8(mem_r32(G_SCENE) + 2397));
 }

@@ -11,7 +11,7 @@ u32 o2_selector_choose(void)
     GUEST_FRAME(frame, 32);
     const u32 kMenu = 0x80112DC4u, kSelector = 0x80112E10u;
     u32 scene(void) { return mem_r32(G_SCENE); }
-    bool freeSelection(void) { return (mem_r32(scene() + 0x96C) & 16u) != 0; }
+    bool freeSelection(void) { return o2x_free_hangar(); }
     if (freeSelection() && mem_r16s(mem_r32(kMenu) + 0x1C6) != 3) {
         mem_w32(scene() + 0x130, mem_r32(scene() + 0x130) & 0xFFFFFFC0u);
         mem_w32(scene() + 0x12C, mem_r32(scene() + 0x12C) & 0xFFFFFFC0u);

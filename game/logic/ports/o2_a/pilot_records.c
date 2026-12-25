@@ -44,7 +44,7 @@ u32 o2_pilot_records(void)
     o2_text_semi(-1);
     o2_text_font(8);
     const u32 difficulty = mem_r32(scene() + 0x394);
-    const u32 table = difficulty == 0 ? 0x68u : difficulty == 1 ? 0xE0u : 0x158u;
+    const u32 table = difficulty == 0 ? 0x68u : difficulty == 1 ? 0xE0u : difficulty == 3 ? 0x1D0u : 0x158u;
     o2_text_at(0xEA, 0x98);
     time(0x800CC800u, mem_r16(records + table + 2 * mission()));
     o2_text_font(3);
@@ -74,7 +74,7 @@ u32 o2_pilot_records(void)
     const s32 total = AC3_CLAMP(mem_r32s(records + 0x6D0), 0, 0x66FF2FF);
     o2_text_printf_zero(0x800CC828u, ((u32)(total / 108000)), ((u32)(total / 1800 - 60 * (total / 108000))), ((u32)(total / 30 - 60 * (total / 1800))));
     mem_w8(panel() + 0x32, mem_r8(records + 0x3B0 + mission()));
-    mem_w8(panel() + 0x33, mem_r8(scene() + 0x394));
+    mem_w8(panel() + 0x33, level_shown(mem_r8(scene() + 0x394)));
     mem_w8(panel() + 0x35, mem_r8(records + 1));
     const s32 cursor = mem_r8(list() + 0x3F), last = ((s32)(mem_r8(list() + 0x3C))) - 1;
     o2_flag(0x31, (cursor < last ? 2u : 0u) | (cursor ? 1u : 0u));

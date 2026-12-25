@@ -98,6 +98,7 @@ variables used before they are set, and frame-count timing (needed for 60 fps).
 | Skip cutscenes, faster text, FOV, invert pitch | planned |
 | Options in tabs, GRAPHICS as one choice (ORIGINAL, ENHANCED) | **done** (docs/PLATFORM.md) |
 | MODERN controls on the game's KEY CONFIG page, High-G turns after Ace Combat 7 and 8, missile camera | **done** (docs/PLATFORM.md, Flight controls) |
+| New game plus: JAILBREAK, the original's hidden fourth level with every aircraft from the first mission | **done** (docs/PLATFORM.md) |
 | Orders for the wingmen, after Ace Combat 5 and Zero | **done** (docs/PLATFORM.md, Flight controls) |
 | Free Flight, the two unused missions | **done** (docs/FREE_FLIGHT.md) |
 | Photo mode (pause, free camera, no HUD), pictures as JPEG on a USB drive or the memory card | **done** (docs/PLATFORM.md) |

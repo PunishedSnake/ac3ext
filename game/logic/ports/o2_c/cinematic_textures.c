@@ -192,6 +192,6 @@ u32 o2_cinematic_difficulty(void)
         sound_play(59);
     }
     const u32 difficulty = mem_r8(mem_r32(G_SCENE) + 0x394);
-    mem_w8(flags() + 52, difficulty);
+    mem_w8(flags() + 52, level_shown(difficulty));
     return difficulty;
 }

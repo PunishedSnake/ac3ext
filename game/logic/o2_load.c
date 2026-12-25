@@ -426,6 +426,7 @@ u32 o2_phase0(void)
     {
         const u32 s = sc();
         if (mem_r32(s + 0x96C) & 0x10u) {
+            jailbreak_found();
             mem_w32(O() + 0xC4, 0);
             if (mem_r16s(s + 0x954) == 1) mem_w16(s + 0x954, 3);
             const u32 s2 = sc();

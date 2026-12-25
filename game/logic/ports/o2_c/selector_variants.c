@@ -133,7 +133,7 @@ u32 o2_selector_alloc(void)
     mem_w32(selector + 4, modelBuffer); mem_w16(selector, 0); mem_w16(selector + 2, 0);
     mem_w32(selector + 0x120, 0); mem_w32(mem_r32(K_MENU) + 0xC0, 0);
     u32 scene = mem_r32(G_SCENE);
-    if (mem_r32(scene + 0x96C) & 16) {
+    if (o2x_free_hangar()) {
         if (rank & 4) mem_w8(scene + 0x98D, 1);
         if (rank & 2) mem_w8(mem_r32(G_SCENE) + 0x98F, 1);
         if (rank & 1) for (size_t _i3 = 0; _i3 < 10; ++_i3) { const u32 offset = ((const u32[]){0x993u, 0x994u, 0x995u, 0x996u, 0x997u, 0x998u, 0x975u, 0x976u, 0x986u, 0x987u})[_i3]; mem_w8(mem_r32(G_SCENE) + offset, 1); }
@@ -167,7 +167,7 @@ u32 o2_selector_alloc(void)
     mem_w16(object + 24, 0); mem_w16(object + 26, 0x1000); mem_w16(object + 28, 0x1000);
     menu = mem_r32(K_MENU); psx_load_image(menu + 0xD8, mem_r32(menu + 0xD4));
     mem_w32(mem_r32(K_SELECTOR) + 16, 3); o2_selector_model_stage(0);
-    if (mem_r32(mem_r32(G_SCENE) + 0x96C) & 16) {
+    if (o2x_free_hangar()) {
         o2_fade_set(2, 3, 0xFFFFFFFFu, 0xFFFFFFFFu); o2_fade_set(8, 3, 0xFFFFFFFFu, 0xFFFFFFFFu);
     }
     menu = mem_r32(K_MENU); const u32 next = mem_r16(menu + 0x86) + 1; mem_w16(menu + 0x86, next);

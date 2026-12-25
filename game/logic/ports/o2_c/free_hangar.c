@@ -10,6 +10,7 @@
  *
  * What it calls 36 aircraft are 22, some of them in the colours of another
  * owner or in another fit (R-103 of Neucom and of Ouroboros, and the "C" one).
+ * A JAILBREAK pilot (jailbreak.c) has this hangar in the story, and all of them.
  * Here left and right go from aircraft to aircraft, up and down through the
  * versions of it the pilot has.
  *
@@ -38,7 +39,7 @@ static const u8 k_made_of[6] = { 4, 6, 16, 20, 22, 23 };     /* what 31 to 36 ar
 static u8 s_measures[FF_AIRCRAFT_LAST + 1][MEASURES];
 static bool s_known[FF_AIRCRAFT_LAST + 1];
 
-bool o2x_free_hangar(void) { return (mem_r32(mem_r32(G_SCENE) + 0x96C) & 16u) != 0; }
+bool o2x_free_hangar(void) { return (mem_r32(mem_r32(G_SCENE) + 0x96C) & 16u) != 0 || jailbroken(); }
 
 static u32 group_of(u32 id) { return o2_aircraft_group(0, (s32)id); }
 static u32 id_at(s32 index) { return (u32)mem_r16s(mem_r32(K_MENU) + M_LIST + 2u * (u32)index); }
@@ -60,7 +61,7 @@ u32 o2x_hangar_list(void)
     u32 n = 0;
     for (u32 k = 0; k < sizeof k_family; ++k) {
         const u32 id = k_family[k];
-        if (id && (mem_r8(scene + 0x974 + id) == 1 || g_setting[SET_RESEARCH_SIMULATOR])) mem_w16(list + 2 * n++, id);
+        if (id && (mem_r8(scene + 0x974 + id) == 1 || jailbroken() || g_setting[SET_RESEARCH_SIMULATOR])) mem_w16(list + 2 * n++, id);
     }
     return n;
 }

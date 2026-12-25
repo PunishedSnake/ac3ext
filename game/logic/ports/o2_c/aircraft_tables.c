@@ -17,7 +17,7 @@ static const u32 K_GROUP_START[] = {10, 1, 18, 26, 31};
 static const u32 K_GROUP_END[] = {18, 10, 26, 31, 37};
 
 static bool free_selection(void)
-{ return (mem_r32(mem_r32(G_SCENE) + 0x96C) & 0x10) != 0; }
+{ return o2x_free_hangar(); }
 
 static bool alternate_variant(u32 mission)
 {

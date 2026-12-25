@@ -62,7 +62,7 @@ u32 o1_saved_account_run(void)
     t1_new_flags(0, 0);
     t1_flag(0x11, mem_r8(state() + 0xD0));
     t1_flag(0x10, mem_r8(state() + 0xD1) == 1 ? 2u : mem_r8(state() + 0x5A));
-    t1_flag(3, mem_r32(scene() + 0x394));
+    t1_flag(3, level_shown(mem_r32(scene() + 0x394)));
     t1_flag(5, (mem_r32(scene() + 0x124) & 0x10u) ? 1u : 0u);
     { const u32 pending = cd_pending(1); if (pending) return pending; }
     cd_request_stream(state() + 0x7C, 1, 0);

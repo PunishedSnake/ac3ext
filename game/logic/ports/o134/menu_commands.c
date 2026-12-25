@@ -90,7 +90,7 @@ u32 o1_card_account_type(u32 slot)
 {
     
     const u32 profile = mem_r32(mem_r32(K_CARDS) + 764 + 4 * (slot & 255));
-    return mem_r32(0x800DD7F0u + 4 * mem_r8(profile + 274));
+    return mem_r32(0x800DD7F0u + 4 * level_shown(mem_r8(profile + 274)));
 }
 
 /* 800D5BF4 */

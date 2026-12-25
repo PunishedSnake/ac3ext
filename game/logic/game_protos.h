@@ -1473,6 +1473,11 @@ void rumble_kick(u32 big, u32 small, u32 ticks), rumble_blast(u32 pos, s32 reach
 bool special_aboard(void), special_chosen(void);
 u32  special_weapon(bool ground);
 void special_fit(void), special_reset(void), special_button(bool down), special_draw(void);
+/* jailbreak.c */
+bool jailbroken(void);
+void jailbreak_found(void);
+s32  levels(void);
+u32  level_shown(u32 level), level_row(u32 words, u32 row, s32 chosen, u32 at);
 /* wingmen.c */
 enum { WING_BRIEFED, WING_ATTACK, WING_COVER, WING_DISPERSE, WING_DISPERSE_AIR, WING_DISPERSE_GROUND, WING_FORM_UP, WING_ORDERS };
 bool wing_present(void), wing_ordered(u32 i), wing_special(u32 i), wing_fired(u32 i, u32 target, u32 at), wing_buttons(u32 buttons, bool modern, bool free_l3);

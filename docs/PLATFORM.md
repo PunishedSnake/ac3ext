@@ -678,6 +678,19 @@ there. The chosen one's title, place and, at a fork, what it depends on are in
 words; the whole chart is small in the black column. The Mission Simulator
 shows all of it. The page only shows: missions are started where they were.
 
+### JAILBREAK
+
+A new game plus (`game/logic/jailbreak.c`). Once a pilot has come to the
+Mission Simulator, NEW GAME has a fourth level under easy, normal and hard. The
+original's code knows four, its record of a pilot keeps times and ranks for
+four, and no screen offers the last: enemies that were hit press on in place of
+breaking off, the best pilots among them fire the best missile, and all that
+hard does it does. A pilot of this level has the simulator's hangar in the
+story: every aircraft in every version of it, from Mission 1. Otherwise it is a
+pilot as any other; the level is in its save where the others are. The game's
+pictures of the level's name are three, so its records say "hard". The file key
+is `jailbreak` (1: offered).
+
 ### Flight controls
 
 **MODERN** is the third choice of CONTROL on the game's own KEY CONFIG page

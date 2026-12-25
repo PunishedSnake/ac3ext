@@ -160,7 +160,7 @@ u32 o2_pilot_record_name(u32 index)
 {
     
     const u32 record = mem_r32(mem_r32(K_PILOTS) + K_RECORDS + 4 * (index & 255));
-    return mem_r32(0x8010B1B8u + 4 * mem_r8(record + 274));
+    return mem_r32(0x8010B1B8u + 4 * level_shown(mem_r8(record + 274)));
 }
 
 /* 800E44E0 */
