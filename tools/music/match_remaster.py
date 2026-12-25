@@ -167,12 +167,15 @@ def music_segments(image):
     img = np.memmap(image, dtype=np.uint8, mode='r')
     n = len(img) // SECTOR
     sub = np.array(img[:n * SECTOR].reshape(n, SECTOR)[:, 16:20])
-    if np.any(((sub[:, 2] & 4) != 0) & ((sub[:, 3] & 0x80) != 0)):
+    # stereo 4-bit XA at 37.8 kHz (coding 01h) or 18.9 kHz (05h)
+    audio = ((sub[:, 2] & 4) != 0) & ((sub[:, 2] & 8) == 0) & ((sub[:, 3] == 1) | (sub[:, 3] == 5))
+    # (the AppenDisc's film is in there repacked already, its sound is no song:
+    # only a disc whose own audio is repacked cannot be read any more)
+    repacked = ((sub[:, 2] & 4) != 0) & ((sub[:, 3] & 0x80) != 0)
+    if np.count_nonzero(repacked) > np.count_nonzero(audio):
         raise SystemExit('this disc image has its XA repacked for SPU2 (tools/ac3lib/xa_spu.py): '
                          'match the music against the original disc image (resub_build.py does this '
                          'before it repacks)')
-    # stereo 4-bit XA at 37.8 kHz (coding 01h) or 18.9 kHz (05h)
-    audio = ((sub[:, 2] & 4) != 0) & ((sub[:, 2] & 8) == 0) & ((sub[:, 3] == 1) | (sub[:, 3] == 5))
     segs = []
     idx = np.nonzero(audio)[0]
     # Streams are told apart by file and channel, and by interleave phase:
@@ -418,6 +421,8 @@ def main():
                   f"{len(pcm) / XA_RATE:6.1f} s")
         tracks = ost_tracks(args.ost, tmp)
         print(f'{len(tracks)} remastered tracks')
+        if not tracks:
+            sys.exit(f'no music files in {a.ost}: choose the album\'s folder or its zip (FLAC, WAV, MP3 ...)')
         matches = []
         for ti, path in enumerate(tracks):
             pcm = decode_track(path)

@@ -225,6 +225,30 @@ def test_movie_pictures(tmp):
     check('movie picture: size and colour', picture == struct.pack('<H', 31) * (mp.WIDE * mp.HIGH))
 
 
+def test_music_beside_film(tmp):
+    """The soundtrack step reads a disc that has the AppenDisc's film in it, whose
+    sound is repacked already, and refuses one whose own songs are."""
+    try:
+        import numpy  # noqa: F401
+    except ImportError:
+        return check('soundtrack: needs numpy, not tried', True)
+    code = ("import sys; sys.path.insert(0, sys.argv[1]); import match_remaster as m; "
+            "print(len(m.music_segments(sys.argv[2])))")
+
+    def disc(name, plain, repacked):
+        path = os.path.join(tmp, name)
+        with open(path, 'wb') as f:
+            for coding, n in ((1, plain), (0x81, repacked)):
+                for _ in range(n):
+                    f.write(b'\0' * 16 + bytes([1, 4, 0x64, coding]) * 2 + b'\0' * (2352 - 24))
+        return path
+    for name, plain, repacked, works in (('songs.bin', 4000, 40, True), ('done.bin', 0, 4000, False)):
+        r = subprocess.run([sys.executable, '-c', code, os.path.join(REPO, 'tools', 'music'), disc(name, plain, repacked)],
+                           capture_output=True, text=True)
+        check('soundtrack: a disc with the film' if works else 'soundtrack: a disc already repacked is refused',
+              (r.returncode == 0) == works and ('Traceback' not in r.stderr), r.stdout + r.stderr)
+
+
 def test_launcher(tmp):
     env = dict(os.environ, AC3RESUB_HOME=os.path.join(tmp, 'home'))
     r = subprocess.run([sys.executable, os.path.join(REPO, 'ac3resub.py'), 'status'], capture_output=True, text=True,
@@ -364,7 +388,7 @@ def main():
     if sys.platform.startswith('linux'):
         test_render_hosts()
     with tempfile.TemporaryDirectory() as tmp:
-        for t in (test_vcdiff, test_patch_language, test_iso, test_xa, test_xa_spu, test_card_icon, test_movie_pictures, test_launcher):
+        for t in (test_vcdiff, test_patch_language, test_iso, test_xa, test_xa_spu, test_music_beside_film, test_card_icon, test_movie_pictures, test_launcher):
             d = os.path.join(tmp, t.__name__)
             os.makedirs(d)
             t(d)

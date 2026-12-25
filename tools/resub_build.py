@@ -480,6 +480,7 @@ def main():
     names = dict(n.split('=', 1) for n in a.name)
     os.makedirs(os.path.join(a.out, 'LANG'), exist_ok=True)
     tmp = tempfile.mkdtemp(prefix='resub-', dir=a.out)
+    no_music = False
     try:
         patches = find_patches(a.patches)
         d1, d2 = open_pair(a.disc_a, a.disc_b)
@@ -571,8 +572,11 @@ def main():
 
         # 4. music
         if a.music:
-            subprocess.run([sys.executable, os.path.join(HERE, 'music', 'match_remaster.py'), base, a.music,
-                            '-o', a.out], check=True)
+            r = subprocess.run([sys.executable, os.path.join(HERE, 'music', 'match_remaster.py'), base, a.music, '-o', a.out])
+            no_music = r.returncode != 0
+            if no_music:        # (the game is whole without it: no reason to lose the rest)
+                shutil.rmtree(os.path.join(a.out, 'MUSIC'), ignore_errors=True)
+                print('the soundtrack step failed (the lines above say why): going on without the remastered music')
         # 5. XA audio as SPU ADPCM, for the SPU2's voices (after the music
         # step, which reads the disc's XA as it is)
         from ac3lib.xa_spu import repack_image
@@ -620,6 +624,8 @@ def main():
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print(f'\ndone: {a.out} is ready (USB: copy it as mass:/AC3EXT/).')
+    if no_music:
+        print('without the remastered music: its step failed, see above. Send that part of the log along.')
     if MISREADS:
         print(f'\nwarning: {len(MISREADS)} read(s) came back wrong during this build and right when read again '
               f'({"; ".join(MISREADS)}). Your files are fine; this computer returned wrong data. The checks '
