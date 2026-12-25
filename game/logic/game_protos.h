@@ -704,6 +704,7 @@ void music_play(u32 k);
 void muzzle_light(s32 age, u32 kind, u32 work);
 u32 nearest_on_radar(void);
 u32 noise_fade(u32 ot, u32 p, s32 level);
+void noise_dissolve(u32 ot, u32 xy, u32 wh, s32 much), noise_over(u32 ot, u32 xy, u32 wh, s32 level);
 u32 noise_overlay(u32 ot, u32 packet, s32 level);
 u32 noise_overlay_green(u32 ot, u32 packet, s32 level);
 u32 noise_rect_0(u32 ot, u32 p, u32 rect, s32 level);
@@ -1491,10 +1492,10 @@ u32  special_weapon(bool ground);
 void special_fit(void), special_reset(void), special_button(bool down);
 u32 special_draw(void);                       /* the lines it took */
 /* jailbreak.c */
-bool jailbroken(void);
-void jailbreak_found(void);
-s32  levels(void);
-u32  level_shown(u32 level), level_row(u32 words, u32 row, s32 chosen, u32 at);
+enum { JAILBREAK_KEY = 8 };                   /* on the slots page: after the files 0..5, N 6, S 7 */
+bool jailbroken(void), jailbreak_runs(void);
+void jailbreak_page(void), jailbreak_choose(void), jailbreak_draw(void), jailbreak_details(void);
+u32  level_shown(u32 level);
 /* wingmen.c */
 enum { WING_BRIEFED, WING_ATTACK, WING_COVER, WING_DISPERSE, WING_DISPERSE_AIR, WING_DISPERSE_GROUND, WING_FORM_UP, WING_ORDERS };
 bool wing_present(void), wing_ordered(u32 i), wing_special(u32 i), wing_fired(u32 i, u32 target, u32 at), wing_buttons(u32 buttons);

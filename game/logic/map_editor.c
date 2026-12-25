@@ -223,6 +223,8 @@ bool builder_start(const BuilderStart *how)
 const char *builder_trouble(void) { return s_ed.trouble; }
 bool builder_active(void) { return s_ed.active; }
 bool builder_is_open(void) { return s_ed.open; }
+/* the flight is there, the editor not yet: a second or so */
+bool builder_opening(void) { return s_ed.active && s_ed.asked && !s_ed.open && g_map.on && mem_r32(mem_r32(G_WORLD) + 12) < 90; }
 
 void builder_stop(void)
 {

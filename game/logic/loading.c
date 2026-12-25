@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/screen_draw.h"
+#include "logic/map_editor.h"
 
 #define K_LOAD_SCREEN (0x800BCBE0u)
 
@@ -69,6 +70,24 @@ void loading_start(void)
     }
 }
 
+/* A flight of the Mission Builder: none of the mission whose place it has, only
+ * its own name, in the letters the mission's would have, twice as large, until
+ * the editor is there (draw_passes). shown: of 255 */
+void builder_title(u32 ot, u32 shown)
+{
+    static const char k_name[] = "MISSION BUILDER";
+    s32 x = 160 - 8 * (s32)(sizeof k_name - 1);
+    for (const char *c = k_name; *c; ++c, x += 16) {
+        const u32 t = (u32)*c - 32u, u = 128 + 8 * (t & 15u), v = 71 + 8 * (t >> 4), run = gr_pos();
+        if (!t) continue;
+        GsPoly *const q = dr_poly(0x2E000000u | shown << 8);
+        dr_corners(q, (u32)x, 112, (u32)x + 16, 128);
+        dr_image(q, u, v, AC3_MIN(u + 8, 255u), v + 8, dr_clut(384, 510), dr_page(384, 256, 0, 1));
+        dr_put(ot, run);
+    }
+    put_box(ot, 0x60000000u, 0, dr_pt(320, 240));
+}
+
 /* 80037108 */
 void loading_draw(void)
 {
@@ -76,6 +95,7 @@ void loading_draw(void)
     GUEST_FRAME(f, 0x18);
     const u32 k = mem_r8(mem_r32(K_LOAD_SCREEN) + 4);
     if (k > 2) return;
+    if (builder_active() && k < 2) { builder_title(mem_r32(mem_r32(G_SCENE) + 8), AC3_MIN(8u * (u32)AC3_MAX(mem_r16s(mem_r32(K_LOAD_SCREEN)) - 3, 0), 255u)); return; }
     const u32 sc = mem_r32(G_SCENE);
     u32 p;
     if (k == 0) p = loading_panel(mem_r32(sc + 8), mem_r32(sc + 20));

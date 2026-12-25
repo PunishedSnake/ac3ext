@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/draw.h"
+#include "logic/map_editor.h"
 
 #define K_CD_RING (0x800BCBBCu)
 
@@ -979,7 +980,7 @@ void mission_mode_update(void)
         scene_or(0x10000000u);
         if (mem_r8(ms + 63) == 1 && !mem_r32(w + 8)) {
             const s32 t = mem_r32s(w + 12);
-            if (t < 16) mem_w32(world_of() + 20, noise_fade(mem_r32(w + 16) + 4, mem_r32(w + 20), 4096 - (t << 8)));
+            if (t < 16 && !builder_opening()) mem_w32(world_of() + 20, noise_fade(mem_r32(w + 16) + 4, mem_r32(w + 20), 4096 - (t << 8)));
         }
         if (!mem_r32(world_of() + 12)) {
             const s32 mission = mission_of();

@@ -83,7 +83,6 @@ const SettingInfo k_settings[SETTING_COUNT] = {
     [SET_LANGUAGE_MENU] = { "LANGUAGE MENU", "language_menu", PAGE_GAME,    2, 1, k_off_on, 0 },
     /* on no page */
     [SET_LANGUAGE]      = { "LANGUAGE",      "language",      PAGE_HIDDEN, 16, 0, NULL, 0 },
-    [SET_JAILBREAK]     = { "JAILBREAK",     "jailbreak",     PAGE_HIDDEN,  2, 0, NULL, 0 },   /* (jailbreak.c) */
     [SET_NATIVE_BATCH]  = { "NATIVE BATCH",  "native_batch",  PAGE_HIDDEN, 16777216, 31, NULL, 0 },   /* (+32 to +8388608: older rules back, for comparisons: settings_store.c) */
     [SET_RENDER_RECOVERY] = { "RENDER RECOVERY", "render_recovery", PAGE_HIDDEN, 128, 0, NULL, 0 },
     [SET_RENDER_BATCH]  = { "RENDER BATCH",  "render_batch",  PAGE_HIDDEN, 128, 127, NULL, 0 },

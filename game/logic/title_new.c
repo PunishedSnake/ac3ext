@@ -368,19 +368,18 @@ void t1_difficulty(void)
     
     GUEST_FRAME(f, 0x30);
     s32 v = mem_r32s(scene() + 0x394);
-    const s32 n = levels();
     const u32 rep = pad_bits(K_PAD_REPEAT), pad = pad_bits(K_PAD);
     if (v < 0) v = 0;
-    else if (v >= n) v = n - 1;
+    else if (v >= 3) v = 2;
     t1_prim_mode(4);
     t1_prim_rgb(0x80, 0x80, 0x80);
     t1_text_semi(2);
     t1_prim_origin(0x6A, 0xA6);
-    t1_printf(level_row(0x800CBFF4u, 0, v, FRAME_AT(f, 0x20)), 0, 0, 0);
+    t1_printf(0x800CBFF4u, 0, 0, 0);
     t1_prim_origin(0x6A, 0xDA);
-    t1_printf(level_row(0x800CBFF4u, 1, v, FRAME_AT(f, 0x20)), 0, 0, 0);
+    t1_printf(0x800CBFFCu, 0, 0, 0);
     t1_prim_origin(0x6A, 0x10E);
-    t1_printf(level_row(0x800CBFF4u, 2, v, FRAME_AT(f, 0x20)), 0, 0, 0);
+    t1_printf(0x800CC004u, 0, 0, 0);
     if (pad & 0x20u) {
         mem_w16(mem_r32(K_STATE) + 0x4C, 0);
         mem_w16(mem_r32(K_STATE) + 0x4E, 0);
@@ -390,12 +389,12 @@ void t1_difficulty(void)
         mem_w16(mem_r32(K_STATE) + 0x4E, 0);
         sound_play(0x59);
     } else if (rep & 3u) {
-        if (rep & 2u) v = (v + 1) % n;
-        if (rep & 1u) v = (v + n - 1) % n;
+        if (rep & 2u) v = (v + 1) % 3;
+        if (rep & 1u) v = (v + 2) % 3;
         mem_w32(scene() + 0x394, ((u32)(v)));
         sound_play(0x3D);
     }
-    for (s32 i = 0; i < 3; ++i) t1_flag(6 + ((u32)(i)), i != (s32)level_shown((u32)v) ? 1u : 0u);
+    for (s32 i = 0; i < 3; ++i) t1_flag(6 + ((u32)(i)), i != v ? 1u : 0u);
     const u32 st = mem_r32(K_STATE);
     mem_w32(st + 0x48, mem_r32(st + 0x48) + 1);
 }

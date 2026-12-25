@@ -1,5 +1,14 @@
 # Handoff: taking over AC3ext development
 
+## J on the files' page, the Mission Builder's title (Claude Opus 5.6, 25 Dec 2026)
+
+- `jailbreak.c`: docs/PLATFORM.md, "JAILBREAK". The setting `jailbreak` is gone. The page is
+  a list of the game's drawing commands; J's are put down before them, so they lie on top.
+- To test it: a card with every ending. `MEMCARD1.MCR` in the game folder (a PS1 card's
+  image) is taken over onto an empty PS2 card, and `TESTFMT.TXT` there formats a blank one.
+- A builder's flight loads under its own name (`builder_title`, loading.c), black until the
+  editor is open (`builder_opening`): `draw_passes` draws nothing else for that second.
+
 ## Aircraft of Ace Combat 2 to fly, the TLS (Claude Opus 5.6, 25 Dec 2026)
 
 - `logic/planes.c` and `tools/ac3lib/planes.py`: docs/AIRCRAFT_IMPORT.md, "Flying them". A

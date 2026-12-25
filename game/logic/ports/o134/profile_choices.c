@@ -112,6 +112,7 @@ u32 o1_rank_menu_begin(void)
     mem_w8(state + 211, 1); mem_w16(state + K_TIMER, mem_r16(state + K_TIMER) + 1);
     for (u32 rank = 0; rank < 8; ++rank) o1_animation_command(6 + rank, mem_r8(mem_r32(K_STATE) + 95) == rank ? 1 : 0);
     const bool eligible = o1_mission_feature_complete() != 0;
+    if (!eligible && mem_r8(mem_r32(K_STATE) + 95) >= 7) mem_w8(mem_r32(K_STATE) + 95, 0);           /* (from a pilot who has more of them) */
     const u32 scene = mem_r32(G_SCENE), flags = mem_r32(scene + 2412);
     mem_w32(scene + 2412, eligible ? flags | 16u : flags & ~16u);
     return o1_animation_command(eligible && mem_r8(mem_r32(K_STATE) + 95) != 6 ? 12 : 13, 2);

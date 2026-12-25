@@ -19,7 +19,8 @@ themselves are not in the repository.
 The hangar's name plates for aircraft of another game (`tools/ac3lib/plate_data.py`, drawn
 by `tools/plate_letters.py`) are in Anton, Copyright 2020 The Anton Project Authors
 (https://github.com/googlefonts/AntonFont); the TLS's weapon card (`game/logic/tls_card.h`)
-has its name in Barlow Semi Condensed Bold.
+has its name in Barlow Semi Condensed Bold. JAILBREAK's key (`game/logic/jailbreak_art.h`) has
+its J in Anton and its name in Barlow.
 
 The words are in `game/logic/menu_words.c`. After a change there, run the tool
 again: it draws the Japanese letters it finds in that file. The page of texture

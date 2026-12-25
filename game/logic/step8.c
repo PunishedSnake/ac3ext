@@ -670,6 +670,32 @@ u32 noise_fade(u32 ot, u32 packet, s32 level)
     return noise_close(ot, packet, run);
 }
 
+/* The port's two, for any part of a screen. In front of all of it by much / 16
+ * of its dots, in all greys; the palette is noise_fade's. */
+void noise_dissolve(u32 ot, u32 xy, u32 wh, s32 much)
+{
+    if (much <= 0) return;
+    const u32 run = gr_pos();
+    dr_state(0xE6000000u);
+    uint32_t *palette = dr_upload(0x010001D0u, 0x00010010u);
+    for (u32 i = 0; palette && i < 16; i += 2) {
+        u32 two = 0;
+        for (u32 k = 0; k < 2; ++k) if ((s32)(i + k) >= 16 - much) two |= (0x8000u | ((i + k) * 7 & 15u) * 2u * 0x421u) << 16 * k;
+        palette[i / 2] = two;
+    }
+    dr_state(0xE1000238u);
+    dr_state(0xE20C4318u);
+    noise_sprites(0x401D, xy, wh, 0x64838383u, 0);
+    noise_close(ot, 0, run);
+}
+/* ... and added to what is there */
+void noise_over(u32 ot, u32 xy, u32 wh, s32 level)
+{
+    const u32 run = noise_open(0xE1000238u, 0xE20C4318u);
+    noise_sprites(0x46D6, xy, wh, 0x66838383u, 0x1000 - level);
+    noise_close(ot, 0, run);
+}
+
 /* 800928F4 */
 void screen_flash_update(u32 st)
 {

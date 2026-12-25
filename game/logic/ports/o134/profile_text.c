@@ -38,7 +38,8 @@ u32 o1_profile_details(u32 pilot, u32 rank)
     o1_text_origin_set(64, 50); t1_printf(o1_save_name_address(0), 0, 0, 0);
     t1_prim_mode(3);
     rank &= 255u;
-    if (rank == 6 || rank == 7) {
+    if (rank == JAILBREAK_KEY) jailbreak_details();
+    else if (rank == 6 || rank == 7) {
         o1_text_origin_set(140, 327); t1_printf(rank == 6 ? 0x800CC038u : 0x800CC044u, 0, 0, 0);
     } else {
         pilot &= 255u;
@@ -67,13 +68,13 @@ u32 o1_new_pilot_difficulty(void)
     const s32 cardStatus = t1_card_status(mem_r8(mem_r32(K_STATE) + 90));
     t1_prim_mode(4); o1_text_rgb_set(128, 128, 128); o1_text_style(2);
     for (u32 i = 0; i < 3; ++i) {
-        o1_text_origin_set(106, 166 + 52 * i); t1_printf(level_row(0x800CC078u, i, mem_r16s(K_DIFFICULTY), FRAME_AT(frame, 0x10)), 0, 0, 0);
+        o1_text_origin_set(106, 166 + 52 * i); t1_printf(0x800CC078u + 8 * i, 0, 0, 0);
     }
     if (mem_r32(mem_r32(G_SCENE) + 304) & 2u) {
-        mem_w16(K_DIFFICULTY, mem_r16s(K_DIFFICULTY) < levels() - 1 ? mem_r16(K_DIFFICULTY) + 1u : 0u); sound_play(61);
+        mem_w16(K_DIFFICULTY, mem_r16s(K_DIFFICULTY) < 2 ? mem_r16(K_DIFFICULTY) + 1u : 0u); sound_play(61);
     }
     if (mem_r32(mem_r32(G_SCENE) + 304) & 1u) {
-        mem_w16(K_DIFFICULTY, mem_r16s(K_DIFFICULTY) > 0 ? mem_r16(K_DIFFICULTY) - 1u : (u32)levels() - 1u); sound_play(61);
+        mem_w16(K_DIFFICULTY, mem_r16s(K_DIFFICULTY) > 0 ? mem_r16(K_DIFFICULTY) - 1u : 2u); sound_play(61);
     }
     const u32 buttons = mem_r32(mem_r32(G_SCENE) + 300);
     if (buttons & 16u) {
@@ -92,7 +93,7 @@ u32 o1_new_pilot_difficulty(void)
         const u32 state = mem_r32(K_STATE);
         mem_w16(state + 76, 9); mem_w16(state + 78, 0); sound_play(59);
     }
-    for (u32 i = 0; i < 3; ++i) t1_flag(6 + i, i == level_shown((u32)mem_r16s(K_DIFFICULTY)) ? 0 : 1);
+    for (u32 i = 0; i < 3; ++i) t1_flag(6 + i, ((s32)(i)) == mem_r16s(K_DIFFICULTY) ? 0 : 1);
     if (cardStatus == 2 || cardStatus == 6) {
         const u32 state = mem_r32(K_STATE);
         mem_w16(state + 76, 2); mem_w16(state + 78, 0);

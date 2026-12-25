@@ -4,6 +4,7 @@
  */
 #include "logic/draw.h"
 #include "logic/tile_sets.h"
+#include "logic/map_editor.h"
 #include "ac3/zone.h"
 
 #define K_PRIMS_PTR (0x800BCE58u)
@@ -180,6 +181,7 @@ void draw_passes(void)
     p = draw_offset(mem_r32(v + 16), x, y, p);
     p = draw_offset(mem_r32(v + 16) + 4, mem_r16s(v + 660), mem_r16s(v + 662), p);
     mem_w32(v + 20, p);
+    if (builder_opening()) { builder_title(mem_r32(v + 16), 255); return; }         /* (the loading screen stays until there is something to build on) */
     set_geom_offset(0, 0);
     /* Widescreen (option): the 3D world is projected with X squeezed to 3/4
      * around the screen centre (16:9 field of view in the 4:3 picture); the

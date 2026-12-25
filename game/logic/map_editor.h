@@ -20,6 +20,8 @@ typedef struct BuilderStart {
 
 bool builder_start(const BuilderStart *how);       /* false: it cannot be; then off to the mission as with Free Flight */
 const char *builder_trouble(void);                 /* why not; NULL: nothing is wrong */
+bool builder_opening(void);
+void builder_title(u32 ot, u32 shown);             /* (loading.c) */
 bool builder_active(void);
 bool builder_is_open(void);                        /* the editor has the picture */
 void builder_stop(void);                           /* back in the menus */

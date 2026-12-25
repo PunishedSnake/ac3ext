@@ -107,6 +107,7 @@ u32 o1_saved_rank_choice(void)
     
     GUEST_FRAME(frame, 40);
     const s32 fade = t1_fade_state(1); const u32 available = o1_save_flags();
+    if (jailbreak_runs()) return 0;
     if (unavailable(t1_card_status(mem_r8(mem_r32(K_STATE) + K_CARD)))) {
         const u32 state = mem_r32(K_STATE); mem_w16(state + K_SUBSTATE, 0); mem_w16(state + K_TIMER, 0); mem_w8(state + 211, 0);
         return o1_screen_text_select(318);
@@ -115,7 +116,7 @@ u32 o1_saved_rank_choice(void)
         const u32 state = mem_r32(K_STATE), rank = mem_r8(state + K_RANK);
         u32 next;
         if (mem_r32(mem_r32(G_SCENE) + 2412) & 16u)
-            next = rank >= 8 || rank == 6 ? 0 : rank == 5 ? 7 : rank == 7 ? 6 : rank + 1;
+            next = rank >= 8 ? 0 : rank == 6 ? JAILBREAK_KEY : rank == 5 ? 7 : rank == 7 ? 6 : rank + 1;
         else next = rank < 6 ? rank + 1 : 0;
         mem_w8(state + K_RANK, next); sound_play(61);
     }
@@ -123,15 +124,17 @@ u32 o1_saved_rank_choice(void)
         const u32 state = mem_r32(K_STATE), rank = mem_r8(state + K_RANK);
         u32 next;
         if (mem_r32(mem_r32(G_SCENE) + 2412) & 16u)
-            next = rank >= 8 ? 0 : rank == 0 || rank == 6 ? 7 : rank == 7 ? 5 : rank - 1;
+            next = rank == JAILBREAK_KEY ? 6 : rank == 0 ? JAILBREAK_KEY : rank == 6 ? 7 : rank == 7 ? 5 : rank - 1;
         else next = rank ? rank - 1 : 6;
         mem_w8(state + K_RANK, next); sound_play(61);
     }
     for (u32 i = 0; i < 8; ++i) o1_animation_command(6 + i, mem_r8(mem_r32(K_STATE) + K_RANK) == i ? 1 : 0);
     const bool extra = mem_r32(mem_r32(G_SCENE) + 2412) & 16u;
     o1_animation_command(extra && mem_r8(mem_r32(K_STATE) + K_RANK) != 6 ? 12 : 13, 2);
+    if (mem_r8(mem_r32(K_STATE) + K_RANK) == JAILBREAK_KEY) o1_animation_command(13, 2);      /* (J is in their place) */
     o1_profile_details(mem_r8(mem_r32(K_STATE) + K_PILOT), mem_r8(mem_r32(K_STATE) + K_RANK));
     const u32 buttons = mem_r32(mem_r32(G_SCENE) + 300);
+    if ((buttons & 48u) == 16u && fade == 2 && mem_r8(mem_r32(K_STATE) + K_RANK) == JAILBREAK_KEY) { jailbreak_choose(); return 0; }
     if ((buttons & 48u) == 16u || !fade) {
         const u32 rank = mem_r8(mem_r32(K_STATE) + K_RANK);
         if (rank == 6 || rank == 7 || ((((s32)(available)) >> (rank & 31u)) & 1)) {

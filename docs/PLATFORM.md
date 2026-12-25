@@ -699,16 +699,22 @@ are in `TILES.BIN`, which the builder makes from the player's discs
 
 ### JAILBREAK
 
-A new game plus (`game/logic/jailbreak.c`). Once a pilot has come to the
-Mission Simulator, NEW GAME has a fourth level under easy, normal and hard. The
-original's code knows four, its record of a pilot keeps times and ranks for
-four, and no screen offers the last: enemies that were hit press on in place of
-breaking off, the best pilots among them fire the best missile, and all that
-hard does it does. A pilot of this level has the simulator's hangar in the
-story: every aircraft in every version of it, from Mission 1. Otherwise it is a
-pilot as any other; the level is in its save where the others are. The game's
-pictures of the level's name are three, so its records say "hard". The file key
-is `jailbreak` (1: offered).
+A new game plus (`game/logic/jailbreak.c`), on the page with a pilot's six files
+(title, Download). After the files the original has one more place there: S, the
+Mission Simulator, for who has seen all five endings, and N, a new story, while
+that is chosen. **J** is the third in it, after N, by the same test
+(`o1_mission_feature_complete`). Chosen, the flights' static comes over the page
+and goes again (`noise_dissolve`), and the story begins, with no question about
+the level: it is the fourth. The original's code knows four and calls it "very
+hard", its record of a pilot keeps times and ranks for four, and no screen of its
+own offers the last: enemies that were hit press on in place of breaking off, the
+best pilots among them fire the best missile, and all that hard does it does. Such
+a story has the simulator's hangar: every aircraft in every version of it, from
+Mission 1. Otherwise it is one as any other, saved to a file of the pilot's; the
+level is there where the others are.
+
+Until 25 December 2026 it was a fourth row under NEW GAME's levels, there after a
+first visit to the simulator. The owner could not get it to come up.
 
 ### Flight controls
 
