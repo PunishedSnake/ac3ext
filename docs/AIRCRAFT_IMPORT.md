@@ -92,17 +92,45 @@ player's own disc on his own computer, as it does with everything else:
 
 | Game | What is known | What is missing |
 | --- | --- | --- |
-| 2 (PS1) | the same house, a PS1's budget, has the FALKEN | nobody has written its model format down: a disc is needed to look |
+| 2 (PS1) | **done**, see below | the American disc only so far; its other editions have other places |
 | 04, 5, Zero (PS2) | a model is a tree of parts (64 bytes each: place, turn, kind, faces, children), its faces ready-made GS packets of 224 or 256 bytes with three or four corners. Kinds tell rudder, canard, gear, pylon and pilot apart. A public tool (ArthurRichard/acanalysis) shows it; it has no licence, so ours reads the format and takes none of its code | the way through the archive on the disc; hinges of folding parts (its sample, 1,601 triangles, came out at 308 with its fins lying down) |
 | 6 (Xbox 360) | nothing looked for | |
 | 7 (PC) | Unreal 4.18; the usual viewers export its aircraft | far richer models; its files are encrypted, so this stays with the player and his own tools, whose export the tool can read |
 
+## Ace Combat 2
+
+`tools/resub_build.py --ac2 DISC` (the window has a field for it), or, for a
+folder built without, `tools/resub_image.py GAME_FOLDER --ac2 DISC`. The disc is
+the American one, SLUS-00404. `tools/ac3lib/ac2.py` reads it; its first lines are
+the format. Written on 25 December 2026 and flown in PCSX2, not on a console.
+
+- Its models need no work: one of its units is a quarter of one of Ace Combat 3's
+  (its B-52 comes out 57.7 m wide; the real one has 56.4), an aircraft has up to 158
+  points, and a polygon has the same words but for the last of a quad. Each comes in
+  three details, which take the places of Ace Combat 3's three.
+- **45 aircraft**: the 24 of its hangar; the four red ones of Z.O.E. and the
+  **ADF-01 FALKEN**; and what else flies in its missions: Mirage 2000, Viggen, a
+  splinter X-29, Harrier II, Yak-141, F-2, A-7, F-15E, SR-71, XB-70, B-1, B-2, B-52,
+  C-17, C-5, E-767. Not its helicopters, ships and buildings yet.
+- They join UNITS.BIN behind the game's own, as types 128 and up, with a name and a
+  group in the record's last 31 bytes: the Mission Builder's lists show them, and the
+  HUD writes the name's first word beside the lock, put together from the letters of
+  the game's own signs (hud_lock_layer.c; those have no J and no Z).
+- **They fly as a type of Ace Combat 3's** (the third column in ac2.py): speed, turn,
+  hit points, arms, mind, and the places of nozzles and wingtips. An A-10 flies like
+  the F/A-32C, a Draken like the F-16XF. Their own numbers are still to be written.
+- Its `0x40` models (lit ones with normals, of the hangar and of the player's own
+  aircraft) and moving parts are understood and not used yet.
+- A map keeps the type each of them flies as (`OwnUnit.like`): opened by somebody
+  whose copy was built without that disc, the map has that aircraft of Ace Combat 3's
+  in its place, so tasks and waves stay as they were made.
+
 ## Still to do
 
-- Types of their own beside the game's 48, with names, instead of taking one's
-  place: the loader takes any record of UNITS.BIN already, the names and the
-  nozzles' and wingtips' places are by type (`k_names`, the table at
-  800B4144h).
+- `make.py --units` still takes a type's place; it can give a type of its own and a
+  name as ac2.py does.
+- Numbers of their own for imported types, and nozzles and wingtips (by type, the
+  table at 800B4144h).
 - The player's aircraft: hangar model, cockpit, silhouette in the HUD, numbers.
 - A folder `aircraft/` with a licence and an author for each, if they are to
   ship with the builder. **Not decided**; none is in the repository.

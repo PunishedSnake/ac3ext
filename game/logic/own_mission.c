@@ -59,6 +59,12 @@ s32 unit_model_of(u32 kind, u32 type)
     for (u32 n = 0; n < unit_models(); ++n) if (s_lib[n].kind == kind && s_lib[n].type == type) return (s32)n;
     return -1;
 }
+s32 unit_model_for(const OwnUnit *u)
+{
+    if (u->kind == 255) return -1;
+    const s32 n = unit_model_of(u->kind, u->type);
+    return n < 0 && u->like ? unit_model_of(u->kind, u->like - 1u) : n;
+}
 static bool from_disc(void *to, u32 at, u32 size)
 {
     FILE *const f = storage_open_mode("UNITS.BIN", "rb");
@@ -97,6 +103,7 @@ static const struct { u8 kind, type, group; const char *name; } k_names[] = {
 u32 unit_group(u32 n)
 {
     const UnitModel *const m = unit_model(n);
+    if (m && m->group && m->group <= UNIT_GROUPS) return m->group - 1u;
     for (u32 k = 0; m && k < AC3_COUNT(k_names); ++k) if (k_names[k].kind == m->kind && k_names[k].type == m->type) return k_names[k].group;
     return !m || m->kind == UNIT_FLIES ? UG_FIGHTERS : UG_BUILDINGS;
 }
@@ -106,6 +113,7 @@ const char *unit_name(u32 n)
     static char s_text[40];
     const UnitModel *const m = unit_model(n);
     if (!m) return "";
+    if (m->group) { snprintf(s_text, sizeof s_text, "%.29s", m->name); return s_text; }
     for (u32 k = 0; k < AC3_COUNT(k_names); ++k) if (k_names[k].kind == m->kind && k_names[k].type == m->type && k_names[k].name) return ew(k_names[k].name);
     if (m->kind == UNIT_FLIES && m->type <= 30) {
         const AircraftName *const a = &k_aircraft[m->type];
@@ -327,6 +335,18 @@ u32 own_mission_file(u32 file)
 
 /* g_own_mission.unit[i]: 0 to 29 fly (slots 2 to 31), 30 to 61 stand (32 to 63) */
 static bool in_the_air(u32 i) { return i < OWN_AIR; }
+/* its name's first word without the dashes, as the game's own signs are: F15S/MT */
+const char *own_unit_sign(u32 slot)
+{
+    static char s_text[12];
+    if (!own_mission_on() || slot < 2 || slot - 2 >= OWN_AIR || g_own_mission.unit[slot - 2].kind != UNIT_FLIES) return NULL;
+    const s32 lib = unit_model_for(&g_own_mission.unit[slot - 2]);
+    if (lib < 0 || !s_lib[lib].group) return NULL;
+    u32 n = 0;
+    for (const char *c = s_lib[lib].name; *c && *c != ' ' && n < sizeof s_text - 1; ++c) if (*c != '-') s_text[n++] = *c;
+    s_text[n] = 0;
+    return s_text;
+}
 static u32 slot_of(u32 i) { return i + 2; }
 u32 own_unit_slot(u32 i) { return own_mission_on() && i < OWN_UNITS && g_own_mission.unit[i].kind != 255 ? slot(slot_of(i)) : 0; }
 
@@ -471,7 +491,7 @@ bool own_unit_show(u32 i, bool alive)
 {
     if (!own_mission_on() || i >= OWN_UNITS) return false;
     const OwnUnit *const u = &g_own_mission.unit[i];
-    const s32 lib = u->kind == 255 ? -1 : unit_model_of(u->kind, u->type);
+    const s32 lib = unit_model_for(u);
     if (lib < 0) { own_unit_hide(i); return false; }
     const Ready *const r = ready((u32)lib);
     if (!r) { own_unit_hide(i); return false; }

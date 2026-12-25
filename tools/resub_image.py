@@ -11,6 +11,8 @@ ISO9660 DVD image.
   - PCSX2: boot it directly.
 The game data is too large for a CD (DISC1.BIN alone is ~1.3 GB).
 tools/resub_build.py --image does the same right after building the folder.
+--ac2 DISC first adds the aircraft of the American Ace Combat 2 to the folder's
+UNITS.BIN (tools/ac3lib/ac2.py), for a folder built without them.
 """
 import argparse
 import os
@@ -25,11 +27,18 @@ def main():
     ap.add_argument('folder', help='the game folder resub_build.py made')
     ap.add_argument('--elf', help='the game ELF (default: the folder\'s ac3ext.elf)')
     ap.add_argument('-o', '--out', help='output path without extension')
+    ap.add_argument('--ac2', help='the American Ace Combat 2, .cue or .bin: add its aircraft to the folder first')
     a = ap.parse_args()
     elf = a.elf or os.path.join(a.folder, 'ac3ext.elf')
     if not os.path.exists(elf):
         sys.exit(f'error: no game ELF ({elf}): give --elf')
     out = a.out or os.path.join(os.path.dirname(os.path.abspath(a.folder)), 'AC3_RESUB')
+    if a.ac2:
+        from ac3lib import ac2
+        try:
+            ac2.add_to_file(os.path.join(a.folder, 'UNITS.BIN'), a.ac2)
+        except (OSError, ValueError, KeyError) as e:
+            sys.exit(f'error: {a.ac2}: {e}')
     last = [-1]
 
     def progress(p):

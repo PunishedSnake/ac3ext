@@ -1,5 +1,15 @@
 # Handoff: taking over AC3ext development
 
+## Aircraft of Ace Combat 2 (Claude Opus 5.6, 25 Dec 2026)
+
+- The builder takes the player's own American Ace Combat 2 (`--ac2`) and adds 45 of its
+  aircraft to UNITS.BIN, the FALKEN among them: `tools/ac3lib/ac2.py`, docs/AIRCRAFT_IMPORT.md.
+  Nothing of that game is in the repository; the test makes a disc of its own.
+- *Only UNITS.BIN and the ELF differ*: an older image works, without them.
+- An imported type flies as one the game knows (its definition's own type byte), and
+  is found by its record's type, 128 and up. `own_unit_sign` gives the HUD its name.
+  A copy built without that disc shows the type it flies as (`unit_model_for`): a unit
+  that was simply missing would count as shot down, and win or lose the task at once.
 
 ## Controls, the HUD's lower edge, the first screen (Claude Opus 5.6, 25 Dec 2026)
 

@@ -7,7 +7,7 @@
 #include "logic/own_mission.h"
 #include "logic/flares.h"
 
-typedef struct { HudLayer l; u32 signs, digits; GsRec sign[64], digit[16]; } LockLayer;
+typedef struct { HudLayer l; u32 signs, digits; GsRec sign[160], digit[16]; } LockLayer;
 static LockLayer s_lock;
 
 /* a sign from the table entry at e, its corner at (x, y) */
@@ -26,8 +26,37 @@ static void lock_status(u32 kind, s32 x, s32 y)
     const u32 e = 0x800B10CCu + 4 * kind;
     lock_sign(e, x - mem_r8(e + 2) - 2, y, colour[kind]);
 }
-static void lock_type(u32 kind, s32 x, s32 y)
+/* The signs of the types are words in the HUD's page, a texel between two
+ * letters. An aircraft the game does not know has none: its name is put together
+ * from the letters of the others. There is no J and no Z. */
+static const struct { char c; u8 u, v, w; } k_letter[] = {
+    { '.', 173, 36, 1 }, { '/', 155, 96, 3 }, { '0', 151, 102, 4 }, { '1', 141, 84, 3 }, { '2', 226, 78, 4 }, { '3', 186, 96, 3 }, { '4', 213, 78, 4 }, { '5', 145, 96, 4 },
+    { '6', 145, 84, 4 }, { '7', 193, 102, 4 }, { '8', 203, 84, 4 }, { '9', 171, 84, 4 }, { 'A', 252, 102, 4 }, { 'B', 236, 72, 4 }, { 'C', 236, 78, 3 }, { 'D', 224, 24, 4 },
+    { 'E', 136, 102, 3 }, { 'F', 136, 84, 3 }, { 'G', 146, 60, 4 }, { 'H', 141, 72, 4 }, { 'I', 141, 90, 3 }, { 'K', 232, 60, 4 }, { 'L', 232, 42, 3 }, { 'M', 159, 96, 5 },
+    { 'N', 252, 48, 4 }, { 'O', 215, 12, 4 }, { 'P', 172, 48, 4 }, { 'Q', 250, 72, 4 }, { 'R', 204, 102, 4 }, { 'S', 150, 96, 4 }, { 'T', 165, 96, 3 }, { 'U', 160, 108, 4 },
+    { 'V', 216, 90, 4 }, { 'W', 220, 12, 5 }, { 'X', 150, 84, 5 }, { 'Y', 219, 24, 4 },
+};
+static void lock_word(const char *word, s32 right, s32 y)
 {
+    for (const char *c = word + strlen(word); c-- != word;) {
+        for (u32 k = 0; k < AC3_COUNT(k_letter); ++k) {
+            if (k_letter[k].c != *c) continue;
+            right -= k_letter[k].w;
+            if (s_lock.signs < AC3_COUNT(s_lock.sign)) {
+                const u32 at = gr_pos();
+                hud_sprite(0x008300, (u32)right, (u32)y, k_letter[k].u, k_letter[k].v, k_letter[k].w, 6, 0x7F9B);
+                s_lock.sign[s_lock.signs++] = *gr_at(at);
+                gr_drop(at);
+            }
+            break;
+        }
+        --right;
+    }
+}
+static void lock_type(u32 index, u32 kind, s32 x, s32 y)
+{
+    const char *const own = own_unit_sign(index);
+    if (own) { lock_word(own, x - 2, y); return; }
     const u32 e = 0x800B10DCu + 4 * kind;
     lock_sign(e, x - mem_r8(e + 2) - 2, y, 0x008300);
 }
@@ -138,16 +167,16 @@ static void lock_targets(u32 rgb)
                 s_lock.digit[s_lock.digits++] = *gr_at(at);
                 gr_drop(at);
             }
-            lock_type(type, left, above);
+            lock_type(index, type, left, above);
         }
         if (mem_r8(blip + 4) != 255) lock_pilot(mem_r8(blip + 4), right, above);
         if (status == 3) {
             rgb = 0xFF4000;
-            lock_type(type, left, above);
+            lock_type(index, type, left, above);
         }
         if (status >= 1 && status <= 3) lock_status(status, left, below);
         if ((flags & 0x40000u) && state == 1) {
-            lock_type(type, left, above);
+            lock_type(index, type, left, above);
             continue;
         }
         if (!around(index, &a)) continue;

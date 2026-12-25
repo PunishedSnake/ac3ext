@@ -596,7 +596,7 @@ def main(argv=None):
             why = 'no display' if not has_display() else f'this Python has no tkinter{hint}'
             say(f'no window available ({why}); use the command line instead:\n'
                 f'  {os.path.basename(sys.executable)} {os.path.basename(__file__)} build DISC1 DISC2 -o OUT '
-                '[--patches DIR ...] [--music ALBUM] [--appendisc CUE_OR_FOLDER] [--image OUT_BASE]')
+                '[--patches DIR ...] [--music ALBUM] [--appendisc CUE_OR_FOLDER] [--ac2 CUE] [--image OUT_BASE]')
             return 1
         args = o.args if '--elf' in o.args else o.args + ['--elf', elf]
         return subprocess.call([py, '-u', os.path.join(tools, 'resub_build.py')] + args, env=env)

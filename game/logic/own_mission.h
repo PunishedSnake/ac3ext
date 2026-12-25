@@ -20,7 +20,7 @@ typedef struct OwnUnit {
     s16 up;                         /* fours of them above the sea; a ground unit stands on the ground */
     u8  turn, armour;               /* 256 the full turn, 0 north, 64 east; hit points: 0 half, 1 the type's, 2 twice, 3 four times */
     u8  wave, flags;                /* there from the start (0), or once the wave before is down; UNIT_TARGET */
-    u8  spare[2];
+    u8  like, spare;                /* of a type from another game: its stand-in for who has not got it, a type of this game + 1; else 0 */
 } OwnUnit;                          /* 16 bytes */
 
 enum GoalKind { GOAL_FREE, GOAL_ALL, GOAL_TARGETS, GOAL_DEFEND, GOAL_SURVIVE, GOAL_REACH, GOALS };
@@ -42,13 +42,16 @@ typedef struct UnitModel {
     u32 model_at, model_size, texture_at, palettes_at;
     u16 radius; u8 details, spare;
     u32 detail_at[4];
-    u8  def[44], hit[16], flight[48], arms[24], more[20], mind[32], has, rest[31];
+    u8  def[44], hit[16], flight[48], arms[24], more[20], mind[32], has;
+    u8  group; char name[30];       /* of one from another game of the player's (type 128 on, tools/ac3lib/ac2.py): its group + 1, its name; else 0 */
 } UnitModel;                        /* 256 bytes */
 u32  unit_models(void);             /* 0: there is no UNITS.BIN */
 const UnitModel *unit_model(u32 n);
 s32  unit_model_of(u32 kind, u32 type);         /* -1 */
+s32  unit_model_for(const OwnUnit *u);          /* of a unit on a map, or of its stand-in; -1 */
 /* What it is and is called: its group, and its name in the player's language */
 enum UnitGroup { UG_FIGHTERS, UG_ATTACKERS, UG_LARGE, UG_HELICOPTERS, UG_DEFENCES, UG_SHIPS, UG_BUILDINGS, UNIT_GROUPS };
+const char *own_unit_sign(u32 slot);    /* what the HUD writes beside the mark of one with a name of its own; NULL: the type's sign */
 u32  unit_group(u32 n);
 const char *unit_name(u32 n);
 u8  *unit_picture(u32 n);           /* its model read from the disc, for the editor's lists: free() it. detail 0's words from its own start */

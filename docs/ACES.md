@@ -178,9 +178,9 @@ evades a missile it can outrun.
 - **FALKEN, Morgan, Nosferatu, Wyvern, Raven, Nightmare**: designs of the later
   games, not real aircraft. Neither their models nor remodelled copies go into
   this repository or a release. The way there is the builder: give it your own
-  disc of the game, as with the AppenDisc. Ace Combat 2 is the first to try, a
-  PS1 game of the same house with models of the same size, and it has the
-  FALKEN. The PS2 games' models have five times the triangles, and the same tool
+  disc of the game, as with the AppenDisc. **Ace Combat 2 works**: the FALKEN and
+  the four red aircraft of Z.O.E. are units of the Mission Builder once the builder
+  has had that disc (docs/AIRCRAFT_IMPORT.md). The PS2 games' models have five times the triangles, and the same tool
   brings them down.
 
 ## Order of work
@@ -189,7 +189,8 @@ evades a missile it can outrun.
 2. The paint: a palette version of an aircraft in flight and in the hangar.
 3. All 52, and the ACES page. **Good for a release on its own.**
 4. ACE DUEL with the stand-ins.
-5. The FALKEN from the player's Ace Combat 2 disc.
+5. The FALKEN from the player's Ace Combat 2 disc: the aircraft is there, the duel
+   with it is not.
 
 ## Sources
 

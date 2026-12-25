@@ -405,7 +405,7 @@ static u8 s_stamp[2];
 /* its picture, after a flight: they are thrown away for that */
 static void hand_again(void)
 {
-    if (s_ed.hand_is == HAND_UNIT) { const s32 m = unit_model_of(s_ed.unit.kind, s_ed.unit.type); if (m >= 0) shot_unit(SHOT_HAND, (u32)m, s_ed.unit.side); }
+    if (s_ed.hand_is == HAND_UNIT) { const s32 m = unit_model_for(&s_ed.unit); if (m >= 0) shot_unit(SHOT_HAND, (u32)m, s_ed.unit.side); }
     else if (s_ed.hand_is == HAND_KIND) shot_kind(SHOT_HAND, s_ed.kind);
     else if (s_ed.hand_tile || s_ed.hand.w * s_ed.hand.h <= 1) shot_tile(SHOT_HAND, s_ed.hand_tile ? (u32)s_ed.hand_tile : s_ed.hand.tile[0]);
     else if (s_stamp[0] < g_map.nsets && s_stamp[1] < g_map.set[s_stamp[0]].guide->stamps) shot_stamp(SHOT_HAND, s_stamp[0], s_stamp[1]);
@@ -488,7 +488,7 @@ void editor_hand_unit(u32 model)
     const bool flew = s_ed.unit.kind == UNIT_FLIES || s_ed.unit.kind == 255;
     if (s_ed.hand_is != HAND_UNIT) { s_before = s_ed.hand_is; memcpy(s_before_name, s_ed.hand_name, sizeof s_before_name); }
     s_ed.hand_is = HAND_UNIT; s_ed.carried = -1;
-    s_ed.unit.kind = m->kind; s_ed.unit.type = m->type; s_ed.unit.flags &= (u8)~UNIT_TARGET;
+    s_ed.unit.kind = m->kind; s_ed.unit.type = m->type; s_ed.unit.like = m->group ? (u8)(m->def[1] + 1) : 0; s_ed.unit.flags &= (u8)~UNIT_TARGET;
     if (m->kind == UNIT_HOVERS) s_ed.unit.up = 225;
     else if (m->kind == UNIT_FLIES && !flew) s_ed.unit.up = feet_step(0, 8);
     snprintf(s_ed.hand_name, sizeof s_ed.hand_name, "%s", unit_name(model));
@@ -883,13 +883,13 @@ static void unit_step(u16 pressed, u32 repeat)
         if (memcmp(&was, u, sizeof was)) {
             sound_play(SND_SET);
             if (s_ed.hand_is != HAND_UNIT) editor_unit_changed(here);
-            else if (was.side != u->side) { const s32 m = unit_model_of(u->kind, u->type); if (m >= 0) shot_unit(SHOT_HAND, (u32)m, u->side); }
+            else if (was.side != u->side) { const s32 m = unit_model_for(u); if (m >= 0) shot_unit(SHOT_HAND, (u32)m, u->side); }
         }
     }
     if (pressed & B_CIRCLE) {
         if (s_ed.hand_is == HAND_UNIT) put_unit();
         else if (here >= 0) {                       /* into the hand with it */
-            const s32 m = unit_model_of(g_own_mission.unit[here].kind, g_own_mission.unit[here].type);
+            const s32 m = unit_model_for(&g_own_mission.unit[here]);
             const OwnUnit was = g_own_mission.unit[here];
             if (m >= 0) editor_hand_unit((u32)m);
             s_ed.unit = was; s_ed.carried = (s16)here;

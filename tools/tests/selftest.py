@@ -12,7 +12,8 @@
     decoder (skipped without numpy);
   - ac3resub.py: parses its options and reports its status;
   - resub_build.py: a translation patch's language, from its target file
-    name or a Delta Patcher description.
+    name or a Delta Patcher description;
+  - ac3lib/ac2.py: a made-up Ace Combat 2 disc: its aircraft join UNITS.BIN.
 """
 import hashlib
 import os
@@ -281,6 +282,104 @@ def test_aircraft(tmp):
     check('aircraft: a model down to the game\'s size', bool(ok), '; '.join(said) + ' size %s radius %d' % (size.round(2), radius))
 
 
+def test_ac2(tmp):
+    """a made-up Ace Combat 2 -> its aircraft behind the units there are, their texture in a square of its own"""
+    from ac3lib import ac2, unitset
+
+    def model(size, page):                          # a tetrahedron in one colour, with a quad in four
+        pts = [(0, 0, size), (size, 0, 0), (-size, 0, 0), (0, -size, 0), (8, 8, 8), (16, 8, 8), (16, 16, 8), (8, 16, 8)]
+        uv = [(4, 6, 0x7A80), (20, 6, page), (4, 40, 0x200), (20, 40, 0)]
+        t = b''.join(struct.pack('<4BI', a, b, c, 0, 0x26102030) + b''.join(struct.pack('<2BH', *x) for x in uv[:3]) for a, b, c in ((0, 1, 2), (0, 1, 3), (1, 2, 3)))
+        q = struct.pack('<4B4I', 4, 5, 7, 6, 0x3C010203, 0x040506, 0x070809, 0x0A0B0C) + b''.join(struct.pack('<2BH', *x) for x in uv)
+        points = b''.join(struct.pack('<4h', *a, 0) for a in pts)
+        return [struct.pack('<4B2BH', 3, 0, 0x20, 0x59, len(pts), 3, 8 + len(points)) + points + t,
+                struct.pack('<4B2BH', 0, 1, 0x30, 0x59, len(pts), 1, 8 + len(points)) + points + q]
+
+    def tim(page):                                  # one page of 4 bits, every texel its u + v
+        x, y = (page & 15) * 64, (page >> 4) * 256
+        texels = bytes((u + v & 15) | (u + 1 + v & 15) << 4 for v in range(256) for u in range(0, 256, 2))
+        return struct.pack('<2I', 0x10, 8) + struct.pack('<I4H', 12 + 128, 0, 490, 64, 1) + bytes(range(128)) \
+            + struct.pack('<I4H', 12 + len(texels), x, y, 64, 256) + texels
+    page = 0x1B
+    a, b = model(400, page)
+    hangar = bytearray(164)
+    offsets = [len(hangar), len(hangar), len(hangar) + len(a)]      # far, middle, near
+    hangar += a + b
+    struct.pack_into('<I', hangar, 0, len(hangar))
+    struct.pack_into('<3H', hangar, 156, *offsets)
+    hangar += tim(page)
+    many = 8                                        # units in each of the missions
+    units = struct.pack('<I', many) + b''.join(struct.pack('<3I', *(4 + 12 * many + k for k in (0, 0, len(a)))) for _ in range(many)) + a + b
+    mission = struct.pack('<5I', 0, 2, 0, 20, 20 + len(units)) + units
+    mission = mission[:8] + struct.pack('<I', 20) + struct.pack('<I', 20) + mission[16:] + tim(page)
+    files = [bytes(hangar) if ac2.HANGAR <= i <= ac2.LAST else mission for i in range(180)]
+    head, body = b'', b''
+    for f in files:
+        f += bytes(-len(f) % 4)
+        head += struct.pack('<2I', len(f) // 4, 1 + len(body) // 2048)
+        body += f + bytes(-len(f) % 2048)
+    dat = (struct.pack('<2I', 1, len(files)) + head).ljust(2048, b'\0') + body
+
+    def image(path, serial, dat):
+        cnf = b'BOOT = cdrom:\\' + serial + b';1\r\n'
+        rows = b''
+        for name, lba, size in ((b'\0', 18, 2048), (b'\1', 18, 2048), (b'ACE2.DAT;1', 20, len(dat)), (b'SYSTEM.CNF;1', 19, len(cnf))):
+            row = bytes([33 + len(name) + (len(name) + 1) % 2, 0]) + struct.pack('<I', lba) + struct.pack('>I', lba) + struct.pack('<I', size) + struct.pack('>I', size)
+            rows += (row + bytes(7) + bytes([2 if len(name) == 1 else 0]) + bytes(6) + bytes([len(name)]) + name).ljust(row[0], b'\0')
+        root = bytearray(34)
+        struct.pack_into('<I', root, 2, 18)
+        struct.pack_into('<I', root, 10, 2048)
+        pvd = (b'\1CD001'.ljust(156, b'\0') + root).ljust(2048, b'\0')
+        plain = bytes(16 * 2048) + pvd + bytes(2048) + rows.ljust(2048, b'\0') + cnf.ljust(2048, b'\0') + dat
+        with open(path, 'wb') as f:
+            for i in range(0, len(plain), 2048):
+                f.write(bytes(24) + plain[i:i + 2048].ljust(2048, b'\0') + bytes(280))
+    disc, other = os.path.join(tmp, 'two.bin'), os.path.join(tmp, 'other.bin')
+    image(disc, b'SLUS_004.04', dat)
+    image(other, b'SLUS_009.72', dat)
+    own = b''                                       # the units there are: aircraft 0 to 39, one ship
+    n = 41
+    for k in range(n):
+        at = 16 + unitset.RECORD * n + 1024 * k
+        r = bytearray(unitset.RECORD)
+        struct.pack_into('<4B4I', r, 0, 2 if k == 40 else 0, k, 1, 2, at, 64, at + 64, at + 960)
+        r[40:84] = bytes([k]) * 44
+        own += r
+    own = struct.pack('<4s3I', b'AC3U', 1, n, len(own) + 16 + 1024 * n) + own + b''.join(bytes([k]) * 1024 for k in range(n))
+    said = []
+    got, many = ac2.add(own, disc, said.append)
+    size, records = unitset.RECORD, struct.unpack_from('<I', got, 8)[0]
+    ok = many == len(ac2.names()) == records - n and not said and struct.unpack_from('<I', got, 12)[0] == len(got)
+    for k in range(n):                              # its own units: where they are now, what they were
+        r = got[16 + size * k:][:size]
+        model_at, length, texels_at, palettes_at = struct.unpack_from('<4I', r, 4)
+        ok = ok and r[1] == k and got[model_at:model_at + length] == bytes([k]) * 64 and got[texels_at] == got[palettes_at + 63] == k
+    for k, name in enumerate(ac2.names()):
+        r = got[16 + size * (n + k):][:size]
+        model_at, length, texels_at, palettes_at = struct.unpack_from('<4I', r, 4)
+        details = struct.unpack_from('<4I', r, 24)
+        ok = ok and r[:4] == bytes([0, ac2.FIRST_TYPE + k, 1, 1]) and r[23] == 0 and r[225] in (1, 2, 3) and r[226:].split(b'\0')[0].decode() == name
+        ok = ok and r[40:84] == bytes([r[40]]) * 44 and r[40] < 40 and got[palettes_at:palettes_at + 32] == bytes(range(32))
+        near, far = got[model_at:model_at + length], got[model_at + details[2]:model_at + length]
+        w = struct.unpack_from('<7I', near)
+        quad = struct.unpack_from('<9I', near, w[6] + 4)
+        ok = ok and w[0] == 400 << 16 and struct.unpack_from('<2I', near, w[5])[0] == 0 and struct.unpack_from('<I', near, w[6])[0] == 1
+        ok = ok and struct.unpack_from('<I2h', near, w[1]) == (8, 0, 0) and struct.unpack_from('<h', near, w[3] + 4 + 12)[0] == 400
+        ok = ok and quad[1] == 0x06070504 and quad[2:6] == (0x3C010203, 0x3C040506, 0x3C070809, 0x3C0A0B0C) and quad[6] >> 16 == 0 and quad[7] >> 16 == 0
+        u, v = quad[6] & 255, quad[6] >> 8 & 255
+        ok = ok and got[texels_at + 64 * v + u // 2] == (4 + 6 & 15) | (5 + 6 & 15) << 4       # the texel it had
+        w = struct.unpack_from('<7I', far)
+        ok = ok and struct.unpack_from('<I', far, w[5])[0] == 3 and struct.unpack_from('<3I', far, w[5] + 12) == (0x36102030,) * 3
+    check('ac2: its aircraft join the units', ok, '; '.join(said))
+    check('ac2: joined again, the same', ac2.add(got, disc)[0] == got)
+    try:
+        ac2.add(own, other)
+        refused = ''
+    except ValueError as e:
+        refused = str(e)
+    check('ac2: another disc is refused', 'SLUS_009.72' in refused, refused)
+
+
 def test_music_beside_film(tmp):
     """The soundtrack step reads a disc that has the AppenDisc's film in it, whose
     sound is repacked already, and refuses one whose own songs are."""
@@ -444,7 +543,7 @@ def main():
     if sys.platform.startswith('linux'):
         test_render_hosts()
     with tempfile.TemporaryDirectory() as tmp:
-        for t in (test_vcdiff, test_patch_language, test_iso, test_xa, test_xa_spu, test_aircraft, test_music_beside_film, test_card_icon, test_movie_pictures, test_launcher):
+        for t in (test_vcdiff, test_patch_language, test_iso, test_xa, test_xa_spu, test_aircraft, test_ac2, test_music_beside_film, test_card_icon, test_movie_pictures, test_launcher):
             d = os.path.join(tmp, t.__name__)
             os.makedirs(d)
             t(d)

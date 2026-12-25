@@ -182,7 +182,7 @@ static void item_name(const Item *i, char *to, u32 size)
     if (i->what == IT_UNIT) snprintf(to, size, "%s", unit_name(i->value));
     if (i->what == IT_PLACED) {
         const OwnUnit *const u = &g_own_mission.unit[i->value];
-        const s32 m = unit_model_of(u->kind, u->type);
+        const s32 m = unit_model_for(u);
         snprintf(to, size, "%s  %s  %s", m >= 0 ? unit_name((u32)m) : "?", ew(k_side[u->side]), ew(k_order[u->order]));
     }
 }
@@ -192,7 +192,7 @@ static void item_picture(u32 place, const Item *i)
     if (i->what == IT_STAMP) shot_stamp(place, i->set, i->value);
     if (i->what == IT_TILE) shot_tile(place, i->value);
     if (i->what == IT_UNIT) shot_unit(place, i->value, SIDE_ENEMY);
-    if (i->what == IT_PLACED) { const OwnUnit *const u = &g_own_mission.unit[i->value]; const s32 m = unit_model_of(u->kind, u->type); if (m >= 0) shot_unit(place, (u32)m, u->side); }
+    if (i->what == IT_PLACED) { const OwnUnit *const u = &g_own_mission.unit[i->value]; const s32 m = unit_model_for(u); if (m >= 0) shot_unit(place, (u32)m, u->side); }
 }
 static bool as_text(void) { return s_group[s_at[g_editor.tab].group].what == IT_PLACE; }
 
@@ -554,7 +554,7 @@ static void corners(s32 x, s32 y, s32 half, u32 rgb)
 static void unit_draw(const OwnUnit *u, float x, float z, bool chosen)
 {
     const u32 rgb = k_side_colour[u->side];
-    const s32 m = unit_model_of(u->kind, u->type);
+    const s32 m = unit_model_for(u);
     const UnitModel *const model = m >= 0 ? unit_model((u32)m) : NULL;
     const float ground = screen_ground(x, z), y = u->kind == UNIT_STANDS ? ground : (float)-u->up * 4, a = (float)u->turn * 0.0245437f, wide = !model ? 100 : u->kind == UNIT_STANDS ? (float)model->radius : (float)model->radius / 4;    /* (an aircraft's model is in quarters) */
     float p[3];
@@ -702,7 +702,7 @@ static void columns_draw(u32 tab)
         Row rows[ROWS_MOST];
         const u32 n = rows_of(tab, c, rows);
         const s32 w = columns_of(tab) == 1 ? 330 : c ? 262 : 214, high = 28 + 19 * (s32)n;
-        if (tab == SHEET) { const OwnUnit *const u = &g_own_mission.unit[g_editor.sheet]; const s32 m = unit_model_of(u->kind, u->type); snprintf(title, sizeof title, "%s", m >= 0 ? unit_name((u32)m) : ""); }
+        if (tab == SHEET) { const OwnUnit *const u = &g_own_mission.unit[g_editor.sheet]; const s32 m = unit_model_for(u); snprintf(title, sizeof title, "%s", m >= 0 ? unit_name((u32)m) : ""); }
         else snprintf(title, sizeof title, "%s", ew(k_title[tab][c]));
         ek_panel(x, BODY, w, high, title);
         for (u32 k = 0; k < n; ++k) {
@@ -771,7 +771,7 @@ static void hand_draw(void)
         x += 70;
     }
     if (units && g_editor.hand_is != HAND_UNIT) {
-        if (here >= 0) { const OwnUnit *const u = &g_own_mission.unit[here]; const s32 m = unit_model_of(u->kind, u->type); snprintf(text, sizeof text, "%s", m >= 0 ? unit_name((u32)m) : ""); }
+        if (here >= 0) { const OwnUnit *const u = &g_own_mission.unit[here]; const s32 m = unit_model_for(u); snprintf(text, sizeof text, "%s", m >= 0 ? unit_name((u32)m) : ""); }
         else snprintf(text, sizeof text, "%s", ew("NO UNIT HERE"));
     } else if (g_editor.hand_is == HAND_UNIT) {
         const OwnUnit *const u = &g_editor.unit;

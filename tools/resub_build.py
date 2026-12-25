@@ -4,6 +4,7 @@
     python3 tools/resub_build.py DISC1 DISC2 -o OUTDIR
         [--patches DIR_OR_FILE ...]   translation patches (.xdelta), any layout
         [--appendisc DISC]            the AppenDisc of "Direct Audio" (cue sheet, folder of its tracks, or one .bin)
+        [--ac2 DISC]                  the American Ace Combat 2 (.cue or .bin): its aircraft for the Mission Builder
         [--music OST]                 the 2024 remastered soundtrack (folder or zip; FLAC, MP3, WAV ...)
         [--elf build/native/ac3native.elf]
         [--name KEY=NAME ...]         menu name for a patch set (KEY as printed)
@@ -51,7 +52,8 @@ What it does:
      writes the Mission Builder's TILES.BIN: every map's tiles in a form
      that can be mixed (tools/ac3lib/tileset.py, docs/MAP_FORMAT.md), and
      UNITS.BIN: each kind of aircraft, ship, vehicle and building the game
-     has, for itself (tools/ac3lib/unitset.py);
+     has, for itself (tools/ac3lib/unitset.py), with --ac2 also the
+     aircraft of Ace Combat 2 (tools/ac3lib/ac2.py);
      with --elf, copies the game (ac3native.elf) into the folder;
   7. with --image (needs --elf): a bootable PS2 DVD image of the folder,
      OUT_BASE.iso (tools/ac3lib/iso.py): burn it to a DVD-R, install it for
@@ -469,6 +471,7 @@ def main():
     ap.add_argument('-o', '--out', required=True)
     ap.add_argument('--patches', nargs='*', default=[])
     ap.add_argument('--appendisc', help='the AppenDisc: its .cue, the folder with its tracks, or all of it in one .bin')
+    ap.add_argument('--ac2', help='the American Ace Combat 2 (SLUS-00404), .cue or .bin: its aircraft join the Mission Builder')
     ap.add_argument('--music')
     ap.add_argument('--elf')
     ap.add_argument('--name', action='append', default=[], help='KEY=NAME for a patch set')
@@ -477,6 +480,12 @@ def main():
     a = ap.parse_args()
     if a.image and not a.elf:
         die('--image needs --elf (the game goes on the disc)')
+    if a.ac2:                                   # (said now, not after half an hour)
+        from ac3lib import ac2
+        try:
+            ac2.Archive(a.ac2)
+        except (OSError, ValueError, KeyError) as e:
+            die(f'{a.ac2}: {e}')
     names = dict(n.split('=', 1) for n in a.name)
     os.makedirs(os.path.join(a.out, 'LANG'), exist_ok=True)
     tmp = tempfile.mkdtemp(prefix='resub-', dir=a.out)
@@ -605,6 +614,8 @@ def main():
         from ac3lib import unitset
         units, size = unitset.build(game.read('ACE.BPH'), game.read('ACE.BPB'), exe, os.path.join(a.out, 'UNITS.BIN'), log=print)
         print(f'wrote UNITS.BIN: {units} aircraft, ships, vehicles and buildings, {size / 1e6:.1f} MB')
+        if a.ac2:
+            ac2.add_to_file(os.path.join(a.out, 'UNITS.BIN'), a.ac2, log=print)
         # the game
         if a.elf:
             shutil.copyfile(a.elf, os.path.join(a.out, 'ac3ext.elf'))

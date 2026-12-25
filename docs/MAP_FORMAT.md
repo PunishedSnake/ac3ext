@@ -124,6 +124,11 @@ to the corner of a page (128 x 128, for five of them 256 x 256); its palettes; a
 records that one mission flies it with: definition, hit points, flight performance,
 arms, behaviour. `own_mission.c` puts the ones a map uses into the flight.
 
+With the player's Ace Combat 2 (docs/AIRCRAFT_IMPORT.md) 45 more follow, types 128
+to 172, 4.0 MB in all, with group and name at byte 225. The loader takes up to 199.
+A map names a unit by its kind and type; one from another game also by its stand-in, a
+type of this game + 1, at byte 14 of the unit's 16.
+
 ## Not done
 
 - **A height for each square.** Whole sets are moved to one sea; a square cannot

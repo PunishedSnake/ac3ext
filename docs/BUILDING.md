@@ -103,6 +103,10 @@ python3 tools/resub_build.py "Disc 1.cue" "Disc 2.cue" -o gamefiles \
   original), and the pictures beside that player's list are the AppenDisc's
   own. It adds about 185 MB to `DISC1.BIN` and 80 to 190 MB to each language
   whose film has subtitles.
+- `--ac2`: the American Ace Combat 2 (SLUS-00404), its `.cue` or `.bin` (unpack an
+  archive first). 45 of its aircraft join the Mission Builder's units
+  (docs/AIRCRAFT_IMPORT.md); 2 MB. For a folder that is built already:
+  `python3 tools/resub_image.py gamefiles --ac2 DISC --elf ac3native.elf -o AC3_RESUB`.
 - Needs about 3 GB of temporary space (5 GB with the AppenDisc) in the folder; your inputs
   are only read. Keep the folder for yourself: it is made from your discs.
 - `--image OUT` (with `--elf`; the "Disc image (.iso)" box in the
