@@ -8,17 +8,10 @@ static inline unsigned rudder_autopilot(unsigned bits, int enabled)
     return bits;
 }
 
-/* Original layouts map physical buttons to actions 27/28. Modern
- * supplies pressure directly because it bypasses the button table. */
 enum { PEDAL_BRAKE = 1, PEDAL_THROTTLE = 2 };
 static inline int throttle_pedals(unsigned accel, unsigned brake)
 {
     return (brake >= 128 ? PEDAL_BRAKE : 0) | (accel >= 128 ? PEDAL_THROTTLE : 0);
-}
-
-static inline int mapped_throttle_pedals(unsigned bits)
-{
-    return (bits & 0x10000000u ? PEDAL_BRAKE : 0) | (bits & 0x08000000u ? PEDAL_THROTTLE : 0);
 }
 
 /* The High-G turn as Ace Combat 7 and 8 have it: held for as long as the

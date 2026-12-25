@@ -7,11 +7,12 @@
  * logic/game_options.c the game's own options). It is read once at boot and
  * rewritten whenever the settings pages close with a change, and by SAVE in
  * the Mission Simulator; editing it by hand still works. A missing file means
- * defaults.
+ * defaults, and the screen's shape from the console's own configuration.
  */
 #include "logic/port.h"
 #include "logic/settings.h"
 
+#include <osd_config.h>
 #include <stdio.h>
 
 FILE *storage_open_mode(const char *name, const char *mode);
@@ -24,9 +25,12 @@ extern int g_gs_hires, g_gs_dither, g_gs_output, g_gs_wide, g_gs_filter;        
 
 #define CFG_NAME "AC3EXT.CFG"
 
+int g_settings_kept;                    /* there was a file: not the first start */
+
 void settings_load(void)
 {
     settings_defaults();
+    g_setting[SET_WIDESCREEN] = configGetTvScreenType() == TV_SCREEN_169;
     if (storage_read_only()) {   /* a disc: the card's copy, else the disc's */
         static char text[SETTINGS_TEXT];
         if (card_store_read_settings(text, sizeof text) > 0) {
@@ -41,6 +45,7 @@ void settings_load(void)
             }
             rt_log("settings: from the memory card (the game runs from a disc)\n");
             g_settings_menu = 1;
+            g_settings_kept = 1;
             g_settings_dirty = 0;
             settings_apply();
             return;
@@ -52,6 +57,7 @@ void settings_load(void)
         while (fgets(line, sizeof line, f))
             settings_parse_line(line);
         fclose(f);
+        g_settings_kept = 1;
     }
     g_settings_menu = 1;
     g_settings_dirty = 0;

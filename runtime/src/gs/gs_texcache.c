@@ -545,12 +545,13 @@ static int clut_ref(int x, int y, int n, uint64_t *texclut)
 }
 
 /* Widescreen HUD: GS X coordinates (12.4, offset 1024) squeezed around the
- * screen centre while the GPU draws the HUD part of the list. */
-static int s_sq, s_sq_c, s_sq_part, s_sq_cx;
+ * screen centre while the GPU draws the HUD part of the list; Y as well with
+ * HUD SIZE (s_sqv, 0x10000: as it is). */
+static int s_sq, s_sq_c, s_sq_part, s_sq_cx, s_sqv = 0x10000, s_sq_cy;
 static inline void squeeze_begin(const RasterState *rs)
 {
     int c;
-    s_sq = gpu_hud_squeeze(rs, &c, &s_sq_part);
+    s_sq = gpu_hud_squeeze(rs, &c, &s_sq_part, &s_sqv, &s_sq_cy);
     s_sq_cx = c;
     s_sq_c = (c + 1024) << 4;
 }
@@ -567,9 +568,24 @@ static inline int clip_x1_of(const RasterState *rs)
     if (!s_sq || !s_sq_part) return rs->clip_x1;
     return s_sq_cx + (int)(((int64_t)(rs->clip_x1 + 1 - s_sq_cx) * s_sq + 0xFFFF) >> 16) - 1;
 }
+static inline int clip_y0_of(const RasterState *rs)
+{
+    if (!s_sq || !s_sq_part || s_sqv == 0x10000) return rs->clip_y0;
+    return s_sq_cy + (int)(((int64_t)(rs->clip_y0 - s_sq_cy) * s_sqv) >> 16);
+}
+static inline int clip_y1_of(const RasterState *rs)
+{
+    if (!s_sq || !s_sq_part || s_sqv == 0x10000) return rs->clip_y1;
+    return s_sq_cy + (int)(((int64_t)(rs->clip_y1 + 1 - s_sq_cy) * s_sqv + 0xFFFF) >> 16) - 1;
+}
 static inline int sqx(int x16)
 {
     return s_sq ? s_sq_c + (int)(((int64_t)(x16 - s_sq_c) * s_sq) >> 16) : x16;
+}
+static inline int sqy(int y16)
+{
+    const int c = (s_sq_cy + 1024) << 4;
+    return s_sq && s_sqv != 0x10000 ? c + (int)(((int64_t)(y16 - c) * s_sqv) >> 16) : y16;
 }
 
 

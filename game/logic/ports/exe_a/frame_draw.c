@@ -191,7 +191,9 @@ void draw_passes(void)
      * the 3D world's Z buffer use there); HUD WIDTH (option) squeezes it less
      * than the world, so the 4:3 art is drawn a little wider (the radar round) */
     const s32 hud_sq = g_widescreen ? k_hud_squeeze[g_setting[SET_HUD_WIDTH]] : 0x10000;
-    display_hud_hint(mem_r32(mem_r32(G_WORLD) + 16) & 0x00FFFFFFu, x, y, width, height, hud_sq);
+    /* HUD SIZE (option): smaller about the middle, both ways */
+    const s32 size = k_hud_sizes[g_setting[SET_HUD_SIZE]], hud_h = geom.h;
+    display_hud_hint(mem_r32(mem_r32(G_WORLD) + 16) & 0x00FFFFFFu, x, y, width, height, (s32)((s64)hud_sq * size >> 16), size);
     display_view_h(mem_r16s(mem_r32(mem_r32(G_WORLD) + 40) + 36));   /* (the projection: GROUND DETAIL's mip levels) */
 
     /* view distance (option): the haze moves out with the drawn distance */
@@ -213,10 +215,12 @@ void draw_passes(void)
      * of the world's 3/4 to land on their targets */
     g_view_squeeze = !g_widescreen || hud_sq == 0xC000 ? 0x10000 :
                       hud_sq == 0x10000 ? 0xC000 : (s32)(0xC0000000u / (u32)hud_sq);
+    if (size != 0x10000) geom.h = (s32)(((s64)hud_h << 16) / size);      /* (and so with its size: farther from the middle first) */
     { ZONE(Z_HUD); hud_update(); }
     { ZONE(Z_MESSAGES); messages_pass(); }
     { ZONE(Z_FACE); face_pass(); }
     if (!(mem_r32(mem_r32(G_WORLD)) & 1u)) { ZONE(Z_COCKPIT); hud_cockpit(); }
+    if (size != 0x10000) geom.h = hud_h;
     g_view_squeeze = saved_squeeze;
     g_haze_shift = saved_fog;
     BUILD_MARK(4);

@@ -20,7 +20,7 @@
 
 typedef struct EditorLetter { u16 code; u8 page, x, y, w, step; } EditorLetter;
 typedef struct EditorFace { u8 high, middle, space; u16 count; const EditorLetter *letters; } EditorFace;     /* (by their code) */
-enum { EF_TEXT, EF_HEAD, EDITOR_FACES };
+enum { EF_TEXT, EF_HEAD, EF_BIG, EDITOR_FACES };        /* (HEAD and BIG: capitals; what they lack comes from TEXT) */
 extern const EditorFace k_editor_faces[EDITOR_FACES];
 extern const u8 k_editor_letters[3][32768];
 
@@ -41,7 +41,10 @@ extern const u8 k_editor_letters[3][32768];
 #define S_LEFT     "\x11"               /* the left stick */
 #define S_RIGHT    "\x12"
 
+void ek_most(u32 vertices);             /* room for so many on a page made from now on; 0: the usual */
 bool ek_begin(void);                    /* a new page; false: no memory */
+void ek_squeeze(float share);           /* all after it narrower about the middle (16:9); 1 at a page's begin */
+void ek_widen(float share, float about);        /* and before that wider about x = about: what has to be round */
 void ek_end(void);                      /* it is shown from now on */
 void ek_close(void);                    /* nothing lies over the picture any more */
 
@@ -50,6 +53,9 @@ void ek_shade(s32 x, s32 y, s32 w, s32 h, u32 rgb, u32 top, u32 bottom);       /
 void ek_frame(s32 x, s32 y, s32 w, s32 h, u32 rgb);
 void ek_line(float x0, float y0, float x1, float y1, u32 rgb, u32 much);
 void ek_triangle(const float at[3][2], u32 rgb, u32 much);
+/* smooth edges: a box with round corners, a ring (from 0: a disc) */
+void ek_round(float x, float y, float w, float h, float r, u32 rgb, u32 much);
+void ek_ring(float x, float y, float inner, float outer, u32 rgb, u32 much);
 void ek_panel(s32 x, s32 y, s32 w, s32 h, const char *title);                  /* the menus' black with a thin edge */
 /* from x on, at most w wide (narrower if it has to be; 0: as it comes); how wide it came out */
 s32  ek_say(u32 face, s32 x, s32 middle, s32 w, const char *text, u32 rgb);
@@ -59,6 +65,9 @@ void ek_right(u32 face, s32 right, s32 middle, const char *text, u32 rgb);
 /* a picture: 256 x 64 texels of sixteen bits each (bit 15: something is there) */
 u16 *ek_picture_room(u32 n);            /* to be drawn into; NULL: no memory */
 void ek_picture_done(u32 n);
+/* 128 x 128 texels instead; a triangle of it, u and v in sixteenths of a texel */
+void ek_picture_square(u32 n, bool square);
+void ek_textured(u32 n, const float at[3][2], const u16 uv[3][2], const u32 rgb[3]);
 void ek_picture(u32 n, s32 u, s32 v, s32 tw, s32 th, s32 x, s32 y, s32 w, s32 h, u32 much);
 
 /* what the editor says, in the player's language (editor_words.c) */

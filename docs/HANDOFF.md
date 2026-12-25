@@ -1,5 +1,21 @@
 # Handoff: taking over AC3ext development
 
+
+## Controls, the HUD's lower edge, the first screen (Claude Opus 5.6, 25 Dec 2026)
+
+- **EASY and NORMAL are the game's own again.** High-G, flares, both-rudder
+  autopilot and L3 orders worked in every layout and were on by themselves; they
+  belong to MODERN now (`settings_modern_only`). The pressure throttle is off until
+  asked for, under a new key (`pressure_throttle`), so that the old files' `pressure=1`
+  does not bring it back.
+- **480i pictures lay 16 lines too low** (`ntsc_top`, gs_display.c): the damage box
+  was cut off on every start without settings. 480p was right all the time, which is
+  why dumps and those who play in 480p never saw it.
+- HUD SIZE (both ways) beside HUD WIDTH (16:9 only).
+- `logic/start_screen.c` is the first screen: language and the screen's shape.
+  `ek_round`, `ek_ring`, `ek_textured`, `ek_squeeze`, `ek_widen`, `EF_BIG` are new in the
+  kit. Photograph it off the emulator's window: the dumps begin later.
+
 ## Flares and vapour (Claude Opus 5.6, 25 Dec 2026)
 
 - `flares.c`, `vapour.c`: docs/PLATFORM.md, Flight controls. Both keep their state on

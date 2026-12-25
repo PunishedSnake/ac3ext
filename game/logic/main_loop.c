@@ -540,7 +540,7 @@ void input_map(u32 pad, u32 in, u32 cfg)
     if (status & 1u) mem_w16(in + 54, mem_r16(in + 54) | 2u);
     else if (status & 2u) mem_w16(in + 54, mem_r16(in + 54) | 8u);
     else if (status & 8u) mem_w16(in + 54, mem_r16(in + 54) | 1u);
-    buttons = flares_buttons(buttons);
+    if (g_setting[SET_CONTROLS] && type == 0x73) buttons = flares_buttons(buttons);
     for (u32 i = 0; i < 32; ++i) {
         const s32 mask = s16v(mem_r16(table + 2 * i));
         if (mask && (((s32)(buttons)) & mask)) bits |= 1u << i;
@@ -563,13 +563,13 @@ void input_map(u32 pad, u32 in, u32 cfg)
      *   look around     right stick           right stick           right stick
      *   wingmen         D-pad (5, Zero)       -                     D-pad (wingmen.c); alone: look around
      *   other weapon    Select                square                Select (special_weapons.c), nothing else is on it
-     *   flares          -                     L3 + R3               L3 + R3 (flares.c), in the game's layout too
+     *   flares          -                     L3 + R3               L3 + R3 (flares.c)
      *
      * The buttons the menus know (the first eleven) stay the game's table's;
      * a pilot's own table and its record are not touched. */
     g_radar_zoom = 0;
-    g_highg_request = mapped_throttle_pedals(bits);
     const bool modern = g_setting[SET_CONTROLS] && type == 0x73;
+    g_highg_request = 0;                /* (EASY and NORMAL are the game's own: nothing new lies on their buttons) */
     if (modern) {
         enum { R3 = 0x4, UP = 0x10, RIGHT = 0x20, DOWN = 0x40, LEFT = 0x80, L2 = 0x100, R2 = 0x200, L1 = 0x400, R1 = 0x800, TRIANGLE = 0x1000, CIRCLE = 0x2000, CROSS = 0x4000, SQ = 0x8000 };   /* (PS1 button bits) */
         enum { GUN = 1 << 11, FIRE = 1 << 12, VIEW = 1 << 14, MAP = 1 << 15, TARGET = 1 << 21, RUDDER_L = 1 << 29, RUDDER_R = 1 << 30 };
@@ -594,9 +594,7 @@ void input_map(u32 pad, u32 in, u32 cfg)
         g_highg_request = throttle_pedals((unsigned)r2, (unsigned)l2);
     }
     if (modern) special_button(special_aboard() && (buttons & 0x1u));      /* (SELECT) */
-    bool free_l3 = true;                /* (a pilot's own layout may have it) */
-    for (u32 i = 11; i < 32 && !modern; ++i) free_l3 = free_l3 && !(mem_r16(table + 2 * i) & 0x2u);
-    if (wing_buttons(buttons, modern, free_l3)) bits &= ~0xF0000u;
+    if (modern && wing_buttons(buttons)) bits &= ~0xF0000u;
     const u32 opts = mem_r32(table + 88) | (modern ? 0x10u : 0u);       /* (a tap and a hold told apart: target) */
     if (opts & 0x10u) {
         if (bits & 0x200000u) {
@@ -627,11 +625,12 @@ void input_map(u32 pad, u32 in, u32 cfg)
         }
     }
     /* Both yaw buttons feed the same held action as Select. */
-    bits = rudder_autopilot(bits, g_setting[SET_AUTOLEVEL]);
+    bits = rudder_autopilot(bits, modern && g_setting[SET_AUTOLEVEL]);
     /* Re-Sublimation: PRESSURE THROTTLE. With no analog throttle axis mapped,
      * the accelerate and brake buttons (logical bits 27, 28, whatever they
      * are mapped to) become an analog throttle from how hard they are
-     * pressed (DualShock 2 pressure buttons). */
+     * pressed (DualShock 2 pressure buttons). For EASY and NORMAL, and off
+     * until asked for: MODERN's throttle is one already. */
     if (g_setting[SET_PRESSURE] && (bits & 0x18000000u) && !(mem_r32(in + 24) & 8u)) {
         u32 press[2] = { 0, 0 };
         for (u32 j = 0; j < 2; ++j) {
@@ -640,7 +639,6 @@ void input_map(u32 pad, u32 in, u32 cfg)
                 if ((mask & buttons & (1u << b)) && platform_button_pressure(1u << b) > press[j])
                     press[j] = platform_button_pressure(1u << b);
         }
-        g_highg_request = throttle_pedals(press[0], press[1]);
         mem_w32(in + 24, mem_r32(in + 24) | 8u);
         mem_w32(in + 40, (u32)(((s32)press[0] - (s32)press[1]) * 4096 / 255));
     }

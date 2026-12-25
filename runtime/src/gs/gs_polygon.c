@@ -127,7 +127,7 @@ void gsb_poly(RasterState *rs, const GsPoly *pr)
                 if (p.raw) r = gg = b = 0x80;
                 dp_tint(&r, &gg, &b, DP_GPU, tex);
                 const float one = persp ? 1.0f / (float)pr->z[i] : 1.0f;
-                c[k] = (CutCorner){ { (float)txx_far(sqx(((vx[i] + 1024) << 4) + fx[i])), (float)txy_far(((vy[i] + 1024) << 4) + fy[i]) },
+                c[k] = (CutCorner){ { (float)txx_far(sqx(((vx[i] + 1024) << 4) + fx[i])), (float)txy_far(sqy(((vy[i] + 1024) << 4) + fy[i])) },
                                     { (float)r, (float)gg, (float)b }, tex ? (float)vu[i] * one : 0, tex ? (float)vv[i] * one : 0, one,
                                     zmode && !zentry && pr->z[i] ? 1.0f / (float)pr->z[i] : 0 };
             }
@@ -167,7 +167,7 @@ void gsb_poly(RasterState *rs, const GsPoly *pr)
             if (tex && s_fb_t >= 0) AD_PUT(q, GS_REG_UV, GS_SET_UV(fb_u(vu[i] << 4), fb_v(vv[i] << 4)));
             else if (tex) AD_PUT(q, GS_REG_UV, GS_SET_UV((base_u + vu[i]) << 4, (base_v + vv[i]) << 4));
         }
-        const int x16 = txx(sqx(((vx[i] + 1024) << 4) + fx[i])), y16 = txy(((vy[i] + 1024) << 4) + fy[i]);
+        const int x16 = txx(sqx(((vx[i] + 1024) << 4) + fx[i])), y16 = txy(sqy(((vy[i] + 1024) << 4) + fy[i]));
         const uint32_t zv = zentry ? entry_zval() : zmode ? zval_sz((float)pr->z[i] * k_zshift[pr->zs & 15]) : 0;
         AD_PUT(q, GS_REG_XYZ2, GS_SET_XYZ(x16, y16, zv));
     }

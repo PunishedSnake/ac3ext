@@ -30,6 +30,6 @@ typedef struct {
 
 void gpu_set_texpage(RasterState *rs, uint32_t tp);
 /* Widescreen HUD: X squeeze (16.16, 0 = none) for a primitive drawn now. */
-int gpu_hud_squeeze(const RasterState *rs, int *centre, int *part);
+int gpu_hud_squeeze(const RasterState *rs, int *centre, int *part, int *tall, int *middle);
 
 #endif

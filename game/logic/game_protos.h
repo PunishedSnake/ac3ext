@@ -1493,7 +1493,7 @@ s32  levels(void);
 u32  level_shown(u32 level), level_row(u32 words, u32 row, s32 chosen, u32 at);
 /* wingmen.c */
 enum { WING_BRIEFED, WING_ATTACK, WING_COVER, WING_DISPERSE, WING_DISPERSE_AIR, WING_DISPERSE_GROUND, WING_FORM_UP, WING_ORDERS };
-bool wing_present(void), wing_ordered(u32 i), wing_special(u32 i), wing_fired(u32 i, u32 target, u32 at), wing_buttons(u32 buttons, bool modern, bool free_l3);
+bool wing_present(void), wing_ordered(u32 i), wing_special(u32 i), wing_fired(u32 i, u32 target, u32 at), wing_buttons(u32 buttons);
 void wing_reset(void), wing_goal(u32 i), wing_draw(void), wing_page_step(s32 *row, u32 repeat, u32 pressed);
 s32  wing_patience(u32 i, s32 briefed), wing_reach(u32 i, s32 reach);
 u32  wing_page_draw(u32 ot, u32 p, s32 row);

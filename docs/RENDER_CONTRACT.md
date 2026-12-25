@@ -104,6 +104,8 @@ picture (after bloom, smear and photo looks, `gs_post_world`), in GS context 2, 
 depth. It borrows `XYOFFSET_2` (its middle is 2,048, for what is left of the page or
 above it) and gives it back as 0, sets `ALPHA_2`, `TEX1_2`, `TEXA` and forgets the
 kept ones, and takes its textures from the slots all pictures share (keys `TP_SLOT`).
+A picture may be 128 x 128 texels instead of 256 x 64 (`g_canvas_pages.square`). A
+screen without a world asks for it itself (`gpu_canvas_now`, the first screen).
 Who fills it keeps two pages and hands one over when it is whole (`g_canvas`); its
 memory is freed after `display_retire_geometry`.
 
@@ -124,6 +126,14 @@ get larger than the PS1's limit near the camera (a trail) cuts it in the game's
 own list (`trail_piece`, trails_draw.c), or it is left out for that picture.
 Whether a piece is in the picture is asked of the piece, not of its ends: with
 both ends outside it may cross all of it (`crosses`).
+
+**Where the picture lies.** A television shows 448 of 480 interlaced lines (224 of
+240), from line 50 (25) on. The game has 480, so they begin at 34 (17):
+`ntsc_top`. A dump of the GS's target does not show this; begun at 50 the target
+was whole and the HUD's lower edge was off the screen. Look at the emulator's
+window as well before calling a picture right. HUD SIZE and 16:9 squeeze the HUD in
+`sqx`/`sqy` (gs_texcache.c), clip rectangles with it; what marks a place in the
+world is projected that much farther out first (`draw_passes`).
 
 **The picture on the screen.** The game's two framebuffers are the GS's two
 targets and a flip shows one of them; ask `s_hr[t].fbp`, never compute it from

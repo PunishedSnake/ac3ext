@@ -29,7 +29,7 @@ variables used before they are set, and frame-count timing (needed for 60 fps).
 |---|---|
 | Saves on the memory card as a PS2 title (own directory, one file per save file, icon.sys and an original Browser icon from the builder) instead of a PS1 card image | **done** (an icon from the game's own aircraft models, made by the builder from the user's files: planned) |
 | DualShock 2 driven natively: analog locked, pressure buttons, motors | **done** |
-| Pressure-sensitive throttle and air brake in flight (PRESSURE THROTTLE) | **done**: the accelerate and brake buttons, wherever the key config puts them, become the game's analog throttle axis |
+| Pressure-sensitive throttle and air brake in flight (PRESSURE THROTTLE) | **done**: with EASY and NORMAL, when switched on, the accelerate and brake buttons, wherever the key config puts them, become the game's analog throttle axis |
 | Movies on the IPU | **done** |
 | Sound on SPU2 | **done** |
 
@@ -99,7 +99,7 @@ variables used before they are set, and frame-count timing (needed for 60 fps).
 | Options in tabs, GRAPHICS as one choice (ORIGINAL, ENHANCED) | **done** (docs/PLATFORM.md) |
 | MODERN controls on the game's KEY CONFIG page, High-G turns after Ace Combat 7 and 8, missile camera | **done** (docs/PLATFORM.md, Flight controls) |
 | New game plus: JAILBREAK, the original's hidden fourth level with every aircraft from the first mission | **done** (docs/PLATFORM.md) |
-| Flares on L3 + R3, after Ace Combat 7 and 8; vapour near the speed of sound and over the wings in hard turns | **done** (docs/PLATFORM.md, Flight controls) |
+| Flares on L3 + R3 (MODERN), after Ace Combat 7 and 8; vapour near the speed of sound and over the wings in hard turns | **done** (docs/PLATFORM.md, Flight controls) |
 | Orders for the wingmen, after Ace Combat 5 and Zero | **done** (docs/PLATFORM.md, Flight controls) |
 | Free Flight, the two unused missions | **done** (docs/FREE_FLIGHT.md) |
 | Photo mode (pause, free camera, no HUD), pictures as JPEG on a USB drive or the memory card | **done** (docs/PLATFORM.md) |

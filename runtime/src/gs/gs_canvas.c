@@ -32,8 +32,10 @@ static int canvas_slot(int from)
     s->tpx = TP_SLOT; s->tpy = id; s->depth = 0; s->ver = ver; s->valid = 1; s->used = ++s_use_clock; s->head = i;
     memset(s->tver, 0, sizeof s->tver);
     const int blk = TEXC_BLOCK0 + i * TEXC_SLOT_BLKS;
+    const int square = !letter && g_canvas_pages.square[n];
     for (int half = 0; half < 2; half++)
-        tp_put(blk, 4, 0, (letter ? 128 : 32) * half, 256, letter ? 128 : 32, letter ? GS_PSM_4 : GS_PSM_16, (const uint8_t *)src + 16384 * half, 16384);
+        if (square) tp_put(blk, 2, 0, 64 * half, 128, 64, GS_PSM_16, (const uint8_t *)src + 16384 * half, 16384);
+        else tp_put(blk, 4, 0, (letter ? 128 : 32) * half, 256, letter ? 128 : 32, letter ? GS_PSM_4 : GS_PSM_16, (const uint8_t *)src + 16384 * half, 16384);
     if (letter && n == 0) {
         static uint32_t ramp[16] __attribute__((aligned(16)));
         for (int k = 0; k < 16; k++) ramp[k] = 0x808080u | (uint32_t)(k * 128 / 15) << 24;
@@ -61,6 +63,7 @@ static void gs_canvas(const Canvas *c, int W, int H)
             const int blk = canvas_slot(run->from);
             if (blk < 0 || ramp < 0) { v = end; continue; }
             if (run->from < CANVAS_PICTURE) ad(GS_REG_TEX0_2, GS_SET_TEX0(blk, 4, GS_PSM_4, 8, 8, 1, 0, ramp + CV_RAMP, GS_PSM_32, 0, 0, 1));
+            else if (g_canvas_pages.square[run->from - CANVAS_PICTURE]) ad(GS_REG_TEX0_2, GS_SET_TEX0(blk, 2, GS_PSM_16, 7, 7, 1, 0, 0, 0, 0, 0, 0));
             else ad(GS_REG_TEX0_2, GS_SET_TEX0(blk, 4, GS_PSM_16, 8, 6, 1, 0, 0, 0, 0, 0, 0));
         }
         static const int k_prim[] = { 3, 6, 1 };

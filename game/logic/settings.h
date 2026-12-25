@@ -35,11 +35,12 @@ enum SettingId {
     SET_JAILBREAK,       /* 1: a pilot has come to the Mission Simulator, so NEW GAME offers JAILBREAK (jailbreak.c) */
     SET_FAST_LOADING,    /* 0 data comes at the PS1 drive's two times speed, 1 as fast as this console's disc, HDD or USB gives it (platform/cd.c) */
     SET_FIXES,           /* 0 original behaviour, 1 legacy bugs fixed (docs/ENHANCEMENTS.md) */
-    SET_PRESSURE,        /* 0 on/off throttle buttons, 1 analog from the DualShock 2's button pressure */
+    SET_PRESSURE,        /* 0 on/off throttle buttons, 1 analog from the DualShock 2's button pressure (EASY, NORMAL) */
     SET_HUD_WIDTH,       /* 16:9 only: the HUD at 4:3 (0), a little wider (1: the radar round), full width (2) */
+    SET_HUD_SIZE,        /* 0 all of the screen as the game has it, 1..3 smaller about its middle, for screens that cut the edge off */
     SET_SOUNDTRACK,      /* 0 the disc's music, 1 the 2024 remaster where the game folder has it (platform/ps2/music.c) */
     SET_MENU_MUSIC,      /* 0 Linkage in the menus, 1 Linkage (Sky mix) when the soundtrack has it */
-    SET_AUTOLEVEL,       /* 0 off, 1 both rudder buttons (L2 + R2; L1 + R1 in a modern layout) invoke Select autopilot (flight.c) */
+    SET_AUTOLEVEL,       /* 0 off, 1 both rudder buttons (Modern's L1 + R1) invoke Select autopilot (main_loop.c) */
     SET_CONTROLS,        /* 0 the game's layout, 1 Modern: L2/R2 analog brake/throttle, L1/R1 analog rudder, Square pressure map (main_loop.c) */
     SET_HIGH_G,          /* High-G turn as in Ace Combat 7 and 8: 0 off, 1 TYPE A (accelerate + brake and pull), 2 TYPE B (brake and pull) (flight.c) */
     SET_STICK,           /* 0 the game's stick handling, 1 linear, 2 smooth, 3 precise: radial dead zone and response curve (main_loop.c) */
@@ -102,6 +103,8 @@ extern int g_settings_menu;         /* the pages are available (set by the platf
 extern int g_settings_dirty;        /* changed since the last save */
 
 void settings_defaults(void);
+/* Whether it does something only with CONTROL on MODERN: EASY and NORMAL are the game's own. */
+bool settings_modern_only(int id);
 /* "key=value" (spaces allowed, '#' starts a comment); 1 if it set something. */
 int  settings_parse_line(const char *line);
 /* Writes every setting as "key=value\n" lines; returns the length. */
@@ -134,7 +137,7 @@ u32 platform_button_pressure(u32 ps1_bit);
  * input 0..4096 past the dead zone (main_loop.c; the menu draws it) */
 s32 stick_response(int k, s32 in);
 /* input_map updates radar zoom (Modern) and the accelerate + brake
- * chord (both layouts) each game tick. */
+ * chord (Modern) each game tick. */
 extern int g_radar_zoom, g_highg_request;
 /* High-G turn (flight.c): gains in 1/4096 for the player's pitch
  * authority this tick, and the strain meter 0..4096 */
@@ -149,5 +152,7 @@ void missile_cam_aside(bool aside);     /* the player's own view for a moment (h
 
 /* the HUD's X squeeze (16.16) for 16:9, by SET_HUD_WIDTH */
 extern const s32 k_hud_squeeze[3];
+/* and its size both ways, by SET_HUD_SIZE */
+extern const s32 k_hud_sizes[4];
 
 #endif

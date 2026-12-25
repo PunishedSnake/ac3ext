@@ -75,7 +75,7 @@ static u32 page_rows(u32 page, u8 *rows)
 {
     /* as they are shown */
     static const u8 k_order[] = {
-        SET_FRAME_RATE, SET_WIDESCREEN, SET_HUD_WIDTH, SET_OUTPUT, SET_SCANLINES,
+        SET_FRAME_RATE, SET_WIDESCREEN, SET_HUD_WIDTH, SET_HUD_SIZE, SET_OUTPUT, SET_SCANLINES,
         SET_HIRES, SET_EDGE_SMOOTHING, SET_VIEW_DISTANCE, SET_FAR_DETAIL, SET_TERRAIN_FADE, SET_TERRAIN_VARIETY, SET_GROUND_DETAIL,
         SET_MODEL_DETAIL, SET_FILTER, SET_MIPMAPS, SET_SMOOTH_SKY, SET_DITHER, SET_VAPOUR, SET_BLOOM, SET_LIGHT_SHAFTS, SET_MOTION_BLUR,
         SET_TEXCACHE, SET_SOUNDTRACK, SET_MENU_MUSIC, SET_HIGH_G, SET_SPECIAL_WEAPONS, SET_FLARES, SET_MISSILE_CAM, SET_AUTOLEVEL, SET_PRESSURE, SET_STICK, SET_RUMBLE,
@@ -344,7 +344,7 @@ void o2x_page_tick(void)
         kit_box(X + 1, Y, 2, H, 0x383838u);
     }
     /* what the two kinds of a high-G turn are is not in their names */
-    const char *const said = rows[g_o2x_cursor] == SET_HIGH_G && g_setting[SET_HIGH_G]
+    const char *const said = settings_modern_only(rows[g_o2x_cursor]) && !g_setting[SET_CONTROLS] ? menu_say("MODERN ONLY") : rows[g_o2x_cursor] == SET_HIGH_G && g_setting[SET_HIGH_G]
         ? menu_say(g_setting[SET_HIGH_G] == 1 ? "HIGH-G A" : "HIGH-G B") : menu_pair(row_name(rows[g_o2x_cursor]), row_value(rows[g_o2x_cursor]));
     kit_page(said, menu_word(k_tab[s_tab]), held_arrows());
 }

@@ -135,10 +135,15 @@ one game folder with every translation as a language (see docs/BUILDING.md).
 A translation is kept as `LANG/<ID>.DLT`, a sector delta against the joined
 Japanese image (runs of DISC1.BIN sectors wherever the translation left them
 alone, wherever they moved, plus the sectors it changed), and `LANG/<ID>.EXE`,
-its ACE3.BIN. With more than one language installed, a menu at boot (drawn
-with gsKit and the console's own ROM font before the game starts) asks which
-one to play, cursor on the last choice; LANGUAGE MENU OFF starts straight
-in the saved one. The music map is made against DISC1.BIN and looked up
+its ACE3.BIN. With more than one language installed the first screen
+(`logic/start_screen.c`) asks which one to play, cursor on the last choice;
+LANGUAGE MENU OFF starts straight in the saved one. It has the SCREEN setting
+too, 4:3 or 16:9, and a disc that is round when the shape is right; on it turns
+the aircraft of the memory card's icon (RESUB.ICN, the MiG-33; RAVEN.ICN, the
+X-49, once the Mission Simulator is open). It is drawn with the Mission
+Builder's kit, after the title screen. The very first start (no AC3EXT.CFG)
+always shows it, on the console's own language if it is installed, and takes
+the screen's shape from the console's System Configuration. The music map is made against DISC1.BIN and looked up
 through the delta, so the remastered music plays in every language.
 
 One build runs every translation: the few code operands the patches change
@@ -199,6 +204,7 @@ FRAME RATE are no part of the presets.
 | GRAPHICS | FRAME RATE | `frame_rate` | 60, 30. With 60, in a flight, there is a second picture between each two of the game's, drawn whole with the camera, aircraft, missiles, shots, trails and sparks half-way between the two; `game/logic/smooth.c`. The game itself still runs at 30: input, enemies and the HUD's numbers move as before, and every picture is shown a field later. Where the console does not keep up, a tick that begins late has no second picture, and after four of those the game stays at 30 for two seconds or more |
 | GRAPHICS | SCREEN | `widescreen` | 4:3, 16:9 |
 | GRAPHICS | HUD WIDTH | `hud_width` | WIDER, 4:3, FULL (16:9 only) |
+| GRAPHICS | HUD SIZE | `hud_size` | FULL, 95%, 90%, 85% (the HUD smaller about the middle of the screen, both ways, for televisions that cut the edge off; its marks stay on their targets) |
 | GRAPHICS | VIDEO OUTPUT | `video_output` | 480I, 480P, 1080I (component / D-terminal). The old key `output` is still read; its 720P becomes 480P. |
 | GRAPHICS | SCANLINES | `scanlines` | OFF, ON (every other line of the 480-line picture darkened, HUD included) |
 | DETAILS | RESOLUTION | `hires` | 480 LINES (2x), 240 LINES |
@@ -222,10 +228,10 @@ FRAME RATE are no part of the presets.
 | SOUND | MENU MUSIC | `menu_music` | SKY MIX (Linkage (Sky mix), if the soundtrack has it), ORIGINAL |
 | CONTROL | HIGH-G TURN | `high_g` | TYPE A (accelerate and brake together, and pull), TYPE B (brake and pull), OFF: see Flight controls below |
 | CONTROL | SPECIAL WEAPONS | `special_weapons` | ON (Modern controls: the hangar's second weapon besides the common missile, SELECT changes; below), OFF (the game picks by the target) |
-| CONTROL | FLARES | `flares` | ON (L3 and R3 together, in every layout), OFF |
+| CONTROL | FLARES | `flares` | ON (L3 and R3 together; MODERN only), OFF |
 | CONTROL | MISSILE CAMERA | `missile_camera` | ON (Modern controls: the fire button held after a launch follows what was fired), OFF |
-| CONTROL | AUTOPILOT | `autolevel` | ON (both rudder buttons invoke Select autopilot, L1+R1 in Modern), OFF |
-| CONTROL | PRESSURE THROTTLE | `pressure` | ON (accelerate/brake follow how hard they are pressed), OFF |
+| CONTROL | AUTOPILOT | `autolevel` | ON (MODERN: L1 and R1 together level off), OFF |
+| CONTROL | PRESSURE THROTTLE | `pressure_throttle` | OFF, ON (EASY and NORMAL: accelerate/brake follow how hard they are pressed; MODERN always does) |
 | CONTROL | STICK RESPONSE | `stick` | ORIGINAL, LINEAR, SMOOTH, PRECISE (radial dead zone and curve; the page draws the curve) |
 | CONTROL | VIBRATION | `rumble` | EXTENDED (the original's motors and more: the afterburner catching, the air brakes, explosions near by, a stall, a kill; `logic/rumble_more.c`), FULL (the original's), LOW, OFF |
 | GAME | FAST LOADING | `fast_loading` | ON (a data record comes as fast as the disc, HDD or USB drive gives it, up to 32 sectors a field: from power-on to Mission 1 the loads are 94 fields together, from 908), OFF (the PS1 drive's 150 sectors a second; `game/platform/cd.c`). Movies, voices and the disc's music keep their pace either way |
@@ -708,6 +714,15 @@ is `jailbreak` (1: offered).
 
 ### Flight controls
 
+**EASY and NORMAL are the game's own**: nothing the port has added lies on their
+buttons. High-G turns, flares, the autopilot on both rudders, the missile camera,
+special weapons and the wingmen's orders on the pad belong to MODERN
+(`settings_modern_only`; until 25 December 2026 most of them worked in every
+layout, and an owner who started with NORMAL found his throttle and rudders
+doing things they never did). The settings say so while another type is chosen.
+What remains there to be switched on are PRESSURE THROTTLE and STICK RESPONSE,
+both off at first; orders to wingmen are in the pause menu.
+
 **MODERN** is the third choice of CONTROL on the game's own KEY CONFIG page
 (`ports/o2_a/control_page.c`); while it is chosen the page says beside its
 picture of the controller what the buttons do. It needs an analog controller. The layout is that of Ace Combat 04,
@@ -729,15 +744,14 @@ tables):
 | D-pad | orders to the wingmen; without any: look around | 5, Zero, 8: the same |
 | Select | missile / special weapon, if one is aboard; nothing else | 04, 5, Zero: the same (7, 8: Square) |
 
-Both mapped rudders together invoke held Select in the original layouts too
-(`autolevel`). Single rudder inputs remain pressure sensitive. In those
+Both rudders together do what Select held does in the original layouts
+(`autolevel`). Single rudder inputs remain pressure sensitive. In the original
 layouts Select keeps its short press (view) and long press (autopilot).
 
 **High-G turn** (`logic/flight_assist.h`, `flight.c`), after Ace Combat 7 and
 8, whose types A and B it has. Pull at least 25% on the processed pitch axis
-while holding accelerate and brake together (type A) or brake (type B);
-original layouts follow the button assignments, pressure inputs must reach
-128/255, and it works with EASY controls too.
+while holding accelerate and brake together (type A) or brake (type B), each at
+least at 128 of 255.
 
 - The nose comes round 1.31 to 1.45 times as fast as in a full pull, 1.36 for
   most: [measured in Ace Combat 7](https://gamerch.com/acecombat-7/948361) at
@@ -769,7 +783,7 @@ DISPERSE. The orders are those of Ace Combat 5 and Zero:
 | right | SP WEAPON | on or off, besides the order: two missiles at once, better guided and from half as far again, ten times a mission each |
 
 The sign for it stands on the HUD's long line for three seconds after a press.
-In every layout L3 shows it, and pressed again goes to the next order; the
+In MODERN L3 shows it, and pressed again goes to the next order; the
 pause menu's ORDERS has them for each pilot, with AS BRIEFED (the mission's
 own plan, how every mission begins) and FORM UP (in formation, weapons cold).
 An order takes the place of the mission's goal for as long as it stands

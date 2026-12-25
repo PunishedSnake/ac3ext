@@ -248,9 +248,9 @@ static void order_all(u32 order)
     s_last = order;
 }
 
-/* The pad (main_loop.c), once a tick. modern: the D-pad is not a stick; it
- * is true if the D-pad was for them. free_l3: the layout has nothing on L3. */
-bool wing_buttons(u32 buttons, bool modern, bool free_l3)
+/* The pad of MODERN (main_loop.c), once a tick: true if the D-pad was for
+ * them. With the game's own controls orders are the pause menu's. */
+bool wing_buttons(u32 buttons)
 {
     const u32 fresh = buttons & (u32)~s_pad;
     s_pad = (u16)buttons;
@@ -258,25 +258,23 @@ bool wing_buttons(u32 buttons, bool modern, bool free_l3)
     enum { SHOWN = 90 };
     u32 order = WING_ORDERS;
     bool special = false;
-    if (modern) {
-        if (fresh & PAD_UP) order = WING_ATTACK;
-        else if (fresh & PAD_DOWN) order = WING_COVER;
-        else if (fresh & PAD_LEFT) order = s_last >= WING_DISPERSE && s_last < WING_DISPERSE_GROUND ? s_last + 1 : WING_DISPERSE;
-        else special = fresh & PAD_RIGHT;
-    }
-    if (free_l3 && (fresh & PAD_L3)) {
+    if (fresh & PAD_UP) order = WING_ATTACK;
+    else if (fresh & PAD_DOWN) order = WING_COVER;
+    else if (fresh & PAD_LEFT) order = s_last >= WING_DISPERSE && s_last < WING_DISPERSE_GROUND ? s_last + 1 : WING_DISPERSE;
+    else special = fresh & PAD_RIGHT;
+    if (fresh & PAD_L3) {
         if (s_panel) order = (s_last + 1) % WING_FORM_UP;
         else { s_panel = SHOWN; s_was_special = false; }        /* (a thumb that slips gives no order) */
     }
     if (order < WING_ORDERS) order_all(order);
     else if (special) s_special = !s_special;
-    else return modern;
+    else return true;
     /* (SP WEAPON alone changes nothing for who flies as briefed) */
     if (special && s_special && !s_last) order_all(WING_COVER);
     s_was_special = special;
     s_panel = SHOWN;
     sound_play(order < WING_ORDERS || s_special ? 62 : 54);
-    return modern;
+    return true;
 }
 
 /* The sign: at the bottom, over the HUD's long line and beside the clock, a

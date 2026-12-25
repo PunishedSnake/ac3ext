@@ -18,11 +18,19 @@
  * The game (draw_passes) names the ordering-table entry where its HUD starts
  * and the screen rectangle; everything the GPU draws from that entry to the
  * end of the list is squeezed horizontally into the middle of the screen by
- * the GS backend, so the HUD keeps its 4:3 shape on a 16:9 picture. The hint
+ * the GS backend, so the HUD keeps its 4:3 shape on a 16:9 picture; HUD SIZE
+ * makes it smaller both ways (tall: its height, 16.16). The hint
  * lapses after a few fields with DMA walks without it (menus reuse the same memory). */
 static uint32_t s_hud_ot[2];
 static int s_in_hud;
-static int s_hud_x, s_hud_y, s_hud_w, s_hud_h, s_hud_squeeze, s_hud_lists;
+static int s_hud_x, s_hud_y, s_hud_w, s_hud_h, s_hud_squeeze, s_hud_tall = 0x10000, s_hud_lists;
+
+/* the canvas alone (canvas.h), over a screen without a world */
+void gpu_canvas_now(int x, int y)
+{
+    void gsb_canvas_now(int x, int y);
+    gsb_canvas_now(x, y);
+}
 
 void display_retire_geometry(void)
 {
@@ -64,23 +72,27 @@ void display_sun(uint32_t key, int32_t x, int32_t y, int on)
     s_sun[k].x = x; s_sun[k].y = y; s_sun[k].on = on;
 }
 
-void display_hud_hint(uint32_t ot_entry, int32_t x, int32_t y, int32_t w, int32_t h, int32_t squeeze)
+void display_hud_hint(uint32_t ot_entry, int32_t x, int32_t y, int32_t w, int32_t h, int32_t squeeze, int32_t tall)
 {
     if (s_hud_ot[0] != ot_entry && s_hud_ot[1] != ot_entry) { s_hud_ot[1] = s_hud_ot[0]; s_hud_ot[0] = ot_entry; }
-    s_hud_x = x; s_hud_y = y; s_hud_w = w; s_hud_h = h; s_hud_squeeze = squeeze;
+    s_hud_x = x; s_hud_y = y; s_hud_w = w; s_hud_h = h; s_hud_squeeze = squeeze; s_hud_tall = tall;
     s_hud_lists = 3;
 }
 
 /* Squeeze (16.16) for a primitive drawn now, 0 if none; centre in pixels;
- * *part: the draw area is only part of the screen's width (a panel's clip). */
-int gpu_hud_squeeze(const RasterState *rs, int *centre, int *part)
+ * *part: the draw area is only part of the screen (a panel's clip); tall and
+ * its middle: the same for its height. */
+int gpu_hud_squeeze(const RasterState *rs, int *centre, int *part, int *tall, int *middle)
 {
     if (!s_in_hud || rs->clip_x0 < s_hud_x || rs->clip_x1 >= s_hud_x + s_hud_w ||
         rs->clip_y0 < s_hud_y || rs->clip_y1 >= s_hud_y + s_hud_h)
         return 0;
-    if (s_hud_squeeze == 0x10000) return 0;           /* (no widescreen: the hint only marks the HUD) */
+    if (s_hud_squeeze == 0x10000 && s_hud_tall == 0x10000) return 0;      /* (the hint only marks the HUD) */
     *centre = s_hud_x + s_hud_w / 2;
-    *part = rs->clip_x0 > s_hud_x || rs->clip_x1 < s_hud_x + s_hud_w - 1;
+    *middle = s_hud_y + s_hud_h / 2;
+    *tall = s_hud_tall;
+    *part = rs->clip_x0 > s_hud_x || rs->clip_x1 < s_hud_x + s_hud_w - 1 ||
+            (s_hud_tall != 0x10000 && (rs->clip_y0 > s_hud_y || rs->clip_y1 < s_hud_y + s_hud_h - 1));
     return s_hud_squeeze;
 }
 

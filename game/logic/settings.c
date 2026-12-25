@@ -16,6 +16,7 @@ static const char *const k_edge[] = { "POP IN", "FADE" };
 static const char *const k_distance[] = { "NORMAL", "EXTENDED" };             /* (far_terrain.c) */
 static const char *const k_fixes[] = { "ORIGINAL", "FIXED" };
 static const char *const k_hud_width[] = { "4:3", "WIDER", "FULL" };
+static const char *const k_hud_size[] = { "FULL", "95%", "90%", "85%" };
 static const char *const k_menu_music[] = { "ORIGINAL", "SKY MIX" };
 static const char *const k_soundtrack[] = { "ORIGINAL", "REMASTERED" };
 static const char *const k_controls[] = { "ORIGINAL", "MODERN" };
@@ -34,11 +35,15 @@ static const char *const k_samples[] = { "OFF", "2X", "4X" };
  * 8% wider; full: the HUD across the whole 16:9 width */
 const s32 k_hud_squeeze[3] = { 0xC000, 0xD000, 0x10000 };
 
+/* HUD SIZE: about the middle of the screen, both ways */
+const s32 k_hud_sizes[4] = { 0x10000, 0xF333, 0xE666, 0xD99A };
+
 const SettingInfo k_settings[SETTING_COUNT] = {
     /* GRAPHICS: the preset is drawn above these (engine_pages.c) */
     [SET_FRAME_RATE]    = { "FRAME RATE",    "frame_rate",    PAGE_GRAPHICS, 2, 1, k_rate, 0 },   /* (in flight: smooth.c) */
     [SET_WIDESCREEN]    = { "SCREEN",        "widescreen",    PAGE_GRAPHICS, 2, 0, k_screen, 0 },
     [SET_HUD_WIDTH]     = { "HUD WIDTH",     "hud_width",     PAGE_GRAPHICS, 3, 1, k_hud_width, 0 },
+    [SET_HUD_SIZE]      = { "HUD SIZE",      "hud_size",      PAGE_GRAPHICS, 4, 0, k_hud_size, 0 },
     [SET_OUTPUT]        = { "VIDEO OUTPUT",  "video_output",  PAGE_GRAPHICS, 3, 0, k_output, 0 },   /* (720p dropped: the old key "output" is read below) */
     [SET_SCANLINES]     = { "SCANLINES",     "scanlines",     PAGE_GRAPHICS, 2, 0, k_off_on, 0 },
     /* DETAILS: default (ENHANCED), ..., 1 + ORIGINAL */
@@ -64,12 +69,12 @@ const SettingInfo k_settings[SETTING_COUNT] = {
     [SET_MENU_MUSIC]    = { "MENU MUSIC",    "menu_music",    PAGE_SOUND,   2, 1, k_menu_music, 0 },   /* (Linkage (Sky mix): from the 2024 soundtrack, new with Re-Sublimation) */
     /* CONTROL: the control type itself is on the game's own Controller page */
     [SET_CONTROLS]      = { "CONTROL TYPE",  "controls",      PAGE_HIDDEN,  2, 0, k_controls, 0 },   /* (main_loop.c, input_map; ports/o2_a/metadata_pages.c) */
-    [SET_HIGH_G]        = { "HIGH-G TURN",   "high_g",        PAGE_CONTROL, 3, 1, k_high_g, 0 },     /* (flight.c, both layouts) */
+    [SET_HIGH_G]        = { "HIGH-G TURN",   "high_g",        PAGE_CONTROL, 3, 1, k_high_g, 0 },     /* (flight.c; this and the next four with MODERN only: settings_modern_only) */
     [SET_MISSILE_CAM]   = { "MISSILE CAMERA", "missile_camera", PAGE_CONTROL, 2, 1, k_off_on, 0 },   /* (missile_cam.c) */
     [SET_SPECIAL_WEAPONS] = { "SPECIAL WEAPONS", "special_weapons", PAGE_CONTROL, 2, 1, k_off_on, 0 },   /* (special_weapons.c) */
-    [SET_FLARES]        = { "FLARES",        "flares",        PAGE_CONTROL, 2, 1, k_off_on, 0 },   /* (flares.c, both layouts) */
+    [SET_FLARES]        = { "FLARES",        "flares",        PAGE_CONTROL, 2, 1, k_off_on, 0 },   /* (flares.c) */
     [SET_AUTOLEVEL]     = { "AUTOPILOT",     "autolevel",     PAGE_CONTROL, 2, 1, k_off_on, 0 },   /* (logic/flight.c, player_controls) */
-    [SET_PRESSURE]      = { "PRESSURE THROTTLE", "pressure",  PAGE_CONTROL, 2, 1, k_off_on, 0 },
+    [SET_PRESSURE]      = { "PRESSURE THROTTLE", "pressure_throttle", PAGE_CONTROL, 2, 0, k_off_on, 0 },   /* (EASY and NORMAL; it was on by itself once, under the key "pressure", which is not read any more) */
     [SET_STICK]         = { "STICK RESPONSE", "stick",        PAGE_CONTROL, 4, 0, k_stick, 0 },      /* (main_loop.c; the menu draws the curve) */
     [SET_RUMBLE]        = { "VIBRATION",     "rumble",        PAGE_CONTROL, 4, RUMBLE_EXTENDED, k_rumble, 0 },   /* (EXTENDED: rumble_more.c) */
     /* GAME */
@@ -99,6 +104,11 @@ __attribute__((weak)) int game_options_parse_line(const char *line) { (void)line
 __attribute__((weak)) int game_options_format(char *buf, int size) { (void)buf; (void)size; return 0; }
 __attribute__((weak)) u32 platform_button_pressure(u32 ps1_bit) { (void)ps1_bit; return 255; }
 __attribute__((weak)) const char *platform_language_name(int i) { return i == 0 ? "JAPANESE" : NULL; }
+
+bool settings_modern_only(int id)
+{
+    return id == SET_HIGH_G || id == SET_SPECIAL_WEAPONS || id == SET_FLARES || id == SET_MISSILE_CAM || id == SET_AUTOLEVEL;
+}
 
 void settings_defaults(void)
 {

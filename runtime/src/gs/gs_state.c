@@ -66,12 +66,12 @@ static void apply_state(const RasterState *rs, const PrimState *p, int sprite)
     ZONE(Z_G_STATE);
     s_state_epoch++;
     if (!s_in_native) gsb_set_filter(0);
-    const int cx0 = clip_x0_of(rs), cx1 = clip_x1_of(rs);
+    const int cx0 = clip_x0_of(rs), cx1 = clip_x1_of(rs), cy0 = clip_y0_of(rs), cy1 = clip_y1_of(rs);
     g_gs_dropped = 0;
     if (s_mirrored) {
         if (!s_hr_off) target_readback(cx0, rs->clip_y0, cx1 - cx0 + 1, rs->clip_y1 - rs->clip_y0 + 1);
         s_hr_draw = -1;
-    } else hires_select(cx0, rs->clip_y0, cx1, rs->clip_y1);
+    } else hires_select(cx0, cy0, cx1, cy1);
     DBG_TRACE("prim t%d fbp%d %s%s tex%d %d,%d d%d semi%d/%d mask%d%d clip %d,%d-%d,%d", s_hr_draw, s_hr_draw >= 0 ? s_hr[s_hr_draw].fbp : -1,
               sprite ? "sprite" : "poly", p->gouraud ? " g" : "", p->textured, p->tpx, p->tpy, p->depth, p->semi, rs->semi_mode,
               rs->mask_set, rs->mask_check, cx0, rs->clip_y0, cx1, rs->clip_y1);
@@ -159,7 +159,7 @@ static void apply_state(const RasterState *rs, const PrimState *p, int sprite)
  * frame's end), and the next one with the same environment, kind, texture
  * page, palette and squeeze draws without setting it up again. */
 static struct {
-    int valid, sprite, sq, sq_part, sq_cx, hr;
+    int valid, sprite, sq, sq_part, sq_cx, sqv, hr;
     uint32_t epoch;
     RasterState rs;
     PrimState p;
@@ -175,7 +175,7 @@ static inline int words_differ(const void *a, const void *b, unsigned n)
 static inline int state_again(const RasterState *rs, const PrimState *p, int sprite)
 {
     if (!s_run.valid || s_run.epoch != s_state_epoch || s_mirrored || s_in_native || s_run.sprite != sprite ||
-        s_run.sq != s_sq || s_run.sq_part != s_sq_part || s_run.sq_cx != s_sq_cx ||
+        s_run.sq != s_sq || s_run.sq_part != s_sq_part || s_run.sq_cx != s_sq_cx || s_run.sqv != s_sqv ||
         words_differ(&s_run.rs, rs, sizeof *rs) | words_differ(&s_run.p, p, sizeof *p)) {
         g_gs_run_misses++;
         return 0;
@@ -187,7 +187,7 @@ static inline int state_again(const RasterState *rs, const PrimState *p, int spr
 }
 static inline void state_note(const RasterState *rs, const PrimState *p, int sprite)
 {
-    s_run.valid = 1; s_run.sprite = sprite; s_run.sq = s_sq; s_run.sq_part = s_sq_part; s_run.sq_cx = s_sq_cx;
+    s_run.valid = 1; s_run.sprite = sprite; s_run.sq = s_sq; s_run.sq_part = s_sq_part; s_run.sq_cx = s_sq_cx; s_run.sqv = s_sqv;
     s_run.hr = s_hr_draw; s_run.rs = *rs; s_run.p = *p; s_run.epoch = s_state_epoch;
 }
 

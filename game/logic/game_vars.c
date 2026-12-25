@@ -52,9 +52,9 @@ __attribute__((weak)) int display_far_mesh_vu_ok(void) { return 0; }
 __attribute__((weak)) void display_far_mesh(u32 ot_entry, const FarMeshVert *vs, u32 nv, const u16 *strips, u32 nstrips)
 { (void)ot_entry; (void)vs; (void)nv; (void)strips; (void)nstrips; }
 
-__attribute__((weak)) void display_hud_hint(u32 ot_entry, s32 x, s32 y, s32 w, s32 h, s32 squeeze)
+__attribute__((weak)) void display_hud_hint(u32 ot_entry, s32 x, s32 y, s32 w, s32 h, s32 squeeze, s32 tall)
 {
-    (void)ot_entry; (void)x; (void)y; (void)w; (void)h; (void)squeeze;
+    (void)ot_entry; (void)x; (void)y; (void)w; (void)h; (void)squeeze; (void)tall;
 }
 u32 g_unported_hits;
 PortRegs g_port_regs;

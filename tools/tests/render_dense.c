@@ -832,7 +832,6 @@ int main(void)
     }
     for (unsigned held = 0; held < 16; ++held) {
         const unsigned actions = held << 27;
-        assert((mapped_throttle_pedals(actions) == (PEDAL_BRAKE | PEDAL_THROTTLE)) == ((held & 3) == 3));
         assert((rudder_autopilot(actions, 1) >> 31) == ((held & 12) == 12));
     }
     assert(throttle_pedals(128, 128) == (PEDAL_BRAKE | PEDAL_THROTTLE));
@@ -859,7 +858,7 @@ int main(void)
     assert(highg_pitch_rate(0, 9216) == 0);
     assert(highg_pitch_rate(20000, 9216) == 32767);
     enum { BOTH = PEDAL_BRAKE | PEDAL_THROTTLE, G = 5571 };
-    assert(throttle_pedals(128, 127) == PEDAL_THROTTLE && throttle_pedals(255, 128) == BOTH && mapped_throttle_pedals(0x18000000u) == BOTH);
+    assert(throttle_pedals(128, 127) == PEDAL_THROTTLE && throttle_pedals(255, 128) == BOTH);
     assert(!highg_step(&ticks, HIGH_G_OFF, BOTH, 4096, 0, G));
     assert(!highg_step(&ticks, HIGH_G_TYPE_A, BOTH, 1023, 0, G));
     assert(!highg_step(&ticks, HIGH_G_TYPE_A, BOTH, -4096, 0, G));

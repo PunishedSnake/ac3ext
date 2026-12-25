@@ -119,11 +119,12 @@ u32 pause_list(u32 ot, u32 p, u32 n, u32 at, const char *(*name)(u32), const cha
 /* ---- OPTIONS ---- */
 static const u8 k_option[] = {
     SET_CONTROLS, SET_HIGH_G, SET_FLARES, SET_MISSILE_CAM, SET_AUTOLEVEL, SET_PRESSURE, SET_STICK, SET_RUMBLE,
-    SET_FRAME_RATE, SET_HUD_WIDTH, SET_FILTER, SET_SMOOTH_SKY, SET_VAPOUR, SET_BLOOM, SET_LIGHT_SHAFTS, SET_MOTION_BLUR, SET_SCANLINES,
+    SET_FRAME_RATE, SET_HUD_WIDTH, SET_HUD_SIZE, SET_FILTER, SET_SMOOTH_SKY, SET_VAPOUR, SET_BLOOM, SET_LIGHT_SHAFTS, SET_MOTION_BLUR, SET_SCANLINES,
 };
 static const char *option_name(u32 k) { return menu_hud_word(k_settings[k_option[k]].name); }
 static const char *option_value(u32 k)
 {
+    if (settings_modern_only(k_option[k]) && !g_setting[SET_CONTROLS]) return menu_hud_word("NEEDS MODERN");
     if (k_option[k] == SET_HIGH_G && g_setting[SET_HIGH_G]) return menu_hud_word(g_setting[SET_HIGH_G] == 1 ? "A ACCEL+BRAKE" : "B BRAKE");
     return menu_hud_word(settings_label(k_option[k]));
 }

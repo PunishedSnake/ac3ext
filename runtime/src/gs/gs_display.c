@@ -87,6 +87,13 @@ static void display_write_fb(uint64_t dispfb)
 #ifdef AC3_NATIVE_PS2
 static void flight_flip_commit(int block);
 #endif
+/* The first line of an NTSC picture. 448 lines (224 without interlace) are what
+ * a television shows, from 50 (25) on; the game has 480 (240), as the PS1 had,
+ * and its picture lies about the same middle: eight of its lines are lost above
+ * and eight below, where it keeps nothing. Begun at 50 it lost sixteen below,
+ * and with them the HUD's lower edge (the damage, the line under it). */
+static int ntsc_top(int lines, int interlaced) { return interlaced ? 50 + (448 - lines) / 2 : 25 + (224 - lines) / 2; }
+
 static void display_set(uint64_t pmode, uint64_t dispfb, uint64_t display)
 {
 #ifdef AC3_NATIVE_PS2
@@ -771,7 +778,7 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
             display = GS_SET_DISPLAY(290, 35, magh3, 0, 2 * w * (magh3 + 1) - 1, 2 * h - 1);
         } else {
             const int magh2 = (2560 + w) / (2 * w) - 1;
-            display = GS_SET_DISPLAY(652, 50, magh2, 0, 2 * w * (magh2 + 1) - 1, 2 * h - 1);
+            display = GS_SET_DISPLAY(652, ntsc_top(2 * h, 1), magh2, 0, 2 * w * (magh2 + 1) - 1, 2 * h - 1);
         }
         display_set(GS_SET_PMODE(1, 0, 1, 0, 0, 0xFF),
                     GS_SET_DISPFB(shown_fbp(hr), target_fbw(), T_PSM, 0, 0), display);
@@ -788,7 +795,7 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
                     : hr >= 0 ? GS_SET_DISPFB(shown_fbp(hr), target_fbw(), T_PSM, 0, 0)
                               : 0;
     display_set(GS_SET_PMODE(disp_off || (!depth24 && hr < 0) ? 0 : 1, 0, 1, 0, 0, 0xFF), dispfb,
-                GS_SET_DISPLAY(652, interlaced ? 50 : 25, magh, 0, w * (magh + 1) - 1, h - 1));
+                GS_SET_DISPLAY(652, ntsc_top(h, interlaced), magh, 0, w * (magh + 1) - 1, h - 1));
     *GS_REG_BGCOLOR = GS_SET_BGCOLOR(0, 0, 0);
 }
 

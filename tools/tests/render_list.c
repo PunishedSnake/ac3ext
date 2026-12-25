@@ -171,7 +171,7 @@ static void picture(uint32_t seed, u32 buffer, int aircraft, int ops, int tick, 
     display_begin_world(ot & 0xFFFFFF, buffer);
     draw_world_open(ot); table_new(ot, 4096);
     assert(display_link_table(SCREEN + 16, ot)); thing(SCREEN + 16, M_TABLE)->table = table_at(ot);
-    display_hud_hint(ot & 0xFFFFFF, 0, 0, 320, 240, 0x10000);
+    display_hud_hint(ot & 0xFFFFFF, 0, 0, 320, 240, 0x10000, 0x10000);
     if (again) {
         const u32 from = buffer ? WORLD0 : WORLD1, screen_from = buffer ? SCREEN0 : SCREEN1;
         display_tick_again((const uint32_t[2]){ from, screen_from }, (const uint32_t[2]){ ot, SCREEN }, buffer ? 256 : -256);

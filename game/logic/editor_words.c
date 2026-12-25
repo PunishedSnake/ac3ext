@@ -9,6 +9,9 @@
 #include "logic/port.h"
 
 static const struct { const char *en, *ja, *it; } k_words[] = {
+    /* the first screen (start_screen.c) */
+    { "LANGUAGE", "言語", "LINGUA" }, { "SCREEN", "画面", "SCHERMO" }, { "START THE GAME", "ゲーム開始", "AVVIA IL GIOCO" }, { "THE ORIGINAL", "オリジナル", "L'ORIGINALE" },
+    { "PICK THE SHAPE THAT SHOWS A ROUND DISC.", "円が丸く見える方を選んでください。", "SCEGLI IL FORMATO CON IL DISCO ROTONDO." },
     /* tabs and lists */
     { "LAND", "地形", "TERRENO" }, { "UNITS", "ユニット", "UNITÀ" }, { "TASK", "任務", "OBIETTIVO" }, { "SKY", "空と天候", "CIELO" }, { "RANDOM MAP", "自動生成", "MAPPA CASUALE" },
     { "FILE", "ファイル", "FILE" }, { "GROUND BRUSHES", "地形ブラシ", "PENNELLI" }, { "STRUCTURES", "建造物", "STRUTTURE" }, { "ADD A PLACE", "場所を追加", "AGGIUNGI LUOGO" },

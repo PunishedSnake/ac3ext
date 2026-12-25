@@ -64,12 +64,12 @@ void gsb_rect_rec(RasterState *rs, const GsRect *t)
         if (s_fb_t >= 0) { u0 = fb_u(u0 << 4); v0 = fb_v(v0 << 4); u1 = fb_u(u1 << 4); v1 = fb_v(v1 << 4); }
         else { u0 <<= 4; v0 <<= 4; u1 <<= 4; v1 <<= 4; }
         ad(GS_REG_UV, GS_SET_UV(u0, v0));
-        ad(GS_REG_XYZ2, GS_SET_XYZ(txx(sqx((x + 1024) << 4)), txy((y + 1024) << 4), zv));
+        ad(GS_REG_XYZ2, GS_SET_XYZ(txx(sqx((x + 1024) << 4)), txy(sqy((y + 1024) << 4)), zv));
         ad(GS_REG_UV, GS_SET_UV(u1, v1));
     } else {
-        ad(GS_REG_XYZ2, GS_SET_XYZ(txx(sqx((x + 1024) << 4)), txy((y + 1024) << 4), zv));
+        ad(GS_REG_XYZ2, GS_SET_XYZ(txx(sqx((x + 1024) << 4)), txy(sqy((y + 1024) << 4)), zv));
     }
-    ad(GS_REG_XYZ2, GS_SET_XYZ(txx(sqx((x + w + 1024) << 4)), txy((y + h + 1024) << 4), zv));
+    ad(GS_REG_XYZ2, GS_SET_XYZ(txx(sqx((x + w + 1024) << 4)), txy(sqy((y + h + 1024) << 4)), zv));
 }
 
 /* Dots, n pairs of words (ac3/gs_rec.h): a rectangle of one texel each,
@@ -106,8 +106,8 @@ int gsb_dots(RasterState *rs, const uint32_t *w, uint32_t n)
             if (x < rs->clip_x0 || x > rs->clip_x1 || y < rs->clip_y0 || y > rs->clip_y1) continue;
             const int l = sqx((x + 1024) << 4), r = sqx((x + 1025) << 4);
             to[0] = w[0] & 0xFFFFFF;
-            to[1] = zv | (uint32_t)txx(l) | (uint32_t)txy((y + 1024) << 4) << 16;
-            to[2] = zv | (uint32_t)txx(r) | (uint32_t)txy((y + 1025) << 4) << 16;
+            to[1] = zv | (uint32_t)txx(l) | (uint32_t)txy(sqy((y + 1024) << 4)) << 16;
+            to[2] = zv | (uint32_t)txx(r) | (uint32_t)txy(sqy((y + 1025) << 4)) << 16;
             to += 3; ++took;
         }
         if (!took) continue;
@@ -142,7 +142,7 @@ void gsb_line(RasterState *rs, uint32_t c0, uint32_t xy0, uint32_t c1, uint32_t 
     z_apply(zm);
     if (past_reach(x0 < x1 ? x0 : x1, y0 < y1 ? y0 : y1, x0 > x1 ? x0 : x1, y0 > y1 ? y0 : y1)) {
         const uint32_t last = gouraud ? c1 : c0;
-        float at[2][2] = { { (float)txx_far(sqx((x0 + 1024) << 4)), (float)txy_far((y0 + 1024) << 4) }, { (float)txx_far(sqx((x1 + 1024) << 4)), (float)txy_far((y1 + 1024) << 4) } };
+        float at[2][2] = { { (float)txx_far(sqx((x0 + 1024) << 4)), (float)txy_far(sqy((y0 + 1024) << 4)) }, { (float)txx_far(sqx((x1 + 1024) << 4)), (float)txy_far(sqy((y1 + 1024) << 4)) } };
         float rgb[2][3];
         for (int k = 0; k < 3; ++k) { rgb[0][k] = (float)(c0 >> 8 * k & 0xFF); rgb[1][k] = (float)(last >> 8 * k & 0xFF); }
         if (!line_cut(at, rgb)) return;
@@ -155,13 +155,13 @@ void gsb_line(RasterState *rs, uint32_t c0, uint32_t xy0, uint32_t c1, uint32_t 
     }
     ad(GS_REG_PRIM, prim_bits(1, &p));
     ad(GS_REG_RGBAQ, GS_SET_RGBAQ(c0 & 0xFF, (c0 >> 8) & 0xFF, (c0 >> 16) & 0xFF, 0, 0));
-    ad(GS_REG_XYZ2, GS_SET_XYZ(txx(sqx((x0 + 1024) << 4)), txy((y0 + 1024) << 4), zv));
+    ad(GS_REG_XYZ2, GS_SET_XYZ(txx(sqx((x0 + 1024) << 4)), txy(sqy((y0 + 1024) << 4)), zv));
     uint32_t c = gouraud ? c1 : c0;
     ad(GS_REG_RGBAQ, GS_SET_RGBAQ(c & 0xFF, (c >> 8) & 0xFF, (c >> 16) & 0xFF, 0, 0));
     /* PS1 lines include the end point; GS lines stop one short: one target
      * pixel past it, not one PS1 pixel (at 2x and up that ran past the
      * corner of every HUD box) */
-    int ex = txx(sqx((x1 + 1024) << 4)) + 16 * ((dx > 0) - (dx < 0)), ey = txy((y1 + 1024) << 4) + 16 * ((dy > 0) - (dy < 0));
+    int ex = txx(sqx((x1 + 1024) << 4)) + 16 * ((dx > 0) - (dx < 0)), ey = txy(sqy((y1 + 1024) << 4)) + 16 * ((dy > 0) - (dy < 0));
     if (!dx && !dy) ex += 16;
     ad(GS_REG_XYZ2, GS_SET_XYZ(ex & 0xFFFF, ey & 0xFFFF, zv));
 }

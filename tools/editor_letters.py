@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Draw the letters of the Mission Builder's editor (game/logic/editor_letters.c).
+"""Draw the letters of the Mission Builder's editor and of the first screen
+(game/logic/editor_letters.c).
 
     python3 tools/editor_letters.py [FONT_DIR]
 
 Three pages of 256 x 256 texels in 16 greys, for a picture of 640 x 480: Barlow
 Semi Condensed SemiBold for what is read, Oswald Medium for headlines, M PLUS
 1p Medium for the Japanese letters editor_words.c needs (all SIL Open Font
-License, docs/FONTS.md), and the pad's signs, drawn here. FONT_DIR as for
+License, docs/FONTS.md), the languages' names in the last two at twice the size,
+and the pad's signs, drawn here. FONT_DIR as for
 menu_faces.py.
 """
 import io
@@ -25,7 +27,8 @@ OUT = os.path.join(ROOT, 'game/logic/editor_letters.c')
 FINE = 8
 LATIN = ''.join(map(chr, range(33, 127))) + 'àèéìòùÀÈÉÌÒÙ×°'
 HEAD = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-/:.,!?&+()\'ÀÈÉÌÒÙ'
-TEXT_ROWS, TEXT_MIDDLE, HEAD_ROWS, HEAD_MIDDLE = 17, 8, 20, 10
+BIG = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-.\'ÇÑÉÊÜÖÄÃÕ', '日本語'
+TEXT_ROWS, TEXT_MIDDLE, HEAD_ROWS, HEAD_MIDDLE, BIG_ROWS, BIG_MIDDLE = 17, 8, 20, 10, 38, 19
 
 
 def japanese():
@@ -115,7 +118,8 @@ def main():
         pen['x'] += im.width + 1
         return at
     faces = []
-    for name, letters, rows in (('text', None, TEXT_ROWS), ('head', HEAD, HEAD_ROWS)):
+    big, big_kana = oswald(26 * FINE), plus(25 * FINE)
+    for name, letters, rows in (('text', None, TEXT_ROWS), ('head', HEAD, HEAD_ROWS), ('big', BIG, BIG_ROWS)):
         table = []
         if name == 'text':
             for n in (1, 2, 3, 4, 5, 6, 7, 8, 11, 12, 14, 15, 16, 17, 18):
@@ -127,6 +131,12 @@ def main():
             for c in japanese():
                 im, step = glyph(kana, c, rows, 13.6)
                 table.append((ord(c), *place(im, rows), im.width, step))
+        elif name == 'big':
+            pen['x'], pen['y'] = 0, pen['y'] + HEAD_ROWS + 1
+            for face, chars, base in ((big, letters[0], 30.5), (big_kana, letters[1], 28.4)):
+                for c in chars:
+                    im, step = glyph(face, c, rows, base)
+                    table.append((ord(c), *place(im, rows), im.width, step))
         else:
             pen['x'], pen['y'] = 0, pen['y'] + TEXT_ROWS + 1
             for c in letters:
@@ -149,6 +159,7 @@ def main():
     out.append('const EditorFace k_editor_faces[EDITOR_FACES] = {')
     out.append('    [EF_TEXT] = { %d, %d, 4, %d, k_text },' % (TEXT_ROWS, TEXT_MIDDLE, len(faces[0][1])))
     out.append('    [EF_HEAD] = { %d, %d, 4, %d, k_head },' % (HEAD_ROWS, HEAD_MIDDLE, len(faces[1][1])))
+    out.append('    [EF_BIG] = { %d, %d, 8, %d, k_big },' % (BIG_ROWS, BIG_MIDDLE, len(faces[2][1])))
     out.append('};')
     out.append('const u8 k_editor_letters[3][32768] __attribute__((aligned(16))) = {')
     for im in pages:
@@ -165,7 +176,7 @@ def main():
         out.append('    },')
     out += ['};', '']
     open(OUT, 'w', encoding='utf-8').write('\n'.join(out))
-    print('%d + %d letters, page %d row %d' % (len(faces[0][1]), len(faces[1][1]), pen['page'], pen['y']))
+    print('%d + %d + %d letters, page %d row %d' % (*(len(f[1]) for f in faces), pen['page'], pen['y']))
     if os.environ.get('LETTERS_PNG'):
         w = Image.new('L', (768, 256))
         w.paste(pages[2], (512, 0))

@@ -258,6 +258,21 @@ static void gs_post_present(int t, int vis_h)
     post_end();
 }
 
+/* the canvas alone, over the framebuffer at (x, y) (a screen that has no world:
+ * the first one). Nothing before that one has been shown once. */
+void gsb_canvas_now(int x, int y)
+{
+    int t = -1;
+    for (int k = 0; k < 2; k++) if (s_hr[k].valid && s_hr[k].x == x && s_hr[k].y == y) t = k;
+    if (!g_canvas || t < 0) return;
+    const HiresTarget *h = &s_hr[t];
+    const int H = syp(s_vis_h > 0 && s_vis_h < h->h ? s_vis_h : h->h);
+    post_begin();
+    post_frame(h->fbp, target_fbw(), sxp(h->w), H);
+    gs_canvas(g_canvas, sxp(h->w), H);
+    post_end();
+}
+
 /* the HUD point (gpu/gpu_hooks.c): the 3D world just finished */
 void gsb_post_world(void)
 {
