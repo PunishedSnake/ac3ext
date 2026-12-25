@@ -32,6 +32,8 @@ EE_INCS    = -Igame -Igame/include -Iruntime/include -I$(GSKIT)/include
 # (ps2sdk's libraries are abicalls objects: --no-warn-mismatch silences the
 # harmless abicalls/non-abicalls note, one per object file)
 EE_LDFLAGS = -L$(GSKIT)/lib -Wl,--gc-sections -Wl,--no-warn-mismatch
+# (game/platform/ps2/rpc.c: an answer of the IOP counts once)
+EE_LDFLAGS += -Wl,--wrap=sceSifCallRpc,--wrap=_rpc_get_packet,--wrap=sceSifAddCmdHandler
 EE_LIBS    = -lgskit -ldmakit -ldma -lsdr -lpad -lmc -lpatches -lfileXio -lcdvd -leedebug -lm
 # Code generation (measured in PCSX2: docs/PS2_HARDWARE_NOTES.md, "MIPS code
 # generation"). The toolchain's default is the SVR4 abicalls model (n32,

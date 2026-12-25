@@ -82,6 +82,25 @@ instructions on by default.
 | Many small primitives beat one large one | SCE presentations | Far terrain quads are small; HUD sprites could be split if fill ever shows up |
 | Textures before they are needed; palettised textures suit DMA and VRAM | SCEE 2003 | The texture cache keeps PS1 pages as 4/8-bit with the CLUT on the GS |
 
+## Calls to the I/O processor (SIF RPC)
+
+- An answer names the client it is for and nothing else (the ROM's module does
+  not fill in the packet's address). A client used again at once cannot tell an
+  old answer from its own.
+- With two servers answering (files, and the sound's own since 23 December),
+  one answer in some 100,000 came twice in PCSX2, which runs the console's own
+  IOP modules. Whether a console does it is not known. Without the second
+  server: none in 323,000.
+- What it did: the next call returned before it was answered; four bytes of an
+  old answer were written to a stack; its own answer then found no packet and
+  wrote to 10h. Where the call had asked for no message at the end (the sound's)
+  the I/O processor writes the packet itself, and with 12 calls a field the
+  program was lost in two flights of three (PC 82000h).
+- `game/platform/ps2/rpc.c`: clients, small answers and packets in turn, and an
+  answer without a call is dropped and counted ("answers of the IOP that came
+  twice", heartbeat). Five flights of 170 seconds with the same flood: six
+  dropped, nothing lost.
+
 ## Sources
 
 - M. Oka, M. Suzuoki, "Designing and Programming the Emotion Engine", IEEE Micro 19(6), 1999.

@@ -65,6 +65,7 @@ static bool wingman(u32 i)
 }
 static u32 next_wingman(u32 i)          /* after i; 32: no more */
 {
+    if (!is_flight_phase(g_ac3.phase_fn)) return 32;    /* (the pad is read from power-on, and in the menus: no world then) */
     if (!(mem_r32(mem_r32(G_WORLD) + 4) & 4u) || !mem_r32(G_SLOT_RECORDS)) return 32;
     while (++i < 32 && !wingman(i)) {}
     return i;

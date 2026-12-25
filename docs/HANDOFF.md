@@ -15,6 +15,17 @@ GS dumps, each reproduced and fixed:
   of a quad that crosses. VU1 cuts such quads there now (`vu1_clip.vsm`,
   `across_meet`): some 80 quads a picture more go to that program.
 
+**A crash that came with the sound module of 23 December**: an answer of the
+I/O processor delivered twice (docs/PS2_HARDWARE_NOTES.md, "Calls to the I/O
+processor"; `platform/ps2/rpc.c`). In about one flight in fifteen something was
+written where it did not belong, mostly without anybody noticing. Look for "TLB
+Miss" in PCSX2's log after every flight: a test build has 18 of its own at the
+start (memory_test.c), a release none.
+
+*Aircraft with guns only* never pressed an attack: their
+missile's range was read through an empty pointer, which on a PlayStation gives
+a large number and here gave 0 (`missile_range`, ai.c).
+
 Built: orders for the wingmen after Ace Combat 5 and Zero (`wingmen.c`; the AI
 as briefed is the same to the bit: 32,400 pictures of `flight_compare.py`);
 FAST LOADING (`cd.c`: 908 fields of loading to Mission 1 are 94); JAILBREAK, the

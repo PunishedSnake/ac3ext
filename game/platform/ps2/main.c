@@ -133,7 +133,9 @@ static void on_field(void)
             memcpy(was, now, sizeof was);
         }
         guest_map_report();
-        rt_log("audio polls %u errors %u worst gap/refill %u/%u us; disc misses/errors %u/%u worst disc/PCM/card %u/%u/%u us\n",
+        extern unsigned g_rpc_twice;     /* (rpc.c) */
+        rt_log("answers of the IOP that came twice %u; audio polls %u errors %u worst gap/refill %u/%u us; disc misses/errors %u/%u worst disc/PCM/card %u/%u/%u us\n",
+               g_rpc_twice,
                hw_stats.audio_polls, hw_stats.audio_errors, hw_stats.audio_gap / 295, hw_stats.audio_refill / 295,
                hw_stats.disc_misses, hw_stats.disc_errors, hw_stats.disc_max / 295, hw_stats.pcm_max / 295, hw_stats.card_max / 295);
         rt_log("CD debt fields %u, GP1 flips %u, display changes inside the blank %u, vblank waits %u, FINISH sent/reused %u/%u, fence time %u us\n",

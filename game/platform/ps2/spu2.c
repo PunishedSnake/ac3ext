@@ -137,6 +137,7 @@ static Packet packets[2] __attribute__((aligned(64)));
 static int filling;
 static u32 packet_data;                 /* bytes of data in the one being filled */
 static SifRpcClientData_t server __attribute__((aligned(64)));
+static SifRpcClientData_t calls[8] __attribute__((aligned(64))), *call_out = calls;     /* (copies of it, in turn: rpc.c says why) */
 static SndState answer __attribute__((aligned(64)));   /* (written by the IOP's DMA: read through state) */
 static SndState state;                  /* the last answer */
 static u32 state_at, sent_at;           /* ticks when that packet went out; the last one */
@@ -161,7 +162,7 @@ void disc_service(void);   /* disc.c: the next disc read starts as soon as the d
 static int packet_done(void)
 {
     if (!under_way) return 1;
-    if (SifCheckStatRpc(&server)) return 0;
+    if (SifCheckStatRpc(call_out)) return 0;
     under_way = 0;
     memcpy(&state, (const void *)((u32)&answer | 0x20000000u), sizeof state);
     state_at = sent_at;
@@ -176,6 +177,11 @@ static int packet_wait(void)
         }
     return 1;
 }
+/* With a function to call at the end the answer is a message like any other.
+ * Without one the I/O processor writes straight into the call's packet, and
+ * when that came twice (rpc.c) the program was gone within a minute. */
+static void answered(void *unused) { (void)unused; }
+
 /* Sends what has gathered (wait: even if that means waiting for the packet
  * before it). Without anything to send too: the answer is the point. */
 static void packet_send(int wait)
@@ -186,7 +192,9 @@ static void packet_send(int wait)
     p->head.serial = ++serial;
     const u32 bytes = packet_data ? DATA_FROM + packet_data : (u32)sizeof(SndHead) + ((p->head.batch * (u32)sizeof(sceSdBatch) + 63u) & ~63u);
     sent_at = ticks();
-    if (SifCallRpc(&server, 1, SIF_RPC_M_NOWAIT, p, (int)bytes, &answer, sizeof answer, NULL, NULL) < 0) {
+    call_out = &calls[serial % (sizeof calls / sizeof calls[0])];
+    *call_out = server;
+    if (SifCallRpc(call_out, 1, SIF_RPC_M_NOWAIT, p, (int)bytes, &answer, sizeof answer, answered, NULL) < 0) {
         sound_off("the sound module cannot be called");
         return;
     }

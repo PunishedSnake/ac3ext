@@ -572,6 +572,17 @@ u32 ai_near_floor(u32 i)
     return roll + 2 + pitch >= t ? 1 : 0;
 }
 
+/* How near a target must be for the close attack: as near as i's missile
+ * reaches. An aircraft with guns only has no record of one, and the game reads
+ * from address 0 on: what a PlayStation has there is a copy of its exception
+ * handler's first words, and the third, 03400008h, is farther than any target.
+ * So it always closes in. (Nothing is there on a PS2, and with 0 it never did.) */
+static u32 missile_range(u32 i)
+{
+    const u32 missile = mem_r32(srec(i) + 28);
+    return missile ? mem_r32(missile + 8) : 0x03400008u;
+}
+
 /* 80050720 */
 void ai_goal_default(u32 i)
 {
@@ -579,17 +590,17 @@ void ai_goal_default(u32 i)
     GUEST_FRAME(f, 32);
     spill(FRAME_AT(f, 0x18), 0x80046CDCu);
     const u32 a = ai_rec(i);
-    const u32 range = mem_r32(srec(i) + 28);
+    const u32 range = missile_range(i);
     if (mem_r8(a + 96) != 255) {
         const u32 b = mem_r8(a + 60);
         if (!b) return;
         if (b == 1) {
             if (!(mem_r32(a) & 0x1000000u)) {
-                if (mem_r32(a + 160) < mem_r32(range + 8)) mem_w8(a + 61, 4);
+                if (mem_r32(a + 160) < range) mem_w8(a + 61, 4);
                 return;
             }
         } else if (b == 4 && !(mem_r32(a) & 0x1000000u)) {
-            if (mem_r32(range + 8) < mem_r32(a + 160)) mem_w8(a + 61, 1);
+            if (range < mem_r32(a + 160)) mem_w8(a + 61, 1);
             return;
         }
         mem_w8(a + 96, pair_drop_target(i));
@@ -653,14 +664,14 @@ void ai_goal_chase(u32 i)
         return;
     }
     const u32 b = mem_r8(a + 60);
-    const u32 range = mem_r32(srec(i) + 28);
+    const u32 range = missile_range(i);
     if (b == 1) {
-        if (mem_r32(a + 160) < mem_r32(range + 8)) mem_w8(a + 61, 4);
+        if (mem_r32(a + 160) < range) mem_w8(a + 61, 4);
         mem_w32(a + 56, mem_r32(a + 56) + 1);
         return;
     }
     if (b == 4) {
-        if (mem_r32(range + 8) < mem_r32(a + 160)) mem_w8(a + 61, 1);
+        if (range < mem_r32(a + 160)) mem_w8(a + 61, 1);
         mem_w32(a + 56, mem_r32(a + 56) + 1);
         return;
     }
@@ -703,13 +714,13 @@ void ai_goal_escort(u32 i)
             return;
         }
         const u32 b = mem_r8(a + 60);
-        const u32 range = mem_r32(srec(i) + 28);
+        const u32 range = missile_range(i);
         if (b == 1) {
-            if (mem_r32(a + 160) < mem_r32(range + 8)) mem_w8(a + 61, 4);
+            if (mem_r32(a + 160) < range) mem_w8(a + 61, 4);
             return;
         }
         if (b == 4) {
-            if (mem_r32(range + 8) < mem_r32(a + 160)) mem_w8(a + 61, 1);
+            if (range < mem_r32(a + 160)) mem_w8(a + 61, 1);
             return;
         }
         if (b == 2) return;
