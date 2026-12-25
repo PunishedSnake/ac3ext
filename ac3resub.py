@@ -24,7 +24,8 @@ What it fetches, into one folder of its own (AC3RESUB_HOME overrides;
 Linux ~/.local/share/ac3resub, macOS ~/Library/Application Support/AC3Resub,
 Windows %LOCALAPPDATA%\\AC3Resub):
 
-  - the game and the builder tools: the newest GitHub release of AC3ext
+  - the game and the builder tools, unless they came with this file (the
+    complete package, ac3resub-complete.zip): the newest GitHub release of AC3ext
     (betas included) when there is one (ac3native.elf + ac3resub-tools.zip, checked against
     SHA256SUMS); otherwise the source - this file's own checkout, a download
     of the repository when it is public (or private with GITHUB_TOKEN /
@@ -450,6 +451,10 @@ def get_game(opts, st):
     bundled = os.path.join(HERE, 'tools') if os.path.isfile(os.path.join(HERE, 'tools', 'resub_build.py')) else None
     if opts.elf and bundled and not opts.from_source:
         return bundled, os.path.abspath(opts.elf), 'given ELF'
+    # the complete package (tools/package_release.py): the game lies beside this file
+    beside = os.path.join(HERE, ELF_ASSET)
+    if bundled and os.path.isfile(beside) and not (opts.elf or opts.from_source or opts.source or is_source_tree(HERE)):
+        return bundled, beside, 'came with this file'
     token = None if opts.offline else github_token()
     if not opts.from_source and not opts.source and not is_source_tree(HERE):
         rel = None

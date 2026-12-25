@@ -18,7 +18,10 @@ It keeps its own folder (Linux `~/.local/share/ac3resub`, macOS
 `~/Library/Application Support/AC3Resub`, Windows `%LOCALAPPDATA%\AC3Resub`;
 `AC3RESUB_HOME` overrides) and fills it with:
 
-- **The game and the builder tools.** The newest GitHub release (betas
+- **The game and the builder tools**, unless they came with it: in the complete
+  package (`ac3resub-complete.zip`) `ac3native.elf` lies beside `ac3resub.py` and
+  is used as it is, with `ac3native-console.elf` (no log) to pick in the window
+  for a real PS2. Otherwise the newest GitHub release (betas
   included) when there is one: `ac3native.elf` and `ac3resub-tools.zip`,
   checked against the release's `SHA256SUMS`. Without a release it uses the
   source instead, in this order: `--source DIR`; the checkout the file sits

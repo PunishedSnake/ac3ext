@@ -21,6 +21,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
@@ -232,6 +233,18 @@ def test_launcher(tmp):
     r = subprocess.run([sys.executable, os.path.join(REPO, 'ac3resub.py'), '--bogus'], capture_output=True, text=True,
                        env=env)
     check('launcher: rejects unknown options', r.returncode != 0)
+    # the complete package: the game beside the launcher is used, nothing is looked for
+    pack = os.path.join(tmp, 'package')
+    os.makedirs(pack, exist_ok=True)
+    elf = os.path.join(pack, 'some.elf')
+    with open(elf, 'wb') as f:
+        f.write(b'\x7fELF')
+    subprocess.run([sys.executable, os.path.join(REPO, 'tools', 'package_release.py'), elf, pack], check=True, capture_output=True)
+    with zipfile.ZipFile(os.path.join(pack, 'ac3resub-complete.zip')) as z:
+        z.extractall(pack)
+    r = subprocess.run([sys.executable, os.path.join(pack, 'ac3resub', 'ac3resub.py'), '--offline', 'fetch'], capture_output=True, text=True,
+                       env={**os.environ, 'AC3RESUB_HOME': os.path.join(tmp, 'home2')})
+    check('launcher: the complete package brings its game', r.returncode == 0 and 'came with this file' in r.stdout, r.stdout + r.stderr)
 
 
 def synthetic_aircraft():

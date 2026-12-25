@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Packs a release's files (the GitHub Actions release job runs this).
 
-    python3 tools/package_release.py ELF OUTDIR
+    python3 tools/package_release.py ELF OUTDIR [CONSOLE_ELF]
 
 writes into OUTDIR:
     ac3native.elf        the game
@@ -9,7 +9,11 @@ writes into OUTDIR:
                          resub_gui, resub_image, ac3lib/, music/, the texture
                          pack tool), the docs
                          they point to and the license
-    SHA256SUMS           of both (ac3resub.py checks them)
+    ac3resub-complete.zip  the tools and the game together: unpack it and start
+                         ac3resub.py, nothing is looked for online but the
+                         soundtrack step's Python packages; with CONSOLE_ELF
+                         (a CONSOLE=1 build) that one too, to pick in the window
+    SHA256SUMS           of the first two (ac3resub.py checks them)
 
 Nothing in a release is made from game data: the ELF reads the game's files
 at run time, and the tools only process the user's own discs.
@@ -37,24 +41,29 @@ def members():
     return sorted(out)
 
 
+def pack(zpath, extra=()):
+    with zipfile.ZipFile(zpath, 'w', zipfile.ZIP_DEFLATED) as z:
+        for path, name in [(os.path.join(REPO, m), m.replace(os.sep, '/')) for m in members()] + list(extra):
+            info = zipfile.ZipInfo.from_file(path, 'ac3resub/' + name)
+            info.compress_type = zipfile.ZIP_DEFLATED
+            with open(path, 'rb') as f:
+                z.writestr(info, f.read())
+
+
 def main():
-    if len(sys.argv) != 3:
+    if len(sys.argv) not in (3, 4):
         sys.exit(__doc__)
-    elf, outdir = sys.argv[1:]
+    elf, outdir = sys.argv[1:3]
+    console = sys.argv[3:]
     os.makedirs(outdir, exist_ok=True)
     shutil.copyfile(elf, os.path.join(outdir, 'ac3native.elf'))
-    zpath = os.path.join(outdir, 'ac3resub-tools.zip')
-    with zipfile.ZipFile(zpath, 'w', zipfile.ZIP_DEFLATED) as z:
-        for m in members():
-            info = zipfile.ZipInfo.from_file(os.path.join(REPO, m), 'ac3resub/' + m.replace(os.sep, '/'))
-            info.compress_type = zipfile.ZIP_DEFLATED
-            with open(os.path.join(REPO, m), 'rb') as f:
-                z.writestr(info, f.read())
+    pack(os.path.join(outdir, 'ac3resub-tools.zip'))
+    pack(os.path.join(outdir, 'ac3resub-complete.zip'), [(elf, 'ac3native.elf')] + [(c, 'ac3native-console.elf') for c in console])
     with open(os.path.join(outdir, 'SHA256SUMS'), 'w') as s:
         for name in ('ac3native.elf', 'ac3resub-tools.zip'):
             with open(os.path.join(outdir, name), 'rb') as f:
                 s.write(f'{hashlib.sha256(f.read()).hexdigest()}  {name}\n')
-    print(f'{outdir}: ac3native.elf, ac3resub-tools.zip ({len(members())} files), SHA256SUMS')
+    print(f'{outdir}: ac3native.elf, ac3resub-tools.zip ({len(members())} files), ac3resub-complete.zip, SHA256SUMS')
 
 
 if __name__ == '__main__':
