@@ -409,6 +409,10 @@ def main():
     if not FFMPEG:
         sys.exit('ffmpeg is required (start through ac3resub.py, or pip install imageio-ffmpeg)')
     with tempfile.TemporaryDirectory() as tmp:
+        tracks = ost_tracks(args.ost, tmp)
+        print(f'{len(tracks)} remastered tracks')
+        if not tracks:
+            sys.exit(f'no music files in {args.ost}: choose the folder or the zip of the album (FLAC, WAV, MP3 ...)')
         exe = build_xa_dump(tmp)
         segs = music_segments(args.image)
         print(f'{len(segs)} music channels on the disc')
@@ -419,10 +423,6 @@ def main():
             seg_f.append(features(pcm))
             print(f"  file {s['file']} channel {s['channel']:3d}  LBA {s['first']}-{s['last']}  "
                   f"{len(pcm) / XA_RATE:6.1f} s")
-        tracks = ost_tracks(args.ost, tmp)
-        print(f'{len(tracks)} remastered tracks')
-        if not tracks:
-            sys.exit(f'no music files in {a.ost}: choose the album\'s folder or its zip (FLAC, WAV, MP3 ...)')
         matches = []
         for ti, path in enumerate(tracks):
             pcm = decode_track(path)
