@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "logic/flares.h"
 
 #define K_ACTIVE_MASK (0x1548)
 #define K_FIRST_WEAPON (200)
@@ -29,6 +30,7 @@ u32 weapon_alloc(u32 owner, u32 position, u32 velocity, s32 target)
     mem_w8(ownerCount, mem_r8(ownerCount) + 1);
     const u32 weapon = mem_r32(G_WEAPONS) + K_FIRST_WEAPON + K_WEAPON_STRIDE * index;
     missile_cam_launched(weapon, owner);
+    flares_launched(weapon);
     mem_w8(weapon + 4, 0);
     mem_w16(weapon + 8, 0); mem_w16(weapon + 10, 0);
     mem_w32(weapon, 0);

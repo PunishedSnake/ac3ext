@@ -155,6 +155,8 @@ static void read_pose(Pose *p)
 
 /* The replay's slow motion asks for other parts of the way: smooth_part. */
 static s32 s_part = 1, s_parts = 2;
+/* how far the picture being drawn is into its tick: 1, but for one between */
+float smooth_share(void) { return g_smooth_now && !g_smooth_same ? (float)s_part / (float)s_parts : 1.0f; }
 void smooth_part(u32 part, u32 parts) { s_part = (s32)part; s_parts = (s32)parts; }
 static s32 some_of(s32 d) { return s_part == 1 && s_parts == 2 ? (d + 1) >> 1 : (s32)((s64)d * s_part / s_parts); }
 static s32 mid(s32 a, s32 b) { return g_smooth_same ? b : (s32)((u32)a + (u32)some_of((s32)((u32)b - (u32)a))); }

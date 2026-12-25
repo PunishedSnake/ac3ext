@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/draw.h"
+#include "logic/flares.h"
 
 #define K_FX (0x800BCF90u)
 
@@ -730,6 +731,7 @@ void sim_step8(void)
             player_exhaust(mem_r16s(mem_r32(G_SCENE) + 908), mem_r16s(mem_r32(G_SCENE) + 910));
     }
     if (mem_r16(mem_r32(G_SCENE) + 908) == 42 && mem_r16s(slot(0) + 78) > 0) sea_spray(slot(0) + 8, slot(0) + 56);
+    flares_tick();
     callback_effects_update(mem_r32(K_FX) + 14020);
     particles_update(mem_r32(K_FX) + 1536, 3);
     particles_update(mem_r32(K_FX) + 4248, 10);

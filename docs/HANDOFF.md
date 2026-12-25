@@ -1,5 +1,17 @@
 # Handoff: taking over AC3ext development
 
+## Flares and vapour (Claude Opus 5.6, 25 Dec 2026)
+
+- `flares.c`, `vapour.c`: docs/PLATFORM.md, Flight controls. Both keep their state on
+  our side; the game's memory is only touched where a fooled missile gives up its lock.
+- `world_sprite.h` puts a picture of the explosions' page at a place in the world, at
+  any distance from the camera: for the next effect too.
+- FILTERING is on for `GsWorldQuad`s that add or take away (clouds, rain, flares,
+  vapour): a missing texel is black there, so there is no fringe. PABE has to be off
+  for them, as a mixed texel's alpha is between the two.
+- The replay's record has places in whole units: accelerations taken from them are
+  noise of 18 g. Take a pull from the attitude.
+
 ## The Mission Builder whole: screen, units, tasks, sky, random maps (Claude Opus 5.6, 25 Dec 2026)
 
 The owner's wishes after the first editor: less scrolling and digging, groups with

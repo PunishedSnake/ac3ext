@@ -90,10 +90,10 @@ void special_button(bool down)
 /* What is chosen, by the name on its card in the hangar, in the free strip
  * between the altitude and the panel with the count (the lock's and the
  * target's marks do not come there): one line or two, at the panel's right end.
- * Rockets and the last two have no card. */
-void special_draw(void)
+ * Rockets and the last two have no card. Returns the lines it took. */
+u32 special_draw(void)
 {
-    if (!fitted()) return;
+    if (!fitted()) return 0;
     static const char *const k_name[KINDS][2] = {
         { "", "" }, { "", "MISSILE" }, { "SHORT RANGE", "MISSILE" }, { "GROUND", "MISSILE" }, { "", "M.I.R.V." }, { "SPREAD", "BOMB" },
         { "ANTI-NANOBITE", "BOMB" }, { "", "O.S.L." }, { "HOMING", "LASER" }, { "", "ROCKET" }, { "PLASMA", "BEAM" }, { "SPECIAL", "WEAPON" }, { "", "MISSILE" },
@@ -101,7 +101,7 @@ void special_draw(void)
     enum { RIGHT = 316, LINE = 153, STEP = 9 };
     if (s_shown && !g_smooth_half && !(mem_r32(mem_r32(G_SCENE)) & 0x20000000u)) --s_shown;
     const bool on = s_on || only();
-    if (!on && !s_shown) return;
+    if (!on && !s_shown) return 0;
     const u32 rgb = hud_rgb_at(HUD_COLOR), dim = (rgb >> 1) & 0x7F7F7Fu, world = mem_r32(G_WORLD);
     /* (letter by letter: the font's full stop is as wide as an O) */
     u32 step(char c) { return c == '.' ? 4 : 8; }
@@ -112,4 +112,5 @@ void special_draw(void)
         for (u32 n = 0; name[n]; x += step(name[n++]))
             mem_w32(world + 20, text_chars(mem_r32(world + 16), mem_r32(world + 20), x, LINE - STEP * (1 - k), s_shown & 4u ? rgb & 0xFFFFFFu : dim, (const char[2]){ name[n], 0 }));
     }
+    return k_name[on ? kind() : MISSILE][0][0] ? 2 : 1;
 }

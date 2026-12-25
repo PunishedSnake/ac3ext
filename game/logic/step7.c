@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "logic/vapour.h"
 
 #define K_WORLD (0x800BCE54u)
 
@@ -204,5 +205,6 @@ u32 sim_step7(void)
     trails_sample_weapons();
     trails_age_weapons();
     trails_sample_aircraft();
+    vapour_tick();
     return trails_age_aircraft();
 }

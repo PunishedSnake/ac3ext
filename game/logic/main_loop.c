@@ -1,4 +1,5 @@
 #include "logic/flight_assist.h"
+#include "logic/flares.h"
 /*
  * main_loop.c - translated from upstream AC3-decomp engine/sim/game/main_loop.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
@@ -539,6 +540,7 @@ void input_map(u32 pad, u32 in, u32 cfg)
     if (status & 1u) mem_w16(in + 54, mem_r16(in + 54) | 2u);
     else if (status & 2u) mem_w16(in + 54, mem_r16(in + 54) | 8u);
     else if (status & 8u) mem_w16(in + 54, mem_r16(in + 54) | 1u);
+    buttons = flares_buttons(buttons);
     for (u32 i = 0; i < 32; ++i) {
         const s32 mask = s16v(mem_r16(table + 2 * i));
         if (mask && (((s32)(buttons)) & mask)) bits |= 1u << i;
@@ -561,7 +563,7 @@ void input_map(u32 pad, u32 in, u32 cfg)
      *   look around     right stick           right stick           right stick
      *   wingmen         D-pad (5, Zero)       -                     D-pad (wingmen.c); alone: look around
      *   other weapon    Select                square                Select (special_weapons.c), nothing else is on it
-     *   flares: AC3 has none.
+     *   flares          -                     L3 + R3               L3 + R3 (flares.c), in the game's layout too
      *
      * The buttons the menus know (the first eleven) stay the game's table's;
      * a pilot's own table and its record are not touched. */

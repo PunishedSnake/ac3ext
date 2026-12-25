@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "logic/flares.h"
 #include "ac3/tile_model.h"
 
 #define K_HIT_NORMAL (0x800BD0C0u)
@@ -281,12 +282,14 @@ void wpn_homing(u32 w, bool may_skip_lead)
     s32 t = 1;
     if (speed) t = ((s32)(wrap_div(((s32)(((u32)(mem_r32(w + 104))) << 12)), speed).lo));
     if (may_skip_lead && (mem_r32(w) & 0x100u)) t = 0;
-    const u32 tv = mem_r32(w + 120), tp = mem_r32(w + 116);
-    const u32 arrival = ((u32)(t));
-    const u32 leadY = mem_r32(tv + 4) * arrival, leadZ = mem_r32(tv + 8) * arrival;
-    mem_w32(lead, mem_r32(tp) + mem_r32(tv) * arrival);
-    mem_w32(lead + 4, mem_r32(tp + 4) + leadY);
-    mem_w32(lead + 8, mem_r32(tp + 8) + leadZ);
+    if (!flares_lead(w, lead)) {
+        const u32 tv = mem_r32(w + 120), tp = mem_r32(w + 116);
+        const u32 arrival = ((u32)(t));
+        const u32 leadY = mem_r32(tv + 4) * arrival, leadZ = mem_r32(tv + 8) * arrival;
+        mem_w32(lead, mem_r32(tp) + mem_r32(tv) * arrival);
+        mem_w32(lead + 4, mem_r32(tp + 4) + leadY);
+        mem_w32(lead + 8, mem_r32(tp + 8) + leadZ);
+    }
     const s32 d = steer_to(w + 28, lead, w + 88);
     const s32 lim = mem_r16s(w + 124);
     mem_w32(w + 104, ((u32)(d)));
@@ -727,6 +730,7 @@ void weapons_update(void)
     GUEST_FRAME(f, 24);
     weapons_collide();
     weapons_move();
+    flares_decoy();
     weapons_behave();
     weapons_expire();
 }

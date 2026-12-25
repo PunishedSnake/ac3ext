@@ -3,6 +3,8 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/draw.h"
+#include "logic/vapour.h"
+#include "logic/flares.h"
 
 #define K_SCRATCH (0x1F800000u)
 
@@ -154,6 +156,8 @@ u32 effects_draw(u32 ot, u32 packets)
     particle_spray_draw(mem_r32(K_FX) + 0x600);
     const u32 left = particle_meshes_draw(mem_r32(K_FX) + 0x1098);
     lights_draw(mem_r32(K_FX) + 0x33C0, left);
+    vapour_draw();
+    flares_draw();
     draw_muzzle(mem_r32(K_FX) + 0x3948);
     draw_effect_segments_1(mem_r32(K_FX) + 0x3964);
     if (mem_r8(mem_r32(G_SCENE) + 933) || (mem_r32(mem_r32(mem_r32(G_WORLD) + 40) + 80) & 0x200u))

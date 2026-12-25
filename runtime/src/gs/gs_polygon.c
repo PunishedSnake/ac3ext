@@ -176,7 +176,7 @@ void gsb_poly(RasterState *rs, const GsPoly *pr)
 /* A quad of the world its producer projected (GsWorldQuad): flecks, clouds,
  * a hundred a picture that share one page and palette. Drawn as gsb_poly
  * draws the same quad, without asking again what the record says. */
-static struct { uint32_t epoch, key; uint8_t op, valid; RasterState rs; } s_wq;
+static struct { uint32_t epoch, key; uint8_t op, valid, soft; RasterState rs; } s_wq;
 #define AC3_LEAST4(at) ({ int m_ = (at)[0]; for (int k_ = 1; k_ < 4; ++k_) if ((at)[k_] < m_) m_ = (at)[k_]; m_ >> 4; })
 uint32_t g_world_quads, g_world_quad_setups;
 void gsb_world_quad(RasterState *env, const GsWorldQuad *q)
@@ -223,6 +223,12 @@ void gsb_world_quad(RasterState *env, const GsWorldQuad *q)
             gsb_poly(&rs, &general);
             return;
         }
+        /* FILTERING, where the picture is only added or taken away: a texel
+         * that is not there is black and changes nothing, so its share in the
+         * mix leaves no fringe (gsb_set_filter), but its alpha must not decide
+         * about the blending. */
+        s_wq.soft = g_gs_filter && !s_hr_off && p.semi && (rs.semi_mode == 1 || rs.semi_mode == 2);
+        if (s_wq.soft) { gsb_set_filter(1); set_flag(GS_REG_PABE, 0, &s_pabe); s_run.valid = 0; }
         s_wq.valid = 1; s_wq.epoch = s_state_epoch; s_wq.key = key; s_wq.op = q->op; s_wq.rs = *env;
     }
     const int semi = (q->op & 2) != 0, zentry = !s_world_z, zmode = zentry ? entry_zmode() : semi ? 2 : 1;
@@ -231,6 +237,7 @@ void gsb_world_quad(RasterState *env, const GsWorldQuad *q)
     uint32_t r = q->rgb & 0xFF, g = (q->rgb >> 8) & 0xFF, b = (q->rgb >> 16) & 0xFF;
     if (q->op & 1) r = g = b = 0x80;
     dp_tint(&r, &g, &b, DP_GPU, 1);
+    const float half = s_wq.soft ? 0.5f : 0.0f;                /* (its first texel's middle) */
     qword *d = ad_reserve(13);
     AD_PUT(d, GS_REG_PRIM, GS_SET_PRIM(4, 0, 1, 0, semi, 0, !persp, 1, 0));
     for (int i = 0; i < 4; i++) {
@@ -238,10 +245,10 @@ void gsb_world_quad(RasterState *env, const GsWorldQuad *q)
         if (persp) {
             const float qf = 1.0f / (float)q->z[i], uvs = qf * (1.0f / 256.0f);
             AD_PUT(d, GS_REG_RGBAQ, GS_SET_RGBAQ(r, g, b, 0x80, fbits(qf)));
-            AD_PUT(d, GS_REG_ST, GS_SET_ST(fbits((float)u * uvs), fbits((float)v * uvs)));
+            AD_PUT(d, GS_REG_ST, GS_SET_ST(fbits(((float)u + half) * uvs), fbits(((float)v + half) * uvs)));
         } else {
             AD_PUT(d, GS_REG_RGBAQ, GS_SET_RGBAQ(r, g, b, 0x80, 0));
-            AD_PUT(d, GS_REG_UV, GS_SET_UV(u << 4, v << 4));
+            AD_PUT(d, GS_REG_UV, GS_SET_UV((u << 4) + (s_wq.soft ? 8 : 0), (v << 4) + (s_wq.soft ? 8 : 0)));
         }
         const uint32_t zv = zentry ? (zmode ? entry_zval() : 0) : zval_sz((float)q->z[i]);
         AD_PUT(d, GS_REG_XYZ2, GS_SET_XYZ(txx(x[i] + (1024 << 4)), txy(y[i] + (1024 << 4)), zv));

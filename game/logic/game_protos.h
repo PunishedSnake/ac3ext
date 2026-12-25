@@ -1484,7 +1484,8 @@ void o2x_model_text(u32 id);
 void rumble_kick(u32 big, u32 small, u32 ticks), rumble_blast(u32 pos, s32 reach, u32 level), rumble_more(u32 out), rumble_reset(void);
 bool special_aboard(void), special_chosen(void);
 u32  special_weapon(bool ground);
-void special_fit(void), special_reset(void), special_button(bool down), special_draw(void);
+void special_fit(void), special_reset(void), special_button(bool down);
+u32 special_draw(void);                       /* the lines it took */
 /* jailbreak.c */
 bool jailbroken(void);
 void jailbreak_found(void);
@@ -1926,6 +1927,7 @@ void smoke_trail_light(u32 pos, u32 vel);
 void smoke_trail_puff(u32 pos, u32 vel, u32 b);
 bool smooth_capture(u32 since, bool slow);    /* FRAME RATE 60 (smooth.c): after the tick, is there a picture between? */
 void smooth_part(u32 part, u32 parts);        /* ... which part of the way it is (1, 2) */
+float smooth_share(void);
 void smooth_enter(void);
 void smooth_leave(void);
 void smooth_reset(void);

@@ -209,10 +209,11 @@ FRAME RATE are no part of the presets.
 | DETAILS | TERRAIN VARIETY | `terrain_variety` | TEXTURE TOO (slow light/dark and warm/cool patches over the world, and textures made to repeat mirrored by column and row), COLOUR (the patches only), OFF |
 | DETAILS | GROUND DETAIL | `ground_detail` | OFF, ON (a fine detail texture multiplied over the ground's VU1 tiles, fading with distance through its own mip levels; GS fill only. Off by default: little shows, see runtime/src/gs/gs_detail.c) |
 | DETAILS | MODEL DETAIL | `model_detail` | HIGH (simpler models from 2x the distance), MAXIMUM (4x), ORIGINAL |
-| DETAILS | FILTERING | `filter` | ON (bilinear on the ground; sprites and models stay sharp), OFF |
+| DETAILS | FILTERING | `filter` | ON (bilinear on the ground, and for clouds, rain, flares and vapour; other sprites and models stay sharp), OFF |
 | DETAILS | MIPMAPS | `mipmaps` | ON (HD texture pack images and the ground pages VU1 draws get up to three smaller levels, the GS picks one by depth: less shimmer far off), OFF |
 | DETAILS | SMOOTH SKY | `smooth_sky` | ON (the dark ramps of the sky split where their colours change most), OFF |
 | DETAILS | DITHER | `dither` | ON (as the game asks), OFF |
+| DETAILS | VAPOUR | `vapour` | ON (condensation near the speed of sound and in hard turns), OFF (GRAPHICS ORIGINAL) |
 | DETAILS | BLOOM | `bloom` | OFF, SOFT, STRONG (the brightest parts glow; GS-only, before the HUD) |
 | DETAILS | LIGHT SHAFTS | `light_shafts` | OFF, ON (rays from the sun past aircraft, clouds and ridges in front of it: a radial blur toward the sun's point, GS-only, before the HUD, 2x screens only) |
 | DETAILS | MOTION BLUR | `motion_blur` | OFF, LOW, HIGH (a quarter-size history of the world, without the HUD, laid over it) |
@@ -221,6 +222,7 @@ FRAME RATE are no part of the presets.
 | SOUND | MENU MUSIC | `menu_music` | SKY MIX (Linkage (Sky mix), if the soundtrack has it), ORIGINAL |
 | CONTROL | HIGH-G TURN | `high_g` | TYPE A (accelerate and brake together, and pull), TYPE B (brake and pull), OFF: see Flight controls below |
 | CONTROL | SPECIAL WEAPONS | `special_weapons` | ON (Modern controls: the hangar's second weapon besides the common missile, SELECT changes; below), OFF (the game picks by the target) |
+| CONTROL | FLARES | `flares` | ON (L3 and R3 together, in every layout), OFF |
 | CONTROL | MISSILE CAMERA | `missile_camera` | ON (Modern controls: the fire button held after a launch follows what was fired), OFF |
 | CONTROL | AUTOPILOT | `autolevel` | ON (both rudder buttons invoke Select autopilot, L1+R1 in Modern), OFF |
 | CONTROL | PRESSURE THROTTLE | `pressure` | ON (accelerate/brake follow how hard they are pressed), OFF |
@@ -790,6 +792,26 @@ target goes before either. Two missions are flown with their one weapon and no
 missiles, whatever was aboard last and wherever they are started from: Bug
 Hunt with the anti-nanobite bomb, Zero Gravity with the plasma beam
 (`special_fit`).
+
+**Flares** (`logic/flares.c`). Ace Combat 7 and 8 have them on L3 and R3
+together, and so has every layout here.
+
+- One salvo is three pairs. How many an aircraft carries goes by its age, as in
+  Ace Combat 7: six there for the oldest and two for the newest, here five to
+  two (`k_carried`). The count stands over the MSSL panel for two seconds after
+  a salvo and while a missile is on its way.
+- They draw a missile for two seconds, within some 1,400 m. It gives its target
+  up as one does at its end (the lock's count, so the warning goes too), steers
+  for the flare (`wpn_homing` asks `flares_lead`) and flies on straight after.
+  Released too early they do nothing: the missile comes later.
+- Neither stick's own button counts with them: a stick alone waits four reads
+  of the pad for the other (`flares_buttons`).
+- In a replay they are moving puffs of kind 11 in the game's own record.
+
+**Vapour** (`logic/vapour.c`). A collar of small clouds about the body between
+about Mach 0.93 and 1.05, on the way up and down, and sheets over the wings from
+about 5 g. For every aircraft, and in replays. Both are drawn with the puffs of the
+game's explosions in its grey palette; nothing in it is new art.
 
 **Missile camera** (`logic/missile_cam.c`). The series has it since Ace Combat
 04: hold the fire button after a launch. Here the view goes to the missile,

@@ -66,6 +66,8 @@ enum SettingId {
     SET_EDGE_SMOOTHING,  /* the 3D world drawn once, two or four times, a part of a pixel apart, and averaged (gs_samples.c) */
     SET_MISSILE_CAM,     /* 0 off, 1 on: Modern controls, fire held after a launch follows the missile (missile_cam.c) */
     SET_FRAME_RATE,      /* 0 the game's 30 pictures a second, 1 one more between each two in flight (smooth.c) */
+    SET_FLARES,          /* 0 off, 1 on: L3 + R3 (flares.c) */
+    SET_VAPOUR,          /* 0 off, 1 on: condensation at the aircraft (vapour.c) */
     SETTING_COUNT
 };
 

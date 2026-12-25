@@ -3,6 +3,8 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/draw.h"
+#include "logic/vapour.h"
+#include "logic/flares.h"
 #include "logic/replay_player.h"
 
 #define K_RECORDER (0x800BD0B8u)
@@ -177,6 +179,8 @@ void replay_rewind(void)
     mem_w32(r + 0x1828, mem_r32(r + 0x1828) << 3);
     mem_w32(r + 0x1824, mem_r32(r + 0x1824) << 3);
     effects_reset();
+    flares_reset();
+    vapour_reset();
     trails_reset();
     weapons_reset();
     for (u32 i = 0; i < 64; ++i) word_copy(mem_r32(K_RECORDER) + 0x1020 + 32 * i, mem_r32(K_RECORDER) + 24 + 32 * i, 8);
@@ -369,7 +373,7 @@ void replay_effect_moving(u32 kind, u32 rec)
     case 3: player_explosion_fx(pos, vel); break;
     case 4: wreck_flames(pos, vel, n); break;
     case 5: debris_burst_fx(pos, vel, n); break;
-    case 6: puff_spawn(pos, vel, tag); break;
+    case 6: if (tag == PUFF_FLARE) flares_put(pos, vel); else puff_spawn(pos, vel, tag); break;
     case 7: smoke_puff(pos, vel); break;
     case 8: spark_shower_fx(pos, vel); break;
     case 9: laser_beam_fx(pos, vel); break;
