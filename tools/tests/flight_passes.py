@@ -14,6 +14,9 @@ and compares everything drawn with all it depends on (host_gs/passes.h).
 It also says how often the renderer found that a picture could not be
 repeated. What it cannot see: a VU1 program that reads VU1 memory nobody
 filled in the pass; pictures from PCSX2 (native_batch +512 against +1024) can.
+And one false alarm: only register 43 (ALPHA_2) different at a VU1 program's
+start, in a picture with nearly nothing in it. A batch of several materials
+sets it from VU1's memory, which is compared, but not followed into the GS.
 
 The dumps are game data and stay out of the repository. Needs what
 flight_cost.py needs, but for valgrind."""

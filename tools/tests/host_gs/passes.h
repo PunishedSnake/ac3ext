@@ -198,7 +198,8 @@ static void vif_words(const uint32_t *w, uint32_t n)
 extern int host_side_packet(const void *at);
 extern uint32_t g_samples_pictures, g_samples_spoiled[4];
 static uint32_t s_side_before;
-/* the chains since the last short packet are a pass; the first pass: as many before the first */
+/* the chains since the last short packet are a pass; the one before it: as many, before that
+ * packet. Others there: a new world's first pass, with nothing to compare it with. */
 static void passes_chain(const uint64_t *c, int n)
 {
     const uint32_t from = s_evs;
@@ -213,10 +214,10 @@ static void passes_chain(const uint64_t *c, int n)
     if (s_chains == CHAINS) { puts("too many chains in a picture"); exit(2); }
     s_chain[s_chains].at = c; s_chain[s_chains].from = from; s_chain[s_chains].to = s_evs; ++s_chains;
     if (!host_side_packet(c)) return;
-    if (s_side_before) {                                /* chains s_side_before .. here: again those before the first side packet */
+    if (s_side_before) {                                /* chains s_side_before .. here: again those before that side packet */
         const uint32_t k = s_chains - 1 - s_side_before;
-        uint32_t first = 0;
-        while (first < s_chains && s_chain[first].at != s_chain[s_side_before].at) ++first;
+        uint32_t first = s_side_before > k ? s_side_before - 1 - k : s_side_before;
+        for (uint32_t i = 0; i < k; ++i) if (s_chain[first + i].at != s_chain[s_side_before + i].at) { first = s_side_before; break; }
         const uint32_t a = s_chain[first].from, an = s_chain[first + k - 1].to - a, b = s_chain[s_side_before].from, bn = s_chain[s_chains - 2].to - b;
         ++s_passes;
         s_events_checked += bn;
