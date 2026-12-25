@@ -56,6 +56,7 @@ u8  *unit_picture(u32 n);           /* its model read from the disc, for the edi
 /* Units of the mission being flown */
 bool own_mission_on(void);          /* a map of our own that has units or a task */
 u32  own_mission_file(u32 file);    /* mission_init.c: the mission file at file, with our units in it */
+void own_mission_wait(void);        /* it is there, its clock does not run yet */
 void own_mission_begin(void);       /* the flight begins: who is there from the start wakes */
 void own_mission_tick(void);
 s32  own_start_up(void);            /* how high he begins */

@@ -1423,6 +1423,9 @@ void far_terrain(u32 position, bool on, s32 near_cut)
             fr->A = fr->qmax = 0.0f;
             fr->K1 = -4080.0f * binv * keep;
             fr->K0 = 4080.0f - fr->K1 * AC3_MAX(b0, (float)near_cut);
+            /* (the haze ends before these tiles: they are all haze. Their palettes
+             * say so too, but times the tiles' own colours: a dark band) */
+            if (keep == 0.0f) fr->K0 = 0.0f;
             const u32 haze = mem_r32(mem_r32(mem_r32(G_WORLD) + 580) + 8);   /* (horizon_colours: as far_mesh.c) */
             fr->fogcol = haze & 0xFFFFFFu;
             fr->fog = 1;

@@ -24,6 +24,7 @@ bool builder_active(void);
 bool builder_is_open(void);                        /* the editor has the picture */
 void builder_stop(void);                           /* back in the menus */
 bool builder_task_over(void);                      /* a test flight's task is over: true, the editor comes back */
+void builder_begins(void);                         /* the flight is put together, its clock stands */
 void builder_tick(void);                           /* a tick of the flight */
 void builder_open(void);                           /* the pause menu's EDITOR */
 bool builder_step(u32 repeat);                     /* a tick of the editor; false: it closes */

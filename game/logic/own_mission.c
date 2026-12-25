@@ -495,7 +495,7 @@ bool own_unit_show(u32 i, bool alive)
 
 /* ---- the task ---- */
 
-static struct { u32 ticks, wave, over; u8 state; } s_task;
+static struct { u32 ticks, wave, over; u8 state; bool waits; } s_task;
 
 static bool there(u32 i) { return g_own_mission.unit[i].kind != 255; }
 static bool down(u32 i)
@@ -535,6 +535,7 @@ static void wake(u32 wave)
     for (u32 i = 0; i < OWN_UNITS; ++i) if (there(i) && g_own_mission.unit[i].wave == wave) own_unit_show(i, true);
 }
 
+void own_mission_wait(void) { memset(&s_task, 0, sizeof s_task); s_task.waits = true; }
 void own_mission_begin(void)
 {
     memset(&s_task, 0, sizeof s_task);
@@ -586,7 +587,7 @@ static u32 task_says(char *line, u32 size)
 {
     const OwnGoal *const g = &g_own_mission.goal;
     line[0] = 0;
-    if (!own_mission_on() || g->kind == GOAL_FREE) return TASK_ON;
+    if (!own_mission_on() || g->kind == GOAL_FREE || s_task.waits) return TASK_ON;
     if (s_task.state) { snprintf(line, size, "%s", menu_hud_word(s_task.state == TASK_WON ? "MISSION ACCOMPLISHED" : "MISSION FAILED")); return s_task.state; }
     u32 n = 0;
     if (g->kind == GOAL_ALL || g->kind == GOAL_SURVIVE) n = (u32)snprintf(line, size, "%s %u", menu_hud_word("ENEMIES"), (unsigned)count(SIDE_ENEMY, false, true, true));

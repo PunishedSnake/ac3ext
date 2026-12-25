@@ -17,6 +17,7 @@ const char *sky_time_name(u32 time);
 const char *sky_weather_name(u32 weather);
 void own_sky_take(void);            /* the pack is there: what the place has by itself is kept */
 bool own_sky_place(u32 record);     /* the place's light is that of a tile set's first mission from now on (a random map of another place) */
+void own_sky_fog(bool clear);          /* how far one sees: every tick; clear: the editor's */
 bool own_sky_set(void);             /* g_own_sky from now on; false: TILES.BIN cannot be read */
 /* how light a place is by itself: 0 night, 1 dusk or dawn, 2 day */
 u32  sky_light_of(const u8 *sky);

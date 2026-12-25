@@ -7,6 +7,7 @@
  * light: its palettes are made darker, or redder, by how the two differ, but
  * for what shines by itself in the dark.
  */
+#include "logic/map_editor.h"
 #include "logic/own_sky.h"
 #include "logic/port.h"
 #include "logic/tile_sets.h"
@@ -63,6 +64,24 @@ bool own_sky_place(u32 record)
     memcpy(s_place, sky, SKY);
     return true;
 }
+/* Where the distance begins to fade, and is gone (the game's own way to say
+ * it): in the mist soon, but not for who works on the map. Every tick: only a
+ * change does anything (the option VIEW DISTANCE, the editor opened). */
+static u32 s_fog;
+void own_sky_fog(bool clear)
+{
+    const u8 *const at = here();
+    if (!at || !s_have) return;
+    const bool mist = (g_own_sky.weather & 15u) == WEATHER_MIST;
+    const u32 now = mist ? 2u + clear + 2u * VIEW_REACH : 1u;
+    if (now == s_fog) return;
+    s_fog = now;
+    const u32 world = mem_r32(G_WORLD);
+    s32 near = half(at, 12), far = half(at, 14);
+    if (mist && !clear) near /= 4, far = far * 3 / 4 / VIEW_REACH;     /* (as near with VIEW DISTANCE EXTENDED: fog_range moves the end out) */
+    view_fog(mem_r32(world + 40), near, far, 0, mem_r32(world + 648));
+}
+
 bool own_sky_set(void)
 {
     u8 *const at = here();
@@ -84,9 +103,12 @@ bool own_sky_set(void)
             static const u8 k_colour[5] = { 28, 20, 24, 36, 40 };
             for (u32 c = 0; c < 5; ++c) sky[k_colour[c] + k] = (u8)((sky[k_colour[c] + k] + sky[8 + k] * 2) / 3);
             sky[112 + k] = 0;
+            if (weather == WEATHER_MIST) sky[4 + k] = sky[8 + k];               /* (under the horizon: nothing to see but mist) */
         }
     if (weather == WEATHER_RAIN || weather == WEATHER_MIST) sky[108] = 0;
     memcpy(at, sky, SKY);
+    s_fog = 0;
+    own_sky_fog(builder_is_open());
     sky_light_setup();
     sun_directions(mem_r32(0x800BCF90u) + 0x5C8);
     for (u32 set = 0; set < g_map.nsets; ++set) {

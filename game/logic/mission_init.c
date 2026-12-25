@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "logic/map_editor.h"
 #include "logic/own_mission.h"
 #include "logic/tile_sets.h"
 
@@ -279,6 +280,7 @@ u32 mission_init(void)
         mem_w32(wo + 4, mem_r32(x + 112));
         mem_w32(wo + 8, mem_r32(x + 116));
     }
+    builder_begins();           /* (an own map's sky and its player's start) */
     return phase_change(0, 0);
 }
 

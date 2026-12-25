@@ -817,21 +817,35 @@ bool builder_task_over(void)
     if (!s_ed.active || s_from.fly) return false;
     return s_ed.asked = true;       /* (builder_tick) */
 }
+static bool s_begun;
+
+/* A flight is there for a second before its clock runs, and seen: its sky and
+ * the player's place are the map's from the first picture (mission_init, its
+ * pack is unpacked anew each time); the task begins with the clock. */
+void builder_begins(void)
+{
+    if (!s_ed.active || !g_map.on) return;
+    s_begun = true;
+    own_sky_take();
+    /* (begun again over a random map of another place) */
+    const bool other = s_mission != (u8)mem_r16s(mem_r32(G_SCENE) + SC_MISSION) && own_sky_place((u32)tile_set_of_mission(s_mission));
+    if (other || g_own_sky.time || g_own_sky.weather || g_map.nsets > 1) own_sky_set();
+    if (!s_ed.asked) { own_mission_wait(); own_mission_place(); }
+}
+
 void builder_tick(void)
 {
     if (!s_ed.active) return;
     if (!g_map.on) s_ed.asked = s_ed.trouble != NULL;               /* (it could not be put together: the page says why) */
     const u32 scene = mem_r32(G_SCENE), clock = mem_r32(mem_r32(G_WORLD) + 12);
     if (clock == 1 && g_map.on) {
-        own_sky_take();
-        /* (begun again over a random map of another place) */
-        const bool other = s_mission != (u8)mem_r16s(mem_r32(G_SCENE) + SC_MISSION) && own_sky_place((u32)tile_set_of_mission(s_mission));
-        if (other || g_own_sky.time || g_own_sky.weather || g_map.nsets > 1) own_sky_set();
-        if (!s_ed.asked) own_mission_begin();
+        if (!s_begun) builder_begins();
+        s_begun = false;
+        if (!s_ed.asked) { own_mission_place(); own_mission_begin(); }
     }
-    if ((clock == 2 || clock == 3) && g_map.on && !s_ed.asked) own_mission_place();             /* (the game has put him to its own mission's start by then) */
+    if (clock > 1) own_sky_fog(false);
     radar_make();
-    if (!s_ed.asked) own_mission_tick();
+    if (!s_ed.asked && clock) own_mission_tick();
     /* As START does (normal_flight_tail), once the game lets one pause, and
      * again until it does: a mission's beginning can take the request back. */
     if (!s_ed.asked || clock < 2 || (mem_r32(scene) & 0x10000000u)) return;
@@ -901,6 +915,7 @@ bool builder_step(u32 repeat)
     s_directions = held & 0xF0u ? 5 : s_directions ? s_directions - 1 : 0;
     if (!s_directions) repeat &= ~15u;
     s_ed.asked = false;             /* (it is paused) */
+    own_sky_fog(true);
     if (s_ed.told) --s_ed.told;
     ++s_ed.blink; ++g_editor_beat[0];
     if (!g_map.on) {

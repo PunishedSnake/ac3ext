@@ -336,6 +336,10 @@ A random map takes the light of its own place, whatever the builder was opened o
 The ground has its light painted in, so its palettes are tinted by how that light
 differs from the place's own; lamps and windows stay lit at night. Weather is the
 game's own: rain, snow, mist, clouds; rain and mist also take the sun and grey the sky.
+Mist also ends the view early (`own_sky_fog`, the game's `view_fog`), the same distance
+with VIEW DISTANCE EXTENDED; the editor sees through it. The sky, the player's place
+and the HUD line are the map's from a flight's first picture (`builder_begins`, at the
+end of `mission_init`): it is seen for a second before its clock runs.
 
 ## The file
 
