@@ -87,6 +87,3 @@ void *jpeg_begin(int w, int h, int q) { return NULL; }
 void jpeg_rows(void *j, const uint8_t *rgb, int stride, int rows) {}
 uint8_t *jpeg_end(void *j, uint32_t *size) { return NULL; }
 int photo_store(const uint8_t *data, uint32_t size, int *where) { return -1; }
-#ifdef HOST_FLIGHT
-void photo_storage_ready(void) {}
-#endif

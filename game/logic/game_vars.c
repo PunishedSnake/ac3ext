@@ -24,6 +24,8 @@ u16 g_model_frac[256];
 s32 g_haze_shift;
 __attribute__((weak)) void display_far_list(u32 ot_entry, const u32 *owner) { (void)ot_entry; (void)owner; }
 __attribute__((weak)) void display_retire_geometry(void) {}
+__attribute__((weak)) void photo_storage_ready(void) {}
+__attribute__((weak)) FILE *storage_open(const char *name) { (void)name; return NULL; }
 __attribute__((weak)) void display_begin_world(u32 ot, u32 buf) { (void)ot; (void)buf; }
 __attribute__((weak)) void display_far_written(void) {}
 __attribute__((weak)) void display_far_range(const void *p, u32 bytes) { (void)p; (void)bytes; display_far_written(); }
