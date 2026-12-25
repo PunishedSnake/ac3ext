@@ -11,6 +11,17 @@
 #define K_REQUESTED (8)
 #define K_SCRIPT (0x1018)
 
+/* Nothing plays and nothing is to: whoever leaves a page that played says so.
+ * The game's Music Player does not, which nobody could see, as nothing led to
+ * it: the simulator's hangar asks here in every picture (o2_selector_tick) and
+ * then had its last song, or Linkage, again, in the way of the aircraft that
+ * were to be read. */
+void o2_voice_forget(void)
+{
+    const u32 voice = mem_r32(K_VOICE);
+    mem_w32(voice + K_FLAGS, 0); mem_w32(voice + K_CURRENT, 0); mem_w32(voice + K_REQUESTED, 0);
+}
+
 /* 800F7524 */
 u32 o2_voice_control(u32 action, u32 index)
 {

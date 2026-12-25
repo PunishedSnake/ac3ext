@@ -102,6 +102,7 @@ u32 o2_sound_test(void)
         mem_w8(mem_r32(K_DIALOG), 0);
         mem_w8(mem_r32(K_DIALOG) + 1, 0);
         cd_reset(0, 0);
+        o2_voice_forget();
         u32 voice = sound_play(0x5D);
         for (u32 n = 0; n + 1 < voices; ++n) {
             mem_w32(mem_r32(K_MENU) + 0x130 + 4 * n, voice);
@@ -119,7 +120,7 @@ u32 o2_sound_test(void)
         case 4: mem_w32(command, 1); break;
         case 5: mem_w32(command, 3); break;
         case 6: mem_w32(command, 2); break;
-        case 7: leave(5); break;
+        case 7: return leave(5);        /* (the original went on, and the song began again) */
         default: break;
         }
     }

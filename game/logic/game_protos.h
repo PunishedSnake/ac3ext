@@ -1459,16 +1459,21 @@ u32 o2_upload_tim_positioned(u32 tim, u32 imageX, u32 imageY, u32 paletteX, u32 
 void o2_voice_alloc(void);
 u32 o2_voice_amplitude(void);
 u32 o2_voice_control(u32 action, u32 index);
+void o2_voice_forget(void);
 u32 o2_voice_samples(u32 channel);
 void o2_voice_script(u32 s);
 void o2x_list_open(bool last);           /* GAME CONFIG past its last entry (engine_pages.c) */
 void o2x_free_flight_ask(void), o2x_free_flight_page(bool opened);
+void o2x_builder_ask(void), o2x_builder_page(bool opened);
+bool o2x_builder_asked(void);
 bool o2x_free_flight_label(s32 x, u32 at);
 bool o2x_free_flight_asked(void);
 void msn_mark_target(u32 k, bool on);
 bool o2x_free_hangar(void), o2x_hangar_step(u32 repeat), o2x_hangar_load(void);
 u32  o2x_hangar_list(void), o2x_hangar_room(void), o2x_hangar_model(void), o2x_hangar_measures(void);
 void o2x_hangar_loaded(void), o2x_hangar_text(void);
+u32  o2x_model_step(u32 id, u32 pressed);     /* the MODEL DISPLAY's next model (free_hangar.c) */
+void o2x_model_text(u32 id);
 void rumble_kick(u32 big, u32 small, u32 ticks), rumble_blast(u32 pos, s32 reach, u32 level), rumble_more(u32 out), rumble_reset(void);
 bool special_aboard(void), special_chosen(void);
 u32  special_weapon(bool ground);
@@ -1494,6 +1499,8 @@ u32  pause_word(u32 ot, u32 p, u32 x, u32 y, u32 level, const char *word), pause
 u32  pause_panel(u32 ot, u32 p, u32 x, u32 y, u32 w, u32 rows, u32 at);
 u32  pause_page_draw(u32 ot, u32 p), pause_list(u32 ot, u32 p, u32 n, u32 at, const char *(*name)(u32), const char *(*value)(u32));
 void photo_open(void), photo_close(void), photo_put_back(void), photo_look(u32 v);
+void view_borrow(u32 v, const s32 pos[3], const s16 ang[3], u32 hidden, u32 h);
+void pause_page_builder(void);          /* the Mission Builder's editor in the pause menu's place */
 bool photo_is_open(void), photo_step(u32 repeat);
 u32  photo_draw(u32 ot, u32 p);
 void o2x_mission_list(u32 tab), o2x_mission_picture(u32 mission, u32 row);

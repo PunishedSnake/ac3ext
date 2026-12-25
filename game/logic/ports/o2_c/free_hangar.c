@@ -139,16 +139,11 @@ u32 o2x_hangar_measures(void)
 /* If there are more versions of it: which one this is, beside MODEL-ID, and on
  * the panel with PREV and NEXT the other two arrows, above and below the
  * circle. */
-void o2x_hangar_text(void)
+static void versions_text(u32 which, u32 count)
 {
-    const u32 menu = mem_r32(K_MENU), family = family_of(chosen());
-    const s32 now = mem_r32s(menu + M_INDEX), count = mem_r16s(menu + M_COUNT);
-    s32 first = now, last = now;
-    while (first > 0 && family_of(id_at(first - 1)) == family) --first;
-    while (last < count - 1 && family_of(id_at(last + 1)) == family) ++last;
-    if (first == last || !kit_ready(false)) return;
+    if (count < 2 || !kit_ready(false)) return;
     char text[16];
-    snprintf(text, sizeof text, "%d/%d", (int)(now - first + 1), (int)(last - first + 1));
+    snprintf(text, sizeof text, "%u/%u", (unsigned)which + 1, (unsigned)count);
     enum { RIGHT = 299, HEAD = 55, MIDDLE = 71, ABOVE = 358, BELOW = 401, HIGH = 6 };
     kit_face(FACE_HEAD, RIGHT - kit_face_width(FACE_HEAD, text), HEAD, 40, text, KIT_WHITE);
     for (s32 k = 0; k < HIGH; ++k) {    /* (from their points on; the outer texel of every second row half as bright) */
@@ -159,4 +154,52 @@ void o2x_hangar_text(void)
             if (k & 1) { kit_box(MIDDLE - half - 1, y, 1, 1, 0x606060u); kit_box(MIDDLE + half, y, 1, 1, 0x606060u); }
         }
     }
+}
+void o2x_hangar_text(void)
+{
+    const u32 menu = mem_r32(K_MENU), family = family_of(chosen());
+    const s32 now = mem_r32s(menu + M_INDEX), count = mem_r16s(menu + M_COUNT);
+    s32 first = now, last = now;
+    while (first > 0 && family_of(id_at(first - 1)) == family) --first;
+    while (last < count - 1 && family_of(id_at(last + 1)) == family) ++last;
+    versions_text((u32)(now - first), (u32)(last - first + 1));
+}
+
+/* ---- the MODEL DISPLAY of EXTRA (model_states.c) ----
+ * Its 48 models are 32, the others the same aircraft in the colours of another
+ * owner or pilot, or with its booster. The same way through them as here: left
+ * and right to another aircraft, up and down through its versions. */
+static const u8 k_model[] = {           /* the display's numbers, a 255 after each aircraft */
+    0, 19, 255, 1, 20, 255, 2, 255, 3, 4, 255, 5, 255, 6, 7, 255, 8, 255, 9, 45, 255, 10, 11, 255,             /* F/A-18I .. RF-12A2 */
+    17, 255, 18, 255, 23, 24, 255, 25, 46, 255,                                                             /* EF2000E .. Su-43 */
+    28, 21, 255, 29, 22, 255, 30, 31, 255, 32, 255, 33, 34, 47, 255, 35, 36, 255, 37, 39, 40, 255, 38, 255,      /* R-101 .. XR-900 */
+    43, 255, 44, 255,                                                                                       /* X-49, UI-4054 */
+    12, 26, 255, 13, 255, 14, 255, 15, 255, 16, 255, 27, 255, 41, 255, 42, 255,                                  /* C-17B .. R-701 */
+};
+static u32 model_versions(u32 id, u32 *first)    /* where its aircraft's row begins, and how long it is */
+{
+    u32 at = 0, n = 0;
+    while (at < sizeof k_model && k_model[at] != id) ++at;
+    if (at == sizeof k_model) at = 0;
+    while (at && k_model[at - 1] != 255) --at;
+    while (k_model[at + n] != 255) ++n;
+    *first = at;
+    return n;
+}
+static u32 model_which(u32 id, u32 first) { u32 k = 0; while (k_model[first + k] != id && k_model[first + k] != 255) ++k; return k; }
+u32 o2x_model_step(u32 id, u32 pressed)
+{
+    u32 first;
+    const u32 n = model_versions(id, &first), which = model_which(id, first);
+    if (pressed & 8u) return k_model[(first + n + 1) % sizeof k_model];
+    if (pressed & 4u) { (void)model_versions(k_model[(first + sizeof k_model - 2) % sizeof k_model], &first); return k_model[first]; }
+    if (pressed & 2u) return k_model[first + (which + 1) % n];
+    if (pressed & 1u) return k_model[first + (which + n - 1) % n];
+    return id;
+}
+void o2x_model_text(u32 id)
+{
+    u32 first;
+    const u32 n = model_versions(id, &first);
+    versions_text(model_which(id, first), n);
 }

@@ -39,7 +39,7 @@ void o2_aircraft_load_begin(u32 mode, u32 previousBuffer)
         if (!mode) {
             buffer = mem_alloc(replay_choice() ? o2x_hangar_room() : records_size(loader + 96, 1));
             mem_w32(menu() + 264, buffer);
-        } else buffer = mem_r32(menu() + 264);
+        } else { buffer = mem_r32(menu() + 264); cd_cancel_streams(); }          /* (in the hangar: what plays there would be read to its end first) */
     }
     const u32 count = o2_aircraft_count(((u32)(mem_r16s(scene() + 908))), group);
     mem_w32(menu() + 228, count);

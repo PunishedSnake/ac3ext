@@ -48,6 +48,7 @@ HOP = 1512                        # 40 ms feature frames (37800 / 25)
 OUT_RATE = 48000
 MIN_SCORE = 0.45                  # onset correlation needed to consider a match
 MIN_WAVE = 0.3                    # waveform correlation needed to accept it
+WHOLE = 0.6                       # a match that shares less of the track is held against the others
 
 
 def build_xa_dump(tmp):
@@ -280,12 +281,16 @@ LOW_WAVE = 0.4
 MIN_OVERLAP = 750                 # feature frames (30 s): shorter overlaps at a channel's ends score high by chance
 
 
-def peaks(score, zero, t, s, count=4):
+def shared(lag, t, s):
+    """How much of the track (t feature frames) lies in the channel (s)."""
+    return np.minimum(np.minimum(lag + t, t), s - lag)
+
+
+def peaks(score, zero, t, s, count=4, least=None):
     """The best few lags (feature frames), at least 2 s apart, where the
-    track and the channel share 30 s or all of the track."""
+    track and the channel share 30 s (or `least`), or all of the track."""
     lags = np.arange(len(score)) - zero
-    overlap = np.minimum(np.minimum(lags + t, t), s - lags)
-    score = np.where(overlap >= min(t, MIN_OVERLAP), score, 0)
+    score = np.where(shared(lags, t, s) >= min(t, least or MIN_OVERLAP), score, 0)
     out = []
     for i in np.argsort(score)[::-1][:200]:
         if score[i] < LOW_SCORE or len(out) >= count:
@@ -312,6 +317,13 @@ def whole_track_matches(pcm, seg_pcm, seg_f, segs):
             start, wave, gain = refine(seg_pcm[si], pcm, lag * HOP)
             if wave >= MIN_WAVE:
                 best = dict(seg=si, start=start, length=len(pcm), score=float(score.max()), wave=wave, gain=gain)
+            if best and shared(lag, len(f), len(sf)) < WHOLE * len(f):
+                # (Turbulence: its last 15 s match its own beginning, at a
+                # channel's start, better than the whole of it matches itself)
+                for lag, sc in peaks(score, zero, len(f), len(sf), least=WHOLE * len(f)):
+                    start, wave, gain = refine(seg_pcm[si], pcm, lag * HOP)
+                    if sc >= MIN_SCORE and wave > best['wave']:
+                        best = dict(seg=si, start=start, length=len(pcm), score=sc, wave=wave, gain=gain)
         if best is None:
             for lag, sc in peaks(score, zero, len(f), len(sf)):
                 start, wave, gain = refine(seg_pcm[si], pcm, lag * HOP)

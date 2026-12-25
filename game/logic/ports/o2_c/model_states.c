@@ -29,6 +29,12 @@ static void linkWorldOt(void)
     display_link_table(menuOt, worldOt);
 }
 
+/* One model is read at a time: another one asked for meanwhile is read when
+ * that one is there. (The original asked for each at once and into new memory;
+ * whoever went through them fast had none left.) */
+static bool s_another;
+static bool model_coming(void) { return mem_r8(mem_r32(K_SELECTION) + K_PENDING) != 0; }
+
 /* 80108334 */
 u32 o2_catalogue_model_ready(void)
 {
@@ -36,6 +42,12 @@ u32 o2_catalogue_model_ready(void)
     GUEST_FRAME(frame, 32);
     if (!mem_r8(mem_r32(K_SELECTION) + K_PENDING)) return 0xFFFFFFFFu;
     if (mem_r32(mem_r32(G_SCENE) + 0x44) == 1) return 0;
+    if (s_another) {
+        s_another = false;
+        heap_set(mem_r32(mem_r32(K_RECORDS) + 0x60));
+        o2_selector_model_request();
+        return 0xFFFFFFFFu;
+    }
     if (o2_fade_state(2)) return 0xFFFFFFFFu;
     const u32 asset = mem_r32(mem_r32(K_RECORDS) + 0x60);
     const u32 root = ld_relocate_dir(asset), pack = ld_relocate_dir(mem_r32(root));
@@ -60,6 +72,7 @@ u32 o2_catalogue_begin(void)
     mem_w32(K_SELECTION, mem_alloc(0x4008));
     mem_w8(mem_r32(K_SELECTION) + 0x4000, 0); mem_w8(mem_r32(K_SELECTION) + K_PENDING, 1);
     mem_w8(mem_r32(K_SELECTION) + 0x4002, 0); mem_w8(mem_r32(K_SELECTION) + K_CHOICE, 0);
+    s_another = false;
     o2_panel_scene_alloc(); o2_panel_camera_init(); o2_selector_model_request();
     o2_upload_pack_sized(mem_r32(mem_r32(K_MENU) + 0xA4), 0x10000);
     o2_entry_reset(2, 20); o2_group_set(2, 0x100000);
@@ -99,6 +112,7 @@ u32 o2_catalogue_choice_tick(void)
 {
     
     GUEST_FRAME(frame, 24);
+    if (mem_r32(mem_r32(G_SCENE) + 0x44) == 1 && model_coming()) return 2;       /* (its memory is still being read into) */
     if (!o2_fade_state(2)) {
         const u32 choice = mem_r8(mem_r32(K_SELECTION) + K_CHOICE);
         if (choice == 1) {
@@ -191,17 +205,15 @@ u32 o2_catalogue_browse(void)
     void hideView(void) { for (size_t _i6 = 0; _i6 < 6; ++_i6) { const u32 fade = ((const u32[]){2u, 8u, 1u, 3u, 11u, 5u})[_i6]; hide(fade); } }
     o2_flag(1, 0); o2_flag(2, (held() & 4) ? 1 : 0); o2_flag(3, (held() & 8) ? 1 : 0);
     o2_flag(4, mem_r16s(mem_r32(mem_r32(K_MENU) + 0x16C) + 0x6A) == 2 ? 1 : 0);
-    if (pressed() & 8) {
-        const u32 selection = mem_r32(K_SELECTION), id = mem_r8(selection + 0x4000);
-        if (id < 48) mem_w8(selection + 0x4000, id + 1);
-        o2_selector_model_request(); hide(2); hide(8);
+    /* (the original went from 0 to 48, one by one; there is no 48) */
+    const u32 selected = mem_r32(K_SELECTION), id = mem_r8(selected + 0x4000), to = o2x_model_step(id, pressed());
+    if (to != id) {
+        mem_w8(selected + 0x4000, to);
+        sound_play(61);
+        if (model_coming()) s_another = true; else o2_selector_model_request();
+        hide(2); hide(8);
     }
-    if (pressed() & 4) {
-        const u32 selection = mem_r32(K_SELECTION), id = mem_r8(selection + 0x4000);
-        if (id) mem_w8(selection + 0x4000, id - 1);
-        o2_selector_model_request(); hide(2); hide(8);
-    }
-    if ((pressed() & 16) && !(held() & 0x2F)) {
+    if ((pressed() & 16) && !(held() & 0x2F) && !model_coming()) {
         const u32 entry = K_MODEL_TABLE + 8 * mem_r8(mem_r32(K_SELECTION) + 0x4000);
         const s32 detailRecord = mem_r16s(entry + 4);
         if (detailRecord) {
@@ -217,6 +229,7 @@ u32 o2_catalogue_browse(void)
     o2_catalogue_model_ready();
     draw_table_open(mem_r32(mem_r32(G_WORLD) + 16), 64); linkWorldOt();
     o2_selector_model_view(0); o2_selector_model_draw(1);
+    o2x_model_text(mem_r8(selected + 0x4000));
     if (!(pressed() & 32)) return 0;
     const u32 excluded = held() & 0x5F;
     if (excluded) return excluded;

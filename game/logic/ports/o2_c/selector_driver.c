@@ -133,5 +133,6 @@ u32 o2_selector_tick(void)
             unported(callback, "invalid selector callback table entry");
         call_by_address(callback, "selector callback outside o2_c", 0, 0, 0, 0);
     }
-    return o2_voice_control(0, 0);
+    /* (the simulator's hangar has no voice, and its loads need the disc) */
+    return (mem_r32(mem_r32(G_SCENE) + 0x96C) & 16u) ? 1 : o2_voice_control(0, 0);
 }
