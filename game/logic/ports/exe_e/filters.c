@@ -2,6 +2,7 @@
  * ports/exe_e/filters.c - translated from upstream AC3-decomp engine/sim/game/ports/exe_e/filters.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
+#include "logic/split.h"
 #include "logic/draw.h"
 
 static u32 filter_offset(u32 xy)
@@ -13,7 +14,7 @@ static u32 filter_offset(u32 xy)
 u32 framebuffer_filter(u32 ot, u32 packet, u32 offset)
 {
     
-    const u32 page_y = mem_r32(mem_r32(G_SCENE) + 4) == 0 ? 256u : 0u;
+    const u32 page_y = picture_buffer() == 0 ? 256u : 0u;
     const u32 run = gr_pos();
     dr_state(0xE6000001u);
     if (offset) dr_state(0xE5000000u | (((page_y + 256) & 256u) << 11));
@@ -32,7 +33,7 @@ u32 framebuffer_blend(u32 ot, u32 packet, u32 offset, s32 level)
     GUEST_FRAME(frame, 8);
     const s32 fade = ((s32)(4096u - ((u32)(level))));
     geom_far(0, 0, 0);
-    const u32 page_y = mem_r32(mem_r32(G_SCENE) + 4) == 0 ? 256u : 0u;
+    const u32 page_y = picture_buffer() == 0 ? 256u : 0u;
     const u32 run = gr_pos();
     dr_state(0xE6000001u);
     if (offset) dr_state(0xE5000000u | (((page_y + 256) & 256u) << 11));

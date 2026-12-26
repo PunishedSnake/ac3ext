@@ -1,5 +1,18 @@
 # Handoff: taking over AC3ext development
 
+## Any aircraft for the wingmen, the shelf, ground that was missing (Claude Opus 5.6, 26 Dec 2026, night)
+
+- **A regression of the same evening, fixed**: no ground between the game's cut and the far land,
+  since the hangar read the mission ahead. docs/PS2_FIT.md, "Sooner than it can": read it before you
+  make any load quicker. Test and debug builds check it on every flight (`palette_fades_check`).
+- **Wingmen fly anything** (`logic/wing_planes.c`, `wing_choice`): docs/PLATFORM.md, "The wingmen's
+  page". The models are the Mission Builder's; the textures are pages of a new kind in the renderer
+  (docs/RENDER_CONTRACT.md, "Pages that are not in the PS1's video memory").
+- **Free memory is measured** (docs/PS2_FIT.md) and used for one thing, the shelf of the menus' packs.
+  `memory:` and `loads:` in the log of a test or debug build say how it stands.
+- **VERY HARD stays as it is**: the owner's word, docs/PLATFORM.md.
+- **Two players**: the survey and the first stage, docs/MODES.md.
+
 ## Wingmen in the hangar, O.S.L. and bombs, a calmer enemy (Claude Opus 5.6, 26 Dec 2026, evening)
 
 - **The hangar's third page** (`logic/wing_hangar.c`, state 6 of the selector): docs/PLATFORM.md,

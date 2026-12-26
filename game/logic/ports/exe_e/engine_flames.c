@@ -2,6 +2,7 @@
  * ports/exe_e/engine_flames.c - translated from upstream AC3-decomp engine/sim/game/ports/exe_e/engine_flames.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
+#include "logic/split.h"
 #include "logic/draw.h"
 
 #define K_CURSOR (4)
@@ -33,7 +34,7 @@ u32 draw_exhaust_particles(u32 context, u32 work)
     s32 velocity = mem_r16s(work + 78);
     u32 history = mem_r32(work + 16);
     s32 distance = mem_r16s(work + 76) - (mem_r16(noise + 2 * sample) & 127u);
-    const u32 buffer_y = mem_r32(mem_r32(G_SCENE) + 4) ? 256u : 0u;
+    const u32 buffer_y = picture_buffer() ? 256u : 0u;
     if (g_smooth_half) distance -= velocity >> 1;       /* (a tick is one step down the stream) */
     for (u32 age = 0; age < 16 && history; ++age, history >>= 2) {
         distance = wrap_add(distance, velocity);

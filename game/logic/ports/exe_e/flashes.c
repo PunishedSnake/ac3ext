@@ -2,6 +2,7 @@
  * ports/exe_e/flashes.c - translated from upstream AC3-decomp engine/sim/game/ports/exe_e/flashes.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
+#include "logic/split.h"
 #include "logic/draw.h"
 
 /* 800939D4 */
@@ -11,7 +12,7 @@ u32 effect_letterbox(u32 ot, u32 packet, s32 level)
     if (level <= 0) return packet;
     const s32 easing = level < 4096 ? mem_r16s(0x800B7104u + 4 * ((u32)(level >> 2))) : 4096;
     const s32 top = 32 * easing >> 12, bottom = 48 * easing >> 12;
-    const u32 page_y = mem_r32(mem_r32(G_SCENE) + 4) ? 256 : 0;
+    const u32 page_y = picture_buffer() ? 256 : 0;
     u32 run = gr_pos();
     dr_state(0xE3000000u | (((page_y + top) & 1023) << 10));
     dr_state(0xE400013Fu | (((page_y + 239 - bottom) & 1023) << 10));

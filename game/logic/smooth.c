@@ -20,6 +20,7 @@
  */
 #include "logic/port.h"
 #include "logic/settings.h"
+#include "logic/split.h"
 #include "logic/replay_player.h"
 
 #define K_DIRECTOR      0x800BD0A8u
@@ -386,6 +387,16 @@ static void whole_check(void)
 #define whole_note() ((void)0)
 #define whole_check() ((void)0)
 #endif
+
+/* the same without mixing anything: another view of this tick (split.c) */
+bool smooth_keep(void)
+{
+    if (!heap_known()) return false;
+    whole_note();
+    keep(0);
+    return true;
+}
+void smooth_back(void) { keep(1); whole_check(); }
 
 /* from here to smooth_leave the game's RAM is half a tick back */
 void smooth_enter(void)

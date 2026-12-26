@@ -24,6 +24,7 @@
 #include "flow/phase.h"
 #include "flow/scene.h"
 #include "logic/port.h"   /* the translated game logic */
+#include "logic/split.h"
 
 #define MAIN_FRAME_SIZE  0x18u
 #define RCNT_SYSTEM      0xF2000001u   /* root counter 1 */
@@ -91,11 +92,9 @@ static inline uint32_t submit_picture(void)
 {
     const u32 sc = scene();
     const u32 buffer = mem_r32(G_DISPLAY_BUFFERS) + DISPLAY_BUFFER_SIZE * mem_r32(sc + SCENE_BUFFER_INDEX);
-    psx_put_disp_env(mem_r32(buffer + DISPLAY_BUFFER_DISPENV));
-    {
-        const u32 drawenv = mem_r32(buffer + DISPLAY_BUFFER_DRAWENV);
-        psx_put_draw_env(drawenv);
-    }
+    /* (of two halves, logic/split.c, the first shows the last picture, which has both) */
+    if (g_half != HALF_UPPER) psx_put_disp_env(mem_r32(mem_r32(G_DISPLAY_BUFFERS) + DISPLAY_BUFFER_SIZE * picture_buffer() + DISPLAY_BUFFER_DISPENV));
+    psx_put_draw_env(split_env());
 #ifdef AC3_NATIVE_PS2
     const uint32_t boundary = prof_now();
 #else
@@ -109,7 +108,8 @@ static inline uint32_t submit_picture(void)
 /* FRAME RATE 60 (logic/smooth.c): the picture built so far, which lies between
  * the last tick and the one whose picture comes next, a field before that.
  * The game's own accounting is the tick's. Its RAM must be itself again: a
- * field that passes moves the sound, the drive and the pads on. */
+ * field that passes moves the sound, the drive and the pads on.
+ * With two views (logic/split.c) it is the lower half of the tick's picture. */
 void picture_between(void)
 {
     extern int g_smooth_shown;
@@ -148,6 +148,7 @@ void frame_present(void)
     display_list_close();
     submit_picture();
 #endif
+    if (g_half) split_end();
 #ifdef AC3_NATIVE_PS2
     if (flight) {
         const u32 elapsed = prof_now() - start;

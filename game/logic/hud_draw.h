@@ -18,6 +18,7 @@
 #define AC3_LOGIC_HUD_DRAW_H
 
 #include "logic/draw.h"
+#include "logic/split.h"
 
 #define HUD_CLUT 0x7F98u        /* the palette of most of it */
 #define HUD_COLOR 0x800C6D68u   /* the lines' colour (3 bytes), the signs' (3), ... */
@@ -48,10 +49,10 @@ AC3_INLINE void hud_at(GsPoly *q, u32 x0, u32 y0, u32 x1, u32 y1) { dr_xy4(q, dr
 
 AC3_INLINE void hud_page(u32 page) { dr_state(0xE1000000u | page); }
 AC3_INLINE void hud_mask(u32 bits) { dr_state(0xE6000000u | bits); }   /* 2: only where the mask bit is not set */
-/* the drawing area: a part of the picture (which of the two buffers it is in: G_SCENE + 4) */
+/* the drawing area: a part of the picture (which of the two in video memory: split.h) */
 AC3_INLINE void hud_area(s32 x, s32 y, s32 w, s32 h)
 {
-    if (mem_r32(mem_r32(G_SCENE) + 4) == 1) y += 256;
+    y += 256 * (s32)picture_buffer();
     dr_state(0xE3000000u | (u32)y << 10 | (u32)x);
     dr_state(0xE4000000u | (u32)(y + h - 1) << 10 | (u32)(x + w - 1));
 }

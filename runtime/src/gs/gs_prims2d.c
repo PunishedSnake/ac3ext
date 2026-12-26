@@ -31,7 +31,7 @@ void gsb_rect_rec(RasterState *rs, const GsRect *t)
     if (x + w <= rs->clip_x0 || x > rs->clip_x1 || y + h <= rs->clip_y0 || y > rs->clip_y1) return;
     PrimState p = { tex, tex && (op & 0x01), (op & 0x02) != 0, 0, 0, rs->tp_x, rs->tp_y, rs->tp_depth, rs->clut_x, rs->clut_y };
     squeeze_begin(rs);
-    if (s_sq && !s_sq_part && w >= rs->clip_x1 - rs->clip_x0 + 1) s_sq = 0;   /* (full-width bars stay) */
+    if (s_sq && s_sq_part != 1 && w >= rs->clip_x1 - rs->clip_x0 + 1) s_sq = s_sq_part ? 0x10000 : 0;   /* (full-width bars stay) */
     if (s_sq && fbtex_of(&p) >= 0) s_sq = 0;          /* (the screen as a texture: an effect over all of it) */
     if (!state_again(rs, &p, 1)) {
         apply_state(rs, &p, 1);

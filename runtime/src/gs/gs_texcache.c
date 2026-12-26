@@ -560,12 +560,12 @@ static inline void squeeze_begin(const RasterState *rs)
  * panel (the radar map is cut to its frame this way). */
 static inline int clip_x0_of(const RasterState *rs)
 {
-    if (!s_sq || !s_sq_part) return rs->clip_x0;
+    if (!s_sq || s_sq_part != 1) return rs->clip_x0;
     return s_sq_cx + (int)(((int64_t)(rs->clip_x0 - s_sq_cx) * s_sq) >> 16);
 }
 static inline int clip_x1_of(const RasterState *rs)
 {
-    if (!s_sq || !s_sq_part) return rs->clip_x1;
+    if (!s_sq || s_sq_part != 1) return rs->clip_x1;
     return s_sq_cx + (int)(((int64_t)(rs->clip_x1 + 1 - s_sq_cx) * s_sq + 0xFFFF) >> 16) - 1;
 }
 static inline int clip_y0_of(const RasterState *rs)

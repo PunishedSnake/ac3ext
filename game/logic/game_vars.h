@@ -14,7 +14,7 @@ extern int g_widescreen;
 extern int g_terrain_fade, g_view_distance;
 extern s32 g_haze_shift;
 void display_far_list(u32 ot_entry, const u32 *owner);
-void display_hud_hint(u32 ot_entry, s32 x, s32 y, s32 w, s32 h, s32 squeeze, s32 tall);
+void display_hud_hint(u32 ot_entry, s32 x, s32 y, s32 w, s32 h, s32 squeeze, s32 tall, s32 middle);
 extern u32 g_unported_hits;
 
 #endif

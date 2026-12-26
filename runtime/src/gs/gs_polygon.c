@@ -64,7 +64,7 @@ void gsb_poly(RasterState *rs, const GsPoly *pr)
     /* a polygon over the whole width (a screen effect: the Electrosphere's
      * darkening and colour layers; full-width bars) is not squeezed: it
      * covered only the 4:3 middle of a 16:9 picture */
-    if (s_sq && !s_sq_part && minx <= rs->clip_x0 && maxx > rs->clip_x1) s_sq = 0;
+    if (s_sq && s_sq_part != 1 && minx <= rs->clip_x0 && maxx > rs->clip_x1) s_sq = s_sq_part ? 0x10000 : 0;
     if (s_sq && fbtex_of(&p) >= 0) s_sq = 0;          /* (the screen as a texture: an effect over all of it) */
     if (!state_again(rs, &p, 0)) {
         apply_state(rs, &p, 0);

@@ -95,6 +95,7 @@ const SettingInfo k_settings[SETTING_COUNT] = {
     [SET_DRAWPATH]      = { "DRAW PATH",     "drawpath",      PAGE_HIDDEN,  3, 0, NULL, 0 },   /* (debug overlay, runtime/src/gs/gs_core.c) */
     [SET_RESEARCH_AIRCRAFT] = { "RESEARCH AIRCRAFT", "research_aircraft", PAGE_HIDDEN, 100, 0, NULL, 0 },   /* (test and debug builds: mission_load.c) */
     [SET_RESEARCH_SIMULATOR] = { "RESEARCH SIMULATOR", "research_simulator", PAGE_HIDDEN, 2, 0, NULL, 0 },   /* (test and debug builds: account_panels.c) */
+    [SET_SPLIT_SCREEN]  = { "SPLIT SCREEN",  "split_screen",  PAGE_HIDDEN, 2, 0, k_off_on, 0 },   /* (docs/MODES.md, "Two players") */
     [SET_RESEARCH_TILES] = { "RESEARCH TILES", "research_tiles", PAGE_HIDDEN, 5, 0, NULL, 0 },   /* (test and debug builds: mission_load.c) */
     [SET_RESEARCH_MISSION] = { "RESEARCH MISSION", "research_mission", PAGE_HIDDEN, 61, 0, NULL, 0 },   /* (test and debug builds: mission_load.c) */
 };

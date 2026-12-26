@@ -2,6 +2,7 @@
  * frame.c - translated from upstream AC3-decomp engine/sim/game/frame.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
+#include "logic/split.h"
 #include "logic/port.h"
 #include "logic/map_editor.h"
 #include "logic/settings.h"
@@ -40,7 +41,7 @@ bool is_flight_tick(u32 fn)
     return false;
 }
 /* the world's table and packets of the buffer being drawn, empty */
-static void flight_picture_open(void)
+void flight_picture_open(void)
 {
     const u32 world = mem_r32(G_WORLD), scene = mem_r32(G_SCENE);
     const u32 sel = world + 4 * mem_r32(scene + 4);
@@ -322,11 +323,13 @@ u32 flight_phase_frame(u32 fn)
         last_tick = tick;
     } else last_world = 0;
 #endif
-    flight_between(fn, pace);
+    const bool two = split_begin(fn);
+    if (two) smooth_reset(); else flight_between(fn, pace);
 #ifdef AC3_NATIVE_PS2
     draw_start = prof_now();               /* (the tick's own picture) */
 #endif
     { ZONE(Z_DRAW); flight_picture(pace); }
+    if (two) split_upper_done();
 #ifdef AC3_DEBUG
     if (audit) rt_log("audit: packets end %08X\n", mem_r32(mem_r32(G_WORLD) + 20));
 #endif

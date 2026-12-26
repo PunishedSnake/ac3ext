@@ -5,9 +5,8 @@
 #include "logic/draw.h"
 #include "logic/tile_sets.h"
 #include "logic/map_editor.h"
+#include "logic/split.h"
 #include "ac3/zone.h"
-
-#define K_PRIMS_PTR (0x800BCE58u)
 
 #ifdef AC3_NATIVE_PS2
 #include "platform/ps2/hardware_stats.h"
@@ -24,15 +23,14 @@
 
 #define K_SKY_SLOT (16380)
 
-static u32 draw_env(void)
-{ return mem_r32(mem_r32(K_PRIMS_PTR) + 4116 * mem_r32(mem_r32(G_SCENE) + 4)); }
+static u32 draw_env(void) { return split_env(); }
 
 /* the drawing offset from the entry at on (and a word the PS1's packet
  * carried after it: a no-op) */
 static u32 draw_offset(u32 at, s32 x, s32 y, u32 packet)
 {
     const u32 run = gr_pos();
-    dr_state(((u32)y << 11) | (u32)x | K_OFFSET_CODE);
+    dr_state(((u32)y & 0x7FFu) << 11 | (u32)x | K_OFFSET_CODE);
     return dr_link(at, run, packet);
 }
 
@@ -167,7 +165,11 @@ void draw_passes(void)
     const s32 x = mem_r16s(env + 8), y = mem_r16s(env + 10);
     const s32 width = mem_r16s(env + 4), height = mem_r16s(env + 6);
     mem_w16(w + 660, mem_r16(w + 652) + ((u32)(x)));
-    mem_w16(w + 662, mem_r16(w + 654) + ((u32)(y)));
+    /* (In half of a picture the HUD keeps its place in a whole one and is drawn
+     * half as large about the picture's upper or lower line: it comes to lie in
+     * the half, and whatever is worked out for it stays inside the picture.) */
+    const s32 hud_y = g_half ? 256 * (s32)picture_buffer() : y;
+    mem_w16(w + 662, mem_r16(w + 654) + ((u32)(hud_y)));
     mem_w16(w + 666, mem_r16(w + 658) + ((u32)(y + (height >> 1))));
     mem_w16(w + 664, mem_r16(w + 656) + ((u32)(x + (width >> 1))));
     void bar(u32 bw, u32 bh) {
@@ -178,7 +180,17 @@ void draw_passes(void)
     if (mem_r16s(w + 656)) bar(mem_r16(mem_r32(G_WORLD) + 656), 240);
     if (mem_r16s(mem_r32(G_WORLD) + 658)) bar(((u32)(width)), mem_r16(mem_r32(G_WORLD) + 658));
     u32 v = mem_r32(G_WORLD);
-    p = draw_offset(mem_r32(v + 16), x, y, p);
+    if (g_half == HALF_UPPER) {         /* what comes after the HUD, the pause menu, has all of the picture again */
+        const u32 run = gr_pos();
+        dr_area(0, 256 * (s32)picture_buffer(), 320, 240);
+        p = dr_link(mem_r32(v + 16), run, p);
+    }
+    p = draw_offset(mem_r32(v + 16), x, hud_y, p);
+    if (g_half) {                       /* (and the HUD is cut to the half after it was made smaller) */
+        const u32 run = gr_pos();
+        dr_area(0, hud_y, 320, 240);
+        p = dr_link(mem_r32(v + 16) + 4, run, p);
+    }
     p = draw_offset(mem_r32(v + 16) + 4, mem_r16s(v + 660), mem_r16s(v + 662), p);
     mem_w32(v + 20, p);
     if (builder_opening()) { builder_title(mem_r32(v + 16), 255); return; }         /* (the loading screen stays until there is something to build on) */
@@ -194,8 +206,9 @@ void draw_passes(void)
      * than the world, so the 4:3 art is drawn a little wider (the radar round) */
     const s32 hud_sq = g_widescreen ? k_hud_squeeze[g_setting[SET_HUD_WIDTH]] : 0x10000;
     /* HUD SIZE (option): smaller about the middle, both ways */
-    const s32 size = k_hud_sizes[g_setting[SET_HUD_SIZE]], hud_h = geom.h;
-    display_hud_hint(mem_r32(mem_r32(G_WORLD) + 16) & 0x00FFFFFFu, x, y, width, height, (s32)((s64)hud_sq * size >> 16), size);
+    const s32 size = g_half ? 0x8000 : k_hud_sizes[g_setting[SET_HUD_SIZE]], hud_h = geom.h;
+    display_hud_hint(mem_r32(mem_r32(G_WORLD) + 16) & 0x00FFFFFFu, x, hud_y, width, g_half ? 240 : height, g_half ? 0x8000 : (s32)((s64)hud_sq * size >> 16), size,
+                     g_half == HALF_UPPER ? hud_y : g_half == HALF_LOWER ? hud_y + 240 : hud_y + height / 2);
     display_view_h(mem_r16s(mem_r32(mem_r32(G_WORLD) + 40) + 36));   /* (the projection: GROUND DETAIL's mip levels) */
 
     /* view distance (option): the haze moves out with the drawn distance */
@@ -215,13 +228,15 @@ void draw_passes(void)
     /* the HUD's markers (lock boxes, arrows) are projected from the world: the
      * renderer squeezes the HUD by hud_sq, so they're pre-squeezed by the rest
      * of the world's 3/4 to land on their targets */
-    g_view_squeeze = !g_widescreen || hud_sq == 0xC000 ? 0x10000 :
+    g_view_squeeze = g_half ? (g_widescreen ? 0xC000 : 0x10000) : !g_widescreen || hud_sq == 0xC000 ? 0x10000 :
                       hud_sq == 0x10000 ? 0xC000 : (s32)(0xC0000000u / (u32)hud_sq);
     if (size != 0x10000) geom.h = (s32)(((s64)hud_h << 16) / size);      /* (and so with its size: farther from the middle first) */
-    { ZONE(Z_HUD); hud_update(); }
-    { ZONE(Z_MESSAGES); messages_pass(); }
-    { ZONE(Z_FACE); face_pass(); }
-    if (!(mem_r32(mem_r32(G_WORLD)) & 1u)) { ZONE(Z_COCKPIT); hud_cockpit(); }
+    if (g_half != HALF_LOWER) {         /* (the second player has none yet) */
+        { ZONE(Z_HUD); hud_update(); }
+        { ZONE(Z_MESSAGES); messages_pass(); }
+        { ZONE(Z_FACE); face_pass(); }
+        if (!(mem_r32(mem_r32(G_WORLD)) & 1u)) { ZONE(Z_COCKPIT); hud_cockpit(); }
+    }
     if (size != 0x10000) geom.h = hud_h;
     g_view_squeeze = saved_squeeze;
     g_haze_shift = saved_fog;
