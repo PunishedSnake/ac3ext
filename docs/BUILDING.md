@@ -110,6 +110,9 @@ python3 tools/resub_build.py "Disc 1.cue" "Disc 2.cue" -o gamefiles \
   archive first). 38 of its aircraft can be flown in the Mission Simulator, and 45 join the
   Mission Builder's units (docs/AIRCRAFT_IMPORT.md); 5 MB. For a folder that is built already:
   `python3 tools/resub_image.py gamefiles --ac2 DISC --elf ac3native.elf -o AC3_RESUB`.
+- `--emblems`: a folder with your own PNG pictures for the aces' wings, fins and noses, named
+  like `PIXY WING.png` (docs/ACES.md, "Emblems"). For a folder that is built already, the same
+  way: `resub_image.py gamefiles --emblems FOLDER ...`.
 - Needs about 3 GB of temporary space (5 GB with the AppenDisc) in the folder; your inputs
   are only read. Keep the folder for yourself: it is made from your discs.
 - `--image OUT` (with `--elf`; the "Disc image (.iso)" box in the

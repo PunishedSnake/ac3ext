@@ -12,7 +12,7 @@
 #include <math.h>
 #include <stdlib.h>
 
-static struct { const UnitModel *is; u8 *model, *texels; u8 colours[256]; } s_kept;
+static struct { const UnitModel *is; u8 *model, *texels; u32 row; u8 colours[256]; } s_kept;
 
 void plane_picture_close(void)
 {
@@ -32,7 +32,14 @@ bool plane_picture_open(u32 id, const Paint *paint)
         plane_picture_close();
         return false;
     }
-    if (paint) paint_model(paint, s_kept.model, m->details, m->detail_at, s_kept.texels, m->squares == 4 ? 128 : 64, s_kept.colours, many);
+    s_kept.row = m->squares == 4 ? 128 : 64;
+    u8 *const page = paint ? memalign(64, PAINTED_PAGE) : NULL;
+    u16 painted[PAINTED_PALETTES][16];
+    if (page && paint_model(paint, m->type, s_kept.model, m->details, m->detail_at, s_kept.texels, s_kept.row, s_kept.colours, many, page, painted)) {
+        free(s_kept.texels);
+        s_kept.texels = page; s_kept.row = 128;
+        memcpy(s_kept.colours, painted, sizeof painted);
+    } else free(page);
     s_kept.is = m;
     return true;
 }
@@ -59,7 +66,7 @@ static void three(u16 *to, float *deep, s32 w, s32 h, const Corner *a, const Cor
         u32 out = 0x8000u;
         for (u32 m = 0; m < 3; ++m) {
             const float lit = i * a->c[m] + j * b->c[m] + k * c->c[m];
-            const s32 value = (s32)((float)(colour >> 5 * m & 31u) * lit * (1 / 100.0f) + 0.4f);         /* (a little brighter than in the flight) */
+            const s32 value = (s32)((float)(colour >> 5 * m & 31u) * lit * (1 / 122.0f) + 0.4f);         /* (a little brighter than in the flight) */
             out |= (u32)AC3_MIN(value, 31) << 5 * m;
         }
         to[w * y + x] = (u16)out;
@@ -91,7 +98,7 @@ void plane_picture(u16 *to, u32 w, u32 h, float turn, float tilt, float wide)
             most = fmaxf(most, x * x + z * z);              /* (as large from every side: it turns) */
             at[i][0] = x * cs + z * sn; at[i][1] = y * ct - away * st; at[i][2] = away * ct + y * st;
         }
-        const float scale = fminf((float)w * wide, (float)h * 1.45f) * 0.49f / sqrtf(most);
+        const float scale = fminf((float)w * wide, (float)h * 2) * 0.58f / sqrtf(most);
         for (u32 four = 0; four < 2; ++four) {
             const u32 list = head[5 + four], corners = 3 + four;
             if (!list) continue;
@@ -109,7 +116,7 @@ void plane_picture(u16 *to, u32 w, u32 h, float turn, float tilt, float wide)
                 }
                 if (!fine) continue;
                 const u16 *const palette = (const u16 *)(const void *)(s_kept.colours + 32 * (t[0] >> 16 & 7));
-                const u32 row = m->squares == 4 ? 128 : 64;
+                const u32 row = s_kept.row;
                 three(to, deep, (s32)w, (s32)h, &d[0], &d[1], &d[2], s_kept.texels, row, palette);
                 if (four) three(to, deep, (s32)w, (s32)h, &d[1], &d[3], &d[2], s_kept.texels, row, palette);
             }

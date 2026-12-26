@@ -18,6 +18,7 @@
 import hashlib
 import os
 import random
+import re
 import struct
 import subprocess
 import sys
@@ -638,6 +639,41 @@ def test_patch_language(tmp):
           resub_build.patch_language('', 'Traduzione italiana') == 'ITA' and resub_build.patch_language('', '') is None)
 
 
+def test_aces(tmp):
+    """Every ace's paint has layers that paint.c knows, and a picture of the player's own gets into EMBLEMS.BIN."""
+    with open(os.path.join(ROOT, 'game', 'logic', 'paint.c'), encoding='utf-8') as f:
+        source = f.read()
+    shapes = re.findall(r'"(\w+)"', re.search(r'k_shapes\[SHAPES\] = \{(.*?)\}', source).group(1))
+    where = set(re.findall(r'is_word\(at, n, "(\w+)"\)', source))
+    with open(os.path.join(ROOT, 'game', 'logic', 'aces.c'), encoding='utf-8') as f:
+        table = re.search(r'k_ace\[\] = \{(.*?)\n\};', f.read(), re.S).group(1)
+    paints = re.findall(r'\{ ((?:"[^"]*"\s*)+), "([^"]+)" \} \},', table)
+    wrong = [] if len(paints) == len(re.findall(r'\bWHEN_\w+,', table)) > 60 else ['the table']
+    for text, name in paints:
+        layers = ''.join(re.findall(r'"([^"]*)"', text)).split(';')
+        for layer in layers:
+            words = layer.split()
+            at = next((k for k, w in enumerate(words) if w in shapes), None)
+            if (at is None or any(w not in where and not re.fullmatch(r'[xyz][\d.]+-[\d.]+', w) for w in words[:at]) or
+                    not re.fullmatch('[0-9A-F]{6}', words[at + 1]) or not all(re.fullmatch(r'-?[\d.]+', w) for w in words[at + 2:])):
+                wrong.append(f'{name}: {layer.strip()}')
+        if len(layers) > 18:                    # (the player's own pictures need four more; paint.c has room for 24)
+            wrong.append(f'{name}: too many layers')
+    check('the aces\' paint', not wrong, '; '.join(wrong[:4]))
+    from ac3lib import emblems, texpack
+    red, clear = b'\xe0\x20\x20\xff', b'\0\0\0\0'
+    texpack.write_png(os.path.join(tmp, 'Mobius_1 wing.png'), 48, 48, b''.join(red if 12 <= x < 36 and 12 <= y < 36 else clear for y in range(48) for x in range(48)))
+    texpack.write_png(os.path.join(tmp, 'holiday.png'), 2, 2, red * 4)
+    out = os.path.join(tmp, 'EMBLEMS.BIN')
+    emblems.build(tmp, out, log=lambda m: None)
+    with open(out, 'rb') as f:
+        made = f.read()
+    texels = made[8 + 28:]
+    check('EMBLEMS.BIN: one picture, by its name', made[:8] == b'AC3E\1\0\0\0' and made[8:24] == b'MOBIUS 1 WING\0\0\0' and
+          struct.unpack_from('<I', made, 24)[0] == 0xE02020 and len(texels) == 576 and texels[0] == 0 and texels[24 * 12 + 12] == 1 and
+          sum(t != 0 for t in texels) == 144)
+
+
 def test_render_hosts():
     """The programs the build job runs first (.github/workflows/build.yml)."""
     flags = '-std=gnu11 -O2 -w -ffunction-sections -fdata-sections -fno-strict-aliasing -Igame -Igame/include -Iruntime/include -Wl,--gc-sections'.split()
@@ -645,7 +681,7 @@ def test_render_hosts():
     with tempfile.TemporaryDirectory() as tmp:
         for name, more in (('render_dense', guest), ('render_walk', []), ('render_patch', guest), ('geom', ['-lm']), ('render_smooth', ['game/core/mem.c', '-lm']),
                            ('jpeg', ['-Iruntime/src', '-lm']), ('map_file', ['game/logic/map_file.c']),
-                           ('game_options', ['game/logic/settings.c', 'game/core/mem.c', '-lm'])):
+                           ('game_options', ['game/logic/settings.c', 'game/core/mem.c', '-lm']), ('paint', ['game/logic/paint.c', '-lm'])):
             exe = os.path.join(tmp, name)
             made = subprocess.run(['gcc', *flags, f'tools/tests/{name}.c', *more, '-o', exe], cwd=REPO)
             check(f'{name}.c', made.returncode == 0 and subprocess.run([exe], stdout=subprocess.DEVNULL).returncode == 0)
@@ -665,7 +701,7 @@ def main():
     if sys.platform.startswith('linux'):
         test_render_hosts()
     with tempfile.TemporaryDirectory() as tmp:
-        for t in (test_vcdiff, test_patch_language, test_iso, test_xa, test_xa_spu, test_delta, test_aircraft, test_ac2, test_music_beside_film, test_card_icon, test_movie_pictures, test_launcher):
+        for t in (test_vcdiff, test_aces, test_patch_language, test_iso, test_xa, test_xa_spu, test_delta, test_aircraft, test_ac2, test_music_beside_film, test_card_icon, test_movie_pictures, test_launcher):
             d = os.path.join(tmp, t.__name__)
             os.makedirs(d)
             t(d)

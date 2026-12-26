@@ -123,13 +123,12 @@ void o2x_aces_page(bool opened)
     line(204, menu_word(ace_beaten(s_at) ? "SHOT DOWN" : "STILL FLYING"), ace_beaten(s_at) ? KIT_ORANGE : KIT_WHITE);
     kit_box(RIGHT - 6, 86, WIDE - PIC_W - 12, PIC_H + 8, KIT_BLACK);
     /* what brings him */
-    kit_text(LEFT + 8, 234, menu_word("HE COMES WHEN YOU"), 0xA8A8A8u);
     ace_condition(a, text, sizeof text);
-    lines(LEFT + 8, 254, WIDE - 16, text, KIT_WHITE);
+    lines(LEFT + 8, 238, WIDE - 16, text, KIT_WHITE);
     const Ace *const first = a->game ? ace_before(a) : NULL;
     if (first) snprintf(text, sizeof text, "%s %s %s", menu_word("ON HARD OR VERY HARD, ONCE"), first->name, menu_word("HAS BEEN SHOT DOWN"));
     else snprintf(text, sizeof text, "%s", menu_word("ON NORMAL, HARD OR VERY HARD"));
-    lines(LEFT + 8, 300, WIDE - 16, text, 0xA8A8A8u);
+    lines(LEFT + 8, 292, WIDE - 16, text, 0xA8A8A8u);
     kit_box(LEFT, 226, WIDE, 116, KIT_BLACK);
     snprintf(text, sizeof text, "%u / %u", (unsigned)s_at + 1, (unsigned)all);
     kit_text(LEFT + 8, 352, text, KIT_BLACK);

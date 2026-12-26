@@ -218,10 +218,15 @@ static bool put(u32 k, u32 lib, const Paint *paint)
     u32 at[4];
     memcpy(model, from, m->model_size);
     const u8 *const texels = from + m->model_size;
-    u8 colours[32 * 8];
-    memcpy(colours, texels + 8192u * m->squares, 32u * AC3_MIN(m->palettes, 8u));
-    if (paint) paint_model(paint, model, m->details, m->detail_at, texels, m->squares == 4 ? 128 : 64, colours, AC3_MIN(m->palettes, 8u));
-    if (!texture(k, m, texels, colours, model)) { drop(k); return false; }
+    const u8 *const colours = texels + 8192u * m->squares;
+    u8 *const page = paint ? memalign(64, PAINTED_PAGE) : NULL;
+    u16 painted[PAINTED_PALETTES][16];
+    const bool is_painted = page && paint_model(paint, m->type, model, m->details, m->detail_at, texels, m->squares == 4 ? 128 : 64, colours, AC3_MIN(m->palettes, 8u), page, painted);
+    UnitModel with = *m;                /* (its paint has a texture of its own size) */
+    if (is_painted) { with.squares = 4; with.palettes = PAINTED_PALETTES; }
+    const bool there = texture(k, &with, is_painted ? page : texels, is_painted ? (const u8 *)painted : colours, model);
+    free(page);
+    if (!there) { drop(k); return false; }
     unit_pointers_to(m, model, MEM_EXTRA_BASE + ROOM * k, at);
     const u32 table = mem_r32(mem_r32(G_WORLD) + 592) + 16u * (NUMBER + k);
     for (u32 d = 0; d < 4; ++d) mem_w32(table + 4 * d, at[d]);

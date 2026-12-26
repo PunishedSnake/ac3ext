@@ -58,103 +58,147 @@ alike, the quicker one's).
 
 ## The paint
 
-`paint_model` changes a copy of an aircraft of `UNITS.BIN` as it is read. No picture is
-made and no texture stored:
+The disc's aircraft have 128 by 128 texels, and both wings share theirs: nothing can be
+painted on one wing alone. (The first version, of 26 December, coloured the corners of
+polygons instead. Patterns ended wherever a polygon did, and looked broken.)
 
-1. The aircraft's palettes lose their colour and most of their contrast. What stays
-   are its lines, panels and lettering, in grey.
-2. Each corner of each polygon gets a colour, by where it lies along the
-   aircraft and which way the polygon looks. The texture times the colour is what
-   the GS draws anyway.
+`paint_model` (`logic/paint.c`) gives an aircraft of `UNITS.BIN` a texture of its own as it is
+read, 256 by 256 with 16 colours a palette:
 
-Eleven parts can have a colour: base, second and third colour of a pattern,
-underside, a band, nose, wingtips, fins, spine, left and right wing. The patterns are
-camouflage, stripes, checks, front and rear, left and right half. The canopy stays dark
-and the engines glow. It costs nothing in flight.
+1. Six pictures are taken of it: from above, below, left, right, ahead and behind. They are
+   laid out on the page as large as they fit, some 165 texels for the length.
+2. Each polygon, of all three details, goes to the picture that sees it best.
+3. A texel of a picture is a point on the aircraft. The layers of the paint are asked for the
+   colour *there*, in space: a pattern goes on from the wing to the side by itself.
+4. The disc's own texture says where the lines of the panels are. Its signs and patches are left
+   out. Glass, engines and what glows in them are taken over.
+5. A picture has a palette of 15: the paint's colours, up to five of the disc's own, and with
+   what is left darker ones for the lines and halves for where two colours meet.
 
-**The limit**: a colour begins and ends at a polygon's corner or fades between two.
-A thin line, a number or an emblem cannot be had this way; there are none, and those of
-other games would not be put here in any case.
+It takes 150 to 190 ms in PCSX2 while the mission loads, and nothing in the flight. What two
+surfaces share, one above the other as an X-49's decks or a left fin's inner side and
+the right one's outer, is the same on both.
+
+A paint is a line of layers, each over the ones before it (`k_ace`):
+
+    [where ...] what COLOUR numbers; ...
+
+| Where (any of them, together) | |
+| --- | --- |
+| `top` `under` `sides` `ends` | the pictures |
+| `fin` `body` `port` `starboard` | parts, halves |
+| `z10-30` `x50-200` `y0-40` | of its length from the nose, of its half span, of its height from below; hundredths |
+
+| What | Numbers |
+| --- | --- |
+| `all` | |
+| `clouds` size, how much, which | soft patches; sizes in hundredths of its length |
+| `pixels` size, how much, which, how fine | the same in squares |
+| `tiger` size, how much, which | the same drawn out across it |
+| `splinter` size, from, to, which | straight edges; layers with the same size and last number share the plan: 0 to 28 is one colour, 28 to 48 the next |
+| `stripe` size, how much, angle; `check` size | |
+| `edge` from, to | behind the leading edge, thousandths of its length |
+| `rim` from, to | inside the outline |
+| `num` 013, along, height, texels high | on `top`: along, out |
+| `cuts` along, height, how many, how long, how far apart, how wide | strokes |
+
+`selftest.py` reads all of the table for words `paint.c` does not know.
+
+### Emblems
+
+None are in this repository or a release: those of the other games are not ours to
+draw. The places for them are there. The builder takes **a folder of the player's own
+pictures** (`--emblems FOLDER`, or the field Emblems; `resub_image.py --emblems` for a folder
+built before) and makes `EMBLEMS.BIN` of them:
+
+    PIXY WING.png    on both wings, above
+    PIXY FIN.png     on the fins, both sides
+    PIXY NOSE.png    on the nose, both sides
+
+The first word or words are any callsign from the tables below, ours too. PNG with 8 bits a
+channel, of any size; what is clear stays clear. In the game a picture is some 6 to
+15 texels wide and has three colours, so simple ones do best.
 
 ## Ours
 
-By the story's numbers. The colours are what was asked of the paint; where it could not
-do it (frayed edges, painted windows), it has the nearest.
+By the story's numbers. Every paint is after a real one; the shades are by the numbers of the
+Federal Standard and the British Standard where they are known, as near as 15 bits come.
 
-| No. | Mission | Callsign | Aircraft | Colours | Comes when |
+| No. | Mission | Callsign | Aircraft | Painted after | Comes when |
 | --- | --- | --- | --- | --- | --- |
-| 1 | Awakening | DIALTONE | R-101 | white, one blue line | 3 enemies within 90 s |
-| 2 | Bravado | MOTHBALL | R-201 | dust grey, frayed edges | 15 s below 500 ft in all |
-| 3 | Enter Dision | CRASHDIET | R-101 | orange, black numbers | a target in the first 120 s |
-| 4 | Paper Tiger | LANTERN | R-211 | sea green, yellow nose | 3 enemies that are no targets |
-| 5 | Broken Truce | GREENHORN | F-16XF | factory primer | 3 enemies without being hit |
-| 6 | Ghosts of the Past | CANDLE | A/F-117X | soot, red canopy frame | 20 s below 500 ft in all |
-| 7 | No Clearance | NIGHTBUS | F/A-18I | dark blue, lit stripe | 1 with the gun |
-| 8 | Fragile Cargo | HAZMAT | R-201 | yellow and black | 4 enemies with 6 missiles at most |
-| 9 | Scylla and Charybdis | FERRYMAN | F-15S/MT | grey, two white oars | 1 with the gun |
-| 10 | Fates Intertwined | SNOWBLIND | R-102 | white on white | a target in the first 90 s |
-| 11 | Reaching for Stars | PADLOCK | F/A-32C | steel, brass tail | 3 enemies that are no targets |
-| 12 | One-Way Ticket | STOWAWAY | F-16XA | sand, painted windows | 15 s below 500 ft in all |
-| 13 | Bug Hunt | CHECKSUM | R-101 | green, one digit wrong | 10 s below 500 ft in all |
-| 14 | Pawns in the Game | EN PASSANT | EF2000E | chequered tail | 3 enemies within 60 s |
-| 15 | Damage Control | BYSTANDER | R-103 | hazard red, no emblem | 4 enemies that are no targets |
-| 16 | Broken Wings | BLACK ICE | Su-43 | black, frost on the edges | 4 enemies without being hit |
-| 17 | Sphyrna | REMORA | R-311 | belly white, back blue | 15 s below 500 ft in all |
-| 18 | A Canopy of Stars | CURFEW | Su-37 | midnight, a street's lights | 1 with the gun |
-| 19 | Soldier of Fortune | OVERDRAFT | R-102 | red ink on white | a target in the first 120 s |
-| 20 | Megafloat | TIDEMARK | R-211 | two blues, a waterline | a target in the first 120 s |
-| 21 | Target Acquisition | APERTURE | RF-12A2 | matt black, a ring | above 25000 ft |
-| 22 | Partners | THIRDWHEEL | R-201 | copper | a wingman shoots one down |
-| 23 | Tainted Peace | WITNESS | F/A-18U | plain white, no name | 3 enemies with 4 missiles at most |
-| 24 | Stratosphere | THIN AIR | R-311 | pale, almost sky | 3 enemies within 60 s |
-| 25 | Welcoming Committee | DOORBELL | R-101 | brass, a red dot | 3 enemies within 60 s |
-| 26 | Technology Transfer | PATENT | R-103 | blueprint | 15 s below 500 ft in all |
-| 27 | Claustrophobia | CANARY | R-102 | yellow | 3 enemies within 90 s |
-| 28 | Dilemma | COINTOSS | R-211 | one wing gold, one silver | 1 with the gun |
-| 29 | Betrayal | GALLOWS | R-311 | tar and rope | 4 enemies that are no targets |
-| 30 | Heart of the Serpent | ANTIVENOM | F-22C | scales | 4 enemies without being hit |
-| 32 | Casualties of War | EPITAPH | Su-43 | stone, a name worn away | 4 enemies with 6 missiles at most |
-| 33 | Geopelia | PIGEON | XR-900 | city grey | 4 enemies within 60 s |
-| 34 | The Orientation | BYPASS | R-201 | lane markings | 20 s below 500 ft in all |
-| 35 | Liquidation | FIRESALE | R-102 | price tags | a target in the first 120 s |
-| 36 | Archnemesis | NOTARY | EF2000E | wax red seal | 3 enemies that are no targets |
-| 37 | Memory Error | PARITY | Su-37 | left half negative | 4 enemies without being hit |
-| 38 | Electrosphere | GHOSTBIT | UI-4054 | wire frame | above 20000 ft |
-| 39 | Power for Life | METER | F-15S/MT | dials | a target in the first 120 s |
-| 40 | Guardian Angel | HALO | F-22C | a ring on the back | a wingman shoots one down |
-| 42 | The Prize | SALVAGE | F/A-32C | rust and rivets | 3 enemies without being hit |
-| 43 | Utopian Dreams | SNOOZE | A/F-117X | grey, closed eyes | 15 s below 500 ft in all |
-| 44 | Reality Distortion | MIRAGE 2 | F/A-18I | his shadow's colour | 3 enemies within 90 s |
-| 45 | Counterrevolution | ENCORE | R-211 | stage red | 4 enemies that are no targets |
-| 47 | Self Awareness | TURING | XR-900 | white, a question mark | 1 with the gun |
-| 48 | Resistance | OHM | R-102 | four coloured bands | a target in the first 120 s |
-| 49 | Radio Silence | MUTE | R-101 | black, no lights | 4 enemies with 5 missiles at most |
-| 50 | Revenge | INTEREST | F-22C | green, compound | 4 enemies within 90 s |
+| 1 | Awakening | DIALTONE | R-101 | US Navy until the 1970s: light gull grey over white, coloured fin | 3 enemies within 90 s |
+| 2 | Bravado | MOTHBALL | R-201 | Ghost Grey in the desert storage at Tucson, sealed with white spraylat | 15 s below 500 ft in all |
+| 3 | Enter Dision | CRASHDIET | R-101 | test aircraft: white with international orange | a target in the first 120 s |
+| 4 | Paper Tiger | LANTERN | R-211 | Swedish splinter ("Fields and Meadows") | 3 enemies that are no targets |
+| 5 | Broken Truce | GREENHORN | F-16XF | as it leaves the works: primer, before any paint | 3 enemies without being hit |
+| 6 | Ghosts of the Past | CANDLE | A/F-117X | the first F-117, 1981: three pastel shades | 20 s below 500 ft in all |
+| 7 | No Clearance | NIGHTBUS | F/A-18I | Japanese F-2: two sea blues | 1 with the gun |
+| 8 | Fragile Cargo | HAZMAT | R-201 | NATO Tiger Meet | 4 enemies with 6 missiles at most |
+| 9 | Scylla and Charybdis | FERRYMAN | F-15S/MT | US Air Force F-15: Mod Eagle | 1 with the gun |
+| 10 | Fates Intertwined | SNOWBLIND | R-102 | RAF Harriers in Norway: white distemper over grey and green | a target in the first 90 s |
+| 11 | Reaching for Stars | PADLOCK | F/A-32C | US Air Force F-16: Hill Grey | 3 enemies that are no targets |
+| 12 | One-Way Ticket | STOWAWAY | F-16XA | Israeli F-16 | 15 s below 500 ft in all |
+| 13 | Bug Hunt | CHECKSUM | R-101 | Slovak MiG-29: digital | 10 s below 500 ft in all |
+| 14 | Pawns in the Game | EN PASSANT | EF2000E | RAF interceptors in barley grey, a chequered fin | 3 enemies within 60 s |
+| 15 | Damage Control | BYSTANDER | R-103 | US Air Force in Alaska: grey, with red to be found by | 4 enemies that are no targets |
+| 16 | Broken Wings | BLACK ICE | Su-43 | the real Su-47: black, white nose and fin tips | 4 enemies without being hit |
+| 17 | Sphyrna | REMORA | R-311 | Royal Navy: dark sea grey over white | 15 s below 500 ft in all |
+| 18 | A Canopy of Stars | CURFEW | Su-37 | German night fighters, 1943: light grey, mottled | 1 with the gun |
+| 19 | Soldier of Fortune | OVERDRAFT | R-102 | Polish MiG-29: two greys | a target in the first 120 s |
+| 20 | Megafloat | TIDEMARK | R-211 | Su-27: three blues | a target in the first 120 s |
+| 21 | Target Acquisition | APERTURE | RF-12A2 | SR-71: black, red lines round what must not be trodden on | above 25000 ft |
+| 22 | Partners | THIRDWHEEL | R-201 | US aggressors: Flogger | a wingman shoots one down |
+| 23 | Tainted Peace | WITNESS | F/A-18U | NASA chase aircraft: white, a blue line | 3 enemies with 4 missiles at most |
+| 24 | Stratosphere | THIN AIR | R-311 | RAF photo reconnaissance: one blue all over | 3 enemies within 60 s |
+| 25 | Welcoming Committee | DOORBELL | R-101 | RAF Tornados in the Gulf, 1991: desert pink | 3 enemies within 60 s |
+| 26 | Technology Transfer | PATENT | R-103 | Su-57: pixels | 15 s below 500 ft in all |
+| 27 | Claustrophobia | CANARY | R-102 | RAF trainer yellow, black before the pilot | 3 enemies within 90 s |
+| 28 | Dilemma | COINTOSS | R-211 | bare metal with the stripes of June 1944 | 1 with the gun |
+| 29 | Betrayal | GALLOWS | R-311 | US Air Force, 1980s: European One | 4 enemies that are no targets |
+| 30 | Heart of the Serpent | ANTIVENOM | F-22C | US aggressors: Snake | 4 enemies without being hit |
+| 32 | Casualties of War | EPITAPH | Su-43 | Su-35 prototype 701: greys and white, torn | 4 enemies with 6 missiles at most |
+| 33 | Geopelia | PIGEON | XR-900 | US Navy: tactical greys | 4 enemies within 60 s |
+| 34 | The Orientation | BYPASS | R-201 | US Navy F-4, 1977: Keith Ferris's splinter | 20 s below 500 ft in all |
+| 35 | Liquidation | FIRESALE | R-102 | US Air Force over Vietnam | a target in the first 120 s |
+| 36 | Archnemesis | NOTARY | EF2000E | RAF: barley grey, red fin and spine | 3 enemies that are no targets |
+| 37 | Memory Error | PARITY | Su-37 | Ukrainian Su-27: grey pixels | 4 enemies without being hit |
+| 38 | Electrosphere | GHOSTBIT | UI-4054 | US Air Force: two ghost greys | above 20000 ft |
+| 39 | Power for Life | METER | F-15S/MT | Japanese aggressor F-15: bold patches over grey | a target in the first 120 s |
+| 40 | Guardian Angel | HALO | F-22C | the first F-15s, 1973: air superiority blue | a wingman shoots one down |
+| 42 | The Prize | SALVAGE | F/A-32C | Iranian F-14: "Asia Minor" | 3 enemies without being hit |
+| 43 | Utopian Dreams | SNOOZE | A/F-117X | the "Gray Dragon" F-117, 2004: two greys | 15 s below 500 ft in all |
+| 44 | Reality Distortion | MIRAGE 2 | F/A-18I | French Mirage 2000: two blue greys | 3 enemies within 90 s |
+| 45 | Counterrevolution | ENCORE | R-211 | Italian display team: blue, the flag under the wings | 4 enemies that are no targets |
+| 47 | Self Awareness | TURING | XR-900 | RAF V-bombers: anti-flash white | 1 with the gun |
+| 48 | Resistance | OHM | R-102 | target tugs: silver over black and yellow | a target in the first 120 s |
+| 49 | Radio Silence | MUTE | R-101 | RAF trainers today: black all over | 4 enemies with 5 missiles at most |
+| 50 | Revenge | INTEREST | F-22C | RAF until the 1990s: dark green and dark sea grey | 4 enemies within 90 s |
 
 ## The guests
 
 | Callsign | Ace Combat | Mission | Aircraft | Colours | Where from | Comes when |
 | --- | --- | --- | --- | --- | --- | --- |
-| CIPHER | ZERO | Broken Truce | F-15S/MT | light grey, blue wingtips and fins | wiki (F-15C -CIPHER-) | 5 enemies without being hit |
-| GRABACR 1 | 5 | Scylla and Charybdis | Su-43 and 1 more | dark camouflage of three tones | [ModDB](https://www.moddb.com/addons/grabacr-and-ofnir) | 2 with the gun |
-| ZOE | 2 | Pawns in the Game | F-15S/MT | all red | wiki (Zone of Endless) | a target in the first 90 s |
-| PIXY | ZERO | Broken Wings | F-15S/MT | grey, the right wing red | [wiki](https://acecombat.wiki.gg/wiki/F-15C_-Pixy-) | 4 enemies within 60 s |
-| SOL 1 | 7 | Sphyrna | Su-37 | dark grey, orange wingtips and fins, white below | [ModDB](https://www.moddb.com/addons/sol-skins) | 2 with the gun |
-| YELLOW 13 | 04 | Megafloat | Su-37 and 1 more | grey camouflage; yellow wingtips, fins and belly; white nose | wikis ([Su-37](https://acecombat.wiki.gg/wiki/Su-37_-Yellow13-), [Su-33](https://acecombat.fandom.com/wiki/Su-33_-YELLOW_SQUADRON-)) | 4 enemies within 90 s |
-| MOBIUS 1 | 04 | Technology Transfer | F-22C | light blue in two tones | [wiki](https://acecombat.wiki.gg/wiki/F-22A_-Mobius3-) (his wingman's) | 5 enemies without being hit |
-| OFNIR 1 | 5 | Claustrophobia | Su-37 and 1 more | light camouflage | ModDB (as Grabacr) | 5 enemies with 5 missiles at most |
-| PASTERNAK | 6 | Casualties of War | XFA-36A | black in front, red behind | [Giant Bomb](https://www.giantbomb.com/cfa-44-nosferatu/3055-4731/) | 4 enemies that are no targets |
-| HUGIN | 7 | Geopelia | XR-900 | dark grey, orange wingtips | **from memory** | a target in the first 60 s |
-| ARES | 8 | The Orientation | Su-43 and 1 more | black, red panels, orange stripes | wiki (Lux Lunae, his unit) | 5 enemies with 6 missiles at most |
-| SELENE | 8 | Liquidation | X-49 | black, red panels, orange stripes | wiki (Lux Lunae, her unit) | above 30000 ft |
-| SOL 2 | 7 | Memory Error | Su-37 and 1 more | dark grey, light blue below | ModDB (as Sol 1) | a target in the first 90 s |
-| TRIGGER | 7 | Counterrevolution | F-22C | grey camouflage, white on the fins for the three strikes | the strikes: [TV Tropes](https://tvtropes.org/pmwiki/pmwiki.php/VideoGame/AceCombat7); the grey **from memory** | 5 enemies within 90 s |
-| RAZGRIZ 1 | 5 | Revenge | F-15S/MT and 3 more | all black, red wingtips | [wiki](https://acecombat.wiki.gg/wiki/Razgriz_Squadron) | 5 enemies without being hit |
+| CIPHER | ZERO | Broken Truce | F-15S/MT | grey; outer wings, tail and fins dark blue; 032 | the owner's picture; [wiki](https://acecombat.wiki.gg/wiki/F-15E_-CIPHER-) | 5 enemies without being hit |
+| GRABACR 1 | 5 | Scylla and Charybdis | Su-43 and 1 more | three dark tones | [ModDB](https://www.moddb.com/addons/grabacr-and-ofnir), [another](https://www.moddb.com/addons/f-15smtd-grabacr-camo1); **which three: by eye** | 2 with the gun |
+| ZOE | 2 | Pawns in the Game | F-15S/MT | one red all over | [ModDB](https://www.moddb.com/addons/zone-of-endless-aircrafts), [another](https://www.moddb.com/addons/zoe-mega-pack) | a target in the first 90 s |
+| PIXY | ZERO | Broken Wings | F-15S/MT | two greys; the outer half of the right wing red, and nothing else; 011 | the owner's picture; [wiki](https://acecombat.wiki.gg/wiki/F-15C_-Pixy-) | 4 enemies within 60 s |
+| SOL 1 | 7 | Sphyrna | Su-37 | dark grey, white below; wingtips white, then orange; orange fin tips | [wiki](https://acecombat.wiki.gg/wiki/Su-30SM), [ModDB](https://www.moddb.com/addons/sol-skins), [a copy for DCS](https://www.digitalcombatsimulator.com/de/files/3306026/) | 2 with the gun |
+| YELLOW 13 | 04 | Megafloat | Su-37 and 1 more | splinter of three greys; tips of wings, fins and tail yellow, dark nose; 013 | the owner's picture; [wiki](https://acecombat.wiki.gg/wiki/Su-37_-Yellow13-) | 4 enemies within 90 s |
+| MOBIUS 1 | 04 | Technology Transfer | F-22C | nearly white with pale patches, dark grey below; 118 | the owner's picture; [wiki](https://acecombat.wiki.gg/wiki/F-22A_-Mobius3-) | 5 enemies without being hit |
+| OFNIR 1 | 5 | Claustrophobia | Su-37 and 1 more | two light tones | ModDB, [another](https://www.moddb.com/addons/f-15smtd-ofnir-pack); **which two: by eye** | 5 enemies with 5 missiles at most |
+| PASTERNAK | 6 | Casualties of War | XFA-36A | red and black patches, black nose, pale leading edges; 009 | the owner's picture; [Giant Bomb](https://www.giantbomb.com/cfa-44-nosferatu/3055-4731/) | 4 enemies that are no targets |
+| HUGIN | 7 | Geopelia | UI-4054 | brownish grey, darker panels, white lines | the owner's picture and words | a target in the first 60 s |
+| ARES | 8 | The Orientation | F-22C and 1 more | black; an orange line behind the edges, thin red ones on the panels; 022 | the owner's picture; [wiki](https://acecombat.wiki.gg/wiki/F-22A_Raptor) (Lux Lunae) | 5 enemies with 6 missiles at most |
+| SELENE | 8 | Liquidation | X-49 | white, grey edges; 011 | the owner's picture | above 30000 ft |
+| SOL 2 | 7 | Memory Error | Su-37 and 1 more | dark grey, light blue below | ModDB, [wiki](https://acecombat.wiki.gg/wiki/Su-30M2_Flanker-F2) | a target in the first 90 s |
+| TRIGGER | 7 | Counterrevolution | F-22C | three greys, as the US Air Force's F-22; three white strokes on the fins | [wiki](https://acecombat.wiki.gg/wiki/F-22A_Raptor), [TV Tropes](https://tvtropes.org/pmwiki/pmwiki.php/VideoGame/AceCombat7) | 5 enemies within 90 s |
+| RAZGRIZ 1 | 5 | Revenge | F-15S/MT and 3 more | all black, red fin tips; 016 | [wiki](https://acecombat.wiki.gg/wiki/Razgriz_Squadron), ModDB ([F-14A](https://www.indiedb.com/addons/fd-14-razgriz), [F-22A](https://www.moddb.com/addons/f-22a-razgriz)) | 5 enemies without being hit |
 
 The aircraft are those of the player's Ace Combat 3 disc that come nearest: the F-15S/MT for
-every F-15 and for the F-14, the Su-37 for all of its family, the Su-43 for forward or odd
-wings, the XFA-36A for the Nosferatu. The colours are described in the sources; the exact
-shades are chosen by eye.
+every F-15 and for the F-14, the Su-37 for all of its family, the F-22C for the Su-57, whose outline it
+has, the Su-43 for forward wings, the XFA-36A for the Nosferatu, the long UI-4054 for the
+Raven, the two decks of the X-49 for the Nightmare's joined wings. Shades are taken by eye from the owner's eight
+pictures; those without one follow what the sources say in words.
 
 ## More visitors, and duels (plan)
 
@@ -267,3 +311,20 @@ this game's missions from
 [the same wiki](https://acecombat.wiki.gg/wiki/List_of_missions_in_Ace_Combat_3_(uncut)).
 Mobius 1's F-22A and Cipher's F-15C are from memory: what the games' pictures
 show, while the player may fly anything.
+
+The real paints, read on 27 December 2026: the F-5E of the aggressors, [their schemes'
+names](https://www.airandspaceforces.com/article/USAFs-Aggressors) and
+["Snake"](https://www.cybermodeler.com/aircraft/f-5e/f-5e_scheme04.shtml); [the US Air Force's
+greys](https://www.zinnfigur.com/en/Paints-Tools/Painting-sets/Airplanes/America/USAF-Colors-Gray-Schemes-from-70-s-to-present.html),
+[European One](https://forum.gmodelart.com/?p=17030),
+[Vietnam](https://forum.finescale.com/t/fs-numbers-for-vietnam-era-a-c-tri-color-camo/167859),
+[Asia Minor](https://forum.gmodelart.com/?p=17249), [Israel](https://aeroscale.kitmaker.net/review/7711),
+[Sweden, and Ferris](https://www.yahoo.com/lifestyle/articles/9-best-warplane-camouflage-designs-213133878.html),
+[the first F-117](https://www.twz.com/41163/why-the-f-117-made-its-first-flight-in-pastel-camouflage-40-years-ago-today.md)
+and [the Gray Dragon](https://theaviationist.com/2012/08/31/gray-dragon),
+[Slovakia](https://www.ainonline.com/aviation-news/defense/2008-07-16/slovakias-camouflaged-migs-dressed-impress),
+[Ukraine](https://scalemodelshop.co.uk/?p=50084), [RAF trainers](https://rafmuseum.org.uk/research/online-exhibitions/taking-flight/training-aircraft-colour-schemes),
+[Desert Pink](https://forum.gmodelart.com/?p=23443), [barley grey](https://archive.aeroscale.net/news/26441),
+[target tugs](https://www.scalemodelling.co.uk/threads/the-scale-models-guide-to-aircraft-markings-part-1-training-aircraft-1941-42.37322/page-2),
+[the Su-47 and the Su-35 "701"](https://acecombat.wiki.gg/wiki/Su-47_Berkut). The others, and the shape of every
+pattern, are from memory: none is a tracing.

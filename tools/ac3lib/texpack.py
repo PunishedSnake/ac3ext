@@ -156,22 +156,26 @@ def write_png(path, w, h, rgba):
 
 
 def read_png(path):
-    """(w, h, RGBA bytes) of an 8-bit RGB or RGBA, non-interlaced PNG."""
+    """(w, h, RGBA bytes) of an 8-bit PNG that is not interlaced."""
     b = open(path, 'rb').read()
     if b[:8] != b'\x89PNG\r\n\x1a\n':
         raise ValueError('not a PNG')
-    at, idat, w = 8, b'', None
+    at, idat, w, palette, clear = 8, b'', None, b'', b''
     while at < len(b):
         n, = struct.unpack_from('>I', b, at)
         k, d = b[at + 4:at + 8], b[at + 8:at + 8 + n]
         if k == b'IHDR':
             w, h, bits, ctype, _, _, inter = struct.unpack('>IIBBBBB', d)
-            if bits != 8 or ctype not in (2, 6) or inter:
-                raise ValueError('needs an 8-bit RGB or RGBA PNG, not interlaced')
+            if bits != 8 or ctype not in (0, 2, 3, 4, 6) or inter:
+                raise ValueError('needs a PNG of 8 bits a channel, not interlaced')
+        elif k == b'PLTE':
+            palette = d
+        elif k == b'tRNS':
+            clear = d
         elif k == b'IDAT':
             idat += d
         at += 12 + n
-    bpp = 4 if ctype == 6 else 3
+    bpp = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}[ctype]
     raw, stride = zlib.decompress(idat), w * bpp
     out, prev = bytearray(), bytearray(stride)
     for y in range(h):
@@ -190,7 +194,12 @@ def read_png(path):
                 p = a + up - c
                 pa, pb, pc = abs(p - a), abs(p - up), abs(p - c)
                 line[i] = (line[i] + (a if pa <= pb and pa <= pc else up if pb <= pc else c)) & 255
-        out += line if bpp == 4 else b''.join(bytes(line[i:i + 3]) + b'\xff' for i in range(0, stride, 3))
+        if ctype == 3:
+            out += b''.join(palette[3 * i:3 * i + 3] + (clear[i:i + 1] or b'\xff') for i in line)
+        elif ctype in (0, 4):
+            out += b''.join(bytes(line[i:i + 1]) * 3 + (bytes(line[i + 1:i + 2]) if bpp == 2 else b'\xff') for i in range(0, stride, bpp))
+        else:
+            out += line if bpp == 4 else b''.join(bytes(line[i:i + 3]) + b'\xff' for i in range(0, stride, 3))
         prev = line
     return w, h, bytes(out)
 

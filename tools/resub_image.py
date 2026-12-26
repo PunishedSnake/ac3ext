@@ -16,6 +16,7 @@ pieces, which a disc drive reads slowly; they are joined first, in the folder
 (tools/ac3lib/delta.py).
 --ac2 DISC first adds the aircraft of the American Ace Combat 2 to the folder
 (UNITS.BIN and PLANES.BIN: tools/ac3lib/ac2.py, planes.py), for one built without.
+--emblems FOLDER adds your own pictures for the aces (EMBLEMS.BIN: tools/ac3lib/emblems.py).
 """
 import argparse
 import os
@@ -31,6 +32,7 @@ def main():
     ap.add_argument('--elf', help='the game ELF (default: the folder\'s ac3ext.elf)')
     ap.add_argument('-o', '--out', help='output path without extension')
     ap.add_argument('--ac2', help='the American Ace Combat 2, .cue or .bin: add its aircraft to the folder first')
+    ap.add_argument('--emblems', help='a folder with PNG pictures for the aces, named like "PIXY WING.png": add them to the folder first')
     a = ap.parse_args()
     elf = a.elf or os.path.join(a.folder, 'ac3ext.elf')
     if not os.path.exists(elf):
@@ -44,6 +46,12 @@ def main():
                 planes.build(a.ac2, f.read(), os.path.join(a.folder, 'PLANES.BIN'))
         except (OSError, ValueError, KeyError) as e:
             sys.exit(f'error: {a.ac2}: {e}')
+    if a.emblems:
+        from ac3lib import emblems
+        try:
+            emblems.build(a.emblems, os.path.join(a.folder, 'EMBLEMS.BIN'))
+        except (OSError, ValueError) as e:
+            sys.exit(f'error: {a.emblems}: {e}')
     from ac3lib import delta
     try:
         delta.join(a.folder, log=lambda m: print(m, flush=True))

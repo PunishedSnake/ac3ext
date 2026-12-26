@@ -5,6 +5,7 @@
         [--patches DIR_OR_FILE ...]   translation patches (.xdelta), any layout
         [--appendisc DISC]            the AppenDisc of "Direct Audio" (cue sheet, folder of its tracks, or one .bin)
         [--ac2 DISC]                  the American Ace Combat 2 (.cue or .bin): its aircraft to fly and to fight
+        [--emblems FOLDER]            your own pictures (PNG) for the aces' wings, fins and noses
         [--music OST]                 the 2024 remastered soundtrack (folder or zip; FLAC, MP3, WAV ...)
         [--elf build/native/ac3native.elf]
         [--name KEY=NAME ...]         menu name for a patch set (KEY as printed)
@@ -381,6 +382,7 @@ def main():
     ap.add_argument('--patches', nargs='*', default=[])
     ap.add_argument('--appendisc', help='the AppenDisc: its .cue, the folder with its tracks, or all of it in one .bin')
     ap.add_argument('--ac2', help='the American Ace Combat 2 (SLUS-00404), .cue or .bin: its aircraft join the Mission Simulator and the Mission Builder')
+    ap.add_argument('--emblems', help='a folder with PNG pictures for the aces, named like "PIXY WING.png" (WING, FIN or NOSE; docs/ACES.md)')
     ap.add_argument('--music')
     ap.add_argument('--elf')
     ap.add_argument('--name', action='append', default=[], help='KEY=NAME for a patch set')
@@ -529,6 +531,12 @@ def main():
             ac2.add_to_file(os.path.join(a.out, 'UNITS.BIN'), a.ac2, log=print)
             from ac3lib import planes
             planes.build(a.ac2, exe, os.path.join(a.out, 'PLANES.BIN'), log=print)
+        if a.emblems:
+            from ac3lib import emblems
+            try:
+                emblems.build(a.emblems, os.path.join(a.out, 'EMBLEMS.BIN'), log=print)
+            except (OSError, ValueError) as e:      # (no reason to lose all the rest for)
+                print(f'the emblems are left out: {e}')
         # the game
         if a.elf:
             shutil.copyfile(a.elf, os.path.join(a.out, 'ac3ext.elf'))

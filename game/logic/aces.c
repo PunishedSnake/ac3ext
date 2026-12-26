@@ -27,82 +27,193 @@
 enum { FT_500 = 773, FT_1000 = 1547 };  /* world units, by what the HUD says */
 enum { E_HP = 78, TARGET = 0x100, TICKS = 30, FAR = 12000 };
 
-#define __ NO_PAINT
-/* the colours: base, second, third, under, band, nose, tips, fins, spine, left, right */
-#define PLAIN(...)       { PATTERN_NONE, 0, { __VA_ARGS__ } }
-#define CAMO(size, ...)  { PATTERN_CAMOUFLAGE, size, { __VA_ARGS__ } }
-#define LINES(size, ...) { PATTERN_STRIPES, size, { __VA_ARGS__ } }
-#define CHECK(size, ...) { PATTERN_CHECKED, size, { __VA_ARGS__ } }
-#define REAR(size, ...)  { PATTERN_REAR, size, { __VA_ARGS__ } }
-#define HALVES(...)      { PATTERN_HALF, 0, { __VA_ARGS__ } }
-
+/* The paint: docs/ACES.md, "The paint". What is behind each of ours is a real one, which the line above it names. */
 static const Ace k_ace[] = {
     /* ours */
-    { "DIALTONE",   NULL,  1, 18, 1, 0, WHEN_KILLS, 3, 90,  PLAIN(0xEEE, __, __, __, 0x25D, __, __, 0x25D, __, __, __) },
-    { "MOTHBALL",   NULL,  2, 19, 1, 0, WHEN_LOW, 15, 0,    CAMO(20, 0x998, 0x776, 0xBBA, __, __, __, 0x665, __, __, __, __) },
-    { "CRASHDIET",  NULL,  3, 18, 1, 0, WHEN_TIME, 120, 0,  PLAIN(0xF71, __, __, 0x222, __, __, __, 0x222, __, __, __) },
-    { "LANTERN",    NULL,  4, 21, 1, 0, WHEN_OTHERS, 3, 0,  PLAIN(0x275, __, __, __, __, 0xFC1, __, 0x163, __, __, __) },
-    { "GREENHORN",  NULL,  5,  2, 1, 0, WHEN_CLEAN, 3, 0,   CAMO(40, 0x9B5, 0x8A4, 0xBC8, __, __, __, __, 0xCA6, __, __, __) },
-    { "CANDLE",     NULL,  6,  5, 1, 0, WHEN_LOW, 20, 0,    PLAIN(0x222, __, __, __, __, 0x911, __, __, __, __, __) },
-    { "NIGHTBUS",   NULL,  7,  1, 1, 0, WHEN_GUN, 1, 0,     PLAIN(0x136, __, __, __, 0xFE8, __, __, __, 0xFE8, __, __) },
-    { "HAZMAT",     NULL,  8, 19, 1, 0, WHEN_SAVE, 4, 6,    LINES(24, 0xFC1, 0x222, __, __, __, __, __, __, __, __, __) },
-    { "FERRYMAN",   NULL,  9,  4, 2, 0, WHEN_GUN, 1, 0,     PLAIN(0x667, __, __, __, 0xEEE, __, __, __, __, __, __) },
-    { "SNOWBLIND",  NULL, 10, 20, 2, 0, WHEN_TIME, 90, 0,   CAMO(50, 0xFFF, 0xDEE, 0xEEF, __, __, __, __, __, __, __, __) },
-    { "PADLOCK",    NULL, 11,  7, 2, 0, WHEN_OTHERS, 3, 0,  PLAIN(0x889, __, __, __, __, __, __, 0xB83, __, __, __) },
-    { "STOWAWAY",   NULL, 12,  3, 2, 0, WHEN_LOW, 15, 0,    CAMO(60, 0xDB8, 0xB95, __, 0xEDB, __, __, __, __, __, __, __) },
-    { "CHECKSUM",   NULL, 13, 18, 2, 0, WHEN_LOW, 10, 0,    CHECK(20, 0x3A4, 0x283, __, __, __, __, 0x111, __, __, __, __) },
-    { "EN PASSANT", NULL, 14, 10, 2, 0, WHEN_KILLS, 3, 60,  CHECK(26, 0xEED, 0x322, __, __, __, 0x322, __, __, __, __, __) },
-    { "BYSTANDER",  NULL, 15, 22, 2, 0, WHEN_OTHERS, 4, 0,  REAR(130, 0xDDD, 0xD21, __, __, __, __, 0xD21, 0xD21, __, __, __) },
-    { "BLACK ICE",  NULL, 16, 17, 2, 0, WHEN_CLEAN, 4, 0,   PLAIN(0x223, __, __, __, __, 0xCEF, 0xCEF, 0xCEF, __, __, __) },
-    { "REMORA",     NULL, 17, 23, 2, 0, WHEN_LOW, 15, 0,    PLAIN(0x259, __, __, 0xEEE, __, __, __, __, __, __, __) },
-    { "CURFEW",     NULL, 18, 16, 3, 0, WHEN_GUN, 1, 0,     LINES(12, 0x114, 0x115, __, __, 0xEC5, __, __, __, 0xEC5, __, __) },
-    { "OVERDRAFT",  NULL, 20, 20, 1, 0, WHEN_TIME, 120, 0,  LINES(16, 0xEEE, 0xD33, __, __, __, __, __, 0xD33, __, __, __) },
-    { "TIDEMARK",   NULL, 21, 21, 1, 0, WHEN_TIME, 120, 0,  PLAIN(0x4AD, __, __, 0x147, __, __, __, 0x147, __, __, __) },
-    { "APERTURE",   NULL, 22,  9, 2, 0, WHEN_HIGH, 25, 0,   PLAIN(0x222, __, __, __, __, 0xEEE, __, __, __, __, __) },
-    { "THIRDWHEEL", NULL, 23, 15, 1, 0, WHEN_WINGS, 1, 0,   PLAIN(0xB62, __, __, 0x631, __, __, 0xD95, 0xD95, __, __, __) },
-    { "WITNESS",    NULL, 24, 12, 2, 0, WHEN_SAVE, 3, 4,    PLAIN(0xFFF, __, __, __, __, __, __, __, __, __, __) },
-    { "THIN AIR",   NULL, 25, 23, 2, 0, WHEN_KILLS, 3, 60,  PLAIN(0xADF, __, __, 0xDEF, __, __, __, __, __, __, __) },
-    { "DOORBELL",   NULL, 26, 18, 2, 0, WHEN_KILLS, 3, 60,  PLAIN(0xCA3, __, __, __, __, 0xD11, __, __, __, __, __) },
-    { "PATENT",     NULL, 27, 22, 2, 0, WHEN_LOW, 15, 0,    LINES(10, 0x149, 0x25B, __, __, __, 0xEEF, 0xEEF, 0xEEF, __, __, __) },
-    { "CANARY",     NULL, 28, 20, 2, 0, WHEN_KILLS, 3, 90,  PLAIN(0xFD2, __, __, __, __, __, __, 0xF91, __, __, __) },
-    { "COINTOSS",   NULL, 29, 21, 2, 0, WHEN_GUN, 1, 0,     PLAIN(0x998, __, __, __, __, __, __, __, __, 0xEB3, 0xDDE) },
-    { "GALLOWS",    NULL, 30, 23, 2, 0, WHEN_OTHERS, 4, 0,  LINES(14, 0x322, 0xB96, __, __, __, __, __, __, __, __, __) },
-    { "ANTIVENOM",  NULL, 31,  6, 3, 0, WHEN_CLEAN, 4, 0,   CHECK(10, 0x4A3, 0x272, __, 0xCD8, __, __, __, __, __, __, __) },
-    { "EPITAPH",    NULL, 33, 17, 3, 0, WHEN_SAVE, 4, 6,    CAMO(24, 0xA9A, 0x878, 0xBBB, __, __, __, __, 0x656, __, __, __) },
-    { "PIGEON",     NULL, 34, 25, 3, 0, WHEN_KILLS, 4, 60,  PLAIN(0x89A, __, __, 0xBBC, __, __, 0x334, __, 0x485, __, __) },
-    { "BYPASS",     NULL, 35, 19, 2, 0, WHEN_LOW, 20, 0,    LINES(30, 0x444, 0xEEE, __, __, __, __, 0xFC1, __, __, __, __) },
-    { "FIRESALE",   NULL, 36, 20, 2, 0, WHEN_TIME, 120, 0,  PLAIN(0xE22, __, __, 0xFE3, __, __, __, 0xFE3, __, __, __) },
-    { "NOTARY",     NULL, 37, 10, 3, 0, WHEN_OTHERS, 3, 0,  PLAIN(0xEDC, __, __, __, __, 0xA12, __, 0xA12, __, __, __) },
-    { "PARITY",     NULL, 38, 16, 3, 0, WHEN_CLEAN, 4, 0,   HALVES(0xEEE, 0x222, __, __, __, __, __, __, __, __, __) },
-    { "GHOSTBIT",   NULL, 39, 27, 3, 0, WHEN_HIGH, 20, 0,   LINES(8, 0x121, 0x3E5, __, __, __, __, __, __, __, __, __) },
-    { "METER",      NULL, 40,  4, 2, 0, WHEN_TIME, 120, 0,  PLAIN(0x998, __, __, __, 0xE31, __, 0xFC2, 0x4B4, __, __, __) },
-    { "HALO",       NULL, 41,  6, 2, 0, WHEN_WINGS, 1, 0,   PLAIN(0xEEE, __, __, __, 0xEC4, __, __, 0xEC4, __, __, __) },
-    { "SALVAGE",    NULL, 43,  7, 2, 0, WHEN_CLEAN, 3, 0,   CAMO(30, 0xA52, 0x742, 0x887, __, __, __, __, __, __, __, __) },
-    { "SNOOZE",     NULL, 44,  5, 2, 0, WHEN_LOW, 15, 0,    PLAIN(0x99B, __, __, __, 0x668, __, __, __, __, __, __) },
-    { "MIRAGE 2",   NULL, 45,  1, 2, 0, WHEN_KILLS, 3, 90,  CAMO(90, 0x757, 0x535, 0x879, __, __, __, __, __, __, __, __) },
-    { "ENCORE",     NULL, 46, 21, 3, 0, WHEN_OTHERS, 4, 0,  PLAIN(0x911, __, __, 0x511, __, 0xEC4, 0xEC4, __, __, __, __) },
-    { "TURING",     NULL, 48, 25, 3, 0, WHEN_GUN, 1, 0,     PLAIN(0xFFF, __, __, __, __, __, 0x222, __, 0x222, __, __) },
-    { "OHM",        NULL, 50, 20, 3, 0, WHEN_TIME, 120, 0,  PLAIN(0xCA7, __, __, __, 0xC22, 0x831, 0x92B, 0xEC2, __, __, __) },
-    { "MUTE",       NULL, 51, 18, 3, 0, WHEN_SAVE, 4, 5,    PLAIN(0x111, __, __, __, __, __, __, __, __, __, __) },
-    { "INTEREST",   NULL, 52,  6, 3, 0, WHEN_KILLS, 4, 90,  REAR(90, 0xEEE, 0x2A4, __, __, __, __, 0x2A4, 0x2A4, __, __, __) },
+    /* US Navy until the 1970s: light gull grey over white, coloured fin */
+    { "DIALTONE",   NULL, 1, 18, 1, 0, WHEN_KILLS, 3, 90,
+      { "all A9A797; under all F0F0EC; sides y0-40 all F0F0EC; fin all 24509A; x84-200 all 24509A; body sides num 24282C 101 24 52 5", "DIALTONE" } },
+    /* Ghost Grey in the desert storage at Tucson, sealed with white spraylat */
+    { "MOTHBALL",   NULL, 2, 19, 1, 0, WHEN_LOW, 15, 0,
+      { "all 8B979F; clouds A6B1B7 34 42 3; under all A6B1B7; top z6-44 clouds ECECE6 22 60 5; top z40-60 x0-24 clouds ECECE6 22 60 5", "MOTHBALL" } },
+    /* test aircraft: white with international orange */
+    { "CRASHDIET",  NULL, 3, 18, 1, 0, WHEN_TIME, 120, 0,
+      { "all ECECE8; z0-13 all E2541C; top x52-200 all E2541C; under x52-200 all E2541C; fin all E2541C; z88-200 all E2541C; body sides num 24282C 003 24 52 5", "CRASHDIET" } },
+    /* Swedish splinter ("Fields and Meadows") */
+    { "LANTERN",    NULL, 4, 21, 1, 0, WHEN_OTHERS, 3, 0,
+      { "all 5E7A3E; splinter 2F4632 17 0 28 4; splinter 1E2621 17 28 48 4; splinter A98C5C 17 48 70 4; under all 9AA4A6", "LANTERN" } },
+    /* as it leaves the works: primer, before any paint */
+    { "GREENHORN",  NULL, 5, 2, 1, 0, WHEN_CLEAN, 3, 0,
+      { "all 9A9C52; splinter AEB06C 20 0 30 2; splinter 828B60 20 30 44 2; under all 9A9C52; z0-12 all 3A3C3A; fin all B4B480; fin y84-200 all 8C5038", "GREENHORN" } },
+    /* the first F-117, 1981: three pastel shades */
+    { "CANDLE",     NULL, 6, 5, 1, 0, WHEN_LOW, 20, 0,
+      { "all BFB291; clouds 9DAA8C 32 36 3; clouds A08B6B 32 30 8; under all BFB291", "CANDLE" } },
+    /* Japanese F-2: two sea blues */
+    { "NIGHTBUS",   NULL, 7, 1, 1, 0, WHEN_GUN, 1, 0,
+      { "all 3E6389; clouds 27405E 36 46 4; under all 8C9CA6; z0-8 all 5A6166", "NIGHTBUS" } },
+    /* NATO Tiger Meet */
+    { "HAZMAT",     NULL, 8, 19, 1, 0, WHEN_SAVE, 4, 6,
+      { "all E6A81C; tiger 1C1B1A 15 42 3; under all E6A81C; under tiger 1C1B1A 15 42 3", "HAZMAT" } },
+    /* US Air Force F-15: Mod Eagle */
+    { "FERRYMAN",   NULL, 9, 4, 2, 0, WHEN_GUN, 1, 0,
+      { "all 8D979B; clouds 6A7478 40 45 6; under all 8D979B; under clouds 6A7478 40 45 6; body sides num 3C4246 209 19 21 5", "FERRYMAN" } },
+    /* RAF Harriers in Norway: white distemper over grey and green */
+    { "SNOWBLIND",  NULL, 10, 20, 2, 0, WHEN_TIME, 90, 0,
+      { "all E8EAEA; clouds 59636A 26 26 3; clouds 47543F 26 18 8; under all A8AEB0", "SNOWBLIND" } },
+    /* US Air Force F-16: Hill Grey */
+    { "PADLOCK",    NULL, 11, 7, 2, 0, WHEN_OTHERS, 3, 0,
+      { "all 7E858A; clouds 5A6369 60 46 4; under all A1ABB0; z0-9 all 8A9196; fin all 7E858A", "PADLOCK" } },
+    /* Israeli F-16 */
+    { "STOWAWAY",   NULL, 12, 3, 2, 0, WHEN_LOW, 15, 0,
+      { "all CBB283; clouds A37F56 34 34 5; clouds B0BC9A 34 30 2; under all A1ABB0; z0-11 all 8A8F90; body sides num 2A2622 957 24 50 5", "STOWAWAY" } },
+    /* Slovak MiG-29: digital */
+    { "CHECKSUM",   NULL, 13, 18, 2, 0, WHEN_LOW, 10, 0,
+      { "all A9B0B3; pixels 7C868C 24 46 3 8; pixels 555E64 24 24 7 8; under all B4BCC0", "CHECKSUM" } },
+    /* RAF interceptors in barley grey, a chequered fin */
+    { "EN PASSANT", NULL, 14, 10, 2, 0, WHEN_KILLS, 3, 60,
+      { "all A0AAAD; under all A9B2B4; fin all EDEDEA; fin check 1D1E20 4.2; z0-10 all 8A9396", "EN PASSANT" } },
+    /* US Air Force in Alaska: grey, with red to be found by */
+    { "BYSTANDER",  NULL, 15, 22, 2, 0, WHEN_OTHERS, 4, 0,
+      { "all AEB2B0; under all AEB2B0; top x60-200 all B42A22; under x60-200 all B42A22; fin all B42A22; z84-200 x0-30 all B42A22", "BYSTANDER" } },
+    /* the real Su-47: black, white nose and fin tips */
+    { "BLACK ICE",  NULL, 16, 17, 2, 0, WHEN_CLEAN, 4, 0,
+      { "all 1F232B; under all 262A32; z0-9 all ECECEC; fin y80-200 all ECECEC", "BLACK ICE" } },
+    /* Royal Navy: dark sea grey over white */
+    { "REMORA",     NULL, 17, 23, 2, 0, WHEN_LOW, 15, 0,
+      { "all 47515A; under all ECEDEA; sides y0-52 all ECEDEA; body sides num ECEDEA 114 34 66 5", "REMORA" } },
+    /* German night fighters, 1943: light grey, mottled */
+    { "CURFEW",     NULL, 18, 16, 3, 0, WHEN_GUN, 1, 0,
+      { "all A3AFB4; clouds 6C6E78 9 38 4; clouds 5B6A5C 9 14 9; under all A3AFB4; fin all 6C6E78; z0-9 all A3AFB4", "CURFEW" } },
+    /* Polish MiG-29: two greys */
+    { "OVERDRAFT",  NULL, 20, 20, 1, 0, WHEN_TIME, 120, 0,
+      { "all A9B0B2; clouds 7B868C 38 44 6; under all A9B0B2; z0-8 all 8D969A; fin y78-200 all B02028", "OVERDRAFT" } },
+    /* Su-27: three blues */
+    { "TIDEMARK",   NULL, 21, 21, 1, 0, WHEN_TIME, 120, 0,
+      { "all 8FB0C4; clouds 6B8DA6 34 40 4; clouds 4F6B80 34 22 9; under all A9C4D2; z0-7 all E4E6E2", "TIDEMARK" } },
+    /* SR-71: black, red lines round what must not be trodden on */
+    { "APERTURE",   NULL, 22, 9, 2, 0, WHEN_HIGH, 25, 0,
+      { "all 1C1E24; under all 1C1E24; top z40-101 rim 9C1C22 26 33; body sides num 9C1C22 972 30 50 5", "APERTURE" } },
+    /* US aggressors: Flogger */
+    { "THIRDWHEEL", NULL, 23, 15, 1, 0, WHEN_WINGS, 1, 0,
+      { "all C0A070; clouds 6B5136 30 36 5; clouds 4E5D3C 30 28 2; under all A9B4B8", "THIRDWHEEL" } },
+    /* NASA chase aircraft: white, a blue line */
+    { "WITNESS",    NULL, 24, 12, 2, 0, WHEN_SAVE, 3, 4,
+      { "all F0F0EE; under all E6E8E8; sides y34-40 all 1E4C9A; fin y78-200 all 1E4C9A; fin y74-78 all 9A9EA2", "WITNESS" } },
+    /* RAF photo reconnaissance: one blue all over */
+    { "THIN AIR",   NULL, 25, 23, 2, 0, WHEN_KILLS, 3, 60,
+      { "all 6F8FA6; under all 6F8FA6; body sides num D4D8DA 542 34 60 5", "THIN AIR" } },
+    /* RAF Tornados in the Gulf, 1991: desert pink */
+    { "DOORBELL",   NULL, 26, 18, 2, 0, WHEN_KILLS, 3, 60,
+      { "all CDA287; under all CDA287; fin all C49A80; body sides num 26262A 060 24 52 5", "DOORBELL" } },
+    /* Su-57: pixels */
+    { "PATENT",     NULL, 27, 22, 2, 0, WHEN_LOW, 15, 0,
+      { "all B4BFC4; pixels 6C7B85 40 52 5 9; pixels 46525B 34 26 8 9; under all A8C0CE; z0-8 all E6E8E6", "PATENT" } },
+    /* RAF trainer yellow, black before the pilot */
+    { "CANARY",     NULL, 28, 20, 2, 0, WHEN_KILLS, 3, 90,
+      { "all E8B41E; under all E8B41E; top z8-34 x0-16 all 1E1E20; top x52-62 all 1E1E20; under x52-62 all 1E1E20; body sides num 1E1E20 028 26 44 5", "CANARY" } },
+    /* bare metal with the stripes of June 1944 */
+    { "COINTOSS",   NULL, 29, 21, 2, 0, WHEN_GUN, 1, 0,
+      { "all AEB4B8; clouds A2A8AD 30 40 3; under all AEB4B8; top x54-84 all F0F0EE; top x60-66 all 1C1C1E; top x72-78 all 1C1C1E; under x54-84 all F0F0EE; "
+        "under x60-66 all 1C1C1E; under x72-78 all 1C1C1E; fin all AEB4B8", "COINTOSS" } },
+    /* US Air Force, 1980s: European One */
+    { "GALLOWS",    NULL, 30, 23, 2, 0, WHEN_OTHERS, 4, 0,
+      { "all 4B5A3E; clouds 35463B 34 36 4; clouds 4A4F50 34 32 9; under all 4A4F50; under clouds 35463B 34 40 4", "GALLOWS" } },
+    /* US aggressors: Snake */
+    { "ANTIVENOM",  NULL, 31, 6, 3, 0, WHEN_CLEAN, 4, 0,
+      { "all C9B48A; clouds 6E5D42 30 34 7; clouds 7C8F4A 30 30 3; under all A9B4B8", "ANTIVENOM" } },
+    /* Su-35 prototype 701: greys and white, torn */
+    { "EPITAPH",    NULL, 33, 17, 3, 0, WHEN_SAVE, 4, 6,
+      { "all C9CDCE; splinter 7F878B 15 0 26 6; splinter 555C60 15 26 42 6; splinter E9EAEA 15 42 60 6; under all B4BCC0; z0-8 all E9EAEA", "EPITAPH" } },
+    /* US Navy: tactical greys */
+    { "PIGEON",     NULL, 34, 25, 3, 0, WHEN_KILLS, 4, 60,
+      { "all 7C8A92; clouds 6A7A84 40 40 4; under all A6B1B7; top x80-200 all 8B979F", "PIGEON" } },
+    /* US Navy F-4, 1977: Keith Ferris's splinter */
+    { "BYPASS",     NULL, 35, 19, 2, 0, WHEN_LOW, 20, 0,
+      { "all A3A49C; splinter 737F88 16 0 28 3; splinter 4A565F 16 28 50 3; splinter C6CACB 16 50 66 3; under all A3A49C; under splinter 737F88 16 0 40 3", "BYPASS" } },
+    /* US Air Force over Vietnam */
+    { "FIRESALE",   NULL, 36, 20, 2, 0, WHEN_TIME, 120, 0,
+      { "all 98775A; clouds 57663F 32 40 4; clouds 3B4A36 32 28 9; under all C6C7BE", "FIRESALE" } },
+    /* RAF: barley grey, red fin and spine */
+    { "NOTARY",     NULL, 37, 10, 3, 0, WHEN_OTHERS, 3, 0,
+      { "all A0AAAD; under all A9B2B4; fin all B01822; top z26-101 x0-9 all B01822; z0-10 all 8A9396; fin y88-200 all EDEDEA", "NOTARY" } },
+    /* Ukrainian Su-27: grey pixels */
+    { "PARITY",     NULL, 38, 16, 3, 0, WHEN_CLEAN, 4, 0,
+      { "all A7ABA6; pixels 7D8486 26 44 5 8; pixels 535A5C 26 26 8 8; under all B9C0C2; z0-9 all E2E4E0; body sides num 2C58A8 058 19 27 7", "PARITY" } },
+    /* US Air Force: two ghost greys */
+    { "GHOSTBIT",   NULL, 39, 27, 3, 0, WHEN_HIGH, 20, 0,
+      { "all 8B979F; clouds A6B1B7 40 45 3; under all A6B1B7; body sides num 5A6369 054 30 56 5", "GHOSTBIT" } },
+    /* Japanese aggressor F-15: bold patches over grey */
+    { "METER",      NULL, 40, 4, 2, 0, WHEN_TIME, 120, 0,
+      { "all 9AA5AB; splinter 2F4C38 30 0 30 8; splinter 1F2224 30 30 52 8; under all 9AA5AB; body sides num ECECEC 095 19 21 5", "METER" } },
+    /* the first F-15s, 1973: air superiority blue */
+    { "HALO",       NULL, 41, 6, 2, 0, WHEN_WINGS, 1, 0,
+      { "all 7FA3BC; clouds 91B3C9 40 46 4; under all 91B3C9", "HALO" } },
+    /* Iranian F-14: "Asia Minor" */
+    { "SALVAGE",    NULL, 43, 7, 2, 0, WHEN_CLEAN, 3, 0,
+      { "all BE9A5E; clouds 7C5638 34 34 4; clouds 3B4A36 34 28 9; under all C6C7BE", "SALVAGE" } },
+    /* the "Gray Dragon" F-117, 2004: two greys */
+    { "SNOOZE",     NULL, 44, 5, 2, 0, WHEN_LOW, 15, 0,
+      { "all 8B979F; clouds 6E7A82 44 48 6; under all 8B979F", "SNOOZE" } },
+    /* French Mirage 2000: two blue greys */
+    { "MIRAGE 2",   NULL, 45, 1, 2, 0, WHEN_KILLS, 3, 90,
+      { "all 7E9DB2; clouds 4A6076 44 46 7; under all 9DB4C2; z0-9 all 24282C", "MIRAGE 2" } },
+    /* Italian display team: blue, the flag under the wings */
+    { "ENCORE",     NULL, 46, 21, 3, 0, WHEN_OTHERS, 4, 0,
+      { "all 1E3F8A; under all 1E3F8A; under x30-52 all 1E8A4A; under x52-74 all F0F0EE; under x74-200 all C81E22; fin y80-200 all F0F0EE", "ENCORE" } },
+    /* RAF V-bombers: anti-flash white */
+    { "TURING",     NULL, 48, 25, 3, 0, WHEN_GUN, 1, 0,
+      { "all F2F3F1; under all F2F3F1; top x84-200 all E4E8EA", "TURING" } },
+    /* target tugs: silver over black and yellow */
+    { "OHM",        NULL, 50, 20, 3, 0, WHEN_TIME, 120, 0,
+      { "all B4B9BC; under all E8B41E; under stripe 1C1C1E 13 50 45; sides y0-46 all E8B41E; sides y0-46 stripe 1C1C1E 13 50 45; fin all E8B41E", "OHM" } },
+    /* RAF trainers today: black all over */
+    { "MUTE",       NULL, 51, 18, 3, 0, WHEN_SAVE, 4, 5,
+      { "all 1A1B1E; under all 1A1B1E", "MUTE" } },
+    /* RAF until the 1990s: dark green and dark sea grey */
+    { "INTEREST",   NULL, 52, 6, 3, 0, WHEN_KILLS, 4, 90,
+      { "all 5C666D; clouds 3F4B38 38 48 5; under all 8D989C; z0-8 all 24282C", "INTEREST" } },
     /* guests */
-    { "CIPHER",     "ZERO",  5,  4, 3, 0, WHEN_CLEAN, 5, 0,  PLAIN(0xAAB, __, __, __, __, __, 0x25B, 0x25B, __, __, __) },
-    { "GRABACR 1",  "5",     9, 17, 3, 1, WHEN_GUN, 2, 0,    CAMO(80, 0x445, 0x223, 0x657, __, __, __, __, __, __, __, __) },
-    { "ZOE",        "2",    14,  4, 3, 0, WHEN_TIME, 90, 0,  PLAIN(0xD11, __, __, __, __, __, __, 0x811, __, __, __) },
-    { "PIXY",       "ZERO", 16,  4, 3, 0, WHEN_KILLS, 4, 60, PLAIN(0xAAB, __, __, __, __, __, __, __, __, __, 0xD11) },
-    { "SOL 1",      "7",    17, 16, 3, 0, WHEN_GUN, 2, 0,    PLAIN(0x445, __, __, 0xDDD, __, __, 0xF81, 0xF81, __, __, __) },
-    { "YELLOW 13",  "04",   21, 16, 3, 1, WHEN_KILLS, 4, 90, CAMO(90, 0x9AB, 0x887, 0xBCC, 0xEB2, __, 0xEEE, 0xEB2, 0xEB2, __, __, __) },
-    { "MOBIUS 1",   "04",   27,  6, 3, 0, WHEN_CLEAN, 5, 0,  CAMO(90, 0x9BD, 0x7AC, __, __, __, __, 0x36C, 0x47C, __, __, __) },
-    { "OFNIR 1",    "5",    28, 16, 3, 1, WHEN_SAVE, 5, 5,   CAMO(70, 0xBCC, 0x9AB, 0xDDD, __, __, __, __, __, __, __, __) },
-    { "PASTERNAK",  "6",    33,  8, 3, 0, WHEN_OTHERS, 4, 0, REAR(120, 0x222, 0xA11, __, __, __, __, 0xA11, 0x222, 0xA11, __, __) },
-    { "HUGIN",      "7",    34, 25, 3, 0, WHEN_TIME, 60, 0,  PLAIN(0x334, __, __, 0x223, __, __, 0xE71, __, __, __, __) },
-    { "ARES",       "8",    35, 17, 3, 1, WHEN_SAVE, 5, 6,   PLAIN(0x222, __, __, __, 0xE71, 0xA11, __, 0xA11, __, __, __) },
-    { "SELENE",     "8",    36, 26, 3, 0, WHEN_HIGH, 30, 0,  PLAIN(0x222, __, __, __, 0xE71, __, 0xA11, __, 0xA11, __, __) },
-    { "SOL 2",      "7",    38, 16, 3, 1, WHEN_TIME, 90, 0,  PLAIN(0x445, __, __, 0x8BD, __, __, __, __, __, __, __) },
-    { "TRIGGER",    "7",    46,  6, 3, 0, WHEN_KILLS, 5, 90, CAMO(100, 0x99A, 0x778, __, __, __, __, __, 0xEEE, __, __, __) },
-    { "RAZGRIZ 1",  "5",    52,  4, 3, 3, WHEN_CLEAN, 5, 0,  PLAIN(0x223, __, __, __, __, __, 0x911, __, __, __, __) },
+    { "CIPHER",     "ZERO", 5, 4, 3, 0, WHEN_CLEAN, 5, 0,
+      { "all ABAFAC; clouds 8B9292 42 42 5; under all B9BEBC; z0-9 all 979D9C; top z56-86 x42-200 all 2B3350; under z56-86 x42-200 all 2B3350; fin all 2B3350; "
+        "top z86-101 x34-200 all 2B3350; body sides num 26282A 032 19 21 5; fin sides num C8CCCC 032 90 50 5", "CIPHER" } },
+    { "GRABACR 1",  "5", 9, 17, 3, 1, WHEN_GUN, 2, 0,
+      { "all 34393E; clouds 1C1F23 34 40 8; clouds 4B4A44 26 26 12; under all 3E4246; z0-8 all 1C1F23", "GRABACR 1" } },
+    { "ZOE",        "2", 14, 4, 3, 0, WHEN_TIME, 90, 0,
+      { "all B0171C; under all 9C1418; z0-9 all 7E1014", "ZOE" } },
+    { "PIXY",       "ZERO", 16, 4, 3, 0, WHEN_KILLS, 4, 60,
+      { "all B9C0C2; clouds 8F989C 42 42 5; under all C2C8C8; z0-9 all A4ACAE; top z56-86 x47-200 starboard all A3182A; "
+        "under z56-86 x47-200 starboard all A3182A; body sides num 26282A 011 19 21 5; fin sides num 26282A 011 90 50 5", "PIXY" } },
+    { "SOL 1",      "7", 17, 16, 3, 0, WHEN_GUN, 2, 0,
+      { "all 40434D; under all DADDDD; sides body y0-34 all DADDDD; z0-10 all 30333B; x72-80 z58-90 all E6E8E8; x80-200 z58-90 all D9701F; "
+        "fin y80-200 all D9701F", "SOL 1" } },
+    { "YELLOW 13",  "04", 21, 16, 3, 1, WHEN_KILLS, 4, 90,
+      { "all A5A39A; splinter 7B7E80 17 0 34 4; splinter 5F6365 17 34 50 4; under all A9B2B6; z0-11 all 5B6166; x78-200 z58-90 all C4A540; "
+        "fin y84-200 all C4A540; x0-9 z93-200 all C4A540; body sides num E3CF62 013 16.5 30 5", "YELLOW 13" } },
+    { "MOBIUS 1",   "04", 27, 6, 3, 0, WHEN_CLEAN, 5, 0,
+      { "all D6DAD8; clouds B7BEBE 30 34 4; under all 66757C; sides body y0-36 all 66757C; top rim B0B8BA 0 14; fin all C4CACA; fin z92-200 all 9AA4A8; "
+        "fin sides num 2C3238 118 82 52 5", "MOBIUS 1" } },
+    { "OFNIR 1",    "5", 28, 16, 3, 1, WHEN_SAVE, 5, 5,
+      { "all C3C8C6; clouds 8E9AA0 34 45 6; under all D0D4D2; z0-10 all E4E6E4", "OFNIR 1" } },
+    { "PASTERNAK",  "6", 33, 8, 3, 0, WHEN_OTHERS, 4, 0,
+      { "all 87382F; clouds 2B1F20 26 46 7; clouds 602C28 18 22 3; z0-26 all 1B1C20; under all 3A2022; under clouds 1B1C20 26 50 7; "
+        "x44-200 z54-88 edge B4B9BE 0 22; body sides num CBD36A 009 21 54 5", "PASTERNAK" } },
+    { "HUGIN",      "7", 34, 27, 3, 0, WHEN_TIME, 60, 0,
+      { "all 6E6866; splinter 5B5755 15 0 34 6; under all 3A3838; top z14-46 x11-15 all E8ECEC; top z60-61.5 x15-62 all E8ECEC; "
+        "top z60-84 x62-65.5 all E8ECEC; fin y70-200 all 524E4E", "HUGIN" } },
+    { "ARES",       "8", 35, 6, 3, 1, WHEN_SAVE, 5, 6,
+      { "all 1D2026; top z13-52 x0-34 rim D8861E 14 27; top z12-13.5 x0-20 all D8861E; top z36-101 x34-96 edge D8861E 34 48; "
+        "under z36-101 x34-96 edge D8861E 34 48; top x44-46 z58-74 all 7E1620; top x60-62 z64-76 all 7E1620; top x44-62 z73-74.2 all 7E1620; "
+        "fin sides edge D8861E 24 38; top num E4E6E8 022 34 14 5", "ARES" } },
+    { "SELENE",     "8", 36, 26, 3, 0, WHEN_HIGH, 30, 0,
+      { "all E6E9EB; top edge 5C646C 0 34; top x88-200 all 5C646C; under all D4D9DC; under edge 5C646C 0 26; top num 24282C 011 19 0 7", "SELENE" } },
+    { "SOL 2",      "7", 38, 16, 3, 1, WHEN_TIME, 90, 0,
+      { "all 40434D; under all 9CC3DA; sides body y0-34 all 9CC3DA; z0-10 all 30333B", "SOL 2" } },
+    { "TRIGGER",    "7", 46, 6, 3, 0, WHEN_KILLS, 5, 90,
+      { "all 9AA5AB; clouds 7A858B 36 42 9; clouds 6A7378 26 18 2; under all A9B3B8; top rim B9C1C4 0 13; fin all 7A858B; "
+        "fin sides cuts F2F4F4 82 56 3 11 3.0 1.0", "TRIGGER" } },
+    { "RAZGRIZ 1",  "5", 52, 4, 3, 3, WHEN_CLEAN, 5, 0,
+      { "all 212429; under all 26292E; z0-9 all 17191D; fin y86-200 all A81820; body sides num 7C828A 016 19 21 5; fin sides num 7C828A 016 90 50 5", "RAZGRIZ 1" } },
 };
-#undef __
 _Static_assert(AC3_COUNT(k_ace) <= 64, "two words of the file");
 static u32 s_beaten[2];
 

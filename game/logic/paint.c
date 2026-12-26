@@ -1,31 +1,384 @@
 /*
- * logic/paint.c - an aircraft of the player's disc in other colours: the aces'
+ * logic/paint.c - an aircraft of the player's disc in another paint: the aces'
  * (aces.c, docs/ACES.md).
  *
- * Nothing of a texture is drawn anew. An aircraft of the game is some 250
- * polygons, each with a piece of a texture, one of up to eight palettes, and a
- * colour at each corner that the texture is multiplied by: the light, which the
- * game's artists have put there. So
+ * The game's aircraft have 128 x 128 texels each, and both wings share theirs:
+ * nothing can be painted on one of them alone. So the aircraft gets a texture of
+ * its own, four times as large, made when it is read:
  *
- *   the palettes lose their colour and keep their light and dark: the lines of
- *   the panels, the glass, the soot at the engines;
- *   the polygons get it: what a polygon is part of is told from where it lies
- *   and which way it looks, and its corners are multiplied by that part's
- *   colour.
+ *   six pictures of it are taken, from above, below, both sides, ahead and
+ *   behind, and laid out on one page as large as they fit;
+ *   each polygon goes to the picture that sees it best;
+ *   what a texel of a picture shows is a point on the aircraft: the layers of
+ *   the paint say what colour is there, and because they are asked in space
+ *   and not on the page, a pattern goes on from the wing to the side;
+ *   the disc's own texture says how dark: the lines of its panels stay. Glass,
+ *   the engines and what glows in them are the disc's too.
  *
- * It costs nothing in the flight, and a wing can have another colour than the
- * other one, which share their texels.
+ * A picture has a palette of 16: each colour of the paint, and a darker one for lines.
  */
 #include "logic/paint.h"
 
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 typedef struct { float x, y, z; } P3;
-enum { TRIANGLE = 32, QUAD = 36, POINTS = 256 };
+enum { TRIANGLE = 32, QUAD = 36, POINTS = 256, SIDE = 256, PAD = 2 };
+enum { TOP, UNDER, LEFT, RIGHT, AHEAD, BEHIND, VIEWS };
 
 static u32 word(const u8 *at) { u32 v; memcpy(&v, at, 4); return v; }
 static s16 half(const u8 *at) { s16 v; memcpy(&v, at, 2); return v; }
+static float least(float a, float b) { return a < b ? a : b; }
+static float most(float a, float b) { return a > b ? a : b; }
+
+/* ---- what the palettes of the disc's textures are for, an aircraft each ---- */
+
+typedef struct { u8 glass, metal, glows, fin, camouflaged; } Parts;     /* a bit a palette; the last: its texture has patches, that are no lines */
+static Parts parts_of(u32 type)
+{
+    static const Parts k_parts[28] = {
+        [1]  = { 1 << 1, 1 << 5 | 1 << 4, 1 << 6, 1 << 3 }, [2]  = { 1 << 3, 1 << 6 | 1 << 4, 1 << 5, 1 << 2 },
+        [3]  = { 1 << 3, 1 << 5 | 1 << 1, 1 << 6, 1 << 4 }, [4]  = { 1 << 4, 1 << 7 | 1 << 5, 1 << 6, 1 << 1 },
+        [5]  = { 1 << 5, 1 << 2, 1 << 4, 1 << 3, 1 },         [6]  = { 1 << 4, 1 << 5 | 1 << 3, 1 << 6, 1 << 1 },
+        [7]  = { 0, 1 << 2, 1 << 4, 1 << 3, 1 },              [8]  = { 0, 1 << 2 | 1 << 3, 1 << 4, 0, 1 },
+        [9]  = { 0, 1 << 3 | 1 << 2, 1 << 5, 1 << 4 },      [10] = { 1 << 3, 1 << 4 | 1 << 2, 1 << 6, 1 << 5 },
+        [12] = { 1 << 1, 1 << 5 | 1 << 4, 1 << 6, 1 << 3 }, [15] = { 1 << 2, 1 << 5, 1 << 4, 0 },
+        [16] = { 1 << 3, 1 << 4, 1 << 5, 1 << 2 },          [17] = { 1 << 2, 1 << 5 | 1 << 4, 1 << 6, 1 << 3 },
+        [18] = { 0, 1 << 3, 1 << 4, 1 << 2, 1 },              [19] = { 1 << 2, 1 << 5, 1 << 4, 0 },
+        [20] = { 0, 1 << 5, 1 << 4, 1 << 3 },               [21] = { 0, 1 << 4, 1 << 5, 1 << 2 },
+        [22] = { 0, 1 << 4, 1 << 5, 1 << 2 },               [23] = { 1 << 3, 0, 1 << 4 | 1 << 5, 0 },
+        [25] = { 1 << 5, 1 << 4, 1 << 6, 0 },               [26] = { 1 << 5 | 1 << 6, 0, 1 << 4, 0 },
+        [27] = { 0, 1 << 3 | 1 << 2, 1 << 5, 1 << 4 },
+    };
+    return type < 28 ? k_parts[type] : (Parts){ 0, 0, 0, 0, 0 };
+}
+enum { PAINTED = 1, FIN, KEPT, GLASS };         /* what a texel is on (0: nothing); of the last two the disc has the colours */
+
+/* ---- the layers ---- */
+
+enum { SHAPES = 12, LAYERS = 24, NUMBERS = 6, WAVES = 13, FAMILIES = 3 };
+enum { ALL, CLOUDS, TIGER, PIXELS, SPLINTER, STRIPE, RIM, EDGE, NUM, CUTS, MARK, CHECK };
+enum { ON_FIN = 1, OFF_FIN = 2, PORT = 4, STARBOARD = 8 };
+typedef struct {
+    u8  shape, views, on, colour;               /* colour: its place in the list */
+    float along[2], span[2], high[2];           /* only there: parts of its length, its half span, its height from below */
+    float n[NUMBERS];
+    char text[8];
+    const Emblem *mark; u8 marks[EMBLEM_COLOURS];
+    struct { float x, y, z, by, turn; } wave[WAVES];
+    float over;                                 /* the waves' sum has to be */
+} Layer;
+typedef struct { Layer layer[LAYERS]; u32 layers, colours; u32 colour[32]; } Job;
+
+static u32 next(u32 *seed) { *seed = *seed * 1664525u + 1013904223u; return *seed >> 8; }
+static float part(u32 *seed) { return (float)(next(seed) & 0xFFFFu) / 65536.0f; }
+static u8 colour_of(Job *job, u32 rgb)
+{
+    for (u32 k = 0; k < job->colours; ++k) if (job->colour[k] == rgb) return (u8)k;
+    if (job->colours == 32) return 0;
+    job->colour[job->colours] = rgb;
+    return (u8)job->colours++;
+}
+/* a sum of waves of about one length in all directions is cloudy: above a height
+ * lie patches, as large as the waves are long. All of them along the aircraft: a tiger. */
+static void waves(Layer *l)
+{
+    const float size = most(l->n[0], 1) / 100, cover = least(99, most(1, l->n[1])) / 100;
+    u32 seed = 977u * (u32)(l->n[2] + 1) + 31;
+    float all = 0;
+    for (u32 k = 0; k < 8; ++k) next(&seed);
+    for (u32 k = 0; k < WAVES; ++k) {
+        const bool fine = k >= 8;
+        float x = part(&seed) * 2 - 1, y = part(&seed) * 2 - 1, z = part(&seed) * 2 - 1;
+        if (l->shape == TIGER) { x *= 0.42f; y *= 0.3f; z = z < 0 ? -1 : 1; }
+        const float far = sqrtf(x * x + y * y + z * z) + 1e-3f, by = 256 * (fine ? 2.1f + part(&seed) : 0.75f + 0.5f * part(&seed)) / size / far;
+        l->wave[k].x = x * by; l->wave[k].y = y * by; l->wave[k].z = z * by;
+        l->wave[k].by = fine ? 0.4f : 1; l->wave[k].turn = part(&seed) * 256;
+        all += l->wave[k].by * l->wave[k].by / 2;
+    }
+    /* the height that this part of a normal distribution is above */
+    const float p = cover < 0.5f ? cover : 1 - cover, t = sqrtf(-2 * logf(p));
+    const float h = t - (2.30753f + 0.27061f * t) / (1 + t * (0.99229f + 0.04481f * t));
+    l->over = (cover < 0.5f ? h : -h) * sqrtf(all);
+}
+static void families(Layer *l)
+{
+    const float size = most(l->n[0], 1) / 100;
+    u32 seed = 1303u * (u32)(l->n[3] + 1) + 7;
+    for (u32 k = 0; k < 8; ++k) next(&seed);
+    const float first = part(&seed) * 3.1416f;
+    for (u32 k = 0; k < FAMILIES; ++k) {
+        const float turn = first + (float)k * 1.0472f + (part(&seed) - 0.5f) * 0.7f, by = 1 / (size * (0.7f + 0.8f * part(&seed)));
+        l->wave[k].x = cosf(turn) * by; l->wave[k].z = sinf(turn) * by; l->wave[k].y = (part(&seed) - 0.5f) * 1.6f * by;
+        l->wave[k].turn = part(&seed) * 16;
+    }
+}
+
+static bool is_word(const char *at, u32 n, const char *word_) { return strlen(word_) == n && !memcmp(at, word_, n); }
+static void read_layers(Job *job, const char *text)
+{
+    static const char *const k_shapes[SHAPES] = { "all", "clouds", "tiger", "pixels", "splinter", "stripe", "rim", "edge", "num", "cuts", "mark", "check" };
+    job->layers = job->colours = 0;
+    while (*text && job->layers < LAYERS) {
+        Layer *const l = &job->layer[job->layers];
+        memset(l, 0, sizeof *l);
+        l->along[0] = l->span[0] = l->high[0] = -1; l->along[1] = l->span[1] = l->high[1] = 2;
+        u32 numbers = 0;
+        bool shaped = false, coloured = false;
+        while (*text && *text != ';') {
+            while (*text == ' ') ++text;
+            const char *const at = text;
+            while (*text && *text != ' ' && *text != ';') ++text;
+            const u32 n = (u32)(text - at);
+            if (!n) continue;
+            if (!shaped) {
+                char *after;
+                float *const range = *at == 'z' ? l->along : *at == 'x' ? l->span : *at == 'y' ? l->high : NULL;
+                if (range && n > 2) { range[0] = strtof(at + 1, &after) / 100; range[1] = strtof(after + 1, &after) / 100; if (range[0] <= 0) range[0] = -1; continue; }
+                if (is_word(at, n, "top")) l->views |= 1 << TOP;
+                else if (is_word(at, n, "under")) l->views |= 1 << UNDER;
+                else if (is_word(at, n, "sides")) l->views |= 1 << LEFT | 1 << RIGHT;
+                else if (is_word(at, n, "ends")) l->views |= 1 << AHEAD | 1 << BEHIND;
+                else if (is_word(at, n, "fin")) l->on |= ON_FIN;
+                else if (is_word(at, n, "body")) l->on |= OFF_FIN;
+                else if (is_word(at, n, "port")) l->on |= PORT;
+                else if (is_word(at, n, "starboard")) l->on |= STARBOARD;
+                else for (u32 k = 0; k < SHAPES; ++k) if (is_word(at, n, k_shapes[k])) { l->shape = (u8)k; shaped = true; }
+            } else if (l->shape == MARK && !coloured) { l->mark = emblem(at, n); coloured = true; }
+            else if (!coloured) { l->colour = colour_of(job, (u32)strtoul(at, NULL, 16)); coloured = true; }
+            else if (l->shape == NUM && !l->text[0]) memcpy(l->text, at, n < 7 ? n : 7);
+            else if (numbers < NUMBERS) l->n[numbers++] = strtof(at, NULL);
+        }
+        if (*text) ++text;
+        if (!shaped || (l->shape == MARK && !l->mark)) continue;
+        if (!l->views) l->views = (1 << VIEWS) - 1;
+        if (l->shape == CLOUDS || l->shape == TIGER || l->shape == PIXELS) waves(l);
+        if (l->shape == SPLINTER) families(l);
+        if (l->mark) for (u32 k = 0; k < EMBLEM_COLOURS; ++k) l->marks[k] = colour_of(job, l->mark->colour[k]);
+        ++job->layers;
+    }
+}
+
+typedef struct {
+    P3 low, high;
+    float scale[VIEWS];
+    s16 x[VIEWS], y[VIEWS], wide[VIEWS], tall[VIEWS];   /* on the page, without the edge; wide: along a */
+    bool turned[VIEWS];
+    s32 out_wide[2], out_tall[2];                       /* the outlines seen from above and from the side: */
+    u8 *rim[2], *edge[2];                               /* how many texels to its nearest end, and to the end ahead */
+} Sheet;
+
+/* The player's own pictures for this one, over everything: on both wings where
+ * there is most room, on the fins above the middle, and on the nose's sides. */
+static void add_emblems(Job *job, const Sheet *s, const char *whose, P3 fin)
+{
+    static const char *const k_place[3] = { " WING", " FIN", " NOSE" };
+    const float length = s->high.z - s->low.z, tall = s->high.y - s->low.y;
+    for (u32 k = 0; whose && k < 3; ++k) {
+        char name[24];
+        const u32 n = (u32)strlen(whose);
+        if (n > 10) return;
+        memcpy(name, whose, n); strcpy(name + n, k_place[k]);
+        const Emblem *const is = emblem(name, (u32)strlen(name));
+        if (!is) continue;
+        float at[3] = { 0, 0, 0 };
+        if (!k) {                       /* the texel that is farthest from the wing's edges, some way out */
+            const s32 w = s->out_wide[0], h = s->out_tall[0], j = (s32)(0.2f * (float)h);
+            s32 best = w / 2;
+            for (s32 i = 0; i < w; ++i) if (s->rim[0][w * j + i] > s->rim[0][w * j + best]) best = i;
+            at[0] = ((float)best + 0.5f) / (float)w * 100; at[1] = 60;
+            at[2] = least(9, (float)s->rim[0][w * j + best] / 3 * 1.7f / s->scale[TOP] / length * 100);
+        } else if (k == 1) {
+            if (fin.x <= 0) continue;
+            at[0] = (s->high.z - fin.z) / length * 100; at[1] = ((s->high.y - fin.y) / tall + 0.13f) * 100; at[2] = 6.2f;
+        } else {
+            const s32 w = s->out_wide[1], h = s->out_tall[1], i = (s32)(0.27f * (float)w);
+            s32 up = 0, down = h - 1;
+            while (up < h - 1 && !s->rim[1][w * up + i]) ++up;
+            while (down > up && !s->rim[1][w * down + i]) --down;
+            at[0] = 27; at[1] = (1 - ((float)up * 0.35f + (float)down * 0.65f) / (float)h) * 100; at[2] = 3.6f;
+        }
+        for (u32 side = 0; side < (k ? 1u : 2u) && job->layers < LAYERS; ++side) {
+            Layer *const l = &job->layer[job->layers++];
+            memset(l, 0, sizeof *l);
+            l->along[0] = l->span[0] = l->high[0] = -1; l->along[1] = l->span[1] = l->high[1] = 2;
+            l->shape = MARK; l->mark = is;
+            l->views = k ? 1 << LEFT | 1 << RIGHT : 1 << TOP;
+            l->on = k == 1 ? ON_FIN : k ? OFF_FIN : 0;
+            l->n[0] = at[0]; l->n[1] = side ? -at[1] : at[1]; l->n[2] = at[2];
+            for (u32 c = 0; c < EMBLEM_COLOURS; ++c) l->marks[c] = colour_of(job, is->colour[c]);
+        }
+    }
+}
+
+/* digits of four by seven, a row to four bits */
+static const u32 k_digit[10] = { 0x6999996u, 0x2622227u, 0x691248Fu, 0x6912196u, 0x999F111u, 0xF8E1196u, 0x68E9996u, 0xF112244u, 0x6969996u, 0x6997116u };
+/* the same at three by five */
+static const u16 k_small[10] = { 0x7B6F, 0x2C97, 0x73E7, 0x73CF, 0x5BC9, 0x79CF, 0x79EF, 0x7249, 0x7BEF, 0x7BCF };
+static bool digit(const char *text, s32 s, s32 t, u32 high)
+{
+    const u32 many = (u32)strlen(text), by = high >= 14 ? high / 7 : 1, wide = high >= 7 ? 4 : 3, tall = high >= 7 ? 7 : 5;
+    s = (s32)floorf((float)s / (float)by) + (s32)(many * (wide + 1) / 2);
+    t = (s32)floorf((float)t / (float)by) + (s32)(tall / 2);
+    if (s < 0 || t < 0 || t >= (s32)tall || s >= (s32)(many * (wide + 1))) return false;
+    const u32 column = (u32)s % (wide + 1), which = (u32)(text[(u32)s / (wide + 1)] - '0');
+    if (column == wide || which > 9) return false;
+    return wide == 4 ? k_digit[which] >> (4 * (6 - t) + 3 - (s32)column) & 1u : k_small[which] >> (3 * (4 - t) + 2 - (s32)column) & 1u;
+}
+
+/* a point as a picture has it: a across, from the nose or from the left, b down or from the left wing's tip; and how near it is */
+static void seen(const Sheet *s, u32 view, P3 p, float *a, float *b, float *near)
+{
+    switch (view) {
+    case TOP: case UNDER:  *a = s->high.z - p.z; *b = p.x - s->low.x; *near = view == TOP ? -p.y : p.y; break;
+    case LEFT: case RIGHT: *a = s->high.z - p.z; *b = p.y - s->low.y; *near = view == LEFT ? -p.x : p.x; break;
+    default:               *a = p.x - s->low.x; *b = p.y - s->low.y; *near = view == AHEAD ? p.z : -p.z; break;
+    }
+}
+static P3 back(const Sheet *s, u32 view, float a, float b, float near)
+{
+    switch (view) {
+    case TOP: case UNDER:  return (P3){ b + s->low.x, view == TOP ? -near : near, s->high.z - a };
+    case LEFT: case RIGHT: return (P3){ view == LEFT ? -near : near, b + s->low.y, s->high.z - a };
+    default:               return (P3){ a + s->low.x, b + s->low.y, view == AHEAD ? near : -near };
+    }
+}
+
+static float s_cos[256];
+static float sum(const Layer *l, float x, float y, float z)
+{
+    float all = 0;
+    for (u32 k = 0; k < WAVES; ++k) all += l->wave[k].by * s_cos[(u32)(s32)(x * l->wave[k].x + y * l->wave[k].y + z * l->wave[k].z + l->wave[k].turn + 65536.0f) & 255u];
+    return all;
+}
+
+/* the colour's place in the list */
+static u8 paint_at(const Job *job, const Sheet *s, u32 view, float a, float b, P3 p, bool fin)
+{
+    const float length = s->high.z - s->low.z, span = most(s->high.x, -s->low.x), tall = s->high.y - s->low.y;
+    const float along = (s->high.z - p.z) / length, side = fabsf(p.x) / span, high = (s->high.y - p.y) / tall;
+    const float x = p.x / length, y = p.y / length, z = along;
+    for (u32 k = job->layers; k--;) {
+        const Layer *const l = &job->layer[k];
+        if (!(l->views >> view & 1) || along < l->along[0] || along >= l->along[1] || side < l->span[0] || side >= l->span[1] || high < l->high[0] || high >= l->high[1]) continue;
+        if (((l->on & ON_FIN) && !fin) || ((l->on & OFF_FIN) && fin) || ((l->on & PORT) && p.x >= 0) || ((l->on & STARBOARD) && p.x < 0)) continue;
+        bool is = true;
+        switch (l->shape) {
+        case CLOUDS: case TIGER: is = sum(l, x, y, z) > l->over; break;
+        case PIXELS: {
+            const float q = l->n[0] / 100 / most(2, l->n[3] ? l->n[3] : 6);
+            is = sum(l, floorf(x / q) * q, floorf(y / q) * q, floorf(z / q) * q) > l->over;
+            break;
+        }
+        case SPLINTER: {
+            u32 cell = 2166136261u;
+            for (u32 f = 0; f < FAMILIES; ++f) cell = (cell ^ (u32)(s32)floorf(x * l->wave[f].x + y * l->wave[f].y + z * l->wave[f].z + l->wave[f].turn)) * 16777619u;
+            cell ^= cell >> 15; cell *= 2246822519u; cell ^= cell >> 13;
+            const float at = (float)(cell % 1000u) / 10;
+            is = at >= l->n[1] && at < l->n[2];
+            break;
+        }
+        case STRIPE: {
+            const float turn = l->n[2] * 0.0174533f, at = (z * cosf(turn) + (view == LEFT || view == RIGHT ? -y : x) * sinf(turn)) * 100 / most(0.1f, l->n[0]);
+            is = (at - floorf(at)) * 100 < l->n[1];
+            break;
+        }
+        case CHECK: {
+            const float by = 100 / most(0.1f, l->n[0]);
+            is = ((s32)floorf(z * by) + (s32)floorf((view == LEFT || view == RIGHT ? y : x) * by + 64)) & 1;
+            break;
+        }
+        case RIM: case EDGE: {
+            const u32 way = view == LEFT || view == RIGHT;
+            const s32 i = (s32)(a * s->scale[way ? LEFT : TOP]), j = (s32)(b * s->scale[way ? LEFT : TOP]);
+            if (view >= AHEAD || i < 0 || j < 0 || i >= s->out_wide[way] || j >= s->out_tall[way]) { is = false; break; }
+            const float at = (float)(l->shape == RIM ? s->rim : s->edge)[way][s->out_wide[way] * j + i] * 1000 / s->scale[way ? LEFT : TOP] / length / (l->shape == RIM ? 3 : 1);
+            is = at >= l->n[0] && at < l->n[1];
+            break;
+        }
+        default: {
+            /* as who stands there reads it: s to his right, t down, in texels */
+            const float by = s->scale[view];
+            if (l->shape == NUM) { a = (floorf(a * by) + 0.5f) / by; b = (floorf(b * by) + 0.5f) / by; }           /* (its strokes are whole texels) */
+            float from_a = a - l->n[0] / 100 * length, from_b, s_, t_;
+            if (view == LEFT || view == RIGHT) {
+                from_b = b - (1 - l->n[1] / 100) * tall;
+                s_ = (view == LEFT ? from_a : -from_a) * by; t_ = from_b * by;
+            } else if (view < AHEAD) {
+                from_b = b + s->low.x - l->n[1] / 100 * span;
+                s_ = (view == TOP ? from_b : -from_b) * by; t_ = from_a * by;
+            } else { is = false; break; }
+            if (l->shape == NUM) is = digit(l->text, (s32)floorf(s_ + 0.5f), (s32)floorf(t_ + 0.5f), (u32)l->n[2]);
+            else if (l->shape == CUTS) {            /* many, how long, how far apart and how wide, in hundredths of its length */
+                const float lean = (view == RIGHT ? -s_ : s_) + 0.35f * t_, unit = length * by / 100, apart = l->n[4] * unit, at = lean / apart + l->n[2] / 2;
+                is = fabsf(t_ + 0.35f * lean) < l->n[3] * unit / 2 && at >= 0 && at < l->n[2] && (at - floorf(at)) * apart < most(1, l->n[5] * unit);
+            } else {
+                const float whole = l->n[2] / 100 * length * by;
+                const s32 i = (s32)floorf((s_ / whole + 0.5f) * EMBLEM_SIDE), j = (s32)floorf((t_ / whole + 0.5f) * EMBLEM_SIDE);
+                const u32 which = i < 0 || j < 0 || i >= EMBLEM_SIDE || j >= EMBLEM_SIDE ? 0 : l->mark->texel[EMBLEM_SIDE * j + i];
+                if (which && which <= EMBLEM_COLOURS) return l->marks[which - 1];
+                is = false;
+            }
+            break;
+        }
+        case ALL: break;
+        }
+        if (is) return l->colour;
+    }
+    return 0;
+}
+
+/* ---- the page ---- */
+
+typedef struct { s16 x, y, w, h; } Box;
+static bool lay(const float scale, const float size[VIEWS][2], u32 turns, Box box[VIEWS])
+{
+    static const u8 k_order[VIEWS] = { TOP, UNDER, LEFT, RIGHT, AHEAD, BEHIND };
+    static const float k_part[VIEWS] = { 1, 0.86f, 1, 1, 0.5f, 0.6f };
+    for (u32 i = 0; i < VIEWS; ++i) {
+        const u32 v = k_order[i];
+        const bool turned = turns >> (v < LEFT ? v : v < AHEAD ? 2 : 3) & 1;
+        const s16 w = (s16)(ceilf(size[v][0] * scale * k_part[v]) + 1 + 2 * PAD), h = (s16)(ceilf(size[v][1] * scale * k_part[v]) + 1 + 2 * PAD);
+        Box b = { 0, 0, turned ? h : w, turned ? w : h }, best = { 0, SIDE, 0, 0 };
+        for (u32 c = 0; c <= 2 * i; ++c) {              /* against the ones that lie there */
+            const Box *const by = &box[k_order[(c ? c - 1 : 0) / 2]];
+            b.x = (s16)(!c ? 0 : c & 1 ? by->x + by->w : by->x); b.y = (s16)(!c ? 0 : c & 1 ? by->y : by->y + by->h);
+            bool room = b.x + b.w <= SIDE && b.y + b.h <= SIDE;
+            for (u32 j = 0; room && j < i; ++j) {
+                const Box *const o = &box[k_order[j]];
+                if (b.x < o->x + o->w && o->x < b.x + b.w && b.y < o->y + o->h && o->y < b.y + b.h) room = false;
+            }
+            if (room && (b.y < best.y || (b.y == best.y && b.x < best.x))) best = b;
+        }
+        if (best.y == SIDE) return false;
+        box[v] = best;
+    }
+    return true;
+}
+static void lay_out(Sheet *s)
+{
+    static const float k_part[VIEWS] = { 1, 0.86f, 1, 1, 0.5f, 0.6f };
+    const float l = s->high.z - s->low.z, w = s->high.x - s->low.x, t = s->high.y - s->low.y;
+    const float size[VIEWS][2] = { { l, w }, { l, w }, { l, t }, { l, t }, { w, t }, { w, t } };
+    Box box[VIEWS] = { { 0, 0, 0, 0 } };
+    float scale = 1.3f * SIDE / most(l, w);
+    u32 turns = 0;
+    for (;; scale *= 0.98f) {
+        for (turns = 0; turns < 16; ++turns) if (lay(scale, size, turns, box)) break;
+        if (turns < 16) break;
+    }
+    for (u32 v = 0; v < VIEWS; ++v) {
+        s->scale[v] = scale * k_part[v];
+        s->turned[v] = turns >> (v < LEFT ? v : v < AHEAD ? 2 : 3) & 1;
+        s->x[v] = (s16)(box[v].x + PAD); s->y[v] = (s16)(box[v].y + PAD);
+        s->wide[v] = (s16)((s->turned[v] ? box[v].h : box[v].w) - 2 * PAD); s->tall[v] = (s16)((s->turned[v] ? box[v].w : box[v].h) - 2 * PAD);
+    }
+}
+
+/* ---- polygons ---- */
+
+typedef struct { P3 at[4], normal; u32 corners, point[4], uv[4], palette; float size; u8 *q, *words; } Polygon;
 
 /* a detail's points: threes of them, x and y of each and then their z */
 static u32 points_of(const u8 *own, P3 *to)
@@ -39,143 +392,379 @@ static u32 points_of(const u8 *own, P3 *to)
     }
     return n;
 }
-
-static float light_of(u16 c) { return ((c & 31u) * 0.3f + (c >> 5 & 31u) * 0.59f + (c >> 10 & 31u) * 0.11f) / 31.0f; }
-
-typedef struct { P3 low, high; float out[2], glass; } Shape;     /* out: which way a normal looks that is out of it, of triangles and of quads; glass: what is higher on the front is the canopy (y) */
-
-/* what a polygon is part of */
-static u16 colour_at(const Paint *p, const Shape *s, P3 c, P3 n)
+/* out: which way a normal looks that is out of the aircraft, of triangles and of quads */
+static bool polygon(u8 *own, u32 four, u32 i, const P3 *point, u32 points, const float out[2], Polygon *p)
 {
-    const float span = s->high.x > -s->low.x ? s->high.x : -s->low.x, along = (s->high.z - c.z) / (s->high.z - s->low.z + 1);
-    const float side = fabsf(c.x) / (span + 1), up = -n.y, high = (c.y - s->low.y) / (s->high.y - s->low.y + 1);      /* (y is down, the nose at the high end of z) */
-    u16 is = p->colour[PAINT_BASE];
-    const float size = 0.04f + p->size / 255.0f, length = s->high.z - s->low.z + 1, u = c.z / length / size, v = c.x / length / size;
-    s32 which = 0;
-    switch (p->pattern) {
-    case PATTERN_CAMOUFLAGE: {
-        const float w = sinf(u * 4.1f + v * 2.3f + 0.7f) + sinf(v * 5.3f - u * 1.9f + 2.1f) + 0.6f * sinf(u * 9.7f + v * 7.9f);
-        which = w > 0.55f ? 1 : w < -0.75f ? 2 : 0;
-        break;
+    const u32 list = word(own + (four ? 24 : 20));
+    p->q = own + list + 4 + (four ? QUAD : TRIANGLE) * i;
+    p->words = p->q + (four ? 24 : 20);
+    p->corners = four ? 4 : 3;
+    p->palette = word(p->words) >> 16 & 7;
+    for (u32 k = 0; k < p->corners; ++k) {
+        p->point[k] = p->q[4 + k];
+        if (p->point[k] >= points) return false;
+        p->at[k] = point[p->point[k]];
+        p->uv[k] = (k < 3 ? word(p->words + 4 * k) : word(p->words + 8) >> 16) & 0xFFFFu;
     }
-    case PATTERN_STRIPES: which = (s32)floorf(u * 2) & 1; break;
-    case PATTERN_CHECKED: which = ((s32)floorf(u * 2) + (s32)floorf(fabsf(v) * 2)) & 1; break;
-    case PATTERN_REAR:    which = along > size; break;
-    case PATTERN_HALF:    which = c.x > 0; break;
-    default: break;
-    }
-    void over(u32 part) { if (!(p->colour[part] & NO_PAINT)) is = p->colour[part]; }
-    if (which) over(which == 1 ? PAINT_SECOND : PAINT_THIRD);
-    const bool fin = fabsf(n.x) > 0.72f && along > 0.55f && high < 0.62f;
-    if (up < -0.35f) over(PAINT_UNDER);
-    if (side > 0.42f && side < 0.68f && !fin) over(PAINT_BAND);
-    if (along < 0.17f) over(PAINT_NOSE);
-    if (side > 0.74f) over(PAINT_TIPS);
-    if (fin) over(PAINT_FINS);
-    if (side < 0.14f && up > 0.3f && along > 0.3f) over(PAINT_SPINE);
-    if (side > 0.24f && !fin) over(c.x < 0 ? PAINT_LEFT : PAINT_RIGHT);
-    return is;
+    const P3 a = { p->at[1].x - p->at[0].x, p->at[1].y - p->at[0].y, p->at[1].z - p->at[0].z }, b = { p->at[2].x - p->at[0].x, p->at[2].y - p->at[0].y, p->at[2].z - p->at[0].z };
+    P3 m = { a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x };
+    p->size = sqrtf(m.x * m.x + m.y * m.y + m.z * m.z) + 1e-6f;
+    const float by = (out[four] < 0 ? -1 : 1) / p->size;
+    p->normal = (P3){ m.x * by, m.y * by, m.z * by };
+    return true;
+}
+static u32 many_of(const u8 *own, u32 four) { const u32 list = word(own + (four ? 24 : 20)); return list ? word(own + list) : 0; }
+static u32 view_of(P3 n)
+{
+    if (fabsf(n.z) > 0.8f) return n.z > 0 ? AHEAD : BEHIND;
+    if (fabsf(n.y) * 1.15f >= fabsf(n.x)) return n.y < 0 ? TOP : UNDER;
+    return n.x < 0 ? LEFT : RIGHT;
 }
 
-/* light and dark of what a polygon shows: 0 to 1. Its middle, and half way to each corner. */
-static float seen(const u8 *q, u32 uv, u32 corners, const u8 *texels, u32 row, const u8 *palettes, u32 many)
+/* what lies in a triangle of a picture: calls with its place and the parts of the corners */
+#define EACH_TEXEL(ax, ay, bx, by, cx, cy, wide, tall, ...) do { \
+    const float whole_ = ((bx) - (ax)) * ((cy) - (ay)) - ((cx) - (ax)) * ((by) - (ay)); \
+    if (fabsf(whole_) < 1e-3f) break; \
+    const s32 i0_ = (s32)most(0, floorf(least(ax, least(bx, cx)))), i1_ = (s32)least((float)(wide) - 1, ceilf(most(ax, most(bx, cx)))); \
+    const s32 j0_ = (s32)most(0, floorf(least(ay, least(by, cy)))), j1_ = (s32)least((float)(tall) - 1, ceilf(most(ay, most(by, cy)))); \
+    for (s32 j = j0_; j <= j1_; ++j) for (s32 i = i0_; i <= i1_; ++i) { \
+        const float px_ = (float)i + 0.5f, py_ = (float)j + 0.5f; \
+        const float pv = ((px_ - (ax)) * ((cy) - (ay)) - ((cx) - (ax)) * (py_ - (ay))) / whole_, pw = (((bx) - (ax)) * (py_ - (ay)) - (px_ - (ax)) * ((by) - (ay))) / whole_, pu = 1 - pv - pw; \
+        if (pu < -0.02f || pv < -0.02f || pw < -0.02f) continue; \
+        __VA_ARGS__ \
+    } } while (0)
+
+static const u8 k_threes[2][3] = { { 0, 1, 2 }, { 1, 3, 2 } };
+
+typedef struct { const u8 *texels; u32 row; const u8 *palettes; u32 many; } Disc;
+static u16 texel_of(const Disc *d, u32 palette, s32 u, s32 v)
 {
-    u32 u[5] = { 0 }, v[5] = { 0 };
-    const u32 palette = word(q + uv) >> 16 & 7u;
-    float sum = 0;
-    if (palette >= many) return 0.5f;
-    for (u32 k = 0; k < corners; ++k) {
-        const u32 w = k < 3 ? word(q + uv + 4 * k) : word(q + uv + 8) >> 16;
-        u[k] = w & 255u; v[k] = w >> 8 & 255u;
-        u[4] += u[k]; v[4] += v[k];
-    }
-    u[4] /= corners; v[4] /= corners;
-    for (u32 k = 0; k < 5; ++k) {
-        if (k >= corners && k < 4) continue;
-        const u32 x = (u[k] + u[4]) / 2, y = (v[k] + v[4]) / 2, texel = texels[y % (2 * row) * row + x / 2 % row] >> (x & 1 ? 4 : 0) & 15u;
-        sum += light_of((u16)half(palettes + 32 * palette + 2 * texel));
-    }
-    return sum / (corners + 1);
+    const s32 last = (s32)(2 * d->row) - 1;
+    u = u < 0 ? 0 : u > last ? last : u; v = v < 0 ? 0 : v > last ? last : v;
+    return (u16)half(d->palettes + 32 * (palette < d->many ? palette : 0) + 2 * (d->texels[d->row * (u32)v + (u32)u / 2] >> (u & 1 ? 4 : 0) & 15u));
+}
+static float light_of(u16 c) { return ((float)(c & 31u) * 0.3f + (float)(c >> 5 & 31u) * 0.59f + (float)(c >> 10 & 31u) * 0.11f) / 31.0f; }
+/* A line of a panel is somewhat darker than what lies around it: 1. What is much
+ * darker or lighter is a sign or a number of the disc's own paint: gone, 0. */
+static u8 shade_of(const Disc *d, u32 palette, s32 u, s32 v)
+{
+    enum { FAR = 3 };
+    const float here = light_of(texel_of(d, palette, u, v));
+    float around = 0;
+    for (s32 j = -FAR; j <= FAR; j += FAR) for (s32 i = -FAR; i <= FAR; i += FAR) around += light_of(texel_of(d, palette, u + i, v + j));
+    const float is = (here + 0.02f) / (around / 9 + 0.02f);
+    return is > 0.66f && is < 0.86f;
 }
 
-/* the canopy: the highest thing on the front half's middle */
-static bool front(const Shape *s, P3 c)
-{
-    const float span = s->high.x > -s->low.x ? s->high.x : -s->low.x, along = (s->high.z - c.z) / (s->high.z - s->low.z + 1);
-    return fabsf(c.x) < 0.13f * span && along > 0.08f && along < 0.45f;
-}
-/* what glows stays as it is */
-static bool glows(const Shape *s, P3 c, P3 n) { return n.z < -0.8f && (s->high.z - c.z) / (s->high.z - s->low.z + 1) > 0.7f; }
+/* ---- all of it ---- */
 
-void paint_model(const Paint *paint, u8 *model, u32 details, const u32 detail_at[4], const u8 *texels, u32 row, u8 *palettes, u32 many)
+typedef struct { float near; u16 kept; u8 on, shade; } Texel;
+
+/* the outline from above or from the side: how far each texel in it is from its end */
+static bool outline(Sheet *s, u32 way, u8 *own, const P3 *point, u32 points, const float out[2])
+{
+    const u32 view = way ? LEFT : TOP;
+    const s32 w = s->out_wide[way] = s->wide[view], h = s->out_tall[way] = s->tall[view];
+    u8 *const rim = s->rim[way] = calloc((u32)(w * h), 1), *const edge = s->edge[way] = calloc((u32)(w * h), 1);
+    if (!rim || !edge) return false;
+    for (u32 four = 0; four < 2; ++four) for (u32 k = 0; k < many_of(own, four); ++k) {
+        Polygon p;
+        if (!polygon(own, four, k, point, points, out, &p)) continue;
+        for (u32 t = 0; t < p.corners - 2; ++t) {
+            float a[3], b[3], near;
+            for (u32 c = 0; c < 3; ++c) { seen(s, view, p.at[k_threes[t][c]], &a[c], &b[c], &near); a[c] *= s->scale[view]; b[c] *= s->scale[view]; }
+            EACH_TEXEL(a[0], b[0], a[1], b[1], a[2], b[2], w, h, rim[w * j + i] = 255;);
+        }
+    }
+    for (s32 j = 0; j < h; ++j) for (s32 i = 0, run = 0; i < w; ++i) { run = rim[w * j + i] ? run + (run < 255) : 0; edge[w * j + i] = (u8)run; }
+    #define RIM_AT(i, j) ((i) < 0 || (j) < 0 || (i) >= w || (j) >= h ? 0 : rim[w * (j) + (i)])
+    for (s32 j = 0; j < h; ++j) for (s32 i = 0; i < w; ++i) {
+        if (!rim[w * j + i]) continue;
+        s32 d = RIM_AT(i - 1, j) + 3; const s32 e = RIM_AT(i, j - 1) + 3, f = RIM_AT(i - 1, j - 1) + 4, g = RIM_AT(i + 1, j - 1) + 4;
+        if (e < d) d = e;
+        if (f < d) d = f;
+        if (g < d) d = g;
+        rim[w * j + i] = (u8)(d < 255 ? d : 255);
+    }
+    for (s32 j = h; j--;) for (s32 i = w; i--;) {
+        if (!rim[w * j + i]) continue;
+        s32 d = rim[w * j + i]; const s32 c = RIM_AT(i + 1, j) + 3, e = RIM_AT(i, j + 1) + 3, f = RIM_AT(i + 1, j + 1) + 4, g = RIM_AT(i - 1, j + 1) + 4;
+        if (c < d) d = c;
+        if (e < d) d = e;
+        if (f < d) d = f;
+        if (g < d) d = g;
+        rim[w * j + i] = (u8)d;
+    }
+    #undef RIM_AT
+    return true;
+}
+
+/* the nearest of the 15 bits, and of those as near the one that keeps the tint: a grey stays grey */
+static u16 to_555(u32 rgb, float by)
+{
+    float want[3], low[3], best = 1e9f;
+    u32 out = 0;
+    for (u32 k = 0; k < 3; ++k) { want[k] = least(31, (float)(rgb >> (16 - 8 * k) & 255u) * by * 31 / 255); low[k] = floorf(want[k]); }
+    for (u32 up = 0; up < 8; ++up) {
+        float off[3];
+        u32 is = 0x8000u;
+        for (u32 k = 0; k < 3; ++k) { const float v = least(31, low[k] + (float)(up >> k & 1)); off[k] = v - want[k]; is |= (u32)v << 5 * k; }
+        const float light = off[0] * 0.3f + off[1] * 0.59f + off[2] * 0.11f, a = off[0] - off[1], b = off[2] - off[1], far = light * light + 1.5f * (a * a + b * b);
+        if (far < best) { best = far; out = is; }
+    }
+    return (u16)out;
+}
+static void put_texel(u8 *page, s32 x, s32 y, u32 is)
+{
+    u8 *const at = page + 128 * y + x / 2;
+    *at = (u8)(x & 1 ? (*at & 15u) | is << 4 : (*at & 0xF0u) | is);
+}
+
+static u16 between(u16 a, u16 b)
+{
+    u32 out = 0x8000u;
+    for (u32 k = 0; k < 15; k += 5) out |= (((u32)a >> k & 31u) + ((u32)b >> k & 31u) + 1) / 2 << k;
+    return (u16)out;
+}
+static void picture(const Job *job, const Sheet *s, u32 view, Texel *texel, u8 *is, u8 *page, u16 colours[16])
+{
+    enum { COLOURS = 32, HALVES = 64, NONE = 255 };         /* what a texel is: one of the colours; one of these + that, its darker one; or half of two */
+    const s32 w = s->wide[view], h = s->tall[view];
+    const float texels = s->scale[view];
+    u32 area[2 * COLOURS + HALVES] = { 0 }, kept[2] = { 0, 0 }, halves = 0;
+    struct { u8 a, b; } half_of[HALVES];
+    static u32 s_light[2][64];
+    memset(s_light, 0, sizeof s_light);
+    /* the paint, a colour each; what is the disc's own, counted by how light it is */
+    for (s32 j = 0; j < h; ++j) for (s32 i = 0; i < w; ++i) {
+        Texel *const t = &texel[w * j + i];
+        is[w * j + i] = NONE;
+        if (!t->on) continue;
+        if (t->on >= KEPT) { ++kept[t->on - KEPT]; ++s_light[t->on - KEPT][(u32)(light_of(t->kept) * 63)]; continue; }
+        const float a = ((float)i + 0.5f) / texels, b = ((float)j + 0.5f) / texels;
+        is[w * j + i] = paint_at(job, s, view, a, b, back(s, view, a, b, t->near), t->on == FIN);
+    }
+    /* where two colours meet, a texel can be half of each; it is asked at four places. (What has been changed here is over COLOURS.) */
+    for (s32 j = 0; j < h; ++j) for (s32 i = 0; i < w; ++i) {
+        const Texel *const t = &texel[w * j + i];
+        u8 *const here = &is[w * j + i];
+        if (*here == NONE) continue;
+        const u8 own = *here;
+        #define OTHER(at) ((at) < COLOURS && (at) != own)
+        const bool edge = (i && OTHER(here[-1])) || (i < w - 1 && OTHER(here[1])) || (j && OTHER(here[-w])) || (j < h - 1 && OTHER(here[w]));
+        #undef OTHER
+        u32 others = 0;
+        u8 other = own;
+        for (u32 k = 0; edge && k < 4; ++k) {
+            const float a = ((float)i + (k & 1 ? 0.75f : 0.25f)) / texels, b = ((float)j + (k & 2 ? 0.75f : 0.25f)) / texels;
+            const u8 c = paint_at(job, s, view, a, b, back(s, view, a, b, t->near), t->on == FIN);
+            if (c != own) { other = c; ++others; }
+        }
+        if (others == 2) {
+            const u8 a = own < other ? own : other, b = own < other ? other : own;
+            u32 k = 0;
+            while (k < halves && (half_of[k].a != a || half_of[k].b != b)) ++k;
+            if (k == halves && halves < HALVES) { half_of[k].a = a; half_of[k].b = b; ++halves; }
+            if (k < HALVES) *here = (u8)(2 * COLOURS + k);
+        } else if (t->shade) *here = (u8)(COLOURS + own);
+        ++area[*here];
+    }
+    /* the palette, 1 to 15: the colours, the largest first; the disc's own; then the darker ones and the halves, as many as there is room for */
+    u32 used = 1, many = 0, own_first[2], own_many[2];
+    u8 order[COLOURS], at[2 * COLOURS + HALVES] = { 0 };
+    u32 all_of[COLOURS] = { 0 };
+    for (u32 k = 0; k < halves; ++k) { all_of[half_of[k].a] += area[2 * COLOURS + k]; all_of[half_of[k].b] += area[2 * COLOURS + k]; }
+    for (u32 c = 0; c < job->colours; ++c) {
+        all_of[c] += area[c] + area[COLOURS + c];
+        if (!all_of[c]) continue;
+        u32 k = many++;
+        while (k && all_of[order[k - 1]] < all_of[c]) { order[k] = order[k - 1]; --k; }
+        order[k] = (u8)c;
+    }
+    own_many[0] = !kept[0] ? 0 : view >= AHEAD ? 6 : 3;
+    own_many[1] = !kept[1] ? 0 : 2;
+    if (many > 11) many = 11;
+    if (own_many[0] + own_many[1] + many > 15) own_many[0] = 15 - many - own_many[1];
+    for (u32 k = 0; k < many; ++k) { at[order[k]] = (u8)used; colours[used++] = to_555(job->colour[order[k]], 1); }
+    for (u32 k = 0; k < 2; ++k) { own_first[k] = used; used += own_many[k]; }
+    for (u32 c = 0; c < job->colours; ++c) {                /* (one there was no room for: as the nearest) */
+        s32 far = 1 << 30;
+        const bool without = all_of[c] && !at[c];
+        for (u32 k = 0; without && k < many; ++k) {
+            s32 is_far = 0;
+            for (u32 m = 0; m < 24; m += 8) { const s32 d = (s32)(job->colour[c] >> m & 255u) - (s32)(job->colour[order[k]] >> m & 255u); is_far += d * d; }
+            if (is_far < far) { far = is_far; at[c] = at[order[k]]; }
+        }
+    }
+    for (u32 c = 0; c < COLOURS; ++c) at[COLOURS + c] = at[c];
+    for (u32 k = 0; k < halves; ++k) at[2 * COLOURS + k] = at[half_of[k].a];
+    while (used < 16) {
+        u32 best = 0;
+        for (u32 k = COLOURS; k < 2 * COLOURS + halves; ++k) if (area[k] > area[best] || !best) best = k;
+        if (area[best] < 12) break;
+        area[best] = 0;
+        at[best] = (u8)used;
+        colours[used++] = best < 2 * COLOURS ? to_555(job->colour[best - COLOURS], 0.89f)
+                                             : between(to_555(job->colour[half_of[best - 2 * COLOURS].a], 1), to_555(job->colour[half_of[best - 2 * COLOURS].b], 1));
+    }
+    /* the disc's own, in as many parts of light as there is room for */
+    u8 own_at[2][64] = { { 0 } };
+    for (u32 o = 0; o < 2; ++o) {
+        if (!own_many[o]) continue;
+        u32 so_far = 0;
+        float mean[8][4] = { { 0 } };
+        for (u32 k = 0; k < 64; ++k) { own_at[o][k] = (u8)least((float)(own_many[o] - 1), (float)so_far * (float)own_many[o] / (float)kept[o]); so_far += s_light[o][k]; }
+        for (s32 k = 0; k < w * h; ++k) if (texel[k].on == KEPT + o) {
+            const u32 c = own_at[o][(u32)(light_of(texel[k].kept) * 63)];
+            for (u32 m = 0; m < 3; ++m) mean[c][m] += (float)(texel[k].kept >> 5 * m & 31u);
+            ++mean[c][3];
+        }
+        for (u32 k = 0; k < own_many[o]; ++k) {
+            const float n = most(mean[k][3], 1);
+            colours[own_first[o] + k] = (u16)(0x8000u | (u32)(mean[k][0] / n + 0.5f) | (u32)(mean[k][1] / n + 0.5f) << 5 | (u32)(mean[k][2] / n + 0.5f) << 10);
+        }
+    }
+    for (s32 k = 0; k < w * h; ++k) {
+        const Texel *const t = &texel[k];
+        is[k] = !t->on ? 0 : t->on >= KEPT ? (u8)(own_first[t->on - KEPT] + own_at[t->on - KEPT][(u32)(light_of(t->kept) * 63)]) : at[is[k]];
+    }
+    /* around it, for polygons of the lesser details and between two texels */
+    for (u32 round = 0; round < 4; ++round) {
+        for (s32 j = 0; j < h; ++j) for (s32 i = 0; i < w; ++i) {
+            u8 *const here = &is[w * j + i];
+            if (*here) continue;
+            const u8 n = i ? here[-1] : 0, e = i < w - 1 ? here[1] : 0, u = j ? here[-w] : 0, d = j < h - 1 ? here[w] : 0;
+            const u8 from = n && n < 128 ? n : e && e < 128 ? e : u && u < 128 ? u : d && d < 128 ? d : 0;
+            if (from) *here = (u8)(from | 128);
+        }
+        for (s32 k = 0; k < w * h; ++k) is[k] &= 127;
+    }
+    const u8 rest = many ? at[order[0]] : 1;
+    for (s32 j = -PAD; j < h + PAD; ++j) for (s32 i = -PAD; i < w + PAD; ++i) {
+        const s32 ci = i < 0 ? 0 : i >= w ? w - 1 : i, cj = j < 0 ? 0 : j >= h ? h - 1 : j;
+        const u8 c = is[w * cj + ci] ? is[w * cj + ci] : rest;
+        put_texel(page, s->x[view] + (s->turned[view] ? j : i), s->y[view] + (s->turned[view] ? i : j), c);
+    }
+}
+
+bool paint_model(const Paint *paint, u32 type, u8 *model, u32 details, const u32 detail_at[4],
+                 const u8 *texels, u32 row, const u8 *palettes, u32 many, u8 *page, u16 colours[PAINTED_PALETTES][16])
 {
     static P3 s_point[POINTS];
-    Shape s = { 0 };
-    float usual = 0, of = 0, day = 0, days = 0, own_way[8] = { 0 }, painted[8] = { 0 }, middle_y = 0;
-    for (u32 pass = 0; pass < 3; ++pass)        /* which way is out; what it looks like, by the nearest detail; the paint, on all of them */
-    for (u32 d = 0; d < (pass < 2 ? 1 : details); ++d) {
-        u8 *const own = model + detail_at[d];
-        const u32 n = points_of(own, s_point);
-        if (!pass) for (u32 i = 0; i < n; ++i) {
-            const P3 p = s_point[i];
-            s.low = (P3){ fminf(s.low.x, p.x), fminf(s.low.y, p.y), fminf(s.low.z, p.z) };
-            s.high = (P3){ fmaxf(s.high.x, p.x), fmaxf(s.high.y, p.y), fmaxf(s.high.z, p.z) };
+    static Sheet s;
+    const Disc disc = { texels, row, palettes, many };
+    const Parts parts = parts_of(type);
+    float out[2] = { 0, 0 };
+    u8 *const first = model + detail_at[0];
+    u32 points = points_of(first, s_point);
+    memset(&s, 0, sizeof s);
+    for (u32 k = 0; k < 256; ++k) s_cos[k] = cosf((float)k * 6.2831853f / 256);
+    s.low = s.high = s_point[0];
+    for (u32 i = 0; i < points; ++i) {
+        const P3 p = s_point[i];
+        s.low = (P3){ least(s.low.x, p.x), least(s.low.y, p.y), least(s.low.z, p.z) };
+        s.high = (P3){ most(s.high.x, p.x), most(s.high.y, p.y), most(s.high.z, p.z) };
+    }
+    for (u32 four = 0; four < 2; ++four) {
+        static const float k_as_they_are[2] = { 1, 1 };
+        float all = 0;
+        for (u32 k = 0; k < many_of(first, four); ++k) {
+            Polygon p;
+            if (!polygon(first, four, k, s_point, points, k_as_they_are, &p)) continue;
+            P3 c = { 0, 0, 0 };
+            for (u32 i = 0; i < p.corners; ++i) { c.x += p.at[i].x / (float)p.corners; c.y += p.at[i].y / (float)p.corners; c.z += p.at[i].z / (float)p.corners; }
+            all += p.size * (p.normal.x * c.x + p.normal.y * (c.y - (s.low.y + s.high.y) / 2) + p.normal.z * (c.z - (s.low.z + s.high.z) / 2));
         }
-        for (u32 four = 0; four < 2; ++four) {
-            const u32 list = word(own + (four ? 24 : 20)), corners = four ? 4 : 3, uv = four ? 24 : 20;
-            if (!list) continue;
-            u8 *q = own + list + 4;
-            for (u32 left = word(own + list); left; --left, q += four ? QUAD : TRIANGLE) {
-                P3 at[4], c = { 0, 0, 0 };
-                bool there = true;
-                for (u32 k = 0; k < corners; ++k) {
-                    const u32 i = q[4 + k];
-                    if (i >= n) { there = false; break; }
-                    at[k] = s_point[i];
-                    c.x += at[k].x / corners; c.y += at[k].y / corners; c.z += at[k].z / corners;
-                }
-                if (!there) continue;
-                const P3 a = { at[1].x - at[0].x, at[1].y - at[0].y, at[1].z - at[0].z }, b = { at[2].x - at[0].x, at[2].y - at[0].y, at[2].z - at[0].z };
-                P3 m = { a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x };
-                const float size = sqrtf(m.x * m.x + m.y * m.y + m.z * m.z) + 1e-6f;
-                if (!pass && front(&s, c)) { for (u32 k = 0; k < corners; ++k) s.glass = fminf(s.glass, at[k].y); }
-                if (!pass) { s.out[four] += m.x * c.x + m.y * (c.y - (s.low.y + s.high.y) / 2) + m.z * (c.z - (s.low.z + s.high.z) / 2); continue; }
-                const float turn = (s.out[four] < 0 ? -1 : 1) / size, shows = seen(q, uv, corners, texels, row, palettes, many);
-                m.x *= turn; m.y *= turn; m.z *= turn;
-                if (pass == 1) {
-                    usual += size * shows; of += size;
-                    middle_y += size * c.y;
-                    if (m.y < -0.5f) { day += size * (float)(q[8] + q[9] + q[10]) / 3; days += size; }
-                    continue;
-                }
-                const bool as_it_is = glows(&s, c, m), glass = front(&s, c) && m.y < 0.3f && c.y < s.glass;
-                if (!d) (as_it_is ? own_way : painted)[word(q + uv) >> 16 & 7u] += size;
-                if (as_it_is) continue;
-                /* a part that is dark by its texture has its colour all the same */
-                const u16 is = glass ? 0x234 : colour_at(paint, &s, c, m);
-                const float even = fminf(2.2f, fmaxf(0.8f, usual / (shows + 0.02f))) * day;
-                for (u32 k = 0; k < corners; ++k) {
-                    u8 *const lit = q + 8 + 4 * k;
-                    for (u32 rgb = 0; rgb < 3; ++rgb) lit[rgb] = (u8)(s32)fminf(255, (float)lit[rgb] * even * (float)(6 + (is >> (8 - 4 * rgb) & 15u) * 17) / 200);
+        out[four] = all;
+    }
+    P3 fin = { 0, 0, 0 };               /* their middle; x: how much there is of them */
+    for (u32 four = 0; four < 2; ++four) for (u32 k = 0; k < many_of(first, four); ++k) {
+        Polygon p;
+        if (!polygon(first, four, k, s_point, points, out, &p) || !(parts.fin >> p.palette & 1)) continue;
+        for (u32 i = 0; i < p.corners; ++i) { fin.x += p.size; fin.y += p.size * p.at[i].y; fin.z += p.size * p.at[i].z; }
+    }
+    if (fin.x > 0) { fin.y /= fin.x; fin.z /= fin.x; }
+    lay_out(&s);
+    u32 largest = 0;
+    for (u32 v = 0; v < VIEWS; ++v) if ((u32)(s.wide[v] * s.tall[v]) > largest) largest = (u32)(s.wide[v] * s.tall[v]);
+    Job *const job = malloc(sizeof *job);
+    Texel *const texel = malloc(largest * sizeof *texel);
+    u8 *const is = malloc(largest);
+    const bool fine = job && texel && is && outline(&s, 0, first, s_point, points, out) && outline(&s, 1, first, s_point, points, out);
+    if (fine) {
+        read_layers(job, paint->layers);
+        add_emblems(job, &s, paint->whose, fin);
+        memset(page, 0, PAINTED_PAGE);
+        memset(colours, 0, 32 * PAINTED_PALETTES);
+        for (u32 v = 0; v < VIEWS; ++v) {
+            const s32 w = s.wide[v], h = s.tall[v];
+            memset(texel, 0, (u32)(w * h) * sizeof *texel);
+            memset(is, 0, (u32)(w * h));
+            for (u32 four = 0; four < 2; ++four) for (u32 k = 0; k < many_of(first, four); ++k) {
+                Polygon p;
+                if (!polygon(first, four, k, s_point, points, out, &p) || view_of(p.normal) != v) continue;
+                const u32 bit = 1u << p.palette;
+                const u8 on = parts.glass & bit ? GLASS : (parts.metal | parts.glows) & bit ? KEPT : parts.fin & bit ? FIN : PAINTED;
+                const float lit = (parts.glows & bit) ? 1 : least(parts.glass & bit ? 1 : 1.6f, (float)(p.q[8] + p.q[9] + p.q[10] + p.q[12] + p.q[13] + p.q[14] + p.q[16] + p.q[17] + p.q[18]) / 9 / 90);
+                for (u32 t = 0; t < p.corners - 2; ++t) {
+                    float a[3], b[3], near[3], tu[3], tv[3];
+                    for (u32 c = 0; c < 3; ++c) {
+                        const u32 i = k_threes[t][c];
+                        seen(&s, v, p.at[i], &a[c], &b[c], &near[c]);
+                        a[c] *= s.scale[v]; b[c] *= s.scale[v];
+                        tu[c] = (float)(p.uv[i] & 255u); tv[c] = (float)(p.uv[i] >> 8);
+                    }
+                    EACH_TEXEL(a[0], b[0], a[1], b[1], a[2], b[2], w, h,
+                        Texel *const to = &texel[w * j + i];
+                        const float at = pu * near[0] + pv * near[1] + pw * near[2];
+                        if (to->on && to->near >= at) continue;
+                        const s32 x = (s32)(pu * tu[0] + pv * tu[1] + pw * tu[2] + 0.5f); const s32 y = (s32)(pu * tv[0] + pv * tv[1] + pw * tv[2] + 0.5f);
+                        to->near = at; to->on = on;
+                        to->shade = on == PAINTED && !parts.camouflaged && shade_of(&disc, p.palette, x, y);
+                        if (on >= KEPT) {
+                            const u16 c = texel_of(&disc, p.palette, x, y);
+                            to->kept = 0x8000u;
+                            const bool glass = on == GLASS;           /* (it is green on one and brown on the other) */
+                            const float grey = light_of(c) * 31;
+                            for (u32 m = 0; m < 3; ++m) {
+                                const float own = glass ? grey * 0.42f * lit + (m == 2 ? 2 : 1) : (float)(c >> 5 * m & 31u) * lit;
+                                to->kept |= (u16)((u32)(s32)least(31, own) << 5 * m);
+                            }
+                        });
                 }
             }
+            picture(job, &s, v, texel, is, page, colours[v]);
         }
-        if (pass == 1 && of > 0) {
-            usual /= of;
-            s.glass += 0.42f * (middle_y / of - s.glass);
-            day = days > 0 && day > 0 ? fminf(2.4f, fmaxf(0.8f, 104.0f * days / day)) : 1;
+        /* the polygons, of all details: where they lie in the pictures, and their light */
+        for (u32 d = 0; d < details; ++d) {
+            static float s_lit[POINTS][2];
+            u8 *const own = model + detail_at[d];
+            points = points_of(own, s_point);
+            memset(s_lit, 0, sizeof s_lit);
+            for (u32 pass = 0; pass < 2; ++pass) for (u32 four = 0; four < 2; ++four) for (u32 k = 0; k < many_of(own, four); ++k) {
+                Polygon p;
+                if (!polygon(own, four, k, s_point, points, out, &p)) continue;
+                const float up = -p.normal.y, lit = up > 0 ? 0.82f + 0.18f * up : 0.82f + 0.30f * up;
+                if (!pass) { for (u32 c = 0; c < p.corners; ++c) { s_lit[p.point[c]][0] += lit * p.size; s_lit[p.point[c]][1] += p.size; } continue; }
+                const u32 v = view_of(p.normal);
+                u32 uv[4];
+                for (u32 c = 0; c < p.corners; ++c) {
+                    float a, b, near;
+                    seen(&s, v, p.at[c], &a, &b, &near);
+                    const s32 i = (s32)most(0, least((float)s.wide[v] - 1, floorf(a * s.scale[v]))), j = (s32)most(0, least((float)s.tall[v] - 1, floorf(b * s.scale[v])));
+                    uv[c] = (u32)(s.x[v] + (s.turned[v] ? j : i)) | (u32)(s.y[v] + (s.turned[v] ? i : j)) << 8;
+                    if (parts.glows >> p.palette & 1) continue;
+                    const u8 is_lit = (u8)(s32)(128 * (0.5f * lit + 0.5f * s_lit[p.point[c]][0] / s_lit[p.point[c]][1]));
+                    memset(p.q + 8 + 4 * c, is_lit, 3);
+                }
+                const u32 to[3] = { uv[0] | v << 16, uv[1] | (word(p.words + 4) & 0xFFFF0000u), uv[2] | (four ? uv[3] << 16 : word(p.words + 8) & 0xFFFF0000u) };
+                memcpy(p.words, to, 12);
+            }
         }
     }
-    /* grey, the usual at three quarters of white; what is far darker than that stays dark */
-    const float middle = of > 0 ? usual : 0.5f;
-    for (u32 k = 0; k < 16 * many; ++k) {
-        if (own_way[k / 16 & 7] > 4 * painted[k / 16 & 7]) continue;
-        const u16 was = (u16)half(palettes + 2 * k);
-        if (!(was & 0x7FFFu)) continue;                         /* (black, and what is clear) */
-        const float l = light_of(was) / (middle + 0.01f);
-        const float to = l < 0.5f ? l * 0.9f : 0.75f + (l - 1) * (l < 1 ? 0.6f : 0.35f);
-        const u32 g = (u32)(s32)fminf(31, fmaxf(1, to * 31));
-        const u16 now = (u16)((was & 0x8000u) | g | g << 5 | g << 10);
-        memcpy(palettes + 2 * k, &now, 2);
-    }
+    free(job); free(texel); free(is);
+    for (u32 k = 0; k < 2; ++k) { free(s.rim[k]); free(s.edge[k]); }
+    return fine;
 }
+
+__attribute__((weak)) const Emblem *emblem(const char *name, u32 length) { (void)name; (void)length; return NULL; }

@@ -7,7 +7,8 @@
 - **More aircraft than a mission has**: `extra_units.c` gives it rows of ours after its
   own. Up to five, where slots are free.
 - **Aces and guests**: docs/ACES.md. Another one is a line at the end of `k_ace` (the file
-  remembers them by their place). Another colour is eleven numbers; `paint.c` does the rest.
+  remembers them by their place). A paint is a line of words there, and `paint.c` makes a texture
+  of it. Emblems come from the player's own pictures (`emblems.c`, `tools/ac3lib/emblems.py`).
 - **The aces' page** draws into texture memory at (576, 256), 64 by 256 texels of 16 bits, free
   there and only there: right of it lie the kit's letters. Its aircraft is two pieces for that.
 - **RECORDS in the Mission Simulator**: `files_best.c`.
