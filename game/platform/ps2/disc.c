@@ -12,17 +12,20 @@
  * delta against DISC1.BIN, LANG/<id>.DLT. Its image is a list of runs that
  * cover it in order; a run either takes sectors from DISC1.BIN (where the
  * translation left them alone, wherever they moved) or from the literal
- * sectors in the .DLT itself (what the translation changed):
+ * sectors in the .DLT itself (what the translation changed, and what lies
+ * between two changes: a disc drive should not go to and fro for it):
  *
  *   0   "AC3DLT2\0"
  *   8   u32 sectors in the translated image
- *   12  u32 runs, u32 literal sectors, u32 0
+ *   12  u32 runs, u32 literal sectors, u32 places
  *   24  runs: u32 first lba, u32 count, u32 source (bit 31: literal index,
  *       else the DISC1.BIN lba of the run's first sector), s32 address
  *       difference: a DISC1.BIN sector's header (BCD minute, second, frame)
  *       is moved by that many frames, so the sector reads exactly as on the
  *       translated disc
  *   ..  literal sectors, 2352 bytes each
+ *   ..  places: u32 first lba, u32 count, u32 DISC1.BIN lba: literal sectors
+ *       that are DISC1.BIN's too, carried along with what is around them
  *
  * disc_base_lba() gives the DISC1.BIN sector behind a translated one, so the
  * remastered music map (made against DISC1.BIN) works for every language.
@@ -52,6 +55,7 @@ FILE *storage_open_mode(const char *name, const char *mode);   /* runtime/src/st
 #define DELTA_HEADER  24u
 
 typedef struct { u32 lba, count, source; s32 msf_delta; } DeltaRun;
+typedef struct { u32 lba, count, base; } DeltaPlace;
 
 static FILE *image;                 /* DISC1.BIN */
 static int s_both = -1;             /* disc_both(), once known */
@@ -59,6 +63,8 @@ static u32 image_sectors;           /* of the disc the game sees */
 static FILE *delta;                 /* the language's .DLT, or NULL */
 static DeltaRun *runs;
 static u32 run_count, literal_base; /* file offset of the literal sectors */
+static DeltaPlace places[32];
+static u32 place_count;
 static u8 cache_bank[2][READ_AHEAD * RAW_SECTOR] __attribute__((aligned(64)));
 static u8 *cache = cache_bank[0];
 void spu2_service_stream(void);
@@ -587,6 +593,10 @@ static int open_delta(const char *path)
         next += r[i].count;
     }
     if (next != sectors) { free(r); fclose(f); return 0; }
+    const u32 more = rd32(head + 20);
+    place_count = 0;
+    if (more && more <= sizeof places / sizeof places[0] && !fseek(f, (long)(DELTA_HEADER + count * sizeof *r + (size_t)literals * RAW_SECTOR), SEEK_SET) &&
+        fread(places, sizeof places[0], more, f) == more) place_count = more;
     delta = f;
     runs = r;
     run_count = count;
@@ -647,7 +657,9 @@ u32 disc_base_lba(u32 lba)
 {
     if (!delta) return lba;
     const DeltaRun *r = run_of(lba);
-    return r && !(r->source & DELTA_LITERAL) ? r->source + (lba - r->lba) : 0xFFFFFFFFu;
+    if (r && !(r->source & DELTA_LITERAL)) return r->source + (lba - r->lba);
+    for (u32 i = 0; i < place_count; ++i) if (lba - places[i].lba < places[i].count) return places[i].base + (lba - places[i].lba);
+    return 0xFFFFFFFFu;
 }
 
 int disc_present(void) { return image != 0; }

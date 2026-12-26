@@ -28,9 +28,10 @@ What it does:
      names); a patch whose output is Japanese v1.1 itself (the packages'
      v1.0 / Asian-edition conversions) is not a language;
   3. for each language: patches both discs, joins them like the base, and
-     stores the result as LANG/<ID>.DLT, a sector delta against DISC1.BIN
-     (only the sectors the translation changed, a few MB), plus the
-     translated executable LANG/<ID>.EXE, and lists it in LANG/LANGS.TXT;
+     stores the result as LANG/<ID>.DLT: what the translation changed, and
+     what lies between two changed places, in a few large pieces, so that a
+     disc drive need not go to and fro (150 to 210 MB a language; the rest is
+     DISC1.BIN's: tools/ac3lib/delta.py); plus the translated executable LANG/<ID>.EXE, and lists it in LANG/LANGS.TXT;
      the game then offers a language menu at boot;
      with --appendisc: its film about the X-49 joins the game's movies
      (options, EXTRA, Movie Player), in each language a patch for that disc
@@ -82,7 +83,7 @@ import tempfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from ac3lib.disc import Disc, SECTOR, resolve_bin  # noqa: E402
 from ac3lib.merge import disc_number, merge_discs  # noqa: E402
-from ac3lib import vcdiff  # noqa: E402
+from ac3lib import delta, vcdiff  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -132,8 +133,6 @@ def patch_language(target, desc):
             return code
     return None
 
-DELTA_MAGIC = b'AC3DLT2\0'
-LITERAL = 0x80000000
 LANG_ORDER = ['ENG_NEMO', 'ENG_LWT', 'ITA_LWT']   # after the Japanese original (language 0)
 
 
@@ -305,97 +304,6 @@ def language_id_and_name(key, patch, names):
     return re.sub(r'[^A-Z0-9]', '', key.upper())[:8] or 'LANG', key.upper()[:36]
 
 
-# ---- sector delta ------------------------------------------------------------
-
-# Sectors are matched from the subheader on: the sync is the same everywhere,
-# and the header only holds the sector's own address (BCD minute, second,
-# frame), which changes wherever a translation moved data; Mode 2 EDC/ECC do
-# not cover it. A run keeps the difference between the two addresses (in
-# frames), and the game rewrites the header with it, so the rebuilt disc is
-# the translated one byte for byte.
-BODY = 16
-
-
-def bcd(v):
-    return (v >> 4) * 10 + (v & 15)
-
-
-def msf_frames(mm, i):
-    o = i * SECTOR + 12
-    return (bcd(mm[o]) * 60 + bcd(mm[o + 1])) * 75 + bcd(mm[o + 2])
-
-
-def write_delta(base_path, lang_path, out_path):
-    """LANG/<ID>.DLT: lang_path as runs of DISC1.BIN sectors and literal sectors
-    (format in game/platform/ps2/disc.c). Returns (runs, literal sectors)."""
-    fb, fl = open(base_path, 'rb'), open(lang_path, 'rb')
-    base = mmap.mmap(fb.fileno(), 0, access=mmap.ACCESS_READ)
-    lang = mmap.mmap(fl.fileno(), 0, access=mmap.ACCESS_READ)
-    nb, nl = len(base) // SECTOR, len(lang) // SECTOR
-    print(f'  indexing {nb} base sectors ...')
-    index = {}
-    for i in range(nb):
-        h = hashlib.blake2b(base[i * SECTOR + BODY:(i + 1) * SECTOR], digest_size=8).digest()
-        index.setdefault(h, i)
-
-    def same(b, l):
-        return base[b * SECTOR + BODY:(b + 1) * SECTOR] == lang[l * SECTOR + BODY:(l + 1) * SECTOR]
-
-    runs, literals = [], []
-    for i in range(nl):
-        if runs and not (runs[-1][2] & LITERAL):        # continue a base run where the next sector follows
-            lba, count, src, dmsf = runs[-1]
-            if src + count < nb and same(src + count, i) and msf_frames(lang, i) - msf_frames(base, src + count) == dmsf:
-                runs[-1][1] += 1
-                continue
-        sec = lang[i * SECTOR + BODY:(i + 1) * SECTOR]
-        b = index.get(hashlib.blake2b(sec, digest_size=8).digest())
-        if b is not None and same(b, i):
-            runs.append([i, 1, b, msf_frames(lang, i) - msf_frames(base, b)])
-        elif runs and runs[-1][2] & LITERAL:
-            runs[-1][1] += 1
-            literals.append(i)
-        else:
-            runs.append([i, 1, LITERAL | len(literals), 0])
-            literals.append(i)
-        if i % 50000 == 0:
-            print(f'\r  comparing: {i * 100 // nl:3d}%', end='', flush=True)
-    print('\r  comparing: 100%')
-    with open(out_path + '.tmp', 'wb') as f:
-        f.write(DELTA_MAGIC + struct.pack('<4I', nl, len(runs), len(literals), 0))
-        for r in runs:
-            f.write(struct.pack('<3Ii', *r))
-        for i in literals:
-            f.write(lang[i * SECTOR:(i + 1) * SECTOR])
-    os.replace(out_path + '.tmp', out_path)
-    return len(runs), len(literals)
-
-
-def check_delta(base_path, lang_path, delta_path):
-    """Rebuilds the translated image from the delta and compares (as the game reads it)."""
-    with open(delta_path, 'rb') as f:
-        d = f.read()
-    nl, nr, _, _ = struct.unpack_from('<4I', d, 8)
-    lit = 24 + 16 * nr
-    with open(base_path, 'rb') as b, open(lang_path, 'rb') as l:
-        for k in range(nr):
-            lba, count, src, dmsf = struct.unpack_from('<3Ii', d, 24 + 16 * k)
-            if src & LITERAL:
-                o = lit + (src & ~LITERAL) * SECTOR
-                got = bytearray(d[o:o + count * SECTOR])
-            else:
-                b.seek(src * SECTOR)
-                got = bytearray(b.read(count * SECTOR))
-                for j in range(count):                  # the header rewrite the game does
-                    t = msf_frames(got, j) + dmsf
-                    o = j * SECTOR + 12
-                    got[o:o + 3] = bytes(((v // 10) << 4 | v % 10) for v in (t // 4500, t // 75 % 60, t % 75))
-            l.seek(lba * SECTOR)
-            if bytes(got) != l.read(count * SECTOR):
-                return False
-    return True
-
-
 # ---- steps -------------------------------------------------------------------
 
 def open_pair(a, b):
@@ -555,20 +463,20 @@ def main():
             os.remove(p1)
             os.remove(p2)
             dlt = os.path.join(a.out, 'LANG', lid + '.DLT')
-            nr, nlit = write_delta(base, merged, dlt)
-            if not check_delta(base, merged, dlt):
+            nr, nlit, changed = delta.write(base, merged, dlt)
+            if not delta.check(base, merged, dlt):
                 # (the delta is made and checked from the same files: a second
                 # check that passes means the first one read wrong)
-                if not any(check_delta(base, merged, dlt) for _ in range(2)):
+                if not any(delta.check(base, merged, dlt) for _ in range(2)):
                     die(f'{dlt}: the delta does not rebuild the translated disc (checked three times)')
                 misread(f'the check of LANG/{lid}.DLT')
             os.remove(merged)
-            if nlit == 0:   # e.g. a conversion patch: the same game as the base
+            if changed == 0:   # e.g. a conversion patch: the same game as the base
                 print('  identical to the Japanese game: not a translation, skipped')
                 os.remove(dlt)
                 os.remove(os.path.join(a.out, 'LANG', lid + '.EXE'))
                 continue
-            print(f'  LANG/{lid}.DLT: {nr} runs, {nlit} changed sectors ({os.path.getsize(dlt) / 1e6:.1f} MB)')
+            print(f'  LANG/{lid}.DLT: {changed} changed sectors, {nlit} with what lies between them, in {nr} runs ({os.path.getsize(dlt) / 1e6:.0f} MB)')
             listed.append((lid, name))
         # A fixed order (the language setting is an index into this list,
         # and the patches' order in the folders differs from run to run):
@@ -592,6 +500,8 @@ def main():
         from ac3lib.xa_spu import repack_image
         print('repacking the XA audio for SPU2 ...')
         repack_image(base, log=lambda m: print(m, end='', flush=True))
+        for lid, _ in listed:
+            delta.repack(os.path.join(a.out, 'LANG', lid + '.DLT'))
         # 6. memory card Browser title and icons for the save directory
         from ac3lib.card_icon import write_assets
         game = Disc(base)

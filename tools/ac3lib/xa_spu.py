@@ -78,11 +78,11 @@ def _np_repack(audio_rows, stereo):
     return blk.reshape(n, AUDIO_BYTES)
 
 
-def repack_image(path, log=print):
-    """Repacks every 4-bit XA audio sector of a raw BIN image in place.
-    Returns (repacked, skipped 8-bit)."""
-    size = os.path.getsize(path)
-    total = size // SECTOR
+def repack_image(path, log=print, at=0, total=None):
+    """Repacks every 4-bit XA audio sector of a raw BIN image in place (at,
+    total: of total sectors from this byte on). Returns (repacked, skipped 8-bit)."""
+    if total is None:
+        total = (os.path.getsize(path) - at) // SECTOR
     done = eight = 0
     try:
         import numpy as np
@@ -91,7 +91,7 @@ def repack_image(path, log=print):
     chunk = 4096
     with open(path, 'r+b') as f:
         for first in range(0, total, chunk):
-            f.seek(first * SECTOR)
+            f.seek(at + first * SECTOR)
             buf = bytearray(f.read(min(chunk, total - first) * SECTOR))
             n = len(buf) // SECTOR
             todo = {0: [], 1: []}
@@ -127,7 +127,7 @@ def repack_image(path, log=print):
                 done += len(rows)
                 changed = True
             if changed:
-                f.seek(first * SECTOR)
+                f.seek(at + first * SECTOR)
                 f.write(buf)
             if log and first % (chunk * 16) == 0:
                 log(f'\r  XA -> SPU ADPCM: {first * 100 // max(total, 1):3d}%')

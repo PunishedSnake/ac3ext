@@ -130,11 +130,17 @@ than 0.8 s, from a disc image at PCSX2's speed. It waits:
 Not worth it: whatever was read in the last 0.9 to 7 MB, whole. In a session's 390 seeks only
 nine went back to a place that would still have been there.
 
-Worth it, not done: a language's pieces. An English disc image is the Japanese one plus a list of
-2,700 places that differ, and four of five are one to four sectors (a radio message's text at
-its beginning): the drive goes there and back again for each. They are 15 MB, too much to
-keep. The image builder could put them where they belong instead, one whole image for each
-language (1.4 GB each; a DVD has room for three).
+**A language's pieces** (27 December 2026). A translated disc is the Japanese one plus a
+list of what differs, and that was some 3,000 places, most of one to four sectors: a radio
+message's text at its beginning, and seven of every eight sectors of a translated film, the
+eighth of which, its sound, was still DISC1.BIN's. A drive goes there and back again for each.
+The first idea was a whole image for each language, 1.4 GB: with three of them the disc
+image passes 4 GB, and the builder refuses that. What lies between two changes goes along
+instead (`tools/ac3lib/delta.py`): the packs are one piece, each film is one, and a language
+has 6 or 7 pieces and 152 to 219 MB. The disc comes out the same, sector by sector. A disc
+image in PCSX2, title to Mission 1 with FAST LOADING: 203 fields of waiting before, 148 now.
+What is carried along keeps its place in DISC1.BIN in a list at the file's end, because the
+remastered music is looked up by it (`disc_base_lba`).
 
 **Sooner than it can.** The original's loader has places that were only ever safe because a disc
 is slow. The first shortcut found one: a mission unpacked on the picture after the hangar put

@@ -11,6 +11,9 @@ ISO9660 DVD image.
   - PCSX2: boot it directly.
 The game data is too large for a CD (DISC1.BIN alone is ~1.3 GB).
 tools/resub_build.py --image does the same right after building the folder.
+A folder built before December 27, 2026 has its languages in thousands of small
+pieces, which a disc drive reads slowly; they are joined first, in the folder
+(tools/ac3lib/delta.py).
 --ac2 DISC first adds the aircraft of the American Ace Combat 2 to the folder
 (UNITS.BIN and PLANES.BIN: tools/ac3lib/ac2.py, planes.py), for one built without.
 """
@@ -41,6 +44,11 @@ def main():
                 planes.build(a.ac2, f.read(), os.path.join(a.folder, 'PLANES.BIN'))
         except (OSError, ValueError, KeyError) as e:
             sys.exit(f'error: {a.ac2}: {e}')
+    from ac3lib import delta
+    try:
+        delta.join(a.folder, log=lambda m: print(m, flush=True))
+    except (OSError, ValueError) as e:
+        sys.exit(f'error: the languages of this folder: {e}')
     last = [-1]
 
     def progress(p):

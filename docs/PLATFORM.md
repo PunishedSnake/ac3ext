@@ -119,7 +119,8 @@ after taking damage" bug cannot occur), pressure-sensitive buttons on
 one game folder with every translation as a language (see docs/BUILDING.md).
 A translation is kept as `LANG/<ID>.DLT`, a sector delta against the joined
 Japanese image (runs of DISC1.BIN sectors wherever the translation left them
-alone, wherever they moved, plus the sectors it changed), and `LANG/<ID>.EXE`,
+alone, wherever they moved, plus the sectors it changed with what lies between
+two of them, in a few large pieces: docs/PS2_FIT.md), and `LANG/<ID>.EXE`,
 its ACE3.BIN. With more than one language installed the first screen
 (`logic/start_screen.c`) asks which one to play, cursor on the last choice;
 LANGUAGE MENU OFF starts straight in the saved one. It has the SCREEN setting

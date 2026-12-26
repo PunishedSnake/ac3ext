@@ -88,9 +88,12 @@ python3 tools/resub_build.py "Disc 1.cue" "Disc 2.cue" -o gamefiles \
 - Every `.xdelta` under `--patches` is tried on both discs (each window's
   checksum is checked, so a patch only fits its own disc); the two discs' patches of one translation form a language. Load
   Word Team and Project NEMO are recognised by name; `--name KEY=NAME` names
-  others. Each language is stored as `LANG/<ID>.DLT`, a sector delta against
-  `DISC1.BIN` (about 25-35 MB, checked to rebuild the translated disc byte
-  for byte), and `LANG/<ID>.EXE`, listed in `LANG/LANGS.TXT`. The game asks
+  others. Each language is stored as `LANG/<ID>.DLT`: what it changed and what
+  lies between two changes, in six or seven large pieces (150 to 220 MB, checked
+  to rebuild the translated disc byte for byte; `tools/ac3lib/delta.py`), the rest
+  is `DISC1.BIN`'s; and `LANG/<ID>.EXE`, listed in `LANG/LANGS.TXT`. A folder built
+  before 27 December 2026 has them in some 3,000 small pieces; `resub_image.py`
+  joins those by itself, no new build is needed. The game asks
   for the language at boot (it can be switched off in OPTIONS, EXTRAS, tab GAME).
 - `--music`: the 2024 remastered album (folder or zip, FLAC/MP3/WAV) matched
   into `MUSIC/` (tools/music/match_remaster.py); it plays in every language.

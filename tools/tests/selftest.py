@@ -196,6 +196,70 @@ def test_xa_spu(tmp):
     check('xa: SPU ADPCM repack is lossless', ok, f'done {done} eight {eight} again {again}')
 
 
+def test_delta(tmp):
+    """A language in few large pieces (ac3lib/delta.py): the disc comes out the
+    same, a built folder is joined, the sound is DISC1.BIN's kind."""
+    from ac3lib import delta, xa_spu
+    from ac3lib.disc import SECTOR
+    import random
+    rng = random.Random(5)
+
+    def sector(i, body, sound=False):
+        bcd = [(v // 10) << 4 | v % 10 for v in (i // 4500, i // 75 % 60, i % 75)]
+        sub = bytes((1, 0, 0x64, 1) if sound else (0, 0, 8, 0)) * 2
+        return bytearray(b'\0' + b'\xff' * 10 + b'\0' + bytes(bcd) + b'\2' + sub + body + bytes(4))
+
+    n = 11000
+    bodies = [rng.randbytes(2324) for _ in range(n)]
+    sound = {i for i in range(300, 700) if i % 8 == 7} | {10500}
+    base = [sector(i, b, i in sound) for i, b in enumerate(bodies)]
+    # the translation: scattered changes, a film but for its sound, three sectors more in the middle
+    new = [rng.randbytes(2324) if i in range(100, 900, 3) or (300 <= i < 700 and i not in sound) or i == 10000 else b for i, b in enumerate(bodies)]
+    order = [(new[i], i in sound) for i in range(4000)] + [(rng.randbytes(2324), False)] * 3 + [(new[i], i in sound) for i in range(4000, n)]
+    lang = [sector(i, b, s) for i, (b, s) in enumerate(order)]
+    folder = os.path.join(tmp, 'delta')
+    os.makedirs(os.path.join(folder, 'LANG'))
+    a, b, c = os.path.join(folder, 'DISC1.BIN'), os.path.join(tmp, 'lang.bin'), os.path.join(folder, 'LANG', 'ENG_T.DLT')
+    for path, sectors in ((a, base), (b, lang)):
+        with open(path, 'wb') as f:
+            f.writelines(sectors)
+    quiet = lambda *_: None  # noqa: E731
+    near, delta.NEAR = delta.NEAR, 0
+    joined = delta.dense
+    delta.dense = lambda runs, near=0: (runs, [])      # as folders were built before
+    try:
+        runs, _, changed = delta.write(a, b, c, quiet)
+        whole = delta.check(a, b, c)
+    finally:
+        delta.NEAR, delta.dense = near, joined
+    check('delta: a translation in small pieces is the same disc', whole and runs > 2 * delta.SCATTERED and changed > 450, f'{runs} runs, {changed}')
+    with open(c, 'rb') as f:
+        small = f.read()
+    delta.write(a, b, c, quiet)
+    d = delta.Delta(a, c)
+    pieces = d.pieces()
+    where = all(base[b][24:-4] == lang[a][24:-4] for a, _, b in d.places)
+    d.close()
+    check('delta: in large pieces too', delta.check(a, b, c) and pieces == 2 and where and d.places == [(101, 3899, 101)], f'{pieces} pieces, {d.places}')
+    with open(c, 'r+b') as f:                           # (a wrong sector is noticed)
+        f.seek(-1000, 2)
+        f.write(b'?')
+    check('delta: a wrong byte is found', not delta.check(a, b, c))
+    delta.write(a, b, c, quiet)
+    xa_spu.repack_image(a, log=None)
+    sounds, _ = delta.repack(c)
+    with open(c, 'rb') as f:
+        built = f.read()
+    with open(c, 'wb') as f:
+        f.write(small)
+    delta.join(folder, quiet)
+    with open(c, 'rb') as f:
+        after = f.read()
+    check('delta: a folder built before is joined into what is built now', after == built and sounds == 50, f'{sounds} sound sectors')
+    xa_spu.repack_image(b, log=None)
+    check('delta: with the sound for the SPU2', delta.check(a, b, c))
+
+
 def test_movie_pictures(tmp):
     """A frame of flat blocks, as version 2 (the DC itself) and 3 (its difference)."""
     from ac3lib import movie_pictures as mp
@@ -601,7 +665,7 @@ def main():
     if sys.platform.startswith('linux'):
         test_render_hosts()
     with tempfile.TemporaryDirectory() as tmp:
-        for t in (test_vcdiff, test_patch_language, test_iso, test_xa, test_xa_spu, test_aircraft, test_ac2, test_music_beside_film, test_card_icon, test_movie_pictures, test_launcher):
+        for t in (test_vcdiff, test_patch_language, test_iso, test_xa, test_xa_spu, test_delta, test_aircraft, test_ac2, test_music_beside_film, test_card_icon, test_movie_pictures, test_launcher):
             d = os.path.join(tmp, t.__name__)
             os.makedirs(d)
             t(d)
