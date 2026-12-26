@@ -503,6 +503,37 @@ void reverb_off(void)
     psx_spu_clear_reverb_work_area(mem_r32(K_REVERB_MODE));
 }
 
+#if defined(AC3_SCRIPTED) || defined(AC3_DEBUG)
+/* The haze's odd bands lie under the two pictures, 64 x 16 colours each: ground
+ * whose palettes something has painted over since is not there at all, from
+ * the cut of the view to the far land. Asked for in a flight's first ticks. */
+static u32 s_fade_sum[8];
+static u32 sum_of(u32 at)
+{
+    u32 sum = 1;
+    for (u32 k = 0; k < 0x800; k += 4) sum = sum * 31 + mem_r32(at + k);
+    return sum;
+}
+void palette_fades_check(void)
+{
+    extern void rt_log(const char *fmt, ...);
+    GUEST_FRAME(f, 0x830);
+    const u32 rect = FRAME_AT(f, 0x818), buf = FRAME_AT(f, 0x18);
+    u32 lost = 0;
+    for (u32 k = 0; k < 8; ++k) {
+        for (u32 part = 0; part < 4; ++part) {          /* (as they went in: four of 16 x 16, one after the other) */
+            mem_w16(rect, 64 * (k & 3u) + 16 * part);
+            mem_w16(rect + 2, k < 4 ? 0xF0 : 0x1F0);
+            mem_w16(rect + 4, 16);
+            mem_w16(rect + 6, 16);
+            psx_store_image(rect, buf + 0x200 * part);
+        }
+        if (sum_of(buf) != s_fade_sum[k]) lost |= 1u << k;
+    }
+    rt_log(lost ? "FATAL: haze palettes painted over since the mission was unpacked (bands %02x)\n" : "haze palettes in place\n", (unsigned)lost);
+}
+#endif
+
 /* 8005EBB8 */
 void palette_fades(u32 color, u32 list, s32 n)
 {
@@ -529,6 +560,9 @@ void palette_fades(u32 color, u32 list, s32 n)
                 ox = 0;
                 oy = 0x1F0;
             }
+#if defined(AC3_SCRIPTED) || defined(AC3_DEBUG)
+            s_fade_sum[i >> 1] = sum_of(out);
+#endif
             psx_load_image(r, out);
             for (u32 k = 1; k < 4; ++k) {
                 mem_w16(r, mem_r16(r) + 16);

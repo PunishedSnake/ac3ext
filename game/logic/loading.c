@@ -29,6 +29,8 @@ static s32 mul_local(s32 a, s32 b)
 void lib_srand(u32 seed)
 { mem_w32(0x800CBF58u, seed); }
 
+enum { LOADING_CLEARED = 6 };           /* pictures of the loading screen until nothing of the menus is cleared any more (3 at least, measured) */
+
 /* 800357C0 */
 u32 loading_frame(void)
 {
@@ -50,7 +52,11 @@ u32 loading_frame(void)
     }
     if (mem_r16s(mem_r32(K_LOAD_SCREEN)) >= 3) loading_draw();
     const u32 l = mem_r32(K_LOAD_SCREEN);
-    const u32 r = mem_r32(l + 8) == 0 ? 0x04000000u : 0u;
+    /* (what comes after puts the mission's haze palettes into the 16 lines
+     * under each picture. The first pictures of this screen still clear the
+     * menus' larger one, those lines too: the original's disc never came that
+     * soon, a record that is in memory already does) */
+    const u32 r = mem_r32(l + 8) == 0 && mem_r16s(l) >= LOADING_CLEARED ? 0x04000000u : 0u;
     mem_w16(l, mem_r16(l) + 1);
     return r;
 }

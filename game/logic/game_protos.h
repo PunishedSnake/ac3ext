@@ -1632,6 +1632,7 @@ void pairs_reset(void);
 u32 palette_animate(u32 orderTable, u32 packets, u32 list, s32 count);
 void palette_fade(u32 out, u32 in, s32 n, u32 color, u32 t);
 void palette_fades(u32 color, u32 list, s32 n);
+void palette_fades_check(void);         /* test and debug builds (mission_load.c) */
 bool part_ported_0(s32 part);
 u32 particle_compose_rotation(u32 matrix);
 u32 particle_debris(u32 particle, u32 view, u32 context);
