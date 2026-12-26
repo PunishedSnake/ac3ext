@@ -123,6 +123,11 @@ HOT_O2 = runtime/src/gpu.o runtime/src/gs_backend.o game/platform/geom.o game/pl
 $(addprefix $(BUILD)/,$(HOT_O2)): EE_CFLAGS += -O2
 endif
 
+# What runs once, or on a page of the menus, keeps its small data out of the
+# scratchpad (-G8 above), which is nearly full (docs/PS2_HARDWARE_NOTES.md).
+COLD = game/logic/start_screen game/logic/wing_hangar game/logic/ports/o2_a/movie_page runtime/src/jpeg
+$(COLD:%=$(BUILD)/%.o): EE_CFLAGS += -G0
+
 all: $(ELF)
 	$(EE_TOOL_PREFIX)size $(ELF)
 

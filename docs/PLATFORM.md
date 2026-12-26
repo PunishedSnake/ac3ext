@@ -219,7 +219,7 @@ FRAME RATE are no part of the presets.
 | CONTROL | STICK RESPONSE | `stick` | ORIGINAL, LINEAR, SMOOTH, PRECISE (radial dead zone and curve; the page draws the curve) |
 | CONTROL | VIBRATION | `rumble` | EXTENDED (the original's motors and more: the afterburner catching, the air brakes, explosions near by, a stall, a kill; `logic/rumble_more.c`), FULL (the original's), LOW, OFF |
 | GAME | ENEMIES | `enemies` | AGGRESSIVE (from NORMAL on the enemy's aircraft fight: Flight controls below), ORIGINAL |
-| GAME | WINGMEN PAGE | `wing_page` | ON (a mission with wingmen begins with the page for their orders, special weapons and aircraft), OFF (it is behind the pause menu's ORDERS) |
+| GAME | WINGMEN PAGE | `wing_page` | ON (the hangar has a third page, the wingmen's: their aircraft, first order and special weapon), OFF (they are behind the pause menu's ORDERS only) |
 | GAME | FAST LOADING | `fast_loading` | ON (a data record comes as fast as the disc, HDD or USB drive gives it, up to 32 sectors a field: from power-on to Mission 1 the loads are 94 fields together, from 908), OFF (the PS1 drive's 150 sectors a second; `game/platform/cd.c`). Movies, voices and the disc's music keep their pace either way |
 | GAME | BUG FIXES | `fixes` | FIXED, ORIGINAL (legacy bugs, docs/ENHANCEMENTS.md) |
 | GAME | LANGUAGE MENU | `language_menu` | ON (ask at boot), OFF |
@@ -819,13 +819,22 @@ the better the pilot in the mission's own record:
 
 - two to four at a time are after the player, and stay. One he is behind turns on him,
   an escort too, and relieves the hunter furthest away.
-- They lead him, come from both sides, pass, turn or loop back, and with him behind them
-  break, roll, reverse at low speed, pull down and away, or stop in the air and let him
-  past.
+- They lead him, come from both sides, and make one attack at a time: in, a missile, out
+  again at full speed, back from further off. One that does not get its nose round goes for
+  the place behind him, slower and so tighter; if that takes more than four to seven
+  seconds it leaves and comes again, instead of turning circles with him.
+- With him behind them they have one manoeuvre at a time: they break, roll, reverse at low
+  speed, pull down and away, or stop in the air and let him past. It costs them: for 5 to
+  15 seconds after it, by the skill, they have none, fly on at full speed, towards a friend
+  if one is ahead, and can be shot at.
 - They fire in a pass from ahead too, HARD and VERY HARD with more than one missile on
   its way, and now and then a special weapon by the aircraft: two missiles, a M.I.R.V., a
   homing laser. Between two launches at the player there are 7, 5 or 3.7 seconds at least.
-- One to three salvos of flares, used against a missile that is nearly there, by chance.
+- Flares are rare. From skill 2 on (NORMAL with a good pilot) an aircraft has one salvo,
+  the best two, with 25 seconds between them; it uses them against a missile that is nearly
+  there in 30 to 55 of a hundred cases; and after anybody's there are none at all for 30,
+  25 or 20 seconds (NORMAL, HARD, VERY HARD). Until the evening of 26 December it was up to
+  three each in 85 of a hundred, one after the other.
 
 What the scripts rely on is as it was. An aircraft on a path, with a task, called away or
 held by the script is none of these (`keen`), the goals, counts and flags the scripts ask
@@ -835,18 +844,21 @@ the missions' clocks and events ran as before; how long a fight takes is another
 Geofront, space, the net and Bug Hunt are the original's, and so is EASY. With ENEMIES:
 ORIGINAL the flight is the same to the bit (`flight_compare.py`: 5,400 pictures of three missions, the simulated memory included).
 
-`tools/tests/fight_bench.py` counts what it comes to: twelve missions, three minutes
+`tools/tests/fight_bench.py` counts what it comes to: fourteen missions, three minutes
 each, three times, against a pilot in the tool who never evades.
 
-| | hunters at a time | one flies at him within 1,600 m | missiles at him, a minute | he shoots down |
-|---|---|---|---|---|
-| EASY (either way) | 0.5 | 8% of the time | 0.0 | 3.9 |
-| NORMAL, original | 0.8 | 12% | 0.1 | 3.2 |
-| NORMAL | 1.1 | 19% | 1.8 | 2.4 |
-| HARD, original | 0.8 | 13% | 0.3 | 2.7 |
-| HARD | 1.4 | 24% | 3.3 | 1.7 |
-| VERY HARD, original | 0.9 | 11% | 0.2 | 2.6 |
-| VERY HARD | 1.8 | 31% | 6.2 | 1.1 |
+| | hunters at a time | one flies at him within 1,600 m | missiles at him, a minute | he shoots down | flares in a flight |
+|---|---|---|---|---|---|
+| EASY (either way) | 0.5 | 6% of the time | 0.0 | 3.2 | 0 |
+| NORMAL, original | 0.8 | 9% | 0.1 | 2.5 | 0 |
+| NORMAL | 1.0 | 14% | 1.3 | 2.1 | 0.4 |
+| HARD, original | 0.8 | 11% | 0.3 | 2.2 | 0 |
+| HARD | 1.3 | 19% | 2.8 | 1.5 | 0.9 |
+| VERY HARD, original | 0.8 | 9% | 0.2 | 2.1 | 0 |
+| VERY HARD | 1.6 | 25% | 5.5 | 1.4 | 1.7 |
+
+Of the time one is after him and near, it is turning circles in 5 to 8 of a hundred,
+getting away from him in 4 to 6, and on its way out and back in 6 to 12 (3 before).
 
 **Wingmen** (`logic/wingmen.c`). The original's follow the mission's plan: they leave
 everything marked TGT alone, look for somebody else near their place now and then, and
@@ -869,19 +881,47 @@ The sign for an order stands on the HUD's long line for three seconds.
 
 Each has a special weapon, its aircraft's or a chosen one: TWO MISSILES (10 a mission),
 M.I.R.V. (8), HOMING LASER (8), SHORT RANGE (12, aircraft only), GROUND MISSILE (10,
-ground targets only). It leaves in a missile's place, from half as far again, and the
-HUD says whose it was. (Until 26 December 2026 the two missiles were launched without a
-direction and hit nothing.) In the first three minutes of Mission 1 with a player who
-only circles, they shoot down eight aircraft on ATTACK, from three before.
+ground targets only), O.S.L. (2) and SPREAD BOMB (8). It leaves in a missile's place,
+from half as far again, and the HUD says whose it was. (Until 26 December 2026 the two
+missiles were launched without a direction and hit nothing.) In the first three minutes
+of Mission 1 with a player who only circles, they shoot down nine aircraft on ATTACK,
+from three before.
 
-**The wingmen's page.** With WINGMEN PAGE (GAME tab, on at first) a mission with wingmen
-begins with it, after the hangar and the loading and before anything moves; START goes
-on. A mission flown again from the pause menu begins without it, with the same choices. It is the page behind the pause menu's ORDERS: for each pilot the order, the special
-weapon (kept in AC3EXT.CFG by pilot) and the aircraft (kept until the power is off). An
-aircraft can be the mission's own choice, the player's, or one of those the mission
-brings for its other units, because their models are in memory; with it come its flight
-performance and its place in the HUD. The XR-900, the X-49 and the Aurora are not among
-them: scripts and effects know those by their numbers.
+- The **O.S.L.** comes from above and does not miss, so it is kept for the mission's
+  targets (TGT) and for the one the player has marked. What scripts protect it leaves alone.
+- **Spread bombs** need a run of their own (`bomb_run` in dogfight.c), on ATTACK or
+  DISPERSE with a target on the ground: level at 400 m over it, a bomb where it will come
+  down there (one and a half times the aircraft's speed, the game's own fall), straight on,
+  round again. For it a wingman may go below the height his mission keeps him at (Mission 4:
+  three and a half kilometres), with an eye on the ground ahead; afterwards the game's own
+  rule has him climb back. On the host they came down 25 to 65 m from the target, with a blast of
+  200 m; in Missions 2, 4 and 18 bombers do as well as missiles, or twice as well.
+- Both do the damage the player's do. For everything else a wingman's weapon does what his
+  aircraft's missile does, as in the original (`damage_apply`).
+
+**The wingmen's page** (`logic/wing_hangar.c`). With WINGMEN PAGE (GAME tab, on at first)
+the hangar has a third page behind the aircraft and its weapons, one for each wingman the
+mission begins with, in the story and in the simulator. It is made of the hangar's own
+parts: his aircraft in the window, with the shutter, the measures and the maker's sign; his
+special weapon as the game's own card, with its name and bars; his first order on the card
+above, with a sign of ours. Up and down choose between the three, left and right change
+it, circle goes to the next wingman and after the last one into the mission, cross back,
+START into the mission at once. (Until the evening of 26 December it was a page of the pause
+menu's kind that came up once the mission had begun.)
+
+- Who flies along stands in the mission's record. The hangar reads that ahead while the
+  player chooses (`logic/pantry.c`, 0.3 to 0.7 MB), looks up the units of his side with a
+  named pilot, and the mission then takes the record from memory: its loading has nothing
+  left to wait for on the disc. If it is not there in time the page waits for it, and if it cannot be read
+  there is no page.
+- The orders are put on as the mission begins (`wing_begin`), and again when it is flown
+  again. The special weapon is kept in AC3EXT.CFG by pilot, the aircraft until the power is
+  off.
+- An aircraft can be the mission's own choice, the player's, or one of those the mission
+  brings for its other units, because their models are in memory; with it come its flight
+  performance and its place in the HUD. The XR-900, the X-49 and the Aurora are not among
+  them: scripts and effects know those by their numbers.
+- The page behind the pause menu's ORDERS has the same choices during the mission.
 
 **Special weapon** (`logic/special_weapons.c`), as every game since Ace Combat
 04 has it. The hangar's second choice is one weapon, with two entries: one for

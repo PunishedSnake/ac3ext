@@ -14,7 +14,7 @@ themselves are not in the repository.
 | `SAY_JP` | those of the Japanese original; only the letters `menu_words.c` needs | M PLUS 1p Medium, Copyright 2016 The M+ Project Authors |
 | `RING` | FREE FLIGHT in the simulator's third circle | Oswald Bold, Copyright 2016 The Oswald Project Authors (https://github.com/googlefonts/OswaldFont) |
 | `LABEL` | KEY CONFIG's MODERN and its notes, where a patch drew that page anew | Oswald Bold |
-| `HEAD` | the number of the version beside MODEL-ID in the hangar | Open Sans ExtraBold |
+| `HEAD` | in the hangar: the number of the version beside MODEL-ID, the words of the wingmen's page | Open Sans ExtraBold |
 | `CLASS` | MODEL DISPLAY's class of what nobody can fly, English and Italian | Barlow Semi Condensed SemiBold |
 
 The hangar's name plates for aircraft of another game (`tools/ac3lib/plate_data.py`, drawn

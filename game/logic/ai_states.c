@@ -1305,11 +1305,11 @@ u32 ai_speed(u32 i)
     case 4:
         if (mem_r8(a + 63) && mem_r8(a + 96)) {
             if (!(mem_r32(e) & 0x40u) || mem_r32s(a + 148) < 0) want = mem_r32s(fp + 4);
-            else want = other_speed() + 8 * mem_r32s(a + 136);
+            else want = other_speed() + (s32)(8u * mem_r32(a + 136));
         } else if (mem_r32s(a + 148) < 0) {
             want = cruise_here;
         } else {
-            want = cruise_here + 8 * mem_r32s(a + 136);
+            want = cruise_here + (s32)(8u * mem_r32(a + 136));
         }
         break;
     case 5:

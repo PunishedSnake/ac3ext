@@ -452,7 +452,7 @@ void ai_goals(void)
             continue;
         }
         if (mem_r8(a + 60) == 10) continue;
-        if (ai_near_ceiling(i) || ai_near_floor(i)) {
+        if (ai_near_ceiling(i) || (!fight_low(i) && ai_near_floor(i))) {
             mem_w8(a + 61, 10);
             const u32 t = pair_drop_target(i);
             mem_w8(a + 96, t);

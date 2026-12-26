@@ -32,7 +32,7 @@ enum {
 static u16 s_sheet[ROWS][WORDS] __attribute__((aligned(4)));
 static u8 s_wide[65];                   /* each letter's own width; from '!' to '`', and a space's */
 static u8 s_face_at[FACES];             /* the row a typeface begins at, 0: it is not there */
-enum { SLOT_W = 12, SLOT_H = 20, SLOTS_ACROSS = 21, SLOT_LINES = 9, SLOTS = SLOTS_ACROSS * SLOT_LINES };
+enum { SLOT_W = 12, SLOT_H = 20, SLOTS_ACROSS = 21, SLOT_LINES = 8, SLOTS = SLOTS_ACROSS * SLOT_LINES };
 static struct { u16 code; u32 used; } s_slot[SLOTS];           /* the Japanese letters there are; in which picture each was used last */
 static u32 s_picture;
 static bool s_letters, s_corners;
@@ -199,13 +199,13 @@ s32 kit_width(const char *text)
 }
 /* a letter's picture at u, v on the page, w x h of it, at x .. x + wide, cut
  * where it leaves the window x0 .. x1 */
-static void letter(u32 u, u32 v, s32 w, s32 h, s32 x, s32 wide, s32 y, u32 rgb, s32 x0, s32 x1)
+static void letter(u32 u, u32 v, s32 w, s32 h, s32 x, s32 wide, s32 y, s32 high, u32 rgb, s32 x0, s32 x1)
 {
     const bool black = rgb == KIT_BLACK;
     if (x < x0) { const s32 off = x0 - x; u += (u32)off; w -= off; wide -= off; x = x0; }
     if (x + wide > x1) { w -= x + wide - x1; wide = x1 - x; }
     if (w <= 0 || wide <= 0) return;
-    picture(dr_page(PAGE_X, PAGE_Y, 0, 0), dr_clut(PAGE_X, PAGE_Y + RAMP_ROW), u, v, (u32)w, (u32)h, x, y, wide, h,
+    picture(dr_page(PAGE_X, PAGE_Y, 0, 0), dr_clut(PAGE_X, PAGE_Y + RAMP_ROW), u, v, (u32)w, (u32)h, x, y, wide, high,
             black ? 0x7C7C7Cu : tinted(rgb, LETTER_TINT), black ? KIT_SUBTRACT : KIT_ADD);
 }
 /* share: 256ths of the letters' own width (all of it where they are cut) */
@@ -214,7 +214,7 @@ static void letters(s32 x, s32 y, const char *text, u32 rgb, s32 share, s32 x0, 
     for (s32 at = 0; *text; ++text) {
         const u32 g = glyph(*text);
         const s32 wide = s_wide[g], from = x + (at * share >> 8), to = x + ((at + wide - 1) * share >> 8);
-        if (g != NO_GLYPH) letter(8 * (g & 31), g < 32 ? 0 : 16, wide - 1, 15, from, AC3_MAX(to - from, 1), y, rgb, x0, x1);
+        if (g != NO_GLYPH) letter(8 * (g & 31), g < 32 ? 0 : 16, wide - 1, 15, from, AC3_MAX(to - from, 1), y, 15, rgb, x0, x1);
         at += wide;
     }
 }
@@ -296,7 +296,8 @@ s32 kit_face_width(u32 face, const char *text)
     while (*text) { const FaceLetter *const l = face_letter(f, utf8(&text)); w += l ? l->step : f->space; }
     return w;
 }
-void kit_face(u32 face, s32 x, s32 middle, s32 w, const char *text, u32 rgb)
+void kit_face(u32 face, s32 x, s32 middle, s32 w, const char *text, u32 rgb) { kit_face_tall(face, x, middle, w, 1, text, rgb); }
+void kit_face_tall(u32 face, s32 x, s32 middle, s32 w, s32 tall, const char *text, u32 rgb)
 {
     const MenuFace *const f = &k_faces[face];
     const s32 wide = kit_face_width(face, text), share = wide > w ? (w << 8) / wide : 256;
@@ -304,7 +305,7 @@ void kit_face(u32 face, s32 x, s32 middle, s32 w, const char *text, u32 rgb)
     for (s32 at = 0; *text; ) {
         const FaceLetter *const l = face_letter(f, utf8(&text));
         u32 u = l ? l->x : 0, v = l ? s_face_at[face] + (u32)f->high * l->line : 0;
-        if (l && (face != FACE_SAY_JP || slot_of(f, l, &u, &v))) letter(u, v, l->wide, f->high, x + (at * share >> 8), AC3_MAX(l->wide * share >> 8, 1), middle - f->middle, rgb, 0, 320);
+        if (l && (face != FACE_SAY_JP || slot_of(f, l, &u, &v))) letter(u, v, l->wide, f->high, x + (at * share >> 8), AC3_MAX(l->wide * share >> 8, 1), middle - tall * f->middle, tall * f->high, rgb, 0, 320);
         at += l ? l->step : f->space;
     }
 }

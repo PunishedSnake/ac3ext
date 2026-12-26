@@ -39,7 +39,10 @@ void air_units_setup(void);
 void air_unit_setup(u32 i);
 void sky_light_setup(void);
 bool easy_controls(void);                   /* main_loop.c: EASY, where turns bank by themselves */
-void pantry_tick(void), pantry_clear(void);  /* pantry.c: the hangar's packs, read ahead */
+void pantry_tick(bool file), pantry_clear(void);     /* pantry.c: the hangar's packs and the mission, read ahead */
+void pantry_mission(s32 record);
+bool pantry_mission_put(s32 record, u32 to);
+const u8 *pantry_mission_at(u32 *bytes, bool *failed), *pantry_pack_at(u32 group, u32 *bytes);
 bool pantry_pack(u32 group, u32 to), pantry_planes(u8 *to, u32 at, u32 size);
 bool aircraft_leans(u32 i, u32 matrix);    /* model_prepare.c: the one the camera follows, as it is drawn */
 void aircraft_records(void);
@@ -1493,6 +1496,9 @@ s32  o2x_hangar_id(u32 index);
 void o2x_hangar_only(u32 id);
 void o2x_hangar_weapon_text(void);
 bool o2x_hangar_plane(u32 to);
+bool o2x_hangar_any(u32 id, u32 to, u32 measures);    /* one of the 36 out of whichever pack has it */
+void o2x_selector_model_load(void), o2x_selector_model_there(void);      /* selector_driver.c: the chosen aircraft's; after another is in its place */
+void o2x_selector_card(u32 card, s32 beside, s32 slide, s32 y, bool dimmed), o2x_selector_ratings(u32 card, s32 slide);                                  /* selector_cards.c */
 void o2x_model_begin(void), o2x_model_there(u32 id), o2x_model_box(void);
 void o2x_measures_text(const s32 numbers[5]);           /* the box DATA: length, width, height, weight, top speed (selector_chart.c) */
 u32  o2x_model_step(u32 id, u32 pressed);     /* the MODEL DISPLAY's next model (free_hangar.c) */
@@ -1515,15 +1521,21 @@ u32  level_shown(u32 level);
 enum { WING_BRIEFED, WING_ATTACK, WING_COVER, WING_DISPERSE, WING_DISPERSE_AIR, WING_DISPERSE_GROUND, WING_FORM_UP, WING_ORDERS };
 bool wing_present(void), wing_ordered(u32 i), wing_fired(u32 i, u32 target), wing_buttons(u32 buttons);
 void wing_reset(void), wing_goal(u32 i), wing_draw(void);
-bool wing_page_step(s32 *row, u32 repeat, u32 pressed), wing_page_holds(void);
-void wing_page_ask(void), wing_page_left(void);
+void wing_page_step(s32 *row, u32 repeat, u32 pressed), wing_begin(void), wing_mission(s32 mission);
+u32  wing_weapon(u32 who, s32 type), wing_weapon_store(u32 what), wing_first_order(u32 who), wing_plane(u32 who);     /* who: the pilot's number */
+void wing_weapon_step(u32 who, s32 type, s32 by), wing_order_first(u32 who, u32 order), wing_plane_set(u32 who, u32 type);
+const char *wing_weapon_word(u32 what), *wing_pilot(u32 who), *wing_order_word(u32 order);
+bool wing_flies(s32 type), wing_bombs(u32 i), wing_drops(u32 i, u32 target);
+/* wing_hangar.c: their page in the hangar */
+enum { SELECTOR_WINGMEN = 6 };                /* the hangar's state for it, after the original's 0 to 5 */
+void wing_hangar_ahead(void), wing_hangar_open(void), wing_hangar_tick(void), wing_hangar_cards(void);
+bool wing_hangar_wanted(void), wing_hangar_shown(void);
 s32  wing_patience(u32 i, s32 briefed), wing_reach(u32 i, s32 reach);
 u32  wing_page_draw(u32 ot, u32 p, s32 row);
 /* pause_pages.c: rows under the pause menu's own five */
 enum { PAUSE_ROWS = 3 };
 u32  pause_rows(void);                        /* (none in the host's comparisons) */
 extern int g_pause_page;
-extern const char *g_pause_title;
 const char *pause_row_name(u32 row);
 void pause_page_open(u32 row), pause_page_step(void);
 u32  pause_word(u32 ot, u32 p, u32 x, u32 y, u32 level, const char *word), pause_line(u32 ot, u32 p, u32 x, u32 y, const char *text, bool chosen);
@@ -1531,7 +1543,6 @@ u32  pause_panel(u32 ot, u32 p, u32 x, u32 y, u32 w, u32 rows, u32 at);
 u32  pause_page_draw(u32 ot, u32 p), pause_list(u32 ot, u32 p, u32 n, u32 at, const char *(*name)(u32), const char *(*value)(u32));
 void photo_open(void), photo_close(void), photo_put_back(void), photo_look(u32 v);
 void view_borrow(u32 v, const s32 pos[3], const s16 ang[3], u32 hidden, u32 h);
-void pause_page_wingmen(void);          /* the wingmen's page, in the pause menu's place */
 void pause_page_builder(void);          /* the Mission Builder's editor in the pause menu's place */
 bool photo_is_open(void), photo_step(u32 repeat);
 u32  photo_draw(u32 ot, u32 p);

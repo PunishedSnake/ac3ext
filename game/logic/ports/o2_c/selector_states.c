@@ -60,7 +60,8 @@ u32 o2_selector_confirm(void)
     
     GUEST_FRAME(frame, 24);
     u32 scene = mem_r32(G_SCENE);
-    if ((mem_r32(scene + 0x12C) & 16u) && !(mem_r32(scene + 0x128) & 47u)) {
+    if ((mem_r32(scene + 0x12C) & 16u) && !(mem_r32(scene + 0x128) & 47u) && wing_hangar_wanted()) wing_hangar_open();
+    else if ((mem_r32(scene + 0x12C) & 16u) && !(mem_r32(scene + 0x128) & 47u)) {
         for (size_t _i1 = 0; _i1 < 5; ++_i1) { const u32 fade = ((const u32[]){8u, 2u, 8u, 1u, 7u})[_i1]; o2_fade_set(fade, 3, -1, -1); }
         sound_play(91); sound_play(60);
         const u32 selector = mem_r32(K_SELECTOR);

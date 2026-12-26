@@ -147,6 +147,38 @@ bool o2x_hangar_plane(u32 to)
     return plane_shown(id) && plane_read(to, p->model_at, p->model_size);
 }
 
+/* One of the game's 36 out of whichever pack has it, once they are all read
+ * ahead: its pictures up, its model to `to`, its measures to `measures` (for
+ * the wingmen's page: the hangar's own pack stays where it is). */
+bool o2x_hangar_any(u32 id, u32 to, u32 measures)
+{
+    if (!id || id > FF_AIRCRAFT_LAST) return false;
+    static const u8 k_end[5] = { 18, 10, 26, 31, 37 };
+    u32 pack_of(u32 k) { u32 g = 0; while (k < k_first[g] || k >= k_end[g]) ++g; return g; }
+    u32 word(const u8 *at) { u32 v; memcpy(&v, at, 4); return v; }
+    const u32 g = pack_of(id), like = g == 4 ? k_made_of[id - 31] : id, from = pack_of(like);
+    u32 bytes, other;
+    const u8 *const pack = pantry_pack_at(g, &bytes), *const table = pantry_pack_at(from, &other);
+    if (!pack || !table) return false;
+    /* (a directory: how many, then where each is, from its own beginning) */
+    const u32 list = word(pack + 8), n = word(pack + list) & 0xFFFFu, k = id - k_first[g];
+    if (k >= n) return false;
+    const u32 at = list + word(pack + list + 4 + 4 * k), end = k + 1 < n ? list + word(pack + list + 8 + 4 * k) : bytes;
+    const u32 row = word(table + 4) + MEASURES * (like - k_first[from]);
+    if (at >= end || end > bytes || row + MEASURES > other) return false;
+    const u32 room = mem_alloc(end - at);
+    u8 *const there = mem_ptr(room, end - at), *const numbers = mem_ptr(measures, MEASURES);
+    if (there && numbers) {
+        memcpy(there, pack + at, end - at);
+        memcpy(numbers, table + row, MEASURES);
+        const u32 own = ld_relocate_dir(room);
+        o2_upload_menu_palette(mem_r32(own));
+        ulz_decode(mem_r32(own + 4), to);
+    }
+    heap_set(room);
+    return there && numbers;
+}
+
 /* where its measures are (24 bytes in the game's memory) */
 u32 o2x_hangar_measures(void)
 {

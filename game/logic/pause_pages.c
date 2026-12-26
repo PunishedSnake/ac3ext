@@ -24,7 +24,6 @@ enum { UP = 1, DOWN = 2, LEFT = 4, RIGHT = 8, OK = 0x10, BACK = 0x20, START = 0x
 enum { OPTIONS = 1, PHOTO, ORDERS, EDITOR };
 int g_pause_page;                       /* 0: the menu itself */
 static s32 s_row, s_first;
-const char *g_pause_title;              /* over the list in place of PAUSE */
 
 static const char *const k_name[PAUSE_ROWS + 1] = { "OPTIONS", "PHOTO MODE", "ORDERS", 0 };
 
@@ -114,10 +113,7 @@ u32 pause_list(u32 ot, u32 p, u32 n, u32 at, const char *(*name)(u32), const cha
         snprintf(count, sizeof count, "%u/%u", (unsigned)at + 1, (unsigned)n);
         p = text_chars(ot, p, X + W - 8 - 8 * (u32)strlen(count), top - UNDER_TITLE + 3, 0x606060u, count);
     }
-    if (g_pause_title) {
-        p = pause_mode(ot, p, 0x15);
-        p = text_chars(ot, p, X + 8, top - UNDER_TITLE + 3, 0x808080u, g_pause_title);
-    } else p = pause_text(125, top - UNDER_TITLE, ot, p, K_PAUSE_TITLE, 0xC0);
+    p = pause_text(125, top - UNDER_TITLE, ot, p, K_PAUSE_TITLE, 0xC0);
     return pause_mode(ot, p, 0x15);
 }
 
@@ -150,11 +146,9 @@ static void page_shut(bool flies)
 {
     const u32 scene = mem_r32(G_SCENE);
     settings_commit();
-    if (g_pause_page == ORDERS) wing_page_left();
     g_pause_page = 0;
     if (flies) mem_w32(scene, mem_r32(scene) | 0x8000000u);             /* (as the menu's first row) */
 }
-void pause_page_wingmen(void) { g_pause_page = ORDERS; s_row = s_first = 0; }
 
 void pause_page_step(void)
 {
@@ -162,8 +156,8 @@ void pause_page_step(void)
     if (g_pause_page == PHOTO) { if (!photo_step(repeat)) g_pause_page = 0; return; }
     if (g_pause_page == EDITOR) { if (!builder_step(repeat)) g_pause_page = 0; return; }
     if (pressed & (BACK | START)) { page_shut(pressed & START); return; }
-    if (g_pause_page != ORDERS) options_step(repeat, pressed);
-    else if (wing_page_step(&s_row, repeat, pressed)) page_shut(true);
+    if (g_pause_page == ORDERS) wing_page_step(&s_row, repeat, pressed);
+    else options_step(repeat, pressed);
 }
 u32 pause_page_draw(u32 ot, u32 p)
 {

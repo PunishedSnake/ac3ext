@@ -1,20 +1,38 @@
 # Handoff: taking over AC3ext development
 
+## Wingmen in the hangar, O.S.L. and bombs, a calmer enemy (Claude Opus 5.6, 26 Dec 2026, evening)
+
+- **The hangar's third page** (`logic/wing_hangar.c`, state 6 of the selector): docs/PLATFORM.md,
+  "The wingmen's page". The one that came up in the mission is gone, and with it
+  `wing_page_holds`. `o2x_hangar_any` shows any of the 36 aircraft out of the packs that are
+  read ahead; `o2x_selector_card` draws any of the game's sixteen weapon cards.
+- **The mission's record is read in the hangar** (`pantry_mission`), and `request_mission` takes
+  it from there. Whatever changes the mission between the two only loses the head start:
+  the record's number is compared.
+- **O.S.L. and SPREAD BOMB** for wingmen. `wing_weapons` has three bits a pilot, and seven weapons
+  now fill them: an eighth needs another layout.
+- **Enemies**: attack runs instead of circles, a pause after each manoeuvre (`winded`), rare flares
+  (`quiet`, FLARES_PAUSE). `fight_bench.py` has new columns: flares, circling, evading, out, moves,
+  rolls. `TRACK=file` writes where everybody is, for a plot.
+- The scratchpad's room for small data was down to 160 bytes. Files that run once or on a menu's page
+  are compiled with -G0 now (`COLD` in Makefile.native); put new menu code there.
+- The typeface HEAD has all capitals and twenty rows; for that the Japanese page keeps 168 letters
+  at a time, 21 fewer.
+
 ## Audit, enemies, wingmen, and the owner's nine points (Claude Opus 5.6, 26 Dec 2026)
 
 - docs/AUDIT.md: 14 findings with their state; docs/ENGINE.md: the port and its renderer
   described anew; docs/ROADMAP.md: the list of what may come. FPS60_AUDIT, NATIVE_RENDER and
   PS2_FIT are history now.
 - **Enemies fight** (`logic/dogfight.c`), **wingmen** fly by the same rules, have special
-  weapons that hit, and a page before the mission (`logic/wingmen.c`): docs/PLATFORM.md,
+  weapons that hit (`logic/wingmen.c`): docs/PLATFORM.md,
   Flight controls. Their numbers are in two tables, `k_level` and `k_skill`; turn them with
   `tools/tests/fight_bench.py` before and after.
 - `spawn_weapon` and its like take a weapon's direction from the 8 bytes behind its place
   (place + 16). A place put together by hand needs them.
 - While a mission begins (world + 4 = 2) the game drops every pause at the frame's end
-  (`SCENE_FLAG_NO_PAUSE`, set each tick by `mission_mode_update`); `wing_page_holds` keeps the flag
-  away for as long as the page is open.
-- A constant table of eight bytes or less goes into the scratchpad, which has 384 bytes
+  (`SCENE_FLAG_NO_PAUSE`, set each tick by `mission_mode_update`).
+- A constant table of eight bytes or less goes into the scratchpad, which has some 400 bytes
   left. Put small tables into one record (`k_level`), or the link stops.
 - Depths of what is drawn on an aircraft (engine glow), decks and roofs (`ZS_STANDS`), clouds by
   height and off the mountains, vapour in the pose the aircraft is drawn in, the hangar's

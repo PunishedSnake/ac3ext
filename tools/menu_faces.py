@@ -12,7 +12,7 @@ Font License (docs/FONTS.md):
     SAY_NEMO    Barlow Semi Condensed SemiBold   Project NEMO
     SAY_JP      M PLUS 1p Medium                 the Japanese original
     RING        Oswald Bold                      the words in the menus' circles
-    HEAD        Open Sans ExtraBold              numbers beside the hangar's MODEL-ID
+    HEAD        Open Sans ExtraBold              the hangar: numbers beside MODEL-ID, the wingmen's cards
     LABEL       Oswald Bold                      KEY CONFIG's words, for art without them
     CLASS       Barlow Semi Condensed SemiBold   MODEL DISPLAY's words for what nobody flies
 
@@ -46,7 +46,7 @@ FACES = [
     ('SAY_NEMO', 'barlow-semi-condensed', 'BarlowSemiCondensed_600SemiBold.ttf', 17.0, 23, 9.0, 1.0, 3, LATIN),
     ('SAY_JP', 'm-plus-1p', 'MPLUS1p_500Medium.ttf', None, 20, 10.0, 1.0, 4, None),
     ('RING', 'oswald', 'Oswald_700Bold.ttf', 12.6, 13, 6.5, 1.2, 2, 'BDEFGHILMNORSTU'),
-    ('HEAD', 'open-sans', 'OpenSans_800ExtraBold.ttf', 9.3, 10, 5.0, 1.4, 2, '0123456789/'),
+    ('HEAD', 'open-sans', 'OpenSans_800ExtraBold.ttf', 9.3, 10, 5.0, 1.4, 2, CAPITALS),
     ('LABEL', 'oswald', 'Oswald_700Bold.ttf', 14.6, 17, 8.5, 1.04, 2, CAPITALS),
     ('CLASS', 'barlow-semi-condensed', 'BarlowSemiCondensed_600SemiBold.ttf', 11.6, 15, 6.0, 1.3, 2, None),
 ]

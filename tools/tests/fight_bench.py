@@ -14,6 +14,12 @@ A line for each level (EASY, NORMAL, HARD, VERY HARD), the mean of all flights:
   shots     guided weapons fired at him by aircraft, a minute
   damage    in percent of a whole aircraft, a minute (he flies on)
   his       missiles; fooled: that lost their target to flares; kills
+  flares    salvos the enemy threw in a flight
+  circling  of the time one is after him and within 1,600 m, it has turned
+            three quarters of a circle or more one way in the last ten seconds
+  evading   of the same time, it is busy getting away from him;
+            out: flying off to come back; moves: evasive manoeuvres an aircraft
+            begins a minute; rolls: whole turns about its axis a minute
 
 --missions has a line for each image too, and --set key=value any setting
 (--set enemies=0: the original's enemies). The pilot (flight_compare/fight.c)
@@ -35,11 +41,12 @@ LEVELS = ["EASY", "NORMAL", "HARD", "VERY HARD"]
 
 def line(title, runs):
     total = [sum(column) for column in zip(*runs)]
-    ticks, hunters, near, nose, behind, shots, harm, _, his, fooled, kills, down = total
+    ticks, hunters, near, nose, behind, shots, harm, _, his, fooled, kills, down, away, out, past, moves, roll, thrown, rounds, close = total
     minutes = ticks / 1800
     n = len(runs)
     print(f"{title:22} {hunters / ticks:7.1f} {100 * near / ticks:5.0f}% {100 * nose / ticks:7.0f}% {100 * behind / ticks:6.0f}% {shots / minutes:6.1f} "
-          f"{harm / minutes:6.0f}% {his / n:5.1f} {fooled / n:6.1f} {kills / n:5.1f}" + (f"   ({down} into the ground)" if down else ""))
+          f"{harm / minutes:6.0f}% {his / n:5.1f} {fooled / n:6.1f} {kills / n:5.1f}"
+          f" {thrown / n:6.1f} | {100 * rounds / max(close, 1):5.0f}% {100 * away / max(close, 1):4.0f}% {100 * out / max(close, 1):4.0f}% {moves * 1800 / max(close, 1):5.1f} {roll * 1800 / max(close, 1):5.0f}" + (f"   ({down} into the ground)" if down else ""))
 
 
 def main():
@@ -85,7 +92,7 @@ def main():
         jobs = [(int(level), seed) for level in a.levels for seed in range(1, a.seeds + 1)]
         with ThreadPoolExecutor(os.cpu_count()) as pool:
             rows = [row for part in pool.map(fly, jobs) for row in part if row[2]]
-        print(f"{'':22} hunters  near nose on behind  shots damage   his fooled kills")
+        print(f"{'':22} hunters  near nose on behind  shots damage   his fooled kills flares | circling evading out moves rolls")
         for level in map(int, a.levels):
             mine = [r for r in rows if r[1] == level]
             if a.missions:

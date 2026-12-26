@@ -20,13 +20,21 @@
  *              been behind for a moment turns on him whatever it was doing,
  *              an escort too, and goes back to its charge afterwards
  *   how        he is led, not followed; two or more come from both sides;
- *              after a pass they turn, pull over the top or run and come back;
- *              with him behind them they break, roll, reverse from side to
- *              side at low speed, pull down and away
+ *              it is an attack at a time: in, a missile, out again at full
+ *              speed, and back from further off. Nobody turns circles with him:
+ *              one that cannot get its nose round goes for the place behind
+ *              him, slower and so tighter, and if that does not help it leaves
+ *              and comes again
+ *   evading    with him behind them one manoeuvre at a time: a break, a roll,
+ *              a reversal, down and away. It costs them: for some seconds after
+ *              it they fly on, at full speed and towards a friend if there is
+ *              one, and can be shot at (`winded`)
  *   weapons    in a pass from ahead too; their gun when it would hit; on HARD
  *              and VERY HARD more than one missile on its way, and special
  *              weapons by the aircraft
- *   flares     against a missile that is nearly there, a few aboard
+ *   flares     against a missile that is nearly there, now and then: one salvo
+ *              aboard, two for the best, a long pause between them, and never
+ *              two aircraft shortly after one another (`quiet`)
  *
  * What the skill in the mission's own record (0 to 3) and the level add up to
  * decides how much of it one can (skill()).
@@ -41,7 +49,8 @@
  * tunnels, in space and in the net, and EASY, are the game's own.
  *
  * A wingman flies as an enemy of skill 2 or better would; his order says who,
- * and wingmen.c when he fires.
+ * and wingmen.c when he fires. With bombs aboard he also flies at what is on
+ * the ground, which the game's own approach does for all others (bomb_run).
  *
  * How far an aircraft pulls and rolls, and how fast it can be, stays what its
  * record says; only its engine answers (fight_push).
@@ -67,12 +76,14 @@ typedef struct {
     s16 left, turn;                     /* ticks of the mode, and to the next reversal */
     s16 behind, stuck;                  /* ticks its opponent has been behind it; that it has not got its nose on him */
     s16 angry, reload, rest;            /* ticks it is after him for what he did; to its next missile; after a turn at him */
+    s16 winded, spent;                  /* to its next manoeuvre; to its next flares */
     bool fitted;
 } Pilot;
 static Pilot s_pilot[32];
 static struct {
     u32 rolled;                         /* weapons in the air an aircraft has made up its mind about */
     u32 gap;                            /* ticks to the next launch at the player */
+    u32 quiet;                          /* and to the next flares, whoever's */
     u32 random;
 } s_all = { .random = 1 };
 
@@ -109,21 +120,25 @@ static const struct {
     u8 gap;                             /* ticks between two launches at him, whoever's */
     u8 specials;                        /* special weapons an aircraft has */
     s16 reload;                         /* ticks between two of one aircraft's, and up to half of it more */
+    s16 quiet;                          /* ticks between the flares of two aircraft */
     float leash;                        /* of what the mission gives it around its post */
     float gun;                          /* cosine: how well it aims before it fires */
 } k_level[4] = {
-    { 0, 0, 0, 0, 0, 1.0f, 1.0f }, { 2, 1, 210, 1, 420, 1.25f, 0.988f }, { 3, 2, 150, 2, 300, 1.6f, 0.982f }, { 4, 3, 110, 4, 210, 2.2f, 0.975f }
+    { 0, 0, 0, 0, 0, 0, 1.0f, 1.0f }, { 2, 1, 210, 1, 420, 900, 1.25f, 0.988f }, { 3, 2, 150, 2, 300, 750, 1.6f, 0.982f }, { 4, 3, 110, 4, 210, 600, 2.2f, 0.975f }
 };
 static const struct {
     u8 aim;                             /* ticks he is in front before a missile leaves; half of it from ahead */
     u8 notices;                         /* ticks he is behind before it does something */
     u8 flares, wary;                    /* salvos aboard; used, of a hundred missiles */
+    u8 stuck;                           /* ticks it tries to get its nose on him before it leaves */
     u8 does[6];                         /* of a hundred: break, reverse, roll, down, over, run (shake_off) */
+    s16 winded;                         /* ticks after a manoeuvre before it has another */
 } k_skill[SKILLS] = {
-    { 130, 90, 0,  0, { 60,  0,  0,  0,  0, 40 } }, { 100, 60, 1, 30, { 45, 10, 20,  0,  5, 20 } },
-    {  75, 45, 1, 45, { 30, 25, 18, 12,  8,  7 } }, {  60, 30, 2, 60, { 22, 30, 16, 16, 12,  4 } },
-    {  45, 22, 2, 75, { 18, 34, 14, 18, 14,  2 } }, {  35, 15, 3, 85, { 15, 36, 14, 19, 14,  2 } }
+    { 130, 90, 0,  0, 210, { 60,  0,  0,  0,  0, 40 }, 450 }, { 100, 60, 0,  0, 190, { 45, 10, 20,  0,  5, 20 }, 390 },
+    {  75, 45, 1, 30, 180, { 30, 25, 18, 12,  8,  7 }, 330 }, {  60, 30, 1, 40, 160, { 22, 30, 16, 16, 12,  4 }, 270 },
+    {  45, 22, 1, 50, 140, { 18, 34, 14, 18, 14,  2 }, 210 }, {  35, 15, 2, 55, 120, { 15, 36, 14, 19, 14,  2 }, 165 }
 };
+enum { FLARES_PAUSE = 750 };            /* ticks between two salvos of one aircraft */
 
 /* by the aircraft's number (free_flight.c, k_aircraft) */
 enum { SALVO = SPECIAL_SALVO, MIRV = SPECIAL_MIRV, LASER = SPECIAL_LASER };
@@ -136,7 +151,7 @@ void enemies_reset(void)
 {
     memset(s_pilot, 0, sizeof s_pilot);
     s_all.rolled = 0;
-    s_all.gap = 0;
+    s_all.gap = s_all.quiet = 0;
 }
 
 /* one of the enemy's that flies and fights, and that no script has in hand */
@@ -331,9 +346,11 @@ static void figure(u32 i, Pilot *p, u32 state, s32 pitch, s32 roll, u32 throttle
 static void split_s(u32 i, Pilot *p) { figure(i, p, BREAK, 0x2000, 0x2000 - mem_r16s(slot(i) + 28), CRUISE); }
 static void over_the_top(u32 i, Pilot *p) { figure(i, p, OVER_THE_TOP, 0, 0, FULL); }
 
-/* He is behind it. */
+/* He is behind it. One manoeuvre, and then none for a while. */
 static void shake_off(u32 i, Pilot *p, const Look *l, u32 s)
 {
+    if (p->winded) { begin(p, RUN, 90); return; }
+    p->winded = (s16)(k_skill[s].winded + (s32)rnd(90));
     u32 r = rnd(100), what = 0;         /* (what does not fit is a break) */
     while (what < 5 && r >= k_skill[s].does[what]) r -= k_skill[s].does[what++];
     if (s >= 4 && l->d < 1800.0f && l->closing < -2.0f && mem_r8(mem_r32(fit(i) + 24)) >= 2 && rnd(4) == 0) {
@@ -341,7 +358,7 @@ static void shake_off(u32 i, Pilot *p, const Look *l, u32 s)
         return;
     }
     switch (what) {
-    case 1: begin(p, SCISSORS, 150 + (s32)rnd(100)); p->flip = (u8)rnd(2); return;
+    case 1: begin(p, SCISSORS, 100 + (s32)rnd(60)); p->flip = (u8)rnd(2); return;
     case 2: figure(i, p, BREAK, 1500 + (s32)rnd(900), rnd(2) ? 0x3FF0 : -0x3FF0, CRUISE); return;
     case 3: if (room_below(i, l)) { split_s(i, p); return; } break;
     case 4: if (room_above(i, l)) { over_the_top(i, p); return; } break;
@@ -360,34 +377,65 @@ static void choose(u32 i, Pilot *p, const Look *l, u32 s)
         return;
     }
     if (l->ahead > 0.6f && l->seen < -0.4f && l->d < 1100.0f && l->closing > 5.0f) { begin(p, OVERSHOT, 40); return; }
-    p->stuck = (s16)(l->ahead < 0.6f && l->d < 6000.0f ? p->stuck + 1 : 0);
-    if (p->stuck > 170 && s) {                                          /* (round and round) */
-        const u32 r = rnd(3);
-        if (r == 0 && room_above(i, l)) over_the_top(i, p);
-        else if (r == 1 && room_below(i, l)) split_s(i, p);
-        else begin(p, RUN, 170 + (s32)rnd(80));
+    /* round and round with him, or he is about to go past in front of its wing: out, and in again */
+    const bool off = l->ahead < 0.6f && l->d < 6000.0f;
+    p->stuck = (s16)(off ? p->stuck + (l->ahead < 0.1f && l->seen > 0.2f ? 2 : 1) : AC3_MAX(p->stuck - 2, 0));
+    if (p->stuck <= k_skill[s].stuck) return;
+    if (s >= 3 && !p->winded && rnd(3) == 0) {                          /* (or, the good ones, over the top or under him) */
+        p->winded = k_skill[s].winded;
+        if (room_above(i, l)) { over_the_top(i, p); return; }
+        if (room_below(i, l)) { split_s(i, p); return; }
     }
+    begin(p, RUN, 130 + (s32)rnd(70));
 }
 static void after_the_pass(u32 i, Pilot *p, const Look *l, u32 s)
 {
-    const u32 r = s ? rnd(100) : 99;
-    if (r < 28 && room_above(i, l)) over_the_top(i, p);
-    else if (r < 40 && room_below(i, l)) split_s(i, p);
-    else if (r < 68) begin(p, RUN, 150 + (s32)rnd(90));
-    else begin(p, TURN, 40);
+    const u32 r = s ? rnd(100) : 0;
+    if (p->winded || r < 55) begin(p, RUN, 120 + (s32)rnd(80));
+    else if (r < 80 && room_above(i, l)) { p->winded = k_skill[s].winded; over_the_top(i, p); }
+    else if (r < 90 && room_below(i, l)) { p->winded = k_skill[s].winded; split_s(i, p); }
+    else begin(p, CHASE, 0);
 }
 
 static void unit(float v[3]) { const float n = sqrtf(dot(v, v)); for (u32 k = 0; k < 3; ++k) v[k] = n > 0.001f ? v[k] / n : 0; }
 
+/* what it is about (for tools/tests/fight_bench.py): 0 after him, 1 getting away from him, 2 on its way out and back, 3 past him */
+u32 fight_doing(u32 i)
+{
+    static const u8 k_about[] = { [CHASE] = 0, [TURN] = 1, [SCISSORS] = 1, [RUN] = 2, [PASS] = 3, [OVERSHOT] = 3, [FIGURE] = 1 };
+    return k_about[s_pilot[i % 32].mode];
+}
+
+/* the next of its own side that could take him off its back, or NOBODY */
+static u32 friend_of(u32 i, const Look *l)
+{
+    const u32 side = mem_r32(slot(i)) & 0x1C0u;
+    u32 best = NOBODY;
+    float near = 14000.0f;
+    for (u32 k = 0; k < 32; ++k) {
+        const u32 e = slot(k);
+        if (k == i || (~mem_r32(e) & (0x4000u | side)) || mem_r16s(e + 78) <= 0 || (k > 1 && !(flags(k) & 1u))) continue;
+        const Craft c = craft(k);
+        const float to[3] = { c.at[0] - l->me.at[0], c.at[1] - l->me.at[1], c.at[2] - l->me.at[2] }, d = sqrtf(dot(to, to));
+        if (d < 2000.0f || d > near || dot(to, l->me.way) < 0.2f * d) continue;         /* (ahead of it: it does not turn into his guns) */
+        near = d;
+        best = k;
+    }
+    return best;
+}
+
 /* the behaviours that go after somebody (ai_behaviours) */
+static bool bomb_run(u32 i);
 bool fight_flies(u32 i)
 {
+    if (bomb_run(i)) return true;
     const u32 a = rec(i), him = opponent(i);
     if (him == NOBODY || mem_r8(a + A_WHOM) != him) return false;
     Pilot *const p = pilot(i);
     const Look l = look(i, him);
     if (him) feel(p, &l);               /* (enemy_goal has) */
     const u32 s = skill(i);
+    if (p->winded) --p->winded;
     mem_w8(a + A_PHASE, 1);
     if (p->mode == FIGURE) {
         if (--p->left > 0 && mem_r8(a + A_STATE) != ENDED) return true;
@@ -398,7 +446,7 @@ bool fight_flies(u32 i)
         if (passed) after_the_pass(i, p, &l, s);
     }
     if (p->mode == CHASE) choose(i, p, &l, s);
-    if (p->mode == RUN && (l.d > 9000.0f || p->behind > 45)) begin(p, CHASE, 0);
+    if (p->mode == RUN && (l.d > 9000.0f || (p->behind > 45 && !p->winded))) begin(p, CHASE, 0);
     if (p->mode == FIGURE) return true;
 
     float right[3] = { l.me.way[2], 0, -l.me.way[0] }, aim[3];          /* (to one side of its way, level) */
@@ -413,7 +461,9 @@ bool fight_flies(u32 i)
         break;
     case RUN: {
         float away[3];
-        for (u32 k = 0; k < 3; ++k) away[k] = l.me.way[k] - (l.ahead > 0.0f ? 1.2f : 0.4f) * l.to[k];
+        const u32 with = l.seen > 0.5f ? friend_of(i, &l) : NOBODY;     /* (he is behind it: past a friend with him) */
+        const Craft c = craft(with == NOBODY ? i : with);
+        for (u32 k = 0; k < 3; ++k) away[k] = with != NOBODY ? c.at[k] - l.me.at[k] : l.me.way[k] - (l.ahead > 0.0f ? 1.2f : 0.4f) * l.to[k];
         away[1] *= 0.3f;
         unit(away);
         for (u32 k = 0; k < 3; ++k) aim[k] = l.me.at[k] + away[k] * 9000.0f;
@@ -436,13 +486,17 @@ bool fight_flies(u32 i)
         const bool gun = l.d < 2600.0f;
         const float t = gun ? l.d / 170.0f : AC3_MIN(l.d / AC3_MAX(1.2f * l.me.speed + l.closing, 40.0f), 60.0f);
         for (u32 k = 0; k < 3; ++k) aim[k] = l.him.at[k] + (l.him.v[k] - (gun ? l.me.v[k] : 0)) * t;
+        /* beside or behind him with the nose far off: for the place behind him, not for where he will be */
+        const bool wide = s >= 2 && p->mode == CHASE && l.ahead < 0.55f && l.seen < 0.3f && l.d < 4500.0f;
+        if (wide) for (u32 k = 0; k < 3; ++k) aim[k] = l.him.at[k] - l.him.way[k] * AC3_MIN(0.6f * l.d, 1400.0f);
         if (l.d > 5000.0f && s && (him || hunters(i))) {
             float across[3] = { l.to[2], 0, -l.to[0] };
             const float out = AC3_MIN((l.d - 5000.0f) * 0.5f, 3500.0f) * (p->side ? 1.0f : -1.0f);
             for (u32 k = 0; k < 3; ++k) aim[k] += across[k] * out;
             aim[1] -= p->side ? 900.0f : 0;
         }
-        throttle = l.ahead < 0.2f ? CRUISE : l.d > 5000.0f ? FULL : WITH_HIM;
+        /* (it turns at the same rate at any speed: slower is tighter) */
+        throttle = wide || (s && l.ahead < 0.5f && l.d < 6000.0f) ? SLOW : l.ahead < 0.2f ? CRUISE : l.d > 5000.0f ? FULL : WITH_HIM;
         break;
     }
     }
@@ -460,6 +514,69 @@ s32 fight_push(u32 i, s32 most)
 {
     const u32 him = opponent(i);
     return him == NOBODY || mem_r8(rec(i) + A_WHOM) != him ? most : AC3_MAX(most, 60 + 20 * (s32)skill(i));
+}
+
+/* ---- a wingman's bombs ---- */
+
+/* The game's bombs leave with one and a half times the aircraft's speed and
+ * fall by 669 / 4096 of a unit a tick more each tick (wpn_bomb); within 1,024
+ * units of where they burst everything is hit. So it comes in level, some 400 m
+ * over the target, lets one go where it will come down there, flies on, and
+ * turns round for the next when it has the room to.
+ *
+ * The missions keep most wingmen higher than that, some at three and a half
+ * kilometres. For this they may go lower (fight_low: ai_goals) and look at the
+ * ground ahead themselves; done, the game's own rule has them climb back. */
+static u32 bombed(u32 i)                /* what it is to bomb: a slot, or NOBODY */
+{
+    const u32 t = mem_r8(rec(i) + A_TARGET);
+    return t >= 32 && t != NOBODY && wing_bombs(i) ? t : NOBODY;
+}
+bool fight_low(u32 i) { return bombed(i) != NOBODY; }
+
+/* y of the way over the ground: `clear` above what is next on its way (y down) */
+static float over_ground(const Look *l, float clear)
+{
+    GUEST_FRAME(f, 0x20);
+    const u32 at = FRAME_AT(f, 0x10);
+    float highest = 1e9f;
+    for (u32 k = 0; k < 5; ++k) {
+        for (u32 n = 0; n < 3; ++n) mem_w32(at + 4 * n, (u32)(s32)((l->me.at[n] + l->me.v[n] * 24.0f * (float)k) * 4096.0f));
+        highest = AC3_MIN(highest, (float)ground_height(at, 0, 0) / 4096.0f);
+    }
+    return highest - clear;
+}
+static bool bomb_run(u32 i)
+{
+    enum { HIGH = 2000, BESIDE = 420, LATE = 700, ALIVE = 235, NEXT = 3000 };
+    const u32 a = rec(i), t = bombed(i);
+    if (t == NOBODY || mem_r8(a + A_WHOM) != t) return false;
+    Pilot *const p = pilot(i);
+    const Look l = look(i, t);
+    const float x = l.him.at[0] - l.me.at[0], z = l.him.at[2] - l.me.at[2], flat = AC3_MAX(sqrtf(l.me.v[0] * l.me.v[0] + l.me.v[2] * l.me.v[2]), 1.0f);
+    const float on = (x * l.me.v[0] + z * l.me.v[2]) / flat, beside = fabsf(x * l.me.v[2] - z * l.me.v[0]) / flat;     /* along its way, and off it */
+    const float fall = 669.0f / 4096.0f, down = 1.5f * l.me.v[1], h = AC3_MAX(l.him.at[1] - l.me.at[1], 1.0f);
+    const float ticks = (sqrtf(down * down + 2.0f * fall * h) - down) / fall, reach = 1.5f * flat * ticks;
+    const float away = AC3_MAX(sqrtf(x * x + z * z), 1.0f), room = reach + 1.3f * circle(i, &l);
+    mem_w8(a + A_PHASE, 1);
+    if (p->mode != RUN) {
+        p->mode = CHASE;
+        if (on < reach + flat && on > reach - (float)LATE && beside < (float)BESIDE && ticks < (float)ALIVE && wing_drops(i, t)) begin(p, RUN, 150);
+        else if (on < reach - (float)LATE && away < room) begin(p, RUN, 60);            /* (too near for this one) */
+    } else if (--p->left <= 0 && away > room) begin(p, CHASE, 0);
+    /* a point a little ahead: towards it, or straight on, and up or down to its height as steeply as it may */
+    const bool out = p->mode == RUN;
+    const float level = AC3_MIN(l.him.at[1] - (float)HIGH, over_ground(&l, 900.0f)), steep = 0.42f * (float)NEXT;
+    float aim[3] = { l.me.at[0] + (float)NEXT * (out ? l.me.v[0] / flat : x / away), l.me.at[1] + AC3_CLAMP(level - l.me.at[1], -steep, steep),
+                     l.me.at[2] + (float)NEXT * (out ? l.me.v[2] / flat : z / away) };
+    aim[1] = AC3_MAX(aim[1], (float)mem_r32s(mem_r32(fit(i) + 24) + 4) / 4096.0f);       /* (its ceiling) */
+    for (u32 k = 0; k < 3; ++k) mem_w32(a + A_AIM + 4 * k, (u32)(s32)AC3_CLAMP(aim[k] * 4096.0f, -2.1e9f, 2.1e9f));
+    const u32 y = mem_r32(a + A_AIM + 4);
+    goal_clamp(i, a + A_AIM);           /* (the area; not its floor) */
+    mem_w32(a + A_AIM + 4, y);
+    mem_w8(a + A_STATE, TURN_TO);
+    mem_w8(a + A_THROTTLE, out ? FULL : CRUISE);
+    return true;
 }
 
 /* ---- its weapons ---- */
@@ -507,6 +624,12 @@ void special_launch(u32 i, u32 target, u32 what)
     case SPECIAL_LASER: launch_rocket_18(mem_r32(e), e + 8, e + 56, him); return;
     case SPECIAL_SHORT: launch_sam_12(mem_r32(e), e + 8, e + 56, him); return;
     case SPECIAL_GROUND: launch_sam_13(mem_r32(e), e + 8, e + 56, him); return;
+    case SPECIAL_BOMB: launch_bomb(0x80068A58u, mem_r32(e), e + 8, e + 56, him, 512, 3, 1024, false); return;     /* (as the player's: player_weapons.c) */
+    case SPECIAL_OSL:
+        sound_at(25, slot(target) + 8, 0);
+        launch_68F34(mem_r32(e), e + 8, e + 56, him);
+        laser_beam(slot(target) + 8, slot(target) + 56);
+        return;
     default: break;
     }
     for (s32 side = -1; side <= 1; side += 2) {                         /* two, one from under each wing */
@@ -526,6 +649,7 @@ bool enemy_fired(u32 i, u32 target)
     const u32 wait = (u32)k_level[level()].reload, what = special_of(mem_r16s(slot(i) + 72));
     p->reload = (s16)(wait + rnd(wait / 2));
     s_all.gap = k_level[level()].gap;
+    if (p->mode == CHASE && mem_r32(rec(i) + 160) < 4000u && rnd(100) < 60) begin(p, RUN, 120 + (s32)rnd(60));     /* (that was it, and out again) */
     if (!what || !p->special || skill(i) < 2 || rnd(100) >= 45 || mem_r32(rec(i) + 160) < 3000u) return false;
     --p->special;
     special_launch(i, 0, what);
@@ -544,6 +668,8 @@ void enemies_tick(void)
         if (!(mem_r32(slot(i)) & 0x4000u) || !(flags(i) & 1u)) s_pilot[i].fitted = false;       /* (the place's next one is another) */
     if (!level()) return;
     if (s_all.gap) --s_all.gap;
+    if (s_all.quiet) --s_all.quiet;
+    for (u32 i = 2; i < 32; ++i) if (s_pilot[i].spent) --s_pilot[i].spent;
     enum { NEARLY = 2600, WEAPONS = 32 };
     const u32 base = mem_r32(G_WEAPONS), mask = mem_r32(base + 5448);
     s_all.rolled &= mask;
@@ -553,8 +679,10 @@ void enemies_tick(void)
         if (!(mem_r32(w + 108) & 0x40u) || mem_r8(w + 5) > 1 || mem_r32s(w + 104) > NEARLY || !keen(i)) continue;
         Pilot *const p = pilot(i);
         s_all.rolled |= 1u << n;
-        if (!p->flares || rnd(100) >= k_skill[skill(i)].wary) continue;
+        if (!p->flares || p->spent || s_all.quiet || rnd(100) >= k_skill[skill(i)].wary) continue;
         --p->flares;
+        p->spent = FLARES_PAUSE;
+        s_all.quiet = (u32)k_level[level()].quiet;
         flares_throw(i);
     }
 }

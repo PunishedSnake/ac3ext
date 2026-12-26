@@ -34,6 +34,7 @@ void kit_say(s32 x, s32 middle, s32 w, const char *text, u32 rgb);
 /* those of another typeface (menu_faces.h): FACE_RING, FACE_HEAD, and FACE_LABEL where menu_english_art() says no */
 void kit_face(u32 face, s32 x, s32 middle, s32 w, const char *text, u32 rgb);
 s32  kit_face_width(u32 face, const char *text);
+void kit_face_tall(u32 face, s32 x, s32 middle, s32 w, s32 tall, const char *text, u32 rgb);      /* so many times as high */
 u32  kit_say_face(void);                                                        /* the one kit_say has */
 
 /* A picture of the game's where it lies in the texture memory: x in texels of

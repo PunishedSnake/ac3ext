@@ -9,7 +9,8 @@
  * LEVEL 0 to 3 (EASY to VERY HARD). PILOT: circle flies a wide circle, fight
  * goes for the nearest enemy with missiles and gun and never evades, evade
  * breaks across a missile that is near as well and has flares. RECORD=file
- * writes his buttons, a line a tick, for a script of golden_frames.py.
+ * writes his buttons, a line a tick, for a script of golden_frames.py;
+ * TRACK=file where everybody is, whom he is after and what he does.
  */
 #define main compare_main
 #include "driver.c"
@@ -99,9 +100,21 @@ static void fly(const char *name, u32 level, u32 seed, int ticks)
     const u32 scene = rd(cur, 0x800BCE60u);
     const s32 whole = half_at(craft_of(0) + 78) > 100 ? half_at(craft_of(0) + 78) : 100;
     long hunters = 0, near = 0, nose = 0, behind = 0, shots = 0, harm = 0, hits = 0, kills = 0, mine = 0, fooled = 0;
-    u32 flying = 0, armed = 0, after[32];
+    long doing[4] = { 0 }, moves = 0, thrown = 0;
+    double roll = 0;
+    u32 flying = 0, armed = 0, after[32], did[32] = { 0 };
+    enum { LOOP = 300 };                /* (ten seconds) */
+    static float turned[32][LOOP];
+    float round[32] = { 0 }, head[32] = { 0 };
+    long circling = 0, close = 0;
+    memset(turned, 0, sizeof turned);
+    s32 lean[32] = { 0 };                /* (each one's roll a tick ago) */
+    u32 (*const about)(u32) = (u32 (*)(u32))dlsym(cur->lib, "fight_doing");
+    const u32 *const salvos = (const u32 *)dlsym(cur->lib, "g_flares_thrown");
+    const u32 before = salvos ? *salvos : 0;
     void (*const fresh)(void) = (void (*)(void))dlsym(cur->lib, "enemies_reset"), (*const dice)(u32) = (void (*)(u32))dlsym(cur->lib, "lib_srand");
     FILE *const record = getenv("RECORD") ? fopen(getenv("RECORD"), "w") : NULL;
+    FILE *const track = getenv("TRACK") ? fopen(getenv("TRACK"), "w") : NULL;
     wr(cur, scene + 916, level);
     if (fresh) fresh();
     if (dice) dice(seed);
@@ -130,17 +143,38 @@ static void fly(const char *name, u32 level, u32 seed, int ticks)
         armed = mask;
         float at[3], way[3];
         for (int k = 0; k < 3; ++k) { at[k] = place(me + 8 + 4 * k); way[k] = place(me + 56 + 4 * k); }
+        if (track && t % 5 == 0) fprintf(track, "%d 0 %.0f %.0f %.0f 0 0 0 0\n", t, at[0], at[1], at[2]);
         u32 now = 0;
         bool is_near = false, on_him = false, from_behind = false;
         for (u32 i = 2; i < 32; ++i) {
             const u32 e = craft_of(i);
             if ((rd(cur, e) & 0x41C0u) != 0x4080u) continue;
             if (half_at(e + 78) > 0) now |= 1u << i;
-            if (!in_play(i)) continue;
+            if (track && in_play(i) && t % 5 == 0) fprintf(track, "%d %u %.0f %.0f %.0f %u %u %u %d\n", t, i, place(e + 8), place(e + 12), place(e + 16), byte_at(mind_of(i) + 96), about ? about(i) : 0, byte_at(mind_of(i) + 99), half_at(e + 78));
+            if (!in_play(i)) { lean[i] = half_at(e + 28); continue; }
             hunters += !byte_at(mind_of(i) + 96);
+            const double leant = abs((s16)((half_at(e + 28) - lean[i]) << 4) >> 4) / 4096.0;
+            lean[i] = half_at(e + 28);
+            {                           /* round and round: more than three quarters of a circle one way in ten seconds */
+                const float to_side = atan2f(place(e + 56), place(e + 64));
+                float by = to_side - head[i];
+                if (by > 3.1416f) by -= 6.2832f; else if (by < -3.1416f) by += 6.2832f;
+                head[i] = to_side;
+                round[i] += by - turned[i][t % LOOP];
+                turned[i][t % LOOP] = by;
+            }
             float to[3], its[3], his = 0, ours = 0;
             for (int k = 0; k < 3; ++k) { to[k] = at[k] - place(e + 8 + 4 * k); its[k] = place(e + 56 + 4 * k); his += to[k] * its[k]; ours += to[k] * way[k]; }
             const float d = length(to) + 0.01f;
+            const u32 does = about ? about(i) : 0;
+            if (!byte_at(mind_of(i) + 96) && d < 8000.0f) {
+                ++close;
+                ++doing[does];
+                moves += does == 1 && did[i] != 1;
+                roll += leant;
+                circling += fabsf(round[i]) > 4.7f;
+            }
+            did[i] = does;
             if (d > 8000.0f) continue;
             is_near = true;
             if (his / (d * length(its) + 0.01f) < 0.87f) continue;
@@ -152,8 +186,10 @@ static void fly(const char *name, u32 level, u32 seed, int ticks)
         near += is_near; nose += on_him; behind += from_behind;
     }
     if (record) fclose(record);
-    printf("RUN %d %u %d %ld %ld %ld %ld %ld %ld %ld %ld %ld %ld %ld\n", half_at(scene + 908), level, t, hunters, near, nose, behind, shots, harm * 100 / whole, hits,
-           mine, fooled, kills, (long)down());
+    if (track) fclose(track);
+    thrown = salvos ? (long)(*salvos - before) : 0;
+    printf("RUN %d %u %d %ld %ld %ld %ld %ld %ld %ld %ld %ld %ld %ld %ld %ld %ld %ld %ld %ld %ld %ld\n", half_at(scene + 908), level, t, hunters, near, nose, behind, shots, harm * 100 / whole, hits,
+           mine, fooled, kills, (long)down(), doing[1], doing[2], doing[3], moves, (long)roll, thrown, circling, close);
     fflush(stdout);
 }
 

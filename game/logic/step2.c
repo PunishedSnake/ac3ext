@@ -538,7 +538,8 @@ void damage_apply(void)
         if (hits & 0x7FC0u) {
             if ((mem_r32(mem_r32(G_WORLD) + 4) & 4u) &&
                 (mem_r16(scene + 908) != 22 || mem_r16(e + 72) != 70 || (hits & 0x4000u))) {
-                if (!by) {
+                /* (Re-Sublimation: a wingman's bombs and O.S.L. do what the player's do; the game has one figure for all an aircraft fires) */
+                if (!by || ((mem_r32(e + 84) & 0xA00u) && by < 32 && wing_ordered(by))) {
                     const u32 h = mem_r32(e + 84);
                     s32 dmg = 0;
                     if (h & 0x40u) dmg = 70;

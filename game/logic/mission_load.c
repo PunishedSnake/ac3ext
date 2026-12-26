@@ -58,7 +58,6 @@ u32 request_mission(void)
         builder_start(&how);
     }
 #endif
-    wing_page_ask();
     free_flight_before_mission();   /* Free Flight: its mission and aircraft (free_flight.h) */
 #if defined(AC3_SCRIPTED) || defined(AC3_DEBUG)
     /* (research: any mission from the scripted start of Mission 1; its
@@ -74,10 +73,10 @@ u32 request_mission(void)
     const s32 aboard = mem_r16s(mem_r32(G_SCENE) + SC_AIRCRAFT);
     const bool simulated = (mem_r32(mem_r32(G_SCENE) + 0x96C) & 16u) || g_free_flight.active || g_setting[SET_RESEARCH_AIRCRAFT];
     if (plane_flown() && (!simulated || plane_flown()->like != aboard)) (void)plane_board(aboard);
-    pantry_clear();
     mem_w8(mem_r32(G_SCENE) + 0x957, 0);
     const u32 sc = mem_r32(G_SCENE);
     const s32 msn = mem_r16s(sc + SC_MISSION);
+    wing_mission(msn);
 #ifdef AC3_NATIVE_PS2
     extern void rt_log(const char *fmt, ...);
     rt_log("renderer mission id %d, aircraft %d\n", (int)msn, (int)aboard);
@@ -85,10 +84,20 @@ u32 request_mission(void)
     mem_w16(sc + 0x958, 0);
     mem_w16(sc + 0x3AC, 0);
     const u32 x = mem_r32(G_EXIT);
-    mem_w32(x + 0x60, ((u32)(mem_r16s(K_MISSION_RECORDS + (((u32)(msn)) << 1)))));
+    const s32 record = mem_r16s(K_MISSION_RECORDS + (((u32)(msn)) << 1));
+    mem_w32(x + 0x60, (u32)record);
     const u32 at = mem_alloc(records_size(x + 0x60, 1));
-    mem_w32(mem_r32(K_LOAD_SCREEN) + 8, 1);
-    request_records(mem_r32(G_EXIT) + 0x60, 1, at, K_RECORDS_LOADED);
+    if (pantry_mission_put(record, at)) {                               /* (the hangar has read it: as request_records leaves it) */
+        mem_w32(x + 0x60, at);
+        mem_w32(mem_r32(K_LOAD_SCREEN) + 8, 0);
+#ifdef AC3_NATIVE_PS2
+        rt_log("mission: its record was read in the hangar\n");
+#endif
+    } else {
+        mem_w32(mem_r32(K_LOAD_SCREEN) + 8, 1);
+        request_records(mem_r32(G_EXIT) + 0x60, 1, at, K_RECORDS_LOADED);
+    }
+    pantry_clear();
     const u32 d = mem_r32(K_DISPLAY);
     const u32 flags = mem_r32(d);
     mem_w32(d + 4, 0);

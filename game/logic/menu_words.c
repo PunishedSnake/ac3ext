@@ -205,13 +205,15 @@ static const char *const k_words[][4] = {
     { "DISPERSE GROUND", "", "", "Solo terra" },
     { "SP WEAPON", "", "", "Arma spec" },
     { "FORM UP", "", "", "Formazione" },
-    { "WINGMEN", "", "", "Gregari" },
-    { "BEGIN MISSION", "", "", "Inizia missione" },
     { "WEAPON", "", "", "Arma" },
     { "TWO MISSILES", "", "", "Due missili" },
     { "HOMING LASER", "", "", "Laser guidato" },
     { "SHORT RANGE", "", "", "Corto raggio" },
     { "GROUND MISSILE", "", "", "Missile terra" },
+    { "SPREAD BOMB", "", "", "Bomba spread" },
+    /* their page in the hangar */
+    { "WINGMAN", "", "", "Gregario" },
+    { "WINGMAN KEYS", "O: next   X: back   START: mission", "○:次へ  ×:戻る  START:出撃", "O: avanti   X: indietro   START: missione" },
     /* the pause menu's pages and the replay's */
     { "OPTIONS", "Options", "", "Opzioni" },
     { "PHOTO MODE", "", "", "Foto" },

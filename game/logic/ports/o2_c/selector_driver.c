@@ -43,6 +43,30 @@ u32 o2_voice_amplitude(void)
     return ((u32)(((s16)((leftTotal / 100 + rightTotal / 100) / 2))));
 }
 
+/* a model is where the hangar's is: the scene gets it */
+void o2x_selector_model_there(void)
+{
+    const u32 world = mem_r32(G_WORLD);
+    mem_w32(mem_r32(world + 0x250) + 0x20, mem_r32(mem_r32(K_SELECTOR) + 4));
+    const u32 model = mem_r32(mem_r32(world + 0x250) + 0x20);
+    ld_relocate_words(model, model + 4, 6);
+    const u32 objects = mem_r32(0x800BCE5Cu);
+    mem_w32(mem_r32(objects), 0);
+    const u32 preview = mem_r32(objects + 8);
+    mem_w32(preview, mem_r32(preview) | 0x1C000u);
+}
+/* the chosen aircraft's pictures and model, out of the pack that is there */
+void o2x_selector_model_load(void)
+{
+    const u32 menu = mem_r32(K_MENU);
+    const u32 group = o2_mission_aircraft_group_index(((u32)(mem_r16s(mem_r32(G_SCENE) + SC_MISSION))), mem_r32(menu + 0xC0));
+    const u32 pack = ld_relocate_dir(mem_r32(mem_r32(menu + 0xF4) + 4 * group));
+    const bool own = o2x_hangar_plane(mem_r32(mem_r32(K_SELECTOR) + 4));            /* (an aircraft of another game: planes.c) */
+    o2_upload_menu_palette(own ? 0 : mem_r32(pack));
+    if (!own) ulz_decode(mem_r32(pack + 4), mem_r32(mem_r32(K_SELECTOR) + 4));
+    o2x_selector_model_there();
+}
+
 /* 800F7994 */
 u32 o2_selector_model_stage(u32 request)
 {
@@ -69,20 +93,9 @@ u32 o2_selector_model_stage(u32 request)
         call_by_address(callback, "prepare selector model for menu mode", 1, 0, 0, 0);
         return 0;
     }
-    u32 menu = mem_r32(K_MENU);
+    const u32 menu = mem_r32(K_MENU);
     const u32 group = o2_mission_aircraft_group_index(((u32)(mem_r16s(mem_r32(G_SCENE) + SC_MISSION))), mem_r32(menu + 0xC0));
-    const u32 pack = ld_relocate_dir(mem_r32(mem_r32(menu + 0xF4) + 4 * group));
-    const bool own = o2x_hangar_plane(mem_r32(mem_r32(K_SELECTOR) + 4));            /* (an aircraft of another game: planes.c) */
-    o2_upload_menu_palette(own ? 0 : mem_r32(pack));
-    if (!own) ulz_decode(mem_r32(pack + 4), mem_r32(mem_r32(K_SELECTOR) + 4));
-    const u32 world = mem_r32(G_WORLD);
-    mem_w32(mem_r32(world + 0x250) + 0x20, mem_r32(mem_r32(K_SELECTOR) + 4));
-    const u32 model = mem_r32(mem_r32(world + 0x250) + 0x20);
-    ld_relocate_words(model, model + 4, 6);
-    const u32 objects = mem_r32(0x800BCE5Cu);
-    mem_w32(mem_r32(objects), 0);
-    const u32 preview = mem_r32(objects + 8);
-    mem_w32(preview, mem_r32(preview) | 0x1C000u);
+    o2x_selector_model_load();
     o2_fade_set(2, 1, 0, 25);
     o2_fade_set(8, 1, 0, 25);
     const u32 selector = mem_r32(K_SELECTOR);
@@ -100,7 +113,8 @@ u32 o2_selector_tick(void)
 {
     
     GUEST_FRAME(frame, 32);
-    if (o2x_free_hangar()) pantry_tick();
+    wing_hangar_ahead();                /* (the mission, and in it the wingmen: wing_hangar.c) */
+    pantry_tick(o2x_free_hangar());
     if (!(mem_r32(mem_r32(G_SCENE) + 0x96C) & 16u) && mem_r16s(mem_r32(K_SELECTOR)) != 5)
         o2_voice_control(1, 0);
     if (mem_r32(mem_r32(K_SELECTOR)) != 0x00020002u) {
@@ -112,16 +126,19 @@ u32 o2_selector_tick(void)
         o2_selector_model_tick();
     }
     const u32 state = mem_r16(mem_r32(K_SELECTOR));
-    if (state - 3 < 3) {
-        o2_selector_variants_tick();
+    if (state == SELECTOR_WINGMEN) wing_hangar_tick();
+    if (wing_hangar_shown()) wing_hangar_cards();
+    else if (state - 3 < 3 || state == SELECTOR_WINGMEN) {
+        if (state != SELECTOR_WINGMEN) o2_selector_variants_tick();     /* (else: that page is about to come up, or has gone) */
         const u32 menu = mem_r32(K_MENU);
         const u32 packet = o2_selector_cards(mem_r32(menu + 0x274), mem_r32(menu + 8));
         mem_w32(mem_r32(K_MENU) + 0x274, packet);
     }
     const u32 packet = o2_selector_chart(mem_r32(mem_r32(K_MENU) + 0x274));
     mem_w32(mem_r32(K_MENU) + 0x274, packet);
-    const u32 callback = mem_r32(K_SELECTOR_CALLBACKS + 4 * ((u32)(mem_r16s(mem_r32(K_SELECTOR)))));
+    const u32 callback = state == SELECTOR_WINGMEN ? 0 : mem_r32(K_SELECTOR_CALLBACKS + 4 * ((u32)(mem_r16s(mem_r32(K_SELECTOR)))));
     switch (callback) {
+    case 0: break;                      /* (the wingmen's page) */
     case 0x800F9E68u: o2_selector_begin(); break;
     case 0x800F9EC8u: o2_selector_choose(); break;
     case 0x800FA4E4u: o2_selector_commit_tick(); break;

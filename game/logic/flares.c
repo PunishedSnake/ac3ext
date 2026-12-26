@@ -153,9 +153,11 @@ static void eject(u32 i)
     }
 }
 /* an enemy's: two pairs */
+u32 g_flares_thrown;                    /* (for tools/tests/fight_bench.py) */
 void flares_throw(u32 i)
 {
     if (!g_setting[SET_FLARES]) return;
+    ++g_flares_thrown;
     eject(i);
     sound_at(25, slot(i) + 8, 0);
     s_more[i % 32] = 6;
