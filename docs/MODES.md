@@ -80,7 +80,9 @@ two cameras and half of the lines each.
   (`smooth_keep`, `smooth_back`), as for 60 pictures a second.
 - The HUD keeps its layout for a whole picture and is drawn at half its size
   about the picture's upper or lower line, so it lies in its half
-  (`display_hud_hint`'s last argument).
+  (`display_hud_hint`'s last argument). Exactly half, in 16:9 too, where its radar
+  is an ellipse then: a texel is a pixel, and the letters stay whole. With the
+  shape right they lost columns and could not be read (tried).
 
 Cost in PCSX2, Mission 1 over the city, for a tick of two fields (33.4 ms): two
 views 14 to 16 ms to build and 13 to 18 ms to send, one view at 60 pictures a
