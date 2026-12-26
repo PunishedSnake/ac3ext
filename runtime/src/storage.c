@@ -164,17 +164,29 @@ static int drive_read(const char *name, uint8_t *to, uint32_t max)
     fileXioClose(fd);
     return got;
 }
-static int drive_write(const char *name, const uint8_t *data, uint32_t size)
+static int drive_put(const char *path, const uint8_t *data, uint32_t size)
 {
-    char path[48];
-    if (!drive_there(1)) return -1;
-    snprintf(path, sizeof path, USB_DIR "/%s", name);
     const int fd = fileXioOpen(path, FIO_O_WRONLY | FIO_O_CREAT | FIO_O_TRUNC, 0666);
     if (fd < 0) return -1;
     const int put = fileXioWrite(fd, data, (int)size), shut = fileXioClose(fd);
     if (put == (int)size && shut >= 0) return 0;
     fileXioRemove(path);
     return -1;
+}
+/* The new file is whole before the old one goes: a drive that is full or
+ * pulled out leaves one of them. */
+static int drive_write(const char *name, const uint8_t *data, uint32_t size)
+{
+    char path[48], tmp[52];
+    if (!drive_there(1)) return -1;
+    snprintf(path, sizeof path, USB_DIR "/%s", name);
+    snprintf(tmp, sizeof tmp, "%s.TMP", path);
+    if (drive_put(tmp, data, size) < 0) return -1;
+    fileXioRemove(path);
+    if (fileXioRename(tmp, path) >= 0) return 0;
+    const int done = drive_put(path, data, size);       /* (a driver that cannot rename) */
+    if (done == 0) fileXioRemove(tmp);
+    return done;
 }
 #else
 void own_files_ready(void) {}
@@ -192,12 +204,25 @@ static int beside_read(const char *name, uint8_t *to, uint32_t max)
     fclose(f);
     return got;
 }
-static int beside_write(const char *name, const uint8_t *data, uint32_t size)
+static int beside_put(const char *name, const uint8_t *data, uint32_t size)
 {
     FILE *f = storage_open_mode(name, "wb");
     if (!f) return -1;
     const int whole = fwrite(data, 1, size, f) == size;
     return fclose(f) || !whole ? -1 : 0;
+}
+static int beside_write(const char *name, const uint8_t *data, uint32_t size)
+{
+    char spare[32], path[192], tmp[192];
+    snprintf(spare, sizeof spare, "%s.TMP", name);
+    path_of(path, sizeof path, s_base, name);
+    path_of(tmp, sizeof tmp, s_base, spare);
+    if (beside_put(spare, data, size) < 0) { remove(tmp); return -1; }
+    remove(path);
+    if (rename(tmp, path) == 0) return 0;
+    const int done = beside_put(name, data, size);      /* (a file system that cannot rename) */
+    if (done == 0) remove(tmp);
+    return done;
 }
 /* the place that is no card */
 static int drive(void) { return s_disc || !strncmp(s_base, "mass:", 5) ? OWN_ON_USB : OWN_ON_FOLDER; }

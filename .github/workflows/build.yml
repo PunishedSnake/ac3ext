@@ -5,7 +5,8 @@
 #     ac3resub.py on Linux and macOS (the same path users take: the ps2dev
 #     toolchain is downloaded by the launcher, not preinstalled);
 #   a tag v* (v0.7.0, v0.7.0-beta.1, ...): a GitHub release with the Linux
-#     build's ac3native.elf, ac3resub-tools.zip and SHA256SUMS. A tag with a
+#     build's ac3native.elf and ac3native-console.elf (for a real PS2), the
+#     builder with both (ac3resub-complete.zip), ac3resub-tools.zip and SHA256SUMS. A tag with a
 #     "-" is marked as a pre-release. ac3resub.py picks up the newest one.
 #
 # Nothing here touches game data: the game reads its files at run time, and
@@ -76,16 +77,9 @@ jobs:
           /tmp/render_patch
       - name: Compile the game through the launcher
         run: python3 ac3resub.py --source . fetch
-      - name: Package
-        run: python3 tools/package_release.py build/resub/ac3native.elf dist
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ac3native-${{ matrix.os }}
-          path: dist/
-
       # Keep the no-log hardware build separate from the launcher package.
       - name: Build for a real PS2
-        if: runner.os == 'Linux' && !startsWith(github.ref, 'refs/tags/')
+        if: runner.os == 'Linux'
         run: |
           sdk=$(find "$AC3RESUB_HOME/ps2dev" -type d -name ps2sdk -print -quit)
           test -f "$sdk/samples/Makefile.pref"
@@ -94,6 +88,18 @@ jobs:
           make -f Makefile.native CONSOLE=1 BUILD=build/console -j4
           cd build/console
           sha256sum ac3native.elf > SHA256SUMS
+      - name: Package
+        shell: bash
+        run: |
+          console=()
+          if [ -f build/console/ac3native.elf ]; then console=(build/console/ac3native.elf); fi
+          python3 tools/package_release.py build/resub/ac3native.elf dist ${console[@]+"${console[@]}"}
+          if [ -f build/console/ac3native.elf ]; then cp build/console/ac3native.elf dist/ac3native-console.elf; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ac3native-${{ matrix.os }}
+          path: dist/
+
       - uses: actions/upload-artifact@v4
         if: runner.os == 'Linux' && !startsWith(github.ref, 'refs/tags/')
         with:
@@ -163,5 +169,6 @@ jobs:
         run: |
           pre=""
           case "$GITHUB_REF_NAME" in *-*) pre="--prerelease" ;; esac
-          gh release create "$GITHUB_REF_NAME" dist/ac3native.elf dist/ac3resub-tools.zip dist/SHA256SUMS \
+          gh release create "$GITHUB_REF_NAME" dist/ac3native.elf dist/ac3native-console.elf dist/ac3resub-tools.zip \
+            dist/ac3resub-complete.zip dist/SHA256SUMS \
             --repo "$GITHUB_REPOSITORY" --title "AC3ext $GITHUB_REF_NAME" --generate-notes $pre

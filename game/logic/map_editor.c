@@ -778,6 +778,7 @@ bool editor_random(void)
     const s32 sets[2] = { tile_set_of_mission(p->mission), p->sea_mission ? tile_set_of_mission(p->sea_mission) : -1 };
     lift();
     if (sets[0] < 0) { editor_tell("THERE IS NO SUCH PLACE"); return false; }
+    if (!map_memory_left()) { editor_tell("NOT ENOUGH MEMORY"); return false; }      /* (before the map there is goes) */
     const enum MapTrouble t = other_sets(sets, sets[1] >= 0 ? 2 : 1);
     if (t != MAP_FINE) { s_ed.trouble = trouble_name(t); return false; }     /* (nothing is left to edit: builder_step) */
     map_again();

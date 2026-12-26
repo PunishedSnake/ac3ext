@@ -101,6 +101,8 @@ u32  map_note(u32 number, u8 corner[4]);
 enum { MAP_RECORDS = 0x4000 };
 u8  *map_records(u32 *guest);
 u8  *map_room(u32 size, u32 *guest);                    /* NULL: it is full */
+void map_room_back(u32 guest);                  /* the newest piece again */
+bool map_memory_left(void);                     /* for the rest of the game, and a random map's work */
 bool map_sky(u32 record, u8 sky[SKY_BYTES]);            /* any set of the library */
 bool map_sea(u32 set, u16 sea[4]);                      /* a set's open sea in this map's numbers (TileSetRecord.sea) */
 bool map_read_grid(u32 record, u32 set, u16 *grid);     /* the game's own map of a set, in this map's numbers */

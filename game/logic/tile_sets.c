@@ -602,6 +602,8 @@ u8 *map_records(u32 *guest)
     *guest = MEM_EXTRA_BASE + RECORDS_AT;
     return s_extra ? s_extra + RECORDS_AT : NULL;
 }
+/* the newest piece is not needed after all */
+void map_room_back(u32 guest) { if (guest >= MEM_EXTRA_BASE && guest - MEM_EXTRA_BASE < g_map.used) g_map.used = guest - MEM_EXTRA_BASE; }
 u8 *map_room(u32 size, u32 *guest)
 {
     const u32 at = (g_map.used + 63u) & ~63u;
@@ -723,9 +725,9 @@ u32 map_note(u32 number, u8 corner[4])
 }
 
 /* The rest of the game has to have its memory too: a photo, a file, the far land. */
-static bool room_left(void)
+bool map_memory_left(void)
 {
-    void *const p = malloc(0xC0000);
+    void *volatile p = malloc(0xC0000);             /* (volatile: a malloc whose block is only freed again is left out) */
     free(p);
     return p != NULL;
 }
@@ -763,7 +765,7 @@ enum MapTrouble map_add_set(u32 record)
         else if (!file_part(f, r->palettes_at, base_of(set), BASE_BYTES) || fread(s_light[set], sizeof(Light), 16, f) != 16 ||
                  fread(guide, 1, guide_size, f) != guide_size) trouble = MAP_READ_ERROR;
     }
-    if (!trouble && !room_left()) trouble = MAP_NO_MEMORY;
+    if (!trouble && !map_memory_left()) trouble = MAP_NO_MEMORY;
     u32 *const table = (u32 *)(void *)(s_extra + TABLE_AT);
     if (g_map.level == MAP_LEVEL_OF_SET) g_map.level = r->level;
     const s32 down = g_map.level - r->level;

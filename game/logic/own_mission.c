@@ -134,7 +134,8 @@ static u32 s_palettes;
 static u32 s_ground_table;                          /* the table of ground models with room for ours */
 
 /* A map's memory begins anew with it: so do ours. */
-void own_mission_forget(void) { s_readies = 0; s_born = 0; }
+static u8 s_refused[32];                            /* a bit by the library's number: no room was left for it on this map */
+void own_mission_forget(void) { s_readies = 0; s_born = 0; memset(s_refused, 0, sizeof s_refused); }
 
 static s32 squares(u32 many)                        /* a free square, or four that are one page */
 {
@@ -164,8 +165,9 @@ static void to_vram(u32 x, u32 y, u32 w, u32 h, const u8 *from, u8 *guest_at, u3
 static bool put_texture(const UnitModel *m, u8 *model)      /* model: its polygons take up where it came to lie */
 {
     const u32 size = 8192u * m->squares;
+    if (s_palettes + m->palettes > 256) return false;
     const s32 at = squares(m->squares);
-    if (at < 0 || s_palettes + m->palettes > 256) return false;
+    if (at < 0) return false;
     const u32 guest = mem_alloc(8192 + 64);         /* (a picture is loaded from the console's own memory) */
     u8 *const records = mem_ptr(guest, 8192 + 64);
     u8 *const file = malloc(size + 256);
@@ -224,14 +226,18 @@ static const Ready *ready(u32 lib)
 {
     for (u32 k = 0; k < s_readies; ++k) if (s_ready[k].lib == (s32)lib) return &s_ready[k];
     const UnitModel *const m = unit_model(lib);
-    if (!m || s_readies == OWN_UNITS) return NULL;
+    if (!m || s_readies == OWN_UNITS || lib >= 8 * sizeof s_refused || (s_refused[lib / 8] >> lib % 8 & 1u)) return NULL;
     u32 air = 0, ground = 0;
     for (u32 k = 0; k < s_readies; ++k) { if (s_ready[k].flies) ++air; else ++ground; }
     const bool flies = m->kind != UNIT_STANDS;
     if (flies ? air > AIR_LAST - AIR_FIRST : ground >= GROUND_MODELS - GROUND_FIRST) return NULL;
     u32 guest;
     u8 *const model = map_room(m->model_size, &guest);
-    if (!model || !from_disc(model, m->model_at, m->model_size) || !put_texture(m, model)) return NULL;
+    if (!model || !from_disc(model, m->model_at, m->model_size) || !put_texture(m, model)) {
+        if (model) map_room_back(guest);
+        s_refused[lib / 8] |= (u8)(1u << lib % 8);      /* (there will not be more room: not at every try) */
+        return NULL;
+    }
     Ready *const r = &s_ready[s_readies++];
     *r = (Ready){ (s16)lib, (u8)(flies ? AIR_FIRST + air : GROUND_FIRST + ground), flies, { 0 } };
     put_pointers(m, model, guest, r);
@@ -326,7 +332,7 @@ u32 own_mission_file(u32 file)
         mem_w32(world + 600, s_ground_table);
         mem_w32(scene + 0x1044, GROUND_MODELS);
     }
-    if (s_born != g_map.born) { s_readies = 0; s_born = g_map.born; }
+    if (s_born != g_map.born) { s_readies = 0; s_born = g_map.born; memset(s_refused, 0, sizeof s_refused); }
     all_again();
     return s_at;
 }

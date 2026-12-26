@@ -35,6 +35,7 @@
 #include <libmc.h>
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 
 FILE *storage_open_mode(const char *name, const char *mode);
 void rt_log(const char *fmt, ...);
@@ -183,11 +184,20 @@ static int stage_valid(int port, const char *marker, const u8 *data, int bytes)
            commit_words[2] == stage_hash(data, (u32)bytes);
 }
 
+/* Files of the port's own beside the game's: PHOTO MODE's pictures and the
+ * Mission Builder's maps (card_own_write). They are no part of the card the
+ * game sees, whose 15 blocks they would not fit into. */
+static int is_own_file(const char *name)
+{
+    const size_t n = strlen(name);
+    return (n > 4 && strcasecmp(name + n - 4, ".JPG") == 0) || (n > 5 && strcasecmp(name + n - 5, ".AC3M") == 0);
+}
+
 static int finish_replace(int port, const char *name, const char *tmp, const char *marker)
 {
     static sceMcTblGetDir entry __attribute__((aligned(64)));
     char path[64];
-    u32 limit = CARD_IMAGE_SIZE;
+    u32 limit = is_own_file(name) ? sizeof verify : CARD_IMAGE_SIZE;
     for (int i = 0; i < ICON_FILES; ++i)
         if (!strcmp(name, s_card_icon[i])) limit = ICON_MAX;
     path_of(path, sizeof path, tmp);
@@ -224,7 +234,7 @@ static int replace_file(int port, const char *name, const void *data, u32 size)
 static int is_game_file(const char *name)
 {
     const size_t n = strlen(name);
-    return name[0] != '.' && strcmp(name, ICON_SYS) != 0 && strcmp(name, SETTINGS) != 0 &&
+    return name[0] != '.' && !is_own_file(name) && strcmp(name, ICON_SYS) != 0 && strcmp(name, SETTINGS) != 0 &&
            !(n > 4 && strcmp(name + n - 4, ".ICN") == 0) &&
            !(n > 4 && (strcmp(name + n - 4, ".NEW") == 0 || strcmp(name + n - 4, ".TMP") == 0)) &&
            !(n > 3 && strcmp(name + n - 3, ".OK") == 0);
