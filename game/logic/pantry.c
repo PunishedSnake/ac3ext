@@ -1,0 +1,103 @@
+/*
+ * logic/pantry.c - what a page is going to show, read while nobody waits.
+ *
+ * The free hangar shows aircraft out of five packs, and those of another game
+ * out of a file of their own (free_hangar.c, planes.c). The original has room
+ * for one pack: for an aircraft of another maker it stops the music's stream,
+ * reads the next pack and goes on. Here all five (0.6 MB) and that file (up to
+ * 3 MB) are read into the memory the PS1 did not have, a little every tick from
+ * the moment the hangar opens, by handles of their own, so that the streams
+ * keep their place. Whatever is asked for before it is there comes the old
+ * way. A mission gives the memory back.
+ */
+#include "logic/port.h"
+#include "logic/planes.h"
+#include "platform/disc.h"
+
+#include <malloc.h>
+#include <stdlib.h>
+
+enum { PACKS = 5, ONCE = 8 };           /* sectors at once: some 16 ms of a USB 1.1 drive */
+typedef struct { u8 *at; u32 lba, sectors, in, bytes; bool failed; } Store;
+static Store s_pack[PACKS], s_file;
+
+static bool room(Store *s)
+{
+    if (!s->at) s->at = memalign(64, s->sectors * DISC_USER_SECTOR);
+    if (!s->at) s->failed = true;
+    return s->at != NULL;
+}
+static bool whole(const Store *s) { return s->sectors && s->in == s->sectors; }
+
+/* a little more of the first one that is not whole */
+void pantry_tick(void)
+{
+    if (mem_r32(mem_r32(G_SCENE) + 68)) return;                         /* (the game itself is reading) */
+    for (u32 k = 0; k < PACKS; ++k) {
+        Store *const s = &s_pack[k];
+        if (s->failed || whole(s)) continue;
+        if (!s->sectors) {
+            const u32 entry = kcd_entry((u32)mem_r16s(0x80109840u + 2 * k));     /* (loader.c, kcd_request_start) */
+            s->bytes = 4 * (mem_r32(entry) & 0x7FFFFu);
+            s->sectors = (s->bytes + DISC_USER_SECTOR - 1) / DISC_USER_SECTOR;
+            s->lba = mem_r32(entry + 4);
+        }
+        if (!room(s)) continue;
+        const u32 n = AC3_MIN(s->sectors - s->in, (u32)ONCE);
+        const int got = disc_fetch(s->lba + s->in, n, s->at + s->in * DISC_USER_SECTOR);
+        if (got < 0) s->failed = true;
+        else if (got) s->in += n;
+        return;
+    }
+    if (!planes() || s_file.failed || whole(&s_file)) return;
+    if (!s_file.sectors) {
+        const s32 size = disc_file_size("PLANES.BIN");
+        if (size <= 0) { s_file.failed = true; return; }
+        s_file.bytes = (u32)size;
+        s_file.sectors = (s_file.bytes + DISC_USER_SECTOR - 1) / DISC_USER_SECTOR;
+    }
+    if (!room(&s_file)) return;
+    const u32 n = AC3_MIN(s_file.sectors - s_file.in, (u32)ONCE);
+    const int got = disc_fetch_file("PLANES.BIN", s_file.in, n, s_file.at + s_file.in * DISC_USER_SECTOR);
+    if (got < 0) s_file.failed = true;
+    else if (got) s_file.in += n;
+}
+
+/* the hangar's pack of a group to the game's memory; false: it is not here yet */
+bool pantry_pack(u32 group, u32 to)
+{
+    const Store *const s = &s_pack[group < PACKS ? group : 0];
+    u8 *const at = mem_ptr(to, s->bytes);
+    if (group >= PACKS || !whole(s) || !at) return false;
+    memcpy(at, s->at, s->bytes);
+    return true;
+}
+/* a piece of PLANES.BIN */
+bool pantry_planes(u8 *to, u32 at, u32 size)
+{
+    if (!s_file.at || at + size > AC3_MIN(s_file.in * DISC_USER_SECTOR, s_file.bytes)) return false;
+    memcpy(to, s_file.at + at, size);
+    return true;
+}
+
+#if defined(AC3_SCRIPTED) || defined(AC3_DEBUG)
+/* a pack the game has read itself, as it came: the same? */
+void pantry_check(u32 group, u32 at)
+{
+    extern void rt_log(const char *fmt, ...);
+    u32 whole_ones = 0;
+    for (u32 k = 0; k < PACKS; ++k) whole_ones += whole(&s_pack[k]);
+    const Store *const s = &s_pack[group < PACKS ? group : 0];
+    rt_log("pantry: %u packs, %u of %u sectors of the planes; pack %u %s\n", (unsigned)whole_ones, (unsigned)s_file.in, (unsigned)s_file.sectors, (unsigned)group,
+           !whole(s) ? "is not here" : memcmp(mem_ptr(at, s->bytes), s->at, s->bytes) ? "DIFFERS" : "is the same");
+}
+#endif
+
+/* a mission begins: it wants the memory */
+void pantry_clear(void)
+{
+    disc_fetch_end();
+    for (u32 k = 0; k < PACKS; ++k) { free(s_pack[k].at); s_pack[k] = (Store){ 0 }; }
+    free(s_file.at);
+    s_file = (Store){ 0 };
+}

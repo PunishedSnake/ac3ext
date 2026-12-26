@@ -39,6 +39,8 @@ void air_units_setup(void);
 void air_unit_setup(u32 i);
 void sky_light_setup(void);
 bool easy_controls(void);                   /* main_loop.c: EASY, where turns bank by themselves */
+void pantry_tick(void), pantry_clear(void);  /* pantry.c: the hangar's packs, read ahead */
+bool pantry_pack(u32 group, u32 to), pantry_planes(u8 *to, u32 at, u32 size);
 bool aircraft_leans(u32 i, u32 matrix);    /* model_prepare.c: the one the camera follows, as it is drawn */
 void aircraft_records(void);
 void aircraft_record(u32 i);

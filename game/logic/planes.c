@@ -72,6 +72,7 @@ const char *plane_maker(s32 id) { return plane(id) ? "ACE COMBAT 2" : k_makers[k
 bool plane_read(u32 guest, u32 at, u32 size)
 {
     u8 *const to = mem_ptr(guest, size);
+    if (to && pantry_planes(to, at, size)) return true;
     FILE *const f = to ? storage_open_mode("PLANES.BIN", "rb") : NULL;
     const bool ok = f && !fseek(f, (long)at, SEEK_SET) && fread(to, 1, size, f) == size;
     if (f) fclose(f);

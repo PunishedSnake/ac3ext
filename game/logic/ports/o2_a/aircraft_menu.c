@@ -43,7 +43,17 @@ void o2_aircraft_load_begin(u32 mode, u32 previousBuffer)
         if (!mode) {
             buffer = mem_alloc(every ? o2x_hangar_room() : records_size(loader + 96, 1));
             mem_w32(menu() + 264, buffer);
-        } else { buffer = mem_r32(menu() + 264); cd_cancel_streams(); }          /* (in the hangar: what plays there would be read to its end first) */
+        } else {
+            buffer = mem_r32(menu() + 264);
+            if (every && pantry_pack(group, buffer)) {                  /* (it has been read ahead: the music plays on) */
+                mem_w32(menu() + 228, o2_aircraft_count(((u32)(mem_r16s(scene() + 908))), group));
+                mem_w32(loader + 96, buffer);                           /* (as request_records leaves it) */
+                mem_w32(scene() + 68, 0);
+                advance_load();
+                return;
+            }
+            cd_cancel_streams();                                        /* (what plays there would be read to its end first) */
+        }
     }
     const u32 count = o2_aircraft_count(((u32)(mem_r16s(scene() + 908))), group);
     mem_w32(menu() + 228, count);
@@ -64,6 +74,10 @@ void o2_aircraft_load_relocate(void)
 {
     
     GUEST_FRAME(frame, 24);
+#if defined(AC3_SCRIPTED) || defined(AC3_DEBUG)
+    extern void pantry_check(u32 group, u32 at);
+    if (o2x_free_hangar()) pantry_check(mem_r32(menu() + 196), mem_r32(menu() + 264));
+#endif
     const u32 directory = ld_relocate_dir(mem_r32(mem_r32(K_LOAD) + 96));
     const u32 state = menu();
     mem_w32(state + 36, directory); mem_w32(state + 184, mem_r32(directory));

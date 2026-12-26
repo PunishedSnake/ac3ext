@@ -715,6 +715,16 @@ A button of its own in the simulator's menu; docs/MISSION_BUILDER.md. Its tiles
 are in `TILES.BIN`, which the builder makes from the player's discs
 (docs/MAP_FORMAT.md), its maps are saved where photos are.
 
+### The hangar reads ahead
+
+The free hangar (the simulator's and a JAILBREAK pilot's) shows aircraft out of five
+packs, and those of another game out of PLANES.BIN. For an aircraft of another maker the
+original stops the music, reads the next pack and goes on. `logic/pantry.c` reads all
+five (0.6 MB) and that file (3 MB) into the EE's memory from the moment the hangar opens,
+16 KB a tick, by handles of its own (`disc_fetch`, disc.c), on a disc in the
+background: then a change of pack is a copy. Asked for before it is there, a pack comes the
+old way. A mission's loading gives the memory back.
+
 ### JAILBREAK
 
 A new game plus (`game/logic/jailbreak.c`), on the page with a pilot's six files

@@ -100,6 +100,7 @@ u32 o2_selector_tick(void)
 {
     
     GUEST_FRAME(frame, 32);
+    if (o2x_free_hangar()) pantry_tick();
     if (!(mem_r32(mem_r32(G_SCENE) + 0x96C) & 16u) && mem_r16s(mem_r32(K_SELECTOR)) != 5)
         o2_voice_control(1, 0);
     if (mem_r32(mem_r32(K_SELECTOR)) != 0x00020002u) {

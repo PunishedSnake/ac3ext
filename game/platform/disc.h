@@ -39,6 +39,15 @@ void disc_note_read(u32 lba);
 /* Number of the booted disc when both discs are served as one, else 0. */
 u32  disc_both(void);
 
+/* Reading ahead for a page (logic/pantry.c), beside the drive's own streams:
+ * whole sectors' data, `to` on 64 bytes. 1: there; 0: on its way, ask again
+ * for the same; -1: it cannot be read. */
+int  disc_fetch(u32 lba, u32 sectors, u8 *to);
+/* the same of a file of the game folder, from sector `first` of it on */
+int  disc_fetch_file(const char *name, u32 first, u32 sectors, u8 *to);
+s32  disc_file_size(const char *name);
+void disc_fetch_end(void);
+
 /* Switches the records that differ per disc to disc `number`. */
 void disc_follow(u32 number);
 

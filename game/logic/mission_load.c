@@ -73,6 +73,7 @@ u32 request_mission(void)
     const s32 aboard = mem_r16s(mem_r32(G_SCENE) + SC_AIRCRAFT);
     const bool simulated = (mem_r32(mem_r32(G_SCENE) + 0x96C) & 16u) || g_free_flight.active || g_setting[SET_RESEARCH_AIRCRAFT];
     if (plane_flown() && (!simulated || plane_flown()->like != aboard)) (void)plane_board(aboard);
+    pantry_clear();
     mem_w8(mem_r32(G_SCENE) + 0x957, 0);
     const u32 sc = mem_r32(G_SCENE);
     const s32 msn = mem_r16s(sc + SC_MISSION);

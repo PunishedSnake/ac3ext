@@ -38,6 +38,7 @@
 #include <string.h>
 #include <strings.h>
 #include <stdlib.h>
+#include <malloc.h>
 #include <kernel.h>
 #include <unistd.h>
 
@@ -522,8 +523,10 @@ static int open_delta(const char *path)
 
 /* Opens the game's disc: DISC1.BIN, seen through the language's delta when
  * one is given. The game cannot start without it. */
+static char delta_name[48];                             /* (for a second handle: disc_fetch) */
 int disc_open_language(const char *delta_path)
 {
+    snprintf(delta_name, sizeof delta_name, "%s", delta_path ? delta_path : "");
     s_both = -1;
     ahead_close();
     if (delta) fclose(delta);
@@ -654,4 +657,91 @@ u32 disc_both(void)
     }
     s_both = other && here == other;
     return (u32)s_both;
+}
+
+/* ---- reading ahead for a page (platform/disc.h) ----
+ * By handles and a job of its own: the windows above belong to the streams,
+ * which would lose their place. */
+#define FETCH_MOST 8u
+static struct { FILE *image, *delta, *file; char name[24]; u32 file_at; CdJob job; u8 *bounce; } fetch;
+
+/* the drive's: sectors of a disc file to `to`, in the background */
+static int fetch_disc(u32 lbn, u32 sectors, void *to)
+{
+    cdr_poll();
+    if (fetch.job.state == 3 && fetch.job.lbn == lbn && fetch.job.buf == to) { fetch.job.state = 0; return 1; }
+    if (fetch.job.state == 1 || fetch.job.state == 2) return 0;
+    if (fetch.job.state == 4) { fetch.job.state = 0; return -1; }
+    fetch.job = (CdJob){ .lbn = lbn, .sectors = sectors, .buf = to };
+    cdr_submit(&fetch.job);
+    return 0;
+}
+
+int disc_fetch(u32 lba, u32 sectors, u8 *to)
+{
+    long offset; u32 n; s32 msf;
+    if (!image || !sectors || sectors > FETCH_MOST || lba + sectors > image_sectors) return -1;
+    FILE *const from = source_of(lba, &offset, &n, &msf);
+    if (!from) return -1;
+    const u32 raw = FETCH_MOST * RAW_SECTOR + 4096;
+    if (!fetch.bounce && !(fetch.bounce = memalign(64, raw))) return -1;
+    if (n < sectors) {                                  /* (a translation's changed sector in between: one at a time) */
+        for (u32 k = 0; k < sectors; ++k) {
+            u8 one[DISC_WHOLE_SECTOR];
+            if (!disc_sector_ready(lba + k)) return 0;
+            if (!disc_read(lba + k, one)) return -1;
+            memcpy(to + k * DISC_USER_SECTOR, one + 12, DISC_USER_SECTOR);
+        }
+        return 1;
+    }
+    const u8 *at = fetch.bounce;
+    if (cd_mode) {
+        const u32 first = (u32)(offset / 2048), last = (u32)((offset + (long)sectors * RAW_SECTOR + 2047) / 2048);
+        const int got = fetch_disc((from == image ? cd_image_lbn : cd_delta_lbn) + first, last - first, fetch.bounce);
+        if (got <= 0) return got;
+        at += offset % 2048;
+    } else {
+        FILE **const own = from == image ? &fetch.image : &fetch.delta;
+        if (!*own) *own = from == image ? storage_open_mode("DISC1.BIN", "rb") : delta_name[0] ? storage_open_mode(delta_name, "rb") : NULL;
+        if (!*own || (ftell(*own) != offset && fseek(*own, offset, SEEK_SET)) || fread(fetch.bounce, RAW_SECTOR, sectors, *own) != sectors) return -1;
+    }
+    for (u32 k = 0; k < sectors; ++k) memcpy(to + k * DISC_USER_SECTOR, at + k * RAW_SECTOR + SYNC_BYTES + 12, DISC_USER_SECTOR);
+    return 1;
+}
+
+s32 disc_file_size(const char *name)
+{
+    u32 lbn, size;
+    if (cd_mode) return cdr_find(name, &lbn, &size) ? (s32)size : -1;
+    FILE *const f = storage_open_mode(name, "rb");
+    if (!f) return -1;
+    const long end = fseek(f, 0, SEEK_END) ? -1 : ftell(f);
+    fclose(f);
+    return (s32)end;
+}
+
+int disc_fetch_file(const char *name, u32 first, u32 sectors, u8 *to)
+{
+    u32 lbn, size;
+    if (cd_mode) return cdr_find(name, &lbn, &size) ? fetch_disc(lbn + first, sectors, to) : -1;
+    if (!fetch.file || strcmp(fetch.name, name)) {
+        if (fetch.file) fclose(fetch.file);
+        fetch.file = storage_open_mode(name, "rb");
+        snprintf(fetch.name, sizeof fetch.name, "%s", name);
+        fetch.file_at = 0;
+    }
+    if (!fetch.file || (fetch.file_at != first && fseek(fetch.file, (long)first * 2048, SEEK_SET))) return -1;
+    if (!fread(to, 1, sectors * 2048, fetch.file)) return -1;       /* (the last one is not full) */
+    fetch.file_at = first + sectors;
+    return 1;
+}
+
+void disc_fetch_end(void)
+{
+    if (fetch.job.state == 1 || fetch.job.state == 2) (void)cdr_wait(&fetch.job);
+    if (fetch.image) fclose(fetch.image);
+    if (fetch.delta) fclose(fetch.delta);
+    if (fetch.file) fclose(fetch.file);
+    free(fetch.bounce);
+    memset(&fetch, 0, sizeof fetch);
 }
