@@ -87,6 +87,9 @@ static struct {
     u32 random;
 } s_all = { .random = 1 };
 
+/* where the last bomb of each is on its way to: nothing more there until it has burst (bomb_run) */
+static struct { float x, z; s32 left; } s_hole[32];
+
 static u32 rnd(u32 n) { s_all.random = s_all.random * 1664525u + 1013904223u; return (s_all.random >> 16) % n; }
 static u32 rec(u32 i) { return mem_r32(G_AI_INFO) + 184 * i; }
 static u32 fit(u32 i) { return mem_r32(G_SLOT_RECORDS) + 64 * i; }
@@ -152,6 +155,7 @@ void enemies_reset(void)
     memset(s_pilot, 0, sizeof s_pilot);
     s_all.rolled = 0;
     s_all.gap = s_all.quiet = 0;
+    memset(s_hole, 0, sizeof s_hole);
 }
 
 /* one of the enemy's that flies and fights, and that no script has in hand */
@@ -522,7 +526,8 @@ s32 fight_push(u32 i, s32 most)
  * fall by 669 / 4096 of a unit a tick more each tick (wpn_bomb); within 1,024
  * units of where they burst everything is hit. So it comes in level, some 400 m
  * over the target, lets one go where it will come down there, flies on, and
- * turns round for the next when it has the room to.
+ * turns round for the next when it has the room to. What else it comes over on
+ * its way gets one too.
  *
  * The missions keep most wingmen higher than that, some at three and a half
  * kilometres. For this they may go lower (fight_low: ai_goals) and look at the
@@ -546,23 +551,55 @@ static float over_ground(const Look *l, float clear)
     }
     return highest - clear;
 }
+/* a bomb let go now, and a target on the ground: how far that is along its way and beside it, how far the bomb comes, in how many ticks */
+typedef struct { float on, beside, reach, ticks, flat; } Fall;
+static Fall fall_at(const Craft *me, u32 k)
+{
+    const Craft him = craft(k);
+    const float x = him.at[0] - me->at[0], z = him.at[2] - me->at[2], pull = 669.0f / 4096.0f, down = 1.5f * me->v[1], h = AC3_MAX(him.at[1] - me->at[1], 1.0f);
+    Fall f = { .flat = AC3_MAX(sqrtf(me->v[0] * me->v[0] + me->v[2] * me->v[2]), 1.0f) };
+    f.on = (x * me->v[0] + z * me->v[2]) / f.flat;
+    f.beside = fabsf(x * me->v[2] - z * me->v[0]) / f.flat;
+    f.ticks = (sqrtf(down * down + 2.0f * pull * h) - down) / pull;
+    f.reach = 1.5f * f.flat * f.ticks;
+    return f;
+}
+static bool under_it(u32 i, u32 k, const Fall *f)
+{
+    enum { BESIDE = 420, LATE = 700, ALIVE = 235, HOLE = 800 };
+    if (f->on >= f->reach + f->flat || f->on <= f->reach - (float)LATE || f->beside >= (float)BESIDE || f->ticks >= (float)ALIVE) return false;
+    const Craft c = craft(k);
+    return !s_hole[i].left || fabsf(c.at[0] - s_hole[i].x) + fabsf(c.at[2] - s_hole[i].z) > (float)HOLE;
+}
 static bool bomb_run(u32 i)
 {
-    enum { HIGH = 2000, BESIDE = 420, LATE = 700, ALIVE = 235, NEXT = 3000 };
+    enum { HIGH = 2000, LATE = 700, NEXT = 3000 };
     const u32 a = rec(i), t = bombed(i);
     if (t == NOBODY || mem_r8(a + A_WHOM) != t) return false;
     Pilot *const p = pilot(i);
     const Look l = look(i, t);
-    const float x = l.him.at[0] - l.me.at[0], z = l.him.at[2] - l.me.at[2], flat = AC3_MAX(sqrtf(l.me.v[0] * l.me.v[0] + l.me.v[2] * l.me.v[2]), 1.0f);
-    const float on = (x * l.me.v[0] + z * l.me.v[2]) / flat, beside = fabsf(x * l.me.v[2] - z * l.me.v[0]) / flat;     /* along its way, and off it */
-    const float fall = 669.0f / 4096.0f, down = 1.5f * l.me.v[1], h = AC3_MAX(l.him.at[1] - l.me.at[1], 1.0f);
-    const float ticks = (sqrtf(down * down + 2.0f * fall * h) - down) / fall, reach = 1.5f * flat * ticks;
-    const float away = AC3_MAX(sqrtf(x * x + z * z), 1.0f), room = reach + 1.3f * circle(i, &l);
+    const Fall f = fall_at(&l.me, t);
+    const float x = l.him.at[0] - l.me.at[0], z = l.him.at[2] - l.me.at[2], flat = f.flat;
+    const float away = AC3_MAX(sqrtf(x * x + z * z), 1.0f), room = f.reach + 1.3f * circle(i, &l);
     mem_w8(a + A_PHASE, 1);
+    if (s_hole[i].left) --s_hole[i].left;
+    /* it, or whatever else it comes over on the way there and out again */
+    u32 at = under_it(i, t, &f) ? t : NOBODY;
+    if (at == NOBODY && ((mem_r32(mem_r32(G_WORLD) + 12) + i) & 1u))
+        for (u32 k = 32; k < 64 && at == NOBODY; ++k) {
+            if (k == t || !wing_may(k)) continue;
+            const Fall other = fall_at(&l.me, k);
+            if (under_it(i, k, &other)) at = k;
+        }
+    const bool gone = at != NOBODY && wing_drops(i, at);
+    if (gone) {
+        const Craft c = craft(at);
+        s_hole[i].x = c.at[0]; s_hole[i].z = c.at[2]; s_hole[i].left = 240;
+    }
     if (p->mode != RUN) {
         p->mode = CHASE;
-        if (on < reach + flat && on > reach - (float)LATE && beside < (float)BESIDE && ticks < (float)ALIVE && wing_drops(i, t)) begin(p, RUN, 150);
-        else if (on < reach - (float)LATE && away < room) begin(p, RUN, 60);            /* (too near for this one) */
+        if (gone && at == t) begin(p, RUN, 150);
+        else if (f.on < f.reach - (float)LATE && away < room) begin(p, RUN, 60);        /* (too near for this one) */
     } else if (--p->left <= 0 && away > room) begin(p, CHASE, 0);
     /* a point a little ahead: towards it, or straight on, and up or down to its height as steeply as it may */
     const bool out = p->mode == RUN;

@@ -323,10 +323,14 @@ bool wing_fired(u32 i, u32 target)
 bool wing_bombs(u32 i) { return s_special && wing_ordered(i) && chosen(i) == SPECIAL_BOMB && left(i); }
 bool wing_drops(u32 i, u32 target)
 {
+    enum { NEXT = 45 };
     if (s_wait[i]) return false;
     uses(i, target);
+    s_wait[i] = NEXT;                   /* (it has nothing to aim again) */
     return true;
 }
+/* one of the enemy's that they may shoot at without being told to */
+bool wing_may(u32 k) { return foe(k, false); }
 
 /* ---- giving them ---- */
 static const char *const k_order[WING_ORDERS] = { "AS BRIEFED", "ATTACK", "COVER", "DISPERSE", "DISPERSE AIR", "DISPERSE GROUND", "FORM UP" };

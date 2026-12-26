@@ -892,10 +892,12 @@ from three before.
 - **Spread bombs** need a run of their own (`bomb_run` in dogfight.c), on ATTACK or
   DISPERSE with a target on the ground: level at 400 m over it, a bomb where it will come
   down there (one and a half times the aircraft's speed, the game's own fall), straight on,
-  round again. For it a wingman may go below the height his mission keeps him at (Mission 4:
+  round again; what else it comes over on its way gets one too. For it a wingman may go below the height his mission keeps him at (Mission 4:
   three and a half kilometres), with an eye on the ground ahead; afterwards the game's own
-  rule has him climb back. On the host they came down 25 to 65 m from the target, with a blast of
-  200 m; in Missions 2, 4 and 18 bombers do as well as missiles, or twice as well.
+  rule has him climb back. On the host most came down 25
+  to 65 m from the target, with a blast of 200 m. In four minutes on DISPERSE GROUND bombers
+  took out as much as missiles do in Mission 2 (15 units), and more in 4 (17 for 13), 14 (5
+  for 0) and 18 (6 for 4).
 - Both do the damage the player's do. For everything else a wingman's weapon does what his
   aircraft's missile does, as in the original (`damage_apply`).
 

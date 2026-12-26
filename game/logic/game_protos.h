@@ -1525,7 +1525,7 @@ void wing_page_step(s32 *row, u32 repeat, u32 pressed), wing_begin(void), wing_m
 u32  wing_weapon(u32 who, s32 type), wing_weapon_store(u32 what), wing_first_order(u32 who), wing_plane(u32 who);     /* who: the pilot's number */
 void wing_weapon_step(u32 who, s32 type, s32 by), wing_order_first(u32 who, u32 order), wing_plane_set(u32 who, u32 type);
 const char *wing_weapon_word(u32 what), *wing_pilot(u32 who), *wing_order_word(u32 order);
-bool wing_flies(s32 type), wing_bombs(u32 i), wing_drops(u32 i, u32 target);
+bool wing_flies(s32 type), wing_bombs(u32 i), wing_drops(u32 i, u32 target), wing_may(u32 k);
 /* wing_hangar.c: their page in the hangar */
 enum { SELECTOR_WINGMEN = 6 };                /* the hangar's state for it, after the original's 0 to 5 */
 void wing_hangar_ahead(void), wing_hangar_open(void), wing_hangar_tick(void), wing_hangar_cards(void);
