@@ -37,10 +37,13 @@ __attribute__((weak)) int disc_fetch(u32 lba, u32 sectors, u8 *to) { (void)lba; 
 __attribute__((weak)) int disc_fetch_file(const char *name, u32 first, u32 sectors, u8 *to) { (void)name; (void)first; (void)sectors; (void)to; return -1; }
 __attribute__((weak)) s32 disc_file_size(const char *name) { (void)name; return -1; }
 __attribute__((weak)) void disc_fetch_end(void) {}
+__attribute__((weak)) void disc_shelf(u32 lba, u32 sectors) { (void)lba; (void)sectors; }
+__attribute__((weak)) void disc_shelf_room(u32 bytes) { (void)bytes; }
 __attribute__((weak)) void display_sun(u32 key, s32 x, s32 y, int on) { (void)key; (void)x; (void)y; (void)on; }
 __attribute__((weak)) u32 display_texel(u32 tpage, u32 clut, u32 u, u32 v) { (void)tpage; (void)clut; (void)u; (void)v; return 0x808080u; }
 __attribute__((weak)) void display_palette(u32 clut, u32 out[16]) { (void)clut; for (int i = 0; i < 16; ++i) out[i] = 0x808080u; }
 __attribute__((weak)) TilePages g_tile_pages;
+__attribute__((weak)) UnitPages g_unit_pages;
 __attribute__((weak)) void guest_map_extra(u8 *at, u32 size) { g_mem_extra = size ? at : NULL; g_mem_extra_size = size; }
 __attribute__((weak)) FILE *storage_open_mode(const char *name, const char *mode) { (void)name; (void)mode; return NULL; }
 __attribute__((weak)) void own_files_ready(void) {}

@@ -189,6 +189,7 @@ enum { COLS = 7, CHORD = 5, PARTS = 4, POINTS = 200 /* of a part */, CUTS = 160 
 static const float k_col[COLS] = { 0.17f, 0.29f, 0.42f, 0.56f, 0.70f, 0.84f, 0.95f };
 typedef struct { u32 mesh, generation; bool known; float half, lead[COLS], trail[COLS], top[COLS][CHORD]; } Wing;
 static Wing s_wing[FLYERS];
+void vapour_wings_forget(void) { memset(s_wing, 0, sizeof s_wing); }     /* (a model's number is another aircraft's now) */
 typedef struct { float z0, y0, z1, y1; } Cut;                           /* a polygon's, by the plane at one of the places; z0 the further back */
 
 static u32 cuts_at(float x, const float (*at)[3], u32 points, const u32 lists[2], bool lit, Cut *out, u32 n)

@@ -403,13 +403,85 @@ static int cd_fetch(u32 lba)
     return 1;
 }
 
+/* ---- the shelf ----
+ * The menus share their picture memory, so the game reads the same packs again
+ * at every way back into them: the office after each mission, a page after the
+ * one before it. A record (disc_shelf) is kept as it goes by, the oldest make
+ * room, and the next time neither the drive nor a stream has to move for it.
+ * The game's own reading goes on as ever, from a drive that has it ready. */
+#define SHELF_RECORDS 16
+#define SHELF_BYTES   0x280000u          /* of the 10 MB that are free in the menus and 7 in flight (docs/PS2_FIT.md) */
+#define SHELF_LEAVES  0x300000u          /* and only while there is so much left in one piece */
+static struct { u32 lba, count, have, used; u8 *raw; } shelf[SHELF_RECORDS];
+static u32 shelf_bytes, shelf_clock;
+static int shelf_last;                   /* where the last sector was found */
+
+static void shelf_drop(int i)
+{
+    if (!shelf[i].raw) return;
+    /* (raw_read hands out places in it: only for the sector being read) */
+    free(shelf[i].raw);
+    shelf_bytes -= shelf[i].count * RAW_SECTOR;
+    memset(&shelf[i], 0, sizeof shelf[i]);
+}
+static int shelf_oldest(void)
+{
+    int old = -1;
+    for (int i = 0; i < SHELF_RECORDS; i++) if (shelf[i].raw && (old < 0 || shelf[i].used < shelf[old].used)) old = i;
+    return old;
+}
+void disc_shelf_room(u32 bytes)
+{
+    for (int i; (i = shelf_oldest()) >= 0; shelf_drop(i)) {
+        void *volatile p = bytes == ~0u ? NULL : malloc(bytes);          /* (volatile: a block that is only freed again is left out) */
+        free(p);
+        if (p) return;
+    }
+}
+void disc_shelf(u32 lba, u32 sectors)
+{
+    const u32 bytes = sectors * RAW_SECTOR;
+    if (!sectors || bytes > SHELF_BYTES / 2) return;
+    for (int i = 0; i < SHELF_RECORDS; i++) if (shelf[i].raw && shelf[i].lba == lba && shelf[i].count == sectors) {
+        shelf[i].used = ++shelf_clock;
+        hw_stats.shelf_hits += shelf[i].have == sectors;
+        return;
+    }
+    int at = 0;
+    while (at < SHELF_RECORDS && shelf[at].raw) at++;
+    while (at == SHELF_RECORDS || shelf_bytes + bytes > SHELF_BYTES) { at = shelf_oldest(); shelf_drop(at); }
+    u8 *const raw = malloc(bytes);
+    void *volatile rest = raw ? malloc(SHELF_LEAVES) : NULL;
+    free(rest);
+    if (!rest) { free(raw); return; }
+    shelf[at].lba = lba; shelf[at].count = sectors; shelf[at].have = 0; shelf[at].raw = raw; shelf[at].used = ++shelf_clock;
+    shelf_bytes += bytes;
+}
+static const u8 *shelf_has(u32 lba)
+{
+    if (lba - shelf[shelf_last].lba < shelf[shelf_last].have) return shelf[shelf_last].raw + (lba - shelf[shelf_last].lba) * RAW_SECTOR;
+    for (int i = 0; i < SHELF_RECORDS; i++) if (lba - shelf[i].lba < shelf[i].have) {
+        shelf_last = i;
+        return shelf[i].raw + (lba - shelf[i].lba) * RAW_SECTOR;
+    }
+    return NULL;
+}
+/* a sector has been read: is it the next one of a record that is wanted? */
+static void shelf_keep(u32 lba, const u8 *raw)
+{
+    for (int i = 0; i < SHELF_RECORDS; i++) if (shelf[i].raw && shelf[i].have < shelf[i].count && lba == shelf[i].lba + shelf[i].have) {
+        memcpy(shelf[i].raw + shelf[i].have++ * RAW_SECTOR, raw, RAW_SECTOR);
+        return;
+    }
+}
+
 /* Is sector lba at hand? A disc's streams (the music, voices, movies, which
  * the drive delivers at its own pace, platform/cd.c) ask before each
  * sector: when it is not, its read starts in the background and the drive
  * waits, as the PS1's would through a seek, instead of the whole game. */
 int disc_sector_ready(u32 lba)
 {
-    if (!cd_mode || lba - cache_lba < cache_count) return 1;
+    if (!cd_mode || lba - cache_lba < cache_count || shelf_has(lba)) return 1;
     cd_collect();
     for (int i = 0; i < CD_SLOTS; i++)
         if (cd_slot[i].valid && lba - cd_slot[i].lba < cd_slot[i].count) return 1;
@@ -434,6 +506,7 @@ static int raw_read(u32 lba, const u8 **sector)
 {
     if (!image || lba >= image_sectors)
         return 0;
+    if ((*sector = shelf_has(lba)) != NULL) return 1;
     if (cd_mode && lba - cache_lba >= cache_count) {
         uint32_t started = prof_now();
         hw_stats.disc_misses++;
@@ -475,6 +548,7 @@ static int raw_read(u32 lba, const u8 **sector)
         cache_lba = lba;
     }
     *sector = cache + (lba - cache_lba) * RAW_SECTOR;
+    shelf_keep(lba, *sector);
     return 1;
 }
 
@@ -526,6 +600,7 @@ static int open_delta(const char *path)
 static char delta_name[48];                             /* (for a second handle: disc_fetch) */
 int disc_open_language(const char *delta_path)
 {
+    disc_shelf_room(~0u);               /* (the same places hold other words now) */
     snprintf(delta_name, sizeof delta_name, "%s", delta_path ? delta_path : "");
     s_both = -1;
     ahead_close();

@@ -15,6 +15,7 @@
 #include "logic/port.h"
 #include "ac3/tile_model.h"
 #include "logic/view_proj.h"
+#include "platform/disc.h"
 
 #include <malloc.h>
 #include <stdlib.h>
@@ -111,6 +112,7 @@ enum MapTrouble map_begin(s16 level)
 {
     map_end();
     if (!tile_library()) return MAP_NO_LIBRARY;
+    disc_shelf_room(~0u);               /* (a map can need all there is) */
     s_extra = memalign(0x100000, MEM_EXTRA_SIZE);
     if (!s_extra) return MAP_NO_MEMORY;
     memset(s_extra, 0, MODELS_AT);

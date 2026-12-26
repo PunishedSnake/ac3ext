@@ -13,10 +13,11 @@
  * The record of the mission itself (0.3 to 0.7 MB) comes first of all, in the
  * story's hangar as well: the page for the wingmen has to know who they are
  * and what they can fly (wing_hangar.c), and the mission then begins without
- * a wait for the disc.
+ * a wait for the disc. The chosen aircraft's comes next.
  */
 #include "logic/port.h"
 #include "logic/planes.h"
+#include "logic/wing_planes.h"
 #include "platform/disc.h"
 
 #include <malloc.h>
@@ -24,12 +25,14 @@
 
 enum { PACKS = 5, ONCE = 8 };           /* sectors at once: some 16 ms of a USB 1.1 drive */
 typedef struct { u8 *at; u32 lba, sectors, in, bytes; bool failed; } Store;
-static Store s_pack[PACKS], s_file, s_mission;
-static s32 s_record;                    /* the game's number of s_mission, 0: none is wanted */
+static Store s_pack[PACKS], s_file, s_mission, s_aircraft;
+static s32 s_record, s_aboard;          /* the game's numbers of s_mission and s_aircraft, 0: none is wanted */
 
 static bool room(Store *s)
 {
-    if (!s->at) s->at = memalign(64, s->sectors * DISC_USER_SECTOR);
+    const u32 bytes = s->sectors * DISC_USER_SECTOR;
+    if (!s->at) s->at = memalign(64, bytes);
+    if (!s->at) { disc_shelf_room(bytes + 128); s->at = memalign(64, bytes); }
     if (!s->at) s->failed = true;
     return s->at != NULL;
 }
@@ -52,22 +55,26 @@ static bool more(Store *s, u32 record)
     else if (got) s->in += n;
     return true;
 }
-/* the mission that will be flown from this hangar */
-void pantry_mission(s32 record)
+/* the mission that will be flown from this hangar, and the aircraft that has been chosen */
+static void want(Store *s, s32 *number, s32 record)
 {
-    if (record <= 0 || record == s_record) return;
-    free(s_mission.at);
-    s_mission = (Store){ 0 };
-    s_record = record;
+    if (record == *number) return;
+    if (s->at) disc_fetch_end();        /* (the drive could still write there) */
+    free(s->at);
+    *s = (Store){ 0 };
+    *number = record;
 }
+void pantry_mission(s32 record) { if (record > 0) want(&s_mission, &s_record, record); }
+void pantry_aircraft(s32 record) { if (record > 0) want(&s_aircraft, &s_aboard, record); }
 
 /* a little more of the first one that is not whole */
 void pantry_tick(bool file)
 {
     if (mem_r32(mem_r32(G_SCENE) + 68)) return;                         /* (the game itself is reading) */
     if (s_record && more(&s_mission, (u32)s_record)) return;
+    if (s_aboard && more(&s_aircraft, (u32)s_aboard)) return;
     for (u32 k = 0; k < PACKS; ++k) if (more(&s_pack[k], (u32)mem_r16s(0x80109840u + 2 * k))) return;
-    if (!file) return;
+    if (wing_planes_ahead() || !file) return;
     if (!planes() || s_file.failed || whole(&s_file)) return;
     if (!s_file.sectors) {
         const s32 size = disc_file_size("PLANES.BIN");
@@ -102,6 +109,15 @@ bool pantry_mission_put(s32 record, u32 to)
     if (!at) return false;
     memcpy(at, s_mission.at, s_mission.bytes);
     return true;
+}
+/* The aircraft's, which the game asks for once the mission is unpacked (it
+ * outlives pantry_clear); it is gone then in any case. */
+bool pantry_aircraft_put(s32 record, u32 to)
+{
+    u8 *const at = record == s_aboard && whole(&s_aircraft) ? mem_ptr(to, s_aircraft.bytes) : NULL;
+    if (at) memcpy(at, s_aircraft.at, s_aircraft.bytes);
+    want(&s_aircraft, &s_aboard, 0);
+    return at != NULL;
 }
 /* the hangar's pack of a group to the game's memory; false: it is not here yet */
 bool pantry_pack(u32 group, u32 to)

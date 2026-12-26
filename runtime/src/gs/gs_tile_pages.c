@@ -1,7 +1,8 @@
 /*
  * gs/gs_tile_pages.c - part of the GS backend (runtime/src/gs_backend.c).
  *
- * The ground textures of our own maps (tile_pages.h) in the texture slots
+ * The ground textures of our own maps, and those of aircraft the mission has
+ * no pack of (tile_pages.h), in the texture slots
  * (gs_texcache.c). They lie in the EE's memory as the GS takes them. A slot
  * holds a page, or the smaller levels of three pages, or all the palettes of
  * a tile set in all 16 shades of the fog; the last change while a map is flown,
@@ -12,11 +13,12 @@
  */
 #include "tile_pages.h"
 TilePages g_tile_pages;
+UnitPages g_unit_pages;
 
 #define TP_DEPTH 4                           /* PrimState.depth: such a page */
 #define TP_SLOT (-3)                         /* TexSlot.tpx: one of these, tpy says which */
-enum { TP_LEVELS = 256, TP_PALETTES = 512 }; /* ... a page's number, or these and a number */
-static int8_t s_tp_at[TP_PALETTES + TILE_SETS];   /* where each was put last, + 1 (a hint: the slot is asked) */
+enum { TP_LEVELS = 256, TP_PALETTES = 512, TP_UNITS = TP_PALETTES + TILE_SETS };     /* ... a page's number, or these and a number */
+static int8_t s_tp_at[TP_UNITS + UNIT_PAGES];   /* where each was put last, + 1 (a hint: the slot is asked) */
 uint32_t g_tile_page_loads;
 
 static void tp_put(int blk, int width, int x, int y, int w, int h, int psm, const void *src, int bytes)
@@ -33,7 +35,7 @@ static inline int tp_level_block(int n, int level) { return level == 0 ? 32 * n 
 /* the slot's first block; -1: there is no such thing */
 static int tp_slot(int id)
 {
-    const uint32_t ver = g_tile_pages.version << 20 ^ (id >= TP_PALETTES ? g_tile_pages.lights[id - TP_PALETTES] : 0);
+    const uint32_t ver = id >= TP_UNITS ? g_unit_pages.version[id - TP_UNITS] : g_tile_pages.version << 20 ^ (id >= TP_PALETTES ? g_tile_pages.lights[id - TP_PALETTES] : 0);
     int i = -1;
     const int hint = s_tp_at[id] - 1;
     if (hint >= 0 && hint < TEXC_SLOTS) {
@@ -43,10 +45,10 @@ static int tp_slot(int id)
                 s->used = ++s_use_clock;
                 return TEXC_BLOCK0 + hint * TEXC_SLOT_BLKS;
             }
-            if (id >= TP_PALETTES) { world_reuses(s->used, SPOILT_SLOT); i = hint; }
+            if (id >= TP_PALETTES && id < TP_UNITS) { world_reuses(s->used, SPOILT_SLOT); i = hint; }
         }
     }
-    if (id < TP_LEVELS ? !g_tile_pages.page[id] : id >= TP_PALETTES ? !g_tile_pages.bands[id - TP_PALETTES] : !g_tile_pages.levels[3 * (id - TP_LEVELS)])
+    if (id < TP_LEVELS ? !g_tile_pages.page[id] : id >= TP_UNITS ? !g_unit_pages.page[id - TP_UNITS] : id >= TP_PALETTES ? !g_tile_pages.bands[id - TP_PALETTES] : !g_tile_pages.levels[3 * (id - TP_LEVELS)])
         return -1;
     if (i < 0) i = texture_slot_free(1);
     TexSlot *s = &s_slots[i];
@@ -54,9 +56,10 @@ static int tp_slot(int id)
     memset(s->tver, 0, sizeof s->tver);
     s_tp_at[id] = (int8_t)(i + 1);
     const int blk = TEXC_BLOCK0 + i * TEXC_SLOT_BLKS;
-    if (id < TP_LEVELS) {
+    if (id < TP_LEVELS || id >= TP_UNITS) {
+        const uint8_t *const page = id < TP_LEVELS ? g_tile_pages.page[id] : g_unit_pages.page[id - TP_UNITS];
         for (int half = 0; half < 2; half++)
-            tp_put(blk, 4, 0, 128 * half, 256, 128, GS_PSM_4, g_tile_pages.page[id] + 16384 * half, 16384);
+            tp_put(blk, 4, 0, 128 * half, 256, 128, GS_PSM_4, page + 16384 * half, 16384);
     } else if (id >= TP_PALETTES) {
         for (int half = 0; half < 2; half++)
             tp_put(blk, 4, 0, 32 * half, 256, 32, GS_PSM_16, g_tile_pages.bands[id - TP_PALETTES] + 8192 * half, 16384);
@@ -93,4 +96,13 @@ static int tp_clut(uint32_t clut, uint64_t *texclut)
     pinned_slots |= tp_pin(blk);
     *texclut = GS_SET_TEXCLUT(4, row & 15, band * 4 + (row >> 4));
     return blk;
+}
+
+/* A palette of an aircraft's of ours, as clut_ref has it for one of the
+ * game's: by its colours, wherever it is in the list. */
+static int up_clut(int x, int y, uint64_t *texclut)
+{
+    const int k = (x >> 4 | y << 6) & (UNIT_PALETTES - 1);
+    *texclut = clut_texclut(clut_by_colours(g_unit_pages.colours[k], -16, 0, 0));
+    return CLUT_BLK;
 }

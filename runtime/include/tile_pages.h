@@ -25,6 +25,22 @@ typedef struct TilePages {
 } TilePages;
 extern TilePages g_tile_pages;
 
+/* Aircraft that no pack of the mission has (game/logic/wing_planes.c): pages
+ * like these, but for models. A polygon names one with UNIT_PAGE | its number
+ * (nor has a texture page word of the game that bit), and a palette of the
+ * list by its place there. No smaller levels, no shades: a model's haze is in
+ * its corners' colours. */
+#define UNIT_PAGE       0x1000u
+#define UNIT_PAGES      6
+#define UNIT_PALETTES   64
+#define UNIT_DEPTH      5                /* RasterState.tp_depth of such a page; tp_x: its number */
+typedef struct UnitPages {
+    const uint8_t *page[UNIT_PAGES];     /* 256 x 256 texels, 16-byte aligned */
+    uint32_t version[UNIT_PAGES];        /* moves with every change of it */
+    uint16_t colours[UNIT_PALETTES][16];
+} UnitPages;
+extern UnitPages g_unit_pages;
+
 static inline int tile_page_named(uint32_t tpage) { return (tpage & TILE_PAGE) != 0; }
 /* a palette's first colour in its set's 256 x 64 picture */
 static inline uint32_t tile_band_at(uint32_t band, uint32_t row) { return ((band * 4 + (row >> 4)) * 256) + (row & 15) * 16; }

@@ -54,6 +54,9 @@ enum UnitGroup { UG_FIGHTERS, UG_ATTACKERS, UG_LARGE, UG_HELICOPTERS, UG_DEFENCE
 const char *own_unit_sign(u32 slot);    /* what the HUD writes beside the mark of one with a name of its own; NULL: the type's sign */
 u32  unit_group(u32 n);
 const char *unit_name(u32 n);
+bool unit_from_disc(void *to, u32 at, u32 size);        /* a part of UNITS.BIN */
+void unit_polygons_to(const UnitModel *m, u8 *model, u32 page, u32 u, u32 v, const u16 *clut);
+void unit_pointers_to(const UnitModel *m, u8 *model, u32 guest, u32 at[4]);
 u8  *unit_picture(u32 n);           /* its model read from the disc, for the editor's lists: free() it. detail 0's words from its own start */
 
 /* Units of the mission being flown */

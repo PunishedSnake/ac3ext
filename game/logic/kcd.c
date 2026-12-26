@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "platform/disc.h"
 
 #define K_KCD (0x800BCBA8u)
 #define K_STRM (0x800BCBACu)
@@ -815,6 +816,7 @@ s32 kcd_request_start(u32 entry, u32 dst, u32 ring_size, u32 done, u32 flags)
         s32 v = n - 1;
         if (v < 0) v = n + 0x1FE;
         mem_w32(st + 0x2C, mem_r32(st + 0x10) + ((u32)(v >> 9)));
+        disc_shelf(mem_r32(entry + 4), (u32)(n + 511) / 512);
         kcd_seek();
         return 1;
     }

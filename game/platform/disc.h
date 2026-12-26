@@ -48,6 +48,11 @@ int  disc_fetch_file(const char *name, u32 first, u32 sectors, u8 *to);
 s32  disc_file_size(const char *name);
 void disc_fetch_end(void);
 
+/* A record of the game's is about to be read from lba on: it stays in memory
+ * afterwards, as far as there is room, and is read from there the next time. */
+void disc_shelf(u32 lba, u32 sectors);
+void disc_shelf_room(u32 bytes);        /* somebody needs so much in one piece: the oldest go until there is; ~0: all */
+
 /* Switches the records that differ per disc to disc `number`. */
 void disc_follow(u32 number);
 

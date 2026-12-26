@@ -55,7 +55,7 @@ static void lock_word(const char *word, s32 right, s32 y)
 }
 static void lock_type(u32 index, u32 kind, s32 x, s32 y)
 {
-    const char *const own = own_unit_sign(index);
+    const char *const unit = own_unit_sign(index), *const own = unit ? unit : wing_sign(index);
     if (own) { lock_word(own, x - 2, y); return; }
     const u32 e = 0x800B10DCu + 4 * kind;
     lock_sign(e, x - mem_r8(e + 2) - 2, y, 0x008300);

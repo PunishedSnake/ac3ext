@@ -93,3 +93,53 @@ means waiting for the next field. The frame's own work, by software zone
 - **Disc reads:** asynchronous through the IOP.
 - **Display:** GS-native targets at 2x with the Z buffer. The PS1's
   ordering is kept only where the game relies on it.
+
+## Free memory
+
+Measured in PCSX2 on 26 December with a build that says so (test and debug builds log
+`memory:` at every change of what the game is about and at every new low, and `loads:` for
+every wait on the disc; `platform/ps2/glue.c`). The program and its fixed blocks take 21.8
+of the 32 MB. Of the 10.2 MB behind them:
+
+| | free | in one piece |
+|---|---|---|
+| Title, menus | 9.9 MB | 9.9 |
+| The story's hangar, everything read ahead | 8.5 to 8.8 | 8.5 |
+| Simulator's hangar with the Ace Combat 2 file | 5.7 | 5.7 |
+| Mission 1 in flight | 7.2 | 6.5 to 7.0 |
+| ... with wingmen in aircraft from the library | 7.0 | 3.6 |
+| A map of our own, one tile set | 4.9 | 1.9 to 4.0 |
+
+(A release has some 300 KB more, and in flight 2 MB more: a test build at 60 pictures keeps a
+copy of the game's memory to compare with.) So nothing is short. What it can buy is time at
+the disc, and there is less of that than it looks: with FAST LOADING a whole way from the
+title through office and briefing into Mission 1 waits 4.6 s in eighteen pieces, none longer
+than 0.8 s, from a disc image at PCSX2's speed. It waits:
+
+- **once for each page's pack** (some 100 KB to 400 KB, all of them 3.6 MB). Most are read for
+  the first time, and nothing kept from before can help there;
+- **again for the same ones** at every way back: the menus share their picture memory, so the
+  office's three packs are read after the account and after every mission. These are kept
+  now: the **shelf** (`platform/ps2/disc.c`, `disc_shelf`), up to 2.5 MB of the records that went
+  by last, as long as 3 MB stay free in one piece. The office comes back in 0.2 s instead of
+  1.3. The game's own reading goes on as ever and finds a drive that has everything ready, so
+  nothing comes *sooner than it can* (see below). A map of our own and another language empty it;
+- **for a mission**: no longer. Its record and the aircraft's are read in the hangar
+  (`logic/pantry.c`), so are the aircraft the wingmen have been given.
+
+Not worth it: whatever was read in the last 0.9 to 7 MB, whole. In a session's 390 seeks only
+nine went back to a place that would still have been there.
+
+Worth it, not done: a language's pieces. An English disc image is the Japanese one plus a list of
+2,700 places that differ, and four of five are one to four sectors (a radio message's text at
+its beginning): the drive goes there and back again for each. They are 15 MB, too much to
+keep. The image builder could put them where they belong instead, one whole image for each
+language (1.4 GB each; a DVD has room for three).
+
+**Sooner than it can.** The original's loader has places that were only ever safe because a disc
+is slow. The first shortcut found one: a mission unpacked on the picture after the hangar put
+its haze palettes into the 16 lines under each picture, and the menus' larger picture was
+cleared after that, lines and all; the ground was missing between the game's cut and the far
+land. Now the loading screen's first six pictures come before any of it (`LOADING_CLEARED`),
+and test builds stop with FATAL if those palettes are not what was put there. Whoever lets a
+load finish early: keep the game's own steps, and only make the drive faster.

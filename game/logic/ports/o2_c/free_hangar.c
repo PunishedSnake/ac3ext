@@ -79,6 +79,14 @@ u32 o2x_hangar_list(void)
     return n;
 }
 
+u32 o2x_hangar_every(u8 *id, u32 most)
+{
+    u32 n = 0;
+    for (u32 k = 0; k < sizeof k_family && n < most; ++k) if (k_family[k]) id[n++] = k_family[k];
+    for (u32 k = 0; k < planes() && n < most; ++k) id[n++] = (u8)(PLANE_FIRST + k);
+    return n;
+}
+
 /* Left, right: another aircraft; up, down: another version. True if so. */
 bool o2x_hangar_step(u32 repeat)
 {
@@ -148,10 +156,18 @@ bool o2x_hangar_plane(u32 to)
 }
 
 /* One of the game's 36 out of whichever pack has it, once they are all read
- * ahead: its pictures up, its model to `to`, its measures to `measures` (for
- * the wingmen's page: the hangar's own pack stays where it is). */
+ * ahead, or one of the other game's out of its file: its pictures up, its model
+ * to `to`, its measures to `measures` (for the wingmen's page: the hangar's own
+ * pack stays where it is). */
 bool o2x_hangar_any(u32 id, u32 to, u32 measures)
 {
+    const Plane *const p = plane((s32)id);
+    if (p) {
+        u8 *const numbers = mem_ptr(measures, MEASURES);
+        if (!numbers || !plane_shown((s32)id) || !plane_read(to, p->model_at, p->model_size)) return false;
+        memcpy(numbers, p->measures, MEASURES);
+        return true;
+    }
     if (!id || id > FF_AIRCRAFT_LAST) return false;
     static const u8 k_end[5] = { 18, 10, 26, 31, 37 };
     u32 pack_of(u32 k) { u32 g = 0; while (k < k_first[g] || k >= k_end[g]) ++g; return g; }

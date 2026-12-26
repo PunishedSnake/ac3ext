@@ -270,6 +270,13 @@ page is another. The fog's shades of a set are one picture, so the shade is a
 place in it (`s_fp_band`), not a palette that is copied. Mip levels come with the
 page and take no part in the budget for making them.
 
+Aircraft that no pack of the mission has (the wingmen's, `logic/wing_planes.c`) have pages of
+the same kind (`g_unit_pages`), but for models: `UNIT_PAGE` | the page's number in the page
+word, a place in the list of palettes in the palette word. `gpu_set_texpage` turns that into
+a depth of its own (`UNIT_DEPTH`), `apply_state` binds the slot, the palette goes by its
+colours like every other (`up_clut`). No levels, no replacement pictures, no shades: a model's
+haze is in the colours of its corners. A page's `version` moves when what is on it changes.
+
 **VU memory and microprograms.** `vu1_tris` row 2 is (su, sv, 16, 16384):
 S and T per texel are per batch (`gsb_vu_open`), a PS1 page 1/256, a cached
 image its own size. Micro memory: tris 0, far 512,

@@ -2138,7 +2138,7 @@ typedef struct {u32 lbn,sectors;void *buf;int state;} CdJob;
 static u32 image_sectors=10000,cache_lba,cache_count;
 static FILE *image;
 static u8 *cache;
-static struct {unsigned prefetch_hits,prefetch_errors,prefetch_queued,prefetch_late;} hw_stats;
+static struct {unsigned prefetch_hits,prefetch_errors,prefetch_queued,prefetch_late,shelf_hits;} hw_stats;
 static FILE *source_of(u32 l,long *o,u32 *n,s32 *m){
     *o=l*RAW_SECTOR; *n=image_sectors-l; *m=0; return image;
 }
@@ -2168,6 +2168,20 @@ int main(void){
     assert(cd_fetch(1200));
     cda[0].job.state=3; cd_collect();
     assert(disc_sector_ready(1296) && hw_stats.prefetch_hits==1);
+    /* the shelf: a record is kept as it goes by, in order, and is there the next time */
+    static u8 sec[RAW_SECTOR];
+    disc_shelf(5000,3);
+    assert(!shelf_has(5000));
+    memset(sec,9,sizeof sec);shelf_keep(5001,sec);assert(!shelf_has(5001));
+    for(u32 k=0;k<3;k++){memset(sec,(int)k+1,sizeof sec);shelf_keep(5000+k,sec);}
+    assert(shelf_has(5000)[0]==1 && shelf_has(5002)[RAW_SECTOR-1]==3 && !shelf_has(5003) && !shelf_has(4999));
+    disc_shelf(5000,3);assert(hw_stats.shelf_hits==1);
+    const unsigned asked=hw_stats.prefetch_queued;
+    cache_count=0;assert(disc_sector_ready(5001) && hw_stats.prefetch_queued==asked);
+    for(u32 i=0;i<5;i++){disc_shelf(6000+1000*i,400);shelf_keep(6000+1000*i,sec);assert(shelf_bytes<=SHELF_BYTES);}
+    assert(!shelf_has(5000) && !shelf_has(6000) && shelf_has(10000));    /* (the oldest have gone) */
+    disc_shelf(20000,100000);assert(!shelf_has(20000));                  /* (too large: a film) */
+    disc_shelf_room(~0u);assert(!shelf_bytes && !shelf_has(10000));
 }
 """)
         run(cc, tmp, "disc_prefetch", include + r"""

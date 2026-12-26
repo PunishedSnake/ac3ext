@@ -858,6 +858,12 @@ static int tex_bind(const RasterState *rs, const PrimState *p, const int *u, con
 {
     s_tex_src = 0;
     if (s_fb_t >= 0) { s_bind_n = 0; return 0; }   /* screen as a texture */
+    if (p->depth == UNIT_DEPTH) {                  /* an aircraft of ours: its page is there (apply_state) */
+        if (s_tex1_2 != s_tex1_base && s_tex1_base != ~0ull) { s_tex1_2 = s_tex1_base; ad(GS_REG_TEX1_2, s_tex1_base); }
+        s_bind_n = 0;
+        tex_page();
+        return 0;
+    }
     const uint64_t page_tex0 = s_tex0_want;
     /* a sprite past the page's edge wraps around it (the sky's strips are
      * composed that way): only the page repeats */

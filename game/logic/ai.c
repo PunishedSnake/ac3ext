@@ -183,7 +183,7 @@ void ai_move(void)
         for (u32 i = 2; i < 32; ++i) {
             const u32 e = slot(i);
             if (!flying(e)) continue;
-            s32 kind = mem_r16s(e + 72);
+            s32 kind = wing_type(i);
             if (kind == 26) {
                 const s32 hp = mem_r16s(e + 78);
                 if (((mi == 33 || mi == 48 || mi == 53) && hp < 201 && hp > 0) ||
@@ -195,7 +195,7 @@ void ai_move(void)
                     puff_spawn_recorded(e + 8, e + 56, 2);
                     mem_w8(e + 5, mem_r8(e + 5) & ~8u);
                 }
-                kind = mem_r16s(e + 72);
+                kind = wing_type(i);
             }
             if (kind == 27 && (mi == 33 || mi == 46 || mi == 53)) {
                 const s32 hp = mem_r16s(e + 78);
@@ -209,7 +209,7 @@ void ai_move(void)
     if (mi == 34 || mi == 54) {
         for (u32 i = 2; i < 32; ++i) {
             const u32 e = slot(i);
-            if (flying(e) && mem_r16(e + 72) == 25 && (mem_r8(e + 5) & 8u)) {
+            if (flying(e) && wing_type(i) == 25 && (mem_r8(e + 5) & 8u)) {
                 puff_spawn_recorded(e + 8, e + 56, 3);
                 mem_w8(e + 5, mem_r8(e + 5) & ~8u);
             }
@@ -249,7 +249,7 @@ void ai_deaths(void)
             const u32 v = mem_r32(sf) & ~0x80000u;
             mem_w32(sf, v);
             const s32 mi = mission();
-            if (mem_r16(e + 72) == 27 && (mi == 33 || mi == 58)) {
+            if (wing_type(i) == 27 && (mi == 33 || mi == 58)) {
                 mem_w32(sf, v | 0x800u);
                 mission_log_kill(i);
             }
@@ -1271,7 +1271,7 @@ void beh_leave(u32 i)
         if (k == 1 || k == 3) {
             st = 43;
         } else {
-            const s32 kind = mem_r16s(slot(i) + 72);
+            const s32 kind = wing_type(i);
             if (kind == 26) st = 42;
             else if (kind == 44) st = 40;
             else st = lib_rand() % 3 + 40;

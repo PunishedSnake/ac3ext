@@ -126,6 +126,7 @@ void gpu_set_texpage(RasterState *rs, uint32_t tp)
     rs->tp_y = (int)((tp >> 4) & 1) * 256;
     rs->semi_mode = (int)((tp >> 5) & 3);
     rs->tp_depth = (int)((tp >> 7) & 3);
+    if (tp & UNIT_PAGE) { rs->tp_x = (int)(tp & 15) % UNIT_PAGES; rs->tp_y = 0; rs->tp_depth = UNIT_DEPTH; }
 }
 
 static inline int sx11(uint32_t v) { return (int32_t)(v << 21) >> 21; }

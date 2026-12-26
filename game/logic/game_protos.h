@@ -40,8 +40,8 @@ void air_unit_setup(u32 i);
 void sky_light_setup(void);
 bool easy_controls(void);                   /* main_loop.c: EASY, where turns bank by themselves */
 void pantry_tick(bool file), pantry_clear(void);     /* pantry.c: the hangar's packs and the mission, read ahead */
-void pantry_mission(s32 record);
-bool pantry_mission_put(s32 record, u32 to);
+void pantry_mission(s32 record), pantry_aircraft(s32 record);
+bool pantry_mission_put(s32 record, u32 to), pantry_aircraft_put(s32 record, u32 to);
 const u8 *pantry_mission_at(u32 *bytes, bool *failed), *pantry_pack_at(u32 group, u32 *bytes);
 bool pantry_pack(u32 group, u32 to), pantry_planes(u8 *to, u32 at, u32 size);
 bool aircraft_leans(u32 i, u32 matrix);    /* model_prepare.c: the one the camera follows, as it is drawn */
@@ -1496,7 +1496,9 @@ s32  o2x_hangar_id(u32 index);
 void o2x_hangar_only(u32 id);
 void o2x_hangar_weapon_text(void);
 bool o2x_hangar_plane(u32 to);
-bool o2x_hangar_any(u32 id, u32 to, u32 measures);    /* one of the 36 out of whichever pack has it */
+bool o2x_hangar_any(u32 id, u32 to, u32 measures);    /* one out of whichever pack has it, or of the other game's */
+u32  o2x_hangar_every(u8 *id, u32 most);        /* all there are, whatever the pilot has */
+u32  o2_story_aircraft(u32 mission, u8 id[7]);  /* those a mission of the story gives him (aircraft_tables.c) */
 void o2x_selector_model_load(void), o2x_selector_model_there(void);      /* selector_driver.c: the chosen aircraft's; after another is in its place */
 void o2x_selector_card(u32 card, s32 beside, s32 slide, s32 y, bool dimmed), o2x_selector_ratings(u32 card, s32 slide);                                  /* selector_cards.c */
 void o2x_model_begin(void), o2x_model_there(u32 id), o2x_model_box(void);
@@ -1525,7 +1527,11 @@ void wing_page_step(s32 *row, u32 repeat, u32 pressed), wing_begin(void), wing_m
 u32  wing_weapon(u32 who, s32 type), wing_weapon_store(u32 what), wing_first_order(u32 who), wing_plane(u32 who);     /* who: the pilot's number */
 void wing_weapon_step(u32 who, s32 type, s32 by), wing_order_first(u32 who, u32 order), wing_plane_set(u32 who, u32 type);
 const char *wing_weapon_word(u32 what), *wing_pilot(u32 who), *wing_order_word(u32 order);
-bool wing_flies(s32 type), wing_bombs(u32 i), wing_drops(u32 i, u32 target), wing_may(u32 k);
+bool wing_bombs(u32 i), wing_drops(u32 i, u32 target), wing_may(u32 k);
+void wing_offer(s32 mission, const u8 *id, u32 n);                      /* the aircraft they can choose from on a mission, by the lists' numbers */
+u32  wing_choice(u32 who, u32 own, u32 now, s32 by, bool (*here)(u32 type));
+s32  wing_type(u32 i);                  /* the type the mission has slot i in */
+const char *wing_sign(u32 i);
 /* wing_hangar.c: their page in the hangar */
 enum { SELECTOR_WINGMEN = 6 };                /* the hangar's state for it, after the original's 0 to 5 */
 void wing_hangar_ahead(void), wing_hangar_open(void), wing_hangar_tick(void), wing_hangar_cards(void);

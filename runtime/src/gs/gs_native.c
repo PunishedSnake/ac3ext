@@ -16,7 +16,7 @@ static void clut_switch(RasterState *rs, PrimState *p, uint32_t uv0)
     rs->clut_x = (int)((uv0 >> 16) & 0x3F) * 16; rs->clut_y = (int)((uv0 >> 22) & 0x1FF);
     p->clutx = rs->clut_x; p->cluty = rs->clut_y;
     uint64_t tc;
-    const int cbp = clut_ref(p->clutx, p->cluty, p->depth == 0 ? 16 : 256, &tc);
+    const int cbp = p->depth == UNIT_DEPTH ? up_clut(p->clutx, p->cluty, &tc) : clut_ref(p->clutx, p->cluty, p->depth == 0 ? 16 : 256, &tc);
     const uint64_t tex0 = (s_tex0_want & ~(0x3FFFull << 37)) | (uint64_t)cbp << 37;   /* (CBP: the image or the palette cache) */
     set_reg(GS_REG_TEXCLUT, tc, &s_texclut);
     s_tex0_want = tex0;
@@ -264,7 +264,7 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
             key0 = op;
             if ((uv0 >> 16) != key1) {
                 key1 = uv0 >> 16;
-                if (p.depth < 2) clut_switch(rs, &p, uv0);
+                if (p.depth < 2 || p.depth == UNIT_DEPTH) clut_switch(rs, &p, uv0);
             }
         }
 #ifdef AC3_TEST_SCRIPT

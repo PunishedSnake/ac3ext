@@ -94,10 +94,11 @@ static void apply_state(const RasterState *rs, const PrimState *p, int sprite)
         int tfx = p->raw ? 1 : 0;                           /* 0 MODULATE, 1 DECAL */
         uint64_t tex0;
         const int own = p->depth == TP_DEPTH;               /* (a page of our own maps: it comes with the materials) */
-        s_fb_t = own ? -1 : fbtex_of(p);
+        const int unit = p->depth == UNIT_DEPTH;            /* (a page of an aircraft of ours) */
+        s_fb_t = own || unit ? -1 : fbtex_of(p);
         /* image cache on: the page is looked up when a primitive draws from it (tex_page) */
-        const int lazy = s_img_slots && s_fb_t < 0 && !own;
-        const int blk = s_fb_t >= 0 || lazy || own ? 0 : texture_slot(p->tpx, p->tpy, p->depth);
+        const int lazy = s_img_slots && s_fb_t < 0 && !own && !unit;
+        const int blk = s_fb_t >= 0 || lazy || own ? 0 : unit ? tp_slot(TP_UNITS + p->tpx) : texture_slot(p->tpx, p->tpy, p->depth);
         s_page_lazy = lazy;
         s_lazy_tpx = p->tpx; s_lazy_tpy = p->tpy; s_lazy_depth = p->depth;
         if (s_fb_t >= 0) {
@@ -111,6 +112,11 @@ static void apply_state(const RasterState *rs, const PrimState *p, int sprite)
 #endif
         } else if (own) {
             tex0 = 0;
+        } else if (unit) {
+            uint64_t tc;
+            const int cbp = up_clut(p->clutx, p->cluty, &tc);
+            tex0 = GS_SET_TEX0(blk < 0 ? 0 : blk, 4, GS_PSM_4, 8, 8, 1, tfx, cbp, GS_PSM_16, 1, 0, 1);
+            set_reg(GS_REG_TEXCLUT, tc, &s_texclut);
         } else if (p->depth >= 2) {
             tex0 = GS_SET_TEX0(blk, 4, GS_PSM_16, 8, 8, 1, tfx, 0, 0, 0, 0, 0);
         } else {

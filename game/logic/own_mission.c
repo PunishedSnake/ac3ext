@@ -65,7 +65,7 @@ s32 unit_model_for(const OwnUnit *u)
     const s32 n = unit_model_of(u->kind, u->type);
     return n < 0 && u->like ? unit_model_of(u->kind, u->like - 1u) : n;
 }
-static bool from_disc(void *to, u32 at, u32 size)
+bool unit_from_disc(void *to, u32 at, u32 size)
 {
     FILE *const f = storage_open_mode("UNITS.BIN", "rb");
     const bool ok = f && !fseek(f, (long)at, SEEK_SET) && fread(to, 1, size, f) == size;
@@ -76,7 +76,7 @@ u8 *unit_picture(u32 n)
 {
     const UnitModel *const m = unit_model(n);
     u8 *const to = m ? memalign(64, m->model_size + 64) : NULL;
-    if (to && from_disc(to, m->model_at, m->model_size)) return to;
+    if (to && unit_from_disc(to, m->model_at, m->model_size)) return to;
     free(to);
     return NULL;
 }
@@ -162,6 +162,39 @@ static void to_vram(u32 x, u32 y, u32 w, u32 h, const u8 *from, u8 *guest_at, u3
     }
 }
 
+/* The texture words of a model's polygons, to where its texture came to lie:
+ * its first texel (u, v) in the page of that word, its palettes' words. */
+void unit_polygons_to(const UnitModel *m, u8 *model, u32 page, u32 u, u32 v, const u16 *clut)
+{
+    const bool flies = m->kind != UNIT_STANDS;
+    const u32 strides[2] = { flies ? 32 : 36, flies ? 36 : 48 }, words[2] = { flies ? 20 : 20, flies ? 24 : 20 }, base = u | v << 8;
+    for (u32 d = 0; d < m->details; ++d) {
+        u8 *const own = model + m->detail_at[d];
+        const u32 *const w = (const u32 *)(const void *)own;
+        const u32 lists[2] = { flies ? w[5] : w[3], flies ? w[6] : w[4] };
+        for (u32 l = 0; l < 2; ++l) {
+            if (!lists[l]) continue;
+            u8 *q = own + lists[l] + 4;
+            for (u32 n = *(const u32 *)(const void *)(own + lists[l]); n; --n, q += strides[l]) {
+                u32 *const t = (u32 *)(void *)(q + words[l]);
+                t[0] = ((t[0] & 0xFFFFu) + base) | (u32)clut[t[0] >> 16 & 7] << 16;
+                t[1] = ((t[1] & 0xFFFFu) + base) | page << 16;
+                t[2] = ((t[2] & 0xFFFFu) + base) | (((t[2] >> 16) + base) & 0xFFFFu) << 16;
+            }
+        }
+    }
+}
+/* its pointers, from its own start to where it lies; the addresses of its details: four, the last one again */
+void unit_pointers_to(const UnitModel *m, u8 *model, u32 guest, u32 at[4])
+{
+    for (u32 d = 0; d < 4; ++d) at[d] = guest + m->detail_at[AC3_MIN(d, m->details - 1u)];
+    for (u32 d = 0; d < m->details; ++d) {
+        u32 *const w = (u32 *)(void *)(model + m->detail_at[d]);
+        const u32 base = guest + m->detail_at[d];
+        if (m->kind != UNIT_STANDS) for (u32 k = 1; k < 7; ++k) w[k] += base;
+        else for (u32 k = 1; k < 5; ++k) w[k] += base;
+    }
+}
 static bool put_texture(const UnitModel *m, u8 *model)      /* model: its polygons take up where it came to lie */
 {
     const u32 size = 8192u * m->squares;
@@ -171,7 +204,7 @@ static bool put_texture(const UnitModel *m, u8 *model)      /* model: its polygo
     const u32 guest = mem_alloc(8192 + 64);         /* (a picture is loaded from the console's own memory) */
     u8 *const records = mem_ptr(guest, 8192 + 64);
     u8 *const file = malloc(size + 256);
-    const bool ok = file && from_disc(file, m->texture_at, size) && from_disc(file + size, m->palettes_at, 32u * m->palettes);
+    const bool ok = file && unit_from_disc(file, m->texture_at, size) && unit_from_disc(file + size, m->palettes_at, 32u * m->palettes);
     if (ok) {
         const u32 page = 6 + (u32)at / 4, u = m->squares == 4 ? 0 : 128u * ((u32)at & 1), v = m->squares == 4 ? 0 : 128u * ((u32)at >> 1 & 1);
         const u32 side = m->squares == 4 ? 256 : 128;
@@ -182,39 +215,11 @@ static bool put_texture(const UnitModel *m, u8 *model)      /* model: its polygo
             to_vram(x, y, 16, 1, file + size + 32 * k, records, guest);
             clut[k] = (u16)(x / 16 | y << 6);
         }
-        for (u32 d = 0; d < m->details; ++d) {
-            u8 *const own = model + m->detail_at[d];
-            const u32 *const w = (const u32 *)(const void *)own;
-            const bool flies = m->kind != UNIT_STANDS;
-            const u32 lists[2] = { flies ? w[5] : w[3], flies ? w[6] : w[4] };
-            const u32 strides[2] = { flies ? 32 : 36, flies ? 36 : 48 }, words[2] = { flies ? 20 : 20, flies ? 24 : 20 };
-            for (u32 l = 0; l < 2; ++l) {
-                if (!lists[l]) continue;
-                u8 *q = own + lists[l] + 4;
-                for (u32 n = *(const u32 *)(const void *)(own + lists[l]); n; --n, q += strides[l]) {
-                    u32 *const t = (u32 *)(void *)(q + words[l]);
-                    const u32 base = u | v << 8;
-                    t[0] = ((t[0] & 0xFFFFu) + base) | (u32)clut[t[0] >> 16 & 7] << 16;
-                    t[1] = ((t[1] & 0xFFFFu) + base) | page << 16;
-                    t[2] = ((t[2] & 0xFFFFu) + base) | (((t[2] >> 16) + base) & 0xFFFFu) << 16;
-                }
-            }
-        }
+        unit_polygons_to(m, model, page, u, v, clut);
     }
     free(file);
     heap_set(guest);
     return ok;
-}
-/* its pointers, from its own start to where it lies */
-static void put_pointers(const UnitModel *m, u8 *model, u32 guest, Ready *r)
-{
-    for (u32 d = 0; d < 4; ++d) r->guest[d] = guest + m->detail_at[AC3_MIN(d, m->details - 1u)];
-    for (u32 d = 0; d < m->details; ++d) {
-        u32 *const w = (u32 *)(void *)(model + m->detail_at[d]);
-        const u32 base = guest + m->detail_at[d];
-        if (m->kind != UNIT_STANDS) for (u32 k = 1; k < 7; ++k) w[k] += base;
-        else for (u32 k = 1; k < 5; ++k) w[k] += base;
-    }
 }
 static void into_table(const Ready *r)
 {
@@ -233,14 +238,14 @@ static const Ready *ready(u32 lib)
     if (flies ? air > AIR_LAST - AIR_FIRST : ground >= GROUND_MODELS - GROUND_FIRST) return NULL;
     u32 guest;
     u8 *const model = map_room(m->model_size, &guest);
-    if (!model || !from_disc(model, m->model_at, m->model_size) || !put_texture(m, model)) {
+    if (!model || !unit_from_disc(model, m->model_at, m->model_size) || !put_texture(m, model)) {
         if (model) map_room_back(guest);
         s_refused[lib / 8] |= (u8)(1u << lib % 8);      /* (there will not be more room: not at every try) */
         return NULL;
     }
     Ready *const r = &s_ready[s_readies++];
     *r = (Ready){ (s16)lib, (u8)(flies ? AIR_FIRST + air : GROUND_FIRST + ground), flies, { 0 } };
-    put_pointers(m, model, guest, r);
+    unit_pointers_to(m, model, guest, r->guest);
     into_table(r);
     rt_log("units: type %u is model %u, %u bytes\n", (unsigned)m->type, (unsigned)r->number, (unsigned)m->model_size);
     return r;
@@ -256,9 +261,9 @@ static void all_again(void)
     for (u32 k = 0; k < many; ++k) {
         const UnitModel *const m = unit_model((u32)was[k].lib);
         u8 *const model = mem_ptr(was[k].guest[0], m->model_size);
-        if (!model || !from_disc(model, m->model_at, m->model_size)) continue;
+        if (!model || !unit_from_disc(model, m->model_at, m->model_size)) continue;
         put_texture(m, model);
-        put_pointers(m, model, was[k].guest[0], &s_ready[k]);
+        unit_pointers_to(m, model, was[k].guest[0], s_ready[k].guest);
         into_table(&s_ready[k]);
     }
 }

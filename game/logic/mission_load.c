@@ -2,6 +2,7 @@
  * mission_load.c - translated from upstream AC3-decomp engine/sim/game/mission_load.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
+#include "logic/wing_planes.h"
 #include "logic/menu_kit.h"
 #include "logic/planes.h"
 #include "logic/port.h"
@@ -123,6 +124,7 @@ u32 unpack_mission(void)
     GUEST_FRAME(f, 0x28);
     const u32 x = mem_r32(G_EXIT);
     const u32 d = ld_relocate_dir(mem_r32(x + 0x60));
+    wing_planes_end();
     snd_load_bank(mem_r32(d + 0x40));
     for (u32 k = 0x3C; k >= 0x2C; k -= 4) ld_texture_set(mem_r32(d + k), mem_r32(d + k + 4));
     const s32 n = ((s32)(mem_r32(d + 0x2C) - d)) >> 2;
@@ -189,8 +191,13 @@ u32 request_briefing(void)
     const s32 id = mem_r16s(K_BRIEFING_RECORDS + (((u32)(mem_r16s(mem_r32(G_SCENE) + SC_AIRCRAFT))) << 1));
     mem_w32(x + 0x60, ((u32)(id)));
     const u32 at = mem_alloc(records_size(x + 0x60, 1));
-    mem_w32(mem_r32(K_LOAD_SCREEN) + 8, 1);
-    request_records(mem_r32(G_EXIT) + 0x60, 1, at, K_RECORDS_LOADED);
+    if (pantry_aircraft_put(id, at)) {  /* (the hangar has read it) */
+        mem_w32(x + 0x60, at);
+        mem_w32(mem_r32(K_LOAD_SCREEN) + 8, 0);
+    } else {
+        mem_w32(mem_r32(K_LOAD_SCREEN) + 8, 1);
+        request_records(mem_r32(G_EXIT) + 0x60, 1, at, K_RECORDS_LOADED);
+    }
     loading_frame();
     return 0x04000000u;
 }

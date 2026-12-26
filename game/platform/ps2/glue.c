@@ -12,6 +12,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <malloc.h>
+#include <unistd.h>
 
 #include <kernel.h>
 #include <sio.h>
@@ -127,6 +129,67 @@ void rt_fatal(const char *fmt, ...)
     for (;;)
         SleepThread();
 }
+
+#if defined(AC3_SCRIPTED) || defined(AC3_DEBUG)
+/* How much memory is left (docs/PS2_FIT.md, "Free memory"): what malloc has
+ * never asked for, what it has got back, and the largest single block. The
+ * EE has 32 MB; the program and its fixed blocks end at _end, the last 128 KB
+ * are the stack. */
+static u32 heap_free(u32 *whole)
+{
+    extern char _end[];
+    const struct mallinfo m = mallinfo();
+    const u32 end = (u32)EndOfHeap();
+    *whole = end - (u32)_end;
+    return end - (u32)sbrk(0) + (u32)m.fordblks;
+}
+void memory_note(const char *when)
+{
+    u32 whole;
+    const u32 left = heap_free(&whole);
+    u32 low = 0, high = left + 1;
+    while (high - low > 4096) {         /* (the largest block it would give) */
+        const u32 mid = (low + high) / 2;
+        void *volatile p = malloc(mid);
+        if (p) low = mid; else high = mid;
+        free(p);
+    }
+    rt_log("memory: %s: %u KB of %u free, %u in one piece\n", when, (unsigned)(left >> 10), (unsigned)(whole >> 10), (unsigned)(low >> 10));
+}
+/* How long the player waits for the disc: from the moment the game's loader is
+ * at work (a record, a piece of its program, a mission's) to when it is not. */
+extern u32 psx_field_count(void);
+static void loads_watch(u32 phase)
+{
+    static u32 since, from, all;
+    const u32 scene = mem_r32(0x800BCE60u), screen = mem_r32(0x800BCBE0u), now = psx_field_count();
+    const bool busy = (scene && mem_r32(scene + 68)) || mem_r32(0x800BD0C8u) || (screen && mem_r32(screen + 8) == 1);
+    if (busy && !since) { since = now; from = phase; }
+    if (busy || !since) return;
+    all += now - since;
+    rt_log("loads: %u fields from field %u, phase %08X; %u in all\n", (unsigned)(now - since), (unsigned)since, (unsigned)from, (unsigned)all);
+    since = 0;
+}
+/* once a frame: at every change of what the game is about, and the least there was */
+void memory_watch(u32 phase, s32 mission)
+{
+    loads_watch(phase);
+    static u32 s_phase, s_clock, s_least = ~0u;
+    static s32 s_mission;
+    u32 whole;
+    const bool changed = phase != s_phase || mission != s_mission;
+    if (changed) s_clock = 0;
+    s_phase = phase; s_mission = mission;
+    if (++s_clock % 60) return;
+    const u32 left = heap_free(&whole);
+    if (s_clock == 60 || left + 0x20000u < s_least) {
+        char text[48];
+        if (left < s_least) s_least = left;
+        snprintf(text, sizeof text, "phase %08X, mission %d", (unsigned)phase, (int)mission);
+        memory_note(text);
+    }
+}
+#endif
 
 /* Block reads for the GPU's bulk image transfers. */
 void ram_read_block(uint32_t addr, uint32_t *dst, uint32_t words)

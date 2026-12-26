@@ -40,6 +40,7 @@ struct hardware_stats {
     uint32_t packets, send_qwords, ref_qwords, reads, read_bytes, read_max;   /* (ref_qwords: read by DMA REF tags, gs_core.c) */
     uint32_t audio_polls, audio_errors, audio_gap, audio_refill;
     uint32_t disc_misses, disc_errors, disc_max, pcm_max, card_max;
+    uint32_t shelf_hits;                 /* records read from memory (disc.c, disc_shelf) */
     uint32_t prefetch_queued, prefetch_hits, prefetch_late, prefetch_errors, prefetch_max;
     uint32_t model_ee, strip_quads, palette_moves, page_hits, page_misses;
     uint32_t model_vu, native_peak, native_in, native_drawn;

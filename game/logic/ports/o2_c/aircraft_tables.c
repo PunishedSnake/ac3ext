@@ -51,6 +51,14 @@ s32 o2_aircraft_id(u32 mission, u32 index)
     return mem_r8(K_MISSION_AIRCRAFT + 12 * mission + 5 + index);
 }
 
+/* what the story lets him choose from on a mission; how many */
+u32 o2_story_aircraft(u32 mission, u8 id[7])
+{
+    const u32 record = K_MISSION_AIRCRAFT + 12 * (mission < 60 ? mission : 0), n = AC3_MIN(mem_r8(record + 4), 7u);
+    for (u32 k = 0; k < n; ++k) id[k] = (u8)mem_r8(record + 5 + k);
+    return n;
+}
+
 /* 800FE950 */
 u32 o2_aircraft_unlock_mission(u32 mission)
 {

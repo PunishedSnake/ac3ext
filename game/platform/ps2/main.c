@@ -147,9 +147,9 @@ static void on_field(void)
         rt_log("GS texture uploads 4/8/16-bit %u/%u/%u bytes %u\n",
                hw_stats.tex_uploads[0], hw_stats.tex_uploads[1], hw_stats.tex_uploads[2], hw_stats.tex_bytes);
         if (hw_stats.prefetch_queued || hw_stats.prefetch_hits || hw_stats.prefetch_late || hw_stats.prefetch_errors)
-            rt_log("disc prefetch queued/hit/late/errors %u/%u/%u/%u, worst %u us\n",
+            rt_log("disc prefetch queued/hit/late/errors %u/%u/%u/%u, worst %u us; records from memory %u\n",
                    hw_stats.prefetch_queued, hw_stats.prefetch_hits, hw_stats.prefetch_late,
-                   hw_stats.prefetch_errors, hw_stats.prefetch_max / 295);
+                   hw_stats.prefetch_errors, hw_stats.prefetch_max / 295, hw_stats.shelf_hits);
         rt_log("VU terrain tiles/groups %u/%u material qwords sent/reused %u/%u REF qwords %u snapshots %u\n",
                hw_stats.far_tiles, hw_stats.far_groups, hw_stats.material_sent, hw_stats.material_saved,
                hw_stats.ref_qwords, hw_stats.snapshots);
@@ -381,6 +381,11 @@ int main(int argc, char **argv)
         if (!phase_run(phase))
             rt_fatal("phase %08X is not implemented\n", phase);
         phase = main_loop_step(g_ac3.phase_result);
+#if defined(AC3_SCRIPTED) || defined(AC3_DEBUG)
+        void memory_watch(u32 phase, s32 mission);
+        const u32 scene = mem_r32(0x800BCE60u);                         /* (G_SCENE; + 908 the mission) */
+        memory_watch(phase, scene ? mem_r16s(scene + 908) : -1);
+#endif
     }
     return 0;
 }

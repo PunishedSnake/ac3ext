@@ -30,8 +30,7 @@
  *
  * What they carry and fly can be chosen, with their first order: in the hangar
  * before the mission (wing_hangar.c), and any time later behind the pause
- * menu's ORDERS. The special weapon is kept for each pilot in AC3EXT.CFG. An
- * aircraft can only be one this mission has the model of, or the player's own.
+ * menu's ORDERS. The special weapon is kept for each pilot in AC3EXT.CFG.
  *
  * The D-pad gives orders with Modern controls and while there is somebody to
  * hear them; the sign shows for three seconds what was asked for.
@@ -42,6 +41,7 @@
 #include "logic/menu_words.h"
 #include "logic/planes.h"
 #include "logic/settings.h"
+#include "logic/wing_planes.h"
 
 #define K_PLAYER_TARGET 0x800C6D6Eu
 #define K_MARKS 0x800C67A0u
@@ -65,6 +65,7 @@ enum { FULL = 255, SAID = 80 };
 typedef struct { u32 flight; s16 type, size; u8 model; bool kept; } Was;
 typedef struct {
     Was was[32];                        /* the slots' aircraft as the mission has them */
+    u8 flies[32];                       /* the one chosen that it is now, by the lists' numbers; 0: the mission's */
     bool set;
     u8 who;                             /* whose special weapon went off last, and */
     s16 said;                           /* the ticks its name is shown */
@@ -445,45 +446,113 @@ static u32 next_named(u32 i)
     return i;
 }
 
-/* The aircraft: one whose model is in memory. The mission has those of its own
- * units, and the player's. What the scripts and the effects know by its number
- * (the XR-900, the X-49, the Aurora, whatever is no fighter) is none of them. */
-static bool plain(s32 type) { return (type > 0 && type < 25) || (type > 27 && type < 37); }
+/* The aircraft. In the story a wingman can have what the player could take
+ * himself on this mission, and the one he is known for; in the simulator and
+ * after the JAILBREAK any there is (wing_hangar.c puts the list together). Its
+ * model is one the mission has for its own units or out of the library
+ * (wing_planes.c); without the library only the first. */
+enum { CHOICES = 96 };
+static struct { s16 mission; u8 n, id[CHOICES]; } s_offer;
+static const u8 k_known_for[8] = { 0, 27, 8, 16, 26, 22, 22, 0 };       /* by pilot */
+
+void wing_offer(s32 mission, const u8 *id, u32 n)
+{
+    s_offer.mission = (s16)mission;
+    s_offer.n = (u8)AC3_MIN(n, (u32)CHOICES);
+    memcpy(s_offer.id, id, s_offer.n);
+}
+/* What he can choose from, the mission's own (0) first. own: what that is;
+ * here: is there a model of that type without the library? */
+static u32 choices(u32 who, u32 own, bool (*here)(u32 type), u8 to[CHOICES + 2])
+{
+    u32 n = 0;
+    to[n++] = 0;
+    void add(u32 id) {
+        const u32 type = id < 37 ? wing_kind(id) : 0;
+        if (id < 37) id = type;
+        if (!id || id == own || (wing_plane_lib(id) < 0 && !(type && here(type)))) return;
+        for (u32 k = 1; k < n; ++k) if (to[k] == id) return;
+        to[n++] = (u8)id;
+    }
+    add(k_known_for[who & 7u]);
+    if (s_offer.n && s_offer.mission == s_crew.mission) for (u32 k = 0; k < s_offer.n; ++k) add(s_offer.id[k]);
+    else for (u32 type = 1; type < 31; ++type) if (here(type)) add(type);           /* (no hangar came before this flight) */
+    return n;
+}
+/* the next one after `now`, or, by 0, `now` itself if he can have it here; 0: the mission's */
+u32 wing_choice(u32 who, u32 own, u32 now, s32 by, bool (*here)(u32 type))
+{
+    u8 id[CHOICES + 2];
+    const u32 n = choices(who, own, here, id);
+    if (now && now < 37) now = wing_kind(now);
+    u32 at = 0;
+    while (at < n && id[at] != now) ++at;
+    if (at == n) return 0;
+    return id[(at + (by < 0 ? n - 1 : by ? 1 : 0)) % n];
+}
+
+/* May that slot's model be another's too? (Not the player's: that is made of
+ * parts, and no unit of the mission's can have it.) */
 static bool lends(u32 k)
 {
     const u32 e = slot(k);
-    if (!k) return plain(mem_r16s(e + 72)) && !plane_flying();
     if (!(mem_r32(e) & 0x4000u) && !mem_r32(weapons(k) + 12)) return false;
     const u32 flight = mem_r32(weapons(k) + 20);
-    return s_crew.was[k].kept && plain(s_crew.was[k].type) && flight && mem_r32(flight) == 0;
+    return s_crew.was[k].kept && s_crew.was[k].type > 0 && s_crew.was[k].type < 31 && flight && mem_r32(flight) == 0;
 }
 /* the slot that lends type's model, or NOBODY */
 static u32 lender(u32 type)
 {
     for (u32 k = 2; k < 32; ++k) if (lends(k) && s_crew.was[k].type == (s16)type) return k;
-    return lends(0) && mem_r16s(slot(0) + 72) == (s32)type ? 0 : NOBODY;
+    return NOBODY;
+}
+static bool here(u32 type) { return lender(type) != NOBODY; }
+static u32 own_type(u32 i) { return (u32)s_crew.was[i].type; }
+/* how far a model reaches, as mission_init has it from the pack */
+static s32 reach_of(u32 model)
+{
+    const s32 r = (s16)mem_r16(mem_r32(mem_r32(mem_r32(G_WORLD) + 592) + 16 * model) + 2) >> 2;
+    return AC3_MAX(r, 15);
 }
 /* put on what was chosen for its pilot; 0: as the mission has it */
 static void board(u32 i)
 {
-    const u32 e = slot(i), want = s_crew.plane[pilot(i) & 7u];
+    const u32 e = slot(i);
     const Was *own = &s_crew.was[i];
     if (!own->kept) return;
+    const u32 want = wing_choice(pilot(i), own_type(i), s_crew.plane[pilot(i) & 7u], 0, here);
     u32 model = own->model, flight = own->flight;
-    s16 type = own->type, size = own->size;
-    const u32 k = want ? lender(want) : NOBODY;
+    s16 type = own->type;
+    const u32 k = want && want < 37 ? lender(want) : NOBODY;
+    WingPlane other;
+    s_crew.flies[i] = (u8)want;
     if (k != NOBODY) {
-        const u32 d = slot(k);
+        wing_plane_off(i);
         type = (s16)want;
-        model = k ? s_crew.was[k].model : mem_r8(d + 4);
-        size = k ? s_crew.was[k].size : mem_r16s(d + 0x4A);
-        if (k) flight = s_crew.was[k].flight;           /* (the player's own is another kind of record) */
-    }
-    mem_w8(e + 4, model); mem_w16(e + 72, (u16)type); mem_w16(e + 0x4A, (u16)size);
+        model = s_crew.was[k].model;
+        flight = s_crew.was[k].flight;
+    } else if (!want) wing_plane_off(i);
+    else if (wing_plane_put(i, want, own->flight, &other)) { type = other.type; model = other.number; flight = other.flight; }
+    else s_crew.flies[i] = 0;
+    mem_w8(e + 4, model); mem_w16(e + 72, (u16)type);
+    /* (0: nothing hits him, and so it stays) */
+    mem_w16(e + 0x4A, (u16)(own->size <= 0 || model == own->model ? own->size : own->size + reach_of(model) - reach_of(own->model)));
     mem_w32(weapons(i) + 20, flight);
     const u32 mark = mem_r32(K_MARKS + 4 * i);
     if (mark) mem_w8(mark + 3, (u32)type);              /* (its name in the HUD's box) */
     s_store[i] = FULL;
+}
+/* what the scripts know an aircraft by: the type the mission has it in (ai.c) */
+s32 wing_type(u32 i) { return i < 32 && s_crew.was[i].kept ? s_crew.was[i].type : mem_r16s(slot(i) + 72); }
+/* the HUD's name of a wingman's aircraft if it is one of another game's, without the dashes, as the game's own signs are; NULL: the type's sign */
+const char *wing_sign(u32 i)
+{
+    static char s_text[12];
+    if (i >= 32 || s_crew.flies[i] < PLANE_FIRST) return NULL;
+    u32 n = 0;
+    for (const char *c = plane_model(s_crew.flies[i]); *c && *c != ' ' && n < sizeof s_text - 1; ++c) if (*c != '-') s_text[n++] = *c;
+    s_text[n] = 0;
+    return s_text;
 }
 /* As the mission has them: once they are set up, before anything flies. */
 static void keep(void)
@@ -500,16 +569,6 @@ static void keep(void)
         if (order) s_last = s_order[i] = (u8)order;
     }
 }
-/* the next aircraft for i after `now`, by number, through "as the mission has it" */
-static u32 next_plane(u32 i, u32 now, s32 by)
-{
-    for (u32 k = 0; k < 38; ++k) {
-        now = (now + (by < 0 ? 37u : 1u)) % 38u;
-        if (!now || (now != (u32)s_crew.was[i].type && lender(now) != NOBODY)) return now;
-    }
-    return 0;
-}
-
 /* its rows: everybody's order; for each the order, the weapon, the aircraft; SP WEAPON */
 enum { ROW_ALL, ROW_ORDER, ROW_WEAPON, ROW_PLANE, ROW_SPECIAL };
 typedef struct { u8 what, i; } Row;
@@ -546,7 +605,7 @@ static const char *row_value(u32 row)
     switch (r.what) {
     case ROW_ORDER: return menu_hud_word(k_order[s_order[r.i]]);
     case ROW_WEAPON: return menu_hud_word(k_weapon[chosen(r.i)]);
-    case ROW_PLANE: return plane_model(mem_r16s(slot(r.i) + 72));
+    case ROW_PLANE: return wing_plane_name(s_crew.flies[r.i] ? s_crew.flies[r.i] : own_type(r.i));
     case ROW_SPECIAL: return menu_hud_word(s_special ? "ON" : "OFF");
     default: break;
     }
@@ -572,7 +631,7 @@ void wing_page_step(s32 *row, u32 repeat, u32 pressed)
         s_store[r.i] = FULL;
         break;
     default:
-        s_crew.plane[pilot(r.i) & 7u] = (u8)next_plane(r.i, s_crew.plane[pilot(r.i) & 7u], by);
+        s_crew.plane[pilot(r.i) & 7u] = (u8)wing_choice(pilot(r.i), own_type(r.i), s_crew.flies[r.i], by, here);
         board(r.i);
         break;
     }
@@ -591,9 +650,6 @@ u32 wing_first_order(u32 who) { return s_crew.order[who & 7u]; }
 void wing_order_first(u32 who, u32 order) { s_crew.order[who & 7u] = (u8)order; }
 u32 wing_plane(u32 who) { return s_crew.plane[who & 7u]; }
 void wing_plane_set(u32 who, u32 type) { s_crew.plane[who & 7u] = (u8)type; }
-/* may one of them fly that kind here? (plain: a fighter no script knows by its number) */
-bool wing_flies(s32 type) { return plain(type); }
-
 /* The hangar is about this mission. Orders given for another one are gone. */
 void wing_mission(s32 mission)
 {

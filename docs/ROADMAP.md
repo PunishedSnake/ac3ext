@@ -23,7 +23,7 @@ history of this file.
 | 1 | Depth in three pieces instead of two | The near piece is coarse at its far end, some hundred metres away: the last place where one surface can show through another | middle |
 | 2 | A sky without bands | Faint steps are left in its gradients | small |
 | 3 | Aircraft and ground units in detail for longer | They change to their simple shape where the PS1 had to | small |
-| 4 | More kinds of units in one mission | Ten texture pages hold some 36 kinds in the Mission Builder, and a story mission has none of them to spare; more would let wingmen fly anything | middle |
+| 4 | More kinds of units in the Mission Builder | Ten texture pages hold some 36 kinds. The wingmen's aircraft have pages in the EE's memory now (`UNIT_PAGE`), and so could the rest | small |
 | 5 | A place within the pixel for what the CPU still works out in whole ones | Clipped lines and some effects; all of the world has it | middle |
 | 6 | Ideas nobody has asked for yet: shadows of aircraft on the ground, the sun on water, lightning inside the clouds, trails at height | | middle each |
 
@@ -33,10 +33,9 @@ history of this file.
 |---|---|---|---|
 | 1 | Enemies who know the ground | They keep to the height their mission gives them; nobody can be chased through a valley | middle |
 | 2 | Pilots with a manner of their own | The aces of the story fight like everybody of their skill. First step of [ACES.md](ACES.md) | middle |
-| 3 | Any aircraft for a wingman | Now one the mission has in memory. Needs picture 4 | middle |
-| 4 | Time trial with a ghost, an arcade hour, medals | Planned in [MODES.md](MODES.md) | middle |
-| 5 | Two players, split screen | The same; the second view's cost has to be measured first | large |
-| 6 | Field of view, inverted pitch, cutscenes and texts that can be hurried | | small |
+| 3 | Time trial with a ghost, an arcade hour, medals | Planned in [MODES.md](MODES.md) | middle |
+| 4 | Two players, split screen | The same; the second view's cost has to be measured first | large |
+| 5 | Field of view, inverted pitch, cutscenes and texts that can be hurried | | small |
 
 ## Mission Builder
 

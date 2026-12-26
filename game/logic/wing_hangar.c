@@ -18,12 +18,15 @@
  * Who they are and what they fly stands in the mission's record, which the
  * hangar reads ahead while the player chooses (pantry.c). In it are the units:
  * those of the player's side with a pilot who has a name, and that are there
- * from the beginning, are the wingmen. They can fly what the mission has the
- * models of, and the player's own (wingmen.c, lends()). What is chosen is kept
- * by pilot and put on when the mission begins.
+ * from the beginning, are the wingmen. In the story they can fly what the
+ * player could take himself, and each the one he is known for; in the simulator
+ * and after the JAILBREAK anything (wingmen.c, wing_choice). What is chosen is
+ * kept by pilot and put on when the mission begins.
  *
- * The aircraft are out of the five packs of the hangar, which are read ahead
- * as well; the pack of the player's stays in its place (o2x_hangar_any).
+ * The aircraft in the window are out of the five packs of the hangar, which are
+ * read ahead as well; the pack of the player's stays in its place
+ * (o2x_hangar_any). Those for the flight that the mission has no model of are
+ * read here too, once they are chosen (wing_planes.c).
  */
 #include "logic/dogfight.h"
 #include "logic/menu_kit.h"
@@ -31,13 +34,15 @@
 #include "logic/planes.h"
 #include "logic/port.h"
 #include "logic/settings.h"
+#include "logic/wing_planes.h"
 
 #define K_MENU     0x80112DC4u
 #define K_SELECTOR 0x80112E10u
 #define K_MISSION_RECORDS 0x800B0B08u
+#define K_AIRCRAFT_RECORDS 0x800B0B84u  /* (mission_load.c, request_briefing) */
 #define K_PHASE_UNITS 0x800B1FC0u       /* the units' group by the mission's part (air_phase_units) */
 
-enum { CREW = 6, TYPES = 37, MEASURES = 24, S_STATE = 0, S_LEAVES = 2, S_NOW = 8, S_WAS = 12, S_OWN = 0x13C };
+enum { CREW = 6, TYPES = 31, MEASURES = 24, S_STATE = 0, S_LEAVES = 2, S_NOW = 8, S_WAS = 12, S_OWN = 0x13C };
 enum { PAD_UP = 1, PAD_DOWN = 2, PAD_LEFT = 4, PAD_RIGHT = 8, PAD_OK = 16, PAD_BACK = 32, PAD_START = 64 };     /* (scene + 300, 304) */
 enum { ROW_PLANE, ROW_ORDER, ROW_WEAPON, ROWS };
 enum { FADE_MODEL = 2, FADE_CARDS = 8, SLIDE = 10 };
@@ -59,6 +64,10 @@ static struct {
     u8 old;                             /* what it was */
     u8 measures[MEASURES];              /* the player's own */
 } s_page;
+
+static bool here(u32 type);             /* (what can be chosen: below) */
+static u32  chosen(const Mate *m, s32 by);
+static void offer(void);
 
 /* ---- the mission's record ---- */
 
@@ -86,7 +95,7 @@ static void crew_read(u32 file)
         const u32 d = units + UNIT * i, type = mem_r8(d + 1), who = mem_r8(types + TYPE_ROW * mem_r8(d + 32) + 3);
         const u32 kind = mem_r32(flies + FLIES_ROW * mem_r8(d + 3)), comes = mem_r8(d + 30);
         if (mem_r8(d + 2) == 255) continue;
-        if (!kind && type < TYPES && wing_flies((s32)type)) s_brief.model[type] = true;
+        if (!kind && type && type < TYPES) s_brief.model[type] = true;
         if (mem_r8(d) || !who || who >= 7 || (kind != 0 && kind != 2 && kind != 5) || (comes != first && comes != (first & 0xF0u))) continue;
         u32 k = 0;
         while (k < s_brief.n && s_brief.mate[k].who != who) ++k;
@@ -111,6 +120,8 @@ static void brief(const u8 *at, u32 bytes)
         s_brief.none = !s_brief.n;
     }
     heap_set(room);
+    wing_mission(mission_here());
+    offer();
 }
 /* Every tick of the hangar: the mission comes in, and with it who flies. */
 void wing_hangar_ahead(void)
@@ -122,7 +133,14 @@ void wing_hangar_ahead(void)
     }
     if (mem_r16s(mem_r32(K_SELECTOR)) != SELECTOR_WINGMEN && mem_r16s(mem_r32(K_SELECTOR)) != 5) s_page.open = s_page.leaving = false;
     pantry_mission(record);
-    if (s_brief.known) return;
+    const s32 state = mem_r16s(mem_r32(K_SELECTOR));                    /* (from the weapons' page on the aircraft is settled) */
+    if (state == 4 || state == SELECTOR_WINGMEN) pantry_aircraft(mem_r16s(K_AIRCRAFT_RECORDS + 2u * mem_r16(mem_r32(G_SCENE) + SC_AIRCRAFT)));
+    if (s_brief.known) {                /* (the aircraft that are not the mission's own: read while there is time) */
+        u8 want[CREW];
+        for (u32 k = 0; k < s_brief.n; ++k) want[k] = (u8)(here(chosen(&s_brief.mate[k], 0)) ? 0 : chosen(&s_brief.mate[k], 0));
+        wing_planes_want(want, wing_hangar_wanted() ? s_brief.n : 0);
+        return;
+    }
     u32 bytes;
     bool failed;
     const u8 *const at = pantry_mission_at(&bytes, &failed);
@@ -133,20 +151,20 @@ void wing_hangar_ahead(void)
 /* ---- what can be chosen ---- */
 
 static const Mate *mate(void) { return &s_brief.mate[s_page.at]; }
-static u32 own(void) { return plane_flown() ? 0 : mem_r16(mem_r32(G_SCENE) + SC_AIRCRAFT); }
-static bool lent(u32 type) { return type && type < TYPES && (s_brief.model[type] || (type == own() && wing_flies((s32)type))); }
-/* the one he will fly */
-static u32 flies(void) { const u32 plane = wing_plane(mate()->who); return lent(plane) ? plane : mate()->type; }
-static u32 weapon(void) { return wing_weapon(mate()->who, (s32)flies()); }
+static bool here(u32 type) { return type < TYPES && s_brief.model[type]; }
+/* the one he will fly: `of` the lists' numbers, or the type the mission has him in */
+static u32 chosen(const Mate *m, s32 by) { return wing_choice(m->who, m->type, wing_plane(m->who), by, here); }
+static u32 plane_of(const Mate *m) { const u32 plane = chosen(m, 0); return plane ? plane : m->type; }
+static u32 flies(void) { return plane_of(mate()); }
+static u32 weapon(void) { return wing_weapon(mate()->who, (s32)wing_kind(flies())); }
 
-static void plane_step(s32 by)
+/* What there is to choose from on this mission: in the simulator and after the
+ * JAILBREAK everything, in the story what the player himself could take. */
+static void offer(void)
 {
-    u32 now = flies();
-    for (u32 k = 0; k < TYPES; ++k) {
-        now = (now + (u32)(by < 0 ? TYPES - 1 : 1)) % TYPES;
-        if (now == mate()->type || lent(now)) break;
-    }
-    if (now) wing_plane_set(mate()->who, now == mate()->type ? 0 : now);
+    static u8 id[96];
+    const u32 mission = (u32)mission_here();
+    wing_offer((s32)mission, id, o2x_free_hangar() ? o2x_hangar_every(id, sizeof id) : o2_story_aircraft(mission, id));
 }
 
 /* ---- the page ---- */
@@ -154,8 +172,16 @@ static void plane_step(s32 by)
 static u32 selector(void) { return mem_r32(K_SELECTOR); }
 static void show(u32 type)              /* the window's next one */
 {
+    if (!type) type = 16;               /* (the SU-35 is on no page of the hangar: it is built like the SU-37) */
     if (type == s_page.want) return;
     s_page.want = (u8)type;
+    if (o2_fade_state(FADE_MODEL)) o2_fade_set(FADE_MODEL, 3, (u32)-1, (u32)-1);
+}
+
+static void own_again(void)             /* the player's */
+{
+    if (!s_page.want) return;
+    s_page.want = 0;
     if (o2_fade_state(FADE_MODEL)) o2_fade_set(FADE_MODEL, 3, (u32)-1, (u32)-1);
 }
 
@@ -208,7 +234,7 @@ static void change(s32 by)
     switch (s_page.row) {
     case ROW_PLANE: {
         const u32 was = flies();
-        plane_step(by);
+        wing_plane_set(mate()->who, chosen(mate(), by));
         if (flies() == was) return;
         show(flies());
         break;
@@ -219,7 +245,7 @@ static void change(s32 by)
     default:
         if (s_page.slide) return;
         s_page.old = (u8)weapon();
-        wing_weapon_step(mate()->who, (s32)flies(), by);
+        wing_weapon_step(mate()->who, (s32)wing_kind(flies()), by);
         s_page.slide = (s8)(by < 0 ? -SLIDE : SLIDE);
         break;
     }
@@ -261,7 +287,7 @@ void wing_hangar_tick(void)
         sound_play(91); sound_play(59);
         s_page.slide = 0;
         if (s_page.at) { --s_page.at; show(flies()); }
-        else { s_page.back = true; show(0); }
+        else { s_page.back = true; own_again(); }
         return;
     }
     if (repeat & (PAD_UP | PAD_DOWN)) {
@@ -347,7 +373,7 @@ void wing_hangar_cards(void)
     enum { NAME_WIDE = 108, NAME_Y = 382, NAME_HIGH = 20 };
     const s32 at = 26 - slide;
     if (s_page.row != ROW_WEAPON) {
-        const char *const name = s_page.row == ROW_ORDER ? menu_say(wing_order_word(order)) : plane_model((s32)flies());
+        const char *const name = s_page.row == ROW_ORDER ? menu_say(wing_order_word(order)) : wing_plane_name(flies());
         middle(kit_say_face(), at, NAME_WIDE, NAME_Y, 1, name, KIT_BLACK);
         kit_box(at - 4, NAME_Y - NAME_HIGH / 2, NAME_WIDE + 8, NAME_HIGH, KIT_CREAM);
     }

@@ -860,6 +860,10 @@ each, three times, against a pilot in the tool who never evades.
 Of the time one is after him and near, it is turning circles in 5 to 8 of a hundred,
 getting away from him in 4 to 6, and on its way out and back in 6 to 12 (3 before).
 
+**VERY HARD is settled** (the owner, 26 December: "finally feels challenging. We are keeping
+it this way"). Its line in `k_level` and what `k_skill` gives its pilots stay as they are;
+work on the others, or on what all of them share, is measured against this table.
+
 **Wingmen** (`logic/wingmen.c`). The original's follow the mission's plan: they leave
 everything marked TGT alone, look for somebody else near their place now and then, and
 need five to twenty seconds of an enemy in front of them before a missile leaves. The
@@ -919,10 +923,23 @@ menu's kind that came up once the mission had begun.)
 - The orders are put on as the mission begins (`wing_begin`), and again when it is flown
   again. The special weapon is kept in AC3EXT.CFG by pilot, the aircraft until the power is
   off.
-- An aircraft can be the mission's own choice, the player's, or one of those the mission
-  brings for its other units, because their models are in memory; with it come its flight
-  performance and its place in the HUD. The XR-900, the X-49 and the Aurora are not among
-  them: scripts and effects know those by their numbers.
+- **The aircraft** (`wing_choice`). In the story a wingman can have what the player could
+  take himself on that mission, and the one he is known for whatever the mission: Dision the
+  UI-4054, Keith the XFA-36A, Erich the SU-37, Rena the X-49, Fiona and Cynthia the R-103.
+  In the simulator and after the JAILBREAK any of them, the player's own Ace Combat 2
+  aircraft too. Only the R-352 is on no list: the library has no model of it. As the mission
+  has him is always the first.
+- Its model is the mission's if one of its units flies that type. Any other comes out of the
+  Mission Builder's UNITS.BIN (`logic/wing_planes.c`, docs/PS2_FIT.md, "Free memory"): the
+  model into the extra part of the game's memory, its number into one of the ten places of
+  the pack's table that no mission uses, its texture into a page of the EE's memory
+  (`UNIT_PAGE`, docs/RENDER_CONTRACT.md). It flies by the library's record of that type; what
+  kind of pilot he is, how much he takes and how he thinks stay the mission's. Without
+  UNITS.BIN a wingman can have what the mission has models of.
+- What scripts and effects know an aircraft by is the type the mission has him in
+  (`wing_type`): with another one the XR-900's, the X-49's and the Aurora's events still find
+  who they mean. The player's own aircraft was among the choices before, and showed as
+  another one: his model is made of parts that no unit can have.
 - The page behind the pause menu's ORDERS has the same choices during the mission.
 
 **Special weapon** (`logic/special_weapons.c`), as every game since Ace Combat
