@@ -34,7 +34,7 @@ EE_INCS    = -Igame -Igame/include -Iruntime/include -I$(GSKIT)/include
 EE_LDFLAGS = -L$(GSKIT)/lib -Wl,--gc-sections -Wl,--no-warn-mismatch
 # (game/platform/ps2/rpc.c: an answer of the IOP counts once)
 EE_LDFLAGS += -Wl,--wrap=sceSifCallRpc,--wrap=_rpc_get_packet,--wrap=sceSifAddCmdHandler
-EE_LIBS    = -lgskit -ldmakit -ldma -lsdr -lpad -lmc -lpatches -lfileXio -lcdvd -leedebug -lm
+EE_LIBS    = -lgskit -ldmakit -ldma -lpad -lmc -lpatches -lfileXio -lcdvd -leedebug -lm
 # Code generation (measured in PCSX2: docs/PS2_HARDWARE_NOTES.md, "MIPS code
 # generation"). The toolchain's default is the SVR4 abicalls model (n32,
 # -mabicalls -mno-shared), where every global costs lui + load and $gp is not
@@ -144,7 +144,7 @@ $(shell mkdir -p $(BUILD); echo '$(EE_CFLAGS) $(PROFILE_MADE)' | cmp -s - $(FLAG
 
 # Menu pages and the editor: their small variables are no use in the
 # scratchpad, which has none to spare (platform/ps2/ac3.ld).
-COLD = $(addprefix $(BUILD)/game/logic/, map_editor.o map_file.o tile_sets.o land.o own_mission.o own_sky.o flares.o vapour.o clouds.o jailbreak.o planes.o tls.o editor_kit.o editor_letters.o editor_pictures.o editor_screen.o editor_words.o photo_mode.o menu_kit.o menu_words.o \
+COLD = $(addprefix $(BUILD)/game/logic/, map_editor.o map_file.o tile_sets.o land.o own_mission.o own_sky.o flares.o vapour.o clouds.o jailbreak.o planes.o tls.o tls_sound.o editor_kit.o editor_letters.o editor_pictures.o editor_screen.o editor_words.o photo_mode.o menu_kit.o menu_words.o \
          ports/o2_a/builder_page.o ports/o2_a/free_flight_page.o ports/o2_a/route_page.o ports/o2_a/engine_pages.o)
 $(COLD): EE_CFLAGS += -G0
 $(BUILD)/game/%.o: game/%.c $(FLAGS_STAMP)

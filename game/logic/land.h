@@ -23,6 +23,9 @@ void land_paint(const u16 *grid, s32 cx, s32 cz, float radius, u8 kind, u32 seed
 /* w x h squares from x, z have been put down: the squares about them are made to fit. */
 void land_edges(const u16 *grid, s32 x, s32 z, s32 w, s32 h, u32 seed, LandPut put);
 
+/* Another tile of the same city that goes with what lies about the square; 0: this one is of none. */
+u16 land_city(u16 tile, const u16 *grid, s32 x, s32 z, u32 seed);
+
 /* A whole map from a number */
 enum LandForm { FORM_ISLANDS, FORM_ISLAND, FORM_COAST, FORM_BAY, FORM_LAKES, FORM_INLAND, LAND_FORMS };
 typedef struct LandPlan {

@@ -7,7 +7,7 @@
  *      mass:/AC3EXT/, or host: under PCSX2.
  *   2. SIO2MAN + PADMAN from the console ROM, libpad on both ports.
  *   3. The GS (runtime GPU front end + GS backend) and the SPU2 (libsd +
- *      sdrdrv: the game's voices and the CD audio stream).
+ *      ac3snd: the game's voices and the CD audio stream).
  *   4. DISC1.BIN opened as the game disc; ACE3.BIN loaded into guest RAM for
  *      its data (the code in it is not run: the game is our C).
  *   5. The game's frame loop: boot, then one phase step after another.
@@ -357,7 +357,7 @@ int main(int argc, char **argv)
     gsb_init();
     if (!language_start())   /* language menu (if several are installed); opens the disc */
         rt_fatal("could not open DISC1.BIN or the language's LANG/*.DLT (run tools/resub_build.py)\n");
-    spu2_init();   /* all sound: libsd + sdrdrv, voices and CD stream on SPU2 */
+    spu2_init();   /* all sound: libsd + ac3snd, voices and CD stream on SPU2 */
 
     g_mem_ram = g_ram;
     g_mem_scratch = EE_SCRATCHPAD;

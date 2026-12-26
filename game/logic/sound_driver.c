@@ -3,6 +3,8 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "logic/map_editor.h"
+#include "logic/tls.h"
 
 #define K_COMMON_ATTR (0x800C5800u)
 
@@ -36,8 +38,15 @@ void snd_cd_volume(u32 v)
     psx_spu_set_common_attr(K_COMMON_ATTR);
 }
 
+/* The Mission Builder lies over a paused flight. A pause takes the master
+ * volume away, and the editor's own sounds with it; so there it stays, and
+ * whatever is not a menu's sound (editor_state.h) plays on unheard. */
+static bool s_quiet;
+static bool menu_sound(u32 id) { return id == 46 || (id >= 59 && id <= 61); }
+
 void snd_voice_volumes(u32 v, u32 attr, bool faded)
 {
+    if (s_quiet && !menu_sound(mem_r8(v))) { mem_w32(attr + 8, 0); return; }
     const u32 sc = mem_r32(G_SCENE);
     const s32 vol = ((s32)(mem_r8(sc + 920)));
     const s32 l = mem_r16s(v + 4), r = mem_r16s(v + 6);
@@ -150,10 +159,15 @@ void sound_driver(void)
     GUEST_FRAME(f, 0x38);
     const u32 cd = cd_current() & 0x7FFu;
     const u32 sc = mem_r32(G_SCENE);
-    snd_cd_volume(cd == 0x1E6 || cd - 0x23u < 0x24u ? mem_r8(sc + 921) : mem_r8(sc + 920));
-    snd_master_volume((mem_r32(mem_r32(G_SCENE)) & 0x20000000u) ? 0 : 0x3FFF);
+    if (s_quiet != builder_quiet()) {
+        s_quiet = !s_quiet;
+        for (u32 i = 0; i < 24; ++i) mem_w8(G_VOICES + 20 * i + 1, mem_r8(G_VOICES + 20 * i + 1) | 0x10u);
+    }
+    snd_cd_volume(s_quiet ? 0 : cd == 0x1E6 || cd - 0x23u < 0x24u ? mem_r8(sc + 921) : mem_r8(sc + 920));
+    snd_master_volume(!s_quiet && (mem_r32(mem_r32(G_SCENE)) & 0x20000000u) ? 0 : 0x3FFF);
     if (!(mem_r32(mem_r32(G_SCENE)) & 0x20000000u)) snd_delayed_update();
     snd_queue_update();
+    if (tls_charges() || tls_burns() || tls_aboard()) tls_sound(tls_burns() && !s_quiet ? 1.0f : 0.0f);
     u32 on = 0;
     for (u32 i = 0; i < 24; ++i) {
         const u32 v = G_VOICES + 20 * i;

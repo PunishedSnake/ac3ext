@@ -32,6 +32,8 @@ __attribute__((weak)) void snd_hw_keys(u32 on, u32 off) { (void)on; (void)off; }
 __attribute__((weak)) void snd_hw_master(const s16 vol[2], const s16 mode[2]) { (void)vol; (void)mode; }
 __attribute__((weak)) void snd_hw_reverb(const struct snd_reverb *rv) { (void)rv; }
 __attribute__((weak)) void snd_hw_cd_settings(const s32 vol[2], int mix, int reverb) { (void)vol; (void)mix; (void)reverb; }
+__attribute__((weak)) void snd_hw_beam_load(const u8 *blocks, u32 bytes) { (void)blocks; (void)bytes; }
+__attribute__((weak)) void snd_hw_beam(u32 volume, u32 rate) { (void)volume; (void)rate; }
 __attribute__((weak)) int  snd_hw_sounding(int v) { (void)v; return -1; }
 
 #define SOUND_RAM_SIZE 0x80000u

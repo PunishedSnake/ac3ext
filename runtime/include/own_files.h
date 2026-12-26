@@ -11,6 +11,7 @@
 enum { OWN_ON_FOLDER, OWN_ON_USB, OWN_ON_CARD, OWN_ON_CARD_2, OWN_PLACES, OWN_ON_CARD_MOST = 60 };
 
 void own_files_ready(void);              /* a USB drive will be wanted: it needs a second or two */
+int own_drive_there(void);               /* from a disc: it is there now (own_list waits for none) */
 /* form: the name with its number in it. number 0: the first one that is free,
  * on the drive or else on a card; or one there is, at *where. The number, or -1. */
 int own_store(const char *form, int number, int most, const uint8_t *data, uint32_t size, int *where);

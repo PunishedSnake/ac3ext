@@ -226,6 +226,10 @@ bool builder_is_open(void) { return s_ed.open; }
 /* the flight is there, the editor not yet: a second or so */
 bool builder_opening(void) { return s_ed.active && s_ed.asked && !s_ed.open && g_map.on && mem_r32(mem_r32(G_WORLD) + 12) < 90; }
 
+/* From the first picture on it is the editor's: nothing of the flight under it
+ * is heard, neither while it opens nor in it (sound_driver.c) */
+bool builder_quiet(void) { return s_ed.active && (s_ed.asked || s_ed.open); }
+
 void builder_stop(void)
 {
     if (!s_ed.active) return;
@@ -288,6 +292,11 @@ static void piece(s32 *w, s32 *h)
 static u16 hand_tile(s32 x, s32 z, u32 i, u32 j)
 {
     const Block *const h = &s_ed.hand;
+    /* one tile of a city over several squares: the city goes on from it */
+    if (h->w * h->h == 1 && i + j) {
+        const u16 more = land_city(h->tile[0], map_grid(), x, z, s_ed.plan.seed);
+        if (more) return more;
+    }
     const u16 tile = h->tile[j % h->h * h->w + i % h->w];
     return h->sea || (tile && h->w * h->h > 1 && s_sea[0] && any_sea(tile)) ? s_sea[(z & 1) * 2 + (x & 1)] : tile;
 }
@@ -303,6 +312,16 @@ static void lift(void)
     }
     s_under.on = false;
 }
+/* laid down already since the button went down */
+static bool stroke_was_there(u32 at)
+{
+    for (u32 k = s_undo_n; k; --k) {
+        const u32 u = (s_undo_at + k - 1) % UNDO;
+        if (s_undo[u].stroke != s_ed.stroke) break;
+        if (s_undo[u].at == at) return true;
+    }
+    return false;
+}
 static void lay(void)
 {
     s32 x0, z0, w, h;
@@ -310,12 +329,15 @@ static void lay(void)
     piece(&w, &h);
     corner(w, h, &x0, &z0);
     s_under.x = (s16)x0; s_under.z = (s16)z0; s_under.w = (u8)w; s_under.h = (u8)h; s_under.on = true;
-    for (u32 j = 0; j < s_under.h; ++j) for (u32 i = 0; i < s_under.w; ++i) {
+    const bool one = s_ed.hand.w * s_ed.hand.h == 1 && w * h > 1;
+    for (u32 turn = 0; turn < 2; ++turn) for (u32 j = 0; j < s_under.h; ++j) for (u32 i = 0; i < s_under.w; ++i) {
         const s32 x = x0 + (s32)i, z = z0 + (s32)j;
         if (!on_map(x, z)) continue;
-        s_under.tile[j * s_under.w + i] = grid[256 * z + x];
+        u16 *const at = &grid[256 * z + x];
+        if (one && s_ed.painting && stroke_was_there((u32)(256 * z + x))) { s_under.tile[j * s_under.w + i] = *at; continue; }
+        if (!turn) { s_under.tile[j * s_under.w + i] = *at; if (one) *at = 0; continue; }      /* (what goes away has no say in it) */
         const u16 tile = hand_tile(x, z, i, j);
-        if (tile) grid[256 * z + x] = tile;
+        *at = tile ? tile : s_under.tile[j * s_under.w + i];
     }
 }
 
@@ -364,12 +386,11 @@ static void put_down(void)
     corner(w, h, &x0, &z0);
     if (s_last_stroke == s_ed.stroke && x0 == s_last_x && z0 == s_last_z) return;
     s_last_x = x0; s_last_z = z0; s_last_stroke = s_ed.stroke;
-    for (s32 j = 0; j < h; ++j) for (s32 i = 0; i < w; ++i) {
-        const s32 x = x0 + i, z = z0 + j;
-        if (!on_map(x, z)) continue;
-        const u16 tile = hand_tile(x, z, (u32)i, (u32)j);
-        if (tile) set_square((u32)(256 * z + x), tile);
-    }
+    static u16 s_laid[PIECE * PIECE];               /* as it is shown, so it is put down */
+    lay();
+    for (s32 j = 0; j < h; ++j) for (s32 i = 0; i < w; ++i) s_laid[j * w + i] = on_map(x0 + i, z0 + j) ? map_grid()[256 * (z0 + j) + x0 + i] : 0;
+    lift();
+    for (s32 j = 0; j < h; ++j) for (s32 i = 0; i < w; ++i) if (s_laid[j * w + i]) set_square((u32)(256 * (z0 + j) + x0 + i), s_laid[j * w + i]);
     if (!s_ed.no_borders) land_edges(map_grid(), x0, z0, w, h, s_ed.plan.seed, set_square);
 }
 static void undo(void)

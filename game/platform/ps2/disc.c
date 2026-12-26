@@ -549,16 +549,12 @@ int disc_open_language(const char *delta_path)
         extern int storage_read_only(void);
         extern void rt_log(const char *, ...);
         u32 size;
-        char iso[64];
         cd_mode = 0;
         for (int p = 0; p < CD_STREAMS; p++) { if (cda[p].job.state == 1 || cda[p].job.state == 2) cdr_wait(&cda[p].job); cda[p].job.state = 0; cd_stream_end[p] = ~0u; }
         for (int i = 0; i < CD_SLOTS; i++) cd_slot[i].valid = 0;
-        if (storage_read_only() && cdr_find("\\DISC1.BIN;1", &cd_image_lbn, &size)) {
+        if (storage_read_only() && cdr_find("DISC1.BIN", &cd_image_lbn, &size)) {
             cd_mode = 1;
-            if (delta_path) {
-                cdr_iso_name(iso, sizeof iso, delta_path);
-                if (!cdr_find(iso, &cd_delta_lbn, &size)) cd_mode = 0;
-            }
+            if (delta_path && !cdr_find(delta_path, &cd_delta_lbn, &size)) cd_mode = 0;
             rt_log("disc: %s\n", cd_mode ? "read with libcdvd (whole commands, read ahead)" : "the language file is not on the disc's file system: read through it");
         }
     }

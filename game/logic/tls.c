@@ -20,7 +20,7 @@
 #include "logic/world_sprite.h"
 
 enum { BURNS = 150, CHARGING = 360, KILLS = 0x800 /* the O.S.L.'s mark: all of its hit points */,
-       HUM = 25 /* and its sound: the plasma beam's own is in the space mission's bank only */, AGAIN = 36 };
+       SHOT = 25 /* its sound, as the beam begins; what goes on after it is our own (tls_sound.c) */ };
 static const float k_reach = 30000.0f, k_wide = 5.0f;  /* units of 0.2 m: 6 km, and how near is touched */
 
 static struct { u16 charges, burns, waits; float from[3], to[3], length; bool ground; } s_tls;
@@ -32,8 +32,10 @@ void tls_fit(void)
     const Plane *const p = plane_flown();
     memset(&s_tls, 0, sizeof s_tls);
     if (p) s_tls.charges = p->tls;
+    if (s_tls.charges) tls_sound_make();
 }
 void tls_quiet(void) { s_tls.burns = 0; }
+bool tls_burns(void) { return s_tls.burns != 0; }
 bool tls_aboard(void) { const Plane *const p = plane_flown(); return p && p->tls && kind() == TLS_KIND; }
 u32 tls_charges(void) { return s_tls.charges; }
 
@@ -44,7 +46,7 @@ void tls_fire(void)
     s_tls.burns = BURNS;
     s_tls.waits = CHARGING;
     mem_w32(mem_r32(G_PLAYER) + 16, mem_r32(mem_r32(G_PLAYER) + 16) | 0x4000u);
-    sound_play(HUM);
+    sound_play(SHOT);
     hud_alert_launch(7);
 }
 
@@ -112,7 +114,6 @@ void tls_tick(void)
     if (!s_tls.burns) return;
     if (!tls_aboard() || (mem_r32(slot(0)) & 0x4000u) == 0 || mem_r16s(slot(0) + 78) <= 0) { s_tls.burns = 0; return; }
     --s_tls.burns;
-    if (s_tls.burns % AGAIN == 0 && s_tls.burns) sound_play(HUM);
     aim();
     burn();
 }

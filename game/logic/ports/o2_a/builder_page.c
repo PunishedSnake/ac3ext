@@ -29,7 +29,7 @@ static bool s_build;                                 /* a saved map is flown, or
 static u32 s_row, s_from, s_since;                   /* s_from: 0 the sea, 1 a map of the game's, 2 and up the saved ones */
 static s32 s_set, s_aircraft = 1;
 static SavedMap *s_saved;
-static u32 s_saved_n;
+static u32 s_saved_n, s_looks;                       /* s_looks: how often a USB drive is still looked for */
 
 void o2x_builder_ask(void) { s_asked = true; }
 bool o2x_builder_asked(void) { return s_asked; }
@@ -78,16 +78,31 @@ static s32 next_set(s32 now, s32 by)
     return n ? (now + by + n) % n : 0;
 }
 
+/* the saved maps, and the same one of them chosen as before */
+static void look_for_saved(void)
+{
+    const bool one = s_from >= 2 && s_from - 2 < s_saved_n;
+    const s32 number = one ? s_saved[s_from - 2].number : 0, where = one ? s_saved[s_from - 2].where : 0;
+    s_saved_n = s_saved ? builder_saved(s_saved, MOST_SAVED) : 0;
+    if (one) for (u32 k = 0; k < s_saved_n; ++k) if (s_saved[k].number == number && s_saved[k].where == where) { s_from = 2 + k; return; }
+    if (s_from >= 2 + s_saved_n || one) s_from = 0;
+}
+
 void o2x_builder_page(bool opened)
 {
     const u32 d = mem_r32(K_DIALOG), scene = mem_r32(G_SCENE);
     if (opened) {
         s_asked = s_trouble = false; s_row = ROW_MAP; s_since = 0; sound_play(90);
         own_files_ready();
+        s_looks = own_drive_there() ? 0 : 20;                       /* (its maps come when it does: up to three seconds) */
         if (!s_saved) s_saved = malloc(MOST_SAVED * sizeof *s_saved);
         s_saved_n = s_saved ? builder_saved(s_saved, MOST_SAVED) : 0;
         if (s_from >= 2 + s_saved_n) s_from = 0;
         o2_group_set(0, 1); o2_group_set(2, 0);                     /* (the backdrop alone) */
+    }
+    else if (s_looks && s_since % 5 == 4) {
+        --s_looks;
+        if (own_drive_there()) { s_looks = 0; look_for_saved(); }
     }
     const u32 repeat = mem_r32(scene + 304), pressed = mem_r32(scene + 300), held = mem_r32(scene + 296);
     if (repeat & PAD_DOWN) { s_row = (s_row + 1) % ROWS; sound_play(61); s_trouble = false; }

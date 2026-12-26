@@ -46,6 +46,13 @@ void snd_hw_master(const s16 vol[2], const s16 mode[2]);
 void snd_hw_reverb(const struct snd_reverb *rv);
 void snd_hw_cd_settings(const s32 vol[2], int mix, int reverb);
 
+/* The beam: one sound of our own beside the game's 24 voices (logic/tls_sound.c).
+ * Its samples, in the chip's form, that repeat by themselves; and once a field,
+ * for as long as it is to be heard, how loud (to 3FFFh; 0: it stops) and at how
+ * many samples a second. The game's master volume holds for it too. */
+void snd_hw_beam_load(const u8 *blocks, u32 bytes);
+void snd_hw_beam(u32 volume, u32 rate);
+
 /* Platform music replacement: 1 if the platform plays its own audio for
  * this XA sector (file, channel, coding byte, disc LBA); default 0. */
 int music_replace_sector(u8 file, u8 channel, u8 coding, u32 lba);

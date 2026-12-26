@@ -24,16 +24,16 @@
  * it gets one packet with the register changes and the sound data of that
  * field, and answers with the state of the chip: which voices still sound
  * (the game asks), where the streams read. The EE waits for neither: the
- * answer is there a field later. libsd's own RPC server (sdrdrv) is used where
- * nothing hurries: at the start, for a mission's samples, a new reverb.
+ * answer is there a field later. It waits where nothing hurries: at the start,
+ * for a mission's samples, a new reverb (ask()).
  *
  * SPU2 steps envelopes at 48 kHz, so attack, decay and release run about 9%
  * faster than on the PS1.
  *
  * Nothing here waits on the IOP without a time limit. libsd's own waits
- * (sceSdVoiceTransStatus with the wait flag, sceSdClearEffectWorkArea,
- * libsdr's bind loop) spin until an interrupt or a server shows up; if one
- * never does, the console hangs at a black screen. So transfers are polled
+ * (sceSdVoiceTransStatus with the wait flag, sceSdClearEffectWorkArea) spin
+ * until an interrupt shows up; if one never does, the console hangs at a black
+ * screen. So transfers are polled
  * with a deadline, the reverb area is cleared with our own polled uploads,
  * and the RPC server is looked for with a bounded bind first. Any failure
  * turns hardware sound off (the game carries on silent) and is logged.
@@ -50,7 +50,7 @@
 
 #include <stddef.h>
 #include <kernel.h>
-#include <libsdr.h>
+#include <libsd-common.h>
 #include <loadfile.h>
 #include <iopheap.h>
 #include <sifrpc.h>
@@ -62,8 +62,8 @@ FILE *storage_open_mode(const char *name, const char *mode);
 void rt_log(const char *fmt, ...);
 void iop_delay_ms(unsigned ms);
 
-extern unsigned char irx_sdrdrv[], irx_libsd[], irx_ac3snd[];
-extern unsigned int irx_sdrdrv_size __attribute__((section(".rodata"))), irx_libsd_size __attribute__((section(".rodata"))),
+extern unsigned char irx_libsd[], irx_ac3snd[];
+extern unsigned int irx_libsd_size __attribute__((section(".rodata"))),
                     irx_ac3snd_size __attribute__((section(".rodata")));   /* irx_blobs.S (.rodata) */
 
 #define CORE0          0
@@ -88,11 +88,6 @@ extern unsigned int irx_sdrdrv_size __attribute__((section(".rodata"))), irx_lib
 
 #define UPLOAD_DMA      1         /* sample uploads use core 1's DMA: core 0's runs the stream */
 #define STREAM_DMA      0
-/* sceSdTransToIOP's last argument: 1 waits until the data is there, any other
- * number does not -- but 0, which reads like "do not wait", sends nothing at
- * all and returns -1. */
-#define TO_IOP_WAIT 1
-#define TO_IOP_GO   2
 #define STREAM_HALF     16384u    /* bytes per half buffer: 4096 frames, 85 ms at 48 kHz */
 #define FIFO_FRAMES     32768u    /* EE queue ahead of the stream, 0.68 s */
 
@@ -154,6 +149,7 @@ static u32 ticks(void)
 static void sound_off(const char *why);
 static void xa_voice_cd(const s32 vol[2], int mix);
 void xa_voice_service(void);
+static void beam_service(void);
 static void xa_voice_master(const s16 vol[2], const s16 mode[2]);
 void spu2_service_stream(void);
 void disc_service(void);   /* disc.c: the next disc read starts as soon as the drive is free */
@@ -182,6 +178,27 @@ static int packet_wait(void)
  * when that came twice (rpc.c) the program was gone within a minute. */
 static void answered(void *unused) { (void)unused; }
 
+/* One call of the kind that is waited for (ac3snd.h); below 0: it failed. */
+static int ask(int function, const SndCall *what)
+{
+    static SndCall send __attribute__((aligned(64)));
+    static int back[16] __attribute__((aligned(64)));
+    if (what) send = *what; else memset(&send, 0, sizeof send);
+    back[0] = -1;
+    if (SifCallRpc(&server, function, 0, &send, sizeof send, back, sizeof back, NULL, NULL) < 0) return -1;
+    return *(volatile int *)((u32)back | 0x20000000u);
+}
+/* EE memory (written back) into I/O memory; wait: until it is there */
+static int to_iop(const void *from, void *to, u32 bytes, int wait)
+{
+    SifDmaTransfer_t t = { .src = (void *)from, .dest = to, .size = (int)bytes, .attr = 0 };
+    int id = 0;
+    for (const u32 start = ticks(); !(id = SifSetDma(&t, 1)); )       /* (its queue is full) */
+        if (ticks() - start > 20u * TICKS_PER_MS) return -1;
+    while (wait && SifDmaStat(id) >= 0) ;
+    return 0;
+}
+
 /* Sends what has gathered (wait: even if that means waiting for the packet
  * before it). Without anything to send too: the answer is the point. */
 static void packet_send(int wait)
@@ -194,7 +211,7 @@ static void packet_send(int wait)
     sent_at = ticks();
     call_out = &calls[serial % (sizeof calls / sizeof calls[0])];
     *call_out = server;
-    if (SifCallRpc(call_out, 1, SIF_RPC_M_NOWAIT, p, (int)bytes, &answer, sizeof answer, answered, NULL) < 0) {
+    if (SifCallRpc(call_out, SND_FIELD, SIF_RPC_M_NOWAIT, p, (int)bytes, &answer, sizeof answer, answered, NULL) < 0) {
         sound_off("the sound module cannot be called");
         return;
     }
@@ -279,33 +296,17 @@ static void sound_off(const char *why)
     ready = 0;
     /* The RPC server still answers (the failure was a transfer): silence
      * the outputs and stop the stream loop so it does not repeat. */
-    sceSdRemote(1, rSdSetParam, SD_CORE_1 | SD_PARAM_MVOLL, 0);
-    sceSdRemote(1, rSdSetParam, SD_CORE_1 | SD_PARAM_MVOLR, 0);
-    if (stream_running)
-        sceSdRemote(1, rSdBlockTrans, STREAM_DMA, SD_TRANS_STOP, NULL, 0, 0);
+    ask(SND_QUIET, NULL);
     stream_running = 0;
 }
 
-/* One sound RAM upload from the IOP buffer, through core 1's DMA channel.
- * sceSdVoiceTrans refuses (-1) while the channel is still busy; the status
- * is polled without libsd's wait flag (which spins on the IOP until the
- * completion interrupt) -- it answers 1 once the transfer has finished. */
+/* One sound RAM upload from the IOP buffer, through core 1's DMA channel:
+ * the module polls it to its end, for half a second at most. */
 static int voice_upload(const void *iop_src, u32 spu_addr, u32 bytes)
 {
-    const u32 start = ticks();
-    while (sceSdRemote(1, rSdVoiceTrans, UPLOAD_DMA, SD_TRANS_WRITE | SD_TRANS_MODE_DMA, iop_src, spu_addr, bytes) < 0) {
-        if (ticks() - start > TRANS_TIMEOUT_MS * TICKS_PER_MS) {
-            sound_off("sound RAM upload could not start (DMA channel busy)");
-            return -1;
-        }
-    }
-    while (sceSdRemote(1, rSdVoiceTransStatus, UPLOAD_DMA, 0) != 1) {
-        if (ticks() - start > TRANS_TIMEOUT_MS * TICKS_PER_MS) {
-            sound_off("sound RAM upload did not finish");
-            return -1;
-        }
-    }
-    return 0;
+    if (ask(SND_BLOCK, &(SndCall){ .from = (u32)iop_src, .to = spu_addr, .bytes = bytes }) >= 0) return 0;
+    sound_off("sound RAM upload did not finish");
+    return -1;
 }
 
 /* ---- hooks from platform/sound.c ---------------------------------------- */
@@ -341,7 +342,7 @@ void snd_hw_ram_write(u32 addr, const u8 *data, u32 size)
     SyncDCache(sound_ram + start, sound_ram + end);
     for (u32 a = start; a < end && ready; a += UPLOAD_CHUNK) {
         u32 n = end - a < UPLOAD_CHUNK ? end - a : UPLOAD_CHUNK;
-        sceSdTransToIOP(sound_ram + a, iop_buffer, n, TO_IOP_WAIT);
+        to_iop(sound_ram + a, iop_buffer, n, 1);
         if (voice_upload(iop_buffer, sound_address(a), n) < 0)
             return;
     }
@@ -409,7 +410,7 @@ static void clear_effect_area(int mode)
     u32 zeros = bytes < UPLOAD_CHUNK ? bytes : UPLOAD_CHUNK;
     memset(upload, 0, zeros);
     SyncDCache(upload, upload + zeros);
-    sceSdTransToIOP(upload, iop_buffer, zeros, TO_IOP_WAIT);
+    to_iop(upload, iop_buffer, zeros, 1);
     for (u32 a = EFFECT_END + 1u - bytes; a <= EFFECT_END; ) {
         u32 n = EFFECT_END + 1u - a < zeros ? EFFECT_END + 1u - a : zeros;
         if (voice_upload(iop_buffer, a, n) < 0)
@@ -426,10 +427,7 @@ void snd_hw_reverb(const struct snd_reverb *rv)
         /* A new mode: SPU2 has the same presets as libspu; the work area is
          * placed below EFFECT_END and cleared. */
         packet_sync();
-        static union { sceSdEffectAttr attr; u8 rpc[64]; } msg __attribute__((aligned(64)));   /* sent as 64 bytes */
-        memset(&msg, 0, sizeof msg);
-        msg.attr = (sceSdEffectAttr){ .core = CORE0, .mode = rv->mode, .delay = rv->delay, .feedback = rv->feedback };
-        sceSdRemote(1, rSdSetEffectAttr, CORE0, &msg.attr);
+        ask(SND_EFFECT, &(SndCall){ .mode = rv->mode, .delay = rv->delay, .feedback = rv->feedback });
         clear_effect_area(rv->mode);
         if (!ready)
             return;
@@ -534,7 +532,7 @@ static void stream_fill(int half)
     /* A partial half has already run dry even if samples arrive before
      * the next service call. Rebuild the cushion once, after this fill. */
     if (stream_primed && queued < STREAM_HALF / 4u) { stream_primed = 0; stream_dry++; }
-    if (sceSdTransToIOP(half_buffer, (u8 *)iop_stream + (u32)half * STREAM_HALF, STREAM_HALF, TO_IOP_GO) < 0)   /* (nobody touches it for 85 ms) */
+    if (to_iop(half_buffer, (u8 *)iop_stream + (u32)half * STREAM_HALF, STREAM_HALF, 0) < 0)   /* (nobody touches it for 85 ms) */
         hw_stats.audio_errors++;
 }
 
@@ -563,6 +561,7 @@ void spu2_service_stream(void)
     last_poll = now;
     packet_send(0);                     /* (also from the disc's long waits: the answers keep coming) */
     xa_voice_service();
+    beam_service();
     static u32 seen;
     if (state.serial == seen) return;   /* (nothing new) */
     seen = state.serial;
@@ -599,8 +598,7 @@ void snd_hw_cd_settings(const s32 vol[2], int mix, int reverb)
 
 /* ---- start-up ------------------------------------------------------------ */
 
-/* libsdr's sceSdRemoteInit binds to sdrdrv's server in a loop that never
- * gives up; look for the servers ourselves first, for up to two seconds. */
+/* looks for the module's server for up to two seconds */
 static int server_present(SifRpcClientData_t *client, int id)
 {
     for (int i = 0; i < 2000; i++) {
@@ -623,32 +621,31 @@ static int marker_present(const char *name)
     return 1;
 }
 
+/* (2, MODULE_REMOVABLE_END, is no better than 1: the ROM's loader has freed
+ * the memory the module runs in. ac3snd.c tells that story.) */
+static int module_stays(const char *name, void *irx, u32 size)
+{
+    int ret = -1;
+    const int id = SifExecModuleBuffer(irx, size, 0, NULL, &ret);
+    if (id >= 0 && !(ret & 3)) return 1;
+    rt_log("spu2: %s did not load (%d, %d); no sound\n", name, id, ret);
+    return 0;
+}
+
 int spu2_init(void)
 {
-    int ret;
     if (marker_present("NOSPU2.CFG")) {
         rt_log("spu2: NOSPU2.CFG found; hardware sound off\n");
         return -1;
     }
-    rt_log("spu2: loading libsd and sdrdrv\n");
-    if (SifExecModuleBuffer(irx_libsd, irx_libsd_size, 0, NULL, &ret) < 0 || ret == 1 ||
-        SifExecModuleBuffer(irx_sdrdrv, irx_sdrdrv_size, 0, NULL, &ret) < 0 || ret == 1 ||
-        SifExecModuleBuffer(irx_ac3snd, irx_ac3snd_size, 0, NULL, &ret) < 0 || ret == 1) {
-        rt_log("spu2: could not load libsd, sdrdrv or ac3snd; no sound\n");
-        return -1;
-    }
-    rt_log("spu2: looking for the sound RPC server\n");
-    static SifRpcClientData_t probe __attribute__((aligned(64)));
-    if (!server_present(&probe, 0x80000701 /* sce_SDR_DEV */) || !server_present(&server, SND_SERVER)) {
-        rt_log("spu2: a sound RPC server did not appear; no sound\n");
-        return -1;
-    }
-    if (sceSdRemoteInit() < 0) {
-        rt_log("spu2: sound RPC bind failed\n");
+    rt_log("spu2: loading libsd and ac3snd\n");
+    if (!module_stays("libsd", irx_libsd, irx_libsd_size) || !module_stays("ac3snd", irx_ac3snd, irx_ac3snd_size)) return -1;
+    if (!server_present(&server, SND_SERVER)) {
+        rt_log("spu2: the sound module's server did not appear; no sound\n");
         return -1;
     }
     rt_log("spu2: initialising SPU2\n");
-    sceSdRemote(1, rSdInit, 0);   /* SD_INIT_COLD */
+    ask(SND_START, NULL);
     rt_log("spu2: SPU2 initialised\n");
     iop_buffer = SifAllocIopHeap(UPLOAD_CHUNK);
     iop_stream = SifAllocIopHeap(2 * STREAM_HALF);
@@ -658,9 +655,9 @@ int spu2_init(void)
     }
     ready = 1;
     /* Core 1 passes core 0 through to the outputs. */
-    set_param(SD_CORE_1 | SD_PARAM_MMIX, MMIX_CORE_INPUT | 0xC00u);   /* + its voices 0-1, dry: XA */
-    set_switch(SD_CORE_1 | SD_SWITCH_VMIXL, 3);
-    set_switch(SD_CORE_1 | SD_SWITCH_VMIXR, 3);
+    set_param(SD_CORE_1 | SD_PARAM_MMIX, MMIX_CORE_INPUT | 0xC00u);   /* + its voices 0-1, dry: XA; and 2, the beam */
+    set_switch(SD_CORE_1 | SD_SWITCH_VMIXL, 7);
+    set_switch(SD_CORE_1 | SD_SWITCH_VMIXR, 7);
     set_switch(SD_CORE_1 | SD_SWITCH_VMIXEL, 0);
     set_switch(SD_CORE_1 | SD_SWITCH_VMIXER, 0);
     set_param(SD_CORE_1 | SD_PARAM_AVOLL, 0x7FFF);
@@ -685,17 +682,11 @@ int spu2_init(void)
     /* Start the stream on silence. */
     stream_fill(0);
     stream_fill(1);
-    stream_running = sceSdRemote(1, rSdBlockTrans, STREAM_DMA, SD_TRANS_WRITE | SD_TRANS_LOOP, iop_stream, 2 * STREAM_HALF, 0) >= 0;
+    stream_running = ask(SND_STREAM, &(SndCall){ .from = (u32)iop_stream, .bytes = 2 * STREAM_HALF }) >= 0;
     if (!stream_running) rt_log("spu2: PCM DMA start failed\n");
     rt_log("spu2: 24 voices + CD stream on core 0, sound RAM at %05X\n", SOUND_BASE);
     return 0;
 }
-
-/* The ps2sdk libsdr.a this is built against declares its callback server's
- * state (sdr_cb.c: g_libsdr_cb_data) but the archive does not define it.
- * Storage for it, comfortably larger than the struct (a 4 KB thread stack
- * plus RPC server/queue records); AC3ext uses no libsdr callbacks. */
-__attribute__((weak, aligned(64))) u8 g_libsdr_cb_data[8192];
 
 /* ---- XA on SPU2 voices -------------------------------------------------------
  * The builder repacks the disc's 4-bit XA audio as SPU ADPCM in place
@@ -1006,6 +997,53 @@ void xa_voice_service(void)
         rt_log("xa voices: %u sectors, %u started, %u dropped, %u ran out; lead %d\n",
                xv.sectors, xv.starts, xv.drops, xv.resyncs, lead);
 }
+
+/* ---- the beam: a sound of our own on core 1's third voice (platform/spu.h) ---- */
+
+#define BEAM_BASE  0x140000u        /* sound RAM: between the rings and the effect unit's */
+#define BEAM_VOICE SD_VOICE(CORE1, 2)
+static struct { int there, on; u32 idle; } beam;
+
+void snd_hw_beam_load(const u8 *blocks, u32 bytes)
+{
+    if (!ready || bytes > UPLOAD_CHUNK) return;
+    packet_sync();
+    const u32 n = (bytes + 63u) & ~63u;
+    memset(upload, 0, n);
+    memcpy(upload, blocks, bytes);
+    SyncDCache(upload, upload + n);
+    to_iop(upload, iop_buffer, n, 1);
+    beam.there = voice_upload(iop_buffer, BEAM_BASE, n) >= 0;
+}
+
+static void beam_off(void)
+{
+    if (!beam.on) return;
+    beam.on = 0;
+    set_param(BEAM_VOICE | SD_VPARAM_VOLL, 0);
+    set_param(BEAM_VOICE | SD_VPARAM_VOLR, 0);
+    set_switch(SD_CORE_1 | SD_SWITCH_KOFF, 4);
+}
+
+void snd_hw_beam(u32 volume, u32 rate)
+{
+    if (!ready || !beam.there) return;
+    if (!volume) { beam_off(); return; }
+    beam.idle = 0;
+    for (u32 c = 0; c < 2; c++) {
+        const u32 v = volume * (u32)(xv.master[c] < 0 ? 0 : xv.master[c]) / 0x3FFFu;
+        set_param(BEAM_VOICE | (c ? SD_VPARAM_VOLR : SD_VPARAM_VOLL), (u16)(v > 0x3FFF ? 0x3FFF : v));
+    }
+    set_param(BEAM_VOICE | SD_VPARAM_PITCH, (u16)(rate * 4096u / 48000u));
+    if (beam.on) return;
+    beam.on = 1;
+    set_param(BEAM_VOICE | SD_VPARAM_ADSR1, 0x000F);        /* there at once and held: it is louder and softer by its volume */
+    set_param(BEAM_VOICE | SD_VPARAM_ADSR2, 0x1FC0);
+    set_addr(BEAM_VOICE | SD_VADDR_SSA, BEAM_BASE);
+    set_switch(SD_CORE_1 | SD_SWITCH_KON, 4);
+}
+/* nobody has asked for it for some fields (the flight is over): it stops */
+static void beam_service(void) { if (beam.on && ++beam.idle > 20) beam_off(); }
 
 /* the CD input's volume and core 0's master volume, for the XA voices */
 static void xa_voice_cd(const s32 vol[2], int mix)

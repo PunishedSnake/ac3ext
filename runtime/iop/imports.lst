@@ -1,5 +1,9 @@
 libsd_IMPORTS_start
+I_sceSdInit
 I_sceSdProcBatch
+I_sceSdSetParam
+I_sceSdSetEffectAttr
+I_sceSdBlockTrans
 I_sceSdGetParam
 I_sceSdGetSwitch
 I_sceSdGetAddr

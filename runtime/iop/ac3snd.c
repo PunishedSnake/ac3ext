@@ -10,6 +10,15 @@
  * With libsd's own RPC (sdrdrv) each of these was a round trip of 0.1 to 0.3
  * ms the EE stood still for, and the voices' envelopes were followed by a
  * model of the PlayStation's sound chip.
+ *
+ * What nothing hurries comes here too, one call each: the start, a mission's
+ * samples, a new reverb. sdrdrv did that until 26 December 2026, from memory
+ * that was not its own: it ends its start with MODULE_REMOVABLE_END, which the
+ * module loader in a console's ROM does not know. That takes it for a module
+ * that does not want to stay, frees its memory and lets it run on. The next
+ * module loaded into that place (the USB drivers, for the player's own files)
+ * was then where the next sample was sent: "jump to unaligned address". So
+ * _start here says MODULE_RESIDENT_END, and so must any other module.
  */
 #include <irx.h>
 #include <libsd.h>
@@ -24,6 +33,9 @@ IRX_ID("ac3snd", 1, 0);
 #define UPLOAD_DMA 1                       /* core 1's channel: core 0's plays the PCM stream */
 #define STREAM_DMA 0
 #define TRIES      5000                    /* of 100 us: half a second */
+#ifndef SD_CORE_1
+#define SD_CORE_1  1                       /* the core in a register's number */
+#endif
 
 static unsigned char s_packet[SND_PACKET] __attribute__((aligned(64)));
 static SndState s_state __attribute__((aligned(64)));
@@ -45,11 +57,35 @@ static int upload(const void *from, unsigned int to, unsigned int bytes)
     return 0;
 }
 
+static int direct(int function, const SndCall *c)
+{
+    switch (function) {
+    case SND_START: return sceSdInit(0);                                 /* (cold) */
+    case SND_BLOCK: return upload((const void *)c->from, c->to, c->bytes);
+    case SND_STREAM: return sceSdBlockTrans(STREAM_DMA, SD_TRANS_WRITE | SD_TRANS_LOOP, (u8 *)c->from, c->bytes, 0);
+    case SND_EFFECT: {
+        sceSdEffectAttr attr;
+        attr.core = 0;
+        attr.mode = c->mode;
+        attr.depth_L = attr.depth_R = 0;
+        attr.delay = c->delay;
+        attr.feedback = c->feedback;
+        return sceSdSetEffectAttr(0, &attr); }
+    case SND_QUIET:
+        sceSdSetParam(SD_CORE_1 | SD_PARAM_MVOLL, 0);
+        sceSdSetParam(SD_CORE_1 | SD_PARAM_MVOLR, 0);
+        return sceSdBlockTrans(STREAM_DMA, SD_TRANS_STOP, 0, 0, 0);
+    }
+    return -1;
+}
+
 static void *call(int function, void *data, int size)
 {
+    static int s_answer[16] __attribute__((aligned(64)));
     const SndHead *head = data;
     unsigned int i;
-    (void)function; (void)size;
+    (void)size;
+    if (function != SND_FIELD) { s_answer[0] = direct(function, data); return s_answer; }
     if (head->batch) sceSdProcBatch((sceSdBatch *)(head + 1), 0, head->batch);
     for (i = 0; i < head->uploads && i < SND_UPLOADS; ++i)
         if (upload((unsigned char *)data + head->upload[i].from, head->upload[i].to, head->upload[i].bytes) < 0) ++s_state.failed;

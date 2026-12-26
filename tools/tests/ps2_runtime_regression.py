@@ -1929,20 +1929,19 @@ int main(void)
 }
 """)
 
-        # the PCM stream: every half reaches the IOP (ps2sdk's sceSdTransToIOP sends nothing when
-        # its last argument is 0), and sectors that come up to a field late leave no gap
+        # the PCM stream: every half reaches the IOP, and sectors that come up to a field late leave no gap
         run(cc, tmp, "pcm_stream", include + r"""
 typedef uint8_t u8; typedef uint32_t u32; typedef int16_t s16;
-""" + region(spu, "/* sceSdTransToIOP's last argument", "static int ready;") + region(spu, "/* Three sectors (160 ms)", "static u32 resample_phase;") + r"""
+""" + region(spu, "#define STREAM_HALF", "static int ready;") + region(spu, "/* Three sectors (160 ms)", "static u32 resample_phase;") + r"""
 static s16 fifo[FIFO_FRAMES * 2];
 static u32 fifo_read, fifo_write;
 static int stream_primed;
 static u8 half_buffer[STREAM_HALF], iop[2*STREAM_HALF], *iop_stream = iop;
 static struct { int audio_errors; } hw_stats;
 #define SyncDCache(a, b) ((void)0)
-static int sceSdTransToIOP(void *from, void *to, u32 size, u32 blocking)
+static int to_iop(const void *from, void *to, u32 size, int wait)
 {
-    if (!blocking) return -1;
+    (void)wait;
     memcpy(to, from, size);
     return 0;
 }

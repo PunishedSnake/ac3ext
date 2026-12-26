@@ -51,7 +51,7 @@ static int load(const char *name, unsigned char *buf, unsigned int size)
 {
     int ret = 0;
     int id = SifExecModuleBuffer(buf, size, 0, NULL, &ret);
-    if (id < 0 || ret == 1) {                 /* ret 1 = NO_RESIDENT_END: the module refused to stay */
+    if (id < 0 || (ret & 3)) {                /* 1: it does not want to stay; 2, "removable": the ROM's loader takes that for 1 and frees its memory (ac3snd.c) */
         rt_log("iop: %s failed (id %d, ret %d)\n", name, id, ret);
         return -1;
     }

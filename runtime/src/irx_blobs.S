@@ -8,7 +8,6 @@ irx_##name##_end: .align 4; \
 irx_##name##_size: .word irx_##name##_end - irx_##name
 
 IRX(libsd)
-IRX(sdrdrv)
 IRX(iomanX)
 IRX(fileXio)
 IRX(bdm)

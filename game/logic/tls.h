@@ -15,4 +15,8 @@ u32  tls_charges(void);
 void tls_fire(void);
 void tls_tick(void);
 void tls_draw(void);
+
+void tls_sound_make(void);              /* tls_sound.c */
+void tls_sound(float strong);
+bool tls_burns(void);
 #endif

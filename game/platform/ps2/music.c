@@ -161,10 +161,8 @@ static int open_track(const char *name)
         fseek(track_file, 0, SEEK_END);
         track_frames = ftell(track_file) / 4;
         extern int storage_read_only(void);
-        char iso[48];
         u32 size;
-        cdr_iso_name(iso, sizeof iso, path);
-        track_cd = storage_read_only() && cdr_find(iso, &track_lbn, &size);
+        track_cd = storage_read_only() && cdr_find(path, &track_lbn, &size);
         if (storage_read_only())
             rt_log("music: %s %s\n", path, track_cd ? "read with libcdvd" : "not found on the disc: read through its file system");
     }

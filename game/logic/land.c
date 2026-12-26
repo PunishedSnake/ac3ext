@@ -11,6 +11,10 @@
  *
  * Where a kind cannot lie beside another, what does lie between them comes
  * between: a hill rises from the shore by the steps the game has for it.
+ *
+ * A city's squares are all of one kind, and streets and motorways run across
+ * them: there the game's own map says which tile was seen beside which
+ * (city_learn), and each square takes one that goes with what lies about it.
  */
 #include "logic/land.h"
 #include "logic/port.h"
@@ -20,7 +24,15 @@
 
 enum { IDS = 128, MADE_COST = 6 };
 typedef struct { u16 key, tile; u8 often; } Fit;    /* key: the kinds of its set at its corners, four bits each */
+enum { CITY_MOST = 250, CITY_WORDS = 8 };
+typedef struct {
+    u8  n, at[512];                                 /* its tiles; of a tile of the set, its place among them + 1 */
+    u16 tile[CITY_MOST], weight[CITY_MOST];
+    u8  part[CITY_MOST];                            /* 1: high-rises, 2: what has open ground beside it on the map, else 0 */
+    u32 right[CITY_MOST][CITY_WORDS], below[CITY_MOST][CITY_WORDS];     /* a bit for each that may lie to the right of it (x + 1), below it (z + 1) */
+} City;
 static struct {
+    City *city[TILE_SETS];
     Fit *fit[TILE_SETS];
     u16 fits[TILE_SETS];
     u8  next[IDS][IDS];                             /* from one kind to another: the first on the way */
@@ -37,7 +49,7 @@ static int by_key(const void *a, const void *b)
 void land_forget(void)
 {
     if (!s_l) return;
-    for (u32 i = 0; i < TILE_SETS; ++i) free(s_l->fit[i]);
+    for (u32 i = 0; i < TILE_SETS; ++i) { free(s_l->fit[i]); free(s_l->city[i]); }
     free(s_l);
     s_l = NULL;
 }
@@ -59,6 +71,61 @@ static s32 height_of(u8 kind)                       /* above the map's sea */
     return k ? tile_set_record((u32)g_map.set[kind >> 4].record)->level - k->high : 0;
 }
 static bool wet(u8 kind) { const TileKind *const k = land_kind(kind); return k && k->group == TG_SEA; }
+
+/* Which of a set's city tiles lie beside which on the game's map. Of a small
+ * city that is not all that would go: where one was seen beside another, and
+ * others were seen with both, those go together too. */
+static void city_learn(u32 set)
+{
+    const MapSet *const m = &g_map.set[set];
+    const TileGuide *const g = m->guide;
+    u32 kind = 0;
+    while (kind < g->kinds && g->kind[kind].group != TG_CITY) ++kind;
+    if (kind == g->kinds) return;
+    City *const c = calloc(1, sizeof *c);
+    u16 *const grid = malloc(2 * 65536);
+    for (u32 t = 0; c && t < m->count && c->n < CITY_MOST; ++t) {
+        const TileNote *const o = &g->note[t];
+        const bool built = o->group == TG_CITY || o->group == TG_TOWERS || o->group == TG_INDUSTRY || o->group == TG_ROADS;
+        if (!built || !o->often || o->corner[0] != kind || o->corner[1] != kind || o->corner[2] != kind || o->corner[3] != kind) continue;
+        c->tile[c->n] = (u16)(m->first + t);
+        c->at[t] = ++c->n;
+    }
+    if (!c || !grid || c->n < 8 || !map_read_grid((u32)m->record, set, grid)) { free(c); free(grid); return; }
+    u32 (*const met)[2] = calloc(c->n, sizeof *met);            /* neighbours, and those of them that are the city's */
+    for (u32 i = 0; i < 65536; ++i) {
+        const u32 a = grid[i] ? c->at[(grid[i] - m->first) & 511] : 0;
+        for (u32 way = 0; way < 2; ++way) {
+            if (way ? i >= 65280 : (i & 255) == 255) continue;
+            const u32 o = grid[i + (way ? 256 : 1)], b = o ? c->at[(o - m->first) & 511] : 0;
+            if (met && a) { ++met[a - 1][0]; met[a - 1][1] += b != 0; }
+            if (met && b) { ++met[b - 1][0]; met[b - 1][1] += a != 0; }
+            if (a && b) (way ? c->below : c->right)[a - 1][(b - 1) >> 5] |= 1u << ((b - 1) & 31);
+        }
+    }
+    for (u32 way = 0; way < 2 && c->n <= 64; ++way) {
+        u32 (*const p)[CITY_WORDS] = way ? c->below : c->right, more[64][2] = { { 0 } };
+        for (u32 a = 0; a < c->n; ++a) {
+            u16 ways[64] = { 0 };
+            for (u32 d = 0; d < c->n; ++d) {
+                const u32 both = (u32)__builtin_popcount(p[a][0] & p[d][0]) + (u32)__builtin_popcount(p[a][1] & p[d][1]);
+                for (u32 b = 0; both && b < c->n; ++b) if (p[d][b >> 5] >> (b & 31) & 1u) ways[b] += (u16)both;
+            }
+            for (u32 b = 0; b < c->n; ++b) if (ways[b] >= 4) more[a][b >> 5] |= 1u << (b & 31);
+        }
+        for (u32 a = 0; a < c->n; ++a) { p[a][0] |= more[a][0]; p[a][1] |= more[a][1]; }
+    }
+    /* what is seldom there, or stands at the city's edge, comes seldom */
+    for (u32 a = 0; a < c->n; ++a) {
+        const float in = met && met[a][0] ? (float)met[a][1] / (float)met[a][0] : 1.0f;
+        const TileNote *const o = &g->note[c->tile[a] - m->first];
+        c->weight[a] = (u16)(24 + 60 * sqrtf((float)o->often) * in * in);
+        c->part[a] = in < 0.86f ? 2 : o->group == TG_TOWERS;
+        if (o->group == TG_ROADS) c->weight[a] /= 4;                    /* (one that has begun goes on by itself) */
+    }
+    free(met); free(grid);
+    s_l->city[set] = c;
+}
 
 bool land_learn(void)
 {
@@ -107,6 +174,7 @@ bool land_learn(void)
         }
     }
     free(far);
+    for (u32 set = 0; set < g_map.nsets; ++set) city_learn(set);
     return true;
 }
 u32 land_kinds(u8 *kinds, u32 most)
@@ -127,6 +195,64 @@ bool land_has_rule(u32 set)
 static u32 mix(u32 h) { h ^= h >> 16; h *= 0x7FEB352Du; h ^= h >> 15; h *= 0x846CA68Bu; return h ^ h >> 16; }
 static u32 chance(s32 x, s32 z, u32 seed) { return mix((u32)x * 0x9E3779B1u ^ (u32)z * 0x85EBCA77u ^ seed); }
 
+static const u16 *s_lay;                            /* the map the tiles go to: what lies there already */
+static u32 city_there(const City *c, u32 first, s32 x, s32 z)
+{
+    const u32 t = s_lay && (u32)x < 256 && (u32)z < 256 ? s_lay[256 * z + x] : 0;
+    return t >= first && t < first + 512 ? c->at[t - first] : 0;
+}
+#define CAN(p, a, b) ((p)[(a) - 1][((b) - 1) >> 5] >> (((b) - 1) & 31) & 1u)
+static float waves(float x, float z, u32 seed, float size, u32 octaves);
+static u16 city_tile(const City *c, u32 set, s32 x, s32 z, u32 at, u32 seed)
+{
+    const u32 first = g_map.set[set].first;
+    const u32 left = city_there(c, first, x - 1, z), right = city_there(c, first, x + 1, z), over = city_there(c, first, x, z - 1),
+              under = city_there(c, first, x, z + 1), next = right ? 0 : city_there(c, first, x + 1, z - 1);
+    u8 near[CITY_MOST] = { 0 }, good[CITY_MOST];
+    for (s32 dz = -3; dz <= 3; ++dz) for (s32 dx = -3; dx <= 3; ++dx) {
+        const u32 t = AC3_ABS(dx) + AC3_ABS(dz) < 5 ? city_there(c, first, x + dx, z + dz) : 0;
+        if (t) near[t - 1] = 1;
+    }
+    u32 best = 0, all = 0;
+    for (u32 t = 1; t <= c->n; ++t) {
+        u32 fits = (!left || CAN(c->right, left, t)) + (!right || CAN(c->right, t, right)) + (!over || CAN(c->below, over, t)) + (!under || CAN(c->below, t, under));
+        fits *= 2;
+        if (next) for (u32 k = 0; k < CITY_WORDS; ++k) if (c->right[t - 1][k] & c->below[next - 1][k]) { ++fits; break; }  /* (and leaves something for the square after it) */
+        good[t - 1] = (u8)fits;
+        best = AC3_MAX(best, fits);
+    }
+    /* it has parts: here the high-rises, there none; open ground in few places */
+    const float high = waves((float)x, (float)z, seed ^ 0xD157u, 28, 2), open = waves((float)x, (float)z + 300, seed ^ 0x09E4u, 24, 2);
+    const u32 some[3] = { high > 0.60f ? 10 : 32, high > 0.60f ? 80 : high > 0.46f ? 24 : 5, open > 0.68f ? 32 : 1 };
+    u32 share[CITY_MOST];
+    for (u32 t = 0; t < c->n; ++t) {
+        share[t] = good[t] == best ? c->weight[t] * some[c->part[t]] : 0;
+        if (near[t]) share[t] = (share[t] + 23) / 24;                   /* (not again so soon) */
+        all += share[t];
+    }
+    at %= all;
+    for (u32 t = 0; t < c->n; ++t) { if (at < share[t]) return c->tile[t]; at -= share[t]; }
+    return c->tile[0];
+}
+
+u16 land_city(u16 tile, const u16 *grid, s32 x, s32 z, u32 seed)
+{
+    for (u32 set = 0; s_l && set < g_map.nsets; ++set) {
+        const u32 first = g_map.set[set].first;
+        const City *const c = s_l->city[set];
+        if (!c || tile < first || tile >= first + g_map.set[set].count) continue;
+        const u8 group = g_map.set[set].guide->note[tile - first].group;
+        s16 mine[4], its[4];
+        map_corners(tile, mine); map_corners(c->tile[0], its);          /* (one its map does without will do, or one of its edge) */
+        bool level = false;
+        for (u32 k = 0; k < 4; ++k) level |= mine[k] == its[k];
+        if ((group != TG_CITY && group != TG_TOWERS && group != TG_INDUSTRY) || !level) return 0;
+        s_lay = grid;
+        return city_tile(c, set, x, z, chance(x, z, seed), seed);
+    }
+    return 0;
+}
+
 static u16 level_tile(u8 kind, s32 x, s32 z, u32 seed)
 {
     const u32 set = kind >> 4;
@@ -136,9 +262,24 @@ static u16 level_tile(u8 kind, s32 x, s32 z, u32 seed)
     u16 sea[4];
     if (k->group == TG_SEA && map_sea(set, sea)) return sea[(z & 1) * 2 + (x & 1)];
     const u32 at = chance(x, z, seed);
+    if (k->group == TG_CITY && s_l->city[set]) return city_tile(s_l->city[set], set, x, z, at, seed);
     if (k->swatch) {                                /* as the game lays it, square by square */
         const u32 n = k->swatch & 255u;
-        const u16 t = g_map.set[set].guide->swatch[kind & 15u][n * ((u32)z % n) + (u32)x % n];
+        const u16 *const lies = g_map.set[set].guide->swatch[kind & 15u];
+        u16 t = lies[n * ((u32)z % n) + (u32)x % n];
+        /* (what is not its usual tile there is a pool or a clearing: not in every piece of it) */
+        if (n == SWATCH && !(k->swatch & SWATCH_UNEVEN) && (chance(x >> 4, z >> 4, seed ^ 0x1A6Eu) & 3u)) {
+            u32 many = 0;
+            const u32 px = (u32)x & 3u, pz = (u32)z & 3u;
+            u16 usual = t;
+            for (u32 a = 0; a < 16; ++a) {
+                const u16 one = lies[n * (pz + (a & 12u)) + px + 4 * (a & 3u)];
+                u32 same = 0;
+                for (u32 b = 0; b < 16; ++b) same += lies[n * (pz + (b & 12u)) + px + 4 * (b & 3u)] == one;
+                if (same > many) { many = same; usual = one; }
+            }
+            t = usual;
+        }
         if (t) return (u16)(first + t - 1);
     }
     return k->count ? (u16)(first + k->tile[at % k->count] - 1) : 0;
@@ -305,6 +446,7 @@ static void settle(Field *f)
 /* the squares a changed corner touches */
 static void relay(const Field *f, const u16 *grid, u32 seed, LandPut put, bool whole)
 {
+    s_lay = grid;
     for (s32 j = 0; j + 1 < f->h; ++j) for (s32 i = 0; i + 1 < f->w; ++i) {
         const s32 at[4] = { AT(f, i, j), AT(f, i + 1, j), AT(f, i, j + 1), AT(f, i + 1, j + 1) };
         u8 c[4], there[4];
@@ -379,6 +521,7 @@ void land_edges(const u16 *grid, s32 x, s32 z, s32 w, s32 h, u32 seed, LandPut p
         f.set[AT(&f, fx, fz)] = 2;
     }
     settle(&f);
+    s_lay = grid;
     for (s32 j = 0; j <= h; ++j) for (s32 i = 0; i <= w; ++i) {     /* (what was put down stays as it is) */
         const s32 fx = x + i - f.x, fz = z + j - f.z;
         if (i && j && i < w && j < h && fx >= 0 && fz >= 0 && fx < f.w && fz < f.h) f.kind[AT(&f, fx, fz)] = NO_KIND;
@@ -521,7 +664,9 @@ static void meet(u16 *grid, const u8 *mask, const Field *f, u32 seed)
     free(high); free(queue); free(in); free(known);
 }
 
-/* the set's structures on ground of their kind */
+/* The set's structures on ground of their kind: all of them once, in any order,
+ * before one comes again, that far from the first and turned another way; none
+ * more than three times. */
 static void build(const LandPlan *p, u16 *grid, const Field *f)
 {
     const TileGuide *const g = g_map.set[p->set].guide;
@@ -531,22 +676,40 @@ static void build(const LandPlan *p, u16 *grid, const Field *f)
     if (own && taken && map_read_grid((u32)g_map.set[p->set].record, (u32)p->set, own)) {
         const u32 want = p->buildings * 3u;
         u32 done = 0;
-        for (u32 k = 0; k < want * 40 && done < want; ++k) {
-            const u32 r = chance((s32)k, 11, p->seed ^ 0xB17Du), r2 = mix(r + 5);
-            const TileStamp *const s = &g->stamp[(k < want * 4 ? r % AC3_MIN(g->stamps, 6u) : r % g->stamps)];
-            if (s->w > 250 || s->h > 250 || s->w * s->h < 2) continue;
-            const s32 x = (s32)(8 + r2 % (240u - s->w)), z = (s32)(8 + (r2 >> 12) % (240u - s->h));
+        struct { u8 x, z; } at[3][GUIDE_STAMPS];
+        u8 order[GUIDE_STAMPS], placed[GUIDE_STAMPS] = { 0 };
+        for (u32 k = 0; k < g->stamps; ++k) order[k] = (u8)k;
+        for (u32 k = g->stamps; k > 1; --k) { const u32 o = chance((s32)k, 5, p->seed) % k; const u8 was = order[k - 1]; order[k - 1] = order[o]; order[o] = was; }
+        for (u32 round = 0; round < 3; ++round) for (u32 n = 0; n < g->stamps && done < want; ++n) {
+            const u32 which = order[n];
+            const TileStamp *const s = &g->stamp[which];
+            if (s->w > 250 || s->h > 250 || s->w * s->h < 2 || (round && s->w * s->h > 400)) continue;
+            /* (a turned tile takes a number and some memory: large ones stay as they are) */
+            const u32 turns = s->w * s->h <= 100 && g_map.nmade + s->w * s->h < MADE_MOST / 2 ? chance((s32)which, (s32)round, p->seed ^ 0x7A1Bu) & 3u : 0;
+            const s32 w = turns & 1 ? s->h : s->w, h = turns & 1 ? s->w : s->h;
             const u8 kind = (u8)(16 * p->set + s->kind);
-            bool fits = true;
-            for (s32 j = -1; j <= s->h + 1 && fits; ++j) for (s32 i = -1; i <= s->w + 1 && fits; ++i)
-                fits = f->kind[AT(f, x + i, z + j)] == kind && !taken[256 * (z + j) + x + i];
-            if (!fits) continue;
-            for (s32 j = 0; j < s->h; ++j) for (s32 i = 0; i < s->w; ++i) {
-                const u16 t = own[256 * (s->z + j) + s->x + i];
-                taken[256 * (z + j) + x + i] = 1;
-                if (t) grid[256 * (z + j) + x + i] = t;
+            for (u32 k = 0; k < 160; ++k) {
+                const u32 r = chance((s32)(k + 1000 * round), (s32)which, p->seed ^ 0xB17Du);
+                const s32 x = 8 + (s32)((r & 0xFFFFu) % (u32)(240 - w)), z = 8 + (s32)((r >> 16) % (u32)(240 - h));
+                bool fits = true;
+                for (u32 o = 0; o < placed[which] && fits; ++o) fits = AC3_ABS(x - at[o][which].x) + AC3_ABS(z - at[o][which].z) > 56;
+                for (s32 j = -1; j <= h + 1 && fits; ++j) for (s32 i = -1; i <= w + 1 && fits; ++i)
+                    fits = f->kind[AT(f, x + i, z + j)] == kind && !taken[256 * (z + j) + x + i];
+                if (!fits) continue;
+                for (s32 j = 0; j < s->h; ++j) for (s32 i = 0; i < s->w; ++i) {
+                    s32 tx = i, tz = j, across = s->w, down = s->h;
+                    for (u32 t = turns; t; --t) { const s32 was = tx; tx = tz; tz = across - 1 - was; const s32 other = across; across = down; down = other; }
+                    const u32 there = (u32)(256 * (z + tz) + x + tx);
+                    const u16 t = own[256 * (s->z + j) + s->x + i];
+                    taken[there] = 1;
+                    const u32 turned = t ? turns ? map_turned(t, turns, false) : t : 0;
+                    if (turned) grid[there] = (u16)turned;
+                }
+                at[placed[which]][which].x = (u8)x; at[placed[which]][which].z = (u8)z;
+                ++placed[which];
+                ++done;
+                break;
             }
-            ++done;
         }
     }
     free(own); free(taken);
@@ -625,7 +788,7 @@ bool land_random(const LandPlan *p, u16 *grid)
         for (u32 i = 0; i < 257 * 257; ++i) f.set[i] = 2;
         settle(&f);
         memset(grid, 0, 2 * 65536);
-        s_random_grid = grid;
+        s_lay = s_random_grid = grid;
         const bool flown = (p->as_flown || !open) && !land_has_rule((u32)p->set);
         if (flown) {
             /* its own land where all four corners are land; the borders are cut from its pattern */

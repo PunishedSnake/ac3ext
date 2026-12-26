@@ -6,6 +6,9 @@
 #define AC3SND_H
 
 #define SND_SERVER   0x41433353            /* 'AC3S' */
+/* the calls: a field's packet, and what nothing hurries (SndCall in, one int
+ * back: below 0 it failed) */
+enum { SND_FIELD = 1, SND_START, SND_BLOCK, SND_STREAM, SND_EFFECT, SND_QUIET };
 #define SND_PACKET   (20 * 1024)           /* bytes at most */
 #define SND_UPLOADS  12
 
@@ -29,7 +32,14 @@ typedef struct {
     unsigned int fill[12];
 } SndState;                                /* 128 bytes */
 
+typedef struct {
+    unsigned int from, to, bytes;          /* SND_BLOCK: I/O memory to sound RAM; SND_STREAM: the PCM loop */
+    int mode, delay, feedback;             /* SND_EFFECT: core 0's */
+    unsigned int fill[10];
+} SndCall;                                 /* 64 bytes */
+
 typedef char snd_head_is_256[sizeof(SndHead) == 256 ? 1 : -1];
+typedef char snd_call_is_64[sizeof(SndCall) == 64 ? 1 : -1];
 typedef char snd_state_is_128[sizeof(SndState) == 128 ? 1 : -1];
 
 #endif

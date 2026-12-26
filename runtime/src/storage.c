@@ -7,7 +7,9 @@
  *                       DVD, or OPL from its HDD / USB / SMB image: the image
  *                       tools/resub_build.py --image writes). ISO9660 names:
  *                       "LANG/X.DLT" is opened as cdrom0:\LANG\X.DLT;1, and
- *                       the disc is read-only (storage_read_only()).
+ *                       the disc is read-only (storage_read_only()). That is
+ *                       only to find it: from then on its files are read
+ *                       with libcdvd (game/platform/ps2/cdread.c).
  *   4. mass:/AC3EXT/    USB mass storage on real hardware (USB stack loaded on demand)
  */
 #include <string.h>
@@ -30,6 +32,13 @@ static void path_of(char *out, size_t n, const char *base, const char *name)
 }
 
 int storage_read_only(void) { return s_disc; }
+#ifdef AC3_NATIVE_PS2
+int cdr_init(void);
+FILE *cdr_open(const char *name);
+#else
+static int cdr_init(void) { return 0; }
+static FILE *cdr_open(const char *name) { (void)name; return NULL; }
+#endif
 
 static int has_exe(const char *base)
 {
@@ -68,6 +77,7 @@ const char *storage_init(const char *override, const char *boot)
     if (boot && strncmp(boot, "cdrom0:", 7) == 0 && has_exe("cdrom0:")) {
         snprintf(s_base, sizeof s_base, "cdrom0:");
         s_disc = 1;
+        cdr_init();
         return s_base;
     }
 #ifdef _EE
@@ -88,6 +98,7 @@ FILE *storage_open_mode(const char *name, const char *mode)
 {
     char path[192];
     if (s_disc && mode[0] != 'r') return NULL;   /* (read-only) */
+    if (s_disc && cdr_init() > 0) return cdr_open(name);
     path_of(path, sizeof path, s_base, name);
     return fopen(path, mode);
 }
@@ -121,29 +132,31 @@ __attribute__((weak)) int card_own_write(int port, const char *name, const uint8
 #include <fileXio_rpc.h>
 #include <io_common.h>
 /* The drive needs a second or two after its driver is there: so that is
- * loaded when PHOTO MODE or the Mission Builder opens, and only a file waits
- * for the rest. */
+ * loaded when PHOTO MODE or the Mission Builder opens. Who only wants to know
+ * what is on it asks and goes on (own_drive_there); a file waits for the rest,
+ * once: with no drive in the console every list took a second and a half. */
 void own_files_ready(void) { if (s_disc) iop_load_usb_beside(); }
-static int drive_there(void)
+static int drive_there(int wait)
 {
     extern void iop_delay_ms(unsigned ms);
-    static int s_there;
+    static int s_there, s_tries = 30;
     if (s_there) return 1;
     if (iop_load_usb_beside() < 0) return 0;
-    int root = -1;
-    for (int tries = 0; tries < 30 && root < 0; ++tries) {
-        root = fileXioDopen("mass:/");
-        if (root < 0) iop_delay_ms(50);
+    int root;
+    while ((root = fileXioDopen("mass:/")) < 0) {
+        if (!wait || s_tries <= 0) return 0;
+        --s_tries;
+        iop_delay_ms(50);
     }
-    if (root < 0) return 0;
     fileXioDclose(root);
     fileXioMkdir(USB_DIR, 0777);
     return s_there = 1;
 }
+int own_drive_there(void) { return s_disc && drive_there(0); }
 static int drive_read(const char *name, uint8_t *to, uint32_t max)
 {
     char path[48];
-    if (!drive_there()) return -1;
+    if (!drive_there(1)) return -1;
     snprintf(path, sizeof path, USB_DIR "/%s", name);
     const int fd = fileXioOpen(path, FIO_O_RDONLY);
     if (fd < 0) return -1;
@@ -154,7 +167,7 @@ static int drive_read(const char *name, uint8_t *to, uint32_t max)
 static int drive_write(const char *name, const uint8_t *data, uint32_t size)
 {
     char path[48];
-    if (!drive_there()) return -1;
+    if (!drive_there(1)) return -1;
     snprintf(path, sizeof path, USB_DIR "/%s", name);
     const int fd = fileXioOpen(path, FIO_O_WRONLY | FIO_O_CREAT | FIO_O_TRUNC, 0666);
     if (fd < 0) return -1;
@@ -165,7 +178,8 @@ static int drive_write(const char *name, const uint8_t *data, uint32_t size)
 }
 #else
 void own_files_ready(void) {}
-static int drive_there(void) { return 0; }
+int own_drive_there(void) { return 0; }
+static int drive_there(int wait) { (void)wait; return 0; }
 static int drive_read(const char *name, uint8_t *to, uint32_t max) { (void)name; (void)to; (void)max; return -1; }
 static int drive_write(const char *name, const uint8_t *data, uint32_t size) { (void)name; (void)data; (void)size; return -1; }
 #endif
@@ -191,7 +205,7 @@ static int drive(void) { return s_disc || !strncmp(s_base, "mass:", 5) ? OWN_ON_
 static int place_there(int where, const char *name)
 {
     if (where >= OWN_ON_CARD) return card_own_there(where - OWN_ON_CARD, name);
-    if (where != drive() || (s_disc && !drive_there())) return -1;
+    if (where != drive() || (s_disc && !drive_there(1))) return -1;
     return (s_disc ? drive_read(name, NULL, 0) : beside_read(name, NULL, 0)) >= 0;
 }
 static int place_write(int where, const char *name, const uint8_t *data, uint32_t size)
@@ -211,7 +225,7 @@ int own_read(const char *form, int number, int where, uint8_t *to, uint32_t max)
 int own_list(const char *form, int where, int most, int *numbers)
 {
     if (where >= OWN_ON_CARD) return card_own_list(where - OWN_ON_CARD, form, most, numbers);
-    if (where != drive() || (s_disc && !drive_there())) return 0;       /* (looked for once, not for every number) */
+    if (where != drive() || (s_disc && !drive_there(0))) return 0;       /* (looked for once, not for every number) */
     int n = 0;
     for (int k = 1; k <= most; ++k) {
         char name[24];

@@ -40,6 +40,7 @@ __attribute__((weak)) TilePages g_tile_pages;
 __attribute__((weak)) void guest_map_extra(u8 *at, u32 size) { g_mem_extra = size ? at : NULL; g_mem_extra_size = size; }
 __attribute__((weak)) FILE *storage_open_mode(const char *name, const char *mode) { (void)name; (void)mode; return NULL; }
 __attribute__((weak)) void own_files_ready(void) {}
+__attribute__((weak)) int own_drive_there(void) { return 0; }
 __attribute__((weak)) int own_store(const char *form, int number, int most, const u8 *data, u32 size, int *where) { (void)form; (void)number; (void)most; (void)data; (void)size; (void)where; return -1; }
 __attribute__((weak)) int own_read(const char *form, int number, int where, u8 *to, u32 max) { (void)form; (void)number; (void)where; (void)to; (void)max; return -1; }
 __attribute__((weak)) int own_list(const char *form, int where, int most, int *numbers) { (void)form; (void)where; (void)most; (void)numbers; return 0; }

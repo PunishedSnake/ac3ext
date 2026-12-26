@@ -3,10 +3,10 @@
  *
  *   gcc -std=gnu11 -O2 -w -ffunction-sections -fdata-sections -Igame/include -Igame -Iruntime/include -o land_bench \
  *       tools/tests/land_bench.c game/platform/geom.c game/platform/points.c game/core/mem.c -Wl,--gc-sections -lm
- *   ./land_bench TILES.BIN OUT set[,set] seed form land height city buildings flown
+ *   ./land_bench TILES.BIN OUT set[,set] seed form land height city buildings flown [x z squares]
  *
  * set: a tile set's number in the file, the second one's sea; form: LandForm (logic/land.h);
- * the others 0 to 10; flown 1: from the game's own map, cut up. The pictures show the
+ * the others 0 to 10; flown 1: from the game's own map, cut up; x z squares: only a piece of it, from nearer. The pictures show the
  * game's tiles: they stay on the player's computer. */
 #include "logic/port.h"
 #include "logic/land.h"
@@ -74,7 +74,7 @@ static void hole_check(const u16 *grid)
 }
 int main(int c, char **v)
 {
-    if (c < 11) { fprintf(stderr, "land_bench TILES.BIN OUT set[,set] seed form land height city buildings flown\n"); return 2; }
+    if (c < 11) { fprintf(stderr, "land_bench TILES.BIN OUT set[,set] seed form land height city buildings flown [x z squares]\n"); return 2; }
     s_tiles = v[1]; ++v;
     char *s = strtok(v[2], ",");
     const int first = atoi(s);
@@ -91,6 +91,7 @@ int main(int c, char **v)
     hole_check(map_grid());
     char path[300];
     snprintf(path, sizeof path, "%s.ppm", v[1]);
-    map_picture(path, map_grid(), 0, 0, 256, 4);
+    if (c > 13) map_picture(path, map_grid(), atoi(v[10]), atoi(v[11]), atoi(v[12]), 12);     /* (a piece of it from nearer) */
+    else map_picture(path, map_grid(), 0, 0, 256, 4);
     return !ok;
 }

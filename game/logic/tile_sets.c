@@ -745,12 +745,16 @@ enum MapTrouble map_add_set(u32 record)
     enum MapTrouble trouble = !f ? MAP_READ_ERROR : !blob || !tiles || !guide ? MAP_NO_MEMORY : MAP_FINE;
     if (!trouble && !file_part(f, r->tiles_at, blob, r->tiles_size)) trouble = MAP_READ_ERROR;
     if (!trouble && !file_part(f, r->normals_at, s_extra + NORMALS_AT + 8 * normal0, 8u * r->normals)) trouble = MAP_READ_ERROR;
+    /* (all the pages, then all their levels: they are far apart, and a disc's
+     * head would go to and fro between them) */
     for (u32 i = 0; !trouble && i < r->pages; ++i) {
-        u8 *p = memalign(64, TILE_PAGE_BYTES + TILE_LEVEL_BYTES);
-        s_pages[page0 + i] = p;
+        u8 *const p = s_pages[page0 + i] = memalign(64, TILE_PAGE_BYTES + TILE_LEVEL_BYTES);
         if (!p) trouble = MAP_NO_MEMORY;
-        else if (!file_part(f, s_head.pages_at + TILE_PAGE_BYTES * r->page[i], p, TILE_PAGE_BYTES) ||
-                 !file_part(f, s_head.levels_at + TILE_LEVEL_BYTES * r->levels[i], p + TILE_PAGE_BYTES, TILE_LEVEL_BYTES)) trouble = MAP_READ_ERROR;
+        else if (!file_part(f, s_head.pages_at + TILE_PAGE_BYTES * r->page[i], p, TILE_PAGE_BYTES)) trouble = MAP_READ_ERROR;
+    }
+    for (u32 i = 0; !trouble && i < r->pages; ++i) {
+        u8 *const p = s_pages[page0 + i];
+        if (!file_part(f, s_head.levels_at + TILE_LEVEL_BYTES * r->levels[i], p + TILE_PAGE_BYTES, TILE_LEVEL_BYTES)) trouble = MAP_READ_ERROR;
         else { g_tile_pages.page[page0 + i] = p; g_tile_pages.levels[page0 + i] = p + TILE_PAGE_BYTES; }
     }
     if (!trouble) {
