@@ -16,6 +16,7 @@
  * Builder's test flight: back to its map (map_editor.c).
  */
 #include "logic/draw.h"
+#include "logic/versus.h"
 #include "logic/settings.h"
 #include "logic/menu_words.h"
 #include "logic/map_editor.h"
@@ -27,15 +28,16 @@ static s32 s_row, s_first;
 
 static const char *const k_name[PAUSE_ROWS + 1] = { "OPTIONS", "PHOTO MODE", "ORDERS", 0 };
 
-u32 pause_rows(void) { return !g_settings_menu ? 0 : wing_present() || builder_active() ? PAUSE_ROWS : PAUSE_ROWS - 1; }     /* (ORDERS: with somebody to hear them) */
-const char *pause_row_name(u32 row) { return row == ORDERS - 1 && builder_active() ? "EDITOR" : k_name[row]; }     /* (a test flight has nobody else) */
+static bool editable(void) { return builder_active() && !versus_on(); }
+u32 pause_rows(void) { return !g_settings_menu ? 0 : wing_present() || editable() ? PAUSE_ROWS : PAUSE_ROWS - 1; }     /* (ORDERS: with somebody to hear them) */
+const char *pause_row_name(u32 row) { return row == ORDERS - 1 && editable() ? "EDITOR" : k_name[row]; }     /* (a test flight has nobody else) */
 void pause_page_builder(void) { g_pause_page = EDITOR; builder_open(); }
 void pause_page_open(u32 row)
 {
     g_pause_page = (int)row + 1;
     s_row = s_first = 0;
     if (g_pause_page == PHOTO) photo_open();
-    if (g_pause_page == ORDERS && builder_active()) pause_page_builder();
+    if (g_pause_page == ORDERS && editable()) pause_page_builder();
 }
 
 /* ---- the rows' names, in the letters of the game's own rows ----

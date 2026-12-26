@@ -165,6 +165,9 @@ void draw_passes(void)
     u32 p = mem_r32(w + 20);
     const s32 x = mem_r16s(env + 8), y = mem_r16s(env + 10);
     const s32 width = mem_r16s(env + 4), height = mem_r16s(env + 6);
+    /* (a hit jolts the picture; the second player's half is not the first's) */
+    const u32 jolt[2] = { mem_r32(w + 652), mem_r32(w + 656) };
+    if (g_half == HALF_LOWER) { mem_w32(w + 652, 0); mem_w32(w + 656, 0); }
     mem_w16(w + 660, mem_r16(w + 652) + ((u32)(x)));
     /* (In half of a picture the HUD keeps its place in a whole one and is drawn
      * half as large about the picture's upper or lower line: it comes to lie in
@@ -173,13 +176,19 @@ void draw_passes(void)
     mem_w16(w + 662, mem_r16(w + 654) + ((u32)(hud_y)));
     mem_w16(w + 666, mem_r16(w + 658) + ((u32)(y + (height >> 1))));
     mem_w16(w + 664, mem_r16(w + 656) + ((u32)(x + (width >> 1))));
+    mem_w32(w + 652, jolt[0]); mem_w32(w + 656, jolt[1]);
     void bar(u32 bw, u32 bh) {
         const u32 run = gr_pos();
         dr_rect(0x60000000u, 0, (bw & 0xFFFFu) | (bh << 16));
         p = dr_link(mem_r32(mem_r32(G_WORLD) + 16), run, p);
     }
-    if (mem_r16s(w + 656)) bar(mem_r16(mem_r32(G_WORLD) + 656), 240);
-    if (mem_r16s(mem_r32(G_WORLD) + 658)) bar(((u32)(width)), mem_r16(mem_r32(G_WORLD) + 658));
+    /* what the jolted picture leaves free at its edges. (In widescreen and in
+     * half a picture the HUD, which these belong to, is narrower than the world:
+     * they would be lines through it. And the world covers its edges by itself.) */
+    if (!g_half && !g_widescreen) {
+        if (mem_r16s(w + 656)) bar(mem_r16(mem_r32(G_WORLD) + 656), 240);
+        if (mem_r16s(mem_r32(G_WORLD) + 658)) bar(((u32)(width)), mem_r16(mem_r32(G_WORLD) + 658));
+    }
     u32 v = mem_r32(G_WORLD);
     if (g_half == HALF_UPPER) {         /* what comes after the HUD, the pause menu, has all of the picture again */
         const u32 run = gr_pos();

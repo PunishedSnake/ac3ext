@@ -8,13 +8,16 @@
 
 enum { PUFF_FLARE = 11 };               /* its kind among the replay's moving puffs (the game has 0 to 10) */
 
+u8   flares_carried(s32 type);          /* pairs an aircraft of that number has */
 void flares_fit(void);                  /* a flight begins */
 void flares_reset(void);                /* none in the air: a replay begins */
 u32  flares_buttons(u32 buttons);       /* the pad's, once a read: L3 + R3 taken out of it */
+bool flares_his(void);                  /* the second player asked for some */
 void flares_tick(void);                 /* a tick, of a replay too */
 void flares_throw(u32 i);               /* an enemy's, two pairs (dogfight.c) */
 void flares_put(u32 pos, u32 vel);      /* one more (the replay's record) */
 void flares_launched(u32 weapon);       /* a new weapon in its place */
+void weapons_forget(u32 slot);          /* those after him lose him */
 void flares_decoy(void);                /* before the weapons act */
 bool flares_lead(u32 weapon, u32 lead); /* where a fooled one steers */
 void flares_draw(void);

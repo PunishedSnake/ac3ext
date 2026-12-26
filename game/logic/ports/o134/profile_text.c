@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "logic/duo.h"
 
 #define K_CARDS (0x800DDA48u)
 #define K_STATE (0x800DD9D0u)
@@ -39,6 +40,7 @@ u32 o1_profile_details(u32 pilot, u32 rank)
     t1_prim_mode(3);
     rank &= 255u;
     if (rank == JAILBREAK_KEY) jailbreak_details();
+    else if (rank == DUO_KEY) duo_details();
     else if (rank == 6 || rank == 7) {
         o1_text_origin_set(140, 327); t1_printf(rank == 6 ? 0x800CC038u : 0x800CC044u, 0, 0, 0);
     } else {

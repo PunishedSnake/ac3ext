@@ -547,7 +547,7 @@ void input_map(u32 pad, u32 in, u32 cfg)
     if (status & 1u) mem_w16(in + 54, mem_r16(in + 54) | 2u);
     else if (status & 2u) mem_w16(in + 54, mem_r16(in + 54) | 8u);
     else if (status & 8u) mem_w16(in + 54, mem_r16(in + 54) | 1u);
-    if (g_setting[SET_CONTROLS] && type == 0x73 && !g_seat) buttons = flares_buttons(buttons);
+    if (g_setting[SET_CONTROLS] && type == 0x73) buttons = flares_buttons(buttons);
     for (u32 i = 0; i < 32; ++i) {
         const s32 mask = s16v(mem_r16(table + 2 * i));
         if (mask && (((s32)(buttons)) & mask)) bits |= 1u << i;

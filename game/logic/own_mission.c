@@ -16,6 +16,7 @@
  * The task is watched here; the mission's own plan does not run.
  */
 #include "logic/own_mission.h"
+#include "logic/versus.h"
 #include "logic/hud_draw.h"
 #include "logic/port.h"
 #include "logic/free_flight.h"
@@ -389,6 +390,7 @@ static void highest_ground(void)
         if (t) s_highest = AC3_MAX(s_highest, (s32)g_map.level - t->top);
     }
 }
+s32 own_highest(void) { highest_ground(); return s_highest; }
 /* A pilot: how good he is, how far he reaches, how well he aims and how long
  * he waits between his missiles (ai.c, ai_states.c), as the game's enemies of
  * four kinds have it, from its first missions to its aces. */
@@ -424,7 +426,7 @@ static void fill(u32 i, const UnitModel *m, const Ready *r)
     if (points > 2000 || !points) points = 140;     /* (a mission's own cannot be shot down) */
     points = !u->armour ? (points + 1) / 2 : !in_the_air(i) ? points << (u->armour - 1) : points * (u->armour + 1u) / 2;
     hit[0] = (u8)points; hit[1] = (u8)(points >> 8);
-    hit[3] = 255;                                   /* (nobody the story knows) */
+    hit[3] = versus_on() && versus_ahab() == slot_of(i) && u->side == SIDE_ALLY ? 7 : 255;      /* (nobody the story knows; Ahab is a wingman as far as he goes for enemies) */
     /* on the radar and in the HUD's boxes, as most of the game's own are; the
      * neutral ones are not */
     const u8 shown = u->side != SIDE_NEUTRAL;
@@ -440,7 +442,7 @@ static void fill(u32 i, const UnitModel *m, const Ready *r)
         const u32 other = u->side == SIDE_ENEMY ? SIDE_ALLY : SIDE_ENEMY;
         const u32 near = u->order == ORDER_ATTACK ? nearest(i, other, false) : u->order == ORDER_ESCORT ? nearest(i, u->side, true) : 0;
         mind[0] = u->order == ORDER_ATTACK ? 2 : u->order == ORDER_ESCORT ? 4 : 1;
-        mind[1] = u->order == ORDER_ATTACK ? (u8)(u->side == SIDE_ENEMY ? 0 : near) : u->order == ORDER_ESCORT ? (u8)near : 255;
+        mind[1] = u->order == ORDER_ATTACK ? (u8)(u->side == SIDE_ENEMY ? versus_on() ? versus_prey(i) : 0 : near) : u->order == ORDER_ESCORT ? (u8)near : 255;
         mind[2] = 255;
         /* (an enemy with nobody to escort, an ally with nobody to attack: he patrols) */
         if ((u->order == ORDER_ESCORT && !near && u->side != SIDE_ALLY) || (u->order == ORDER_ATTACK && !near && u->side != SIDE_ENEMY)) { mind[0] = 1; mind[1] = 255; }
@@ -573,6 +575,7 @@ void own_mission_begin(void)
     if (!own_mission_on()) return;
     highest_ground();
     for (u32 i = 0; i < OWN_UNITS; ++i) own_unit_hide(i);
+    if (versus_on()) { versus_begin(); return; }
     wake(0);
 }
 
@@ -580,6 +583,7 @@ void own_mission_tick(void)
 {
     const OwnGoal *const g = &g_own_mission.goal;
     if (!own_mission_on()) return;
+    if (versus_on()) { versus_tick(); return; }
     if (s_task.over) {
         ++s_task.over;
         if (s_task.over == 150 && !builder_task_over()) mem_w32(mem_r32(G_WORLD), mem_r32(mem_r32(G_WORLD)) | (s_task.state == TASK_WON ? 0x80000000u : 0x40000000u));   /* out; or once more */
@@ -638,6 +642,7 @@ static u32 task_says(char *line, u32 size)
 /* the task, in the HUD's own letters under its upper edge; how it went, in the middle */
 void own_task_draw(void)
 {
+    if (versus_on()) { versus_draw(); return; }
     char line[64];
     const u32 state = task_says(line, sizeof line), world = mem_r32(G_WORLD), rgb = (hud_rgb_at(HUD_COLOR) >> 1) & 0x7F7F7Fu;      /* (brighter, the letters fill up) */
     if (!line[0] || (mem_r32(mem_r32(G_SCENE)) & 0x20000000u)) return;                       /* (not over the pause menu) */

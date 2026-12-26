@@ -9,6 +9,7 @@
  * through it.
  */
 #include "logic/planes.h"
+#include "logic/duo.h"
 #include "logic/menu_kit.h"
 #include "logic/menu_words.h"
 #include "logic/mission_names.h"
@@ -182,7 +183,7 @@ bool o2x_free_flight_label(s32 x, u32 at)
     if (!(mem_r32(flags) & 0x10u) || (x != 108 && !(x == 200 && chosen))) return false;
     const s32 px = (s16)(at & 0xFFFFu), py = (s16)(at >> 16);
     if (!kit_ready(false)) return true;
-    if (x == 200) kit_say(px, py + 11, 110, menu_say(choice == 2 ? "FREE FLIGHT" : "MISSION BUILDER"), KIT_BLACK);
+    if (x == 200) kit_say(px, py + 11, 110, menu_say(choice == 2 ? "FREE FLIGHT" : duo_versus() ? "VERSUS" : "MISSION BUILDER"), KIT_BLACK);
     else for (u32 k = 0; k < 2; ++k) {
         const char *const word = k ? "FLIGHT" : "FREE";
         kit_face(FACE_RING, px + 16 - kit_face_width(FACE_RING, word) / 2, py + (k ? 12 : -3), 40, word, KIT_BLACK);

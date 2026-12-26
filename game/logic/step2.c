@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "logic/versus.h"
 #include "logic/seat.h"
 
 #define K_VOICES (0x800C5830u)
@@ -508,9 +509,10 @@ void damage_apply(void)
     for (u32 i = 2; i < 64; ++i) {
         const u32 e = slot(i);
         const u32 sf = G_SLOT_FLAGS + 4 * i;
-        if (!(mem_r16(e) & 0x200u) || !(mem_r32(sf) & 1u) || mem_r16s(e + 78) >= 10000) continue;
+        if (!(mem_r16(e) & 0x200u) || !(mem_r32(sf) & 1u) || mem_r16s(e + 78) >= 10000 || seat_has(i)) continue;
         u32 hits = mem_r32(e + 84);
-        const u32 by = mem_r32(e + 80) & 0x3Fu;
+        const s32 had = mem_r16s(e + 78);
+        const u32 from = mem_r32(e + 80) & 0x3Fu, by = seat_has(from) ? 0 : from;       /* (the second player's weapons do what the first's do) */
         const s32 mission = mem_r16s(scene + 908);
     void explode_sound(void) { sound_at(mission == 42 ? 88u : i < 32 ? 27u : 29u, e + 8, 0); }
     u32 attacker_weapon(u32 field) {
@@ -559,6 +561,7 @@ void damage_apply(void)
             }
             if (!(mem_r32(e + 84) & 0x4000u)) explode_sound();
         }
+        if (had > 0 && mem_r16s(e + 78) <= 0) versus_down(i, from);
         const u32 rec = mem_r32(G_SLOT_RECORDS);
         if ((mem_r32(e + 84) & 0x8000u) && (mem_r32(sf) & 0x800000u))
             radio_call(5, 0, mem_r8(mem_r32(rec + 64 * i + 16) + 3), 0);

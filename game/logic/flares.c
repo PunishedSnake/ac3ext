@@ -25,6 +25,7 @@
  * replay each is a moving puff of kind PUFF_FLARE (record_motion).
  */
 #include "logic/world_sprite.h"
+#include "logic/seat.h"
 #include "logic/settings.h"
 #include "logic/hud_draw.h"
 #include "logic/flares.h"
@@ -39,7 +40,7 @@ static u8 s_after[WEAPONS];             /* the flare each weapon goes after, + 1
 static u8 s_left, s_salvo, s_next;
 static u8 s_more[32];                   /* ticks to an enemy's second pair */
 static u32 s_random = 1, s_shown;
-static bool s_ask;
+static bool s_ask[2];
 
 /* by the game's number (k_aircraft) */
 static const u8 k_carried[37] = {
@@ -64,15 +65,16 @@ void flares_reset(void)
     memset(s_more, 0, sizeof s_more);
     s_salvo = s_next = 0;
     s_shown = 0;
-    s_ask = false;
+    s_ask[0] = s_ask[1] = false;
 }
 
+u8 flares_carried(s32 type) { return type >= 0 && type < (s32)AC3_COUNT(k_carried) ? k_carried[type] : 3; }
 /* A flight begins: what the aircraft carries. */
 void flares_fit(void)
 {
     flares_reset();
     const s32 type = mem_r16s(slot(0) + 72);
-    s_left = type >= 0 && type < (s32)AC3_COUNT(k_carried) ? k_carried[type] : 3;
+    s_left = flares_carried(type);
 }
 
 /* ---- the pad ---- */
@@ -83,34 +85,36 @@ void flares_fit(void)
 u32 flares_buttons(u32 buttons)
 {
     enum { L3 = 2, R3 = 4, BOTH = L3 | R3 };
-    static u8 s_wait, s_tap;
-    static bool s_both, s_through;
-    const u32 held = buttons & BOTH;
+    static struct { u8 wait, tap; bool both, through; } s_pad[2];       /* (a second player has a pad of his own) */
+    const u32 me = g_seat != 0, held = buttons & BOTH;
     if (!carried() || (mem_r32(mem_r32(G_SCENE)) & 0x20000000u)) {
-        s_wait = s_tap = 0;
-        s_both = s_through = false;
+        s_pad[me].wait = s_pad[me].tap = 0;
+        s_pad[me].both = s_pad[me].through = false;
         return buttons;
     }
     buttons &= ~(u32)BOTH;
-    if (held == BOTH && !s_through) {
-        if (!s_both) s_ask = true;
-        s_both = true;
-        s_wait = 0;
+    if (held == BOTH && !s_pad[me].through) {
+        if (!s_pad[me].both) s_ask[me] = true;
+        s_pad[me].both = true;
+        s_pad[me].wait = 0;
         return buttons;
     }
     if (!held) {
-        const u32 tap = s_wait ? s_tap : 0;             /* (let go before the wait was over: a tap) */
-        s_both = s_through = false;
-        s_wait = 0;
+        const u32 tap = s_pad[me].wait ? s_pad[me].tap : 0;             /* (let go before the wait was over: a tap) */
+        s_pad[me].both = s_pad[me].through = false;
+        s_pad[me].wait = 0;
         return buttons | tap;
     }
-    if (s_both) return buttons;                         /* (the second thumb leaves later) */
-    s_tap = (u8)held;
-    if (!s_through && ++s_wait < CHORD) return buttons;
-    s_through = true;
-    s_wait = 0;
+    if (s_pad[me].both) return buttons;                         /* (the second thumb leaves later) */
+    s_pad[me].tap = (u8)held;
+    if (!s_pad[me].through && ++s_pad[me].wait < CHORD) return buttons;
+    s_pad[me].through = true;
+    s_pad[me].wait = 0;
     return buttons | held;
 }
+
+/* the second player's, once (seat.c) */
+bool flares_his(void) { const bool asked = s_ask[1]; s_ask[1] = false; return asked; }
 
 /* ---- the flight ---- */
 
@@ -166,8 +170,8 @@ void flares_throw(u32 i)
 /* Every tick of a flight and of a replay: they fall and burn. */
 void flares_tick(void)
 {
-    if (s_ask) {
-        s_ask = false;
+    if (s_ask[0]) {
+        s_ask[0] = false;
         if (carried() && !(mem_r32(mem_r32(G_PLAYER)) & 0x7000u) && mem_r16s(slot(0) + 78) > 0 && !s_salvo) {
             s_shown = SHOWN;
             if (s_left) { --s_left; s_salvo = 11; }
@@ -226,6 +230,21 @@ static s32 lure_of(u32 i)
     return lure;
 }
 /* Before the weapons act (weapons_update): who goes after one from now on. */
+/* no weapon is after him any more: they fly straight on */
+void weapons_forget(u32 who)
+{
+    const u32 base = mem_r32(G_WEAPONS), mask = mem_r32(base + 5448);
+    for (u32 i = 0; i < WEAPONS; ++i) {
+        const u32 w = weapon_at(i), target = mem_r32(w + 112);
+        if (!(mask >> i & 1u) || target == 0xFFFFFFFFu || (target & 63u) != who || mem_r8(w + 4) == 2) continue;
+        s_after[i] = NONE;
+        mem_w32(w + 112, 0xFFFFFFFFu);
+        mem_w8(base + 136 + who, 0);
+        const u32 bits = base + (who & 32u ? 4 : 0);
+        mem_w32(bits, mem_r32(bits) & ~(1u << (who & 31u)));
+    }
+}
+
 void flares_decoy(void)
 {
     const u32 base = mem_r32(G_WEAPONS), mask = mem_r32(base + 5448);
@@ -351,12 +370,13 @@ void flares_draw(void)
 void flares_count_draw(u32 lines)
 {
     if (!carried()) return;
-    const bool still = g_smooth_half || (mem_r32(mem_r32(G_SCENE)) & 0x20000000u);
-    if (s_shown && !still) --s_shown;
-    if (!s_shown && !mem_r8(mem_r32(G_WEAPONS) + 136)) return;
-    if (!s_left && (mem_r32(mem_r32(G_WORLD) + 12) & 4u)) return;
+    u32 left = s_left, shown = s_shown;
+    if (g_seat) shown = seat_flares(&left);             /* (the second player's) */
+    else if (s_shown && !g_smooth_half && !(mem_r32(mem_r32(G_SCENE)) & 0x20000000u)) --s_shown;
+    if (!shown && !mem_r8(mem_r32(G_WEAPONS) + 136 + (g_seat ? seat_who() : 0))) return;
+    if (!left && (mem_r32(mem_r32(G_WORLD) + 12) & 4u)) return;
     char text[16];
-    snprintf(text, sizeof text, "FLARE %u", s_left);
+    snprintf(text, sizeof text, "FLARE %u", (unsigned)left);
     const u32 rgb = hud_rgb_at(HUD_COLOR) & 0xFFFFFFu, world = mem_r32(G_WORLD);
     mem_w32(world + 20, text_chars(mem_r32(world + 16), mem_r32(world + 20), 316 - 8 * (u32)strlen(text), 153 - 9 * lines, rgb, text));
 }

@@ -36,6 +36,10 @@
  * hear them; the sign shows for three seconds what was asked for.
  */
 #include "logic/dogfight.h"
+#include "logic/versus.h"
+#include "logic/duo.h"
+#include "logic/extra_units.h"
+#include "logic/seat.h"
 #include "logic/port.h"
 #include "logic/hud_draw.h"
 #include "logic/menu_words.h"
@@ -336,6 +340,7 @@ bool wing_may(u32 k) { return foe(k, false); }
 /* ---- giving them ---- */
 static const char *const k_order[WING_ORDERS] = { "AS BRIEFED", "ATTACK", "COVER", "DISPERSE", "DISPERSE AIR", "DISPERSE GROUND", "FORM UP" };
 
+void wing_order(u32 i, u32 order) { s_order[i & 31u] = (u8)order; }
 static void order_all(u32 order)
 {
     for (u32 i = 0; i < 32; ++i) s_order[i] = (u8)order;
@@ -346,6 +351,7 @@ static void order_all(u32 order)
  * them. With the game's own controls orders are the pause menu's. */
 bool wing_buttons(u32 buttons)
 {
+    if (g_seat) return false;           /* (the orders are the first player's) */
     const u32 fresh = buttons & (u32)~s_pad;
     s_pad = (u16)buttons;
     if (!wing_present() || (mem_r32(mem_r32(G_SCENE)) & 0x20000000u)) return false;
@@ -392,7 +398,7 @@ static void say(void)
     if (!g_smooth_half && !(mem_r32(mem_r32(G_SCENE)) & 0x20000000u)) --s_crew.said;
     const u32 i = s_crew.who, rgb = hud_rgb_at(HUD_COLOR) & 0xFFFFFFu;
     if (s_panel || !wingman(i)) return;
-    plate(rgb, X, Y, k_pilot[pilot(i) & 7u], false);
+    plate(rgb, X, Y, wing_pilot(pilot(i)), false);
     plate(rgb, X, Y + 11, menu_hud_word(k_weapon[chosen(i)]), !(s_crew.said > SAID - 12 && (s_crew.said & 2)));
 }
 void wing_draw(void)
@@ -437,7 +443,7 @@ static bool named(u32 i)
 {
     if (!wingman(i)) return false;
     const u32 who = pilot(i), kind = mem_r32(mem_r32(weapons(i) + 20));
-    return who > 0 && who < 7 && (kind == 0 || kind == 2 || kind == 5);
+    return who > 0 && (who < 7 || i == seat_ahab()) && !seat_has(i) && (kind == 0 || kind == 2 || kind == 5);
 }
 static u32 next_named(u32 i)
 {
@@ -595,7 +601,7 @@ static const char *row_name(u32 row)
     switch (r.what) {
     case ROW_ALL: return menu_hud_word("ALL WINGMEN");
     case ROW_SPECIAL: return menu_hud_word("SP WEAPON");
-    case ROW_ORDER: return k_pilot[pilot(r.i) & 7u];
+    case ROW_ORDER: return wing_pilot(pilot(r.i));
     default: snprintf(text, sizeof text, "  %s", menu_hud_word(r.what == ROW_WEAPON ? "WEAPON" : "AIRCRAFT")); return text;
     }
 }
@@ -644,7 +650,26 @@ void wing_begin(void) { keep(); }
 
 /* ---- what the hangar chooses (wing_hangar.c), by pilot ---- */
 
-const char *wing_pilot(u32 who) { return k_pilot[who & 7u]; }
+const char *wing_pilot(u32 who) { return who == 7 ? duo_name(1) : k_pilot[who & 7u]; }
+/* The second player's aircraft (seat.c) is chosen as a wingman's is, by the
+ * number nobody of the story's crew has; until then it is of Nemo's kind. */
+u32 ahab_own(void)
+{
+    const u32 his = wing_kind((u32)mem_r16s(mem_r32(G_SCENE) + SC_AIRCRAFT));
+    return his && wing_plane_lib(his) >= 0 ? his : 16;
+}
+static bool nowhere(u32 type) { (void)type; return false; }
+u32 ahab_plane(void)
+{
+    if (versus_on()) return (u32)g_versus.plane[1];
+    const u32 plane = wing_choice(7, ahab_own(), s_crew.plane[7], 0, nowhere);
+    return plane ? plane : ahab_own();
+}
+u32 ahab_type(void)                     /* the game's own, or the one of them it flies like */
+{
+    const Plane *const p = plane((s32)ahab_plane());
+    return p ? wing_kind(p->like) : wing_kind(ahab_plane());
+}
 const char *wing_order_word(u32 order) { return k_order[order < WING_ORDERS ? order : 0]; }
 u32 wing_first_order(u32 who) { return s_crew.order[who & 7u]; }
 void wing_order_first(u32 who, u32 order) { s_crew.order[who & 7u] = (u8)order; }

@@ -29,6 +29,8 @@
  * read here too, once they are chosen (wing_planes.c).
  */
 #include "logic/dogfight.h"
+#include "logic/duo.h"
+#include "logic/seat.h"
 #include "logic/menu_kit.h"
 #include "logic/menu_words.h"
 #include "logic/planes.h"
@@ -117,9 +119,14 @@ static void brief(const u8 *at, u32 bytes)
         const u32 file = room + ((to - from + 3) & ~3u);
         ulz_decode(room, file);
         crew_read(file);
-        s_brief.none = !s_brief.n;
     }
     heap_set(room);
+    if (duo_on() && mission_here() != 42) {     /* the second player, before the wingmen */
+        s_brief.n = (u8)AC3_MIN(s_brief.n + 1u, (u32)CREW);
+        memmove(&s_brief.mate[1], &s_brief.mate[0], (CREW - 1) * sizeof s_brief.mate[0]);
+        s_brief.mate[0] = (Mate){ 7, (u8)ahab_own() };
+    }
+    s_brief.none = !s_brief.n;
     wing_mission(mission_here());
     offer();
 }
@@ -367,7 +374,7 @@ void wing_hangar_cards(void)
     snprintf(text, sizeof text, "%u/%u", s_page.at + 1u, s_brief.n);
     middle(FACE_HEAD, left, WIDE, TOP + 58, 1, text, KIT_ORANGE);
     middle(FACE_HEAD, left, WIDE, TOP + 34, 3, wing_pilot(mate()->who), KIT_ORANGE);
-    middle(FACE_HEAD, left, WIDE, TOP + 8, 1, menu_word("WINGMAN"), KIT_ORANGE);
+    middle(FACE_HEAD, left, WIDE, TOP + 8, 1, menu_word(mate()->who == 7 ? "PLAYER 2" : "WINGMAN"), KIT_ORANGE);
     kit_box(left, TOP, WIDE, HIGH, KIT_BLACK);
     /* the name under the aircraft: of what the cursor is on (the weapon's is a picture of the game's) */
     enum { NAME_WIDE = 108, NAME_Y = 382, NAME_HIGH = 20 };

@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "logic/versus.h"
 
 #define K_MENU (0x80112DC4u)
 #define K_LOAD (0x800BCE50u)
@@ -112,8 +113,10 @@ void o2_aircraft_choice_input(void)
     
     GUEST_FRAME(frame, 32);
     o2_marker_grid_draw();
-    if ((mem_r32(scene() + 300) & 16) && !(mem_r32(scene() + 296) & 0x2F)
-        && mem_r16s(menu() + K_LOAD_PHASE) == 3) {
+    const bool versus = replay_choice() && mem_r16s(menu() + K_LOAD_PHASE) == 3 && versus_waits();     /* (two players came for it, or are back from a match: its page opens) */
+    if (versus) mem_w8(menu() + K_CHOICE, O2_CHOICE_BUILDER);
+    if (versus || ((mem_r32(scene() + 300) & 16) && !(mem_r32(scene() + 296) & 0x2F)
+        && mem_r16s(menu() + K_LOAD_PHASE) == 3)) {
         const u32 state = menu();
         mem_w16(state + K_MAIN_PHASE, mem_r16(state + K_MAIN_PHASE) + 1);
         if (!mem_r8(state + K_CHOICE)) {

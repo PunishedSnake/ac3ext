@@ -60,6 +60,7 @@ void unit_pointers_to(const UnitModel *m, u8 *model, u32 guest, u32 at[4]);
 u8  *unit_picture(u32 n);           /* its model read from the disc, for the editor's lists: free() it. detail 0's words from its own start */
 
 /* Units of the mission being flown */
+s32  own_highest(void);              /* how far the map's hills and houses rise above its lowest ground, units */
 bool own_mission_on(void);          /* a map of our own that has units or a task */
 u32  own_mission_file(u32 file);    /* mission_init.c: the mission file at file, with our units in it */
 void own_mission_wait(void);        /* it is there, its clock does not run yet */

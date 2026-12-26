@@ -19,6 +19,7 @@
  * the first wingman's cockpit. SPLIT SCREEN is on no page yet.
  */
 #include "logic/split.h"
+#include "logic/duo.h"
 #include "logic/draw.h"
 #include "logic/seat.h"
 #include "logic/settings.h"
@@ -54,7 +55,7 @@ static void env_half(int half)
 bool split_begin(u32 fn)
 {
     const u32 world = mem_r32(G_WORLD), first = world ? mem_r32(world + 40) : 0;
-    const u32 who = g_setting[SET_SPLIT_SCREEN] && fn == 0x80033EF0u && first ? seat_slot() : 0;
+    const u32 who = duo_on() && fn == 0x80033EF0u && first ? seat_slot() : 0;
     if (!who || !smooth_keep()) { s_on = false; return false; }
     s_buffer = s_on ? s_buffer ^ 1u : mem_r32(mem_r32(G_SCENE) + 4);    /* (the one that is not shown now) */
     s_on = true;

@@ -4,6 +4,7 @@
  */
 #include "logic/screen_draw.h"
 #include "logic/map_editor.h"
+#include "logic/versus.h"
 
 #define K_LOAD_SCREEN (0x800BCBE0u)
 
@@ -81,9 +82,9 @@ void loading_start(void)
  * the editor is there (draw_passes). shown: of 255 */
 void builder_title(u32 ot, u32 shown)
 {
-    static const char k_name[] = "MISSION BUILDER";
-    s32 x = 160 - 8 * (s32)(sizeof k_name - 1);
-    for (const char *c = k_name; *c; ++c, x += 16) {
+    const char *const name = versus_on() ? "VERSUS" : "MISSION BUILDER";
+    s32 x = 160 - 8 * (s32)strlen(name);
+    for (const char *c = name; *c; ++c, x += 16) {
         const u32 t = (u32)*c - 32u, u = 128 + 8 * (t & 15u), v = 71 + 8 * (t >> 4), run = gr_pos();
         if (!t) continue;
         GsPoly *const q = dr_poly(0x2E000000u | shown << 8);

@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "logic/seat.h"
 #include "logic/dogfight.h"
 #include "logic/flares.h"
 
@@ -51,8 +52,13 @@ u32 weapon_alloc(u32 owner, u32 position, u32 velocity, s32 target)
         targetPosition = targetVelocity = weapon + 28;
         mem_w32(weapon, mem_r32(weapon) | 1u);
     } else {
-        const u32 targetIndex = ((u32)(target)) & 63u, entity = slot(targetIndex);
+        u32 targetIndex = ((u32)(target)) & 63u;
+        const u32 entity = slot(targetIndex);
         targetPosition = entity + 8; targetVelocity = entity + 56;
+        if (g_seat && targetIndex == seat_who()) {      /* (the second player's turn: he sees the first in his own slot) */
+            targetIndex = 0;
+            mem_w32(weapon + 112, (u32)target & ~63u);
+        }
         const u32 count = mem_r32(G_WEAPONS) + 136 + targetIndex;
         mem_w8(count, mem_r8(count) + 1); mem_w8(mem_r32(G_WEAPONS) + 8 + targetIndex, index);
         const u32 bits = mem_r32(G_WEAPONS) + ((((u32)(target)) & 32u) ? 4u : 0u);

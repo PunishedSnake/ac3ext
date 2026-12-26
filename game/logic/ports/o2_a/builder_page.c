@@ -8,6 +8,7 @@
  * (logic/map_editor.c). The page is made like Free Flight's.
  */
 #include "logic/planes.h"
+#include "logic/duo.h"
 #include "logic/menu_kit.h"
 #include "logic/menu_words.h"
 #include "logic/mission_names.h"
@@ -56,7 +57,7 @@ void o2x_builder_tab(bool chosen)
 {
     enum { X = 212, Y = 112, W = 104, H = 44 };
     if (!g_settings_menu || !kit_ready(false)) return;
-    static const char *const k_word = "MISSION BUILDER";
+    const char *const k_word = duo_versus() ? "VERSUS" : "MISSION BUILDER";
     const s32 wide = kit_face_width(FACE_RING, k_word);
     kit_face(FACE_RING, X + (W - wide) / 2, Y + H / 2, W - 16, k_word, KIT_BLACK);      /* (what is asked for first lies on top) */
     pill(X + 5, Y + 10, W - 10, H - 20, chosen ? 0xF8A020u : KIT_WHITE);
@@ -90,6 +91,7 @@ static void look_for_saved(void)
 
 void o2x_builder_page(bool opened)
 {
+    if (duo_versus()) { s_asked = false; o2x_versus_page(opened); return; }
     const u32 d = mem_r32(K_DIALOG), scene = mem_r32(G_SCENE);
     if (opened) {
         s_asked = s_trouble = false; s_row = ROW_MAP; s_since = 0; sound_play(90);

@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/planes.h"
+#include "logic/extra_units.h"
 #include "logic/seat.h"
 #include "logic/tls.h"
 #include "logic/port.h"
@@ -790,7 +791,7 @@ void units_parse(void)
     const u32 t = file + mem_r32(file + 4);
     mem_w8(K_MG + 0x46, mem_r8(t));
     mem_w8(K_MG + 0x59, mem_r8(t + 4));
-    mem_w8(K_MG + 0x50, mem_r8(t + 8));
+    mem_w8(K_MG + 0x50, extra_units(mem_r8(t + 8)));          /* (with ours: extra_units.c) */
     mem_w8(K_MG + 0x58, mem_r8(t + 12));
     static const u32 kPtrs[][2] = {
         {0x54, 0x10}, {0x74, 0x14}, {0x68, 0x18}, {0x94, 0x1C}, {0xB0, 0x20}, {0xAC, 0x24},
@@ -856,6 +857,7 @@ void aircraft_records(void)
 }
 void aircraft_record(u32 i)                 /* (also when the Mission Builder has another unit in the slot) */
 {
+    if (extra_record(i)) return;
     {
         const u32 r = mem_r32(K_MG + 0x60) + 64 * i;
         const u32 e = mem_r32(mem_r32(G_SLOTS) + 4 * i);
@@ -1110,6 +1112,7 @@ void air_units_init(void)
     
     GUEST_FRAME(f, 0x18);
     air_units_setup();
+    extra_begins();
     free_flight_alone();
     const u32 p = slot(0);
     mem_w8(p + 4, 0);

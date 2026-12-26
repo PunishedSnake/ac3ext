@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Draw the letters of the hangar's name plates (tools/ac3lib/plate_data.py) and
-the TLS's weapon card (game/logic/tls_card.h), and what stands on JAILBREAK's key
-(game/logic/jailbreak_art.h).
+the TLS's weapon card (game/logic/tls_card.h), what stands on JAILBREAK's key
+(game/logic/jailbreak_art.h), and on that of two players (game/logic/duo_art.h).
 
     python3 tools/plate_letters.py [ANTON.ttf BARLOW_SEMI_CONDENSED_BOLD.ttf]
 
@@ -74,15 +74,45 @@ def card(path):
     return im
 
 
+def fitted(text, path, w, h):                   # its ink over all of w x h
+    font = ImageFont.truetype(path, 400)
+    x0, y0, x1, y1 = font.getbbox(text)
+    im = Image.new('L', (x1 - x0, y1 - y0))
+    ImageDraw.Draw(im).text((-x0, -y0), text, 255, font)
+    return im.resize((w, h), Image.BOX)
+
+
+def greys(f, im, name, w):                      # rows of four bits a dot, two more dots at the end
+    dots = [(v * 15 + 127) // 255 for v in im.getdata()]
+    for y in range(im.height):
+        row = dots[w * y:w * (y + 1)] + [0, 0]
+        f.write('    { ' + ','.join('0x%02X' % (row[2 * x] | row[2 * x + 1] << 4) for x in range(w // 2 + 1)) + ' },\n')
+    f.write('};\n')
+
+
+def duo(anton, barlow):
+    """the same for 2P, its name in one line as N and S have it; and what its page asks, 80 x 20"""
+    k = 16
+    box = Image.new('L', (24 * k, 47 * k // 2))
+    ImageDraw.Draw(box).rounded_rectangle((k, 0, 23 * k - 1, 47 * k // 2 - 1), 3 * k, fill=255)
+    im = Image.new('L', (JAIL_W, JAIL_H))
+    im.paste(box.resize((24, 47), Image.BOX), (0, 0))
+    im.paste(0, (3, 5), fitted('2P', anton, 18, 37))
+    im.paste(fitted('DUO', barlow, 16, 9), (4, 50))
+    ask = Image.new('L', (80, 20))
+    ask.paste(fitted('Choose a mode.', anton, 78, 20), (0, 0))
+    with open(os.path.join(ROOT, 'game/logic/duo_art.h'), 'w') as f:
+        f.write('/* 2P in a box, and its name, as jailbreak_art.h has J; what the page behind it asks (tools/plate_letters.py) */\n'
+                '#pragma once\nenum { DUO_ASK_W = 80, DUO_ASK_H = 20 };\nstatic const unsigned char k_duo[60][24 / 2 + 1] = {\n')
+        greys(f, im, 'k_duo', 24)
+        f.write('static const unsigned char k_duo_ask[DUO_ASK_H][DUO_ASK_W / 2 + 1] = {\n')
+        greys(f, ask, 'k_duo_ask', 80)
+    return im, ask
+
+
 def jailbreak(anton, barlow):
     """what is on the slots page's key J, as the game has N and S: 24 x 60 dots of sixteen greys, each twice as
     wide as high; a round box with a fat letter left out of it, the name below in two lines"""
-    def fitted(text, path, w, h):               # its ink over all of w x h
-        font = ImageFont.truetype(path, 400)
-        x0, y0, x1, y1 = font.getbbox(text)
-        im = Image.new('L', (x1 - x0, y1 - y0))
-        ImageDraw.Draw(im).text((-x0, -y0), text, 255, font)
-        return im.resize((w, h), Image.BOX)
     k = 16
     box = Image.new('L', (24 * k, 37 * k // 2))
     ImageDraw.Draw(box).rounded_rectangle((k, 0, 23 * k - 1, 37 * k // 2 - 1), 3 * k, fill=255)
@@ -91,14 +121,10 @@ def jailbreak(anton, barlow):
     im.paste(0, (3, 4), fitted('J', anton, 18, 29))
     im.paste(fitted('JAIL', barlow, 18, 9), (3, 39))
     im.paste(fitted('BREAK', barlow, 21, 9), (2, 49))
-    dots = [(v * 15 + 127) // 255 for v in im.getdata()]
     with open(os.path.join(ROOT, 'game/logic/jailbreak_art.h'), 'w') as f:
         f.write('/* J in a box, and its name: %d x %d dots of four bits, 0 nothing (tools/plate_letters.py) */\n'
                 '#pragma once\nenum { JAIL_W = %d, JAIL_H = %d };\nstatic const unsigned char k_jail[JAIL_H][JAIL_W / 2 + 1] = {\n' % (JAIL_W, JAIL_H, JAIL_W, JAIL_H))
-        for y in range(JAIL_H):
-            row = dots[JAIL_W * y:JAIL_W * (y + 1)] + [0, 0]
-            f.write('    { ' + ','.join('0x%02X' % (row[2 * x] | row[2 * x + 1] << 4) for x in range(JAIL_W // 2 + 1)) + ' },\n')
-        f.write('};\n')
+        greys(f, im, 'k_jail', JAIL_W)
     return im
 
 
@@ -106,3 +132,4 @@ if __name__ == '__main__':
     letters(sys.argv[1] if len(sys.argv) > 1 else ANTON)
     card(sys.argv[2] if len(sys.argv) > 2 else BARLOW)
     jailbreak(sys.argv[1] if len(sys.argv) > 1 else ANTON, sys.argv[2] if len(sys.argv) > 2 else BARLOW)
+    duo(sys.argv[1] if len(sys.argv) > 1 else ANTON, sys.argv[2] if len(sys.argv) > 2 else BARLOW)

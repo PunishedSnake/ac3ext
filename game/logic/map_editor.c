@@ -9,6 +9,7 @@
  * (own_mission.c), the time of day another mission's (own_sky.c).
  */
 #include "logic/editor_state.h"
+#include "logic/versus.h"
 #include "logic/editor_kit.h"
 #include "logic/free_flight.h"
 #include "logic/hud_draw.h"
@@ -195,6 +196,7 @@ static bool make(void)
 
 bool builder_start(const BuilderStart *how)
 {
+    versus_off();
     memset(&s_ed, 0, sizeof s_ed);
     s_ed.size = 1;
     s_ed.sheet = s_ed.carried = -1;
@@ -854,6 +856,7 @@ void builder_begins(void)
     /* (begun again over a random map of another place) */
     const bool other = s_mission != (u8)mem_r16s(mem_r32(G_SCENE) + SC_MISSION) && own_sky_place((u32)tile_set_of_mission(s_mission));
     if (other || g_own_sky.time || g_own_sky.weather || g_map.nsets > 1) own_sky_set();
+    versus_deal();
     if (!s_ed.asked) { own_mission_wait(); own_mission_place(); }
 }
 

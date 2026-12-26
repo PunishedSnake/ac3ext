@@ -1483,7 +1483,7 @@ u32 o2_voice_samples(u32 channel);
 void o2_voice_script(u32 s);
 void o2x_list_open(bool last);           /* GAME CONFIG past its last entry (engine_pages.c) */
 void o2x_free_flight_ask(void), o2x_free_flight_page(bool opened);
-void o2x_builder_ask(void), o2x_builder_page(bool opened);
+void o2x_builder_ask(void), o2x_builder_page(bool opened), o2x_versus_page(bool opened);
 bool o2x_builder_asked(void);
 void o2x_builder_tab(bool chosen);      /* its button in the simulator's menu */
 bool o2x_free_flight_label(s32 x, u32 at);
@@ -1521,6 +1521,7 @@ void jailbreak_page(void), jailbreak_choose(void), jailbreak_draw(void), jailbre
 u32  level_shown(u32 level);
 /* wingmen.c */
 enum { WING_BRIEFED, WING_ATTACK, WING_COVER, WING_DISPERSE, WING_DISPERSE_AIR, WING_DISPERSE_GROUND, WING_FORM_UP, WING_ORDERS };
+void wing_order(u32 i, u32 order);
 bool wing_present(void), wing_ordered(u32 i), wing_fired(u32 i, u32 target), wing_buttons(u32 buttons);
 void wing_reset(void), wing_goal(u32 i), wing_draw(void);
 void wing_page_step(s32 *row, u32 repeat, u32 pressed), wing_begin(void), wing_mission(s32 mission);
@@ -1711,6 +1712,7 @@ u32 pad_state(u32 k);
 void player_flies(u32 e);
 void player_motion(u32 e, u32 mask);
 void player_arms(u32 mask);
+void player_damage(u32 e, u32 fp);
 bool player_special(u32 fn, u32 racks);
 void player_start(void);
 void player_start_mode(u32 start);

@@ -6,6 +6,7 @@
 #include "logic/ports/exe_b/hud_layer.h"
 #include "logic/own_mission.h"
 #include "logic/flares.h"
+#include "logic/seat.h"
 
 typedef struct { HudLayer l; u32 signs, digits; GsRec sign[160], digit[16]; } LockLayer;
 static LockLayer s_lock;
@@ -53,14 +54,31 @@ static void lock_word(const char *word, s32 right, s32 y)
         --right;
     }
 }
+static s32 word_wide(const char *word)
+{
+    s32 wide = 0;
+    for (; *word; ++word) for (u32 k = 0; k < AC3_COUNT(k_letter); ++k) if (k_letter[k].c == *word) wide += k_letter[k].w + 1;
+    return wide;
+}
 static void lock_type(u32 index, u32 kind, s32 x, s32 y)
 {
+    if (g_seat && seat_has(index)) {    /* (in the second player's half Nemo is where he himself is else) */
+        const u32 e = 0x800B10DCu + 4u * mem_r16(slot(index) + 72);
+        const char *const his = nemo_sign();
+        if (his) lock_word(his, x - 2, y); else lock_sign(e, x - mem_r8(e + 2) - 2, y, 0x008300);
+        return;
+    }
     const char *const unit = own_unit_sign(index), *const own = unit ? unit : wing_sign(index);
     if (own) { lock_word(own, x - 2, y); return; }
     const u32 e = 0x800B10DCu + 4 * kind;
     lock_sign(e, x - mem_r8(e + 2) - 2, y, 0x008300);
 }
-static void lock_pilot(u32 kind, s32 x, s32 y) { lock_sign(0x800B1234u + 4 * kind, x + 2, y, 0x008300); }
+static void lock_pilot(u32 index, u32 kind, s32 x, s32 y)
+{
+    const char *const name = seat_name(index);
+    if (name) lock_word(name, x + 2 + word_wide(name), y);
+    else if (kind != 255) lock_sign(0x800B1234u + 4 * kind, x + 2, y, 0x008300);
+}
 
 /* what a mark is drawn around */
 typedef struct { s32 x, y, r; u32 relation; } Around;
@@ -169,7 +187,7 @@ static void lock_targets(u32 rgb)
             }
             lock_type(index, type, left, above);
         }
-        if (mem_r8(blip + 4) != 255) lock_pilot(mem_r8(blip + 4), right, above);
+        lock_pilot(index, mem_r8(blip + 4), right, above);
         if (status == 3) {
             rgb = 0xFF4000;
             lock_type(index, type, left, above);

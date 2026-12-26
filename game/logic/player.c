@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "logic/versus.h"
 #include "logic/seat.h"
 #include "ac3/tile_model.h"
 #include "logic/settings.h"
@@ -1033,6 +1034,31 @@ void player_arms(u32 mask)
     mem_w32(CS() + 32, mem_r32(CS() + 4) - free);
 }
 
+/* 80072178, its beginning: what hit him takes its toll, by his aircraft; what of it the HUD shows */
+void player_damage(u32 e, u32 fp)
+{
+    u32 hits = mem_r32(e + 84), ev = 0;
+    if (versus_spared()) mem_w32(e + 84, hits &= ~0x7FFFu);
+    if (hits & 0x3Fu) {
+        mem_w32(e + 84, hits & 0xFFFFFFC0u);
+        ev = 1;
+        mem_w16(e + 78, mem_r16(e + 78) - mem_r16(fp + 136));
+        hits = mem_r32(e + 84);
+    }
+    if (hits & 0x7FC0u) {
+        mem_w32(e + 84, hits & 0xFFFF803Fu);
+        ev |= 2u;
+        mem_w16(e + 78, mem_r16(e + 78) - mem_r16(fp + 138));
+    }
+    const s32 hp = mem_r16s(P() + 76);
+    if (hp >= 8) {
+        if (hp < 1536) ev |= 8u;
+    } else {
+        ev |= 0x10u;
+    }
+    mem_w32(CS() + 36, ev);
+}
+
 /* 80072178 */
 void player_post(u32 mask)
 {
@@ -1040,27 +1066,7 @@ void player_post(u32 mask)
     GUEST_FRAME(f, 40);
     const u32 e = slot(0);
     const u32 fp = mem_r32(CS());
-    if (mask & 1u) {
-        u32 hits = mem_r32(e + 84), ev = 0;
-        if (hits & 0x3Fu) {
-            mem_w32(e + 84, hits & 0xFFFFFFC0u);
-            ev = 1;
-            mem_w16(e + 78, mem_r16(e + 78) - mem_r16(fp + 136));
-            hits = mem_r32(e + 84);
-        }
-        if (hits & 0x7FC0u) {
-            mem_w32(e + 84, hits & 0xFFFF803Fu);
-            ev |= 2u;
-            mem_w16(e + 78, mem_r16(e + 78) - mem_r16(fp + 138));
-        }
-        const s32 hp = mem_r16s(P() + 76);
-        if (hp >= 8) {
-            if (hp < 1536) ev |= 8u;
-        } else {
-            ev |= 0x10u;
-        }
-        mem_w32(CS() + 36, ev);
-    }
+    if (mask & 1u) player_damage(e, fp);
     player_motion(e, mask);
     if (!(mem_r32(P()) & 0x7000u)) {
         if (mem_r32(CS() + 36) & 1u) {
@@ -1825,7 +1831,7 @@ void sim_step1(void)
         mem_w32(a + 0x34, ok ? 1u : 0u);
         mem_w32(a + 0x18, mem_r32(rs + 0x20));
     }
-    if (mem_r16s(e + 0x4E) <= 0 && !(mem_r32(P()) & 0x7000u)) {
+    if (mem_r16s(e + 0x4E) <= 0 && !(mem_r32(P()) & 0x7000u) && !versus_falls()) {
         const u32 sc = mem_r32(G_SCENE);
         mem_w16(sc + 0x958, mem_r16(sc + 0x958) + 1u);
         player_out();

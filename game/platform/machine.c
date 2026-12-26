@@ -96,6 +96,7 @@ void psx_pad_set_act(u32 port, u32 data, u32 len) { s_act[(port & 0x10) != 0].da
 void psx_pad_actuators(int port, u8 *small, u8 *big)
 {
     *small = *big = 0;
+    if (port & 1) { extern u8 g_pad_two[2] __attribute__((weak)); if (&g_pad_two) { *small = g_pad_two[0]; *big = g_pad_two[1]; } return; }     /* (the second player's: logic/seat.c) */
     const u32 data = s_act[port & 1].data, len = s_act[port & 1].len;
     if (!g_psx.pad_com || data < 0x80000000u || data >= 0x80200000u) return;
     if (len > 0) *small = mem_r8(data);

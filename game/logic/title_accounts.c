@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "logic/duo.h"
 #include "logic/screen_draw.h"
 
 #define K_DISPLAY (0x800BCE48u)
@@ -41,8 +42,9 @@ u32 t1_phase3(void)
         t1_screens_frame(mem_r32(scene() + 8) + 4);
     }
     
-    jailbreak_draw();
+    jailbreak_draw(); duo_draw();
     t1_text_frame(mem_r32(mem_r32(K_SCREENS) + 0x10) + 4);
+    duo_box();
     t1_prim_origin(0x32, 0x12C);
     t1_prim_rgb(0x40, 0x40, 0x40);
     if (mem_r32(mem_r32(K_STATE) + 0x18)) t1_card_poll();
@@ -104,7 +106,7 @@ void t1_title_init(void)
     mem_w32(d, flags | 8u);
     mem_w8(mem_r32(K_DISPLAY) + 0x11, 0xE4);
     mem_w8(mem_r32(K_DISPLAY) + 0x12, 0xDE);
-    jailbreak_page();
+    jailbreak_page(); duo_page();
     t1_ranks(mem_r32(K_STATE) + 0x94);
     for (u32 i = 0; i < 52; ++i) t1_flag(i + 1, mem_r8(mem_r32(K_STATE) + i + 0x94));
 }

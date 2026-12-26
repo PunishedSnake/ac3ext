@@ -68,7 +68,8 @@ bool special_chosen(void) { return s_on && special_aboard(); }
 /* the weapon the fire button has, 1..12; ground: for a target that is no aircraft */
 u32 special_weapon(bool ground)
 {
-    if (!g_seat && tls_aboard() && !tls_charges()) return MISSILE;             /* (spent: what every aircraft has) */
+    if (g_seat) return only() ? only() : MISSILE;       /* (his other weapon leaves as a wingman's does: seat.c) */
+    if (tls_aboard() && !tls_charges()) return MISSILE;             /* (spent: what every aircraft has) */
     if (special_aboard()) return s_on ? kind() : MISSILE;
     return mem_r8(mem_r32(G_SCENE) + (ground ? 939 : 938));
 }
@@ -82,6 +83,7 @@ void special_reset(void)
 /* SELECT, from the pad (main_loop.c): once a press */
 void special_button(bool down)
 {
+    if (g_seat) return;                 /* (the second player's: seat.c) */
     if (down && !s_button && !(mem_r32(mem_r32(G_SCENE)) & 0x20000000u)) {
         s_on = !s_on;
         s_shown = 45;
@@ -90,12 +92,32 @@ void special_button(bool down)
     s_button = down;
 }
 
+/* the second player's: the name and how many, in one line */
+static u32 his_draw(void)
+{
+    enum { RIGHT = 316, LINE = 153 };
+    u32 left;
+    bool bright;
+    const char *const name = seat_special(&left, &bright);
+    if (!name) return 0;
+    char line[24];
+    snprintf(line, sizeof line, strcmp(name, "MISSILE") ? "%s %u" : "%s", name, (unsigned)left);
+    const u32 rgb = hud_rgb_at(HUD_COLOR), world = mem_r32(G_WORLD);
+    u32 step(char c) { return c == '.' ? 4 : 8; }
+    u32 x = RIGHT;
+    for (u32 n = 0; line[n]; ++n) x -= step(line[n]);
+    for (u32 n = 0; line[n]; x += step(line[n++]))
+        mem_w32(world + 20, text_chars(mem_r32(world + 16), mem_r32(world + 20), x, LINE, bright ? rgb & 0xFFFFFFu : (rgb >> 1) & 0x7F7F7Fu, (const char[2]){ line[n], 0 }));
+    return 1;
+}
+
 /* What is chosen, by the name on its card in the hangar, in the free strip
  * between the altitude and the panel with the count (the lock's and the
  * target's marks do not come there): one line or two, at the panel's right end.
  * Rockets and the last two have no card. Returns the lines it took. */
 u32 special_draw(void)
 {
+    if (g_seat) return his_draw();
     const bool tls = tls_aboard();
     if (!fitted() && !tls) return 0;
     static const char *const k_name[KINDS][2] = {
