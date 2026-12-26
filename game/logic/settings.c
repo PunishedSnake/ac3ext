@@ -109,6 +109,7 @@ __attribute__((weak)) int platform_settings_save(void) { return 0; }
 /* (game_options.c: the game's own options in the same file; not in the host tests of the renderer) */
 __attribute__((weak)) int game_options_parse_line(const char *line) { (void)line; return 0; }
 __attribute__((weak)) int game_options_format(char *buf, int size) { (void)buf; (void)size; return 0; }
+__attribute__((weak)) int g_pad_port;
 __attribute__((weak)) u32 platform_button_pressure(u32 ps1_bit) { (void)ps1_bit; return 255; }
 __attribute__((weak)) const char *platform_language_name(int i) { return i == 0 ? "JAPANESE" : NULL; }
 

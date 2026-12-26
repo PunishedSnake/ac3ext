@@ -5,6 +5,7 @@
 #include "logic/draw.h"
 #include "logic/tile_sets.h"
 #include "logic/map_editor.h"
+#include "logic/seat.h"
 #include "logic/split.h"
 #include "ac3/zone.h"
 
@@ -231,11 +232,16 @@ void draw_passes(void)
     g_view_squeeze = g_half ? (g_widescreen ? 0xC000 : 0x10000) : !g_widescreen || hud_sq == 0xC000 ? 0x10000 :
                       hud_sq == 0x10000 ? 0xC000 : (s32)(0xC0000000u / (u32)hud_sq);
     if (size != 0x10000) geom.h = (s32)(((s64)hud_h << 16) / size);      /* (and so with its size: farther from the middle first) */
-    if (g_half != HALF_LOWER) {         /* (the second player has none yet) */
+    const bool his = g_half == HALF_LOWER;              /* (the second player's: no messages, no faces) */
+    if (!his || seat_taken()) {
+        seat_turn(his);
         { ZONE(Z_HUD); hud_update(); }
-        { ZONE(Z_MESSAGES); messages_pass(); }
-        { ZONE(Z_FACE); face_pass(); }
+        if (!his) {
+            { ZONE(Z_MESSAGES); messages_pass(); }
+            { ZONE(Z_FACE); face_pass(); }
+        }
         if (!(mem_r32(mem_r32(G_WORLD)) & 1u)) { ZONE(Z_COCKPIT); hud_cockpit(); }
+        seat_turn(0);
     }
     if (size != 0x10000) geom.h = hud_h;
     g_view_squeeze = saved_squeeze;

@@ -4,6 +4,7 @@
  */
 #include "logic/port.h"
 #include "logic/dogfight.h"
+#include "logic/seat.h"
 
 #define K_ALERT_FLAG (0x800C6ECCu)
 
@@ -85,7 +86,9 @@ void sim_step3(void)
     
     GUEST_FRAME(f, 24);
     ai_flags_update();
+    seat_before_ai();
     ai_update();
+    seat_after_ai();
     ai_move();
 }
 

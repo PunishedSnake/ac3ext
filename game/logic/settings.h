@@ -137,6 +137,7 @@ int platform_settings_save(void);
 const char *platform_language_name(int i);
 /* How hard a PS1-order button (one PAD_* bit) is pressed, 0-255 (weak: 255 when held). */
 u32 platform_button_pressure(u32 ps1_bit);
+extern int g_pad_port;                  /* whose it is: 0, 1 */
 
 /* the stick response curve of SET_STICK k (1..3): output 0..4096 for an
  * input 0..4096 past the dead zone (main_loop.c; the menu draws it) */

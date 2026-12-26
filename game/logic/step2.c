@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "logic/seat.h"
 
 #define K_VOICES (0x800C5830u)
 
@@ -706,7 +707,7 @@ void links_propagate(void)
 /* 800464B0 */
 u32 pair_drop_target(u32 i)
 {
-    
+    if (g_seat) return 255;             /* (who hunts whom is the AI's: it has a pair for that aircraft) */
     if (i == 255) return 255;
     const u32 e = K_PAIRS + 4 * i;
     const u32 t = mem_r8(e + 1);

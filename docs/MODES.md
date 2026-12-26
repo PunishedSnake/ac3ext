@@ -12,7 +12,7 @@ docs/INTER_CORPORATE_WAR.md), as has the Mission Builder.
 | Dolby Pro Logic II | the original has it (below) |
 | Time trial | planned, small |
 | Arcade | planned, on top of it |
-| Split-screen | planned, large |
+| Split-screen | two views and a second player who flies and fights, hidden (`split_screen=1`); missions and VERSUS to come (below) |
 
 ## Time trial and arcade
 
@@ -58,40 +58,86 @@ halves what EDGE SMOOTHING costs. What is new is the work that depends on the
 camera and is done once a tick today: which tiles are near (`terrain_outline`),
 the far land's rings, the sort of the effects.
 
-**Two players in the game.** It was laid out for them: slots 0 and 1 are both
-made like a player's (88 bytes, `mission_init.c`), and slot 1 is never flown.
-What there is one of, and must be two:
+**What there is.** `split_screen=1` in AC3EXT.CFG (on no page yet) shows two
+views, and START on the second pad in flight takes over the first wingman's
+aircraft: he flies it with the player's own flight model, has a HUD, a radar and
+a target of his own, guns and missiles. START again gives it back to the AI. If
+he crashes or is shot down, the lower half goes to the next wingman, whom START
+takes over. A mission without wingmen has one view. Seen in PCSX2 with a scripted
+second pad (a line of TESTPAD.TXT that begins with `2:`); never on a console, and
+never with two people.
 
-| | Where |
+**The picture** (`split.c`). The passes that draw a flight run twice a tick, for
+two cameras and half of the lines each.
+
+- The game keeps two of everything it draws with, by the number of the picture
+  it builds. The halves take turns with those, but both go into the same picture
+  in video memory: `picture_buffer()` says which, no longer `G_SCENE + 4`.
+- The lower half goes out where the picture between two ticks would, a field
+  before the tick's own (`picture_between`). The upper half is the tick's own
+  picture. Both are shown when the next lower half begins.
+- What the lower half's passes change in the game's memory is put back
+  (`smooth_keep`, `smooth_back`), as for 60 pictures a second.
+- The HUD keeps its layout for a whole picture and is drawn at half its size
+  about the picture's upper or lower line, so it lies in its half
+  (`display_hud_hint`'s last argument).
+
+Cost in PCSX2, Mission 1 over the city, for a tick of two fields (33.4 ms): two
+views 14 to 16 ms to build and 13 to 18 ms to send, one view at 60 pictures a
+second 14 and 17 to 21. The second player's HUD and turns add 1 to 1.5 ms. **Two
+views at 30 cost what one costs at 60**: a console that holds 60 should hold them,
+and where 60 loses a field now and then (the densest part of the city, 35 to 37 ms
+a tick) they do too. Sent at once after each other, without waiting for the field,
+they took 34 to 42 ms.
+
+**The second player** (`seat.c`). The game was laid out for two (slots 0 and 1
+are both made like a player's), but it has one of everything else that is his,
+and calls slot 0 "the player" in some 85 places. A second struct and a pointer to
+the one whose turn it is would have meant touching all of them. Instead his
+things are *put where the first's are* when it is his turn (`seat_turn`), and slot
+0 is his aircraft; the same code runs, and then everything goes back:
+
+| Exchanged | Where it is |
 | --- | --- |
-| the pad's state and the layout | `input_map` (main_loop.c) |
-| the flight model's inputs, High-G, autopilot | flight.c, player.c |
-| the store, the special weapon, the reload | player_weapons.c, special_weapons.c |
-| the seeker, the target, the lock | targeting.c, hud.c |
-| the view, the missile camera, the listener of the sounds | camera.c, missile_cam.c, step2.c |
-| the HUD, warnings, radar, gauges | exe_b/, gauges.c |
-| "the player" in the AI, the hits and the scripts | slot 0 by name in some 85 places in 30 files |
+| the stick, the controls as flown, the surfaces, the flight, the weapons, the approach | six blocks behind the pointers 800BD088 to 800BD0A0, 268 bytes |
+| the pad as the layout maps it | the scene, +288 |
+| his target, the seeker, the radar's range, the HUD's colours, the gunsight's ring | 800C6D68, 800BCEC8, 800BCF98, 800C79C8, 800BD070 |
+| how far everything is from him | `G_RELATION`'s records, 40 bytes for each of 62 slots |
+| High-G, the radar's zoom button | seven variables of the port |
+| his aircraft and the first player's | the slots' two pointers, and the numbers in the two records and in the camera |
 
-The way: a struct of all that, one for each player, and a pointer to the one
-whose turn it is; the same code runs twice. That can be done without changing
-the picture of one player, and `flight_compare.py` proves it step by step.
+Some 3 KB each way. His turns: the pad (`seat_pad`), after the AI's step
+(`seat_after_ai`: the AI thinks for his aircraft but does not move it), before the
+first player's distances are worked out (`seat_relations`), his camera, his HUD.
+With one player none of it runs: `flight_compare.py`, 25,200 pictures the same.
 
-- **Two in a mission, or the campaign**: the second is a wingman with a pilot.
-  Enemies pick the nearer one; a script's "the player" is the first; both down
-  is the end. Choices of the story are the first player's.
-- **VERSUS**: first to so many kills (3, 5, 10, 20) or time (3, 5, 10 minutes,
-  none); any map; any song (Free Flight's list and its preview); aircraft free
-  or the same for both; special weapons on or off; a handicap in hit points;
-  the AI's aircraft as a third side, or none. Free Flight is the mission it is
-  built on.
+What he fires has his own slot's number (`seat_shooter`), so it counts as the
+wingman's and does not hit himself.
 
-Order: the struct, with one player; the second camera on the lower half, same
-player; the second pad and slot 1 flying; the second HUD; versus; missions; the
-campaign.
+**Not yet his**: the special weapon of the loadout, TLS, flares, the missile
+camera; the warnings, the shaking and the pad's motors; messages (they stay in
+the upper half). He has the first player's missiles, and his aircraft takes as
+much as the wingman did, which for some in the story is everything.
 
-**Open**: the memory of the GS for two HUDs' textures is the same, but the
-image cache has two views to hold; to be measured when the second camera
-draws.
+**Next**, in this order:
+
+1. The rest of the list above, a name on his aircraft, and what both see when one
+   of them is down.
+2. A page: SPLIT SCREEN with the wingman's aircraft and weapons from the hangar's
+   list (`wing_hangar.c`), which already has every aircraft in the simulator.
+3. **Two in a mission, or the campaign**: enemies pick the nearer one; a script's
+   "the player" stays the first; both down is the end. Choices of the story are
+   the first player's.
+4. **VERSUS**: first to so many kills (3, 5, 10, 20) or time (3, 5, 10 minutes,
+   none); any map; any song (Free Flight's list and its preview); aircraft free or
+   the same for both; special weapons on or off; a handicap in hit points; the
+   AI's aircraft as a third side, or none. Free Flight is the mission it is built
+   on. What it needs from the code: the first player as a target of the second's
+   (his slot number inside a turn is the other's), hits from a slot of the same
+   side, and an end that is no mission's.
+
+**Open**: the image cache has two views to hold; the clouds of two views are 1.9
+ms in place of 0.6; both only measured in PCSX2.
 
 ## Mission preload
 

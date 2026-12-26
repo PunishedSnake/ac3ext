@@ -5,6 +5,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "logic/seat.h"
 
 #define K_DISP_GLOBALS (0x800BCE48u)
 
@@ -254,6 +255,9 @@ void pad_parse(u32 buf, u32 rec)
         return;
     }
 }
+
+/* the state pad_poll keeps of a pad: 0 to 3 at the first port, 4 to 7 at the second */
+u32 pad_state(u32 k) { return mem_r32(mem_r32(K_PAD_BASE) + 0x44u + 16u * k + 4u); }
 
 /* 80026E84 */
 void pad_poll(void)
@@ -543,7 +547,7 @@ void input_map(u32 pad, u32 in, u32 cfg)
     if (status & 1u) mem_w16(in + 54, mem_r16(in + 54) | 2u);
     else if (status & 2u) mem_w16(in + 54, mem_r16(in + 54) | 8u);
     else if (status & 8u) mem_w16(in + 54, mem_r16(in + 54) | 1u);
-    if (g_setting[SET_CONTROLS] && type == 0x73) buttons = flares_buttons(buttons);
+    if (g_setting[SET_CONTROLS] && type == 0x73 && !g_seat) buttons = flares_buttons(buttons);
     for (u32 i = 0; i < 32; ++i) {
         const s32 mask = s16v(mem_r16(table + 2 * i));
         if (mask && (((s32)(buttons)) & mask)) bits |= 1u << i;
@@ -586,9 +590,9 @@ void input_map(u32 pad, u32 in, u32 cfg)
         if (buttons & CIRCLE) bits |= FIRE;
         if (buttons & TRIANGLE) bits |= TARGET;
         if (buttons & R3) bits |= VIEW;            /* (the view, at once) */
-        static u8 s_back;                           /* (the view jumps there: not for a touch) */
-        s_back = buttons & L3 ? AC3_MIN(s_back + 1, 9) : 0;
-        if (s_back > 2) bits |= BACK;
+        static u8 s_back[2];                        /* (the view jumps there: not for a touch) */
+        s_back[g_seat] = buttons & L3 ? AC3_MIN(s_back[g_seat] + 1, 9) : 0;
+        if (s_back[g_seat] > 2) bits |= BACK;
         u32 pr(u32 b) { return (buttons & b) ? platform_button_pressure(b) : 0u; }
         const s32 l1 = (s32)pr(L1), r1 = (s32)pr(R1), l2 = (s32)pr(L2), r2 = (s32)pr(R2), sq = (s32)pr(SQ);
         mem_w32(in + 24, mem_r32(in + 24) | 8u | 4u);

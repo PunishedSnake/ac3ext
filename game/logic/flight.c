@@ -6,6 +6,7 @@
 #include "logic/settings.h"
 #include "logic/flight_assist.h"
 #include "logic/free_flight.h"
+#include "logic/seat.h"
 #define K_CTL_STICK (0x800BD088u)
 
 #define K_CTL (0x800BD08Cu)
@@ -269,7 +270,7 @@ void controls_launch(u32 e, u32 st, u32 stick, u32 ctl, u32 surf)
 s32 g_highg_gain_p = 4096, g_highg_strain;
 int g_highg_on, g_highg_stall;
 
-static unsigned s_highg_ticks;
+unsigned g_highg_ticks;
 static s32 highg_gain(void)
 {
     static const u8 k_hundredths[FF_AIRCRAFT_LAST + 1] = {          /* over 1.00; 0: 36 */
@@ -284,17 +285,17 @@ static s32 highg_gain(void)
 
 void highg_reset(void)
 {
-    s_highg_ticks = 0;
+    g_highg_ticks = 0;
     g_highg_on = g_highg_stall = g_highg_strain = 0;
     g_highg_gain_p = 4096;
 }
 
 static void highg_update(s32 pull)
 {
-    const int gain = highg_step(&s_highg_ticks, g_setting[SET_HIGH_G], g_highg_request, pull, g_highg_stall, highg_gain());
+    const int gain = highg_step(&g_highg_ticks, g_setting[SET_HIGH_G], g_highg_request, pull, g_highg_stall, highg_gain());
     g_highg_on = gain != 0;
     g_highg_gain_p = gain ? gain : 4096;
-    g_highg_strain = g_highg_on ? (s32)AC3_MIN(s_highg_ticks * 128u, 4096u) : 0;      /* (the motors: a second to their full) */
+    g_highg_strain = g_highg_on ? (s32)AC3_MIN(g_highg_ticks * 128u, 4096u) : 0;      /* (the motors: a second to their full) */
 }
 
 /* 80072938 */
@@ -304,7 +305,7 @@ void player_controls(u32 e, u32 fp)
     GUEST_FRAME(f, 40);
     const u32 pad = mem_r32(G_SCENE) + 288;
     /* (the autopilot; also while the picture is the missile's, without its sign and sound) */
-    if (mem_r32s(pad + 8) < 0 || g_missile_cam) {
+    if (mem_r32s(pad + 8) < 0 || (g_missile_cam && !g_seat)) {
         highg_update(0);
         controls_level(e, mem_r32(K_CTL_STICK), mem_r32(K_CTL), mem_r32(K_CTL_SURF), 0);
         return;

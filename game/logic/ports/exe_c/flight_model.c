@@ -4,6 +4,7 @@
  */
 #include "logic/port.h"
 #include "logic/flight_assist.h"
+#include "logic/seat.h"
 
 static s32 q12(s32 x)
 { return x / 4096; }
@@ -318,5 +319,5 @@ void flight_model(u32 e, u32 ctl, u32 fp, u32 st)
     mem_w16(e + 0x34, mem_r16(FRAME_AT(f, 0x24)));
     attitude_integrate(e + 0x18, e + 0x30);
     player_view_angles(e, st);
-    hud_alert_speed(0x1000 - authority);
+    if (!g_seat) hud_alert_speed(0x1000 - authority);
 }

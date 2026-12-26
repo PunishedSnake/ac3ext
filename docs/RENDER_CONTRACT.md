@@ -95,6 +95,16 @@ as GREATER, not GREATER OR EQUAL (`ztest_bits`): of two surfaces at one depth
 the first drawn stays. Who draws the same surfaces over themselves again adds
 one to every depth (`gsb_set_world_z(2)`).
 
+**The picture that is drawn into** is `picture_buffer()`: line 0 or line 256 of
+the PS1's video memory. It is not the number of the buffer the game builds its
+lists in (`G_SCENE + 4`): with two views a tick both halves go into one picture,
+each from a buffer of its own (`split.c`). A draw area or offset that is worked
+out by hand takes the first; an ordering table or a packet arena the second.
+The drawing environment's own area is a half's while `g_half` is set. The HUD's
+draw area is all of the picture even then: it is made smaller afterwards, about
+the picture's upper or lower line, and cut where the half ends
+(`gpu_hud_squeeze`, `*part` 2).
+
 **The picture between two ticks** has angles half-way between the two, the
 short way round (`smooth.c`): an angle at the seam, +180 and -180 degrees of
 the same attitude, once gave an average of 0, and an aircraft seen from

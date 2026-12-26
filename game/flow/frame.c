@@ -24,6 +24,7 @@
 #include "flow/phase.h"
 #include "flow/scene.h"
 #include "logic/port.h"   /* the translated game logic */
+#include "logic/seat.h"
 #include "logic/split.h"
 
 #define MAIN_FRAME_SIZE  0x18u
@@ -185,6 +186,7 @@ u32 frame_begin(void)
     {
         const u32 sc = scene();
         input_map(sc + SCENE_PAD_RAW, sc + SCENE_PAD_INPUT, sc + SCENE_PAD_CONFIG);
+        seat_pad();
     }
     sound_driver();
     g_ac3.sp -= MAIN_FRAME_SIZE;     /* main()'s frame, open while the phase runs */

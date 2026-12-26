@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/planes.h"
+#include "logic/seat.h"
 #include "logic/tls.h"
 #include "logic/port.h"
 #include "logic/vapour.h"
@@ -591,11 +592,10 @@ u32 player_def(s32 model)
 }
 
 /* 8006CE70 */
-void player_setup(u32 e)
+void player_state(u32 e)
 {
     
     GUEST_FRAME(f, 0x20);
-    player_blocks_alloc();
     const s32 model = mem_r16s(e + 72);
     const u32 p = slot(0);
     const u32 def = player_def(model);
@@ -646,6 +646,11 @@ void player_setup(u32 e)
     mem_w16(cs3 + 50, 0);
     mem_w16(cs3 + 52, 0);
     mem_w32(cs3 + 56, 0);
+}
+void player_setup(u32 e)
+{
+    player_blocks_alloc();
+    player_state(e);
     alert_levels_reset();
 }
 
@@ -654,7 +659,7 @@ void player_start(void)
 {
     
     GUEST_FRAME(f, 0x30);
-    special_reset(); wing_reset(); enemies_reset(); tls_fit();
+    seat_reset(); special_reset(); wing_reset(); enemies_reset(); tls_fit();
     flares_fit(); vapour_reset();
     const u32 src = mem_r32(mem_r32(G_SLOT_RECORDS) + 12);
     const u32 a = FRAME_AT(f, 0x10);

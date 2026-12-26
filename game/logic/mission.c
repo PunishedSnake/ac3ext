@@ -3,6 +3,8 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/draw.h"
+#include "logic/seat.h"
+#include "logic/split.h"
 
 #define K_SAVED_HP (0x800BD018u)
 
@@ -1002,6 +1004,7 @@ u32 msn_vm_exec(u32 pc)
 /* 8002939C */
 u32 hud_alert_take(u32 priority)
 {
+    if (g_seat) return 0;               /* (the pad's motors and the shaking are the first player's) */
     
     u32 a = mem_r32(0x800BCBA4u);
     u32 pri = a + 1;
@@ -1028,7 +1031,7 @@ void hud_alert_damage(void)
 /* 8006CB44 */
 void rumble_add(u32 kind)
 {
-    
+    if (g_seat) return;
     const u32 w = mem_r32(G_WORLD);
     if (!(mem_r32(mem_r32(w + 40) + 80) & 3u)) return;
     const u32 k = mem_r32(mem_r32(G_SCENE) + 40) & 7u;
@@ -1067,7 +1070,7 @@ u32 fade_overlay(u32 ot, u32 packet, s32 level)
     s32 fade;
     if (level < 0x800) fade = 0x1000 - (rsin(level >> 1) >> 1);
     else fade = rsin(level >> 1) >> 1;
-    const u32 semi = mem_r32(mem_r32(G_SCENE) + 4) == 0 ? 0x100u : 0u;
+    const u32 semi = picture_buffer() == 0 ? 0x100u : 0u;
     const u32 run = gr_pos();
     dr_state(0xE6000001u);
     dr_state(0xE1000340u);

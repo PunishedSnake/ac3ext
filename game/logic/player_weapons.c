@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "logic/seat.h"
 #include "logic/tls.h"
 
 #define K_PLAYER_WEAPONS (0x800BD098u)
@@ -20,7 +21,7 @@ static u32 CS(void)
 /* 80090110 */
 void gun_flash(u32 code)
 {
-    
+    if (g_seat) return;                 /* (it is the first player's cockpit that it lights) */
     GUEST_FRAME(f, 24);
     const u32 fx = mem_r32(K_FX);
     mem_w32(fx + 14668, code);
@@ -55,7 +56,7 @@ void gun_fire(u32 gun)
     mem_w16(K_GUN_MUZZLE + 0x10, mem_r16(e + 0x18));
     mem_w16(K_GUN_MUZZLE + 0x12, mem_r16(e + 0x1A));
     mem_w16(K_GUN_MUZZLE + 0x14, mem_r16(e + 0x1C));
-    bullet_request(mem_r32(e), K_GUN_MUZZLE, e + 0x38, gun);
+    bullet_request(seat_shooter(e), K_GUN_MUZZLE, e + 0x38, gun);
 }
 
 void gun_simple(u32 fn, u32 gun, u32 snd, u32 cue, u32 flash, u32 refire)
@@ -289,7 +290,7 @@ void fire_missile(u32 fn, u32 racks, u32 reload, u32 snd, u32 cue, u32 frame, u3
     hud_alert_launch(cue);
     const u32 mount = FRAME_AT(f, mount_at);
     missile_mount(e, mount);
-    const u32 owner = mem_r32(e), vel = e + 0x38, target = mem_r32(CS() + 24);
+    const u32 owner = seat_shooter(e), vel = e + 0x38, target = mem_r32(CS() + 24);
     switch (which) {
     case 0: spawn_weapon(owner, mount, vel, ((s32)(target)), 65794); break;
     case 1: launch_sam_12(owner, mount, vel, target); break;
@@ -326,7 +327,7 @@ bool player_special(u32 fn, u32 racks)
         const u32 e = slot(0);
         sound_play(25);
         hud_alert_launch(7);
-        launch_68F34(mem_r32(e), e + 8, e + 0x38, mem_r32(CS() + 24));
+        launch_68F34(seat_shooter(e), e + 8, e + 0x38, mem_r32(CS() + 24));
         const u32 t = slot(mem_r32(CS() + 24) & 0x3Fu);
         laser_beam(t + 8, t + 56);
         return true;
@@ -340,7 +341,7 @@ bool player_special(u32 fn, u32 racks)
         mem_w32(CS() + 28, mem_r32(CS() + 28) - 1);
         const u32 e = slot(0);
         sound_play(88);
-        launch_68FA8(mem_r32(e), e + 8, e + 0x38, mem_r32(CS() + 24));
+        launch_68FA8(seat_shooter(e), e + 8, e + 0x38, mem_r32(CS() + 24));
         return true;
     }
     default: return false;
@@ -352,7 +353,7 @@ void fire_special(u32 k, u32 racks)
 {
     
     GUEST_FRAME(f, 24);
-    if (k == TLS_KIND && tls_aboard()) { tls_fire(); return; }
+    if (k == TLS_KIND && !g_seat && tls_aboard()) { tls_fire(); return; }
     const u32 fn = mem_r32(0x800B3B60u + 4 * k);
     if (fn && !player_special(fn, racks)) call_by_address(fn, "player special weapon", racks, 0, 0, 0);
 }

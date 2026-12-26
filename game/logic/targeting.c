@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "logic/seat.h"
 
 #define K_TARGET (0x800C6D6Eu)
 
@@ -117,7 +118,7 @@ u32 target_search(u32 current, u32 prev, u32 need_new)
 /* 800463B8 */
 u32 pair_add(u32 who, u32 whom)
 {
-    
+    if (g_seat) return whom;
     GUEST_FRAME(f, 32);
     if (whom == 255) return whom;
     if (!whom && mem_r8(K_PAIRS + 1) == who) return 255;

@@ -15,20 +15,21 @@
  * field's time to be drawn, and the picture is shown when the next one begins,
  * with both in it: 30 a second.
  *
- * For now the lower half looks over the shoulder of the first wingman: it has a
- * view, but no player, no HUD, no pad. SPLIT SCREEN is on no page.
+ * The lower half is the second player's (seat.c); until he joins it looks out of
+ * the first wingman's cockpit. SPLIT SCREEN is on no page yet.
  */
 #include "logic/split.h"
 #include "logic/draw.h"
+#include "logic/seat.h"
 #include "logic/settings.h"
 
 #define K_DISPLAY_BUFFERS 0x800BCE58u   /* two of 4116 bytes; first word: the drawing environment */
-enum { VIEW_BYTES = 0x180, V_WIDE = 32, V_HIGH = 34, E_Y = 2, E_HIGH = 6, E_OFF_Y = 10, PAD_VIEW = 0x4000 };
+enum { VIEW_BYTES = 0x180, V_WIDE = 32, V_HIGH = 34, V_LOOKS_AT = 188, E_Y = 2, E_HIGH = 6, E_OFF_Y = 10, PAD_VIEW = 0x4000 };
 
 int g_half;
 static bool s_on;                       /* the last tick had two halves */
 static u32 s_buffer;                    /* the picture they went into */
-static struct { u32 world, who; u8 view[VIEW_BYTES]; } s_second;
+static struct { u32 world, who; bool his; u8 view[VIEW_BYTES]; } s_second;
 static struct { u32 env; u16 y, high, off_y; } s_was;
 static struct { u32 view; u16 high; } s_view;
 
@@ -50,17 +51,10 @@ static void env_half(int half)
     mem_w16(e + E_Y, s_was.y + down); mem_w16(e + E_OFF_Y, s_was.off_y + down); mem_w16(e + E_HIGH, HALF_LINES);
 }
 
-/* whose view the lower half has: the first wingman who flies; 0: nobody */
-static u32 second(void)
-{
-    for (u32 i = 2; i < 32; ++i) if ((mem_r32(slot(i)) & 0x14040u) == 0x14040u && mem_r16s(slot(i) + 78) > 0) return i;
-    return 0;
-}
-
 bool split_begin(u32 fn)
 {
     const u32 world = mem_r32(G_WORLD), first = world ? mem_r32(world + 40) : 0;
-    const u32 who = g_setting[SET_SPLIT_SCREEN] && fn == 0x80033EF0u && first ? second() : 0;
+    const u32 who = g_setting[SET_SPLIT_SCREEN] && fn == 0x80033EF0u && first ? seat_slot() : 0;
     if (!who || !smooth_keep()) { s_on = false; return false; }
     s_buffer = s_on ? s_buffer ^ 1u : mem_r32(mem_r32(G_SCENE) + 4);    /* (the one that is not shown now) */
     s_on = true;
@@ -71,19 +65,24 @@ bool split_begin(u32 fn)
         GUEST_FRAME(f, VIEW_BYTES + 0x20);
         const u32 v = FRAME_AT(f, 0x10);
         u8 *const at = mem_ptr(v, VIEW_BYTES);
-        mem_w32(scene + 300, mem_r32(scene + 300) & ~(u32)PAD_VIEW);      /* (the button that changes the view is the first player's) */
-        if (s_second.world != world || s_second.who != who) {
+        const bool his = seat_taken();
+        if (!his) mem_w32(scene + 300, mem_r32(scene + 300) & ~(u32)PAD_VIEW);      /* (the button that changes the view is the first player's) */
+        if (s_second.world != world || s_second.who != who || s_second.his != his) {
             memcpy(at, mem_ptr(first, VIEW_BYTES), VIEW_BYTES);
-            view_set(v, 1, slot(who));
-            s_second.world = world; s_second.who = who;
+            view_set(v, his ? 2 : 1, slot(who));
+            s_second.world = world; s_second.who = who; s_second.his = his;
         } else memcpy(at, s_second.view, VIEW_BYTES);
-        mem_w32(world + 40, v);
+        mem_w32(world + 40, v);         /* (before the turn: whom the camera follows is turned with it) */
+        if (his) { seat_turn(1); mem_w32(v + V_LOOKS_AT, (u32)seat_shown()); }
         if (!(mem_r32(scene) & 0x20000000u)) view_update(v);
+        seat_turn(0);
         memcpy(s_second.view, at, VIEW_BYTES);
         mem_w16(v + V_HIGH, HALF_LINES);
         view_matrices(v, world + 44, world + 76);
         env_half(HALF_LOWER);
+        g_smooth_now = 1;               /* (no sounds, and nothing that counts ticks) */
         draw_passes();
+        g_smooth_now = 0;
     }
     env_half(HALF_NONE);
     mem_w32(world + 40, first);

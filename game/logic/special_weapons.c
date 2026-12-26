@@ -24,6 +24,7 @@
  * missiles, and nothing for SELECT to change.
  */
 #include "logic/port.h"
+#include "logic/seat.h"
 #include "logic/settings.h"
 #include "logic/hud_draw.h"
 #include "logic/tls.h"
@@ -61,13 +62,13 @@ void special_fit(void)
     if (k) { mem_w8(scene + 938, k); mem_w8(scene + 939, k); }
 }
 /* there is something to change to */
-bool special_aboard(void) { return fitted() && !only(); }
+bool special_aboard(void) { return !g_seat && fitted() && !only(); }
 bool special_chosen(void) { return s_on && special_aboard(); }
 
 /* the weapon the fire button has, 1..12; ground: for a target that is no aircraft */
 u32 special_weapon(bool ground)
 {
-    if (tls_aboard() && !tls_charges()) return MISSILE;             /* (spent: what every aircraft has) */
+    if (!g_seat && tls_aboard() && !tls_charges()) return MISSILE;             /* (spent: what every aircraft has) */
     if (special_aboard()) return s_on ? kind() : MISSILE;
     return mem_r8(mem_r32(G_SCENE) + (ground ? 939 : 938));
 }

@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "logic/seat.h"
 
 u32 slot(u32 i)
 { return mem_r32(mem_r32(G_SLOTS) + 4 * i); }
@@ -244,7 +245,9 @@ void sim_step5(void)
 {
     
     entity_links_update();
+    seat_relations();
     relations_update();
+    seat_relations_done();
     const u32 world = mem_r32(G_WORLD);
     if (mem_r32(world + 4) & 4u) {
         if (mem_r16(mem_r32(G_SCENE) + 908) != 9 || mem_r32s(world + 8) <= 0) track_record();

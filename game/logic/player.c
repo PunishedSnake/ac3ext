@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "logic/seat.h"
 #include "ac3/tile_model.h"
 #include "logic/settings.h"
 
@@ -934,34 +935,9 @@ s32 special_weapon_override(void)
     return 11;
 }
 
-/* 80072178 */
-void player_post(u32 mask)
+/* 80072178, its middle: his aircraft moves on, and into what it meets */
+void player_motion(u32 e, u32 mask)
 {
-    
-    GUEST_FRAME(f, 40);
-    const u32 e = slot(0);
-    const u32 fp = mem_r32(CS());
-    if (mask & 1u) {
-        u32 hits = mem_r32(e + 84), ev = 0;
-        if (hits & 0x3Fu) {
-            mem_w32(e + 84, hits & 0xFFFFFFC0u);
-            ev = 1;
-            mem_w16(e + 78, mem_r16(e + 78) - mem_r16(fp + 136));
-            hits = mem_r32(e + 84);
-        }
-        if (hits & 0x7FC0u) {
-            mem_w32(e + 84, hits & 0xFFFF803Fu);
-            ev |= 2u;
-            mem_w16(e + 78, mem_r16(e + 78) - mem_r16(fp + 138));
-        }
-        const s32 hp = mem_r16s(P() + 76);
-        if (hp >= 8) {
-            if (hp < 1536) ev |= 8u;
-        } else {
-            ev |= 0x10u;
-        }
-        mem_w32(CS() + 36, ev);
-    }
     if (mask & 4u) player_attitude_update(e, P());
     if (mem_r32(P() + 16) & 0x1000u) {
         mem_w32(P() + 16, mem_r32(P() + 16) & 0xFFFFEFFFu);
@@ -1013,6 +989,79 @@ void player_post(u32 mask)
             }
         }
     }
+}
+
+/* the stick, the surfaces, the flight model: a tick in the air (sim_step1's modes 1 and 4) */
+void player_flies(u32 e)
+{
+    const u32 fp = mem_r32(CS());
+    player_controls(e, fp);
+    scale_by_speed(mem_r32s(P() + 0x48), mem_r32(K_CTL_SURF), 0x8006E874u);
+    if (mem_r32(P() + 0x10) & 0xFu) {
+        const u32 roll = mem_r32(K_CTL) + 8;
+        if (mem_r16s(roll) >= 0x101) mem_w16(roll, 0x100);
+        if (mem_r16s(roll) < -0x100) mem_w16(roll, 0xFF00);
+    }
+    flight_model(e, mem_r32(K_CTL), fp, P());
+}
+
+/* 80072178, its end: the weapon the target asks for, the racks, the triggers */
+void player_arms(u32 mask)
+{
+    const u32 fp = mem_r32(CS());
+    const bool lockable = target_is_lockable();
+    const u32 sc = mem_r32(G_SCENE);
+    s32 gun = mem_r8(sc + 937), special, stock;
+    u32 racks;
+    special = (s32)special_weapon(lockable);
+    stock = mem_r16s(fp + (lockable ? 126 : 124));
+    racks = P() + ((special_aboard() ? special_chosen() : lockable) ? 100 : 88);
+    
+    const s32 ov = special_weapon_override();
+    if (ov >= 0) special = ov;
+    if (mem_r16s(0x800B3B28u + 2u * ((u32)(special))) < stock) stock = mem_r16s(0x800B3B28u + 2u * ((u32)(special)));
+    mem_w32(CS() + 4, ((u32)(stock)));
+    reload_tick();
+    if (mask & 8u) {
+        if (mem_r16(P() + 86)) mem_w16(P() + 86, mem_r16(P() + 86) - 1u);
+        mem_w32(P() + 16, mem_r32(P() + 16) & ~0x2000u);
+        if (mem_r32(mem_r32(G_SCENE) + 296) & 0x800u) fire_gun(((u32)(gun)));
+        mem_w32(P() + 16, mem_r32(P() + 16) & ~0x4000u);
+        if (mem_r32(mem_r32(G_SCENE) + 300) & 0x1000u) fire_special(((u32)(special)), racks);
+    }
+    const u32 free = slot_take(racks, mem_r32s(CS() + 4), 0);
+    mem_w32(CS() + 32, mem_r32(CS() + 4) - free);
+}
+
+/* 80072178 */
+void player_post(u32 mask)
+{
+    
+    GUEST_FRAME(f, 40);
+    const u32 e = slot(0);
+    const u32 fp = mem_r32(CS());
+    if (mask & 1u) {
+        u32 hits = mem_r32(e + 84), ev = 0;
+        if (hits & 0x3Fu) {
+            mem_w32(e + 84, hits & 0xFFFFFFC0u);
+            ev = 1;
+            mem_w16(e + 78, mem_r16(e + 78) - mem_r16(fp + 136));
+            hits = mem_r32(e + 84);
+        }
+        if (hits & 0x7FC0u) {
+            mem_w32(e + 84, hits & 0xFFFF803Fu);
+            ev |= 2u;
+            mem_w16(e + 78, mem_r16(e + 78) - mem_r16(fp + 138));
+        }
+        const s32 hp = mem_r16s(P() + 76);
+        if (hp >= 8) {
+            if (hp < 1536) ev |= 8u;
+        } else {
+            ev |= 0x10u;
+        }
+        mem_w32(CS() + 36, ev);
+    }
+    player_motion(e, mask);
     if (!(mem_r32(P()) & 0x7000u)) {
         if (mem_r32(CS() + 36) & 1u) {
             hud_alert_k3();
@@ -1037,28 +1086,7 @@ void player_post(u32 mask)
         rumble_add(2);
         hud_alert_speed(2048);
     }
-    const bool lockable = target_is_lockable();
-    const u32 sc = mem_r32(G_SCENE);
-    s32 gun = mem_r8(sc + 937), special, stock;
-    u32 racks;
-    special = (s32)special_weapon(lockable);
-    stock = mem_r16s(fp + (lockable ? 126 : 124));
-    racks = P() + ((special_aboard() ? special_chosen() : lockable) ? 100 : 88);
-    
-    const s32 ov = special_weapon_override();
-    if (ov >= 0) special = ov;
-    if (mem_r16s(0x800B3B28u + 2u * ((u32)(special))) < stock) stock = mem_r16s(0x800B3B28u + 2u * ((u32)(special)));
-    mem_w32(CS() + 4, ((u32)(stock)));
-    reload_tick();
-    if (mask & 8u) {
-        if (mem_r16(P() + 86)) mem_w16(P() + 86, mem_r16(P() + 86) - 1u);
-        mem_w32(P() + 16, mem_r32(P() + 16) & ~0x2000u);
-        if (mem_r32(mem_r32(G_SCENE) + 296) & 0x800u) fire_gun(((u32)(gun)));
-        mem_w32(P() + 16, mem_r32(P() + 16) & ~0x4000u);
-        if (mem_r32(mem_r32(G_SCENE) + 300) & 0x1000u) fire_special(((u32)(special)), racks);
-    }
-    const u32 free = slot_take(racks, mem_r32s(CS() + 4), 0);
-    mem_w32(CS() + 32, mem_r32(CS() + 4) - free);
+    player_arms(mask);
 }
 
 /* 8007599C */
@@ -1555,10 +1583,7 @@ void sim_step1(void)
     switch (mode) {
     case 1:
     case 4:
-        player_controls(e, fp);
-        scale_by_speed(mem_r32s(P() + 0x48), surf(), 0x8006E874u);
-        clamp_roll_input();
-        flight_model(e, ctl(), fp, P());
+        player_flies(e);
         player_post(mode == 1 ? 0xFFFFFFFFu : 0xFFFFFFF7u);
         break;
     case 2:

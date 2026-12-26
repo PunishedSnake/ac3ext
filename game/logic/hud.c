@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/hud_draw.h"
+#include "logic/seat.h"
 
 #define K_BLIPS (0x800C67A0u)
 
@@ -373,7 +374,7 @@ void hud_update(void)
     if (photo_is_open()) return;        /* (another camera: the pilot's seeker and marks wait as they are) */
     if (g_smooth_now && !g_smooth_same) {       /* (same: a test draws the tick's own picture twice) */
         hud_blips();
-        hud_lock_between();
+        if (g_seat) hud_lock(); else hud_lock_between();    /* (the second player's picture is a tick's own) */
     } else {
         /* the seeker is the pilot's, whatever the picture shows */
         missile_cam_aside(true);
