@@ -286,8 +286,18 @@ makes the same map on every console.
 
 1. The land's shape and height: layers of value noise, bent by the shape chosen.
 2. Every corner of the map gets its kind from that; every tile follows by the rule.
-3. Cities grow from the best flat places by the water.
-4. Structures go where the ground under them is of the kind they stood on.
+3. Cities grow from the best flat places by the water. Inside one every corner is of
+   one kind, so the rule says nothing there. The game's own map does: which tile was
+   seen beside which, to the right and below (`city_learn`). Each square takes one that
+   goes with what lies about it, not one that is within four squares already; high-rises
+   gather in some parts, and a motorway goes on where it has begun. (Until 26 December
+   2026 a square of 4 x 4 or 8 x 8 tiles was repeated over the whole city.)
+4. Structures go where the ground under them is of the kind they stood on: each of the
+   place's once, in any order, before one comes again, turned and far from the first.
+   None is there more than three times.
+
+A city's tile in hand with a brush of more than one square lays a city as well, from that
+tile on. One square, or a piece taken from the map, is put down as it is.
 
 Three places have no rule to read (Waiapolo's mountains, Chopinburg's rivers, the
 Sandbury desert): their maps are cut into some 220 pieces that go where the rim is as

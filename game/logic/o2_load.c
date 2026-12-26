@@ -432,7 +432,7 @@ u32 o2_phase0(void)
             if (mem_r16s(s + 0x954) == 1) mem_w16(s + 0x954, 3);
             const u32 s2 = sc();
             if (mem_r32(s2 + 0x96C) & 0x10u) mem_w16(s2 + SC_MISSION, 0x3B);
-        }
+        } else if (jailbroken()) mem_w32(O() + 0xC4, 0);
     }
     {
         const u32 s = sc();

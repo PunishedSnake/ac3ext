@@ -197,6 +197,11 @@ of its own; with MODERN controls SELECT changes between it and missiles, with th
 is chosen in the hangar and fires until its charges are gone, then missiles do. A replay
 does not show the beam: the game's record has no place for it.
 
+Its sound (`logic/tls_sound.c`) begins with the O.S.L.'s shot and goes on with one of our
+own, made at the first take-off: two seconds of a growl, a ring and a crackle whose end
+goes over into its beginning. The sound unit repeats it on a voice beside the game's 24,
+so nothing is started again while the beam burns.
+
 ## Still to do
 
 - Numbers of their own for the *enemies* among them (UNITS.BIN), by the same way.

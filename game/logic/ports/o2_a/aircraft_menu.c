@@ -30,14 +30,18 @@ void o2_aircraft_load_begin(u32 mode, u32 previousBuffer)
 {
     
     GUEST_FRAME(frame, 40);
-    const u32 group = replay_choice() ? mem_r32(menu() + 196)
+    /* (a JAILBREAK pilot's hangar has every pack too, in the story: asked for
+     * the simulator here, it was given General Resource's whatever it wanted,
+     * and an aircraft of another maker looked like one of theirs) */
+    const bool every = o2x_free_hangar();
+    const u32 group = every ? mem_r32(menu() + 196)
         : o2_aircraft_group(((u32)(mem_r16s(scene() + 908))), 0);
     u32 buffer = previousBuffer;
     if (mode == 0 || mode == 1) {
         const u32 loader = mem_r32(K_LOAD);
         mem_w32(loader + 96, ((u32)(mem_r16s(0x80109840u + 2 * group))));
         if (!mode) {
-            buffer = mem_alloc(replay_choice() ? o2x_hangar_room() : records_size(loader + 96, 1));
+            buffer = mem_alloc(every ? o2x_hangar_room() : records_size(loader + 96, 1));
             mem_w32(menu() + 264, buffer);
         } else { buffer = mem_r32(menu() + 264); cd_cancel_streams(); }          /* (in the hangar: what plays there would be read to its end first) */
     }

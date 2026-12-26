@@ -6,7 +6,8 @@
  * There the original ends. J comes after them, for the same pilots by the same
  * test (o1_mission_feature_complete). It begins a new story as N does, but
  * asks for no level: it is on the fourth, which the game's code has always had
- * and calls "very hard", and which no screen of its own lets anybody choose.
+ * and calls "very hard", and which no screen of the original's lets anybody
+ * choose (the simulator's does here: ports/o2_c/cinematic_textures.c).
  * Its record of a pilot keeps times and ranks for four levels, and enemies ask
  * whether it is the third or the fourth. On it one that has been hit goes on
  * with what it was at in place of breaking off, its best pilots fire the best
@@ -35,8 +36,9 @@ enum { IN = 24, FULL = 38, STANDS = 82, DARK = 96 };                            
 static u32 s_clock;                     /* pictures since it was chosen, or 0 */
 static bool s_gone;                     /* off to the story: dark until the title is */
 
-bool jailbroken(void) { return mem_r32(mem_r32(G_SCENE) + LEVEL) == VERY_HARD; }
-/* the game's pictures of the level's name are three */
+/* (the simulator has the level too, and its own rules for who may fly what) */
+bool jailbroken(void) { return mem_r32(mem_r32(G_SCENE) + LEVEL) == VERY_HARD && !(mem_r32(mem_r32(G_SCENE) + FEATURES) & SIMULATOR); }
+/* the game's pictures of the level's name are three on most pages */
 u32 level_shown(u32 level) { return AC3_MIN(level, 2u); }
 
 static bool there(void)

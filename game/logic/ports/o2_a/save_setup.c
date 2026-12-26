@@ -30,6 +30,10 @@ void o2_save_grid_setup(void)
     o2_entry_reset(2, 19); o2_group_set(2, 0x80000);
     o2_entry_reset(0, 14); o2_group_set(0, 0x4001);
     o2_upload_pack(mem_r32(mem_r32(K_MENU) + 168));
+    /* and the letters its title and time are written with, as the page of
+     * records has them put back: KEY CONFIG's pictures lie over them. (This
+     * is the music player: the original has no way to it, and never missed them.) */
+    o2_upload_pack(mem_r32(mem_r32(mem_r32(K_MENU) + 24) + 24));
     for (u32 i = 0; i < 5; ++i) voice_release(mem_r32(mem_r32(K_MENU) + 304 + 4 * i));
     const u32 dialog = mem_r32(K_DIALOG); mem_w8(dialog + 1, mem_r8(dialog + 1) + 1);
 }

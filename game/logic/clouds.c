@@ -20,7 +20,13 @@
  * screen asks for (the last one comes and goes slowly); a lump that is close
  * fades away, and with the eye inside of one the picture whitens instead,
  * which is one rectangle; and when the sum is above what there is for them
- * (k_budget), all have fewer until it is not.
+ * (k_budget), the largest have fewer until it is not.
+ *
+ * All of that goes by how far away a thing is, never by its depth in the
+ * picture, which changes when the eye only turns: with depths, clouds came and
+ * went as one looked about. And a lump stands upright where it is: what is up
+ * on the screen is the same direction only in the middle of it, so with one for
+ * all, those near the edges turned with the aircraft's roll.
  */
 #include "logic/draw.h"
 #include "logic/view_proj.h"
@@ -30,7 +36,7 @@
 enum { LUMPS = 14, SHAPES = 6, MOST = 96, CELL = 13000 };        /* of a cloud; kinds of them; in a picture; units (0.2 m) */
 static const float k_reach = 90000.0f, k_begin = 0.60f;         /* how far there are any; from which share of it on they fade */
 /* Pixels of the original's picture, by how often the world is drawn (EDGE SMOOTHING). */
-static const float k_budget[3] = { 2.4f * 76800.0f, 1.9f * 76800.0f, 1.3f * 76800.0f };
+static const float k_budget[3] = { 4.5f * 76800.0f, 3.6f * 76800.0f, 2.4f * 76800.0f };
 
 typedef struct { float x, y, z, r; u8 kind, turned; } Lump;     /* of a cloud one unit in half width; y up from its base */
 typedef struct { float at[3], size, far, lumps; u8 shape; s8 sx, sz; float much; } Cloud;       /* relative to the eye */
@@ -38,6 +44,7 @@ typedef struct { float at[3], size, far, lumps; u8 shape; s8 sx, sz; float much;
 static Lump s_shape[SHAPES][LUMPS];
 static bool s_made;
 static float s_share = 1;               /* of the lumps they would like, what there was time for */
+static float s_inside;                  /* how white the last picture was */
 static float s_over_sun;                /* how much of a cloud was before the sun in the last picture */
 
 static u32 scramble(u32 h) { h ^= h >> 16; h *= 0x7FEB352Du; h ^= h >> 15; h *= 0x846CA68Bu; return h ^ h >> 16; }
@@ -68,16 +75,13 @@ static void shapes_make(void)
     }
 }
 
-typedef struct { ViewProj p; float up[2]; float sun[3], lit[3], shade[3], haze[3]; } Light;
+typedef struct { ViewProj p; float sun[3], lit[3], shade[3], haze[3]; } Light;
 
 static void light_take(Light *l)
 {
     const u32 sky = mem_r32(mem_r32(G_WORLD) + 580);
     view_proj(&l->p);
     l->p.t[0] = l->p.t[1] = l->p.t[2] = 0;
-    /* the world's up on the screen: every lump is lit from there */
-    const float x = -l->p.r[0][1], y = -l->p.r[1][1] - 1e-4f, n = 1.0f / sqrtf(x * x + y * y);
-    l->up[0] = x * n; l->up[1] = y * n;
     /* the way to the sun (sun_directions), and its colour */
     const u32 way = mem_r32(0x800BCF90u) + 0x5C8 + 8;
     float long2 = 1;
@@ -116,39 +120,91 @@ static u32 colour(const Tones *t, float up, float much)
 
 static float wanted(float pixels) { return AC3_CLAMP(1.4f + pixels * 0.085f, 1.6f, (float)LUMPS); }      /* lumps, for so many pixels of half width */
 
-/* One cloud's, from the farthest to the nearest. inside: how deep the eye is in one. */
-static float cloud_draw(const Light *l, const Cloud *c, float *inside, float *over_sun)
+/* Which way is up for something at v (as the eye has it), on the screen: where
+ * it would go if it rose. Overhead and below there is no such way, and north
+ * takes its place by and by. Back comes how much it is overhead: 1, or below: -1. */
+static float upright(const Light *l, const float v[3], float away, float up[2])
 {
-    typedef struct { float v[3], r, much; const Lump *l; } Seen;
+    const float (*const r)[3] = (const float (*)[3])l->p.r;
+    const float high = -(r[0][1] * v[0] + r[1][1] * v[1] + r[2][1] * v[2]) / away;
+    const float north = smooth((AC3_ABS(high) - 0.86f) / 0.12f);
+    float x = r[2][1] * v[0] - r[0][1] * v[2], y = r[2][1] * v[1] - r[1][1] * v[2];
+    if (north > 0) {
+        const float nx = r[0][2] * v[2] - r[2][2] * v[0], ny = r[1][2] * v[2] - r[2][2] * v[1];
+        const float a = (1 - north) / sqrtf(x * x + y * y + 1), b = north / sqrtf(nx * nx + ny * ny + 1);
+        x = x * a + nx * b; y = y * a + ny * b;
+    }
+    const float n = 1.0f / sqrtf(x * x + y * y + 1e-6f);
+    up[0] = x * n; up[1] = y * n;
+    return high;
+}
+
+/* A lump as one quad. x, y: its middle from the picture's; wide, half: half its
+ * size; up as above; light: its palest and its darkest. A near one has corners
+ * further out than the GS can count (docs/RENDER_CONTRACT.md: they came in at
+ * the other side, a flicker on the way into a cloud): of that what is in the
+ * picture is drawn, an upright rectangle with the same picture on it. */
+static void quad(GsPuff *q, const Light *l, float x, float y, float wide, float half, const float up[2], const u32 light[2], bool turned)
+{
+    const float across = (AC3_ABS(up[0]) + AC3_ABS(up[1])) * wide, down = (AC3_ABS(up[0]) + AC3_ABS(up[1])) * half;
+    const bool large = AC3_ABS(x) + across > 600.0f || AC3_ABS(y) + down > 600.0f;
+    const float x0 = AC3_MAX(x - across, -164.0f), x1 = AC3_MIN(x + across, 164.0f), y0 = AC3_MAX(y - down, -124.0f), y1 = AC3_MIN(y + down, 124.0f);
+    for (u32 k = 0; k < 4; ++k) {
+        float a = k & 1 ? 1.0f : -1.0f, b = k & 2 ? -1.0f : 1.0f, px, py;         /* right, up */
+        if (large) {
+            px = k & 1 ? x1 : x0; py = k & 2 ? y1 : y0;
+            const float dx = (px - x) / wide, dy = (py - y) / half;
+            a = -up[1] * dx + up[0] * dy; b = up[0] * dx + up[1] * dy;
+        } else {
+            px = x + (a * -up[1] + b * up[0]) * wide;
+            py = y + (a * up[0] + b * up[1]) * half;
+        }
+        q->x[k] = (s16)((l->p.cx + px) * 16); q->y[k] = (s16)((l->p.cy + py) * 16);
+        q->u[k] = (s16)((32.0f + (turned ? -31.5f : 31.5f) * a) * 16); q->v[k] = (s16)((32.0f - 31.5f * b) * 16);
+        const s32 part = (s32)((1 - b) * 128.0f);
+        u32 word = 0;
+        for (u32 c = 0; c < 32; c += 8) {
+            const s32 bright = (s32)(light[0] >> c & 255u), dark = (s32)(light[1] >> c & 255u);
+            word |= (u32)AC3_CLAMP(bright + ((dark - bright) * part >> 8), 0, 255) << c;
+        }
+        q->rgba[k] = word;
+    }
+}
+
+/* One cloud's, from the farthest to the nearest. deep: how much cloud there is about the eye. */
+static float cloud_draw(const Light *l, const Cloud *c, float *deep, float *over_sun)
+{
+    typedef struct { float v[3], r, much, away; const Lump *l; } Seen;
     Seen seen[LUMPS];
     u32 n = 0;
     float pixels = 0;
     const float grown = 1.0f + 0.30f * smooth((6.0f - c->lumps) / 5.0f);        /* (few have to do for all) */
     /* is it near enough to be in it, and can it be before the sun? */
     const float far2 = c->at[0] * c->at[0] + c->at[1] * c->at[1] + c->at[2] * c->at[2], to_sun = c->at[0] * l->sun[0] + c->at[1] * l->sun[1] + c->at[2] * l->sun[2];
-    const bool near = far2 < 6 * c->size * c->size, sunny = to_sun > 0 && far2 - to_sun * to_sun < 2 * c->size * c->size;
-    for (u32 k = 0; k < LUMPS && (float)k < c->lumps; ++k) {
+    const bool near = far2 < 7 * c->size * c->size, sunny = to_sun > 0 && far2 - to_sun * to_sun < 2 * c->size * c->size;
+    for (u32 k = 0; k < LUMPS && (near || (float)k < c->lumps); ++k) {
         const Lump *const m = &s_shape[c->shape][k];
         Seen s = { .l = m, .r = m->r * c->size * grown, .much = AC3_MIN(c->lumps - (float)k, 1.0f) * c->much };
         const float x = c->at[0] + (float)c->sx * m->x * c->size, y = c->at[1] - m->y * c->size, z = c->at[2] + (float)c->sz * m->z * c->size;
-        view_at(&l->p, x, y, z, s.v);
-        if (near) {
-            const float away = sqrtf(x * x + y * y + z * z) / s.r;
-            if (away < 1.0f) *inside = AC3_MAX(*inside, smooth((1.0f - away) * 1.8f) * s.much);
-            s.much *= smooth((s.v[2] / s.r - 0.30f) / 0.55f);
+        s.away = sqrtf(x * x + y * y + z * z) + 1.0f;
+        if (near) {                     /* (what is about the eye does not go by how many are drawn) */
+            *deep += c->much * smooth(1.35f - s.away / (m->r * c->size));
+            if (s.much <= 0) continue;
+            s.much *= smooth((s.away / s.r - 0.85f) / 0.80f);
         }
         if (sunny) {
             const float along = x * l->sun[0] + y * l->sun[1] + z * l->sun[2], off = x * x + y * y + z * z - along * along;
             if (along > 0 && off < 0.5f * s.r * s.r) *over_sun += 0.7f * s.much;
         }
-        if (s.v[2] < 0.30f * s.r) continue;
         if (s.much < 0.02f) continue;
+        view_at(&l->p, x, y, z, s.v);
+        if (s.v[2] < 0.12f * s.r) continue;
         const float iz = 1.0f / s.v[2], half = s.r * l->p.h * iz, wide = s.r * l->p.hx * iz, px = AC3_ABS(s.v[0] * l->p.hx * iz), py = AC3_ABS(s.v[1] * l->p.h * iz);
-        if (half > 700.0f || px > 160.0f + 1.42f * wide || py > 120.0f + 1.42f * half) continue;
+        if (px > 160.0f + 1.42f * wide || py > 120.0f + 1.42f * half) continue;
         /* (what of it is in the picture) */
         pixels += AC3_MAX(AC3_MIN(px + wide, 160.0f) - AC3_MAX(px - wide, -160.0f), 0.0f) * AC3_MAX(AC3_MIN(py + half, 120.0f) - AC3_MAX(py - half, -120.0f), 0.0f);
         u32 at = n++;
-        for (; at && seen[at - 1].v[2] < s.v[2]; --at) seen[at] = seen[at - 1];
+        for (; at && seen[at - 1].away < s.away; --at) seen[at] = seen[at - 1];
         seen[at] = s;
     }
     if (!n) return 0;
@@ -160,21 +216,18 @@ static float cloud_draw(const Light *l, const Cloud *c, float *inside, float *ov
     for (u32 i = 0; i < n; ++i, ++q) {
         const Seen *const s = &seen[i];
         const Lump *const m = s->l;
-        const float iz = 1.0f / s->v[2], half = s->r * iz * l->p.h * 16, wide = s->r * iz * l->p.hx * 16;
-        const float x = (l->p.cx + s->v[0] * l->p.hx * iz) * 16, y = (l->p.cy + s->v[1] * l->p.h * iz) * 16;
-        for (u32 k = 0; k < 4; ++k) {
-            const float a = k & 1 ? 1.0f : -1.0f, b = k & 2 ? -1.0f : 1.0f;         /* right, up */
-            q->x[k] = (s16)(x + (a * -l->up[1] + b * l->up[0]) * wide);
-            q->y[k] = (s16)(y + (a * l->up[0] + b * l->up[1]) * half);
-        }
-        q->z = s->v[2];
-        /* bright where it is high in its cloud, and towards the sun */
+        const float iz = 1.0f / s->v[2];
+        float up[2];
+        const float high = upright(l, s->v, s->away, up);
+        /* bright where it is high in its cloud, and towards the sun; from
+         * below only its dark side is seen, from above the bright one */
         const float side = (l->sun[0] * (float)c->sx * m->x + l->sun[2] * (float)c->sz * m->z) * 0.30f;
-        q->top = colour(&t, 0.44f + 0.75f * (m->y + 0.5f * m->r) + side, s->much);
-        q->bottom = colour(&t, 1.15f * (m->y - 0.35f * m->r) + side, s->much);
-        const u32 u = (m->kind & 3u) * 128u, v = (m->kind >> 2) * 128u;
-        q->u[m->turned] = (u16)(u + 1); q->u[!m->turned] = (u16)(u + 127);
-        q->v[0] = (u16)(v + 1); q->v[1] = (u16)(v + 127);
+        float top = 0.44f + 0.75f * (m->y + 0.5f * m->r) + side, foot = 1.15f * (m->y - 0.35f * m->r) + side;
+        if (high > 0) top = blend(top, foot, high * high); else foot = blend(foot, top, high * high);
+        quad(q, l, s->v[0] * l->p.hx * iz, s->v[1] * l->p.h * iz, s->r * iz * l->p.hx, s->r * iz * l->p.h, up,
+             (const u32[2]){ colour(&t, top, s->much), colour(&t, foot, s->much) }, m->turned);
+        q->z = s->v[2];
+        q->kind = m->kind;
     }
     /* behind and in front of the rest by its middle's depth */
     float middle[3];
@@ -227,33 +280,23 @@ void clouds_draw(void)
         c.much = 0.96f * smooth((1.0f - far) / (1.0f - k_begin));
         c.shape = (u8)((g >> 16) % SHAPES);
         c.sx = g >> 24 & 1u ? 1 : -1; c.sz = g >> 25 & 1u ? 1 : -1;
-        const float want = v[2] > ball ? wanted(c.size * l.p.h / v[2]) : (float)LUMPS;
-        c.lumps = AC3_MAX(want * s_share, 1.6f);
+        const float half = c.size * l.p.h / (sqrtf(c.at[0] * c.at[0] + c.at[1] * c.at[1] + c.at[2] * c.at[2]) + 1.0f);
+        c.lumps = AC3_MAX(wanted(half) * (1 - (1 - s_share) * smooth((half - 30.0f) / 90.0f)), 1.6f);      /* (the large ones are what costs) */
         /* the nearest first: at one entry what is put down later is drawn sooner */
         if (n == MOST) { if (far >= s_cloud[n - 1].far) continue; --n; }
         u32 at = n++;
         for (; at && s_cloud[at - 1].far > far; --at) s_cloud[at] = s_cloud[at - 1];
         s_cloud[at] = c;
     }
-    float inside = 0, pixels = 0, over_sun = 0;
-    /* what is wholly behind the middle of a nearer one is not seen */
-    struct { float x, y, wide, high; } before[4];
-    u32 hiding = 0;
-    for (u32 k = 0; k < n; ++k) {
-        const Cloud *const c = &s_cloud[k];
-        float v[3];
-        view_at(&l.p, c->at[0], c->at[1] - 0.35f * c->size, c->at[2], v);
-        const float iz = v[2] > c->size ? 1.0f / v[2] : 0, x = v[0] * iz, y = v[1] * iz, r = c->size * iz;
-        bool hidden = false;
-        for (u32 b = 0; b < hiding && iz > 0 && !hidden; ++b)
-            hidden = AC3_ABS(x - before[b].x) + 1.2f * r < before[b].wide && AC3_ABS(y - before[b].y) + 0.7f * r < before[b].high;
-        if (hidden) continue;
-        pixels += cloud_draw(&l, c, &inside, &over_sun);
-        if (hiding < 4 && r > 0.18f && c->lumps > 4.5f) { before[hiding].x = x; before[hiding].y = y; before[hiding].wide = 0.75f * r; before[hiding++].high = 0.32f * r; }
-    }
+    float deep = 0, pixels = 0, over_sun = 0;
+    for (u32 k = 0; k < n; ++k) pixels += cloud_draw(&l, &s_cloud[k], &deep, &over_sun);
+    /* (it takes some ten pictures from the clear to the white, however fast one flies) */
+    const float white = 1.0f - 1.0f / (1.0f + 1.6f * deep + 1.3f * deep * deep);
+    s_inside += AC3_CLAMP(white - s_inside, -0.08f, 0.08f);
+    const float inside = s_inside;
     s_over_sun = AC3_MAX(over_sun, inside);
     const float budget = k_budget[AC3_MIN((u32)g_setting[SET_EDGE_SMOOTHING], 2u)];
-    s_share = AC3_CLAMP(s_share + (pixels > budget ? -0.04f : pixels < 0.85f * budget ? 0.02f : 0.0f), 0.28f, 1.0f);
+    s_share = AC3_CLAMP(s_share + (pixels > budget ? -0.015f : pixels < 0.85f * budget ? 0.010f : 0.0f), 0.45f, 1.0f);
 #if defined(AC3_SCRIPTED) || defined(AC3_DEBUG)
     {
         extern void rt_log(const char *fmt, ...);
@@ -266,12 +309,15 @@ void clouds_draw(void)
         const u32 run = gr_pos();
         GsPuff *const q = dr_puffs(1);
         if (!q) return;
-        for (u32 k = 0; k < 4; ++k) { q->x[k] = (s16)((l.p.cx + (k & 1 ? 170.0f : -170.0f)) * 16); q->y[k] = (s16)((l.p.cy + (k & 2 ? 130.0f : -130.0f)) * 16); }
-        q->z = 1;
         Tones t;
         tones(&l, 0.8f, &t);
-        q->top = colour(&t, 0.50f, 0.80f * inside); q->bottom = colour(&t, 0.25f, 0.80f * inside);
-        q->u[0] = q->u[1] = 2 * 200; q->v[0] = q->v[1] = 2 * 70;                 /* (the full texel) */
+        const u32 light[2] = { colour(&t, 0.50f, 0.80f * inside), colour(&t, 0.25f, 0.80f * inside) };
+        for (u32 k = 0; k < 4; ++k) {
+            q->x[k] = (s16)((l.p.cx + (k & 1 ? 170.0f : -170.0f)) * 16); q->y[k] = (s16)((l.p.cy + (k & 2 ? 130.0f : -130.0f)) * 16);
+            q->u[k] = 8 * 16; q->v[k] = 6 * 16; q->rgba[k] = light[k >> 1];
+        }
+        q->z = 1;
+        q->kind = 7;                    /* (full, there) */
         mem_w32(G_SCRATCH + 4, dr_link(mem_r32(G_SCRATCH) + 4 * 2, run, mem_r32(G_SCRATCH + 4)));
     }
 }

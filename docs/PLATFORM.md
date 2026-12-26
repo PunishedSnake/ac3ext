@@ -44,9 +44,15 @@ Loaded after an IOP reset (`SifIopReset` + `sbv_patch_enable_lmb`,
 | `usbd`, `bdm`, `bdmfs_fatfs`, `usbmass_bd` | (block devices) | USB storage: `mass:/AC3EXT/` |
 | `sio2man`, `padman` | `libpad` | controllers: DualShock 2 → PS1 DualShock reports |
 | `mcman`, `mcserv` | `libmc` | optional: PS1 card images on the PS2 memory card (default: MEMCARD1/2.MCR in the game folder) |
-| `libsd`, `ac3snd` (runtime/iop) | spu2.c | SPU2: one packet a field with register changes and sound data, answered with what the chip shows; nobody waits |
-| `sdrdrv` | `libsdr` | the SPU2 where nothing hurries: start, a mission's samples, a new reverb |
+| `libsd`, `ac3snd` (runtime/iop) | spu2.c | SPU2: one packet a field with register changes and sound data, answered with what the chip shows; nobody waits but at the start, for a mission's samples and a new reverb |
 | `cdvdman`/`cdvdfsv` (rom) | `libcdvd` | a burned disc or disc image: DISC1.BIN and MUSIC/*.PCM read with `sceCdRead` (platform/ps2/cdread.c) |
+
+No module may end its start with `MODULE_REMOVABLE_END`, as ps2sdk's `sdrdrv` does. The
+module loader in the console's ROM knows only "stays" and "does not stay", takes it for
+the second, and frees the memory of a module that goes on running. From a disc the USB
+drivers (loaded for the player's own maps and photos) came to lie in it, and the next
+sound sent there ended in an exception of the I/O processor. `iop.c` refuses such a
+module since 26 December 2026, and `ac3snd` does what `sdrdrv` did.
 
 ## Pieces and order
 
@@ -373,7 +379,12 @@ switches: they are development tools, not settings.
   sides are filled in. The HUD is projected at 4:3 and the renderer squeezes
   everything drawn from the HUD's ordering-table entry on into the middle of
   the screen, so it keeps its shape (full-width bars stay full width). Panel
-  clip rectangles (the radar) are squeezed with it.
+  clip rectangles (the radar) are squeezed with it. **Between the missions**
+  everything is 4:3 with black beside it: the menus' pictures, the films and
+  the title are 4:3 art. The black is in the picture (`black_beside`,
+  gs_display.c: the target lies one page further right in its buffer, and 424
+  of its pixels are shown for the 320 of the game's), because PCSX2 stretches
+  whatever a narrower display rectangle shows.
 - **Z buffer**: a 640x512 Z16 buffer (GS pages 160..239; the texture cache
   is 31 slots). In the 3D world, primitives with depths of their own are
   drawn with a GEQUAL test and, unless semi-transparent, write it; those
@@ -455,8 +466,12 @@ Reading DISC1.BIN through the disc's file system (`cdrom0:`) stalled the game
 for 0.6-1.1 s a read in PCSX2, and every remastered-music read seeked the
 drive away from the game's own stream. On a disc (`storage_read_only()`), so:
 
-- `disc.c` finds DISC1.BIN (and the language's `.DLT`) with
-  `sceCdSearchFile` and reads them with `sceCdRead` into bounce buffers:
+- `cdread.c` reads the disc's directory once, at the start, and is asked for every
+  file after that; TILES.BIN and the other files beside the game are streams of its
+  own (`cdr_open`) of up to 128 KB a read, not the file system's of 2 KB. What
+  somebody waits for goes before what is read ahead, a read that fails is tried
+  four times, and the sound is looked after meanwhile.
+- `disc.c` finds DISC1.BIN (and the language's `.DLT`) there and reads them with `sceCdRead` into bounce buffers:
   three streams (the game alternates music, voices and data) of two 48-sector
   windows each, the next window of a stream read ahead in the background.
 - The PS1 drive's streams (`platform/cd.c`: XA music, voices, movies, ReadN
@@ -467,8 +482,10 @@ drive away from the game's own stream. On a disc (`storage_read_only()`), so:
   the game's reads, and never waits for one: until a bank is in, its frames
   are held back and the track plays on from them once it is, that much behind
   the game (at most a second; a seek starts on time again). It used to play
-  them as silence, so a track began a bar in, abruptly, after a gap. (`sceCdSearchFile` fails while a read is running, so
-  `cdr_find` lets the queue finish first.)
+  them as silence, so a track began a bar in, abruptly, after a gap.
+- A USB drive is looked for when the Mission Builder's page or PHOTO MODE opens, and
+  its maps come into the page's list when it answers. Until 26 December 2026 the page
+  stood still for it, a second and a half where there was none.
 
 PCSX2, same mission: slow (over 1.1 s) 60-frame intervals went from most of
 them to 5 of 223, all on loading screens; worst music read inside a frame
@@ -715,7 +732,9 @@ Mission 1. Otherwise it is one as any other, saved to a file of the pilot's; the
 level is there where the others are.
 
 Until 25 December 2026 it was a fourth row under NEW GAME's levels, there after a
-first visit to the simulator. The owner could not get it to come up.
+first visit to the simulator. The owner could not get it to come up. The Mission
+Simulator's page of levels has the fourth row now (`o2x_level_page`), its words put
+together from the letters of the three the game has pictures of.
 
 ### Flight controls
 
@@ -844,17 +863,23 @@ Simulator 2004 made its clouds that way. The upper layer is still the original's
 - *Light*: from the mission's haze and sun, brighter above and towards the sun, the
   haze's colour below and with the distance. A lens flare goes out behind them.
 - *Flying into one*: a lump fades as it gets close, and inside of one the picture
-  whitens, not so much that the HUD is lost.
+  whitens, not so much that the HUD is lost. All of that goes by the distance, not
+  the depth, so that nothing changes when the eye only turns; the whitening follows
+  within a quarter of a second. A lump is upright where it is, not where the middle
+  of the picture is. What would lie past the 4,096 texels a corner can be at is cut off
+  (it came in again at the other side: flicker on the way in and out).
 - *What it costs*: 0.2 to 0.35 ms of the EE in PCSX2's count, and one to two pictures
   of pixels, three for a second before a large one is entered. A cloud has as many
-  lumps as its size on the screen asks for, one that is wholly behind another is left
-  out, and above a budget (`k_budget`, less with EDGE SMOOTHING, which draws the
+  lumps as its size on the screen asks for, and above a budget (`k_budget`, less with EDGE SMOOTHING, which draws the
   world more than once) all have fewer. **On a console it is not measured yet.**
 - The Mission Builder's editor has none: they would lie over the map.
 
 **Vapour** (`logic/vapour.c`). A collar of small clouds about the body between
 about Mach 0.93 and 1.05, on the way up and down, and sheets over the wings from
-about 5 g. For every aircraft, and in replays. Both are drawn with the puffs of the
+about 5 g. A sheet has its wing's own shape: `wing_take` cuts the aircraft's nearest
+model at seven places along the half span and keeps the leading edge, the trailing edge
+and the upper side there (with the parts that move, so a swing wing has it too), once a
+mission for each. For every aircraft, and in replays. Both are drawn with the puffs of the
 game's explosions in its grey palette; nothing in it is new art.
 
 **Missile camera** (`logic/missile_cam.c`). The series has it since Ace Combat

@@ -1493,6 +1493,10 @@ bool special_aboard(void), special_chosen(void);
 u32  special_weapon(bool ground);
 void special_fit(void), special_reset(void), special_button(bool down);
 u32 special_draw(void);                       /* the lines it took */
+/* the simulator's page of levels (ports/o2_c/cinematic_textures.c) */
+bool o2x_level_page(u32 page, u32 group);
+s32  o2x_level_move(s32 x, s32 y);
+void o2x_level_again(u32 op, u32 a, u32 entry);
 /* jailbreak.c */
 enum { JAILBREAK_KEY = 8 };                   /* on the slots page: after the files 0..5, N 6, S 7 */
 bool jailbroken(void), jailbreak_runs(void);

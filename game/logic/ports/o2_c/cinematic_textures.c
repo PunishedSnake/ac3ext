@@ -2,7 +2,7 @@
  * ports/o2_c/cinematic_textures.c - translated from upstream AC3-decomp engine/sim/game/ports/o2_c/cinematic_textures.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
-#include "logic/port.h"
+#include "logic/screen_draw.h"
 #include "logic/settings.h"
 #include "logic/mission_names.h"
 
@@ -161,6 +161,50 @@ u32 o2_cinematic_catalogue(void)
     return next;
 }
 
+/* ---- the fourth level ----
+ * The page has three, each a box of 32 lines under the mission's name, 43 from
+ * one to the next, and no room for another. The simulator's has four, 40 from
+ * one to the next and 28 further up. The game's script draws it (o2_op): its
+ * commands are moved here, those of the third box come twice, and the name in
+ * the new one is put together from the letters of the other three: they are
+ * pictures, "easy", "normal" and "hard". */
+enum { LEVEL_PAGE = 27, LEFT = 225, FIRST = 258, APART = 43, NAME = 222, LEVEL_FLAG = 52, WORDS_X = 576, WORDS_Y = 152 };
+bool o2x_level_page(u32 page, u32 group) { return page == LEVEL_PAGE && !group && (mem_r32(mem_r32(G_SCENE) + 0x96C) & 16u); }
+/* how far a command at x, y is moved */
+s32 o2x_level_move(s32 x, s32 y)
+{
+    if (x >= LEFT) return 0;
+    if (y == NAME) return -16;
+    if (y < FIRST || y >= FIRST + 3 * APART) return 0;
+    return -28 - 3 * ((y - FIRST) / APART);
+}
+/* one letter or more of a word, from u, v on, w by h, to x, y */
+static void letters(u32 entry, u32 u, u32 v, u32 w, u32 h, u32 x, u32 y, u32 high)
+{
+    const u32 run = gr_pos();
+    GsPoly *const q = dr_poly(0x2E808080u);
+    dr_corners(q, x, y, x + w, y + high);
+    dr_image(q, u, WORDS_Y + v, u + w, WORDS_Y + v + h, dr_clut(384, 6), dr_page(WORDS_X, WORDS_Y, 0, 2));
+    dr_put(entry, run);
+}
+/* the third box's command again, for the fourth: a box (its flag at 0Ch), or the word */
+void o2x_level_again(u32 op, u32 a, u32 entry)
+{
+    const s32 x = mem_r16s(a), y = mem_r16s(a + 2);
+    if (x >= LEFT || y < FIRST + 2 * APART || y >= FIRST + 3 * APART) return;
+    const u32 at = (u32)(y + o2x_level_move(x, y) + 40);
+    if (op == 0) {
+        if (mem_r16(a + 0xC) != LEVEL_FLAG || mem_r8(flags() + LEVEL_FLAG) == 3) screen_box(entry, a, dr_pt((u32)x, at), dr_pt_at(a + 4));
+        return;
+    }
+    const u32 easy = 0, hard = 112;
+    letters(entry, easy + 25, 2, 9, 8, 61, at + 6, 10);     /* v, a y without its foot */
+    letters(entry, easy + 3, 2, 7, 10, 70, at + 6, 10);
+    letters(entry, hard + 19, 6, 5, 10, 78, at + 6, 10);
+    letters(entry, easy + 25, 2, 9, 13, 83, at + 6, 13);
+    letters(entry, hard, 0, 36, 18, 95, at, 18);
+}
+
 /* 800FDF64 */
 u32 o2_cinematic_difficulty(void)
 {
@@ -168,7 +212,7 @@ u32 o2_cinematic_difficulty(void)
     GUEST_FRAME(frame, 24);
     mem_w8(flags() + 51, 0);
     u32 scene = mem_r32(G_SCENE);
-    if ((mem_r32(scene + 0x130) & 2u) && mem_r32s(scene + 0x394) < 2) {
+    if ((mem_r32(scene + 0x130) & 2u) && mem_r32s(scene + 0x394) < 3) {      /* ("very hard" too: above) */
         mem_w32(scene + 0x394, mem_r32(scene + 0x394) + 1);
         sound_play(61);
     }
@@ -192,6 +236,6 @@ u32 o2_cinematic_difficulty(void)
         sound_play(59);
     }
     const u32 difficulty = mem_r8(mem_r32(G_SCENE) + 0x394);
-    mem_w8(flags() + 52, level_shown(difficulty));
+    mem_w8(flags() + LEVEL_FLAG, difficulty);
     return difficulty;
 }

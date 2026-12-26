@@ -563,9 +563,35 @@ static int s_shown = -1;                    /* target on screen (-1: none / the 
  * pages (unused then). Showing the target itself showed half-drawn frames
  * (the background without the panels) every few fields. */
 static int s_snap = -1;                     /* target whose copy is shown, -1: none */
+static int s_beside;
 static inline int shown_fbp(int t)
 {
-    return s_snap == t && !s_hr[1 - t].valid ? (t ? TARGET_FBP0 : TARGET_FBP1) : s_hr[t].fbp;
+    return s_snap == t && !s_hr[1 - t].valid ? (t ? TARGET_FBP0 : TARGET_FBP1) + (s_beside ? 1 : 0) : s_hr[t].fbp;
+}
+/* 16:9, and a picture that is to keep its 4:3 shape (gsb_present): black beside
+ * it. The CRTC could show it narrower, but PCSX2 spreads whatever is shown over
+ * its window. So the picture lies one page (64 pixels) further right in its
+ * buffer, which has room for 640, and s_beside pixels more are shown on either
+ * side of it. Everything else goes by the target's address and is not told. */
+static uint64_t shown_fb(int t)
+{
+    return GS_SET_DISPFB(shown_fbp(t) - (s_beside ? 1 : 0), target_fbw(), T_PSM, s_beside ? 64 - s_beside : 0, 0);
+}
+static void black_beside(int page, int psm, int from, int w, int lines)
+{
+    ad(GS_REG_TEXFLUSH, 0);
+    ad(GS_REG_FRAME_2, GS_SET_FRAME(page, 10, psm, 0));
+    ad(GS_REG_ZBUF_2, GS_SET_ZBUF(400, 2, 1));   /* (never written) */
+    ad(GS_REG_XYOFFSET_2, GS_SET_XYOFFSET(0, 0));
+    ad(GS_REG_SCISSOR_2, GS_SET_SCISSOR(0, 639, 0, lines - 1));
+    ad(GS_REG_TEST_2, GS_SET_TEST(0, 0, 0, 0, 0, 0, 1, 1));
+    ad(GS_REG_PRIM, GS_SET_PRIM(6, 0, 0, 0, 0, 0, 0, 1, 0));
+    ad(GS_REG_RGBAQ, GS_SET_RGBAQ(0, 0, 0, 0x80, 0));
+    for (int k = 0; k < 2; k++) {
+        ad(GS_REG_XYZ2, GS_SET_XYZ((k ? from + w : 0) << 4, 0, 0));
+        ad(GS_REG_XYZ2, GS_SET_XYZ((k ? 640 : from) << 4, lines << 4, 0));
+    }
+    state_forget();
 }
 static void target_snapshot(int t)
 {
@@ -573,7 +599,7 @@ static void target_snapshot(int t)
     ++hw_stats.snapshots;
 #endif
     const HiresTarget *r = &s_hr[t];
-    const int dst = t ? TARGET_FBP0 : TARGET_FBP1;
+    const int dst = (t ? TARGET_FBP0 : TARGET_FBP1) + (s_beside ? 1 : 0);
     ad(GS_REG_BITBLTBUF, GS_SET_BITBLTBUF(r->fbp * 32, target_fbw(), T_PSM, dst * 32, target_fbw(), T_PSM));
     ad(GS_REG_TRXPOS, GS_SET_TRXPOS(0, 0, 0, 0, 0));
     ad(GS_REG_TRXREG, GS_SET_TRXREG(sxp(r->w), syp(r->h)));
@@ -590,7 +616,7 @@ void gsb_display_start(uint32_t disp_start)
         const HiresTarget *r = &s_hr[t];
         if (t == s_shown || !r->valid || r->x != x0 || r->y != y0) continue;
         finish_frame();   /* the new picture is complete before it is shown */
-        display_fb(GS_SET_DISPFB(shown_fbp(t), target_fbw(), T_PSM, 0, 0));   /* (a swap: double-buffered) */
+        display_fb(shown_fb(t));   /* (a swap: double-buffered) */
 #ifdef AC3_NATIVE_PS2
         hw_stats.display_flips++;
 #endif
@@ -628,8 +654,14 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
      * screen again. */
     const int hd = g_gs_output == 3, hd_lines = 540;   /* (1080i; 720p was dropped) */
     const int movie_width = hd ? 480 : 320;
+    /* In 16:9 a mission's pictures (240 lines) are drawn for the wide screen.
+     * All between missions is of 480 lines, or a movie: that keeps its shape,
+     * with black beside it: in the buffer, or for 1080i and for pictures it has
+     * no room beside, by the CRTC. */
+    const int boxed = g_gs_wide && (h == 480 || depth24);
+    const int beside = boxed && !hd && w <= 368 ? (w / 6) & ~3 : 0;
     if (depth24) {
-        if (!s_hr_off) {
+        if (!s_hr_off || beside != s_beside) {
             /* Both CT24 surfaces reuse target, depth and texture pages. Blank
              * the old CT16 scanout before recycling them. */
             display_blank();
@@ -637,6 +669,8 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
             texcache_reset();
             state_forget();
             s_hr_off = 1;
+            s_beside = beside;
+            if (beside) for (int k = 0; k < 2; k++) black_beside(150 * k, GS_PSM_24, beside, w, 240);
         }
         /* A timing change resets GIF. Do it before submitting the first
          * movie upload rather than resetting the path carrying that image. */
@@ -649,7 +683,7 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
         if (!disp_off && !hd) {   /* shown from a copy (in place, PCSX2 kept showing black) */
             movie_page = movie_page ? 0 : 150;
             ad(GS_REG_BITBLTBUF, GS_SET_BITBLTBUF(MOV_PAGE(y0) * 32, MOV_FBW, GS_PSM_24, movie_page * 32, 10, GS_PSM_24));
-            ad(GS_REG_TRXPOS, GS_SET_TRXPOS(x0 * 2 / 3, y0 & 255, 0, 0, 0));
+            ad(GS_REG_TRXPOS, GS_SET_TRXPOS(x0 * 2 / 3, y0 & 255, beside, 0, 0));
             ad(GS_REG_TRXREG, GS_SET_TRXREG(w < 320 ? w : 320, h < 256 ? h : 256));
             ad(GS_REG_TRXDIR, 2);
         }
@@ -669,13 +703,14 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
          * lines tall; otherwise 2x for the game's 320x240 screens with the
          * RESOLUTION setting on, 1x for the rest (640 wide is the most) */
         int32_t fx, fy;
-        if (hd) { fx = (int32_t)(((g_gs_wide ? 640 : 480) << 16) / w); fy = (int32_t)((hd_lines << 16) / h); }
+        if (hd) { fx = (int32_t)(((g_gs_wide && !boxed ? 640 : 480) << 16) / w); fy = (int32_t)((hd_lines << 16) / h); }
         else if (g_gs_hires && w <= 320 && h <= 240) fx = fy = 2 << 16;
         else fx = fy = 1 << 16;
         /* (EDGE SMOOTHING has a third buffer) */
         const GsMap *map = hd ? &k_map1080 : fy != 2 << 16 ? &k_map480 : g_gs_samples > 1 ? &k_map480s : &k_map480;
-        if (fx != s_sfx || fy != s_sfy || memcmp(map, &s_map, sizeof s_map)) {
+        if (fx != s_sfx || fy != s_sfy || beside != s_beside || memcmp(map, &s_map, sizeof s_map)) {
             targets_drop();
+            s_beside = beside;
             if (memcmp(map, &s_map, sizeof s_map)) {
                 s_map = *map;
                 texrep_map_changed();
@@ -703,7 +738,8 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
                     vt_pin_unbacked();
                 }
             }
-            s_hr[hr] = (HiresTarget){ 1, x0, y0, w, th, hr ? TARGET_FBP1 : TARGET_FBP0 };
+            if (beside) for (int k = 0; k < 2; k++) black_beside(k ? TARGET_FBP1 : TARGET_FBP0, T_PSM, 64, w, 512);
+            s_hr[hr] = (HiresTarget){ 1, x0, y0, w, th, (hr ? TARGET_FBP1 : TARGET_FBP0) + (beside ? 1 : 0) };
             s_hr_cur = -1;
             /* its pixels: black, then the tiles the EE holds (what the
              * PS1 VRAM had there and is kept nowhere else) */
@@ -745,13 +781,13 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
         uint64_t dispfb;
         if (hr >= 0) {
             bw = sxp(w); bh = hd_lines; magv = 0;
-            dispfb = GS_SET_DISPFB(shown_fbp(hr), target_fbw(), T_PSM, 0, 0);
+            dispfb = shown_fb(hr);
         } else {
             bw = movie_width; bh = hd_lines; magv = 0;
             dispfb = GS_SET_DISPFB(movie_page, (bw + 63) / 64, GS_PSM_24, 0, 0);
         }
         const int full = 1920;
-        const int out_w = hr >= 0 && g_gs_wide ? full : full * 3 / 4;   /* (movies stay 4:3) */
+        const int out_w = hr >= 0 && g_gs_wide && !boxed ? full : full * 3 / 4;   /* (movies stay 4:3) */
         int magh = out_w / bw - 1;
         if (magh < 0) magh = 0;
         const int dw = bw * (magh + 1);
@@ -781,7 +817,7 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
             display = GS_SET_DISPLAY(652, ntsc_top(2 * h, 1), magh2, 0, 2 * w * (magh2 + 1) - 1, 2 * h - 1);
         }
         display_set(GS_SET_PMODE(1, 0, 1, 0, 0, 0xFF),
-                    GS_SET_DISPFB(shown_fbp(hr), target_fbw(), T_PSM, 0, 0), display);
+                    shown_fb(hr), display);
         *GS_REG_BGCOLOR = GS_SET_BGCOLOR(0, 0, 0);
         return;
     }
@@ -790,12 +826,14 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
         s_crt_mode = interlaced;
         gs_set_crt(interlaced ? 1 : 0, 2, 0);                         /* NTSC; FIELD mode when interlaced */
     }
-    int magh = (2560 + w / 2) / w - 1;
+    const int wide = w + 2 * beside;
+    int magh = ((boxed && !beside ? 1920 : 2560) + (beside ? 0 : wide / 2)) / wide - 1;
+    const int left = boxed ? (2560 - wide * (magh + 1)) / 2 : 0;
     uint64_t dispfb = depth24 ? GS_SET_DISPFB(movie_page, 10, GS_PSM_24, 0, 0)
-                    : hr >= 0 ? GS_SET_DISPFB(shown_fbp(hr), target_fbw(), T_PSM, 0, 0)
+                    : hr >= 0 ? shown_fb(hr)
                               : 0;
     display_set(GS_SET_PMODE(disp_off || (!depth24 && hr < 0) ? 0 : 1, 0, 1, 0, 0, 0xFF), dispfb,
-                GS_SET_DISPLAY(652, ntsc_top(h, interlaced), magh, 0, w * (magh + 1) - 1, h - 1));
+                GS_SET_DISPLAY(652 + left, ntsc_top(h, interlaced), magh, 0, wide * (magh + 1) - 1, h - 1));
     *GS_REG_BGCOLOR = GS_SET_BGCOLOR(0, 0, 0);
 }
 

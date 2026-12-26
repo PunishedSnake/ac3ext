@@ -399,11 +399,11 @@ uint32_t psx_field_count(void);
 FILE *storage_open_mode(const char *name, const char *mode);
 static void debug_vram_dumps(void)
 {
-    static int loaded; static unsigned at[16]; static int n, next;
+    static int loaded; static unsigned at[64]; static int n, next;
     if (!loaded) {
         loaded = 1;
         FILE *f = storage_open_mode("VRAMDUMP.TXT", "r");
-        if (f) { unsigned v; while (n < 16 && fscanf(f, "%u", &v) == 1) at[n++] = v; fclose(f); }
+        if (f) { unsigned v; while (n < 64 && fscanf(f, "%u", &v) == 1) at[n++] = v; fclose(f); }
     }
     extern int debug_dump_ready(void) __attribute__((weak));   /* (pad.c: an even game frame) */
     static unsigned waited;

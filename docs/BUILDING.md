@@ -28,8 +28,8 @@ It keeps its own folder (Linux `~/.local/share/ac3resub`, macOS
   in; a download of the repository (public, or private with `GITHUB_TOKEN` /
   `GH_TOKEN` / a `gh auth login`); otherwise it asks for the folder of your
   source code. The game is then compiled with ps2dev's own prebuilt toolchain
-  for your OS (its rolling "Development build", downloaded once, about 250 MB;
-  numbered releases such as v2.0.0 lack libsdr); the native game does not
+  for your OS (its rolling "Development build", downloaded once, about 250 MB);
+  the native game does not
   need anything else. Compiling needs `make`:
   macOS `xcode-select --install`; Linux your package manager; Windows MSYS2 or
   WSL (or use a release). `--elf FILE` skips all of it: with the tools

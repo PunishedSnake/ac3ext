@@ -1,5 +1,23 @@
 # Handoff: taking over AC3ext development
 
+## Ten faults the owner found (Claude Opus 5.6, 26 Dec 2026)
+
+- **The Mission Builder from a disc image: an R3000A exception.** `sdrdrv` ran in memory
+  the ROM had freed; docs/PLATFORM.md, "IOP modules". Our `ac3snd` has its
+  place. Any new IRX: look at what its start returns first.
+- **Jailbreak's hangar** showed one maker's models under another's names: `o2_aircraft_load_begin`
+  asked whether it was the simulator, and it is whether the hangar is free (`o2x_free_hangar`).
+- **16:9 between missions** is 4:3 with black in the buffer itself; clouds, wing vapour,
+  VERY HARD in the simulator, the disc's reader: docs/PLATFORM.md.
+- **The music player's letters**: KEY CONFIG's pictures lie on them; `save_setup.c` puts them
+  back as the Records page does.
+- **The editor** opens without the flight's sound, and its own clicks are heard: a pause takes
+  the master volume away, so `sound_driver.c` keeps it and silences the flight's voices.
+- **Cities** by the game's own neighbours, **the TLS's sound**: docs/MISSION_BUILDER.md,
+  docs/AIRCRAFT_IMPORT.md.
+- `VRAMDUMP.TXT` takes 64 fields now (it was 16, and a run with more never ended).
+- Seen and left: MODEL DISPLAY shows no measures, and as class whatever was there before.
+
 ## Volumetric clouds (Claude Opus 5.6, 25 Dec 2026)
 
 - `clouds.c` places and lights them, `gs_clouds.c` draws them: docs/PLATFORM.md,

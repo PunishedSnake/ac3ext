@@ -287,6 +287,8 @@ bool o2_clip_ease(bool quad)
     return true;
 }
 
+static bool s_levels;                   /* the page of the simulator's levels (cinematic_textures.c) */
+
 /* 800DF760 */
 u32 o2_op(u32 op, u32 a, u32 ot, u32 e, u32 inheritedScale)
 {
@@ -297,8 +299,10 @@ u32 o2_op(u32 op, u32 a, u32 ot, u32 e, u32 inheritedScale)
     }
     u32 xy(s32 dx, s32 dy) {
         const u32 q = mem_r32(K_SCR);
+        if (s_levels) dy += o2x_level_move(mem_r16s(a), mem_r16s(a + 2));
         return dr_pt((u32)(mem_r16s(q) + mem_r16s(e + 4) + dx), (u32)(mem_r16s(q + 2) + mem_r16s(e + 6) + dy));
     }
+    if (s_levels && op < 2) o2x_level_again(op, a, o2_op_slot(ot));
     switch (op) {
     case 0:
         if (!o2_op_on(a, 0xC)) return a + 20;
@@ -508,6 +512,7 @@ void o2_screen(u32 i, u32 g)
     const u32 ot = mem_r32(o + 8);
     u32 at = mem_r32(mem_r32(o + 4 * g + 0x160) + 4 * i);
     if (!g) o2_entry_motion(i);
+    s_levels = o2x_level_page(i, g);
     while (mem_r32(at) != 0xFFFFFFFFu) {
         const u32 op = mem_r32(at);
         const u32 e = mem_r32(mem_r32(K_O) + 4 * g + 0x16C) + 12 * i;
@@ -515,6 +520,7 @@ void o2_screen(u32 i, u32 g)
         if (op <= 3 || (fn >= 0x800E0000u && fn < 0x800F0000u)) at = o2_op(op, at + 4, ot, e, g);
         else at = call_by_address(fn, "a screen primitive of package o2_a", at + 4, ot, e, 0);
     }
+    s_levels = false;
     o2_screen_cb(g, i);
 }
 

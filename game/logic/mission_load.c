@@ -78,7 +78,7 @@ u32 request_mission(void)
     const s32 msn = mem_r16s(sc + SC_MISSION);
 #ifdef AC3_NATIVE_PS2
     extern void rt_log(const char *fmt, ...);
-    rt_log("renderer mission id %d\n", (int)msn);
+    rt_log("renderer mission id %d, aircraft %d\n", (int)msn, (int)aboard);
 #endif
     mem_w16(sc + 0x958, 0);
     mem_w16(sc + 0x3AC, 0);

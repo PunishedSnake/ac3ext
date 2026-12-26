@@ -55,7 +55,6 @@ void gsb_puffs(RasterState *env, const GsPuff *p, int n)
         set_flag(GS_REG_DTHE, g_gs_dither, &s_dthe);
         set_flag(GS_REG_PABE, 0, &s_pabe);
         set_reg(GS_REG_ALPHA_2, GS_SET_ALPHA(0, 1, 0, 1, 0), &s_alpha);
-        set_reg(GS_REG_CLAMP_2, GS_SET_CLAMP(1, 1, 0, 0, 0, 0), &s_clamp);
         set_reg(GS_REG_TEST_2, GS_SET_TEST(1, 6, 0, 0, rs.mask_check, 0, 1, 1), &s_test);
         set_reg(GS_REG_TEX1_2, GS_SET_TEX1(0, 0, 1, 1, 0, 0, 0), &s_tex1_2);
         set_reg(GS_REG_TEX0_2, GS_SET_TEX0(blk, 4, GS_PSM_8, 8, 7, 1, 0, blk + CLOUDS_PALETTE, GS_PSM_32, 0, 0, 1), &s_tex0);
@@ -65,13 +64,16 @@ void gsb_puffs(RasterState *env, const GsPuff *p, int n)
     }
     z_apply(s_world_z ? 2 : 0);
     for (; n > 0; n--, p++) {
-        const uint32_t z = s_world_z ? zval_sz(p->z) : 0;
-        qword *q = ad_reserve(11);
-        AD_PUT(q, GS_REG_PRIM, GS_SET_PRIM(4, 1, 1, 0, 1, 0, 1, 1, 0));
-        AD_PUT(q, GS_REG_RGBAQ, (uint64_t)p->top);
+        const uint32_t z = s_world_z ? zval_sz(p->z) : 0, u0 = (p->kind & 3) * 64, v0 = (p->kind >> 2 & 1) * 64;
+        /* (its own picture's edge, which is empty, for all that is past it: a
+         * near lump's corners may lie anywhere) */
+        set_reg(GS_REG_CLAMP_2, GS_SET_CLAMP(2, 2, u0, u0 + 63, v0, v0 + 63), &s_clamp);
+        qword *q = ad_reserve(13);
+        AD_PUT(q, GS_REG_PRIM, GS_SET_PRIM(4, 1, 1, 0, 1, 0, 0, 1, 0));
         for (int i = 0; i < 4; i++) {
-            if (i == 2) AD_PUT(q, GS_REG_RGBAQ, (uint64_t)p->bottom);
-            AD_PUT(q, GS_REG_UV, GS_SET_UV(p->u[i & 1] << 3, p->v[i >> 1] << 3));
+            union { float f; uint32_t w; } s = { ((float)p->u[i] / 16.0f + (float)u0) / 256.0f }, t = { ((float)p->v[i] / 16.0f + (float)v0) / 128.0f };
+            AD_PUT(q, GS_REG_RGBAQ, (uint64_t)p->rgba[i] | (uint64_t)0x3F800000u << 32);
+            AD_PUT(q, GS_REG_ST, (uint64_t)s.w | (uint64_t)t.w << 32);
             AD_PUT(q, GS_REG_XYZ2, GS_SET_XYZ(txx(p->x[i] + ((env->off_x + 1024) << 4)), txy(p->y[i] + ((env->off_y + 1024) << 4)), z));
         }
     }

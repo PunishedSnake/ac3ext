@@ -113,7 +113,12 @@ in by its texels' own alpha. They go through `apply_state` for the target, then 
 `TEX0_2`, `TEX1_2`, `CLAMP_2`, `ALPHA_2`, `TEST_2`, `PABE` and `DTHE` through their
 shadows and move `s_state_epoch` on, so whoever comes next sets up its own again. Their
 picture and its palette lie in one of the slots (key `TP_SLOT`, `CLOUDS_ID`). They test
-the depth and never write it.
+the depth and never write it. A record has four corners of its own (`GsPuff`: a place, a
+colour and a texel each), cut to what the GS can be given by who makes it (clouds.c).
+
+**Between the missions a 16:9 picture's target lies one page further right** in its
+buffer (`s_beside`, `shown_fb`, gs_display.c), black before and after it. Who reads a
+target by its address (a dump, a screenshot, the canvas) asks `shown_fb`.
 
 **What is looked up once for a batch is read when it is looked up.** The small
 tables beside the renderer (`s_vuf_kept`: a material's page and levels) have a

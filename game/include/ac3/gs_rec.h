@@ -115,14 +115,15 @@ typedef struct {
 } GsWorldQuad;
 
 /* A lump of cloud (gs_clouds.c): two corners above, two below, in sixteenths
- * of a pixel before the drawing offset; its SZ; a colour and how much of it
- * shows (128: all) above and below; where in the picture, in half texels. A
+ * of a pixel before the drawing offset; its SZ; at each a colour and how much
+ * of it shows (128: all), and where in the picture. A
  * GR_PUFFS record has n of them at gr_words_at(at). */
 typedef struct {
     int16_t x[4], y[4];
     float z;
-    uint32_t top, bottom;
-    uint16_t u[2], v[2];
+    uint32_t rgba[4];
+    int16_t u[4], v[4];             /* 16ths of a texel in its own picture of 64 x 64, and past its ends */
+    uint32_t kind;                  /* which picture */
 } GsPuff;
 
 enum { GR_POLY = 1, GR_RECT, GR_STATE, GR_LINE, GR_FILL, GR_COPY, GR_UPLOAD, GR_DOTS, GR_WORLD_QUAD, GR_PUFFS };

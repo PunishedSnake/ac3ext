@@ -20,6 +20,11 @@
  * is 28 times the units a tick; the speed of sound falls with the height as in
  * the standard atmosphere, and the high air is dry.
  *
+ * Where a wing is, its own model says (wing_take): the sheet runs from its
+ * leading edge to behind its trailing edge at every place along the span, just
+ * over its upper side. With one outline for all it hung beside a delta and in
+ * front of a swept wing.
+ *
  * Drawn as the smoke puffs of the game's explosions in grey, small and many,
  * over thin surfaces that hold them together, all of it added to the picture
  * with its own depth: the aircraft hides what is behind it. Their colour is the
@@ -176,30 +181,151 @@ static void collar_draw(const Sight *s, float span, float aft, float strong, u32
     }
 }
 
-static void wings_draw(const Sight *s, float span, float aft, float drop, float strong, u32 beat, u32 who)
+/* ---- the shape of a wing ----
+ * At COLS places along the half span, out from the body: where the wing begins
+ * and ends (forward is up), and how high its upper side is at CHORD places in
+ * between (down is up). In units, as the wingtips are. */
+enum { COLS = 7, CHORD = 5, PARTS = 4, POINTS = 200 /* of a part */, CUTS = 160 };
+static const float k_col[COLS] = { 0.17f, 0.29f, 0.42f, 0.56f, 0.70f, 0.84f, 0.95f };
+typedef struct { u32 mesh, generation; bool known; float half, lead[COLS], trail[COLS], top[COLS][CHORD]; } Wing;
+static Wing s_wing[FLYERS];
+typedef struct { float z0, y0, z1, y1; } Cut;                           /* a polygon's, by the plane at one of the places; z0 the further back */
+
+static u32 cuts_at(float x, const float (*at)[3], u32 points, const u32 lists[2], bool lit, Cut *out, u32 n)
 {
-    enum { ALONG = 5, ACROSS = 4 };
-    static const float k_across[ACROSS][2] = { { 0.10f, 0.5f }, { 0.34f, 1.0f }, { 0.64f, 0.75f }, { 0.95f, 0.0f } };        /* where, how thick */
-    static const float k_along[ALONG][3] = { { 0.05f, 0.0f, 0.02f }, { 0.25f, 0.8f, 0.06f }, { 0.55f, 1.0f, 0.09f }, { 0.95f, 0.5f, 0.08f }, { 1.25f, 0.0f, 0.06f } };    /* from the leading edge in chords, how thick, how high */
-    /* the leading edge and the chord, as far out */
-    float lead_at(float out) { return aft + (0.88f - 0.80f * out) * span; }
-    float chord_at(float out) { return (0.82f - 0.55f * out) * span; }
+    static const u8 k_round[2][4] = { { 0, 1, 2, 0 }, { 0, 1, 3, 2 } };                 /* a quad's corners go as a strip's */
+    for (u32 l = 0; l < 2; ++l) {
+        const u32 corners = 3 + l;
+        u32 q = lists[l] + 4;
+        for (u32 left = mem_r32(lists[l]); left && left < 1024 && n < CUTS; --left, q += lit ? 24 : l ? 36 : 32) {
+            const float *p[4];
+            bool fine = true;
+            for (u32 c = 0; c < corners; ++c) { const u32 k = mem_r8(q + 4 + k_round[l][c]); fine &= k < points; p[c] = at[k < points ? k : 0]; }
+            if (!fine) continue;
+            /* (fins, and the sides of the body, are no wing) */
+            const float a[3] = { p[1][0] - p[0][0], p[1][1] - p[0][1], p[1][2] - p[0][2] }, b[3] = { p[2][0] - p[0][0], p[2][1] - p[0][1], p[2][2] - p[0][2] };
+            const float nx = a[1] * b[2] - a[2] * b[1], ny = a[2] * b[0] - a[0] * b[2], nz = a[0] * b[1] - a[1] * b[0];
+            if (ny * ny < 0.15f * (nx * nx + ny * ny + nz * nz)) continue;
+            Cut cut = { 1e9f, 0, -1e9f, 0 };
+            for (u32 c = 0; c < corners; ++c) {
+                const float *const from = p[c], *const to = p[(c + 1) % corners];
+                if ((from[0] < x) == (to[0] < x)) continue;
+                const float t = (x - from[0]) / (to[0] - from[0]), y = from[1] + (to[1] - from[1]) * t, z = from[2] + (to[2] - from[2]) * t;
+                if (z < cut.z0) { cut.z0 = z; cut.y0 = y; }
+                if (z > cut.z1) { cut.z1 = z; cut.y1 = y; }
+            }
+            if (cut.z1 >= cut.z0) out[n++] = cut;
+        }
+    }
+    return n;
+}
+
+static void wing_take(Wing *w, u32 e)
+{
+    /* model_prepare.c: the player's own is made of parts, of which the second is
+     * its hull, and the third, eighth and tenth what moves on it (wings that
+     * swing, tails); the others are each of a piece */
+    const u32 table = mem_r32(mem_r32(G_WORLD) + 592);
+    const bool lit = mem_r8(e + 5) & 1u;
+    static const u8 k_part[PARTS] = { 1, 2, 7, 9 };
+    static float at[PARTS][POINTS][3];
+    u32 count[PARTS], lists[PARTS][2], parts = 0, whole = 0;
+    for (u32 k = 0; k < (lit ? PARTS : 1u); ++k) {
+        const u32 model = lit ? mem_r32(mem_r32(table + 12) + 4u * k_part[k]) : mem_r32(table + 16u * mem_r8(e + 4));
+        const u32 points = model >> 28 == 8 ? mem_r32(model + 12) : 0;                  /* (its nearest shape) */
+        if (!k) {
+            if (w->mesh == points && w->generation == g_map_generation) return;
+            *w = (Wing){ .mesh = points, .generation = g_map_generation };
+        }
+        const u32 n = points >> 28 == 8 ? mem_r32(points) : 0, l[2] = { mem_r32(model + 20), mem_r32(model + 24) };
+        if (n < 3 || n > POINTS || l[0] >> 28 != 8 || l[1] >> 28 != 8) { if (k) continue; return; }
+        for (u32 i = 0; i < n; ++i) {
+            const u32 three = points + 4 + 20 * (i / 3), c = i % 3;
+            float *const p = at[parts][i];
+            p[0] = (float)mem_r16s(three + 4 * c) / 4.0f; p[1] = (float)mem_r16s(three + 4 * c + 2) / 4.0f; p[2] = (float)mem_r16s(three + 12 + 2 * c) / 4.0f;
+            w->half = AC3_MAX(w->half, p[0]);
+        }
+        count[parts] = n; lists[parts][0] = l[0]; lists[parts][1] = l[1]; whole += n;
+        ++parts;
+    }
+    if (w->half < 4.0f) return;
+    static Cut cut[CUTS];
+    const float near = 0.03f * w->half;
+    for (s32 c = COLS - 1; c >= 0; --c) {                               /* from the tip, which is nothing but wing */
+        u32 cuts = 0;
+        for (u32 k = 0; k < parts; ++k) cuts = cuts_at(k_col[c] * w->half, (const float (*)[3])at[k], count[k], lists[k], lit, cut, cuts);
+        if (!cuts) return;
+        for (u32 i = 1; i < cuts; ++i) { const Cut one = cut[i]; u32 k = i; for (; k && cut[k - 1].z0 > one.z0; --k) cut[k] = cut[k - 1]; cut[k] = one; }
+        /* the pieces that hang together; of these the longest, or the one that goes on from the last place's */
+        float best = -1e9f, from = 0, to = 0;
+        for (u32 i = 0; i < cuts; ) {
+            float a = cut[i].z0, b = cut[i].z1;
+            for (++i; i < cuts && cut[i].z0 <= b + near; ++i) b = AC3_MAX(b, cut[i].z1);
+            const float good = c == COLS - 1 ? b - a : AC3_MIN(b, w->lead[c + 1]) - AC3_MAX(a, w->trail[c + 1]);
+            if (good > best) { best = good; from = a; to = b; }
+        }
+        /* at the root the body begins: there the edges go on as they came */
+        if (c < COLS - 2) {
+            const float on = (k_col[c + 1] - k_col[c]) / (k_col[c + 2] - k_col[c + 1]), slack = 0.16f * w->half;
+            to = AC3_MIN(to, w->lead[c + 1] + AC3_MAX((w->lead[c + 1] - w->lead[c + 2]) * on, 0.0f) + slack);
+            from = AC3_MAX(from, w->trail[c + 1] + AC3_MIN((w->trail[c + 1] - w->trail[c + 2]) * on, 0.0f) - slack);
+        }
+        w->lead[c] = to; w->trail[c] = from;
+        for (u32 k = 0; k < CHORD; ++k) {
+            const float z = to - (to - from) * (0.02f + 0.96f * (float)k / (CHORD - 1));
+            float y = 1e9f;
+            for (u32 i = 0; i < cuts; ++i) if (z >= cut[i].z0 && z <= cut[i].z1)
+                y = AC3_MIN(y, cut[i].y0 + (cut[i].y1 - cut[i].y0) * (z - cut[i].z0) / AC3_MAX(cut[i].z1 - cut[i].z0, 0.01f));
+            w->top[c][k] = y < 1e8f ? y : k ? w->top[c][k - 1] : c + 1 < COLS ? w->top[c + 1][k] : 0;
+        }
+    }
+    w->known = true;
+#if defined(AC3_SCRIPTED) || defined(AC3_DEBUG)
+    extern void rt_log(const char *fmt, ...);
+    rt_log("vapour: model %d, %u points, half span %.1f, root %.1f to %.1f, tip %.1f to %.1f, %.1f high\n", lit ? -1 : (int)mem_r8(e + 4), (unsigned)whole, (double)w->half,
+           (double)w->lead[1], (double)w->trail[1], (double)w->lead[COLS - 1], (double)w->trail[COLS - 1], (double)-w->top[1][2]);
+#endif
+}
+/* there: out along the half span (0 to 1), so many chords behind the leading edge */
+static void wing_at(const Wing *w, float out, float back, float *y, float *z, float *chord)
+{
+    u32 c = 0;
+    while (c < COLS - 2 && out > k_col[c + 1]) ++c;
+    const float t = AC3_CLAMP((out - k_col[c]) / (k_col[c + 1] - k_col[c]), 0.0f, 1.3f);
+    const float lead = w->lead[c] + (w->lead[c + 1] - w->lead[c]) * t, trail = w->trail[c] + (w->trail[c + 1] - w->trail[c]) * t;
+    const float place = AC3_CLAMP(back, 0.0f, 1.0f) * (CHORD - 1);
+    const u32 k = AC3_MIN((u32)place, CHORD - 2u);
+    const float s = place - (float)k, a = w->top[c][k] + (w->top[c][k + 1] - w->top[c][k]) * s, b = w->top[c + 1][k] + (w->top[c + 1][k + 1] - w->top[c + 1][k]) * s;
+    *chord = lead - trail;
+    *z = lead - back * *chord;
+    *y = a + (b - a) * AC3_MIN(t, 1.0f);
+}
+
+static void wings_draw(const Sight *s, const Wing *w, float strong, u32 beat, u32 who)
+{
+    enum { ALONG = 6, ACROSS = 7 };
+    static const float k_across[ACROSS] = { 0.45f, 0.95f, 1.0f, 0.85f, 0.6f, 0.3f, 0.0f };                          /* how thick, at k_col */
+    static const float k_along[ALONG][3] = { { 0.02f, 0.0f, 0.004f }, { 0.18f, 0.75f, 0.03f }, { 0.42f, 1.0f, 0.05f }, { 0.72f, 0.8f, 0.05f }, { 1.0f, 0.45f, 0.04f }, { 1.30f, 0.0f, 0.03f } };    /* in chords, how thick, how high over it */
+    if (!w->known) return;
     for (s32 side = -1; side <= 1; side += 2) {
         Mist at[ALONG][ACROSS];
         for (u32 a = 0; a < ACROSS; ++a) for (u32 l = 0; l < ALONG; ++l) {
             const u32 cell = a + 8 * l + 64 * (u32)(side + 1) + 1024 * who;
-            const float out = k_across[a][0], t = (float)(beat & 1u) / 2.0f, thin = 0.35f + 0.65f * (noise(cell, beat >> 1) * (1.0f - t) + noise(cell, (beat >> 1) + 1) * t);
-            at[l][a] = mist(s, (float)side * out * span, drop * out - k_along[l][2] * span, lead_at(out) - k_along[l][0] * chord_at(out),
-                            0.30f * strong * k_across[a][1] * k_along[l][1] * thin);
+            const float t = (float)(beat & 1u) / 2.0f, thin = 0.35f + 0.65f * (noise(cell, beat >> 1) * (1.0f - t) + noise(cell, (beat >> 1) + 1) * t);
+            float y, z, chord;
+            wing_at(w, k_col[a], k_along[l][0], &y, &z, &chord);
+            at[l][a] = mist(s, (float)side * k_col[a] * w->half, y - (k_along[l][2] + 0.012f) * w->half, z, 0.30f * strong * k_across[a] * k_along[l][1] * thin);
         }
         const u32 run = surfaces();
         for (u32 l = 0; l + 1 < ALONG; ++l) for (u32 a = 0; a + 1 < ACROSS; ++a) patch(&at[l][a], &at[l][a + 1], &at[l + 1][a], &at[l + 1][a + 1]);
         surfaces_done(s, run);
         for (u32 n = 0; n < 10; ++n) {                                  /* puffs over it, close together at the root */
             const u32 cell = n + 32 * (u32)(side + 1) + 128 * who + 64;
-            const float out = 0.14f + 0.62f * (float)(n % 5) / 5.0f + 0.05f * noise(cell, 1), along = n < 5 ? 0.35f : 0.75f;
-            puff(s, (float)side * out * span, drop * out - (0.07f + 0.05f * noise(cell, 2)) * span, lead_at(out) - along * chord_at(out),
-                 (0.34f - 0.18f * out) * span, 0.20f * strong * (1.0f - 0.6f * out), cell, beat);
+            const float out = 0.20f + 0.60f * (float)(n % 5) / 5.0f + 0.05f * noise(cell, 1);
+            float y, z, chord;
+            wing_at(w, out, n < 5 ? 0.32f : 0.72f, &y, &z, &chord);
+            const float wide = AC3_CLAMP(0.55f * chord, 0.10f * w->half, 0.34f * w->half);
+            puff(s, (float)side * out * w->half, y - 0.22f * wide - 0.02f * w->half * noise(cell, 2), z, wide, 0.20f * strong * (1.0f - 0.6f * out), cell, beat);
         }
     }
 }
@@ -238,9 +364,9 @@ void vapour_draw(void)
         for (u32 k = 0; k < 9; ++k) s.m[k / 3][k % 3] = (float)mem_r16s(m + 2 * k) / 4096.0f;
         const u32 tips = tips_of(e, type);
         const float span = AC3_CLAMP(fabsf((float)mem_r16s(tips)) / 512.0f, 20.0f, 50.0f);
-        const float drop = (float)mem_r16s(tips + 2) / 512.0f, aft = AC3_MAX((float)mem_r16s(tips + 4) / 512.0f, -0.6f * span);
+        const float aft = AC3_MAX((float)mem_r16s(tips + 4) / 512.0f, -0.6f * span);
         s.entry = (u32)AC3_CLAMP((s32)(depth - span) >> 3, 12, 4094) - 12;
         if (air->cone >= 0.03f) collar_draw(&s, span, aft, air->cone, beat, i);
-        if (air->wing >= 0.03f) wings_draw(&s, span, aft, drop, air->wing, beat, i);
+        if (air->wing >= 0.03f) { wing_take(&s_wing[i], e); wings_draw(&s, &s_wing[i], air->wing, beat, i); }
     }
 }
