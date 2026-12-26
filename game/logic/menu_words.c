@@ -238,6 +238,49 @@ static const char *const k_words[][4] = {
     { "PHOTO%03d.JPG ON THE CARD", "", "", "PHOTO%03d.JPG su card" },
     { "NO ROOM TO SAVE A PHOTO", "", "", "Spazio insufficiente" },
     { "O PHOTO   X BACK", "", "", "O foto   X indietro" },
+    /* two players: the simulator's page, and the HUD's lines */
+    { "VERSUS", "Versus", "対戦", "Versus" },
+    { "MODE", "", "", "Modo" },
+    { "TIME", "", "", "Tempo" },
+    { "SCORE BY", "", "", "Conta" },
+    { "FIRST TO", "", "", "Primo a" },
+    { "MOST KILLS", "", "", "Più abbattuti" },
+    { "ONE ON ONE", "", "", "Uno contro uno" },
+    { "POINTS", "", "", "Punti" },
+    { "KILLS", "", "", "Abbattuti" },
+    { "KILL", "", "", "Abbattuto" },
+    { "CHOOSE A MODE", "Choose a mode", "モードの選択", "Scegli il modo" },
+    { "CHOOSE A PLACE", "Choose a place", "場所の選択", "Scegli il luogo" },
+    { "THE FIRST PLAYER'S AIRCRAFT", "Player 1's aircraft", "1Pの機体", "Aereo del giocatore 1" },
+    { "THE SECOND PLAYER'S AIRCRAFT", "Player 2's aircraft", "2Pの機体", "Aereo del giocatore 2" },
+    { "TIME LIMIT", "Time limit", "制限時間", "Limite di tempo" },
+    { "HOW TO WIN", "How to win", "勝利条件", "Come si vince" },
+    { "HOW GOOD THE ENEMIES ARE", "How good the enemies are", "敵の強さ", "Bravura dei nemici" },
+    { "BEGIN", "Begin", "開始", "Inizia" },
+    { "A DRAW", "", "", "Pareggio" },
+    { "WINS", "", "", "vince" },
+    { "SHOT DOWN", "Shot down", "撃墜", "Abbattuto" },
+    { "PLAYER 2", "Player 2", "プレイヤー2", "Giocatore 2" },
+    /* named enemies */
+    { "ACE", "", "", "Asso" },
+    { "O ACES", "", "", "O assi" },
+    { "ACES", "Aces", "エース", "Assi" },
+    { "GUESTS", "Guests", "ゲスト", "Ospiti" },
+    { "RECORDS", "Records", "記録", "Dati" },
+    { "STILL FLYING", "", "", "Ancora in volo" },
+    { "HE COMES WHEN YOU", "", "", "Arriva quando" },
+    { "ON NORMAL, HARD OR VERY HARD", "", "", "A livello normale o superiore" },
+    { "ON HARD OR VERY HARD, ONCE", "", "", "A livello difficile, dopo" },
+    { "HAS BEEN SHOT DOWN", "", "", "abbattuto" },
+    { "SHOOT DOWN %u ENEMIES WITHIN %u SECONDS", "", "", "abbatti %u nemici in %u secondi" },
+    { "DESTROY A TARGET IN THE FIRST %u SECONDS", "", "", "distruggi un bersaglio nei primi %u secondi" },
+    { "SHOOT DOWN %u ENEMIES WITHOUT BEING HIT", "", "", "abbatti %u nemici senza essere colpito" },
+    { "DESTROY %u ENEMIES THAT ARE NOT TARGETS", "", "", "distruggi %u nemici che non sono bersagli" },
+    { "SHOOT DOWN %u WITH THE GUN", "", "", "ne abbatti %u con il cannone" },
+    { "DESTROY %u ENEMIES WITH %u MISSILES AT MOST", "", "", "distruggi %u nemici con al massimo %u missili" },
+    { "FLY BELOW 500 FT FOR %u SECONDS IN ALL", "", "", "voli sotto i 500 piedi per %u secondi in tutto" },
+    { "CLIMB ABOVE %u000 FT", "", "", "sali oltre i %u000 piedi" },
+    { "LET A WINGMAN SHOOT DOWN AN ENEMY", "", "", "un gregario abbatte un nemico" },
     /* the Mission Builder: its page, then the editor */
     { "MISSION BUILDER", "Mission Builder", "ミッションビルダー", "Editor Missioni" },
     { "WHAT TO BUILD ON", "What to build on", "土台の選択", "Da dove iniziare" },
@@ -333,11 +376,11 @@ const char *menu_say(const char *english)
 static const char *capitals(const char *english, bool apostrophes)
 {
     /* (a few can be asked for before one of them is drawn) */
-    static char text[8][40];
+    static char text[12][64];
     static u32 turn;
     const char *from = menu_tongue() == TONGUE_ITALIAN ? found(english, ITALIAN) : NULL;
     if (!from) return english;
-    char *const to = text[turn++ % 8];
+    char *const to = text[turn++ % 12];
     u32 n = 0;
     for (bool form = false; *from && n < sizeof text[0] - 2; ++from) {
         const u8 c = (u8)*from;
@@ -349,7 +392,7 @@ static const char *capitals(const char *english, bool apostrophes)
         }
         if (c == '%') form = true;      /* ("%03d" stays) */
         to[n++] = !form && c >= 'a' && c <= 'z' ? (char)(c - 32) : (char)c;
-        if (c == 'd') form = false;
+        if (c == 'd' || c == 'u') form = false;
     }
     to[n] = 0;
     return to;

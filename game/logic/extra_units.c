@@ -34,11 +34,14 @@ static struct { u32 at; u8 slot[EXTRAS]; u8 first; } s_ours;     /* at: our rows
 u32 extra_units(u32 count)
 {
     memset(&s_ours, 0, sizeof s_ours);
+    aces_fit(NULL);
     if ((g_map.on && !g_map.as_mission) || g_free_flight.active || !unit_models()) return count;
     s_ours.first = (u8)count;
     const s32 mission = mem_r16s(mem_r32(G_SCENE) + SC_MISSION);
     if (duo_on() && mission != 42 && count < 32) s_ours.slot[EXTRA_AHAB] = (u8)count++;          /* (in orbit nobody flies along) */
-    if (ace_of_mission(mission) && count < 32) s_ours.slot[EXTRA_ACE] = (u8)count++;
+    const Ace *const ace = ace_of_mission(mission);
+    aces_fit(ace);
+    if (ace) for (u32 k = 0; k <= ace->others && count < 32; ++k) s_ours.slot[EXTRA_ACE + k] = (u8)count++;
     if (count == s_ours.first) return count;
     s_ours.at = mem_alloc(BYTES * EXTRAS);
     for (u32 k = 0; k < BYTES * EXTRAS; k += 4) mem_w32(s_ours.at + k, 0);
@@ -86,7 +89,16 @@ void extra_goes(u32 who)
     mem_w32(G_SLOT_FLAGS + 4 * i, 0);
     wing_plane_off(i);
 }
-void extra_begins(void) { for (u32 k = 0; k < EXTRAS; ++k) extra_goes(k); }
+void extra_begins(void)
+{
+    for (u32 k = 0; k < EXTRAS; ++k) extra_goes(k);
+    aces_ready();
+}
+bool extra_ready(u32 who, u32 plane, const Paint *paint)
+{
+    WingPlane is;
+    return extra_slot(who) && wing_plane_painted(extra_slot(who), plane, 0, paint, &is);
+}
 
 /* how low and how high the mission's own pilots go: the first enemy's, or the first there is */
 static void band(u8 *arms)
@@ -111,7 +123,7 @@ bool extra_comes(u32 who, const ExtraUnit *how)
     WingPlane is;
     if (lib < 0) return false;
     const UnitModel *const m = unit_model((u32)lib);
-    if (!wing_plane_put(i, how->plane, 0, &is)) return false;
+    if (!wing_plane_painted(i, how->plane, 0, how->paint, &is)) return false;
     /* (level, reach, aim, patience, ...: own_mission.c has them for its pilots) */
     static const struct { u8 level, reach; s16 v[6]; } k_skill[4] = {
         { 0, 2, { 55, 1550, 0, 280, 600, 360 } }, { 1, 4, { 80, 1300, 0, 200, 900, 330 } },

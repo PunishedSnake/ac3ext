@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "logic/aces.h"
 #include "logic/dogfight.h"
 #include "logic/seat.h"
 
@@ -86,6 +87,7 @@ void sim_step3(void)
     
     GUEST_FRAME(f, 24);
     ai_flags_update();
+    aces_tick();
     seat_before_ai();
     ai_update();
     seat_after_ai();

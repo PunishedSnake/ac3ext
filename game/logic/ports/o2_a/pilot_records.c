@@ -2,6 +2,10 @@
  * ports/o2_a/pilot_records.c - translated from upstream AC3-decomp engine/sim/game/ports/o2_a/pilot_records.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
+#include "logic/aces.h"
+#include "logic/files_best.h"
+#include "logic/menu_kit.h"
+#include "logic/menu_words.h"
 #include "logic/port.h"
 
 #define K_DIALOG (0x80112DDCu)
@@ -94,12 +98,26 @@ u32 o2_pilot_records(void)
             step = 2;
         }
     } else if ((mem_r32(scene() + K_PRESSED) & 0x20) && !(mem_r32(scene() + K_HELD) & 0x5F)) {
+        files_best_away();
         o2_entry_enter(0, 1);
         mem_w8(mem_r32(K_DIALOG), 0);
         mem_w8(mem_r32(K_DIALOG) + 1, 0);
         heap_set(mem_r32(mem_r32(K_MENU) + 0x28));
         sound_play(0x3B);
         mem_w32(scene() + K_PRESSED, 0);
+    }
+    /* (the port's own: O leads on to the aces, aces_page.c) */
+    if (g_settings_menu && kit_ready(true)) {
+        kit_text_in(26, 72, 24, menu_word("O ACES"), KIT_WHITE);
+        kit_button(24, 14, 76, 32, KIT_ORANGE);
+        if ((mem_r32(scene() + K_PRESSED) & 0x10) && !(mem_r32(scene() + K_HELD) & 0x2F)) {
+            files_best_away();
+            mem_w8(mem_r32(K_DIALOG), K_ENGINE_PAGE + ENGINE_ACES);
+            mem_w8(mem_r32(K_DIALOG) + 1, 0);
+            heap_set(mem_r32(mem_r32(K_MENU) + 0x28));
+            mem_w32(scene() + K_PRESSED, 0);
+            step = 0;
+        }
     }
     if (step) {
         mem_w8(panel() + 0x34, step);

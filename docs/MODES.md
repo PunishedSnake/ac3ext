@@ -1,7 +1,7 @@
-# Modes to come (plan, December 2026)
+# Modes beside the story
 
-What the owner asked for beside the story, and how it can be done. Named aces
-and the Inter-Corporate War have their own pages (docs/ACES.md,
+What the owner asked for beside the story: what is there, and how the rest can be
+done. Named aces and the Inter-Corporate War have their own pages (docs/ACES.md,
 docs/INTER_CORPORATE_WAR.md), as has the Mission Builder.
 
 | | State |
@@ -12,7 +12,8 @@ docs/INTER_CORPORATE_WAR.md), as has the Mission Builder.
 | Dolby Pro Logic II | the original has it (below) |
 | Time trial | planned, small |
 | Arcade | planned, on top of it |
-| Split-screen | two views and a second player who flies and fights, hidden (`split_screen=1`); missions and VERSUS to come (below) |
+| Two players: the campaign | done (below) |
+| Two players: Versus | done (below) |
 
 ## Time trial and arcade
 
@@ -58,14 +59,32 @@ halves what EDGE SMOOTHING costs. What is new is the work that depends on the
 camera and is done once a tick today: which tiles are near (`terrain_outline`),
 the far land's rings, the sort of the effects.
 
-**What there is.** `split_screen=1` in AC3EXT.CFG (on no page yet) shows two
-views, and START on the second pad in flight takes over the first wingman's
-aircraft: he flies it with the player's own flight model, has a HUD, a radar and
-a target of his own, guns and missiles. START again gives it back to the AI. If
-he crashes or is shot down, the lower half goes to the next wingman, whom START
-takes over. A mission without wingmen has one view. Seen in PCSX2 with a scripted
-second pad (a line of TESTPAD.TXT that begins with `2:`); never on a console, and
-never with two people.
+**How one gets there** (`duo.c`). The title's page of files has one more key in the place N, S
+and J share: **2P**. Its page asks which mode, as the page of levels asks for one, with that
+page's own parts:
+
+- **NEW GAME**: the story from its beginning. The level is asked for next.
+- **LOAD GAME**: one of the six files. A second pilot joins the story where it is. The
+  file does not remember it: whoever loads it alone goes on alone.
+- **VERSUS**: the Mission Simulator, on the page VERSUS (below).
+
+**Nemo and Ahab.** The first player is Nemo and the second Ahab, wherever a name
+stands: by the marks, on the hangar's page, in the results. Ahab is one more aircraft in
+every mission (`extra_units.c`), beside the wingmen it has. So he is there from the first
+mission on, wherever nobody flies with Nemo in the original. The hangar's page of wingmen
+has him first, as PLAYER 2, with any of the 36 aircraft, a colour and a special weapon.
+Mission 42 (Zero Gravity) has no place for him: Nemo flies it alone, over the whole
+picture.
+
+- The second pad has him from the moment he is there. **SELECT and START** together
+  give him to the AI and take him back; START alone is the pause, on either pad.
+- Without a second pad the AI flies him and the picture is one.
+- Shot down, he is back ten seconds later behind Nemo. Nemo's end is the mission's
+  end, as ever. Choices of the story are the first player's.
+- Enemies shoot at him as at a wingman; he takes the damage a player takes.
+
+`split_screen=1` in AC3EXT.CFG still shows two views in a game for one, the second a
+wingman's, whom START on the second pad takes over. It is there for tests.
 
 **The picture** (`split.c`). The passes that draw a flight run twice a tick, for
 two cameras and half of the lines each.
@@ -113,33 +132,45 @@ Some 3 KB each way. His turns: the pad (`seat_pad`), after the AI's step
 first player's distances are worked out (`seat_relations`), his camera, his HUD.
 With one player none of it runs: `flight_compare.py`, 25,200 pictures the same.
 
-What he fires has his own slot's number (`seat_shooter`), so it counts as the
-wingman's and does not hit himself.
+What he fires has his own slot's number (`seat_shooter`), so it counts as his and does not
+hit himself.
 
-**Not yet his**: the special weapon of the loadout, TLS, flares, the missile
-camera; the warnings, the shaking and the pad's motors; messages (they stay in
-the upper half). He has the first player's missiles, and his aircraft takes as
-much as the wingman did, which for some in the story is everything.
+`E_FLAGS` of an aircraft the AI has thought for holds how it wants to move
+(0x600000). Only "missed" may stay when the player moves it (`seat_after_ai`), or its
+speed is the AI's: until this was found, the second player's throttle did nothing.
 
-**Next**, in this order:
+**Still the first player's alone**: TLS, the missile camera, the voices and messages.
 
-1. The rest of the list above, a name on his aircraft, and what both see when one
-   of them is down.
-2. A page: SPLIT SCREEN with the wingman's aircraft and weapons from the hangar's
-   list (`wing_hangar.c`), which already has every aircraft in the simulator.
-3. **Two in a mission, or the campaign**: enemies pick the nearer one; a script's
-   "the player" stays the first; both down is the end. Choices of the story are
-   the first player's.
-4. **VERSUS**: first to so many kills (3, 5, 10, 20) or time (3, 5, 10 minutes,
-   none); any map; any song (Free Flight's list and its preview); aircraft free or
-   the same for both; special weapons on or off; a handicap in hit points; the
-   AI's aircraft as a third side, or none. Free Flight is the mission it is built
-   on. What it needs from the code: the first player as a target of the second's
-   (his slot number inside a turn is the other's), hits from a slot of the same
-   side, and an end that is no mission's.
+### Versus
 
-**Open**: the image cache has two views to hold; the clouds of two views are 1.9
-ms in place of 0.6; both only measured in PCSX2.
+`versus.c`, and its page in the Mission Simulator (`ports/o2_a/versus_page.c`), which 2P opens by
+itself and which FREE FLIGHT has beside it whenever two play.
+
+| | |
+| --- | --- |
+| ONE ON ONE | first to 1, 3, 5 or 10 kills, or whoever has more when the time is up |
+| MOST KILLS | 28 enemies between the two, against the clock (3 to 15 minutes): who shot down more, or who has more points |
+| PLACE | every open map of the game. Not Bug Hunt, Zero Gravity, the tunnels of Geofront or the net |
+| Aircraft | any of the 36 for each |
+
+- A match is a **mission of one's own that nobody built** (`own_mission.c`): the map is the
+  game's, the units are dealt as the flight begins (`versus_deal`). Another deal every
+  time.
+- **Where**: the block of 16 by 16 tiles near the mission's beginning that has most
+  map under it, and for MOST KILLS most ground that is flat. Nine of the 28 stand on
+  the ground where there are flat tiles, or float where there is open water. Eight aircraft are up
+  at once; the next comes when one goes down.
+- **Points** (off or on): an aircraft 100 to 300 by its kind, what stands or floats 40 to
+  240 (`worth`). Being shot down costs 100.
+- **Whoever goes down is back at once**, elsewhere, whole, and for three seconds nothing
+  can hurt him.
+- **Sides**: in a duel each is the other's enemy. Ahab is one by his record; in his turn
+  the two exchange sides (`versus_sides`), so that his sight, radar and seeker treat Nemo
+  as Nemo's treat him.
+- Without a second pad the AI is Ahab, in both modes.
+
+**Next**: a song and a handicap on the page; more than one round; two players on maps built
+in the Mission Builder.
 
 ## Mission preload
 

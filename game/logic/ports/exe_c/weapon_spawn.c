@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "logic/aces.h"
 #include "logic/seat.h"
 #include "logic/dogfight.h"
 #include "logic/flares.h"
@@ -32,6 +33,7 @@ u32 weapon_alloc(u32 owner, u32 position, u32 velocity, s32 target)
     mem_w8(ownerCount, mem_r8(ownerCount) + 1);
     const u32 weapon = mem_r32(G_WEAPONS) + K_FIRST_WEAPON + K_WEAPON_STRIDE * index;
     missile_cam_launched(weapon, owner);
+    if (!(owner & 63u) || seat_has(owner & 63u)) aces_shot();
     flares_launched(weapon);
     enemies_launched(index);
     mem_w8(weapon + 4, 0);

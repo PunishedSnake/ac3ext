@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "logic/settings.h"
 #include "logic/map_editor.h"
 #include "logic/screen_draw.h"
 
@@ -425,6 +426,7 @@ u32 o2_phase0(void)
     reverb_on();
     free_flight_stop();                 /* (back from it, or never there) */
     builder_stop();
+    settings_commit();                  /* (an ace shot down in the flight: aces.c) */
     {
         const u32 s = sc();
         if (mem_r32(s + 0x96C) & 0x10u) {

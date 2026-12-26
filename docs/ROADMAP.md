@@ -32,9 +32,9 @@ history of this file.
 | | What | Why | Size |
 |---|---|---|---|
 | 1 | Enemies who know the ground | They keep to the height their mission gives them; nobody can be chased through a valley | middle |
-| 2 | Pilots with a manner of their own | The aces of the story fight like everybody of their skill. First step of [ACES.md](ACES.md) | middle |
+| 2 | Pilots with a manner of their own | The story's pilots and the named aces fight like everybody of their skill. [ACES.md](ACES.md) | middle |
 | 3 | Time trial with a ghost, an arcade hour, medals | Planned in [MODES.md](MODES.md) | middle |
-| 4 | Two players | Two views at 30 cost what one costs at 60, and the second player flies, aims and shoots (`split_screen=1`, on no page). To come: what is not his yet, a page in the menus, missions for two, VERSUS. [MODES.md](MODES.md), "Two players" | large |
+| 4 | More for two players | The story and Versus are there. To come: a handicap, a song, rounds; TLS and the missile camera for the second player. [MODES.md](MODES.md), "Two players" | small each |
 | 5 | Field of view, inverted pitch, cutscenes and texts that can be hurried | | small |
 
 ## Mission Builder
@@ -49,7 +49,7 @@ history of this file.
 
 - [INTER_CORPORATE_WAR.md](INTER_CORPORATE_WAR.md): a war on a map, with money and weeks. Its
   next step is a fight of three sides on one map, to see whether that is fun at all.
-- [ACES.md](ACES.md): 52 named opponents under conditions, and duels.
+- [ACES.md](ACES.md): duels with the aces, and their colours for the player.
 - Maps and aircraft from the player's own discs of Ace Combat 04, 5 and Zero, by the way
   Ace Combat 2's come ([AIRCRAFT_IMPORT.md](AIRCRAFT_IMPORT.md)). Nothing of them would be in
   this repository or a release.

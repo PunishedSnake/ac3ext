@@ -6,6 +6,7 @@
  * here plus whatever reads its value.
  */
 #include "logic/port.h"
+#include "logic/aces.h"
 #include "logic/settings.h"
 
 static const char *const k_off_on[] = { "OFF", "ON" };
@@ -106,6 +107,8 @@ int g_settings_dirty;
 
 __attribute__((weak)) void platform_settings_apply(void) {}
 __attribute__((weak)) int platform_settings_save(void) { return 0; }
+__attribute__((weak)) int aces_format(char *to, int size) { if (size) *to = 0; return 0; }       /* (tests of the renderer have no aces.c) */
+__attribute__((weak)) int aces_parse_line(const char *line) { (void)line; return 0; }
 /* (game_options.c: the game's own options in the same file; not in the host tests of the renderer) */
 __attribute__((weak)) int game_options_parse_line(const char *line) { (void)line; return 0; }
 __attribute__((weak)) int game_options_format(char *buf, int size) { (void)buf; (void)size; return 0; }
@@ -155,7 +158,7 @@ int settings_parse_line(const char *line)
         g_setting[i] = clamp_value(i, atoi(p));
         return 1;
     }
-    return game_options_parse_line(line);
+    return aces_parse_line(line) || game_options_parse_line(line);
 }
 
 int settings_format(char *buf, int size)
@@ -165,6 +168,7 @@ int settings_format(char *buf, int size)
     for (int i = 0; i < SETTING_COUNT && n < size; i++)
         if (i != SET_RESEARCH_MISSION && i != SET_RESEARCH_TILES && i != SET_RESEARCH_AIRCRAFT && i != SET_RESEARCH_SIMULATOR)   /* (a test-only redirect: for the run it was set for, never saved) */
             n += snprintf(buf + n, (size_t)(size - n), "%s=%d\n", k_settings[i].key, g_setting[i]);
+    if (n < size) n += aces_format(buf + n, size - n);
     if (n < size) n += game_options_format(buf + n, size - n);
     return n < size ? n : size - 1;
 }

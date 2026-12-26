@@ -5,6 +5,7 @@
 #ifndef AC3_LOGIC_WING_PLANES_H
 #define AC3_LOGIC_WING_PLANES_H
 
+#include "logic/paint.h"
 #include "logic/port.h"
 
 /* The lists' numbers: the game's 1 to 36, of which the last six are other fits
@@ -18,6 +19,7 @@ bool wing_planes_ahead(void);           /* a little more of them (pantry.c); fal
 typedef struct { u8 number; s16 type; u32 flight; } WingPlane;      /* its number among the mission's models, its type, its performance record */
 /* for the aircraft in a slot, whose own performance record is `flight`; false: there is no such model, or no room */
 bool wing_plane_put(u32 slot, u32 id, u32 flight, WingPlane *out);
+bool wing_plane_painted(u32 slot, u32 id, u32 flight, const Paint *paint, WingPlane *out);        /* in other colours */
 void wing_plane_off(u32 slot);          /* it has one of the mission's again */
 void wing_planes_end(void);             /* the mission's memory begins anew */
 #endif

@@ -2,6 +2,7 @@
  * ports/o134/account_selectors.c - translated from upstream AC3-decomp engine/sim/game/ports/o134/account_selectors.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
+#include "logic/files_best.h"
 #include "logic/port.h"
 #include "logic/duo.h"
 
@@ -137,6 +138,7 @@ u32 o1_saved_rank_choice(void)
     if (mem_r8(mem_r32(K_STATE) + K_RANK) >= JAILBREAK_KEY) o1_animation_command(13, 2);      /* (J or 2P is in their place) */
     o1_profile_details(mem_r8(mem_r32(K_STATE) + K_PILOT), mem_r8(mem_r32(K_STATE) + K_RANK));
     const u32 buttons = mem_r32(mem_r32(G_SCENE) + 300);
+    if ((buttons & 48u) == 16u && fade == 2) files_best_take();         /* (for RECORDS in the simulator) */
     if ((buttons & 48u) == 16u && fade == 2 && mem_r8(mem_r32(K_STATE) + K_RANK) == JAILBREAK_KEY) { jailbreak_choose(); return 0; }
     if ((buttons & 48u) == 16u && fade == 2 && mem_r8(mem_r32(K_STATE) + K_RANK) == DUO_KEY) { duo_choose(); return 0; }
     if ((buttons & 48u) == 16u || !fade) {

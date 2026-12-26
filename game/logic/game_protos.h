@@ -1483,7 +1483,7 @@ u32 o2_voice_samples(u32 channel);
 void o2_voice_script(u32 s);
 void o2x_list_open(bool last);           /* GAME CONFIG past its last entry (engine_pages.c) */
 void o2x_free_flight_ask(void), o2x_free_flight_page(bool opened);
-void o2x_builder_ask(void), o2x_builder_page(bool opened), o2x_versus_page(bool opened);
+void o2x_builder_ask(void), o2x_builder_page(bool opened), o2x_versus_page(bool opened), o2x_aces_page(bool opened);
 bool o2x_builder_asked(void);
 void o2x_builder_tab(bool chosen);      /* its button in the simulator's menu */
 bool o2x_free_flight_label(s32 x, u32 at);

@@ -942,6 +942,10 @@ menu's kind that came up once the mission had begun.)
   who they mean. The player's own aircraft was among the choices before, and showed as
   another one: his model is made of parts that no unit can have.
 - The page behind the pause menu's ORDERS has the same choices during the mission.
+- When two play, the second player's is the first of them (docs/MODES.md, "Two players").
+
+**RECORDS** opens in the Mission Simulator too, with the best of the account's files
+(`logic/files_best.c`), and has a page behind it, ACES: docs/ACES.md.
 
 **Special weapon** (`logic/special_weapons.c`), as every game since Ace Combat
 04 has it. The hangar's second choice is one weapon, with two entries: one for

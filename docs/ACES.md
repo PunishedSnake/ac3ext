@@ -1,112 +1,161 @@
-# Named aces (plan, December 2026)
+# Named aces
 
-Two kinds: **one ace of our own in each of the 52 missions**, who comes when a
-simple condition is met, and **visitors**, the great pilots of Ace Combat 2 to
-8, met in modes of their own. Nothing of this is built yet.
+**One ace of our own in 47 missions of the story, and 15 guests** from the other
+games, who come when a condition is met. Built (December 2026): `logic/aces.c` has
+who, where, when and in which colours; `logic/paint.c` paints; the page O ACES in
+RECORDS says it all to the player. The duels further below are still a plan. Seen in
+PCSX2 only.
 
-## What an ace is
+## The rules
 
-A record of ours, in the ELF, not game data:
+- **EASY**: nobody. **NORMAL** and up: the mission's own ace. **HARD** and **VERY
+  HARD**: once the own ace has been shot down (in any file), a mission that has a
+  guest brings the guest instead.
+- **He comes** the moment his condition is met, from ahead and to one side, 12,000 units
+  away (nearly six tiles), an enemy like others. He is no TGT: no mission waits for
+  him, and none ends with him.
+- **His name** stands beside his mark in the HUD's small letters, and with ACE: in
+  front of it as he comes; SHOT DOWN when he is.
+- **He is tougher** than the others of his aircraft: hit points twice an ordinary
+  aircraft's (a guest three times), between 100 and 200 before that.
+- **Remembered** in AC3EXT.CFG (`aces=`, 64 bits, by the place in `k_ace`: **add new ones at
+  the end**), for all files together. Written on the way back to the menus,
+  never in flight.
+- **Room**: his aircraft is one more than the mission has (`logic/extra_units.c`), as
+  the second player's is. Where there are no free slots he does not come.
+- **Nobody** in Geofront Attack, Zero Gravity, Pursuit, Tunnel Vision and Sole Survivor, where
+  there is no room for a stranger, nor in the second half of a mission that has two, in
+  Free Flight and on maps of one's own.
 
-| Field | |
-| --- | --- |
-| mission, callsign (at most 9 letters), aircraft | which of the game's 27 |
-| condition and its number | the list below |
-| where from | a bearing and a distance from the player, or from a target |
-| skill, hit points | the game's own three pilot records (`srec + 24`); three times the hits of its type |
-| colours | a palette change of the aircraft's own texture: base, stripe, tail |
-
-He is the player's enemy whoever else he fights, is not a TGT, and a mission
-never waits for him. He is announced as the later games do it: his callsign
-stands beside his mark (`lock_pilot` has the names of the story's seven pilots
-as pictures; an ace's goes there in the HUD's small letters).
-
-- **When**: from NORMAL up. On JAILBREAK he comes without the condition.
-- **Room**: a free aircraft slot (2 to 31). The fullest missions have 29 of 30
-  taken: there he takes the slot of somebody already shot down.
-- **Shot down**: his colours for that aircraft in the hangar (one more version
-  beside MODEL-ID, up and down, as the fits there now), and his line on a page
-  ACES in EXTRA, which says "?" and the mission until then.
-- **Only then, once he fled or the mission ended**: he is back next time.
+He needs `UNITS.BIN` (the image builder makes it): the aircraft are its models.
 
 ### Conditions
 
-Each is read from what the game counts already; a mission has one.
-
-| Key | Met when | From |
+| `When` | What the page says | Read from |
 | --- | --- | --- |
-| TIME n | the TGTs of the first phase are down in n seconds | `world + 12`, `G_MISSION + 32` |
-| ALL | everybody who is not a TGT is down | the slots' flags |
-| KILLS n/t | n enemies in t seconds | `mission_log_kill` |
-| CLEAN | no damage taken until the first TGT is down | `slot 0 + 78` |
-| LOW n | n seconds below 150 m, together | the ground's height, `player.c` |
-| HIGH n | above n metres once | `slot 0 + 12` |
-| GUN | one enemy by gun alone | `damage_apply`'s bits |
-| THROUGH | through a place: a bridge, an arch, between two towers | a box in the mission's map |
-| SAVE n | at most n missiles fired by the first TGT | the store's count |
-| WINGS | a wingman shoots one down under an order | `wingmen.c` |
+| KILLS n m | SHOOT DOWN n ENEMIES WITHIN m SECONDS | the times of the last eight |
+| TIME n | DESTROY A TARGET IN THE FIRST n SECONDS | the first TGT that goes down |
+| CLEAN n | SHOOT DOWN n ENEMIES WITHOUT BEING HIT | the player's hit points |
+| OTHERS n | DESTROY n ENEMIES THAT ARE NOT TARGETS | the slots' flags |
+| GUN n | SHOOT DOWN n WITH THE GUN | the kinds of hit (`+84`) |
+| SAVE n m | DESTROY n ENEMIES WITH m MISSILES AT MOST | launches |
+| LOW n | FLY BELOW 500 FT FOR n SECONDS IN ALL | the height the HUD shows |
+| HIGH n | CLIMB ABOVE n,000 FT | the same |
+| WINGS n | LET A WINGMAN SHOOT DOWN AN ENEMY | who shot |
 
-### Our 52
+### The page
 
-By the story's numbers. The side is the mission's enemy; the aircraft are those
-its pack or the packs of its side have.
+RECORDS, button O. An aircraft that turns in his colours (`logic/plane_picture.c`: a small
+picture drawn by the CPU, 64 texels at a time), his name, his aircraft, the game he is
+from, the mission, the condition in a sentence, the level he needs, and whether he
+has been shot down. Up and down one, left and right ten. English, Japanese and Italian.
+
+RECORDS was closed in the Mission Simulator, because the original has no pilot's record
+there. It opens now and shows the best of the account's files
+(`logic/files_best.c`: each mission's line is that of the file with the best rating; of two
+alike, the quicker one's).
+
+## The paint
+
+`paint_model` changes a copy of an aircraft of `UNITS.BIN` as it is read. No picture is
+made and no texture stored:
+
+1. The aircraft's palettes lose their colour and most of their contrast. What stays
+   are its lines, panels and lettering, in grey.
+2. Each corner of each polygon gets a colour, by where it lies along the
+   aircraft and which way the polygon looks. The texture times the colour is what
+   the GS draws anyway.
+
+Eleven parts can have a colour: base, second and third colour of a pattern,
+underside, a band, nose, wingtips, fins, spine, left and right wing. The patterns are
+camouflage, stripes, checks, front and rear, left and right half. The canopy stays dark
+and the engines glow. It costs nothing in flight.
+
+**The limit**: a colour begins and ends at a polygon's corner or fades between two.
+A thin line, a number or an emblem cannot be had this way; there are none, and those of
+other games would not be put here in any case.
+
+## Ours
+
+By the story's numbers. The colours are what was asked of the paint; where it could not
+do it (frayed edges, painted windows), it has the nearest.
 
 | No. | Mission | Callsign | Aircraft | Colours | Comes when |
 | --- | --- | --- | --- | --- | --- |
-| 1 | Awakening | DIALTONE | R-101 | white, one blue line | KILLS 4/90 |
-| 2 | Bravado | MOTHBALL | R-201 | dust grey, frayed edges | LOW 20 |
-| 3 | Enter Dision | CRASHDIET | R-101 | orange, black numbers | TIME 180 |
-| 4 | Paper Tiger | LANTERN | R-211 | sea green, yellow nose | ALL |
-| 5 | Broken Truce | GREENHORN | F-16XF | factory primer | CLEAN |
-| 6 | Ghosts of the Past | CANDLE | A/F-117X | soot, red canopy frame | LOW 30 (the ravine) |
-| 7 | No Clearance | NIGHTBUS | F/A-18I | dark blue, lit stripe | THROUGH the bridge's pylon |
-| 8 | Fragile Cargo | HAZMAT | R-201 | yellow and black | SAVE 6 |
-| 9 | Scylla and Charybdis | FERRYMAN | F-15S/MT | grey, two white oars | GUN |
-| 10 | Fates Intertwined | SNOWBLIND | R-102 | white on white | TIME 150 |
-| 11 | Reaching for Stars | PADLOCK | F/A-32C | steel, brass tail | ALL |
-| 12 | One-Way Ticket | STOWAWAY | F-16XA | sand, painted windows | LOW 25 |
-| 13 | Bug Hunt | CHECKSUM | R-101 | green, one digit wrong | TIME 240 |
-| 14 | Pawns in the Game | EN PASSANT | EF2000E | chequered tail | KILLS 3/60 |
-| 15 | Damage Control | BYSTANDER | R-103 | hazard red, no emblem | ALL, of both sides |
-| 16 | Broken Wings | BLACK ICE | Su-43 | black, frost on the edges | CLEAN |
-| 17 | Sphyrna | REMORA | R-311 | belly white, back blue | THROUGH, under the wing |
-| 18 | A Canopy of Stars | CURFEW | Su-37 | midnight, a street's lights | GUN |
-| 19 | Soldier of Fortune | OVERDRAFT | R-102 | red ink on white | TIME 180 |
-| 20 | Megafloat | TIDEMARK | R-211 | two blues, a waterline | TIME 240 |
-| 21 | Target Acquisition | APERTURE | RF-12A2 | matt black, a ring | HIGH 12000 |
-| 22 | Partners | THIRDWHEEL | R-201 | copper | WINGS |
-| 23 | Tainted Peace | WITNESS | F/A-18U | plain white, no name | SAVE 4 |
-| 24 | Stratosphere | THIN AIR | R-311 | pale, almost sky | HIGH 14000 |
-| 25 | Welcoming Committee | DOORBELL | R-101 | brass, a red dot | KILLS 3/60 |
-| 26 | Technology Transfer | PATENT | R-103 | blueprint | LOW 20 |
-| 27 | Claustrophobia | CANARY | R-102 | yellow | THROUGH the last hangar's gate |
-| 28 | Dilemma | COINTOSS | R-211 | one wing gold, one silver | GUN |
-| 29 | Betrayal | GALLOWS | R-311 | tar and rope | ALL |
-| 30 | Heart of the Serpent | ANTIVENOM | F-22C | scales | CLEAN |
-| 31 | Geofront Attack | DEAD END | R-103 | road sign | TIME 200 |
-| 32 | Casualties of War | EPITAPH | Su-43 | stone, a name worn away | SAVE 10 |
-| 33 | Geopelia | PIGEON | XR-900 | city grey | KILLS 5/60 |
-| 34 | The Orientation | BYPASS | R-201 | lane markings | LOW 30 (the freeway) |
-| 35 | Liquidation | FIRESALE | R-102 | price tags | TIME 200 |
-| 36 | Archnemesis | NOTARY | EF2000E | wax red seal | ALL |
-| 37 | Memory Error | PARITY | Su-37 | left half negative | CLEAN |
-| 38 | Electrosphere | GHOSTBIT | UI-4054 | wire frame | GUN |
-| 39 | Power for Life | METER | F-15S/MT | dials | TIME 210 |
-| 40 | Guardian Angel | HALO | F-22C | a ring on the back | WINGS |
-| 41 | Zero Gravity | VERTIGO | R-352 | gold foil | SAVE 8 |
-| 42 | The Prize | SALVAGE | F/A-32C | rust and rivets | CLEAN |
-| 43 | Utopian Dreams | SNOOZE | A/F-117X | grey, closed eyes | TIME 150, on the ground |
-| 44 | Reality Distortion | MIRAGE 2 | F/A-18I | his shadow's colour | KILLS 4/90 |
-| 45 | Counterrevolution | ENCORE | R-211 | stage red | ALL |
-| 46 | Pursuit | TAILGATE | R-103 | brake light red | THROUGH, both shafts |
-| 47 | Self Awareness | TURING | XR-900 | white, a question mark | GUN |
-| 48 | Resistance | OHM | R-102 | four coloured bands | TIME 180 |
-| 49 | Radio Silence | MUTE | R-101 | black, no lights | SAVE 5 |
-| 50 | Revenge | INTEREST | F-22C | green, compound | KILLS 5/90 |
-| 51 | Tunnel Vision | BLINKER | R-103 | two white cheeks | CLEAN |
-| 52 | Sole Survivor | LAST CALL | Su-43 | amber | HIGH 9000 |
+| 1 | Awakening | DIALTONE | R-101 | white, one blue line | 3 enemies within 90 s |
+| 2 | Bravado | MOTHBALL | R-201 | dust grey, frayed edges | 15 s below 500 ft in all |
+| 3 | Enter Dision | CRASHDIET | R-101 | orange, black numbers | a target in the first 120 s |
+| 4 | Paper Tiger | LANTERN | R-211 | sea green, yellow nose | 3 enemies that are no targets |
+| 5 | Broken Truce | GREENHORN | F-16XF | factory primer | 3 enemies without being hit |
+| 6 | Ghosts of the Past | CANDLE | A/F-117X | soot, red canopy frame | 20 s below 500 ft in all |
+| 7 | No Clearance | NIGHTBUS | F/A-18I | dark blue, lit stripe | 1 with the gun |
+| 8 | Fragile Cargo | HAZMAT | R-201 | yellow and black | 4 enemies with 6 missiles at most |
+| 9 | Scylla and Charybdis | FERRYMAN | F-15S/MT | grey, two white oars | 1 with the gun |
+| 10 | Fates Intertwined | SNOWBLIND | R-102 | white on white | a target in the first 90 s |
+| 11 | Reaching for Stars | PADLOCK | F/A-32C | steel, brass tail | 3 enemies that are no targets |
+| 12 | One-Way Ticket | STOWAWAY | F-16XA | sand, painted windows | 15 s below 500 ft in all |
+| 13 | Bug Hunt | CHECKSUM | R-101 | green, one digit wrong | 10 s below 500 ft in all |
+| 14 | Pawns in the Game | EN PASSANT | EF2000E | chequered tail | 3 enemies within 60 s |
+| 15 | Damage Control | BYSTANDER | R-103 | hazard red, no emblem | 4 enemies that are no targets |
+| 16 | Broken Wings | BLACK ICE | Su-43 | black, frost on the edges | 4 enemies without being hit |
+| 17 | Sphyrna | REMORA | R-311 | belly white, back blue | 15 s below 500 ft in all |
+| 18 | A Canopy of Stars | CURFEW | Su-37 | midnight, a street's lights | 1 with the gun |
+| 19 | Soldier of Fortune | OVERDRAFT | R-102 | red ink on white | a target in the first 120 s |
+| 20 | Megafloat | TIDEMARK | R-211 | two blues, a waterline | a target in the first 120 s |
+| 21 | Target Acquisition | APERTURE | RF-12A2 | matt black, a ring | above 25000 ft |
+| 22 | Partners | THIRDWHEEL | R-201 | copper | a wingman shoots one down |
+| 23 | Tainted Peace | WITNESS | F/A-18U | plain white, no name | 3 enemies with 4 missiles at most |
+| 24 | Stratosphere | THIN AIR | R-311 | pale, almost sky | 3 enemies within 60 s |
+| 25 | Welcoming Committee | DOORBELL | R-101 | brass, a red dot | 3 enemies within 60 s |
+| 26 | Technology Transfer | PATENT | R-103 | blueprint | 15 s below 500 ft in all |
+| 27 | Claustrophobia | CANARY | R-102 | yellow | 3 enemies within 90 s |
+| 28 | Dilemma | COINTOSS | R-211 | one wing gold, one silver | 1 with the gun |
+| 29 | Betrayal | GALLOWS | R-311 | tar and rope | 4 enemies that are no targets |
+| 30 | Heart of the Serpent | ANTIVENOM | F-22C | scales | 4 enemies without being hit |
+| 32 | Casualties of War | EPITAPH | Su-43 | stone, a name worn away | 4 enemies with 6 missiles at most |
+| 33 | Geopelia | PIGEON | XR-900 | city grey | 4 enemies within 60 s |
+| 34 | The Orientation | BYPASS | R-201 | lane markings | 20 s below 500 ft in all |
+| 35 | Liquidation | FIRESALE | R-102 | price tags | a target in the first 120 s |
+| 36 | Archnemesis | NOTARY | EF2000E | wax red seal | 3 enemies that are no targets |
+| 37 | Memory Error | PARITY | Su-37 | left half negative | 4 enemies without being hit |
+| 38 | Electrosphere | GHOSTBIT | UI-4054 | wire frame | above 20000 ft |
+| 39 | Power for Life | METER | F-15S/MT | dials | a target in the first 120 s |
+| 40 | Guardian Angel | HALO | F-22C | a ring on the back | a wingman shoots one down |
+| 42 | The Prize | SALVAGE | F/A-32C | rust and rivets | 3 enemies without being hit |
+| 43 | Utopian Dreams | SNOOZE | A/F-117X | grey, closed eyes | 15 s below 500 ft in all |
+| 44 | Reality Distortion | MIRAGE 2 | F/A-18I | his shadow's colour | 3 enemies within 90 s |
+| 45 | Counterrevolution | ENCORE | R-211 | stage red | 4 enemies that are no targets |
+| 47 | Self Awareness | TURING | XR-900 | white, a question mark | 1 with the gun |
+| 48 | Resistance | OHM | R-102 | four coloured bands | a target in the first 120 s |
+| 49 | Radio Silence | MUTE | R-101 | black, no lights | 4 enemies with 5 missiles at most |
+| 50 | Revenge | INTEREST | F-22C | green, compound | 4 enemies within 90 s |
 
-## Visitors
+## The guests
+
+| Callsign | Ace Combat | Mission | Aircraft | Colours | Where from | Comes when |
+| --- | --- | --- | --- | --- | --- | --- |
+| CIPHER | ZERO | Broken Truce | F-15S/MT | light grey, blue wingtips and fins | wiki (F-15C -CIPHER-) | 5 enemies without being hit |
+| GRABACR 1 | 5 | Scylla and Charybdis | Su-43 and 1 more | dark camouflage of three tones | [ModDB](https://www.moddb.com/addons/grabacr-and-ofnir) | 2 with the gun |
+| ZOE | 2 | Pawns in the Game | F-15S/MT | all red | wiki (Zone of Endless) | a target in the first 90 s |
+| PIXY | ZERO | Broken Wings | F-15S/MT | grey, the right wing red | [wiki](https://acecombat.wiki.gg/wiki/F-15C_-Pixy-) | 4 enemies within 60 s |
+| SOL 1 | 7 | Sphyrna | Su-37 | dark grey, orange wingtips and fins, white below | [ModDB](https://www.moddb.com/addons/sol-skins) | 2 with the gun |
+| YELLOW 13 | 04 | Megafloat | Su-37 and 1 more | grey camouflage; yellow wingtips, fins and belly; white nose | wikis ([Su-37](https://acecombat.wiki.gg/wiki/Su-37_-Yellow13-), [Su-33](https://acecombat.fandom.com/wiki/Su-33_-YELLOW_SQUADRON-)) | 4 enemies within 90 s |
+| MOBIUS 1 | 04 | Technology Transfer | F-22C | light blue in two tones | [wiki](https://acecombat.wiki.gg/wiki/F-22A_-Mobius3-) (his wingman's) | 5 enemies without being hit |
+| OFNIR 1 | 5 | Claustrophobia | Su-37 and 1 more | light camouflage | ModDB (as Grabacr) | 5 enemies with 5 missiles at most |
+| PASTERNAK | 6 | Casualties of War | XFA-36A | black in front, red behind | [Giant Bomb](https://www.giantbomb.com/cfa-44-nosferatu/3055-4731/) | 4 enemies that are no targets |
+| HUGIN | 7 | Geopelia | XR-900 | dark grey, orange wingtips | **from memory** | a target in the first 60 s |
+| ARES | 8 | The Orientation | Su-43 and 1 more | black, red panels, orange stripes | wiki (Lux Lunae, his unit) | 5 enemies with 6 missiles at most |
+| SELENE | 8 | Liquidation | X-49 | black, red panels, orange stripes | wiki (Lux Lunae, her unit) | above 30000 ft |
+| SOL 2 | 7 | Memory Error | Su-37 and 1 more | dark grey, light blue below | ModDB (as Sol 1) | a target in the first 90 s |
+| TRIGGER | 7 | Counterrevolution | F-22C | grey camouflage, white on the fins for the three strikes | the strikes: [TV Tropes](https://tvtropes.org/pmwiki/pmwiki.php/VideoGame/AceCombat7); the grey **from memory** | 5 enemies within 90 s |
+| RAZGRIZ 1 | 5 | Revenge | F-15S/MT and 3 more | all black, red wingtips | [wiki](https://acecombat.wiki.gg/wiki/Razgriz_Squadron) | 5 enemies without being hit |
+
+The aircraft are those of the player's Ace Combat 3 disc that come nearest: the F-15S/MT for
+every F-15 and for the F-14, the Su-37 for all of its family, the Su-43 for forward or odd
+wings, the XFA-36A for the Nosferatu. The colours are described in the sources; the exact
+shades are chosen by eye.
+
+## More visitors, and duels (plan)
 
 The pilots worth a meeting, by game, checked against the wikis on 25 December
 2026 (Sources). "Stand-in" is what the player's Ace Combat 3 disc has that comes
@@ -169,8 +218,7 @@ evades a missile it can outrun.
 
 ### Their aircraft
 
-- **Colours**: a palette and a few texels of ours over the texture the player's
-  own disc has. All of the stand-ins need only this.
+- **Colours**: as above.
 - **Real aircraft** the disc lacks: from free models, reduced to this game's
   size by `tools/aircraft/make.py` (docs/AIRCRAFT_IMPORT.md). F-14, T-50 (the
   Su-57's prototype), YF-23 and Tornado have flown in the game that way. None is
@@ -184,13 +232,13 @@ evades a missile it can outrun.
   (docs/AIRCRAFT_IMPORT.md). The PS2 games' models have five times the triangles, and the same tool
   brings them down.
 
-## Order of work
+## Next
 
-1. The record, the conditions and one ace (mission 1), his mark and name.
-2. The paint: a palette version of an aircraft in flight and in the hangar.
-3. All 52, and the ACES page. **Good for a release on its own.**
-4. ACE DUEL with the stand-ins.
-5. The FALKEN from the player's Ace Combat 2 disc: the aircraft is there, the duel
+1. ACE DUEL with the stand-ins: the map and the rounds are Versus's (docs/MODES.md), the
+   opponent is `ExtraUnit` with a paint.
+2. An ace's colours for the player in the hangar, once he has been shot down.
+3. A manner of flying for each: today they have the game's own three levels of skill.
+4. The FALKEN from the player's Ace Combat 2 disc: the aircraft is there, the duel
    with it is not.
 
 ## Sources

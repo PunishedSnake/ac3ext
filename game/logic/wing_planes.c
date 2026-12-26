@@ -18,6 +18,7 @@
  * mission begins without a wait, also when it is flown again.
  */
 #include "logic/own_mission.h"
+#include "logic/paint.h"
 #include "logic/planes.h"
 #include "logic/port.h"
 #include "logic/wing_planes.h"
@@ -31,7 +32,7 @@ extern void rt_log(const char *fmt, ...);
 void guest_map_extra(u8 *at, u32 size);
 void vapour_wings_forget(void);
 
-enum { MOST = 6, NUMBER = 14, ROOM = 0x6680, FLIGHT = 40, RECORDS = MOST * ROOM, EXTRA = RECORDS + 32 * FLIGHT, SECTOR = 2048, ONCE = 8 };       /* (numbers 14 to 23 are free in all missions) */
+enum { MOST = 8, NUMBER = 14, ROOM = 0x6680, FLIGHT = 40, RECORDS = MOST * ROOM, EXTRA = RECORDS + 32 * FLIGHT, SECTOR = 2048, ONCE = 8 };       /* (numbers 14 to 23 are free in all missions) */
 
 /* ---- which it is ---- */
 
@@ -150,7 +151,7 @@ static const u8 *whole(u32 lib)
 
 /* ---- in the flight ---- */
 
-typedef struct { s16 lib; u32 users; } Put;                             /* lib: + 1; users: a bit a slot */
+typedef struct { s16 lib; u32 users; const Paint *paint; } Put;         /* lib: + 1; users: a bit a slot; paint: an ace's colours, or NULL */
 static Put s_put[MOST];
 static u8 *s_room;                                                      /* the extra memory: the models, and a flight record a slot */
 static u8 s_square[4 * UNIT_PAGES], s_colours[UNIT_PALETTES];           /* whose, + 1 */
@@ -160,7 +161,7 @@ static void drop(u32 k)
 {
     for (u32 i = 0; i < sizeof s_square; ++i) if (s_square[i] == k + 1) s_square[i] = 0;
     for (u32 i = 0; i < sizeof s_colours; ++i) if (s_colours[i] == k + 1) s_colours[i] = 0;
-    s_put[k] = (Put){ 0, 0 };
+    s_put[k] = (Put){ 0, 0, NULL };
 }
 void wing_plane_off(u32 slot) { for (u32 k = 0; k < MOST; ++k) s_put[k].users &= ~(1u << slot); }
 void wing_planes_end(void)
@@ -183,7 +184,7 @@ static s32 square(u32 many)
     }
     return -1;
 }
-static bool texture(u32 k, const UnitModel *m, const u8 *from, u8 *model)
+static bool texture(u32 k, const UnitModel *m, const u8 *from, const u8 *colours, u8 *model)
 {
     const u32 n = m->squares == 4 ? 4 : 1, side = n == 4 ? 256 : 128;
     const s32 at = square(n);
@@ -195,7 +196,7 @@ static bool texture(u32 k, const UnitModel *m, const u8 *from, u8 *model)
     if (!s_page[page] && !(s_page[page] = memalign(64, TILE_PAGE_BYTES))) return false;
     for (u32 y = 0; y < side; ++y) memcpy(s_page[page] + 128 * (v + y) + u / 2, from + side / 2 * y, side / 2);
     for (u32 c = 0; c < m->palettes; ++c) {
-        memcpy(g_unit_pages.colours[clut[c]], from + 8192u * m->squares + 32 * c, 32);
+        memcpy(g_unit_pages.colours[clut[c]], colours + 32 * c, 32);
         s_colours[clut[c]] = (u8)(k + 1);
     }
     memset(&s_square[at], (int)k + 1, n);
@@ -204,7 +205,7 @@ static bool texture(u32 k, const UnitModel *m, const u8 *from, u8 *model)
     unit_polygons_to(m, model, UNIT_PAGE | page, u, v, clut);
     return true;
 }
-static bool put(u32 k, u32 lib)
+static bool put(u32 k, u32 lib, const Paint *paint)
 {
     const UnitModel *const m = unit_model(lib);
     const u8 *const from = whole(lib);
@@ -216,29 +217,35 @@ static bool put(u32 k, u32 lib)
     u8 *const model = s_room + ROOM * k;
     u32 at[4];
     memcpy(model, from, m->model_size);
-    if (!texture(k, m, from + m->model_size, model)) { drop(k); return false; }
+    const u8 *const texels = from + m->model_size;
+    u8 colours[32 * 8];
+    memcpy(colours, texels + 8192u * m->squares, 32u * AC3_MIN(m->palettes, 8u));
+    if (paint) paint_model(paint, model, m->details, m->detail_at, texels, m->squares == 4 ? 128 : 64, colours, AC3_MIN(m->palettes, 8u));
+    if (!texture(k, m, texels, colours, model)) { drop(k); return false; }
     unit_pointers_to(m, model, MEM_EXTRA_BASE + ROOM * k, at);
     const u32 table = mem_r32(mem_r32(G_WORLD) + 592) + 16u * (NUMBER + k);
     for (u32 d = 0; d < 4; ++d) mem_w32(table + 4 * d, at[d]);
     s_put[k].lib = (s16)(lib + 1);
+    s_put[k].paint = paint;
     vapour_wings_forget();              /* (another aircraft had this number) */
     rt_log("wingmen: type %u is model %u, %u bytes\n", (unsigned)m->type, (unsigned)(NUMBER + k), (unsigned)m->model_size);
     return true;
 }
-bool wing_plane_put(u32 slot, u32 id, u32 flight, WingPlane *out)
+bool wing_plane_put(u32 slot, u32 id, u32 flight, WingPlane *out) { return wing_plane_painted(slot, id, flight, NULL, out); }
+bool wing_plane_painted(u32 slot, u32 id, u32 flight, const Paint *paint, WingPlane *out)
 {
     const s32 lib = wing_plane_lib(id);
     wing_plane_off(slot);
     if (lib < 0) return false;
     u32 k = 0;
-    while (k < MOST && s_put[k].lib != (s16)(lib + 1)) ++k;
+    while (k < MOST && (s_put[k].lib != (s16)(lib + 1) || s_put[k].paint != paint)) ++k;
     if (k == MOST) {
         k = 0;
         while (k < MOST && s_put[k].users) ++k;
         if (k == MOST) return false;
         drop(k);
         for (u32 i = 0; i < MOST; ++i) if (!s_put[i].users) drop(i);      /* (nobody flies them any more: their textures' room) */
-        if (!put(k, (u32)lib)) return false;
+        if (!put(k, (u32)lib, paint)) return false;
     }
     s_put[k].users |= 1u << slot;
     const u32 record = MEM_EXTRA_BASE + RECORDS + FLIGHT * slot;

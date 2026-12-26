@@ -72,7 +72,7 @@ u32 o2_dialog_first_choice_input(void)
 {
     
     GUEST_FRAME(frame, 32);
-    const bool locked = (mem_r32(scene() + 0x96C) & 0x10u) != 0;
+    const bool locked = !g_settings_menu && (mem_r32(scene() + 0x96C) & 0x10u) != 0;      /* (RECORDS in the simulator: the original has it dark there) */
     o2_flag(0x3E, 1);
     
     u32 repeat(void) { return mem_r32(scene() + K_REPEAT); }

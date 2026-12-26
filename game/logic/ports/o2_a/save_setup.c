@@ -2,6 +2,7 @@
  * ports/o2_a/save_setup.c - translated from upstream AC3-decomp engine/sim/game/ports/o2_a/save_setup.cpp
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
+#include "logic/files_best.h"
 #include "logic/port.h"
 
 #define K_MENU (0x80112DC4u)
@@ -51,13 +52,16 @@ void o2_campaign_summary_setup(void)
     heap_set(mem_r32(entries + 4));
     mem_w32(mem_r32(K_MENU) + 476, ld_relocate_dir(mem_r32(entries)));
     mem_w32(K_SUMMARY, mem_alloc(64)); mem_w8(mem_r32(K_SUMMARY) + 60, 0);
+    const bool of_files = files_best_there();           /* (the simulator has no record of its own) */
     for (u32 id = 0; id < 59; ++id) if (mem_r8(mem_r32(G_SCENE) + 3340 + id)) {
         u32 summary = mem_r32(K_SUMMARY); mem_w8(summary + mem_r8(summary + 60), id);
         summary = mem_r32(K_SUMMARY); mem_w8(summary + 60, mem_r8(summary + 60) + 1);
     }
     u32 summary = mem_r32(K_SUMMARY);
-    mem_w8(summary + mem_r8(summary + 60), mem_r8(mem_r32(G_SCENE) + 908));
-    summary = mem_r32(K_SUMMARY); mem_w8(summary + 60, mem_r8(summary + 60) + 1);
+    if (!of_files) {                                    /* the mission to come */
+        mem_w8(summary + mem_r8(summary + 60), mem_r8(mem_r32(G_SCENE) + 908));
+        summary = mem_r32(K_SUMMARY); mem_w8(summary + 60, mem_r8(summary + 60) + 1);
+    }
     mem_w8(mem_r32(K_SUMMARY) + 61, 0);
     for (u32 i = 0; i < 64; ++i) if (mem_r8(stats + 24 + i) == 1) {
         summary = mem_r32(K_SUMMARY); mem_w8(summary + 61, mem_r8(summary + 61) + 1);

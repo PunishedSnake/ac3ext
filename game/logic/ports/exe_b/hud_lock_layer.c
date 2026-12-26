@@ -4,6 +4,7 @@
  * way to the target. 8003EFE0..80040E70 of the original.
  */
 #include "logic/ports/exe_b/hud_layer.h"
+#include "logic/aces.h"
 #include "logic/own_mission.h"
 #include "logic/flares.h"
 #include "logic/seat.h"
@@ -75,7 +76,7 @@ static void lock_type(u32 index, u32 kind, s32 x, s32 y)
 }
 static void lock_pilot(u32 index, u32 kind, s32 x, s32 y)
 {
-    const char *const name = seat_name(index);
+    const char *const his = seat_name(index), *const name = his ? his : ace_name(index);
     if (name) lock_word(name, x + 2 + word_wide(name), y);
     else if (kind != 255) lock_sign(0x800B1234u + 4 * kind, x + 2, y, 0x008300);
 }
@@ -252,7 +253,7 @@ u32 hud_draw(u32 hud, u32 inheritedColor)
     }
     hud_name_tag(); hud_warnings(hud); radar_update(hud);
     lock_draw(inheritedColor); hud_markers(hud); gauges_args(hud);
-    flares_count_draw(special_draw()); wing_draw(); own_task_draw();
+    flares_count_draw(special_draw()); wing_draw(); own_task_draw(); aces_draw();
     const u32 landing = mem_r32(mem_r32(G_WORLD) + 4) & 0x800u;
     if (landing) return landing_guidance(hud);
     return landing;

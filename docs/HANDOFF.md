@@ -1,5 +1,21 @@
 # Handoff: taking over AC3ext development
 
+## Two players, Versus, aces, the languages in a DVD (Claude Opus 5.6, 26 Dec 2026, late)
+
+- **2P** at the title (`duo.c`), **Ahab** in every mission (`extra_units.c`, `seat.c`), **Versus**
+  (`versus.c`): docs/MODES.md, "Two players". Nothing asks for `split_screen=1` any more.
+- **More aircraft than a mission has**: `extra_units.c` gives it rows of ours after its
+  own. Up to five, where slots are free.
+- **Aces and guests**: docs/ACES.md. Another one is a line at the end of `k_ace` (the file
+  remembers them by their place). Another colour is eleven numbers; `paint.c` does the rest.
+- **The aces' page** draws into texture memory at (576, 256), 64 by 256 texels of 16 bits, free
+  there and only there: right of it lie the kit's letters. Its aircraft is two pieces for that.
+- **RECORDS in the Mission Simulator**: `files_best.c`.
+- **The image builder** keeps the languages' files in a few large pieces, not in an image
+  for each: docs/PS2_FIT.md and docs/BUILDING.md.
+- **`settings_commit`** is in `o2_load.c` too now: what a flight changes in the settings is written on
+  the way back to the menus.
+
 ## Any aircraft for the wingmen, the shelf, ground that was missing (Claude Opus 5.6, 26 Dec 2026, night)
 
 - **A regression of the same evening, fixed**: no ground between the game's cut and the far land,
@@ -252,8 +268,8 @@ JPEG on USB or the card; a song's preview in Free Flight.
 
 Aircraft from elsewhere, down to this game's size: `tools/aircraft/make.py`,
 docs/AIRCRAFT_IMPORT.md (a tool; no such aircraft is in the repository).
-Planned, nothing built: docs/INTER_CORPORATE_WAR.md, docs/ACES.md, docs/MODES.md
-(time trial, arcade, split-screen; why no preload; where Pro Logic is), and the
+Planned, nothing built: docs/INTER_CORPORATE_WAR.md and in docs/MODES.md
+(time trial, arcade; why no preload; where Pro Logic is), and the
 Mission Builder's borders and seeds (docs/MISSION_BUILDER.md).
 
 **For whoever writes a scripted flight**: FAST LOADING is on by default and a
