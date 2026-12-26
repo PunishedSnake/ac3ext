@@ -1,5 +1,6 @@
 /*
- * logic/flares.c - flares for the player's aircraft (L3 + R3, FLARES).
+ * logic/flares.c - flares for the player's aircraft (L3 + R3, FLARES), and for
+ * the enemy's that carry some (dogfight.c).
  *
  * As Ace Combat 7 and 8 have them: both sticks pressed together let a salvo
  * go, three pairs in a third of a second, and a missile on its way to the
@@ -14,6 +15,9 @@
  * steers for the flare then (wpn_homing asks flares_lead), and flies on
  * straight when that is out.
  *
+ * The enemy's work the same way on the player's side's missiles. Each flare
+ * draws what is after the aircraft it came from, nothing else.
+ *
  * What is seen is the round glow of the game's explosions (page 17h) in their
  * fire palette, small, and a thin trail behind it as its missiles have one.
  * The flares have a pool of their own, so a fight's smoke is not cut short,
@@ -25,14 +29,15 @@
 #include "logic/hud_draw.h"
 #include "logic/flares.h"
 
-enum { LIVE = 12, WEAPONS = 32, NONE = 255 };
+enum { LIVE = 24, WEAPONS = 32, NONE = 255 };
 enum { BURN = 90, DRAWS = 60, TRAIL = 20, STEP = 2, SHOWN = 60, CHORD = 4 };    /* (a trail's points: one each STEP ticks) */
 #define REACH 7000.0f                   /* units, 0.2 m each: about 1,400 m */
 
-typedef struct { s32 was[3], at[3], trail[TRAIL][3]; float v[3]; u8 age, seed, points; bool live; } Flare;
+typedef struct { s32 was[3], at[3], trail[TRAIL][3]; float v[3]; u8 age, seed, points, from; bool live; } Flare;
 static Flare s_flare[LIVE];
 static u8 s_after[WEAPONS];             /* the flare each weapon goes after, + 1; NONE: none any more; 0: not fooled */
 static u8 s_left, s_salvo, s_next;
+static u8 s_more[32];                   /* ticks to an enemy's second pair */
 static u32 s_random = 1, s_shown;
 static bool s_ask;
 
@@ -56,6 +61,7 @@ void flares_reset(void)
 {
     memset(s_flare, 0, sizeof s_flare);
     memset(s_after, 0, sizeof s_after);
+    memset(s_more, 0, sizeof s_more);
     s_salvo = s_next = 0;
     s_shown = 0;
     s_ask = false;
@@ -108,9 +114,10 @@ u32 flares_buttons(u32 buttons)
 
 /* ---- the flight ---- */
 
-static void put(const s32 at[3], const float v[3])
+static void put(u32 from, const s32 at[3], const float v[3])
 {
     Flare *const f = &s_flare[s_next++ % LIVE];
+    f->from = (u8)from;
     for (u32 k = 0; k < 3; ++k) { f->was[k] = f->at[k] = at[k]; f->v[k] = v[k]; }
     f->age = f->points = 0; f->seed = (u8)rnd(); f->live = true;
 }
@@ -120,14 +127,14 @@ void flares_put(u32 pos, u32 vel)
 {
     const s32 at[3] = { mem_r32s(pos), mem_r32s(pos + 4), mem_r32s(pos + 8) };
     const float v[3] = { mem_r32s(vel) / 4096.0f, mem_r32s(vel + 4) / 4096.0f, mem_r32s(vel + 8) / 4096.0f };
-    put(at, v);
+    put(0, at, v);
 }
 
 /* a pair, to the left and to the right behind the engines, and down */
-static void eject(void)
+static void eject(u32 i)
 {
     GUEST_FRAME(f, 0x60);
-    const u32 e = slot(0), m = FRAME_AT(f, 0x10), pos = FRAME_AT(f, 0x30), vel = FRAME_AT(f, 0x40);
+    const u32 e = slot(i), m = FRAME_AT(f, 0x10), pos = FRAME_AT(f, 0x30), vel = FRAME_AT(f, 0x40);
     rot_matrix_yxz(e + 24, m);
     float r[3][3];
     for (u32 k = 0; k < 9; ++k) r[k / 3][k % 3] = (float)mem_r16s(m + 2 * k) / 4096.0f;
@@ -142,7 +149,16 @@ static void eject(void)
         }
         mem_w8(record_motion(4, 6, pos, vel) + 2, PUFF_FLARE);
         flares_put(pos, vel);
+        s_flare[(u8)(s_next - 1) % LIVE].from = (u8)i;
     }
+}
+/* an enemy's: two pairs */
+void flares_throw(u32 i)
+{
+    if (!g_setting[SET_FLARES]) return;
+    eject(i);
+    sound_at(25, slot(i) + 8, 0);
+    s_more[i % 32] = 6;
 }
 
 /* Every tick of a flight and of a replay: they fall and burn. */
@@ -158,11 +174,13 @@ void flares_tick(void)
     }
     if (s_salvo) {
         if (s_salvo % 4 == 3) {
-            eject();
+            eject(0);
             sound_play(25);
         }
         --s_salvo;
     }
+    for (u32 i = 2; i < 32; ++i)
+        if (s_more[i] && !--s_more[i] && (mem_r32(slot(i)) & 0x4000u)) eject(i);
     for (u32 i = 0; i < LIVE; ++i) {
         Flare *const f = &s_flare[i];
         if (!f->live) continue;
@@ -197,28 +215,40 @@ static float distance(const s32 at[3], u32 pos)
     return sqrtf(d);
 }
 
+/* the newest of an aircraft's that still draws, or -1 */
+static s32 lure_of(u32 i)
+{
+    s32 lure = -1;
+    for (u32 k = 0; k < LIVE; ++k)
+        if (s_flare[k].live && s_flare[k].from == i && s_flare[k].age < DRAWS && (lure < 0 || s_flare[k].age < s_flare[lure].age)) lure = (s32)k;
+    return lure;
+}
 /* Before the weapons act (weapons_update): who goes after one from now on. */
 void flares_decoy(void)
 {
-    s32 lure = -1;
-    for (u32 i = 0; i < LIVE; ++i)
-        if (s_flare[i].live && s_flare[i].age < DRAWS && (lure < 0 || s_flare[i].age < s_flare[lure].age)) lure = (s32)i;
     const u32 base = mem_r32(G_WEAPONS), mask = mem_r32(base + 5448);
     for (u32 i = 0; i < WEAPONS; ++i) {
         if (!(mask >> i & 1u)) { s_after[i] = 0; continue; }
-        const u32 w = weapon_at(i), target = mem_r32(w + 112);
+        const u32 w = weapon_at(i), target = mem_r32(w + 112), at = target & 0x3Fu;
         if (s_after[i] && s_after[i] != NONE) {
             const Flare *const f = &s_flare[s_after[i] - 1];
             if (!f->live || f->age >= BURN || distance(f->at, w + 28) < 90.0f) s_after[i] = NONE;                 /* (out, or past it) */
             continue;
         }
-        if (lure < 0 || s_after[i] || target == 0xFFFFFFFFu || (target & 0x3Fu) != 0) continue;
-        if (mem_r8(w + 4) == 2 || distance(s_flare[lure].at, w + 28) > REACH) continue;       /* (2: it has hit) */
+        if (s_after[i] || target == 0xFFFFFFFFu || at >= 32 || mem_r8(w + 4) == 2) continue;                       /* (2: it has hit) */
+        if (at && mem_r8(w + 5) > 1) continue;                          /* (an enemy's fool missiles, not the homing laser) */
+        const s32 lure = lure_of(at);
+        if (lure < 0 || distance(s_flare[lure].at, w + 28) > REACH) continue;
         s_after[i] = (u8)(lure + 1);
         mem_w32(w + 112, 0xFFFFFFFFu);
-        const u32 n = (mem_r8(base + 136) - 1u) & 0xFFu;
-        mem_w8(base + 136, n);
-        if (!n) mem_w32(base, mem_r32(base) & ~1u);
+        const u32 count = base + 136 + at, n = (mem_r8(count) - 1u) & 0xFFu;
+        mem_w8(count, n);
+        if (n) continue;
+        mem_w32(base, mem_r32(base) & ~(1u << at));
+        if (at) {                                                       /* (a miss, as at the end of its flight: weapons_expire) */
+            const u32 e = slot(at), hits = mem_r32(e + 84);
+            if (!(hits & 0x7FC0u)) { mem_w32(e + 84, hits | 0x8000u); mem_w32(e + 80, mem_r32(w + 108)); }
+        }
     }
 }
 

@@ -419,6 +419,7 @@ int main(int argc, char **argv)
         ((void (*)(void))sym(g, "settings_defaults"))();     /* (the game as it comes) */
         int (*const set)(const char *) = (int (*)(const char *))sym(g, "settings_parse_line");
         if (set("frame_rate=0")) { set("filter=1"); set("smooth_sky=1"); }      /* (whose defaults changed between the revisions compared) */
+        set("enemies=0");                                   /* (the original's: logic/dogfight.c is another game) */
         if (k && getenv("BETWEEN")) {
             s_between = true;
             if (!set("frame_rate=1")) die("no frame_rate setting");

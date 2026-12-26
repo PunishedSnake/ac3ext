@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "logic/dogfight.h"
 
 #define K_ALERT_FLAG (0x800C6ECCu)
 
@@ -465,6 +466,7 @@ void ai_goals(void)
             mem_w8(a + 96, pair_drop_target(i));
             continue;
         }
+        if (enemy_goal(i)) continue;                /* (Re-Sublimation: it fights, dogfight.c) */
         if (b == 5) continue;
         if ((mem_r32(e) & 0x1C0u) != 0x40u && (mem_r32(mem_r32(G_RELATION + 4 * i)) & 0x2000000u) &&
             mem_r32(mem_r32(G_SCENE) + 916) != 3) {
@@ -977,6 +979,7 @@ void beh_pursue(u32 i)
     GUEST_FRAME(f, 24);
     const u32 a = ai_rec(i);
     const u32 t = slot(mem_r8(a + 63));
+    if (fight_flies(i)) return;                     /* (dogfight.c) */
     if (!mem_r8(a + 62)) mem_w8(a + 62, 1);
     for (u32 k = 0; k < 12; k += 4) mem_w32(a + 104 + k, mem_r32(t + 8 + k) + mem_r32(t + 56 + k));
     copy_words(a + 120, t + 24, 2);
@@ -1029,6 +1032,7 @@ void beh_attack(u32 i)
     GUEST_FRAME(f, 24);
     const u32 a = ai_rec(i);
     const u32 t = slot(mem_r8(a + 63));
+    if (fight_flies(i)) return;                     /* (dogfight.c) */
     if (!mem_r8(a + 62)) mem_w8(a + 62, 1);
     copy_words(a + 104, t + 8, 4);
     goal_clamp(i, a + 104);
@@ -1542,7 +1546,7 @@ void ai_weapons(void)
         if (~mem_r32(sf) & 0x10000u) continue;
         mem_w32(sf, mem_r32(sf) & ~0x10000u);
         if (mem_r8(ai_rec(i) + 96) == 255) return;
-        if (ai_gun(i) == 1) ai_missile(i);
+        if (ai_gun(i) == 1 || fight_fires_near(i)) ai_missile(i);      /* (dogfight.c) */
     }
 }
 
@@ -1570,6 +1574,8 @@ u32 ai_gun(u32 i)
     } else if (level == 0) {
         if (off - 2049u < 0x17FFu) hits = 1;
     }
+    const s32 aimed = fight_gun(i);                 /* (dogfight.c) */
+    if (aimed >= 0) hits = (u32)aimed;
     const u32 cnt = mem_r32(a + 92);
     switch (mem_r16(gun)) {
     case 1: case 4: if ((cnt & 0x41u) == 64) ++hits; break;
@@ -1614,7 +1620,7 @@ void ai_missile(u32 i)
             mem_w16(a + 94, 0);
             return;
         }
-    } else if (mem_r32(w) & (1u << tg)) {
+    } else if ((mem_r32(w) & (1u << tg)) && !enemy_joins(i)) {     /* (dogfight.c) */
         mem_w16(a + 94, 0);
         return;
     }
@@ -1632,12 +1638,12 @@ void ai_missile(u32 i)
             if (interval < 60) interval = 60;
         }
     }
-    interval = wing_patience(i, interval);
+    interval = enemy_patience(i, wing_patience(i, interval));
     if (mem_r16s(a + 94) >= interval || (mem_r8(a + 96) && (~mem_r16(sflag(mem_r8(a + 96))) & 0x400u))) {
         u32 k = mem_r16(ms);
         if (k == 3 && (mem_r32(sflag(mem_r8(a + 96))) & 0x400u)) k = 1;
         const u32 owner = mem_r32(e), target = mem_r32(t);
-        switch (wing_fired(i, mem_r8(a + 96), FRAME_AT(f, 0x10)) ? 0 : k) {
+        switch (wing_fired(i, mem_r8(a + 96)) || enemy_fired(i, mem_r8(a + 96)) ? 0 : k) {
         case 1: case 4: {
             u32 lv = 0;
             if (mem_r32(mem_r32(G_SCENE) + 916) || !(mem_r32(e) & 0x80u)) lv = mem_r8(mem_r32(srec(i) + 24));

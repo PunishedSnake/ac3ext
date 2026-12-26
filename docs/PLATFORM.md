@@ -218,6 +218,8 @@ FRAME RATE are no part of the presets.
 | CONTROL | PRESSURE THROTTLE | `pressure_throttle` | OFF, ON (EASY and NORMAL: accelerate/brake follow how hard they are pressed; MODERN always does) |
 | CONTROL | STICK RESPONSE | `stick` | ORIGINAL, LINEAR, SMOOTH, PRECISE (radial dead zone and curve; the page draws the curve) |
 | CONTROL | VIBRATION | `rumble` | EXTENDED (the original's motors and more: the afterburner catching, the air brakes, explosions near by, a stall, a kill; `logic/rumble_more.c`), FULL (the original's), LOW, OFF |
+| GAME | ENEMIES | `enemies` | AGGRESSIVE (from NORMAL on the enemy's aircraft fight: Flight controls below), ORIGINAL |
+| GAME | WINGMEN PAGE | `wing_page` | ON (a mission with wingmen begins with the page for their orders, special weapons and aircraft), OFF (it is behind the pause menu's ORDERS) |
 | GAME | FAST LOADING | `fast_loading` | ON (a data record comes as fast as the disc, HDD or USB drive gives it, up to 32 sectors a field: from power-on to Mission 1 the loads are 94 fields together, from 908), OFF (the PS1 drive's 150 sectors a second; `game/platform/cd.c`). Movies, voices and the disc's music keep their pace either way |
 | GAME | BUG FIXES | `fixes` | FIXED, ORIGINAL (legacy bugs, docs/ENHANCEMENTS.md) |
 | GAME | LANGUAGE MENU | `language_menu` | ON (ask at boot), OFF |
@@ -437,7 +439,7 @@ switches: they are development tools, not settings.
   (PCSX2): 86% of polygons have every vertex found, 8% some, 6% none (2D and
   HUD). The rest are vertices the game computes on the CPU from projected
   ones (subdivision midpoints, sprite corners, clipped segments): those need
-  their drawing code to carry 12.4 coordinates (docs/ROADMAP.md).
+  their drawing code to carry 12.4 coordinates.
 
 ### Playing from a disc (DVD-R, OPL disc image)
 
@@ -806,27 +808,80 @@ least at 128 of 255.
 The turn before December 2026 was 2.25 times as fast for a second and ended by
 the clock.
 
-**Wingmen** (`logic/wingmen.c`). The original's follow the mission's plan: they
-leave everything marked TGT alone, look for somebody else near their place now
-and then, and need five to twenty seconds of an enemy in front of them before
-a missile leaves. In a test of Mission 1 with a player who only flies on, the
-three of them had shot down two aircraft after 100 seconds, and six on
-DISPERSE. The orders are those of Ace Combat 5 and Zero:
+**Enemies** (`logic/dogfight.c`, ENEMIES on the GAME tab and in the pause menu's
+OPTIONS). The original's difficulty is in the damage, in how many may go after the
+player (one on EASY, two otherwise) and in how good a missile is; its aircraft fly the
+same on all levels. They give a target up after one to four seconds near it, the one the
+player has marked never goes for him, and one he follows flies on ahead of him for up to
+43 seconds before its one trick. So in a pass from ahead nobody fires. With
+AGGRESSIVE (the default) they fight from NORMAL on, the more the higher the level and
+the better the pilot in the mission's own record:
+
+- two to four at a time are after the player, and stay. One he is behind turns on him,
+  an escort too, and relieves the hunter furthest away.
+- They lead him, come from both sides, pass, turn or loop back, and with him behind them
+  break, roll, reverse at low speed, pull down and away, or stop in the air and let him
+  past.
+- They fire in a pass from ahead too, HARD and VERY HARD with more than one missile on
+  its way, and now and then a special weapon by the aircraft: two missiles, a M.I.R.V., a
+  homing laser. Between two launches at the player there are 7, 5 or 3.7 seconds at least.
+- One to three salvos of flares, used against a missile that is nearly there, by chance.
+
+What the scripts rely on is as it was. An aircraft on a path, with a task, called away or
+held by the script is none of these (`keen`), the goals, counts and flags the scripts ask
+for are not written, an aircraft goes no further than 1.25 to 2.2 times the room its
+mission gives it, and evasion, the ground and the area's edge still come first. In a test
+the missions' clocks and events ran as before; how long a fight takes is another matter.
+Geofront, space, the net and Bug Hunt are the original's, and so is EASY. With ENEMIES:
+ORIGINAL the flight is the same to the bit (`flight_compare.py`: 5,400 pictures of three missions, the simulated memory included).
+
+`tools/tests/fight_bench.py` counts what it comes to: twelve missions, three minutes
+each, three times, against a pilot in the tool who never evades.
+
+| | hunters at a time | one flies at him within 1,600 m | missiles at him, a minute | he shoots down |
+|---|---|---|---|---|
+| EASY (either way) | 0.5 | 8% of the time | 0.0 | 3.9 |
+| NORMAL, original | 0.8 | 12% | 0.1 | 3.2 |
+| NORMAL | 1.1 | 19% | 1.8 | 2.4 |
+| HARD, original | 0.8 | 13% | 0.3 | 2.7 |
+| HARD | 1.4 | 24% | 3.3 | 1.7 |
+| VERY HARD, original | 0.9 | 11% | 0.2 | 2.6 |
+| VERY HARD | 1.8 | 31% | 6.2 | 1.1 |
+
+**Wingmen** (`logic/wingmen.c`). The original's follow the mission's plan: they leave
+everything marked TGT alone, look for somebody else near their place now and then, and
+need five to twenty seconds of an enemy in front of them before a missile leaves. The
+orders are those of Ace Combat 5 and Zero:
 
 | D-pad | Order | What they do |
 |---|---|---|
 | up | ATTACK | the player's own target; none, or one far off: what is in front of him, or near them |
 | down | COVER | whoever is after the player or near him; else they stay beside him |
 | left | DISPERSE | each its own target, wherever; again: only aircraft, only ground targets |
-| right | SP WEAPON | on or off, besides the order: two missiles at once, better guided and from half as far again, ten times a mission each |
+| right | SP WEAPON | off or on, besides the order; on at first |
 
-The sign for it stands on the HUD's long line for three seconds after a press.
-The pause menu's ORDERS has them for each pilot, with AS BRIEFED (the mission's
-own plan, how every mission begins) and FORM UP (in formation, weapons cold).
-An order takes the place of the mission's goal for as long as it stands
-(`ai_goals`), behind the game's own care for missiles, the ground and the edge
-of the area; while a script flies them they do not hear it. What nothing can
-shoot down is left alone unless the player picks it.
+An order takes the place of the mission's goal for as long as it stands (`ai_goals`),
+behind the game's own care for missiles, the ground and the edge of the area; while a
+script flies them they do not hear it. With one they fly by the same rules as the
+enemies above. AS BRIEFED, how every mission begins, is the mission's own plan and the
+original's flying. What nothing can shoot down is left alone unless the player picks it.
+The sign for an order stands on the HUD's long line for three seconds.
+
+Each has a special weapon, its aircraft's or a chosen one: TWO MISSILES (10 a mission),
+M.I.R.V. (8), HOMING LASER (8), SHORT RANGE (12, aircraft only), GROUND MISSILE (10,
+ground targets only). It leaves in a missile's place, from half as far again, and the
+HUD says whose it was. (Until 26 December 2026 the two missiles were launched without a
+direction and hit nothing.) In the first three minutes of Mission 1 with a player who
+only circles, they shoot down eight aircraft on ATTACK, from three before.
+
+**The wingmen's page.** With WINGMEN PAGE (GAME tab, on at first) a mission with wingmen
+begins with it, after the hangar and the loading and before anything moves; START goes
+on. A mission flown again from the pause menu begins without it, with the same choices. It is the page behind the pause menu's ORDERS: for each pilot the order, the special
+weapon (kept in AC3EXT.CFG by pilot) and the aircraft (kept until the power is off). An
+aircraft can be the mission's own choice, the player's, or one of those the mission
+brings for its other units, because their models are in memory; with it come its flight
+performance and its place in the HUD. The XR-900, the X-49 and the Aurora are not among
+them: scripts and effects know those by their numbers.
 
 **Special weapon** (`logic/special_weapons.c`), as every game since Ace Combat
 04 has it. The hangar's second choice is one weapon, with two entries: one for
@@ -861,6 +916,8 @@ together, and so has every layout here.
 - Neither stick's own button counts with them: a stick alone waits four reads
   of the pad for the other (`flares_buttons`).
 - In a replay they are moving puffs of kind 11 in the game's own record.
+- The enemy's work the same way on missiles of the player's side; a flare draws only
+  what is after the aircraft it came from.
 
 **Clouds** (`logic/clouds.c`, `runtime/src/gs/gs_clouds.c`). The original's two layers
 are flat squares, thin lines from anywhere but above and below. The lower one is a

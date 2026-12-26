@@ -58,6 +58,7 @@ u32 request_mission(void)
         builder_start(&how);
     }
 #endif
+    wing_page_ask();
     free_flight_before_mission();   /* Free Flight: its mission and aircraft (free_flight.h) */
 #if defined(AC3_SCRIPTED) || defined(AC3_DEBUG)
     /* (research: any mission from the scripted start of Mission 1; its

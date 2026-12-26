@@ -11,7 +11,8 @@
  * of the GS is laid out by (resolution, edge smoothing, precision, texture
  * cache, video output), what is prepared while a mission loads (view distance)
  * and the shape of the picture stay with the Options in the menus.
- * ORDERS: the wingmen's, for each (wingmen.c). EDITOR, in the Mission
+ * ORDERS: the wingmen's, for each, with their weapons and aircraft; a mission
+ * begins with it (wingmen.c). EDITOR, in the Mission
  * Builder's test flight: back to its map (map_editor.c).
  */
 #include "logic/draw.h"
@@ -23,6 +24,7 @@ enum { UP = 1, DOWN = 2, LEFT = 4, RIGHT = 8, OK = 0x10, BACK = 0x20, START = 0x
 enum { OPTIONS = 1, PHOTO, ORDERS, EDITOR };
 int g_pause_page;                       /* 0: the menu itself */
 static s32 s_row, s_first;
+const char *g_pause_title;              /* over the list in place of PAUSE */
 
 static const char *const k_name[PAUSE_ROWS + 1] = { "OPTIONS", "PHOTO MODE", "ORDERS", 0 };
 
@@ -112,13 +114,16 @@ u32 pause_list(u32 ot, u32 p, u32 n, u32 at, const char *(*name)(u32), const cha
         snprintf(count, sizeof count, "%u/%u", (unsigned)at + 1, (unsigned)n);
         p = text_chars(ot, p, X + W - 8 - 8 * (u32)strlen(count), top - UNDER_TITLE + 3, 0x606060u, count);
     }
-    p = pause_text(125, top - UNDER_TITLE, ot, p, K_PAUSE_TITLE, 0xC0);
+    if (g_pause_title) {
+        p = pause_mode(ot, p, 0x15);
+        p = text_chars(ot, p, X + 8, top - UNDER_TITLE + 3, 0x808080u, g_pause_title);
+    } else p = pause_text(125, top - UNDER_TITLE, ot, p, K_PAUSE_TITLE, 0xC0);
     return pause_mode(ot, p, 0x15);
 }
 
 /* ---- OPTIONS ---- */
 static const u8 k_option[] = {
-    SET_CONTROLS, SET_HIGH_G, SET_FLARES, SET_MISSILE_CAM, SET_AUTOLEVEL, SET_PRESSURE, SET_STICK, SET_RUMBLE,
+    SET_CONTROLS, SET_HIGH_G, SET_FLARES, SET_MISSILE_CAM, SET_AUTOLEVEL, SET_PRESSURE, SET_STICK, SET_RUMBLE, SET_ENEMIES,
     SET_FRAME_RATE, SET_HUD_WIDTH, SET_HUD_SIZE, SET_FILTER, SET_SMOOTH_SKY, SET_CLOUDS, SET_VAPOUR, SET_BLOOM, SET_LIGHT_SHAFTS, SET_MOTION_BLUR, SET_SCANLINES,
 };
 static const char *option_name(u32 k) { return menu_hud_word(k_settings[k_option[k]].name); }
@@ -141,19 +146,24 @@ static void options_step(u32 repeat, u32 pressed)
 }
 
 /* ---- the pages ---- */
+static void page_shut(bool flies)
+{
+    const u32 scene = mem_r32(G_SCENE);
+    settings_commit();
+    if (g_pause_page == ORDERS) wing_page_left();
+    g_pause_page = 0;
+    if (flies) mem_w32(scene, mem_r32(scene) | 0x8000000u);             /* (as the menu's first row) */
+}
+void pause_page_wingmen(void) { g_pause_page = ORDERS; s_row = s_first = 0; }
+
 void pause_page_step(void)
 {
     const u32 scene = mem_r32(G_SCENE), repeat = mem_r32(scene + 304), pressed = mem_r32(scene + 300);
     if (g_pause_page == PHOTO) { if (!photo_step(repeat)) g_pause_page = 0; return; }
     if (g_pause_page == EDITOR) { if (!builder_step(repeat)) g_pause_page = 0; return; }
-    if (pressed & (BACK | START)) {
-        settings_commit();
-        g_pause_page = 0;
-        if (pressed & START) mem_w32(scene, mem_r32(scene) | 0x8000000u);          /* (as the menu's first row) */
-        return;
-    }
-    if (g_pause_page == ORDERS) wing_page_step(&s_row, repeat, pressed);
-    else options_step(repeat, pressed);
+    if (pressed & (BACK | START)) { page_shut(pressed & START); return; }
+    if (g_pause_page != ORDERS) options_step(repeat, pressed);
+    else if (wing_page_step(&s_row, repeat, pressed)) page_shut(true);
 }
 u32 pause_page_draw(u32 ot, u32 p)
 {

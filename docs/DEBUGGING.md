@@ -88,6 +88,13 @@ game asks to be drawn, not the renderer behind it: `tools/tests/render_list.c`
 (the draw list's order against the ordering table's), `host_gs` and one
 PCSX2 run at the end cover that.
 
+`tools/tests/fight_bench.py RAM_<field>.BIN...` answers "how hard do the enemies
+fight?": the same host build against a pilot in the tool, minutes of flight in a second,
+and a table by level of who is after him, the shots, the damage and the kills. For a
+change to `logic/dogfight.c` or `wingmen.c` run it before and after (`--revision`,
+`--set enemies=0`). Its `RECORD=file` (flight_compare/fight.c) writes the pilot's
+buttons, which as a TESTPAD script fly the same fight in PCSX2 for a few hundred ticks.
+
 ## Profiling
 
 - Whether a change changes nothing: `tools/tests/flight_packets.py REV

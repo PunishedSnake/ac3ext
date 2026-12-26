@@ -17,7 +17,9 @@ How it works, and what still has the PS1's shape: **[docs/ENGINE.md](docs/ENGINE
   a Z buffer, land to four times the original distance, clouds with a volume.
 - Both discs in one, a choice of translations at boot (Japanese, Load Word Team English and Italian,
   Project NEMO English), the 2024 remastered soundtrack if you have it.
-- Modern controls, orders for wingmen, flares, a missile camera, replays, photo mode, a Mission
+- Enemies that fight back, flares and special weapons included, or the original's; orders, weapons
+  and aircraft for the wingmen.
+- Modern controls, flares, a missile camera, replays, photo mode, a Mission
   Builder, Free Flight, the unused missions, a new game plus.
 - Saves on the PS2's memory card, films on the IPU, sound on the SPU2.
 

@@ -1513,14 +1513,17 @@ void jailbreak_page(void), jailbreak_choose(void), jailbreak_draw(void), jailbre
 u32  level_shown(u32 level);
 /* wingmen.c */
 enum { WING_BRIEFED, WING_ATTACK, WING_COVER, WING_DISPERSE, WING_DISPERSE_AIR, WING_DISPERSE_GROUND, WING_FORM_UP, WING_ORDERS };
-bool wing_present(void), wing_ordered(u32 i), wing_special(u32 i), wing_fired(u32 i, u32 target, u32 at), wing_buttons(u32 buttons);
-void wing_reset(void), wing_goal(u32 i), wing_draw(void), wing_page_step(s32 *row, u32 repeat, u32 pressed);
+bool wing_present(void), wing_ordered(u32 i), wing_fired(u32 i, u32 target), wing_buttons(u32 buttons);
+void wing_reset(void), wing_goal(u32 i), wing_draw(void);
+bool wing_page_step(s32 *row, u32 repeat, u32 pressed), wing_page_holds(void);
+void wing_page_ask(void), wing_page_left(void);
 s32  wing_patience(u32 i, s32 briefed), wing_reach(u32 i, s32 reach);
 u32  wing_page_draw(u32 ot, u32 p, s32 row);
 /* pause_pages.c: rows under the pause menu's own five */
 enum { PAUSE_ROWS = 3 };
 u32  pause_rows(void);                        /* (none in the host's comparisons) */
 extern int g_pause_page;
+extern const char *g_pause_title;
 const char *pause_row_name(u32 row);
 void pause_page_open(u32 row), pause_page_step(void);
 u32  pause_word(u32 ot, u32 p, u32 x, u32 y, u32 level, const char *word), pause_line(u32 ot, u32 p, u32 x, u32 y, const char *text, bool chosen);
@@ -1528,6 +1531,7 @@ u32  pause_panel(u32 ot, u32 p, u32 x, u32 y, u32 w, u32 rows, u32 at);
 u32  pause_page_draw(u32 ot, u32 p), pause_list(u32 ot, u32 p, u32 n, u32 at, const char *(*name)(u32), const char *(*value)(u32));
 void photo_open(void), photo_close(void), photo_put_back(void), photo_look(u32 v);
 void view_borrow(u32 v, const s32 pos[3], const s16 ang[3], u32 hidden, u32 h);
+void pause_page_wingmen(void);          /* the wingmen's page, in the pause menu's place */
 void pause_page_builder(void);          /* the Mission Builder's editor in the pause menu's place */
 bool photo_is_open(void), photo_step(u32 repeat);
 u32  photo_draw(u32 ot, u32 p);

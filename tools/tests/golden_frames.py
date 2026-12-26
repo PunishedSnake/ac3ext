@@ -148,7 +148,7 @@ def run(args, out, overrides):
     xvfb = None
     try:
         cfg = open(args.config).read() if getattr(args, 'config', None) else (saved['AC3EXT.CFG'] or b'').decode('ascii', 'replace')
-        open(os.path.join(game, 'AC3EXT.CFG'), 'w').write(set_cfg(cfg, ['fast_loading=0', 'controls=0', *overrides]))     # (a script's presses are timed to the PS1's loads)
+        open(os.path.join(game, 'AC3EXT.CFG'), 'w').write(set_cfg(cfg, ['fast_loading=0', 'controls=0', 'enemies=0', 'wing_page=0', *overrides]))     # (a script's presses are timed to the PS1's loads)
         shutil.copy(args.script, os.path.join(game, 'TESTPAD.TXT'))
         open(os.path.join(game, 'VRAMDUMP.TXT'), 'w').write('\n'.join(map(str, fields)) + '\n')
         if getattr(args, 'debug', False):   # (a debug build: the frame log and the buffer dumps, gs_debug.c)

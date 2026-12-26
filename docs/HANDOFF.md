@@ -1,5 +1,27 @@
 # Handoff: taking over AC3ext development
 
+## Audit, enemies, wingmen, and the owner's nine points (Claude Opus 5.6, 26 Dec 2026)
+
+- docs/AUDIT.md: 14 findings with their state; docs/ENGINE.md: the port and its renderer
+  described anew; docs/ROADMAP.md: the list of what may come. FPS60_AUDIT, NATIVE_RENDER and
+  PS2_FIT are history now.
+- **Enemies fight** (`logic/dogfight.c`), **wingmen** fly by the same rules, have special
+  weapons that hit, and a page before the mission (`logic/wingmen.c`): docs/PLATFORM.md,
+  Flight controls. Their numbers are in two tables, `k_level` and `k_skill`; turn them with
+  `tools/tests/fight_bench.py` before and after.
+- `spawn_weapon` and its like take a weapon's direction from the 8 bytes behind its place
+  (place + 16). A place put together by hand needs them.
+- While a mission begins (world + 4 = 2) the game drops every pause at the frame's end
+  (`SCENE_FLAG_NO_PAUSE`, set each tick by `mission_mode_update`); `wing_page_holds` keeps the flag
+  away for as long as the page is open.
+- A constant table of eight bytes or less goes into the scratchpad, which has 384 bytes
+  left. Put small tables into one record (`k_level`), or the link stops.
+- Depths of what is drawn on an aircraft (engine glow), decks and roofs (`ZS_STANDS`), clouds by
+  height and off the mountains, vapour in the pose the aircraft is drawn in, the hangar's
+  read-ahead (`logic/pantry.c`), MODERN from the start: docs/PLATFORM.md.
+- `golden_frames.py` and `flight_compare.py` run with `enemies=0`, `wing_page=0` and `controls=0`
+  unless told otherwise.
+
 ## MODEL DISPLAY's figures (Claude Opus 5.6, 26 Dec 2026)
 
 - The box, the badge, the class and the damage tolerance are filled for all 48

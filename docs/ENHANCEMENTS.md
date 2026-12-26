@@ -102,7 +102,8 @@ variables used before they are set, and frame-count timing (needed for 60 fps).
 | The player's own Ace Combat 2: 38 aircraft to fly in the simulator with numbers from its guide book, the ADF-01 with a TLS; 45 as opponents in the Mission Builder | **done** (docs/AIRCRAFT_IMPORT.md) |
 | Clouds with a volume, to fly around, above and into, lit by the mission's sun | **done** (docs/PLATFORM.md, Clouds); not measured on a console |
 | Flares on L3 + R3 (MODERN), after Ace Combat 7 and 8; vapour near the speed of sound and over the wings in hard turns | **done** (docs/PLATFORM.md, Flight controls) |
-| Orders for the wingmen, after Ace Combat 5 and Zero | **done** (docs/PLATFORM.md, Flight controls) |
+| Orders for the wingmen, after Ace Combat 5 and Zero; special weapons and aircraft for them, chosen as a mission begins | **done** (docs/PLATFORM.md, Flight controls) |
+| Enemies that fight, by the level: more of them at once, passes from ahead, manoeuvres, flares, special weapons | **done** (docs/PLATFORM.md, Flight controls) |
 | Free Flight, the two unused missions | **done** (docs/FREE_FLIGHT.md) |
 | Photo mode (pause, free camera, no HUD), pictures as JPEG on a USB drive or the memory card | **done** (docs/PLATFORM.md) |
 | Mission Builder: an editor in the air with tabs, pictures and groups; tiles of up to eight places on one map, brushes and pieces whose shores and slopes fit by themselves, turning and mirroring; 71 kinds of units with orders, skill and waves; six tasks; any hour and weather of the game; random maps of thirteen kinds of land | **done** (docs/MISSION_BUILDER.md); routes and areas to come |

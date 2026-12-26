@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "logic/dogfight.h"
 #include "logic/flares.h"
 #include "ac3/tile_model.h"
 
@@ -730,6 +731,7 @@ void weapons_update(void)
     GUEST_FRAME(f, 24);
     weapons_collide();
     weapons_move();
+    enemies_tick();
     flares_decoy();
     weapons_behave();
     weapons_expire();

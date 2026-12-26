@@ -978,6 +978,7 @@ void mission_mode_update(void)
     if (sub & 2u) {
         const u32 ms = ms_of();
         scene_or(0x10000000u);
+        if (!mem_r32(w + 8) && wing_page_holds()) mem_w32(scene_of(), mem_r32(scene_of()) & ~0x10000000u);     /* (Re-Sublimation: it may stand still) */
         if (mem_r8(ms + 63) == 1 && !mem_r32(w + 8)) {
             const s32 t = mem_r32s(w + 12);
             if (t < 16 && !builder_opening()) mem_w32(world_of() + 20, noise_fade(mem_r32(w + 16) + 4, mem_r32(w + 20), 4096 - (t << 8)));

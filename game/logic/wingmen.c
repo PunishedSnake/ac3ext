@@ -14,27 +14,37 @@
  *                     close
  *   left   DISPERSE   each looks for a target of its own; again: only
  *                     aircraft, only what is on the ground (Zero)
- *   right  SP WEAPON  on or off, whatever the order is: two missiles at once,
- *                     from farther away and better guided, ten times a mission
+ *   right  SP WEAPON  off or on, whatever the order is (on at first): each
+ *                     has a special weapon, so many times a mission, and its
+ *                     name stands on the HUD when one goes off
  *
  * AS BRIEFED, how a mission begins, is the mission's plan, to the last bit the
  * original's. The pause menu's ORDERS has it, the orders for each pilot, and
  * one more: FORM UP, in formation with the player and weapons cold.
  *
- * How they fly and shoot stays the game's: an order chooses the target and
- * one of the game's own behaviours in place of the mission's goal (ai_goals),
- * after all that comes before that: a missile to evade, the ground, the edge
+ * An order chooses the target and one of the game's own behaviours in place of
+ * the mission's goal (ai_goals), and with it they fly as dogfight.c has it; all
+ * that comes before that stays the game's: a missile to evade, the ground, the edge
  * of the area. The goal itself is not touched, so AS BRIEFED goes on with it,
  * and while a script flies them (a path, a take-off) they do not hear orders.
+ *
+ * What they carry and fly can be chosen (wing_page): the page the mission
+ * begins with, WINGMEN PAGE, and any time later behind the pause menu's ORDERS.
+ * The special weapon is kept for each pilot in AC3EXT.CFG. An aircraft can only
+ * be one this mission has the model of, or the player's own.
  *
  * The D-pad gives orders with Modern controls and while there is somebody to
  * hear them; the sign shows for three seconds what was asked for.
  */
+#include "logic/dogfight.h"
 #include "logic/port.h"
 #include "logic/hud_draw.h"
 #include "logic/menu_words.h"
+#include "logic/planes.h"
+#include "logic/settings.h"
 
 #define K_PLAYER_TARGET 0x800C6D6Eu
+#define K_MARKS 0x800C67A0u
 #define K_FORMATION_OFFSETS 0x800B17F0u
 #define NOBODY 255u
 
@@ -43,14 +53,28 @@ enum { A_GOAL = 28, A_BEHAVIOUR = 60, A_NEXT = 61, A_WHOM = 63, A_OFFSET = 68, A
 enum { PURSUE = 1, FORMATION = 3, CLOSE_ATTACK = 4 };
 enum { LOCK = 60, RELOAD = 210 };       /* ticks: an enemy kept in front before a missile, and between two of one wingman's */
 
-enum { SALVOS = 10 };                   /* with SP WEAPON, a mission */
 
-static u8 s_order[32], s_wait[32], s_salvo[32];
+static u8 s_order[32], s_wait[32], s_store[32];     /* (s_store: special weapons left) */
 static bool s_special;
 static s32 s_panel;                     /* ticks the orders are still shown */
 static u32 s_last;                      /* the last order for all, and */
 static bool s_was_special;              /* it was SP WEAPON, for the sign */
 static u16 s_pad;
+
+enum { FULL = 255, SAID = 80 };
+typedef struct { u32 flight; s16 type, size; u8 model; bool kept; } Was;
+typedef struct {
+    Was was[32];                        /* the slots' aircraft as the mission has them */
+    bool set;
+    bool begins;                        /* the page is the mission's beginning */
+    u8 who;                             /* whose special weapon went off last, and */
+    s16 said;                           /* the ticks its name is shown */
+    u8 plane[8];                        /* by pilot: the aircraft chosen, 0 the mission's (from here on kept from mission to mission) */
+    u8 order[8];                        /* the orders given on the page a mission began with: again when it is flown again */
+    bool asked;                         /* this mission begins with the page */
+} Crew;
+static Crew s_crew;
+static const char *const k_pilot[8] = { "", "DISION", "KEITH", "ERICH", "RENA", "FIONA", "CYNTHIA", "NEMO" };     /* (as the HUD has them: lock_pilot) */
 
 static u32 rec(u32 i) { return mem_r32(G_AI_INFO) + 184 * i; }
 static u32 weapons(u32 i) { return mem_r32(G_SLOT_RECORDS) + 64 * i; }
@@ -76,8 +100,10 @@ void wing_reset(void)
 {
     memset(s_order, 0, sizeof s_order);
     memset(s_wait, 0, sizeof s_wait);
-    memset(s_salvo, SALVOS, sizeof s_salvo);
-    s_special = s_was_special = false;
+    for (u32 i = 0; i < 32; ++i) s_store[i] = FULL;
+    s_special = true;
+    s_was_special = false;
+    memset(&s_crew, 0, offsetof(Crew, plane));
     s_panel = 0;
     s_last = 0;
 }
@@ -193,6 +219,11 @@ void wing_goal(u32 i)
     if (order == WING_FORM_UP) t = NOBODY;
     else if (picked) t = mine;
     else if (order != WING_ATTACK || t == NOBODY || mine == NOBODY) t = prey(i, order, t, look);
+    /* (nor is it sent across the map while somebody else is near) */
+    if (t != NOBODY && t != mine && order != WING_COVER && distance(slot(i), slot(t)) > 25000) {
+        const u32 here = nearest(slot(i), i, order == WING_DISPERSE_AIR ? IN_THE_AIR : order == WING_DISPERSE_GROUND ? ON_THE_GROUND : ANY);
+        if (here != NOBODY && distance(slot(i), slot(here)) < 15000) t = here;
+    }
     if (t != old) {
         /* (the game's list of who is after whom wakes the enemy up; it has
          * two places each, and no more are needed) */
@@ -219,23 +250,50 @@ s32 wing_patience(u32 i, s32 briefed)
     if (!wing_ordered(i)) return briefed;
     return s_wait[i] ? 0x7FFF : AC3_MIN(briefed, LOCK);
 }
-/* SP WEAPON: how far its missiles are fired from */
-bool wing_special(u32 i) { return s_special && s_order[i] && s_salvo[i] && wingman(i); }
-s32 wing_reach(u32 i, s32 reach) { return wing_special(i) ? reach + reach / 2 : reach; }
-/* One has left; with SP WEAPON two, one from under each wing. at: 32 bytes of
- * the caller's frame. True: they are gone. */
-bool wing_fired(u32 i, u32 target, u32 at)
+/* ---- the special weapon ---- */
+
+static const char *const k_weapon[SPECIALS] = { "", "TWO MISSILES", "M.I.R.V.", "HOMING LASER", "SHORT RANGE", "GROUND MISSILE" };
+
+/* what the wingman in slot i has: the choice for its pilot, or its aircraft's */
+static u32 fitted(u32 i)
 {
+    const u32 own = special_of(mem_r16s(slot(i) + 72));
+    return own ? own : SPECIAL_SALVO;
+}
+static u32 chosen(u32 i)
+{
+    const u32 what = (u32)g_setting[SET_WING_WEAPONS] >> 3 * pilot(i) & 7u;
+    return what && what < SPECIALS ? what : fitted(i);
+}
+static u32 left(u32 i)
+{
+    static const u16 k_store[SPECIALS] = { 0, 10, 8, 8, 12, 10 };
+    if (s_store[i] == FULL) s_store[i] = (u8)k_store[chosen(i)];
+    return s_store[i];
+}
+/* it has one for this target (255: any) */
+static bool special_for(u32 i, u32 target)
+{
+    if (!s_special || !s_order[i] || !wingman(i) || !left(i)) return false;
+    const u32 what = chosen(i);
+    return target == NOBODY || (what == SPECIAL_GROUND ? target >= 32 : what != SPECIAL_SHORT || target < 32);
+}
+/* how far away it fires */
+s32 wing_reach(u32 i, s32 reach)
+{
+    if (!wing_ordered(i) || !special_for(i, mem_r8(rec(i) + A_TARGET))) return reach;
+    return chosen(i) == SPECIAL_SHORT ? reach / 2 : reach + reach / 2;
+}
+/* One leaves: a special weapon in the missile's place, then true. */
+bool wing_fired(u32 i, u32 target)
+{
+    if (!wing_ordered(i)) return false;
     s_wait[i] = RELOAD;
-    if (!wing_special(i)) return false;
-    enum { GUIDED = 66050 };            /* (the best of the game's four ways, ai_missile) */
-    const u32 e = slot(i);
-    --s_salvo[i];
-    for (s32 side = -1; side <= 1; side += 2) {
-        mem_w32(at, (u32)(side * 9) << 12); mem_w32(at + 4, 3u << 12); mem_w32(at + 8, 0); mem_w32(at + 12, 0);
-        from_local(e + 8, at, at + 16);
-        spawn_weapon(mem_r32(e), at + 16, e + 56, (s32)mem_r32(slot(target)), GUIDED);
-    }
+    if (!special_for(i, target)) return false;
+    --s_store[i];
+    special_launch(i, target, chosen(i));
+    s_crew.said = SAID;
+    s_crew.who = (u8)i;
     return true;
 }
 
@@ -263,10 +321,9 @@ bool wing_buttons(u32 buttons)
     else if (fresh & PAD_LEFT) order = s_last >= WING_DISPERSE && s_last < WING_DISPERSE_GROUND ? s_last + 1 : WING_DISPERSE;
     else special = fresh & PAD_RIGHT;
     if (order < WING_ORDERS) order_all(order);
-    else if (special) s_special = !s_special;
-    else return true;
-    /* (SP WEAPON alone changes nothing for who flies as briefed) */
-    if (special && s_special && !s_last) order_all(WING_COVER);
+    else if (!special) return true;
+    else if (s_last) s_special = !s_special;
+    else { s_special = true; order_all(WING_COVER); }       /* (it is for those with an order) */
     s_was_special = special;
     s_panel = SHOWN;
     sound_play(order < WING_ORDERS || s_special ? 62 : 54);
@@ -291,8 +348,20 @@ static void plate(u32 rgb, u32 x, u32 y, const char *text, bool lit)
     }
     hud_put(run);
 }
+/* "RENA  M.I.R.V.", where the orders' sign is when it is not there */
+static void say(void)
+{
+    enum { X = 101, Y = 203 };
+    if (!s_crew.said) return;
+    if (!g_smooth_half && !(mem_r32(mem_r32(G_SCENE)) & 0x20000000u)) --s_crew.said;
+    const u32 i = s_crew.who, rgb = hud_rgb_at(HUD_COLOR) & 0xFFFFFFu;
+    if (s_panel || !wingman(i)) return;
+    plate(rgb, X, Y, k_pilot[pilot(i) & 7u], false);
+    plate(rgb, X, Y + 11, menu_hud_word(k_weapon[chosen(i)]), !(s_crew.said > SAID - 12 && (s_crew.said & 2)));
+}
 void wing_draw(void)
 {
+    say();
     if (!s_panel) return;
     if (!g_smooth_half && !(mem_r32(mem_r32(G_SCENE)) & 0x20000000u)) --s_panel;
     if (!wing_present()) { s_panel = 0; return; }
@@ -323,52 +392,199 @@ void wing_draw(void)
     hud_put(run);
 }
 
-/* ---- the pause menu's ORDERS ---- */
-static u32 of_row(u32 row)              /* 0: all of them; else a wingman's slot, 32: SP WEAPON */
+/* ---- the page: the pause menu's ORDERS, and a mission's beginning ---- */
+
+/* those it is about: on the player's side, with a name, in play or yet to come */
+static bool named(u32 i)
 {
-    u32 i = 1;
-    while (row--) i = next_wingman(i);
+    const u32 e = slot(i), r = weapons(i);
+    if ((mem_r32(e) & 0x4040u) != 0x4040u || !mem_r32(r + 16) || !mem_r32(r + 20) || mem_r16s(e + 78) <= 0) return false;
+    const u32 who = pilot(i), kind = mem_r32(mem_r32(r + 20));
+    return who > 0 && who < 7 && (kind == 0 || kind == 2 || kind == 5);
+}
+static u32 next_named(u32 i)
+{
+    if (!mem_r32(G_SLOT_RECORDS)) return 32;
+    while (++i < 32 && !named(i)) {}
     return i;
+}
+
+/* The aircraft: one whose model is in memory. The mission has those of its own
+ * units, and the player's. What the scripts and the effects know by its number
+ * (the XR-900, the X-49, the Aurora, whatever is no fighter) is none of them. */
+static bool plain(s32 type) { return (type > 0 && type < 25) || (type > 27 && type < 37); }
+static bool lends(u32 k)
+{
+    const u32 e = slot(k);
+    if (!k) return plain(mem_r16s(e + 72)) && !plane_flying();
+    if (!(mem_r32(e) & 0x4000u) && !mem_r32(weapons(k) + 12)) return false;
+    const u32 flight = mem_r32(weapons(k) + 20);
+    return s_crew.was[k].kept && plain(s_crew.was[k].type) && flight && mem_r32(flight) == 0;
+}
+/* the slot that lends type's model, or NOBODY */
+static u32 lender(u32 type)
+{
+    for (u32 k = 2; k < 32; ++k) if (lends(k) && s_crew.was[k].type == (s16)type) return k;
+    return lends(0) && mem_r16s(slot(0) + 72) == (s32)type ? 0 : NOBODY;
+}
+/* put on what was chosen for its pilot; 0: as the mission has it */
+static void board(u32 i)
+{
+    const u32 e = slot(i), want = s_crew.plane[pilot(i) & 7u];
+    const Was *own = &s_crew.was[i];
+    if (!own->kept) return;
+    u32 model = own->model, flight = own->flight;
+    s16 type = own->type, size = own->size;
+    const u32 k = want ? lender(want) : NOBODY;
+    if (k != NOBODY) {
+        const u32 d = slot(k);
+        type = (s16)want;
+        model = k ? s_crew.was[k].model : mem_r8(d + 4);
+        size = k ? s_crew.was[k].size : mem_r16s(d + 0x4A);
+        if (k) flight = s_crew.was[k].flight;           /* (the player's own is another kind of record) */
+    }
+    mem_w8(e + 4, model); mem_w16(e + 72, (u16)type); mem_w16(e + 0x4A, (u16)size);
+    mem_w32(weapons(i) + 20, flight);
+    const u32 mark = mem_r32(K_MARKS + 4 * i);
+    if (mark) mem_w8(mark + 3, (u32)type);              /* (its name in the HUD's box) */
+    s_store[i] = FULL;
+}
+/* As the mission has them: once they are set up, before anything flies. */
+static void keep(void)
+{
+    if (s_crew.set) return;
+    s_crew.set = true;
+    for (u32 i = 2; i < 32; ++i) {
+        const u32 e = slot(i), r = weapons(i);
+        s_crew.was[i] = (Was){ mem_r32(r + 20), mem_r16s(e + 72), mem_r16s(e + 0x4A), mem_r8(e + 4), true };
+    }
+    for (u32 i = next_named(1); i < 32; i = next_named(i)) {
+        board(i);
+        const u32 order = s_crew.order[pilot(i) & 7u];
+        if (order) s_last = s_order[i] = (u8)order;
+    }
+}
+/* the next aircraft for i after `now`, by number, through "as the mission has it" */
+static u32 next_plane(u32 i, u32 now, s32 by)
+{
+    for (u32 k = 0; k < 38; ++k) {
+        now = (now + (by < 0 ? 37u : 1u)) % 38u;
+        if (!now || (now != (u32)s_crew.was[i].type && lender(now) != NOBODY)) return now;
+    }
+    return 0;
+}
+
+/* its rows: everybody's order; for each the order, the weapon, the aircraft;
+ * SP WEAPON; at the mission's beginning, the way into it */
+enum { ROW_ALL, ROW_ORDER, ROW_WEAPON, ROW_PLANE, ROW_SPECIAL, ROW_BEGIN };
+typedef struct { u8 what, i; } Row;
+static u32 crew(void)
+{
+    u32 n = 0;
+    for (u32 i = next_named(1); i < 32; i = next_named(i)) ++n;
+    return n;
+}
+static u32 rows(void) { return 2 + 3 * crew() + s_crew.begins; }
+static Row row_at(u32 row)
+{
+    const u32 n = crew();
+    if (s_crew.begins && !row--) return (Row){ ROW_BEGIN, 0 };
+    if (!row) return (Row){ ROW_ALL, 0 };
+    if (row > 3 * n) return (Row){ ROW_SPECIAL, 0 };
+    u32 i = next_named(1);
+    for (u32 k = (row - 1) / 3; k--;) i = next_named(i);
+    return (Row){ (u8)(ROW_ORDER + (row - 1) % 3), (u8)i };
 }
 static const char *row_name(u32 row)
 {
-    /* (as the HUD has them beside their marks: lock_pilot) */
-    static const char *const k_pilot[8] = { "", "DISION", "KEITH", "ERICH", "RENA", "FIONA", "CYNTHIA", "NEMO" };
-    const u32 i = of_row(row);
-    return !row ? menu_hud_word("ALL WINGMEN") : i < 32 ? k_pilot[pilot(i) & 7u] : menu_hud_word("SP WEAPON");
+    static char text[24];
+    const Row r = row_at(row);
+    switch (r.what) {
+    case ROW_ALL: return menu_hud_word("ALL WINGMEN");
+    case ROW_SPECIAL: return menu_hud_word("SP WEAPON");
+    case ROW_BEGIN: return menu_hud_word("BEGIN MISSION");
+    case ROW_ORDER: return k_pilot[pilot(r.i) & 7u];
+    default: snprintf(text, sizeof text, "  %s", menu_hud_word(r.what == ROW_WEAPON ? "WEAPON" : "AIRCRAFT")); return text;
+    }
 }
 static const char *row_value(u32 row)
 {
-    if (row) {
-        const u32 i = of_row(row);
-        return menu_hud_word(i < 32 ? k_order[s_order[i]] : s_special ? "ON" : "OFF");
+    const Row r = row_at(row);
+    switch (r.what) {
+    case ROW_ORDER: return menu_hud_word(k_order[s_order[r.i]]);
+    case ROW_WEAPON: return menu_hud_word(k_weapon[chosen(r.i)]);
+    case ROW_PLANE: return plane_model(mem_r16s(slot(r.i) + 72));
+    case ROW_SPECIAL: return menu_hud_word(s_special ? "ON" : "OFF");
+    case ROW_BEGIN: return "START";
+    default: break;
     }
-    u32 first = next_wingman(1);
-    for (u32 i = first; i < 32; i = next_wingman(i)) if (s_order[i] != s_order[first]) return "-";
-    return menu_hud_word(k_order[s_order[first]]);
+    const u32 first = next_named(1);
+    for (u32 i = first; i < 32; i = next_named(i)) if (s_order[i] != s_order[first]) return "-";
+    return first < 32 ? menu_hud_word(k_order[s_order[first]]) : "-";
 }
-static u32 rows(void)
-{
-    u32 n = 2;
-    for (u32 i = next_wingman(1); i < 32; i = next_wingman(i)) ++n;
-    return n;
-}
-void wing_page_step(s32 *row, u32 repeat, u32 pressed)
+/* true: into the mission */
+bool wing_page_step(s32 *row, u32 repeat, u32 pressed)
 {
     const s32 n = (s32)rows();
     if (repeat & 1u) *row = (*row + n - 1) % n;
     if (repeat & 2u) *row = (*row + 1) % n;
-    const u32 by = (repeat & 4u) ? WING_ORDERS - 1 : (repeat & 8u) || (pressed & 0x10u) ? 1 : 0;
-    if (!by) return;
-    const u32 i = *row ? of_row((u32)*row) : next_wingman(1);
-    if (i >= 32) {
-        if (*row) s_special = !s_special;
-        for (u32 k = next_wingman(1); k < 32; k = next_wingman(k)) if (s_order[k]) return;
-        if (s_special) order_all(WING_COVER);   /* (it is for those with orders) */
-        return;
+    const Row r = row_at((u32)*row);
+    const s32 by = (repeat & 4u) ? -1 : (repeat & 8u) || (pressed & 0x10u) ? 1 : 0;
+    if (r.what == ROW_BEGIN) return pressed & 0x10u;
+    if (!by) return false;
+    u32 next(u32 order) { return (order + (by < 0 ? WING_ORDERS - 1u : 1u)) % WING_ORDERS; }
+    switch (r.what) {
+    case ROW_ALL: { const u32 first = next_named(1); if (first < 32) order_all(next(s_order[first])); break; }
+    case ROW_ORDER: s_last = s_order[r.i] = (u8)next(s_order[r.i]); break;
+    case ROW_SPECIAL: s_special = !s_special; break;
+    case ROW_WEAPON: {
+        const u32 at = 3 * pilot(r.i);
+        u32 what = chosen(r.i);
+        what = by < 0 ? (what == 1 ? SPECIALS - 1u : what - 1u) : what == SPECIALS - 1u ? 1u : what + 1u;
+        if (what == fitted(r.i)) what = 0;              /* (as fitted, whatever it flies next) */
+        settings_set(SET_WING_WEAPONS, (int)(((u32)g_setting[SET_WING_WEAPONS] & ~(7u << at)) | what << at));
+        s_store[r.i] = FULL;
+        break;
     }
-    const u32 order = (s_order[i] + by) % WING_ORDERS;
-    if (*row) { s_order[i] = (u8)order; s_last = order; }
-    else order_all(order);
+    default:
+        s_crew.plane[pilot(r.i) & 7u] = (u8)next_plane(r.i, s_crew.plane[pilot(r.i) & 7u], by);
+        board(r.i);
+        break;
+    }
+    return false;
 }
 u32 wing_page_draw(u32 ot, u32 p, s32 row) { return pause_list(ot, p, rows(), (u32)row, row_name, row_value); }
+void wing_page_left(void)
+{
+    if (s_crew.begins) for (u32 i = next_named(1); i < 32; i = next_named(i)) s_crew.order[pilot(i) & 7u] = s_order[i];
+    s_crew.begins = false;
+    g_pause_title = NULL;
+}
+
+/* A mission is being loaded: it begins with the page. (One that is flown
+ * again from the pause menu does not.) */
+void wing_page_ask(void)
+{
+    s_crew.asked = g_setting[SET_WING_PAGE] != 0;
+    memset(s_crew.order, 0, sizeof s_crew.order);
+}
+/* Every tick of a mission's beginning, before the player has the stick: is it
+ * to stand still, for the page? (The game does not let one pause there:
+ * mission_mode_update.) */
+bool wing_page_holds(void)
+{
+    enum { SEEN = 17 };                 /* ticks: the picture has come up */
+    const u32 scene = mem_r32(G_SCENE);
+    keep();
+    if (s_crew.asked && mem_r32(mem_r32(G_WORLD) + 12) >= SEEN) {
+        s_crew.asked = false;
+        if (g_settings_menu && !g_free_flight.active && !mem_r8(scene + 0x3A5) && next_named(1) < 32) {
+            s_crew.begins = true;
+            g_pause_title = menu_hud_word("WINGMEN");
+            pause_page_wingmen();
+            mem_w32(scene, mem_r32(scene) | 0x4000000u);                /* (as START does: normal_flight_tail) */
+            cd_pause(1);
+        }
+    }
+    return s_crew.begins;
+}

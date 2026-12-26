@@ -1,0 +1,199 @@
+/*
+ * flight_compare/fight.c - how the enemy fights: the game's own code flies on
+ * from a RAM image against a pilot written here, faster than time by a
+ * hundred, and what the enemy's aircraft do to him is counted
+ * (fight_bench.py builds it, runs it and has the table).
+ *
+ *   fight GAME.so LEVEL PILOT SEED TICKS "key=value ..." image...
+ *
+ * LEVEL 0 to 3 (EASY to VERY HARD). PILOT: circle flies a wide circle, fight
+ * goes for the nearest enemy with missiles and gun and never evades, evade
+ * breaks across a missile that is near as well and has flares. RECORD=file
+ * writes his buttons, a line a tick, for a script of golden_frames.py.
+ */
+#define main compare_main
+#include "driver.c"
+#undef main
+
+static float place(u32 a) { return (float)(s32)rd(cur, a) / 4096.0f; }
+static u32 word_of(u32 a) { return rd(cur, a & ~3u) >> 8 * (a & 2); }
+static s32 half_at(u32 a) { return (s16)word_of(a); }
+static u32 byte_at(u32 a) { return rd(cur, a & ~3u) >> 8 * (a & 3) & 255; }
+static void half_put(u32 a, u32 v)
+{
+    const u32 k = 8 * (a & 2);
+    wr(cur, a & ~3u, (rd(cur, a & ~3u) & ~(0xFFFFu << k)) | (v & 0xFFFF) << k);
+}
+/* (game_consts.h: slots, their AI, their flags, weapons, the player) */
+static u32 craft_of(u32 i) { return rd(cur, rd(cur, 0x800BCE5Cu) + 4 * i); }
+static u32 mind_of(u32 i) { return rd(cur, 0x800BCEC0u) + 184 * i; }
+static bool in_play(u32 i) { return rd(cur, 0x800C6FD0u + 4 * i) & 1u; }
+static u32 weapon_of(u32 n) { return rd(cur, 0x800BD080u) + 200 + 164 * n; }
+static bool down(void) { return rd(cur, rd(cur, 0x800BD094u)) & 0x7000u; }
+u32 platform_button_pressure(u32 button) { return s_pad.buttons & button ? 255 : 0; }
+
+static float length(const float v[3]) { return sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]); }
+static enum { CIRCLE, FIGHT, EVADE } s_pilot;
+static u32 s_prey;
+
+static void steer(int t)
+{
+    static void (*turned)(u32, u32);
+    if (!turned) turned = (void (*)(u32, u32))sym(cur, "rot_matrix_yxz");
+    s_pad = (struct psx_pad){ .connected = 1, .type = 0x73, .lx = 0x80, .ly = 0x80, .rx = 0x80, .ry = 0x80 };
+    const u32 me = craft_of(0), m = 0x801F8000u;        /* (under the stack: the comparison's own use of it) */
+    float at[3], r[3][3], goal[3], near = 1e9f;
+    turned(me + 24, m);
+    for (int k = 0; k < 9; ++k) r[k / 3][k % 3] = (float)half_at(m + 2 * k) / 4096.0f;
+    for (int k = 0; k < 3; ++k) at[k] = place(me + 8 + 4 * k);
+    u32 best = 255;
+    for (u32 i = 2; i < 32; ++i) {
+        const u32 e = craft_of(i);
+        if ((rd(cur, e) & 0xC1C0u) != 0xC080u || half_at(e + 78) <= 0 || half_at(e + 78) >= 10000 || !in_play(i)) continue;
+        float to[3];
+        for (int k = 0; k < 3; ++k) to[k] = place(e + 8 + 4 * k) - at[k];
+        const float d = length(to) * (i == s_prey ? 0.6f : 1.0f);
+        if (d < near) { near = d; best = i; }
+    }
+    s_prey = best;
+    if (s_pilot == CIRCLE || best == 255) {
+        const float a = (float)t / 900.0f;
+        goal[0] = at[0] + 8000.0f * sinf(a); goal[1] = fminf(at[1], -8000.0f); goal[2] = at[2] + 8000.0f * cosf(a);
+    } else {
+        const u32 e = craft_of(best);
+        for (int k = 0; k < 3; ++k) goal[k] = place(e + 8 + 4 * k) + place(e + 56 + 4 * k) * fminf(near / 120.0f, 25.0f);
+    }
+    if (s_pilot == EVADE) {
+        const u32 mask = rd(cur, rd(cur, 0x800BD080u) + 5448);
+        float closest = 3000.0f, away[3];
+        for (u32 n = 0; n < 32; ++n) {
+            const u32 target = rd(cur, weapon_of(n) + 112);
+            if (!(mask >> n & 1) || target == 0xFFFFFFFFu || (target & 63)) continue;
+            float to[3];
+            for (int k = 0; k < 3; ++k) to[k] = place(weapon_of(n) + 28 + 4 * k) - at[k];
+            if (length(to) < closest) { closest = length(to); memcpy(away, to, sizeof away); }
+        }
+        if (closest < 3000.0f) {        /* the part of his way that lies across its */
+            float along = 0;
+            for (int k = 0; k < 3; ++k) along += r[k][2] * away[k] / closest;
+            for (int k = 0; k < 3; ++k) goal[k] = at[k] + 5000.0f * (r[k][2] - along * away[k] / closest) + 800.0f * r[k][0];
+            if (closest < 1400.0f) s_pad.buttons |= PAD_L3 | PAD_R3;
+        }
+    }
+    if (at[1] > -3500.0f) goal[1] = fminf(goal[1], at[1] - 1500.0f);   /* (the ground) */
+    float mine[3] = { 0 };
+    for (int k = 0; k < 9; ++k) mine[k % 3] += r[k / 3][k % 3] * (goal[k / 3] - at[k / 3]);
+    const float off = acosf(fmaxf(fminf(mine[2] / (length(mine) + 1.0f), 1.0f), -1.0f)), roll = atan2f(mine[0], -mine[1]);
+    if (off > 0.03f) s_pad.lx = (u8)(128 + 127 * fmaxf(fminf(roll * 1.6f, 1.0f), -1.0f));
+    if (fabsf(roll) < 0.9f) s_pad.ly = (u8)(128 + 127 * fminf(off * 4.0f, 1.0f));
+    if (near > 3500.0f || s_pilot == CIRCLE) s_pad.buttons |= PAD_R2;
+    if (s_pilot == CIRCLE || best == 255) return;
+    if (byte_at(0x800C6D6Eu) != best && t % 20 < 3) s_pad.buttons |= PAD_TRIANGLE;
+    if (off < 0.35f && near < 8000.0f && t % 40 < 3) s_pad.buttons |= PAD_CIRCLE;
+    if (off < 0.06f && near < 1800.0f) s_pad.buttons |= PAD_CROSS;
+}
+
+/* one flight: its line */
+static void fly(const char *name, u32 level, u32 seed, int ticks)
+{
+    const u32 scene = rd(cur, 0x800BCE60u);
+    const s32 whole = half_at(craft_of(0) + 78) > 100 ? half_at(craft_of(0) + 78) : 100;
+    long hunters = 0, near = 0, nose = 0, behind = 0, shots = 0, harm = 0, hits = 0, kills = 0, mine = 0, fooled = 0;
+    u32 flying = 0, armed = 0, after[32];
+    void (*const fresh)(void) = (void (*)(void))dlsym(cur->lib, "enemies_reset"), (*const dice)(u32) = (void (*)(u32))dlsym(cur->lib, "lib_srand");
+    FILE *const record = getenv("RECORD") ? fopen(getenv("RECORD"), "w") : NULL;
+    wr(cur, scene + 916, level);
+    if (fresh) fresh();
+    if (dice) dice(seed);
+    s_prey = 255;
+    u32 phase = cur->frame_begin();
+    int t = 0;
+    for (; t < ticks; ++t) {
+        cur->n = 0; s_from = 0;
+        steer(t);
+        if (t < (int)(seed % 7)) s_pad.lx = 0;                          /* (another flight for each seed) */
+        if (record) fprintf(record, "%d %04X %02X %02X\n", t, s_pad.buttons, s_pad.ly, s_pad.lx);
+        if (sigsetjmp(s_crash, 1)) { printf("%s: signal %d at tick %d, phase %08X\n", name, s_signal, t, phase); break; }
+        if (!cur->phase_run(phase)) break;
+        phase = cur->main_loop_step(cur->ac3->phase_result);
+        if (down()) break;              /* (into the ground: he is not good at it) */
+        const u32 me = craft_of(0), mask = rd(cur, rd(cur, 0x800BD080u) + 5448);
+        const s32 left = half_at(me + 78);
+        if (left < whole) { harm += whole - left; ++hits; half_put(me + 78, (u32)whole); }     /* (counted, and he flies on) */
+        for (u32 n = 0; n < 32; ++n) {
+            const u32 target = rd(cur, weapon_of(n) + 112), owner = rd(cur, weapon_of(n) + 108) & 63;
+            if (!(mask >> n & 1)) continue;
+            if (!(armed >> n & 1)) { mine += !owner; shots += target != 0xFFFFFFFFu && !(target & 63) && owner && owner < 32; }
+            else if (target == 0xFFFFFFFFu && after[n] != 0xFFFFFFFFu && !owner) ++fooled;
+            after[n] = target;
+        }
+        armed = mask;
+        float at[3], way[3];
+        for (int k = 0; k < 3; ++k) { at[k] = place(me + 8 + 4 * k); way[k] = place(me + 56 + 4 * k); }
+        u32 now = 0;
+        bool is_near = false, on_him = false, from_behind = false;
+        for (u32 i = 2; i < 32; ++i) {
+            const u32 e = craft_of(i);
+            if ((rd(cur, e) & 0x41C0u) != 0x4080u) continue;
+            if (half_at(e + 78) > 0) now |= 1u << i;
+            if (!in_play(i)) continue;
+            hunters += !byte_at(mind_of(i) + 96);
+            float to[3], its[3], his = 0, ours = 0;
+            for (int k = 0; k < 3; ++k) { to[k] = at[k] - place(e + 8 + 4 * k); its[k] = place(e + 56 + 4 * k); his += to[k] * its[k]; ours += to[k] * way[k]; }
+            const float d = length(to) + 0.01f;
+            if (d > 8000.0f) continue;
+            is_near = true;
+            if (his / (d * length(its) + 0.01f) < 0.87f) continue;
+            on_him = true;
+            from_behind |= ours / (d * length(way) + 0.01f) > 0.3f;
+        }
+        kills += t ? __builtin_popcount(flying & ~now) : 0;
+        flying = now;
+        near += is_near; nose += on_him; behind += from_behind;
+    }
+    if (record) fclose(record);
+    printf("RUN %d %u %d %ld %ld %ld %ld %ld %ld %ld %ld %ld %ld %ld\n", half_at(scene + 908), level, t, hunters, near, nose, behind, shots, harm * 100 / whole, hits,
+           mine, fooled, kills, (long)down());
+    fflush(stdout);
+}
+
+int main(int argc, char **argv)
+{
+    if (argc < 8) die("usage: fight GAME.so LEVEL circle|fight|evade SEED TICKS \"key=value ...\" image...");
+    s_pilot = argv[3][0] == 'c' ? CIRCLE : argv[3][0] == 'f' ? FIGHT : EVADE;
+    Game *g = &game[0];
+    g->name = "the game";
+    g->lib = dlopen(argv[1], RTLD_NOW | RTLD_LOCAL);
+    if (!g->lib) die("%s", dlerror());
+    g->ram = calloc(1, RAM + 4096); g->scratch = calloc(1, 4096); g->prim = malloc(sizeof(Prim) * MAX_PRIMS);
+    *(u8 **)sym(g, "g_mem_ram") = g->ram;
+    *(u8 **)sym(g, "g_mem_scratch") = g->scratch;
+    g->ac3 = sym(g, "g_ac3"); g->machine = sym(g, "g_psx"); g->machine_init = sym(g, "psx_machine_init");
+    g->phase_run = sym(g, "phase_run"); g->frame_begin = sym(g, "frame_begin"); g->main_loop_step = sym(g, "main_loop_step");
+    g->scaled = 1;
+    cur = g;
+    ((void (*)(void))sym(g, "settings_defaults"))();
+    int (*const set)(const char *) = (int (*)(const char *))sym(g, "settings_parse_line");
+    set("frame_rate=0"); set("controls=1"); set("flares=1");
+    for (char *word = strtok(argv[6], " "); word; word = strtok(NULL, " ")) if (!set(word)) die("%s: no such setting", word);
+    ((void (*)(void))sym(g, "settings_apply"))();
+    cur = NULL;
+    signal(SIGSEGV, on_signal); signal(SIGFPE, on_signal);
+    for (int f = 7; f < argc; ++f) {
+        static u8 start[RAM];
+        FILE *file = fopen(argv[f], "rb");
+        if (!file || fread(start, 1, RAM, file) != RAM) die("%s: not a 2 MB image", argv[f]);
+        fclose(file);
+        game_is(0);
+        tables_begin();
+        memcpy(cur->ram, start, RAM);
+        memset(cur->scratch, 0, 1024);
+        cur->machine_init();
+        cur->machine->poll_input = poll_pad;
+        memset(cur->ac3, 0, sizeof *cur->ac3);
+        cur->ac3->sp = 0x801FFFF0u - 0x18;              /* (boot.c) */
+        projection(cur);
+        fly(argv[f], (u32)atoi(argv[2]), (u32)atoi(argv[4]), atoi(argv[5]));
+    }
+    return 0;
+}

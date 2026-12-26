@@ -19,6 +19,7 @@ static const char *const k_hud_width[] = { "4:3", "WIDER", "FULL" };
 static const char *const k_hud_size[] = { "FULL", "95%", "90%", "85%" };
 static const char *const k_menu_music[] = { "ORIGINAL", "SKY MIX" };
 static const char *const k_soundtrack[] = { "ORIGINAL", "REMASTERED" };
+static const char *const k_enemies[] = { "ORIGINAL", "AGGRESSIVE" };
 static const char *const k_controls[] = { "ORIGINAL", "MODERN" };
 static const char *const k_clouds[] = { "FLAT", "VOLUMETRIC" };
 static const char *const k_high_g[] = { "OFF", "TYPE A", "TYPE B" };
@@ -80,10 +81,13 @@ const SettingInfo k_settings[SETTING_COUNT] = {
     [SET_STICK]         = { "STICK RESPONSE", "stick",        PAGE_CONTROL, 4, 0, k_stick, 0 },      /* (main_loop.c; the menu draws the curve) */
     [SET_RUMBLE]        = { "VIBRATION",     "rumble",        PAGE_CONTROL, 4, RUMBLE_EXTENDED, k_rumble, 0 },   /* (EXTENDED: rumble_more.c) */
     /* GAME */
+    [SET_ENEMIES]       = { "ENEMIES",       "enemies",       PAGE_GAME,    2, 1, k_enemies, 0 },   /* (dogfight.c) */
+    [SET_WING_PAGE]     = { "WINGMEN PAGE",  "wing_page",     PAGE_GAME,    2, 1, k_off_on, 0 },   /* (wingmen.c) */
     [SET_FIXES]         = { "BUG FIXES",     "fixes",         PAGE_GAME,    2, 1, k_fixes, 0 },
     [SET_FAST_LOADING]  = { "FAST LOADING",  "fast_loading",  PAGE_GAME,    2, 1, k_off_on, 0 },   /* (platform/cd.c) */
     [SET_LANGUAGE_MENU] = { "LANGUAGE MENU", "language_menu", PAGE_GAME,    2, 1, k_off_on, 0 },
     /* on no page */
+    [SET_WING_WEAPONS]  = { "WINGMEN WEAPONS", "wing_weapons", PAGE_HIDDEN, 16777216, 0, NULL, 0 },   /* (wingmen.c) */
     [SET_LANGUAGE]      = { "LANGUAGE",      "language",      PAGE_HIDDEN, 16, 0, NULL, 0 },
     [SET_NATIVE_BATCH]  = { "NATIVE BATCH",  "native_batch",  PAGE_HIDDEN, 16777216, 31, NULL, 0 },   /* (+32 to +8388608: older rules back, for comparisons: settings_store.c) */
     [SET_RENDER_RECOVERY] = { "RENDER RECOVERY", "render_recovery", PAGE_HIDDEN, 128, 0, NULL, 0 },

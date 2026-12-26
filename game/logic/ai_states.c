@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "logic/dogfight.h"
 
 #define K_GHOST_TRACK (0x800C71A0u)
 
@@ -1335,6 +1336,8 @@ u32 ai_speed(u32 i)
         break;
     default: break;
     }
+    const s32 pushed = fight_push(i, accel);        /* (dogfight.c) */
+    if (pushed != accel) { accel = pushed; step = AC3_MAX(step, 4); }
     if (top < want) want = top;
     else if (want < lowest) want = lowest;
     s32 d = mem_r32s(a + 20);

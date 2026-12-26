@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "logic/dogfight.h"
 #include "logic/flares.h"
 
 #define K_ACTIVE_MASK (0x1548)
@@ -31,6 +32,7 @@ u32 weapon_alloc(u32 owner, u32 position, u32 velocity, s32 target)
     const u32 weapon = mem_r32(G_WEAPONS) + K_FIRST_WEAPON + K_WEAPON_STRIDE * index;
     missile_cam_launched(weapon, owner);
     flares_launched(weapon);
+    enemies_launched(index);
     mem_w8(weapon + 4, 0);
     mem_w16(weapon + 8, 0); mem_w16(weapon + 10, 0);
     mem_w32(weapon, 0);
