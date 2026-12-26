@@ -22,7 +22,7 @@ def run(cc, directory, name, body, libs=()):
     c = Path(directory) / (name + ".c")
     exe = Path(directory) / name
     c.write_text(body, encoding="utf-8")
-    subprocess.run(cc + ["-std=c11", "-O2", str(c), "-o", str(exe)] + list(libs), check=True)
+    subprocess.run(cc + ["-std=c11", "-Werror=implicit-function-declaration", "-O2", str(c), "-o", str(exe)] + list(libs), check=True)
     subprocess.run([str(exe)], check=True, timeout=30)
 
 

@@ -35,7 +35,6 @@
 #include <libmc.h>
 #include <stdio.h>
 #include <string.h>
-#include <strings.h>
 
 FILE *storage_open_mode(const char *name, const char *mode);
 void rt_log(const char *fmt, ...);
@@ -190,7 +189,7 @@ static int stage_valid(int port, const char *marker, const u8 *data, int bytes)
 static int is_own_file(const char *name)
 {
     const size_t n = strlen(name);
-    return (n > 4 && strcasecmp(name + n - 4, ".JPG") == 0) || (n > 5 && strcasecmp(name + n - 5, ".AC3M") == 0);
+    return (n > 4 && strcmp(name + n - 4, ".JPG") == 0) || (n > 5 && strcmp(name + n - 5, ".AC3M") == 0);
 }
 
 static int finish_replace(int port, const char *name, const char *tmp, const char *marker)
