@@ -4,6 +4,26 @@
  */
 #include "logic/port.h"
 
+/* (part of o2_selector_chart; the MODEL DISPLAY writes them as well, and has
+ * models of over 99,999 kg, and some with no speed of their own) */
+void o2x_measures_text(const s32 numbers[5])
+{
+    const s32 remaining = wrap_sub(25, o2_fade_value(1)), slide = wrap_neg(wrap_mul(wrap_mul(remaining, remaining), 325)) / 625;
+    o2_text_font(7); o2_text_semi(0xFFFFFFFFu); o2_text_fold(1, 0, 1); o2_text_frame_mode(1);
+    if (o2_flag_value(1) == 1) o2_text_rgb(225, 95, 10);
+    else if (o2_flag_value(1) == 0) o2_text_rgb(229, 229, 213);
+    static const u8 k_order[3] = { 1, 0, 2 };
+    for (u32 line = 0; line < 3; ++line) {
+        const s32 value = numbers[k_order[line]];
+        o2_text_at(slide + (value >= 10000 ? 64 : 70), 258 + 11 * line);
+        o2_text_printf(0x800CD384u, value / 100, 0, 0);
+        o2_text_at(slide + 91, 258 + 11 * line);
+        o2_text_printf_zero(0x800CD38Cu, value % 100, 0, 0);
+    }
+    o2_text_at(slide + (numbers[3] >= 100000 ? 64 : 70), 291); o2_text_printf(0x800CD390u, numbers[3], 0, 0);
+    if (numbers[4]) { o2_text_at(slide + 60, 302); o2_text_printf(0x800CD390u, numbers[4], 0, 0); }
+}
+
 /* 800F7EA4 */
 u32 o2_selector_chart(u32 packet)
 {
@@ -82,22 +102,7 @@ u32 o2_selector_chart(u32 packet)
          }
     }
     if (mem_r32(mem_r32(kSelector) + 16) & 1) {
-        const s32 textRemaining = wrap_sub(25, fadeValue(1));
-        slide = wrap_neg(wrap_mul(wrap_mul(textRemaining, textRemaining), 325)) / 625;
-        o2_text_font(7); o2_text_semi(0xFFFFFFFFu); o2_text_fold(1, 0, 1); o2_text_frame_mode(1);
-        const u32 mode = o2_flag_value(1);
-        if (mode == 1) o2_text_rgb(225, 95, 10);
-        else if (o2_flag_value(1) == 0) o2_text_rgb(229, 229, 213);
-        const u32 order[] = {1, 0, 2};
-        for (u32 lineIndex = 0; lineIndex < 3; ++lineIndex) {
-            const s32 value = numbers[order[lineIndex]];
-            o2_text_at(wrap_add(slide, 70), 258 + 11 * lineIndex);
-            o2_text_printf(0x800CD384u, value / 100, 0, 0);
-            o2_text_at(wrap_add(slide, 91), 258 + 11 * lineIndex);
-            o2_text_printf_zero(0x800CD38Cu, value % 100, 0, 0);
-        }
-        o2_text_at(wrap_add(slide, 70), 291); o2_text_printf(0x800CD390u, numbers[3], 0, 0);
-        o2_text_at(wrap_add(slide, 60), 302); o2_text_printf(0x800CD390u, numbers[4], 0, 0);
+        o2x_measures_text(numbers);
     }
     const u32 mode = o2_flag_value(1);
     o2_flag(6, mem_r8(specifications + 19)); o2_flag(1, 1);

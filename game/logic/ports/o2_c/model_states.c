@@ -33,6 +33,19 @@ static void linkWorldOt(void)
  * that one is there. (The original asked for each at once and into new memory;
  * whoever went through them fast had none left.) */
 static bool s_another;
+/* The end of a long name on the page that shows a model whole is a piece of its
+ * own, and a short name has none: in its place were the options' buttons, or
+ * the end of the last long name. */
+static void long_name_clear(void)
+{
+    enum { WIDE = 15, HIGH = 20 };
+    GUEST_FRAME(frame, 24);
+    const u32 rect = FRAME_AT(frame, 16), nothing = mem_alloc(2 * WIDE * HIGH);
+    for (u32 at = 0; at < 2 * WIDE * HIGH; at += 4) mem_w32(nothing + at, 0);
+    mem_w16(rect, 878); mem_w16(rect + 2, 256); mem_w16(rect + 4, WIDE); mem_w16(rect + 6, HIGH);
+    psx_load_image(rect, nothing);
+    heap_set(nothing);
+}
 static bool model_coming(void) { return mem_r8(mem_r32(K_SELECTION) + K_PENDING) != 0; }
 
 /* 80108334 */
@@ -51,6 +64,7 @@ u32 o2_catalogue_model_ready(void)
     if (o2_fade_state(2)) return 0xFFFFFFFFu;
     const u32 asset = mem_r32(mem_r32(K_RECORDS) + 0x60);
     const u32 root = ld_relocate_dir(asset), pack = ld_relocate_dir(mem_r32(root));
+    long_name_clear();
     o2_upload_menu_palette(mem_r32(pack));
     ulz_decode(mem_r32(pack + 4), mem_r32(K_SELECTION));
     const u32 model = mem_r32(mem_r32(G_WORLD) + 0x250);
@@ -59,6 +73,7 @@ u32 o2_catalogue_model_ready(void)
     ld_relocate_words(destination, destination + 4, 6);
     resetView();
     mem_w8(mem_r32(K_SELECTION) + K_PENDING, 0);
+    o2x_model_there(mem_r8(mem_r32(K_SELECTION) + 0x4000));
     o2_fade_set(2, 1, 0, 25); o2_fade_set(8, 1, 0, 25);
     heap_set(asset);
     return 1;
@@ -73,8 +88,10 @@ u32 o2_catalogue_begin(void)
     mem_w8(mem_r32(K_SELECTION) + 0x4000, 0); mem_w8(mem_r32(K_SELECTION) + K_PENDING, 1);
     mem_w8(mem_r32(K_SELECTION) + 0x4002, 0); mem_w8(mem_r32(K_SELECTION) + K_CHOICE, 0);
     s_another = false;
+    o2x_model_begin();
     o2_panel_scene_alloc(); o2_panel_camera_init(); o2_selector_model_request();
     o2_upload_pack_sized(mem_r32(mem_r32(K_MENU) + 0xA4), 0x10000);
+    o2_upload_pack(mem_r32(mem_r32(mem_r32(K_MENU) + 24) + 24));        /* (the numbers' letters: KEY CONFIG's pictures lie over them, save_setup.c) */
     o2_entry_reset(2, 20); o2_group_set(2, 0x100000);
     for (size_t _i1 = 0; _i1 < 5; ++_i1) { const u32 entry = ((const u32[]){9u, 12u, 10u, 14u, 8u})[_i1]; o2_entry_reset(0, entry); }
     o2_group_set(0, 0x5701);
@@ -127,6 +144,7 @@ u32 o2_catalogue_choice_tick(void)
     }
     draw_table_open(mem_r32(mem_r32(G_WORLD) + 16), 64); linkWorldOt();
     o2_selector_model_view(0);
+    o2x_model_box();
     return o2_selector_model_draw(1);
 }
 
@@ -190,6 +208,7 @@ u32 o2_catalogue_details_end(void)
         heap_set(mem_r32(selection + K_SAVED_ASSET)); resetView(); o2_selector_model_request();
         mem_w8(mem_r32(K_FRONT) + 1, 1); return 1;
     }
+    o2_selector_texture_upload(1);          /* (grey again, as every other model is there) */
     for (size_t _i5 = 0; _i5 < 6; ++_i5) { const u32 fade = ((const u32[]){2u, 1u, 3u, 11u, 5u, 8u})[_i5]; o2_fade_set(fade, 1, 0, 25); }
     mem_w8(mem_r32(K_FRONT) + 1, 2); return 2;
 }
@@ -229,6 +248,7 @@ u32 o2_catalogue_browse(void)
     o2_catalogue_model_ready();
     draw_table_open(mem_r32(mem_r32(G_WORLD) + 16), 64); linkWorldOt();
     o2_selector_model_view(0); o2_selector_model_draw(1);
+    o2x_model_box();
     o2x_model_text(mem_r8(selected + 0x4000));
     if (!(pressed() & 32)) return 0;
     const u32 excluded = held() & 0x5F;

@@ -554,6 +554,7 @@ u32 ld_record_size(u32 id);
 u32 ld_relocate_dir(u32 dir);
 u32 ld_relocate_words(u32 base, u32 p, s32 n);
 u32 ld_request(u32 id, u32 dest, u32 cb);
+void ld_request_head(u32 id, u32 dest, u32 words);
 u32 ld_request_record(u32 id, u32 dest, u32 cb);
 u32 ld_texture_set(u32 src, u32 dst);
 void ld_upload_tims(u32 list, s32 n);
@@ -1486,6 +1487,8 @@ s32  o2x_hangar_id(u32 index);
 void o2x_hangar_only(u32 id);
 void o2x_hangar_weapon_text(void);
 bool o2x_hangar_plane(u32 to);
+void o2x_model_begin(void), o2x_model_there(u32 id), o2x_model_box(void);
+void o2x_measures_text(const s32 numbers[5]);           /* the box DATA: length, width, height, weight, top speed (selector_chart.c) */
 u32  o2x_model_step(u32 id, u32 pressed);     /* the MODEL DISPLAY's next model (free_hangar.c) */
 void o2x_model_text(u32 id);
 void rumble_kick(u32 big, u32 small, u32 ticks), rumble_blast(u32 pos, s32 reach, u32 level), rumble_more(u32 out), rumble_reset(void);

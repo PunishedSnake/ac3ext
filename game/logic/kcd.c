@@ -909,14 +909,21 @@ u32 kcd_cmd_stop(u32 rec)
 u32 kcd_cmd_stream(u32 rec)
 {
     
-    GUEST_FRAME(f, 0x20);
+    GUEST_FRAME(f, 0x30);
     const u32 st = mem_r8(rec + 1);
     if (st == 1) return kcd_cmd_wait(rec);
     if (st) return 0;
     const u32 q = mem_r32(K_REQ);
     mem_w32(q + 0x174, ((u32)(mem_r16s(rec + 2))));
     mem_w32(q + 0x168, 0);
-    const u32 e = kcd_entry(((u32)(mem_r16s(rec + 2))));
+    u32 e = kcd_entry(((u32)(mem_r16s(rec + 2))));
+    const u32 words = mem_r32(rec + 8), whole = mem_r32(e);
+    if (words && words < (whole & 0x7FFFFu)) {      /* (only its beginning is asked for: ld_request_head) */
+        const u32 head = FRAME_AT(f, 0x18);
+        mem_w32(head, (whole & 0xFFF80000u) | words);
+        mem_w32(head + 4, mem_r32(e + 4));
+        e = head;
+    }
     mem_w32(FRAME_AT(f, 0x10), 0);
     if (kcd_request_start(e, mem_r32(rec + 4), 0, K_REQUEST_DONE, 0) == 1) mem_w8(rec + 1, 1);
     return 0;

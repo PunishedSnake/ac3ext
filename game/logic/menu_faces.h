@@ -7,7 +7,7 @@
 
 #include "ac3/types.h"
 
-enum { FACE_SAY_LWT, FACE_SAY_NEMO, FACE_SAY_JP, FACE_RING, FACE_HEAD, FACE_LABEL, FACES };
+enum { FACE_SAY_LWT, FACE_SAY_NEMO, FACE_SAY_JP, FACE_RING, FACE_HEAD, FACE_LABEL, FACE_CLASS, FACES };
 
 typedef struct { u16 code; u8 x, line, wide, step; } FaceLetter;       /* step: how far the next one is */
 typedef struct MenuFace {

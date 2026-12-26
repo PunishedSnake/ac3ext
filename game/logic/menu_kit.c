@@ -104,6 +104,7 @@ static void faces_choose(void)
     add(tongue == TONGUE_JAPANESE ? FACE_SAY_JP : menu_nemo() ? FACE_SAY_NEMO : FACE_SAY_LWT);
     add(FACE_RING);
     add(FACE_HEAD);
+    if (tongue != TONGUE_JAPANESE) add(FACE_CLASS);         /* (its words are in the first one then, which leaves no room) */
     if (!menu_english_art()) add(FACE_LABEL);
 }
 static u32 two_words(u32 y, u32 w)      /* the page's row y, texels 8w and on */

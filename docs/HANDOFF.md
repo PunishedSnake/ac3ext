@@ -1,5 +1,15 @@
 # Handoff: taking over AC3ext development
 
+## MODEL DISPLAY's figures (Claude Opus 5.6, 26 Dec 2026)
+
+- The box, the badge, the class and the damage tolerance are filled for all 48
+  models: docs/PLATFORM.md, "The Music Player and the MODEL DISPLAY".
+- `ld_request_head(id, to, words)` reads the beginning of a record alone.
+- A trap: `psx_clear_image` clears the EE's copy of the texture memory only if x and
+  width go by 64. Any other rectangle is drawn, and a texture there keeps what it had:
+  upload zeros instead.
+- The Mission Builder's flying types 39 and 40 are the R-352's booster, not the R-501.
+
 ## Ten faults the owner found (Claude Opus 5.6, 26 Dec 2026)
 
 - **The Mission Builder from a disc image: an R3000A exception.** `sdrdrv` ran in memory
@@ -16,7 +26,6 @@
 - **Cities** by the game's own neighbours, **the TLS's sound**: docs/MISSION_BUILDER.md,
   docs/AIRCRAFT_IMPORT.md.
 - `VRAMDUMP.TXT` takes 64 fields now (it was 16, and a run with more never ended).
-- Seen and left: MODEL DISPLAY shows no measures, and as class whatever was there before.
 
 ## Volumetric clouds (Claude Opus 5.6, 25 Dec 2026)
 

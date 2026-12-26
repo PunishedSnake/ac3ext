@@ -707,7 +707,28 @@ shows all of it. The page only shows: missions are started where they were.
 EXTRA's other two pages are the original's as well. The MODEL DISPLAY goes
 through its 48 models as the simulator's hangar does: left and right from
 aircraft to aircraft, up and down through its versions (`k_model`,
-`ports/o2_c/free_hangar.c`). Its box of measures has always been empty.
+`ports/o2_c/free_hangar.c`).
+
+Its box of measures was empty in the original, and the badge, the class and the
+damage tolerance were whatever the hangar had shown last. Yet the menu's pack
+begins with a table made for this page: 51 rows of 24 bytes like the hangar's,
+with rows for the transports, helicopters and boosters, and nothing reads it.
+Now `o2x_model_there` does. Where the figures come from:
+
+- **What can be flown**: the hangar's own, so that both pages say the same. They
+  are the first bytes of its four packs, and `ld_request_head` reads only those.
+  The table agrees with them but for the top speeds. The pictures with a name and
+  figures on the page that shows a model whole have a third set of speeds; they
+  are the game's pictures and stay.
+- **All others**: the table. A model's number is not its row (`model_row`). A
+  speed of 0 is one nobody gives: dashes, as those pictures have it. These rows
+  have no class, so `model_kind` says what it is, in the words of `menu_words.c`.
+
+Model 40 is the R-501 Rhincodon. Its plate said R-352 Sepia (booster), in the
+Japanese original as well; the picture for the whole model has the right name, and
+`rhincodon_plate` makes the plate from that. It is an aircraft of its own now.
+On that page a short name also had bits of the options' buttons beside it
+(`long_name_clear`).
 
 ### MISSION BUILDER
 

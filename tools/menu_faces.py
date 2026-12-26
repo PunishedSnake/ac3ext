@@ -14,6 +14,7 @@ Font License (docs/FONTS.md):
     RING        Oswald Bold                      the words in the menus' circles
     HEAD        Open Sans ExtraBold              numbers beside the hangar's MODEL-ID
     LABEL       Oswald Bold                      KEY CONFIG's words, for art without them
+    CLASS       Barlow Semi Condensed SemiBold   MODEL DISPLAY's words for what nobody flies
 
 The menus are 320 texels wide and 480 lines high, so a letter is drawn half as
 wide as it is. A letter begins where its stems fall on whole texels best, and
@@ -39,6 +40,7 @@ WIDE = 256                      # texels in a row of the page
 LATIN = ''.join(map(chr, range(33, 127))) + 'àèéìòùÀÈÉÌÒÙ'
 CAPITALS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-/:_.'
 # name, package, file, capitals' height in lines (or None: the em), rows, the line their middle is on, width, space, letters
+CLASSES = 'BOOSTER TRANSPORT BOMBER HELICOPTER TILTROTOR TANKER AIRLINER SPACEPLANE'.split()
 FACES = [
     ('SAY_LWT', 'open-sans', 'OpenSans_800ExtraBold.ttf', 13.0, 20, 8.5, 0.95, 3, LATIN),
     ('SAY_NEMO', 'barlow-semi-condensed', 'BarlowSemiCondensed_600SemiBold.ttf', 17.0, 23, 9.0, 1.0, 3, LATIN),
@@ -46,6 +48,7 @@ FACES = [
     ('RING', 'oswald', 'Oswald_700Bold.ttf', 12.6, 13, 6.5, 1.2, 2, 'BDEFGHILMNORSTU'),
     ('HEAD', 'open-sans', 'OpenSans_800ExtraBold.ttf', 9.3, 10, 5.0, 1.4, 2, '0123456789/'),
     ('LABEL', 'oswald', 'Oswald_700Bold.ttf', 14.6, 17, 8.5, 1.04, 2, CAPITALS),
+    ('CLASS', 'barlow-semi-condensed', 'BarlowSemiCondensed_600SemiBold.ttf', 11.6, 15, 6.0, 1.3, 2, None),
 ]
 DARKER = 0.8                    # the game's letters have few greys, and those dark
 EM = 19.6                       # lines, of a Japanese letter
@@ -67,6 +70,14 @@ def japanese():
     """the letters menu_words.c needs, and those a composed line needs"""
     rows = re.findall(r'\{ "[^"]*", "[^"]*", "([^"]*)", "[^"]*" \}', open(WORDS, encoding='utf-8').read())
     return ''.join(sorted(set(''.join(rows) + '：0123456789XIP:.') - {' '}))
+
+
+def classes():
+    """the letters of the words of CLASSES, in English and Italian"""
+    rows = re.findall(r'\{ "([^"]*)", "([^"]*)", "[^"]*", "([^"]*)" \}', open(WORDS, encoding='utf-8').read())
+    words = [r for r in rows if r[0] in CLASSES]
+    assert len(words) == len(CLASSES)
+    return ''.join(sorted(set(''.join(a + b for _, a, b in words)) - {' '}))
 
 
 def draw(font, letter, size, face):
@@ -111,7 +122,7 @@ def sheet(folder, face):
     else:
         size = EM * FINE
     font = ImageFont.truetype(path, size)
-    letters = letters or japanese()
+    letters = letters or (classes() if name == 'CLASS' else japanese())
     x, line, table, lines = 0, 0, [], [[[0] * WIDE for _ in range(rows)]]
     for letter in sorted(letters):
         grid, advance = draw(font, letter, size, face)

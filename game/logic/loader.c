@@ -52,11 +52,20 @@ u32 ld_request(u32 id, u32 dest, u32 cb)
     mem_w8(e, 2);
     mem_w16(e + 2, id);
     mem_w32(e + 4, dest);
+    mem_w32(e + 8, 0);
     mem_w32(e + 16, cb);
     mem_w8(e + 1, 0);
     const u32 end = dest + ((u32)((((s32)(ld_record_size(id))) >> 2) << 2));
     mem_w32(mem_r32(K_REQ) + 0x180, end);
     return end;
+}
+
+/* Only so many words of it, from its beginning (kcd_cmd_stream). */
+void ld_request_head(u32 id, u32 dest, u32 words)
+{
+    const u32 q = mem_r32(K_REQ), n = mem_r32(q + 4);
+    ld_request(id, dest, 0);
+    mem_w32(q + 8 + 20 * (n & 0xFu) + 8, words);
 }
 
 /* 8002B5FC */

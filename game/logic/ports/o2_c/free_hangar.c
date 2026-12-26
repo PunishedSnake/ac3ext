@@ -202,13 +202,20 @@ void o2x_hangar_text(void)
 /* ---- the MODEL DISPLAY of EXTRA (model_states.c) ----
  * Its 48 models are 32, the others the same aircraft in the colours of another
  * owner or pilot, or with its booster. The same way through them as here: left
- * and right to another aircraft, up and down through its versions. */
+ * and right to another aircraft, up and down through its versions.
+ *
+ * The box of measures beside them was never filled: no code of the original
+ * asks for what is to be in it. But the pack its page comes from begins with a
+ * table for that, 51 rows as the hangar has them, for the transports, the
+ * helicopters and the boosters too. An aircraft that can be flown has what the
+ * hangar says of it, all others their row. (The rows of the first kind agree
+ * but for the top speeds, which are those of an earlier version of the game.) */
 static const u8 k_model[] = {           /* the display's numbers, a 255 after each aircraft */
     0, 19, 255, 1, 20, 255, 2, 255, 3, 4, 255, 5, 255, 6, 7, 255, 8, 255, 9, 45, 255, 10, 11, 255,             /* F/A-18I .. RF-12A2 */
     17, 255, 18, 255, 23, 24, 255, 25, 46, 255,                                                             /* EF2000E .. Su-43 */
-    28, 21, 255, 29, 22, 255, 30, 31, 255, 32, 255, 33, 34, 47, 255, 35, 36, 255, 37, 39, 40, 255, 38, 255,      /* R-101 .. XR-900 */
+    28, 21, 255, 29, 22, 255, 30, 31, 255, 32, 255, 33, 34, 47, 255, 35, 36, 255, 37, 39, 255, 38, 255,          /* R-101 .. XR-900 */
     43, 255, 44, 255,                                                                                       /* X-49, UI-4054 */
-    12, 26, 255, 13, 255, 14, 255, 15, 255, 16, 255, 27, 255, 41, 255, 42, 255,                                  /* C-17B .. R-701 */
+    12, 26, 255, 13, 255, 14, 255, 15, 255, 16, 255, 27, 255, 40, 255, 41, 255, 42, 255,                         /* C-17B .. R-701 */
 };
 static u32 model_versions(u32 id, u32 *first)    /* where its aircraft's row begins, and how long it is */
 {
@@ -230,6 +237,146 @@ u32 o2x_model_step(u32 id, u32 pressed)
     if (pressed & 2u) return k_model[first + (which + 1) % n];
     if (pressed & 1u) return k_model[first + (which + n - 1) % n];
     return id;
+}
+
+/* what the hangar calls each model; 0: nobody flies it */
+enum { MODELS = 48, ROWS = 51, HEAD_WORDS = 64, BOX = 5 };
+static const u8 k_flown_as[MODELS] = {
+    1, 2, 3, 4, 4, 5, 6, 6, 7, 8, 9, 0,  0, 0, 0, 0, 0,  10, 11, 12, 13, 14, 15, 16, 16, 17,  0, 0,
+    18, 19, 20, 20, 21, 22, 22, 23, 23, 24,  25,  0, 0, 0, 0,  26, 27, 28, 29, 30,
+};
+/* the table has the R-531 and two airships as well, and goes by the makers to the end */
+static u32 model_row(u32 id)
+{
+    static const u8 k_row[MODELS - 38] = { 43, 38, 39, 41, 42, 44, 45, 48, 49, 50 };
+    return id < 38 ? id : id < MODELS ? k_row[id - 38] : 0;
+}
+/* What these are is not in the table: its rows have no class and no chart. */
+static const char *model_kind(u32 id)
+{
+    switch (id) {
+    case 11: case 39: return "BOOSTER";
+    case 12: case 26: case 40: return "TRANSPORT";
+    case 13: return "BOMBER";
+    case 14: case 42: return "HELICOPTER";
+    case 15: return "TILTROTOR";
+    case 16: return "TANKER";
+    case 27: return "AIRLINER";
+    case 41: return "SPACEPLANE";
+    default: return NULL;
+    }
+}
+
+static struct { s32 was[BOX], now[BOX]; u8 armour, class, id; bool any; u32 heads; } s_box;
+
+static u32 model_table(void)
+{
+    const u32 directory = mem_r32(mem_r32(K_MENU) + 28);
+    if (directory >> 28 != 8) return 0;
+    const u32 at = mem_r32(directory);
+    return at >> 28 == 8 && mem_r32(directory + 4) - at == ROWS * MEASURES ? at : 0;
+}
+/* The page opens. The hangar's packs begin with their measures: that much of
+ * them is read before the first model. */
+void o2x_model_begin(void)
+{
+    s_box = (__typeof__(s_box)){ .armour = 6, .class = 6 };
+    for (u32 id = 1; id <= 30; ++id) if (!s_known[id]) s_box.heads = 1;
+    if (!s_box.heads) return;
+    s_box.heads = mem_alloc(4 * 4 * HEAD_WORDS);
+    for (u32 g = 0; g < 4; ++g) ld_request_head((u32)mem_r16s(0x80109840u + 2 * g), s_box.heads + 4 * HEAD_WORDS * g, HEAD_WORDS);
+}
+static void heads_there(void)
+{
+    if (!s_box.heads) return;
+    for (u32 g = 0; g < 4; ++g) {
+        const u32 pack = s_box.heads + 4 * HEAD_WORDS * g, at = pack + mem_r32(pack + 4), first = k_first[g];
+        if (mem_r32(pack + 4) != 12) continue;                          /* (a directory of two, and then they) */
+        for (u32 id = first; id <= 30 && group_of(id) == g; ++id) {
+            for (u32 k = 0; k < MEASURES; ++k) s_measures[id][k] = mem_r8(at + MEASURES * (id - first) + k);
+            s_known[id] = true;
+        }
+    }
+    s_box.heads = 0;
+}
+/* The plate of the R-501 has the name of the R-352's booster, which is the model
+ * before it: it was drawn by mistake. The strip with the names for the page that
+ * shows a model whole has the right one, in the same letters: they are taken from
+ * there, the word below its number and smaller, as on the other plates. */
+enum { RHINCODON = 40, STRIP_W = 156, STRIP_H = 19, PLATE_W = 92, PLATE_H = 44, PAPER = 14 };
+u32 display_index4(u32 tpage, u32 u, u32 v);
+static void rhincodon_plate(void)
+{
+    static u8 s_strip[STRIP_H][STRIP_W];
+    const u32 page = dr_page(832, 256, 0, 0);
+    s32 from[2] = { 0, 0 }, to[2] = { 0, 0 }, words = 0, empty = 99;    /* where each word begins and ends */
+    for (s32 x = 0; x < STRIP_W; ++x) {
+        u32 ink = 0;
+        for (u32 y = 0; y < STRIP_H; ++y) ink |= s_strip[y][x] = (u8)display_index4(page, (u32)x, y);
+        if (!ink) { ++empty; continue; }
+        if (empty > 3 && ++words <= 2) from[words - 1] = x;
+        if (words <= 2) to[words - 1] = x + 1;
+        empty = 0;
+    }
+    if (words != 2) return;
+    GUEST_FRAME(f, 0x20);
+    const u32 rect = FRAME_AT(f, 0x10), buf = mem_alloc(PLATE_W / 2 * PLATE_H);
+    for (u32 at = 0; at < PLATE_W / 2 * PLATE_H; ++at) mem_w8(buf + at, PAPER * 0x11);
+    static const struct { u8 top, share; } k_word[2] = { { 3, 16 }, { 28, 12 } };      /* share: 16ths of its size */
+    for (u32 k = 0; k < 2; ++k) {
+        const s32 n = k_word[k].share, wide = (to[k] - from[k]) * n / 16, high = STRIP_H * n / 16, left = (PLATE_W - wide) / 2;
+        if (left < 0) break;
+        for (s32 y = 0; y < high; ++y) for (s32 x = 0; x < wide; ++x) {
+            u32 sum = 0;                                                /* (four samples of each texel's place) */
+            for (s32 s = 0; s < 4; ++s) sum += s_strip[(4 * y + 1 + 2 * (s >> 1)) * 4 / n][from[k] + (4 * x + 1 + 2 * (s & 1)) * 4 / n];
+            const u32 at = (u32)(left + x), to8 = buf + PLATE_W / 2 * (k_word[k].top + (u32)y) + (at >> 1), grey = PAPER - sum * PAPER / 60;
+            mem_w8(to8, at & 1 ? (mem_r8(to8) & 0x0Fu) | grey << 4 : (mem_r8(to8) & 0xF0u) | grey);
+        }
+    }
+    mem_w16(rect, 832); mem_w16(rect + 2, 468); mem_w16(rect + 4, PLATE_W / 4); mem_w16(rect + 6, PLATE_H);
+    psx_load_image(rect, buf);
+    heap_set(buf);
+}
+/* the model asked for is there */
+void o2x_model_there(u32 id)
+{
+    heads_there();
+    if (id == RHINCODON) rhincodon_plate();
+    const u32 as = id < MODELS ? k_flown_as[id] : 0, table = model_table();
+    u8 m[MEASURES] = { 0 };
+    if (as && s_known[as]) memcpy(m, s_measures[as], sizeof m);
+    else if (table) for (u32 k = 0; k < MEASURES; ++k) m[k] = mem_r8(table + MEASURES * model_row(id) + k);
+    s16 three[3]; s32 weight; s16 speed;
+    memcpy(three, m + 6, sizeof three); memcpy(&weight, m + 12, sizeof weight); memcpy(&speed, m + 16, sizeof speed);
+    const s32 to[BOX] = { three[0], three[1], three[2], weight, speed };
+    memcpy(s_box.was, s_box.any ? s_box.now : to, sizeof to);
+    memcpy(s_box.now, to, sizeof to);
+    s_box.any = weight != 0;
+    s_box.id = (u8)id;
+    s_box.armour = s_box.any ? m[18] : 6;                               /* (6: there is no picture for it) */
+    s_box.class = s_box.any && !model_kind(id) ? m[19] : 6;
+}
+/* every picture the page is there: its numbers run from the last model's to this one's as it comes */
+void o2x_model_box(void)
+{
+    o2_flag(5, s_box.armour); o2_flag(6, s_box.class);
+    if (!s_box.any) return;
+    s32 numbers[BOX];
+    const s32 part = o2_fade_state(2) == 1 ? o2_fade_value(2) : 25;
+    for (u32 k = 0; k < BOX; ++k) numbers[k] = s_box.was[k] && s_box.now[k] ? s_box.was[k] + (s_box.now[k] - s_box.was[k]) * part / 25 : s_box.now[k];
+    o2x_measures_text(numbers);
+    if (!numbers[4]) {                                                  /* (the numbers' letters have no dash) */
+        const s32 left = 25 - o2_fade_value(1), slide = -left * left * 325 / 625;
+        for (s32 k = 0; k < 4; ++k) kit_box(slide + 68 + 6 * k, 307, 4, 2, 0xE5E5D5u);
+    }
+    if (o2_fade_state(8) != 2 || !kit_ready(false)) return;
+    const char *const kind = model_kind(s_box.id);
+    if (kind) {
+        enum { MIDDLE = 253, WIDE = 82 };
+        const char *const say = menu_say(kind);
+        const u32 face = kit_say_face() == FACE_SAY_JP ? FACE_SAY_JP : FACE_CLASS;
+        kit_face(face, MIDDLE - AC3_MIN(kit_face_width(face, say), (s32)WIDE) / 2, 153, WIDE, say, KIT_BLACK);
+    }
 }
 void o2x_model_text(u32 id)
 {
