@@ -5,20 +5,24 @@ the original game rebuilt as native PS2 code and taken as far as the PS2 allows,
 spirit of an "Ace Combat 3.5" (the way Gran Turismo 2000 brought Gran Turismo 2 to the PS2).
 The repository and code name is AC3ext.
 
-The game code is being rewritten as documented native C for the PS2 (ps2sdk / ps2dev), based on
-[sal063's AC3-decomp](https://github.com/sal063/AC3-decomp), used with the author's permission.
-Until the rewrite is complete, the playable build runs the original game code through a static
-recompilation on a PS2-native runtime. See [docs/NATIVE.md](docs/NATIVE.md).
+**A native program, not an emulator.** The whole game is C for the PS2 (ps2sdk / ps2dev), based on
+[sal063's AC3-decomp](https://github.com/sal063/AC3-decomp) and used with the author's permission.
+No PS1 processor, graphics or sound chip is imitated. The renderer is written for this game from
+the ground up: its own DMA chains, five VU1 programs, its own map of the GS's memory, no gsKit.
+How it works, and what still has the PS1's shape: **[docs/ENGINE.md](docs/ENGINE.md)**.
 
-Goals: one merged disc, original 30 FPS locked, 640×448 at 480p, perspective-correct rendering,
-and a choice of translation at boot (Japanese, Load Word Team English and Italian, Project NEMO English).
-See [docs/GOALS.md](docs/GOALS.md).
+**What it does today**
 
-**Status:** the native C build (`make -f Makefile.native`) runs the game on PS2 hardware paths:
-GS rendering at 2x with sub-pixel vertices, widescreen, terrain fade-in and extended view
-distance, SPU2 sound with the remastered soundtrack, IPU movies
-([docs/PLATFORM.md](docs/PLATFORM.md), [docs/ROADMAP.md](docs/ROADMAP.md)). The original
-code is checked field by field against the reference ([game/README.md](game/README.md)).
+- 60 pictures a second from the game's 30 steps, 480i, 480p or 1080i, 4:3 or 16:9, smoothed edges,
+  a Z buffer, land to four times the original distance, clouds with a volume.
+- Both discs in one, a choice of translations at boot (Japanese, Load Word Team English and Italian,
+  Project NEMO English), the 2024 remastered soundtrack if you have it.
+- Modern controls, orders for wingmen, flares, a missile camera, replays, photo mode, a Mission
+  Builder, Free Flight, the unused missions, a new game plus.
+- Saves on the PS2's memory card, films on the IPU, sound on the SPU2.
+
+It has been tested mostly in PCSX2; its speed on a console has not been measured yet. Known faults:
+[docs/AUDIT.md](docs/AUDIT.md). What may come: [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## No game data here
 
@@ -37,7 +41,7 @@ the game and are never committed or distributed.
 | `aot/` | Which code a disc holds (hashes and addresses only): JP and LWT-English, for the builder's check |
 | `runtime/` | The PS2's device layer: GS renderer, VU1 programs, display, storage, IOP |
 | `Makefile.native` | The build: `build/native/ac3native.elf` |
-| `docs/` | Goals, technical notes, build steps; [HANDOFF.md](docs/HANDOFF.md) for whoever takes the work over |
+| `docs/` | [ENGINE.md](docs/ENGINE.md) how it works, [BUILDING.md](docs/BUILDING.md) build steps, [PLATFORM.md](docs/PLATFORM.md) settings and services, [HANDOFF.md](docs/HANDOFF.md) for whoever takes the work over |
 | `game/` | The game in C ([game/README.md](game/README.md)) |
 | `tools/tests/harness/` | Scripted PCSX2 test runs and the PC-sampled profile (needs your own game folder) |
 | `tools/reference/` | Headless runner for upstream AC3-decomp: the behavioural reference for the C rewrite |

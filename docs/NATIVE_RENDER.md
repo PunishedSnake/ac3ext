@@ -1,5 +1,9 @@
 # Native rendering: what still goes through PS1 packets
 
+> **History.** How the PS1's drawing packets were replaced, step by step, in November and December 2026, with
+> the measurements of the time. All of it is done: the present state is in [ENGINE.md](ENGINE.md).
+> Names of functions and files here may no longer exist.
+
 The original game builds PS1 GPU packets in guest RAM and links them into
 ordering tables; the GPU front end (runtime/src/gpu.c) walks those lists and
 the GS backend (runtime/src/gs_backend.c) turns each command into GS

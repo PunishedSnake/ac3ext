@@ -5,12 +5,11 @@
  * 2 MB of main RAM at 0x80000000 (mirrored at 0x00000000 and 0xA0000000) and
  * the 1 KB scratchpad at 0x1F800000. Structures are addressed by guest
  * address, so saved games, streamed assets and the original data tables keep
- * working unchanged. Replacing this layout with native C structures is a later
- * step (docs/NATIVE.md, "native data").
+ * working unchanged (docs/ENGINE.md, "Under the game: memory").
  *
- * Accesses that fall outside RAM and the scratchpad go to the platform's slow
- * path (mem_slow_*): the optional extended area used by enhancements, the
- * PS1 I/O range (ignored) and faults (read as 0, logged once).
+ * On the PS2 the TLB maps these addresses (platform/ps2/guest_map.c); on a PC
+ * they are looked up. Accesses outside RAM, the scratchpad and the extra part
+ * go to the platform's slow path (mem_slow_*): they read as 0 and are noted.
  *
  * Semantics match upstream AC3-decomp's sim::Memory exactly.
  */

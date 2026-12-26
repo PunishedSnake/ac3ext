@@ -45,11 +45,6 @@ is checked against it while the game runs, and reports in the log:
 | Check | Compares | Log line | Leave out with |
 | --- | --- | --- | --- |
 | GS packet checker, kept terrain quads, shared material ids | every VIF1 chain, walked in place (REF data must be UNPACK/MPG data); a share of the kept quads made again; every joined batch's ids | `DMA:`/`VIF:` reports | `AC3_NO_GS_CHECK` (profile builds never run it) |
-| Sound model | `mix_state` against the frame-by-frame mixer every 16th field | `spu: state mixer checks` | `AC3_NO_SPU_CHECK` (all sound checks) |
-| CD input | frames worked out from runs against the old frame queue | `CD input check` | `AC3_NO_SPU_CHECK` |
-| XA decoders | each sector against the old decoders | `XA decode check` | `AC3_NO_SPU_CHECK` |
-| XA resampler | the phase the run path sets against the frame loop's | `XA resampler check` | `AC3_NO_SPU_CHECK` |
-| PCM stream | each half buffer against the old frame-by-frame fill | `stream check` | (always in test builds) |
 | FRAME RATE 60 | all of the game's RAM before and after each picture between (`whole_check`, smooth.c); any line is a bug | `between check:` | FRAME RATE 30 |
 | VRAM image | the EE's image of PS1 VRAM against the GS | `vram store:` | `AC3_NO_VRAM_CHECK` |
 | Terrain page mip levels | each level made by table (`mip_down4`) against `mip_down` (gs_mip.h) | `mip check: N levels, M differ` | `AC3_NO_MIP_CHECK` |

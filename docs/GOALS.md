@@ -3,6 +3,9 @@
 The living, editable version of this list is the project's "AC3ext — Project Goals" doc; this file is
 the version-controlled copy. Tick items here as they land.
 
+(26 December 2026: 1.0 is near. What is not ticked is open, or was answered in another way; how it works is
+in [ENGINE.md](ENGINE.md).)
+
 Test targets: **PCSX2 and real hardware** (Japanese console). The original game runs at **30 FPS**: the baseline is a locked 30, and 60 FPS is a stretch goal.
 
 ## Milestones
@@ -18,52 +21,52 @@ Test targets: **PCSX2 and real hardware** (Japanese console). The original game 
 
 ## Tier 0: PS2 runtime foundation
 
-- [ ] Memory: PS1 2 MB RAM as an EE array, inline fast path for loads and stores
-- [ ] CPU glue: dispatcher, syscalls, interrupts, VSync, timers
-- [ ] GTE on VU0 (macro mode)
-- [ ] GPU → GS: PS1 draw commands as GS primitives over GIF/VIF1 DMA
-- [ ] VRAM and textures: mirror PS1 VRAM; PSMT4/PSMT8 uploads; keep the GS texture cache in sync
-- [ ] Audio: SPU → SPU2 on the IOP, streamed XA
-- [ ] CD layer: ACE.BPB / ACE.SPB from DVD, HDD or USB
-- [ ] FMV: decoder for Namco's 320×176 container
-- [ ] Pad and memory card
+- [x] Memory: PS1 2 MB RAM as an EE array, inline fast path for loads and stores
+- [x] CPU glue: dispatcher, syscalls, interrupts, VSync, timers
+- [x] GTE on VU0 (macro mode)
+- [x] GPU → GS: PS1 draw commands as GS primitives over GIF/VIF1 DMA
+- [x] VRAM and textures: mirror PS1 VRAM; PSMT4/PSMT8 uploads; keep the GS texture cache in sync
+- [x] Audio: SPU → SPU2 on the IOP, streamed XA
+- [x] CD layer: ACE.BPB / ACE.SPB from DVD, HDD or USB
+- [x] FMV: decoder for Namco's 320×176 container
+- [x] Pad and memory card
 
 ## Tier 1: runtime-provided improvements
 
-- [ ] Perspective-correct textures (GS STQ)
-- [ ] No vertex wobble (sub-pixel GTE output)
-- [ ] 640×448 at 480i/480p (≈2.9 MB of the GS's 4 MB for buffers)
-- [ ] 240p authentic mode
-- [ ] Options: dithering, 32-bit colour, bilinear filtering
-- [ ] Depth-correct sorting via GS Z-buffer (stretch, toggle)
+- [x] Perspective-correct textures (GS STQ)
+- [x] No vertex wobble (sub-pixel GTE output)
+- [x] 640×448 at 480i/480p (≈2.9 MB of the GS's 4 MB for buffers)
+- [x] 240p authentic mode
+- [x] Options: dithering, 32-bit colour, bilinear filtering
+- [x] Depth-correct sorting via GS Z-buffer (stretch, toggle)
 
 ## Tier 2: game-side hooks
 
 - [ ] Locked 30 FPS
-- [ ] Widescreen 16:9 (projection scale, culling margins, centred 4:3 HUD, anamorphic output)
-- [ ] DualShock 2 pressure-sensitive throttle and brake
+- [x] Widescreen 16:9 (projection scale, culling margins, centred 4:3 HUD, anamorphic output)
+- [x] DualShock 2 pressure-sensitive throttle and brake
 - [ ] Controls: remapping, deadzone fix, rumble tuning
-- [ ] Load times: active mission data held in RAM
-- [ ] Draw distance and fog
-- [ ] 60 FPS (stretch)
+- [x] Load times: active mission data held in RAM
+- [x] Draw distance and fog
+- [x] 60 FPS (stretch)
 
 ## Tier 3: content and packaging
 
-- [ ] One merged disc (rewrite `ACE.SPH`)
-- [ ] Language select at boot: JP, LWT English, NEMO English
+- [x] One merged disc (rewrite `ACE.SPH`)
+- [x] Language select at boot: JP, LWT English, NEMO English
 - [x] LWT Italian (v4.00: Delta Patcher descriptions read for the language; tested in flight)
 - [ ] LWT Spanish (if patch files are supplied)
-- [ ] FMV transcode to MPEG-2 for the IPU
-- [ ] OST mode from the user's own Direct Audio CD (optional)
-- [ ] AppenDisc extras (if a dump is supplied)
-- [ ] Unused content research
+- [x] FMV on the IPU (rewritten as MPEG-2 while playing)
+- [x] OST mode from the user's own Direct Audio CD (optional)
+- [x] AppenDisc extras (if a dump is supplied)
+- [x] Unused content research
 
 ## Tier 4: platform and quality of life
 
 - [ ] HDD and USB install/boot (FHDB Bootstrap Manager, PS2 DriveForge)
-- [ ] Builder tool: user dumps + patch files → merged image
+- [x] Builder tool: user dumps + patch files → merged image
 - [ ] Skippable FMVs, mission select, pause-menu language switch
-- [ ] Smaller dispatcher: one variant per function instead of ~39k guarded variants
+- [x] Smaller dispatcher: gone with the recompilation
 
 ## Open questions
 

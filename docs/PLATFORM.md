@@ -25,11 +25,11 @@ backend.
                  events, VSync & fields, root counters, callbacks
                  pads (PS1 protocol)   ──> ps2: libpad / padman
                  CD (libcd, streams)   ──> ps2: fileXio (USB/host) or cdvdman
-                 memory cards (libcard)──> ps2: MEMCARD1/2.MCR in the game folder
-                 GPU (libgpu)          ──> ps2: GS (runtime GPU→GS backend, later native)
+                 memory cards (libcard)──> ps2: libmc, one file for each save (card_store.c)
+                 drawing (records)     ──> ps2: our renderer (docs/ENGINE.md)
                  sound (sound.c)       ──> ps2: SPU2 voices (spu2.c, our IOP module ac3snd)
-                 MDEC (libpress)       ──> ps2: EE (later IPU)
-                 GTE                   ──> gone: game/platform/geom.c, points.c (VU0), VU1
+                 films (libpress)      ──> ps2: IPU (ipu.c)
+                 projection            ──> geom.c (exact), points.c (VU0), VU1
 ```
 
 ## IOP modules
@@ -54,40 +54,25 @@ drivers (loaded for the player's own maps and photos) came to lie in it, and the
 sound sent there ended in an exception of the I/O processor. `iop.c` refuses such a
 module since 26 December 2026, and `ac3snd` does what `sdrdrv` did.
 
-## Pieces and order
+## The pieces
 
-1. **Core services** — events, VSync/fields, root counters, callbacks,
-   critical sections, display/draw environments, pad protocol. Port of
-   upstream machine.cpp. Host-verified.
-2. **CD** — libcd commands, file search, sector reads, XA/streams, loading
-   timing (fields). Port of upstream cd.cpp over a sector source: host files /
-   PS2 fileXio on the merged disc (tools/prepare_gamefiles.py). Host-verified.
-3. **Memory card** — libcard/BIOS card files on a 128 KB PS1 card image.
-   Port of upstream card.cpp; PS2 storage through libmc. Host-verified.
-4. **MDEC** — port of upstream mdec.cpp. Host-verified.
-5. **GPU** — on the PS2 the existing GPU→GS backend (runtime/src/gpu.c,
-   gs_backend.c) draws the game's ordering tables; native rendering replaces
-   it later (docs/NATIVE.md).
-6. **Sound** — sound.c keeps the voices' settings and hands them to SPU2 core 0
-   (PS1 ADPCM is SPU2's format, the envelope registers are the same). Which
-   voices still sound is read from the chip: nothing of the PS1's is
-   simulated. XA music plays on two voices of core 1 as the builder repacked
-   it, or is decoded on the EE and fed to the PCM input.
-7. **PS2 main** — IOP setup, storage, platform init, then the game's frame
-   loop paced by real vertical blanks.
+Each was first checked on a PC against upstream's model for 20,000 fields, then
+given its PS2 side.
 
-## Status
+| Piece | The game's side (`game/platform/`) | The PS2's side |
+| --- | --- | --- |
+| Events, vertical blanks, counters | `machine.c` | `ps2/main.c`: start-up, frame loop, paced by the real vertical blank |
+| Projection | `geom.c`, to the PS1's bit | `points.c`: whole streams on VU0 |
+| Drawing | records (`ac3/gs_rec.h`) | `runtime/src/gpu.c`, `gs_backend.c`: [ENGINE.md](ENGINE.md) |
+| Films | `mdec.c`: the interface, and a decoder for the PC | `ps2/ipu.c` |
+| Disc, streams | `cd.c` | `ps2/disc.c` (files), `cdread.c` (a disc), read ahead by the IOP |
+| Sound | `sound.c` keeps the voices' settings | `ps2/spu2.c` and our IOP module; `music.c`: the remastered music |
+| Memory cards | `card.c`: the PS1's card, in memory only | `ps2/card_store.c`: files on the PS2's card |
+| Pads | `machine.c` | `ps2/pad.c`: libpad, DualShock 2 |
 
-| Piece | C (game/platform/) | Host check vs. reference (20,000 fields) | PS2 backend (game/platform/ps2/) |
-| --- | --- | --- | --- |
-| Projection | geom.c, points.c | identical (geom.c; tools/tests/geom.c against the PS1's operations) | points.c on VU0 |
-| Core services | machine.c | identical | ps2/main.c: start-up, frame loop |
-| MDEC | mdec.c | identical (opening movie) | same file in single precision (the EE has no double FPU); IPU later |
-| Memory cards | card.c | identical | card_store.c: MEMCARD1/2.MCR in the game folder, written once the game stops saving |
-| CD | cd.c | identical, audio bit-identical | disc.c: DISC1.BIN (merged image) via the runtime's storage |
-| Pads | machine.c | identical | pad.c: libpad, DualShock 2 → PS1 DualShock |
-| GPU | (libgpu calls) | upstream model on the host | gpu.c: GP0/GP1 commands into the runtime GPU → GS |
-| Sound | sound.c | settings only, nothing plays | spu2.c: voices and CD stream on SPU2 core 0 (libsd + ac3snd); music.c: remastered music |
+Voices play on the sound chip's core 0, whose format is the PS1's. The builder's repacked
+XA music plays on two voices of core 1; what is not repacked is decoded on the EE and
+streamed.
 
 ## Building and running the native game
 
@@ -100,14 +85,8 @@ the game folder tools/prepare_gamefiles.py wrote (ACE3.BIN, DISC1.BIN) and
 boot it from USB (mass:/AC3EXT/) or PCSX2 (host:). Log lines go to the EE
 serial port (PCSX2: enable the EE console log).
 
-`TEST_SCRIPT=1` builds in the host check's pad script, for unattended runs.
-In PCSX2 2.8 (software renderer) that build boots, plays the opening movie,
-goes through the title and menus, and reaches mission flight (phase
-80033EF0) by field 6000, still flying at field 39,000.
-
-Known gaps: movies run below full speed in PCSX2's software renderer (to be
-measured on hardware; the IPU is the real fix); no real-vblank pacing yet
-(the game runs as fast as the GS backend presents).
+`TEST_SCRIPT=1` makes a build that is flown by scripts and checks itself on the way
+(docs/DEBUGGING.md).
 
 ## Memory card and controllers (PS2-native)
 

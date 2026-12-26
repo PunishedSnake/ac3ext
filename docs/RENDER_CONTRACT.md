@@ -1,5 +1,7 @@
 # The renderer contract
 
+How the renderer works is in [ENGINE.md](ENGINE.md); these are the rules for changing it.
+
 One renderer, many parts. The native PS2 renderer grew as separate projects
 (far land, VU1 tiles, the projection, direct packets, strips, the texture page
 directory ...). Each part was tested against the old path on its own, and the
@@ -32,8 +34,7 @@ same commit when a rule changes.
 6. **Combinations, not only switches one at a time.** Before a stage is
    called done, the hard scenes (turn, dive, fire; city, coast, night,
    weather when the harness has them) run with the stage's switch off and
-   on in combination with the other stages' switches (`variant.sh`-style
-   builds, see below).
+   on in combination with the other stages' switches.
 
 ## Time: the game sees only its own clock
 
@@ -268,8 +269,8 @@ page and take no part in the budget for making them.
 
 **VU memory and microprograms.** `vu1_tris` row 2 is (su, sv, 16, 16384):
 S and T per texel are per batch (`gsb_vu_open`), a PS1 page 1/256, a cached
-image its own size. Micro memory: tris 0, terrain 256, far 512,
-mesh 1024, land 1152, clip 1288 to about 1746 of 2048 (`gs_vu1.c`). Data
+image its own size. Micro memory: tris 0, far 512,
+mesh 1024, land 1152, clip 1288 to 1889 of 2048 (`gs_vu1.c`). Data
 memory is 1024 qwords; each `.vsm` header lists its layout. The loops of
 `vu1_mesh.vsm` and `vu1_land.vsm` are generated: change the operations in the
 comments and run `tools/vu_loop.py` over the file (selftest.py compares).
@@ -280,7 +281,7 @@ place while it unpacks them (`far_patch_runs`: STROW, STMOD 1). STMOD goes
 back to 0 after the last run: every other UNPACK relies on it.
 
 `vu1_clip.vsm` draws the terrain tiles that reach behind the camera or past
-the GS's coordinates (32768: the EE cuts them up as the PS1 did). It takes
+the GS's coordinates. It takes
 the same input as `vu1_far.vsm` and places a corner with the same operations
 in the same order, so an edge between tiles of the two is the same to the
 bit: a change to one program's projection is a change to both. It does not
@@ -318,7 +319,8 @@ trailing mips have A=128, every vertex clears the conservative depth
 threshold and a dithered 16-bit write cannot change the result. Always
 draw the base geometry.
 
-**DMA and packets.** Three packet buffers; the end of one starts the next
+**DMA and packets.** Five packet buffers of 16,384 quadwords (three for the queue, two more
+to keep a world for EDGE SMOOTHING); the end of one starts the next
 from VIF1's interrupt, and the vertical blank's interrupt shows a finished
 picture (`gs_core.c`, `flip_now`; 65536: one at a time, each waited for). A
 packet is only ever written, never read back: it may lie in the uncached
@@ -373,11 +375,6 @@ accepts `--batch 0 127` with the same scripted ELF on both sides.
 - Frame time: normal builds and the console only (test builds carry checks
   and run at about two thirds of the speed).
 
-## Removing the PS1 layer
-
-The plan, its stages and their measured costs: docs/NATIVE_RENDER.md,
-"Removing the PS1 layer".
-
 ## Native batch
 
 AC3EXT.CFG uses a separate decimal native_batch mask (0..16777215). Values
@@ -428,11 +425,10 @@ Rules:
   tables again for every picture (`draw_table_open`).
 - Native polygons, terrain and far land belong to the entry's newest item
   at the time they are queued.
-- A record carries its corners' fractions and depths (`dr_notes`). Nothing
+- A record carries its corners' fractions and depths (`notes`). Nothing
   finds them by address, so nothing can find another's.
 - What does not fit (4,096 items, 4,096 records, 8,192 words, 192 tables
-  with 8,192 entries) is counted, as are writes into guest RAM where a table
-  is named (`raw links`): both must be 0 (`path_counters.py`).
+  with 8,192 entries) is counted and must be 0 (`path_counters.py`).
 
 A change to a producer is checked with `tools/tests/flight_compare.py`,
 which runs it on the host against any older revision, and a change to the
@@ -509,17 +505,6 @@ grid edit does not. All of this is `g_land_rules` (32 restores). Counters:
 `underground vertices raised`, `steep models`, `bake ticks`, `peak bake
 us`, `other models summed up after`; test builds log `far land pending`
 per bake tick and `far slow frame` for any far_terrain over 8 ms.
-
-Bit 8 publishes the retained HUD and bracket order once per span.
-The guest chain remains byte-compatible for replay. Read all payloads
-at consumption, validate every inner link and length before starting,
-and follow the live tail. Directory collisions are misses. A changed
-link or zero length returns the whole span to the ordinary walk before
-drawing. Keep hooks, list guard, late insertions and subpixel addresses.
-Complete polylines, state, fills and copies may bypass command assembly.
-Split, wrapped or malformed commands still stream. Both sources use
-submit_shape and typed GS polygon/rectangle entry points. Synthesize
-software words only when the original words are absent and needed.
 
 Bit 4 also retains exact overflow ranges in the tail of each arena.
 Compare full model, level, generation, coordinates, count and start
@@ -616,13 +601,7 @@ including its pending descriptor. Empty cells still terminate the strip.
 The counters distinguish recovered near and detail addresses, exhausted
 searches and bypassed patch attempts.
 
-Drawing state in GR_STATE is a register selector and payload. The six
-registers use one application function for typed records and compatibility
-commands. The ordered reader consumes a complete state word only at a
-command boundary after hooks, including at the guest RAM wrap. Keep all
-24 payload bits for packet replay. Only compatibility and diagnostics
-re-encode the state word. native_batch bit 8 still selects the ordered
-reader.
+Drawing state in GR_STATE is a register selector and its 24 payload bits.
 
 Recovery bit 32 requires smooth_sky=1. Weight absolute R/G/B changes
 3/6/1 and attenuate on combined contrast so a flat band can give space
@@ -630,21 +609,8 @@ to its neighbour. No palette, fog or primitive changes. For geometry
 comparisons use the mission id, last far camera, Q12 direction and tick.
 The camera is a view sample, not the player spawn.
 
-The buffered command counters classify completed parser commands by
-bits 31..29 of the first word. Their sum modulo 2^32 must equal buffered
-in logging builds. Continuation and pixel words are data. The CSV reader
-resets across boot separators and leaves missing historical classes blank.
 A scripted mission override must log the requested internal mission ID.
 A missing or mismatched load invalidates the run before image comparison.
-
-Recovery bit 64 is the default since 22 December 2026 (native_batch 8192
-turns it off unless the bit is set). It selects synchronous typed image calls. Load, store, move
-and clear may bypass the command parser only when idle. A partial packet,
-polyline or image transfer retains the stream. Preserve the 2 MiB word
-wrap, odd final pixel padding on reads, exact band boundaries on writes,
-texture replacement notifications, GS ownership and drawing registers.
-The aligned clear and unaligned rectangle have different state effects.
-Compare the cumulative image counts and the buffered classes independently.
 
 Under recovery bit 2 the baked cliff table tags a non-planar face in
 the high bit of its first index. Clear the tag before addressing vertex
@@ -652,13 +618,6 @@ memory. Test strip triangles 012 and 213 separately. A hidden half
 duplicates the adjacent endpoint before stitching. Keep the four-vertex
 stride, shared diagonal and original model intact. Fold tests and partial
 results count decisions, including attempts later lost to the budget.
-
-Recovery bit 64 also accepts complete inline uploads in the ordered
-reader (native_batch bit 8, direct packets). Read after the node hooks.
-A transfer must fit one link, one contiguous guest range and one upload
-band. Keep the following command and the order of every palette write.
-Wrapped, split and incomplete packets use the stream. The inline log
-counts direct uploads, their one-pixel subset and rejected headers.
 
 Images uses page identity as well as absolute texel bounds for a polygon
 memo. A minimum U or V of 256 requires wrapping and therefore the page.

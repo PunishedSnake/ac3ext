@@ -1,5 +1,8 @@
 # 60 fps: the audit
 
+> **History.** The study before FRAME RATE 60 was made. What came of it: [ENGINE.md](ENGINE.md), "60 pictures
+> from 30 steps".
+
 Can AC3ext show 60 frames a second, by drawing an in-between frame between
 the game's 30 Hz frames? This is what the game does each frame, what an
 in-between frame would have to re-run and put back, what it would cost, and

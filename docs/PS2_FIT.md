@@ -1,5 +1,8 @@
 # What does not fit the PS2 (audit, December 2026)
 
+> **History.** An audit from the beginning of December 2026. Its findings are dealt with; the present state is in
+> [ENGINE.md](ENGINE.md). Names here may no longer exist.
+
 A pass over the runtime and the platform layer for work that is done the
 PS1's way where the PS2 has a better tool. Each item says where the time
 goes now, what the PS2 offers instead, and what is planned. Numbers come

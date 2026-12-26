@@ -1,4 +1,8 @@
-# Ace Combat 3: Electrosphere (JP, SLPS-02020/02021 Rev 1): code map for recompilation
+# Ace Combat 3: Electrosphere (JP, SLPS-02020/02021 Rev 1): the discs and the original program
+
+Where things are on the discs and in the original program. The port reads its data from here; its own
+code does not come from these files any more ([ENGINE.md](ENGINE.md)). The builder's check of a disc uses
+the profiles in `aot/`.
 
 All facts below were derived from disc bytes and cross-checked. No game data is in this package.
 
@@ -47,38 +51,7 @@ The module roles in the table are inferred from embedded strings; confirm them a
 `ac3_jp.json` and `ac3_lwt_en.json` use the psxrecomp "AOT methods v1" schema: `psx_exe` for ACE3.BIN,
 `fixed_address_extents` (code-only run) for each overlay, a `words` check on all 28 module-table words,
 and a `disc_set` over both discs. Verified with `tools/ac3tool.py verify-profile` against all four images
-(a cross-variant check correctly rejects mismatched overlays). Not yet run through psxrecomp's own
-`aot_overlay_pipeline.py`.
+(a cross-variant check correctly rejects mismatched overlays).
 
-## Notes
-- psxrecomp is PolyForm Noncommercial (fine for a free fan port). Its runtime JIT/interpreter tiers
-  can't exist on PS2, so full AOT coverage like this inventory is a hard requirement there.
-- The existing "AC3 Japan Recomp" scaffold (GPL-3) only seeds the loader EXE, targets NEMO-patched
-  disc 1, and has no ACE3.BIN or overlay coverage.
-
-## Codegen results (2026-11-24)
-Toolchain: psxrecomp recompiler (built from source), ps2dev EE GCC 15.2.0 (`mips64r5900el-ps2-elf`).
-
-- `aot_overlay_pipeline.py extract` and `static`: **5 images / 5 recipes verified**. Audit: all native
-  pairs valid, all guards match original disc bytes, for both the JP and LWT-EN profiles.
-  - Required profile facts: loader EXE excluded from overlay discovery (it's the boot EXE);
-    ACE3.BIN data tail 0x800B0130-0x800BD000 excluded (the recompiler otherwise decodes the module table
-    as 5 unsupported instructions).
-- Standalone `psxrecomp-game ACE3.BIN`: 2,620 functions, 180 shards, 6.5M lines (mostly #ifdef'd instrumentation).
-- **EE compile, -O2 -G0 -DPSX_NO_DEBUG_TOOLS: every file compiles with 0 errors and 0 warnings.**
-
-| object | EE .text |
-|---|---|
-| ACE3.BIN (static unit 0000) | 5.00 MB |
-| static dispatcher (39k guarded variants) | 2.44 MB + 380 KB bss |
-| overlay 2 (main game) | 1.87 MB |
-| overlay 1 (front-end) | 0.59 MB |
-| overlay 3 / 4 | 91 KB / 42 KB |
-| **total** | **10.0 MB** (of 32 MB EE RAM) |
-
-- Runtime ABI the generated code needs: **29 external symbols** (memory read/write by width,
-  GTE read/write/execute, syscall, interrupt checks, unknown-dispatch, VSync HLE, CPS mode, guards).
-- With cycle-accurate mode off, every guest load/store is an out-of-line `psx_read_*`/`psx_write_*`
-  call. A PS2 runtime should provide an inline 2 MB main-RAM fast path.
-
-Reproduce: see `docs/BUILDING.md`. Generated C is derived from your disc, so keep it private.
+(The notes and measurements of the static recompilation of November 2026, which the native game replaced,
+are in the history: `git log -- docs/TECHNICAL_NOTES.md`.)
