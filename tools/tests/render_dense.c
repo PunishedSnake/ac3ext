@@ -452,7 +452,8 @@ void display_native_poly(u32 ot, u32 slot, const u32 *words, u32 n, const u16 *f
         assert(collected < 64);
         ModelPoly *p = &s_got[collected].p;
         memcpy(p->w, words, 4 * n); memcpy(p->f, frac, sizeof p->f); memcpy(p->vz, vz, sizeof p->vz);
-        p->n = (u8)n; p->zs = (u8)zs;
+        p->n = (u8)n; p->zs = (u8)(zs & 15);                              /* (and ZS_STANDS) */
+        assert(zs & 16);
         s_got[collected].table = ot; s_got[collected++].slot = slot;
         return;
     }

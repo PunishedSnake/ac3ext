@@ -368,7 +368,7 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
             int fx = 0, fy = 0;
             if ((np->fvalid >> v) & 1) { fx = np->frac[v] & 15; fy = np->frac[v] >> 4; }
             const int x16 = txx(((vx[v] + 1024) << 4) + fx), y16 = txy(((vy[v] + 1024) << 4) + fy);
-            const uint32_t zv = zmode ? zval_sz((float)np->vz[v] * k_zshift[np->zs & 15]) : 0;
+            const uint32_t zv = zmode ? zval_model(np->vz[v], np->zs) : 0;
             AD_PUT(qw, GS_REG_XYZ2, GS_SET_XYZ(x16, y16, zv));
         }
     }

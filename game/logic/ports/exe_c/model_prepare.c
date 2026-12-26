@@ -31,6 +31,31 @@ static int scenery_origin(const s32 v[3], const s16 r[9], s32 out[3],
     return 1;
 }
 
+/* The aircraft the camera flies behind is not drawn as it lies in the air: it
+ * leans with the stick, ahead of the camera, which takes a while to follow.
+ * How it is turned from the eye, into angles; thrust: how the stick is held
+ * (its nozzles). Its place from the eye is -view[44..48] / 64. */
+static void lean_angles(u32 view, u32 thrust, u32 angles)
+{
+    const s32 damp = 4096 - AC3_MIN(4096, 4 * (AC3_ABS(mem_r16s(view + 180)) + AC3_ABS(mem_r16s(view + 182))));
+    const s32 pitch = wrap_mul(mem_r16s(thrust + 2) >> 4, damp) / 4096;
+    const s32 yaw = wrap_mul(mem_r16s(thrust + 4) >> 6, damp) / 4096;
+    const s32 roll = wrap_mul(mem_r16s(thrust) >> 3, damp) / 4096;
+    mem_w16(angles, mem_r16(view + 180) - (u32)pitch);
+    mem_w16(angles + 2, mem_r16(view + 182) - (u32)yaw);
+    mem_w16(angles + 4, mem_r16(view + 184) - (u32)roll);
+}
+/* Is entity i drawn so? Then its matrix (nine halfwords, from the aircraft to the eye). */
+bool aircraft_leans(u32 i, u32 matrix)
+{
+    const u32 view = mem_r32(mem_r32(G_WORLD) + 40);
+    if (mem_r32(view + 200) != i || !(mem_r32(view + 80) & 6u) || !(mem_r8(slot(i) + 5) & 1u)) return false;   /* (display_aircraft_list) */
+    GUEST_FRAME(f, 0x20);
+    lean_angles(view, mem_r32(0x800BD090u), FRAME_AT(f, 0x10));
+    rot_matrix_yxz_t(FRAME_AT(f, 0x10), matrix);
+    return true;
+}
+
 /* 80067494 */
 u32 prepare_model_entries(u32 models, u32 display, u32 submeshes, u32 selectedAircraft, u32 otherAircraft, u32 statics, u32 hitList)
 {
@@ -145,14 +170,8 @@ u32 prepare_model_entries(u32 models, u32 display, u32 submeshes, u32 selectedAi
                             composeRotation(submeshes + 20); submeshes += K_SUBMESH_STRIDE;
                         } else {
                             if (selected && mem_r8(display + 5)) {
-                                const s32 damp = 4096 - AC3_MIN(4096, 4 * (AC3_ABS(mem_r16s(view + 180)) + AC3_ABS(mem_r16s(view + 182))));
-                                const s32 pitchCorrection = wrap_mul(mem_r16s(thrust + 2) >> 4, damp) / 4096;
-                                const s32 yawCorrection = wrap_mul(mem_r16s(thrust + 4) >> 6, damp) / 4096;
-                                const s32 rollCorrection = wrap_mul(mem_r16s(thrust) >> 3, damp) / 4096;
-                                mem_w16(cockpitAngles, mem_r16(view + 180) - ((u32)(pitchCorrection)));
-                                mem_w16(cockpitAngles + 2, mem_r16(view + 182) - ((u32)(yawCorrection)));
                                 rememberCallLocals();
-                                mem_w16(cockpitAngles + 4, mem_r16(view + 184) - ((u32)(rollCorrection)));
+                                lean_angles(view, thrust, cockpitAngles);
                                 rot_matrix_yxz_t(cockpitAngles, aircraft + 88);
                                 for (u32 axis = 0; axis < 3; ++axis)
                                     mem_w32(aircraft + 108 + 4 * axis, ((u32)(-mem_r16s(view + 44 + 2 * axis) >> (6 - detail))));

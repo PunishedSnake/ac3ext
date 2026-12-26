@@ -2276,3 +2276,21 @@ int far_land_hides_sun(s32 eye_x, s32 eye_y, s32 eye_z, s32 dir_x, s32 dir_y, s3
     }
     return 0;
 }
+
+/* The highest point of any tile within r of (x, z), in units (y down): what a
+ * cloud keeps clear of. 0x7FFF: no land there; false: not all of them are
+ * known yet. */
+bool far_land_top(s32 x, s32 z, s32 r, s32 *top)
+{
+    *top = 0x7FFF;
+    if (!fm_sync()) return false;
+    if (s_new_left < 8) s_new_left = 8;
+    int ready = 1;
+    const s32 x0 = (x - r) >> 11, x1 = (x + r) >> 11, z0 = (z - r) >> 11, z1 = (z + r) >> 11;
+    for (s32 tz = z0; tz <= z1; ++tz) for (s32 tx = x0; tx <= x1; ++tx) {
+        const FmModel *const m = tile(tx + 128, tz + 128, &ready);
+        if (m && m->top < *top) *top = m->top;
+    }
+    if (*top != 0x7FFF) *top += mem_r32s(mem_r32(G_WORLD) + 100);
+    return ready;
+}

@@ -106,6 +106,7 @@ def main():
         core = source("runtime/src/gs/gs_core.c")
         run(cc, tmp, "depth_rule", include + r"""
 #include <math.h>
+#define ZS_STANDS 16
 static uint32_t s_z_plus;
 """ + region(core, "#define Z_MEET", "/* Register writes through a shadow.") + r"""
 int main(void) {
@@ -119,6 +120,12 @@ int main(void) {
         /* two surfaces of the player's aircraft a twentieth of a unit apart; a tenth of a percent at the far tiles */
         for (float sz = 60; sz < 140; sz += 0.37f) assert(zval_sz(sz) > zval_sz(sz + 0.05f));
         for (float sz = 2048; sz < 60000; sz *= 1.1f) assert(zval_sz(sz) > zval_sz(sz * 1.001f));
+        /* what stands on the ground wins over a face of its tile in the same place (a carrier's deck), and over nothing
+         * that is more than a hundredth nearer */
+        for (uint32_t vz = 40; vz < 60000; vz += 1 + vz / 50) {
+            assert(zval_model(vz, 1) == zval_sz((float)vz / 2) && zval_model(vz, 16) >= zval_sz((float)vz) + 2 + (vz < 48));
+            assert(zval_model(vz, 16) <= zval_sz((float)vz * 0.985f - 2) + 1);
+        }
         /* level ground h below the camera, a polygon from (nearly) the camera's feet to far ahead: at every line
          * of the screen the GS mixes the ends' depths; an aircraft nearer than the ground there wins */
         for (float h = 20; h < 400; h *= 1.3f)
@@ -139,6 +146,7 @@ int main(void) {
 typedef struct { uint8_t fvalid,frac[4]; uint16_t vz[4]; uint8_t zs; } NativePoly;
 static const float k_zshift[16]={1,0.5f};
 static unsigned zval_sz(float z) { return (unsigned)z*251; }
+static unsigned zval_model(unsigned z, unsigned zs) { return zval_sz((float)z*k_zshift[zs&15]); }
 static int s_vb_n, flush;
 static uint64_t s_vb_prim;
 static float s_vb_zmul,s_vb_half,s_vb_su,s_vb_sv;

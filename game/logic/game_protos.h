@@ -38,6 +38,7 @@ void air_units_init(void);
 void air_units_setup(void);
 void air_unit_setup(u32 i);
 void sky_light_setup(void);
+bool aircraft_leans(u32 i, u32 matrix);    /* model_prepare.c: the one the camera follows, as it is drawn */
 void aircraft_records(void);
 void aircraft_record(u32 i);
 u32 alert_blink(u32 a);
@@ -317,6 +318,8 @@ void display_far_written(void);   /* (the renderer: the far land's pools changed
 void display_view_h(s32 h);   /* (the renderer: the projection's H) */
 void display_sun(u32 key, s32 x, s32 y, int on);   /* (the renderer: LIGHT SHAFTS; key: the world's ordering table) */
 void far_mesh_sun(s32 dx, s32 dy, s32 dz, u32 rgb, int ok);   /* (far_mesh.c: aerial perspective) */
+bool far_land_top(s32 x, s32 z, s32 r, s32 *top);     /* (far_mesh.c) */
+bool clouds_take(u32 layer);                /* clouds.c: is this layer of the game's one of volumes? */
 int far_land_hides_sun(s32 eye_x, s32 eye_y, s32 eye_z, s32 dir_x, s32 dir_y, s32 dir_z);   /* (far_mesh.c) */
 void fog_band_range(s32 *near, s32 *far);     /* the terrain fog bands' range now (far_mesh.c) */
 void formation_break(u32 k);

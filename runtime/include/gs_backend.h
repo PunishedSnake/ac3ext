@@ -9,6 +9,10 @@ void gsb_set_dither(int on);
 /* Native polygons: PS1 polygon command words kept outside guest RAM with
  * their vertices' sub-pixel fractions (fx | fy << 4) and depths; a list is
  * linked by 1-based next indices. */
+/* NativePoly.zs, added: it stands on the ground, whose tile may have a face in
+ * the same place (a carrier's deck over its tile). The game drew it later; here
+ * it is a little nearer (zval_model, gs_core.c). */
+#define ZS_STANDS 16
 /* (one line of the cache; fvalid: corners with a fraction; vz: 2^zs times
  * the terrain's depth) */
 typedef struct { uint32_t w[12]; uint16_t vz[4]; uint8_t frac[4]; uint16_t next; uint8_t fvalid, zs; } __attribute__((aligned(64))) NativePoly;

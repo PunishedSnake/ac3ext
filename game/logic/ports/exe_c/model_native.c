@@ -115,7 +115,7 @@ static __attribute__((always_inline)) inline void native_list(u32 work, const bo
          * of the player's aircraft had some sixty depths. */
         u16 vz[4] = { 0, 0, 0, 0 };
         for (u32 k = 0; k < corners; ++k) vz[k] = (u16)z[k];
-        if (!m) display_native_poly(w->table, (u32)slot, out, words, f, vz, shift);
+        if (!m) display_native_poly(w->table, (u32)slot, out, words, f, vz, shift | 16);   /* (ZS_STANDS, gs_backend.h) */
         else {
             for (u32 k = 0; k < 4; ++k) { m->f[k] = f[k]; m->vz[k] = vz[k]; }
             m->n = (u8)words; m->zs = (u8)shift;

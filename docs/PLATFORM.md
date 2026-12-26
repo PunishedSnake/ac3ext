@@ -202,7 +202,7 @@ FRAME RATE are no part of the presets.
 | DETAILS | MIPMAPS | `mipmaps` | ON (HD texture pack images and the ground pages VU1 draws get up to three smaller levels, the GS picks one by depth: less shimmer far off), OFF |
 | DETAILS | SMOOTH SKY | `smooth_sky` | ON (the dark ramps of the sky split where their colours change most), OFF |
 | DETAILS | DITHER | `dither` | ON (as the game asks), OFF |
-| DETAILS | CLOUDS | `clouds` | VOLUMETRIC (the lower layer; below), FLAT (the original's squares; GRAPHICS ORIGINAL) |
+| DETAILS | CLOUDS | `clouds` | VOLUMETRIC (below), FLAT (the original's squares; GRAPHICS ORIGINAL) |
 | DETAILS | VAPOUR | `vapour` | ON (condensation near the speed of sound and in hard turns), OFF (GRAPHICS ORIGINAL) |
 | DETAILS | BLOOM | `bloom` | OFF, SOFT, STRONG (the brightest parts glow; GS-only, before the HUD) |
 | DETAILS | LIGHT SHAFTS | `light_shafts` | OFF, ON (rays from the sun past aircraft, clouds and ridges in front of it: a radial blur toward the sun's point, GS-only, before the HUD, 2x screens only) |
@@ -854,12 +854,16 @@ are flat squares, thin lines from anywhere but above and below. The lower one is
 field of cumulus now: a cloud is up to fourteen lumps that face the eye, up being
 up whatever the roll, each a picture with its own light and its own alpha
 (`tools/cloud_puffs.py`: noise with light falling into it). Microsoft Flight
-Simulator 2004 made its clouds that way. The upper layer is still the original's.
+Simulator 2004 made its clouds that way. The upper layer is a field of flatter, thinner
+ones, closer together, through which light comes.
 
 - *Where*: a grid of cells 2.6 km wide; a cell's own numbers say whether there is a
-  cloud in it and which. Nothing is kept, and a replay has the same sky. Height and
-  how many come from the mission's record of the original's lower layer; missions
-  without clouds have none.
+  cloud in it and which. A replay has the same sky. Height, how many and how thick a
+  layer is come from the mission's record of the original's two; missions
+  without clouds have none, and a layer that lies on the ground stays the original's mist.
+- *Mountains*: none goes through one. Each asks how high the land under it is
+  (`far_land_top`, from the far land's own table) and lies above that, as on real
+  ridges; the more it has to rise, the more of them are left out.
 - *Light*: from the mission's haze and sun, brighter above and towards the sun, the
   haze's colour below and with the distance. A lens flare goes out behind them.
 - *Flying into one*: a lump fades as it gets close, and inside of one the picture
@@ -868,8 +872,8 @@ Simulator 2004 made its clouds that way. The upper layer is still the original's
   within a quarter of a second. A lump is upright where it is, not where the middle
   of the picture is. What would lie past the 4,096 texels a corner can be at is cut off
   (it came in again at the other side: flicker on the way in and out).
-- *What it costs*: 0.2 to 0.35 ms of the EE in PCSX2's count, and one to two pictures
-  of pixels, three for a second before a large one is entered. A cloud has as many
+- *What it costs*: 0.2 to 0.8 ms of the EE in PCSX2's count, and one to two pictures
+  of pixels, three to four for a moment inside of a layer. A cloud has as many
   lumps as its size on the screen asks for, and above a budget (`k_budget`, less with EDGE SMOOTHING, which draws the
   world more than once) all have fewer. **On a console it is not measured yet.**
 - The Mission Builder's editor has none: they would lie over the map.
@@ -879,7 +883,8 @@ about Mach 0.93 and 1.05, on the way up and down, and sheets over the wings from
 about 5 g. A sheet has its wing's own shape: `wing_take` cuts the aircraft's nearest
 model at seven places along the half span and keeps the leading edge, the trailing edge
 and the upper side there (with the parts that move, so a swing wing has it too), once a
-mission for each. For every aircraft, and in replays. Both are drawn with the puffs of the
+mission for each. The aircraft the camera follows is drawn leaning with the stick, ahead
+of the camera: the vapour takes that pose from `aircraft_leans`. For every aircraft, and in replays. Both are drawn with the puffs of the
 game's explosions in its grey palette; nothing in it is new art.
 
 **Missile camera** (`logic/missile_cam.c`). The series has it since Ace Combat

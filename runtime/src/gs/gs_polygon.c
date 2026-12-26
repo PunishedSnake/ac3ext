@@ -168,7 +168,7 @@ void gsb_poly(RasterState *rs, const GsPoly *pr)
             else if (tex) AD_PUT(q, GS_REG_UV, GS_SET_UV((base_u + vu[i]) << 4, (base_v + vv[i]) << 4));
         }
         const int x16 = txx(sqx(((vx[i] + 1024) << 4) + fx[i])), y16 = txy(sqy(((vy[i] + 1024) << 4) + fy[i]));
-        const uint32_t zv = zentry ? entry_zval() : zmode ? zval_sz((float)pr->z[i] * k_zshift[pr->zs & 15]) : 0;
+        const uint32_t zv = zentry ? entry_zval() : zmode ? zval_model(pr->z[i], pr->zs) : 0;
         AD_PUT(q, GS_REG_XYZ2, GS_SET_XYZ(x16, y16, zv));
     }
 }

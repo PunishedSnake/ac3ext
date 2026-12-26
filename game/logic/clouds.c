@@ -7,7 +7,12 @@
  * eye, bright where it looks up and towards the sun, as dark as the haze
  * below. This is how Microsoft Flight Simulator 2004 made its clouds, on
  * cards not much faster than this one (N. Wang, "Realistic and Fast Cloud
- * Rendering"). The upper layer stays the original's (ports/exe_e/weather.c).
+ * Rendering"). The upper layer is the same way a field of flatter, thinner
+ * ones close together, as altocumulus is.
+ *
+ * None goes through a mountain: each asks how high the land is below it
+ * (far_land_top) and lies above that, as clouds do on ridges; where the land is
+ * much higher than their layer there are fewer.
  *
  * Where they are comes from the place alone: the sky is a grid of cells, and
  * a cell's numbers say whether it has a cloud, where in it, how large and what
@@ -33,13 +38,13 @@
 #include "logic/settings.h"
 #include "logic/map_editor.h"
 
-enum { LUMPS = 14, SHAPES = 6, MOST = 96, CELL = 13000 };        /* of a cloud; kinds of them; in a picture; units (0.2 m) */
+enum { LUMPS = 14, SHAPES = 6, MOST = 128, CELL = 13000 };        /* of a cloud; kinds of them; in a picture; units (0.2 m) */
 static const float k_reach = 90000.0f, k_begin = 0.60f;         /* how far there are any; from which share of it on they fade */
 /* Pixels of the original's picture, by how often the world is drawn (EDGE SMOOTHING). */
 static const float k_budget[3] = { 4.5f * 76800.0f, 3.6f * 76800.0f, 2.4f * 76800.0f };
 
 typedef struct { float x, y, z, r; u8 kind, turned; } Lump;     /* of a cloud one unit in half width; y up from its base */
-typedef struct { float at[3], size, far, lumps; u8 shape; s8 sx, sz; float much; } Cloud;       /* relative to the eye */
+typedef struct { float at[3], size, far, lumps; u8 shape; s8 sx, sz; float much, tall, thin; } Cloud;       /* at: relative to the eye; tall: of its width; thin: light comes through */
 
 static Lump s_shape[SHAPES][LUMPS];
 static bool s_made;
@@ -140,11 +145,11 @@ static float upright(const Light *l, const float v[3], float away, float up[2])
 }
 
 /* A lump as one quad. x, y: its middle from the picture's; wide, half: half its
- * size; up as above; light: its palest and its darkest. A near one has corners
+ * size, tall: how much of that along up; up as above; light: its palest and its darkest. A near one has corners
  * further out than the GS can count (docs/RENDER_CONTRACT.md: they came in at
  * the other side, a flicker on the way into a cloud): of that what is in the
  * picture is drawn, an upright rectangle with the same picture on it. */
-static void quad(GsPuff *q, const Light *l, float x, float y, float wide, float half, const float up[2], const u32 light[2], bool turned)
+static void quad(GsPuff *q, const Light *l, float x, float y, float wide, float half, float tall, const float up[2], const u32 light[2], bool turned)
 {
     const float across = (AC3_ABS(up[0]) + AC3_ABS(up[1])) * wide, down = (AC3_ABS(up[0]) + AC3_ABS(up[1])) * half;
     const bool large = AC3_ABS(x) + across > 600.0f || AC3_ABS(y) + down > 600.0f;
@@ -154,10 +159,10 @@ static void quad(GsPuff *q, const Light *l, float x, float y, float wide, float 
         if (large) {
             px = k & 1 ? x1 : x0; py = k & 2 ? y1 : y0;
             const float dx = (px - x) / wide, dy = (py - y) / half;
-            a = -up[1] * dx + up[0] * dy; b = up[0] * dx + up[1] * dy;
+            a = -up[1] * dx + up[0] * dy; b = (up[0] * dx + up[1] * dy) / tall;
         } else {
-            px = x + (a * -up[1] + b * up[0]) * wide;
-            py = y + (a * up[0] + b * up[1]) * half;
+            px = x + (a * -up[1] + b * tall * up[0]) * wide;
+            py = y + (a * up[0] + b * tall * up[1]) * half;
         }
         q->x[k] = (s16)((l->p.cx + px) * 16); q->y[k] = (s16)((l->p.cy + py) * 16);
         q->u[k] = (s16)((32.0f + (turned ? -31.5f : 31.5f) * a) * 16); q->v[k] = (s16)((32.0f - 31.5f * b) * 16);
@@ -185,12 +190,13 @@ static float cloud_draw(const Light *l, const Cloud *c, float *deep, float *over
     for (u32 k = 0; k < LUMPS && (near || (float)k < c->lumps); ++k) {
         const Lump *const m = &s_shape[c->shape][k];
         Seen s = { .l = m, .r = m->r * c->size * grown, .much = AC3_MIN(c->lumps - (float)k, 1.0f) * c->much };
-        const float x = c->at[0] + (float)c->sx * m->x * c->size, y = c->at[1] - m->y * c->size, z = c->at[2] + (float)c->sz * m->z * c->size;
+        const float x = c->at[0] + (float)c->sx * m->x * c->size, y = c->at[1] - m->y * c->size * c->tall, z = c->at[2] + (float)c->sz * m->z * c->size;
         s.away = sqrtf(x * x + y * y + z * z) + 1.0f;
         if (near) {                     /* (what is about the eye does not go by how many are drawn) */
-            *deep += c->much * smooth(1.35f - s.away / (m->r * c->size));
+            const float level = y / c->tall, inside = sqrtf(x * x + level * level + z * z) + 1.0f;       /* (a flat one ends sooner above and below) */
+            *deep += c->much * smooth(1.35f - inside / (m->r * c->size));
             if (s.much <= 0) continue;
-            s.much *= smooth((s.away / s.r - 0.85f) / 0.80f);
+            s.much *= smooth((inside / s.r - 0.85f) / 0.80f);
         }
         if (sunny) {
             const float along = x * l->sun[0] + y * l->sun[1] + z * l->sun[2], off = x * x + y * y + z * z - along * along;
@@ -224,17 +230,103 @@ static float cloud_draw(const Light *l, const Cloud *c, float *deep, float *over
         const float side = (l->sun[0] * (float)c->sx * m->x + l->sun[2] * (float)c->sz * m->z) * 0.30f;
         float top = 0.44f + 0.75f * (m->y + 0.5f * m->r) + side, foot = 1.15f * (m->y - 0.35f * m->r) + side;
         if (high > 0) top = blend(top, foot, high * high); else foot = blend(foot, top, high * high);
-        quad(q, l, s->v[0] * l->p.hx * iz, s->v[1] * l->p.h * iz, s->r * iz * l->p.hx, s->r * iz * l->p.h, up,
+        top = blend(top, 0.92f, c->thin); foot = blend(foot, 0.62f, c->thin);
+        quad(q, l, s->v[0] * l->p.hx * iz, s->v[1] * l->p.h * iz, s->r * iz * l->p.hx, s->r * iz * l->p.h, blend(c->tall, 1.0f, high * high), up,
              (const u32[2]){ colour(&t, top, s->much), colour(&t, foot, s->much) }, m->turned);
         q->z = s->v[2];
         q->kind = m->kind;
     }
     /* behind and in front of the rest by its middle's depth */
     float middle[3];
-    view_at(&l->p, c->at[0], c->at[1] - 0.4f * c->size, c->at[2], middle);
+    view_at(&l->p, c->at[0], c->at[1] - 0.4f * c->tall * c->size, c->at[2], middle);
     const s32 entry = AC3_CLAMP(((s32)middle[2] >> 3) - 12, 2, 4094);
     mem_w32(G_SCRATCH + 4, dr_link(mem_r32(G_SCRATCH) + 4 * (u32)entry, run, mem_r32(G_SCRATCH + 4)));
     return pixels;
+}
+
+/* ---- where they are ---- */
+
+/* the game's two layers: height, how many of 128, how far each is above the last */
+static u32 layer_of(u32 layer) { return mem_r32(mem_r32(mem_r32(G_WORLD) + 616) + 8 + 4 * layer); }
+
+static const float k_tall[2] = { 1.0f, 0.34f };         /* how tall theirs are, of their width */
+
+/* (one on the ground is mist: that stays the original's) */
+bool clouds_take(u32 layer) { return g_setting[SET_CLOUDS] && (s16)layer_of(layer) < -600; }
+
+/* All the clouds about, from one cell to the next: worked out when the eye comes
+ * into another cell. In units of the world. */
+typedef struct { float x, y, z, size; u32 g; } Place;
+enum { PLACES = 256 };
+typedef struct { Place at[PLACES]; u32 n, word, map; s32 x0, z0; bool whole; } Sky;
+static Sky s_sky[2];
+
+static const Sky *sky_of(u32 layer, const s32 eye[3])
+{
+    Sky *const s = &s_sky[layer];
+    const u32 word = layer_of(layer);
+    const s32 x0 = (eye[0] + (1 << 24)) / CELL, z0 = (eye[2] + (1 << 24)) / CELL;
+    if (s->whole && s->word == word && s->map == g_map_generation && s->x0 == x0 && s->z0 == z0) return s;
+    s->word = word; s->map = g_map_generation; s->x0 = x0; s->z0 = z0;
+    s->n = 0;
+    s->whole = true;
+    const float base = (float)(s16)word, many = (float)AC3_MIN(word >> 16 & 255u, 128u) / 128.0f, chance = layer ? 0.25f + 0.55f * many : 0.20f + 0.40f * many;
+    /* (the layers have a thickness: the game puts each cloud a step above the one before) */
+    const float thick = AC3_MIN((float)(word >> 25) * 128.0f * many * (layer ? 4.0f : 1.0f), 18000.0f) + 400.0f;
+    const s32 cells = (s32)(k_reach / CELL) + 1;
+    for (s32 cz = z0 - cells; cz <= z0 + cells; ++cz) for (s32 cx = x0 - cells; cx <= x0 + cells; ++cx) {
+        const float dx = (float)(cx - x0), dz = (float)(cz - z0), far = k_reach / CELL + 1.8f;
+        if (dx * dx + dz * dz > far * far) continue;
+        const u32 h = cell_noise(cx, cz, 1 + 8 * layer), g = scramble(h), bank = cell_noise(cx >> 2, cz >> 2, 2 + 8 * layer);
+        if (unit(h) > chance * (0.45f + 1.1f * unit(bank)) || s->n == PLACES) continue;
+        const float big = unit(g >> 4), wide = 2300.0f + 3600.0f * big * big + 900.0f * unit(bank >> 8);
+        Place p = { .size = layer ? 1.15f * wide + 600.0f : wide, .g = g };
+        p.x = (float)(cx * CELL - (1 << 24)) + CELL * (0.15f + 0.7f * unit(h >> 6));
+        p.z = (float)(cz * CELL - (1 << 24)) + CELL * (0.15f + 0.7f * unit(h >> 12));
+        p.y = base - thick * unit(g >> 10);
+        /* above the land there, where that is as high; of those fewer, the more they had to rise */
+        s32 top;
+        if (!far_land_top((s32)p.x, (s32)p.z, (s32)(0.8f * p.size), &top)) s->whole = false;        /* (some of it is not known yet: again) */
+        const float up = p.y + 0.34f * k_tall[layer] * p.size - ((float)top - 300.0f);
+        if (up > 0) {
+            if (unit(g >> 14) < AC3_MIN(up / 14000.0f, 0.65f)) continue;
+            p.y -= up;
+        }
+        s->at[s->n++] = p;
+    }
+    return s;
+}
+
+/* Those of one layer that are in the picture into the list, the nearest first. */
+static u32 field(const Light *l, u32 layer, Cloud *list, u32 n)
+{
+    const s32 eye[3] = { mem_r32s(G_SCRATCH + 8) >> 12, mem_r32s(G_SCRATCH + 12) >> 12, mem_r32s(G_SCRATCH + 16) >> 12 };
+    const Sky *const sky = sky_of(layer, eye);
+    const float sx = 160.0f / l->p.hx, sy = 120.0f / l->p.h, side = sqrtf(1 + sx * sx), over = sqrtf(1 + sy * sy), tall = k_tall[layer];
+    for (const Place *p = sky->at; p < sky->at + sky->n; ++p) {
+        Cloud c = { .at = { p->x - (float)eye[0], p->y - (float)eye[1], p->z - (float)eye[2] }, .size = p->size, .tall = tall, .thin = layer ? 0.75f : 0.0f };
+        const float flat = c.at[0] * c.at[0] + c.at[2] * c.at[2];
+        if (flat >= k_reach * k_reach) continue;
+        /* outside of the picture? */
+        float v[3];
+        view_at(&l->p, c.at[0], c.at[1] - 0.4f * tall * c.size, c.at[2], v);
+        const float ball = 1.35f * c.size;
+        if (v[2] < -ball || AC3_ABS(v[0]) - v[2] * sx > ball * side || AC3_ABS(v[1]) - v[2] * sy > ball * over) continue;
+        const u32 g = p->g;
+        const float far = sqrtf(flat) / k_reach;
+        c.far = far;
+        c.much = (layer ? 0.62f : 0.96f) * smooth((1.0f - far) / (1.0f - k_begin));
+        c.shape = (u8)((g >> 16) % SHAPES);
+        c.sx = g >> 24 & 1u ? 1 : -1; c.sz = g >> 25 & 1u ? 1 : -1;
+        const float half = c.size * l->p.h / (sqrtf(flat + c.at[1] * c.at[1]) + 1.0f);
+        c.lumps = AC3_MAX((layer ? 0.7f : 1.0f) * wanted(half) * (1 - (1 - s_share) * smooth((half - 30.0f) / 90.0f)), 1.6f);      /* (the large ones are what costs) */
+        /* the nearest first: at one entry what is put down later is drawn sooner */
+        if (n == MOST) { if (far >= list[n - 1].far) continue; --n; }
+        u32 at = n++;
+        for (; at && list[at - 1].far > far; --at) list[at] = list[at - 1];
+        list[at] = c;
+    }
+    return n;
 }
 
 bool clouds_hide_sun(void) { return g_setting[SET_CLOUDS] && s_over_sun > 0.55f; }
@@ -250,44 +342,9 @@ void clouds_draw(void)
     if (!s_made) shapes_make();
     Light l;
     light_take(&l);
-    const u32 layer = mem_r32(mem_r32(mem_r32(G_WORLD) + 616) + 8);
-    const float base = (float)(s16)layer, chance = 0.20f + 0.40f * (float)AC3_MIN(layer >> 16 & 255u, 128u) / 128.0f;
-    const s32 eye[3] = { mem_r32s(G_SCRATCH + 8) >> 12, mem_r32s(G_SCRATCH + 12) >> 12, mem_r32s(G_SCRATCH + 16) >> 12 };
     static Cloud s_cloud[MOST];
     u32 n = 0;
-    const s32 cells = (s32)(k_reach / CELL) + 1, x0 = (eye[0] + (1 << 24)) / CELL, z0 = (eye[2] + (1 << 24)) / CELL;
-    const float sx = 160.0f / l.p.hx, sy = 120.0f / l.p.h, side = sqrtf(1 + sx * sx), over = sqrtf(1 + sy * sy), ahead = l.p.r[2][1] * (base - (float)eye[1]);
-    for (s32 cz = z0 - cells; cz <= z0 + cells; ++cz) for (s32 cx = x0 - cells; cx <= x0 + cells; ++cx) {
-        /* (behind the eye, or too far: most of them) */
-        const float mx = (float)(cx * CELL - (1 << 24) - eye[0]) + CELL * 0.5f, mz = (float)(cz * CELL - (1 << 24) - eye[2]) + CELL * 0.5f;
-        if (l.p.r[2][0] * mx + ahead + l.p.r[2][2] * mz < -(1.5f * CELL) || mx * mx + mz * mz > (k_reach + CELL) * (k_reach + CELL)) continue;
-        const u32 h = cell_noise(cx, cz, 1), g = scramble(h), bank = cell_noise(cx >> 2, cz >> 2, 2);
-        if (unit(h) > chance * (0.45f + 1.1f * unit(bank))) continue;
-        Cloud c;
-        const float big = unit(g >> 4);
-        c.size = 2300.0f + 3600.0f * big * big + 900.0f * unit(bank >> 8);
-        c.at[0] = (float)(cx * CELL - (1 << 24) - eye[0]) + CELL * (0.15f + 0.7f * unit(h >> 6));
-        c.at[2] = (float)(cz * CELL - (1 << 24) - eye[2]) + CELL * (0.15f + 0.7f * unit(h >> 12));
-        c.at[1] = base - (float)eye[1] + 500.0f * (unit(g >> 10) - 0.5f);
-        const float far = sqrtf(c.at[0] * c.at[0] + c.at[2] * c.at[2]) / k_reach;
-        if (far >= 1) continue;
-        /* outside of the picture? */
-        float v[3];
-        view_at(&l.p, c.at[0], c.at[1] - 0.4f * c.size, c.at[2], v);
-        const float ball = 1.35f * c.size;
-        if (v[2] < -ball || AC3_ABS(v[0]) - v[2] * sx > ball * side || AC3_ABS(v[1]) - v[2] * sy > ball * over) continue;
-        c.far = far;
-        c.much = 0.96f * smooth((1.0f - far) / (1.0f - k_begin));
-        c.shape = (u8)((g >> 16) % SHAPES);
-        c.sx = g >> 24 & 1u ? 1 : -1; c.sz = g >> 25 & 1u ? 1 : -1;
-        const float half = c.size * l.p.h / (sqrtf(c.at[0] * c.at[0] + c.at[1] * c.at[1] + c.at[2] * c.at[2]) + 1.0f);
-        c.lumps = AC3_MAX(wanted(half) * (1 - (1 - s_share) * smooth((half - 30.0f) / 90.0f)), 1.6f);      /* (the large ones are what costs) */
-        /* the nearest first: at one entry what is put down later is drawn sooner */
-        if (n == MOST) { if (far >= s_cloud[n - 1].far) continue; --n; }
-        u32 at = n++;
-        for (; at && s_cloud[at - 1].far > far; --at) s_cloud[at] = s_cloud[at - 1];
-        s_cloud[at] = c;
-    }
+    for (u32 layer = 0; layer < 2; ++layer) if (clouds_take(layer)) n = field(&l, layer, s_cloud, n);
     float deep = 0, pixels = 0, over_sun = 0;
     for (u32 k = 0; k < n; ++k) pixels += cloud_draw(&l, &s_cloud[k], &deep, &over_sun);
     /* (it takes some ten pictures from the clear to the white, however fast one flies) */

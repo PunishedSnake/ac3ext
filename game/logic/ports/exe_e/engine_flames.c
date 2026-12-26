@@ -68,7 +68,7 @@ u32 draw_exhaust_particles(u32 context, u32 work)
         GsRect *r = dr_rect(0x67000000u, mem_r32(work + 92), 0x00050010u);
         r->uv = (u16)(((sample >> 1) & 15u) << 8);
         r->clut = 0x4AD6;
-        r->z = exhaust(context, &at).z;
+        r->z = corner_scaled(exhaust(context, &at), 0).z;               /* (a rectangle's depth is the terrain's: four times too far, the hull hid it) */
     }
     if (gr_pos() == run + 2) { gr_drop(run); return mem_r32(context + K_CURSOR); }
     dr_state(0xE6000000u);

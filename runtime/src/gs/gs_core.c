@@ -768,6 +768,17 @@ static inline uint32_t zval_sz(float sz)
     return z >= 65535.0f ? 65535u : z <= 1.0f ? 1u : (uint32_t)z;
 }
 
+/* A model's corner: vz 2^(zs & 15) times the terrain's depth. What stands on
+ * the ground (ZS_STANDS) is nearer by two of the buffer's steps and by what
+ * rounding its corners to whole numbers can cost. */
+static inline uint32_t zval_model(uint32_t vz, uint32_t zs)
+{
+    const float sz = (float)vz * k_zshift[zs & 15];
+    if (!(zs & ZS_STANDS)) return zval_sz(sz);
+    const uint32_t z = zval_sz(sz - 1.0f - sz * (1.0f / 1024)) + 2;
+    return z < 65535 ? z : 65535;
+}
+
 /* Register writes through a shadow. Drawing state is context 2's (the
  * targets); TEST_2 also carries the Z test bits. */
 static inline void set_reg(uint64_t reg, uint64_t val, uint64_t *shadow)

@@ -85,7 +85,10 @@ the tiles `across_meet` finds); who draws other large polygons near the camera
 has to do the same. A model's corners bring their depths as the model has them, 2^`zs` times
 the terrain's (`NativePoly.zs`, `GsPoly.zs`): nobody rounds them down to the
 terrain's units on the way. The backdrop bias applies to the far
-backdrop only (`gs_vu1_far.c`): near geometry never gets a bias. A path that
+backdrop only (`gs_vu1_far.c`); near geometry gets none but for one kind: what stands on
+the ground (`ZS_STANDS`, `zval_model`) is two steps of the buffer nearer, because a tile may
+have a face in the same place (a carrier's deck lay in its tile's, and the tile's black
+came through). A path that
 needs its own Z rule documents it here first. There is one precision, PSMCT16
 with PSMZ16 (`T_PSM`, `Z_PSM`), and nobody writes a format down by hand. The world's test comes out
 as GREATER, not GREATER OR EQUAL (`ztest_bits`): of two surfaces at one depth

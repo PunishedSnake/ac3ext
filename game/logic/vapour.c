@@ -362,6 +362,18 @@ void vapour_draw(void)
         const u32 m = FRAME_AT(f, 0x10);
         rot_matrix_yxz(e + 24, m);
         for (u32 k = 0; k < 9; ++k) s.m[k / 3][k % 3] = (float)mem_r16s(m + 2 * k) / 4096.0f;
+        if (aircraft_leans(i, m)) {
+            /* the one the camera follows leans with the stick: its model is
+             * placed from the eye. Back into the world, where the rest is. */
+            const u32 eye = mem_r32(world + 40);
+            float from[3];
+            for (u32 k = 0; k < 3; ++k) from[k] = -(float)mem_r16s(eye + 44 + 2 * k) / 64.0f;
+            for (u32 k = 0; k < 3; ++k) {
+                s.at[k] = s.p.r[0][k] * from[0] + s.p.r[1][k] * from[1] + s.p.r[2][k] * from[2];
+                for (u32 c = 0; c < 3; ++c)
+                    s.m[k][c] = (s.p.r[0][k] * (float)mem_r16s(m + 2 * c) + s.p.r[1][k] * (float)mem_r16s(m + 6 + 2 * c) + s.p.r[2][k] * (float)mem_r16s(m + 12 + 2 * c)) / 4096.0f;
+            }
+        }
         const u32 tips = tips_of(e, type);
         const float span = AC3_CLAMP(fabsf((float)mem_r16s(tips)) / 512.0f, 20.0f, 50.0f);
         const float aft = AC3_MAX((float)mem_r16s(tips + 4) / 512.0f, -0.6f * span);

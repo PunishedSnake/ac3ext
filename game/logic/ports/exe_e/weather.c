@@ -72,7 +72,8 @@ u32 draw_cloud_layers(void)
     mem_w32(kWork + kColour, (cloud_colour & 0xFFFFFFu) | 0x2E000000u);
     const u32 page = (cloud_colour >> 24) ? 89u : 57u;
     geom_far(0, 0, 0);
-    for (u32 layer = g_setting[SET_CLOUDS] ? 1 : 0; layer < 2; ++layer) {       /* (the lower one: clouds.c) */
+    for (u32 layer = 0; layer < 2; ++layer) {
+        if (clouds_take(layer)) continue;               /* (volumes: clouds.c) */
         s32 camera_x = mem_r32s(G_SCRATCH + 8) >> 13;
         s32 camera_z = mem_r32s(G_SCRATCH + 16) >> 13;
         if (!layer) {
