@@ -28,7 +28,7 @@
  * and while a script flies them (a path, a take-off) they do not hear orders.
  *
  * The D-pad gives orders with Modern controls and while there is somebody to
- * hear them. In every layout L3 shows the last one, and again: the next.
+ * hear them; the sign shows for three seconds what was asked for.
  */
 #include "logic/port.h"
 #include "logic/hud_draw.h"
@@ -38,7 +38,7 @@
 #define K_FORMATION_OFFSETS 0x800B17F0u
 #define NOBODY 255u
 
-enum { PAD_L3 = 0x2, PAD_UP = 0x10, PAD_RIGHT = 0x20, PAD_DOWN = 0x40, PAD_LEFT = 0x80 };   /* (PS1 button bits) */
+enum { PAD_UP = 0x10, PAD_RIGHT = 0x20, PAD_DOWN = 0x40, PAD_LEFT = 0x80 };   /* (PS1 button bits) */
 enum { A_GOAL = 28, A_BEHAVIOUR = 60, A_NEXT = 61, A_WHOM = 63, A_OFFSET = 68, A_TARGET = 96, A_TO_GOAL = 136, A_TO_TARGET = 160, A_TIRED = 182 };
 enum { PURSUE = 1, FORMATION = 3, CLOSE_ATTACK = 4 };
 enum { LOCK = 60, RELOAD = 210 };       /* ticks: an enemy kept in front before a missile, and between two of one wingman's */
@@ -262,10 +262,6 @@ bool wing_buttons(u32 buttons)
     else if (fresh & PAD_DOWN) order = WING_COVER;
     else if (fresh & PAD_LEFT) order = s_last >= WING_DISPERSE && s_last < WING_DISPERSE_GROUND ? s_last + 1 : WING_DISPERSE;
     else special = fresh & PAD_RIGHT;
-    if (fresh & PAD_L3) {
-        if (s_panel) order = (s_last + 1) % WING_FORM_UP;
-        else { s_panel = SHOWN; s_was_special = false; }        /* (a thumb that slips gives no order) */
-    }
     if (order < WING_ORDERS) order_all(order);
     else if (special) s_special = !s_special;
     else return true;

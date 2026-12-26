@@ -11,6 +11,7 @@
 static const struct { const char *en, *ja, *it; } k_words[] = {
     /* the first screen (start_screen.c) */
     { "LANGUAGE", "言語", "LINGUA" }, { "SCREEN", "画面", "SCHERMO" }, { "START THE GAME", "ゲーム開始", "AVVIA IL GIOCO" }, { "THE ORIGINAL", "オリジナル", "L'ORIGINALE" },
+    { "CONTROLS", "操作", "COMANDI" }, { "MODERN", "モダン", "MODERNI" }, { "CLASSIC", "オリジナル", "ORIGINALI" },
     /* tabs and lists */
     { "LAND", "地形", "TERRENO" }, { "UNITS", "ユニット", "UNITÀ" }, { "TASK", "任務", "OBIETTIVO" }, { "SKY", "空と天候", "CIELO" }, { "RANDOM MAP", "自動生成", "MAPPA CASUALE" },
     { "FILE", "ファイル", "FILE" }, { "GROUND BRUSHES", "地形ブラシ", "PENNELLI" }, { "STRUCTURES", "建造物", "STRUTTURE" }, { "ADD A PLACE", "場所を追加", "AGGIUNGI LUOGO" },

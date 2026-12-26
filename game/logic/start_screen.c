@@ -1,6 +1,7 @@
 /*
- * logic/start_screen.c - the first screen: which language, and which shape the
- * television has (platform/ps2/language.c shows it before the game starts).
+ * logic/start_screen.c - the first screen: which language, which shape the
+ * television has, and whose controls (platform/ps2/language.c shows it before
+ * the game starts).
  *
  * Nothing of the game is loaded yet, so it is drawn with the port's own kit
  * (editor_kit.h) in the manner of the title screen that follows: pale, with grey
@@ -56,7 +57,7 @@ static void plate(float x, float y, float w, float h, float r, float edge, u32 l
     ek_round(x + edge, y + edge, w - 2 * edge, h - 2 * edge, r - edge, inside, 128);
 }
 
-enum { SHOWN = 4, ROW = 54, FIRST = 116, LEFT = 160, WIDE = 300, HIGH = 44, LINE_X = LEFT + WIDE + 36 };
+enum { SHOWN = 4, ROW = 49, FIRST = 106, LEFT = 160, WIDE = 300, HIGH = 41, LINE_X = LEFT + WIDE + 36 };
 static float s_lit[32];                         /* how far each row has come to the front */
 
 static void page(int count, int choice, int first, u32 field, float leave)
@@ -90,39 +91,46 @@ static void page(int count, int choice, int first, u32 field, float leave)
         s_lit[i] += ((on ? 1.0f : 0.0f) - s_lit[i]) * 0.3f;
         const float in = ease(((float)field - 4 * (float)r) / 24), x = LEFT - 520 * (1 - in) + 6 * s_lit[i], y = (float)(top + ROW * r);
         if (on) {
-            if (field % 48 < 34) ek_box((s32)x - 34, (s32)y + 13, 18, 18, ORANGE, 128);
-            else ek_box((s32)x - 34, (s32)y + 13, 18, 18, ORANGE, 40);
+            if (field % 48 < 34) ek_box((s32)x - 34, (s32)y + 12, 18, 18, ORANGE, 128);
+            else ek_box((s32)x - 34, (s32)y + 12, 18, 18, ORANGE, 40);
             plate(x, y, WIDE, HIGH, 9, 2.5f, ORANGE, PALE);
         } else plate(x, y, WIDE, HIGH, 9, 1.5f, LINE, KEY);
         Tongue t;
         tongue_of(i, &t);
         const s32 left = (s32)x + 16, name = AC3_MIN(ek_width(EF_BIG, t.name), 240), rest = WIDE - 16 - name - 12 - 14;
-        ek_say(EF_BIG, left, (s32)y + 22, 240, t.name, on ? ORANGE : 0x585850u);
-        if (rest > 40) ek_say(EF_TEXT, left + name + 12, (s32)y + 26, rest, i ? t.by : ew("THE ORIGINAL"), on ? 0x985018u : 0x787870u);
+        ek_say(EF_BIG, left, (s32)y + HIGH / 2, 240, t.name, on ? ORANGE : 0x585850u);
+        if (rest > 40) ek_say(EF_TEXT, left + name + 12, (s32)y + HIGH / 2 + 4, rest, i ? t.by : ew("THE ORIGINAL"), on ? 0x985018u : 0x787870u);
     }
-    if (first > 0) ek_triangle((const float[3][2]){ { LEFT + 144, 112 }, { LEFT + 156, 112 }, { LEFT + 150, 105 } }, ORANGE, 128);
+    if (first > 0) ek_triangle((const float[3][2]){ { LEFT + 144, 103 }, { LEFT + 156, 103 }, { LEFT + 150, 96 } }, ORANGE, 128);
     if (first + rows < count) ek_triangle((const float[3][2]){ { LEFT + 144, FIRST + SHOWN * ROW - 6 }, { LEFT + 156, FIRST + SHOWN * ROW - 6 }, { LEFT + 150, FIRST + SHOWN * ROW + 1 } }, ORANGE, 128);
 
-    /* the screen's shape: two keys more */
-    enum { SHAPE_Y = 352, KEY_W = 107 };
-    static const char *const k_shape[2] = { "4:3", "16:9" };
-    ek_say(EF_HEAD, LEFT, SHAPE_Y + 17, 72, ew("SCREEN"), 0x585850u);
-    for (u32 k = 0; k < 2; ++k) {
-        const float x = LEFT + 80 + (KEY_W + 6) * (float)k;
-        const bool on = wide == (k == 1);
-        const s32 tv = k ? 28 : 21;             /* a television of that shape */
-        if (on) plate(x, SHAPE_Y, KEY_W, 34, 8, 2.5f, ORANGE, PALE);
-        else plate(x, SHAPE_Y, KEY_W, 34, 8, 1.5f, LINE, KEY);
-        ek_box((s32)x + 13, SHAPE_Y + 9, tv, 16, on ? ORANGE : 0x787870u, 128);
-        ek_box((s32)x + 15, SHAPE_Y + 11, tv - 4, 12, on ? PALE : KEY, 128);
-        ek_say(EF_HEAD, (s32)x + 21 + tv, SHAPE_Y + 17, 0, k_shape[k], on ? ORANGE : 0x585850u);
+    /* the screen's shape, and the controls: two keys each */
+    enum { SHAPE_Y = 313, HANDS_Y = 356, KEY_W = 107, KEY_H = 34 };
+    static const char *const k_shape[2] = { "4:3", "16:9" }, *const k_hands[2] = { "CLASSIC", "MODERN" };
+    ek_say(EF_HEAD, LEFT, SHAPE_Y + 17, 76, ew("SCREEN"), 0x585850u);
+    ek_say(EF_HEAD, LEFT, HANDS_Y + 17, 76, ew("CONTROLS"), 0x585850u);
+    for (u32 k = 0; k < 4; ++k) {
+        const u32 side = k & 1, hands = k >> 1;
+        const float x = LEFT + 80 + (KEY_W + 6) * (float)side, y = hands ? HANDS_Y : SHAPE_Y;
+        const bool on = (hands ? g_setting[SET_CONTROLS] != 0 : wide) == (side == 1);
+        const u32 ink = on ? ORANGE : 0x787870u;
+        plate(x, y, KEY_W, KEY_H, 8, on ? 2.5f : 1.5f, on ? ORANGE : LINE, on ? PALE : KEY);
+        if (hands) {
+            const char *const word = ew(k_hands[side]);
+            ek_say(EF_TEXT, (s32)x + (KEY_W - AC3_MIN(ek_width(EF_TEXT, word), KEY_W - 12)) / 2, (s32)y + 17, KEY_W - 12, word, on ? ORANGE : 0x585850u);
+            continue;
+        }
+        const s32 tv = side ? 28 : 21;          /* a television of that shape */
+        ek_box((s32)x + 13, (s32)y + 9, tv, 16, ink, 128);
+        ek_box((s32)x + 15, (s32)y + 11, tv - 4, 12, on ? PALE : KEY, 128);
+        ek_say(EF_HEAD, (s32)x + 21 + tv, (s32)y + 17, 0, k_shape[side], on ? ORANGE : 0x585850u);
     }
 
     /* what the buttons do, on the grey band */
     ek_box(-200, 415, 1040, 26, LINE, 128);
     ek_box(-200, 441, 1040, 40, INK, 128);
     char keys[200];
-    snprintf(keys, sizeof keys, S_PAD " %s, %s    " S_CIRCLE " %s", ew("LANGUAGE"), ew("SCREEN"), ew("START THE GAME"));
+    snprintf(keys, sizeof keys, S_PAD " %s, %s    " S_TRIANGLE " %s    " S_CIRCLE " %s", ew("LANGUAGE"), ew("SCREEN"), ew("CONTROLS"), ew("START THE GAME"));
     ek_say(EF_TEXT, 60, 428, 520, keys, INK);
     ek_squeeze(1);
     if (leave > 0) ek_box(0, 0, 640, 480, EK_BLACK, (u32)(128 * AC3_MIN(leave, 1.0f)));
@@ -146,7 +154,7 @@ static u16 pad_now(u32 field)
     return pads[0].connected ? pads[0].buttons : 0;
 }
 
-/* Asks; the language comes back, the shape is set. */
+/* Asks; the language comes back, the shape and the controls are set. */
 int start_screen(int count, int current)
 {
     enum { LEAVE = 14 };
@@ -164,6 +172,7 @@ int start_screen(int count, int current)
             if (hit & PAD_DOWN) choice = (choice + 1) % count;
             if (hit & PAD_UP) choice = (choice + count - 1) % count;
             if (hit & (PAD_LEFT | PAD_RIGHT)) settings_set(SET_WIDESCREEN, !g_setting[SET_WIDESCREEN]);
+            if (hit & (PAD_TRIANGLE | PAD_SQUARE)) settings_set(SET_CONTROLS, !g_setting[SET_CONTROLS]);
             if (hit & (PAD_CROSS | PAD_CIRCLE | PAD_START)) gone = 1;
         } else if (++gone > LEAVE) break;
         if (choice < first) first = choice;

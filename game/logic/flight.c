@@ -309,7 +309,7 @@ void player_controls(u32 e, u32 fp)
         controls_level(e, mem_r32(K_CTL_STICK), mem_r32(K_CTL), mem_r32(K_CTL_SURF), 0);
         return;
     }
-    if (mem_r32(pad) & 4u) {
+    if (easy_controls()) {
         controls_novice(pad, mem_r32(K_CTL_STICK), mem_r32(K_CTL), mem_r32(K_CTL_SURF), e, fp, mem_r32(G_PLAYER));
         highg_update(mem_r16s(mem_r32(K_CTL) + 4));       /* (a turn there pulls by itself) */
         return;

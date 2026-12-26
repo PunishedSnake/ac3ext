@@ -40,7 +40,7 @@ enum SettingId {
     SET_SOUNDTRACK,      /* 0 the disc's music, 1 the 2024 remaster where the game folder has it (platform/ps2/music.c) */
     SET_MENU_MUSIC,      /* 0 Linkage in the menus, 1 Linkage (Sky mix) when the soundtrack has it */
     SET_AUTOLEVEL,       /* 0 off, 1 both rudder buttons (Modern's L1 + R1) invoke Select autopilot (main_loop.c) */
-    SET_CONTROLS,        /* 0 the game's layout, 1 Modern: L2/R2 analog brake/throttle, L1/R1 analog rudder, Square pressure map (main_loop.c) */
+    SET_CONTROLS,        /* 0 the game's layout, 1 Modern (at first): L2/R2 analog brake/throttle, L1/R1 analog rudder, Square pressure map (main_loop.c) */
     SET_HIGH_G,          /* High-G turn as in Ace Combat 7 and 8: 0 off, 1 TYPE A (accelerate + brake and pull), 2 TYPE B (brake and pull) (flight.c) */
     SET_STICK,           /* 0 the game's stick handling, 1 linear, 2 smooth, 3 precise: radial dead zone and response curve (main_loop.c) */
     SET_RUMBLE,          /* 0 off, 1 low, 2 the game's own strength */

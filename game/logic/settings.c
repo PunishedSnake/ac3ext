@@ -70,7 +70,7 @@ const SettingInfo k_settings[SETTING_COUNT] = {
     [SET_SOUNDTRACK]    = { "SOUNDTRACK",    "soundtrack",    PAGE_SOUND,   2, 1, k_soundtrack, 0 },   /* (platform/ps2/music.c) */
     [SET_MENU_MUSIC]    = { "MENU MUSIC",    "menu_music",    PAGE_SOUND,   2, 1, k_menu_music, 0 },   /* (Linkage (Sky mix): from the 2024 soundtrack, new with Re-Sublimation) */
     /* CONTROL: the control type itself is on the game's own Controller page */
-    [SET_CONTROLS]      = { "CONTROL TYPE",  "controls",      PAGE_HIDDEN,  2, 0, k_controls, 0 },   /* (main_loop.c, input_map; ports/o2_a/metadata_pages.c) */
+    [SET_CONTROLS]      = { "CONTROL TYPE",  "controls",      PAGE_HIDDEN,  2, 1, k_controls, 0 },   /* (main_loop.c, input_map; ports/o2_a/metadata_pages.c) */
     [SET_HIGH_G]        = { "HIGH-G TURN",   "high_g",        PAGE_CONTROL, 3, 1, k_high_g, 0 },     /* (flight.c; this and the next four with MODERN only: settings_modern_only) */
     [SET_MISSILE_CAM]   = { "MISSILE CAMERA", "missile_camera", PAGE_CONTROL, 2, 1, k_off_on, 0 },   /* (missile_cam.c) */
     [SET_SPECIAL_WEAPONS] = { "SPECIAL WEAPONS", "special_weapons", PAGE_CONTROL, 2, 1, k_off_on, 0 },   /* (special_weapons.c) */

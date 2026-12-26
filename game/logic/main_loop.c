@@ -443,6 +443,9 @@ void rumble_update(u32 out)
     mem_w8(out + 1, small);
 }
 
+/* A new pilot's record says EASY. MODERN flies as NORMAL whatever it says. */
+bool easy_controls(void) { return (mem_r32(mem_r32(G_SCENE) + 288) & 4u) && !g_setting[SET_CONTROLS]; }
+
 /* 80028C24 */
 void input_map(u32 pad, u32 in, u32 cfg)
 {
@@ -564,6 +567,7 @@ void input_map(u32 pad, u32 in, u32 cfg)
      *   wingmen         D-pad (5, Zero)       -                     D-pad (wingmen.c); alone: look around
      *   other weapon    Select                square                Select (special_weapons.c), nothing else is on it
      *   flares          -                     L3 + R3               L3 + R3 (flares.c)
+     *   look back       -                     -                     L3 held
      *
      * The buttons the menus know (the first eleven) stay the game's table's;
      * a pilot's own table and its record are not touched. */
@@ -571,8 +575,8 @@ void input_map(u32 pad, u32 in, u32 cfg)
     const bool modern = g_setting[SET_CONTROLS] && type == 0x73;
     g_highg_request = 0;                /* (EASY and NORMAL are the game's own: nothing new lies on their buttons) */
     if (modern) {
-        enum { R3 = 0x4, UP = 0x10, RIGHT = 0x20, DOWN = 0x40, LEFT = 0x80, L2 = 0x100, R2 = 0x200, L1 = 0x400, R1 = 0x800, TRIANGLE = 0x1000, CIRCLE = 0x2000, CROSS = 0x4000, SQ = 0x8000 };   /* (PS1 button bits) */
-        enum { GUN = 1 << 11, FIRE = 1 << 12, VIEW = 1 << 14, MAP = 1 << 15, TARGET = 1 << 21, RUDDER_L = 1 << 29, RUDDER_R = 1 << 30 };
+        enum { L3 = 0x2, R3 = 0x4, UP = 0x10, RIGHT = 0x20, DOWN = 0x40, LEFT = 0x80, L2 = 0x100, R2 = 0x200, L1 = 0x400, R1 = 0x800, TRIANGLE = 0x1000, CIRCLE = 0x2000, CROSS = 0x4000, SQ = 0x8000 };   /* (PS1 button bits) */
+        enum { GUN = 1 << 11, FIRE = 1 << 12, VIEW = 1 << 14, MAP = 1 << 15, BACK = 1 << 20, TARGET = 1 << 21, RUDDER_L = 1 << 29, RUDDER_R = 1 << 30 };
         bits &= 0x7FFu;
         if (buttons & UP) bits |= 1u << 16;
         if (buttons & DOWN) bits |= 1u << 17;
@@ -582,6 +586,9 @@ void input_map(u32 pad, u32 in, u32 cfg)
         if (buttons & CIRCLE) bits |= FIRE;
         if (buttons & TRIANGLE) bits |= TARGET;
         if (buttons & R3) bits |= VIEW;            /* (the view, at once) */
+        static u8 s_back;                           /* (the view jumps there: not for a touch) */
+        s_back = buttons & L3 ? AC3_MIN(s_back + 1, 9) : 0;
+        if (s_back > 2) bits |= BACK;
         u32 pr(u32 b) { return (buttons & b) ? platform_button_pressure(b) : 0u; }
         const s32 l1 = (s32)pr(L1), r1 = (s32)pr(R1), l2 = (s32)pr(L2), r2 = (s32)pr(R2), sq = (s32)pr(SQ);
         mem_w32(in + 24, mem_r32(in + 24) | 8u | 4u);

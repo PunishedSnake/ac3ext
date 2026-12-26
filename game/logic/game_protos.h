@@ -38,6 +38,7 @@ void air_units_init(void);
 void air_units_setup(void);
 void air_unit_setup(u32 i);
 void sky_light_setup(void);
+bool easy_controls(void);                   /* main_loop.c: EASY, where turns bank by themselves */
 bool aircraft_leans(u32 i, u32 matrix);    /* model_prepare.c: the one the camera follows, as it is drawn */
 void aircraft_records(void);
 void aircraft_record(u32 i);

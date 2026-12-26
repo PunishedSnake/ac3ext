@@ -221,7 +221,7 @@ FRAME RATE are no part of the presets.
 | GAME | FAST LOADING | `fast_loading` | ON (a data record comes as fast as the disc, HDD or USB drive gives it, up to 32 sectors a field: from power-on to Mission 1 the loads are 94 fields together, from 908), OFF (the PS1 drive's 150 sectors a second; `game/platform/cd.c`). Movies, voices and the disc's music keep their pace either way |
 | GAME | BUG FIXES | `fixes` | FIXED, ORIGINAL (legacy bugs, docs/ENHANCEMENTS.md) |
 | GAME | LANGUAGE MENU | `language_menu` | ON (ask at boot), OFF |
-| KEY CONFIG | CONTROLS | `controls` | not on a tab: CONTROL on the game's own KEY CONFIG page, where MODERN stands beside EASY and NORMAL |
+| KEY CONFIG | CONTROLS | `controls` | not on a tab: CONTROL on the game's own KEY CONFIG page, where MODERN stands beside EASY and NORMAL, and on the first screen (triangle). MODERN at first |
 | (file only) | DRAW PATH | `drawpath` | 0 off; 1 tints each primitive by the path that drew it (green world batch, blue entry lists, red GPU polygons, yellow sprites; untinted: VU1 terrain); 2 by where its texels came from (red page cache, green image cache, magenta texture pack) |
 | (boot menu) | language | `language` | 0 Japanese, 1.. LANG/LANGS.TXT |
 
@@ -747,7 +747,10 @@ doing things they never did). The settings say so while another type is chosen.
 What remains there to be switched on are PRESSURE THROTTLE and STICK RESPONSE,
 both off at first; orders to wingmen are in the pause menu.
 
-**MODERN** is the third choice of CONTROL on the game's own KEY CONFIG page
+**MODERN** is what a new game starts with (since 26 December 2026; an AC3EXT.CFG that
+says otherwise keeps what it says). The first screen asks, on triangle: MODERN or CLASSIC.
+It flies as NORMAL whatever a pilot's own record says (`easy_controls`).
+It is the third choice of CONTROL on the game's own KEY CONFIG page
 (`ports/o2_a/control_page.c`); while it is chosen the page says beside its
 picture of the controller what the buttons do. It needs an analog controller. The layout is that of Ace Combat 04,
 5, Zero, 7 and 8 where they agree (the manuals' and
@@ -765,6 +768,7 @@ tables):
 | Square | radar range (light press), map (hard press) | 04, 5, Zero: map |
 | R3 | change the view | the same |
 | right stick | look around | the same |
+| L3 held | look back | - |
 | D-pad | orders to the wingmen; without any: look around | 5, Zero, 8: the same |
 | Select | missile / special weapon, if one is aboard; nothing else | 04, 5, Zero: the same (7, 8: Square) |
 
@@ -807,8 +811,7 @@ DISPERSE. The orders are those of Ace Combat 5 and Zero:
 | right | SP WEAPON | on or off, besides the order: two missiles at once, better guided and from half as far again, ten times a mission each |
 
 The sign for it stands on the HUD's long line for three seconds after a press.
-In MODERN L3 shows it, and pressed again goes to the next order; the
-pause menu's ORDERS has them for each pilot, with AS BRIEFED (the mission's
+The pause menu's ORDERS has them for each pilot, with AS BRIEFED (the mission's
 own plan, how every mission begins) and FORM UP (in formation, weapons cold).
 An order takes the place of the mission's goal for as long as it stands
 (`ai_goals`), behind the game's own care for missiles, the ground and the edge

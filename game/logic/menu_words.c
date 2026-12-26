@@ -126,6 +126,7 @@ static const char *const k_words[][4] = {
     { "MODERN FLARES", "L3 and R3 together: flares", "L3+R3：フレア", "L3 e R3 insieme: flare" },
     { "MODERN VIEW", "R3: change view", "R3：視点の切り替え", "R3: cambia visuale" },
     { "MODERN LOOK", "Right stick: look around", "右スティック：見回す", "Stick destro: guardati attorno" },
+    { "MODERN BACK", "L3 held: look back", "L3（長押し）：後方を見る", "L3 tenuto: guarda indietro" },
     { "MODERN WINGMEN", "D-pad: orders to wingmen", "方向キー：僚機への指示", "Croce: ordini ai gregari" },
     { "MODERN FOLLOW", "Missile held: follow it", "ミサイル長押し：追跡カメラ", "Missile tenuto: seguilo" },
     { "MODERN TARGET", "Next target held: look at it", "ターゲット長押し：目標を注視", "Bersaglio tenuto: guardalo" },

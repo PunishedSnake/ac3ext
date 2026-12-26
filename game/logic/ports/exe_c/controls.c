@@ -90,7 +90,7 @@ u32 controls_ground_result(u32 pad, u32 stick, u32 ctl, u32 surf)
     if (mem_r16s(stick + 6) >= 4097) mem_w16(stick + 6, 4096);
     mem_w16(ctl + 14, mem_r16(stick + 6));
     mem_w16(ctl + 4, mem_r16(stick));
-    if (mem_r32(mem_r32(G_SCENE) + 288) & 4u) {
+    if (easy_controls()) {
         mem_w16(ctl + 6, mem_r16(stick + 4));
         const s16 r = ((s16)(mem_r16(stick + 2) + ((u32)(mem_r16s(stick + 4) >> 5))));
         mem_w16(ctl + 8, ((u32)(r)));
