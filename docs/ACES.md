@@ -37,7 +37,7 @@ He needs `UNITS.BIN` (the image builder makes it): the aircraft are its models.
 | TIME n | DESTROY A TARGET IN THE FIRST n SECONDS | the first TGT that goes down |
 | CLEAN n | SHOOT DOWN n ENEMIES WITHOUT BEING HIT | the player's hit points |
 | OTHERS n | DESTROY n ENEMIES THAT ARE NOT TARGETS | the slots' flags |
-| GUN n | SHOOT DOWN n WITH THE GUN | the kinds of hit (`+84`) |
+| GUN n | SHOOT DOWN n ENEMIES WITH THE GUN | the kinds of hit (`+84`) |
 | SAVE n m | DESTROY n ENEMIES WITH m MISSILES AT MOST | launches |
 | LOW n | FLY BELOW 500 FT FOR n SECONDS IN ALL | the height the HUD shows |
 | HIGH n | CLIMB ABOVE n,000 FT | the same |
@@ -48,7 +48,8 @@ He needs `UNITS.BIN` (the image builder makes it): the aircraft are its models.
 RECORDS, button O. An aircraft that turns in his colours (`logic/plane_picture.c`: a small
 picture drawn by the CPU, 64 texels at a time), his name, his aircraft, the game he is
 from, the mission, the condition in a sentence, the level he needs, and whether he
-has been shot down. Up and down one, left and right ten. English, Japanese and Italian.
+has been shot down. Up and down one, left and right ten. English and Italian;
+the Japanese page has the sentences in English.
 
 RECORDS was closed in the Mission Simulator, because the original has no pilot's record
 there. It opens now and shows the best of the account's files

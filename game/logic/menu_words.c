@@ -276,7 +276,8 @@ static const char *const k_words[][4] = {
     { "DESTROY A TARGET IN THE FIRST %u SECONDS", "", "", "distruggi un bersaglio nei primi %u secondi" },
     { "SHOOT DOWN %u ENEMIES WITHOUT BEING HIT", "", "", "abbatti %u nemici senza essere colpito" },
     { "DESTROY %u ENEMIES THAT ARE NOT TARGETS", "", "", "distruggi %u nemici che non sono bersagli" },
-    { "SHOOT DOWN %u WITH THE GUN", "", "", "ne abbatti %u con il cannone" },
+    { "SHOOT DOWN AN ENEMY WITH THE GUN", "", "", "abbatti un nemico con il cannone" },
+    { "SHOOT DOWN %u ENEMIES WITH THE GUN", "", "", "abbatti %u nemici con il cannone" },
     { "DESTROY %u ENEMIES WITH %u MISSILES AT MOST", "", "", "distruggi %u nemici con al massimo %u missili" },
     { "FLY BELOW 500 FT FOR %u SECONDS IN ALL", "", "", "voli sotto i 500 piedi per %u secondi in tutto" },
     { "CLIMB ABOVE %u000 FT", "", "", "sali oltre i %u000 piedi" },
@@ -344,7 +345,6 @@ static const char *const k_words[][4] = {
     /* a map's own task (own_mission.c) */
     { "MISSION ACCOMPLISHED", "", "", "Missione compiuta" },
     { "MISSION FAILED", "", "", "Missione fallita" },
-    { "ENEMIES", "", "", "Nemici" },
     { "TARGETS", "", "", "Bersagli" },
     { "DEFEND", "", "", "Difendi" },
     { "TO GO", "", "", "Mancano" },

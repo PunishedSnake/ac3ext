@@ -123,9 +123,9 @@ void ace_condition(const Ace *a, char *to, u32 size)
     static const char *const k_says[] = {
         [WHEN_KILLS] = "SHOOT DOWN %u ENEMIES WITHIN %u SECONDS", [WHEN_TIME] = "DESTROY A TARGET IN THE FIRST %u SECONDS",
         [WHEN_CLEAN] = "SHOOT DOWN %u ENEMIES WITHOUT BEING HIT", [WHEN_OTHERS] = "DESTROY %u ENEMIES THAT ARE NOT TARGETS",
-        [WHEN_GUN] = "SHOOT DOWN %u WITH THE GUN", [WHEN_SAVE] = "DESTROY %u ENEMIES WITH %u MISSILES AT MOST",
+        [WHEN_GUN] = "SHOOT DOWN %u ENEMIES WITH THE GUN", [WHEN_SAVE] = "DESTROY %u ENEMIES WITH %u MISSILES AT MOST",
         [WHEN_LOW] = "FLY BELOW 500 FT FOR %u SECONDS IN ALL", [WHEN_HIGH] = "CLIMB ABOVE %u000 FT", [WHEN_WINGS] = "LET A WINGMAN SHOOT DOWN AN ENEMY" };
-    snprintf(to, size, menu_word(k_says[a->when]), a->n, a->m);
+    snprintf(to, size, menu_word(a->when == WHEN_GUN && a->n == 1 ? "SHOOT DOWN AN ENEMY WITH THE GUN" : k_says[a->when]), a->n, a->m);
 }
 
 /* ---- a mission ---- */
