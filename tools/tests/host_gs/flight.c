@@ -128,6 +128,7 @@ int main(int argc, char **argv)
     host_gs_start();
     psx_machine_init();
     g_psx.poll_input = poll_pad;
+    g_psx.on_field = gpu_vblank;                        /* (FRAME RATE 60 shows a picture in the middle of a tick) */
     gpu_display_on(1); gpu_display_mode(1);             /* the display on, 320 across */
     host_vram(&g_dump[0][0]);
     g_ac3.sp = 0x801FFFF0u - 0x18;                      /* (boot.c) */
@@ -150,14 +151,15 @@ int main(int argc, char **argv)
         if (packets && p - warm == atoi(packets) && getenv("PACKETS_TO")) s_words_to = fopen(getenv("PACKETS_TO"), "wb");
         if (!phase_run(phase)) { printf("phase %08X is not in the build\n", phase); return 1; }
         phase = main_loop_step(g_ac3.phase_result);
-        gpu_vblank(); gpu_vblank();
         if (packets && p >= warm) printf("picture %d %016llx %u\n", p - warm, (unsigned long long)s_hash, s_words);
         if (s_words_to) { fclose(s_words_to); s_words_to = NULL; }
     }
     g_flight_mark = 2;
     if (passes) { passes_report(warm + count); return s_pass_errors != 0; }
     CALLGRIND_TOGGLE_COLLECT;
-    printf("a picture: %u terrain tiles, %u quads, %u VU1 calls; %u native polygons, %u of them on the EE; %u qwords read in place\n",
+    { extern u32 g_smooth_pictures;
+      printf("a tick (%s): ", g_smooth_pictures ? "two pictures" : "one picture"); }
+    printf("%u terrain tiles, %u quads, %u VU1 calls; %u native polygons, %u of them on the EE; %u qwords read in place\n",
            hw_stats.far_tiles / count, hw_stats.far_quads / count, hw_stats.table_calls / count, hw_stats.native_drawn / count, hw_stats.model_ee / count, hw_stats.ref_qwords / count);
 #ifdef MEM_STRAYS
     stray_report();

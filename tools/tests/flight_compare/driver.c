@@ -257,6 +257,20 @@ static void draw(const GsRec *r, u32 from)
         p = add(P_UPLOAD, from); push(p, r->transfer.dest); push(p, r->transfer.size); push(p, sum);
         return;
     }
+#ifdef AC3_GS_PUFFS
+    case GR_PUFFS: {
+        const GsPuff *q = (const GsPuff *)gr_words_at(r->dots.at, r->dots.n * sizeof *q / 4);
+        for (unsigned k = 0; k < r->dots.n; ++k, ++q) {
+            const u32 *w = (const u32 *)(const void *)q;
+            p = add(P_FILL, from);
+            push(p, 0x50554646u);
+            u32 sum = 2166136261u;
+            for (unsigned i = 0; i < sizeof *q / 4; ++i) sum = (sum ^ w[i]) * 16777619u;
+            push(p, w[0]); push(p, w[2]); push(p, sum);
+        }
+        return;
+    }
+#endif
     default: die("a record of kind %d", r->kind);
     }
 }

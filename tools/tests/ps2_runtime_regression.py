@@ -636,6 +636,8 @@ int main(void) {
 """)
         mesh = source("game/logic/ports/exe_a/far_mesh.c")
         run(cc, tmp, "land_edits", include + r"""
+#include <stdint.h>
+static inline uint32_t tile_model(uint32_t models, uint32_t number) { (void)models; (void)number; return 0; }   /* (tile_model.h; no case here asks it) */
 #include <math.h>
 typedef uint8_t u8;
 typedef uint16_t u16;

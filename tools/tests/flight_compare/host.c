@@ -8,5 +8,7 @@ NOTHING(disc_both) NOTHING(disc_find) NOTHING(disc_follow) NOTHING(disc_note_rea
 NOTHING(disc_sector_count) NOTHING(display_far_land) NOTHING(display_ordered_run) NOTHING(vram_read)
 NOTHING(gsb_mip_map_begin) NOTHING(gsb_mip_map_end) NOTHING(gsb_mip_map_quad) NOTHING(gsb_terrain_pages)
 NOTHING(display_fog_bands) NOTHING(display_fog_light)
+NOTHING(gpu_canvas_now) NOTHING(gpu_display_mode) NOTHING(gpu_display_on) NOTHING(gpu_display_start) NOTHING(gpu_vblank)
+NOTHING(gpu_draw_env) NOTHING(snd_hw_beam) NOTHING(snd_hw_beam_load) NOTHING(ps2_pad_poll) NOTHING(gsb_flight_send) NOTHING(gsb_flight_window)
 /* the renderer's switches the game's side asks for (here there is none) */
 int g_vu_near_grid = 1, g_vu_table_order = 1;

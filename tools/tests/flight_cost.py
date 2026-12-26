@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""What a picture of the flight costs a console's EE, by function, caches included.
+"""What a tick of the flight costs a console's EE, by function, caches included.
+With FRAME RATE 60, the default, a tick (33.4 ms) is two pictures and the
+game's step; --set frame_rate=0 for one.
 
     flight_cost.py RAM.BIN VRAM.BIN [--revision REV] [--pictures 40] [--top 45]
 
@@ -79,7 +81,7 @@ def build(src, out):
     gpu = ["-D_EE", "-DAC3_GS", "-DAC3_GS_HIRES", "-include", str(HOST / "shim/hostpre.h"), f"-I{shim}", f"-I{HOST}/shim", *ps2, "-Iruntime/src"]
     jobs = [(p.relative_to(src), game) for p in sorted((src / "game").rglob("*.c"))
             if not any(d in ("ps2", "gte") for d in p.relative_to(src).parts[:-1])]
-    jobs += [(Path("game/platform/ps2/gpu.c"), ps2), (Path("game/platform/ps2/settings_store.c"), ps2),
+    jobs += [(Path("game/platform/ps2/gpu.c"), ps2), (Path("game/platform/ps2/settings_store.c"), [*ps2, f"-I{HOST}/shim"]),
              (Path("runtime/src/gpu.c"), gpu),
              (HOST / "flight.c", ps2), (HOST / "stubs.c", ["-I.", *ps2]),
              (HOST / "flight_renderer.c", ["-I.", *gpu])]
@@ -120,7 +122,7 @@ def table(graph, pictures, miss, top):
         for i in range(4):
             row[i] += v[i]
     ms = lambda v: (v[0] + miss * sum(v[1:])) / CLOCK
-    print(f"a picture: {ms(total):.2f} ms: {total[0] / 1e3:.0f}k instructions {total[0] / CLOCK:.2f} ms, "
+    print(f"a tick: {ms(total):.2f} ms: {total[0] / 1e3:.0f}k instructions {total[0] / CLOCK:.2f} ms, "
           f"misses {miss * sum(total[1:]) / CLOCK:.2f} ms (code {total[1]:.0f}, reads {total[2]:.0f}, writes {total[3]:.0f})")
     if top:
         print("     ms   k instr     code   reads  writes  function")

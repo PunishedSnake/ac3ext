@@ -126,6 +126,7 @@ typedef struct {
     uint32_t kind;                  /* which picture */
 } GsPuff;
 
+#define AC3_GS_PUFFS 1                  /* (flight_compare: older revisions have none) */
 enum { GR_POLY = 1, GR_RECT, GR_STATE, GR_LINE, GR_FILL, GR_COPY, GR_UPLOAD, GR_DOTS, GR_WORLD_QUAD, GR_PUFFS };
 typedef struct {
     uint8_t kind;
