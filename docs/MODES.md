@@ -45,7 +45,7 @@ aircraft, and a clock that runs down.
 Order: the clock and the times; the ghost; medals; arcade's chain and clock;
 its enemies.
 
-## Split-screen
+## Two players (split-screen)
 
 30 pictures a second, two players, one above the other (the shape the HUD's
 parts can live with; 16:9 side by side as a second choice).

@@ -13,7 +13,7 @@
 - **VERY HARD stays as it is**: the owner's word, docs/PLATFORM.md.
 - **Two players**: `split_screen=1` (on no page) and START on the second pad: two views
   (`split.c`) and a second player who flies, aims and shoots (`seat.c`). How it works, what is
-  not his yet and the order of the rest: docs/MODES.md, "Split-screen". Test scripts: a line of
+  not his yet and the order of the rest: docs/MODES.md, "Two players". Test scripts: a line of
   TESTPAD.TXT that begins with `2:` is the second pad's. The number of the picture in video
   memory is `picture_buffer()`, no longer `G_SCENE + 4`, which is the lists' buffer.
 

@@ -34,7 +34,7 @@ history of this file.
 | 1 | Enemies who know the ground | They keep to the height their mission gives them; nobody can be chased through a valley | middle |
 | 2 | Pilots with a manner of their own | The aces of the story fight like everybody of their skill. First step of [ACES.md](ACES.md) | middle |
 | 3 | Time trial with a ghost, an arcade hour, medals | Planned in [MODES.md](MODES.md) | middle |
-| 4 | Two players | Two views at 30 cost what one costs at 60, and the second player flies, aims and shoots (`split_screen=1`, on no page). To come: what is not his yet, a page in the menus, missions for two, VERSUS. [MODES.md](MODES.md), "Split-screen" | large |
+| 4 | Two players | Two views at 30 cost what one costs at 60, and the second player flies, aims and shoots (`split_screen=1`, on no page). To come: what is not his yet, a page in the menus, missions for two, VERSUS. [MODES.md](MODES.md), "Two players" | large |
 | 5 | Field of view, inverted pitch, cutscenes and texts that can be hurried | | small |
 
 ## Mission Builder
