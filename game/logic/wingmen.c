@@ -394,12 +394,13 @@ void wing_draw(void)
 
 /* ---- the page: the pause menu's ORDERS, and a mission's beginning ---- */
 
-/* those it is about: on the player's side, with a name, in play or yet to come */
+/* Those it is about: the wingmen in play, with their names. (A mission's
+ * second half can have the same pilots again, in what its scenes need them
+ * to fly: they are on the page behind the pause menu once they are there.) */
 static bool named(u32 i)
 {
-    const u32 e = slot(i), r = weapons(i);
-    if ((mem_r32(e) & 0x4040u) != 0x4040u || !mem_r32(r + 16) || !mem_r32(r + 20) || mem_r16s(e + 78) <= 0) return false;
-    const u32 who = pilot(i), kind = mem_r32(mem_r32(r + 20));
+    if (!wingman(i)) return false;
+    const u32 who = pilot(i), kind = mem_r32(mem_r32(weapons(i) + 20));
     return who > 0 && who < 7 && (kind == 0 || kind == 2 || kind == 5);
 }
 static u32 next_named(u32 i)
