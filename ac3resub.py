@@ -4,6 +4,10 @@
 One file, Python 3.9+ and nothing else: it fetches what the builder needs
 and starts it. Works on Linux, macOS and Windows.
 
+The window opens without a game: any ready .elf on your disk can be chosen in
+it, and one that lies beside this file is filled in. Only its Download button,
+and the commands below when they are given none, go and look for one.
+
     python3 ac3resub.py                  the builder window
     python3 ac3resub.py build DISC1 DISC2 -o OUT [options]
                                          the builder without a window (options as
@@ -18,21 +22,24 @@ Options (before the command):
     --from-source     build the game from source even when a release exists
     --elf FILE        use this ready game ELF: with the tools that came with
                       this file (ac3resub-tools.zip), nothing is downloaded
+                      (build and image take it after their name, too)
+    --newest          pass over the game that lies beside this file
     --offline         use only what was fetched before
 
 What it fetches, into one folder of its own (AC3RESUB_HOME overrides;
 Linux ~/.local/share/ac3resub, macOS ~/Library/Application Support/AC3Resub,
 Windows %LOCALAPPDATA%\\AC3Resub):
 
-  - the game and the builder tools, unless they came with this file (the
-    complete package, ac3resub-complete.zip): the newest GitHub release of AC3ext
+  - the game and the builder tools, unless they lie beside this file (the
+    complete package, ac3resub-complete.zip, has both): the newest GitHub release of AC3ext
     (betas included) when there is one (ac3native.elf + ac3resub-tools.zip, checked against
     SHA256SUMS); otherwise the source - this file's own checkout, a download
     of the repository when it is public (or private with GITHUB_TOKEN /
     GH_TOKEN / a `gh` login), or a folder you point it to - and the game is
     compiled with the official ps2dev toolchain for your OS (its development
     build, downloaded once, about 250 MB). Compiling needs `make` (macOS:
-    `xcode-select --install`; Windows: MSYS2 or WSL, or use a release).
+    `xcode-select --install`; Windows: MSYS2 or WSL). A ready ELF needs none
+    of this.
   - Python packages for the soundtrack step: numpy and imageio-ffmpeg (an
     ffmpeg build), in a private virtual environment.
 
@@ -50,6 +57,7 @@ import subprocess
 import sys
 import tarfile
 import time
+import traceback
 import urllib.error
 import urllib.request
 import zipfile
@@ -69,9 +77,17 @@ def say(msg=''):
     print(msg, flush=True)
 
 
+class Stop(SystemExit):
+    """The end of the program, unless somebody can go on without."""
+
+    def __init__(self, message):
+        super().__init__(1)
+        self.message = message
+
+
 def die(msg):
     print(f'error: {msg}', file=sys.stderr, flush=True)
-    sys.exit(1)
+    raise Stop(msg)
 
 
 def home():
@@ -191,6 +207,13 @@ def http(url, token=None, accept=None, dest=None, label=None):
     die(f'too many redirects: {url}')
 
 
+def download(url, dest, label, token=None, accept=None):
+    try:
+        return http(url, token, accept, dest, label)
+    except OSError as e:                # (URLError is one, and so is a connection that breaks off)
+        die(f'could not download {label}: {getattr(e, "reason", None) or e}')
+
+
 def api_json(path, token):
     """(status, json) of a GitHub API call; 404 for missing or private."""
     try:
@@ -263,8 +286,8 @@ def latest_release(token, st):
         files = {}
         for name in (ELF_ASSET, TOOLS_ASSET, SUMS_ASSET):
             if name in assets:
-                files[name] = http(assets[name]['url'], token, 'application/octet-stream',
-                                   os.path.join(d, name), name)
+                files[name] = download(assets[name]['url'], os.path.join(d, name), name, token,
+                                       'application/octet-stream')
         if SUMS_ASSET in files:
             with open(files[SUMS_ASSET]) as f:
                 sums = dict(reversed(line.split()[:2]) for line in f if line.strip())
@@ -290,6 +313,29 @@ class ReadyElf(Exception):
 def bundled_tools():
     t = os.path.join(HERE, 'tools')
     return t if os.path.isfile(os.path.join(t, 'resub_build.py')) else None
+
+
+def is_game(path):
+    """An executable for the PS2's EE (32 bits, little-endian, MIPS)."""
+    try:
+        with open(path, 'rb') as f:
+            head = f.read(20)
+    except OSError:
+        return False
+    return len(head) == 20 and head[:6] == b'\x7fELF\x01\x01' and head[18:20] == b'\x08\x00'
+
+
+def local_game():
+    """The game that lies beside this file: ac3native.elf (the complete
+    package), else any other that was put there, the newest and rather the
+    plain one than a console or debug build; None."""
+    found = []
+    for name in os.listdir(HERE):
+        path = os.path.join(HERE, name)
+        if name.lower().endswith('.elf') and is_game(path):
+            special = any(w in name.lower() for w in ('console', 'debug'))
+            found.append((name == ELF_ASSET, not special, os.path.getmtime(path), path))
+    return max(found)[-1] if found else None
 
 
 def ask_source_dir(elf_ok=False):
@@ -344,7 +390,7 @@ def get_source(opts, token, st):
             say(f'AC3ext source {sha[:12]} ({BRANCH})')
             arc = os.path.join(home(), 'src', 'ac3ext.zip')
             os.makedirs(os.path.dirname(arc), exist_ok=True)
-            http(f'{API}/repos/{REPO}/zipball/{sha}', token, dest=arc, label='source')
+            download(f'{API}/repos/{REPO}/zipball/{sha}', arc, 'source', token)
             top = extract(arc, d)
             os.remove(arc)
             st.set('source', top)
@@ -389,7 +435,7 @@ def get_toolchain(opts, st):
         say(f'ps2dev toolchain {PS2DEV_TAG} ({asset}, about 250 MB, once)')
         os.makedirs(os.path.dirname(d), exist_ok=True)
         arc = d + '.tar.gz'
-        http(f'https://github.com/ps2dev/ps2dev/releases/download/{PS2DEV_TAG}/{asset}', dest=arc, label='ps2dev')
+        download(f'https://github.com/ps2dev/ps2dev/releases/download/{PS2DEV_TAG}/{asset}', arc, 'ps2dev')
         say('unpacking the toolchain ...')
         extract(arc, d)
         os.remove(arc)
@@ -407,9 +453,11 @@ def build_elf(src, src_sha, opts, token, st):
     make = shutil.which('make') or shutil.which('gmake') or shutil.which('mingw32-make')
     if not make:
         hint = {'darwin': 'install the Xcode command line tools: xcode-select --install',
-                'win32': 'use MSYS2 (pacman -S make) or WSL, or wait for a release'}.get(
+                'win32': 'MSYS2 (pacman -S make) or WSL has it'}.get(
                     sys.platform, 'install make (apt install make / dnf install make / pacman -S make)')
-        die(f'compiling the game needs make: {hint}')
+        die('there is no release to download, and compiling the game needs make. '
+            'Use a ready game file instead: choose it in the window, put it beside ac3resub.py, or give it with '
+            f'--elf FILE. (To compile: {hint}.)')
     ps2dev = get_toolchain(opts, st)
     env = dict(os.environ)
     env['PS2DEV'] = ps2dev
@@ -440,8 +488,9 @@ def build_elf(src, src_sha, opts, token, st):
     return elf
 
 
-def get_game(opts, st):
-    """(tools_dir, elf, description)."""
+def get_game(opts, st, compiling=True):
+    """(tools_dir, elf, description). Not `compiling`: elf is None when there is
+    no ready one, and with the tools beside this file no network is used."""
     if opts.elf and not os.path.isfile(opts.elf):
         die(f'{opts.elf}: no such file')
     if opts.elf and opts.source:
@@ -451,10 +500,12 @@ def get_game(opts, st):
     bundled = os.path.join(HERE, 'tools') if os.path.isfile(os.path.join(HERE, 'tools', 'resub_build.py')) else None
     if opts.elf and bundled and not opts.from_source:
         return bundled, os.path.abspath(opts.elf), 'given ELF'
-    # the complete package (tools/package_release.py): the game lies beside this file
-    beside = os.path.join(HERE, ELF_ASSET)
-    if bundled and os.path.isfile(beside) and not (opts.elf or opts.from_source or opts.source or is_source_tree(HERE)):
-        return bundled, beside, 'came with this file'
+    # the complete package (tools/package_release.py), or the tools and a game
+    # that was put beside this file
+    if bundled and not (opts.elf or opts.from_source or opts.source or opts.newest or is_source_tree(HERE)):
+        beside = local_game()
+        if beside or not compiling:
+            return bundled, beside, 'beside this file'
     token = None if opts.offline else github_token()
     if not opts.from_source and not opts.source and not is_source_tree(HERE):
         rel = None
@@ -476,6 +527,9 @@ def get_game(opts, st):
     tools = os.path.join(src, 'tools')
     if opts.elf:
         return tools, os.path.abspath(opts.elf), 'given ELF'
+    if not compiling:
+        built = [p for p in (os.path.join(src, 'build', d, ELF_ASSET) for d in ('resub', 'native')) if os.path.isfile(p)]
+        return tools, max(built, key=os.path.getmtime) if built else None, 'compiled before'
     elf = build_elf(src, sha, opts, token, st)
     return tools, elf, f'built from {src}' + (f' ({sha[:12]})' if sha else '')
 
@@ -542,7 +596,7 @@ class Opts:
 def parse(argv):
     o = Opts()
     o.source = o.elf = None
-    o.from_source = o.offline = False
+    o.from_source = o.offline = o.newest = False
     rest = list(argv)
     while rest and rest[0].startswith('--'):
         a = rest.pop(0)
@@ -554,6 +608,8 @@ def parse(argv):
             o.from_source = True
         elif a == '--offline':
             o.offline = True
+        elif a == '--newest':
+            o.newest = True
         elif a in ('--help', '-h'):
             say(__doc__)
             sys.exit(0)
@@ -563,12 +619,44 @@ def parse(argv):
     o.args = rest
     if o.command not in ('gui', 'build', 'image', 'fetch', 'status'):
         die(f'unknown command {o.command} (gui, build, image, fetch, status)')
+    # the builder's own --elf: it has to be known before a game is looked for
+    if o.command in ('build', 'image'):
+        for i, a in enumerate(o.args):
+            if a == '--elf' and i + 1 < len(o.args):
+                o.elf = o.args[i + 1]
+                del o.args[i:i + 2]
+                break
+            if a.startswith('--elf='):
+                o.elf = a[len('--elf='):]
+                del o.args[i]
+                break
     return o
+
+
+def get_what_there_is(o, st):
+    """get_game for the command that was given: the window opens without a
+    game, and a folder can be built without one."""
+    if o.command == 'image' and not o.elf and not o.newest and not is_source_tree(HERE) and not local_game():
+        own = [os.path.join(a, 'ac3ext.elf') for a in o.args if os.path.isfile(os.path.join(a, 'ac3ext.elf'))]
+        o.elf = own[0] if own else None
+    optional = o.command == 'gui' or (o.command == 'build' and '--image' not in o.args)
+    try:
+        return get_game(o, st, compiling=o.command != 'gui' or bool(o.source or o.from_source or o.newest))
+    except Stop:
+        tools = os.path.join(o.source, 'tools') if is_source_tree(o.source) else bundled_tools()
+        if not optional or not tools or o.elf:
+            raise
+        say('note: going on without a game; ' + ('choose one in the window' if o.command == 'gui' else
+                                                 'copy one into the finished folder as ac3ext.elf'))
+        return tools, None, ''
 
 
 def main(argv=None):
     if sys.version_info < (3, 9):
         die('Python 3.9 or newer is needed')
+    for out in (sys.stdout, sys.stderr):
+        if hasattr(out, 'reconfigure'):
+            out.reconfigure(errors='replace')       # (a folder's name the terminal has no letters for)
     o = parse(sys.argv[1:] if argv is None else argv)
     st = State()
     if o.command == 'status':
@@ -576,12 +664,12 @@ def main(argv=None):
         for k, v in sorted(st.d.items()):
             say(f'{k}: {v}')
         return 0
-    tools, elf, what = get_game(o, st)
+    tools, elf, what = get_what_there_is(o, st)
     py, extra = get_python(o, st)
     env = dict(os.environ)
     if extra.get('PYTHONPATH'):
         env['PYTHONPATH'] = os.pathsep.join(p for p in (extra['PYTHONPATH'], env.get('PYTHONPATH')) if p)
-    say(f'game:    {elf} ({what})')
+    say(f'game:    {elf} ({what})' if elf else 'game:    none yet')
     say(f'tools:   {tools}')
     if o.command == 'fetch':
         say('everything is in place.')
@@ -594,17 +682,62 @@ def main(argv=None):
                     'linux': ' (apt install python3-tk / dnf install python3-tkinter / pacman -S tk)'}.get(
                         'linux' if sys.platform.startswith('linux') else sys.platform, '')
             why = 'no display' if not has_display() else f'this Python has no tkinter{hint}'
-            say(f'no window available ({why}); use the command line instead:\n'
+            die(f'no window available ({why}); use the command line instead:\n'
                 f'  {os.path.basename(sys.executable)} {os.path.basename(__file__)} build DISC1 DISC2 -o OUT '
-                '[--patches DIR ...] [--music ALBUM] [--appendisc CUE_OR_FOLDER] [--ac2 CUE] [--image OUT_BASE]')
-            return 1
-        args = o.args if '--elf' in o.args else o.args + ['--elf', elf]
-        return subprocess.call([py, '-u', os.path.join(tools, 'resub_build.py')] + args, env=env)
-    return subprocess.call([py, os.path.join(tools, 'resub_gui.py'), '--elf', elf], env=env)
+                '[--elf FILE] [--patches DIR ...] [--music ALBUM] [--appendisc CUE_OR_FOLDER] [--ac2 CUE] [--image OUT_BASE]')
+        return subprocess.call([py, '-u', os.path.join(tools, 'resub_build.py')] + o.args + (['--elf', elf] if elf else []), env=env)
+    # what the window has to say when it falls over: the terminal of a double click closes with it
+    log = os.path.join(home(), 'window.log')
+    with open(log, 'w', encoding='utf-8') as f:
+        code = subprocess.call([py, os.path.join(tools, 'resub_gui.py'), '--launcher', os.path.abspath(__file__)]
+                               + (['--elf', elf] if elf else []), env=env, stderr=f)
+    with open(log, encoding='utf-8', errors='replace') as f:
+        said = f.read().strip()
+    if said:
+        print(said, file=sys.stderr, flush=True)
+    if code:
+        die(f'the window stopped (code {code}); {log} has the details:\n' + '\n'.join(said.splitlines()[-3:]))
+    return code
+
+
+def show(text):
+    """An error, for somebody who started this with a double click: his
+    terminal closes when the program ends."""
+    if not has_display():
+        return
+    try:
+        import tkinter as tk
+        from tkinter import messagebox
+        root = tk.Tk()
+        root.withdraw()
+        messagebox.showerror('AC3ext', text)
+        root.destroy()
+    except Exception:
+        if sys.stdin and sys.stdin.isatty():
+            input('Press Enter to close. ')
+
+
+def run():
+    window = not any(c in sys.argv[1:] for c in ('build', 'image', 'fetch', 'status', '--help', '-h'))
+    try:
+        return main()
+    except KeyboardInterrupt:
+        return 130
+    except Stop as e:
+        text = e.message
+    except Exception as e:
+        traceback.print_exc()
+        text = f'{type(e).__name__}: {e}'
+        try:
+            with open(os.path.join(home(), 'ac3resub.log'), 'w', encoding='utf-8') as f:
+                traceback.print_exc(file=f)
+            text += f'\n\n{f.name} has the details.'
+        except OSError:
+            pass
+    if window:
+        show(text)
+    return 1
 
 
 if __name__ == '__main__':
-    try:
-        sys.exit(main())
-    except KeyboardInterrupt:
-        sys.exit(130)
+    sys.exit(run())

@@ -5,6 +5,7 @@
 
 Pick your two Japanese discs, the folders holding translation patches, the
 2024 soundtrack (optional), the game ELF and an output folder, then BUILD.
+The ELF is any ready one on your disk; Download has ac3resub.py get the newest.
 With "Disc image" ticked it also writes a bootable PS2 DVD image beside the
 output folder (AC3_RESUB.iso) for a DVD-R, OPL or PCSX2.
 The log shows what the builder does; the result is the same as running
@@ -36,7 +37,7 @@ class Field:
     """A labelled path entry with a Browse button."""
 
     def __init__(self, parent, row, label, browse, hint=''):
-        ttk.Label(parent, text=label, style='Label.TLabel').grid(row=row, column=0, sticky='w', pady=4)
+        ttk.Label(parent, text=label, style='Label.TLabel').grid(row=row, column=0, sticky='w', pady=2)
         self.var = tk.StringVar()
         ttk.Entry(parent, textvariable=self.var, width=64).grid(row=row, column=1, sticky='we', padx=8)
         ttk.Button(parent, text='Browse', command=lambda: self._browse(browse)).grid(row=row, column=2, sticky='e')
@@ -53,13 +54,15 @@ class Field:
 
 
 class App:
-    def __init__(self, root):
+    def __init__(self, root, launcher=None):
         self.root = root
+        self.launcher = launcher
         self.proc = None
+        self.fetched = None             # while ac3resub.py looks for a game: '', then the game
         self.lines = queue.Queue()
         root.title('Ace Combat 3: Electrosphere Re-Sublimation - Builder')
         root.configure(bg=BG)
-        root.minsize(820, 640)
+        root.minsize(820, 560)
         self._style()
 
         head = tk.Frame(root, bg=BG)
@@ -69,7 +72,17 @@ class App:
         tk.Label(head, text='Everything is made from your own files and stays on your machine.', bg=BG, fg=DIM,
                  font=('Helvetica', 9)).pack(anchor='w')
 
-        form = ttk.Frame(root, style='Panel.TFrame', padding=14)
+        # the foot first: on a low screen the log gives way, never the BUILD button
+        run = tk.Frame(root, bg=BG)
+        run.pack(side='bottom', fill='x', padx=20, pady=(4, 12))
+        self.status = tk.StringVar(value='Ready.')
+        self.build_btn = ttk.Button(run, text='BUILD', style='Accent.TButton', command=self.build)
+        self.build_btn.pack(side='right')
+        tk.Label(run, textvariable=self.status, bg=BG, fg=FG, anchor='w').pack(side='left', fill='x', expand=True)
+        self.progress = ttk.Progressbar(root, mode='determinate', maximum=100, style='Accent.Horizontal.TProgressbar')
+        self.progress.pack(side='bottom', fill='x', padx=20, pady=6)
+
+        form = ttk.Frame(root, style='Panel.TFrame', padding=(14, 8))
         form.pack(fill='x', padx=20, pady=8)
         form.columnconfigure(1, weight=1)
         self.disc1 = Field(form, 0, 'Disc 1', lambda: filedialog.askopenfilename(filetypes=DISC_TYPES))
@@ -99,7 +112,11 @@ class App:
         self.emblems = Field(form, 12, 'Emblems', lambda: filedialog.askdirectory(mustexist=True),
                              'a folder with your own PNG pictures for the aces: "PIXY WING.png", "PIXY FIN.png", "PIXY NOSE.png" (optional)')
         self.elf = Field(form, 14, 'Game ELF', lambda: filedialog.askopenfilename(filetypes=ELF_TYPES),
-                         'filled in when started through ac3resub.py (or build/native/ac3native.elf)')
+                         'any ready .elf on your disk (one beside ac3resub.py is filled in); '
+                         'Download gets the newest release, or compiles it')
+        self.fetch_btn = ttk.Button(form, text='Download', command=self.fetch)
+        if launcher:
+            self.fetch_btn.grid(row=15, column=2, sticky='e')
         self.out = Field(form, 16, 'Output folder', lambda: filedialog.askdirectory(mustexist=False),
                          'Copy it to the USB stick as mass:/AC3EXT/ (about 1.4 GB plus 30 MB per language; AppenDisc: 200 and 80 to 190 MB more)')
         self.image = tk.BooleanVar(value=False)
@@ -108,22 +125,13 @@ class App:
         ttk.Label(form, text='Also writes AC3_RESUB.iso beside the output folder: burn to a DVD-R, install for OPL '
                              'on the internal HDD (hdl_dump / HDL Batch Installer), put in DVD/ for OPL on USB / SMB, '
                              'or boot in PCSX2. Needs the game ELF; about 1.5 GB more (too big for a CD).',
-                  style='Hint.TLabel', wraplength=560, justify='left').grid(row=19, column=1, sticky='w', padx=8)
+                  style='Hint.TLabel', wraplength=720, justify='left').grid(row=19, column=1, sticky='w', padx=8)
         default_elf = os.path.join(REPO, 'build', 'native', 'ac3native.elf')
         if os.path.exists(default_elf):
             self.elf.var.set(default_elf)
 
-        run = tk.Frame(root, bg=BG)
-        run.pack(fill='x', padx=20)
-        self.status = tk.StringVar(value='Ready.')
-        tk.Label(run, textvariable=self.status, bg=BG, fg=FG, anchor='w').pack(side='left', fill='x', expand=True)
-        self.build_btn = ttk.Button(run, text='BUILD', style='Accent.TButton', command=self.build)
-        self.build_btn.pack(side='right')
-        self.progress = ttk.Progressbar(root, mode='determinate', maximum=100, style='Accent.Horizontal.TProgressbar')
-        self.progress.pack(fill='x', padx=20, pady=6)
-
         logf = tk.Frame(root, bg=BG)
-        logf.pack(fill='both', expand=True, padx=20, pady=(0, 16))
+        logf.pack(fill='both', expand=True, padx=20)
         self.log = tk.Text(logf, height=11, bg=PANEL, fg=FG, insertbackground=FG, borderwidth=0, font=('Courier', 9),
                            state='disabled', wrap='word')
         scroll = ttk.Scrollbar(logf, command=self.log.yview)
@@ -132,6 +140,8 @@ class App:
         self.log.pack(fill='both', expand=True)
         self.log.tag_configure('accent', foreground=ACCENT)
         self.log.tag_configure('error', foreground='#ff5a4a')
+        root.update_idletasks()
+        root.geometry(f'{root.winfo_reqwidth()}x{min(root.winfo_reqheight(), root.winfo_screenheight() - 90)}')
         root.protocol('WM_DELETE_WINDOW', self.close)
         root.after(100, self.pump)
 
@@ -210,7 +220,7 @@ class App:
             messagebox.showwarning('Builder', 'Please choose: ' + ', '.join(missing))
             return
         if self.image.get() and not self.elf.get():
-            messagebox.showwarning('Builder', 'The disc image needs the game ELF.')
+            messagebox.showwarning('Builder', 'The disc image needs the game ELF: choose the .elf file with Browse.')
             return
         for name, f in (('Disc 1', self.disc1), ('Disc 2', self.disc2), ('Soundtrack', self.music),
                         ('AppenDisc', self.appen), ('Ace Combat 2', self.ac2),
@@ -218,14 +228,40 @@ class App:
             if f.get() and not os.path.exists(f.get()):
                 messagebox.showwarning('Builder', f'{name} not found:\n{f.get()}')
                 return
+        if self.elf.get():
+            try:
+                with open(self.elf.get(), 'rb') as f:
+                    ok = f.read(4) == b'\x7fELF'
+            except OSError:
+                ok = False
+            if not ok:
+                messagebox.showwarning('Builder', f'This is no game ELF:\n{self.elf.get()}')
+                return
+        elif not messagebox.askyesno('Builder', 'No game ELF is chosen. The folder gets the game\'s files, but not the '
+                                                'game itself: copy one into it later, as ac3ext.elf.\n\nBuild it like that?'):
+            return
+        self.start(self.command(), 'Building ...')
+
+    def fetch(self):
+        """The newest game, by way of ac3resub.py; what it says goes to the log."""
+        self.fetched = ''
+        self.start([sys.executable, '-u', self.launcher, '--newest', 'fetch'], 'Getting the game ...')
+
+    def start(self, cmd, status):
         self.build_btn.configure(state='disabled')
+        self.fetch_btn.configure(state='disabled')
         self.progress['value'] = 0
         self.log.configure(state='normal')
         self.log.delete('1.0', 'end')
         self.log.configure(state='disabled')
-        self.status.set('Building ...')
-        self.proc = subprocess.Popen(self.command(), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                     text=True, errors='replace', bufsize=1)
+        self.status.set(status)
+        try:
+            self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                         errors='replace', bufsize=1)
+        except OSError as e:
+            self.write(f'error: {e}\n', 'error')
+            self.finished(1)
+            return
         threading.Thread(target=self.reader, daemon=True).start()
 
     def reader(self):
@@ -262,6 +298,16 @@ class App:
               (r'^writing the disc image', 95, 'Writing the disc image'), (r'^done:', 100, 'Done')]
 
     def handle(self, line, end):
+        if self.fetched is not None:
+            m = re.match(r'game:\s+(.+\.elf) \(', line, re.I)
+            if m:
+                self.fetched = m.group(1)
+            m = re.match(r'download: \S+ (\d+)%', line)
+            if m:
+                self.progress['value'] = int(m.group(1))
+            if line.strip():
+                self.write(line + '\n', 'error' if line.startswith('error') else None)
+            return
         m = re.search(r'^image: (\d+)%', line)
         if m:
             self.status.set(f'Writing the disc image: {m.group(1)}%')
@@ -294,7 +340,17 @@ class App:
 
     def finished(self, code):
         self.build_btn.configure(state='normal')
+        self.fetch_btn.configure(state='normal')
         self.proc = None
+        if self.fetched is not None:
+            path, self.fetched = self.fetched, None
+            self.progress['value'] = 0
+            if code == 0 and path:
+                self.elf.var.set(path)
+                self.status.set('The game is in place.')
+            else:
+                self.status.set('No game could be fetched (see the log): choose a ready .elf with Browse.')
+            return
         if code == 0:
             self.progress['value'] = 100
             self.status.set('Done. Copy the output folder to your USB stick as mass:/AC3EXT/' +
@@ -315,9 +371,10 @@ def main():
     import argparse
     ap = argparse.ArgumentParser(description='Re-Sublimation builder window')
     ap.add_argument('--elf', help='the game ELF to fill in (ac3resub.py passes it)')
+    ap.add_argument('--launcher', help='ac3resub.py, for the Download button (it passes itself)')
     a = ap.parse_args()
     root = tk.Tk()
-    app = App(root)
+    app = App(root, a.launcher)
     if a.elf:
         app.elf.var.set(a.elf)
     root.mainloop()

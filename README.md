@@ -59,8 +59,8 @@ To make the game from your discs, all you need is Python 3.9+ (Linux, macOS or W
 python3 ac3resub.py
 ```
 
-It fetches the game (the newest release, or compiles it from source with a downloaded ps2dev
-toolchain) and opens the builder: pick your discs, translation patches and soundtrack, and get a
+It opens the builder. The game is a ready `.elf` of yours, or its Download button fetches it (the
+newest release, or compiled from source with a downloaded ps2dev toolchain): pick your discs, translation patches and soundtrack, and get a
 USB folder or a disc image (.iso) for a DVD-R, OPL or PCSX2. Details and development builds:
 [docs/BUILDING.md](docs/BUILDING.md).
 

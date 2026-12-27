@@ -540,13 +540,45 @@ def test_launcher(tmp):
     os.makedirs(pack, exist_ok=True)
     elf = os.path.join(pack, 'some.elf')
     with open(elf, 'wb') as f:
-        f.write(b'\x7fELF')
+        f.write(b'\x7fELF\x01\x01\x01' + bytes(9) + b'\x02\0\x08\0' + bytes(32))
     subprocess.run([sys.executable, os.path.join(REPO, 'tools', 'package_release.py'), elf, pack], check=True, capture_output=True)
     with zipfile.ZipFile(os.path.join(pack, 'ac3resub-complete.zip')) as z:
         z.extractall(pack)
     r = subprocess.run([sys.executable, os.path.join(pack, 'ac3resub', 'ac3resub.py'), '--offline', 'fetch'], capture_output=True, text=True,
                        env={**os.environ, 'AC3RESUB_HOME': os.path.join(tmp, 'home2')})
-    check('launcher: the complete package brings its game', r.returncode == 0 and 'came with this file' in r.stdout, r.stdout + r.stderr)
+    check('launcher: the complete package brings its game', r.returncode == 0 and 'beside this file' in r.stdout, r.stdout + r.stderr)
+    # the tools alone, no network and no compiler: the window needs no game, a
+    # given one is used, and one that is put beside the launcher is found
+    alone = os.path.join(tmp, 'alone')
+    with zipfile.ZipFile(os.path.join(pack, 'ac3resub-tools.zip')) as z:
+        z.extractall(alone)
+    code = """if 1:
+        import os, sys
+        sys.path.insert(0, sys.argv[1])
+        import ac3resub as a
+        def no(*x, **k): raise AssertionError('the network')
+        a.http = a.build_elf = no
+        def ask(*words):
+            tools, elf, what = a.get_what_there_is(a.parse(list(words)), a.State())
+            assert os.path.isfile(os.path.join(tools, 'resub_gui.py'))
+            return elf and os.path.basename(elf)
+        given = sys.argv[2]
+        assert ask() is None
+        assert ask('--elf', given) == ask('build', '1', '2', '--elf', given) == ask('image', 'x', '--elf=' + given) == 'some.elf'
+        assert ask('--offline', 'build', '1', '2') is None
+        for words in (('--offline', 'build', '1', '2', '--image', 'x'), ('--elf', given + 'x')):
+            try: ask(*words)
+            except a.Stop: pass
+            else: raise AssertionError(words)
+        data = open(given, 'rb').read()
+        for name in ('AC3ext_1_console.elf', 'AC3ext_1_pcsx2.elf', 'AC3ext_2_debug.elf'):
+            open(os.path.join(sys.argv[1], name), 'wb').write(data)
+        open(os.path.join(sys.argv[1], 'other.elf'), 'wb').write(b'not one')
+        assert ask() == ask('build', '1', '2') == 'AC3ext_1_pcsx2.elf'
+        """
+    r = subprocess.run([sys.executable, '-c', code, os.path.join(alone, 'ac3resub'), elf], capture_output=True, text=True,
+                       env={**os.environ, 'AC3RESUB_HOME': os.path.join(tmp, 'home3')})
+    check('launcher: local files are enough', r.returncode == 0, r.stdout + r.stderr)
 
 
 def synthetic_aircraft():

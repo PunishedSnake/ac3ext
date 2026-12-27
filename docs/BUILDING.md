@@ -5,7 +5,7 @@ All builds run locally. Nothing here downloads game data.
 ## The easy way: ac3resub.py (Linux, macOS, Windows)
 
 For playing, not developing: `ac3resub.py` is a single file that needs only
-Python 3.9+. It fetches everything else and opens the builder window:
+Python 3.9+. It opens the builder window and fetches what is not there:
 
 ```sh
 python3 ac3resub.py                      # the window
@@ -18,10 +18,13 @@ It keeps its own folder (Linux `~/.local/share/ac3resub`, macOS
 `~/Library/Application Support/AC3Resub`, Windows `%LOCALAPPDATA%\AC3Resub`;
 `AC3RESUB_HOME` overrides) and fills it with:
 
-- **The game and the builder tools**, unless they came with it: in the complete
-  package (`ac3resub-complete.zip`) `ac3native.elf` lies beside `ac3resub.py` and
-  is used as it is, with `ac3native-console.elf` (no log) to pick in the window
-  for a real PS2. Otherwise the newest GitHub release (betas
+- **The game and the builder tools**, unless they lie beside it: the complete
+  package (`ac3resub-complete.zip`) has `ac3native.elf`, and `ac3native-console.elf`
+  (no log) to pick in the window for a real PS2. **The window never waits for a
+  game**: any ready `.elf` on the disk can be chosen in it, one beside
+  `ac3resub.py` is filled in whatever its name is, and with the tools there
+  nothing is looked for online. Only the window's *Download* button, and
+  `build`, `image` and `fetch` without a game, get one: the newest GitHub release (betas
   included) when there is one: `ac3native.elf` and `ac3resub-tools.zip`,
   checked against the release's `SHA256SUMS`. Without a release it uses the
   source instead, in this order: `--source DIR`; the checkout the file sits
@@ -32,11 +35,13 @@ It keeps its own folder (Linux `~/.local/share/ac3resub`, macOS
   the native game does not
   need anything else. Compiling needs `make`:
   macOS `xcode-select --install`; Linux your package manager; Windows MSYS2 or
-  WSL (or use a release). `--elf FILE` skips all of it: with the tools
-  that came with the launcher (`ac3resub-tools.zip`) a ready ELF needs no
-  network and no source, and when nothing can be fetched the launcher asks
-  for a ready ELF before it asks for a source folder; `--from-source`
-  compiles even when a release exists; `--offline` uses only what was fetched.
+  WSL. A ready ELF needs none of it: `--elf FILE`, before the command or
+  after it. Where no game can be had, `build` without `--image` makes the
+  folder all the same (copy one into it as `ac3ext.elf`), and `image` takes
+  the one in its folder. `--newest` passes over the game beside the launcher;
+  `--from-source` compiles even when a release exists; `--offline` uses only
+  what was fetched. An error before the window opens is shown in a box of its
+  own, since a double click's terminal closes with the program.
 - **Python packages** for the soundtrack step: numpy and imageio-ffmpeg (an
   ffmpeg build with soxr) in a private venv per Python version. Without
   them, everything but the soundtrack step still works.
