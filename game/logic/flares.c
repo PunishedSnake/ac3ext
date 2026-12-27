@@ -68,7 +68,7 @@ void flares_reset(void)
     s_ask[0] = s_ask[1] = false;
 }
 
-u8 flares_carried(s32 type) { return type >= 0 && type < (s32)AC3_COUNT(k_carried) ? k_carried[type] : 3; }
+u8 flares_carried(s32 type) { return type >= 0 && type < (s32)AC3_COUNT(k_carried) ? (u8)(k_carried[type] + 1) : 4; }
 /* A flight begins: what the aircraft carries. */
 void flares_fit(void)
 {

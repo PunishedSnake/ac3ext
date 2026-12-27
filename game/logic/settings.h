@@ -72,7 +72,7 @@ enum SettingId {
     SET_VAPOUR,          /* 0 off, 1 on: condensation at the aircraft (vapour.c) */
     SET_ENEMIES,         /* 0 the original's, 1 they fight, by the level (dogfight.c) */
     SET_WING_PAGE,       /* 0 off, 1 on: a mission with wingmen begins with their page (wingmen.c) */
-    SET_WING_WEAPONS,    /* on no page: their special weapons, three bits each by pilot (wingmen.c) */
+    SET_WING_WEAPONS,    /* reserved for old configurations, no longer applied */
     SET_SPLIT_SCREEN,    /* (on no page yet) 1: two views, one above the other (split.c) */
     SETTING_COUNT
 };

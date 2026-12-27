@@ -133,6 +133,7 @@ static void brief(const u8 *at, u32 bytes)
 /* Every tick of the hangar: the mission comes in, and with it who flies. */
 void wing_hangar_ahead(void)
 {
+    wing_mission(mission_here());
     const s32 record = record_here();
     if (record != s_brief.record) {
         memset(&s_brief, 0, sizeof s_brief);
@@ -366,7 +367,8 @@ void wing_hangar_cards(void)
     char text[24];
     order_sign(order, X + slide);
     label(menu_word(wing_order_word(order)), X + slide);
-    snprintf(text, sizeof text, "%u", (unsigned)wing_weapon_store(what));
+    if (mate()->who == 7) snprintf(text, sizeof text, "%u", (unsigned)wing_weapon_store(what));
+    else strcpy(text, "INF");
     middle(FACE_HEAD, X + slide, W, WEAPON_Y + 111, 1, text, KIT_ORANGE);       /* (how many it has) */
     /* whose page it is, where WEAPON SELECTION stands */
     enum { WIDE = 56, TOP = 315, HIGH = 70 };

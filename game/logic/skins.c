@@ -156,7 +156,7 @@ void skin_measures(s32 id, u8 *m)
     for (u32 k = 0; k < 5; ++k) m[1 + k] = (u8)AC3_CLAMP(m[1 + k] + a->better[k], 1, 15);
     s16 km;
     memcpy(&km, m + 16, 2);
-    km = (s16)(km + km * a->better[0] / 50);
+    km = (s16)(km + km * a->better[0] * 3 / 100);
     memcpy(m + 16, &km, 2);
 }
 
@@ -188,7 +188,7 @@ static void part(u8 *record, u32 at, s32 hundredths)
     v += (s32)((float)v * (float)hundredths * 0.01f + (hundredths < 0 ? -0.5f : 0.5f));
     memcpy(record + at, &v, 4);
 }
-/* A step is some four parts in a hundred; the records (800B2DA8h) as
+/* A step is some six parts in a hundred; the records (800B2DA8h) as
  * docs/AIRCRAFT_IMPORT.md, "Their numbers", has them. */
 u32 skin_flying(u32 record, bool ahab)
 {
@@ -200,21 +200,21 @@ u32 skin_flying(u32 record, bool ahab)
     const s32 power = a->better[0], attack = a->better[1], stability = a->better[2], mobility = a->better[3], armour = a->better[4];
     static const u8 k_push[3] = { 0x48, 0x4C, 0x50 }, k_speed[4] = { 0x30, 0x34, 0x3C, 0x40 }, k_turn[4] = { 0, 4, 8, 12 };
     if (power) {
-        for (u32 k = 0; k < 3; ++k) part(to, k_push[k], k ? power : 4 * power);
-        for (u32 k = 0; k < 4; ++k) part(to, k_speed[k], 2 * power);
+        for (u32 k = 0; k < 3; ++k) part(to, k_push[k], k ? power : 6 * power);
+        for (u32 k = 0; k < 4; ++k) part(to, k_speed[k], 3 * power);
     }
-    if (stability) { part(to, 0x10, 6 * stability); part(to, 0x70, 6 * stability); }
-    if (mobility) for (u32 k = 0; k < 4; ++k) part(to, k_turn[k], 4 * mobility);
+    if (stability) { part(to, 0x10, 9 * stability); part(to, 0x70, 9 * stability); }
+    if (mobility) for (u32 k = 0; k < 4; ++k) part(to, k_turn[k], 6 * mobility);
     if (attack) {
         s32 v[2];                       /* how near a lock has to be; missiles */
         memcpy(v, to + 116, sizeof v);
-        v[0] += 10 * attack; v[1] += 6 * attack;
+        v[0] += 15 * attack; v[1] += 9 * attack;
         memcpy(to + 116, v, sizeof v);
     }
     if (armour) {                       /* what a missile takes, of a hundred */
         s16 v;
         memcpy(&v, to + 138, 2);
-        v = (s16)(v - 2 * armour);
+        v = (s16)AC3_MAX(1, v - 3 * armour);
         memcpy(to + 138, &v, 2);
     }
     return at;

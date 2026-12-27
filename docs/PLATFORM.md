@@ -896,9 +896,10 @@ enemies above. AS BRIEFED, how every mission begins, is the mission's own plan a
 original's flying. What nothing can shoot down is left alone unless the player picks it.
 The sign for an order stands on the HUD's long line for three seconds.
 
-Each has a special weapon, its aircraft's or a chosen one: TWO MISSILES (10 a mission),
-M.I.R.V. (8), HOMING LASER (8), SHORT RANGE (12, aircraft only), GROUND MISSILE (10,
-ground targets only), O.S.L. (2) and SPREAD BOMB (8). It leaves in a missile's place,
+AI wingmen have unlimited SP ammunition (INF). Reload time and target checks still apply.
+Choose TWO MISSILES, M.I.R.V., HOMING LASER, SHORT RANGE (air only), GROUND MISSILE
+(ground only), O.S.L. or SPREAD BOMB. A human second pilot still carries the displayed
+quantity. A wingman fires a special in a missile's place,
 from half as far again, and the HUD says whose it was. (Until 26 December 2026 the two
 missiles were launched without a direction and hit nothing.) In the first three minutes
 of Mission 1 with a player who only circles, they shoot down nine aircraft on ATTACK,
@@ -933,9 +934,8 @@ menu's kind that came up once the mission had begun.)
   named pilot, and the mission then takes the record from memory: its loading has nothing
   left to wait for on the disc. If it is not there in time the page waits for it, and if it cannot be read
   there is no page.
-- The orders are put on as the mission begins (`wing_begin`), and again when it is flown
-  again. The special weapon is kept in AC3EXT.CFG by pilot, the aircraft until the power is
-  off.
+- Aircraft, weapons and orders reset to mission defaults on the next sortie, including
+  a repeat of the same mission. Old `wing_weapons` config values are ignored.
 - **The aircraft** (`wing_choice`). In the story a wingman can have what the player could
   take himself on that mission, and the one he is known for whatever the mission: Dision the
   UI-4054, Keith the XFA-36A, Erich the SU-37, Rena the X-49, Fiona and Cynthia the R-103.
@@ -982,8 +982,8 @@ Combat 2: docs/AIRCRAFT_IMPORT.md.
 together, and so has every layout here.
 
 - One salvo is three pairs. How many an aircraft carries goes by its age, as in
-  Ace Combat 7: six there for the oldest and two for the newest, here five to
-  two (`k_carried`). The count stands over the MSSL panel for two seconds after
+  Ace Combat 7: six there for the oldest and two for the newest, here six to
+  three (one extra salvo per player aircraft). The count stands over the MSSL panel for two seconds after
   a salvo and while a missile is on its way.
 - They draw a missile for two seconds, within some 1,400 m. It gives its target
   up as one does at its end (the lock's count, so the warning goes too), steers

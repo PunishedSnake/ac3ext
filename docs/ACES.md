@@ -125,11 +125,11 @@ one back; a guest two to three. A step:
 
 | | |
 | --- | --- |
-| power | thrust 4 %, speeds 2 % |
-| attack | a lock from 10 units further (of some 800), 6 missiles more |
-| stability | response and damping 6 % |
-| mobility | pitch, yaw and roll 4 % |
-| armour | a missile takes 2 points less (of some 20) |
+| power | main thrust 6 %, speeds 3 % |
+| attack | a lock from 15 units further (of some 800), 9 missiles more |
+| stability | response and damping 9 % |
+| mobility | pitch, yaw and roll 6 % |
+| armour | a missile takes 3 points less (of some 20) |
 
 The paint is made from the library's model. The player's own comes in twelve pieces, for sticks, brakes and
 engines, and has the same shape: `paint_player` sends its polygons to the same texture, but for

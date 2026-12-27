@@ -15,7 +15,7 @@
  *   left   DISPERSE   each looks for a target of its own; again: only
  *                     aircraft, only what is on the ground (Zero)
  *   right  SP WEAPON  off or on, whatever the order is (on at first): each
- *                     has a special weapon, so many times a mission, and its
+ *                     has a special weapon, limited by reload time, and its
  *                     name stands on the HUD when one goes off
  *
  * AS BRIEFED, how a mission begins, is the mission's plan, to the last bit the
@@ -30,7 +30,7 @@
  *
  * What they carry and fly can be chosen, with their first order: in the hangar
  * before the mission (wing_hangar.c), and any time later behind the pause
- * menu's ORDERS. The special weapon is kept for each pilot in AC3EXT.CFG.
+ * menu's ORDERS. These selections belong to one sortie.
  *
  * The D-pad gives orders with Modern controls and while there is somebody to
  * hear them; the sign shows for three seconds what was asked for.
@@ -58,14 +58,14 @@ enum { PURSUE = 1, FORMATION = 3, CLOSE_ATTACK = 4 };
 enum { LOCK = 60, RELOAD = 210 };       /* ticks: an enemy kept in front before a missile, and between two of one wingman's */
 
 
-static u8 s_order[32], s_wait[32], s_store[32];     /* (s_store: special weapons left) */
+static u8 s_order[32], s_wait[32];
 static bool s_special;
 static s32 s_panel;                     /* ticks the orders are still shown */
 static u32 s_last;                      /* the last order for all, and */
 static bool s_was_special;              /* it was SP WEAPON, for the sign */
 static u16 s_pad;
 
-enum { FULL = 255, SAID = 80 };
+enum { SAID = 80 };
 typedef struct { u32 flight; s16 type, size; u8 model; bool kept; } Was;
 typedef struct {
     Was was[32];                        /* the slots' aircraft as the mission has them */
@@ -73,8 +73,10 @@ typedef struct {
     bool set;
     u8 who;                             /* whose special weapon went off last, and */
     s16 said;                           /* the ticks its name is shown */
-    u8 plane[8];                        /* by pilot: the aircraft chosen, 0 the mission's (from here on kept from mission to mission) */
-    u8 order[8];                        /* the orders given in the hangar: again when the mission is flown again */
+    u8 plane[8];                        /* by pilot: the aircraft chosen, 0 the mission's */
+    u8 weapon[8];
+    bool flown;
+    u8 order[8];                        /* the orders given in the hangar */
     s16 mission;                        /* that they are for */
 } Crew;
 static Crew s_crew;
@@ -104,7 +106,7 @@ void wing_reset(void)
 {
     memset(s_order, 0, sizeof s_order);
     memset(s_wait, 0, sizeof s_wait);
-    for (u32 i = 0; i < 32; ++i) s_store[i] = FULL;
+    s_crew.flown = true;
     s_special = true;
     s_was_special = false;
     memset(&s_crew, 0, offsetof(Crew, plane));
@@ -257,7 +259,7 @@ s32 wing_patience(u32 i, s32 briefed)
 /* ---- the special weapon ---- */
 
 static const char *const k_weapon[SPECIALS] = { "", "TWO MISSILES", "M.I.R.V.", "HOMING LASER", "SHORT RANGE", "GROUND MISSILE", "O.S.L.", "SPREAD BOMB" };
-/* how many a mission. (The O.S.L. never misses and leaves nothing: it is for the one that matters.) */
+/* Only the human second seat consumes a finite magazine. */
 static const u16 k_store[SPECIALS] = { 0, 10, 8, 8, 12, 10, 2, 8 };
 
 /* what a pilot has in an aircraft of that number: the choice, or the aircraft's */
@@ -268,31 +270,25 @@ static u32 fitted(s32 type)
 }
 u32 wing_weapon(u32 who, s32 type)
 {
-    const u32 what = (u32)g_setting[SET_WING_WEAPONS] >> 3 * (who & 7u) & 7u;
+    const u32 what = s_crew.weapon[who & 7u];
     return what && what < SPECIALS ? what : fitted(type);
 }
 void wing_weapon_step(u32 who, s32 type, s32 by)
 {
-    const u32 at = 3 * (who & 7u);
     u32 what = wing_weapon(who, type);
     what = by < 0 ? (what == 1 ? SPECIALS - 1u : what - 1u) : what == SPECIALS - 1u ? 1u : what + 1u;
     if (what == fitted(type)) what = 0;                 /* (as fitted, whatever it flies next) */
-    settings_set(SET_WING_WEAPONS, (int)(((u32)g_setting[SET_WING_WEAPONS] & ~(7u << at)) | what << at));
+    s_crew.weapon[who & 7u] = (u8)what;
 }
 const char *wing_weapon_word(u32 what) { return k_weapon[what < SPECIALS ? what : 0]; }
 u32 wing_weapon_store(u32 what) { return k_store[what < SPECIALS ? what : 0]; }
 
 static u32 chosen(u32 i) { return wing_weapon(pilot(i), mem_r16s(slot(i) + 72)); }
-static u32 left(u32 i)
-{
-    if (s_store[i] == FULL) s_store[i] = (u8)k_store[chosen(i)];
-    return s_store[i];
-}
 /* It has one for this target. The O.S.L. is for the mission's targets and for
  * the one the player has marked; bombs leave on a run of their own (wing_bombs). */
 static bool special_for(u32 i, u32 target)
 {
-    if (!s_special || !s_order[i] || target == NOBODY || !wingman(i) || !left(i)) return false;
+    if (!s_special || !s_order[i] || target == NOBODY || !wingman(i)) return false;
     switch (chosen(i)) {
     case SPECIAL_GROUND: return target >= 32;
     case SPECIAL_SHORT: return target < 32;
@@ -310,7 +306,6 @@ s32 wing_reach(u32 i, s32 reach)
 static void uses(u32 i, u32 target)
 {
     s_wait[i] = RELOAD;
-    --s_store[i];
     special_launch(i, target, chosen(i));
     s_crew.said = SAID;
     s_crew.who = (u8)i;
@@ -325,7 +320,7 @@ bool wing_fired(u32 i, u32 target)
     return true;
 }
 /* a target on the ground is one for its bombs (dogfight.c, bomb_run); it lets one go: true if it was ready */
-bool wing_bombs(u32 i) { return s_special && wing_ordered(i) && chosen(i) == SPECIAL_BOMB && left(i); }
+bool wing_bombs(u32 i) { return s_special && wing_ordered(i) && chosen(i) == SPECIAL_BOMB; }
 bool wing_drops(u32 i, u32 target)
 {
     enum { NEXT = 45 };
@@ -546,7 +541,6 @@ static void board(u32 i)
     mem_w32(weapons(i) + 20, flight);
     const u32 mark = mem_r32(K_MARKS + 4 * i);
     if (mark) mem_w8(mark + 3, (u32)type);              /* (its name in the HUD's box) */
-    s_store[i] = FULL;
 }
 /* what the scripts know an aircraft by: the type the mission has it in (ai.c) */
 s32 wing_type(u32 i) { return i < 32 && s_crew.was[i].kept ? s_crew.was[i].type : mem_r16s(slot(i) + 72); }
@@ -634,7 +628,6 @@ void wing_page_step(s32 *row, u32 repeat, u32 pressed)
     case ROW_SPECIAL: s_special = !s_special; break;
     case ROW_WEAPON:
         wing_weapon_step(pilot(r.i), mem_r16s(slot(r.i) + 72), by);
-        s_store[r.i] = FULL;
         break;
     default:
         s_crew.plane[pilot(r.i) & 7u] = (u8)wing_choice(pilot(r.i), own_type(r.i), s_crew.flies[r.i], by, here);
@@ -678,7 +671,10 @@ void wing_plane_set(u32 who, u32 type) { s_crew.plane[who & 7u] = (u8)type; }
 /* The hangar is about this mission. Orders given for another one are gone. */
 void wing_mission(s32 mission)
 {
-    if (s_crew.mission == mission) return;
+    if (s_crew.mission == mission && !s_crew.flown) return;
+    s_crew.flown = false;
+    memset(s_crew.plane, 0, sizeof s_crew.plane);
+    memset(s_crew.weapon, 0, sizeof s_crew.weapon);
     s_crew.mission = (s16)mission;
     memset(s_crew.order, 0, sizeof s_crew.order);
 }
