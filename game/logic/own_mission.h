@@ -78,7 +78,7 @@ void own_unit_hide(u32 i);
 u32  own_unit_slot(u32 i);          /* 0: it has none */
 void own_mission_forget(void);      /* the map is another one */
 /* What there is to say about the task: a line for the HUD, and how it stands */
-enum { TASK_ON, TASK_WON, TASK_LOST };
+enum { TASK_ON, TASK_WON, TASK_LOST, TASK_ERROR };
 void own_task_draw(void);            /* the task's line in the HUD */
 
 #endif

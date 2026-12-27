@@ -44,7 +44,7 @@ enum { SPARED = 3 * TICKS, FALL_COSTS = 100, SHOWN = 12 * TICKS };
 Versus g_versus = { .mode = VERSUS_DUEL, .minutes = 5, .to = 5, .skill = 1, .set = -1, .plane = { 16, 17 } };
 
 static struct {
-    bool on, begun;
+    bool on, begun, failed;
     u32 ticks, over;                    /* ticks since it was decided */
     u8  count[2], falls[2], spared[2], said, ground;       /* said: ticks a word about the last fall is shown */
     s32 points[2];
@@ -222,9 +222,16 @@ static s32 whole(void)                  /* hit points, as the first player's */
 {
     return mem_r32s(mem_r32(G_SCENE) + 916) >= 2 ? 30 : mem_r32s(player_def((s32)ahab_type()) + 132);
 }
+static bool deploy(u32 i, bool active)
+{
+    if (own_unit_show(i, active)) return true;
+    s_match.failed = true;
+    s_match.over = 1;
+    return false;
+}
 static void ahab_up(void)
 {
-    own_unit_show(AHAB, true);
+    if (!deploy(AHAB, true)) return;
     wing_order(AHAB + 2, WING_ATTACK);
     mem_w16(slot(AHAB + 2) + E_HP, (u32)whole());
     s_match.again = 0;
@@ -234,8 +241,11 @@ void versus_begin(void)
     if (!versus_on()) return;
     s_match.begun = true;
     /* every model there will be, now: nothing is read from the disc in the fight */
-    for (u32 i = 0; i < OWN_AIR; ++i) if (i != AHAB && g_own_mission.unit[i].kind != 255) { own_unit_show(i, false); own_unit_hide(i); }
-    for (u32 i = OWN_AIR; i < OWN_UNITS; ++i) if (g_own_mission.unit[i].kind != 255) own_unit_show(i, true);
+    for (u32 i = 0; i < OWN_AIR; ++i) if (i != AHAB && g_own_mission.unit[i].kind != 255) {
+        if (!deploy(i, false)) return;
+        own_unit_hide(i);
+    }
+    for (u32 i = OWN_AIR; i < OWN_UNITS; ++i) if (g_own_mission.unit[i].kind != 255 && !deploy(i, true)) return;
     ahab_up();
 }
 
@@ -306,8 +316,7 @@ static void hunt(void)
         if (s_match.ticks % 45) return;
         put(&g_own_mission.unit[next], rnd(256), SPREAD, height());
     }
-    s_match.came |= 1u << next;
-    own_unit_show((u32)next, true);
+    if (deploy((u32)next, true)) s_match.came |= 1u << next;
 }
 void versus_tick(void)
 {
@@ -328,8 +337,10 @@ void versus_tick(void)
         OwnUnit *const u = &g_own_mission.unit[AHAB];
         place_again(1, u);
         ahab_up();
+        if (s_match.failed) return;
     }
     if (v->mode == VERSUS_HUNT) hunt();
+    if (s_match.failed) return;
     const bool late = v->minutes && s_match.ticks >= v->minutes * 60u * TICKS;
     if (late || (v->mode == VERSUS_HUNT ? !s_match.left && s_match.ticks > SOON : s_match.count[0] >= v->to || s_match.count[1] >= v->to)) {
         s_match.over = 1;
@@ -357,6 +368,7 @@ void versus_draw(void)
     const bool points = g_versus.mode == VERSUS_HUNT && g_versus.points;
     char text[64];
     if (s_match.over) {
+        if (s_match.failed) { line("UNIT LOAD FAILED", 40, rgb); return; }
         const s32 who = ahead();
         if (who < 0) snprintf(text, sizeof text, "%s", menu_hud_word("A DRAW"));
         else snprintf(text, sizeof text, "%s %s", duo_name((u32)who), menu_hud_word("WINS"));

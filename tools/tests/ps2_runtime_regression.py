@@ -2235,6 +2235,69 @@ int main(void){
     assert(disc_fetch_bytes("",1,8,data)==-1 && !fetch.file);
 }
 """)
+        src = source("game/logic/own_mission.c")
+        vs = source("game/logic/versus.c")
+        run(cc, tmp, "failed_unit", include + r"""
+#include <stdio.h>
+#include <string.h>
+#include "logic/own_mission.h"
+OwnMission g_own_mission;
+static int success,shows,orders;
+#define rt_log(...) ((void)0)
+#define wing_order(...) (++orders)
+#define mem_w16(...) ((void)0)
+#define own_unit_hide(...) ((void)0)
+bool own_unit_show(u32 i,bool a){++shows; return success;}
+#define slot(i) (i)
+#define mem_r32(i) (success?0x4000u:0u)
+#define mem_r16s(i) 20
+#define mem_w32(...) ((void)0)
+#define mem_r32s(i) 0
+#define own_mission_on() 1
+#define versus_on() in_versus
+static int in_versus;
+#define versus_tick() ((void)0)
+#define builder_task_over() 0
+#define put(...) ((void)0)
+"""
+    + region(src,"static u32 slot_of(u32 i) {","}")+'}\n'
+    + region(src,"static struct { u32 ticks, wave, over;","s32 own_start_up(")
+    + region(src,"static void wake(","void own_mission_wait(")
+    + region(src,"void own_mission_tick(","static u32 task_says(")
+    + region(vs,"enum { ENEMIES =","enum { SPARED")
+    + region(vs,"static struct {\n    bool on, begun, failed;","static bool s_waits;")
+    + region(vs,"static bool alive(","static s32 whole(")
+    + region(vs,"static bool deploy(", "/* where he comes back")
+    + region(vs,"static void hunt(","void versus_tick(")
+    + r"""
+int main(void){
+    memset(g_own_mission.unit,255,sizeof(g_own_mission.unit));
+    for (success=0;success<2;success++) {
+        in_versus=0;
+        for(int defend=0;defend<2;defend++) for(int wave=0;wave<2;wave++){
+            memset(&s_task,0,sizeof s_task);
+            g_own_mission.unit[0]=(OwnUnit){.kind=0,.wave=wave,.side=defend?SIDE_ALLY:SIDE_ENEMY,.flags=UNIT_TARGET};
+            g_own_mission.goal.kind=defend?GOAL_DEFEND:GOAL_TARGETS;
+            wake(0);
+            for(int k=0;k<61;k++) own_mission_tick();
+            assert(s_task.state==(success?TASK_ON:TASK_ERROR));
+        }
+        in_versus=1;
+        g_own_mission.unit[0].side=SIDE_ENEMY;
+        memset(&s_match,0,sizeof s_match);
+        hunt();
+        assert(s_match.left==1 && s_match.came==(unsigned)success && s_match.failed==!success);
+        memset(&s_match,0,sizeof s_match);
+        shows=orders=0;
+        versus_begin();
+        assert(s_match.failed==!success && orders==success && shows==1+success);
+        memset(&s_match,0,sizeof s_match);
+        s_match.again=99; orders=0;
+        ahab_up();
+        assert(s_match.failed==!success && orders==success && s_match.again==(success?0:99));
+    }
+}
+""", ["-I"+str(ROOT/"game"), "-I"+str(ROOT/"game/include")])
         run(cc, tmp, "flush_retry", include + r"""
 typedef uint8_t u8; typedef uint32_t u32;
 #define CARD_IMAGE_SIZE 2

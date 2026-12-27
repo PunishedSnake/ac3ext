@@ -573,7 +573,13 @@ void own_mission_place(void)
 
 static void wake(u32 wave)
 {
-    for (u32 i = 0; i < OWN_UNITS; ++i) if (there(i) && g_own_mission.unit[i].wave == wave) own_unit_show(i, true);
+    for (u32 i = 0; i < OWN_UNITS; ++i) if (there(i) && g_own_mission.unit[i].wave == wave) {
+        if (own_unit_show(i, true)) continue;
+        rt_log("mission unit %u unavailable in wave %u\n", (unsigned)i, (unsigned)wave);
+        s_task.state = TASK_ERROR;
+        s_task.over = 1;
+        return;
+    }
 }
 
 void own_mission_wait(void) { memset(&s_task, 0, sizeof s_task); s_task.waits = true; }
@@ -602,7 +608,7 @@ void own_mission_tick(void)
     if (s_task.ticks % 30 == 0 && s_task.wave < WAVES - 1 && !count(SIDE_ENEMY, false, false, true)) {
         u32 next = 0;
         for (u32 i = 0; i < OWN_UNITS; ++i) if (there(i) && g_own_mission.unit[i].wave > s_task.wave && (!next || g_own_mission.unit[i].wave < next)) next = g_own_mission.unit[i].wave;
-        if (next) { s_task.wave = next; wake(next); }
+        if (next) { s_task.wave = next; wake(next); if (s_task.over) return; }
     }
     if (g->kind == GOAL_FREE) return;
     const u32 limit = g->minutes * 60u * 30u;
@@ -630,7 +636,9 @@ static u32 task_says(char *line, u32 size)
 {
     const OwnGoal *const g = &g_own_mission.goal;
     line[0] = 0;
-    if (!own_mission_on() || g->kind == GOAL_FREE || s_task.waits) return TASK_ON;
+    if (!own_mission_on() || s_task.waits) return TASK_ON;
+    if (s_task.state == TASK_ERROR) { snprintf(line, size, "UNIT LOAD FAILED"); return TASK_ERROR; }
+    if (g->kind == GOAL_FREE) return TASK_ON;
     if (s_task.state) { snprintf(line, size, "%s", menu_hud_word(s_task.state == TASK_WON ? "MISSION ACCOMPLISHED" : "MISSION FAILED")); return s_task.state; }
     u32 n = 0;
     if (g->kind == GOAL_ALL || g->kind == GOAL_SURVIVE) n = (u32)snprintf(line, size, "%s %u", menu_hud_word("ENEMIES"), (unsigned)count(SIDE_ENEMY, false, true, true));
