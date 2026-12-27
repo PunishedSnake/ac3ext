@@ -3,7 +3,7 @@ from pathlib import Path
 import re
 import unittest
 
-from render_routes import windows
+from render_routes import terrain_windows, windows
 
 
 def heartbeat(field, count):
@@ -21,6 +21,16 @@ def heartbeat(field, count):
 
 
 class Routes(unittest.TestCase):
+    def test_terrain_window(self):
+        lines = ["renderer mission id 6", "field 4200, phase 80033EF0",
+                 "land last tick 936 camera -128750 -821 -67023 forward Q12 -7 -4 4095",
+                 "land patches 22321 quads 239287 back faces left out 245761 budget cells 1521 fallbacks 8226 passes redone 0; far land 1056 us a frame (300 frames)",
+                 "pack reads/seeks 0/0"]
+        row, = terrain_windows(lines + lines[:-1])
+        self.assertEqual((row["mission"], row["dx"], row["budget"], row["fallbacks"]), (6,-7,1521,8226))
+        self.assertNotIn("tiles_lost_total", row)
+        self.assertEqual(list(terrain_windows(lines[:3]+["==== AC3ext boot ===="]+lines[3:])), [])
+
     def test_partial_and_wrap(self):
         rows = list(windows([*heartbeat(1200, 0xfffffffe), *heartbeat(1800, 3),
                              *heartbeat(3000, 20), *list(heartbeat(3600, 25))[:-1]]))

@@ -28,6 +28,49 @@ for _, _, names in OPTIONAL:
     COLUMNS.extend(names.split())
 
 
+# Separate from the D-K schema. Older canyon logs predate the upload and
+# draw-list counters. Never manufacture zeroes for those measurements.
+LAND = (
+    (r"land last tick (\d+) camera (-?\d+) (-?\d+) (-?\d+) forward Q12 (-?\d+) (-?\d+) (-?\d+)",
+     "tick x y z dx dy dz"),
+    (r"land patches (\d+) quads (\d+) back faces left out (\d+) budget cells (\d+) fallbacks (\d+) passes redone (\d+); far land (\d+) us a frame \((\d+) frames\)",
+     "patches quads culled budget fallbacks restarts far_us calls"),
+    (r"terrain mips asked (\d+), built new/page or palette changed/evicted (\d+)/(\d+)/(\d+).*drawn without levels (\d+)",
+     "asks new changed evicted no_levels"),
+    (r"land cumulative patches \d+ coarse fallbacks \d+ capacity exits (\d+)", "capacity_total"),
+    (r"land banks: view baked in ticks (\d+); cumulative limit cuts (\d+) cells past it (\d+) tiles out of view (\d+) unseen faces (\d+) cells without faces (\d+)",
+     "bake_ticks cuts_total limited_total outside_total unseen_total no_faces_total"),
+    (r"near cumulative .*?tiles lost (\d+)", "tiles_lost_total"),
+    (r"draw list cumulative .*? lost (\d+) raw links .*?records lost (\d+)", "items_lost_total records_lost_total"),
+)
+LAND_COLUMNS = ["mission", "field", "phase", *(key for _, keys in LAND for key in keys.split())]
+
+
+def terrain_windows(lines):
+    """Last camera and window totals, bounded by one complete heartbeat."""
+    mission = row = None
+    for line in lines:
+        if "==== AC3ext boot ====" in line:
+            mission = row = None
+        match = re.search(r"renderer mission id (-?\d+)", line)
+        if match:
+            mission = int(match[1])
+            row = None
+        field = FIELD.search(line)
+        if field:
+            row = dict(mission=mission, field=int(field[1]), phase=field[2])
+        if row is None:
+            continue
+        for pattern, keys in LAND:
+            match = re.search(pattern, line)
+            if match:
+                row.update(zip(keys.split(), map(int, match.groups())))
+        if "pack reads/seeks " in line:
+            if row.get("calls") and "tick" in row:
+                yield row
+            row = None
+
+
 def windows(lines):
     last = None
     row = None
@@ -78,11 +121,12 @@ def windows(lines):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("log", type=Path)
+    parser.add_argument("--terrain", action="store_true", help="camera, banks, fallbacks and mip activity per window")
     args = parser.parse_args()
     with args.log.open(errors="replace") as stream:
-        rows = list(windows(stream))
+        rows = list(terrain_windows(stream) if args.terrain else windows(stream))
     if not rows:
-        sys.exit("No complete D-K renderer heartbeat in log")
-    out = csv.DictWriter(sys.stdout, COLUMNS)
+        sys.exit("No matching complete renderer heartbeat in log")
+    out = csv.DictWriter(sys.stdout, LAND_COLUMNS if args.terrain else COLUMNS)
     out.writeheader()
     out.writerows(rows)
