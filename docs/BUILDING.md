@@ -40,7 +40,7 @@ It keeps its own folder (Linux `~/.local/share/ac3resub`, macOS
   folder all the same (copy one into it as `ac3ext.elf`), and `image` takes
   the one in its folder. `--newest` passes over the game beside the launcher;
   `--from-source` compiles even when a release exists; `--offline` uses only
-  what was fetched. An error before the window opens is shown in a box of its
+  what was fetched. After a double click, an error before the window opens is shown in a box of its
   own, since a double click's terminal closes with the program.
 - **Python packages** for the soundtrack step: numpy and imageio-ffmpeg (an
   ffmpeg build with soxr) in a private venv per Python version. Without

@@ -718,7 +718,7 @@ def show(text):
 
 
 def run():
-    window = not any(c in sys.argv[1:] for c in ('build', 'image', 'fetch', 'status', '--help', '-h'))
+    clicked = not sys.argv[1:]          # (whoever gives options has a terminal to read)
     try:
         return main()
     except KeyboardInterrupt:
@@ -734,7 +734,7 @@ def run():
             text += f'\n\n{f.name} has the details.'
         except OSError:
             pass
-    if window:
+    if clicked:
         show(text)
     return 1
 
