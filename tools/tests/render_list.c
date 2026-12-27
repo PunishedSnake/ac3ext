@@ -310,6 +310,7 @@ static void states(void)
         }
         gpu_draw_now(start);
         assert(gr_pos() == start && s_texpage == (w[0] & 0x3fff) && s_rs.flip_x == (int)((w[0] >> 12) & 1));
+        assert(s_rs.tp_depth == (int)((w[0] >> 7) & 3));
         assert(s_rs.tw_off_y == (int)((w[1] >> 15) & 31));
         assert(s_rs.clip_x0 == (int)(w[2] & 1023) && s_rs.clip_y1 == (int)((w[3] >> 10) & 511));
         assert(s_rs.off_x == (int)((w[4] + 1024) & 2047) - 1024 && s_rs.off_y == (int)(((w[4] >> 11) + 1024) & 2047) - 1024);
@@ -421,6 +422,12 @@ int main(void)
     orders();
     limits();
     states();
+    gpu_set_texpage(&s_rs, UNIT_PAGE | 7);
+    assert(s_rs.tp_depth == UNIT_DEPTH && s_rs.semi_mode == 0);
+    const u32 run = gr_pos();
+    dr_additive();
+    gpu_draw_now(run);
+    assert(s_rs.tp_depth == 0 && s_rs.semi_mode == 1);
     outside();
     images();
     letterbox();

@@ -233,6 +233,7 @@ u32 light_glow(u32 light, u32 work)
     mem_w32(work + wColour, colour);
     const s32 size = mem_r16s(work + wRadius);
     const u32 run = gr_pos(), xy = mem_r32(work + wScreen);
+    dr_additive();
     if (size < 2) {
         dr_rect(colour | 0x6A000000u, xy, 0);
         link_run(entry, run);
@@ -301,6 +302,7 @@ u32 light_ring(u32 light, u32 work)
     /* the piece of the band between two spokes */
     void piece(Corner from_inner, Corner from_outer, u32 mask) {
         const u32 run = gr_pos(), rim = mem_r32(work + wColour);
+        dr_additive();
         dr_state(0xE6000001u);
         GsPoly *q = dr_poly(0x3A000000u);
         dr_rgb4(q, rim, 0, rim);
@@ -564,6 +566,7 @@ u32 sun_flare(u32 rec, s32 kind, s32 floor)
             const s32 v = (mem_r32s(w + 0xC) - 0x800) * 80;
             const u32 level = ((u32)((v < 0 ? v + 0x7FF : v) >> 11));
             const u32 run = gr_pos();
+            dr_additive();
             dr_rect(grey(level) | 0x62000000u, 0xFF88FF60u, 0x00F00140u);
             link_run(mem_r32(K_OT), run);
         } else {
