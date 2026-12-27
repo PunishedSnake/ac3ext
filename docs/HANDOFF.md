@@ -1,5 +1,15 @@
 # Handoff: taking over AC3ext development
 
+## Audit follow-up, 27 December 2026
+
+[Open findings at 2517e5f](AUDIT_2517e5f.md) include reproduction steps, source locations and regression checks.
+Start with failed settings writes, recovery of maps and photos, pending card flushes and short reads.
+Then handle failed spawns in both Mission Builder and Versus. No fixes landed with this review.
+
+For new comparisons use the [current masks](RENDER_CONTRACT.md#testing) and [harness instructions](../tools/tests/harness/RENDER_AB.md).
+Earlier handoffs record the switches, defaults and results of their own builds. Recovery 64 no longer selects a path.
+The city and canyon measurements below remain historical. Check the bends in Ghosts of the Past as well as the opening.
+
 ## Two players, Versus, aces, the languages in a DVD (Claude Opus 5.6, 26 Dec 2026, late)
 
 - **2P** at the title (`duo.c`), **Ahab** in every mission (`extra_units.c`, `seat.c`), **Versus**

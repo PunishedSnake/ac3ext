@@ -1,5 +1,7 @@
 # Code audit, 26 December 2026
 
+> **Historical review.** For the 27 December follow-up, see [open findings at 2517e5f](AUDIT_2517e5f.md). The revision and fixes below refer to the earlier review.
+
 The whole program at `8f80a7f`: 97,000 lines of the game and its platform, 15,000 of
 the renderer, 21,000 of tools and tests. What was found, how it was made sure of,
 and what became of it.

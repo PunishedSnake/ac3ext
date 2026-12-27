@@ -383,11 +383,24 @@ same files; type sizes are asserted where host and EE could differ.
 
 ## Testing
 
-`AC3EXT.CFG` accepts a decimal `render_batch` mask from 0 to 127. Use 0
-for reference policies and 127 for all seven optimizations. See
-[HANDOFF.md](HANDOFF.md) for bit values. Keep `smooth_sky=0` for exact
-comparisons. The [comparison harness](../tools/tests/harness/RENDER_AB.md)
-accepts `--batch 0 127` with the same scripted ELF on both sides.
+Three independent masks live in `AC3EXT.CFG`. The numbers below are decimal.
+The [settings table](../game/logic/settings.c#L93) defines the limits and
+[platform settings](../game/platform/ps2/settings_store.c#L97) applies the masks.
+
+| Key | Default | Accepted values | Active controls |
+| --- | ---: | --- | --- |
+| `render_batch` | 127 | 0–127 | 1 detail context, 2 wide and local VU grouping, 4 wider near search, 8 wider detail search, 16 neutral detail, 32 material deltas |
+| `native_batch` | 31 | 0–16777215 | 1 mip lanes, 2 topology and bounds, 4 compact spans, 16 load preparation. See the table below for comparison bits. |
+| `render_recovery` | 0 | 0–127 | 1 and 2 terrain, 4 texture policy, 8 remap, 16 extra probes, 32 sky weighting with `smooth_sky=1` |
+
+`render_batch=63` and `127` activate the same six controls. For a reference
+comparison use `--batch 0 127` and `smooth_sky=0`. Bit 64 is unused in both
+`render_batch` and `render_recovery`. It remains meaningful in `native_batch`.
+A settings echo confirms parsing only. Check path activity separately.
+
+The [comparison harness](../tools/tests/harness/RENDER_AB.md) accepts
+`--native` only through 32767. For higher values use explicit configurations
+with a scripted build. See [the audit](AUDIT_2517e5f.md) for coverage limits.
 
 - `tools/tests/harness/render_ab.py BASE CAND OUT` (both TEST_SCRIPT builds)
   with VIEW DISTANCE extended and `--distance normal`; exact match expected.
@@ -399,9 +412,9 @@ accepts `--batch 0 127` with the same scripted ELF on both sides.
 
 ## Native batch
 
-AC3EXT.CFG uses a separate decimal native_batch mask (0..16777215). Values
-from 32 up each bring an older rule back for comparisons, so the default
-and the values in use (28, 31) carry the corrections:
+The following comparison bits restore older behaviour or select a diagnostic
+path. Entries marked free have no current effect. The default 31 includes the
+retired bit 8. In particular, 28 omits both mip lanes and topology.
 
 | Value | Brings back | Now | Files |
 |---|---|---|---|
@@ -588,7 +601,9 @@ table in each; then the opaque ones by table; then the tiles without one.
 The second view's tiles follow the first's. Nothing crosses an entry, so
 the palette copies keep their place.
 
-## Recovery comparisons against 504c686
+## Recovery comparisons
+
+The original comparisons used 504c686. Use the current mask table above for new runs.
 
 `render_recovery` defaults to 0 and is independent of `native_batch`.
 For topology with the current land rules, bit 1 preserves supported low

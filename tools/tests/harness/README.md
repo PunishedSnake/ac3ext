@@ -1,5 +1,12 @@
 # Test harness
 
+**Before capturing**, use a disposable copy for `AC3_GAME` and a fresh output
+path. `gold.sh` deletes its output directory. Direct `golden_frames.py run`
+clears prior dumps in the game directory and removes `GOLDTEST.ELF` on exit.
+For exact comparisons use [render_ab.py](RENDER_AB.md) without `--pictures`.
+The [27 December audit](../../../docs/AUDIT_2517e5f.md#test-reliability)
+documents two failing path-counter tests and the limits of standalone comparisons.
+
 Scripted PCSX2 runs of the native build, as used for every change since
 December 2026. Needs the ps2dev toolchain, a PCSX2 2.x AppImage (extracted),
 and a game folder made by `tools/resub_build.py` from your own discs; set the
@@ -32,10 +39,10 @@ paths in the environment (see `env.sh`). Nothing here contains game data.
   where a mission starts the player (a tile is 2048, the map's centre 0,
   y down: `-8192 -4000 45056` is Mission 1's southern valleys at ~1,900
   ft), so a scripted route reaches any part of a map. Take it out after.
-- `user.cfg`: the settings every run starts from (view distance off).
+- `user.cfg` supplies overrides (view distance off for `gold.sh`). Other settings may persist from the copied game configuration. `render_ab.py` sets the distance per scene.
 
-The legacy check (the old paths, every enhancement that has a legacy path
-turned off):
+A control with normal distance, Pages and selected enhancements off (use
+a fresh output path and check the remaining settings in `AC3EXT.CFG`):
 
     ./gold.sh /tmp/gt OUT --set texcache=0 --set terrain_variety=0 \
         --set mipmaps=0 --set far_detail=0
@@ -75,7 +82,13 @@ and resident hints. With native masks 31 the budget is already on. Test
 `--cache 1 1 --native 31 31 --mips 1 1 --recovery 0 4` for resident hints
 on the same flight. Select an enhanced scene. The legacy control always
 uses Pages without levels. The log must confirm the cache on each side.
-For live palette traffic, compare recovery 0 and 64 with native_batch=30.
-Check inline_single against the change in buf_upload. The first is a
-subset of inline_upload. The image counts are separate platform calls.
-Missing counters from older builds remain blank.
+
+For palette traffic, record upload counts on the same route. Recovery bit 64
+has no consumer at 2517e5f. For the fog palette reuse comparison use
+`native_batch=31` and `262175` (31 plus 262144) in two `gold.sh` runs.
+Verify that the route used fog palettes before interpreting differences.
+A missing counter is unknown, even when no error was reported.
+
+For Ghosts of the Past, capture the bends as well as `--scene start`.
+The opening alone cannot establish water stability. Record consecutive
+fields, camera and active settings for each problem section.

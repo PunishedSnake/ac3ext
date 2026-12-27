@@ -6,7 +6,7 @@ the version-controlled copy. Tick items here as they land.
 (26 December 2026: 1.0 is near. What is not ticked is open, or was answered in another way; how it works is
 in [ENGINE.md](ENGINE.md).)
 
-Test targets: **PCSX2 and real hardware** (Japanese console). The original game runs at **30 FPS**: the baseline is a locked 30, and 60 FPS is a stretch goal.
+Test targets: **PCSX2 and real hardware** (Japanese console). Gameplay runs at **30 Hz**. The baseline target is a locked 30 FPS. The optional 60 FPS setting adds intermediate pictures when time permits. Hardware timing remains to be verified.
 
 ## Milestones
 
@@ -24,8 +24,8 @@ Test targets: **PCSX2 and real hardware** (Japanese console). The original game 
 - [x] Memory: PS1 2 MB RAM as an EE array, inline fast path for loads and stores
 - [x] CPU glue: dispatcher, syscalls, interrupts, VSync, timers
 - [x] GTE on VU0 (macro mode)
-- [x] GPU → GS: PS1 draw commands as GS primitives over GIF/VIF1 DMA
-- [x] VRAM and textures: mirror PS1 VRAM; PSMT4/PSMT8 uploads; keep the GS texture cache in sync
+- [x] GPU → GS via typed drawing records, draw tables and GIF/VIF1 DMA. See [the rendering contract](RENDER_CONTRACT.md).
+- [x] VRAM and textures use [GS-backed image storage](VRAM_FREE.md) and a synchronized texture cache. A full EE mirror is no longer required.
 - [x] Audio: SPU → SPU2 on the IOP, streamed XA
 - [x] CD layer: ACE.BPB / ACE.SPB from DVD, HDD or USB
 - [x] FMV: decoder for Namco's 320×176 container
@@ -48,7 +48,7 @@ Test targets: **PCSX2 and real hardware** (Japanese console). The original game 
 - [ ] Controls: remapping, deadzone fix, rumble tuning
 - [x] Load times: active mission data held in RAM
 - [x] Draw distance and fog
-- [x] 60 FPS (stretch)
+- [x] 60 FPS interpolation option in flight (stretch target)
 
 ## Tier 3: content and packaging
 

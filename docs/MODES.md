@@ -48,16 +48,11 @@ its enemies.
 
 ## Two players (split-screen)
 
-30 pictures a second, two players, one above the other (the shape the HUD's
-parts can live with; 16:9 side by side as a second choice).
-
-**Why it can be fast enough.** At 60 the console already draws the world twice
-in the time of one tick of the game: once at the tick, once half-way to the
-next (`smooth.c`). Split-screen draws it twice as well, for two cameras. At 30
-the second picture is the second player's. Each has half the pixels, which also
-halves what EDGE SMOOTHING costs. What is new is the work that depends on the
-camera and is done once a tick today: which tiles are near (`terrain_outline`),
-the far land's rings, the sort of the effects.
+Split-screen targets 30 pictures per second with one player above the other.
+`split_begin` draws the lower view first, then prepares the upper view for
+the normal flight draw. Both views use the same picture buffer. Each camera
+needs its own visibility and draw work. The two views take the place of
+single-player interpolation. Side-by-side layout is a proposal.
 
 **How one gets there** (`duo.c`). The title's page of files has one more key in the place N, S
 and J share: **2P**. Its page asks which mode, as the page of levels asks for one, with that
@@ -69,22 +64,23 @@ page's own parts:
 - **VERSUS**: the Mission Simulator, on the page VERSUS (below).
 
 **Nemo and Ahab.** The first player is Nemo and the second Ahab, wherever a name
-stands: by the marks, on the hangar's page, in the results. Ahab is one more aircraft in
-every mission (`extra_units.c`), beside the wingmen it has. So he is there from the first
-mission on, wherever nobody flies with Nemo in the original. The hangar's page of wingmen
-has him first, as PLAYER 2, with any of the 36 aircraft, a colour and a special weapon.
-Mission 42 (Zero Gravity) has no place for him: Nemo flies it alone, over the whole
-picture.
+stands: by the marks, on the hangar's page, in the results. In two-player story mode, `extra_units.c` adds Ahab when the unit
+library is available and the mission has a spare slot. It skips mission 42
+(Zero Gravity), Free Flight and custom maps outside the story mission path.
+The wingmen page lists PLAYER 2 first with aircraft, colour and weapon choices.
 
-- The second pad has him from the moment he is there. **SELECT and START** together
-  give him to the AI and take him back; START alone is the pause, on either pad.
-- Without a second pad the AI flies him and the picture is one.
-- Shot down, he is back ten seconds later behind Nemo. Nemo's end is the mission's
-  end, as ever. Choices of the story are the first player's.
-- Enemies shoot at him as at a wingman; he takes the damage a player takes.
+- With a connected second pad, the game takes an eligible seat automatically
+  during unpaused flight. For Ahab it waits for movement. **SELECT + START**
+  hands control to the AI or allows takeover again. START alone requests pause.
+- If the second pad is absent at the start, the AI can fly the second aircraft.
+  The picture can still split. `split_begin` checks the flight phase, an
+  eligible seat and `smooth_keep()`. A mid-flight disconnect is a separate
+  [open issue](AUDIT_2517e5f.md).
+- In story mode Ahab returns behind Nemo after a shootdown. Nemo's loss ends
+  the mission. Player one makes the story choices.
 
-`split_screen=1` in AC3EXT.CFG still shows two views in a game for one, the second a
-wingman's, whom START on the second pad takes over. It is there for tests.
+`split_screen=1` also enables this path outside the 2P menu. If there is no
+designated Ahab slot, `seat_slot` looks for an eligible wingman.
 
 **The picture** (`split.c`). The passes that draw a flight run twice a tick, for
 two cameras and half of the lines each.
@@ -105,10 +101,9 @@ two cameras and half of the lines each.
 
 Cost in PCSX2, Mission 1 over the city, for a tick of two fields (33.4 ms): two
 views 14 to 16 ms to build and 13 to 18 ms to send, one view at 60 pictures a
-second 14 and 17 to 21. The second player's HUD and turns add 1 to 1.5 ms. **Two
-views at 30 cost what one costs at 60**: a console that holds 60 should hold them,
-and where 60 loses a field now and then (the densest part of the city, 35 to 37 ms
-a tick) they do too. Sent at once after each other, without waiting for the field,
+second 14 and 17 to 21. The second player's HUD and turns add 1 to 1.5 ms. These emulator measurements put two views at 30 close to one at 60.
+The densest city section reached 35 to 37 ms a tick. Real console timing
+still needs verification. Sent at once after each other, without waiting for the field,
 they took 34 to 42 ms.
 
 **The second player** (`seat.c`). The game was laid out for two (slots 0 and 1
@@ -151,7 +146,7 @@ itself and which FREE FLIGHT has beside it whenever two play.
 | ONE ON ONE | first to 1, 3, 5 or 10 kills, or whoever has more when the time is up |
 | MOST KILLS | 28 enemies between the two, against the clock (3 to 15 minutes): who shot down more, or who has more points |
 | PLACE | every open map of the game. Not Bug Hunt, Zero Gravity, the tunnels of Geofront or the net |
-| Aircraft | any of the 36 for each |
+| Aircraft | The Free Flight selection, including unlocked ace variants. Ahab also needs a matching unit library entry. |
 
 - A match is a **mission of one's own that nobody built** (`own_mission.c`): the map is the
   game's, the units are dealt as the flight begins (`versus_deal`). Another deal every
@@ -162,12 +157,13 @@ itself and which FREE FLIGHT has beside it whenever two play.
   at once; the next comes when one goes down.
 - **Points** (off or on): an aircraft 100 to 300 by its kind, what stands or floats 40 to
   240 (`worth`). Being shot down costs 100.
-- **Whoever goes down is back at once**, elsewhere, whole, and for three seconds nothing
-  can hurt him.
+- A human pilot respawns immediately with three seconds of protection.
+  AI-controlled Ahab instead waits about three seconds before returning
+  through `ahab_up` (`versus.c`).
 - **Sides**: in a duel each is the other's enemy. Ahab is one by his record; in his turn
   the two exchange sides (`versus_sides`), so that his sight, radar and seeker treat Nemo
   as Nemo's treat him.
-- Without a second pad the AI is Ahab, in both modes.
+- Starting without a second pad gives the AI control of Ahab in both modes.
 
 **Next**: a song and a handicap on the page; more than one round; two players on maps built
 in the Mission Builder.

@@ -13,7 +13,8 @@ How it works, and what still has the PS1's shape: **[docs/ENGINE.md](docs/ENGINE
 
 **What it does today**
 
-- 60 pictures a second from the game's 30 steps, 480i, 480p or 1080i, 4:3 or 16:9, smoothed edges,
+- 30 Hz gameplay with optional interpolation targeting 60 pictures per second in flight.
+  The renderer can skip intermediate pictures when late. 480i, 480p or 1080i, 4:3 or 16:9, smoothed edges,
   a Z buffer, land to four times the original distance, clouds with a volume.
 - Both discs in one, a choice of translations at boot (Japanese, Load Word Team English and Italian,
   Project NEMO English), the 2024 remastered soundtrack if you have it.
@@ -21,10 +22,12 @@ How it works, and what still has the PS1's shape: **[docs/ENGINE.md](docs/ENGINE
   and aircraft for the wingmen.
 - Modern controls, flares, a missile camera, replays, photo mode, a Mission
   Builder, Free Flight, the unused missions, a new game plus.
+- [Two-player story and Versus](docs/MODES.md) with upper and lower views,
+  [named aces and their unlockable aircraft](docs/ACES.md) tracked across save files.
 - Saves on the PS2's memory card, films on the IPU, sound on the SPU2.
 
 It has been tested mostly in PCSX2; its speed on a console has not been measured yet. Known faults:
-[docs/AUDIT.md](docs/AUDIT.md). What may come: [docs/ROADMAP.md](docs/ROADMAP.md).
+[docs/AUDIT_2517e5f.md](docs/AUDIT_2517e5f.md). What may come: [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## No game data here
 

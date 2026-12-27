@@ -1,7 +1,7 @@
 # What may come
 
 A list to pick from, the most useful first in each part. What there is stands in
-[ENHANCEMENTS.md](ENHANCEMENTS.md), known faults in [AUDIT.md](AUDIT.md), how it all works
+[ENHANCEMENTS.md](ENHANCEMENTS.md), known faults in [AUDIT_2517e5f.md](AUDIT_2517e5f.md), how it all works
 in [ENGINE.md](ENGINE.md). Size: small, middle, large. Rewritten on 26 December 2026; the
 plan it replaced, for getting rid of the PlayStation's machinery, is done and in the
 history of this file.

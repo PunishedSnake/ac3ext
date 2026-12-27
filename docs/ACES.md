@@ -19,8 +19,9 @@ PCSX2 only.
 - **He is tougher** than the others of his aircraft: hit points twice an ordinary
   aircraft's (a guest three times), between 100 and 200 before that.
 - **Remembered** in AC3EXT.CFG (`aces=`, 64 bits, by the place in `k_ace`: **add new ones at
-  the end**), for all files together. Written on the way back to the menus,
-  never in flight.
+  the end**), for all files together. The kill marks the settings dirty. Returning to the menus
+  or closing a pause page can commit them. A failed write currently clears the
+  pending flag. See [the settings audit](AUDIT_2517e5f.md).
 - **Room**: his aircraft is one more than the mission has (`logic/extra_units.c`), as
   the second player's is. Where there are no free slots he does not come.
 - **Nobody** in Geofront Attack, Zero Gravity, Pursuit, Tunnel Vision and Sole Survivor, where
@@ -39,8 +40,8 @@ He needs `UNITS.BIN` (the image builder makes it): the aircraft are its models.
 | OTHERS n | DESTROY n ENEMIES THAT ARE NOT TARGETS | the slots' flags |
 | GUN n | SHOOT DOWN n ENEMIES WITH THE GUN | the kinds of hit (`+84`) |
 | SAVE n m | DESTROY n ENEMIES WITH m MISSILES AT MOST | launches |
-| LOW n | FLY BELOW 500 FT FOR n SECONDS IN ALL | the height the HUD shows |
-| HIGH n | CLIMB ABOVE n,000 FT | the same |
+| LOW n | FLY BELOW 500 FT FOR n SECONDS IN ALL | cumulative ticks with ground clearance below 773 world units |
+| HIGH n | CLIMB ABOVE n,000 FT | absolute altitude at least n × 1,547 world units, independent of terrain |
 | WINGS n | LET A WINGMAN SHOOT DOWN AN ENEMY | who shot |
 
 ### The page

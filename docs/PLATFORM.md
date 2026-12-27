@@ -43,7 +43,7 @@ Loaded after an IOP reset (`SifIopReset` + `sbv_patch_enable_lmb`,
 | `iomanX`, `fileXio` | `libfileXio` | file access (game data, settings) |
 | `usbd`, `bdm`, `bdmfs_fatfs`, `usbmass_bd` | (block devices) | USB storage: `mass:/AC3EXT/` |
 | `sio2man`, `padman` | `libpad` | controllers: DualShock 2 → PS1 DualShock reports |
-| `mcman`, `mcserv` | `libmc` | optional: PS1 card images on the PS2 memory card (default: MEMCARD1/2.MCR in the game folder) |
+| `mcman`, `mcserv` | `libmc` | PS2 save files under `/BISLPS-02020RESUB` on the card. Old `.MCR` files serve as import sources. |
 | `libsd`, `ac3snd` (runtime/iop) | spu2.c | SPU2: one packet a field with register changes and sound data, answered with what the chip shows; nobody waits but at the start, for a mission's samples and a new reverb |
 | `cdvdman`/`cdvdfsv` (rom) | `libcdvd` | a burned disc or disc image: DISC1.BIN and MUSIC/*.PCM read with `sceCdRead` (platform/ps2/cdread.c) |
 
@@ -100,11 +100,14 @@ copy and delete icons: a gentle sway, a barrel roll while a copy runs, a
 stalling spin while the save is deleted; on the card they are `RESUB.ICN`,
 `COPY.ICN` and `DEL.ICN`, about 350 KB with the save) and one
 file per file the game saves, under the game's own name. The game's PS1 card
-layer (platform/card.c) only exists in memory; `game/platform/ps2/
-card_store.c` builds it from the directory at load and writes back only the
-files that changed (through `NAME.NEW` and a rename when XMCMAN is there, so
-a power cut leaves the old or the new file). A card image from an earlier
-build (MEMCARD1.MCR) is imported once. No card: the game says so. An
+layer (`game/platform/card.c`) exists in memory. [The card store](../game/platform/ps2/card_store.c)
+builds it from the directory at load and writes back only the
+files that changed. Each changed game save goes to `NAME.TMP`, is read back,
+and receives a `NAME.OK` commit marker. The loader can recover a committed save
+after an interrupted replacement. `.NEW` belongs to earlier builds. The two
+legacy import sources are `MEMCARD1.MCR` and `MEMCARD2.MCR` in the game folder.
+[Maps, photos and pending writes](AUDIT_2517e5f.md) have separate failure cases.
+No card: the game says so. An
 unformatted card: the game asks to format it, and formatting it there
 formats the PS2 card.
 
@@ -208,7 +211,7 @@ FRAME RATE are no part of the presets.
 | DETAILS | BLOOM | `bloom` | OFF, SOFT, STRONG (the brightest parts glow; GS-only, before the HUD) |
 | DETAILS | LIGHT SHAFTS | `light_shafts` | OFF, ON (rays from the sun past aircraft, clouds and ridges in front of it: a radial blur toward the sun's point, GS-only, before the HUD, 2x screens only) |
 | DETAILS | MOTION BLUR | `motion_blur` | OFF, LOW, HIGH (a quarter-size history of the world, without the HUD, laid over it) |
-| DETAILS | TEXTURE CACHE | `texcache` | IMAGES (only the part of a page a polygon samples is kept in GS memory; docs/VRAM_FREE.md), PAGES (whole pages, as before) |
+| DETAILS | TEXTURE CACHE | `texcache` | PAGES (0, default, whole pages), IMAGES (1, sampled regions). See [VRAM storage](VRAM_FREE.md). |
 | SOUND | SOUNDTRACK | `soundtrack` | REMASTERED (the 2024 soundtrack, if the builder was given it), ORIGINAL (the disc's; from the next track on) |
 | SOUND | MENU MUSIC | `menu_music` | SKY MIX (Linkage (Sky mix), if the soundtrack has it), ORIGINAL |
 | CONTROL | HIGH-G TURN | `high_g` | TYPE A (accelerate and brake together, and pull), TYPE B (brake and pull), OFF: see Flight controls below |
