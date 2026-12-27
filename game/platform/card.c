@@ -180,6 +180,10 @@ u32  psx_card_chan(void) { return card.last_chan; }
 u32 psx_card_info(u32 chan)
 {
     int slot = slot_of(chan);
+#ifdef _EE
+    /* Rebind only at a card check, never in the middle of a file write. */
+    if (card_store_changed(slot)) card.loaded[slot] = 0;
+#endif
     card_ensure(slot);
     complete(chan, EVENT_CLASS_CARD_SW, card.absent[slot] ? EVENT_TIMEOUT : card.unconfirmed[slot] ? EVENT_NEW_CARD : EVENT_IOE);
     return 1;

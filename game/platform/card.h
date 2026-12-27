@@ -16,6 +16,9 @@
  * unformatted card and may format it) or CARD_STORE_ABSENT (no card). */
 #define CARD_STORE_UNFORMATTED (-2)
 #define CARD_STORE_ABSENT      (-3)
+#ifdef _EE
+int card_store_changed(int slot);
+#endif
 int  card_store_load(int slot, u8 *image, u32 size);
 
 /* Writes slot's whole image. Failure is reported once, not fatal. */

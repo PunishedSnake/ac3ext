@@ -73,6 +73,8 @@ static sceMcTblGetDir s_dir[MAX_ENTRIES] __attribute__((aligned(64)));
 static int s_mc_ready = -1;
 int g_mc_type;   /* MC_TYPE_XMC when main loaded XMCMAN/XMCSERV */
 
+int card_store_changed(int slot) { return s_slot[slot].changed; }
+
 /* ---- libmc, synchronously --------------------------------------------- */
 
 static int mc_wait(int request)
@@ -96,7 +98,8 @@ static int card_state(int port)
 {
     int type = 0, free_kb = 0, format = 0;
     const int r = mc_wait(mcGetInfo(port, 0, &type, &free_kb, &format));
-    if (r != 0 || type != MC_TYPE_PS2 || !format) s_slot[port].changed = 1;
+    if (type != MC_TYPE_PS2 || (r != 0 && r != -2) || !!format != s_slot[port].usable)
+        s_slot[port].changed = 1;
     if ((r != 0 && r != -1 && r != -2) || type != MC_TYPE_PS2)
         return CARD_STORE_ABSENT;
     return format ? 1 : CARD_STORE_UNFORMATTED;
@@ -277,6 +280,7 @@ int card_store_load(int slot, u8 *destination, u32 size)
     }
 #endif
     s_slot[slot].pending = NULL;
+    s_slot[slot].icon = 0;
     s_slot[slot].changed = state == CARD_STORE_ABSENT;
     s_slot[slot].usable = state == 1;
     if (state != 1) {
@@ -562,6 +566,7 @@ static void flush(int slot)
         }
     } else {
         const int state = card_state(slot);
+        if (s_slot[slot].changed) return; /* a new card needs a new format decision */
         if (state == CARD_STORE_UNFORMATTED && !(image[0] == 'M' && image[1] == 'C')) {
             return;   /* only the game's own format (its card header written) formats the PS2 card */
         }
@@ -616,8 +621,8 @@ int card_store_read_settings(char *out, u32 max)
 {
     if (!mc_ready() || card_state(0) != 1 || max < 2)
         return -1;
-    if (exists(0, SETTINGS ".OK") > 0 &&
-        !finish_replace(0, SETTINGS, SETTINGS ".TMP", SETTINGS ".OK")) return -1;
+    const int marker = exists(0, SETTINGS ".OK");
+    if (marker < 0 || (marker && !finish_replace(0, SETTINGS, SETTINGS ".TMP", SETTINGS ".OK"))) return -1;
     const int n = read_file(0, SETTINGS, s_buffer, max - 1 < sizeof s_buffer ? max - 1 : sizeof s_buffer);
     if (n < 0)
         return -1;
