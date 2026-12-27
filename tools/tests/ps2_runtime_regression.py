@@ -2390,7 +2390,8 @@ static int fileXioDclose(int d){return shut;}
 int main(void){
     assert(drive_probe_error("PHOTO001.JPG.OK",-1)==-1);
     assert(drive_probe_error("PHOTO002.JPG",-1)==-2);
-    assert(drive_probe_error("PHOTO002.JPG",-EIO)==-1);
+    assert(drive_probe_error("PHOTO002.JPG",-EIO)==-2);     /* (every driver has its own number for a missing name) */
+    assert(drive_probe_error("PHOTO001.JPG.OK",-EIO)==-1);
     end=-1; assert(drive_probe_error("PHOTO002.JPG",-1)==-1);
     end=0; shut=-1; assert(drive_probe_error("PHOTO002.JPG",-1)==-1);
     shut=0; handle=-1; assert(drive_probe_error("PHOTO002.JPG",-1)==-1);
@@ -2399,7 +2400,14 @@ int main(void){
 """)
         run(cc, tmp, "folder_commit", include + r"""
 #include <stdio.h>
+#include <errno.h>
 #define rename(a,b) (-1)
+/* a folder on PCSX2's host: a missing name is an I/O error, and a file that was deleted "could not be" */
+static int as_host;
+static FILE *host_fopen(const char *p,const char *m){ FILE *f=fopen(p,m); if(!f && as_host) errno=EIO; return f; }
+static int host_remove(const char *p){ const int r=remove(p); if(!as_host) return r; errno=ENODEV; return -1; }
+#define fopen host_fopen
+#define remove host_remove
 #include "storage.c"
 void rt_log(const char *fmt, ...){}
 int iop_load_usb(void){return -1;}
@@ -2416,6 +2424,13 @@ int main(void){
     assert(!beside_put("AC3EXT.CFG",bytes,1));
     assert(!storage_recover_settings());
     assert(beside_read("AC3EXT.CFG",out,3)==3 && !memcmp(out,bytes,3));
+    as_host=1;
+    assert(!storage_recover_settings());
+    assert(storage_save_settings("abc",3) && storage_save_settings("xyz",3));
+    assert(!storage_recover_settings());
+    assert(beside_read("AC3EXT.CFG",out,3)==3 && !memcmp(out,"xyz",3));
+    assert(beside_read("AC3EXT.CFG.OK",out,3)==-2 && beside_read("AC3EXT.CFG.TMP",out,3)==-2);
+    assert(place_there(OWN_ON_FOLDER,"PHOTO001.JPG")==0);
 }
 """, ["-I"+str(ROOT/"runtime/src"),"-I"+str(ROOT/"runtime/include")])
         run(cc, tmp, "icon_commit", include + r"""

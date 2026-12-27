@@ -14,7 +14,9 @@
  */
 #include <string.h>
 #include <stdlib.h>
+#include <dirent.h>
 #include <errno.h>
+#include <strings.h>
 #ifdef AC3_NATIVE_PS2
 #include <fcntl.h>
 #endif
@@ -131,7 +133,6 @@ __attribute__((weak)) int card_own_write(int port, const char *name, const uint8
 
 #ifdef AC3_NATIVE_PS2
 #define NEWLIB_PORT_AWARE
-#include <strings.h>
 #include <fileXio_rpc.h>
 #include <io_common.h>
 /* The drive needs a second or two after its driver is there: so that is
@@ -157,13 +158,13 @@ static int drive_there(int wait)
 }
 int own_drive_there(void) { return s_disc && drive_there(0); }
 
-/* Some USB drivers return -1 for a missing name as well as an I/O
- * error. Only a complete directory scan can disambiguate that case.
- * An existing but unreadable commit marker must also stop the write. */
+/* What a driver says of a missing name is its own affair (-1, its file
+ * system's number, an I/O error). Only a complete directory scan tells it
+ * from a file that cannot be read. An existing but unreadable commit marker
+ * must stop the write. */
 static int drive_probe_error(const char *name, int error)
 {
     if (error == -ENOENT) return -2;
-    if (error != -1) return -1;
     const int dir = fileXioDopen(USB_DIR);
     if (dir < 0) return -1;
     iox_dirent_t entry __attribute__((aligned(64)));
@@ -201,10 +202,28 @@ static int drive_there(int wait) { (void)wait; return 0; }
 static int drive_read(const char *name, uint8_t *to, uint32_t max) { (void)name; (void)to; (void)max; return -1; }
 #endif
 
+/* The same for the game's folder: PCSX2's host: has EIO for a missing name.
+ * -2: it is not there, or the folder cannot be listed at all. */
+static int beside_probe_error(const char *name)
+{
+    char path[128];
+    size_t n = strlen(s_base);
+    if (errno == ENOENT || n >= sizeof path) return -2;
+    memcpy(path, s_base, n + 1);
+    if (n > 1 && path[n - 1] == '/' && path[n - 2] != ':') path[n - 1] = 0;
+    DIR *const dir = opendir(n ? path : ".");
+    if (!dir) return -2;
+    const struct dirent *entry;
+    while ((entry = readdir(dir)) && strcasecmp(entry->d_name, name)) {}
+    const int there = entry != NULL;
+    closedir(dir);
+    return there ? -1 : -2;
+}
+
 static int beside_read(const char *name, uint8_t *to, uint32_t max)
 {
     FILE *f = storage_open_mode(name, "rb");
-    if (!f) return errno == ENOENT ? -2 : -1;
+    if (!f) return beside_probe_error(name);
     const int got = max ? (int)fread(to, 1, max, f) : 0;
     const int error = ferror(f);
     return fclose(f) || error ? -1 : got;
@@ -236,17 +255,19 @@ static int local_put(const char *name, const uint8_t *data, uint32_t size)
     return beside_put(name, data, size);
 }
 
+/* 0: it is not there any more. That is looked up where the driver says it
+ * failed: the ROM's FILEIO says so of files on host: that it has deleted. */
 static int local_remove(const char *name)
 {
     char path[192];
 #ifdef AC3_NATIVE_PS2
     if (s_disc) {
         snprintf(path, sizeof path, USB_DIR "/%s", name);
-        return fileXioRemove(path);
+        return fileXioRemove(path) >= 0 || local_read(name, NULL, 0) == -2 ? 0 : -1;
     }
 #endif
     path_of(path, sizeof path, s_base, name);
-    return remove(path);
+    return remove(path) == 0 || local_read(name, NULL, 0) == -2 ? 0 : -1;
 }
 
 static uint32_t checksum(const uint8_t *data, uint32_t n)

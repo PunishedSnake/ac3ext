@@ -53,7 +53,9 @@ void settings_load(void)
             return;
         }
     }
-    FILE *f = storage_recover_settings() == 0 ? storage_open_mode(CFG_NAME, "r") : NULL;
+    /* (a save that broke off and cannot be finished is no reason to go without the file) */
+    if (storage_recover_settings() != 0) rt_log("settings: the last save of " CFG_NAME " could not be finished\n");
+    FILE *f = storage_open_mode(CFG_NAME, "r");
     if (f) {
         char line[256];                 /* (a pad's line: 147) */
         while (fgets(line, sizeof line, f))

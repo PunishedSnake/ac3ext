@@ -45,6 +45,8 @@ void iop_init(void)
     SifLoadFileInit();
     sbv_patch_enable_lmb();                   /* the ROM's MODLOAD can't load modules from EE memory otherwise */
     sbv_patch_disable_prefix_check();
+    /* rom0:FILEIO goes on from remove() into mkdir(): every file that is deleted would leave a folder of its name */
+    if (sbv_patch_fileio()) rt_log("iop: FILEIO could not be patched\n");
 }
 
 static int load(const char *name, unsigned char *buf, unsigned int size)
