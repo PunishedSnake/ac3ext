@@ -6,6 +6,7 @@
 #include "logic/menu_kit.h"
 #include "logic/planes.h"
 #include "logic/port.h"
+#include "logic/own_mission.h"
 #include "logic/skins.h"
 #include "logic/tile_sets.h"
 #include "logic/map_editor.h"
@@ -52,6 +53,9 @@ u32 request_mission(void)
     GUEST_FRAME(f, 0x20);
     cd_reset(0, 0);
     reverb_off();
+    /* Retry optional packs once per transition, never in the menu scan. */
+    unit_models_retry();
+    planes_retry();
     if (mem_r8(mem_r32(G_SCENE) + 0x3A5)) demo_next_mission();
 #if defined(AC3_SCRIPTED) || defined(AC3_DEBUG)
     if (g_setting[SET_RESEARCH_TILES] > 1 && !builder_active()) {            /* (2: the sea, 3: the mission's map, 4: MAP001) */

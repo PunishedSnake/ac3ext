@@ -3,6 +3,8 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "logic/own_mission.h"
+#include "logic/planes.h"
 #include "logic/settings.h"
 #include "logic/map_editor.h"
 #include "logic/screen_draw.h"
@@ -424,6 +426,9 @@ u32 o2_phase0(void)
     o2_voice_script(0x8010E854u);
     mem_w16(O() + 0x1C6, 0);
     reverb_on();
+    /* Retry optional packs once per transition, never in the menu scan. */
+    unit_models_retry();
+    planes_retry();
     free_flight_stop();                 /* (back from it, or never there) */
     builder_stop();
     settings_commit();                  /* (an ace shot down in the flight: aces.c) */

@@ -84,7 +84,8 @@ void pantry_tick(bool file)
     }
     if (!room(&s_file)) return;
     const u32 n = AC3_MIN(s_file.sectors - s_file.in, (u32)ONCE);
-    const int got = disc_fetch_file("PLANES.BIN", s_file.in, n, s_file.at + s_file.in * DISC_USER_SECTOR);
+    const u32 pos = s_file.in * DISC_USER_SECTOR;
+    const int got = disc_fetch_bytes("PLANES.BIN", s_file.in, AC3_MIN(n * DISC_USER_SECTOR, s_file.bytes - pos), s_file.at + pos);
     if (got < 0) s_file.failed = true;
     else if (got) s_file.in += n;
 }

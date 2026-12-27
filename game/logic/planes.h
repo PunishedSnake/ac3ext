@@ -18,6 +18,7 @@ typedef struct Plane {
     u8  rest[164];
 } Plane;                                /* 640 bytes */
 
+void planes_retry(void);
 u32  planes(void);                      /* 0: there is no PLANES.BIN */
 const Plane *plane(s32 id);             /* of a list's number; NULL: one of the game's own */
 s32  plane_next(s32 now, s32 by, bool (*ok)(s32));      /* the one after (by 1) or before (-1) it in a list of all of them, the aces' (skins.c) at its end; ok may be NULL */

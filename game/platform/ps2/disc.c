@@ -807,19 +807,30 @@ s32 disc_file_size(const char *name)
     return (s32)end;
 }
 
-int disc_fetch_file(const char *name, u32 first, u32 sectors, u8 *to)
+int disc_fetch_bytes(const char *name, u32 first, u32 bytes, u8 *to)
 {
-    u32 lbn, size;
-    if (cd_mode) return cdr_find(name, &lbn, &size) ? fetch_disc(lbn + first, sectors, to) : -1;
+    if (!bytes || first > 0x7fffffffu / 2048 || bytes > 0x7fffffffu - first * 2048) return -1;
+    const u32 offset = first * 2048;
+    if (cd_mode) {
+        u32 lbn, size;
+        if (!cdr_find(name, &lbn, &size) || offset + bytes > size) return -1;
+        return fetch_disc(lbn + first, (bytes + 2047) / 2048, to);
+    }
     if (!fetch.file || strcmp(fetch.name, name)) {
         if (fetch.file) fclose(fetch.file);
         fetch.file = storage_open_mode(name, "rb");
         snprintf(fetch.name, sizeof fetch.name, "%s", name);
         fetch.file_at = 0;
     }
-    if (!fetch.file || (fetch.file_at != first && fseek(fetch.file, (long)first * 2048, SEEK_SET))) return -1;
-    if (!fread(to, 1, sectors * 2048, fetch.file)) return -1;       /* (the last one is not full) */
-    fetch.file_at = first + sectors;
+    if (!fetch.file) return -1;
+    if ((fetch.file_at != offset && fseek(fetch.file, (long)offset, SEEK_SET)) ||
+        fread(to, 1, bytes, fetch.file) != bytes || ferror(fetch.file)) {
+        /* Neither the cursor nor the partial data can be reused. */
+        fclose(fetch.file);
+        fetch.file = NULL;
+        return -1;
+    }
+    fetch.file_at = offset + bytes;
     return 1;
 }
 

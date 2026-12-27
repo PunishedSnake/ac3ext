@@ -45,6 +45,11 @@ typedef struct UnitModel {
     u8  def[44], hit[16], flight[48], arms[24], more[20], mind[32], has;
     u8  group; char name[30];       /* of one from another game of the player's (type 128 on, tools/ac3lib/ac2.py): its group + 1, its name; else 0 */
 } UnitModel;                        /* 256 bytes */
+static inline bool unit_texture_valid(const UnitModel *m)
+{
+    return (m->squares == 1 || m->squares == 4) && m->palettes <= 8;
+}
+void unit_models_retry(void);
 u32  unit_models(void);             /* 0: there is no UNITS.BIN */
 const UnitModel *unit_model(u32 n);
 s32  unit_model_of(u32 kind, u32 type);         /* -1 */

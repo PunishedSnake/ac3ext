@@ -43,8 +43,9 @@ u32  disc_both(void);
  * whole sectors' data, `to` on 64 bytes. 1: there; 0: on its way, ask again
  * for the same; -1: it cannot be read. */
 int  disc_fetch(u32 lba, u32 sectors, u8 *to);
-/* the same of a file of the game folder, from sector `first` of it on */
-int  disc_fetch_file(const char *name, u32 first, u32 sectors, u8 *to);
+/* From sector first, exactly bytes of file data. Reserve a whole final
+ * sector for DVD DMA. Padding is unspecified and never part of the asset. */
+int  disc_fetch_bytes(const char *name, u32 first, u32 bytes, u8 *to);
 s32  disc_file_size(const char *name);
 void disc_fetch_end(void);
 

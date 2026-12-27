@@ -34,7 +34,7 @@ __attribute__((weak)) void display_far_range(const void *p, u32 bytes) { (void)p
 __attribute__((weak)) void display_view_h(s32 h) { (void)h; }
 __attribute__((weak)) int display_room_between(void) { return 1; }
 __attribute__((weak)) int disc_fetch(u32 lba, u32 sectors, u8 *to) { (void)lba; (void)sectors; (void)to; return -1; }
-__attribute__((weak)) int disc_fetch_file(const char *name, u32 first, u32 sectors, u8 *to) { (void)name; (void)first; (void)sectors; (void)to; return -1; }
+__attribute__((weak)) int disc_fetch_bytes(const char *name, u32 first, u32 bytes, u8 *to) { (void)name; (void)first; (void)bytes; (void)to; return -1; }
 __attribute__((weak)) s32 disc_file_size(const char *name) { (void)name; return -1; }
 __attribute__((weak)) void disc_fetch_end(void) {}
 __attribute__((weak)) void disc_shelf(u32 lba, u32 sectors) { (void)lba; (void)sectors; }

@@ -82,6 +82,7 @@ s32 wing_plane_lib(u32 id)
     id = (u32)skin_base((s32)id);
     if (id >= AC3_COUNT(s_of) || !unit_models()) return -1;
     const Plane *const p = plane((s32)id);
+    if (!p && id >= PLANE_FIRST) return -1; /* A failed PLANES.BIN lookup can be retried. */
     if (!s_of[id]) s_of[id] = (s16)((p ? by_name(p->whole) : id < PLANE_FIRST ? unit_model_of(UNIT_FLIES, wing_kind(id)) : -1) + 2);
     return s_of[id] - 2;
 }
@@ -96,6 +97,7 @@ static u32 s_clock;
 /* in the file they lie behind each other: model, texture, palettes */
 static u32 bytes_of(const UnitModel *m)
 {
+    if (!unit_texture_valid(m)) return 0;
     const u32 texture = m->model_at + m->model_size, palettes = texture + 8192u * m->squares;
     return m->model_size <= ROOM && m->texture_at == texture && m->palettes_at == palettes ? palettes + 32u * m->palettes - m->model_at : 0;
 }
@@ -131,7 +133,10 @@ bool wing_planes_ahead(void)
     }
     if (!next) return false;
     const u32 many = AC3_MIN(next->sectors - next->has, (u32)ONCE);
-    const int got = disc_fetch_file("UNITS.BIN", unit_model(lib)->model_at / SECTOR + next->has, many, next->at + SECTOR * next->has);
+    const UnitModel *m = unit_model(lib);
+    const u32 left = m->model_at % SECTOR + bytes_of(m) - SECTOR * next->has;
+    const int got = disc_fetch_bytes("UNITS.BIN", m->model_at / SECTOR + next->has,
+                                    AC3_MIN(many * SECTOR, left), next->at + SECTOR * next->has);
     next->asked = !got;
     if (got < 0) next->failed = true;
     else if (got) next->has += many;
@@ -190,12 +195,13 @@ static s32 square(u32 many)
 }
 static bool texture(u32 k, const UnitModel *m, const u8 *from, const u8 *colours, u8 *model)
 {
-    const u32 n = m->squares == 4 ? 4 : 1, side = n == 4 ? 256 : 128;
+    if (!unit_texture_valid(m)) return false;
+    const u32 n = m->squares, side = n == 4 ? 256 : 128;
     const s32 at = square(n);
     u16 clut[8];
     u32 have = 0;
     for (u32 c = 0; c < WING_PALETTES && have < m->palettes; ++c) if (!s_colours[c]) clut[have++] = (u16)c;
-    if (at < 0 || have < m->palettes || m->palettes > 8 || (m->squares != 1 && m->squares != 4)) return false;
+    if (at < 0 || have < m->palettes) return false;
     const u32 page = (u32)at / 4, u = 128u * ((u32)at & 1), v = 128u * ((u32)at >> 1 & 1);
     if (!s_page[page] && !(s_page[page] = memalign(64, TILE_PAGE_BYTES))) return false;
     for (u32 y = 0; y < side; ++y) memcpy(s_page[page] + 128 * (v + y) + u / 2, from + side / 2 * y, side / 2);

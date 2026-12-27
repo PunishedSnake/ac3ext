@@ -40,6 +40,7 @@ void rt_log(const char *fmt, ...);
 static UnitModel *s_lib;
 static u32 s_libs;
 static bool s_looked;
+void unit_models_retry(void) { if (!s_libs) s_looked = false; }
 
 u32 unit_models(void)
 {
@@ -48,7 +49,7 @@ u32 unit_models(void)
     FILE *const f = storage_open_mode("UNITS.BIN", "rb");
     u32 head[4];
     if (!f) return 0;
-    if (fread(head, 4, 4, f) == 4 && head[0] == 0x55334341u && head[1] == 1 && head[2] < 200 && (s_lib = malloc(head[2] * sizeof *s_lib))) {
+    if (fread(head, 4, 4, f) == 4 && head[0] == 0x55334341u && head[1] == 1 && head[2] && head[2] < 200 && (s_lib = malloc(head[2] * sizeof *s_lib))) {
         if (fread(s_lib, sizeof *s_lib, head[2], f) == head[2]) s_libs = head[2];
         else { free(s_lib); s_lib = NULL; }
     }
@@ -201,13 +202,14 @@ void unit_pointers_to(const UnitModel *m, u8 *model, u32 guest, u32 at[4])
 static bool put_texture(const UnitModel *m, u8 *model)      /* model: its polygons take up where it came to lie */
 {
     const u32 size = 8192u * m->squares;
-    if (s_palettes + m->palettes > 256) return false;
+    if (!unit_texture_valid(m) || s_palettes + m->palettes > 256) return false;
     const s32 at = squares(m->squares);
     if (at < 0) return false;
     const u32 guest = mem_alloc(8192 + 64);         /* (a picture is loaded from the console's own memory) */
     u8 *const records = mem_ptr(guest, 8192 + 64);
     u8 *const file = malloc(size + 256);
     const bool ok = file && unit_from_disc(file, m->texture_at, size) && unit_from_disc(file + size, m->palettes_at, 32u * m->palettes);
+    if (!ok) memset(&s_square[at], 0, m->squares);
     if (ok) {
         const u32 page = 6 + (u32)at / 4, u = m->squares == 4 ? 0 : 128u * ((u32)at & 1), v = m->squares == 4 ? 0 : 128u * ((u32)at >> 1 & 1);
         const u32 side = m->squares == 4 ? 256 : 128;
@@ -238,7 +240,7 @@ static const Ready *ready(u32 lib, s32 painted)
 {
     for (u32 k = 0; k < s_readies; ++k) if (s_ready[k].lib == (s32)lib && s_ready[k].skin == painted) return &s_ready[k];
     const UnitModel *const m = unit_model(lib);
-    if (!m || s_readies == OWN_UNITS || lib >= 8 * sizeof s_refused || (s_refused[lib / 8] >> lib % 8 & 1u)) return NULL;
+    if (!m || !unit_texture_valid(m) || s_readies == OWN_UNITS || lib >= 8 * sizeof s_refused || (s_refused[lib / 8] >> lib % 8 & 1u)) return NULL;
     u32 air = 0, ground = 0;
     for (u32 k = 0; k < s_readies; ++k) { if (s_ready[k].flies) ++air; else ++ground; }
     const bool flies = m->kind != UNIT_STANDS;

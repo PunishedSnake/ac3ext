@@ -25,6 +25,7 @@ static Plane *s_planes;
 static u32 s_count, s_record;           /* s_record: where the flown one's performance and wingtips lie, in the game's memory */
 static s32 s_flown;                     /* its number, or 0 */
 static bool s_looked;
+void planes_retry(void) { if (!s_count) s_looked = false; }
 
 u32 planes(void)
 {
@@ -33,7 +34,7 @@ u32 planes(void)
     FILE *const f = storage_open_mode("PLANES.BIN", "rb");
     u32 head[4];
     if (!f) return 0;
-    if (fread(head, 4, 4, f) == 4 && head[0] == 0x50334341u && head[1] == 1 && head[2] <= 100 && (s_planes = malloc(head[2] * sizeof *s_planes))) {
+    if (fread(head, 4, 4, f) == 4 && head[0] == 0x50334341u && head[1] == 1 && head[2] && head[2] <= 100 && (s_planes = malloc(head[2] * sizeof *s_planes))) {
         if (fread(s_planes, sizeof *s_planes, head[2], f) == head[2]) s_count = head[2];
         else { free(s_planes); s_planes = NULL; }
     }

@@ -2215,6 +2215,26 @@ int main(void)
 }
 """)
         card = source("game/platform/ps2/card_store.c")
+        disc = source("game/platform/ps2/disc.c")
+        run(cc, tmp, "partial_pack", include + r"""
+#include <stdio.h>
+typedef unsigned u32; typedef unsigned char u8;
+static int cd_mode;
+static struct {FILE *file;char name[24];u32 file_at;} fetch;
+#define cdr_find(...) 0
+#define fetch_disc(...) -1
+#define storage_open_mode(...) NULL
+""" + region(disc,"int disc_fetch_bytes(", "void disc_fetch_end(") + r"""
+int main(void){
+    u8 data[2055]={0};
+    fetch.file=tmpfile();
+    assert(fetch.file && fwrite(data,1,sizeof data,fetch.file)==sizeof data);
+    rewind(fetch.file);
+    assert(disc_fetch_bytes("",0,2048,data)==1 && fetch.file_at==2048);
+    assert(disc_fetch_bytes("",1,7,data)==1 && fetch.file_at==2055);
+    assert(disc_fetch_bytes("",1,8,data)==-1 && !fetch.file);
+}
+""")
         run(cc, tmp, "flush_retry", include + r"""
 typedef uint8_t u8; typedef uint32_t u32;
 #define CARD_IMAGE_SIZE 2
