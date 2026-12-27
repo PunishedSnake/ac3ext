@@ -41,6 +41,36 @@ camera, tick and phase. Repeat a fixed city route for timing. No new
 console timing or mission playback was available for this audit.
 Older entries refer to their own builds. Recovery 64 no longer selects a path.
 
+## Saving: what changed after bf4d8cd (Claude Opus 5.6, 27 Dec 2026)
+
+`bf4d8cd` was corrected in `e4b97ce`, not taken back. Its order of a save stays: `NAME.TMP`, then
+rename; where that fails, `NAME.OK` (size and checksum), the file, and the two spare ones are deleted.
+`card_store.c` and the retries in `settings.c` were not touched.
+
+**The fault.** `bf4d8cd` took a marker for missing only on `ENOENT`. PCSX2's `host:` (the game run from a
+folder) has `EIO` for a missing name. So every start looked like an unreadable marker: AC3EXT.CFG was
+neither read nor written, and photos, missions and maps go through the same `recover_local`.
+
+| Where | bf4d8cd to 919c712 | Since e4b97ce |
+| --- | --- | --- |
+| `beside_read` (`storage.c`) | not `ENOENT`: an error | `beside_probe_error` looks in the folder's list; a folder that cannot be listed counts as "missing" |
+| `drive_probe_error` (`storage.c`) | looks in the list only on -1 | on every error but `ENOENT`; a list that cannot be read is still an error |
+| `local_remove` (`storage.c`) | believes the driver | after a failure, looks whether the file is gone |
+| `settings_load` (`settings_store.c`) | no recovery, no settings: defaults | logs it and reads AC3EXT.CFG all the same |
+| `iop.c` | - | `sbv_patch_fileio()` at start |
+
+**Two traps of `host:`.** The ROM's FILEIO goes on from `remove()` into `mkdir()`: without the patch every
+deleted file leaves a folder of its name, and a folder called `AC3EXT.CFG.OK` blocks all later saves. And
+`remove()` reports a failure (errno 19) for a file it has deleted. Rename fails there too, so
+the marker's way is the usual one, not the exception.
+
+**Keep:** no single errno as proof that a file is missing; no return value of `remove` as proof that
+it is still there; a marker that is there but unreadable still stops a write.
+
+**Checked:** two saves in a row and loading, from a folder in PCSX2; `ps2_runtime_regression.py`
+(`folder_commit` with `as_host`, `usb_probe`). **Not checked:** photos, missions and maps by hand,
+USB, and a real console.
+
 ## Two players, Versus, aces, the languages in a DVD (Claude Opus 5.6, 26 Dec 2026, late)
 
 - **2P** at the title (`duo.c`), **Ahab** in every mission (`extra_units.c`, `seat.c`), **Versus**
