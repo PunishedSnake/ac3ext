@@ -2373,6 +2373,30 @@ int main(void){
     assert(writes==1 && tries==1);
 }
 """)
+        run(cc, tmp, "usb_probe", include + r"""
+#include <errno.h>
+#include <strings.h>
+#define USB_DIR "mass:/AC3EXT"
+typedef struct { char name[256]; } iox_dirent_t;
+static int handle=3, at, end, shut;
+static int fileXioDopen(const char *s){ at=0; return handle; }
+static int fileXioDread(int d, iox_dirent_t *e){
+    if (at++) return end;
+    strcpy(e->name,"Photo001.jpg.OK");
+    return 1;
+}
+static int fileXioDclose(int d){return shut;}
+""" + region(source("runtime/src/storage.c"), "static int drive_probe_error(", "static int drive_read(") + r"""
+int main(void){
+    assert(drive_probe_error("PHOTO001.JPG.OK",-1)==-1);
+    assert(drive_probe_error("PHOTO002.JPG",-1)==-2);
+    assert(drive_probe_error("PHOTO002.JPG",-EIO)==-1);
+    end=-1; assert(drive_probe_error("PHOTO002.JPG",-1)==-1);
+    end=0; shut=-1; assert(drive_probe_error("PHOTO002.JPG",-1)==-1);
+    shut=0; handle=-1; assert(drive_probe_error("PHOTO002.JPG",-1)==-1);
+    assert(drive_probe_error("PHOTO002.JPG",-ENOENT)==-2);
+}
+""")
         run(cc, tmp, "folder_commit", include + r"""
 #include <stdio.h>
 #define rename(a,b) (-1)

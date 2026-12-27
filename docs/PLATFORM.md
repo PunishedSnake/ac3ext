@@ -113,6 +113,8 @@ pending save on the same card. A card change invalidates that image.
 Folder and USB replacements try rename first and use a checksummed
 commit record if rename fails. Keep the base, `.TMP` and `.OK` together
 during recovery. A spare alone does not prove a write completed.
+On the auxiliary USB drive, a generic open failure requires a complete
+directory scan before treating a name as free. A failed scan blocks reuse.
 See [device checks still needed](AUDIT_2517e5f.md#repair-status).
 No card: the game says so. An
 unformatted card: the game asks to format it, and formatting it there

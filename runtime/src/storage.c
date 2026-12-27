@@ -131,6 +131,7 @@ __attribute__((weak)) int card_own_write(int port, const char *name, const uint8
 
 #ifdef AC3_NATIVE_PS2
 #define NEWLIB_PORT_AWARE
+#include <strings.h>
 #include <fileXio_rpc.h>
 #include <io_common.h>
 /* The drive needs a second or two after its driver is there: so that is
@@ -155,15 +156,33 @@ static int drive_there(int wait)
     return s_there = 1;
 }
 int own_drive_there(void) { return s_disc && drive_there(0); }
+
+/* Some USB drivers return -1 for a missing name as well as an I/O
+ * error. Only a complete directory scan can disambiguate that case.
+ * An existing but unreadable commit marker must also stop the write. */
+static int drive_probe_error(const char *name, int error)
+{
+    if (error == -ENOENT) return -2;
+    if (error != -1) return -1;
+    const int dir = fileXioDopen(USB_DIR);
+    if (dir < 0) return -1;
+    iox_dirent_t entry __attribute__((aligned(64)));
+    int result;
+    while ((result = fileXioDread(dir, &entry)) > 0) {
+        if (!strncasecmp(entry.name, name, sizeof entry.name)) break;
+    }
+    return fileXioDclose(dir) == 0 && result == 0 ? -2 : -1;
+}
+
 static int drive_read(const char *name, uint8_t *to, uint32_t max)
 {
     char path[48];
     if (!drive_there(1)) return -1;
     snprintf(path, sizeof path, USB_DIR "/%s", name);
     const int fd = fileXioOpen(path, FIO_O_RDONLY);
-    if (fd < 0) return fd == -ENOENT || fd == -1 ? -2 : -1;
+    if (fd < 0) return drive_probe_error(name, fd);
     const int got = max ? fileXioRead(fd, to, (int)max) : 0;
-    return fileXioClose(fd) < 0 ? -1 : got;
+    return fileXioClose(fd) < 0 || got < 0 ? -1 : got;
 }
 static int drive_put(const char *path, const uint8_t *data, uint32_t size)
 {
