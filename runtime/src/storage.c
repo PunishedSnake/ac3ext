@@ -13,6 +13,8 @@
  *   4. mass:/AC3EXT/    USB mass storage on real hardware (USB stack loaded on demand)
  */
 #include <string.h>
+#include <stdlib.h>
+#include <errno.h>
 #ifdef AC3_NATIVE_PS2
 #include <fcntl.h>
 #endif
@@ -159,10 +161,9 @@ static int drive_read(const char *name, uint8_t *to, uint32_t max)
     if (!drive_there(1)) return -1;
     snprintf(path, sizeof path, USB_DIR "/%s", name);
     const int fd = fileXioOpen(path, FIO_O_RDONLY);
-    if (fd < 0) return -1;
+    if (fd < 0) return fd == -ENOENT || fd == -1 ? -2 : -1;
     const int got = max ? fileXioRead(fd, to, (int)max) : 0;
-    fileXioClose(fd);
-    return got;
+    return fileXioClose(fd) < 0 ? -1 : got;
 }
 static int drive_put(const char *path, const uint8_t *data, uint32_t size)
 {
@@ -173,36 +174,21 @@ static int drive_put(const char *path, const uint8_t *data, uint32_t size)
     fileXioRemove(path);
     return -1;
 }
-/* The new file is whole before the old one goes: a drive that is full or
- * pulled out leaves one of them. */
-static int drive_write(const char *name, const uint8_t *data, uint32_t size)
-{
-    char path[48], tmp[52];
-    if (!drive_there(1)) return -1;
-    snprintf(path, sizeof path, USB_DIR "/%s", name);
-    snprintf(tmp, sizeof tmp, "%s.TMP", path);
-    if (drive_put(tmp, data, size) < 0) return -1;
-    fileXioRemove(path);
-    if (fileXioRename(tmp, path) >= 0) return 0;
-    const int done = drive_put(path, data, size);       /* (a driver that cannot rename) */
-    if (done == 0) fileXioRemove(tmp);
-    return done;
-}
+
 #else
 void own_files_ready(void) {}
 int own_drive_there(void) { return 0; }
 static int drive_there(int wait) { (void)wait; return 0; }
 static int drive_read(const char *name, uint8_t *to, uint32_t max) { (void)name; (void)to; (void)max; return -1; }
-static int drive_write(const char *name, const uint8_t *data, uint32_t size) { (void)name; (void)data; (void)size; return -1; }
 #endif
 
 static int beside_read(const char *name, uint8_t *to, uint32_t max)
 {
     FILE *f = storage_open_mode(name, "rb");
-    if (!f) return -1;
+    if (!f) return errno == ENOENT ? -2 : -1;
     const int got = max ? (int)fread(to, 1, max, f) : 0;
-    fclose(f);
-    return got;
+    const int error = ferror(f);
+    return fclose(f) || error ? -1 : got;
 }
 static int beside_put(const char *name, const uint8_t *data, uint32_t size)
 {
@@ -211,18 +197,101 @@ static int beside_put(const char *name, const uint8_t *data, uint32_t size)
     const int whole = fwrite(data, 1, size, f) == size;
     return fclose(f) || !whole ? -1 : 0;
 }
-static int beside_write(const char *name, const uint8_t *data, uint32_t size)
+/* Folder saves and a disc's auxiliary USB drive use different I/O APIs.
+ * Prefer an atomic rename. On drivers without replacement rename, keep
+ * a committed copy until the base write succeeds. Never promote bare TMP. */
+static int local_read(const char *name, uint8_t *data, uint32_t size)
 {
-    char spare[32], path[192], tmp[192];
-    snprintf(spare, sizeof spare, "%s.TMP", name);
+    return s_disc ? drive_read(name, data, size) : beside_read(name, data, size);
+}
+
+static int local_put(const char *name, const uint8_t *data, uint32_t size)
+{
+#ifdef AC3_NATIVE_PS2
+    if (s_disc) {
+        char path[48];
+        snprintf(path, sizeof path, USB_DIR "/%s", name);
+        return drive_put(path, data, size);
+    }
+#endif
+    return beside_put(name, data, size);
+}
+
+static int local_remove(const char *name)
+{
+    char path[192];
+#ifdef AC3_NATIVE_PS2
+    if (s_disc) {
+        snprintf(path, sizeof path, USB_DIR "/%s", name);
+        return fileXioRemove(path);
+    }
+#endif
     path_of(path, sizeof path, s_base, name);
-    path_of(tmp, sizeof tmp, s_base, spare);
-    if (beside_put(spare, data, size) < 0) { remove(tmp); return -1; }
-    remove(path);
+    return remove(path);
+}
+
+static uint32_t checksum(const uint8_t *data, uint32_t n)
+{
+    uint32_t h = 2166136261u;
+    while (n--) h = (h ^ *data++) * 16777619u;
+    return h;
+}
+
+static int finish_local(const char *name, const char *tmp, const char *ok,
+                        const uint8_t *data, uint32_t size)
+{
+    if (local_put(name, data, size) < 0 || local_remove(ok) < 0) return -1;
+    local_remove(tmp);
+    return 0;
+}
+
+static int recover_local(const char *name)
+{
+    char tmp[32], ok[32];
+    snprintf(ok, sizeof ok, "%s.OK", name);
+    uint32_t mark[3];
+    const int got = local_read(ok, (uint8_t *)mark, sizeof mark);
+    if (got == -2) return 0;  /* no marker */
+    if (got != sizeof mark || mark[0] != 0x41433301u || !mark[1] || mark[1] > 4u*1024*1024) return -1;
+    snprintf(tmp, sizeof tmp, "%s.TMP", name);
+    uint8_t *data = malloc(mark[1]);
+    if (!data) return -1;
+    int result = -1;
+    if (local_read(tmp, data, mark[1]) == (int)mark[1] && checksum(data, mark[1]) == mark[2])
+        result = finish_local(name, tmp, ok, data, mark[1]);
+    free(data);
+    return result;
+}
+
+static int local_write(const char *name, const uint8_t *data, uint32_t size)
+{
+    char spare[32], ok[32], path[192], tmp[192];
+    if (!size || size > 4u*1024*1024 || (s_disc && !drive_there(1)) || recover_local(name) < 0) return -1;
+    snprintf(spare, sizeof spare, "%s.TMP", name);
+    snprintf(ok, sizeof ok, "%s.OK", name);
+    if (local_put(spare, data, size) < 0) { local_remove(spare); return -1; }
+    const char *base = s_disc ? USB_DIR "/" : s_base;
+    path_of(path, sizeof path, base, name);
+    path_of(tmp, sizeof tmp, base, spare);
+#ifdef AC3_NATIVE_PS2
+    if (s_disc) {
+        if (fileXioRename(tmp, path) >= 0) return 0;
+    } else
+#endif
     if (rename(tmp, path) == 0) return 0;
-    const int done = beside_put(name, data, size);      /* (a file system that cannot rename) */
-    if (done == 0) remove(tmp);
-    return done;
+
+    const uint32_t mark[3] = { 0x41433301u, size, checksum(data, size) };
+    if (local_put(ok, (const uint8_t *)mark, sizeof mark) < 0) {
+        local_remove(ok);
+        return -1;
+    }
+    return finish_local(name, spare, ok, data, size);
+}
+
+int storage_recover_settings(void) { return s_disc ? 0 : recover_local("AC3EXT.CFG"); }
+int storage_save_settings(const char *text, uint32_t size)
+{
+    return !s_disc && local_write("AC3EXT.CFG", (const uint8_t *)text, size) == 0;
 }
 /* the place that is no card */
 static int drive(void) { return s_disc || !strncmp(s_base, "mass:", 5) ? OWN_ON_USB : OWN_ON_FOLDER; }
@@ -231,12 +300,14 @@ static int place_there(int where, const char *name)
 {
     if (where >= OWN_ON_CARD) return card_own_there(where - OWN_ON_CARD, name);
     if (where != drive() || (s_disc && !drive_there(1))) return -1;
-    return (s_disc ? drive_read(name, NULL, 0) : beside_read(name, NULL, 0)) >= 0;
+    if (recover_local(name) < 0) return -1;
+    const int probe = local_read(name, NULL, 0);
+    return probe == -2 ? 0 : probe < 0 ? -1 : 1;
 }
 static int place_write(int where, const char *name, const uint8_t *data, uint32_t size)
 {
     if (where >= OWN_ON_CARD) return card_own_write(where - OWN_ON_CARD, name, data, size);
-    return s_disc ? drive_write(name, data, size) : beside_write(name, data, size);
+    return local_write(name, data, size);
 }
 
 int own_read(const char *form, int number, int where, uint8_t *to, uint32_t max)
@@ -244,7 +315,7 @@ int own_read(const char *form, int number, int where, uint8_t *to, uint32_t max)
     char name[24];
     snprintf(name, sizeof name, form, number);
     if (where >= OWN_ON_CARD) return card_own_read(where - OWN_ON_CARD, name, to, max);
-    return where != drive() ? -1 : s_disc ? drive_read(name, to, max) : beside_read(name, to, max);
+    return where != drive() || recover_local(name) < 0 ? -1 : local_read(name, to, max);
 }
 
 int own_list(const char *form, int where, int most, int *numbers)

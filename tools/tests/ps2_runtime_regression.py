@@ -23,7 +23,7 @@ def run(cc, directory, name, body, libs=()):
     exe = Path(directory) / name
     c.write_text(body, encoding="utf-8")
     subprocess.run(cc + ["-std=c11", "-Werror=implicit-function-declaration", "-O2", str(c), "-o", str(exe)] + list(libs), check=True)
-    subprocess.run([str(exe)], check=True, timeout=30)
+    subprocess.run([str(exe)], check=True, timeout=30, cwd=directory if name == "folder_commit" else None)
 
 
 def check_batch_harness():
@@ -2215,6 +2215,64 @@ int main(void)
 }
 """)
         card = source("game/platform/ps2/card_store.c")
+        run(cc, tmp, "flush_retry", include + r"""
+typedef uint8_t u8; typedef uint32_t u32;
+#define CARD_IMAGE_SIZE 2
+#define FLUSH_AFTER_FIELDS 2
+#define CARD_STORE_UNFORMATTED -2
+#define RES_NO_ENTRY -4
+#define mc_wait(x) (x)
+#define mcFormat(...) -1
+#define rt_log(...) ((void)0)
+#define mcMkDir(...) (++tries == 1 ? -9 : 0)
+#define card_state(slot) 1
+#define install_icon(...) ((void)0)
+#define card_image_files(img,cb,ctx) cb(ctx)
+#define count_cb(ctx) (++*(ctx))
+#define write_changed(ctx) (++writes)
+#define delete_gone(ctx) ((void)0)
+static int tries,writes;
+static struct {const u8 *pending;u8 shadow[2];int usable,quiet,changed;} s_slot[2];
+struct flush {int slot,ok; const u8 *image;};
+void card_store_save(int,const u8*,u32);
+""" + region(card, "static void flush(int slot)", "/* ---- the settings, from a disc") + r"""
+int main(void){
+    u8 img[2]={1,2};
+    s_slot[0].usable=1;
+    card_store_save(0,img,2);
+    card_store_tick();card_store_tick();
+    assert(!writes && s_slot[0].pending==img);
+    card_store_tick();card_store_tick();
+    assert(writes==1 && !s_slot[0].pending);
+    tries=0;
+    card_store_save(0,img,2);
+    card_store_tick();card_store_tick();
+    s_slot[0].changed=1;
+    card_store_tick();card_store_tick();
+    assert(writes==1 && tries==1);
+}
+""")
+        run(cc, tmp, "folder_commit", include + r"""
+#include <stdio.h>
+#define rename(a,b) (-1)
+#include "storage.c"
+void rt_log(const char *fmt, ...){}
+int iop_load_usb(void){return -1;}
+void iop_delay_ms(unsigned ms){}
+int main(void){
+    const uint8_t bytes[]={1,2,3};
+    uint8_t out[3];
+    assert(storage_save_settings("abc",3));
+    assert(!beside_put("AC3EXT.CFG.TMP",bytes,3));
+    assert(!storage_recover_settings());
+    assert(beside_read("AC3EXT.CFG",out,3)==3 && !memcmp(out,"abc",3));
+    uint32_t marker[]={0x41433301u,3,checksum(bytes,3)};
+    assert(!beside_put("AC3EXT.CFG.OK",(uint8_t*)marker,sizeof marker));
+    assert(!beside_put("AC3EXT.CFG",bytes,1));
+    assert(!storage_recover_settings());
+    assert(beside_read("AC3EXT.CFG",out,3)==3 && !memcmp(out,bytes,3));
+}
+""", ["-I"+str(ROOT/"runtime/src"),"-I"+str(ROOT/"runtime/include")])
         run(cc, tmp, "icon_commit", include + r"""
 #include <stdio.h>
 typedef uint8_t u8; typedef uint32_t u32;
@@ -2238,7 +2296,8 @@ typedef struct { u32 FileSizeByte; } sceMcTblGetDir;
 #define mcGetDir(a,b,c,d,e,t) ((t)->FileSizeByte=sizes[1],1)
 #define path_of(a,b,c) ((void)0)
 """ + region(card, "#define ICON_MAX", "static int remove_file")
-    + region(card, "#define COMMIT_V1", "static int is_game_file") + r"""
+    + region(card, "#define COMMIT_V1", "static int is_game_file")
+    + region(card, "static int recover_own(", "int card_own_there(") + r"""
 int main(void) {
     memset(input,0x55,sizeof input);
     fault=1;
@@ -2251,6 +2310,12 @@ int main(void) {
     assert(finish_replace(0,"TEST.ICN","TEST.ICN.TMP","TEST.ICN.OK"));
     assert(!sizes[1] && !sizes[2] && sizes[0]==sizeof input && !memcmp(input,store[0],sizeof input));
     assert(replace_file(0,"TEST.ICN",input,17) && sizes[0]==17);
+    fault=1;
+    assert(!replace_file(0,"MAP001.AC3M",input,42));
+    assert(recover_own(0,"MAP001.AC3M")==-1);
+    fault=0;
+    assert(recover_own(0,"MAP001.AC3M")==1 && sizes[0]==42 && !sizes[2]);
+    assert(!recover_own(0,"MAP001.AC3M"));
 }
 """)
         run(cc, tmp, "fog_source", include

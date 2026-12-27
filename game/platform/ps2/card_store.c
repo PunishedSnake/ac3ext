@@ -63,6 +63,7 @@ static struct {
     u8 shadow[CARD_IMAGE_SIZE];     /* the image as stored on the card */
     const u8 *pending;              /* image to write when the game goes quiet */
     u32 quiet;
+    u8 changed;                     /* stop writes until the game reloads a changed card */
     u8 usable;                      /* a formatted PS2 card was there at load */
     u8 icon;                        /* icon on the card this session: 0 not yet, ICON_MIG, ICON_RAVEN */
 } s_slot[2];
@@ -95,6 +96,7 @@ static int card_state(int port)
 {
     int type = 0, free_kb = 0, format = 0;
     const int r = mc_wait(mcGetInfo(port, 0, &type, &free_kb, &format));
+    if (r != 0 || type != MC_TYPE_PS2 || !format) s_slot[port].changed = 1;
     if ((r != 0 && r != -1 && r != -2) || type != MC_TYPE_PS2)
         return CARD_STORE_ABSENT;
     return format ? 1 : CARD_STORE_UNFORMATTED;
@@ -274,6 +276,8 @@ int card_store_load(int slot, u8 *destination, u32 size)
         }
     }
 #endif
+    s_slot[slot].pending = NULL;
+    s_slot[slot].changed = state == CARD_STORE_ABSENT;
     s_slot[slot].usable = state == 1;
     if (state != 1) {
         static int told[2];
@@ -549,7 +553,14 @@ static void flush(int slot)
     card_image_files(s_slot[slot].shadow, count_cb, &files);
     if (!files && s_slot[slot].usable)
         return;   /* nothing saved yet: leave the card alone */
-    if (!s_slot[slot].usable) {
+    if (s_slot[slot].usable) {
+        /* No delayed write or automatic retry may follow a card change.
+         * mcGetInfo reports the change only once, so every probe latches it. */
+        if (card_state(slot) != 1 || s_slot[slot].changed) {
+            rt_log("memcard %d: card changed, reload before saving\n", slot + 1);
+            return;
+        }
+    } else {
         const int state = card_state(slot);
         if (state == CARD_STORE_UNFORMATTED && !(image[0] == 'M' && image[1] == 'C')) {
             return;   /* only the game's own format (its card header written) formats the PS2 card */
@@ -565,10 +576,12 @@ static void flush(int slot)
             return;
         }
         s_slot[slot].usable = 1;
+        s_slot[slot].changed = 0;
     }
     const int made = mc_wait(mcMkDir(slot, 0, SAVE_DIR));
     if (made < 0 && made != RES_NO_ENTRY) {
-        rt_log("memcard %d: cannot create the save directory (%d); not saved\n", slot + 1, made);
+        rt_log("memcard %d: directory error %d, retry after quiet interval\n", slot + 1, made);
+        card_store_save(slot, image, CARD_IMAGE_SIZE);
         return;
     }
     struct flush fl = { slot, 1, image };
@@ -625,15 +638,27 @@ int card_store_write_settings(const char *text, u32 size)
 
 /* The player's own files, photos and maps (runtime/include/own_files.h), in
  * the save's directory. */
+/* Finish committed maps and photos before looking up or reusing a number.
+ * Do not turn a failed probe or a damaged stage into a free slot. */
+static int recover_own(int port, const char *name)
+{
+    char marker[40], tmp[40];
+    snprintf(marker, sizeof marker, "%s.OK", name);
+    const int committed = exists(port, marker);
+    if (committed <= 0) return committed;
+    snprintf(tmp, sizeof tmp, "%s.TMP", name);
+    return finish_replace(port, name, tmp, marker) ? 1 : -1;
+}
+
 int card_own_there(int port, const char *name)
 {
     if (!mc_ready() || card_state(port) != 1) return -1;
-    const int there = exists(port, name);
-    return there < 0 ? 0 : there;               /* (no directory yet: it is not there) */
+    const int recovered = recover_own(port, name);
+    return recovered ? recovered : exists(port, name);
 }
 int card_own_read(int port, const char *name, u8 *to, u32 max)
 {
-    return mc_ready() && card_state(port) == 1 ? read_file(port, name, to, max) : -1;
+    return card_own_there(port, name) == 1 ? read_file(port, name, to, max) : -1;
 }
 int card_own_list(int port, const char *form, int most, int *numbers)
 {
@@ -645,7 +670,18 @@ int card_own_list(int port, const char *form, int most, int *numbers)
     for (int k = 1; k <= most; ++k) {               /* (in order, whatever the card's is) */
         char name[24];
         snprintf(name, sizeof name, form, k);
-        for (int i = 0; i < files; ++i) if (!strncmp((const char *)s_dir[i].EntryName, name, sizeof s_dir[i].EntryName)) { numbers[n++] = k; break; }
+        int present = 0;
+        char marker[32];
+        snprintf(marker, sizeof marker, "%s.OK", name);
+        for (int i = 0; i < files; ++i) {
+            const char *entry = (const char *)s_dir[i].EntryName;
+            if (!strncmp(entry, marker, sizeof s_dir[i].EntryName)) {
+                present = recover_own(port, name) == 1;
+                break;
+            }
+            if (!strncmp(entry, name, sizeof s_dir[i].EntryName)) present = 1;
+        }
+        if (present) numbers[n++] = k;
     }
     return n;
 }
@@ -654,9 +690,12 @@ int card_own_write(int port, const char *name, const u8 *data, u32 size)
     if (!mc_ready()) return -1;
     int type = 0, free_kb = 0, format = 0;
     const int r = mc_wait(mcGetInfo(port, 0, &type, &free_kb, &format));
+    if (r != 0 || type != MC_TYPE_PS2 || !format) s_slot[port].changed = 1;
     if ((r != 0 && r != -1 && r != -2) || type != MC_TYPE_PS2 || !format || free_kb < (int)(size / 1024 + 24)) return -1;     /* (some left for a save) */
     if (mc_wait(mcMkDir(port, 0, SAVE_DIR)) == 0) install_icon(port, s_slot[port].shadow, NULL);
     if (size <= sizeof verify) return replace_file(port, name, data, size) ? 0 : -1;
+    /* Large photos cannot be staged in verify. Only create a new file. */
+    if (card_own_there(port, name) != 0) return -1;
     if (write_file(port, name, data, size)) return 0;
     char path[64];
     path_of(path, sizeof path, name);

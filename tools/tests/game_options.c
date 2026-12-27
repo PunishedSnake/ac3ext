@@ -17,8 +17,9 @@ static u32 s_stereo, s_applied, s_saves;
 void req_stereo_set(u32 v) { s_stereo = v; }
 void req_volume_apply(void) { ++s_applied; }
 
+static int fail_save;
 static char s_file[SETTINGS_TEXT];
-int platform_settings_save(void) { ++s_saves; assert(settings_format(s_file, sizeof s_file) < SETTINGS_TEXT - 200); return 1; }
+int platform_settings_save(void) { ++s_saves; if (fail_save) return 0; assert(settings_format(s_file, sizeof s_file) < SETTINGS_TEXT - 200); return 1; }
 static void load(void)
 {
     static char text[SETTINGS_TEXT];
@@ -133,6 +134,14 @@ int main(void)
     assert(!s_options.have);
     assert(!game_options_parse_line("game_options=1 300 0 0 0 0 0") && !game_options_parse_line("game_options=1 2"));
     assert(!game_options_parse_line("game_pad7=00") && !game_options_parse_line("game_pad1=") && !game_options_parse_line("game_pad1=0"));
+    const u32 before = s_saves;
+    g_settings_dirty = fail_save = 1;
+    settings_commit();
+    assert(g_settings_dirty && s_saves == before + 1);
+    fail_save = 0;
+    settings_commit();
+    settings_commit();
+    assert(!g_settings_dirty && s_saves == before + 2);
     puts("game options: kept, read back, a pilot's own");
     return 0;
 }

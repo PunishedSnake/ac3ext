@@ -17,6 +17,8 @@
 
 FILE *storage_open_mode(const char *name, const char *mode);
 int storage_read_only(void);
+int storage_recover_settings(void);
+int storage_save_settings(const char *text, u32 size);
 int card_store_read_settings(char *out, u32 max);
 int card_store_write_settings(const char *text, u32 size);
 void rt_log(const char *fmt, ...);
@@ -51,7 +53,7 @@ void settings_load(void)
             return;
         }
     }
-    FILE *f = storage_open_mode(CFG_NAME, "r");
+    FILE *f = storage_recover_settings() == 0 ? storage_open_mode(CFG_NAME, "r") : NULL;
     if (f) {
         char line[256];                 /* (a pad's line: 147) */
         while (fgets(line, sizeof line, f))
@@ -73,9 +75,7 @@ int platform_settings_save(void)
         if (!ok) rt_log("settings: could not write " CFG_NAME " to the memory card in slot 1\n");
         return ok;
     }
-    FILE *f = storage_open_mode(CFG_NAME, "w");
-    int ok = f && fwrite(text, 1, (size_t)n, f) == (size_t)n;
-    if (f && fclose(f)) ok = 0;
+    const int ok = storage_save_settings(text, (u32)n);
     if (!ok) rt_log("settings: could not write " CFG_NAME "\n");
     return ok;
 }

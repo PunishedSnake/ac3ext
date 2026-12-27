@@ -72,6 +72,7 @@ void mem_slow_write(uint32_t a, uint32_t v, uint32_t n) {}
 #define NOTHING(n) long n(void) { return 0; }
 NOTHING(texpack_note) NOTHING(texpack_trim_cold) NOTHING(dev_audio_submit) NOTHING(disc_both) NOTHING(disc_find) NOTHING(disc_follow)
 NOTHING(disc_note_read) NOTHING(disc_present) NOTHING(disc_read) NOTHING(disc_sector_count)
+NOTHING(storage_recover_settings) NOTHING(storage_save_settings)
 NOTHING(storage_read_only) NOTHING(card_store_read_settings) NOTHING(card_store_write_settings)
 #else
 /* what far_terrain.c calls and this run does not need */

@@ -18,6 +18,8 @@ void     psx_write_word(uint32_t addr, uint32_t value);
 /* ---- Storage (storage.c) ---- */
 const char *storage_init(const char *override, const char *boot);   /* folder holding the game files, or NULL */
 int storage_read_only(void);                         /* the game files are on a disc */
+int storage_recover_settings(void);
+int storage_save_settings(const char *text, uint32_t size);
 FILE *storage_open(const char *name);
 FILE *storage_open_mode(const char *name, const char *mode);
 

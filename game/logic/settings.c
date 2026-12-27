@@ -216,8 +216,9 @@ void settings_commit(void)
 
 int settings_save(void)
 {
-    g_settings_dirty = 0;
-    return platform_settings_save();
+    const int ok = platform_settings_save();
+    g_settings_dirty = !ok;
+    return ok;
 }
 
 const char *settings_label(int id)
