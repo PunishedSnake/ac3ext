@@ -1,7 +1,7 @@
 """EMBLEMS.BIN: pictures of the player's own for the aces' wings, fins and noses
 
-The game brings no emblems of other games: this makes them from pictures the
-player has (docs/ACES.md, "Emblems"). A folder with PNG files, each named by the
+WING overrides the guest wing mark. FIN and NOSE are independent.
+Use a folder with PNG files (docs/ACES.md, "Emblems"), each named by the
 ace and the place: "PIXY WING.png", "MOBIUS 1 FIN.png", "TRIGGER NOSE.png".
 
     header  "AC3E", u32 how many

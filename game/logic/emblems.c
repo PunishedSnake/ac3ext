@@ -1,7 +1,7 @@
 /*
  * logic/emblems.c - EMBLEMS.BIN: pictures the player has made for the aces'
  * wings, fins and noses (tools/ac3lib/emblems.py, docs/ACES.md, "Emblems").
- * Without the file they have none.
+ * A WING record replaces the matching built-in guest mark in paint.c.
  */
 #include "logic/paint.h"
 #include "logic/port.h"

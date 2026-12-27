@@ -76,7 +76,8 @@ read, 256 by 256 with 16 colours a palette:
 5. A picture has a palette of 15: the paint's colours, up to five of the disc's own, and with
    what is left darker ones for the lines and halves for where two colours meet.
 
-It takes 150 to 190 ms in PCSX2 while the mission loads, and nothing in the flight. What two
+Before the guest insignia pass, painting took 150 to 190 ms in PCSX2 while the mission loaded.
+The marks are also baked at load time. The new load time has yet to be measured. What two
 surfaces share, one above the other as an X-49's decks or a left fin's inner side and
 the right one's outer, is the same on both.
 
@@ -137,10 +138,28 @@ replaces.
 
 ### Emblems
 
-None are in this repository or a release: those of the other games are not ours to
-draw. The places for them are there. The builder takes **a folder of the player's own
-pictures** (`--emblems FOLDER`, or the field Emblems; `resub_image.py --emblems` for a folder
-built before) and makes `EMBLEMS.BIN` of them:
+All 15 guests have original wing insignia in `game/logic/guest_marks.h`. The updated
+ELF paints them automatically, even without `EMBLEMS.BIN`. Existing game files can stay
+in place. The 47 local aces retain their previous paint. The guest colour table below
+describes the base schemes. The emblems are new artwork drawn for this port.
+
+[View the 15 pairs of marks at 1× and 9×](guest-marks.svg). These are starboard samples
+from the packed 4-bit page on two synthetic test wings, decoded with the game's RGB555
+palette. Check the actual shapes in RECORDS under ACES, then check unlocked skins in
+the hangar and in flight. Look especially at Pixy's right wing, Trigger's fin strokes,
+and the overlapping surfaces of Selene's X-49.
+
+The painter finds matching upper surfaces on both wings. It stamps the 11×11 drawing
+where it fits, otherwise a separately drawn 7×7 version. If neither fits on both
+wings it skips the pair. It excludes holes, fins, glass and engine parts. Three inks
+share the upper projection's existing palette. A dot leaves the underlying paint or panel
+line visible. Stamping happens after edge blending so a one-texel stroke stays sharp.
+
+A custom WING picture takes precedence on both wings, even a fully transparent one
+if you want the updated colours without the insignia. FIN and NOSE work independently.
+Keep a copy of any existing `EMBLEMS.BIN` before rebuilding it, as the builder writes
+a whole set. Supply a folder of PNG files with `--emblems FOLDER` or the Emblems field.
+For a folder already built, use `resub_image.py --emblems`. Examples include
 
     PIXY WING.png    on both wings, above
     PIXY FIN.png     on the fins, both sides
@@ -149,6 +168,10 @@ built before) and makes `EMBLEMS.BIN` of them:
 The first word or words are any callsign from the tables below, ours too. PNG with 8 bits a
 channel, of any size; what is clear stays clear. In the game a picture is some 6 to
 15 texels wide and has three colours, so simple ones do best.
+
+For a full rollback, use the previous ELF or revert the guest paint code commit.
+The [original files](https://github.com/PunishedSnake/ac3ext/tree/backup/guest-paint-5b62ff8/game/logic)
+include both `aces.c` and `paint.c`. Restoring just the former leaves the wing marks enabled.
 
 ## Ours
 
@@ -211,8 +234,8 @@ Federal Standard and the British Standard where they are known, as near as 15 bi
 | --- | --- | --- | --- | --- | --- | --- |
 | CIPHER | ZERO | Broken Truce | F-15S/MT | grey; outer wings, tail and fins dark blue; 032 | the owner's picture; [wiki](https://acecombat.wiki.gg/wiki/F-15E_-CIPHER-) | 5 enemies without being hit |
 | GRABACR 1 | 5 | Scylla and Charybdis | Su-43 and 1 more | three dark tones | [ModDB](https://www.moddb.com/addons/grabacr-and-ofnir), [another](https://www.moddb.com/addons/f-15smtd-grabacr-camo1); **which three: by eye** | 2 with the gun |
-| ZOE | 2 | Pawns in the Game | F-15S/MT | one red all over | [ModDB](https://www.moddb.com/addons/zone-of-endless-aircrafts), [another](https://www.moddb.com/addons/zoe-mega-pack) | a target in the first 90 s |
-| PIXY | ZERO | Broken Wings | F-15S/MT | two greys; the outer half of the right wing red, and nothing else; 011 | the owner's picture; [wiki](https://acecombat.wiki.gg/wiki/F-15C_-Pixy-) | 4 enemies within 60 s |
+| ZOE | 2 | Pawns in the Game | F-15S/MT | red, with deeper red below and on the nose | [ModDB](https://www.moddb.com/addons/zone-of-endless-aircrafts), [another](https://www.moddb.com/addons/zoe-mega-pack) | a target in the first 90 s |
+| PIXY | ZERO | Broken Wings | F-15S/MT | two greys; red only on the outer half of the right wing; 011 | the owner's picture; [wiki](https://acecombat.wiki.gg/wiki/F-15C_-Pixy-) | 4 enemies within 60 s |
 | SOL 1 | 7 | Sphyrna | Su-37 | dark grey, white below; wingtips white, then orange; orange fin tips | [wiki](https://acecombat.wiki.gg/wiki/Su-30SM), [ModDB](https://www.moddb.com/addons/sol-skins), [a copy for DCS](https://www.digitalcombatsimulator.com/de/files/3306026/) | 2 with the gun |
 | YELLOW 13 | 04 | Megafloat | Su-37 and 1 more | splinter of three greys; tips of wings, fins and tail yellow, dark nose; 013 | the owner's picture; [wiki](https://acecombat.wiki.gg/wiki/Su-37_-Yellow13-) | 4 enemies within 90 s |
 | MOBIUS 1 | 04 | Technology Transfer | F-22C | nearly white with pale patches, dark grey below; 118 | the owner's picture; [wiki](https://acecombat.wiki.gg/wiki/F-22A_-Mobius3-) | 5 enemies without being hit |
