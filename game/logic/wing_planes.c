@@ -212,7 +212,8 @@ static bool texture(u32 k, const UnitModel *m, const u8 *from, const u8 *colours
     memset(&s_square[at], (int)k + 1, n);
     g_unit_pages.page[page] = s_page[page];
     ++g_unit_pages.version[page];
-    unit_polygons_to(m, model, UNIT_PAGE | page, u, v, clut);
+    /* Packed UNITS files have discarded the original aircraft blend bits. */
+    unit_polygons_to(m, model, UNIT_PAGE | 0x20u | page, u, v, clut);
     return true;
 }
 static bool put(u32 k, u32 lib, const Paint *paint)

@@ -131,6 +131,7 @@ u32 draw_engine_flames(u32 context)
         v3_put(work + 36, v3_between(v3_at(work + 20), v3_at(work + 28), thrust));
         const V3 rim[3] = { v3_at(work + 44), v3_at(work + 52), v3_at(geometry + 40) };
         const u32 run = gr_pos();
+        dr_additive();
         GsPoly *q0 = dr_poly(0x3A030303u), *q1 = dr_poly(0x3A030303u);
         dr_rgb4(q0, 0x00010101u, colour, 0x00030303u);
         dr_rgb4(q1, 0x00010101u, colour, 0x00030303u);

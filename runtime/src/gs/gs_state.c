@@ -52,7 +52,7 @@ static inline uint32_t entry_zval(void)
 }
 static int fbtex_of(const PrimState *p)
 {
-    if (!p->textured || p->depth < 2 || s_hr_off) return -1;
+    if (!p->textured || p->depth < 2 || p->depth == UNIT_DEPTH || p->depth == TP_DEPTH || s_hr_off) return -1;
     for (int t = 0; t < 2; t++) {
         const HiresTarget *h = &s_hr[t];
         if (h->valid && p->tpx >= h->x && p->tpx < h->x + h->w && p->tpy >= h->y && p->tpy < h->y + h->h) return t;

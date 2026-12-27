@@ -468,6 +468,7 @@ u32 sun_disc(u32 rec, u32 colour)
     }
     mem_w32(w + 0x7C, mem_r32(w + 0x3C));
     const u32 run = gr_pos();
+    dr_additive();
     dr_state(0xE6000002u);
     for (u32 k = 0; k < 16; k += 2) {
         const u32 rim = w + 0x3C + 4 * k;

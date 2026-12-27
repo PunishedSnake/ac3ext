@@ -228,6 +228,7 @@ u32 trails_draw_weapons(u32 ot, u32 packets)
             const s32 depth = mem_r16s(previous + 24);
             if ((visible & pair) != pair || depth >= K_LAST_BUCKET) continue;
             const u32 run = gr_pos();
+            dr_additive();
             if ((near & pair) != pair) {
                 dr_line(mem_r32(previous + 4) | 0x52000000u, mem_r32(previous + 8), mem_r32(next + 4), mem_r32(next + 8));
             } else {   /* three sheets around the middle line (the last first, as the PS1's links drew them) */
@@ -309,6 +310,7 @@ u32 trails_draw_aircraft(u32 ot, u32 packets)
             if ((visible & pair) != pair || depth >= K_LAST_BUCKET) continue;
             const u32 bucket = ot + ((u32)(depth >> 3)) * 4, run = gr_pos();
             const u32 previousColor = mem_r32(previous + 16), nextColor = mem_r32(next + 16);
+            dr_additive();
             if ((near & pair) != pair) {
                 for (s32 k = 1; k >= 0; --k)
                     dr_line(previousColor | 0x52000000u, tip[i - 1][k].at.xy, nextColor, tip[i][k].at.xy);

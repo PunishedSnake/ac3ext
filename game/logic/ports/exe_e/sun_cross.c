@@ -22,6 +22,7 @@ u32 draw_sun_cross(u32 context)
     const u32 ot = mem_r32(context) + 4u * ((u32)(depth >> 3));
     if (mem_r32s(context + 40) < 8) mem_w32(context + 40, 8);
     const u32 cx = mem_r16(context + 24), cy = mem_r16(context + 26), centre = mem_r32(context + 24), run = gr_pos();
+    dr_additive();
     const s32 radius = mem_r32s(context + 40);
     const s32 thin = (radius >> 4) ? radius >> 4 : 1, half = radius >> 1, quarter = radius >> 2;
     /* a ray: from one point through the centre to the other, a quad on each

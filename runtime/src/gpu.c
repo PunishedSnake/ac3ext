@@ -257,7 +257,9 @@ static inline void apply_draw_state(GsDrawState state)
     switch (state.reg) {
         case GS_DRAW_PAGE:
             s_texpage = state.value & 0x3FFF;
-            gpu_set_texpage(&s_rs, s_texpage);
+            /* E1 bits 12/13 flip sprites. Only polygon texture words can
+             * use those bits as private aircraft and terrain page tags. */
+            gpu_set_texpage(&s_rs, s_texpage & 0xFFFu);
             s_rs.flip_x = (state.value >> 12) & 1; s_rs.flip_y = (state.value >> 13) & 1;
             gsb_set_dither((int)((state.value >> 9) & 1));
             break;

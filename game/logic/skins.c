@@ -91,7 +91,7 @@ static void polygons_to(const UnitModel *m, u32 who, u8 *model)
 {
     u16 clut[OF_ONE];
     for (u32 k = 0; k < OF_ONE; ++k) clut[k] = (u16)(colours_of(who) + k);
-    unit_polygons_to(m, model, UNIT_PAGE | page_of(who), 0, 0, clut);
+    unit_polygons_to(m, model, UNIT_PAGE | 0x20u | page_of(who), 0, 0, clut);
 }
 bool skin_ahab(s32 id, u8 *to)
 {
@@ -171,7 +171,7 @@ void skin_models(u32 pack)
     u8 *const model = there ? painted(a, NEMO, &m) : NULL;
     if (!model) { s_worn = 0; return; }
     free(model);
-    paint_player(there, UNIT_PAGE | page_of(NEMO), colours_of(NEMO));
+    paint_player(there, UNIT_PAGE | 0x20u | page_of(NEMO), colours_of(NEMO));
 }
 u32 skin_record(u32 at)
 {

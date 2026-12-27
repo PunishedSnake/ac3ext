@@ -101,6 +101,9 @@ AC3_INLINE void dr_mode(u32 dither, u32 display, u32 page)
 {
     dr_state(0xE1000000u | (page & 0x9FFu) | (display ? 0x200u : 0u) | (dither ? 0x400u : 0u));
 }
+/* Each independently sorted light run must select additive blending.
+ * A black edge in half-blend mode darkens the scene underneath it. */
+AC3_INLINE void dr_additive(void) { dr_mode(0, 1, 0x20u); }
 /* a texture page's word from a place in it, its depth (0-2: 4, 8, 16 bits) and blend; a palette's from its place */
 AC3_INLINE u32 dr_page(u32 x, u32 y, u32 depth, u32 blend)
 {
