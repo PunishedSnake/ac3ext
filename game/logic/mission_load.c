@@ -227,7 +227,7 @@ u32 unpack_briefing(void)
     mem_w32(d, d + 0x10);
     u32 at = plane_models(d + 0x10);
     if (!at) at = ulz_decode(mem_r32(top), d + 0x10);
-    if (skin_worn()) skin_models(d + 0x10);                         /* (in the paint of an ace: skins.c) */
+    if (skin_worn()) skin_models(d + 0x10, at - (d + 0x10));                         /* (in the paint of an ace: skins.c) */
     mem_w32(d + 4, at);
     at = skin_record(plane_flown() ? plane_definition(at) : ulz_decode(mem_r32(top + 4), at));
     mem_w32(d + 8, at);

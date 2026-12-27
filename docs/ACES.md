@@ -131,10 +131,15 @@ one back; a guest two to three. A step:
 | mobility | pitch, yaw and roll 6 % |
 | armour | a missile takes 3 points less (of some 20) |
 
-The paint is made from the library's model. The player's own comes in twelve pieces, for sticks, brakes and
-engines, and has the same shape: `paint_player` sends its polygons to the same texture, but for
-glass, engines and what is behind them. The hangar shows the library's model at the size of the one it
-replaces.
+Flight paints the stock player pack at load time. The hull, stick, brake and
+rudder parts contribute to a common projection. Glow, secondary poses, normals
+and point streams stay in their original slots. The selector paints the decoded
+hangar mesh before relocation, using its saved palette before the menu fade.
+Only UV, page and CLUT fields are rewritten. Invalid packs fall back to stock.
+Player canopy regions are based on the disc sheets. Fin and nozzle classification
+uses position and normals, so inspect moving surfaces and unusual airframes in flight.
+Enemies and the Records viewer still project from units. Versus uses a unit slot for
+Ahab even without a skin. His paint is applied in place to that slot's own model.
 
 ### Emblems
 

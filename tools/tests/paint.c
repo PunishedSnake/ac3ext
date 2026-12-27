@@ -70,6 +70,64 @@ static void check_custom(const u16 *grey, const u32 *detail)
     }
 }
 
+/* A selector box, then a 12-entry player directory. Keep everything but
+ * texture words byte-identical, including normals, poses and glow. */
+static void check_player(const Paint *paint)
+{
+    static u8 pack[52 + 12 * 384], before[sizeof pack], native[32768];
+    static u16 pal[128];
+    memset(native, 0x11, sizeof native);
+    for (u32 i = 0; i < 128; ++i) pal[i] = 0xC210;
+    box();
+    memcpy(before, model, sizeof model);
+    assert(paint_player(paint, 4, model, sizeof model, false, native, (const u8 *)pal, 0x1027, 64, page, colours));
+    assert(!memcmp(before, model, 164));
+    for (u32 q = 0; q < 6; ++q) assert(!memcmp(before + 164 + q * 36, model + 164 + q * 36, 24));
+    assert(memcmp(before, model, sizeof model));
+
+    box();
+    const u32 count = 12;
+    memcpy(pack, &count, 4);
+    for (u32 i = 0; i < count; ++i) {
+        const u32 start = 52 + i * 384;
+        memcpy(pack + 4 + 4 * i, &start, 4);
+        u8 *const part = pack + start;
+        memcpy(part, model, 164);
+        for (u32 q = 0; q < 6; ++q) {
+            u8 *const dst = part + 164 + q * 24;
+            memcpy(dst, model + 164 + q * 36, 12);
+            memcpy(dst + 12, model + 188 + q * 36, 12);
+            dst[14] = 0x15; dst[15] = 0x4E; dst[18] = 0x3B;
+        }
+    }
+    memcpy(before, pack, sizeof pack);
+    assert(!paint_player(paint, 4, pack, 52 + 9 * 384 + 64, true, native, (const u8 *)pal, 0x1027, 64, page, colours));
+    assert(!memcmp(pack, before, sizeof pack));
+    pack[52 + 9 * 384 + 168] = 255;
+    assert(!paint_player(paint, 4, pack, sizeof pack, true, native, (const u8 *)pal, 0x1027, 64, page, colours));
+    memcpy(pack, before, sizeof pack);
+    assert(paint_player(paint, 4, pack, sizeof pack, true, native, (const u8 *)pal, 0x1027, 64, page, colours));
+    assert(!memcmp(pack, before, 52));
+    for (u32 i = 0; i < count; ++i) {
+        const u32 at = 52 + i * 384;
+        if (i != 1 && i != 2 && i != 7 && i != 9) {
+            assert(!memcmp(pack + at, before + at, 384));
+            continue;
+        }
+        assert(!memcmp(pack + at, before + at, 164));
+        u32 changed = 0;
+        for (u32 q = 0; q < 6; ++q) {
+            const u32 j = at + 164 + 24 * q;
+            assert(!memcmp(pack + j, before + j, 12));
+            if (!memcmp(pack + j + 12, before + j + 12, 12)) continue;
+            assert(pack[j+14] >= 64 && pack[j+14] < 70 && !pack[j+15]);
+            assert(pack[j+18] == 0x27 && pack[j+19] == 0x10);
+            ++changed;
+        }
+        assert(changed >= 5);
+    }
+}
+
 int main(void)
 {
     static const u16 k_grey[16] = { 0x8000, 0xC210, 0xC210, 0xC210, 0xC210, 0xC210, 0xC210, 0xC210, 0xC210, 0xC210, 0xC210, 0xC210, 0xC210, 0xC210, 0xC210, 0xC210 };
@@ -96,6 +154,7 @@ int main(void)
     }
     assert(found[0] == 1 && found[1] == 1 && found[2] == 2);
     check_custom(k_grey, k_detail);
+    check_player(&paint);
     puts("paint ok");
     return 0;
 }

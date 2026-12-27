@@ -7,26 +7,24 @@
  * player's aircraft gets the one that is under the paint, as with those of
  * Ace Combat 2 (planes.c).
  *
- * The paint is made from the library's model of that aircraft (UNITS.BIN), as
- * the ace's own is. The player's is the same shape in more pieces, so it takes
- * up the same texture (paint_player), and keeps the disc's for its glass and its
- * engines. The hangar shows the library's.
+ * The flight and selector are painted on their own geometry. Only the
+ * Versus unit slot takes a UNITS.BIN model, as for a stock opponent.
  */
 #include "logic/skins.h"
 #include "logic/duo.h"
 #include "logic/own_mission.h"
 #include "logic/port.h"
 #include "logic/seat.h"
-#include "logic/wing_planes.h"
 #include "tile_pages.h"
 
 #include <malloc.h>
 #include <math.h>
 #include <stdlib.h>
 
+extern void vram_read(int x, int y, int w, int h, u16 *dst, int stride) __attribute__((weak));
 void rt_log(const char *fmt, ...);
 
-enum { NEMO, AHAB, OF_ONE = 8, RECORD = 140, WINDOW = 0x4000 };
+enum { NEMO, AHAB, OF_ONE = 8, RECORD = 140 };
 static u32 page_of(u32 who) { return UNIT_PAGES - 1 - who; }
 static u32 colours_of(u32 who) { return WING_PALETTES + OF_ONE * who; }
 static s32 s_worn, s_hangar;
@@ -68,85 +66,61 @@ bool skin_hangar_step(s32 base, u32 repeat)
     return s_hangar != was;
 }
 
-/* the library's model in the ace's paint, its texture where the renderer looks for it; NULL: there is none */
-static u8 *painted(const Ace *a, u32 who, const UnitModel **is)
+/* Ahab occupies a unit slot even with no skin. Paint the actual model
+ * allocated for that slot. Never copy in a second model of guessed size. */
+bool skin_ahab(s32 id, const UnitModel *m, u8 *model)
 {
-    const s32 lib = wing_plane_lib(a->plane);
-    const UnitModel *const m = lib < 0 ? NULL : unit_model((u32)lib);
-    if (!m) return NULL;
+    const Ace *const a = skin(id);
+    if (!a || !model || !m || m->kind != UNIT_FLIES || m->type != a->plane || !unit_texture_valid(m)) return false;
+    const u32 who = AHAB;
     const u32 size = 8192u * m->squares, many = AC3_MIN(m->palettes, (u32)OF_ONE), page = page_of(who);
-    u8 *const model = unit_picture((u32)lib), *const texels = memalign(64, size + 256);
+    u8 *const texels = memalign(64, size + 256);
     if (!s_page[who]) s_page[who] = memalign(64, TILE_PAGE_BYTES);
-    const bool ok = model && texels && s_page[who] && unit_from_disc(texels, m->texture_at, size) && unit_from_disc(texels + size, m->palettes_at, 32 * many)
+    const bool ok = texels && s_page[who] && unit_from_disc(texels, m->texture_at, size) && unit_from_disc(texels + size, m->palettes_at, 32 * many)
                  && paint_model(&a->paint, m->type, model, m->details, m->detail_at, texels, m->squares == 4 ? 128 : 64, texels + size, many, s_page[who], &g_unit_pages.colours[colours_of(who)]);
     free(texels);
-    if (!ok) { free(model); return NULL; }
+    if (!ok) return false;
     g_unit_pages.page[page] = s_page[who];
     ++g_unit_pages.version[page];
-    *is = m;
-    return model;
-}
-
-static void polygons_to(const UnitModel *m, u32 who, u8 *model)
-{
     u16 clut[OF_ONE];
     for (u32 k = 0; k < OF_ONE; ++k) clut[k] = (u16)(colours_of(who) + k);
     unit_polygons_to(m, model, UNIT_PAGE | 0x20u | page_of(who), 0, 0, clut);
-}
-bool skin_ahab(s32 id, u8 *to)
-{
-    const Ace *const a = skin(id);
-    const UnitModel *m;
-    u8 *const model = a ? painted(a, AHAB, &m) : NULL;
-    if (!model) return false;
-    polygons_to(m, AHAB, model);
-    memcpy(to, model, m->model_size);
-    free(model);
     return true;
 }
 
-/* three streams of a model's points, for three distances: threes of them */
-static s16 *stream(u8 *model, u32 which, u32 *numbers)
-{
-    u32 at, n;
-    memcpy(&at, model + 4 + 4 * which, 4); memcpy(&n, model + at, 4);
-    *numbers = (n + 2) / 3 * 10;
-    return (s16 *)(void *)(model + at + 4);
-}
-static s32 widest(u8 *model)
-{
-    u32 n;
-    const s16 *const p = stream(model, 2, &n);
-    s32 most = 1;
-    for (u32 k = 0; k < n; ++k) if (k % 10 < 9) most = AC3_MAX(most, abs(p[k]));
-    return most;
-}
-bool skin_shown(s32 id, u32 to)
+/* Read the player's own panel texture after upload. The menu has already
+ * replaced its CLUT with fade grey, so use the saved palette from assets.c. */
+static bool own_skin(s32 id, u32 to, u32 bytes, bool flight)
 {
     const Ace *const a = skin(id);
-    u8 *const there = mem_ptr(to, WINDOW);
-    const UnitModel *m;
-    u8 *const model = a && there ? painted(a, NEMO, &m) : NULL;
-    if (!model) return false;
-    const u32 size = (m->details > 1 ? m->detail_at[1] : m->model_size) - m->detail_at[0];
-    const bool ok = size <= WINDOW;
-    if (ok) {
-        UnitModel with = *m;
-        with.details = 1;
-        polygons_to(&with, NEMO, model);
-        /* as large as the aircraft it takes the place of: some are smaller there, to fit into the window */
-        u8 *const own = model + m->detail_at[0];
-        const s32 is = widest(own), want = widest(there);
-        if (abs(is - want) > 2) for (u32 s = 0; s < 3; ++s) {
-            u32 n;
-            s16 *const p = stream(own, s, &n);
-            for (u32 k = 0; k < n; ++k) if (k % 10 < 9) p[k] = (s16)(p[k] * want / is);
-        }
-        memcpy(there, own, size);
+    u8 *const own = a && bytes && bytes <= 0x10000 ? mem_ptr(to, bytes) : NULL;
+    if (!own || !vram_read) return false;
+    const u32 page = page_of(NEMO), base = colours_of(NEMO);
+    const int side = flight ? 256 : 128;
+    const u32 size = (u32)(side * side / 2);
+    if (!s_page[NEMO]) s_page[NEMO] = memalign(64, TILE_PAGE_BYTES);
+    if (!s_page[NEMO]) return false;
+    u16 *const pixels = memalign(64, size + 256);
+    if (!pixels) return false;
+    u16 *const pal = pixels + size / 2;
+    vram_read(flight ? 704 : 768, 256, side / 4, side, pixels, side / 4);
+    if (flight) vram_read(336, 312, 16, 8, pal, 16);
+    else {
+        const u32 menu = mem_r32(0x80112DC4u);
+        const u8 *const saved = mem_ptr(mem_r32(menu + 0xD0), 256);
+        if (!saved) { free(pixels); return false; }
+        memcpy(pal, saved, 256);
     }
-    free(model);
-    return ok;
+    const bool ok = paint_player(&a->paint, a->plane, own, bytes, flight, (const u8 *)pixels, (const u8 *)pal,
+                                 UNIT_PAGE | 0x20u | page, base, s_page[NEMO], &g_unit_pages.colours[base]);
+    free(pixels);
+    if (!ok) return false;
+    g_unit_pages.page[page] = s_page[NEMO];
+    ++g_unit_pages.version[page];
+    return true;
 }
+
+bool skin_shown(s32 id, u32 to, u32 bytes) { return own_skin(id, to, bytes, false); }
 
 /* the chart: power, attack, stability, mobility, armour; and what stands for the first and the last beside it */
 void skin_measures(s32 id, u8 *m)
@@ -162,16 +136,12 @@ void skin_measures(s32 id, u8 *m)
 
 /* ---- the flight ---- */
 
-void skin_models(u32 pack)
+void skin_models(u32 pack, u32 bytes)
 {
-    enum { MODELS = 12, MOST = 33000 };
-    const Ace *const a = skin(s_worn);
-    u8 *const there = a ? mem_ptr(pack, MOST) : NULL;
-    const UnitModel *m;
-    u8 *const model = there ? painted(a, NEMO, &m) : NULL;
-    if (!model) { s_worn = 0; return; }
-    free(model);
-    paint_player(there, UNIT_PAGE | 0x20u | page_of(NEMO), colours_of(NEMO));
+    if (!own_skin(s_worn, pack, bytes, true)) {
+        rt_log("skins: native paint unavailable for %d (%u bytes), keeping stock aircraft\n", s_worn, (unsigned)bytes);
+        s_worn = 0;
+    }
 }
 u32 skin_record(u32 at)
 {

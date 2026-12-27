@@ -64,8 +64,12 @@ void o2x_selector_model_load(void)
     const u32 pack = ld_relocate_dir(mem_r32(mem_r32(menu + 0xF4) + 4 * group));
     const bool own = o2x_hangar_plane(mem_r32(mem_r32(K_SELECTOR) + 4));            /* (an aircraft of another game: planes.c) */
     o2_upload_menu_palette(own ? 0 : mem_r32(pack));
-    if (!own) ulz_decode(mem_r32(pack + 4), mem_r32(mem_r32(K_SELECTOR) + 4));
-    if (o2x_hangar_skin()) skin_shown(o2x_hangar_skin(), mem_r32(mem_r32(K_SELECTOR) + 4));       /* (in the paint of an ace: skins.c) */
+    if (!own) {
+        const u32 to = mem_r32(mem_r32(K_SELECTOR) + 4);
+        const u32 end = ulz_decode(mem_r32(pack + 4), to);
+        const s32 id = o2x_hangar_skin();
+        if (id) skin_shown(id, to, end - to);
+    }
     o2x_selector_model_there();
 }
 

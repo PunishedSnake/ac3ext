@@ -234,7 +234,8 @@ static void into_table(const Ready *r)
 }
 static bool load(const UnitModel *m, s32 painted, u8 *model)
 {
-    return painted ? skin_ahab(painted, model) : unit_from_disc(model, m->model_at, m->model_size) && put_texture(m, model);
+    return unit_from_disc(model, m->model_at, m->model_size) &&
+           (painted ? skin_ahab(painted, m, model) : put_texture(m, model));
 }
 static const Ready *ready(u32 lib, s32 painted)
 {
