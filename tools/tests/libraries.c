@@ -23,6 +23,8 @@ int main(void)
     assert(planes()==1 && unit_models()==1 && opens==4);
     UnitModel m = {.squares=4,.palettes=8};
     assert(unit_texture_valid(&m));
+    m.palettes=0;
+    assert(!unit_texture_valid(&m));
     m.palettes=9;
     assert(!unit_texture_valid(&m));
     m.palettes=1; m.squares=2;

@@ -47,7 +47,7 @@ typedef struct UnitModel {
 } UnitModel;                        /* 256 bytes */
 static inline bool unit_texture_valid(const UnitModel *m)
 {
-    return (m->squares == 1 || m->squares == 4) && m->palettes <= 8;
+    return (m->squares == 1 || m->squares == 4) && m->palettes && m->palettes <= 8;
 }
 void unit_models_retry(void);
 u32  unit_models(void);             /* 0: there is no UNITS.BIN */
