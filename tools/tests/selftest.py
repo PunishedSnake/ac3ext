@@ -720,6 +720,7 @@ def test_render_hosts():
         for name, more in (('render_dense', guest), ('render_walk', []), ('render_patch', guest), ('geom', ['-lm']), ('render_smooth', ['game/core/mem.c', '-lm']),
                            ('jpeg', ['-Iruntime/src', '-lm']), ('map_file', ['game/logic/map_file.c']),
                            ('libraries', ['game/logic/planes.c','game/logic/own_mission.c','-lm']),
+                           ('guest_paint', ['game/logic/aces.c', '-lm']),
                            ('game_options', ['game/logic/settings.c', 'game/core/mem.c', '-lm']), ('paint', ['game/logic/paint.c', '-lm'])):
             exe = os.path.join(tmp, name)
             made = subprocess.run(['gcc', *flags, f'tools/tests/{name}.c', *more, '-o', exe], cwd=REPO)

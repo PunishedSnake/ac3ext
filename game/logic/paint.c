@@ -18,6 +18,7 @@
  * A picture has a palette of 16: each colour of the paint, and a darker one for lines.
  */
 #include "logic/paint.h"
+#include "guest_marks.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -535,7 +536,74 @@ static u16 between(u16 a, u16 b)
     return (u16)out;
 }
 static u8 s_kept[SIDE * SIDE / 8];              /* the page's texels with the disc's own on them, a bit each */
-static void picture(const Job *job, const Sheet *s, u32 view, Texel *texel, u8 *is, u8 *page, u16 colours[16])
+/* A player's wing picture replaces the whole pair, including its clear parts.
+ * Fin and nose pictures occupy other projections. */
+static const WingMark *wing_mark(const Job *job, const char *name)
+{
+    if (!name) return NULL;
+    for (u32 k = 0; k < job->layers; ++k)
+        if (job->layer[k].shape == MARK && (job->layer[k].views & (1 << TOP))) return NULL;
+    for (u32 k = 0; k < sizeof k_wing_marks / sizeof *k_wing_marks; ++k)
+        if (!strcmp(k_wing_marks[k].name, name)) return &k_wing_marks[k];
+    return NULL;
+}
+
+typedef struct { s32 along, across, size; } WingPlace;
+
+/* Find the largest common square of uninterrupted wing skin. run[i+1] is the
+ * side of the largest such square ending at (i,j), in both halves at once.
+ * Prefer a margin of one texel, then the spot 60% of the way out. */
+static WingPlace wing_place(const Texel *texel, s32 w, s32 h)
+{
+    u8 run[SIDE + 1] = { 0 };
+    WingPlace best = { 0 };
+    s32 score = -1;
+    for (s32 j = 0; j < h / 2; ++j) {
+        s32 diag = 0;
+        for (s32 i = 0; i < w; ++i) {
+            const s32 up = run[i + 1];
+            s32 n = diag < up ? diag : up;
+            if (n > run[i]) n = run[i];
+            diag = up;
+            if (texel[w * j + i].on != PAINTED || texel[w * (h - 1 - j) + i].on != PAINTED) n = 0;
+            else ++n;
+            run[i + 1] = (u8)n;
+            if (n < 7) continue;
+            const s32 side = n >= 11 ? 11 : 7, pad = n >= side + 2;
+            const s32 a = i - side / 2 - pad, b = j - side / 2 - pad;
+            if (100 * a < 35 * w || 100 * a > 83 * w || 100 * b < 10 * h || 100 * b > 30 * h) continue;
+            const s32 rank = (side + pad) * SIDE - abs(a - w * 63 / 100) - abs(b - h / 5);
+            if (rank > score) {
+                best = (WingPlace){ a - side / 2, b - side / 2, side };
+                score = rank;
+            }
+        }
+    }
+    return best;
+}
+
+/* Stamp after edge mixing, before making the CLUT. One pixel is one texel.
+ * Read both upright with the nose up, including on a turned atlas patch. */
+static void stamp_wings(Job *job, const WingMark *mark, const Texel *texel, s32 w, s32 h, u8 *is, u32 *area)
+{
+    const WingPlace p = wing_place(texel, w, h);
+    if (!p.size || job->colours > 32 - 3) return;
+    u8 ink[3];
+    for (u32 k = 0; k < 3; ++k) ink[k] = colour_of(job, mark->ink[k]);
+    for (s32 y = 0; y < p.size; ++y) for (s32 x = 0; x < p.size; ++x) {
+        const char c = p.size == 11 ? mark->large[y][x] : mark->small[y][x];
+        if (c == '.') continue;
+        for (s32 wing = 0; wing < 2; ++wing) {
+            const s32 j = (wing ? h - p.across - p.size : p.across) + x;
+            u8 *const pixel = &is[w * j + p.along + y];
+            --area[*pixel];
+            *pixel = ink[c - '1'];
+            ++area[*pixel];
+        }
+    }
+}
+
+static void picture(Job *job, const WingMark *mark, const Sheet *s, u32 view, Texel *texel, u8 *is, u8 *page, u16 colours[16])
 {
     enum { COLOURS = 32, HALVES = 64, NONE = 255 };         /* what a texel is: one of the colours; one of these + that, its darker one; or half of two */
     const s32 w = s->wide[view], h = s->tall[view];
@@ -578,6 +646,7 @@ static void picture(const Job *job, const Sheet *s, u32 view, Texel *texel, u8 *
         } else if (t->shade) *here = (u8)(COLOURS + own);
         ++area[*here];
     }
+    if (view == TOP && mark) stamp_wings(job, mark, texel, w, h, is, area);
     /* the palette, 1 to 15: the colours, the largest first; the disc's own; then the darker ones and the halves, as many as there is room for */
     u32 used = 1, many = 0, own_first[2], own_many[2];
     u8 order[COLOURS], at[2 * COLOURS + HALVES] = { 0 };
@@ -703,6 +772,7 @@ bool paint_model(const Paint *paint, u32 type, u8 *model, u32 details, const u32
     if (fine) {
         read_layers(job, paint->layers);
         add_emblems(job, &s_sheet, paint->whose, fin);
+        const WingMark *const mark = wing_mark(job, paint->whose);
         memset(page, 0, PAINTED_PAGE);
         memset(s_kept, 0, sizeof s_kept);
         memset(colours, 0, 32 * PAINTED_PALETTES);
@@ -743,7 +813,7 @@ bool paint_model(const Paint *paint, u32 type, u8 *model, u32 details, const u32
                         });
                 }
             }
-            picture(job, &s_sheet, v, texel, is, page, colours[v]);
+            picture(job, mark, &s_sheet, v, texel, is, page, colours[v]);
         }
         /* the polygons, of all details: where they lie in the pictures, and their light */
         for (u32 d = 0; d < details; ++d) {

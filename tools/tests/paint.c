@@ -43,6 +43,33 @@ static u32 seen(const u8 *q, const float part[4])       /* the colour at a place
     return colours[w[0] >> 16][i];
 }
 
+/* Like the loader, a record can exist even if all its pixels are clear. */
+static Emblem custom = { "PIXY WING", { 0x00FF00, 0, 0 }, { 0 } };
+const Emblem *emblem(const char *name, u32 length)
+{
+    return length == strlen(custom.name) && !memcmp(name, custom.name, length) ? &custom : NULL;
+}
+
+static void check_custom(const u16 *grey, const u32 *detail)
+{
+    const Paint guest = { "all 808080", "PIXY" };
+    for (u32 pass = 0; pass < 4; ++pass) {
+        if (pass == 1) memset(custom.texel, 1, sizeof custom.texel);
+        if (pass == 2) strcpy(custom.name, "PIXY NOSE");
+        if (pass == 3) strcpy(custom.name, "PIXY FIN");
+        box();
+        assert(paint_model(&guest, 200, model, 1, detail, texels, 64, (const u8 *)grey, 1, page, colours));
+        u32 green = 0, red = 0;
+        for (u32 k = 1; k < 16; ++k) {
+            const u16 c = colours[0][k];
+            if (c == 0x83E0) ++green;
+            else if ((c & 31) > (c >> 5 & 31)) ++red;
+        }
+        assert((green != 0) == (pass == 1));
+        assert((red != 0) == (pass >= 2));
+    }
+}
+
 int main(void)
 {
     static const u16 k_grey[16] = { 0x8000, 0xC210, 0xC210, 0xC210, 0xC210, 0xC210, 0xC210, 0xC210, 0xC210, 0xC210, 0xC210, 0xC210, 0xC210, 0xC210, 0xC210, 0xC210 };
@@ -68,6 +95,7 @@ int main(void)
         if (rear || ahead) { assert(seen(at, middle) == green); ++found[2]; }
     }
     assert(found[0] == 1 && found[1] == 1 && found[2] == 2);
+    check_custom(k_grey, k_detail);
     puts("paint ok");
     return 0;
 }

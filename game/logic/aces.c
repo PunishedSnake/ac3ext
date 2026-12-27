@@ -10,8 +10,8 @@
  *   On EASY nobody comes. Ours come from NORMAL up; a guest on HARD and VERY
  *   HARD, once the mission's own ace is on the list of those shot down.
  *
- * The colours of the guests: docs/ACES.md says where each was looked up. Their
- * emblems are not here.
+ * The colours of the guests: docs/ACES.md says where each was looked up. The original
+ * pixel insignia live in guest_marks.h.
  */
 #include "logic/aces.h"
 #include "logic/extra_units.h"
@@ -175,45 +175,45 @@ static const Ace k_ace[] = {
       { "all 5C666D; clouds 3F4B38 38 48 5; under all 8D989C; z0-8 all 24282C", "INTEREST" }, { 1, 1, 0, 0, 0 } },
     /* guests */
     { "CIPHER",     "ZERO", 5, 4, 3, 0, WHEN_CLEAN, 5, 0,
-      { "all ABAFAC; clouds 8B9292 42 42 5; under all B9BEBC; z0-9 all 979D9C; top z56-86 x42-200 all 2B3350; under z56-86 x42-200 all 2B3350; fin all 2B3350; "
-        "top z86-101 x34-200 all 2B3350; body sides num 26282A 032 19 21 5; fin sides num C8CCCC 032 90 50 5", "CIPHER" }, { 1, 1, 0, 1, 0 } },
+      { "all ABAFAC; clouds 8B9292 42 42 5; under all B9BEBC; z0-9 all 979D9C; top z56-86 x42-200 all 223C78; under z56-86 x42-200 all 223C78; fin all 223C78; "
+        "z86-101 x34-200 all 223C78; body sides num 26282A 032 19 21 5; fin sides num C8CCCC 032 90 50 5", "CIPHER" }, { 1, 1, 0, 1, 0 } },
     { "GRABACR 1",  "5", 9, 17, 3, 1, WHEN_GUN, 2, 0,
-      { "all 34393E; clouds 1C1F23 34 40 8; clouds 4B4A44 26 26 12; under all 3E4246; z0-8 all 1C1F23", "GRABACR 1" }, { 0, 1, 0, 1, 1 } },
+      { "all 3C444B; clouds 181D24 34 40 8; clouds 565950 26 26 12; under all 3E4246; z0-8 all 181D24", "GRABACR 1" }, { 0, 1, 0, 1, 1 } },
     { "ZOE",        "2", 14, 4, 3, 0, WHEN_TIME, 90, 0,
-      { "all B0171C; under all 9C1418; z0-9 all 7E1014", "ZOE" }, { 2, 0, 0, 1, 0 } },
+      { "all C31622; under all A20C1A; z0-9 all 860F17", "ZOE" }, { 2, 0, 0, 1, 0 } },
     { "PIXY",       "ZERO", 16, 4, 3, 0, WHEN_KILLS, 4, 60,
-      { "all B9C0C2; clouds 8F989C 42 42 5; under all C2C8C8; z0-9 all A4ACAE; top z56-86 x47-200 starboard all A3182A; "
-        "under z56-86 x47-200 starboard all A3182A; body sides num 26282A 011 19 21 5; fin sides num 26282A 011 90 50 5", "PIXY" }, { 0, 2, 0, 1, 0 } },
+      { "all B9C0C2; clouds 889398 42 42 5; under all C2C8C8; z0-9 all A4ACAE; top z56-86 x47-200 starboard all C21E32; "
+        "under z56-86 x47-200 starboard all C21E32; body sides num 26282A 011 19 21 5; fin sides num 26282A 011 90 50 5", "PIXY" }, { 0, 2, 0, 1, 0 } },
     { "SOL 1",      "7", 17, 16, 3, 0, WHEN_GUN, 2, 0,
-      { "all 40434D; under all DADDDD; sides body y0-34 all DADDDD; z0-10 all 30333B; x72-80 z58-90 all E6E8E8; x80-200 z58-90 all D9701F; "
-        "fin y80-200 all D9701F", "SOL 1" }, { 0, 0, 1, 2, 0 } },
+      { "all 363C49; under all DADDDD; sides body y0-34 all DADDDD; z0-10 all 30333B; x72-80 z58-90 all E6E8E8; x80-200 z58-90 all F27A1B; "
+        "fin y80-200 all F27A1B", "SOL 1" }, { 0, 0, 1, 2, 0 } },
     { "YELLOW 13",  "04", 21, 16, 3, 1, WHEN_KILLS, 4, 90,
-      { "all A5A39A; splinter 7B7E80 17 0 34 4; splinter 5F6365 17 34 50 4; under all A9B2B6; z0-11 all 5B6166; x78-200 z58-90 all C4A540; "
-        "fin y84-200 all C4A540; x0-9 z93-200 all C4A540; body sides num E3CF62 013 16.5 30 5", "YELLOW 13" }, { 1, 0, 0, 2, 0 } },
+      { "all A5A39A; splinter 7B7E80 17 0 34 4; splinter 5F6365 17 34 50 4; under all A9B2B6; z0-11 all 5B6166; x78-200 z58-90 all EDC52B; "
+        "fin y84-200 all EDC52B; x0-9 z93-200 all EDC52B; body sides num F9D853 013 16.5 30 5", "YELLOW 13" }, { 1, 0, 0, 2, 0 } },
     { "MOBIUS 1",   "04", 27, 6, 3, 0, WHEN_CLEAN, 5, 0,
-      { "all D6DAD8; clouds B7BEBE 30 34 4; under all 66757C; sides body y0-36 all 66757C; top rim B0B8BA 0 14; fin all C4CACA; fin z92-200 all 9AA4A8; "
+      { "all D6DAD8; clouds ACBBBF 30 34 4; under all 66757C; sides body y0-36 all 66757C; top rim 9DAEB5 0 14; fin all C4CACA; fin z92-200 all 9AA4A8; "
         "fin sides num 2C3238 118 82 52 5", "MOBIUS 1" }, { 1, 1, 0, 1, 0 } },
     { "OFNIR 1",    "5", 28, 16, 3, 1, WHEN_SAVE, 5, 5,
-      { "all C3C8C6; clouds 8E9AA0 34 45 6; under all D0D4D2; z0-10 all E4E6E4", "OFNIR 1" }, { 2, 1, 0, 0, 0 } },
+      { "all CFD5D5; clouds 8196A3 34 45 6; under all D0D4D2; z0-10 all E4E6E4", "OFNIR 1" }, { 2, 1, 0, 0, 0 } },
     { "PASTERNAK",  "6", 33, 8, 3, 0, WHEN_OTHERS, 4, 0,
-      { "all 87382F; clouds 2B1F20 26 46 7; clouds 602C28 18 22 3; z0-26 all 1B1C20; under all 3A2022; under clouds 1B1C20 26 50 7; "
-        "x44-200 z54-88 edge B4B9BE 0 22; body sides num CBD36A 009 21 54 5", "PASTERNAK" }, { 0, 2, 1, 0, 0 } },
+      { "all 9E362E; clouds 201C21 26 46 7; clouds 602C28 18 22 3; z0-26 all 1B1C20; under all 3A2022; under clouds 1B1C20 26 50 7; "
+        "x44-200 z54-88 edge CCD1D5 0 22; body sides num CBD36A 009 21 54 5", "PASTERNAK" }, { 0, 2, 1, 0, 0 } },
     { "HUGIN",      "7", 34, 27, 3, 0, WHEN_TIME, 60, 0,
-      { "all 6E6866; splinter 5B5755 15 0 34 6; under all 3A3838; top z14-46 x11-15 all E8ECEC; top z60-61.5 x15-62 all E8ECEC; "
-        "top z60-84 x62-65.5 all E8ECEC; fin y70-200 all 524E4E", "HUGIN" }, { 2, 0, -1, 2, 0 } },
+      { "all 6E6866; splinter 4D4848 15 0 34 6; under all 3A3838; top z14-46 x11-15 all F8FBFF; top z60-62 x15-62 all F8FBFF; "
+        "top z60-84 x62-65.5 all F8FBFF; fin y70-200 all 524E4E", "HUGIN" }, { 2, 0, -1, 2, 0 } },
     { "ARES",       "8", 35, 6, 3, 1, WHEN_SAVE, 5, 6,
-      { "all 1D2026; top z13-52 x0-34 rim D8861E 14 27; top z12-13.5 x0-20 all D8861E; top z36-101 x34-96 edge D8861E 34 48; "
-        "under z36-101 x34-96 edge D8861E 34 48; top x44-46 z58-74 all 7E1620; top x60-62 z64-76 all 7E1620; top x44-62 z73-74.2 all 7E1620; "
-        "fin sides edge D8861E 24 38; top num E4E6E8 022 33 13 5 1", "ARES" }, { 0, 1, 1, 0, 1 } },
+      { "all 1D2026; top z13-52 x0-34 rim FF9D21 14 27; top z12-13.5 x0-20 all FF9D21; top z36-101 x34-96 edge FF9D21 34 48; "
+        "under z36-101 x34-96 edge FF9D21 34 48; top x44-46 z58-74 all B6222D; top x60-62 z64-76 all B6222D; top x44-62 z73-75 all B6222D; "
+        "fin sides edge FF9D21 24 38; top num E4E6E8 022 33 13 5 1", "ARES" }, { 0, 1, 1, 0, 1 } },
     { "SELENE",     "8", 36, 26, 3, 0, WHEN_HIGH, 30, 0,
-      { "all E6E9EB; top edge 5C646C 0 34; top x88-200 all 5C646C; under all D4D9DC; under edge 5C646C 0 26; top num 24282C 011 16 10 7 1", "SELENE" }, { 1, 0, 2, 0, 0 } },
+      { "all E6E9EB; top edge 495567 0 34; top x88-200 all 495567; under all C7D1DB; under edge 495567 0 26; top num 24282C 011 16 10 7 1", "SELENE" }, { 1, 0, 2, 0, 0 } },
     { "SOL 2",      "7", 38, 16, 3, 1, WHEN_TIME, 90, 0,
-      { "all 40434D; under all 9CC3DA; sides body y0-34 all 9CC3DA; z0-10 all 30333B", "SOL 2" }, { 1, 0, 1, 1, 0 } },
+      { "all 363C49; under all 87C4E7; sides body y0-34 all 87C4E7; z0-10 all 30333B", "SOL 2" }, { 1, 0, 1, 1, 0 } },
     { "TRIGGER",    "7", 46, 6, 3, 0, WHEN_KILLS, 5, 90,
-      { "all 9AA5AB; clouds 7A858B 36 42 9; clouds 6A7378 26 18 2; under all A9B3B8; top rim B9C1C4 0 13; fin all 7A858B; "
-        "fin sides cuts F2F4F4 82 56 3 11 3.0 1.0", "TRIGGER" }, { 0, 2, -1, 2, 0 } },
+      { "all 9AA5AB; clouds 7A858B 36 42 9; clouds 58656E 26 18 2; under all A9B3B8; top rim B9C1C4 0 13; fin all 7A858B; "
+        "fin sides cuts FCFFFF 82 56 3 11 3.0 1.3", "TRIGGER" }, { 0, 2, -1, 2, 0 } },
     { "RAZGRIZ 1",  "5", 52, 4, 3, 3, WHEN_CLEAN, 5, 0,
-      { "all 212429; under all 26292E; z0-9 all 17191D; fin y86-200 all A81820; body sides num 7C828A 016 19 21 5; fin sides num 7C828A 016 90 50 5", "RAZGRIZ 1" }, { 0, 1, 1, 0, 1 } },
+      { "all 202331; under all 292C35; z0-9 all 17191D; fin y86-200 all D31D32; body sides num 939CA4 016 19 21 5; fin sides num 939CA4 016 90 50 5", "RAZGRIZ 1" }, { 0, 1, 1, 0, 1 } },
 };
 _Static_assert(AC3_COUNT(k_ace) <= 64, "two words of the file");
 static u32 s_beaten[2];
