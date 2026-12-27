@@ -1617,20 +1617,19 @@ static int fl_patch_(const FlRows *w, s32 b, int dir)
  * the camera's left: on its right a wall was painted over by the tile
  * behind it in the same row.
  *
- * Which cells get tiles is a matter of depth alone (s_patch_limit): out to
+ * Which cells get tiles is a matter of depth alone (patch_limit): out to
  * where the arena last sufficed. The land is built far to near, so a budget
  * spent as it came left the nearest banks without, a different few each
  * frame. When it runs out the pass starts again with a nearer limit, worked
  * out from what the far part took, and the limit goes back out half a tile
  * a tick once there is room. */
-static float s_patch_limit = 1e30f;
 u32 g_land_limit_cuts;      /* passes started again with a nearer limit */
 u32 g_land_limited;         /* mixed cells past the limit, drawn coarse */
 u32 g_land_wrapped;         /* rows across the map's edge */
 typedef struct { s16 b, n; } FlOp;    /* n: cells of a run; 0: one cell from its tiles */
 typedef enum { FL_ROW_OK, FL_ROW_STRIPS, FL_ROW_BUDGET } FlRowResult;
 
-static FlRowResult fl_cells(const FlRows *w, const FlPatchWhere *pw, s32 ra, s32 b0, s32 b1, s32 cam_b, int dir, int patches, int inside)
+static FlRowResult fl_cells(const FlRows *w, const FlPatchWhere *pw, s32 ra, s32 b0, s32 b1, s32 cam_b, int dir, int patches, int inside, float patch_limit)
 {
     static FlOp op[FM_SPAN + 1];
     u32 n = 0;
@@ -1647,7 +1646,7 @@ static FlRowResult fl_cells(const FlRows *w, const FlPatchWhere *pw, s32 ra, s32
             u64 cells = fl_bits(cells_row, (u32)c0, k), special = patches ? fl_bits(mixed_row, (u32)c0, k) : 0;
             for (u64 m = special; m; m &= m - 1) {   /* (past the limit: coarse) */
                 const u32 p = (u32)ac3_low_bit64(m);
-                if (fl_depth(pw, c0 + (s32)p) > s_patch_limit) { special &= ~(1ull << p); ++g_land_limited; }
+                if (fl_depth(pw, c0 + (s32)p) > patch_limit) { special &= ~(1ull << p); ++g_land_limited; }
             }
             cells &= ~special;
             u32 pos = 0;
@@ -1670,7 +1669,7 @@ static FlRowResult fl_cells(const FlRows *w, const FlPatchWhere *pw, s32 ra, s32
             const int cell = (prev & next) && cell_covered(gx, gz, step);
             prev = next;
             int tiles = patches && fl_mixed(gx, gz, step);
-            if (tiles && fl_depth(pw, b) > s_patch_limit) { tiles = 0; ++g_land_limited; }
+            if (tiles && fl_depth(pw, b) > patch_limit) { tiles = 0; ++g_land_limited; }
             if (tiles) { RUN_END(b); op[n++] = (FlOp){ (s16)b, 0 }; }
             else if (!cell) RUN_END(b);
             else if (run == closed) run = b;
@@ -1787,8 +1786,22 @@ static void fl_warm_step(void)
     }
 }
 
-/* The map now: its grid and models; the baked tiles and corners start over
- * on a new map (or TERRAIN VARIETY level). 0: no map. */
+/* The map now: per-view limits and shared grid state. */
+/* A crowded view may shorten its own bank range. Each view also gets
+ * one chance per simulation tick to recover, regardless of draw order. */
+typedef struct { float limit; u32 beat; int valid; } BankRange;
+static BankRange s_bank_range[HALF_LOWER + 1];
+
+static int bank_begin(BankRange *range, u32 beat)
+{
+    if (range->valid && range->beat == beat) return 0;
+    if (!range->valid) range->limit = 1e30f;
+    range->valid = 1;
+    range->beat = beat;
+    return 1;
+}
+
+/* Rebuild on map or variety changes. Return zero without a map. */
 static int fm_sync(void)
 {
     const u32 world = mem_r32(G_WORLD), map = world + 580;
@@ -1825,7 +1838,7 @@ static int fm_sync(void)
         s_tv_baked = tv_level(); topology = policy;
         for (u32 i = 0; i < MAP_TILES; ++i) s_fm[i].state = s_fm[i].cliff = 0, s_fm[i].addr = 0;
         fl_faces_reset();
-        s_patch_limit = 1e30f;
+        memset(s_bank_range, 0, sizeof s_bank_range);
         s_warm = 0;
         memset(s_fl_h, 0, FM_CG * FM_CG * 4); memset(s_fl_c, 0, FM_CG * FM_CG * 4);   /* (level 1: the corners) */
         fl_reset();
@@ -1905,6 +1918,8 @@ void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, 
     for (int i = 0; i < 3; ++i) g_land_view[3+i] = (s32)(r[2][i] * 4096.0f);
     /* (the Mission Builder's editor looks at a world that stands still: its own beat) */
     const u32 beat = tick + g_editor_beat[0];
+    BankRange *bank = &s_bank_range[g_half];
+    const int advance_bank = bank_begin(bank, beat);
     const int advance = s_budget_world != world || s_budget_tick != beat;
     if (advance) {
         s_budget_world = world; s_budget_tick = beat;
@@ -2085,15 +2100,15 @@ restart_land:
                 w.from = ring > 0 ? ring_in[ring] - 1.0f : -1e30f;   /* (the ring in takes centres nearer than its edge) */
                 if (g_land_banks && g_land_rules && g_land_topology) {
                     const int inside = (u32)gA < (u32)FM_CG && (u32)gB < (u32)FM_CG && b0 >= 0 && (b1 + 1) * step < FM_CG;
-                    const FlRowResult got = fl_cells(&w, &pw, ra, b0, b1, cb, dir, patches && ring <= 1, inside);
+                    const FlRowResult got = fl_cells(&w, &pw, ra, b0, b1, cb, dir, patches && ring <= 1, inside, bank->limit);
                     if (got == FL_ROW_OK) continue;
                     /* out of room at this row's depth: the land beyond it
                      * took it all. As much again nearer in would take the
                      * same, so the limit that leaves a seventh free: */
-                    const float spent_to = AC3_MIN(s_patch_limit, outer), here = AC3_MAX(c_d, inner);
+                    const float spent_to = AC3_MIN(bank->limit, outer), here = AC3_MAX(c_d, inner);
                     if (patches && ++cuts <= 4) {
                         ++g_land_limit_cuts;
-                        s_patch_limit = AC3_MIN(inner + 0.85f * (spent_to - here), 0.9f * spent_to);
+                        bank->limit = AC3_MIN(inner + 0.85f * (spent_to - here), 0.9f * spent_to);
                         goto restart_land;
                     }
                     goto full;
@@ -2217,8 +2232,8 @@ full:
     if (patches) { ++g_land_fallback; ++g_land_restarts; patches = 0; goto restart_land; }
     ++g_land_full;
 finished:
-    if (advance && patches && s_patch_limit < outer && s_patch_used < fl_cap(0) * 7 / 10 && s_fl_ns < FL_PATCH_STRIPS * 7 / 10)
-        s_patch_limit = s_patch_limit + 1024.0f < outer ? s_patch_limit + 1024.0f : 1e30f;
+    if (advance_bank && patches && bank->limit < outer && s_patch_used < fl_cap(0) * 7 / 10 && s_fl_ns < FL_PATCH_STRIPS * 7 / 10)
+        bank->limit = bank->limit + 1024.0f < outer ? bank->limit + 1024.0f : 1e30f;
     g_land_cycles += fm_cycles() - t0; ++g_land_calls;
     s_morph_step2 = 0;
     if (land) {

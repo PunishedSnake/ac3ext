@@ -977,7 +977,7 @@ static void cells(void) {
     FlSides shut=open; for (int i=0;i<4;i++) shut.n[i][0]=1, shut.reach[i]=-1e9f;
     FlRows w={.along_z=1,.step=1,.rA=36,.rB=37,.sides=&open,.from=-1e30f};
     w.cam_x=w.cam_z=0;
-    s_patch_used=s_fl_ns=0; s_patch_limit=1e30f;
+    s_patch_used=s_fl_ns=0;
     assert(fl_patch(&w,36,1)==1 && s_patch_used==4 && s_fl_ns==1 && s_fl_strip[0][0].skip==4);
     assert(fl_patch(&w,37,1)==1 && s_patch_used==8 && s_fl_ns==1);
     assert(corners_of(&s_fl_strip[0][0])==8 && s_fl_strip[0][0].nruns==2);
@@ -1016,13 +1016,12 @@ static void cells(void) {
     fl_reset(); s_fl_stage=FL_DONE;
     for (int x=30;x<44;x++) s_mix_x[36][0]|=1ull<<x;
     s_patch_used=s_fl_ns=s_fl_runs=s_fl_made=0;
-    assert(fl_cells(&w,&pw,36,30,43,37,1,1,1)==FL_ROW_OK && s_fl_ns==1 && s_patch_used==14*4);
+    assert(fl_cells(&w,&pw,36,30,43,37,1,1,1,1e30f)==FL_ROW_OK && s_fl_ns==1 && s_patch_used==14*4);
     corners_of(&s_fl_strip[0][0]);
     for (int i=0;i<14;i++) { const int x=i<7?30+i:43-(i-7); assert(cn[4*i].x==(x-128)*2048+1024+20); }
     /* past the limit: not from its tiles, counted; with no land to stand for it, nothing */
-    s_patch_limit=-1; s_patch_used=s_fl_ns=s_fl_runs=s_fl_made=0; const u32 l=g_land_limited;
-    assert(fl_cells(&w,&pw,36,30,43,37,1,1,1)==FL_ROW_OK && !s_fl_ns && g_land_limited==l+14);
-    s_patch_limit=1e30f;
+    s_patch_used=s_fl_ns=s_fl_runs=s_fl_made=0; const u32 l=g_land_limited;
+    assert(fl_cells(&w,&pw,36,30,43,37,1,1,1,-1)==FL_ROW_OK && !s_fl_ns && g_land_limited==l+14);
 }
 int main(void) { g_land_banks=0; rules(); banks(); cuts(); cells(); return 0; }
 """, ["-lm"])
@@ -2312,6 +2311,7 @@ static struct { int who, came, given, special, gone, store, flares, shown, burnt
 #define mem_r16(x) held
 """ + region(seat,"void seat_reset(void)", "/* Ahab, beside Nemo")
     + region(seat,"static bool seat_ready(", "void seat_pad(void)")
+    + region(mesh_src,"typedef struct { float limit; u32 beat;", "static int fm_sync(")
     + region(mesh_src,"static int land_axis(", "/* Builds and hands over") + r"""
 int main(void){
     s_two.who=2; s_two.held=8; g_pad_two[1]=100;
@@ -2321,6 +2321,11 @@ int main(void){
     s_two.given=1; assert(!seat_ready(0) && s_two.given);
     s_two.shown=45; s_two.burnt=90; seat_reset();
     assert(!s_two.shown && !s_two.burnt && !s_two.given);
+    BankRange *low=&s_bank_range[HALF_LOWER], *up=&s_bank_range[HALF_UPPER];
+    assert(bank_begin(low,0)); low->limit=8192;
+    assert(bank_begin(up,0) && up->limit>8192);
+    assert(!bank_begin(low,0) && !bank_begin(up,0));
+    assert(bank_begin(up,1) && bank_begin(low,1) && low->limit==8192);
     assert(!land_axis(1,0));
     g_half=HALF_UPPER; assert(land_axis(0,1));
     for(int k=0;k<8;k++){
