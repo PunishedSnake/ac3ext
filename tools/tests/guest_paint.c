@@ -62,6 +62,8 @@ static void check_wings(const Ace *a, const WingMark *mark, s32 size, bool dump)
 
 int main(int argc, char **argv)
 {
+    /* The game fills this table at paint load, before evaluating camouflage. */
+    for (u32 k = 0; k < 256; ++k) s_cos[k] = cosf((float)k * 6.2831853f / 256);
     u32 guests = 0;
     for (u32 k = 0; k < aces(); ++k) {
         const Ace *const a = ace(k);

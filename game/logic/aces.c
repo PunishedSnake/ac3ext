@@ -175,43 +175,45 @@ static const Ace k_ace[] = {
       { "all 5C666D; clouds 3F4B38 38 48 5; under all 8D989C; z0-8 all 24282C", "INTEREST" }, { 1, 1, 0, 0, 0 } },
     /* guests */
     { "CIPHER",     "ZERO", 5, 4, 3, 0, WHEN_CLEAN, 5, 0,
-      { "all ABAFAC; clouds 8B9292 42 42 5; under all B9BEBC; z0-9 all 979D9C; top z56-86 x42-200 all 223C78; under z56-86 x42-200 all 223C78; fin all 223C78; "
+      { "all ABAFAC; clouds 8B9292 42 42 5; under all B9BEBC; z0-9 all 979D9C; top z50-86 x42-200 all 223C78; under z50-86 x42-200 all 223C78; fin all 223C78; "
         "z86-101 x34-200 all 223C78; body sides num 26282A 032 19 21 5; fin sides num C8CCCC 032 90 50 5", "CIPHER" }, { 1, 1, 0, 1, 0 } },
     { "GRABACR 1",  "5", 9, 17, 3, 1, WHEN_GUN, 2, 0,
-      { "all 3C444B; clouds 181D24 34 40 8; clouds 565950 26 26 12; under all 3E4246; z0-8 all 181D24", "GRABACR 1" }, { 0, 1, 0, 1, 1 } },
+      { "all 1E2026; clouds A2977D 32 41 8; clouds E0DFD7 32 29 8; under all 25272A; under z40-58 x14-34 all C1A356; "
+        "under z67-78 x8-23 all C1A356; z0-24 all 1E2026; body sides num E0DFD7 609 18 30 5", "GRABACR 1" }, { 0, 1, 0, 1, 1 } },
     { "ZOE",        "2", 14, 4, 3, 0, WHEN_TIME, 90, 0,
       { "all C31622; under all A20C1A; z0-9 all 860F17", "ZOE" }, { 2, 0, 0, 1, 0 } },
     { "PIXY",       "ZERO", 16, 4, 3, 0, WHEN_KILLS, 4, 60,
-      { "all B9C0C2; clouds 889398 42 42 5; under all C2C8C8; z0-9 all A4ACAE; top z56-86 x47-200 starboard all C21E32; "
-        "under z56-86 x47-200 starboard all C21E32; body sides num 26282A 011 19 21 5; fin sides num 26282A 011 90 50 5", "PIXY" }, { 0, 2, 0, 1, 0 } },
+      { "all B9C0C2; clouds 889398 42 42 5; under all C2C8C8; z0-9 all DADDDC; top z50-86 x47-200 starboard all C21E32; "
+        "under z50-86 x47-200 starboard all C21E32; body sides num 26282A 011 19 21 5; fin sides num 26282A 011 90 50 5", "PIXY" }, { 0, 2, 0, 1, 0 } },
     { "SOL 1",      "7", 17, 16, 3, 0, WHEN_GUN, 2, 0,
-      { "all 363C49; under all DADDDD; sides body y0-34 all DADDDD; z0-10 all 30333B; x72-80 z58-90 all E6E8E8; x80-200 z58-90 all F27A1B; "
-        "fin y80-200 all F27A1B", "SOL 1" }, { 0, 0, 1, 2, 0 } },
+      { "all 2E323B; under all DADDDD; sides body y0-34 all DADDDD; z0-10 all E6E8E8; x68-74 z54-90 all E6E8E8; x74-200 z54-90 all EF621D; "
+        "fin all EF621D; fin y89-200 all E6E8E8; body sides num EF621D 09 17 30 5", "SOL 1" }, { 0, 0, 1, 2, 0 } },
     { "YELLOW 13",  "04", 21, 16, 3, 1, WHEN_KILLS, 4, 90,
-      { "all A5A39A; splinter 7B7E80 17 0 34 4; splinter 5F6365 17 34 50 4; under all A9B2B6; z0-11 all 5B6166; x78-200 z58-90 all EDC52B; "
+      { "all AAB1B5; splinter 828D95 17 0 34 4; splinter 5F6871 17 34 50 4; under all B6C1C9; z0-11 all C4CBCD; x78-200 z58-90 all EDC52B; "
         "fin y84-200 all EDC52B; x0-9 z93-200 all EDC52B; body sides num F9D853 013 16.5 30 5", "YELLOW 13" }, { 1, 0, 0, 2, 0 } },
     { "MOBIUS 1",   "04", 27, 6, 3, 0, WHEN_CLEAN, 5, 0,
       { "all D6DAD8; clouds ACBBBF 30 34 4; under all 66757C; sides body y0-36 all 66757C; top rim 9DAEB5 0 14; fin all C4CACA; fin z92-200 all 9AA4A8; "
         "fin sides num 2C3238 118 82 52 5", "MOBIUS 1" }, { 1, 1, 0, 1, 0 } },
     { "OFNIR 1",    "5", 28, 16, 3, 1, WHEN_SAVE, 5, 5,
-      { "all CFD5D5; clouds 8196A3 34 45 6; under all D0D4D2; z0-10 all E4E6E4", "OFNIR 1" }, { 2, 1, 0, 0, 0 } },
+      { "all 919CA5; top z22-101 x0-52 all 565D67; top x35-200 edge BCC5CD 0 34; under all BCC5CD; "
+        "sides body y0-38 all BCC5CD; z0-10 all 757E87", "OFNIR 1" }, { 2, 1, 0, 0, 0 } },
     { "PASTERNAK",  "6", 33, 8, 3, 0, WHEN_OTHERS, 4, 0,
       { "all 9E362E; clouds 201C21 26 46 7; clouds 602C28 18 22 3; z0-26 all 1B1C20; under all 3A2022; under clouds 1B1C20 26 50 7; "
         "x44-200 z54-88 edge CCD1D5 0 22; body sides num CBD36A 009 21 54 5", "PASTERNAK" }, { 0, 2, 1, 0, 0 } },
     { "HUGIN",      "7", 34, 27, 3, 0, WHEN_TIME, 60, 0,
-      { "all 6E6866; splinter 4D4848 15 0 34 6; under all 3A3838; top z14-46 x11-15 all F8FBFF; top z60-62 x15-62 all F8FBFF; "
-        "top z60-84 x62-65.5 all F8FBFF; fin y70-200 all 524E4E", "HUGIN" }, { 2, 0, -1, 2, 0 } },
+      { "all 242326; splinter 343033 15 0 34 6; under all 18181B; top z14-46 x11-15 all F8FBFF; top z60-62 x15-62 all F8FBFF; "
+        "top z60-84 x62-65.5 all F8FBFF; fin y70-200 all 343033", "HUGIN" }, { 2, 0, -1, 2, 0 } },
     { "ARES",       "8", 35, 6, 3, 1, WHEN_SAVE, 5, 6,
       { "all 1D2026; top z13-52 x0-34 rim FF9D21 14 27; top z12-13.5 x0-20 all FF9D21; top z36-101 x34-96 edge FF9D21 34 48; "
         "under z36-101 x34-96 edge FF9D21 34 48; top x44-46 z58-74 all B6222D; top x60-62 z64-76 all B6222D; top x44-62 z73-75 all B6222D; "
         "fin sides edge FF9D21 24 38; top num E4E6E8 022 33 13 5 1", "ARES" }, { 0, 1, 1, 0, 1 } },
     { "SELENE",     "8", 36, 26, 3, 0, WHEN_HIGH, 30, 0,
-      { "all E6E9EB; top edge 495567 0 34; top x88-200 all 495567; under all C7D1DB; under edge 495567 0 26; top num 24282C 011 16 10 7 1", "SELENE" }, { 1, 0, 2, 0, 0 } },
+      { "all F3F4F5; top rim A6B0BC 0 24; top x88-200 all A6B0BC; under all D7DEE5; under rim A6B0BC 0 22; top num 24282C 011 16 10 7 1", "SELENE" }, { 1, 0, 2, 0, 0 } },
     { "SOL 2",      "7", 38, 16, 3, 1, WHEN_TIME, 90, 0,
-      { "all 363C49; under all 87C4E7; sides body y0-34 all 87C4E7; z0-10 all 30333B", "SOL 2" }, { 1, 0, 1, 1, 0 } },
+      { "all 202731; under all 87C4E7; sides body y0-34 all 87C4E7; z0-10 all 191E26", "SOL 2" }, { 1, 0, 1, 1, 0 } },
     { "TRIGGER",    "7", 46, 6, 3, 0, WHEN_KILLS, 5, 90,
       { "all 9AA5AB; clouds 7A858B 36 42 9; clouds 58656E 26 18 2; under all A9B3B8; top rim B9C1C4 0 13; fin all 7A858B; "
-        "fin sides cuts FCFFFF 82 56 3 11 3.0 1.3", "TRIGGER" }, { 0, 2, -1, 2, 0 } },
+        "body sides num 2C3238 015 18 30 5; fin sides cuts FCFFFF 82 56 3 11 3.0 1.3", "TRIGGER" }, { 0, 2, -1, 2, 0 } },
     { "RAZGRIZ 1",  "5", 52, 4, 3, 3, WHEN_CLEAN, 5, 0,
       { "all 202331; under all 292C35; z0-9 all 17191D; fin y86-200 all D31D32; body sides num 939CA4 016 19 21 5; fin sides num 939CA4 016 90 50 5", "RAZGRIZ 1" }, { 0, 1, 1, 0, 1 } },
 };

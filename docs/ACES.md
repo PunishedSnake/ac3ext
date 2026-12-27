@@ -169,7 +169,7 @@ The first word or words are any callsign from the tables below, ours too. PNG wi
 channel, of any size; what is clear stays clear. In the game a picture is some 6 to
 15 texels wide and has three colours, so simple ones do best.
 
-For a full rollback, use the previous ELF or revert the guest paint code commit.
+For a full rollback, use the previous ELF or revert both guest paint code commits in reverse order.
 The [original files](https://github.com/PunishedSnake/ac3ext/tree/backup/guest-paint-5b62ff8/game/logic)
 include both `aces.c` and `paint.c`. Restoring just the former leaves the wing marks enabled.
 
@@ -232,27 +232,36 @@ Federal Standard and the British Standard where they are known, as near as 15 bi
 
 | Callsign | Ace Combat | Mission | Aircraft | Colours | Where from | Comes when |
 | --- | --- | --- | --- | --- | --- | --- |
-| CIPHER | ZERO | Broken Truce | F-15S/MT | grey; outer wings, tail and fins dark blue; 032 | the owner's picture; [wiki](https://acecombat.wiki.gg/wiki/F-15E_-CIPHER-) | 5 enemies without being hit |
-| GRABACR 1 | 5 | Scylla and Charybdis | Su-43 and 1 more | three dark tones | [ModDB](https://www.moddb.com/addons/grabacr-and-ofnir), [another](https://www.moddb.com/addons/f-15smtd-grabacr-camo1); **which three: by eye** | 2 with the gun |
-| ZOE | 2 | Pawns in the Game | F-15S/MT | red, with deeper red below and on the nose | [ModDB](https://www.moddb.com/addons/zone-of-endless-aircrafts), [another](https://www.moddb.com/addons/zoe-mega-pack) | a target in the first 90 s |
-| PIXY | ZERO | Broken Wings | F-15S/MT | two greys; red only on the outer half of the right wing; 011 | the owner's picture; [wiki](https://acecombat.wiki.gg/wiki/F-15C_-Pixy-) | 4 enemies within 60 s |
-| SOL 1 | 7 | Sphyrna | Su-37 | dark grey, white below; wingtips white, then orange; orange fin tips | [wiki](https://acecombat.wiki.gg/wiki/Su-30SM), [ModDB](https://www.moddb.com/addons/sol-skins), [a copy for DCS](https://www.digitalcombatsimulator.com/de/files/3306026/) | 2 with the gun |
-| YELLOW 13 | 04 | Megafloat | Su-37 and 1 more | splinter of three greys; tips of wings, fins and tail yellow, dark nose; 013 | the owner's picture; [wiki](https://acecombat.wiki.gg/wiki/Su-37_-Yellow13-) | 4 enemies within 90 s |
-| MOBIUS 1 | 04 | Technology Transfer | F-22C | nearly white with pale patches, dark grey below; 118 | the owner's picture; [wiki](https://acecombat.wiki.gg/wiki/F-22A_-Mobius3-) | 5 enemies without being hit |
-| OFNIR 1 | 5 | Claustrophobia | Su-37 and 1 more | two light tones | ModDB, [another](https://www.moddb.com/addons/f-15smtd-ofnir-pack); **which two: by eye** | 5 enemies with 5 missiles at most |
-| PASTERNAK | 6 | Casualties of War | XFA-36A | red and black patches, black nose, pale leading edges; 009 | the owner's picture; [Giant Bomb](https://www.giantbomb.com/cfa-44-nosferatu/3055-4731/) | 4 enemies that are no targets |
-| HUGIN | 7 | Geopelia | UI-4054 | brownish grey, darker panels, white lines | the owner's picture and words | a target in the first 60 s |
-| ARES | 8 | The Orientation | F-22C and 1 more | black; an orange line behind the edges, thin red ones on the panels; 022 | the owner's picture; [wiki](https://acecombat.wiki.gg/wiki/F-22A_Raptor) (Lux Lunae) | 5 enemies with 6 missiles at most |
-| SELENE | 8 | Liquidation | X-49 | white, grey edges; 011 | the owner's picture | above 30000 ft |
-| SOL 2 | 7 | Memory Error | Su-37 and 1 more | dark grey, light blue below | ModDB, [wiki](https://acecombat.wiki.gg/wiki/Su-30M2_Flanker-F2) | a target in the first 90 s |
-| TRIGGER | 7 | Counterrevolution | F-22C | three greys, as the US Air Force's F-22; three white strokes on the fins | [wiki](https://acecombat.wiki.gg/wiki/F-22A_Raptor), [TV Tropes](https://tvtropes.org/pmwiki/pmwiki.php/VideoGame/AceCombat7) | 5 enemies within 90 s |
-| RAZGRIZ 1 | 5 | Revenge | F-15S/MT and 3 more | all black, red fin tips; 016 | [wiki](https://acecombat.wiki.gg/wiki/Razgriz_Squadron), ModDB ([F-14A](https://www.indiedb.com/addons/fd-14-razgriz), [F-22A](https://www.moddb.com/addons/f-22a-razgriz)) | 5 enemies without being hit |
+| CIPHER | ZERO | Broken Truce | F-15S/MT | Two greys, blue outer wings, tail and fins, 032 | [F-15C](https://acecombat.wiki.gg/wiki/F-15C_-Cipher-), [Galm models](https://tomplus.exblog.jp/30286122/) | 5 enemies without being hit |
+| GRABACR 1 | 5 | Scylla and Charybdis | Su-43 and 1 more | Black with bone and sand bands, muted yellow belly panels, 609 | [S-32](https://acecombat.wiki.gg/wiki/S-32), [Bernitz](https://acecombat.wiki.gg/wiki/Ashley_Bernitz), [Hasegawa kit](https://www.1999.co.jp/eng/10289613) | 2 with the gun |
+| ZOE | 2 | Pawns in the Game | F-15S/MT | Red with deeper red below and on the nose | [F-15S](https://acecombat.wiki.gg/wiki/F-15S), [Z.O.E. family](https://acecombat.wiki.gg/wiki/ADF-01_ZOE) | a target in the first 90 s |
+| PIXY | ZERO | Broken Wings | F-15S/MT | Two greys, red outer right wing above and below, 011 | [F-15C](https://acecombat.wiki.gg/wiki/F-15C_-Pixy-), [Galm models](https://tomplus.exblog.jp/30286122/) | 4 enemies within 60 s |
+| SOL 1 | 7 | Sphyrna | Su-37 | Dark grey, pale belly and nose, white and orange wing bands, orange fins with light caps, 09 | [Su-30SM](https://acecombat.wiki.gg/wiki/Su-30SM_Flanker-H), [Mihaly](https://acecombat.wiki.gg/wiki/Mihaly_A._Shilage), [flyby](https://acecombat.fandom.com/wiki/File:AC7_Mihaly_Su-30SM_Flyby.png) | 2 with the gun |
+| YELLOW 13 | 04 | Megafloat | Su-37 and 1 more | Cool grey splinter, pale radome, yellow tips and tail, 013 | [Su-37](https://acecombat.wiki.gg/wiki/Su-37_Terminator), [Tomytec ACE06](https://www.hlj.com/1-144-scale-ace06-su-37-yellow-13-tmt27418) | 4 enemies within 90 s |
+| MOBIUS 1 | 04 | Technology Transfer | F-22C | Pale grey patches, darker underside, 118 wing number | [Mobius 1](https://acecombat.wiki.gg/wiki/F-22A_-Mobius1-), [unit](https://acecombat.wiki.gg/wiki/Mobius_Squadron), owner's picture | 5 enemies without being hit |
+| OFNIR 1 | 5 | Claustrophobia | Su-37 and 1 more | Hill Gray with a dark spine, medium grey wings and pale belly | [Su-35 BL](https://acecombat.wiki.gg/wiki/Su-35_Super_Flanker), [squadron](https://acecombat.wiki.gg/wiki/Ofnir_Squadron), [DCS interpretation](https://www.digitalcombatsimulator.com/en/files/3290082/) | 5 enemies with 5 missiles at most |
+| PASTERNAK | 6 | Casualties of War | XFA-36A | Red and black patches, black nose, pale leading edges, 009 squadron marking | [Pasternak](https://acecombat.wiki.gg/wiki/Pasternak), [Strigon aircraft](https://acecombat.fandom.com/wiki/CFA-44_-Strigon_Leader-), owner's picture | 4 enemies that are no targets |
+| HUGIN | 7 | Geopelia | UI-4054 | Warm black, charcoal panels, white lines | [Raven special](https://acecombat.wiki.gg/wiki/Hugin), [Kotobukiya](https://www.kotobukiya.co.jp/en/product/detail/p4934054006816/) | a target in the first 60 s |
+| ARES | 8 | The Orientation | F-22C and 1 more | Black, inset orange border, red panel lines, 022 | [Su-57](https://acecombat.wiki.gg/wiki/PAK_FA), owner's picture | 5 enemies with 6 missiles at most |
+| SELENE | 8 | Liquidation | X-49 | White, light grey outline, 011 | [X-40 Moon 11](https://acecombat.wiki.gg/wiki/X40), owner's picture | above 30000 ft |
+| SOL 2 | 7 | Memory Error | Su-37 and 1 more | Blue-black above, light blue below | [Su-30M2](https://acecombat.wiki.gg/wiki/Su-30M2_Flanker-F2), [Wit](https://acecombat.wiki.gg/wiki/Wit) | a target in the first 90 s |
+| TRIGGER | 7 | Counterrevolution | F-22C | Three greys, three white fin strokes, 015 | [Trigger](https://acecombat.wiki.gg/wiki/Three_Strikes), [F-22A](https://acecombat.wiki.gg/wiki/F-22A_Raptor), [Strider 1 kit](https://www.1999.co.jp/image/10966045) | 5 enemies within 90 s |
+| RAZGRIZ 1 | 5 | Revenge | F-15S/MT and 3 more | Black, red fin tips, 016 | [Squadron](https://acecombat.wiki.gg/wiki/Razgriz_Squadron), [Blaze tail code](https://acecombat.wiki.gg/wiki/CFA-44_-RAZGRIZ-) | 5 enemies without being hit |
 
-The aircraft are those of the player's Ace Combat 3 disc that come nearest: the F-15S/MT for
-every F-15 and for the F-14, the Su-37 for all of its family, the F-22C for the Su-57, whose outline it
-has, the Su-43 for forward wings, the XFA-36A for the Nosferatu, the long UI-4054 for the
-Raven, the two decks of the X-49 for the Nightmare's joined wings. Shades are taken by eye from the owner's eight
-pictures; those without one follow what the sources say in words.
+The paint recipes adapt the references to the closest models on the AC3 disc.
+The F-15S/MT stands in for both the Eagles and the Tomcat, the Su-37 for the
+Flankers, the F-22C for the Raptor and Felon, and the forward-swept Su-43 for
+the S-32. Pasternak uses the XFA-36A, Hugin the UI-4054 and Selene the X-49.
+
+The 27 December 2026 pass uses the wiki for variants and numbers, with the
+project's earlier picture notes, model kits and secondary references for layout.
+The colours are estimates. Patch outlines, line widths and number positions are
+adapted to the available texels. The wing badges are original AC3ext designs.
+For Yellow 13 the pale kit radome replaces the earlier dark interpretation.
+Ofnir uses the Su-35 encounter. Grabacr keeps the exposed belly panels that
+[a fan repaint](https://www.moddb.com/addons/grabacr-and-ofnir) explicitly covers.
+The recipe approximates their shape. The Ares and Selene numbers retain the
+project's three-digit convention.
 
 ## More visitors, and duels (plan)
 
