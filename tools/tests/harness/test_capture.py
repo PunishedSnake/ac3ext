@@ -48,6 +48,16 @@ class Capture(unittest.TestCase):
         self.a, self.b = self.b, self.a
         self.assertEqual(self.compare(), 1)
 
+    def test_paired_omissions(self):
+        for folder in (self.a, self.b):
+            (folder/"RAM_1.BIN").write_bytes(bytes(2097152))
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(gold.compare(self.a, self.b, 0, 0, True, [1]), 1)
+            for folder in (self.a, self.b):
+                (folder/"VRAM_1.BIN").write_bytes(bytes(1048576))
+            self.assertEqual(gold.compare(self.a, self.b, 0, 0, True, [1, 2]), 1)
+            self.assertEqual(gold.compare(self.a, self.b, 0, 0, True, [1]), 0)
+
     def test_failed_launch(self):
         sentinels = {name: name.encode() for name in
                      [*gold.DUMP_FILES, gold.TEST_ELF, "VRAM_1.BIN", "DBGTRACE.TXT",

@@ -29,7 +29,8 @@ than --threshold percent of its pixels differ. Writes <name>.diff.png
 (differing pixels red over a dimmed copy of the new frame) into the second
 run's folder, prints a table, exits 1 when a frame fails.
 
-ab runs both settings and fails on missing captures or differences over threshold.
+ab requires VRAM and RAM at every requested field and compares any targets.
+Use render_ab.py to require high-resolution targets even on both sides.
 Both modes compare RAM exactly. Zero tolerance includes the mask bit.
 
 Runs, goldens and their PNGs are made from the game's data: keep them on
@@ -263,12 +264,18 @@ def capture(args, game, out, overrides, fields):
             xvfb.terminate()
 
 
-def compare(a_dir, b_dir, tolerance, threshold, fail):
+def compare(a_dir, b_dir, tolerance, threshold, fail, fields=()):
     def names(folder):
         return {f for f in os.listdir(folder) if f.endswith('.BIN') and f.startswith(('VRAM_', 'TARGET_', 'RAM_'))}
     left, right = names(a_dir), names(b_dir)
     if not left or left != right:
         print("Empty or unequal manifests. Missing", sorted(left-right), "extra", sorted(right-left))
+        return 1
+    # Matching omissions must not make a paired capture pass. A low-res
+    # run may legitimately have no TARGETs, but always writes RAM and VRAM.
+    required = {f'{plane}_{field}.BIN' for field in fields for plane in ('RAM','VRAM')}
+    if required - left:
+        print("Incomplete paired capture. Missing", sorted(required - left))
         return 1
     if not 0 <= threshold <= 100 or not 0 <= tolerance <= 31:
         raise ValueError("invalid threshold or tolerance")
@@ -332,7 +339,8 @@ def main():
     a, b = os.path.join(args.out, 'a'), os.path.join(args.out, 'b')
     first = run(args, a, args.set_a)
     second = run(args, b, args.set_b)
-    return compare(a, b, args.tolerance, args.threshold, True) if first and second else 1
+    fields = [int(f) for f in args.fields.split(',')]
+    return compare(a, b, args.tolerance, args.threshold, True, fields) if first and second else 1
 
 
 if __name__ == '__main__':
