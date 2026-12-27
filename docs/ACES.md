@@ -138,22 +138,24 @@ replaces.
 
 ### Emblems
 
-All 15 guests have original wing insignia in `game/logic/guest_marks.h`. The updated
-ELF paints them automatically, even without `EMBLEMS.BIN`. Existing game files can stay
-in place. The 47 local aces retain their previous paint. The guest colour table below
-describes the base schemes. The emblems are new artwork drawn for this port.
+The stamp data in `game/logic/guest_marks.h` comes from the supplied EMBLEMS
+artwork and the disc aircraft sheets. To regenerate from those local inputs run
+`node tools/ace_marks.cjs EMBLEMS "planes EU+JAP" > game/logic/guest_marks.h`
+with Node 18+ and ImageMagick 6. The game needs neither tool nor source directory.
+Galm and Sol share their respective team emblems. Trigger uses the personal wolf.
+Hugin uses the supplied Erusean air force mark. The only Lux Lunae patch supplied
+was the 22nd, shared here as a fallback for Selene pending a Moon 11 source.
+Local aces retain their individual schemes with marks from the corresponding
+General Resource, UPEO, Neucom or Ouroboros aircraft family.
 
-[View the 15 pairs of marks at 1× and 9×](guest-marks.svg). These are starboard samples
-from the packed 4-bit page on two synthetic test wings, decoded with the game's RGB555
-palette. Check the actual shapes in RECORDS under ACES, then check unlocked skins in
-the hangar and in flight. Look especially at Pixy's right wing, Trigger's fin strokes,
-and the overlapping surfaces of Selene's X-49.
-
-The painter finds matching upper surfaces on both wings. It stamps the 11×11 drawing
-where it fits, otherwise a separately drawn 7×7 version. If neither fits on both
-wings it skips the pair. It excludes holes, fins, glass and engine parts. Three inks
-share the upper projection's existing palette. A dot leaves the underlying paint or panel
-line visible. Stamping happens after edge blending so a one-texel stroke stays sharp.
+[See all four sizes](guest-marks.svg) on synthetic test wings, decoded after
+4-bit page packing and RGB555 conversion, before lighting. The painter uses the
+largest of 23, 17, 11 or 7 texels that fits on both upper wings. It skips a pair
+if even 7 does not fit. Three inks plus a clear mask cannot retain fine lettering.
+Each size is sampled independently. Two bits per texel keep all four sizes in
+247 bytes per design. Check placement on the real wings in Records and in flight.
+ARCHANGE, WIT and BLAZE keep their old save slots. Older SOL 1, SOL 2 and
+RAZGRIZ 1 custom images work when the new name has no override.
 
 A custom WING picture takes precedence on both wings, even a fully transparent one
 if you want the updated colours without the insignia. FIN and NOSE work independently.
@@ -169,7 +171,7 @@ The first word or words are any callsign from the tables below, ours too. PNG wi
 channel, of any size; what is clear stays clear. In the game a picture is some 6 to
 15 texels wide and has three colours, so simple ones do best.
 
-For a full rollback, use the previous ELF or revert both guest paint code commits in reverse order.
+The previous guest paint and callsigns remain available at [56383a1](https://github.com/PunishedSnake/ac3ext/tree/56383a1/game/logic).
 The [original files](https://github.com/PunishedSnake/ac3ext/tree/backup/guest-paint-5b62ff8/game/logic)
 include both `aces.c` and `paint.c`. Restoring just the former leaves the wing marks enabled.
 
@@ -236,7 +238,7 @@ Federal Standard and the British Standard where they are known, as near as 15 bi
 | GRABACR 1 | 5 | Scylla and Charybdis | Su-43 and 1 more | Black with bone and sand bands, muted yellow belly panels, 609 | [S-32](https://acecombat.wiki.gg/wiki/S-32), [Bernitz](https://acecombat.wiki.gg/wiki/Ashley_Bernitz), [Hasegawa kit](https://www.1999.co.jp/eng/10289613) | 2 with the gun |
 | ZOE | 2 | Pawns in the Game | F-15S/MT | Red with deeper red below and on the nose | [F-15S](https://acecombat.wiki.gg/wiki/F-15S), [Z.O.E. family](https://acecombat.wiki.gg/wiki/ADF-01_ZOE) | a target in the first 90 s |
 | PIXY | ZERO | Broken Wings | F-15S/MT | Two greys, red outer right wing above and below, 011 | [F-15C](https://acecombat.wiki.gg/wiki/F-15C_-Pixy-), [Galm models](https://tomplus.exblog.jp/30286122/) | 4 enemies within 60 s |
-| SOL 1 | 7 | Sphyrna | Su-37 | Dark grey, pale belly and nose, white and orange wing bands, orange fins with light caps, 09 | [Su-30SM](https://acecombat.wiki.gg/wiki/Su-30SM_Flanker-H), [Mihaly](https://acecombat.wiki.gg/wiki/Mihaly_A._Shilage), [flyby](https://acecombat.fandom.com/wiki/File:AC7_Mihaly_Su-30SM_Flyby.png) | 2 with the gun |
+| ARCHANGE | 7 | Sphyrna | Su-37 | Dark grey, pale belly and nose, white and orange wing bands, orange fins with light caps, 09 | [Su-30SM](https://acecombat.wiki.gg/wiki/Su-30SM_Flanker-H), [Mihaly](https://acecombat.wiki.gg/wiki/Mihaly_A._Shilage), [flyby](https://acecombat.fandom.com/wiki/File:AC7_Mihaly_Su-30SM_Flyby.png) | 2 with the gun |
 | YELLOW 13 | 04 | Megafloat | Su-37 and 1 more | Cool grey splinter, pale radome, yellow tips and tail, 013 | [Su-37](https://acecombat.wiki.gg/wiki/Su-37_Terminator), [Tomytec ACE06](https://www.hlj.com/1-144-scale-ace06-su-37-yellow-13-tmt27418) | 4 enemies within 90 s |
 | MOBIUS 1 | 04 | Technology Transfer | F-22C | Pale grey patches, darker underside, 118 wing number | [Mobius 1](https://acecombat.wiki.gg/wiki/F-22A_-Mobius1-), [unit](https://acecombat.wiki.gg/wiki/Mobius_Squadron), owner's picture | 5 enemies without being hit |
 | OFNIR 1 | 5 | Claustrophobia | Su-37 and 1 more | Hill Gray with a dark spine, medium grey wings and pale belly | [Su-35 BL](https://acecombat.wiki.gg/wiki/Su-35_Super_Flanker), [squadron](https://acecombat.wiki.gg/wiki/Ofnir_Squadron), [DCS interpretation](https://www.digitalcombatsimulator.com/en/files/3290082/) | 5 enemies with 5 missiles at most |
@@ -244,9 +246,9 @@ Federal Standard and the British Standard where they are known, as near as 15 bi
 | HUGIN | 7 | Geopelia | UI-4054 | Warm black, charcoal panels, white lines | [Raven special](https://acecombat.wiki.gg/wiki/Hugin), [Kotobukiya](https://www.kotobukiya.co.jp/en/product/detail/p4934054006816/) | a target in the first 60 s |
 | ARES | 8 | The Orientation | F-22C and 1 more | Black, inset orange border, red panel lines, 022 | [Su-57](https://acecombat.wiki.gg/wiki/PAK_FA), owner's picture | 5 enemies with 6 missiles at most |
 | SELENE | 8 | Liquidation | X-49 | White, light grey outline, 011 | [X-40 Moon 11](https://acecombat.wiki.gg/wiki/X40), owner's picture | above 30000 ft |
-| SOL 2 | 7 | Memory Error | Su-37 and 1 more | Blue-black above, light blue below | [Su-30M2](https://acecombat.wiki.gg/wiki/Su-30M2_Flanker-F2), [Wit](https://acecombat.wiki.gg/wiki/Wit) | a target in the first 90 s |
+| WIT | 7 | Memory Error | Su-37 and 1 more | Blue-black above, light blue below | [Su-30M2](https://acecombat.wiki.gg/wiki/Su-30M2_Flanker-F2), [Wit](https://acecombat.wiki.gg/wiki/Wit) | a target in the first 90 s |
 | TRIGGER | 7 | Counterrevolution | F-22C | Three greys, three white fin strokes, 015 | [Trigger](https://acecombat.wiki.gg/wiki/Three_Strikes), [F-22A](https://acecombat.wiki.gg/wiki/F-22A_Raptor), [Strider 1 kit](https://www.1999.co.jp/image/10966045) | 5 enemies within 90 s |
-| RAZGRIZ 1 | 5 | Revenge | F-15S/MT and 3 more | Black, red fin tips, 016 | [Squadron](https://acecombat.wiki.gg/wiki/Razgriz_Squadron), [Blaze tail code](https://acecombat.wiki.gg/wiki/CFA-44_-RAZGRIZ-) | 5 enemies without being hit |
+| BLAZE | 5 | Revenge | F-15S/MT and 3 more | Black, red fin tips, 016 | [Squadron](https://acecombat.wiki.gg/wiki/Razgriz_Squadron), [Blaze tail code](https://acecombat.wiki.gg/wiki/CFA-44_-RAZGRIZ-) | 5 enemies without being hit |
 
 The paint recipes adapt the references to the closest models on the AC3 disc.
 The F-15S/MT stands in for both the Eagles and the Tomcat, the Su-37 for the

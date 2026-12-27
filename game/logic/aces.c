@@ -185,9 +185,9 @@ static const Ace k_ace[] = {
     { "PIXY",       "ZERO", 16, 4, 3, 0, WHEN_KILLS, 4, 60,
       { "all B9C0C2; clouds 889398 42 42 5; under all C2C8C8; z0-9 all DADDDC; top z50-86 x47-200 starboard all C21E32; "
         "under z50-86 x47-200 starboard all C21E32; body sides num 26282A 011 19 21 5; fin sides num 26282A 011 90 50 5", "PIXY" }, { 0, 2, 0, 1, 0 } },
-    { "SOL 1",      "7", 17, 16, 3, 0, WHEN_GUN, 2, 0,
+    { "ARCHANGE",   "7", 17, 16, 3, 0, WHEN_GUN, 2, 0,
       { "all 2E323B; under all DADDDD; sides body y0-34 all DADDDD; z0-10 all E6E8E8; x68-74 z54-90 all E6E8E8; x74-200 z54-90 all EF621D; "
-        "fin all EF621D; fin y89-200 all E6E8E8; body sides num EF621D 09 17 30 5", "SOL 1" }, { 0, 0, 1, 2, 0 } },
+        "fin all EF621D; fin y89-200 all E6E8E8; body sides num EF621D 09 17 30 5", "ARCHANGE" }, { 0, 0, 1, 2, 0 } },
     { "YELLOW 13",  "04", 21, 16, 3, 1, WHEN_KILLS, 4, 90,
       { "all AAB1B5; splinter 828D95 17 0 34 4; splinter 5F6871 17 34 50 4; under all B6C1C9; z0-11 all C4CBCD; x78-200 z58-90 all EDC52B; "
         "fin y84-200 all EDC52B; x0-9 z93-200 all EDC52B; body sides num F9D853 013 16.5 30 5", "YELLOW 13" }, { 1, 0, 0, 2, 0 } },
@@ -209,13 +209,13 @@ static const Ace k_ace[] = {
         "fin sides edge FF9D21 24 38; top num E4E6E8 022 33 13 5 1", "ARES" }, { 0, 1, 1, 0, 1 } },
     { "SELENE",     "8", 36, 26, 3, 0, WHEN_HIGH, 30, 0,
       { "all F3F4F5; top rim A6B0BC 0 24; top x88-200 all A6B0BC; under all D7DEE5; under rim A6B0BC 0 22; top num 24282C 011 16 10 7 1", "SELENE" }, { 1, 0, 2, 0, 0 } },
-    { "SOL 2",      "7", 38, 16, 3, 1, WHEN_TIME, 90, 0,
-      { "all 202731; under all 87C4E7; sides body y0-34 all 87C4E7; z0-10 all 191E26", "SOL 2" }, { 1, 0, 1, 1, 0 } },
+    { "WIT",        "7", 38, 16, 3, 1, WHEN_TIME, 90, 0,
+      { "all 202731; under all 87C4E7; sides body y0-34 all 87C4E7; z0-10 all 191E26", "WIT" }, { 1, 0, 1, 1, 0 } },
     { "TRIGGER",    "7", 46, 6, 3, 0, WHEN_KILLS, 5, 90,
       { "all 9AA5AB; clouds 7A858B 36 42 9; clouds 58656E 26 18 2; under all A9B3B8; top rim B9C1C4 0 13; fin all 7A858B; "
         "body sides num 2C3238 015 18 30 5; fin sides cuts FCFFFF 82 56 3 11 3.0 1.3", "TRIGGER" }, { 0, 2, -1, 2, 0 } },
-    { "RAZGRIZ 1",  "5", 52, 4, 3, 3, WHEN_CLEAN, 5, 0,
-      { "all 202331; under all 292C35; z0-9 all 17191D; fin y86-200 all D31D32; body sides num 939CA4 016 19 21 5; fin sides num 939CA4 016 90 50 5", "RAZGRIZ 1" }, { 0, 1, 1, 0, 1 } },
+    { "BLAZE",      "5", 52, 4, 3, 3, WHEN_CLEAN, 5, 0,
+      { "all 202331; under all 292C35; z0-9 all 17191D; fin y86-200 all D31D32; body sides num 939CA4 016 19 21 5; fin sides num 939CA4 016 90 50 5", "BLAZE" }, { 0, 1, 1, 0, 1 } },
 };
 _Static_assert(AC3_COUNT(k_ace) <= 64, "two words of the file");
 static u32 s_beaten[2];

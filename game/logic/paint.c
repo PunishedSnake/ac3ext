@@ -181,7 +181,16 @@ static void add_emblems(Job *job, const Sheet *s, const char *whose, P3 fin)
         const u32 n = (u32)strlen(whose);
         if (n > 10) return;
         memcpy(name, whose, n); strcpy(name + n, k_place[k]);
-        const Emblem *const is = emblem(name, (u32)strlen(name));
+        const Emblem *is = emblem(name, (u32)strlen(name));
+        if (!is) {
+            /* Older EMBLEMS.BIN files used formation positions. */
+            const char *old = !strcmp(whose, "ARCHANGE") ? "SOL 1" : !strcmp(whose, "WIT") ? "SOL 2" :
+                              !strcmp(whose, "BLAZE") ? "RAZGRIZ 1" : NULL;
+            if (old) {
+                strcpy(name, old); strcat(name, k_place[k]);
+                is = emblem(name, (u32)strlen(name));
+            }
+        }
         if (!is) continue;
         float at[3] = { 0, 0, 0 };
         if (!k) {                       /* the texel that is farthest from the wing's edges, some way out */
@@ -538,14 +547,16 @@ static u16 between(u16 a, u16 b)
 static u8 s_kept[SIDE * SIDE / 8];              /* the page's texels with the disc's own on them, a bit each */
 /* A player's wing picture replaces the whole pair, including its clear parts.
  * Fin and nose pictures occupy other projections. */
-static const WingMark *wing_mark(const Job *job, const char *name)
+static const WingMark *wing_mark(const Job *job, const char *name, u32 type)
 {
     if (!name) return NULL;
     for (u32 k = 0; k < job->layers; ++k)
         if (job->layer[k].shape == MARK && (job->layer[k].views & (1 << TOP))) return NULL;
     for (u32 k = 0; k < sizeof k_wing_marks / sizeof *k_wing_marks; ++k)
         if (!strcmp(k_wing_marks[k].name, name)) return &k_wing_marks[k];
-    return NULL;
+    /* Base AC3 aircraft numbers, after special fits have been resolved. */
+    if (!type || type > 30) return NULL;
+    return &k_factory_marks[type <= 9 ? 0 : type <= 17 ? 1 : type <= 25 ? 2 : 3];
 }
 
 typedef struct { s32 along, across, size; } WingPlace;
@@ -569,7 +580,7 @@ static WingPlace wing_place(const Texel *texel, s32 w, s32 h)
             else ++n;
             run[i + 1] = (u8)n;
             if (n < 7) continue;
-            const s32 side = n >= 11 ? 11 : 7, pad = n >= side + 2;
+            const s32 side = n >= 23 ? 23 : n >= 17 ? 17 : n >= 11 ? 11 : 7, pad = n >= side + 2;
             const s32 a = i - side / 2 - pad, b = j - side / 2 - pad;
             if (100 * a < 35 * w || 100 * a > 83 * w || 100 * b < 10 * h || 100 * b > 30 * h) continue;
             const s32 rank = (side + pad) * SIDE - abs(a - w * 63 / 100) - abs(b - h / 5);
@@ -582,6 +593,13 @@ static WingPlace wing_place(const Texel *texel, s32 w, s32 h)
     return best;
 }
 
+static u8 wing_pixel(const WingMark *mark, s32 side, s32 x, s32 y)
+{
+    const s32 start = side == 23 ? 0 : side == 17 ? 529 : side == 11 ? 818 : 939;
+    const s32 at = start + y * side + x;
+    return (mark->pixels[at / 4] >> (2 * (at & 3))) & 3;
+}
+
 /* Stamp after edge mixing, before making the CLUT. One pixel is one texel.
  * Read both upright with the nose up, including on a turned atlas patch. */
 static void stamp_wings(Job *job, const WingMark *mark, const Texel *texel, s32 w, s32 h, u8 *is, u32 *area)
@@ -591,13 +609,13 @@ static void stamp_wings(Job *job, const WingMark *mark, const Texel *texel, s32 
     u8 ink[3];
     for (u32 k = 0; k < 3; ++k) ink[k] = colour_of(job, mark->ink[k]);
     for (s32 y = 0; y < p.size; ++y) for (s32 x = 0; x < p.size; ++x) {
-        const char c = p.size == 11 ? mark->large[y][x] : mark->small[y][x];
-        if (c == '.') continue;
+        const u8 c = wing_pixel(mark, p.size, x, y);
+        if (!c) continue;
         for (s32 wing = 0; wing < 2; ++wing) {
             const s32 j = (wing ? h - p.across - p.size : p.across) + x;
             u8 *const pixel = &is[w * j + p.along + y];
             --area[*pixel];
-            *pixel = ink[c - '1'];
+            *pixel = ink[c - 1];
             ++area[*pixel];
         }
     }
@@ -772,7 +790,7 @@ bool paint_model(const Paint *paint, u32 type, u8 *model, u32 details, const u32
     if (fine) {
         read_layers(job, paint->layers);
         add_emblems(job, &s_sheet, paint->whose, fin);
-        const WingMark *const mark = wing_mark(job, paint->whose);
+        const WingMark *const mark = wing_mark(job, paint->whose, type);
         memset(page, 0, PAINTED_PAGE);
         memset(s_kept, 0, sizeof s_kept);
         memset(colours, 0, 32 * PAINTED_PALETTES);
