@@ -2,9 +2,32 @@
 
 Reviewed [2517e5f](https://github.com/PunishedSnake/ac3ext/tree/2517e5fbe927037a13127b057e3eb313850f2da6) on main. The [26 December review](AUDIT.md) covers an earlier revision. All findings below are open at the reviewed commit. This pass changes documentation only.
 
-**Fix first** A1–A4 protect player data and the integrity of loaded assets. A5–A6 affect match outcomes. Run T1–T4 before using the harness to approve changes. B1–B4 concern input, state isolation and asset validation.
+**Fix first** A1–A4 protect player data and the integrity of loaded assets. A5–A6 affect match outcomes. Run T1–T4 before using the harness to approve changes. B1–B5 concern input, state isolation and asset validation.
 
 **Evidence** is marked per finding. A host probe exercises a specific function with synthetic data or an injected failure. A source trace follows a branch through its callers. A predicted symptom still needs a game run. Line numbers refer to the reviewed revision.
+
+## Repair status
+
+The following changes supersede the original descriptions below. The source
+locations, failing probes and test counts in the original review refer to
+2517e5f. All 15 items have code changes. Device validation remains open.
+
+| Findings | Implemented and exercised on the host | Remaining checks |
+| --- | --- | --- |
+| A1 | Keep settings and ace changes dirty on failure. Stage writable folder updates. | Fail a real write, retry without changing a setting, restart and verify unlocks. |
+| A2 | Check for committed user files before listing, reading and assigning numbers. Protect the old folder or USB file on rename failure. | Interrupt replacements on disposable media. Card photos over 196,672 bytes still require a new number and use direct creation. |
+| A3 | Retry transient directory errors. Invalidate the old card image when media changes. | Swap physical cards during the quiet interval and a retry. Verify the replacement card stays untouched. |
+| A4 | Require the requested bytes, including short final sectors. | Try truncated host and USB packs and an intact DVD. |
+| A5, A6 | Stop Builder and Versus on deployment failure before deciding outcomes or spending reserves. | Exercise full match exits and reload. The error text is currently English. |
+| B1, B2 | Release a disconnected seat, wait for button release on reconnect and clear HUD timers on reset. | Disconnect while paused, then resume and hand back manually. |
+| B3 | Separate traversal direction and bank detail limits per view. Test opposite headings and independent recovery on the same tick. | Stress the two cameras on different banks and return to one view. |
+| B4, B5 | Check texture dimensions and 1–8 palettes before use. Retry failed library lookups at load boundaries. | Try missing media followed by a valid pack on target. |
+| T1, T2 | Reject empty or unequal manifests, check RAM and exact mask bytes, protect previous captures on failed launches. | Repeat full scripted runs and inspect the saved configuration. |
+| T3, T4 | Update heartbeat parsing, require missing checks to fail, include discovery in selftest and support 24-bit native masks. | Verify actual path activity on new mission logs. |
+
+Host tests use synthetic data and injected failures. See [the handoff](HANDOFF.md)
+for the current canyon evidence and [the driver](../tools/tests/harness/RENDER_AB.md)
+for paired captures.
 
 ## Player data and asset loading
 

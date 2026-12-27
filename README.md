@@ -26,7 +26,7 @@ How it works, and what still has the PS1's shape: **[docs/ENGINE.md](docs/ENGINE
   [named aces and their unlockable aircraft](docs/ACES.md) tracked across save files.
 - Saves on the PS2's memory card, films on the IPU, sound on the SPU2.
 
-It has been tested mostly in PCSX2; its speed on a console has not been measured yet. Known faults:
+It has been tested mostly in PCSX2; its speed on a console has not been measured yet. Audit findings and follow-up checks live in
 [docs/AUDIT_2517e5f.md](docs/AUDIT_2517e5f.md). What may come: [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## No game data here

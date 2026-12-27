@@ -74,10 +74,15 @@ The wingmen page lists PLAYER 2 first with aircraft, colour and weapon choices.
   hands control to the AI or allows takeover again. START alone requests pause.
 - If the second pad is absent at the start, the AI can fly the second aircraft.
   The picture can still split. `split_begin` checks the flight phase, an
-  eligible seat and `smooth_keep()`. A mid-flight disconnect is a separate
-  [open issue](AUDIT_2517e5f.md).
+  eligible seat and `smooth_keep()`. A disconnect gives the seat back to the AI.
+  Release the digital buttons after reconnecting before trying to take over.
+  A manual handback survives the disconnect. HUD timers reset for the next flight.
 - In story mode Ahab returns behind Nemo after a shootdown. Nemo's loss ends
   the mission. Player one makes the story choices.
+
+A deployment error in Mission Builder or Versus shows **UNIT LOAD FAILED**
+in English. It stops outcome evaluation. Reload after checking the unit and
+aircraft libraries. Failed loads can be retried at the next load boundary.
 
 `split_screen=1` also enables this path outside the 2P menu. If there is no
 designated Ahab slot, `seat_slot` looks for an eligible wingman.

@@ -20,8 +20,8 @@ PCSX2 only.
   aircraft's (a guest three times), between 100 and 200 before that.
 - **Remembered** in AC3EXT.CFG (`aces=`, 64 bits, by the place in `k_ace`: **add new ones at
   the end**), for all files together. The kill marks the settings dirty. Returning to the menus
-  or closing a pause page can commit them. A failed write currently clears the
-  pending flag. See [the settings audit](AUDIT_2517e5f.md).
+  or closing a pause page can commit them. A failed write leaves the change pending
+  for the next commit. Keep the game running until storage is writable. See [the settings audit](AUDIT_2517e5f.md).
 - **Room**: his aircraft is one more than the mission has (`logic/extra_units.c`), as
   the second player's is. Where there are no free slots he does not come.
 - **Nobody** in Geofront Attack, Zero Gravity, Pursuit, Tunnel Vision and Sole Survivor, where

@@ -2,13 +2,44 @@
 
 ## Audit follow-up, 27 December 2026
 
-[Open findings at 2517e5f](AUDIT_2517e5f.md) include reproduction steps, source locations and regression checks.
-Start with failed settings writes, recovery of maps and photos, pending card flushes and short reads.
-Then handle failed spawns in both Mission Builder and Versus. No fixes landed with this review.
+[Repair status and device checks](AUDIT_2517e5f.md#repair-status) covers A1–A6,
+B1–B5 and T1–T4. Run `python3 tools/tests/selftest.py` from the root.
+The new probes exercise storage failures and card changes, partial reads,
+deployment failures, reconnects, split views, library retries and the capture
+tools. Test card and USB failure cases with spare media. Do not remove
+commit records while trying to recover a file. Confirm AI takeover,
+a manual handback and both HUDs across two consecutive missions.
 
-For new comparisons use the [current masks](RENDER_CONTRACT.md#testing) and [harness instructions](../tools/tests/harness/RENDER_AB.md).
-Earlier handoffs record the switches, defaults and results of their own builds. Recovery 64 no longer selects a path.
-The city and canyon measurements below remain historical. Check the bends in Ghosts of the Past as well as the opening.
+### Ghosts of the Past remains open
+
+Historical PCSX2 log `AC3LOG(9).TXT` from 214310b, Mission Simulator,
+renderer ID 6, Pages, native 31, mipmaps 1, recovery 0. These are four
+equal windows of 300 far-land calls each. The final camera of a window
+cannot identify which draw caused an artifact.
+
+| Ending field | Coarse fallbacks | Budget cells | Mean far land (µs) |
+| ---: | ---: | ---: | ---: |
+| 3000 | 3222 | 0 | 785 |
+| 3600 | 3522 | 0 | 777 |
+| 4200 | 8226 | 1521 | 1056 |
+| 4800 | 14798 | 5922 | 1335 |
+
+The later windows show pressure on the old patch budget. Fallbacks also
+occurred before that pressure. No restarts, mip changes, evictions or
+draws without levels were recorded in these four windows. The earlier
+270-call window ending at field 2400 recorded 60 draws without levels.
+These counters cannot rule out sampling or reflection errors. Current
+bank clipping, row order and reflection handling differ from that build.
+The split-view repair does not establish a single-player water fix.
+
+Use [multi-field comparisons](../tools/tests/harness/RENDER_AB.md#canyon-comparison)
+and the [current masks](RENDER_CONTRACT.md#testing). Capture the 789 ft
+entry and fly through the roughly 508 ft bends. Check water with a fixed
+camera during animation, then trace wall edges during a turn. Compare
+bank selection and mip sampling separately. Track limit cuts, lost draws,
+camera, tick and phase. Repeat a fixed city route for timing. No new
+console timing or mission playback was available for this audit.
+Older entries refer to their own builds. Recovery 64 no longer selects a path.
 
 ## Two players, Versus, aces, the languages in a DVD (Claude Opus 5.6, 26 Dec 2026, late)
 

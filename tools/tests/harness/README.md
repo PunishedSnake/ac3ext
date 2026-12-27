@@ -1,11 +1,12 @@
 # Test harness
 
 **Before capturing**, use a disposable copy for `AC3_GAME` and a fresh output
-path. `gold.sh` deletes its output directory. Direct `golden_frames.py run`
-clears prior dumps in the game directory and removes `GOLDTEST.ELF` on exit.
+path outside it. The shell drivers refuse existing output paths. The Python
+driver temporarily moves old dumps, test inputs and the test ELF into
+`.gold-*` within the game folder and restores them on exit. After a hard
+interruption, inspect that directory before running another capture.
 For exact comparisons use [render_ab.py](RENDER_AB.md) without `--pictures`.
-The [27 December audit](../../../docs/AUDIT_2517e5f.md#test-reliability)
-documents two failing path-counter tests and the limits of standalone comparisons.
+The host suite runs harness discovery, including the path-counter checks.
 
 Scripted PCSX2 runs of the native build, as used for every change since
 December 2026. Needs the ps2dev toolchain, a PCSX2 2.x AppImage (extracted),
@@ -13,7 +14,7 @@ and a game folder made by `tools/resub_build.py` from your own discs; set the
 paths in the environment (see `env.sh`). Nothing here contains game data.
 
 - `gold.sh BUILD OUT [--set k=v ...]`: build and run; dumps the targets, RAM
-  and VRAM at FIELDS into OUT (`golden_frames.py compare A B --tolerance 0`
+  and VRAM at FIELDS into OUT (`golden_frames.py compare A B --tolerance 0 --threshold 0`
   compares two runs). `MODE=prof` for the zone profile (`zones.py
   OUT/pcsx2.log` averages it), `MODE=debug` for the debug build.
 - `pcprof.sh`: the PC-sampled combat profile (the honest one: see
@@ -85,7 +86,7 @@ uses Pages without levels. The log must confirm the cache on each side.
 
 For palette traffic, record upload counts on the same route. Recovery bit 64
 has no consumer at 2517e5f. For the fog palette reuse comparison use
-`native_batch=31` and `262175` (31 plus 262144) in two `gold.sh` runs.
+`--native 31 262175` (31 plus 262144 on the candidate) with the same scripted ELF.
 Verify that the route used fog palettes before interpreting differences.
 A missing counter is unknown, even when no error was reported.
 

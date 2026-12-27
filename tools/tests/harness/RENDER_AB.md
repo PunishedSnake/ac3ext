@@ -49,9 +49,24 @@ line or a nonzero sampled terrain mismatch fails the run. See
 [the rendering contract](../../../docs/RENDER_CONTRACT.md#testing) for current masks. To isolate
 material reuse with the rest enabled, use `--batch 95 127`.
 
-The game accepts `native_batch` up to 16777215. The driver caps `--native`
-at 32767. For example, comparing 31 with 65567 needs two scripted runs with
-explicit `--set native_batch=...` arguments to `gold.sh`. Use a disposable
-game directory, distinct fresh output directories and identical scripts.
-Verify the selected values in both logs and compare file lists and bytes.
-See [test limitations](../../../docs/AUDIT_2517e5f.md#test-reliability).
+Both `native_batch` and `--native` accept values through 16777215.
+Pairs differing only in unused bits are rejected. Verify activity separately.
+
+### Canyon comparison
+
+Use one scene with up to 64 increasing field labels. The following example
+selects internal mission 6 (`research_mission=7`). Adjust the labels to the
+recorded route. Manual play and scripted startup have different field origins.
+
+```sh
+python3 tools/tests/harness/render_ab.py base.elf candidate.elf canyon --scene start --mission-id 6 --fields 6800,7200,8396,8400,8404 --native 31 31 --mips 1 1 --cache 0 0 --recovery 0 0
+python3 tools/tests/harness/render_routes.py --terrain AC3LOG.TXT > terrain.csv
+```
+
+Record a route through the low bends as well as the opening. Use the same
+build on both sides to isolate old banks (`--native 31 287`) or sampling
+(`--mips 1 0`) separately. Changes are reported even when intended.
+Each requested field needs full RAM, VRAM and at least one valid target.
+Compare successive images *within* a run for flicker. Equal builds can
+both flicker. Check the last camera and phase in each heartbeat. Columns
+ending in `_total` are cumulative, and a blank means unavailable.

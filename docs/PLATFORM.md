@@ -106,7 +106,14 @@ files that changed. Each changed game save goes to `NAME.TMP`, is read back,
 and receives a `NAME.OK` commit marker. The loader can recover a committed save
 after an interrupted replacement. `.NEW` belongs to earlier builds. The two
 legacy import sources are `MEMCARD1.MCR` and `MEMCARD2.MCR` in the game folder.
-[Maps, photos and pending writes](AUDIT_2517e5f.md) have separate failure cases.
+Staged maps and photos also check for committed replacements during
+discovery and reads. Card photos larger than 196,672 bytes still use direct
+creation on a free number. A directory creation error reschedules the
+pending save on the same card. A card change invalidates that image.
+Folder and USB replacements try rename first and use a checksummed
+commit record if rename fails. Keep the base, `.TMP` and `.OK` together
+during recovery. A spare alone does not prove a write completed.
+See [device checks still needed](AUDIT_2517e5f.md#repair-status).
 No card: the game says so. An
 unformatted card: the game asks to format it, and formatting it there
 formats the PS2 card.

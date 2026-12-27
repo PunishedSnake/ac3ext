@@ -399,8 +399,8 @@ comparison use `--batch 0 127` and `smooth_sky=0`. Bit 64 is unused in both
 A settings echo confirms parsing only. Check path activity separately.
 
 The [comparison harness](../tools/tests/harness/RENDER_AB.md) accepts
-`--native` only through 32767. For higher values use explicit configurations
-with a scripted build. See [the audit](AUDIT_2517e5f.md) for coverage limits.
+`--native` through 16777215. Select one scene and `--fields` to check a sequence.
+Check real path counters even when the file comparison passes.
 
 - `tools/tests/harness/render_ab.py BASE CAND OUT` (both TEST_SCRIPT builds)
   with VIEW DISTANCE extended and `--distance normal`; exact match expected.
@@ -502,44 +502,34 @@ between LAND strips using the shared projection and haze constants. Join
 adjacent strips only with degenerate vertices. A failed patch commits no
 vertices. On strip exhaustion retry the whole unsubmitted grid without
 patches. The topology counters distinguish patch, fallback and full.
-Keep traversal axis through a 0.045 direction deadband and keep the
-diagonal independent of camera sign. The cold and fade paths still use
-the height field.
+Keep the traversal axis through a 0.045 direction deadband independently
+for single, upper and lower views. Reinitialize on a new map generation.
+Keep the diagonal independent of camera sign. Cold and fade paths still
+use the height field.
 
-Patch rules (far_mesh.c, `g_land_rules`; value 32 restores the rules of
-cd731a4). A coarse cell stands for land only where every tile under it
-has land to show (`cell_covered`; land in every row and column bridged
-diagonal channels). Patches are a budget: half the land strips and half
-the mesh arena, ring 1 (built first) three quarters of that; a cell over
-budget stays coarse and is counted. Only rings 0 and 1 patch, and ring 1
-not in the cell and a half that ring 0 draws again on top
-(`fl_patch_here`). A cliff model's faces come from a per-map bake
-(`fl_faces`: vertices and face planes) and faces turned away from the
-camera are left out, since patches have no depth: tile models wind front
-faces consistently. The heartbeat's `land patches` lines give this
-window's patches, quads, faces left out, budget cells, passes redone,
-patches and quads by ring, and the EE time of the far land and of the
-patching. Measured (PCSX2, 4x, Pages): mesa map (mission 28) far land
-4.9 ms a frame before, 1.4 ms now (28: 0.1 ms); city (mission 8) view
-and draw p50 +1 ms over 28, was +3 ms.
+For baked topology with `g_land_rules` and `g_land_banks`, `fl_cells`
+emits rows from the ends toward the camera column. Rings 0 and 1 can
+use real tiles. The patch cap is 9600 vertices. On exhaustion retry with
+a nearer depth limit up to four times before the whole-grid fallback.
+Each view retains its own limit and can expand it by half a tile once
+per tick with sufficient headroom. The shared bake still advances once.
+A full grid reset clears all limits. Local edits retain them.
 
-Nothing of the far land lies below the ground level (`FM_UNDER`, 32, y
-down). Banks may carry skirts far under the waterline (Ghosts of the
-Past: canyon walls from -2944 to +4096, water at +16). Drawn without
-depth after the sky, corners halfway down such a skirt hung below the
-horizon over the water as grey wedges (28/0 and 30/0 alike). `summarize`
-raises those vertices before corners and cliffs are worked out, and the
-face bake raises them too and drops faces wholly under. With topology a
-model whose vertices stand more than `FM_STEEP` (1024) off the quad its
-corners make is patched like a cliff (a wall face inside one tile has no
-vertical pair). The bake runs in `FL_STEP_US` (3 ms) a tick, checked
-every 16 corners, instead of forty rows; while it runs the old path may
-sum up 4 models and bake 3000 corners a tick (it took 64 and 12000).
-After it, a millisecond a tick sums up the table's other models, so a
-grid edit does not. All of this is `g_land_rules` (32 restores). Counters:
-`underground vertices raised`, `steep models`, `bake ticks`, `peak bake
-us`, `other models summed up after`; test builds log `far land pending`
-per bake tick and `far slow frame` for any far_terrain over 8 ms.
+The reflection half of a split map is excluded from the real land.
+Ghosts of the Past has wall skirts reaching +4096 with water at +16
+(y down). `fl_cut` intersects bank faces with +32 (`FM_UNDER`) where
+possible. Fully submerged faces are omitted. Check bends as well as
+straight flight, including runs where `land banks` reports limit cuts.
+Adding 256 to a mask without that bit restores the older bank path.
+That path clamps skirt vertices and uses smaller patch budgets.
+Bit 32 independently restores the older land rules.
+
+While the initial bank window is unfinished, the first 30 bake ticks
+budget 14 ms each and subsequent ticks budget 3 ms. Once that window
+is ready, the rest gets 1 ms per tick. The checks are periodic and the
+total frame includes other work. These are scheduling budgets, not
+measurements. Inspect `far land pending`, `far slow frame`, the bake
+peak and the heartbeat counters on a scripted build.
 
 Bit 4 also retains exact overflow ranges in the tail of each arena.
 Compare full model, level, generation, coordinates, count and start
