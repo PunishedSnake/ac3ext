@@ -81,6 +81,7 @@ static struct {
     s32 looks;                          /* the target he looks at while the button is held */
     u8 motion[E_MOTION] __attribute__((aligned(4)));
     u16 held;                           /* his pad, a frame ago */
+    bool reconnect;                     /* wait for released buttons before retaking the seat */
     bool given;                         /* he has left it to the AI */
     bool special;                       /* the special weapon is on the button, */
     u8 store, flares;                   /* so many of it are left; 255: all he came with */
@@ -150,6 +151,9 @@ void seat_reset(void)
     seat_turn(0);
     s_two.who = s_two.came = 0;
     s_two.given = s_two.special = false;
+    s_two.shown = s_two.burnt = 0;
+    s_two.held = 0;
+    s_two.reconnect = false;
     s_two.gone = 0;
     s_two.store = s_two.flares = 255;
     g_pad_two[0] = g_pad_two[1] = 0;
@@ -218,19 +222,32 @@ static void take(u32 who)
     seat_turn(0);
 }
 
+static bool seat_ready(u32 raw)
+{
+    if (!raw || !mem_r8(raw + 12)) {
+        if (s_two.who) s_two.reconnect = true;
+        s_two.who = s_two.held = 0;
+        g_pad_two[0] = g_pad_two[1] = 0;
+        return false;
+    }
+    if (s_two.reconnect && mem_r16(raw + 14)) return false;
+    s_two.reconnect = false;
+    return true;
+}
+
 void seat_pad(void)
 {
     if (!duo_on()) return;
     if (s_two.who && (!seat_taken() || g_ac3.phase_fn != 0x80033EF0u)) s_two.who = 0;      /* (the flight is over) */
     const u32 scene = mem_r32(G_SCENE), raw = pad_state(4);
-    if (!raw) return;
-    const bool there = mem_r8(raw + 12) != 0, flight = g_ac3.phase_fn == 0x80033EF0u, paused = mem_r32(scene) & PAUSED;
-    const u16 now = there ? (u16)mem_r16(raw + 14) : 0, fresh = (u16)(now & ~s_two.held);
+    if (!seat_ready(raw)) return;
+    const bool flight = g_ac3.phase_fn == 0x80033EF0u, paused = mem_r32(scene) & PAUSED;
+    const u16 now = (u16)mem_r16(raw + 14), fresh = (u16)(now & ~s_two.held);
     s_two.held = now;
     if (!flight) return;
     if ((fresh & PS1_START) && (now & PS1_SELECT)) { if (!paused) { s_two.given = seat_taken(); if (s_two.given) s_two.who = 0; } }
     else if (fresh & PS1_START) mem_w32(scene + PRESSED, mem_r32(scene + PRESSED) | MAPPED_START);
-    if (!paused && !seat_taken() && there && !s_two.given) {
+    if (!paused && !seat_taken() && !s_two.given) {
         const u32 who = seat_slot();
         if (who && (who != ahab() || mem_r32s(slot(who) + 56) || mem_r32s(slot(who) + 64))) take(who);
     }

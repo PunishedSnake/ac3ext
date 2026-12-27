@@ -34,6 +34,7 @@
  */
 #include "ac3/tile_model.h"
 #include "logic/port.h"
+#include "logic/split.h"
 #include "ac3/far_mesh.h"
 #include "logic/terrain_variety.h"
 #include "logic/tile_sets.h"
@@ -1875,6 +1876,18 @@ static inline void fm_clip(FmPlane p, float limit, float *lo, float *hi)
     else if (crossing > *lo) *lo = crossing;
 }
 
+/* The lower view runs first. Its heading must never steer the upper
+ * view through the diagonal dead band or affect a later single view. */
+static int land_axis(float dx, float dz)
+{
+    static struct { u32 generation; int valid, along_z; } view[HALF_LOWER + 1];
+    if (!g_land_topology || !view[g_half].valid || view[g_half].generation != g_map_generation ||
+        fabsf(fabsf(dz)-fabsf(dx)) > 0.045f) view[g_half].along_z = fabsf(dz) >= fabsf(dx);
+    view[g_half].generation = g_map_generation;
+    view[g_half].valid = 1;
+    return view[g_half].along_z;
+}
+
 /* Builds and hands over this frame's mesh. inner: where it starts (view
  * depth, under the detailed tiles' fade); outer: where it ends. */
 void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, s32 cam_z, s32 lift,
@@ -1959,12 +1972,7 @@ restart_land:
     const float dx = r[2][0], dz = r[2][2];
     /* Keep a stable dominant axis through small yaw changes. Only the
      * traversal direction depends on the sign, never the diagonal. */
-    static int axis;
-    static u32 axis_generation;
-    if (!g_land_topology || axis_generation != g_map_generation ||
-        fabsf(fabsf(dz)-fabsf(dx)) > 0.045f) axis = fabsf(dz) >= fabsf(dx);
-    axis_generation = g_map_generation;
-    const int along_z = axis;
+    const int along_z = land_axis(dx, dz);
     const int dir = along_z ? (dz > 0 ? -1 : 1) : (dx > 0 ? -1 : 1);   /* row step: towards the camera */
     const s32 cgx = floor_div(cam_x, FM_TILE) + 128, cgz = floor_div(cam_z, FM_TILE) + 128;
 

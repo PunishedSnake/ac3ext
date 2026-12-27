@@ -1121,7 +1121,7 @@ int main(void) {
 """)
         run(cc, tmp, "terrain_planes", include + r"""
 #include <math.h>
-""" + region(mesh, "typedef struct { float k, inv, span, vertical;", "/* Builds and hands over") + r"""
+""" + region(mesh, "typedef struct { float k, inv, span, vertical;", "static int land_axis(") + r"""
 int main(void) {
     for (int k=-16;k<=16;k++) for (int a=-12;a<=12;a++)
     for (int v=-8;v<=8;v++) for (int size=2048;size<=16384;size*=2) {
@@ -2298,6 +2298,39 @@ int main(void){
     }
 }
 """, ["-I"+str(ROOT/"game"), "-I"+str(ROOT/"game/include")])
+        seat = source("game/logic/seat.c")
+        mesh_src = source("game/logic/ports/exe_a/far_mesh.c")
+        run(cc, tmp, "two_views", include + r"""
+#include <stdbool.h>
+#include <math.h>
+typedef unsigned u32;
+enum { HALF_NONE, HALF_UPPER, HALF_LOWER };
+static int g_half, g_land_topology=1, g_map_generation=1, present, held, g_pad_two[2];
+static struct { int who, came, given, special, gone, store, flares, shown, burnt, held, reconnect; } s_two;
+#define seat_turn(...) ((void)0)
+#define mem_r8(x) present
+#define mem_r16(x) held
+""" + region(seat,"void seat_reset(void)", "/* Ahab, beside Nemo")
+    + region(seat,"static bool seat_ready(", "void seat_pad(void)")
+    + region(mesh_src,"static int land_axis(", "/* Builds and hands over") + r"""
+int main(void){
+    s_two.who=2; s_two.held=8; g_pad_two[1]=100;
+    assert(!seat_ready(14) && !s_two.who && !s_two.held && !g_pad_two[1]);
+    present=1; held=8; assert(!seat_ready(14));
+    held=0; assert(seat_ready(14));
+    s_two.given=1; assert(!seat_ready(0) && s_two.given);
+    s_two.shown=45; s_two.burnt=90; seat_reset();
+    assert(!s_two.shown && !s_two.burnt && !s_two.given);
+    assert(!land_axis(1,0));
+    g_half=HALF_UPPER; assert(land_axis(0,1));
+    for(int k=0;k<8;k++){
+        g_half=HALF_LOWER; assert(land_axis(!(k&1),k&1)==(k&1));
+        g_half=HALF_UPPER; assert(land_axis(.71f,.70f));
+    }
+    g_half=HALF_NONE; assert(!land_axis(.70f,.71f));
+    g_half=HALF_UPPER; ++g_map_generation; assert(!land_axis(.71f,.70f));
+}
+""", ["-lm"])
         run(cc, tmp, "flush_retry", include + r"""
 typedef uint8_t u8; typedef uint32_t u32;
 #define CARD_IMAGE_SIZE 2
