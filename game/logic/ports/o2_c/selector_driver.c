@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "logic/skins.h"
 
 #define K_MENU (0x80112DC4u)
 #define K_SELECTOR (0x80112E10u)
@@ -64,6 +65,7 @@ void o2x_selector_model_load(void)
     const bool own = o2x_hangar_plane(mem_r32(mem_r32(K_SELECTOR) + 4));            /* (an aircraft of another game: planes.c) */
     o2_upload_menu_palette(own ? 0 : mem_r32(pack));
     if (!own) ulz_decode(mem_r32(pack + 4), mem_r32(mem_r32(K_SELECTOR) + 4));
+    if (o2x_hangar_skin()) skin_shown(o2x_hangar_skin(), mem_r32(mem_r32(K_SELECTOR) + 4));       /* (in the paint of an ace: skins.c) */
     o2x_selector_model_there();
 }
 
@@ -104,7 +106,7 @@ u32 o2_selector_model_stage(u32 request)
         mem_w32(selector + K_CURRENT_DESCRIPTOR, selector + K_SAVED_DESCRIPTOR);
         mem_w32(selector + 0x120, 0);
     } else mem_w32(selector + 12, mem_r32(selector + K_CURRENT_DESCRIPTOR));
-    mem_w32(mem_r32(K_SELECTOR) + K_CURRENT_DESCRIPTOR, o2x_free_hangar() ? o2x_hangar_measures() : mem_r32(mem_r32(K_MENU) + 0xB8) + 24 * group);
+    mem_w32(mem_r32(K_SELECTOR) + K_CURRENT_DESCRIPTOR, o2x_free_hangar() ? o2x_hangar_measures() : o2x_skin_measures(o2x_hangar_skin(), mem_r32(mem_r32(K_MENU) + 0xB8) + 24 * group, NULL));
     return 1;
 }
 

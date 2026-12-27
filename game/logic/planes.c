@@ -12,6 +12,7 @@
  */
 #include "logic/planes.h"
 #include "logic/free_flight.h"
+#include "logic/skins.h"
 #include "logic/tls_card.h"
 
 #define K_VARIANTS 0x80111A54u          /* 12 bytes an aircraft: how many guns, weapons, the usual ones, the lists */
@@ -42,9 +43,22 @@ u32 planes(void)
 }
 const Plane *plane(s32 id) { return id >= PLANE_FIRST && (u32)(id - PLANE_FIRST) < planes() ? &s_planes[id - PLANE_FIRST] : NULL; }
 
+s32 plane_next(s32 now, s32 by, bool (*ok)(s32))
+{
+    const s32 last = skins_last();
+    for (s32 k = 0; k <= last; ++k) {
+        now += by;
+        if (now > last) now = FF_AIRCRAFT_FIRST;
+        if (now < FF_AIRCRAFT_FIRST) now = last;
+        if (free_flight_aircraft_ok(now) && (!ok || ok(now))) break;
+    }
+    return now;
+}
 u32 plane_board(s32 id)
 {
     const Plane *const p = plane(id);
+    skin_wear(id);                      /* (an ace's: one of the game's own, painted) */
+    id = skin_base(id);
     s_flown = p ? id : 0;
     s_record = 0;
     if (p) rt_log("planes: %s flies as aircraft %u\n", p->whole, (unsigned)p->like);
@@ -62,11 +76,11 @@ void plane_arm(void)
     mem_w8(scene + 0x3AB, k_ground[p->choice[3]]);
 }
 const Plane *plane_flown(void) { return s_flown ? plane(s_flown) : NULL; }
-s32 plane_boarded(void) { return s_flown ? s_flown : mem_r16s(mem_r32(G_SCENE) + SC_AIRCRAFT); }
+s32 plane_boarded(void) { return s_flown ? s_flown : skin_worn() ? skin_worn() : mem_r16s(mem_r32(G_SCENE) + SC_AIRCRAFT); }
 
-const char *plane_model(s32 id) { const Plane *const p = plane(id); return p ? p->model : k_aircraft[id].model; }
-const char *plane_name(s32 id) { const Plane *const p = plane(id); return p ? p->name : k_aircraft[id].name; }
-const char *plane_maker(s32 id) { return plane(id) ? "ACE COMBAT 2" : k_makers[k_aircraft[id].maker]; }
+const char *plane_model(s32 id) { const Plane *const p = plane(id); return p ? p->model : k_aircraft[skin_base(id)].model; }
+const char *plane_name(s32 id) { const Plane *const p = plane(id); return p ? p->name : skin(id) ? skin(id)->name : k_aircraft[skin_base(id)].name; }
+const char *plane_maker(s32 id) { return plane(id) ? "ACE COMBAT 2" : k_makers[k_aircraft[skin_base(id)].maker]; }
 
 /* `size` bytes of the file at `at` into the game's memory */
 bool plane_read(u32 guest, u32 at, u32 size)

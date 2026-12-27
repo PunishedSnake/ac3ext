@@ -31,8 +31,9 @@ extern TilePages g_tile_pages;
  * list by its place there. No smaller levels, no shades: a model's haze is in
  * its corners' colours. */
 #define UNIT_PAGE       0x1000u
-#define UNIT_PAGES      6
-#define UNIT_PALETTES   64
+#define UNIT_PAGES      8                /* the last two: the players' own, in the paint of an ace (skins.c) */
+#define UNIT_PALETTES   128
+#define WING_PALETTES   64               /* of these the wingmen's and the aces'; then the players' own */
 #define UNIT_DEPTH      5                /* RasterState.tp_depth of such a page; tp_x: its number */
 typedef struct UnitPages {
     const uint8_t *page[UNIT_PAGES];     /* 256 x 256 texels, 16-byte aligned */

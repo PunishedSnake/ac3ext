@@ -20,6 +20,7 @@ typedef struct Plane {
 
 u32  planes(void);                      /* 0: there is no PLANES.BIN */
 const Plane *plane(s32 id);             /* of a list's number; NULL: one of the game's own */
+s32  plane_next(s32 now, s32 by, bool (*ok)(s32));      /* the one after (by 1) or before (-1) it in a list of all of them, the aces' (skins.c) at its end; ok may be NULL */
 u32  plane_board(s32 id);               /* the player takes this one; its number for the game comes back */
 void plane_arm(void);                   /* its usual gun and weapon, for a flight that no hangar comes before */
 s32  plane_boarded(void);               /* the number in the lists of what he has */

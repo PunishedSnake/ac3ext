@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/planes.h"
+#include "logic/skins.h"
 #include "logic/extra_units.h"
 #include "logic/seat.h"
 #include "logic/tls.h"
@@ -560,7 +561,8 @@ void player_blocks_alloc(void)
 /* 8006CD6C */
 u32 player_def(s32 model)
 {
-    if (plane_flying() && model == mem_r16s(slot(0) + 72)) return plane_flying();
+    const bool nemo = !g_seat && model == mem_r16s(slot(0) + 72);       /* (the second player may sit in the same aircraft) */
+    if (nemo && plane_flying()) return plane_flying();
     
     u32 k;
     switch (model) {
@@ -589,7 +591,8 @@ u32 player_def(s32 model)
     case 27: k = 23; break;
     default: k = 0; break;
     }
-    return mem_r32(0x800B3AC8u + 4 * k);
+    const u32 record = mem_r32(0x800B3AC8u + 4 * k);
+    return nemo ? skin_flying(record, false) : g_seat && seat_who() == seat_ahab() ? skin_flying(record, true) : record;
 }
 
 /* 8006CE70 */

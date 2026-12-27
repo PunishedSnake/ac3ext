@@ -9,6 +9,10 @@
 - **Aces and guests**: docs/ACES.md. Another one is a line at the end of `k_ace` (the file
   remembers them by their place). A paint is a line of words there, and `paint.c` makes a texture
   of it. Emblems come from the player's own pictures (`emblems.c`, `tools/ac3lib/emblems.py`).
+- **An ace's aircraft for the player** (`skins.c`): docs/ACES.md, "His aircraft, for the player".
+  `plane_boarded` gives its number in the lists (160 and up), `SC_AIRCRAFT` the game's aircraft.
+  Its texture is unit page 7 with palettes 64 to 71, the second player's in Versus 6 with 72 to 79; the
+  wingmen's and aces' stay below.
 - **The aces' page** draws into texture memory at (576, 256), 64 by 256 texels of 16 bits, free
   there and only there: right of it lie the kit's letters. Its aircraft is two pieces for that.
 - **RECORDS in the Mission Simulator**: `files_best.c`.

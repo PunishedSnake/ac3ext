@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "logic/skins.h"
 
 /* 800F9EC8 */
 u32 o2_selector_choose(void)
@@ -35,6 +36,8 @@ u32 o2_selector_choose(void)
         const bool right = (repeat & 8u) != 0, left = !right && (repeat & 4u) != 0;
         if (freeSelection()) {
             if (o2x_hangar_step(repeat)) { sound_play(61); o2_fade_set(2, 3, -1, -1); o2_fade_set(8, 3, -1, -1); }
+        } else if (skin_hangar_step(o2_aircraft_id(((u32)(mem_r16s(scene() + SC_MISSION))), mem_r32(menu + 0xC0)), repeat)) {
+            sound_play(61); o2_fade_set(2, 3, -1, -1); o2_fade_set(8, 3, -1, -1);
         } else if (right || left) {
             bool changed = false;
             {
@@ -47,6 +50,7 @@ u32 o2_selector_choose(void)
         }
     }
     if (freeSelection()) o2x_hangar_text();
+    else o2x_story_hangar_text(o2_aircraft_id(((u32)(mem_r16s(scene() + SC_MISSION))), mem_r32(menu + 0xC0)));
     o2_selector_model_stage(1);
     if ((mem_r32(scene() + 0x12C) & 16u) && !(mem_r32(scene() + 0x128) & 0x2Fu)) {
         bool confirm;

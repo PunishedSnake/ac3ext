@@ -116,7 +116,7 @@ void o2x_builder_page(bool opened)
     if (by && s_row != ROW_START && !(s_row == ROW_PLACE && saved)) {
         if (s_row == ROW_MAP) s_from = (s_from + 2 + s_saved_n + (u32)by) % (2 + s_saved_n);
         if (s_row == ROW_PLACE) s_set = next_set(s_set, by);
-        if (s_row == ROW_AIRCRAFT) { const s32 all = FF_AIRCRAFT_LAST + (s32)planes(); s_aircraft = (s_aircraft - FF_AIRCRAFT_FIRST + by + all) % all + FF_AIRCRAFT_FIRST; }
+        if (s_row == ROW_AIRCRAFT) s_aircraft = plane_next(s_aircraft, by, NULL);
         s_since = 0;
         s_trouble = false;
         sound_play(0x2E);

@@ -647,9 +647,15 @@ def test_aces(tmp):
     where = set(re.findall(r'is_word\(at, n, "(\w+)"\)', source))
     with open(os.path.join(ROOT, 'game', 'logic', 'aces.c'), encoding='utf-8') as f:
         table = re.search(r'k_ace\[\] = \{(.*?)\n\};', f.read(), re.S).group(1)
-    paints = re.findall(r'\{ ((?:"[^"]*"\s*)+), "([^"]+)" \} \},', table)
+    paints = re.findall(r'\{ ((?:"[^"]*"\s*)+), "([^"]+)" \}, \{ ((?:-?\d(?:, )?){5}) \} \},', table)
     wrong = [] if len(paints) == len(re.findall(r'\bWHEN_\w+,', table)) > 60 else ['the table']
-    for text, name in paints:
+    with open(os.path.join(ROOT, 'game', 'logic', 'free_flight.c'), encoding='utf-8') as f:
+        aircraft = {re.sub(r'(-\d)?( [A-Z])?$', '', n).upper() for n in re.findall(r'\{ "[^"]*", "([^"]+)", MAKER_', f.read())}
+    check('the aces: nobody is called like an aircraft', len(aircraft) > 12 and not aircraft & {name for _, name, _ in paints}, ', '.join(aircraft & {name for _, name, _ in paints}))
+    for text, name, better in paints:
+        steps = [int(n) for n in better.split(',')]
+        if not 1 <= sum(steps) <= 3 or max(map(abs, steps)) > 2:        # (his aircraft for the player: a little better, not another one)
+            wrong.append(f'{name}: {better}')
         layers = ''.join(re.findall(r'"([^"]*)"', text)).split(';')
         for layer in layers:
             words = layer.split()

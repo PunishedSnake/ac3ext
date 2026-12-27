@@ -19,6 +19,8 @@
 #include "logic/versus.h"
 #include "logic/hud_draw.h"
 #include "logic/port.h"
+#include "logic/seat.h"
+#include "logic/skins.h"
 #include "logic/free_flight.h"
 #include "logic/map_editor.h"
 #include "logic/menu_words.h"
@@ -127,7 +129,7 @@ const char *unit_name(u32 n)
 /* ---- a unit's model and texture in this flight ---- */
 
 enum { AIR_FIRST = 3, AIR_LAST = 31, GROUND_FIRST = 32, GROUND_MODELS = 64, SQUARES = 39 };
-typedef struct { s16 lib; u8 number; bool flies; u32 guest[4]; } Ready;        /* number: in the pack's table of models */
+typedef struct { s16 lib; u8 number; bool flies; u32 guest[4]; s32 skin; } Ready;      /* number: in the pack's table of models; skin: in the paint of an ace (the second player's in Versus) */
 static Ready s_ready[OWN_UNITS];
 static u32 s_readies, s_born;
 static u8  s_square[SQUARES + 1];
@@ -228,9 +230,13 @@ static void into_table(const Ready *r)
     if (r->flies) for (u32 k = 0; k < 4; ++k) mem_w32(mem_r32(world + 592) + 16u * r->number + 4 * k, r->guest[k]);
     else if (s_ground_table) mem_w32(s_ground_table + 4u * r->number, r->guest[0]);
 }
-static const Ready *ready(u32 lib)
+static bool load(const UnitModel *m, s32 painted, u8 *model)
 {
-    for (u32 k = 0; k < s_readies; ++k) if (s_ready[k].lib == (s32)lib) return &s_ready[k];
+    return painted ? skin_ahab(painted, model) : unit_from_disc(model, m->model_at, m->model_size) && put_texture(m, model);
+}
+static const Ready *ready(u32 lib, s32 painted)
+{
+    for (u32 k = 0; k < s_readies; ++k) if (s_ready[k].lib == (s32)lib && s_ready[k].skin == painted) return &s_ready[k];
     const UnitModel *const m = unit_model(lib);
     if (!m || s_readies == OWN_UNITS || lib >= 8 * sizeof s_refused || (s_refused[lib / 8] >> lib % 8 & 1u)) return NULL;
     u32 air = 0, ground = 0;
@@ -239,13 +245,14 @@ static const Ready *ready(u32 lib)
     if (flies ? air > AIR_LAST - AIR_FIRST : ground >= GROUND_MODELS - GROUND_FIRST) return NULL;
     u32 guest;
     u8 *const model = map_room(m->model_size, &guest);
-    if (!model || !unit_from_disc(model, m->model_at, m->model_size) || !put_texture(m, model)) {
+    if (!model || !load(m, painted, model)) {
         if (model) map_room_back(guest);
+        if (painted) return ready(lib, 0);
         s_refused[lib / 8] |= (u8)(1u << lib % 8);      /* (there will not be more room: not at every try) */
         return NULL;
     }
     Ready *const r = &s_ready[s_readies++];
-    *r = (Ready){ (s16)lib, (u8)(flies ? AIR_FIRST + air : GROUND_FIRST + ground), flies, { 0 } };
+    *r = (Ready){ (s16)lib, (u8)(flies ? AIR_FIRST + air : GROUND_FIRST + ground), flies, { 0 }, painted };
     unit_pointers_to(m, model, guest, r->guest);
     into_table(r);
     rt_log("units: type %u is model %u, %u bytes\n", (unsigned)m->type, (unsigned)r->number, (unsigned)m->model_size);
@@ -262,8 +269,7 @@ static void all_again(void)
     for (u32 k = 0; k < many; ++k) {
         const UnitModel *const m = unit_model((u32)was[k].lib);
         u8 *const model = mem_ptr(was[k].guest[0], m->model_size);
-        if (!model || !unit_from_disc(model, m->model_at, m->model_size)) continue;
-        put_texture(m, model);
+        if (!model || !load(m, was[k].skin, model)) continue;
         unit_pointers_to(m, model, was[k].guest[0], s_ready[k].guest);
         into_table(&s_ready[k]);
     }
@@ -506,7 +512,7 @@ bool own_unit_show(u32 i, bool alive)
     const OwnUnit *const u = &g_own_mission.unit[i];
     const s32 lib = unit_model_for(u);
     if (lib < 0) { own_unit_hide(i); return false; }
-    const Ready *const r = ready((u32)lib);
+    const Ready *const r = ready((u32)lib, slot_of(i) == versus_ahab() && skin((s32)ahab_plane()) ? (s32)ahab_plane() : 0);
     if (!r) { own_unit_hide(i); return false; }
     const UnitModel *const m = unit_model((u32)lib);
     fill(i, m, r);

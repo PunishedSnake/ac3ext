@@ -13,6 +13,7 @@
 #include "logic/menu_words.h"
 #include "logic/mission_names.h"
 #include "logic/plane_picture.h"
+#include "logic/skins.h"
 
 #include <stdlib.h>
 
@@ -128,6 +129,7 @@ void o2x_aces_page(bool opened)
     const Ace *const first = a->game ? ace_before(a) : NULL;
     if (first) snprintf(text, sizeof text, "%s %s %s", menu_word("ON HARD OR VERY HARD, ONCE"), first->name, menu_word("HAS BEEN SHOT DOWN"));
     else snprintf(text, sizeof text, "%s", menu_word("ON NORMAL, HARD OR VERY HARD"));
+    if (skin(SKIN_FIRST + (s32)s_at)) snprintf(text, sizeof text, "%s", menu_word("HIS AIRCRAFT IS IN YOUR HANGAR"));
     lines(LEFT + 8, 292, WIDE - 16, text, 0xA8A8A8u);
     kit_box(LEFT, 226, WIDE, 116, KIT_BLACK);
     snprintf(text, sizeof text, "%u / %u", (unsigned)s_at + 1, (unsigned)all);

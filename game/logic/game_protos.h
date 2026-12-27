@@ -1492,6 +1492,9 @@ void msn_mark_target(u32 k, bool on);
 bool o2x_free_hangar(void), o2x_hangar_step(u32 repeat), o2x_hangar_load(void);
 u32  o2x_hangar_list(void), o2x_hangar_room(void), o2x_hangar_model(void), o2x_hangar_measures(void);
 void o2x_hangar_loaded(void), o2x_hangar_text(void);
+u32  o2x_skin_measures(s32 id, u32 at, const u8 *m);    /* an ace's aircraft (skins.c): at, or a changed copy */
+s32  o2x_hangar_skin(void);             /* the one that is shown, 0: none */
+void o2x_story_hangar_text(s32 base);
 s32  o2x_hangar_id(u32 index);
 void o2x_hangar_only(u32 id);
 void o2x_hangar_weapon_text(void);

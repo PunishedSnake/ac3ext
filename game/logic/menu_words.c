@@ -269,6 +269,7 @@ static const char *const k_words[][4] = {
     { "RECORDS", "Records", "記録", "Dati" },
     { "STILL FLYING", "", "", "Ancora in volo" },
     { "ON NORMAL, HARD OR VERY HARD", "", "", "A livello normale o superiore" },
+    { "HIS AIRCRAFT IS IN YOUR HANGAR", "", "", "Il suo aereo ti aspetta in hangar" },
     { "ON HARD OR VERY HARD, ONCE", "", "", "A livello difficile, dopo" },
     { "HAS BEEN SHOT DOWN", "", "", "abbattuto" },
     { "SHOOT DOWN %u ENEMIES WITHIN %u SECONDS", "", "", "Abbatti %u nemici in %u secondi" },

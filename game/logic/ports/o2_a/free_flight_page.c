@@ -108,7 +108,7 @@ void o2x_free_flight_page(bool opened)
     const s32 by = (repeat & PAD_LEFT) ? -1 : (repeat & PAD_RIGHT) || (ok && s_row != ROW_START) ? 1 : 0;
     if (by && s_row != ROW_START) {
         if (s_row == ROW_MAP) s_map = step(s_map, by, 0, MISSION_NAMES - 1, map_ok);
-        if (s_row == ROW_AIRCRAFT) s_aircraft = step(s_aircraft, by, FF_AIRCRAFT_FIRST, FF_AIRCRAFT_LAST + (int)planes(), free_flight_aircraft_ok);
+        if (s_row == ROW_AIRCRAFT) s_aircraft = plane_next(s_aircraft, by, NULL);
         if (s_row == ROW_MUSIC) s_music = step(s_music, by, 0, FF_MUSIC_TRACKS, song_ok);
         if (s_row == ROW_MUSIC) song_out(SONG_CUT);
         s_since = 0;

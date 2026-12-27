@@ -305,6 +305,9 @@ static u8 paint_at(const Job *job, const Sheet *s, u32 view, float a, float b, P
             if (view == LEFT || view == RIGHT) {
                 from_b = b - (1 - l->n[1] / 100) * tall;
                 s_ = (view == LEFT ? from_a : -from_a) * by; t_ = from_b * by;
+            } else if (view < AHEAD && l->shape == NUM && l->n[3] > 0) {      /* along the aircraft, on both sides of it, to be read from there */
+                const float out = b + s->low.x;
+                s_ = (out < 0 ? from_a : -from_a) * by; t_ = (fabsf(out) - l->n[1] / 100 * span) * by;
             } else if (view < AHEAD) {
                 from_b = b + s->low.x - l->n[1] / 100 * span;
                 s_ = (view == TOP ? from_b : -from_b) * by; t_ = from_a * by;
@@ -356,6 +359,9 @@ static bool lay(const float scale, const float size[VIEWS][2], u32 turns, Box bo
     }
     return true;
 }
+static P3 s_point[POINTS];
+static Sheet s_sheet;                   /* the aircraft that was painted last */
+
 static void lay_out(Sheet *s)
 {
     static const float k_part[VIEWS] = { 1, 0.86f, 1, 1, 0.5f, 0.6f };
@@ -379,6 +385,7 @@ static void lay_out(Sheet *s)
 /* ---- polygons ---- */
 
 typedef struct { P3 at[4], normal; u32 corners, point[4], uv[4], palette; float size; u8 *q, *words; } Polygon;
+enum { PLAYERS = 24, PLAYERS_WORDS = 12 };              /* a polygon of the player's: a word, points, normals, words of its texture */
 
 /* a detail's points: threes of them, x and y of each and then their z */
 static u32 points_of(const u8 *own, P3 *to)
@@ -393,11 +400,11 @@ static u32 points_of(const u8 *own, P3 *to)
     return n;
 }
 /* out: which way a normal looks that is out of the aircraft, of triangles and of quads */
-static bool polygon(u8 *own, u32 four, u32 i, const P3 *point, u32 points, const float out[2], Polygon *p)
+static bool polygon_of(u8 *own, bool players, u32 four, u32 i, const P3 *point, u32 points, const float out[2], Polygon *p)
 {
     const u32 list = word(own + (four ? 24 : 20));
-    p->q = own + list + 4 + (four ? QUAD : TRIANGLE) * i;
-    p->words = p->q + (four ? 24 : 20);
+    p->q = own + list + 4 + (players ? PLAYERS : four ? QUAD : TRIANGLE) * i;
+    p->words = p->q + (players ? PLAYERS_WORDS : four ? 24 : 20);
     p->corners = four ? 4 : 3;
     p->palette = word(p->words) >> 16 & 7;
     for (u32 k = 0; k < p->corners; ++k) {
@@ -413,6 +420,7 @@ static bool polygon(u8 *own, u32 four, u32 i, const P3 *point, u32 points, const
     p->normal = (P3){ m.x * by, m.y * by, m.z * by };
     return true;
 }
+static bool polygon(u8 *own, u32 four, u32 i, const P3 *point, u32 points, const float out[2], Polygon *p) { return polygon_of(own, false, four, i, point, points, out, p); }
 static u32 many_of(const u8 *own, u32 four) { const u32 list = word(own + (four ? 24 : 20)); return list ? word(own + list) : 0; }
 static u32 view_of(P3 n)
 {
@@ -526,6 +534,7 @@ static u16 between(u16 a, u16 b)
     for (u32 k = 0; k < 15; k += 5) out |= (((u32)a >> k & 31u) + ((u32)b >> k & 31u) + 1) / 2 << k;
     return (u16)out;
 }
+static u8 s_kept[SIDE * SIDE / 8];              /* the page's texels with the disc's own on them, a bit each */
 static void picture(const Job *job, const Sheet *s, u32 view, Texel *texel, u8 *is, u8 *page, u16 colours[16])
 {
     enum { COLOURS = 32, HALVES = 64, NONE = 255 };         /* what a texel is: one of the colours; one of these + that, its darker one; or half of two */
@@ -643,27 +652,27 @@ static void picture(const Job *job, const Sheet *s, u32 view, Texel *texel, u8 *
     for (s32 j = -PAD; j < h + PAD; ++j) for (s32 i = -PAD; i < w + PAD; ++i) {
         const s32 ci = i < 0 ? 0 : i >= w ? w - 1 : i, cj = j < 0 ? 0 : j >= h ? h - 1 : j;
         const u8 c = is[w * cj + ci] ? is[w * cj + ci] : rest;
-        put_texel(page, s->x[view] + (s->turned[view] ? j : i), s->y[view] + (s->turned[view] ? i : j), c);
+        const s32 x = s->x[view] + (s->turned[view] ? j : i), y = s->y[view] + (s->turned[view] ? i : j);
+        put_texel(page, x, y, c);
+        if (texel[w * cj + ci].on >= KEPT) s_kept[(SIDE * y + x) / 8] |= (u8)(1u << (x & 7));
     }
 }
 
 bool paint_model(const Paint *paint, u32 type, u8 *model, u32 details, const u32 detail_at[4],
                  const u8 *texels, u32 row, const u8 *palettes, u32 many, u8 *page, u16 colours[PAINTED_PALETTES][16])
 {
-    static P3 s_point[POINTS];
-    static Sheet s;
     const Disc disc = { texels, row, palettes, many };
     const Parts parts = parts_of(type);
     float out[2] = { 0, 0 };
     u8 *const first = model + detail_at[0];
     u32 points = points_of(first, s_point);
-    memset(&s, 0, sizeof s);
+    memset(&s_sheet, 0, sizeof s_sheet);
     for (u32 k = 0; k < 256; ++k) s_cos[k] = cosf((float)k * 6.2831853f / 256);
-    s.low = s.high = s_point[0];
+    s_sheet.low = s_sheet.high = s_point[0];
     for (u32 i = 0; i < points; ++i) {
         const P3 p = s_point[i];
-        s.low = (P3){ least(s.low.x, p.x), least(s.low.y, p.y), least(s.low.z, p.z) };
-        s.high = (P3){ most(s.high.x, p.x), most(s.high.y, p.y), most(s.high.z, p.z) };
+        s_sheet.low = (P3){ least(s_sheet.low.x, p.x), least(s_sheet.low.y, p.y), least(s_sheet.low.z, p.z) };
+        s_sheet.high = (P3){ most(s_sheet.high.x, p.x), most(s_sheet.high.y, p.y), most(s_sheet.high.z, p.z) };
     }
     for (u32 four = 0; four < 2; ++four) {
         static const float k_as_they_are[2] = { 1, 1 };
@@ -673,7 +682,7 @@ bool paint_model(const Paint *paint, u32 type, u8 *model, u32 details, const u32
             if (!polygon(first, four, k, s_point, points, k_as_they_are, &p)) continue;
             P3 c = { 0, 0, 0 };
             for (u32 i = 0; i < p.corners; ++i) { c.x += p.at[i].x / (float)p.corners; c.y += p.at[i].y / (float)p.corners; c.z += p.at[i].z / (float)p.corners; }
-            all += p.size * (p.normal.x * c.x + p.normal.y * (c.y - (s.low.y + s.high.y) / 2) + p.normal.z * (c.z - (s.low.z + s.high.z) / 2));
+            all += p.size * (p.normal.x * c.x + p.normal.y * (c.y - (s_sheet.low.y + s_sheet.high.y) / 2) + p.normal.z * (c.z - (s_sheet.low.z + s_sheet.high.z) / 2));
         }
         out[four] = all;
     }
@@ -684,20 +693,21 @@ bool paint_model(const Paint *paint, u32 type, u8 *model, u32 details, const u32
         for (u32 i = 0; i < p.corners; ++i) { fin.x += p.size; fin.y += p.size * p.at[i].y; fin.z += p.size * p.at[i].z; }
     }
     if (fin.x > 0) { fin.y /= fin.x; fin.z /= fin.x; }
-    lay_out(&s);
+    lay_out(&s_sheet);
     u32 largest = 0;
-    for (u32 v = 0; v < VIEWS; ++v) if ((u32)(s.wide[v] * s.tall[v]) > largest) largest = (u32)(s.wide[v] * s.tall[v]);
+    for (u32 v = 0; v < VIEWS; ++v) if ((u32)(s_sheet.wide[v] * s_sheet.tall[v]) > largest) largest = (u32)(s_sheet.wide[v] * s_sheet.tall[v]);
     Job *const job = malloc(sizeof *job);
     Texel *const texel = malloc(largest * sizeof *texel);
     u8 *const is = malloc(largest);
-    const bool fine = job && texel && is && outline(&s, 0, first, s_point, points, out) && outline(&s, 1, first, s_point, points, out);
+    const bool fine = job && texel && is && outline(&s_sheet, 0, first, s_point, points, out) && outline(&s_sheet, 1, first, s_point, points, out);
     if (fine) {
         read_layers(job, paint->layers);
-        add_emblems(job, &s, paint->whose, fin);
+        add_emblems(job, &s_sheet, paint->whose, fin);
         memset(page, 0, PAINTED_PAGE);
+        memset(s_kept, 0, sizeof s_kept);
         memset(colours, 0, 32 * PAINTED_PALETTES);
         for (u32 v = 0; v < VIEWS; ++v) {
-            const s32 w = s.wide[v], h = s.tall[v];
+            const s32 w = s_sheet.wide[v], h = s_sheet.tall[v];
             memset(texel, 0, (u32)(w * h) * sizeof *texel);
             memset(is, 0, (u32)(w * h));
             for (u32 four = 0; four < 2; ++four) for (u32 k = 0; k < many_of(first, four); ++k) {
@@ -710,8 +720,8 @@ bool paint_model(const Paint *paint, u32 type, u8 *model, u32 details, const u32
                     float a[3], b[3], near[3], tu[3], tv[3];
                     for (u32 c = 0; c < 3; ++c) {
                         const u32 i = k_threes[t][c];
-                        seen(&s, v, p.at[i], &a[c], &b[c], &near[c]);
-                        a[c] *= s.scale[v]; b[c] *= s.scale[v];
+                        seen(&s_sheet, v, p.at[i], &a[c], &b[c], &near[c]);
+                        a[c] *= s_sheet.scale[v]; b[c] *= s_sheet.scale[v];
                         tu[c] = (float)(p.uv[i] & 255u); tv[c] = (float)(p.uv[i] >> 8);
                     }
                     EACH_TEXEL(a[0], b[0], a[1], b[1], a[2], b[2], w, h,
@@ -733,7 +743,7 @@ bool paint_model(const Paint *paint, u32 type, u8 *model, u32 details, const u32
                         });
                 }
             }
-            picture(job, &s, v, texel, is, page, colours[v]);
+            picture(job, &s_sheet, v, texel, is, page, colours[v]);
         }
         /* the polygons, of all details: where they lie in the pictures, and their light */
         for (u32 d = 0; d < details; ++d) {
@@ -750,9 +760,9 @@ bool paint_model(const Paint *paint, u32 type, u8 *model, u32 details, const u32
                 u32 uv[4];
                 for (u32 c = 0; c < p.corners; ++c) {
                     float a, b, near;
-                    seen(&s, v, p.at[c], &a, &b, &near);
-                    const s32 i = (s32)most(0, least((float)s.wide[v] - 1, floorf(a * s.scale[v]))), j = (s32)most(0, least((float)s.tall[v] - 1, floorf(b * s.scale[v])));
-                    uv[c] = (u32)(s.x[v] + (s.turned[v] ? j : i)) | (u32)(s.y[v] + (s.turned[v] ? i : j)) << 8;
+                    seen(&s_sheet, v, p.at[c], &a, &b, &near);
+                    const s32 i = (s32)most(0, least((float)s_sheet.wide[v] - 1, floorf(a * s_sheet.scale[v]))), j = (s32)most(0, least((float)s_sheet.tall[v] - 1, floorf(b * s_sheet.scale[v])));
+                    uv[c] = (u32)(s_sheet.x[v] + (s_sheet.turned[v] ? j : i)) | (u32)(s_sheet.y[v] + (s_sheet.turned[v] ? i : j)) << 8;
                     if (parts.glows >> p.palette & 1) continue;
                     const u8 is_lit = (u8)(s32)(128 * (0.5f * lit + 0.5f * s_lit[p.point[c]][0] / s_lit[p.point[c]][1]));
                     memset(p.q + 8 + 4 * c, is_lit, 3);
@@ -763,8 +773,58 @@ bool paint_model(const Paint *paint, u32 type, u8 *model, u32 details, const u32
         }
     }
     free(job); free(texel); free(is);
-    for (u32 k = 0; k < 2; ++k) { free(s.rim[k]); free(s.edge[k]); }
+    for (u32 k = 0; k < 2; ++k) { free(s_sheet.rim[k]); free(s_sheet.edge[k]); }
     return fine;
+}
+
+/* The player's: hull, ailerons and tail, air brakes, rudders, each with its
+ * polygons in the first of its poses; the first model is the engines' glow. */
+void paint_player(u8 *pack, u32 page, u32 palettes)
+{
+    static const u8 k_model[4] = { 1, 2, 7, 9 };
+    P3 low = { 1e9f, 1e9f, 1e9f }, high = { -1e9f, -1e9f, -1e9f };
+    float out[2] = { 0, 0 };
+    if (word(pack) != 12) return;
+    for (u32 pass = 0; pass < 3; ++pass) for (u32 k = 0; k < 4; ++k) {          /* how large it is; which way is out; its words */
+        u8 *const own = pack + word(pack + 4 + 4 * k_model[k]);
+        const u32 points = points_of(own, s_point);
+        if (!pass) {
+            for (u32 i = 0; points > 3 && i < points; ++i) {                    /* (three: a part it has not got) */
+                const P3 p = s_point[i];
+                low = (P3){ least(low.x, p.x), least(low.y, p.y), least(low.z, p.z) };
+                high = (P3){ most(high.x, p.x), most(high.y, p.y), most(high.z, p.z) };
+            }
+            continue;
+        }
+        for (u32 four = 0; four < 2; ++four) for (u32 i = 0; i < many_of(own, four); ++i) {
+            static const float k_as_they_are[2] = { 1, 1 };
+            Polygon p;
+            if (!polygon_of(own, true, four, i, s_point, points, pass == 1 ? k_as_they_are : out, &p) || p.size < 0.01f) continue;
+            P3 c = { 0, 0, 0 };
+            for (u32 m = 0; m < p.corners; ++m) { c.x += p.at[m].x / (float)p.corners; c.y += p.at[m].y / (float)p.corners; c.z += p.at[m].z / (float)p.corners; }
+            if (pass == 1) {
+                out[four] += p.size * (p.normal.x * c.x + p.normal.y * (c.y - (low.y + high.y) / 2) + p.normal.z * (c.z - (low.z + high.z) / 2));
+                continue;
+            }
+            const u32 v = view_of(p.normal);
+            u32 uv[4], own_there = 0;
+            for (u32 m = 0; m <= p.corners; ++m) {
+                /* (it is as large as the other but for a unit or so) */
+                const P3 at = m < p.corners ? p.at[m] : c, as = { s_sheet.low.x + (at.x - low.x) * (s_sheet.high.x - s_sheet.low.x) / (high.x - low.x),
+                                                                  s_sheet.low.y + (at.y - low.y) * (s_sheet.high.y - s_sheet.low.y) / (high.y - low.y),
+                                                                  s_sheet.low.z + (at.z - low.z) * (s_sheet.high.z - s_sheet.low.z) / (high.z - low.z) };
+                float a, b, near;
+                seen(&s_sheet, v, as, &a, &b, &near);
+                const s32 ti = (s32)most(0, least((float)s_sheet.wide[v] - 1, floorf(a * s_sheet.scale[v]))), tj = (s32)most(0, least((float)s_sheet.tall[v] - 1, floorf(b * s_sheet.scale[v])));
+                const u32 x = (u32)(s_sheet.x[v] + (s_sheet.turned[v] ? tj : ti)), y = (u32)(s_sheet.y[v] + (s_sheet.turned[v] ? ti : tj));
+                if (m < p.corners) uv[m] = x | y << 8;
+                own_there += (s_kept[(SIDE * y + x) / 8] >> (x & 7) & 1u) * (m < p.corners ? 1 : p.corners);
+            }
+            if (own_there > p.corners) continue;                                /* (its middle, and a corner) */
+            const u32 to[3] = { uv[0] | (palettes + v) << 16, uv[1] | page << 16, uv[2] | (four ? uv[3] << 16 : word(p.words + 8) & 0xFFFF0000u) };
+            memcpy(p.words, to, 12);
+        }
+    }
 }
 
 __attribute__((weak)) const Emblem *emblem(const char *name, u32 length) { (void)name; (void)length; return NULL; }

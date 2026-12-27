@@ -99,10 +99,40 @@ A paint is a line of layers, each over the ones before it (`k_ace`):
 | `stripe` size, how much, angle; `check` size | |
 | `edge` from, to | behind the leading edge, thousandths of its length |
 | `rim` from, to | inside the outline |
-| `num` 013, along, height, texels high | on `top`: along, out |
+| `num` 013, along, height, texels high | on `top`: along, out; a 1 after them: it reads along the aircraft, on both sides, each from its own |
 | `cuts` along, height, how many, how long, how far apart, how wide | strokes |
 
 `selftest.py` reads all of the table for words `paint.c` does not know.
+
+### His aircraft, for the player
+
+**Whoever has been shot down once leaves his aircraft** (`logic/skins.c`), for all files, as the list of
+those shot down is. It is one more version of the aircraft it is:
+
+- **The hangar**, in the simulator and in the story: up and down, after the versions the disc has.
+  The box's head shows the ace's name. In the story only while that aircraft is on the list.
+- **FREE FLIGHT, the Mission Builder and VERSUS** (both players): behind all others, by his name.
+- It needs `UNITS.BIN`, as the ace does. Wingmen do not fly them.
+
+In the lists it has a number of its own, 160 and its ace's place in `k_ace`. Whoever asks for the player's
+aircraft gets the game's (`plane_board`), as with those of Ace Combat 2.
+
+It flies a little otherwise: the last five numbers of a line in `k_ace` are steps of power, attack,
+stability, mobility and armour, and the hangar's chart shows them. One of ours gets one step, or two and
+one back; a guest two to three. A step:
+
+| | |
+| --- | --- |
+| power | thrust 4 %, speeds 2 % |
+| attack | a lock from 10 units further (of some 800), 6 missiles more |
+| stability | response and damping 6 % |
+| mobility | pitch, yaw and roll 4 % |
+| armour | a missile takes 2 points less (of some 20) |
+
+The paint is made from the library's model. The player's own comes in twelve pieces, for sticks, brakes and
+engines, and has the same shape: `paint_player` sends its polygons to the same texture, but for
+glass, engines and what is behind them. The hangar shows the library's model at the size of the one it
+replaces.
 
 ### Emblems
 
@@ -142,7 +172,7 @@ Federal Standard and the British Standard where they are known, as near as 15 bi
 | 14 | Pawns in the Game | EN PASSANT | EF2000E | RAF interceptors in barley grey, a chequered fin | 3 enemies within 60 s |
 | 15 | Damage Control | BYSTANDER | R-103 | US Air Force in Alaska: grey, with red to be found by | 4 enemies that are no targets |
 | 16 | Broken Wings | BLACK ICE | Su-43 | the real Su-47: black, white nose and fin tips | 4 enemies without being hit |
-| 17 | Sphyrna | REMORA | R-311 | Royal Navy: dark sea grey over white | 15 s below 500 ft in all |
+| 17 | Sphyrna | PILOTFISH | R-311 | Royal Navy: dark sea grey over white | 15 s below 500 ft in all |
 | 18 | A Canopy of Stars | CURFEW | Su-37 | German night fighters, 1943: light grey, mottled | 1 with the gun |
 | 19 | Soldier of Fortune | OVERDRAFT | R-102 | Polish MiG-29: two greys | a target in the first 120 s |
 | 20 | Megafloat | TIDEMARK | R-211 | Su-27: three blues | a target in the first 120 s |
@@ -281,9 +311,8 @@ evades a missile it can outrun.
 
 1. ACE DUEL with the stand-ins: the map and the rounds are Versus's (docs/MODES.md), the
    opponent is `ExtraUnit` with a paint.
-2. An ace's colours for the player in the hangar, once he has been shot down.
-3. A manner of flying for each: today they have the game's own three levels of skill.
-4. The FALKEN from the player's Ace Combat 2 disc: the aircraft is there, the duel
+2. A manner of flying for each: today they have the game's own three levels of skill.
+3. The FALKEN from the player's Ace Combat 2 disc: the aircraft is there, the duel
    with it is not.
 
 ## Sources

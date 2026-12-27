@@ -17,6 +17,10 @@ enum { PAINTED_PAGE = 32768, PAINTED_PALETTES = 8 };
  * false: there was no memory, and nothing has changed. */
 bool paint_model(const Paint *paint, u32 type, u8 *model, u32 details, const u32 detail_at[4],
                  const u8 *texels, u32 row, const u8 *palettes, u32 many, u8 *page, u16 colours[PAINTED_PALETTES][16]);
+/* The same aircraft as the player has it, twelve models in a pack (docs/AIRCRAFT_IMPORT.md,
+ * "Flying them"), gets the texture that paint_model has made last. page, palettes:
+ * the words its polygons name them by. Its glass and its engines stay as they are. */
+void paint_player(u8 *pack, u32 page, u32 palettes);
 
 /* A picture of the player's own for a wing or a fin (EMBLEMS.BIN, docs/ACES.md):
  * SIDE x SIDE of numbers, 0 where nothing is, 1 to 3 its colours. NULL: he has none of that name. */

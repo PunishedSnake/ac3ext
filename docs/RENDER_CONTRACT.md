@@ -286,6 +286,8 @@ word, a place in the list of palettes in the palette word. `gpu_set_texpage` tur
 a depth of its own (`UNIT_DEPTH`), `apply_state` binds the slot, the palette goes by its
 colours like every other (`up_clut`). No levels, no replacement pictures, no shades: a model's
 haze is in the colours of its corners. A page's `version` moves when what is on it changes.
+The last two of the eight pages, and palettes 64 to 79 of the 128, are the players' own, when they fly
+an ace's aircraft (`logic/skins.c`); `wing_planes.c` hands out the others.
 
 **VU memory and microprograms.** `vu1_tris` row 2 is (su, sv, 16, 16384):
 S and T per texel are per batch (`gsb_vu_open`), a PS1 page 1/256, a cached

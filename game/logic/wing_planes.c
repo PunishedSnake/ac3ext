@@ -21,6 +21,7 @@
 #include "logic/paint.h"
 #include "logic/planes.h"
 #include "logic/port.h"
+#include "logic/skins.h"
 #include "logic/wing_planes.h"
 #include "platform/disc.h"
 #include "tile_pages.h"
@@ -38,6 +39,7 @@ enum { MOST = 8, NUMBER = 14, ROOM = 0x6680, FLIGHT = 40, RECORDS = MOST * ROOM,
 
 u32 wing_kind(u32 id)
 {
+    id = (u32)skin_base((s32)id);
     static const u8 k_made_of[6] = { 4, 6, 16, 20, 22, 23 };
     const Plane *const p = plane((s32)id);
     return p ? p->like : id > 30 && id < 37 ? k_made_of[id - 31] : id;
@@ -77,6 +79,7 @@ static s32 by_name(const char *name)
 s32 wing_plane_lib(u32 id)
 {
     static s16 s_of[128];               /* the library's number + 2; 1: it has none */
+    id = (u32)skin_base((s32)id);
     if (id >= AC3_COUNT(s_of) || !unit_models()) return -1;
     const Plane *const p = plane((s32)id);
     if (!s_of[id]) s_of[id] = (s16)((p ? by_name(p->whole) : id < PLANE_FIRST ? unit_model_of(UNIT_FLIES, wing_kind(id)) : -1) + 2);
@@ -154,8 +157,9 @@ static const u8 *whole(u32 lib)
 typedef struct { s16 lib; u32 users; const Paint *paint; } Put;         /* lib: + 1; users: a bit a slot; paint: an ace's colours, or NULL */
 static Put s_put[MOST];
 static u8 *s_room;                                                      /* the extra memory: the models, and a flight record a slot */
-static u8 s_square[4 * UNIT_PAGES], s_colours[UNIT_PALETTES];           /* whose, + 1 */
-static u8 *s_page[UNIT_PAGES];
+enum { WING_PAGES = UNIT_PAGES - 2 };                                   /* (the last two are the players': skins.c) */
+static u8 s_square[4 * WING_PAGES], s_colours[WING_PALETTES];           /* whose, + 1 */
+static u8 *s_page[WING_PAGES];
 
 static void drop(u32 k)
 {
@@ -171,7 +175,7 @@ void wing_planes_end(void)
     guest_map_extra(NULL, 0);
     free(s_room);
     s_room = NULL;
-    for (u32 k = 0; k < UNIT_PAGES; ++k) { free(s_page[k]); s_page[k] = NULL; g_unit_pages.page[k] = NULL; }
+    for (u32 k = 0; k < WING_PAGES; ++k) { free(s_page[k]); s_page[k] = NULL; g_unit_pages.page[k] = NULL; }
 }
 
 /* a free square, or four that are a page; -1: none */
@@ -190,7 +194,7 @@ static bool texture(u32 k, const UnitModel *m, const u8 *from, const u8 *colours
     const s32 at = square(n);
     u16 clut[8];
     u32 have = 0;
-    for (u32 c = 0; c < UNIT_PALETTES && have < m->palettes; ++c) if (!s_colours[c]) clut[have++] = (u16)c;
+    for (u32 c = 0; c < WING_PALETTES && have < m->palettes; ++c) if (!s_colours[c]) clut[have++] = (u16)c;
     if (at < 0 || have < m->palettes || m->palettes > 8 || (m->squares != 1 && m->squares != 4)) return false;
     const u32 page = (u32)at / 4, u = 128u * ((u32)at & 1), v = 128u * ((u32)at >> 1 & 1);
     if (!s_page[page] && !(s_page[page] = memalign(64, TILE_PAGE_BYTES))) return false;
@@ -239,6 +243,7 @@ static bool put(u32 k, u32 lib, const Paint *paint)
 bool wing_plane_put(u32 slot, u32 id, u32 flight, WingPlane *out) { return wing_plane_painted(slot, id, flight, NULL, out); }
 bool wing_plane_painted(u32 slot, u32 id, u32 flight, const Paint *paint, WingPlane *out)
 {
+    if (!paint && skin((s32)id)) paint = &skin((s32)id)->paint;         /* (the second player's, of an ace) */
     const s32 lib = wing_plane_lib(id);
     wing_plane_off(slot);
     if (lib < 0) return false;

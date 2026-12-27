@@ -5,6 +5,7 @@
 #include "logic/free_flight.h"
 #include "logic/map_editor.h"
 #include "logic/planes.h"
+#include "logic/skins.h"
 
 #define K_MISSION_RECORDS 0x800B0B08u   /* s16 per mission: its record list (0 = none) */
 #define K_MUSIC_TABLE     0x800B2334u   /* -> 12-byte stream descriptors */
@@ -20,7 +21,7 @@ int free_flight_mission_ok(int mission)
 
 int free_flight_aircraft_ok(int aircraft)
 {
-    return (aircraft >= FF_AIRCRAFT_FIRST && aircraft <= FF_AIRCRAFT_LAST) || plane(aircraft);
+    return (aircraft >= FF_AIRCRAFT_FIRST && aircraft <= FF_AIRCRAFT_LAST) || plane(aircraft) || skin(aircraft);
 }
 
 int free_flight_music_ok(int track)

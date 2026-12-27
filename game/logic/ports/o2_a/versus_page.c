@@ -29,15 +29,8 @@ static s32 next_place(s32 now, s32 by)
     for (s32 k = 0; k < n; ++k) { now = (now + by + n) % n; if (versus_place_ok((u32)now)) return now; }
     return -1;
 }
-static s32 next_plane(u32 who, s32 now, s32 by)
-{
-    const s32 all = FF_AIRCRAFT_LAST + (s32)planes();
-    for (s32 k = 0; k < all; ++k) {
-        now = (now - FF_AIRCRAFT_FIRST + by + all) % all + FF_AIRCRAFT_FIRST;
-        if (!who || wing_plane_lib((u32)now) >= 0) return now;          /* (Ahab's comes from the library of units) */
-    }
-    return now;
-}
+static bool in_library(s32 id) { return wing_plane_lib((u32)id) >= 0; }
+static s32 next_plane(u32 who, s32 now, s32 by) { return plane_next(now, by, who ? in_library : NULL); }       /* (Ahab's comes from the library of units) */
 static u8 next_of(const u8 *list, u32 n, u8 now, s32 by)
 {
     u32 k = 0;

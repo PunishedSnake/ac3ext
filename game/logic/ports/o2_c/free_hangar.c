@@ -14,6 +14,9 @@
  * Here left and right go from aircraft to aircraft, up and down through the
  * versions of it the pilot has.
  *
+ * An ace who has been shot down leaves his aircraft: one more version of the one
+ * it is, in the story's hangar too (skins.c).
+ *
  * After them in the simulator come those of another game (planes.c): their
  * numbers go on from 36, and each has a like aircraft of this game's, whose
  * pack is loaded and whose number everybody else is given.
@@ -26,6 +29,7 @@
 #include "logic/settings.h"
 #include "logic/free_flight.h"
 #include "logic/planes.h"
+#include "logic/skins.h"
 
 #define K_MENU     0x80112DC4u
 #define K_SELECTOR 0x80112E10u
@@ -48,7 +52,7 @@ bool o2x_free_hangar(void) { return (mem_r32(mem_r32(G_SCENE) + 0x96C) & 16u) !=
 
 static u8 s_list[200];                  /* (the menu's own has room for 64) */
 
-static u32 game_of(u32 id) { const Plane *const p = plane((s32)id); return p ? p->like : id; }
+static u32 game_of(u32 id) { const Plane *const p = plane((s32)id); return p ? p->like : (u32)skin_base((s32)id); }
 static u32 group_of(u32 id) { return o2_aircraft_group(0, (s32)game_of(id)); }
 s32 o2x_hangar_id(u32 index) { return index < sizeof s_list ? s_list[index] : 0; }
 void o2x_hangar_only(u32 id) { s_list[0] = (u8)id; mem_w16(mem_r32(K_MENU) + M_LIST, id); }
@@ -57,6 +61,7 @@ static u32 chosen(void) { return AC3_MAX(1u, id_at(mem_r32s(mem_r32(K_MENU) + M_
 static u32 family_of(u32 id)
 {
     if (plane((s32)id)) return 256u + plane((s32)id)->family;
+    id = game_of(id);
     u32 f = 0;
     for (u32 k = 0; k < sizeof k_family; ++k) {
         if (k_family[k] == id) return f;
@@ -73,6 +78,12 @@ u32 o2x_hangar_list(void)
     for (u32 k = 0; k < sizeof k_family; ++k) {
         const u32 id = k_family[k];
         if (id && (mem_r8(scene + 0x974 + id) == 1 || jailbroken() || g_setting[SET_RESEARCH_SIMULATOR])) { mem_w16(list + 2 * n, id); s_list[n++] = (u8)id; }
+        /* the aces' behind the last of its versions, if he has the one that they are */
+        for (u32 v = k; !id && v && k_family[v - 1]; --v) {
+            bool has = false;
+            for (u32 i = 0; i < n; ++i) has = has || s_list[i] == k_family[v - 1];
+            if (has && n + 16 < sizeof s_list) n += skins_on(k_family[v - 1], s_list + n, 16);
+        }
     }
     /* (they are for the simulator alone: the story has its own to give) */
     if (mem_r32(scene + 0x96C) & 16u) for (u32 k = 0; k < planes() && n < sizeof s_list; ++k) s_list[n++] = (u8)(PLANE_FIRST + k);
@@ -136,7 +147,7 @@ void o2x_hangar_loaded(void)
 /* the pack of the aircraft chosen; true while another one is needed first */
 bool o2x_hangar_load(void)
 {
-    const u32 menu = mem_r32(K_MENU), id = chosen();
+    const u32 menu = mem_r32(K_MENU), id = game_of(chosen());
     if (mem_r16s(menu + M_PHASE) != 3) return true;
     u32 want = group_of(id);
     if (want == 4 && !s_known[k_made_of[id - 31]]) want = group_of(k_made_of[id - 31]);
@@ -196,26 +207,44 @@ bool o2x_hangar_any(u32 id, u32 to, u32 measures)
 }
 
 /* where its measures are (24 bytes in the game's memory) */
-u32 o2x_hangar_measures(void)
+static u32 measures_put(const u8 m[MEASURES])
 {
-    const u32 id = chosen(), menu = mem_r32(K_MENU);
-    const Plane *const p = plane((s32)id);
-    if (!p && group_of(id) != 4) return mem_r32(menu + M_MEASURES) + MEASURES * o2x_hangar_model();
     const u32 selector = mem_r32(K_SELECTOR), a = selector + OWN, at = mem_r32(selector + 8) == a ? a + MEASURES : a;
-    for (u32 k = 0; k < MEASURES; ++k) mem_w8(at + k, p ? p->measures[k] : s_measures[k_made_of[id - 31]][k]);
+    for (u32 k = 0; k < MEASURES; ++k) mem_w8(at + k, m[k]);
     return at;
 }
+u32 o2x_hangar_measures(void)
+{
+    const u32 id = chosen(), is = game_of(id), at = mem_r32(mem_r32(K_MENU) + M_MEASURES) + MEASURES * o2x_hangar_model();
+    const Plane *const p = plane((s32)id);
+    return p ? measures_put(p->measures) : group_of(is) == 4 ? o2x_skin_measures((s32)id, 0, s_measures[k_made_of[is - 31]]) : o2x_skin_measures((s32)id, at, NULL);
+}
+/* an ace's: a little better in this and that than what is at `at`, or in `m` */
+u32 o2x_skin_measures(s32 id, u32 at, const u8 *m)
+{
+    if (at && !skin(id)) return at;
+    u8 own[MEASURES];
+    for (u32 k = 0; k < MEASURES; ++k) own[k] = m ? m[k] : (u8)mem_r8(at + k);
+    skin_measures(id, own);
+    return measures_put(own);
+}
+/* the ace's whose aircraft is shown, 0: nobody's */
+s32 o2x_hangar_skin(void) { const s32 id = o2x_free_hangar() ? (s32)chosen() : skin_hangar(); return skin(id) ? id : 0; }
 
 /* If there are more versions of it: which one this is, beside MODEL-ID, and on
  * the panel with PREV and NEXT the other two arrows, above and below the
  * circle. */
-static void versions_text(u32 which, u32 count)
+static void versions_text(u32 which, u32 count, const char *whose)
 {
     if (count < 2 || !kit_ready(false)) return;
     char text[16];
     snprintf(text, sizeof text, "%u/%u", (unsigned)which + 1, (unsigned)count);
-    enum { RIGHT = 299, HEAD = 55, MIDDLE = 71, ABOVE = 358, BELOW = 401, HIGH = 6 };
+    enum { LEFT = 211, RIGHT = 299, HEAD = 55, ROOM = 64, MIDDLE = 71, ABOVE = 358, BELOW = 401, HIGH = 6 };
     kit_face(FACE_HEAD, RIGHT - kit_face_width(FACE_HEAD, text), HEAD, 40, text, KIT_WHITE);
+    if (whose) {                        /* an ace's: his name over the head of the box */
+        kit_face(FACE_HEAD, LEFT, HEAD, ROOM, whose, KIT_WHITE);
+        kit_box(LEFT - 3, HEAD - 7, ROOM + 4, 14, KIT_BLACK);
+    }
     for (s32 k = 0; k < HIGH; ++k) {    /* (from their points on; the outer texel of every second row half as bright) */
         const s32 half = (k + 2) / 2;
         for (u32 down = 0; down < 2; ++down) {
@@ -244,7 +273,16 @@ void o2x_hangar_text(void)
     s32 first = now, last = now;
     while (first > 0 && family_of(id_at(first - 1)) == family) --first;
     while (last < count - 1 && family_of(id_at(last + 1)) == family) ++last;
-    versions_text((u32)(now - first), (u32)(last - first + 1));
+    versions_text((u32)(now - first), (u32)(last - first + 1), skin((s32)chosen()) ? skin((s32)chosen())->name : NULL);
+}
+/* the story's, whose list knows nothing of the aces' */
+void o2x_story_hangar_text(s32 base)
+{
+    u8 id[16];
+    const u32 n = skins_on(base, id, sizeof id);
+    u32 which = 0;
+    for (u32 k = 0; k < n; ++k) if (id[k] == skin_hangar()) which = k + 1;
+    versions_text(which, n + 1, which ? skin(skin_hangar())->name : NULL);
 }
 
 /* ---- the MODEL DISPLAY of EXTRA (model_states.c) ----
@@ -430,5 +468,5 @@ void o2x_model_text(u32 id)
 {
     u32 first;
     const u32 n = model_versions(id, &first);
-    versions_text(model_which(id, first), n);
+    versions_text(model_which(id, first), n, NULL);
 }

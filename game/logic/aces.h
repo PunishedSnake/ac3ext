@@ -26,6 +26,7 @@ typedef struct Ace {
     u8 mission, plane, skill, others;   /* others: how many fly with him, in his colours */
     u8 when, n, m;
     Paint paint;
+    s8 better[5];                       /* his aircraft in the player's hands (skins.c): steps of power, attack, stability, mobility, armour */
 } Ace;
 
 u32 aces(void);

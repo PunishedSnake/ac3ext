@@ -6,6 +6,7 @@
 #include "logic/menu_kit.h"
 #include "logic/planes.h"
 #include "logic/port.h"
+#include "logic/skins.h"
 #include "logic/tile_sets.h"
 #include "logic/map_editor.h"
 
@@ -74,6 +75,7 @@ u32 request_mission(void)
     const s32 aboard = mem_r16s(mem_r32(G_SCENE) + SC_AIRCRAFT);
     const bool simulated = (mem_r32(mem_r32(G_SCENE) + 0x96C) & 16u) || g_free_flight.active || g_setting[SET_RESEARCH_AIRCRAFT];
     if (plane_flown() && (!simulated || plane_flown()->like != aboard)) (void)plane_board(aboard);
+    if (skin_worn() && skin_base(skin_worn()) != aboard) skin_wear(0);
     mem_w8(mem_r32(G_SCENE) + 0x957, 0);
     const u32 sc = mem_r32(G_SCENE);
     const s32 msn = mem_r16s(sc + SC_MISSION);
@@ -221,8 +223,9 @@ u32 unpack_briefing(void)
     mem_w32(d, d + 0x10);
     u32 at = plane_models(d + 0x10);
     if (!at) at = ulz_decode(mem_r32(top), d + 0x10);
+    if (skin_worn()) skin_models(d + 0x10);                         /* (in the paint of an ace: skins.c) */
     mem_w32(d + 4, at);
-    at = plane_flown() ? plane_definition(at) : ulz_decode(mem_r32(top + 4), at);
+    at = skin_record(plane_flown() ? plane_definition(at) : ulz_decode(mem_r32(top + 4), at));
     mem_w32(d + 8, at);
     mem_w32(x + 8, ld_relocate_dir(mem_r32(d)));
     const u32 v = x + 8;

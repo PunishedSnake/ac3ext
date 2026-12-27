@@ -4,6 +4,7 @@
  */
 #include "logic/planes.h"
 #include "logic/port.h"
+#include "logic/skins.h"
 
 #define K_SELECTOR (0x80112E10u)
 #define K_MENU (0x80112DC4u)
@@ -83,7 +84,8 @@ u32 o2_selector_commit_tick(void)
             const u32 selector = mem_r32(K_SELECTOR);
             mem_w16(selector, 3); mem_w32(selector + 16, mem_r32(selector + 16) & ~2u);
             u32 scene = mem_r32(G_SCENE);
-            const s32 aircraft = o2_aircraft_id(mem_r16s(scene + SC_MISSION), mem_r32(mem_r32(K_MENU) + 0xC0));
+            const s32 listed = o2_aircraft_id(mem_r16s(scene + SC_MISSION), mem_r32(mem_r32(K_MENU) + 0xC0));
+            const s32 aircraft = o2x_hangar_skin() ? o2x_hangar_skin() : listed;
             scene = mem_r32(G_SCENE); mem_w16(scene + SC_AIRCRAFT, plane_board(aircraft));
             for (u32 row = 0; row < 2; ++row) {
                 scene = mem_r32(G_SCENE);
@@ -152,6 +154,7 @@ u32 o2_selector_alloc(void)
             mem_w32(menu + 0xC0, 0); mem_w16(menu + 0x260, 0);
         }
     }
+    else skin_hangar_opens(o2_aircraft_id(mem_r16s(scene + SC_MISSION), 0));
     o2_panel_scene_alloc(); o2_panel_camera_init();
     u32 menu = mem_r32(K_MENU), current = mem_r32(K_SELECTOR);
     mem_w32(current + 12, 0x8010EB0C); mem_w8(current + K_ACTIVE_ROW, 0);
