@@ -695,9 +695,11 @@ def test_render_hosts():
 
 
 def main():
-    for script in ('vu_strip.py', 'vu_depth.py', 'tileset_test.py', 'harness/test_render_routes.py'):
+    for script in ('vu_strip.py', 'vu_depth.py', 'tileset_test.py'):
         proc = subprocess.run([sys.executable, os.path.join(HERE, script)])
         check(script, proc.returncode == 0)
+    proc = subprocess.run([sys.executable, '-m', 'unittest', 'discover', '-s', os.path.join(HERE,'harness')])
+    check('capture and heartbeat harness', proc.returncode == 0)
     for name in ('mesh', 'land'):
         proc = subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'vu_loop.py'), '--check',
                                os.path.join(ROOT, 'runtime', 'src', 'vu', f'vu1_{name}.vsm')], stdout=subprocess.DEVNULL)

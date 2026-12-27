@@ -30,12 +30,11 @@ PATHS = [
     ("material tables", rf"alone; calls {N} for {N} tiles", 2, 4096, 0),
     ("shared mip layers", rf"terrain mip layers of the map {N} for {N}", 1, 2048, 0),
     ("mip levels made", rf"built new/page or palette changed/evicted {N}/", 1, 0, 1),
-    ("subdivided ground", rf"subdivided ground {N}", 1, 0, 0),
-    ("polygons with their own depth", rf"polygon depths cumulative own {N}", 1, 128, 0),
+    ("VU1 clipped quads", rf"terrain about the camera cut on VU1: tiles {N} quads {N}", 2, 0, 0),
     ("far land patches", rf"land cumulative patches {N}", 1, 0, 0),
     ("window baked first", rf"land banks: view baked in ticks {N}", 1, 256, 0),
     ("VU1 polygons", rf"native VU1/EE polygons {N}/", 1, 0, 0),
-    ("light list cache", rf"model normal cache cumulative hits/misses {N}/", 1, 0, 0),
+    ("reused normals", rf"model normals cumulative lit {N} found lit {N}", 2, 0, 0),
 ]
 
 
@@ -45,6 +44,7 @@ def check(text, native=31):
     for name, pattern, group in WRONG:
         found = [int(m.group(group)) for m in re.finditer(pattern, text)]
         if not found:
+            problems.append(f"{name}: missing measurement")
             lines.append(f"  -       {name}: not in the log")
             continue
         worst = max(found)

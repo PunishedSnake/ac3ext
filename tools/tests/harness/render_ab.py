@@ -15,7 +15,7 @@ GOLD = HERE.parent / "golden_frames.py"
 SCENES = {"turn": 7300, "dive": 7100, "fire": 7900, "legacy": 6860}
 DEFAULT_SCENES = tuple(SCENES)
 SCENES.update(start=6800, river=6700, mesa=6500)
-LEGACY = "texcache terrain_variety mipmaps terrain_draw far_detail".split()
+LEGACY = "texcache terrain_variety mipmaps far_detail".split()
 
 
 def settings(scene, distance, batch=None, native=None, *, mips=None, sky=0, recovery=None, mission=None, cache=None):
@@ -24,7 +24,7 @@ def settings(scene, distance, batch=None, native=None, *, mips=None, sky=0, reco
     cfg.update(language="0", language_menu="0", view_distance=str(int(distance == "extended")))
     if batch is not None:
         cfg.update(render_batch=str(batch), smooth_sky="0", texcache="0", mipmaps="1",
-                   terrain_draw="1", terrain_variety="2", far_detail="1",
+                   terrain_variety="2", far_detail="1",
                    ground_detail="0" if scene == "legacy" else "1")
     if cache is not None:
         cfg["texcache"] = str(cache)
@@ -103,7 +103,7 @@ def run_pair(args):
     root.mkdir(parents=True, exist_ok=False)
     bad = []
     for scene in args.scene or DEFAULT_SCENES:
-        field = SCENES[scene]
+        fields = args.fields or [SCENES[scene]]
         script = HERE/"scripts"/("TESTPAD_" + ("thr2" if scene=="legacy" else scene) + ".txt")
         targets = []
         overridden = args.native or args.mips or args.sky or args.cache or args.recovery or args.mission_id is not None
@@ -120,27 +120,19 @@ def run_pair(args):
             overrides = settings(scene, args.distance, mask, native, **extra)
             out = root/scene/label
             out.mkdir(parents=True)
-            (out/"elf.sha256").write_text(hashlib.sha256(elf.read_bytes()).hexdigest()+"\n")
-            (out/"overrides.txt").write_text("\n".join(overrides[1::2])+"\n")
             with tempfile.TemporaryDirectory(dir=root) as tmp:
                 work = Path(tmp)/"game"
                 shutil.copytree(game, work)
-                # Isolate this run from previous boots in the supplied copy.
-                if mask is not None:
-                    (work/"AC3LOG.TXT").unlink(missing_ok=True)
                 subprocess.run([sys.executable,GOLD,"run","--game",work,"--pcsx2",emulator,
-                                "--script",script,"--fields",str(field),"--elf",elf.resolve(),
+                                "--script",script,"--fields",",".join(map(str, fields)),"--elf",elf.resolve(),
                                 "--out",out,"--timeout",str(args.timeout),*overrides], check=True)
-                if mask is not None and (work/"AC3LOG.TXT").is_file():
-                    shutil.copyfile(work/"AC3LOG.TXT", out/"AC3LOG.TXT")
-            targets.append(validate(out, field, mask, native, **extra))
+            (out/"elf.sha256").write_text(hashlib.sha256(elf.read_bytes()).hexdigest()+"\n")
+            (out/"overrides.txt").write_text("\n".join(overrides[1::2])+"\n")
+            targets.append([name for field in fields for name in validate(out, field, mask, native, **extra)])
         result = subprocess.run([sys.executable,GOLD,"compare",root/scene/"base",root/scene/"candidate",
                                  "--tolerance","0","--threshold","0"])
-        # The image comparator discards bit 15, which matters in RAM and
-        # mask planes. Compare complete binary records as a second check.
-        files = [f"RAM_{field}.BIN", f"VRAM_{field}.BIN", *targets[0]]
-        if args.pictures:
-            files.pop(0)
+        # Pictures-only still requires identical target sets and full mask planes.
+        files = [f"VRAM_{field}.BIN" for field in fields] + targets[0]
         if (result.returncode and not args.pictures) or targets[0]!=targets[1] or any(
                 (root/scene/"base"/f).read_bytes() != (root/scene/"candidate"/f).read_bytes()
                 for f in files):
@@ -154,13 +146,15 @@ if __name__ == "__main__":
     for name in ("base","candidate","out"):
         p.add_argument(name, type=Path)
     p.add_argument("--scene", action="append", choices=SCENES)
+    p.add_argument("--fields", type=lambda s: [int(f) for f in s.split(",")],
+                   help="override one scene with up to 64 increasing field labels, comma separated")
     p.add_argument("--mission-id", type=int, help="internal renderer mission id from AC3LOG, both scripted builds must confirm the load")
     p.add_argument("--distance", choices=("extended","normal"), default="extended",
                    help="enhanced scenes only: VIEW DISTANCE")
     p.add_argument("--pictures", action="store_true",
                    help="targets and VRAM only: RAM differs where one side writes packets and the other records")
     p.add_argument("--native", type=int, nargs=2, metavar=("BASE", "CANDIDATE"),
-                   help="compare native_batch masks (0..32767; 32 to 16384 each bring an older rule back, docs/RENDER_CONTRACT.md), default render_batch 127")
+                   help="compare native_batch masks (0..16777215, docs/RENDER_CONTRACT.md), default render_batch 127")
     p.add_argument("--batch", type=int, nargs=2, metavar=("BASE", "CANDIDATE"),
                    help="compare two render_batch masks (0..127) with Pages and smooth sky off")
     for name in ("mips", "sky", "cache"):
@@ -172,12 +166,20 @@ if __name__ == "__main__":
         args = p.parse_args()
         if args.mission_id is not None and not 0 <= args.mission_id < 60:
             p.error("mission id must be in 0..59")
-        if args.native and any(mask < 0 or mask > 32767 for mask in args.native):
-            p.error("each native mask must be in 0..32767")
+        if args.native and any(mask < 0 or mask > 16777215 for mask in args.native):
+            p.error("each native mask must be in 0..16777215")
         if args.batch and any(mask < 0 or mask > 127 for mask in args.batch):
             p.error("each batch mask must be in 0..127")
         if args.recovery and any(mask < 0 or mask > 127 for mask in args.recovery):
             p.error("each recovery mask must be in 0..127")
+        if args.fields and (len(args.scene or []) != 1 or len(args.fields)>64 or
+                            args.fields != sorted(set(args.fields)) or args.fields[0]<0):
+            p.error("--fields requires one scene and 1..64 increasing nonnegative fields")
+        for key in ("batch", "recovery", "native"):
+            pair = getattr(args, key)
+            retired = (8|128|8192|16384|32768|131072|524288|2097152) if key == "native" else 64
+            if pair and pair[0]!=pair[1] and not ((pair[0]^pair[1]) & ~retired):
+                p.error(f"--{key} changes only unused bits")
         run_pair(args)
     except (OSError, KeyError, ValueError, subprocess.CalledProcessError) as e:
         sys.exit(str(e))

@@ -29,13 +29,15 @@ than --threshold percent of its pixels differ. Writes <name>.diff.png
 (differing pixels red over a dimmed copy of the new frame) into the second
 run's folder, prints a table, exits 1 when a frame fails.
 
-ab: two runs of one build with different settings, then compare (no
-failure: the report and the diff images are the result).
+ab runs both settings and fails on missing captures or differences over threshold.
+Both modes compare RAM exactly. Zero tolerance includes the mask bit.
 
 Runs, goldens and their PNGs are made from the game's data: keep them on
 your own machine, never in the repository.
 """
 import argparse
+from pathlib import Path
+import tempfile
 import os
 import shutil
 import struct
@@ -44,7 +46,7 @@ import sys
 import time
 import zlib
 
-DUMP_FILES = ('AC3EXT.CFG', 'TESTPAD.TXT', 'VRAMDUMP.TXT', 'MEMCARD1.MCR', 'DEBUG.CFG')
+DUMP_FILES = ('AC3EXT.CFG', 'TESTPAD.TXT', 'VRAMDUMP.TXT', 'MEMCARD1.MCR', 'MEMCARD2.MCR', 'DEBUG.CFG')
 TEST_ELF = 'GOLDTEST.ELF'
 
 
@@ -52,9 +54,16 @@ TEST_ELF = 'GOLDTEST.ELF'
 
 def read_frame(path):
     """(width, height, list of 15-bit pixels) of a VRAM_ or TARGET_ dump."""
-    data = open(path, 'rb').read()
-    if data[:4] == b'AC3T':
+    data = Path(path).read_bytes()
+    if Path(path).name.startswith('TARGET_'):
+        if len(data) < 16 or data[:4] != b'AC3T':
+            raise ValueError(f"invalid target header in {path}")
+    elif len(data) != 1048576:
+        raise ValueError(f"invalid VRAM length in {path}")
+    if Path(path).name.startswith('TARGET_'):
         w, h = struct.unpack_from('<HH', data, 4)
+        if not w*h or len(data) != 16+2*w*h:
+            raise ValueError(f"invalid dimensions in {path}")
         px = struct.unpack_from('<%dH' % (w * h), data, 16)
         return w, h, px
     n = len(data) // 2
@@ -73,7 +82,7 @@ def write_png(path, w, h, rows):
         return c + struct.pack('>I', zlib.crc32(tag + body) & 0xFFFFFFFF)
     png = b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0))
     png += chunk(b'IDAT', zlib.compress(raw, 6)) + chunk(b'IEND', b'')
-    open(path, 'wb').write(png)
+    Path(path).write_bytes(png)
 
 
 def frame_png(src, dst):
@@ -99,7 +108,7 @@ def compare_frames(a_path, b_path, diff_path, tolerance):
         row = bytearray()
         for x in range(wa):
             pa, pb = a[y * wa + x], b[y * wa + x]
-            d = 0
+            d = int(tolerance == 0 and pa != pb)
             if pa != pb:
                 for s in (0, 5, 10):
                     d = max(d, abs(((pa >> s) & 31) - ((pb >> s) & 31)))
@@ -134,28 +143,58 @@ def set_cfg(text, overrides):
 
 
 def run(args, out, overrides):
-    game = os.path.abspath(args.game)
+    game = Path(args.game).resolve()
+    dest = Path(out).resolve()
+    if game == dest or (dest.exists() and any(dest.iterdir())):
+        raise ValueError(f"need a fresh output directory outside the game root: {dest}")
+    dest.mkdir(parents=True, exist_ok=True)
     fields = [int(f) for f in args.fields.split(',')]
-    os.makedirs(out, exist_ok=True)
-    saved = {}
-    for name in DUMP_FILES:
-        p = os.path.join(game, name)
-        saved[name] = open(p, 'rb').read() if os.path.exists(p) else None
-    for f in os.listdir(game):
-        if f.startswith(('VRAM_', 'TARGET_', 'RAM_', 'PCPROF_', 'PROFILE_')) and f.endswith('.BIN'):
-            os.remove(os.path.join(game, f))
-    env = dict(os.environ)
-    xvfb = None
+    if len(fields) > 64 or fields != sorted(set(fields)) or fields[0] < 0:
+        raise ValueError("use up to 64 increasing field numbers")
+    # Keep old dumps out of the polling loop. A failed restore leaves the
+    # untouched originals in this folder for manual recovery.
+    backup = Path(tempfile.mkdtemp(prefix=".gold-", dir=game))
+    inputs = set(DUMP_FILES)
+    fixed = inputs | {TEST_ELF, 'AC3LOG.TXT', 'DBGFRAMES.CSV', 'DBGTRACE.TXT',
+                      'AC3EXT.CFG.TMP', 'AC3EXT.CFG.OK'}
+    prefixes = ('RAM_', 'VRAM_', 'TARGET_', 'PCPROF_', 'PROFILE_', 'WORK_', 'ZBUF_')
+    prepared = False
     try:
-        cfg = open(args.config).read() if getattr(args, 'config', None) else (saved['AC3EXT.CFG'] or b'').decode('ascii', 'replace')
-        open(os.path.join(game, 'AC3EXT.CFG'), 'w').write(set_cfg(cfg, ['fast_loading=0', 'controls=0', 'enemies=0', 'wing_page=0', *overrides]))     # (a script's presses are timed to the PS1's loads)
+        for path in list(game.iterdir()):
+            if path.name.upper() in fixed or (path.name.upper().startswith(prefixes) and path.suffix.upper()=='.BIN'):
+                if not path.is_file() or path.is_symlink():
+                    raise ValueError(f"unsafe test file {path}")
+                path.rename(backup/path.name)
+        prepared = True
+        for path in backup.iterdir():
+            if path.name.upper() in inputs:
+                shutil.copyfile(path, game/path.name.upper())
+        return capture(args, str(game), str(dest), overrides, fields)
+    finally:
+        try:
+            for name in ('AC3EXT.CFG', 'AC3LOG.TXT'):
+                if prepared and (game/name).is_file():
+                    shutil.copyfile(game/name, dest/name)
+        finally:
+            if prepared:
+                for name in fixed:
+                    (game/name).unlink(missing_ok=True)
+            for path in backup.iterdir():
+                path.replace(game/path.name)
+            backup.rmdir()
+
+
+def capture(args, game, out, overrides, fields):
+    env = dict(os.environ)
+    xvfb = proc = log = None
+    try:
+        cfg = Path(args.config).read_text() if getattr(args, 'config', None) else (
+            (Path(game)/'AC3EXT.CFG').read_text('ascii', errors='replace') if (Path(game)/'AC3EXT.CFG').exists() else '')
+        (Path(game)/'AC3EXT.CFG').write_text(set_cfg(cfg, ['fast_loading=0', 'controls=0', 'enemies=0', 'wing_page=0', *overrides]))     # (a script's presses are timed to the PS1's loads)
         shutil.copy(args.script, os.path.join(game, 'TESTPAD.TXT'))
-        open(os.path.join(game, 'VRAMDUMP.TXT'), 'w').write('\n'.join(map(str, fields)) + '\n')
+        (Path(game)/'VRAMDUMP.TXT').write_text('\n'.join(map(str, fields)) + '\n')
         if getattr(args, 'debug', False):   # (a debug build: the frame log and the buffer dumps, gs_debug.c)
-            open(os.path.join(game, 'DEBUG.CFG'), 'w').write('frames=1\nzdump=1\n' + ('trace=%d\n' % args.trace if getattr(args, 'trace', 0) else '') + ('audit=%d\n' % args.audit if getattr(args, 'audit', 0) else ''))
-        for f in os.listdir(game):
-            if f in ('DBGFRAMES.CSV', 'DBGTRACE.TXT') or (f.startswith(('ZBUF_', 'WORK_')) and f.endswith('.BIN')):
-                os.remove(os.path.join(game, f))
+            (Path(game)/'DEBUG.CFG').write_text('frames=1\nzdump=1\n' + ('trace=%d\n' % args.trace if getattr(args, 'trace', 0) else '') + ('audit=%d\n' % args.audit if getattr(args, 'audit', 0) else ''))
         if not env.get('DISPLAY'):
             xvfb = subprocess.Popen(['Xvfb', ':98', '-screen', '0', '1024x768x24'],
                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -186,6 +225,7 @@ def run(args, out, overrides):
             proc.wait(10)
         except subprocess.TimeoutExpired:
             proc.kill()
+            proc.wait()
         checks = [l.rstrip() for l in open(log_path, errors='replace') if 'gs check:' in l]
         if checks:   # (runtime/src/gs/gs_check.c: register writes the GS would misread)
             print('%s: %d GS packet check reports, first: %s' % (out, len(checks), checks[0].split('gs check: ')[-1]))
@@ -214,37 +254,44 @@ def run(args, out, overrides):
         print('%s: %d dumps%s' % (out, len(got), (', missing fields ' + ', '.join(map(str, missing))) if missing else ''))
         return not missing
     finally:
-        if os.path.exists(os.path.join(game, 'AC3EXT.CFG')):     # (as the game left it: --config of another run)
-            shutil.copy(os.path.join(game, 'AC3EXT.CFG'), os.path.join(out, 'AC3EXT.CFG'))
-        for name, data in saved.items():
-            p = os.path.join(game, name)
-            if data is None:
-                if os.path.exists(p):
-                    os.remove(p)
-            else:
-                open(p, 'wb').write(data)
-        if os.path.exists(os.path.join(game, TEST_ELF)):
-            os.remove(os.path.join(game, TEST_ELF))
+        if proc and proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        if log:
+            log.close()
         if xvfb:
             xvfb.terminate()
 
 
 def compare(a_dir, b_dir, tolerance, threshold, fail):
-    names = sorted(f for f in os.listdir(a_dir) if f.endswith('.BIN') and f.startswith(('VRAM_', 'TARGET_', 'RAM_')))
+    def names(folder):
+        return {f for f in os.listdir(folder) if f.endswith('.BIN') and f.startswith(('VRAM_', 'TARGET_', 'RAM_'))}
+    left, right = names(a_dir), names(b_dir)
+    if not left or left != right:
+        print("Empty or unequal manifests. Missing", sorted(left-right), "extra", sorted(right-left))
+        return 1
+    if not 0 <= threshold <= 100 or not 0 <= tolerance <= 31:
+        raise ValueError("invalid threshold or tolerance")
     bad = 0
-    print('%-24s %8s %6s  %s' % ('frame', 'differ %', 'worst', ''))
-    for f in names:
-        b = os.path.join(b_dir, f)
-        if not os.path.exists(b):
-            print('%-24s %8s %6s  missing' % (f, '-', '-'))
-            bad += 1
+    print('%-24s %8s %6s' % ('frame', 'differ %', 'worst'))
+    for f in sorted(left):
+        a, b = Path(a_dir)/f, Path(b_dir)/f
+        if f.startswith('RAM_'):
+            if a.stat().st_size != 2097152 or a.read_bytes() != b.read_bytes():
+                print(f, 'FAIL invalid or different RAM')
+                bad += 1
             continue
-        pct, worst, note = compare_frames(os.path.join(a_dir, f), b, os.path.join(b_dir, f[:-4] + '.diff.png'), tolerance)
-        flag = 'FAIL' if pct > threshold else ''
-        bad += pct > threshold
+        try:
+            pct, worst, note = compare_frames(a, b, b.with_suffix('.diff.png'), tolerance)
+        except (ValueError, struct.error) as error:
+            print(error)
+            return 1
+        failed = bool(note) or pct > threshold or (not tolerance and not threshold and a.read_bytes()!=b.read_bytes())
+        flag = 'FAIL' if failed else ''
+        bad += failed
         print('%-24s %8.3f %6d  %s %s' % (f, pct, worst, flag, note))
     if fail and bad:
-        print('%d of %d frames differ' % (bad, len(names)))
+        print('%d of %d frames differ' % (bad, len(left)))
         return 1
     return 0
 
@@ -271,6 +318,7 @@ def main():
             p.add_argument('--set-a', action='append', default=[])
             p.add_argument('--set-b', action='append', default=[])
             p.add_argument('--tolerance', type=int, default=2)
+            p.add_argument('--threshold', type=float, default=0.5)
     p = sub.add_parser('compare')
     p.add_argument('golden')
     p.add_argument('run')
@@ -282,9 +330,9 @@ def main():
     if args.cmd == 'compare':
         return compare(args.golden, args.run, args.tolerance, args.threshold, True)
     a, b = os.path.join(args.out, 'a'), os.path.join(args.out, 'b')
-    ok = run(args, a, args.set_a) and run(args, b, args.set_b)
-    compare(a, b, args.tolerance, 100.0, False)
-    return 0 if ok else 1
+    first = run(args, a, args.set_a)
+    second = run(args, b, args.set_b)
+    return compare(a, b, args.tolerance, args.threshold, True) if first and second else 1
 
 
 if __name__ == '__main__':
