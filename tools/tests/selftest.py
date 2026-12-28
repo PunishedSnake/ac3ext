@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Self-test of the builder's pure-Python parts, with synthetic data only
-(no game files needed). CI runs it on Linux, macOS and Windows.
+(no game files needed). CI runs it on Linux and Windows.
 
     python3 tools/tests/selftest.py
 

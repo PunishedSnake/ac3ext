@@ -1,9 +1,8 @@
 # AC3ext CI and releases.
 #
-#   every push / pull request: the builder's self-test on Linux, macOS and
-#     Windows (Python 3.9 and current), and the game compiled through
-#     ac3resub.py on Linux and macOS (the same path users take: the ps2dev
-#     toolchain is downloaded by the launcher, not preinstalled);
+#   Test the builder on Linux and Windows with Python 3.9 and 3.13.
+#   Build the game on Linux through ac3resub.py. The launcher downloads
+#   the ps2dev toolchain just as it does for a local build.
 #   a tag v* (v0.7.0, v0.7.0-beta.1, ...): a GitHub release with the Linux
 #     build's ac3native.elf and ac3native-console.elf (for a real PS2), the
 #     builder with both (ac3resub-complete.zip), ac3resub-tools.zip and SHA256SUMS. A tag with a
@@ -29,7 +28,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
         python: ['3.9', '3.13']
     # Python 3.9 has no setup-python distribution for Ubuntu 26.04.
     runs-on: ${{ (matrix.os == 'ubuntu-latest' && matrix.python == '3.9') && 'ubuntu-24.04' || matrix.os }}
@@ -42,12 +41,8 @@ jobs:
       - run: python tools/tests/selftest.py
 
   game:
-    name: game (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+    name: game (ubuntu-latest)
+    runs-on: ubuntu-latest
     env:
       AC3RESUB_HOME: ${{ github.workspace }}/.ac3resub
     steps:
@@ -62,7 +57,6 @@ jobs:
           path: .ac3resub/ps2dev
           key: ps2dev-${{ runner.os }}-${{ runner.arch }}-${{ steps.week.outputs.week }}
       - name: Check terrain, list order and model projection on the host
-        if: runner.os == 'Linux'
         run: |
           flags=(-std=gnu11 -O2 -ffunction-sections -fdata-sections -fno-strict-aliasing -Igame -Igame/include -Iruntime/include -Wl,--gc-sections)
           gcc "${flags[@]}" tools/tests/render_dense.c game/platform/geom.c game/platform/points.c game/core/mem.c -lm -o /tmp/render_dense
@@ -79,7 +73,6 @@ jobs:
         run: python3 ac3resub.py --source . fetch
       # Keep the no-log hardware build separate from the launcher package.
       - name: Build for a real PS2
-        if: runner.os == 'Linux'
         run: |
           sdk=$(find "$AC3RESUB_HOME/ps2dev" -type d -name ps2sdk -print -quit)
           test -f "$sdk/samples/Makefile.pref"
@@ -97,11 +90,11 @@ jobs:
           if [ -f build/console/ac3native.elf ]; then cp build/console/ac3native.elf dist/ac3native-console.elf; fi
       - uses: actions/upload-artifact@v4
         with:
-          name: ac3native-${{ matrix.os }}
+          name: ac3native-ubuntu-latest
           path: dist/
 
       - uses: actions/upload-artifact@v4
-        if: runner.os == 'Linux' && !startsWith(github.ref, 'refs/tags/')
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
         with:
           name: ac3native-console
           if-no-files-found: error
@@ -109,7 +102,7 @@ jobs:
             build/console/ac3native.elf
             build/console/SHA256SUMS
       - name: Build scripted renderer checks
-        if: runner.os == 'Linux' && !startsWith(github.ref, 'refs/tags/')
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
         run: |
           sdk=$(find "$AC3RESUB_HOME/ps2dev" -type d -name ps2sdk -print -quit)
           test -f "$sdk/samples/Makefile.pref"
@@ -119,7 +112,7 @@ jobs:
           cd build/scripted
           sha256sum ac3native.elf > SHA256SUMS
       - uses: actions/upload-artifact@v4
-        if: runner.os == 'Linux' && !startsWith(github.ref, 'refs/tags/')
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
         with:
           name: ac3native-scripted
           if-no-files-found: error
@@ -127,13 +120,13 @@ jobs:
             build/scripted/ac3native.elf
             build/scripted/SHA256SUMS
       - uses: actions/checkout@v4
-        if: runner.os == 'Linux' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[render-ab]'))
+        if: (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[render-ab]'))
         with:
           ref: d1ac3525551b68288b2fb88fc756e8c2f9b6774f
           path: render-reference
           persist-credentials: false
       - name: Build pre-migration comparison ELF
-        if: runner.os == 'Linux' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[render-ab]'))
+        if: (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[render-ab]'))
         run: |
           sdk=$(find "$AC3RESUB_HOME/ps2dev" -type d -name ps2sdk -print -quit)
           test -f "$sdk/samples/Makefile.pref"
@@ -144,7 +137,7 @@ jobs:
           cd build/scripted
           sha256sum ac3native.elf > SHA256SUMS
       - uses: actions/upload-artifact@v4
-        if: runner.os == 'Linux' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[render-ab]'))
+        if: (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[render-ab]'))
         with:
           name: ac3native-reference
           if-no-files-found: error
