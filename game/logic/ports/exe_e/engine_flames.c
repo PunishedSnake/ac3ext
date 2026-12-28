@@ -151,7 +151,12 @@ u32 draw_engine_flames(u32 context)
         const Corner tip = exhaust(context, &b[1]), root = exhaust(context, &b[0]);
         dr_at4(q0, NOTE_FRACTIONS | NOTE_DEPTHS, exhaust(context, &a[2]), tip, root, exhaust(context, &b[2]));
         dr_at4(q1, NOTE_FRACTIONS | NOTE_DEPTHS, exhaust(context, &a[0]), tip, root, exhaust(context, &a[1]));
-        mem_w32(context + K_CURSOR, dr_link(mem_r32(context + K_SUBJECT_OT) + 4u * ((u32)(bucket_index)), run, mem_r32(context + K_CURSOR)));
+        /* Additive flames test depth but never write it. A later opaque
+         * nozzle face could therefore erase a nearer tip. Entry zero runs
+         * after the hull (including its own polygons). Keep the original
+         * rim bucket above for the heat-haze screen copies only. */
+        const u32 last = mem_r32(context + K_SUBJECT_OT) - 19u * 4u;
+        mem_w32(context + K_CURSOR, dr_link(last, run, mem_r32(context + K_CURSOR)));
         if (mem_r32(work + 16)) draw_exhaust_particles(context, work);
         mem_w32(work + 4, mem_r32(work + 4) + 32);
     }

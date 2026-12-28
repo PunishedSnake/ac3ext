@@ -69,7 +69,14 @@ table the fading ones first, the farthest level of the fade first
 (`far_vu_order`; 4194304: a level of all tables at a time). The near ground
 of all fog bands goes in one list when its first tile is due, but for tiles
 with a half transparent material and what lies nearer than a copy of the
-screen (`near_all`, gpu_hooks.c; 1048576). Nothing else reorders.
+screen (`near_all`, gpu_hooks.c; 1048576).
+
+Aircraft draw their additive engine flames in local entry zero, after the
+hull polygons in that same entry (`engine_flames.c`, `dl_draw_table`).
+They test the original per-corner Z without writing it. A hull face drawn
+later could erase a closer flame. Heat haze keeps its rim-relative slot so
+its screen copy sees the intended background. See `tools/tests/render_exhaust.c`.
+Nothing else reorders.
 
 **Depth.** One rule from the game's Z to GS Z for everything in the world,
 `min(Z_A + Z_B / SZ, Z_C / SZ)` (`gs_core.c`, `zval_sz`): the EE's polygons
