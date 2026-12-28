@@ -147,23 +147,66 @@ The stamp data in `game/logic/guest_marks.h` comes from the supplied EMBLEMS
 artwork and the disc aircraft sheets. To regenerate from those local inputs run
 `node tools/ace_marks.cjs EMBLEMS "planes EU+JAP" > game/logic/guest_marks.h`
 with Node 18+ and ImageMagick 6. The game needs neither tool nor source directory.
-Galm and Sol share their respective team emblems. Trigger uses the personal wolf.
-Hugin uses the supplied Erusean air force mark. The only Lux Lunae patch supplied
-was the 22nd, shared here as a fallback for Selene pending a Moon 11 source.
-Local aces retain their individual schemes with marks from the corresponding
-General Resource, UPEO, Neucom or Ouroboros aircraft family.
 
-[See all four sizes](guest-marks.svg) on synthetic test wings, decoded after
-4-bit page packing and RGB555 conversion, before lighting. The painter uses the
-largest of 23, 17, 11 or 7 texels that fits on both upper wings. It skips a pair
-if even 7 does not fit. Three inks plus a clear mask cannot retain fine lettering.
-Each size is sampled independently. Two bits per texel keep all four sizes in
-247 bytes per design. Check placement on the real wings in Records and in flight.
+The old [paired wing sheet at ccf821a](https://github.com/PunishedSnake/ac3ext/blob/ccf821a/docs/guest-marks.svg)
+is historical. To revert the entire livery change, restore the painter, recipes,
+generated header, converter and paint tests from that commit together.
+
+#### Guest reference pass, 28 December 2026
+
+Each Guest has an explicit entry in `k_guests`, including those without a
+verified badge. Both enemy and player projections use the same positions
+as percentages of the airframe. Side pictures start at the nose. Reverse the
+right picture's horizontal axis for legible marks when viewed from outside.
+The search stays within 4% of aircraft length and 1/8 of profile height or
+5% of span from the target centre. Only the ink has to fit. Skip a badge
+if even the 5-texel version would touch glass, metal, empty space or the
+wrong surface. With overlapping inner and outer fins the shared side
+projection cannot make them independent.
+
+| Aircraft | Supplied artwork and placement | Evidence and compromises |
+| --- | --- | --- |
+| Cipher and Pixy | Official Galm above the fin number, Ustio triangles outboard on top | [Galm 1 painting guide](https://www.1999.co.jp/eng/image/10321577) and [Pixy SP331](https://www.moxing.net/bbs/forum.php?mod=viewthread&tid=48271). Compact national marks on both wings. Pixy's red panel is starboard only. |
+| Grabacr 1 | Grabacr serpent on the fin | [S-32 BL](https://acecombat.wiki.gg/wiki/S-32). No Belkan national artwork in the archive. Keep exposed ventral panels. |
+| ZOE | None | [Crimson, unmarked aircraft](https://acecombat.wiki.gg/wiki/Zone_of_Endless). The project icon is not evidence for a wing marking. |
+| Archange and Wit | Sol on the fins, small pale Erusean stencils on the upper wings | [Su-30SM](https://acecombat.wiki.gg/wiki/Su-30SM_Flanker-H) and [Sol gallery](https://acecombat.wiki.gg/wiki/Sol_Squadron). Archange has orange panels and 09. Wit's station positions are inferred from the team, with the blue belly retained. |
+| Yellow 13 | Yellow Squadron shield on the fin below its yellow cap | [Tomytec ACE06](https://www.1999.co.jp/eng/10340742). No later AC7 national insignia applied. |
+| Mobius 1 | Ribbon on the fin above 118, ISAF triangle from the wallpaper on the port wing | [Kit guide](https://www.1999.co.jp/image/10410651) and [AC04 texture](https://www.encycstra.net/ac04.html). The port stencil uses a pale ink. |
+| Ofnir 1 | Serpent on the fin | [Ofnir variants](https://acecombat.wiki.gg/wiki/Ofnir_Squadron). The supplied curled serpent is a compromise for the original long-tailed version. |
+| Pasternak | Strigon shield, port upper wing only | [CFA-44 profile](https://acecombat.fandom.com/wiki/CFA-44_-Strigon_Leader-). AC3's XFA-36A has no suitable vertical fin. Use its GR mark location, an adaptation. |
+| Hugin | None | [Raven](https://acecombat.wiki.gg/wiki/ADF-11F_Raven). Keep charcoal panels and light lines. Neither the orange national insignia nor the EASA wordmark was confirmed at a specific station. |
+| Ares | Lux Lunae 22nd on the fin | [Unit](https://acecombat.wiki.gg/wiki/Lux_Lunae) and [Shadow 22 interpretation](https://www.moddb.com/games/ace-combat-7/addons/su-57-shadow-22-ares). Fin position inferred. Orange inset lines and 022 identify the aircraft. |
+| Selene | No 22nd badge | Keep the white Moon 11 scheme and 011. No matching patch or confirmed placement in the supplied set. |
+| Trigger | Claw artwork from `8w2egfjvkng21.png` on both fins | [Strider 1 kit](https://www.1999.co.jp/image/10966045). The personal wolf is separate. Increase the claw graphic's height during sampling to preserve gaps. |
+| Blaze | Official Razgriz patch beneath red fin tips | [F-14A guide](https://www.1999.co.jp/image/10271032). Keep 016 on the nose and leave the wings clean. |
+
+The full image guides and paint descriptions vary across releases. Positions
+are approximations on AC3 geometry. The converter samples the supplied
+pictures at 15, 9, 7 and 5 texels using at most three inks plus transparency.
+The largest size is for the wide claw motif only. Normal fin marks start at
+9, wing stencils at 5 or 7. A WING or FIN override suppresses the built-in
+art in its own location, including when fully transparent. NOSE is independent.
+
+#### Stock AC3 markings and the 47 local aces
+
+Observed on the supplied EU/JAP WRL and BMP pairs under neutral lighting.
+These are examples, not rules inferred solely from aircraft numbers.
+
+| Family | Stock placement | Implication |
+| --- | --- | --- |
+| General Resource | F-15S/MT, F-16XF and F-22C have subdued fin logos. XFA-36A has one port upper-wing logo. | Reserve a port-only fallback for the appropriate finless model. |
+| UPEO | Su-37, Su-43 and F/A-18U carry the symbol to port, lettering to starboard and lettering on the tail. R-103 uses a fin symbol. | The wordmark and symbol need separate masks. |
+| Neucom | R-101, R-102, R-103 and R-211 have small coloured fin marks. R-201 uses one port panel. R-311 uses a pair on its aft swept surfaces. | Treat R-311 as a separate narrow surface case. |
+| Ouroboros | R-103 and Su-43 use the fin, XFA-36A uses the port wing. The supplied F-22C (O) still shows a GR-style mark. | Choose by actual texture variant and affiliation. A black repaint alone is ambiguous. |
+
+Local paint remains unchanged for review. Its number-range fallback
+and largest symmetric square (23/17/11/7) fail to express those variations.
+R-311 lacks space in that search. Determine affiliation per ace before
+replacing the local fallback, and check the matching stock variant.
+
 ARCHANGE, WIT and BLAZE keep their old save slots. Older SOL 1, SOL 2 and
 RAZGRIZ 1 custom images work when the new name has no override.
 
-A custom WING picture takes precedence on both wings, even a fully transparent one
-if you want the updated colours without the insignia. FIN and NOSE work independently.
 Keep a copy of any existing `EMBLEMS.BIN` before rebuilding it, as the builder writes
 a whole set. Supply a folder of PNG files with `--emblems FOLDER` or the Emblems field.
 For a folder already built, use `resub_image.py --emblems`. Examples include
@@ -252,7 +295,7 @@ Federal Standard and the British Standard where they are known, as near as 15 bi
 | ARES | 8 | The Orientation | F-22C and 1 more | Black, inset orange border, red panel lines, 022 | [Su-57](https://acecombat.wiki.gg/wiki/PAK_FA), owner's picture | 5 enemies with 6 missiles at most |
 | SELENE | 8 | Liquidation | X-49 | White, light grey outline, 011 | [X-40 Moon 11](https://acecombat.wiki.gg/wiki/X40), owner's picture | above 30000 ft |
 | WIT | 7 | Memory Error | Su-37 and 1 more | Blue-black above, light blue below | [Su-30M2](https://acecombat.wiki.gg/wiki/Su-30M2_Flanker-F2), [Wit](https://acecombat.wiki.gg/wiki/Wit) | a target in the first 90 s |
-| TRIGGER | 7 | Counterrevolution | F-22C | Three greys, three white fin strokes, 015 | [Trigger](https://acecombat.wiki.gg/wiki/Three_Strikes), [F-22A](https://acecombat.wiki.gg/wiki/F-22A_Raptor), [Strider 1 kit](https://www.1999.co.jp/image/10966045) | 5 enemies within 90 s |
+| TRIGGER | 7 | Counterrevolution | F-22C | Three greys, white claw marks on the fins, 015 | [Trigger](https://acecombat.wiki.gg/wiki/Three_Strikes), [F-22A](https://acecombat.wiki.gg/wiki/F-22A_Raptor), [Strider 1 kit](https://www.1999.co.jp/image/10966045) | 5 enemies within 90 s |
 | BLAZE | 5 | Revenge | F-15S/MT and 3 more | Black, red fin tips, 016 | [Squadron](https://acecombat.wiki.gg/wiki/Razgriz_Squadron), [Blaze tail code](https://acecombat.wiki.gg/wiki/CFA-44_-RAZGRIZ-) | 5 enemies without being hit |
 
 The paint recipes adapt the references to the closest models on the AC3 disc.
@@ -263,7 +306,7 @@ the S-32. Pasternak uses the XFA-36A, Hugin the UI-4054 and Selene the X-49.
 The 27 December 2026 pass uses the wiki for variants and numbers, with the
 project's earlier picture notes, model kits and secondary references for layout.
 The colours are estimates. Patch outlines, line widths and number positions are
-adapted to the available texels. The wing badges are original AC3ext designs.
+adapted to the available texels. See the [updated marking sources](#emblems).
 For Yellow 13 the pale kit radome replaces the earlier dark interpretation.
 Ofnir uses the Su-35 encounter. Grabacr keeps the exposed belly panels that
 [a fan repaint](https://www.moddb.com/addons/grabacr-and-ofnir) explicitly covers.

@@ -508,7 +508,7 @@ static bool next_face(const Surface *surface, Faces *f, const float out[2], Poly
 /* Player CLUTs do not identify unit materials. Use the canopy islands on the
  * 256-square player sheets, and leave the aft nozzle faces on the disc page.
  * The selector's reduced UVs are half size. Y increases down. */
-static u8 player_material(const Surface *surface, u32 type, const Polygon *p)
+static u8 player_material(const Surface *surface, u32 type, const Polygon *p, bool tail_badge)
 {
     static const u8 glass[31][4] = {
         [1]={12,30,87,64}, [2]={27,0,85,40}, [3]={26,0,83,39}, [4]={0,66,34,142},
@@ -533,6 +533,12 @@ static u8 player_material(const Surface *surface, u32 type, const Polygon *p)
     const float height = (hi.y - y / (float)p->corners) / (hi.y - lo.y);
     if (aft > 0.72f && p->normal.z < -0.75f && height < 0.64f) return KEPT;
     if (aft > 0.55f && height > 0.52f && fabsf(p->normal.x) > 0.55f) return FIN;
+    /* A tall triangle can join the tip of a stabilizer to two roots.
+     * Its centroid is then below the fin threshold (notably on Su-37).
+     * Keep the whole side panel for paints that need the tail. */
+    if (tail_badge && aft > 0.65f && fabsf(p->normal.x) > 0.75f)
+        for (u32 k = 0; k < p->corners; ++k)
+            if (p->at[k].y < lo.y + 0.32f * (hi.y - lo.y)) return FIN;
     return PAINTED;
 }
 
@@ -600,18 +606,52 @@ static u16 between(u16 a, u16 b)
     for (u32 k = 0; k < 15; k += 5) out |= (((u32)a >> k & 31u) + ((u32)b >> k & 31u) + 1) / 2 << k;
     return (u16)out;
 }
-/* A player's wing picture replaces the whole pair, including its clear parts.
- * Fin and nose pictures occupy other projections. */
-static const WingMark *wing_mark(const Job *job, const char *name, u32 type)
+/* Reference locations on the AC3 stand-ins. Coordinates are percentages in
+ * the projected pictures: nose to tail, then top to bottom (port to starboard
+ * for TOP). A named blank is deliberate, never a request for a factory mark. */
+typedef struct {
+    const char *name;
+    u8 fin, aft, down, wing, chord, across;
+    bool pair;
+} GuestLayout;
+static const GuestLayout k_guests[] = {
+    { "CIPHER",    BADGE_GALM,     90, 25, BADGE_USTIO,   68, 13, true },
+    { "GRABACR 1", BADGE_GRABACR,  83, 24 },
+    { "ZOE",       BADGE_NONE },
+    { "PIXY",      BADGE_GALM,     90, 25, BADGE_USTIO,   68, 13, true },
+    { "ARCHANGE",  BADGE_SOL,      80, 36, BADGE_ERUSEA,  71, 10, true },
+    { "YELLOW 13", BADGE_YELLOW,   80, 37 },
+    { "MOBIUS 1",  BADGE_MOBIUS,   79, 27, BADGE_ISAF,    67, 17 },
+    { "OFNIR 1",   BADGE_OFNIR,    80, 35 },
+    /* No upright fin on the XFA-36A. Use the stock GR port panel. */
+    { "PASTERNAK", BADGE_NONE,      0,  0, BADGE_STRIGON, 71, 24 },
+    { "HUGIN",     BADGE_NONE },
+    { "ARES",      BADGE_LUX22,    79, 37 },
+    { "SELENE",    BADGE_NONE },
+    { "WIT",       BADGE_SOL,      80, 36, BADGE_ERUSEA,  71, 10, true },
+    { "TRIGGER",   BADGE_STRIKES,  79, 36 },
+    { "BLAZE",     BADGE_RAZGRIZ,  90, 34 },
+};
+
+typedef struct { const GuestLayout *guest; const WingMark *local; } Markings;
+
+static Markings markings_for(const char *name, u32 type)
 {
-    if (!name) return NULL;
-    for (u32 k = 0; k < job->layers; ++k)
-        if (job->layer[k].shape == MARK && (job->layer[k].views & (1 << TOP))) return NULL;
-    for (u32 k = 0; k < sizeof k_wing_marks / sizeof *k_wing_marks; ++k)
-        if (!strcmp(k_wing_marks[k].name, name)) return &k_wing_marks[k];
-    /* Base AC3 aircraft numbers, after special fits have been resolved. */
-    if (!type || type > 30) return NULL;
-    return &k_factory_marks[type <= 9 ? 0 : type <= 17 ? 1 : type <= 25 ? 2 : 3];
+    if (!name) return (Markings){ 0 };
+    for (u32 k = 0; k < sizeof k_guests / sizeof *k_guests; ++k)
+        if (!strcmp(k_guests[k].name, name)) return (Markings){ .guest = &k_guests[k] };
+    if (!type || type > 30) return (Markings){ 0 };
+    return (Markings){ .local = &k_factory_marks[type <= 9 ? 0 : type <= 17 ? 1 : type <= 25 ? 2 : 3] };
+}
+
+static bool custom_mark(const Job *job, u32 view)
+{
+    for (u32 k = 0; k < job->layers; ++k) {
+        const Layer *l = &job->layer[k];
+        if (l->shape != MARK || !(l->views & (1u << view))) continue;
+        if (view == TOP || !(l->on & OFF_FIN)) return true;
+    }
+    return false;
 }
 
 typedef struct { s32 along, across, size; } WingPlace;
@@ -676,7 +716,75 @@ static void stamp_wings(Job *job, const WingMark *mark, const Texel *texel, s32 
     }
 }
 
-static void picture(Job *job, const WingMark *mark, const Sheet *s, u32 view, Texel *texel, u8 *is, u8 *page, u16 colours[16])
+static u8 badge_pixel(const Insignia *badge, s32 n, s32 x, s32 y)
+{
+    const s32 at = (n == 15 ? 0 : n == 9 ? 225 : n == 7 ? 306 : 355) + y * n + x;
+    return (badge->pixels[at / 4] >> (2 * (at & 3))) & 3;
+}
+
+/* Seek only in the nominated panel. Test ink, not transparent corners.
+ * Left and right side projections both start at the nose. */
+static WingPlace badge_place(const GuestLayout *g, u32 view, const Texel *texel, s32 w, s32 h)
+{
+    const bool top = view == TOP;
+    const u32 id = top ? g->wing : g->fin;
+    if (!id) return (WingPlace){ 0 };
+    const s32 ax = w * (top ? g->chord : g->aft) / 100;
+    const s32 ay = h * (top ? g->across : g->down) / 100;
+    const s32 limit = top ? (id == BADGE_ERUSEA ? 5 : 7) : id == BADGE_STRIKES ? 15 : 9;
+    const s32 dx = w / 25, dy = h / (top ? 20 : 8);
+    WingPlace best = { 0 };
+    for (s32 n = limit; n >= 5; n = n == 15 ? 9 : n - 2) {
+        s32 distance = 1 << 30;
+        for (s32 b = ay - dy; b <= ay + dy; ++b) for (s32 a = ax - dx; a <= ax + dx; ++a) {
+            const s32 d = (a - ax) * (a - ax) + (b - ay) * (b - ay);
+            const s32 i = a - n / 2, j = b - n / 2;
+            if (d >= distance || i < 0 || j < 0 || i + n > w || j + n > h) continue;
+            bool fits = true;
+            for (s32 y = 0; fits && y < n; ++y) for (s32 x = 0; x < n; ++x) {
+                if (!badge_pixel(&k_badges[id], n, x, y)) continue;
+                if (top) {
+                    fits = texel[(j + x) * w + i + y].on == PAINTED &&
+                        (!g->pair || texel[(h - j - n + x) * w + i + y].on == PAINTED);
+                } else fits = texel[(j + y) * w + i + (view == RIGHT ? n - 1 - x : x)].on == FIN;
+                if (!fits) break;
+            }
+            if (fits) {
+                best = (WingPlace){ i, j, n };
+                distance = d;
+            }
+        }
+        if (best.size) break;
+    }
+    return best;
+}
+
+static void stamp_guest(Job *job, const GuestLayout *g, u32 view, const Texel *texel, s32 w, s32 h, u8 *is, u32 *area)
+{
+    if (view != TOP && view != LEFT && view != RIGHT) return;
+    if (job->colours > 32 - 3 || custom_mark(job, view)) return;
+    const WingPlace p = badge_place(g, view, texel, w, h);
+    const s32 n = p.size;
+    if (!n) return;
+    const bool top = view == TOP;
+    const Insignia *badge = &k_badges[top ? g->wing : g->fin];
+    u8 ink[3];
+    for (u32 k = 0; k < 3; ++k) ink[k] = colour_of(job, badge->ink[k]);
+    for (s32 y = 0; y < n; ++y) for (s32 x = 0; x < n; ++x) {
+        const u8 c = badge_pixel(badge, n, x, y);
+        if (!c) continue;
+        for (s32 wing = 0; wing <= (top && g->pair); ++wing) {
+            const s32 i = p.along + (top ? y : view == RIGHT ? n - 1 - x : x);
+            const s32 j = (wing ? h - p.across - n : p.across) + (top ? x : y);
+            u8 *pixel = &is[w * j + i];
+            --area[*pixel];
+            *pixel = ink[c - 1];
+            ++area[*pixel];
+        }
+    }
+}
+
+static void picture(Job *job, Markings mark, const Sheet *s, u32 view, Texel *texel, u8 *is, u8 *page, u16 colours[16])
 {
     enum { COLOURS = 32, HALVES = 64, NONE = 255 };         /* what a texel is: one of the colours; one of these + that, its darker one; or half of two */
     const s32 w = s->wide[view], h = s->tall[view];
@@ -719,7 +827,8 @@ static void picture(Job *job, const WingMark *mark, const Sheet *s, u32 view, Te
         } else if (t->shade) *here = (u8)(COLOURS + own);
         ++area[*here];
     }
-    if (view == TOP && mark) stamp_wings(job, mark, texel, w, h, is, area);
+    if (mark.guest) stamp_guest(job, mark.guest, view, texel, w, h, is, area);
+    else if (view == TOP && mark.local && !custom_mark(job, view)) stamp_wings(job, mark.local, texel, w, h, is, area);
     /* the palette, 1 to 15: the colours, the largest first; the disc's own; then the darker ones and the halves, as many as there is room for */
     u32 used = 1, many = 0, own_first[2], own_many[2];
     u8 order[COLOURS], at[2 * COLOURS + HALVES] = { 0 };
@@ -803,6 +912,8 @@ static bool project(const Paint *paint, u32 type, const Surface *surface, u32 de
                     const Disc disc, u8 *page, u16 colours[PAINTED_PALETTES][16])
 {
     const Parts parts = parts_of(type);
+    const Markings mark = markings_for(paint->whose, type);
+    const bool tail_badge = mark.guest && mark.guest->fin;
     const bool player = surface->page != 0;
     float out[2] = { 0, 0 };
     memset(&s_sheet, 0, sizeof s_sheet);
@@ -829,7 +940,7 @@ static bool project(const Paint *paint, u32 type, const Surface *surface, u32 de
     P3 fin = { 0, 0, 0 };
     for (Faces f = { 0 }; next_face(surface, &f, out, &face); ) {
         const Polygon p = face;
-        if (player ? player_material(surface, type, &p) != FIN : !(parts.fin >> p.palette & 1)) continue;
+        if (player ? player_material(surface, type, &p, tail_badge) != FIN : !(parts.fin >> p.palette & 1)) continue;
         for (u32 i = 0; i < p.corners; ++i) { fin.x += p.size; fin.y += p.size * p.at[i].y; fin.z += p.size * p.at[i].z; }
     }
     if (fin.x > 0) { fin.y /= fin.x; fin.z /= fin.x; }
@@ -843,7 +954,6 @@ static bool project(const Paint *paint, u32 type, const Surface *surface, u32 de
     if (fine) {
         read_layers(job, paint->layers);
         add_emblems(job, &s_sheet, paint->whose, fin);
-        const WingMark *const mark = wing_mark(job, paint->whose, type);
         memset(page, 0, PAINTED_PAGE);
         memset(colours, 0, 32 * PAINTED_PALETTES);
         for (u32 v = 0; v < VIEWS; ++v) {
@@ -854,7 +964,7 @@ static bool project(const Paint *paint, u32 type, const Surface *surface, u32 de
                 const Polygon p = face;
                 if (view_of(p.normal) != v) continue;
                 const u32 bit = 1u << p.palette;
-                const u8 on = player ? player_material(surface, type, &p) : parts.glass & bit ? GLASS : (parts.metal | parts.glows) & bit ? KEPT : parts.fin & bit ? FIN : PAINTED;
+                const u8 on = player ? player_material(surface, type, &p, tail_badge) : parts.glass & bit ? GLASS : (parts.metal | parts.glows) & bit ? KEPT : parts.fin & bit ? FIN : PAINTED;
                 const float lit = player || (parts.glows & bit) ? 1 : least(parts.glass & bit ? 1 : 1.6f, (float)(p.q[8] + p.q[9] + p.q[10] + p.q[12] + p.q[13] + p.q[14] + p.q[16] + p.q[17] + p.q[18]) / 9 / 90);
                 for (u32 t = 0; t < p.corners - 2; ++t) {
                     float a[3], b[3], near[3], tu[3], tv[3];
@@ -894,7 +1004,7 @@ static bool project(const Paint *paint, u32 type, const Surface *surface, u32 de
             for (u32 pass = player ? 1 : 0; pass < 2; ++pass) for (u32 four = 0; four < 2; ++four) for (u32 k = 0; k < many_of(own, four); ++k) {
                 Polygon p;
                 if (!polygon_of(own, surface->flight, four, k, s_point, points, out, &p)) continue;
-                if (player && (p.size < 0.01f || player_material(surface, type, &p) >= KEPT)) continue;
+                if (player && (p.size < 0.01f || player_material(surface, type, &p, tail_badge) >= KEPT)) continue;
                 const float up = -p.normal.y, lit = up > 0 ? 0.82f + 0.18f * up : 0.82f + 0.30f * up;
                 if (!pass) { for (u32 c = 0; c < p.corners; ++c) { s_lit[p.point[c]][0] += lit * p.size; s_lit[p.point[c]][1] += p.size; } continue; }
                 const u32 v = view_of(p.normal);

@@ -79,12 +79,13 @@ USB, and a real console.
   own. Up to five, where slots are free.
 - **Aces and guests**: docs/ACES.md. Another one is a line at the end of `k_ace` (the file
   remembers them by their place). A paint is a line of words there, and `paint.c` makes a texture
-  of it. The 15 guest paints also use original wing marks in `game/logic/guest_marks.h`.
-  Custom WING records replace those marks. FIN and NOSE still work independently.
-  See [the samples](guest-marks.svg) and [paint and rollback notes](ACES.md#emblems).
-  `tools/tests/guest_paint.c` checks both stamp sizes on test wings against the live
-  roster. Pass `dump` to print the starboard RGB555 samples. Actual model placement
-  and load time still need checking with the player's `UNITS.BIN`.
+  of it. See [the Guest placement table and stock AC3 review](ACES.md#emblems).
+  The 28 December Guest pass uses the supplied masks on specific panels. It leaves
+  all 47 local schemes as before. The earlier guest-marks.svg illustrates ccf821a.
+  Host checks cover material selection, packed colour, orientation and custom
+  slots. Offline player previews use exported meshes and decoded source texels.
+  Still check enemy LODs, selector and flight in PCSX2 and on a console,
+  especially Su-37 fin continuity, F-22C fin aliasing and custom FIN overrides.
 - **An ace's aircraft for the player** (`skins.c`): docs/ACES.md, "His aircraft, for the player".
   `plane_boarded` gives its number in the lists (160 and up), `SC_AIRCRAFT` the game's aircraft.
   Its texture is unit page 7 with palettes 64 to 71, the second player's in Versus 6 with 72 to 79; the
