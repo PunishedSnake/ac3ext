@@ -73,9 +73,13 @@ void gsb_poly(RasterState *rs, const GsPoly *pr)
         state_note(rs, &p, 0);
     }
     ZONE(Z_G_EMIT);
-    int zmode = s_world_z && depths ? p.semi ? 2 : 1 : 0;
+    int zmode = layer_zmode(s_world_z && depths, p.semi);
     int zentry = 0;                        /* no depths: its entry's (entry_zval) */
     if (!zmode && (zmode = entry_zmode()) != 0) zentry = 1;
+    /* The entry gate excludes the HUD and framebuffer effects. Sprite
+     * depth changes only Z, never perspective, texture selection or order. */
+    const uint32_t flat_z = !zentry ? 0 :
+        (pr->notes & NOTE_SPRITE_Z) && p.semi && pr->z[0] ? zval_sz((float)pr->z[0]) : entry_zval();
     z_apply(zmode);
     int persp = tex && sloped;             /* perspective-correct */
     for (int i = 0; persp && i < n; i++) persp = pr->z[i] > 0;
@@ -119,19 +123,22 @@ void gsb_poly(RasterState *rs, const GsPoly *pr)
     if (past_reach(minx, miny, maxx, maxy)) {           /* (seldom: its triangles, cut) */
         const float to_u = rep ? 1.0f / (float)(1 << ru.tw_log) : 1.0f / 256.0f, to_v = rep ? 1.0f / (float)(1 << ru.th_log) : 1.0f / 256.0f;
         const uint64_t fan = prim_bits(5, &p);
+        if (depths && (pr->zs & ZS_STANDS)) ++g_stands_cut;
+        /* Strip 012,123 shares two fully transformed corners. */
+        CutCorner projected[4];
+        if (quad) g_cut_shared += 2;
+        for (int i = 0; i < n; ++i) {
+            uint32_t r = (g ? col[i] : col[0]) & 0xFF, gg = ((g ? col[i] : col[0]) >> 8) & 0xFF, b = ((g ? col[i] : col[0]) >> 16) & 0xFF;
+            if (p.raw) r = gg = b = 0x80;
+            dp_tint(&r, &gg, &b, DP_GPU, tex);
+            const float one = persp ? 1.0f / (float)pr->z[i] : 1.0f;
+            projected[i] = (CutCorner){ { (float)txx_far(sqx(((vx[i] + 1024) << 4) + fx[i])), (float)txy_far(sqy(((vy[i] + 1024) << 4) + fy[i])) },
+                                { (float)r, (float)gg, (float)b }, tex ? (float)vu[i] * one : 0, tex ? (float)vv[i] * one : 0, one,
+                                zmode && !zentry && pr->z[i] ? cut_z_in(pr->z[i], pr->zs, g_layer_clip) : 0 };
+        }
         for (int t = 0; t < n - 2; ++t) {
             CutCorner c[CUT_CORNERS];
-            for (int k = 0; k < 3; ++k) {
-                const int i = t + k;
-                uint32_t r = (g ? col[i] : col[0]) & 0xFF, gg = ((g ? col[i] : col[0]) >> 8) & 0xFF, b = ((g ? col[i] : col[0]) >> 16) & 0xFF;
-                if (p.raw) r = gg = b = 0x80;
-                dp_tint(&r, &gg, &b, DP_GPU, tex);
-                const float one = persp ? 1.0f / (float)pr->z[i] : 1.0f;
-                c[k] = (CutCorner){ { (float)txx_far(sqx(((vx[i] + 1024) << 4) + fx[i])), (float)txy_far(sqy(((vy[i] + 1024) << 4) + fy[i])) },
-                                    { (float)r, (float)gg, (float)b }, tex ? (float)vu[i] * one : 0, tex ? (float)vv[i] * one : 0, one,
-                                    zmode && !zentry && pr->z[i] ? 1.0f / (float)pr->z[i] : 0 };
-            }
-            const int left = triangle_cut(c);
+            const int left = effect_cut(c, projected + t, t, !g || p.raw, g_layer_clip && p.semi);
             if (left < 3) continue;
             ad(GS_REG_PRIM, persp ? fan & ~(1ull << 8) : fan);
             for (int i = 0; i < left; ++i) {
@@ -141,7 +148,7 @@ void gsb_poly(RasterState *rs, const GsPoly *pr)
                     const int cu = (int)(c[i].u * 16), cv = (int)(c[i].v * 16);
                     ad(GS_REG_UV, s_fb_t >= 0 ? GS_SET_UV(fb_u(cu), fb_v(cv)) : GS_SET_UV(cu, cv));
                 }
-                const uint32_t zv = zentry ? entry_zval() : zmode && c[i].depth > 0 ? zval_sz(1.0f / c[i].depth * k_zshift[pr->zs & 15]) : 0;
+                const uint32_t zv = zentry ? flat_z : zmode && c[i].depth > 0 ? cut_z_out(c[i].depth, pr->zs, g_layer_clip) : 0;
                 ad(GS_REG_XYZ2, GS_SET_XYZ((int)c[i].at[0], (int)c[i].at[1], zv));
             }
         }
@@ -168,7 +175,7 @@ void gsb_poly(RasterState *rs, const GsPoly *pr)
             else if (tex) AD_PUT(q, GS_REG_UV, GS_SET_UV((base_u + vu[i]) << 4, (base_v + vv[i]) << 4));
         }
         const int x16 = txx(sqx(((vx[i] + 1024) << 4) + fx[i])), y16 = txy(sqy(((vy[i] + 1024) << 4) + fy[i]));
-        const uint32_t zv = zentry ? entry_zval() : zmode ? zval_model(pr->z[i], pr->zs) : 0;
+        const uint32_t zv = zentry ? flat_z : zmode ? zval_model(pr->z[i], pr->zs) : 0;
         AD_PUT(q, GS_REG_XYZ2, GS_SET_XYZ(x16, y16, zv));
     }
 }
@@ -231,7 +238,7 @@ void gsb_world_quad(RasterState *env, const GsWorldQuad *q)
         if (s_wq.soft) { gsb_set_filter(1); set_flag(GS_REG_PABE, 0, &s_pabe); s_run.valid = 0; }
         s_wq.valid = 1; s_wq.epoch = s_state_epoch; s_wq.key = key; s_wq.op = q->op; s_wq.rs = *env;
     }
-    const int semi = (q->op & 2) != 0, zentry = !s_world_z, zmode = zentry ? entry_zmode() : semi ? 2 : 1;
+    const int semi = (q->op & 2) != 0, zentry = !s_world_z, zmode = zentry ? entry_zmode() : layer_zmode(1, semi);
     z_apply(zmode);
     const int persp = q->z[0] && q->z[1] && q->z[2] && q->z[3];
     uint32_t r = q->rgb & 0xFF, g = (q->rgb >> 8) & 0xFF, b = (q->rgb >> 16) & 0xFF;

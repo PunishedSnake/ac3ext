@@ -34,7 +34,7 @@ static int line_cut(float at[2][2], float rgb[2][3])
 }
 
 /* A corner: where it is, its colour, its texture coordinates times q (1 / z
- * with perspective, else 1), 1 / z for the depth. All of it runs evenly over the
+ * with perspective, else 1), GS Z (legacy: 1 / z) for the depth. All of it runs evenly over the
  * screen, so a cut mixes it. */
 typedef struct { float at[2], rgb[3], u, v, q, depth; } CutCorner;
 #define CUT_WORDS (sizeof(CutCorner) / sizeof(float))
@@ -63,4 +63,40 @@ static int triangle_cut(CutCorner c[CUT_CORNERS])
     n = cut_side(other, n, c, 0, CUT_HIGH, -1);
     n = cut_side(c, n, other, 1, CUT_LOW, 1);
     return cut_side(other, n, c, 1, CUT_HIGH, -1);
+}
+
+/* Only the two triangles of the last clipped effect. A hit saves the
+ * four clipping passes, never a texture bind, state change or draw. The
+ * key is everything triangle_cut sees, after projection and UV remapping.
+ * Flat colours are constant through every cut and can be supplied again.
+ * No object pointer, screen contents or frame-specific state is retained. */
+uint32_t g_cut_shared, g_cut_tests, g_cut_hits;
+
+static int effect_cut(CutCorner *out, const CutCorner *in, int part, int flat, int reuse)
+{
+    typedef struct {
+        CutCorner key[3], fan[CUT_CORNERS];
+        int valid, count;
+    } CutMemo;
+    static CutMemo memo[2];
+    memcpy(out, in, 3 * sizeof *in);
+    if (!reuse) return triangle_cut(out);
+
+    CutMemo *m = &memo[part];
+    if (flat)
+        for (int i = 0; i < 3; ++i) memset(out[i].rgb, 0, sizeof out[i].rgb);
+
+    ++g_cut_tests;
+    if (m->valid && !memcmp(m->key, out, sizeof m->key)) {
+        ++g_cut_hits;
+        memcpy(out, m->fan, m->count * sizeof *out);
+    } else {
+        memcpy(m->key, out, sizeof m->key);
+        m->count = triangle_cut(out);
+        memcpy(m->fan, out, m->count * sizeof *out);
+        m->valid = 1;
+    }
+    if (flat)
+        for (int i = 0; i < m->count; ++i) memcpy(out[i].rgb, in->rgb, sizeof out[i].rgb);
+    return m->count;
 }

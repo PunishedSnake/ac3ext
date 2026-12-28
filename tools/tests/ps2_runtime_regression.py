@@ -56,6 +56,24 @@ def check_batch_harness():
             pass
         else:
             raise AssertionError("accepted wrong native mask")
+        assert "layer_rules=0" in settings("turn", "extended", layers=0)
+        mask = "settings: layer_rules 7\n"
+        beat = "layers: heads peak 90 resizes 2 tick runs peak 12 held 1 lost 0 native lost 0 local fallback 0 model peak 18 full lists 0\n"
+        log.write_text(mask + beat)
+        assert validate(out, 1, layers=7)
+        for body in (mask, beat, mask + beat + "settings: layer_rules 3", mask + beat[:-4],
+                     mask + beat.replace("native lost 0", "native lost 4"),
+                     mask + beat.replace("local fallback 0", "local fallback 1"),
+                     mask + beat.replace("full lists 0", "full lists 12"),
+                     mask + beat + "layer order: barriers reached 8 advanced runs 2 deferred 0 copy guards 1 excess tiles 1",
+                     mask + beat + "draw list cumulative pictures 100 lost 0 raw links 0, records lost 7",
+                     mask + beat + "near cumulative hits 50 bad 0; tiles lost 2"):
+            log.write_text(body)
+            try:
+                validate(out, 1, layers=7)
+            except ValueError:
+                continue
+            raise AssertionError("accepted unverified or lossy layer run")
         options = settings("fire", "extended", 127, 28, mips=0, sky=1, recovery=3)
         assert {"mipmaps=0", "smooth_sky=1", "render_recovery=3"} <= set(options)
         assert "mipmaps=0" in settings("legacy", "extended", 127, 31, mips=1)
@@ -108,7 +126,7 @@ def main():
 #include <math.h>
 #define ZS_STANDS 16
 static uint32_t s_z_plus;
-""" + region(core, "#define Z_MEET", "/* Register writes through a shadow.") + r"""
+""" + region(source("runtime/src/gs/gs_depth.h"), "#define Z_MEET", "/* Clip the same Z plane") + r"""
 int main(void) {
     {
         uint32_t last = ~0u;
@@ -239,13 +257,13 @@ int main(void) {
     s_nlive=0; assert(texpack_trim_cold() && !px[1] && !s_resident[0] && !s_rep_bytes);
 }
 """)
-        run(cc, tmp, "poly_pool", include + source("game/include/ac3/bit_scan.h") + "\n" + r"""
+        run(cc, tmp, "poly_pool", include + source("game/include/ac3/layers.h") + "\n" + source("game/include/ac3/bit_scan.h") + "\n" + r"""
 #define ZONE(x) ((void)0)
 #define DBG_TRACE(...) ((void)0)
 #define rt_fatal(...) abort()
 #define rt_log(...) ((void)0)
 typedef struct { uint32_t w[12]; uint16_t vz[4]; uint8_t frac[4]; uint16_t next; uint8_t fvalid, zs; } __attribute__((aligned(64))) NativePoly;
-typedef int RasterState;
+typedef struct { int mask_set, mask_check; } RasterState;
 static RasterState s_rs;
 static int s_world_z;
 #define WALK_TRACE(...) ((void)0)
@@ -269,11 +287,22 @@ int main(void)
     const NativePoly *pairs[]={ab,ab+1,ab+2,ab+3};
     for (int i=0;i<4;i++) {
         ab[i].w[0]=0x2c000000;
+        for(int k=0;k<4;k++) ab[i].vz[k]=100;
         ab[i].w[2]=(i&1)<<16;
     }
     native_pair_palettes(pairs,4);
     assert(pairs[1]==ab+1);
     for(int k=1;k<8;k+=2) ab[2].w[k]=24;
+    for(int k=0;k<4;k++) ab[k].w[4]=0x100u<<16;
+    native_pair_palettes(pairs,4);
+    assert(pairs[1]==ab+1 && pairs[2]==ab+2);
+    for(int k=0;k<4;k++) ab[k].w[4]=0;
+    for(int i=1;i<=2;i++) for(int k=0;k<4;k++) {
+        ab[i].vz[k]=0;
+        native_pair_palettes(pairs,4);
+        assert(pairs[1]==ab+1 && pairs[2]==ab+2);
+        ab[i].vz[k]=100;
+    }
     native_pair_palettes(pairs,4);
     assert(pairs[1]==ab+2 && pairs[2]==ab+1);
     pairs[1]=ab+1; pairs[2]=ab+2;
@@ -289,6 +318,7 @@ int main(void)
     for(int i=0;i<5;i++){
         order[i]=run+i;
         run[i].w[0]=0x34000000;
+        for(int k=0;k<3;k++) run[i].vz[k]=100;
         run[i].w[2]=(i==3?0:i)<<16;
         for(int k=1;k<=7;k+=3)run[i].w[k]=i*12;
     }
@@ -302,7 +332,7 @@ int main(void)
     uint16_t frac[4] = {0};
     NativePool *p = &s_np[0];
     display_native_poly(0x1000, 42, w, 12, frac, 0, 0);
-    gsb_native_polys(0, p->p, p->head[42], p->done);
+    gsb_native_polys(&s_rs, p->p, p->head[42], p->done);
     assert(emitted == 1);
     p->head[42] = 0;
     p->drawn = 1;
@@ -310,13 +340,13 @@ int main(void)
     tick(); tick(); tick();
     assert(p->count == 0);
     display_native_poly(0x3000, 42, w, 12, frac, 0, 0);
-    gsb_native_polys(0, p->p, p->head[42], p->done);
+    gsb_native_polys(&s_rs, p->p, p->head[42], p->done);
     assert(emitted == 2);
     /* an entry with an item already: before that */
     entry_item = &item_polys;
     display_native_poly(0x3000, 43, w, 12, frac, 0, 0);
     assert(p->head[43] == 0 && item_polys && !((uintptr_t)p->p & 63));
-    gsb_native_polys(0, p->p, item_polys, p->done);
+    gsb_native_polys(&s_rs, p->p, item_polys, p->done);
     assert(emitted == 3);
     /* an aircraft's: at its table's node, or, when that has no room, the world's entry */
     uint16_t node_polys = 0;
@@ -325,6 +355,10 @@ int main(void)
     display_native_local(0x3000, 44, 0x5000, w, 12, frac, 0, 0);
     assert(!p->head[44] && node_polys && p->p[node_polys - 1].next == node_polys - 1);
     table_node = 0;
+    uint16_t old_head = item_polys;
+    display_native_local(0x3000, 44, 0x5000, w, 12, frac, 0, 0);
+    assert(!p->head[44] && item_polys != old_head && p->p[item_polys - 1].next == old_head && g_local_fallback == 1);
+    entry_item = NULL;
     display_native_local(0x3000, 44, 0x5000, w, 12, frac, 0, 0);
     assert(p->head[44] && p->head[44] != node_polys);
     for (unsigned j = 0; j < 520; j++) {                 /* (a pool emptied for a new picture keeps nothing) */
@@ -2493,7 +2527,7 @@ int main(void) {
 }
 """)
         fogpal = source("runtime/src/gs/gs_fogpal.c")
-        run(cc, tmp, "fog_palettes", include + r"""
+        run(cc, tmp, "fog_palettes", include + source("game/include/ac3/layers.h") + "\n" + r"""
 /* The terrain's palettes noted instead of copied, against a VRAM that copies. */
 static uint16_t vram[512][1024], want[512][1024];
 typedef struct { uint64_t lo, hi; } qword;

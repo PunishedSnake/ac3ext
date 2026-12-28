@@ -63,7 +63,8 @@ const uint32_t *gr_words_at(uint32_t at, uint32_t n) { return at <= GRW_N && n <
 #define DL_WORLD 4096
 #define DL_ITEMS 4096
 #define DL_TABLES 192
-#define DL_EARLY 16                     /* runs of records a tick links itself */
+#define DL_INLINE 32                    /* common case, no allocation */
+typedef struct { uint32_t node; uint16_t start, count; } TickLink;
 #define DL_ENTRIES 8192                 /* of all tables but the world's */
 enum { DI_RECORDS, DI_TABLE };
 typedef struct {
@@ -85,9 +86,16 @@ static struct {
     DrawItem item[DL_ITEMS];
     DrawTable table[DL_TABLES];
     uint16_t head[DL_ENTRIES], polys[DL_ENTRIES];
-    struct EarlyLinks { uint32_t open, n, recs, words; struct { uint32_t node, start, count; } link[DL_EARLY]; } early, last;   /* (display_tick_noted; the picture's before) */
+    /* Retired table generations remain drawable by index, never by address. */
+    uint8_t retired[DL_TABLES];
+    struct EarlyLinks {
+        uint32_t n, recs, words, capacity;
+        TickLink small[DL_INLINE], *extra;
+        int pending;
+    } last;
 } s_dl;
 /* items this window by kind; what had no room (drawn nowhere: loud) */
+uint32_t g_dl_heads_peak, g_dl_resize, g_tick_peak, g_tick_held, g_tick_lost;
 uint32_t g_dl_items[2], g_dl_lost, g_dl_raw, g_dl_pictures, g_dl_peak;
 
 #ifdef AC3_TEST_SCRIPT
@@ -102,7 +110,7 @@ static inline int dl_find(uint32_t addr, uint32_t *entry)
     if (off < 4 * DL_WORLD && s_dl.ot) { *entry = off >> 2; return DL_TABLES; }
     for (uint32_t t = s_dl.tables; t-- > 0; ) {
         off = addr - s_dl.table[t].addr;
-        if (off < 4u * s_dl.table[t].n) { *entry = off >> 2; return (int)t; }
+        if (off < 4u * s_dl.table[t].n && !s_dl.retired[t]) { *entry = off >> 2; return (int)t; }
     }
     return -1;
 }
@@ -124,9 +132,8 @@ void display_picture_begin(void)
     s_dl.ot = 0;
     s_dl.open = s_dl.built = 0;
     s_dl.n = s_dl.tables = s_dl.heads = s_dl.live = 0;
-    s_dl.last = s_dl.early;
-    s_dl.early.open = 1;
-    s_dl.early.n = s_dl.early.recs = 0;
+    if (!s_dl.last.pending) s_dl.last.recs = 0;
+    s_dl.last.pending = 0;
     gr_drop(0);
 }
 
@@ -142,24 +149,46 @@ void draw_table_open(uint32_t addr, uint32_t n)
 {
     addr &= 0xFFFFFF;
     uint32_t t = 0;
-    while (t < s_dl.tables && s_dl.table[t].addr != addr) ++t;
-    if (t < s_dl.tables && s_dl.table[t].n == n) {
-        DrawTable *old = &s_dl.table[t];
+    while (t < s_dl.tables && (s_dl.retired[t] || s_dl.table[t].addr != addr)) ++t;
+    DrawTable *old = t < s_dl.tables ? &s_dl.table[t] : NULL;
+    if (old && old->n == n) {
         for (uint32_t e = 0; e < n; ++e) { dl_forget(&s_dl.head[old->at + e]); s_dl.polys[old->at + e] = 0; }
         return;
     }
-    if (t == s_dl.tables) {
-        if (t == DL_TABLES || s_dl.heads + n > DL_ENTRIES) {
-            static int told;
-            if (!g_dl_lost++ && told++ < 8) rt_log("draw list: no room for a table of %u, %u tables with %u entries\n", (unsigned)n, (unsigned)t, (unsigned)s_dl.heads);
-            return;
-        }
-        ++s_dl.tables;
+    /* A pending link stores the table index and its old top entry. Preserve
+     * that generation on resize, including its polygons. With no references
+     * reclaim the range instead. Check capacity before changing either. */
+    int pinned = 0;
+    if (old) for (uint32_t i = 0; i < s_dl.n; ++i) {
+        const DrawItem *it = &s_dl.item[i];
+        if (it->kind == DI_TABLE && it->count == t) { pinned = 1; break; }
+    }
+    const uint32_t reclaim = old && !pinned ? old->n : 0;
+    if (!n || ((!old || pinned) && s_dl.tables == DL_TABLES) ||
+        n > DL_ENTRIES - (s_dl.heads - reclaim)) {
+        static int told;
+        if (!g_dl_lost++ && told++ < 8) rt_log("draw list: no room for a table of %u, %u tables with %u entries\n", (unsigned)n, (unsigned)s_dl.tables, (unsigned)s_dl.heads);
+        return;
+    }
+    if (old) ++g_dl_resize;
+    if (reclaim) {
+        const uint32_t end = old->at + reclaim, tail = s_dl.heads - end;
+        for (uint32_t i = old->at; i < end; ++i) dl_forget(&s_dl.head[i]);
+        memmove(s_dl.head + old->at, s_dl.head + end, tail * sizeof s_dl.head[0]);
+        memmove(s_dl.polys + old->at, s_dl.polys + end, tail * sizeof s_dl.polys[0]);
+        for (uint32_t i = 0; i < s_dl.tables; ++i)
+            if (s_dl.table[i].at >= end) s_dl.table[i].at -= reclaim;
+        s_dl.heads -= reclaim;
+    } else {
+        if (pinned) s_dl.retired[t] = 1;
+        t = s_dl.tables++;
+        s_dl.retired[t] = 0;
     }
     s_dl.table[t] = (DrawTable){ addr, (uint16_t)n, (uint16_t)s_dl.heads };
     memset(&s_dl.head[s_dl.heads], 0, n * sizeof s_dl.head[0]);
     memset(&s_dl.polys[s_dl.heads], 0, n * sizeof s_dl.polys[0]);
     s_dl.heads += n;
+    if (s_dl.heads > g_dl_heads_peak) g_dl_heads_peak = s_dl.heads;
 #ifdef AC3_TEST_SCRIPT
     g_ot_watch = 1;
 #endif
@@ -206,19 +235,16 @@ static DrawItem *dl_add(uint16_t *head, int kind)
 }
 
 /* The records from start to the newest, or the table at addr, after node:
- * 1, or 0 when no table has such an entry (what was linked is not drawn). */
+ * 1 if accepted, 0 for an invalid link or an exhausted list. */
 int display_link_records(uint32_t node, uint32_t start)
 {
     uint16_t *h = dl_node(node);
-    if (!h) return 0;
+    if (!h || start > s_gr_pos) { ++g_dl_lost; return 0; }
     const uint32_t count = s_gr_pos - start;
     if (!count) return 1;
     DrawItem *it = dl_add(h, DI_RECORDS);
-    if (it) { it->a = start; it->count = (uint16_t)count; }
-    if (s_dl.early.open && s_dl.early.n < DL_EARLY) {
-        s_dl.early.link[s_dl.early.n].node = node; s_dl.early.link[s_dl.early.n].start = start;
-        s_dl.early.link[s_dl.early.n++].count = count;
-    }
+    if (!it) return 0;
+    it->a = start; it->count = (uint16_t)count;
     return 1;
 }
 int display_link_table(uint32_t node, uint32_t addr)
@@ -226,9 +252,10 @@ int display_link_table(uint32_t node, uint32_t addr)
     uint32_t e;
     const int t = dl_find(addr & 0xFFFFFF, &e);
     uint16_t *h = t < 0 ? NULL : dl_node(node);
-    if (!h) return 0;
+    if (!h) { ++g_dl_lost; return 0; }
     DrawItem *it = dl_add(h, DI_TABLE);
-    if (it) { it->count = (uint16_t)t; it->a = t < DL_TABLES ? s_dl.table[t].n - 1u : DL_WORLD - 1u; }
+    if (!it) return 0;
+    it->count = (uint16_t)t; it->a = t < DL_TABLES ? s_dl.table[t].n - 1u : DL_WORLD - 1u;
     return 1;
 }
 /* What a tick draws itself, before the draw passes (noise, a fade, a flash):
@@ -240,7 +267,41 @@ int display_link_table(uint32_t node, uint32_t addr)
  * rather than on the screen (the area drawn into, a letterbox's; images; the
  * last picture as a texture, of a fade or Bug Hunt's virus) moves down by
  * `lines`. The 16 lines below either picture are the game's own. */
-void display_tick_noted(void) { s_dl.early.open = 0; s_dl.early.recs = s_gr_pos; s_dl.early.words = s_grw_pos; }
+/* Only snapshot when an intermediate picture is actually requested. Walk
+ * live chains (newest first) and prepend in reverse on the second picture.
+ * No per-link work in 30 Hz mode. Keep spill storage across pictures. */
+static void tick_save(uint32_t node, uint16_t head, TickLink *links)
+{
+    for (uint32_t i = head; i; i = s_dl.item[i-1].next) {
+        const DrawItem *it = &s_dl.item[i-1];
+        if (it->kind == DI_RECORDS)
+            links[s_dl.last.n++] = (TickLink){ node, (uint16_t)it->a, it->count };
+    }
+}
+int display_tick_noted(void)
+{
+    struct EarlyLinks *was = &s_dl.last;
+    was->n = was->recs = was->pending = 0;
+    if (!s_gr_pos) return 1;
+    if (s_dl.live > DL_INLINE && s_dl.live > was->capacity) {
+        TickLink *extra = realloc(was->extra, s_dl.live * sizeof *extra);
+        if (!extra) { ++g_tick_held; return 0; } /* render the tick once, intact */
+        was->extra = extra;
+        was->capacity = s_dl.live;
+    }
+    TickLink *links = was->extra ? was->extra : was->small;
+    for (uint32_t w = 0; w < DL_WORLD / 32; ++w) if (s_dl.used[w])
+        for (uint32_t e = 32*w; e < 32*w+32; ++e)
+            if (s_dl.world[e]) tick_save(s_dl.ot + 4*e, s_dl.world[e], links);
+    for (uint32_t t = 0; t < s_dl.tables; ++t) {
+        const DrawTable *tab = &s_dl.table[t];
+        for (uint32_t e = 0; e < tab->n; ++e)
+            if (s_dl.head[tab->at+e]) tick_save(tab->addr + 4*e, s_dl.head[tab->at+e], links);
+    }
+    if (was->n > g_tick_peak) g_tick_peak = was->n;
+    was->pending = 1; was->recs = s_gr_pos; was->words = s_grw_pos;
+    return 1;
+}
 static uint32_t other_buffer(uint32_t at, int lines)
 {
     const uint32_t x = at & 0x3FF, y = at >> 16 & 0x1FF;
@@ -253,7 +314,7 @@ void display_tick_again(const uint32_t from[2], const uint32_t to[2], int lines)
     const struct EarlyLinks *was = &s_dl.last;
     if (s_gr_pos || !was->recs) return;
     s_gr_pos = was->recs; s_grw_pos = was->words;
-    s_dl.early.open = 0;
+    const TickLink *links = was->extra ? was->extra : was->small;
     for (uint32_t i = 0; i < was->recs; ++i) {
         GsRec *r = gr_at(i);
         uint32_t *v = &r->state.value;
@@ -265,12 +326,13 @@ void display_tick_again(const uint32_t from[2], const uint32_t to[2], int lines)
         else if (r->state.reg == GS_DRAW_MIN || r->state.reg == GS_DRAW_MAX) *v = (*v & ~0xFFC00u) | ((*v + ((uint32_t)lines << 10)) & 0xFFC00u);
         else if (r->state.reg == GS_DRAW_OFFSET) *v = (*v & ~0x3FF800u) | ((*v + ((uint32_t)lines << 11)) & 0x3FF800u);
     }
-    for (uint32_t i = 0; i < was->n; ++i) {
-        const uint32_t node = was->link[i].node & 0xFFFFFF, world = node - (from[0] & 0xFFFFFF);
+    for (uint32_t i = was->n; i-- > 0; ) {
+        const uint32_t node = links[i].node & 0xFFFFFF, world = node - (from[0] & 0xFFFFFF);
         const uint32_t at = world < 4 * DL_WORLD ? to[0] + world : to[1] + (node - (from[1] & 0xFFFFFF));
         uint16_t *h = dl_node(at);
         DrawItem *it = h ? dl_add(h, DI_RECORDS) : NULL;
-        if (it) { it->a = was->link[i].start; it->count = (uint16_t)was->link[i].count; }
+        if (it) { it->a = links[i].start; it->count = links[i].count; }
+        else ++g_tick_lost;
     }
 }
 

@@ -11,6 +11,7 @@
  */
 #include "logic/port.h"
 #include "logic/settings.h"
+#include "ac3/layers.h"
 
 #include <osd_config.h>
 #include <stdio.h>
@@ -96,6 +97,14 @@ void platform_settings_apply(void)
     extern int g_detail_context_cache, g_vu_wide_groups, g_vu_join_local;
     extern int g_near_wide, g_detail_wide, g_detail_neutral, g_vu_material_delta;
     extern int g_land_topology, g_mip_lanes, g_compact_spans, g_land_rules, g_mip_stable, g_land_banks, g_mip_shared, g_material_tables;
+    const int layers = g_setting[SET_LAYER_RULES];
+    extern int g_layer_clip, g_layer_quads, g_layer_intervals, g_layer_palette_guard;
+    g_layer_intervals = g_layer_palette_guard = !!(layers & LAYER_INTERVALS);
+    extern int g_layer_particles;
+    g_layer_particles = !!(layers & LAYER_PARTICLES);
+    g_layer_clip = !!(layers & LAYER_CLIP);
+    g_layer_quads = !!(layers & LAYER_QUADS);
+    rt_log("settings: layer_rules %d\n", layers);
     const int recovery = g_setting[SET_RENDER_RECOVERY];
     extern int g_land_recovery, g_texture_recovery;
     extern int g_vu_remap;

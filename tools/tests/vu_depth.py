@@ -3,7 +3,7 @@
 Runs the depth's own instructions of vu1_far.vsm and vu1_clip.vsm (the z and w
 lanes, in their order; no latency, no float rounding) on corners at many
 depths, with the constants gs_vu1_far.c hands over, and compares with
-min(Z_A + Z_B / SZ, Z_C / SZ) of gs_core.c. Ground that lost the first half of
+min(Z_A + Z_B / SZ, Z_C / SZ) of gs_depth.h. Ground that lost the first half of
 the rule stood in front of the player's own aircraft.
 """
 from pathlib import Path
@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def constants():
     names = {}
-    for name, value in re.findall(r"^#define (Z_[A-Z]+)\s+(.+?)\s*(?:/\*.*)?$", (ROOT / "runtime/src/gs/gs_core.c").read_text(), re.M):
+    for name, value in re.findall(r"^#define (Z_[A-Z]+)\s+(.+?)\s*(?:/\*.*)?$", (ROOT / "runtime/src/gs/gs_depth.h").read_text(), re.M):
         try:
             names[name] = eval(re.sub(r"(\d)f\b", r"\1", value), {"__builtins__": {}}, names)
         except (NameError, SyntaxError):

@@ -59,6 +59,14 @@ the reference exactly in the turn scene at 4x.
 
 ## Shared resources and their owners
 
+**List lifetime.** A size change at a linked address preserves the old
+table for existing links. Only the new generation accepts address lookups.
+A failed resize leaves the previous range intact. A failed link returns
+zero. Between pictures the renderer snapshots live record chains only when
+requested, up to the item pool limit. An allocation failure skips just the
+optional intermediate picture. See the cumulative `layers:` counters and
+`tools/tests/render_walk.c`.
+
 **Order.** The game's ordering tables decide painter's order, copy and blend
 boundaries. Native producers hand their polygons over per ordering-table
 entry (`display_native_poly`, indexed world buckets); the palette pass may
@@ -66,10 +74,19 @@ move a polygon across at most three disjoint neighbours inside one entry,
 both ends fixed (`g_native_palette_pairs`). The tiles VU1 takes are drawn by
 material table within their entry (native_batch 4096, below), and within a
 table the fading ones first, the farthest level of the fade first
-(`far_vu_order`; 4194304: a level of all tables at a time). The near ground
-of all fog bands goes in one list when its first tile is due, but for tiles
-with a half transparent material and what lies nearer than a copy of the
-screen (`near_all`, gpu_hooks.c; 1048576).
+(`far_vu_order`; 4194304: a level of all tables at a time). With layer bit 2, the sparse walker visits each near slot.
+The tile cursor can advance only across a contiguous run of opaque slots.
+Fading, local and blended tiles keep their slots. A fading run ends before
+a solid run even in the same slot. A linked table is an ordered unit.
+State changes, transfers, screen samples and depthless or blended draws
+stop lookahead before their consumers. The barrier map is 512 bytes,
+built after late edits for each world. No previous-camera threshold.
+Self-copies and registered, reconstructible fog copies are exceptions.
+A missing fog set leaves the cursor for the ordinary walk. Direct-colour
+pages and masked draws cannot take part in palette moves.
+Without bit 2, near_all uses the previous copy threshold. Native batch
+bit 1048576 disables lookahead in both cases. See render_walk for the
+same sparse list with both paths and the unbatched reference.
 
 Aircraft draw their additive engine flames in local entry zero, after the
 hull polygons in that same entry (`engine_flames.c`, `dl_draw_table`).
@@ -78,8 +95,46 @@ later could erase a closer flame. Heat haze keeps its rim-relative slot so
 its screen copy sees the intended background. See `tools/tests/render_exhaust.c`.
 Nothing else reorders.
 
+**Draw properties.** Compute the material from the live opcode, page and
+dependencies in `ac3/layers.h`. Direct and VU terrain draws use the same
+four GS blend factors. A cutout can batch if it has physical depth.
+A changing palette, target read, mask operation, blend, local ordering
+constraint or fade stops lookahead. Solid terrain retains its Z write
+even at the fading boundary. Full and quarter addition keep their position
+relative to smoke, exhaust and screen copies. Sky, HUD and transitions
+without world depth stay ordered. Never classify by scanning image pixels.
+
+**Clipped layers.** Project the four strip corners once. Bit 1 allows a
+blended triangle to reuse the last fan at the same strip position on a
+byte match of all clip inputs. Only a constant tint is factored out and
+restored after the cut. Bind, GS state, texture scale, entry depth and
+submission still run for every draw. There are two fixed entries, no
+references to asset memory or GS targets. Zero hits provide no evidence
+of savings on a particular route.
+
+**Layer comparisons.** Hidden `layer_rules` (0..15, default 7) controls
+independent rules. Bit 1 clips the final GS depth plane, including the
+standing-object correction, while texture Q stays separate. Bit 4 averages
+unsigned projected SZ for model quads, before applying model scale. Zero
+restores the original depth calculations. Bit 8 opts the four spray sprite
+families into a single projected depth (adjusted for doubled close coordinates)
+instead of the entry estimate. They keep the same affine UVs, draw order,
+colour, blend mode and no-write Z test. This excludes the HUD and screen
+textures. A missing centre falls back to the slot. Keep bit 8 off until
+smoke, explosions, spray and pulses have been reviewed in motion. No
+simulation depth or image format changes.
+
+Use `tools/tests/harness/render_ab.py --layers BASE CANDIDATE` with
+two scripted builds that report the mask. Both runs must reach a flight
+heartbeat. The harness rejects missing or conflicting masks, incomplete
+layer counters, a dropped link, record, native polygon or tile, a full
+model list or a local fallback. Review held intermediate pictures and
+particle fallbacks separately. Exact mode compares every RAM and VRAM
+byte plus the complete set of target files, including mask planes.
+The list lifetime safeguards and failure counts apply even at mask 0.
+
 **Depth.** One rule from the game's Z to GS Z for everything in the world,
-`min(Z_A + Z_B / SZ, Z_C / SZ)` (`gs_core.c`, `zval_sz`): the EE's polygons
+`min(Z_A + Z_B / SZ, Z_C / SZ)` (`gs_depth.h`, `zval_sz`): the EE's polygons
 call it, the ground's VU1 programs compute the same min from the constants
 `gs_vu1_far.c` hands them (c9, c11). Both halves or neither: with the first
 one missing on VU1, all ground nearer than 2,048 stood at the very front, before
@@ -99,8 +154,7 @@ came through). A path that
 needs its own Z rule documents it here first. There is one precision, PSMCT16
 with PSMZ16 (`T_PSM`, `Z_PSM`), and nobody writes a format down by hand. The world's test comes out
 as GREATER, not GREATER OR EQUAL (`ztest_bits`): of two surfaces at one depth
-the first drawn stays. Who draws the same surfaces over themselves again adds
-one to every depth (`gsb_set_world_z(2)`).
+the first drawn stays. `gsb_set_world_z` only gates world testing. It adds no bias.
 
 **The picture that is drawn into** is `picture_buffer()`: line 0 or line 256 of
 the PS1's video memory. It is not the number of the buffer the game builds its
@@ -437,7 +491,7 @@ retired bit 8. In particular, 28 omits both mip lanes and topology.
 | 65536 | a packet waits for the one before it and for the blank | packets queue | gs_core.c, gs_display.c |
 | 131072 | (free: sound uploads waited for, gone with the sound module of our own) | | |
 | 262144 | the fog's palettes copied for every band | noted | gs_fogpal.c |
-| 1048576 | the near ground band by band | all at once | gpu_hooks.c |
+| 1048576 | the near ground band by band | by safe interval (legacy all at once with layer bit 2 clear) | gpu_hooks.c |
 | 4194304 | VU1's tiles a fade level at a time, then by table | by table | far_vu.h |
 | 8388608 | packets through the data cache | whichever of the two is faster | gs_core.c |
 

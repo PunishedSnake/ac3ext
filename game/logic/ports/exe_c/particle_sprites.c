@@ -40,6 +40,7 @@ static u32 link_sprite(u32 context, u32 sample, u32 run)
     return mem_r32(context + K_PACKETS);
 }
 
+extern u16 g_particle_depth;
 extern u8 g_particle_frac;     /* (particle_projection.c) */
 
 /* 8008591C */
@@ -75,6 +76,10 @@ static void particle_quad(u32 context, GsPoly *q)
     dr_xy4(q, dr_pt(wrap_sub(centerX, upperX), wrap_sub(centerY, upperY)), dr_pt(wrap_add(centerX, lowerX), wrap_add(centerY, lowerY)),
            dr_pt(wrap_sub(centerX, lowerX), wrap_sub(centerY, lowerY)), dr_pt(wrap_add(centerX, upperX), wrap_add(centerY, upperY)));
     dr_fine(q, g_particle_frac);
+    if (g_particle_depth && (q->op & 2)) {
+        q->notes |= NOTE_SPRITE_Z;
+        q->z[0] = g_particle_depth;
+    }
 }
 
 /* 80085A94 */

@@ -548,6 +548,17 @@ static void thin_faces(void)
     g_model_frac[3] = 0x180;
     model_stored_quads(work);
     assert(submitted == 2);
+    /* At scale x2 this face is inside the stored model range. */
+    mem_w32(work + 12, 1);
+    for (int i = 0; i < 4; ++i) mem_w16(work + 676 + 2*i, i < 2 ? 32760 : 32776);
+    collected = 0;
+    g_layer_quads = 0;
+    model_stored_quads(work);
+    assert(!collected);
+    g_layer_quads = 1;
+    model_stored_quads(work);
+    assert(collected == 1 && s_got[0].slot == 2048);
+    collected = -1;
 }
 
 static void colours(void)

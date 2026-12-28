@@ -6,6 +6,7 @@
  * here plus whatever reads its value.
  */
 #include "logic/port.h"
+#include "ac3/layers.h"
 #include "logic/aces.h"
 #include "logic/settings.h"
 
@@ -91,6 +92,7 @@ const SettingInfo k_settings[SETTING_COUNT] = {
     [SET_WING_WEAPONS]  = { "WINGMEN WEAPONS", "wing_weapons", PAGE_HIDDEN, 16777216, 0, NULL, 0 },   /* (wingmen.c) */
     [SET_LANGUAGE]      = { "LANGUAGE",      "language",      PAGE_HIDDEN, 16, 0, NULL, 0 },
     [SET_NATIVE_BATCH]  = { "NATIVE BATCH",  "native_batch",  PAGE_HIDDEN, 16777216, 31, NULL, 0 },   /* (+32 to +8388608: older rules back, for comparisons: settings_store.c) */
+    [SET_LAYER_RULES]   = { "LAYER RULES",    "layer_rules",     PAGE_HIDDEN, 16, LAYER_DEFAULT, NULL, 0 },
     [SET_RENDER_RECOVERY] = { "RENDER RECOVERY", "render_recovery", PAGE_HIDDEN, 128, 0, NULL, 0 },
     [SET_RENDER_BATCH]  = { "RENDER BATCH",  "render_batch",  PAGE_HIDDEN, 128, 127, NULL, 0 },
     [SET_DRAWPATH]      = { "DRAW PATH",     "drawpath",      PAGE_HIDDEN,  3, 0, NULL, 0 },   /* (debug overlay, runtime/src/gs/gs_core.c) */

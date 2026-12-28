@@ -74,6 +74,7 @@ enum SettingId {
     SET_WING_PAGE,       /* 0 off, 1 on: a mission with wingmen begins with their page (wingmen.c) */
     SET_WING_WEAPONS,    /* reserved for old configurations, no longer applied */
     SET_SPLIT_SCREEN,    /* (on no page yet) 1: two views, one above the other (split.c) */
+    SET_LAYER_RULES,     /* diagnostic comparisons, docs/RENDER_CONTRACT.md */
     SETTING_COUNT
 };
 

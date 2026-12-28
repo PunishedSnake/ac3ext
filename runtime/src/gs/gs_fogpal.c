@@ -29,6 +29,7 @@
  * Compiled as part of gs_backend.c (one translation unit: the parts share
  * the backend's private state); not built on its own.
  */
+#include "ac3/layers.h"
 #define FP_X 320
 #define FP_Y 256
 #define FP_TILE 69                           /* the 64x64 tile the rows lie in */
@@ -144,19 +145,17 @@ static void fogpal_written(int x, int y, int w, int h)
 /* A VRAM copy: 1 when it is one of the bands' and has been noted. */
 int gsb_fog_copy(int sx, int sy, int dx, int dy, int w, int h)
 {
-    if (dx != FP_X || w != 16 || dy < FP_Y || dy + h > FP_Y + 64 || !g_fog_palettes) return 0;
-    int set, row = dy - FP_Y;
-    if (h == 64 && (sy == 384 || sy == 448) && sx >= 320 && sx < 384 && !(sx & 15)) {
-        set = (sx - 320) >> 3 | (sy - 384) >> 3;
+    const int set = layer_fog_copy(sx, sy, dx, dy, w, h), row = dy - FP_Y;
+    if (set < 0 || !g_fog_palettes) return 0;
+    if (h == 64) {
         if (s_tile_gs[(sy >> 6) * 16 + 5]) { s_fp_fallback++; fogpal_drop(1u << set); return 0; }
         if (!((s_fp_known >> set) & 1)) vram_read(sx, sy, 16, 64, s_fp_col[set][0], 16);
-    } else if (h == 16 && (sy == 240 || sy == 496) && sx < 256 && (sx & 63) == row && !(row & 15)) {
+    } else {
         const int tx = sx >> 6;
-        set = tx * 2 + 1 + (sy == 496 ? 8 : 0);
         if (readback_tile(tx, sy >> 6, sx, sy, 16, 16)) { s_fp_fallback++; fogpal_drop(1u << set); return 0; }
         if (!((s_fp_known >> set) & 1))
             for (int part = 0; part < 4; part++) vram_read(tx * 64 + 16 * part, sy, 16, 16, s_fp_col[set][16 * part], 16);
-    } else return 0;
+    }
     s_fp_known |= 1u << set;
     s_fp_band = set;
     s_fp_copies++;

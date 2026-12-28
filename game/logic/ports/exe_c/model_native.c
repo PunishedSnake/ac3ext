@@ -15,6 +15,20 @@
  */
 #include "logic/port.h"
 #include "model_polygons.h"
+#include "ac3/layers.h"
+
+int g_layer_quads = !!(LAYER_DEFAULT & LAYER_QUADS);
+u32 g_quad_high;
+static inline s32 model_quad_depth(const u32 *z, u32 shift)
+{
+    /* Projected SZ is unsigned, including when a model uses extra precision. */
+    if (__builtin_expect((z[0] | z[1] | z[2] | z[3]) >= 32768, 0)) {
+        ++g_quad_high;
+        if (!g_layer_quads)
+            return ((s16)z[0] + (s16)z[1] + (s16)z[2] + (s16)z[3]) >> 2 >> shift;
+    }
+    return (s32)((z[0] + z[1] + z[2] + z[3]) >> 2 >> shift);
+}
 
 u32 g_model_lit, g_model_lit_kept;               /* corners lit, and found lit */
 
@@ -73,7 +87,7 @@ static __attribute__((always_inline)) inline void native_list(u32 work, const bo
 
         u32 z[4];
         for (u32 k = 0; k < corners; ++k) z[k] = w->z[v[k]];
-        const s32 depth = quad ? ((s16)z[0] + (s16)z[1] + (s16)z[2] + (s16)z[3]) >> 2 >> shift
+        const s32 depth = quad ? model_quad_depth(z, shift)
                                : (s32)((u32)zsf3 * (z[0] + z[1] + z[2])) >> ((shift + 10) & 31u);
         s32 slot;
         if (path == Stored) {

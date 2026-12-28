@@ -199,6 +199,19 @@ static void on_field(void)
             extern uint32_t g_dl_items[2], g_dl_lost, g_dl_raw, g_dl_pictures, g_dl_peak, g_gr_peak, g_gr_lost;
             rt_log("draw list cumulative pictures %u items records %u tables %u lost %u raw links %u; most in one: items %u records %u, records lost %u\n",
                    g_dl_pictures, g_dl_items[0], g_dl_items[1], g_dl_lost, g_dl_raw, g_dl_peak, g_gr_peak, g_gr_lost);
+            extern u32 g_dl_heads_peak, g_dl_resize, g_tick_peak, g_tick_held, g_tick_lost;
+            extern u32 g_native_lost, g_local_fallback, g_model_peak, g_model_full;
+            rt_log("layers: heads peak %u resizes %u tick runs peak %u held %u lost %u native lost %u local fallback %u model peak %u full lists %u\n",
+                   g_dl_heads_peak, g_dl_resize, g_tick_peak, g_tick_held, g_tick_lost,
+                   g_native_lost, g_local_fallback, g_model_peak, g_model_full);
+            extern u32 g_layer_stops, g_layer_runs, g_layer_deferred, g_layer_copies, g_near_overflow;
+            rt_log("layer order: barriers reached %u advanced runs %u deferred %u copy guards %u excess tiles %u\n",
+                   g_layer_stops, g_layer_runs, g_layer_deferred, g_layer_copies, g_near_overflow);
+            extern u32 g_particle_exact, g_particle_fallback;
+            rt_log("layer particles: projected %u entry fallback %u\n", g_particle_exact, g_particle_fallback);
+            extern u32 g_quad_high, g_stands_cut, g_cut_shared, g_cut_hits, g_cut_tests;
+            rt_log("layer depth: high quads %u clipped ground models %u\n", g_quad_high, g_stands_cut);
+            rt_log("layer clip: corners saved %u reuse hits %u tests %u\n", g_cut_shared, g_cut_hits, g_cut_tests);
             extern u32 g_detail_hits, g_detail_fills, g_detail_tail, g_detail_checks, g_detail_bad;
             rt_log("terrain detail cumulative hits %u fills %u tail %u checks %u bad %u\n",
                    g_detail_hits, g_detail_fills, g_detail_tail, g_detail_checks, g_detail_bad);

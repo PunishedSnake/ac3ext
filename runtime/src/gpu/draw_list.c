@@ -62,6 +62,13 @@ static void draw_world(void)
         const uint32_t off = s_far[k].node - s_dl.ot;
         if (s_far[k].lists && off < 4 * DL_WORLD) dl_use(off >> 2);
     }
+    if (pl && g_layer_intervals) {
+        NearList *nl = near_of(pl->ot);
+        if (nl) {
+            if (g_near_at_once) layer_plan(nl, pl->p, pl->head);
+            for (unsigned i = nl->next; i < nl->n; ++i) dl_use(near_slot(nl->slot[i]) + 1);
+        }
+    }
     for (int w = DL_WORLD / 32 - 1; w >= 0; --w)
         while (s_dl.used[w]) {          /* (read again: a tile that VU1 does not take adds polygons below) */
             const uint32_t bit = 31 - (uint32_t)ac3_clz_nonzero(s_dl.used[w]), e = 32 * (uint32_t)w + bit;
@@ -79,6 +86,7 @@ static void draw_world(void)
 static void dl_draw_table(NativePool *pl, uint32_t t, uint32_t from)
 {
     if (t >= DL_TABLES) { if (s_dl.built) draw_world(); return; }
+    if (t >= s_dl.tables || from >= s_dl.table[t].n) { ++g_dl_lost; return; }
     const uint32_t at = s_dl.table[t].at;
     /* A menu shows a model too (the hangar's aircraft): its table is no
      * world's, but polygons wait beside it all the same. */

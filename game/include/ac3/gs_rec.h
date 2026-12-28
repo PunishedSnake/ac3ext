@@ -22,10 +22,11 @@
 #include <stdint.h>
 
 /* What a polygon's producer says of its corners beyond their whole pixels.
- * Without NOTE_DEPTHS it has the depth of its ordering-table entry. */
+ * Without NOTE_DEPTHS or NOTE_SPRITE_Z it has the depth of its ordering-table entry. */
 enum {
     NOTE_FRACTIONS = 1,         /* frac[]: where in their pixels */
     NOTE_DEPTHS = 2,            /* z[]: their own depths, for the Z buffer and the texture's perspective */
+    NOTE_SPRITE_Z = 8,          /* z[0]: test one projected centre, keep affine UVs */
     NOTE_PERSPECTIVE = 4        /* z[]: for the texture's perspective alone */
 };
 
@@ -238,7 +239,7 @@ void draw_world_open(uint32_t addr);                                  /* the fli
 void display_list_close(void);
 int display_link_records(uint32_t node, uint32_t start);              /* the records from start on */
 int display_link_table(uint32_t node, uint32_t addr);                 /* all of another table */
-void display_tick_noted(void);                                        /* what is linked so far, the tick drew itself */
+int display_tick_noted(void);                                        /* what is linked so far, the tick drew itself */
 /* ... and has again in its second picture: its tables, then; how far below the other buffer this one lies */
 void display_tick_again(const uint32_t from[2], const uint32_t to[2], int lines);
 void gpu_draw_table(uint32_t addr);                                   /* from the entry at addr down */

@@ -24,11 +24,16 @@ static void *test_resize(void *p, size_t n)
 }
 #define WALK_TRACE(...) ((void)0)
 #define ZONE(z) ((void)0)
-static void draw_records(uint32_t start, uint32_t count) { abort(); }
+static int trace;
+static unsigned events[8192], nevent;
+static void draw_records(uint32_t start, uint32_t count)
+{
+    while (count--) events[nevent++] = start++;
+}
 static void submit_shape(const GsRec *r) { abort(); }
 void gsb_z_frame(void) {}
-#include "../../runtime/src/gpu/draw_tables.c"
 #define realloc test_resize
+#include "../../runtime/src/gpu/draw_tables.c"
 #include "../../runtime/src/gpu/gpu_hooks.c"
 #undef realloc
 #include "../../runtime/src/gpu/draw_list.c"
@@ -73,14 +78,194 @@ void gsb_vu_far_near(int near) { nearness = near; }
 void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, int n)
 {
     assert(z && f);
-    for (int i = 0; i < n; ++i) { sets[sent] = set_now; kinds[sent] = nearness; ids[sent++] = tiles[i].nv; }
+    for (int i = 0; i < n; ++i) { if (trace) events[nevent++] = tiles[i].nv; sets[sent] = set_now; kinds[sent] = nearness; ids[sent++] = tiles[i].nv; }
 }
 void gsb_far_mesh(RasterState *r, const FarMeshVert *v, uint32_t n, const uint16_t *s, uint32_t ns, const FarMeshFrame *f) { abort(); }
 void gsb_far_land(RasterState *r, const FarLandStrip *s, uint32_t n, const FarMeshFrame *f) { abort(); }
-void gsb_native_polys(RasterState *r, const NativePoly *p, uint16_t h, uint8_t *d) { abort(); }
+void gsb_native_polys(RasterState *r, const NativePoly *p, uint16_t h, uint8_t *d)
+{
+    assert(trace);
+    for (; h; h = p[h-1].next) {
+        assert(!d[h-1]);
+        events[nevent++] = p[h-1].w[0] & 255;
+        d[h-1] = 1;
+    }
+}
+
+static void table_limits(void)
+{
+    const unsigned a = 0x10000, b = 0x20000, c = 0x30000;
+    display_picture_begin();
+    draw_table_open(a, 2);
+    draw_table_open(b, DL_ENTRIES - 2);
+    gr_add();
+    assert(display_link_records(b, 0));
+    unsigned lost = g_dl_lost;
+    draw_table_open(a, 3);
+    draw_table_open(a, ~0u);
+    draw_table_open(a, 0);
+    assert(g_dl_lost == lost+3 && s_dl.heads == DL_ENTRIES && s_dl.table[0].n == 2);
+    draw_table_open(a, 1);
+    assert(s_dl.heads == DL_ENTRIES-1 && s_dl.table[1].at == 0 && s_dl.live == 1);
+    gpu_draw_table(b);
+    assert(!s_dl.live && nevent == 1 && events[0] == 0);
+
+    display_picture_begin();
+    draw_table_open(a, 39);
+    draw_table_open(c, 1);
+    gr_add();
+    assert(display_link_records(a+38*4, 0) && display_link_table(c, a));
+    draw_table_open(a, 1);
+    gr_add();
+    assert(!dl_node(a+4) && display_link_records(a, 1) && display_link_table(c, a));
+    gpu_draw_table(c);
+    assert(!s_dl.live && nevent == 3 && events[1] == 1 && events[2] == 0);
+    display_picture_begin();
+    draw_table_open(a, 1);
+    gr_add();
+    for (unsigned i=0;i<DL_ITEMS;++i) assert(display_link_records(a,0));
+    lost = g_dl_lost;
+    assert(!display_link_records(a,0) && !display_link_table(a,a));
+    assert(g_dl_lost == lost+2 && s_dl.live == DL_ITEMS);
+    draw_table_open(a, 2);
+    assert(!s_dl.live && !display_link_records(a, 2));
+}
+static void tick_links(void)
+{
+    const uint32_t from[2] = {0x40000,0x50000}, to[2] = {0x60000,0x70000};
+    display_picture_begin();
+    draw_world_open(from[0]);
+    draw_table_open(from[1],3);
+    for (unsigned i=0;i<80;i++) {
+        *gr_add() = (GsRec){.kind=GR_COPY,.transfer={.source=1,.dest=400}};
+        assert(display_link_records(from[i&1]+4,i));
+    }
+    fail_alloc=1;
+    assert(!display_tick_noted() && g_tick_held && s_dl.live==80);
+    fail_alloc=0;
+    assert(display_tick_noted());
+    display_picture_begin();
+    draw_world_open(to[0]);
+    draw_table_open(to[1],3);
+    display_tick_again(from,to,256);
+    assert(s_dl.live==80 && s_gr_pos==80 && g_tick_peak==80 && !g_tick_lost);
+    for (unsigned j=0;j<2;j++) {
+        unsigned head=*dl_node(to[j]+4);
+        for (int i=78+j;i>=0;i-=2) {
+            assert(head && s_dl.item[head-1].a==(unsigned)i && s_dl.item[head-1].count==1);
+            assert(gr_at(i)->transfer.source==(256u<<16|1) && gr_at(i)->transfer.dest==400);
+            head=s_dl.item[head-1].next;
+        }
+        assert(!head);
+    }
+    display_picture_begin();
+    assert(!s_dl.last.recs);
+    nevent=0;
+}
+
+/* A sparse world with a near group on either side of an ordered draw.
+ * Late edits must be visible even for aircraft linked before preparation. */
+static void check_intervals(void)
+{
+    const unsigned a = 0x80000, b = 0x90000;
+    FarVuFrame f = {.nmat=2, .mat_op={0,2}};
+    const uint16_t slots[] = {200,180,140,130};
+    int16_t copied[16] = {251};
+    uint16_t frac[4] = {0}, depth[4] = {100,100,100,100};
+    const GsRec copy = {.kind=GR_COPY, .transfer={.source=1,.dest=512,.size=0x10001}};
+    const GsRec hazards[] = {
+        copy, {.kind=GR_STATE}, {.kind=GR_UPLOAD}, {.kind=GR_FILL},
+        {.kind=GR_POLY,.poly={.op=0x2e,.notes=NOTE_DEPTHS}},
+        {.kind=GR_WORLD_QUAD,.quad={.op=0x2c,.tpage=256}},
+        {.kind=GR_PUFFS}, {.kind=GR_DOTS}, {.kind=GR_LINE}, {.kind=GR_RECT}
+    };
+    trace=1; refuse=-1;
+    for (int kind=0;kind<18;kind++) for (int mode=0;mode<3;mode++) {
+        const int nested=kind==10, native=kind==11 || kind==16, same=kind==12;
+        refuse=kind==17 ? 0 : -1;
+        const int barrier=same ? 200 : 160;
+        FarVuTile t[4]={0};
+        for (int i=0;i<4;i++) { t[i].nv=10+i; t[i].material_mask=1; }
+        if (kind==13) t[2].fade=2;
+        if (kind==14) t[2].local_mats=1;
+        if (kind==15) t[2].material_mask=2;
+        g_layer_intervals=mode!=0; g_near_at_once=mode!=1;
+        threshold=mode==2 && (kind&1) ? 3990 : -1;
+        display_picture_begin();
+        display_begin_world(a-4,0);
+        draw_world_open(a-4);
+        s_hud_lists=3; s_hud_ot[0]=a-4;
+        s_in_hud=s_world_on=0;
+        nevent=sent=0;
+        display_near_vu(a+4093*4,&f,t,slots,4);
+        display_fog_bands(a,copied);
+        const uint32_t node=a+4*barrier;
+        if (nested) {
+            for (int j=0;j<2;j++) {
+                const uint32_t sub=b+256*j;
+                draw_table_open(sub,39);
+                assert(display_link_table(node,sub));
+                *gr_add()=copy;
+                assert(display_link_records(sub,j));
+                const uint32_t word[4]={0x20000020u+j};
+                display_native_local(a,barrier,sub,word,4,frac,depth,0);
+            }
+        } else if (native) {
+            const uint32_t word[4]={kind==16 ? 0x20000021u : 0x22000021u};
+            const uint16_t partial[4]={100,100,0,0};
+            display_native_poly(a,barrier,word,4,frac,kind==16 ? partial : depth,0);
+        } else {
+            *gr_add()=kind<10 ? hazards[kind] : copy;
+            if (kind>=13 && kind<=15) *gr_at(0)=(GsRec){.kind=GR_WORLD_QUAD,.quad={.op=0x2c}};
+            assert(display_link_records(node,0));
+        }
+        draw_world();
+        assert(sent==4 && !s_dl.live && !near_of(a) && !z && set_now==-1 && !nearness);
+        assert(events[0]==10 && nevent==(nested?8:5));
+        if (!mode) {
+            /* The previous frame missed the copy. The old walker outran it. */
+            if (kind==0) assert(events[4]==0);
+            continue;
+        }
+        unsigned j=1;
+        if (!same) {
+            assert(events[j++]==11);
+            assert(sets[1]==(mode==2 && kind!=17 ? 0 : -1));
+        }
+        if (nested) {
+            assert(events[j++]==33 && events[j++]==1 && events[j++]==32 && events[j++]==0);
+        } else assert(events[j++]==(native?33:0));
+        if (same) assert(events[j++]==11);
+        assert(events[j++]==12 && events[j++]==13);
+    }
+    refuse=-1;
+    const GsRec fog = {.kind=GR_COPY,.transfer={.source=384u<<16|320,.dest=256u<<16|320,.size=64u<<16|16}};
+    display_fog_bands(a,copied);
+    int band = bands_of(a);
+    assert(band>=0 && !layer_record_stop(&fog,band,251));
+    assert(layer_record_stop(&fog,band,250) && layer_record_stop(&fog,-1,251));
+    NativePoly tri = {.w={0x20000000},.vz={1,2,3,0}};
+    assert(!layer_chain_stop(&tri,1));
+    tri.w[0] = 0x28000000;
+    assert(layer_chain_stop(&tri,1));
+    assert(g_layer_stops && g_layer_runs && g_layer_deferred && g_layer_copies);
+    assert(layer_fog_copy(320,384,320,256,16,64)==0);
+    assert(layer_fog_copy(240,496,320,304,16,16)==15);
+    assert(layer_fog_copy(320,384,320,257,16,64)<0);
+    for (int i=0;i<4096;i++) {
+        memset(s_barrier,0,sizeof s_barrier);
+        assert(layer_limit(i)==-1);
+        layer_stop(i);
+        assert(layer_limit(i)==i && layer_limit(4095)==i);
+        if (i) assert(layer_limit(i-1)==-1);
+    }
+}
 
 int main(void)
 {
+    g_layer_intervals=0;
+    table_limits();
+    tick_links();
     const uint32_t a = 0x10000, b = 0x20000, top = 4093 * 4;
     FarVuFrame f = {0};
     FarVuTile t[5] = {0};
@@ -255,5 +440,6 @@ int main(void)
     display_near_vu(b+top,&f,t,slots,1);
     display_begin_world(0x40000,1);
     assert(!near_of(b));
+    check_intervals();
     return 0;
 }

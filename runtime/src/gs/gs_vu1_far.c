@@ -342,9 +342,6 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
     if (!nm) return;
     const unsigned live = tail_ids ? (1u << nm) - 1u : vuf_used(tiles, n, nm);
     while (!(live & (1u << (nm - 1)))) --nm;
-    static const uint64_t modes[4] = {
-        GS_SET_ALPHA(0, 1, 2, 1, 0x40), GS_SET_ALPHA(0, 2, 2, 1, 0x80),
-        GS_SET_ALPHA(1, 0, 2, 2, 0x80), GS_SET_ALPHA(0, 2, 2, 1, 0x20) };
     gsb_vu_close();
     s_in_native = 1;
     const int follows = s_vuf_state.epoch == s_state_epoch;
@@ -510,8 +507,8 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
             k->tex0 = tex0[m] & ~(0x3FFFull << 37); k->mip = mip[m]; k->tex1 = tex1[m]; k->pins = pins;
         }
     registers:
-        alpha[m] = semi ? modes[r->semi_mode & 3] : GS_SET_ALPHA(0, 1, 2, 1, 0x80);
-        zbuf[m] = GS_SET_ZBUF(ZBUF_FBP, Z_PSM, semi);
+        alpha[m] = semi ? layer_alpha(r->semi_mode) : GS_SET_ALPHA(0, 1, 2, 1, 0x80);
+        zbuf[m] = GS_SET_ZBUF(ZBUF_FBP, Z_PSM, (layer_zmode(1, semi) != 1));
         prim[m] = GS_SET_PRIM(4, 1, 1, 0, semi, 0, 0, 1, 0);   /* strip, gouraud, ST and Q, context 2 */
     }
     /* GROUND DETAIL on the near ground (gs_detail.c): context 1, and the

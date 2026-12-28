@@ -1,5 +1,48 @@
 # Handoff: taking over AC3ext development
 
+## Renderer layering, 28 December 2026
+
+Base `2195632` includes the local exhaust fix. Preserve its ordering and
+the separately placed heat haze. No change to model, paint, palette, save
+or disc formats. See [the renderer contract](RENDER_CONTRACT.md#shared-resources-and-their-owners).
+
+* R1 and R2 keep a linked table alive across resize and replay early
+  links beyond 32. The extra storage is allocated on demand. A failed
+  allocation holds the optional intermediate picture, preserving the tick.
+* R3 keeps the GS depth plane on clipped polygons and treats projected
+  quad SZ as unsigned. R4 through R6 and R8 protect the finished world
+  list against terrain lookahead, preserve fade and local groups, check
+  fog copies and limit palette moves. R7 tests projected Z on spray
+  sprites without moving their entries. R9 adds comparison checks.
+* Draw properties are transient. Test masked and direct-colour pages and
+  quads with a missing depth against the ordered path. R8 shares two
+  corners per clipped quad. Bit 1 also permits two cached clipped fans
+  for blended draws. The host test compares 4,096 generated strips with
+  the original clipper, including retinting and changed perspective data.
+* The branch default is `layer_rules=7`. Test 0 vs 1 (clip), 0 vs 4
+  (quad), 0 vs 2 (ordered terrain and palette guards), 0 vs 7 together
+  and 7 vs 15 (particles). Mask 0 keeps list safety and instrumentation.
+  Use the original build separately for a true pre-change comparison.
+
+With AC3_GAME and AC3_PCSX2 set and SCRIPT pointing at the new scripted ELF,
+run each pair in a fresh directory. For example
+
+```sh
+python3 tools/tests/harness/render_ab.py "$SCRIPT" "$SCRIPT" layers7 --layers 0 7 --scene start --mission-id 6 --fields 6400,6800,7200 --native 31 31 --mips 0 0 --cache 0 0
+```
+
+The example targets Ghosts of the Past. Add a piloted route through the
+bend. Check terrain against bit 1048576 of native_batch (disable lookahead
+while keeping the new sparse walk) and repeat with levels enabled. Compare
+turn, dive, fire, carrier, smoke, screen reads, cockpit, hangar, replay,
+60 Hz intermediate pictures and both split views. Inspect every difference.
+Record the `layers`, `layer order`, `layer depth`, `layer clip` and `layer particles`
+lines and p50/p95/peak view+draw per route. A path with zero hits has
+no coverage. The counters are cumulative and sampled every 600 fields.
+Inspect the final partial window separately. No image, frame-time or
+real-console improvement has been established by the host tests.
+The canyon and water report below stays open.
+
 ## Audit follow-up, 27 December 2026
 
 [Repair status and device checks](AUDIT_2517e5f.md#repair-status) covers A1–A6,

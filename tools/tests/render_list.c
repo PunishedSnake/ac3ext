@@ -272,17 +272,20 @@ static void limits(void)
     assert(s_dl.tables == 1 && s_dl.table[0].n == 8 && !display_link_records(LOCALS + 32, 0));
     display_list_close();
     assert(!display_link_records(WORLD0 + 4, 0) && display_link_records(LOCALS, 0));
+    const uint32_t rejected = g_dl_lost;
+    assert(rejected == 6);
     /* full: what does not fit is counted, the rest drawn */
     display_picture_begin();
     draw_world_open(WORLD0);
     dr_state(0xE6000000u);
-    for (uint32_t k = 0; k < DL_ITEMS + 10; ++k) assert(display_link_records(WORLD0 + 4 * (1 + k % 4000), 0));
-    assert(g_dl_lost == 10 && s_dl.n == DL_ITEMS);
+    for (uint32_t k = 0; k < DL_ITEMS + 10; ++k)
+        assert(display_link_records(WORLD0 + 4 * (1 + k % 4000), 0) == (k < DL_ITEMS));
+    assert(g_dl_lost == rejected + 10 && s_dl.n == DL_ITEMS);
     for (uint32_t k = 0; k < DL_TABLES + 3; ++k) draw_table_open(LOCALS + 4 * k, 1);
-    assert(g_dl_lost == 13 && s_dl.tables == DL_TABLES);
+    assert(g_dl_lost == rejected + 13 && s_dl.tables == DL_TABLES);
     display_picture_begin();
     for (uint32_t k = 0; k < 20; ++k) draw_table_open(LOCALS + 4096 * k, 1000);
-    assert(s_dl.tables == DL_ENTRIES / 1000 && g_dl_lost == 13 + 20 - DL_ENTRIES / 1000);
+    assert(s_dl.tables == DL_ENTRIES / 1000 && g_dl_lost == rejected + 13 + 20 - DL_ENTRIES / 1000);
     for (uint32_t k = 0; k < GR_N + 5; ++k) dr_poly(0x20000000u);
     assert(gr_pos() == GR_N && g_gr_lost == 5 && gr_at(GR_N + 4) == &s_gr[GR_N]);
     uint32_t at;
