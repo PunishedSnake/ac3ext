@@ -133,8 +133,11 @@ one back; a guest two to three. A step:
 
 Flight paints the stock player pack at load time. The hull, stick, brake and
 rudder parts contribute to a common projection. Glow, secondary poses, normals
-and point streams stay in their original slots. The selector paints the decoded
-hangar mesh before relocation, using its saved palette before the menu fade.
+and point streams stay in their original slots. The story and simulator selectors show the
+stock grey mesh while browsing, even for an unlocked Ace. Confirming decodes
+the resident mesh again, paints it before relocation and fades the Ace palette
+in with the stock panels. Back from weapons restores the unpainted mesh.
+Back from wingmen restores the confirmed livery.
 Only UV, page and CLUT fields are rewritten. Invalid packs fall back to stock.
 Player canopy regions are based on the disc sheets. Fin and nozzle classification
 uses position and normals, so inspect moving surfaces and unusual airframes in flight.

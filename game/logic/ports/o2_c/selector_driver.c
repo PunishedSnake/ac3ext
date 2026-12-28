@@ -56,21 +56,41 @@ void o2x_selector_model_there(void)
     const u32 preview = mem_r32(objects + 8);
     mem_w32(preview, mem_r32(preview) | 0x1C000u);
 }
-/* the chosen aircraft's pictures and model, out of the pack that is there */
-void o2x_selector_model_load(void)
+static u32 selector_pack(void)
 {
     const u32 menu = mem_r32(K_MENU);
-    const u32 group = o2_mission_aircraft_group_index(((u32)(mem_r16s(mem_r32(G_SCENE) + SC_MISSION))), mem_r32(menu + 0xC0));
-    const u32 pack = ld_relocate_dir(mem_r32(mem_r32(menu + 0xF4) + 4 * group));
-    const bool own = o2x_hangar_plane(mem_r32(mem_r32(K_SELECTOR) + 4));            /* (an aircraft of another game: planes.c) */
-    o2_upload_menu_palette(own ? 0 : mem_r32(pack));
-    if (!own) {
-        const u32 to = mem_r32(mem_r32(K_SELECTOR) + 4);
-        const u32 end = ulz_decode(mem_r32(pack + 4), to);
-        const s32 id = o2x_hangar_skin();
-        if (id) skin_shown(id, to, end - to);
-    }
+    const u32 group = o2_mission_aircraft_group_index(mem_r16s(mem_r32(G_SCENE) + SC_MISSION), mem_r32(menu + 0xC0));
+    return ld_relocate_dir(mem_r32(mem_r32(menu + 0xF4) + 4 * group));
+}
+
+/* Decode before painting. The live mesh has already had its pointers relocated. */
+static void selector_decode(u32 pack, s32 id)
+{
+    const u32 to = mem_r32(mem_r32(K_SELECTOR) + 4);
+    const u32 end = ulz_decode(mem_r32(pack + 4), to);
+    skin_shown(id, to, end - to);
     o2x_selector_model_there();
+}
+
+/* Browsing uses the stock mesh. Coming back from wingmen restores a confirmed pick. */
+void o2x_selector_model_load(bool picked)
+{
+    const u32 pack = selector_pack();
+    const bool own = o2x_hangar_plane(mem_r32(mem_r32(K_SELECTOR) + 4));
+    o2_upload_menu_palette(own ? 0 : mem_r32(pack));
+    if (own) {
+        skin_shown(0, 0, 0);
+        o2x_selector_model_there();
+    } else selector_decode(pack, picked ? o2x_hangar_skin() : 0);
+}
+
+/* Confirm or undo without re-uploading the pack or replacing the saved palette. */
+void o2x_selector_pick(bool picked)
+{
+    const s32 id = o2x_hangar_skin();
+    if (!id) return;
+    selector_decode(selector_pack(), picked ? id : 0);
+    if (picked) skin_preview_fade(0);
 }
 
 /* 800F7994 */
@@ -101,7 +121,7 @@ u32 o2_selector_model_stage(u32 request)
     }
     const u32 menu = mem_r32(K_MENU);
     const u32 group = o2_mission_aircraft_group_index(((u32)(mem_r16s(mem_r32(G_SCENE) + SC_MISSION))), mem_r32(menu + 0xC0));
-    o2x_selector_model_load();
+    o2x_selector_model_load(false);
     o2_fade_set(2, 1, 0, 25);
     o2_fade_set(8, 1, 0, 25);
     const u32 selector = mem_r32(K_SELECTOR);

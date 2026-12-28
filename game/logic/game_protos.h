@@ -1502,7 +1502,8 @@ bool o2x_hangar_plane(u32 to);
 bool o2x_hangar_any(u32 id, u32 to, u32 measures);    /* one out of whichever pack has it, or of the other game's */
 u32  o2x_hangar_every(u8 *id, u32 most);        /* all there are, whatever the pilot has */
 u32  o2_story_aircraft(u32 mission, u8 id[7]);  /* those a mission of the story gives him (aircraft_tables.c) */
-void o2x_selector_model_load(void), o2x_selector_model_there(void);      /* selector_driver.c: the chosen aircraft's; after another is in its place */
+void o2x_selector_pick(bool picked);
+void o2x_selector_model_load(bool picked), o2x_selector_model_there(void);      /* selector_driver.c: the chosen aircraft's; after another is in its place */
 void o2x_selector_card(u32 card, s32 beside, s32 slide, s32 y, bool dimmed), o2x_selector_ratings(u32 card, s32 slide);                                  /* selector_cards.c */
 void o2x_model_begin(void), o2x_model_there(u32 id), o2x_model_box(void);
 void o2x_measures_text(const s32 numbers[5]);           /* the box DATA: length, width, height, weight, top speed (selector_chart.c) */

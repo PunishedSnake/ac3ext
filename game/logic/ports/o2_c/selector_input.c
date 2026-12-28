@@ -60,6 +60,7 @@ u32 o2_selector_choose(void)
             if (confirm) for (size_t _i1 = 0; _i1 < 4; ++_i1) { const u32 fade = ((const u32[]){5u, 6u, 3u, 8u})[_i1]; o2_fade_set(fade, 3, -1, -1); }
         }
         if (confirm) {
+            o2x_selector_pick(true);
             sound_play(91); sound_play(60);
             mem_w16(mem_r32(kSelector) + 2, 1); mem_w16(mem_r32(kSelector), 2);
         }

@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/screen_draw.h"
+#include "logic/skins.h"
 
 #define K_MENU (0x80112DC4u)
 #define K_SELECTION (0x80112E30u)
@@ -126,6 +127,7 @@ u32 o2_selector_model_tick(void)
 /* 800F7C24 */
 u32 o2_selector_palette_draw(u32 weight)
 {
+    skin_preview_fade(weight);
     const u32 menu = mem_r32(K_MENU), at = dr_pt_at(menu + 0xD8), wide = mem_r16(menu + 0xDC);
     const s32 rows = mem_r16s(menu + 0xDE);
     for (s32 row = 0; row < rows; ++row) {

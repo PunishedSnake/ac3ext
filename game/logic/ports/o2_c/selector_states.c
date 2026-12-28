@@ -103,6 +103,7 @@ u32 o2_selector_exit(void)
         }
         selector = mem_r32(K_SELECTOR);
         if (mem_r16s(selector + 2) == 2) {
+            o2x_selector_pick(false);
             {
                 for (size_t _i2 = 0; _i2 < 3; ++_i2) { const u32 fade = ((const u32[]){3u, 5u, 6u})[_i2]; o2_fade_set(fade, 1, 0, 25); }
                 o2_fade_set(8, 1, 0, 25);

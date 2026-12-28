@@ -721,6 +721,7 @@ def test_render_hosts():
                            ('jpeg', ['-Iruntime/src', '-lm']), ('map_file', ['game/logic/map_file.c']),
                            ('libraries', ['game/logic/planes.c','game/logic/own_mission.c','-lm']),
                            ('guest_paint', ['game/logic/aces.c', '-lm']),
+                           ('skin_preview', ['game/logic/skins.c', 'game/logic/ports/o2_c/selector_driver.c', 'game/core/mem.c', '-lm']),
                            ('sortie', ['game/logic/flares.c', '-lm']),
                            ('game_options', ['game/logic/settings.c', 'game/core/mem.c', '-lm']), ('paint', ['game/logic/paint.c', '-lm'])):
             exe = os.path.join(tmp, name)

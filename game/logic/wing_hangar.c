@@ -225,7 +225,7 @@ static void window(void)
     bool there;
     if (s_page.want) there = o2x_hangar_any(s_page.want, mem_r32(selector() + 4), to);
     else {
-        o2x_selector_model_load();
+        o2x_selector_model_load(true);
         for (u32 k = 0; k < MEASURES; ++k) mem_w8(to + k, s_page.measures[k]);
         there = true;
     }

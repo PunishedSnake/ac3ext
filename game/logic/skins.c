@@ -120,7 +120,37 @@ static bool own_skin(s32 id, u32 to, u32 bytes, bool flight)
     return true;
 }
 
-bool skin_shown(s32 id, u32 to, u32 bytes) { return own_skin(id, to, bytes, false); }
+/* Stock panels fade through VRAM. Ace panels use a separate unit page whose
+ * CLUT is looked up by colour. Keep its final colours for the reverse fade. */
+static bool s_painted;
+static u16 s_target[PAINTED_PALETTES][16];
+
+void skin_shown(s32 id, u32 to, u32 bytes)
+{
+    s_painted = id && own_skin(id, to, bytes, false);
+    if (s_painted) memcpy(s_target, &g_unit_pages.colours[colours_of(NEMO)], sizeof s_target);
+}
+
+void skin_preview_fade(u32 weight)
+{
+    if (!s_painted) return;
+    u16 (*const out)[16] = &g_unit_pages.colours[colours_of(NEMO)];
+    if (weight >= 25) {
+        memcpy(out, s_target, sizeof s_target);
+        return;
+    }
+    /* o2_upload_menu_palette fills the stock preview with 0xCE73 (19,19,19).
+     * Preserve transparent texels and the opacity bit throughout the fade. */
+    for (u32 row = 0; row < PAINTED_PALETTES; ++row) for (u32 i = 0; i < 16; ++i) {
+        const u16 colour = s_target[row][i];
+        u32 mixed = colour & 0x8000u;
+        if (colour) for (u32 shift = 0; shift < 15; shift += 5) {
+            const s32 last = (colour >> shift) & 31;
+            mixed |= (u32)(19 + (last - 19) * (s32)weight / 25) << shift;
+        }
+        out[row][i] = (u16)mixed;
+    }
+}
 
 /* the chart: power, attack, stability, mobility, armour; and what stands for the first and the last beside it */
 void skin_measures(s32 id, u8 *m)
