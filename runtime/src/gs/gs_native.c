@@ -38,6 +38,7 @@ static inline uint32_t native_key(const NativePoly *np)
 static void native_draw_list(RasterState *rs, const NativePoly *pool, const NativePoly **list, int count, uint8_t *done);
 
 int g_native_palette_pairs = 1;
+int g_layer_palette_guard = !!(LAYER_DEFAULT & LAYER_INTERVALS);
 int g_native_vu_models = 1;
 int g_native_strips = 1;
 int g_vu_images = 1;   /* cached images through the VU1 model path too (0: on the EE, as before) */
@@ -70,7 +71,7 @@ static void native_pair_palettes(const NativePoly **list, int count)
     for (int i = 0; i + 3 < count; ++i) {
         const NativePoly *a = list[i];
         const unsigned op = a->w[0] >> 24, page = (op & 16) ? 5 : 4;
-        if ((op & 0xe6) != 0x24 ||
+        if ((op & 0xe6) != 0x24 || (g_layer_palette_guard && layer_ordered(op, a->w[page] >> 16)) ||
             !((a->w[2] ^ list[i+1]->w[2]) >> 16)) continue;
         /* A B [C D] A E -> A A B [C D] E. Leave both boundaries
          * fixed. Never move a polygon past an overlapping neighbour. */
@@ -100,18 +101,19 @@ void gsb_native_polys(RasterState *rs, const NativePoly *pool, uint16_t head, ui
     DBG_TRACE("native polys (an entry)");
     ZONE(Z_G_NATIVE);
     /* Preserve boundaries between ordering-table entries. */
+    const int pair = s_world_z && (!g_layer_palette_guard || (!rs->mask_set && !rs->mask_check));
     static const NativePoly *list[512];
     int count = 0;
     for (uint16_t i = head; i; i = pool[i - 1].next) {
         if (done[i - 1]) continue;
         if (count == 512) {
-            if (s_world_z) native_pair_palettes(list, count);
+            if (pair) native_pair_palettes(list, count);
             native_draw_list(rs, pool, list, count, done);
             count = 0;
         }
         list[count++] = &pool[i - 1];
     }
-    if (count >= 4 && s_world_z) native_pair_palettes(list, count);
+    if (count >= 4 && pair) native_pair_palettes(list, count);
     native_draw_list(rs, pool, list, count, done);
 }
 

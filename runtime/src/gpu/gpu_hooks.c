@@ -10,6 +10,7 @@
  * Compiled as part of gpu.c (shares its private state); not built on its own.
  */
 #include "ac3/bit_scan.h"
+#include "ac3/layers.h"
 #ifdef AC3_NATIVE_PS2
 #include "platform/ps2/hardware_stats.h"
 #endif
@@ -158,12 +159,14 @@ int display_far_mesh_vu_ok(void)
  * as the game files polygons, per palette band: far_terrain.c): the tiles waiting at that entry and beyond
  * go to VU1 in one call, before anything else there (s_near). */
 #define NEAR_MAX 1024
+uint32_t g_near_overflow;
+int g_layer_intervals = !!(LAYER_DEFAULT & LAYER_INTERVALS);
 typedef struct {
     uint32_t base;                      /* the world table (its entry 0) */
     const FarVuFrame *frame;
     FarVuTile tiles[NEAR_MAX];          /* far to near */
     uint16_t slot[NEAR_MAX];
-    uint32_t n, next;
+    uint32_t n, next, glass;
     int lists;
 } NearList;
 static void register_ground(uint32_t base);
@@ -180,9 +183,12 @@ void display_near_vu(uint32_t ot_entry, const FarVuFrame *frame, const FarVuTile
     NearList *nl = &s_nears[k];
     nl->base = base;
     nl->frame = frame; nl->n = 0; nl->next = 0; nl->lists = n ? 3 : 0;
-    if (n > NEAR_MAX) n = NEAR_MAX;
+    if (n > NEAR_MAX) { g_near_overflow += n - NEAR_MAX; n = NEAR_MAX; }
     if (!n) return;
     register_ground(base);
+    nl->glass = 0;
+    for (uint32_t m = 0; m < frame->nmat && m < FAR_VU_MATS; ++m)
+        if (frame->mat_op[m] & 2) nl->glass |= 1u << m;
     /* Already ordered lists (including a single palette) need no scatter. */
     uint32_t prefix = 1;
     /* In an entry: the first view's tiles by table (far_vu.h), then the
@@ -225,7 +231,7 @@ void display_near_vu(uint32_t ot_entry, const FarVuFrame *frame, const FarVuTile
     nl->n = n;
 }
 
-/* ---- the whole near ground at once ----
+/* ---- the whole near ground at once (legacy path, near_all) ----
  * Its tiles waited for their band's palettes: a call to VU1 a band and table,
  * each between other drawing, all of the drawing state set up again and the
  * EE's code cache started over. The palettes of every band are known before
@@ -265,10 +271,19 @@ static int near_eligible(const NearList *nl, const FarVuTile *t)
 {
     if (t->local_mats) return 0;
     if (t->table) return 1;                       /* (a map's table has no half transparent material: far_terrain.c) */
-    uint32_t glass = 0;
-    for (uint32_t m = 0; m < nl->frame->nmat; ++m) if (nl->frame->mat_op[m] & 2) glass |= 1u << m;
+    const uint32_t glass = nl->glass;
     return !(t->material_mask & glass) && (t->material_mask || !glass);
 }
+static int near_set(int k, int slot)
+{
+    /* the set last copied by then: the lowest entry above its own (at one entry the first band's comes last) */
+    int set = -1;
+    for (int i = 15; i >= 0; --i) if (s_bands[k].slot[i] > slot && (set < 0 || s_bands[k].slot[i] <= s_bands[k].slot[set])) set = i;
+    return set;
+}
+#include "layers.c"
+
+/* Legacy comparison only. */
 static int near_all(NearList *nl)
 {
     int gsb_fog_use(int set, const uint32_t *lights, int n), gsb_copy_threshold(void);
@@ -282,9 +297,7 @@ static int near_all(NearList *nl)
     gsb_fog_keep();
     while (at < nl->n) {
         const int slot = (int)near_slot(nl->slot[at]);
-        /* the set last copied by then: the lowest entry above its own (at one entry the first band's comes last) */
-        int set = -1;
-        for (int i = 15; i >= 0; --i) if (s_bands[k].slot[i] > slot && (set < 0 || s_bands[k].slot[i] <= s_bands[k].slot[set])) set = i;
+        const int set = near_set(k, slot);
         uint32_t end = at;
         while (end < nl->n && (int)near_slot(nl->slot[end]) == slot) ++end;
         if (slot <= stop || set < 0 || bad || !gsb_fog_use(set, s_bands[k].light[set], s_bands[k].n[set])) {
@@ -316,18 +329,24 @@ static void near_flush(NearList *nl, int slot)
     if (nl->next >= nl->n || (int)near_slot(nl->slot[nl->next]) < slot) return;
     int gsb_vu_far_ready(void);
     if (!gsb_vu_far_ready()) return;
-    if (!nl->next && g_near_at_once && near_all(nl) && (!nl->n || (int)near_slot(nl->slot[0]) < slot)) return;
+    if (!g_layer_intervals && !nl->next && g_near_at_once && near_all(nl) && (!nl->n || (int)near_slot(nl->slot[0]) < slot)) return;
     const uint32_t first = nl->next;
     while (nl->next < nl->n && (int)near_slot(nl->slot[nl->next]) >= slot) nl->next++;
     if (nl->next > first) {
         void gsb_vu_far_near(int near);
         for (uint32_t at = first; at < nl->next; ) {
             const uint32_t plain = nl->slot[at] & NEAR_PLAIN, from = at;
-            while (at < nl->next && (nl->slot[at] & NEAR_PLAIN) == plain) ++at;
+            while (at < nl->next && (nl->slot[at] & NEAR_PLAIN) == plain &&
+                   (!g_layer_intervals || (nl->slot[at] == nl->slot[from] &&
+                    !!nl->tiles[at].fade == !!nl->tiles[from].fade))) ++at;
             gsb_vu_far_near(plain ? 2 : 1);   /* (1, the near ground: GROUND DETAIL, gs_detail.c) */
             gsb_vu_far(&s_rs, nl->frame, &nl->tiles[from], (int)(at - from));
         }
         gsb_vu_far_near(0);
+    }
+    if (g_layer_intervals && g_near_at_once) {
+        g_near_once_left += nl->next - first;
+        near_interval(nl, slot);
     }
 }
 static inline NearList *near_of(uint32_t base)
@@ -610,6 +629,7 @@ static void forget_world(uint32_t ot)
     const uint32_t base = (ot + 4) & 0xFFFFFFu;
     for (int k = 0; k < 2; ++k) {
         if (s_nears[k].base == base) s_nears[k].lists = 0;
+        if (s_bands[k].base == base) s_bands[k].ready = s_bands[k].begun = 0;
         if (s_sun[k].key == ot) s_sun[k].on = 0;
         NativePool *pl = &s_np[k];
         if (pl->ot == base) {

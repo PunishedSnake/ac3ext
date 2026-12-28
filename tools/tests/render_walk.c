@@ -24,6 +24,7 @@ static void *test_resize(void *p, size_t n)
 }
 #define WALK_TRACE(...) ((void)0)
 #define ZONE(z) ((void)0)
+static int trace;
 static unsigned events[8192], nevent;
 static void draw_records(uint32_t start, uint32_t count)
 {
@@ -77,11 +78,19 @@ void gsb_vu_far_near(int near) { nearness = near; }
 void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, int n)
 {
     assert(z && f);
-    for (int i = 0; i < n; ++i) { sets[sent] = set_now; kinds[sent] = nearness; ids[sent++] = tiles[i].nv; }
+    for (int i = 0; i < n; ++i) { if (trace) events[nevent++] = tiles[i].nv; sets[sent] = set_now; kinds[sent] = nearness; ids[sent++] = tiles[i].nv; }
 }
 void gsb_far_mesh(RasterState *r, const FarMeshVert *v, uint32_t n, const uint16_t *s, uint32_t ns, const FarMeshFrame *f) { abort(); }
 void gsb_far_land(RasterState *r, const FarLandStrip *s, uint32_t n, const FarMeshFrame *f) { abort(); }
-void gsb_native_polys(RasterState *r, const NativePoly *p, uint16_t h, uint8_t *d) { abort(); }
+void gsb_native_polys(RasterState *r, const NativePoly *p, uint16_t h, uint8_t *d)
+{
+    assert(trace);
+    for (; h; h = p[h-1].next) {
+        assert(!d[h-1]);
+        events[nevent++] = p[h-1].w[0] & 255;
+        d[h-1] = 1;
+    }
+}
 
 static void table_limits(void)
 {
@@ -154,8 +163,95 @@ static void tick_links(void)
     nevent=0;
 }
 
+/* A sparse world with a near group on either side of an ordered draw.
+ * Late edits must be visible even for aircraft linked before preparation. */
+static void check_intervals(void)
+{
+    const unsigned a = 0x80000, b = 0x90000;
+    FarVuFrame f = {.nmat=2, .mat_op={0,2}};
+    const uint16_t slots[] = {200,180,140,130};
+    int16_t copied[16] = {251};
+    uint16_t frac[4] = {0}, depth[4] = {100,100,100,100};
+    const GsRec copy = {.kind=GR_COPY, .transfer={.source=1,.dest=512,.size=0x10001}};
+    const GsRec hazards[] = {
+        copy, {.kind=GR_STATE}, {.kind=GR_UPLOAD}, {.kind=GR_FILL},
+        {.kind=GR_POLY,.poly={.op=0x2e,.notes=NOTE_DEPTHS}},
+        {.kind=GR_WORLD_QUAD,.quad={.op=0x2c,.tpage=256}},
+        {.kind=GR_PUFFS}, {.kind=GR_DOTS}, {.kind=GR_LINE}, {.kind=GR_RECT}
+    };
+    trace=1; refuse=-1;
+    for (int kind=0;kind<16;kind++) for (int mode=0;mode<3;mode++) {
+        const int nested=kind==10, native=kind==11, same=kind==12;
+        const int barrier=same ? 200 : 160;
+        FarVuTile t[4]={0};
+        for (int i=0;i<4;i++) { t[i].nv=10+i; t[i].material_mask=1; }
+        if (kind==13) t[2].fade=2;
+        if (kind==14) t[2].local_mats=1;
+        if (kind==15) t[2].material_mask=2;
+        g_layer_intervals=mode!=0; g_near_at_once=mode!=1;
+        threshold=mode==2 && (kind&1) ? 3990 : -1;
+        display_picture_begin();
+        display_begin_world(a-4,0);
+        draw_world_open(a-4);
+        s_hud_lists=3; s_hud_ot[0]=a-4;
+        s_in_hud=s_world_on=0;
+        nevent=sent=0;
+        display_near_vu(a+4093*4,&f,t,slots,4);
+        display_fog_bands(a,copied);
+        const uint32_t node=a+4*barrier;
+        if (nested) {
+            for (int j=0;j<2;j++) {
+                const uint32_t sub=b+256*j;
+                draw_table_open(sub,39);
+                assert(display_link_table(node,sub));
+                *gr_add()=copy;
+                assert(display_link_records(sub,j));
+                const uint32_t word[4]={0x20000020u+j};
+                display_native_local(a,barrier,sub,word,4,frac,depth,0);
+            }
+        } else if (native) {
+            const uint32_t word[4]={0x22000021u};
+            display_native_poly(a,barrier,word,4,frac,depth,0);
+        } else {
+            *gr_add()=kind<10 ? hazards[kind] : copy;
+            if (kind>=13) *gr_at(0)=(GsRec){.kind=GR_WORLD_QUAD,.quad={.op=0x2c}};
+            assert(display_link_records(node,0));
+        }
+        draw_world();
+        assert(sent==4 && !s_dl.live && !near_of(a) && !z && set_now==-1 && !nearness);
+        assert(events[0]==10 && nevent==(nested?8:5));
+        if (!mode) {
+            /* The previous frame missed the copy. The old walker outran it. */
+            if (kind==0) assert(events[4]==0);
+            continue;
+        }
+        unsigned j=1;
+        if (!same) {
+            assert(events[j++]==11);
+            assert(sets[1]==(mode==2 ? 0 : -1));
+        }
+        if (nested) {
+            assert(events[j++]==33 && events[j++]==1 && events[j++]==32 && events[j++]==0);
+        } else assert(events[j++]==(native?33:0));
+        if (same) assert(events[j++]==11);
+        assert(events[j++]==12 && events[j++]==13);
+    }
+    assert(g_layer_stops && g_layer_runs && g_layer_deferred && g_layer_copies);
+    assert(layer_fog_copy(320,384,320,256,16,64)==0);
+    assert(layer_fog_copy(240,496,320,304,16,16)==15);
+    assert(layer_fog_copy(320,384,320,257,16,64)<0);
+    for (int i=0;i<4096;i++) {
+        memset(s_barrier,0,sizeof s_barrier);
+        assert(layer_limit(i)==-1);
+        layer_stop(i);
+        assert(layer_limit(i)==i && layer_limit(4095)==i);
+        if (i) assert(layer_limit(i-1)==-1);
+    }
+}
+
 int main(void)
 {
+    g_layer_intervals=0;
     table_limits();
     tick_links();
     const uint32_t a = 0x10000, b = 0x20000, top = 4093 * 4;
@@ -332,5 +428,6 @@ int main(void)
     display_near_vu(b+top,&f,t,slots,1);
     display_begin_world(0x40000,1);
     assert(!near_of(b));
+    check_intervals();
     return 0;
 }

@@ -62,6 +62,13 @@ static void draw_world(void)
         const uint32_t off = s_far[k].node - s_dl.ot;
         if (s_far[k].lists && off < 4 * DL_WORLD) dl_use(off >> 2);
     }
+    if (pl && g_layer_intervals) {
+        NearList *nl = near_of(pl->ot);
+        if (nl) {
+            if (g_near_at_once) layer_plan(nl, pl->p, pl->head);
+            for (unsigned i = nl->next; i < nl->n; ++i) dl_use(near_slot(nl->slot[i]) + 1);
+        }
+    }
     for (int w = DL_WORLD / 32 - 1; w >= 0; --w)
         while (s_dl.used[w]) {          /* (read again: a tile that VU1 does not take adds polygons below) */
             const uint32_t bit = 31 - (uint32_t)ac3_clz_nonzero(s_dl.used[w]), e = 32 * (uint32_t)w + bit;

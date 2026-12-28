@@ -74,10 +74,19 @@ move a polygon across at most three disjoint neighbours inside one entry,
 both ends fixed (`g_native_palette_pairs`). The tiles VU1 takes are drawn by
 material table within their entry (native_batch 4096, below), and within a
 table the fading ones first, the farthest level of the fade first
-(`far_vu_order`; 4194304: a level of all tables at a time). The near ground
-of all fog bands goes in one list when its first tile is due, but for tiles
-with a half transparent material and what lies nearer than a copy of the
-screen (`near_all`, gpu_hooks.c; 1048576).
+(`far_vu_order`; 4194304: a level of all tables at a time). With layer bit 2, the sparse walker visits each near slot.
+The tile cursor can advance only across a contiguous run of opaque slots.
+Fading, local and blended tiles keep their slots. A fading run ends before
+a solid run even in the same slot. A linked table is an ordered unit.
+State changes, transfers, screen samples and depthless or blended draws
+stop lookahead before their consumers. The barrier map is 512 bytes,
+built after late edits for each world. No previous-camera threshold.
+Self-copies and registered, reconstructible fog copies are exceptions.
+A missing fog set leaves the cursor for the ordinary walk. Direct-colour
+pages and masked draws cannot take part in palette moves.
+Without bit 2, near_all uses the previous copy threshold. Native batch
+bit 1048576 disables lookahead in both cases. See render_walk for the
+same sparse list with both paths and the unbatched reference.
 
 Aircraft draw their additive engine flames in local entry zero, after the
 hull polygons in that same entry (`engine_flames.c`, `dl_draw_table`).
@@ -450,7 +459,7 @@ retired bit 8. In particular, 28 omits both mip lanes and topology.
 | 65536 | a packet waits for the one before it and for the blank | packets queue | gs_core.c, gs_display.c |
 | 131072 | (free: sound uploads waited for, gone with the sound module of our own) | | |
 | 262144 | the fog's palettes copied for every band | noted | gs_fogpal.c |
-| 1048576 | the near ground band by band | all at once | gpu_hooks.c |
+| 1048576 | the near ground band by band | by safe interval (legacy all at once with layer bit 2 clear) | gpu_hooks.c |
 | 4194304 | VU1's tiles a fade level at a time, then by table | by table | far_vu.h |
 | 8388608 | packets through the data cache | whichever of the two is faster | gs_core.c |
 

@@ -44,6 +44,7 @@ def build(out, other=()):
     hooks = (ROOT / "runtime/src/gpu/gpu_hooks.c").read_text()
     start = hooks.index("/* The game's own tiles that VU1 takes whole")
     near = hooks[start:hooks.index("static inline NearList *near_of", start)]
+    near = near.replace('#include "layers.c"', '#include "gpu/layers.c"')
     (shim / "near_region.c").write_text(near.replace("static void register_ground(uint32_t base);",
                                                      "static int s_hooks; static void register_ground(uint32_t base) { }"))
     common = ["gcc", "-std=gnu11", "-O2", "-g", "-w", "-fno-pie", "-fno-strict-aliasing", "-DAC3_NATIVE_PS2", "-I" + str(ROOT)]
