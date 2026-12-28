@@ -22,10 +22,11 @@
 #include <stdint.h>
 
 /* What a polygon's producer says of its corners beyond their whole pixels.
- * Without NOTE_DEPTHS it has the depth of its ordering-table entry. */
+ * Without NOTE_DEPTHS or NOTE_SPRITE_Z it has the depth of its ordering-table entry. */
 enum {
     NOTE_FRACTIONS = 1,         /* frac[]: where in their pixels */
     NOTE_DEPTHS = 2,            /* z[]: their own depths, for the Z buffer and the texture's perspective */
+    NOTE_SPRITE_Z = 8,          /* z[0]: test one projected centre, keep affine UVs */
     NOTE_PERSPECTIVE = 4        /* z[]: for the texture's perspective alone */
 };
 

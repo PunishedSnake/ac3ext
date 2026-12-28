@@ -99,7 +99,13 @@ Nothing else reorders.
 independent rules. Bit 1 clips the final GS depth plane, including the
 standing-object correction, while texture Q stays separate. Bit 4 averages
 unsigned projected SZ for model quads, before applying model scale. Zero
-restores the original depth calculations. Neither changes simulation depth.
+restores the original depth calculations. Bit 8 opts the four spray sprite
+families into a single projected depth (adjusted for doubled close coordinates)
+instead of the entry estimate. They keep the same affine UVs, draw order,
+colour, blend mode and no-write Z test. This excludes the HUD and screen
+textures. A missing centre falls back to the slot. Keep bit 8 off until
+smoke, explosions, spray and pulses have been reviewed in motion. No
+simulation depth or image format changes.
 
 **Depth.** One rule from the game's Z to GS Z for everything in the world,
 `min(Z_A + Z_B / SZ, Z_C / SZ)` (`gs_depth.h`, `zval_sz`): the EE's polygons

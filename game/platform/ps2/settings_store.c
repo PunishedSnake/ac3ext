@@ -100,6 +100,8 @@ void platform_settings_apply(void)
     const int layers = g_setting[SET_LAYER_RULES];
     extern int g_layer_clip, g_layer_quads, g_layer_intervals, g_layer_palette_guard;
     g_layer_intervals = g_layer_palette_guard = !!(layers & LAYER_INTERVALS);
+    extern int g_layer_particles;
+    g_layer_particles = !!(layers & LAYER_PARTICLES);
     g_layer_clip = !!(layers & LAYER_CLIP);
     g_layer_quads = !!(layers & LAYER_QUADS);
     rt_log("settings: layer_rules %d\n", layers);

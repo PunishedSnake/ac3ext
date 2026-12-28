@@ -207,6 +207,8 @@ static void on_field(void)
             extern u32 g_layer_stops, g_layer_runs, g_layer_deferred, g_layer_copies, g_near_overflow;
             rt_log("layer order: barriers reached %u advanced runs %u deferred %u copy guards %u excess tiles %u\n",
                    g_layer_stops, g_layer_runs, g_layer_deferred, g_layer_copies, g_near_overflow);
+            extern u32 g_particle_exact, g_particle_fallback;
+            rt_log("layer particles: projected %u entry fallback %u\n", g_particle_exact, g_particle_fallback);
             extern u32 g_quad_high, g_stands_cut;
             rt_log("layer depth: high quads %u clipped ground models %u\n", g_quad_high, g_stands_cut);
             extern u32 g_detail_hits, g_detail_fills, g_detail_tail, g_detail_checks, g_detail_bad;

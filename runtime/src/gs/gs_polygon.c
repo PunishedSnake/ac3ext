@@ -76,6 +76,10 @@ void gsb_poly(RasterState *rs, const GsPoly *pr)
     int zmode = layer_zmode(s_world_z && depths, p.semi);
     int zentry = 0;                        /* no depths: its entry's (entry_zval) */
     if (!zmode && (zmode = entry_zmode()) != 0) zentry = 1;
+    /* The entry gate excludes the HUD and framebuffer effects. Sprite
+     * depth changes only Z, never perspective, texture selection or order. */
+    const uint32_t flat_z = !zentry ? 0 :
+        (pr->notes & NOTE_SPRITE_Z) && p.semi && pr->z[0] ? zval_sz((float)pr->z[0]) : entry_zval();
     z_apply(zmode);
     int persp = tex && sloped;             /* perspective-correct */
     for (int i = 0; persp && i < n; i++) persp = pr->z[i] > 0;
@@ -142,7 +146,7 @@ void gsb_poly(RasterState *rs, const GsPoly *pr)
                     const int cu = (int)(c[i].u * 16), cv = (int)(c[i].v * 16);
                     ad(GS_REG_UV, s_fb_t >= 0 ? GS_SET_UV(fb_u(cu), fb_v(cv)) : GS_SET_UV(cu, cv));
                 }
-                const uint32_t zv = zentry ? entry_zval() : zmode && c[i].depth > 0 ? cut_z_out(c[i].depth, pr->zs, g_layer_clip) : 0;
+                const uint32_t zv = zentry ? flat_z : zmode && c[i].depth > 0 ? cut_z_out(c[i].depth, pr->zs, g_layer_clip) : 0;
                 ad(GS_REG_XYZ2, GS_SET_XYZ((int)c[i].at[0], (int)c[i].at[1], zv));
             }
         }
@@ -169,7 +173,7 @@ void gsb_poly(RasterState *rs, const GsPoly *pr)
             else if (tex) AD_PUT(q, GS_REG_UV, GS_SET_UV((base_u + vu[i]) << 4, (base_v + vv[i]) << 4));
         }
         const int x16 = txx(sqx(((vx[i] + 1024) << 4) + fx[i])), y16 = txy(sqy(((vy[i] + 1024) << 4) + fy[i]));
-        const uint32_t zv = zentry ? entry_zval() : zmode ? zval_model(pr->z[i], pr->zs) : 0;
+        const uint32_t zv = zentry ? flat_z : zmode ? zval_model(pr->z[i], pr->zs) : 0;
         AD_PUT(q, GS_REG_XYZ2, GS_SET_XYZ(x16, y16, zv));
     }
 }
