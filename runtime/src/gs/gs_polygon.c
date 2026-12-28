@@ -124,19 +124,21 @@ void gsb_poly(RasterState *rs, const GsPoly *pr)
         const float to_u = rep ? 1.0f / (float)(1 << ru.tw_log) : 1.0f / 256.0f, to_v = rep ? 1.0f / (float)(1 << ru.th_log) : 1.0f / 256.0f;
         const uint64_t fan = prim_bits(5, &p);
         if (depths && (pr->zs & ZS_STANDS)) ++g_stands_cut;
+        /* Strip 012,123 shares two fully transformed corners. */
+        CutCorner projected[4];
+        if (quad) g_cut_shared += 2;
+        for (int i = 0; i < n; ++i) {
+            uint32_t r = (g ? col[i] : col[0]) & 0xFF, gg = ((g ? col[i] : col[0]) >> 8) & 0xFF, b = ((g ? col[i] : col[0]) >> 16) & 0xFF;
+            if (p.raw) r = gg = b = 0x80;
+            dp_tint(&r, &gg, &b, DP_GPU, tex);
+            const float one = persp ? 1.0f / (float)pr->z[i] : 1.0f;
+            projected[i] = (CutCorner){ { (float)txx_far(sqx(((vx[i] + 1024) << 4) + fx[i])), (float)txy_far(sqy(((vy[i] + 1024) << 4) + fy[i])) },
+                                { (float)r, (float)gg, (float)b }, tex ? (float)vu[i] * one : 0, tex ? (float)vv[i] * one : 0, one,
+                                zmode && !zentry && pr->z[i] ? cut_z_in(pr->z[i], pr->zs, g_layer_clip) : 0 };
+        }
         for (int t = 0; t < n - 2; ++t) {
             CutCorner c[CUT_CORNERS];
-            for (int k = 0; k < 3; ++k) {
-                const int i = t + k;
-                uint32_t r = (g ? col[i] : col[0]) & 0xFF, gg = ((g ? col[i] : col[0]) >> 8) & 0xFF, b = ((g ? col[i] : col[0]) >> 16) & 0xFF;
-                if (p.raw) r = gg = b = 0x80;
-                dp_tint(&r, &gg, &b, DP_GPU, tex);
-                const float one = persp ? 1.0f / (float)pr->z[i] : 1.0f;
-                c[k] = (CutCorner){ { (float)txx_far(sqx(((vx[i] + 1024) << 4) + fx[i])), (float)txy_far(sqy(((vy[i] + 1024) << 4) + fy[i])) },
-                                    { (float)r, (float)gg, (float)b }, tex ? (float)vu[i] * one : 0, tex ? (float)vv[i] * one : 0, one,
-                                    zmode && !zentry && pr->z[i] ? cut_z_in(pr->z[i], pr->zs, g_layer_clip) : 0 };
-            }
-            const int left = triangle_cut(c);
+            const int left = effect_cut(c, projected + t, t, !g || p.raw, g_layer_clip && p.semi);
             if (left < 3) continue;
             ad(GS_REG_PRIM, persp ? fan & ~(1ull << 8) : fan);
             for (int i = 0; i < left; ++i) {

@@ -95,6 +95,23 @@ later could erase a closer flame. Heat haze keeps its rim-relative slot so
 its screen copy sees the intended background. See `tools/tests/render_exhaust.c`.
 Nothing else reorders.
 
+**Draw properties.** Compute the material from the live opcode, page and
+dependencies in `ac3/layers.h`. Direct and VU terrain draws use the same
+four GS blend factors. A cutout can batch if it has physical depth.
+A changing palette, target read, mask operation, blend, local ordering
+constraint or fade stops lookahead. Solid terrain retains its Z write
+even at the fading boundary. Full and quarter addition keep their position
+relative to smoke, exhaust and screen copies. Sky, HUD and transitions
+without world depth stay ordered. Never classify by scanning image pixels.
+
+**Clipped layers.** Project the four strip corners once. Bit 1 allows a
+blended triangle to reuse the last fan at the same strip position on a
+byte match of all clip inputs. Only a constant tint is factored out and
+restored after the cut. Bind, GS state, texture scale, entry depth and
+submission still run for every draw. There are two fixed entries, no
+references to asset memory or GS targets. Zero hits provide no evidence
+of savings on a particular route.
+
 **Layer comparisons.** Hidden `layer_rules` (0..15, default 7) controls
 independent rules. Bit 1 clips the final GS depth plane, including the
 standing-object correction, while texture Q stays separate. Bit 4 averages

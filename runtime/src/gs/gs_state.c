@@ -45,7 +45,20 @@ void gsb_set_filter(int on);
 static int target_fbw(void);
 static int s_fb_t = -1, s_fb_ox, s_fb_oy;
 /* entry depths (gs_core.c): not for the screen used as a texture (an effect over all of it) */
-static inline int entry_zmode(void) { return s_world_z && s_entry >= 0 && s_fb_t < 0 ? 2 : 0; }
+static inline int entry_zmode(void)
+{
+    unsigned flags = s_world_z && s_entry >= 0 && s_fb_t < 0 ? MAT_DEPTH | MAT_APPROX : 0;
+    return layer_depth_mode(layer_material(0, 0, flags));
+}
+
+/* One GS blend table for both direct primitives and VU terrain materials. */
+static inline uint64_t layer_alpha(unsigned mode)
+{
+    static const uint64_t modes[4] = {
+        GS_SET_ALPHA(0, 1, 2, 1, 0x40), GS_SET_ALPHA(0, 2, 2, 1, 0x80),
+        GS_SET_ALPHA(1, 0, 2, 2, 0x80), GS_SET_ALPHA(0, 2, 2, 1, 0x20) };
+    return modes[mode & 3];
+}
 static inline uint32_t entry_zval(void)
 {
     return zval_sz((float)(s_entry * 8) * Z_ENTRY_F - Z_ENTRY_NEAR);   /* (slot x 7.5 - 32) */
@@ -147,10 +160,7 @@ static void apply_state(const RasterState *rs, const PrimState *p, int sprite)
     }
     texa_fade(0);
     if (p->semi) {
-        static const uint64_t modes[4] = {
-            GS_SET_ALPHA(0, 1, 2, 1, 0x40), GS_SET_ALPHA(0, 2, 2, 1, 0x80),
-            GS_SET_ALPHA(1, 0, 2, 2, 0x80), GS_SET_ALPHA(0, 2, 2, 1, 0x20) };
-        set_reg(GS_REG_ALPHA_2, modes[rs->semi_mode & 3], &s_alpha);
+        set_reg(GS_REG_ALPHA_2, layer_alpha(rs->semi_mode), &s_alpha);
     }
 #ifdef AA1_TEST
     else { set_reg(GS_REG_ALPHA_2, GS_SET_ALPHA(0, 1, 0, 1, 0), &s_alpha); set_flag(GS_REG_PABE, 0, &s_pabe); }   /* (AA1: Cs As + Cd (1 - As), As the coverage) */

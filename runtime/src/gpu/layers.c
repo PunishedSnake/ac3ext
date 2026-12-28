@@ -51,7 +51,7 @@ static int layer_chain_stop(const NativePoly *pool, uint16_t head)
         const unsigned op = p->w[0] >> 24;
         /* native_far_corner falls back to entry depth if any used corner
          * is missing. Triangles have no fourth sample. */
-        if ((op & 2) || !p->vz[0] || !p->vz[1] || !p->vz[2] || ((op & 8) && !p->vz[3])) return 1;
+        if ((op & 2) || !layer_has_depth(op, p->vz)) return 1;
         if ((op & 4) && layer_ordered(op, p->w[(op & 16) ? 5 : 4] >> 16)) return 1;
     }
     return 0;
@@ -109,13 +109,16 @@ static void near_interval(NearList *nl, int slot)
         const uint32_t from = nl->next;
         const int target = (int)near_slot(nl->slot[from]);
         if (target <= limit) { ++g_layer_stops; break; }
+        const int set = near_set(k, target);
         uint32_t end = from;
         while (end < nl->n && (int)near_slot(nl->slot[end]) == target) {
-            if (nl->tiles[end].fade || !near_eligible(nl, &nl->tiles[end])) goto done;
+            unsigned flags = MAT_DEPTH;
+            if (set < 0) flags |= MAT_PALETTE_CHANGE;
+            if (nl->tiles[end].fade) flags |= MAT_FADE;
+            if (!near_eligible(nl, &nl->tiles[end])) flags |= MAT_ORDERED;
+            if (!(layer_material(0, 0, flags) & MAT_BATCH)) goto done;
             ++end;
         }
-        const int set = near_set(k, target);
-        if (set < 0) break;
         if (!kept) { gsb_fog_keep(); kept = 1; }
         if (active != set && !gsb_fog_use(set, s_bands[k].light[set], s_bands[k].n[set])) break;
         active = set;

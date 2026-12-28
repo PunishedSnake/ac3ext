@@ -86,6 +86,12 @@ static void native_pair_palettes(const NativePoly **list, int count)
             int k = j-1;
             while (k > i && native_separate(list[k],b,op)) --k;
             if (k != i) break;
+            /* The native fallback can emit at slot depth. Keep such draws
+             * and everything crossing them in the original sequence. */
+            if (g_layer_palette_guard) {
+                for (k = i + 1; k <= j && layer_has_depth(op, list[k]->vz); ++k) {}
+                if (k <= j) break;
+            }
             for (k = j; k > i+1; --k) list[k] = list[k-1];
             list[i+1] = b;
 #ifdef AC3_NATIVE_PS2
@@ -101,7 +107,8 @@ void gsb_native_polys(RasterState *rs, const NativePoly *pool, uint16_t head, ui
     DBG_TRACE("native polys (an entry)");
     ZONE(Z_G_NATIVE);
     /* Preserve boundaries between ordering-table entries. */
-    const int pair = s_world_z && (!g_layer_palette_guard || (!rs->mask_set && !rs->mask_check));
+    const unsigned flags = MAT_DEPTH | (rs->mask_set || rs->mask_check ? MAT_FB_MASK : 0);
+    const int pair = s_world_z && (!g_layer_palette_guard || (layer_material(0, 0, flags) & MAT_BATCH));
     static const NativePoly *list[512];
     int count = 0;
     for (uint16_t i = head; i; i = pool[i - 1].next) {
@@ -222,7 +229,7 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
         done[np - pool] = 1;
         const uint32_t uv0 = tex ? cmd[2] : 0, uv1 = tex ? (g ? cmd[5] : cmd[4]) : 0;
         if (follows && !((op ^ key0) & ~8u) && uv0 >> 16 == key1 && uv1 >> 16 == key2 &&
-            np->vz[0] && np->vz[1] && np->vz[2] && (n == 3 || np->vz[3])) {
+            layer_has_depth(op, np->vz)) {
 #ifdef AC3_NATIVE_PS2
             ++hw_stats.model_vu;
             hw_stats.strip_quads += quad && g_native_strips;
@@ -333,7 +340,8 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
             const float sv = vu_image ? 1.0f / (float)(1 << ru.th_log) : 1.0f / 256.0f;
             if (!gsb_vu_same(prim, 256.0f, half, su, sv)) gsb_vu_open(prim, 256.0f, half, su, sv);
             gsb_vu_polygon(n, strip, cmd, stride, p.raw, g, tex, vx, vy, np, zmode, persp, vu_image ? vu_uv : NULL);
-            follows = plain_pages && stream && !vu_image;
+            follows = plain_pages && stream && !vu_image &&
+                      (!g_layer_palette_guard || (!rs->mask_set && !rs->mask_check && !layer_ordered(op, key2)));
             continue;
         }
 #ifdef AC3_NATIVE_PS2

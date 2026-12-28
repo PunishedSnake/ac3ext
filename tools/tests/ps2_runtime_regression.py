@@ -287,6 +287,7 @@ int main(void)
     const NativePoly *pairs[]={ab,ab+1,ab+2,ab+3};
     for (int i=0;i<4;i++) {
         ab[i].w[0]=0x2c000000;
+        for(int k=0;k<4;k++) ab[i].vz[k]=100;
         ab[i].w[2]=(i&1)<<16;
     }
     native_pair_palettes(pairs,4);
@@ -296,6 +297,12 @@ int main(void)
     native_pair_palettes(pairs,4);
     assert(pairs[1]==ab+1 && pairs[2]==ab+2);
     for(int k=0;k<4;k++) ab[k].w[4]=0;
+    for(int i=1;i<=2;i++) for(int k=0;k<4;k++) {
+        ab[i].vz[k]=0;
+        native_pair_palettes(pairs,4);
+        assert(pairs[1]==ab+1 && pairs[2]==ab+2);
+        ab[i].vz[k]=100;
+    }
     native_pair_palettes(pairs,4);
     assert(pairs[1]==ab+2 && pairs[2]==ab+1);
     pairs[1]=ab+1; pairs[2]=ab+2;
@@ -311,6 +318,7 @@ int main(void)
     for(int i=0;i<5;i++){
         order[i]=run+i;
         run[i].w[0]=0x34000000;
+        for(int k=0;k<3;k++) run[i].vz[k]=100;
         run[i].w[2]=(i==3?0:i)<<16;
         for(int k=1;k<=7;k+=3)run[i].w[k]=i*12;
     }
