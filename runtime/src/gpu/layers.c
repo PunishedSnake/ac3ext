@@ -49,7 +49,9 @@ static int layer_chain_stop(const NativePoly *pool, uint16_t head)
     for (uint16_t i = head; i; i = pool[i-1].next) {
         const NativePoly *p = &pool[i-1];
         const unsigned op = p->w[0] >> 24;
-        if (!p->vz[0] || (op & 2)) return 1;
+        /* native_far_corner falls back to entry depth if any used corner
+         * is missing. Triangles have no fourth sample. */
+        if ((op & 2) || !p->vz[0] || !p->vz[1] || !p->vz[2] || ((op & 8) && !p->vz[3])) return 1;
         if ((op & 4) && layer_ordered(op, p->w[(op & 16) ? 5 : 4] >> 16)) return 1;
     }
     return 0;

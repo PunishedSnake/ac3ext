@@ -18,7 +18,7 @@ SCENES.update(start=6800, river=6700, mesa=6500)
 LEGACY = "texcache terrain_variety mipmaps far_detail".split()
 
 
-def settings(scene, distance, batch=None, native=None, *, mips=None, sky=0, recovery=None, mission=None, cache=None):
+def settings(scene, distance, batch=None, native=None, *, mips=None, sky=0, recovery=None, mission=None, cache=None, layers=None):
     cfg = dict(line.split("=", 1) for line in (HERE/"user.cfg").read_text().splitlines()
                if "=" in line and not line.startswith("#"))
     cfg.update(language="0", language_menu="0", view_distance=str(int(distance == "extended")))
@@ -26,6 +26,8 @@ def settings(scene, distance, batch=None, native=None, *, mips=None, sky=0, reco
         cfg.update(render_batch=str(batch), smooth_sky="0", texcache="0", mipmaps="1",
                    terrain_variety="2", far_detail="1",
                    ground_detail="0" if scene == "legacy" else "1")
+    if layers is not None:
+        cfg["layer_rules"] = str(layers)
     if cache is not None:
         cfg["texcache"] = str(cache)
     if mission is not None:
@@ -43,11 +45,23 @@ def settings(scene, distance, batch=None, native=None, *, mips=None, sky=0, reco
     return [arg for k, v in cfg.items() for arg in ("--set", k+"="+v)]
 
 
-def validate(out, field, batch=None, native=None, *, mips=None, sky=0, recovery=None, mission=None, cache=None):
+def validate(out, field, batch=None, native=None, *, mips=None, sky=0, recovery=None, mission=None, cache=None, layers=None):
     log = (out/"pcsx2.log").read_text(errors="replace")
+    if (out/"AC3LOG.TXT").exists():
+        log += "\n" + (out/"AC3LOG.TXT").read_text(errors="replace")
+    if layers is not None:
+        applied = re.findall(r"settings: layer_rules[ \t]+(\S+)", log)
+        if not applied or any(mask != str(layers) for mask in applied):
+            raise ValueError(f"unconfirmed layer_rules {layers} in {out}")
+        # A mask alone doesn't prove we reached flight. Require its heartbeat.
+        counts = re.findall(r"layers: heads peak \d+ resizes \d+ tick runs peak \d+ held \d+ "
+                            r"lost (\d+) native lost (\d+) local fallback (\d+) model peak \d+ full lists (\d+)\b", log)
+        if not counts or len(counts) != log.count("layers: heads peak"):
+            raise ValueError(f"missing or partial flight layer counters in {out}")
+        if any(int(n) for row in counts for n in row) or re.search(
+                r"(?:draw list cumulative pictures |layer order: |near cumulative )[^\n]*?(?:lost|excess tiles) [1-9]", log):
+            raise ValueError(f"draw loss or layer fallback in {out}")
     if batch is not None:
-        if (out/"AC3LOG.TXT").exists():
-            log += "\n" + (out/"AC3LOG.TXT").read_text(errors="replace")
         applied = re.findall(r"settings: render_batch (\d+) smooth_sky (\d+)", log)
         if not applied or any(pair != (str(batch), str(sky)) for pair in applied):
             raise ValueError(f"unconfirmed batch {batch} in {out}")
@@ -106,12 +120,13 @@ def run_pair(args):
         fields = args.fields or [SCENES[scene]]
         script = HERE/"scripts"/("TESTPAD_" + ("thr2" if scene=="legacy" else scene) + ".txt")
         targets = []
-        overridden = args.native or args.mips or args.sky or args.cache or args.recovery or args.mission_id is not None
+        overridden = args.layers or args.native or args.mips or args.sky or args.cache or args.recovery or args.mission_id is not None
         masks = args.batch or ((127, 127) if overridden else (None, None))
         for label, elf, mask in (("base",args.base,masks[0]), ("candidate",args.candidate,masks[1])):
             side = int(label == "candidate")
             native = (args.native or (None, None))[side]
-            extra = dict(mission=args.mission_id, mips=(args.mips or (None, None))[side],
+            extra = dict(layers=(args.layers or (None, None))[side],
+                         mission=args.mission_id, mips=(args.mips or (None, None))[side],
                          cache=(args.cache or (None, None))[side],
                          sky=(args.sky or (0, 0))[side],
                          recovery=(args.recovery or (None, None))[side])
@@ -133,6 +148,8 @@ def run_pair(args):
                                  "--tolerance","0","--threshold","0"])
         # Pictures-only still requires identical target sets and full mask planes.
         files = [f"VRAM_{field}.BIN" for field in fields] + targets[0]
+        if not args.pictures:
+            files.extend(f"RAM_{field}.BIN" for field in fields)
         if (result.returncode and not args.pictures) or targets[0]!=targets[1] or any(
                 (root/scene/"base"/f).read_bytes() != (root/scene/"candidate"/f).read_bytes()
                 for f in files):
@@ -153,6 +170,8 @@ if __name__ == "__main__":
                    help="enhanced scenes only: VIEW DISTANCE")
     p.add_argument("--pictures", action="store_true",
                    help="targets and VRAM only: RAM differs where one side writes packets and the other records")
+    p.add_argument("--layers", type=int, nargs=2, choices=range(16), metavar=("BASE", "CANDIDATE"),
+                   help="compare layer_rules masks (0..15), requiring flight counters and no dropped draws")
     p.add_argument("--native", type=int, nargs=2, metavar=("BASE", "CANDIDATE"),
                    help="compare native_batch masks (0..16777215, docs/RENDER_CONTRACT.md), default render_batch 127")
     p.add_argument("--batch", type=int, nargs=2, metavar=("BASE", "CANDIDATE"),

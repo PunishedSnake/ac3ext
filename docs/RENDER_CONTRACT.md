@@ -107,6 +107,15 @@ textures. A missing centre falls back to the slot. Keep bit 8 off until
 smoke, explosions, spray and pulses have been reviewed in motion. No
 simulation depth or image format changes.
 
+Use `tools/tests/harness/render_ab.py --layers BASE CANDIDATE` with
+two scripted builds that report the mask. Both runs must reach a flight
+heartbeat. The harness rejects missing or conflicting masks, incomplete
+layer counters, a dropped link, record, native polygon or tile, a full
+model list or a local fallback. Review held intermediate pictures and
+particle fallbacks separately. Exact mode compares every RAM and VRAM
+byte plus the complete set of target files, including mask planes.
+The list lifetime safeguards and failure counts apply even at mask 0.
+
 **Depth.** One rule from the game's Z to GS Z for everything in the world,
 `min(Z_A + Z_B / SZ, Z_C / SZ)` (`gs_depth.h`, `zval_sz`): the EE's polygons
 call it, the ground's VU1 programs compute the same min from the constants

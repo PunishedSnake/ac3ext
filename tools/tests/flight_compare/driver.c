@@ -228,6 +228,7 @@ static void draw(const GsRec *r, u32 from)
             for (int i = 0; i < q.n; ++i) {
                 if (p->fine) { fx[i] = q.frac[i] & 15; fy[i] = q.frac[i] >> 4; }
                 if (q.notes & (NOTE_DEPTHS | NOTE_PERSPECTIVE)) p->z[i] = plain_depth(q.z[i], q.zs);
+                else if (q.notes & NOTE_SPRITE_Z) p->z[i] = q.z[0];
             }
         }
         for (int i = 0; i < 4; ++i) { p->fx[i] = (u8)fx[i]; p->fy[i] = (u8)fy[i]; }

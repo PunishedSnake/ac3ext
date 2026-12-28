@@ -180,8 +180,9 @@ static void check_intervals(void)
         {.kind=GR_PUFFS}, {.kind=GR_DOTS}, {.kind=GR_LINE}, {.kind=GR_RECT}
     };
     trace=1; refuse=-1;
-    for (int kind=0;kind<16;kind++) for (int mode=0;mode<3;mode++) {
-        const int nested=kind==10, native=kind==11, same=kind==12;
+    for (int kind=0;kind<18;kind++) for (int mode=0;mode<3;mode++) {
+        const int nested=kind==10, native=kind==11 || kind==16, same=kind==12;
+        refuse=kind==17 ? 0 : -1;
         const int barrier=same ? 200 : 160;
         FarVuTile t[4]={0};
         for (int i=0;i<4;i++) { t[i].nv=10+i; t[i].material_mask=1; }
@@ -210,11 +211,12 @@ static void check_intervals(void)
                 display_native_local(a,barrier,sub,word,4,frac,depth,0);
             }
         } else if (native) {
-            const uint32_t word[4]={0x22000021u};
-            display_native_poly(a,barrier,word,4,frac,depth,0);
+            const uint32_t word[4]={kind==16 ? 0x20000021u : 0x22000021u};
+            const uint16_t partial[4]={100,100,0,0};
+            display_native_poly(a,barrier,word,4,frac,kind==16 ? partial : depth,0);
         } else {
             *gr_add()=kind<10 ? hazards[kind] : copy;
-            if (kind>=13) *gr_at(0)=(GsRec){.kind=GR_WORLD_QUAD,.quad={.op=0x2c}};
+            if (kind>=13 && kind<=15) *gr_at(0)=(GsRec){.kind=GR_WORLD_QUAD,.quad={.op=0x2c}};
             assert(display_link_records(node,0));
         }
         draw_world();
@@ -228,7 +230,7 @@ static void check_intervals(void)
         unsigned j=1;
         if (!same) {
             assert(events[j++]==11);
-            assert(sets[1]==(mode==2 ? 0 : -1));
+            assert(sets[1]==(mode==2 && kind!=17 ? 0 : -1));
         }
         if (nested) {
             assert(events[j++]==33 && events[j++]==1 && events[j++]==32 && events[j++]==0);
@@ -236,6 +238,16 @@ static void check_intervals(void)
         if (same) assert(events[j++]==11);
         assert(events[j++]==12 && events[j++]==13);
     }
+    refuse=-1;
+    const GsRec fog = {.kind=GR_COPY,.transfer={.source=384u<<16|320,.dest=256u<<16|320,.size=64u<<16|16}};
+    display_fog_bands(a,copied);
+    int band = bands_of(a);
+    assert(band>=0 && !layer_record_stop(&fog,band,251));
+    assert(layer_record_stop(&fog,band,250) && layer_record_stop(&fog,-1,251));
+    NativePoly tri = {.w={0x20000000},.vz={1,2,3,0}};
+    assert(!layer_chain_stop(&tri,1));
+    tri.w[0] = 0x28000000;
+    assert(layer_chain_stop(&tri,1));
     assert(g_layer_stops && g_layer_runs && g_layer_deferred && g_layer_copies);
     assert(layer_fog_copy(320,384,320,256,16,64)==0);
     assert(layer_fog_copy(240,496,320,304,16,16)==15);
