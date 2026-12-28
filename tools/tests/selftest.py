@@ -717,7 +717,7 @@ def test_render_hosts():
     flags = '-std=gnu11 -O2 -w -ffunction-sections -fdata-sections -fno-strict-aliasing -Igame -Igame/include -Iruntime/include -Wl,--gc-sections'.split()
     guest = ['game/platform/geom.c', 'game/platform/points.c', 'game/core/mem.c', '-lm']
     with tempfile.TemporaryDirectory() as tmp:
-        for name, more in (('render_dense', guest), ('render_walk', []), ('render_exhaust', guest), ('render_patch', guest), ('geom', ['-lm']), ('render_smooth', ['game/core/mem.c', '-lm']),
+        for name, more in (('render_dense', guest), ('render_walk', []), ('render_depth', []), ('render_exhaust', guest), ('render_patch', guest), ('geom', ['-lm']), ('render_smooth', ['game/core/mem.c', '-lm']),
                            ('jpeg', ['-Iruntime/src', '-lm']), ('map_file', ['game/logic/map_file.c']),
                            ('libraries', ['game/logic/planes.c','game/logic/own_mission.c','-lm']),
                            ('guest_paint', ['game/logic/aces.c', '-lm']),

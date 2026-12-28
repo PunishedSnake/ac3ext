@@ -86,8 +86,14 @@ later could erase a closer flame. Heat haze keeps its rim-relative slot so
 its screen copy sees the intended background. See `tools/tests/render_exhaust.c`.
 Nothing else reorders.
 
+**Layer comparisons.** Hidden `layer_rules` (0..15, default 7) controls
+independent rules. Bit 1 clips the final GS depth plane, including the
+standing-object correction, while texture Q stays separate. Bit 4 averages
+unsigned projected SZ for model quads, before applying model scale. Zero
+restores the original depth calculations. Neither changes simulation depth.
+
 **Depth.** One rule from the game's Z to GS Z for everything in the world,
-`min(Z_A + Z_B / SZ, Z_C / SZ)` (`gs_core.c`, `zval_sz`): the EE's polygons
+`min(Z_A + Z_B / SZ, Z_C / SZ)` (`gs_depth.h`, `zval_sz`): the EE's polygons
 call it, the ground's VU1 programs compute the same min from the constants
 `gs_vu1_far.c` hands them (c9, c11). Both halves or neither: with the first
 one missing on VU1, all ground nearer than 2,048 stood at the very front, before
@@ -107,8 +113,7 @@ came through). A path that
 needs its own Z rule documents it here first. There is one precision, PSMCT16
 with PSMZ16 (`T_PSM`, `Z_PSM`), and nobody writes a format down by hand. The world's test comes out
 as GREATER, not GREATER OR EQUAL (`ztest_bits`): of two surfaces at one depth
-the first drawn stays. Who draws the same surfaces over themselves again adds
-one to every depth (`gsb_set_world_z(2)`).
+the first drawn stays. `gsb_set_world_z` only gates world testing. It adds no bias.
 
 **The picture that is drawn into** is `picture_buffer()`: line 0 or line 256 of
 the PS1's video memory. It is not the number of the buffer the game builds its

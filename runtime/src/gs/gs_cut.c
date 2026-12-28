@@ -34,7 +34,7 @@ static int line_cut(float at[2][2], float rgb[2][3])
 }
 
 /* A corner: where it is, its colour, its texture coordinates times q (1 / z
- * with perspective, else 1), 1 / z for the depth. All of it runs evenly over the
+ * with perspective, else 1), GS Z (legacy: 1 / z) for the depth. All of it runs evenly over the
  * screen, so a cut mixes it. */
 typedef struct { float at[2], rgb[3], u, v, q, depth; } CutCorner;
 #define CUT_WORDS (sizeof(CutCorner) / sizeof(float))

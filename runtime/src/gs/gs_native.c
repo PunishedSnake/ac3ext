@@ -282,7 +282,7 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
         /* a palette or image upload since TEX0 was written (another list's
          * palette, a VRAM row synced into the image): the CLUT buffer and
          * TEX0 load again before this polygon samples them */
-        const int zmode = s_world_z ? (p.semi ? 2 : 1) : 0;
+        const int zmode = layer_zmode(s_world_z, p.semi);
         z_apply(zmode);
         /* perspective-correct: S, T and Q = 1/depth per vertex, when the depths are known */
         int persp = tex;

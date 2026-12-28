@@ -204,6 +204,8 @@ static void on_field(void)
             rt_log("layers: heads peak %u resizes %u tick runs peak %u held %u lost %u native lost %u local fallback %u model peak %u full lists %u\n",
                    g_dl_heads_peak, g_dl_resize, g_tick_peak, g_tick_held, g_tick_lost,
                    g_native_lost, g_local_fallback, g_model_peak, g_model_full);
+            extern u32 g_quad_high, g_stands_cut;
+            rt_log("layer depth: high quads %u clipped ground models %u\n", g_quad_high, g_stands_cut);
             extern u32 g_detail_hits, g_detail_fills, g_detail_tail, g_detail_checks, g_detail_bad;
             rt_log("terrain detail cumulative hits %u fills %u tail %u checks %u bad %u\n",
                    g_detail_hits, g_detail_fills, g_detail_tail, g_detail_checks, g_detail_bad);
