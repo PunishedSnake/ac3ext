@@ -59,6 +59,14 @@ the reference exactly in the turn scene at 4x.
 
 ## Shared resources and their owners
 
+**List lifetime.** A size change at a linked address preserves the old
+table for existing links. Only the new generation accepts address lookups.
+A failed resize leaves the previous range intact. A failed link returns
+zero. Between pictures the renderer snapshots live record chains only when
+requested, up to the item pool limit. An allocation failure skips just the
+optional intermediate picture. See the cumulative `layers:` counters and
+`tools/tests/render_walk.c`.
+
 **Order.** The game's ordering tables decide painter's order, copy and blend
 boundaries. Native producers hand their polygons over per ordering-table
 entry (`display_native_poly`, indexed world buckets); the palette pass may

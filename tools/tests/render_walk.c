@@ -24,11 +24,15 @@ static void *test_resize(void *p, size_t n)
 }
 #define WALK_TRACE(...) ((void)0)
 #define ZONE(z) ((void)0)
-static void draw_records(uint32_t start, uint32_t count) { abort(); }
+static unsigned events[8192], nevent;
+static void draw_records(uint32_t start, uint32_t count)
+{
+    while (count--) events[nevent++] = start++;
+}
 static void submit_shape(const GsRec *r) { abort(); }
 void gsb_z_frame(void) {}
-#include "../../runtime/src/gpu/draw_tables.c"
 #define realloc test_resize
+#include "../../runtime/src/gpu/draw_tables.c"
 #include "../../runtime/src/gpu/gpu_hooks.c"
 #undef realloc
 #include "../../runtime/src/gpu/draw_list.c"
@@ -79,8 +83,81 @@ void gsb_far_mesh(RasterState *r, const FarMeshVert *v, uint32_t n, const uint16
 void gsb_far_land(RasterState *r, const FarLandStrip *s, uint32_t n, const FarMeshFrame *f) { abort(); }
 void gsb_native_polys(RasterState *r, const NativePoly *p, uint16_t h, uint8_t *d) { abort(); }
 
+static void table_limits(void)
+{
+    const unsigned a = 0x10000, b = 0x20000, c = 0x30000;
+    display_picture_begin();
+    draw_table_open(a, 2);
+    draw_table_open(b, DL_ENTRIES - 2);
+    gr_add();
+    assert(display_link_records(b, 0));
+    unsigned lost = g_dl_lost;
+    draw_table_open(a, 3);
+    draw_table_open(a, ~0u);
+    draw_table_open(a, 0);
+    assert(g_dl_lost == lost+3 && s_dl.heads == DL_ENTRIES && s_dl.table[0].n == 2);
+    draw_table_open(a, 1);
+    assert(s_dl.heads == DL_ENTRIES-1 && s_dl.table[1].at == 0 && s_dl.live == 1);
+    gpu_draw_table(b);
+    assert(!s_dl.live && nevent == 1 && events[0] == 0);
+
+    display_picture_begin();
+    draw_table_open(a, 39);
+    draw_table_open(c, 1);
+    gr_add();
+    assert(display_link_records(a+38*4, 0) && display_link_table(c, a));
+    draw_table_open(a, 1);
+    gr_add();
+    assert(!dl_node(a+4) && display_link_records(a, 1) && display_link_table(c, a));
+    gpu_draw_table(c);
+    assert(!s_dl.live && nevent == 3 && events[1] == 1 && events[2] == 0);
+    display_picture_begin();
+    draw_table_open(a, 1);
+    gr_add();
+    for (unsigned i=0;i<DL_ITEMS;++i) assert(display_link_records(a,0));
+    lost = g_dl_lost;
+    assert(!display_link_records(a,0) && !display_link_table(a,a));
+    assert(g_dl_lost == lost+2 && s_dl.live == DL_ITEMS);
+    draw_table_open(a, 2);
+    assert(!s_dl.live && !display_link_records(a, 2));
+}
+static void tick_links(void)
+{
+    const uint32_t from[2] = {0x40000,0x50000}, to[2] = {0x60000,0x70000};
+    display_picture_begin();
+    draw_world_open(from[0]);
+    draw_table_open(from[1],3);
+    for (unsigned i=0;i<80;i++) {
+        *gr_add() = (GsRec){.kind=GR_COPY,.transfer={.source=1,.dest=400}};
+        assert(display_link_records(from[i&1]+4,i));
+    }
+    fail_alloc=1;
+    assert(!display_tick_noted() && g_tick_held && s_dl.live==80);
+    fail_alloc=0;
+    assert(display_tick_noted());
+    display_picture_begin();
+    draw_world_open(to[0]);
+    draw_table_open(to[1],3);
+    display_tick_again(from,to,256);
+    assert(s_dl.live==80 && s_gr_pos==80 && g_tick_peak==80 && !g_tick_lost);
+    for (unsigned j=0;j<2;j++) {
+        unsigned head=*dl_node(to[j]+4);
+        for (int i=78+j;i>=0;i-=2) {
+            assert(head && s_dl.item[head-1].a==(unsigned)i && s_dl.item[head-1].count==1);
+            assert(gr_at(i)->transfer.source==(256u<<16|1) && gr_at(i)->transfer.dest==400);
+            head=s_dl.item[head-1].next;
+        }
+        assert(!head);
+    }
+    display_picture_begin();
+    assert(!s_dl.last.recs);
+    nevent=0;
+}
+
 int main(void)
 {
+    table_limits();
+    tick_links();
     const uint32_t a = 0x10000, b = 0x20000, top = 4093 * 4;
     FarVuFrame f = {0};
     FarVuTile t[5] = {0};

@@ -79,6 +79,7 @@ static void draw_world(void)
 static void dl_draw_table(NativePool *pl, uint32_t t, uint32_t from)
 {
     if (t >= DL_TABLES) { if (s_dl.built) draw_world(); return; }
+    if (t >= s_dl.tables || from >= s_dl.table[t].n) { ++g_dl_lost; return; }
     const uint32_t at = s_dl.table[t].at;
     /* A menu shows a model too (the hangar's aircraft): its table is no
      * world's, but polygons wait beside it all the same. */

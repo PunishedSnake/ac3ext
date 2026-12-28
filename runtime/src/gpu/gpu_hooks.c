@@ -366,6 +366,7 @@ typedef struct {
     uint32_t touched[4];   /* one bit per 32 native head slots */
 } NativePool;
 static NativePool s_np[2];
+uint32_t g_native_lost, g_local_fallback;
 static NativePool *s_walk_pl;   /* the pool whose world the walk is in */
 static inline int pool_busy(const NativePool *pl) { return pl->count || (pl->lists && pl->ground); }
 
@@ -421,7 +422,11 @@ void display_native_local(uint32_t ot, uint32_t slot, uint32_t node, const uint3
 {
     NativePool *pl = pool_for(ot & 0xFFFFFF);
     uint16_t *link = dl_table_polys(node);
-    if (!link) link = slot < 4096 ? &pl->head[slot] : NULL;
+    if (!link && slot < 4096) {
+        ++g_local_fallback;
+        link = dl_polys(pl->ot, slot);
+        if (!link) link = &pl->head[slot];
+    }
     native_add(pl, slot, words, n, frac, vz, zs, link);
 }
 
@@ -467,12 +472,13 @@ static int native_add(NativePool *pl, uint32_t slot, const uint32_t *words, uint
                        const uint16_t *vz, uint32_t zs, uint16_t *link)
 {
     if (slot >= 4096 || !link || !n || n > 12) {
+        ++g_native_lost;
         /* (a bad slot or size from a caller: dropped and logged, not a stop) */
         static unsigned logged;
         if (logged++ < 8) rt_log("GPU: native polygon dropped: slot %u, words %u\n", (unsigned)slot, (unsigned)n);
         return 0;
     }
-    if (pl->count == pl->capacity && !native_reserve(pl)) return 0;
+    if (pl->count == pl->capacity && !native_reserve(pl)) { ++g_native_lost; return 0; }
 #ifdef AC3_NATIVE_PS2
     hw_stats.native_in++;
     hw_max(&hw_stats.native_peak, pl->count + 1);

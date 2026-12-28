@@ -234,8 +234,8 @@ static void flight_between(u32 fn, const ReplayPace *pace)
     if (pace->ticks) s_mixable = smooth_capture(pace->since, slow);
     if (!s_mixable) return;
     if (slow && (!g_setting[SET_FRAME_RATE] || g_tail_drew || !display_room_between())) return;
+    if (!display_tick_noted()) return;
     smooth_part(2 * pace->picture + 1, 2 * pace->pictures);
-    display_tick_noted();
     const uint32_t from[2] = { mem_r32(mem_r32(G_WORLD) + 16), mem_r32(mem_r32(G_SCENE) + 12) };
     smooth_enter();
     { ZONE(Z_DRAW); draw_passes(); }

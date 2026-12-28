@@ -17,7 +17,14 @@ extern int g_tv_tile;   /* (terrain_tiles.c) */
 #define MODEL_POLYS_MAX 2048
 static ModelPoly s_model_polys[MODEL_POLYS_MAX];
 static u32 s_model_count;
-ModelPoly *model_poly_next(void) { return s_model_count < MODEL_POLYS_MAX ? &s_model_polys[s_model_count++] : NULL; }
+u32 g_model_peak, g_model_full;
+ModelPoly *model_poly_next(void)
+{
+    if (s_model_count == MODEL_POLYS_MAX) { ++g_model_full; return NULL; }
+    ModelPoly *p = &s_model_polys[s_model_count++];
+    if (s_model_count > g_model_peak) g_model_peak = s_model_count;
+    return p;
+}
 
 /* The aircraft model's polygons (local entries 0..38 of its own table at
  * local_table, linked into world entry `slot` of `ot`): each drawn when the
