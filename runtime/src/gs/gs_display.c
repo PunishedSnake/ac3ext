@@ -707,7 +707,8 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
         else if (g_gs_hires && w <= 320 && h <= 240) fx = fy = 2 << 16;
         else fx = fy = 1 << 16;
         /* (EDGE SMOOTHING has a third buffer) */
-        const GsMap *map = hd ? &k_map1080 : fy != 2 << 16 ? &k_map480 : g_gs_samples > 1 ? &k_map480s : &k_map480;
+        const GsMap *map = gs_layout(hd, fy, g_gs_samples,
+                                     g_mip_room && g_gs_mipmaps && g_mip_lanes, g_gs_bloom, g_gs_shafts);
         if (fx != s_sfx || fy != s_sfy || beside != s_beside || memcmp(map, &s_map, sizeof s_map)) {
             targets_drop();
             s_beside = beside;
@@ -715,6 +716,8 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
                 s_map = *map;
                 texrep_map_changed();
                 texcache_reset(); state_forget();
+                rt_log("gs: staging %dx%d, texture slots %d (%d pack, %d post, %d available)\n",
+                       STAGE_W, STAGE_H, s_map.slots, s_rep_slots, s_post_slots, TEXC_SLOTS);
             }
             s_sfx = fx; s_sfy = fy;
         }

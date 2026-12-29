@@ -1,5 +1,47 @@
 # Handoff: taking over AC3ext development
 
+## Terrain mip residency, 30 December 2026
+
+Branch `codex/adaptive-pages` after `42b9989`. Keep Pages as default.
+The second flight in the 29 December 19:03 log (renderer ID 8, Hybrid,
+`layer_rules=15`) fell back to base levels on 11,401 of 50,200 requests
+outside the positive memo. The old deferred count included cached pressure
+refusals. At field 33000 the log shows 6 levels lost to base pages and
+zero levels built. The log cannot say how many retries cost a fresh search.
+
+Both caches now gain three slots (96 KiB) in the smoothed 480-line mip
+layout without bloom or shafts. See [the layout and accounting](RENDER_CONTRACT.md#native-batch).
+The smaller stage trades extra rectangles on large transfers for residency.
+The EE shares 10,752 bytes of aligned scratch for refreshes and raw chains.
+Map changes cancel stale work, free packing temporaries before requesting
+level storage and fall back to on-demand generation on allocation failure.
+
+On the synthetic host test with ground detail, 18 occupied base slots and
+nine chains, 20 usable slots gave 36/108 misses and 18 level uploads.
+23 slots gave 0/108 and 27 uploads, all during warm-up. With 21 occupied
+base slots the latter still missed 36/108. These are capacity tests.
+Measure frame times, uploads, readbacks and pressure in the actual flights.
+
+Use the same new scripted ELF for both sides. Bit 128 compares the old
+layout, memo indexing and single-page policy. Both sides include the
+map-lifetime fixes and new counters. From the repository root with the
+usual harness environment, run
+
+```sh
+python3 tools/tests/harness/render_ab.py "$ELF" "$ELF" ab-mips --scene start --mission-id 8 --native 159 31 --layers 15 15 --cache 1 1 --sky 1 1 --require-mip-room --fields 6400,6600,6800
+```
+
+Repeat with a fresh output directory for ID 6 (Ghosts of the Past) and
+Pages (`--cache 0 0`). The check requires 512×128/21 against 256×64/24
+and live scripted memo checks with zero bad addresses. Investigate every
+difference, including any change in terrain sampling where a chain now fits.
+The opening script cannot establish late-flight behaviour. Repeat the
+second mission manually through the busy area. Compare equivalent flight
+windows, including the first after a mission switch. Inspect water and
+distant ground in motion, load a replacement pack and enable bloom and
+shafts separately to check full staging. No sky change here. The reported
+single black frame still needs a capture or reproduction.
+
 ## Hybrid and aircraft trails, 29 December 2026
 
 Branch `codex/adaptive-pages`, following `af4619e` on top of the layering work.

@@ -170,8 +170,10 @@ static void post_shafts(const HiresTarget *h, int W, int H)
 
 static void gs_post_world(int t)
 {
-    const int shafts = g_gs_shafts && s_sun_on && s_sfy >= (2 << 16);
-    if ((!g_gs_bloom && !g_gs_mblur && !shafts && !g_photo.on && !g_canvas) || t < 0 || !s_hr[t].valid) return;
+    /* Newly enabled effects wait for present to install full staging. */
+    const int bloom = !s_map.stage_shift && g_gs_bloom;
+    const int shafts = !s_map.stage_shift && g_gs_shafts && s_sun_on && s_sfy >= (2 << 16);
+    if ((!bloom && !g_gs_mblur && !shafts && !g_photo.on && !g_canvas) || t < 0 || !s_hr[t].valid) return;
     const HiresTarget *h = &s_hr[t];
     const int W = sxp(h->w), H = syp(s_vis_h < h->h ? s_vis_h : h->h);
     if (W <= 0 || H <= 0) return;
@@ -193,7 +195,7 @@ static void gs_post_world(int t)
         ad(GS_REG_ALPHA_2, GS_SET_ALPHA(0, 1, 2, 1, g_gs_mblur == 1 ? 36 : 60));   /* world = lerp(world, history, FIX) */
         post_sprite(1, 1, 0x808080, 8, 8, (hw << 4) - 8, (hh << 4) - 8, 0, 0, W, H);
     }
-    if (g_gs_bloom) {
+    if (bloom) {
         const int f = (H + 127) / 128 > 4 ? (H + 127) / 128 : 4;   /* reduction: into 128 lines at most */
         const int dw = W / f, dh = H / f, sp = STAGE_BLK / 32;
         ad(GS_REG_TEXFLUSH, 0);

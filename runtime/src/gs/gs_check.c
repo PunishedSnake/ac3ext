@@ -21,7 +21,7 @@
 static void gs_map_check_one(const char *name, const GsMap *m)
 {
     const int target = (640 * m->hmax * 2 + 8191) / 8192;   /* pages of a 640-wide CT16 target (Z16 the same) */
-    const int stage = STAGE_W * STAGE_H * 2 / 8192;
+    const int stage = stage_w(m) * stage_h(m) * 2 / 8192;
     struct { const char *what; int from, to; } r[] = {
         { "target 0", 0, m->fbp1 }, { "target 1", m->fbp1, m->zbuf }, { "Z buffer", m->zbuf, m->stage_blk / 32 },
         { "staging", m->stage_blk / 32, m->clut_blk / 32 }, { "palettes", m->clut_blk / 32, m->texc0 / 32 },
@@ -41,6 +41,7 @@ static void gs_map_check(void)
 {
     gs_map_check_one("480-line", &k_map480);
     gs_map_check_one("480-line, smoothed", &k_map480s);
+    gs_map_check_one("480-line, smoothed, tiled staging", &k_map480m);
     gs_map_check_one("1080i", &k_map1080);
 }
 

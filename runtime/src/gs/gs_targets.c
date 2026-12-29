@@ -89,6 +89,9 @@ static void stage_into(int t, int x, int y, int w, int h, const uint16_t *src, i
     /* stage whole qwords: columns from x rounded down to 8, width up to 8
      * (the extra columns are not drawn: anything will do there) */
     const int sx = x & ~7, sw = ((x + w + 7) & ~7) - sx;
+#ifdef AC3_TEST_SCRIPT
+    if (sw > STAGE_W || h > STAGE_H) rt_fatal("gs: stage upload %dx%d exceeds %dx%d", sw, h, STAGE_W, STAGE_H);
+#endif
     const int qw = sw * h / 8;
     if (!src) vram_prefetch(sx, y, sw, h);
     image_begin(GS_SET_BITBLTBUF(0, 0, 0, STAGE_BLK, STAGE_W / 64, GS_PSM_16), 0, 0, sw, h, qw);
@@ -102,7 +105,7 @@ static void stage_into(int t, int x, int y, int w, int h, const uint16_t *src, i
     ad(GS_REG_TEXFLUSH, 0);
     z_apply(0);
     hires_bind(t, x, y, x + w - 1, y + h - 1);
-    ad(GS_REG_TEX0_2, GS_SET_TEX0(STAGE_BLK, STAGE_W / 64, GS_PSM_16, 9, 7, 1, 1, 0, 0, 0, 0, 0));
+    ad(GS_REG_TEX0_2, GS_SET_TEX0(STAGE_BLK, STAGE_W / 64, GS_PSM_16, (9 - s_map.stage_shift), (7 - s_map.stage_shift), 1, 1, 0, 0, 0, 0, 0));
     ad(GS_REG_CLAMP_2, GS_SET_CLAMP(1, 1, 0, 0, 0, 0));
     ad(GS_REG_TEST_2, GS_SET_TEST(0, 0, 0, 0, 0, 0, 1, 1));
     ad(GS_REG_FBA_2, 0);
@@ -133,6 +136,7 @@ static void state_forget(void)
  * the VRAM) scaled into every target it touches. */
 static void targets_load_piece(int x, int y, int w, int h, const uint16_t *src, int stride)
 {
+    const int step_x = STAGE_W - 8, step_y = STAGE_H;   /* room for stage_into's outward alignment */
     int any = 0;
     for (int t = 0; t < 2 && !s_hr_off; t++) {
         const HiresTarget *r = &s_hr[t];
@@ -140,9 +144,9 @@ static void targets_load_piece(int x, int y, int w, int h, const uint16_t *src, 
         const int x0 = x > r->x ? x : r->x, y0 = y > r->y ? y : r->y;
         const int x1 = x + w < r->x + r->w ? x + w : r->x + r->w, y1 = y + h < r->y + r->h ? y + h : r->y + r->h;
         if (x1 <= x0 || y1 <= y0) continue;
-        for (int cy = y0; cy < y1; cy += STAGE_H)
-            for (int cx = x0; cx < x1; cx += STAGE_W - 8) {
-                const int cw = x1 - cx < STAGE_W - 8 ? x1 - cx : STAGE_W - 8, ch = y1 - cy < STAGE_H ? y1 - cy : STAGE_H;
+        for (int cy = y0; cy < y1; cy += step_y)
+            for (int cx = x0; cx < x1; cx += step_x) {
+                const int cw = x1 - cx < step_x ? x1 - cx : step_x, ch = y1 - cy < step_y ? y1 - cy : step_y;
                 stage_into(t, cx, cy, cw, ch, src ? src + (size_t)(cy - y) * stride + (cx - x) : NULL, stride);
             }
         any = 1;

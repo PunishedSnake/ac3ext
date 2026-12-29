@@ -18,7 +18,7 @@ SCENES.update(start=6800, river=6700, mesa=6500)
 LEGACY = "texcache terrain_variety mipmaps far_detail".split()
 
 
-def settings(scene, distance, batch=None, native=None, *, mips=None, sky=0, recovery=None, mission=None, cache=None, layers=None):
+def settings(scene, distance, batch=None, native=None, *, mips=None, sky=0, recovery=None, mission=None, cache=None, layers=None, require_mip_room=False):
     cfg = dict(line.split("=", 1) for line in (HERE/"user.cfg").read_text().splitlines()
                if "=" in line and not line.startswith("#"))
     cfg.update(language="0", language_menu="0", view_distance=str(int(distance == "extended")))
@@ -40,12 +40,15 @@ def settings(scene, distance, batch=None, native=None, *, mips=None, sky=0, reco
         cfg["mipmaps"] = str(mips)
     if batch is not None:
         cfg["smooth_sky"] = str(sky)
+    if require_mip_room:
+        cfg.update(hires="1", edge_smoothing="1", bloom="0", light_shafts="0", motion_blur="0",
+                   ground_detail="1", mipmaps="1")
     if scene == "legacy":
         cfg.update({k: "0" for k in LEGACY}, view_distance="0")
     return [arg for k, v in cfg.items() for arg in ("--set", k+"="+v)]
 
 
-def validate(out, field, batch=None, native=None, *, mips=None, sky=0, recovery=None, mission=None, cache=None, layers=None, require_compact=False, require_trails=False):
+def validate(out, field, batch=None, native=None, *, mips=None, sky=0, recovery=None, mission=None, cache=None, layers=None, require_compact=False, require_trails=False, require_mip_room=False):
     log = (out/"pcsx2.log").read_text(errors="replace")
     if (out/"AC3LOG.TXT").exists():
         log += "\n" + (out/"AC3LOG.TXT").read_text(errors="replace")
@@ -80,6 +83,16 @@ def validate(out, field, batch=None, native=None, *, mips=None, sky=0, recovery=
         applied = re.findall(r"settings: native_batch (\d+)", log)
         if not applied or any(mask != str(native) for mask in applied):
             raise ValueError(f"unconfirmed native_batch {native} in {out}")
+    memo = re.findall(r"terrain mip memo checked (\d+) bad (\d+)\b", log)
+    if any(int(bad) for _, bad in memo) or len(memo) != log.count("terrain mip memo checked"):
+        raise ValueError(f"mip memo verification failed in {out}")
+    if require_mip_room:
+        if native is None or not (native & 1):
+            raise ValueError(f"mip lanes required in {out}")
+        expected = ("512x128", "21") if native & 128 else ("256x64", "24")
+        layouts = re.findall(r"gs: staging (\d+x\d+), texture slots (21|24)\b", log)
+        if not layouts or any(row != expected for row in layouts) or not any(int(n) for n, _ in memo):
+            raise ValueError(f"inactive or wrong mip layout in {out}")
     if mips is not None or cache is not None:
         applied = re.findall(r"settings: texcache (\d+) mipmaps (\d+)", log)
         expected = (str(1 if cache == 2 else cache or 0), str(1 if mips is None else mips))
@@ -141,7 +154,7 @@ def run_pair(args):
         for label, elf, mask in (("base",args.base,masks[0]), ("candidate",args.candidate,masks[1])):
             side = int(label == "candidate")
             native = (args.native or (None, None))[side]
-            extra = dict(layers=(args.layers or (None, None))[side],
+            extra = dict(require_mip_room=args.require_mip_room, layers=(args.layers or (None, None))[side],
                          mission=args.mission_id, mips=(args.mips or (None, None))[side],
                          cache=(args.cache or (None, None))[side],
                          sky=(args.sky or (0, 0))[side],
@@ -198,12 +211,19 @@ if __name__ == "__main__":
                        metavar=("BASE", "CANDIDATE"), help="override each side. Cache 0 selects Pages, 1 Hybrid (old 2 aliases 1). Legacy always uses Pages without levels")
     p.add_argument("--require-trails", action="store_true",
                    help="require distant aircraft lines in the selected depth mode with no fallback")
+    p.add_argument("--require-mip-room", action="store_true",
+                   help="force smoothed 480-line staging and require verified mip hits on both layouts")
     p.add_argument("--require-compact", action="store_true",
                    help="require both compact uploads and hits in Hybrid runs")
     p.add_argument("--recovery", type=int, nargs=2, metavar=("BASE", "CANDIDATE"))
     p.add_argument("--timeout", type=int, default=600)
     try:
         args = p.parse_args()
+        if args.require_mip_room:
+            if (not args.native or (args.native[0] ^ args.native[1]) != 128 or not (args.native[0] & 1)
+                    or not args.scene or "legacy" in args.scene or 0 in (args.mips or ())):
+                p.error("--require-mip-room needs an enhanced --scene, mipmaps and --native masks differing only by 128 with bit 1 set")
+            args.mips = [1, 1]
         if args.require_trails and args.layers is None:
             p.error("--require-trails needs --layers")
         if args.require_compact and (not any(args.cache or ()) or args.scene == ["legacy"]):
@@ -221,7 +241,7 @@ if __name__ == "__main__":
             p.error("--fields requires one scene and 1..64 increasing nonnegative fields")
         for key in ("batch", "recovery", "native"):
             pair = getattr(args, key)
-            retired = (8|128|8192|16384|32768|131072|524288|2097152) if key == "native" else 64
+            retired = (8|8192|16384|32768|131072|524288|2097152) if key == "native" else 64
             if pair and pair[0]!=pair[1] and not ((pair[0]^pair[1]) & ~retired):
                 p.error(f"--{key} changes only unused bits")
         run_pair(args)

@@ -28,7 +28,7 @@ typedef struct {
     uint8_t page, npal, ntile, tile[MPL_TILES], made, pending;
     uint16_t clut[MPL_PALS];          /* the PS1's palette words (x / 16 | y << 6) */
     uint8_t cell[1024];               /* each cell's palette */
-    uint32_t seen, hash, next, since, frame;
+    uint32_t layout, seen, hash, next, since, frame;
     uint32_t lv_ver, lv_page;         /* what its levels in s_mpl_lv were made from: page and colours, the page */
     uint8_t lv_ok;
 } MipLayer;
@@ -51,7 +51,9 @@ uint32_t g_mip_layers, g_mip_layer_pairs, g_mip_pairs_alone;   /* (of the map; t
 #define MPL_FIRST 56000               /* in a map's first pictures: about 4 ms */
 static int s_mpl_first, s_mpl_turn;
 static uint16_t s_mp_page[64 * 256] __attribute__((aligned(16)));
-static uint8_t s_mp_lv[2][128 * 128 / 2] __attribute__((aligned(16)));   /* (level 1; levels 2 and 3 in the second, 2048 bytes apart) */
+/* Shared refresh and unlayered build scratch. All three destinations
+ * are disjoint, aligned and in the same order as the resident EE copy. */
+static uint8_t s_mp_lv[MPL_BYTES] __attribute__((aligned(16)));
 static uint16_t s_mp_pals[MPL_PALS][16], s_mp_order[1024];
 static struct { int layer, at; uint32_t ver; } s_mpj;             /* layer + 1, 0: none */
 static int s_mpl_waits;                                                  /* frames to wait for a first fog copy */
@@ -71,6 +73,8 @@ static int mpl_find(uint32_t page, uint32_t clut)
 void gsb_mip_map_begin(void)
 {
     s_nmpl = 0; s_nmpp = 0;
+    s_mpj.layer = 0;   /* even a map without layers must release the previous build's scratch */
+    s_mpl_wait_frame = s_img_frame - 1;
     free(s_mpl); free(s_mpl_lv);
     s_mpl = NULL; s_mpl_lv = NULL;
     memset(s_mpk, 0, sizeof s_mpk);
@@ -154,18 +158,33 @@ void gsb_mip_map_end(void)
             s_mpk[h].key = key; s_mpk[h].layer = (uint8_t)li;
             ++g_mip_layer_pairs;
         }
-        g_mip_layers = (uint32_t)s_nmpl;
-        s_mpl_waits = 2; s_mpj.layer = 0; s_mpl_turn = 0; s_mpl_first = 60;
-        s_mpl_lv = s_nmpl ? malloc((size_t)s_nmpl * MPL_BYTES) : NULL;
-        if (!s_mpl_lv) s_nmpl = 0;            /* (no memory: a set for each pair, on demand) */
-        if (s_nmpl) {
-            MipLayer *fit = realloc(s_mpl, (size_t)s_nmpl * sizeof *s_mpl);
-            if (fit) s_mpl = fit;
+        /* A grid revision can reassign cells without changing the page
+         * or palette bytes. Include ownership once, outside the draw loop. */
+        for (int i = 0; i < s_nmpl; ++i) {
+            uint32_t seed = 2166136261u;
+            for (int k = 0; k < 1024; ++k) seed = (seed ^ s_mpl[i].cell[k]) * 16777619u;
+            s_mpl[i].layout = seed;
         }
     }
+    /* Retire the packing workspaces before requesting the largest block. */
     free(held);
     free(s_mpp);
     s_mpp = NULL;
+    if (s_nmpl) {
+        MipLayer *fit = realloc(s_mpl, (size_t)s_nmpl * sizeof *s_mpl);
+        if (fit) s_mpl = fit;
+        s_mpl_lv = malloc((size_t)s_nmpl * MPL_BYTES);
+    }
+    if (!s_mpl_lv) {
+        /* No memory or no shared pairs. On-demand builds use the same
+         * scratch, so leave no pending work or misleading layer counts. */
+        free(s_mpl); s_mpl = NULL;
+        s_nmpl = 0;
+        g_mip_pairs_alone += g_mip_layer_pairs;
+        g_mip_layer_pairs = 0;
+    }
+    g_mip_layers = (uint32_t)s_nmpl;
+    s_mpl_waits = 2; s_mpl_turn = 0; s_mpl_first = 60;
 }
 
 /* where a palette's own colours are: the fog bands are copied over rows
@@ -209,7 +228,7 @@ static uint32_t mpl_version(MipLayer *l)
     if (!l->made || v != l->seen) {
         static uint16_t pals[MPL_PALS][16];
         mpl_colours(l, pals);
-        uint32_t h = 2166136261u;
+        uint32_t h = l->layout;
         for (int p = 0; p < l->npal; p++) for (int i = 0; i < 16; i++) h = (h ^ pals[p][i]) * 16777619u;
         l->seen = v;
         if (!l->made) { l->made = 1; l->hash = h; }
@@ -236,8 +255,8 @@ static int mpl_work(const MipLayer *l, int li, int tpx, int tpy, uint32_t ver, i
     /* First publication has no readers. Write straight to its allocated
      * store. Refreshes still stage until the last cell so an animated
      * palette cannot expose a mixture of generations. */
-    uint8_t *first = l->lv_ok ? s_mp_lv[0] : mpl_levels(li);
-    uint8_t *rest = l->lv_ok ? s_mp_lv[1] : first + 8192;
+    uint8_t *first = l->lv_ok ? s_mp_lv : mpl_levels(li);
+    uint8_t *rest = first + 8192;
     s_mpj.at = mip_cells_run((const uint8_t *)s_mp_page, l->cell, (const uint16_t (*)[16])s_mp_pals, s_mp_order,
                              at, budget, first, rest, rest + 2048);
     return budget - 21 * (s_mpj.at - at) - 8 * (int)(s_mip4_misses - misses);
@@ -275,10 +294,7 @@ static void mpl_pump(void)
         }
         left = mpl_work(l, li, tpx, tpy, ver, left);
         if (s_mpj.at < 1024) break;
-        if (l->lv_ok) {
-            memcpy(mpl_levels(li), s_mp_lv[0], 8192);
-            memcpy(mpl_levels(li) + 8192, s_mp_lv[1], 2048 + 512);
-        }
+        if (l->lv_ok) memcpy(mpl_levels(li), s_mp_lv, MPL_BYTES);
         l->lv_ok = 1; l->lv_ver = ver; l->lv_page = page;
         s_mpj.layer = 0;
         ++g_mip_layers_made;

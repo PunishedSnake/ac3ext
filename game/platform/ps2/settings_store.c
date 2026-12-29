@@ -122,6 +122,7 @@ void platform_settings_apply(void)
      * and patches, 64 the mip lanes, both as at cd731a4) */
     g_land_rules = !(native & 32);
     g_mip_stable = !(native & 64);
+    { extern int g_mip_room; g_mip_room = !(native & 128); }   /* compare to 42b9989's staging and lane policy */
     /* (256: as at 214310b: the far land's banks; 2048 a set of mip levels for each page
      * and palette; 4096 each terrain model's materials numbered on its own;
      * 65536 each packet waits for the one before it and for the blank,

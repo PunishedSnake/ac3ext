@@ -524,11 +524,12 @@ retired bit 8. In particular, 28 omits both mip lanes and topology.
 |---|---|---|---|
 | 32 | the coarse far land's cell rule | bit 2 below | far_mesh.c |
 | 64 | mip lanes taken from pages still in use | below | gs_imgcache.c |
+| 128 | full staging, single-page conversions and hashed layer memos as at 42b9989 | smaller staging when safe, idle wide pages as a last resort and dedicated layer entries | gs_core.c, gs_display.c, gs_targets.c, gs_imgcache.c |
 | 256 | the far land of 214310b | banks from the tiles' faces, rings owned tile by tile, the view's window baked first | far_mesh.c |
 | 2048 | a set of mip levels for each page and palette | one for each layer of a page | gs_mip_cells.c |
 | 4096 | each terrain model's materials numbered on its own | the map's tables of eight | far_terrain.c, gs_vu1_far.c |
 | 8, 8192, 16384 | (free: the PS1 GPU's command parser and its walk of ordering tables, gone) | | |
-| 128, 32768, 524288 | (free: what the EE projected and cut up as the PS1 did, gone) | | |
+| 32768, 524288 | (free: what the EE projected and cut up as the PS1 did, gone) | | |
 | 512 | EDGE SMOOTHING's passes all in one place: the picture must be the one of a single pass | a part of a pixel apart | gs_samples.c |
 | 1024 | EDGE SMOOTHING's memory map, but one pass | two or four | gs_samples.c |
 | 65536 | a packet waits for the one before it and for the blank | packets queue | gs_core.c, gs_display.c |
@@ -591,6 +592,33 @@ readbacks), whose LRU dropped a mip slot, and the next frame built a
 chain again (the city: ~290 rebuilds and up to 2,277 readbacks per 600
 fields). Value 64 restores that rule. Base textures can reclaim the slot. The memo checks the four source tile versions and
 the palette tile even within a field. Zero restores the previous admission policy.
+
+On the smoothed 480-line map with mip lanes enabled and both bloom and
+light shafts off, keep W at GS pages 240..319. Stage CT16 in 256×64 tiles
+at 320..323, palettes at 324..327 and 24 texture slots at 328..423.
+Reservations come out of those slots as before. Keep the smoothed
+replacement quota unchanged. Split uploads with room for transfer padding
+and derive pitch and TEX0 from the installed map. Map changes retire
+targets and invalidate cache and register state at present. Bloom and
+shafts must wait for full staging (512×128, 21 slots) if enabled live.
+Other display maps retain their original sizes.
+
+In stable mode a wide page can supply space only after empty slots,
+free or cold lanes and idle single pages fail. Check the head's age,
+alignment, every tail's owner and every pin. Retire the entire span and
+invalidate its base memos together. The three mip records must belong to
+one lane in one slot. Stamp and pin that slot once. Keep source versions
+and epoch checks on positive and negative entries. A shared layer has
+its own memo index and its version covers cell assignment and colours.
+Cancel any outstanding scratch job on map entry, even on a failed allocation.
+Publish refreshes only when all three levels are ready.
+
+For enabled `page_mips` calls, add `mip_memo_hits` to `mip_asks` to obtain
+total requests. This excludes material reuse that bypasses the function.
+`mip_missing` counts base-only returns. Its components are pressure plus
+pressure repeats, pending, early fog, pinned and deferred. Deferred covers
+the raw build quota and priority postponements, including their retries.
+A repeated pressure refusal performs no new lane search.
 
 Bit 4 uses the exact number of four-quad cells. Each size partitions
 a pin word into fixed disjoint lanes. A match still checks all tags.

@@ -37,16 +37,29 @@
  *   targets and Z buffer as in the plain map (0..239)
  *   W        240..319 CT16
  *   staging 320..335, palettes 336..339, textures 340..423 (21 slots)
+ *   with mip lanes and no stage-sized post effect, tile transfers instead:
+ *   staging 320..323, palettes 324..327, textures 328..423 (24 slots)
  */
 #define IMG_PAGE 424
 #define IMG_X0   320                           /* VRAM x of the PS1 VRAM image's left edge (gs_vram.c) */
 #define IMG_FBW  11                            /* 704 / 64 */
 #define IMG_BLK  (IMG_PAGE * 32)
-typedef struct { int fbp1, zbuf, stage_blk, clut_blk, texc0, slots, hmax, samples; } GsMap;   /* (samples: W's page, 0: none) */
-static const GsMap k_map480 = { 80, 160, 240 * 32, 256 * 32, 260 * 32, 41, 512, 0 };
-static const GsMap k_map480s = { 80, 160, 320 * 32, 336 * 32, 340 * 32, 21, 512, 240 };
-static const GsMap k_map1080 = { 90, 180, 270 * 32, 286 * 32, 290 * 32, 33, 576, 0 };
-static GsMap s_map AC3_HOT_INIT = { 80, 160, 240 * 32, 256 * 32, 260 * 32, 41, 512, 0 };
+typedef struct { int fbp1, zbuf, stage_blk, clut_blk, texc0, slots, hmax; uint16_t samples, stage_shift; } GsMap;
+static const GsMap k_map480 = { 80, 160, 240 * 32, 256 * 32, 260 * 32, 41, 512, 0, 0 };
+static const GsMap k_map480s = { 80, 160, 320 * 32, 336 * 32, 340 * 32, 21, 512, 240, 0 };
+static const GsMap k_map480m = { 80, 160, 320 * 32, 324 * 32, 328 * 32, 24, 512, 240, 1 };
+static const GsMap k_map1080 = { 90, 180, 270 * 32, 286 * 32, 290 * 32, 33, 576, 0, 0 };
+static GsMap s_map AC3_HOT_INIT = { 80, 160, 240 * 32, 256 * 32, 260 * 32, 41, 512, 0, 0 };
+/* samples is W's page (zero if absent). Keep the pitch and TEX0 in step
+ * with the installed layout even while a settings change is pending. */
+static inline int stage_w(const GsMap *m) { return 512 >> m->stage_shift; }
+static inline int stage_h(const GsMap *m) { return 128 >> m->stage_shift; }
+static const GsMap *gs_layout(int hd, int fy, int samples, int mips, int bloom, int shafts)
+{
+    if (hd) return &k_map1080;
+    if (fy != (2 << 16) || samples <= 1) return &k_map480;
+    return mips && !bloom && !shafts ? &k_map480m : &k_map480s;
+}
 #define K_DIMX GS_SET_DIMX(4, 0, 5, 1, 2, 6, 3, 7, 5, 1, 4, 0, 3, 7, 2, 6)   /* (the PS1's dither matrix, 3-bit signed) */
 int g_gs_samples;                             /* EDGE SMOOTHING: times the 3D world is drawn (0 or 1: once; 2, 4) */
 /* The targets' and the Z buffer's formats: of the two groups of the GS (User's
@@ -80,8 +93,8 @@ static void dbg_trace(const char *fmt, ...) __attribute__((format(printf, 1, 2))
 #define TARGET_FBP1    (s_map.fbp1)
 #define ZBUF_FBP       (s_map.zbuf)
 #define STAGE_BLK      (s_map.stage_blk)
-#define STAGE_W        512
-#define STAGE_H        128
+#define STAGE_W        stage_w(&s_map)
+#define STAGE_H        stage_h(&s_map)
 #define CLUT_BLK       (s_map.clut_blk)
 #define CLUT_ROWS      32
 #define TEXC_BLOCK0    (s_map.texc0)

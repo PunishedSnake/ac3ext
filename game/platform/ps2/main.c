@@ -181,6 +181,8 @@ static void on_field(void)
         rt_log("VU tail remaps joined/split %u/%u\n", hw_stats.remap_joins, hw_stats.remap_splits);
         rt_log("mip priority postponements %u\n", hw_stats.mip_priority_wait);
         rt_log("terrain chain pressure %u\n", hw_stats.mip_pressure);
+        rt_log("terrain mip memo hits %u, pressure repeats %u, pending %u, early fog %u, pinned %u, wide conversions %u\n",
+               hw_stats.mip_memo_hits, hw_stats.mip_pressure_repeats, hw_stats.mip_pending, hw_stats.mip_early, hw_stats.mip_pinned, hw_stats.mip_conv_wide);
 #ifndef AC3_TEST_SCRIPT
         gsb_report_cache();
 #endif

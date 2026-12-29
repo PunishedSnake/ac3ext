@@ -116,6 +116,21 @@ def check_batch_harness():
             except ValueError:
                 continue
             raise AssertionError("accepted wrong recovery settings")
+        for native, shape in ((31, "256x64, texture slots 24"), (159, "512x128, texture slots 21")):
+            opts = settings("start", "extended", 127, native, require_mip_room=True)
+            assert {"mipmaps=1", "edge_smoothing=1", "bloom=0", "light_shafts=0"} <= set(opts)
+            prefix = applied + f"settings: native_batch {native}\ngs: staging {shape}\n"
+            memo = "terrain mip memo checked 85 bad 0\n"
+            log.write_text(prefix + memo)
+            assert validate(out, 1, 127, native, require_mip_room=True)
+            for bad in (prefix, prefix + memo[:26], prefix + memo.replace("85", "0"),
+                        prefix + memo.replace("bad 0", "bad 2"), prefix.replace(shape, "512x128, texture slots 41") + memo):
+                log.write_text(bad)
+                try:
+                    validate(out, 1, 127, native, require_mip_room=True)
+                except ValueError:
+                    continue
+                raise AssertionError("accepted unverified mip layout")
         for body in ("", applied.replace("127", "0"), applied.replace("sky 0", "sky 1"),
                      applied + "terrain detail cumulative hits 5 checks 1 bad 1"):
             log.write_text(body)
@@ -1876,7 +1891,11 @@ static uint32_t page_ver[32];
 static uint32_t page_version(int x, int y, int depth) { return page_ver[(x >> 6) | (y >> 8) << 4]; }
 static const uint16_t *page_at(int x) { static uint16_t p[256][64]; for (int j = 0; j < 256; ++j) memcpy(p[j], &vram[j][x], 128); return p[0]; }
 #include <stdlib.h>
+static int fail_levels;
+static void *test_alloc(size_t n) { return fail_levels && n == 10752 ? NULL : malloc(n); }
+#define malloc test_alloc
 """ + source("runtime/src/gs/gs_mip.h") + source("runtime/src/gs/gs_mip_cells.c") + r"""
+#undef malloc
 static uint32_t rng = 99;
 static uint32_t rnd(uint32_t n) { rng = rng * 1664525u + 1013904223u; return (rng >> 8) % n; }
 typedef struct { uint32_t uv0, uv1, uv2; } Quad;
@@ -2012,6 +2031,181 @@ int main(void)
     /* a map's first pictures: both within a few */
     map(q, n);
     for (frames = 0; !(s_mpl[0].lv_ok && s_mpl[1].lv_ok); ++frames) { s_fog_recent = 3; ++s_img_frame; mpl_pump(); assert(frames < 8); }
+    /* Swap cell ownership while page and palette bytes stay the same. */
+    n=2; q[0]=quad(6,20,0,0,63,63); q[1]=quad(6,21,64,0,63,63);
+    map(q,n); const uint32_t tag=mpl_version(s_mpl);
+    q[1]=quad(6,21,128,0,63,63); map(q,n); assert(tag!=mpl_version(s_mpl));
+    s_mpj.layer=1; fail_levels=1;
+    gsb_mip_map_begin(); gsb_mip_map_quad(20u<<16,6u<<16,0); gsb_mip_map_end();
+    assert(!s_mpj.layer && !s_nmpl && !s_mpl && !s_mpl_lv && mpl_find(6,20)<0);
+    assert(!g_mip_layers && !g_mip_layer_pairs && g_mip_pairs_alone==1);
+    fail_levels=0; map(q,n); assert(g_mip_layers==1);
+    return 0;
+}
+""")
+        layout = (region(core, "#define IMG_PAGE", "#define K_DIMX")
+                  + region(core, "#define STAGE_BLK", "/* ---- the GS stream"))
+        run(cc, tmp, "gs_map_staging", include + layout + r"""
+#define rt_fatal(...) abort()
+#define REP_SLOTS 20
+""" + region(source("runtime/src/gs/gs_check.c"), "static void gs_map_check_one", "#ifdef AC3_TEST_SCRIPT")
+        + region(source("runtime/src/gs/gs_texrep.c"), "static int rep_slots_fit(", "/* at a frame's start") + r"""
+typedef struct { int valid, x, y, w, h; } HiresTarget;
+static HiresTarget s_hr[2] = {{1, 5, 3, 640, 257}, {1, 5, 260, 640, 249}};
+static int s_hr_off, resets, from_ram;
+static uint16_t src[512][1040];
+static uint8_t seen[512][1024];
+static void state_forget(void) { ++resets; }
+static void stage_into(int t, int x, int y, int w, int h, const uint16_t *p, int stride)
+{
+    assert(w > 0 && h > 0 && h <= STAGE_H);
+    assert(((x+w+7)&~7) - (x&~7) <= STAGE_W);
+    assert(y >= s_hr[t].y && y+h <= s_hr[t].y+s_hr[t].h);
+    assert(stride == 1040 && p == (from_ram ? &src[y-1][x-2] : NULL));
+    for (int j=y; j<y+h; ++j) for (int i=x; i<x+w; ++i) assert(!seen[j][i]++);
+}
+""" + region(source("runtime/src/gs/gs_targets.c"), "static void targets_load_piece(", "/* Split the toroidal") + r"""
+int main(void)
+{
+    gs_map_check();
+    assert(sizeof s_map == 32);
+    for (int i=0; i<64; ++i) {
+        const int hd=i&1, fy=(i&2 ? 2 : 1)<<16, samples=i&4 ? 4 : 1;
+        s_map = *gs_layout(hd, fy, samples, i&8, i&16, i&32);
+        assert(s_map.slots == (hd ? 33 : (i&6)!=6 ? 41 : i==14 ? 24 : 21));
+        assert(STAGE_BLK + STAGE_W * STAGE_H / 128 == CLUT_BLK);
+        assert(TEXC_BLOCK0+TEXC_SLOT_BLKS*s_map.slots <= IMG_BLK);
+        if (s_map.samples) assert(rep_slots_fit() == 10);
+        if (s_map.samples && s_map.stage_shift) assert(STAGE_W == 256 && STAGE_H == 64);
+    }
+    for (int small=0; small<2; ++small) for (from_ram=0; from_ram<2; ++from_ram) {
+        s_map = *gs_layout(0, 2<<16, 2, small, 0, 0);
+        memset(seen,0,sizeof seen); resets=0;
+        targets_load_piece(2,1,1000,510,from_ram ? src[0] : NULL,1040);
+        assert(resets==1);
+        for (int y=0;y<512;++y) for (int x=0;x<1024;++x)
+            assert(seen[y][x] == (x>=5 && x<645 && y>=3 && y<509));
+    }
+    return 0;
+}
+""")
+        # Actual layer generation, negative/positive memos, allocation and upload.
+        # The footprint is synthetic. The host mocks VRAM, pins and the GS sink.
+        cache = source("runtime/src/gs/gs_texcache.c")
+        run(cc, tmp, "mip_capacity", include + layout + r"""
+#include <stdio.h>
+#define AC3_NATIVE_PS2
+#define AC3_TEST_SCRIPT
+#define rt_log printf
+#define TMEMO_N 8
+#define GS_PSM_4 20
+#define ad(...) ((void)0)
+static int g_gs_mipmaps=1, g_mip_table=1;
+static struct { int valid, slot; } s_tmemos[TMEMO_N];
+static uint32_t s_page_epoch, s_img_frame=1, s_imgc_epoch=1, s_tile_ver[128];
+static unsigned uploads, palette, page;
+static int expecting;
+static void vram_prefetch(int x,int y,int w,int h) {}
+static void vram_read(int x,int y,int w,int h,uint16_t *d,int stride)
+{
+    for (int j=0;j<h;++j) for (int i=0;i<w;++i)
+        d[j*stride+i] = (uint16_t)((y+j)*521+(x+i)*43+(h==1 ? palette : page));
+}
+static uint32_t page_version(int x,int y,int depth) { return s_tile_ver[(x>>6)+(y>>6)*16]; }
+""" + source("game/platform/ps2/hardware_stats.h") + "\nstruct hardware_stats hw_stats;\n"
+        + region(cache, "typedef struct {", "static inline uint64_t span_mask")
+        + region(cache, "static uint32_t s_clut_frame", "static inline unsigned chash_of")
+        + region(image, "#define IMGC_N", "static void imgc_layout(")
+        + region(image, "/* A miss is only valid", "/* The regular build reports")
+        + region(image, "static inline int imgc_pinned(", "static void imgc_upload(")
+        + source("runtime/src/gs/gs_mip.h") + source("runtime/src/gs/gs_mip_cells.c")
+        + region(image, "static int pmip_find(", "/* The terrain's pages") + r"""
+static void texrep_upload(int blk,int tbw,int psm,int y,int w,int h,const uint8_t *p,int row)
+{
+    int l=uploads++%3, off=blk-TEXC_BLOCK0;
+    assert(tbw==2 && psm==20 && !y && w==(128>>l) && h==w && row==w/2);
+    assert(off>=0 && off+(32>>(2*l))<=TEXC_SLOTS*TEXC_SLOT_BLKS);
+    assert((pinned_slots>>(off/128))&1);
+    for (int i=0;i<(32>>(2*l));++i) assert(imgc_owner(off+i)==imgc_id(off)+1);
+    const uint8_t *src=expecting>=0 ? mpl_levels(expecting) : s_mp_lv;
+    assert(p==src+(l==0 ? 0 : l==1 ? 8192 : 10240));
+}
+""" + image[image.index("static inline int mip_memo_at("):] + r"""
+static int ask(int i)
+{
+    const int pg=6+i%8;
+    expecting=mpl_find(pg,((128+i)<<6)|20);
+    int b[3]; uint64_t used=1, old=pinned_slots;
+    int ok=page_mips(pg*64,0,320,128+i,b,&used);
+    assert(pinned_slots==old);
+    if (!ok) { assert(used==1); return 0; }
+    for (int l=0;l<3;++l) {
+        const int off=b[l]-TEXC_BLOCK0;
+        assert(used==(1ull | (1ull<<(off/128))));
+        const ImgEnt *g=&s_imgc[imgc_id(off)];
+        assert(g->valid && g->w==l+1 && g->frame==s_img_frame && g->off==off);
+    }
+    return 1;
+}
+static void footprint(int room,int base)
+{
+    g_mip_room=room;
+    s_map=*gs_layout(0,2<<16,2,room,0,0);
+    s_post_slots=1;
+    unsigned capacity=(TEXC_SLOTS-base)*3, want=capacity<9 ? capacity : 9;
+    memset(s_slots,0,sizeof s_slots); imgc_reset(); ++s_img_frame;
+    for (int j=0;j<base;++j)
+        s_slots[j]=(TexSlot){.valid=1,.head=j,.tpx=j*64,.used=++s_use_clock};
+    pinned_slots=(1ull<<base)-1;
+    memset(&hw_stats,0,sizeof hw_stats); uploads=0;
+    for (int f=0;f<3;++f) {
+        ++s_img_frame;
+        for (int pass=0;pass<4;++pass) for (int i=0;i<9;++i) assert(ask(i)==(i<want));
+        assert(uploads==3*want);
+    }
+    assert(hw_stats.mip_pressure==3*(9-want) && hw_stats.mip_pressure_repeats==9*(9-want));
+    assert(!hw_stats.mip_deferred && hw_stats.mip_missing==12*(9-want));
+    assert(hw_stats.mip_memo_hits==9*want && hw_stats.mip_memo_hits+hw_stats.mip_asks==108);
+    printf("mip pressure fixture: %d slots, %d base, %u/9 chains, %u/108 misses, %u uploads\n",
+           TEXC_SLOTS,base,want,hw_stats.mip_missing,uploads);
+}
+int main(void)
+{
+    for (int n=128;n<=256;n*=2) {
+        for (int i=0;i<MPL_MAX;++i) assert(mip_memo_at(i,0,n)==i);
+        for (unsigned k=0;k<65536;++k) {
+            const int index=mip_memo_at(-1,k<<16,n);
+            assert(index>=MPL_MAX && index<n);
+        }
+    }
+    gsb_mip_map_begin();
+    for (int i=0;i<9;++i) gsb_mip_map_quad((unsigned)((128+i)*64+20)<<16,(6+i%8)<<16,0xffffffffu);
+    gsb_mip_map_end(); assert(s_nmpl==9);
+    for (int i=0;i<70;++i) { ++s_img_frame; mpl_pump(); }
+    for (int i=0;i<9;++i) assert(s_mpl[i].lv_ok);
+    footprint(0,18); footprint(1,21); footprint(1,18);
+    /* A real slot retirement invalidates even a same-picture memo. */
+    const int li=mpl_find(6,128*64+20);
+    int e[3]; assert(pmip_find(384,0,-1-li,s_mpl[li].lv_ver,e));
+    imgc_slot_drop(s_imgc[e[0]].off/128);
+    assert(ask(0) && uploads==30);
+    /* Raw pairs use the one-build quota. CLUT changes may not hit the
+     * prior chain, and restoring the palette must find it even then. */
+    ++s_img_frame; assert(ask(9) && uploads==33 && expecting<0);
+    assert(ask(9) && uploads==33);
+    palette++; ++s_tile_ver[37];
+    assert(!ask(9) && !ask(9) && hw_stats.mip_deferred==2);
+    palette--; ++s_tile_ver[37]; assert(ask(9) && uploads==33);
+    ++s_img_frame; page++; ++s_tile_ver[7]; assert(ask(9) && uploads==36);
+    g_gs_mipmaps=0; assert(!ask(0)); g_gs_mipmaps=1;
+    g_mip_lanes=0; assert(!ask(0)); g_mip_lanes=1;
+    assert(s_memo_checks && !s_memo_bad);
+    /* Reset and request during a partial layer refresh. This is neither
+     * a failed GS reservation nor a spent on-demand CPU quota. */
+    imgc_reset(); s_mpl[li].lv_ok=0;
+    assert(!ask(0) && !ask(0) && hw_stats.mip_pending==2);
+    assert(hw_stats.mip_missing==hw_stats.mip_deferred+hw_stats.mip_pending+
+           hw_stats.mip_early+hw_stats.mip_pinned+hw_stats.mip_pressure+hw_stats.mip_pressure_repeats);
     return 0;
 }
 """)
@@ -2025,7 +2219,7 @@ static uint32_t s_img_frame;
 typedef struct { int valid, tpx, tpy, head, depth; uint32_t used; } TexSlot;
 static TexSlot s_slots[4];
 static struct { int valid, slot; } s_tmemos[1];
-static int slot_span(int d) { return 1; }
+static int slot_span(int d) { return d == 0 ? 1 : d == 1 ? 2 : 4; }
 static uint32_t s_use_clock, s_imgc_epoch, s_clut_frame, s_page_epoch;
 static uint64_t pinned_slots;
 static uint32_t s_frame_clock[8], s_frame_no;
@@ -2040,8 +2234,10 @@ int main(void)
     {
         MipWait first={0}, frequent={0};
         uint32_t versions[5]={1,2,3,4,5};
-        mip_wait(&first, 7, versions, 1);
-        for (int i=0;i<32;++i) mip_wait(&frequent, 0, versions, 1);
+        mip_wait(&first, 7, versions, 1, MW_QUOTA);
+        mip_wait(&frequent, 0, versions, 1, MW_PRESSURE);
+        for (int i=0;i<31;++i) mip_vote(&frequent, 1);
+        assert(frequent.votes == 32 && frequent.reason==MW_PRESSURE && first.reason==MW_QUOTA);
         assert(mip_waiting(&frequent,0,versions) && !mip_waiting(&frequent,7,versions));
         for (int i=0;i<5;++i) {
             versions[i]++;
@@ -2070,6 +2266,20 @@ int main(void)
         for (int i = 0; i < 4; ++i) s_slots[i] = (TexSlot){ .valid = 1, .tpx = 64 * i, .tpy = 0, .head = i, .depth = 0, .used = 100 + i };
         s_slots[2].used = 40;                                                /* (idle since before the oldest frame kept) */
         assert(mip_lane(pos) && pos[0] / 128 == 2);
+        for (int depth=1;depth<=2;++depth) {
+            const int span=1<<depth;
+            for (int i=0;i<4;++i)
+                s_slots[i]=(TexSlot){.valid=1,.head=0,.depth=depth,.used=1,.tpx=i>=span ? -3 : i ? -1 : 64};
+            s_tmemos[0].slot=span-1; s_tmemos[0].valid=1;
+            for (int d=0;d<span;++d) { pinned_slots=1u<<d; assert(!mip_lane(pos)); }
+            pinned_slots=0;
+            g_mip_room=0; assert(!mip_lane(pos)); g_mip_room=1;
+            s_slots[0].used=50; assert(!mip_lane(pos)); s_slots[0].used=1;
+            s_slots[1].head=1; assert(!mip_lane(pos)); s_slots[1].head=0;
+            assert(s_tmemos[0].valid && mip_lane(pos) && pos[0]==0 && !s_tmemos[0].valid);
+            for (int d=1;d<span;++d) assert(!s_slots[d].valid);
+            for (int d=span;d<4;++d) assert(s_slots[d].valid && s_slots[d].tpx==-3);
+        }
         for (int i = 0; i < 512; ++i) if (imgc_owner(i)) imgc_free(&s_imgc[imgc_owner(i) - 1]);
         memset(s_slots, 0, sizeof s_slots); memset(s_frame_clock, 0, sizeof s_frame_clock);
         s_frame_no = 0; s_clut_frame = s_use_clock = 0;
