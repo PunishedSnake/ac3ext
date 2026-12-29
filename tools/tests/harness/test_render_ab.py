@@ -20,7 +20,7 @@ class Comparison(unittest.TestCase):
         self.assertEqual(config("legacy", 8)["mipmaps"], "0")
         self.assertEqual(config("fire", 8)["research_mission"], "9")
 
-    def test_image_selection(self):
+    def test_hybrid_selection(self):
         for scene, pair in [("fire", ("1", "1")), ("legacy", ("0", "0"))]:
             cfg = dict(arg.split("=", 1) for arg in settings(scene, "extended", 127, 31, cache=1)[1::2])
             self.assertEqual((cfg["texcache"], cfg["mipmaps"]), pair)
@@ -40,8 +40,17 @@ class Comparison(unittest.TestCase):
                 (out/"AC3LOG.TXT").write_text(text)
                 return validate(out, 6500, 127, 30, mips=0, recovery=2, mission=28)
             self.assertEqual(check(msg), [target])
-            (out/"AC3LOG.TXT").write_text(msg.replace("texcache 0", "texcache 1"))
-            self.assertEqual(validate(out, 6500, 127, 30, cache=1, mips=0, mission=28), [target])
+            hybrid = msg.replace("texcache 0", "texcache 1")
+            counts = ("adaptive: evictions 4 candidates 3 loads 1 bytes 8192 hits 2 escapes 0 "
+                      "busy 0 changed 0 checked 3 bad 0\n")
+            for bad in ("", counts.replace("checked 3", "checked 2"), counts.replace("bad 0", "bad 1")):
+                (out/"AC3LOG.TXT").write_text(hybrid + bad)
+                with self.assertRaisesRegex(ValueError, "Hybrid"):
+                    validate(out, 6500, 127, 30, cache=1, mips=0, mission=28)
+            (out/"AC3LOG.TXT").write_text(hybrid + counts)
+            for cache in (1, 2):
+                self.assertEqual(validate(out, 6500, 127, 30, cache=cache, mips=0, mission=28,
+                                          require_compact=True), [target])
             with self.assertRaisesRegex(ValueError, "texcache"):
                 validate(out, 6500, 127, 30, cache=1)
             with self.assertRaisesRegex(ValueError, "remap"):
