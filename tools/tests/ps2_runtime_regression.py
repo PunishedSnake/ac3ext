@@ -1612,7 +1612,7 @@ static int draw(PrimState p, int pal) {
 static void reset(int mode) {
     g_gs_imgcache=mode;
     imgc_layout(); imgc_reset();
-    assert(s_hybrid==(mode==2) && s_img_slots==(mode==1) && !!s_imemo==(mode==1));
+    assert(s_hybrid==(mode==2) && s_img_slots==(mode==1) && !!s_images.memo==(mode==1));
     memset(s_slots,0,sizeof s_slots);
     transferred=0;
 }
@@ -1634,11 +1634,11 @@ int main(void) {
     assert(adaptive_key(960,256,1)<0 && adaptive_key(320,0,2)<0);
     assert(adaptive_key(256,0,0)<0 && adaptive_key(321,0,0)<0);
     assert(cycle(0,4)==4*32768);
-    assert(cycle(2,4)==4*32768 && !s_ah.loads);
+    assert(cycle(2,4)==4*32768 && !s_adaptive.stats.loads);
     unsigned base=cycle(0,5), compact=cycle(2,5);
     printf("Adaptive Pages, synthetic 5 pages in 4 slots over 16 frames: %u -> %u bytes, %u loads, %u hits\n",
-           base,compact,s_ah.loads,s_ah.hits);
-    assert(base==16*5*32768 && compact<base && s_ah.loads && s_ah.hits);
+           base,compact,s_adaptive.stats.loads,s_adaptive.stats.hits);
+    assert(base==16*5*32768 && compact<base && s_adaptive.stats.loads && s_adaptive.stats.hits);
     for(int d=0;d<=1;d++) for(int q=0;q<4;q++) {
         reset(2);
         PrimState p={896,256,d};
@@ -1657,9 +1657,9 @@ int main(void) {
             int t=a->tile+16*j;
             assert(!(s_marked.word[t>>5] & (1u<<(t&31))));
         }
-        assert(s_ah.loads==1 && s_ah.bytes==(8192u<<d));
-        assert(draw(p,7) && s_ah.hits==1 && s_ah.loads==1);
-        assert(s_ah.checked==2 && !s_ah.bad);
+        assert(s_adaptive.stats.loads==1 && s_adaptive.stats.bytes==(8192u<<d));
+        assert(draw(p,7) && s_adaptive.stats.hits==1 && s_adaptive.stats.loads==1);
+        assert(s_adaptive.stats.checked==2 && !s_adaptive.stats.bad);
         ImgEnt *g=&s_imgc[a->entry-1];
         assert(g->x==p.tpx+(q&1)*(32<<d) && g->y==p.tpy+(q>>1)*128);
         if(q==0) {
@@ -1667,7 +1667,7 @@ int main(void) {
             assert(!draw(p,7) && a->cooldown && !a->entry);
         } else if(q==1) {
             u[0]=128;
-            assert(!draw(p,7) && a->cooldown && s_ah.escapes==1);
+            assert(!draw(p,7) && a->cooldown && s_adaptive.stats.escapes==1);
         } else if(q==2) {
             rs.tw_mask_x=1;
             assert(!draw(p,7) && a->cooldown);
@@ -1680,8 +1680,8 @@ int main(void) {
             assert(adaptive_space(32)==-1);
             /* Exhaustion of the compact quota must still bind a full page. */
             pinned_slots=0;
-            s_admissions=HY_BUDGET;
-            assert(!draw(p,7) && s_ah.busy==1 && a->cooldown);
+            s_adaptive.admissions=HY_BUDGET;
+            assert(!draw(p,7) && s_adaptive.stats.busy==1 && a->cooldown);
         }
     }
     reset(2);
@@ -1734,7 +1734,7 @@ static int use(int x,int y,int u0,int u1,int v0,int v1) {
 }
 int main(void) {
     static IMemo memo[IMEMO_N];
-    s_imemo = memo;
+    s_images.memo = memo;
     _Static_assert(sizeof(IMemo)==32, "page identity fits unused padding");
     imgreg_reset();
     assert(!use(768,256,256,256,0,1));

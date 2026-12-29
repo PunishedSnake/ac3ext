@@ -11,10 +11,12 @@ typedef struct {
     uint8_t evicted, misses, seen, tile, resident;
 } AdaptivePage;
 static AdaptivePage s_adapt[64];
-static unsigned s_pressure, s_admissions;
 static struct {
-    unsigned evictions, eligible, loads, hits, escapes, busy, changed, bytes, checked, bad;
-} s_ah;
+    unsigned pressure, admissions;
+    struct {
+        unsigned evictions, eligible, loads, hits, escapes, busy, changed, bytes, checked, bad;
+    } stats;
+} s_adaptive;
 
 static inline int adaptive_key(int x, int y, int d)
 {
@@ -42,7 +44,7 @@ static inline void adaptive_evict(const TexSlot *s)
     if (k >= 0) {
         s_adapt[k].resident = 0;
         s_adapt[k].evicted = 1;
-        ++s_ah.evictions;
+        ++s_adaptive.stats.evictions;
     }
 }
 
@@ -55,8 +57,8 @@ static inline int adaptive_lazy(const PrimState *p, const RasterState *rs)
 static void adaptive_reset(void)
 {
     memset(s_adapt, 0, sizeof s_adapt);
-    memset(&s_ah, 0, sizeof s_ah);
-    s_pressure = s_admissions = 0;
+    memset(&s_adaptive.stats, 0, sizeof s_adaptive.stats);
+    s_adaptive.pressure = s_adaptive.admissions = 0;
 }
 
 /* Index data alone controls residency. CLUT changes still go through the
@@ -71,10 +73,10 @@ static inline int adaptive_current(const AdaptivePage *a)
 static void adaptive_frame(void)
 {
     unsigned pressure = 0;
-    s_admissions = 0;
+    s_adaptive.admissions = 0;
     for (int k = 0; k < 64; ++k) pressure += s_adapt[k].evicted;
-    if (pressure) { if (s_pressure < 8) ++s_pressure; }
-    else if (s_pressure) --s_pressure;
+    if (pressure) { if (s_adaptive.pressure < 8) ++s_adaptive.pressure; }
+    else if (s_adaptive.pressure) --s_adaptive.pressure;
 
     for (int k = 0; k < 64; ++k) {
         AdaptivePage *a = &s_adapt[k];
@@ -86,10 +88,10 @@ static void adaptive_frame(void)
         } else if (a->stable) --a->stable;
         if (!a->stable) a->entry = a->compact = a->misses = 0;
         if (!a->cooldown && a->stable >= HY_STABLE && a->misses >= 2 &&
-            s_pressure >= HY_PRESSURE) a->compact = 1;
+            s_adaptive.pressure >= HY_PRESSURE) a->compact = 1;
         /* Once admitted leave a useful hit alone even if the resulting
          * reduction in churn takes pressure below the admission threshold. */
-        s_ah.eligible += a->compact;
+        s_adaptive.stats.eligible += a->compact;
         a->coverage = 0;
         a->seen = a->evicted = a->resident = 0;
     }
@@ -129,7 +131,7 @@ static AdaptivePage *adaptive_observe(const PrimState *p, const RasterState *rs,
     const int k = adaptive_key(p->tpx,p->tpy,p->depth);
     if (k < 0) return NULL;
     AdaptivePage *a = &s_adapt[k];
-    if (a->cooldown || (!s_pressure && !a->compact)) return NULL;
+    if (a->cooldown || (!s_adaptive.pressure && !a->compact)) return NULL;
     if (rs->tw_mask_x || rs->tw_mask_y || n < 2 || n > 4) {
         adaptive_pin(a);
         return NULL;
@@ -139,7 +141,7 @@ static AdaptivePage *adaptive_observe(const PrimState *p, const RasterState *rs,
     const unsigned shift = (q & 1)*4 + (q >> 1)*32;
     if ((a->coverage & ~(0x0f0f0f0full << shift)) ||
         ((a->stable || a->compact) && q != a->quadrant)) {
-        s_ah.escapes += a->compact;
+        s_adaptive.stats.escapes += a->compact;
         adaptive_pin(a);
         return NULL;
     }
@@ -151,7 +153,7 @@ static AdaptivePage *adaptive_observe(const PrimState *p, const RasterState *rs,
     }
     a->seen = 1;
     if (!adaptive_current(a)) {
-        ++s_ah.changed;
+        ++s_adaptive.stats.changed;
         adaptive_pin(a);
         return NULL;
     }

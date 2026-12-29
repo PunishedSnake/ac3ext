@@ -45,7 +45,7 @@ static int adaptive_space(int blocks)
         if (s_tmemos[m].slot == vacant) s_tmemos[m].valid = 0;
     *s = (TexSlot){ .valid=1, .head=vacant, .tpx=-2, .tpy=-2 };
     owner_fill(vacant*TEXC_SLOT_BLKS, TEXC_SLOT_BLKS, 0);
-    ++s_ic_conv;
+    ++s_images.converted;
     return vacant*TEXC_SLOT_BLKS;
 }
 
@@ -58,12 +58,12 @@ static int adaptive_bind(AdaptivePage *a, const PrimState *p, uint64_t page_tex0
     ImgEnt *g = e >= 0 ? &s_imgc[e] : NULL;
     if (g && g->valid && g->gen == a->gen && g->depth == d && g->x == x &&
         g->y == y && g->w == w && g->h == 128) {
-        ++s_ah.hits;
+        ++s_adaptive.stats.hits;
     } else {
         /* Bound attempts including failures. Do not trade a full hit for
          * a second copy, or an active material record for a compact one. */
-        if (s_pressure < HY_PRESSURE || s_admissions >= HY_BUDGET) goto full;
-        ++s_admissions;
+        if (s_adaptive.pressure < HY_PRESSURE || s_adaptive.admissions >= HY_BUDGET) goto full;
+        ++s_adaptive.admissions;
         for (int i = 0; i < TEXC_SLOTS; ++i) {
             const TexSlot *s = &s_slots[i];
             if (s->valid && s->tpx == p->tpx && s->tpy == p->tpy && s->depth == d) goto full;
@@ -86,8 +86,8 @@ static int adaptive_bind(AdaptivePage *a, const PrimState *p, uint64_t page_tex0
         imgc_upload(g);
         a->entry = e+1;
         a->gen = gen;
-        ++s_ah.loads;
-        s_ah.bytes += 8192u << d;
+        ++s_adaptive.stats.loads;
+        s_adaptive.stats.bytes += 8192u << d;
     }
     g->frame = s_img_frame;       /* imgc_free invalidates same-frame SSAA replay */
     g->used = ++s_use_clock;
@@ -104,7 +104,7 @@ static int adaptive_bind(AdaptivePage *a, const PrimState *p, uint64_t page_tex0
     *clamp = GS_SET_CLAMP(1, 1, 0, 0, 0, 0);
     return 1;
 full:
-    ++s_ah.busy;
+    ++s_adaptive.stats.busy;
     adaptive_pin(a);
     return 0;
 }
@@ -128,9 +128,9 @@ static int adaptive_check(AdaptivePage *a, const PrimState *p, const int *u, con
     }
     for (int b = 0; b < (1 << g->order) && ok; ++b)
         ok = s_img_owner[g->off+b] == a->entry;
-    ++s_ah.checked;
+    ++s_adaptive.stats.checked;
     if (!ok) {
-        if (!s_ah.bad++) rt_log("gs check: adaptive source mismatch at %d,%d depth %d\\n", p->tpx, p->tpy, p->depth);
+        if (!s_adaptive.stats.bad++) rt_log("gs check: adaptive source mismatch at %d,%d depth %d\\n", p->tpx, p->tpy, p->depth);
         adaptive_pin(a);
     }
     return ok;

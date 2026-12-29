@@ -157,23 +157,27 @@ static inline void owner_fill(int off, int n, int value)
 {
     for (int b = 0; b < n; b++) s_img_owner[off + b] = (uint16_t)value;
 }
-static uint32_t s_ic_new, s_ic_rel, s_ic_hit, s_ic_conv;   /* (test: per 300 frames) */
+/* The EE puts independent <=8-byte objects in scarce scratchpad.
+ * Keep cold image controls and diagnostics together in ordinary BSS. */
+static struct {
+    struct ImageMemo *memo;
+    uint32_t created, reloads, hits, converted;
+    int next_volatile;
+} s_images;
 
 /* rectangles that changed too often to keep (page path for a while) */
 #define IVOL_N 8
 static struct { int16_t x, y, w, h; int8_t depth; uint32_t until; } s_ivol[IVOL_N];
-static int s_ivol_next;
 
 /* polygons' texel boxes -> their image's rectangle (ok 0: none) and entry */
 #define IMEMO_N 512
-typedef struct {
+typedef struct ImageMemo {
     int16_t x0, y0, x1, y1, rx, ry, rw, rh;
     int8_t depth, ok;
     int16_t ent;
     uint16_t gen, page;
     uint32_t epoch, page_frame;   /* (page_frame: the page cache held the page this frame) */
 } IMemo;
-static IMemo *s_imemo;   /* Images only, allocated at layout changes */
 
 /* Many polygon bounds select one 64x64 image. A hit can bypass the
  * 512-entry search and the cold admission quota, never rect_version.
@@ -198,13 +202,13 @@ static int img_hint_lookup(const IMemo *m)
 static void imgc_layout(void)
 {
     if (g_gs_imgcache == CACHE_IMAGES) {
-        if (!s_imemo) s_imemo = malloc(IMEMO_N * sizeof *s_imemo);
-        if (!s_imemo) rt_log("gs: Images memo unavailable, using Pages\n");
-    } else if (s_imemo) {
-        free(s_imemo);
-        s_imemo = NULL;
+        if (!s_images.memo) s_images.memo = malloc(IMEMO_N * sizeof *s_images.memo);
+        if (!s_images.memo) rt_log("gs: Images memo unavailable, using Pages\n");
+    } else if (s_images.memo) {
+        free(s_images.memo);
+        s_images.memo = NULL;
     }
-    s_img_slots = s_imemo != NULL;
+    s_img_slots = s_images.memo != NULL;
     s_hybrid = g_gs_imgcache == CACHE_HYBRID;
     if (s_hybrid) adaptive_reset();
     s_img_on = g_gs_imgcache;
@@ -262,7 +266,7 @@ static void imgc_reset(void)
     for (int i = 0; i < IMGC_N; i++) { s_imgc[i].valid = 0; s_imgc[i].gen++; }
     s_imgc_epoch++;
     memset(s_img_owner, 0, sizeof s_img_owner);
-    if (s_imemo) memset(s_imemo, 0, IMEMO_N * sizeof *s_imemo);
+    if (s_images.memo) memset(s_images.memo, 0, IMEMO_N * sizeof *s_images.memo);
 }
 
 /* why the next mip records go (hw_stats.mip_free): set around each freeing
@@ -339,15 +343,17 @@ static void imgc_frame(void)
     if (!(s_img_frame % 300)) {
         if (s_hybrid) {
             rt_log("adaptive: evictions %u candidates %u loads %u bytes %u hits %u escapes %u busy %u changed %u checked %u bad %u\n",
-                   s_ah.evictions, s_ah.eligible, s_ah.loads, s_ah.bytes, s_ah.hits, s_ah.escapes, s_ah.busy, s_ah.changed, s_ah.checked, s_ah.bad);
-            memset(&s_ah, 0, sizeof s_ah);
+                   s_adaptive.stats.evictions, s_adaptive.stats.eligible, s_adaptive.stats.loads, s_adaptive.stats.bytes,
+                   s_adaptive.stats.hits, s_adaptive.stats.escapes, s_adaptive.stats.busy, s_adaptive.stats.changed,
+                   s_adaptive.stats.checked, s_adaptive.stats.bad);
+            memset(&s_adaptive.stats, 0, sizeof s_adaptive.stats);
         }
         int n = 0, blks = 0, sl = 0;
         for (int i = 0; i < IMGC_N; i++) if (s_imgc[i].valid) { n++; blks += 1 << s_imgc[i].order; }
         for (int i = 0; i < TEXC_SLOTS; i++) sl += s_slots[i].valid && s_slots[i].tpx == -2;
         rt_log("imgcache: %d of %d slots, %d images, %d blocks; new %u reloaded %u hits %u slots taken %u\n", sl, TEXC_SLOTS, n, blks,
-               s_ic_new, s_ic_rel, s_ic_hit, s_ic_conv);
-        s_ic_new = s_ic_rel = s_ic_hit = s_ic_conv = 0;
+               s_images.created, s_images.reloads, s_images.hits, s_images.converted);
+        s_images.created = s_images.reloads = s_images.hits = s_images.converted = 0;
     }
 #endif
 }
@@ -473,7 +479,7 @@ static int imgc_alloc_pass(int order)
         memset(t, 0, sizeof *t);
         t->valid = 1; t->tpx = t->tpy = -2; t->head = conv; t->used = ++s_use_clock;
         owner_fill(conv * TEXC_SLOT_BLKS, TEXC_SLOT_BLKS, 0);
-        s_ic_conv++;
+        s_images.converted++;
         return conv * TEXC_SLOT_BLKS;
     }
     if (best < 0) return -1;
@@ -566,7 +572,7 @@ found:
         memset(s, 0, sizeof *s);
         s->valid = 1; s->tpx = s->tpy = -2; s->head = vacant;
         owner_fill(vacant * TEXC_SLOT_BLKS, TEXC_SLOT_BLKS, 0);
-        ++s_ic_conv;
+        ++s_images.converted;
         cold = vacant * 3;
     }
     if (cold < 0) return 0;
@@ -697,7 +703,7 @@ static int imgc_poly(const RasterState *rs, const PrimState *p, const int *u, co
      * a different cut even when the absolute texel bounds coincide. */
     const unsigned page = (p->tpx >> 6) | ((p->tpy >> 8) << 4);
     const unsigned m = ((unsigned)(x0 * 31 + y0 * 17 + x1 * 7 + y1 * 3 + p->depth) + page) & (IMEMO_N - 1);
-    IMemo *mm = &s_imemo[m];
+    IMemo *mm = &s_images.memo[m];
     if (!(mm->epoch == s_ireg_epoch && mm->page == page && mm->x0 == x0 && mm->y0 == y0 && mm->x1 == x1 && mm->y1 == y1 && mm->depth == p->depth)) {
         /* the image: the smallest of (a) the aligned block of the page
          * (64, 128 or 256 texels a side) holding the texels and (b) the
@@ -758,7 +764,7 @@ static int imgc_poly(const RasterState *rs, const PrimState *p, const int *u, co
                 return 0;
             }
             e = imgc_entry(mm->rx, mm->ry, mm->rw, mm->rh, p->depth);
-            s_ic_new++;
+            s_images.created++;
             if (e < 0) {
 #ifdef AC3_NATIVE_PS2
                 ++hw_stats.image_no_room;
@@ -780,20 +786,20 @@ static int imgc_poly(const RasterState *rs, const PrimState *p, const int *u, co
             g->hot = (uint8_t)(s_img_frame - g->last_load < 30 ? g->hot + 1 : 0);
             g->last_load = s_img_frame;
             if (g->hot >= 3) {
-                s_ivol[s_ivol_next].x = g->x; s_ivol[s_ivol_next].y = g->y; s_ivol[s_ivol_next].w = g->w; s_ivol[s_ivol_next].h = g->h;
-                s_ivol[s_ivol_next].depth = g->depth; s_ivol[s_ivol_next].until = s_img_frame + 600;
-                s_ivol_next = (s_ivol_next + 1) % IVOL_N;
+                s_ivol[s_images.next_volatile].x = g->x; s_ivol[s_images.next_volatile].y = g->y; s_ivol[s_images.next_volatile].w = g->w; s_ivol[s_images.next_volatile].h = g->h;
+                s_ivol[s_images.next_volatile].depth = g->depth; s_ivol[s_images.next_volatile].until = s_img_frame + 600;
+                s_images.next_volatile = (s_images.next_volatile + 1) % IVOL_N;
                 imgc_free(g);
                 return 0;
             }
             g->ver = ver;
-            s_ic_rel++;
+            s_images.reloads++;
             imgc_upload(g);
         }
     }
     g->used = ++s_use_clock;
     s_slots[g->off / TEXC_SLOT_BLKS].used = g->used;
-    s_ic_hit++;
+    s_images.hits++;
     const int blk = TEXC_BLOCK0 + g->off;
     const int psm = g->depth == 0 ? GS_PSM_4 : g->depth == 1 ? GS_PSM_8 : GS_PSM_16;
     out->u0 = (g->x - p->tpx) * per;
