@@ -1694,6 +1694,62 @@ static unsigned cycle(int mode,int count) {
     }
     return transferred;
 }
+/* Repeated invalidation, mode changes, GS writes, CLUTs and UV escapes. */
+static uint32_t seed=12345678;
+static unsigned draw_rand(void) {seed=1664525u*seed+1013904223u;return seed>>8;}
+static uint32_t stamp[IMGC_N][2];
+static void check_arena(void) {
+    for(int i=0;i<TEXC_SLOTS*TEXC_SLOT_BLKS;i++) {
+        const int e=imgc_owner(i);
+        if(!e) continue;
+        assert(e<=IMGC_N);
+        const ImgEnt *g=&s_imgc[e-1];
+        assert(g->valid && g->off<=i && i<g->off+(1<<g->order));
+        assert(s_slots[i/128].valid && s_slots[i/128].tpx==-2);
+    }
+}
+static void churn_test(void) {
+    reset(2);
+    int h=0, draws=0, cuts=0;
+    for(int f=0;f<12000;f++) {
+        if(f%179==0) {reset(1); reset(0); reset(2);}
+        frame();
+        for(int i=0;i<9;i++) {
+            int id=(i+f/250)%9,d=(id==4 || id==8);
+            PrimState p={384+id*64,(id&1)*256,d};
+            int q=(id+(f/217))&3;
+            u[0]=(q&1)*128+3+draw_rand()%50;
+            u[1]=u[0]+1+draw_rand()%67;
+            v[0]=(q>>1)*128+3+draw_rand()%50;
+            v[1]=v[0]+1+draw_rand()%67;
+            if(draw_rand()%101==0) u[0]=0;
+            if(draw_rand()%401==0) v[1]=268;
+            rs.tw_mask_x=(draw_rand()%101)==0;
+            if(draw_rand()%20==0) ++s_tile_ver[draw_rand()%128];
+            if(draw_rand()%50==0) s_tile_gs[draw_rand()%128]^=1;
+            if(draw_rand()%12==0) memset(s_tile_gs,0,sizeof s_tile_gs);
+            if(draw_rand()%90==0) adaptive_keep_full(p.tpx,p.tpy,d);
+            if(draw_rand()%45==0) {
+                unsigned j=draw_rand()%4;
+                if(s_slots[j].valid && s_slots[j].tpx==-2) imgc_slot_drop(j);
+            }
+            unsigned l=s_adaptive.stats.loads;
+            if(draw(p,draw_rand()%32)) {
+                ++h;
+                AdaptivePage *a=&s_adapt[adaptive_key(p.tpx,p.tpy,p.depth)];
+                int e=a->entry-1;
+                assert(e>=0 && e<IMGC_N);
+                if(s_adaptive.stats.loads!=l) {stamp[e][0]=s_tile_ver[a->tile];stamp[e][1]=s_tile_ver[a->tile+16];++cuts;}
+                assert(stamp[e][0]==s_tile_ver[a->tile] && stamp[e][1]==s_tile_ver[a->tile+16]);
+            }
+            assert(!s_adaptive.stats.bad);
+            ++draws;
+            check_arena();
+        }
+    }
+    printf("Adaptive Pages churn: draws %d compact %d uploads %d\n",draws,h,cuts);
+    assert(h>cuts && cuts>0);
+}
 int main(void) {
     reset(1); reset(2); reset(0);
     for (int x=-1; x<=257; ++x) for(int y=-1; y<=257; ++y) {
@@ -1771,6 +1827,7 @@ int main(void) {
     s_imgc[0]=(ImgEnt){.valid=1,.depth=8,.order=5};
     owner_fill(0,512,1);
     assert(adaptive_space(32)==-1 && s_imgc[0].valid);
+    churn_test();
     reset(0);
 }
 """)
