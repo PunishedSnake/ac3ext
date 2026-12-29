@@ -139,6 +139,8 @@ void frame_present(void)
     const u32 vuf = hw_stats.vuf_ticks, vif = hw_stats.vif_ticks, send = hw_stats.send_ticks;
     extern void gsb_flight_window(int open);
     const u32 idle_start = hw_stats.vsync_ticks;
+    const u32 ring = hw_stats.vif_ring_ticks, gate = hw_stats.vif_gate_ticks;
+    const u32 bytes = hw_stats.tex_bytes, reads = hw_stats.reads, pressure = hw_stats.mip_pressure;
     const u32 start = prof_now();
     const int flight = g_ac3.phase_fn == 0x80033EF0u;
     if (flight) gsb_flight_window(1);
@@ -154,14 +156,18 @@ void frame_present(void)
     if (flight) {
         const u32 elapsed = prof_now() - start;
         const u32 idle = hw_stats.vsync_ticks - idle_start;
-        flight_sample(&hw_stats.submit, elapsed);
+        flight_trace(&hw_stats, (FlightTrace){
+            .submit=elapsed, .idle=idle, .terrain=hw_stats.vuf_ticks-vuf, .vif=hw_stats.vif_ticks-vif,
+            .ring=hw_stats.vif_ring_ticks-ring, .gate=hw_stats.vif_gate_ticks-gate,
+            .send=hw_stats.send_ticks-send, .bytes=hw_stats.tex_bytes-bytes,
+            .reads=hw_stats.reads-reads, .pressure=hw_stats.mip_pressure-pressure
+        });
         flight_sample(&hw_stats.active, idle <= elapsed ? elapsed - idle : elapsed);
         flight_sample(&hw_stats.idle, idle);
         flight_sample(&hw_stats.setup, boundary - start);
         flight_sample(&hw_stats.ot, elapsed - (boundary - start));
         /* Inclusive subsets of submission. Terrain can itself wait or send. */
         flight_sample(&hw_stats.vuf, hw_stats.vuf_ticks - vuf);
-        flight_sample(&hw_stats.vif, hw_stats.vif_ticks - vif);
         flight_sample(&hw_stats.send, hw_stats.send_ticks - send);
     }
 #endif

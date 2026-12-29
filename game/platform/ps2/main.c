@@ -95,6 +95,14 @@ static unsigned flight_bin(const FlightCost *cost, unsigned percent)
     return 32;
 }
 
+static void report_trace(const char *peak, const FlightTrace *t)
+{
+    if (!t->picture) return;
+    rt_log("peak %s picture %u us submit %u blank %u terrain %u VIF %u ring %u drain %u flip-pending %u send %u bytes %u reads %u mip pressure %u\n",
+           peak, t->picture, t->submit/295, t->idle/295, t->terrain/295, t->vif/295, t->ring/295,
+           (t->vif-t->ring)/295, t->gate/295, t->send/295, t->bytes, t->reads, t->pressure);
+}
+
 static void report_flight(const char *name, const FlightCost *cost)
 {
     if (cost->count)
@@ -299,6 +307,8 @@ static void on_field(void)
         extern uint32_t g_outside[2], g_image_calls[4], g_transfer_lost;
         rt_log("render cumulative outside filled/lost %u/%u image load/store/move/clear/lost %u/%u/%u/%u/%u\n",
                g_outside[0], g_outside[1], g_image_calls[0], g_image_calls[1], g_image_calls[2], g_image_calls[3], g_transfer_lost);
+        report_trace("submit", &hw_stats.submit_trace);
+        report_trace("VIF", &hw_stats.vif_trace);
         report_flight("submit", &hw_stats.submit);
         report_flight("active submit", &hw_stats.active);
         report_flight("submit blank wait", &hw_stats.idle);

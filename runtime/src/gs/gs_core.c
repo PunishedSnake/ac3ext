@@ -354,6 +354,11 @@ static inline void vif1_kick(void)               /* (interrupts off, or in a han
 static int vif1_done(int channel) { (void)channel; vif1_kick(); ExitHandler(); return 0; }
 static uint32_t vif1_completed(void)
 {
+    /* A busy channel cannot take another chain. Sampling the sequence
+     * FIRST gives a conservative lower bound if the ISR starts the next
+     * chain in between. Only the idle/kick path needs the critical section. */
+    const uint32_t started = s_started;
+    if (D1_CHCR & 0x100) return started - 1;
     DIntr();
     vif1_kick();
     const uint32_t n = s_started - ((D1_CHCR & 0x100) != 0);
@@ -379,16 +384,31 @@ static inline void queue_packet(const qword *at, int n, int pass)
     vif1_kick();
     EIntr();
 }
+/* Keep the existing VIF metric comparable across builds. Queue saturation,
+ * REF retirement and replay have their own fences. */
+static inline void vif1_submit_wait(uint32_t seq, int ring)
+{
+#ifdef AC3_NATIVE_PS2
+    const int pending = s_flip_pending;
+    const uint32_t start = prof_now();
+#endif
+    vif1_wait(seq);
+#ifdef AC3_NATIVE_PS2
+    const uint32_t ticks = prof_now() - start;
+    hw_stats.vif_ticks += ticks;
+    if (pending) hw_stats.vif_gate_ticks += ticks;
+    if (ring) {
+        hw_stats.vif_ring_ticks += ticks;
+        ++hw_stats.packet_waits;
+    }
+#else
+    (void)ring;
+#endif
+}
 static void gs_dma_wait(void)
 {
     if (!s_dma_busy) return;
-#ifdef AC3_NATIVE_PS2
-    const uint32_t wait_start = prof_now();
-#endif
-    vif1_wait(s_sent);
-#ifdef AC3_NATIVE_PS2
-    hw_stats.vif_ticks += prof_now() - wait_start;
-#endif
+    vif1_submit_wait(s_sent, 0);
     s_dma_busy = 0;
     s_ref_reading = 0;
 }
@@ -494,16 +514,8 @@ void gsb_flush(void)
     s_dma_busy = 1;
     s_pair_tail = 0;
     s_cur = (s_cur + 1) % PKTS;
-    if ((int32_t)(vif1_completed() - s_pkt_seq[s_cur]) < 0) {   /* (both others still in use) */
-#ifdef AC3_NATIVE_PS2
-        const uint32_t wait_start = prof_now();
-#endif
-        vif1_wait(s_pkt_seq[s_cur]);
-#ifdef AC3_NATIVE_PS2
-        hw_stats.vif_ticks += prof_now() - wait_start;
-        ++hw_stats.packet_waits;
-#endif
-    }
+    if ((int32_t)(vif1_completed() - s_pkt_seq[s_cur]) < 0)
+        vif1_submit_wait(s_pkt_seq[s_cur], 1);
     s_n = 1; s_cnt = 0; s_ref_qw = 0;
 }
 

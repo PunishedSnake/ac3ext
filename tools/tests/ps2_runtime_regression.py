@@ -2753,6 +2753,18 @@ int main(void){
     assert(sets_loaded < 6000 && s_fp_copies > 100000 && used > 5000);   /* (6000 pictures of 8 odd sets) */
 }
 """)
+        run(cc, tmp, "flight_traces", include + source("game/platform/ps2/hardware_stats.h") + r"""
+int main(void) {
+    struct hardware_stats h = {0};
+    flight_trace(&h,(FlightTrace){.submit=100,.vif=20,.ring=10,.bytes=8192});
+    flight_trace(&h,(FlightTrace){.submit=80,.vif=60,.gate=55,.reads=2});
+    flight_trace(&h,(FlightTrace){.submit=90,.vif=50,.bytes=1024});
+    assert(h.submit.count==3 && h.vif.count==3 && h.submit.peak==100 && h.vif.peak==60);
+    assert(h.submit_trace.picture==1 && h.submit_trace.vif==20 && h.submit_trace.bytes==8192);
+    assert(h.vif_trace.picture==2 && h.vif_trace.submit==80 && h.vif_trace.gate==55 && h.vif_trace.reads==2);
+}
+""")
+
         run(cc, tmp, "picture_dma", include + r"""
 #undef world_reuses
 #undef world_spoilt

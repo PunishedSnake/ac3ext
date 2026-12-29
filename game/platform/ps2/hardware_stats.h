@@ -14,7 +14,14 @@ static inline void flight_sample(FlightCost *cost, uint32_t elapsed)
     ++cost->count;
     if (elapsed > cost->peak) cost->peak = elapsed;
 }
+/* Inclusive time on one tick picture. The gate column is the subset of
+ * VIF waits entered with a pending flip, not a second time to add. */
+typedef struct {
+    uint32_t picture, submit, idle, terrain, vif, ring, gate, send, bytes, reads, pressure;
+} FlightTrace;
 struct hardware_stats {
+    FlightTrace submit_trace, vif_trace;
+    uint32_t vif_ring_ticks, vif_gate_ticks;
     uint32_t trail_lines[3]; /* tested, missing depth/world, legacy */
     uint32_t world_mark[3], world_peak[4];
     uint32_t mark[5], build_peak_parts[6];
@@ -53,6 +60,15 @@ struct hardware_stats {
 };
 extern struct hardware_stats hw_stats;
 uint32_t prof_now(void);
+
+static inline void flight_trace(struct hardware_stats *h, FlightTrace t)
+{
+    t.picture = h->submit.count + 1;
+    if (!h->submit.count || t.submit > h->submit.peak) h->submit_trace = t;
+    if (!h->vif.count || t.vif > h->vif.peak) h->vif_trace = t;
+    flight_sample(&h->submit, t.submit);
+    flight_sample(&h->vif, t.vif);
+}
 
 static inline void hw_max(uint32_t *peak, uint32_t value)
 {
