@@ -1675,7 +1675,7 @@ static int draw(PrimState p, int pal) {
     return rep;
 }
 static void reset(int mode) {
-    g_gs_imgcache=mode;
+    s_img_on=-1; g_gs_imgcache=mode;
     imgc_layout(); imgc_reset();
     assert(s_hybrid==(mode==1 || mode==2));
     memset(s_slots,0,sizeof s_slots);
@@ -1717,6 +1717,10 @@ int main(void) {
     printf("Adaptive Pages, synthetic 5 pages in 4 slots over 16 frames: %u -> %u bytes, %u loads, %u hits\n",
            base,compact,s_adaptive.stats.loads,s_adaptive.stats.hits);
     assert(base==16*5*32768 && compact<base && s_adaptive.stats.loads && s_adaptive.stats.hits);
+    imgc_layout(); imgc_reset();
+    assert(s_adaptive.stats.hits && s_adaptive.stats.loads && !s_adaptive.pressure);
+    g_gs_imgcache=0; imgc_layout();
+    assert(!s_adaptive.stats.hits && !s_adaptive.stats.loads);
     for(int d=0;d<=1;d++) for(int q=0;q<4;q++) {
         reset(2);
         PrimState p={896,256,d};
@@ -1759,7 +1763,7 @@ int main(void) {
             /* Exhaustion of the compact quota must still bind a full page. */
             pinned_slots=0;
             s_adaptive.admissions=HY_BUDGET;
-            assert(!draw(p,7) && s_adaptive.stats.busy==1 && a->cooldown);
+            assert(!draw(p,7) && s_adaptive.stats.busy==1 && s_adaptive.stats.quota==1 && a->cooldown);
         }
     }
     reset(2);

@@ -54,6 +54,9 @@ static inline void owner_fill(int off, int n, int value)
 static void imgc_layout(void)
 {
     s_hybrid = g_gs_imgcache == CACHE_HYBRID || g_gs_imgcache == CACHE_HYBRID_OLD;
+    /* Resets retire handles. Don't lose partial heartbeat totals during
+     * an upload burst or target reset within the same mode. */
+    if (s_img_on != g_gs_imgcache) memset(&s_adaptive.stats, 0, sizeof s_adaptive.stats);
     if (s_hybrid) adaptive_reset();
     s_img_on = g_gs_imgcache;
 }
@@ -175,6 +178,8 @@ void gsb_report_cache(void)
            , s_adaptive.stats.checked, s_adaptive.stats.bad
 #endif
     );
+    rt_log("adaptive holds: quiet %u quota %u full hit %u no room %u\n",
+           s_adaptive.stats.quiet, s_adaptive.stats.quota, s_adaptive.stats.full_hit, s_adaptive.stats.no_space);
     memset(&s_adaptive.stats, 0, sizeof s_adaptive.stats);
 }
 

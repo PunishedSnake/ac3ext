@@ -14,6 +14,7 @@ static struct {
     unsigned pressure, admissions, churn;
     struct {
         unsigned evictions, eligible, loads, hits, escapes, busy, changed, bytes, checked, bad;
+        unsigned quiet, quota, full_hit, no_space;
     } stats;
 } s_adaptive;
 
@@ -57,7 +58,6 @@ static inline int adaptive_lazy(const PrimState *p, const RasterState *rs)
 static void adaptive_reset(void)
 {
     memset(s_adapt, 0, sizeof s_adapt);
-    memset(&s_adaptive.stats, 0, sizeof s_adaptive.stats);
     s_adaptive.pressure = s_adaptive.admissions = s_adaptive.churn = 0;
 }
 

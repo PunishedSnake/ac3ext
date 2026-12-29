@@ -61,14 +61,18 @@ static int adaptive_bind(AdaptivePage *a, const PrimState *p, uint64_t page_tex0
     } else {
         /* Bound attempts including failures. Do not trade a full hit for
          * a second copy, or an active material record for a compact one. */
-        if (s_adaptive.pressure < HY_PRESSURE || s_adaptive.admissions >= HY_BUDGET) goto full;
+        if (s_adaptive.pressure < HY_PRESSURE) { ++s_adaptive.stats.quiet; goto full; }
+        if (s_adaptive.admissions >= HY_BUDGET) { ++s_adaptive.stats.quota; goto full; }
         ++s_adaptive.admissions;
         for (int i = 0; i < TEXC_SLOTS; ++i) {
             const TexSlot *s = &s_slots[i];
-            if (s->valid && s->tpx == p->tpx && s->tpy == p->tpy && s->depth == d) goto full;
+            if (s->valid && s->tpx == p->tpx && s->tpy == p->tpy && s->depth == d) {
+                ++s_adaptive.stats.full_hit;
+                goto full;
+            }
         }
         const int off = adaptive_space(32 << d);
-        if (off < 0) goto full;
+        if (off < 0) { ++s_adaptive.stats.no_space; goto full; }
         e = imgc_id(off);
         g = &s_imgc[e];
         const uint16_t gen = g->gen + 1;
