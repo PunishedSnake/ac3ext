@@ -8,7 +8,7 @@ static int s_img_on = -1;  /* the setting the layout was made for */
 static uint32_t s_img_frame;
 static uint32_t s_imgc_epoch = 1;   /* bumped whenever an image goes (page_mips' frame memo) */
 
-#define IMGC_N 512   /* (record numbers + 1 in 16 bits: the owner map, the mip chains) */
+#define IMGC_N (9 * TEXC_SLOTS_MAX) /* three chains of three levels per GS slot */
 typedef struct {
     int16_t x, y, w, h;          /* the VRAM rectangle (cut to its page, widened to whole transfers) */
     int8_t depth, valid;
@@ -16,7 +16,7 @@ typedef struct {
     uint16_t gen;
     int32_t off;                 /* its first block (from TEXC_BLOCK0) */
     uint32_t ver, used;
-    uint32_t frame;              /* mip levels: the frame they were last drawn with (imgc_kept) */
+    uint32_t frame;              /* last picture using this level or compact quadrant */
 #if defined(AC3_TEST_SCRIPT) && !defined(AC3_NO_MIP_CHECK)
     uint32_t made_page, made_pal, made_lv;   /* (test builds: hashes of the page, palette and level made from) */
 #endif
@@ -35,10 +35,21 @@ static inline void mip_link(int i)
     s_mip_next[i] = s_mip_head[b];
     s_mip_head[b] = (uint16_t)(i + 1);
 }
-static uint16_t s_img_owner[TEXC_SLOTS_MAX * TEXC_SLOT_BLKS];   /* entry + 1 per block, 0 free */
+/* The only possible starts within 128 blocks are 0,32,64 (L1),
+ * 96,104,112 (L2) and 120,122,124 (L3). Compact runs start on a
+ * multiple of 32 and span one or more of those regions. Give each
+ * start its own record. No unrelated record ever needs to be evicted.
+ * The smallest region is two blocks. Store one owner per pair. */
+static uint16_t s_img_owner[TEXC_SLOTS_MAX * TEXC_SLOT_BLKS / 2];
+static inline int imgc_id(int off)
+{
+    const int b = off % TEXC_SLOT_BLKS;
+    return (off / TEXC_SLOT_BLKS)*9 + (b < 96 ? b/32 : b < 120 ? 3+(b-96)/8 : 6+(b-120)/2);
+}
+static inline int imgc_owner(int off) { return s_img_owner[off/2]; }
 static inline void owner_fill(int off, int n, int value)
 {
-    for (int b = 0; b < n; b++) s_img_owner[off + b] = (uint16_t)value;
+    for (int b = 0; b < n; b += 2) s_img_owner[(off + b)/2] = (uint16_t)value;
 }
 static void imgc_layout(void)
 {
@@ -119,12 +130,9 @@ static inline void imgc_free(ImgEnt *g)
 /* the page cache takes slot back: its images go */
 static void imgc_slot_drop(int slot)
 {
-    const int o = slot * TEXC_SLOT_BLKS;
-    s_mip_free_why = MF_PAGE;   /* (the page cache's LRU wants the slot) */
-    for (int b = 0; b < TEXC_SLOT_BLKS; b++) {
-        const int e = s_img_owner[o + b];
-        if (e) imgc_free(&s_imgc[e - 1]);
-    }
+    s_mip_free_why = MF_PAGE;
+    for (int i = slot*9; i < slot*9+9; ++i)
+        if (s_imgc[i].valid) imgc_free(&s_imgc[i]);
     s_mip_free_why = MF_OTHER;
     s_slots[slot].valid = 0;
     s_page_epoch++;
@@ -197,119 +205,6 @@ static inline int imgc_pinned(const ImgEnt *g)
 {
     return g->depth == 8 && ((pinned_slots >> (g->off / TEXC_SLOT_BLKS)) & 1);
 }
-/* Terrain page mip levels drawn with in this or the last two frames stay
- * while anything else can go: the terrain asks for the same few dozen
- * page and palette pairs every frame, and the one LRU over pages, images
- * and levels, a little over capacity at the longer view distances, evicted
- * exactly the levels the next frame needed (built again ~3 times a frame).
- * Which records stay changes nothing drawn. g_mip_keep 0: the old LRU. */
-int g_mip_keep = 1;
-static int s_keep_pass;          /* (1 while choosing with the levels kept) */
-static inline int imgc_kept(const ImgEnt *g)
-{
-    return s_keep_pass && g->depth == 8 && g->frame + 2 >= s_img_frame;
-}
-
-static int imgc_record(void)
-{
-    for (s_keep_pass = g_mip_keep; s_keep_pass >= 0; --s_keep_pass) {
-        int best = -1;
-        uint32_t age = ~0u;
-        for (int i = 0; i < IMGC_N; ++i) {
-            const ImgEnt *g = &s_imgc[i];
-            if (!g->valid) { s_keep_pass = 0; return i; }
-            if (g->used < age && !imgc_pinned(g) && !imgc_kept(g)) { age = g->used; best = i; }
-        }
-        if (best >= 0) {
-#ifdef AC3_NATIVE_PS2
-            if (!s_keep_pass && g_mip_keep) ++hw_stats.mip_kept_lost;
-#endif
-            s_keep_pass = 0;
-            return best;
-        }
-    }
-    s_keep_pass = 0;
-    return -1;
-}
-
-/* the run of 2^order blocks (order <= 7: within a slot) to load into: a
- * free one in the slots held; else the older of (a) the held run whose
- * newest use is oldest and (b) the page-cache slot used least recently,
- * which is taken (its page goes); whatever the run overlaps goes */
-static int imgc_alloc_pass(int order)
-{
-    const int size = 1 << order, per_slot = TEXC_SLOT_BLKS / size;
-    int best = -1;
-    uint32_t best_age = ~0u;
-    for (int sl = 0; sl < TEXC_SLOTS; sl++) {
-        if (!s_slots[sl].valid || s_slots[sl].tpx != -2) continue;
-        for (int r = 0; r < per_slot; r++) {
-            const int o = sl * TEXC_SLOT_BLKS + r * size;
-            uint32_t age = 0;
-            int last = 0;
-            for (int b = 0; b < size; b++) {
-                const int e = s_img_owner[o + b];
-                if (e && e != last) {
-                    const ImgEnt *g = &s_imgc[e - 1];
-                    if (imgc_pinned(g) || imgc_kept(g)) { age = ~0u; break; }
-                    last = e;
-                    if (g->used > age) age = g->used;
-                }
-            }
-            if (!age) return o;
-            if (age < best_age) { best_age = age; best = o; }
-        }
-    }
-    /* a page-cache slot older than that (free: age 0) */
-    int conv = -1;
-    uint32_t conv_age = best_age;
-    for (int sl = 0; sl < TEXC_SLOTS; sl++) {
-        const TexSlot *q = &s_slots[sl];
-        if (q->valid && q->tpx == -2) continue;
-        if ((pinned_slots >> sl) & 1) continue;
-        const uint32_t age = !q->valid ? 0 : s_slots[q->tpx == -1 ? q->head : sl].used;
-        if (age < conv_age || (age == 0 && conv < 0)) { conv_age = age; conv = sl; if (!age) break; }
-    }
-    if (conv >= 0) {
-        const TexSlot *q = &s_slots[conv];
-        if (q->valid) {                             /* (its page goes, whole) */
-            const int h = q->tpx == -1 ? q->head : conv;
-            for (int d = h; d < h + slot_span(s_slots[h].depth) && d < TEXC_SLOTS; d++) {
-                s_slots[d].valid = 0;
-                s_page_epoch++;
-                for (int m = 0; m < TMEMO_N; m++)
-                    if (s_tmemos[m].valid && s_tmemos[m].slot == d) s_tmemos[m].valid = 0;
-            }
-        }
-        TexSlot *t = &s_slots[conv];
-        memset(t, 0, sizeof *t);
-        t->valid = 1; t->tpx = t->tpy = -2; t->head = conv; t->used = ++s_use_clock;
-        owner_fill(conv * TEXC_SLOT_BLKS, TEXC_SLOT_BLKS, 0);
-        return conv * TEXC_SLOT_BLKS;
-    }
-    if (best < 0) return -1;
-    s_mip_free_why = MF_IMAGE;
-    for (int b = 0; b < size; b++) {
-        const int e = s_img_owner[best + b];
-        if (e) imgc_free(&s_imgc[e - 1]);
-    }
-    s_mip_free_why = MF_OTHER;
-    return best;
-}
-/* first with the recent mip levels kept (imgc_kept), then without */
-static int imgc_alloc(int order)
-{
-    int off = -1;
-    for (s_keep_pass = g_mip_keep; s_keep_pass >= 0 && off < 0; --s_keep_pass) {
-        off = imgc_alloc_pass(order);
-#ifdef AC3_NATIVE_PS2
-        if (off >= 0 && !s_keep_pass && g_mip_keep) ++hw_stats.mip_kept_lost;
-#endif
-    }
-    s_keep_pass = 0;
-    return off;
-}
-
 /* Three complete PSMT4 chains in one 128-block slot. Group by size
  * for alignment. All three regions are claimed as one transaction.
  * Never displace a live base page or recently sampled chain to add
@@ -334,8 +229,11 @@ static int mip_lane(int off[3])
     const uint32_t idle_before = g_mip_stable ? clock_frames_ago(MIP_IDLE_FRAMES) : s_clut_frame;
     const uint32_t cold_after = g_mip_stable ? MIP_IDLE_FRAMES : 2;
     for (int sl = TEXC_SLOTS - 1; sl >= 0; --sl) {
-        if ((pinned_slots >> sl) & 1) continue;
+        /* A pinned mip slot may still have completely empty, disjoint
+         * lanes. No resident block or base page may move while pinned. */
+        const int pinned = (pinned_slots >> sl) & 1;
         const TexSlot *s = &s_slots[sl];
+        if (pinned && (!s->valid || s->tpx != -2)) continue;
         if (!s->valid) { if (vacant < 0) vacant = sl; continue; }
         /* A full menu cache may leave no empty slot at mission entry.
          * Reclaim only a single page idle since before this frame. */
@@ -346,17 +244,19 @@ static int mip_lane(int off[3])
             const int base = sl * TEXC_SLOT_BLKS;
             const int pos[] = { base + j*32, base + 96 + j*8, base + 120 + j*2 };
             uint32_t age = ~0u;
+            /* A lane region is either wholly free or has one owner.
+             * A compact run overlapping multiple regions must be cold
+             * as a whole before the lane can reclaim any part of it. */
             for (int k = 0; k < 3 && age; ++k) {
-                for (int b = 0; b < (32 >> (2*k)); ++b) {
-                    const int id = s_img_owner[pos[k]+b];
-                    if (!id) continue;
-                    const ImgEnt *g = &s_imgc[id-1];
-                    if (g->depth != 8) { age = 0; break; }
-                    const uint32_t a = s_img_frame - g->frame;
-                    if (a < age) age = a;
-                }
+                const int id = imgc_owner(pos[k]);
+                if (!id) continue;
+                if (pinned) { age = 0; break; }
+                const ImgEnt *g = &s_imgc[id-1];
+                const uint32_t a = s_img_frame - g->frame;
+                if (a <= cold_after) { age = 0; break; }
+                if (a < age) age = a;
             }
-            if (age > cold_after && age > oldest) {
+            if (age > oldest) {
                 cold = sl * 3 + j; oldest = age;
                 if (age == ~0u) goto found;
             }
@@ -383,11 +283,10 @@ found:
     const int base = (cold / 3) * TEXC_SLOT_BLKS, j = cold % 3;
     off[0] = base + j*32; off[1] = base + 96 + j*8; off[2] = base + 120 + j*2;
     s_mip_free_why = MF_LANE;
-    for (int k = 0; k < 3; ++k)
-        for (int b = 0; b < (32 >> (2*k)); ++b) {
-            const int id = s_img_owner[off[k]+b];
-            if (id) imgc_free(&s_imgc[id-1]);
-        }
+    for (int k = 0; k < 3; ++k) {
+        const int id = imgc_owner(off[k]);
+        if (id) imgc_free(&s_imgc[id-1]);
+    }
     s_mip_free_why = MF_OTHER;
     return 1;
 }
@@ -718,7 +617,7 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
         s_mip_free_why = MF_OTHER;
         const uint64_t saved_pins = pinned_slots;
         int lane[3];
-        if (g_mip_lanes && !mip_lane(lane)) {
+        if (!mip_lane(lane)) {
             mip_wait(wait, mk, versions, rank);
 #ifdef AC3_NATIVE_PS2
             ++hw_stats.mip_missing;
@@ -728,19 +627,9 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
         }
         /* Reserve the entire chain before reading or filtering any pixels. */
         for (int l = 0; l < 3; l++) {
-            const int order = l == 0 ? 5 : l == 1 ? 3 : 1;   /* (PSMT4 128x128, 64x64, 32x32: k_ishape) */
-            const int off = g_mip_lanes ? lane[l] : imgc_alloc(order);
-            const int r = off < 0 ? -1 : imgc_record();
-            if (r < 0) {
-                pinned_slots = saved_pins;
-                for (int j = 0; j < l; ++j) imgc_free(&s_imgc[e[j]]);
-#ifdef AC3_NATIVE_PS2
-                ++hw_stats.mip_missing;   /* (no room: drawn without its levels this time) */
-#endif
-                return 0;
-            }
+            const int order = 5 - 2*l, off = lane[l];
+            const int r = imgc_id(off);
             ImgEnt *g = &s_imgc[r];
-            if (g->valid) imgc_free(g);
             g->x = (int16_t)tpx; g->y = (int16_t)tpy; g->w = (int16_t)(l + 1); g->h = (int16_t)ckey; g->depth = 8;
             g->order = (uint8_t)order; g->tbw = 2; g->off = off; g->valid = 1; g->gen++; g->ver = ver;
             mip_link(r);

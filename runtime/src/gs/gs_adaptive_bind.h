@@ -13,11 +13,11 @@ static int adaptive_space(int blocks)
             for (int j = 0; j < TEXC_SLOT_BLKS; j += blocks) {
                 const int off = i*TEXC_SLOT_BLKS + j;
                 int b = 0;
-                while (b < blocks && !s_img_owner[off+b]) ++b;
+                while (b < blocks && !imgc_owner(off+b)) b += 2;
                 if (b == blocks) return off;
                 /* Only an entire cold compact entry of the same size.
                  * Never move a mip chain or split a larger allocation. */
-                const int id = s_img_owner[off+b] - 1;
+                const int id = imgc_owner(off+b) - 1;
                 const ImgEnt *g = &s_imgc[id];
                 if (g->depth != 8 && g->off == off && (1 << g->order) == blocks &&
                     s_img_frame - g->frame > 2 && (cold < 0 || g->used < s_imgc[cold].used)) cold = id;
@@ -67,10 +67,9 @@ static int adaptive_bind(AdaptivePage *a, const PrimState *p, uint64_t page_tex0
             const TexSlot *s = &s_slots[i];
             if (s->valid && s->tpx == p->tpx && s->tpy == p->tpy && s->depth == d) goto full;
         }
-        for (e = 0; e < IMGC_N && s_imgc[e].valid; ++e) {}
-        if (e == IMGC_N) goto full;
         const int off = adaptive_space(32 << d);
         if (off < 0) goto full;
+        e = imgc_id(off);
         g = &s_imgc[e];
         const uint16_t gen = g->gen + 1;
         *g = (ImgEnt){ .x=x, .y=y, .w=w, .h=128, .depth=d, .valid=1, .order=5+d,
@@ -126,7 +125,7 @@ static int adaptive_check(AdaptivePage *a, const PrimState *p, const int *u, con
              p->tpx*per + u[i] == g->x*per + x && p->tpy + v[i] == g->y + y;
     }
     for (int b = 0; b < (1 << g->order) && ok; ++b)
-        ok = s_img_owner[g->off+b] == a->entry;
+        ok = imgc_owner(g->off+b) == a->entry;
     ++s_adaptive.stats.checked;
     if (!ok) {
         if (!s_adaptive.stats.bad++) rt_log("gs check: adaptive source mismatch at %d,%d depth %d\\n", p->tpx, p->tpy, p->depth);

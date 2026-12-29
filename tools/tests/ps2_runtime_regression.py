@@ -1571,7 +1571,7 @@ static unsigned transferred;
 static void imgc_upload(const ImgEnt *g) {
     assert(g->h==128 && g->w==(32<<g->depth) && g->tbw==2);
     assert(g->off%(1<<g->order)==0 && g->off+(1<<g->order)<=512);
-    for(int i=0;i<(1<<g->order);i++) assert(s_img_owner[g->off+i]==1+g-s_imgc);
+    for(int i=0;i<(1<<g->order);i++) assert(imgc_owner(g->off+i)==1+g-s_imgc);
     transferred+=g->w*g->h*2;
 }
 static int texture_slot(int x,int y,int d) {
@@ -1631,6 +1631,19 @@ static unsigned cycle(int mode,int count) {
 }
 int main(void) {
     reset(1); reset(2); reset(0);
+    for (int x=-1; x<=257; ++x) for(int y=-1; y<=257; ++y) {
+        int fits=0;
+        for(unsigned q=0;q<4;++q) fits+=adaptive_fits(&x,&y,1,q);
+        assert(fits==(x>=1 && x<=254 && y>=1 && y<=254 &&
+                      (x<127 || x>128) && (y<127 || y>128)));
+    }
+    reset(1);
+    s_adaptive.pressure=1;
+    PrimState first={320,0,0};
+    assert(!draw(first,0));
+    u[0]+=128; u[1]+=128;
+    assert(!draw(first,0) && s_adapt[adaptive_key(320,0,0)].cooldown);
+    u[0]-=128; u[1]-=128;
     assert(adaptive_key(960,256,1)<0 && adaptive_key(320,0,2)<0);
     assert(adaptive_key(256,0,0)<0 && adaptive_key(321,0,0)<0);
     assert(cycle(0,4)==4*32768);
@@ -1923,16 +1936,17 @@ int main(void)
         for (int i = 0; i < 4; ++i) s_slots[i] = (TexSlot){ .valid = 1, .tpx = 64 * i, .tpy = 0, .head = i, .depth = 0, .used = 100 + i };
         s_slots[2].used = 40;                                                /* (idle since before the oldest frame kept) */
         assert(mip_lane(pos) && pos[0] / 128 == 2);
-        for (int i = 0; i < 512; ++i) if (s_img_owner[i]) imgc_free(&s_imgc[s_img_owner[i] - 1]);
+        for (int i = 0; i < 512; ++i) if (imgc_owner(i)) imgc_free(&s_imgc[imgc_owner(i) - 1]);
         memset(s_slots, 0, sizeof s_slots); memset(s_frame_clock, 0, sizeof s_frame_clock);
         s_frame_no = 0; s_clut_frame = s_use_clock = 0;
     }
     for(int lane=0;lane<12;lane++) {
         assert(mip_lane(pos));
         for(int k=0;k<3;k++) {
-            int id=3*lane+k, size=32>>(2*k);
+            int id=imgc_id(pos[k]), size=32>>(2*k);
+            assert(id>=0 && id<IMGC_N && !s_imgc[id].valid);
             assert(!(pos[k]&(size-1)) && pos[k]+size<=512);
-            for(int b=0;b<size;b++) assert(!s_img_owner[pos[k]+b]);
+            for(int b=0;b<size;b++) assert(!imgc_owner(pos[k]+b));
             s_imgc[id]=(ImgEnt){.valid=1,.depth=8,.off=pos[k],.order=5-2*k};
             owner_fill(pos[k],size,id+1); mip_link(id);
         }
@@ -1947,14 +1961,14 @@ int main(void)
     pinned_slots=14; assert(mip_lane(pos) && pos[0]<128);
     g_mip_stable=1;
     for(int k=0;k<3;k++) {
-        int id=36+k, size=32>>(2*k);
+        int id=imgc_id(pos[k]), size=32>>(2*k);
         s_imgc[id]=(ImgEnt){.valid=1,.depth=8,.off=pos[k],.order=5-2*k};
         owner_fill(pos[k],size,id+1); mip_link(id);
     }
     s_img_frame=MIP_IDLE_FRAMES+1; pinned_slots=15;
     assert(!mip_lane(pos));
     pinned_slots=14; assert(mip_lane(pos) && pos[0]<128);
-    for(int i=0;i<36;i++) if(s_imgc[i].valid) imgc_free(&s_imgc[i]);
+    for(int i=0;i<IMGC_N;i++) if(s_imgc[i].valid) imgc_free(&s_imgc[i]);
     memset(s_slots,0,sizeof s_slots); pinned_slots=0;
     assert(pmip_admit());
     for (int i=0; i<26239; ++i) assert(!pmip_admit());
@@ -1969,26 +1983,31 @@ int main(void)
     assert(s_mip_head[0]==3 && s_mip_next[2]==1);
     imgc_free(&s_imgc[0]); imgc_free(&s_imgc[2]);
     assert(!s_mip_head[0]);
-    for (int i = 0; i < IMGC_N; ++i) {
-        s_imgc[i].valid = 1;
-        s_imgc[i].depth = 8;
-        s_imgc[i].used = i + 1;
-        s_imgc[i].off = i;
-        s_imgc[i].order = 0;
-        owner_fill(i, 1, i + 1);
+    /* An 8-bit quadrant owns two L1 regions. Never orphan its second
+     * half. The unused third lane is safe even while slot zero is pinned. */
+    memset(s_imgc,0,sizeof s_imgc);
+    memset(s_img_owner,0,sizeof s_img_owner);
+    s_slots[0]=(TexSlot){.valid=1,.tpx=-2};
+    s_imgc[0]=(ImgEnt){.valid=1,.depth=1,.order=6,.off=0,.frame=0};
+    owner_fill(0,64,1);
+    pinned_slots=15;
+    assert(mip_lane(pos) && pos[0]==64 && imgc_owner(63)==1);
+    for(int k=0;k<3;++k) {
+        int id=imgc_id(pos[k]);
+        s_imgc[id]=(ImgEnt){.valid=1,.depth=8,.order=5-2*k,.off=pos[k]};
+        owner_fill(pos[k],32>>(2*k),id+1); mip_link(id);
     }
-    for (int i = 0; i < 4; ++i) {
-        s_slots[i].valid = 1;
-        s_slots[i].tpx = -2;
+    for (s_img_frame=1; s_img_frame<=4096; ++s_img_frame) {
+        s_imgc[0].frame=s_img_frame;
+        pinned_slots=15; assert(!mip_lane(pos));
+        pinned_slots=14;
+        for(int k=0;k<3;k++) s_imgc[imgc_id(pos[k])].frame=s_img_frame;
+        assert(!mip_lane(pos) && imgc_owner(63)==1);
     }
-    pinned_slots = 15;
-    assert(imgc_alloc(5) == -1 && imgc_record() == -1);
-    pinned_slots = 1;
-    assert(imgc_record() == 128);
-    assert(imgc_alloc(5) == 128 && !s_imgc[128].valid);
-    for (int i = 0; i < 128; ++i) assert(s_imgc[i].valid && s_img_owner[i] == i + 1);
-    imgc_free(&s_imgc[0]);
-    assert(imgc_alloc(0) == 0 && imgc_record() == 0);
+    s_img_frame+=MIP_IDLE_FRAMES;
+    pinned_slots=15; assert(!mip_lane(pos));
+    pinned_slots=14; assert(mip_lane(pos) && pos[0]==0);
+    assert(!s_imgc[0].valid && !imgc_owner(63) && imgc_owner(64));
 }
 """)
 

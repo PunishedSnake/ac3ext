@@ -4,7 +4,6 @@
 enum { CACHE_PAGES, CACHE_HYBRID, CACHE_HYBRID_OLD };
 enum { HY_STABLE = 3, HY_COOLDOWN = 12, HY_PRESSURE = 3, HY_BUDGET = 2 };
 typedef struct {
-    uint64_t coverage;           /* 8 x 8 cells of 32 x 32 texels */
     uint32_t version[2];         /* two VRAM tiles cover an entire quadrant */
     uint16_t entry, gen;         /* one-based image handle, always rechecked */
     uint8_t quadrant, stable, cooldown, compact;
@@ -12,7 +11,7 @@ typedef struct {
 } AdaptivePage;
 static AdaptivePage s_adapt[64];
 static struct {
-    unsigned pressure, admissions;
+    unsigned pressure, admissions, churn;
     struct {
         unsigned evictions, eligible, loads, hits, escapes, busy, changed, bytes, checked, bad;
     } stats;
@@ -44,6 +43,7 @@ static inline void adaptive_evict(const TexSlot *s)
     if (k >= 0) {
         s_adapt[k].resident = 0;
         s_adapt[k].evicted = 1;
+        s_adaptive.churn = 1;
         ++s_adaptive.stats.evictions;
     }
 }
@@ -58,7 +58,7 @@ static void adaptive_reset(void)
 {
     memset(s_adapt, 0, sizeof s_adapt);
     memset(&s_adaptive.stats, 0, sizeof s_adaptive.stats);
-    s_adaptive.pressure = s_adaptive.admissions = 0;
+    s_adaptive.pressure = s_adaptive.admissions = s_adaptive.churn = 0;
 }
 
 /* Index data alone controls residency. CLUT changes still go through the
@@ -72,11 +72,11 @@ static inline int adaptive_current(const AdaptivePage *a)
 
 static void adaptive_frame(void)
 {
-    unsigned pressure = 0;
+    unsigned active = 0;
     s_adaptive.admissions = 0;
-    for (int k = 0; k < 64; ++k) pressure += s_adapt[k].evicted;
-    if (pressure) { if (s_adaptive.pressure < 8) ++s_adaptive.pressure; }
+    if (s_adaptive.churn) { if (s_adaptive.pressure < 8) ++s_adaptive.pressure; }
     else if (s_adaptive.pressure) --s_adaptive.pressure;
+    s_adaptive.churn = 0;
 
     for (int k = 0; k < 64; ++k) {
         AdaptivePage *a = &s_adapt[k];
@@ -91,10 +91,11 @@ static void adaptive_frame(void)
             s_adaptive.pressure >= HY_PRESSURE) a->compact = 1;
         /* Once admitted leave a useful hit alone even if the resulting
          * reduction in churn takes pressure below the admission threshold. */
-        s_adaptive.stats.eligible += a->compact;
-        a->coverage = 0;
+        active += a->compact;
         a->seen = a->evicted = a->resident = 0;
     }
+    if (!active) return;
+    s_adaptive.stats.eligible += active;
     /* Full residents finish their natural lifetime. A material that uses
      * texture_slot directly is never redirected to a compact handle. */
     for (int i = 0; i < TEXC_SLOTS; ++i) {
@@ -106,23 +107,15 @@ static void adaptive_frame(void)
     }
 }
 
-/* Include a texel on either side for bilinear taps and rounding. Each
- * admitted footprint fits one fixed GS-aligned quarter of the page. */
-static inline uint64_t adaptive_box(const int *u, const int *v, int n)
+/* A fixed 128x128 quadrant is convex. Testing each vertex against its
+ * one-texel inset is equivalent to accumulating the old 8x8 coverage
+ * mask. Remember the first draw's quadrant across the whole picture. */
+static inline int adaptive_fits(const int *u, const int *v, int n, unsigned q)
 {
-    int x0=u[0], x1=x0, y0=v[0], y1=y0;
-    for (int i=1; i<n; ++i) {
-        if (u[i]<x0) x0=u[i];
-        if (u[i]>x1) x1=u[i];
-        if (v[i]<y0) y0=v[i];
-        if (v[i]>y1) y1=v[i];
-    }
-    if (x0<1 || y0<1 || x1>254 || y1>254) return ~0ull;
-    const unsigned left=(x0-1)>>5, right=(x1+1)>>5;
-    const uint64_t row = ((2u << right) - (1u << left));
-    uint64_t box = 0;
-    for (int j=(y0-1)>>5; j<=((y1+1)>>5); ++j) box |= row << (8*j);
-    return box;
+    const unsigned x = 1 + (q & 1)*128, y = 1 + (q >> 1)*128;
+    for (int i = 0; i < n; ++i)
+        if ((unsigned)u[i]-x >= 126 || (unsigned)v[i]-y >= 126) return 0;
+    return 1;
 }
 
 static AdaptivePage *adaptive_observe(const PrimState *p, const RasterState *rs,
@@ -136,11 +129,8 @@ static AdaptivePage *adaptive_observe(const PrimState *p, const RasterState *rs,
         adaptive_pin(a);
         return NULL;
     }
-    a->coverage |= adaptive_box(u,v,n);
     const unsigned q = ((unsigned)u[0] >> 7 & 1) | ((unsigned)v[0] >> 6 & 2);
-    const unsigned shift = (q & 1)*4 + (q >> 1)*32;
-    if ((a->coverage & ~(0x0f0f0f0full << shift)) ||
-        ((a->stable || a->compact) && q != a->quadrant)) {
+    if (((a->seen || a->stable || a->compact) && q != a->quadrant) || !adaptive_fits(u, v, n, q)) {
         s_adaptive.stats.escapes += a->compact;
         adaptive_pin(a);
         return NULL;
