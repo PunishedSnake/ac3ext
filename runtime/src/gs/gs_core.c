@@ -716,7 +716,7 @@ static void z_apply(int mode)
     ad(GS_REG_TEST_2, s_test_want | ztest_bits(mode));
     ad(GS_REG_ZBUF_2, GS_SET_ZBUF(ZBUF_FBP, Z_PSM, mode != 1));
 }
-/* Primitives in the world without depths of their own (sprites, lines,
+/* Primitives in the world without depths of their own (sprites,
  * effect polygons: smoke, clouds, the engines' heat haze, flashes) are
  * tested against the Z buffer at the depth of the ordering-table entry they
  * are in (entry n holds depths 8n..8n+7, Z units are depth / 4), a little

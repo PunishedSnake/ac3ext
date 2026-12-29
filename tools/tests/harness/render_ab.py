@@ -45,7 +45,7 @@ def settings(scene, distance, batch=None, native=None, *, mips=None, sky=0, reco
     return [arg for k, v in cfg.items() for arg in ("--set", k+"="+v)]
 
 
-def validate(out, field, batch=None, native=None, *, mips=None, sky=0, recovery=None, mission=None, cache=None, layers=None, require_compact=False):
+def validate(out, field, batch=None, native=None, *, mips=None, sky=0, recovery=None, mission=None, cache=None, layers=None, require_compact=False, require_trails=False):
     log = (out/"pcsx2.log").read_text(errors="replace")
     if (out/"AC3LOG.TXT").exists():
         log += "\n" + (out/"AC3LOG.TXT").read_text(errors="replace")
@@ -61,6 +61,13 @@ def validate(out, field, batch=None, native=None, *, mips=None, sky=0, recovery=
         if any(int(n) for row in counts for n in row) or re.search(
                 r"(?:draw list cumulative pictures |layer order: |near cumulative )[^\n]*?(?:lost|excess tiles) [1-9]", log):
             raise ValueError(f"draw loss or layer fallback in {out}")
+    if require_trails:
+        rows = re.findall(r"trail lines: tested (\d+) fallback (\d+) legacy (\d+)\b", log)
+        if layers is None or not rows or len(rows) != log.count("trail lines:") or len(rows) != len(counts):
+            raise ValueError(f"missing or partial trail counters in {out}")
+        active = 2 if layers & 16 else 0
+        if not any(int(r[active]) for r in rows) or any(int(r[1]) or int(r[2-active]) for r in rows):
+            raise ValueError(f"missing, mixed or fallback trail path in {out}")
     if batch is not None:
         applied = re.findall(r"settings: render_batch (\d+) smooth_sky (\d+)", log)
         if not applied or any(pair != (str(batch), str(sky)) for pair in applied):
@@ -152,7 +159,8 @@ def run_pair(args):
                                 "--out",out,"--timeout",str(args.timeout),*overrides], check=True)
             (out/"elf.sha256").write_text(hashlib.sha256(elf.read_bytes()).hexdigest()+"\n")
             (out/"overrides.txt").write_text("\n".join(overrides[1::2])+"\n")
-            targets.append([name for field in fields for name in validate(out, field, mask, native, require_compact=args.require_compact, **extra)])
+            targets.append([name for field in fields for name in validate(out, field, mask, native, require_compact=args.require_compact,
+                                                                       require_trails=args.require_trails, **extra)])
         result = subprocess.run([sys.executable,GOLD,"compare",root/scene/"base",root/scene/"candidate",
                                  "--tolerance","0","--threshold","0"])
         # Pictures-only still requires identical target sets and full mask planes.
@@ -188,12 +196,16 @@ if __name__ == "__main__":
     for name in ("mips", "sky", "cache"):
         p.add_argument("--" + name, type=int, nargs=2, choices=(0, 1, 2) if name == "cache" else (0, 1),
                        metavar=("BASE", "CANDIDATE"), help="override each side. Cache 0 selects Pages, 1 Hybrid (old 2 aliases 1). Legacy always uses Pages without levels")
+    p.add_argument("--require-trails", action="store_true",
+                   help="require distant aircraft lines in the selected depth mode with no fallback")
     p.add_argument("--require-compact", action="store_true",
                    help="require both compact uploads and hits in Hybrid runs")
     p.add_argument("--recovery", type=int, nargs=2, metavar=("BASE", "CANDIDATE"))
     p.add_argument("--timeout", type=int, default=600)
     try:
         args = p.parse_args()
+        if args.require_trails and args.layers is None:
+            p.error("--require-trails needs --layers")
         if args.require_compact and (not any(args.cache or ()) or args.scene == ["legacy"]):
             p.error("--require-compact needs a non-legacy scene and Hybrid in --cache")
         if args.mission_id is not None and not 0 <= args.mission_id < 60:

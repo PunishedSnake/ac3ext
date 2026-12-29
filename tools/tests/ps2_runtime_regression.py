@@ -61,6 +61,20 @@ def check_batch_harness():
         beat = "layers: heads peak 90 resizes 2 tick runs peak 12 held 1 lost 0 native lost 0 local fallback 0 model peak 18 full lists 0\n"
         log.write_text(mask + beat)
         assert validate(out, 1, layers=7)
+        for layers, good, wrong in ((15, "3 0 0", "0 0 3"), (31, "0 0 3", "3 0 0")):
+            prefix = f"settings: layer_rules {layers}\n" + beat
+            def trail(row):
+                return "trail lines: tested {} fallback {} legacy {}\n".format(*row.split())
+            log.write_text(prefix + trail(good))
+            assert validate(out, 1, layers=layers, require_trails=True)
+            for row in ("", "trail lines: tested 1", trail(wrong), trail("0 0 0"),
+                        trail("1 0 1"), trail("1 1 0"), trail(good) + beat):
+                log.write_text(prefix + row)
+                try:
+                    validate(out, 1, layers=layers, require_trails=True)
+                except ValueError:
+                    continue
+                raise AssertionError("accepted unverified trail coverage")
         for body in (mask, beat, mask + beat + "settings: layer_rules 3", mask + beat[:-4],
                      mask + beat.replace("native lost 0", "native lost 4"),
                      mask + beat.replace("local fallback 0", "local fallback 1"),
@@ -139,6 +153,57 @@ def main():
         # what is nearer is in front: over all depths, and an
         # aircraft before the ground under it where the ground's polygon passes the camera's feet
         core = source("runtime/src/gs/gs_core.c")
+        # Run the actual line emitter. Capture its GS depth mode and XYZ2 writes.
+        run(cc, tmp, "trail_depth", include + r"""
+#include "ac3/gs_rec.h"
+#define ZS_STANDS 16
+#define AC3_NATIVE_PS2
+static struct { unsigned trail_lines[3]; } hw_stats;
+typedef struct { int off_x, off_y; } RasterState;
+typedef struct { int flags[10], dither_ok; } PrimState;
+static int mode, n, s_world_z=1, s_hr_draw, clip;
+static uint32_t sent[2];
+#define z_apply(x) (mode=(x))
+#define sx11(x) ((int16_t)(x))
+#define dither_now() 0
+#define squeeze_begin(...)
+#define apply_state(...)
+#define mark_drawn(...)
+#define state_note(...)
+#define state_again(...) 1
+#define past_reach(...) clip
+#define txx_far(x) ((x)-16384)
+#define txy_far(x) (x)
+#define txx(x) (x)
+#define txy(x) (x)
+#define sqx(x) (x)
+#define sqy(x) (x)
+enum { GS_REG_PRIM, GS_REG_RGBAQ, GS_REG_XYZ2 };
+#define prim_bits(...) 0
+#define GS_SET_XYZ(x,y,z) (z)
+#define GS_SET_RGBAQ(...) 0
+#define ad(r,v) do { if ((r)==GS_REG_XYZ2) { assert(n<2); sent[n++]=(v); } } while(0)
+""" + region(source("runtime/src/gs/gs_depth.h"), "#define Z_MEET", "/* Clip the same Z plane")
+    + region(source("runtime/src/gs/gs_cut.c"), "#define CUT_LOW", "/* A corner:")
+    + region(source("runtime/src/gs/gs_prims2d.c"), "int g_trail_depth = 1;", "/* GP0 02h:") + r"""
+static void check(GsLine *l, int expected, uint32_t a, uint32_t b) {
+    RasterState rs = {0};
+    n=0; mode=-1;
+    gsb_line(&rs,l);
+    assert(n==2 && mode==expected && sent[0]==a && sent[1]==b);
+}
+int main(void) {
+    GsLine l={.op=0x52, .trail=1, .xy={0,2}, .z={8192,12288}, .zs={2,1}};
+    uint32_t a=zval_sz(2048), b=zval_sz(6144);
+    check(&l,2,a,b);
+    clip=1; check(&l,2,(a+b)/2,b); clip=0;
+    g_trail_depth=0; check(&l,0,0,0); g_trail_depth=1;
+    s_world_z=0; check(&l,0,0,0); s_world_z=1;
+    l.trail=0; check(&l,0,0,0); l.trail=1;
+    l.z[1]=0; check(&l,0,0,0);
+    assert(hw_stats.trail_lines[0]==2 && hw_stats.trail_lines[1]==2 && hw_stats.trail_lines[2]==1);
+}
+""", ["-I" + str(ROOT/"game/include")])
         run(cc, tmp, "depth_rule", include + r"""
 #include <math.h>
 #define ZS_STANDS 16
