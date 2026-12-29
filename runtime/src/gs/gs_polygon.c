@@ -218,7 +218,9 @@ void gsb_world_quad(RasterState *env, const GsWorldQuad *q)
         p.dither_ok = dither_now() && !p.raw;
         s_sq = 0;                                  /* (the HUD's squeeze: the world has none) */
         s_wq.valid = 0;
-        if (!state_again(&rs, &p, 0)) {
+        /* Fast world quads sample straight from a full page. */
+        if (s_hybrid) adaptive_keep_full(p.tpx, p.tpy, p.depth);
+        if (!state_again(&rs, &p, 0) || (s_hybrid && s_page_lazy)) {
             apply_state(&rs, &p, 0);
             if (s_hr_draw < 0) return;
             mark_drawn(&rs);

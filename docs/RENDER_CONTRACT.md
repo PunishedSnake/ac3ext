@@ -442,6 +442,37 @@ A lighting cache epoch covers one native Lit list under one set of lights
 on the EE: pointers to it and to `u32` do not mix). Host tests build the
 same files; type sizes are asserted where host and EE could differ.
 
+### Adaptive Pages
+
+`texcache=2` retains the Pages terrain path and defers the ordinary page
+lookup only for selected materials. Images remains 1 and Pages defaults
+to 0. Changing layout drops all handles. Only Images allocates a polygon
+memo. Its allocation failure is reported and uses full pages.
+
+* `gs_adaptive.h` tracks 64 indexed page identities. Once evictions start,
+  accumulate a mask of 32×32 cells with a one-texel guard. Admit a single
+  quadrant after three stable observations, evictions in two observed
+  pictures and a pressure score of at least three. Each picture with an
+  eligible eviction adds one to the score up to eight, quiet pictures
+  subtract one down to zero. A resident full page finishes its lifetime.
+* `gs_adaptive_bind.h` permits two allocation attempts per picture. Prefer
+  free subranges, vacant slots, cold same-size compact entries and finally
+  idle single pages. Skip material pins. Never displace live mip blocks.
+  A 4-bit quarter costs 32 GS blocks, an 8-bit quarter 64. Terrain, fast
+  world quads and unmeasured native streams retain whole pages. Framebuffer
+  and replacement bindings keep precedence. No Images registry search runs
+  on a Hybrid draw.
+* Check both source tile generations and GS ownership, the record
+  generation, origin, size and depth. Keep ordinary CLUT changes and the
+  existing image coordinate transform. A bad fit, change or allocation
+  failure uses Pages immediately and holds off retries for 12 pictures.
+  A valid hit can survive falling pressure. Current-picture compact draws
+  stamp the image record so retiring it invalidates a captured world.
+* Test builds independently check compact source coordinates and ownership.
+  Any mismatch logs a GS check and selects the full page. Use
+  `render_ab.py --cache 0 2` with exact targets and inspect the counters.
+  Zero loads and hits exercise only the full-page path.
+
 ## Testing
 
 Three independent masks live in `AC3EXT.CFG`. The numbers below are decimal.

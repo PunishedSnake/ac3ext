@@ -435,6 +435,7 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
             while (prior < m && (!(find & (1u << prior)) || pages[prior].tp_x != r->tp_x ||
                    pages[prior].tp_y != r->tp_y || pages[prior].tp_depth != r->tp_depth)) ++prior;
             if (prior < m) { blocks[m] = blocks[prior]; continue; }
+            if (s_hybrid) adaptive_keep_full(r->tp_x, r->tp_y, r->tp_depth);
             blocks[m] = texture_slot(r->tp_x, r->tp_y, r->tp_depth);
             int slot = (blocks[m] - TEXC_BLOCK0) / TEXC_SLOT_BLKS;
             pinned_slots |= span_mask(r->tp_depth) << slot;

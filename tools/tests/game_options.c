@@ -75,6 +75,14 @@ int main(void)
     mem_w32(K_DISPLAY, DISPLAY);
     /* nothing saved: nothing is touched, and the file has no line of it */
     settings_defaults();
+    assert(g_setting[SET_TEXCACHE] == 0);
+    for (int i = 0; i <= 2; ++i) {
+        g_setting[SET_TEXCACHE] = i;
+        settings_format(s_file, sizeof s_file);
+        load();
+        assert(g_setting[SET_TEXCACHE] == i);
+    }
+    settings_defaults();
     scene_random();
     options(want);
     game_options_started();

@@ -234,6 +234,8 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
             ++hw_stats.model_vu;
             hw_stats.strip_quads += quad && g_native_strips;
 #endif
+            /* The stream skips tex_bind and hence has no measured UV envelope. */
+            if (s_hybrid) adaptive_keep_full(p.tpx, p.tpy, p.depth);
             gsb_vu_polygon(n, g_native_strips, cmd, stride, p.raw, g, 1, vx, vy, np, 1, 1, NULL);
             continue;
         }

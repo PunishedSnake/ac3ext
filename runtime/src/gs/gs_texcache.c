@@ -207,6 +207,9 @@ static inline int page_indexable(int x, int y, int depth)
     return !((unsigned)x & ~960u) && !((unsigned)y & ~256u) && (unsigned)depth < 4;
 }
 
+static int s_hybrid;
+static inline void adaptive_evict(const TexSlot *s);  /* gs_adaptive.h */
+
 /* An aligned run of span slots, free or the least recently used (the age of
  * a run being the newest use of the pages it overlaps); what is in it goes. */
 static int texture_slot_free(int span)
@@ -232,6 +235,7 @@ static int texture_slot_free(int span)
         s_page_epoch++;
         if (q->tpx == -2) { imgc_slot_drop(lru + k); continue; }   /* (the image cache's: its images go) */
         const int h = q->tpx == -1 ? q->head : lru + k;
+        if (s_hybrid) adaptive_evict(&s_slots[h]);
         world_reuses(s_slots[h].used, SPOILT_SLOT);
         const int n = slot_span(s_slots[h].depth);
         for (int d = h; d < h + n && d < TEXC_SLOTS; d++) {

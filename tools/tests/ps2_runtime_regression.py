@@ -79,7 +79,23 @@ def check_batch_harness():
         assert "mipmaps=0" in settings("legacy", "extended", 127, 31, mips=1)
         log.write_text(applied.replace("sky 0", "sky 1") + "settings: texcache 0 mipmaps 0\nsettings: render_recovery 3\n")
         assert validate(out, 1, 127, mips=0, sky=1, recovery=3)
-        for kwargs in (dict(mips=1, sky=1), dict(recovery=4, sky=1)):
+        assert "texcache=2" in settings("turn", "extended", 127, cache=2)
+        log.write_text(log.read_text().replace("texcache 0", "texcache 2"))
+        hybrid = log.read_text()
+        row = "adaptive: evictions 4 candidates 2 loads 1 bytes 8192 hits 2 escapes 0 busy 0 changed 0 checked 3 bad 0\n"
+        for bad in ("", row[:32], row.replace("bad 0", "bad 1"), row.replace("checked 3", "checked 0"),
+                    row.replace("hits 2", "hits 0").replace("checked 3", "checked 1"),
+                    row.replace("loads 1", "loads 0").replace("checked 3", "checked 2")):
+            log.write_text(hybrid+bad)
+            try:
+                validate(out, 1, 127, mips=0, sky=1, cache=2, require_compact=True)
+            except ValueError:
+                continue
+            raise AssertionError("unverified compact run accepted")
+        log.write_text(hybrid+row)
+        assert validate(out, 1, 127, mips=0, sky=1, cache=2, require_compact=True)
+        log.write_text(applied.replace("sky 0", "sky 1") + "settings: texcache 0 mipmaps 0\nsettings: render_recovery 3\n")
+        for kwargs in (dict(mips=1, sky=1), dict(recovery=4, sky=1), dict(cache=2, mips=0, sky=1)):
             try:
                 validate(out, 1, 127, **kwargs)
             except ValueError:
@@ -1514,6 +1530,168 @@ int main(void)
 """)
 
         image = source("runtime/src/gs/gs_imgcache.c")
+        # Real policy, binding, LRU and ownership. No GS or disc needed.
+        run(cc, tmp, "adaptive", include + r"""
+#include <stdio.h>
+#define AC3_TEST_SCRIPT 1
+#define TEXC_SLOTS_MAX 4
+#define TEXC_SLOTS 4
+#define TEXC_SLOT_BLKS 128
+#define TEXC_BLOCK0 1024
+#define IMG_X0 320
+#define TMEMO_N 2
+#define GS_PSM_4 20
+#define GS_PSM_8 19
+#define GS_SET_TEX0(blk,bw,psm,tw,th,...) ((uint64_t)(blk) | (uint64_t)(bw)<<14 | (uint64_t)(psm)<<20 | (uint64_t)(tw)<<26 | (uint64_t)(th)<<30)
+#define GS_SET_CLAMP(...) 5ull
+#define rt_log(...) ((void)0)
+#define ad(...) ((void)0)
+#define texrep_poly(...) replacement
+#define tex_mip(...) abort()
+#define imgc_poly(...) (abort(),0)
+#undef world_spoilt
+#define world_spoilt(...) (++spoilt)
+static struct { uint32_t word[4]; } s_marked;
+static int spoilt, replacement, s_img_slots, s_img_on, g_gs_imgcache, s_hybrid;
+static uint32_t s_tile_ver[128], s_img_frame, s_page_epoch, s_imgc_epoch, s_clut_frame;
+static uint8_t s_tile_gs[128];
+static struct { int valid, slot; } s_tmemos[TMEMO_N];
+typedef struct { int tw_mask_x, tw_mask_y; } RasterState;
+typedef struct { int tpx, tpy, depth; } PrimState;
+typedef struct { int u0,v0,scale,levels,tw_log,th_log; uint64_t tex0; } TexRepUse;
+""" + region(cache, "typedef struct {", "static inline uint64_t span_mask")
+        + region(cache, "static inline int page_indexable", "static int s_hybrid;")
+        + source("runtime/src/gs/gs_adaptive.h")
+        + region(image, "#define IMGC_N", "/* A miss is only valid")
+        + "static unsigned s_votes, s_preferred;\n"
+        + region(image, "static inline int imgc_per(", "/* the VRAM tiles")
+        + region(image, "static void imgc_reset(", "/* sky_copy_strips switches")
+        + region(cache, "static int texture_slot_free(", "static int texture_slot_lookup(") + r"""
+static unsigned transferred;
+static void imgc_upload(const ImgEnt *g) {
+    assert(g->h==128 && g->w==(32<<g->depth) && g->tbw==2);
+    assert(g->off%(1<<g->order)==0 && g->off+(1<<g->order)<=512);
+    for(int i=0;i<(1<<g->order);i++) assert(s_img_owner[g->off+i]==1+g-s_imgc);
+    transferred+=g->w*g->h*2;
+}
+static int texture_slot(int x,int y,int d) {
+    for(int i=0;i<4;i++) {
+        TexSlot *s=&s_slots[i];
+        if(s->valid && s->tpx==x && s->tpy==y && s->depth==d) {
+            s->used=++s_use_clock;
+            return TEXC_BLOCK0+i*128;
+        }
+    }
+    const int span=slot_span(d), i=texture_slot_free(span);
+    for(int j=0;j<span;j++) s_slots[i+j]=(TexSlot){.valid=1,.head=i,.used=++s_use_clock,
+                                                   .tpx=j?-1:x,.tpy=y,.depth=d};
+    transferred+=span*32768;
+    return TEXC_BLOCK0+i*128;
+}
+static int s_page_lazy,s_lazy_tpx,s_lazy_tpy,s_lazy_depth,s_tex_src,s_bind_n,s_fb_t=-1;
+static uint64_t s_tex0_want,s_tex0,s_clamp,s_page_clamp,s_tex1_2,s_tex1_base;
+""" + source("runtime/src/gs/gs_adaptive_bind.h")
+        + region(image, "static inline void tex_raw(", "/* TEX1 for a mipmapped replacement")
+        + region(image, "static int tex_bind(", "/* ---- terrain page mipmaps") + r"""
+static RasterState rs;
+static TexRepUse use;
+static int u[2]={5,88}, v[2]={5,85};
+static int draw(PrimState p, int pal) {
+    s_lazy_tpx=p.tpx; s_lazy_tpy=p.tpy; s_lazy_depth=p.depth;
+    s_page_lazy=s_hybrid && adaptive_lazy(&p,&rs);
+    s_tex0_want=(uint64_t)pal<<37;
+    if(!s_page_lazy) s_tex0_want|=texture_slot(p.tpx,p.tpy,p.depth);
+    int rep=tex_bind(&rs,&p,u,v,2,&use);
+    if(rep) {
+        assert(s_tex_src==2 && s_clamp==5 && s_tex0>>37==(unsigned)pal);
+        assert(use.tw_log==7 && use.th_log==7 && use.scale==1 && !use.levels);
+        assert((s_tex0>>14&63)==2 && (s_tex0>>20&63)==(p.depth?19:20));
+    } else assert(!s_page_lazy && s_tex0==s_tex0_want && s_clamp==s_page_clamp);
+    return rep;
+}
+static void reset(int mode) {
+    g_gs_imgcache=mode;
+    imgc_layout(); imgc_reset();
+    assert(s_hybrid==(mode==2) && s_img_slots==(mode==1) && !!s_imemo==(mode==1));
+    memset(s_slots,0,sizeof s_slots);
+    transferred=0;
+}
+static void frame(void) {
+    ++s_img_frame;
+    s_clut_frame=s_use_clock;
+    if(s_hybrid) adaptive_frame();
+}
+static unsigned cycle(int mode,int count) {
+    reset(mode);
+    for(int f=0;f<16;f++) {
+        frame();
+        for(int i=0;i<count;i++) draw((PrimState){320+64*i,0,0},f);
+    }
+    return transferred;
+}
+int main(void) {
+    reset(1); reset(2); reset(0);
+    assert(adaptive_key(960,256,1)<0 && adaptive_key(320,0,2)<0);
+    assert(adaptive_key(256,0,0)<0 && adaptive_key(321,0,0)<0);
+    assert(cycle(0,4)==4*32768);
+    assert(cycle(2,4)==4*32768 && !s_ah.loads);
+    unsigned base=cycle(0,5), compact=cycle(2,5);
+    printf("Adaptive Pages, synthetic 5 pages in 4 slots over 16 frames: %u -> %u bytes, %u loads, %u hits\n",
+           base,compact,s_ah.loads,s_ah.hits);
+    assert(base==16*5*32768 && compact<base && s_ah.loads && s_ah.hits);
+    for(int d=0;d<=1;d++) for(int q=0;q<4;q++) {
+        reset(2);
+        PrimState p={896,256,d};
+        AdaptivePage *a=&s_adapt[adaptive_key(p.tpx,p.tpy,d)];
+        u[0]=4+(q&1)*128; u[1]=u[0]+50; v[0]=7+(q>>1)*128; v[1]=v[0]+66;
+        for(int i=0;i<4;i++) {
+            assert(!draw(p,1));
+            int h=texture_slot_free(4);
+            assert(!h && a->evicted);
+            frame();
+        }
+        memset(&s_marked,255,sizeof s_marked);
+        assert(draw(p,1) && use.u0==(q&1)*128 && use.v0==(q>>1)*128);
+        assert(a->tile==64+14+(q>>1)*32+((q&1)&&d));
+        for(int j=0;j<2;j++) {
+            int t=a->tile+16*j;
+            assert(!(s_marked.word[t>>5] & (1u<<(t&31))));
+        }
+        assert(s_ah.loads==1 && s_ah.bytes==(8192u<<d));
+        assert(draw(p,7) && s_ah.hits==1 && s_ah.loads==1);
+        assert(s_ah.checked==2 && !s_ah.bad);
+        ImgEnt *g=&s_imgc[a->entry-1];
+        assert(g->x==p.tpx+(q&1)*(32<<d) && g->y==p.tpy+(q>>1)*128);
+        if(q==0) {
+            ++s_tile_ver[a->tile+16];
+            assert(!draw(p,7) && a->cooldown && !a->entry);
+        } else if(q==1) {
+            u[0]=128;
+            assert(!draw(p,7) && a->cooldown && s_ah.escapes==1);
+        } else if(q==2) {
+            rs.tw_mask_x=1;
+            assert(!draw(p,7) && a->cooldown);
+            rs.tw_mask_x=0;
+        } else {
+            spoilt=0;
+            imgc_slot_drop(g->off/128);
+            assert(!g->valid && spoilt==1);
+            pinned_slots=15;
+            assert(adaptive_space(32)==-1);
+            /* Exhaustion of the compact quota must still bind a full page. */
+            pinned_slots=0;
+            s_admissions=HY_BUDGET;
+            assert(!draw(p,7) && s_ah.busy==1 && a->cooldown);
+        }
+    }
+    reset(2);
+    for(int i=0;i<4;i++) s_slots[i]=(TexSlot){.valid=1,.tpx=-2};
+    s_imgc[0]=(ImgEnt){.valid=1,.depth=8,.order=5};
+    owner_fill(0,512,1);
+    assert(adaptive_space(32)==-1 && s_imgc[0].valid);
+    reset(0);
+}
+""")
         run(cc, tmp, "images", include + r"""
 #define AC3_NATIVE_PS2 1
 #define TEXC_SLOTS_MAX 4
@@ -1555,6 +1733,8 @@ static int use(int x,int y,int u0,int u1,int v0,int v1) {
     return imgc_poly(&(RasterState){0},&(PrimState){x,y,2},u,v,2,0,&out,&clamp);
 }
 int main(void) {
+    static IMemo memo[IMEMO_N];
+    s_imemo = memo;
     _Static_assert(sizeof(IMemo)==32, "page identity fits unused padding");
     imgreg_reset();
     assert(!use(768,256,256,256,0,1));

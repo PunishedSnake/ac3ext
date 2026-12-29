@@ -40,7 +40,8 @@
  * blend in the neighbouring texels (about 0.01-0.08% of a frame's pixels).
  */
 
-int g_gs_imgcache = 0;     /* TEXTURE CACHE setting: 1 images, 0 pages (settings_store.c) */
+#include <stdlib.h>
+int g_gs_imgcache = CACHE_PAGES;   /* setting, latched in imgc_layout */
 static int s_img_on = -1;  /* the setting the layout was made for */
 static uint32_t s_img_frame;
 static uint32_t s_imgc_epoch = 1;   /* bumped whenever an image goes (page_mips' frame memo) */
@@ -172,7 +173,7 @@ typedef struct {
     uint16_t gen, page;
     uint32_t epoch, page_frame;   /* (page_frame: the page cache held the page this frame) */
 } IMemo;
-static IMemo s_imemo[IMEMO_N];
+static IMemo *s_imemo;   /* Images only, allocated at layout changes */
 
 /* Many polygon bounds select one 64x64 image. A hit can bypass the
  * 512-entry search and the cold admission quota, never rect_version.
@@ -196,7 +197,16 @@ static int img_hint_lookup(const IMemo *m)
 
 static void imgc_layout(void)
 {
-    s_img_slots = g_gs_imgcache ? 1 : 0;
+    if (g_gs_imgcache == CACHE_IMAGES) {
+        if (!s_imemo) s_imemo = malloc(IMEMO_N * sizeof *s_imemo);
+        if (!s_imemo) rt_log("gs: Images memo unavailable, using Pages\n");
+    } else if (s_imemo) {
+        free(s_imemo);
+        s_imemo = NULL;
+    }
+    s_img_slots = s_imemo != NULL;
+    s_hybrid = g_gs_imgcache == CACHE_HYBRID;
+    if (s_hybrid) adaptive_reset();
     s_img_on = g_gs_imgcache;
 }
 
@@ -252,7 +262,7 @@ static void imgc_reset(void)
     for (int i = 0; i < IMGC_N; i++) { s_imgc[i].valid = 0; s_imgc[i].gen++; }
     s_imgc_epoch++;
     memset(s_img_owner, 0, sizeof s_img_owner);
-    for (int m = 0; m < IMEMO_N; m++) s_imemo[m].epoch = 0;
+    if (s_imemo) memset(s_imemo, 0, IMEMO_N * sizeof *s_imemo);
 }
 
 /* why the next mip records go (hw_stats.mip_free): set around each freeing
@@ -324,8 +334,14 @@ static void imgc_frame(void)
     texpack_end_burst();
 #endif
     if (s_img_on != g_gs_imgcache) texcache_reset();   /* (the setting changed) */
+    if (s_hybrid) adaptive_frame();
 #ifdef AC3_TEST_SCRIPT
     if (!(s_img_frame % 300)) {
+        if (s_hybrid) {
+            rt_log("adaptive: evictions %u candidates %u loads %u bytes %u hits %u escapes %u busy %u changed %u checked %u bad %u\n",
+                   s_ah.evictions, s_ah.eligible, s_ah.loads, s_ah.bytes, s_ah.hits, s_ah.escapes, s_ah.busy, s_ah.changed, s_ah.checked, s_ah.bad);
+            memset(&s_ah, 0, sizeof s_ah);
+        }
         int n = 0, blks = 0, sl = 0;
         for (int i = 0; i < IMGC_N; i++) if (s_imgc[i].valid) { n++; blks += 1 << s_imgc[i].order; }
         for (int i = 0; i < TEXC_SLOTS; i++) sl += s_slots[i].valid && s_slots[i].tpx == -2;
@@ -608,6 +624,8 @@ static void imgc_upload(const ImgEnt *g)
 #endif
 }
 
+#include "gs_adaptive_bind.h"
+
 /* the entry for rectangle (x, y, w, h) at depth, loaded and current; -1: page path */
 static int imgc_entry(int x, int y, int w, int h, int depth)
 {
@@ -869,6 +887,7 @@ static int tex_bind(const RasterState *rs, const PrimState *p, const int *u, con
      * composed that way): only the page repeats */
     for (int i = 0; i < n; i++)
         if ((unsigned)u[i] > 256 || (unsigned)v[i] > 256) {
+            if (s_hybrid) adaptive_keep_full(p->tpx, p->tpy, p->depth);
             /* The previous primitive may have selected mipmapped TEX1.
              * A wrapping page has no replacement levels. */
             if (s_tex1_2 != s_tex1_base && s_tex1_base != ~0ull) {
@@ -890,7 +909,12 @@ static int tex_bind(const RasterState *rs, const PrimState *p, const int *u, con
     if (s_tex1_2 != s_tex1_base && s_tex1_base != ~0ull) { s_tex1_2 = s_tex1_base; ad(GS_REG_TEX1_2, s_tex1_base); }
     s_bind_n = 0;
     uint64_t clamp;
-    if (imgc_poly(rs, p, u, v, n, page_tex0, use, &clamp)) {
+    AdaptivePage *a = s_hybrid ? adaptive_observe(p, rs, u, v, n) : NULL;
+    int compact = a && s_page_lazy && adaptive_bind(a, p, page_tex0, use, &clamp);
+#ifdef AC3_TEST_SCRIPT
+    if (compact) compact = adaptive_check(a, p, u, v, n, use, page_tex0);
+#endif
+    if (compact || (s_img_slots && imgc_poly(rs, p, u, v, n, page_tex0, use, &clamp))) {
         tex_raw(use->tex0, clamp);
         s_tex_src = 2;
         return 1;
@@ -943,6 +967,7 @@ void gsb_terrain_pages(void)
         const int page = s_mpl[i].page;
         if (done >> page & 1) continue;
         done |= 1u << page;
+        if (s_hybrid) adaptive_keep_full((page & 15) * 64, (page >> 4) * 256, 0);
         texture_slot((page & 15) * 64, (page >> 4) * 256, 0);
         ++g_terrain_pages;
     }
@@ -987,7 +1012,7 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
      * Keep the previous successful record hints intact for next frame. */
     static MipWait deferred[128];
     MipWait *wait = &deferred[mh & 127];
-    const int rank = g_texture_recovery && g_mip_stable && g_mip_lanes && !g_gs_imgcache;
+    const int rank = g_texture_recovery && g_mip_stable && g_mip_lanes && !s_img_slots;
     if (mip_waiting(wait, mk, versions)) {
         mip_wait(wait, mk, versions, rank);
 #ifdef AC3_NATIVE_PS2

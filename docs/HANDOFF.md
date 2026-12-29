@@ -1,5 +1,49 @@
 # Handoff: taking over AC3ext development
 
+## Adaptive Pages experiment, 29 December 2026
+
+Branch `codex/adaptive-pages` starts at `7634b22` on top of the layering work.
+Compare against that revision with identical layer rules, then compare cache
+modes on the same new ELF. Keep Pages as the shipping default.
+
+| AC3EXT.CFG | Details menu | Use |
+| --- | --- | --- |
+| `texcache=0` | PAGES | Baseline and rollback |
+| `texcache=1` | IMAGES | Existing rectangle cache |
+| `texcache=2` | HYBRID | Pages with selective 128×128 residency |
+
+The Images memo now uses 16 KiB of EE heap only while Images is selected.
+A failed allocation logs a fallback to Pages. The registry remains populated
+so changing modes can still find earlier uploads. Hybrid uses a fixed table
+and the existing GS image blocks. It changes neither VRAM partitions nor the
+view distance. See [the ownership rules](RENDER_CONTRACT.md#adaptive-pages).
+
+The host pressure test cycles five sparse 4-bit pages through four slots for
+16 pictures. It transferred 2,621,440 bytes with Pages and 671,744 bytes
+with Hybrid, including two compact uploads and 22 reuses. Four pages in
+four slots took 131,072 bytes in either mode. This is a synthetic policy
+test with simulated transfers. It gives no frame-time estimate.
+
+For PCSX2 set the usual harness environment and run the scripted ELF on
+both sides. Start with the same binary and a single changed option.
+
+```sh
+python3 tools/tests/harness/render_ab.py "$ELF" "$ELF" ab-hybrid --cache 0 2 --scene turn --scene dive --scene fire --layers 7 7
+python3 tools/tests/harness/render_ab.py "$ELF" "$ELF" ab-canyon --cache 0 2 --scene start --mission-id 6 --fields 6400,6600,6800
+```
+
+The legacy scene forces Pages on both sides. Inspect the scripted
+`adaptive:` lines every 300 pictures. A candidate is a policy decision.
+Only loads and hits represent compact draws. Add `--require-compact` to a
+pressure scene to reject an inactive run. The counters check source
+addresses, filter margins, palette bits and ownership. They do not prove
+equal output. Require exact RAM, VRAM and targets. Check HUD altitude,
+exhaust occlusion, water through the canyon bend, mip availability,
+supersampling replay loss, animated palettes, replacement packs, menus,
+hangar and mission transitions. Compare total transfer bytes, eviction
+counts, p50, p95 and worst frame on the same route. Do not promote on
+the strength of synthetic results. PCSX2 and console testing remain open.
+
 ## Renderer layering, 28 December 2026
 
 Base `2195632` includes the local exhaust fix. Preserve its ordering and

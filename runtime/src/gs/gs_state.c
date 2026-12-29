@@ -10,6 +10,7 @@
 #include "ac3/bit_scan.h"
 /* ---- primitive state ---- */
 typedef struct { int textured, raw, semi, gouraud, dither_ok; int tpx, tpy, depth, clutx, cluty; } PrimState;
+#include "gs_adaptive.h"
 
 static int s_mirrored;
 int g_gs_dropped;                    /* the last primitive hit no target (gpu.c, draw_outside) */
@@ -110,7 +111,8 @@ static void apply_state(const RasterState *rs, const PrimState *p, int sprite)
         const int unit = p->depth == UNIT_DEPTH;            /* (a page of an aircraft of ours) */
         s_fb_t = own || unit ? -1 : fbtex_of(p);
         /* image cache on: the page is looked up when a primitive draws from it (tex_page) */
-        const int lazy = s_img_slots && s_fb_t < 0 && !own && !unit;
+        const int lazy = (s_img_slots || (s_hybrid && adaptive_lazy(p, rs))) &&
+                         s_fb_t < 0 && !own && !unit;
         const int blk = s_fb_t >= 0 || lazy || own ? 0 : unit ? tp_slot(TP_UNITS + p->tpx) : texture_slot(p->tpx, p->tpy, p->depth);
         s_page_lazy = lazy;
         s_lazy_tpx = p->tpx; s_lazy_tpy = p->tpy; s_lazy_depth = p->depth;
