@@ -3,6 +3,7 @@
 #define AC3_LAYERS_H
 enum {
     LAYER_CLIP = 1, LAYER_INTERVALS = 2, LAYER_QUADS = 4, LAYER_PARTICLES = 8,
+    LAYER_LEGACY_TRAILS = 16, /* comparison only, preserve projected trail Z by default */
     LAYER_DEFAULT = LAYER_CLIP | LAYER_INTERVALS | LAYER_QUADS
 };
 /* Transient draw properties. The producer supplies depth and dependencies

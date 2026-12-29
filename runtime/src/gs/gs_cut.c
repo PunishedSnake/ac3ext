@@ -8,7 +8,7 @@
 #define CUT_HIGH 65519.0f
 
 /* a line's two ends; 0: none of it is left */
-static int line_cut(float at[2][2], float rgb[2][3])
+static int line_cut(float at[2][2], float rgb[2][3], uint32_t z[2])
 {
     const float d[2] = { at[1][0] - at[0][0], at[1][1] - at[0][1] };
     float from = 0, to = 1;
@@ -29,6 +29,10 @@ static int line_cut(float at[2][2], float rgb[2][3])
         for (int k = 0; k < 2; ++k) a[end][k] = at[0][k] + d[k] * t;
         for (int k = 0; k < 3; ++k) c[end][k] = rgb[0][k] + (rgb[1][k] - rgb[0][k]) * t;
     }
+    /* Clip the GS depth plane at precisely the colour/position parameters. */
+    const float z0 = (float)z[0], dz = (float)z[1] - z0;
+    z[0] = (uint32_t)(z0 + from * dz);
+    z[1] = (uint32_t)(z0 + to * dz);
     memcpy(at, a, sizeof a); memcpy(rgb, c, sizeof c);
     return 1;
 }

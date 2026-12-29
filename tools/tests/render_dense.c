@@ -799,6 +799,18 @@ static void detail_lifetime(void)
 
 int main(void)
 {
+    dr_trail_line(0x302010, (Corner){.xy=21, .z=1234, .zs=3},
+                  0x403020, (Corner){.xy=33, .z=4401, .zs=5});
+    assert(drawn_state.kind == GR_LINE && drawn_state.line.trail && drawn_state.line.op == 0x52);
+    assert(drawn_state.line.z[0] == 1234 && drawn_state.line.z[1] == 4401);
+    assert(drawn_state.line.zs[0] == 3 && drawn_state.line.zs[1] == 5);
+    GsRec prior_line = drawn_state;
+    assert(gs_rec_same(&prior_line, &drawn_state));
+    drawn_state.line.zs[1]--;
+    assert(!gs_rec_same(&prior_line, &drawn_state));
+    dr_line(0x52302010, 21, 0x403020, 33);
+    assert(!gs_rec_same(&prior_line, &drawn_state));
+    assert(!drawn_state.line.trail && !drawn_state.line.z[0] && !drawn_state.line.z[1]);
     setting_values();
     settings_defaults();
     assert(g_setting[SET_RENDER_BATCH] == 127 && settings_graphics() == GRAPHICS_ENHANCED);

@@ -181,8 +181,8 @@ if __name__ == "__main__":
                    help="enhanced scenes only: VIEW DISTANCE")
     p.add_argument("--pictures", action="store_true",
                    help="targets and VRAM only: RAM differs where one side writes packets and the other records")
-    p.add_argument("--layers", type=int, nargs=2, choices=range(16), metavar=("BASE", "CANDIDATE"),
-                   help="compare layer_rules masks (0..15), requiring flight counters and no dropped draws")
+    p.add_argument("--layers", type=int, nargs=2, choices=range(32), metavar=("BASE", "CANDIDATE"),
+                   help="compare layer_rules masks (0..31, add 16 for legacy trail lines), requiring flight counters and no dropped draws")
     p.add_argument("--native", type=int, nargs=2, metavar=("BASE", "CANDIDATE"),
                    help="compare native_batch masks (0..16777215, docs/RENDER_CONTRACT.md), default render_batch 127")
     p.add_argument("--batch", type=int, nargs=2, metavar=("BASE", "CANDIDATE"),

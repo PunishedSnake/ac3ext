@@ -151,12 +151,11 @@ static void draw_outside(const RasterState *rs, const GsRect *q)
 
 static void draw_line(const GsLine *l)
 {
-    const int g = (l->op & 0x10) != 0, semi = (l->op & 0x02) != 0;
-    const uint32_t c0 = l->rgb[0] | (uint32_t)l->op << 24, c1 = g ? l->rgb[1] : c0;
-    WALK_TRACE("line %06X %08X %06X %08X g%d s%d", (unsigned)(c0 & 0xFFFFFF), (unsigned)l->xy[0], (unsigned)(c1 & 0xFFFFFF), (unsigned)l->xy[1], g, semi);
+    WALK_TRACE("line %06X %08X %06X %08X g%d s%d", (unsigned)l->rgb[0], (unsigned)l->xy[0],
+               (unsigned)l->rgb[1], (unsigned)l->xy[1], !!(l->op & 16), !!(l->op & 2));
     g_gs_dropped = 0;
     gsb_set_mirrored((s_disp_mode & 0x10) != 0);
-    gsb_line(&s_rs, c0, l->xy[0], c1, l->xy[1], g, semi);
+    gsb_line(&s_rs, l);
     gsb_set_mirrored(0);
     if (g_gs_dropped) draw_outside(&s_rs, NULL);
     s_prims++;

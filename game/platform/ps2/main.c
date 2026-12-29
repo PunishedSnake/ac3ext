@@ -188,6 +188,8 @@ static void on_field(void)
                hw_stats.paced_fields, hw_stats.extra_cd_ticks, hw_stats.regular_pairs,
                hw_stats.short_pairs, hw_stats.late_pairs);
         rt_log("DISPFB writes/same blank %u/%u\n", hw_stats.fb_changes, hw_stats.fb_same_blank);
+        rt_log("trail lines: tested %u fallback %u legacy %u\n",
+               hw_stats.trail_lines[0], hw_stats.trail_lines[1], hw_stats.trail_lines[2]);
         report_flight("tick", &hw_stats.sim);
         report_flight("view+draw", &hw_stats.build);
         if (hw_stats.build.count) {

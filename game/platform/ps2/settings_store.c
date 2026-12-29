@@ -102,6 +102,8 @@ void platform_settings_apply(void)
     g_layer_intervals = g_layer_palette_guard = !!(layers & LAYER_INTERVALS);
     extern int g_layer_particles;
     g_layer_particles = !!(layers & LAYER_PARTICLES);
+    extern int g_trail_depth;
+    g_trail_depth = !(layers & LAYER_LEGACY_TRAILS);
     g_layer_clip = !!(layers & LAYER_CLIP);
     g_layer_quads = !!(layers & LAYER_QUADS);
     rt_log("settings: layer_rules %d\n", layers);
