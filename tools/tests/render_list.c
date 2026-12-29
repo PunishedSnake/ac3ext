@@ -47,7 +47,6 @@ void gsb_post_world(void) { assert(drawn_again); drawn_again = 0; ev(0x5000003u)
 void gsb_acquire_picture(uint32_t bit) { (void)bit; }
 void gsb_set_mirrored(int v) { (void)v; }
 void gsb_set_dither(int v) { (void)v; }
-void gsb_note_image(int x, int y, int w, int h) { (void)x; (void)y; (void)w; (void)h; }
 void gsb_fill(int x, int y, int w, int h, uint32_t c, uint16_t mask[8]) { (void)x; (void)y; (void)w; (void)h; (void)c; (void)mask; }
 int gsb_copy(int a, int b, int x, int y, int w, int h, int m) { (void)w; (void)h; (void)m; if (!s_drop) ev(0x6000000u | (uint32_t)((a ^ b * 3 ^ x * 5 ^ y * 7) & 0xFFFF)); return 0; }
 int gsb_vu_far_ready(void) { return 0; }

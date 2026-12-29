@@ -49,7 +49,7 @@ enum SettingId {
     SET_MOTION_BLUR,     /* 0 off, 1 low, 2 high */
     SET_SCANLINES,       /* 0 off, 1 on (480-line pictures) */
     SET_MODEL_DETAIL,    /* models' detail-switch distances: 0 the game's, 1 2x, 2 4x (logic/ports/exe_c/model_prepare.c) */
-    SET_TEXCACHE,        /* 0 Pages, 1 Images, 2 Hybrid (runtime/src/gs/gs_imgcache.c) */
+    SET_TEXCACHE,        /* 0 Pages, 1 Hybrid (old 2 clamps to 1) (runtime/src/gs/gs_imgcache.c) */
     SET_TERRAIN_VARIETY, /* 0 off, 1 colour (macro variation), 2 colour and texture turns (logic/terrain_variety.c) */
     SET_MIPMAPS,         /* 0 off, 1 smaller levels of HD texture pack images (runtime/src/gs/gs_texrep.c) */
     SET_GROUND_DETAIL,   /* 0 off, 1 on: a fine detail texture over the near ground (runtime/src/gs/gs_detail.c) */

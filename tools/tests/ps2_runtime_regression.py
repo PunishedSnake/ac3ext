@@ -80,7 +80,7 @@ def check_batch_harness():
         log.write_text(applied.replace("sky 0", "sky 1") + "settings: texcache 0 mipmaps 0\nsettings: render_recovery 3\n")
         assert validate(out, 1, 127, mips=0, sky=1, recovery=3)
         assert "texcache=2" in settings("turn", "extended", 127, cache=2)
-        log.write_text(log.read_text().replace("texcache 0", "texcache 2"))
+        log.write_text(log.read_text().replace("texcache 0", "texcache 1"))
         hybrid = log.read_text()
         row = "adaptive: evictions 4 candidates 2 loads 1 bytes 8192 hits 2 escapes 0 busy 0 changed 0 checked 3 bad 0\n"
         for bad in ("", row[:32], row.replace("bad 0", "bad 1"), row.replace("checked 3", "checked 0"),
@@ -94,6 +94,7 @@ def check_batch_harness():
             raise AssertionError("unverified compact run accepted")
         log.write_text(hybrid+row)
         assert validate(out, 1, 127, mips=0, sky=1, cache=2, require_compact=True)
+        assert validate(out, 1, 127, mips=0, sky=1, cache=1, require_compact=True)
         log.write_text(applied.replace("sky 0", "sky 1") + "settings: texcache 0 mipmaps 0\nsettings: render_recovery 3\n")
         for kwargs in (dict(mips=1, sky=1), dict(recovery=4, sky=1), dict(cache=2, mips=0, sky=1)):
             try:
@@ -1548,11 +1549,10 @@ int main(void)
 #define ad(...) ((void)0)
 #define texrep_poly(...) replacement
 #define tex_mip(...) abort()
-#define imgc_poly(...) (abort(),0)
 #undef world_spoilt
 #define world_spoilt(...) (++spoilt)
 static struct { uint32_t word[4]; } s_marked;
-static int spoilt, replacement, s_img_slots, s_img_on, g_gs_imgcache, s_hybrid;
+static int spoilt, replacement, s_img_on, g_gs_imgcache, s_hybrid;
 static uint32_t s_tile_ver[128], s_img_frame, s_page_epoch, s_imgc_epoch, s_clut_frame;
 static uint8_t s_tile_gs[128];
 static struct { int valid, slot; } s_tmemos[TMEMO_N];
@@ -1564,7 +1564,7 @@ typedef struct { int u0,v0,scale,levels,tw_log,th_log; uint64_t tex0; } TexRepUs
         + source("runtime/src/gs/gs_adaptive.h")
         + region(image, "#define IMGC_N", "/* A miss is only valid")
         + "static unsigned s_votes, s_preferred;\n"
-        + region(image, "static inline int imgc_per(", "/* the VRAM tiles")
+        + region(image, "static inline int imgc_per(", "/* A VU material")
         + region(image, "static void imgc_reset(", "/* sky_copy_strips switches")
         + region(cache, "static int texture_slot_free(", "static int texture_slot_lookup(") + r"""
 static unsigned transferred;
@@ -1612,7 +1612,7 @@ static int draw(PrimState p, int pal) {
 static void reset(int mode) {
     g_gs_imgcache=mode;
     imgc_layout(); imgc_reset();
-    assert(s_hybrid==(mode==2) && s_img_slots==(mode==1) && !!s_images.memo==(mode==1));
+    assert(s_hybrid==(mode==1 || mode==2));
     memset(s_slots,0,sizeof s_slots);
     transferred=0;
 }
@@ -1634,8 +1634,8 @@ int main(void) {
     assert(adaptive_key(960,256,1)<0 && adaptive_key(320,0,2)<0);
     assert(adaptive_key(256,0,0)<0 && adaptive_key(321,0,0)<0);
     assert(cycle(0,4)==4*32768);
-    assert(cycle(2,4)==4*32768 && !s_adaptive.stats.loads);
-    unsigned base=cycle(0,5), compact=cycle(2,5);
+    assert(cycle(1,4)==4*32768 && !s_adaptive.stats.loads);
+    unsigned base=cycle(0,5), compact=cycle(1,5);
     printf("Adaptive Pages, synthetic 5 pages in 4 slots over 16 frames: %u -> %u bytes, %u loads, %u hits\n",
            base,compact,s_adaptive.stats.loads,s_adaptive.stats.hits);
     assert(base==16*5*32768 && compact<base && s_adaptive.stats.loads && s_adaptive.stats.hits);
@@ -1692,80 +1692,6 @@ int main(void) {
     reset(0);
 }
 """)
-        run(cc, tmp, "images", include + r"""
-#define AC3_NATIVE_PS2 1
-#define TEXC_SLOTS_MAX 4
-#define TEXC_SLOTS 4
-#define TEXC_SLOT_BLKS 128
-#define TEXC_BLOCK0 0
-#define GS_PSM_4 0
-#define GS_PSM_8 1
-#define GS_PSM_16 2
-#define GS_SET_TEX0(...) 0ull
-#define GS_SET_CLAMP(...) 0ull
-typedef struct { int tw_mask_x, tw_mask_y; } RasterState;
-typedef struct { int tpx, tpy, depth; } PrimState;
-typedef struct { int u0,v0,scale,levels,tw_log,th_log; uint64_t tex0; } TexRepUse;
-static struct { int valid, tpx, tpy, depth; uint32_t used; } s_slots[4];
-static struct { unsigned image_edges, image_resident, image_no_room, image_pressure; } hw_stats;
-static uint32_t s_img_frame=1, s_use_clock, s_clut_frame;
-static int s_img_slots=1, s_fb_t=-1, g_mip_lanes, g_texture_recovery=1;
-""" + region(image, "#define IREG_N", "/* ---- the arena:")
-        + region(image, "#define IMGC_N", "static void imgc_layout(")
-        + region(image, "static int image_attempt(", "static void imgc_reset(")
-        + region(image, "static inline int imgc_per(", "/* the VRAM tiles") + r"""
-static int fail, calls, uploads;
-static uint32_t version;
-static int imgc_entry(int x,int y,int w,int h,int d) {
-    ++calls;
-    if(fail)return -1;
-    s_imgc[calls]=(ImgEnt){.valid=1,.x=x,.y=y,.w=w,.h=h,.depth=d,.ver=version};
-    return calls;
-}
-static uint32_t rect_version(int x,int y,int w,int h){return version;}
-static void imgc_upload(ImgEnt *g){++uploads;}
-static void imgc_free(ImgEnt *g){g->valid=0;}
-""" + region(image,"static int imgc_poly(", "/* ---- binding:") + r"""
-static TexRepUse out;
-static int use(int x,int y,int u0,int u1,int v0,int v1) {
-    uint64_t clamp;
-    const int u[]={u0,u1}, v[]={v0,v1};
-    return imgc_poly(&(RasterState){0},&(PrimState){x,y,2},u,v,2,0,&out,&clamp);
-}
-int main(void) {
-    static IMemo memo[IMEMO_N];
-    s_images.memo = memo;
-    _Static_assert(sizeof(IMemo)==32, "page identity fits unused padding");
-    imgreg_reset();
-    assert(!use(768,256,256,256,0,1));
-    assert(!use(768,256,0,1,256,256));
-    assert(hw_stats.image_edges==2 && !calls);
-    assert(use(768,256,240,256,240,256));
-    for (int i=0;i<16;++i) {
-        if(i==8) ++version;
-        assert(use(0,0,i,i+4,0,4));
-    }
-    assert(calls==2 && hw_stats.image_resident==15 && uploads==1);
-    /* A recycled entry with the same index must miss the hint. */
-    s_imgc[2].x=8;
-    ++s_imgc[2].gen;
-    assert(use(0,0,17,21,0,4) && calls==3 && out.u0==0);
-    /* Identical absolute bounds, overlapping pages, distinct cuts. */
-    imgreg_note(60,0,40,8);
-    assert(use(0,0,70,90,0,5) && out.u0==60);
-    assert(use(64,0,6,26,0,5) && out.u0==0);
-    fail=1;
-    assert(!use(128,0,0,1,0,2) && hw_stats.image_no_room==1);
-    fail=0;
-    assert(!use(128,0,0,1,0,2) && hw_stats.image_no_room==1);
-    ++s_img_frame;
-    assert(use(128,0,0,1,0,2));
-    while(image_attempt(1)) {}
-    assert(use(128,0,2,4,0,2));
-    assert(!use(128,0,64,68,0,4) && hw_stats.image_pressure==1);
-}
-""")
-
         # The packed vertex input (points.c): the two MMI instructions, lane by
         # lane, against the scalar sign extension for every halfword.
         native = source("game/platform/points.c")
@@ -1957,10 +1883,10 @@ static uint32_t s_use_clock, s_imgc_epoch, s_clut_frame, s_page_epoch;
 static uint64_t pinned_slots;
 static uint32_t s_frame_clock[8], s_frame_no;
 static inline uint32_t clock_frames_ago(unsigned n) { return s_frame_clock[(s_frame_no - n + 1) & 7]; }
-""" + region(image, "#define IMGC_N", "/* rectangles that changed")
+""" + region(image, "#define IMGC_N", "static void imgc_layout(")
         + region(image, "/* A miss is only valid", "static void imgc_reset(")
         + region(image, "/* why the next mip records go", "/* the page cache takes")
-        + region(image, "static inline int imgc_pinned(", "/* the texture shape") + r"""
+        + region(image, "static inline int imgc_pinned(", "static void imgc_upload(") + r"""
 int main(void)
 {
     int pos[3];
@@ -1981,10 +1907,6 @@ int main(void)
         assert(s_preferred && !s_prefer && !s_votes);
         mip_demand_frame();
         assert(!s_preferred);
-        for (int i=0;i<12;++i) assert(image_attempt(1));
-        assert(!image_attempt(1) && image_attempt(0));
-        s_img_frame++;
-        assert(image_attempt(1));
         s_img_frame=0;
     }
     {   /* stable lanes: a base page drawn last frame is not taken for mip
@@ -2693,7 +2615,7 @@ int main(void) {
 }
 """)
         run(cc, tmp, "fog_source", include
-            + region(image, "static int s_fog_strips", "/* at a frame's start") + r"""
+            + region(image, "static int s_fog_strips", "/* The regular build reports") + r"""
 int main(void) {
     assert(mip_palette_y(320,270)==270);
     for(int i=0;i<16;i++){

@@ -41,6 +41,7 @@ void iop_init(void);
 const char *storage_init(const char *override, const char *boot);
 int storage_read_only(void);   /* the game files are on a disc */
 FILE *storage_open_mode(const char *name, const char *mode);
+void gsb_report_cache(void);
 int gsb_init(void);           /* runtime/src/gs_backend.c */
 void rt_log(const char *fmt, ...);
 void rt_fatal(const char *fmt, ...);
@@ -171,9 +172,10 @@ static void on_field(void)
 #endif
         rt_log("VU tail remaps joined/split %u/%u\n", hw_stats.remap_joins, hw_stats.remap_splits);
         rt_log("mip priority postponements %u\n", hw_stats.mip_priority_wait);
-        rt_log("image resident hits/edge redirects/no room %u/%u/%u\n",
-               hw_stats.image_resident, hw_stats.image_edges, hw_stats.image_no_room);
-        rt_log("terrain chain pressure %u image page redirects %u\n", hw_stats.mip_pressure, hw_stats.image_pressure);
+        rt_log("terrain chain pressure %u\n", hw_stats.mip_pressure);
+#ifndef AC3_TEST_SCRIPT
+        gsb_report_cache();
+#endif
         rt_log("terrain mip levels freed cold lane/page LRU/image/other/stale %u/%u/%u/%u/%u, base pages made lanes %u; while building: target readbacks palette/page %u/%u, image tile reads palette/page %u/%u; image tile reads %u framebuffer tile reads %u\n",
                hw_stats.mip_free[0], hw_stats.mip_free[1], hw_stats.mip_free[2], hw_stats.mip_free[3], hw_stats.mip_free[4], hw_stats.mip_conv_pages,
                hw_stats.mip_rb_palette, hw_stats.mip_rb_page, hw_stats.mip_vt_palette, hw_stats.mip_vt_page, hw_stats.vt_reads, hw_stats.vt_fb_reads);

@@ -30,8 +30,7 @@ struct hardware_stats {
 #ifdef AC3_TEST_SCRIPT
     uint32_t remap_checked, remap_bad;
 #endif
-    uint32_t image_resident, image_edges, image_no_room;
-    uint32_t mip_priority_wait, mip_pressure, image_pressure, mixed_joins, wide_joins, local_joins, material_unchanged;
+    uint32_t mip_priority_wait, mip_pressure, mixed_joins, wide_joins, local_joins, material_unchanged;
     uint32_t material_sent, material_saved, far_groups, far_tiles, snapshots;
     uint32_t fb_changes, fb_same_blank;
     uint32_t paced_fields, extra_cd_ticks, regular_pairs, short_pairs, late_pairs;

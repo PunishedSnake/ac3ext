@@ -45,7 +45,6 @@ static int adaptive_space(int blocks)
         if (s_tmemos[m].slot == vacant) s_tmemos[m].valid = 0;
     *s = (TexSlot){ .valid=1, .head=vacant, .tpx=-2, .tpy=-2 };
     owner_fill(vacant*TEXC_SLOT_BLKS, TEXC_SLOT_BLKS, 0);
-    ++s_images.converted;
     return vacant*TEXC_SLOT_BLKS;
 }
 
@@ -75,7 +74,7 @@ static int adaptive_bind(AdaptivePage *a, const PrimState *p, uint64_t page_tex0
         g = &s_imgc[e];
         const uint16_t gen = g->gen + 1;
         *g = (ImgEnt){ .x=x, .y=y, .w=w, .h=128, .depth=d, .valid=1, .order=5+d,
-                       .tbw=2, .tw_log=7, .th_log=7, .off=off, .gen=gen, .last_load=s_img_frame };
+                       .tbw=2, .off=off, .gen=gen };
         owner_fill(off, 32 << d, e+1);
         /* Subscribing to these versions ends mark_drawn's coalescing
          * interval just as in page_version. The next write must be seen. */

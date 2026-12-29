@@ -76,7 +76,11 @@ int main(void)
     /* nothing saved: nothing is touched, and the file has no line of it */
     settings_defaults();
     assert(g_setting[SET_TEXCACHE] == 0);
-    for (int i = 0; i <= 2; ++i) {
+    assert(settings_parse_line("texcache=2") && g_setting[SET_TEXCACHE] == 1);
+    settings_format(s_file, sizeof s_file);
+    assert(strstr(s_file, "texcache=1\n"));
+    assert(settings_parse_line("layer_rules=31") && g_setting[SET_LAYER_RULES] == 31);
+    for (int i = 0; i < 2; ++i) {
         g_setting[SET_TEXCACHE] = i;
         settings_format(s_file, sizeof s_file);
         load();

@@ -247,7 +247,6 @@ static void begin_image(int upload, uint32_t dest, uint32_t size)
     s_w = ((size - 1) & 0x3FF) + 1; s_h = (((size >> 16) - 1) & 0x1FF) + 1;
     s_uy = 0;
     if (upload) s_uploads++;
-    if (upload) gsb_note_image((int)s_x0, (int)s_y0, (int)s_w, (int)s_h);   /* (the image cache's registry) */
     else gsb_sync_ee((int)s_x0, (int)s_y0, (int)s_w, (int)s_h);
 }
 

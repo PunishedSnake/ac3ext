@@ -189,7 +189,7 @@ uint32_t g_world_quads, g_world_quad_setups;
 void gsb_world_quad(RasterState *env, const GsWorldQuad *q)
 {
     const int left = AC3_LEAST4(q->x), top = AC3_LEAST4(q->y);      /* (whole pixels, rounded down) */
-    if (s_img_slots || s_rep_slots || past_reach(left + env->off_x, top + env->off_y, left + env->off_x, top + env->off_y)) {   /* (an image or a replacement a quad; one to be cut) */
+    if (s_rep_slots || past_reach(left + env->off_x, top + env->off_y, left + env->off_x, top + env->off_y)) {   /* (a replacement quad; one to be cut) */
         GsPoly general;
         RasterState rs = *env;
         gs_world_quad_poly(q, &general);

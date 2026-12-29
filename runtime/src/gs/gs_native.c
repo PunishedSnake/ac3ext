@@ -190,7 +190,7 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
     /* A polygon with the texture, palette and kind of the one before it, which
      * went to VU1: nothing is looked up or set again, its corners follow.
      * (Not with replacement or cached images: those go by the coordinates.) */
-    const int plain_pages = !s_rep_slots && !s_img_slots;
+    const int plain_pages = !s_rep_slots;
     int follows = 0;
     for (int li = 0; li < count; li++) {
         const NativePoly *np = list[li];

@@ -75,12 +75,10 @@ def validate(out, field, batch=None, native=None, *, mips=None, sky=0, recovery=
             raise ValueError(f"unconfirmed native_batch {native} in {out}")
     if mips is not None or cache is not None:
         applied = re.findall(r"settings: texcache (\d+) mipmaps (\d+)", log)
-        expected = (str(0 if cache is None else cache), str(1 if mips is None else mips))
+        expected = (str(1 if cache == 2 else cache or 0), str(1 if mips is None else mips))
         if not applied or any(pair != expected for pair in applied):
             raise ValueError(f"unconfirmed texcache/mipmaps {expected} in {out}")
-    if cache == 1 and "Images memo unavailable" in log:
-        raise ValueError(f"Images fell back to Pages in {out}")
-    if cache == 2:
+    if cache in (1, 2):
         rows = re.findall(r"adaptive: evictions \d+ candidates \d+ loads (\d+) bytes \d+ hits (\d+) "
                           r"escapes \d+ busy \d+ changed \d+ checked (\d+) bad (\d+)\b", log)
         if not rows or len(rows) != log.count("adaptive: evictions"):
@@ -189,14 +187,14 @@ if __name__ == "__main__":
                    help="compare two render_batch masks (0..127) with Pages and smooth sky off")
     for name in ("mips", "sky", "cache"):
         p.add_argument("--" + name, type=int, nargs=2, choices=(0, 1, 2) if name == "cache" else (0, 1),
-                       metavar=("BASE", "CANDIDATE"), help="override each side. Cache 0 selects Pages, 1 Images, 2 Hybrid. Legacy always uses Pages without levels")
+                       metavar=("BASE", "CANDIDATE"), help="override each side. Cache 0 selects Pages, 1 Hybrid (old 2 aliases 1). Legacy always uses Pages without levels")
     p.add_argument("--require-compact", action="store_true",
                    help="require both compact uploads and hits in Hybrid runs")
     p.add_argument("--recovery", type=int, nargs=2, metavar=("BASE", "CANDIDATE"))
     p.add_argument("--timeout", type=int, default=600)
     try:
         args = p.parse_args()
-        if args.require_compact and (2 not in (args.cache or ()) or args.scene == ["legacy"]):
+        if args.require_compact and (not any(args.cache or ()) or args.scene == ["legacy"]):
             p.error("--require-compact needs a non-legacy scene and Hybrid in --cache")
         if args.mission_id is not None and not 0 <= args.mission_id < 60:
             p.error("mission id must be in 0..59")

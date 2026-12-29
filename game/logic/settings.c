@@ -30,7 +30,7 @@ static const char *const k_rumble[] = { "OFF", "LOW", "FULL", "EXTENDED" };
 static const char *const k_bloom[] = { "OFF", "SOFT", "STRONG" };
 static const char *const k_mblur[] = { "OFF", "LOW", "HIGH" };
 static const char *const k_detail[] = { "ORIGINAL", "HIGH", "MAXIMUM" };
-static const char *const k_texcache[] = { "PAGES", "IMAGES", "HYBRID" };
+static const char *const k_texcache[] = { "PAGES", "HYBRID" };
 static const char *const k_variety[] = { "OFF", "COLOUR", "TEXTURE TOO" };
 static const char *const k_rate[] = { "30", "60" };
 static const char *const k_samples[] = { "OFF", "2X", "4X" };
@@ -68,7 +68,7 @@ const SettingInfo k_settings[SETTING_COUNT] = {
     [SET_BLOOM]         = { "BLOOM",         "bloom",         PAGE_DETAILS, 3, 0, k_bloom, 1 },     /* (runtime/src/gs/gs_post.c) */
     [SET_LIGHT_SHAFTS]  = { "LIGHT SHAFTS",  "light_shafts",  PAGE_DETAILS, 2, 0, k_off_on, 1 },    /* (runtime/src/gs/gs_post.c; off by default, as the other post effects) */
     [SET_MOTION_BLUR]   = { "MOTION BLUR",   "motion_blur",   PAGE_DETAILS, 3, 0, k_mblur, 1 },
-    [SET_TEXCACHE]      = { "TEXTURE CACHE", "texcache",      PAGE_DETAILS, 3, 0, k_texcache, 1 },   /* (runtime/src/gs/gs_imgcache.c) */
+    [SET_TEXCACHE]      = { "TEXTURE CACHE", "texcache",      PAGE_DETAILS, 2, 0, k_texcache, 1 },   /* (runtime/src/gs/gs_imgcache.c) */
     /* SOUND */
     [SET_SOUNDTRACK]    = { "SOUNDTRACK",    "soundtrack",    PAGE_SOUND,   2, 1, k_soundtrack, 0 },   /* (platform/ps2/music.c) */
     [SET_MENU_MUSIC]    = { "MENU MUSIC",    "menu_music",    PAGE_SOUND,   2, 1, k_menu_music, 0 },   /* (Linkage (Sky mix): from the 2024 soundtrack, new with Re-Sublimation) */

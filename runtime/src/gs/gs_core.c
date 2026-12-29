@@ -89,7 +89,6 @@ static void dbg_trace(const char *fmt, ...) __attribute__((format(printf, 1, 2))
 #define TEXC_SLOTS_MAX 41
 static int s_rep_slots;           /* slots kept for replacement images (gs_texrep.c), after the page cache's */
 static int s_post_slots;          /* the top slots kept for MOTION BLUR's world history (gs_post.c) */
-static int s_img_slots;           /* 1: the image cache (gs_imgcache.c) borrows page-cache slots */
 #define TEXC_SLOTS     (s_map.slots - s_rep_slots - s_post_slots)
 
 /* ---- the GS stream: one VIF1 DMA stream ----
