@@ -108,7 +108,7 @@ static const char *const k_words[][4] = {
     { "STRONG", "strong", "強め", "forte" },
     { "MAXIMUM", "maximum", "最高", "massima" },
     { "PAGES", "pages", "ページ", "pagine" },
-    { "IMAGES", "images", "画像", "immagini" },
+    { "HYBRID", "hybrid", "ハイブリッド", "ibrida" },
     { "COLOUR", "colour", "色", "colore" },
     { "TEXTURE TOO", "texture too", "模様も", "e texture" },
     /* SAVE */
