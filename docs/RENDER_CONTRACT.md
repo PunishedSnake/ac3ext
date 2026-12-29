@@ -112,17 +112,25 @@ submission still run for every draw. There are two fixed entries, no
 references to asset memory or GS targets. Zero hits provide no evidence
 of savings on a particular route.
 
-**Layer comparisons.** Hidden `layer_rules` (0..15, default 7) controls
+**Layer comparisons.** Hidden `layer_rules` (0..31, default 7) controls
 independent rules. Bit 1 clips the final GS depth plane, including the
 standing-object correction, while texture Q stays separate. Bit 4 averages
-unsigned projected SZ for model quads, before applying model scale. Zero
-restores the original depth calculations. Bit 8 opts the four spray sprite
+unsigned projected SZ for model quads, before applying model scale. Bit 8 opts the four spray sprite
 families into a single projected depth (adjusted for doubled close coordinates)
 instead of the entry estimate. They keep the same affine UVs, draw order,
 colour, blend mode and no-write Z test. This excludes the HUD and screen
 textures. A missing centre falls back to the slot. Keep bit 8 off until
 smoke, explosions, spray and pulses have been reviewed in motion. No
 simulation depth or image format changes.
+
+Distant aircraft wingtip lines carry two SZ values and two model scales.
+In the world pass, project both into GS depth like the nearby ribbons.
+Clip depth with position and colour. Test without writing depth. Leave
+ordinary lines (including the HUD and grid) ordered. A missing endpoint
+or disabled world depth uses the original ordered draw. Add 16 to select
+the old trail lines alone, including at mask 16 for a mask-zero control.
+Use `--require-trails` with `--layers` to reject inactive runs, unexpected
+fallbacks or a mixture of the legacy and tested line paths.
 
 Use `tools/tests/harness/render_ab.py --layers BASE CANDIDATE` with
 two scripted builds that report the mask. Both runs must reach a flight
@@ -444,13 +452,15 @@ same files; type sizes are asserted where host and EE could differ.
 
 ### Adaptive Pages
 
-`texcache=2` retains the Pages terrain path and defers the ordinary page
-lookup only for selected materials. Images remains 1 and Pages defaults
-to 0. Changing layout drops all handles. Only Images allocates a polygon
-memo. Its allocation failure is reported and uses full pages.
+Pages (`texcache=0`) remains the default. Hybrid (`texcache=1`) replaces
+Images. Existing Hybrid configs using 2 read back as 1. Both modes use
+the same terrain path. Only selected Hybrid materials defer the ordinary
+page lookup. A mode change drops all handles. The old upload registry,
+rectangle searches and polygon memo are gone.
 
 * `gs_adaptive.h` tracks 64 indexed page identities. Once evictions start,
-  accumulate a mask of 32×32 cells with a one-texel guard. Admit a single
+  check every vertex against the first quadrant's one-texel inset
+  (1..126 or 129..254 per axis), including later draws. Admit a single
   quadrant after three stable observations, evictions in two observed
   pictures and a pressure score of at least three. Each picture with an
   eligible eviction adds one to the score up to eight, quiet pictures
@@ -460,17 +470,19 @@ memo. Its allocation failure is reported and uses full pages.
   idle single pages. Skip material pins. Never displace live mip blocks.
   A 4-bit quarter costs 32 GS blocks, an 8-bit quarter 64. Terrain, fast
   world quads and unmeasured native streams retain whole pages. Framebuffer
-  and replacement bindings keep precedence. No Images registry search runs
-  on a Hybrid draw.
+  and replacement bindings keep precedence.
 * Check both source tile generations and GS ownership, the record
   generation, origin, size and depth. Keep ordinary CLUT changes and the
   existing image coordinate transform. A bad fit, change or allocation
   failure uses Pages immediately and holds off retries for 12 pictures.
   A valid hit can survive falling pressure. Current-picture compact draws
   stamp the image record so retiring it invalidates a captured world.
-* Test builds independently check compact source coordinates and ownership.
+* The ordinary flight heartbeat counts compact uploads, bytes, reuses,
+  and holds due to low pressure, quota, a full hit or lack of room.
+  Cache resets in the same mode preserve these interval totals.
+  Scripted builds check compact source coordinates and ownership.
   Any mismatch logs a GS check and selects the full page. Use
-  `render_ab.py --cache 0 2` with exact targets and inspect the counters.
+  `render_ab.py --cache 0 1` with exact targets and inspect the counters.
   Zero loads and hits exercise only the full-page path.
 
 ## Testing
@@ -564,7 +576,10 @@ list with `tools/tests/render_list.c`.
 Bit 1 enables
 terrain mip lanes in both cache modes when mipmaps is on. The base page
 is pinned first. Each 128-block slot fits three chains at offsets
-(32j, 96+8j, 120+2j) for j=0..2. Never claim a pinned slot, a base page
+(32j, 96+8j, 120+2j) for j=0..2. Each of the nine starts has
+one record. Track ownership per pair of blocks. An empty, disjoint lane
+can be filled beside a pending chain, even in a pinned slot. Never evict
+a pinned owner, a base page
 drawn in the last eight frames or a chain drawn in the last eight frames
 (`MIP_IDLE_FRAMES`, gs_imgcache.c; the frame starts are kept in
 `s_frame_clock`, gs_texcache.c). Mips are optional, base pages are not:
@@ -575,9 +590,7 @@ the page came back through the page cache (GS-resident tiles, so target
 readbacks), whose LRU dropped a mip slot, and the next frame built a
 chain again (the city: ~290 rebuilds and up to 2,277 readbacks per 600
 fields). Value 64 restores that rule. Base textures can reclaim the slot. The memo checks the four source tile versions and
-the palette tile even within a field. In Images mode only the first
-12 cold rectangle requests per field search for new storage. Later
-requests use the full page. Zero restores the previous admission policy.
+the palette tile even within a field. Zero restores the previous admission policy.
 
 Bit 4 uses the exact number of four-quad cells. Each size partitions
 a pin word into fixed disjoint lanes. A match still checks all tags.
@@ -699,8 +712,7 @@ border strip starts, even -1. No distance or near-pass change.
 Recovery bit 4 ranks repeated deferred Pages requests for the next frame's
 one chain attempt. Only the current stable lane policy uses the hint.
 All resident lookups still run. The hint expires after one frame, may
-miss after a hash collision and never permits eviction. The same bit
-also bounds cold Images searches to 12 when mip lanes are disabled.
+miss after a hash collision and never permits eviction.
 All miss records now match four page generations and the palette tile,
 including a palette returning to a resident chain within a frame.
 Scripted mip verification reuses page scratch only after the upload copy.
@@ -738,13 +750,9 @@ duplicates the adjacent endpoint before stitching. Keep the four-vertex
 stride, shared diagonal and original model intact. Fold tests and partial
 results count decisions, including attempts later lost to the budget.
 
-Images uses page identity as well as absolute texel bounds for a polygon
-memo. A minimum U or V of 256 requires wrapping and therefore the page.
-An exclusive end of 256 is valid. Under recovery bit 4, a 64-entry index
-table may bypass a cold search only for an exact, live rectangle and
-depth. Validate the tile versions as usual. This table owns no GS memory.
-A failed allocation uses the page and may retry next frame. The new
-per-window counts are resident hits, edge redirects and no room.
+A new mip layer can be generated directly in its reserved, unpublished
+buffer. Keep the staging comparison when refreshing an existing layer.
+Reuse the current palette snapshot for the same build.
 
 In scripted builds every joined group with a remapped tail checks the
 finished inline packet. Recompute indices byte by byte, compare UV and

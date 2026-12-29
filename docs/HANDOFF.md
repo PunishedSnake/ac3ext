@@ -1,22 +1,41 @@
 # Handoff: taking over AC3ext development
 
-## Adaptive Pages experiment, 29 December 2026
+## Hybrid and aircraft trails, 29 December 2026
 
-Branch `codex/adaptive-pages` starts at `7634b22` on top of the layering work.
-Compare against that revision with identical layer rules, then compare cache
-modes on the same new ELF. Keep Pages as the shipping default.
+Branch `codex/adaptive-pages`, following `af4619e` on top of the layering work.
+The table here supersedes historical Images instructions below.
 
 | AC3EXT.CFG | Details menu | Use |
 | --- | --- | --- |
-| `texcache=0` | PAGES | Baseline and rollback |
-| `texcache=1` | IMAGES | Existing rectangle cache |
-| `texcache=2` | HYBRID | Pages with selective 128×128 residency |
+| `texcache=0` | PAGES | Default and rollback |
+| `texcache=1` | HYBRID | Pages with selective 128×128 residency |
+| `texcache=2` | HYBRID | Old experimental setting, normalizes to 1 |
 
-The Images memo now uses 16 KiB of EE heap only while Images is selected.
-A failed allocation logs a fallback to Pages. The registry remains populated
-so changing modes can still find earlier uploads. Hybrid uses a fixed table
-and the existing GS image blocks. It changes neither VRAM partitions nor the
-view distance. See [the ownership rules](RENDER_CONTRACT.md#adaptive-pages).
+The Images registry, polygon memo and search path have been removed.
+Both modes keep terrain levels, palette animation and replacement textures.
+The two-block owner map and fixed nine-record layout share existing GS slots.
+An unoccupied lane may be used alongside a pinned mip chain. The allocator
+still protects all pending allocations. See [the ownership rules](RENDER_CONTRACT.md#adaptive-pages).
+
+Distant AI wingtip lines used to bypass world Z. Both endpoints now
+carry scaled depth, including through clipping. Near ribbons keep their
+existing path. Try `layer_rules=15` against `31` (legacy lines), or default
+`7` against `23`. Compare the canyon bend in Ghosts of the Past, especially
+AI turns behind a wall and then back into view. Check the HUD, grid, wingtip
+fade and near-to-distant switch. A comparison changing the trail path can
+legitimately differ in covered pixels. The cache-only comparison should
+match. `--require-trails` requires actual distant lines on both sides.
+A nonzero tested count confirms submission, not occlusion at a specific wall.
+
+Normal Hybrid logs include `adaptive:` and `adaptive holds:`. Compare the
+latter with busy. A low number of compact uploads alone need not mean
+trouble if the full pages stay resident. The two flight peak rows pair
+submit and VIF timing per picture. Ring and drain split the VIF total.
+Flip-pending overlaps them. Terrain and send can overlap these timings.
+Avoid adding them or correlating peaks across different picture numbers.
+The active DMA poll uses a conservative completion bound. Queue ownership
+and the interrupt-protected idle transition are unchanged. Retest the
+slow first canyon window and sustained mip pressure on the same route.
 
 The host pressure test cycles five sparse 4-bit pages through four slots for
 16 pictures. It transferred 2,621,440 bytes with Pages and 671,744 bytes
@@ -28,8 +47,8 @@ For PCSX2 set the usual harness environment and run the scripted ELF on
 both sides. Start with the same binary and a single changed option.
 
 ```sh
-python3 tools/tests/harness/render_ab.py "$ELF" "$ELF" ab-hybrid --cache 0 2 --scene turn --scene dive --scene fire --layers 7 7
-python3 tools/tests/harness/render_ab.py "$ELF" "$ELF" ab-canyon --cache 0 2 --scene start --mission-id 6 --fields 6400,6600,6800
+python3 tools/tests/harness/render_ab.py "$ELF" "$ELF" ab-hybrid --cache 0 1 --scene turn --scene dive --scene fire --layers 7 7
+python3 tools/tests/harness/render_ab.py "$ELF" "$ELF" ab-canyon --cache 0 1 --layers 15 15 --require-trails --scene start --mission-id 6 --fields 6400,6600,6800
 ```
 
 The legacy scene forces Pages on both sides. Inspect the scripted
