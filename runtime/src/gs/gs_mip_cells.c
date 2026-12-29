@@ -220,7 +220,7 @@ static uint32_t mpl_version(MipLayer *l)
     return l->hash;
 }
 
-/* Some of the work on layer li's levels (version ver) into s_mp_lv, up to
+/* Some of the work on layer li's levels (version ver), up to
  * budget; what is left of it. s_mpj.at 1024: they are done. */
 static int mpl_work(const MipLayer *l, int li, int tpx, int tpy, uint32_t ver, int budget)
 {
@@ -233,8 +233,13 @@ static int mpl_work(const MipLayer *l, int li, int tpx, int tpy, uint32_t ver, i
     }
     const uint32_t misses = s_mip4_misses;
     const int at = s_mpj.at;
+    /* First publication has no readers. Write straight to its allocated
+     * store. Refreshes still stage until the last cell so an animated
+     * palette cannot expose a mixture of generations. */
+    uint8_t *first = l->lv_ok ? s_mp_lv[0] : mpl_levels(li);
+    uint8_t *rest = l->lv_ok ? s_mp_lv[1] : first + 8192;
     s_mpj.at = mip_cells_run((const uint8_t *)s_mp_page, l->cell, (const uint16_t (*)[16])s_mp_pals, s_mp_order,
-                             at, budget, s_mp_lv[0], s_mp_lv[1], s_mp_lv[1] + 2048);
+                             at, budget, first, rest, rest + 2048);
     return budget - 21 * (s_mpj.at - at) - 8 * (int)(s_mip4_misses - misses);
 }
 /* Once a frame, whether anything asks for them or not: the next layers
@@ -270,8 +275,10 @@ static void mpl_pump(void)
         }
         left = mpl_work(l, li, tpx, tpy, ver, left);
         if (s_mpj.at < 1024) break;
-        memcpy(mpl_levels(li), s_mp_lv[0], 8192);
-        memcpy(mpl_levels(li) + 8192, s_mp_lv[1], 2048 + 512);
+        if (l->lv_ok) {
+            memcpy(mpl_levels(li), s_mp_lv[0], 8192);
+            memcpy(mpl_levels(li) + 8192, s_mp_lv[1], 2048 + 512);
+        }
         l->lv_ok = 1; l->lv_ver = ver; l->lv_page = page;
         s_mpj.layer = 0;
         ++g_mip_layers_made;

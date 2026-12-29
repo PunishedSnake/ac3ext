@@ -520,7 +520,7 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
      * Keep the previous successful record hints intact for next frame. */
     static MipWait deferred[128];
     MipWait *wait = &deferred[mh & 127];
-    const int rank = g_texture_recovery && g_mip_stable && g_mip_lanes;
+    const int rank = !layer && g_texture_recovery && g_mip_stable;
     if (mip_waiting(wait, mk, versions)) {
         mip_wait(wait, mk, versions, rank);
 #ifdef AC3_NATIVE_PS2
@@ -535,6 +535,7 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
      * the palette's colours as they are now, not for its position, which
      * the fog bands copy different colours into. Both go into the version. */
     uint32_t ver;
+    uint16_t pal[16];  /* use exactly the snapshot hashed below for a new chain */
     if (layer) {
         const uint32_t pv = page_version(tpx, tpy, 0);
         ver = pv ^ versions[4];
@@ -542,16 +543,15 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
         if (layer->lv_ok && layer->lv_ver != ver && layer->lv_page == pv) ver = layer->lv_ver;
     }
     else {
-        uint16_t pv[16];
 #ifdef AC3_NATIVE_PS2
         const uint32_t rb0 = hw_stats.reads, vt0 = hw_stats.vt_reads;
 #endif
-        vram_read(cx, cy, 16, 1, pv, 16);
+        vram_read(cx, cy, 16, 1, pal, 16);
 #ifdef AC3_NATIVE_PS2
         hw_stats.mip_rb_palette += hw_stats.reads - rb0; hw_stats.mip_vt_palette += hw_stats.vt_reads - vt0;
 #endif
         uint32_t ph = 2166136261u;
-        for (int i = 0; i < 16; i++) ph = (ph ^ pv[i]) * 16777619u;
+        for (int i = 0; i < 16; i++) ph = (ph ^ pal[i]) * 16777619u;
         ver = page_version(tpx, tpy, 0) ^ ph;
     }
     int e[3], have = 1, why = 0;   /* (why rebuilt: 1 the page changed, 2 a level was evicted, 0 new) */
@@ -591,7 +591,6 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
     static uint8_t l1[128 * 128 / 2];
 #endif
     if (!have) {
-        uint16_t pal[16];
         const int postpone = rank && s_preferred && s_prefer != mk;
         if (layer ? !layer->lv_ok || layer->lv_ver != ver : postpone || s_mpj.layer != 0 || !pmip_admit()) {
             mip_wait(wait, mk, versions, rank);
@@ -645,7 +644,6 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
         if (!layer) {                            /* (a layer's are in RAM: mpl_pump) */
             vram_prefetch(tpx, tpy, 64, 256);
             vram_read(tpx, tpy, 64, 256, page, 64);
-            vram_read(cx, cy, 16, 1, pal, 16);
         }
 #ifdef AC3_NATIVE_PS2
         hw_stats.mip_rb_page += hw_stats.reads - rb0; hw_stats.mip_vt_page += hw_stats.vt_reads - vt0;

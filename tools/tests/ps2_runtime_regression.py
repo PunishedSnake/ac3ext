@@ -1869,8 +1869,16 @@ int main(void)
     /* the second page changes at every frame: it never holds up the first,
      * whose own change is worked out again, its old levels there meanwhile */
     const uint32_t old = s_mpl[0].lv_ver;
+    uint8_t saved[MPL_BYTES];
+    memcpy(saved, mpl_levels(0), sizeof saved);
+    for (int y=0;y<256;++y) memset(&vram[y][384],0,64*sizeof(uint16_t));
     ++page_ver[6];
-    for (int f = 0; f < 40 && s_mpl[0].lv_ver == old; ++f) { ++page_ver[7]; ++s_img_frame; mpl_pump(); assert(s_mpl[0].lv_ok && !s_mpl[1].lv_ok); }
+    for (int f = 0; f < 40 && s_mpl[0].lv_ver == old; ++f) {
+        ++page_ver[7]; ++s_img_frame; mpl_pump();
+        assert(s_mpl[0].lv_ok && !s_mpl[1].lv_ok);
+        if (s_mpl[0].lv_ver == old) assert(!memcmp(saved, mpl_levels(0), sizeof saved));
+    }
+    assert(memcmp(saved, mpl_levels(0), sizeof saved));
     assert(s_mpl[0].lv_ver != old);
     for (int f = 0; f < 40; ++f) { ++s_img_frame; mpl_pump(); }
     assert(s_mpl[1].lv_ok && !s_mpj.layer && g_mip_layers_made == 3);
