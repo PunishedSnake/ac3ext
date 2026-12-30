@@ -24,6 +24,7 @@
 #include "platform/ps2/hardware_stats.h"
 #endif
 
+#include "heartbeat.h"
 #include "core/mem.h"
 #include "core/state.h"
 #include "flow/boot.h"
@@ -123,6 +124,7 @@ static void on_field(void)
     hw_max(&hw_stats.card_max, prof_now() - started);
     if (g_psx.field % 600 == 0)
     {
+        heartbeat_begin();
         rt_log("field %u, phase %08X\n", (unsigned)g_psx.field, (unsigned)current_phase);
         rt_log("GS packets %u qwords %u readbacks %u bytes %u worst %u us; polygons in %u processed %u peak %u\n",
                hw_stats.packets, hw_stats.send_qwords, hw_stats.reads, hw_stats.read_bytes, hw_stats.read_max / 295,
@@ -372,10 +374,13 @@ static void on_field(void)
         rt_log("pack reads/seeks %u/%u slowest record %u ticks %u\n",
                g_pack_reads, g_pack_seeks, g_pack_slowest_record, g_pack_slowest_ticks);
         memset(&hw_stats, 0, sizeof hw_stats);
+        heartbeat_end();
         pcprof_dump();
 #ifdef AC3_TEST_SCRIPT
         spu2_report();
 #endif
+    } else {
+        heartbeat_tick();
     }
 }
 

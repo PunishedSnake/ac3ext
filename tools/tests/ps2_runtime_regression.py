@@ -202,6 +202,95 @@ static void *test_aligned(size_t alignment, size_t bytes) {
     return body + "uint32_t texpack_trim_one(void) {return 0;}\n"
 
 
+def check_heartbeat(cc, tmp):
+    # Exercise the actual logger with memory sinks. No host paths or serial hardware.
+    pre = r"""
+#include <assert.h>
+#include <stdio.h>
+#include <stdarg.h>
+#include <stdint.h>
+#include <string.h>
+static char serial[65536], disk[65536];
+static unsigned ns, nd, calls, sends;
+static void sio_putsn(const char *s) {
+    unsigned n = (unsigned)strlen(s);
+    assert(ns+n < sizeof serial && n <= 511);
+    memcpy(serial+ns,s,n); ns+=n; ++sends;
+}
+static uint32_t prof_now(void) { static uint32_t now; return now+=295; }
+static void hw_max(uint32_t *p, uint32_t t) { if (*p<t) *p=t; }
+""" + source("game/platform/ps2/heartbeat.h")
+    glue = source("game/platform/ps2/glue.c")
+    body = region(glue, "#define LOG_FILE ", "static void log_file_write(") + r"""
+static void log_file_write(const char *s, unsigned n) {
+    assert(nd+n < sizeof disk);
+    memcpy(disk+nd,s,n); nd+=n; ++calls;
+}
+""" + region(glue, "#ifdef AC3_PACED_LOG", "void rt_fatal(")
+    run(cc, tmp, "heartbeat", pre + body + r"""
+static void urgent(const char *fmt, ...) {
+    va_list ap; va_start(ap,fmt); log_line("FATAL: ",fmt,ap); va_end(ap);
+}
+int main(void) {
+    char expected[20000]; unsigned n=0;
+    log_file_state=1;
+    rt_log("boot\n");
+    assert(calls==1 && sends==1 && !strcmp(serial,"boot\n"));
+    ns=nd=calls=sends=0;
+    heartbeat_begin();
+    for (int i=0;i<86;i++) {
+        n+=sprintf(expected+n,"line %d %075d\n",i,i);
+        rt_log("line %d %075d\n",i,i);
+    }
+    n+=sprintf(expected+n,"%0510d\n",1);
+    rt_log("%0510d\n",1);
+    heartbeat_tick();
+    heartbeat_end();
+    assert(!calls && !sends && !report.dropped);
+    n+=sprintf(expected+n,"heartbeat previous bytes/chunks 0/0 build/peak send us 0/0 dropped total 0\n");
+    heartbeat_tick();
+    rt_log("later\n");
+    n+=sprintf(expected+n,"later\n");
+    for (unsigned i=0;i<150;i++) {
+        unsigned was=calls;
+        heartbeat_tick();
+        assert(calls<=was+1 && sends==calls);
+    }
+    assert(ns==n && nd==n && !memcmp(serial,expected,n) && !memcmp(disk,expected,n));
+    assert(report.chunks==calls && report.bytes==n && report.peak==295 && report.build==295);
+    /* A full queue discards whole lines. Reclaim a consumed prefix before dropping. */
+    heartbeat_begin();
+    for (unsigned i=0;i<REPORT_CAP/128;i++) rt_log("%0127d\n",1);
+    rt_log("overflow\n");
+    assert(report.dropped==1 && report.end==REPORT_CAP);
+    heartbeat_end();
+    assert(report.dropped==2);
+    heartbeat_tick();
+    rt_log("%0127d\n",2);
+    assert(!report.first && report.end==REPORT_CAP && report.dropped==2);
+    unsigned before=nd;
+    urgent("test\n");
+    assert(nd==before+12 && !memcmp(disk+before,"FATAL: test\n",12));
+    log_file_state=-1;
+    while (report.end) heartbeat_tick();
+    assert(nd==before+12 && ns==nd+REPORT_CAP);
+}
+""")
+    for mode in ("AC3_NO_LOG", "AC3_SYNC_LOG", "AC3_SCRIPTED", "AC3_TEST_SCRIPT"):
+        run(cc, tmp, "heartbeat_" + mode, "#define " + mode + "\n" + pre + body + r"""
+int main(void) {
+    log_file_state=1;
+    heartbeat_begin(); rt_log("line\n"); heartbeat_end();
+#ifdef AC3_NO_LOG
+    assert(!sends && !calls);
+#else
+    assert(sends==1 && calls==1);
+#endif
+    heartbeat_tick();
+}
+""")
+
+
 def main():
     check_batch_harness()
     cc = shlex.split(os.environ.get("CC", "cc"))
@@ -218,6 +307,7 @@ def main():
                 "#define world_reads_image(...) ((void)0)\n#define world_writes_image(...) ((void)0)\n"
                 "#define world_reads_fog(...) ((void)0)\n#define world_loads_fog(...) ((void)0)\n")
     with tempfile.TemporaryDirectory() as tmp:
+        check_heartbeat(cc, tmp)
         if sys.platform.startswith("linux"):
             exe = Path(tmp) / "render_list"
             subprocess.run(cc + ["-std=gnu11", "-O2", "-fno-strict-aliasing", "-ffunction-sections",

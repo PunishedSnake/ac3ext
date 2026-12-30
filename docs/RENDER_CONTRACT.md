@@ -97,6 +97,25 @@ timing and ordering rules remain in force.
    weather when the harness has them) run with the stage's switch off and
    on in combination with the other stages' switches.
 
+## Flight report delivery
+
+The manual logging build formats one snapshot at the original 600-field
+boundary. After sound and card service on subsequent fields it sends at
+most one queued group to serial and the file. The 12 KiB EE queue targets
+192 bytes per group, allowing one longer line up to 511 bytes. The cap
+bounds output volume, not device latency. Ordinary messages join a
+pending report in order. Overflow rejects a whole message and counts it.
+Fatal output bypasses the queue. An abrupt stop may lose the unsent tail.
+The file size limit and early boot log still apply.
+
+`heartbeat previous` reports queued bytes, groups, snapshot time and
+maximum group send time for the previous interval plus cumulative queue
+drops. Check for drops and the final report line before using a sample.
+The script harness retains immediate output so a capture can end on the
+reporting field. Console builds still suppress routine diagnostics.
+Use `EXTRA=-DAC3_SYNC_LOG` for a synchronous manual control. No logging
+work belongs in a VBlank or DMA interrupt, or in a renderer wait.
+
 ## Time: the game sees only its own clock
 
 The game runs on a logical field clock (`game/platform/machine.c`): its

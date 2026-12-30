@@ -6,6 +6,8 @@
  * iop) know the game's memory as g_ram, which g_mem_ram points at.
  */
 #include "core/mem.h"
+#include "heartbeat.h"
+#include "hardware_stats.h"
 #include "ac3/emotion_pool.h"
 
 #include <stdarg.h>
@@ -44,8 +46,8 @@ void mem_extend(void) {}
 
 /* Log lines go to the EE serial port (PCSX2's EE console, or an SIO cable)
  * and, on real hardware, to AC3LOG.TXT in the game folder (USB or host:).
- * The file is opened, appended to and closed for every line, so after a
- * hang the last line in it shows where the console stopped. Lines logged
+ * Close after each append. The manual build spreads long field reports
+ * over subsequent fields. Fatal diagnostics always bypass the queue. Lines logged
  * before the game folder is known are kept and written when it is
  * (log_file_start). Discs are read-only: no file there. */
 #define LOG_FILE      "AC3LOG.TXT"
@@ -89,11 +91,80 @@ void log_file_start(void)
     log_file_state = 1;
 }
 
+#ifdef AC3_PACED_LOG
+/* The field callback owns this buffer. Format the live counters once, then
+ * send one group of lines per subsequent field. Keep unrelated lines in
+ * order while draining. No I/O in an interrupt or inside a graphics wait. */
+enum { REPORT_CAP = 12288, REPORT_CHUNK = 192 };
+static struct {
+    char text[REPORT_CAP+1];
+    unsigned first, end, collecting, dropped, chunks, bytes;
+    uint32_t start, peak, build;
+} report;
+
+void heartbeat_begin(void)
+{
+    report.start = prof_now();
+    report.collecting = 1;
+}
+
+static void heartbeat_append(const char *text, unsigned n)
+{
+    if (n > REPORT_CAP - report.end && report.first) {
+        report.end -= report.first;
+        memmove(report.text, report.text + report.first, report.end);
+        report.first = 0;
+    }
+    if (n > REPORT_CAP - report.end) {
+        ++report.dropped;
+        return;
+    }
+    memcpy(report.text + report.end, text, n);
+    report.end += n;
+    report.text[report.end] = 0;
+}
+
+void heartbeat_tick(void)
+{
+    if (report.first == report.end || log_busy || report.collecting) return;
+    const uint32_t start = prof_now();
+    log_busy = 1;
+    char *p = report.text + report.first;
+    unsigned n = report.end - report.first;
+    if (n > REPORT_CHUNK) {
+        n = REPORT_CHUNK;
+        while (n && p[n-1] != '\n') --n;
+        /* One long line may run to the original formatting limit. */
+        if (!n) {
+            while (n < 511 && report.first+n < report.end && p[n] != '\n') ++n;
+            if (n < 511 && p[n] == '\n') ++n;
+        }
+    }
+    const char saved = p[n];
+    p[n] = 0;
+    sio_putsn(p);
+    if (log_file_state > 0) log_file_write(p, n);
+    p[n] = saved;
+    report.first += n;
+    if (report.first == report.end) report.first = report.end = 0;
+    report.bytes += n;
+    ++report.chunks;
+    log_busy = 0;
+    hw_max(&report.peak, prof_now() - start);
+}
+#endif
+
 static void log_line(const char *prefix, const char *fmt, va_list ap)
 {
     char buf[512];
     int n = prefix ? snprintf(buf, sizeof buf, "%s", prefix) : 0;
     vsnprintf(buf + n, sizeof buf - (size_t)n, fmt, ap);
+#ifdef AC3_PACED_LOG
+    if (!prefix && !log_busy && (report.collecting || report.first != report.end)) {
+        heartbeat_append(buf, (unsigned)strlen(buf));
+        return;
+    }
+#endif
     sio_putsn(buf);
     if (log_busy || log_file_state < 0) return;
     log_busy = 1;
@@ -120,6 +191,18 @@ void rt_log(const char *fmt, ...)
     log_line(NULL, fmt, ap);
     va_end(ap);
 }
+
+#ifdef AC3_PACED_LOG
+void heartbeat_end(void)
+{
+    /* Costs refer to the preceding heartbeat, drops are cumulative. */
+    rt_log("heartbeat previous bytes/chunks %u/%u build/peak send us %u/%u dropped total %u\n",
+           report.bytes, report.chunks, report.build/295, report.peak/295, report.dropped);
+    report.bytes = report.chunks = report.peak = 0;
+    report.build = prof_now() - report.start;
+    report.collecting = 0;
+}
+#endif
 
 void rt_fatal(const char *fmt, ...)
 {

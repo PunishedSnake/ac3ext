@@ -2,10 +2,11 @@
 
 ## Current state, 30 December 2026
 
-**Validate [63eb3bd](https://github.com/PunishedSnake/ac3ext/commit/63eb3bd1f8ee4e2ca8081e825f542653b527a0b9) in flight.**
+**Compare the paced logger against [63eb3bd](https://github.com/PunishedSnake/ac3ext/commit/63eb3bd1f8ee4e2ca8081e825f542653b527a0b9) in flight.**
 This is the runtime baseline on `codex/adaptive-pages`, [PR #12](https://github.com/PunishedSnake/ac3ext/pull/12).
-The AA through AJ update is documentation only. Keep the existing ELFs
-for these comparisons. Older entries below describe earlier revisions.
+Keep the existing ELFs as controls. The new manual logger restores the
+full report and sends it in small groups. It still needs a PCSX2 run.
+AA through AJ remain proposals. Older entries describe earlier revisions.
 
 Re-Sublimation runs the original simulation at 30 ticks per second with
 native PS2 rendering. The 60-picture option draws an interpolated view
@@ -24,8 +25,9 @@ and picture quality for this build are still open.
 passed the PS2 build job and four Windows/Linux self-test jobs. Host
 regressions, focused sanitizer checks, ELF checksums and load ranges passed.
 The 6,912-byte scratchpad section has 352 bytes free in regular builds and
-80 in scripted. Preserve the linker limit. No scripted picture comparison,
-manual PCSX2 flight or retail PS2 flight has been confirmed on `63eb3bd`.
+80 in scripted. Preserve the linker limit. See the [December 30 flight
+results](RENDERER_ROADMAP.md#flight-timing-and-logging) for the manual
+tests. Scripted picture comparisons and retail timing remain open.
 
 | Test file | Purpose |
 |---|---|
@@ -53,6 +55,16 @@ request. O.S.L. use was possible. Leave mission and weapon behaviour
 unchanged. The earlier isolated black frame still needs a reproduction.
 
 ## Next flight tests
+
+First repeat the mask 127 city and canyon routes with aircraft 26, shafts
+on, bloom and motion blur off. Compare the new full report to the old
+synchronous build and the short `63eb3bd-pace` diagnostic. Keep logging
+for at least two reports in flight and allow two seconds after the last
+report for output. Check `heartbeat previous` for zero dropped lines,
+snapshot time and worst send time, then compare missed blanks, audio
+poll gaps, intermediate picture holds and visible cadence. The first
+report has no previous costs. Use the same input route where possible.
+A lower average alone cannot establish that the hitch disappeared.
 
 Use [the boot switches](EMOTION_POOL.md#renderer-experiments) in
 `AC3EXT.CFG`. Restart for each mask. Keep `emotion_pool=15`, `texcache=1`,

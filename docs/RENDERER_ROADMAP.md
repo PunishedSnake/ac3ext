@@ -1,9 +1,10 @@
 # Renderer roadmap, stages S through AJ
 
-**30 December 2026.** The current test build is [63eb3bd](https://github.com/PunishedSnake/ac3ext/commit/63eb3bd1f8ee4e2ca8081e825f542653b527a0b9)
+**30 December 2026.** The flight baseline is [63eb3bd](https://github.com/PunishedSnake/ac3ext/commit/63eb3bd1f8ee4e2ca8081e825f542653b527a0b9)
 on [PR #12](https://github.com/PunishedSnake/ac3ext/pull/12).
 S through Z have opt-in first experiments. X measures visibility and Z
-retains full resolution. Flight validation of this build is pending.
+retains full resolution. [Manual PCSX2 results](#flight-timing-and-logging)
+are available. Retail timing and exact picture comparisons remain open.
 [AA through AJ](#proposed-stages-aa-through-aj) are proposals only.
 
 Start with the [handoff](HANDOFF.md#next-flight-tests), [available switches](EMOTION_POOL.md#boot-settings)
@@ -14,6 +15,42 @@ including low city passes and canyon turns. Preserve the simulation clock,
 flight behaviour, visibility of gameplay objects and the player's chosen
 effects. At 30 FPS a picture has about 33.3 ms. Measure the critical path
 and missed display intervals. EE submission, DMA, VU1 and GS work overlap.
+
+## Flight timing and logging
+
+December 30, same aircraft (26), Hybrid, pool 15, stage mask 127,
+light shafts on, bloom and motion blur off. In the 182538 log use **only
+the second boot**. The first repeats the 145755 mask 15 capture. The
+183621 run used the reduced diagnostic, with eight report lines instead
+of 86. Neither file identifies the executable by hash. These are manual
+flights with different inputs, not synchronized picture comparisons.
+
+Select every complete 600-field window with 300 regular flight pairs.
+Exclude loads, transitions and partial windows. Holds are differences
+of the cumulative missing intermediate picture count. The audio column
+is the longest interval between polls, not time spent handling audio.
+
+| Log | Mission | Ending fields, step 600 | Physical blanks missed | New holds | Max audio gap | Same-blank writes / writes |
+|---|---|---|---:|---:|---:|---:|
+| 182538 | 8 | 6600–9000 | 25 | 26 | 100.711 ms | 108 / 2974 |
+| 183621 | 8 | 3600–5400 | 1 | 1 | 27.703 ms | 93 / 2399 |
+| 182538 | 6 | 12000–14400 | 25 | 20 | 100.626 ms | 295 / 2980 |
+| 183621 | 6 | 8400–9000 | 0 | 0 | 21.784 ms | 118 / 1200 |
+
+The periodic loss tracked report volume. A missed blank counts new
+schedule lag, not necessarily a distinct visible hitch. Same-blank
+writes persisted even in zero-lag windows. Instrument presentation
+intervals before changing flip timing. The last partial interval at
+9600 changed phase, added two misses and 15 holds and needs separate
+attribution. Do not mix it into the steady flight figures.
+
+In the first five complete city windows mask 15 recorded 3249 fallback
+requests in 169367 including positive memo hits. Mask 127 recorded one
+budget deferral in 175069 and zero chain pressure. Y had 23 available
+slots with detail and 624 post reuses without a busy refusal by the end
+of the run. X had zero candidates in 2169 probe views. Isolate Y on
+identical inputs before attributing the difference. The reduced log
+contains no detailed mip or probe counters.
 
 ## Order of work
 
