@@ -150,6 +150,18 @@ def check_batch_harness():
         log.write_text(hybrid+row)
         assert validate(out, 1, 127, mips=0, sky=1, cache=2, require_compact=True)
         assert validate(out, 1, 127, mips=0, sky=1, cache=1, require_compact=True)
+        assert "renderer_policy=0" in settings("turn","extended",policy=0)
+        policy = "settings: renderer_policy 255\n"
+        victim = "tile victims: loans 1 frees 0 saves 42 hits 3 bad 0 denied 0\n"
+        log.write_text(hybrid+row+policy+victim)
+        assert validate(out, 1, 127, mips=0, sky=1, cache=1, policy=255)
+        for bad in (victim, policy.replace("255","0"), policy+victim.replace("bad 0","bad 2")):
+            log.write_text(hybrid+row+bad)
+            try:
+                validate(out, 1, 127, mips=0, sky=1, cache=1, policy=255)
+            except ValueError:
+                continue
+            raise AssertionError("accepted wrong policy or bad tile promotion")
         log.write_text(applied.replace("sky 0", "sky 1") + "settings: texcache 0 mipmaps 0\nsettings: render_recovery 3\n")
         for kwargs in (dict(mips=1, sky=1), dict(recovery=4, sky=1), dict(cache=2, mips=0, sky=1)):
             try:
@@ -3198,6 +3210,30 @@ int main(void){
     ep_stats.policy=0; display_fb(10); assert(writes==10 && !s_flip_pending);
     ep_stats.policy=1; blank=0; display_fb(11);assert(s_flip_pending);
     gsb_flight_window(1); assert(!s_flip_pending && s_dispfb==11 && !dis);
+    /* Vary completion inside and outside blank, interrupt vs blocking
+     * retirement, and immediate resubmission. Never lose a target. */
+    const int base=writes;
+    uint32_t seed=137;
+    for (int i=0;i<100000;++i) {
+        seed=seed*1664525u+1013904223u;
+        if (seed&32) ++s_vsyncs;
+        blank=(seed>>24)&1;
+        const int was_blank=blank;
+        const uint32_t prev=s_present.last;
+        display_fb(i+12);
+        if (was_blank && prev==s_vsyncs) {
+            assert(s_flip_pending && s_present.reserved);
+            flight_flip_commit(0);
+            assert(s_flip_pending && s_present.last==prev);
+        }
+        if (s_flip_pending) {
+            if (seed&1) { ++s_vsyncs;blank=1;flip_now(); }
+            else flight_flip_commit(1);
+        }
+        assert(!s_flip_pending && !s_present.reserved && !dis);
+        assert(s_dispfb==(uint64_t)i+12 && s_present.last!=prev && writes==base+i+1);
+    }
+    assert(ep_stats.queued_same==ep_stats.presented_next && !ep_stats.queued_late);
 }
 """)
         run(cc, tmp, "radar_replay", include + r"""

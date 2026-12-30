@@ -683,7 +683,7 @@ output directory for each run.
 python3 tools/tests/harness/render_ab.py "$ELF" "$ELF" ab-city-hybrid \
   --scene start --mission-id 8 --native 159 31 --layers 15 15 \
   --cache 1 1 --sky 1 1 --recovery 0 0 --require-mip-room \
-  --fields 6400,6600,6800
+  --stages 0 0 --policy 0 0 --pool 0 0 --fields 6400,6600,6800
 ```
 
 This compares the older layout, memo indexing and conversion policy with

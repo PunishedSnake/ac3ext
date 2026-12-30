@@ -19,6 +19,7 @@ and picture quality for this build are still open.
 
 | Revision | What the next developer can rely on |
 |---|---|
+| `a5df443` | Control for queued flight swaps. The 193033 combined run used 8191, Hybrid and pool 15. See the [steady windows](RENDERER_ROADMAP.md#flight-timing-and-logging). |
 | `d2515b6` | Historical staging and mip comparison. No matching flight log for a speed comparison with `719c67e`. |
 | `719c67e` | Emotion Pool ownership, S eviction trial and T/U observations. The December 30 log has one boot. Captures identify the build. The log has no SHA. |
 | `ccc6de5` | Preserves layer requests when a timed LOD scan stops. Adds independent T through Z trials and comparison checks. |
@@ -33,7 +34,7 @@ The 6,912-byte scratchpad section has 352 bytes free in regular builds and
 results](RENDERER_ROADMAP.md#flight-timing-and-logging) for the manual
 tests. Scripted picture comparisons and retail timing remain open.
 
-| Test file | Purpose |
+| Historical test file from 63eb3bd | Purpose |
 |---|---|
 | `ac3native-pcsx2-63eb3bd.elf` | Logged manual flights and counter attribution |
 | `ac3native-console-63eb3bd.elf` | Retail hardware, routine logs suppressed |

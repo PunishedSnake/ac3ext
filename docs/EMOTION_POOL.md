@@ -22,7 +22,7 @@ for the experiments you want. The setting is independent of `texcache`.
 | 8 | Stage U layer persistence baseline | `emotion forecast` |
 
 For allocator testing use 1. Add S for 3. Use 5 or 9 to isolate each terrain
-probe with the allocator. Use 15 for all four. All four are enabled by default.
+probe with the allocator. The default 15 enables all four.
 The real PS2 build applies the same options with routine logging suppressed.
 
 Watch the worst total ranking time per picture and the peak observation
@@ -99,6 +99,7 @@ paths and nonqueued submissions retain their own presentation rules.
 
 | Owner | Acquired | Safe to return |
 |---|---|---|
+| Work | 868 bytes of shadow tags and a separate 256 KiB clean tile loan | Tag storage returns on pressure. Pixel storage also returns at the next service after flight entry. |
 | Work | Terrain pair collection and layer packing | At packing completion, before requesting mip storage. An interrupted begin reuses the workspace. |
 | Mip | One 10,752-byte chain per packed layer | Next map begin, after cancelling construction. Uploads copy the bytes into packets. |
 | Land | The four cliff arrays on first use (368 KiB) | On a change of map generation, after the existing geometry drain, including replay. |

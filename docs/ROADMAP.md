@@ -6,8 +6,8 @@ in [ENGINE.md](ENGINE.md). Size: small, middle, large. Rewritten on 26 December 
 plan it replaced, for getting rid of the PlayStation's machinery, is done and in the
 history of this file.
 
-The [renderer roadmap](RENDERER_ROADMAP.md) tracks opt-in trials S through Z
-and [proposals AA through AJ](RENDERER_ROADMAP.md#proposed-stages-aa-through-aj).
+The [renderer roadmap](RENDERER_ROADMAP.md) tracks the default S through Z path
+and [work on AA through AJ](RENDERER_ROADMAP.md#proposed-stages-aa-through-aj).
 See the [current handoff](HANDOFF.md#next-flight-tests) for the next tests.
 
 ## Before 1.0

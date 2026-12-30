@@ -32,7 +32,17 @@ Code: `runtime/src/gs/gs_vram.c` (the store), `runtime/include/gpu_internal.h`
   screens, a VIDEO OUTPUT change) only what the EE has cached survives; the
   game redraws those screens.
 
-## Numbers (PCSX2, scripted run: boot, menus, movie, briefing, mission 1)
+## Optional second tile cache
+
+The default [renderer policy](EMOTION_POOL.md#renderer-policy) can borrow
+another 256 KiB for 32 clean, versioned image tiles. The primary cache
+still has 32 slots. A promotion consumes the secondary entry. An upload
+invalidates it, and a layout reset drops all entries. Never admit pinned
+tiles, movie data or framebuffer reads. Scripted builds reread the GS
+image and compare every restored tile before use. Flight suspends the
+cache immediately. The next service call returns the storage.
+
+## Historical numbers (PCSX2, scripted run before the second cache)
 
 - EE: the program ends at 23.55 MB (was 24.21 MB): **679 KB more free**
   (1 MB of `g_vram` out, the 256 KB tile cache and ~80 KB of transfer

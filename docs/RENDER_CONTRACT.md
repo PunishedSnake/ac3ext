@@ -16,7 +16,7 @@ palettes changed by an extended draw distance. This document is the shared
 ground. Read it before changing any part of the frame, and update it in the
 same commit when a rule changes.
 
-[Emotion Pool](EMOTION_POOL.md) owns opt-in EE regions. A pending DMA
+[Emotion Pool](EMOTION_POOL.md) owns the managed EE regions by default. A pending DMA
 or replay reader must pin its storage through the existing completion
 point. Only the owner can declare a cache entry disposable. Pressure
 alone never invalidates a live pointer.
