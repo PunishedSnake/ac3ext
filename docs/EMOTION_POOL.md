@@ -51,8 +51,22 @@ it spends EE time measuring faces. See [the flight plan](HANDOFF.md#next-flight-
 | 16 | X | With allocator bit 1, `land probe` reports candidate faces, last local ID, budget stops and peak time. All faces still draw. |
 | 32 | Y | Enable bloom in smoothed 480-line mode with mip lanes. Require 24 slots and positive `post reuse` with zero busy. |
 | 64 | Z | `cloud samples` reports puffs, invisible puffs, primary packet qwords saved and extra puff draws in completed replays. |
+| 128 | AA | Emotion Clock measures submission waits, flip releases, matched DMA interrupts and display gaps. No jobs run. |
+| 256 | AE | Terrain pairs count the intersection and both differences of signed tile coordinates after selection. Use interpolated flight. |
+| 512 | AF | Horizon tests continuous grid terrain. Inspect faces, bottom-connected writes, candidates, budget stops and peak time. No draw is removed. |
+| 1024 | AI | With pool bit 1, record peak bytes per owner, combinations of live owners and largest successful region. |
+| 2048 | AC | Sample one nonempty mip picture per report. Decode it with [Emotion Trace](../tools/tests/harness/RENDER_AB.md#emotion-trace). |
+| 4096 | AB | With pool bit 1, borrow 868 bytes of tag storage at normal pressure. Count version-matched clean tile reads for four exclusive victim lists. |
 
-Counters are cumulative across maps. `pictures` counts pictures requesting
+The combined mask is at most 8191. Only AB needs a new lease. At each
+service check it returns the entire loan on elevated or worse pressure.
+If allocation fails it waits ten service intervals before retrying.
+No image data moves. AI encodes the four owners as work 1, mip 2,
+land 4 and disc 8. Bit N of `sets` means the combination summing to
+N was live after an open or final reclaim. A retired region with a
+reader stays live. An unseen combination does not prove disjointness.
+
+Except for AC, probe counters are cumulative across maps. `pictures` counts pictures requesting
 shared layers. `sampled` counts those with level estimates, even if partial.
 `paused` can overlap either count. Never add them to estimate frames.
 Compare the same switch settings, route and effect activity using the

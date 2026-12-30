@@ -627,6 +627,9 @@ static void imgc_layout(void);
 static void imgc_reset(void);
 static void texcache_reset(void)
 {
+#ifdef AC3_EMOTION_POOL_H
+    if (ep_stats.stages & EP_GHOST) ep_ghost_reset();
+#endif
     s_detail_at = -1;
     s_detail_valid = 0;
     s_page_epoch++;

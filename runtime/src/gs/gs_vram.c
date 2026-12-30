@@ -104,7 +104,14 @@ static int vt_slot_for(int t)
         for (int s = 0; s < VT_N; s++) if (best < 0 || s_vt_use[s] < s_vt_use[best]) best = s;
         s_vt_lost++;
     }
-    if (s_vt_tile[best] >= 0) s_vt_of[s_vt_tile[best]] = 0;
+    if (s_vt_tile[best] >= 0) {
+        const int old = s_vt_tile[best];
+#ifdef AC3_EMOTION_POOL_H
+        if ((ep_stats.stages & EP_GHOST) && !s_vt_pin[best] && img_tile(old) && !s_tile_gs[old])
+            ep_ghost_tile(old, s_tile_ver[old], 1);
+#endif
+        s_vt_of[old] = 0;
+    }
     s_vt_tile[best] = (int8_t)t;
     s_vt_of[t] = (int8_t)(best + 1);
     s_vt_pin[best] = 0;
@@ -125,6 +132,10 @@ static uint16_t *vt_tile(int t)
     const int s0 = s_vt_of[t] - 1;
     if (s0 >= 0) { s_vt_use[s0] = ++s_vt_clock; return s_vt[s0]; }
     if (img_tile(t)) {
+#ifdef AC3_EMOTION_POOL_H
+        if ((ep_stats.stages & EP_GHOST) && !s_tile_gs[t] && !s_rb_busy)
+            ep_ghost_tile(t, s_tile_ver[t], 0);
+#endif
         if (s_tile_gs[t] && !s_rb_busy) target_readback((t & 15) * 64, (t >> 4) * 64, 64, 64);   /* (a target over the image: into it first) */
         const int s = vt_slot_for(t);
         const uint16_t *src = gs_read_raw(GS_SET_BITBLTBUF(IMG_BLK, IMG_FBW, GS_PSM_16, 0, 0, 0), (t & 15) * 64 - IMG_X0, (t >> 4) * 64, 64, 64);

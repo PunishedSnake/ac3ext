@@ -7,7 +7,8 @@
  * owner releases, and unpin only after its last CPU or DMA access. */
 enum { EP_POOL = 1, EP_COST = 2, EP_LEVELS = 4, EP_FORECAST = 8 };
 /* Boot policy in renderer_stages. Keep the experiment bits independent. */
-enum { EP_NEAR = 1, EP_PRIORITY = 2, EP_BOUNDS = 4, EP_EDGE = 8, EP_PROBE = 16, EP_POST = 32, EP_CLOUD = 64 };
+enum { EP_NEAR = 1, EP_PRIORITY = 2, EP_BOUNDS = 4, EP_EDGE = 8, EP_PROBE = 16, EP_POST = 32, EP_CLOUD = 64,
+       EP_CLOCK = 128, EP_PAIR = 256, EP_HORIZON = 512, EP_LIFETIME = 1024, EP_TRACE = 2048, EP_GHOST = 4096 };
 enum EpOwner { EP_WORK, EP_MIP, EP_LAND, EP_SHELF, EP_OWNERS };
 enum EpPressure { EP_NORMAL, EP_ELEVATED, EP_HIGH, EP_CRITICAL };
 typedef uint32_t EpHandle;
@@ -26,6 +27,12 @@ typedef struct {
     uint32_t probe_views, probe_faces, probe_cells, probe_hidden, probe_stops, probe_peak;
     uint32_t probe_strip, probe_run, probe_face, probe_tick;
     uint32_t clouds, clouds_empty, clouds_qw, cloud_pending, cloud_replayed;
+    uint32_t owner_peak[EP_OWNERS], owner_sets, largest_open;
+    uint32_t loans, returns, ghost_reads, ghost_hits[4], ghost_stale;
+    uint32_t pairs, both, first_only, second_only, pair_reject;
+    uint32_t horizon_views, horizon_faces, horizon_writes, horizon_hidden, horizon_stops, horizon_peak;
+    uint32_t fb_delta[4], fb_repeat, waits, gated, released, gate_peak, gate_slices;
+    uint32_t dma_stamps, dma_peak, resume_peak;
 } EpStats;
 extern EpStats ep_stats;
 extern unsigned ep_mode;                 /* set at boot before opening the disc */
@@ -42,6 +49,8 @@ void ep_group_release(EpHandle *handles, unsigned count);
 
 /* Cache policy. Sample between phases, never probe the largest free
  * block by making allocations inside the renderer. */
+void ep_ghost_reset(void);
+void ep_ghost_tile(unsigned tile, uint32_t version, int evicted);
 void ep_sample(uint32_t available, uint32_t capacity);
 uint32_t ep_shelf_limit(uint32_t maximum);
 int ep_tick(uint32_t field);

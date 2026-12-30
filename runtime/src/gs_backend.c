@@ -54,6 +54,7 @@
 #ifdef AC3_EMOTION_POOL_H
 #include "ac3/far_vu.h"
 #include "gs/gs_terrain_demand.h"
+#include "gs/gs_trace.h"
 #endif
 #include "gs/gs_check.c"
 #include "gs/gs_vu1.c"

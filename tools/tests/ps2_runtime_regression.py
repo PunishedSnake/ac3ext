@@ -202,6 +202,80 @@ static void *test_aligned(size_t alignment, size_t bytes) {
     return body + "uint32_t texpack_trim_one(void) {return 0;}\n"
 
 
+def check_trials(cc, tmp, include):
+    from harness.emotion_trace import pictures, misses
+    run(cc, tmp, "trials", include + pool_host() + r"""
+#include <stdio.h>
+#define rt_log printf
+""" + source("runtime/src/gs/gs_clock.h") + source("runtime/src/gs/gs_trace.h")
+        + source("game/logic/ports/exe_a/terrain_pair.h") + r"""
+int main(void) {
+    ep_mode = EP_POOL;
+    ep_stats.stages = EP_GHOST | EP_LIFETIME | EP_TRACE;
+    ep_service(50,100);
+    assert(ep_stats.loans==1 && ep_stats.owner_sets==2 && ep_stats.owner_peak[0]==sizeof(Ghost));
+    for (unsigned i=0;i<70;++i) ep_ghost_tile(i,7,1);
+    ep_ghost_tile(0,7,0); ep_ghost_tile(0,7,0);
+    ep_ghost_tile(10,7,0); ep_ghost_tile(50,7,0); ep_ghost_tile(69,8,0);
+    assert(!ep_stats.ghost_hits[0] && ep_stats.ghost_hits[1]==1 && ep_stats.ghost_hits[2]==2 &&
+           ep_stats.ghost_hits[3]==3 && ep_stats.ghost_stale==1);
+    ep_ghost_reset(); ep_ghost_tile(68,7,0); assert(!ep_stats.ghost_hits[0]);
+    ep_service(22,100); assert(!ep_stats.bytes && ep_stats.returns==1);
+    max_block=100; ep_service(50,100); ep_service(50,100);
+    assert(ep_stats.failed==1 && !loan.data);
+    max_block=UINT32_MAX;
+    for (int i=0; i<10; ++i) ep_service(50,100);
+    assert(ep_stats.loans==2);
+    ep_service(5,100); assert(!loan.data && !ep_stats.bad && !ep_stats.count);
+
+    s_clock.flips=1; s_clock.release=45000; s_clock.done=46000; s_clock.seq=17; s_clock.serial=1;
+    clock_wait(17,1,0,0,0,46100);
+    clock_wait(18,1,0,0,100,46100); /* wrong sequence */
+    clock_wait(17,1,0,1,0,46100);   /* no release */
+    clock_wait(17,0,1,1,0,46100);   /* stale stamp */
+    assert(ep_stats.released==2 && ep_stats.gate_slices==2 && ep_stats.dma_stamps==1);
+    assert(ep_stats.dma_peak==1000 && ep_stats.resume_peak==100);
+    s_clock.done=9; s_clock.serial++;
+    clock_wait(17,0,1,1,UINT32_MAX-10,30);
+    assert(ep_stats.dma_stamps==2);
+
+    PairView a={.frame=1,.tick=60,.forward={0,0,1}};
+    pair_begin(a,1,0); pair_cell(-1,2); pair_cell(1,2); pair_end(2);
+    ++a.frame; pair_begin(a,0,0); pair_cell(1,2); pair_cell(2,2); pair_end(2);
+    assert(ep_stats.pairs==1 && ep_stats.both==1 && ep_stats.first_only==1 && ep_stats.second_only==1);
+    pair_begin(a,1,0); pair_cell(1,1); pair_end(1);
+    ++a.frame; ++a.revision; pair_begin(a,0,0); assert(!s_pair.mode);
+    pair_begin(a,1,0); pair_cell(64,0); assert(!s_pair.mode && !s_pair.ready);
+    pair_begin(a,1,0); pair_end(0); ++a.frame; a.forward[2]=-1;
+    pair_begin(a,0,0); assert(!s_pair.mode && ep_stats.pair_reject==3);
+
+    uint32_t v[5]={0};
+    assert(trace_key(64,256,-1,v)==0 && trace_key(64,256,-1,v)==0);
+    trace_event(0,2,7); trace_event(0,0,7);
+    v[4]=1; assert(trace_key(64,256,-1,v)==1);
+    trace_event(1,4,-1); trace_event(1,7,-1); trace_event(0,10,-1);
+    trace_finish(70); assert(!trace_active());
+    gsb_trace_report(); assert(trace_active());
+    for (int i=0;i<17;++i) trace_event(trace_key(i,0,0,v),1,0);
+    assert(s_mip_trace.lost==1);
+    for (int i=0;i<241;++i) trace_event(0,0,0);
+    assert(s_mip_trace.lost==2 && s_mip_trace.count==256);
+}
+""")
+    raw = subprocess.check_output([str(Path(tmp)/"trials")], text=True)
+    [(frame, events)] = pictures(raw.splitlines())
+    assert frame == 70 and events[0][0] != events[2][0]
+    assert [r for k,r,s in events] == ["built","memo","pressure","repeat_pressure","early"]
+    for bad in (raw.replace("lost 0","lost 1"), raw.replace("te 0","te 2"),
+                raw.replace("tk 0","tk 2"), raw.split("trace end")[0], raw.replace("0207","02FF")):
+        try:
+            list(pictures(bad.splitlines()))
+        except ValueError:
+            continue
+        raise AssertionError("accepted corrupt trace")
+    assert [misses(list("AABACBA"),2,p) for p in ("lru","lfu","future")] == [5,4,4]
+
+
 def check_heartbeat(cc, tmp):
     # Exercise the actual logger with memory sinks. No host paths or serial hardware.
     pre = r"""
@@ -308,6 +382,7 @@ def main():
                 "#define world_reads_fog(...) ((void)0)\n#define world_loads_fog(...) ((void)0)\n")
     with tempfile.TemporaryDirectory() as tmp:
         check_heartbeat(cc, tmp)
+        check_trials(cc, tmp, include)
         if sys.platform.startswith("linux"):
             exe = Path(tmp) / "render_list"
             subprocess.run(cc + ["-std=gnu11", "-O2", "-fno-strict-aliasing", "-ffunction-sections",
@@ -1318,6 +1393,18 @@ int main(void) {
     ep_stats.stages=EP_PROBE;
     clock_step=0;
     FarMeshFrame camera={.h=160,.squeeze=1,.alpha0=5000,.r={{1,0,0},{0,1,0},{0,0,1}}};
+    camera.ofx=160; camera.ofy=120;
+    u32 heights[]={0,0};
+    FarLandStrip ground[]={
+        {.cols=2,.h={heights,heights},.org={-32,512,768},.ba={64,0,-128},.ab={0,0,128}},
+        {.cols=2,.h={heights,heights},.org={-128,256,256},.ba={256,0,-256},.ab={0,0,256}}};
+    horizon_land(&camera,ground,2);
+    assert(ep_stats.horizon_writes && ep_stats.horizon_hidden==1);
+    horizon_land(&camera,ground,1); /* starts empty */
+    ground[1].org[1]=180; horizon_land(&camera,ground,2); /* bottom gap */
+    ground[1].org[1]=256; ground[1].org[2]=120; horizon_land(&camera,ground,2); /* near clip */
+    ground[1].org[2]=256; ground[1].morph[3]=1; heights[0]=1; horizon_land(&camera,ground,2);
+    assert(ep_stats.horizon_hidden==1);
     s16 face[]={-256,-256,0,2048, 256,-256,0,2048, -256,256,0,0, 256,256,0,0};
     FarPatchRun runs[]={{face,NULL,4,{0,0,2048}},{face,NULL,4,{0,0,1024}}};
     FarLandStrip strip={.runs=runs,.nruns=2};

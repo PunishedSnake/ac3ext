@@ -44,6 +44,7 @@ const char *storage_init(const char *override, const char *boot);
 int storage_read_only(void);   /* the game files are on a disc */
 FILE *storage_open_mode(const char *name, const char *mode);
 void gsb_report_cache(void);
+void gsb_trace_report(void);
 int gsb_init(void);           /* runtime/src/gs_backend.c */
 void rt_log(const char *fmt, ...);
 void rt_fatal(const char *fmt, ...);
@@ -326,6 +327,29 @@ static void on_field(void)
             rt_log("render stages: sampled %u bounds hits/scans %u/%u near %u priority %u post reuse/busy %u/%u\n",
                    ep_stats.sampled, ep_stats.bound_hits, ep_stats.bound_scans, ep_stats.near_only,
                    ep_stats.priority, ep_stats.post_reuse, ep_stats.post_busy);
+        if (ep_stats.stages & EP_TRACE) gsb_trace_report();
+        if (ep_stats.stages & EP_CLOCK) {
+            rt_log("emotion clock: waits %u gated %u release %u fit150 %u DMA stamps %u peak us gate/dma/resume %u/%u/%u\n",
+                   ep_stats.waits, ep_stats.gated, ep_stats.released, ep_stats.gate_slices, ep_stats.dma_stamps,
+                   ep_stats.gate_peak/295, ep_stats.dma_peak/295, ep_stats.resume_peak/295);
+            rt_log("display cadence: gap 0/1/2/3+ %u/%u/%u/%u same-blank identical %u\n",
+                   ep_stats.fb_delta[0], ep_stats.fb_delta[1], ep_stats.fb_delta[2], ep_stats.fb_delta[3], ep_stats.fb_repeat);
+        }
+        if (ep_stats.stages & EP_PAIR)
+            rt_log("terrain pair: pairs %u both %u interpolated/current only %u/%u rejected %u\n",
+                   ep_stats.pairs, ep_stats.both, ep_stats.first_only, ep_stats.second_only, ep_stats.pair_reject);
+        if (ep_stats.stages & EP_HORIZON)
+            rt_log("horizon: views %u faces %u writes %u candidates %u stops %u peak us %u\n",
+                   ep_stats.horizon_views, ep_stats.horizon_faces, ep_stats.horizon_writes, ep_stats.horizon_hidden,
+                   ep_stats.horizon_stops, ep_stats.horizon_peak/295);
+        if (ep_stats.stages & EP_LIFETIME)
+            rt_log("pool census: peaks work/mip/land/disc %u/%u/%u/%u sets %u largest open %u\n",
+                   ep_stats.owner_peak[0], ep_stats.owner_peak[1], ep_stats.owner_peak[2], ep_stats.owner_peak[3],
+                   ep_stats.owner_sets, ep_stats.largest_open);
+        if (ep_stats.stages & EP_GHOST)
+            rt_log("tile shadow: loans %u returns %u reads %u hits16/32/64/88 %u/%u/%u/%u stale %u\n",
+                   ep_stats.loans, ep_stats.returns, ep_stats.ghost_reads, ep_stats.ghost_hits[0], ep_stats.ghost_hits[1],
+                   ep_stats.ghost_hits[2], ep_stats.ghost_hits[3], ep_stats.ghost_stale);
         if (ep_stats.stages & EP_CLOUD)
             rt_log("cloud samples: puffs %u empty %u saved qwords %u replayed puffs %u\n",
                    ep_stats.clouds, ep_stats.clouds_empty, ep_stats.clouds_qw, ep_stats.cloud_replayed);

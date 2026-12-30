@@ -73,10 +73,20 @@ static uint64_t s_pmode = ~0ull, s_dispfb = ~0ull, s_display = ~0ull;
 static void display_forget(void) { s_pmode = s_dispfb = s_display = ~0ull; }
 static void display_write_fb(uint64_t dispfb)
 {
+#ifdef AC3_CLOCK_H
+    const int repeat = s_dispfb == dispfb;
+#endif
     *GS_REG_DISPFB1 = s_dispfb = dispfb;
 #ifdef AC3_NATIVE_PS2
     static uint32_t last, valid;
     const uint32_t now = s_vsyncs;
+#ifdef AC3_CLOCK_H
+    if (valid && (ep_stats.stages & EP_CLOCK)) {
+        const uint32_t delta = now - last;
+        ++ep_stats.fb_delta[delta < 3 ? delta : 3];
+        if (!delta && repeat) ++ep_stats.fb_repeat;
+    }
+#endif
     ++hw_stats.fb_changes;
     if (valid && now == last) ++hw_stats.fb_same_blank;
     valid = 1;
@@ -116,6 +126,12 @@ static uint64_t s_pending_fb;
 static void flip_now(void)
 {
     display_write_fb(s_pending_fb);
+#ifdef AC3_CLOCK_H
+    if (ep_stats.stages & EP_CLOCK) {
+        s_clock.release = clock_stamp();
+        ++s_clock.flips;
+    }
+#endif
     s_flip_pending = 0;
     vif1_kick();
 }

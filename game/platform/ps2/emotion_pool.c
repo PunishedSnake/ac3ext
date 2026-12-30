@@ -18,6 +18,13 @@ _Static_assert(EP_SLOTS == 64, "six handle bits select a region");
 EpStats ep_stats;
 unsigned ep_mode;
 
+static void owner_census(void)
+{
+    unsigned set = 0;
+    for (unsigned j = 0; j < EP_OWNERS; ++j) if (ep_stats.live[j]) set |= 1u << j;
+    ep_stats.owner_sets |= 1u << set;
+}
+
 static Region *resolve(EpHandle h)
 {
     Region *r = &regions[h & 63u];
@@ -47,6 +54,11 @@ void *ep_open(EpHandle *owner, unsigned tag, uint32_t bytes)
     *owner = (r->generation << 6) | i;
     ++ep_stats.allocations;
     ep_stats.live[tag] += bytes;
+    if (ep_stats.stages & EP_LIFETIME) {
+        if (ep_stats.live[tag] > ep_stats.owner_peak[tag]) ep_stats.owner_peak[tag] = ep_stats.live[tag];
+        if (bytes > ep_stats.largest_open) ep_stats.largest_open = bytes;
+        owner_census();
+    }
     ep_stats.bytes += bytes;
     if (ep_stats.bytes > ep_stats.peak) ep_stats.peak = ep_stats.bytes;
     if (++ep_stats.count > ep_stats.peak_count) ep_stats.peak_count = ep_stats.count;
@@ -70,6 +82,7 @@ void *ep_take(EpHandle owner, uint32_t bytes, unsigned alignment)
 static void reclaim(Region *r)
 {
     ep_stats.live[r->owner] -= r->bytes;
+    if (ep_stats.stages & EP_LIFETIME) owner_census();
     ep_stats.bytes -= r->bytes;
     --ep_stats.count;
     free(r->base);
@@ -179,11 +192,71 @@ int ep_tick(uint32_t field)
     return 1;
 }
 
+/* AB/AI. Four independent exclusive victim lists. A real read consumes
+ * the tag even if it is stale. No pixels, DMA or references outside here.
+ * Borrow only at a service point, and surrender on the first pressure rise. */
+typedef struct {
+    uint32_t version[128];
+    uint8_t list[4][88], used[4];
+} Ghost;
+static struct { Ghost *data; EpHandle owner; uint32_t retry; } loan;
+
+void ep_ghost_reset(void)
+{
+    if (loan.data) memset(loan.data->used, 0, sizeof loan.data->used);
+}
+
+void ep_ghost_tile(unsigned tile, uint32_t version, int evicted)
+{
+    Ghost *g = loan.data;
+    if (!g || tile >= 128) return;
+    if (!evicted) ++ep_stats.ghost_reads;
+    int stale = 0;
+    for (unsigned k = 0; k < 4; ++k) {
+        const unsigned cap = k == 3 ? 88 : 16u << k;
+        uint8_t *list = g->list[k];
+        unsigned n = g->used[k], i = 0;
+        while (i < n && list[i] != tile) ++i;
+        if (i < n) {
+            if (!evicted) {
+                if (g->version[tile] == version) ++ep_stats.ghost_hits[k];
+                else stale = 1;
+            }
+            memmove(list+i, list+i+1, n-i-1);
+            --n;
+        }
+        if (evicted) {
+            if (n == cap) { --n; memmove(list, list+1, n); }
+            list[n++] = (uint8_t)tile;
+        }
+        g->used[k] = (uint8_t)n;
+    }
+    if (evicted) g->version[tile] = version;
+    ep_stats.ghost_stale += stale;
+}
+
+static void ghost_service(void)
+{
+    if ((ep_mode & EP_POOL) && (ep_stats.stages & EP_GHOST) && ep_stats.pressure == EP_NORMAL) {
+        if (loan.data || (loan.retry && --loan.retry)) return;
+        loan.data = ep_open(&loan.owner, EP_WORK, sizeof(Ghost));
+        if (!loan.data) { loan.retry = 10; return; }
+        ep_ghost_reset();
+        ++ep_stats.loans;
+    } else if (loan.data) {
+        loan.data = NULL;
+        ep_release(&loan.owner);
+        ++ep_stats.returns;
+    }
+}
+
 void ep_service(uint32_t available, uint32_t capacity)
 {
     const uint32_t samples = ep_stats.samples;
     ep_sample(available, capacity);
-    if (samples == ep_stats.samples || ep_stats.pressure < EP_HIGH) return;
+    if (samples == ep_stats.samples) return;
+    ghost_service();
+    if (ep_stats.pressure < EP_HIGH) return;
     /* One recoverable record per sample. No global collection, compaction
      * or touching the render list. Owners choose what is safe to discard. */
     uint32_t n = disc_trim_record();

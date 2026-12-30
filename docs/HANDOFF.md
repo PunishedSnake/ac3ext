@@ -2,11 +2,14 @@
 
 ## Current state, 30 December 2026
 
-**Compare the paced logger against [63eb3bd](https://github.com/PunishedSnake/ac3ext/commit/63eb3bd1f8ee4e2ca8081e825f542653b527a0b9) in flight.**
-This is the runtime baseline on `codex/adaptive-pages`, [PR #12](https://github.com/PunishedSnake/ac3ext/pull/12).
-Keep the existing ELFs as controls. The new manual logger restores the
-full report and sends it in small groups. It still needs a PCSX2 run.
-AA through AJ remain proposals. Older entries describe earlier revisions.
+**Start with Emotion Clock at `renderer_stages=255` against 127.**
+[PR #12](https://github.com/PunishedSnake/ac3ext/pull/12) on
+`codex/adaptive-pages` now has six opt-in probes. Keep the
+[6dbb751](https://github.com/PunishedSnake/ac3ext/commit/6dbb75185fcc9cc1f7c688e4d30e5eb54048e607)
+paced logger as the external control. The December 30 190620 manual
+flight reported one missed blank across eight complete flight windows.
+Same-blank writes persist. No change to flip policy is justified yet.
+The new probes need fresh flight logs and scripted picture comparisons.
 
 Re-Sublimation runs the original simulation at 30 ticks per second with
 native PS2 rendering. The 60-picture option draws an interpolated view
@@ -19,6 +22,7 @@ and picture quality for this build are still open.
 | `d2515b6` | Historical staging and mip comparison. No matching flight log for a speed comparison with `719c67e`. |
 | `719c67e` | Emotion Pool ownership, S eviction trial and T/U observations. The December 30 log has one boot. Captures identify the build. The log has no SHA. |
 | `ccc6de5` | Preserves layer requests when a timed LOD scan stops. Adds independent T through Z trials and comparison checks. |
+| `6dbb751` | Paced full manual heartbeat. Scripted and console loaded bytes match `63eb3bd`. |
 | `63eb3bd` | Moves menu label pointers into EE read-only data so the scripted build links. Same renderer as `ccc6de5`. |
 
 [Build 52755553763](https://github.com/PunishedSnake/ac3ext/actions/runs/52755553763)
@@ -56,9 +60,13 @@ unchanged. The earlier isolated black frame still needs a reproduction.
 
 ## Next flight tests
 
-First repeat the mask 127 city and canyon routes with aircraft 26, shafts
-on, bloom and motion blur off. Compare the new full report to the old
-synchronous build and the short `63eb3bd-pace` diagnostic. Keep logging
+Use aircraft 26, shafts on, bloom and motion blur off on the same city
+and canyon routes. Compare 127 to 255 first. Difference successive
+cumulative display counters. A new gap of two or more blanks next to a
+same-blank write is worth checking against video and audio timing.
+Then add one trial at a time to 127. Use 383 for AE, 639 for AF, 1151
+for AI, 2175 for AC and 5247 for AI plus AB. Reserve 8191 for combined
+stress. Do not compare the combined probe cost to a production run. Keep logging
 for at least two reports in flight and allow two seconds after the last
 report for output. Check `heartbeat previous` for zero dropped lines,
 snapshot time and worst send time, then compare missed blanks, audio
@@ -81,7 +89,7 @@ route and input. Record the actual effects and packs with each log.
 | 0 then 16 | X alone, diagnostic only. | Count candidates, budget stops and peak time. All geometry must still draw. |
 | 0 then 64 | Z alone with `clouds=1` on both sides. | Compare puff counts, qwords saved, replay activity, alpha and silhouettes. |
 
-Start with the [scripted Y comparison](../tools/tests/harness/RENDER_AB.md#stage-y-on-63eb3bd).
+For the separate bloom test use the [scripted Y comparison](../tools/tests/harness/RENDER_AB.md#stage-y-on-63eb3bd).
 Repeat manually through the late city turn (ID 8), then the canyon river
 in Ghosts of the Past (ID 6) in the same boot. Reverse the order, restart
 a mission, try a high-G reversal and repeat with Pages. Save logs, settings,
@@ -89,7 +97,7 @@ field windows and paired captures. Compare the same pictures for waits
 and uploads. Check invalid handles, draw loss, late pairs and missed
 physical blanks before drawing conclusions about speed.
 
-`renderer_stages=0` disables T through Z rendering trials while leaving
+`renderer_stages=0` disables the rendering trials and all six probes while leaving
 the selected pool and observations active. For full rollback also set
 `emotion_pool=0` and `texcache=0` (Pages, the default). Legacy `texcache=2`
 maps to Hybrid. The old Images implementation has been removed.
@@ -97,9 +105,10 @@ maps to Hybrid. The old Images implementation has been removed.
 ### Work after validation
 
 [The roadmap](RENDERER_ROADMAP.md#proposed-stages-aa-through-aj) defines
-ten proposals. Start with AC (Emotion Trace) and AI (owner lifetimes),
-then evaluate AA (Emotion Clock) and AE (paired views). No new bits are
-assigned. T still lacks partial chains, U lacks camera prediction, V and W
+ten work items. AA, AB, AC, AE, AF and AI now have initial measurements.
+Validate these before adding real jobs, borrowing pixel storage, sharing
+view preparation or culling geometry. AC still needs mixed-owner replay.
+AD, AG, AH and AJ remain proposals. T still lacks partial chains, U lacks camera prediction, V and W
 have first trials only, X never culls and Z still draws at full resolution.
 Follow the [renderer contract](RENDER_CONTRACT.md) before changing any path.
 

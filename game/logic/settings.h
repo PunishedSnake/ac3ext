@@ -76,7 +76,7 @@ enum SettingId {
     SET_SPLIT_SCREEN,    /* (on no page yet) 1: two views, one above the other (split.c) */
     SET_LAYER_RULES,     /* diagnostic comparisons, docs/RENDER_CONTRACT.md */
     SET_EMOTION_POOL,    /* boot-only allocator and renderer experiments */
-    SET_RENDERER_STAGES, /* independent boot mask for T through Z and rollback */
+    SET_RENDERER_STAGES, /* independent boot mask for T through Z and AA/AE/AF/AI/AC/AB probes */
     SETTING_COUNT
 };
 

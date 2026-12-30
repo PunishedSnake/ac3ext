@@ -383,7 +383,29 @@ static inline void vif1_kick(void)               /* (interrupts off, or in a han
     __asm__ volatile("sync.l");
 #endif
 }
-static int vif1_done(int channel) { (void)channel; vif1_kick(); ExitHandler(); return 0; }
+#ifdef AC3_EMOTION_POOL_H
+#include "gs_clock.h"
+static inline uint32_t clock_stamp(void)
+{
+    uint32_t c;
+    __asm__ volatile("mfc0 %0, $9" : "=r"(c) :: "memory");
+    return c;
+}
+#endif
+static int vif1_done(int channel)
+{
+    (void)channel;
+#ifdef AC3_CLOCK_H
+    if ((ep_stats.stages & EP_CLOCK) && !(D1_CHCR & 0x100)) {
+        s_clock.done = clock_stamp();
+        s_clock.seq = s_started;
+        ++s_clock.serial;
+    }
+#endif
+    vif1_kick();
+    ExitHandler();
+    return 0;
+}
 static uint32_t vif1_completed(void)
 {
     /* A busy channel cannot take another chain. Sampling the sequence
@@ -421,12 +443,18 @@ static inline void queue_packet(const qword *at, int n, int pass)
 static inline void vif1_submit_wait(uint32_t seq, int ring)
 {
 #ifdef AC3_NATIVE_PS2
+#ifdef AC3_CLOCK_H
+    const uint32_t serial = s_clock.serial, flips = s_clock.flips;
+#endif
     const int pending = s_flip_pending;
     const uint32_t start = prof_now();
 #endif
     vif1_wait(seq);
 #ifdef AC3_NATIVE_PS2
     const uint32_t ticks = prof_now() - start;
+#ifdef AC3_CLOCK_H
+    if (ep_stats.stages & EP_CLOCK) clock_wait(seq, pending, serial, flips, start, ticks);
+#endif
     hw_stats.vif_ticks += ticks;
     if (pending) hw_stats.vif_gate_ticks += ticks;
     if (ring) {

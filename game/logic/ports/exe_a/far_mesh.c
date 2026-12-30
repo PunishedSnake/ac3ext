@@ -1780,6 +1780,95 @@ done:
     }
 }
 
+/* AF. Only unmorphed, opaque grid faces. Cover a full two-pixel column
+ * down to the lower edge, never bridge a gap. Depth is an upper bound
+ * over the entire connected span. Diagnostic only, never skip a draw. */
+enum { HZ_COLS = 160 };
+typedef struct { float top, far; } Horizon;
+static Horizon s_horizon[HZ_COLS];
+static void horizon_quad(const FarMeshFrame *f, const FarLandStrip *s, unsigned col)
+{
+    float x[4], y[4], dx[4], dy[4], low=524288, high=0, left=320, right=0, top=240, bottom=0;
+    for (unsigned j=0; j<4; ++j) {
+        const unsigned row=j>>1, i=col+(j==1 || j==2);
+        const u32 h=s->h[row][s->skip+i];
+        if (s->morph[3] && (s16)h != (s16)(h>>16)) return;
+        const float a=s->org[0]+i*(s->ab[0]+s->ba[0])+row*s->ab[0];
+        const float b=s->org[1]+(s16)h;
+        const float c=s->org[2]+i*(s->ab[2]+s->ba[2])+row*s->ab[2];
+        const float z=a*f->r[2][0]+b*f->r[2][1]+c*f->r[2][2];
+        if (!(z>128 && z+16<f->alpha0 && z<524240)) return;
+        const float k=f->h/z;
+        x[j]=f->ofx+(a*f->r[0][0]+b*f->r[0][1]+c*f->r[0][2])*k*f->squeeze;
+        y[j]=f->ofy+(a*f->r[1][0]+b*f->r[1][1]+c*f->r[1][2])*k;
+        if (!(x[j]>-512 && x[j]<832 && y[j]>-512 && y[j]<752)) return;
+        left=AC3_MIN(left,x[j]); right=AC3_MAX(right,x[j]);
+        top=AC3_MIN(top,y[j]); bottom=AC3_MAX(bottom,y[j]);
+        low=AC3_MIN(low,z); high=AC3_MAX(high,z);
+    }
+    if (left>=320 || right<=0 || top>=240 || bottom<=0) return;
+    float sign=1;
+    for (int j=0; j<4; ++j) {
+        const int n=(j+1)&3, m=(j+2)&3;
+        const float a=x[n]-x[j], b=y[n]-y[j], cross=a*(y[m]-y[j])-b*(x[m]-x[j]);
+        if (!j && cross<0) sign=-1;
+        if (cross*sign<0.01f) return;
+        dx[j]=a*sign; dy[j]=b*sign;
+    }
+    const int first=AC3_MAX(0,(int)((left-1.25f)*.5f));
+    const int last=AC3_MIN(HZ_COLS-1,(int)((right+1.25f)*.5f));
+    int hidden=1;
+    ++ep_stats.horizon_faces;
+    for (int i=first; i<=last; ++i) {
+        Horizon *p=&s_horizon[i];
+        if (p->top<top-1.25f && p->far<low-16) continue;
+        hidden=0;
+        float lo=0, hi=240;
+        for (int e=0; e<4; ++e) {
+            /* Solve the inward-facing half-plane at the worse x edge,
+             * leaving 1.25 pixels on all sides for raster uncertainty. */
+            const float a=2*i+(dy[e]>0 ? 3.25f : -1.25f)-x[e];
+            const float b=dy[e]*a+.01f;
+            if (dx[e]>.001f) {
+                const float v=y[e]+b/dx[e]+1.25f;
+                if (v>lo) lo=v;
+            } else if (dx[e]<-.001f) {
+                const float v=y[e]+b/dx[e]-1.25f;
+                if (v<hi) hi=v;
+            } else if (dx[e]!=0 || b>=0) { hi=-1; break; }
+        }
+        if (hi>=p->top && lo<p->top) {
+            p->top=lo;
+            p->far=AC3_MAX(p->far,high+16);
+            ++ep_stats.horizon_writes;
+        }
+    }
+    if (hidden) ++ep_stats.horizon_hidden;
+}
+
+static void horizon_land(const FarMeshFrame *f, const FarLandStrip *s, u32 n)
+{
+    const u32 start=fm_cycles();
+    ++ep_stats.horizon_views;
+    for (int i=0; i<HZ_COLS; ++i) s_horizon[i]=(Horizon){240,0};
+    unsigned budget=96;
+    for (u32 i=n; i--;) {
+        if (fm_cycles()-start>=58982u) goto stop;
+        for (unsigned j=1; j<s[i].cols; ++j) {
+            if (!budget-- || fm_cycles()-start>=58982u) goto stop;
+            horizon_quad(f,&s[i],j-1);
+        }
+    }
+    goto done;
+stop:
+    ++ep_stats.horizon_stops;
+done:
+    {
+        const u32 elapsed=fm_cycles()-start;
+        if (elapsed>ep_stats.horizon_peak) ep_stats.horizon_peak=elapsed;
+    }
+}
+
 /* W. Every 2, 4 or 8 tile cell is aligned within an eight-tile repeat.
  * Only tile classes repeat. The corners on either side of the border,
  * the patch budget and the order relative to the camera stay live.
@@ -2476,6 +2565,8 @@ finished:
 #ifdef AC3_EMOTION_POOL_H
         if ((ep_stats.stages & EP_PROBE) && !s_split && g_half == HALF_NONE && s_fl_runs)
             probe_land(&s_mf[buf], s_fl_strip[buf], s_fl_ns, tick);
+        if ((ep_stats.stages & EP_HORIZON) && !s_split && g_half == HALF_NONE)
+            horizon_land(&s_mf[buf], s_fl_strip[buf], s_fl_ns);
 #endif
         display_far_land(ot_entry, s_fl_strip[buf], s_fl_ns);
     }

@@ -207,6 +207,9 @@ static void imgc_frame(void)
     }
     if (demand_enabled()) demand_finish();
 #endif
+#ifdef AC3_TRACE_H
+    if (trace_active()) trace_finish(s_img_frame);
+#endif
     s_img_frame++;
     mip_demand_frame();
     s_fog_strips = 0;
@@ -555,6 +558,9 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
         ++hw_stats.mip_early;
         ++hw_stats.mip_missing;
 #endif
+#ifdef AC3_TRACE_H
+        if (trace_active()) trace_event(0, 10, -1);
+#endif
         return 0;
     }
     cy = mip_palette_y(cx, cy);
@@ -571,6 +577,9 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
     const int top = (tpy >> 6) * 16 + (tpx >> 6);
     const uint32_t versions[5] = { s_tile_ver[top], s_tile_ver[top+16],
         s_tile_ver[top+32], s_tile_ver[top+48], layer ? mpl_version(layer) : s_tile_ver[(cy >> 6)*16 + (cx >> 6)] };
+#ifdef AC3_TRACE_H
+    const int trace_id = trace_active() ? trace_key(tpx, tpy, ckey, versions) : -2;
+#endif
     if (memo[mh].frame == s_img_frame && memo[mh].epoch == s_imgc_epoch && memo[mh].x == tpx && memo[mh].y == tpy && memo[mh].k == ckey &&
         !memcmp(memo[mh].versions, versions, sizeof versions)) {
         blk3[0] = memo[mh].blk[0]; blk3[1] = memo[mh].blk[1]; blk3[2] = memo[mh].blk[2];
@@ -591,6 +600,9 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
 #ifdef AC3_NATIVE_PS2
         ++hw_stats.mip_memo_hits;
 #endif
+#ifdef AC3_TRACE_H
+        if (trace_id != -2) trace_event(trace_id, 0, (blk3[0]-TEXC_BLOCK0)/TEXC_SLOT_BLKS);
+#endif
         return 1;   /* (frame already stamped: the memo is from this frame) */
     }
     /* Once admission is spent, a deferred chain cannot become resident
@@ -607,6 +619,9 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
         else if (wait->reason == MW_PENDING) ++hw_stats.mip_pending;
         else ++hw_stats.mip_deferred;
         ++hw_stats.mip_missing;
+#endif
+#ifdef AC3_TRACE_H
+        if (trace_id != -2) trace_event(trace_id, 6+wait->reason, -1);
 #endif
         return 0;
     }
@@ -675,6 +690,9 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
             else ++hw_stats.mip_deferred;
             ++hw_stats.mip_missing;
 #endif
+#ifdef AC3_TRACE_H
+            if (trace_id != -2) trace_event(trace_id, pending ? 5 : 3, -1);
+#endif
             return 0;
         }
         /* Remove incomplete levels before allocating any replacements.
@@ -684,6 +702,9 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
 #ifdef AC3_NATIVE_PS2
                 ++hw_stats.mip_pinned;
                 ++hw_stats.mip_missing;
+#endif
+#ifdef AC3_TRACE_H
+                if (trace_id != -2) trace_event(trace_id, 9, -1);
 #endif
                 return 0;
             }
@@ -698,6 +719,9 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
 #ifdef AC3_NATIVE_PS2
             ++hw_stats.mip_missing;
             ++hw_stats.mip_pressure;
+#endif
+#ifdef AC3_TRACE_H
+            if (trace_id != -2) trace_event(trace_id, 4, -1);
 #endif
             return 0;
         }
@@ -803,5 +827,8 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
     *slots_used |= 1ull << slot;
     memcpy(memo[mh].versions, versions, sizeof versions);
     memo[mh].frame = s_img_frame; memo[mh].epoch = s_imgc_epoch;
+#ifdef AC3_TRACE_H
+    if (trace_id != -2) trace_event(trace_id, have ? 1 : 2, slot);
+#endif
     return 1;
 }

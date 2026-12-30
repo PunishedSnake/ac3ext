@@ -1,7 +1,7 @@
 # The renderer contract
 
 The [renderer roadmap](RENDERER_ROADMAP.md) covers the S through Z trials
-and [proposed AA through AJ work](RENDERER_ROADMAP.md#proposed-stages-aa-through-aj).
+and [AA through AJ experiments and plans](RENDERER_ROADMAP.md#proposed-stages-aa-through-aj).
 Only the [current settings](#testing) select running code.
 
 How the renderer works is in [ENGINE.md](ENGINE.md); these are the rules for changing it.
@@ -574,7 +574,7 @@ The [settings table](../game/logic/settings.c#L104) defines the limits and
 | Key | Default | Accepted values | Active controls |
 | --- | ---: | --- | --- |
 | `emotion_pool` | 0 | 0–15 | 1 EE ownership, 2 cache policy, 4 LOD sample, 8 forecast |
-| `renderer_stages` | 0 | 0–127 | [Boot switches for T through Z](EMOTION_POOL.md#renderer-experiments) |
+| `renderer_stages` | 0 | 0–8191 | [Boot switches for T through Z and six probes](EMOTION_POOL.md#renderer-experiments) |
 | `render_batch` | 127 | 0–127 | 1 detail context, 2 wide and local VU grouping, 4 wider near search, 8 wider detail search, 16 neutral detail, 32 material deltas |
 | `native_batch` | 31 | 0–16777215 | 1 mip lanes, 2 topology and bounds, 4 compact spans, 16 load preparation. See the table below for comparison bits. |
 | `render_recovery` | 0 | 0–127 | 1 and 2 terrain, 4 texture policy, 8 remap, 16 extra probes, 32 sky weighting with `smooth_sky=1` |

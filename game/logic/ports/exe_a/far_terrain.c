@@ -36,6 +36,11 @@
 #include "logic/port.h"
 #if defined(_EE) && defined(AC3_NATIVE_PS2)
 #include "ac3/emotion_pool.h"
+#include "logic/split.h"
+#include <stdlib.h>
+#include <string.h>
+#include "terrain_pair.h"
+extern int g_smooth_now, g_smooth_same;
 #endif
 #include "logic/terrain_variety.h"
 extern int g_tv_tile;   /* (terrain_tiles.c) */
@@ -1465,9 +1470,18 @@ void far_terrain(u32 position, bool on, s32 near_cut)
         u32 end = NQ_MAX;
         static u16 at[FAR_VU_ORDERS];
         n_out = tile_places(pick.first_missing, at);
+#ifdef AC3_TERRAIN_PAIR_H
+        if (ep_stats.stages & EP_PAIR)
+            pair_begin((PairView){s_frame, tick, world, grid, g_map_generation, g_grid_revision,
+                                  cx, cz, {r[2][0], r[2][1], r[2][2]}},
+                       g_smooth_now, g_smooth_same || g_half != HALF_NONE || g_setting[SET_SPLIT_SCREEN]);
+#endif
         for (u32 b = 0; b < pick.first_missing; ++b)
             for (u32 i = s_vband[b]; i != FT_NONE; i = s_vnext[i] & FT_NONE) {
                 const s32 x = s_cell[i].x, z = s_cell[i].z;
+#ifdef AC3_TERRAIN_PAIR_H
+                if (s_pair.mode) pair_cell(x, z);
+#endif
                 const FtModel *m = &s_model[s_cell[i].model];
                 const u32 fade = s_vnext[i] >> 11;
                 FarVuTile *dst = &s_vsorted[buf][--at[far_vu_place(fade, m->table)]];
@@ -1513,6 +1527,9 @@ void far_terrain(u32 position, bool on, s32 near_cut)
             ? detail_entry(mem_r32(world + 648), near_cut) : 4093;
         const u32 tile_entry = (base + 4 * slot) & 0xFFFFFFu;
         if (tile_entry != ot_entry) display_far_list(tile_entry, &s_owner[buf]);
+#ifdef AC3_TERRAIN_PAIR_H
+        if (s_pair.mode) pair_end(n_out);
+#endif
         display_far_vu(base, tile_entry, fr, s_vsorted[buf], n_out);
     }
     /* (first_gap: a model without room needs coarse ground behind it) */

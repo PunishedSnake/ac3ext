@@ -1,11 +1,11 @@
 # Renderer roadmap, stages S through AJ
 
-**30 December 2026.** The flight baseline is [63eb3bd](https://github.com/PunishedSnake/ac3ext/commit/63eb3bd1f8ee4e2ca8081e825f542653b527a0b9)
+**30 December 2026.** The flight baseline is [6dbb751](https://github.com/PunishedSnake/ac3ext/commit/6dbb75185fcc9cc1f7c688e4d30e5eb54048e607)
 on [PR #12](https://github.com/PunishedSnake/ac3ext/pull/12).
 S through Z have opt-in first experiments. X measures visibility and Z
 retains full resolution. [Manual PCSX2 results](#flight-timing-and-logging)
 are available. Retail timing and exact picture comparisons remain open.
-[AA through AJ](#proposed-stages-aa-through-aj) are proposals only.
+Six [AA through AJ](#proposed-stages-aa-through-aj) trials are available for measurement.
 
 Start with the [handoff](HANDOFF.md#next-flight-tests), [available switches](EMOTION_POOL.md#boot-settings)
 and [renderer contract](RENDER_CONTRACT.md). Defaults are unchanged.
@@ -36,6 +36,18 @@ is the longest interval between polls, not time spent handling audio.
 | 183621 | 8 | 3600–5400 | 1 | 1 | 27.703 ms | 93 / 2399 |
 | 182538 | 6 | 12000–14400 | 25 | 20 | 100.626 ms | 295 / 2980 |
 | 183621 | 6 | 8400–9000 | 0 | 0 | 21.784 ms | 118 / 1200 |
+| 190620 | 8 | 3600–5400 | 1 | 2 | 27.767 ms | 97 / 2398 |
+| 190620 | 6 | 8400–10200 | 0 | 0 | 21.788 ms | 217 / 2398 |
+
+The 190620 log starts at field 1800. Its association with the paced
+6dbb751 build and mask 127 comes from the test sequence, without a boot
+header. All 14 checkable report sizes matched the following heartbeat.
+Zero drops, peak snapshot 1945 µs, worst send 1594 µs. Across eight full
+flight windows there was one budget deferral in 151728 requests including
+memo hits, zero pressure and no steady audio errors. Keep the 662 and 35
+warm-up pending requests separate. Minimum EE free was 6087672 bytes,
+peak managed 2914064, service peak 11 µs. X found no candidates among
+68119 faces. Y recorded 858 reuses without conflicts.
 
 The periodic loss tracked report volume. A missed blank counts new
 schedule lag, not necessarily a distinct visible hitch. Same-blank
@@ -358,8 +370,9 @@ It requires no per-fragment shading-rate hardware.
 
 ## Proposed stages AA through AJ
 
-These are design proposals. There are no AA through AJ configuration bits,
-trace files or mission profiles in `63eb3bd`. The letters identify work,
+[Boot mask](EMOTION_POOL.md#renderer-experiments) trials now cover the
+first measurement step of AA, AB, AC, AE, AF and AI. AD, AG, AH and
+AJ are designs only. The letters identify work,
 not a sequence of releases. Difficulty estimates describe implementation
 effort. Priorities reflect what we need to learn first.
 
@@ -376,7 +389,7 @@ effort. Priorities reflect what we need to learn first.
 | [AI. Memory borrowing](#ai-memory-borrowing) | P0 | High | Which EE owners have demonstrably disjoint lifetimes? |
 | [AJ. Mission profiles](#aj-mission-profiles) | P1 | Medium | Do offline hints help on routes excluded from training? |
 
-Begin with the [63eb3bd comparison](HANDOFF.md#next-flight-tests). Collect
+Begin with the [paired flight tests](HANDOFF.md#next-flight-tests). Collect
 AC traces and an AI lifetime inventory before changing policy. Measure AA
 wait sites and AE overlap independently. Try AB where tile reads recur,
 AD where table traffic dominates, and AF on continuous land. Use AC to
@@ -384,9 +397,8 @@ evaluate AH alongside T. Leave AG until replay dependencies are recorded.
 AJ needs representative traces and separate validation routes.
 
 **Resource management.** [Emotion Pool](EMOTION_POOL.md) already manages
-EE storage. The proposed **Emotion Clock** (AA) budgets execution time.
-**Emotion Trace** (AC) would record events for host analysis, including
-the inputs to AD and AJ. Each must work with the others disabled. None
+EE storage. **Emotion Clock** (AA) estimates a time budget.
+**Emotion Trace** (AC) samples mip requests for host analysis. Each must work with the others disabled. None
 owns the simulation clock, GS address space or display timing.
 
 ### Evidence for the first trials
@@ -416,6 +428,15 @@ presentation stalls separately from the missing levels elsewhere in the
 same window. Recheck both on hardware.
 
 ### AA. Cooperative EE scheduler
+
+The first version counts VIF submit waits and the subset entered with a
+pending flip. A release must fall inside that wait. `fit150` counts those
+with at least 50 µs of hypothetical work plus 100 µs reserve. A DMA
+interrupt must match the requested sequence inside the same interval.
+Polling can beat the handler. Missing stamps are unknown. Gate, residual
+DMA and resume peaks need not describe the same wait. Display gaps count
+physical blanks between register writes, including identical rewrites.
+Their histogram alone cannot identify the visible picture or event order.
 
 Instrument wait entry, flip release, DMA completion and actual resume.
 First run a dry schedule against a trace. Use bounded main-thread jobs
@@ -489,6 +510,12 @@ the existing planner for edited or unknown maps, invalid plans or overflow.
 
 ### AE. Paired views
 
+First probe uses a 2 KiB bitmap centred on the first camera tile. It
+rejects samples outside that 128×128 area, split views, unmatched ticks,
+changed worlds, grid edits, discontinuities over two cells per axis and
+forward-vector dot products at or below 0.98. Coordinates are compared
+after selection. Equal coordinates do not imply equal material or fade.
+
 In [60-picture mode](../game/logic/smooth.c), a normal simulation tick
 can supply both the interpolated and current poses. Count the intersection
 of their independently selected terrain candidates first. Then test one
@@ -505,6 +532,14 @@ extra candidates, peak temporary bytes and total time per **pair**,
 including the high-G case that defeated a wide fixed visibility margin.
 
 ### AF. Horizon occlusion
+
+The initial 160-column diagnostic visits at most 96 grid quads in
+reverse strip order with a 0.2 ms soft deadline checked between faces.
+It skips uncertain morphs, patch runs, nonconvex projections, near clips
+and fading faces. A column needs a continuous span to the screen bottom
+with 1.25 game pixels of edge margin. Every column of an expanded test
+rectangle needs nearer coverage. This is a geometric estimate without
+raster or material proof. No culling decision consumes it.
 
 Try a conservative screen-column horizon ahead of X on connected opaque
 terrain. A 16-bit height per column costs 320, 640 or 1,280 bytes at

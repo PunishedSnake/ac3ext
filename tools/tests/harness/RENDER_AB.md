@@ -120,3 +120,28 @@ Each requested field needs full RAM, VRAM and at least one valid target.
 Compare successive images *within* a run for flicker. Equal builds can
 both flicker. Check the last camera and phase in each heartbeat. Columns
 ending in `_total` are cumulative, and a blank means unavailable.
+
+## Emotion Trace
+
+Use `renderer_stages=2175` for the T through Z reference plus AC. Read
+one log stream per run. Wait for the complete report before stopping.
+
+```sh
+python3 tools/tests/harness/emotion_trace.py AC3LOG.TXT --chains 6
+```
+
+V1 retains the first nonempty completed mip picture between reports,
+up to 256 ordered events and 16 distinct keys. Each key stores packed
+y/x, signed palette or layer key and five source stamps in hex. Events
+use a key nibble, outcome nibble and slot byte (FF for no slot).
+Early fog has no key and is excluded from replay. The decoder rejects
+incomplete records, loss, gaps, invalid references and malformed outcomes.
+A zero-event report is idle. Capture another run if the sample overflowed.
+
+Observed counts include positive memo hits, builds, resident chains and
+refusals with repeats separated. Model counts assume a cold equal-size
+chain cache per picture, admit every request and compare LRU, LFU with
+LRU ties, farthest future use and unlimited capacity. These are demand
+bounds under that model. Exact Pages, Hybrid and S replay still needs
+mixed block placement, pins, retirement, transfer costs and initial state.
+Do not use these estimates to change admission or evict live resources.

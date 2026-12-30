@@ -66,7 +66,9 @@ def validate(out, field, batch=None, native=None, *, mips=None, sky=0, pool=None
         if ((stages and not rows) or len(rows) != log.count("render stages:") or
                 any(int(r[6]) or (int(r[5]) and not stages & 32) for r in rows)):
             raise ValueError(f"incomplete stage counters or unsafe post reuse in {out}")
-        for bit, label in ((8, "terrain edge: hits"), (16, "land probe: views"), (64, "cloud samples: puffs")):
+        for bit, label in ((8, "terrain edge: hits"), (16, "land probe: views"), (64, "cloud samples: puffs"),
+                           (128, "emotion clock: waits"), (256, "terrain pair: pairs"), (512, "horizon: views"),
+                           (1024, "pool census: peaks"), (2048, "trace sample: frame"), (4096, "tile shadow: loans")):
             if stages & bit and not re.search(rf"{label} \d+\b", log):
                 raise ValueError(f"missing {label} counters in {out}")
         if require_post_reuse and stages & 32 and not any(int(r[5]) for r in rows):
@@ -266,7 +268,7 @@ if __name__ == "__main__":
                    help="force smoothed 480-line staging and require verified mip hits on both layouts")
     p.add_argument("--require-compact", action="store_true",
                    help="require both compact uploads and hits in Hybrid runs")
-    p.add_argument("--stages", type=int, nargs=2, choices=range(128), metavar=("BASE", "CANDIDATE"),
+    p.add_argument("--stages", type=int, nargs=2, choices=range(8192), metavar=("BASE", "CANDIDATE"),
                    help="renderer_stages boot masks, one per side")
     p.add_argument("--require-post-reuse", action="store_true",
                    help="force bloom and shafts, check both staging layouts and actual use of W after resolve")
