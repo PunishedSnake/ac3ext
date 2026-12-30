@@ -61,6 +61,26 @@ A difference needs review and may reflect intended changes. A pass cannot
 establish frame pacing or catch everything in the final GS output. Measure
 frame times separately with the regular build on the same flight path.
 
+## Stage Y on 63eb3bd
+
+Use the same scripted build twice. Set `ELF` to its path. Run from the
+repository root with the environment above and a fresh output directory.
+
+```sh
+python3 tools/tests/harness/render_ab.py "$ELF" "$ELF" ab-city-y \
+  --scene start --mission-id 8 --fields 6400,6600,6800 \
+  --pool 15 15 --stages 0 32 --native 31 31 --layers 15 15 \
+  --cache 1 1 --sky 1 1 --recovery 0 0 --require-post-reuse
+```
+
+Check the logged layout after subtracting reservations. With no texture
+pack, motion blur off and ground detail on, expect 20 available slots on
+the control and 23 on Y. A positive reuse count confirms that the borrowed
+pages were exercised. An inactive comparison needs a different scene or
+field window. Do not waive a missing counter or an image difference.
+Repeat for ID 6 and Pages with new directories. For late pressure, visual
+checks and timing follow the [manual flight plan](../../../docs/HANDOFF.md#next-flight-tests).
+
 ## Comparing renderer settings with one build
 
 Pass the same new scripted ELF twice. This works independently of the

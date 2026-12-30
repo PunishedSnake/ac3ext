@@ -1,18 +1,95 @@
 # Handoff: taking over AC3ext development
 
-For the next renderer work, see the [S–Z roadmap](RENDERER_ROADMAP.md).
-Pages remains the default. See the [December 30 measurements](RENDERER_ROADMAP.md#flight-measurements-after-719c67e)
-and [switch matrix](EMOTION_POOL.md#renderer-experiments). The log covers
-one Emotion Pool run. No paired d2515b6 timing trace is available.
+## Current state, 30 December 2026
 
-Compare the new logged build with `emotion_pool=15` and `renderer_stages=0`,
-then `7`, then `15`. Restart each time. Hold Hybrid, mipmaps, detail,
-480 lines, 2× smoothing and native mask 31 fixed. Include the late city
-turn, map edge, canyon river and a restart. Check that the level probe
-no longer loses late requests and that edge reuse does not change seams.
-Isolate X (16), Y (32 with bloom) and Z (64 with clouds) before combining.
-X is diagnostic. The [harness](../tools/tests/harness/RENDER_AB.md) checks
-the staging comparison. No setting promotes itself after a successful run.
+**Validate [63eb3bd](https://github.com/PunishedSnake/ac3ext/commit/63eb3bd1f8ee4e2ca8081e825f542653b527a0b9) in flight.**
+This is the runtime baseline on `codex/adaptive-pages`, [PR #12](https://github.com/PunishedSnake/ac3ext/pull/12).
+The AA through AJ update is documentation only. Keep the existing ELFs
+for these comparisons. Older entries below describe earlier revisions.
+
+Re-Sublimation runs the original simulation at 30 ticks per second with
+native PS2 rendering. The 60-picture option draws an interpolated view
+and a current view when timing allows. The target remains a sustained
+30 FPS at extended (4×) view distance on a retail PS2. Hardware timing
+and picture quality for this build are still open.
+
+| Revision | What the next developer can rely on |
+|---|---|
+| `d2515b6` | Historical staging and mip comparison. No matching flight log for a speed comparison with `719c67e`. |
+| `719c67e` | Emotion Pool ownership, S eviction trial and T/U observations. The December 30 log has one boot. Captures identify the build. The log has no SHA. |
+| `ccc6de5` | Preserves layer requests when a timed LOD scan stops. Adds independent T through Z trials and comparison checks. |
+| `63eb3bd` | Moves menu label pointers into EE read-only data so the scripted build links. Same renderer as `ccc6de5`. |
+
+[Build 52755553763](https://github.com/PunishedSnake/ac3ext/actions/runs/52755553763)
+passed the PS2 build job and four Windows/Linux self-test jobs. Host
+regressions, focused sanitizer checks, ELF checksums and load ranges passed.
+The 6,912-byte scratchpad section has 352 bytes free in regular builds and
+80 in scripted. Preserve the linker limit. No scripted picture comparison,
+manual PCSX2 flight or retail PS2 flight has been confirmed on `63eb3bd`.
+
+| Test file | Purpose |
+|---|---|
+| `ac3native-pcsx2-63eb3bd.elf` | Logged manual flights and counter attribution |
+| `ac3native-console-63eb3bd.elf` | Retail hardware, routine logs suppressed |
+| `ac3native-scripted-63eb3bd.elf` | Repeatable inputs and RAM, VRAM and target comparisons. Use the regular build for timing. |
+
+### Findings from the previous build
+
+Read the [flight measurements](RENDERER_ROADMAP.md#flight-measurements-after-719c67e)
+and [peak wait analysis](RENDERER_ROADMAP.md#evidence-for-the-first-trials).
+The EE heap had 6,340,472 bytes free at its lowest sample and no failed
+allocations. The old level probe paused 5,303 times by field 10200, biasing
+its forecast. Check late requests again using the new counters.
+
+In the city, 11,718 mip requests fell back to the base texture, including
+10,157 cached pressure refusals. The fallback rate was 17.50% outside the
+positive memo and 2.90% including its hits. The canyon had 46 pending
+requests only. S changed none of 114 choices and Hybrid recorded no
+compact uploads or hits in those windows. No speedup is established.
+Investigate display waits separately from texture pressure.
+
+The reported interference in Fragile Cargo is closed at the owner's
+request. O.S.L. use was possible. Leave mission and weapon behaviour
+unchanged. The earlier isolated black frame still needs a reproduction.
+
+## Next flight tests
+
+Use [the boot switches](EMOTION_POOL.md#renderer-experiments) in
+`AC3EXT.CFG`. Restart for each mask. Keep `emotion_pool=15`, `texcache=1`,
+`native_batch=31`, `layer_rules=15`, `render_batch=127`, `render_recovery=0`,
+`mipmaps=1`, `ground_detail=1`, `hires=1`, `edge_smoothing=1`, `frame_rate=1`,
+`smooth_sky=1` and `view_distance=1` fixed. Use the same camera, aircraft,
+route and input. Record the actual effects and packs with each log.
+
+| `renderer_stages` | Comparison | Evidence to collect |
+|---:|---|---|
+| 0 then 32 | Y alone. Set `bloom=1`, `light_shafts=1` and `motion_blur=0` on **both** sides, no pack. | Expect 21 → 24 total slots, 20 → 23 available with detail. Require positive post reuse on Y, zero busy conflicts and correct bloom, shafts and HUD. |
+| 0 then 7 | T/U/V together. Isolate with 1, 2 and 4 against 0. | Check near skips, first publication order, bounds hits/scans, late demand and distant shimmer. |
+| 7 then 15 | Add W. Compare 0 with 8 for W alone. | Look for edge hits and unchanged map seams, banks and water. |
+| 0 then 16 | X alone, diagnostic only. | Count candidates, budget stops and peak time. All geometry must still draw. |
+| 0 then 64 | Z alone with `clouds=1` on both sides. | Compare puff counts, qwords saved, replay activity, alpha and silhouettes. |
+
+Start with the [scripted Y comparison](../tools/tests/harness/RENDER_AB.md#stage-y-on-63eb3bd).
+Repeat manually through the late city turn (ID 8), then the canyon river
+in Ghosts of the Past (ID 6) in the same boot. Reverse the order, restart
+a mission, try a high-G reversal and repeat with Pages. Save logs, settings,
+field windows and paired captures. Compare the same pictures for waits
+and uploads. Check invalid handles, draw loss, late pairs and missed
+physical blanks before drawing conclusions about speed.
+
+`renderer_stages=0` disables T through Z rendering trials while leaving
+the selected pool and observations active. For full rollback also set
+`emotion_pool=0` and `texcache=0` (Pages, the default). Legacy `texcache=2`
+maps to Hybrid. The old Images implementation has been removed.
+
+### Work after validation
+
+[The roadmap](RENDERER_ROADMAP.md#proposed-stages-aa-through-aj) defines
+ten proposals. Start with AC (Emotion Trace) and AI (owner lifetimes),
+then evaluate AA (Emotion Clock) and AE (paired views). No new bits are
+assigned. T still lacks partial chains, U lacks camera prediction, V and W
+have first trials only, X never culls and Z still draws at full resolution.
+Follow the [renderer contract](RENDER_CONTRACT.md) before changing any path.
 
 ## Terrain mip residency, 30 December 2026
 

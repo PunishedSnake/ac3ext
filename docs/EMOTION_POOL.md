@@ -38,8 +38,9 @@ change or high pressure clears history. All views share the forecast.
 
 Set the separate boot mask `renderer_stages` in `AC3EXT.CFG` and restart.
 Its default is 0. Sum the desired rows. For example, with `emotion_pool=15`,
-compare `renderer_stages=0` with `7` for the first three trials, then `15`
-for edge reuse. Run X separately because it spends EE time measuring faces.
+compare `renderer_stages=0` with `32` first with bloom on. Return to `0`
+before testing `7` for T/U/V and `15` to add W. Run X separately because
+it spends EE time measuring faces. See [the flight plan](HANDOFF.md#next-flight-tests).
 
 | Bit | Stage | What to check in the logged build |
 |---:|---|---|
@@ -103,3 +104,27 @@ cliff-heavy map, a city, the menu and a map with no layers. Include a mission
 restart, replacement packs, smoothing and a rapid turn. Check that deferred
 owners drain, the low-water mark stabilizes and reference captures agree.
 Reject a change that trades a higher average for missed display intervals.
+
+## Proposed memory borrowing
+
+[Stage AI](RENDERER_ROADMAP.md#ai-memory-borrowing) would let inactive
+owners return EE capacity for use by other subsystems. These are proposed
+lifetime classes, separate from today's Work, Mip, Land and Shelf tags.
+
+| Lifetime | Example | Release condition |
+|---|---|---|
+| Permanent | Simulation state and required engine storage | Excluded from lending |
+| Resident | Map geometry, published mip levels, active movie workspace | Owner has ended the mode and the last reader has retired |
+| Disposable | Regenerable derived data or AB's clean evicted tiles | Owner can rebuild it, invalidates lookups and releases the final pin |
+
+Begin with a lifetime trace. Include the old and new modes while a transition
+is in progress. Count only storage actually returned to the heap. A dormant
+static array contributes nothing until its owner is migrated. Keep the
+existing reserve, pressure thresholds and refusal paths. A failed loan must
+leave mandatory owners usable. Do not retain borrowed pointers in a job,
+DMA chain or replay after their ticket expires.
+
+[AA, Emotion Clock](RENDERER_ROADMAP.md#aa-cooperative-ee-scheduler) would
+schedule work against those leases. [AC, Emotion Trace](RENDERER_ROADMAP.md#ac-offline-cache-simulator)
+would record ownership changes for offline analysis. Neither is implemented
+or selected by the current boot masks.

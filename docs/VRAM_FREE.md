@@ -46,17 +46,37 @@ Code: `runtime/src/gs/gs_vram.c` (the store), `runtime/include/gpu_internal.h`
 
 ## GS memory
 
-The image takes the top 88 pages in every map; the texture cache uses
-32 KB slots (one 4-bit page each) so the small maps still hold a frame's
-pages: 41 slots at 480 lines, 21 with EDGE SMOOTHING (its third buffer), 33 at 1080i (11 at 720p, since dropped). A VU1 batch whose
-pages do not fit replaces one in use (logged) instead of stopping.
+The canonical image uses GS pages 424 through 511. Each texture slot
+occupies 32 KiB. These totals precede reservations.
 
-### The image cache (TEXTURE CACHE: IMAGES, the default)
+| Mode | Slots | Condition |
+|---|---:|---|
+| 480 lines | 41 | Single sample |
+| 480 lines, smoothed | 21 | Full 512×128 staging |
+| 480 lines, smoothed | 24 | Compact 256×64 staging |
+| 1080i | 33 | No smoothing buffer |
+
+Compact staging requires the current mip layout, mipmaps and mip lanes.
+With bloom or shafts enabled, it also requires [Y](RENDERER_ROADMAP.md#y-gs-memory-lifetimes)
+to reuse accumulation pages after resolve. Subtract one slot for ground
+detail, two for motion blur and any texture pack reservation. See
+[the contract](RENDER_CONTRACT.md#native-batch) for ownership and replay.
+Mandatory base pages retain their logged fallback when a batch cannot fit.
+
+**Current cache modes.** Pages is the default. [Hybrid](RENDER_CONTRACT.md#adaptive-pages)
+can retain eligible indexed quadrants. Both use the same GS space.
+[Stage AB](RENDERER_ROADMAP.md#ab-elastic-tile-cache) would retain clean
+evictions from the EE tile cache separately. It is still a proposal.
+
+### Historical Images experiment
+
+The following measurements and implementation notes describe the retired
+Images path and 720p mode. They predate Hybrid.
 
 At 720p 11 slots were not enough for a flight's pages: Mission 1 reloaded
 about a page a field (587 page loads, 19 MB in 600 fields). The game loads
 most model and effect textures as whole-page atlases, and a frame samples
-only parts of them. `runtime/src/gs/gs_imgcache.c` draws a polygon or
+only parts of them. The old `runtime/src/gs/gs_imgcache.c` drew a polygon or
 sprite from just its part of the page:
 
 - the part: the smaller of the aligned 64/128/256-texel block of the page
@@ -82,8 +102,7 @@ either setting); within one state IMAGES and PAGES differ by 0.08%.
 ## Left
 
 - 15-bit pages could be sampled in place from the image (TEX0 at its page,
-  TBW 11) instead of taking four slots (the image cache now keeps their used
-  parts only, which covers most of it).
+  TBW 11) instead of taking four slots.
 - The framebuffer area could keep a GS holding copy across scale changes,
   so a static screen survives one.
 - The far mesh's texel colours (`display_texel`) read through the tile

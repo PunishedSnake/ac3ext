@@ -6,6 +6,10 @@ in [ENGINE.md](ENGINE.md). Size: small, middle, large. Rewritten on 26 December 
 plan it replaced, for getting rid of the PlayStation's machinery, is done and in the
 history of this file.
 
+The [renderer roadmap](RENDERER_ROADMAP.md) tracks opt-in trials S through Z
+and [proposals AA through AJ](RENDERER_ROADMAP.md#proposed-stages-aa-through-aj).
+See the [current handoff](HANDOFF.md#next-flight-tests) for the next tests.
+
 ## Before 1.0
 
 | | What | Why | Size |
@@ -14,7 +18,7 @@ history of this file.
 | 2 | **The five routes from beginning to end** with ENEMIES: AGGRESSIVE and orders for the wingmen | The missions' clocks and events were compared in twelve missions, not played through | middle |
 | 3 | A word to the player when a sector of the disc cannot be read, and a way out | Today it is asked for again for ever (AUDIT.md, 12) | small |
 | 4 | The build with its warnings on, 193 unused functions and three old switches out | Nothing dangerous is among the warnings now; one day there will be (AUDIT.md, 9 and 11) | small |
-| 5 | Room in the scratchpad for small data | 384 of 6,912 bytes are left, and the link stops without them (AUDIT.md, 13) | small |
+| 5 | Room in the scratchpad for small data | At `63eb3bd` the 6,912-byte region has 352 bytes free in regular builds and 80 in scripted. Keep the linker guard | small |
 
 ## The picture
 

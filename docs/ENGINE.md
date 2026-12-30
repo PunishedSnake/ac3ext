@@ -159,11 +159,16 @@ cache of what the game reads back. In front of it lies a texture cache of up to
 41 slots of 32 KB, which holds the parts of pages that are in use, in the GS's
 native 4- and 8-bit formats.
 
+Pages is the default. [Hybrid](RENDER_CONTRACT.md#adaptive-pages) can
+admit stable 128×128 indexed quadrants under pressure. Both modes use
+the same terrain mip lanes.
+
 - **Fog.** The original made haze by copying another set of palettes for each
   of 16 depth bands, 40 copies a picture. The port only notes which set is meant
   (`gs_fogpal.c`).
-- **Mip levels** of paletted ground textures are made at load, one set for all
-  the palettes that share a page (`gs_mip_cells.c`).
+- **Mip levels** of paletted ground textures use shared layers. Pairs on
+  a page can share a layer when their cell footprints do not overlap and
+  the palette limits allow it (`gs_mip_cells.c`).
 - **Replacement textures** and maps with pages of their own go through the same
   slots.
 
@@ -179,8 +184,9 @@ native 4- and 8-bit formats.
 | 320 to 423 | texture slots | staging area, palettes, texture slots |
 | 424 to 511 | the texture memory's image, 704 x 512 | the same |
 
-That makes 41 slots of 32 KB, or 21 with EDGE SMOOTHING. 1080i has buffers 576
-lines high and 33 slots.
+At 480 lines, single sampling leaves 41 slots of 32 KiB. EDGE SMOOTHING
+leaves 21 or 24 depending on staging. 1080i has 576-line buffers and
+33 slots. See [layout and reservations](VRAM_FREE.md#gs-memory).
 
 ### 7. What the GS alone does
 
@@ -203,6 +209,11 @@ the picture between is left out, and after four such steps the game stays at 30
 for two seconds or more (`display_room_between`, gs_display.c).
 
 ## Under the game: memory
+
+[Emotion Pool](EMOTION_POOL.md) optionally manages EE regions and deferred
+release on the main thread. The scheduler, offline simulator and memory
+borrowing described in the [renderer roadmap](RENDERER_ROADMAP.md#proposed-stages-aa-through-aj)
+are proposals.
 
 The game's 2 MB of data keep their PS1 addresses, because its data files,
 saves and tables are full of pointers. Three entries of the EE's TLB map them

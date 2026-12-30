@@ -186,6 +186,10 @@ row, left/right or Circle to change it, Cross to go back. Changes take effect at
 `AC3EXT.CFG` in the game folder when the page closes; the file can still be
 edited by hand.
 
+Two hidden experimental masks, `emotion_pool` and `renderer_stages`, are
+read at boot. Both default to zero. See [the switch tables](EMOTION_POOL.md#boot-settings)
+and restart after editing them.
+
 GRAPHICS, the first row of the first tab, is the choice most players need:
 **ENHANCED** (the default) or **ORIGINAL**, the picture of 1999. It sets every
 row of DETAILS; whoever changes one of them has CUSTOM. The values are in one
@@ -204,7 +208,7 @@ FRAME RATE are no part of the presets.
 | GRAPHICS | VIDEO OUTPUT | `video_output` | 480I, 480P, 1080I (component / D-terminal). The old key `output` is still read; its 720P becomes 480P. |
 | GRAPHICS | SCANLINES | `scanlines` | OFF, ON (every other line of the 480-line picture darkened, HUD included) |
 | DETAILS | RESOLUTION | `hires` | 480 LINES (2x), 240 LINES |
-| DETAILS | EDGE SMOOTHING | `edge_smoothing` | 2X, 4X, OFF (480 lines, in a flight: the 3D world is drawn two or four times, a part of a pixel apart, and averaged; the HUD once, over it. The EE makes the world once, VU1 and the GS do the rest: runtime/src/gs/gs_samples.c. The texture cache has 21 slots then. After four pictures that were late with it the passes stay away for a second or more; FRAME RATE 60 gives way after it) |
+| DETAILS | EDGE SMOOTHING | `edge_smoothing` | 2X, 4X, OFF. In 480-line flight the EE prepares the world once. VU1 and the GS draw it at subpixel offsets and average the passes before the HUD. The [GS layout](VRAM_FREE.md#gs-memory) provides 21 or 24 slots before reservations. After four late pictures smoothing pauses for at least a second. FRAME RATE 60 gives way next. |
 | DETAILS | VIEW DISTANCE | `view_distance` | EXTENDED (1: the far land baked per map out to 4 times the game's cut, the fog bands moved out to end at its horizon), NORMAL (0: the original's). There were 8X and 16X until December 2026: more far land than shows, and no steady 60; a file that has them (2, 3) means EXTENDED |
 | DETAILS | FAR DETAIL | `far_detail` | ON (with VIEW DISTANCE: the game's own tiles past the cut, out to 1.75 times it, drawn by VU1 mipmapped and in GS fog, before the far mesh takes over), OFF (the far mesh alone past the cut) |
 | DETAILS | TERRAIN EDGE | `terrain_fade` | FADE, POP IN |
@@ -220,7 +224,7 @@ FRAME RATE are no part of the presets.
 | DETAILS | BLOOM | `bloom` | OFF, SOFT, STRONG (the brightest parts glow; GS-only, before the HUD) |
 | DETAILS | LIGHT SHAFTS | `light_shafts` | OFF, ON (rays from the sun past aircraft, clouds and ridges in front of it: a radial blur toward the sun's point, GS-only, before the HUD, 2x screens only) |
 | DETAILS | MOTION BLUR | `motion_blur` | OFF, LOW, HIGH (a quarter-size history of the world, without the HUD, laid over it) |
-| DETAILS | TEXTURE CACHE | `texcache` | PAGES (0, default, whole pages), IMAGES (1, sampled regions). See [VRAM storage](VRAM_FREE.md). |
+| DETAILS | TEXTURE CACHE | `texcache` | PAGES (0, default, whole pages), HYBRID (1, selective 128×128 regions). Legacy 2 maps to 1. See [Adaptive Pages](RENDER_CONTRACT.md#adaptive-pages). |
 | SOUND | SOUNDTRACK | `soundtrack` | REMASTERED (the 2024 soundtrack, if the builder was given it), ORIGINAL (the disc's; from the next track on) |
 | SOUND | MENU MUSIC | `menu_music` | SKY MIX (Linkage (Sky mix), if the soundtrack has it), ORIGINAL |
 | CONTROL | HIGH-G TURN | `high_g` | TYPE A (accelerate and brake together, and pull), TYPE B (brake and pull), OFF: see Flight controls below |
@@ -379,8 +383,7 @@ switches: they are development tools, not settings.
   gs_display.c: the target lies one page further right in its buffer, and 424
   of its pixels are shown for the 320 of the game's), because PCSX2 stretches
   whatever a narrower display rectangle shows.
-- **Z buffer**: a 640x512 Z16 buffer (GS pages 160..239; the texture cache
-  is 31 slots). In the 3D world, primitives with depths of their own are
+- **Z buffer**: a 640x512 Z16 buffer (GS pages 160..239 at 480 lines). In the 3D world, primitives with depths of their own are
   drawn with a GEQUAL test and, unless semi-transparent, write it; those
   without are tested at their entry's depth; the sky, the HUD and 2D keep
   the draw list's order alone. It is cleared once a world picture.

@@ -1,7 +1,8 @@
 # The renderer contract
 
-The [S–Z roadmap](RENDERER_ROADMAP.md) describes proposed experiments,
-their reference paths and validation criteria. The rules below still apply.
+The [renderer roadmap](RENDERER_ROADMAP.md) covers the S through Z trials
+and [proposed AA through AJ work](RENDERER_ROADMAP.md#proposed-stages-aa-through-aj).
+Only the [current settings](#testing) select running code.
 
 How the renderer works is in [ENGINE.md](ENGINE.md); these are the rules for changing it.
 
@@ -50,6 +51,27 @@ unchanged subsequent RGBAQ writes in its A+D list. Zero vertex alpha at
 all four corners can skip the primitive only with modulated texture alpha
 and the existing alpha test rejecting zero with KEEP. Preserve setup, Z
 testing, clamping, ordering, replay, and full target resolution.
+
+## Constraints for proposed experiments
+
+Apply these checks when implementing AA through AJ. Existing ownership,
+timing and ordering rules remain in force.
+
+* **AA, AI.** Keep scheduling and release on the main thread. A queued
+  flip, DMA completion and final GS use are distinct events. Give jobs
+  generation-checked inputs and a bounded cancellation path. No speculative
+  allocation can displace a required live owner or change a game tick.
+* **AB, AH.** Retain authoritative page, palette and layout versions.
+  A secondary tile must be clean. Shared indices require exact equality
+  over the sampled footprint and independent CLUT binding.
+* **AC, AD, AJ.** Record losses in diagnostic traces. Predictions and
+  profiles supply hints only. Validate all IDs, preserve ordering barriers
+  and run the reference path when data is missing or incompatible.
+* **AE, AF.** Preserve both camera poses and their exact per-view tests.
+  Compare candidate lists before suppressing work. Visibility history or
+  an unverified horizon cannot authorize a dropped draw.
+* **AG.** Prove state equivalence at each consuming draw in every pass.
+  Keep replay references pinned and retain the existing recovery path.
 
 ## Rules for every change
 
@@ -527,8 +549,8 @@ rectangle searches and polygon memo are gone.
 ## Testing
 
 The following independent masks live in `AC3EXT.CFG`. The numbers below are decimal.
-The [settings table](../game/logic/settings.c#L93) defines the limits and
-[platform settings](../game/platform/ps2/settings_store.c#L97) applies the masks.
+The [settings table](../game/logic/settings.c#L104) defines the limits and
+[platform settings](../game/platform/ps2/settings_store.c#L91) applies the masks.
 
 | Key | Default | Accepted values | Active controls |
 | --- | ---: | --- | --- |

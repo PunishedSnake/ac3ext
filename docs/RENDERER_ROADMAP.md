@@ -1,12 +1,13 @@
-# Renderer roadmap, stages S through Z
+# Renderer roadmap, stages S through AJ
 
-**Status, 30 December 2026.** S through Z have opt-in first experiments.
-X only measures visibility. Z retains full resolution. The starting
-point is [d2515b6](https://github.com/PunishedSnake/ac3ext/commit/d2515b645709967c2c462f911c5038a731b67a8d)
+**30 December 2026.** The current test build is [63eb3bd](https://github.com/PunishedSnake/ac3ext/commit/63eb3bd1f8ee4e2ca8081e825f542653b527a0b9)
 on [PR #12](https://github.com/PunishedSnake/ac3ext/pull/12).
-See [Emotion Pool](EMOTION_POOL.md) for experimental switches. Release defaults are unchanged.
-[RENDER_CONTRACT.md](RENDER_CONTRACT.md) governs implementation.
-[HANDOFF.md](HANDOFF.md) records the current builds and outstanding tests.
+S through Z have opt-in first experiments. X measures visibility and Z
+retains full resolution. Flight validation of this build is pending.
+[AA through AJ](#proposed-stages-aa-through-aj) are proposals only.
+
+Start with the [handoff](HANDOFF.md#next-flight-tests), [available switches](EMOTION_POOL.md#boot-settings)
+and [renderer contract](RENDER_CONTRACT.md). Defaults are unchanged.
 
 The goal is sustained **30 FPS at 4× view distance on a retail PS2**,
 including low city passes and canyon turns. Preserve the simulation clock,
@@ -318,17 +319,242 @@ Use full resolution for unsupported cases and small effects where the
 extra pass costs more than it saves. This is pass-level sampling on GS.
 It requires no per-fragment shading-rate hardware.
 
+## Proposed stages AA through AJ
+
+These are design proposals. There are no AA through AJ configuration bits,
+trace files or mission profiles in `63eb3bd`. The letters identify work,
+not a sequence of releases. Difficulty estimates describe implementation
+effort. Priorities reflect what we need to learn first.
+
+| Stage | Priority | Difficulty | First decision |
+|---|---|---|---|
+| [AA. Cooperative EE scheduler](#aa-cooperative-ee-scheduler) | P0 | High | How much independent work fits before a blocked submission can resume? |
+| [AB. Elastic tile cache](#ab-elastic-tile-cache) | P1 | Medium | Which evicted EE tiles would avoid a later GS readback? |
+| [AC. Offline cache simulator](#ac-offline-cache-simulator) | P0 | Medium | Which refusals could another legal placement have avoided? |
+| [AD. Material packing](#ad-material-packing) | P1 | Medium | Do materials visible together cost less in the same VU table? |
+| [AE. Paired views](#ae-paired-views) | P0 | High | How much terrain preparation can both pictures of a tick share? |
+| [AF. Horizon occlusion](#af-horizon-occlusion) | P1 | Medium | Can a terrain horizon reduce the work of X without false rejections? |
+| [AG. DMA replay compression](#ag-dma-replay-compression) | P2 | High | Which uploads can safely run once per world? |
+| [AH. Palette-equivalent mipmaps](#ah-palette-equivalent-mipmaps) | P2 | Medium | Do identical index results free usable GS space? |
+| [AI. Memory borrowing](#ai-memory-borrowing) | P0 | High | Which EE owners have demonstrably disjoint lifetimes? |
+| [AJ. Mission profiles](#aj-mission-profiles) | P1 | Medium | Do offline hints help on routes excluded from training? |
+
+Begin with the [63eb3bd comparison](HANDOFF.md#next-flight-tests). Collect
+AC traces and an AI lifetime inventory before changing policy. Measure AA
+wait sites and AE overlap independently. Try AB where tile reads recur,
+AD where table traffic dominates, and AF on continuous land. Use AC to
+evaluate AH alongside T. Leave AG until replay dependencies are recorded.
+AJ needs representative traces and separate validation routes.
+
+**Resource management.** [Emotion Pool](EMOTION_POOL.md) already manages
+EE storage. The proposed **Emotion Clock** (AA) budgets execution time.
+**Emotion Trace** (AC) would record events for host analysis, including
+the inputs to AD and AJ. Each must work with the others disabled. None
+owns the simulation clock, GS address space or display timing.
+
+### Evidence for the first trials
+
+The busy city in the [December 30 run](#flight-measurements-after-719c67e)
+used 21 GS slots with one reserved, leaving 20 available. Its nine shared
+chains need three full slots. The last two flight windows lost 18 and 9
+individual mip levels to base-page eviction. They recorded 32 and 18
+image tile reads respectively. Those are different counters. More EE
+tile storage cannot by itself create free GS lanes.
+
+The following rows come from each window's **peak submission picture**.
+Times are in microseconds. The VIF wait includes the time counted in
+the last column.
+
+| Ending field | Picture in window | Submit | VIF wait | Wait entered with flip pending |
+|---:|---:|---:|---:|---:|
+| 5400 | 283 | 18,754 | 12,661 | 12,646 |
+| 6000 | 140 | 20,734 | 13,551 | 13,536 |
+| 9600 | 154 | 20,591 | 13,119 | 12,961 |
+
+[The wait counter](../runtime/src/gs/gs_core.c) samples the flip flag on
+entry and charges the entire wait if set. It cannot establish when the
+flip cleared or how much scheduling time was available. All three rows
+show zero ring time and zero mip pressure on the peak picture. Measure
+presentation stalls separately from the missing levels elsewhere in the
+same window. Recheck both on hardware.
+
+### AA. Cooperative EE scheduler
+
+Instrument wait entry, flip release, DMA completion and actual resume.
+First run a dry schedule against a trace. Use bounded main-thread jobs
+with a deadline, cost estimate, data dependencies, scratch requirement
+and cancellation generation. Candidates include mip construction, terrain
+preparation, visibility, texture conversion, decompression, cache upkeep,
+disc prefetch preparation and optional visual work.
+
+Start with a single interruptible unit of CPU-only mip preparation at a
+safe boundary. Reserve time to resume, recheck readiness between units and
+charge the worst overrun. Never start a nested GS submission, block on I/O,
+run jobs in an interrupt or touch in-flight data. Keep mandatory work first.
+Cancel stale jobs and release their storage on mode or map changes. Publish
+only complete results at deterministic boundaries. Compare completion
+latency, useful work, wasted work, p99 submission, missed blanks and audio
+service gaps against the original loop. Disable on deadline regressions.
+
+### AB. Elastic tile cache
+
+[The EE tile cache](../runtime/src/gs/gs_vram.c) holds 32 tiles of 8 KiB.
+First record identities and versions of evicted texture tiles and count
+later reads that would hit. Simulate 16, 32, 64 and 88 extra tiles
+(128, 256, 512 and 704 KiB of payload). The last size covers the entire
+704×512 CT16 texture area. Use it as a comparison ceiling.
+
+If the trace warrants it, let AI lend memory for clean victims. Check the
+primary EE cache first, then validate the secondary entry before a GS
+readback. Invalidate on writes, copies, target overlap and layout changes.
+Never move a pinned framebuffer tile or let a stale copy override the GS.
+Test load, hangar, packs, menus and flight separately. Compare readback
+stalls saved against copy cost, peak bytes and trims. Fall back to the
+existing tile fetch whenever a lease or version check fails.
+
+### AC. Offline cache simulator
+
+Capture ordered requests **before** memo shortcuts. Record picture, view,
+pass, page and palette generations, layer, requested levels, format, span,
+alignment, pins, releases, invalidations, reservations, layout changes and
+the real decision. Include transfers, stall attribution and the distinction
+between a first refusal and a repeated one. A bounded diagnostic buffer
+must count dropped events. Discard incomplete segments or restart at a
+complete cache snapshot. Aggregate heartbeat logs cannot reconstruct order.
+
+First reproduce the recorded decisions and totals exactly. On the host,
+replay Pages, Hybrid, S, a frequency policy, farthest-next-use and unlimited
+capacity. Keep source changes, compulsory base pages, replay lifetimes and
+the eight-frame protection rule explicit. Separate compulsory, invalidated,
+capacity, alignment, pin and policy misses. Report bytes, lane occupancy,
+readbacks, fallback pictures and time as well as hit rates.
+
+Farthest-next-use gives an optimum in the equal-size, uniform-cost model.
+With mixed sizes, overlapping spans and pinning it is a comparator. Check
+small traces by enumerating legal placements. If every legal placement
+fails, investigate T, Y or AH. If legal alternatives often succeed, test S
+or AD. Keep future knowledge entirely on the host.
+
+### AD. Material packing
+
+[Map preparation](../game/logic/ports/exe_a/far_terrain.c) already packs
+models by material overlap. The city recorded 405 models and 167 material
+entries across 21 eight-entry tables. At field 9600 the window sent
+787,833 material qwords. Count repeated uploads and switches before trying
+to reduce the table count.
+
+Use AC traces to weight pairs of materials visible together, including fog
+variants and transitions between batches. Compare alternative table and
+slot assignments offline, preserving the eight-entry limit, material IDs
+after remapping, fade order and local or blended runs. Score VIF qwords,
+table changes, page churn and draw calls on unseen routes. Rebuild with
+the existing planner for edited or unknown maps, invalid plans or overflow.
+
+### AE. Paired views
+
+In [60-picture mode](../game/logic/smooth.c), a normal simulation tick
+can supply both the interpolated and current poses. Count the intersection
+of their independently selected terrain candidates first. Then test one
+conservative traversal of the union, with a two-bit mask per candidate.
+`00` means neither view, `01` interpolated only, `10` current only and
+`11` both. Keep each view's exact clipping, LOD, ordering, transforms, depth
+and drawing. Share immutable lookup work and demand hints only.
+
+Do not advance the game or read future mutations to obtain a second pose.
+Use independent preparation for cuts, jumps, rapid reversals, split views,
+replay seeks, missing interpolation or excessive union growth. Compare
+per-view lists and final targets with two complete traversals. Measure
+extra candidates, peak temporary bytes and total time per **pair**,
+including the high-G case that defeated a wide fixed visibility margin.
+
+### AF. Horizon occlusion
+
+Try a conservative screen-column horizon ahead of X on connected opaque
+terrain. A 16-bit height per column costs 320, 640 or 1,280 bytes at
+160, 320 or 640 columns. Budget validity, coverage and depth separately.
+Process near to far for the test only. Require continuous coverage to the
+bottom of each affected column and a proven nearer occluder throughout.
+Expand tested bounds for camera roll, rounding and all smoothing offsets.
+
+Log hypothetical rejections without skipping draws. Bypass holes, water,
+bridges, overhangs, buildings, uncertain near-plane intersections and
+invalid columns. Test inverted flight, canyon walls, low passes, open sea
+and high altitude. Compare with X alone and an unculled reference.
+Require zero false rejections and a net saving before proposing draw removal.
+
+### AG. DMA replay compression
+
+Trace the state required at every read in [world replay](../runtime/src/gs/gs_samples.c).
+Count repeated immutable texture uploads, unchanged palettes and VU
+constants whose original data survives every intervening writer. Prototype
+a second chain that omits only proven redundant operations. Keep geometry,
+offsets, clears, mutable transfers, ordering and required synchronization
+per pass. Preserve REF ownership and offset patch locations through the
+last consumer. Never edit a submitted chain.
+
+Use full replay on uncertainty, chain overflow or dependency changes.
+Retain existing single-pass recovery when replay itself is unsafe. Compare
+per-pass state, targets, final output, qwords, EE construction cost and
+spoiled replays at both 2× and 4×. Reject savings that introduce stalls.
+
+### AH. Palette-equivalent mipmaps
+
+[Layer packing](../runtime/src/gs/gs_mip_cells.c) separates overlapping
+8×8 cells assigned to different palettes. Compare the generated index
+bytes of every overlapping cell at every retained level, including filter
+neighbours. Use hashes to find candidates and exact byte comparison to
+authorize sharing. Keep each draw's own CLUT. Revalidate on page, palette,
+layout or level changes and split before publishing divergent results.
+
+Nine full chains and eight both occupy three slots. Six fit in two. Report
+actual freed slots, aligned spans and upload work, including any interaction
+with T's proposed partial chains. Test palette animation, fog, edits and
+rapid dives. Revert to independent layers on uncertainty or no useful gain.
+
+### AI. Memory borrowing
+
+Inventory the peak live ranges of hangar, editor, terrain, mip work,
+movie buffers and caches across transitions. Classify each owner using
+[the proposed lifetime rules](EMOTION_POOL.md#proposed-memory-borrowing).
+Measure simultaneous peaks and fragmentation before moving any static array.
+Trial one disposable owner with explicit release and a zero-budget path.
+A free heap sample gives no guarantee that a contiguous lease will succeed.
+
+Stress menu → hangar → flight → replay → movie → menu, interrupted loads,
+restarts, split views and low-memory failures. Compare peak and minimum
+free bytes, largest successful request, failed groups, pending pins,
+reclamation cost and reload stalls. Require bounded growth and no lost
+readers. Restore the original owner independently of other trials.
+
+### AJ. Mission profiles
+
+Use AC traces from several routes to build optional host-generated hints
+for visible material groups, texture protection, repeated models, density,
+expensive view directions and preparation budgets. A 64×64 grid with
+eight bytes per region costs 32 KiB before headers and any shared tables.
+Version against renderer, map content and format. Validate sizes, bounds
+and compatibility before allocating or applying anything.
+
+Start with priorities only. Live requests override predictions. Profiles
+cannot suppress draws, alter gameplay, change simulation timing or force
+evictions. Use ordinary runtime decisions when absent, incompatible, corrupt
+or under memory pressure. Test unseen routes, reverse directions, new camera
+modes and custom maps. Count cold-start gains, unused work, displaced
+requests, added load time and worst-frame changes.
+
 ## Validation and rollback
 
-1. **Establish the baseline.** Retain the d2515b6 ELFs, configuration,
+1. **Establish the baseline.** Keep d2515b6 for historical comparisons. For current
+   tests use 63eb3bd on both sides. Save the ELFs, configuration,
    mission ID, input trace, camera and field range. Run the same route
-   cold and warm. Start with Ghosts of the Past (ID 6), then the busy city
-   (ID 8) without restarting. Include late flight and the first window
+   cold and warm. Match the December 30 order, city (ID 8) then Ghosts of
+   the Past (ID 6). Repeat in reverse order without a restart between
+   missions. Include late flight and the first window
    after the mission switch. Record display mode, packs and post effects.
 2. **Isolate one change.** Give each stage a selectable reference path and
    counters for attempts, successes, misses by cause, overflows and fallbacks.
    Choose settings and bits at implementation time. Check the current
-   [mask table](RENDER_CONTRACT.md#native-batch) first. Preserve existing
+   [mask table](RENDER_CONTRACT.md#testing) first. Preserve existing
    config meanings. Disable each stage independently and verify rollback.
 3. **Check correctness.** Run host regressions including allocation failure,
    stale generations, pinning and interrupted builds. Compare scripted RAM,
@@ -344,7 +570,7 @@ It requires no per-fragment shading-rate hardware.
    from the same picture. Report memo-excluded and memo-inclusive mip
    ratios separately as `missing / asks` and `missing / (asks + memo_hits)`
    when denominators are nonzero. Record complete, partial and base-only
-   demand separately once T exists.
+   demand separately when partial chains are available.
 5. **Decide.** Compare retail hardware with PCSX2 captures. Include Bug Hunt,
    fire, dive, cockpit, water, menus, replay and mission transitions.
    Document regressions, affected modes and the off switch in the handoff.
@@ -365,7 +591,7 @@ python3 tools/tests/harness/render_ab.py "$ELF" "$ELF" ab-city-hybrid \
 ```
 
 This compares the older layout, memo indexing and conversion policy with
-the current ones in the same binary. It does not activate S through Z.
+their replacements in d2515b6. It does not activate S through Z.
 Repeat with ID 6 and with `--cache 0 0` for Pages. Confirm 512×128/21
 versus 256×64/24 and nonzero memo checks with zero bad addresses.
 The opening script cannot measure prolonged city pressure.
@@ -384,3 +610,6 @@ trial parameters above are project proposals.
 | X | [Guerrilla, Practical Occlusion Culling on PS3](https://www.guerrilla-games.com/read/practical-occlusion-culling-on-ps3) for software visibility tests |
 | Y | [Unreal Render Dependency Graph](https://dev.epicgames.com/documentation/unreal-engine/render-dependency-graph-in-unreal-engine) for transient resource lifetimes |
 | Z | [GPU Gems 3, High-Speed, Off-Screen Particles](https://developer.nvidia.com/gpugems/gpugems3/part-iv-image-effects/chapter-23-high-speed-screen-particles) for reduced-resolution effects |
+| AB | [Jouppi, Improving Direct-Mapped Cache Performance (1990)](https://eecs.umich.edu/eecs/courses/eecs470/papers/VictimCache_Jouppi.pdf) for retaining evicted entries |
+| AC | [Caching with Delayed Hits (2020)](https://www.pdl.cmu.edu/ftp/Storage/sigcomm2020-natre.pdf) for the limits of hit-rate comparisons and the classical Bélády model |
+| AF | [Horizon Occlusion Culling for Real-time Rendering of Hierarchical Terrains](https://scholarsarchive.byu.edu/facpub/1070/) for terrain visibility |
