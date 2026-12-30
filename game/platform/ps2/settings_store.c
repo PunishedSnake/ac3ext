@@ -92,8 +92,10 @@ void platform_settings_apply(void)
     if (!booted) {
         ep_mode = (unsigned)g_setting[SET_EMOTION_POOL];
         ep_stats.stages = (unsigned)g_setting[SET_RENDERER_STAGES];
+        ep_stats.policy = (unsigned)g_setting[SET_RENDERER_POLICY];
         booted = 1;
     }
+    rt_log("settings: renderer_policy %u\n", ep_stats.policy);
     rt_log("settings: renderer_stages %u\n", ep_stats.stages);
     rt_log("settings: bloom %d shafts %d motion %d\n", g_setting[SET_BLOOM], g_setting[SET_LIGHT_SHAFTS], g_setting[SET_MOTION_BLUR]);
     rt_log("settings: emotion_pool %u\n", ep_mode);

@@ -77,6 +77,7 @@ enum SettingId {
     SET_LAYER_RULES,     /* diagnostic comparisons, docs/RENDER_CONTRACT.md */
     SET_EMOTION_POOL,    /* boot-only allocator and renderer experiments */
     SET_RENDERER_STAGES, /* independent boot mask for T through Z and AA/AE/AF/AI/AC/AB probes */
+    SET_RENDERER_POLICY, /* boot-time refinements with independent rollback */
     SETTING_COUNT
 };
 

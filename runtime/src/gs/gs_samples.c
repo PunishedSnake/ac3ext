@@ -179,12 +179,33 @@ void gsb_world_begin(void)
  * What follows is drawn on it. */
 void gsb_world_again(void)
 {
+#ifdef AC3_EMOTION_POOL_H
+    const int audit=(ep_stats.policy & EP_REPLAY) && (ep_stats.stages & EP_CLOUD);
+    if (audit && s_world.state<0) ++ep_stats.replay_skips;
+#endif
     if (s_world.state <= 0) { s_world.state = 0; return; }
     gsb_flush();
     const int t = s_hr_draw >= 0 ? s_hr_draw : s_hr_cur, n = s_world.samples;
-    if (s_world.state != 1 || t < 0 || !s_world.offsets) { s_world.state = 0; return; }
+    if (s_world.state != 1 || t < 0 || !s_world.offsets) {
+#ifdef AC3_EMOTION_POOL_H
+        if (audit) ++ep_stats.replay_skips;
+#endif
+        s_world.state = 0;
+        return;
+    }
     s_world.state = 0;
     sides_make(t, n);
+#ifdef AC3_EMOTION_POOL_H
+    /* Count repeated packet storage only. REF payloads remain live and
+     * the per-pass setup packets are deliberately excluded. */
+    if (audit) {
+        ++ep_stats.replay_worlds;
+        ep_stats.replay_packets+=s_world.packets*(n-1);
+        ep_stats.replay_ref+=s_world.arenas!=0;
+        for (int k=0; k<s_world.packets; ++k)
+            ep_stats.replay_qw+=(unsigned)s_world.qwords[k]*(n-1);
+    }
+#endif
     for (int p = 0; p < n; ++p) {
         if (p) for (int k = 0; k < s_world.packets; ++k)
             queue_packet(s_pkt_memory[s_world.buffer[k]], s_world.qwords[k], k ? 0 : p);

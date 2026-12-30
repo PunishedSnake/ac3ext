@@ -65,7 +65,7 @@ static uint16_t s_mp_page[64 * 256] __attribute__((aligned(16)));
  * are disjoint, aligned and in the same order as the resident EE copy. */
 static uint8_t s_mp_lv[MPL_BYTES] __attribute__((aligned(16)));
 static uint16_t s_mp_pals[MPL_PALS][16], s_mp_order[1024];
-static struct { int layer, at; uint32_t ver; } s_mpj;             /* layer + 1, 0: none */
+static struct { int layer, at, ready; uint32_t ver; } s_mpj;             /* layer + 1, 0: none */
 static int s_mpl_waits;                                                  /* frames to wait for a first fog copy */
 static uint32_t s_mpl_wait_frame;
 
@@ -88,6 +88,7 @@ void gsb_mip_map_begin(void)
     if (ep_mode & EP_COST) memset(s_heat, 0, sizeof s_heat);
 #endif
     s_nmpl = 0; s_nmpp = 0;
+    s_mpj.ready = 0;
     s_mpj.layer = 0;   /* even a map without layers must release the previous build's scratch */
     s_mpl_wait_frame = s_img_frame - 1;
     free(s_mpl);
@@ -306,6 +307,39 @@ static int mpl_work(const MipLayer *l, int li, int tpx, int tpy, uint32_t ver, i
                              at, budget, first, rest, rest + 2048);
     return budget - 21 * (s_mpj.at - at) - 8 * (int)(s_mip4_misses - misses);
 }
+#ifdef AC3_CLOCK_H
+/* AA. The foreground owns both snapshots and validates versions again
+ * before publication. No prefetch, allocation, upload, or nested wait.
+ * Only one slice after a pump, only on an unpublished layer. */
+static void mpl_idle(uint32_t start)
+{
+    if (!s_mpj.ready || !s_mpj.layer || s_mpj.layer > s_nmpl || ep_stats.pressure ||
+        ep_stats.job_over || ep_stats.job_crossed || !s_flip_pending) return;
+    const int li = s_mpj.layer-1;
+    MipLayer *l = &s_mpl[li];
+    if (l->lv_ok || s_mpj.at >= 1024) return;
+    uint8_t *dst = mpl_levels(li);
+    const int begin = s_mpj.at;
+    s_mpj.ready = 0;
+    while (s_mpj.at < 1024 && s_mpj.at-begin < 4 &&
+           prof_now()-start < 8847u && s_flip_pending) {
+        /* A unit is a single 8x8 source cell. Do not start a palette
+         * reset in this window. It clears an 8 KiB table. */
+        const unsigned p = l->cell[s_mp_order[s_mpj.at]];
+        if (!s_mip4_valid || memcmp(s_mip4_pal, s_mp_pals[p], sizeof s_mip4_pal)) break;
+        s_mpj.at = mip_cells_run((const uint8_t *)s_mp_page, l->cell,
+                     (const uint16_t (*)[16])s_mp_pals, s_mp_order, s_mpj.at, 1, dst, dst+8192, dst+10240);
+    }
+    if (begin == s_mpj.at) return;
+    const uint32_t spent = prof_now()-start;
+    ++ep_stats.jobs;
+    ep_stats.job_cells += s_mpj.at-begin;
+    if (spent>ep_stats.job_peak) ep_stats.job_peak=spent;
+    if (spent>14745u) ++ep_stats.job_over;
+    if (!s_flip_pending) ++ep_stats.job_crossed;
+}
+#endif
+
 /* Once a frame, whether anything asks for them or not: the next layers
  * whose levels are not those of the page and colours as they are. Asked for
  * by the draws, one build a frame between all of them and each a frame's
@@ -319,6 +353,7 @@ static void mpl_pump(void)
     static uint32_t frame = ~0u;
     if (frame == s_img_frame || !s_nmpl) return;
     frame = s_img_frame;
+    s_mpj.ready = 0; /* readbacks during setup must never run the old job */
     int left = MPL_SLICE;
     if (s_mpl_first) { --s_mpl_first; left = MPL_FIRST; }
     int turn = s_mpj.layer ? s_mpj.layer - 1 : s_mpl_turn;
@@ -353,10 +388,23 @@ static void mpl_pump(void)
             continue;
         }
         left = mpl_work(l, li, tpx, tpy, ver, left);
-        if (s_mpj.at < 1024) break;
+        if (s_mpj.at < 1024) { s_mpj.ready = 1; break; }
         if (l->lv_ok) memcpy(mpl_levels(li), s_mp_lv, MPL_BYTES);
         l->lv_ok = 1; l->lv_ver = ver; l->lv_page = page;
         s_mpj.layer = 0;
+#ifdef AC3_EMOTION_POOL_H
+        if ((ep_stats.stages & EP_TRACE) && (ep_stats.policy & EP_EQUAL)) {
+            for (int j=0; j<s_nmpl; ++j) {
+                if (j==li || !s_mpl[j].lv_ok || s_mpl[j].page!=l->page || s_mpl[j].lv_page!=page) continue;
+                ++ep_stats.equal_checks;
+                if (!memcmp(mpl_levels(j),mpl_levels(li),MPL_BYTES)) {
+                    ++ep_stats.equal_matches;
+                    ep_stats.equal_bytes += MPL_BYTES;
+                    break;
+                }
+            }
+        }
+#endif
         ++g_mip_layers_made;
     }
 }

@@ -1714,7 +1714,8 @@ static void probe_quad(const FarMeshFrame *f, const FarPatchRun *r, u32 v,
         if (cross*sign<0.0001f) return;  /* folded, clipped or degenerate */
         dx[j]=a*sign; dy[j]=b*sign;
     }
-    const u32 l=(u32)(x0-.25f), t=(u32)(y0-.25f), h=(u32)(y1+.25f), end=(u32)(x1+.25f);
+    const float pad=(ep_stats.policy & EP_SPANS) ? .05f : .25f;
+    const u32 l=(u32)(x0-pad), t=(u32)(y0-pad), h=(u32)(y1+pad), end=(u32)(x1+pad);
     const u32 area=(h+1-t)*(end+1-l);
     if (area>s_probe.left) { s_probe.left=0; return; }
     s_probe.left-=area;
@@ -1728,13 +1729,15 @@ static void probe_quad(const FarMeshFrame *f, const FarPatchRun *r, u32 v,
         if (*cell<=high) continue;
         int e=0;
         for (; e<4; ++e) {
-            /* Shrink the occluder by a quarter cell, expand the tested
-             * rectangle above by the same amount (1.25 game pixels). */
-            const float a=(float)i+(dy[e]>0 ? 1.25f : -.25f)-x[e];
-            const float b=(float)j+(dx[e]>0 ? -.25f : 1.25f)-y[e];
+            /* Apply the same guard to both sides of the comparison. */
+            const float a=(float)i+(dy[e]>0 ? 1.f+pad : -pad)-x[e];
+            const float b=(float)j+(dx[e]>0 ? -pad : 1.f+pad)-y[e];
             if (dx[e]*b-dy[e]*a<=0.0001f) break;
         }
-        if (e==4) { *cell=high; ++ep_stats.probe_cells; }
+        if (e==4) {
+            *cell=high; ++ep_stats.probe_cells;
+            if (pad<.25f) ++ep_stats.probe_thin;
+        }
     }
     if (covered) {
         ++ep_stats.probe_hidden;
@@ -1786,11 +1789,29 @@ done:
 enum { HZ_COLS = 160 };
 typedef struct { float top, far; } Horizon;
 static Horizon s_horizon[HZ_COLS];
-static void horizon_quad(const FarMeshFrame *f, const FarLandStrip *s, unsigned col)
+/* Merge only coplanar runs. Both rows need the same slope and
+ * morphing must leave every intermediate vertex unchanged. */
+static unsigned horizon_width(const FarLandStrip *s, unsigned col)
+{
+    if (!(ep_stats.policy & EP_SPANS)) return 1;
+    const unsigned at=s->skip+col;
+    const int step=(s16)s->h[0][at+1]-(s16)s->h[0][at];
+    for (unsigned j=1; j<=8 && col+j<s->cols; ++j) {
+        for (unsigned r=0; r<2; ++r) {
+            const u32 h=s->h[r][at+j];
+            if ((s16)h!=(s16)s->h[r][at]+step*(int)j ||
+                (s->morph[3] && (s16)h!=(s16)(h>>16))) return j==1 ? 1 : j-1;
+        }
+    }
+    const unsigned remaining=s->cols-1-col;
+    return remaining<8 ? remaining : 8;
+}
+
+static void horizon_quad(const FarMeshFrame *f, const FarLandStrip *s, unsigned col, unsigned width)
 {
     float x[4], y[4], dx[4], dy[4], low=524288, high=0, left=320, right=0, top=240, bottom=0;
     for (unsigned j=0; j<4; ++j) {
-        const unsigned row=j>>1, i=col+(j==1 || j==2);
+        const unsigned row=j>>1, i=col+((j==1 || j==2) ? width : 0);
         const u32 h=s->h[row][s->skip+i];
         if (s->morph[3] && (s16)h != (s16)(h>>16)) return;
         const float a=s->org[0]+i*(s->ab[0]+s->ba[0])+row*s->ab[0];
@@ -1837,6 +1858,7 @@ static void horizon_quad(const FarMeshFrame *f, const FarLandStrip *s, unsigned 
                 if (v<hi) hi=v;
             } else if (dx[e]!=0 || b>=0) { hi=-1; break; }
         }
+        if (hi>lo && hi<p->top) ++ep_stats.hz_gaps;
         if (hi>=p->top && lo<p->top) {
             p->top=lo;
             p->far=AC3_MAX(p->far,high+16);
@@ -1854,9 +1876,12 @@ static void horizon_land(const FarMeshFrame *f, const FarLandStrip *s, u32 n)
     unsigned budget=96;
     for (u32 i=n; i--;) {
         if (fm_cycles()-start>=58982u) goto stop;
-        for (unsigned j=1; j<s[i].cols; ++j) {
+        for (unsigned j=0; j+1<s[i].cols;) {
             if (!budget-- || fm_cycles()-start>=58982u) goto stop;
-            horizon_quad(f,&s[i],j-1);
+            const unsigned width=horizon_width(&s[i],j);
+            ep_stats.hz_merged+=width-1;
+            horizon_quad(f,&s[i],j,width);
+            j+=width;
         }
     }
     goto done;
@@ -2567,6 +2592,7 @@ finished:
             probe_land(&s_mf[buf], s_fl_strip[buf], s_fl_ns, tick);
         if ((ep_stats.stages & EP_HORIZON) && !s_split && g_half == HALF_NONE)
             horizon_land(&s_mf[buf], s_fl_strip[buf], s_fl_ns);
+        else if (ep_stats.stages & EP_HORIZON) ++ep_stats.hz_skipped;
 #endif
         display_far_land(ot_entry, s_fl_strip[buf], s_fl_ns);
     }

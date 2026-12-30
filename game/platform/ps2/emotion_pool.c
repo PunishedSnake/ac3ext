@@ -201,8 +201,86 @@ typedef struct {
 } Ghost;
 static struct { Ghost *data; EpHandle owner; uint32_t retry; } loan;
 
+/* Only clean image-area pixels. Exclusive ownership is transferred by
+ * memcpy on the main thread. A draw, write, version change or layout
+ * reset invalidates a victim before it can enter the primary cache. */
+enum { VICTIMS=32, TILE_BYTES=8192 };
+static struct {
+    EpHandle owner;
+    uint8_t *pixels;
+    uint8_t slot[128], tile[VICTIMS];
+    uint32_t version[VICTIMS], age[VICTIMS], now, last_reads;
+    unsigned quiet, retry;
+} victims;
+
+void ep_victim_drop(unsigned tile)
+{
+    if (tile>=128 || !victims.slot[tile]) return;
+    victims.age[victims.slot[tile]-1]=0;
+    victims.slot[tile]=0;
+}
+
+void ep_victim_save(unsigned tile, uint32_t version, const void *pixels, unsigned incoming)
+{
+    if (!victims.pixels || victims.quiet || tile>=128 || (tile&15)<5 || tile==incoming) return;
+    ep_victim_drop(tile);
+    unsigned best=VICTIMS;
+    for (unsigned j=0; j<VICTIMS; ++j) {
+        if (!victims.age[j]) { best=j; break; }
+        if (victims.tile[j]!=incoming && (best==VICTIMS || victims.age[j]<victims.age[best])) best=j;
+    }
+    if (best==VICTIMS) return;
+    if (victims.age[best]) victims.slot[victims.tile[best]]=0;
+    memcpy(victims.pixels+best*TILE_BYTES,pixels,TILE_BYTES);
+    victims.slot[tile]=(uint8_t)(best+1);
+    victims.tile[best]=(uint8_t)tile;
+    victims.version[best]=version;
+    if (!++victims.now) ++victims.now;
+    victims.age[best]=victims.now;
+    ++ep_stats.victim_saves;
+}
+
+int ep_victim_take(unsigned tile, uint32_t version, void *pixels)
+{
+    if (!victims.pixels || victims.quiet || tile>=128 || !victims.slot[tile]) return 0;
+    const unsigned i=victims.slot[tile]-1;
+    ep_victim_drop(tile);
+    if (victims.version[i]!=version) return 0;
+    memcpy(pixels,victims.pixels+i*TILE_BYTES,TILE_BYTES);
+    ++ep_stats.victim_hits;
+    return 1;
+}
+
+void ep_victim_flight(void)
+{
+    victims.quiet=2; /* stop using the loan now, free at the next service boundary */
+}
+
+static void victim_service(void)
+{
+    const int demand=ep_stats.ghost_reads!=victims.last_reads;
+    victims.last_reads=ep_stats.ghost_reads;
+    const uint32_t size=VICTIMS*TILE_BYTES;
+    const int off=!(ep_stats.policy & EP_VICTIM) || !loan.data || victims.quiet || ep_stats.pressure!=EP_NORMAL;
+    if (victims.quiet) --victims.quiet;
+    if (victims.pixels && off) {
+        victims.pixels=NULL;
+        ep_release(&victims.owner);
+        ++ep_stats.victim_frees;
+    }
+    if (off || victims.pixels || !demand || ep_stats.available<=size+ep_stats.capacity/4 ||
+        (victims.retry && --victims.retry)) return;
+    victims.pixels=ep_open(&victims.owner,EP_WORK,size);
+    if (!victims.pixels) { victims.retry=10; ++ep_stats.victim_fail; return; }
+    memset(victims.slot,0,sizeof victims.slot);
+    memset(victims.age,0,sizeof victims.age);
+    ++ep_stats.victim_loans;
+}
+
 void ep_ghost_reset(void)
 {
+    memset(victims.slot,0,sizeof victims.slot);
+    memset(victims.age,0,sizeof victims.age);
     if (loan.data) memset(loan.data->used, 0, sizeof loan.data->used);
 }
 
@@ -256,6 +334,7 @@ void ep_service(uint32_t available, uint32_t capacity)
     ep_sample(available, capacity);
     if (samples == ep_stats.samples) return;
     ghost_service();
+    victim_service();
     if (ep_stats.pressure < EP_HIGH) return;
     /* One recoverable record per sample. No global collection, compaction
      * or touching the render list. Owners choose what is safe to discard. */

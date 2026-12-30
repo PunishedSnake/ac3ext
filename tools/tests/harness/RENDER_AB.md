@@ -145,3 +145,27 @@ LRU ties, farthest future use and unlimited capacity. These are demand
 bounds under that model. Exact Pages, Hybrid and S replay still needs
 mixed block placement, pins, retirement, transfer costs and initial state.
 Do not use these estimates to change admission or evict live resources.
+
+### Policy and offline profiles
+
+Use `--stages 8191 8191 --pool 15 15 --cache 1 1 --policy 0 1` on
+the same new scripted ELF to isolate queued swaps. Repeat with
+`--policy 1 255`. Manual paced runs establish cadence. A scripted run
+checks rendering and tile promotion against GS readback.
+
+From this directory, train and evaluate on separate logs with the same
+mission, map revision and layer ordering. Choose a map identifier that
+includes the build, packs and map revision. The tool checks the supplied
+label, it cannot infer a content digest from v1.
+
+```sh
+python3 emotion_trace.py train.txt --audit --mission 8 --map-id city-r1 --profile-out city.json
+python3 emotion_trace.py holdout.txt --mission 8 --map-id city-r1 --compare-profile city.json
+```
+
+Audit reports observed slots, version changes, key moves, a lower bound
+on turnover in three-lane slots, and bytes of chains built in sampled
+pictures. It cannot infer mixed page ownership, pins or intervening
+evictions. Ranking gives each page and palette/layer pair one vote per
+picture. Coverage counts all identified requests, including memo hits.
+Unknown early requests are excluded. The profile is advisory only.

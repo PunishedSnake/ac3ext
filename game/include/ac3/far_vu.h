@@ -18,6 +18,25 @@
  * more of them names those of one table (far_terrain.c, plan_tables) */
 typedef struct { uint32_t key[FAR_VU_MATS]; uint8_t op[FAR_VU_MATS]; } FarVuTable;
 
+/* Called before model quads acquire indices. Both keys and operations
+ * must agree. Each table contains distinct pairs, so a resolved slot
+ * cannot be displaced by a later match. */
+static inline unsigned far_align_table(const FarVuTable *prev, unsigned np, FarVuTable *cur, unsigned nc)
+{
+    unsigned moves=0;
+    for (unsigned i=0; i<np && i<nc; ++i) {
+        for (unsigned j=0; j<nc; ++j) {
+            if (prev->key[i]!=cur->key[j] || prev->op[i]!=cur->op[j]) continue;
+            if (i==j) break;
+            cur->key[j]=cur->key[i]; cur->op[j]=cur->op[i];
+            cur->key[i]=prev->key[i]; cur->op[i]=prev->op[i];
+            ++moves;
+            break;
+        }
+    }
+    return moves;
+}
+
 typedef struct {
     float r[3][3];                 /* view rotation (geom.rot / 4096) */
     float h, squeeze, ofx, ofy;    /* projection plane distance, widescreen X squeeze, screen offset */

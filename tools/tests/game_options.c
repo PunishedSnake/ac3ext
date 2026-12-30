@@ -75,7 +75,12 @@ int main(void)
     mem_w32(K_DISPLAY, DISPLAY);
     /* nothing saved: nothing is touched, and the file has no line of it */
     settings_defaults();
-    assert(g_setting[SET_TEXCACHE] == 0);
+    assert(g_setting[SET_TEXCACHE] == 1 && g_setting[SET_EMOTION_POOL] == 15);
+    assert(g_setting[SET_RENDERER_STAGES] == 8191 && g_setting[SET_RENDERER_POLICY] == 255);
+    assert(settings_parse_line("renderer_stages=0") && !g_setting[SET_RENDERER_STAGES]);
+    assert(settings_parse_line("renderer_policy=0") && !g_setting[SET_RENDERER_POLICY]);
+    assert(settings_parse_line("emotion_pool=0") && !g_setting[SET_EMOTION_POOL]);
+    assert(settings_parse_line("texcache=0") && !g_setting[SET_TEXCACHE]);
     assert(settings_parse_line("texcache=2") && g_setting[SET_TEXCACHE] == 1);
     settings_format(s_file, sizeof s_file);
     assert(strstr(s_file, "texcache=1\n"));

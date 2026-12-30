@@ -201,6 +201,11 @@ static void plan_tables(u32 models)
                 s_table_of[i] = (u8)(best + 1);
                 ++g_table_models;
             }
+#ifdef AC3_EMOTION_POOL_H
+    if ((ep_stats.stages & EP_PAIR) && (ep_stats.policy & EP_MATERIAL))
+        for (u32 t=1; t<g_tables; ++t)
+            ep_stats.material_moves+=far_align_table(&s_table[t-1],s_table_n[t-1],&s_table[t],s_table_n[t]);
+#endif
     free(sets);
 }
 
@@ -1234,7 +1239,7 @@ void far_terrain(u32 position, bool on, s32 near_cut)
     const float row_bound = bounded ? s_side_max : FT_TILE_REACH;
     /* what the walk needs of a model, looked up once a frame: its sides'
      * reach, whether VU1 can draw it, its table */
-    static struct { u32 frame; float ex, ey; u8 known; } s_use[MAP_TILES];
+    static struct { u32 frame; float ex, ey; u8 known, shared; } s_use[MAP_TILES];
     static u32 s_frame;
     ++s_frame;
 
@@ -1318,6 +1323,13 @@ void far_terrain(u32 position, bool on, s32 near_cut)
     for (u32 i = 0; i < FT_VBANDS; ++i) { s_vband[i] = FT_NONE; s_sizes[i] = 0; }
 
     const s32 cx = floor_div(camX, FT_TILE) + 128, cz = floor_div(camZ, FT_TILE) + 128;
+#ifdef AC3_TERRAIN_PAIR_H
+    const PairView pv={s_frame, tick, world, grid, g_map_generation, g_grid_revision,
+                       cx, cz, {r[2][0],r[2][1],r[2][2]}, sec_x, sec_y, s_nvc_gen, (u32)bounded};
+    if (ep_stats.stages & EP_PAIR)
+        pair_begin(pv, g_smooth_now, g_smooth_same || g_half != HALF_NONE || g_setting[SET_SPLIT_SCREEN]);
+    const int reuse_bounds = pair_share(pv);
+#endif
     const s32 span = (s32)reach / FT_TILE + 2;
     const float ry = (float)(lift - camY), my = ry - FT_TILE_MIDDLE;
     /* X, Y, Z of the tile middle and depth of the origin. Keep
@@ -1379,14 +1391,29 @@ void far_terrain(u32 position, bool on, s32 near_cut)
                 const u32 index = row_models ? row_models[border(tx)] : (u32)mem_r16s(grid + (u32)(512 * border(tz) + 2 * border(tx))) & g_tile_mask;
                 if (!index) continue;
                 if (s_use[index].frame != s_frame) {
-                    const float extent = bounded && s_bounds[index].side > FT_TILE_REACH ? s_bounds[index].side : FT_TILE_REACH;
+#ifdef AC3_TERRAIN_PAIR_H
+                    if (reuse_bounds && s_use[index].frame+1 == s_frame) {
+                        ++ep_stats.paired_models;
+                        s_use[index].shared = 1;
+                    } else
+#endif
+                    {
+                        const float extent = bounded && s_bounds[index].side > FT_TILE_REACH ? s_bounds[index].side : FT_TILE_REACH;
+                        s_use[index].ex = extent * sec_x; s_use[index].ey = extent * sec_y;
+                        s_use[index].shared = 0;
+                    }
+                    /* Revalidate the model address lazily on the first visible
+                     * tile. A near draw may have replaced it in the meantime. */
                     s_use[index].frame = s_frame; s_use[index].known = 0;
-                    s_use[index].ex = extent * sec_x; s_use[index].ey = extent * sec_y;
                 }
                 const float vx = r[0][0] * rx + my_x + rz_x;
                 const float vy = r[1][0] * rx + my_y + rz_y;
                 const float vz = r[2][0] * rx + my_z + rz_z;
                 if (fabsf(vx) > vz * tan_x + s_use[index].ex || fabsf(vy) > vz * tan_y + s_use[index].ey) continue;
+#ifdef AC3_TERRAIN_PAIR_H
+                if (s_use[index].shared) ++ep_stats.paired_tiles;
+                else if (reuse_bounds && !s_use[index].known) ++ep_stats.pair_refresh;
+#endif
                 if (s_use[index].known != 1) {
                     /* (decoded when first in view; asked again if there was no room) */
                     const FtModel *m = s_use[index].known ? NULL : model_of(index, mem_r32(models + 4 * index));
@@ -1470,12 +1497,6 @@ void far_terrain(u32 position, bool on, s32 near_cut)
         u32 end = NQ_MAX;
         static u16 at[FAR_VU_ORDERS];
         n_out = tile_places(pick.first_missing, at);
-#ifdef AC3_TERRAIN_PAIR_H
-        if (ep_stats.stages & EP_PAIR)
-            pair_begin((PairView){s_frame, tick, world, grid, g_map_generation, g_grid_revision,
-                                  cx, cz, {r[2][0], r[2][1], r[2][2]}},
-                       g_smooth_now, g_smooth_same || g_half != HALF_NONE || g_setting[SET_SPLIT_SCREEN]);
-#endif
         for (u32 b = 0; b < pick.first_missing; ++b)
             for (u32 i = s_vband[b]; i != FT_NONE; i = s_vnext[i] & FT_NONE) {
                 const s32 x = s_cell[i].x, z = s_cell[i].z;

@@ -1,14 +1,13 @@
 # Renderer roadmap, stages S through AJ
 
-**30 December 2026.** The flight baseline is [6dbb751](https://github.com/PunishedSnake/ac3ext/commit/6dbb75185fcc9cc1f7c688e4d30e5eb54048e607)
-on [PR #12](https://github.com/PunishedSnake/ac3ext/pull/12).
-S through Z have opt-in first experiments. X measures visibility and Z
-retains full resolution. [Manual PCSX2 results](#flight-timing-and-logging)
-are available. Retail timing and exact picture comparisons remain open.
-Six [AA through AJ](#proposed-stages-aa-through-aj) trials are available for measurement.
+**30 December 2026.** [PR #12](https://github.com/PunishedSnake/ac3ext/pull/12)
+uses Hybrid, pool 15, stages 8191 and policy 255 by default. The last
+manual control is a5df443. Retail timing and exact picture comparisons
+remain open. Keep all ten [AA through AJ](#proposed-stages-aa-through-aj)
+directions, including those with no demonstrated opportunity yet.
 
 Start with the [handoff](HANDOFF.md#next-flight-tests), [available switches](EMOTION_POOL.md#boot-settings)
-and [renderer contract](RENDER_CONTRACT.md). Defaults are unchanged.
+and [renderer contract](RENDER_CONTRACT.md). Check saved overrides before comparing.
 
 The goal is sustained **30 FPS at 4× view distance on a retail PS2**,
 including low city passes and canyon turns. Preserve the simulation clock,
@@ -17,6 +16,30 @@ effects. At 30 FPS a picture has about 33.3 ms. Measure the critical path
 and missed display intervals. EE submission, DMA, VU1 and GS work overlap.
 
 ## Flight timing and logging
+
+December 30, 193033 manual PCSX2 log on a5df443, stages 8191, pool 15,
+Hybrid, aircraft 26, shafts on and bloom and motion blur off. Compare
+only matching steady windows with 190620 (stages 127).
+
+| Route and field boundaries | Writes | Gap 0 | Identical on gap 0 | Gap 2 |
+|---|---:|---:|---:|---:|
+| City 8, 3600 to 5400 | 2399 | 47 | 0 | 47 |
+| Canyon 6, 8400 to 10200 | 2400 | 214 | 0 | 214 |
+
+The four matched windows per route had no missed blank from lag and
+one held picture combined. Across all ten full flight windows there was
+one miss, two holds and one budget deferral in 222,477 mip requests.
+The minimum reported free heap was 6,072,456 bytes. Peak heartbeat size
+was 9,124 bytes with no recorded drops. Verify logging headroom again.
+
+Of 2,918 gated waits, 2,866 met the 150 µs sampling criterion. This does
+not guarantee that a job is ready. Across 3,760 paired views the selected
+tile intersection was 98.97% of the union. Shadow capacities of 16, 32,
+64 and 88 tiles predicted 123, 180, 189 and 189 hits in 419 eligible
+reads, mainly outside flight. Try 32 first. X and AF produced no depth
+writes over 74,958 and 21,044 faces respectively. W had no hits. Retain
+them and measure coverage on other routes. The 14 AC samples contain
+542 requests, insufficient to reconstruct unsampled frames.
 
 December 30, same aircraft (26), Hybrid, pool 15, stage mask 127,
 light shafts on, bloom and motion blur off. In the 182538 log use **only
@@ -84,7 +107,7 @@ costs measured in Y. Priorities express implementation order, not measured gains
 
 ## What we know
 
-* Pages (0) remains the default. Hybrid (1, legacy alias 2) admits stable
+* Pages (0) remains available. Hybrid (1, default, legacy alias 2) admits stable
   128×128 indexed quadrants under pressure. Both share GS space with terrain
   levels. Full pages, ordinary CLUT binding and replacement packs remain available.
 * In the December 29 log, mission ID 8 had 11,401 base-only responses in
@@ -370,10 +393,11 @@ It requires no per-fragment shading-rate hardware.
 
 ## Proposed stages AA through AJ
 
-[Boot mask](EMOTION_POOL.md#renderer-experiments) trials now cover the
-first measurement step of AA, AB, AC, AE, AF and AI. AD, AG, AH and
-AJ are designs only. The letters identify work,
-not a sequence of releases. Difficulty estimates describe implementation
+[Policy bits](EMOTION_POOL.md#renderer-policy) now cover AA scheduling,
+AB and AI lending, AE sharing, AD slot alignment, AF spans, AG replay
+accounting and AH equality checks. [AC and AJ tools](../tools/tests/harness/RENDER_AB.md#emotion-trace)
+audit placements and rank offline hints. The designs below include future
+work. Difficulty estimates describe implementation
 effort. Priorities reflect what we need to learn first.
 
 | Stage | Priority | Difficulty | First decision |
@@ -646,7 +670,7 @@ requests, added load time and worst-frame changes.
 5. **Decide.** Compare retail hardware with PCSX2 captures. Include Bug Hunt,
    fire, dive, cockpit, water, menus, replay and mission transitions.
    Document regressions, affected modes and the off switch in the handoff.
-   Keep an experiment opt-in until its benefit survives combined tests.
+   Keep each path independently reversible during combined tests.
    Update the renderer contract alongside any change to a shared rule.
 
 ### Historical layout comparison on d2515b6

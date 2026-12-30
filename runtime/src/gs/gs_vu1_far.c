@@ -668,6 +668,13 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
     const int prefix = delta ? materials : vuf_material_upload(&b[1 + VUF_MAT0], materials);
     const unsigned changed = delta ? vuf_material_delta(&b[1 + VUF_MAT0], active)
                                    : g_vu_sparse_materials ? active : ~0u;
+#ifdef AC3_EMOTION_POOL_H
+    if (delta && (ep_stats.stages & EP_PAIR) && (ep_stats.policy & EP_MATERIAL)) {
+        ++ep_stats.material_runs;
+        ep_stats.material_slots+=__builtin_popcount(active);
+        ep_stats.material_dirty+=__builtin_popcount(active & changed);
+    }
+#endif
     const int packet = vuf_pack(&s_pkt[s_cur][s_n], b, prefix, changed);
 #ifdef AC3_NATIVE_PS2
     /* Include additional UNPACK headers in the cost. */
@@ -927,7 +934,7 @@ void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, in
     for (int i = 0; i < n; ++i) {
         if (tiles[i].table && f->tables) {   /* a run of tiles with one of the map's tables */
             if (i > start) vuf_batch(rs, f, tiles + start, i - start, NULL);
-            static FarVuFrame shared AC3_HOT;
+            static FarVuFrame shared;   /* per-group frame copy, no scratchpad residency needed */
             const FarVuTable *t = &f->tables[tiles[i].table - 1];
             int end = i + 1;
             while (end < n && tiles[end].table == tiles[i].table) ++end;

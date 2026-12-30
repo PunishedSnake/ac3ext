@@ -332,12 +332,18 @@ static void on_field(void)
             rt_log("emotion clock: waits %u gated %u release %u fit150 %u DMA stamps %u peak us gate/dma/resume %u/%u/%u\n",
                    ep_stats.waits, ep_stats.gated, ep_stats.released, ep_stats.gate_slices, ep_stats.dma_stamps,
                    ep_stats.gate_peak/295, ep_stats.dma_peak/295, ep_stats.resume_peak/295);
+            rt_log("flip queue: same %u next %u late %u pending %u jobs %u cells %u peak us %u overruns %u crossed %u\n",
+                   ep_stats.queued_same, ep_stats.presented_next, ep_stats.queued_late, ep_stats.queued_pending,
+                   ep_stats.jobs, ep_stats.job_cells, ep_stats.job_peak/295, ep_stats.job_over, ep_stats.job_crossed);
             rt_log("display cadence: gap 0/1/2/3+ %u/%u/%u/%u same-blank identical %u\n",
                    ep_stats.fb_delta[0], ep_stats.fb_delta[1], ep_stats.fb_delta[2], ep_stats.fb_delta[3], ep_stats.fb_repeat);
         }
         if (ep_stats.stages & EP_PAIR)
             rt_log("terrain pair: pairs %u both %u interpolated/current only %u/%u rejected %u\n",
                    ep_stats.pairs, ep_stats.both, ep_stats.first_only, ep_stats.second_only, ep_stats.pair_reject);
+        if (ep_stats.stages & EP_PAIR)
+            rt_log("terrain sharing: models %u tiles %u fresh %u\n",
+                   ep_stats.paired_models, ep_stats.paired_tiles, ep_stats.pair_refresh);
         if (ep_stats.stages & EP_HORIZON)
             rt_log("horizon: views %u faces %u writes %u candidates %u stops %u peak us %u\n",
                    ep_stats.horizon_views, ep_stats.horizon_faces, ep_stats.horizon_writes, ep_stats.horizon_hidden,
@@ -350,6 +356,22 @@ static void on_field(void)
             rt_log("tile shadow: loans %u returns %u reads %u hits16/32/64/88 %u/%u/%u/%u stale %u\n",
                    ep_stats.loans, ep_stats.returns, ep_stats.ghost_reads, ep_stats.ghost_hits[0], ep_stats.ghost_hits[1],
                    ep_stats.ghost_hits[2], ep_stats.ghost_hits[3], ep_stats.ghost_stale);
+        if (ep_stats.stages & EP_GHOST)
+            rt_log("tile victims: loans %u frees %u saves %u hits %u bad %u denied %u\n",
+                   ep_stats.victim_loans, ep_stats.victim_frees, ep_stats.victim_saves, ep_stats.victim_hits,
+                   ep_stats.victim_bad, ep_stats.victim_fail);
+        if (ep_stats.policy & EP_SPANS)
+            rt_log("terrain spans: merged %u gaps %u skipped %u thin writes %u\n",
+                   ep_stats.hz_merged, ep_stats.hz_gaps, ep_stats.hz_skipped, ep_stats.probe_thin);
+        if (ep_stats.policy & EP_MATERIAL)
+            rt_log("material slots: moves %u runs %u dirty %u live %u\n",
+                   ep_stats.material_moves, ep_stats.material_runs, ep_stats.material_dirty, ep_stats.material_slots);
+        if (ep_stats.policy & EP_REPLAY)
+            rt_log("world replay: worlds %u skipped %u packets %u qw %u with REF %u\n",
+                   ep_stats.replay_worlds, ep_stats.replay_skips, ep_stats.replay_packets, ep_stats.replay_qw, ep_stats.replay_ref);
+        if (ep_stats.policy & EP_EQUAL)
+            rt_log("mip equality: checks %u matches %u bytes %u\n",
+                   ep_stats.equal_checks, ep_stats.equal_matches, ep_stats.equal_bytes);
         if (ep_stats.stages & EP_CLOUD)
             rt_log("cloud samples: puffs %u empty %u saved qwords %u replayed puffs %u\n",
                    ep_stats.clouds, ep_stats.clouds_empty, ep_stats.clouds_qw, ep_stats.cloud_replayed);

@@ -59,6 +59,16 @@ static int in_vblank(void)
     return field == s_vsyncs && prof_now() - began < VBLANK_WINDOW;
 }
 
+#ifdef AC3_CLOCK_H
+/* Launch only in the first 15 ms of a physical field, outside the
+ * display window. Recheck the interrupt-owned gate inside the job. */
+static int flight_reserve(uint32_t start)
+{
+    const uint32_t age = start - s_vblank_tick;
+    return g_packet_queue && age >= VBLANK_WINDOW && age < 4423680u;
+}
+#endif
+
 /* Called before a visible display change: returns inside a vertical blank. */
 static void to_vblank(void)
 {
@@ -71,6 +81,9 @@ static void to_vblank(void)
 /* The display registers as last written (all ones: unknown, as after a mode change). */
 static uint64_t s_pmode = ~0ull, s_dispfb = ~0ull, s_display = ~0ull;
 static void display_forget(void) { s_pmode = s_dispfb = s_display = ~0ull; }
+#ifdef AC3_NATIVE_PS2
+static volatile struct { uint32_t last, valid, reserved, origin; } s_present;
+#endif
 static void display_write_fb(uint64_t dispfb)
 {
 #ifdef AC3_CLOCK_H
@@ -78,8 +91,7 @@ static void display_write_fb(uint64_t dispfb)
 #endif
     *GS_REG_DISPFB1 = s_dispfb = dispfb;
 #ifdef AC3_NATIVE_PS2
-    static uint32_t last, valid;
-    const uint32_t now = s_vsyncs;
+    const uint32_t last = s_present.last, valid = s_present.valid, now = s_vsyncs;
 #ifdef AC3_CLOCK_H
     if (valid && (ep_stats.stages & EP_CLOCK)) {
         const uint32_t delta = now - last;
@@ -89,8 +101,8 @@ static void display_write_fb(uint64_t dispfb)
 #endif
     ++hw_stats.fb_changes;
     if (valid && now == last) ++hw_stats.fb_same_blank;
-    valid = 1;
-    last = now;
+    s_present.last = now;
+    s_present.valid = 1;
 #endif
 }
 
@@ -125,6 +137,15 @@ static uint64_t s_pending_fb;
  * vertical blank's handler, or with interrupts off) */
 static void flip_now(void)
 {
+#ifdef AC3_CLOCK_H
+    if (s_present.reserved) {
+        if (s_vsyncs == s_present.origin) return;
+        if (s_vsyncs - s_present.origin == 1) ++ep_stats.presented_next;
+        else ++ep_stats.queued_late;
+        s_present.reserved = 0;
+        ep_stats.queued_pending = 0;
+    }
+#endif
     display_write_fb(s_pending_fb);
 #ifdef AC3_CLOCK_H
     if (ep_stats.stages & EP_CLOCK) {
@@ -149,7 +170,15 @@ static void flight_flip_commit(int block)
         return;
     }
     DIntr();
-    if (s_flip_pending && in_vblank()) { ++hw_stats.overlapped_flips; ++hw_stats.flips_in_blank; flip_now(); }
+    if (s_flip_pending && in_vblank()
+#ifdef AC3_CLOCK_H
+        && (!s_present.reserved || s_vsyncs != s_present.origin)
+#endif
+    ) {
+        ++hw_stats.overlapped_flips;
+        ++hw_stats.flips_in_blank;
+        flip_now();
+    }
     EIntr();
     if (!block) return;
     const uint32_t start = prof_now();
@@ -163,6 +192,9 @@ static void flight_flip_commit(int block)
 void gsb_flight_window(int open)
 {
     if (s_flip_pending && (open || !g_packet_queue)) flight_flip_commit(1);
+#ifdef AC3_EMOTION_POOL_H
+    if (open && (ep_stats.stages & EP_GHOST) && (ep_stats.policy & EP_VICTIM)) ep_victim_flight();
+#endif
     s_flight_window = open && g_flight_overlap;
 }
 /* ... and its last packet goes at once, not with the next picture's first */
@@ -178,6 +210,33 @@ static void display_fb(uint64_t dispfb)
 #ifdef AC3_NATIVE_PS2
     /* Only the completed, double-buffered flight swap can overlap EE
      * packet preparation. The first send or end of the walk commits it. */
+#ifdef AC3_CLOCK_H
+    /* Only the queued flight path has a VBlank consumer. Reserve a
+     * second swap for the next physical blank. Publish the target and
+     * the VIF1 gate atomically, so a racing ISR cannot lose a field. */
+    if (s_flight_window && g_packet_queue && (ep_stats.stages & EP_CLOCK) &&
+        (ep_stats.policy & EP_CADENCE)) {
+        DIntr();
+        const int blank = in_vblank();
+        const int taken = s_present.valid && s_present.last == s_vsyncs;
+        if (blank && !taken) {
+            ++hw_stats.flips_in_blank;
+            display_write_fb(dispfb);
+        } else {
+            if (blank && taken) {
+                ++ep_stats.queued_same;
+                ep_stats.queued_pending = 1;
+                s_present.reserved = 1;
+                s_present.origin = s_vsyncs;
+            }
+            s_pending_fb = dispfb;
+            s_flip_pending = 1;
+            ++hw_stats.deferred_flips;
+        }
+        EIntr();
+        return;
+    }
+#endif
     if (s_flight_window && !in_vblank()) {
         s_pending_fb = dispfb;
         s_flip_pending = 1;

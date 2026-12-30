@@ -385,6 +385,8 @@ static inline void vif1_kick(void)               /* (interrupts off, or in a han
 }
 #ifdef AC3_EMOTION_POOL_H
 #include "gs_clock.h"
+static void mpl_idle(uint32_t start);
+static int flight_reserve(uint32_t start);
 static inline uint32_t clock_stamp(void)
 {
     uint32_t c;
@@ -448,6 +450,10 @@ static inline void vif1_submit_wait(uint32_t seq, int ring)
 #endif
     const int pending = s_flip_pending;
     const uint32_t start = prof_now();
+#ifdef AC3_CLOCK_H
+    if (pending && (ep_stats.stages & EP_CLOCK) && (ep_stats.policy & EP_JOBS) &&
+        flight_reserve(start)) mpl_idle(start);
+#endif
 #endif
     vif1_wait(seq);
 #ifdef AC3_NATIVE_PS2

@@ -159,7 +159,7 @@ cache of what the game reads back. In front of it lies a texture cache of up to
 41 slots of 32 KB, which holds the parts of pages that are in use, in the GS's
 native 4- and 8-bit formats.
 
-Pages is the default. [Hybrid](RENDER_CONTRACT.md#adaptive-pages) can
+[Hybrid](RENDER_CONTRACT.md#adaptive-pages) is the default and can
 admit stable 128×128 indexed quadrants under pressure. Both modes use
 the same terrain mip lanes.
 

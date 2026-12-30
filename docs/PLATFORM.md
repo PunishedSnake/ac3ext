@@ -186,8 +186,8 @@ row, left/right or Circle to change it, Cross to go back. Changes take effect at
 `AC3EXT.CFG` in the game folder when the page closes; the file can still be
 edited by hand.
 
-Two hidden experimental masks, `emotion_pool` and `renderer_stages`, are
-read at boot. Both default to zero. See [the switch tables](EMOTION_POOL.md#boot-settings)
+The hidden boot masks default to `emotion_pool=15`, `renderer_stages=8191`
+and `renderer_policy=255`. See [the switch tables](EMOTION_POOL.md#boot-settings)
 and restart after editing them.
 
 GRAPHICS, the first row of the first tab, is the choice most players need:
@@ -224,7 +224,7 @@ FRAME RATE are no part of the presets.
 | DETAILS | BLOOM | `bloom` | OFF, SOFT, STRONG (the brightest parts glow; GS-only, before the HUD) |
 | DETAILS | LIGHT SHAFTS | `light_shafts` | OFF, ON (rays from the sun past aircraft, clouds and ridges in front of it: a radial blur toward the sun's point, GS-only, before the HUD, 2x screens only) |
 | DETAILS | MOTION BLUR | `motion_blur` | OFF, LOW, HIGH (a quarter-size history of the world, without the HUD, laid over it) |
-| DETAILS | TEXTURE CACHE | `texcache` | PAGES (0, default, whole pages), HYBRID (1, selective 128×128 regions). Legacy 2 maps to 1. See [Adaptive Pages](RENDER_CONTRACT.md#adaptive-pages). |
+| DETAILS | TEXTURE CACHE | `texcache` | PAGES (0, whole pages), HYBRID (1, default, selective 128×128 regions). Legacy 2 maps to 1. See [Adaptive Pages](RENDER_CONTRACT.md#adaptive-pages). |
 | SOUND | SOUNDTRACK | `soundtrack` | REMASTERED (the 2024 soundtrack, if the builder was given it), ORIGINAL (the disc's; from the next track on) |
 | SOUND | MENU MUSIC | `menu_music` | SKY MIX (Linkage (Sky mix), if the soundtrack has it), ORIGINAL |
 | CONTROL | HIGH-G TURN | `high_g` | TYPE A (accelerate and brake together, and pull), TYPE B (brake and pull), OFF: see Flight controls below |

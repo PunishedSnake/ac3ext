@@ -6,6 +6,8 @@ typedef struct {
     uint32_t frame, tick, world, grid, map, revision;
     int x, z;
     float forward[3];
+    float sec_x, sec_y;
+    uint32_t model_gen, bounded;
 } PairView;
 static struct {
     PairView view;
@@ -33,6 +35,15 @@ static void pair_begin(PairView view, int between, int skip)
         memset(s_pair.selected, 0, sizeof s_pair.selected);
         s_pair.count = 0;
     }
+}
+
+/* Only projection-invariant model metadata crosses the view boundary.
+ * Matching coordinates alone are insufficient, especially after edits. */
+static inline int pair_share(PairView b)
+{
+    const PairView *a=&s_pair.view;
+    return s_pair.mode==2 && (ep_stats.policy & EP_SHARED) && a->model_gen==b.model_gen &&
+           a->bounded==b.bounded && a->sec_x==b.sec_x && a->sec_y==b.sec_y;
 }
 
 static inline void pair_cell(int x, int z)

@@ -2,14 +2,14 @@
 
 ## Current state, 30 December 2026
 
-**Start with Emotion Clock at `renderer_stages=255` against 127.**
+**Test queued presentation on the same route as a5df443.**
 [PR #12](https://github.com/PunishedSnake/ac3ext/pull/12) on
-`codex/adaptive-pages` now has six opt-in probes. Keep the
-[6dbb751](https://github.com/PunishedSnake/ac3ext/commit/6dbb75185fcc9cc1f7c688e4d30e5eb54048e607)
-paced logger as the external control. The December 30 190620 manual
-flight reported one missed blank across eight complete flight windows.
-Same-blank writes persist. No change to flip policy is justified yet.
-The new probes need fresh flight logs and scripted picture comparisons.
+`codex/adaptive-pages` now defaults to Hybrid, Emotion Pool 15, stages
+8191 and [policy 255](EMOTION_POOL.md#renderer-policy). Explicit settings
+survive. Check all four at boot. The 193033 capture predates this policy.
+It showed different pictures written within one blank, followed across
+the same windows by an equal count of two-field gaps. A timing correlation
+alone cannot identify the cause of the occasional hitch.
 
 Re-Sublimation runs the original simulation at 30 ticks per second with
 native PS2 rendering. The 60-picture option draws an interpolated view
@@ -25,7 +25,7 @@ and picture quality for this build are still open.
 | `6dbb751` | Paced full manual heartbeat. Scripted and console loaded bytes match `63eb3bd`. |
 | `63eb3bd` | Moves menu label pointers into EE read-only data so the scripted build links. Same renderer as `ccc6de5`. |
 
-[Build 52755553763](https://github.com/PunishedSnake/ac3ext/actions/runs/52755553763)
+At the previous milestone, [build 52755553763](https://github.com/PunishedSnake/ac3ext/actions/runs/52755553763)
 passed the PS2 build job and four Windows/Linux self-test jobs. Host
 regressions, focused sanitizer checks, ELF checksums and load ranges passed.
 The 6,912-byte scratchpad section has 352 bytes free in regular builds and
@@ -61,12 +61,15 @@ unchanged. The earlier isolated black frame still needs a reproduction.
 ## Next flight tests
 
 Use aircraft 26, shafts on, bloom and motion blur off on the same city
-and canyon routes. Compare 127 to 255 first. Difference successive
-cumulative display counters. A new gap of two or more blanks next to a
-same-blank write is worth checking against video and audio timing.
-Then add one trial at a time to 127. Use 383 for AE, 639 for AF, 1151
-for AI, 2175 for AC and 5247 for AI plus AB. Reserve 8191 for combined
-stress. Do not compare the combined probe cost to a production run. Keep logging
+and canyon routes. Keep 8191 and compare `renderer_policy=0` (old policy)
+to `1` (cadence only), then `255` (all). Difference cumulative counters
+in steady flight, excluding startup, transitions and pauses. The goal is
+zero gap-0 swaps in queued flight, fewer two-field gaps and zero late
+reservations. At rest, same should equal next plus late. One pending swap
+can span reports. Watch holds, missed blanks, audio and input latency.
+Jobs should have zero overruns and gate crossings. Zero jobs is valid
+when no unfinished mip layer overlaps a suitable wait. Check scripted
+tile comparisons for zero bad restores. Keep logging
 for at least two reports in flight and allow two seconds after the last
 report for output. Check `heartbeat previous` for zero dropped lines,
 snapshot time and worst send time, then compare missed blanks, audio
@@ -99,22 +102,23 @@ physical blanks before drawing conclusions about speed.
 
 `renderer_stages=0` disables the rendering trials and all six probes while leaving
 the selected pool and observations active. For full rollback also set
-`emotion_pool=0` and `texcache=0` (Pages, the default). Legacy `texcache=2`
+`renderer_policy=0`, `emotion_pool=0` and `texcache=0` (Pages). Legacy `texcache=2`
 maps to Hybrid. The old Images implementation has been removed.
 
 ### Work after validation
 
 [The roadmap](RENDERER_ROADMAP.md#proposed-stages-aa-through-aj) defines
-ten work items. AA, AB, AC, AE, AF and AI now have initial measurements.
-Validate these before adding real jobs, borrowing pixel storage, sharing
-view preparation or culling geometry. AC still needs mixed-owner replay.
-AD, AG, AH and AJ remain proposals. T still lacks partial chains, U lacks camera prediction, V and W
+ten work items. Check the queue first. Next compare paired bounds, early
+mip work, borrowed tiles and material deltas independently. Preserve the
+visibility probes even when they produce no candidates. AC still needs
+mixed-owner replay, AG needs safe stream splitting, AH needs independently
+validated alias lifetimes and AJ needs held-out routes. T still lacks partial chains, U lacks camera prediction, V and W
 have first trials only, X never culls and Z still draws at full resolution.
 Follow the [renderer contract](RENDER_CONTRACT.md) before changing any path.
 
 ## Terrain mip residency, 30 December 2026
 
-Branch `codex/adaptive-pages` after `42b9989`. Keep Pages as default.
+Historical baseline on `codex/adaptive-pages` after `42b9989` used Pages.
 The second flight in the 29 December 19:03 log (renderer ID 8, Hybrid,
 `layer_rules=15`) fell back to base levels on 11,401 of 50,200 requests
 outside the positive memo. The old deferred count included cached pressure

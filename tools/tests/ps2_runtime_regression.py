@@ -203,7 +203,7 @@ static void *test_aligned(size_t alignment, size_t bytes) {
 
 
 def check_trials(cc, tmp, include):
-    from harness.emotion_trace import pictures, misses
+    from harness.emotion_trace import pictures, misses, audit, mission_pictures, profile, evaluate
     run(cc, tmp, "trials", include + pool_host() + r"""
 #include <stdio.h>
 #define rt_log printf
@@ -228,6 +228,28 @@ int main(void) {
     assert(ep_stats.loans==2);
     ep_service(5,100); assert(!loan.data && !ep_stats.bad && !ep_stats.count);
 
+    ep_stats.policy=EP_VICTIM|EP_SHARED;
+    ep_service(8000000,10000000); ep_ghost_tile(5,1,0); ep_service(8000000,10000000);
+    assert(victims.pixels && ep_stats.victim_loans==1);
+    static unsigned char pixels[TILE_BYTES], copy[TILE_BYTES];
+    for (unsigned j=0; j<32; ++j) {
+        memset(pixels,j+1,sizeof pixels);
+        ep_victim_save(5+j%11+16*(j/11),7,pixels,127);
+    }
+    ep_victim_save(99,7,pixels,5); /* framebuffer */
+    ep_victim_save(100,7,pixels,5);
+    ep_victim_save(101,7,pixels,5); /* don't evict the incoming tile */
+    assert(ep_stats.victim_saves==33 && ep_victim_take(5,7,copy));
+    for (unsigned j=0;j<TILE_BYTES;++j) assert(copy[j]==1);
+    assert(!ep_victim_take(5,7,copy) && !ep_victim_take(6,7,copy));
+    assert(!ep_victim_take(7,8,copy) && !ep_victim_take(7,7,copy));
+    ep_victim_drop(8); assert(!ep_victim_take(8,7,copy));
+    ep_ghost_reset(); assert(!ep_victim_take(9,7,copy));
+    ep_victim_save(5,7,pixels,6); ep_victim_flight(); assert(!ep_victim_take(5,7,copy));
+    ep_service(8000000,10000000); assert(!victims.pixels && ep_stats.victim_frees==1);
+    ep_service(8000000,10000000); ep_ghost_tile(5,1,0); ep_service(8000000,10000000);
+    assert(victims.pixels);
+    ep_service(5,100); assert(!victims.pixels && !ep_stats.bytes && !ep_stats.bad);
     s_clock.flips=1; s_clock.release=45000; s_clock.done=46000; s_clock.seq=17; s_clock.serial=1;
     clock_wait(17,1,0,0,0,46100);
     clock_wait(18,1,0,0,100,46100); /* wrong sequence */
@@ -241,7 +263,10 @@ int main(void) {
 
     PairView a={.frame=1,.tick=60,.forward={0,0,1}};
     pair_begin(a,1,0); pair_cell(-1,2); pair_cell(1,2); pair_end(2);
-    ++a.frame; pair_begin(a,0,0); pair_cell(1,2); pair_cell(2,2); pair_end(2);
+    ++a.frame; pair_begin(a,0,0);
+    assert(pair_share(a)); a.sec_x=1; assert(!pair_share(a)); a.sec_x=0;
+    ++a.model_gen; assert(!pair_share(a)); --a.model_gen;
+    pair_cell(1,2); pair_cell(2,2); pair_end(2);
     assert(ep_stats.pairs==1 && ep_stats.both==1 && ep_stats.first_only==1 && ep_stats.second_only==1);
     pair_begin(a,1,0); pair_cell(1,1); pair_end(1);
     ++a.frame; ++a.revision; pair_begin(a,0,0); assert(!s_pair.mode);
@@ -265,6 +290,18 @@ int main(void) {
     raw = subprocess.check_output([str(Path(tmp)/"trials")], text=True)
     [(frame, events)] = pictures(raw.splitlines())
     assert frame == 70 and events[0][0] != events[2][0]
+    assert audit(events)["version_changes"]==1 and audit(events)["built_bytes"]==10752
+    lines=["renderer mission id 8, aircraft 26", *raw.splitlines(), "renderer mission id 6, aircraft 26", *raw.splitlines()]
+    samples=mission_pictures(lines,8)
+    assert samples==[(frame,events)]
+    data=profile(samples,8,"map8",6)
+    assert evaluate(data,samples,8,"map8",6)["covered"]==4
+    for mission, ident in ((6,"map8"),(8,"other")):
+        try:
+            evaluate(data,samples,mission,ident,6)
+        except ValueError:
+            continue
+        raise AssertionError("accepted wrong map")
     assert [r for k,r,s in events] == ["built","memo","pressure","repeat_pressure","early"]
     for bad in (raw.replace("lost 0","lost 1"), raw.replace("te 0","te 2"),
                 raw.replace("tk 0","tk 2"), raw.split("trace end")[0], raw.replace("0207","02FF")):
@@ -1404,7 +1441,14 @@ int main(void) {
     ground[1].org[1]=180; horizon_land(&camera,ground,2); /* bottom gap */
     ground[1].org[1]=256; ground[1].org[2]=120; horizon_land(&camera,ground,2); /* near clip */
     ground[1].org[2]=256; ground[1].morph[3]=1; heights[0]=1; horizon_land(&camera,ground,2);
-    assert(ep_stats.horizon_hidden==1);
+    assert(ep_stats.horizon_hidden==1 && ep_stats.hz_gaps);
+    ep_stats.policy|=EP_SPANS;
+    u32 ramp[]={0,2,4,6,9,10};
+    FarLandStrip span_test=ground[0]; span_test.cols=6; span_test.h[0]=ramp; span_test.h[1]=ramp;
+    assert(horizon_width(&span_test,0)==3);
+    span_test.morph[3]=1; assert(horizon_width(&span_test,0)==1);
+    span_test.morph[3]=0; memset(ramp,0,sizeof ramp);
+    horizon_land(&camera,&span_test,1); assert(ep_stats.hz_merged==4);
     s16 face[]={-256,-256,0,2048, 256,-256,0,2048, -256,256,0,0, 256,256,0,0};
     FarPatchRun runs[]={{face,NULL,4,{0,0,2048}},{face,NULL,4,{0,0,1024}}};
     FarLandStrip strip={.runs=runs,.nruns=2};
@@ -2635,6 +2679,9 @@ int main(void)
 #define AC3_NATIVE_PS2
 #define AC3_TEST_SCRIPT
 #define rt_log printf
+#define AC3_CLOCK_H
+static int s_flip_pending;
+static uint32_t prof_now(void) { return 7; }
 #define TMEMO_N 8
 #define GS_PSM_4 20
 #define ad(...) ((void)0)
@@ -2769,7 +2816,20 @@ int main(void)
     s_fog_recent=3;
     demand_request(7); demand_finish(); ++s_img_frame; mpl_pump();
     assert(ep_stats.priority==1 && s_mpl[7].lv_ok && !s_mpl[0].lv_ok);
+    FarVuTable prev={{4,4,7,9},{1,0,0,0}}, cur={{4,8,4,7},{0,1,1,0}};
+    assert(far_align_table(&prev,4,&cur,4)==3);
+    assert(cur.key[0]==4 && cur.op[0]==1 && cur.key[1]==4 && cur.op[1]==0);
+    assert(cur.key[2]==7 && cur.key[3]==8 && cur.op[3]==1);
+    assert(!far_align_table(&prev,4,&cur,4));
     const int active=s_mpj.layer;
+    assert(active && s_mpj.ready);
+    const int old_at=s_mpj.at;
+    mip4_palette(s_mp_pals[s_mpl[active-1].cell[s_mp_order[old_at]]]);
+    mpl_idle(0); assert(s_mpj.at==old_at);
+    s_flip_pending=1; mpl_idle(0);
+    assert(s_mpj.at>old_at && s_mpj.at<=old_at+4 && !s_mpl[active-1].lv_ok);
+    mpl_idle(0); assert(ep_stats.jobs==1 && !s_mpj.ready);
+    s_flip_pending=0;
     demand_request(4); demand_finish(); ++s_img_frame; mpl_pump();
     assert(!active || s_mpl[active-1].lv_ok);
     for (int i=0;i<70;++i) { ++s_img_frame; mpl_pump(); }
@@ -3080,7 +3140,12 @@ int main(void)
         hud = source("game/logic/hud.c")
         targeting = source("game/logic/targeting.c")
         display = source("runtime/src/gs/gs_display.c")
-        run(cc, tmp, "flight_flip", include + r"""
+        run(cc, tmp, "flight_flip", include + pool_host() + r"""
+#define AC3_CLOCK_H
+static struct { uint32_t flips,release; } s_clock;
+static uint32_t s_vsyncs;
+static uint32_t clock_stamp(void){return 1;}
+static volatile struct { uint32_t last,valid,reserved,origin; } s_present;
 #define AC3_NATIVE_PS2
 static int blank, waits, writes, g_packet_queue, kicks, dis;
 static volatile int s_flip_pending;
@@ -3093,14 +3158,14 @@ static void DIntr(void){dis++;}
 static void EIntr(void){dis--;}
 #define rt_fatal(...) assert(0)
 static uint32_t prof_now(void);
-static void wait_vsync(void){waits++;blank=1;}
+static void wait_vsync(void){waits++;blank=1;++s_vsyncs;}
 static void to_vblank(void){if(!blank) wait_vsync();}
-static void display_write_fb(uint64_t f){assert(blank);writes++;s_dispfb=f;}
+static void display_write_fb(uint64_t f){assert(blank);writes++;s_dispfb=f;s_present.valid=1;s_present.last=s_vsyncs;}
 """ + region(display,"#ifdef AC3_NATIVE_PS2\nstatic int s_flight_window;", "/* Blank the picture") + r"""
 /* time passes; the blank after a while, with its handler (vsync_handler) */
 static uint32_t prof_now(void){
     static uint32_t t;
-    if (g_packet_queue && !(++t & 7)) { assert(!dis); blank=1; if (s_flip_pending) flip_now(); }
+    if (g_packet_queue && !(++t & 7)) { assert(!dis); blank=1; ++s_vsyncs; if (s_flip_pending) flip_now(); }
     return t;
 }
 int main(void){
@@ -3120,6 +3185,19 @@ int main(void){
     assert(writes==5 && s_dispfb==5 && !s_flip_pending && kicks==1 && waits==3 && !dis);
     blank=0;display_fb(6);assert(s_flip_pending);
     blank=1;flight_flip_commit(0);assert(writes==6 && !s_flip_pending && kicks==2 && !dis);
+    ep_stats.stages=EP_CLOCK; ep_stats.policy=EP_CADENCE;
+    display_fb(7); flight_flip_commit(0); gsb_flight_window(0);
+    assert(writes==6 && s_flip_pending && s_dispfb==6 && !dis && kicks==2);
+    ++s_vsyncs; flip_now();
+    assert(writes==7 && !s_flip_pending && s_dispfb==7 && kicks==3);
+    assert(ep_stats.presented_next==1 && ep_stats.queued_same==1 && !ep_stats.queued_pending);
+    gsb_flight_window(1); display_fb(7); assert(!s_flip_pending);
+    s_vsyncs=UINT32_MAX; display_fb(8); assert(writes==8 && !s_flip_pending);
+    display_fb(9); assert(s_flip_pending && !dis); flight_flip_commit(0); assert(writes==8);
+    ++s_vsyncs; flip_now(); assert(writes==9 && !s_flip_pending && ep_stats.presented_next==2);
+    ep_stats.policy=0; display_fb(10); assert(writes==10 && !s_flip_pending);
+    ep_stats.policy=1; blank=0; display_fb(11);assert(s_flip_pending);
+    gsb_flight_window(1); assert(!s_flip_pending && s_dispfb==11 && !dis);
 }
 """)
         run(cc, tmp, "radar_replay", include + r"""

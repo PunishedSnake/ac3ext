@@ -18,7 +18,7 @@ SCENES.update(start=6800, river=6700, mesa=6500)
 LEGACY = "texcache terrain_variety mipmaps far_detail".split()
 
 
-def settings(scene, distance, batch=None, native=None, *, mips=None, sky=0, pool=None, stages=None, recovery=None, mission=None, cache=None, layers=None, require_mip_room=False, require_post_reuse=False):
+def settings(scene, distance, batch=None, native=None, *, mips=None, sky=0, pool=None, stages=None, policy=None, recovery=None, mission=None, cache=None, layers=None, require_mip_room=False, require_post_reuse=False):
     cfg = dict(line.split("=", 1) for line in (HERE/"user.cfg").read_text().splitlines()
                if "=" in line and not line.startswith("#"))
     cfg.update(language="0", language_menu="0", view_distance=str(int(distance == "extended")))
@@ -26,6 +26,8 @@ def settings(scene, distance, batch=None, native=None, *, mips=None, sky=0, pool
         cfg.update(render_batch=str(batch), smooth_sky="0", texcache="0", mipmaps="1",
                    terrain_variety="2", far_detail="1",
                    ground_detail="0" if scene == "legacy" else "1")
+    if policy is not None:
+        cfg["renderer_policy"] = str(policy)
     if stages is not None:
         cfg["renderer_stages"] = str(stages)
     if pool is not None:
@@ -53,10 +55,16 @@ def settings(scene, distance, batch=None, native=None, *, mips=None, sky=0, pool
     return [arg for k, v in cfg.items() for arg in ("--set", k+"="+v)]
 
 
-def validate(out, field, batch=None, native=None, *, mips=None, sky=0, pool=None, stages=None, recovery=None, mission=None, cache=None, layers=None, require_compact=False, require_trails=False, require_mip_room=False, require_post_reuse=False):
+def validate(out, field, batch=None, native=None, *, mips=None, sky=0, pool=None, stages=None, policy=None, recovery=None, mission=None, cache=None, layers=None, require_compact=False, require_trails=False, require_mip_room=False, require_post_reuse=False):
     log = (out/"pcsx2.log").read_text(errors="replace")
     if (out/"AC3LOG.TXT").exists():
         log += "\n" + (out/"AC3LOG.TXT").read_text(errors="replace")
+    if policy is not None:
+        applied = re.findall(r"settings: renderer_policy (\d+)\b", log)
+        if not applied or any(mask != str(policy) for mask in applied):
+            raise ValueError(f"unconfirmed renderer_policy {policy} in {out}")
+        if re.search(r"tile victims: .* bad [1-9]", log):
+            raise ValueError(f"victim verification failed in {out}")
     if stages is not None:
         applied = re.findall(r"settings: renderer_stages (\d+)\b", log)
         if not applied or any(mask != str(stages) for mask in applied):
@@ -200,12 +208,13 @@ def run_pair(args):
         fields = args.fields or [SCENES[scene]]
         script = HERE/"scripts"/("TESTPAD_" + ("thr2" if scene=="legacy" else scene) + ".txt")
         targets = []
-        overridden = args.stages or args.pool or args.layers or args.native or args.mips or args.sky or args.cache or args.recovery or args.mission_id is not None
+        overridden = args.policy or args.stages or args.pool or args.layers or args.native or args.mips or args.sky or args.cache or args.recovery or args.mission_id is not None
         masks = args.batch or ((127, 127) if overridden else (None, None))
         for label, elf, mask in (("base",args.base,masks[0]), ("candidate",args.candidate,masks[1])):
             side = int(label == "candidate")
             native = (args.native or (None, None))[side]
             extra = dict(pool=(args.pool or (None, None))[side],
+                         policy=(args.policy or (None, None))[side],
                          stages=(args.stages or (None, None))[side], require_post_reuse=args.require_post_reuse,
                          require_mip_room=args.require_mip_room, layers=(args.layers or (None, None))[side],
                          mission=args.mission_id, mips=(args.mips or (None, None))[side],
@@ -268,6 +277,8 @@ if __name__ == "__main__":
                    help="force smoothed 480-line staging and require verified mip hits on both layouts")
     p.add_argument("--require-compact", action="store_true",
                    help="require both compact uploads and hits in Hybrid runs")
+    p.add_argument("--policy", type=int, nargs=2, choices=range(256), metavar=("BASE", "CANDIDATE"),
+                   help="renderer_policy boot masks, one per side")
     p.add_argument("--stages", type=int, nargs=2, choices=range(8192), metavar=("BASE", "CANDIDATE"),
                    help="renderer_stages boot masks, one per side")
     p.add_argument("--require-post-reuse", action="store_true",

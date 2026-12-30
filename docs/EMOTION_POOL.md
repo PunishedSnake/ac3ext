@@ -4,8 +4,8 @@ Emotion Pool takes its name from the PS2 Emotion Engine. It manages short-lived
 EE RAM allocations on the game thread. GS memory, scratchpad, IOP memory and
 the simulation's fixed addresses stay separate.
 
-Set `emotion_pool=1` in the boot settings to enable the allocator. Restart
-after changing it. The default `0` keeps the legacy owners. Compare the same
+The boot default is `emotion_pool=15`. Use `1` for ownership alone and
+`0` for legacy owners. Restart after changing it. Compare the same
 mission, camera, pack and renderer settings in both runs. Console releases
 suppress routine logs. Use the logged build for attribution.
 
@@ -22,7 +22,7 @@ for the experiments you want. The setting is independent of `texcache`.
 | 8 | Stage U layer persistence baseline | `emotion forecast` |
 
 For allocator testing use 1. Add S for 3. Use 5 or 9 to isolate each terrain
-probe with the allocator. Use 15 for all four. Release settings default to 0.
+probe with the allocator. Use 15 for all four. All four are enabled by default.
 The real PS2 build applies the same options with routine logging suppressed.
 
 Watch the worst total ranking time per picture and the peak observation
@@ -37,7 +37,7 @@ change or high pressure clears history. All views share the forecast.
 ## Renderer experiments
 
 Set the separate boot mask `renderer_stages` in `AC3EXT.CFG` and restart.
-Its default is 0. Sum the desired rows. For example, with `emotion_pool=15`,
+Its default is 8191. Sum the desired rows. For example, with `emotion_pool=15`,
 compare `renderer_stages=0` with `32` first with bloom on. Return to `0`
 before testing `7` for T/U/V and `15` to add W. Run X separately because
 it spends EE time measuring faces. See [the flight plan](HANDOFF.md#next-flight-tests).
@@ -61,7 +61,7 @@ it spends EE time measuring faces. See [the flight plan](HANDOFF.md#next-flight-
 The combined mask is at most 8191. Only AB needs a new lease. At each
 service check it returns the entire loan on elevated or worse pressure.
 If allocation fails it waits ten service intervals before retrying.
-No image data moves. AI encodes the four owners as work 1, mip 2,
+With policy bit 8 clear only tags move. AI encodes the four owners as work 1, mip 2,
 land 4 and disc 8. Bit N of `sets` means the combination summing to
 N was live after an open or final reclaim. A retired region with a
 reader stays live. An unseen combination does not prove disjointness.
@@ -71,6 +71,29 @@ shared layers. `sampled` counts those with level estimates, even if partial.
 `paused` can overlap either count. Never add them to estimate frames.
 Compare the same switch settings, route and effect activity using the
 [comparison procedure](../tools/tests/harness/RENDER_AB.md).
+
+## Renderer policy
+
+`renderer_policy` is a third boot mask, default 255. Zero retains the earlier
+stage behaviour for comparison. Stage bits still gate their own refinements.
+Enhanced defaults to `texcache=1`. Explicit zeros in existing configurations
+are intentional overrides. See [flight tests](HANDOFF.md#next-flight-tests).
+
+| Bit | Parent | Behaviour |
+|---:|---|---|
+| 1 | AA | Reserve a second completed queued flight swap for the next field. Keep the existing DMA gate until DISPFB changes. |
+| 2 | AE | Share model extents for consecutive paired views with equal projection scales, bounds mode and model generation. Select tiles and validate addresses again. |
+| 4 | AA | Advance at most four cells of an unpublished layer during a pending gated wait. Stop on a palette change. Skip pressure and the last part of the field. A slice over 50 µs or a gate crossing disables further jobs for the boot. |
+| 8 | AB + pool ownership | Borrow 32 clean 8 KiB tile slots on demand while leaving a quarter of the sampled heap free. Suspend on flight entry and return on service, elevated pressure or worse. Scripted builds compare each restored tile against GS pixels. |
+| 16 | X / AF | Try a quarter-pixel X margin and combine up to eight coplanar grid faces in AF. Count disconnected spans without bridging gaps or hiding geometry. |
+| 32 | AE | Align identical key and operation pairs in adjacent opaque material tables before assigning model indices. Count dirty and live delta slots. |
+| 64 | Z | Count repeated packet qwords and worlds with referenced arenas. Exclude side setup and external REF bytes. Keep DMA chains intact. |
+| 128 | AC | Compare complete generated levels with published layers on the same page generation. Equal bytes measure potential reuse. Palette and lifetime ownership remain separate. |
+
+The AA swap uses the existing single pending target and VBlank callback.
+The EE can prepare the next packet while the displayed buffer is protected.
+No added sleep, timing loop or simulation tick. Menus, movies, single-buffer
+paths and nonqueued submissions retain their own presentation rules.
 
 ## Who owns what
 

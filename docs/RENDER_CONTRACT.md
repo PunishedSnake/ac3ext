@@ -532,7 +532,7 @@ same files; type sizes are asserted where host and EE could differ.
 
 ### Adaptive Pages
 
-Pages (`texcache=0`) remains the default. Hybrid (`texcache=1`) replaces
+Pages (`texcache=0`) remains available. Hybrid (`texcache=1`, default) replaces
 Images. Existing Hybrid configs using 2 read back as 1. Both modes use
 the same terrain path. Only selected Hybrid materials defer the ordinary
 page lookup. A mode change drops all handles. The old upload registry,
@@ -573,8 +573,9 @@ The [settings table](../game/logic/settings.c#L104) defines the limits and
 
 | Key | Default | Accepted values | Active controls |
 | --- | ---: | --- | --- |
-| `emotion_pool` | 0 | 0–15 | 1 EE ownership, 2 cache policy, 4 LOD sample, 8 forecast |
-| `renderer_stages` | 0 | 0–8191 | [Boot switches for T through Z and six probes](EMOTION_POOL.md#renderer-experiments) |
+| `emotion_pool` | 15 | 0–15 | 1 EE ownership, 2 cache policy, 4 LOD sample, 8 forecast |
+| `renderer_policy` | 255 | 0–255 | [Queued flight, shared bounds, mip work, victims, spans, materials, replay and equality](EMOTION_POOL.md#renderer-policy) |
+| `renderer_stages` | 8191 | 0–8191 | [Boot switches for T through Z and six probes](EMOTION_POOL.md#renderer-experiments) |
 | `render_batch` | 127 | 0–127 | 1 detail context, 2 wide and local VU grouping, 4 wider near search, 8 wider detail search, 16 neutral detail, 32 material deltas |
 | `native_batch` | 31 | 0–16777215 | 1 mip lanes, 2 topology and bounds, 4 compact spans, 16 load preparation. See the table below for comparison bits. |
 | `render_recovery` | 0 | 0–127 | 1 and 2 terrain, 4 texture policy, 8 remap, 16 extra probes, 32 sky weighting with `smooth_sky=1` |
