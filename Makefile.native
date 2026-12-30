@@ -131,10 +131,11 @@ $(COLD:%=$(BUILD)/%.o): EE_CFLAGS += -G0
 # Keep the disc reader's private state in EE RAM. Emotion Pool and the
 # scripted build together would otherwise exceed the scratchpad limit.
 $(BUILD)/game/platform/ps2/disc.o: EE_CFLAGS += -G0
-$(BUILD)/game/platform/ps2/disc.o: Makefile.native
 
 all: $(ELF)
 	$(EE_TOOL_PREFIX)size $(ELF)
+
+$(BUILD)/game/platform/ps2/disc.o: Makefile.native
 
 # The small data lives in the scratchpad (game/platform/ps2/ac3.ld). A loader
 # writes a segment to its (virtual) address by DMA, which cannot go there: the
