@@ -95,7 +95,7 @@ typedef struct SettingInfo {
     const char *key;                /* AC3EXT.CFG key */
     u8 page;                        /* enum SettingPage */
     u32 count;                      /* number of values: 0 .. count - 1 */
-    u8 def;                         /* default; for those with a plain value, GRAPHICS ENHANCED */
+    int def;                        /* same range as g_setting, including multi-byte masks */
     const char *const *labels;      /* count labels, or NULL to show the number */
     s8 plain;                       /* 1 + its value with GRAPHICS ORIGINAL; 0: the preset leaves it alone */
 } SettingInfo;

@@ -77,10 +77,18 @@ int main(void)
     settings_defaults();
     assert(g_setting[SET_TEXCACHE] == 1 && g_setting[SET_EMOTION_POOL] == 15);
     assert(g_setting[SET_RENDERER_STAGES] == 8191 && g_setting[SET_RENDERER_POLICY] == 255);
+    settings_format(s_file, sizeof s_file);
+    assert(strstr(s_file, "renderer_stages=8191\n") && strstr(s_file, "renderer_policy=255\n"));
+    load();
+    assert(g_setting[SET_RENDERER_STAGES] == 8191 && g_setting[SET_RENDERER_POLICY] == 255);
     assert(settings_parse_line("renderer_stages=0") && !g_setting[SET_RENDERER_STAGES]);
     assert(settings_parse_line("renderer_policy=0") && !g_setting[SET_RENDERER_POLICY]);
     assert(settings_parse_line("emotion_pool=0") && !g_setting[SET_EMOTION_POOL]);
     assert(settings_parse_line("texcache=0") && !g_setting[SET_TEXCACHE]);
+    settings_format(s_file, sizeof s_file);
+    load();
+    assert(!g_setting[SET_RENDERER_STAGES] && !g_setting[SET_RENDERER_POLICY]);
+    assert(!g_setting[SET_EMOTION_POOL] && !g_setting[SET_TEXCACHE]);
     assert(settings_parse_line("texcache=2") && g_setting[SET_TEXCACHE] == 1);
     settings_format(s_file, sizeof s_file);
     assert(strstr(s_file, "texcache=1\n"));
