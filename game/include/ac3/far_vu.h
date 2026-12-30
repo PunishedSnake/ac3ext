@@ -59,7 +59,8 @@ typedef struct {
     uint8_t table;                 /* its quads' ids are of FarVuFrame.tables[table - 1] (0: of the frame's materials) */
     uint8_t clip;                  /* it reaches behind the camera or past the GS's range: runtime/src/vu/vu1_clip.vsm */
     const uint32_t *quads;         /* nq x FAR_VU_QUAD_WORDS */
-    uint32_t nq;
+    uint16_t nq;                   /* at most the model pool (16384 quads) */
+    uint16_t radius;               /* outward-rounded model radius, zero if unknown */
 } FarVuTile;
 
 /* Where a tile lies in the stretch it fades out over: 1 (the farthest) to 4,

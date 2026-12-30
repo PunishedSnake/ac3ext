@@ -205,7 +205,7 @@ static void imgc_frame(void)
         if (ep_stats.rank_ticks > ep_stats.rank_peak) ep_stats.rank_peak = ep_stats.rank_ticks;
         ep_stats.rank_ticks = 0;
     }
-    if (ep_mode & (EP_LEVELS | EP_FORECAST)) demand_finish();
+    if (demand_enabled()) demand_finish();
 #endif
     s_img_frame++;
     mip_demand_frame();
@@ -545,6 +545,9 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
     /* the page's set for this palette's layer (gs_mip_cells.c), or its own */
     const int li = g_mip_shared ? mpl_find((uint32_t)((tpx >> 6) | (tpy >> 8) << 4), (uint32_t)(cy << 6 | cx >> 4)) : -1;
     MipLayer *const layer = li >= 0 ? &s_mpl[li] : NULL;
+#ifdef AC3_TERRAIN_DEMAND_H
+    if (layer && demand_enabled()) demand_request((unsigned)li);
+#endif
     if (layer) mpl_pump();
     if (layer && mpl_early(layer)) {
 #ifdef AC3_NATIVE_PS2

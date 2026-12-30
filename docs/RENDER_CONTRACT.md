@@ -25,9 +25,31 @@ every overlapping owner for pins and leave invalidation, image teardown
 and world replay checks in the existing eviction path. The historical
 counters never confer ownership.
 
-Terrain observations operate on the materials already chosen for a batch.
-They cannot invalidate a binding, prefetch data or suppress a draw. Discard
-incomplete samples before scoring future demand.
+Separate the complete shared-layer request mask from budgeted LOD scans.
+A timed scan may stop early. Forecasts use the mask and never suppress a
+draw. High pressure and new maps reset history. U may change the order of
+first EE publications within the existing warm-up budget. Finish an active
+job before choosing another and keep ordinary refreshes in order.
+
+**Terrain bounds.** The VU tile count fits in 16 bits. Use the other half
+of that word for a model radius rounded outward, zero when unknown. Keep
+the VIF payload unchanged. The radius covers the whole model including
+split runs. T can omit an unkept shared chain only when the entire near
+batch lies at positive depth and below 75% of the first LOD boundary.
+Exclude clipping, missing bounds, excessive basis length, saturated K and
+replacement slots. Preserve the base page and CLUT. Never memoize the
+shortened binding. A later distant draw can need the complete chain.
+
+**Terrain visibility.** W can reuse tile coverage and mixed status across
+eight-tile repeats for aligned cells only. Always evaluate corners, patch
+limits, view order and morphs in place. Drop the table on any grid edit.
+X is measurement only. No probe result may skip or rearrange a primitive.
+
+**Clouds.** Under Z each puff starts with RGBAQ and Q=1. Omit only
+unchanged subsequent RGBAQ writes in its A+D list. Zero vertex alpha at
+all four corners can skip the primitive only with modulated texture alpha
+and the existing alpha test rejecting zero with KEEP. Preserve setup, Z
+testing, clamping, ordering, replay, and full target resolution.
 
 ## Rules for every change
 
@@ -504,12 +526,14 @@ rectangle searches and polygon memo are gone.
 
 ## Testing
 
-Three independent masks live in `AC3EXT.CFG`. The numbers below are decimal.
+The following independent masks live in `AC3EXT.CFG`. The numbers below are decimal.
 The [settings table](../game/logic/settings.c#L93) defines the limits and
 [platform settings](../game/platform/ps2/settings_store.c#L97) applies the masks.
 
 | Key | Default | Accepted values | Active controls |
 | --- | ---: | --- | --- |
+| `emotion_pool` | 0 | 0–15 | 1 EE ownership, 2 cache policy, 4 LOD sample, 8 forecast |
+| `renderer_stages` | 0 | 0–127 | [Boot switches for T through Z](EMOTION_POOL.md#renderer-experiments) |
 | `render_batch` | 127 | 0–127 | 1 detail context, 2 wide and local VU grouping, 4 wider near search, 8 wider detail search, 16 neutral detail, 32 material deltas |
 | `native_batch` | 31 | 0–16777215 | 1 mip lanes, 2 topology and bounds, 4 compact spans, 16 load preparation. See the table below for comparison bits. |
 | `render_recovery` | 0 | 0–127 | 1 and 2 terrain, 4 texture policy, 8 remap, 16 extra probes, 32 sky weighting with `smooth_sky=1` |
@@ -616,9 +640,17 @@ at 320..323, palettes at 324..327 and 24 texture slots at 328..423.
 Reservations come out of those slots as before. Keep the smoothed
 replacement quota unchanged. Split uploads with room for transfer padding
 and derive pitch and TEX0 from the installed map. Map changes retire
-targets and invalidate cache and register state at present. Bloom and
-shafts must wait for full staging (512×128, 21 slots) if enabled live.
-Other display maps retain their original sizes.
+targets and invalidate cache and register state at present. Normally bloom
+and shafts wait for full staging (512×128, 21 slots) if enabled live.
+
+With Y enabled, the smoothed 480-line mip map retains 24 slots with those
+effects. The HUD boundary calls `gsb_world_again` before `gsb_post_world`.
+W is scratch only after all resolve reads have been queued on the same
+ordered stream, or if no replay is needed. A TEXFLUSH precedes the write.
+Post uses pages 240..255 at a fixed 512×128 CT16 pitch. Transfer staging
+remains 256×64. The next accumulation overwrites W before reading it.
+Reject a recording or spoiled outstanding state and count it as busy.
+Other display maps and the native bit 128 reference retain their sizes.
 
 In stable mode a wide page can supply space only after empty slots,
 free or cold lanes and idle single pages fail. Check the head's age,

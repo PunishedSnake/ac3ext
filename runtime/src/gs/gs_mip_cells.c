@@ -84,7 +84,7 @@ void gsb_mip_map_begin(void)
 {
 #ifdef AC3_TERRAIN_DEMAND_H
     _Static_assert(MPL_MAX == DEMAND_LAYERS, "demand mask must cover shared layers");
-    if (ep_mode & (EP_LEVELS | EP_FORECAST)) demand_reset();
+    if (demand_enabled()) demand_reset();
     if (ep_mode & EP_COST) memset(s_heat, 0, sizeof s_heat);
 #endif
     s_nmpl = 0; s_nmpp = 0;
@@ -321,7 +321,22 @@ static void mpl_pump(void)
     frame = s_img_frame;
     int left = MPL_SLICE;
     if (s_mpl_first) { --s_mpl_first; left = MPL_FIRST; }
-    const int turn = s_mpj.layer ? s_mpj.layer - 1 : s_mpl_turn;
+    int turn = s_mpj.layer ? s_mpj.layer - 1 : s_mpl_turn;
+#ifdef AC3_TERRAIN_DEMAND_H
+    /* Bias only first publication. Never interrupt a job, reorder
+     * refreshes after warm-up, or extend the ordinary slice. */
+    if ((ep_stats.stages & EP_PRIORITY) && !s_mpj.layer && s_mpl_first && !demand_pressure()) {
+        const uint32_t hot = s_demand.previous | s_demand.requests;
+        for (int k = 0; k < s_nmpl; ++k) {
+            const int li = (turn + k) % s_nmpl;
+            if ((hot & (1u << li)) && !s_mpl[li].lv_ok) {
+                if (turn != li) ++ep_stats.priority;
+                turn = li;
+                break;
+            }
+        }
+    }
+#endif
     for (int k = 0; k < s_nmpl && left > 0; k++) {
         const int li = (turn + k) % s_nmpl;
         MipLayer *l = &s_mpl[li];

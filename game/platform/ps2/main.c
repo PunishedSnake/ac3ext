@@ -320,6 +320,20 @@ static void on_field(void)
                    ep_stats.split, ep_stats.failed, ep_stats.exhausted, ep_stats.refused,
                    ep_stats.trimmed, ep_stats.trim_bytes, ep_stats.bad);
         }
+        if (ep_stats.stages || (ep_mode & (EP_LEVELS | EP_FORECAST)))
+            rt_log("render stages: sampled %u bounds hits/scans %u/%u near %u priority %u post reuse/busy %u/%u\n",
+                   ep_stats.sampled, ep_stats.bound_hits, ep_stats.bound_scans, ep_stats.near_only,
+                   ep_stats.priority, ep_stats.post_reuse, ep_stats.post_busy);
+        if (ep_stats.stages & EP_CLOUD)
+            rt_log("cloud samples: puffs %u empty %u saved qwords %u replayed puffs %u\n",
+                   ep_stats.clouds, ep_stats.clouds_empty, ep_stats.clouds_qw, ep_stats.cloud_replayed);
+        if (ep_stats.stages & EP_PROBE)
+            rt_log("land probe: views %u faces %u writes %u candidates %u stops %u peak us %u last tick/strip/run/quad %u/%u/%u/%u\n",
+                   ep_stats.probe_views, ep_stats.probe_faces, ep_stats.probe_cells, ep_stats.probe_hidden,
+                   ep_stats.probe_stops, ep_stats.probe_peak/295, ep_stats.probe_tick, ep_stats.probe_strip,
+                   ep_stats.probe_run, ep_stats.probe_face);
+        if (ep_stats.stages & EP_EDGE)
+            rt_log("terrain edge: hits %u fills %u skips %u\n", ep_stats.edge_hits, ep_stats.edge_fills, ep_stats.edge_skips);
         if (ep_mode & EP_COST)
             rt_log("emotion cache: asks %u changed %u readbacks %u pinned spans %u forced %u peak us %u\n",
                    ep_stats.cost_asks, ep_stats.cost_changed, ep_stats.cost_reads,

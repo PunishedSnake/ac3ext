@@ -37,7 +37,8 @@
  *   targets and Z buffer as in the plain map (0..239)
  *   W        240..319 CT16
  *   staging 320..335, palettes 336..339, textures 340..423 (21 slots)
- *   with mip lanes and no stage-sized post effect, tile transfers instead:
+ *   with mip lanes and no stage-sized post effect (or Y borrowing W
+ *   after the resolve), tile transfers instead:
  *   staging 320..323, palettes 324..327, textures 328..423 (24 slots)
  */
 #define IMG_PAGE 424
@@ -58,7 +59,25 @@ static const GsMap *gs_layout(int hd, int fy, int samples, int mip_lanes, int bl
 {
     if (hd) return &k_map1080;
     if (fy != (2 << 16) || samples <= 1) return &k_map480;
+#ifdef AC3_EMOTION_POOL_H
+    if (mip_lanes && (ep_stats.stages & EP_POST)) return &k_map480m;
+#endif
     return mip_lanes && !bloom && !shafts ? &k_map480m : &k_map480s;
+}
+
+/* The last resolve reads W before the next TEXFLUSH and post write on
+ * the same GS stream. Each new world overwrites W before blending it.
+ * Only the installed 480m map can lend these pages, never a live replay. */
+enum { POST_WIDTH = 512, POST_HEIGHT = 128, POST_PAGES = POST_WIDTH * POST_HEIGHT * 2 / 8192 };
+static inline int post_scratch(const GsMap *m, int state)
+{
+    if (!m->stage_shift) return m->stage_blk / 32;
+#ifdef AC3_EMOTION_POOL_H
+    if ((ep_stats.stages & EP_POST) && !state && m->samples == k_map480m.samples &&
+        m->zbuf + 80 <= m->samples && m->samples + POST_PAGES <= m->stage_blk / 32)
+        return m->samples;
+#endif
+    return -1;
 }
 #define K_DIMX GS_SET_DIMX(4, 0, 5, 1, 2, 6, 3, 7, 5, 1, 4, 0, 3, 7, 2, 6)   /* (the PS1's dither matrix, 3-bit signed) */
 int g_gs_samples;                             /* EDGE SMOOTHING: times the 3D world is drawn (0 or 1: once; 2, 4) */

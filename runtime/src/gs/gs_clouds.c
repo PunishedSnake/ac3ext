@@ -38,6 +38,19 @@ static int clouds_slot(void)
     return blk;
 }
 
+#ifdef AC3_EMOTION_POOL_H
+/* Z. A+D writes to ST and XYZ2 leave the last RGBAQ alone. Start
+ * every primitive with an explicit Q of 1, even after a packet split.
+ * A zero mask is safe only with modulated texture alpha and TEST
+ * rejecting zero with KEEP, as set below. */
+static inline unsigned puff_colours(const GsPuff *p)
+{
+    if (!((p->rgba[0] | p->rgba[1] | p->rgba[2] | p->rgba[3]) >> 24)) return 0;
+    return 1u | ((p->rgba[1] != p->rgba[0]) << 1) | ((p->rgba[2] != p->rgba[1]) << 2)
+              | ((p->rgba[3] != p->rgba[2]) << 3);
+}
+#endif
+
 void gsb_puffs(RasterState *env, const GsPuff *p, int n)
 {
     static struct { uint32_t epoch; int valid; RasterState rs; } s_kept;
@@ -64,15 +77,30 @@ void gsb_puffs(RasterState *env, const GsPuff *p, int n)
     }
     z_apply(s_world_z ? 2 : 0);
     for (; n > 0; n--, p++) {
+        unsigned colours = 15, words = 13;
+#ifdef AC3_EMOTION_POOL_H
+        if (ep_stats.stages & EP_CLOUD) {
+            colours = puff_colours(p);
+            ++ep_stats.clouds;
+            if (!colours) {
+                ++ep_stats.clouds_empty;
+                ep_stats.clouds_qw += 13;
+                continue;
+            }
+            words = 10 + ((colours >> 1) & 1) + ((colours >> 2) & 1) + (colours >> 3);
+            ep_stats.clouds_qw += 13 - words;
+            if (s_world.state > 0) ++ep_stats.cloud_pending;
+        }
+#endif
         const uint32_t z = s_world_z ? zval_sz(p->z) : 0, u0 = (p->kind & 3) * 64, v0 = (p->kind >> 2 & 1) * 64;
         /* (its own picture's edge, which is empty, for all that is past it: a
          * near lump's corners may lie anywhere) */
         set_reg(GS_REG_CLAMP_2, GS_SET_CLAMP(2, 2, u0, u0 + 63, v0, v0 + 63), &s_clamp);
-        qword *q = ad_reserve(13);
+        qword *q = ad_reserve(words);
         AD_PUT(q, GS_REG_PRIM, GS_SET_PRIM(4, 1, 1, 0, 1, 0, 0, 1, 0));
         for (int i = 0; i < 4; i++) {
             union { float f; uint32_t w; } s = { ((float)p->u[i] / 16.0f + (float)u0) / 256.0f }, t = { ((float)p->v[i] / 16.0f + (float)v0) / 128.0f };
-            AD_PUT(q, GS_REG_RGBAQ, (uint64_t)p->rgba[i] | (uint64_t)0x3F800000u << 32);
+            if (colours & (1u << i)) AD_PUT(q, GS_REG_RGBAQ, (uint64_t)p->rgba[i] | (uint64_t)0x3F800000u << 32);
             AD_PUT(q, GS_REG_ST, (uint64_t)s.w | (uint64_t)t.w << 32);
             AD_PUT(q, GS_REG_XYZ2, GS_SET_XYZ(txx(p->x[i] + ((env->off_x + 1024) << 4)), txy(p->y[i] + ((env->off_y + 1024) << 4)), z));
         }

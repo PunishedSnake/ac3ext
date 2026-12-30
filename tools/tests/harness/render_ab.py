@@ -18,7 +18,7 @@ SCENES.update(start=6800, river=6700, mesa=6500)
 LEGACY = "texcache terrain_variety mipmaps far_detail".split()
 
 
-def settings(scene, distance, batch=None, native=None, *, mips=None, sky=0, pool=None, recovery=None, mission=None, cache=None, layers=None, require_mip_room=False):
+def settings(scene, distance, batch=None, native=None, *, mips=None, sky=0, pool=None, stages=None, recovery=None, mission=None, cache=None, layers=None, require_mip_room=False, require_post_reuse=False):
     cfg = dict(line.split("=", 1) for line in (HERE/"user.cfg").read_text().splitlines()
                if "=" in line and not line.startswith("#"))
     cfg.update(language="0", language_menu="0", view_distance=str(int(distance == "extended")))
@@ -26,6 +26,8 @@ def settings(scene, distance, batch=None, native=None, *, mips=None, sky=0, pool
         cfg.update(render_batch=str(batch), smooth_sky="0", texcache="0", mipmaps="1",
                    terrain_variety="2", far_detail="1",
                    ground_detail="0" if scene == "legacy" else "1")
+    if stages is not None:
+        cfg["renderer_stages"] = str(stages)
     if pool is not None:
         cfg["emotion_pool"] = str(pool)
     if layers is not None:
@@ -42,18 +44,33 @@ def settings(scene, distance, batch=None, native=None, *, mips=None, sky=0, pool
         cfg["mipmaps"] = str(mips)
     if batch is not None:
         cfg["smooth_sky"] = str(sky)
-    if require_mip_room:
-        cfg.update(hires="1", edge_smoothing="1", bloom="0", light_shafts="0", motion_blur="0",
+    if require_mip_room or require_post_reuse:
+        post = "1" if require_post_reuse else "0"
+        cfg.update(hires="1", edge_smoothing="1", bloom=post, light_shafts=post, motion_blur="0",
                    ground_detail="1", mipmaps="1")
     if scene == "legacy":
         cfg.update({k: "0" for k in LEGACY}, view_distance="0")
     return [arg for k, v in cfg.items() for arg in ("--set", k+"="+v)]
 
 
-def validate(out, field, batch=None, native=None, *, mips=None, sky=0, pool=None, recovery=None, mission=None, cache=None, layers=None, require_compact=False, require_trails=False, require_mip_room=False):
+def validate(out, field, batch=None, native=None, *, mips=None, sky=0, pool=None, stages=None, recovery=None, mission=None, cache=None, layers=None, require_compact=False, require_trails=False, require_mip_room=False, require_post_reuse=False):
     log = (out/"pcsx2.log").read_text(errors="replace")
     if (out/"AC3LOG.TXT").exists():
         log += "\n" + (out/"AC3LOG.TXT").read_text(errors="replace")
+    if stages is not None:
+        applied = re.findall(r"settings: renderer_stages (\d+)\b", log)
+        if not applied or any(mask != str(stages) for mask in applied):
+            raise ValueError(f"unconfirmed renderer_stages {stages} in {out}")
+        rows = re.findall(r"render stages: sampled (\d+) bounds hits/scans (\d+)/(\d+) near (\d+) "
+                          r"priority (\d+) post reuse/busy (\d+)/(\d+)\b", log)
+        if ((stages and not rows) or len(rows) != log.count("render stages:") or
+                any(int(r[6]) or (int(r[5]) and not stages & 32) for r in rows)):
+            raise ValueError(f"incomplete stage counters or unsafe post reuse in {out}")
+        for bit, label in ((8, "terrain edge: hits"), (16, "land probe: views"), (64, "cloud samples: puffs")):
+            if stages & bit and not re.search(rf"{label} \d+\b", log):
+                raise ValueError(f"missing {label} counters in {out}")
+        if require_post_reuse and stages & 32 and not any(int(r[5]) for r in rows):
+            raise ValueError(f"no post reuse in {out}")
     if pool is not None:
         applied = re.findall(r"settings: emotion_pool (\d+)\b", log)
         if not applied or any(mask != str(pool) for mask in applied):
@@ -111,10 +128,15 @@ def validate(out, field, batch=None, native=None, *, mips=None, sky=0, pool=None
     memo = re.findall(r"terrain mip memo checked (\d+) bad (\d+)\b", log)
     if any(int(bad) for _, bad in memo) or len(memo) != log.count("terrain mip memo checked"):
         raise ValueError(f"mip memo verification failed in {out}")
-    if require_mip_room:
+    if require_mip_room or require_post_reuse:
         if native is None or not (native & 1):
             raise ValueError(f"mip lanes required in {out}")
         expected = ("512x128", "21") if native & 128 else ("256x64", "24")
+        if require_post_reuse:
+            effects = re.findall(r"settings: bloom (\d+) shafts (\d+) motion (\d+)\b", log)
+            if stages is None or not effects or any(e != ("1", "1", "0") for e in effects):
+                raise ValueError(f"unconfirmed post settings in {out}")
+            expected = ("256x64", "24") if stages & 32 else ("512x128", "21")
         layouts = re.findall(r"gs: staging (\d+x\d+), texture slots (21|24)\b", log)
         if not layouts or any(row != expected for row in layouts) or not any(int(n) for n, _ in memo):
             raise ValueError(f"inactive or wrong mip layout in {out}")
@@ -176,12 +198,13 @@ def run_pair(args):
         fields = args.fields or [SCENES[scene]]
         script = HERE/"scripts"/("TESTPAD_" + ("thr2" if scene=="legacy" else scene) + ".txt")
         targets = []
-        overridden = args.pool or args.layers or args.native or args.mips or args.sky or args.cache or args.recovery or args.mission_id is not None
+        overridden = args.stages or args.pool or args.layers or args.native or args.mips or args.sky or args.cache or args.recovery or args.mission_id is not None
         masks = args.batch or ((127, 127) if overridden else (None, None))
         for label, elf, mask in (("base",args.base,masks[0]), ("candidate",args.candidate,masks[1])):
             side = int(label == "candidate")
             native = (args.native or (None, None))[side]
             extra = dict(pool=(args.pool or (None, None))[side],
+                         stages=(args.stages or (None, None))[side], require_post_reuse=args.require_post_reuse,
                          require_mip_room=args.require_mip_room, layers=(args.layers or (None, None))[side],
                          mission=args.mission_id, mips=(args.mips or (None, None))[side],
                          cache=(args.cache or (None, None))[side],
@@ -243,12 +266,26 @@ if __name__ == "__main__":
                    help="force smoothed 480-line staging and require verified mip hits on both layouts")
     p.add_argument("--require-compact", action="store_true",
                    help="require both compact uploads and hits in Hybrid runs")
+    p.add_argument("--stages", type=int, nargs=2, choices=range(128), metavar=("BASE", "CANDIDATE"),
+                   help="renderer_stages boot masks, one per side")
+    p.add_argument("--require-post-reuse", action="store_true",
+                   help="force bloom and shafts, check both staging layouts and actual use of W after resolve")
     p.add_argument("--pool", type=int, nargs=2, choices=range(16), metavar=("BASE", "CANDIDATE"),
                    help="Emotion Pool boot masks. Add 1 for owners, 2 for eviction, 4 for mip observations, 8 for forecasts")
     p.add_argument("--recovery", type=int, nargs=2, metavar=("BASE", "CANDIDATE"))
     p.add_argument("--timeout", type=int, default=600)
     try:
         args = p.parse_args()
+        if args.stages and any(mask & 24 and not ((args.pool or (0, 0))[side] & 1)
+                               for side, mask in enumerate(args.stages)):
+            p.error("stages W and X need --pool with ownership enabled on the same side")
+        if args.require_post_reuse:
+            if (not args.stages or (args.stages[0] ^ args.stages[1]) != 32 or args.require_mip_room
+                    or not args.scene or "legacy" in args.scene or 0 in (args.mips or ())
+                    or (args.native and (args.native[0] != args.native[1] or (args.native[0] & 129) != 1))):
+                p.error("--require-post-reuse needs enhanced --scene, --stages differing by 32 and current mip lanes on both sides")
+            args.native = args.native or [31, 31]
+            args.mips = [1, 1]
         if args.require_mip_room:
             if (not args.native or (args.native[0] ^ args.native[1]) != 128 or not (args.native[0] & 1)
                     or not args.scene or "legacy" in args.scene or 0 in (args.mips or ())):

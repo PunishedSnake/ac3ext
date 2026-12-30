@@ -29,9 +29,32 @@ Watch the worst total ranking time per picture and the peak observation
 time alongside frame timing. These measurements exclude the ensuing uploads.
 The terrain probes inspect at most 2,048 vertices per picture. They stop
 between batches at 256 batches, about 0.4 ms of timed work or high pool
-pressure. The time limit can overshoot by one batch. Paused pictures break
-forecast history and are not counted as complete. A zero count of observed
-pictures provides no evidence of quality or savings. See the
+pressure. The time limit can overshoot by one batch. In 719c67e a pause
+discarded the whole sample and reset the forecast. Now only the level scan
+stops. The layer request mask is independent of the scan budget. A map
+change or high pressure clears history. All views share the forecast.
+
+## Renderer experiments
+
+Set the separate boot mask `renderer_stages` in `AC3EXT.CFG` and restart.
+Its default is 0. Sum the desired rows. For example, with `emotion_pool=15`,
+compare `renderer_stages=0` with `7` for the first three trials, then `15`
+for edge reuse. Run X separately because it spends EE time measuring faces.
+
+| Bit | Stage | What to check in the logged build |
+|---:|---|---|
+| 1 | T | `near` counts skipped full-chain requests for proven near batches. Inspect detail, screen edges and horizon transitions. |
+| 2 | U | `priority` counts changes to first publication order at map warm-up. Check pending layers in the first flight windows. |
+| 4 | V | `bounds hits/scans` counts model bounds accepted and vertex scans used. Compare `sampled`, `paused` and peak time with the level probe on. |
+| 8 | W | With allocator bit 1, `terrain edge` reports repeated cell hits, fills and skips. Use a route past a map edge. |
+| 16 | X | With allocator bit 1, `land probe` reports candidate faces, last local ID, budget stops and peak time. All faces still draw. |
+| 32 | Y | Enable bloom in smoothed 480-line mode with mip lanes. Require 24 slots and positive `post reuse` with zero busy. |
+| 64 | Z | `cloud samples` reports puffs, invisible puffs, primary packet qwords saved and extra puff draws in completed replays. |
+
+Counters are cumulative across maps. `pictures` counts pictures requesting
+shared layers. `sampled` counts those with level estimates, even if partial.
+`paused` can overlap either count. Never add them to estimate frames.
+Compare the same switch settings, route and effect activity using the
 [comparison procedure](../tools/tests/harness/RENDER_AB.md).
 
 ## Who owns what
@@ -41,6 +64,8 @@ pictures provides no evidence of quality or savings. See the
 | Work | Terrain pair collection and layer packing | At packing completion, before requesting mip storage. An interrupted begin reuses the workspace. |
 | Mip | One 10,752-byte chain per packed layer | Next map begin, after cancelling construction. Uploads copy the bytes into packets. |
 | Land | The four cliff arrays on first use (368 KiB) | On a change of map generation, after the existing geometry drain, including replay. |
+| Land | Optional 8,064-byte edge table after baking | Grid repair, map reset or high pressure on next use. CPU readers finish at the call site. |
+| Work | Optional 6,144-byte diagnostic depth grid | Clear per view. Release on grid repair, map reset or high pressure on next use. |
 | Shelf | Optional raw disc records | At ordinary shelf removal or between game steps for a complete cold record. No client may keep a sector pointer across steps. |
 
 A zero-initialized owner handle acquires a 64-byte-aligned region. Use

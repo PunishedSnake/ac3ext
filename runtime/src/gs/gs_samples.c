@@ -28,8 +28,8 @@
  *  - the packets and what they read in place stay as they are until the last
  *    pass has gone: their buffers and arenas are given the last pass's number.
  *
- * W takes 80 pages: the 480-line map has 21 texture slots
- * then. Not in 1080i, and not at 240 lines.
+ * W takes 80 pages. The 480-line map has 21 or 24 texture slots
+ * with sampling enabled. The other modes omit W.
  */
 uint32_t g_samples_pictures, g_samples_spoiled[4], g_samples_late, g_samples_held;    /* (heartbeat) */
 int g_samples_test;                     /* 1: every pass in the same place; 2: one pass (native_batch +512, +1024) */
@@ -153,6 +153,9 @@ static void samples_shown(int behind)
  * clears anything): from here on its packets are kept. */
 void gsb_world_begin(void)
 {
+#ifdef AC3_EMOTION_POOL_H
+    if (ep_stats.stages & EP_CLOUD) ep_stats.cloud_pending = 0;
+#endif
     s_world.state = 0;
     s_samples_drawn = 1;                        /* (a world, however often) */
     if (!samples_wanted()) return;
@@ -198,5 +201,8 @@ void gsb_world_again(void)
     s_texclut = ~0ull;
     s_texa = ~0ull; texa_fade(0);
     s_detail_valid = 0;
+#ifdef AC3_EMOTION_POOL_H
+    if (ep_stats.stages & EP_CLOUD) ep_stats.cloud_replayed += ep_stats.cloud_pending * (unsigned)(n-1);
+#endif
     ++g_samples_pictures;
 }

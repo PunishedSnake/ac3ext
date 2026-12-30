@@ -34,6 +34,8 @@ static void gs_map_check_one(const char *name, const GsMap *m)
                      name, r[i].what, r[i].from, r[i].to, need[i], i ? r[i - 1].to : 0);
     }
     if (m->samples && (m->samples < m->zbuf + target || m->samples + target > m->stage_blk / 32)) rt_fatal("gs: %s map: the passes' buffer at page %d", name, m->samples);
+    if (m->stage_shift && (!m->samples || m->samples + POST_PAGES > m->stage_blk / 32))
+        rt_fatal("gs: %s map: no post scratch inside W", name);
     if (m->slots > TEXC_SLOTS_MAX) rt_fatal("gs: %s map: %d texture slots, at most %d", name, m->slots, TEXC_SLOTS_MAX);
 }
 

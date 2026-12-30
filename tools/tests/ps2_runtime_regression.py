@@ -47,6 +47,31 @@ def check_batch_harness():
         applied = "settings: render_batch 127 smooth_sky 0\n"
         log.write_text(applied)
         assert validate(out, 1, 127) == ["TARGET_1_0.BIN"]
+        opts = settings("turn", "extended", stages=32, require_post_reuse=True)
+        assert all(k in opts for k in ("renderer_stages=32", "bloom=1", "light_shafts=1", "motion_blur=0"))
+        post = ("settings: renderer_stages 32\nsettings: native_batch 31\n"
+                "settings: bloom 1 shafts 1 motion 0\ngs: staging 256x64, texture slots 24\n"
+                "terrain mip memo checked 12 bad 0\n"
+                "render stages: sampled 0 bounds hits/scans 0/0 near 0 priority 0 post reuse/busy 36/0\n")
+        log.write_text(post)
+        assert validate(out, 1, native=31, stages=32, require_post_reuse=True)
+        log.write_text(post.replace("stages 32", "stages 0").replace("256x64", "512x128")
+                       .replace("slots 24", "slots 21").replace("36/0", "0/0"))
+        assert validate(out, 1, native=31, stages=0, require_post_reuse=True)
+        for key in ("stages 32", "bloom 1", "slots 24", "checked 12", "36/0"):
+            log.write_text(post.replace(key, "wrong"))
+            try:
+                validate(out, 1, native=31, stages=32, require_post_reuse=True)
+            except ValueError:
+                continue
+            raise AssertionError(f"accepted invalid staging log for {key}")
+        for bad in ("36/1", "0/0"):
+            log.write_text(post.replace("36/0", bad))
+            try:
+                validate(out, 1, native=31, stages=32, require_post_reuse=True)
+            except ValueError:
+                continue
+            raise AssertionError(f"accepted invalid post activity {bad}")
         assert "emotion_pool=15" in settings("turn", "extended", pool=15)
         counters = ("settings: emotion_pool 15\n"
                     "emotion pool: live work/mip/land/disc 0/0/0/0 opens 3 pending 0 bad 0\n"
@@ -1200,6 +1225,48 @@ int main(void) {
     assert(ep_stats.count==1 && ep_stats.bytes==368*1024);
     fl_pool_retire();
     assert(!ep_stats.bytes && !ep_stats.pending && !s_fl_face && !s_fl_quad);
+    ep_stats.stages=EP_PROBE;
+    clock_step=0;
+    FarMeshFrame camera={.h=160,.squeeze=1,.alpha0=5000,.r={{1,0,0},{0,1,0},{0,0,1}}};
+    s16 face[]={-256,-256,0,2048, 256,-256,0,2048, -256,256,0,0, 256,256,0,0};
+    FarPatchRun runs[]={{face,NULL,4,{0,0,2048}},{face,NULL,4,{0,0,1024}}};
+    FarLandStrip strip={.runs=runs,.nruns=2};
+    probe_land(&camera,&strip,1,10);
+    assert(ep_stats.probe_hidden==1 && ep_stats.probe_cells && ep_stats.probe_tick==10);
+    assert(ep_stats.bytes==6144 && ep_stats.probe_faces==2);
+    strip.nruns=1; probe_land(&camera,&strip,1,11);  /* no stale coverage */
+    strip.nruns=2;
+    runs[1].at[2]=2048; probe_land(&camera,&strip,1,12);  /* equal depth */
+    runs[1].at[2]=1024; runs[1].at[0]=160; probe_land(&camera,&strip,1,13); /* partial */
+    runs[1].at[0]=0; camera.alpha0=1025; probe_land(&camera,&strip,1,14);
+    camera.alpha0=5000; face[12]=-256; probe_land(&camera,&strip,1,15); /* degenerate */
+    assert(ep_stats.probe_hidden==1 && ep_stats.probe_tick==10);
+    clock_step=60000; probe_land(&camera,&strip,1,16); assert(ep_stats.probe_stops);
+    ep_stats.pressure=EP_HIGH; probe_land(&camera,&strip,1,17); assert(!ep_stats.count);
+    ep_stats.pressure=EP_NORMAL;
+    ep_stats.stages=EP_EDGE;
+    s_fl_stage=FL_DONE; g_land_rules=1;
+    assert(edge_ready() && ep_stats.bytes==8064);
+    s_fm[1].state=1; s_fm[2].state=2; s_fm[3].state=s_fm[3].cliff=1;
+    for (int j=0;j<256;j++) for(int i=0;i<256;i++)
+        s_index[j][i]=((j*37+i*29)%109)<4 ? (j*37+i*29)%109 : 1;
+    for (int li=1;li<=3;li++) {
+        const int step=1<<li;
+        for(int z=-40;z<=296;z+=step) for(int x=-40;x<=296;x+=step) {
+            const unsigned flags=cell_covered(x,z,step) | (fl_mixed(x,z,step)<<1);
+            assert(edge_class(x,z,li)==flags && edge_class(x,z,li)==flags);
+        }
+    }
+    assert(ep_stats.edge_hits && ep_stats.edge_fills==21504);
+    edge_reset(); assert(edge_ready());
+    for (int z=0;z<2;z++) for(int x=0;x<2;x++) s_index[z][x]=4;
+    s_fm[4].state=0; assert(edge_class(-8,-8,1)==1);
+    s_fm[4].state=2; assert(edge_class(-8,-8,1)==0);
+    ep_stats.pressure=EP_HIGH;
+    assert(!edge_ready() && !ep_stats.bytes);
+    ep_stats.pressure=EP_NORMAL; max_block=512;
+    assert(!edge_ready() && !edge_ready() && !ep_stats.bytes);
+    edge_reset(); ep_stats.stages=0;
     max_block=128*1024;
     assert(fl_pool_open() && ep_stats.count==4);
     fl_pool_retire();
@@ -2082,10 +2149,66 @@ int main(void) {
     s_demand.ticks=120000;
     assert(!demand_ready());
     demand_finish();
-    assert(!s_demand.filled && ep_stats.demand_peak==120000);
+    assert(s_demand.filled==1 && ep_stats.demand_peak==120000);
+    /* Exhausting the probe must never lose a late material request. */
+    ep_stats.stages=EP_NEAR|EP_BOUNDS;
+    for (int i=0;i<20;i++) {
+        demand_record(3,8,1);
+        s_demand.ticks=120000;
+        assert(!demand_ready());
+        demand_request(7);
+        demand_finish();
+        assert(s_demand.previous==136 && !s_demand.paused && !s_demand.requests);
+    }
+    assert(s_demand.filled==16 && ep_stats.sampled==53);
+    assert(ep_stats.demand[3]==52);
+    demand_reset();
+    t.o[2]=1024; t.radius=256;
+    assert(demand_near(&f,&t,1,65536));
+    assert(demand_range(&f,&t,1,65536)==1 && ep_stats.bound_hits && !s_demand.vertices);
+    t.o[2]=2816;
+    assert(!demand_near(&f,&t,1,65536));  /* sphere crosses the safety margin */
+    t.o[2]=1024;
+    FarVuTile batch[]={t,t};
+    batch[1].o[2]=8000;
+    assert(!demand_near(&f,batch,2,65536));
+    t.clip=1; assert(!demand_near(&f,&t,1,65536));
+    t.clip=0; f.r[2][2]=1.25f; assert(!demand_near(&f,&t,1,65536));
+    assert(demand_range(&f,&t,1,65536)==1 && s_demand.vertices==2);
+    f.r[2][2]=1; t.radius=0; assert(!demand_near(&f,&t,1,65536));
+    /* Rounded bounds may add levels, but cannot take any away. */
+    for (int i=1;i<60000;i+=53) {
+        t.o[2]=(float)i; s_demand.vertices=0;
+        unsigned exact=demand_range(&f,&t,1,65536);
+        t.radius=256;
+        assert(!(exact & ~demand_range(&f,&t,1,65536)));
+        if (demand_near(&f,&t,1,65536)) assert(exact==1);
+        t.radius=0;
+    }
     for(int i=0;i<DEMAND_BATCHES;i++) assert(demand_ready());
     assert(!demand_ready());
     printf("Terrain demand: packed and float LOD, reset, pressure and 3/6/15-picture prediction OK\n");
+}
+""")
+        run(cc, tmp, "cloud_samples", include + r"""
+typedef struct { uint32_t rgba[4]; } GsPuff;
+""" + region(source("runtime/src/gs/gs_clouds.c"), "static inline unsigned puff_colours(", "#endif") + r"""
+int main(void) {
+    for (unsigned i=0;i<256;++i) {
+        GsPuff p;
+        for (int j=0;j<4;++j) p.rgba[j]=((i>>(2*j))&3)*0x40000001u;
+        const unsigned mask=puff_colours(&p);
+        assert((!i)==(!mask));
+        if (!mask) continue;
+        unsigned written=1, last=~0u;
+        for (int j=0;j<4;++j) {
+            if (mask & (1u<<j)) { ++written; last=p.rgba[j]; }
+            assert(last==p.rgba[j]); written+=2;
+        }
+        assert(written==10+((mask>>1)&1)+((mask>>2)&1)+(mask>>3));
+    }
+    const GsPuff invisible={{0xabcdef,0xffffff,0x345,0}};
+    assert(!puff_colours(&invisible));
 }
 """)
         run(cc, tmp, "mip_lut", source("tools/tests/mip_lut.c").replace('#include "gs_mip.h"', source("runtime/src/gs/gs_mip.h")))
@@ -2260,7 +2383,7 @@ int main(void)
         layout = (region(core, "#define IMG_PAGE", "#define K_DIMX")
                   + region(core, "#define STAGE_BLK", "/* ---- the GS stream"))
         # The EE compiler predefines mips in the default GNU dialect.
-        run(cc, tmp, "gs_map_staging", include + "#ifndef mips\n#define mips 1\n#endif\n" + layout + r"""
+        run(cc, tmp, "gs_map_staging", include + pool_host() + "#ifndef mips\n#define mips 1\n#endif\n" + layout + r"""
 #define rt_fatal(...) abort()
 #define REP_SLOTS 20
 """ + region(source("runtime/src/gs/gs_check.c"), "static void gs_map_check_one", "#ifdef AC3_TEST_SCRIPT")
@@ -2294,6 +2417,19 @@ int main(void)
         if (s_map.samples) assert(rep_slots_fit() == 10);
         if (s_map.samples && s_map.stage_shift) assert(STAGE_W == 256 && STAGE_H == 64);
     }
+    assert(post_scratch(&k_map480m,0)<0);
+    ep_stats.stages=EP_POST;
+    for (int i=0;i<64;i++) {
+        const int hd=i&1, fy=(i&2 ? 2 : 1)<<16, samples=i&4 ? 4 : 1;
+        s_map=*gs_layout(hd,fy,samples,i&8,i&16,i&32);
+        assert(s_map.slots==(hd ? 33 : (i&6)!=6 ? 41 : i&8 ? 24 : 21));
+        if (s_map.stage_shift) {
+            assert(post_scratch(&s_map,0)==240 && post_scratch(&s_map,1)<0 && post_scratch(&s_map,-1)<0);
+            assert(POST_PAGES==16 && 240+POST_PAGES<=STAGE_BLK/32);
+            s_map.samples=0; assert(post_scratch(&s_map,0)<0);
+        } else assert(post_scratch(&s_map,0)==STAGE_BLK/32);
+    }
+    ep_stats.stages=0;
     for (int small=0; small<2; ++small) for (from_ram=0; from_ram<2; ++from_ram) {
         s_map = *gs_layout(0, 2<<16, 2, small, 0, 0);
         memset(seen,0,sizeof seen); resets=0;
@@ -2316,7 +2452,8 @@ int main(void)
         # Actual layer generation, negative/positive memos, allocation and upload.
         # The footprint is synthetic. The host mocks VRAM, pins and the GS sink.
         cache = source("runtime/src/gs/gs_texcache.c")
-        run(cc, tmp, "mip_capacity", include + pool_host() + layout + r"""
+        run(cc, tmp, "mip_capacity", include + pool_host() + layout
+            + source("game/include/ac3/far_vu.h") + source("runtime/src/gs/gs_terrain_demand.h") + r"""
 #include <stdio.h>
 #define AC3_NATIVE_PS2
 #define AC3_TEST_SCRIPT
@@ -2325,6 +2462,7 @@ int main(void)
 #define GS_PSM_4 20
 #define ad(...) ((void)0)
 static int g_gs_mipmaps=1, g_mip_table=1;
+static uint32_t s_heat[128]; /* cost history reset at map entry */
 static struct { int valid, slot; } s_tmemos[TMEMO_N];
 static uint32_t s_page_epoch, s_img_frame=1, s_imgc_epoch=1, s_tile_ver[128];
 static unsigned uploads, palette, page;
@@ -2375,7 +2513,7 @@ static int ask(int i)
 static void footprint(int room,int base)
 {
     g_mip_room=room;
-    s_map=*gs_layout(0,2<<16,2,room,0,0);
+    s_map=*gs_layout(0,2<<16,2,room,room==2,room==2);
     s_post_slots=1;
     unsigned capacity=(TEXC_SLOTS-base)*3, want=capacity<9 ? capacity : 9;
     memset(s_slots,0,sizeof s_slots); imgc_reset(); ++s_img_frame;
@@ -2412,6 +2550,10 @@ int main(void)
     for (int i=0;i<70;++i) { ++s_img_frame; mpl_pump(); }
     for (int i=0;i<9;++i) assert(s_mpl[i].lv_ok);
     footprint(0,18); footprint(1,21); footprint(1,18);
+    footprint(2,18); assert(hw_stats.mip_missing==36);
+    ep_stats.stages=EP_POST;
+    footprint(2,18); assert(!hw_stats.mip_missing);
+    ep_stats.stages=0;
     /* A real slot retirement invalidates even a same-picture memo. */
     const int li=mpl_find(6,128*64+20);
     int e[3]; assert(pmip_find(384,0,-1-li,s_mpl[li].lv_ver,e));
@@ -2443,6 +2585,20 @@ int main(void)
            hw_stats.mip_early+hw_stats.mip_pinned+hw_stats.mip_pressure+hw_stats.mip_pressure_repeats);
     gsb_mip_map_begin(); gsb_mip_map_end();
     assert(!ep_stats.count && !ep_stats.bytes && !ep_stats.bad);
+    ep_stats.stages=EP_PRIORITY;
+    gsb_mip_map_begin();
+    for (int i=0;i<9;++i) gsb_mip_map_quad((unsigned)((128+i)*64+20)<<16,(6+i%8)<<16,0xffffffffu);
+    gsb_mip_map_end(); assert(s_nmpl==9);
+    s_fog_recent=3;
+    demand_request(7); demand_finish(); ++s_img_frame; mpl_pump();
+    assert(ep_stats.priority==1 && s_mpl[7].lv_ok && !s_mpl[0].lv_ok);
+    const int active=s_mpj.layer;
+    demand_request(4); demand_finish(); ++s_img_frame; mpl_pump();
+    assert(!active || s_mpl[active-1].lv_ok);
+    for (int i=0;i<70;++i) { ++s_img_frame; mpl_pump(); }
+    for (int i=0;i<9;++i) assert(s_mpl[i].lv_ok);
+    gsb_mip_map_begin(); gsb_mip_map_end();
+    assert(!s_demand.previous && !s_mpj.layer && !ep_stats.bytes);
     max_block=4096;
     gsb_mip_map_begin(); gsb_mip_map_quad(20u<<16,6u<<16,0); gsb_mip_map_end();
     assert(!s_nmpl && !ep_stats.count && !ep_stats.bytes);

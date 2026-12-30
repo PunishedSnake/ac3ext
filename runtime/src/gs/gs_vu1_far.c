@@ -297,9 +297,19 @@ static int vuf_neutral(const FarVuFrame *f, const FarVuTile *tiles, int n,
                        float cut, int dither16)
 {
     if (dither16 || tiles[0].o[2] <= cut) return 0;
+#ifdef AC3_TERRAIN_DEMAND_H
+    const int bounded = (ep_stats.stages & EP_BOUNDS) && demand_basis(f);
+#endif
     for (int i = 0; i < n; ++i) {
         const FarVuTile *t = &tiles[i];
         if (t->packed || t->o[2] <= cut || !t->nv || t->nv > 256) return 0;
+#ifdef AC3_TERRAIN_DEMAND_H
+        if (bounded && t->radius && t->o[2] - demand_extent(t) > cut) {
+            ++ep_stats.bound_hits;
+            continue;
+        }
+        if (bounded) ++ep_stats.bound_scans;
+#endif
         const float *v = (const float *)t->verts;
         for (uint32_t j = 0; j < t->nv; ++j, v += 4) {
             const float z = t->o[2] + (f->r[2][0]*v[0] + f->r[2][1]*v[1] + f->r[2][2]*v[2]);
@@ -414,6 +424,12 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
         }
     }
     const unsigned find = live & ~known;
+    int near_only = 0;
+#ifdef AC3_TERRAIN_DEMAND_H
+    if ((ep_stats.stages & EP_NEAR) && (find & ~own) && s_vuf_near && !s_rep_slots &&
+        g_gs_mipmaps && g_mip_lanes && g_mip_shared && s_nmpl && k_base > -2047 && k_base < 2047)
+        near_only = demand_near(f, tiles, n, s_sfy);
+#endif
 #ifdef AC3_NATIVE_PS2
     hw_stats.mats_kept += __builtin_popcount(known); hw_stats.mats_found += __builtin_popcount(find);
 #endif
@@ -487,6 +503,19 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
                  * levels (gs_imgcache.c), the page itself level 1 under an HD one */
                 const int hd = texrep_page(r->tp_x, r->tp_y);
                 if (hd >= 0) tex0[m] = GS_SET_TEX0(hd, 8, GS_PSM_4, 9, 9, 1, raw, cbp, GS_PSM_16, 1, 0, 1);
+#ifdef AC3_TERRAIN_DEMAND_H
+                if (near_only && hd < 0) {
+                    const int li = mpl_find((r->tp_x >> 6) | (r->tp_y >> 8) << 4,
+                                            r->clut_y << 6 | r->clut_x >> 4);
+                    if (li >= 0) {
+                        ++ep_stats.near_only;
+                        if (demand_enabled()) demand_request((unsigned)li);
+                        /* No kept entry. A later distant batch using this
+                         * same key must be free to bind its full chain. */
+                        goto registers;
+                    }
+                }
+#endif
                 int b3[3];
                 uint64_t used = 0;
                 if (page_mips(r->tp_x, r->tp_y, r->clut_x, r->clut_y, b3, &used)) {
@@ -515,7 +544,7 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
 #ifdef AC3_TERRAIN_DEMAND_H
     /* Include memoized bindings. Native tile pages, HD replacements and
      * independent palette chains have different level numbering or IDs. */
-    if ((ep_mode & (EP_LEVELS | EP_FORECAST)) && g_mip_lanes && g_gs_mipmaps &&
+    if ((ep_mode & EP_LEVELS) && g_mip_lanes && g_gs_mipmaps &&
         g_mip_shared && s_nmpl && demand_ready()) {
         const uint32_t start = prof_now();
         unsigned range = 0;
@@ -527,7 +556,7 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
             const int li = mpl_find((r->tp_x >> 6) | (r->tp_y >> 8) << 4, r->clut_y << 6 | r->clut_x >> 4);
             if (li < 0) { ++ep_stats.untracked; continue; }
             if (!range) {
-                range = ep_mode & EP_LEVELS ? demand_range(f, tiles, n, s_sfy) : 1;
+                range = near_only ? 1 : demand_range(f, tiles, n, s_sfy);
                 if (range == 15) ++ep_stats.broad;
             }
             demand_record((unsigned)li, range, mip[m] != 0);

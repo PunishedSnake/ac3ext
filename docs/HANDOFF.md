@@ -1,8 +1,18 @@
 # Handoff: taking over AC3ext development
 
 For the next renderer work, see the [S–Z roadmap](RENDERER_ROADMAP.md).
-Start by recording the d2515b6 city and canyon baseline before Stage S.
-All eight stages are planned. Pages remains the default.
+Pages remains the default. See the [December 30 measurements](RENDERER_ROADMAP.md#flight-measurements-after-719c67e)
+and [switch matrix](EMOTION_POOL.md#renderer-experiments). The log covers
+one Emotion Pool run. No paired d2515b6 timing trace is available.
+
+Compare the new logged build with `emotion_pool=15` and `renderer_stages=0`,
+then `7`, then `15`. Restart each time. Hold Hybrid, mipmaps, detail,
+480 lines, 2× smoothing and native mask 31 fixed. Include the late city
+turn, map edge, canyon river and a restart. Check that the level probe
+no longer loses late requests and that edge reuse does not change seams.
+Isolate X (16), Y (32 with bloom) and Z (64 with clouds) before combining.
+X is diagnostic. The [harness](../tools/tests/harness/RENDER_AB.md) checks
+the staging comparison. No setting promotes itself after a successful run.
 
 ## Terrain mip residency, 30 December 2026
 

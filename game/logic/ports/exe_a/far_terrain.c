@@ -34,6 +34,9 @@
 #include "ac3/scratchpad.h"
 #include "ac3/tile_model.h"
 #include "logic/port.h"
+#if defined(_EE) && defined(AC3_NATIVE_PS2)
+#include "ac3/emotion_pool.h"
+#endif
 #include "logic/terrain_variety.h"
 extern int g_tv_tile;   /* (terrain_tiles.c) */
 
@@ -64,9 +67,10 @@ int g_view_distance;          /* VIEW DISTANCE: 0 the original's, 1 extended */
  * costs more to unpack than to project). */
 typedef struct { float x, y, z, w; } __attribute__((aligned(16))) FtVertex;   /* (a VU0 vector) */
 typedef struct { u8 idx[4]; u32 uv0, uv1, uv23, rgbc, col[3]; } FtQuad;
-typedef struct { u32 addr, v0, q0; u16 nv, nq, flat_count, packed; u8 mat_over, material_mask, table; float reach; /* its quads' centres, from its origin */ } FtModel;
+typedef struct { u32 addr, v0, q0; u16 nv, nq, flat_count, packed; u8 mat_over, material_mask, table, radius256; float reach; /* its quads' centres, from its origin */ } FtModel;
 #define FT_VPOOL 24576
 #define FT_QPOOL 16384
+_Static_assert(FT_QPOOL <= UINT16_MAX, "FarVuTile quad count");
 static FtModel s_model[MAP_TILES];
 static FtVertex s_vpool[FT_VPOOL];
 /* A bounded secondary pool. Keep floats for the EE and odd-length runs.
@@ -224,6 +228,21 @@ static const FtModel *model_of(u32 index, u32 addr)
         v[2].x = (s16)w2; v[2].y = (s16)(w2 >> 16); v[2].z = (s16)w4;
         v[0].w = v[1].w = v[2].w = 1.0f;
     }
+    /* Include padded vertices, even those used only by a split band.
+     * A signed 16-bit XYZ vector fits in 222 units of 256. The byte
+     * occupies model padding and travels with every copy of the tile. */
+    m->radius256 = 0;
+#ifdef AC3_EMOTION_POOL_H
+    if (ep_stats.stages & (EP_NEAR | EP_BOUNDS)) {
+        float r2 = 0;
+        for (u32 j = 0; j < nverts; ++j) {
+            const FtVertex *v = &s_vpool[s_vused + j];
+            const float d = v->x*v->x + v->y*v->y + v->z*v->z;
+            if (d > r2) r2 = d;
+        }
+        m->radius256 = (u8)(1 + ((u32)(sqrtf(r2) + 4.f) >> 8));
+    }
+#endif
     pack_model(m);
     s_vused += nverts;
     for (u32 gouraud = 0; gouraud < 2; ++gouraud) {
@@ -564,7 +583,7 @@ static void near_tile_whole(const FtModel *m, const u32 (*quads)[FAR_VU_QUAD_WOR
     t->o[0] = (float)ox; t->o[1] = (float)oy; t->o[2] = (float)oz;
     t->fade = !clip && (float)oz + FT_TILE_REACH > fr->fade_from ? far_vu_fade((float)oz, fr->farthest) : 0;
     t->packed = 0;
-    t->verts = &s_vpool[m->v0].x; t->nv = m->nv;
+    t->verts = &s_vpool[m->v0].x; t->nv = m->nv; t->radius = (u16)m->radius256 << 8;
     t->quads = (const uint32_t *)quads[0]; t->nq = m->nq;
 }
 
@@ -705,7 +724,7 @@ int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz, int clip)
         t->o[0] = (float)ox; t->o[1] = (float)oy; t->o[2] = (float)oz;
         t->fade = !clip && (float)oz + FT_TILE_REACH > fr->fade_from ? far_vu_fade((float)oz, fr->farthest) : 0;
         t->packed = 0;
-        t->verts = &s_vpool[m->v0].x; t->nv = m->nv;
+        t->verts = &s_vpool[m->v0].x; t->nv = m->nv; t->radius = (u16)m->radius256 << 8;
         t->quads = direct[k] ? (const uint32_t *)quads[first[k]]
                               : (const uint32_t *)s_nquad[s_nbuf][cursor[k]];
         t->nq = size[k];
@@ -1461,7 +1480,7 @@ void far_terrain(u32 position, bool on, s32 near_cut)
                 dst->packed = g_far_packed && m->packed;
                 dst->fade = (u8)fade;
                 dst->verts = dst->packed ? (const void *)&s_packed[m->packed] : (const void *)&s_vpool[m->v0];
-                dst->nv = m->nv; dst->table = m->table; dst->clip = 0;
+                dst->nv = m->nv; dst->radius = (u16)m->radius256 << 8; dst->table = m->table; dst->clip = 0;
                 dst->quads = (const uint32_t *)s_vq[m->q0]; dst->nq = m->nq;
                 st_verts += m->nv; st_quads += m->nq;
                 if (varied) vary_detail(dst, m, x, z, buf, &end);

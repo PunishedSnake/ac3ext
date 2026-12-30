@@ -91,8 +91,11 @@ void platform_settings_apply(void)
     static int booted;
     if (!booted) {
         ep_mode = (unsigned)g_setting[SET_EMOTION_POOL];
+        ep_stats.stages = (unsigned)g_setting[SET_RENDERER_STAGES];
         booted = 1;
     }
+    rt_log("settings: renderer_stages %u\n", ep_stats.stages);
+    rt_log("settings: bloom %d shafts %d motion %d\n", g_setting[SET_BLOOM], g_setting[SET_LIGHT_SHAFTS], g_setting[SET_MOTION_BLUR]);
     rt_log("settings: emotion_pool %u\n", ep_mode);
     g_gs_hires = g_setting[SET_HIRES];
     { extern int g_gs_bloom, g_gs_mblur, g_gs_scanlines, g_gs_shafts;   /* (runtime/src/gs/gs_post.c) */

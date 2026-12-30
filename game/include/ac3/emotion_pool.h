@@ -6,6 +6,8 @@
  * The owner has a lease until ep_release. A reader must pin before the
  * owner releases, and unpin only after its last CPU or DMA access. */
 enum { EP_POOL = 1, EP_COST = 2, EP_LEVELS = 4, EP_FORECAST = 8 };
+/* Boot policy in renderer_stages. Keep the experiment bits independent. */
+enum { EP_NEAR = 1, EP_PRIORITY = 2, EP_BOUNDS = 4, EP_EDGE = 8, EP_PROBE = 16, EP_POST = 32, EP_CLOUD = 64 };
 enum EpOwner { EP_WORK, EP_MIP, EP_LAND, EP_SHELF, EP_OWNERS };
 enum EpPressure { EP_NORMAL, EP_ELEVATED, EP_HIGH, EP_CRITICAL };
 typedef uint32_t EpHandle;
@@ -19,6 +21,11 @@ typedef struct {
     uint32_t demand[5], absent, untracked, paused, demand_peak, pictures, broad;
     uint32_t useful[3], unused[3], missed[3];
     uint32_t service_peak, service_total, changes, pressure;
+    uint32_t stages, sampled, bound_hits, bound_scans, near_only, priority, post_reuse, post_busy;
+    uint32_t edge_hits, edge_fills, edge_skips;
+    uint32_t probe_views, probe_faces, probe_cells, probe_hidden, probe_stops, probe_peak;
+    uint32_t probe_strip, probe_run, probe_face, probe_tick;
+    uint32_t clouds, clouds_empty, clouds_qw, cloud_pending, cloud_replayed;
 } EpStats;
 extern EpStats ep_stats;
 extern unsigned ep_mode;                 /* set at boot before opening the disc */

@@ -28,6 +28,21 @@ python3 tools/tests/harness/render_ab.py candidate.elf candidate.elf eviction --
 python3 tools/tests/harness/render_ab.py candidate.elf candidate.elf demand --pool 3 15 --cache 1 1 --scene dive --mips 1 1
 ```
 
+Use `--stages BASE CANDIDATE` for the independent [renderer switches](../../../docs/EMOTION_POOL.md#renderer-experiments).
+W and X require allocator ownership on the corresponding side. Test each
+bit independently before combining them.
+
+```sh
+python3 tools/tests/harness/render_ab.py candidate.elf candidate.elf bounds --pool 15 15 --stages 0 4 --cache 1 1 --scene dive --mips 1 1
+python3 tools/tests/harness/render_ab.py candidate.elf candidate.elf bloom --pool 1 1 --stages 0 32 --cache 1 1 --scene turn --require-post-reuse
+```
+
+The second command forces 480 lines, 2× smoothing, detail, bloom and
+shafts. Expect 512×128 staging and 21 slots on the control, 256×64 and
+24 slots on Y. Require at least one successful reuse, zero busy conflicts
+and verified mip memo activity. A pass cannot prove sun visibility. Review
+a separate sun-facing route and the final post-processed framebuffer.
+
 Record low-water free bytes and peak service, ranking and observation
 times. Repeat with Pages and include a mission restart. For timing use
 the same scene and input without dump overhead, then verify on hardware.

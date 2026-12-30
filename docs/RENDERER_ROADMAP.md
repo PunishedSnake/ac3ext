@@ -1,7 +1,7 @@
 # Renderer roadmap, stages S through Z
 
-**Status, 30 December 2026.** Stage S is in opt-in trials. T and U collect
-observations. V through Z remain planned. The starting
+**Status, 30 December 2026.** S through Z have opt-in first experiments.
+X only measures visibility. Z retains full resolution. The starting
 point is [d2515b6](https://github.com/PunishedSnake/ac3ext/commit/d2515b645709967c2c462f911c5038a731b67a8d)
 on [PR #12](https://github.com/PunishedSnake/ac3ext/pull/12).
 See [Emotion Pool](EMOTION_POOL.md) for experimental switches. Release defaults are unchanged.
@@ -51,6 +51,38 @@ costs measured in Y. Priorities express implementation order, not measured gains
   and upload counts. These tests establish capacity and operation counts.
   The corresponding city frame time and visual result remain unmeasured.
 
+## Flight measurements after 719c67e
+
+The December 30 08:33 log has one boot with `emotion_pool=15`,
+`native_batch=31`, Hybrid, mipmaps, detail, extended distance and 2× edge
+smoothing. The accompanying captures identify 719c67e. The log carries
+no commit hash. Sum windows containing flight submissions only.
+
+| ID | Ending fields | Asks outside memo | Positive memo | Base only | Outside memo | Including memo | Peak submit |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 8 | 4200–10200 | 66,958 | 337,453 | 11,718 | 17.50% | 2.90% | 20,734 µs |
+| 6 | 14400–16800 | 6,934 | 17,934 | 46 | 0.66% | 0.18% | 14,010 µs |
+
+City misses include 897 first pressure refusals, 10,157 repeats, 662
+pending and two budget deferrals. The last two windows account for 10,088.
+All 46 canyon misses were pending. The 2,975 and 1,132 regular flight pairs
+had no short or late pairs. The windows still include 89 and 30 missed
+physical vblanks respectively. They include transitions. These figures
+cannot establish sustained hardware FPS.
+
+The low-water mark was 6,340,472 free bytes, with peak ownership of
+2,907,920 bytes and 280 services peaking at 10 µs. No failures, bad
+handles, pressure changes or trims appeared. S changed none of 114 choices.
+No compact uploads or compact hits were logged in these flight windows.
+The trial gives no measured gain for S or compact quadrants. At field
+10200 the level probe retained 547 pictures and paused 5,303 times.
+Discarding those pictures biased the old forecast toward quiet scenes.
+
+The console ELF load segments grew by 20,480 bytes from d2515b6 to
+719c67e. The hot section had 240 then 304 bytes left. There is no paired
+d2515b6 flight log. The historical December 29 run used a different build
+and route. Do not treat its miss rate as a controlled speed comparison.
+
 ## S. Eviction
 
 **First implementation.** Set `emotion_pool=3` to test the allocator plus
@@ -97,6 +129,11 @@ one missing estimated level range. A clipped or over-budget batch takes
 the full interval. HD pages and independent palette chains are excluded.
 This pass does not measure actual GS samples or allocate partial chains.
 
+**First trial.** Renderer bit 1 skips just the shared chain lookup in
+proven near batches. See the [contract](RENDER_CONTRACT.md). Count these
+separately from asks, positive memo hits and actual misses. Packing partial
+chains into lanes is still open.
+
 **Question.** Which levels does a visible surface actually need?
 Start in [gs_imgcache.c](../runtime/src/gs/gs_imgcache.c) and
 [gs_mip_cells.c](../runtime/src/gs/gs_mip_cells.c). The current allocator
@@ -137,10 +174,11 @@ in motion. Count underestimates separately from allocator failures.
 **First measurement.** Bit 8 uses the same layer identities for a persistence
 baseline. Compare what was submitted 3, 6 and 15 pictures ago with what was
 submitted now. Useful means intersection, unused means predicted only,
-missed means requested only. The history is reset on a new map or incomplete
-picture. All views currently contribute to the same set. There is no camera
-extrapolation or prefetch yet. This baseline gives a future motion predictor
-a score to beat.
+missed means requested only. The history is reset on a new map or high
+pressure. The current mask includes late bindings after a level probe stops.
+All views currently contribute to the same set. Renderer bit 2 can prioritize
+unpublished EE layers requested this picture or the previous one during
+warm-up. No speculative transfers or camera extrapolation yet.
 
 Extend the one-frame deferred-demand hint in recovery bit 4. Use camera
 direction, velocity and angular change to predict swept view regions.
@@ -156,6 +194,10 @@ late and unused work, displaced demand and worst-frame cost during
 straight flight, high-G reversals and the first seconds of a mission.
 
 ## V. Geometry clusters
+
+Renderer bit 4 adds whole-model bounds for terrain detail rejection and
+LOD estimation. It leaves geometry grouping unchanged. Compare accepted
+bounds with fallback scans before changing the cluster size.
 
 Build on existing VU1 batches, map material tables and retained geometry.
 At map preparation, group compatible static opaque primitives. Trial 16,
@@ -173,6 +215,11 @@ existing path. Compare emitted geometry, material switches, VIF qwords,
 waits and packet rebuilds. Extend to rigid aircraft parts after static maps.
 
 ## W. Terrain refinement
+
+Renderer bit 8 caches repeated coarse edge cells on demand after the
+bake. It reuses classifications while the view moves. It leaves height,
+seams, local edits and the retention policy for the interior grids alone.
+Projected-error refinement remains a separate experiment.
 
 The current far mesh already has rings, incremental baking, retained ranges,
 mixed-cell patches and a direction deadband. Extend it with persistent
@@ -200,6 +247,14 @@ and a new asset format are outside the first experiment.
 
 ## X. Occlusion
 
+Renderer bit 16 measures completed far-land patch runs in reverse draw
+order in a fresh 64×48 grid. It excludes split views, reflection maps,
+fading faces, non-convex faces and near-plane uncertainty. Bounds expand
+and coverage shrinks by 1.25 game pixels. A sample ends after 96 faces,
+1,024 cell visits or about 0.2 ms checked between faces. The last candidate
+ID is local to the logged tick and list. This sample covers only part of
+the draw stream. No GPU work is skipped.
+
 Rasterize conservative interior proxies for selected opaque walls,
 buildings and mountains into a small software depth grid. Trial 64×48,
 80×60 and 128×96 at 16 bits (6, 9.375 and 24 KiB respectively, excluding
@@ -220,6 +275,11 @@ Bypass the pass when measured savings fail to cover its cost.
 
 ## Y. GS memory lifetimes
 
+Renderer bit 32 borrows 16 pages from W for bloom and shafts after
+resolve, recovering three texture slots relative to full staging. The
+18-base-slot host fixture reproduced 36/108 misses without reuse and
+0/108 with reuse. This is a capacity test. Verify effect pixels on target.
+
 Extend the staging layout experiment to the 4 MiB GS address space.
 Trace producers, readers, last hardware consumption and required barriers
 for uploads, palette rows, replacement slots, W accumulation, depth,
@@ -237,6 +297,12 @@ old handles and fall back to the existing map on conflicts. Test live setting
 changes, FMV transitions, motion history, split views and replacement packs.
 
 ## Z. Selective sampling
+
+Renderer bit 64 starts with native cloud puffs. It removes redundant
+colour words and primitives whose alpha test must fail, and measures how
+many puffs are replayed. A two-colour puff with identical horizontal pairs
+uses 11 instead of 13 primitive qwords. Sky reuse and lower-resolution
+compositing still need independent depth, mask and blend validation.
 
 Start with a pass that can be isolated without changing depth or blending.
 Evaluate one sky sample outside repeated world work, retaining full coverage
@@ -285,7 +351,7 @@ It requires no per-fragment shading-rate hardware.
    Keep an experiment opt-in until its benefit survives combined tests.
    Update the renderer contract alongside any change to a shared rule.
 
-### First comparison on the current build
+### Historical layout comparison on d2515b6
 
 Follow [the harness setup](../tools/tests/harness/RENDER_AB.md). From the
 repository root, point ELF at the scripted d2515b6 executable. Use a fresh
