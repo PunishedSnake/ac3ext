@@ -1,5 +1,8 @@
 # The renderer contract
 
+The [S–Z roadmap](RENDERER_ROADMAP.md) describes proposed experiments,
+their reference paths and validation criteria. The rules below still apply.
+
 How the renderer works is in [ENGINE.md](ENGINE.md); these are the rules for changing it.
 
 One renderer, many parts. The native PS2 renderer grew as separate projects

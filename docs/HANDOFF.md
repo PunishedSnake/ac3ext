@@ -1,5 +1,9 @@
 # Handoff: taking over AC3ext development
 
+For the next renderer work, see the [S–Z roadmap](RENDERER_ROADMAP.md).
+Start by recording the d2515b6 city and canyon baseline before Stage S.
+All eight stages are planned. Pages remains the default.
+
 ## Terrain mip residency, 30 December 2026
 
 Branch `codex/adaptive-pages` after `42b9989`. Keep Pages as default.
