@@ -54,11 +54,11 @@ static GsMap s_map AC3_HOT_INIT = { 80, 160, 240 * 32, 256 * 32, 260 * 32, 41, 5
  * with the installed layout even while a settings change is pending. */
 static inline int stage_w(const GsMap *m) { return 512 >> m->stage_shift; }
 static inline int stage_h(const GsMap *m) { return 128 >> m->stage_shift; }
-static const GsMap *gs_layout(int hd, int fy, int samples, int mips, int bloom, int shafts)
+static const GsMap *gs_layout(int hd, int fy, int samples, int mip_lanes, int bloom, int shafts)
 {
     if (hd) return &k_map1080;
     if (fy != (2 << 16) || samples <= 1) return &k_map480;
-    return mips && !bloom && !shafts ? &k_map480m : &k_map480s;
+    return mip_lanes && !bloom && !shafts ? &k_map480m : &k_map480s;
 }
 #define K_DIMX GS_SET_DIMX(4, 0, 5, 1, 2, 6, 3, 7, 5, 1, 4, 0, 3, 7, 2, 6)   /* (the PS1's dither matrix, 3-bit signed) */
 int g_gs_samples;                             /* EDGE SMOOTHING: times the 3D world is drawn (0 or 1: once; 2, 4) */

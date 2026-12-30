@@ -2045,7 +2045,8 @@ int main(void)
 """)
         layout = (region(core, "#define IMG_PAGE", "#define K_DIMX")
                   + region(core, "#define STAGE_BLK", "/* ---- the GS stream"))
-        run(cc, tmp, "gs_map_staging", include + layout + r"""
+        # The EE compiler predefines mips in the default GNU dialect.
+        run(cc, tmp, "gs_map_staging", include + "#ifndef mips\n#define mips 1\n#endif\n" + layout + r"""
 #define rt_fatal(...) abort()
 #define REP_SLOTS 20
 """ + region(source("runtime/src/gs/gs_check.c"), "static void gs_map_check_one", "#ifdef AC3_TEST_SCRIPT")
