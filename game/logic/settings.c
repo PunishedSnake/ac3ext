@@ -10,30 +10,40 @@
 #include "logic/aces.h"
 #include "logic/settings.h"
 
-static const char *const k_off_on[] = { "OFF", "ON" };
-static const char *const k_screen[] = { "4:3", "16:9" };
-static const char *const k_lines[] = { "240 LINES", "480 LINES" };
-static const char *const k_output[] = { "480I", "480P", "1080I" };
-static const char *const k_edge[] = { "POP IN", "FADE" };
-static const char *const k_distance[] = { "NORMAL", "EXTENDED" };             /* (far_terrain.c) */
-static const char *const k_fixes[] = { "ORIGINAL", "FIXED" };
-static const char *const k_hud_width[] = { "4:3", "WIDER", "FULL" };
-static const char *const k_hud_size[] = { "FULL", "95%", "90%", "85%" };
-static const char *const k_menu_music[] = { "ORIGINAL", "SKY MIX" };
-static const char *const k_soundtrack[] = { "ORIGINAL", "REMASTERED" };
-static const char *const k_enemies[] = { "ORIGINAL", "AGGRESSIVE" };
-static const char *const k_controls[] = { "ORIGINAL", "MODERN" };
-static const char *const k_clouds[] = { "FLAT", "VOLUMETRIC" };
-static const char *const k_high_g[] = { "OFF", "TYPE A", "TYPE B" };
-static const char *const k_stick[] = { "ORIGINAL", "LINEAR", "SMOOTH", "PRECISE" };
-static const char *const k_rumble[] = { "OFF", "LOW", "FULL", "EXTENDED" };
-static const char *const k_bloom[] = { "OFF", "SOFT", "STRONG" };
-static const char *const k_mblur[] = { "OFF", "LOW", "HIGH" };
-static const char *const k_detail[] = { "ORIGINAL", "HIGH", "MAXIMUM" };
-static const char *const k_texcache[] = { "PAGES", "HYBRID" };
-static const char *const k_variety[] = { "OFF", "COLOUR", "TEXTURE TOO" };
-static const char *const k_rate[] = { "30", "60" };
-static const char *const k_samples[] = { "OFF", "2X", "4X" };
+/* A two-label array fits -G8. Keep menu pointers in ordinary EE
+ * read-only data, leaving scratchpad space for the scripted renderer.
+ * The shared settings flags retain their normal $gp addressing. */
+#ifdef AC3_NATIVE_PS2
+#define MENU_LABELS __attribute__((section(".rodata.settings_labels")))
+#else
+#define MENU_LABELS
+#endif
+static const char *const k_off_on[] MENU_LABELS = { "OFF", "ON" };
+static const char *const k_screen[] MENU_LABELS = { "4:3", "16:9" };
+static const char *const k_lines[] MENU_LABELS = { "240 LINES", "480 LINES" };
+static const char *const k_output[] MENU_LABELS = { "480I", "480P", "1080I" };
+static const char *const k_edge[] MENU_LABELS = { "POP IN", "FADE" };
+static const char *const k_distance[] MENU_LABELS = { "NORMAL", "EXTENDED" };             /* (far_terrain.c) */
+static const char *const k_fixes[] MENU_LABELS = { "ORIGINAL", "FIXED" };
+static const char *const k_hud_width[] MENU_LABELS = { "4:3", "WIDER", "FULL" };
+static const char *const k_hud_size[] MENU_LABELS = { "FULL", "95%", "90%", "85%" };
+static const char *const k_menu_music[] MENU_LABELS = { "ORIGINAL", "SKY MIX" };
+static const char *const k_soundtrack[] MENU_LABELS = { "ORIGINAL", "REMASTERED" };
+static const char *const k_enemies[] MENU_LABELS = { "ORIGINAL", "AGGRESSIVE" };
+static const char *const k_controls[] MENU_LABELS = { "ORIGINAL", "MODERN" };
+static const char *const k_clouds[] MENU_LABELS = { "FLAT", "VOLUMETRIC" };
+static const char *const k_high_g[] MENU_LABELS = { "OFF", "TYPE A", "TYPE B" };
+static const char *const k_stick[] MENU_LABELS = { "ORIGINAL", "LINEAR", "SMOOTH", "PRECISE" };
+static const char *const k_rumble[] MENU_LABELS = { "OFF", "LOW", "FULL", "EXTENDED" };
+static const char *const k_bloom[] MENU_LABELS = { "OFF", "SOFT", "STRONG" };
+static const char *const k_mblur[] MENU_LABELS = { "OFF", "LOW", "HIGH" };
+static const char *const k_detail[] MENU_LABELS = { "ORIGINAL", "HIGH", "MAXIMUM" };
+static const char *const k_texcache[] MENU_LABELS = { "PAGES", "HYBRID" };
+static const char *const k_variety[] MENU_LABELS = { "OFF", "COLOUR", "TEXTURE TOO" };
+static const char *const k_rate[] MENU_LABELS = { "30", "60" };
+static const char *const k_samples[] MENU_LABELS = { "OFF", "2X", "4X" };
+#undef MENU_LABELS
+
 /* 4:3 keeps the HUD's shape on a 16:9 picture; the radar's art is a little
  * taller than wide (about 0.92), so 13/16 makes it round, the rest of the HUD
  * 8% wider; full: the HUD across the whole 16:9 width */
