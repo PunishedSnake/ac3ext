@@ -44,6 +44,9 @@
 #include "ac3/scratchpad.h"
 #include "ac3/zone.h"
 #include "gs_backend.h"
+#if defined(_EE) && defined(AC3_NATIVE_PS2)
+#include "ac3/emotion_pool.h"
+#endif
 
 
 /* The backend in parts (runtime/src/gs/), in dependency order. */

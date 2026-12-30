@@ -75,6 +75,7 @@ enum SettingId {
     SET_WING_WEAPONS,    /* reserved for old configurations, no longer applied */
     SET_SPLIT_SCREEN,    /* (on no page yet) 1: two views, one above the other (split.c) */
     SET_LAYER_RULES,     /* diagnostic comparisons, docs/RENDER_CONTRACT.md */
+    SET_EMOTION_POOL,    /* boot-only allocator and renderer experiments */
     SETTING_COUNT
 };
 

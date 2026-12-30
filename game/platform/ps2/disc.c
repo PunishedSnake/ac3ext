@@ -32,6 +32,7 @@
  */
 #ifdef AC3_NATIVE_PS2
 #include "platform/ps2/hardware_stats.h"
+#include "ac3/emotion_pool.h"
 #endif
 
 #include "platform/disc.h"
@@ -420,15 +421,35 @@ static int cd_fetch(u32 lba)
 #define SHELF_LEAVES  0x300000u          /* and only while there is so much left in one piece */
 static struct { u32 lba, count, have, used; u8 *raw; } shelf[SHELF_RECORDS];
 static u32 shelf_bytes, shelf_clock;
+#ifdef AC3_EMOTION_POOL_H
+static EpHandle shelf_handle[SHELF_RECORDS];
+#endif
 static int shelf_last;                   /* where the last sector was found */
 
 static void shelf_drop(int i)
 {
     if (!shelf[i].raw) return;
     /* (raw_read hands out places in it: only for the sector being read) */
-    free(shelf[i].raw);
+#ifdef AC3_EMOTION_POOL_H
+    if (shelf_handle[i]) ep_release(&shelf_handle[i]);
+    else
+#endif
+        free(shelf[i].raw);
     shelf_bytes -= shelf[i].count * RAW_SECTOR;
     memset(&shelf[i], 0, sizeof shelf[i]);
+}
+/* Only called between game steps, after the last raw_read consumer.
+ * Never tear down a record while its sectors are still arriving. */
+uint32_t disc_trim_record(void)
+{
+    int old = -1;
+    for (int i = 0; i < SHELF_RECORDS; ++i)
+        if (shelf[i].raw && shelf[i].have == shelf[i].count &&
+            (old < 0 || shelf_clock - shelf[i].used > shelf_clock - shelf[old].used)) old = i;
+    if (old < 0) return 0;
+    const u32 n = shelf[old].count * RAW_SECTOR;
+    shelf_drop(old);
+    return n;
 }
 static int shelf_oldest(void)
 {
@@ -446,20 +467,39 @@ void disc_shelf_room(u32 bytes)
 }
 void disc_shelf(u32 lba, u32 sectors)
 {
+    if (!sectors || sectors > SHELF_BYTES / 2 / RAW_SECTOR) return;
     const u32 bytes = sectors * RAW_SECTOR;
-    if (!sectors || bytes > SHELF_BYTES / 2) return;
     for (int i = 0; i < SHELF_RECORDS; i++) if (shelf[i].raw && shelf[i].lba == lba && shelf[i].count == sectors) {
         shelf[i].used = ++shelf_clock;
         hw_stats.shelf_hits += shelf[i].have == sectors;
         return;
     }
     int at = 0;
+#ifdef AC3_EMOTION_POOL_H
+    /* Shrinking a soft limit stops new admissions. Do not evict an
+     * entire menu on one request. Existing hits above still work. */
+    if ((ep_mode & EP_POOL) && ep_stats.pressure && shelf_bytes + bytes > ep_shelf_limit(SHELF_BYTES)) {
+        ++ep_stats.refused;
+        return;
+    }
+#endif
     while (at < SHELF_RECORDS && shelf[at].raw) at++;
     while (at == SHELF_RECORDS || shelf_bytes + bytes > SHELF_BYTES) { at = shelf_oldest(); shelf_drop(at); }
-    u8 *const raw = malloc(bytes);
+    u8 *const raw =
+#ifdef AC3_EMOTION_POOL_H
+        ep_mode & EP_POOL ? ep_open(&shelf_handle[at], EP_SHELF, bytes) :
+#endif
+        malloc(bytes);
     void *volatile rest = raw ? malloc(SHELF_LEAVES) : NULL;
     free(rest);
-    if (!rest) { free(raw); return; }
+    if (!rest) {
+#ifdef AC3_EMOTION_POOL_H
+        if (shelf_handle[at]) ep_release(&shelf_handle[at]);
+        else
+#endif
+            free(raw);
+        return;
+    }
     shelf[at].lba = lba; shelf[at].count = sectors; shelf[at].have = 0; shelf[at].raw = raw; shelf[at].used = ++shelf_clock;
     shelf_bytes += bytes;
 }

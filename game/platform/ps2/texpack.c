@@ -21,6 +21,7 @@
  */
 #include "core/mem.h"
 #include "ac3/bit_scan.h"
+#include "ac3/emotion_pool.h"
 #include "platform/machine.h"
 
 #include <malloc.h>
@@ -223,6 +224,33 @@ void texpack_forget(int x, int y, int w, int h)
 /* The renderer may need memory while building its ordering table.
  * Do not allocate a bitmap on the failure path or touch live images. */
 static uint32_t s_resident[2048], s_protected[2048];
+/* Pressure service examines at most sixteen bitmap words and frees at
+ * most one record. Protect every live use, including duplicate records. */
+uint32_t texpack_trim_one(void)
+{
+    static uint32_t cursor;
+    if (!s_rep_px || !s_rep_bytes || !s_nrec) return 0;
+    const uint32_t words = (s_nrec + 31) / 32;
+    uint32_t n = 0;
+    for (int i = 0; i < s_nlive; ++i) {
+        const uint32_t k = s_live[i].rec;
+        s_protected[k >> 5] |= 1u << (k & 31);
+    }
+    for (unsigned j = 0; j < 16 && j < words; ++j) {
+        if (cursor >= words) cursor = 0;
+        const uint32_t w = cursor++, cold = s_resident[w] & ~s_protected[w];
+        if (!cold) continue;
+        const uint32_t k = 32 * w + ac3_low_bit(cold);
+        n = s_rec[k].size;
+        free(s_rep_px[k]); s_rep_px[k] = NULL;
+        s_rep_bytes -= n;
+        s_resident[w] &= ~(1u << (k & 31));
+        ++s_ver;
+        break;
+    }
+    for (int i = 0; i < s_nlive; ++i) s_protected[(uint32_t)s_live[i].rec >> 5] = 0;
+    return n;
+}
 static void trim_to(uint32_t limit)
 {
     for (int i = 0; i < s_nlive; ++i) {

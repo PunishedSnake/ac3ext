@@ -12,6 +12,7 @@
 #include "logic/port.h"
 #include "logic/settings.h"
 #include "ac3/layers.h"
+#include "ac3/emotion_pool.h"
 
 #include <osd_config.h>
 #include <stdio.h>
@@ -85,6 +86,14 @@ int platform_settings_save(void)
 
 void platform_settings_apply(void)
 {
+    /* Resources can outlive a settings menu. Change ownership policy
+     * only at boot, before opening the disc. */
+    static int booted;
+    if (!booted) {
+        ep_mode = (unsigned)g_setting[SET_EMOTION_POOL];
+        booted = 1;
+    }
+    rt_log("settings: emotion_pool %u\n", ep_mode);
     g_gs_hires = g_setting[SET_HIRES];
     { extern int g_gs_bloom, g_gs_mblur, g_gs_scanlines, g_gs_shafts;   /* (runtime/src/gs/gs_post.c) */
       g_gs_shafts = g_setting[SET_LIGHT_SHAFTS];

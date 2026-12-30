@@ -6,6 +6,7 @@
  * iop) know the game's memory as g_ram, which g_mem_ram points at.
  */
 #include "core/mem.h"
+#include "ac3/emotion_pool.h"
 
 #include <stdarg.h>
 #include <stdint.h>
@@ -130,7 +131,6 @@ void rt_fatal(const char *fmt, ...)
         SleepThread();
 }
 
-#if defined(AC3_SCRIPTED) || defined(AC3_DEBUG)
 /* How much memory is left (docs/PS2_FIT.md, "Free memory"): what malloc has
  * never asked for, what it has got back, and the largest single block. The
  * EE has 32 MB; the program and its fixed blocks end at _end, the last 128 KB
@@ -143,6 +143,14 @@ static u32 heap_free(u32 *whole)
     *whole = end - (u32)_end;
     return end - (u32)sbrk(0) + (u32)m.fordblks;
 }
+uint32_t ep_heap_available(uint32_t *capacity)
+{
+    u32 whole;
+    const u32 available = heap_free(&whole);
+    *capacity = whole;
+    return available;
+}
+#if defined(AC3_SCRIPTED) || defined(AC3_DEBUG)
 void memory_note(const char *when)
 {
     u32 whole;

@@ -1,0 +1,41 @@
+#ifndef AC3_EMOTION_POOL_H
+#define AC3_EMOTION_POOL_H
+#include <stdint.h>
+
+/* Emotion Pool. Main EE thread only. No interrupt, RPC or IOP callbacks.
+ * The owner has a lease until ep_release. A reader must pin before the
+ * owner releases, and unpin only after its last CPU or DMA access. */
+enum { EP_POOL = 1, EP_COST = 2, EP_LEVELS = 4, EP_FORECAST = 8 };
+enum EpOwner { EP_WORK, EP_MIP, EP_LAND, EP_SHELF, EP_OWNERS };
+enum EpPressure { EP_NORMAL, EP_ELEVATED, EP_HIGH, EP_CRITICAL };
+typedef uint32_t EpHandle;
+enum { EP_SLOTS = 64 };
+typedef struct {
+    uint32_t live[EP_OWNERS], bytes, peak, count, peak_count, pending;
+    uint32_t allocations, failed, exhausted, bad, split, refused;
+    uint32_t available, capacity, minimum, samples, trimmed, trim_bytes;
+    uint32_t service_peak, service_total, changes, pressure;
+} EpStats;
+extern EpStats ep_stats;
+extern unsigned ep_mode;                 /* set at boot before opening the disc */
+void *ep_open(EpHandle *owner, unsigned tag, uint32_t bytes);
+void *ep_take(EpHandle owner, uint32_t bytes, unsigned alignment);
+void *ep_pin(EpHandle owner);
+int ep_unpin(EpHandle ticket);
+int ep_release(EpHandle *owner);
+
+/* A group lives and dies as a unit. Fast path: one linear arena.
+ * On a fragmented heap retry with one region per piece. */
+int ep_group(EpHandle *handles, void **parts, const uint32_t *sizes, unsigned count, unsigned tag);
+void ep_group_release(EpHandle *handles, unsigned count);
+
+/* Cache policy. Sample between phases, never probe the largest free
+ * block by making allocations inside the renderer. */
+void ep_sample(uint32_t available, uint32_t capacity);
+uint32_t ep_shelf_limit(uint32_t maximum);
+int ep_tick(uint32_t field);
+uint32_t ep_heap_available(uint32_t *capacity);
+void ep_service(uint32_t available, uint32_t capacity);
+uint32_t disc_trim_record(void);
+uint32_t texpack_trim_one(void);
+#endif

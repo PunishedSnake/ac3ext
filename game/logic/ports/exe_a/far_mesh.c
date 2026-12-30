@@ -36,6 +36,9 @@
 #include "logic/port.h"
 #include "logic/split.h"
 #include "ac3/far_mesh.h"
+#if defined(_EE) && defined(AC3_NATIVE_PS2)
+#include "ac3/emotion_pool.h"
+#endif
 #include "logic/terrain_variety.h"
 #include "logic/tile_sets.h"
 
@@ -1174,6 +1177,38 @@ typedef struct { s16 v[4][4]; } __attribute__((aligned(16))) FlQuad;
 typedef struct { uint32_t c[4]; } __attribute__((aligned(16))) FlQuadRgb;
 static FlQuad *s_fl_quad;
 static FlQuadRgb *s_fl_rgb;
+#ifdef AC3_EMOTION_POOL_H
+static EpHandle s_cliff_owner[4];
+static int fl_pool_open(void)
+{
+    const uint32_t sizes[] = { FL_FACES * sizeof *s_fl_face, FL_FVERTS * sizeof *s_fl_fv,
+                               FL_FACES * sizeof *s_fl_quad, FL_FACES * sizeof *s_fl_rgb };
+    void *parts[4];
+    if (!ep_group(s_cliff_owner, parts, sizes, 4, EP_LAND)) return 0;
+    s_fl_face = parts[0]; s_fl_fv = parts[1];
+    s_fl_quad = parts[2]; s_fl_rgb = parts[3];
+    return 1;
+}
+
+/* No map generation is a DMA fence. Keep the old quad and colour
+ * sources pinned through display_retire_geometry, including SSAA replay.
+ * No interrupt calls the allocator. If a pin fails keep ownership until
+ * after the drain. */
+static void fl_pool_retire(void)
+{
+    EpHandle tickets[4] = {0};
+    for (int i = 0; i < 4; ++i)
+        if (s_cliff_owner[i] && ep_pin(s_cliff_owner[i])) {
+            tickets[i] = s_cliff_owner[i];
+            ep_release(&s_cliff_owner[i]);
+        }
+    display_retire_geometry();
+    for (int i = 0; i < 4; ++i)
+        if (tickets[i]) ep_unpin(tickets[i]);
+    ep_group_release(s_cliff_owner, 4);
+    s_fl_face = NULL; s_fl_fv = NULL; s_fl_quad = NULL; s_fl_rgb = NULL;
+}
+#endif
 static int s_fl_nomem;
 static u32 s_fl_nface, s_fl_nfv;
 static u16 s_fl_model[MAP_TILES][3];   /* first face, faces, 1 baked / 2 cannot (0: not yet) */
@@ -1250,14 +1285,21 @@ static int fl_faces(const FmModel *m, u32 id)
     if (e[2]) return e[2] == 1;
     if (!s_fl_face) {
         if (s_fl_nomem) { ++g_land_bake_full; return 0; }
-        s_fl_face = malloc(FL_FACES * sizeof *s_fl_face);
-        s_fl_fv = memalign(16, FL_FVERTS * sizeof *s_fl_fv);
-        s_fl_quad = memalign(64, FL_FACES * sizeof *s_fl_quad);
-        s_fl_rgb = memalign(64, FL_FACES * sizeof *s_fl_rgb);
-        if (!s_fl_face || !s_fl_fv || !s_fl_quad || !s_fl_rgb) {
-            free(s_fl_face); free(s_fl_fv); free(s_fl_quad); free(s_fl_rgb);
-            s_fl_face = NULL; s_fl_fv = NULL; s_fl_quad = NULL; s_fl_rgb = NULL;
-            s_fl_nomem = 1; ++g_land_bake_full; return 0;
+#ifdef AC3_EMOTION_POOL_H
+        if (ep_mode & EP_POOL) {
+            if (!fl_pool_open()) { s_fl_nomem = 1; ++g_land_bake_full; return 0; }
+        } else
+#endif
+        {
+            s_fl_face = malloc(FL_FACES * sizeof *s_fl_face);
+            s_fl_fv = memalign(16, FL_FVERTS * sizeof *s_fl_fv);
+            s_fl_quad = memalign(64, FL_FACES * sizeof *s_fl_quad);
+            s_fl_rgb = memalign(64, FL_FACES * sizeof *s_fl_rgb);
+            if (!s_fl_face || !s_fl_fv || !s_fl_quad || !s_fl_rgb) {
+                free(s_fl_face); free(s_fl_fv); free(s_fl_quad); free(s_fl_rgb);
+                s_fl_face = NULL; s_fl_fv = NULL; s_fl_quad = NULL; s_fl_rgb = NULL;
+                s_fl_nomem = 1; ++g_land_bake_full; return 0;
+            }
         }
     }
     e[2] = 2;
@@ -1819,6 +1861,10 @@ static int fm_sync(void)
     const int reset = topology != policy || generation != g_map_generation || s_fm_key[0] != s_grid ||
         s_fm_key[1] != s_models || s_fm_key[2] != table || s_tv_baked != tv_level();
     if (reset || revision != g_grid_revision) {
+#ifdef AC3_EMOTION_POOL_H
+        if (generation != g_map_generation && s_cliff_owner[0]) fl_pool_retire();
+        else
+#endif
         if (s_fm_key[0]) display_retire_geometry();
         const int local = !reset && (s_fl_stage == FL_DONE || (g_land_banks && g_land_rules)) && s_edit_count <= FL_EDITS &&
             g_grid_revision - revision == s_edit_count;

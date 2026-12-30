@@ -20,6 +20,7 @@
  * sound register batch and deferred memory card writes.
  */
 #ifdef AC3_NATIVE_PS2
+#include "ac3/emotion_pool.h"
 #include "platform/ps2/hardware_stats.h"
 #endif
 
@@ -309,6 +310,16 @@ static void on_field(void)
         extern uint32_t g_outside[2], g_image_calls[4], g_transfer_lost;
         rt_log("render cumulative outside filled/lost %u/%u image load/store/move/clear/lost %u/%u/%u/%u/%u\n",
                g_outside[0], g_outside[1], g_image_calls[0], g_image_calls[1], g_image_calls[2], g_image_calls[3], g_transfer_lost);
+        if (ep_mode & EP_POOL) {
+            rt_log("emotion pool: heap %u/%u low %u pressure %u changes %u samples %u total/peak us %u/%u\n",
+                   ep_stats.available, ep_stats.capacity, ep_stats.minimum, ep_stats.pressure,
+                   ep_stats.changes, ep_stats.samples, ep_stats.service_total/295, ep_stats.service_peak/295);
+            rt_log("emotion pool: live work/mip/land/disc %u/%u/%u/%u peak %u regions %u/%u opens %u pending %u split %u failed %u full %u refused %u trims %u bytes %u bad %u\n",
+                   ep_stats.live[EP_WORK], ep_stats.live[EP_MIP], ep_stats.live[EP_LAND], ep_stats.live[EP_SHELF],
+                   ep_stats.peak, ep_stats.count, ep_stats.peak_count, ep_stats.allocations, ep_stats.pending,
+                   ep_stats.split, ep_stats.failed, ep_stats.exhausted, ep_stats.refused,
+                   ep_stats.trimmed, ep_stats.trim_bytes, ep_stats.bad);
+        }
         report_trace("submit", &hw_stats.submit_trace);
         report_trace("VIF", &hw_stats.vif_trace);
         report_flight("submit", &hw_stats.submit);
@@ -410,6 +421,15 @@ int main(int argc, char **argv)
         if (!phase_run(phase))
             rt_fatal("phase %08X is not implemented\n", phase);
         phase = main_loop_step(g_ac3.phase_result);
+        if (ep_tick(g_psx.field)) {
+            const uint32_t t0 = prof_now();
+            uint32_t capacity;
+            const uint32_t available = ep_heap_available(&capacity);
+            ep_service(available, capacity);
+            const uint32_t elapsed = prof_now() - t0;
+            ep_stats.service_total += elapsed;
+            if (elapsed > ep_stats.service_peak) ep_stats.service_peak = elapsed;
+        }
 #if defined(AC3_SCRIPTED) || defined(AC3_DEBUG)
         void memory_watch(u32 phase, s32 mission);
         const u32 scene = mem_r32(0x800BCE60u);                         /* (G_SCENE; + 908 the mission) */

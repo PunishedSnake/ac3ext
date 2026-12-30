@@ -144,6 +144,23 @@ def check_batch_harness():
             raise AssertionError("accepted invalid batch log")
 
 
+def pool_host(*, disc=False):
+    """Compile the EE allocator against a configurable maximum host block."""
+    body = source("game/platform/ps2/emotion_pool.c")
+    body = body.replace('#include "ac3/emotion_pool.h"', source("game/include/ac3/emotion_pool.h"))
+    body = body.replace('#include <malloc.h>', r"""
+static uint32_t max_block=UINT32_MAX;
+static void *test_aligned(size_t alignment, size_t bytes) {
+    return bytes > max_block ? NULL : aligned_alloc(alignment,(bytes+alignment-1)&~(alignment-1));
+}
+#define memalign test_aligned
+""")
+    body += "\n#undef memalign\n"
+    if not disc:
+        body += "uint32_t disc_trim_record(void) {return 0;}\n"
+    return body + "uint32_t texpack_trim_one(void) {return 0;}\n"
+
+
 def main():
     check_batch_harness()
     cc = shlex.split(os.environ.get("CC", "cc"))
@@ -353,7 +370,9 @@ int main(void) {
     s_rec=rec; s_rep_px=px; s_nrec=2; s_rep_bytes=48;
     s_resident[0]=3; s_nlive=2; s_live[0].rec=s_live[1].rec=1;
     assert(texpack_trim_cold() && !px[0] && px[1] && s_rep_bytes==32 && s_ver==1);
-    assert(!texpack_trim_cold() && s_ver==1);
+    assert(!texpack_trim_cold() && !texpack_trim_one() && s_ver==1);
+    px[0]=malloc(16); s_resident[0]|=1; s_rep_bytes+=16;
+    assert(texpack_trim_one()==16 && !px[0] && px[1] && s_ver==2 && s_rep_bytes==32);
     s_nlive=0; assert(texpack_trim_cold() && !px[1] && !s_resident[0] && !s_rep_bytes);
 }
 """)
@@ -777,7 +796,10 @@ int main(void) {
 }
 """)
         mesh = source("game/logic/ports/exe_a/far_mesh.c")
-        run(cc, tmp, "land_edits", include + r"""
+        run(cc, tmp, "land_edits", include + pool_host() + r"""
+static void display_retire_geometry(void) {
+    assert(ep_stats.pending==ep_stats.count && ep_stats.bytes==368*1024);
+}
 #include <stdint.h>
 static inline uint32_t tile_model(uint32_t models, uint32_t number) { (void)models; (void)number; return 0; }   /* (tile_model.h; no case here asks it) */
 #include <math.h>
@@ -1157,7 +1179,17 @@ static void cells(void) {
     s_patch_used=s_fl_ns=s_fl_runs=s_fl_made=0; const u32 l=g_land_limited;
     assert(fl_cells(&w,&pw,36,30,43,37,1,1,1,-1)==FL_ROW_OK && !s_fl_ns && g_land_limited==l+14);
 }
-int main(void) { g_land_banks=0; rules(); banks(); cuts(); cells(); return 0; }
+int main(void) {
+    ep_mode=EP_POOL; g_land_banks=0; rules(); banks(); cuts(); cells();
+    assert(ep_stats.count==1 && ep_stats.bytes==368*1024);
+    fl_pool_retire();
+    assert(!ep_stats.bytes && !ep_stats.pending && !s_fl_face && !s_fl_quad);
+    max_block=128*1024;
+    assert(fl_pool_open() && ep_stats.count==4);
+    fl_pool_retire();
+    assert(!ep_stats.bytes && !ep_stats.pending && !ep_stats.bad);
+    return 0;
+}
 """, ["-lm"])
         farmesh = source("runtime/src/gs/gs_far_mesh.c")
         gsvu = source("runtime/src/gs/gs_vu1.c")
@@ -1893,6 +1925,56 @@ int main(void)
     return 0;
 }
 """)
+        run(cc, tmp, "emotion_pool", include + pool_host() + r"""
+#include <stdio.h>
+int main(void) {
+    EpHandle h=0;
+    assert(!ep_tick(500));
+    ep_mode=EP_POOL;
+    assert(ep_tick(0));
+    ep_sample(25,100); assert(!ep_stats.pressure && !ep_tick(59) && ep_tick(60));
+    ep_sample(24,100); assert(ep_stats.pressure==EP_ELEVATED && ep_shelf_limit(100)==50);
+    ep_sample(14,100); assert(ep_stats.pressure==EP_HIGH && ep_shelf_limit(100)==25);
+    ep_sample(7,100); assert(ep_stats.pressure==EP_CRITICAL && !ep_shelf_limit(100));
+    ep_sample(9,100); assert(ep_stats.pressure==EP_CRITICAL);
+    ep_sample(10,100); assert(ep_stats.pressure==EP_HIGH);
+    ep_sample(26,100); assert(ep_stats.pressure==EP_ELEVATED);
+    ep_sample(27,100); assert(!ep_stats.pressure && ep_stats.minimum==7);
+    assert(ep_tick(UINT32_MAX-10) && !ep_tick(10) && ep_tick(49));
+    unsigned char *p=ep_open(&h,EP_WORK,128);
+    assert(p && !((uintptr_t)p&63));
+    assert(ep_take(h,1,1)==p && ep_take(h,64,64)==p+64 && !ep_take(h,1,1));
+    EpHandle old=h;
+    assert(ep_pin(h)==p && ep_pin(h)==p);
+    p[127]=42;
+    assert(ep_release(&h) && !h && ep_stats.pending==1 && !ep_pin(old));
+    assert(ep_unpin(old) && p[127]==42 && ep_stats.bytes==128);
+    assert(ep_unpin(old) && !ep_stats.bytes && !ep_stats.pending);
+    assert(ep_open(&h,EP_LAND,32) && h!=old && !ep_unpin(old) && !ep_release(&old));
+    assert(!ep_take(h,3,3) && !ep_take(h,UINT32_MAX,1) && ep_release(&h));
+    EpHandle ids[EP_SLOTS]={0};
+    for (unsigned i=0;i<EP_SLOTS;i++) assert(ep_open(&ids[i],EP_WORK,10));
+    assert(!ep_open(&h,EP_MIP,64) && ep_stats.exhausted==1);
+    ep_group_release(ids,EP_SLOTS);
+    void *parts[4]; const uint32_t sizes[]={7,64,5,129};
+    max_block=128;
+    assert(!ep_group(ids,parts,sizes,4,EP_LAND));
+    for (int i=0;i<4;i++) assert(!ids[i] && !parts[i]);
+    assert(!ep_stats.bytes && !ep_stats.count && !ep_stats.pending);
+    for (int i=0;i<10000;i++) {
+        max_block=i&1 ? 256 : 4096;
+        assert(ep_group(ids,parts,sizes,4,EP_LAND));
+        assert(ep_stats.count==(i&1 ? 4 : 1));
+        for (int j=0;j<4;j++) {
+            assert(!((uintptr_t)parts[j]&63));
+            memset(parts[j],j,sizes[j]);
+        }
+        ep_group_release(ids,4);
+        assert(!ep_stats.live[EP_LAND] && !ep_stats.count);
+    }
+    printf("Emotion Pool: 10000 mixed groups, 64 descriptors, rollback and deferred release OK\n");
+}
+""")
         run(cc, tmp, "mip_lut", source("tools/tests/mip_lut.c").replace('#include "gs_mip.h"', source("runtime/src/gs/gs_mip.h")))
         run(cc, tmp, "mip_layers", include + r"""
 #include <stdio.h>
@@ -2121,7 +2203,7 @@ int main(void)
         # Actual layer generation, negative/positive memos, allocation and upload.
         # The footprint is synthetic. The host mocks VRAM, pins and the GS sink.
         cache = source("runtime/src/gs/gs_texcache.c")
-        run(cc, tmp, "mip_capacity", include + layout + r"""
+        run(cc, tmp, "mip_capacity", include + pool_host() + layout + r"""
 #include <stdio.h>
 #define AC3_NATIVE_PS2
 #define AC3_TEST_SCRIPT
@@ -2207,9 +2289,12 @@ int main(void)
             assert(index>=MPL_MAX && index<n);
         }
     }
+    ep_mode=EP_POOL;
+    max_block=55000;   /* 96,768 bytes cannot fit in one piece */
     gsb_mip_map_begin();
     for (int i=0;i<9;++i) gsb_mip_map_quad((unsigned)((128+i)*64+20)<<16,(6+i%8)<<16,0xffffffffu);
     gsb_mip_map_end(); assert(s_nmpl==9);
+    assert(ep_stats.count==9 && ep_stats.live[EP_MIP]==9*MPL_BYTES && !ep_stats.live[EP_WORK]);
     for (int i=0;i<70;++i) { ++s_img_frame; mpl_pump(); }
     for (int i=0;i<9;++i) assert(s_mpl[i].lv_ok);
     footprint(0,18); footprint(1,21); footprint(1,18);
@@ -2242,6 +2327,11 @@ int main(void)
     assert(!ask(0) && !ask(0) && hw_stats.mip_pending==2);
     assert(hw_stats.mip_missing==hw_stats.mip_deferred+hw_stats.mip_pending+
            hw_stats.mip_early+hw_stats.mip_pinned+hw_stats.mip_pressure+hw_stats.mip_pressure_repeats);
+    gsb_mip_map_begin(); gsb_mip_map_end();
+    assert(!ep_stats.count && !ep_stats.bytes && !ep_stats.bad);
+    max_block=4096;
+    gsb_mip_map_begin(); gsb_mip_map_quad(20u<<16,6u<<16,0); gsb_mip_map_end();
+    assert(!s_nmpl && !ep_stats.count && !ep_stats.bytes);
     return 0;
 }
 """)
@@ -2662,7 +2752,7 @@ int main(void){
 }
 """)
         disc = source("game/platform/ps2/disc.c")
-        run(cc, tmp, "disc_windows", include + r"""
+        run(cc, tmp, "disc_windows", include + pool_host(disc=True) + r"""
 #include <stdio.h>
 typedef uint32_t u32;
 typedef int32_t s32;
@@ -2716,6 +2806,17 @@ int main(void){
     assert(!shelf_has(5000) && !shelf_has(6000) && shelf_has(10000));    /* (the oldest have gone) */
     disc_shelf(20000,100000);assert(!shelf_has(20000));                  /* (too large: a film) */
     disc_shelf_room(~0u);assert(!shelf_bytes && !shelf_has(10000));
+    ep_mode=EP_POOL;
+    disc_shelf(0,2); shelf_keep(0,sec);
+    disc_shelf(40,1); shelf_keep(40,sec);
+    assert(ep_stats.live[EP_SHELF]==3*RAW_SECTOR);
+    ep_service(4,100);
+    assert(shelf_has(0) && !shelf_has(40) && ep_stats.trim_bytes==RAW_SECTOR);
+    disc_shelf(50,1); assert(ep_stats.refused==1);
+    ep_service(4,100); assert(ep_stats.trimmed==1);
+    shelf_keep(1,sec); ep_service(4,100); assert(!ep_stats.count && !shelf_bytes);
+    disc_shelf(33,UINT32_MAX);
+    assert(!ep_stats.bad);
 }
 """)
         run(cc, tmp, "disc_prefetch", include + r"""

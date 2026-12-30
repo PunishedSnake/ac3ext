@@ -36,7 +36,17 @@ static MipLayer *s_mpl;
 static int s_nmpl;
 #define MPL_BYTES (8192 + 2048 + 512) /* the three levels of a layer */
 static uint8_t *s_mpl_lv;             /* every layer's, kept for the map */
-static inline uint8_t *mpl_levels(int li) { return s_mpl_lv + li * MPL_BYTES; }
+#ifdef AC3_EMOTION_POOL_H
+static EpHandle s_layer_owner[MPL_MAX], s_pack_owner[2];
+static void *s_layer_store[MPL_MAX], *s_pack_store[2];
+#endif
+static inline uint8_t *mpl_levels(int li)
+{
+#ifdef AC3_EMOTION_POOL_H
+    if (s_layer_owner[0]) return s_layer_store[li];
+#endif
+    return s_mpl_lv + li * MPL_BYTES;
+}
 typedef struct { uint16_t page, clut; uint32_t bits[32]; } MipPair;
 static MipPair *s_mpp;                /* while a map is read */
 static int s_nmpp;
@@ -75,10 +85,22 @@ void gsb_mip_map_begin(void)
     s_nmpl = 0; s_nmpp = 0;
     s_mpj.layer = 0;   /* even a map without layers must release the previous build's scratch */
     s_mpl_wait_frame = s_img_frame - 1;
-    free(s_mpl); free(s_mpl_lv);
+    free(s_mpl);
+#ifdef AC3_EMOTION_POOL_H
+    /* texrep_upload copies to the packet. No REF points to these bytes. */
+    if (s_layer_owner[0]) ep_group_release(s_layer_owner, MPL_MAX);
+    else
+#endif
+        free(s_mpl_lv);
     s_mpl = NULL; s_mpl_lv = NULL;
     memset(s_mpk, 0, sizeof s_mpk);
     g_mip_layers = g_mip_layer_pairs = g_mip_pairs_alone = 0;
+#ifdef AC3_EMOTION_POOL_H
+    if (!s_mpp && (ep_mode & EP_POOL)) {
+        const uint32_t bytes[] = { MPL_PAIRS * sizeof *s_mpp, MPL_MAX * 32 * sizeof(uint32_t) };
+        if (ep_group(s_pack_owner, s_pack_store, bytes, 2, EP_WORK)) s_mpp = s_pack_store[0];
+    }
+#endif
     if (!s_mpp) s_mpp = malloc(MPL_PAIRS * sizeof *s_mpp);
 }
 /* uv0, uv1: the words with the palette and the page over them; uv2: two corners */
@@ -120,7 +142,11 @@ void gsb_mip_map_end(void)
 {
     if (!s_mpp) return;
     s_mpl = malloc(MPL_MAX * sizeof *s_mpl);
-    uint32_t (*held)[32] = malloc(MPL_MAX * sizeof *held);
+    uint32_t (*held)[32] =
+#ifdef AC3_EMOTION_POOL_H
+        s_pack_owner[0] ? s_pack_store[1] :
+#endif
+        malloc(MPL_MAX * sizeof *held);
     if (s_mpl && held) {
         /* the pairs with most cells first: the small ones fill in after */
         static uint16_t order[MPL_PAIRS], cells[MPL_PAIRS];
@@ -167,13 +193,27 @@ void gsb_mip_map_end(void)
         }
     }
     /* Retire the packing workspaces before requesting the largest block. */
-    free(held);
-    free(s_mpp);
+#ifdef AC3_EMOTION_POOL_H
+    if (s_pack_owner[0]) ep_group_release(s_pack_owner, 2);
+    else
+#endif
+    {
+        free(held);
+        free(s_mpp);
+    }
     s_mpp = NULL;
     if (s_nmpl) {
         MipLayer *fit = realloc(s_mpl, (size_t)s_nmpl * sizeof *s_mpl);
         if (fit) s_mpl = fit;
-        s_mpl_lv = malloc((size_t)s_nmpl * MPL_BYTES);
+#ifdef AC3_EMOTION_POOL_H
+        if (ep_mode & EP_POOL) {
+            uint32_t sizes[MPL_MAX];
+            for (int i = 0; i < s_nmpl; ++i) sizes[i] = MPL_BYTES;
+            if (ep_group(s_layer_owner, s_layer_store, sizes, s_nmpl, EP_MIP))
+                s_mpl_lv = s_layer_store[0];
+        } else
+#endif
+            s_mpl_lv = malloc((size_t)s_nmpl * MPL_BYTES);
     }
     if (!s_mpl_lv) {
         /* No memory or no shared pairs. On-demand builds use the same
