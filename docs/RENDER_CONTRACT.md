@@ -25,6 +25,10 @@ every overlapping owner for pins and leave invalidation, image teardown
 and world replay checks in the existing eviction path. The historical
 counters never confer ownership.
 
+Terrain observations operate on the materials already chosen for a batch.
+They cannot invalidate a binding, prefetch data or suppress a draw. Discard
+incomplete samples before scoring future demand.
+
 ## Rules for every change
 
 1. **Name what you touch.** A commit that changes drawing lists the shared

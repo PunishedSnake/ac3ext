@@ -1,6 +1,7 @@
 # Renderer roadmap, stages S through Z
 
-**Status, 30 December 2026.** Stage S is in opt-in trials. T through Z remain planned. The starting
+**Status, 30 December 2026.** Stage S is in opt-in trials. T and U collect
+observations. V through Z remain planned. The starting
 point is [d2515b6](https://github.com/PunishedSnake/ac3ext/commit/d2515b645709967c2c462f911c5038a731b67a8d)
 on [PR #12](https://github.com/PunishedSnake/ac3ext/pull/12).
 See [Emotion Pool](EMOTION_POOL.md) for experimental switches. Release defaults are unchanged.
@@ -86,6 +87,16 @@ increasing stalls, starving base pages or spending more EE time than it saves.
 
 ## T. Mip residency
 
+**First measurement.** Bit 4 of the Emotion Pool mask observes VU1 terrain
+materials after binding, including memo hits. It uses the batch view-depth
+range, target scale and the standard 64 texels per tile. The range includes
+both potential filter neighbours with a margin for quantization. It can
+overestimate demand, particularly for sparse batches. Each shared layer
+contributes one union per picture. Base-only counts layers with at least
+one missing estimated level range. A clipped or over-budget batch takes
+the full interval. HD pages and independent palette chains are excluded.
+This pass does not measure actual GS samples or allocate partial chains.
+
 **Question.** Which levels does a visible surface actually need?
 Start in [gs_imgcache.c](../runtime/src/gs/gs_imgcache.c) and
 [gs_mip_cells.c](../runtime/src/gs/gs_mip_cells.c). The current allocator
@@ -122,6 +133,14 @@ Check palette animation, long oblique polygons, rapid dives and transitions
 in motion. Count underestimates separately from allocator failures.
 
 ## U. Prediction
+
+**First measurement.** Bit 8 uses the same layer identities for a persistence
+baseline. Compare what was submitted 3, 6 and 15 pictures ago with what was
+submitted now. Useful means intersection, unused means predicted only,
+missed means requested only. The history is reset on a new map or incomplete
+picture. All views currently contribute to the same set. There is no camera
+extrapolation or prefetch yet. This baseline gives a future motion predictor
+a score to beat.
 
 Extend the one-frame deferred-demand hint in recovery bit 4. Use camera
 direction, velocity and angular change to predict swept view regions.

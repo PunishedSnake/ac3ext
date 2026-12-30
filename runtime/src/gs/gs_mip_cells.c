@@ -82,6 +82,11 @@ static int mpl_find(uint32_t page, uint32_t clut)
 /* a map's terrain: begin, every quad of its tile models, end */
 void gsb_mip_map_begin(void)
 {
+#ifdef AC3_TERRAIN_DEMAND_H
+    _Static_assert(MPL_MAX == DEMAND_LAYERS, "demand mask must cover shared layers");
+    if (ep_mode & (EP_LEVELS | EP_FORECAST)) demand_reset();
+    if (ep_mode & EP_COST) memset(s_heat, 0, sizeof s_heat);
+#endif
     s_nmpl = 0; s_nmpp = 0;
     s_mpj.layer = 0;   /* even a map without layers must release the previous build's scratch */
     s_mpl_wait_frame = s_img_frame - 1;

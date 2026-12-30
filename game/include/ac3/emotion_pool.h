@@ -15,6 +15,9 @@ typedef struct {
     uint32_t allocations, failed, exhausted, bad, split, refused;
     uint32_t available, capacity, minimum, samples, trimmed, trim_bytes;
     uint32_t cost_asks, cost_changed, cost_reads, cost_pins, cost_forced;
+    uint32_t rank_ticks, rank_peak;
+    uint32_t demand[5], absent, untracked, paused, demand_peak, pictures, broad;
+    uint32_t useful[3], unused[3], missed[3];
     uint32_t service_peak, service_total, changes, pressure;
 } EpStats;
 extern EpStats ep_stats;

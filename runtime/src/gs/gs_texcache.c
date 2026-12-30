@@ -236,7 +236,15 @@ static int texture_slot_free(int span)
     const uint64_t mask = (1ull << span) - 1;
     int lru = -1;
 #ifdef AC3_EMOTION_POOL_H
-    if (ep_mode & EP_COST) lru = residency_choose(span);
+    if (ep_mode & EP_COST) {
+#ifdef AC3_NATIVE_PS2
+        const uint32_t start = prof_now();
+#endif
+        lru = residency_choose(span);
+#ifdef AC3_NATIVE_PS2
+        ep_stats.rank_ticks += prof_now() - start;
+#endif
+    }
 #endif
     for (int pass = 0; pass < 2 && lru < 0; pass++) {
         uint32_t best = ~0u;

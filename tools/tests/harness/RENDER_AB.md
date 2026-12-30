@@ -17,6 +17,21 @@ export AC3_PCSX2=/absolute/path/to/pcsx2
 python3 tools/tests/harness/render_ab.py baseline.elf candidate.elf results
 ```
 
+For [Emotion Pool](../../../docs/EMOTION_POOL.md) compare the same new
+scripted ELF on both sides. Use a fresh directory per run. Both sides
+must log the selected mask. A missing activity log, invalid handle or
+forced eviction fails validation. Run without `--pictures` for full checks.
+
+```sh
+python3 tools/tests/harness/render_ab.py candidate.elf candidate.elf owners --pool 0 1 --cache 1 1
+python3 tools/tests/harness/render_ab.py candidate.elf candidate.elf eviction --pool 1 3 --cache 1 1 --scene turn
+python3 tools/tests/harness/render_ab.py candidate.elf candidate.elf demand --pool 3 15 --cache 1 1 --scene dive --mips 1 1
+```
+
+Record low-water free bytes and peak service, ranking and observation
+times. Repeat with Pages and include a mission restart. For timing use
+the same scene and input without dump overhead, then verify on hardware.
+
 AC3_PCSX2 can also point to an extracted AppImage directory with AppRun.
 Use a fresh output directory each time. Use --scene turn for a short check.
 The default runs turn, dive and fire at 4x and a legacy control at 1x.

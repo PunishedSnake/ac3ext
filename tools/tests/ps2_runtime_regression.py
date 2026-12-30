@@ -47,6 +47,22 @@ def check_batch_harness():
         applied = "settings: render_batch 127 smooth_sky 0\n"
         log.write_text(applied)
         assert validate(out, 1, 127) == ["TARGET_1_0.BIN"]
+        assert "emotion_pool=15" in settings("turn", "extended", pool=15)
+        counters = ("settings: emotion_pool 15\n"
+                    "emotion pool: live work/mip/land/disc 0/0/0/0 opens 3 pending 0 bad 0\n"
+                    "emotion cache: asks 22 changed 1 readbacks 1 pinned spans 0 forced 0\n"
+                    "emotion terrain: pictures 2 paused 0 untracked 1 peak us 17\n"
+                    "emotion levels: near/moderate/distant/horizon/mixed 1/2/3/4/5 base-only 1 broad batches 0\n"
+                    + "".join(f"emotion forecast: lead {h} useful 2 unused 1 missed 3\n" for h in (3,6,15)))
+        log.write_text(counters)
+        assert validate(out, 1, pool=15)
+        for key in ("pool 15", "bad 0", "opens 3", "forced 0", "lead 6", "broad batches"):
+            log.write_text(counters.replace(key, "wrong"))
+            try:
+                validate(out, 1, pool=15)
+            except ValueError:
+                continue
+            raise AssertionError(f"accepted invalid pool log for {key}")
         assert "native_batch=0" in settings("turn", "extended", 127, 0)
         log.write_text(applied + "settings: native_batch 28\n")
         assert validate(out, 1, 127, 28) == ["TARGET_1_0.BIN"]
@@ -2019,6 +2035,57 @@ int main(void) {
         assert(!ep_stats.live[EP_LAND] && !ep_stats.count);
     }
     printf("Emotion Pool: 10000 mixed groups, 64 descriptors, rollback and deferred release OK\n");
+}
+""")
+        run(cc, tmp, "terrain_demand", include + pool_host()
+            + source("game/include/ac3/far_vu.h") + source("runtime/src/gs/gs_terrain_demand.h") + r"""
+#include <stdio.h>
+int main(void) {
+    ep_mode = EP_POOL | EP_LEVELS | EP_FORECAST;
+    FarVuFrame f = {.h=128};
+    f.r[2][2]=1;
+    float v[8]={0,0,-10,1, 0,0,10,1};
+    FarVuTile t={.verts=v,.nv=2};
+    t.o[2]=512;   assert(demand_range(&f,&t,1,65536)==1);
+    t.o[2]=6144;  assert(demand_range(&f,&t,1,65536)==3);
+    t.o[2]=12288; assert(demand_range(&f,&t,1,65536)==6);
+    t.o[2]=24576; assert(demand_range(&f,&t,1,65536)==12);
+    t.o[2]=65536; assert(demand_range(&f,&t,1,65536)==8);
+    assert(demand_range(&f,&t,1,131072)==12);
+    struct { FarVertexRef tag; int16_t v[8]; } pair = {{0},{0,0,-10,1,0,0,10,1}};
+    t.verts=&pair; t.packed=1;
+    assert(demand_range(&f,&t,1,65536)==8);
+    t.o[2]=5;
+    assert(demand_range(&f,&t,1,65536)==15);
+    t.o[2]=24576; t.clip=1;
+    assert(demand_range(&f,&t,1,65536)==15);
+    t.clip=0; s_demand.vertices=DEMAND_VERTICES;
+    assert(demand_range(&f,&t,1,65536)==15);
+    demand_record(0,1,0); demand_record(0,8,1);
+    demand_record(23,12,0); demand_record(23,12,0);
+    demand_record(24,8,0);
+    demand_finish();
+    assert(ep_stats.untracked==1 && ep_stats.demand[4]==1 && ep_stats.demand[2]==1 && ep_stats.absent==1);
+    demand_reset();
+    for(unsigned frame=0;frame<32;frame++) {
+        assert(demand_ready());
+        demand_record(2,8,1); demand_record(frame&1,1,0); demand_finish();
+    }
+    assert(ep_stats.useful[0]==29 && ep_stats.unused[0]==29 && ep_stats.missed[0]==29);
+    assert(ep_stats.useful[1]==52 && !ep_stats.unused[1] && !ep_stats.missed[1]);
+    assert(ep_stats.useful[2]==17 && ep_stats.unused[2]==17 && ep_stats.missed[2]==17);
+    ep_sample(7,100);
+    assert(!demand_ready() && !demand_ready() && ep_stats.paused==1);
+    demand_finish();
+    assert(!s_demand.filled);
+    ep_sample(60,100);
+    s_demand.ticks=120000;
+    assert(!demand_ready());
+    demand_finish();
+    assert(!s_demand.filled && ep_stats.demand_peak==120000);
+    for(int i=0;i<DEMAND_BATCHES;i++) assert(demand_ready());
+    assert(!demand_ready());
+    printf("Terrain demand: packed and float LOD, reset, pressure and 3/6/15-picture prediction OK\n");
 }
 """)
         run(cc, tmp, "mip_lut", source("tools/tests/mip_lut.c").replace('#include "gs_mip.h"', source("runtime/src/gs/gs_mip.h")))

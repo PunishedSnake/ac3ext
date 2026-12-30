@@ -9,6 +9,31 @@ after changing it. The default `0` keeps the legacy owners. Compare the same
 mission, camera, pack and renderer settings in both runs. Console releases
 suppress routine logs. Use the logged build for attribution.
 
+## Boot settings
+
+The hidden `emotion_pool` entry in `AC3EXT.CFG` is a mask. Add the values
+for the experiments you want. The setting is independent of `texcache`.
+
+| Value | Feature | Counter |
+|---|---|---|
+| 1 | EE regions, deferred release and pressure policy | `emotion pool` |
+| 2 | Stage S page selection | `emotion cache` |
+| 4 | Stage T terrain level estimates | `emotion levels` |
+| 8 | Stage U layer persistence baseline | `emotion forecast` |
+
+For allocator testing use 1. Add S for 3. Use 5 or 9 to isolate each terrain
+probe with the allocator. Use 15 for all four. Release settings default to 0.
+The real PS2 build applies the same options with routine logging suppressed.
+
+Watch the worst total ranking time per picture and the peak observation
+time alongside frame timing. These measurements exclude the ensuing uploads.
+The terrain probes inspect at most 2,048 vertices per picture. They stop
+between batches at 256 batches, about 0.4 ms of timed work or high pool
+pressure. The time limit can overshoot by one batch. Paused pictures break
+forecast history and are not counted as complete. A zero count of observed
+pictures provides no evidence of quality or savings. See the
+[comparison procedure](../tools/tests/harness/RENDER_AB.md).
+
 ## Who owns what
 
 | Owner | Acquired | Safe to return |

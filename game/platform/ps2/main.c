@@ -321,9 +321,20 @@ static void on_field(void)
                    ep_stats.trimmed, ep_stats.trim_bytes, ep_stats.bad);
         }
         if (ep_mode & EP_COST)
-            rt_log("emotion cache: asks %u changed %u readbacks %u pinned spans %u forced %u\n",
+            rt_log("emotion cache: asks %u changed %u readbacks %u pinned spans %u forced %u peak us %u\n",
                    ep_stats.cost_asks, ep_stats.cost_changed, ep_stats.cost_reads,
-                   ep_stats.cost_pins, ep_stats.cost_forced);
+                   ep_stats.cost_pins, ep_stats.cost_forced, ep_stats.rank_peak/295);
+        if (ep_mode & (EP_LEVELS | EP_FORECAST))
+            rt_log("emotion terrain: pictures %u paused %u untracked %u peak us %u\n",
+                   ep_stats.pictures, ep_stats.paused, ep_stats.untracked, ep_stats.demand_peak/295);
+        if (ep_mode & EP_LEVELS)
+            rt_log("emotion levels: near/moderate/distant/horizon/mixed %u/%u/%u/%u/%u base-only %u broad batches %u\n",
+                   ep_stats.demand[0], ep_stats.demand[1], ep_stats.demand[2], ep_stats.demand[3],
+                   ep_stats.demand[4], ep_stats.absent, ep_stats.broad);
+        if (ep_mode & EP_FORECAST)
+            for (int i = 0; i < 3; ++i)
+                rt_log("emotion forecast: lead %d useful %u unused %u missed %u\n", i == 2 ? 15 : 3*(i+1),
+                       ep_stats.useful[i], ep_stats.unused[i], ep_stats.missed[i]);
         report_trace("submit", &hw_stats.submit_trace);
         report_trace("VIF", &hw_stats.vif_trace);
         report_flight("submit", &hw_stats.submit);

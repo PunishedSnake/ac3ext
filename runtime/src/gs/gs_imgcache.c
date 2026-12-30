@@ -200,6 +200,13 @@ void gsb_report_cache(void)
 /* at a frame's start (gs_display.c) */
 static void imgc_frame(void)
 {
+#ifdef AC3_TERRAIN_DEMAND_H
+    if (ep_mode & EP_COST) {
+        if (ep_stats.rank_ticks > ep_stats.rank_peak) ep_stats.rank_peak = ep_stats.rank_ticks;
+        ep_stats.rank_ticks = 0;
+    }
+    if (ep_mode & (EP_LEVELS | EP_FORECAST)) demand_finish();
+#endif
     s_img_frame++;
     mip_demand_frame();
     s_fog_strips = 0;
