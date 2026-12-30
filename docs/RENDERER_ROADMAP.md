@@ -1,9 +1,9 @@
 # Renderer roadmap, stages S through Z
 
-**Status, 30 December 2026.** All eight stages are planned. The starting
+**Status, 30 December 2026.** Stage S is in opt-in trials. T through Z remain planned. The starting
 point is [d2515b6](https://github.com/PunishedSnake/ac3ext/commit/d2515b645709967c2c462f911c5038a731b67a8d)
 on [PR #12](https://github.com/PunishedSnake/ac3ext/pull/12).
-This plan adds no runtime switches, changes no defaults and reserves no bits.
+See [Emotion Pool](EMOTION_POOL.md) for experimental switches. Release defaults are unchanged.
 [RENDER_CONTRACT.md](RENDER_CONTRACT.md) governs implementation.
 [HANDOFF.md](HANDOFF.md) records the current builds and outstanding tests.
 
@@ -51,6 +51,21 @@ costs measured in Y. Priorities express implementation order, not measured gains
   The corresponding city frame time and visual result remain unmeasured.
 
 ## S. Eviction
+
+**First implementation.** Set `emotion_pool=3` to test the allocator plus
+cost-aware page eviction. Compare with `1` for the allocator alone, or
+`2` against `0` to isolate the policy. A 128-entry table counts recent
+canonical requests, including memo hits, and observed page readbacks. Counts
+decay with gaps in use. Credit expires at 64 clock ticks. A shared image
+slot gets extra protection against repeatedly destroying compact quadrants
+and mip lanes. Empty, previous-picture and replay-safe runs take precedence
+over credits. If no unpinned run exists the mandatory page fallback remains.
+
+The host regression compares the same 108,000 draws on a four-slot arena.
+The first weighting increased traffic, so the revised test gates on total
+bytes as well as correctness. In this fixture, 3,818,504 KiB fell to
+3,453,592 KiB. The burst test fell from 320 to 313 uploads. These are
+synthetic transfer counts. Recheck on the EE with real cache sizes.
 
 **Question.** Can we keep expensive pages through a burst of one-off draws?
 Start in [gs_texcache.c](../runtime/src/gs/gs_texcache.c) and

@@ -320,6 +320,10 @@ static void on_field(void)
                    ep_stats.split, ep_stats.failed, ep_stats.exhausted, ep_stats.refused,
                    ep_stats.trimmed, ep_stats.trim_bytes, ep_stats.bad);
         }
+        if (ep_mode & EP_COST)
+            rt_log("emotion cache: asks %u changed %u readbacks %u pinned spans %u forced %u\n",
+                   ep_stats.cost_asks, ep_stats.cost_changed, ep_stats.cost_reads,
+                   ep_stats.cost_pins, ep_stats.cost_forced);
         report_trace("submit", &hw_stats.submit_trace);
         report_trace("VIF", &hw_stats.vif_trace);
         report_flight("submit", &hw_stats.submit);

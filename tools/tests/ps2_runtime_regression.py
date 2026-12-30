@@ -1647,7 +1647,7 @@ int main(void)
 
         image = source("runtime/src/gs/gs_imgcache.c")
         # Real policy, binding, LRU and ownership. No GS or disc needed.
-        run(cc, tmp, "adaptive", include + r"""
+        run(cc, tmp, "adaptive", include + pool_host() + r"""
 #include <stdio.h>
 #define AC3_TEST_SCRIPT 1
 #define TEXC_SLOTS_MAX 4
@@ -1675,7 +1675,9 @@ typedef struct { int tw_mask_x, tw_mask_y; } RasterState;
 typedef struct { int tpx, tpy, depth; } PrimState;
 typedef struct { int u0,v0,scale,levels,tw_log,th_log; uint64_t tex0; } TexRepUse;
 """ + region(cache, "typedef struct {", "static inline uint64_t span_mask")
-        + region(cache, "static inline int page_indexable", "static int s_hybrid;")
+        + region(cache, "static inline int page_indexable", "static uint32_t s_clut_frame;")
+        + "static struct { int state; uint32_t clock; } s_world;\n"
+        + source("runtime/src/gs/gs_residency.h")
         + source("runtime/src/gs/gs_adaptive.h")
         + region(image, "#define IMGC_N", "/* A miss is only valid")
         + "static unsigned s_votes, s_preferred;\n"
@@ -1683,24 +1685,27 @@ typedef struct { int u0,v0,scale,levels,tw_log,th_log; uint64_t tex0; } TexRepUs
         + region(image, "static void imgc_reset(", "/* sky_copy_strips switches")
         + region(cache, "static int texture_slot_free(", "static int texture_slot_lookup(") + r"""
 static unsigned transferred;
+static uint64_t churn_bytes;
 static void imgc_upload(const ImgEnt *g) {
     assert(g->h==128 && g->w==(32<<g->depth) && g->tbw==2);
     assert(g->off%(1<<g->order)==0 && g->off+(1<<g->order)<=512);
     for(int i=0;i<(1<<g->order);i++) assert(imgc_owner(g->off+i)==1+g-s_imgc);
-    transferred+=g->w*g->h*2;
+    transferred+=g->w*g->h*2; churn_bytes+=g->w*g->h*2;
 }
 static int texture_slot(int x,int y,int d) {
     for(int i=0;i<4;i++) {
         TexSlot *s=&s_slots[i];
         if(s->valid && s->tpx==x && s->tpy==y && s->depth==d) {
             s->used=++s_use_clock;
+            if(ep_mode & EP_COST) residency_touch(page_key(x,y,d),0);
             return TEXC_BLOCK0+i*128;
         }
     }
     const int span=slot_span(d), i=texture_slot_free(span);
     for(int j=0;j<span;j++) s_slots[i+j]=(TexSlot){.valid=1,.head=i,.used=++s_use_clock,
                                                    .tpx=j?-1:x,.tpy=y,.depth=d};
-    transferred+=span*32768;
+    if(ep_mode & EP_COST) residency_touch(page_key(x,y,d),0);
+    transferred+=span*32768; churn_bytes+=span*32768;
     return TEXC_BLOCK0+i*128;
 }
 static int s_page_lazy,s_lazy_tpx,s_lazy_tpy,s_lazy_depth,s_tex_src,s_bind_n,s_fb_t=-1;
@@ -1726,6 +1731,7 @@ static int draw(PrimState p, int pal) {
 }
 static void reset(int mode) {
     s_img_on=-1; g_gs_imgcache=mode;
+    if(ep_mode & EP_COST) memset(s_heat,0,sizeof s_heat);
     imgc_layout(); imgc_reset();
     assert(s_hybrid==(mode==1 || mode==2));
     memset(s_slots,0,sizeof s_slots);
@@ -1761,6 +1767,7 @@ static void check_arena(void) {
 static void churn_test(void) {
     reset(2);
     int h=0, draws=0, cuts=0;
+    churn_bytes=0;
     for(int f=0;f<12000;f++) {
         if(f%179==0) {reset(1); reset(0); reset(2);}
         frame();
@@ -1797,7 +1804,7 @@ static void churn_test(void) {
             check_arena();
         }
     }
-    printf("Adaptive Pages churn: draws %d compact %d uploads %d\n",draws,h,cuts);
+    printf("Adaptive Pages churn: draws %d compact %d uploads %d total KiB %u\n",draws,h,cuts,(unsigned)(churn_bytes>>10));
     assert(h>cuts && cuts>0);
 }
 int main(void) {
@@ -1894,6 +1901,45 @@ int main(void) {
         }
     }
     churn_test();
+    const uint64_t reference=churn_bytes;
+    reset(0);
+    /* One hot page and bursts of four streaming pages. Same trace twice. */
+    unsigned reloads[2];
+    for (int mode=0;mode<2;mode++) {
+        ep_mode=mode ? EP_COST : 0;
+        reset(0);
+        for(int i=0;i<64;i++) {
+            for(int j=0;j<5;j++) texture_slot(320,0,0);
+            for(int j=0;j<4;j++) texture_slot(384+64*((i*4+j)%10),0,0);
+        }
+        reloads[mode]=transferred/32768;
+    }
+    printf("Emotion cache: burst uploads %u -> %u\n",reloads[0],reloads[1]);
+    assert(reloads[1]<reloads[0] && ep_stats.cost_changed);
+    reset(0);
+    memset(s_heat,0,sizeof s_heat);
+    texture_slot(320,0,1);
+    texture_slot(448,0,0);
+    texture_slot(512,0,0);
+    pinned_slots=1;
+    assert(residency_choose(1)==2 && ep_stats.cost_pins);
+    pinned_slots=2;
+    assert(residency_choose(1)==2);
+    pinned_slots=15;
+    assert(residency_choose(2)<0 && ep_stats.cost_forced);
+    pinned_slots=3;
+    residency_touch(page_key(448,0,0),2);
+    assert(residency_choose(1)==3 && ep_stats.cost_reads);
+    s_world.state=1; s_world.clock=s_slots[2].used;
+    assert(residency_choose(1)==2);
+    s_world.state=0;
+    s_use_clock+=129;
+    assert(residency_choose(1)==2);
+    pinned_slots=0;
+    assert(residency_choose(2)==0);
+    seed=12345678;
+    churn_test();
+    assert(churn_bytes<reference);
     reset(0);
 }
 """)
@@ -2225,7 +2271,8 @@ static void vram_read(int x,int y,int w,int h,uint16_t *d,int stride)
 static uint32_t page_version(int x,int y,int depth) { return s_tile_ver[(x>>6)+(y>>6)*16]; }
 """ + source("game/platform/ps2/hardware_stats.h") + "\nstruct hardware_stats hw_stats;\n"
         + region(cache, "typedef struct {", "static inline uint64_t span_mask")
-        + region(cache, "static uint32_t s_clut_frame", "static inline unsigned chash_of")
+        + "static uint32_t s_clut_frame;\n"
+        + region(cache, "static uint32_t s_frame_clock", "static inline unsigned chash_of")
         + region(image, "#define IMGC_N", "static void imgc_layout(")
         + region(image, "/* A miss is only valid", "/* The regular build reports")
         + region(image, "static inline int imgc_pinned(", "static void imgc_upload(")

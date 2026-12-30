@@ -128,6 +128,11 @@ endif
 COLD = game/logic/start_screen game/logic/wing_hangar game/logic/wing_planes game/logic/ports/o2_a/movie_page runtime/src/jpeg
 $(COLD:%=$(BUILD)/%.o): EE_CFLAGS += -G0
 
+# Keep the disc reader's private state in EE RAM. Emotion Pool and the
+# scripted build together would otherwise exceed the scratchpad limit.
+$(BUILD)/game/platform/ps2/disc.o: EE_CFLAGS += -G0
+$(BUILD)/game/platform/ps2/disc.o: Makefile.native
+
 all: $(ELF)
 	$(EE_TOOL_PREFIX)size $(ELF)
 

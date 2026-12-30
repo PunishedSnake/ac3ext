@@ -20,6 +20,11 @@ or replay reader must pin its storage through the existing completion
 point. Only the owner can declare a cache entry disposable. Pressure
 alone never invalidates a live pointer.
 
+Stage S may change the choice of a victim. It must check all slots of
+every overlapping owner for pins and leave invalidation, image teardown
+and world replay checks in the existing eviction path. The historical
+counters never confer ownership.
+
 ## Rules for every change
 
 1. **Name what you touch.** A commit that changes drawing lists the shared
