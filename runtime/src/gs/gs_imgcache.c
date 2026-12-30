@@ -752,7 +752,9 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
 #endif
     }
 #if defined(AC3_TEST_SCRIPT) && !defined(AC3_NO_MIP_CHECK)
-    else if (!layer) {   /* kept levels: made now from the page and palette as they are, would they be the same? */
+    /* The reuse probe reads a full page into s_mp_page. A suspended
+     * layer still owns that buffer until its last cell is published. */
+    else if (!layer && !s_mpj.layer) {
         static uint32_t reuse, stale_page, stale_pal, stale_lv;
         if (!(++reuse & 15)) {
             uint16_t pal2[16];

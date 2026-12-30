@@ -136,7 +136,7 @@ static void state_forget(void)
  * the VRAM) scaled into every target it touches. */
 static void targets_load_piece(int x, int y, int w, int h, const uint16_t *src, int stride)
 {
-    const int step_x = STAGE_W - 8, step_y = STAGE_H;   /* room for stage_into's outward alignment */
+    const int step_x = STAGE_W, step_y = STAGE_H;
     int any = 0;
     for (int t = 0; t < 2 && !s_hr_off; t++) {
         const HiresTarget *r = &s_hr[t];
@@ -145,9 +145,12 @@ static void targets_load_piece(int x, int y, int w, int h, const uint16_t *src, 
         const int x1 = x + w < r->x + r->w ? x + w : r->x + r->w, y1 = y + h < r->y + r->h ? y + h : r->y + r->h;
         if (x1 <= x0 || y1 <= y0) continue;
         for (int cy = y0; cy < y1; cy += step_y)
-            for (int cx = x0; cx < x1; cx += step_x) {
-                const int cw = x1 - cx < step_x ? x1 - cx : step_x, ch = y1 - cy < step_y ? y1 - cy : step_y;
+            for (int cx = x0; cx < x1; ) {
+                /* Only the first piece needs leading alignment padding. */
+                const int room = step_x - (cx & 7);
+                const int cw = x1 - cx < room ? x1 - cx : room, ch = y1 - cy < step_y ? y1 - cy : step_y;
                 stage_into(t, cx, cy, cw, ch, src ? src + (size_t)(cy - y) * stride + (cx - x) : NULL, stride);
+                cx += cw;
             }
         any = 1;
     }

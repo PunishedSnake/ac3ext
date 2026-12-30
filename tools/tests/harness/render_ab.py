@@ -113,6 +113,8 @@ def validate(out, field, batch=None, native=None, *, mips=None, sky=0, recovery=
             raise ValueError(f"unconfirmed recovery mask {recovery} in {out}")
     if re.search(r"(?:(?:near|terrain detail) cumulative .*?|VU remap checked [0-9]+) bad [1-9]", log):
         raise ValueError(f"terrain cache or remap mismatch in {out}")
+    if re.search(r"mip (?:reuse )?check: [^\n]*(?:\blevel(?: \d+)? differs\b|\b[1-9]\d* stale\b)", log):
+        raise ValueError(f"mip generation or reuse mismatch in {out}")
     if re.search(r"FATAL|gs check:|\b[1-9]\d* differ\b", log):
         raise ValueError(f"runtime check failed in {out}")
     for name, size in (("RAM", 2097152), ("VRAM", 1048576)):

@@ -12,12 +12,23 @@ static int adaptive_space(int blocks)
         } else if (s->tpx == -2) {
             for (int j = 0; j < TEXC_SLOT_BLKS; j += blocks) {
                 const int off = i*TEXC_SLOT_BLKS + j;
-                int b = 0;
-                while (b < blocks && !imgc_owner(off+b)) b += 2;
-                if (b == blocks) return off;
+                /* A 32-block region below 96 is either empty or owned
+                 * throughout. The last region also holds L2/L3 starts.
+                 * Only a record starting at off can be a cold victim. */
+                const int owner = imgc_owner(off);
+                if (!owner) {
+                    if (blocks == 64 && imgc_owner(off+32)) continue;
+                    if (j + blocks == TEXC_SLOT_BLKS) {
+                        const int base = i*TEXC_SLOT_BLKS;
+                        if (imgc_owner(base+104) || imgc_owner(base+112) ||
+                            imgc_owner(base+120) || imgc_owner(base+122) ||
+                            imgc_owner(base+124)) continue;
+                    }
+                    return off;
+                }
                 /* Only an entire cold compact entry of the same size.
                  * Never move a mip chain or split a larger allocation. */
-                const int id = imgc_owner(off+b) - 1;
+                const int id = owner - 1;
                 const ImgEnt *g = &s_imgc[id];
                 if (g->depth != 8 && g->off == off && (1 << g->order) == blocks &&
                     s_img_frame - g->frame > 2 && (cold < 0 || g->used < s_imgc[cold].used)) cold = id;

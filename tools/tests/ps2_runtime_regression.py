@@ -132,7 +132,10 @@ def check_batch_harness():
                     continue
                 raise AssertionError("accepted unverified mip layout")
         for body in ("", applied.replace("127", "0"), applied.replace("sky 0", "sky 1"),
-                     applied + "terrain detail cumulative hits 5 checks 1 bad 1"):
+                     applied + "terrain detail cumulative hits 5 checks 1 bad 1",
+                     applied + "mip check: page 6,0 palette 22 level 1 differs",
+                     applied + "mip reuse check: page 6,0 palette 320,128: level differs (page changed)",
+                     applied + "mip reuse check: 256 checked, 1 stale (page changed 1, palette changed 0)"):
             log.write_text(body)
             try:
                 validate(out, 1, 127)
@@ -1842,6 +1845,22 @@ int main(void) {
     s_imgc[0]=(ImgEnt){.valid=1,.depth=8,.order=5};
     owner_fill(0,512,1);
     assert(adaptive_space(32)==-1 && s_imgc[0].valid);
+    /* Compare both compact sizes against a block scan for every subset
+     * of the nine legal mip regions, including isolated small levels. */
+    const int starts[]={0,32,64,96,104,112,120,122,124};
+    for (int bits=0;bits<512;++bits) {
+        owner_fill(0,128,0);
+        for (int k=0;k<9;++k) if (bits>>k & 1) owner_fill(starts[k],32>>(2*(k/3)),1);
+        for (int n=32;n<=64;n*=2) {
+            int want=-1;
+            for (int j=0;j<128;j+=n) {
+                int b=0;
+                while (b<n && !imgc_owner(j+b)) ++b;
+                if (b==n) { want=j; break; }
+            }
+            assert(adaptive_space(n)==want);
+        }
+    }
     churn_test();
     reset(0);
 }
@@ -2053,12 +2072,13 @@ int main(void)
         + region(source("runtime/src/gs/gs_texrep.c"), "static int rep_slots_fit(", "/* at a frame's start") + r"""
 typedef struct { int valid, x, y, w, h; } HiresTarget;
 static HiresTarget s_hr[2] = {{1, 5, 3, 640, 257}, {1, 5, 260, 640, 249}};
-static int s_hr_off, resets, from_ram;
+static int s_hr_off, resets, from_ram, copies;
 static uint16_t src[512][1040];
 static uint8_t seen[512][1024];
 static void state_forget(void) { ++resets; }
 static void stage_into(int t, int x, int y, int w, int h, const uint16_t *p, int stride)
 {
+    ++copies;
     assert(w > 0 && h > 0 && h <= STAGE_H);
     assert(((x+w+7)&~7) - (x&~7) <= STAGE_W);
     assert(y >= s_hr[t].y && y+h <= s_hr[t].y+s_hr[t].h);
@@ -2086,6 +2106,14 @@ int main(void)
         assert(resets==1);
         for (int y=0;y<512;++y) for (int x=0;x<1024;++x)
             assert(seen[y][x] == (x>=5 && x<645 && y>=3 && y<509));
+        /* An aligned stage-width transfer needs one packet. An unaligned
+         * prefix still fits when its padding is included in the width. */
+        for (int pad=0;pad<8;++pad) for (int extra=0;extra<2;++extra) {
+            memset(seen,0,sizeof seen); copies=0;
+            targets_load_piece(8+pad,3,STAGE_W-pad+extra,1,from_ram ? &src[2][6+pad] : NULL,1040);
+            assert(copies==1+extra);
+            for (int x=0;x<645;++x) assert(seen[3][x]==(x>=8+pad && x<8+STAGE_W+extra));
+        }
     }
     return 0;
 }
@@ -2201,6 +2229,13 @@ int main(void)
     g_gs_mipmaps=0; assert(!ask(0)); g_gs_mipmaps=1;
     g_mip_lanes=0; assert(!ask(0)); g_mip_lanes=1;
     assert(s_memo_checks && !s_memo_bad);
+    /* Raw hits are legal during a multi-frame layer build. Scripted
+     * rechecks must not overwrite that job's source with the raw page. */
+    s_mpj.layer=li+1;
+    memset(s_mp_page,0x55,sizeof s_mp_page);
+    for (int i=0;i<32;++i) { ++s_img_frame; assert(ask(9) && uploads==36); }
+    for (int i=0;i<64*256;++i) assert(s_mp_page[i]==0x5555);
+    s_mpj.layer=0;
     /* Reset and request during a partial layer refresh. This is neither
      * a failed GS reservation nor a spent on-demand CPU quota. */
     imgc_reset(); s_mpl[li].lv_ok=0;
