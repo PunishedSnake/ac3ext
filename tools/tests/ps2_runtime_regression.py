@@ -2821,7 +2821,8 @@ int main(void)
            hw_stats.mip_early+hw_stats.mip_pinned+hw_stats.mip_pressure+hw_stats.mip_pressure_repeats);
     gsb_mip_map_begin(); gsb_mip_map_end();
     assert(!ep_stats.count && !ep_stats.bytes && !ep_stats.bad);
-    ep_stats.stages=EP_PRIORITY;
+    ep_stats.stages=EP_PRIORITY|EP_CLOCK;
+    ep_stats.policy=EP_JOBS;
     gsb_mip_map_begin();
     for (int i=0;i<9;++i) gsb_mip_map_quad((unsigned)((128+i)*64+20)<<16,(6+i%8)<<16,0xffffffffu);
     gsb_mip_map_end(); assert(s_nmpl==9);
@@ -2842,12 +2843,58 @@ int main(void)
     assert(s_mpj.at>old_at && s_mpj.at<=old_at+4 && !s_mpl[active-1].lv_ok);
     mpl_idle(0); assert(ep_stats.jobs==1 && !s_mpj.ready);
     s_flip_pending=0;
+    uint8_t order[MPL_MAX];
+    mpl_vote(&s_mpl[3]); mpl_vote(&s_mpl[4]); mpl_vote(&s_mpl[4]);
+    mpl_order(order,active-1);
+    assert(order[0]==active-1 && order[1]==4 && order[2]==3);
+    const int cursor=s_mpj.at;
+    volatile uint32_t field=0;
+    s_mpj.ready=1; mpl_slice(0,&field,UINT32_MAX);
+    assert(s_mpj.ready && cursor==s_mpj.at);
+    ep_stats.pressure=1; mpl_slice(0,&field,0);
+    assert(s_mpj.ready && cursor==s_mpj.at);
+    ep_stats.pressure=0;
+    mip4_palette(s_mp_pals[s_mpl[active-1].cell[s_mp_order[cursor]]]);
+    mpl_slice(0,&field,0);
+    assert(s_mpj.at>cursor && s_mpj.at<=cursor+64 && !s_mpl[active-1].lv_ok);
+    assert(ep_stats.job_paced==1 && !s_mpj.ready);
     demand_request(4); demand_finish(); ++s_img_frame; mpl_pump();
     assert(!active || s_mpl[active-1].lv_ok);
     for (int i=0;i<70;++i) { ++s_img_frame; mpl_pump(); }
     for (int i=0;i<9;++i) assert(s_mpl[i].lv_ok);
     gsb_mip_map_begin(); gsb_mip_map_end();
     assert(!s_demand.previous && !s_mpj.layer && !ep_stats.bytes);
+    /* Same nine synthetic layers, with a burst on a late layer. Compare
+     * request-weighted order with circular priority and check every byte. */
+    unsigned cold[3];
+    static uint8_t reference[9][MPL_BYTES];
+    for (int pass=0;pass<3;++pass) {
+        ep_stats.policy=pass ? EP_JOBS : 0;
+        gsb_mip_map_begin();
+        for (int i=0;i<9;++i) gsb_mip_map_quad((unsigned)((128+i)*64+20)<<16,(6+i%8)<<16,0xffffffffu);
+        gsb_mip_map_end();
+        assert(s_nmpl==9);
+        memset(s_slots,0,sizeof s_slots); imgc_reset(); ++s_img_frame;
+        pinned_slots=0; uploads=0; s_fog_recent=3;
+        memset(&hw_stats,0,sizeof hw_stats);
+        for (int f=0;f<40;++f) {
+            ++s_img_frame;
+            for (int i=0;i<9;++i) ask(i);
+            for (int j=0;j<20;++j) ask(6);
+            if (pass==2) mpl_slice(0,&field,0);
+            demand_finish();
+        }
+        cold[pass]=hw_stats.mip_pending;
+        assert(uploads==27 && !hw_stats.mip_pressure);
+        for (int i=0;i<9;++i) {
+            assert(s_mpl[i].lv_ok);
+            if (!pass) memcpy(reference[i],mpl_levels(i),MPL_BYTES);
+            else assert(!memcmp(reference[i],mpl_levels(i),MPL_BYTES));
+        }
+        gsb_mip_map_begin(); gsb_mip_map_end();
+    }
+    printf("mip warmup pending circular, ranked, paced: %u %u %u\n",cold[0],cold[1],cold[2]);
+    assert(cold[1]<cold[0] && cold[2]<=cold[1]);
     max_block=4096;
     gsb_mip_map_begin(); gsb_mip_map_quad(20u<<16,6u<<16,0); gsb_mip_map_end();
     assert(!s_nmpl && !ep_stats.count && !ep_stats.bytes);
@@ -3039,15 +3086,34 @@ int main(void)
         spu = source("game/platform/ps2/spu2.c")
         run(cc, tmp, "phase", include + "typedef uint32_t u32;\n"
             + region(spu, "#define STREAM_HALF", "#define FIFO_FRAMES")
-            + region(spu, "static int stream_lost_phase", "/* Once per field:")
+            + region(spu, "enum { STREAM_STALE", "/* Once per field:")
             + r"""
+static struct { u32 resyncs,cushion,calm; } xv;
+static struct { u32 xa_sector_dry,xa_service_dry; } hw_stats;
+static unsigned stops;
+static void xa_voice_stop(void) { ++stops; }
+""" + region(spu,"static void xa_starved(", "int xa_voice_sector(") + r"""
 int main(void){
-    const u32 period=25165824u;
-    assert(!stream_lost_phase(period-1,1));
-    assert(stream_lost_phase(period,1));
-    assert(!stream_lost_phase(period,0));
-    assert(stream_lost_phase(2*period,0));
-    assert(!stream_lost_phase(22u-0xfffffff0u,1));
+    const u32 period=25165824u, margin=22u*294912u;
+    int half=-1;
+    u32 last=0;
+    assert(stream_observe(0,0,0,&half,&last)==STREAM_WAIT);
+    assert(stream_observe(period-margin-1,100,1,&half,&last)==STREAM_REFILL);
+    /* Both timestamps predate the pause. The old check saw only 100 ticks. */
+    assert(stream_observe(2*period,200,0,&half,&last)==STREAM_STALE && half==-1);
+    assert(stream_observe(2*period+10,2*period,1,&half,&last)==STREAM_WAIT);
+    assert(stream_observe(3*period-margin,3*period-margin,0,&half,&last)==STREAM_RELOCK);
+    assert(stream_observe(3*period,3*period,0,&half,&last)==STREAM_WAIT);
+    assert(stream_observe(3*period+10,3*period+5,1,&half,&last)==STREAM_REFILL);
+    last=UINT32_MAX-40;
+    assert(stream_observe(20,UINT32_MAX-10,0,&half,&last)==STREAM_REFILL);
+    assert(stream_observe(2*period,2*period,0,&half,&last)==STREAM_RELOCK);
+    xv.cushion=4; xv.calm=1799; xa_starved(1);
+    assert(xv.cushion==7 && !xv.calm);
+    xa_starved(0); assert(xv.cushion==10);
+    xa_starved(0); xa_starved(1); assert(xv.cushion==15);
+    xa_starved(1); assert(xv.cushion==15 && xv.resyncs==5 && stops==5);
+    assert(hw_stats.xa_sector_dry==3 && hw_stats.xa_service_dry==2);
 }
 """)
         run(cc, tmp, "pcm_ring", include + r"""
@@ -3090,7 +3156,7 @@ static s16 fifo[FIFO_FRAMES * 2];
 static u32 fifo_read, fifo_write;
 static int stream_primed;
 static u8 half_buffer[STREAM_HALF], iop[2*STREAM_HALF], *iop_stream = iop;
-static struct { int audio_errors; } hw_stats;
+static struct { int audio_errors, audio_dma; } hw_stats;
 #define SyncDCache(a, b) ((void)0)
 static int to_iop(const void *from, void *to, u32 size, int wait)
 {

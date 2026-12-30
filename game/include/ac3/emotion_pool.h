@@ -39,6 +39,7 @@ typedef struct {
     uint32_t policy, queued_same, presented_next, queued_late, queued_pending;
     uint32_t paired_models, paired_tiles, pair_refresh;
     uint32_t jobs, job_cells, job_peak, job_over, job_crossed;
+    uint32_t job_ready, job_paced, job_palette, job_missed, job_voted, job_cancelled;
     uint32_t victim_loans, victim_frees, victim_hits, victim_saves, victim_bad, victim_fail;
     uint32_t hz_merged, hz_gaps, hz_skipped, probe_thin;
     uint32_t material_runs, material_dirty, material_slots, material_moves;

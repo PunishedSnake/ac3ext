@@ -510,13 +510,23 @@ marked) need rebuilding with tools/resub_build.py.
 
 ### XA voices and the picture
 
-The XA voices are keyed on 50 ms after a stream's first sector, never get
-silence queued between sectors, and their pitch follows how far the writer
-is ahead (up to 1%), so they neither drift behind the movie nor run dry; a
-voice that does run out is keyed off and the next sector starts it again,
-with 50 ms more lead (up to 250 ms, back down a step after 30 s without
-running out); the pitch steers on the least lead over the last half second,
-to 30 ms.
+XA starts with a four-field cushion including the packet carrying the
+data. A burst of six stereo sectors or the same block count in mono permits earlier key-on. The pitch
+tracks the lowest lead in a 30-poll window, aiming for 30 ms within 1%.
+When either sector arrival or polling detects a negative lead, stop once
+and add three fields to the next start, capped at 15. After 1,800 calm
+polls the cushion can fall by one field.
+
+PCM playback uses two 4,096-frame halves. Reject old replies and
+reacquire the playing half before writing after a long gap. Count from
+the previous request to the current EE time, including the age of the
+latest reply. Reserve 20 ms for SIF queue admission and 2 ms for packing
+and transfer. The margin does not guarantee transfer completion.
+
+The per-window `audio recovery` row separates stale replies, phase
+reacquisition, invalid status and DMA submission failures. The XA
+sector and service counters count restarts by detection path. Only an
+XA ring overflow contributes to both the full and audio error counts.
 
 ### Full-screen movies
 

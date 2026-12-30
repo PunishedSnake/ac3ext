@@ -31,6 +31,7 @@ typedef struct {
     uint32_t layout, seen, hash, next, since, frame;
     uint32_t lv_ver, lv_page;         /* what its levels in s_mpl_lv were made from: page and colours, the page */
     uint8_t lv_ok;
+    uint16_t waiting; /* uses that fell back while this layer was unpublished */
 } MipLayer;
 static MipLayer *s_mpl;
 static int s_nmpl;
@@ -308,35 +309,82 @@ static int mpl_work(const MipLayer *l, int li, int tpx, int tpy, uint32_t ver, i
     return budget - 21 * (s_mpj.at - at) - 8 * (int)(s_mip4_misses - misses);
 }
 #ifdef AC3_CLOCK_H
-/* AA. The foreground owns both snapshots and validates versions again
- * before publication. No prefetch, allocation, upload, or nested wait.
- * Only one slice after a pump, only on an unpublished layer. */
-static void mpl_idle(uint32_t start)
+/* AA. A VIF gate can end before any layer is staged. Also use a
+ * field wait that already exists after FINISH. Never start a new page,
+ * reset a palette, issue GS work, allocate or publish from either wait.
+ * Deadline checks use unsigned COP0 deltas across counter wrap. */
+static inline int mpl_wait_open(const volatile uint32_t *field, uint32_t expected)
 {
-    if (!s_mpj.ready || !s_mpj.layer || s_mpj.layer > s_nmpl || ep_stats.pressure ||
-        ep_stats.job_over || ep_stats.job_crossed || !s_flip_pending) return;
-    const int li = s_mpj.layer-1;
-    MipLayer *l = &s_mpl[li];
-    if (l->lv_ok || s_mpj.at >= 1024) return;
-    uint8_t *dst = mpl_levels(li);
-    const int begin = s_mpj.at;
-    s_mpj.ready = 0;
-    while (s_mpj.at < 1024 && s_mpj.at-begin < 4 &&
-           prof_now()-start < 8847u && s_flip_pending) {
-        /* A unit is a single 8x8 source cell. Do not start a palette
-         * reset in this window. It clears an 8 KiB table. */
-        const unsigned p = l->cell[s_mp_order[s_mpj.at]];
-        if (!s_mip4_valid || memcmp(s_mip4_pal, s_mp_pals[p], sizeof s_mip4_pal)) break;
-        s_mpj.at = mip_cells_run((const uint8_t *)s_mp_page, l->cell,
-                     (const uint16_t (*)[16])s_mp_pals, s_mp_order, s_mpj.at, 1, dst, dst+8192, dst+10240);
+    return field ? *field==expected : s_flip_pending;
+}
+
+static void mpl_slice(uint32_t start, const volatile uint32_t *field, uint32_t expected)
+{
+    if (!s_mpj.ready || !s_mpj.layer || s_mpj.layer>s_nmpl || ep_stats.pressure ||
+        ep_stats.job_over || ep_stats.job_crossed || !mpl_wait_open(field,expected)) return;
+    const int li=s_mpj.layer-1;
+    MipLayer *l=&s_mpl[li];
+    if (l->lv_ok || s_mpj.at>=1024) return;
+    uint8_t *dst=mpl_levels(li);
+    const int begin=s_mpj.at;
+    /* At most one four-cell slice at VIF retirement. At a real field
+     * wait, reuse up to 320 us in independently timed four-cell slices. */
+    const int slices=field ? 16 : 1;
+    for (int i=0; i<slices && s_mpj.at<1024; ++i) {
+        const uint32_t t=i ? prof_now() : start;
+        if (t-start>=85524u) break; /* 290 us plus one slice */
+        const int at=s_mpj.at;
+        for (; s_mpj.at<1024 && s_mpj.at-at<4; ) {
+            if (!mpl_wait_open(field,expected) || prof_now()-t>=8847u) break;
+            const unsigned p=l->cell[s_mp_order[s_mpj.at]];
+            if (!s_mip4_valid || memcmp(s_mip4_pal,s_mp_pals[p],sizeof s_mip4_pal)) {
+                ++ep_stats.job_palette;
+                break;
+            }
+            s_mpj.at=mip_cells_run((const uint8_t *)s_mp_page,l->cell,
+                         (const uint16_t (*)[16])s_mp_pals,s_mp_order,s_mpj.at,1,dst,dst+8192,dst+10240);
+        }
+        if (s_mpj.at==at) break;
+        const uint32_t spent=prof_now()-t;
+        if (spent>ep_stats.job_peak) ep_stats.job_peak=spent;
+        if (spent>14745u) ++ep_stats.job_over;
+        if (!mpl_wait_open(field,expected)) ++ep_stats.job_crossed;
+        if (ep_stats.job_over || ep_stats.job_crossed || s_mpj.at-at<4) break;
     }
-    if (begin == s_mpj.at) return;
-    const uint32_t spent = prof_now()-start;
+    s_mpj.ready=0;
+    if (begin==s_mpj.at) return;
     ++ep_stats.jobs;
-    ep_stats.job_cells += s_mpj.at-begin;
-    if (spent>ep_stats.job_peak) ep_stats.job_peak=spent;
-    if (spent>14745u) ++ep_stats.job_over;
-    if (!s_flip_pending) ++ep_stats.job_crossed;
+    if (field) ++ep_stats.job_paced;
+    ep_stats.job_cells+=s_mpj.at-begin;
+}
+static inline void mpl_idle(uint32_t start) { mpl_slice(start,NULL,0); }
+#endif
+
+#ifdef AC3_TERRAIN_DEMAND_H
+/* A partial layer always goes first. For the remaining first builds,
+ * prefer actual unsatisfied draws over binary visibility. Break ties in
+ * round-robin order and retain the same aggregate foreground budget. */
+static void mpl_vote(MipLayer *l)
+{
+    if (l && !l->lv_ok && l->waiting<65535 && (ep_stats.policy & EP_JOBS) &&
+        (ep_stats.stages & EP_PRIORITY)) ++l->waiting;
+}
+static void mpl_order(uint8_t *order, int turn)
+{
+    const uint32_t hot=s_demand.previous | s_demand.requests;
+    const int first=s_mpj.layer!=0;
+    for (int k=0; k<s_nmpl; ++k) {
+        const int li=(turn+k)%s_nmpl;
+        const MipLayer *l=&s_mpl[li];
+        const unsigned score=l->lv_ok ? 0 : (unsigned)l->waiting*2u+((hot>>li)&1u);
+        int j=k;
+        while (j>first && score) {
+            const int a=order[j-1];
+            if (!s_mpl[a].lv_ok && 2u*s_mpl[a].waiting+((hot>>a)&1u)>=score) break;
+            order[j]=order[j-1]; --j;
+        }
+        order[j]=(uint8_t)li;
+    }
 }
 #endif
 
@@ -353,14 +401,21 @@ static void mpl_pump(void)
     static uint32_t frame = ~0u;
     if (frame == s_img_frame || !s_nmpl) return;
     frame = s_img_frame;
+#ifdef AC3_CLOCK_H
+    if (s_mpj.ready) ++ep_stats.job_missed;
+#endif
     s_mpj.ready = 0; /* readbacks during setup must never run the old job */
     int left = MPL_SLICE;
     if (s_mpl_first) { --s_mpl_first; left = MPL_FIRST; }
     int turn = s_mpj.layer ? s_mpj.layer - 1 : s_mpl_turn;
 #ifdef AC3_TERRAIN_DEMAND_H
-    /* Bias only first publication. Never interrupt a job, reorder
-     * refreshes after warm-up, or extend the ordinary slice. */
-    if ((ep_stats.stages & EP_PRIORITY) && !s_mpj.layer && s_mpl_first && !demand_pressure()) {
+    uint8_t order[MPL_MAX];
+    const int rank=(ep_stats.policy & EP_JOBS) && (ep_stats.stages & EP_PRIORITY) &&
+                   s_mpl_first && !demand_pressure();
+    if (rank) {
+        mpl_order(order,turn);
+        if (order[0]!=turn) ++ep_stats.priority;
+    } else if ((ep_stats.stages & EP_PRIORITY) && !s_mpj.layer && s_mpl_first && !demand_pressure()) {
         const uint32_t hot = s_demand.previous | s_demand.requests;
         for (int k = 0; k < s_nmpl; ++k) {
             const int li = (turn + k) % s_nmpl;
@@ -373,7 +428,10 @@ static void mpl_pump(void)
     }
 #endif
     for (int k = 0; k < s_nmpl && left > 0; k++) {
-        const int li = (turn + k) % s_nmpl;
+        int li = (turn + k) % s_nmpl;
+#ifdef AC3_TERRAIN_DEMAND_H
+        if (rank) li=order[k];
+#endif
         MipLayer *l = &s_mpl[li];
         if (mpl_early(l)) continue;
         const int tpx = (l->page & 15) * 64, tpy = (l->page >> 4) * 256;
@@ -384,11 +442,26 @@ static void mpl_pump(void)
         }
         if (s_mpj.layer == li + 1 && s_mpj.ver != ver) {   /* (a page that keeps changing gives way) */
             s_mpj.layer = 0;
+#ifdef AC3_CLOCK_H
+            ++ep_stats.job_cancelled;
+#endif
             s_mpl_turn = (li + 1) % s_nmpl;
             continue;
         }
         left = mpl_work(l, li, tpx, tpy, ver, left);
-        if (s_mpj.at < 1024) { s_mpj.ready = 1; break; }
+        if (s_mpj.at < 1024) {
+#ifdef AC3_CLOCK_H
+            if (!l->lv_ok && (ep_stats.stages & EP_CLOCK) && (ep_stats.policy & EP_JOBS)) {
+                s_mpj.ready=1;
+                ++ep_stats.job_ready;
+            }
+#endif
+            break;
+        }
+#ifdef AC3_TERRAIN_DEMAND_H
+        if (rank && l->waiting) ++ep_stats.job_voted;
+#endif
+        l->waiting=0;
         if (l->lv_ok) memcpy(mpl_levels(li), s_mp_lv, MPL_BYTES);
         l->lv_ok = 1; l->lv_ver = ver; l->lv_page = page;
         s_mpj.layer = 0;

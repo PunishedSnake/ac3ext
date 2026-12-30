@@ -1,15 +1,14 @@
 # Handoff: taking over AC3ext development
 
-## Current state, 30 December 2026
+## Current state, 31 December 2026
 
-**Test queued presentation on the same route as a5df443.**
-[PR #12](https://github.com/PunishedSnake/ac3ext/pull/12) on
-`codex/adaptive-pages` now defaults to Hybrid, Emotion Pool 15, stages
-8191 and [policy 255](EMOTION_POOL.md#renderer-policy). Explicit settings
-survive. Check all four at boot. The 193033 capture predates this policy.
-It showed different pictures written within one blank, followed across
-the same windows by an equal count of two-field gaps. A timing correlation
-alone cannot identify the cause of the occasional hitch.
+**Keep the queued flight swap. Test mip warmup and audio recovery.**
+[PR #12](https://github.com/PunishedSnake/ac3ext/pull/12) defaults to
+Hybrid, Emotion Pool 15, stages 8191 and [policy 255](EMOTION_POOL.md#renderer-policy).
+Saved overrides survive. The [231835 run](RENDERER_ROADMAP.md#flight-timing-and-logging)
+confirmed all 6,760 reserved swaps landed on the next field. Camera cuts
+and occasional omitted intermediate pictures can still cause two-field
+gaps. Preserve the existing simulation clock and display queue.
 
 Re-Sublimation runs the original simulation at 30 ticks per second with
 native PS2 rendering. The 60-picture option draws an interpolated view
@@ -19,6 +18,7 @@ and picture quality for this build are still open.
 
 | Revision | What the next developer can rely on |
 |---|---|
+| `d23fb7c` | First default 255 flight. Warmup had 717 pending requests and zero background cells. Use it as the previous build for an A/B run. |
 | `a5df443` | Control for queued flight swaps. The 193033 combined run used 8191, Hybrid and pool 15. See the [steady windows](RENDERER_ROADMAP.md#flight-timing-and-logging). |
 | `d2515b6` | Historical staging and mip comparison. No matching flight log for a speed comparison with `719c67e`. |
 | `719c67e` | Emotion Pool ownership, S eviction trial and T/U observations. The December 30 log has one boot. Captures identify the build. The log has no SHA. |
@@ -62,16 +62,25 @@ unchanged. The earlier isolated black frame still needs a reproduction.
 ## Next flight tests
 
 Use aircraft 26, shafts on, bloom and motion blur off on the same city
-and canyon routes. Keep 8191 and compare `renderer_policy=0` (old policy)
-to `1` (cadence only), then `255` (all). Difference cumulative counters
-in steady flight, excluding startup, transitions and pauses. The goal is
-zero gap-0 swaps in queued flight, fewer two-field gaps and zero late
-reservations. At rest, same should equal next plus late. One pending swap
-can span reports. Watch holds, missed blanks, audio and input latency.
-Jobs should have zero overruns and gate crossings. Zero jobs is valid
-when no unfinished mip layer overlaps a suitable wait. Check scripted
-tile comparisons for zero bad restores. Keep logging
-for at least two reports in flight and allow two seconds after the last
+and canyon routes. Use 8191 with `renderer_policy=255`. Include map
+entry and a restart. Repeat with `251` to isolate the new scheduling
+and ranking together. Neither run changes the audio fixes. Compare
+startup and steady flight separately. Compare the same camera and route.
+
+* Check `terrain mip memo` pending requests, budget deferrals and chain
+  pressure. In `mip work`, paced jobs are a subset of completed jobs.
+  A ready layer can miss the wait or stop at a palette boundary. Look
+  for zero overruns and gate crossings. Scripted builds skip timed jobs.
+* Match gap-2 writes against cuts and held pictures in complete flight
+  windows. At rest the queue's same count should equal next plus late.
+  Require zero late reservations. A pending swap can cross a report.
+* Inspect `audio recovery` per window, especially during loads, and check
+  the two XA starvation paths separately. A stale reply causes a skipped
+  refill. Check the subsequent audio by ear. Preserve zero drops.
+* Use the scripted build for tile and image verification. The manual
+  build counts promotions without a byte comparison.
+
+Keep logging for at least two reports in flight and allow two seconds after the last
 report for output. Check `heartbeat previous` for zero dropped lines,
 snapshot time and worst send time, then compare missed blanks, audio
 poll gaps, intermediate picture holds and visible cadence. The first

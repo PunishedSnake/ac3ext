@@ -83,12 +83,25 @@ are intentional overrides. See [flight tests](HANDOFF.md#next-flight-tests).
 |---:|---|---|
 | 1 | AA | Reserve a second completed queued flight swap for the next field. Keep the existing DMA gate until DISPFB changes. |
 | 2 | AE | Share model extents for consecutive paired views with equal projection scales, bounds mode and model generation. Select tiles and validate addresses again. |
-| 4 | AA | Advance at most four cells of an unpublished layer during a pending gated wait. Stop on a palette change. Skip pressure and the last part of the field. A slice over 50 µs or a gate crossing disables further jobs for the boot. |
+| 4 | AA / U | AA may use one four-cell slice at VIF retirement or up to 16 slices during an existing field wait. U ranks unfinished first builds by outstanding fallback requests. |
 | 8 | AB + pool ownership | Borrow 32 clean 8 KiB tile slots on demand while leaving a quarter of the sampled heap free. Suspend on flight entry and return on service, elevated pressure or worse. Scripted builds compare each restored tile against GS pixels. |
 | 16 | X / AF | Try a quarter-pixel X margin and combine up to eight coplanar grid faces in AF. Count disconnected spans without bridging gaps or hiding geometry. |
 | 32 | AE | Align identical key and operation pairs in adjacent opaque material tables before assigning model indices. Count dirty and live delta slots. |
 | 64 | Z | Count repeated packet qwords and worlds with referenced arenas. Exclude side setup and external REF bytes. Keep DMA chains intact. |
 | 128 | AC | Compare complete generated levels with published layers on the same page generation. Equal bytes measure potential reuse. Palette and lifetime ownership remain separate. |
+
+During warmup a partial layer stays first. Each request that misses an
+unpublished shared layer votes, including repeated negative memo hits.
+Prefer higher counts and use recent visibility to break ties. Discard
+votes at publication or map reset. Keep the foreground budget unchanged.
+A pressure warning disables timed jobs. High pressure also disables ranking.
+
+A timed job owns only the current unpublished snapshot. Check the gate
+or field and elapsed cycles per cell. Stop before a palette reset, after
+four cells at a VIF wait or 64 cells at a pacing wait. Stop starting
+slices at 290 µs and cells at 30 µs per slice. A slice over 50 µs or a
+crossing disables jobs for the boot. The foreground rechecks versions
+before publication. Scripted checks run the deterministic ranking only.
 
 The AA swap uses the existing single pending target and VBlank callback.
 The EE can prepare the next packet while the displayed buffer is protected.

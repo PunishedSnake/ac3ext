@@ -613,6 +613,9 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
     const int rank = !layer && g_texture_recovery && g_mip_stable;
     if (mip_waiting(wait, mk, versions)) {
         mip_vote(wait, rank);
+#ifdef AC3_TERRAIN_DEMAND_H
+        if (wait->reason==MW_PENDING) mpl_vote(layer);
+#endif
 #ifdef AC3_NATIVE_PS2
         ++hw_stats.mip_asks;
         if (wait->reason == MW_PRESSURE) ++hw_stats.mip_pressure_repeats;
@@ -684,6 +687,9 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
         const int pending = layer ? !layer->lv_ok || layer->lv_ver != ver : s_mpj.layer != 0;
         if (pending || (!layer && (postpone || !pmip_admit()))) {
             mip_wait(wait, mk, versions, rank, pending ? MW_PENDING : MW_QUOTA);
+#ifdef AC3_TERRAIN_DEMAND_H
+            if (pending) mpl_vote(layer);
+#endif
 #ifdef AC3_NATIVE_PS2
             hw_stats.mip_priority_wait += postpone;
             if (pending) ++hw_stats.mip_pending;

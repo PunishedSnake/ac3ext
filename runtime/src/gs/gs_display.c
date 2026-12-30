@@ -62,7 +62,7 @@ static int in_vblank(void)
 #ifdef AC3_CLOCK_H
 /* Launch only in the first 15 ms of a physical field, outside the
  * display window. Recheck the interrupt-owned gate inside the job. */
-static int flight_reserve(uint32_t start)
+static inline int flight_reserve(uint32_t start)
 {
     const uint32_t age = start - s_vblank_tick;
     return g_packet_queue && age >= VBLANK_WINDOW && age < 4423680u;
@@ -293,6 +293,14 @@ static void pace_field(void)
         s_due = s_vsyncs;
     }
     const uint32_t start = prof_now();
+#if defined(AC3_CLOCK_H) && !defined(AC3_TEST_SCRIPT)
+    /* Work only while the existing field deadline is still ahead.
+     * Outside the first 15 ms leave the entire tail to presentation. */
+    if (s_mpj.ready && ahead>0 && flight_reserve(start)) {
+        const uint32_t field=s_vsyncs;
+        if ((int32_t)(s_due-field)>0) mpl_slice(start,&s_vsyncs,field);
+    }
+#endif
     while ((int32_t)(s_due - s_vsyncs) > 0)
         if (prof_now() - start > 294912000u) rt_fatal("GS: no vertical blank");
 #ifdef AC3_NATIVE_PS2

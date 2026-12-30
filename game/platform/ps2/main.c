@@ -151,6 +151,9 @@ static void on_field(void)
                g_rpc_twice,
                hw_stats.audio_polls, hw_stats.audio_errors, hw_stats.audio_gap / 295, hw_stats.audio_refill / 295,
                hw_stats.disc_misses, hw_stats.disc_errors, hw_stats.disc_max / 295, hw_stats.pcm_max / 295, hw_stats.card_max / 295);
+        rt_log("audio recovery: stale %u relock %u status %u dma %u XA sector/service/full %u/%u/%u\n",
+               hw_stats.audio_stale, hw_stats.audio_relock, hw_stats.audio_status, hw_stats.audio_dma,
+               hw_stats.xa_sector_dry, hw_stats.xa_service_dry, hw_stats.xa_full);
         rt_log("CD debt fields %u, GP1 flips %u, display changes inside the blank %u, vblank waits %u, FINISH sent/reused %u/%u, fence time %u us\n",
                hw_stats.debt_fields, hw_stats.display_flips, hw_stats.flips_in_blank, hw_stats.vblank_waits, hw_stats.fences,
                hw_stats.reused_fences, hw_stats.fence_ticks / 295);
@@ -335,6 +338,9 @@ static void on_field(void)
             rt_log("flip queue: same %u next %u late %u pending %u jobs %u cells %u peak us %u overruns %u crossed %u\n",
                    ep_stats.queued_same, ep_stats.presented_next, ep_stats.queued_late, ep_stats.queued_pending,
                    ep_stats.jobs, ep_stats.job_cells, ep_stats.job_peak/295, ep_stats.job_over, ep_stats.job_crossed);
+            rt_log("mip work: ready %u paced %u palette stops %u no window %u voted %u cancelled %u\n",
+                   ep_stats.job_ready, ep_stats.job_paced, ep_stats.job_palette, ep_stats.job_missed,
+                   ep_stats.job_voted, ep_stats.job_cancelled);
             rt_log("display cadence: gap 0/1/2/3+ %u/%u/%u/%u same-blank identical %u\n",
                    ep_stats.fb_delta[0], ep_stats.fb_delta[1], ep_stats.fb_delta[2], ep_stats.fb_delta[3], ep_stats.fb_repeat);
         }
