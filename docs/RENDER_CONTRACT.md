@@ -44,13 +44,29 @@ shortened binding. A later distant draw can need the complete chain.
 **Terrain visibility.** W can reuse tile coverage and mixed status across
 eight-tile repeats for aligned cells only. Always evaluate corners, patch
 limits, view order and morphs in place. Drop the table on any grid edit.
-X is measurement only. No probe result may skip or rearrange a primitive.
+Four stable child classes can replace one parent classification scan.
+V/AE occupancy is valid only for the same grid, map, revision and mesh
+epoch, including reflection changes and undo. Skip only an empty group
+up to its eight-column boundary. Preserve per-view projection and order.
+X and AF are measurement only. A crop or disconnected span cannot
+authorize skipping or rearranging a primitive.
 
-**Clouds.** Under Z each puff starts with RGBAQ and Q=1. Omit only
-unchanged subsequent RGBAQ writes in its A+D list. Zero vertex alpha at
+**Clouds.** Under Z the first drawn puff establishes RGBAQ and Q=1.
+Within one call the next puff can reuse the previous final color if
+the open A+D tag and packet match and the full reservation fits without
+splitting. CLAMP and PRIM leave RGBAQ intact. Re-establish it after a
+split and never advance the reference for a skipped puff. Zero vertex alpha at
 all four corners can skip the primitive only with modulated texture alpha
 and the existing alpha test rejecting zero with KEEP. Preserve setup, Z
 testing, clamping, ordering, replay, and full target resolution.
+
+**Materials and replay.** AD trims equal outer qwords from existing
+dirty runs only for valid resident physical slots. Start with full writes
+on invalidation. Keep the constants prefix, VIF command count, live slot
+contents and packet bound. Reset the shadow at world capture and when
+a different VU program clobbers it. During capture AG gates trimming.
+Offset patches and REF lifetimes still belong to the original replay
+path. An independent shortened second chain has no proof yet.
 
 ## Constraints for proposed experiments
 
@@ -98,6 +114,16 @@ timing and ordering rules remain in force.
    on in combination with the other stages' switches.
 
 ## Flight report delivery
+
+At `6a82df9` the default console build never opens a log. The optional
+`CONSOLE=1 RETAIL_LOG=1` build keeps the retail device search and enables
+logging. On logged builds, buffer early lines until storage is ready.
+Read-only media, failed initial or append opens, a failed size check,
+short writes and close errors disable routine logging for this boot.
+Do not retry failed sinks from heartbeats or skip game, sound or card
+service. Fatal diagnostics can still reach serial. Reaching the normal
+512 KiB file cap switches to serial only. Write permission is independent
+of the read access required for the game data.
 
 The manual logging build formats one snapshot at the original 600-field
 boundary. After sound and card service on subsequent fields it sends at

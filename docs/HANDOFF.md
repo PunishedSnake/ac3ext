@@ -1,5 +1,74 @@
 # Handoff: taking over AC3ext development
 
+## Start here, 31 December 2026
+
+Continue [PR #12](https://github.com/PunishedSnake/ac3ext/pull/12) on
+`codex/adaptive-pages`. The last **runtime** commit at handoff is
+[6a82df93097338a493e46d574982ca9c9c6884a8](https://github.com/PunishedSnake/ac3ext/commit/6a82df93097338a493e46d574982ca9c9c6884a8).
+The handoff update changes documentation only. Verify the branch tip
+before editing. Compare against `eb4b73d` for this renderer pass.
+
+**Start with New Game on an unformatted PS2 card.** The player reports
+that formatting works after a mission but fails during account creation.
+`t1_new_sub` dispatches `0x800D061C` to `t1_n13_format`. Its helper
+`t1_card_format` still calls `unported` and returns failure. The caller
+advances to file creation on any nonzero result. The post-mission path
+uses the real translated formatter. No card code changed in `6a82df9`.
+Follow the [trace, safety checks and regression plan](TRANSLATED_LOGIC_AUDIT.md#new-game-card-formatting).
+Keep the player's existing confirmation. Start with memory-backed cards.
+
+**Verify boot and graphics next.** The logging change landed.
+Exercise a readable game folder with denied writes, a writable folder
+and an error during an append. Reach the menu, load a mission and return.
+`CONSOLE=1` now skips even the initial file open. Logging failures turn
+off routine output for the boot. Fatal messages retain serial output.
+Missing game data remains a separate fatal error. Host fault injection
+passed. The reported boot failure has no on-device retest yet.
+
+**Then run the [five phases](RENDERER_ROADMAP.md#five-phase-plan)** and
+use the [stage ledger](RENDERER_ROADMAP.md#stage-ledger) to choose one
+change per comparison. Hybrid, pool 15, stages 8191 and policy 255 remain
+the enhanced defaults. Keep the queue, the original 30 Hz game clock and
+all experiments, including those without a measurable return. No busy
+delay or repeated presentation of the same work on one blank. Keep the
+Fragile Cargo static investigation closed. The ace name is unrelated.
+
+### Source map
+
+| Change | Entry points |
+|---|---|
+| Boot, reports, XA | [glue.c](../game/platform/ps2/glue.c), [main.c](../game/platform/ps2/main.c), [spu2.c](../game/platform/ps2/spu2.c), [Makefile.native](../Makefile.native) |
+| EE storage, counters | [emotion_pool.c](../game/platform/ps2/emotion_pool.c), [emotion_pool.h](../game/include/ac3/emotion_pool.h) |
+| Warmup, deadlines, traces | [gs_mip_cells.c](../runtime/src/gs/gs_mip_cells.c), [gs_imgcache.c](../runtime/src/gs/gs_imgcache.c), [gs_trace.h](../runtime/src/gs/gs_trace.h), [emotion_trace.py](../tools/tests/harness/emotion_trace.py) |
+| Terrain and paired views | [far_mesh.c](../game/logic/ports/exe_a/far_mesh.c), [far_terrain.c](../game/logic/ports/exe_a/far_terrain.c), [terrain_pair.h](../game/logic/ports/exe_a/terrain_pair.h) |
+| GS layout, clouds, material packets | [gs_core.c](../runtime/src/gs/gs_core.c), [gs_clouds.c](../runtime/src/gs/gs_clouds.c), [gs_vu1_far.c](../runtime/src/gs/gs_vu1_far.c) |
+| Host tests and A/B procedures | [ps2_runtime_regression.py](../tools/tests/ps2_runtime_regression.py), [RENDER_AB.md](../tools/tests/harness/RENDER_AB.md) |
+
+### Build and verification record
+
+[Workflow 52974373954](https://github.com/PunishedSnake/ac3ext/actions/runs/52974373954)
+passed the PS2 build and four Linux/Windows self-tests on Python 3.9
+and 3.13. Release was skipped. All three artifact archive digests,
+internal SHA-256 lists, MIPS ELF load ranges and entry points checked.
+The console ELF in the combined archive matched the standalone one.
+
+| Run artifact | Use | ELF SHA-256 | Free bytes in the 6,912-byte hot section |
+|---|---|---|---:|
+| `ac3native-ubuntu-latest`, regular ELF | PCSX2 manual, paced logging | `c884129e456bdc49badf1c9c727a0ec7f05b9d53ee1762359199bf1500f8ece3` | 672 |
+| `ac3native-console` | Retail, routine logging off | `90d3da12512200ebf482facb25e63227eb7b05efd63555b2762e39fb7a2f3db6` | 672 |
+| `ac3native-scripted` | Repeatable input and validation | `cdb4449472cd6ff975a4061967cf358ee6578d3961e92bc84419aae08dc5f2be` | 416 |
+
+From a full checkout run `python3 tools/tests/ps2_runtime_regression.py`
+on Linux and `python3 tools/tests/selftest.py` for the broader suite.
+The host fixtures exercised 65,536 material masks in each of three modes,
+40,960 mip cells with 1,800 matching levels, edge composition, grid
+invalidation, detached horizon coverage, loans, XA counters and failed
+logging. The synthetic mip warmup still gave 156 pending requests in
+circular order and 76 each for ranked and paced. This gives no measured
+incremental speedup over `eb4b73d`. No flight log, GS dump, physical pad
+feedback or retail timing for `6a82df9` was available at handoff. Older
+scratchpad figures and ELF names below belong to their named revisions.
+
 ## Current state, 31 December 2026
 
 **Test Modern roll and pitch together.** On an analog DualShock, sweep
@@ -80,6 +149,8 @@ and picture quality for this build are still open.
 
 | Revision | What the next developer can rely on |
 |---|---|
+| `6a82df9` | T through AG first pass, smaller loans, XA deficit logging, read-only boot handling. No card-format fix yet. |
+| `eb4b73d` | Modern attack limit and PCSX2 boxed menu presentation. Control for the new renderer pass. |
 | `a874ab6` | Expanded hangar and crew lists, guarded plane records, story and briefing tables. |
 | `5d69540` | Independent audit fixes including SDK pins, visible build warnings and checked resource loads. |
 | `1eb02cf` | Pre-audit renderer and audio baseline for comparisons. |
@@ -105,7 +176,7 @@ tests. Scripted picture comparisons and retail timing remain open.
 | `ac3native-console-63eb3bd.elf` | Retail hardware, routine logs suppressed |
 | `ac3native-scripted-63eb3bd.elf` | Repeatable inputs and RAM, VRAM and target comparisons. Use the regular build for timing. |
 
-### Findings from the previous build
+### Historical findings from earlier builds
 
 Read the [flight measurements](RENDERER_ROADMAP.md#flight-measurements-after-719c67e)
 and [peak wait analysis](RENDERER_ROADMAP.md#evidence-for-the-first-trials).
@@ -182,8 +253,7 @@ maps to Hybrid. The old Images implementation has been removed.
 
 ### Work after validation
 
-[The roadmap](RENDERER_ROADMAP.md#proposed-stages-aa-through-aj) defines
-ten work items. Check the queue first. Next compare paired bounds, early
+The [stage ledger](RENDERER_ROADMAP.md#stage-ledger) tracks T through AJ. Check the queue first. Next compare paired bounds, early
 mip work, borrowed tiles and material deltas independently. Preserve the
 visibility probes even when they produce no candidates. AC still needs
 mixed-owner replay, AG needs safe stream splitting, AH needs independently

@@ -146,6 +146,33 @@ bounds under that model. Exact Pages, Hybrid and S replay still needs
 mixed block placement, pins, retirement, transfer costs and initial state.
 Do not use these estimates to change admission or evict live resources.
 
+### Pinned level comparison
+
+With `6a82df9`, enable trace and level measurement (the defaults suffice).
+From the repository root run
+
+```sh
+python3 tools/tests/harness/emotion_trace.py AC3LOG.TXT --audit --slots 3
+```
+
+An optional `trace levels` record before a v1 sample carries its frame
+and one hexadecimal digit per dictionary key. Bits 0 through 3 indicate
+the base and L1 through L3. Base is implicit in both comparisons. A
+shared layer uses the union of estimated levels in this picture. Unknown
+or paused observations default to F. Missing masks in earlier logs
+produce a full-chain report only. The decoder rejects a mismatched
+frame, count, malformed mask or an orphaned mask at EOF.
+
+`--slots 3` models three initially empty 32 KiB slots. Each has three
+available regions of each size, 32, 8 and 2 GS blocks. A key obtains
+all its required levels together or none. Each admitted region stays
+pinned to picture end. Only the split model can assign the three sizes
+independently. `--chains` is the separate equal-size cache budget.
+Compare payload bytes, refused unique keys and missed events. Unidentified
+early fog requests are counted separately. The model omits live base
+pages, transfer time, GS sample validation and prior residency. Treat
+savings as a candidate for testing, never as observed game performance.
+
 ### Policy and offline profiles
 
 Use `--stages 8191 8191 --pool 15 15 --cache 1 1 --policy 0 1` on

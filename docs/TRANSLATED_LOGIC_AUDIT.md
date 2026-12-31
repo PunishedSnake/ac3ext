@@ -6,6 +6,54 @@ and traced the translated code that consumes the same data. The tests use
 synthetic guest RAM and file records. They establish capacities and failure
 behaviour. They cannot establish which malformed inputs occur on a retail disc.
 
+## New Game card formatting
+
+**Open at `6a82df9`.** The player reports that New Game fails to format
+a blank card while post-mission saving can format it. This is a separate
+finding from the independent audit. The 123127 capture loaded an existing
+save, so it cannot demonstrate the failing branch.
+
+1. In [title_new.c](../game/logic/title_new.c), `t1_n13_init` selects
+   the prompt for card status 3. `t1_n13_run` accepts button mask `0x40`
+   and cancels with `0x20`. `t1_new_sub` dispatches `0x800D061C` to
+   `t1_n13_format`. The selected slot is the byte at state + `0x5A`.
+2. `t1_card_format` at guest `0x800D5E74` waits for `t1_cards_idle`,
+   calls `unported(0x800AD808u, ...)`, discards the slot, resets the poll
+   flags and returns -1 if execution continues. The caller treats -1 as
+   completion and advances to state 14, substate 3, which creates a file.
+3. Compare [o1_card_format](../game/logic/ports/o134/card_operations.c)
+   at the same guest address, [o2_card_format](../game/logic/ports/o2_b/pilots.c)
+   and [o2_save_format_step](../game/logic/ports/o2_b/save_steps.c).
+   The working helper calls `card_format(0x800AD808u, slot << 4)`.
+   The duplicate O1 poll also treats failure as completion. Check its
+   dispatch before assuming it runs on this screen.
+4. [libcard.c](../game/logic/ports/lib/libcard.c) writes directory and
+   broken-sector frames, then the MC header, reads it back and loads the
+   directory through [card.c](../game/platform/card.c). This operates on
+   the guest image. [card_store.c](../game/platform/ps2/card_store.c)
+   delays physical writes for 30 quiet fields. Its `flush` rechecks the
+   device, change latch and header before `mcFormat`. Guest success alone
+   cannot prove the physical operation succeeded.
+
+**Repair plan.** Reuse the translated formatter after the confirmed
+prompt. Validate slot 0 or 1 before indexing. Keep polling while busy,
+recheck that the selected card is still unformatted, reset the poll
+flags on completion and handle wait, success and error distinctly.
+Only success may enter file creation. Route failure or a change back to
+a visible error or card selection. Preserve the existing deferred storage
+and card-change checks. Never call `mcFormat` directly from the title UI
+or automatically retry it on a replacement card. Check how a physical
+failure is reported if the guest header was already accepted.
+
+**Regression plan.** Extend `tools/tests/ps2_runtime_regression.py` using
+the real title dispatch/helper and a memory-backed device. Exercise both
+channels (`0x00` and `0x10`), pending I/O, cancel, invalid slot, removal,
+replacement, a formatted card with data, failed frame writes, failed
+physical format, successful create and save/reload. Assert that only the
+confirmed slot changes. Repeat on disposable PCSX2 cards through both
+menus and reboot. Leave `TESTFMT.TXT` absent because the test-build
+shortcut would bypass the prompt. Never use a card with valuable saves.
+
 ## Independent findings
 
 Changes in `6f1f4c7` and `5d69540` address the twelve reported issues.

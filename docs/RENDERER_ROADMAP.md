@@ -1,10 +1,10 @@
 # Renderer roadmap, stages S through AJ
 
-**30 December 2026.** [PR #12](https://github.com/PunishedSnake/ac3ext/pull/12)
-uses Hybrid, pool 15, stages 8191 and policy 255 by default. The last
-manual control is a5df443. Retail timing and exact picture comparisons
-remain open. Keep all ten [AA through AJ](#proposed-stages-aa-through-aj)
-directions, including those with no demonstrated opportunity yet.
+**31 December 2026.** [PR #12](https://github.com/PunishedSnake/ac3ext/pull/12)
+uses Hybrid, pool 15, stages 8191 and policy 255 by default. The runtime
+checkpoint is `6a82df9`. Use `eb4b73d` as its code comparison. No matching
+before/after flight is available. The [stage ledger](#stage-ledger)
+supersedes older status notes. Keep the lower-priority experiments.
 
 Start with the [handoff](HANDOFF.md#next-flight-tests), [available switches](EMOTION_POOL.md#boot-settings)
 and [renderer contract](RENDER_CONTRACT.md). Check saved overrides before comparing.
@@ -14,6 +14,98 @@ including low city passes and canyon turns. Preserve the simulation clock,
 flight behaviour, visibility of gameplay objects and the player's chosen
 effects. At 30 FPS a picture has about 33.3 ms. Measure the critical path
 and missed display intervals. EE submission, DMA, VU1 and GS work overlap.
+
+## Five phase plan
+
+All five phases have an initial implementation or measurement tool.
+The target still needs retail validation. Begin with the
+[account creation issue](TRANSLATED_LOGIC_AUDIT.md#new-game-card-formatting)
+and [boot checks](HANDOFF.md#start-here-31-december-2026).
+
+1. **Consistency and correctness.** Record the ELF hash, emulator version,
+   backend, resolution, settings and route. Reproduce the same cold city
+   entry (mission 8), canyon river pass (6) and restart with aircraft 26.
+   Keep the backend fixed during each timed run. Compare new and previous
+   manual ELFs. Separate map entry from complete 600-field flight windows.
+   Count pending versus quota and pressure, holds versus cuts, late flips,
+   XA sector/service starvation and the new worst deficit. Check menu,
+   hangar and flight transitions in PCSX2 software and hardware at native
+   and upscaled resolutions. Check canyon water, seams, cliff reflections,
+   cloud edges, lights, HUD and cockpit. Recheck Modern on both physical
+   pad ports before changing its attack limit again.
+2. **EE scheduling and submission.** Run the [paired flight protocol](HANDOFF.md#next-flight-tests)
+   with 255 and 251. Compare U ranking and AA jobs together, then compare
+   AE sharing with 253, AD with 223 and AG with 191 against 255. Those comparisons
+   have shared dependencies in the [policy table](EMOTION_POOL.md#renderer-policy).
+   For example, 223 disables AD alignment and trimming, including trimming
+   in captured worlds. 191 disables replay measurement as well as trimming
+   during capture. Use independent packet captures for that comparison.
+   Require no new deadline crossings, duplicate work or late reservations.
+   Compare p95/p99 active submit, VIF wait, total packet cost, skipped
+   intermediates and worst audio gap. Verify image equality before
+   expanding the jobs or compressing additional replay state.
+3. **Geometry and terrain.** Verify paired and unpaired selection across
+   split maps, revisions, replay undo, repairs and both map borders.
+   Compare V/W with original scalar results before adding projected-error
+   refinement. Run X/AF with and without policy bit 16 (255 and 239).
+   Collect candidate IDs and compare against a full-depth reference.
+   Keep drawing all candidates until there are zero false rejections and a
+   measured net gain. Inspect turns, crest crossings, tunnels, water and fog.
+4. **Memory architecture.** Compare 255 and 247 for real AB loans versus
+   shadow tags. Exercise repeated mission, hangar, FMV, pack and split-view
+   transitions, including low-memory cases. Record AI owner sets, peaks,
+   pending releases, failed loans and actual heap recovery. Replay T/AC
+   traces, then evaluate AH equality and Y layout changes. Require no
+   stale reads, leaks, bad handles or lost mandatory base pages. Never
+   reclaim a live DMA, display or replay resource.
+5. **Retail qualification and graphics budget.** Use the regular console
+   ELF first on a retail PS2. Capture output cadence externally. Compare
+   a separate `make -f Makefile.native CONSOLE=1 RETAIL_LOG=1` build on
+   writable media to attribute stalls, then repeat without logging.
+   The instrumented retail variant is opt-in and was not in the checked
+   artifacts. Include cold boot, save/reload, busy low city, canyon,
+   combat effects, menus, movie return and extended play. Report missed
+   fields, 30 Hz simulation stability, worst-case frame times, memory
+   low-water mark and image differences at 4× distance. Only spend
+   repeatable headroom on new visual work. Start with one Z pass and
+   include its resolve, blending and synchronization costs.
+
+## Stage ledger
+
+This table describes `6a82df9`. Detailed design sections below include
+unimplemented proposals. Use [the counters](EMOTION_POOL.md#reading-stage-work)
+and [the contract](RENDER_CONTRACT.md) when comparing builds.
+
+| Stage | What runs now | Next decision or test |
+|---|---|---|
+| T | The first cold pump can see the visible batch's shared layer requests. Near-only proofs remain. AC records estimated layer unions. | Compare pending first draws and split demand. Runtime still binds full chains. Validate filtering and adjacency before partial allocation. |
+| U | Pending draws rank first after any active job. Current requests, previous requests and six-picture history break ties in that order. | Measure first-publication time and prediction waste across cuts, restarts and map changes. No speculative I/O. |
+| V | Bounds plus lazy eight-column occupancy masks skip provably empty terrain groups under AE sharing. | Check selected coordinates on edits, reflections and wraps. Actual opaque vertex clusters, cones and VU fit tests remain open. |
+| W | Four stable child classifications can supply a larger cell. Incomplete groups scan tiles. | Measure reuse on the river route. Add projected-error and ring retention trials without changing patch order or opening seams. |
+| X | The 6 KiB diagnostic grid alternates full view and a central 2× crop with spans enabled. | Separate sampled areas and validate candidate depth against the reference. No draw removal. |
+| Y | Post scratch selection checks alignment, stage capacity and buffer boundaries before using the installed layout. | Verify post reuse through layout switches and compare peak GS block lifetimes and fences before expanding aliases. |
+| Z | Consecutive cloud puffs can reuse identical RGBAQ in the same open packet and tag. | Compare colors, Q and depth at splits and at 2×/4× replay. Sky reuse and low-resolution smoke remain proposals. |
+| AA | Pending swap is reserved. CPU-only mip work uses existing waits and reserves the observed peak slice time with a 30 µs minimum. | Measure completed cells, missed windows and peak overshoot. Keep one-use jobs, no extra delay and no re-entry into GS work. |
+| AB | The pixel loan holds 8, 16 or 32 tiles according to available memory at the time of demand. It can return after four quiet service samples. | Measure saved readbacks against copy cost and reserve pressure. Check version mismatch, zero bad restores and allocation refusal. |
+| AC | Optional per-key level masks and `--slots` support a cold, pinned per-picture comparison. | Add initial owners, actual pin lifetimes, mixed-size placement, retirement and transfer costs. Verify replay against live outcomes. |
+| AD | Sparse delta packing trims equal qwords at outer edges of dirty runs. Constants and UNPACK count are preserved. | Compare packet qwords against EE comparison cost. Test table order, fades, short tables and changes of VU program. |
+| AE | Both poses may share static row occupancy and compatible model extents. Each still runs its own selection. | Verify pair fallback on camera cuts, generation changes and split views. Evaluate shared candidate generation only after matching both lists. |
+| AF | Alongside the connected horizon, one disconnected interval per column records extra potential coverage. | Capture false positives and coverage per microsecond. Never connect gaps or use diagnostic hits to cull. |
+| AG | Replayable worlds may use the AD trim under the Z/replay gates. The original captured chain still replays. | Validate packet state and output per pass. A separate compressed chain needs a dependency trace and REF lifetime proof. |
+| AH | Same-page complete-chain equality is counted. | Measure actual equal bytes over versions and independent palettes before considering shared storage. |
+| AI | Owner census, pressure and leases govern the AB trial. | Trace acquire, final consumer, release and transition overlap before borrowing across other owners. |
+| AJ | Host profiles rank observed keys. | Train and test on separate routes with matching map, pack and build identities. Keep hints advisory and reject mismatches. |
+
+### Comparison baseline
+
+The 123127 capture predates this pass and has no embedded commit ID.
+At the first boot's last report the clock had completed five jobs and
+117 cells, with no crossing or overrun. Both X and AF reported zero
+writes and zero candidates. AB recorded 125 saves and 28 hits with zero
+bad restores. U at lead six recorded 48,103 useful, 439 unused and 446
+missed predictions. These observations motivated the trials. They do
+not establish improvements in this build. See the [handoff](HANDOFF.md)
+for warmup, audio and cadence totals. The second boot ends mid-report.
 
 ## Flight timing and logging
 
@@ -132,8 +224,7 @@ contains no detailed mip or probe counters.
 | [Y](#y-gs-memory-lifetimes) | P2 | Very high | Trace lifetimes and validate predefined layouts | Peak live blocks, reloads and synchronization |
 | [Z](#z-selective-sampling) | P2 | Very high | Evaluate one low-frequency pass at a time | Total pass cost, edge quality and replay failures |
 
-Start with S, then T, then U. Measure each separately before combining
-them. V supplies bounds and stable IDs for W and X. Y can use traces from
+The original sequence started with S, then T and U. Use the five phases above for current work. V supplies bounds and stable IDs for W and X. Y can use traces from
 every earlier stage. Evaluate Z against the space and synchronization
 costs measured in Y. Priorities express implementation order, not measured gains.
 
@@ -406,7 +497,7 @@ changes, FMV transitions, motion history, split views and replacement packs.
 Renderer bit 64 starts with native cloud puffs. It removes redundant
 colour words and primitives whose alpha test must fail, and measures how
 many puffs are replayed. A two-colour puff with identical horizontal pairs
-uses 11 instead of 13 primitive qwords. Sky reuse and lower-resolution
+uses 11 primitive qwords before any cross-puff saving, down from 13. Sky reuse and lower-resolution
 compositing still need independent depth, mask and blend validation.
 
 Start with a pass that can be isolated without changing depth or blending.
@@ -449,7 +540,7 @@ Begin with the [paired flight tests](HANDOFF.md#next-flight-tests). Collect
 AC traces and an AI lifetime inventory before changing policy. Measure AA
 wait sites and AE overlap independently. Try AB where tile reads recur,
 AD where table traffic dominates, and AF on continuous land. Use AC to
-evaluate AH alongside T. Leave AG until replay dependencies are recorded.
+evaluate AH alongside T. Leave a second AG chain until replay dependencies are recorded.
 AJ needs representative traces and separate validation routes.
 
 **Resource management.** [Emotion Pool](EMOTION_POOL.md) already manages
@@ -518,7 +609,7 @@ later reads that would hit. Simulate 16, 32, 64 and 88 extra tiles
 (128, 256, 512 and 704 KiB of payload). The last size covers the entire
 704×512 CT16 texture area. Use it as a comparison ceiling.
 
-If the trace warrants it, let AI lend memory for clean victims. Check the
+The current AB trial borrows space for clean victims through AI. Check the
 primary EE cache first, then validate the secondary entry before a GS
 readback. Invalidate on writes, copies, target overlap and layout changes.
 Never move a pinned framebuffer tile or let a stale copy override the GS.
@@ -645,7 +736,7 @@ Inventory the peak live ranges of hangar, editor, terrain, mip work,
 movie buffers and caches across transitions. Classify each owner using
 [the proposed lifetime rules](EMOTION_POOL.md#proposed-memory-borrowing).
 Measure simultaneous peaks and fragmentation before moving any static array.
-Trial one disposable owner with explicit release and a zero-budget path.
+Use AB as the first disposable owner with explicit release and a zero-budget path.
 A free heap sample gives no guarantee that a contiguous lease will succeed.
 
 Stress menu → hangar → flight → replay → movie → menu, interrupted loads,

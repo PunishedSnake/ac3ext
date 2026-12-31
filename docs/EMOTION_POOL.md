@@ -51,14 +51,14 @@ it spends EE time measuring faces. See [the flight plan](HANDOFF.md#next-flight-
 | 16 | X | With allocator bit 1, `land probe` reports candidate faces, last local ID, budget stops and peak time. All faces still draw. |
 | 32 | Y | Enable bloom in smoothed 480-line mode with mip lanes. Require 24 slots and positive `post reuse` with zero busy. |
 | 64 | Z | `cloud samples` reports puffs, invisible puffs, primary packet qwords saved and extra puff draws in completed replays. |
-| 128 | AA | Emotion Clock measures submission waits, flip releases, matched DMA interrupts and display gaps. No jobs run. |
+| 128 | AA | Emotion Clock measures submission waits, flip releases, matched DMA interrupts and display gaps. Policy bit 4 enables timed mip jobs during eligible waits. |
 | 256 | AE | Terrain pairs count the intersection and both differences of signed tile coordinates after selection. Use interpolated flight. |
 | 512 | AF | Horizon tests continuous grid terrain. Inspect faces, bottom-connected writes, candidates, budget stops and peak time. No draw is removed. |
 | 1024 | AI | With pool bit 1, record peak bytes per owner, combinations of live owners and largest successful region. |
 | 2048 | AC | Sample one nonempty mip picture per report. Decode it with [Emotion Trace](../tools/tests/harness/RENDER_AB.md#emotion-trace). |
 | 4096 | AB | With pool bit 1, borrow 868 bytes of tag storage at normal pressure. Count version-matched clean tile reads for four exclusive victim lists. |
 
-The combined mask is at most 8191. Only AB needs a new lease. At each
+The combined mask is at most 8191. AB can request distinct tag and pixel leases. At each
 service check it returns the entire loan on elevated or worse pressure.
 If allocation fails it waits ten service intervals before retrying.
 With policy bit 8 clear only tags move. AI encodes the four owners as work 1, mip 2,
@@ -82,24 +82,25 @@ are intentional overrides. See [flight tests](HANDOFF.md#next-flight-tests).
 | Bit | Parent | Behaviour |
 |---:|---|---|
 | 1 | AA | Reserve a second completed queued flight swap for the next field. Keep the existing DMA gate until DISPFB changes. |
-| 2 | AE | Share model extents for consecutive paired views with equal projection scales, bounds mode and model generation. Select tiles and validate addresses again. |
+| 2 | AE | With stage V, share static occupancy of eight-column groups. Share model extents for consecutive paired views with equal projection scales, bounds mode and model generation. Select tiles and validate addresses again. |
 | 4 | AA / U | AA may use one four-cell slice at VIF retirement or up to 16 slices during an existing field wait. U ranks unfinished first builds by outstanding fallback requests. |
-| 8 | AB + pool ownership | Borrow 32 clean 8 KiB tile slots on demand while leaving a quarter of the sampled heap free. Suspend on flight entry and return on service, elevated pressure or worse. Scripted builds compare each restored tile against GS pixels. |
-| 16 | X / AF | Try a quarter-pixel X margin and combine up to eight coplanar grid faces in AF. Count disconnected spans without bridging gaps or hiding geometry. |
-| 32 | AE | Align identical key and operation pairs in adjacent opaque material tables before assigning model indices. Count dirty and live delta slots. |
-| 64 | Z | Count repeated packet qwords and worlds with referenced arenas. Exclude side setup and external REF bytes. Keep DMA chains intact. |
+| 8 | AB + pool ownership | Borrow 8, 16 or 32 clean 8 KiB tiles on demand. Leave a quarter of the sampled heap plus 4 KiB. Return on elevated pressure, four idle samples or service after flight entry. Scripted builds compare each restored tile against GS pixels. |
+| 16 | W / X / AF | Compose stable edge classes, alternate the X crop, combine coplanar AF runs and measure one disconnected span per column. All faces draw. |
+| 32 | AE | Align identical key and operation pairs in adjacent opaque material tables before assigning model indices. Trim unchanged qwords at the ends of dirty runs. Replay recording also requires stage Z and policy 64. |
+| 64 | Z | Audit replay and allow AD trim during recording when AE and policy 32 are enabled. Preserve the submitted chain and REF ownership. |
 | 128 | AC | Compare complete generated levels with published layers on the same page generation. Equal bytes measure potential reuse. Palette and lifetime ownership remain separate. |
 
 During warmup a partial layer stays first. Each request that misses an
 unpublished shared layer votes, including repeated negative memo hits.
-Prefer higher counts and use recent visibility to break ties. Discard
+Prefer higher counts. Break ties with the current request mask, then the previous one, then the mask six pictures back if forecasting is enabled. Discard
 votes at publication or map reset. Keep the foreground budget unchanged.
 A pressure warning disables timed jobs. High pressure also disables ranking.
 
 A timed job owns only the current unpublished snapshot. Check the gate
 or field and elapsed cycles per cell. Stop before a palette reset, after
-four cells at a VIF wait or 64 cells at a pacing wait. Stop starting
-slices at 290 µs and cells at 30 µs per slice. A slice over 50 µs or a
+four cells at a VIF wait or 64 cells at a pacing wait. Within the 320 µs wait budget, reserve the larger of 30 µs
+and the measured peak slice before starting another. Stop starting cells
+at 30 µs per slice. A slice over 50 µs or a
 crossing disables jobs for the boot. The foreground rechecks versions
 before publication. Scripted checks run the deterministic ranking only.
 
@@ -108,11 +109,32 @@ The EE can prepare the next packet while the displayed buffer is protected.
 No added sleep, timing loop or simulation tick. Menus, movies, single-buffer
 paths and nonqueued submissions retain their own presentation rules.
 
+## Reading stage work
+
+`6a82df9` emits one `stage work` line per manual snapshot when stages
+are enabled and logging is available. Compare differences within the
+same boot. The loan size is a gauge. All other fields are cumulative.
+
+| Field | Meaning |
+|---|---|
+| `forecast` | Six-picture history changed first choice relative to the starting layer on an otherwise tied score. |
+| `trim qw` | Qwords omitted from existing sparse material packets, counted once when built. |
+| `clusters` | Candidate tile positions skipped in empty aligned groups, including positions the scalar frustum test might have rejected. |
+| `edges` | Parent edge classifications derived from four stable children. |
+| `intervals` and `hits` | Detached AF interval writes and extra candidate faces. No actual culls. |
+| `puffs` | Cross-puff RGBAQ writes omitted. Already part of cloud qword savings. |
+| `loan` and `idle` | Current pixel capacity in tiles and returns after four samples without new ghost reads. |
+
+By contrast the `XA starvation` line reports a **window** maximum when
+nonzero. It gives the worst deficit in ADPCM blocks and cushion in
+fields before recovery. Use `audio recovery` for the number of incidents.
+A missing or truncated heartbeat is unknown.
+
 ## Who owns what
 
 | Owner | Acquired | Safe to return |
 |---|---|---|
-| Work | 868 bytes of shadow tags and a separate 256 KiB clean tile loan | Tag storage returns on pressure. Pixel storage also returns at the next service after flight entry. |
+| Work | 868 bytes of shadow tags and a separate 64, 128 or 256 KiB clean tile loan | Both return on pressure. Pixels also return after four quiet samples or on service after flight entry. |
 | Work | Terrain pair collection and layer packing | At packing completion, before requesting mip storage. An interrupted begin reuses the workspace. |
 | Mip | One 10,752-byte chain per packed layer | Next map begin, after cancelling construction. Uploads copy the bytes into packets. |
 | Land | The four cliff arrays on first use (368 KiB) | On a change of map generation, after the existing geometry drain, including replay. |
@@ -175,7 +197,7 @@ existing reserve, pressure thresholds and refusal paths. A failed loan must
 leave mandatory owners usable. Do not retain borrowed pointers in a job,
 DMA chain or replay after their ticket expires.
 
-[AA, Emotion Clock](RENDERER_ROADMAP.md#aa-cooperative-ee-scheduler) would
-schedule work against those leases. [AC, Emotion Trace](RENDERER_ROADMAP.md#ac-offline-cache-simulator)
-would record ownership changes for offline analysis. Neither is implemented
-or selected by the current boot masks.
+[AA, Emotion Clock](RENDERER_ROADMAP.md#aa-cooperative-ee-scheduler)
+currently schedules unpublished mip work. [AC, Emotion Trace](RENDERER_ROADMAP.md#ac-offline-cache-simulator)
+currently records sampled mip events. General cross-owner scheduling
+and a continuous allocation and retirement trace remain open.
