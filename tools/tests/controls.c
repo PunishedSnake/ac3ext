@@ -76,6 +76,9 @@ static void attack(void)
         assert(fabs(hypot(mem_r16s(CTL+4),mem_r16s(CTL+8))-1024*i)<2);
     }
     assert(sample(255,128,0) && !mem_r16(CTL+4) && mem_r16s(CTL+8)==3920);
+    /* Off-axis rounding used to leave a two-unit remainder for tick five. */
+    hold_four(0,6,0);
+    assert(mem_r16s(CTL+4)==mem_r32s(IN+28) && mem_r16s(CTL+8)==mem_r32s(IN+32));
     assert(sample(128,128,0) && !mem_r16(CTL+8));
 }
 

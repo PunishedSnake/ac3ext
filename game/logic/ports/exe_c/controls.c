@@ -42,8 +42,9 @@ static void modern_attack(u32 stick, s32 *pitch, s32 *roll)
     const s32 dp = *pitch - p, dr = *roll - r;
     const s32 distance2 = dp * dp + dr * dr;
     enum { STEP = 4096 / 4 };
-    /* Allow two Q12 units for accumulated rounding at the last step. */
-    if (distance2 <= (STEP + 2) * (STEP + 2)) return;
+    /* Rounding the target and three vectors can add up to
+     * 4 * sqrt(0.5) Q12 units. Finish even those diagonals on tick four. */
+    if (distance2 <= (STEP + 3) * (STEP + 3)) return;
     const float scale = STEP / sqrtf((float)distance2);
     *pitch = p + (s32)lroundf(dp * scale);
     *roll = r + (s32)lroundf(dr * scale);
