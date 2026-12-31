@@ -91,7 +91,9 @@ EE_CFLAGS += -DAC3_SCRIPTED -DAC3_PROFILE_GEN -fprofile-generate -fprofile-info-
 EE_LIBS   += -lgcov
 endif
 ifeq ($(PROFILE)$(wildcard $(PROFILE_DIR)/made),use$(PROFILE_DIR)/made)
-EE_CFLAGS += -fbranch-probabilities -fprofile-partial-training -fpeel-loops
+# Training data predates some functions. Let GCC ignore stale counters
+# while keeping compiler diagnostics on for both game and runtime code.
+EE_CFLAGS += -fbranch-probabilities -fprofile-partial-training -fpeel-loops -Wno-error=coverage-mismatch -Wno-missing-profile
 PROFILE_MADE := $(shell cat $(PROFILE_DIR)/made)
 # (GCC looks for a source's counts beside its object)
 COUNTS = @cp $(PROFILE_DIR)/$(<:.c=.gcda) $(@:.o=.gcda) 2>/dev/null || rm -f $(@:.o=.gcda)

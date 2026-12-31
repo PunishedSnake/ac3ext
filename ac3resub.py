@@ -65,9 +65,16 @@ import zipfile
 
 REPO = os.environ.get('AC3RESUB_REPO', 'PunishedSnake/ac3ext')   # (a fork: owner/name)
 BRANCH = 'main'
-# ps2dev's rolling "Development build": the game needs libsdr, which the
-# numbered releases (v2.0.0) predate. Cached once; delete the folder to refresh.
+# The development build has libsdr. Pin the content because its upstream
+# download URL rolls. Refresh all platforms together from the release digest.
 PS2DEV_TAG = os.environ.get('AC3RESUB_PS2DEV_TAG', 'latest')
+PS2DEV_DIGESTS = {
+    'ps2dev-macos-15-intel.tar.gz': 'a0e94946478bcef3ec1b5d18a8e10f67aafcc76c43478f2e8836f6b933128edb',
+    'ps2dev-macos-latest.tar.gz': '322c22bd0a8d5921cec179ae295c5f93b8df0032ac0dfca527c77824e1d03e86',
+    'ps2dev-ubuntu-24.04-arm.tar.gz': '0cb6346cb0ad8a4411060b9153d5a779ae2c8fbe804ff98408086a7deadf0e76',
+    'ps2dev-ubuntu-latest.tar.gz': '291d0876379c54387214532c376e3d612ec48be799717740cf56425af5df9dfa',
+    'ps2dev-windows-latest.tar.gz': '0340d272ce5e6f9d41a038bffa63dc4b916278999c98144b62196b80d14087ff',
+}
 PY_PACKAGES = ['numpy', 'imageio-ffmpeg']
 ELF_ASSET, TOOLS_ASSET, SUMS_ASSET = 'ac3native.elf', 'ac3resub-tools.zip', 'SHA256SUMS'
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -445,36 +452,22 @@ def get_toolchain(opts, st):
     if env and os.path.isdir(os.path.join(env, 'ps2sdk')):
         return env
     asset = ps2dev_asset()
-    digest = os.environ.get('AC3RESUB_PS2DEV_SHA256', '').lower()
-    d = os.path.join(home(), 'ps2dev', PS2DEV_TAG, asset)
-    ok = os.path.join(d, '.sha256')
-    if os.path.isfile(ok):
-        with open(ok) as f:
-            actual = f.read().strip()
-        if not re.fullmatch('[0-9a-f]{64}', actual) or (digest and actual != digest):
-            die(f'cached ps2dev does not match the requested checksum in {d}')
-    if not os.path.exists(ok):
+    default = PS2DEV_DIGESTS.get(asset, '') if PS2DEV_TAG == 'latest' else ''
+    digest = os.environ.get('AC3RESUB_PS2DEV_SHA256', default).lower()
+    if not re.fullmatch('[0-9a-f]{64}', digest):
+        die(f'no SHA256 for {asset}. Set AC3RESUB_PS2DEV_SHA256 or use an installed PS2DEV.')
+    d = os.path.join(home(), 'ps2dev', digest)
+    ok = os.path.join(d, '.complete')
+    if not os.path.isfile(ok):
         if opts.offline:
-            die('the ps2dev toolchain was not fetched yet: run once without --offline')
-        if not digest:
-            code, release = api_json(f'/repos/ps2dev/ps2dev/releases/tags/{PS2DEV_TAG}', None)
-            if code != 200:
-                die(f'cannot verify ps2dev release {PS2DEV_TAG} (HTTP {code})')
-            for item in release.get('assets', []):
-                value = item.get('digest') or ''
-                if value.startswith('sha256:') and item['name'].endswith('.tar.gz'):
-                    say(f"ps2dev {item['name']} {value}")
-                    if item['name'] == asset:
-                        digest = value[7:]
-        if not re.fullmatch('[0-9a-f]{64}', digest):
-            die(f'no SHA256 for {asset}. Set AC3RESUB_PS2DEV_SHA256 or use an installed PS2DEV.')
-        say(f'ps2dev toolchain {PS2DEV_TAG} ({asset}, about 250 MB, once)')
+            die('the pinned ps2dev toolchain was not fetched yet: run once without --offline')
+        say(f'ps2dev toolchain {digest[:12]} ({asset}, about 250 MB, once)')
         os.makedirs(os.path.dirname(d), exist_ok=True)
         arc = d + '.tar.gz'
         download(f'https://github.com/ps2dev/ps2dev/releases/download/{PS2DEV_TAG}/{asset}', arc, 'ps2dev')
         if sha256(arc) != digest:
             os.remove(arc)
-            die(f'checksum mismatch for {asset}')
+            die(f'checksum mismatch for {asset}. Check the pinned SDK version or use an installed PS2DEV.')
         say('unpacking the toolchain ...')
         extract(arc, d)
         os.remove(arc)
