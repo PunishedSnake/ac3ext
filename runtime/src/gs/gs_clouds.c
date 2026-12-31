@@ -40,7 +40,7 @@ static int clouds_slot(void)
 
 #ifdef AC3_EMOTION_POOL_H
 /* Z. A+D writes to ST and XYZ2 leave the last RGBAQ alone. Start
- * every primitive with an explicit Q of 1, even after a packet split.
+ * every new tag with an explicit Q of 1, including after a packet split.
  * A zero mask is safe only with modulated texture alpha and TEST
  * rejecting zero with KEEP, as set below. */
 static inline unsigned puff_colours(const GsPuff *p)
@@ -76,6 +76,10 @@ void gsb_puffs(RasterState *env, const GsPuff *p, int n)
         s_kept.valid = 1; s_kept.epoch = s_state_epoch; s_kept.rs = *env;
     }
     z_apply(s_world_z ? 2 : 0);
+#ifdef AC3_EMOTION_POOL_H
+    uint32_t previous=0;
+    int previous_tag=-1, previous_packet=-1;
+#endif
     for (; n > 0; n--, p++) {
         unsigned colours = 15, words = 13;
 #ifdef AC3_EMOTION_POOL_H
@@ -88,7 +92,6 @@ void gsb_puffs(RasterState *env, const GsPuff *p, int n)
                 continue;
             }
             words = 10 + ((colours >> 1) & 1) + ((colours >> 2) & 1) + (colours >> 3);
-            ep_stats.clouds_qw += 13 - words;
             if (s_world.state > 0) ++ep_stats.cloud_pending;
         }
 #endif
@@ -96,7 +99,24 @@ void gsb_puffs(RasterState *env, const GsPuff *p, int n)
         /* (its own picture's edge, which is empty, for all that is past it: a
          * near lump's corners may lie anywhere) */
         set_reg(GS_REG_CLAMP_2, GS_SET_CLAMP(2, 2, u0, u0 + 63, v0, v0 + 63), &s_clamp);
+#ifdef AC3_EMOTION_POOL_H
+        if (ep_stats.stages & EP_CLOUD) {
+            /* The only intervening writes can be CLAMP and PRIM. Use
+             * ad_reserve's conservative limits, even for one less word. */
+            if (previous_tag==s_tag && previous_packet==s_cur && previous==p->rgba[0] && s_tag>=0 &&
+                s_n+words+5<PKT_QW && s_n-s_tag-1+words<0x7000) {
+                colours&=~1u;
+                --words;
+                ++ep_stats.puff_runs;
+            }
+            previous=p->rgba[3];
+            ep_stats.clouds_qw += 13 - words;
+        }
+#endif
         qword *q = ad_reserve(words);
+#ifdef AC3_EMOTION_POOL_H
+        previous_tag=s_tag; previous_packet=s_cur;
+#endif
         AD_PUT(q, GS_REG_PRIM, GS_SET_PRIM(4, 1, 1, 0, 1, 0, 0, 1, 0));
         for (int i = 0; i < 4; i++) {
             union { float f; uint32_t w; } s = { ((float)p->u[i] / 16.0f + (float)u0) / 256.0f }, t = { ((float)p->v[i] / 16.0f + (float)v0) / 128.0f };

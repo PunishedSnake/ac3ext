@@ -47,11 +47,15 @@ EE_LIBS    = -lgskit -ldmakit -ldma -lpad -lmc -lpatches -lfileXio -lcdvd -leede
 CODEGEN    = -mno-abicalls -G8 -mno-check-zero-division -ffunction-sections -fdata-sections
 # CONSOLE=1: for real hardware: no log (rt_log sends each line to the
 # serial port and appends it to AC3LOG.TXT as it goes, which can hold the
-# EE up for milliseconds; only rt_fatal still reports, both ways) and no
-# PCSX2 host: device.
+# EE up for milliseconds). Fatal errors still reach serial. RETAIL_LOG=1
+# enables paced measurement on writable media without enabling host:.
 CONSOLE ?= 0
+RETAIL_LOG ?= 0
 ifeq ($(CONSOLE),1)
-HOST_FLAGS = -DAC3_SIO_LOG -DAC3_NO_LOG
+HOST_FLAGS = -DAC3_SIO_LOG
+ifneq ($(RETAIL_LOG),1)
+HOST_FLAGS += -DAC3_NO_LOG
+endif
 else
 HOST_FLAGS = -DAC3_HOST_BOOT -DAC3_SIO_LOG
 endif

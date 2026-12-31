@@ -899,6 +899,11 @@ static void xa_starved(int sector)
 {
     if (sector) ++hw_stats.xa_sector_dry;
     else ++hw_stats.xa_service_dry;
+    const u32 deficit=xv.played-xv.written;
+    if (deficit>hw_stats.xa_deficit) {
+        hw_stats.xa_deficit=deficit;
+        hw_stats.xa_cushion=xv.cushion;
+    }
     ++xv.resyncs;
     xv.cushion = xv.cushion < 12u ? xv.cushion + 3u : 15u;
     xv.calm = 0;

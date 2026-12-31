@@ -243,6 +243,10 @@ static int vuf_material_upload(const void *src, int count)
  * the legacy prefix path. Its shadow cannot be reused after sparse writes. */
 int g_vu_sparse_materials = 1;
 int g_vu_material_delta = 1;
+/* Trim only the outer edges of existing UNPACK runs. The packet bound,
+ * number of commands and the contents of every live VU slot are unchanged. */
+static int s_vuf_trim;
+static unsigned char s_vuf_lo[2*VUF_MATS], s_vuf_hi[2*VUF_MATS];
 static unsigned vuf_material_delta(const void *src, unsigned live)
 {
     static unsigned resident;
@@ -254,6 +258,18 @@ static unsigned vuf_material_delta(const void *src, unsigned live)
         const unsigned bit = 1u << slot, off = slot * VUF_MATQ * 16;
         const unsigned char *now = (const unsigned char *)src + off;
         if ((resident & bit) && !memcmp(s_vuf_last + off, now, VUF_MATQ * 16)) continue;
+        if (s_vuf_trim) {
+            unsigned lo=0, hi=VUF_MATQ;
+            if (resident & bit) {
+                /* A changed slot has at least one differing qword. */
+                const unsigned char *old=s_vuf_last+off;
+                if (slot && !(dirty & (bit>>1)))
+                    while (lo+1<hi && !memcmp(old+16*lo,now+16*lo,16)) ++lo;
+                while (hi>lo+1 && !memcmp(old+16*(hi-1),now+16*(hi-1),16)) --hi;
+            }
+            s_vuf_lo[slot]=lo;
+            s_vuf_hi[slot]=hi;
+        }
         memcpy(s_vuf_last + off, now, VUF_MATQ * 16);
         dirty |= bit;
     }
@@ -273,6 +289,7 @@ static int vuf_pack(qword *b, const qword *head, int prefix, unsigned live)
     int first = 0;
     while (first < slots && (live & (1u << first))) ++first;
     int out = 1 + VUF_CONSTS + first * VUF_MATQ;
+    if (s_vuf_trim && first) out-=VUF_MATQ-s_vuf_hi[first-1];
     vif_qword(b, VIF_FLUSH, VIF_STCYCL11, VIF_NOP, VIF_UNPACK_V4_32(out - 1, 0));
     memcpy(b + 1, head + 1, (out - 1) * sizeof *b);
     while (first < slots) {
@@ -280,8 +297,10 @@ static int vuf_pack(qword *b, const qword *head, int prefix, unsigned live)
         if (first == slots) break;
         int end = first + 1;
         while (end < slots && (live & (1u << end))) ++end;
-        const int addr = VUF_MAT0 + first * VUF_MATQ;
-        const int n = (end - first) * VUF_MATQ;
+        const int skip=s_vuf_trim ? s_vuf_lo[first] : 0;
+        const int tail=s_vuf_trim ? VUF_MATQ-s_vuf_hi[end-1] : 0;
+        const int addr = VUF_MAT0 + first * VUF_MATQ + skip;
+        const int n = (end - first) * VUF_MATQ - skip - tail;
         vif_qword(b + out++, VIF_NOP, VIF_NOP, VIF_NOP, VIF_UNPACK_V4_32(n, addr));
         memcpy(b + out, head + 1 + addr, n * sizeof *b);
         out += n;
@@ -429,6 +448,18 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
     if ((ep_stats.stages & EP_NEAR) && (find & ~own) && s_vuf_near && !s_rep_slots &&
         g_gs_mipmaps && g_mip_lanes && g_mip_shared && s_nmpl && k_base > -2047 && k_base < 2047)
         near_only = demand_near(f, tiles, n, s_sfy);
+    /* Give the first pump the batch's whole visible request set. No
+     * speculative page access, vote or extra pump. Exclude custom pages. */
+    if (!near_only && (find & ~own) && s_mpl_first && s_mpl_pumped!=s_img_frame &&
+        (ep_stats.stages & EP_PRIORITY) && (ep_stats.policy & EP_JOBS) &&
+        g_gs_mipmaps && g_mip_lanes && g_mip_shared && !s_rep_slots && !demand_pressure()) {
+        for (int m=0;m<nm;++m) {
+            if (!(find & ~own & (1u<<m)) || pages[m].tp_depth) continue;
+            const RasterState *r=&pages[m];
+            const int li=mpl_find((r->tp_x>>6) | (r->tp_y>>8)<<4, r->clut_y<<6 | r->clut_x>>4);
+            if (li>=0) demand_request((unsigned)li);
+        }
+    }
 #endif
 #ifdef AC3_NATIVE_PS2
     hw_stats.mats_kept += __builtin_popcount(known); hw_stats.mats_found += __builtin_popcount(find);
@@ -666,6 +697,10 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
     const int materials = head_qw - VUF_CONSTS;
     const unsigned active = variants == 2 ? live | (live << nm) : live;
     const int prefix = delta ? materials : vuf_material_upload(&b[1 + VUF_MAT0], materials);
+#ifdef AC3_EMOTION_POOL_H
+    s_vuf_trim = delta && (ep_stats.stages & EP_PAIR) && (ep_stats.policy & EP_MATERIAL) &&
+        (s_world.state<=0 || ((ep_stats.stages & EP_CLOUD) && (ep_stats.policy & EP_REPLAY)));
+#endif
     const unsigned changed = delta ? vuf_material_delta(&b[1 + VUF_MAT0], active)
                                    : g_vu_sparse_materials ? active : ~0u;
 #ifdef AC3_EMOTION_POOL_H
@@ -677,6 +712,12 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
 #endif
     const int packet = vuf_pack(&s_pkt[s_cur][s_n], b, prefix, changed);
 #ifdef AC3_NATIVE_PS2
+#ifdef AC3_EMOTION_POOL_H
+    if (s_vuf_trim) {
+        const unsigned starts=changed & ~(changed<<1) & ~1u;
+        ep_stats.trimmed_qw+=1+VUF_CONSTS+VUF_MATQ*__builtin_popcount(changed)+__builtin_popcount(starts)-packet;
+    }
+#endif
     /* Include additional UNPACK headers in the cost. */
     const int sent = packet - 1 - VUF_CONSTS;
     hw_stats.material_unchanged += delta && !changed;

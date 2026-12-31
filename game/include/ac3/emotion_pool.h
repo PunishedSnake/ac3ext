@@ -44,6 +44,8 @@ typedef struct {
     uint32_t hz_merged, hz_gaps, hz_skipped, probe_thin;
     uint32_t material_runs, material_dirty, material_slots, material_moves;
     uint32_t replay_worlds, replay_packets, replay_qw, replay_ref, replay_skips;
+    uint32_t victim_limit, victim_idle, predicted_first, trimmed_qw;
+    uint32_t cluster_tiles, edge_shared, detached, detached_hits, puff_runs;
     uint32_t equal_checks, equal_matches, equal_bytes;
 } EpStats;
 extern EpStats ep_stats;

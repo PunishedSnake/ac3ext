@@ -57,6 +57,7 @@ void card_store_tick(void);
 void gpu_vblank(void);   /* runtime/src/gpu.c: present the field, wait for the real vblank */
 int spu2_init(void);
 void log_file_start(void);
+int rt_logging(void);
 void music_init(void);
 void spu2_flush(void);
 void spu2_service_stream(void);
@@ -125,6 +126,11 @@ static void on_field(void)
     hw_max(&hw_stats.card_max, prof_now() - started);
     if (g_psx.field % 600 == 0)
     {
+        /* Preserve the window reset without formatting a disabled report. */
+        if (!rt_logging()) {
+            memset(&hw_stats,0,sizeof hw_stats);
+            return;
+        }
         heartbeat_begin();
         rt_log("field %u, phase %08X\n", (unsigned)g_psx.field, (unsigned)current_phase);
         rt_log("GS packets %u qwords %u readbacks %u bytes %u worst %u us; polygons in %u processed %u peak %u\n",
@@ -154,6 +160,8 @@ static void on_field(void)
         rt_log("audio recovery: stale %u relock %u status %u dma %u XA sector/service/full %u/%u/%u\n",
                hw_stats.audio_stale, hw_stats.audio_relock, hw_stats.audio_status, hw_stats.audio_dma,
                hw_stats.xa_sector_dry, hw_stats.xa_service_dry, hw_stats.xa_full);
+        if (hw_stats.xa_deficit)
+            rt_log("XA starvation: worst blocks %u cushion fields %u\n", hw_stats.xa_deficit, hw_stats.xa_cushion);
         rt_log("CD debt fields %u, GP1 flips %u, display changes inside the blank %u, vblank waits %u, FINISH sent/reused %u/%u, fence time %u us\n",
                hw_stats.debt_fields, hw_stats.display_flips, hw_stats.flips_in_blank, hw_stats.vblank_waits, hw_stats.fences,
                hw_stats.reused_fences, hw_stats.fence_ticks / 295);
@@ -375,6 +383,10 @@ static void on_field(void)
         if (ep_stats.policy & EP_REPLAY)
             rt_log("world replay: worlds %u skipped %u packets %u qw %u with REF %u\n",
                    ep_stats.replay_worlds, ep_stats.replay_skips, ep_stats.replay_packets, ep_stats.replay_qw, ep_stats.replay_ref);
+        if (ep_stats.stages)
+            rt_log("stage work: forecast %u trim qw %u clusters %u edges %u intervals %u hits %u puffs %u loan %u idle %u\n",
+                   ep_stats.predicted_first, ep_stats.trimmed_qw, ep_stats.cluster_tiles, ep_stats.edge_shared,
+                   ep_stats.detached, ep_stats.detached_hits, ep_stats.puff_runs, ep_stats.victim_limit, ep_stats.victim_idle);
         if (ep_stats.policy & EP_EQUAL)
             rt_log("mip equality: checks %u matches %u bytes %u\n",
                    ep_stats.equal_checks, ep_stats.equal_matches, ep_stats.equal_bytes);

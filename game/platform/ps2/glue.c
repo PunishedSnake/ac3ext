@@ -57,38 +57,57 @@ int storage_read_only(void);
 
 static char log_early[4096];
 static unsigned log_early_used;
-static int log_file_state;              /* 0 = buffering, 1 = writing, -1 = off */
+enum { LOG_DISABLED=-2, LOG_SERIAL=-1, LOG_EARLY=0, LOG_ACTIVE=1 };
+static int log_file_state;
+int rt_logging(void)
+{
+#ifdef AC3_NO_LOG
+    return 0;
+#else
+    return log_file_state!=LOG_DISABLED;
+#endif
+}
 static unsigned log_file_size;
 static int log_busy;                    /* a line is being written (no re-entry) */
 
 static void log_file_write(const char *text, unsigned n)
 {
     FILE *f = storage_open_mode(LOG_FILE, "ab");
-    if (!f) { log_file_state = -1; return; }
-    fwrite(text, 1, n, f);
-    fclose(f);
-    log_file_size += n;
-    if (log_file_size >= LOG_FILE_MAX) log_file_state = -1;
+    if (!f) { log_file_state=LOG_DISABLED; return; }
+    /* A buffered stream can report success until close. Always close
+     * the descriptor, even after a short write. Never retry a bad sink. */
+    const int written=fwrite(text,1,n,f)==n;
+    if (fclose(f)!=0 || !written) { log_file_state=LOG_DISABLED; return; }
+    log_file_size+=n;
+    if (log_file_size>=LOG_FILE_MAX) log_file_state=LOG_SERIAL;
 }
 
 void log_file_start(void)
 {
-    if (log_file_state != 0) return;
-    log_file_state = -1;
+    if (log_file_state!=LOG_EARLY) return;
+    log_file_state=LOG_DISABLED;
+#ifdef AC3_NO_LOG
+    return;
+#endif
     if (storage_read_only()) return;
-    /* A log that has grown large starts over; a short one keeps the last
-     * run's lines above this one's. */
-    FILE *f = storage_open_mode(LOG_FILE, "rb");
-    long old = 0;
-    if (f) { fseek(f, 0, SEEK_END); old = ftell(f); fclose(f); }
-    f = storage_open_mode(LOG_FILE, old > 0 && (unsigned long)old < LOG_FILE_MAX / 2 ? "ab" : "wb");
+    /* An unreadable size is not permission to truncate an existing log. */
+    FILE *f=storage_open_mode(LOG_FILE,"rb");
+    long old=0;
+    if (f) {
+        old=fseek(f,0,SEEK_END)==0 ? ftell(f) : -1;
+        if (fclose(f)!=0 || old<0) return;
+    }
+    const int keep=(unsigned long)old<LOG_FILE_MAX/2;
+    f=storage_open_mode(LOG_FILE,keep ? "ab" : "wb");
     if (!f) return;
-    static const char header[] = "\n==== AC3ext boot ====\n";
-    fwrite(header, 1, sizeof header - 1, f);
-    fwrite(log_early, 1, log_early_used, f);
-    fclose(f);
-    log_file_size = (unsigned)(old > 0 && (unsigned long)old < LOG_FILE_MAX / 2 ? old : 0) + sizeof header - 1 + log_early_used;
-    log_file_state = 1;
+    static const char header[]="\n==== AC3ext boot ====\n";
+    const int ok=fwrite(header,1,sizeof header-1,f)==sizeof header-1 &&
+        (!log_early_used || fwrite(log_early,1,log_early_used,f)==log_early_used);
+    if (fclose(f)!=0 || !ok) return;
+    log_file_size=(keep ? (unsigned)old : 0)+sizeof header-1+log_early_used;
+    log_file_state=LOG_ACTIVE;
+    /* Hold early serial lines until the file sink is known to work. */
+    if (log_early_used) sio_putsn(log_early);
 }
 
 #ifdef AC3_PACED_LOG
@@ -104,6 +123,7 @@ static struct {
 
 void heartbeat_begin(void)
 {
+    if (!rt_logging()) return;
     report.start = prof_now();
     report.collecting = 1;
 }
@@ -126,6 +146,10 @@ static void heartbeat_append(const char *text, unsigned n)
 
 void heartbeat_tick(void)
 {
+    if (!rt_logging()) {
+        report.first=report.end=report.collecting=0;
+        return;
+    }
     if (report.first == report.end || log_busy || report.collecting) return;
     const uint32_t start = prof_now();
     log_busy = 1;
@@ -146,7 +170,7 @@ void heartbeat_tick(void)
     if (log_file_state > 0) log_file_write(p, n);
     p[n] = saved;
     report.first += n;
-    if (report.first == report.end) report.first = report.end = 0;
+    if (report.first == report.end || !rt_logging()) report.first = report.end = 0;
     report.bytes += n;
     ++report.chunks;
     log_busy = 0;
@@ -165,14 +189,15 @@ static void log_line(const char *prefix, const char *fmt, va_list ap)
         return;
     }
 #endif
-    sio_putsn(buf);
+    if (prefix || log_file_state!=LOG_EARLY) sio_putsn(buf);
     if (log_busy || log_file_state < 0) return;
     log_busy = 1;
     unsigned len = (unsigned)strlen(buf);
     if (log_file_state == 0) {
-        if (log_early_used + len <= sizeof log_early) {
+        if (log_early_used + len < sizeof log_early) {
             memcpy(log_early + log_early_used, buf, len);
             log_early_used += len;
+            log_early[log_early_used]=0;
         }
     } else {
         log_file_write(buf, len);
@@ -182,10 +207,7 @@ static void log_line(const char *prefix, const char *fmt, va_list ap)
 
 void rt_log(const char *fmt, ...)
 {
-#ifdef AC3_NO_LOG
-    (void)fmt;   /* (CONSOLE=1 builds: no log line formatted, sent or written; rt_fatal still reports) */
-    return;
-#endif
+    if (!rt_logging()) return;
     va_list ap;
     va_start(ap, fmt);
     log_line(NULL, fmt, ap);
@@ -195,6 +217,7 @@ void rt_log(const char *fmt, ...)
 #ifdef AC3_PACED_LOG
 void heartbeat_end(void)
 {
+    if (!rt_logging()) { report.collecting=0; return; }
     /* Costs refer to the preceding heartbeat, drops are cumulative. */
     rt_log("heartbeat previous bytes/chunks %u/%u build/peak send us %u/%u dropped total %u\n",
            report.bytes, report.chunks, report.build/295, report.peak/295, report.dropped);

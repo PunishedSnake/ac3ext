@@ -15,6 +15,41 @@ static struct {
     int ready, mode;
 } s_pair;
 
+/* V/AE. The wrap rule repeats eight columns at either border. One
+ * bit covers an aligned group, independently of camera, pass and LOD.
+ * Never infer an empty group from the other view's visibility. */
+static struct {
+    uint32_t rows[256], valid[8], map, revision, grid, epoch;
+    const uint16_t *base;
+} s_clusters;
+static inline void cluster_begin(const uint16_t *base, PairView v, uint32_t epoch)
+{
+    if (epoch!=s_clusters.epoch || base!=s_clusters.base || v.map!=s_clusters.map ||
+        v.revision!=s_clusters.revision || v.grid!=s_clusters.grid) {
+        memset(s_clusters.valid,0,sizeof s_clusters.valid);
+        s_clusters.epoch=epoch;
+        s_clusters.base=base;
+        s_clusters.map=v.map;
+        s_clusters.revision=v.revision;
+        s_clusters.grid=v.grid;
+    }
+}
+static inline uint32_t cluster_row(unsigned z)
+{
+    const uint32_t bit=1u<<(z&31);
+    if (!(s_clusters.valid[z>>5]&bit)) {
+        const uint16_t *row=s_clusters.base+256*z;
+        uint32_t mask=0;
+        for (unsigned x=0; x<256; x+=8) {
+            for (unsigned j=0; j<8; ++j)
+                if (row[x+j]) { mask|=1u<<(x>>3); break; }
+        }
+        s_clusters.rows[z]=mask;
+        s_clusters.valid[z>>5]|=bit;
+    }
+    return s_clusters.rows[z];
+}
+
 static void pair_begin(PairView view, int between, int skip)
 {
     const PairView *a = &s_pair.view;

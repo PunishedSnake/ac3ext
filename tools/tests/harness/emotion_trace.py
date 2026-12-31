@@ -9,10 +9,16 @@ OUTCOMES = ("memo", "resident", "built", "quota", "pressure", "pending",
             "repeat_quota", "repeat_pressure", "repeat_pending", "pinned", "early")
 
 
-def pictures(lines):
+def pictures(lines, with_levels=False):
     """Raise on loss or incomplete packets. Never join separate samples."""
-    frame = None
+    frame = pending = None
     for line in lines:
+        if "trace levels:" in line:
+            m = re.search(r"trace levels: frame (\d+) masks ([13579BDF]{1,16})\s*$", line)
+            if frame is not None or pending or not m:
+                raise ValueError("invalid level mask record")
+            pending = int(m[1]), [int(x, 16) for x in m[2]]
+            continue
         match = re.search(r"(trace sample:|trace end\b|\btk |\bte )", line)
         if not match:
             continue
@@ -26,6 +32,10 @@ def pictures(lines):
                 raise ValueError(f"lost events or invalid size in frame {frame}")
             if not ne:
                 frame = None
+            if pending and (pending[0] != frame or len(pending[1]) != nk):
+                raise ValueError("mask frame or dictionary mismatch")
+            levels = pending[1] if pending else None
+            pending = None
             keys, events = [], []
         elif frame is None:
             raise ValueError("orphaned trace record")
@@ -47,12 +57,39 @@ def pictures(lines):
                     raise ValueError("invalid trace event")
                 events.append((None if result == 10 else keys[key], OUTCOMES[result], slot))
         elif row == f"trace end {frame}" and len(events) == ne and len(keys) == nk:
-            yield frame, events
+            yield (frame, events, dict(zip(keys, levels)) if levels else None) if with_levels else (frame, events)
             frame = None
         else:
             raise ValueError("incomplete or mismatched trace")
-    if frame is not None:
-        raise ValueError(f"truncated frame {frame}")
+    if frame is not None or pending:
+        raise ValueError("truncated trace")
+
+
+def pinned_footprint(events, masks, slots):
+    """Cold picture, no eviction, whole-request admission. Model the three
+    32/8/2-block regions independently. Never split a level across slots."""
+    if slots < 1:
+        raise ValueError("no GS slots")
+    used = [0, 0, 0]
+    accepted, refused = set(), set()
+    skipped = unknown = 0
+    for key, _, _ in events:
+        if key is None:
+            unknown += 1
+            continue
+        if key in accepted:
+            continue
+        mask = masks.get(key, 15)
+        want = [i for i in range(3) if mask & (2 << i)]
+        if any(used[i] >= 3*slots for i in want):
+            refused.add(key)
+            skipped += 1
+            continue
+        accepted.add(key)
+        for i in want:
+            used[i] += 1
+    return dict(levels=used, payload_bytes=sum(n*b for n, b in zip(used, (8192, 2048, 512))),
+                refused_keys=len(refused), missed_events=skipped, unidentified=unknown)
 
 
 def misses(requests, capacity, policy):
@@ -104,7 +141,7 @@ def audit(events):
                 turnover_lower_bound=overflow, built_bytes=builds*10752)
 
 
-def mission_pictures(lines, mission):
+def mission_pictures(lines, mission, with_levels=False):
     """Use only trace packets after the requested mission marker."""
     current = None
     ids = []
@@ -116,7 +153,7 @@ def mission_pictures(lines, mission):
             current = int(match[1])
         if "trace sample: frame " in line and " events 0 " not in line:
             ids.append(current)
-    samples = list(pictures(lines))
+    samples = list(pictures(lines, with_levels))
     if len(samples) != len(ids):
         raise ValueError("ambiguous sample boundaries")
     return [s for m, s in zip(ids, samples) if mission is None or mission == m]
@@ -154,6 +191,7 @@ def main():
     parser.add_argument("log", type=Path)
     parser.add_argument("--chains", type=int, default=6)
     parser.add_argument("--audit", action="store_true")
+    parser.add_argument("--slots", type=int, help="compare pinned full and split chains for N empty mip slots")
     parser.add_argument("--mission", type=int)
     parser.add_argument("--map-id", help="map and build identity for advisory profiles")
     group = parser.add_mutually_exclusive_group()
@@ -162,10 +200,13 @@ def main():
     args = parser.parse_args()
     if (args.profile_out or args.compare_profile) and (args.mission is None or not args.map_id):
         parser.error("profiles require --mission and --map-id")
+    if args.slots is not None and not 1 <= args.slots <= 64:
+        parser.error("provide 1 to 64 mip slots")
     if args.chains < 1:
         parser.error("provide a positive chain capacity")
     try:
-        samples = mission_pictures(args.log.read_text(errors="replace").splitlines(), args.mission)
+        measured = mission_pictures(args.log.read_text(errors="replace").splitlines(), args.mission, True)
+        samples = [(frame, events) for frame, events, _ in measured]
     except ValueError as exc:
         parser.error(str(exc))
     if not samples:
@@ -182,7 +223,11 @@ def main():
             print("advisory coverage", evaluate(data, samples, args.mission, args.map_id, args.chains))
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
-    for frame, events in samples:
+    for frame, events, masks in measured:
+        if args.slots:
+            print("pinned full", frame, pinned_footprint(events, {}, args.slots))
+            print("pinned split", frame, pinned_footprint(events, masks, args.slots)
+                  if masks is not None else "no level masks in trace")
         if args.audit:
             print("placement", frame, audit(events))
         print("frame", frame, "observed", dict(Counter(r for _, r, _ in events)))

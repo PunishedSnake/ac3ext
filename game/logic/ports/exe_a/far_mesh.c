@@ -1677,7 +1677,7 @@ typedef enum { FL_ROW_OK, FL_ROW_STRIPS, FL_ROW_BUDGET } FlRowResult;
  * strictly inside. Each depth is an upper bound in units of eight.
  * This never returns a visibility decision to the drawing code. */
 enum { PROBE_W = 64, PROBE_H = 48, PROBE_FACES = 96, PROBE_VISITS = 1024 };
-static struct { u16 *depth; EpHandle owner; int tried; u32 left; } s_probe;
+static struct { u16 *depth; EpHandle owner; int tried; u32 left; int focus; } s_probe;
 static void probe_reset(void)
 {
     if (s_probe.owner) ep_release(&s_probe.owner);
@@ -1694,7 +1694,7 @@ static void probe_quad(const FarMeshFrame *f, const FarPatchRun *r, u32 v,
         const float a = (float)r->at[0]+p[0], b = (float)r->at[1]+p[1], c = (float)r->at[2]+p[2];
         const float z = a*f->r[2][0]+b*f->r[2][1]+c*f->r[2][2];
         if (!(z>128 && z<524240 && z+16.f<f->alpha0)) return;
-        const float k = (f->h * 0.2f) / z;
+        const float k = (f->h * (s_probe.focus ? 0.4f : 0.2f)) / z;
         x[j] = 32.f + (a*f->r[0][0]+b*f->r[0][1]+c*f->r[0][2])*k*f->squeeze;
         y[j] = 24.f + (a*f->r[1][0]+b*f->r[1][1]+c*f->r[1][2])*k;
         if (!(x[j]>0.25f && y[j]>0.25f && x[j]<63.75f && y[j]<47.75f)) return;
@@ -1714,7 +1714,7 @@ static void probe_quad(const FarMeshFrame *f, const FarPatchRun *r, u32 v,
         if (cross*sign<0.0001f) return;  /* folded, clipped or degenerate */
         dx[j]=a*sign; dy[j]=b*sign;
     }
-    const float pad=(ep_stats.policy & EP_SPANS) ? .05f : .25f;
+    const float pad=(ep_stats.policy & EP_SPANS) ? (s_probe.focus ? .1f : .05f) : .25f;
     const u32 l=(u32)(x0-pad), t=(u32)(y0-pad), h=(u32)(y1+pad), end=(u32)(x1+pad);
     const u32 area=(h+1-t)*(end+1-l);
     if (area>s_probe.left) { s_probe.left=0; return; }
@@ -1759,6 +1759,9 @@ static void probe_land(const FarMeshFrame *f, const FarLandStrip *s, u32 n, u32 
     }
     if (!s_probe.depth) return;
     const u32 start=fm_cycles();
+    /* Alternate full view and centre crop at twice the resolution.
+     * Same cell/face/time limits. Never carry coverage across pictures. */
+    s_probe.focus=(ep_stats.policy & EP_SPANS) && (ep_stats.probe_views&1);
     ++ep_stats.probe_views;
     memset(s_probe.depth,0xff,size);
     s_probe.left=PROBE_VISITS;
@@ -1787,7 +1790,7 @@ done:
  * down to the lower edge, never bridge a gap. Depth is an upper bound
  * over the entire connected span. Diagnostic only, never skip a draw. */
 enum { HZ_COLS = 160 };
-typedef struct { float top, far; } Horizon;
+typedef struct { float top, far, lo, hi, depth; } Horizon;
 static Horizon s_horizon[HZ_COLS];
 /* Merge only coplanar runs. Both rows need the same slope and
  * morphing must leave every intermediate vertex unchanged. */
@@ -1838,12 +1841,13 @@ static void horizon_quad(const FarMeshFrame *f, const FarLandStrip *s, unsigned 
     }
     const int first=AC3_MAX(0,(int)((left-1.25f)*.5f));
     const int last=AC3_MIN(HZ_COLS-1,(int)((right+1.25f)*.5f));
-    int hidden=1;
+    int hidden=1, detached=1;
     ++ep_stats.horizon_faces;
     for (int i=first; i<=last; ++i) {
         Horizon *p=&s_horizon[i];
         if (p->top<top-1.25f && p->far<low-16) continue;
         hidden=0;
+        if (!(p->lo<top-1.25f && p->hi>bottom+1.25f && p->depth<low-16)) detached=0;
         float lo=0, hi=240;
         for (int e=0; e<4; ++e) {
             /* Solve the inward-facing half-plane at the worse x edge,
@@ -1858,7 +1862,15 @@ static void horizon_quad(const FarMeshFrame *f, const FarLandStrip *s, unsigned 
                 if (v<hi) hi=v;
             } else if (dx[e]!=0 || b>=0) { hi=-1; break; }
         }
-        if (hi>lo && hi<p->top) ++ep_stats.hz_gaps;
+        if (hi>lo && hi<p->top) {
+            ++ep_stats.hz_gaps;
+            /* Keep one separate interval. No union across a gap and
+             * no change to bottom-connected coverage or draw decisions. */
+            if ((ep_stats.policy & EP_SPANS) && hi-lo>p->hi-p->lo) {
+                p->lo=lo; p->hi=hi; p->depth=high+16;
+                ++ep_stats.detached;
+            }
+        }
         if (hi>=p->top && lo<p->top) {
             p->top=lo;
             p->far=AC3_MAX(p->far,high+16);
@@ -1866,13 +1878,14 @@ static void horizon_quad(const FarMeshFrame *f, const FarLandStrip *s, unsigned 
         }
     }
     if (hidden) ++ep_stats.horizon_hidden;
+    else if (detached) ++ep_stats.detached_hits;
 }
 
 static void horizon_land(const FarMeshFrame *f, const FarLandStrip *s, u32 n)
 {
     const u32 start=fm_cycles();
     ++ep_stats.horizon_views;
-    for (int i=0; i<HZ_COLS; ++i) s_horizon[i]=(Horizon){240,0};
+    for (int i=0; i<HZ_COLS; ++i) s_horizon[i]=(Horizon){.top=240};
     unsigned budget=96;
     for (u32 i=n; i--;) {
         if (fm_cycles()-start>=58982u) goto stop;
@@ -1936,7 +1949,23 @@ static inline u32 edge_class(s32 gx, s32 gz, u32 li)
     }
     u32 flags = 0, stable = 1;
     const u32 size = 1u << li;
-    for (u32 j = 0; j < size; ++j)
+    /* Four stable children exactly determine coverage and bank/gap
+     * mixing. Missing children still go through the original tile scan. */
+    if (li>1 && (ep_stats.policy & EP_SPANS)) {
+        const u32 stride=512u>>li;
+        const u32 base=(li==2 ? 0 : 128*128)+(z>>(li-1))*stride+(x>>(li-1));
+        u32 complete=1, combined=0;
+        for (u32 j=0; j<2; ++j) {
+            const u32 pos=base+j*stride, mask=3u<<(pos&31);
+            const EdgeWord *child=&s_edge.words[pos>>5];
+            if ((child->valid&mask)!=mask) { complete=0; break; }
+            if (child->mixed&mask) combined|=TILE_BANK;
+            if (child->covered&mask) combined|=TILE_LAND;
+            if ((child->covered&mask)!=mask) combined|=TILE_GAP;
+        }
+        if (complete) { flags=combined; ++ep_stats.edge_shared; }
+    }
+    if (!flags) for (u32 j = 0; j < size; ++j)
         for (u32 i = 0; i < size; ++i) {
             const u32 id = s_index[z+j][x+i];
             if (id && !s_fm[id].state) stable = 0;
@@ -2138,6 +2167,9 @@ static int bank_begin(BankRange *range, u32 beat)
     return 1;
 }
 
+#ifdef AC3_EMOTION_POOL_H
+u32 g_land_grid_epoch;
+#endif
 /* Rebuild on map or variety changes. Return zero without a map. */
 static int fm_sync(void)
 {
@@ -2157,6 +2189,7 @@ static int fm_sync(void)
         s_fm_key[1] != s_models || s_fm_key[2] != table || s_tv_baked != tv_level();
     if (reset || revision != g_grid_revision) {
 #ifdef AC3_EMOTION_POOL_H
+        ++g_land_grid_epoch; /* includes split/reflection and topology changes */
         edge_reset();  /* includes local grid repairs and replay undo */
         probe_reset();
         if (generation != g_map_generation && s_cliff_owner[0]) fl_pool_retire();

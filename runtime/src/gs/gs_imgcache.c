@@ -205,10 +205,12 @@ static void imgc_frame(void)
         if (ep_stats.rank_ticks > ep_stats.rank_peak) ep_stats.rank_peak = ep_stats.rank_ticks;
         ep_stats.rank_ticks = 0;
     }
-    if (demand_enabled()) demand_finish();
 #endif
 #ifdef AC3_TRACE_H
     if (trace_active()) trace_finish(s_img_frame);
+#endif
+#ifdef AC3_TERRAIN_DEMAND_H
+    if (demand_enabled()) demand_finish();
 #endif
     s_img_frame++;
     mip_demand_frame();

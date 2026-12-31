@@ -215,11 +215,12 @@ static void *test_aligned(size_t alignment, size_t bytes) {
 
 
 def check_trials(cc, tmp, include):
-    from harness.emotion_trace import pictures, misses, audit, mission_pictures, profile, evaluate
+    from harness.emotion_trace import pictures, misses, audit, mission_pictures, profile, evaluate, pinned_footprint
     run(cc, tmp, "trials", include + pool_host() + r"""
 #include <stdio.h>
 #define rt_log printf
-""" + source("runtime/src/gs/gs_clock.h") + source("runtime/src/gs/gs_trace.h")
+""" + source("runtime/src/gs/gs_clock.h") + source("game/include/ac3/far_vu.h")
+        + source("runtime/src/gs/gs_terrain_demand.h") + source("runtime/src/gs/gs_trace.h")
         + source("game/logic/ports/exe_a/terrain_pair.h") + r"""
 int main(void) {
     ep_mode = EP_POOL;
@@ -262,6 +263,17 @@ int main(void) {
     ep_service(8000000,10000000); ep_ghost_tile(5,1,0); ep_service(8000000,10000000);
     assert(victims.pixels);
     ep_service(5,100); assert(!victims.pixels && !ep_stats.bytes && !ep_stats.bad);
+    ep_service(8000000,10000000);
+    for (unsigned limit=8;limit<=32;limit*=2) {
+        ep_ghost_tile(5,1,0);
+        ep_service(2500000+4096+limit*TILE_BYTES,10000000);
+        assert(ep_stats.victim_limit==limit);
+        for (unsigned j=0;j<40;j++) ep_victim_save(5+j%11+16*(j/11),7,pixels,127);
+        for (unsigned j=0;j<128;j++) assert(victims.slot[j]<=limit);
+        for (int j=0;j<4;j++) ep_service(8000000,10000000);
+        assert(!victims.pixels && !ep_stats.victim_limit && !ep_stats.bad);
+    }
+    assert(ep_stats.victim_idle==3);
     s_clock.flips=1; s_clock.release=45000; s_clock.done=46000; s_clock.seq=17; s_clock.serial=1;
     clock_wait(17,1,0,0,0,46100);
     clock_wait(18,1,0,0,100,46100); /* wrong sequence */
@@ -274,6 +286,16 @@ int main(void) {
     assert(ep_stats.dma_stamps==2);
 
     PairView a={.frame=1,.tick=60,.forward={0,0,1}};
+    static uint16_t grid[256*256];
+    cluster_begin(grid,a,0);
+    assert(!cluster_row(255));
+    grid[65535]=5; grid[255*256]=1;
+    ++a.revision; cluster_begin(grid,a,0);
+    assert(cluster_row(255)==0x80000001u && !cluster_row(0));
+    grid[65535]=0; ++a.map; cluster_begin(grid,a,0);
+    assert(cluster_row(255)==1);
+    grid[65535]=5; cluster_begin(grid,a,1);
+    assert(cluster_row(255)==0x80000001u);
     pair_begin(a,1,0); pair_cell(-1,2); pair_cell(1,2); pair_end(2);
     ++a.frame; pair_begin(a,0,0);
     assert(pair_share(a)); a.sec_x=1; assert(!pair_share(a)); a.sec_x=0;
@@ -291,7 +313,9 @@ int main(void) {
     trace_event(0,2,7); trace_event(0,0,7);
     v[4]=1; assert(trace_key(64,256,-1,v)==1);
     trace_event(1,4,-1); trace_event(1,7,-1); trace_event(0,10,-1);
-    trace_finish(70); assert(!trace_active());
+    ep_mode|=EP_LEVELS;
+    demand_record(0,8,1);
+    trace_finish(70); demand_finish(); assert(!trace_active());
     gsb_trace_report(); assert(trace_active());
     for (int i=0;i<17;++i) trace_event(trace_key(i,0,0,v),1,0);
     assert(s_mip_trace.lost==1);
@@ -302,6 +326,13 @@ int main(void) {
     raw = subprocess.check_output([str(Path(tmp)/"trials")], text=True)
     [(frame, events)] = pictures(raw.splitlines())
     assert frame == 70 and events[0][0] != events[2][0]
+    [(f, _, levels)] = pictures(raw.splitlines(),True)
+    assert f==70 and list(levels.values())==[9,9]
+    assert pinned_footprint(events,levels,1)["payload_bytes"]==1024
+    trial=[(k,"memo",0) for k in "ABCDDE"]
+    assert pinned_footprint(trial,{},1)["missed_events"]==3
+    assert pinned_footprint(trial,dict(A=3,B=3,C=3,D=13,E=9),1)["levels"]==[3,1,2]
+    assert pinned_footprint(trial,dict(A=3,B=3,C=3,D=15,E=9),1)["levels"]==[3,0,1]
     assert audit(events)["version_changes"]==1 and audit(events)["built_bytes"]==10752
     lines=["renderer mission id 8, aircraft 26", *raw.splitlines(), "renderer mission id 6, aircraft 26", *raw.splitlines()]
     samples=mission_pictures(lines,8)
@@ -315,7 +346,7 @@ int main(void) {
             continue
         raise AssertionError("accepted wrong map")
     assert [r for k,r,s in events] == ["built","memo","pressure","repeat_pressure","early"]
-    for bad in (raw.replace("lost 0","lost 1"), raw.replace("te 0","te 2"),
+    for bad in (raw.replace("masks 99","masks 3"), raw.replace("masks 99","masks 42"), raw.replace("lost 0","lost 1"), raw.replace("te 0","te 2"),
                 raw.replace("tk 0","tk 2"), raw.split("trace end")[0], raw.replace("0207","02FF")):
         try:
             list(pictures(bad.splitlines()))
@@ -399,6 +430,53 @@ int main(void) {
     assert(nd==before+12 && ns==nd+REPORT_CAP);
 }
 """)
+    # Run the real boot and append paths against a failing device.
+    device = r"""
+static int failure, opens, closes, writes, reads;
+int storage_read_only(void) { return failure==1; }
+FILE *storage_open_mode(const char *file, const char *mode) {
+    (void)file;
+    if (*mode=='r') { ++reads; return NULL; }
+    ++opens;
+    return failure==2 || (failure==5 && opens==2) ? NULL : stdout;
+}
+static size_t test_write(const void *p,size_t width,size_t n,FILE *f) {
+    (void)p; (void)width; (void)f; ++writes;
+    return failure==3 || (failure==6 && opens==2) || (failure==8 && writes==2) ? n-1 : n;
+}
+static int test_close(FILE *f) {
+    (void)f; ++closes;
+    return failure==4 || (failure==7 && opens==2) ? -1 : 0;
+}
+#define fwrite test_write
+#define fclose test_close
+""" + region(glue, "#define LOG_FILE ", "void rt_fatal(") + r"""
+int main(void) {
+#ifdef AC3_NO_LOG
+    log_file_start(); rt_log("ignored"); assert(!reads && !opens && !sends);
+#else
+    for (failure=1;failure<=8;failure++) {
+        ns=sends=opens=closes=writes=reads=0;
+        log_file_state=LOG_EARLY; log_early_used=0; memset(&report,0,sizeof report);
+        rt_log("early"); log_file_start();
+        if (failure>=5 && failure<=7) {
+            assert(rt_logging());
+            heartbeat_begin(); rt_log("%0400d",1); rt_log("tail"); heartbeat_end();
+            heartbeat_tick();
+        }
+        assert(!rt_logging() && !log_busy);
+        if (failure<=4 || failure==8) assert(!sends);
+        assert(opens==closes+(failure==2 || failure==5));
+        int was=opens, serial_before=sends;
+        log_file_start(); rt_log("again"); heartbeat_begin(); rt_log("report");
+        heartbeat_end(); heartbeat_tick();
+        assert(!report.end && !report.collecting && opens==was && sends==serial_before);
+    }
+#endif
+}
+"""
+    run(cc,tmp,"log_failure",pre + device)
+    run(cc,tmp,"log_console","#define AC3_NO_LOG\n" + pre + device)
     for mode in ("AC3_NO_LOG", "AC3_SYNC_LOG", "AC3_SCRIPTED", "AC3_TEST_SCRIPT"):
         run(cc, tmp, "heartbeat_" + mode, "#define " + mode + "\n" + pre + body + r"""
 int main(void) {
@@ -864,7 +942,9 @@ int main(void) {
        hole before them included. */
     qword original[142], packet[142], vu[141];
     for (int i=0;i<142;++i) original[i]=(qword){i+11,i+21};
-    for (int sparse=0;sparse<=1;++sparse) {
+    unsigned saved=0;
+    for (int sparse=0;sparse<=2;++sparse) {
+        s_vuf_trim=sparse==2;
         for (unsigned mask=0;mask<65536;++mask) {
             /* Vary one physical qword even while its slot is inactive.
              * Simulate clobbering VU memory between terrain runs. */
@@ -877,7 +957,10 @@ int main(void) {
             unsigned writes = sparse ? vuf_material_delta(original+14,mask) : mask;
             assert(!(writes & ~mask));
             int n=vuf_pack(packet,original,128,writes);
-            assert(n>=14 && n<=142);
+            int full=14+8*__builtin_popcount(writes)+__builtin_popcount(writes & ~(writes<<1) & ~1u);
+            assert(n>=14 && n<=full && full<=142);
+            if (!s_vuf_trim) assert(n==full);
+            saved+=full-n;
             for (int i=0;i<n;) {
                 uint32_t cmd=packet[i++].hi>>32;
                 unsigned dest=cmd&1023, count=(cmd>>16)&255;
@@ -892,6 +975,7 @@ int main(void) {
             }
         }
     }
+    assert(saved);
 }
 """)
         # Replay the VU1 XY conversion using the actual packet constants.
@@ -1455,6 +1539,13 @@ int main(void) {
     ground[1].org[2]=256; ground[1].morph[3]=1; heights[0]=1; horizon_land(&camera,ground,2);
     assert(ep_stats.horizon_hidden==1 && ep_stats.hz_gaps);
     ep_stats.policy|=EP_SPANS;
+    heights[0]=0; ground[1].morph[3]=0; ground[1].org[1]=170;
+    ground[0].org[1]=400;
+    horizon_land(&camera,ground,2);
+    assert(ep_stats.detached && ep_stats.detached_hits==1);
+    ground[0].org[1]=8; horizon_land(&camera,ground,2);
+    assert(ep_stats.detached_hits==1);
+    ground[0].org[1]=512;
     u32 ramp[]={0,2,4,6,9,10};
     FarLandStrip span_test=ground[0]; span_test.cols=6; span_test.h[0]=ramp; span_test.h[1]=ramp;
     assert(horizon_width(&span_test,0)==3);
@@ -1490,7 +1581,7 @@ int main(void) {
             assert(edge_class(x,z,li)==flags && edge_class(x,z,li)==flags);
         }
     }
-    assert(ep_stats.edge_hits && ep_stats.edge_fills==21504);
+    assert(ep_stats.edge_hits && ep_stats.edge_fills==21504 && ep_stats.edge_shared==5120);
     edge_reset(); assert(edge_ready());
     for (int z=0;z<2;z++) for(int x=0;x<2;x++) s_index[z][x]=4;
     s_fm[4].state=0; assert(edge_class(-8,-8,1)==1);
@@ -2659,7 +2750,9 @@ int main(void)
         if (s_map.stage_shift) {
             assert(post_scratch(&s_map,0)==240 && post_scratch(&s_map,1)<0 && post_scratch(&s_map,-1)<0);
             assert(POST_PAGES==16 && 240+POST_PAGES<=STAGE_BLK/32);
-            s_map.samples=0; assert(post_scratch(&s_map,0)<0);
+            --s_map.clut_blk; assert(post_scratch(&s_map,0)<0);
+            ++s_map.clut_blk; ++s_map.stage_blk; assert(post_scratch(&s_map,0)<0);
+            --s_map.stage_blk; s_map.samples=0; assert(post_scratch(&s_map,0)<0);
         } else assert(post_scratch(&s_map,0)==STAGE_BLK/32);
     }
     ep_stats.stages=0;
@@ -2847,6 +2940,13 @@ int main(void)
     mpl_vote(&s_mpl[3]); mpl_vote(&s_mpl[4]); mpl_vote(&s_mpl[4]);
     mpl_order(order,active-1);
     assert(order[0]==active-1 && order[1]==4 && order[2]==3);
+    const unsigned mode=ep_mode;
+    ep_mode|=EP_FORECAST;
+    s_demand.filled=6; s_demand.history[(s_demand.at-6u)&15u]=1u<<6;
+    s_demand.requests=(1u<<7)|(1u<<5); /* 7 already published */
+    mpl_order(order,active-1);
+    assert(order[0]==active-1 && order[1]==4 && order[2]==3 && order[3]==5 && order[4]==6);
+    ep_mode=mode; demand_reset();
     const int cursor=s_mpj.at;
     volatile uint32_t field=0;
     s_mpj.ready=1; mpl_slice(0,&field,UINT32_MAX);
@@ -3147,8 +3247,8 @@ int main(void)
             + region(spu, "#define STREAM_HALF", "#define FIFO_FRAMES")
             + region(spu, "enum { STREAM_STALE", "/* Once per field:")
             + r"""
-static struct { u32 resyncs,cushion,calm; } xv;
-static struct { u32 xa_sector_dry,xa_service_dry; } hw_stats;
+static struct { u32 resyncs,cushion,calm,played,written; } xv;
+static struct { u32 xa_sector_dry,xa_service_dry,xa_deficit,xa_cushion; } hw_stats;
 static unsigned stops;
 static void xa_voice_stop(void) { ++stops; }
 """ + region(spu,"static void xa_starved(", "int xa_voice_sector(") + r"""
@@ -3167,7 +3267,8 @@ int main(void){
     last=UINT32_MAX-40;
     assert(stream_observe(20,UINT32_MAX-10,0,&half,&last)==STREAM_REFILL);
     assert(stream_observe(2*period,2*period,0,&half,&last)==STREAM_RELOCK);
-    xv.cushion=4; xv.calm=1799; xa_starved(1);
+    xv.cushion=4; xv.calm=1799; xv.played=88; xv.written=72; xa_starved(1);
+    assert(hw_stats.xa_deficit==16 && hw_stats.xa_cushion==4);
     assert(xv.cushion==7 && !xv.calm);
     xa_starved(0); assert(xv.cushion==10);
     xa_starved(0); xa_starved(1); assert(xv.cushion==15);

@@ -71,6 +71,12 @@ static const GsMap *gs_layout(int hd, int fy, int samples, int mip_lanes, int bl
 enum { POST_WIDTH = 512, POST_HEIGHT = 128, POST_PAGES = POST_WIDTH * POST_HEIGHT * 2 / 8192 };
 static inline int post_scratch(const GsMap *m, int state)
 {
+    /* Reject incomplete or overlapping scratch ranges before choosing
+     * either owner. All addresses below are GS blocks except sample/Z pages. */
+    if (m->stage_shift>1 || m->stage_blk<0 || (m->stage_blk&31) ||
+        m->clut_blk>m->texc0 || m->texc0>512*32 ||
+        m->stage_blk>m->clut_blk-(POST_PAGES*32 >> (2*m->stage_shift)) ||
+        m->zbuf<0 || m->zbuf>m->stage_blk/32-m->fbp1) return -1;
     if (!m->stage_shift) return m->stage_blk / 32;
 #ifdef AC3_EMOTION_POOL_H
     if ((ep_stats.stages & EP_POST) && !state && m->samples == k_map480m.samples &&

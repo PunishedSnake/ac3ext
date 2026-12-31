@@ -1329,6 +1329,10 @@ void far_terrain(u32 position, bool on, s32 near_cut)
     if (ep_stats.stages & EP_PAIR)
         pair_begin(pv, g_smooth_now, g_smooth_same || g_half != HALF_NONE || g_setting[SET_SPLIT_SCREEN]);
     const int reuse_bounds = pair_share(pv);
+    const int clusters=gidx && (ep_stats.stages & EP_BOUNDS) &&
+        (ep_stats.stages & EP_PAIR) && (ep_stats.policy & EP_SHARED);
+    extern u32 g_land_grid_epoch;
+    if (clusters) cluster_begin(gidx,pv,g_land_grid_epoch);
 #endif
     const s32 span = (s32)reach / FT_TILE + 2;
     const float ry = (float)(lift - camY), my = ry - FT_TILE_MIDDLE;
@@ -1383,7 +1387,18 @@ void far_terrain(u32 position, bool on, s32 near_cut)
             const u16 *const row_models = gidx ? gidx + 256 * (u32)border(tz) : NULL;
             const float ry_z = r[2][1] * ry, my_x = r[0][1] * my, my_y = r[1][1] * my, my_z = r[2][1] * my;
             const float rz_x = r[0][2] * rz, rz_y = r[1][2] * rz, rz_z = r[2][2] * rz, rz2 = rz * rz, reach2 = reach * reach;
+#ifdef AC3_TERRAIN_PAIR_H
+            const u32 occupied=clusters && tx0<=tx1 ? cluster_row((u32)border(tz)) : ~0u;
+#endif
             for (s32 tx = tx0; tx <= tx1; ++tx) {
+#ifdef AC3_TERRAIN_PAIR_H
+                if (occupied!=~0u && !(occupied & (1u<<((u32)border(tx)>>3)))) {
+                    const s32 last=AC3_MIN(tx1,tx|7);
+                    ep_stats.cluster_tiles+=(u32)(last-tx+1);
+                    tx=last;
+                    continue;
+                }
+#endif
                 const float rx = (float)((tx - 128) * FT_TILE + FT_TILE / 2 - camX);
                 if (rx * rx + rz2 > reach2) continue;
                 const float depth = r[2][0] * rx + ry_z + rz_z;

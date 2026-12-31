@@ -68,7 +68,7 @@ static uint8_t s_mp_lv[MPL_BYTES] __attribute__((aligned(16)));
 static uint16_t s_mp_pals[MPL_PALS][16], s_mp_order[1024];
 static struct { int layer, at, ready; uint32_t ver; } s_mpj;             /* layer + 1, 0: none */
 static int s_mpl_waits;                                                  /* frames to wait for a first fog copy */
-static uint32_t s_mpl_wait_frame;
+static uint32_t s_mpl_wait_frame, s_mpl_pumped=~0u;
 
 static inline unsigned mpk_slot(uint32_t key) { return (key * 2654435761u) >> 22; }
 static int mpl_find(uint32_t page, uint32_t clut)
@@ -329,10 +329,13 @@ static void mpl_slice(uint32_t start, const volatile uint32_t *field, uint32_t e
     const int begin=s_mpj.at;
     /* At most one four-cell slice at VIF retirement. At a real field
      * wait, reuse up to 320 us in independently timed four-cell slices. */
+    /* Charge time already spent entering the wait. Reserve the tail for
+     * returning to the caller, even when the previous slice ran long. */
+    const uint32_t allowance=ep_stats.job_peak>8847u ? ep_stats.job_peak : 8847u;
     const int slices=field ? 16 : 1;
     for (int i=0; i<slices && s_mpj.at<1024; ++i) {
         const uint32_t t=i ? prof_now() : start;
-        if (t-start>=85524u) break; /* 290 us plus one slice */
+        if (t-start>=94371u-allowance) break; /* 320 us including the final slice */
         const int at=s_mpj.at;
         for (; s_mpj.at<1024 && s_mpj.at-at<4; ) {
             if (!mpl_wait_open(field,expected) || prof_now()-t>=8847u) break;
@@ -369,22 +372,33 @@ static void mpl_vote(MipLayer *l)
     if (l && !l->lv_ok && l->waiting<65535 && (ep_stats.policy & EP_JOBS) &&
         (ep_stats.stages & EP_PRIORITY)) ++l->waiting;
 }
+/* Count real misses first. Today's batch beats history. The six-picture
+ * persistence signal only breaks ties and never initiates a readback. */
+static inline unsigned mpl_score(unsigned li, uint32_t forecast)
+{
+    const MipLayer *l=&s_mpl[li];
+    if (l->lv_ok) return 0;
+    return l->waiting*8u + (((s_demand.requests>>li)&1u)<<2)
+         + (((s_demand.previous>>li)&1u)<<1) + ((forecast>>li)&1u);
+}
 static void mpl_order(uint8_t *order, int turn)
 {
-    const uint32_t hot=s_demand.previous | s_demand.requests;
+    const uint32_t forecast=(ep_mode & EP_FORECAST) && s_demand.filled>=6 ?
+        s_demand.history[(s_demand.at-6u)&15u] : 0;
     const int first=s_mpj.layer!=0;
     for (int k=0; k<s_nmpl; ++k) {
         const int li=(turn+k)%s_nmpl;
-        const MipLayer *l=&s_mpl[li];
-        const unsigned score=l->lv_ok ? 0 : (unsigned)l->waiting*2u+((hot>>li)&1u);
+        const unsigned score=mpl_score(li,forecast);
         int j=k;
         while (j>first && score) {
             const int a=order[j-1];
-            if (!s_mpl[a].lv_ok && 2u*s_mpl[a].waiting+((hot>>a)&1u)>=score) break;
+            if (mpl_score(a,forecast)>=score) break;
             order[j]=order[j-1]; --j;
         }
         order[j]=(uint8_t)li;
     }
+    if (!first && order[0]!=turn && (forecast & (1u<<order[0])) &&
+        mpl_score(order[0],0)==mpl_score(turn,0)) ++ep_stats.predicted_first;
 }
 #endif
 
@@ -398,9 +412,8 @@ static void mpl_order(uint8_t *order, int turn)
  * within a second of the first picture (MPL_FIRST) and stay in RAM. */
 static void mpl_pump(void)
 {
-    static uint32_t frame = ~0u;
-    if (frame == s_img_frame || !s_nmpl) return;
-    frame = s_img_frame;
+    if (s_mpl_pumped == s_img_frame || !s_nmpl) return;
+    s_mpl_pumped = s_img_frame;
 #ifdef AC3_CLOCK_H
     if (s_mpj.ready) ++ep_stats.job_missed;
 #endif

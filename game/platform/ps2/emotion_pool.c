@@ -210,7 +210,7 @@ static struct {
     uint8_t *pixels;
     uint8_t slot[128], tile[VICTIMS];
     uint32_t version[VICTIMS], age[VICTIMS], now, last_reads;
-    unsigned quiet, retry;
+    unsigned quiet, retry, idle;
 } victims;
 
 void ep_victim_drop(unsigned tile)
@@ -225,7 +225,7 @@ void ep_victim_save(unsigned tile, uint32_t version, const void *pixels, unsigne
     if (!victims.pixels || victims.quiet || tile>=128 || (tile&15)<5 || tile==incoming) return;
     ep_victim_drop(tile);
     unsigned best=VICTIMS;
-    for (unsigned j=0; j<VICTIMS; ++j) {
+    for (unsigned j=0; j<ep_stats.victim_limit; ++j) {
         if (!victims.age[j]) { best=j; break; }
         if (victims.tile[j]!=incoming && (best==VICTIMS || victims.age[j]<victims.age[best])) best=j;
     }
@@ -260,18 +260,29 @@ static void victim_service(void)
 {
     const int demand=ep_stats.ghost_reads!=victims.last_reads;
     victims.last_reads=ep_stats.ghost_reads;
-    const uint32_t size=VICTIMS*TILE_BYTES;
-    const int off=!(ep_stats.policy & EP_VICTIM) || !loan.data || victims.quiet || ep_stats.pressure!=EP_NORMAL;
+    /* Quiet menu screens can return the loan too. Do not resize live
+     * victims or repeatedly attempt a failed allocation in one service. */
+    if (demand) victims.idle=0;
+    else if (victims.idle<4) ++victims.idle;
+    const int off=!(ep_stats.policy & EP_VICTIM) || !loan.data || victims.quiet ||
+                  ep_stats.pressure!=EP_NORMAL || victims.idle>=4;
     if (victims.quiet) --victims.quiet;
     if (victims.pixels && off) {
         victims.pixels=NULL;
+        ep_stats.victim_limit=0;
+        if (victims.idle>=4) ++ep_stats.victim_idle;
         ep_release(&victims.owner);
         ++ep_stats.victim_frees;
     }
-    if (off || victims.pixels || !demand || ep_stats.available<=size+ep_stats.capacity/4 ||
-        (victims.retry && --victims.retry)) return;
-    victims.pixels=ep_open(&victims.owner,EP_WORK,size);
+    if (off || victims.pixels || !demand || (victims.retry && --victims.retry)) return;
+    unsigned limit=VICTIMS;
+    /* Leave a quarter of the heap plus room for alignment/metadata. */
+    const uint32_t reserve=ep_stats.capacity/4+4096;
+    while (limit>=8 && ep_stats.available<reserve+limit*TILE_BYTES) limit/=2;
+    if (limit<8) return;
+    victims.pixels=ep_open(&victims.owner,EP_WORK,limit*TILE_BYTES);
     if (!victims.pixels) { victims.retry=10; ++ep_stats.victim_fail; return; }
+    ep_stats.victim_limit=limit;
     memset(victims.slot,0,sizeof victims.slot);
     memset(victims.age,0,sizeof victims.age);
     ++ep_stats.victim_loans;
