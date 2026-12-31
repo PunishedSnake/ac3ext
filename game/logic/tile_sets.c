@@ -43,6 +43,11 @@ static bool file_part(FILE *f, u32 at, void *to, u32 size)
     return !fseek(f, (long)at, SEEK_SET) && fread(to, 1, size, f) == size;
 }
 
+static bool inside_file(u32 at, u32 count, u32 stride)
+{
+    return at <= s_head.size && count <= (s_head.size - at) / stride;
+}
+
 u32 tile_library(void)
 {
     if (s_library) return s_library > 0 ? s_head.sets : 0;
@@ -50,7 +55,10 @@ u32 tile_library(void)
     FILE *f = storage_open_mode("TILES.BIN", "rb");
     if (!f) return 0;
     if (file_part(f, 0, &s_head, sizeof s_head) && !memcmp(s_head.magic, "AC3G", 4) && s_head.version == FILE_VERSION &&
-        s_head.sets && s_head.sets <= MAX_SETS) {
+        s_head.sets && s_head.sets <= MAX_SETS && s_head.size <= 0x7fffffffu &&
+        inside_file(s_head.sets_at, s_head.sets, sizeof *s_records) &&
+        inside_file(s_head.pages_at, s_head.pages, TILE_PAGE_BYTES) &&
+        inside_file(s_head.levels_at, s_head.levels, TILE_LEVEL_BYTES)) {
         s_records = malloc(s_head.sets * sizeof *s_records);
         if (s_records && file_part(f, s_head.sets_at, s_records, s_head.sets * sizeof *s_records)) s_library = 1;
         else { free(s_records); s_records = NULL; }
@@ -322,6 +330,7 @@ static bool read_model(u32 number, Draft *d)
             *q = (DraftQuad){ p[0], { (u16)p[1], (u16)(p[1] >> 16) }, { 0 }, { (u16)p[5], (u16)p[6], (u16)p[7], (u16)(p[7] >> 16) },
                               (u16)(p[5] >> 16), (u16)(p[6] >> 16), (u8)(p[8] >> 24 & 3u), { 0 } };
             memcpy(q->corner, &p[4], 4);
+            for (u32 c = 0; c < 4; ++c) if (q->corner[c] >= d->vertices) return false;
             for (u32 c = 0; c < 4; ++c) q->colour[c] = p[8 + (many ? c : 0)] & 0xFFFFFFu;
         }
     }
@@ -734,10 +743,38 @@ bool map_memory_left(void)
     return p != NULL;
 }
 
+/* Each source set uses nine-bit tile numbers, with zero reserved for empty.
+ * Mixing sets increases the map limit but leaves the source format unchanged. */
+static bool valid_set(const TileSetRecord *r)
+{
+    if (!r->tiles || r->tiles > 511 || r->pages > AC3_COUNT(r->page) ||
+        r->tiles_size < r->tiles * sizeof(TileRecord) ||
+        !inside_file(r->tiles_at, r->tiles_size, 1) || !inside_file(r->grid_at, GRID_BYTES, 1) ||
+        !inside_file(r->normals_at, r->normals, 8) ||
+        !inside_file(r->palettes_at, BASE_BYTES + 16 * sizeof(Light) + sizeof(TileGuide) + r->tiles * sizeof(TileNote), 1)) return false;
+    for (u32 i = 0; i < r->pages; ++i)
+        if (r->page[i] >= s_head.pages || r->levels[i] >= s_head.levels) return false;
+    return true;
+}
+
+static bool valid_tile(const TileSetRecord *r, const TileRecord *t, const u8 *blob)
+{
+    const u32 vertices = VERTEX_BYTES * t->vertices;
+    if (t->at < r->tiles * sizeof *t || t->at > r->tiles_size ||
+        vertices + QUAD_BYTES * t->quads > r->tiles_size - t->at) return false;
+    const u8 *q = blob + t->at + vertices;
+    for (u32 k = 0; k < t->quads; ++k, q += QUAD_BYTES) {
+        if (q[12] >= r->pages || q[13] >= 64) return false;
+        for (u32 c = 0; c < 4; ++c) if (q[c] >= t->vertices) return false;
+    }
+    return true;
+}
+
 enum MapTrouble map_add_set(u32 record)
 {
     const TileSetRecord *const r = tile_set_record(record);
     if (!r || !s_extra) return MAP_NO_LIBRARY;
+    if (!valid_set(r)) return MAP_READ_ERROR;
     if (g_map.nsets == TILE_SETS || g_map.npages + r->pages > TILE_PAGES) return MAP_TOO_MANY_SETS;
     if (g_map.ntiles + r->tiles + g_map.nmade > MAP_TILES || g_map.nnormals + r->normals > NORMALS) return MAP_TOO_MANY_TILES;
     FILE *f = storage_open_mode("TILES.BIN", "rb");
@@ -767,6 +804,9 @@ enum MapTrouble map_add_set(u32 record)
         else if (!file_part(f, r->palettes_at, base_of(set), BASE_BYTES) || fread(s_light[set], sizeof(Light), 16, f) != 16 ||
                  fread(guide, 1, guide_size, f) != guide_size) trouble = MAP_READ_ERROR;
     }
+    if (!trouble && (guide->kinds > GUIDE_KINDS || guide->stamps > GUIDE_STAMPS)) trouble = MAP_READ_ERROR;
+    for (u32 i = 0; !trouble && i < guide->kinds; ++i)
+        if (guide->kind[i].count > KIND_TILES || (guide->kind[i].swatch & 255) > SWATCH) trouble = MAP_READ_ERROR;
     if (!trouble && !map_memory_left()) trouble = MAP_NO_MEMORY;
     u32 *const table = (u32 *)(void *)(s_extra + TABLE_AT);
     if (g_map.level == MAP_LEVEL_OF_SET) g_map.level = r->level;
@@ -775,7 +815,7 @@ enum MapTrouble map_add_set(u32 record)
     for (u32 i = 0; !trouble && i < r->tiles; ++i) {
         TileRecord *const t = &tiles[i];
         t->top = (s16)(t->top + down); t->foot = (s16)(t->foot + down);
-        if (t->at + VERTEX_BYTES * t->vertices + QUAD_BYTES * t->quads > r->tiles_size) { trouble = MAP_READ_ERROR; break; }
+        if (!valid_tile(r, t, blob)) { trouble = MAP_READ_ERROR; break; }
         table[g_map.ntiles + i] = put_model(t, blob + t->at, normal0, page0, set, down);
         if (!table[g_map.ntiles + i]) trouble = MAP_TOO_MANY_TILES;
     }

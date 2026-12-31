@@ -220,7 +220,7 @@ static bool put(u32 k, u32 lib, const Paint *paint)
 {
     const UnitModel *const m = unit_model(lib);
     const u8 *const from = whole(lib);
-    if (!from) return false;
+    if (!unit_geometry_valid(m, from)) return false;
     if (!s_room) {
         if (g_mem_extra || !(s_room = memalign(0x100000, EXTRA))) return false;     /* (a map of our own has the place) */
         guest_map_extra(s_room, EXTRA);

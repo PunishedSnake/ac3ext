@@ -42,11 +42,13 @@ u32 o2_panel_scene_alloc(void)
         mem_w32(mem_r32(kEffects) + 4 * effect, record);
         mem_w32(record, 0);
     }
-    mem_w32(mem_r32(G_WORLD) + 0x250, mem_alloc(4));
-    for (u32 record = 0; record < 64; ++record) {
-        const u32 data = mem_alloc(28);
-        mem_w32(mem_r32(mem_r32(G_WORLD) + 0x250) + 4 * record, data);
-    }
+    /* Reserve the guest pointer table and its records in one allocation. */
+    enum { RECORDS = 64, BYTES = 28, TABLE = RECORDS * 4 };
+    const u32 base = mem_alloc(TABLE + RECORDS * BYTES);
+    if (!base) return 1;
+    for (u32 record = 0; record < RECORDS; ++record)
+        mem_w32(base + 4 * record, base + TABLE + record * BYTES);
+    mem_w32(world + 0x250, base);
     return 0;
 }
 

@@ -51,9 +51,12 @@ static void read_languages(void)
         char *bar = strchr(line, '|');
         if (line[0] == '#' || !bar) continue;
         *bar = 0;
+        const size_t n = (size_t)(bar - line);
+        if (!n || n >= sizeof s_lang[0].id ||
+            strspn(line, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-") != n) continue;
         char *name = bar + 1, *end = name + strcspn(name, "\r\n");
         *end = 0;
-        snprintf(s_lang[s_count].id, sizeof s_lang[0].id, "%s", line);
+        memcpy(s_lang[s_count].id, line, n + 1);
         snprintf(s_lang[s_count].name, sizeof s_lang[0].name, "%s", name);
         s_count++;
     }

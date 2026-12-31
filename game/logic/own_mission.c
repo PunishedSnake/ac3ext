@@ -50,7 +50,10 @@ u32 unit_models(void)
     u32 head[4];
     if (!f) return 0;
     if (fread(head, 4, 4, f) == 4 && head[0] == 0x55334341u && head[1] == 1 && head[2] && head[2] < 200 && (s_lib = malloc(head[2] * sizeof *s_lib))) {
-        if (fread(s_lib, sizeof *s_lib, head[2], f) == head[2]) s_libs = head[2];
+        u32 n = 0;
+        if (fread(s_lib, sizeof *s_lib, head[2], f) == head[2])
+            while (n < head[2] && unit_record_valid(&s_lib[n])) ++n;
+        if (n == head[2]) s_libs = n;
         else { free(s_lib); s_lib = NULL; }
     }
     fclose(f);
@@ -76,11 +79,41 @@ bool unit_from_disc(void *to, u32 at, u32 size)
     if (f) fclose(f);
     return ok;
 }
+/* Validate packed lists once before painting or relocating their words. */
+bool unit_geometry_valid(const UnitModel *m, const u8 *model)
+{
+    if (!model || !unit_record_valid(m)) return false;
+    const bool flies = m->kind != UNIT_STANDS;
+    for (u32 d = 0; d < m->details; ++d) {
+        const u32 end = d + 1 < m->details ? m->detail_at[d + 1] : m->model_size;
+        const u32 size = end - m->detail_at[d];
+        if (size < 28) return false;
+        const u8 *base = model + m->detail_at[d];
+        const u32 *w = (const u32 *)(const void *)base;
+        const u32 pos = w[flies ? 3 : 1];
+        if ((pos & 3) || pos > size - 4) return false;
+        const u32 vertices = w[pos / 4];
+        if (vertices > 3 * ((size - pos - 4) / 20)) return false;
+        for (u32 list = 0; list < 2; ++list) {
+            const u32 at = w[(flies ? 5 : 3) + list];
+            if (!at) continue;
+            const u32 stride = flies ? (list ? 36 : 32) : (list ? 48 : 36);
+            if ((at & 3) || at > size - 4 || w[at / 4] > (size - at - 4) / stride) return false;
+            const u32 uv = flies && list ? 24 : 20;
+            for (u32 i = 0; i < w[at / 4]; ++i) {
+                const u8 *q = base + at + 4 + stride * i;
+                if (q[uv + 2] >= m->palettes || q[uv + 3]) return false;
+            }
+        }
+    }
+    return true;
+}
+
 u8 *unit_picture(u32 n)
 {
     const UnitModel *const m = unit_model(n);
     u8 *const to = m ? memalign(64, m->model_size + 64) : NULL;
-    if (to && unit_from_disc(to, m->model_at, m->model_size)) return to;
+    if (to && unit_from_disc(to, m->model_at, m->model_size) && unit_geometry_valid(m, to)) return to;
     free(to);
     return NULL;
 }
@@ -207,7 +240,7 @@ static bool put_texture(const UnitModel *m, u8 *model)      /* model: its polygo
     if (at < 0) return false;
     const u32 guest = mem_alloc(8192 + 64);         /* (a picture is loaded from the console's own memory) */
     u8 *const records = mem_ptr(guest, 8192 + 64);
-    u8 *const file = malloc(size + 256);
+    u8 *const file = guest && records ? malloc(size + 256) : NULL;
     const bool ok = file && unit_from_disc(file, m->texture_at, size) && unit_from_disc(file + size, m->palettes_at, 32u * m->palettes);
     if (!ok) memset(&s_square[at], 0, m->squares);
     if (ok) {
@@ -223,7 +256,7 @@ static bool put_texture(const UnitModel *m, u8 *model)      /* model: its polygo
         unit_polygons_to(m, model, page, u, v, clut);
     }
     free(file);
-    heap_set(guest);
+    if (guest) heap_set(guest);
     return ok;
 }
 static void into_table(const Ready *r)
@@ -234,7 +267,7 @@ static void into_table(const Ready *r)
 }
 static bool load(const UnitModel *m, s32 painted, u8 *model)
 {
-    return unit_from_disc(model, m->model_at, m->model_size) &&
+    return unit_from_disc(model, m->model_at, m->model_size) && unit_geometry_valid(m, model) &&
            (painted ? skin_ahab(painted, m, model) : put_texture(m, model));
 }
 static const Ready *ready(u32 lib, s32 painted)

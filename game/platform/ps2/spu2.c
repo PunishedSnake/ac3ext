@@ -238,7 +238,11 @@ void spu2_flush(void)                   /* once a field (main.c) */
 
 static void queue(u16 func, u16 entry, u32 value)
 {
-    if (packets[filling].head.batch == BATCH_MAX) packet_send(1);
+    if (!ready) return;
+    if (packets[filling].head.batch == BATCH_MAX) {
+        packet_send(1);
+        if (!ready) return;
+    }
     Packet *const p = &packets[filling];
     p->batch[p->head.batch++] = (sceSdBatch){ .func = func, .entry = entry, .value = value };
 }
@@ -247,7 +251,11 @@ static void queue(u16 func, u16 entry, u32 value)
  * its way into sound RAM */
 static u8 *packet_piece(u32 bytes)
 {
-    if (packet_data + bytes > sizeof packets[0].data || packets[filling].head.uploads + 2 > SND_UPLOADS) packet_send(1);
+    if (!ready || bytes > sizeof packets[0].data) return NULL;
+    if (packet_data > sizeof packets[0].data - bytes || packets[filling].head.uploads + 2 > SND_UPLOADS) {
+        packet_send(1);
+        if (!ready) return NULL;          /* failure leaves the old packet in place */
+    }
     u8 *const at = packets[filling].data + packet_data;
     packet_data += bytes;
     return at;
@@ -826,6 +834,7 @@ static void xa_put(int ch, const u8 *blocks, u32 w)
 {
     const u32 bytes = XA_SECTOR_BLKS * 16u;
     u8 *const piece = packet_piece(bytes);
+    if (!piece) return;
     if (blocks) memcpy(piece, blocks, bytes);
     else memset(piece, 0, bytes);
     xa_flags(piece, XA_SECTOR_BLKS, w);
@@ -870,6 +879,7 @@ static int xa_append_guarded(const u8 *blocks, int stereo, int silent)
     for (int ch = 0; ch < 2; ch++) {
         if (ch == 0 || stereo) {                      /* (mono: both from the one piece) */
             u8 *const at = packet_piece(all * 16u);
+            if (!at) return 0;
             if (silent) memset(at, 0, n * 16u);
             else memcpy(at, blocks + (stereo ? (u32)ch * XA_SECTOR_BLKS * 16u : 0), n * 16u);
             memset(at + n * 16u, 0, XA_LEAD_MIN * 16u);
@@ -927,6 +937,7 @@ int xa_voice_sector(const u8 *blocks, int stereo, u32 rate, int silent)
             set_addr(voice | SD_VADDR_SSA, XA_BASE + (u32)v * XA_RING_BYTES);
         }
         xa_voice_volumes();
+        if (!ready) return 0;
         xv.on = 1;
         xv.keyed = 0;
         if (xv.cushion < XA_START_FIELDS) xv.cushion = XA_START_FIELDS;
@@ -945,9 +956,11 @@ int xa_voice_sector(const u8 *blocks, int stereo, u32 rate, int silent)
         return 1;
     }
     if (!xa_append_guarded(blocks, stereo, silent)) {
+        if (!ready) return 0;
         xa_append(blocks, stereo, silent);
         xa_guard();
     }
+    if (!ready) return 0;
     if (!silent)
         xv.idle = 0;
     xv.sectors++;

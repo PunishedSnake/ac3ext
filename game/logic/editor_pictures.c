@@ -49,6 +49,7 @@ static void three(const Shot *s, const Dot *a, const Dot *b, const Dot *c, const
             float *const deep = &s->deep[SIDE * y + x];
             if (z > *deep) continue;
             const u32 u = (u32)(i * a->u + j * b->u + k * c->u) & 255u, v = (u32)(i * a->v + j * b->v + k * c->v) & 255u;
+            if (skin->row == 64 && (u >= 128 || v >= 128)) continue;
             const u32 colour = skin->palette[skin->texels[skin->row * v + u / 2] >> 4 * (u & 1) & 15];
             if (!colour) continue;
             *deep = z;
@@ -127,8 +128,9 @@ void shot_stamp(u32 place, u32 set, u32 stamp)
 void shot_unit(u32 place, u32 model, u8 side)
 {
     const UnitModel *const m = unit_model(model);
-    u8 *const file = m ? unit_picture(model) : NULL;
-    const u32 size = m ? 8192u * m->squares : 0;
+    if (!unit_record_valid(m)) return;
+    u8 *const file = unit_picture(model);
+    const u32 size = 8192u * m->squares;
     u8 *const skin = file ? memalign(64, size + 256) : NULL;
     FILE *const f = skin ? storage_open_mode("UNITS.BIN", "rb") : NULL;
     Shot s;

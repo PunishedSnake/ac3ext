@@ -26,5 +26,6 @@ bool paint_player(const Paint *paint, u32 type, u8 *pack, u32 bytes, bool flight
  * SIDE x SIDE of numbers, 0 where nothing is, 1 to 3 its colours. NULL: he has none of that name. */
 enum { EMBLEM_SIDE = 24, EMBLEM_COLOURS = 3 };
 typedef struct Emblem { char name[16]; u32 colour[EMBLEM_COLOURS]; u8 texel[EMBLEM_SIDE * EMBLEM_SIDE]; } Emblem;
+void emblems_retry(void);
 const Emblem *emblem(const char *name, u32 length);
 #endif

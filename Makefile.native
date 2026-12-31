@@ -161,12 +161,12 @@ $(COLD): EE_CFLAGS += -G0
 $(BUILD)/game/%.o: game/%.c $(FLAGS_STAMP)
 	@mkdir -p $(dir $@)
 	$(COUNTS)
-	$(EE_CC) $(EE_CFLAGS) $(EE_INCS) -MMD -MP -w -c $< -o $@
+	$(EE_CC) $(EE_CFLAGS) $(EE_INCS) -MMD -MP -c $< -o $@
 
 $(BUILD)/runtime/src/%.o: runtime/src/%.c $(FLAGS_STAMP)
 	@mkdir -p $(dir $@)
 	$(COUNTS)
-	$(EE_CC) $(EE_CFLAGS) $(EE_INCS) -MMD -MP -w -c $< -o $@
+	$(EE_CC) $(EE_CFLAGS) $(EE_INCS) -MMD -MP -c $< -o $@
 
 -include $(EE_OBJS:.o=.d)
 

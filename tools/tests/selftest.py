@@ -535,6 +535,9 @@ def test_launcher(tmp):
     r = subprocess.run([sys.executable, os.path.join(REPO, 'ac3resub.py'), '--bogus'], capture_output=True, text=True,
                        env=env)
     check('launcher: rejects unknown options', r.returncode != 0)
+    r = subprocess.run([sys.executable, os.path.join(REPO, 'tools', 'resub_build.py'), 'a', 'b', '-o', tmp,
+                        '--name', 'missing-separator'], capture_output=True, text=True, env=env)
+    check('builder: invalid patch names are usage errors', r.returncode == 2 and 'KEY=NAME' in r.stderr and 'Traceback' not in r.stderr)
     # the complete package: the game beside the launcher is used, nothing is looked for
     pack = os.path.join(tmp, 'package')
     os.makedirs(pack, exist_ok=True)
@@ -562,6 +565,31 @@ def test_launcher(tmp):
             tools, elf, what = a.get_what_there_is(a.parse(list(words)), a.State())
             assert os.path.isfile(os.path.join(tools, 'resub_gui.py'))
             return elf and os.path.basename(elf)
+        import tempfile, hashlib
+        with tempfile.TemporaryDirectory() as d:
+            assets = (a.ELF_ASSET, a.TOOLS_ASSET)
+            lines = []
+            for name in assets:
+                data = name.encode()
+                with open(os.path.join(d, name), 'wb') as f:
+                    f.write(data)
+                lines.append(hashlib.sha256(data).hexdigest() + '  ' + name)
+            def manifest(rows):
+                with open(os.path.join(d, a.SUMS_ASSET), 'w') as f:
+                    print(*rows, sep=chr(10), file=f)
+            def rejected():
+                try: a.verify_release(d)
+                except a.Stop: return
+                raise AssertionError('unverified release')
+            rejected()
+            for rows in (lines[:1], lines + lines, ['invalid']):
+                manifest(rows)
+                rejected()
+            manifest(lines)
+            a.verify_release(d)
+            with open(os.path.join(d, assets[0]), 'ab') as f:
+                f.write(b'x')
+            rejected()
         given = sys.argv[2]
         assert ask() is None
         assert ask('--elf', given) == ask('build', '1', '2', '--elf', given) == ask('image', 'x', '--elf=' + given) == 'some.elf'

@@ -5,6 +5,7 @@
 #include "logic/port.h"
 #include "logic/own_mission.h"
 #include "logic/planes.h"
+#include "logic/paint.h"
 #include "logic/settings.h"
 #include "logic/map_editor.h"
 #include "logic/screen_draw.h"
@@ -427,6 +428,7 @@ u32 o2_phase0(void)
     mem_w16(O() + 0x1C6, 0);
     reverb_on();
     /* Retry optional packs once per transition, never in the menu scan. */
+    emblems_retry();
     unit_models_retry();
     planes_retry();
     free_flight_stop();                 /* (back from it, or never there) */
