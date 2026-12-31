@@ -9,6 +9,7 @@ ifndef PS2SDK
 $(error PS2SDK is not set; install the ps2dev toolchain and export PS2DEV/PS2SDK)
 endif
 
+.DEFAULT_GOAL := all
 BUILD   ?= build/native
 ELF      = $(BUILD)/ac3native.elf
 EE_BIN   = $(BUILD)/ac3link.elf
