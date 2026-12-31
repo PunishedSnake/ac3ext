@@ -42,7 +42,7 @@ enum SettingId {
     SET_AUTOLEVEL,       /* 0 off, 1 both rudder buttons (Modern's L1 + R1) invoke Select autopilot (main_loop.c) */
     SET_CONTROLS,        /* 0 the game's layout, 1 Modern (at first): L2/R2 analog brake/throttle, L1/R1 analog rudder, Square pressure map (main_loop.c) */
     SET_HIGH_G,          /* High-G turn as in Ace Combat 7 and 8: 0 off, 1 TYPE A (accelerate + brake and pull), 2 TYPE B (brake and pull) (flight.c) */
-    SET_STICK,           /* 0 the game's stick handling, 1 linear, 2 smooth, 3 precise: radial dead zone and response curve (main_loop.c) */
+    SET_STICK,           /* 0 original (linear disc for Modern flight), 1 linear, 2 smooth, 3 precise (main_loop.c) */
     SET_RUMBLE,          /* 0 off, 1 low, 2 the game's own strength */
     SET_BLOOM,           /* 0 off, 1 soft, 2 strong (runtime/src/gs/gs_post.c) */
     SET_LIGHT_SHAFTS,    /* 0 off, 1 on: rays from the sun past what hides it (gs_post.c) */

@@ -33,18 +33,23 @@ static s32 pad_axis(u32 pad, u32 live_bit, u32 axis, u32 plus, u32 minus, s32* l
 }
 
 /* 8006D0DC */
-void controls_standard(u32 pad, u32 stick, u32 ctl, u32 surf)
+bool controls_standard(u32 pad, u32 stick, u32 ctl, u32 surf)
 {
     
     s32 lp = 4096, ly = 4096, lr = 4096;
     const s32 pitch = pad_axis(pad, 1, 0, 0x800000, 0x1000000, &(lp), false);
-    const s32 roll = pad_axis(pad, 4, 2, 0x40000000, 0x20000000, &(lr), true);
-    const s32 yaw = pad_axis(pad, 2, 1, 0x4000000, 0x2000000, &(ly), true);
+    const s32 yaw = pad_axis(pad, 4, 2, 0x40000000, 0x20000000, &ly, true);
+    const s32 roll = pad_axis(pad, 2, 1, 0x4000000, 0x2000000, &lr, true);
     s32 dummy = 0;
-    const s32 thr = pad_axis(pad, 8, 3, 0x8000000, 0x10000000, &(dummy), false);
-    stick_ease(stick, 200, pitch, roll, yaw, thr);
-    surfaces_chase(surf, yaw, pitch, roll, thr);
-    stick_integrate(stick, ctl, surf, pitch, roll, yaw, thr, lp, lr, ly, 3, 2, 5);
+    const s32 thr = pad_axis(pad, 8, 3, 0x8000000, 0x10000000, &dummy, false);
+    const u32 kind = mem_r32(pad + 4);
+    const bool radial = g_setting[SET_CONTROLS] && (kind == 2 || kind == 4) &&
+                        (mem_r32(pad + 24) & 3u) == 3u;
+    stick_ease(stick, 200, pitch, yaw, roll, thr);
+    surfaces_chase(surf, roll, pitch, yaw, thr);
+    stick_integrate(stick, ctl, surf, pitch, yaw, roll, thr, lp, ly, lr,
+                    radial ? 0 : 3, 2, radial ? 0 : 5);
+    return radial;
 }
 
 void controls_ground(u32 pad, u32 stick, u32 ctl, u32 surf)

@@ -996,14 +996,14 @@ void player_motion(u32 e, u32 mask)
 void player_flies(u32 e)
 {
     const u32 fp = mem_r32(CS());
-    player_controls(e, fp);
+    const bool radial = player_controls(e, fp);
     scale_by_speed(mem_r32s(P() + 0x48), mem_r32(K_CTL_SURF), 0x8006E874u);
     if (mem_r32(P() + 0x10) & 0xFu) {
         const u32 roll = mem_r32(K_CTL) + 8;
         if (mem_r16s(roll) >= 0x101) mem_w16(roll, 0x100);
         if (mem_r16s(roll) < -0x100) mem_w16(roll, 0xFF00);
     }
-    flight_model(e, mem_r32(K_CTL), fp, P());
+    flight_model_input(e, mem_r32(K_CTL), fp, P(), radial);
 }
 
 /* 80072178, its end: the weapon the target asks for, the racks, the triggers */
@@ -1598,7 +1598,7 @@ void sim_step1(void)
         player_post(0x47);
         break;
     case 8: {
-        player_controls(e, fp);
+        const bool radial = player_controls(e, fp);
         const u32 s0 = landing_check(e + 8, mem_r32(K_CARRIER));
         if (mem_r32(P() + 0x10) & 9u) {
             if (s0 == 0) {
@@ -1613,7 +1613,7 @@ void sim_step1(void)
             player_mode_from_carrier(mem_r32(K_CARRIER_KIND) ? 1u : 0u, 2);
             mem_w16(P() + 0x4E, 0x1E);
         }
-        flight_model(e, ctl(), fp, P());
+        flight_model_input(e, ctl(), fp, P(), radial);
         player_post(s0 ? 0xFFFFFFE7u : 0xFFFFFFF7u);
         mem_w32(approach() + 0x34, s0);
         break;
@@ -1649,8 +1649,8 @@ void sim_step1(void)
         break;
     }
     case 0x100: {
-        player_controls(e, fp);
-        flight_model(e, ctl(), fp, P());
+        const bool radial = player_controls(e, fp);
+        flight_model_input(e, ctl(), fp, P(), radial);
         const bool s0 = refuel_window(e, mem_r32(K_TANKER), mem_r32(K_TANKER_TARGET), FRAME_AT(frame, 0x18));
         player_post(0xFFFFFFF7u);
         const u32 p = P();
@@ -1710,10 +1710,10 @@ void sim_step1(void)
             engine_sound_update();
             break;
         }
-        player_controls(e, fp);
+        const bool radial = player_controls(e, fp);
         scale_by_speed(mem_r32s(P() + 0x48), ctl() + 4, 0x8006E7E0u);
         scale_by_speed(mem_r32s(P() + 0x48), surf(), 0x8006E874u);
-        flight_model(e, ctl(), fp, P());
+        flight_model_input(e, ctl(), fp, P(), radial);
         player_post(0xFFFFFFD7u);
         if (off_deck(e + 8, mem_r32(K_CARRIER))) player_mode_from_launch(strong, 2);
         break;

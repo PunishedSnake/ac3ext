@@ -747,6 +747,8 @@ def test_render_hosts():
     with tempfile.TemporaryDirectory() as tmp:
         for name, more in (('render_dense', guest), ('render_walk', []), ('render_depth', []), ('render_exhaust', guest), ('render_particles', guest), ('render_patch', guest), ('geom', ['-lm']), ('render_smooth', ['game/core/mem.c', '-lm']),
                            ('jpeg', ['-Iruntime/src', '-lm']), ('map_file', ['game/logic/map_file.c']),
+                           ('controls', ['game/logic/main_loop.c', 'game/logic/flight.c', 'game/logic/ports/exe_c/controls.c',
+                                         'game/logic/ports/exe_c/flight_model.c', 'game/core/mem.c', '-lm']),
                            ('translated', ['game/logic/' + f + '.c' for f in
                                            ('step2', 'step7', 'step8', 'targeting', 'replay', 'title', 'title_accounts',
                                             'ports/exe_a/text', 'ports/o2_c/sequence_draw')] + ['game/core/mem.c', '-lm']),

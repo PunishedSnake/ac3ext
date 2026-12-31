@@ -2,6 +2,37 @@
 
 ## Current state, 31 December 2026
 
+**Test Modern roll and pitch together.** On an analog DualShock, sweep
+the left stick from full right through the lower right quadrant to full
+pull, then reverse to the left. Try a shallow pull during a bank and a
+High-G turn. Repeat in seat two. Check centre drift, pitch inversion,
+missile camera, L1 + R1 and the return to manual control. Use NORMAL as
+the stock comparison. The host test in `tools/tests/controls.c` exercises
+both DualShock tables with synthetic packets. Physical feel is unverified.
+
+Modern now reads left Y/X directly for pitch and roll. A 10% radial
+dead zone reaches full travel at 95%. ORIGINAL gives linear travel for
+flight and retains the pilot's menu and camera calibration. LINEAR,
+SMOOTH and PRECISE shape the radius. The stick commands reach the
+flight model in the same tick, with no digital ramp or second weighting
+by axis share. At 45 degrees each command is about 71% before lift.
+The aircraft's own rates, damping, stall limits and High-G still apply.
+The manual path passes a flag per call. Scripted controls, autopilot,
+missile camera levelling, ground handling and other layouts retain
+their existing integration and mixing. No new save fields.
+
+**082653 capture before this change.** The log has no commit ID or
+stick telemetry. With Hybrid, stages 8191 and policy 255, 24 reporting
+windows counted 3,263 regular flight pairs, zero short or late pairs
+and 3,037 of 3,037 queued swaps on the next field. The final cumulative
+picture counter still shows 77 omitted intermediate pictures for time.
+Of 39,895 terrain mip requests, 432 drew without levels. The first
+windows with terrain in each run accounted for 399 and 32 pending
+requests, with one budget deferral elsewhere. Prioritize warmup over
+increasing cache capacity. Audio reported 18 stale replies, 17 relocks
+and three XA underruns (one sector, two service). No voice starts were
+dropped. Retest audio and cold starts separately from input feel.
+
 Read the [translated logic audit and expansion limits](TRANSLATED_LOGIC_AUDIT.md)
 before adding aircraft, rewards or script commands. The simulator now owns
 its expanded rows on the EE. Save IDs and stock flight tables are unchanged.
