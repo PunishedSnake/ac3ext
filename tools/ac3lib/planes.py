@@ -622,6 +622,8 @@ def planes(path, exe, log=None):
 
 def build(path, exe, to, log=print):
     some = planes(path, exe, log)
+    if len(some) > 160 - 37:  # roster.h, the next ID belongs to an ace
+        raise ValueError('PLANES.BIN exceeds aircraft IDs 37..159')
     at, records, body = 16 + RECORD * len(some), b'', b''
     for record, blobs in some:
         for b in blobs:

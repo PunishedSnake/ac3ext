@@ -7,7 +7,7 @@
 
 #include "logic/port.h"
 
-enum { PLANE_FIRST = 37 };              /* their numbers in the lists begin after the game's 1 to 36 */
+#include "logic/roster.h"
 
 typedef struct Plane {
     char model[16], name[24], whole[32];

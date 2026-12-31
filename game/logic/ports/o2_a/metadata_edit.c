@@ -189,6 +189,7 @@ u32 o2_metadata_icon_option(void)
     
     GUEST_FRAME(frame, 32);
     const u32 original = dialog(), category = ((u32)(mem_r16s(original + K_CATEGORY)));
+    if (category >= 6 || mem_r8(original + 30) - 1u >= 4) return 0;
     const u32 option = original + 156 + 4 * category + mem_r8(original + 30) - 1;
     if (pressed(32, 0x5F)) {
         mem_w8(original + 34, 1); mem_w8(flags() + 62, 0); mem_w8(flags() + 63, 0);
@@ -230,6 +231,7 @@ void o2_metadata_icon_edit(void)
     
     GUEST_FRAME(frame, 32);
     const u32 original = dialog(), category = ((u32)(mem_r16s(original + K_CATEGORY)));
+    if (category >= 6 || mem_r8(original + 30) - 1u >= 4) return;
     const u32 palettes = original + 132 + 4 * category, labels = original + 36 + 16 * category;
     if (pressed(32, 0x5F)) {
         mem_w8(original + 34, 0); o2_fade_set(1, 3, -1, -1); o2_fade_set(2, 3, -1, -1);
@@ -245,7 +247,7 @@ void o2_metadata_icon_edit(void)
     }
     if (pressed(16, 0x6F)) {
         sound_play(60);
-        for (u32 i = 0; i < 15; ++i)
+        for (u32 i = 0; i < 4; ++i)
             if (mem_r8(palettes + i) == 2 * mem_r8(dialog() + 32)) mem_w8(palettes + i, 12);
         for (u32 i = 0; ; ++i) {
             u32 current = dialog(), currentCategory = ((u32)(mem_r16s(current + K_CATEGORY)));

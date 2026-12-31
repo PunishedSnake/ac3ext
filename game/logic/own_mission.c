@@ -52,7 +52,10 @@ u32 unit_models(void)
     if (fread(head, 4, 4, f) == 4 && head[0] == 0x55334341u && head[1] == 1 && head[2] && head[2] < 200 && (s_lib = malloc(head[2] * sizeof *s_lib))) {
         u32 n = 0;
         if (fread(s_lib, sizeof *s_lib, head[2], f) == head[2])
-            while (n < head[2] && unit_record_valid(&s_lib[n])) ++n;
+            while (n < head[2] && unit_record_valid(&s_lib[n])) {
+                s_lib[n].name[sizeof s_lib[n].name - 1] = 0;
+                ++n;
+            }
         if (n == head[2]) s_libs = n;
         else { free(s_lib); s_lib = NULL; }
     }

@@ -170,7 +170,7 @@ static u32 weapon(void) { return wing_weapon(mate()->who, (s32)wing_kind(flies()
  * JAILBREAK everything, in the story what the player himself could take. */
 static void offer(void)
 {
-    static u8 id[96];
+    static u8 id[CREW_CHOICES];
     const u32 mission = (u32)mission_here();
     wing_offer((s32)mission, id, o2x_free_hangar() ? o2x_hangar_every(id, sizeof id) : o2_story_aircraft(mission, id));
 }

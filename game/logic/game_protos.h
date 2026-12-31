@@ -1496,6 +1496,7 @@ u32  o2x_skin_measures(s32 id, u32 at, const u8 *m);    /* an ace's aircraft (sk
 s32  o2x_hangar_skin(void);             /* the one that is shown, 0: none */
 void o2x_story_hangar_text(s32 base);
 s32  o2x_hangar_id(u32 index);
+u32  o2x_hangar_base(u32 index);
 void o2x_hangar_only(u32 id);
 void o2x_hangar_weapon_text(void);
 bool o2x_hangar_plane(u32 to);

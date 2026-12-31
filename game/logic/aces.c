@@ -14,6 +14,7 @@
  * pixel insignia live in guest_marks.h.
  */
 #include "logic/aces.h"
+#include "logic/roster.h"
 #include "logic/extra_units.h"
 #include "logic/hud_draw.h"
 #include "logic/menu_words.h"
@@ -217,13 +218,13 @@ static const Ace k_ace[] = {
     { "BLAZE",      "5", 52, 4, 3, 3, WHEN_CLEAN, 5, 0,
       { "all 1F2129; under all 292C35; z0-9 all 17191D; fin y91-200 all B02231; body sides num 939CA4 016 19 21 5", "BLAZE" }, { 0, 1, 1, 0, 1 } },
 };
-_Static_assert(AC3_COUNT(k_ace) <= 64, "two words of the file");
+_Static_assert(AC3_COUNT(k_ace) <= ACE_LIMIT, "two words of the file");
 static u32 s_beaten[2];
 
 u32 aces(void) { return AC3_COUNT(k_ace); }
 const Ace *ace(u32 k) { return k < AC3_COUNT(k_ace) ? &k_ace[k] : NULL; }
-bool ace_beaten(u32 k) { return k < 64 && s_beaten[k / 32] >> k % 32 & 1u; }
-bool ace_guest(u32 k) { return k_ace[k].game != NULL; }
+bool ace_beaten(u32 k) { return k < AC3_COUNT(k_ace) && s_beaten[k / 32] >> k % 32 & 1u; }
+bool ace_guest(u32 k) { return k < AC3_COUNT(k_ace) && k_ace[k].game != NULL; }
 static u32 number(const Ace *a) { return (u32)(a - k_ace); }
 const Ace *ace_before(const Ace *guest)
 {

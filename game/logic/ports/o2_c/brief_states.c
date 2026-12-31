@@ -88,7 +88,7 @@ u32 o2_brief_page_tick(void)
         const u32 skip = mem_r8(pageRecord(mem_r32(K_BRIEF)) + 6) == 9 ? 64u : 16u;
         o2_panel_movie_dispatch(skip);
         if (!mem_r32(mem_r32(K_MENU) + 0x128)) {
-            for (s32 quad = 0; quad < mem_r32s(mem_r32(K_BRIEF) + 0x1650); ++quad) {
+            for (s32 quad = 0; quad < 4 && quad < mem_r32s(mem_r32(K_BRIEF) + 0x1650); ++quad) {
                 const u32 brief = mem_r32(K_BRIEF), menu = mem_r32(K_MENU);
                 const u32 packet = o2_panel_movie_quad(mem_r32(menu + 0x274), mem_r32(menu + 8) + 8, brief + 0x1654 + 8 * ((u32)(quad)), brief + 0x1674 + 8 * ((u32)(quad)));
                 mem_w32(mem_r32(K_MENU) + 0x274, packet);

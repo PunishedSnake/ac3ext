@@ -78,7 +78,7 @@ static s32 by_name(const char *name)
 }
 s32 wing_plane_lib(u32 id)
 {
-    static s16 s_of[128];               /* the library's number + 2; 1: it has none */
+    static s16 s_of[SKIN_FIRST];               /* the library's number + 2; 1: it has none */
     id = (u32)skin_base((s32)id);
     if (id >= AC3_COUNT(s_of) || !unit_models()) return -1;
     const Plane *const p = plane((s32)id);
@@ -172,7 +172,7 @@ static void drop(u32 k)
     for (u32 i = 0; i < sizeof s_colours; ++i) if (s_colours[i] == k + 1) s_colours[i] = 0;
     s_put[k] = (Put){ 0, 0, NULL };
 }
-void wing_plane_off(u32 slot) { for (u32 k = 0; k < MOST; ++k) s_put[k].users &= ~(1u << slot); }
+void wing_plane_off(u32 slot) { if (slot >= 32) return; for (u32 k = 0; k < MOST; ++k) s_put[k].users &= ~(1u << slot); }
 void wing_planes_end(void)
 {
     for (u32 k = 0; k < MOST; ++k) drop(k);
@@ -250,6 +250,7 @@ static bool put(u32 k, u32 lib, const Paint *paint)
 bool wing_plane_put(u32 slot, u32 id, u32 flight, WingPlane *out) { return wing_plane_painted(slot, id, flight, NULL, out); }
 bool wing_plane_painted(u32 slot, u32 id, u32 flight, const Paint *paint, WingPlane *out)
 {
+    if (slot >= 32) return false;
     if (!paint && skin((s32)id)) paint = &skin((s32)id)->paint;         /* (the second player's, of an ace) */
     const s32 lib = wing_plane_lib(id);
     wing_plane_off(slot);

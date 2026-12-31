@@ -73,7 +73,9 @@ u32 o2_aircraft_marker_add(u32 timestamp)
 {
     
     const u32 panel = mem_r32(K_PANEL), command = mem_r32(panel + 0x9C8);
-    const u32 slot = mem_r8(command + 3), marker = mem_r32(panel + 0x9DC + 4 * slot);
+    const u32 slot = mem_r8(command + 3);
+    if (slot >= 32) return 0;
+    const u32 marker = mem_r32(panel + 0x9DC + 4 * slot);
     mem_w32(panel + 0x9D0, mem_r32(panel + 0x9D0) | (1u << (slot & 31)));
     mem_w16(marker + 4, timestamp + 15); mem_w16(marker + 6, timestamp + 15);
     mem_w16(marker + 2, mem_r8(command + 2));

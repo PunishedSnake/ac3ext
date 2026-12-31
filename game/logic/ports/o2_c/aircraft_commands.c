@@ -20,7 +20,9 @@ u32 o2_aircraft_marker_move(void)
     
     GUEST_FRAME(frame, 40);
     const u32 panel = mem_r32(K_PANEL), command = mem_r32(panel + K_COMMAND);
-    const u32 marker = mem_r32(panel + K_MARKER_TABLE + 4 * mem_r8(command + 3));
+    const u32 slot = mem_r8(command + 3);
+    if (slot >= 32 || !mem_r16(command + 4)) return 0;
+    const u32 marker = mem_r32(panel + K_MARKER_TABLE + 4 * slot);
     mem_w16(marker + 2, mem_r8(command + 2));
     mem_w16(marker + 4, mem_r16(mem_r32(mem_r32(K_PANEL) + K_COMMAND) + 4));
     mem_w16(marker + 6, mem_r16(mem_r32(mem_r32(K_PANEL) + K_COMMAND) + 4));
@@ -33,9 +35,6 @@ u32 o2_aircraft_marker_move(void)
     mem_w16(marker + 22, heading);
     const s32 distance = square_root0(wrap_add(wrap_mul(dx, dx), wrap_mul(dz, dz)));
     const s32 duration = mem_r16s(mem_r32(mem_r32(K_PANEL) + K_COMMAND) + 4);
-    if (duration == 0) unported(0x80102BB8u, "marker movement division break");
-    if (distance == (-2147483647 - 1) && duration == -1)
-        unported(0x80102BD0u, "marker movement division overflow break");
     const u32 speed = wrap_div(distance, duration).lo;
     mem_w16(marker + 8, speed);
     return speed;
@@ -47,6 +46,7 @@ u32 o2_aircraft_caption_add(void)
     
     GUEST_FRAME(frame, 32);
     const u32 panel = mem_r32(K_PANEL), slot = mem_r8(panel + K_CAPTION_COUNT);
+    if (slot >= 8) return 0;
     mem_w16(panel + 0x9CC, mem_r16(panel + 0x9CC) | (1u << (slot & 31u)));
     const u32 caption = mem_r32(panel + K_CAPTIONS + 4 * slot);
     mem_w8(caption, mem_r8(mem_r32(panel + K_COMMAND) + 4));

@@ -58,7 +58,7 @@ void o2_campaign_summary_setup(void)
         summary = mem_r32(K_SUMMARY); mem_w8(summary + 60, mem_r8(summary + 60) + 1);
     }
     u32 summary = mem_r32(K_SUMMARY);
-    if (!of_files) {                                    /* the mission to come */
+    if (!of_files || !mem_r8(summary + 60)) {                                    /* the mission to come */
         mem_w8(summary + mem_r8(summary + 60), mem_r8(mem_r32(G_SCENE) + 908));
         summary = mem_r32(K_SUMMARY); mem_w8(summary + 60, mem_r8(summary + 60) + 1);
     }

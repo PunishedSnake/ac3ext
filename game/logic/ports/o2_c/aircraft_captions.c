@@ -16,6 +16,7 @@ u32 o2_aircraft_captions_draw(void)
     /* up to two cards: an aircraft's picture and its name, sliding down as a newer one comes */
     struct { bool shown; s32 index, photoY, nameY; } card[2] = { { 0 } };
     void place(u32 k, s32 from, s32 slide, s32 photoY) {
+        if (from < 0 || from >= 8) return;
         card[k].shown = true; card[k].index = from;
         card[k].photoY = wrap_add(slide, photoY); card[k].nameY = wrap_add(slide, photoY + 74);
     }

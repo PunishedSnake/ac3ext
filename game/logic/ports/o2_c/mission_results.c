@@ -36,6 +36,7 @@ u32 o2_mission_result_store(void)
     GUEST_FRAME(frame, 48);
     const u32 scene = mem_r32(G_SCENE), pilot = scene + K_PILOT_IN_SCENE;
     const u32 mission = mem_r8(scene + 0x3BC), difficulty = mem_r32(scene + 0x394);
+    if (mission >= K_RANK_STRIDE) return 0;
     const u32 rank = mem_r8(scene + 0x3C3), rawTime = mem_r16(scene + 0x3BA);
     const s32 time = mem_r16s(scene + 0x3BA);
     if (time) {
